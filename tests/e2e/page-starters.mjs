@@ -40,9 +40,21 @@ try {
   const composer = () => win.locator('.composer textarea');
   // Focused, and writable once the project's conversation has loaded.
   const composerFocused = () =>
-    eventually(async () => assert.deepEqual(await win.evaluate(() => [document.activeElement === document.querySelector('.composer textarea'), document.querySelector('.composer textarea')?.readOnly]), [true, false], 'the message box has focus'));
+    eventually(async () =>
+      assert.deepEqual(
+        await win.evaluate(() => [
+          document.activeElement === document.querySelector('.composer textarea'),
+          document.querySelector('.composer textarea')?.readOnly
+        ]),
+        [true, false],
+        'the message box has focus'
+      )
+    );
   const chatOpen = () => eventually(async () => assert.equal(await win.locator('#editor-ai').isVisible(), true, 'the AI column is open'));
-  const scopeIs = (title) => eventually(async () => assert.equal(await win.locator('.composer .scope-chip').getAttribute('aria-label'), `What the AI may change: ${title}`));
+  const scopeIs = (title) =>
+    eventually(async () =>
+      assert.equal(await win.locator('.composer .scope-chip').getAttribute('aria-label'), `What the AI may change: ${title}`)
+    );
   /** Hide the AI column, so the next Write with AI has to open it. */
   const leaveChat = async () => {
     const toggle = win.locator('.rail-right [data-rail="ai"]');
@@ -52,14 +64,20 @@ try {
 
   step('Add page offers Blank and the theme’s page layouts, with the page introduction first chosen');
   await win.locator('.pages-head-add').click();
-  const layouts = await win.evaluate(() => window.builder.app.catalogue().then((c) => c.packs.find((p) => p.id === 'foundation').pageLayouts.map((l) => l.name)));
+  const layouts = await win.evaluate(() =>
+    window.builder.app.catalogue().then((c) => c.packs.find((p) => p.id === 'foundation').pageLayouts.map((l) => l.name))
+  );
   // News is written as posts (#2318): no dated article to start, and no publication date to give.
   assert.deepEqual(await startsWith.locator('option').allInnerTexts(), ['Blank', ...layouts]);
   assert.deepEqual(await startsWith.locator('optgroup').evaluateAll((g) => g.map((x) => x.label)), ['Foundation layouts']);
   assert.equal(await startsWith.inputValue(), 'foundation/intro');
   assert.match(await form.locator('#pages-add-starter-note').innerText(), /Page introduction\.$/);
   await startsWith.selectOption('foundation/services');
-  assert.match(await form.locator('#pages-add-starter-note').innerText(), /Page introduction, Services grid, Text section\.$/, 'the note names the theme’s sections');
+  assert.match(
+    await form.locator('#pages-add-starter-note').innerText(),
+    /Page introduction, Services grid, Text section\.$/,
+    'the note names the theme’s sections'
+  );
   assert.equal(await navBox.isChecked(), true, 'a top-level page joins the header menu');
   await startsWith.selectOption('');
   assert.equal(await form.getByLabel('Publication date').count(), 0);
@@ -75,7 +93,9 @@ try {
   const startActions = win.locator('[data-testid="canvas-empty-page"], [data-testid="canvas-start-strip"]').first();
   await startActions.waitFor({ timeout: 30000 });
   // The card is in the page before its buttons are: wait for them, not only for it.
-  await eventually(async () => assert.deepEqual(await startActions.getByRole('button').allInnerTexts(), ['Add a section', 'Write with AI']));
+  await eventually(async () =>
+    assert.deepEqual(await startActions.getByRole('button').allInnerTexts(), ['Add a section', 'Write with AI'])
+  );
 
   step('with no AI provider, Write with AI still opens a message box for the page’s copy');
   await startActions.getByRole('button', { name: 'Write with AI' }).click();

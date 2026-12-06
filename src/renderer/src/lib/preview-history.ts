@@ -35,7 +35,8 @@ export const NO_HISTORY: VisitorHistory = { at: null, visited: [], site: null };
 const MAX_VISITED = 1000;
 
 /** The entry is the most recent visit: a page visited again is not the first to be forgotten. */
-const visit = (visited: string[], key: string | null) => (!key ? visited : visited[visited.length - 1] === key ? visited : [...visited.filter((k) => k !== key), key].slice(-MAX_VISITED));
+const visit = (visited: string[], key: string | null) =>
+  !key ? visited : visited[visited.length - 1] === key ? visited : [...visited.filter((k) => k !== key), key].slice(-MAX_VISITED);
 
 /** The site's page addresses, as one value: when they change, an earlier journey may lead to a page that is gone. */
 export function siteAddresses(routes: string[]): string {
@@ -70,7 +71,8 @@ export const addressPath = (address: string) => address.split(/[?#]/)[0];
 
 /** An address reported by the page, cleaned for display: a site-relative path, never another origin. */
 export function frameEntry(p: Record<string, unknown>): FrameEntry | null {
-  const address = typeof p.address === 'string' && p.address.startsWith('/') && !p.address.startsWith('//') ? p.address.slice(0, 2000) : null;
+  const address =
+    typeof p.address === 'string' && p.address.startsWith('/') && !p.address.startsWith('//') ? p.address.slice(0, 2000) : null;
   if (!address) return null;
   const key = (v: unknown) => (typeof v === 'string' && v.length > 0 && v.length <= 200 ? v : null);
   return { address, key: key(p.key), back: key(p.back), forward: key(p.forward) };

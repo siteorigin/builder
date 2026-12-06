@@ -30,7 +30,14 @@ export const DOWNLOAD_STALLS = 8;
 export const DOWNLOAD_DEADLINE_MS = 15 * 60_000;
 
 /** The pictures an import takes, by the type the server says: an SVG drawing is stored as the library rebuilds it. */
-const EXTENSIONS: Readonly<Record<string, string>> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif', 'image/svg+xml': '.svg' };
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+  'image/svg+xml': '.svg'
+};
 
 /** What came of downloading one address: its file in the review's folder, or why there is none. */
 export type DownloadOutcome = { path: string } | { problem: string };
@@ -146,7 +153,8 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
   let bytes = 0;
   let reserved = 0;
   let stalls = 0;
-  const stopped = () => ended.aborted || Date.now() >= deadline || stalls >= DOWNLOAD_STALLS || bytes + reserved + MAX_PICTURE_BYTES > MAX_DOWNLOAD_BYTES;
+  const stopped = () =>
+    ended.aborted || Date.now() >= deadline || stalls >= DOWNLOAD_STALLS || bytes + reserved + MAX_PICTURE_BYTES > MAX_DOWNLOAD_BYTES;
 
   /** The bytes and type of the very address offered, or why it has none; null when the download ended first. */
   const fetchOne = async (url: string): Promise<{ bytes: Uint8Array; mime: string } | { problem: string; stalled: boolean } | null> => {
@@ -167,7 +175,13 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
         // Its time is up, but a fetch finding its host's address goes on: its place is kept until it ends, so no more
         // than DOWNLOAD_CONCURRENCY are ever under way, unless the whole download ends first.
         const over = whenAborted(ended);
-        await Promise.race([fetching.then(() => undefined, () => undefined), over.promise]).finally(over.dispose);
+        await Promise.race([
+          fetching.then(
+            () => undefined,
+            () => undefined
+          ),
+          over.promise
+        ]).finally(over.dispose);
         return ended.aborted ? null : failure(url, null, true);
       }
       if (!got.bytes) return { problem: `${hostOf(url)} did not send it`, stalled: false };
@@ -199,7 +213,10 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     const format = linkedFileFormat(url);
     let ext: string | undefined;
     if (format) {
-      if (!mimeFits(format, mime)) return void store.outcomes.set(url, { problem: `${hostOf(url)} sent ${mime || 'a file of no stated type'}, not the ${format.label} its address names` });
+      if (!mimeFits(format, mime))
+        return void store.outcomes.set(url, {
+          problem: `${hostOf(url)} sent ${mime || 'a file of no stated type'}, not the ${format.label} its address names`
+        });
       if (!buf.length) return void store.outcomes.set(url, { problem: 'it arrived empty' });
       if (looksLikeWebPage(buf)) return void store.outcomes.set(url, { problem: `${hostOf(url)} sent a web page instead of the file` });
       ext = `.${format.ext}`;
@@ -207,7 +224,15 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
       ext = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
       if (!ext) return void store.outcomes.set(url, { problem: 'it is not a JPEG, PNG, WebP, GIF, AVIF or SVG picture' });
       const bad = mime === 'image/svg+xml' ? (buf.length ? null : 'empty') : imageProblem(buf, mime);
-      if (bad) return void store.outcomes.set(url, { problem: bad === 'incomplete' ? 'it arrived incomplete' : bad === 'empty' ? 'it arrived empty' : 'it is damaged, or not the picture its type says' });
+      if (bad)
+        return void store.outcomes.set(url, {
+          problem:
+            bad === 'incomplete'
+              ? 'it arrived incomplete'
+              : bad === 'empty'
+                ? 'it arrived empty'
+                : 'it is damaged, or not the picture its type says'
+        });
     }
     if (opts.signal.aborted) return;
     const folder = join(store.dir, String(++store.files));

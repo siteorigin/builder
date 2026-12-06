@@ -58,7 +58,11 @@ function publishedPages(state: ProjectState, archived: ReadonlySet<string>): Pag
  * Where the switcher leads, for a site whose pages are in more than one language; null for a site in one. `taken` are
  * the item IDs the header's own menu links already have, which no switcher link takes.
  */
-export function languageSwitch(state: ProjectState, archived: ReadonlySet<string>, taken: ReadonlySet<string> = new Set()): LanguageSwitch | null {
+export function languageSwitch(
+  state: ProjectState,
+  archived: ReadonlySet<string>,
+  taken: ReadonlySet<string> = new Set()
+): LanguageSwitch | null {
   const pages = publishedPages(state, archived);
   // The languages offered, by key, in the order their first page comes in, each named by that page's code.
   const languages = new Map<string, string>();
@@ -81,7 +85,8 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
   const homes = new Map<string, { route: string; language: string }>();
   if (home) {
     const versions = versionsOf(home);
-    for (const v of versions.length ? versions : [{ route: home.route, language: pageLanguage(state.site, home) }]) if (!homes.has(languageKey(v.language))) homes.set(languageKey(v.language), v);
+    for (const v of versions.length ? versions : [{ route: home.route, language: pageLanguage(state.site, home) }])
+      if (!homes.has(languageKey(v.language))) homes.set(languageKey(v.language), v);
   }
   // A link's ID: the language's, kept apart from every link the header's menu has of its own.
   const ids = new Map<string, string>();
@@ -94,7 +99,12 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
     ids.set(key, id);
     return id;
   };
-  const link = (key: string, to: { route: string; language: string }): SwitcherLink => ({ id: idFor(key), label: nativeLanguageName(to.language), link: { href: to.route }, sub: false });
+  const link = (key: string, to: { route: string; language: string }): SwitcherLink => ({
+    id: idFor(key),
+    label: nativeLanguageName(to.language),
+    link: { href: to.route },
+    sub: false
+  });
   /** The links from a page in the language keyed `own`, to `direct` (its versions, by language key) or to Home. */
   const linksFrom = (own: string, direct: ReadonlyMap<string, { route: string; language: string }>) => {
     const out: SwitcherLink[] = [];
@@ -108,7 +118,11 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
   const switch_: LanguageSwitch = { routes: {}, homes: {} };
   // From every language a page is in (each code it is written as, in lower case, as the layout names it), and the
   // site's own (an entry's or archive's page).
-  const codes = new Set([siteLanguage(state.site), ...Object.values(state.pages).map((p) => pageLanguage(state.site, p)), ...collectionCodes].map(visitorTextLanguage));
+  const codes = new Set(
+    [siteLanguage(state.site), ...Object.values(state.pages).map((p) => pageLanguage(state.site, p)), ...collectionCodes].map(
+      visitorTextLanguage
+    )
+  );
   for (const code of [...codes].sort()) switch_.homes[code] = linksFrom(languageKey(code), new Map());
   for (const page of pages) {
     const versions = versionsOf(page);
@@ -125,10 +139,12 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
   const from = (keys: string[], language: string, route: string) => {
     // The first key's versions first (a term's own), then the next's (its collection's index) for the languages left.
     const direct = new Map<string, { route: string; language: string }>();
-    for (const key of keys) for (const v of otherVersions(key)) if (!direct.has(languageKey(v.language))) direct.set(languageKey(v.language), v);
+    for (const key of keys)
+      for (const v of otherVersions(key)) if (!direct.has(languageKey(v.language))) direct.set(languageKey(v.language), v);
     if (direct.size) switch_.routes[routeId(route)] = linksFrom(languageKey(language), direct);
   };
-  for (const a of archives) from([`collection:${a.collectionId}`], collectionLanguage(state, state.collections[a.collectionId].settings), a.route);
+  for (const a of archives)
+    from([`collection:${a.collectionId}`], collectionLanguage(state, state.collections[a.collectionId].settings), a.route);
   for (const { collection, entry, route } of entries) from([`entry:${entry.id}`], collectionLanguage(state, collection.settings), route);
   return switch_;
 }

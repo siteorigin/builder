@@ -103,7 +103,14 @@ export function otherHostsFiles(provider: HostingProviderId): string[] {
 type Rule = { from: string; to: string; suffix: string; status: 301 | 302 };
 
 function redirectRules(state: ProjectState): Rule[] {
-  return derived(state, 'redirectRules', (s) => resolveRedirects(s).live.map((r): Rule => ({ from: r.from, to: r.to, suffix: encodedSuffix(r.query, r.hash), status: r.temporary ? 302 : 301 })));
+  return derived(state, 'redirectRules', (s) =>
+    resolveRedirects(s).live.map((r): Rule => ({
+      from: r.from,
+      to: r.to,
+      suffix: encodedSuffix(r.query, r.hash),
+      status: r.temporary ? 302 : 301
+    }))
+  );
 }
 
 /** An address as the website has it: under its sub-path, escaped as a browser sends it. */
@@ -128,11 +135,14 @@ const CLOUDFLARE_LINE_MAX = 1000;
 export function overlongHostRules(state: ProjectState): string[] {
   if (runsOnNode(state.site)) return [];
   const mount = siteMount(state.site);
-  return redirectRules(state).flatMap((r) => (`${publicPath(mount, r.from)} ${destinationOf(mount, r)} ${r.status}`.length > CLOUDFLARE_LINE_MAX ? [r.from] : []));
+  return redirectRules(state).flatMap((r) =>
+    `${publicPath(mount, r.from)} ${destinationOf(mount, r)} ${r.status}`.length > CLOUDFLARE_LINE_MAX ? [r.from] : []
+  );
 }
 
 /** What Project health and the export say about one of them. */
-export const overlongRuleMessage = (from: string) => `The rule for the old address ${from} is too long for Cloudflare Pages, which leaves it out. Shorten where it sends visitors (its query or section, say) in Site settings, under Redirects.`;
+export const overlongRuleMessage = (from: string) =>
+  `The rule for the old address ${from} is too long for Cloudflare Pages, which leaves it out. Shorten where it sends visitors (its query or section, say) in Site settings, under Redirects.`;
 
 /** The most static rules Cloudflare Pages reads from `_redirects`. */
 export const CLOUDFLARE_RULES_MAX = 2000;
@@ -142,7 +152,9 @@ function hostRedirectLines(state: ProjectState): string[] {
   const rules = redirectRules(state);
   const mount = siteMount(state.site);
   const forced = rules.map((r) => `${publicPath(mount, r.from)} ${destinationOf(mount, r)} ${r.status}!`);
-  const plain = rules.flatMap((r) => spellings(r.from, publicPath(mount, r.from)).map((s) => `${s} ${destinationOf(mount, r)} ${r.status}`));
+  const plain = rules.flatMap((r) =>
+    spellings(r.from, publicPath(mount, r.from)).map((s) => `${s} ${destinationOf(mount, r)} ${r.status}`)
+  );
   return [...forced, ...plain];
 }
 
@@ -182,7 +194,8 @@ export function generateHostRedirects(state: ProjectState): string | null {
 }
 
 /** How the header of a host's rules names the redirects they give. */
-const redirectKinds = (rules: Rule[]) => (rules.some((r) => r.status === 302) ? 'a permanent (HTTP 301) or temporary (HTTP 302) redirect' : 'a permanent redirect (HTTP 301)');
+const redirectKinds = (rules: Rule[]) =>
+  rules.some((r) => r.status === 302) ? 'a permanent (HTTP 301) or temporary (HTTP 302) redirect' : 'a permanent redirect (HTTP 301)';
 
 /** The characters Apache's mod_alias leaves as they are in where a redirect leads; it escapes every other one. */
 const APACHE_URL_SAFE = /^[A-Za-z0-9$\-_.+!*'(),:;@&=/~]*$/;
@@ -256,7 +269,8 @@ export function unwrittenApacheRules(state: ProjectState): string[] {
 }
 
 /** What Project health and the export say about one of them. */
-export const apacheRuleMessage = (from: string) => `The redirect from the old address ${from} can’t be written as an Apache rule (an escaped slash, question mark or quote in it, say), so .htaccess leaves it out. Change it in Site settings, under Redirects.`;
+export const apacheRuleMessage = (from: string) =>
+  `The redirect from the old address ${from} can’t be written as an Apache rule (an escaped slash, question mark or quote in it, say), so .htaccess leaves it out. Change it in Site settings, under Redirects.`;
 
 /**
  * What the export says of the rules a host leaves out: too long for Cloudflare Pages or past the most it reads, or
@@ -264,7 +278,11 @@ export const apacheRuleMessage = (from: string) => `The redirect from the old ad
  */
 export function hostRuleMessages(state: ProjectState): string[] {
   const excess = excessHostRules(state);
-  return [...overlongHostRules(state).map(overlongRuleMessage), ...(excess === null ? [] : [EXCESS_RULES_MESSAGE]), ...unwrittenApacheRules(state).map(apacheRuleMessage)];
+  return [
+    ...overlongHostRules(state).map(overlongRuleMessage),
+    ...(excess === null ? [] : [EXCESS_RULES_MESSAGE]),
+    ...unwrittenApacheRules(state).map(apacheRuleMessage)
+  ];
 }
 
 /**
@@ -304,7 +322,9 @@ export function generateHtaccess(state: ProjectState): string | null {
     `  RewriteRule ${UPLOAD_TEMP_PATTERN} - [NC,R=404,L]`,
     '</IfModule>',
     '',
-    siteNoindex(state.site) ? '# Baseline browser security and privacy headers for every response, the not-found page too, and the site hidden from search engines.' : '# Baseline browser security and privacy headers for every response, the not-found page too.',
+    siteNoindex(state.site)
+      ? '# Baseline browser security and privacy headers for every response, the not-found page too, and the site hidden from search engines.'
+      : '# Baseline browser security and privacy headers for every response, the not-found page too.',
     '<IfModule mod_headers.c>',
     ...routeHeaders(state.site).map(([key, value]) => `  Header always set ${key} "${value}"`),
     '',
@@ -317,7 +337,14 @@ export function generateHtaccess(state: ProjectState): string | null {
   ];
   const rules = redirectRules(state);
   const written = rules.flatMap((r) => apacheRule(mount, r) ?? []);
-  if (written.length) lines.push('', `# Old addresses of this website, each sent on to where it is now with ${redirectKinds(rules)}.`, '<IfModule mod_alias.c>', ...written.map((line) => `  ${line}`), '</IfModule>');
+  if (written.length)
+    lines.push(
+      '',
+      `# Old addresses of this website, each sent on to where it is now with ${redirectKinds(rules)}.`,
+      '<IfModule mod_alias.c>',
+      ...written.map((line) => `  ${line}`),
+      '</IfModule>'
+    );
   return lines.join('\n') + '\n';
 }
 
@@ -326,16 +353,20 @@ export function generateHtaccess(state: ProjectState): string | null {
  * contents (see the top of this file) cached for a year, under the site's sub-path when it has one.
  */
 export function generateHostHeaders(state: ProjectState): string {
-  return [
-    '# Files the build names by their contents, which browsers and the host may keep for a year without asking again.',
-    '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder.',
-    `${siteMount(state.site)}${IMMUTABLE_DIR}*`,
-    `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`,
-    '',
-    siteNoindex(state.site) ? '# Baseline browser security and privacy headers for every route of the site, and the site hidden from search engines.' : '# Baseline browser security and privacy headers for every route of the site.',
-    `${siteMount(state.site)}/*`,
-    ...routeHeaders(state.site).map(([key, value]) => `  ${key}: ${value}`)
-  ].join('\n') + '\n';
+  return (
+    [
+      '# Files the build names by their contents, which browsers and the host may keep for a year without asking again.',
+      '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder.',
+      `${siteMount(state.site)}${IMMUTABLE_DIR}*`,
+      `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`,
+      '',
+      siteNoindex(state.site)
+        ? '# Baseline browser security and privacy headers for every route of the site, and the site hidden from search engines.'
+        : '# Baseline browser security and privacy headers for every route of the site.',
+      `${siteMount(state.site)}/*`,
+      ...routeHeaders(state.site).map(([key, value]) => `  ${key}: ${value}`)
+    ].join('\n') + '\n'
+  );
 }
 
 /**
@@ -345,12 +376,16 @@ export function generateHostHeaders(state: ProjectState): string {
  * rules for the built files named by their contents.
  */
 export function generateServerHeaders(state: ProjectState): string {
-  return [
-    siteNoindex(state.site) ? '# Baseline browser security and privacy headers for every file the host serves, and the site hidden from search engines.' : '# Baseline browser security and privacy headers for every file the host serves.',
-    '# Written for Cloudflare Workers and Netlify by SiteOrigin Builder; the site\'s server hook sends the same with every page it makes.',
-    `${siteMount(state.site)}/*`,
-    ...routeHeaders(state.site).map(([key, value]) => `  ${key}: ${value}`)
-  ].join('\n') + '\n';
+  return (
+    [
+      siteNoindex(state.site)
+        ? '# Baseline browser security and privacy headers for every file the host serves, and the site hidden from search engines.'
+        : '# Baseline browser security and privacy headers for every file the host serves.',
+      "# Written for Cloudflare Workers and Netlify by SiteOrigin Builder; the site's server hook sends the same with every page it makes.",
+      `${siteMount(state.site)}/*`,
+      ...routeHeaders(state.site).map(([key, value]) => `  ${key}: ${value}`)
+    ].join('\n') + '\n'
+  );
 }
 
 /**
@@ -362,7 +397,13 @@ export function generateServerHeaders(state: ProjectState): string {
  * then answer an old address as a page that is there.
  */
 export function yieldsToOwnFile(path: string): boolean {
-  return path === HOST_HEADERS_FILE || path === SERVER_HEADERS_FILE || path === NOJEKYLL_FILE || path === HTACCESS_FILE || path === VERCEL_CONFIG_FILE;
+  return (
+    path === HOST_HEADERS_FILE ||
+    path === SERVER_HEADERS_FILE ||
+    path === NOJEKYLL_FILE ||
+    path === HTACCESS_FILE ||
+    path === VERCEL_CONFIG_FILE
+  );
 }
 
 /** Whether a `vercel.json` only tunes caching, with no redirect in it, so one of the author's own may take its place. */
@@ -382,7 +423,8 @@ export function generateVercelConfig(state: ProjectState): string | null {
   if (runsOnNode(state.site)) return null;
   const rules = redirectRules(state);
   const mount = siteMount(state.site);
-  const headers = [{ source: `${mount}${IMMUTABLE_DIR}(.*)`, headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
+  const headers = [
+    { source: `${mount}${IMMUTABLE_DIR}(.*)`, headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
     // Under a sub-path the mount's own address, served without a trailing slash, takes the headers too.
     { source: mount ? `${mount}(/.*)?` : '/(.*)', headers: routeHeaders(state.site).map(([key, value]) => ({ key, value })) }
   ];

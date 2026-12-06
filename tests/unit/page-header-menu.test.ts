@@ -7,9 +7,11 @@ import { pageHeaderMenu } from '@engine/header-order';
 import { headerMenu } from '@engine/tree';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
-const rows = (s: ProjectState, language?: string) => ((headerMenu(s, language)!.node.props.links ?? []) as ListItem[]).map((i) => `${i.sub ? '  ' : ''}${i.label}`);
+const rows = (s: ProjectState, language?: string) =>
+  ((headerMenu(s, language)!.node.props.links ?? []) as ListItem[]).map((i) => `${i.sub ? '  ' : ''}${i.label}`);
 const footer = (s: ProjectState) => JSON.stringify(s.site.shell.footer);
-const set = (s: ProjectState, pageId: string, inMenu: boolean) => applyOperations(s, [{ type: 'page.setHeaderMenu', pageId, inMenu }]).state;
+const set = (s: ProjectState, pageId: string, inMenu: boolean) =>
+  applyOperations(s, [{ type: 'page.setHeaderMenu', pageId, inMenu }]).state;
 
 describe('page.setHeaderMenu', () => {
   it('adds a page that is not in the menu at the end, and removes it again, leaving the footer alone', () => {
@@ -26,7 +28,7 @@ describe('page.setHeaderMenu', () => {
     expect(() => set(s, 'pg_team', false)).toThrow(/not in the header menu/);
   });
 
-  it('adds a subpage under its parent\'s link, and removing a page keeps the links that sat under it', () => {
+  it("adds a subpage under its parent's link, and removing a page keeps the links that sat under it", () => {
     let s = applyOperations(fresh(), [
       { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', addToNavigation: true },
       { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/lookbook/kitchens/' },
@@ -57,10 +59,18 @@ describe('page.setHeaderMenu', () => {
   });
 
   it('is refused for a draft and for a full menu, with the reason', () => {
-    const s = applyOperations(fresh(), [{ type: 'page.create', pageId: 'pg_d', title: 'Soon', draft: true }, { type: 'page.create', pageId: 'pg_e', title: 'Extra' }]).state;
+    const s = applyOperations(fresh(), [
+      { type: 'page.create', pageId: 'pg_d', title: 'Soon', draft: true },
+      { type: 'page.create', pageId: 'pg_e', title: 'Extra' }
+    ]).state;
     expect(pageHeaderMenu(s, s.pages.pg_d).blocked).toMatch(/draft/);
     expect(() => set(s, 'pg_d', true)).toThrow(/draft/);
-    const links: ListItem[] = Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, label: `Top ${i}`, link: { type: 'url', target: `https://example.com/${i}` }, sub: false }));
+    const links: ListItem[] = Array.from({ length: 10 }, (_, i) => ({
+      id: `t${i}`,
+      label: `Top ${i}`,
+      link: { type: 'url', target: `https://example.com/${i}` },
+      sub: false
+    }));
     headerMenu(s)!.node.props.links = links;
     expect(pageHeaderMenu(s, s.pages.pg_e).blocked).toMatch(/full/);
     expect(() => set(s, 'pg_e', true)).toThrow(/full/);
@@ -83,7 +93,7 @@ describe('page.setHeaderMenu', () => {
     expect(pageHeaderMenu(s, s.pages.pg_team).removeBlocked).toBeNull();
   });
 
-  it('changes only the menu of the page\'s language', () => {
+  it("changes only the menu of the page's language", () => {
     let s = applyOperations(fresh(), [
       { type: 'page.create', pageId: 'pg_fr', title: 'Équipe', language: 'fr' },
       { type: 'shell.localize', part: 'header', language: 'fr' },

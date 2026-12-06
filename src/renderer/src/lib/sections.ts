@@ -11,7 +11,11 @@ export const SECTION_NODE = 'node:';
  * header or footer a link "on this page" is in: only IDs every page showing that part has are kept. `ids` are the IDs
  * that work.
  */
-export function sectionOptions(state: ProjectState, pageId: string | null | undefined, shared?: ShellPart): { ids: Set<string>; options: Array<{ value: string; text: string }> } {
+export function sectionOptions(
+  state: ProjectState,
+  pageId: string | null | undefined,
+  shared?: ShellPart
+): { ids: Set<string>; options: Array<{ value: string; text: string }> } {
   const page = pageId ? state.pages[pageId] : undefined;
   const ids = !page ? new Set<string>() : shared ? sharedPageIds(state, shared) : pageIds(state, page.id);
   const options: Array<{ value: string; text: string }> = [];
@@ -26,6 +30,7 @@ export function sectionOptions(state: ProjectState, pageId: string | null | unde
     seen.set(x.label, n);
     add(x.anchor ? `#${x.anchor}` : `${SECTION_NODE}${x.nodeId}`, `${x.nested ? ' ' : ''}${x.label}${n > 1 ? ` (${n})` : ''}`);
   }
-  for (const part of partsShown(page)) for (const n of Object.values(state.site.shell[part].nodes)) if (n.anchor && ids.has(n.anchor)) add(`#${n.anchor}`, `#${n.anchor}`);
+  for (const part of partsShown(page))
+    for (const n of Object.values(state.site.shell[part].nodes)) if (n.anchor && ids.has(n.anchor)) add(`#${n.anchor}`, `#${n.anchor}`);
   return { ids, options };
 }

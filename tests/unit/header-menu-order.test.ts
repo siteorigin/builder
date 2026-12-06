@@ -26,10 +26,30 @@ const pageId = (s: ProjectState, title: string) => s.site.pageOrder.find((id) =>
 const reorder = (s: ProjectState, order: string[]): EditOperation => ({ type: 'page.reorder', pageIds: order.map((t) => pageId(s, t)) });
 const follow: EditOperation = { type: 'site.update', headerMenuOrder: 'follow' };
 const own: EditOperation = { type: 'site.update', headerMenuOrder: 'own' };
-const insert = (s: ProjectState, item: Record<string, unknown>, index?: number): EditOperation => ({ type: 'instance.listInsert', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', ...(index === undefined ? {} : { index }), item });
-const moveRow = (s: ProjectState, label: string, index: number): EditOperation => ({ type: 'instance.listMove', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: links(s).find((l) => l.label === label)!.id, index });
+const insert = (s: ProjectState, item: Record<string, unknown>, index?: number): EditOperation => ({
+  type: 'instance.listInsert',
+  owner: HEADER,
+  nodeId: menuOf(s).id,
+  prop: 'links',
+  ...(index === undefined ? {} : { index }),
+  item
+});
+const moveRow = (s: ProjectState, label: string, index: number): EditOperation => ({
+  type: 'instance.listMove',
+  owner: HEADER,
+  nodeId: menuOf(s).id,
+  prop: 'links',
+  itemId: links(s).find((l) => l.label === label)!.id,
+  index
+});
 /** No footer links, so deleting a page asks for a replacement only for what the test puts elsewhere. */
-const noFooter = (s: ProjectState): EditOperation => ({ type: 'instance.setProp', owner: FOOTER, nodeId: menuOf(s, 'footer').id, prop: 'links', value: [] });
+const noFooter = (s: ProjectState): EditOperation => ({
+  type: 'instance.setProp',
+  owner: FOOTER,
+  nodeId: menuOf(s, 'footer').id,
+  prop: 'links',
+  value: []
+});
 
 /**
  * The business starter (Home, About, Contact, each in the header menu) with Services and Lookbook pages, Lookbook's
@@ -64,7 +84,11 @@ describe('the header menu order setting (#749)', () => {
     expect(rows(s)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Services', 'Lookbook', '  Kitchens', '  Baths']);
     const ids = links(s).map((l) => l.id);
     // What the switch is shown before it is made.
-    expect(headerOrderPreview(s)).toEqual({ before: ['Home', 'About', 'Shop', 'Contact', 'Services', 'Lookbook (Kitchens, Baths)'], after: ['Home', 'Lookbook (Baths, Kitchens)', 'Shop', 'Contact', 'About', 'Services'], changed: true });
+    expect(headerOrderPreview(s)).toEqual({
+      before: ['Home', 'About', 'Shop', 'Contact', 'Services', 'Lookbook (Kitchens, Baths)'],
+      after: ['Home', 'Lookbook (Baths, Kitchens)', 'Shop', 'Contact', 'About', 'Services'],
+      changed: true
+    });
     const after = apply(s, [follow]);
     expect(rows(after)).toEqual(['Home', 'Lookbook', '  Baths', '  Kitchens', 'Shop', 'Contact', 'About', 'Services']);
     // The same rows, moved: IDs and links kept.
@@ -74,7 +98,11 @@ describe('the header menu order setting (#749)', () => {
     // Each row keeps its own destination too.
     const linkOf = new Map(links(s).map((l) => [l.label, l.link]));
     expect(links(after).map((l) => l.link)).toEqual(links(after).map((l) => linkOf.get(l.label)));
-    expect(links(after).map((l) => l.id).sort()).toEqual([...ids].sort());
+    expect(
+      links(after)
+        .map((l) => l.id)
+        .sort()
+    ).toEqual([...ids].sort());
     expect(links(after).find((l) => l.label === 'Shop')!.link).toEqual({ type: 'url', target: 'https://shop.example.com' });
   });
 
@@ -113,24 +141,52 @@ describe('the header menu order setting (#749)', () => {
     it('applies to the assistant’s reorder in the same batch as its other edits', () => {
       let s = following();
       const about = links(s).find((l) => l.label === 'About')!;
-      s = apply(s, [reorder(s, ['Home', 'Contact', 'About', 'Services', 'Lookbook', 'Kitchens', 'Baths']), { type: 'instance.setProp', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: about.id, field: 'label', value: 'Our story' }]);
+      s = apply(s, [
+        reorder(s, ['Home', 'Contact', 'About', 'Services', 'Lookbook', 'Kitchens', 'Baths']),
+        {
+          type: 'instance.setProp',
+          owner: HEADER,
+          nodeId: menuOf(s).id,
+          prop: 'links',
+          itemId: about.id,
+          field: 'label',
+          value: 'Our story'
+        }
+      ]);
       expect(rows(s)).toEqual(['Home', 'Contact', 'Shop', 'Our story', 'Services', 'Lookbook', '  Kitchens', '  Baths']);
     });
 
     it('puts a page added to the menu at its place in the page order, at its level', () => {
       let s = following();
       // A page added between About and Contact goes between them, not at the end; Shop stays after About.
-      s = apply(s, [{ type: 'page.create', pageId: 'pg_pricing1', title: 'Pricing', afterPageId: pageId(s, 'Home'), addToNavigation: true }]);
+      s = apply(s, [
+        { type: 'page.create', pageId: 'pg_pricing1', title: 'Pricing', afterPageId: pageId(s, 'Home'), addToNavigation: true }
+      ]);
       expect(titles(s)).toEqual(['Home', 'Pricing', 'About', 'Contact', 'Services', 'Lookbook', 'Kitchens', 'Baths']);
       expect(rows(s)).toEqual(['Home', 'Pricing', 'About', 'Shop', 'Contact', 'Services', 'Lookbook', '  Kitchens', '  Baths']);
       // A child page goes into its parent's submenu, at its place there.
-      s = apply(s, [{ type: 'page.create', pageId: 'pg_decks001', title: 'Decks', route: '/lookbook/decks/', afterPageId: 'pg_lookbook', addToNavigation: true }]);
+      s = apply(s, [
+        {
+          type: 'page.create',
+          pageId: 'pg_decks001',
+          title: 'Decks',
+          route: '/lookbook/decks/',
+          afterPageId: 'pg_lookbook',
+          addToNavigation: true
+        }
+      ]);
       expect(rows(s)).toEqual(['Home', 'Pricing', 'About', 'Shop', 'Contact', 'Services', 'Lookbook', '  Decks', '  Kitchens', '  Baths']);
     });
 
     it('puts the last page after the last page link, ahead of a link after it that sorts no other way', () => {
       let s = following();
-      const remove = (label: string): EditOperation => ({ type: 'instance.listRemove', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: links(s).find((l) => l.label === label)!.id });
+      const remove = (label: string): EditOperation => ({
+        type: 'instance.listRemove',
+        owner: HEADER,
+        nodeId: menuOf(s).id,
+        prop: 'links',
+        itemId: links(s).find((l) => l.label === label)!.id
+      });
       s = apply(s, [remove('Kitchens'), remove('Baths'), insert(s, { label: 'Email', link: { type: 'email', target: 'hi@example.com' } })]);
       s = apply(s, [{ type: 'page.create', pageId: 'pg_faq00001', title: 'FAQ', addToNavigation: true }]);
       expect(rows(s)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Services', 'Lookbook', 'FAQ', 'Email']);
@@ -143,7 +199,17 @@ describe('the header menu order setting (#749)', () => {
       // The Inspector adds a blank row at the end, then the author picks its page.
       s = apply(s, [insert(s, { label: 'Pricing' })]);
       const row = links(s).at(-1)!;
-      s = apply(s, [{ type: 'instance.setProp', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: row.id, field: 'link', value: { type: 'page', target: 'pg_pricing1' } }]);
+      s = apply(s, [
+        {
+          type: 'instance.setProp',
+          owner: HEADER,
+          nodeId: menuOf(s).id,
+          prop: 'links',
+          itemId: row.id,
+          field: 'link',
+          value: { type: 'page', target: 'pg_pricing1' }
+        }
+      ]);
       // At its page's place, as a page added to the menu goes: Shop stays after About.
       expect(rows(s).slice(0, 4)).toEqual(['Home', 'Pricing', 'About', 'Shop']);
       expect(headerOrderPlan(s)).toBeNull();
@@ -157,7 +223,15 @@ describe('the header menu order setting (#749)', () => {
       let s = following();
       s = apply(s, [insert(s, { label: 'Get in touch', link: { type: 'page', target: pageId(s, 'Contact') } }, 0)]);
       expect(rows(s).slice(0, 2)).toEqual(['Get in touch', 'Home']);
-      s = apply(s, [{ type: 'instance.listRemove', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: links(s).find((l) => l.label === 'Contact')!.id }]);
+      s = apply(s, [
+        {
+          type: 'instance.listRemove',
+          owner: HEADER,
+          nodeId: menuOf(s).id,
+          prop: 'links',
+          itemId: links(s).find((l) => l.label === 'Contact')!.id
+        }
+      ]);
       expect(rows(s)).toEqual(['Home', 'About', 'Shop', 'Get in touch', 'Services', 'Lookbook', '  Kitchens', '  Baths']);
     });
 
@@ -165,7 +239,9 @@ describe('the header menu order setting (#749)', () => {
       let s = following();
       // Lookbook and its submenu lead the menu, its first row marked to go under nothing.
       const top = links(s).find((l) => l.label === 'Lookbook')!;
-      s = apply(s, [{ type: 'instance.setProp', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: top.id, field: 'sub', value: true }]);
+      s = apply(s, [
+        { type: 'instance.setProp', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: top.id, field: 'sub', value: true }
+      ]);
       s = apply(s, [own, moveRow(s, 'Lookbook', 0), moveRow(s, 'Kitchens', 1), moveRow(s, 'Baths', 2), follow]);
       expect(rows(s).slice(0, 4)).toEqual(['  Lookbook', '  Kitchens', '  Baths', 'Home']);
       s = apply(s, [{ type: 'page.create', pageId: 'pg_zzz00001', title: 'Zebra' }]);
@@ -176,10 +252,24 @@ describe('the header menu order setting (#749)', () => {
 
     it('keeps a submenu with the link to its page when that page’s other link, which led it, goes', () => {
       let s = following();
-      const remove = (label: string): EditOperation => ({ type: 'instance.listRemove', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: links(s).find((l) => l.label === label)!.id });
+      const remove = (label: string): EditOperation => ({
+        type: 'instance.listRemove',
+        owner: HEADER,
+        nodeId: menuOf(s).id,
+        prop: 'links',
+        itemId: links(s).find((l) => l.label === label)!.id
+      });
       s = apply(s, [{ type: 'page.create', pageId: 'pg_late0001', title: 'Late' }]);
       // Late is linked twice after Home, the second link leading a submenu, so neither sorts.
-      s = apply(s, [own, remove('Kitchens'), remove('Baths'), insert(s, { label: 'Late', link: { type: 'page', target: 'pg_late0001' } }, 1), insert(s, { label: 'Late again', link: { type: 'page', target: 'pg_late0001' } }, 2), insert(s, { label: 'Child', sub: true, link: { type: 'url', target: 'https://child.example.com' } }, 3), follow]);
+      s = apply(s, [
+        own,
+        remove('Kitchens'),
+        remove('Baths'),
+        insert(s, { label: 'Late', link: { type: 'page', target: 'pg_late0001' } }, 1),
+        insert(s, { label: 'Late again', link: { type: 'page', target: 'pg_late0001' } }, 2),
+        insert(s, { label: 'Child', sub: true, link: { type: 'url', target: 'https://child.example.com' } }, 3),
+        follow
+      ]);
       expect(rows(s)).toEqual(['Home', 'Late', 'Late again', '  Child', 'About', 'Shop', 'Contact', 'Services', 'Lookbook']);
       // Removing the link that led Child leaves Late to sort: Child, now shown under it, goes along to its place.
       s = apply(s, [remove('Late again')]);
@@ -192,7 +282,17 @@ describe('the header menu order setting (#749)', () => {
       // Shop sits between About and Contact; Team, a page between them in Pages, takes its link there.
       s = apply(s, [{ type: 'page.create', pageId: 'pg_team0001', title: 'Team', afterPageId: pageId(s, 'About') }]);
       s = apply(s, [insert(s, { label: 'Blog', link: { type: 'url', target: 'https://blog.example.com' } }, 3)]);
-      s = apply(s, [{ type: 'instance.setProp', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: shop.id, field: 'link', value: { type: 'page', target: 'pg_team0001' } }]);
+      s = apply(s, [
+        {
+          type: 'instance.setProp',
+          owner: HEADER,
+          nodeId: menuOf(s).id,
+          prop: 'links',
+          itemId: shop.id,
+          field: 'link',
+          value: { type: 'page', target: 'pg_team0001' }
+        }
+      ]);
       // It never crosses Blog to sit right before Contact.
       expect(rows(s).slice(0, 5)).toEqual(['Home', 'About', 'Shop', 'Blog', 'Contact']);
     });
@@ -202,13 +302,35 @@ describe('the header menu order setting (#749)', () => {
       const row = (label: string, link: Record<string, unknown>, sub?: boolean) => ({ label, link, ...(sub ? { sub: true } : {}) });
       // Services is linked twice, once under Resources (another site), so neither of its links sorts.
       s = apply(s, [
-        { type: 'instance.setProp', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', value: [row('Services', { type: 'page', target: 'pg_services' }), row('Shop', { type: 'url', target: 'https://shop.example.com' }), row('Resources', { type: 'url', target: 'https://example.com' }), row('Our services', { type: 'page', target: 'pg_services' }, true), row('Home', { type: 'page', target: pageId(s, 'Home') })] },
+        {
+          type: 'instance.setProp',
+          owner: HEADER,
+          nodeId: menuOf(s).id,
+          prop: 'links',
+          value: [
+            row('Services', { type: 'page', target: 'pg_services' }),
+            row('Shop', { type: 'url', target: 'https://shop.example.com' }),
+            row('Resources', { type: 'url', target: 'https://example.com' }),
+            row('Our services', { type: 'page', target: 'pg_services' }, true),
+            row('Home', { type: 'page', target: pageId(s, 'Home') })
+          ]
+        },
         follow
       ]);
       expect(rows(s)).toEqual(['Services', 'Shop', 'Resources', '  Our services', 'Home']);
       const resources = links(s).find((l) => l.label === 'Resources')!;
       // Pointed at About, Resources goes after Home with its submenu; the top-level Services link stays first.
-      s = apply(s, [{ type: 'instance.setProp', owner: HEADER, nodeId: menuOf(s).id, prop: 'links', itemId: resources.id, field: 'link', value: { type: 'page', target: pageId(s, 'About') } }]);
+      s = apply(s, [
+        {
+          type: 'instance.setProp',
+          owner: HEADER,
+          nodeId: menuOf(s).id,
+          prop: 'links',
+          itemId: resources.id,
+          field: 'link',
+          value: { type: 'page', target: pageId(s, 'About') }
+        }
+      ]);
       expect(rows(s)).toEqual(['Services', 'Shop', 'Home', 'Resources', '  Our services']);
     });
 
@@ -249,7 +371,15 @@ describe('the header menu order setting (#749)', () => {
 
     it('takes the page’s footer item out with it too', () => {
       let s = following();
-      s = apply(s, [{ type: 'instance.listInsert', owner: FOOTER, nodeId: menuOf(s, 'footer').id, prop: 'links', item: { label: 'Services', link: { type: 'page', target: 'pg_services' } } }]);
+      s = apply(s, [
+        {
+          type: 'instance.listInsert',
+          owner: FOOTER,
+          nodeId: menuOf(s, 'footer').id,
+          prop: 'links',
+          item: { label: 'Services', link: { type: 'page', target: 'pg_services' } }
+        }
+      ]);
       const review = reviewPageRemoval(s, 'pg_services', pageId(s, 'Contact'));
       expect(review.menu).toEqual(['Services']);
       expect(review.footer).toEqual(['Services']);
@@ -273,7 +403,10 @@ describe('the header menu order setting (#749)', () => {
 
     it('promotes every link of a deleted page’s submenu to the top level', () => {
       let s = following();
-      s = apply(s, [{ type: 'page.update', pageId: 'pg_kitchens', route: '/kitchens/' }, { type: 'page.update', pageId: 'pg_baths001', route: '/baths/' }]);
+      s = apply(s, [
+        { type: 'page.update', pageId: 'pg_kitchens', route: '/kitchens/' },
+        { type: 'page.update', pageId: 'pg_baths001', route: '/baths/' }
+      ]);
       s = apply(s, [{ type: 'page.remove', pageId: 'pg_lookbook' }]);
       // Each page taken out of Lookbook is listed straight after it (#2294), so Baths, taken out last, comes first.
       expect(rows(s)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Services', 'Baths', 'Kitchens']);
@@ -315,7 +448,9 @@ describe('the header menu order setting (#749)', () => {
       const moved = apply(shared, [reorder(shared, ['Contact', 'Home', 'About', 'Services', 'Lookbook', 'Kitchens', 'Baths'])]);
       expect(rows(moved).slice(0, 4)).toEqual(['Contact', 'Home', 'Shop', 'About']);
       // The design's own list is left as it was.
-      expect((moved.components[node.definitionId].properties.links as unknown as { default: Row[] }).default.map((l) => l.label).slice(0, 2)).toEqual(['Home', 'About']);
+      expect(
+        (moved.components[node.definitionId].properties.links as unknown as { default: Row[] }).default.map((l) => l.label).slice(0, 2)
+      ).toEqual(['Home', 'About']);
     });
 
     it('leaves a list set from elsewhere, and a menu that must keep its links, alone', () => {
@@ -337,12 +472,18 @@ describe('the header menu order setting (#749)', () => {
       const before = rows(s);
       s = apply(s, [reorder(s, ['Services', 'Home', 'About', 'Contact', 'Lookbook', 'Kitchens', 'Baths'])]);
       expect(rows(s)).toEqual(before);
-      s = apply(s, [{ type: 'page.create', pageId: 'pg_pricing1', title: 'Pricing', afterPageId: pageId(s, 'Home'), addToNavigation: true }]);
+      s = apply(s, [
+        { type: 'page.create', pageId: 'pg_pricing1', title: 'Pricing', afterPageId: pageId(s, 'Home'), addToNavigation: true }
+      ]);
       expect(rows(s).at(-1)).toBe('Pricing');
       expect(reviewPageRemoval(s, 'pg_services', undefined).menu).toEqual(['Services']);
       s = apply(s, [{ type: 'page.remove', pageId: 'pg_services' }]);
       expect(rows(s)).not.toContain('Services');
-      expect(links(s).filter((l) => l.link.target === pageId(s, 'Contact')).map((l) => l.label)).toEqual(['Contact']);
+      expect(
+        links(s)
+          .filter((l) => l.link.target === pageId(s, 'Contact'))
+          .map((l) => l.label)
+      ).toEqual(['Contact']);
       // A hand move is the author's to make.
       expect(rows(apply(s, [moveRow(s, 'Contact', 0)]))[0]).toBe('Contact');
     });
@@ -386,7 +527,11 @@ describe('the header menu order setting (#749)', () => {
       expect(rows(s.state).slice(0, 4)).toEqual(['Home', 'Contact', 'Shop', 'About']);
       await oneStep(s, [reorder(s.state, ['Home', 'About', 'Contact', 'Lookbook', 'Kitchens', 'Baths', 'Services'])], 'Reorder pages');
       expect(rows(s.state)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Lookbook', '  Kitchens', '  Baths', 'Services']);
-      await oneStep(s, [{ type: 'page.create', pageId: 'pg_pricing1', title: 'Pricing', afterPageId: pageId(s.state, 'Home'), addToNavigation: true }], 'Add page');
+      await oneStep(
+        s,
+        [{ type: 'page.create', pageId: 'pg_pricing1', title: 'Pricing', afterPageId: pageId(s.state, 'Home'), addToNavigation: true }],
+        'Add page'
+      );
       expect(rows(s.state).slice(0, 2)).toEqual(['Home', 'Pricing']);
       await oneStep(s, [{ type: 'page.remove', pageId: 'pg_pricing1' }], 'Delete page');
       expect(rows(s.state)).not.toContain('Pricing');

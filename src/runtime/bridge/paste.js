@@ -26,9 +26,68 @@ export function onEditPaste(e) {
 }
 
 /** Pasted elements dropped with everything inside them. */
-const PASTE_DROP = new Set(['HEAD', 'TITLE', 'META', 'LINK', 'BASE', 'STYLE', 'SCRIPT', 'TEMPLATE', 'NOSCRIPT', 'IFRAME', 'FRAME', 'OBJECT', 'EMBED', 'APPLET', 'SVG', 'MATH', 'CANVAS', 'IMG', 'PICTURE', 'VIDEO', 'AUDIO', 'MAP', 'AREA', 'INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'OPTION', 'DIALOG']);
+const PASTE_DROP = new Set([
+  'HEAD',
+  'TITLE',
+  'META',
+  'LINK',
+  'BASE',
+  'STYLE',
+  'SCRIPT',
+  'TEMPLATE',
+  'NOSCRIPT',
+  'IFRAME',
+  'FRAME',
+  'OBJECT',
+  'EMBED',
+  'APPLET',
+  'SVG',
+  'MATH',
+  'CANVAS',
+  'IMG',
+  'PICTURE',
+  'VIDEO',
+  'AUDIO',
+  'MAP',
+  'AREA',
+  'INPUT',
+  'SELECT',
+  'TEXTAREA',
+  'BUTTON',
+  'OPTION',
+  'DIALOG'
+]);
 /** Pasted blocks, as the rich text holds them. Anything else is read for its text, marks and links. */
-const PASTE_BLOCKS = { P: 'p', DIV: 'p', SECTION: 'p', ARTICLE: 'p', HEADER: 'p', FOOTER: 'p', MAIN: 'p', ASIDE: 'p', NAV: 'p', ADDRESS: 'p', PRE: 'p', FIGURE: 'p', FIGCAPTION: 'p', DL: 'p', DT: 'p', DD: 'p', TR: 'p', CAPTION: 'p', H1: 'h3', H2: 'h3', H3: 'h3', H4: 'h4', H5: 'h4', H6: 'h4', BLOCKQUOTE: 'blockquote', UL: 'ul', OL: 'ol', LI: 'li' };
+const PASTE_BLOCKS = {
+  P: 'p',
+  DIV: 'p',
+  SECTION: 'p',
+  ARTICLE: 'p',
+  HEADER: 'p',
+  FOOTER: 'p',
+  MAIN: 'p',
+  ASIDE: 'p',
+  NAV: 'p',
+  ADDRESS: 'p',
+  PRE: 'p',
+  FIGURE: 'p',
+  FIGCAPTION: 'p',
+  DL: 'p',
+  DT: 'p',
+  DD: 'p',
+  TR: 'p',
+  CAPTION: 'p',
+  H1: 'h3',
+  H2: 'h3',
+  H3: 'h3',
+  H4: 'h4',
+  H5: 'h4',
+  H6: 'h4',
+  BLOCKQUOTE: 'blockquote',
+  UL: 'ul',
+  OL: 'ol',
+  LI: 'li'
+};
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
 /**
@@ -61,7 +120,11 @@ const LINK_RELS = ['nofollow', 'sponsored', 'ugc'];
 export const LINK_EVENT_ATTR = 'data-siteorigin-event';
 /** The authored relationships an anchor's rel holds: the security tokens a new tab adds are the site's, not the author's. */
 export function authoredRels(a) {
-  const has = new Set(String(a.getAttribute('rel') || '').toLowerCase().split(/[ \t\n\f\r]+/));
+  const has = new Set(
+    String(a.getAttribute('rel') || '')
+      .toLowerCase()
+      .split(/[ \t\n\f\r]+/)
+  );
   return LINK_RELS.filter((t) => has.has(t));
 }
 
@@ -125,7 +188,8 @@ function pastedRich(html) {
     if (kind === 'ul' || kind === 'ol') within = { kind: 'li', list: ctx.list || kind };
     // A list item copied without its list is a paragraph.
     else if (kind === 'li') within = ctx.list ? { kind: 'li', list: ctx.list } : { kind: 'p', list: '' };
-    else if (kind) within = ctx.kind === 'li' || ctx.kind === 'blockquote' || ctx.kind === 'h3' || ctx.kind === 'h4' ? ctx : { kind, list: '' };
+    else if (kind)
+      within = ctx.kind === 'li' || ctx.kind === 'blockquote' || ctx.kind === 'h3' || ctx.kind === 'h4' ? ctx : { kind, list: '' };
     // A block starts a line of its own, and what follows it starts another.
     if (kind) line = null;
     for (const c of n.childNodes) walk(c, within, inner);
@@ -151,7 +215,14 @@ function pastedRich(html) {
     const wraps = [m.href !== undefined && 'A', m.strong && 'STRONG', m.em && 'EM'].filter(Boolean);
     for (const tag of wraps) {
       const last = host.lastChild;
-      const same = last && last.nodeType === Node.ELEMENT_NODE && last.tagName === tag && (tag !== 'A' || (last.getAttribute('href') === m.href && last.hasAttribute('target') === !!m.newTab && (last.getAttribute('rel') || '') === (m.rel || '')));
+      const same =
+        last &&
+        last.nodeType === Node.ELEMENT_NODE &&
+        last.tagName === tag &&
+        (tag !== 'A' ||
+          (last.getAttribute('href') === m.href &&
+            last.hasAttribute('target') === !!m.newTab &&
+            (last.getAttribute('rel') || '') === (m.rel || '')));
       if (same) host = last;
       else {
         const w = document.createElement(tag);

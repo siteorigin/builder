@@ -8,7 +8,12 @@ import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
-vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } }, platform: 'darwin', addEventListener: () => undefined, removeEventListener: () => undefined });
+vi.stubGlobal('window', {
+  builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } },
+  platform: 'darwin',
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined
+});
 vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 
 interface EditorState {
@@ -19,7 +24,10 @@ interface EditorState {
   toasts: Array<{ text: string }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState> & Record<string, unknown>) => void };
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
+};
 const { openCollectionList, openFromChat } = (await load('../../src/renderer/src/lib/actions')) as {
   openCollectionList: (id: string, still: () => boolean) => Promise<void>;
   openFromChat: (o: { kind: 'entry'; collectionId: string; entryId: string }, still: () => boolean) => void;
@@ -28,14 +36,37 @@ const { openCollectionList, openFromChat } = (await load('../../src/renderer/src
 /** A Journal collection and a Notes collection, with an entry in Notes. */
 function project(): ProjectState {
   return applyOperations(createStarterState('business', 'Test', false), [
-    { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
-    { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } },
+    {
+      type: 'collection.create',
+      collectionId: 'journal',
+      name: 'Journal',
+      kind: 'editorial',
+      route: '/journal/',
+      pages: { detail: true, archive: true }
+    },
+    {
+      type: 'collection.create',
+      collectionId: 'notes',
+      name: 'Notes',
+      kind: 'editorial',
+      route: '/notes/',
+      pages: { detail: true, archive: true }
+    },
     { type: 'entry.create', collectionId: 'notes', entryId: 'en_note', title: 'A note' }
   ]).state;
 }
 
 describe('a collection opened from an AI result card', () => {
-  beforeEach(() => store.setState({ snapshot: { state: project(), revision: 1, workspaceKey: 'w#1' } as unknown as ProjectSnapshot, leftTab: 'layers', contentCollection: null, post: null, toasts: [], modal: null }));
+  beforeEach(() =>
+    store.setState({
+      snapshot: { state: project(), revision: 1, workspaceKey: 'w#1' } as unknown as ProjectSnapshot,
+      leftTab: 'layers',
+      contentCollection: null,
+      post: null,
+      toasts: [],
+      modal: null
+    })
+  );
 
   it('lists its entries in Content, letting go of an entry open in another collection', async () => {
     store.setState({ leftTab: 'posts', post: { collectionId: 'notes', entryId: 'en_note' } });

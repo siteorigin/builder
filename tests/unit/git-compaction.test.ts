@@ -37,7 +37,11 @@ const decode = (b: Uint8Array) => new TextDecoder().decode(b);
 const loose = () =>
   readdirSync(join(gitdir(), 'objects'))
     .filter((d) => /^[0-9a-f]{2}$/.test(d))
-    .flatMap((d) => readdirSync(join(gitdir(), 'objects', d)).filter((f) => /^[0-9a-f]{38}$/.test(f)).map((f) => d + f));
+    .flatMap((d) =>
+      readdirSync(join(gitdir(), 'objects', d))
+        .filter((f) => /^[0-9a-f]{38}$/.test(f))
+        .map((f) => d + f)
+    );
 const isLoose = (oid: Oid) => existsSync(join(gitdir(), 'objects', oid.slice(0, 2), oid.slice(2)));
 /** Every object the packs' indexes name. */
 const packed = () => new Set(packs().flatMap((p) => [...packIndex(readFileSync(join(packDir(), p.replace(/pack$/, 'idx'))))!.keys()]));
@@ -77,7 +81,8 @@ async function expectHistory(repo: Repo, saved: Array<{ commit: Oid; files: Reco
   const listed = await repo.listCommits(VERSIONS_BRANCH, 1000);
   expect(listed.map((c) => c.oid)).toEqual(saved.map((s) => s.commit).reverse());
   for (const { commit, files } of saved) {
-    for (const [path, bytes] of Object.entries(files)) expect(Buffer.from(await repo.readBlob(commit, path)).equals(Buffer.from(bytes))).toBe(true);
+    for (const [path, bytes] of Object.entries(files))
+      expect(Buffer.from(await repo.readBlob(commit, path)).equals(Buffer.from(bytes))).toBe(true);
   }
 }
 
@@ -87,10 +92,20 @@ describe('compacting the versions repository', () => {
     const saved: Array<{ commit: Oid; files: Record<string, Uint8Array> }> = [];
     for (let n = 0; n < 12; n++) saved.push({ commit: await save(repo, versionFiles(n)), files: versionFiles(n) });
     // A lightweight tag, and an annotated tag that alone keeps a history of its own.
-    const side = await repo.writeCommit({ tree: await repo.writeFiles([{ path: 'side.txt', bytes: text('only on the tag') }]), parents: [], author: APP, committer: APP, message: 'Side\n' });
+    const side = await repo.writeCommit({
+      tree: await repo.writeFiles([{ path: 'side.txt', bytes: text('only on the tag') }]),
+      parents: [],
+      author: APP,
+      committer: APP,
+      message: 'Side\n'
+    });
     mkdirSync(join(gitdir(), 'refs', 'tags'), { recursive: true });
     writeFileSync(join(gitdir(), 'refs', 'tags', 'light'), `${saved[3].commit}\n`);
-    const annotated = await git.writeTag({ fs: nodeFs, gitdir: gitdir(), tag: { object: side, type: 'commit', tag: 'annotated', tagger: APP, message: 'Tagged\n' } });
+    const annotated = await git.writeTag({
+      fs: nodeFs,
+      gitdir: gitdir(),
+      tag: { object: side, type: 'commit', tag: 'annotated', tagger: APP, message: 'Tagged\n' }
+    });
     writeFileSync(join(gitdir(), 'refs', 'tags', 'annotated'), `${annotated}\n`);
     const photoOid = objectId('blob', photo(1));
     const before = loose().length;
@@ -109,7 +124,10 @@ describe('compacting the versions repository', () => {
     expect(decode(await fresh.readBlob(side, 'side.txt'))).toBe('only on the tag');
     expect((await git.readTag({ fs: nodeFs, gitdir: gitdir(), oid: annotated })).tag.object).toBe(side);
     if (GIT) {
-      const fsck = spawnSync(GIT, ['--git-dir', gitdir(), 'fsck', '--strict', '--full', '--no-dangling', '--no-progress'], { encoding: 'utf8', env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', HOME: root } });
+      const fsck = spawnSync(GIT, ['--git-dir', gitdir(), 'fsck', '--strict', '--full', '--no-dangling', '--no-progress'], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', HOME: root }
+      });
       expect(fsck.status, fsck.stderr).toBe(0);
       expect(fsck.stderr).not.toMatch(/error|warning|missing/i);
       const verify = spawnSync(GIT, ['verify-pack', join(packDir(), packs()[0].replace(/pack$/, 'idx'))], { encoding: 'utf8' });
@@ -159,7 +177,9 @@ describe('compacting the versions repository', () => {
     const tip = (await repo.resolveRef(VERSIONS_BRANCH))!;
     const { parents, message } = await repo.readCommit(tip);
     expect(await repo.writeCommit({ tree, parents, author: APP, committer: APP, message })).toBe(tip);
-    expect(await repo.writeBlob({ bytes: versionFiles(5)['siteorigin/site.json'] })).toBe(objectId('blob', versionFiles(5)['siteorigin/site.json']));
+    expect(await repo.writeBlob({ bytes: versionFiles(5)['siteorigin/site.json'] })).toBe(
+      objectId('blob', versionFiles(5)['siteorigin/site.json'])
+    );
     // A tree that names a packed blob by its name, as a save of an unchanged file does.
     const byName = await repo.writeFiles([{ path: 'again.json', oid: objectId('blob', versionFiles(5)['siteorigin/site.json']) }]);
     expect(loose().sort()).toEqual([...after, byName].sort());
@@ -271,7 +291,14 @@ describe('compacting the versions repository', () => {
     writeFileSync(join(packDir(), `${name}.pack`), 'orphan');
     await openRepo(root, { processAlive: (pid) => pid === process.pid }).compact();
     expect(readdirSync(packDir()).sort()).toEqual(
-      [`${name}.pack`, `pack-${'2'.repeat(40)}.keep`, `pack-${'3'.repeat(40)}.keep`, `pack-${'4'.repeat(40)}.keep`, `tmp_pack_${HOST}_${process.pid}_abcdef`, 'tmp_pack_XXXXXX'].sort()
+      [
+        `${name}.pack`,
+        `pack-${'2'.repeat(40)}.keep`,
+        `pack-${'3'.repeat(40)}.keep`,
+        `pack-${'4'.repeat(40)}.keep`,
+        `tmp_pack_${HOST}_${process.pid}_abcdef`,
+        'tmp_pack_XXXXXX'
+      ].sort()
     );
   });
 
@@ -307,7 +334,11 @@ describe('compaction in the Git worker', () => {
     let tip: Oid | null = null;
     for (let n = 0; n < 6; n++) {
       const tree = await ask({ op: 'writeFiles', root, files: Object.entries(versionFiles(n)).map(([path, bytes]) => ({ path, bytes })) });
-      const commit = await ask({ op: 'writeCommit', root, commit: { tree, parents: tip ? [tip] : [], author: APP, committer: APP, message: `V${n}\n` } });
+      const commit = await ask({
+        op: 'writeCommit',
+        root,
+        commit: { tree, parents: tip ? [tip] : [], author: APP, committer: APP, message: `V${n}\n` }
+      });
       await ask({ op: 'advanceRef', root, ref: VERSIONS_BRANCH, next: commit, expected: tip });
       tip = commit;
       // The save has its answer before anything is packed.
@@ -318,7 +349,14 @@ describe('compaction in the Git worker', () => {
     const tree = await ask({ op: 'writeFiles', root, files: [{ path: 'between.txt', bytes: text('between') }] });
     expect(tree).toMatch(/^[0-9a-f]{40}$/);
     await expect.poll(() => loose().length, { timeout: 5000 }).toBeLessThanOrEqual(SMALL.looseThreshold! + 2);
-    expect((await openRepo(root).listCommits(VERSIONS_BRANCH, 100)).map((c) => c.message)).toEqual(['V5\n', 'V4\n', 'V3\n', 'V2\n', 'V1\n', 'V0\n']);
+    expect((await openRepo(root).listCommits(VERSIONS_BRANCH, 100)).map((c) => c.message)).toEqual([
+      'V5\n',
+      'V4\n',
+      'V3\n',
+      'V2\n',
+      'V1\n',
+      'V0\n'
+    ]);
   });
 
   it('never compacts when told not to', async () => {
@@ -327,8 +365,20 @@ describe('compaction in the Git worker', () => {
     await service.handle({ id: 1, op: 'init', root });
     let tip: Oid | null = null;
     for (let n = 0; n < 6; n++) {
-      const tree = (await service.handle({ id: n * 3 + 2, op: 'writeFiles', root, files: Object.entries(versionFiles(n)).map(([path, bytes]) => ({ path, bytes })) }), replies.at(-1)!) as { value: Oid };
-      const commit = (await service.handle({ id: n * 3 + 3, op: 'writeCommit', root, commit: { tree: tree.value, parents: tip ? [tip] : [], author: APP, committer: APP, message: 'V\n' } }), replies.at(-1)!) as { value: Oid };
+      const tree = (await service.handle({
+        id: n * 3 + 2,
+        op: 'writeFiles',
+        root,
+        files: Object.entries(versionFiles(n)).map(([path, bytes]) => ({ path, bytes }))
+      }),
+      replies.at(-1)!) as { value: Oid };
+      const commit = (await service.handle({
+        id: n * 3 + 3,
+        op: 'writeCommit',
+        root,
+        commit: { tree: tree.value, parents: tip ? [tip] : [], author: APP, committer: APP, message: 'V\n' }
+      }),
+      replies.at(-1)!) as { value: Oid };
       await service.handle({ id: n * 3 + 4, op: 'advanceRef', root, ref: VERSIONS_BRANCH, next: commit.value, expected: tip });
       tip = commit.value;
     }

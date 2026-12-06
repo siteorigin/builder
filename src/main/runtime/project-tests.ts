@@ -20,7 +20,9 @@ import { randomBytes } from 'node:crypto';
 import { LineTail } from './line-tail';
 import { endTree } from './process-tree';
 
-export type TestOutcome = { status: 'passed' | 'failed' | 'cancelled' | 'timed-out'; exitCode: number | null; summary: string } | { status: 'not-started'; exitCode: null; summary: string };
+export type TestOutcome =
+  | { status: 'passed' | 'failed' | 'cancelled' | 'timed-out'; exitCode: number | null; summary: string }
+  | { status: 'not-started'; exitCode: null; summary: string };
 
 export interface ProjectTestOptions {
   /** The project's folder. */
@@ -53,7 +55,9 @@ export function declaredTestScript(packageJson: string | null): string | null {
   try {
     const script = (JSON.parse(packageJson) as { scripts?: { test?: unknown } } | null)?.scripts?.test;
     // npm's own placeholder fails on purpose: it is no tests.
-    return typeof script === 'string' && script.trim() && !/^echo "Error: no test specified" && exit 1$/.test(script.trim()) ? script : null;
+    return typeof script === 'string' && script.trim() && !/^echo "Error: no test specified" && exit 1$/.test(script.trim())
+      ? script
+      : null;
   } catch {
     return null;
   }
@@ -87,7 +91,8 @@ export async function findTestFile(dir: string, signal?: AbortSignal): Promise<s
       if (++read > TEST_SEARCH_LIMIT) return null;
       const path = rel ? `${rel}/${e.name}` : e.name;
       if (e.isFile() && isTestFile(path)) return path;
-      if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules' && !(!rel && (e.name === 'build' || e.name === 'static'))) folders.push(path);
+      if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules' && !(!rel && (e.name === 'build' || e.name === 'static')))
+        folders.push(path);
     }
   }
   return null;
@@ -108,7 +113,11 @@ export function withVitestScript(packageJson: string): string | null {
   const scripts = (pkg as { scripts?: unknown }).scripts;
   if (scripts !== undefined && (!scripts || typeof scripts !== 'object' || Array.isArray(scripts))) return null;
   const indent = /^[ \t]+(?=")/m.exec(packageJson)?.[0] ?? '\t';
-  const out = JSON.stringify({ ...pkg, scripts: { ...(scripts as Record<string, unknown> | undefined), test: VITEST.script } }, null, indent);
+  const out = JSON.stringify(
+    { ...pkg, scripts: { ...(scripts as Record<string, unknown> | undefined), test: VITEST.script } },
+    null,
+    indent
+  );
   return packageJson.endsWith('\n') ? `${out}\n` : out;
 }
 
@@ -196,7 +205,13 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
     return await new Promise<TestOutcome>((resolve) => {
       let child: ChildProcess;
       try {
-        child = spawn(opts.execPath, [opts.npmCli, 'test'], { cwd: opts.dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: platform !== 'win32', windowsHide: true });
+        child = spawn(opts.execPath, [opts.npmCli, 'test'], {
+          cwd: opts.dir,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+          detached: platform !== 'win32',
+          windowsHide: true
+        });
       } catch (e) {
         resolve({ status: 'not-started', exitCode: null, summary: `The tests could not be started: ${(e as Error).message}` });
         return;
@@ -222,11 +237,21 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
       /** How the run ended, once npm has: by its exit code, or by the stop that ended it. */
       const conclude = (code: number | null, sig: NodeJS.Signals | null) => {
         if (ending === 'cancelled') return finish({ status: 'cancelled', exitCode: code, summary: 'Stopped.' });
-        if (ending === 'timed-out') return finish({ status: 'timed-out', exitCode: code, summary: `Stopped after ${Math.round(opts.timeoutMs / 60_000)} minutes: the tests were still running.` });
+        if (ending === 'timed-out')
+          return finish({
+            status: 'timed-out',
+            exitCode: code,
+            summary: `Stopped after ${Math.round(opts.timeoutMs / 60_000)} minutes: the tests were still running.`
+          });
         if (code === 0) return finish({ status: 'passed', exitCode: 0, summary: 'The tests passed.' });
         // Vitest (the starter's runner) fails a run that found no test files: no test failed, there is none yet.
-        if (code === 1 && tail.read().some((l) => /^No test files found\b/.test(l.trim()))) return finish({ status: 'not-started', exitCode: null, summary: NO_TEST_FILES });
-        finish({ status: 'failed', exitCode: code, summary: code === null ? `The tests stopped (${sig ?? 'signal'}).` : `The tests failed (exit code ${code}).` });
+        if (code === 1 && tail.read().some((l) => /^No test files found\b/.test(l.trim())))
+          return finish({ status: 'not-started', exitCode: null, summary: NO_TEST_FILES });
+        finish({
+          status: 'failed',
+          exitCode: code,
+          summary: code === null ? `The tests stopped (${sig ?? 'signal'}).` : `The tests failed (exit code ${code}).`
+        });
       };
       const stop = (why: 'cancelled' | 'timed-out') => {
         if (ending || settled) return;

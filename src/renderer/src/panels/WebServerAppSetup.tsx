@@ -13,7 +13,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, TriangleAlert } from 'lucide-react';
 import type { HostingBinding, HostingSmoke } from '@shared/hosting';
-import { webServerAppAwaitsSetup, webServerAppNotAnswering, webServerAppSetupKey, webServerAppSetupValues, webServerNodeUnavailableMessage, type WebServerAppSetupValues } from '@shared/web-server-app';
+import {
+  webServerAppAwaitsSetup,
+  webServerAppNotAnswering,
+  webServerAppSetupKey,
+  webServerAppSetupValues,
+  webServerNodeUnavailableMessage,
+  type WebServerAppSetupValues
+} from '@shared/web-server-app';
 import { CopyText } from '../components/CopyText';
 import { targetChanges } from '../lib/hosting-run';
 import { Disclosure } from '../components/Disclosure';
@@ -38,7 +45,11 @@ export function setupRows(v: WebServerAppSetupValues): Row[] {
     { label: 'Application mode', value: v.mode, hint: 'Choose it from the list.' },
     { label: 'Application root', value: v.root },
     { label: 'Application URL', value: v.domain, hint: 'Choose the domain from the list.' },
-    { label: 'Application URL path', value: v.path, hint: v.path ? 'Type it in the box beside the domain.' : 'Leave the box beside the domain empty: the app is at the domain’s root.' },
+    {
+      label: 'Application URL path',
+      value: v.path,
+      hint: v.path ? 'Type it in the box beside the domain.' : 'Leave the box beside the domain empty: the app is at the domain’s root.'
+    },
     { label: 'Application startup file', value: v.startupFile }
   ];
 }
@@ -47,7 +58,10 @@ export function setupRows(v: WebServerAppSetupValues): Row[] {
 export function WebServerAppSetupSteps({ values, id }: { values: WebServerAppSetupValues; id?: string }) {
   return (
     <div className="web-server-app-steps" id={id} data-testid="web-server-app-steps">
-      <p className="web-server-note">In cPanel, open Setup Node.js App and choose Create Application. Give it these values, then choose Create. If your cPanel has no Setup Node.js App, ask your host whether it can run Node.js apps.</p>
+      <p className="web-server-note">
+        In cPanel, open Setup Node.js App and choose Create Application. Give it these values, then choose Create. If your cPanel has no
+        Setup Node.js App, ask your host whether it can run Node.js apps.
+      </p>
       <dl className="web-server-app-fields">
         {setupRows(values).map((row) => (
           <div className="web-server-app-field" key={row.label} data-testid="web-server-app-field">
@@ -103,7 +117,8 @@ export function WebServerAppCard({
   if (app.nodeUnavailable)
     return (
       <p className="web-server-problem" id={describedId} role="note" data-testid="web-server-app-unavailable">
-        <TriangleAlert size={13} aria-hidden /> <span>{webServerNodeUnavailableMessage(app.nodeUnavailable, app.minNode)} Change the web server to publish it.</span>
+        <TriangleAlert size={13} aria-hidden />{' '}
+        <span>{webServerNodeUnavailableMessage(app.nodeUnavailable, app.minNode)} Change the web server to publish it.</span>
       </p>
     );
   if (!app.manualSetup) return null;
@@ -114,7 +129,10 @@ export function WebServerAppCard({
       if (disabled || confirming) return;
       const opening = getState().snapshot?.workspaceKey;
       // The target's card, which stays: its Publish button is where focus goes once the word is kept.
-      const card = document.activeElement === confirmButton.current ? confirmButton.current?.closest<HTMLElement>('[data-testid="publish-target"]') : null;
+      const card =
+        document.activeElement === confirmButton.current
+          ? confirmButton.current?.closest<HTMLElement>('[data-testid="publish-target"]')
+          : null;
       // A change of the target under way, as a choice of it is: a dialog opened again meanwhile, or the toolbar's Publish
       // changes, reads the target once it lands.
       let done!: () => void;
@@ -129,7 +147,8 @@ export function WebServerAppCard({
         await refresh();
         // The button is gone with the step: focus goes on to Publish, which the word was for.
         const at = document.activeElement;
-        if (r.ok && card && (at === confirmButton.current || !at || at === document.body)) card.querySelector<HTMLButtonElement>('.publish-go')?.focus();
+        if (r.ok && card && (at === confirmButton.current || !at || at === document.body))
+          card.querySelector<HTMLButtonElement>('.publish-go')?.focus();
       } catch (x) {
         if (mounted.current) setProblem((x as Error).message || 'That could not be saved.');
       } finally {
@@ -141,11 +160,18 @@ export function WebServerAppCard({
     return (
       <div className="web-server-app-setup" role="group" aria-labelledby={`${ids}-title`} data-testid="web-server-app-setup">
         <p id={describedId}>
-          <strong id={`${ids}-title`}>Set up the Node.js app in cPanel first.</strong> SiteOrigin Builder can’t set it up on this server itself, so it publishes once you have.
+          <strong id={`${ids}-title`}>Set up the Node.js app in cPanel first.</strong> SiteOrigin Builder can’t set it up on this server
+          itself, so it publishes once you have.
         </p>
         <WebServerAppSetupSteps values={values} />
         <div className="web-server-actions">
-          <button ref={confirmButton} type="button" className="btn btn-primary" aria-disabled={disabled || confirming || undefined} onClick={() => void confirm()}>
+          <button
+            ref={confirmButton}
+            type="button"
+            className="btn btn-primary"
+            aria-disabled={disabled || confirming || undefined}
+            onClick={() => void confirm()}
+          >
             <Check size={13} aria-hidden /> {confirming ? 'Saving…' : 'I’ve set up the app'}
           </button>
         </div>
@@ -160,8 +186,19 @@ export function WebServerAppCard({
   // Set up, as the author said: the values stay at hand, and open once a publish found no app answering.
   const notAnswering = webServerAppNotAnswering(smoke ?? binding.receipt?.smoke);
   return (
-    <Disclosure key={`${setup}:${notAnswering}`} className="web-server-app-setup" summary={notAnswering ? 'Check the Setup Node.js App step' : 'Setup Node.js App values'} open={notAnswering || undefined} testId="web-server-app-values">
-      {notAnswering && <p className="web-server-note">The last publish found no app answering at {binding.server.publicUrl}. Check the app in cPanel’s Setup Node.js App has these values and is started, then publish again.</p>}
+    <Disclosure
+      key={`${setup}:${notAnswering}`}
+      className="web-server-app-setup"
+      summary={notAnswering ? 'Check the Setup Node.js App step' : 'Setup Node.js App values'}
+      open={notAnswering || undefined}
+      testId="web-server-app-values"
+    >
+      {notAnswering && (
+        <p className="web-server-note">
+          The last publish found no app answering at {binding.server.publicUrl}. Check the app in cPanel’s Setup Node.js App has these
+          values and is started, then publish again.
+        </p>
+      )}
       <WebServerAppSetupSteps values={values} />
     </Disclosure>
   );

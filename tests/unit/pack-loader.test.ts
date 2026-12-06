@@ -67,7 +67,12 @@ const asManaged = (c: ComponentDefinition): ComponentDefinition => {
   const inner = [...new Set(Object.values(c.parts).map((p) => p.nodeId))].filter((id) => id !== 'root' && !(id in own));
   const slots = Object.keys(c.slots ?? {});
   const nodes: Nodes = {
-    root: { id: 'root', kind: 'element', tag: 'div', children: [...inner, ...slots.map((s) => `slot-${s}`), ...(c.componentId === 'media.carousel' ? ['track'] : []), 'say', 'go'] },
+    root: {
+      id: 'root',
+      kind: 'element',
+      tag: 'div',
+      children: [...inner, ...slots.map((s) => `slot-${s}`), ...(c.componentId === 'media.carousel' ? ['track'] : []), 'say', 'go']
+    },
     ...Object.fromEntries(inner.map((id) => [id, { id, kind: 'element', tag: 'div', children: [] }])),
     ...Object.fromEntries(slots.map((s) => [`slot-${s}`, { id: `slot-${s}`, kind: 'slot', slot: s }])),
     ...own,
@@ -82,14 +87,30 @@ const asManaged = (c: ComponentDefinition): ComponentDefinition => {
  * keeps Foundation's own code components as they are; otherwise the pack brings data only.
  */
 /** One entry layout holding `tree`, as a pack's collection layouts. */
-const entryLayout = (tree: unknown) => [{ id: 'article', name: 'Article', description: 'One entry.', target: 'entry' as const, tree: tree as never }];
+const entryLayout = (tree: unknown) => [
+  { id: 'article', name: 'Article', description: 'One entry.', target: 'entry' as const, tree: tree as never }
+];
 
 function studio(id = 'studio', reuse = false, change: (c: ComponentDefinition) => ComponentDefinition = (c) => c): AuthoredPack {
   // Foundation itself, never the default theme standing in for it when another load has replaced the registry.
   const foundation = findTheme('foundation');
   if (!foundation) throw new Error('Foundation is not registered.');
   // Without Foundation's content, which shows sample pictures a release built here does not carry.
-  const author = createPack(metaOf(foundation, { id, name: 'Studio', version: '1.0.0', license: 'MIT', devOnly: undefined, fonts: [builtinFont('Lora')], pageLayouts: undefined, patterns: undefined, siteKits: undefined, collectionLayouts: undefined, defaults: undefined }));
+  const author = createPack(
+    metaOf(foundation, {
+      id,
+      name: 'Studio',
+      version: '1.0.0',
+      license: 'MIT',
+      devOnly: undefined,
+      fonts: [builtinFont('Lora')],
+      pageLayouts: undefined,
+      patterns: undefined,
+      siteKits: undefined,
+      collectionLayouts: undefined,
+      defaults: undefined
+    })
+  );
   return author.define(foundation.components.map((c) => author.adopt(change(c.kind === 'code' && !reuse ? asManaged(c) : c))));
 }
 /** Copy a release the app ships (Foundation, or the development fixture) into `root`, as it is committed. */
@@ -107,12 +128,26 @@ let light: Buffer;
 let dark: Buffer;
 /** Write a release of `pack` into `root`, with two (different) preview images. Returns its folder. */
 async function release(root: string, pack: AuthoredPack = studio()): Promise<string> {
-  light ??= await sharp({ create: { width: 8, height: 5, channels: 3, background: '#e0e0e0' } }).webp().toBuffer();
-  dark ??= await sharp({ create: { width: 8, height: 5, channels: 3, background: '#202020' } }).webp().toBuffer();
+  light ??= await sharp({ create: { width: 8, height: 5, channels: 3, background: '#e0e0e0' } })
+    .webp()
+    .toBuffer();
+  dark ??= await sharp({ create: { width: 8, height: 5, channels: 3, background: '#202020' } })
+    .webp()
+    .toBuffer();
   const { pack: built, files } = buildPack(pack);
-  const previews = { 'hero.split': { default: 'previews/hero.split.webp', variants: { tone: { inverse: 'previews/hero.split--tone-inverse.webp' } } } };
+  const previews = {
+    'hero.split': { default: 'previews/hero.split.webp', variants: { tone: { inverse: 'previews/hero.split--tone-inverse.webp' } } }
+  };
   const dir = join(root, built.id);
-  writeRelease(dir, { ...built, previews }, files, new Map([['previews/hero.split.webp', light], ['previews/hero.split--tone-inverse.webp', dark]]));
+  writeRelease(
+    dir,
+    { ...built, previews },
+    files,
+    new Map([
+      ['previews/hero.split.webp', light],
+      ['previews/hero.split--tone-inverse.webp', dark]
+    ])
+  );
   return dir;
 }
 
@@ -140,9 +175,17 @@ const sampleProperties = () => ({
   sampleHeadline: P.sample(P.str('Headline', 'Gardens planted to last')),
   sampleIntro: P.sample(P.rich('Intro', ['Tell visitors what you grow and where.'])),
   searchLabel: P.str('Search label', 'Search'),
-  samplePlans: P.sample(P.list('Plans', 'Plan', { name: P.sample(P.str('Name', 'New plan')), period: P.str('Period', 'Monthly') }, [{ name: 'Starter', period: 'Monthly' }])),
+  samplePlans: P.sample(
+    P.list('Plans', 'Plan', { name: P.sample(P.str('Name', 'New plan')), period: P.str('Period', 'Monthly') }, [
+      { name: 'Starter', period: 'Monthly' }
+    ])
+  ),
   sampleAction: P.object('Action', { label: P.sample(P.str('Label', 'Book a visit')), link: P.link('Link') }),
-  sampleSpecs: P.sample({ type: 'table' as const, label: 'Specs', default: { columns: [{ id: 'col_a', label: 'Size' }], rows: [{ id: 'row_a', cells: { col_a: [{ text: 'Large' }] } }] } })
+  sampleSpecs: P.sample({
+    type: 'table' as const,
+    label: 'Specs',
+    default: { columns: [{ id: 'col_a', label: 'Size' }], rows: [{ id: 'row_a', cells: { col_a: [{ text: 'Large' }] } }] }
+  })
 });
 /** A computed list of a collection's entries (or of a feed named `feed`), with fields the feed fills and none marked. */
 const computedList = (feed = 'entries'): Record<string, unknown> => ({
@@ -150,7 +193,10 @@ const computedList = (feed = 'entries'): Record<string, unknown> => ({
   label: 'Posts',
   itemLabel: 'Post',
   feed,
-  fields: { title: { type: 'string', label: 'Title', default: '' }, pageLink: { type: 'link', label: 'Link', default: { type: 'none', target: '' } } },
+  fields: {
+    title: { type: 'string', label: 'Title', default: '' },
+    pageLink: { type: 'link', label: 'Link', default: { type: 'none', target: '' } }
+  },
   default: []
 });
 /** Add the sample-marked properties to a release's centered hero, then change them (and nothing else). */
@@ -162,7 +208,10 @@ function editSampled(dir: string, change: (props: Record<string, Record<string, 
   });
 }
 /** Studio, its centered hero authored with the sample-marked properties. */
-const sampled = (): AuthoredPack => studio('studio', false, (c) => (c.componentId === 'hero.centered' ? { ...c, properties: { ...c.properties, ...sampleProperties() } } : c));
+const sampled = (): AuthoredPack =>
+  studio('studio', false, (c) =>
+    c.componentId === 'hero.centered' ? { ...c, properties: { ...c.properties, ...sampleProperties() } } : c
+  );
 
 describe('loading a theme pack release', () => {
   it('loads a pack whose design and collection layout draw decorative dividers (issue #356)', async () => {
@@ -174,8 +223,13 @@ describe('loading a theme pack release', () => {
       m.collectionLayouts = entryLayout({ rootIds: ['d'], nodes: { d: { id: 'd', kind: 'divider', shape: 'wave' } } });
     });
     const { pack } = await loadPackDir(dir, user(root));
-    expect(pack.components.find((c) => c.componentId === 'media.carousel')!.tree!.nodes.caption).toMatchObject({ shape: 'icon', icon: 'leaf' });
-    expect(Object.values(pack.collectionLayouts![0].tree.nodes)).toContainEqual(expect.objectContaining({ kind: 'divider', shape: 'wave' }));
+    expect(pack.components.find((c) => c.componentId === 'media.carousel')!.tree!.nodes.caption).toMatchObject({
+      shape: 'icon',
+      icon: 'leaf'
+    });
+    expect(Object.values(pack.collectionLayouts![0].tree.nodes)).toContainEqual(
+      expect.objectContaining({ kind: 'divider', shape: 'wave' })
+    );
   });
 
   it('loads a valid pack exactly as it was built, with its digest and files', async () => {
@@ -204,7 +258,13 @@ describe('loading a theme pack release', () => {
     // `none` is a style too: the theme was designed without entrances, at the speed its designs' own play.
     edit(plain, (m) => (m.defaults = { motion: { entrance: 'none', speed: 'leisurely' } }));
     expect((await loadPackDir(plain, user(root))).pack.defaults?.motion).toEqual({ entrance: 'none', speed: 'leisurely' });
-    for (const bad of [{ entrance: 'zoom', speed: 'standard' }, { entrance: 'lift', speed: 'slow' }, { entrance: 'lift' }, { entrance: 'lift', speed: 'standard', delay: 1 }, 'lift']) {
+    for (const bad of [
+      { entrance: 'zoom', speed: 'standard' },
+      { entrance: 'lift', speed: 'slow' },
+      { entrance: 'lift' },
+      { entrance: 'lift', speed: 'standard', delay: 1 },
+      'lift'
+    ]) {
       edit(plain, (m) => (m.defaults = { motion: bad as never }));
       await expect(loadPackDir(plain, user(root)), JSON.stringify(bad)).rejects.toThrow(/malformed at defaults\.motion/);
     }
@@ -234,7 +294,12 @@ describe('loading a theme pack release', () => {
     const dir = await release(root, sampled());
     // A field the entries leave alone shows its own default on every row, so it may be marked.
     const list = computedList();
-    (list.fields as Record<string, unknown>).readMore = { type: 'string', label: 'Read more', default: 'Keep reading', sampleDefault: true };
+    (list.fields as Record<string, unknown>).readMore = {
+      type: 'string',
+      label: 'Read more',
+      default: 'Keep reading',
+      sampleDefault: true
+    };
     editSampled(dir, (props) => (props.posts = list));
     const { pack } = await loadPackDir(dir, user(root));
     expect(pack.components.find((c) => c.componentId === 'hero.centered')!.properties.posts).toEqual(list);
@@ -242,304 +307,901 @@ describe('loading a theme pack release', () => {
 
   const refusals: Array<[string, (dir: string) => void | Promise<void>, RegExp]> = [
     ['a manifest that is not JSON', (d) => writeFileSync(join(d, 'pack.json'), '{ "id": '), /pack\.json is not valid JSON/],
-    ['a dependency the pack does not have', (d) => edit(d, (m) => (m.components.find((c) => c.kind === 'managed')!.dependencies = ['studio.nope'])), /depends on "studio\.nope", which the pack does not have/],
+    [
+      'a dependency the pack does not have',
+      (d) => edit(d, (m) => (m.components.find((c) => c.kind === 'managed')!.dependencies = ['studio.nope'])),
+      /depends on "studio\.nope", which the pack does not have/
+    ],
     ['a newer release format', (d) => edit(d, (m) => (m.format = 3)), /release format 3; this app reads format 2/],
     ['a missing name', (d) => edit(d, (m) => delete (m as Partial<PackManifest>).name), /malformed at name/],
     // Theme content names components by their ID in the pack: a project's definition could be one the project lacks.
-    ['a collection layout that names a project definition', (d) => edit(d, (m) => (m.collectionLayouts = entryLayout({ rootIds: ['a'], nodes: { a: { id: 'a', kind: 'instance', definitionId: 'x', props: {} } } }))), /node "a" names a project definition/],
-    ['a collection layout that places a component the pack lacks', (d) => edit(d, (m) => (m.collectionLayouts = entryLayout({ rootIds: ['a'], nodes: { a: { id: 'a', kind: 'instance', componentId: 'nope.nope', props: {} } } }))), /places "nope\.nope", which the pack does not have/],
-    ['an unknown top-level field (an install hook)', (d) => edit(d, (m) => Object.assign(m, { postinstall: 'node evil.js' })), /malformed at the top level/],
+    [
+      'a collection layout that names a project definition',
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            (m.collectionLayouts = entryLayout({
+              rootIds: ['a'],
+              nodes: { a: { id: 'a', kind: 'instance', definitionId: 'x', props: {} } }
+            }))
+        ),
+      /node "a" names a project definition/
+    ],
+    [
+      'a collection layout that places a component the pack lacks',
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            (m.collectionLayouts = entryLayout({
+              rootIds: ['a'],
+              nodes: { a: { id: 'a', kind: 'instance', componentId: 'nope.nope', props: {} } }
+            }))
+        ),
+      /places "nope\.nope", which the pack does not have/
+    ],
+    [
+      'an unknown top-level field (an install hook)',
+      (d) => edit(d, (m) => Object.assign(m, { postinstall: 'node evil.js' })),
+      /malformed at the top level/
+    ],
     ['a folder named for another pack', (d) => edit(d, (m) => (m.id = 'other')), /folder is named "studio" but holds the pack "other"/],
-    ['a component under another pack ID', (d) => edit(d, (m) => (m.components[2].id = 'foundation.hero.centered')), /must be "studio\.hero\.centered"/],
-    ['a component that claims another pack', (d) => edit(d, (m) => (m.components[2].provenance = { ...m.components[2].provenance, pack: 'foundation' })), /comes from another pack/],
-    ['a licence that forbids publishing', (d) => edit(d, (m) => (m.components[3].license = 'LicenseRef-Proprietary')), /does not allow it to be published/],
-    ['a font licence that forbids publishing', (d) => edit(d, (m) => (m.fonts[0].license = 'LicenseRef-Desktop-Only')), /font Lora has the license/],
-    ['an element whose child is missing', (d) => edit(d, (m) => (m.components[2].tree!.nodes[m.components[2].tree!.rootIds[0]] as { children: string[] }).children.push('ghost')), /lists a child "ghost" that does not exist/],
-    ['a component part with no element', (d) => edit(d, (m) => (Object.values(m.components[2].parts)[0].nodeId = 'ghost')), /refers to an element that does not exist/],
+    [
+      'a component under another pack ID',
+      (d) => edit(d, (m) => (m.components[2].id = 'foundation.hero.centered')),
+      /must be "studio\.hero\.centered"/
+    ],
+    [
+      'a component that claims another pack',
+      (d) => edit(d, (m) => (m.components[2].provenance = { ...m.components[2].provenance, pack: 'foundation' })),
+      /comes from another pack/
+    ],
+    [
+      'a licence that forbids publishing',
+      (d) => edit(d, (m) => (m.components[3].license = 'LicenseRef-Proprietary')),
+      /does not allow it to be published/
+    ],
+    [
+      'a font licence that forbids publishing',
+      (d) => edit(d, (m) => (m.fonts[0].license = 'LicenseRef-Desktop-Only')),
+      /font Lora has the license/
+    ],
+    [
+      'an element whose child is missing',
+      (d) =>
+        edit(d, (m) => (m.components[2].tree!.nodes[m.components[2].tree!.rootIds[0]] as { children: string[] }).children.push('ghost')),
+      /lists a child "ghost" that does not exist/
+    ],
+    [
+      'a component part with no element',
+      (d) => edit(d, (m) => (Object.values(m.components[2].parts)[0].nodeId = 'ghost')),
+      /refers to an element that does not exist/
+    ],
     ['base CSS that imports a stylesheet', (d) => edit(d, (m) => (m.baseCss += '\n@import "https://example.com/x.css";')), /@import/],
-    ['base CSS that loads a resource', (d) => edit(d, (m) => (m.baseCss += '\nbody { background: url(https://example.com/pixel.gif); }')), /loads a resource/],
-    ['a code component with code that reads files', (d) => edit(d, (m) => asCode(m, 0, `<script>\n\timport { readFileSync } from 'node:fs';\n</script>\n<p>{readFileSync('/etc/hosts', 'utf8')}</p>`)), /shell\.header has code of its own, which an installed pack may not bring/],
+    [
+      'base CSS that loads a resource',
+      (d) => edit(d, (m) => (m.baseCss += '\nbody { background: url(https://example.com/pixel.gif); }')),
+      /loads a resource/
+    ],
+    [
+      'a code component with code that reads files',
+      (d) =>
+        edit(d, (m) =>
+          asCode(m, 0, `<script>\n\timport { readFileSync } from 'node:fs';\n</script>\n<p>{readFileSync('/etc/hosts', 'utf8')}</p>`)
+        ),
+      /shell\.header has code of its own, which an installed pack may not bring/
+    ],
     ['even harmless code of its own', (d) => edit(d, (m) => asCode(m, 0, `<p>Hello</p>\n`)), /shell\.header has code of its own/],
-    ['an element inside its own child', (d) => edit(d, (m) => {
-      const def = m.components[2];
-      const root = def.tree!.rootIds[0];
-      const child = (def.tree!.nodes[root] as { children: string[] }).children[0];
-      def.tree!.nodes[child] = { ...def.tree!.nodes[child], kind: 'element', tag: 'div', children: [root] } as never;
-    }), /contains itself/],
-    ['base CSS that loads a resource between two strings that look like a comment', (d) => edit(d, (m) => (m.baseCss += '\n.a::before { content: "/*"; } body { background: url(https://example.com/pixel.gif); } .b::after { content: "*/"; }')), /loads a resource/],
-    ['a code component that names its own source file', (d) => edit(d, (m) => Object.assign(m.components[0], { sourcePath: 'src/routes/+layout.svelte' })), /names a source file/],
-    ['two slots that would generate one name', (d) => edit(d, (m) => (m.components[2].slots = { '1up': { label: 'One' }, _1up: { label: 'Other' } })), /the slots "1up" and "_1up" would generate the same name/],
-    ['base CSS that hides url() after an escaped quote', (d) => edit(d, (m) => (m.baseCss += '\n.a\\"b { background: url(https://example.com/pixel.gif); }')), /loads a resource/],
+    [
+      'an element inside its own child',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components[2];
+          const root = def.tree!.rootIds[0];
+          const child = (def.tree!.nodes[root] as { children: string[] }).children[0];
+          def.tree!.nodes[child] = { ...def.tree!.nodes[child], kind: 'element', tag: 'div', children: [root] } as never;
+        }),
+      /contains itself/
+    ],
+    [
+      'base CSS that loads a resource between two strings that look like a comment',
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            (m.baseCss +=
+              '\n.a::before { content: "/*"; } body { background: url(https://example.com/pixel.gif); } .b::after { content: "*/"; }')
+        ),
+      /loads a resource/
+    ],
+    [
+      'a code component that names its own source file',
+      (d) => edit(d, (m) => Object.assign(m.components[0], { sourcePath: 'src/routes/+layout.svelte' })),
+      /names a source file/
+    ],
+    [
+      'two slots that would generate one name',
+      (d) => edit(d, (m) => (m.components[2].slots = { '1up': { label: 'One' }, _1up: { label: 'Other' } })),
+      /the slots "1up" and "_1up" would generate the same name/
+    ],
+    [
+      'base CSS that hides url() after an escaped quote',
+      (d) => edit(d, (m) => (m.baseCss += '\n.a\\"b { background: url(https://example.com/pixel.gif); }')),
+      /loads a resource/
+    ],
     ['a development fixture', (d) => edit(d, (m) => (m.devOnly = true)), /Development fixtures cannot be installed/],
-    ['a file path that leaves the pack', (d) => edit(d, (m) => (m.files['fonts/../../../evil.woff2'] = { size: 1, sha256: '0'.repeat(64) })), /malformed at files/],
+    [
+      'a file path that leaves the pack',
+      (d) => edit(d, (m) => (m.files['fonts/../../../evil.woff2'] = { size: 1, sha256: '0'.repeat(64) })),
+      /malformed at files/
+    ],
     ['a used file that is not listed', (d) => edit(d, (m) => delete m.files[m.fonts[0].faces[0].file]), /is used but not listed/],
-    ['a listed file nothing uses', (d) => edit(d, (m) => (m.files['previews/extra.webp'] = m.files['previews/hero.split.webp'])), /previews\/extra\.webp is listed but nothing in the pack uses it/],
-    ['a preview for a component the pack does not have', (d) => edit(d, (m) => (m.previews!['ghost.section'] = { default: 'previews/hero.split.webp' })), /preview for ghost\.section, which the pack does not have/],
-    ['UI state with a name that cannot be an identifier', (d) => edit(d, (m) => (m.components[2].state = { 'open-now': { type: 'boolean', label: 'Open', initial: false } })), /"open-now" is not a name UI state can have/],
-    ['a condition that reads UI state the component does not declare', (d) => edit(d, (m) => (m.components[2].tree!.nodes[m.components[2].tree!.rootIds[0]].when = { $state: 'open' })), /reads the UI state "open", which the component does not declare/],
-    ['a comparison with UI state the component does not declare', (d) => edit(d, (m) => (m.components[2].tree!.nodes[m.components[2].tree!.rootIds[0]].unless = { ref: { $state: 'tab' }, eq: 'a' })), /reads the UI state "tab", which the component does not declare/],
-    ['a yes/no state compared with text', (d) => edit(d, (m) => {
-      const c = m.components[2];
-      c.state = { open: { type: 'boolean', label: 'Open', initial: false } };
-      c.tree!.nodes[c.tree!.rootIds[0]].when = { ref: { $state: 'open' }, eq: 'true' };
-    }), /compares a yes\/no state with "true"/],
-    ['UI state read as text', (d) => edit(d, (m) => {
-      const c = m.components[2];
-      c.state = { open: { type: 'boolean', label: 'Open', initial: false } };
-      const text = Object.values(c.tree!.nodes).find((n) => n.kind === 'text');
-      if (!text || text.kind !== 'text') throw new Error('The component has no text to test with.');
-      text.text = { $state: 'open' } as never;
-    }), /reads UI state as its text/],
-    ['a condition naming UI state that is neither a read nor one comparison', (d) => edit(d, (m) => {
-      const c = m.components[2];
-      c.state = { open: { type: 'boolean', label: 'Open', initial: false } };
-      c.tree!.nodes[c.tree!.rootIds[0]].when = { ref: { $state: 'open' }, eq: true, ne: false } as never;
-    }), /neither UI state nor a comparison of it with one value/],
-    ['a category filter on an element that is not a repeat', (d) => edit(d, (m) => ((m.components[2].tree!.nodes[m.components[2].tree!.rootIds[0]] as unknown as { filter: unknown }).filter = { field: 'title' })), /has a category filter, which only a repeat can/],
-    ['more UI state than a component may have', (d) => edit(d, (m) => (m.components[2].state = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`flag${i}`, { type: 'boolean', label: 'Flag', initial: false }])))), /more than 20 UI state variables/],
-    ['a button that toggles a choice', (d) => edit(d, (m) => {
-      const c = m.components[2];
-      c.state = { tab: { type: 'enum', label: 'Tab', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' } };
-      const link = Object.values(c.tree!.nodes).find((n) => n.kind === 'link');
-      if (!link || link.kind !== 'link') throw new Error('The component has no button to test with.');
-      link.stateAction = { state: 'tab', op: 'toggle' };
-    }), /toggles the choice "tab"/],
-    ['a button that sets a choice to a value it does not offer', (d) => edit(d, (m) => {
-      const c = m.components[2];
-      c.state = { tab: { type: 'enum', label: 'Tab', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' } };
-      const link = Object.values(c.tree!.nodes).find((n) => n.kind === 'link');
-      if (!link || link.kind !== 'link') throw new Error('The component has no button to test with.');
-      link.stateAction = { state: 'tab', op: 'set', value: 'c' };
-    }), /sets "tab" to "c", which is not one of its options/],
-    ['a font file changed after it was built', (d) => writeFileSync(join(d, firstFont(d)), Buffer.concat([readFileSync(join(d, firstFont(d))), Buffer.from('x')])), /bytes, but the pack lists/],
-    ['a font file with the same size but other bytes', (d) => {
-      const f = join(d, firstFont(d));
-      const b = readFileSync(f);
-      b[b.length - 1] ^= 0xff;
-      writeFileSync(f, b);
-    }, /does not match the hash the pack lists/],
-    ['a font that is not a WOFF2 file', (d) => replaceListed(d, firstFont(d), Buffer.from('<script>alert(1)</script>')), /is not a WOFF2 font/],
-    ['a preview that is not a WebP image', (d) => replaceListed(d, 'previews/hero.split.webp', Buffer.from('GIF89a')), /is not a WebP image/],
-    ['a font file that is a link', (d) => {
-      const f = join(d, firstFont(d));
-      const elsewhere = join(tmp(), 'font.woff2');
-      cpSync(f, elsewhere);
-      rmSync(f);
-      symlinkSync(elsewhere, f);
-    }, /is a link, which packs may not contain/],
-    ['a fonts folder that is a link', (d) => {
-      const elsewhere = join(tmp(), 'fonts');
-      cpSync(join(d, 'fonts'), elsewhere, { recursive: true });
-      rmSync(join(d, 'fonts'), { recursive: true });
-      symlinkSync(elsewhere, join(d, 'fonts'));
-    }, /fonts is a link/],
-    ['a font larger than the limit', (d) => edit(d, (m) => (m.files[m.fonts[0].faces[0].file].size = 5 * 1024 * 1024)), /is larger than 4096 KB/],
-    ['a pack licence that forbids publishing', (d) => edit(d, (m) => (m.license = 'LicenseRef-Proprietary')), /The pack's license "LicenseRef-Proprietary" does not allow/],
-    ['an element ID that could break out of generated markup', (d) => edit(d, (m) => {
-      const def = m.components[2];
-      const root = def.tree!.rootIds[0];
-      const bad = 'x" onmouseover="alert(1)';
-      def.tree!.nodes[bad] = { ...def.tree!.nodes[root], id: bad };
-      delete def.tree!.nodes[root];
-      def.tree!.rootIds[0] = bad;
-      for (const part of Object.values(def.parts)) if (part.nodeId === root) part.nodeId = bad;
-    }), /the element ID "x" onmouseover="alert\(1\)" may only use letters, digits/],
-    ['an element inside itself', (d) => edit(d, (m) => {
-      const def = m.components[2];
-      const root = def.tree!.rootIds[0];
-      (def.tree!.nodes[root] as { children: string[] }).children.push(root);
-    }), /contains itself/],
-    ['base CSS that hides url() behind escapes', (d) => edit(d, (m) => (m.baseCss += '\nbody { background: \\75 rl(https://example.com/pixel.gif); }')), /loads a resource/],
-    ['base CSS that loads a resource beside an inline image', (d) => edit(d, (m) => (m.baseCss += '\nbody { background: url("data:image/png;base64,iVBORw0KGgo="), url(https://example.com/pixel.gif); }')), /loads a resource/],
-    ['base CSS that hides url() between strings that look like an inline image', (d) => edit(d, (m) => (m.baseCss += `\n.a::before { content: 'url("data:image/'; } body { background: url(https://example.com/pixel.gif); } .b::after { content: '")'; }`)), /loads a resource/],
-    ['base CSS that writes an inline image with an escape', (d) => edit(d, (m) => (m.baseCss += '\nbody { background: url("data:image/svg+xml,\\") url(https://example.com/pixel.gif) "); }')), /loads a resource/],
-    ['base CSS that inlines something other than an image', (d) => edit(d, (m) => (m.baseCss += '\nbody { background: url("data:text/css,body{}"); }')), /loads a resource/],
-    ['base CSS that hides @import behind escapes', (d) => edit(d, (m) => (m.baseCss = '@\\69 mport "https://example.com/x.css";\n' + m.baseCss)), /@import/],
-    ['a token that refers to a token by number', (d) => edit(d, (m) => ((m.tokens[0] as { value: unknown }).value = { token: 7 })), /malformed at tokens\.0\.value/],
-    ['a token value that could leave its rule', (d) => edit(d, (m) => ((m.tokens[0] as { value: unknown }).value = 'red; } body { display: none')), /malformed at tokens\.0\.value/],
+    [
+      'a listed file nothing uses',
+      (d) => edit(d, (m) => (m.files['previews/extra.webp'] = m.files['previews/hero.split.webp'])),
+      /previews\/extra\.webp is listed but nothing in the pack uses it/
+    ],
+    [
+      'a preview for a component the pack does not have',
+      (d) => edit(d, (m) => (m.previews!['ghost.section'] = { default: 'previews/hero.split.webp' })),
+      /preview for ghost\.section, which the pack does not have/
+    ],
+    [
+      'UI state with a name that cannot be an identifier',
+      (d) => edit(d, (m) => (m.components[2].state = { 'open-now': { type: 'boolean', label: 'Open', initial: false } })),
+      /"open-now" is not a name UI state can have/
+    ],
+    [
+      'a condition that reads UI state the component does not declare',
+      (d) => edit(d, (m) => (m.components[2].tree!.nodes[m.components[2].tree!.rootIds[0]].when = { $state: 'open' })),
+      /reads the UI state "open", which the component does not declare/
+    ],
+    [
+      'a comparison with UI state the component does not declare',
+      (d) => edit(d, (m) => (m.components[2].tree!.nodes[m.components[2].tree!.rootIds[0]].unless = { ref: { $state: 'tab' }, eq: 'a' })),
+      /reads the UI state "tab", which the component does not declare/
+    ],
+    [
+      'a yes/no state compared with text',
+      (d) =>
+        edit(d, (m) => {
+          const c = m.components[2];
+          c.state = { open: { type: 'boolean', label: 'Open', initial: false } };
+          c.tree!.nodes[c.tree!.rootIds[0]].when = { ref: { $state: 'open' }, eq: 'true' };
+        }),
+      /compares a yes\/no state with "true"/
+    ],
+    [
+      'UI state read as text',
+      (d) =>
+        edit(d, (m) => {
+          const c = m.components[2];
+          c.state = { open: { type: 'boolean', label: 'Open', initial: false } };
+          const text = Object.values(c.tree!.nodes).find((n) => n.kind === 'text');
+          if (!text || text.kind !== 'text') throw new Error('The component has no text to test with.');
+          text.text = { $state: 'open' } as never;
+        }),
+      /reads UI state as its text/
+    ],
+    [
+      'a condition naming UI state that is neither a read nor one comparison',
+      (d) =>
+        edit(d, (m) => {
+          const c = m.components[2];
+          c.state = { open: { type: 'boolean', label: 'Open', initial: false } };
+          c.tree!.nodes[c.tree!.rootIds[0]].when = { ref: { $state: 'open' }, eq: true, ne: false } as never;
+        }),
+      /neither UI state nor a comparison of it with one value/
+    ],
+    [
+      'a category filter on an element that is not a repeat',
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            ((m.components[2].tree!.nodes[m.components[2].tree!.rootIds[0]] as unknown as { filter: unknown }).filter = { field: 'title' })
+        ),
+      /has a category filter, which only a repeat can/
+    ],
+    [
+      'more UI state than a component may have',
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            (m.components[2].state = Object.fromEntries(
+              Array.from({ length: 21 }, (_, i) => [`flag${i}`, { type: 'boolean', label: 'Flag', initial: false }])
+            ))
+        ),
+      /more than 20 UI state variables/
+    ],
+    [
+      'a button that toggles a choice',
+      (d) =>
+        edit(d, (m) => {
+          const c = m.components[2];
+          c.state = {
+            tab: {
+              type: 'enum',
+              label: 'Tab',
+              options: [
+                { value: 'a', label: 'A' },
+                { value: 'b', label: 'B' }
+              ],
+              initial: 'a'
+            }
+          };
+          const link = Object.values(c.tree!.nodes).find((n) => n.kind === 'link');
+          if (!link || link.kind !== 'link') throw new Error('The component has no button to test with.');
+          link.stateAction = { state: 'tab', op: 'toggle' };
+        }),
+      /toggles the choice "tab"/
+    ],
+    [
+      'a button that sets a choice to a value it does not offer',
+      (d) =>
+        edit(d, (m) => {
+          const c = m.components[2];
+          c.state = {
+            tab: {
+              type: 'enum',
+              label: 'Tab',
+              options: [
+                { value: 'a', label: 'A' },
+                { value: 'b', label: 'B' }
+              ],
+              initial: 'a'
+            }
+          };
+          const link = Object.values(c.tree!.nodes).find((n) => n.kind === 'link');
+          if (!link || link.kind !== 'link') throw new Error('The component has no button to test with.');
+          link.stateAction = { state: 'tab', op: 'set', value: 'c' };
+        }),
+      /sets "tab" to "c", which is not one of its options/
+    ],
+    [
+      'a font file changed after it was built',
+      (d) => writeFileSync(join(d, firstFont(d)), Buffer.concat([readFileSync(join(d, firstFont(d))), Buffer.from('x')])),
+      /bytes, but the pack lists/
+    ],
+    [
+      'a font file with the same size but other bytes',
+      (d) => {
+        const f = join(d, firstFont(d));
+        const b = readFileSync(f);
+        b[b.length - 1] ^= 0xff;
+        writeFileSync(f, b);
+      },
+      /does not match the hash the pack lists/
+    ],
+    [
+      'a font that is not a WOFF2 file',
+      (d) => replaceListed(d, firstFont(d), Buffer.from('<script>alert(1)</script>')),
+      /is not a WOFF2 font/
+    ],
+    [
+      'a preview that is not a WebP image',
+      (d) => replaceListed(d, 'previews/hero.split.webp', Buffer.from('GIF89a')),
+      /is not a WebP image/
+    ],
+    [
+      'a font file that is a link',
+      (d) => {
+        const f = join(d, firstFont(d));
+        const elsewhere = join(tmp(), 'font.woff2');
+        cpSync(f, elsewhere);
+        rmSync(f);
+        symlinkSync(elsewhere, f);
+      },
+      /is a link, which packs may not contain/
+    ],
+    [
+      'a fonts folder that is a link',
+      (d) => {
+        const elsewhere = join(tmp(), 'fonts');
+        cpSync(join(d, 'fonts'), elsewhere, { recursive: true });
+        rmSync(join(d, 'fonts'), { recursive: true });
+        symlinkSync(elsewhere, join(d, 'fonts'));
+      },
+      /fonts is a link/
+    ],
+    [
+      'a font larger than the limit',
+      (d) => edit(d, (m) => (m.files[m.fonts[0].faces[0].file].size = 5 * 1024 * 1024)),
+      /is larger than 4096 KB/
+    ],
+    [
+      'a pack licence that forbids publishing',
+      (d) => edit(d, (m) => (m.license = 'LicenseRef-Proprietary')),
+      /The pack's license "LicenseRef-Proprietary" does not allow/
+    ],
+    [
+      'an element ID that could break out of generated markup',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components[2];
+          const root = def.tree!.rootIds[0];
+          const bad = 'x" onmouseover="alert(1)';
+          def.tree!.nodes[bad] = { ...def.tree!.nodes[root], id: bad };
+          delete def.tree!.nodes[root];
+          def.tree!.rootIds[0] = bad;
+          for (const part of Object.values(def.parts)) if (part.nodeId === root) part.nodeId = bad;
+        }),
+      /the element ID "x" onmouseover="alert\(1\)" may only use letters, digits/
+    ],
+    [
+      'an element inside itself',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components[2];
+          const root = def.tree!.rootIds[0];
+          (def.tree!.nodes[root] as { children: string[] }).children.push(root);
+        }),
+      /contains itself/
+    ],
+    [
+      'base CSS that hides url() behind escapes',
+      (d) => edit(d, (m) => (m.baseCss += '\nbody { background: \\75 rl(https://example.com/pixel.gif); }')),
+      /loads a resource/
+    ],
+    [
+      'base CSS that loads a resource beside an inline image',
+      (d) =>
+        edit(
+          d,
+          (m) => (m.baseCss += '\nbody { background: url("data:image/png;base64,iVBORw0KGgo="), url(https://example.com/pixel.gif); }')
+        ),
+      /loads a resource/
+    ],
+    [
+      'base CSS that hides url() between strings that look like an inline image',
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            (m.baseCss += `\n.a::before { content: 'url("data:image/'; } body { background: url(https://example.com/pixel.gif); } .b::after { content: '")'; }`)
+        ),
+      /loads a resource/
+    ],
+    [
+      'base CSS that writes an inline image with an escape',
+      (d) => edit(d, (m) => (m.baseCss += '\nbody { background: url("data:image/svg+xml,\\") url(https://example.com/pixel.gif) "); }')),
+      /loads a resource/
+    ],
+    [
+      'base CSS that inlines something other than an image',
+      (d) => edit(d, (m) => (m.baseCss += '\nbody { background: url("data:text/css,body{}"); }')),
+      /loads a resource/
+    ],
+    [
+      'base CSS that hides @import behind escapes',
+      (d) => edit(d, (m) => (m.baseCss = '@\\69 mport "https://example.com/x.css";\n' + m.baseCss)),
+      /@import/
+    ],
+    [
+      'a token that refers to a token by number',
+      (d) => edit(d, (m) => ((m.tokens[0] as { value: unknown }).value = { token: 7 })),
+      /malformed at tokens\.0\.value/
+    ],
+    [
+      'a token value that could leave its rule',
+      (d) => edit(d, (m) => ((m.tokens[0] as { value: unknown }).value = 'red; } body { display: none')),
+      /malformed at tokens\.0\.value/
+    ],
     ['a contrast pair without its colours', (d) => edit(d, (m) => (m.contrastPairs = [{} as never])), /malformed at contrastPairs\.0/],
     ['a component listed twice', (d) => edit(d, (m) => m.components.push(structuredClone(m.components[3]))), /is listed twice/],
-    ['a variant option ID the generator cannot use', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.variantAxes?.tone)!;
-      def.variantAxes!.tone.options['dark mode'] = { label: 'Dark mode' };
-    }), /variant or option ID that is not allowed/],
-    ['a list property without fields', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => Object.values(c.properties).some((p) => p.type === 'list'))!;
-      const name = Object.keys(def.properties).find((k) => def.properties[k].type === 'list')!;
-      delete (def.properties[name] as { fields?: unknown }).fields;
-    }), /the list property "[^"]+" has no fields/],
-    ['an object property without fields (issue #96)', (d) => edit(d, (m) => {
-      (m.components[2].properties as Record<string, unknown>).action = { type: 'object', label: 'Action', default: {} };
-    }), /the object property "action" has no fields or no default/],
-    ['an object field that is no field (issue #96)', (d) => edit(d, (m) => {
-      (m.components[2].properties as Record<string, unknown>).action = { type: 'object', label: 'Action', fields: { caption: null }, default: {} };
-    }), /the field "caption" of "action" has no type or no default/],
-    ['a choice field without options inside an object (issue #96)', (d) => edit(d, (m) => {
-      (m.components[2].properties as Record<string, unknown>).action = { type: 'object', label: 'Action', fields: { size: { type: 'enum', label: 'Size', default: 'small' } }, default: { size: 'small' } };
-    }), /the choice field "size" of "action" has no options/],
-    ['slot content that names no element (issue #96)', (d) => edit(d, (m) => {
-      const host = m.components.find((c) => c.kind === 'managed' && c.tree)!;
-      const target = m.components.find((c) => c.slots)!;
-      const root = host.tree!.rootIds[0];
-      host.tree!.nodes.placed = { id: 'placed', kind: 'instance', definitionId: target.id, props: {}, slots: { [Object.keys(target.slots!)[0]]: ['ghost'] } } as never;
-      (host.tree!.nodes[root] as { children: string[] }).children.push('placed');
-    }), /puts "ghost" in a slot, which does not exist/],
-    ['a condition reading an item field outside any list (issue #96)', (d) => edit(d, (m) => {
-      const def = m.components[2];
-      def.tree!.nodes[def.tree!.rootIds[0]].when = { $item: 'nope' };
-    }), /uses the item field "nope"/],
-    ['a token property without its group (issue #96)', (d) => edit(d, (m) => {
-      (m.components[2].properties as Record<string, unknown>).accent = { type: 'token', label: 'Accent', default: { token: 'color.brand' } };
-    }), /the token property "accent" has no token group/],
-    ['a Shopify property that names neither products nor collections (#3220)', (d) => edit(d, (m) => {
-      (m.components[2].properties as Record<string, unknown>).item = { type: 'shopify', label: 'Item', default: null };
-    }), /the Shopify property "item" names neither products nor collections, or has a default/],
-    ['an object that starts with one store’s product in a field (#3220)', (d) => edit(d, (m) => {
-      (m.components[2].properties as Record<string, unknown>).promo = { type: 'object', label: 'Promo', fields: { offer: { type: 'shopify', label: 'Offer', bindingKind: 'product', default: null } }, default: { offer: { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/1', handle: 'x' } } };
-    }), /the property "promo" starts with one store's choice: the "offer" in its default must be null/],
-    ['a list that starts with one store’s collection in an item (#3220)', (d) => edit(d, (m) => {
-      (m.components[2].properties as Record<string, unknown>).shelves = { type: 'list', label: 'Shelves', itemLabel: 'Shelf', fields: { shelf: { type: 'shopify', label: 'Shelf', bindingKind: 'collection', default: null } }, default: [{ id: 'a', shelf: null }, { id: 'b', shelf: { kind: 'collection', connectionId: 'demo', id: 'gid://shopify/Collection/1', handle: 'x' } }] };
-    }), /the property "shelves" starts with one store's choice: the "shelf" in its default must be null/],
-    ['a Shopify property with one store’s product as its default (#3220)', (d) => edit(d, (m) => {
-      (m.components[2].properties as Record<string, unknown>).item = { type: 'shopify', label: 'Item', bindingKind: 'product', default: { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/1', handle: 'x' } };
-    }), /the Shopify property "item" names neither products nor collections, or has a default/],
-    ['a slot limit that is not a whole number (issue #96)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.slots)!;
-      (def.slots![Object.keys(def.slots!)[0]] as { max?: unknown }).max = -1;
-    }), /malformed at components\.\d+\.slots/],
-    ['a condition reading an object field the property does not have (issue #96)', (d) => edit(d, (m) => {
-      const def = m.components[2];
-      const root = def.tree!.rootIds[0];
-      (def.properties as Record<string, unknown>).action = { type: 'object', label: 'Action', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: { label: '' } };
-      def.tree!.nodes[root].when = { ref: { $prop: 'action', field: 'colour' }, eq: 'red' };
-    }), /uses the field "colour" of "action"/],
-    ['a style that follows a property the design does not have (issue #1801)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
-      (def.tree!.nodes.caption as { styles?: unknown }).styles = { base: { color: { $prop: 'missing' } } };
-    }), /node "caption" has a color style that follows "missing": The component has no property "missing"/],
-    ['a carousel mark on a list that is no longer a plain list (issue #381)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
-      (def.tree!.nodes.track as { tag: string }).tag = 'div';
-    }), /node "track" is marked as a carousel, which only a bulleted list \(ul\)/],
-    ['a carousel mark on text (issue #381)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
-      (def.tree!.nodes.caption as { carousel?: boolean }).carousel = true;
-    }), /node "caption" is marked as a carousel/],
-    ['a divider shape there is no drawing for (issue #356)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
-      def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: 'zigzag' } as never;
-    }), /node "caption" has a shape that is not one of line, angle, wave, icon/],
-    ['an icon on a divider that shows none (issue #356)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
-      def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: 'wave', icon: 'star' } as never;
-    }), /node "caption" names an icon, which only a divider of shape "icon" shows/],
-    ['a divider shape written as a binding (issue #356)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
-      def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: { $prop: 'edge' } } as never;
-    }), /node "caption" has a shape that is not one of/],
-    ['an icon divider naming an icon there is none of (issue #356)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
-      def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: 'icon', icon: 'not-an-icon' } as never;
-    }), /node "caption" names an icon that is not available/],
-    ['a divider shape in a collection layout (issue #356)', (d) => edit(d, (m) => (m.collectionLayouts = entryLayout({ rootIds: ['d'], nodes: { d: { id: 'd', kind: 'divider', shape: 'zigzag' } } }))), /Collection layout Article: node "d" has a shape that is not one of/],
-    ['a dialog mark on text (issue #378)', (d) => edit(d, (m) => {
-      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
-      (def.tree!.nodes.caption as { overlay?: string }).overlay = 'dialog';
-    }), /node "caption" shows over the page as a dialog or drawer, which only a container can/],
-    ['copy declared by a managed design, which marks its properties copyEditable instead (#3805)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.copyFields = ['heading'])), /only a code component declares copyFields/],
-    ['when text shows declared by a managed design, whose own conditions say it (#3808)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.shownWhen = { heading: { has: ['lead'] } })), /only a code component declares shownWhen/],
-    ['paint declared by a managed design, which is read from its own tree (#3809)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.paint = { tag: 'section', classes: ['hero'] })), /only a code component declares paint/],
-    ['clipped pictures declared by a managed design (#3809)', (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'features.bento')!.clippedPictures = ['cardImage'])), /only a code component declares clippedPictures/],
-    ['a sample-content mark not true (issue #1639)', (d) => editSampled(d, (props) => {
-      props.sampleHeadline.sampleDefault = 'yes';
-    }), /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/],
-    ['a sample-content mark written as a string (issue #1639)', (d) => editSampled(d, (props) => {
-      props.sampleHeadline.sampleDefault = 'true';
-    }), /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/],
-    ['a sample-content mark written as null (issue #1639)', (d) => editSampled(d, (props) => {
-      props.sampleHeadline.sampleDefault = null;
-    }), /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/],
-    ['a sample-content mark written as false (issue #1639)', (d) => editSampled(d, (props) => {
-      props.searchLabel.sampleDefault = false;
-    }), /the property "searchLabel" is marked wrongly: sampleDefault must be true/],
-    ['a sample-content mark on a whole object (issue #1639)', (d) => editSampled(d, (props) => {
-      props.plainAction = { type: 'object', label: 'Plain', fields: { label: { type: 'string', label: 'Label', default: 'Go' } }, default: { label: 'Go' }, sampleDefault: true };
-    }), /the property "plainAction" is marked wrongly: an object cannot have a sample default; mark its text fields instead/],
-    ['a sample-content mark on a whole object with a marked field (issue #1639)', (d) => editSampled(d, (props) => {
-      props.sampleAction.sampleDefault = true;
-    }), /the property "sampleAction" is marked wrongly: an object cannot have a sample default; mark its text fields instead/],
-    ['a table’s mark that it shows in full written as false (issue #3443)', (d) => editSampled(d, (props) => {
-      props.sampleSpecs.published = false;
-    }), /the property "sampleSpecs" is marked wrongly: published must be true, or left out/],
-    ['a mark that it shows in full on a property that holds no table (issue #3443)', (d) => editSampled(d, (props) => {
-      props.sampleHeadline.published = true;
-    }), /the property "sampleHeadline" is marked wrongly: only a table property can be published/],
-    ['a mark that it shows in full on an object’s field, a table as one too (issue #3443)', (d) => editSampled(d, (props) => {
-      (props.sampleAction.fields as Record<string, unknown>).hours = { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: true };
-    }), /the field "hours" of "sampleAction" is marked wrongly: only a table property can be published/],
-    ['a sample-content mark on a property that holds no copy (issue #1639)', (d) => editSampled(d, (props) => {
-      props.sampleNumber = { type: 'number', label: 'Count', default: 3, sampleDefault: true };
-    }), /the property "sampleNumber" is marked wrongly: only a text, rich text, list or table property/],
-    ['a sample-content mark on a switch (issue #1639)', (d) => editSampled(d, (props) => {
-      props.sampleSwitch = { type: 'boolean', label: 'Show', default: true, sampleDefault: true };
-    }), /the property "sampleSwitch" is marked wrongly: only a text, rich text, list or table property/],
-    ['a sample-content mark on a computed list (issue #1639)', (d) => editSampled(d, (props) => {
-      props.posts = { ...computedList(), sampleDefault: true };
-    }), /the property "posts" is marked wrongly: a computed list has no items of its own/],
-    ['a sample-content mark on a field of a computed list (issue #1639)', (d) => editSampled(d, (props) => {
-      const list = computedList();
-      (list.fields as Record<string, Record<string, unknown>>).title.sampleDefault = true;
-      props.posts = list;
-    }), /the property "posts" is marked wrongly: the field "title" of a computed list is filled from a collection's entries/],
+    [
+      'a variant option ID the generator cannot use',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.variantAxes?.tone)!;
+          def.variantAxes!.tone.options['dark mode'] = { label: 'Dark mode' };
+        }),
+      /variant or option ID that is not allowed/
+    ],
+    [
+      'a list property without fields',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => Object.values(c.properties).some((p) => p.type === 'list'))!;
+          const name = Object.keys(def.properties).find((k) => def.properties[k].type === 'list')!;
+          delete (def.properties[name] as { fields?: unknown }).fields;
+        }),
+      /the list property "[^"]+" has no fields/
+    ],
+    [
+      'an object property without fields (issue #96)',
+      (d) =>
+        edit(d, (m) => {
+          (m.components[2].properties as Record<string, unknown>).action = { type: 'object', label: 'Action', default: {} };
+        }),
+      /the object property "action" has no fields or no default/
+    ],
+    [
+      'an object field that is no field (issue #96)',
+      (d) =>
+        edit(d, (m) => {
+          (m.components[2].properties as Record<string, unknown>).action = {
+            type: 'object',
+            label: 'Action',
+            fields: { caption: null },
+            default: {}
+          };
+        }),
+      /the field "caption" of "action" has no type or no default/
+    ],
+    [
+      'a choice field without options inside an object (issue #96)',
+      (d) =>
+        edit(d, (m) => {
+          (m.components[2].properties as Record<string, unknown>).action = {
+            type: 'object',
+            label: 'Action',
+            fields: { size: { type: 'enum', label: 'Size', default: 'small' } },
+            default: { size: 'small' }
+          };
+        }),
+      /the choice field "size" of "action" has no options/
+    ],
+    [
+      'slot content that names no element (issue #96)',
+      (d) =>
+        edit(d, (m) => {
+          const host = m.components.find((c) => c.kind === 'managed' && c.tree)!;
+          const target = m.components.find((c) => c.slots)!;
+          const root = host.tree!.rootIds[0];
+          host.tree!.nodes.placed = {
+            id: 'placed',
+            kind: 'instance',
+            definitionId: target.id,
+            props: {},
+            slots: { [Object.keys(target.slots!)[0]]: ['ghost'] }
+          } as never;
+          (host.tree!.nodes[root] as { children: string[] }).children.push('placed');
+        }),
+      /puts "ghost" in a slot, which does not exist/
+    ],
+    [
+      'a condition reading an item field outside any list (issue #96)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components[2];
+          def.tree!.nodes[def.tree!.rootIds[0]].when = { $item: 'nope' };
+        }),
+      /uses the item field "nope"/
+    ],
+    [
+      'a token property without its group (issue #96)',
+      (d) =>
+        edit(d, (m) => {
+          (m.components[2].properties as Record<string, unknown>).accent = {
+            type: 'token',
+            label: 'Accent',
+            default: { token: 'color.brand' }
+          };
+        }),
+      /the token property "accent" has no token group/
+    ],
+    [
+      'a Shopify property that names neither products nor collections (#3220)',
+      (d) =>
+        edit(d, (m) => {
+          (m.components[2].properties as Record<string, unknown>).item = { type: 'shopify', label: 'Item', default: null };
+        }),
+      /the Shopify property "item" names neither products nor collections, or has a default/
+    ],
+    [
+      'an object that starts with one store’s product in a field (#3220)',
+      (d) =>
+        edit(d, (m) => {
+          (m.components[2].properties as Record<string, unknown>).promo = {
+            type: 'object',
+            label: 'Promo',
+            fields: { offer: { type: 'shopify', label: 'Offer', bindingKind: 'product', default: null } },
+            default: { offer: { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/1', handle: 'x' } }
+          };
+        }),
+      /the property "promo" starts with one store's choice: the "offer" in its default must be null/
+    ],
+    [
+      'a list that starts with one store’s collection in an item (#3220)',
+      (d) =>
+        edit(d, (m) => {
+          (m.components[2].properties as Record<string, unknown>).shelves = {
+            type: 'list',
+            label: 'Shelves',
+            itemLabel: 'Shelf',
+            fields: { shelf: { type: 'shopify', label: 'Shelf', bindingKind: 'collection', default: null } },
+            default: [
+              { id: 'a', shelf: null },
+              { id: 'b', shelf: { kind: 'collection', connectionId: 'demo', id: 'gid://shopify/Collection/1', handle: 'x' } }
+            ]
+          };
+        }),
+      /the property "shelves" starts with one store's choice: the "shelf" in its default must be null/
+    ],
+    [
+      'a Shopify property with one store’s product as its default (#3220)',
+      (d) =>
+        edit(d, (m) => {
+          (m.components[2].properties as Record<string, unknown>).item = {
+            type: 'shopify',
+            label: 'Item',
+            bindingKind: 'product',
+            default: { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/1', handle: 'x' }
+          };
+        }),
+      /the Shopify property "item" names neither products nor collections, or has a default/
+    ],
+    [
+      'a slot limit that is not a whole number (issue #96)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.slots)!;
+          (def.slots![Object.keys(def.slots!)[0]] as { max?: unknown }).max = -1;
+        }),
+      /malformed at components\.\d+\.slots/
+    ],
+    [
+      'a condition reading an object field the property does not have (issue #96)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components[2];
+          const root = def.tree!.rootIds[0];
+          (def.properties as Record<string, unknown>).action = {
+            type: 'object',
+            label: 'Action',
+            fields: { label: { type: 'string', label: 'Label', default: '' } },
+            default: { label: '' }
+          };
+          def.tree!.nodes[root].when = { ref: { $prop: 'action', field: 'colour' }, eq: 'red' };
+        }),
+      /uses the field "colour" of "action"/
+    ],
+    [
+      'a style that follows a property the design does not have (issue #1801)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          (def.tree!.nodes.caption as { styles?: unknown }).styles = { base: { color: { $prop: 'missing' } } };
+        }),
+      /node "caption" has a color style that follows "missing": The component has no property "missing"/
+    ],
+    [
+      'a carousel mark on a list that is no longer a plain list (issue #381)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          (def.tree!.nodes.track as { tag: string }).tag = 'div';
+        }),
+      /node "track" is marked as a carousel, which only a bulleted list \(ul\)/
+    ],
+    [
+      'a carousel mark on text (issue #381)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          (def.tree!.nodes.caption as { carousel?: boolean }).carousel = true;
+        }),
+      /node "caption" is marked as a carousel/
+    ],
+    [
+      'a divider shape there is no drawing for (issue #356)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: 'zigzag' } as never;
+        }),
+      /node "caption" has a shape that is not one of line, angle, wave, icon/
+    ],
+    [
+      'an icon on a divider that shows none (issue #356)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: 'wave', icon: 'star' } as never;
+        }),
+      /node "caption" names an icon, which only a divider of shape "icon" shows/
+    ],
+    [
+      'a divider shape written as a binding (issue #356)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: { $prop: 'edge' } } as never;
+        }),
+      /node "caption" has a shape that is not one of/
+    ],
+    [
+      'an icon divider naming an icon there is none of (issue #356)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: 'icon', icon: 'not-an-icon' } as never;
+        }),
+      /node "caption" names an icon that is not available/
+    ],
+    [
+      'a divider shape in a collection layout (issue #356)',
+      (d) =>
+        edit(
+          d,
+          (m) => (m.collectionLayouts = entryLayout({ rootIds: ['d'], nodes: { d: { id: 'd', kind: 'divider', shape: 'zigzag' } } }))
+        ),
+      /Collection layout Article: node "d" has a shape that is not one of/
+    ],
+    [
+      'a dialog mark on text (issue #378)',
+      (d) =>
+        edit(d, (m) => {
+          const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+          (def.tree!.nodes.caption as { overlay?: string }).overlay = 'dialog';
+        }),
+      /node "caption" shows over the page as a dialog or drawer, which only a container can/
+    ],
+    [
+      'copy declared by a managed design, which marks its properties copyEditable instead (#3805)',
+      (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.copyFields = ['heading'])),
+      /only a code component declares copyFields/
+    ],
+    [
+      'when text shows declared by a managed design, whose own conditions say it (#3808)',
+      (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.shownWhen = { heading: { has: ['lead'] } })),
+      /only a code component declares shownWhen/
+    ],
+    [
+      'paint declared by a managed design, which is read from its own tree (#3809)',
+      (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'hero.centered')!.paint = { tag: 'section', classes: ['hero'] })),
+      /only a code component declares paint/
+    ],
+    [
+      'clipped pictures declared by a managed design (#3809)',
+      (d) => edit(d, (m) => (m.components.find((c) => c.componentId === 'features.bento')!.clippedPictures = ['cardImage'])),
+      /only a code component declares clippedPictures/
+    ],
+    [
+      'a sample-content mark not true (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.sampleHeadline.sampleDefault = 'yes';
+        }),
+      /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/
+    ],
+    [
+      'a sample-content mark written as a string (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.sampleHeadline.sampleDefault = 'true';
+        }),
+      /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/
+    ],
+    [
+      'a sample-content mark written as null (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.sampleHeadline.sampleDefault = null;
+        }),
+      /the property "sampleHeadline" is marked wrongly: sampleDefault must be true, or left out/
+    ],
+    [
+      'a sample-content mark written as false (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.searchLabel.sampleDefault = false;
+        }),
+      /the property "searchLabel" is marked wrongly: sampleDefault must be true/
+    ],
+    [
+      'a sample-content mark on a whole object (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.plainAction = {
+            type: 'object',
+            label: 'Plain',
+            fields: { label: { type: 'string', label: 'Label', default: 'Go' } },
+            default: { label: 'Go' },
+            sampleDefault: true
+          };
+        }),
+      /the property "plainAction" is marked wrongly: an object cannot have a sample default; mark its text fields instead/
+    ],
+    [
+      'a sample-content mark on a whole object with a marked field (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.sampleAction.sampleDefault = true;
+        }),
+      /the property "sampleAction" is marked wrongly: an object cannot have a sample default; mark its text fields instead/
+    ],
+    [
+      'a table’s mark that it shows in full written as false (issue #3443)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.sampleSpecs.published = false;
+        }),
+      /the property "sampleSpecs" is marked wrongly: published must be true, or left out/
+    ],
+    [
+      'a mark that it shows in full on a property that holds no table (issue #3443)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.sampleHeadline.published = true;
+        }),
+      /the property "sampleHeadline" is marked wrongly: only a table property can be published/
+    ],
+    [
+      'a mark that it shows in full on an object’s field, a table as one too (issue #3443)',
+      (d) =>
+        editSampled(d, (props) => {
+          (props.sampleAction.fields as Record<string, unknown>).hours = {
+            type: 'table',
+            label: 'Hours',
+            default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] },
+            published: true
+          };
+        }),
+      /the field "hours" of "sampleAction" is marked wrongly: only a table property can be published/
+    ],
+    [
+      'a sample-content mark on a property that holds no copy (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.sampleNumber = { type: 'number', label: 'Count', default: 3, sampleDefault: true };
+        }),
+      /the property "sampleNumber" is marked wrongly: only a text, rich text, list or table property/
+    ],
+    [
+      'a sample-content mark on a switch (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.sampleSwitch = { type: 'boolean', label: 'Show', default: true, sampleDefault: true };
+        }),
+      /the property "sampleSwitch" is marked wrongly: only a text, rich text, list or table property/
+    ],
+    [
+      'a sample-content mark on a computed list (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.posts = { ...computedList(), sampleDefault: true };
+        }),
+      /the property "posts" is marked wrongly: a computed list has no items of its own/
+    ],
+    [
+      'a sample-content mark on a field of a computed list (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          const list = computedList();
+          (list.fields as Record<string, Record<string, unknown>>).title.sampleDefault = true;
+          props.posts = list;
+        }),
+      /the property "posts" is marked wrongly: the field "title" of a computed list is filled from a collection's entries/
+    ],
     // Pages are no longer dated articles (#2320): a list of them, or of the page it is on, is a feed no project has.
-    ['a computed list of dated article pages (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList('articles'))), /the list property "posts" fills itself from "articles", which this app does not have\. A computed list's feed is "entries"/],
-    ['a computed list of the page it is on (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList('currentPage'))), /the list property "posts" fills itself from "currentPage", which this app does not have/],
-    ['a computed list whose feed is not a name (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList(7 as never))), /the list property "posts" fills itself from 7, which this app does not have/],
-    ['a computed list whose feed is a falsy value (issue #2320)', (d) => editSampled(d, (props) => (props.posts = computedList(0 as never))), /the list property "posts" fills itself from 0, which this app does not have/],
-    ['a sample-content mark on a link field of an object (issue #1639)', (d) => editSampled(d, (props) => {
-      (props.sampleAction.fields as Record<string, Record<string, unknown>>).link.sampleDefault = true;
-    }), /the field "link" of "sampleAction" is marked wrongly: only a text or rich text field/],
-    ['a list whose fields are written as an array, so no field is checked (issue #1639)', (d) => editSampled(d, (props) => {
-      props.samplePlans.fields = [{ type: 'string', label: 'Name', default: 'Plan', sampleDefault: false }];
-    }), /the list property "samplePlans" has no fields or no default items/],
-    ['a sample-content mark on a link field of a list (issue #1639)', (d) => editSampled(d, (props) => {
-      (props.samplePlans.fields as Record<string, Record<string, unknown>>).link = { type: 'link', label: 'Link', default: { type: 'none', target: '' }, sampleDefault: true };
-    }), /the field "link" of "samplePlans" is marked wrongly: only a text or rich text field/],
-    ['a malformed sample-content mark on an object field (issue #1639)', (d) => editSampled(d, (props) => {
-      (props.sampleAction.fields as Record<string, Record<string, unknown>>).label.sampleDefault = 'yes';
-    }), /the field "label" of "sampleAction" is marked wrongly: sampleDefault must be true/],
-    ['a malformed sample-content mark on a list field (issue #1639)', (d) => editSampled(d, (props) => {
-      (props.samplePlans.fields as Record<string, Record<string, unknown>>).name.sampleDefault = 1;
-    }), /the field "name" of "samplePlans" is marked wrongly: sampleDefault must be true/],
-    ['styles on a list, which renders no element of its own (issue #3091)', (d) => edit(d, (m) => {
-      const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
-      hero.properties = { ...hero.properties, ...structuredClone(sampleProperties()) };
-      const root = hero.tree!.rootIds[0];
-      hero.tree!.nodes.plans = { id: 'plans', kind: 'repeat', list: { $prop: 'samplePlans' }, children: [], styles: { base: { layout: 'grid' } } } as never;
-      (hero.tree!.nodes[root] as { children: string[] }).children.push('plans');
-    }), /node "plans" is a list, which renders no element of its own, so it cannot have styles/],
-    ['a look that styles a list, which renders no element of its own (issue #3091)', (d) => edit(d, (m) => {
-      const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
-      hero.properties = { ...hero.properties, ...structuredClone(sampleProperties()) };
-      const root = hero.tree!.rootIds[0];
-      hero.tree!.nodes.plans = { id: 'plans', kind: 'repeat', list: { $prop: 'samplePlans' }, children: [] } as never;
-      (hero.tree!.nodes[root] as { children: string[] }).children.push('plans');
-      hero.variantAxes = { look: { label: 'Look', default: 'plain', options: { plain: { label: 'Plain' }, grid: { label: 'Grid', styles: { plans: { base: { layout: 'grid' } } } } } } } as never;
-    }), /a look styles node "plans", a list, which renders no element of its own/],
-    ['a WOFF2 file cut short', (d) => {
-      const f = firstFont(d);
-      replaceListed(d, f, readFileSync(join(d, f)).subarray(0, 200));
-    }, /is not a WOFF2 font/],
-    ['an image listed as a font face', (d) => {
-      const m = manifestOf(d);
-      const face = m.fonts[0].faces[0].file;
-      writeFileSync(join(d, 'fonts', 'face.webp'), readFileSync(join(d, 'previews', 'hero.split.webp')));
-      edit(d, (x) => {
-        x.fonts[0].faces[0].file = 'fonts/face.webp';
-        x.files['fonts/face.webp'] = x.files['previews/hero.split.webp'];
-        delete x.files[face];
-      });
-    }, /fonts\/face\.webp, which is not a \.woff2 file/]
+    [
+      'a computed list of dated article pages (issue #2320)',
+      (d) => editSampled(d, (props) => (props.posts = computedList('articles'))),
+      /the list property "posts" fills itself from "articles", which this app does not have\. A computed list's feed is "entries"/
+    ],
+    [
+      'a computed list of the page it is on (issue #2320)',
+      (d) => editSampled(d, (props) => (props.posts = computedList('currentPage'))),
+      /the list property "posts" fills itself from "currentPage", which this app does not have/
+    ],
+    [
+      'a computed list whose feed is not a name (issue #2320)',
+      (d) => editSampled(d, (props) => (props.posts = computedList(7 as never))),
+      /the list property "posts" fills itself from 7, which this app does not have/
+    ],
+    [
+      'a computed list whose feed is a falsy value (issue #2320)',
+      (d) => editSampled(d, (props) => (props.posts = computedList(0 as never))),
+      /the list property "posts" fills itself from 0, which this app does not have/
+    ],
+    [
+      'a sample-content mark on a link field of an object (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          (props.sampleAction.fields as Record<string, Record<string, unknown>>).link.sampleDefault = true;
+        }),
+      /the field "link" of "sampleAction" is marked wrongly: only a text or rich text field/
+    ],
+    [
+      'a list whose fields are written as an array, so no field is checked (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          props.samplePlans.fields = [{ type: 'string', label: 'Name', default: 'Plan', sampleDefault: false }];
+        }),
+      /the list property "samplePlans" has no fields or no default items/
+    ],
+    [
+      'a sample-content mark on a link field of a list (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          (props.samplePlans.fields as Record<string, Record<string, unknown>>).link = {
+            type: 'link',
+            label: 'Link',
+            default: { type: 'none', target: '' },
+            sampleDefault: true
+          };
+        }),
+      /the field "link" of "samplePlans" is marked wrongly: only a text or rich text field/
+    ],
+    [
+      'a malformed sample-content mark on an object field (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          (props.sampleAction.fields as Record<string, Record<string, unknown>>).label.sampleDefault = 'yes';
+        }),
+      /the field "label" of "sampleAction" is marked wrongly: sampleDefault must be true/
+    ],
+    [
+      'a malformed sample-content mark on a list field (issue #1639)',
+      (d) =>
+        editSampled(d, (props) => {
+          (props.samplePlans.fields as Record<string, Record<string, unknown>>).name.sampleDefault = 1;
+        }),
+      /the field "name" of "samplePlans" is marked wrongly: sampleDefault must be true/
+    ],
+    [
+      'styles on a list, which renders no element of its own (issue #3091)',
+      (d) =>
+        edit(d, (m) => {
+          const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+          hero.properties = { ...hero.properties, ...structuredClone(sampleProperties()) };
+          const root = hero.tree!.rootIds[0];
+          hero.tree!.nodes.plans = {
+            id: 'plans',
+            kind: 'repeat',
+            list: { $prop: 'samplePlans' },
+            children: [],
+            styles: { base: { layout: 'grid' } }
+          } as never;
+          (hero.tree!.nodes[root] as { children: string[] }).children.push('plans');
+        }),
+      /node "plans" is a list, which renders no element of its own, so it cannot have styles/
+    ],
+    [
+      'a look that styles a list, which renders no element of its own (issue #3091)',
+      (d) =>
+        edit(d, (m) => {
+          const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+          hero.properties = { ...hero.properties, ...structuredClone(sampleProperties()) };
+          const root = hero.tree!.rootIds[0];
+          hero.tree!.nodes.plans = { id: 'plans', kind: 'repeat', list: { $prop: 'samplePlans' }, children: [] } as never;
+          (hero.tree!.nodes[root] as { children: string[] }).children.push('plans');
+          hero.variantAxes = {
+            look: {
+              label: 'Look',
+              default: 'plain',
+              options: { plain: { label: 'Plain' }, grid: { label: 'Grid', styles: { plans: { base: { layout: 'grid' } } } } }
+            }
+          } as never;
+        }),
+      /a look styles node "plans", a list, which renders no element of its own/
+    ],
+    [
+      'a WOFF2 file cut short',
+      (d) => {
+        const f = firstFont(d);
+        replaceListed(d, f, readFileSync(join(d, f)).subarray(0, 200));
+      },
+      /is not a WOFF2 font/
+    ],
+    [
+      'an image listed as a font face',
+      (d) => {
+        const m = manifestOf(d);
+        const face = m.fonts[0].faces[0].file;
+        writeFileSync(join(d, 'fonts', 'face.webp'), readFileSync(join(d, 'previews', 'hero.split.webp')));
+        edit(d, (x) => {
+          x.fonts[0].faces[0].file = 'fonts/face.webp';
+          x.files['fonts/face.webp'] = x.files['previews/hero.split.webp'];
+          delete x.files[face];
+        });
+      },
+      /fonts\/face\.webp, which is not a \.woff2 file/
+    ]
   ];
 
   it('accepts base CSS that only mentions url() in a comment or a string or draws an inline image, and element IDs a generator can use', async () => {
@@ -613,7 +1275,10 @@ describe('loading every installed pack', () => {
   it('loads two installed packs whose component IDs differ only in punctuation (#3799)', async () => {
     const mine = tmp();
     // "studio.hero.hero.centered" and "studio-hero.hero.centered" once made the same file.
-    await release(mine, studio('studio', false, (c) => (c.componentId === 'hero.centered' ? { ...c, componentId: 'hero.hero.centered' } : c)));
+    await release(
+      mine,
+      studio('studio', false, (c) => (c.componentId === 'hero.centered' ? { ...c, componentId: 'hero.hero.centered' } : c))
+    );
     await release(mine, studio('studio-hero'));
     const { packs, refused } = await loadPacks([user(mine)]);
     expect(refused).toEqual([]);
@@ -642,17 +1307,27 @@ describe('loading every installed pack', () => {
     const theirs = await release(mine);
     const { packs, refused } = await loadPacks([{ dir: bundled, source: 'bundled' }, user(mine)]);
     expect(packs.map((p) => p.pack.source)).toEqual(['bundled']);
-    expect(refused).toEqual([{ dir: theirs, packId: 'studio', reason: expect.stringMatching(/ships with SiteOrigin Builder, so an installed pack cannot replace it/) }]);
+    expect(refused).toEqual([
+      {
+        dir: theirs,
+        packId: 'studio',
+        reason: expect.stringMatching(/ships with SiteOrigin Builder, so an installed pack cannot replace it/)
+      }
+    ]);
   });
 
-  it("keeps the built-in IDs for the app even when its own releases are missing", async () => {
+  it('keeps the built-in IDs for the app even when its own releases are missing', async () => {
     const mine = tmp();
     const theirs = [];
     for (const id of BUNDLED_PACK_IDS) theirs.push(await release(mine, studio(id)));
     const { packs, refused } = await loadPacks([{ dir: tmp(), source: 'bundled' }, user(mine)]);
     expect(packs).toEqual([]);
     // Installed packs load by folder name, so the refusals follow it.
-    expect(refused).toEqual(expect.arrayContaining(theirs.map((dir, i) => ({ dir, packId: BUNDLED_PACK_IDS[i], reason: expect.stringMatching(/ships with SiteOrigin Builder/) }))));
+    expect(refused).toEqual(
+      expect.arrayContaining(
+        theirs.map((dir, i) => ({ dir, packId: BUNDLED_PACK_IDS[i], reason: expect.stringMatching(/ships with SiteOrigin Builder/) }))
+      )
+    );
     expect(refused).toHaveLength(BUNDLED_PACK_IDS.length);
   });
 
@@ -665,7 +1340,10 @@ describe('loading every installed pack', () => {
     // The development fixtures' folder follows, as packaged builds list it.
     const fixtures = tmp();
     shipped(fixtures, 'foundation-alt');
-    const { packs, refused } = await loadPacks([{ dir: bundled, source: 'bundled' }, { dir: fixtures, source: 'bundled' }]);
+    const { packs, refused } = await loadPacks([
+      { dir: bundled, source: 'bundled' },
+      { dir: fixtures, source: 'bundled' }
+    ]);
     expect(refused).toEqual([]);
     expect(packs.map((p) => p.pack.id)).toEqual(['foundation', 'aardvark', 'foundation-alt']);
     registerPacks(packs.map((p) => p.pack));
@@ -677,7 +1355,13 @@ describe('loading every installed pack', () => {
     const root = tmp();
     shipped(root, 'foundation');
     const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
-    expect(pack.components.find((c) => c.componentId === 'faq.list')!.copyFields).toEqual(['eyebrow', 'heading', 'lead', 'items.question', 'items.answer']);
+    expect(pack.components.find((c) => c.componentId === 'faq.list')!.copyFields).toEqual([
+      'eyebrow',
+      'heading',
+      'lead',
+      'items.question',
+      'items.answer'
+    ]);
     const paragraphs = (c: ComponentDefinition) => delete (c.properties.body as { codeForm?: string }).codeForm;
     const cases: Array<[string, string[], RegExp, ((c: ComponentDefinition) => void)?]> = [
       ['hero.split', ['primaryLink'], /“primaryLink” is link, not text, rich text or a picture/],
@@ -701,7 +1385,10 @@ describe('loading every installed pack', () => {
         def.copyFields = fields;
         change?.(def);
       });
-      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${fields.join()}`).rejects.toThrow(reason);
+      await expect(
+        loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }),
+        `${componentId} ${fields.join()}`
+      ).rejects.toThrow(reason);
     }
   });
 
@@ -711,24 +1398,44 @@ describe('loading every installed pack', () => {
     const { pack } = await loadPackDir(join(root, 'foundation'), { dir: root, source: 'bundled' });
     // Kept whole, as the release declares it, down to the answers inside each row.
     const outline = pack.components.find((c) => c.componentId === 'faq.list')!.outline!;
-    expect(outline).toEqual(JSON.parse(readFileSync(join(root, 'foundation', 'pack.json'), 'utf8')).components.find((c: ComponentDefinition) => c.componentId === 'faq.list').outline);
+    expect(outline).toEqual(
+      JSON.parse(readFileSync(join(root, 'foundation', 'pack.json'), 'utf8')).components.find(
+        (c: ComponentDefinition) => c.componentId === 'faq.list'
+      ).outline
+    );
     expect(JSON.stringify(outline)).toContain('"$item":"answer"');
     const cases: Array<[string, (def: ComponentDefinition) => void, RegExp]> = [
-      ['a managed design', (def) => {
-        delete def.copyFields;
-        Object.assign(def, asManaged(def), { outline: { root: { kind: 'text', id: 'say', tag: 'p', text: 'Hi' } } });
-      }, /only a code component declares an outline/],
-      ['a script', (def) => (def.outline = { root: { kind: 'element', id: 'root', tag: 'script', children: [] } as never }), /the node “root”’s tag is not one an element has/],
-      ['an item outside a repeat', (def) => (def.outline = { root: { kind: 'text', id: 'q', tag: 'p', text: { $item: 'question' } } }), /reads the item field “question” outside a repeat/],
-      ['a property it does not have', (def) => (def.outline = { root: { kind: 'text', id: 'q', tag: 'p', text: { $prop: 'nope' } } }), /reads “nope”, which is not one of the component’s properties/]
+      [
+        'a managed design',
+        (def) => {
+          delete def.copyFields;
+          Object.assign(def, asManaged(def), { outline: { root: { kind: 'text', id: 'say', tag: 'p', text: 'Hi' } } });
+        },
+        /only a code component declares an outline/
+      ],
+      [
+        'a script',
+        (def) => (def.outline = { root: { kind: 'element', id: 'root', tag: 'script', children: [] } as never }),
+        /the node “root”’s tag is not one an element has/
+      ],
+      [
+        'an item outside a repeat',
+        (def) => (def.outline = { root: { kind: 'text', id: 'q', tag: 'p', text: { $item: 'question' } } }),
+        /reads the item field “question” outside a repeat/
+      ],
+      [
+        'a property it does not have',
+        (def) => (def.outline = { root: { kind: 'text', id: 'q', tag: 'p', text: { $prop: 'nope' } } }),
+        /reads “nope”, which is not one of the component’s properties/
+      ]
     ];
     for (const [what, change, reason] of cases) {
       const copy = tmp();
       shipped(copy, 'foundation');
       edit(join(copy, 'foundation'), (m) => change(m.components.find((c) => c.componentId === 'faq.list')!));
       await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), what).rejects.toThrow(reason);
-      }
-    });
+    }
+  });
 
   it('keeps how a bundled section paints its text and which pictures it clips, and refuses a declaration it can’t read (#3809)', async () => {
     const root = tmp();
@@ -739,17 +1446,27 @@ describe('loading every installed pack', () => {
     expect(JSON.stringify(section)).toBe(JSON.stringify(FOUNDATION_PAINT['layout.section']));
     expect(pack.components.find((c) => c.componentId === 'features.bento')!.clippedPictures).toEqual(['featuredImage', 'cardImage']);
     const cases: Array<[string, (c: ComponentDefinition) => void, RegExp]> = [
-      ['layout.section', (c) => (c.paint!.rules!['tone-nope'] = { opacity: 0.5 }), /layout\.section: paint: \.section has a rule for “tone-nope”, which is not one of the component’s options/],
+      [
+        'layout.section',
+        (c) => (c.paint!.rules!['tone-nope'] = { opacity: 0.5 }),
+        /layout\.section: paint: \.section has a rule for “tone-nope”, which is not one of the component’s options/
+      ],
       ['layout.section', (c) => (c.paint!.children![0].slot = 'nope'), /renders “nope”, which is not one of the component’s slots/],
       ['layout.section', (c) => ((c as { paint: unknown }).paint = ['section']), /malformed at components/],
-      ['features.bento', (c) => (c.clippedPictures = ['featuredImage', 'nope']), /clippedPictures: “nope” is not one of the component’s parts/],
+      [
+        'features.bento',
+        (c) => (c.clippedPictures = ['featuredImage', 'nope']),
+        /clippedPictures: “nope” is not one of the component’s parts/
+      ],
       ['block.feature', (c) => (c.clippedPictures = ['link']), /“link” is not a picture part whose controls take Zoom image/]
     ];
     for (const [componentId, change, reason] of cases) {
       const copy = tmp();
       shipped(copy, 'foundation');
       edit(join(copy, 'foundation'), (m) => change(m.components.find((c) => c.componentId === componentId)!));
-      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${reason}`).rejects.toThrow(reason);
+      await expect(loadPackDir(join(copy, 'foundation'), { dir: copy, source: 'bundled' }), `${componentId} ${reason}`).rejects.toThrow(
+        reason
+      );
     }
   });
 
@@ -758,7 +1475,11 @@ describe('loading every installed pack', () => {
     const declare = (c: ComponentDefinition): ComponentDefinition => {
       const { copyFields: _foundation, ...rest } = c;
       void _foundation;
-      return c.componentId === 'hero.split' ? { ...rest, copyFields: ['heading'] } : c.componentId === 'faq.list' ? { ...rest, copyFields: ['items.question'] } : rest;
+      return c.componentId === 'hero.split'
+        ? { ...rest, copyFields: ['heading'] }
+        : c.componentId === 'faq.list'
+          ? { ...rest, copyFields: ['items.question'] }
+          : rest;
     };
     const dir = await release(root, studio('acme', true, declare));
     const { pack } = await loadPackDir(dir, { dir: root, source: 'bundled' });
@@ -770,7 +1491,10 @@ describe('loading every installed pack', () => {
     try {
       registerPacks([...listThemes(), pack]);
       const placed = [def('hero.split'), def('faq.list'), def('hero.centered')].map((c) => structuredClone(c));
-      const editable = copyEditableLookup({ ...createStarterState('blank', 'Acme', false), components: Object.fromEntries(placed.map((c) => [c.id, c])) });
+      const editable = copyEditableLookup({
+        ...createStarterState('blank', 'Acme', false),
+        components: Object.fromEntries(placed.map((c) => [c.id, c]))
+      });
       expect(editable('acme.hero.split', 'heading')).toBe(true);
       expect(editable('acme.hero.split', 'lead')).toBe(false);
       expect(editable('acme.faq.list', 'items', 'question')).toBe(true);
@@ -792,12 +1516,21 @@ describe('loading every installed pack', () => {
       edit(join(bundled, 'foundation'), (m) => (m.media![1].license = license));
       const { packs, refused } = await loadPacks([{ dir: bundled, source: 'bundled' }]);
       expect(packs).toEqual([]);
-      expect(refused).toEqual([{ dir: join(bundled, 'foundation'), reason: `The sample picture studio has the license "${license}", but a theme that ships with SiteOrigin Builder dedicates its sample pictures to the public domain (CC0-1.0).` }]);
+      expect(refused).toEqual([
+        {
+          dir: join(bundled, 'foundation'),
+          reason: `The sample picture studio has the license "${license}", but a theme that ships with SiteOrigin Builder dedicates its sample pictures to the public domain (CC0-1.0).`
+        }
+      ]);
     }
     // An installed theme's pictures keep any licence that lets websites publish them.
     const mine = tmp();
     const dir = await release(mine, studio('atelier'));
-    edit(dir, (m) => (m.media = [{ ...manifestOf(join(bundled, 'foundation')).media![0], license: 'CC-BY-4.0', attribution: 'Photo by A. Painter' }]));
+    edit(
+      dir,
+      (m) =>
+        (m.media = [{ ...manifestOf(join(bundled, 'foundation')).media![0], license: 'CC-BY-4.0', attribution: 'Photo by A. Painter' }])
+    );
     mkdirSync(join(dir, 'media'));
     replaceListed(dir, 'media/hero.webp', readFileSync(join(bundled, 'foundation', 'media', 'hero.webp')));
     const { pack } = await loadPackDir(dir, user(mine));
@@ -827,7 +1560,9 @@ describe('loading every installed pack', () => {
     });
     const { packs, refused } = await loadPacks([{ dir: bundled, source: 'bundled' }, user(mine)]);
     expect(packs.map((p) => p.pack.id)).toEqual(['foundation']);
-    expect(refused).toEqual([{ dir: reuses, reason: expect.stringMatching(/The “Extra” property arrives in extra, which the code never takes from \$props\(\)/) }]);
+    expect(refused).toEqual([
+      { dir: reuses, reason: expect.stringMatching(/The “Extra” property arrives in extra, which the code never takes from \$props\(\)/) }
+    ]);
   });
 
   it('loads neither of two installed packs that claim one ID', async () => {
@@ -837,7 +1572,10 @@ describe('loading every installed pack', () => {
     await release(b);
     const { packs, refused } = await loadPacks([user(a), user(b)]);
     expect(packs).toEqual([]);
-    expect(refused.map((r) => r.reason)).toEqual([expect.stringMatching(/More than one installed pack has the ID "studio"/), expect.stringMatching(/More than one/)]);
+    expect(refused.map((r) => r.reason)).toEqual([
+      expect.stringMatching(/More than one installed pack has the ID "studio"/),
+      expect.stringMatching(/More than one/)
+    ]);
   });
 
   it('says so when the built-in theme is missing, and registers what did load', async () => {
@@ -900,10 +1638,22 @@ describe('development theme folders (#3781)', () => {
     // A test launch inherits the developer's shell, so it reads them only when its launcher also says to.
     expect(devPackDirs(env, { ...opts, automated: true })).toEqual([]);
     expect(devPackDirs({ ...env, SITEORIGIN_ALLOW_DEV_PACKS: 'yes' }, { ...opts, automated: true })).toEqual([]);
-    expect(devPackDirs({ ...env, SITEORIGIN_ALLOW_DEV_PACKS: '1' }, { ...opts, automated: true })).toEqual([join(cwd, 'dist', 'packs'), join(cwd, 'dist', 'packs-dev')]);
+    expect(devPackDirs({ ...env, SITEORIGIN_ALLOW_DEV_PACKS: '1' }, { ...opts, automated: true })).toEqual([
+      join(cwd, 'dist', 'packs'),
+      join(cwd, 'dist', 'packs-dev')
+    ]);
     // Without any, the app reads themes from where it always has.
-    expect(packRoots('/app', '/data')).toEqual([bundledRoot(join('/app', 'resources', 'packs')), bundledRoot(join('/app', 'resources', 'packs-dev')), user(join('/data', 'packs'))]);
-    expect(packRoots('/app', '/data', ['/dev/a'])).toEqual([bundledRoot(join('/app', 'resources', 'packs')), bundledRoot(join('/app', 'resources', 'packs-dev')), dev('/dev/a'), user(join('/data', 'packs'))]);
+    expect(packRoots('/app', '/data')).toEqual([
+      bundledRoot(join('/app', 'resources', 'packs')),
+      bundledRoot(join('/app', 'resources', 'packs-dev')),
+      user(join('/data', 'packs'))
+    ]);
+    expect(packRoots('/app', '/data', ['/dev/a'])).toEqual([
+      bundledRoot(join('/app', 'resources', 'packs')),
+      bundledRoot(join('/app', 'resources', 'packs-dev')),
+      dev('/dev/a'),
+      user(join('/data', 'packs'))
+    ]);
   });
 
   it('loads code of its own and the commercial licence from a development folder only, and keeps the code an installed pack may reuse to what ships', async () => {
@@ -917,17 +1667,27 @@ describe('development theme folders (#3781)', () => {
     // The same release installed, unsigned: neither its licence nor its code is allowed.
     const mine = tmp();
     cpSync(dir, join(mine, 'aurora'), { recursive: true });
-    expect((await loadPacks([user(mine)])).refused).toEqual([{ dir: join(mine, 'aurora'), reason: expect.stringMatching(/license "LicenseRef-SiteOrigin-Commercial-1\.0" does not allow/) }]);
+    expect((await loadPacks([user(mine)])).refused).toEqual([
+      { dir: join(mine, 'aurora'), reason: expect.stringMatching(/license "LicenseRef-SiteOrigin-Commercial-1\.0" does not allow/) }
+    ]);
     edit(join(mine, 'aurora'), (m) => {
       m.license = 'MIT';
       for (const c of m.components) c.license = 'MIT';
     });
-    expect((await loadPacks([user(mine)])).refused).toEqual([{ dir: join(mine, 'aurora'), reason: expect.stringMatching(/has code of its own, which an installed pack may not bring/) }]);
+    expect((await loadPacks([user(mine)])).refused).toEqual([
+      { dir: join(mine, 'aurora'), reason: expect.stringMatching(/has code of its own, which an installed pack may not bring/) }
+    ]);
     // Development code that does not take what its manifest declares is refused, as an installed pack's is.
     edit(dir, (m) => {
       m.components[0].properties = { ...m.components[0].properties, extra: { type: 'string', label: 'Extra', default: '' } };
     });
-    expect((await loadPacks([dev(folder)])).refused).toEqual([{ dir, dev: true, reason: expect.stringMatching(/The “Extra” property arrives in extra, which the code never takes from \$props\(\)/) }]);
+    expect((await loadPacks([dev(folder)])).refused).toEqual([
+      {
+        dir,
+        dev: true,
+        reason: expect.stringMatching(/The “Extra” property arrives in extra, which the code never takes from \$props\(\)/)
+      }
+    ]);
   });
 
   it('puts a development release of a bundled theme in its place, so it is the default, while installed packs may still reuse the shipped code', async () => {
@@ -940,7 +1700,12 @@ describe('development theme folders (#3781)', () => {
     await ownCode(folder, 'aurora');
     const mine = tmp();
     await release(mine, studio('atelier', true));
-    const { packs, refused, shipped: code, shadowed } = await loadPacks([bundledRoot(bundled), bundledRoot(fixtures), dev(folder), user(mine)]);
+    const {
+      packs,
+      refused,
+      shipped: code,
+      shadowed
+    } = await loadPacks([bundledRoot(bundled), bundledRoot(fixtures), dev(folder), user(mine)]);
     expect(refused).toEqual([]);
     // The shipped release it stands in for, which a theme installed from a file is still checked against.
     expect(shadowed.map((p) => [p.id, p.source, p.name])).toEqual([['foundation', 'bundled', 'Foundation']]);
@@ -952,7 +1717,9 @@ describe('development theme folders (#3781)', () => {
     ]);
     expect(packs[0].pack.name).toBe('Foundation (rebuilt)');
     // The code an installed pack may reuse is still the shipped release's, and never a development release's own.
-    const foundationCode = manifestOf(join(bundled, 'foundation')).components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []));
+    const foundationCode = manifestOf(join(bundled, 'foundation')).components.flatMap((c) =>
+      c.kind === 'code' && c.source ? [c.source] : []
+    );
     expect(foundationCode.length).toBeGreaterThan(0);
     for (const c of foundationCode) expect(code.has(c)).toBe(true);
     expect([...code].some((c) => c.includes('data-own="aurora"'))).toBe(false);
@@ -982,8 +1749,18 @@ describe('development theme folders (#3781)', () => {
     const { packs, refused } = await loadPacks([dev(a), dev(b), user(mine)]);
     expect(packs.map((p) => [p.pack.id, p.pack.source])).toEqual([['studio', 'user']]);
     expect(refused).toEqual([
-      { dir: twinA, packId: 'aurora', dev: true, reason: expect.stringMatching(/More than one development folder has a release with the ID "aurora"/) },
-      { dir: ours, packId: 'studio', dev: true, reason: expect.stringMatching(/An installed theme has the ID "studio".*Remove the installed theme/) },
+      {
+        dir: twinA,
+        packId: 'aurora',
+        dev: true,
+        reason: expect.stringMatching(/More than one development folder has a release with the ID "aurora"/)
+      },
+      {
+        dir: ours,
+        packId: 'studio',
+        dev: true,
+        reason: expect.stringMatching(/An installed theme has the ID "studio".*Remove the installed theme/)
+      },
       { dir: twinB, packId: 'aurora', dev: true, reason: expect.stringMatching(/More than one development folder/) }
     ]);
   });
@@ -1008,7 +1785,9 @@ describe('development theme folders (#3781)', () => {
     symlinkSync(real, join(cwd, 'alias'));
     const installed = join(cwd, 'userData', 'packs');
     mkdirSync(installed, { recursive: true });
-    expect(devPackDirs({ SITEORIGIN_DEV_PACKS: 'dist/packs:alias' }, { automated: false, installedDir: installed, cwd, delimiter: ':' })).toEqual([real]);
+    expect(
+      devPackDirs({ SITEORIGIN_DEV_PACKS: 'dist/packs:alias' }, { automated: false, installedDir: installed, cwd, delimiter: ':' })
+    ).toEqual([real]);
     const link = join(cwd, 'moving');
     symlinkSync(real, link);
     expect(withoutInstalled([link], installed)).toEqual([link]);
@@ -1020,9 +1799,13 @@ describe('development theme folders (#3781)', () => {
   it('refuses a development release, or one of its components, under a licence the app does not know', async () => {
     const folder = tmp();
     const dir = await ownCode(folder, 'aurora', 'LicenseRef-Unknown-1.0');
-    expect((await loadPacks([dev(folder)])).refused).toEqual([{ dir, dev: true, reason: expect.stringMatching(/LicenseRef-Unknown-1\.0/) }]);
+    expect((await loadPacks([dev(folder)])).refused).toEqual([
+      { dir, dev: true, reason: expect.stringMatching(/LicenseRef-Unknown-1\.0/) }
+    ]);
     edit(dir, (m) => void (m.license = 'MIT'));
-    expect((await loadPacks([dev(folder)])).refused).toEqual([{ dir, dev: true, reason: expect.stringMatching(/LicenseRef-Unknown-1\.0/) }]);
+    expect((await loadPacks([dev(folder)])).refused).toEqual([
+      { dir, dev: true, reason: expect.stringMatching(/LicenseRef-Unknown-1\.0/) }
+    ]);
   });
 
   it('reads the app’s own releases first, whatever order the folders come in, so an installed pack may still reuse their code', async () => {
@@ -1049,7 +1832,12 @@ describe('development theme folders (#3781)', () => {
     const { packs, refused } = await loadPacks([dev(a), dev(b)]);
     expect(packs).toEqual([]);
     expect(refused).toEqual([
-      { dir: whole, packId: 'aurora', dev: true, reason: expect.stringMatching(/More than one development folder has a release with the ID "aurora"/) },
+      {
+        dir: whole,
+        packId: 'aurora',
+        dev: true,
+        reason: expect.stringMatching(/More than one development folder has a release with the ID "aurora"/)
+      },
       { dir: half, dev: true, reason: expect.any(String) }
     ]);
   });
@@ -1138,7 +1926,8 @@ describe('reading a loaded pack file', () => {
 
 describe('signed releases (packs/signing.ts) and installing from a file (packs/install-file.ts)', () => {
   const keys = newPackKeyPair();
-  const sign = (dir: string, keyId = 'test-key', privateKey = keys.privateKey) => writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(readFileSync(join(dir, 'pack.json')), privateKey, keyId));
+  const sign = (dir: string, keyId = 'test-key', privateKey = keys.privateKey) =>
+    writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(readFileSync(join(dir, 'pack.json')), privateKey, keyId));
   const trusted = () => trustPackKeyForTests('test-key', keys.publicKey);
   /** A release whose first component has code of its own, under the commercial licence. */
   async function commercial(root: string): Promise<string> {
@@ -1186,10 +1975,19 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     const src = tmp();
     const dir = await release(src);
     const zip = async (from: string, out: string) => {
-      const entries = (await import('node:fs')).readdirSync(from, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => {
-        const abs = join(e.parentPath, e.name);
-        return { name: `studio/${abs.slice(from.length + 1).split('\\').join('/')}`, data: readFileSync(abs) };
-      });
+      const entries = (await import('node:fs'))
+        .readdirSync(from, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => {
+          const abs = join(e.parentPath, e.name);
+          return {
+            name: `studio/${abs
+              .slice(from.length + 1)
+              .split('\\')
+              .join('/')}`,
+            data: readFileSync(abs)
+          };
+        });
       writeFileSync(out, await zipEntries(entries));
     };
     const file = join(src, 'studio.sopack');
@@ -1199,8 +1997,14 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     expect(r).toMatchObject({ ok: true, id: 'studio', signed: false, replaced: null });
     expect(readFileSync(join(themes, 'studio', 'pack.json'), 'utf8')).toBe(readFileSync(join(dir, 'pack.json'), 'utf8'));
     // An older release than the one installed is refused.
-    expect(await installPackFile(file, themes, new Set(), { inUse: (id) => (id === 'studio' ? 'In use.' : null) })).toMatchObject({ ok: false, message: 'In use.' });
-    expect(await installPackFile(file, themes, new Set(), { installedVersion: () => '9.0.0' })).toMatchObject({ ok: false, message: expect.stringMatching(/newer/) });
+    expect(await installPackFile(file, themes, new Set(), { inUse: (id) => (id === 'studio' ? 'In use.' : null) })).toMatchObject({
+      ok: false,
+      message: 'In use.'
+    });
+    expect(await installPackFile(file, themes, new Set(), { installedVersion: () => '9.0.0' })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/newer/)
+    });
     // A damaged release leaves the installed one as it was.
     edit(dir, (m) => void (m.files[Object.keys(m.files)[0]].size += 1));
     const bad = join(src, 'bad.sopack');

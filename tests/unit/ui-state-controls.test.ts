@@ -77,7 +77,13 @@ describe('UI state controls: names and options', () => {
     expect(stateNameFor(def, 'Prototype')).toBe('prototypeState');
     expect(stateNameFor(def, 'Item')).toBe('itemState');
     // However crowded, a free name is found, never one the component already has.
-    const crowded = { ...def, properties: Object.fromEntries(['plan', ...Array.from({ length: 998 }, (_, i) => `plan${i + 2}`)].map((n) => [n, def.properties.heading])), state: { uiState1: { type: 'boolean' as const, label: 'X', initial: false } } };
+    const crowded = {
+      ...def,
+      properties: Object.fromEntries(
+        ['plan', ...Array.from({ length: 998 }, (_, i) => `plan${i + 2}`)].map((n) => [n, def.properties.heading])
+      ),
+      state: { uiState1: { type: 'boolean' as const, label: 'X', initial: false } }
+    };
     expect(stateNameFor(crowded, 'Plan')).toBe('uiState2');
     expect(() => applyOperations(state, [addStateOp(def, 'Prototype', 'boolean', [])])).not.toThrow();
   });
@@ -88,7 +94,9 @@ describe('UI state controls: names and options', () => {
     expect(optionValueFor('Pay yearly', ['pay-yearly', 'pay-yearly-2'])).toBe('pay-yearly-3');
     // Labels that read the same as values each get their own.
     const { state, id } = plain();
-    const op = addStateOp(state.components[id], 'Plan', 'enum', ['Pay yearly', 'Pay  yearly', 'Pay-yearly']) as { schema: { options: Array<{ value: string }> } };
+    const op = addStateOp(state.components[id], 'Plan', 'enum', ['Pay yearly', 'Pay  yearly', 'Pay-yearly']) as {
+      schema: { options: Array<{ value: string }> };
+    };
     expect(op.schema.options.map((o) => o.value)).toEqual(['pay-yearly', 'pay-yearly-2', 'pay-yearly-3']);
     expect(optionValueFor('!!!', [])).toBe('option');
     expect(optionLabels(' Monthly, Annual ,, monthly, Lifetime')).toEqual(['Monthly', 'Annual', 'Lifetime']);
@@ -101,10 +109,32 @@ describe('UI state controls: names and options', () => {
     expect(newStateProblem(def, 'Billing', 'enum', ['Monthly'])).toMatch(/two options or more/);
     expect(newStateProblem(def, 'Billing', 'enum', ['Monthly', 'Annual'])).toBeNull();
     expect(newStateProblem(def, 'Open', 'boolean', [])).toBeNull();
-    expect(newStateProblem(def, 'Billing', 'enum', Array.from({ length: 51 }, (_, i) => `Option ${i}`))).toMatch(/at most 50 options/);
-    const full = { ...def, state: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`s${i}`, { type: 'boolean' as const, label: `S${i}`, initial: false }])) };
+    expect(
+      newStateProblem(
+        def,
+        'Billing',
+        'enum',
+        Array.from({ length: 51 }, (_, i) => `Option ${i}`)
+      )
+    ).toMatch(/at most 50 options/);
+    const full = {
+      ...def,
+      state: Object.fromEntries(
+        Array.from({ length: 20 }, (_, i) => [`s${i}`, { type: 'boolean' as const, label: `S${i}`, initial: false }])
+      )
+    };
     expect(newStateProblem(full, 'Open', 'boolean', [])).toMatch(/at most 20 UI states/);
-    const fifty = { ...def, state: { plan: { type: 'enum' as const, label: 'Plan', options: Array.from({ length: 50 }, (_, i) => ({ value: `o${i}`, label: `O${i}` })), initial: 'o0' } } };
+    const fifty = {
+      ...def,
+      state: {
+        plan: {
+          type: 'enum' as const,
+          label: 'Plan',
+          options: Array.from({ length: 50 }, (_, i) => ({ value: `o${i}`, label: `O${i}` })),
+          initial: 'o0'
+        }
+      }
+    };
     expect(addOptionOp(fifty, 'plan', 'One more')).toBeNull();
   });
 });
@@ -113,18 +143,34 @@ describe('UI state controls: building two tabs and a drawer, step by step', () =
   it('declares, renames, reorders where it starts, adds and removes options, and refuses to remove what is used', () => {
     const s = plain();
     let def = step(s, (d) => addStateOp(d, 'Billing', 'enum', ['Monthly', 'Annual']));
-    expect(def.state).toEqual({ billing: { type: 'enum', label: 'Billing', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }], initial: 'monthly' } });
+    expect(def.state).toEqual({
+      billing: {
+        type: 'enum',
+        label: 'Billing',
+        options: [
+          { value: 'monthly', label: 'Monthly' },
+          { value: 'annual', label: 'Annual' }
+        ],
+        initial: 'monthly'
+      }
+    });
     def = step(s, (d) => renameStateOp(d, 'billing', 'Billing period'));
     expect(def.state!.billing.label).toBe('Billing period');
     def = step(s, (d) => initialStateOp(d, 'billing', 'annual'));
     expect(def.state!.billing.initial).toBe('annual');
     def = step(s, (d) => addOptionOp(d, 'billing', 'Lifetime'));
     def = step(s, (d) => renameOptionOp(d, 'billing', 'lifetime', 'Forever'));
-    expect(def.state!.billing).toMatchObject({ options: [{ value: 'monthly' }, { value: 'annual' }, { value: 'lifetime', label: 'Forever' }], initial: 'annual' });
+    expect(def.state!.billing).toMatchObject({
+      options: [{ value: 'monthly' }, { value: 'annual' }, { value: 'lifetime', label: 'Forever' }],
+      initial: 'annual'
+    });
     // Removing an option they do not start at keeps where they start.
     def = step(s, (d) => addOptionOp(d, 'billing', 'Weekly'));
     def = step(s, (d) => removeOptionOp(d, 'billing', 'weekly'));
-    expect(def.state!.billing).toMatchObject({ options: [{ value: 'monthly' }, { value: 'annual' }, { value: 'lifetime' }], initial: 'annual' });
+    expect(def.state!.billing).toMatchObject({
+      options: [{ value: 'monthly' }, { value: 'annual' }, { value: 'lifetime' }],
+      initial: 'annual'
+    });
     // Removing the option placements start at moves them to the first left; a choice keeps two.
     def = step(s, (d) => removeOptionOp(d, 'billing', 'annual'));
     expect(def.state!.billing).toMatchObject({ options: [{ value: 'monthly' }, { value: 'lifetime' }], initial: 'monthly' });
@@ -136,7 +182,14 @@ describe('UI state controls: building two tabs and a drawer, step by step', () =
     // Wire both tabs: every option of the choice, a step either way, nothing.
     def = step(s, (d) => addOptionOp(d, 'billing', 'Annual'));
     const choices = clickChoices(def);
-    expect(choices.map((c) => c.label)).toEqual(['Nothing else', 'Switch Billing period to Monthly', 'Switch Billing period to Forever', 'Switch Billing period to Annual', 'Next Billing period', 'Previous Billing period']);
+    expect(choices.map((c) => c.label)).toEqual([
+      'Nothing else',
+      'Switch Billing period to Monthly',
+      'Switch Billing period to Forever',
+      'Switch Billing period to Annual',
+      'Next Billing period',
+      'Previous Billing period'
+    ]);
     const pick = (label: string) => choices.find((c) => c.label === label)!;
     def = step(s, (d) => clickActionOp(d, d.tree!.nodes.monthlyTab, pick('Switch Billing period to Monthly')));
     def = step(s, (d) => clickActionOp(d, d.tree!.nodes.annualTab, pick('Switch Billing period to Annual')));
@@ -150,7 +203,9 @@ describe('UI state controls: building two tabs and a drawer, step by step', () =
     expect(actionWords(def, (def.tree!.nodes.monthlyTab as LinkNode).stateAction!)).toBe('Switch Billing period to Monthly');
 
     // The option a button sets cannot go, and neither can the state while anything uses it: the engine names them.
-    expect(() => step(s, (d) => removeOptionOp(d, 'billing', 'annual'))).toThrow(/"billing" cannot change this way: Annual sets "billing" to "annual"/);
+    expect(() => step(s, (d) => removeOptionOp(d, 'billing', 'annual'))).toThrow(
+      /"billing" cannot change this way: Annual sets "billing" to "annual"/
+    );
     expect(stateUseWords(def, 'billing')).toEqual(['Monthly (its click)', 'Annual (its click)']);
     expect(() => step(s, (d) => removeStateOp(d, 'billing'))).toThrow(/still used by/);
     expect(validateState(s.state).filter((d) => d.severity === 'error')).toEqual([]);
@@ -163,7 +218,9 @@ describe('UI state controls: building two tabs and a drawer, step by step', () =
     expect(clickChoices(def).map((c) => c.label)).toEqual(['Nothing else', 'Toggle Menu open', 'Turn Menu open on', 'Turn Menu open off']);
     // No state shows it yet: refused, with the engine's reason.
     expect(overlayRefusal(def, def.tree!.nodes.drawer as ElementNode)).toMatch(/no yes\/no UI state of the component opens/);
-    def = applyOperations(s.state, [{ type: 'node.setBinding', owner: { kind: 'component', id: s.id }, nodeId: 'drawer', field: 'when', binding: { $state: 'menuOpen' } }]).state.components[s.id];
+    def = applyOperations(s.state, [
+      { type: 'node.setBinding', owner: { kind: 'component', id: s.id }, nodeId: 'drawer', field: 'when', binding: { $state: 'menuOpen' } }
+    ]).state.components[s.id];
     s.state = { ...s.state, components: { ...s.state.components, [s.id]: def } };
     expect(overlayRefusal(def, def.tree!.nodes.drawer as ElementNode)).toBeNull();
     // The design's top element never can be one.

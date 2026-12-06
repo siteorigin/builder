@@ -17,10 +17,34 @@ export function IconGlyph({ name, size = 18 }: { name: string; size?: number }) 
   const svg = useStore((s) => (s.snapshot ? resolveAssetIcon(s.snapshot.state.assets.assets, name) : undefined));
   const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
   // Its file comes from the preview, so until the preview is ready it holds its place empty.
-  if (svg) return devUrl ? <AssetImage asset={svg} devUrl={devUrl} original alt="" aria-hidden="true" width={size} height={size} style={{ width: size, height: size, objectFit: 'contain' }} /> : <span aria-hidden="true" style={{ display: 'inline-block', width: size, height: size }} />;
+  if (svg)
+    return devUrl ? (
+      <AssetImage
+        asset={svg}
+        devUrl={devUrl}
+        original
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        style={{ width: size, height: size, objectFit: 'contain' }}
+      />
+    ) : (
+      <span aria-hidden="true" style={{ display: 'inline-block', width: size, height: size }} />
+    );
   const nodes = Object.hasOwn(ICONS, name) ? ICONS[name] : ICONS.sparkles;
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       {nodes.map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
     </svg>
   );
@@ -44,7 +68,7 @@ function iconStep(tiles: HTMLElement[], from: HTMLElement, key: string): HTMLEle
   let gap = Infinity;
   for (const [t, r] of boxes) {
     const d = Math.abs(r.left + r.width / 2 - middle);
-    if (Math.abs(r.top - row) < 2 && d < gap) (best = t), (gap = d);
+    if (Math.abs(r.top - row) < 2 && d < gap) ((best = t), (gap = d));
   }
   return best;
 }
@@ -62,7 +86,19 @@ function useSvgIcons(): SvgIconOption[] {
  * matches names and what icons mean ("email" finds Mail). The icons are one tab stop: arrow keys move, Enter or a
  * click chooses, Escape closes; a press or focus anywhere else puts it away.
  */
-export function IconPicker({ value, onChange, label = 'Icon', id, describedBy }: { value: string; onChange: (v: string) => void; label?: string; id?: string; describedBy?: string }) {
+export function IconPicker({
+  value,
+  onChange,
+  label = 'Icon',
+  id,
+  describedBy
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label?: string;
+  id?: string;
+  describedBy?: string;
+}) {
   const [open, setOpen] = useState(false);
   const svgs = useSvgIcons();
   const svgName = svgs.find((o) => o.value === value)?.name;
@@ -112,7 +148,23 @@ export function IconPicker({ value, onChange, label = 'Icon', id, describedBy }:
   );
 }
 
-function IconPopover({ id, svgs, value, label, trigger, onPick, onClose }: { id: string; svgs: readonly SvgIconOption[]; value: string; label: string; trigger: React.RefObject<HTMLButtonElement | null>; onPick: (k: string) => void; onClose: (focus: boolean) => void }) {
+function IconPopover({
+  id,
+  svgs,
+  value,
+  label,
+  trigger,
+  onPick,
+  onClose
+}: {
+  id: string;
+  svgs: readonly SvgIconOption[];
+  value: string;
+  label: string;
+  trigger: React.RefObject<HTMLButtonElement | null>;
+  onPick: (k: string) => void;
+  onClose: (focus: boolean) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -182,7 +234,9 @@ function IconPopover({ id, svgs, value, label, trigger, onPick, onClose }: { id:
       const maxHeight = h > room ? Math.max(160, room) : undefined;
       const top = under ? a.bottom + 6 : a.top - 6 - (maxHeight ?? h);
       const left = Math.max(8, Math.min(a.left, window.innerWidth - width - 8));
-      setPos((p) => (p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight ? p : { left, top, width, maxHeight }));
+      setPos((p) =>
+        p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight ? p : { left, top, width, maxHeight }
+      );
     };
     // Scrolled away, or under the Inspector's sticky head, the trigger is gone from view and the popover goes with it.
     const scrolled = (e: Event) => {
@@ -388,7 +442,13 @@ function IconPopover({ id, svgs, value, label, trigger, onPick, onClose }: { id:
       </div>
       {/* Mounted with the popover, so each search's result, and what Enter would choose, is announced. */}
       <span className="sr-only" role="status">
-        {query ? (shown.length ? `${count}. Enter chooses ${nameOf(shown[0])}.` : `No icons match “${query}”.`) : searched ? `All ${ICON_ORDER.length + svgs.length} icons.` : ''}
+        {query
+          ? shown.length
+            ? `${count}. Enter chooses ${nameOf(shown[0])}.`
+            : `No icons match “${query}”.`
+          : searched
+            ? `All ${ICON_ORDER.length + svgs.length} icons.`
+            : ''}
       </span>
     </div>,
     document.body

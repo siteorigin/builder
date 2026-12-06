@@ -30,7 +30,8 @@ const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const owner = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
 /** A placement of `def` added to the top level of a page, or of the shared footer, at `index` (the end by default). */
 const placeOn = (s: ProjectState, on: OwnerRef, def: { id: string }, index?: number): ProjectState =>
-  applyOperations(s, [{ type: 'node.insert', owner: on, parentId: null, ...(index === undefined ? {} : { index }), definitionId: def.id }]).state;
+  applyOperations(s, [{ type: 'node.insert', owner: on, parentId: null, ...(index === undefined ? {} : { index }), definitionId: def.id }])
+    .state;
 /**
  * The business starter with a managed Hero of the project's own first on Home and a Banner last. The starter's own
  * sections are Foundation's code components, whose markup is their own, so the entrances the editor writes are tried
@@ -44,8 +45,20 @@ const section = (s: ProjectState, componentId: string, pageId = s.site.homePageI
   const p = s.pages[pageId];
   return p.rootIds.map((id) => p.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
 };
-const appear = (o: OwnerRef, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner: o, nodeId, field: 'appear', value });
-const stagger = (o: OwnerRef, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner: o, nodeId, field: 'appearStagger', value });
+const appear = (o: OwnerRef, nodeId: string, value: unknown): EditOperation => ({
+  type: 'node.setContent',
+  owner: o,
+  nodeId,
+  field: 'appear',
+  value
+});
+const stagger = (o: OwnerRef, nodeId: string, value: unknown): EditOperation => ({
+  type: 'node.setContent',
+  owner: o,
+  nodeId,
+  field: 'appearStagger',
+  value
+});
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
 
@@ -72,7 +85,8 @@ function withStack() {
 function compiles(files: Map<string, string>) {
   for (const [path, source] of files) {
     if (!path.endsWith('.svelte')) continue;
-    for (const generate of ['client', 'server'] as const) expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
+    for (const generate of ['client', 'server'] as const)
+      expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
   }
 }
 
@@ -141,7 +155,9 @@ describe('entrance operations', () => {
     expect(() => apply(s, [stagger(design, 'cards', 'yes')])).toThrow(/true or false/);
     // The shared header is a code component that places no entrance: its markup is its own.
     const header = s.site.shell.header.rootIds[0];
-    expect(() => apply(s, [appear({ kind: 'shell', id: 'header' }, header, 'fade')])).toThrow(/code components whose markup places data-appear=\{so_appear\}/);
+    expect(() => apply(s, [appear({ kind: 'shell', id: 'header' }, header, 'fade')])).toThrow(
+      /code components whose markup places data-appear=\{so_appear\}/
+    );
   });
 
   it('keeps a container’s entrance with its placement when it becomes a component', () => {
@@ -158,7 +174,10 @@ describe('entrance operations', () => {
     let s = fresh();
     const hero = section(s, 'project.hero');
     // Another section animates, so the site's designs take entrances from their placements while converting.
-    s = apply(s, [{ type: 'component.makeUnique', owner: owner(s), nodeId: hero.id, name: 'Hero copy' }, appear(owner(s), section(s, 'project.banner').id, 'fade')]);
+    s = apply(s, [
+      { type: 'component.makeUnique', owner: owner(s), nodeId: hero.id, name: 'Hero copy' },
+      appear(owner(s), section(s, 'project.banner').id, 'fade')
+    ]);
     const plain = applyOperations(s, [{ type: 'component.convertToCode', owner: owner(s), nodeId: hero.id, name: 'Hero plain' }]);
     expect(plain.state.components[plain.results[0].definitionId as string].source).not.toMatch(/data-appear|so_appear|so_stagger/);
     s = apply(s, [appear(owner(s), hero.id, 'lift')]);
@@ -178,7 +197,9 @@ describe('entrance operations', () => {
     const heading = (home(s).nodes[stack] as ElementNode).children[0];
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: heading, name: 'Big heading' }]);
     s = apply(made.state, [appear(owner(made.state), made.results[0].nodeId as string, 'lift')]);
-    const c = applyOperations(s, [{ type: 'component.convertToCode', owner: owner(s), nodeId: made.results[0].nodeId as string, name: 'Heading code' }]);
+    const c = applyOperations(s, [
+      { type: 'component.convertToCode', owner: owner(s), nodeId: made.results[0].nodeId as string, name: 'Heading code' }
+    ]);
     expect(c.state.components[c.results[0].definitionId as string].source).toMatch(/<h\d [^>]*data-appear="lift"/);
     expect(usesAppear(c.state)).toBe(true);
 
@@ -193,17 +214,25 @@ describe('entrance operations', () => {
     expect(w.state.components[w.results[0].definitionId as string].source).toContain('so_appear={"scale-subtle"}');
     expect(usesAppear(w.state)).toBe(true);
     const files = generateProject(w.state);
-    expect(files.get(defFile(w.state.components[hero.definitionId]))).toContain(`data-appear={so_appear === 'none' ? undefined : so_appear}`);
+    expect(files.get(defFile(w.state.components[hero.definitionId]))).toContain(
+      `data-appear={so_appear === 'none' ? undefined : so_appear}`
+    );
     compiles(files);
   });
 
   it('writes into a converted copy the design’s own root entrance, a placement’s none, and the choices inside it', () => {
     // The grid design's root fades in; its cards become a component whose root lifts, turned off where the grid places it.
     let { s, design, grid } = withGridDesign();
-    const made = applyOperations(s, [appear(design, 'root', 'fade'), { type: 'component.createFromNode', owner: design, nodeId: 'card', name: 'Feature card' }]);
+    const made = applyOperations(s, [
+      appear(design, 'root', 'fade'),
+      { type: 'component.createFromNode', owner: design, nodeId: 'card', name: 'Feature card' }
+    ]);
     s = made.state;
     const card = made.results[1].definitionId as string;
-    s = apply(s, [appear({ kind: 'component', id: card }, s.components[card].tree!.rootIds[0], 'lift'), appear(design, made.results[1].nodeId as string, 'none')]);
+    s = apply(s, [
+      appear({ kind: 'component', id: card }, s.components[card].tree!.rootIds[0], 'lift'),
+      appear(design, made.results[1].nodeId as string, 'none')
+    ]);
     const convert = (t: ProjectState, name: string) => {
       const c = applyOperations(t, [{ type: 'component.convertToCode', owner: owner(t), nodeId: grid.id, name }]);
       return c.state.components[c.results[0].definitionId as string].source!;
@@ -238,18 +267,34 @@ describe('entrances in the generated site', () => {
       // The theme's sections place what a placement gives them, as they ship, and are given nothing. A hero's heading
       // entrance (#3503) and the Gallery's image entrance (#3502), each gated on its own property, mark nothing while
       // their placement leaves them off.
-      const themeCode = new Set(Object.values(s.components).filter((d) => d.kind === 'code' && d.owner === 'theme').map((d) => defFile(d)));
+      const themeCode = new Set(
+        Object.values(s.components)
+          .filter((d) => d.kind === 'code' && d.owner === 'theme')
+          .map((d) => defFile(d))
+      );
       // Only the heroes' heading, exactly as they ship it, once each.
-      const heroes = new Set(Object.values(s.components).filter((d) => d.kind === 'code' && d.owner === 'theme' && /^hero\./.test(String(d.componentId))).map((d) => defFile(d)));
+      const heroes = new Set(
+        Object.values(s.components)
+          .filter((d) => d.kind === 'code' && d.owner === 'theme' && /^hero\./.test(String(d.componentId)))
+          .map((d) => defFile(d))
+      );
       expect(heroes.size).toBeGreaterThan(0);
       const HERO_GATE = /\n\t+data-appear=\{headingEntrance === 'words' \? 'words' : undefined\}(?=\n)/;
       expect(themeCode.size).toBeGreaterThan(0);
       const gallery = defFile(Object.values(s.components).find((d) => d.kind === 'code' && d.componentId === 'media.gallery')!);
       expect(themeCode.has(gallery)).toBe(true);
       for (const [path, content] of files) {
-        const ungated = path === gallery ? content.replace(/\n\t+data-appear=\{imageEntrance === 'settle' \? 'settle' : undefined\}(?=\n)|\n\t+data-appear-stagger=\{imageEntrance === 'settle' \? `\$\{uid\} \$\{item\.id\}` : undefined\}(?=\n)/g, '') : content;
+        const ungated =
+          path === gallery
+            ? content.replace(
+                /\n\t+data-appear=\{imageEntrance === 'settle' \? 'settle' : undefined\}(?=\n)|\n\t+data-appear-stagger=\{imageEntrance === 'settle' \? `\$\{uid\} \$\{item\.id\}` : undefined\}(?=\n)/g,
+                ''
+              )
+            : content;
         const dormant = themeCode.has(path)
-          ? ungated.replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/g, '').replace(heroes.has(path) ? HERO_GATE : /$^/, '')
+          ? ungated
+              .replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/g, '')
+              .replace(heroes.has(path) ? HERO_GATE : /$^/, '')
           : ungated;
         expect(dormant, path).not.toMatch(/data-appear|so_appear|so_stagger|observeAppear|so-appear/);
       }
@@ -288,7 +333,10 @@ describe('entrances in the generated site', () => {
     const s = fresh();
     const grid = section(s, 'features.grid');
     // A copy of the theme's code that places no entrance is refused one; so is one that gives so_appear its own.
-    for (const edit of [(src: string) => src.replace(/ data-appear=\{so_appear\}/, ''), (src: string) => src.replace('so_appear = undefined,', "so_appear = 'fade',")]) {
+    for (const edit of [
+      (src: string) => src.replace(/ data-appear=\{so_appear\}/, ''),
+      (src: string) => src.replace('so_appear = undefined,', "so_appear = 'fade',")
+    ]) {
       const d = applyOperations(s, [{ type: 'component.duplicate', definitionId: grid.definitionId, name: 'Own grid' }]);
       const def = d.state.components[d.results[0].definitionId as string];
       def.source = edit(def.source!);
@@ -318,7 +366,9 @@ describe('entrances in the generated site', () => {
     expect(designAppear(s, s.components[made])).toBe('fade');
     expect(usesAppear(s)).toBe(true);
     let files = generateProject(s);
-    expect(files.get(defFile(s.components[made]))).toMatch(/<C_\w+\s[^>]*so_appear=\{so_appear === 'none' \? undefined : so_appear \?\? "fade"\}\s+so_stagger=\{so_stagger\}/);
+    expect(files.get(defFile(s.components[made]))).toMatch(
+      /<C_\w+\s[^>]*so_appear=\{so_appear === 'none' \? undefined : so_appear \?\? "fade"\}\s+so_stagger=\{so_stagger\}/
+    );
     compiles(files);
     // The placement turns it off: the observer goes, as nothing else enters.
     s = apply(s, [appear(owner(s), placed, 'none')]);
@@ -355,11 +405,15 @@ describe('entrances in the generated site', () => {
     for (const id of Object.keys(tree.nodes)) if (id === 'card-title' || id === 'card-text') delete tree.nodes[id];
     expect(usesAppear(s)).toBe(true);
     const files = generateProject(s);
-    expect(files.get(defFile(s.components[design.id]))).toMatch(/<C_\w+\s[^>]*so_appear=\{"lift"\}\s+so_stagger=\{`\$\{uid\}\.cards \$\{item\.id\}`\}/);
+    expect(files.get(defFile(s.components[design.id]))).toMatch(
+      /<C_\w+\s[^>]*so_appear=\{"lift"\}\s+so_stagger=\{`\$\{uid\}\.cards \$\{item\.id\}`\}/
+    );
     compiles(files);
     // Code that places no stagger is given its entrance, and not its item.
     feature.source = feature.source!.replace(/ data-appear-stagger=\{so_stagger\}/, '');
-    const call = generateProject(s).get(defFile(s.components[design.id]))!.match(/<C_\w+\s[^>]*so_appear=\{"lift"\}[^>]*>/)![0];
+    const call = generateProject(s)
+      .get(defFile(s.components[design.id]))!
+      .match(/<C_\w+\s[^>]*so_appear=\{"lift"\}[^>]*>/)![0];
     expect(call).not.toContain('so_stagger');
   });
 
@@ -371,7 +425,9 @@ describe('entrances in the generated site', () => {
     expect(files.get(pageFile(home(s)))).toContain('so_appear={"lift"}');
     const heroFile = files.get(defFile(s.components[hero.definitionId]))!;
     expect(heroFile).toContain('so_appear = undefined,');
-    expect(heroFile).toMatch(/<section [^>]*data-appear=\{so_appear === 'none' \? undefined : so_appear\} data-appear-stagger=\{so_stagger\}/);
+    expect(heroFile).toMatch(
+      /<section [^>]*data-appear=\{so_appear === 'none' \? undefined : so_appear\} data-appear-stagger=\{so_stagger\}/
+    );
     const layout = files.get('src/routes/+layout.svelte')!;
     expect(layout).toContain(`import { observeAppear } from '../lib/siteorigin/runtime/${APPEAR_FILE}';`);
     expect(layout).toContain("import { onMount } from 'svelte';");
@@ -437,7 +493,13 @@ describe('entrances in the generated site', () => {
       build: (b) =>
         b.el('root', 'section', { name: 'Nested' }, [
           b.repeat('groups-each', 'groups', [
-            b.el('group', 'div', { name: 'Group' }, [b.el('tag-list', 'ul', { name: 'Tags' }, [b.repeat('tags-each', 'tags', [b.el('tag', 'li', { name: 'Tag' }, [b.text('tag-label', 'span', item('label'), { name: 'Label' })])])])])
+            b.el('group', 'div', { name: 'Group' }, [
+              b.el('tag-list', 'ul', { name: 'Tags' }, [
+                b.repeat('tags-each', 'tags', [
+                  b.el('tag', 'li', { name: 'Tag' }, [b.text('tag-label', 'span', item('label'), { name: 'Label' })])
+                ])
+              ])
+            ])
           ])
         ])
     });
@@ -445,7 +507,9 @@ describe('entrances in the generated site', () => {
     const design: OwnerRef = { kind: 'component', id: def.id };
     s = apply(s, [appear(design, 'tag', 'fade'), stagger(design, 'tags-each', true)]);
     const files = generateProject(s);
-    expect(files.get(defFile(s.components[def.id]))).toContain('data-appear="fade" data-appear-stagger={`${uid}.tags-each.${itemKey(item.id)} ${item2.id}`}');
+    expect(files.get(defFile(s.components[def.id]))).toContain(
+      'data-appear="fade" data-appear-stagger={`${uid}.tags-each.${itemKey(item.id)} ${item2.id}`}'
+    );
     compiles(files);
   });
 
@@ -458,7 +522,10 @@ describe('entrances in the generated site', () => {
         card: { id: 'card', kind: 'element', tag: 'article', children: [], appear: 'lift' }
       }
     };
-    const s = apply(fresh(), [{ type: 'collection.create', collectionId: 'posts' } as EditOperation, { type: 'collection.update', collectionId: 'posts', archiveTemplate } as EditOperation]);
+    const s = apply(fresh(), [
+      { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+      { type: 'collection.update', collectionId: 'posts', archiveTemplate } as EditOperation
+    ]);
     const files = generateProject(s);
     const marked = [...files].filter(([path, source]) => path.endsWith('.svelte') && source.includes('data-appear-stagger={`'));
     expect(marked.length).toBeGreaterThan(0);
@@ -472,13 +539,18 @@ describe('entrances in the generated site', () => {
   it('passes a staggered list’s item on to a component placed as the item', () => {
     let { s, design } = withGridDesign();
     // The card becomes a component of its own, placed once per item.
-    const r = applyOperations(s, [stagger(design, 'cards', true), { type: 'component.createFromNode', owner: design, nodeId: 'card', name: 'Feature card' }]);
+    const r = applyOperations(s, [
+      stagger(design, 'cards', true),
+      { type: 'component.createFromNode', owner: design, nodeId: 'card', name: 'Feature card' }
+    ]);
     s = r.state;
     const card = r.results[1].definitionId as string;
     s = apply(s, [appear({ kind: 'component', id: card }, s.components[card].tree!.rootIds[0], 'lift')]);
     const files = generateProject(s);
     expect(files.get(defFile(s.components[design.id]))).toMatch(/<C_\w+\s[^>]*so_stagger=\{`\$\{uid\}\.cards \$\{item\.id\}`\}/);
-    expect(files.get(defFile(s.components[card]))).toContain('data-appear={so_appear === \'none\' ? undefined : so_appear ?? "lift"} data-appear-stagger={so_stagger}');
+    expect(files.get(defFile(s.components[card]))).toContain(
+      'data-appear={so_appear === \'none\' ? undefined : so_appear ?? "lift"} data-appear-stagger={so_stagger}'
+    );
     compiles(files);
   });
 
@@ -496,7 +568,9 @@ describe('entrances in the generated site', () => {
 
     // A copy nothing places.
     let t = fresh();
-    const d = applyOperations(t, [{ type: 'component.duplicate', definitionId: section(t, 'project.banner').definitionId, name: 'Spare banner' }]);
+    const d = applyOperations(t, [
+      { type: 'component.duplicate', definitionId: section(t, 'project.banner').definitionId, name: 'Spare banner' }
+    ]);
     t = d.state;
     const spare = d.results[0].definitionId as string;
     t = apply(t, [appear({ kind: 'component', id: spare }, t.components[spare].tree!.rootIds[0], 'fade')]);
@@ -525,7 +599,10 @@ describe('entrances in the generated site', () => {
     const footer = s.site.shell.footer.rootIds.at(-1)!;
     s = apply(s, [appear({ kind: 'shell', id: 'footer' }, footer, 'fade')]);
     expect(usesAppear(s)).toBe(true);
-    s = apply(s, s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showFooter: false })));
+    s = apply(
+      s,
+      s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showFooter: false }))
+    );
     expect(usesAppear(s)).toBe(false);
     expect(generateProject(s).has(runtime)).toBe(false);
 
@@ -569,12 +646,15 @@ describe('entrances on collection layouts (#2309)', () => {
       { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }
     ]);
   }
-  const entry = (s: ProjectState, draft = false) => apply(s, [{ type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'One', publishedAt: '2026-01-12', draft }]);
+  const entry = (s: ProjectState, draft = false) =>
+    apply(s, [{ type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'One', publishedAt: '2026-01-12', draft }]);
   /** A stack that lifts in, in a new section of one of the layouts. */
   function lifting(s: ProjectState, kind: Layout): ProjectState {
     const layout: OwnerRef = { kind, id: 'notes' };
     s = apply(s, [{ type: 'node.insert', newNodeId: 'n_lift', owner: layout, parentId: null, componentId: 'layout.section' }]);
-    s = apply(s, [{ type: 'node.insert', newNodeId: 'n_liftstack', owner: layout, parentId: 'n_lift', slot: 'content', primitive: 'stack' }]);
+    s = apply(s, [
+      { type: 'node.insert', newNodeId: 'n_liftstack', owner: layout, parentId: 'n_lift', slot: 'content', primitive: 'stack' }
+    ]);
     s = apply(s, [{ type: 'node.insert', owner: layout, parentId: 'n_liftstack', primitive: 'heading', text: 'Opening hours' }]);
     return apply(s, [appear(layout, 'n_liftstack', 'lift')]);
   }
@@ -621,7 +701,10 @@ describe('entrances on collection layouts (#2309)', () => {
     let s = notes();
     s = placeOn(s, { kind: 'shell', id: 'footer' }, projectDesign(s, BANNER));
     s = apply(s, [appear({ kind: 'shell', id: 'footer' }, s.site.shell.footer.rootIds.at(-1)!, 'fade')]);
-    s = apply(s, s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showFooter: false })));
+    s = apply(
+      s,
+      s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showFooter: false }))
+    );
     expect(usesAppear(s)).toBe(true);
     expect(generateProject(s).has(runtime)).toBe(true);
   });
@@ -643,12 +726,17 @@ describe('entrances on collection layouts (#2309)', () => {
     ['entry pages alone', { detail: true, archive: false }],
     ['an index of ready-made cards alone', { detail: true, archive: true }]
   ])('counts the shared header on a collection with %s', (_, pages) => {
-    let s = apply(createStarterState('blank', 'Blank', false), [{ type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages }]);
+    let s = apply(createStarterState('blank', 'Blank', false), [
+      { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages }
+    ]);
     // Without an entry there is a page only where there is an index.
     if (!pages.archive) s = entry(s);
     s = placeOn(s, { kind: 'shell', id: 'header' }, projectDesign(s, BANNER));
     s = apply(s, [appear({ kind: 'shell', id: 'header' }, s.site.shell.header.rootIds.at(-1)!, 'fade')]);
-    s = apply(s, s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showHeader: false })));
+    s = apply(
+      s,
+      s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showHeader: false }))
+    );
     expect(usesAppear(s)).toBe(true);
     expect(generateProject(s).has(runtime)).toBe(true);
   });

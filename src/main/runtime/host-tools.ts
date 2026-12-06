@@ -11,7 +11,8 @@ import { declaredVersion } from './packages';
 import { HOST_TOOL_PINS, HOST_TOOL_VERSIONS, PUBLIC_NPM_REGISTRY as PUBLIC_REGISTRY } from '@shared/starter-packages';
 
 /** The packages `provider`'s build of a site with a server needs, or none when it builds with what every project has. */
-export const hostToolsOf = (provider: HostingProviderId): readonly string[] => Object.keys((HOST_TOOL_VERSIONS as Partial<Record<HostingProviderId, Record<string, string>>>)[provider] ?? {});
+export const hostToolsOf = (provider: HostingProviderId): readonly string[] =>
+  Object.keys((HOST_TOOL_VERSIONS as Partial<Record<HostingProviderId, Record<string, string>>>)[provider] ?? {});
 
 /** Which of `provider`'s build tools `packageJson` declares in none of its sections, in their order. */
 export function missingHostTools(packageJson: string | null, provider: HostingProviderId): string[] {
@@ -19,7 +20,8 @@ export function missingHostTools(packageJson: string | null, provider: HostingPr
 }
 
 /** One exact SemVer version, as `--save-exact` pins one (semver.org's grammar). */
-const EXACT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const EXACT_VERSION =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 /**
  * What npm is asked to install for `names`: each at the exact version `pins` (SiteOrigin Builder's, HOST_TOOL_PINS) gives.
@@ -60,20 +62,28 @@ export function hostToolsResolvedProblem(before: string, after: string, specs: r
   const now = parsed(after);
   if (!had || !now) return 'The project’s package.json can’t be read.';
   const added = new Map(specs.map((spec) => [spec.slice(0, spec.lastIndexOf('@')), spec.slice(spec.lastIndexOf('@') + 1)]));
-  for (const [name, version] of added) if (entries(now, 'devDependencies')[name] !== version) return 'npm didn’t add them to the project’s package files as asked. Check the project’s npm settings (.npmrc).';
+  for (const [name, version] of added)
+    if (entries(now, 'devDependencies')[name] !== version)
+      return 'npm didn’t add them to the project’s package files as asked. Check the project’s npm settings (.npmrc).';
   for (const section of SECTIONS) {
     const was = entries(had, section);
     const is = entries(now, section);
     for (const name of new Set([...Object.keys(was), ...Object.keys(is)])) {
       if (section === 'devDependencies' && added.has(name) && !Object.hasOwn(was, name)) continue;
       // npm drops a dependency also declared as an optional one, which wins (npm's own rule): it still installs as before.
-      if (section === 'dependencies' && !Object.hasOwn(is, name) && Object.hasOwn(entries(had, 'optionalDependencies'), name) && JSON.stringify(entries(now, 'optionalDependencies')[name]) === JSON.stringify(entries(had, 'optionalDependencies')[name])) continue;
-      if (JSON.stringify(was[name]) !== JSON.stringify(is[name])) return `npm would also change “${name}”, so nothing was changed. Check the project’s npm settings (.npmrc).`;
+      if (
+        section === 'dependencies' &&
+        !Object.hasOwn(is, name) &&
+        Object.hasOwn(entries(had, 'optionalDependencies'), name) &&
+        JSON.stringify(entries(now, 'optionalDependencies')[name]) === JSON.stringify(entries(had, 'optionalDependencies')[name])
+      )
+        continue;
+      if (JSON.stringify(was[name]) !== JSON.stringify(is[name]))
+        return `npm would also change “${name}”, so nothing was changed. Check the project’s npm settings (.npmrc).`;
     }
   }
   return null;
 }
-
 
 /**
  * Why npm's lock for adding `provider`'s build tools can't be trusted as written, or null. The lock is trusted without
@@ -86,7 +96,8 @@ export function hostToolsLockProblem(provider: HostingProviderId, before: string
   const now = parsed(after);
   if (!now) return 'npm’s package-lock.json can’t be read.';
   // A lock with no list of its packages (lockfileVersion 1) can't be checked, so it is never trusted unreviewed.
-  if (typeof now.lockfileVersion !== 'number' || now.lockfileVersion < 2 || !now.packages || typeof now.packages !== 'object') return `npm wrote a package-lock.json of an older kind, which can’t be checked, so the build tools for ${HOSTING_PROVIDER_LABELS[provider]} weren’t added automatically. Add ${hostToolsOf(provider).join(' and ')} to package.json yourself (npm install --save-dev), then review and trust the change when SiteOrigin Builder asks.`;
+  if (typeof now.lockfileVersion !== 'number' || now.lockfileVersion < 2 || !now.packages || typeof now.packages !== 'object')
+    return `npm wrote a package-lock.json of an older kind, which can’t be checked, so the build tools for ${HOSTING_PROVIDER_LABELS[provider]} weren’t added automatically. Add ${hostToolsOf(provider).join(' and ')} to package.json yourself (npm install --save-dev), then review and trust the change when SiteOrigin Builder asks.`;
   for (const [path, entry] of Object.entries(entries(now, 'packages'))) {
     if (!path) continue;
     const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
@@ -139,8 +150,10 @@ export function hostToolsFailure(provider: HostingProviderId, e: unknown): strin
   const host = HOSTING_PROVIDER_LABELS[provider];
   const code = (e as { code?: unknown } | null)?.code;
   // The project's npm settings ask it to work offline (`offline=true`), and the tools are not in its cache.
-  if (code === 'ENOTCACHED') return `The build tools for ${host} couldn’t be downloaded, because npm’s settings (the project’s .npmrc, or this computer’s) tell it to work offline. Turn that off, then publish again.`;
-  if (typeof code === 'string' && NETWORK_CODES.includes(code)) return `The build tools for ${host} couldn’t be downloaded (${code}). Check the internet connection, then publish again.`;
+  if (code === 'ENOTCACHED')
+    return `The build tools for ${host} couldn’t be downloaded, because npm’s settings (the project’s .npmrc, or this computer’s) tell it to work offline. Turn that off, then publish again.`;
+  if (typeof code === 'string' && NETWORK_CODES.includes(code))
+    return `The build tools for ${host} couldn’t be downloaded (${code}). Check the internet connection, then publish again.`;
   const detail = ((e as Error | null)?.message ?? String(e)).replace(/^Installing dependencies failed \(exit [^)]*\)\.\s*/, '').trim();
   return `The build tools for ${host} couldn’t be added to the project${detail ? `: ${/[.!?]$/.test(detail) ? detail : `${detail}.`}` : '.'} Publish again to retry.`;
 }

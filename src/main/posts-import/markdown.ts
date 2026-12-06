@@ -249,7 +249,12 @@ function readYaml(raw: string[], first: number): Read {
     // An indented block after an empty value: a list of items, a block of text, or nested settings (not read).
     const block: string[] = [];
     // Only an empty value or a block marker (| or >) has lines of its own after it; any other line is read for itself.
-    if (!list && (!raw.trim() || /^[|>][+-]?$/.test(raw.trim()))) while (i + 1 < lines.length && (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim() || /^- /.test(lines[i + 1]) || (!raw.trim() && /^#/.test(lines[i + 1])))) block.push(lines[++i]);
+    if (!list && (!raw.trim() || /^[|>][+-]?$/.test(raw.trim())))
+      while (
+        i + 1 < lines.length &&
+        (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim() || /^- /.test(lines[i + 1]) || (!raw.trim() && /^#/.test(lines[i + 1])))
+      )
+        block.push(lines[++i]);
     while (block.length && (!block[block.length - 1].trim() || (!raw.trim() && /^\s*#/.test(block[block.length - 1])))) block.pop();
     if (!raw.trim() && block.length) {
       if (block.every((l) => !l.trim() || /^\s*#/.test(l) || /^\s*- /.test(l) || /^\s*-$/.test(l))) {
@@ -365,7 +370,8 @@ function readJson(json: string, body: string): Frontmatter {
     parsed = undefined;
   }
   // Settings that can't be read can't be trusted to say it is no draft.
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { data: {}, problems: ['its JSON frontmatter could not be read'], unreadable: ['draft', 'published'], body };
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    return { data: {}, problems: ['its JSON frontmatter could not be read'], unreadable: ['draft', 'published'], body };
   const data: Record<string, FrontValue> = {};
   const problems: string[] = [];
   const unreadable = new Set<string>();
@@ -396,7 +402,8 @@ type JsValue = { kind: 'plain'; value: FrontValue; date?: true } | { kind: 'none
 function jsNewDate(node: JsNode, own: Set<string>): string | undefined {
   const args = node.arguments as JsNode[] | undefined;
   const callee = node.callee as JsNode | undefined;
-  if (node.type !== 'NewExpression' || callee?.type !== 'Identifier' || callee.name !== 'Date' || own.has('Date') || args?.length !== 1) return undefined;
+  if (node.type !== 'NewExpression' || callee?.type !== 'Identifier' || callee.name !== 'Date' || own.has('Date') || args?.length !== 1)
+    return undefined;
   return jsText(args[0]);
 }
 
@@ -426,13 +433,15 @@ function jsValue(node: JsNode, own: Set<string>): JsValue {
   }
   if (node.type === 'Identifier' && node.name === 'undefined' && !own.has('undefined')) return { kind: 'none' };
   const arg = node.argument as JsNode | undefined;
-  if (node.type === 'UnaryExpression' && node.operator === '-' && arg?.type === 'Literal' && typeof arg.value === 'number') return { kind: 'plain', value: String(-arg.value) };
+  if (node.type === 'UnaryExpression' && node.operator === '-' && arg?.type === 'Literal' && typeof arg.value === 'number')
+    return { kind: 'plain', value: String(-arg.value) };
   const day = jsNewDate(node, own);
   if (day !== undefined) {
     // Only a day as posts write one, the same day to JavaScript: `new Date("2099-02-30")` is March 2nd, and
     // `new Date("2024-01-01oops")` no date at all. A Date can be changed by code, which a text can't.
     const time = Date.parse(day);
-    if (/^\d{4}-\d{2}-\d{2}/.test(day) && !Number.isNaN(time) && new Date(time).toISOString().startsWith(day.slice(0, 10))) return { kind: 'plain', value: day, date: true };
+    if (/^\d{4}-\d{2}-\d{2}/.test(day) && !Number.isNaN(time) && new Date(time).toISOString().startsWith(day.slice(0, 10)))
+      return { kind: 'plain', value: day, date: true };
   }
   if (node.type === 'ArrayExpression') {
     const items = node.elements as (JsNode | null)[];
@@ -446,7 +455,17 @@ function jsValue(node: JsNode, own: Set<string>): JsValue {
 }
 
 /** Code that does nothing while it is read: names, plain values and declarations of them. */
-const JS_INERT = new Set(['Program', 'VariableDeclaration', 'ExportNamedDeclaration', 'Identifier', 'Literal', 'TemplateElement', 'ArrayExpression', 'ObjectExpression', 'EmptyStatement']);
+const JS_INERT = new Set([
+  'Program',
+  'VariableDeclaration',
+  'ExportNamedDeclaration',
+  'Identifier',
+  'Literal',
+  'TemplateElement',
+  'ArrayExpression',
+  'ObjectExpression',
+  'EmptyStatement'
+]);
 /** A function only defined, which never runs while the settings are read. */
 const JS_FUNCTION = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
@@ -478,7 +497,8 @@ function jsRuns(root: JsNode, own: Set<string>): boolean {
       (n.type === 'UnaryExpression' && n.operator === '-' && (n.argument as JsNode).type === 'Literal');
     if (!inert) return true;
     // A method or getter is a function only defined; a setting's name is no code.
-    for (const [k, v] of Object.entries(n)) if (k !== 'loc' && !(n.type === 'Property' && k === 'key') && v && typeof v === 'object') stack.push(v);
+    for (const [k, v] of Object.entries(n))
+      if (k !== 'loc' && !(n.type === 'Property' && k === 'key') && v && typeof v === 'object') stack.push(v);
   }
   return false;
 }
@@ -491,7 +511,8 @@ function patternNames(pattern: JsNode): string[] {
     const p = stack.pop();
     if (!p) continue;
     if (p.type === 'Identifier') out.push(p.name as string);
-    else if (p.type === 'ObjectPattern') for (const q of p.properties as JsNode[]) stack.push(q.type === 'RestElement' ? (q.argument as JsNode) : (q.value as JsNode));
+    else if (p.type === 'ObjectPattern')
+      for (const q of p.properties as JsNode[]) stack.push(q.type === 'RestElement' ? (q.argument as JsNode) : (q.value as JsNode));
     else if (p.type === 'ArrayPattern') stack.push(...(p.elements as (JsNode | null)[]));
     else if (p.type === 'AssignmentPattern') stack.push(p.left as JsNode);
     else if (p.type === 'RestElement') stack.push(p.argument as JsNode);
@@ -514,8 +535,19 @@ const JS_NOTHING = /^(?:[\s;]|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)*/;
  * a `const` of plain text, a number or true/false stays sure.
  */
 function readJs(src: string, body: string): Frontmatter {
-  const unreadableJs: Frontmatter = { data: {}, problems: ['its settings are JavaScript the import can’t read'], unreadable: ['draft', 'published'], script: ['draft', 'published'], body };
-  const options = { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: true, allowReturnOutsideFunction: true } as const;
+  const unreadableJs: Frontmatter = {
+    data: {},
+    problems: ['its settings are JavaScript the import can’t read'],
+    unreadable: ['draft', 'published'],
+    script: ['draft', 'published'],
+    body
+  };
+  const options = {
+    ecmaVersion: 'latest',
+    sourceType: 'module',
+    allowAwaitOutsideFunction: true,
+    allowReturnOutsideFunction: true
+  } as const;
   /** A setting given: its name, its value (null: worked out when it runs), and whether code could give it another. */
   type Entry = { name: string; value: JsNode | null; fixed: boolean };
   type Read = { entries: Entry[]; other: boolean; own: Set<string>; root?: JsNode };
@@ -540,7 +572,11 @@ function readJs(src: string, body: string): Frontmatter {
         const k = p.key as JsNode;
         // A method, a getter or a name standing for its value is worked out when it runs.
         const plain = p.kind === 'init' && !p.method && !p.shorthand;
-        entries.push({ name: k.type === 'Identifier' ? (k.name as string) : String(k.value), value: plain ? (p.value as JsNode) : null, fixed: true });
+        entries.push({
+          name: k.type === 'Identifier' ? (k.name as string) : String(k.value),
+          value: plain ? (p.value as JsNode) : null,
+          fixed: true
+        });
       }
     }
     // A spread or computed name may give again any setting written beside it.
@@ -561,7 +597,8 @@ function readJs(src: string, body: string): Frontmatter {
         for (const d of s.declarations as JsNode[]) {
           const id = d.id as JsNode;
           const fixed = s.kind === 'const';
-          if (id.type === 'Identifier') entries.push({ name: id.name as string, value: (d.init as JsNode | null) ?? { type: 'Identifier', name: 'undefined' }, fixed });
+          if (id.type === 'Identifier')
+            entries.push({ name: id.name as string, value: (d.init as JsNode | null) ?? { type: 'Identifier', name: 'undefined' }, fixed });
           else for (const name of patternNames(id)) entries.push({ name, value: null, fixed });
         }
       } else if ((s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') && s.id) {
@@ -614,7 +651,7 @@ function readJs(src: string, body: string): Frontmatter {
     if (runs) unsure.push(...JS_DECIDING.filter((k) => !sure.has(k)));
     if (unsure.length) {
       problems.push('it runs JavaScript that could change its settings');
-      for (const k of unsure) unreadable.add(k), computed.add(k);
+      for (const k of unsure) (unreadable.add(k), computed.add(k));
     }
   } catch {
     // Code Acorn can't read, or too deep to walk.

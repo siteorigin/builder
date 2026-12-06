@@ -14,7 +14,8 @@ const { app, win, errors } = await launch(WORK);
 await win.evaluate(() => {
   window.__appliedRevisions = [];
   window.addEventListener('message', (event) => {
-    if (event.data?.type === 'revisionApplied' && Number.isSafeInteger(event.data.payload?.revision)) window.__appliedRevisions.push(event.data.payload.revision);
+    if (event.data?.type === 'revisionApplied' && Number.isSafeInteger(event.data.payload?.revision))
+      window.__appliedRevisions.push(event.data.payload.revision);
   });
 });
 
@@ -26,7 +27,10 @@ const apply = async (operations, label) => {
 };
 const htmlLang = (html) => html.match(/<html[^>]*\slang="([^"]*)"/)?.[1] ?? null;
 /** The alternates in a page's HTML, each with the path its address resolves to from the page itself. */
-const alternates = (html, pagePath) => [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => `${m[1]} ${new URL(m[2], `http://site${pagePath}`).pathname}`);
+const alternates = (html, pagePath) =>
+  [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)].map(
+    (m) => `${m[1]} ${new URL(m[2], `http://site${pagePath}`).pathname}`
+  );
 const BOTH = ['en /about/', 'fr /fr/a-propos/', 'x-default /about/'];
 const PUBLIC = 'https://harbour-lane.example';
 /** The raw addresses of a page's alternates, as search engines read them: full ones only. */
@@ -54,13 +58,26 @@ async function walk(target) {
   // Each step is read once the address is the page's and its language has settled.
   const read = (path, lang) =>
     eventually(async () => {
-      const r = await target.evaluate(() => ({ lang: document.documentElement.lang, title: document.title, body: document.body.innerText.slice(0, 500), alternates: [...document.head.querySelectorAll('link[rel="alternate"][hreflang]')].map((l) => `${l.getAttribute('hreflang')} ${new URL(l.href).pathname}`), same: window.__samePage === true, path: location.pathname }));
+      const r = await target.evaluate(() => ({
+        lang: document.documentElement.lang,
+        title: document.title,
+        body: document.body.innerText.slice(0, 500),
+        alternates: [...document.head.querySelectorAll('link[rel="alternate"][hreflang]')].map(
+          (l) => `${l.getAttribute('hreflang')} ${new URL(l.href).pathname}`
+        ),
+        same: window.__samePage === true,
+        path: location.pathname
+      }));
       assert.equal(r.path, path);
       assert.equal(r.lang, lang, JSON.stringify(r));
       return r;
     }, 15000);
   // A click event on the link itself, as a visitor's click delivers it: the preview may be scaled to fit.
-  const follow = (text) => target.locator('main a', { hasText: text }).first().evaluate((a) => a.click());
+  const follow = (text) =>
+    target
+      .locator('main a', { hasText: text })
+      .first()
+      .evaluate((a) => a.click());
   const steps = [await read('/about/', 'en')];
   await follow('Français');
   steps.push(await read('/fr/a-propos/', 'fr'));
@@ -76,7 +93,12 @@ async function walkIn(url) {
   const [tab] = await Promise.all([
     app.waitForEvent('window'),
     app.evaluate(({ BrowserWindow }, url) => {
-      const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { sandbox: true, contextIsolation: true, partition: `visitor-${Date.now()}` } });
+      const w = new BrowserWindow({
+        show: false,
+        width: 1280,
+        height: 900,
+        webPreferences: { sandbox: true, contextIsolation: true, partition: `visitor-${Date.now()}` }
+      });
       const origin = new URL(url).origin;
       w.webContents.on('will-navigate', (e, to) => new URL(to).origin !== origin && e.preventDefault());
       w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -123,7 +145,11 @@ try {
   const aboutHtml = await served('/about/');
   assert.equal(htmlLang(aboutHtml), 'en');
   assert.deepEqual(alternates(aboutHtml, '/about/'), []);
-  assert.doesNotMatch(readFileSync(join(dir, 'src', 'lib', 'siteorigin', 'runtime', 'handle.server.js'), 'utf8'), /LANGUAGES/, 'the server hook lists no page languages');
+  assert.doesNotMatch(
+    readFileSync(join(dir, 'src', 'lib', 'siteorigin', 'runtime', 'handle.server.js'), 'utf8'),
+    /LANGUAGES/,
+    'the server hook lists no page languages'
+  );
 
   step('About duplicated as À propos, then given French and linked in Page settings');
   let state = (await snapshot()).state;
@@ -132,7 +158,10 @@ try {
   const dup = await apply([{ type: 'page.duplicate', pageId: about, title: 'À propos' }], 'Duplicate About');
   const fr = dup.results[0].pageId;
   // Without the shared header and footer: the language must follow it all the same.
-  await apply([{ type: 'page.update', pageId: fr, route: '/fr/a-propos/', seoTitle: 'À propos du studio', showHeader: false, showFooter: false }], 'French address and title');
+  await apply(
+    [{ type: 'page.update', pageId: fr, route: '/fr/a-propos/', seoTitle: 'À propos du studio', showHeader: false, showFooter: false }],
+    'French address and title'
+  );
   await pageSettings('À propos');
   const language = win.getByLabel('Page language');
   assert.equal(await language.getAttribute('placeholder'), 'English', 'an empty language shows, by name, the site language it uses');
@@ -145,22 +174,41 @@ try {
   await language.press('Enter');
   await eventually(async () => assert.equal((await snapshot()).state.pages[fr].language, 'fr'));
   await win.getByRole('button', { name: 'Link a translation' }).click();
-  await win.getByRole('menuitem', { name: /^About/ }).first().click();
+  await win
+    .getByRole('menuitem', { name: /^About/ })
+    .first()
+    .click();
   state = await eventually(async () => {
     const s = (await snapshot()).state;
     assert.ok(s.pages[fr].translationGroup && s.pages[fr].translationGroup === s.pages[about].translationGroup, 'the two pages are linked');
     return s;
   });
   const translations = () => win.getByRole('list', { name: 'Translations of this page' });
-  assert.match((await translations().innerText()).replace(/\s+/g, ' '), /About English Unlink/, 'the French page lists About as its English version');
+  assert.match(
+    (await translations().innerText()).replace(/\s+/g, ' '),
+    /About English Unlink/,
+    'the French page lists About as its English version'
+  );
   await pageSettings('About');
   assert.match((await translations().innerText()).replace(/\s+/g, ' '), /À propos French Unlink/, 'About lists the French page too');
 
   step('each version gets an ordinary link to the other');
   await apply(
     [
-      { type: 'node.insert', owner: { kind: 'page', id: about }, index: 0, componentId: 'cta.banner', props: { heading: 'Lire en français', primaryLabel: 'Français', primaryLink: { type: 'page', target: fr } } },
-      { type: 'node.insert', owner: { kind: 'page', id: fr }, index: 0, componentId: 'cta.banner', props: { heading: 'Read in English', primaryLabel: 'English', primaryLink: { type: 'page', target: about } } }
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: about },
+        index: 0,
+        componentId: 'cta.banner',
+        props: { heading: 'Lire en français', primaryLabel: 'Français', primaryLink: { type: 'page', target: fr } }
+      },
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: fr },
+        index: 0,
+        componentId: 'cta.banner',
+        props: { heading: 'Read in English', primaryLabel: 'English', primaryLink: { type: 'page', target: about } }
+      }
     ],
     'Language links'
   );
@@ -204,12 +252,22 @@ try {
   // In Preview, a visitor's link clicks move through the site in the editor's own frame.
   await win.locator('.pages-list [data-page]', { hasText: /^About/ }).click();
   await win.locator('button[role="radio"][aria-label="Preview"]').click();
-  await eventually(async () => assert.equal(await win.locator('button[role="radio"][aria-label="Preview"]').getAttribute('aria-checked'), 'true', 'Preview is on'));
+  await eventually(async () =>
+    assert.equal(await win.locator('button[role="radio"][aria-label="Preview"]').getAttribute('aria-checked'), 'true', 'Preview is on')
+  );
   const frame = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
   await eventually(async () => assert.equal(await frame.evaluate(() => location.pathname), '/about/'), 30000);
   const revision = (await win.evaluate(() => window.builder.project.snapshot())).revision;
-  assert.equal(await win.evaluate((at) => window.builder.project.previewRouteReady('/about/', at), revision), true, 'the latest layout is published');
-  assert.equal(await win.evaluate((at) => window.builder.project.previewRouteReady('/fr/a-propos/', at), revision), true, 'the French route and its browser nodes are ready');
+  assert.equal(
+    await win.evaluate((at) => window.builder.project.previewRouteReady('/about/', at), revision),
+    true,
+    'the latest layout is published'
+  );
+  assert.equal(
+    await win.evaluate((at) => window.builder.project.previewRouteReady('/fr/a-propos/', at), revision),
+    true,
+    'the French route and its browser nodes are ready'
+  );
   // The server may have the Public URL while the existing frame still has an earlier hot update queued. Start this
   // client-side navigation check from a document loaded after that publication.
   await Promise.all([frame.waitForNavigation({ waitUntil: 'load' }), frame.evaluate(() => location.reload())]);
@@ -217,13 +275,26 @@ try {
   await frame.locator('html[data-so-bridge="preview"]').waitFor();
   // The Public URL changed the shared layout. Wait for that change in this frame before following client-side links;
   // the server can serve the new head while a previously loaded frame is still receiving its hot update.
-  await eventually(async () => assert.deepEqual(await frame.locator('link[rel="alternate"][hreflang]').evaluateAll((links) => links.map((link) => `${link.getAttribute('hreflang')} ${new URL(link.href).pathname}`)), BOTH), 30000);
+  await eventually(
+    async () =>
+      assert.deepEqual(
+        await frame
+          .locator('link[rel="alternate"][hreflang]')
+          .evaluateAll((links) => links.map((link) => `${link.getAttribute('hreflang')} ${new URL(link.href).pathname}`)),
+        BOTH
+      ),
+    30000
+  );
   const previewSteps = await walk(frame);
   assertWalk(previewSteps, 'preview');
   await win.locator('button[role="radio"][aria-label="Edit"]').click();
 
   step('the exported website declares the same, on first load and as visitors move between the versions');
-  const out = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Static export');
+  const out = await withTimeout(
+    win.evaluate(() => window.builder.project.exportStatic()),
+    300000,
+    'Static export'
+  );
   assert.equal(out.ok, true, `the export succeeds: ${out.message} ${out.warnings?.join(' ')}`);
   assert.deepEqual(
     out.warnings.filter((w) => /was built/.test(w)),
@@ -240,9 +311,17 @@ try {
   assert.ok(out.previewUrl, 'the export starts a preview of itself');
   assertWalk(await walkIn(new URL('about/', out.previewUrl).href), 'export');
   // The editable source carries the hook, so building it elsewhere gives the same pages.
-  const source = await withTimeout(win.evaluate(() => window.builder.project.exportSource()), 120000, 'Source export');
+  const source = await withTimeout(
+    win.evaluate(() => window.builder.project.exportSource()),
+    120000,
+    'Source export'
+  );
   assert.equal(source.ok, true, `the source export succeeds: ${source.message}`);
-  assert.equal(readFileSync(join(source.path, 'src', 'hooks.server.js'), 'utf8'), readFileSync(join(dir, 'src', 'hooks.server.js'), 'utf8'), 'the source export has the server hook');
+  assert.equal(
+    readFileSync(join(source.path, 'src', 'hooks.server.js'), 'utf8'),
+    readFileSync(join(dir, 'src', 'hooks.server.js'), 'utf8'),
+    'the source export has the server hook'
+  );
   const handle = (root) => readFileSync(join(root, 'src', 'lib', 'siteorigin', 'runtime', 'handle.server.js'), 'utf8');
   assert.equal(handle(source.path), handle(dir), 'the source export has the site’s server hook');
   assert.match(handle(source.path), /"\/fr\/a-propos": "fr"/);
@@ -254,8 +333,20 @@ try {
   await language.fill('');
   await language.press('Enter');
   await eventually(async () => assert.equal('language' in (await snapshot()).state.pages[fr], false));
-  await eventually(() => assert.doesNotMatch(readFileSync(join(dir, 'src', 'lib', 'siteorigin', 'runtime', 'handle.server.js'), 'utf8'), /LANGUAGES/, 'the server hook no longer lists page languages'), 20000);
-  assert.doesNotMatch(readFileSync(join(dir, 'src', 'routes', '+layout.svelte'), 'utf8'), /pageLanguages/, 'the layout no longer follows page languages');
+  await eventually(
+    () =>
+      assert.doesNotMatch(
+        readFileSync(join(dir, 'src', 'lib', 'siteorigin', 'runtime', 'handle.server.js'), 'utf8'),
+        /LANGUAGES/,
+        'the server hook no longer lists page languages'
+      ),
+    20000
+  );
+  assert.doesNotMatch(
+    readFileSync(join(dir, 'src', 'routes', '+layout.svelte'), 'utf8'),
+    /pageLanguages/,
+    'the layout no longer follows page languages'
+  );
   await eventually(
     async () => {
       const html = await served('/fr/a-propos/');

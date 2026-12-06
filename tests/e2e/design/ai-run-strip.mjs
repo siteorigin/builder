@@ -77,7 +77,11 @@ async function shot(state, check, { widths = [340], themes = ['light', 'dark'], 
       await setTheme(theme);
       await win.mouse.move(700, 450);
       await pause(200);
-      const visible = await win.locator(check).first().isVisible().catch(() => false);
+      const visible = await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${name}" did not render "${check}"; refusing to write`);
       const dock = await win.locator('.dock').boundingBox();
       const anchor = await win.locator(top).first().boundingBox();
@@ -98,7 +102,10 @@ async function emit(e) {
 
 // ---- A project with a provider connected ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 // The strip needs the editor and the dock, not the preview, so a slow preview never holds a capture.
 await win.waitForSelector('.dock');
@@ -116,14 +123,22 @@ await win.waitForSelector('.editor');
 // The strip needs the editor and the dock, not the preview, so a slow preview never holds a capture.
 await win.waitForSelector('.dock');
 await pause(1200);
-if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(300);
 // A fresh project opens on an empty conversation, which the runs go into.
 await win.waitForSelector('.chat-empty');
 const convId = (await win.evaluate(() => window.builder.ai.conversations())).active.id;
 
 const t = (min) => new Date(Date.UTC(2026, 10, 20, 9, min)).toISOString();
-const ctx = (page, selectionLabel = null, extra = {}) => ({ pageId: page.id, pageTitle: page.title, selection: null, selectionLabel, viewport: 1280, ...extra });
+const ctx = (page, selectionLabel = null, extra = {}) => ({
+  pageId: page.id,
+  pageTitle: page.title,
+  selection: null,
+  selectionLabel,
+  viewport: 1280,
+  ...extra
+});
 const done = (id, label) => ({ id, label, status: 'done' });
 const MODEL = { provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' };
 let seq = 0;
@@ -143,7 +158,16 @@ async function startRun(text, context, { mode, steps = [], status = 'running', r
     status: (s) => emit({ runId, conversationId: convId, kind: 'status', status: s, mode }),
     message: (patch) => emit({ runId, conversationId: convId, kind: 'message', message: { ...ai, ...patch } }),
     end: async () => {
-      await emit({ runId, conversationId: convId, kind: 'message', message: { ...ai, activities: steps.map((s) => ({ ...s, status: 'done' })), result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false } } });
+      await emit({
+        runId,
+        conversationId: convId,
+        kind: 'message',
+        message: {
+          ...ai,
+          activities: steps.map((s) => ({ ...s, status: 'done' })),
+          result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false }
+        }
+      });
       await emit({ runId, conversationId: convId, kind: 'status', status: 'cancelled', mode });
       await pause(300);
     }
@@ -162,12 +186,25 @@ if (!ONLY || ONLY.test('strip-window')) {
   console.log('wrote', path);
 }
 // 2. The same run a few steps in: the current step names what it is doing.
-await run.message({ activities: [done('s1', `Reading ${contact.title}`), done('s2', 'Inspecting the selected element'), { id: 's3', label: 'Updating content', status: 'running' }], text: 'The introduction repeats the heading. I’ll cut it to one sentence that says' });
+await run.message({
+  activities: [
+    done('s1', `Reading ${contact.title}`),
+    done('s2', 'Inspecting the selected element'),
+    { id: 's3', label: 'Updating content', status: 'running' }
+  ],
+  text: 'The introduction repeats the heading. I’ll cut it to one sentence that says'
+});
 await pause(300);
 await shot('step', '.run-strip >> text=Updating content', { widths: [340, 300] });
 // 3. Checking.
 await run.status('validating');
-await run.message({ activities: [done('s1', `Reading ${contact.title}`), done('s3', 'Updating content'), { id: 's4', label: 'Checking Contact at phone width', status: 'running' }] });
+await run.message({
+  activities: [
+    done('s1', `Reading ${contact.title}`),
+    done('s3', 'Updating content'),
+    { id: 's4', label: 'Checking Contact at phone width', status: 'running' }
+  ]
+});
 await pause(300);
 await shot('checking', '.run-strip >> text=Checking Contact at phone width', { themes: ['light'] });
 // 4. Stopping: nothing left to press.
@@ -178,7 +215,10 @@ await run.end();
 
 // 5. A whole-site edit from Home, with a long step at the narrowest dock.
 run = await startRun('Make every page’s call to action say Book a consultation', ctx(home, null, { scope: 'site' }), {
-  steps: [done('w1', 'Reading the project'), { id: 'w2', label: 'Updating the call to action on Services, About and Contact', status: 'running' }]
+  steps: [
+    done('w1', 'Reading the project'),
+    { id: 'w2', label: 'Updating the call to action on Services, About and Contact', status: 'running' }
+  ]
 });
 await shot('whole-site', '.run-strip >> text=Whole site', { widths: [340, 300], themes: ['light'] });
 await run.end();
@@ -192,17 +232,26 @@ await shot('other-model', '.run-strip >> text=Sent to', { widths: [340, 300], th
 await run.end();
 
 // 5c. A component edited everywhere: its reach in plum, with the component mark.
-run = await startRun('Make the quote larger', ctx(home, 'Quote', { component: { name: 'Testimonial card' } }), { steps: [{ id: 'c1', label: 'Updating styles', status: 'running' }] });
+run = await startRun('Make the quote larger', ctx(home, 'Quote', { component: { name: 'Testimonial card' } }), {
+  steps: [{ id: 'c1', label: 'Updating styles', status: 'running' }]
+});
 await shot('component', '.run-strip >> text=Testimonial card everywhere', { widths: [300], themes: ['light', 'dark'] });
 await run.end();
 
 // 5d. An element in the shared footer: it reaches every page, in green, named as the Layers panel names it.
-run = await startRun('Make the opening hours bold', ctx(home, 'Opening hours', { selection: { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: 'n_hours' } }), { steps: [{ id: 'f1', label: 'Updating styles', status: 'running' }] });
+run = await startRun(
+  'Make the opening hours bold',
+  ctx(home, 'Opening hours', { selection: { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: 'n_hours' } }),
+  { steps: [{ id: 'f1', label: 'Updating styles', status: 'running' }] }
+);
 await shot('shared-footer', '.run-strip >> text=Shared footer', { widths: [340], themes: ['light', 'dark'] });
 await run.end();
 
 // 6. A question: it reads the site and changes nothing, so it stops without undoing.
-run = await startRun('Where do I change the footer’s opening hours?', ctx(home, null, { mode: 'ask' }), { mode: 'ask', steps: [{ id: 'q1', label: 'Reading the shared footer', status: 'running' }] });
+run = await startRun('Where do I change the footer’s opening hours?', ctx(home, null, { mode: 'ask' }), {
+  mode: 'ask',
+  steps: [{ id: 'q1', label: 'Reading the shared footer', status: 'running' }]
+});
 await shot('ask', '.run-strip >> text=Read only', { themes: ['light', 'dark'] });
 await run.end();
 
@@ -211,7 +260,14 @@ run = await startRun('Shorten the hero heading', ctx(home, 'Heading'), { steps: 
 await run.status('awaiting-input');
 await run.message({
   activities: [done('a1', `Reading ${home.title}`), { id: 'a2', label: 'Waiting for your answer', status: 'running' }],
-  questions: [{ id: 'q_strip', text: 'The shorter heading reads better without the small line above it. Can I change things outside the heading?', choices: ['Yes, allow changes across the whole site', 'No, only change the selection'], widen: true }]
+  questions: [
+    {
+      id: 'q_strip',
+      text: 'The shorter heading reads better without the small line above it. Can I change things outside the heading?',
+      choices: ['Yes, allow changes across the whole site', 'No, only change the selection'],
+      widen: true
+    }
+  ]
 });
 await pause(400);
 await shot('waiting', '.question-card >> text=Can I change things outside the heading', { themes: ['light'], above: 16 });

@@ -28,7 +28,8 @@ export const ERROR_LIMITS = { depth: 5, message: 2000, stack: 3000, frame: 1500,
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
 
 /** A parameter or key whose value is a credential. */
-const CREDENTIAL_NAME = /^(?:access_?token|id_?token|refresh_?token|token|api_?key|apikey|key|secret|client_?secret|password|passwd|pwd|auth|authorization|sig|signature)$/i;
+const CREDENTIAL_NAME =
+  /^(?:access_?token|id_?token|refresh_?token|token|api_?key|apikey|key|secret|client_?secret|password|passwd|pwd|auth|authorization|sig|signature)$/i;
 const decoded = (name: string) => {
   try {
     return decodeURIComponent(name);
@@ -93,7 +94,8 @@ function describe(value: unknown): string {
  */
 /** A failed request on its own line (`500 GET /contact/ (linked from /)`): it names a route, and says no more. */
 export const REQUEST_LINE = /^\s*\[?[45]\d\d\]?\s+(?:(?:GET|HEAD|POST)\s+)?\/\S*(?:\s+\(.*\))?\s*$/;
-export const STRONG_ERROR = /^\s*(?:[A-Za-z_$][\w$.]*Error\b|Error\b|error during build\b|FATAL\b)|^\s*(?:[A-Za-z_$][\w$.]*Error:\s*)?\[?[45]\d\d\]?\s+(?:(?:GET|HEAD|POST)\s+)?\/|\bFailed to prerender\b/i;
+export const STRONG_ERROR =
+  /^\s*(?:[A-Za-z_$][\w$.]*Error\b|Error\b|error during build\b|FATAL\b)|^\s*(?:[A-Za-z_$][\w$.]*Error:\s*)?\[?[45]\d\d\]?\s+(?:(?:GET|HEAD|POST)\s+)?\/|\bFailed to prerender\b/i;
 
 /**
  * Whatever a build threw (an `Error`, a string, a Vite or Rollup error with plugin, module and location fields, a
@@ -102,7 +104,9 @@ export const STRONG_ERROR = /^\s*(?:[A-Za-z_$][\w$.]*Error\b|Error\b|error durin
 export function serializeBuildError(value: unknown, seen: Set<object> = new Set(), depth = 0): BuildErrorInfo {
   if (value === null || typeof value !== 'object') return { message: clip(maskSecrets(describe(value)), ERROR_LIMITS.message) };
   seen.add(value);
-  const info: BuildErrorInfo = { message: str(read(value, 'message'), ERROR_LIMITS.message) ?? clip(maskSecrets(describe(value)), ERROR_LIMITS.message) };
+  const info: BuildErrorInfo = {
+    message: str(read(value, 'message'), ERROR_LIMITS.message) ?? clip(maskSecrets(describe(value)), ERROR_LIMITS.message)
+  };
   const name = str(read(value, 'name'), ERROR_LIMITS.field);
   if (name) info.name = name;
   const stack = str(read(value, 'stack'), ERROR_LIMITS.stack);
@@ -120,7 +124,8 @@ export function serializeBuildError(value: unknown, seen: Set<object> = new Set(
     const file = str(read(where, 'file'), ERROR_LIMITS.field);
     const line = num(read(where, 'line'));
     const column = num(read(where, 'column'));
-    if (file || line !== undefined) info.loc = { ...(file ? { file } : {}), ...(line !== undefined ? { line } : {}), ...(column !== undefined ? { column } : {}) };
+    if (file || line !== undefined)
+      info.loc = { ...(file ? { file } : {}), ...(line !== undefined ? { line } : {}), ...(column !== undefined ? { column } : {}) };
   }
   const frame = str(read(value, 'frame'), ERROR_LIMITS.frame);
   if (frame) info.frame = frame;
@@ -129,7 +134,8 @@ export function serializeBuildError(value: unknown, seen: Set<object> = new Set(
   const errors = read(value, 'errors');
   const first = Array.isArray(errors) ? read(errors, '0') : undefined;
   const cause = read(value, 'cause') ?? (first !== null && typeof first === 'object' ? first : undefined);
-  if (cause !== undefined && cause !== null && !(typeof cause === 'object' && seen.has(cause)) && depth + 1 < ERROR_LIMITS.depth) info.cause = serializeBuildError(cause, seen, depth + 1);
+  if (cause !== undefined && cause !== null && !(typeof cause === 'object' && seen.has(cause)) && depth + 1 < ERROR_LIMITS.depth)
+    info.cause = serializeBuildError(cause, seen, depth + 1);
   return info;
 }
 

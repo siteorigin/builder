@@ -17,17 +17,28 @@ const themeDef = (s: ProjectState, name: string) => getTheme(s.site.themeId).com
 function placed(name = 'Split hero') {
   let s: ProjectState = createStarterState('business', 'Hero Content', false);
   const owner = { kind: 'page' as const, id: s.site.homePageId };
-  let node = Object.values(s.pages[owner.id].nodes).find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.name === name);
+  let node = Object.values(s.pages[owner.id].nodes).find(
+    (n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.name === name
+  );
   if (!node) {
     const made = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: themeDef(s, name).componentId }]);
     s = made.state;
     node = s.pages[owner.id].nodes[made.results[0].nodeId as string] as InstanceNode;
   }
   const placement: ElementRef = { owner, instancePath: [], nodeId: node.id };
-  const part = (partId: string, itemId?: string): ElementRef => ({ owner, instancePath: [node.id], nodeId: partId, partId, ...(itemId ? { itemPath: [itemId] } : {}) });
+  const part = (partId: string, itemId?: string): ElementRef => ({
+    owner,
+    instancePath: [node.id],
+    nodeId: partId,
+    partId,
+    ...(itemId ? { itemPath: [itemId] } : {})
+  });
   // What the bridge reports for a click: the parts under the pointer, innermost first (each with the item it is shown
   // for, if any), then their placement.
-  const chain = (...parts: [string, string, string?][]) => [...parts.map(([p, tag, item]) => ({ ...descOf(s, part(p, item)), tag })), { ...descOf(s, placement), tag: 'section', code: true }];
+  const chain = (...parts: [string, string, string?][]) => [
+    ...parts.map(([p, tag, item]) => ({ ...descOf(s, part(p, item)), tag })),
+    { ...descOf(s, placement), tag: 'section', code: true }
+  ];
   return { s, node, placement, part, chain };
 }
 const hero = () => placed();
@@ -53,7 +64,9 @@ describe('a click inside a theme section reaches the content under the pointer',
     expect(selectionFromChain(s, chain(['container', 'div']), placement, false)).toEqual(part('container'));
     expect(selectionFromChain(s, chain(['actions', 'div'], ['container', 'div']), placement, false)).toEqual(part('actions'));
     // And from the Container, selected in Layers or its Parts menu, a click on the button inside it selects the button.
-    expect(selectionFromChain(s, chain(['action', 'a'], ['actions', 'div'], ['container', 'div']), part('container'), false)).toEqual(part('action'));
+    expect(selectionFromChain(s, chain(['action', 'a'], ['actions', 'div'], ['container', 'div']), part('container'), false)).toEqual(
+      part('action')
+    );
   });
 });
 
@@ -69,9 +82,21 @@ describe('a click inside a list of a theme section still steps through each item
   it('keeps a part that is a link of its own as a step: a slide around its picture', () => {
     const at = placed('Carousel');
     const item = 'i_slide1';
-    const s = applyOperations(at.s, [{ type: 'instance.setProp', owner: at.placement.owner, nodeId: at.node.id, prop: 'slides', value: [{ id: item, image: { assetId: null, alt: '' }, caption: 'Kitchen', link: { type: 'none', target: '' } }] }]).state;
+    const s = applyOperations(at.s, [
+      {
+        type: 'instance.setProp',
+        owner: at.placement.owner,
+        nodeId: at.node.id,
+        prop: 'slides',
+        value: [{ id: item, image: { assetId: null, alt: '' }, caption: 'Kitchen', link: { type: 'none', target: '' } }]
+      }
+    ]).state;
     const { placement, part } = at;
-    const picture = [{ ...descOf(s, part('image', item)), tag: 'img' }, { ...descOf(s, part('slide')), tag: 'div' }, { ...descOf(s, placement), tag: 'section', code: true }];
+    const picture = [
+      { ...descOf(s, part('image', item)), tag: 'img' },
+      { ...descOf(s, part('slide')), tag: 'div' },
+      { ...descOf(s, placement), tag: 'section', code: true }
+    ];
     expect(selectionFromChain(s, picture, placement, false)).toEqual(part('slide'));
     expect(selectionFromChain(s, picture, part('slide'), false)).toEqual(part('image', item));
   });
@@ -79,7 +104,14 @@ describe('a click inside a list of a theme section still steps through each item
 
 describe('the content a code part passes whole to a component', () => {
   const def = (source: string, parts: string[]): ComponentDefinition =>
-    ({ id: 'c', kind: 'code', name: 'C', source, properties: {}, parts: Object.fromEntries(parts.map((p) => [p, { nodeId: p, label: p }])) }) as unknown as ComponentDefinition;
+    ({
+      id: 'c',
+      kind: 'code',
+      name: 'C',
+      source,
+      properties: {},
+      parts: Object.fromEntries(parts.map((p) => [p, { nodeId: p, label: p }]))
+    }) as unknown as ComponentDefinition;
 
   it('reads the Split hero’s button links and its picture', () => {
     const s = createStarterState('business', 'Hero Content', false);
@@ -87,7 +119,8 @@ describe('the content a code part passes whole to a component', () => {
     expect(codePartLinkProps(split, 'action')).toEqual(['primaryLink']);
     expect(codePartLinkProps(split, 'secondaryAction')).toEqual(['secondaryLink']);
     expect(codePartImageProps(split, 'media')).toEqual(['image']);
-    for (const p of ['actions', 'container', 'heading', 'root']) expect([codePartLinkProps(split, p), codePartIsLink(split, p)]).toEqual([[], false]);
+    for (const p of ['actions', 'container', 'heading', 'root'])
+      expect([codePartLinkProps(split, p), codePartIsLink(split, p)]).toEqual([[], false]);
     expect(codePartIsLink(split, 'action')).toBe(true);
     expect(codePartIsLink(themeDef(s, 'Carousel'), 'slide')).toBe(true);
   });
@@ -127,7 +160,8 @@ describe('the content a code part passes whole to a component', () => {
 <SoImage image={thumbnail(photo)} class={so_o?.thumb} />`,
       ['plain', 'spread', 'field', 'quoted', 'old', 'each', 'konst', 'snip', 'renamed', 'defaulted', 'spreadOnly', 'copy', 'thumb']
     );
-    for (const p of ['plain', 'spread', 'field', 'quoted', 'old', 'each', 'konst', 'snip', 'renamed', 'defaulted', 'spreadOnly']) expect(codePartLinkProps(d, p)).toEqual([]);
+    for (const p of ['plain', 'spread', 'field', 'quoted', 'old', 'each', 'konst', 'snip', 'renamed', 'defaulted', 'spreadOnly'])
+      expect(codePartLinkProps(d, p)).toEqual([]);
     for (const p of ['copy', 'thumb']) expect(codePartImageProps(d, p)).toEqual([]);
     // A spread may pass a link, so the part is still a link of its own.
     expect(codePartIsLink(d, 'spread')).toBe(true);

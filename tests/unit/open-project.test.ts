@@ -3,7 +3,19 @@
  * and folder, leaves the folder untouched, and never rejects the call (which left the Open button disabled).
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, statSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readFileSync,
+  statSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +49,12 @@ const fingerprint = (d: string) =>
   readdirSync(d)
     .filter((f) => statSync(join(d, f)).isFile())
     .sort()
-    .map((f) => `${f}:${createHash('sha256').update(readFileSync(join(d, f))).digest('hex')}`)
+    .map(
+      (f) =>
+        `${f}:${createHash('sha256')
+          .update(readFileSync(join(d, f)))
+          .digest('hex')}`
+    )
     .join('|');
 
 beforeEach(() => {
@@ -72,7 +89,10 @@ describe('opening a received project', () => {
     const r = await new Controller(() => null).open(dir);
     expect(r).toEqual({ ok: false, message: expect.stringContaining(`The project in ${dir} was not found`) });
     const gone = join(dir, 'deleted');
-    expect(await new Controller(() => null).open(gone)).toEqual({ ok: false, message: expect.stringContaining(`The project folder ${gone} was not found`) });
+    expect(await new Controller(() => null).open(gone)).toEqual({
+      ok: false,
+      message: expect.stringContaining(`The project folder ${gone} was not found`)
+    });
   });
 
   // #809: a Recent projects card whose folder was moved. The author chose no folder, so nothing may say they chose wrong.
@@ -83,11 +103,16 @@ describe('opening a received project', () => {
     // The folder is still there, but the project has gone from it.
     const emptied = tmp('so-emptied-');
     const e = await new Controller(() => null).open(emptied);
-    expect(e).toEqual({ ok: false, message: `The project in ${emptied} was not found: its siteorigin.project.json is no longer there. It may have been moved, renamed or deleted.` });
+    expect(e).toEqual({
+      ok: false,
+      message: `The project in ${emptied} was not found: its siteorigin.project.json is no longer there. It may have been moved, renamed or deleted.`
+    });
     // A file now where the folder was: the folder was not found.
     const file = join(emptied, 'mill-road');
     writeFileSync(file, '');
-    expect((await new Controller(() => null).open(file)).message).toBe(`The project folder ${file} was not found. It may have been moved, renamed or deleted.`);
+    expect((await new Controller(() => null).open(file)).message).toBe(
+      `The project folder ${file} was not found. It may have been moved, renamed or deleted.`
+    );
     for (const m of [r.message, e.message]) expect(m).not.toMatch(/not a SiteOrigin Builder project|Choose a folder/);
   });
 
@@ -128,12 +153,21 @@ describe('opening a received project', () => {
     const c = new Controller(() => null);
     const pickers = vi.mocked(dialog.showOpenDialog).mock.calls.length;
     for (const dropped of [holder, join(dir, 'siteorigin'), join(dir, 'siteorigin', 'notes.txt')]) {
-      expect(await c.open(dropped, { dropped: true }), dropped).toEqual({ ok: false, message: expect.stringContaining('“Fynbos and Fern”'), nearby: { dir, name: 'Fynbos and Fern' } });
+      expect(await c.open(dropped, { dropped: true }), dropped).toEqual({
+        ok: false,
+        message: expect.stringContaining('“Fynbos and Fern”'),
+        nearby: { dir, name: 'Fynbos and Fern' }
+      });
     }
     // Not dropped, the same path is a listed project's folder that has gone: nothing is offered.
     expect((await c.open(holder)).nearby).toBeUndefined();
     // The project's own folder, dropped, asks for trust as Open project… does.
-    expect((await c.open(dir, { dropped: true })).needsTrust).toEqual({ dir, name: 'Fynbos and Fern', reason: 'new', summary: { pages: 0, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 } });
+    expect((await c.open(dir, { dropped: true })).needsTrust).toEqual({
+      dir,
+      name: 'Fynbos and Fern',
+      reason: 'new',
+      summary: { pages: 0, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 }
+    });
     // A drop names its path: no picker is shown for it.
     expect(vi.mocked(dialog.showOpenDialog).mock.calls.length).toBe(pickers);
   });
@@ -166,7 +200,12 @@ describe('a trusted project with a truncated manifest', () => {
 });
 
 describe('readManifestSummary', () => {
-  it.each([['empty', ''], ['truncated', truncated], ['a JSON null', 'null'], ['an array', '[]']])('rejects %s', async (_n, text) => {
+  it.each([
+    ['empty', ''],
+    ['truncated', truncated],
+    ['a JSON null', 'null'],
+    ['an array', '[]']
+  ])('rejects %s', async (_n, text) => {
     const dir = tmp('so-manifest-');
     writeFileSync(join(dir, 'siteorigin.project.json'), text);
     const r = await readManifestSummary(dir);
@@ -198,7 +237,9 @@ describe('opening a project ZIP file (#263)', () => {
   }
   /** Every file under `dir` with its contents, to tell whether a copy was touched. */
   const tree = (dir: string, base = ''): string[] =>
-    readdirSync(join(dir, base)).flatMap((n) => (statSync(join(dir, base, n)).isDirectory() ? tree(dir, join(base, n)) : [`${join(base, n)}:${hash(join(dir, base, n))}`]));
+    readdirSync(join(dir, base)).flatMap((n) =>
+      statSync(join(dir, base, n)).isDirectory() ? tree(dir, join(base, n)) : [`${join(base, n)}:${hash(join(dir, base, n))}`]
+    );
   const eventuallyTrue = async (check: () => boolean) => {
     for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 20));
     expect(check()).toBe(true);
@@ -217,7 +258,15 @@ describe('opening a project ZIP file (#263)', () => {
     const c = new Controller(() => null);
     const r = await c.open(zip);
     // What it holds is said beside the trust prompt's warning (#2406), read from the unpacked copy before it is trusted.
-    expect(r).toEqual({ ok: false, needsTrust: { dir: join(parent, 'cafe'), name: 'Cafe', reason: 'unpacked', summary: { pages: 1, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 } } });
+    expect(r).toEqual({
+      ok: false,
+      needsTrust: {
+        dir: join(parent, 'cafe'),
+        name: 'Cafe',
+        reason: 'unpacked',
+        summary: { pages: 1, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 }
+      }
+    });
     // The project is at the top of its folder, with its pages and media as exported, and nothing else is left beside it.
     expect(readdirSync(parent)).toEqual(['cafe']);
     expect(JSON.parse(readFileSync(join(parent, 'cafe', 'siteorigin.project.json'), 'utf8')).name).toBe('Cafe');
@@ -230,7 +279,12 @@ describe('opening a project ZIP file (#263)', () => {
     expect((await loadSettings()).recents.some((x) => x.dir.startsWith(parent))).toBe(false);
     expect(hash(zip)).toBe(before);
     // Cancelling the trust prompt keeps the working copy; opening it later asks again.
-    expect((await c.open(join(parent, 'cafe'))).needsTrust).toEqual({ dir: join(parent, 'cafe'), name: 'Cafe', reason: 'new', summary: expect.any(Object) });
+    expect((await c.open(join(parent, 'cafe'))).needsTrust).toEqual({
+      dir: join(parent, 'cafe'),
+      name: 'Cafe',
+      reason: 'new',
+      summary: expect.any(Object)
+    });
   });
 
   it('unpacks nothing into a folder whose path the preview cannot run under, saying which, and does into one it can (#1366)', async () => {
@@ -239,10 +293,17 @@ describe('opening a project ZIP file (#263)', () => {
     const hashed = join(parent, 'Client #47');
     mkdirSync(hashed);
     const events: unknown[] = [];
-    const win = { isDestroyed: () => false, webContents: { send: (channel: string, payload: unknown) => channel === 'projects:unpacking' && events.push(payload) } };
+    const win = {
+      isDestroyed: () => false,
+      webContents: { send: (channel: string, payload: unknown) => channel === 'projects:unpacking' && events.push(payload) }
+    };
     const c = new Controller(() => win as never);
     chooseFolder(hashed);
-    expect(await c.open(zip)).toEqual({ ok: false, message: 'The preview can’t run from a folder whose path contains “#”, and “Client #47” does. Choose a folder with no “#” or “?” anywhere in its path, or rename that folder.' });
+    expect(await c.open(zip)).toEqual({
+      ok: false,
+      message:
+        'The preview can’t run from a folder whose path contains “#”, and “Client #47” does. Choose a folder with no “#” or “?” anywhere in its path, or rename that folder.'
+    });
     // One inside a folder with a “?”, and a link with a plain name that leads into the first.
     const asked = join(parent, `Client ${ODD}48`, 'zips');
     mkdirSync(asked, { recursive: true });
@@ -252,7 +313,9 @@ describe('opening a project ZIP file (#263)', () => {
       [join(parent, 'linked'), 'Client #47', '#']
     ] as const) {
       chooseFolder(where);
-      expect((await c.open(zip)).message).toBe(`The preview can’t run from a folder whose path contains “${char}”, and “${folder}” does. Choose a folder with no “#” or “?” anywhere in its path, or rename that folder.`);
+      expect((await c.open(zip)).message).toBe(
+        `The preview can’t run from a folder whose path contains “${char}”, and “${folder}” does. Choose a folder with no “#” or “?” anywhere in its path, or rename that folder.`
+      );
     }
     expect(readdirSync(hashed)).toEqual([]);
     expect(readdirSync(asked)).toEqual([]);
@@ -285,7 +348,10 @@ describe('opening a project ZIP file (#263)', () => {
     const zip = await editableZip();
     const parent = tmp('so-recipient-');
     const events: unknown[] = [];
-    const win = { isDestroyed: () => false, webContents: { send: (channel: string, payload: unknown) => channel === 'projects:unpacking' && events.push(payload) } };
+    const win = {
+      isDestroyed: () => false,
+      webContents: { send: (channel: string, payload: unknown) => channel === 'projects:unpacking' && events.push(payload) }
+    };
     const c = new Controller(() => win as never);
     chooseFolder(parent);
     chooseFolder(parent);
@@ -305,7 +371,10 @@ describe('opening a project ZIP file (#263)', () => {
     chooseFolder(parent);
     const r = await new Controller(() => null).open();
     expect(r.needsTrust?.dir).toBe(join(parent, 'cafe'));
-    const picker = (vi.mocked(dialog.showOpenDialog).mock.calls[0] as unknown[])[1] as { filters: Array<{ extensions: string[] }>; properties: string[] };
+    const picker = (vi.mocked(dialog.showOpenDialog).mock.calls[0] as unknown[])[1] as {
+      filters: Array<{ extensions: string[] }>;
+      properties: string[];
+    };
     expect(picker.filters[0].extensions).toEqual(['json', 'zip']);
     // macOS takes a folder or a file in one picker; Windows and Linux pickers take one or the other.
     expect(picker.properties).toEqual(process.platform === 'darwin' ? ['openDirectory', 'openFile'] : ['openFile']);
@@ -341,7 +410,12 @@ describe('opening a project ZIP file (#263)', () => {
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
   });
 
-  it.each([['truncated', truncated], ['null', 'null'], ['an array', '[]'], ['a number', '42']])('refuses a project ZIP whose manifest is %s, before asking where to save it', async (_n, text) => {
+  it.each([
+    ['truncated', truncated],
+    ['null', 'null'],
+    ['an array', '[]'],
+    ['a number', '42']
+  ])('refuses a project ZIP whose manifest is %s, before asking where to save it', async (_n, text) => {
     const src = tmp('so-zip-src-');
     writeFileSync(join(src, 'siteorigin.project.json'), text);
     const zip = join(tmp('so-zip-'), 'half.zip');
@@ -356,7 +430,12 @@ describe('opening a project ZIP file (#263)', () => {
     const dir = join(tmp('so-parent-'), 'studio.zip');
     mkdirSync(dir);
     writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Studio' }));
-    expect((await new Controller(() => null).open(dir)).needsTrust).toEqual({ dir, name: 'Studio', reason: 'new', summary: expect.any(Object) });
+    expect((await new Controller(() => null).open(dir)).needsTrust).toEqual({
+      dir,
+      name: 'Studio',
+      reason: 'new',
+      summary: expect.any(Object)
+    });
   });
 
   it('leaves nothing behind when the recipient cancels choosing a folder', async () => {
@@ -374,7 +453,13 @@ describe('opening a project ZIP file (#263)', () => {
     const zips = { Cafe: await editableZip('Cafe'), Bistro: await editableZip('Bistro') };
     const parent = tmp('so-recipient-');
     let unpacking: string | undefined;
-    const win = { isDestroyed: () => false, webContents: { send: (channel: string, payload: { name: string } | null) => channel === 'projects:unpacking' && payload && (unpacking = payload.name) } };
+    const win = {
+      isDestroyed: () => false,
+      webContents: {
+        send: (channel: string, payload: { name: string } | null) =>
+          channel === 'projects:unpacking' && payload && (unpacking = payload.name)
+      }
+    };
     const c = new Controller(() => win as never);
     const mkdir = fsp.mkdir.bind(fsp);
     let cancelled: string | undefined;
@@ -508,13 +593,16 @@ describe('opening a project ZIP file (#263)', () => {
     expect(readdirSync(join(parent, 'cafe'))).toEqual([]);
     expect((await loadSettings()).trusted[join(parent, 'cafe-2')]).toBeUndefined();
     // Forgotten on disk too, so it stays forgotten after a restart.
-    await eventuallyTrue(() => !(join(parent, 'cafe-2') in JSON.parse(readFileSync(join(state.userData, 'settings.json'), 'utf8')).trusted));
+    await eventuallyTrue(
+      () => !(join(parent, 'cafe-2') in JSON.parse(readFileSync(join(state.userData, 'settings.json'), 'utf8')).trusted)
+    );
   });
 });
 
 describe('starting a new project from a WordPress site given to Welcome (#3698)', () => {
   const WXR = readFileSync(join(__dirname, 'fixtures', 'posts-import', 'wordpress', 'export.xml'));
-  const answer = (paths: string[]) => vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: paths.length === 0, filePaths: paths });
+  const answer = (paths: string[]) =>
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: paths.length === 0, filePaths: paths });
   beforeEach(() => vi.mocked(dialog.showOpenDialog).mockReset());
   afterEach(() => vi.restoreAllMocks());
 
@@ -524,7 +612,10 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     for (const name of ['export.xml', 'riverside.txt', 'riverside.zip']) {
       const file = join(dir, name);
       writeFileSync(file, WXR);
-      expect(await c.open(file, { dropped: true }), name).toEqual({ ok: false, wordpress: { path: file, file: name, siteName: 'Riverside Bakery' } });
+      expect(await c.open(file, { dropped: true }), name).toEqual({
+        ok: false,
+        wordpress: { path: file, file: name, siteName: 'Riverside Bakery' }
+      });
     }
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
     // Opened by Open project… (or as a listed project), it is no project, as before.
@@ -569,8 +660,15 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     writeFileSync(join(dir, 'notes.pdf'), '%PDF-1.7\n');
     const c = new Controller(() => ({}) as never);
     answer([join(dir, 'export.xml')]);
-    expect(await c.chooseWordPress()).toEqual({ ok: true, wordpress: { path: join(dir, 'export.xml'), file: 'export.xml', siteName: 'Riverside Bakery' } });
-    const picker = (vi.mocked(dialog.showOpenDialog).mock.calls[0] as unknown[])[1] as { title: string; properties: string[]; filters?: unknown };
+    expect(await c.chooseWordPress()).toEqual({
+      ok: true,
+      wordpress: { path: join(dir, 'export.xml'), file: 'export.xml', siteName: 'Riverside Bakery' }
+    });
+    const picker = (vi.mocked(dialog.showOpenDialog).mock.calls[0] as unknown[])[1] as {
+      title: string;
+      properties: string[];
+      filters?: unknown;
+    };
     expect(picker.title).toBe('Start from a WordPress site');
     // Unfiltered: what is chosen is told apart by what it holds.
     expect(picker.properties).toEqual(['openFile']);
@@ -578,9 +676,17 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     // Told by what it holds: an export saved under another name is taken too.
     writeFileSync(join(dir, 'site-backup.txt'), WXR);
     answer([join(dir, 'site-backup.txt')]);
-    expect(await c.chooseWordPress()).toEqual({ ok: true, wordpress: { path: join(dir, 'site-backup.txt'), file: 'site-backup.txt', siteName: 'Riverside Bakery' } });
+    expect(await c.chooseWordPress()).toEqual({
+      ok: true,
+      wordpress: { path: join(dir, 'site-backup.txt'), file: 'site-backup.txt', siteName: 'Riverside Bakery' }
+    });
     answer([join(dir, 'notes.pdf')]);
-    expect(await c.chooseWordPress()).toEqual({ ok: false, message: expect.stringMatching(/^“notes\.pdf” looks like a PDF document\..* To start from a WordPress site, choose Tools → Export in WordPress and choose the file it saves\.$/) });
+    expect(await c.chooseWordPress()).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /^“notes\.pdf” looks like a PDF document\..* To start from a WordPress site, choose Tools → Export in WordPress and choose the file it saves\.$/
+      )
+    });
     answer([join(dir, 'gone.xml')]);
     expect(await c.chooseWordPress()).toEqual({ ok: false, message: '“gone.xml” can’t be read: it is no longer there.' });
     answer([]);

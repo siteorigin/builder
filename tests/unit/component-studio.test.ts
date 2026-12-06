@@ -4,8 +4,38 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { generateComponentPreview } from '@generator/preview';
 import { PREVIEW_MODULE } from '@shared/component-preview';
-import { descOf, listPropFor, needsStudio, refExists, studioRef, studioCtx, studioDescOf, studioDesignCtx, studioPick, designCtx, type BridgeDesc } from '@shared/model';
-import { NEW_STUDIO, STUDIO_SETTLE_MS, StudioLoads, placementOption, swapHold, studioChoices, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioSpec, studioStates, studioVariants } from '@shared/studio';
+import {
+  descOf,
+  listPropFor,
+  needsStudio,
+  refExists,
+  studioRef,
+  studioCtx,
+  studioDescOf,
+  studioDesignCtx,
+  studioPick,
+  designCtx,
+  type BridgeDesc
+} from '@shared/model';
+import {
+  NEW_STUDIO,
+  STUDIO_SETTLE_MS,
+  StudioLoads,
+  placementOption,
+  swapHold,
+  studioChoices,
+  studioContent,
+  studioContentChoice,
+  studioContentValue,
+  studioPlacements,
+  studioPropBase,
+  studioPropFits,
+  studioProps,
+  studioPropSchemas,
+  studioSpec,
+  studioStates,
+  studioVariants
+} from '@shared/studio';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
@@ -55,7 +85,11 @@ describe('Component Studio: the design in the isolated preview', () => {
     // The preview passes the design's context to its one instance; the design's own nodes carry it.
     expect(studioCtx(id)).toBe(`preview:${id}|preview`);
     expect(out.files.get(PREVIEW_MODULE)).toContain(`__so={${JSON.stringify(`preview:${id}|preview`)}}`);
-    expect(studioDescOf(state, id, { owner: own(id), instancePath: [], nodeId: def.tree!.rootIds[0] })).toEqual({ ctx: studioCtx(id), node: def.tree!.rootIds[0], items: '' });
+    expect(studioDescOf(state, id, { owner: own(id), instancePath: [], nodeId: def.tree!.rootIds[0] })).toEqual({
+      ctx: studioCtx(id),
+      node: def.tree!.rootIds[0],
+      items: ''
+    });
   });
 
   it('picks the design’s own nodes and gives back the same reference for each', () => {
@@ -90,7 +124,7 @@ describe('Component Studio: the design in the isolated preview', () => {
     expect(sample.nodeId).toBe(repeated!.id);
     // One a placement names is the placement's: the preview never shows it, even though the project has it.
     const placed = makeInstance(def);
-    const placedId = ((placed.props[listPropFor(def, repeated!.id)!] as Array<{ id: string }>)[0]).id;
+    const placedId = (placed.props[listPropFor(def, repeated!.id)!] as Array<{ id: string }>)[0].id;
     state.pages[state.site.homePageId].nodes[placed.id] = placed;
     state.pages[state.site.homePageId].rootIds.push(placed.id);
     const elsewhere: ElementRef = { owner: own(id), instancePath: [], nodeId: repeated!.id, itemPath: [placedId] };
@@ -172,7 +206,9 @@ describe('Component Studio: what it shows', () => {
     // An option removed since (an Undo) falls back to the default, and the request is the plain one again.
     expect(studioSpec(def, { ...NEW_STUDIO, variants: { [axis]: 'gone', nope: 'x' } })).toEqual({ definitionId: def.id });
     // Styling a look shows it, whatever the toolbar says for that axis; another component's look changes nothing.
-    expect(studioVariants(def, { ...NEW_STUDIO, variants: { [axis]: a.default } }, { definitionId: def.id, axis, variant: other })[axis]).toBe(other);
+    expect(
+      studioVariants(def, { ...NEW_STUDIO, variants: { [axis]: a.default } }, { definitionId: def.id, axis, variant: other })[axis]
+    ).toBe(other);
     expect(studioVariants(def, NEW_STUDIO, { definitionId: 'other', axis, variant: other })[axis]).toBe(a.default);
     // Sample content goes with the request; the design is never changed.
     const before = JSON.stringify(def);
@@ -225,7 +261,11 @@ describe('Component Studio: the content of a real placement (#1147)', () => {
     // top of the author's other choices; the content is read from the project.
     const spec = studioSpec(def, { ...NEW_STUDIO, sample: 'long', placement: at }, null, state);
     expect(spec).toEqual({ definitionId: def.id, placement: at });
-    expect(studioContent(state, def, { ...NEW_STUDIO, placement: at })).toEqual({ heading: a.props.heading, items: a.props.items, ...Object.fromEntries(Object.entries(a.props).filter(([k]) => k !== 'gone' && k !== 'heading' && k !== 'items')) });
+    expect(studioContent(state, def, { ...NEW_STUDIO, placement: at })).toEqual({
+      heading: a.props.heading,
+      items: a.props.items,
+      ...Object.fromEntries(Object.entries(a.props).filter(([k]) => k !== 'gone' && k !== 'heading' && k !== 'items'))
+    });
     // A bound heading is only known where its design is shown: the starting heading shows instead.
     const bound = studioContent(state, def, { ...NEW_STUDIO, placement: { owner: { kind: 'page', id: home }, nodeId: b.id } });
     expect(bound).not.toHaveProperty('heading');
@@ -273,7 +313,9 @@ describe('Component Studio: the content of a real placement (#1147)', () => {
     const { state: s2, def, home, a } = placed();
     const rows = a.props.items as Array<Record<string, unknown>>;
     a.props.items = [{ ...rows[0], title: { $item: 'title' } }];
-    expect(studioContent(s2, def, { ...NEW_STUDIO, placement: { owner: { kind: 'page', id: home }, nodeId: a.id } })).not.toHaveProperty('items');
+    expect(studioContent(s2, def, { ...NEW_STUDIO, placement: { owner: { kind: 'page', id: home }, nodeId: a.id } })).not.toHaveProperty(
+      'items'
+    );
   });
 
   it('settles a hand-edited list of a placement so each row is its own', () => {
@@ -314,7 +356,11 @@ describe('Component Studio: the content of a real placement (#1147)', () => {
 
   it('tells apart pages of one title by their addresses', () => {
     const { state, def, home, a } = placed();
-    for (const [pid, route] of [['team1', '/team-1/'], ['team2', '/team-2/']]) state.pages[pid] = { ...state.pages[home], id: pid, route, title: 'Team', nodes: { [a.id]: { ...a } }, rootIds: [a.id] };
+    for (const [pid, route] of [
+      ['team1', '/team-1/'],
+      ['team2', '/team-2/']
+    ])
+      state.pages[pid] = { ...state.pages[home], id: pid, route, title: 'Team', nodes: { [a.id]: { ...a } }, rootIds: [a.id] };
     state.site.pageOrder.push('team1', 'team2');
     const labels = studioPlacements(state, def).map((p) => p.label);
     expect(new Set(labels).size).toBe(labels.length);
@@ -336,7 +382,12 @@ describe('Component Studio: the content of a real placement (#1147)', () => {
     expect(studioSpec(def, { ...view, ...long }, null, state).props).toBeDefined();
     expect(studioContentChoice('placement:gone', list)).toBeNull();
     // Gone from the list (deleted), the select reads Starting content.
-    expect(studioContentValue(view, list.filter((p) => p.nodeId !== a.id))).toBe('defaults');
+    expect(
+      studioContentValue(
+        view,
+        list.filter((p) => p.nodeId !== a.id)
+      )
+    ).toBe('defaults');
     expect(studioContentValue({ ...NEW_STUDIO, sample: 'empty' }, list)).toBe('empty');
     expect(list.some((p) => p.nodeId === c.id)).toBe(true);
   });
@@ -346,7 +397,9 @@ describe('Component Studio: the content of a real placement (#1147)', () => {
     const view = { ...NEW_STUDIO, placement: { owner: { kind: 'page' as const, id: home }, nodeId: a.id } };
     expect(studioSpec(def, view, null, state).placement).toBeDefined();
     // The same node ID in another tree is not the placement chosen.
-    expect(studioSpec(def, { ...view, placement: { owner: { kind: 'shell', id: 'header' }, nodeId: c.id } }, null, state)).toEqual({ definitionId: id });
+    expect(studioSpec(def, { ...view, placement: { owner: { kind: 'shell', id: 'header' }, nodeId: c.id } }, null, state)).toEqual({
+      definitionId: id
+    });
     const page = state.pages[home];
     delete page.nodes[a.id];
     page.rootIds = page.rootIds.filter((n) => n !== a.id);
@@ -472,15 +525,22 @@ describe('Component Studio: UI state (#377)', () => {
     expect(studioSpec(def, NEW_STUDIO)).toEqual({ definitionId: id });
     expect(studioSpec(def, { ...NEW_STUDIO, states: { plan: 'annual' } })).toEqual({ definitionId: id, states: { plan: 'annual' } });
     // Both at once, each kept.
-    expect(studioSpec(def, { ...NEW_STUDIO, states: { plan: 'annual', open: true } })).toEqual({ definitionId: id, states: { plan: 'annual', open: true } });
+    expect(studioSpec(def, { ...NEW_STUDIO, states: { plan: 'annual', open: true } })).toEqual({
+      definitionId: id,
+      states: { plan: 'annual', open: true }
+    });
     // Off is a value of its own, asked for when the design starts on.
     const startsOpen = { ...def, state: { ...def.state!, open: { type: 'boolean' as const, label: 'Details', initial: true } } };
     expect(studioSpec(startsOpen, { ...NEW_STUDIO, states: { open: false } })).toEqual({ definitionId: id, states: { open: false } });
     expect(studioSpec(startsOpen, { ...NEW_STUDIO, states: { open: true } })).toEqual({ definitionId: id });
     expect(studioStates(startsOpen, NEW_STUDIO).open).toBe(true);
     // An option or a state gone since (an Undo), or a value of the wrong kind, shows where the design starts.
-    expect(studioSpec(def, { ...NEW_STUDIO, states: { plan: 'lifetime', gone: true, open: 'yes' as never } })).toEqual({ definitionId: id });
-    expect(studioStates({ ...def, state: { plan: { type: 'enum', label: 'Plan', options: [], initial: 'x' } as never } }, NEW_STUDIO)).toEqual({});
+    expect(studioSpec(def, { ...NEW_STUDIO, states: { plan: 'lifetime', gone: true, open: 'yes' as never } })).toEqual({
+      definitionId: id
+    });
+    expect(
+      studioStates({ ...def, state: { plan: { type: 'enum', label: 'Plan', options: [], initial: 'x' } as never } }, NEW_STUDIO)
+    ).toEqual({});
   });
 
   it('generates the preview from a copy starting at the previewed values, showing an open drawer in place while editing', () => {
@@ -497,11 +557,18 @@ describe('Component Studio: UI state (#377)', () => {
     expect(file).toContain(`data-so-overlay-open={so_state_open ? '' : undefined}`);
     expect(file).toMatch(/\{#if !\(so_state_open\)\}\s*<button type="button" class="so-overlay-peek"/);
     expect(JSON.stringify(state.components[id])).toBe(before);
-    expect(generateComponentPreview(state, { definitionId: id, states: { period: 'annual' } })).toEqual({ error: '"Plan switch" has no UI state "period".' });
-    expect(generateComponentPreview(state, { definitionId: id, states: { plan: 'weekly' } })).toEqual({ error: '"Plan switch" → Plan: "weekly" is not one of its values.' });
-    expect(generateComponentPreview(state, { definitionId: id, states: { open: 'yes' } })).toEqual({ error: '"Plan switch" → Details: "yes" is not one of its values.' });
+    expect(generateComponentPreview(state, { definitionId: id, states: { period: 'annual' } })).toEqual({
+      error: '"Plan switch" has no UI state "period".'
+    });
+    expect(generateComponentPreview(state, { definitionId: id, states: { plan: 'weekly' } })).toEqual({
+      error: '"Plan switch" → Plan: "weekly" is not one of its values.'
+    });
+    expect(generateComponentPreview(state, { definitionId: id, states: { open: 'yes' } })).toEqual({
+      error: '"Plan switch" → Details: "yes" is not one of its values.'
+    });
     // A page's placements keep the author's own Show to edit: the project's editor and site variants never mark one open.
-    for (const instrument of [true, false]) expect([...generateProject(state, { instrument }).values()].some((f) => f.includes('data-so-overlay-open'))).toBe(false);
+    for (const instrument of [true, false])
+      expect([...generateProject(state, { instrument }).values()].some((f) => f.includes('data-so-overlay-open'))).toBe(false);
   });
 
   it('opens in place only the studied design’s own dialogs and drawers, never those of a component placed inside it', () => {
@@ -533,13 +600,27 @@ describe('Component Studio: a code component’s properties tried in the preview
       kind: 'code',
       variantAxes: undefined,
       properties: {
-        layout: { type: 'enum', label: 'Layout', default: 'grid', options: [{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }] },
+        layout: {
+          type: 'enum',
+          label: 'Layout',
+          default: 'grid',
+          options: [
+            { value: 'grid', label: 'Grid' },
+            { value: 'list', label: 'List' }
+          ]
+        },
         showPrices: { type: 'boolean', label: 'Show prices', default: true },
         limit: { type: 'number', label: 'Limit', default: 6, min: 1, max: 12 },
         itemId: { type: 'string', label: 'Item ID', default: 'abc', maxLength: 8, required: true },
         from: { type: 'string', label: 'From', default: '', format: 'date' },
         notes: { type: 'string', label: 'Notes', default: 'Line', multiline: true },
-        items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [] }
+        items: {
+          type: 'list',
+          label: 'Items',
+          itemLabel: 'Item',
+          fields: { label: { type: 'string', label: 'Label', default: '' } },
+          default: []
+        }
       }
     } as ComponentDefinition;
     state.components[def.id] = def;
@@ -550,7 +631,10 @@ describe('Component Studio: a code component’s properties tried in the preview
     const { def } = coded();
     expect(studioPropSchemas(def).map(([name]) => name)).toEqual(['layout', 'showPrices', 'limit', 'itemId', 'from', 'notes']);
     // A choice with nothing to choose is not offered.
-    const none = { ...def, properties: { ...def.properties, mode: { type: 'enum', label: 'Mode', default: '', options: [] } } } as ComponentDefinition;
+    const none = {
+      ...def,
+      properties: { ...def.properties, mode: { type: 'enum', label: 'Mode', default: '', options: [] } }
+    } as ComponentDefinition;
     expect(studioPropSchemas(none).map(([name]) => name)).not.toContain('mode');
     expect(studioPropSchemas(design().def)).toEqual([]);
   });
@@ -560,7 +644,10 @@ describe('Component Studio: a code component’s properties tried in the preview
     const before = JSON.stringify(def);
     expect(studioSpec(def, NEW_STUDIO)).toEqual({ definitionId: def.id });
     const view = { ...NEW_STUDIO, props: { layout: 'list', showPrices: false, limit: 12, itemId: 'xyz', from: '2026-01-31' } };
-    expect(studioSpec(def, view)).toEqual({ definitionId: def.id, props: { layout: 'list', showPrices: false, limit: 12, itemId: 'xyz', from: '2026-01-31' } });
+    expect(studioSpec(def, view)).toEqual({
+      definitionId: def.id,
+      props: { layout: 'list', showPrices: false, limit: 12, itemId: 'xyz', from: '2026-01-31' }
+    });
     expect(studioProps(def, view)).toEqual(view.props);
     expect(JSON.stringify(def)).toBe(before);
     // Tried over a sample, the value tried wins where both set a property.
@@ -581,7 +668,16 @@ describe('Component Studio: a code component’s properties tried in the preview
     expect(studioPropBase(def, NEW_STUDIO, 'limit')).toBe(6);
     expect(studioPropFits(def.properties.from as never, '')).toBe(true);
     // A required choice is never previewed empty, which the preview would refuse.
-    const required = { type: 'enum', label: 'Mode', default: 'a', required: true, options: [{ value: '', label: 'None' }, { value: 'a', label: 'A' }] } as const;
+    const required = {
+      type: 'enum',
+      label: 'Mode',
+      default: 'a',
+      required: true,
+      options: [
+        { value: '', label: 'None' },
+        { value: 'a', label: 'A' }
+      ]
+    } as const;
     expect(studioPropFits(required as never, '')).toBe(false);
     expect(studioPropFits({ ...required, required: undefined } as never, '')).toBe(true);
   });
@@ -596,7 +692,12 @@ describe('Component Studio: a code component’s properties tried in the preview
     expect(studioContentChoice(placementOption(p), [p])).toHaveProperty('props', undefined);
     expect(studioProps(def, { ...NEW_STUDIO, placement: { owner: p.owner, nodeId: p.nodeId }, props: { layout: 'list' } })).toEqual({});
     // Even a view still holding them asks only for the placement.
-    const spec = studioSpec(def, { ...NEW_STUDIO, placement: { owner: p.owner, nodeId: p.nodeId }, props: { layout: 'list' } }, undefined, state);
+    const spec = studioSpec(
+      def,
+      { ...NEW_STUDIO, placement: { owner: p.owner, nodeId: p.nodeId }, props: { layout: 'list' } },
+      undefined,
+      state
+    );
     expect(spec.props).toBeUndefined();
     expect(spec.placement).toBeDefined();
   });

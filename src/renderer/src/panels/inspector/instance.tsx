@@ -1,7 +1,33 @@
 import { axesOf, selectedVariants, selectedVariantStyles, designStyles, designLayers } from '@shared/variants';
 import { type ReactNode, useMemo, useState, useEffect } from 'react';
-import { Pencil, ArrowRightLeft, Split, Sparkles, Copy, Component, Unlink, Code, FileCode2, BookmarkPlus, Download, Trash2, PanelBottom, PanelTop, ArrowDown, ClipboardCopy } from 'lucide-react';
-import type { ComponentDefinition, ListItem, ProjectState, OwnerRef, InstanceNode, ElementRef, StyleValue, StyleState } from '@shared/types';
+import {
+  Pencil,
+  ArrowRightLeft,
+  Split,
+  Sparkles,
+  Copy,
+  Component,
+  Unlink,
+  Code,
+  FileCode2,
+  BookmarkPlus,
+  Download,
+  Trash2,
+  PanelBottom,
+  PanelTop,
+  ArrowDown,
+  ClipboardCopy
+} from 'lucide-react';
+import type {
+  ComponentDefinition,
+  ListItem,
+  ProjectState,
+  OwnerRef,
+  InstanceNode,
+  ElementRef,
+  StyleValue,
+  StyleState
+} from '@shared/types';
 import { isBinding, styleScopeKey } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
@@ -13,10 +39,29 @@ import { scopeForWidth, MEDIA_QUERIES, placementStyleControls } from '@shared/st
 import { stylePreviewDecls, previewPick, pickRef, handOverShown, endPick } from '../../lib/style-preview';
 import type { UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
-import { formFieldsAsSent, formKeyNote, type FormServiceSetup, formServiceSetup, namesFormFields, TURNSTILE_PROP, siteKeyTooLong, offersFormChoices, formFieldSettingsHidden, isFormDefinition } from '@shared/form-contract';
+import {
+  formFieldsAsSent,
+  formKeyNote,
+  type FormServiceSetup,
+  formServiceSetup,
+  namesFormFields,
+  TURNSTILE_PROP,
+  siteKeyTooLong,
+  offersFormChoices,
+  formFieldSettingsHidden,
+  isFormDefinition
+} from '@shared/form-contract';
 import { takesChoiceSources, CHOICE_SOURCE_TYPES } from '@shared/form-choice-sources';
 import { FormChoiceSource } from '../FormChoiceSource';
-import { instancesOf, codeTakesOverrides, codeImportantProps, entranceCapable, shellMenus, itemLinkPairs, anchorCapable } from '@engine/tree';
+import {
+  instancesOf,
+  codeTakesOverrides,
+  codeImportantProps,
+  entranceCapable,
+  shellMenus,
+  itemLinkPairs,
+  anchorCapable
+} from '@engine/tree';
 import { importedNote } from '../../lib/component-overview';
 import { themeOriginLabel } from '../../lib/theme-source';
 import { refTo, fieldLabel, styleLabel, subjectWords, forLabel, editLabel } from '../../lib/edit-label';
@@ -27,7 +72,18 @@ import { contentMode } from '../../lib/content-mode';
 import { contentModeOn } from '@shared/content-mode';
 import { isGridChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
-import { type ListItemNote, type ListFill, groupFields, CountsLinks, FieldGroups, FEED_QUERY_PICKS, FeedQueryField, type FeedQueryPick, PropField, credentialProp } from '../PropEditors';
+import {
+  type ListItemNote,
+  type ListFill,
+  groupFields,
+  CountsLinks,
+  FieldGroups,
+  FEED_QUERY_PICKS,
+  FeedQueryField,
+  type FeedQueryPick,
+  PropField,
+  credentialProp
+} from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { appearSummary, EntranceField } from '../EntranceControls';
@@ -47,7 +103,17 @@ import { REBUILD_LABEL, openRebuild, rebuildSaid } from '../../lib/theme-rebuild
 import { openSwitch, switchVersions } from '../../lib/switch-placements';
 import { isThemeCode } from '../../lib/editable-copy';
 import { carriesAcross, saveToLibrary, exportComponentFile } from '../../lib/saved-components';
-import { liveGroup, planLayers, groupCount, asPlanned, detachable, detachPlacement, duplicateLayers, heldByLock, deleteLayers } from '../../lib/actions';
+import {
+  liveGroup,
+  planLayers,
+  groupCount,
+  asPlanned,
+  detachable,
+  detachPlacement,
+  duplicateLayers,
+  heldByLock,
+  deleteLayers
+} from '../../lib/actions';
 import { unlinkedAt, hideButtonOp, hideAt, unlinkedNote, unlinkedField } from '../../lib/unlinked';
 import { pickImagesField } from '../../lib/gallery-picks';
 import { footerCopyPlan } from '../../lib/page-navigation';
@@ -65,8 +131,36 @@ import { ListSourceSwitch } from '../CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { formServiceHostWarning } from '@pipeline/website-forms';
 import { placementOrder, isHeadingLevel } from '../../lib/component-contract';
-import { CodeImportantNote, contentEntries, Header, LEVEL, Problem, Problems, PropDefaultState, redirectHint, Section, siteNameHint, type Tokens } from './chrome';
-import { changes, countStyles, focusImage, inGroupAt, placementNoun, presetsAt, renderedCode, resetWords, shownDesign, shownImage, shownLayers, styleAt, styleKey, styleResets, useDevUrl } from './styling';
+import {
+  CodeImportantNote,
+  contentEntries,
+  Header,
+  LEVEL,
+  Problem,
+  Problems,
+  PropDefaultState,
+  redirectHint,
+  Section,
+  siteNameHint,
+  type Tokens
+} from './chrome';
+import {
+  changes,
+  countStyles,
+  focusImage,
+  inGroupAt,
+  placementNoun,
+  presetsAt,
+  renderedCode,
+  resetWords,
+  shownDesign,
+  shownImage,
+  shownLayers,
+  styleAt,
+  styleKey,
+  styleResets,
+  useDevUrl
+} from './styling';
 import { itemTitle, revealContentField, revealListField, selectAndFocus, useFieldRefusals, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
 import { ColumnLayout, GroupScope, OwnerScope, PartsButton } from './scopes';
@@ -173,7 +267,19 @@ function copyHeaderMenuToFooter(refused: () => boolean, footerId: string): Promi
 /** Set while a code part's style is being sent, so a held step it sends ahead of it shows nothing over it. */
 let codeStyleSending = false;
 
-export function InstanceInspector({ state, owner, node, tokens, selection }: { state: ProjectState; owner: OwnerRef; node: InstanceNode; tokens: Tokens; selection: ElementRef }) {
+export function InstanceInspector({
+  state,
+  owner,
+  node,
+  tokens,
+  selection
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  node: InstanceNode;
+  tokens: Tokens;
+  selection: ElementRef;
+}) {
   // A section repeated by a collection loop shows each entry's fields where they are bound (see EntryFields).
   const inCollectionLoop = useMemo(() => {
     const tree = treeFor(state, owner);
@@ -206,7 +312,11 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   const reveal = useFieldReveal(selection);
   // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
   const styleItems = useStyleCopyItems(selection, !!plan?.several);
-  const groupStyle = useGroupStyleItems(plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null, plan?.several ? groupCount(plan.group) : '', (open) => asPlanned(plan, async () => open()));
+  const groupStyle = useGroupStyleItems(
+    plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null,
+    plan?.several ? groupCount(plan.group) : '',
+    (open) => asPlanned(plan, async () => open())
+  );
   const clipboard = useCopyPasteItems(clipboardActions(owner, plan));
   const def = state.components[node.definitionId];
   // The part the Style section styles (see styledPart below).
@@ -215,7 +325,8 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   // for it, and the canvas lets go of the part it showed in a state.
   useEffect(() => {
     const s = getState();
-    if (s.styleState && s.styleStatePart !== (partStyled === 'root' ? null : partStyled)) setState({ styleState: null, styleStatePart: null });
+    if (s.styleState && s.styleStatePart !== (partStyled === 'root' ? null : partStyled))
+      setState({ styleState: null, styleStatePart: null });
   }, [partStyled]);
   // A live session's guest copies nothing of the host's to paste elsewhere.
   const guest = useStore((s) => isRemoteShell(s));
@@ -262,15 +373,31 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   // Inside a column, container or slot, or made to go inside layouts, a placement is a component, not a section (#661).
   const noun = placementNoun(state, selection);
   const here = refTo(owner, node.id);
-  const set = (prop: string, value: unknown, edit?: PendingEdit) => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop, value }], fieldLabel(state, def.properties[prop]?.label ?? prop, here), `${node.id}:${prop}`);
+  const set = (prop: string, value: unknown, edit?: PendingEdit) =>
+    applyWith(
+      edit,
+      [{ type: 'instance.setProp', owner, nodeId: node.id, prop, value }],
+      fieldLabel(state, def.properties[prop]?.label ?? prop, here),
+      `${node.id}:${prop}`
+    );
   const onStyle = (partId: string) => (property: string, value: StyleValue | null, expectedRevision?: number, inState?: StyleState) =>
-    commitOps([{ type: 'node.setStyle', owner, nodeId: node.id, partId, ...styleAt(scope, inState), property, value }], styleLabel(state, property, here, partId === 'root' ? undefined : (def.parts[partId]?.label ?? partId), value, inState), styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`), expectedRevision);
+    commitOps(
+      [{ type: 'node.setStyle', owner, nodeId: node.id, partId, ...styleAt(scope, inState), property, value }],
+      styleLabel(state, property, here, partId === 'root' ? undefined : (def.parts[partId]?.label ?? partId), value, inState),
+      styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
+      expectedRevision
+    );
   // A code placement's part shows a style the moment it is chosen, before its save (lib/style-preview).
   const showCodeStyle = (partId: string, property: string, value: StyleValue | null, inState?: StyleState) => {
     const s = getState();
     const size = scopeForWidth(s.viewport);
-    const decls = partId === 'root' || s.snapshot?.aiBusy || s.styleState ? null : stylePreviewDecls({ state, owner, nodeId: node.id, partId, scope, inState, property, value, size });
-    return decls ? previewPick(`${node.id}:${partId}:${property}`, pickRef(owner, node.id, partId, state), decls, MEDIA_QUERIES[size]) : null;
+    const decls =
+      partId === 'root' || s.snapshot?.aiBusy || s.styleState
+        ? null
+        : stylePreviewDecls({ state, owner, nodeId: node.id, partId, scope, inState, property, value, size });
+    return decls
+      ? previewPick(`${node.id}:${partId}:${property}`, pickRef(owner, node.id, partId, state), decls, MEDIA_QUERIES[size])
+      : null;
   };
   const onCodeStyle = (partId: string) => {
     const save = onStyle(partId);
@@ -305,22 +432,34 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   const rootNode = rootNodeId ? def.tree?.nodes[rootNodeId] : undefined;
   const rootImage =
     rootNode?.kind === 'image' && rootNodeId
-      ? focusImage(state, devUrl, shownImage(state, { owner, instancePath: [node.id], nodeId: rootNodeId }, rootNode.image), [selectedVariantStyles(def, node.variants, rootNodeId), [rootNode.styles]], 'This picture can’t be shown here.')
+      ? focusImage(
+          state,
+          devUrl,
+          shownImage(state, { owner, instancePath: [node.id], nodeId: rootNodeId }, rootNode.image),
+          [selectedVariantStyles(def, node.variants, rootNodeId), [rootNode.styles]],
+          'This picture can’t be shown here.'
+        )
       : undefined;
   const overrides = countStyles(node.overrides?.[styledPart]);
   const selectPart = (p: string) => selectAndFocus({ owner, instancePath: [node.id], nodeId: def.parts[p].nodeId, partId: p });
   const editEverywhere = () => setState({ modal: { kind: 'edit-definition', ref: selection } });
   const makeUnique = () => setState({ modal: { kind: 'make-unique', owner, nodeId: node.id, definitionId: def.id } });
   // A copy of the component alone: this placement stays on the original. Named apart from the layer's own Duplicate.
-  const duplicateComponent = () => setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
+  const duplicateComponent = () =>
+    setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
   // A section (or a card inside one) can show another design where it is, keeping its content (#374). The shared
   // header and footer keep theirs, and a placement inside a design is changed in that design.
-  const swappable = !shell && !readOnly && !selection.instancePath.length && !selection.partId && (owner.kind === 'page' || owner.kind === 'template');
+  const swappable =
+    !shell && !readOnly && !selection.instancePath.length && !selection.partId && (owner.kind === 'page' || owner.kind === 'template');
   const top = swappable && !!treeFor(state, owner)?.rootIds.includes(node.id);
   const swapDesign = () => setState({ modal: { kind: 'swap-component', owner, nodeId: node.id, definitionId: def.id } });
   // A theme component with a design of the author's own made from it (#3479) switches to it here first, and anywhere
   // else they choose; Make it my own asked from here remembers this placement for that switch.
-  const placedHere = !shell && !selection.instancePath.length && !selection.partId && (owner.kind === 'page' || owner.kind === 'template' || owner.kind === 'archive');
+  const placedHere =
+    !shell &&
+    !selection.instancePath.length &&
+    !selection.partId &&
+    (owner.kind === 'page' || owner.kind === 'template' || owner.kind === 'archive');
   const startedHere = placedHere ? { owner, nodeId: node.id } : undefined;
   // Not where Content mode protects the site's design, which a switch changes, nor for a live session's guest, whose
   // grant may not reach every placement and who can't undo the host's history.
@@ -333,7 +472,11 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   const convertToCode = async () => {
     const r = await applyOps([{ type: 'component.convertToCode', owner, nodeId: node.id }], 'Convert to code');
     const id = r?.[0]?.definitionId as string | undefined;
-    if (id) toast('Converted to a code component. Its properties stay editable here.', 'info', { label: 'Open code', run: () => setState({ modal: { kind: 'source', definitionId: id } }) });
+    if (id)
+      toast('Converted to a code component. Its properties stay editable here.', 'info', {
+        label: 'Open code',
+        run: () => setState({ modal: { kind: 'source', definitionId: id } })
+      });
   };
   // Parts are reached from the Parts menu on the scope line, so this menu keeps to commands.
   const items = groupedItems(
@@ -341,21 +484,76 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
     title,
     [
       ...(def.kind === 'managed' ? [{ label: 'Edit everywhere…', icon: <Pencil />, onSelect: editEverywhere }] : []),
-      ...(switchAll > 1 ? [{ label: `Switch all ${switchAll} to a copy…`, icon: <Pencil />, hint: needsDev, onSelect: editEverywhere }] : []),
-      ...(swappable ? [{ label: top && noun === 'section' ? 'Change section design…' : 'Change design…', icon: <ArrowRightLeft />, hint: 'Keeps what fits', onSelect: swapDesign }] : []),
+      ...(switchAll > 1
+        ? [{ label: `Switch all ${switchAll} to a copy…`, icon: <Pencil />, hint: needsDev, onSelect: editEverywhere }]
+        : []),
+      ...(swappable
+        ? [
+            {
+              label: top && noun === 'section' ? 'Change section design…' : 'Change design…',
+              icon: <ArrowRightLeft />,
+              hint: 'Keeps what fits',
+              onSelect: swapDesign
+            }
+          ]
+        : []),
       ...(canMakeUnique ? [{ label: 'Make unique…', icon: <Split />, hint: needsDev, onSelect: makeUnique }] : []),
-      ...(canDuplicate(def, dev) && !insertCopies ? [{ label: 'Duplicate component…', icon: <Copy />, hint: 'This one keeps the original', onSelect: duplicateComponent }] : []),
-      ...(ownVersions.length ? [{ label: 'Switch to your version…', icon: <ArrowRightLeft />, hint: ownVersions.length === 1 ? ownVersions[0].name : `${ownVersions.length} of yours`, onSelect: () => openSwitch(def.id, ownVersions[0].id, startedHere) }] : []),
+      ...(canDuplicate(def, dev) && !insertCopies
+        ? [{ label: 'Duplicate component…', icon: <Copy />, hint: 'This one keeps the original', onSelect: duplicateComponent }]
+        : []),
+      ...(ownVersions.length
+        ? [
+            {
+              label: 'Switch to your version…',
+              icon: <ArrowRightLeft />,
+              hint: ownVersions.length === 1 ? ownVersions[0].name : `${ownVersions.length} of yours`,
+              onSelect: () => openSwitch(def.id, ownVersions[0].id, startedHere)
+            }
+          ]
+        : []),
       // Shown when it can't be used too, with why, so the author learns it exists and what stops it.
-      ...(rebuildSays !== null && !shell ? [{ label: 'Make it my own…', icon: <Sparkles />, ...(rebuildSays ? { disabled: true, description: rebuildSays, ariaLabel: REBUILD_LABEL } : { hint: 'With the AI' }), onSelect: () => openRebuild(def, '', startedHere) }] : []),
-      ...(create ? [{ label: 'Create component…', icon: <Component />, hint: 'With its content', onSelect: () => setState({ modal: { kind: 'create-component', ref: create } }) }] : []),
-      ...(detachable(state, selection) ? [{ label: 'Detach component', icon: <Unlink />, hint: 'Into elements', onSelect: () => void detachPlacement(selection) }] : []),
+      ...(rebuildSays !== null && !shell
+        ? [
+            {
+              label: 'Make it my own…',
+              icon: <Sparkles />,
+              ...(rebuildSays ? { disabled: true, description: rebuildSays, ariaLabel: REBUILD_LABEL } : { hint: 'With the AI' }),
+              onSelect: () => openRebuild(def, '', startedHere)
+            }
+          ]
+        : []),
+      ...(create
+        ? [
+            {
+              label: 'Create component…',
+              icon: <Component />,
+              hint: 'With its content',
+              onSelect: () => setState({ modal: { kind: 'create-component', ref: create } })
+            }
+          ]
+        : []),
+      ...(detachable(state, selection)
+        ? [{ label: 'Detach component', icon: <Unlink />, hint: 'Into elements', onSelect: () => void detachPlacement(selection) }]
+        : []),
       ...(dev && def.kind === 'managed' ? [{ label: 'Convert to code', icon: <Code />, onSelect: () => void convertToCode() }] : []),
-      ...(dev ? [{ label: def.kind === 'code' && def.owner === 'project' ? 'Edit code' : 'View source', icon: <FileCode2 />, onSelect: viewSource }] : []),
+      ...(dev
+        ? [
+            {
+              label: def.kind === 'code' && def.owner === 'project' ? 'Edit code' : 'View source',
+              icon: <FileCode2 />,
+              onSelect: viewSource
+            }
+          ]
+        : []),
       // Kept for every project, or sent as a file (#372).
       ...(carriesAcross(def) && (dev || def.kind !== 'code')
         ? [
-            { label: 'Save to personal library', icon: <BookmarkPlus />, hint: 'For every project', onSelect: () => void saveToLibrary(def) },
+            {
+              label: 'Save to personal library',
+              icon: <BookmarkPlus />,
+              hint: 'For every project',
+              onSelect: () => void saveToLibrary(def)
+            },
             { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportComponentFile(def) }
           ]
         : []),
@@ -370,9 +568,24 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
           ...wrapMenu(plan),
           ...clipboard,
           // With layers selected together in Layers, these act on all of them, as their shortcuts do, and say so.
-          { label: plan?.several ? `Duplicate ${groupCount(plan.group)}` : 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: asPlanned(plan, duplicateLayers) },
+          {
+            label: plan?.several ? `Duplicate ${groupCount(plan.group)}` : 'Duplicate',
+            icon: <Copy />,
+            shortcut: '⌘D',
+            onSelect: asPlanned(plan, duplicateLayers)
+          },
           // A group a lock holds (#2404) is not deleted together, so that is not offered.
-          ...(plan?.several && heldByLock(state, null, plan.group) ? [] : [{ label: plan?.several ? `Delete ${groupCount(plan.group)}` : 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: asPlanned(plan, deleteLayers) }])
+          ...(plan?.several && heldByLock(state, null, plan.group)
+            ? []
+            : [
+                {
+                  label: plan?.several ? `Delete ${groupCount(plan.group)}` : 'Delete',
+                  icon: <Trash2 />,
+                  shortcut: '⌫',
+                  danger: true,
+                  onSelect: asPlanned(plan, deleteLayers)
+                }
+              ])
         ]
   );
   // A contact form shows only the setting its service needs.
@@ -385,11 +598,27 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   const hidden = contentHiddenProps(state, def, node.props, node.variants);
   // A heading level changes the page outline, not the look: it comes after the content rather than between a
   // heading and the words under it.
-  const fields = groupFields(contentEntries(def.properties, placementOrder(def).filter((key) => !hidden.includes(key)), true));
+  const fields = groupFields(
+    contentEntries(
+      def.properties,
+      placementOrder(def).filter((key) => !hidden.includes(key)),
+      true
+    )
+  );
   // Buttons with no link are left out of the site: flag each at the field that sets its link. Hide is offered there
   // only when that field and the label belong to the same one button (not a link or label every item shares).
   const unlinked = unlinkedAt(state, owner, node.id);
-  const hideAction = (b: UnlinkedButton | undefined) => (b?.hide ? { label: 'Hide button', run: () => void applyOps([hideButtonOp(owner, node.id, b.hide!)], `Hide ${b.label ? `“${b.label}” ` : ''}button in ${subjectWords(state, here)}`) } : undefined);
+  const hideAction = (b: UnlinkedButton | undefined) =>
+    b?.hide
+      ? {
+          label: 'Hide button',
+          run: () =>
+            void applyOps(
+              [hideButtonOp(owner, node.id, b.hide!)],
+              `Hide ${b.label ? `“${b.label}” ` : ''}button in ${subjectWords(state, here)}`
+            )
+        }
+      : undefined;
   const formNotes = (key: string) => (key === 'fields' && namesFormFields(def) ? formKeyNotes(def, node.props.fields) : undefined);
   // Where this placement shows the site's business details, or their samples, which Site details changes (#1368).
   const detailShown = detailPlaces(state, { owner, node });
@@ -405,7 +634,9 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
     return (item: ListItem, i: number): ListItemNote | undefined => {
       const b = linked ? unlinked.find((x) => x.link?.prop === key && x.link.itemId === item.id) : undefined;
       const own = hideAt(b, item.id);
-      const note = form?.(item, i) ?? (b?.link?.field ? { field: b.link.field, error: unlinkedNote({ hide: own?.hide }), action: hideAction(own) } : undefined);
+      const note =
+        form?.(item, i) ??
+        (b?.link?.field ? { field: b.link.field, error: unlinkedNote({ hide: own?.hide }), action: hideAction(own) } : undefined);
       if (note) return note;
       // A row's text that shows a detail says so; a row whose words are a label of its own, its link.
       const place = details.find((d) => d.itemId === item.id && d.kind === 'text') ?? details.find((d) => d.itemId === item.id);
@@ -420,22 +651,26 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   // A field bound to data is read when the page renders, so nothing is said of a map or embed until then.
   const bound = (...keys: string[]) => keys.some((k) => isBinding(node.props[k]));
   const video = isVideoContract(def.componentId) ? videoFieldNotes(node.props, state.assets.assets) : undefined;
-  const map = isMapContract(def.componentId) && !bound('provider', 'address', 'latitude', 'longitude') ? mapFieldNotes(node.props) : undefined;
+  const map =
+    isMapContract(def.componentId) && !bound('provider', 'address', 'latitude', 'longitude') ? mapFieldNotes(node.props) : undefined;
   const embed = isEmbedContract(def.componentId) && !bound('url') ? embedFieldNotes(node.props) : undefined;
   const mediaNotes = (video ?? map ?? embed) as Record<string, FieldNote | undefined> | undefined;
   // The shared footer's menu takes the header menu's links in one step (#575).
   // Each language's own footer copies the menu of the header shown beside it (shared/shell-languages.ts).
-  const footerMenuId = owner.kind === 'shell' && owner.id === 'footer' ? shellMenus(state, 'footer').find((m) => m.node.id === node.id)?.node.id : undefined;
+  const footerMenuId =
+    owner.kind === 'shell' && owner.id === 'footer' ? shellMenus(state, 'footer').find((m) => m.node.id === node.id)?.node.id : undefined;
   // The shared header's menu chooses its order over its links: its own, or the Pages order (#749).
   // Each language's own header has a menu too (shared/shell-languages.ts), and the order applies to every one.
-  const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenus(state, 'header').find((m) => m.node.id === node.id)?.node.id : undefined;
+  const headerMenuId =
+    owner.kind === 'shell' && owner.id === 'header' ? shellMenus(state, 'header').find((m) => m.node.id === node.id)?.node.id : undefined;
   const fieldNote = (key: string) => (mediaNotes && Object.hasOwn(mediaNotes, key) ? mediaNotes[key] : undefined);
   const videoEmpty = !!video && checkVideoValue(node.props.url, state.assets.assets).status === 'empty';
   const mapEmpty = !!map && !['address', 'latitude', 'longitude'].some((k) => String(node.props[k] ?? '').trim());
   // A place pasted or typed into a map's place field (a map link, an embed snippet, “latitude, longitude”) sets the
   // fields it gives together, as one edit (#2124). A pasted link that says no place says why; null leaves the text to
   // the field.
-  const mapPlaceField = (key: string) => isMapContract(def.componentId) && (MAP_PLACE_PROPS as readonly string[]).includes(key) && !bound(key);
+  const mapPlaceField = (key: string) =>
+    isMapContract(def.componentId) && (MAP_PLACE_PROPS as readonly string[]).includes(key) && !bound(key);
   const mapPlaceProps = (key: string, text: unknown) => {
     const props = mapPlaceField(key) ? pastedMapProps(text, node.props, key as MapPlaceProp) : null;
     // A field bound to data is not the author's to set here.
@@ -456,7 +691,8 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
   // A renamed section still says what it is: the name is the author's, the kind line the component's.
-  const what = node.name && node.name !== def.name ? def.name : noun === 'component' ? 'Component' : shell ? `Shared ${owner.id}` : 'Section';
+  const what =
+    node.name && node.name !== def.name ? def.name : noun === 'component' ? 'Component' : shell ? `Shared ${owner.id}` : 'Section';
   const whole = `Whole ${noun}`;
   const goToField = (prop: string, field?: string) => revealContentField('content', prop, field);
   // A refused edit that would empty a required value is said at its field, not in a toast.
@@ -470,7 +706,9 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
         kind={`${what} · ${origin.charAt(0).toLowerCase()}${origin.slice(1)}`}
         tone={shell || owner.kind === 'template' ? 'shared' : 'local'}
         icon={shell ? owner.id === 'footer' ? <PanelBottom /> : <PanelTop /> : <Component />}
-        actions={<SelectionActions title={title} selection={selection} items={items} group={plan?.several ? groupCount(plan.group) : undefined} />}
+        actions={
+          <SelectionActions title={title} selection={selection} items={items} group={plan?.several ? groupCount(plan.group) : undefined} />
+        }
       >
         <GroupScope plan={plan} title={title} />
         <OwnerScope
@@ -480,7 +718,9 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
           aside={
             (def.kind === 'managed' || codeStyled) && (
               <span className="insp-mini-row">
-                {partIds.length > 0 && <PartsButton title={title} parts={partIds.map((p) => ({ label: def.parts[p].label, select: () => selectPart(p) }))} />}
+                {partIds.length > 0 && (
+                  <PartsButton title={title} parts={partIds.map((p) => ({ label: def.parts[p].label, select: () => selectPart(p) }))} />
+                )}
                 <Tooltip state="Go to Style">
                   <button className="insp-mini" onClick={() => openSection('style')}>
                     Style <ArrowDown aria-hidden="true" />
@@ -493,23 +733,38 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
       </Header>
       <Problems>
         {service?.problem && (
-          <Problem onGo={() => goToField(service.prop)} go={`Go to ${(def.properties[service.prop]?.label ?? 'the setting').replace(/^Form /, '')}`}>
+          <Problem
+            onGo={() => goToField(service.prop)}
+            go={`Go to ${(def.properties[service.prop]?.label ?? 'the setting').replace(/^Form /, '')}`}
+          >
             <strong>This form can’t send messages yet.</strong> {service.problem}
           </Problem>
         )}
         {video && (video.url?.error || videoEmpty) && (
           <Problem onGo={() => goToField('url')} go={videoEmpty ? 'Add a video' : 'Go to video'}>
-            <strong>Visitors see no video yet.</strong> {videoEmpty ? 'Choose a video from Assets, or paste the address of a YouTube or Vimeo video or an MP4 or WebM file.' : `The video isn’t one this ${noun} can play.`}
+            <strong>Visitors see no video yet.</strong>{' '}
+            {videoEmpty
+              ? 'Choose a video from Assets, or paste the address of a YouTube or Vimeo video or an MP4 or WebM file.'
+              : `The video isn’t one this ${noun} can play.`}
           </Problem>
         )}
         {map && (mapError || mapEmpty) && (
-          <Problem onGo={() => goToField(mapError ?? (node.props.provider === 'google' ? 'address' : 'latitude'))} go={mapEmpty ? 'Add the place' : 'Go to the setting'}>
-            <strong>Visitors see no map yet.</strong> {mapEmpty ? (node.props.provider === 'google' ? 'Enter the address of the place.' : 'Enter the latitude and longitude of the place.') : `Its settings don’t name a place this ${noun} can show.`}
+          <Problem
+            onGo={() => goToField(mapError ?? (node.props.provider === 'google' ? 'address' : 'latitude'))}
+            go={mapEmpty ? 'Add the place' : 'Go to the setting'}
+          >
+            <strong>Visitors see no map yet.</strong>{' '}
+            {mapEmpty
+              ? node.props.provider === 'google'
+                ? 'Enter the address of the place.'
+                : 'Enter the latitude and longitude of the place.'
+              : `Its settings don’t name a place this ${noun} can show.`}
           </Problem>
         )}
         {embed && (embed.url?.error || embedEmpty) && (
           <Problem onGo={() => goToField('url')} go={embedEmpty ? 'Add an address' : 'Go to address'}>
-            <strong>Visitors see nothing embedded yet.</strong> {embedEmpty ? 'Paste the address or embed code of the content.' : `The address isn’t one this ${noun} can show.`}
+            <strong>Visitors see nothing embedded yet.</strong>{' '}
+            {embedEmpty ? 'Paste the address or embed code of the content.' : `The address isn’t one this ${noun} can show.`}
           </Problem>
         )}
         {/* A button whose link this placement sets: one row each, straight to its link, a list item's row opened for it. */}
@@ -519,14 +774,22 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
             const at = b.link!;
             const where = at.itemId ? itemTitle(def, node.props[at.prop], at.prop, at.itemId) : '';
             return (
-              <Problem key={`own-${i}`} onGo={() => (at.itemId && at.field ? revealListField(at.prop, at.itemId, at.field) : goToField(at.prop, at.field))} go="Choose a link">
-                <strong>Visitors won’t see “{b.label}”{where ? ` in ${where}` : ''}.</strong> It has no link yet.
+              <Problem
+                key={`own-${i}`}
+                onGo={() => (at.itemId && at.field ? revealListField(at.prop, at.itemId, at.field) : goToField(at.prop, at.field))}
+                go="Choose a link"
+              >
+                <strong>
+                  Visitors won’t see “{b.label}”{where ? ` in ${where}` : ''}.
+                </strong>{' '}
+                It has no link yet.
               </Problem>
             );
           })}
         {fixedUnlinked.map((b, i) => (
           <Problem key={`design-${i}`} onGo={def.kind === 'managed' ? editEverywhere : undefined} go="Edit everywhere…">
-            <strong>Visitors won’t see “{b.label}”.</strong> Its link is set in the {noun}’s design: edit it everywhere and select the button to give it one.
+            <strong>Visitors won’t see “{b.label}”.</strong> Its link is set in the {noun}’s design: edit it everywhere and select the
+            button to give it one.
           </Problem>
         ))}
       </Problems>
@@ -535,130 +798,247 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
       <EntryFieldsSection state={state} owner={owner} node={node} />
       <Section title="Content" id="content" level={LEVEL} remember={fields.length > 0}>
         {/* How far Edit everywhere reaches is worked out only when the note shows: it walks every place the design is used. */}
-        {fields.length === 0 && (() => {
-          const empty = { noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked, ...placementReach(editReach(state, def)) };
-          const ways = emptyContentWays(empty);
-          return (
-            <>
-              <p className="faint insp-note">{emptyContentNote(empty)}</p>
-              {(ways.everywhere || ways.unique) && (
-                <div className="action-grid">
-                  {ways.everywhere && (
-                    <button className="btn btn-sm" onClick={editEverywhere}>
-                      <Pencil /> Edit everywhere…
-                    </button>
-                  )}
-                  {ways.unique && (
-                    <button className="btn btn-sm" onClick={makeUnique}>
-                      <Split /> Make unique…
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
-          );
-        })()}
+        {fields.length === 0 &&
+          (() => {
+            const empty = {
+              noun,
+              slots: slotRows,
+              managed: def.kind === 'managed',
+              canMakeUnique,
+              locked: designLocked,
+              ...placementReach(editReach(state, def))
+            };
+            const ways = emptyContentWays(empty);
+            return (
+              <>
+                <p className="faint insp-note">{emptyContentNote(empty)}</p>
+                {(ways.everywhere || ways.unique) && (
+                  <div className="action-grid">
+                    {ways.everywhere && (
+                      <button className="btn btn-sm" onClick={editEverywhere}>
+                        <Pencil /> Edit everywhere…
+                      </button>
+                    )}
+                    {ways.unique && (
+                      <button className="btn btn-sm" onClick={makeUnique}>
+                        <Split /> Make unique…
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         {/* A component whose own code draws its links without the attribute that counts them offers no count (#3614). */}
         <CountsLinks.Provider value={countsLinks(def)}>
-        <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
-          <FieldGroups
-            groups={fields}
-            render={({ key, schema, label }) => {
-              // An object's button is flagged at the object, whichever of its fields holds the missing link.
-              const found = schema.type === 'object' ? unlinked.find((b) => b.link?.prop === key && b.link.itemId === undefined) : unlinkedField(unlinked, key);
-              const own = hideAt(found);
-              // A property showing each entry's own value is chosen in Entry content, not typed here.
-              if ((owner.kind === 'template' || inCollectionLoop) && isBinding(node.props[key])) return <EntryBoundNote key={key} state={state} owner={owner} node={node} value={node.props[key]} label={label ?? schema.label} />;
-              // A post feed's collection, category and tag are chosen by name from the project's (see FeedQueryField).
-              if (listsEntries(def) && schema.type === 'string' && (FEED_QUERY_PICKS as readonly string[]).includes(key))
-                return (
-                  <FieldHome key={key} part={`prop:${key}`} alive={propAlive(owner, node.id, key)}>
-                    <FeedQueryField prop={key as FeedQueryPick} label={label ?? schema.label} value={node.props[key] ?? schema.default} query={entryQuery(def.properties, node.props as Record<string, unknown>)} layout={owner.kind === 'template' ? { collectionId: owner.id, nodeId: node.id, properties: def.properties } : undefined} state={state} onChange={(v) => void claim(key, {}, () => set(key, v))} />
-                  </FieldHome>
-                );
-              const field = (
-                <PropField
-                  key={key}
-                  name={key}
-                  secret={credentialProp(state.components, def.id, key)}
-                  schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
-                  label={label}
-                  tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
-                  hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : service?.turnstile && key === TURNSTILE_PROP ? turnstileHint(service.turnstile) : service?.redirect && key === 'redirect' ? redirectHint(schema.description, service.redirect) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
-                  value={node.props[key] ?? schema.default}
-                  onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
-                  onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}
-                  onList={(op) => claim(key, op.kind === 'field' ? { itemId: op.itemId, field: op.field } : {}, () => applyListOp(owner, node.id, key, op, fieldLabel(state, schema.label, here), op.kind === 'field' ? `${node.id}:${key}:${op.itemId}:${op.field}` : undefined))}
-                  read={() => readProp(owner, node.id, key)}
-                  alive={propAlive(owner, node.id, key)}
-                  itemAlive={(itemId, field) => rowAlive(owner, node.id, key, itemId, field)}
-                  onTable={(edit) => claim(key, {}, () => applyTableEdit(owner, node.id, key, edit, fieldLabel(state, schema.label, here)))}
-                  refused={refused(key)}
-                  setProps={schema.type === 'list' && schema.feed ? (patch, words) => void applyOps(Object.entries(patch).map(([prop, value]) => ({ type: 'instance.setProp' as const, owner, nodeId: node.id, prop, value })), words) : undefined}
-                  state={state}
-                  openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
-                  annotate={notes(key)}
-                  hiddenFields={key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden : undefined}
-                  itemField={key === 'fields' && takesChoiceSources(def) && (!Object.hasOwn(node.props, key) || Array.isArray(node.props[key])) ? (it, field, editor) => (field === 'options' && CHOICE_SOURCE_TYPES.includes(it.type as string) ? <FormChoiceSource state={state} owner={owner} node={node} item={it} manual={editor} readOnly={readOnly} /> : editor) : undefined}
-                  sameTab={key === 'redirect' && isFormDefinition(def)}
-                  linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
-                  error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
-                  action={hideAction(own)}
-                  place={schema.type === 'list' ? { ref: selection, list: key } : undefined}
-                  typedAt={def.kind === 'code' ? selection : undefined}
-                  pickImages={pickImagesField(def, key, schema)}
-                  fill={key === 'links' && footerMenuId === node.id ? footerCopyFill(state, node.id) : undefined}
-                  order={key === 'links' && headerMenuId === node.id ? { control: <HeaderMenuOrderSelect state={state} />, locked: followsPageOrder(state) ? FOLLOWING_MOVE_NOTE : null } : undefined}
-                />
-              );
-              // A list of its own items can show a collection's entries instead (see CollectionListControls); one that
-              // fills itself (a post feed, or a feed set by hand) has no items of its own to switch from.
-              if (schema.type === 'list' && schema.feed === undefined && !isBinding(node.props[key])) return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
-              // A project component's placement follows the component's default until it sets its own (#2831). Reset is
-              // offered only where it would be taken: not read-only, and not where Content mode refuses it.
-              const resetOp = { type: 'instance.resetProp' as const, owner, nodeId: node.id, prop: key };
-              const inherits = inheritsDefault(def, key, node.props);
-              // Content mode's check is the costly one, so it runs last, for a value the placement set.
-              const canReset = inherits && !readOnly && Object.hasOwn(node.props, key) && !contentModeRefusal(state, [resetOp]);
-              const shown = inherits ? (
-                <PropDefaultState
-                  key={key}
-                  own={Object.hasOwn(node.props, key)}
-                  label={label ?? schema.label}
-                  reset={canReset ? () => void applyOps([resetOp], `Reset ${(label ?? schema.label).toLowerCase()} of ${subjectWords(state, here)} to the default`) : undefined}
-                >
-                  {field}
-                </PropDefaultState>
-              ) : (
-                field
-              );
-              // A map link or embed snippet is longer than a coordinate field holds: it is read as it is pasted.
-              if (mapPlaceField(key))
-                return (
-                  <div
+          <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+            <FieldGroups
+              groups={fields}
+              render={({ key, schema, label }) => {
+                // An object's button is flagged at the object, whichever of its fields holds the missing link.
+                const found =
+                  schema.type === 'object'
+                    ? unlinked.find((b) => b.link?.prop === key && b.link.itemId === undefined)
+                    : unlinkedField(unlinked, key);
+                const own = hideAt(found);
+                // A property showing each entry's own value is chosen in Entry content, not typed here.
+                if ((owner.kind === 'template' || inCollectionLoop) && isBinding(node.props[key]))
+                  return (
+                    <EntryBoundNote
+                      key={key}
+                      state={state}
+                      owner={owner}
+                      node={node}
+                      value={node.props[key]}
+                      label={label ?? schema.label}
+                    />
+                  );
+                // A post feed's collection, category and tag are chosen by name from the project's (see FeedQueryField).
+                if (listsEntries(def) && schema.type === 'string' && (FEED_QUERY_PICKS as readonly string[]).includes(key))
+                  return (
+                    <FieldHome key={key} part={`prop:${key}`} alive={propAlive(owner, node.id, key)}>
+                      <FeedQueryField
+                        prop={key as FeedQueryPick}
+                        label={label ?? schema.label}
+                        value={node.props[key] ?? schema.default}
+                        query={entryQuery(def.properties, node.props as Record<string, unknown>)}
+                        layout={
+                          owner.kind === 'template' ? { collectionId: owner.id, nodeId: node.id, properties: def.properties } : undefined
+                        }
+                        state={state}
+                        onChange={(v) => void claim(key, {}, () => set(key, v))}
+                      />
+                    </FieldHome>
+                  );
+                const field = (
+                  <PropField
                     key={key}
-                    style={{ display: 'contents' }}
-                    onPasteCapture={(e) => {
-                      const input = e.target as HTMLInputElement;
-                      if (readOnly || input.readOnly) return;
-                      const text = e.clipboardData.getData('text');
-                      const props = mapPlaceProps(key, text);
-                      if (!props) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      // Text typed here and not saved yet gives way to the pasted place: put back as Escape puts it
-                      // back, so neither leaving the field nor its autosave saves it over the paste.
-                      if (!('problem' in props) && input.value !== String(node.props[key] ?? '')) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-                      void claim(key, {}, () => mapPlace(key, text, undefined, true));
-                    }}
-                  >
-                    {shown}
-                  </div>
+                    name={key}
+                    secret={credentialProp(state.components, def.id, key)}
+                    schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
+                    label={label}
+                    tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
+                    hint={
+                      hostWarning && key === 'provider' ? (
+                        <span className="field-warning">{hostWarning}</span>
+                      ) : service && key === service.prop ? (
+                        formServiceHint(
+                          service,
+                          node.props[key] ?? schema.default,
+                          readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))
+                        )
+                      ) : service?.turnstile && key === TURNSTILE_PROP ? (
+                        turnstileHint(service.turnstile)
+                      ) : service?.redirect && key === 'redirect' ? (
+                        redirectHint(schema.description, service.redirect)
+                      ) : (
+                        (fieldHint(fieldNote(key)) ??
+                        siteNameHint(
+                          state,
+                          node,
+                          key,
+                          () =>
+                            void applyOps(
+                              [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }],
+                              `Use the site name in ${subjectWords(state, here)}`
+                            )
+                        ) ??
+                        detailHint(key))
+                      )
+                    }
+                    value={node.props[key] ?? schema.default}
+                    onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
+                    onField={(field, v, edit) =>
+                      claim(key, { field }, () =>
+                        applyWith(
+                          edit,
+                          [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }],
+                          fieldLabel(state, schema.label, here),
+                          `${node.id}:${key}:${field}`
+                        )
+                      )
+                    }
+                    onList={(op) =>
+                      claim(key, op.kind === 'field' ? { itemId: op.itemId, field: op.field } : {}, () =>
+                        applyListOp(
+                          owner,
+                          node.id,
+                          key,
+                          op,
+                          fieldLabel(state, schema.label, here),
+                          op.kind === 'field' ? `${node.id}:${key}:${op.itemId}:${op.field}` : undefined
+                        )
+                      )
+                    }
+                    read={() => readProp(owner, node.id, key)}
+                    alive={propAlive(owner, node.id, key)}
+                    itemAlive={(itemId, field) => rowAlive(owner, node.id, key, itemId, field)}
+                    onTable={(edit) =>
+                      claim(key, {}, () => applyTableEdit(owner, node.id, key, edit, fieldLabel(state, schema.label, here)))
+                    }
+                    refused={refused(key)}
+                    setProps={
+                      schema.type === 'list' && schema.feed
+                        ? (patch, words) =>
+                            void applyOps(
+                              Object.entries(patch).map(([prop, value]) => ({
+                                type: 'instance.setProp' as const,
+                                owner,
+                                nodeId: node.id,
+                                prop,
+                                value
+                              })),
+                              words
+                            )
+                        : undefined
+                    }
+                    state={state}
+                    openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
+                    annotate={notes(key)}
+                    hiddenFields={key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden : undefined}
+                    itemField={
+                      key === 'fields' && takesChoiceSources(def) && (!Object.hasOwn(node.props, key) || Array.isArray(node.props[key]))
+                        ? (it, field, editor) =>
+                            field === 'options' && CHOICE_SOURCE_TYPES.includes(it.type as string) ? (
+                              <FormChoiceSource state={state} owner={owner} node={node} item={it} manual={editor} readOnly={readOnly} />
+                            ) : (
+                              editor
+                            )
+                        : undefined
+                    }
+                    sameTab={key === 'redirect' && isFormDefinition(def)}
+                    linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
+                    error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
+                    action={hideAction(own)}
+                    place={schema.type === 'list' ? { ref: selection, list: key } : undefined}
+                    typedAt={def.kind === 'code' ? selection : undefined}
+                    pickImages={pickImagesField(def, key, schema)}
+                    fill={key === 'links' && footerMenuId === node.id ? footerCopyFill(state, node.id) : undefined}
+                    order={
+                      key === 'links' && headerMenuId === node.id
+                        ? { control: <HeaderMenuOrderSelect state={state} />, locked: followsPageOrder(state) ? FOLLOWING_MOVE_NOTE : null }
+                        : undefined
+                    }
+                  />
                 );
-              return shown;
-            }}
-          />
-        </FieldHome>
+                // A list of its own items can show a collection's entries instead (see CollectionListControls); one that
+                // fills itself (a post feed, or a feed set by hand) has no items of its own to switch from.
+                if (schema.type === 'list' && schema.feed === undefined && !isBinding(node.props[key]))
+                  return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
+                // A project component's placement follows the component's default until it sets its own (#2831). Reset is
+                // offered only where it would be taken: not read-only, and not where Content mode refuses it.
+                const resetOp = { type: 'instance.resetProp' as const, owner, nodeId: node.id, prop: key };
+                const inherits = inheritsDefault(def, key, node.props);
+                // Content mode's check is the costly one, so it runs last, for a value the placement set.
+                const canReset = inherits && !readOnly && Object.hasOwn(node.props, key) && !contentModeRefusal(state, [resetOp]);
+                const shown = inherits ? (
+                  <PropDefaultState
+                    key={key}
+                    own={Object.hasOwn(node.props, key)}
+                    label={label ?? schema.label}
+                    reset={
+                      canReset
+                        ? () =>
+                            void applyOps(
+                              [resetOp],
+                              `Reset ${(label ?? schema.label).toLowerCase()} of ${subjectWords(state, here)} to the default`
+                            )
+                        : undefined
+                    }
+                  >
+                    {field}
+                  </PropDefaultState>
+                ) : (
+                  field
+                );
+                // A map link or embed snippet is longer than a coordinate field holds: it is read as it is pasted.
+                if (mapPlaceField(key))
+                  return (
+                    <div
+                      key={key}
+                      style={{ display: 'contents' }}
+                      onPasteCapture={(e) => {
+                        const input = e.target as HTMLInputElement;
+                        if (readOnly || input.readOnly) return;
+                        const text = e.clipboardData.getData('text');
+                        const props = mapPlaceProps(key, text);
+                        if (!props) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        // Text typed here and not saved yet gives way to the pasted place: put back as Escape puts it
+                        // back, so neither leaving the field nor its autosave saves it over the paste.
+                        if (!('problem' in props) && input.value !== String(node.props[key] ?? ''))
+                          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                        void claim(key, {}, () => mapPlace(key, text, undefined, true));
+                      }}
+                    >
+                      {shown}
+                    </div>
+                  );
+                return shown;
+              }}
+            />
+          </FieldHome>
         </CountsLinks.Provider>
       </Section>
       <PlacedSlotsSection state={state} owner={owner} node={node} selection={selection} onSelect={selectAndFocus} level={LEVEL} />
@@ -673,7 +1053,16 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
                   <option value="">Set by a property</option>
                 </select>
               ) : (
-                <select className="select" value={String(selectedAxes[axisId])} onChange={(e) => void applyOps([{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant: e.target.value }], `Change ${axis.label.toLowerCase()} of ${subjectWords(state, here)}`)}>
+                <select
+                  className="select"
+                  value={String(selectedAxes[axisId])}
+                  onChange={(e) =>
+                    void applyOps(
+                      [{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant: e.target.value }],
+                      `Change ${axis.label.toLowerCase()} of ${subjectWords(state, here)}`
+                    )
+                  }
+                >
                   {Object.entries(axis.options).map(([id, v]) => (
                     <option key={id} value={id}>
                       {v.label}
@@ -700,8 +1089,16 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
           )}
           <StyleControls
             styles={node.overrides?.root}
-            inherited={shownDesign(def, rootPart?.nodeId ?? def.tree!.rootIds[0], designStyles(def, rootPart?.nodeId ?? def.tree!.rootIds[0], node.variants))}
-            layers={shownLayers(def, rootPart?.nodeId ?? def.tree!.rootIds[0], designLayers(def, rootPart?.nodeId ?? def.tree!.rootIds[0], node.variants))}
+            inherited={shownDesign(
+              def,
+              rootPart?.nodeId ?? def.tree!.rootIds[0],
+              designStyles(def, rootPart?.nodeId ?? def.tree!.rootIds[0], node.variants)
+            )}
+            layers={shownLayers(
+              def,
+              rootPart?.nodeId ?? def.tree!.rootIds[0],
+              designLayers(def, rootPart?.nodeId ?? def.tree!.rootIds[0], node.variants)
+            )}
             wideColumns
             allowed={placementStyleControls(def, 'root', codeStyled) ?? undefined}
             gridChild={isGridChild(state, selection, scope)}
@@ -710,14 +1107,32 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
             image={rootImage}
             hoverPresets={presetsAt(state, owner, node, node.overrides?.root, 'root')}
             onSet={onStyle('root')}
-            onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: 'root' }, sc, states), forLabel(state, resetWords('Reset overrides', states), refTo(owner, node.id)))}
+            onReset={(sc, states) =>
+              void applyOps(
+                styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: 'root' }, sc, states),
+                forLabel(state, resetWords('Reset overrides', states), refTo(owner, node.id))
+              )
+            }
             target={`the ${def.name.toLowerCase()} itself`}
           />
         </Section>
       )}
       {codeStyled && (
         // With a Part picker, the picker names the part; the heading keeps only the count.
-        <Section title="Style" id="style" defaultOpen={false} level={LEVEL} scope={[Object.keys(def.parts).length > 1 ? '' : styledPart === 'root' ? whole : (def.parts[styledPart]?.label ?? whole), overrides ? changes(overrides) : ''].filter(Boolean).join(' · ') || undefined}>
+        <Section
+          title="Style"
+          id="style"
+          defaultOpen={false}
+          level={LEVEL}
+          scope={
+            [
+              Object.keys(def.parts).length > 1 ? '' : styledPart === 'root' ? whole : (def.parts[styledPart]?.label ?? whole),
+              overrides ? changes(overrides) : ''
+            ]
+              .filter(Boolean)
+              .join(' · ') || undefined
+          }
+        >
           {Object.keys(def.parts).length > 1 && (
             // On the style rows' rail, so the part reads as the first choice of the list rather than a form of its own.
             <div className="style-row style-part">
@@ -725,7 +1140,12 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
                 <label htmlFor={`${node.id}-style-part`}>Part</label>
               </div>
               <div className="style-control">
-                <select id={`${node.id}-style-part`} className="select sm grow" value={styledPart} onChange={(e) => setCodePart(e.target.value)}>
+                <select
+                  id={`${node.id}-style-part`}
+                  className="select sm grow"
+                  value={styledPart}
+                  onChange={(e) => setCodePart(e.target.value)}
+                >
                   {Object.entries(def.parts).map(([id, p]) => (
                     <option key={id} value={id}>
                       {id === 'root' ? `Whole ${def.name.toLowerCase()}` : p.label}
@@ -746,10 +1166,28 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}
             tokens={tokens}
-            hoverPresets={presetsAt(state, owner, node, node.overrides?.[styledPart], styledPart, undefined, styledPart === 'root' ? undefined : def.parts[styledPart]?.label)}
+            hoverPresets={presetsAt(
+              state,
+              owner,
+              node,
+              node.overrides?.[styledPart],
+              styledPart,
+              undefined,
+              styledPart === 'root' ? undefined : def.parts[styledPart]?.label
+            )}
             onSet={onCodeStyle(styledPart)}
             onPreview={previewCodeStyle(styledPart)}
-            onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: styledPart }, sc, states), forLabel(state, resetWords('Reset overrides', states), here, styledPart === 'root' ? undefined : def.parts[styledPart]?.label))}
+            onReset={(sc, states) =>
+              void applyOps(
+                styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: styledPart }, sc, states),
+                forLabel(
+                  state,
+                  resetWords('Reset overrides', states),
+                  here,
+                  styledPart === 'root' ? undefined : def.parts[styledPart]?.label
+                )
+              )
+            }
             statePart={styledPart === 'root' ? undefined : styledPart}
             target={styledPart === 'root' ? `the ${def.name.toLowerCase()} itself` : `the ${def.parts[styledPart].label.toLowerCase()}`}
           />
@@ -757,72 +1195,112 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
       )}
       {/* Only when there is something to do with the component; what it is, on demand beside the section's name. */}
       {(componentActions || imported) && (
-      <Section title="Component" id="component" defaultOpen={false} level={LEVEL} scope={shell ? undefined : `Used ${uses === 1 ? 'once' : `${uses} times`}`} actions={def.description ? <InfoTip label={def.name}>{def.description}</InfoTip> : undefined}>
-        {imported && (
-          <p className="insp-note muted" data-component-imported>
-            {imported}
-          </p>
-        )}
-        <div className="action-grid">
-          {def.kind === 'managed' && (
-            <button className="btn btn-sm" onClick={editEverywhere}>
-              <Pencil /> Edit everywhere…
-            </button>
+        <Section
+          title="Component"
+          id="component"
+          defaultOpen={false}
+          level={LEVEL}
+          scope={shell ? undefined : `Used ${uses === 1 ? 'once' : `${uses} times`}`}
+          actions={def.description ? <InfoTip label={def.name}>{def.description}</InfoTip> : undefined}
+        >
+          {imported && (
+            <p className="insp-note muted" data-component-imported>
+              {imported}
+            </p>
           )}
-          {switchAll > 1 && (
-            <Tooltip state={`Every placement switches to one copy of its code${needsDev ? '. Needs Developer mode' : ''}`}>
+          <div className="action-grid">
+            {def.kind === 'managed' && (
               <button className="btn btn-sm" onClick={editEverywhere}>
-                <Pencil /> Switch all {switchAll} to a copy…
+                <Pencil /> Edit everywhere…
               </button>
-            </Tooltip>
-          )}
-          {copyable && (
-            <Tooltip state="Then paste it to add another placement">
-              <button className="btn btn-sm" onClick={() => void copyComponent(def.id)}>
-                <ClipboardCopy /> Copy component
+            )}
+            {switchAll > 1 && (
+              <Tooltip state={`Every placement switches to one copy of its code${needsDev ? '. Needs Developer mode' : ''}`}>
+                <button className="btn btn-sm" onClick={editEverywhere}>
+                  <Pencil /> Switch all {switchAll} to a copy…
+                </button>
+              </Tooltip>
+            )}
+            {copyable && (
+              <Tooltip state="Then paste it to add another placement">
+                <button className="btn btn-sm" onClick={() => void copyComponent(def.id)}>
+                  <ClipboardCopy /> Copy component
+                </button>
+              </Tooltip>
+            )}
+            {canMakeUnique && (
+              <Tooltip
+                state={`A separate copy for this placement, so its ${def.kind === 'code' ? 'code' : 'design'} can change on its own${needsDev ? '. Needs Developer mode' : ''}`}
+              >
+                <button className="btn btn-sm" onClick={makeUnique}>
+                  <Split /> Make unique…
+                </button>
+              </Tooltip>
+            )}
+            {canDuplicate(def, dev) && !insertCopies && (
+              <Tooltip state="A new component; this placement keeps the original">
+                <button className="btn btn-sm" onClick={duplicateComponent}>
+                  <Copy /> Duplicate component…
+                </button>
+              </Tooltip>
+            )}
+            {dev && def.kind === 'managed' && (
+              <Tooltip state="An editable Svelte copy">
+                <button className="btn btn-sm" onClick={() => void convertToCode()}>
+                  <Code /> Convert to code
+                </button>
+              </Tooltip>
+            )}
+            {dev && (
+              <button className="btn btn-sm" onClick={viewSource}>
+                <FileCode2 /> {def.kind === 'code' && def.owner === 'project' ? 'Edit code' : 'View source'}
               </button>
-            </Tooltip>
-          )}
-          {canMakeUnique && (
-            <Tooltip state={`A separate copy for this placement, so its ${def.kind === 'code' ? 'code' : 'design'} can change on its own${needsDev ? '. Needs Developer mode' : ''}`}>
-              <button className="btn btn-sm" onClick={makeUnique}>
-                <Split /> Make unique…
-              </button>
-            </Tooltip>
-          )}
-          {canDuplicate(def, dev) && !insertCopies && (
-            <Tooltip state="A new component; this placement keeps the original">
-              <button className="btn btn-sm" onClick={duplicateComponent}>
-                <Copy /> Duplicate component…
-              </button>
-            </Tooltip>
-          )}
-          {dev && def.kind === 'managed' && (
-            <Tooltip state="An editable Svelte copy">
-              <button className="btn btn-sm" onClick={() => void convertToCode()}>
-                <Code /> Convert to code
-              </button>
-            </Tooltip>
-          )}
-          {dev && (
-            <button className="btn btn-sm" onClick={viewSource}>
-              <FileCode2 /> {def.kind === 'code' && def.owner === 'project' ? 'Edit code' : 'View source'}
-            </button>
-          )}
-        </div>
-      </Section>
+            )}
+          </div>
+        </Section>
       )}
-      <Section title="Advanced" id="advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(' · ') || undefined}>
+      <Section
+        title="Advanced"
+        id="advanced"
+        defaultOpen={false}
+        level={LEVEL}
+        scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(' · ') || undefined}
+      >
         <Field label="Layer name">
-          <DraftInput recover={`${owner.kind}:${owner.id}:${node.id}|name`} value={node.name ?? ''} placeholder={def.name} onCommit={(v) => void applyOps([{ type: 'node.rename', owner, nodeId: node.id, name: v }], editLabel(state, 'Rename', here, v.trim() ? `to ${v.trim()}` : undefined))} />
+          <DraftInput
+            recover={`${owner.kind}:${owner.id}:${node.id}|name`}
+            value={node.name ?? ''}
+            placeholder={def.name}
+            onCommit={(v) =>
+              void applyOps(
+                [{ type: 'node.rename', owner, nodeId: node.id, name: v }],
+                editLabel(state, 'Rename', here, v.trim() ? `to ${v.trim()}` : undefined)
+              )
+            }
+          />
         </Field>
         {(anchorCapable(state, def) || !!node.anchor) && (
-          <Field label="Anchor ID" info={`Lets links jump straight to this ${shell && noun === 'section' ? 'part of every page that shows it' : noun}, as #${node.anchor || 'pricing'}. Choose it in a link’s Section.`}>
-            <DraftInput recover={`${owner.kind}:${owner.id}:${node.id}|anchor`} value={node.anchor ?? ''} placeholder="e.g. pricing" onCommit={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'anchor', value: v.trim() }], forLabel(state, v.trim() ? 'Set anchor' : 'Clear anchor', here))} />
+          <Field
+            label="Anchor ID"
+            info={`Lets links jump straight to this ${shell && noun === 'section' ? 'part of every page that shows it' : noun}, as #${node.anchor || 'pricing'}. Choose it in a link’s Section.`}
+          >
+            <DraftInput
+              recover={`${owner.kind}:${owner.id}:${node.id}|anchor`}
+              value={node.anchor ?? ''}
+              placeholder="e.g. pricing"
+              onCommit={(v) =>
+                void applyOps(
+                  [{ type: 'node.setContent', owner, nodeId: node.id, field: 'anchor', value: v.trim() }],
+                  forLabel(state, v.trim() ? 'Set anchor' : 'Clear anchor', here)
+                )
+              }
+            />
           </Field>
         )}
         {/* One left from before the component changed shows, so it can be cleared. */}
-        {(entrance || node.appear !== undefined || node.appearFrom !== undefined || node.appearDelay !== undefined) && <EntranceField state={state} owner={owner} node={node} />}
+        {(entrance || node.appear !== undefined || node.appearFrom !== undefined || node.appearDelay !== undefined) && (
+          <EntranceField state={state} owner={owner} node={node} />
+        )}
         {webMcpOn(state.site) && isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
         {dev && (
           <p className="mono faint insp-note" style={{ userSelect: 'text' }}>

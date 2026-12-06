@@ -94,7 +94,10 @@ function watchStalls(clock: () => number): void {
 }
 
 /** Start tracing into a new file for this launch in `dir`, or `resumed` into the one it has. Returns the file. */
-export function startTrace(dir: string, { maxBytes = 2 * 1024 * 1024, now = () => new Date(), clock = () => performance.now(), resumed = false }: TraceOptions = {}): string {
+export function startTrace(
+  dir: string,
+  { maxBytes = 2 * 1024 * 1024, now = () => new Date(), clock = () => performance.now(), resumed = false }: TraceOptions = {}
+): string {
   stopTrace();
   const at = now();
   const again = resumed && launchFile !== null;

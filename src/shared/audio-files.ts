@@ -30,7 +30,8 @@ export function audioFormat(fileName: string): (AudioFormat & { ext: string }) |
 }
 
 /** Whether a MIME type is one of the audio formats. */
-export const isAudioMime = (mime: unknown): mime is AudioFormat['mime'] => typeof mime === 'string' && AUDIO_EXTENSIONS.some((ext) => AUDIO_FORMATS[ext].mime === mime);
+export const isAudioMime = (mime: unknown): mime is AudioFormat['mime'] =>
+  typeof mime === 'string' && AUDIO_EXTENSIONS.some((ext) => AUDIO_FORMATS[ext].mime === mime);
 
 /**
  * "MP3 audio", "WAV audio": what an audio file is, from its file name when that agrees with its MIME type (an .opus

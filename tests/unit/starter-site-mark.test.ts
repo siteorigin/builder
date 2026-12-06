@@ -50,17 +50,26 @@ describe('a site still as its starter made it (#3842)', () => {
     };
     expect(changed(() => undefined)).toBe(true);
     expect(changed((c) => void (Object.values(c.components)[0].name += ' (edited)'))).toBe(false);
-    expect(changed((c) => void (c.collections.extra = structuredClone(Object.values(c.collections)[0] ?? ({} as ProjectState['collections'][string]))))).toBe(false);
+    expect(
+      changed(
+        (c) => void (c.collections.extra = structuredClone(Object.values(c.collections)[0] ?? ({} as ProjectState['collections'][string])))
+      )
+    ).toBe(false);
     const about = s.site.pageOrder.find((id) => id !== home)!;
     expect(changed((c) => void (c.pages[about].title += ' us'))).toBe(false);
     // A picture the site shows, cropped in Assets: the same asset ID, so only its record says so.
     const pictured = createStarterState('business', 'Harbour Lane', true);
     const sample = Object.values(pictured.assets.assets).find((a) => a.kind === 'image')!;
     expect(isUntouchedStarterSite(pictured)).toBe(true);
-    sample.edit = { rotate: 90, source: { file: sample.file, mime: sample.mime, bytes: sample.bytes, width: 800, height: 600, hash: sample.hash } } as NonNullable<typeof sample.edit>;
+    sample.edit = {
+      rotate: 90,
+      source: { file: sample.file, mime: sample.mime, bytes: sample.bytes, width: 800, height: 600, hash: sample.hash }
+    } as NonNullable<typeof sample.edit>;
     expect(isUntouchedStarterSite(pictured)).toBe(false);
     const blank = createStarterState('blank', 'Harbour Lane', false);
-    expect(isUntouchedStarterSite(applyOperations(blank, [{ type: 'page.update', pageId: blank.site.homePageId, title: 'Start' }]).state)).toBe(false);
+    expect(
+      isUntouchedStarterSite(applyOperations(blank, [{ type: 'page.update', pageId: blank.site.homePageId, title: 'Start' }]).state)
+    ).toBe(false);
   });
 
   it('is not one once edited, saved and opened again: the mark stays as the starter made it', async () => {
@@ -84,7 +93,18 @@ describe('a site still as its starter made it (#3842)', () => {
     markStarterPictures(s);
     expect(s.manifest.starterSite?.pictures?.[sample.id]).toBe(`hash-${sample.id}`);
     expect(isUntouchedStarterSite(s)).toBe(true);
-    const relinked = applyOperations(s, [{ type: 'asset.relink', assetId: sample.id, file: 'static/uploads/mine.jpg', mime: 'image/jpeg', bytes: 10, hash: 'hash-mine', width: 800, height: 600 }]).state;
+    const relinked = applyOperations(s, [
+      {
+        type: 'asset.relink',
+        assetId: sample.id,
+        file: 'static/uploads/mine.jpg',
+        mime: 'image/jpeg',
+        bytes: 10,
+        hash: 'hash-mine',
+        width: 800,
+        height: 600
+      }
+    ]).state;
     expect(isUntouchedStarterSite(relinked)).toBe(false);
     // A picture added to the library, used nowhere yet, is not an edit of the site.
     const added = structuredClone(s);

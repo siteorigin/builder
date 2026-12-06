@@ -29,7 +29,12 @@ function listed(collections: ProjectState['collections']): LinkableEntry[] {
     .flatMap((id) => {
       const collection = collections[id];
       const titles = entryTitleCounts(collection);
-      return orderedEntries(collection).map((e) => ({ id: e.id, title: entryPickerLabel(collection, e, titles), collectionId: id, collection: collection.settings.name }));
+      return orderedEntries(collection).map((e) => ({
+        id: e.id,
+        title: entryPickerLabel(collection, e, titles),
+        collectionId: id,
+        collection: collection.settings.name
+      }));
     });
   cache.set(collections, out);
   return out;

@@ -6,8 +6,21 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { runsOnNode } from '@shared/deploy-target';
 import { ProjectSession } from '../project/session';
 import { recordName, shownDomain } from '../hosting/shown-domain';
-import { DEPLOY_BINDING_ID_RE, deployBindingsFit, readDeployBinding, readDeployBindingsToReplace, writeDeployBindings } from '../hosting/binding';
-import { grantOf, HostingDnsConflict, HostingError, type EnvTarget, type HostingDnsTokens, type HostingProviders } from '../hosting/provider';
+import {
+  DEPLOY_BINDING_ID_RE,
+  deployBindingsFit,
+  readDeployBinding,
+  readDeployBindingsToReplace,
+  writeDeployBindings
+} from '../hosting/binding';
+import {
+  grantOf,
+  HostingDnsConflict,
+  HostingError,
+  type EnvTarget,
+  type HostingDnsTokens,
+  type HostingProviders
+} from '../hosting/provider';
 import {
   type HostingPublishMode,
   HOSTING_PROVIDER_LABELS,
@@ -84,24 +97,50 @@ export class DomainSetup {
    * The open project's target for the author's own domains (#2645): bound for the way the website goes out now, as the
    * author confirmed it (`bindingId`), at a host that can attach domains to that kind of target, with its token.
    */
-  private async hostingDomainTarget(bindingId: unknown, write = false): Promise<{ s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[]; dns: HostingDnsTokens } | HostingFailure> {
+  private async hostingDomainTarget(
+    bindingId: unknown,
+    write = false
+  ): Promise<
+    | {
+        s: ProjectSession;
+        binding: HostingBinding;
+        target: EnvTarget;
+        adapter: NonNullable<HostingProviders[HostingProviderId]>;
+        token: string;
+        secrets: string[];
+        dns: HostingDnsTokens;
+      }
+    | HostingFailure
+  > {
     const s = this.context.session;
     if (!s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
-    if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId)) return { ok: false, code: 'invalid', message: 'Choose the site to publish to.' };
+    if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId))
+      return { ok: false, code: 'invalid', message: 'Choose the site to publish to.' };
     const bound = await this.hosting.hostingBinding();
     if (!bound.ok) return bound;
     const binding = bound.binding;
     if (!binding) return { ok: false, code: 'not-bound', message: 'Choose the site this project publishes to first.' };
-    if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
+    if (binding.id !== bindingId)
+      return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     // A web server of the author's own has no host to add a domain at: it is reached at their domain already.
-    if (!isCloudHostingProvider(binding.provider)) return { ok: false, code: 'unsupported-target', message: 'A web server of your own is reached at your domain already: there is no host to add it at.' };
+    if (!isCloudHostingProvider(binding.provider))
+      return {
+        ok: false,
+        code: 'unsupported-target',
+        message: 'A web server of your own is reached at your domain already: there is no host to add it at.'
+      };
     // A sign-in with scopes is asked first for what the call needs (#2637): a Worker's domains are attached and detached
     // with Workers Routes; a Pages project's DNS records are asked of it as they are found to be needed.
     const need = write && binding.kind === 'worker' ? 'worker-domains' : HostingPublishing.kindFeature(binding.kind);
     const access = await this.hosting.hostingAccess(binding.provider, { connectionId: binding.connectionId, ...(need ? { need } : {}) });
     if ('ok' in access) return access;
     const label = HOSTING_PROVIDER_LABELS[binding.provider];
-    if (!this.hosting.hostingCapabilities(binding.provider).targets[binding.kind]?.domains) return { ok: false, code: 'unsupported-target', message: `SiteOrigin Builder can’t add domains at ${label} yet. Add yours in ${label}’s own settings.` };
+    if (!this.hosting.hostingCapabilities(binding.provider).targets[binding.kind]?.domains)
+      return {
+        ok: false,
+        code: 'unsupported-target',
+        message: `SiteOrigin Builder can’t add domains at ${label} yet. Add yours in ${label}’s own settings.`
+      };
     if (this.context.session !== s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
     const secrets = [...new Set([...access.secrets, ...(await this.hosting.hostingSecretValues())])];
     // The host's other connections (#3352), for a domain whose DNS is kept in an account this one's token does not
@@ -114,7 +153,9 @@ export class DomainSetup {
       (others ??= (async () => {
         const out: string[] = [];
         const grants = this.hosting.hostingProviders[binding.provider]?.grants;
-        for (const c of (await this.hosting.hostingCredentials.list().catch(() => [])).filter((c) => c.provider === binding.provider && c.id !== binding.connectionId)) {
+        for (const c of (await this.hosting.hostingCredentials.list().catch(() => [])).filter(
+          (c) => c.provider === binding.provider && c.id !== binding.connectionId
+        )) {
           // A sign-in that does not allow DNS changes (#2637) can't make them for this one: never asked.
           if (grants && c.method === 'oauth' && grantOf(grants, c.id, c.grantedScopes ?? []).lacking('pages-dns').length) continue;
           const got = await this.hosting.hostingCredentials.access(c.id, { provider: binding.provider }).catch(() => null);
@@ -124,7 +165,15 @@ export class DomainSetup {
         }
         return out;
       })());
-    return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets, dns };
+    return {
+      s,
+      binding,
+      target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId },
+      adapter: access.adapter,
+      token: access.token,
+      secrets,
+      dns
+    };
   }
 
   /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. `www` only when asked with `true` (#3328). */
@@ -140,9 +189,18 @@ export class DomainSetup {
     const x = said as Record<string, unknown>;
     if (x.status === 'made') return { status: 'made' };
     if (x.status !== 'skipped') return undefined;
-    const reason = typeof x.reason === 'string' ? redactSecrets(x.reason, secrets).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 1200) : '';
+    const reason =
+      typeof x.reason === 'string'
+        ? redactSecrets(x.reason, secrets)
+            .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+            .trim()
+            .slice(0, 1200)
+        : '';
     // What a sign-in lacks for it (#2637), for the editor to offer to sign in again: only one that reads as one.
-    const need = x.permission && typeof x.permission === 'object' ? HostingPublishing.permissionFailure(x.permission as HostingPermissionNeed, '').permission : undefined;
+    const need =
+      x.permission && typeof x.permission === 'object'
+        ? HostingPublishing.permissionFailure(x.permission as HostingPermissionNeed, '').permission
+        : undefined;
     return { status: 'skipped', reason: reason || 'The host did not say why.', ...(need ? { permission: need } : {}) };
   }
 
@@ -152,7 +210,10 @@ export class DomainSetup {
     if (!added || typeof added !== 'object') return undefined;
     const { zone, account } = added as Record<string, unknown>;
     if (typeof zone !== 'string' || hostingDomainName(zone) !== zone || typeof account !== 'string') return undefined;
-    const who = account.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200);
+    const who = account
+      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .trim()
+      .slice(0, 200);
     const words = `Added the record in the Cloudflare DNS of ${zone}${who ? ` (${who})` : ''}.`;
     return holdsSecretValue(words, secrets) ? undefined : words;
   }
@@ -160,13 +221,15 @@ export class DomainSetup {
   /** What a host's answer about a domain says to the editor: the domain itself, or why it can't be shown. */
   private static domainShown(said: unknown, name: string, secrets: readonly string[]): HostingDomainResult {
     const domain = shownDomain(said, secrets);
-    if (!domain || domain.name !== name) return { ok: false, code: 'failed', message: `The host’s answer about ${name} could not be read. Check again in a moment.` };
+    if (!domain || domain.name !== name)
+      return { ok: false, code: 'failed', message: `The host’s answer about ${name} could not be read. Check again in a moment.` };
     return { ok: true, domain };
   }
 
   /** What a host's refusal about a domain says: its own words, without a saved secret, or that it took too long. */
   private domainFailed(e: unknown, secrets: readonly string[]): HostingFailure {
-    if (e instanceof HostingError && e.code === 'cancelled') return { ok: false, code: 'failed', message: 'The host took too long to answer. Check the domains again in a moment.' };
+    if (e instanceof HostingError && e.code === 'cancelled')
+      return { ok: false, code: 'failed', message: 'The host took too long to answer. Check the domains again in a moment.' };
     return this.hosting.hostingFailed(e, secrets);
   }
 
@@ -175,7 +238,11 @@ export class DomainSetup {
    * confirming a lost answer, say) is said to have taken too long, and the dialog is free again. `settled` runs once the
    * call itself is over, whatever was said meanwhile.
    */
-  private static async domainBounded<T>(call: (signal: AbortSignal) => Promise<T>, settled?: () => void, ms = DOMAIN_MS): Promise<T | 'late'> {
+  private static async domainBounded<T>(
+    call: (signal: AbortSignal) => Promise<T>,
+    settled?: () => void,
+    ms = DOMAIN_MS
+  ): Promise<T | 'late'> {
     const going = call(AbortSignal.timeout(ms));
     // Its end is heard here too, so an answer that comes after the dialog was told is never an unhandled rejection.
     void going.then(
@@ -199,15 +266,30 @@ export class DomainSetup {
    * over, so no publish starts and no target is chosen meanwhile; a check, of a domain the target already has, holds
    * nothing up.
    */
-  private async hostingDomainWrite<T extends { ok: boolean }>(at: { s: ProjectSession; binding: HostingBinding; secrets: string[] }, hold: boolean, write: (signal: AbortSignal, binding: HostingBinding) => Promise<T>): Promise<T | HostingFailure> {
+  private async hostingDomainWrite<T extends { ok: boolean }>(
+    at: { s: ProjectSession; binding: HostingBinding; secrets: string[] },
+    hold: boolean,
+    write: (signal: AbortSignal, binding: HostingBinding) => Promise<T>
+  ): Promise<T | HostingFailure> {
     const busy: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then try again.' };
-    const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
-    const unread: HostingFailure = { ok: false, code: 'failed', message: 'The site this project publishes to could not be checked. Try again.' };
+    const changed: HostingFailure = {
+      ok: false,
+      code: 'not-bound',
+      message: 'The site this project publishes to has changed. Check it, then try again.'
+    };
+    const unread: HostingFailure = {
+      ok: false,
+      code: 'failed',
+      message: 'The site this project publishes to could not be checked. Try again.'
+    };
     if (this.hosting.hostingRun) return busy;
     const writing = { owner: this.hosting.deployOwner(at.s) };
     // One add or removal at a time (#3327): another, from the dialog opened again meanwhile, would change the records
     // at a name the first is changing, or ask about what it is about to keep.
-    if (hold && [...this.hosting.hostingDomainWrites].some((w) => w.owner.projectId === writing.owner.projectId && w.owner.dir === writing.owner.dir))
+    if (
+      hold &&
+      [...this.hosting.hostingDomainWrites].some((w) => w.owner.projectId === writing.owner.projectId && w.owner.dir === writing.owner.dir)
+    )
       return { ok: false, code: 'busy', message: 'Another change to the website’s domains is under way. Try again once it is done.' };
     if (hold) this.hosting.hostingDomainWrites.add(writing);
     let handed = false;
@@ -217,22 +299,25 @@ export class DomainSetup {
       // The target as it is once this change holds the others off (#3327): what `write` acts on, rather than what was
       // read before, when another add or removal may still have been changing it.
       let fresh = null as HostingBinding | null;
-      const fenced = await this.context.writeFence(at.s)(async () => {
-        if (this.hosting.hostingRun) return void (refused = busy);
-        const mode: HostingPublishMode = runsOnNode(at.s.state.site) ? 'full' : 'static';
-        if (mode !== at.binding.mode) return void (refused = changed);
-        let now: HostingBinding | null;
-        try {
-          now = await readDeployBinding(at.s.dir, this.hosting.deployOwner(at.s), mode);
-        } catch {
-          return void (refused = unread);
-        }
-        if (!now || now.id !== at.binding.id || now.connectionId !== at.binding.connectionId || !sameHostingTarget(now, at.binding)) refused = changed;
-        else fresh = now;
-      }).then(
-        (ok) => ok,
-        () => 'failed' as const
-      );
+      const fenced = await this.context
+        .writeFence(at.s)(async () => {
+          if (this.hosting.hostingRun) return void (refused = busy);
+          const mode: HostingPublishMode = runsOnNode(at.s.state.site) ? 'full' : 'static';
+          if (mode !== at.binding.mode) return void (refused = changed);
+          let now: HostingBinding | null;
+          try {
+            now = await readDeployBinding(at.s.dir, this.hosting.deployOwner(at.s), mode);
+          } catch {
+            return void (refused = unread);
+          }
+          if (!now || now.id !== at.binding.id || now.connectionId !== at.binding.connectionId || !sameHostingTarget(now, at.binding))
+            refused = changed;
+          else fresh = now;
+        })
+        .then(
+          (ok) => ok,
+          () => 'failed' as const
+        );
       if (refused) return refused;
       if (this.context.session !== at.s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
       if (fenced === 'failed') return unread;
@@ -254,7 +339,11 @@ export class DomainSetup {
 
   /** The author's own domains on the target the author confirmed (`bindingId`), as its host has them now (#2645). */
   hostingDomains(bindingId: unknown): Promise<HostingDomainsResult> {
-    return timed('controller.hostingDomains', () => this.hostingDomainsNow(bindingId), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+    return timed(
+      'controller.hostingDomains',
+      () => this.hostingDomainsNow(bindingId),
+      (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) })
+    )();
   }
 
   private async hostingDomainsNow(bindingId: unknown): Promise<HostingDomainsResult> {
@@ -271,7 +360,12 @@ export class DomainSetup {
       if (!Array.isArray(listed)) return { ok: false, code: 'failed', message: 'The host’s list of domains could not be read. Try again.' };
       const domains = listed.map((d) => shownDomain(d, at.secrets)).filter((d): d is HostingDomain => !!d);
       // None of them readable: said, rather than shown as a target with no domains.
-      if (listed.length && !domains.length) return { ok: false, code: 'failed', message: 'The host’s answer about the site’s domains could not be read. Check again in a moment.' };
+      if (listed.length && !domains.length)
+        return {
+          ok: false,
+          code: 'failed',
+          message: 'The host’s answer about the site’s domains could not be read. Check again in a moment.'
+        };
       // Each once, in the order the host gave them.
       return { ok: true, domains: domains.filter((d, i) => domains.findIndex((o) => o.name === d.name) === i) };
     } catch {
@@ -284,17 +378,30 @@ export class DomainSetup {
    * it already. The host says which records it needs; the app never changes the domain's DNS or nameservers.
    */
   hostingAddDomain(request: unknown): Promise<HostingDomainResult> {
-    return timed('controller.hostingAddDomain', () => this.hostingDomainCall(request, 'add'), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+    return timed(
+      'controller.hostingAddDomain',
+      () => this.hostingDomainCall(request, 'add'),
+      (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) })
+    )();
   }
 
   /** One domain on the target the author confirmed, as its host has it now: checked again on demand (#2645). */
   hostingCheckDomain(request: unknown): Promise<HostingDomainResult> {
-    return timed('controller.hostingCheckDomain', () => this.hostingDomainCall(request, 'check'), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+    return timed(
+      'controller.hostingCheckDomain',
+      () => this.hostingDomainCall(request, 'check'),
+      (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) })
+    )();
   }
 
   private async hostingDomainCall(request: unknown, doing: 'add' | 'check'): Promise<HostingDomainResult> {
     const asked = DomainSetup.domainAsked(request);
-    if (!asked) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
+    if (!asked)
+      return {
+        ok: false,
+        code: 'invalid',
+        message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.'
+      };
     const { name } = asked;
     const replace = doing === 'add' ? DomainSetup.domainConfirmAsked(request, 'replace') : undefined;
     if (replace === null) return { ok: false, code: 'invalid', message: 'That is not a confirmation to replace DNS records.' };
@@ -302,7 +409,12 @@ export class DomainSetup {
       const at = await this.hostingDomainTarget(asked.bindingId, doing === 'add');
       if ('ok' in at) return at;
       // A saved secret typed as a domain is never sent to the host, nor said back.
-      if (holdsSecretValue(name, at.secrets)) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
+      if (holdsSecretValue(name, at.secrets))
+        return {
+          ok: false,
+          code: 'invalid',
+          message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.'
+        };
       return await this.hostingDomainWrite(at, doing === 'add', async (signal): Promise<HostingDomainResult> => {
         // When the call's time runs out (DOMAIN_MS, from about now): a redirect of its www stops short of it.
         const deadline = performance.now() + DOMAIN_MS - DOMAIN_WWW_SPARE_MS;
@@ -318,7 +430,8 @@ export class DomainSetup {
                   signal,
                   replace
                     ? async (found) => {
-                        if (found.domain !== name || this.domainConfirm(at, DomainSetup.replaceAsked(name, found)) !== replace) return false;
+                        if (found.domain !== name || this.domainConfirm(at, DomainSetup.replaceAsked(name, found)) !== replace)
+                          return false;
                         // Never replaced unless they can be kept with the target, to put back: refused before anything changes.
                         const refusal = await this.replacedDnsRefusal(at, name, found);
                         if (refusal) throw new HostingError('failed', refusal);
@@ -337,21 +450,36 @@ export class DomainSetup {
           // Where the add made the domain's record (#3352), said once with its answer.
           const added = doing === 'add' && shownNow.ok ? DomainSetup.addedShown(said, at.secrets) : undefined;
           const got = added && shownNow.ok ? { ...shownNow, added } : shownNow;
-          const replaced = doing === 'add' && got.ok && said && typeof said === 'object' ? (said as { replaced?: HostingReplacedDns }).replaced : undefined;
+          const replaced =
+            doing === 'add' && got.ok && said && typeof said === 'object'
+              ? (said as { replaced?: HostingReplacedDns }).replaced
+              : undefined;
           if (!got.ok || !replaced) return got;
           const it = replaced.records.length === 1 ? 'it' : 'them';
           // One holding a saved secret (as Cloudflare said it deleted it) is never kept, nor said.
           if (holdsSecretValue(replaced.records.map((r) => r.content).join('\n'), at.secrets))
-            return { ...got, note: `Adding ${name} replaced its DNS records in Cloudflare, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back.` };
+            return {
+              ...got,
+              note: `Adding ${name} replaced its DNS records in Cloudflare, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back.`
+            };
           // Kept with the target, so removing the domain can offer to put them back; never lost unsaid when they can't be.
           if (await this.keepReplacedDns(at, name, replaced)) return got;
           const words = dnsRecordsInWords(replaced.records.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })));
-          return { ...got, note: redactSecrets(`Adding ${name} replaced ${words}, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back. Note ${it} down if you may need ${it} again.`, at.secrets) };
+          return {
+            ...got,
+            note: redactSecrets(
+              `Adding ${name} replaced ${words}, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back. Note ${it} down if you may need ${it} again.`,
+              at.secrets
+            )
+          };
         })();
         if (!shown.ok || doing !== 'add' || !asked.www || !at.adapter.redirectWww) return shown;
         // Its www, once the domain is on, in what is left of the call's time: whatever comes of it, the domain was added
         // (#3328), and said so before the call's own deadline could take that answer away.
-        const late: HostingWwwRedirect = { status: 'skipped', reason: `www.${name} is not sent to ${name}: the host did not answer in time. Add ${name} again to try once more.` };
+        const late: HostingWwwRedirect = {
+          status: 'skipped',
+          reason: `www.${name} is not sent to ${name}: the host did not answer in time. Add ${name} again to try once more.`
+        };
         const left = deadline - performance.now();
         if (left <= 0) return { ...shown, www: late };
         const stop = new AbortController();
@@ -368,7 +496,10 @@ export class DomainSetup {
             () => this.hosting.hostingDomainWrites.delete(writing),
             () => this.hosting.hostingDomainWrites.delete(writing)
           );
-          const said = await Promise.race([ran, new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), left + DOMAIN_WWW_GRACE_MS)))]);
+          const said = await Promise.race([
+            ran,
+            new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), left + DOMAIN_WWW_GRACE_MS)))
+          ]);
           www = said === 'late' ? late : DomainSetup.wwwShown(said, at.secrets);
         } catch {
           www = late;
@@ -379,7 +510,11 @@ export class DomainSetup {
         return www ? { ...shown, www } : shown;
       });
     } catch {
-      return { ok: false, code: 'failed', message: doing === 'add' ? `${name} could not be added. Try again.` : `${name} could not be checked. Try again.` };
+      return {
+        ok: false,
+        code: 'failed',
+        message: doing === 'add' ? `${name} could not be added. Try again.` : `${name} could not be checked. Try again.`
+      };
     }
   }
 
@@ -392,7 +527,9 @@ export class DomainSetup {
 
   /** What agreeing to replace the records in `name`'s way stands for: the zone, and each record as it is, by its ID. */
   private static replaceAsked(name: string, found: HostingDnsConflict): unknown[] {
-    const records = found.records.map((r) => [r.id, r.type, r.content, r.proxied, r.ttl] as const).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    const records = found.records
+      .map((r) => [r.id, r.type, r.content, r.proxied, r.ttl] as const)
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     return ['replace', name, found.zone.id, records];
   }
 
@@ -412,11 +549,19 @@ export class DomainSetup {
    * The records in the way of `name` (#3327), as the author is asked whether to replace them: every one, with what
    * agreeing stands for. One holding a saved secret is never shown, nor kept with the target.
    */
-  private domainConflict(at: { s: ProjectSession; binding: HostingBinding; secrets: string[] }, name: string, e: HostingDnsConflict): HostingDomainResult {
+  private domainConflict(
+    at: { s: ProjectSession; binding: HostingBinding; secrets: string[] },
+    name: string,
+    e: HostingDnsConflict
+  ): HostingDomainResult {
     const records: HostingDnsRecordInWay[] = e.records.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied }));
     const n = records.length;
     if (holdsSecretValue([e.zone.name, ...records.map((r) => r.value)].join('\n'), at.secrets))
-      return { ok: false, code: 'failed', message: `${name} already has DNS records in Cloudflare that send it elsewhere. Remove ${n === 1 ? 'it' : 'them'} in Cloudflare’s DNS settings, then add the domain again.` };
+      return {
+        ok: false,
+        code: 'failed',
+        message: `${name} already has DNS records in Cloudflare that send it elsewhere. Remove ${n === 1 ? 'it' : 'them'} in Cloudflare’s DNS settings, then add the domain again.`
+      };
     return {
       ok: false,
       code: 'dns-conflict',
@@ -431,15 +576,23 @@ export class DomainSetup {
    * Why the records in `found` would not be replaced (#3327): they could not be kept with the target as it is now, to put
    * back. Null when they could be. Asked before anything changes at the host; the write that keeps them checks again.
    */
-  private async replacedDnsRefusal(at: { s: ProjectSession; binding: HostingBinding }, name: string, found: HostingDnsConflict): Promise<string | null> {
+  private async replacedDnsRefusal(
+    at: { s: ProjectSession; binding: HostingBinding },
+    name: string,
+    found: HostingDnsConflict
+  ): Promise<string | null> {
     const unkept = `The DNS records in the way of ${name} were not replaced, as SiteOrigin Builder could not keep them with this project to put back later. Try again.`;
     try {
       const owner = this.hosting.deployOwner(at.s);
       const all = await readDeployBindingsToReplace(at.s.dir, owner);
       const now = all[at.binding.mode];
       if (!now || now.id !== at.binding.id || !sameHostingTarget(now, at.binding)) return unkept;
-      const entry: HostingReplacedDns = { zoneId: found.zone.id, records: found.records.map(({ type, content, proxied, ttl }) => ({ type, content, proxied, ttl })) };
-      if (deployBindingsFit(owner, { ...all, [at.binding.mode]: { ...now, replacedDns: { ...now.replacedDns, [name]: entry } } })) return null;
+      const entry: HostingReplacedDns = {
+        zoneId: found.zone.id,
+        records: found.records.map(({ type, content, proxied, ttl }) => ({ type, content, proxied, ttl }))
+      };
+      if (deployBindingsFit(owner, { ...all, [at.binding.mode]: { ...now, replacedDns: { ...now.replacedDns, [name]: entry } } }))
+        return null;
       return `The DNS records in the way of ${name} were not replaced: this project already keeps as many replaced DNS records as it can, to put back when their domains are removed. Remove them in Cloudflare’s DNS settings, then add the domain again.`;
     } catch {
       return unkept;
@@ -451,7 +604,11 @@ export class DomainSetup {
    * written under the project's write lock, onto the target as it is now, and only while it is still that target. False
    * when they could not be.
    */
-  private async keepReplacedDns(at: { s: ProjectSession; binding: HostingBinding }, name: string, entry: HostingReplacedDns | null): Promise<boolean> {
+  private async keepReplacedDns(
+    at: { s: ProjectSession; binding: HostingBinding },
+    name: string,
+    entry: HostingReplacedDns | null
+  ): Promise<boolean> {
     let kept = false;
     try {
       await this.context.writeFence(at.s)(async () => {
@@ -463,7 +620,10 @@ export class DomainSetup {
         if (!entry && !was) return void (kept = true);
         const replacedDns = entry ? { ...rest, [name]: entry } : rest;
         const { replacedDns: _before, ...target } = now;
-        await writeDeployBindings(at.s.dir, owner, { ...all, [at.binding.mode]: Object.keys(replacedDns).length ? { ...target, replacedDns } : target });
+        await writeDeployBindings(at.s.dir, owner, {
+          ...all,
+          [at.binding.mode]: Object.keys(replacedDns).length ? { ...target, replacedDns } : target
+        });
         kept = true;
       });
     } catch {
@@ -477,7 +637,11 @@ export class DomainSetup {
    * changed. A host that does not answer soon is `unknown`, so the author is never kept waiting for the question.
    */
   hostingDomainDns(request: unknown): Promise<HostingDomainDnsResult> {
-    return timed('controller.hostingDomainDns', () => this.hostingDomainDnsNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+    return timed(
+      'controller.hostingDomainDns',
+      () => this.hostingDomainDnsNow(request),
+      (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) })
+    )();
   }
 
   private async hostingDomainDnsNow(request: unknown): Promise<HostingDomainDnsResult> {
@@ -488,9 +652,18 @@ export class DomainSetup {
       if ('ok' in at) return at;
       // What adding it replaced (#3327), which removing it can put back: kept with the target, and said as it is now.
       const kept = at.binding.replacedDns?.[asked.name] ?? null;
-      const restore = kept ? { restore: kept.records.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })), confirm: this.domainConfirm(at, ['restore', asked.name, kept]) } : {};
+      const restore = kept
+        ? {
+            restore: kept.records.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })),
+            confirm: this.domainConfirm(at, ['restore', asked.name, kept])
+          }
+        : {};
       if (!at.adapter.domainDns) return { ok: true, dns: { record: 'kept', www: 'kept' }, ...restore };
-      const dns: unknown = await DomainSetup.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal, at.dns), undefined, DOMAIN_DNS_MS).catch(() => null);
+      const dns: unknown = await DomainSetup.domainBounded(
+        (signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal, at.dns),
+        undefined,
+        DOMAIN_DNS_MS
+      ).catch(() => null);
       const said = (dns && typeof dns === 'object' ? dns : {}) as Record<string, unknown>;
       const made = (v: unknown): HostingDnsMade => (v === 'made' || v === 'kept' ? v : 'unknown');
       return { ok: true, dns: { record: made(said.record), www: made(said.www) }, ...restore };
@@ -517,7 +690,11 @@ export class DomainSetup {
 
   /** Take the domain off the target the author confirmed (#2645): one it doesn't have is already off. */
   hostingRemoveDomain(request: unknown): Promise<HostingRemoveDomainResult> {
-    return timed('controller.hostingRemoveDomain', () => this.hostingRemoveDomainNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+    return timed(
+      'controller.hostingRemoveDomain',
+      () => this.hostingRemoveDomainNow(request),
+      (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) })
+    )();
   }
 
   private async hostingRemoveDomainNow(request: unknown): Promise<HostingRemoveDomainResult> {
@@ -534,9 +711,19 @@ export class DomainSetup {
         // otherwise, since the author was asked (an add whose answer came after the question) are asked about again, so
         // they choose whether to put them back.
         const kept = binding.replacedDns?.[asked.name] ?? null;
-        if (kept && confirm !== this.domainConfirm(at, ['restore', asked.name, kept])) return { ok: false, code: 'failed', message: `The DNS records adding ${asked.name} replaced were kept since you were asked. Remove it again to choose whether to put them back.` };
+        if (kept && confirm !== this.domainConfirm(at, ['restore', asked.name, kept]))
+          return {
+            ok: false,
+            code: 'failed',
+            message: `The DNS records adding ${asked.name} replaced were kept since you were asked. Remove it again to choose whether to put them back.`
+          };
         // An answer to a question that offered them back, when none are kept now: asked again, never taken as Remove only.
-        if (!kept && (confirm !== undefined || restore)) return { ok: false, code: 'failed', message: `The DNS records adding ${asked.name} replaced are no longer kept with this project, so they can’t be put back. Remove it again to remove it only.` };
+        if (!kept && (confirm !== undefined || restore))
+          return {
+            ok: false,
+            code: 'failed',
+            message: `The DNS records adding ${asked.name} replaced are no longer kept with this project, so they can’t be put back. Remove it again to remove it only.`
+          };
         const said = await at.adapter.removeDomain!(at.token, at.target, asked.name, signal, kept && restore ? kept : undefined, at.dns);
         // Off the target: what was kept to put back is let go of, whichever the author chose, and any not put back are
         // said in `left`. A domain the target lists again is still its own, and so is what adding it replaced.

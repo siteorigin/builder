@@ -5,7 +5,18 @@
  * during the change lose nothing, and an automated launch never reaches the keys. The real stores over a stand-in for
  * the system's keys.
  */
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -91,11 +102,17 @@ const raw = () => Object.fromEntries(FILES.filter((f) => existsSync(at(f))).map(
 const allRaw = () => Object.values(raw()).join('\n');
 
 const sources = () => createSecretStore(() => at('source-secrets.json')).in('/site');
-const hosting = (renew?: Parameters<typeof createHostingCredentialStore>[1]) => createHostingCredentialStore(() => at('hosting-credentials.json'), renew);
+const hosting = (renew?: Parameters<typeof createHostingCredentialStore>[1]) =>
+  createHostingCredentialStore(() => at('hosting-credentials.json'), renew);
 const web = () => createWebServerCredentialStore(() => at('web-server-credentials.json'));
 const remote = () => createRemoteCredentialStore(() => at('remote-credentials.json'));
 // The free SiteOrigin AI tier's session (#3865): its installation secret, read and written as the session does.
-const free = () => createSiteOriginSession({ origin: 'https://ai.siteorigin.com', file: at('siteorigin-ai-session.json'), fetch: () => Promise.reject(new Error('Nothing is sent.')) });
+const free = () =>
+  createSiteOriginSession({
+    origin: 'https://ai.siteorigin.com',
+    file: at('siteorigin-ai-session.json'),
+    fetch: () => Promise.reject(new Error('Nothing is sent.'))
+  });
 const webOwner = { projectId: 'p1', dir: '/site', account: 'sftp://me@example.com:22', folder: '/www' };
 const remoteOwner = { projectId: 'p1', dir: '/site', url: 'https://github.com/me/site.git', branch: 'main' };
 
@@ -191,7 +208,8 @@ describe('turning protection on and off', () => {
     const bytes = Buffer.from([0x7b, 0xff, 0x00, 0xc3, 0x28]);
     writeFileSync(at('api-keys.json'), bytes);
     await setCredentialProtection(env.userData, true);
-    for (const f of ['source-secrets.json', 'api-keys.json']) expect(Object.keys(JSON.parse(readFileSync(at(f), 'utf8')))).toEqual(['encrypted', 'data']);
+    for (const f of ['source-secrets.json', 'api-keys.json'])
+      expect(Object.keys(JSON.parse(readFileSync(at(f), 'utf8')))).toEqual(['encrypted', 'data']);
     await expect(sources().names('p1')).rejects.toThrow(/damaged/);
     await setCredentialProtection(env.userData, false);
     expect(readFileSync(at('source-secrets.json'), 'utf8')).toBe('{"p1": {"/site": {"api": "source-tok');
@@ -202,7 +220,9 @@ describe('turning protection on and off', () => {
     useCredentialKeys(fakeKeys({ locked: true }));
     await saveAll();
     const before = raw();
-    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(/^Nothing was changed: .*didn’t give SiteOrigin Builder its key/);
+    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(
+      /^Nothing was changed: .*didn’t give SiteOrigin Builder its key/
+    );
     expect(raw()).toEqual(before);
     expect(existsSync(at(PROTECTION_MARKER))).toBe(false);
     expect(await credentialProtection(env.userData)).toEqual({ on: false, available: true, problem: null });
@@ -274,7 +294,10 @@ describe('turning protection on and off', () => {
     const encrypted = raw();
     const stat = fsp.stat;
     let looked = 0;
-    const watch = vi.spyOn(fsp, 'stat').mockImplementation(((path: string) => (path.endsWith(PROTECTION_MARKER) && ++looked > 1 ? Promise.reject(new Error('EIO')) : stat(path))) as typeof fsp.stat);
+    const watch = vi
+      .spyOn(fsp, 'stat')
+      .mockImplementation(((path: string) =>
+        path.endsWith(PROTECTION_MARKER) && ++looked > 1 ? Promise.reject(new Error('EIO')) : stat(path)) as typeof fsp.stat);
     fails.names = ['hosting-credentials.json', PROTECTION_MARKER];
     await expect(setCredentialProtection(env.userData, false).finally(() => watch.mockRestore())).rejects.toThrow(/stay as they were/);
     expect(raw()).toEqual(encrypted);
@@ -306,7 +329,11 @@ describe('turning protection on and off', () => {
     keys.locked = true;
     for (const f of FILES.filter((f) => f !== 'api-keys.json')) rmSync(at(f));
     await expect(resumeCredentialProtection(env.userData)).rejects.toThrow(/^Nothing was changed/);
-    expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: expect.stringMatching(/^Your API keys are not encrypted yet\./) });
+    expect(await credentialProtection(env.userData)).toEqual({
+      on: true,
+      available: true,
+      problem: expect.stringMatching(/^Your API keys are not encrypted yet\./)
+    });
     keys.locked = false;
     await resumeCredentialProtection(env.userData);
     expect(allRaw()).not.toContain(KEY);
@@ -355,7 +382,9 @@ describe('what an earlier launch left', () => {
 
   it('writes credentials through a temporary file that is told apart from others, and private by its name', async () => {
     const stages: string[] = [];
-    const watch = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => (stages.push(basename(String(from))), renameSync(String(from), String(to))));
+    const watch = vi
+      .spyOn(fsp, 'rename')
+      .mockImplementation(async (from, to) => (stages.push(basename(String(from))), renameSync(String(from), String(to))));
     await writeCredentialFile(at('api-keys.json'), '{}').finally(() => watch.mockRestore());
     expect(stages).toEqual([expect.stringMatching(/^\.api-keys\.json\.[0-9a-f]{12}\.tmp$/)]);
     expect(isPrivateFileName(stages[0]!)).toBe(true);
@@ -369,10 +398,24 @@ describe('saves made during a change', () => {
     const secrets = sources();
     for (const on of [true, false, true]) {
       const change = setCredentialProtection(env.userData, on);
-      expect((await Promise.all([change, setKey('openai', `sk-proj-${on}-0123456789`), setKey('local', `local-${on}`), ...Array.from({ length: 10 }, (_, i) => secrets.set('p1', `s${i}`, `value-${i}-${on}`))])).length).toBe(13);
+      expect(
+        (
+          await Promise.all([
+            change,
+            setKey('openai', `sk-proj-${on}-0123456789`),
+            setKey('local', `local-${on}`),
+            ...Array.from({ length: 10 }, (_, i) => secrets.set('p1', `s${i}`, `value-${i}-${on}`))
+          ])
+        ).length
+      ).toBe(13);
       expect((await getKey('openai'))?.key).toBe(`sk-proj-${on}-0123456789`);
       expect((await getKey('local'))?.key).toBe(`local-${on}`);
-      expect(await secrets.resolve('p1', Array.from({ length: 10 }, (_, i) => `s${i}`))).toEqual(Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`s${i}`, `value-${i}-${on}`])));
+      expect(
+        await secrets.resolve(
+          'p1',
+          Array.from({ length: 10 }, (_, i) => `s${i}`)
+        )
+      ).toEqual(Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`s${i}`, `value-${i}-${on}`])));
       expect(allRaw().includes('value-3')).toBe(!on);
       expect(await readAll()).toEqual(ALL);
     }
@@ -428,7 +471,14 @@ describe('saves made during a change', () => {
   it('holds quitting for a sign-in renewed too late, while another’s renewal holds the queue', async () => {
     const answers: Array<(r: { accessToken: string; refreshToken: string; expiresAt: number }) => void> = [];
     const store = hosting({ renew: () => new Promise((resolve) => answers.push(resolve)), now: () => 1_000_000, renewTimeoutMs: 200 });
-    const signIn = (n: string) => store.connect('cloudflare', n, { kind: 'cloudflare-oauth', accessToken: `cfat_${n}0123456789`, refreshToken: `cfrt_${n}0123456789`, expiresAt: 1_000_001, grantedScopes: ['account-settings.read', 'offline_access'] });
+    const signIn = (n: string) =>
+      store.connect('cloudflare', n, {
+        kind: 'cloudflare-oauth',
+        accessToken: `cfat_${n}0123456789`,
+        refreshToken: `cfrt_${n}0123456789`,
+        expiresAt: 1_000_001,
+        grantedScopes: ['account-settings.read', 'offline_access']
+      });
     const [a, b] = [await signIn('a'), await signIn('b')];
     expect(await store.access(a.id)).toMatchObject({ ok: false });
     const other = store.access(b.id);
@@ -472,7 +522,13 @@ describe('saves made during a change', () => {
     useCredentialKeys(fakeKeys());
     let answer!: (r: { accessToken: string; refreshToken: string; expiresAt: number }) => void;
     const store = hosting({ renew: () => new Promise((resolve) => (answer = resolve)), now: () => 1_000_000 });
-    const c = await store.connect('cloudflare', 'Me', { kind: 'cloudflare-oauth', accessToken: 'cfat_old0123456789', refreshToken: 'cfrt_old0123456789', expiresAt: 1_000_001, grantedScopes: ['account-settings.read', 'offline_access'] });
+    const c = await store.connect('cloudflare', 'Me', {
+      kind: 'cloudflare-oauth',
+      accessToken: 'cfat_old0123456789',
+      refreshToken: 'cfrt_old0123456789',
+      expiresAt: 1_000_001,
+      grantedScopes: ['account-settings.read', 'offline_access']
+    });
     const access = store.access(c.id);
     await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
     let release!: () => void;
@@ -526,12 +582,22 @@ describe('encrypted credentials that are locked', () => {
     for (const p of await providerStatuses()) if (p.id !== 'siteorigin') expect(p.keysProblem).toMatch(/locked/);
     expect((await providerStatuses()).find((p) => p.id === 'siteorigin')).toMatchObject({ configured: true });
     expect((await providerStatuses()).find((p) => p.id === 'siteorigin')).not.toHaveProperty('keysProblem');
-    expect((await providerStatuses()).filter((p) => p.id === 'openai' || p.id === 'anthropic').map((p) => p.configured)).toEqual([false, false]);
+    expect((await providerStatuses()).filter((p) => p.id === 'openai' || p.id === 'anthropic').map((p) => p.configured)).toEqual([
+      false,
+      false
+    ]);
     expect((await localEndpoint()).apiKey).toBeNull();
     expect(await credentialProtection(env.userData)).toMatchObject({ on: true, available: true, problem: expect.stringMatching(/locked/) });
     // One message names every locked file, so they are all removed in one go (#3998).
     const problem = (await credentialProtection(env.userData)).problem ?? '';
-    for (const f of ['api-keys.json', 'remote-credentials.json', 'hosting-credentials.json', 'web-server-credentials.json', 'source-secrets.json']) expect(problem).toContain(f);
+    for (const f of [
+      'api-keys.json',
+      'remote-credentials.json',
+      'hosting-credentials.json',
+      'web-server-credentials.json',
+      'source-secrets.json'
+    ])
+      expect(problem).toContain(f);
 
     keys.locked = false;
     expect(await readAll()).toEqual(ALL);
@@ -608,7 +674,11 @@ describe('the system’s keys through Electron', () => {
           log.push('ready');
           ready = true;
         },
-        commandLine: { hasSwitch: (n: string) => switches.has(n), removeSwitch: (n: string) => void switches.delete(n), appendSwitch: (n: string) => void switches.add(n) },
+        commandLine: {
+          hasSwitch: (n: string) => switches.has(n),
+          removeSwitch: (n: string) => void switches.delete(n),
+          appendSwitch: (n: string) => void switches.add(n)
+        },
         safeStorage: {
           isAsyncEncryptionAvailable: async () => {
             if (!ready) return false;

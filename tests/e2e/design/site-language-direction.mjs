@@ -43,7 +43,15 @@ win.on('pageerror', (e) => errors.push(String(e)));
 // What the preview's dev server told the canvas (a hot update, or a reload and the file that caused it), for the log.
 win.on('console', (m) => m.text().startsWith('[vite]') && console.log(`canvas: ${m.text()}`));
 if (process.env.DESIGN_CAPTURE_TRACE === '1')
-  win.on('websocket', (ws) => ws.on('framereceived', (f) => typeof f.payload === 'string' && /full-reload|"update"|siteorigin:revision/.test(f.payload) && console.log(`hmr: ${f.payload.slice(0, 300)}`)));
+  win.on('websocket', (ws) =>
+    ws.on(
+      'framereceived',
+      (f) =>
+        typeof f.payload === 'string' &&
+        /full-reload|"update"|siteorigin:revision/.test(f.payload) &&
+        console.log(`hmr: ${f.payload.slice(0, 300)}`)
+    )
+  );
 await win.setViewportSize({ width: W, height: H });
 const cdp = await win.context().newCDPSession(win);
 await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 2, mobile: false });
@@ -62,7 +70,12 @@ const setTheme = async (theme) => {
 
 /** What the canvas's document declares, whether it is the document marked last, and where its page is scrolled. */
 const declared = () =>
-  frame.locator('html').evaluate((el) => ({ lang: el.getAttribute('lang'), dir: el.getAttribute('dir'), same: window.__soCaptureMark === true, scrollY: Math.round(window.scrollY) }));
+  frame.locator('html').evaluate((el) => ({
+    lang: el.getAttribute('lang'),
+    dir: el.getAttribute('dir'),
+    same: window.__soCaptureMark === true,
+    scrollY: Math.round(window.scrollY)
+  }));
 /** Marks the canvas's document, so a later look can tell whether the change reloaded it. */
 const mark = () => frame.locator('html').evaluate(() => (window.__soCaptureMark = true));
 
@@ -96,7 +109,11 @@ async function shot(state, check, { themes = ['light'], region = 'window', want,
     canvas = r.got;
     followed = r.ok;
     const reloaded = kept && r.got && !r.got.same;
-    const problem = !r.ok ? `declares ${JSON.stringify({ lang: r.got?.lang, dir: r.got?.dir })}, not ${JSON.stringify(want)}` : reloaded ? 'was loaded again for the change' : null;
+    const problem = !r.ok
+      ? `declares ${JSON.stringify({ lang: r.got?.lang, dir: r.got?.dir })}, not ${JSON.stringify(want)}`
+      : reloaded
+        ? 'was loaded again for the change'
+        : null;
     if (problem && !LENIENT) throw new Error(`state "${state}": the canvas ${problem}; refusing to write`);
     if (problem) {
       problems.push(`${state}: the canvas ${problem}`);
@@ -110,7 +127,11 @@ async function shot(state, check, { themes = ['light'], region = 'window', want,
     if (before) await before();
     await win.mouse.move(2, 450);
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const clip = region === 'canvas' ? await canvasClip() : { x: 0, y: 0, width: W, height: H };
@@ -128,18 +149,23 @@ async function shot(state, check, { themes = ['light'], region = 'window', want,
 const scrollTo = (top) => win.evaluate(([sel, t]) => (document.querySelector(sel).scrollTop = t), [SCROLLER, top]);
 /** Scroll the dock so `sel` sits `offset` pixels below its top edge. */
 const scrollDockTo = async (sel, offset = 8) => {
-  const top = await win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, SCROLLER, offset]);
+  const top = await win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, SCROLLER, offset]
+  );
   await scrollTo(top);
   await pause(150);
 };
 /** Scroll the canvas's page: a number of pixels, or 'end'. */
 const scrollPage = async (to) => {
-  await frame.locator('html').evaluate((_, t) => window.scrollTo({ top: t === 'end' ? document.documentElement.scrollHeight : t, behavior: 'instant' }), to);
+  await frame
+    .locator('html')
+    .evaluate((_, t) => window.scrollTo({ top: t === 'end' ? document.documentElement.scrollHeight : t, behavior: 'instant' }), to);
   await pause(400);
 };
 const apply = async (operations, label) => {
@@ -154,9 +180,12 @@ const direction = (name) => win.locator(`${GROUP} [role="radio"]`, { hasText: na
 const choose = async (name) => {
   await direction(name).click();
   // Chosen once the project has taken the change.
-  await win.locator(`${GROUP} [role="radio"][aria-checked="true"]`, { hasText: name }).waitFor({ timeout: 8000 }).catch(() => {
-    throw new Error(`"${name}" did not become the chosen direction`);
-  });
+  await win
+    .locator(`${GROUP} [role="radio"][aria-checked="true"]`, { hasText: name })
+    .waitFor({ timeout: 8000 })
+    .catch(() => {
+      throw new Error(`"${name}" did not become the chosen direction`);
+    });
 };
 const language = () => win.locator(`${GROUP} .ss-lang`).first();
 const typeLanguage = async (text) => {
@@ -170,17 +199,28 @@ const width = async (name) => {
   await pause(900);
 };
 const page = async (title) => {
-  await win.locator('.pages-list [data-page]', { hasText: new RegExp(`^${title}`) }).first().click();
+  await win
+    .locator('.pages-list [data-page]', { hasText: new RegExp(`^${title}`) })
+    .first()
+    .click();
   await pause(1200);
 };
 const clearSelection = async () => {
   const box = await win.locator('.canvas-scroll').boundingBox();
   await win.mouse.click(box.x + 16, box.y + 120);
-  await win.locator('.ov-chip').waitFor({ state: 'detached', timeout: 8000 }).catch(() => undefined);
+  await win
+    .locator('.ov-chip')
+    .waitFor({ state: 'detached', timeout: 8000 })
+    .catch(() => undefined);
   await pause(250);
 };
 /** Whether the page shows the editor's text formatting toolbar. */
-const toolbarShown = () => frame.locator('html').evaluate(() => [...document.documentElement.children].some((h) => h.shadowRoot?.querySelector('[role="toolbar"][aria-label="Text formatting"]')));
+const toolbarShown = () =>
+  frame
+    .locator('html')
+    .evaluate(() =>
+      [...document.documentElement.children].some((h) => h.shadowRoot?.querySelector('[role="toolbar"][aria-label="Text formatting"]'))
+    );
 /** Replace the text of `target` in the canvas by typing, as an author does, and keep it. */
 const retype = async (target, text, rich) => {
   await target.dispatchEvent('dblclick');
@@ -196,7 +236,10 @@ const keepEdit = async (rich) => {
 };
 
 // ---- A populated business site, open in the editor, Site details open at Language and direction ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -236,7 +279,8 @@ await follows({ lang: 'en', dir: 'ltr' });
 await choose('Right to left');
 await shot('canvas-rtl-middle', '.frame-box', { region: 'canvas', want: { lang: 'en', dir: 'rtl' }, kept: true });
 const placeAfter = (await declared()).scrollY;
-if (Math.abs(placeAfter - placeBefore) > 40) problems.push(`the canvas moved from ${placeBefore}px to ${placeAfter}px down the page across two direction changes`);
+if (Math.abs(placeAfter - placeBefore) > 40)
+  problems.push(`the canvas moved from ${placeBefore}px to ${placeAfter}px down the page across two direction changes`);
 await shot('canvas-rtl-top', '.frame-box', { region: 'canvas', want: { lang: 'en', dir: 'rtl' }, before: () => scrollPage(0) });
 await shot('canvas-rtl-end', '.frame-box', { region: 'canvas', want: { lang: 'en', dir: 'rtl' }, before: () => scrollPage('end') });
 await scrollPage(0);

@@ -35,7 +35,11 @@ describe('Get started', () => {
     const h = recordOf(business).start.heading!;
     const node = business.pages[h.pageId].nodes[h.nodeId];
     const home = blank.pages[blank.site.homePageId];
-    const placed = { ...blank, components: { ...business.components, ...blank.components }, pages: { ...blank.pages, [home.id]: { ...home, rootIds: [h.nodeId], nodes: { ...home.nodes, [h.nodeId]: node } } } };
+    const placed = {
+      ...blank,
+      components: { ...business.components, ...blank.components },
+      pages: { ...blank.pages, [home.id]: { ...home, rootIds: [h.nodeId], nodes: { ...home.nodes, [h.nodeId]: node } } }
+    };
     expect(firstStepsDone(placed, record).heading).toBe(true);
   });
 
@@ -51,10 +55,14 @@ describe('Get started', () => {
     // An empty heading is where the step goes, not a heading written.
     expect(headingTarget(empty.state)).toEqual({ pageId: owner.id, nodeId: 'n_h', prop: 'text', value: '' });
     expect(firstStepsDone(empty.state, record).heading).toBe(false);
-    const written = applyOperations(empty.state, [{ type: 'node.setContent', owner, nodeId: 'n_h', field: 'text', value: 'Rooms that work' }]);
+    const written = applyOperations(empty.state, [
+      { type: 'node.setContent', owner, nodeId: 'n_h', field: 'text', value: 'Rooms that work' }
+    ]);
     expect(firstStepsDone(written.state, record).heading).toBe(true);
     // A second heading with words, after an empty one in the same section, is the one that leads.
-    const second = applyOperations(empty.state, [{ type: 'node.insert', newNodeId: 'n_h2', owner, parentId: 'n_sec', slot: 'content', primitive: 'heading', text: 'Rooms that work' }]).state;
+    const second = applyOperations(empty.state, [
+      { type: 'node.insert', newNodeId: 'n_h2', owner, parentId: 'n_sec', slot: 'content', primitive: 'heading', text: 'Rooms that work' }
+    ]).state;
     expect(firstStepsDone(second, record).heading).toBe(true);
     expect(headingTarget(second)).toMatchObject({ nodeId: 'n_h2', prop: 'text' });
   });
@@ -68,7 +76,9 @@ describe('Get started', () => {
     expect(firstStepsDone(elsewhere, record).heading).toBe(false);
     const cleared = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: h.nodeId, prop: 'heading', value: '' }]).state;
     expect(firstStepsDone(cleared, record).heading).toBe(false);
-    const written = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: h.nodeId, prop: 'heading', value: 'Rooms that work' }]).state;
+    const written = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId: h.nodeId, prop: 'heading', value: 'Rooms that work' }
+    ]).state;
     expect(firstStepsDone(written, record).heading).toBe(true);
   });
 
@@ -77,7 +87,9 @@ describe('Get started', () => {
     const record = recordOf(s);
     const h = record.start.heading!;
     const owner = { kind: 'page' as const, id: h.pageId };
-    const spaced = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: h.nodeId, prop: 'heading', value: `${h.value}  ` }]).state;
+    const spaced = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId: h.nodeId, prop: 'heading', value: `${h.value}  ` }
+    ]).state;
     expect(firstStepsDone(spaced, record).heading).toBe(false);
   });
 
@@ -93,7 +105,10 @@ describe('Get started', () => {
       { type: 'instance.setProp', owner, nodeId: grid, prop: 'heading', value: '' }
     ]).state;
     const page = written.pages[h.pageId];
-    const moved = { ...written, pages: { ...written.pages, [h.pageId]: { ...page, rootIds: [grid, ...page.rootIds.filter((id) => id !== grid)] } } };
+    const moved = {
+      ...written,
+      pages: { ...written.pages, [h.pageId]: { ...page, rootIds: [grid, ...page.rootIds.filter((id) => id !== grid)] } }
+    };
     expect(firstStepsDone(moved, record).heading).toBe(true);
     // The step still goes to the emptied heading that leads, so it can be written.
     expect(headingTarget(moved)?.nodeId).toBe(grid);
@@ -109,7 +124,9 @@ describe('Get started', () => {
     // The step now goes to the heading that leads the home page, and ticks once that one is the author's.
     const lead = headingTarget(removed)!;
     expect(lead.nodeId).not.toBe(h.nodeId);
-    const rewritten = applyOperations(removed, [{ type: 'instance.setProp', owner, nodeId: lead.nodeId, prop: 'heading', value: 'Our clients' }]).state;
+    const rewritten = applyOperations(removed, [
+      { type: 'instance.setProp', owner, nodeId: lead.nodeId, prop: 'heading', value: 'Our clients' }
+    ]).state;
     expect(firstStepsDone(rewritten, record).heading).toBe(true);
   });
 
@@ -119,7 +136,9 @@ describe('Get started', () => {
     const home = s.pages[s.site.homePageId];
     const owner = { kind: 'page' as const, id: home.id };
     // The services grid, moved to the top: its sample heading leads, and is not the author's.
-    const grid = home.rootIds.find((id) => id !== record.start.heading!.nodeId && (home.nodes[id] as { props?: Record<string, unknown> }).props?.heading)!;
+    const grid = home.rootIds.find(
+      (id) => id !== record.start.heading!.nodeId && (home.nodes[id] as { props?: Record<string, unknown> }).props?.heading
+    )!;
     const moved = { ...s, pages: { ...s.pages, [home.id]: { ...home, rootIds: [grid, ...home.rootIds.filter((id) => id !== grid)] } } };
     expect(headingTarget(moved)?.nodeId).toBe(grid);
     expect(firstStepsDone(moved, record).heading).toBe(false);
@@ -135,7 +154,15 @@ describe('Get started', () => {
     const lead = headingTarget(moved);
     expect(lead?.pageId).toBe(moved.site.homePageId);
     expect(firstStepsDone(moved, record).heading).toBe(false);
-    const written = applyOperations(moved, [{ type: 'instance.setProp', owner: { kind: 'page', id: lead!.pageId }, nodeId: lead!.nodeId, prop: 'heading', value: 'About the studio, in our words' }]).state;
+    const written = applyOperations(moved, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: lead!.pageId },
+        nodeId: lead!.nodeId,
+        prop: 'heading',
+        value: 'About the studio, in our words'
+      }
+    ]).state;
     expect(firstStepsDone(written, record).heading).toBe(true);
   });
 

@@ -10,7 +10,11 @@ import type { ComponentDefinition, InstanceNode } from './types';
 
 export const POSTS_COMPONENT_ID = 'blog.posts';
 
-export function postsHiddenProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, variants: InstanceNode['variants']): string[] {
+export function postsHiddenProps(
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  variants: InstanceNode['variants']
+): string[] {
   const axis = def?.variantAxes?.layout;
   if (!def || def.componentId !== POSTS_COMPONENT_ID || !axis) return [];
   const hidden: string[] = [];

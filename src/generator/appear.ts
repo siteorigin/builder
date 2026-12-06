@@ -1,5 +1,14 @@
 import type { AppearPreset, ComponentDefinition, MotionSpeed, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, REVEAL_EDGES, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, revealPreset, type RevealEdge } from '@shared/types';
+import {
+  APPEAR_PRESETS,
+  IMAGE_APPEAR_PRESETS,
+  REVEAL_EDGES,
+  TEXT_APPEAR_PRESETS,
+  isAppearPreset,
+  isImageAppearPreset,
+  revealPreset,
+  type RevealEdge
+} from '@shared/types';
 import { showsPart } from '@shared/page-shell';
 import { effectiveMotion } from '@catalogue/motion';
 import { hasArchivePages, hasDetailPages, siteEntries } from '@shared/collections';
@@ -77,7 +86,11 @@ function revealRules(): string {
     })
   );
   // The <picture> starts with its picture's stagger, so the photo stays covered until it does.
-  const steps = Array.from({ length: MAX_STEP }, (_, i) => `  .so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="${i + 1}"]) { animation-delay: calc(var(--so-appear-step) * ${i + 1}); }`);
+  const steps = Array.from(
+    { length: MAX_STEP },
+    (_, i) =>
+      `  .so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="${i + 1}"]) { animation-delay: calc(var(--so-appear-step) * ${i + 1}); }`
+  );
   return [...rules, ...steps].join('\n');
 }
 
@@ -813,7 +826,8 @@ export function observeAppear() {
  * props give it). Placing its placement's own entrance as it is (`data-appear={so_appear}`, as every theme section
  * does) shows one only when a placement chooses one, which the placements themselves say.
  */
-const CODE_ENTRANCE = /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s*=(?!=)(?!\s*\{?\s*["'`]none["'`]|\s*\{?\s*undefined\s*[,}])/;
+const CODE_ENTRANCE =
+  /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s*=(?!=)(?!\s*\{?\s*["'`]none["'`]|\s*\{?\s*undefined\s*[,}])/;
 
 /**
  * An element's entrance a code component's placements choose through one of its own properties, written exactly as
@@ -822,7 +836,8 @@ const CODE_ENTRANCE = /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s
  * so a site whose placements all leave it off is generated without entrances. A gate on a name the component does not
  * declare as a property is like any other entrance in its markup.
  */
-const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'])(words|lines|settle)\2\s*\?\s*(["'])\3\4\s*:\s*undefined\s*\}/g;
+const GATED_ENTRANCE =
+  /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'])(words|lines|settle)\2\s*\?\s*(["'])\3\4\s*:\s*undefined\s*\}/g;
 
 /**
  * A gated preset written as a value rather than compared with: handed on to a component the code places
@@ -876,7 +891,9 @@ export function gateOpen(def: ComponentDefinition, props: Record<string, unknown
  */
 function entranceTaker(state: ProjectState, defId: string): ComponentDefinition | undefined {
   const def = state.components[defId];
-  return def?.kind === 'code' && def.generatedFrom && Object.hasOwn(state.components, def.generatedFrom) ? state.components[def.generatedFrom] : def;
+  return def?.kind === 'code' && def.generatedFrom && Object.hasOwn(state.components, def.generatedFrom)
+    ? state.components[def.generatedFrom]
+    : def;
 }
 
 /**
@@ -1014,9 +1031,21 @@ function appearScan(state: ProjectState): true | GateRef[] {
     const reaches = (tree: NodeTree | undefined, at: { kind: 'template' | 'archive'; id: string }, shown: () => boolean): boolean =>
       shows(tree, at, shown) || (takesSiteEntrance(state, at) && shown());
     if (hasDetailPages(settings) && reaches(settings.template, { kind: 'template', id }, () => withEntries().has(id))) return true;
-    return hasArchivePages(settings) && hasArchiveLayout(settings) && reaches(settings.archiveTemplate, { kind: 'archive', id }, () => withArchives().has(id));
+    return (
+      hasArchivePages(settings) &&
+      hasArchiveLayout(settings) &&
+      reaches(settings.archiveTemplate, { kind: 'archive', id }, () => withArchives().has(id))
+    );
   });
-  if (inLayout || parts.some((part) => !onPages.includes(part) && shows(state.site.shell[part], { kind: 'shell', id: part }, () => withEntries().size > 0 || withArchives().size > 0))) return true;
+  if (
+    inLayout ||
+    parts.some(
+      (part) =>
+        !onPages.includes(part) &&
+        shows(state.site.shell[part], { kind: 'shell', id: part }, () => withEntries().size > 0 || withArchives().size > 0)
+    )
+  )
+    return true;
   return [...gates.values()];
 }
 

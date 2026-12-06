@@ -50,7 +50,9 @@ function damagedTree(seed: number, size: number): NodeTree {
 }
 
 /** Every name a row or a selection could carry in this tree: its keys, its nodes' ids and names of nodes not there. */
-const names = (tree: NodeTree) => [...new Set([...Object.keys(tree.nodes), ...Object.values(tree.nodes).map((n) => n.id), 'n_gone0', 'n_gone1', 'n_gone2', 'constructor'])];
+const names = (tree: NodeTree) => [
+  ...new Set([...Object.keys(tree.nodes), ...Object.values(tree.nodes).map((n) => n.id), 'n_gone0', 'n_gone1', 'n_gone2', 'constructor'])
+];
 
 describe('where a node sits', () => {
   it('is where findParent finds it, the same list and place, on damaged trees of every size', () => {
@@ -81,7 +83,8 @@ describe('the nodes holding a node', () => {
       const all = names(tree);
       for (const anchor of all) {
         const held = nodesHolding(tree, anchor);
-        for (const row of all) if (row !== anchor) expect(held.has(row), `seed ${seed}: ${row} holding ${anchor}`).toBe(subtreeIds(tree, row).includes(anchor));
+        for (const row of all)
+          if (row !== anchor) expect(held.has(row), `seed ${seed}: ${row} holding ${anchor}`).toBe(subtreeIds(tree, row).includes(anchor));
       }
     }
   });
@@ -112,14 +115,34 @@ describe('the nodes holding a node', () => {
 });
 
 /** How a row decided it was the selection, and held it, when each row worked it out for itself (before #971). */
-function rowStateBefore(tree: NodeTree, owner: OwnerRef, id: string, selection: ElementRef | null, slotTarget: { owner: OwnerRef; parentId: string } | null, definitionMode: unknown, isDefRoot: boolean) {
+function rowStateBefore(
+  tree: NodeTree,
+  owner: OwnerRef,
+  id: string,
+  selection: ElementRef | null,
+  slotTarget: { owner: OwnerRef; parentId: string } | null,
+  definitionMode: unknown,
+  isDefRoot: boolean
+) {
   const n = tree.nodes[id];
   const ref: ElementRef = { owner, instancePath: [], nodeId: id };
-  const defRoot = isDefRoot && !!definitionMode && !!selection && selection.owner.kind !== 'component' && selection.instancePath.length === 1 && selection.nodeId === id;
-  const own = sameRef(selection, ref) || defRoot || (owner.kind === 'component' && !!selection?.itemPath?.length && sameRef({ ...selection, itemPath: undefined }, ref));
+  const defRoot =
+    isDefRoot &&
+    !!definitionMode &&
+    !!selection &&
+    selection.owner.kind !== 'component' &&
+    selection.instancePath.length === 1 &&
+    selection.nodeId === id;
+  const own =
+    sameRef(selection, ref) ||
+    defRoot ||
+    (owner.kind === 'component' && !!selection?.itemPath?.length && sameRef({ ...selection, itemPath: undefined }, ref));
   const anchor = selection && selection.owner.id === owner.id ? (selection.instancePath[0] ?? selection.nodeId) : null;
   const slotAt = slotTarget && slotTarget.owner.kind === owner.kind && slotTarget.owner.id === owner.id ? slotTarget.parentId : null;
-  const containsSel = !!n && ((!!anchor && (anchor === id ? !!selection!.instancePath.length : subtreeIds(tree, id).includes(anchor))) || (!!slotAt && (slotAt === id || subtreeIds(tree, id).includes(slotAt))));
+  const containsSel =
+    !!n &&
+    ((!!anchor && (anchor === id ? !!selection!.instancePath.length : subtreeIds(tree, id).includes(anchor))) ||
+      (!!slotAt && (slotAt === id || subtreeIds(tree, id).includes(slotAt))));
   return { own, containsSel };
 }
 
@@ -137,7 +160,9 @@ describe('a tree a hand edit damaged further', () => {
     // As subtreeIds walks: `nodes[7]` is the node kept under "7", and "7" itself is never the number 7.
     const tree: NodeTree = { rootIds: ['outer'], nodes: { outer: el('outer', [7]), '7': el('7', ['leaf']), leaf: el('leaf', []) } };
     for (const anchor of ['leaf', '7'])
-      for (const row of ['outer', '7', 'leaf']) if (row !== anchor) expect(nodesHolding(tree, anchor).has(row), `${row} holding ${anchor}`).toBe(subtreeIds(tree, row).includes(anchor));
+      for (const row of ['outer', '7', 'leaf'])
+        if (row !== anchor)
+          expect(nodesHolding(tree, anchor).has(row), `${row} holding ${anchor}`).toBe(subtreeIds(tree, row).includes(anchor));
     expect([...nodesHolding(tree, 'leaf')].sort()).toEqual(['7', 'outer']);
     expect([...nodesHolding(tree, '7')]).toEqual([]);
     for (const id of ['outer', '7', 'leaf']) expect(parentOf(tree, id), id).toStrictEqual(findParent(tree, id));
@@ -161,7 +186,7 @@ describe('a row and the selection', () => {
       const r = numbers(seed * 7919);
       const tree = damagedTree(seed, 6 + (seed % 20));
       const all = names(tree);
-      const any = <T,>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)];
+      const any = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)];
       for (let k = 0; k < 120; k++) {
         const selection: ElementRef | null =
           r() < 0.1
@@ -182,7 +207,10 @@ describe('a row and the selection', () => {
             const before = rowStateBefore(tree, owner, id, selection, slotTarget, definitionMode, isDefRoot);
             const own = isSelectedRow(selection, definitionMode, refKey({ owner, instancePath: [], nodeId: id }), owner, id, isDefRoot);
             const containsSel = !!tree.nodes[id] && holdsSelection(tree, owner, id, selection, slotTarget);
-            expect({ own, containsSel }, `seed ${seed}: row ${owner.kind}:${owner.id} ${id} for ${JSON.stringify(selection)} / ${JSON.stringify(slotTarget)}`).toEqual(before);
+            expect(
+              { own, containsSel },
+              `seed ${seed}: row ${owner.kind}:${owner.id} ${id} for ${JSON.stringify(selection)} / ${JSON.stringify(slotTarget)}`
+            ).toEqual(before);
           }
       }
     }

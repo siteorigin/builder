@@ -41,14 +41,25 @@ function plainProject(): string {
 
 describe('trustSummary', () => {
   it('counts the pages of a project of visual pages, and finds no code of its own', async () => {
-    expect(await trustSummary(plainProject())).toEqual({ pages: 4, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 } satisfies ProjectTrustSummary);
+    expect(await trustSummary(plainProject())).toEqual({
+      pages: 4,
+      codeComponents: 0,
+      endpoints: 0,
+      converters: 0,
+      headCode: 'none',
+      packages: 0
+    } satisfies ProjectTrustSummary);
   });
 
   it('finds each kind of code a project brings', async () => {
     const dir = plainProject();
     write(dir, 'src/lib/siteorigin/custom/Booking.svelte', '<script>alert(1)</script>');
     // The definition of that same component counts it once; one with inline code of its own counts too.
-    write(dir, 'siteorigin/components/booking/component.json', json({ kind: 'code', owner: 'project', sourcePath: 'src/lib/siteorigin/custom/Booking.svelte' }));
+    write(
+      dir,
+      'siteorigin/components/booking/component.json',
+      json({ kind: 'code', owner: 'project', sourcePath: 'src/lib/siteorigin/custom/Booking.svelte' })
+    );
     write(dir, 'siteorigin/components/map/component.json', json({ kind: 'code', owner: 'project', source: '<div />' }));
     write(dir, 'src/routes/api/contact/+server.ts', 'export const POST = () => new Response()');
     write(dir, 'src/routes/feed.json/+server.js', 'export const GET = () => new Response()');
@@ -58,7 +69,16 @@ describe('trustSummary', () => {
     const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8'));
     write(dir, 'siteorigin/site.json', json({ ...site, headCode: '<!-- analytics -->\n<script src="https://example.com/a.js"></script>' }));
     const pkg = JSON.parse(STARTER_PKG);
-    write(dir, 'package.json', json({ ...pkg, dependencies: { ...pkg.dependencies, 'left-pad': '1.0.0' }, devDependencies: { ...pkg.devDependencies, sharp: '1' }, optionalDependencies: { fsevents: '2' } }));
+    write(
+      dir,
+      'package.json',
+      json({
+        ...pkg,
+        dependencies: { ...pkg.dependencies, 'left-pad': '1.0.0' },
+        devDependencies: { ...pkg.devDependencies, sharp: '1' },
+        optionalDependencies: { fsevents: '2' }
+      })
+    );
     // A folder named like a converter is none.
     mkdirSync(join(dir, 'siteorigin/sources/blog/converter.mjs'), { recursive: true });
     expect(await trustSummary(dir)).toEqual({ pages: 4, codeComponents: 2, endpoints: 2, converters: 1, headCode: 'scripts', packages: 3 });
@@ -67,13 +87,31 @@ describe('trustSummary', () => {
   it('counts no host’s build tools SiteOrigin Builder added as packages the project brings (#3823)', async () => {
     const dir = plainProject();
     const pkg = JSON.parse(STARTER_PKG);
-    write(dir, 'package.json', json({ ...pkg, devDependencies: { ...pkg.devDependencies, '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.171.0', '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.1', zod: '4.1.0' } }));
+    write(
+      dir,
+      'package.json',
+      json({
+        ...pkg,
+        devDependencies: {
+          ...pkg.devDependencies,
+          '@sveltejs/adapter-cloudflare': '9.0.1',
+          wrangler: '4.171.0',
+          '@sveltejs/adapter-vercel': '7.0.5',
+          '@sveltejs/adapter-netlify': '7.1.1',
+          zod: '4.1.0'
+        }
+      })
+    );
     expect((await trustSummary(dir)).packages).toBe(1);
   });
 
   it('tells head markup without scripts from scripts, comments aside', async () => {
     const dir = plainProject();
-    write(dir, 'siteorigin/site.json', json({ name: 'x', headCode: '<meta name="theme-color" content="#fff">\n<!-- <script>not run</script> -->' }));
+    write(
+      dir,
+      'siteorigin/site.json',
+      json({ name: 'x', headCode: '<meta name="theme-color" content="#fff">\n<!-- <script>not run</script> -->' })
+    );
     expect((await trustSummary(dir)).headCode).toBe('markup');
     write(dir, 'siteorigin/site.json', json({ name: 'x', headCode: '  ' }));
     expect((await trustSummary(dir)).headCode).toBe('none');
@@ -87,7 +125,14 @@ describe('trustSummary', () => {
     write(dir, 'package.json', '[]');
     write(dir, 'siteorigin/components/broken/component.json', '{');
     write(dir, 'src/routes/api/x/+server.js', '');
-    expect(await trustSummary(dir)).toEqual({ pages: 4, codeComponents: null, endpoints: 1, converters: 0, headCode: null, packages: null });
+    expect(await trustSummary(dir)).toEqual({
+      pages: 4,
+      codeComponents: null,
+      endpoints: 1,
+      converters: 0,
+      headCode: null,
+      packages: null
+    });
   });
 
   it('follows no link out of the project', async () => {
@@ -138,13 +183,25 @@ describe('trustSummaryText', () => {
   const plain: ProjectTrustSummary = { pages: 4, codeComponents: 0, endpoints: 0, converters: 0, headCode: 'none', packages: 0 };
 
   it('says a project of visual pages brings no code of its own', () => {
-    expect(trustSummaryText(plain)).toEqual({ pages: '4 pages.', code: [], other: [], none: 'It has no custom code components, API endpoints, source converters, head scripts or added npm packages.', partial: null });
+    expect(trustSummaryText(plain)).toEqual({
+      pages: '4 pages.',
+      code: [],
+      other: [],
+      none: 'It has no custom code components, API endpoints, source converters, head scripts or added npm packages.',
+      partial: null
+    });
     expect(trustSummaryText({ ...plain, pages: 1 }).pages).toBe('1 page.');
   });
 
   it('lists each kind of code it brings, counted', () => {
     const t = trustSummaryText({ pages: 2, codeComponents: 1, endpoints: 3, converters: 1, headCode: 'scripts', packages: 2 });
-    expect(t.code).toEqual(['1 custom code component', '3 API endpoints', '1 external source converter', 'Scripts of its own in every page’s <head>', '2 npm packages beyond the website’s own tools']);
+    expect(t.code).toEqual([
+      '1 custom code component',
+      '3 API endpoints',
+      '1 external source converter',
+      'Scripts of its own in every page’s <head>',
+      '2 npm packages beyond the website’s own tools'
+    ]);
     expect(t.none).toBeNull();
   });
 
@@ -157,7 +214,9 @@ describe('trustSummaryText', () => {
   it('never claims there is no code when part could not be read', () => {
     const t = trustSummaryText({ ...plain, pages: null, endpoints: null });
     expect(t.pages).toBeNull();
-    expect(t.none).toBe('None of these were found in the files that could be read: custom code components, API endpoints, source converters, head scripts or added npm packages.');
+    expect(t.none).toBe(
+      'None of these were found in the files that could be read: custom code components, API endpoints, source converters, head scripts or added npm packages.'
+    );
     // Any one part unread is enough to say so.
     expect(trustSummaryText({ ...plain, packages: null }).partial).not.toBeNull();
     expect(trustSummaryText({ ...plain, headCode: null }).partial).not.toBeNull();

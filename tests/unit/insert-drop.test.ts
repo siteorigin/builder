@@ -6,7 +6,24 @@ import { catalogueComponent } from '@catalogue/index';
 import { registerBeside, restorePacks, testPack } from './fixtures/packs';
 import { applyOperations } from '@pipeline/apply';
 import type { AssetRecord, InstanceNode } from '@shared/types';
-import { dropListSpecs, dropRefusal, dropTarget, incomingOrder, insertDestination, insertIndex, INSIDE_ITSELF, measuredLists, measureIds, MOVE_TOP, MOVE_UNSHOWN, moveDestination, savingProblems, slotKey, slotOfKey, type Measured } from '../../src/renderer/src/lib/insert-drop';
+import {
+  dropListSpecs,
+  dropRefusal,
+  dropTarget,
+  incomingOrder,
+  insertDestination,
+  insertIndex,
+  INSIDE_ITSELF,
+  measuredLists,
+  measureIds,
+  MOVE_TOP,
+  MOVE_UNSHOWN,
+  moveDestination,
+  savingProblems,
+  slotKey,
+  slotOfKey,
+  type Measured
+} from '../../src/renderer/src/lib/insert-drop';
 import { imageInsertOps } from '../../src/renderer/src/lib/image-drop';
 import { insertOps, nodeLabel, type InsertAt } from '@shared/insert-at';
 
@@ -144,7 +161,10 @@ describe('where an element drops (#52)', () => {
     // Over what the Content slot holds: that slot, found by its children.
     expect(dropTarget(multi, 'element', 200, 130, 10, 0)).toMatchObject({ index: 1, list: { slot: 'content' } });
     // Elsewhere in the component: no one slot, so refused.
-    expect(dropTarget(multi, 'element', 800, 300, 10, 0)).toMatchObject({ index: null, refused: 'It has more than one place for content.' });
+    expect(dropTarget(multi, 'element', 800, 300, 10, 0)).toMatchObject({
+      index: null,
+      refused: 'It has more than one place for content.'
+    });
   });
 
   it('leaves out a container that does not show at this width, and keeps its place among its siblings', () => {
@@ -242,7 +262,9 @@ describe('a new node among siblings with an Order style (#52)', () => {
     expect(dropTarget(measuredLists(dropListSpecs(p.state, p.owner), ordered), 'element', 600, 150, 10, 2)).toMatchObject({ index: null });
     // Laid out as they come, Order does nothing: the gap is.
     expect(dropTarget(measuredLists(dropListSpecs(p.state, p.owner), p.measured), 'element', 600, 150, 10, 2)).toMatchObject({ index: 1 });
-    expect(dropTarget(measuredLists(dropListSpecs(p.state, p.owner), p.measured), 'element', 600, 150, 10, null)).toMatchObject({ index: 1 });
+    expect(dropTarget(measuredLists(dropListSpecs(p.state, p.owner), p.measured), 'element', 600, 150, 10, null)).toMatchObject({
+      index: 1
+    });
   });
 
   it('puts an element dropped between sections in a Section of its own, whatever its own order', () => {
@@ -256,7 +278,18 @@ describe('a new node among siblings with an Order style (#52)', () => {
     // A theme whose block is a design built in the editor: Foundation's are code, whose root has no Order to read.
     const author = testPack('order-test');
     const tone = { label: 'Tone', default: 'default', options: { default: { label: 'Default' }, muted: { label: 'Soft background' } } };
-    const block = author.managed({ componentId: 'block.ordered', name: 'Ordered block', description: '', category: 'content', tags: [], icon: 'square', properties: {}, parts: { root: { nodeId: 'root', label: 'Block' } }, variantAxes: { tone }, build: (b) => b.el('root', 'div', {}, [b.text('value', 'p', '42')]) });
+    const block = author.managed({
+      componentId: 'block.ordered',
+      name: 'Ordered block',
+      description: '',
+      category: 'content',
+      tags: [],
+      icon: 'square',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Block' } },
+      variantAxes: { tone },
+      build: (b) => b.el('root', 'div', {}, [b.text('value', 'p', '42')])
+    });
     registerBeside(author.define([block]));
     try {
       let s = createStarterState('blank', 'Order', false);
@@ -278,7 +311,10 @@ describe('a new node among siblings with an Order style (#52)', () => {
       (def.tree!.nodes[def.tree!.rootIds[0]] as { styles?: Record<string, Record<string, unknown>> }).styles = { base: { order: 3 } };
       expect(incomingOrder(s, { componentId: 'block.ordered' })).toBe(3);
       // A tone it is inserted with can order its root too.
-      def.variantAxes!.tone.options.muted.styles = { ...def.variantAxes!.tone.options.muted.styles, [def.tree!.rootIds[0]]: { base: { order: 5 } } };
+      def.variantAxes!.tone.options.muted.styles = {
+        ...def.variantAxes!.tone.options.muted.styles,
+        [def.tree!.rootIds[0]]: { base: { order: 5 } }
+      };
       expect(incomingOrder(s, { componentId: 'block.ordered', variants: { tone: 'muted' } })).toBe(5);
       expect(incomingOrder(s, { componentId: 'no.such' })).toBe(0);
     } finally {
@@ -304,7 +340,13 @@ describe('a new node among siblings with an Order style (#52)', () => {
     expect(incomingOrder(out.state, { primitive: 'paragraph' })).toBe(0);
     // A variant option it is inserted with can order its root too.
     root.styles = {};
-    def.variantAxes = { look: { label: 'Look', default: 'plain', options: { plain: { label: 'Plain' }, last: { label: 'Last', styles: { [def.tree!.rootIds[0]]: { base: { order: 3 } } } } } } };
+    def.variantAxes = {
+      look: {
+        label: 'Look',
+        default: 'plain',
+        options: { plain: { label: 'Plain' }, last: { label: 'Last', styles: { [def.tree!.rootIds[0]]: { base: { order: 3 } } } } }
+      }
+    };
     expect(incomingOrder(out.state, { definitionId: defId })).toBe(0);
     expect(incomingOrder(out.state, { definitionId: defId, variants: { look: 'last' } })).toBe(3);
     // The variant's Order wins over the design's at every size it sets, so it is one Order throughout.
@@ -328,7 +370,9 @@ describe('what the project would refuse (#52)', () => {
     (p.state.pages[p.owner.id].nodes[p.grid] as ElementNode).link = { type: 'url', target: 'https://example.com/artists' };
     const linked = () => savingProblems(p.state);
     expect(linked()).toEqual([]);
-    expect(dropRefusal(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.grid, primitive: 'button' }], linked)).toMatch(/inside a card that links somewhere/);
+    expect(dropRefusal(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.grid, primitive: 'button' }], linked)).toMatch(
+      /inside a card that links somewhere/
+    );
     expect(dropRefusal(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.grid, primitive: 'paragraph' }], linked)).toBeNull();
   });
 });
@@ -361,7 +405,10 @@ describe('an Assets image dropped between content (#506)', () => {
     /** Where a drop at (x, y) goes, and the page once the image is there. */
     const drop = (x: number, y: number) => {
       const aim = dest.aim(lists, x, y, 1)!;
-      return { aim, after: aim.at ? applyOperations(out.state, imageInsertOps(aim.at, photo.id, 'n_portrait')).state.pages[p.owner.id] : null };
+      return {
+        aim,
+        after: aim.at ? applyOperations(out.state, imageInsertOps(aim.at, photo.id, 'n_portrait')).state.pages[p.owner.id] : null
+      };
     };
     return { ...p, state: out.state, stack, dest, lists, drop };
   }
@@ -370,7 +417,11 @@ describe('an Assets image dropped between content (#506)', () => {
   it('between two sections: in a Section of its own, shown by a line between them', () => {
     const p = withPortrait();
     const { aim, after } = p.drop(500, 396);
-    expect(aim).toMatchObject({ at: { owner: p.owner, parentId: null, index: 1 }, refused: null, where: { lead: 'in a new section after' } });
+    expect(aim).toMatchObject({
+      at: { owner: p.owner, parentId: null, index: 1 },
+      refused: null,
+      where: { lead: 'in a new section after' }
+    });
     expect(aim.line).toEqual(dropTarget(p.lists, 'element', 500, 396, 10, 0)!.line);
     expect(aim.line!.width).toBeGreaterThan(aim.line!.height);
     expect(aim.line).toMatchObject({ y: 399 });
@@ -401,19 +452,39 @@ describe('an Assets image dropped between content (#506)', () => {
   it('inside an empty column, shown by the column’s outline alone, drawn at least 4 screen pixels tall', () => {
     const p = withPortrait();
     const { aim, after } = p.drop(300, 320);
-    expect(aim).toMatchObject({ at: { parentId: p.stack, index: 0 }, line: null, outline: box(100, 280, 400, 80), where: { lead: 'inside' } });
+    expect(aim).toMatchObject({
+      at: { parentId: p.stack, index: 0 },
+      line: null,
+      outline: box(100, 280, 400, 80),
+      where: { lead: 'inside' }
+    });
     expect((after!.nodes[p.stack] as ElementNode).children).toEqual(['n_portrait']);
     // A column with nothing in it yet measures as a line: still the column, outlined 4px tall around it at half scale.
     const flat = p.dest.lists(new Map(p.measured).set(p.stack, box(100, 300, 400, 0)));
-    expect(p.dest.aim(flat, 300, 300, 0.5)).toMatchObject({ at: { parentId: p.stack, index: 0 }, line: null, outline: { x: 100, y: 296, width: 400, height: 8 } });
+    expect(p.dest.aim(flat, 300, 300, 0.5)).toMatchObject({
+      at: { parentId: p.stack, index: 0 },
+      line: null,
+      outline: { x: 100, y: 296, width: 400, height: 8 }
+    });
   });
 
   it('says to use Place on page where a drop can’t reach, not to click a tile', () => {
     const p = withPortrait();
     const many = new Map(p.measured).set(p.a, { ...box(100, 50, 390, 200), many: true });
-    const assets = insertDestination(p.state, p.owner, 'element', 0, (at) => imageInsertOps(at, photo.id, 'n_portrait'), 'use Place on page');
-    expect(assets.aim(assets.lists(many), 600, 150, 1)!.refused).toBe('This content shows more than once on the page. Select a place inside it and use Place on page instead.');
-    expect(p.dest.aim(p.dest.lists(many), 600, 150, 1)!.refused).toBe('This content shows more than once on the page. Select a place inside it and click the tile instead.');
+    const assets = insertDestination(
+      p.state,
+      p.owner,
+      'element',
+      0,
+      (at) => imageInsertOps(at, photo.id, 'n_portrait'),
+      'use Place on page'
+    );
+    expect(assets.aim(assets.lists(many), 600, 150, 1)!.refused).toBe(
+      'This content shows more than once on the page. Select a place inside it and use Place on page instead.'
+    );
+    expect(p.dest.aim(p.dest.lists(many), 600, 150, 1)!.refused).toBe(
+      'This content shows more than once on the page. Select a place inside it and click the tile instead.'
+    );
   });
 
   it('shows no line where an Image can’t go, and has no place to drop it', () => {
@@ -496,7 +567,12 @@ describe('the slots of a component that shows several (#652)', () => {
     const specs = dropListSpecs(p.state, p.owner);
     expect(specs).toContainEqual({ parentId: p.split, slot: 'main', childIds: [], byPlaceholder: true, depth: 1.5 });
     expect(specs).toContainEqual({ parentId: p.split, slot: 'sidebar', childIds: [], byPlaceholder: true, depth: 1.5 });
-    expect(specs).toContainEqual({ parentId: p.split, childIds: [], refused: 'It has more than one place for content. Drop it onto one of them, or select one and click the tile.', depth: 1 });
+    expect(specs).toContainEqual({
+      parentId: p.split,
+      childIds: [],
+      refused: 'It has more than one place for content. Drop it onto one of them, or select one and click the tile.',
+      depth: 1
+    });
     // Each placeholder is measured by its slot key, beside the node IDs.
     expect(measureIds(specs)).toEqual(expect.arrayContaining([p.split, slotKey(p.split, 'main'), slotKey(p.split, 'sidebar')]));
     expect(slotOfKey(slotKey(p.split, 'sidebar'))).toEqual({ parentId: p.split, slot: 'sidebar' });
@@ -506,13 +582,24 @@ describe('the slots of a component that shows several (#652)', () => {
   it('take a drop on their placeholder, edge to edge, and refuse one beside them in the component', () => {
     const p = withSplit();
     const lists = measuredLists(dropListSpecs(p.state, p.owner), p.measured);
-    expect(dropTarget(lists, 'element', 300, 486, 10, 0)).toMatchObject({ index: 0, line: null, list: { parentId: p.split, slot: 'main' } });
-    expect(dropTarget(lists, 'element', 700, 486, 10, 0)).toMatchObject({ index: 0, line: null, list: { parentId: p.split, slot: 'sidebar' } });
+    expect(dropTarget(lists, 'element', 300, 486, 10, 0)).toMatchObject({
+      index: 0,
+      line: null,
+      list: { parentId: p.split, slot: 'main' }
+    });
+    expect(dropTarget(lists, 'element', 700, 486, 10, 0)).toMatchObject({
+      index: 0,
+      line: null,
+      list: { parentId: p.split, slot: 'sidebar' }
+    });
     // Right at a placeholder's edge: still that slot, not beside it.
     expect(dropTarget(lists, 'element', 700, 451, 10, 0)!.list).toMatchObject({ slot: 'sidebar' });
     expect(dropTarget(lists, 'element', 510, 486, 10, 0)!.list).toMatchObject({ slot: 'sidebar' });
     // Below both placeholders, in the component: no one slot.
-    expect(dropTarget(lists, 'element', 500, 570, 10, 0)).toMatchObject({ index: null, refused: expect.stringMatching(/more than one place/) });
+    expect(dropTarget(lists, 'element', 500, 570, 10, 0)).toMatchObject({
+      index: null,
+      refused: expect.stringMatching(/more than one place/)
+    });
   });
 
   it('measure at least 72px tall however collapsed their column is, and two collapsed in one place are laid out apart', () => {
@@ -520,11 +607,15 @@ describe('the slots of a component that shows several (#652)', () => {
     const specs = dropListSpecs(p.state, p.owner);
     const slotBox = (m: Map<string, Measured | null>, slot: string) => measuredLists(specs, m).find((l) => l.slot === slot)!.box;
     // A column with no height: the surface is 72px tall from where it starts.
-    expect(slotBox(new Map(p.measured).set(slotKey(p.split, 'sidebar'), box(510, 450, 390, 0)), 'sidebar')).toEqual(rect(510, 450, 390, 72));
+    expect(slotBox(new Map(p.measured).set(slotKey(p.split, 'sidebar'), box(510, 450, 390, 0)), 'sidebar')).toEqual(
+      rect(510, 450, 390, 72)
+    );
     // Its width is the placeholder's own: a wider surface would reach into the next column.
     expect(slotBox(new Map(p.measured).set(slotKey(p.split, 'sidebar'), box(700, 450, 30, 72)), 'sidebar')).toEqual(rect(700, 450, 30, 72));
     // Both columns collapsed onto one line: Sidebar goes below Main, and a drop finds each.
-    const flat = new Map(p.measured).set(slotKey(p.split, 'main'), box(100, 450, 800, 0)).set(slotKey(p.split, 'sidebar'), box(100, 450, 800, 0));
+    const flat = new Map(p.measured)
+      .set(slotKey(p.split, 'main'), box(100, 450, 800, 0))
+      .set(slotKey(p.split, 'sidebar'), box(100, 450, 800, 0));
     const lists = measuredLists(specs, flat);
     expect(lists.find((l) => l.slot === 'main')!.box).toEqual(rect(100, 450, 800, 72));
     expect(lists.find((l) => l.slot === 'sidebar')!.box).toEqual(rect(100, 522, 800, 72));
@@ -541,16 +632,25 @@ describe('the slots of a component that shows several (#652)', () => {
     expect(dropTarget(many, 'element', 700, 486, 10, 0)).toMatchObject({ index: null, refused: expect.stringMatching(/more than once/) });
     // Nor is one shown more than once drawn as a place to drop.
     const para = insertDestination(p.state, p.owner, 'element', 0, (at) => insertOps(at, { primitive: 'paragraph' }, 'element'));
-    expect(para.surfaces(para.lists(new Map(p.measured).set(slotKey(p.split, 'sidebar'), { ...box(510, 450, 390, 72), many: true }))).map((s) => s.label)).toEqual(['Main']);
+    expect(
+      para
+        .surfaces(para.lists(new Map(p.measured).set(slotKey(p.split, 'sidebar'), { ...box(510, 450, 390, 72), many: true })))
+        .map((s) => s.label)
+    ).toEqual(['Main']);
   });
 
   it('give way where a surface is bigger than its placeholder to what the page shows beside it, never to what holds it', () => {
     const p = withSplit();
     // A Stack after the Split in the section, and a Sidebar placeholder only 30px tall: its surface reaches the Stack.
-    const after = applyOperations(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'stack' }]);
+    const after = applyOperations(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'stack' }
+    ]);
     const stack = after.results[0].nodeId as string;
     const specs = dropListSpecs(after.state, p.owner);
-    const short = new Map(p.measured).set(p.split, box(100, 450, 800, 30)).set(slotKey(p.split, 'sidebar'), box(510, 450, 390, 30)).set(stack, box(100, 500, 800, 60));
+    const short = new Map(p.measured)
+      .set(p.split, box(100, 450, 800, 30))
+      .set(slotKey(p.split, 'sidebar'), box(510, 450, 390, 30))
+      .set(stack, box(100, 500, 800, 60));
     const lists = measuredLists(specs, short);
     expect(lists.find((l) => l.slot === 'sidebar')!.box).toEqual(rect(510, 450, 390, 72));
     // Over the Stack, the Stack; on the placeholder, Sidebar; below it where only the section shows, Sidebar's surface.
@@ -561,7 +661,9 @@ describe('the slots of a component that shows several (#652)', () => {
 
   it('count a placeholder by what its component shows of it, and never reach sideways out of the component', () => {
     const p = withSplit();
-    const inStack = applyOperations(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'stack' }]);
+    const inStack = applyOperations(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'stack' }
+    ]);
     const stack = inStack.results[0].nodeId as string;
     const moved = applyOperations(inStack.state, [{ type: 'node.move', owner: p.owner, nodeId: p.split, parentId: stack, index: 0 }]).state;
     const specs = dropListSpecs(moved, p.owner);
@@ -577,7 +679,10 @@ describe('the slots of a component that shows several (#652)', () => {
     const tall = new Map(clipped).set(stack, box(100, 450, 400, 60)).set(p.split, box(100, 450, 400, 24));
     expect(dropTarget(measuredLists(specs, tall), 'element', 300, 490, 10, 0)!.list).toMatchObject({ parentId: stack });
     // A Split 20px wide whose Main placeholder spills 16px to its right: the spill is not Main's.
-    const narrow = new Map(p.measured).set(p.split, box(100, 450, 20, 150)).set(slotKey(p.split, 'main'), box(100, 450, 36, 72)).set(slotKey(p.split, 'sidebar'), box(100, 522, 20, 72));
+    const narrow = new Map(p.measured)
+      .set(p.split, box(100, 450, 20, 150))
+      .set(slotKey(p.split, 'main'), box(100, 450, 36, 72))
+      .set(slotKey(p.split, 'sidebar'), box(100, 522, 20, 72));
     const lists = measuredLists(dropListSpecs(p.state, p.owner), narrow);
     expect(lists.find((l) => l.slot === 'main')!.box).toEqual(rect(100, 450, 20, 72));
     expect(dropTarget(lists, 'element', 130, 480, 10, 0)!.list).not.toMatchObject({ slot: 'main' });
@@ -585,10 +690,15 @@ describe('the slots of a component that shows several (#652)', () => {
 
   it('lay out apart only the placeholders of one component', () => {
     const p = withSplit();
-    const two = applyOperations(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', definitionId: p.definitionId }]);
+    const two = applyOperations(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', definitionId: p.definitionId }
+    ]);
     const other = two.results[0].nodeId as string;
     // A second Split whose placeholders sit where the first one's surfaces reach: each stays where its page shows it.
-    const measured = new Map(p.measured).set(other, box(100, 480, 800, 150)).set(slotKey(other, 'main'), box(100, 480, 390, 72)).set(slotKey(other, 'sidebar'), box(510, 480, 390, 72));
+    const measured = new Map(p.measured)
+      .set(other, box(100, 480, 800, 150))
+      .set(slotKey(other, 'main'), box(100, 480, 390, 72))
+      .set(slotKey(other, 'sidebar'), box(510, 480, 390, 72));
     const lists = measuredLists(dropListSpecs(two.state, p.owner), measured);
     expect(lists.find((l) => l.parentId === other && l.slot === 'main')!.box).toEqual(rect(100, 480, 390, 72));
   });
@@ -596,14 +706,19 @@ describe('the slots of a component that shows several (#652)', () => {
   it('take a drop anywhere on a placeholder, before the component around it names no one slot', () => {
     const p = withSplit();
     // A component as small as its placeholders: its own box is smaller than Main's surface.
-    const tiny = new Map(p.measured).set(p.split, box(100, 450, 60, 24)).set(slotKey(p.split, 'main'), box(100, 450, 30, 72)).set(slotKey(p.split, 'sidebar'), box(130, 450, 30, 72));
+    const tiny = new Map(p.measured)
+      .set(p.split, box(100, 450, 60, 24))
+      .set(slotKey(p.split, 'main'), box(100, 450, 30, 72))
+      .set(slotKey(p.split, 'sidebar'), box(130, 450, 30, 72));
     const lists = measuredLists(dropListSpecs(p.state, p.owner), tiny);
     expect(dropTarget(lists, 'element', 110, 460, 10, 0)!.list).toMatchObject({ slot: 'main' });
   });
 
   it('find a filled slot whose content all hides here by its placeholder', () => {
     const p = withSplit();
-    const filled = applyOperations(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.split, slot: 'sidebar', primitive: 'paragraph', text: 'Closed Mondays' }]);
+    const filled = applyOperations(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.split, slot: 'sidebar', primitive: 'paragraph', text: 'Closed Mondays' }
+    ]);
     const para = filled.results[0].nodeId as string;
     const specs = dropListSpecs(filled.state, p.owner);
     expect(measureIds(specs)).toContain(slotKey(p.split, 'sidebar'));
@@ -611,7 +726,6 @@ describe('the slots of a component that shows several (#652)', () => {
     expect(dropTarget(lists, 'element', 700, 486, 10, 0)).toMatchObject({ index: 1, list: { slot: 'sidebar', byPlaceholder: true } });
   });
 });
-
 
 /** Insert `ops` into `state`, returning the new state and the IDs the inserts made. */
 function inserted(state: ProjectState, ops: EditOperation[]) {
@@ -625,10 +739,20 @@ describe('dragging an existing element across columns and slots (#658)', () => {
     const p = withSplit();
     const { state, ids } = inserted(p.state, [
       { type: 'node.insert', owner: p.owner, parentId: p.split, slot: 'main', primitive: 'paragraph', text: 'Open daily' },
-      { type: 'node.insert', owner: p.owner, parentId: p.split, slot: 'main', primitive: 'image', props: { src: { assetId: slotPhoto.id }, alt: 'Hours' } }
+      {
+        type: 'node.insert',
+        owner: p.owner,
+        parentId: p.split,
+        slot: 'main',
+        primitive: 'image',
+        props: { src: { assetId: slotPhoto.id }, alt: 'Hours' }
+      }
     ]);
     const [para, img] = ids;
-    const measured = new Map(p.measured).set(slotKey(p.split, 'main'), null).set(para, box(100, 450, 390, 40)).set(img, box(100, 495, 390, 100));
+    const measured = new Map(p.measured)
+      .set(slotKey(p.split, 'main'), null)
+      .set(para, box(100, 450, 390, 40))
+      .set(img, box(100, 495, 390, 100));
     return { ...p, state, para, img, measured };
   }
   const nodes = (state: ProjectState, owner: OwnerRef) => state.pages[owner.id].nodes;
@@ -639,7 +763,11 @@ describe('dragging an existing element across columns and slots (#658)', () => {
     expect(dest.role).toBe('element');
     const lists = dest.lists(p.measured);
     const aim = dest.aim(lists, 700, 486, 1)!;
-    expect(aim).toMatchObject({ op: { type: 'node.move', owner: p.owner, nodeId: p.para, parentId: p.split, slot: 'sidebar', index: 0 }, refused: null, line: null });
+    expect(aim).toMatchObject({
+      op: { type: 'node.move', owner: p.owner, nodeId: p.para, parentId: p.split, slot: 'sidebar', index: 0 },
+      refused: null,
+      line: null
+    });
     expect(aim.where).toMatchObject({ lead: 'inside', target: 'Sidebar', within: 'Split' });
     // Sidebar is drawn as a place it can go while the drag runs.
     expect(dest.surfaces(lists).map((sf) => sf.label)).toEqual(['Sidebar']);
@@ -666,7 +794,11 @@ describe('dragging an existing element across columns and slots (#658)', () => {
     const lists = dest.lists(p.measured);
     expect(dest.aim(lists, 500, 320, 1)).toMatchObject({ op: { parentId: p.row, index: 0 }, refused: null });
     // Below the Split in the second section: after it, in that section's content.
-    expect(dest.aim(lists, 500, 650, 1)).toMatchObject({ op: { parentId: p.second, slot: 'content', index: 1 }, refused: null, where: { lead: 'after' } });
+    expect(dest.aim(lists, 500, 650, 1)).toMatchObject({
+      op: { parentId: p.second, slot: 'content', index: 1 },
+      refused: null,
+      where: { lead: 'after' }
+    });
   });
 
   it('among its own siblings, counts the gap with itself taken out, and moves nothing beside its own place', () => {
@@ -708,7 +840,9 @@ describe('dragging an existing element across columns and slots (#658)', () => {
 
   it('refuses a move that would stop the project saving, such as a button into a card that links somewhere', () => {
     const p = page();
-    const { state, ids } = inserted(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'button' }]);
+    const { state, ids } = inserted(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'button' }
+    ]);
     const [button] = ids;
     (state.pages[p.owner.id].nodes[p.row] as ElementNode).link = { type: 'url', target: 'https://example.com/artists' };
     const dest = moveDestination(state, p.owner, button)!;
@@ -722,12 +856,17 @@ describe('dragging an existing element across columns and slots (#658)', () => {
     const blocked = inserted(state, [{ type: 'node.insert', owner: p.owner, parentId: p.row, primitive: 'button' }]).state;
     expect(savingProblems(blocked).length).toBeGreaterThan(0);
     const again = moveDestination(blocked, p.owner, button)!;
-    expect(again.aim(again.lists(new Map(p.measured).set(button, box(100, 450, 200, 40))), 300, 150, 1)).toMatchObject({ op: { parentId: p.grid }, refused: null });
+    expect(again.aim(again.lists(new Map(p.measured).set(button, box(100, 450, 200, 40))), 300, 150, 1)).toMatchObject({
+      op: { parentId: p.grid },
+      refused: null
+    });
   });
 
   it('lands in another list by its own Order, even one its block container ignores', () => {
     const p = page();
-    const { state, ids } = inserted(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'paragraph', text: 'Late' }]);
+    const { state, ids } = inserted(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.second, slot: 'content', primitive: 'paragraph', text: 'Late' }
+    ]);
     const [late] = ids;
     // The grid lays its cards out by Order (both 0); the late paragraph's own Order is 2, which its section ignores.
     const measured = new Map(p.measured)
@@ -743,15 +882,23 @@ describe('dragging an existing element across columns and slots (#658)', () => {
 
   it('names the place by the node it lands after, never by itself', () => {
     const p = page();
-    const { state, ids } = inserted(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.grid, index: 0, primitive: 'heading', text: 'Artists' }]);
+    const { state, ids } = inserted(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.grid, index: 0, primitive: 'heading', text: 'Artists' }
+    ]);
     const [heading] = ids;
     expect(nodeLabel(state, p.owner, heading)).not.toBe(nodeLabel(state, p.owner, p.a));
     // The heading, Ada and Bo side by side in the grid.
-    const measured = new Map(p.measured).set(heading, box(100, 50, 250, 200)).set(p.a, box(370, 50, 250, 200)).set(p.b, box(640, 50, 250, 200));
+    const measured = new Map(p.measured)
+      .set(heading, box(100, 50, 250, 200))
+      .set(p.a, box(370, 50, 250, 200))
+      .set(p.b, box(640, 50, 250, 200));
     const dest = moveDestination(state, p.owner, heading)!;
     const lists = dest.lists(measured);
     const afterAda = dest.aim(lists, 600, 150, 1)!;
-    expect(afterAda).toMatchObject({ op: { parentId: p.grid, index: 1 }, where: { lead: 'after', target: nodeLabel(state, p.owner, p.a) } });
+    expect(afterAda).toMatchObject({
+      op: { parentId: p.grid, index: 1 },
+      where: { lead: 'after', target: nodeLabel(state, p.owner, p.a) }
+    });
     // A second gap in the same drag is its own move, not the first one's from the cache.
     expect(dest.aim(lists, 850, 150, 1)).toMatchObject({ op: { parentId: p.grid, index: 2 } });
   });
@@ -789,8 +936,16 @@ describe('dragging an existing element across columns and slots (#658)', () => {
     const made = applyOperations(p.state, [{ type: 'component.createFromNode', owner: p.owner, nodeId: p.row, name: 'Badge row' }]);
     const def = made.state.components[made.results[0].definitionId as string];
     const rootId = def.tree!.rootIds[0];
-    def.variantAxes = { size: { label: 'Size', default: 'plain', options: { plain: { label: 'Plain' }, narrow: { label: 'Narrow', styles: { [rootId]: { 'cq-narrow': { order: 2 } } } } } } } as unknown as typeof def.variantAxes;
-    const row = Object.values(made.state.pages[p.owner.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === def.id) as InstanceNode;
+    def.variantAxes = {
+      size: {
+        label: 'Size',
+        default: 'plain',
+        options: { plain: { label: 'Plain' }, narrow: { label: 'Narrow', styles: { [rootId]: { 'cq-narrow': { order: 2 } } } } }
+      }
+    } as unknown as typeof def.variantAxes;
+    const row = Object.values(made.state.pages[p.owner.id].nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === def.id
+    ) as InstanceNode;
     const measured = new Map(p.measured)
       .set(p.a, { ...box(100, 50, 390, 200), ordered: true })
       .set(p.b, { ...box(510, 50, 390, 200), ordered: true })
@@ -811,7 +966,11 @@ describe('dragging an existing element across columns and slots (#658)', () => {
     const p = page();
     const dest = moveDestination(p.state, p.owner, p.second)!;
     const lists = dest.lists(p.measured);
-    expect(dest.aim(lists, 500, 100, 1)).toMatchObject({ op: { parentId: null, index: 0 }, refused: null, where: { lead: 'at the top of' } });
+    expect(dest.aim(lists, 500, 100, 1)).toMatchObject({
+      op: { parentId: null, index: 0 },
+      refused: null,
+      where: { lead: 'at the top of' }
+    });
   });
 
   it('refuses a list inside itself before what that list refuses of its own', () => {

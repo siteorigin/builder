@@ -26,7 +26,8 @@ const fresh = () => createStarterState('business', 'Palette Studio', false);
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const withMode = (s: ProjectState, mode: 'single' | 'system' | 'toggle') => run(s, { type: 'token.setColorScheme', mode });
 const pairsOf = (s: ProjectState) => getTheme(s.site.themeId).contrastPairs ?? [];
-const failing = (s: ProjectState, scheme: 'light' | 'dark') => evaluatePairs(effectiveTokens(s, scheme), pairsOf(s)).filter((r) => r.status !== 'pass');
+const failing = (s: ProjectState, scheme: 'light' | 'dark') =>
+  evaluatePairs(effectiveTokens(s, scheme), pairsOf(s)).filter((r) => r.status !== 'pass');
 
 describe('the dark palette made from the light one', () => {
   it('keeps every pair Foundation sets against each other readable, the same every time', () => {
@@ -62,7 +63,11 @@ describe('the dark palette made from the light one', () => {
   });
 
   it('follows the brand the author chose, and stays readable for a bright one', () => {
-    const s = run(fresh(), { type: 'token.set', tokenId: 'color.brand', value: '#ff2d55' }, { type: 'token.set', tokenId: 'color.accent', value: '#ffe600' });
+    const s = run(
+      fresh(),
+      { type: 'token.set', tokenId: 'color.brand', value: '#ff2d55' },
+      { type: 'token.set', tokenId: 'color.accent', value: '#ffe600' }
+    );
     const on = withMode(s, 'system');
     expect(on.tokens.darkOverrides?.['color.brand']).not.toEqual(withMode(fresh(), 'system').tokens.darkOverrides?.['color.brand']);
     expect(failing(on, 'dark')).toEqual([]);
@@ -173,18 +178,24 @@ describe('choosing the palettes', () => {
     const on = withMode(s, 'toggle');
     expect(() => run(on, { type: 'token.set', tokenId: 'space.md', value: '20px', scheme: 'dark' })).toThrow(/Only colors/);
     expect(() => run(on, { type: 'token.set', tokenId: 'color.text', value: 'red; x', scheme: 'dark' })).toThrow();
-    expect(() => run(on, { type: 'token.set', tokenId: 'color.text', value: { token: 'space.md' }, scheme: 'dark' })).toThrow(/color style/);
+    expect(() => run(on, { type: 'token.set', tokenId: 'color.text', value: { token: 'space.md' }, scheme: 'dark' })).toThrow(
+      /color style/
+    );
     // A link must lead to a color further along too.
     const dangling = structuredClone(on);
     dangling.tokens.darkOverrides!['color.accent'] = { token: 'color.gone' };
-    expect(() => run(dangling, { type: 'token.set', tokenId: 'color.focus', value: { token: 'color.accent' }, scheme: 'dark' })).toThrow(/does not exist/);
+    expect(() => run(dangling, { type: 'token.set', tokenId: 'color.focus', value: { token: 'color.accent' }, scheme: 'dark' })).toThrow(
+      /does not exist/
+    );
     const linked = run(on, { type: 'token.set', tokenId: 'color.focus', value: { token: 'color.accent' }, scheme: 'dark' });
     expect(linked.tokens.darkOverrides?.['color.focus']).toEqual({ token: 'color.accent' });
     // The light palette is untouched by dark edits.
     expect(linked.tokens.overrides).toEqual(s.tokens.overrides);
     const reset = run(linked, { type: 'token.set', tokenId: 'color.focus', value: null, scheme: 'dark' });
     expect(reset.tokens.darkOverrides).not.toHaveProperty('color.focus');
-    expect(effectiveTokens(reset, 'dark').find((t) => t.id === 'color.focus')?.value).toEqual(effectiveTokens(reset).find((t) => t.id === 'color.focus')?.value);
+    expect(effectiveTokens(reset, 'dark').find((t) => t.id === 'color.focus')?.value).toEqual(
+      effectiveTokens(reset).find((t) => t.id === 'color.focus')?.value
+    );
     expect(validateState(linked).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
@@ -192,9 +203,17 @@ describe('choosing the palettes', () => {
     // Dark Accent follows Brand; Brand has no dark color of its own and follows Accent in the light palette: each map
     // alone is fine, together they loop in the dark palette.
     let s = withMode(fresh(), 'system');
-    s = run(s, { type: 'token.set', tokenId: 'color.brand', value: null, scheme: 'dark' }, { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.brand' }, scheme: 'dark' });
-    expect(() => run(s, { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.accent' } })).toThrow(/dark palette's colors refer to each other in a loop/);
-    expect(() => run(withMode(s, 'single'), { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.accent' } })).toThrow(/loop/);
+    s = run(
+      s,
+      { type: 'token.set', tokenId: 'color.brand', value: null, scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.accent', value: { token: 'color.brand' }, scheme: 'dark' }
+    );
+    expect(() => run(s, { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.accent' } })).toThrow(
+      /dark palette's colors refer to each other in a loop/
+    );
+    expect(() => run(withMode(s, 'single'), { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.accent' } })).toThrow(
+      /loop/
+    );
     // The other way round too: a dark link that closes a loop through light links.
     const lit = run(fresh(), { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.accent' } });
     const on = run(withMode(lit, 'system'), { type: 'token.set', tokenId: 'color.brand', value: null, scheme: 'dark' });
@@ -209,14 +228,30 @@ describe('choosing the palettes', () => {
     let s = withMode(fresh(), 'toggle');
     const created = applyOperations(s, [{ type: 'token.create', group: 'color', label: 'Sea green', value: '#2e8b57' }]);
     const sea = created.results[0].tokenId as string;
-    s = run(created.state, { type: 'token.set', tokenId: sea, value: '#9fe0bb', scheme: 'dark' }, { type: 'token.set', tokenId: 'color.focus', value: { token: sea }, scheme: 'dark' });
+    s = run(
+      created.state,
+      { type: 'token.set', tokenId: sea, value: '#9fe0bb', scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.focus', value: { token: sea }, scheme: 'dark' }
+    );
     // Used only by the dark palette, it still needs a replacement or its value kept.
     expect(() => run(s, { type: 'token.remove', tokenId: sea })).toThrow(/is used 1 time/);
     // Named in a dark color's CSS, it cannot be removed at all until that changes.
-    const mixed = run(s, { type: 'token.set', tokenId: 'color.muted', value: `color-mix(in srgb, var(--so-${sea.replace('.', '-')}) 50%, white)`, scheme: 'dark' });
+    const mixed = run(s, {
+      type: 'token.set',
+      tokenId: 'color.muted',
+      value: `color-mix(in srgb, var(--so-${sea.replace('.', '-')}) 50%, white)`,
+      scheme: 'dark'
+    });
     expect(() => run(mixed, { type: 'token.remove', tokenId: sea, detach: true })).toThrow(/dark palette's "Muted text"/);
-    const shouted = run(s, { type: 'token.set', tokenId: 'color.muted', value: `color-mix(in srgb, VAR(--so-${sea.replace('.', '-')}) 50%, white)`, scheme: 'dark' });
-    expect(() => run(shouted, { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.brand' })).toThrow(/dark palette's "Muted text"/);
+    const shouted = run(s, {
+      type: 'token.set',
+      tokenId: 'color.muted',
+      value: `color-mix(in srgb, VAR(--so-${sea.replace('.', '-')}) 50%, white)`,
+      scheme: 'dark'
+    });
+    expect(() => run(shouted, { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.brand' })).toThrow(
+      /dark palette's "Muted text"/
+    );
     // Replaced: the dark palette's link moves with every other use.
     const replaced = run(s, { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.accent' });
     expect(replaced.tokens.darkOverrides?.['color.focus']).toEqual({ token: 'color.accent' });
@@ -226,20 +261,47 @@ describe('choosing the palettes', () => {
     expect(kept.tokens.darkOverrides?.['color.focus']).toBe('#9fe0bb');
     expect(kept.tokens.darkOverrides).not.toHaveProperty(sea);
     // A light link to it, with no dark color of its own, kept the dark color it showed.
-    const aliased = run(s, { type: 'token.set', tokenId: 'color.border', value: { token: sea } }, { type: 'token.set', tokenId: 'color.border', value: null, scheme: 'dark' });
+    const aliased = run(
+      s,
+      { type: 'token.set', tokenId: 'color.border', value: { token: sea } },
+      { type: 'token.set', tokenId: 'color.border', value: null, scheme: 'dark' }
+    );
     const detached = run(aliased, { type: 'token.remove', tokenId: sea, detach: true });
     expect(detached.tokens.overrides['color.border']).toBe('#2e8b57');
     expect(detached.tokens.darkOverrides?.['color.border']).toBe('#9fe0bb');
     // Used directly by a page, a color that differs between palettes cannot be kept as one value.
     const home = s.pages[s.site.homePageId];
-    const styled = run(s, { type: 'node.setStyle', owner: { kind: 'page', id: home.id }, nodeId: home.rootIds[0], scope: 'base', property: 'color', value: { token: sea } } as EditOperation);
+    const styled = run(s, {
+      type: 'node.setStyle',
+      owner: { kind: 'page', id: home.id },
+      nodeId: home.rootIds[0],
+      scope: 'base',
+      property: 'color',
+      value: { token: sea }
+    } as EditOperation);
     expect(() => run(styled, { type: 'token.remove', tokenId: sea, detach: true })).toThrow(/different color in the dark palette/);
     // The panel never offers keeping the value there (#2307): it agrees with the engine.
-    expect(darkBlocksKeep(styled, styled.tokens.custom.find((t) => t.id === sea)!)).toBe(true);
-    expect(darkBlocksKeep(s, s.tokens.custom.find((t) => t.id === sea)!)).toBe(false);
+    expect(
+      darkBlocksKeep(
+        styled,
+        styled.tokens.custom.find((t) => t.id === sea)!
+      )
+    ).toBe(true);
+    expect(
+      darkBlocksKeep(
+        s,
+        s.tokens.custom.find((t) => t.id === sea)!
+      )
+    ).toBe(false);
     // So too while the dark palette is turned off: turning it back on must find the page as it was.
-    expect(() => run(withMode(styled, 'single'), { type: 'token.remove', tokenId: sea, detach: true })).toThrow(/kept for when it is turned back on/);
-    expect(run(withMode(styled, 'single'), { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.brand' }).tokens.custom.some((t) => t.id === sea)).toBe(false);
+    expect(() => run(withMode(styled, 'single'), { type: 'token.remove', tokenId: sea, detach: true })).toThrow(
+      /kept for when it is turned back on/
+    );
+    expect(
+      run(withMode(styled, 'single'), { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.brand' }).tokens.custom.some(
+        (t) => t.id === sea
+      )
+    ).toBe(false);
   });
 
   it('keeps no dark colour for a theme colour while the dark palette is still to be made, which makes its own then (#1441)', () => {
@@ -249,7 +311,11 @@ describe('choosing the palettes', () => {
     const pending = structuredClone(created.state);
     pending.tokens.darkOverrides = { [foam]: '#ffffff' };
     pending.tokens.darkPending = true;
-    const s = run(pending, { type: 'token.set', tokenId: 'color.background', value: { token: foam } }, { type: 'token.set', tokenId: 'color.border', value: { token: foam } });
+    const s = run(
+      pending,
+      { type: 'token.set', tokenId: 'color.background', value: { token: foam } },
+      { type: 'token.set', tokenId: 'color.border', value: { token: foam } }
+    );
     const custom = applyOperations(s, [{ type: 'token.create', group: 'color', label: 'Mist', value: { token: foam } }]);
     const mist = custom.results[0].tokenId as string;
     const detached = run(custom.state, { type: 'token.remove', tokenId: foam, detach: true });
@@ -261,7 +327,10 @@ describe('choosing the palettes', () => {
     // Turned on: the theme's colours are made from the light palette, the site's own kept.
     const on = run(detached, { type: 'token.setColorScheme', mode: 'system' });
     const theme = getTheme(on.site.themeId);
-    expect(on.tokens.darkOverrides).toEqual({ ...deriveDarkPalette(effectiveTokens(detached), theme.tokens, theme.contrastPairs ?? []), [mist]: '#ffffff' });
+    expect(on.tokens.darkOverrides).toEqual({
+      ...deriveDarkPalette(effectiveTokens(detached), theme.tokens, theme.contrastPairs ?? []),
+      [mist]: '#ffffff'
+    });
   });
 });
 
@@ -275,7 +344,10 @@ describe('what the site gets in each mode', () => {
     expect(css).not.toMatch(/color-scheme|@media|data-so-theme/);
     expect(css.endsWith('}\n')).toBe(true);
     // Turned on and off again: the kept dark colors change nothing.
-    const off = withMode(run(withMode(plain, 'toggle'), { type: 'token.set', tokenId: 'color.text', value: '#ffffff', scheme: 'dark' }), 'single');
+    const off = withMode(
+      run(withMode(plain, 'toggle'), { type: 'token.set', tokenId: 'color.text', value: '#ffffff', scheme: 'dark' }),
+      'single'
+    );
     expect(off.tokens.darkOverrides).toBeDefined();
     for (const instrument of [false, true]) expect([...files(off, instrument)]).toEqual([...files(plain, instrument)]);
     const layout = files(plain).get('src/routes/+layout.svelte')!;
@@ -303,7 +375,9 @@ describe('what the site gets in each mode', () => {
     // for a device set to dark, and the light one applies otherwise.
     const layout = files(s).get('src/routes/+layout.svelte')!;
     expect(themeColorMeta(base)).toBe(`<meta name="theme-color" content="${s.tokens.overrides['color.brand'] ?? '#1f5a4c'}" />`);
-    expect(themeColorMeta(s)).toBe(`<meta name="theme-color" content="${s.tokens.darkOverrides!['color.brand']}" media="(prefers-color-scheme: dark)" />\n\t${themeColorMeta(base)}`);
+    expect(themeColorMeta(s)).toBe(
+      `<meta name="theme-color" content="${s.tokens.darkOverrides!['color.brand']}" media="(prefers-color-scheme: dark)" />\n\t${themeColorMeta(base)}`
+    );
     expect(layout).toEqual(files(base).get('src/routes/+layout.svelte')!.replace(themeColorMeta(base), themeColorMeta(s)));
     expect(layout).not.toContain('MutationObserver');
     expect(files(s).has(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`)).toBe(false);
@@ -328,7 +402,12 @@ describe('what the site gets in each mode', () => {
   });
 
   it('adds the switch, its rules and the remembered choice for a site whose visitors switch', () => {
-    const s = run(withMode(fresh(), 'toggle'), { type: 'token.set', tokenId: 'color.focus', value: { token: 'color.accent' }, scheme: 'dark' });
+    const s = run(withMode(fresh(), 'toggle'), {
+      type: 'token.set',
+      tokenId: 'color.focus',
+      value: { token: 'color.accent' },
+      scheme: 'dark'
+    });
     const css = tokensCss(s);
     expect(css).toContain('@media screen and (prefers-color-scheme: dark) {\n\t:root:not([data-so-theme="light"]) {');
     expect(css).toContain('@media screen {\n\t:root[data-so-theme="dark"] {');
@@ -350,7 +429,9 @@ describe('what the site gets in each mode', () => {
     // The browser's theme colour follows the visitor's choice as well as the device, on every page.
     const [light, dark] = [siteColors(effectiveTokens(s)).brand, siteColors(effectiveTokens(s, 'dark')).brand];
     expect(light).not.toBe(dark);
-    expect(layout).toContain(`<meta name="theme-color" content={chosenScheme === 'light' ? "${light}" : "${dark}"} media="(prefers-color-scheme: dark)" />\n\t<meta name="theme-color" content={chosenScheme === 'dark' ? "${dark}" : "${light}"} />`);
+    expect(layout).toContain(
+      `<meta name="theme-color" content={chosenScheme === 'light' ? "${light}" : "${dark}"} media="(prefers-color-scheme: dark)" />\n\t<meta name="theme-color" content={chosenScheme === 'dark' ? "${dark}" : "${light}"} />`
+    );
     // Read at once (a remembered choice is already on <html>), then whenever it changes.
     expect(layout).toContain('\t\tread();\n\t\tconst watch = new MutationObserver(read);');
     expect(layout).toContain("watch.observe(root, { attributes: true, attributeFilter: ['data-so-theme'] });");
@@ -365,17 +446,29 @@ describe('what the site gets in each mode', () => {
     // Its presses ask the canvas for the other palette, which the bridge passes on, and never set one of its own.
     expect(dev.get(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`)).toContain("new CustomEvent('siteorigin:color-scheme'");
     expect(dev.get(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`)).not.toContain('root.dataset.soTheme =');
-    expect(themeToggleJs('k', true)).toEqual(dev.get(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`)!.replace(JSON.stringify(themeStorageKey(s)), '"k"'));
+    expect(themeToggleJs('k', true)).toEqual(
+      dev.get(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`)!.replace(JSON.stringify(themeStorageKey(s)), '"k"')
+    );
     expect(dev.get('src/routes/+layout.svelte')).toContain('startThemeToggle');
     expect(dev.get('src/routes/+layout.svelte')).not.toContain('followThemeChoice');
     expect(dev.get(`${RUNTIME_DIR}/${THEME_TOGGLE_FILE}`)).not.toContain('followThemeChoice');
     for (const [path, source] of [...clean, ...dev])
-      if (path.endsWith('.svelte')) for (const generate of ['server', 'client'] as const) expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
+      if (path.endsWith('.svelte'))
+        for (const generate of ['server', 'client'] as const)
+          expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
   });
 
   it('never writes an unsafe or broken dark declaration from a hand-edited document', () => {
     const s = withMode(fresh(), 'toggle');
-    s.tokens.darkOverrides = { 'color.text': '#fff; } body { visibility: hidden', 'color.muted': { token: 'space.md' }, 'space.md': '99px', 'color.border': 12 as never, 'color.nope': '#000', 'color.focus': { token: 'color.gone' }, 'color.accent': '12px' };
+    s.tokens.darkOverrides = {
+      'color.text': '#fff; } body { visibility: hidden',
+      'color.muted': { token: 'space.md' },
+      'space.md': '99px',
+      'color.border': 12 as never,
+      'color.nope': '#000',
+      'color.focus': { token: 'color.gone' },
+      'color.accent': '12px'
+    };
     const css = generateTokensCss(s);
     expect(css).not.toContain('visibility');
     expect(css).not.toMatch(/--so-color-muted: var\(--so-space/);
@@ -385,7 +478,9 @@ describe('what the site gets in each mode', () => {
     expect(css).not.toContain('color-gone');
     expect(css).not.toContain('--so-color-accent: 12px');
     // Everything that reads the dark palette leaves it out alike: the color shows its light value.
-    expect(effectiveTokens(s, 'dark').find((t) => t.id === 'color.accent')?.value).toEqual(effectiveTokens(s).find((t) => t.id === 'color.accent')?.value);
+    expect(effectiveTokens(s, 'dark').find((t) => t.id === 'color.accent')?.value).toEqual(
+      effectiveTokens(s).find((t) => t.id === 'color.accent')?.value
+    );
     // Each one left out is said.
     const said = validateState(s).filter((d) => d.message.includes('dark palette'));
     expect(said.filter((d) => d.severity === 'warning')).toHaveLength(5);
@@ -420,13 +515,18 @@ describe('the assistant and held edits', () => {
     expect(text).toMatchObject({ darkValue: s.tokens.darkOverrides!['color.text'], darkOverridden: true });
     expect(tokensSummary(s).find((t) => t.id === 'space.md')).not.toHaveProperty('darkValue');
     const reset = run(s, { type: 'token.set', tokenId: 'color.text', value: null, scheme: 'dark' });
-    expect(tokensSummary(reset).find((t) => t.id === 'color.text')).toMatchObject({ darkValue: effectiveTokens(reset).find((t) => t.id === 'color.text')?.value, darkOverridden: false });
+    expect(tokensSummary(reset).find((t) => t.id === 'color.text')).toMatchObject({
+      darkValue: effectiveTokens(reset).find((t) => t.id === 'color.text')?.value,
+      darkOverridden: false
+    });
   });
 
   it('keeps a dark color and its light one as different fields', () => {
     const light: EditOperation = { type: 'token.set', tokenId: 'color.brand', value: '#000000' };
     expect(fieldKey([light])).not.toBe(fieldKey([{ ...light, scheme: 'dark' } as EditOperation]));
     expect(fieldKey([{ ...light, scheme: 'dark' } as EditOperation])).toContain('["scheme","dark"]');
-    expect(fieldKey([{ ...light, scheme: 'dark' } as EditOperation])).toBe(fieldKey([{ ...light, value: '#ffffff', scheme: 'dark' } as EditOperation]));
+    expect(fieldKey([{ ...light, scheme: 'dark' } as EditOperation])).toBe(
+      fieldKey([{ ...light, value: '#ffffff', scheme: 'dark' } as EditOperation])
+    );
   });
 });

@@ -12,7 +12,17 @@ import { openSeoViewFrom, postPreviewHandoff } from '../lib/actions';
 import { AssetImage } from '../components/AssetImage';
 import { Disclosure, Segmented, Switch, Tabs } from '../components/ui';
 import { seoSubjectKey, type SeoViewSubject } from '../lib/seo-view';
-import { lengthMeter, previewDocument, resultNoun, structuredPreview, withTypedSeo, type DocumentPreview, type LengthMeter as Meter, type StructuredPreview, type TypedSeo } from '../lib/seo-preview';
+import {
+  lengthMeter,
+  previewDocument,
+  resultNoun,
+  structuredPreview,
+  withTypedSeo,
+  type DocumentPreview,
+  type LengthMeter as Meter,
+  type StructuredPreview,
+  type TypedSeo
+} from '../lib/seo-preview';
 import { openSiteSharing, SharingPreview } from './SharingPreview';
 import { previewHandoff, seoFieldAction, seoFieldActionLabel, type SeoTextField } from '@shared/seoHandoff';
 import { destinationLabel } from '../lib/destinations';
@@ -26,7 +36,8 @@ import { perfCount } from '../lib/perf';
 type PreviewTab = 'search' | 'link' | 'data';
 
 /** One key per document, so what belongs to one (its typed text, its chosen tab) is never shown for another. */
-export const subjectKey = (subject: SeoSubject) => (subject.kind === 'page' ? `page:${subject.pageId}` : `entry:${subject.collectionId}:${subject.entryId}`);
+export const subjectKey = (subject: SeoSubject) =>
+  subject.kind === 'page' ? `page:${subject.pageId}` : `entry:${subject.collectionId}:${subject.entryId}`;
 
 /** How long typing settles before the structured data, which reads the whole website, is worked out again. */
 const SETTLE_MS = 150;
@@ -98,8 +109,13 @@ function SiteIcon({ state }: { state: ProjectState }) {
   const runtime = useStore((s) => s.runtime);
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
   const id = state.site.favicon;
-  const icon = id && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image' ? state.assets.assets[id] : undefined;
-  return <span className="serp-icon">{icon && devUrl ? <AssetImage asset={icon} devUrl={devUrl} cover alt="" /> : <Globe aria-hidden="true" />}</span>;
+  const icon =
+    id && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image' ? state.assets.assets[id] : undefined;
+  return (
+    <span className="serp-icon">
+      {icon && devUrl ? <AssetImage asset={icon} devUrl={devUrl} cover alt="" /> : <Globe aria-hidden="true" />}
+    </span>
+  );
 }
 
 /**
@@ -136,7 +152,9 @@ function ScaledPage({ device, mark: markLabel, children }: { device: SerpDevice;
     const own = page.current!.querySelector('[data-serp-own]')?.getBoundingClientRect();
     const box = page.current!.getBoundingClientRect();
     const mark = own ? { top: Math.round((own.top - box.top) * 100) / 100, height: Math.round(own.height * 100) / 100 } : null;
-    setSize((s) => (s.room === room && s.height === height && s.mark?.top === mark?.top && s.mark?.height === mark?.height ? s : { room, height, mark }));
+    setSize((s) =>
+      s.room === room && s.height === height && s.mark?.top === mark?.top && s.mark?.height === mark?.height ? s : { room, height, mark }
+    );
   }).current;
   // After every change to what shows, before it is painted.
   useLayoutEffect(measure);
@@ -161,7 +179,12 @@ function ScaledPage({ device, mark: markLabel, children }: { device: SerpDevice;
           )}
         </span>
         <div className="serp-slot" style={{ width: width * scale, height: size.height ? size.height * scale : undefined }}>
-          <div className="serp-scaled" ref={page} style={{ width, transform: scale < 1 ? `scale(${scale})` : undefined }} data-scale={scale}>
+          <div
+            className="serp-scaled"
+            ref={page}
+            style={{ width, transform: scale < 1 ? `scale(${scale})` : undefined }}
+            data-scale={scale}
+          >
             {children}
           </div>
         </div>
@@ -213,7 +236,13 @@ function SearchResults({ state, doc, kind }: { state: ProjectState; doc: Documen
   const { address } = doc;
   // Said over the results page itself, which stays in sight while the settings scroll: a hidden page or a draft only
   // shows how it would look.
-  const unlisted = doc.meta.draft ? `A draft isn’t in search results. This is how it would show once it’s published.` : doc.meta.noindex ? `Hidden from search engines. This is how it would show if they listed it.` : siteNoindex(state.site) ? `Site visibility hides the whole site from search engines. This is how it would show if they listed it.` : null;
+  const unlisted = doc.meta.draft
+    ? `A draft isn’t in search results. This is how it would show once it’s published.`
+    : doc.meta.noindex
+      ? `Hidden from search engines. This is how it would show if they listed it.`
+      : siteNoindex(state.site)
+        ? `Site visibility hides the whole site from search engines. This is how it would show if they listed it.`
+        : null;
   const { device, dark } = useStore((s) => s.serpView);
   const darkId = useId();
   const r = doc.serp[device];
@@ -239,7 +268,9 @@ function SearchResults({ state, doc, kind }: { state: ProjectState; doc: Documen
           <Switch id={darkId} checked={dark} onChange={(v) => setSerpView({ dark: v })} labelledBy={`${darkId}-l`} />
         </span>
       </div>
-      <p className="field-hint serp-note">Your {kind} among sample results. Search engines may shorten your title and description, or choose other words.</p>
+      <p className="field-hint serp-note">
+        Your {kind} among sample results. Search engines may shorten your title and description, or choose other words.
+      </p>
       {unlisted && (
         <p className="seo-note seo-preview-state">
           <EyeOff aria-hidden="true" />
@@ -267,7 +298,11 @@ function SearchResults({ state, doc, kind }: { state: ProjectState; doc: Documen
             <Filler result={first} device={device} />
             <div className={`serp-result serp serp-${device}`} data-device={device} data-serp-own="">
               <span className="sr-only">Your {kind}’s result</span>
-              <ResultSite icon={<SiteIcon state={state} />} name={doc.siteName || address.host || 'Your site'} url={resultUrl([address.host ?? 'No public URL', ...address.trail], device)} />
+              <ResultSite
+                icon={<SiteIcon state={state} />}
+                name={doc.siteName || address.host || 'Your site'}
+                url={resultUrl([address.host ?? 'No public URL', ...address.trail], device)}
+              />
               {/* The document's own words read in its language and direction, so a right-to-left "…" falls at their end. */}
               <div className={`serp-title${r.title.text ? '' : ' none'}`} {...(r.title.text ? own : {})}>
                 {r.title.lines.length
@@ -346,7 +381,15 @@ function readableJson(json: string): string {
  * Where the document is published, what its typed structured data still needs, and the structured data its exported
  * page carries: in words, with the exact JSON-LD a click away.
  */
-function StructuredData({ structured, noAddress, onEditType }: { structured: StructuredPreview | null | undefined; noAddress: boolean; onEditType?: () => void }) {
+function StructuredData({
+  structured,
+  noAddress,
+  onEditType
+}: {
+  structured: StructuredPreview | null | undefined;
+  noAddress: boolean;
+  onEditType?: () => void;
+}) {
   const uid = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   if (structured === undefined) return <p className="field-hint">Working out the structured data…</p>;
@@ -398,14 +441,21 @@ function StructuredData({ structured, noAddress, onEditType }: { structured: Str
               </button>
             )}
           </div>
-          <p className="field-hint">What the exported page says about itself to search engines and AI answer engines, as Schema.org structured data.</p>
+          <p className="field-hint">
+            What the exported page says about itself to search engines and AI answer engines, as Schema.org structured data.
+          </p>
           <GraphSummary sections={graph.sections} />
           <Disclosure className="seo-json" summary="Exact JSON-LD">
             <div className="seo-json-tools">
               <span className="field-hint">Paste it into a structured data checker, such as the Schema Markup Validator.</span>
               <CopyText text={graph.json} what="JSON-LD" />
             </div>
-            <pre className="code-view seo-graph" tabIndex={0} aria-label="Structured data as the exported page writes it" data-testid="seo-graph">
+            <pre
+              className="code-view seo-graph"
+              tabIndex={0}
+              aria-label="Structured data as the exported page writes it"
+              data-testid="seo-graph"
+            >
               {readableJson(graph.json)}
             </pre>
           </Disclosure>
@@ -453,7 +503,19 @@ export interface SeoFieldAi {
  * asks for a suggestion). Write while the field shows its default, Improve once it shows the author's own text (`shown`:
  * typed or saved), and the request says the same.
  */
-export function SeoFieldAiAction({ state, subject, field, shown, ai }: { state: ProjectState; subject: SeoSubject; field: SeoTextField; shown: string | undefined; ai: SeoFieldAi }) {
+export function SeoFieldAiAction({
+  state,
+  subject,
+  field,
+  shown,
+  ai
+}: {
+  state: ProjectState;
+  subject: SeoSubject;
+  field: SeoTextField;
+  shown: string | undefined;
+  ai: SeoFieldAi;
+}) {
   const intent = seoFieldAction(shown);
   const label = seoFieldActionLabel(shown);
   return (
@@ -466,7 +528,9 @@ export function SeoFieldAiAction({ state, subject, field, shown, ai }: { state: 
         // the writer holds it, so the AI reads them as typed; its search title and description are what its fields
         // show, typed or saved.
         // Either asks for what its label said when pressed.
-        subject.kind === 'page' ? previewHandoff(state, subject, field, withTypedSeo(state, subject, ai.typed), false, intent) : postPreviewHandoff(subject, field, ai.typed, ai.from === 'view' ? 'view' : 'writer', intent)
+        subject.kind === 'page'
+          ? previewHandoff(state, subject, field, withTypedSeo(state, subject, ai.typed), false, intent)
+          : postPreviewHandoff(subject, field, ai.typed, ai.from === 'view' ? 'view' : 'writer', intent)
       }
     />
   );
@@ -492,7 +556,9 @@ export function SeoInlineActions({ subject }: { subject: SeoSubject }) {
         if (settings && at instanceof HTMLElement && settings.contains(at) && at.matches('input, textarea')) flushSync(() => at.blur());
       },
       refused: () => {
-        const el = settings?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input[aria-invalid="true"], textarea[aria-invalid="true"]');
+        const el = settings?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+          'input[aria-invalid="true"], textarea[aria-invalid="true"]'
+        );
         if (!el) return null;
         const label = el.labels?.[0];
         const name = (label?.querySelector('.grow')?.textContent ?? label?.textContent ?? '').trim();
@@ -573,9 +639,28 @@ export function SeoPreview({
         label="Preview surface"
         idBase={`seo-preview-${uid.replace(/[^A-Za-z0-9_-]/g, '')}-${key.replace(/[^A-Za-z0-9_-]/g, '-')}`}
         options={[
-          { value: 'search' as const, label: 'Search result', panel: () => <SearchResults state={state} doc={doc} kind={resultNoun(state, subject)} /> },
+          {
+            value: 'search' as const,
+            label: 'Search result',
+            panel: () => <SearchResults state={state} doc={doc} kind={resultNoun(state, subject)} />
+          },
           { value: 'link' as const, label: 'Link preview', panel: () => <SharingPreview card={doc.card} /> },
-          ...(withData ? [{ value: 'data' as const, label: 'Structured data', panel: () => <StructuredData key={key} structured={ready && settled.current ? structured!.value : undefined} noAddress={!!doc.card.addressNote} onEditType={onEditType} /> }] : [])
+          ...(withData
+            ? [
+                {
+                  value: 'data' as const,
+                  label: 'Structured data',
+                  panel: () => (
+                    <StructuredData
+                      key={key}
+                      structured={ready && settled.current ? structured!.value : undefined}
+                      noAddress={!!doc.card.addressNote}
+                      onEditType={onEditType}
+                    />
+                  )
+                }
+              ]
+            : [])
         ]}
       />
     </div>

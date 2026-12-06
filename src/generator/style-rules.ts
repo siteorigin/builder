@@ -1,9 +1,63 @@
 /** Style rules: each design's and placement's scoped, responsive and state CSS, and the site's stylesheets made from them. */
-import type { AssetRecord, ComponentDefinition, GraphNode, InstanceNode, ListProp, NodeTree, OwnerRef, ProjectState, RepeatNode, ResponsiveScope, StyleState, ResponsiveStyles, StyleValue, UiStateSchema } from '@shared/types';
-import { isCollectionLoop, repeatProp, CONTAINER_SCOPES, STYLE_SCOPES, STYLE_STATES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
+import type {
+  AssetRecord,
+  ComponentDefinition,
+  GraphNode,
+  InstanceNode,
+  ListProp,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  RepeatNode,
+  ResponsiveScope,
+  StyleState,
+  ResponsiveStyles,
+  StyleValue,
+  UiStateSchema
+} from '@shared/types';
+import {
+  isCollectionLoop,
+  repeatProp,
+  CONTAINER_SCOPES,
+  STYLE_SCOPES,
+  STYLE_STATES,
+  isContainerScope,
+  isGroupStyleState,
+  parseStyleScopeKey,
+  styleScopeKey,
+  type ContainerScope,
+  type GroupStyleState,
+  type StyleScope
+} from '@shared/types';
 import { sitePageTransition } from '@shared/motion';
 import { INTERACTION_GROUP_CLASS, groupLookup, partInInteractionGroup } from '@shared/interaction-groups';
-import { CONTAINER_QUERIES, MEDIA_QUERIES, containerStyleError, REDUCED_MOTION_QUERY, MOTION_OK_QUERY, STATE_MOTION_PROPS, TRANSLATE_DECL, hasStateStyles, isStateStyleProp, isValidGradient, backgroundImageLayers, customDisplay, displayWinner, resolveVisibility, styleDeclOrder, COLUMN_START_DECL, styleFallbackCss, styleReducedMotionCss, styleToCss, wideOnlyStyle, withColumnSizes, hasStylePropRef, isStylePropRef, styleBindingProblem, stylePropVar } from '@shared/styles';
+import {
+  CONTAINER_QUERIES,
+  MEDIA_QUERIES,
+  containerStyleError,
+  REDUCED_MOTION_QUERY,
+  MOTION_OK_QUERY,
+  STATE_MOTION_PROPS,
+  TRANSLATE_DECL,
+  hasStateStyles,
+  isStateStyleProp,
+  isValidGradient,
+  backgroundImageLayers,
+  customDisplay,
+  displayWinner,
+  resolveVisibility,
+  styleDeclOrder,
+  COLUMN_START_DECL,
+  styleFallbackCss,
+  styleReducedMotionCss,
+  styleToCss,
+  wideOnlyStyle,
+  withColumnSizes,
+  hasStylePropRef,
+  isStylePropRef,
+  styleBindingProblem,
+  stylePropVar
+} from '@shared/styles';
 import { RANGE_WIDTHS, SCRIM_PROPERTY_CSS, SCRIM_VAR, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
 import { hasBackgroundImage } from '@shared/background-image';
 import { DRAFT_NOTE_CSS, PAGE_TRANSITION_CSS } from './runtime-files';
@@ -54,7 +108,32 @@ type RuleSet = {
 const containerLists = (): Record<ContainerScope, string[]> => ({ 'cq-narrow': [], 'cq-medium': [], 'cq-wide': [] });
 const sizeLists = (): Record<StyleScope, string[]> => ({ base: [], phone: [], tablet: [], desktop: [], ...containerLists() });
 const copyLists = () => ({ phone: [] as string[], tablet: [] as string[] });
-const newRules = (): RuleSet => ({ base: [], wide: [], phone: [], tablet: [], desktop: [], container: containerLists(), reduced: [], states: { groupHover: sizeLists(), groupFocus: sizeLists(), hover: sizeLists(), selected: sizeLists(), focus: sizeLists(), active: sizeLists() }, copies: { rest: copyLists(), groupHover: copyLists(), groupFocus: copyLists(), hover: copyLists(), selected: copyLists(), focus: copyLists(), active: copyLists() } });
+const newRules = (): RuleSet => ({
+  base: [],
+  wide: [],
+  phone: [],
+  tablet: [],
+  desktop: [],
+  container: containerLists(),
+  reduced: [],
+  states: {
+    groupHover: sizeLists(),
+    groupFocus: sizeLists(),
+    hover: sizeLists(),
+    selected: sizeLists(),
+    focus: sizeLists(),
+    active: sizeLists()
+  },
+  copies: {
+    rest: copyLists(),
+    groupHover: copyLists(),
+    groupFocus: copyLists(),
+    hover: copyLists(),
+    selected: copyLists(),
+    focus: copyLists(),
+    active: copyLists()
+  }
+});
 const WIDE_QUERY = '(min-width: 768px)';
 /**
  * Where each interactive state applies. `:where()` adds no weight, so a state rule is exactly as strong as the rule it
@@ -65,7 +144,12 @@ const WIDE_QUERY = '(min-width: 768px)';
  * it counts as its hover: a card whose link inside it is tabbed to shows its focus style (#3492). A box that holds
  * content takes no focus of its own, so this gives its focus style a meaning rather than changing one.
  */
-const STATE_PSEUDO: Record<Exclude<StyleState, GroupStyleState>, string> = { hover: ':hover', selected: '[aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]', focus: ':focus-visible, .so-action:focus-visible > *, :has(:focus-visible)', active: ':active, .so-action:active > *' };
+const STATE_PSEUDO: Record<Exclude<StyleState, GroupStyleState>, string> = {
+  hover: ':hover',
+  selected: '[aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]',
+  focus: ':focus-visible, .so-action:focus-visible > *, :has(:focus-visible)',
+  active: ':active, .so-action:active > *'
+};
 /**
  * A `selected` rule is written six pseudo-classes heavier than its element's own selector (`:not(:root)` holds for
  * every element but the page's root and weighs a class), in every layer alike. The theme styles a chosen tab, segment
@@ -82,7 +166,10 @@ const HOVER_QUERY = '(hover: hover)';
  * When an interaction group counts as hovered, or as holding focus: itself, or the action link that wraps it (a card
  * with an action is that link's one child, and the link is what takes focus and can be hovered around it).
  */
-const GROUP_PSEUDO: Record<GroupStyleState, string> = { groupHover: ':hover, .so-action:hover > *', groupFocus: ':focus-within, .so-action:focus-within > *' };
+const GROUP_PSEUDO: Record<GroupStyleState, string> = {
+  groupHover: ':hover, .so-action:hover > *',
+  groupFocus: ':focus-within, .so-action:focus-within > *'
+};
 
 /**
  * The selector of a group state rule for the element `subject` names. It applies while a group around the element is
@@ -158,14 +245,25 @@ function nodeDisplay(layout: unknown): string | null {
   return layout === 'stack' || layout === 'row' ? 'flex' : layout === 'grid' ? 'grid' : layout === 'block' ? 'block' : null;
 }
 
-
 /**
  * For a part shown again by an instance (`hidden: false`), the display value that undoes the definition's or
  * variant's `display: none` at that scope, or null when nothing hides it there.
  */
-function unhider(def: ComponentDefinition, nodeId: string, variants: InstanceNode['variants'] | null, override: ResponsiveStyles, earlier: ResponsiveStyles[] = [], later: ResponsiveStyles[] = []) {
+function unhider(
+  def: ComponentDefinition,
+  nodeId: string,
+  variants: InstanceNode['variants'] | null,
+  override: ResponsiveStyles,
+  earlier: ResponsiveStyles[] = [],
+  later: ResponsiveStyles[] = []
+) {
   const natural = naturalDisplay(def.tree?.nodes[nodeId]);
-  const layers = [def.tree?.nodes[nodeId]?.styles, ...earlier, ...(variants === null ? [] : selectedVariantStyles(def, variants, nodeId)), ...later].filter(Boolean) as ResponsiveStyles[];
+  const layers = [
+    def.tree?.nodes[nodeId]?.styles,
+    ...earlier,
+    ...(variants === null ? [] : selectedVariantStyles(def, variants, nodeId)),
+    ...later
+  ].filter(Boolean) as ResponsiveStyles[];
   return (scope: ResponsiveScope): string | null => {
     const scopes: ResponsiveScope[] = scope === 'base' ? ['base', 'phone', 'tablet', 'desktop'] : ['base', scope];
     if (!layers.some((l) => scopes.some((s) => l[s]?.hidden === true))) return null;
@@ -205,7 +303,6 @@ const shownGate = (raw: string, size: 'phone' | 'tablet' | 'desktop', mark: stri
  */
 const ORDER = styleDeclOrder;
 
-
 /** What a background image is written from (see RuleOpts.media). */
 interface MediaOpts {
   assets: Record<string, AssetRecord>;
@@ -221,7 +318,17 @@ interface MediaOpts {
  * and a tablet's screen need, in those sizes' own rules. Written by the generator from the library, never through
  * safeDecl, which refuses url() everywhere else.
  */
-function addBackgroundImage(rules: RuleSet, selector: string, value: StyleValue, scope: StyleScope, state: StyleState | null, media: MediaOpts, decls: string[], strong?: boolean, parallax = false) {
+function addBackgroundImage(
+  rules: RuleSet,
+  selector: string,
+  value: StyleValue,
+  scope: StyleScope,
+  state: StyleState | null,
+  media: MediaOpts,
+  decls: string[],
+  strong?: boolean,
+  parallax = false
+) {
   const span = scope === 'phone' ? RANGE_WIDTHS.phone : scope === 'tablet' ? RANGE_WIDTHS.tablet : undefined;
   const own = backgroundImageDecls(value, media.assets, span, media.files, parallax);
   if (!own.length) return;
@@ -246,15 +353,19 @@ function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[
  */
 const movesNormal = (frame: ParallaxFrame | undefined, decls: string[]) => frame === 'box' && decls.includes('position: static');
 function movingNormal(input: ResponsiveStyles, opts: RuleOpts): string[] {
-  const placed = [input, ...(opts.under ?? [])].some((layer) => Object.values(layer ?? {}).some((p) => !!p && typeof p === 'object' && p.position !== undefined && p.position !== 'static'));
+  const placed = [input, ...(opts.under ?? [])].some((layer) =>
+    Object.values(layer ?? {}).some((p) => !!p && typeof p === 'object' && p.position !== undefined && p.position !== 'static')
+  );
   return placed ? ['position: relative'] : ['position: relative', 'inset: auto'];
 }
 
 /** A framed image is its frame, a flex box (see SoImage): shown again, it is laid out as one. */
-const framedUnhide = (unhide: NonNullable<RuleOpts['unhide']>): NonNullable<RuleOpts['unhide']> => (scope) => {
-  const d = unhide(scope);
-  return d === 'block' ? 'flex' : d;
-};
+const framedUnhide =
+  (unhide: NonNullable<RuleOpts['unhide']>): NonNullable<RuleOpts['unhide']> =>
+  (scope) => {
+    const d = unhide(scope);
+    return d === 'block' ? 'flex' : d;
+  };
 
 /** Each declaration once, at its last place in the rule: for the generated declarations the builder writes itself. */
 const lastCopies = (decls: string[]) => decls.filter((d, i) => decls.lastIndexOf(d) === i);
@@ -274,7 +385,12 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
   const rule = (decls: string[]) => `${selector} {\n${decls.map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
   const media = opts.link ? undefined : opts.media;
   // A picture's variables never come from an element around this one.
-  if (media) rules.base.push(`${quiet} {\n${resetDecls().map((d) => `\t${d};`).join('\n')}\n}`);
+  if (media)
+    rules.base.push(
+      `${quiet} {\n${resetDecls()
+        .map((d) => `\t${d};`)
+        .join('\n')}\n}`
+    );
   for (const scope of ['base', 'phone', 'tablet', 'desktop'] as const) {
     // Showing a part a weaker layer hides needs an explicit display value, decided before visibility folding, and
     // only in the ranges where it is hidden: anywhere else the weaker layer's own layout must keep applying.
@@ -300,7 +416,12 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
       // A gradient cannot go through the hover state's color-mix(), so it stays as it is on hover.
       if (opts.link && k === 'background' && out.length) {
         const v = props[k];
-        out.splice(0, out.length, ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')), `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`);
+        out.splice(
+          0,
+          out.length,
+          ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')),
+          `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`
+        );
       }
       if (opts.link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
       const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? wide : decls;
@@ -311,15 +432,27 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
       fallback.push(...styleFallbackCss(k, props[k]).filter(safeDecl));
       reduced.push(...styleReducedMotionCss(k, props[k]).filter(safeDecl));
     }
-    if (fallback.length) rules[scope].push(`${quiet} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
+    if (fallback.length)
+      rules[scope].push(
+        `${quiet} {\n${lastCopies(fallback)
+          .map((d) => `\t${d};`)
+          .join('\n')}\n}`
+      );
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
     if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(movingNormal(input, opts))));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
-    if (gated && scope === 'base') for (const size of ['phone', 'tablet', 'desktop'] as const) rules.base.push(`@media ${MEDIA_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`);
+    if (gated && scope === 'base')
+      for (const size of ['phone', 'tablet', 'desktop'] as const)
+        rules.base.push(`@media ${MEDIA_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`);
     else if (gated && scope !== 'base') rules[scope].push(`${wrap(shownGate(raw, scope, opts.gateHides!))} {\n\tdisplay: none;\n}`);
     // At every size: a transition set for one size is turned off wherever the element is. Against important styles
     // (a code component's placement) it takes their own selector, and wins by coming last.
-    if (reduced.length) rules.reduced.push(`${opts.important ? selector : quiet} {\n${lastCopies(reduced).map((d) => `\t${d};`).join('\n')}\n}`);
+    if (reduced.length)
+      rules.reduced.push(
+        `${opts.important ? selector : quiet} {\n${lastCopies(reduced)
+          .map((d) => `\t${d};`)
+          .join('\n')}\n}`
+      );
     // Shown at all sizes: each range where it is hidden gets the display its own layout gives it.
     if (scope === 'base' && input.base?.hidden === false && opts.unhide)
       for (const r of ['phone', 'tablet', 'desktop'] as const) {
@@ -363,7 +496,12 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       const out = framedDecls(opts.frame, styleToCss(k, props[k]));
       if (opts.link && k === 'background' && out.length) {
         const v = props[k];
-        out.splice(0, out.length, ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')), `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`);
+        out.splice(
+          0,
+          out.length,
+          ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')),
+          `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`
+        );
       }
       if (opts.link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
       const safe = out.filter(safeDecl);
@@ -373,17 +511,40 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
       reduced.push(...styleReducedMotionCss(k, props[k]).filter(safeDecl));
     }
     const list = rules.container[scope];
-    if (fallback.length) list.push(`${quiet} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
-    if (decls.length) list.push(`${selector} {\n${oneStartLine(oneTranslate(decls)).map((d) => `\t${mark(d)};`).join('\n')}\n}`);
-    if (movesNormal(opts.frame, decls)) list.push(whereMoving(`${selector} {\n${movingNormal(input, opts).map((d) => `\t${mark(d)};`).join('\n')}\n}`));
-    if (reduced.length) rules.reduced.push(`${opts.important ? selector : quiet} {\n${lastCopies(reduced).map((d) => `\t${d};`).join('\n')}\n}`);
+    if (fallback.length)
+      list.push(
+        `${quiet} {\n${lastCopies(fallback)
+          .map((d) => `\t${d};`)
+          .join('\n')}\n}`
+      );
+    if (decls.length)
+      list.push(
+        `${selector} {\n${oneStartLine(oneTranslate(decls))
+          .map((d) => `\t${mark(d)};`)
+          .join('\n')}\n}`
+      );
+    if (movesNormal(opts.frame, decls))
+      list.push(
+        whereMoving(
+          `${selector} {\n${movingNormal(input, opts)
+            .map((d) => `\t${mark(d)};`)
+            .join('\n')}\n}`
+        )
+      );
+    if (reduced.length)
+      rules.reduced.push(
+        `${opts.important ? selector : quiet} {\n${lastCopies(reduced)
+          .map((d) => `\t${d};`)
+          .join('\n')}\n}`
+      );
     if (decls.some((d) => /^display\s*:/i.test(d))) {
       // Hidden at a screen size by this layer's own rules there: hidden in every container too. A stronger layer's
       // display shows what a weaker one hides, at a container width as at a screen size.
       const hidden = (['phone', 'tablet', 'desktop'] as const).filter((size) => displayWinner([input], size) === 'none');
       const hide = (size: 'phone' | 'tablet' | 'desktop') => (opts.gateHides ? wrap(shownGate(raw, size, opts.gateHides)) : selector);
       if (hidden.length === 3 && !opts.gateHides) list.push(`${selector} {\n\t${mark('display: none')};\n}`);
-      else for (const size of hidden) list.push(`@media ${MEDIA_QUERIES[size]} {\n\t${hide(size)} {\n\t\t${mark('display: none')};\n\t}\n}`);
+      else
+        for (const size of hidden) list.push(`@media ${MEDIA_QUERIES[size]} {\n\t${hide(size)} {\n\t\t${mark('display: none')};\n\t}\n}`);
     }
   }
   restoreContainerLayouts(rules, selector, input, opts);
@@ -398,7 +559,10 @@ function restoreContainerLayouts(rules: RuleSet, selector: string, styles: Respo
   const unhide = opts.unhide;
   if (!unhide || !opts.under?.length) return;
   const sizes = ['phone', 'tablet', 'desktop'] as const;
-  const shown = sizes.filter((size) => (styles[size]?.hidden === false || (styles.base?.hidden === false && styles[size]?.hidden === undefined)) && unhide(size) !== null);
+  const shown = sizes.filter(
+    (size) =>
+      (styles[size]?.hidden === false || (styles.base?.hidden === false && styles[size]?.hidden === undefined)) && unhide(size) !== null
+  );
   if (!shown.length) return;
   const mark = (d: string) => (opts.important ? important(d) : d);
   for (const scope of CONTAINER_SCOPES) {
@@ -413,7 +577,6 @@ function restoreContainerLayouts(rules: RuleSet, selector: string, styles: Respo
     else for (const size of shown) rules.container[scope].push(`@media ${MEDIA_QUERIES[size]} {\n${rule.replace(/^/gm, '\t')}\n}`);
   }
 }
-
 
 /**
  * The rules for each interactive state at each size, on the element itself. Only appearance properties are written
@@ -435,7 +598,9 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
       // A shift, scale or turn, written apart so it moves the element only for visitors who have not asked for less motion.
       const motion: string[] = [];
       const media = opts.link ? undefined : opts.media;
-      const selector = wrap(group ? groupStateSelector(base, state) : `${base}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`);
+      const selector = wrap(
+        group ? groupStateSelector(base, state) : `${base}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`
+      );
       for (const k of Object.keys(props).sort((a, b) => ORDER(a) - ORDER(b) || a.localeCompare(b))) {
         if (!isStateStyleProp(k, state)) continue;
         if (k === 'backgroundImage') {
@@ -449,7 +614,19 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
         // It paints through the variable too, so a stronger layer's resting colour (which sets only the variable)
         // still wins, as it does over every other state value; a text button paints no background of its own.
         if (opts.link && k === 'background')
-          out.splice(0, out.length, ...out.flatMap((d) => (d.startsWith('background:') ? [d.replace(/^background:/, '--so-btn-bg:'), d.replace(/^background:/, '--so-btn-bg-hover:'), 'background: var(--so-btn-bg)'] : [d])));
+          out.splice(
+            0,
+            out.length,
+            ...out.flatMap((d) =>
+              d.startsWith('background:')
+                ? [
+                    d.replace(/^background:/, '--so-btn-bg:'),
+                    d.replace(/^background:/, '--so-btn-bg-hover:'),
+                    'background: var(--so-btn-bg)'
+                  ]
+                : [d]
+            )
+          );
         if (opts.link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
         const safe = out.filter(safeDecl);
         if (STATE_MOTION_PROPS.has(k)) {
@@ -457,15 +634,24 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
           continue;
         }
         decls.push(...safe);
-        if (media && k === 'background' && safe.length && safe.some((d) => d.startsWith('background:'))) decls.push(...paintDecls(backgroundImageLayers(props[k])));
+        if (media && k === 'background' && safe.length && safe.some((d) => d.startsWith('background:')))
+          decls.push(...paintDecls(backgroundImageLayers(props[k])));
       }
-      const rule = (list: string[]) => `${selector} {\n${lastCopies(list).map((d) => `\t${opts.important ? important(d) : d};`).join('\n')}\n}`;
+      const rule = (list: string[]) =>
+        `${selector} {\n${lastCopies(list)
+          .map((d) => `\t${opts.important ? important(d) : d};`)
+          .join('\n')}\n}`;
       if (decls.length) rules.states[state][scope].push(rule(decls));
       // Right after the state's other rule, so it keeps its place among the states and sizes.
       if (motion.length) rules.states[state][scope].push(`@media ${MOTION_OK_QUERY} {\n${rule(motion).replace(/^/gm, '\t')}\n}`);
     }
   }
-  if (fallback.length) rules.base.push(`${wrap(`:where(${base})`)} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
+  if (fallback.length)
+    rules.base.push(
+      `${wrap(`:where(${base})`)} {\n${lastCopies(fallback)
+        .map((d) => `\t${d};`)
+        .join('\n')}\n}`
+    );
 }
 
 const containerBlock = (query: string, list: string[]) => `@container ${query} {\n${list.map((r) => r.replace(/^/gm, '\t')).join('\n')}\n}`;
@@ -480,16 +666,22 @@ export function emitRules(rules: RuleSet): string {
     out.push(block(MEDIA_QUERIES[scope], list));
   }
   // Each container width range after every screen size, so it wins over a screen size's value in the same layer.
-  for (const scope of CONTAINER_SCOPES) if (rules.container[scope].length) out.push(containerBlock(CONTAINER_QUERIES[scope], rules.container[scope]));
+  for (const scope of CONTAINER_SCOPES)
+    if (rules.container[scope].length) out.push(containerBlock(CONTAINER_QUERIES[scope], rules.container[scope]));
   // Every state after every resting rule, so a state beats the resting style at every size, as hand-written `:hover`
   // does; within a state, a size's own rule after the rule for all sizes; and the element's own states after its
   // group's, active after focus after hover, so the state a visitor is in last, and nearest, wins while several hold.
   for (const state of STYLE_STATES)
     for (const scope of STYLE_SCOPES) {
-      const list = scope === 'phone' || scope === 'tablet' ? [...rules.copies[state][scope], ...rules.states[state][scope]] : rules.states[state][scope];
+      const list =
+        scope === 'phone' || scope === 'tablet'
+          ? [...rules.copies[state][scope], ...rules.states[state][scope]]
+          : rules.states[state][scope];
       if (!list.length) continue;
       const cq = isContainerScope(scope);
-      const query = [scope === 'base' || cq ? null : MEDIA_QUERIES[scope], state === 'hover' || state === 'groupHover' ? HOVER_QUERY : null].filter(Boolean).join(' and ');
+      const query = [scope === 'base' || cq ? null : MEDIA_QUERIES[scope], state === 'hover' || state === 'groupHover' ? HOVER_QUERY : null]
+        .filter(Boolean)
+        .join(' and ');
       // A container range's state rules sit in its container block, inside the hover query where there is one.
       const body = cq ? [containerBlock(CONTAINER_QUERIES[scope], list)] : list;
       if (query) out.push(block(query, body));
@@ -524,7 +716,13 @@ function designMedia(state: ProjectState, def: ComponentDefinition | undefined, 
   if (!def || !tree || !Object.hasOwn(tree.nodes, nodeId) || seen.has(`${def.id}/${nodeId}`)) return false;
   seen.add(`${def.id}/${nodeId}`);
   const n = tree.nodes[nodeId];
-  if (hasBackgroundImage(n.styles) || axesOf(def).some(([, a]) => Object.values(a.options).some((o) => !!o.styles && Object.hasOwn(o.styles, nodeId) && hasBackgroundImage(o.styles[nodeId])))) return true;
+  if (
+    hasBackgroundImage(n.styles) ||
+    axesOf(def).some(([, a]) =>
+      Object.values(a.options).some((o) => !!o.styles && Object.hasOwn(o.styles, nodeId) && hasBackgroundImage(o.styles[nodeId]))
+    )
+  )
+    return true;
   if (n.kind !== 'instance') return false;
   if (hasBackgroundImage(n.overrides?.root)) return true;
   const inner = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
@@ -592,7 +790,8 @@ function findParallaxNodes(state: ProjectState): readonly string[] {
     if (!def.tree) continue;
     walk(def.tree, def.id);
     for (const [, axis] of axesOf(def))
-      for (const option of Object.values(axis.options)) for (const nodeId of Object.keys(option.styles ?? {})) if (setsParallax(option.styles![nodeId])) out.add(`${def.id}/${nodeId}`);
+      for (const option of Object.values(axis.options))
+        for (const nodeId of Object.keys(option.styles ?? {})) if (setsParallax(option.styles![nodeId])) out.add(`${def.id}/${nodeId}`);
   }
   return [...out].sort();
 }
@@ -602,7 +801,11 @@ function findParallaxNodes(state: ProjectState): readonly string[] {
  * element) unless it is a carousel's track, whose children are its slides. A component placed in a design is framed
  * as the code component at the root of it is, through any designs between (see instanceFrame). Undefined for every other node.
  */
-export function parallaxFrame(state: ProjectState, def: ComponentDefinition | null | undefined, node: GraphNode | undefined): ParallaxFrame | undefined {
+export function parallaxFrame(
+  state: ProjectState,
+  def: ComponentDefinition | null | undefined,
+  node: GraphNode | undefined
+): ParallaxFrame | undefined {
   if (node?.kind === 'instance') return instanceFrame(state, node);
   if (!node || (node.kind !== 'image' && node.kind !== 'element')) return undefined;
   if (!parallaxNodes(state).has(`${def?.id ?? ''}/${node.id}`)) return undefined;
@@ -629,9 +832,11 @@ function codeFrameKind(def: ComponentDefinition, partId: string): ParallaxFrame 
  */
 function instanceFrame(state: ProjectState, node: InstanceNode): ParallaxFrame | undefined {
   const seen = new Set<string>();
-  for (let at: InstanceNode | undefined = node; at && !seen.has(at.definitionId); ) {
+  for (let at: InstanceNode | undefined = node; at && !seen.has(at.definitionId);) {
     seen.add(at.definitionId);
-    const placed: ComponentDefinition | undefined = Object.hasOwn(state.components, at.definitionId) ? state.components[at.definitionId] : undefined;
+    const placed: ComponentDefinition | undefined = Object.hasOwn(state.components, at.definitionId)
+      ? state.components[at.definitionId]
+      : undefined;
     // Code converted from a design is styled as its design (calledFor), whose rules frame it there.
     if (placed?.kind === 'code') return designCalled(state, placed) ? undefined : codeParallaxFrame(placed, 'root', at.overrides?.root);
     const root: GraphNode | undefined = placed?.kind === 'managed' && placed.tree ? placed.tree.nodes[placed.tree.rootIds[0]] : undefined;
@@ -641,7 +846,11 @@ function instanceFrame(state: ProjectState, node: InstanceNode): ParallaxFrame |
 }
 
 /** How a part of a code component's placement is framed, where the placement's own override turns Parallax on for it. */
-export function codeParallaxFrame(def: ComponentDefinition, partId: string, styles: ResponsiveStyles | undefined): ParallaxFrame | undefined {
+export function codeParallaxFrame(
+  def: ComponentDefinition,
+  partId: string,
+  styles: ResponsiveStyles | undefined
+): ParallaxFrame | undefined {
   return setsParallax(styles) ? codeFrameKind(def, partId) : undefined;
 }
 
@@ -649,8 +858,6 @@ export function codeParallaxFrame(def: ComponentDefinition, partId: string, styl
 function mediaFor(state: ProjectState, capable: boolean, files?: Map<string, string>): MediaOpts | undefined {
   return capable ? { assets: state.assets.assets, ...(files ? { files } : {}) } : undefined;
 }
-
-
 
 /**
  * The files a design's pictures are drawn from, for its own .svelte file's <style> block: each picture's variable (see
@@ -662,7 +869,10 @@ export function designFileCss(state: ProjectState, def: ComponentDefinition): st
   const files = new Map<string, string>();
   definitionRules(state, def, false, files);
   if (!files.size) return '';
-  return `:global(:root) {\n${[...files].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `\t${k}: ${v};`).join('\n')}\n}`;
+  return `:global(:root) {\n${[...files]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `\t${k}: ${v};`)
+    .join('\n')}\n}`;
 }
 
 /**
@@ -670,7 +880,11 @@ export function designFileCss(state: ProjectState, def: ComponentDefinition): st
  * placement's site style in (see propVarAttr). One that cannot follow it (a property gone or of another group, a
  * nested placement's) writes nothing, rather than reading a variable an element around it may carry.
  */
-function boundStyles(def: ComponentDefinition, node: GraphNode | undefined, rs: ResponsiveStyles | undefined): ResponsiveStyles | undefined {
+function boundStyles(
+  def: ComponentDefinition,
+  node: GraphNode | undefined,
+  rs: ResponsiveStyles | undefined
+): ResponsiveStyles | undefined {
   if (!rs || !hasStylePropRef(rs)) return rs;
   const out: ResponsiveStyles = {};
   for (const [key, props] of Object.entries(rs)) {
@@ -698,11 +912,13 @@ export function boundProps(def: ComponentDefinition, node: GraphNode): string[] 
     if (!hasStylePropRef(rs)) return;
     for (const [key, props] of Object.entries(rs!)) {
       if (!parseStyleScopeKey(key) || !props || typeof props !== 'object') continue;
-      for (const [prop, v] of Object.entries(props as Record<string, StyleValue>)) if (isStylePropRef(v) && !styleBindingProblem(def, node, prop, v)) out.add(v.$prop);
+      for (const [prop, v] of Object.entries(props as Record<string, StyleValue>))
+        if (isStylePropRef(v) && !styleBindingProblem(def, node, prop, v)) out.add(v.$prop);
     }
   };
   add((node as { styles?: ResponsiveStyles }).styles);
-  for (const [, a] of axesOf(def)) for (const o of Object.values(a.options)) add(o.styles && Object.hasOwn(o.styles, node.id) ? o.styles[node.id] : undefined);
+  for (const [, a] of axesOf(def))
+    for (const o of Object.values(a.options)) add(o.styles && Object.hasOwn(o.styles, node.id) ? o.styles[node.id] : undefined);
   return [...out].sort();
 }
 
@@ -721,8 +937,16 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
   const lookups = new Map<string, (nodeId: string) => string | null>();
   for (const id of Object.keys(def.tree.nodes).sort()) {
     const n = def.tree.nodes[id];
-    addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), { link: n.kind === 'link', wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, id), files), frame: parallaxFrame(state, def, n), grouped: group(id) !== null });
-    if (n.kind === 'instance' && n.overrides) addOverrideRules(rules, state, def, n, `.${nodeClass(def, id)}`, wrap, files, group(id) !== null, lookups);
+    addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), {
+      link: n.kind === 'link',
+      wrap,
+      gateHides: standalone ? shownMark(def) : undefined,
+      media: mediaFor(state, designMedia(state, def, id), files),
+      frame: parallaxFrame(state, def, n),
+      grouped: group(id) !== null
+    });
+    if (n.kind === 'instance' && n.overrides)
+      addOverrideRules(rules, state, def, n, `.${nodeClass(def, id)}`, wrap, files, group(id) !== null, lookups);
   }
   const axes = axesOf(def);
   axes.forEach(([axis, a], index) => {
@@ -735,10 +959,21 @@ export function definitionRules(state: ProjectState, def: ComponentDefinition, s
         // The option's class and the node's, on the node itself: variant rules beat node rules and lose to overrides.
         const sel = `${vc}.${nodeClass(def, nid)}`;
         // An axis earlier in the cascade may be what hides this node, so showing it again has to undo that too.
-        const earlier = axes.slice(0, index).flatMap(([, x]) => Object.values(x.options).flatMap((o) => (o.styles?.[nid] ? [o.styles[nid]] : [])));
+        const earlier = axes
+          .slice(0, index)
+          .flatMap(([, x]) => Object.values(x.options).flatMap((o) => (o.styles?.[nid] ? [o.styles[nid]] : [])));
         // No container layout is restored for an option's show (see restoreContainerLayouts): its options and the other
         // axes' share one stylesheet block, where it would come after another option's hide.
-        const opts = { link: def.tree!.nodes[nid]?.kind === 'link', wideColumns: true, unhide: unhider(def, nid, null, v.styles![nid], earlier), wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, nid), files), frame: parallaxFrame(state, def, def.tree!.nodes[nid]), grouped: group(nid) !== null };
+        const opts = {
+          link: def.tree!.nodes[nid]?.kind === 'link',
+          wideColumns: true,
+          unhide: unhider(def, nid, null, v.styles![nid], earlier),
+          wrap,
+          gateHides: standalone ? shownMark(def) : undefined,
+          media: mediaFor(state, designMedia(state, def, nid), files),
+          frame: parallaxFrame(state, def, def.tree!.nodes[nid]),
+          grouped: group(nid) !== null
+        };
         const styles = boundStyles(def, def.tree!.nodes[nid], v.styles![nid]);
         addRules(rules, sel, styles, opts);
       }
@@ -839,11 +1074,19 @@ export const LIST_EMPTY_CLASS = 'so-collection-empty';
 
 /** Whether a tree holds a collection loop, or a placement's connected list, with an empty-state message (#2870). */
 export const saysWhenEmpty = (tree: NodeTree | undefined) =>
-  Object.values(tree?.nodes ?? {}).some((n) => !!n && (loopEmptyMessage(n) !== undefined || (n.kind === 'instance' && Object.values(n.listSources ?? {}).some((c) => listEmptyMessage((c as { empty?: unknown } | undefined)?.empty) !== undefined))));
+  Object.values(tree?.nodes ?? {}).some(
+    (n) =>
+      !!n &&
+      (loopEmptyMessage(n) !== undefined ||
+        (n.kind === 'instance' &&
+          Object.values(n.listSources ?? {}).some((c) => listEmptyMessage((c as { empty?: unknown } | undefined)?.empty) !== undefined)))
+  );
 
 /** Whether any page, layout, shared header or footer, or design has a collection list that says when it finds nothing. */
 function usesListEmpty(state: ProjectState): boolean {
-  return treeOwners(state).some((t) => saysWhenEmpty(t.tree)) || sortedDefs(state).some((d) => d.kind === 'managed' && saysWhenEmpty(d.tree));
+  return (
+    treeOwners(state).some((t) => saysWhenEmpty(t.tree)) || sortedDefs(state).some((d) => d.kind === 'managed' && saysWhenEmpty(d.tree))
+  );
 }
 
 /**
@@ -852,11 +1095,15 @@ function usesListEmpty(state: ProjectState): boolean {
  */
 export function listEmptyCss(global = false): string {
   const g = (sel: string) => (global ? `:global(${sel})` : sel);
-  return [`/* A collection list's message for when it finds nothing. */`, `${g(`:where(.${LIST_EMPTY_CLASS})`)} { grid-column: 1 / -1; flex: 1 1 100%; }`].join('\n');
+  return [
+    `/* A collection list's message for when it finds nothing. */`,
+    `${g(`:where(.${LIST_EMPTY_CLASS})`)} { grid-column: 1 / -1; flex: 1 1 100%; }`
+  ].join('\n');
 }
 
 /** Whether a tree holds a decorative divider shape the generator draws. */
-export const drawsBand = (tree: NodeTree | undefined) => Object.values(tree?.nodes ?? {}).some((n) => n?.kind === 'divider' && (n.shape === 'angle' || n.shape === 'wave' || n.shape === 'icon'));
+export const drawsBand = (tree: NodeTree | undefined) =>
+  Object.values(tree?.nodes ?? {}).some((n) => n?.kind === 'divider' && (n.shape === 'angle' || n.shape === 'wave' || n.shape === 'icon'));
 
 /** Whether any page, layout, shared header or footer, or design shows a decorative divider shape. */
 function usesDividerShapes(state: ProjectState): boolean {
@@ -865,7 +1112,11 @@ function usesDividerShapes(state: ProjectState): boolean {
 
 /** Whether a design has a dialog or drawer that works (see stateWidgets). */
 function hasOverlays(def: ComponentDefinition): boolean {
-  return def.kind === 'managed' && !!def.tree && Object.values(def.tree.nodes).some((n) => n?.kind === 'element' && n.overlay !== undefined && !overlayProblem(def, n));
+  return (
+    def.kind === 'managed' &&
+    !!def.tree &&
+    Object.values(def.tree.nodes).some((n) => n?.kind === 'element' && n.overlay !== undefined && !overlayProblem(def, n))
+  );
 }
 
 /**
@@ -949,7 +1200,11 @@ function addOverrideRules(
     // A code component's own styles are scoped, so its inner parts are reached only by the classes it is given.
     if (def.kind === 'code' && partId !== 'root') {
       const cls = nestedOverrideClass(owner, inst.id, partId);
-      addRules(rules, `.${cls}.${cls}.${cls}`, inst.overrides![partId], { ...overrideOpts(state, def, inst, partId, files), wrap, grouped });
+      addRules(rules, `.${cls}.${cls}.${cls}`, inst.overrides![partId], {
+        ...overrideOpts(state, def, inst, partId, files),
+        wrap,
+        grouped
+      });
       continue;
     }
     // Doubled root selector: nested overrides must beat the nested definition's variant rules.
@@ -959,7 +1214,12 @@ function addOverrideRules(
     // placed inside this one (in its slot). Its state rules name the class the part takes for this override instead,
     // as strong as the resting rule.
     const marker = nestedStateMarker(owner, def, inst, partId);
-    addRules(rules, sel, inst.overrides![partId], { ...overrideOpts(state, def, inst, partId, files), wrap, grouped, ...(marker ? { stateSelector: `.${marker}`.repeat(3) } : {}) });
+    addRules(rules, sel, inst.overrides![partId], {
+      ...overrideOpts(state, def, inst, partId, files),
+      wrap,
+      grouped,
+      ...(marker ? { stateSelector: `.${marker}`.repeat(3) } : {})
+    });
   }
 }
 
@@ -967,8 +1227,14 @@ function addOverrideRules(
  * The class an inner part of a managed component placed in a design takes (through `so_o`) for the design's state
  * rules on it: none for its root, which the design's own class reaches directly, or a part with no state rules.
  */
-export function nestedStateMarker(owner: ComponentDefinition, def: ComponentDefinition, inst: InstanceNode, partId: string): string | undefined {
-  if (def.kind !== 'managed' || partId === 'root' || !Object.hasOwn(def.parts, partId) || def.parts[partId].nodeId === def.tree?.rootIds[0]) return undefined;
+export function nestedStateMarker(
+  owner: ComponentDefinition,
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  partId: string
+): string | undefined {
+  if (def.kind !== 'managed' || partId === 'root' || !Object.hasOwn(def.parts, partId) || def.parts[partId].nodeId === def.tree?.rootIds[0])
+    return undefined;
   return hasStateStyles(inst.overrides?.[partId]) ? nestedStateClass(owner, inst.id, partId) : undefined;
 }
 
@@ -982,7 +1248,7 @@ function stylesCode(state: ProjectState, placed: ComponentDefinition, partId: st
   const def = calledFor(placed, designCalled(state, placed), partId);
   if (def.kind === 'code') return true;
   let target = def.tree?.nodes[def.parts[partId]?.nodeId ?? def.tree.rootIds[0]];
-  for (const seen = new Set<string>(); target?.kind === 'instance' && !seen.has(target.definitionId); ) {
+  for (const seen = new Set<string>(); target?.kind === 'instance' && !seen.has(target.definitionId);) {
     seen.add(target.definitionId);
     const inner = designCalled(state, state.components[target.definitionId]) ?? state.components[target.definitionId];
     if (inner?.kind === 'code') return true;
@@ -991,7 +1257,13 @@ function stylesCode(state: ProjectState, placed: ComponentDefinition, partId: st
   return false;
 }
 
-function overrideOpts(state: ProjectState, def: ComponentDefinition, inst: InstanceNode, partId: string, files?: Map<string, string>): RuleOpts {
+function overrideOpts(
+  state: ProjectState,
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  partId: string,
+  files?: Map<string, string>
+): RuleOpts {
   const nodeId = def.parts[partId]?.nodeId ?? def.tree?.rootIds[0] ?? '';
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
@@ -1004,18 +1276,25 @@ function overrideOpts(state: ProjectState, def: ComponentDefinition, inst: Insta
   };
 }
 
-
 /**
  * Rule options for one item's styles: what it shows again undoes the definition, variants and shared override. A part
  * that is a code component placed in the design takes them as important, as its shared override does.
  */
-function itemOverrideOpts(state: ProjectState, def: ComponentDefinition, inst: InstanceNode, partId: string, own: ResponsiveStyles): RuleOpts {
+function itemOverrideOpts(
+  state: ProjectState,
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  partId: string,
+  own: ResponsiveStyles
+): RuleOpts {
   const nodeId = def.parts[partId].nodeId;
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
     wideColumns: true,
     unhide: unhider(def, nodeId, inst.variants, own, [], inst.overrides?.[partId] ? [inst.overrides[partId]] : []),
-    under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(Boolean) as ResponsiveStyles[],
+    under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId), inst.overrides?.[partId]].filter(
+      Boolean
+    ) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
     media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]) || hasBackgroundImage(own)),
     frame: parallaxFrame(state, def, def.tree?.nodes[nodeId])
@@ -1076,8 +1355,12 @@ export function generateSiteCss(state: ProjectState): string {
           // take one more class to win whatever order the stylesheets load in.
           // A part that is itself a nested instance also carries its definition's three-class override rule.
           const target = def.tree?.nodes[def.parts[partId]?.nodeId ?? def.tree.rootIds[0]];
-          const sel = target?.kind === 'instance' ? `.${cls}.${cls}.${cls}.${cls}` : def.kind === 'code' ? `.${cls}.${cls}.${cls}` : `.${cls}.${cls}`;
-          addRules(rules, sel, n.overrides![partId], { ...overrideOpts(state, def, n, partId), grouped: partInInteractionGroup(def, partId, placed, lookups) });
+          const sel =
+            target?.kind === 'instance' ? `.${cls}.${cls}.${cls}.${cls}` : def.kind === 'code' ? `.${cls}.${cls}.${cls}` : `.${cls}.${cls}`;
+          addRules(rules, sel, n.overrides![partId], {
+            ...overrideOpts(state, def, n, partId),
+            grouped: partInInteractionGroup(def, partId, placed, lookups)
+          });
         }
         for (const partId of Object.keys(n.itemOverrides ?? {}).sort()) {
           // A part the code converted from a design added is its code's own (see calledFor).
@@ -1095,11 +1378,19 @@ export function generateSiteCss(state: ProjectState): string {
             const own = entry.items[itemId];
             // A hand-edited record that holds no styles writes nothing (validation reports it).
             if (!own || typeof own !== 'object') continue;
-            addRules(rules, `.${cls}`.repeat(times), keepWeakerHides(def!, n, partId, own), { ...itemOverrideOpts(state, def!, n, partId, own), grouped: partInInteractionGroup(def, partId, placed, lookups) });
+            addRules(rules, `.${cls}`.repeat(times), keepWeakerHides(def!, n, partId, own), {
+              ...itemOverrideOpts(state, def!, n, partId, own),
+              grouped: partInInteractionGroup(def, partId, placed, lookups)
+            });
           }
         }
       } else {
-        addRules(rules, `.${pageNodeClass(id)}`, n.styles, { link: n.kind === 'link', media: mediaFor(state, hasBackgroundImage(n.styles)), frame: parallaxFrame(state, undefined, n), grouped: group(id) !== null });
+        addRules(rules, `.${pageNodeClass(id)}`, n.styles, {
+          link: n.kind === 'link',
+          media: mediaFor(state, hasBackgroundImage(n.styles)),
+          frame: parallaxFrame(state, undefined, n),
+          grouped: group(id) !== null
+        });
       }
     }
   }
@@ -1119,7 +1410,9 @@ export function generateSiteCss(state: ProjectState): string {
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
   const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS), and the page filling the window.
-  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`);
+  return withScrimProperty(
+    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`
+  );
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
@@ -1152,7 +1445,13 @@ export function stateLocals(def: ComponentDefinition): Map<string, UiStateLocal>
   if (def.kind !== 'managed' || !def.state || typeof def.state !== 'object' || Array.isArray(def.state)) return out;
   for (const name of Object.keys(def.state).sort()) {
     const schema = declaredState(def, name);
-    if (schema) out.set(name, { local: `so_state_${name}`, schema, values: schema.type === 'enum' ? schema.options.map((o) => o.value) : [], ...(schema.type === 'item' ? { item: `so_state_${name}_item` } : {}) });
+    if (schema)
+      out.set(name, {
+        local: `so_state_${name}`,
+        schema,
+        values: schema.type === 'enum' ? schema.options.map((o) => o.value) : [],
+        ...(schema.type === 'item' ? { item: `so_state_${name}_item` } : {})
+      });
   }
   return out;
 }
@@ -1188,7 +1487,13 @@ export function repeatFilters(def: ComponentDefinition): FilterGen[] {
     if (n?.kind !== 'repeat' || n.filter === undefined || repeatFilterProblem(def, n)) continue;
     const list = def.properties[repeatProp(n)!] as ListProp;
     const field = list.fields[n.filter.field];
-    out.push({ repeat: n, host: parents.get(n.id)!, local: `so_filter_${out.length}`, field: n.filter.field, options: field.type === 'enum' ? field.options.map((o) => ({ value: o.value, label: o.label })) : undefined });
+    out.push({
+      repeat: n,
+      host: parents.get(n.id)!,
+      local: `so_filter_${out.length}`,
+      field: n.filter.field,
+      options: field.type === 'enum' ? field.options.map((o) => ({ value: o.value, label: o.label })) : undefined
+    });
   }
   return out;
 }

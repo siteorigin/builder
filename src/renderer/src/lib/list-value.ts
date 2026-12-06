@@ -25,7 +25,12 @@ const most = (schema: Pick<ListFieldSchema, 'max'>) => Math.min(schema.max ?? MA
  * that is no longer there, a cell the list does not have or a value of another kind for one, more rows than the list
  * holds, fewer than it needs). A new row starts with each cell's own default.
  */
-export function editList(rows: readonly ListItem[], edit: ListEdit, schema: Pick<ListFieldSchema, 'fields' | 'min' | 'max'>, makeId: () => string = () => newId('i')): { rows: ListItem[]; added: string | null } | null {
+export function editList(
+  rows: readonly ListItem[],
+  edit: ListEdit,
+  schema: Pick<ListFieldSchema, 'fields' | 'min' | 'max'>,
+  makeId: () => string = () => newId('i')
+): { rows: ListItem[]; added: string | null } | null {
   const at = 'itemId' in edit ? rows.findIndex((r) => r.id === edit.itemId) : -1;
   switch (edit.kind) {
     case 'insert': {
@@ -34,11 +39,13 @@ export function editList(rows: readonly ListItem[], edit: ListEdit, schema: Pick
       let id = makeId();
       while (taken.has(id)) id = makeId();
       const given: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(edit.item ?? {})) if (Object.hasOwn(schema.fields, k) && isCellValue(schema.fields[k], v)) given[k] = v;
+      for (const [k, v] of Object.entries(edit.item ?? {}))
+        if (Object.hasOwn(schema.fields, k) && isCellValue(schema.fields[k], v)) given[k] = v;
       const [row] = listFieldRows(schema, [{ ...given, id }]);
       if (!row) return null;
       const next = [...rows];
-      const place = edit.index !== undefined && Number.isInteger(edit.index) && edit.index >= 0 && edit.index <= rows.length ? edit.index : rows.length;
+      const place =
+        edit.index !== undefined && Number.isInteger(edit.index) && edit.index >= 0 && edit.index <= rows.length ? edit.index : rows.length;
       next.splice(place, 0, row);
       return { rows: next, added: id };
     }
@@ -66,7 +73,8 @@ export function editList(rows: readonly ListItem[], edit: ListEdit, schema: Pick
 }
 
 /** Whether every cell the list requires has a value in the row: one that does not cannot be saved yet. */
-export const rowComplete = (row: ListItem, schema: Pick<ListFieldSchema, 'fields'>): boolean => Object.entries(schema.fields).every(([k, cell]) => !cell.required || !isEmptyPropValue(cell, row[k]));
+export const rowComplete = (row: ListItem, schema: Pick<ListFieldSchema, 'fields'>): boolean =>
+  Object.entries(schema.fields).every(([k, cell]) => !cell.required || !isEmptyPropValue(cell, row[k]));
 
 /** What one edit does to an entry's list: the rows now waiting to be filled in, and the whole list to save (null: nothing to save yet). */
 export interface ListChange {
@@ -82,8 +90,17 @@ export interface ListChange {
  * (staged, shown after the others) until its required cells are filled and the list has the rows it needs, and is then
  * saved with them in one step. Every other edit is saved at once. Null when the edit changes nothing or cannot be made.
  */
-export function changeList(base: readonly ListItem[], staged: readonly ListItem[], edit: ListEdit, schema: Pick<ListFieldSchema, 'fields' | 'min' | 'max'>, makeId?: () => string): ListChange | null {
-  const ready = (waiting: ListItem[]): ListItem[] | null => (waiting.length && waiting.every((r) => rowComplete(r, schema)) && base.length + waiting.length >= (schema.min ?? 0) ? [...base, ...waiting] : null);
+export function changeList(
+  base: readonly ListItem[],
+  staged: readonly ListItem[],
+  edit: ListEdit,
+  schema: Pick<ListFieldSchema, 'fields' | 'min' | 'max'>,
+  makeId?: () => string
+): ListChange | null {
+  const ready = (waiting: ListItem[]): ListItem[] | null =>
+    waiting.length && waiting.every((r) => rowComplete(r, schema)) && base.length + waiting.length >= (schema.min ?? 0)
+      ? [...base, ...waiting]
+      : null;
   if (edit.kind === 'insert') {
     const made = editList([...base, ...staged], { kind: 'insert', item: edit.item }, schema, makeId);
     if (!made?.added) return null;

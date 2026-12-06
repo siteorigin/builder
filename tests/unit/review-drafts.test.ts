@@ -22,7 +22,15 @@ function site() {
     { type: 'page.create', pageId: 'pg_secret', title: 'Secret plans' },
     { type: 'page.update', pageId: 'pg_secret', draft: true },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'Opening day', publishedAt: '2026-11-01', draft: false, body: ['Hello.'] },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      title: 'Opening day',
+      publishedAt: '2026-11-01',
+      draft: false,
+      body: ['Hello.']
+    },
     { type: 'page.create', pageId: 'pg_other', title: 'Other plans' },
     { type: 'page.update', pageId: 'pg_other', draft: true }
   ]).state;
@@ -61,7 +69,11 @@ describe('choosing pages for a review (#1848)', () => {
     expect(reviewPages(publishedState(review.state)).map((p) => p.route)).not.toContain('/other-plans/');
     // The project's own state is left as it was.
     expect(state.pages.pg_secret.draft).toBe(true);
-    expect(reviewPages(publishedState(review.state), review.shown).find((p) => p.route === '/secret-plans/')).toEqual({ route: '/secret-plans/', title: 'Secret plans', draft: true });
+    expect(reviewPages(publishedState(review.state), review.shown).find((p) => p.route === '/secret-plans/')).toEqual({
+      route: '/secret-plans/',
+      title: 'Secret plans',
+      draft: true
+    });
     // None asked for: the site as it is.
     expect(reviewState(state, live, pages()).state).toBe(state);
   });
@@ -112,8 +124,24 @@ describe('choosing draft collection entries for a review (#2327)', () => {
   function posts() {
     return applyOperations(site(), [
       { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'notices', label: 'Notices' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_next', title: 'Summer hours', publishedAt: '2026-12-01', terms: { categories: ['notices'] }, body: ['Soon.'] },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_old', title: 'Before we opened', publishedAt: '2026-10-01', draft: true, body: ['Then.'] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_next',
+        title: 'Summer hours',
+        publishedAt: '2026-12-01',
+        terms: { categories: ['notices'] },
+        body: ['Soon.']
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_old',
+        title: 'Before we opened',
+        publishedAt: '2026-10-01',
+        draft: true,
+        body: ['Then.']
+      }
     ]).state;
   }
 
@@ -140,9 +168,15 @@ describe('choosing draft collection entries for a review (#2327)', () => {
     expect([...review.shown.entries]).toEqual(['en_next']);
     const published = applyOperations(state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', draft: false }]).state;
     // The same website as publishing it, its listings and category archive included.
-    expect(generateProject(publishedState(review.state), { instrument: false })).toEqual(generateProject(publishedState(published), { instrument: false }));
+    expect(generateProject(publishedState(review.state), { instrument: false })).toEqual(
+      generateProject(publishedState(published), { instrument: false })
+    );
     const shown = reviewPages(publishedState(review.state), review.shown);
-    expect(shown.find((p) => p.route === '/blog/summer-hours/')).toEqual({ route: '/blog/summer-hours/', title: 'Summer hours', draft: true });
+    expect(shown.find((p) => p.route === '/blog/summer-hours/')).toEqual({
+      route: '/blog/summer-hours/',
+      title: 'Summer hours',
+      draft: true
+    });
     expect(shown.find((p) => p.route === '/blog/opening-day/')).toEqual({ route: '/blog/opening-day/', title: 'Opening day' });
     // One not chosen stays out, and the project's own state is left as it was.
     expect(shown.map((p) => p.route)).not.toContain('/blog/before-we-opened/');
@@ -150,7 +184,9 @@ describe('choosing draft collection entries for a review (#2327)', () => {
   });
 
   it('leads a link to a chosen draft entry there, and still stops over one to a draft entry not chosen', () => {
-    const state = applyOperations(posts(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', body: ['See [summer hours](/blog/summer-hours/).'] }]).state;
+    const state = applyOperations(posts(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_one', body: ['See [summer hours](/blog/summer-hours/).'] }
+    ]).state;
     state.site.baseUrl = 'https://books.example';
     const live = publishedState(state);
     expect(publicationPlan(reviewState(state, live, entries('en_old')).state).draftLinks.map((l) => l.entryId)).toEqual(['en_next']);
@@ -163,9 +199,17 @@ describe('choosing draft collection entries for a review (#2327)', () => {
     delete state.collections.posts.entries.en_next;
     const live = publishedState(state);
     const page = reviewState(state, live, pages('pg_secret'));
-    expect([page.shown.pages.has('pg_secret'), page.shown.entries.size, page.state.collections.posts.entries.pg_secret.draft]).toEqual([true, 0, true]);
+    expect([page.shown.pages.has('pg_secret'), page.shown.entries.size, page.state.collections.posts.entries.pg_secret.draft]).toEqual([
+      true,
+      0,
+      true
+    ]);
     const entry = reviewState(state, live, entries('pg_secret'));
-    expect([entry.shown.pages.size, entry.state.pages.pg_secret.draft, entry.state.collections.posts.entries.pg_secret.draft]).toEqual([0, true, false]);
+    expect([entry.shown.pages.size, entry.state.pages.pg_secret.draft, entry.state.collections.posts.entries.pg_secret.draft]).toEqual([
+      0,
+      true,
+      false
+    ]);
   });
 
   it('does not offer a draft entry at an address the website or another draft has, and never takes a published entry’s', () => {
@@ -183,14 +227,20 @@ describe('choosing draft collection entries for a review (#2327)', () => {
     delete all.en_mid;
     // Of two drafts at one address, the one the site gives it to.
     all.en_next = { ...all.en_next, slug: 'before-we-opened' };
-    expect(reviewChoices(state, publishedState(state)).filter((c) => c.route === '/blog/before-we-opened/').map((c) => c.entryId)).toEqual(['en_next']);
+    expect(
+      reviewChoices(state, publishedState(state))
+        .filter((c) => c.route === '/blog/before-we-opened/')
+        .map((c) => c.entryId)
+    ).toEqual(['en_next']);
     expect(reviewState(state, publishedState(state), entries('en_old')).shown.entries.size).toBe(0);
   });
 
   it('still offers a published entry at the address a draft page holds', () => {
     const state = posts();
     state.pages.pg_secret = { ...state.pages.pg_secret, route: '/blog/opening-day/' };
-    expect(reviewChoices(state, publishedState(state)).filter((c) => c.route === '/blog/opening-day/' && !c.draft)).toEqual([{ route: '/blog/opening-day/', title: 'Opening day' }]);
+    expect(reviewChoices(state, publishedState(state)).filter((c) => c.route === '/blog/opening-day/' && !c.draft)).toEqual([
+      { route: '/blog/opening-day/', title: 'Opening day' }
+    ]);
   });
 
   it('offers no entry of a collection without entry pages', () => {

@@ -62,10 +62,16 @@ async function shot(state, check, { themes = THEMES, window = false, keep = fals
     await setTheme(theme);
     if (!keep) await win.mouse.move(900, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
-      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`);
+      throw new Error(
+        `state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`
+      );
     }
     const path = join(OUT, `storage-${state}--${theme}.png`);
     if (window) await win.screenshot({ path });
@@ -82,11 +88,18 @@ const openAssets = async () => {
 };
 const storage = win.getByTestId('asset-storage');
 const dialog = win.getByTestId('free-space-dialog');
-const scrollBody = (to) => win.evaluate((y) => document.querySelectorAll('aside.side-panel .panel-body').forEach((el) => (el.scrollTop = y === 'end' ? el.scrollHeight : 0)), to);
+const scrollBody = (to) =>
+  win.evaluate(
+    (y) => document.querySelectorAll('aside.side-panel .panel-body').forEach((el) => (el.scrollTop = y === 'end' ? el.scrollHeight : 0)),
+    to
+  );
 
 // ---- The Business starter: its sample images, then six more imported one at a time and a document ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -104,7 +117,9 @@ await pause(800);
 await shot('footer-rest', '[data-testid="asset-storage"]');
 
 // A saved version, then every unused image removed: their files are kept for Undo.
-const saved = await win.evaluate(async () => window.builder.project.saveVersion('Before the spring refresh', (await window.builder.project.snapshot()).workspaceKey));
+const saved = await win.evaluate(async () =>
+  window.builder.project.saveVersion('Before the spring refresh', (await window.builder.project.snapshot()).workspaceKey)
+);
 if (!saved.ok) throw new Error(`saving a version failed: ${saved.message}`);
 await win.getByRole('radio', { name: /^Unused/ }).click();
 await pause(300);
@@ -154,7 +169,11 @@ const more = dialog.locator('.storage-more').first();
 if (await more.count()) {
   await win.keyboard.press('Shift');
   await more.focus();
-  await shot('dialog-more-focus', '[data-testid="free-space-dialog"] .storage-more:focus-visible', { themes: ['light'], window: true, keep: true });
+  await shot('dialog-more-focus', '[data-testid="free-space-dialog"] .storage-more:focus-visible', {
+    themes: ['light'],
+    window: true,
+    keep: true
+  });
   await more.click();
   await pause(300);
   await shot('dialog-more', '[data-testid="free-space-dialog"] .storage-more[aria-expanded="true"]', { window: true });
@@ -168,7 +187,10 @@ await app.evaluate(({ ipcMain }) => {
   ipcMain.removeHandler('project:reclaimStorage');
   ipcMain.handle('project:reclaimStorage', () => ({ ok: false, message: 'Wait for the AI to finish, then try again.' }));
 });
-await dialog.locator('xpath=ancestor::div[contains(@class,"modal")]').getByRole('button', { name: /^Free / }).click();
+await dialog
+  .locator('xpath=ancestor::div[contains(@class,"modal")]')
+  .getByRole('button', { name: /^Free / })
+  .click();
 await dialog.getByText('Wait for the AI to finish').waitFor({ timeout: 10000 });
 await win.evaluate(() => document.activeElement?.blur());
 await pause(300);

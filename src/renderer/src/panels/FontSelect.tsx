@@ -1,6 +1,14 @@
 import { useId, useRef, useState, useEffect } from 'react';
 import type { FontCategory, ProjectState } from '@shared/types';
-import { FAMILY_KEYWORDS, importedFontStack, isFontCategory, projectFontFamilies, projectFontStack, stackFallback, withFallback } from '@shared/fonts';
+import {
+  FAMILY_KEYWORDS,
+  importedFontStack,
+  isFontCategory,
+  projectFontFamilies,
+  projectFontStack,
+  stackFallback,
+  withFallback
+} from '@shared/fonts';
 import { fontFamilies, installedFonts } from '@catalogue/fonts';
 import { Library, Upload } from 'lucide-react';
 import { FONT_LIBRARY, type LibraryFontRef } from '@catalogue/font-library';
@@ -28,7 +36,11 @@ const FALLBACK_CHOICES: ReadonlyArray<{ label: string; value: FontCategory }> = 
 ];
 
 /** The first family in a font stack, as a person would name it ("Fraunces", not "'Fraunces Variable'"). */
-export const familyName = (stack: string) => (stack.split(',')[0] ?? '').replace(/['"]/g, '').replace(/\s+Variable$/i, '').trim() || stack;
+export const familyName = (stack: string) =>
+  (stack.split(',')[0] ?? '')
+    .replace(/['"]/g, '')
+    .replace(/\s+Variable$/i, '')
+    .trim() || stack;
 
 /**
  * A font chosen by name: the project's imported fonts, the installed web fonts and system fonts. A stack that
@@ -71,7 +83,10 @@ export function FontSelect({
     .map((f) => ({ label: f.family, value: importedFontStack(f.family, f.category), unknownKind: !f.category }));
   // A family being removed is left out wherever it leads a stack, built-in choices included ("Georgia (serif)" for an imported Georgia).
   const leads = (value: string) => fontFamilies(value)[0]?.toLowerCase() === exclude?.toLowerCase();
-  const builtIn = [...installedFonts(state).map((f) => ({ label: `${f.name} (${f.category})`, value: f.stack })), ...SYSTEM_FONT_CHOICES].filter((f) => !exclude || !leads(f.value));
+  const builtIn = [
+    ...installedFonts(state).map((f) => ({ label: `${f.name} (${f.category})`, value: f.stack })),
+    ...SYSTEM_FONT_CHOICES
+  ].filter((f) => !exclude || !leads(f.value));
   const all = [...imported, ...builtIn];
   // An equivalent stack (same first family) shows as that font; the stored value stays until a new choice.
   const primary = fontFamilies(stack)[0]?.toLowerCase();
@@ -91,14 +106,18 @@ export function FontSelect({
   );
   // The font library's families the project doesn't have yet, offered where a font can be added (#1916).
   const have = new Set(projectFontFamilies(state).map((f) => f.family.toLowerCase()));
-  const library = importable ? FONT_LIBRARY.filter((f) => !have.has(f.name.toLowerCase()) && f.name.toLowerCase() !== exclude?.toLowerCase()) : [];
+  const library = importable
+    ? FONT_LIBRARY.filter((f) => !have.has(f.name.toLowerCase()) && f.name.toLowerCase() !== exclude?.toLowerCase())
+    : [];
   /** Add a family from the font library and use it here, once the project has it. */
   const addFromLibrary = async (ref: LibraryFontRef, name: string) => {
     const key = getState().snapshot?.workspaceKey;
     if (!key || adding) return;
     setAdding(name);
     const was = latest.current;
-    const r = await api.project.addLibraryFont(ref, key).catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.addLibraryFont>>);
+    const r = await api.project
+      .addLibraryFont(ref, key)
+      .catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.addLibraryFont>>);
     if (mounted.current) setAdding(null);
     // An answer for a project since closed, or for a picker since gone, chooses nothing.
     if (!mounted.current || getState().snapshot?.workspaceKey !== key) return;
@@ -108,13 +127,20 @@ export function FontSelect({
   };
   // An imported font whose files do not say what kind of face it is: the author says which fallback it ends in (#1490).
   // A bare keyword ("serif") is no font, even beside an imported family of that name.
-  const askFallback = !follows && !!selected && 'unknownKind' in selected && selected.unknownKind === true && !FAMILY_KEYWORDS.has(stack.split(',')[0].trim().toLowerCase());
+  const askFallback =
+    !follows &&
+    !!selected &&
+    'unknownKind' in selected &&
+    selected.unknownKind === true &&
+    !FAMILY_KEYWORDS.has(stack.split(',')[0].trim().toLowerCase());
   const fallback = askFallback ? stackFallback(stack) : undefined;
   /** Bring in a web font and use it straight away. */
   const importFont = async () => {
     const key = getState().snapshot?.workspaceKey;
     const was = latest.current;
-    const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'font').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The font couldn’t be added: ${e.message}` }));
+    const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project
+      .importAssets(undefined, 'font')
+      .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The font couldn’t be added: ${e.message}` }));
     // A project since closed hears nothing of it.
     if (getState().snapshot?.workspaceKey !== key) return;
     const said = [r.note, r.message].filter(Boolean).join(' ');
@@ -124,7 +150,8 @@ export function FontSelect({
     const doc = getState().snapshot?.state.assets.assets ?? {};
     const font = r.assetIds.map((a) => doc[a]).find((a) => a?.kind === 'font' && a.font);
     // The family being removed is never its own replacement.
-    if (font?.font && font.font.family.toLowerCase() === exclude?.toLowerCase()) return toast(`${font.font.family} is the font being removed. Choose another font.`, 'error');
+    if (font?.font && font.font.family.toLowerCase() === exclude?.toLowerCase())
+      return toast(`${font.font.family} is the font being removed. Choose another font.`, 'error');
     // Its family as the project has it now, with any files it joined, so its fallback is the family's kind.
     const now = getState().snapshot?.state;
     if (font?.font) onChoose(now ? projectFontStack(now, font.font.family) : importedFontStack(font.font.family, font.font.category));
@@ -148,7 +175,11 @@ export function FontSelect({
         } else if (v && v !== FOLLOWING) onChoose(v);
       }}
     >
-      {follows ? <option value={FOLLOWING}>Same as {follows}</option> : !selected && <option value="">{stack ? `Custom: ${familyName(stack)}` : 'Choose a font…'}</option>}
+      {follows ? (
+        <option value={FOLLOWING}>Same as {follows}</option>
+      ) : (
+        !selected && <option value="">{stack ? `Custom: ${familyName(stack)}` : 'Choose a font…'}</option>
+      )}
       {imported.length > 0 && (
         <optgroup label="Imported fonts">
           {imported.map((f) => (
@@ -180,16 +211,35 @@ export function FontSelect({
     <div className="font-select">
       {select}
       <Tooltip label="Browse fonts" state="Use a font from the library here">
-        <button type="button" className="icon-btn md" aria-label={`Browse the font library for ${importable}`} disabled={!!adding} onClick={() => setBrowsing(true)}>
+        <button
+          type="button"
+          className="icon-btn md"
+          aria-label={`Browse the font library for ${importable}`}
+          disabled={!!adding}
+          onClick={() => setBrowsing(true)}
+        >
           <Library />
         </button>
       </Tooltip>
       <Tooltip label="Add a font file" state="Use it here">
-        <button type="button" className="icon-btn md" aria-label={`Add a font file for ${importable}`} disabled={!!adding} onClick={() => void importFont()}>
+        <button
+          type="button"
+          className="icon-btn md"
+          aria-label={`Add a font file for ${importable}`}
+          disabled={!!adding}
+          onClick={() => void importFont()}
+        >
           <Upload />
         </button>
       </Tooltip>
-      {browsing && <FontLibraryDialog purpose={`Use for ${importable}`} exclude={exclude} onClose={() => setBrowsing(false)} onAdded={(f) => onChoose(f.stack)} />}
+      {browsing && (
+        <FontLibraryDialog
+          purpose={`Use for ${importable}`}
+          exclude={exclude}
+          onClose={() => setBrowsing(false)}
+          onAdded={(f) => onChoose(f.stack)}
+        />
+      )}
     </div>
   ) : (
     select

@@ -23,7 +23,18 @@ import { componentDetail } from '@agent/context';
 import { eagerCodeImage } from '@generator/checks';
 import { renderRoute } from './fixtures/render-route';
 
-const HERO: AssetRecord = { id: 'a_hero', name: 'Harbour', file: 'static/assets/harbour.jpg', mime: 'image/jpeg', bytes: 1, width: 2400, height: 1600, hash: 'h', kind: 'image', createdAt: '' };
+const HERO: AssetRecord = {
+  id: 'a_hero',
+  name: 'Harbour',
+  file: 'static/assets/harbour.jpg',
+  mime: 'image/jpeg',
+  bytes: 1,
+  width: 2400,
+  height: 1600,
+  hash: 'h',
+  kind: 'image',
+  createdAt: ''
+};
 
 /** Each Foundation picture that drifts: the component, the part it is on, and how that part frames it. */
 const CASES = [
@@ -56,21 +67,46 @@ function twice(c: Case) {
   ]);
   const page = s.pages[s.site.homePageId];
   page.preferStaticHtml = true;
-  const [one, other] = page.rootIds.map((id) => page.nodes[id] as InstanceNode).filter((n) => s.components[n.definitionId]?.componentId === c.componentId);
+  const [one, other] = page.rootIds
+    .map((id) => page.nodes[id] as InstanceNode)
+    .filter((n) => s.components[n.definitionId]?.componentId === c.componentId);
   // Each placement shows the photograph: the split hero as its image, the rest behind the part, under a dark scrim.
   for (const inst of [one, other])
     s =
       c.frame === 'image'
-        ? apply(s, [{ type: 'instance.setProp', owner: pageOwner(s), nodeId: inst.id, prop: 'image', value: { assetId: 'a_hero', alt: 'The harbour' } }])
-        : apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: inst.id, partId: c.part, scope: 'base', property: 'backgroundImage', value: { assetId: 'a_hero', scrim: 'rgba(0, 0, 0, 0.6)' } }]);
+        ? apply(s, [
+            {
+              type: 'instance.setProp',
+              owner: pageOwner(s),
+              nodeId: inst.id,
+              prop: 'image',
+              value: { assetId: 'a_hero', alt: 'The harbour' }
+            }
+          ])
+        : apply(s, [
+            {
+              type: 'node.setStyle',
+              owner: pageOwner(s),
+              nodeId: inst.id,
+              partId: c.part,
+              scope: 'base',
+              property: 'backgroundImage',
+              value: { assetId: 'a_hero', scrim: 'rgba(0, 0, 0, 0.6)' }
+            }
+          ]);
   return { s, one, other, def: s.components[one.definitionId] };
 }
-const parallax = (s: ProjectState, nodeId: string, part: string, value: string | null, scope = 'base') => apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId, partId: part, scope, property: 'parallax', value }]);
+const parallax = (s: ProjectState, nodeId: string, part: string, value: string | null, scope = 'base') =>
+  apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId, partId: part, scope, property: 'parallax', value }]);
 const route = (s: ProjectState, files = generateProject(s)) => renderRoute(files, pageFile(s.pages[s.site.homePageId]));
 
 /** The parts a rendered page frames: each box's class list with its layer first, and each framed image's class list. */
 function framed(body: string): { boxes: string[]; images: string[]; layers: number } {
-  const boxes = [...body.matchAll(/<(?:section|div) class="((?:[^"]* )?so-px(?: [^"]*)?)"[^>]*>\s*<span class="so-px-layer(?: [^"]*)?" aria-hidden="true"><\/span>/g)].map((m) => m[1]);
+  const boxes = [
+    ...body.matchAll(
+      /<(?:section|div) class="((?:[^"]* )?so-px(?: [^"]*)?)"[^>]*>\s*<span class="so-px-layer(?: [^"]*)?" aria-hidden="true"><\/span>/g
+    )
+  ].map((m) => m[1]);
   const images = [...body.matchAll(/<span class="((?:[^"]* )?so-px-frame(?: [^"]*)?)"/g)].map((m) => m[1]);
   return { boxes, images, layers: body.split('"so-px-layer').length - 1 };
 }
@@ -85,7 +121,8 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     // A box's picture is its background image; the split hero's is the image it crops.
     if (c.frame === 'box') expect(detail.parts[c.part].styleControls).toContain('backgroundImage');
     else expect(detail.parts[c.part].styleControls).toEqual(expect.arrayContaining(['aspectRatio', 'objectPosition']));
-    for (const other of Object.keys(def.parts).filter((p) => p !== c.part)) expect(partStyleControls(def, other) ?? [], other).not.toContain('parallax');
+    for (const other of Object.keys(def.parts).filter((p) => p !== c.part))
+      expect(partStyleControls(def, other) ?? [], other).not.toContain('parallax');
   });
 
   it('leaves a placement with a picture and no Parallax written as before, still, and the page plain HTML', async () => {
@@ -170,7 +207,8 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     for (const state of [s, on, standard, off, on]) {
       const cached = generateProject(state, {}, cache);
       const fresh = generateProject(state);
-      for (const path of [pageFile(state.pages[state.site.homePageId]), `${STYLES_DIR}/site.css`, `${RUNTIME_DIR}/Image.svelte`]) expect(cached.get(path), path).toBe(fresh.get(path));
+      for (const path of [pageFile(state.pages[state.site.homePageId]), `${STYLES_DIR}/site.css`, `${RUNTIME_DIR}/Image.svelte`])
+        expect(cached.get(path), path).toBe(fresh.get(path));
     }
   });
 });
@@ -195,15 +233,24 @@ describe("Foundation's centred hero inside a design", () => {
     const { s: base, one } = twice(CASES[0]);
     let s = base;
     s.assets.assets.a_other = structuredClone(OTHER);
-    for (const [property, value] of Object.entries(own)) s = apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: one.id, partId: 'root', scope: 'base', property, value }]);
-    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: pageOwner(s), nodeId: one.id, name: 'Our hero' } as EditOperation]);
+    for (const [property, value] of Object.entries(own))
+      s = apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: one.id, partId: 'root', scope: 'base', property, value }]);
+    const made = applyOperations(s, [
+      { type: 'component.createFromNode', owner: pageOwner(s), nodeId: one.id, name: 'Our hero' } as EditOperation
+    ]);
     s = made.state;
     const design = s.components[made.results[0].definitionId as string];
-    const placed = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && n.definitionId === design.id) as InstanceNode;
+    const placed = Object.values(s.pages[s.site.homePageId].nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === design.id
+    ) as InstanceNode;
     const nested = Object.values(design.tree!.nodes).find((n) => n.kind === 'instance') as InstanceNode;
     return { s, design, placed, nested };
   }
-  const allCss = (files: Map<string, string>) => [...files].filter(([p]) => p.endsWith('.css') || p.endsWith('.svelte')).map(([, v]) => v).join('\n');
+  const allCss = (files: Map<string, string>) =>
+    [...files]
+      .filter(([p]) => p.endsWith('.css') || p.endsWith('.svelte'))
+      .map(([, v]) => v)
+      .join('\n');
 
   it('frames the hero where the design’s own placement of it turns Parallax on', async () => {
     const { s, design, nested } = wrapped({ parallax: 'standard' });
@@ -221,7 +268,17 @@ describe("Foundation's centred hero inside a design", () => {
 
   it('moves the photograph a placement of the design puts in place of the design’s own, never painting it still beneath', async () => {
     const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
-    const s = apply(base, [{ type: 'node.setStyle', owner: pageOwner(base), nodeId: placed.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
+    const s = apply(base, [
+      {
+        type: 'node.setStyle',
+        owner: pageOwner(base),
+        nodeId: placed.id,
+        partId: 'root',
+        scope: 'base',
+        property: 'backgroundImage',
+        value: { assetId: 'a_other' }
+      }
+    ]);
     const css = allCss(generateProject(s));
     expect(css).not.toMatch(/--so-bg-image: url\("\/assets\/field\.jpg"\)/);
     expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
@@ -231,10 +288,24 @@ describe("Foundation's centred hero inside a design", () => {
 
   it('does the same through a design made around that design', () => {
     const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
-    const made = applyOperations(base, [{ type: 'component.createFromNode', owner: pageOwner(base), nodeId: placed.id, name: 'Outer hero' } as EditOperation]);
+    const made = applyOperations(base, [
+      { type: 'component.createFromNode', owner: pageOwner(base), nodeId: placed.id, name: 'Outer hero' } as EditOperation
+    ]);
     let s = made.state;
-    const outer = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && n.definitionId === made.results[0].definitionId) as InstanceNode;
-    s = apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: outer.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
+    const outer = Object.values(s.pages[s.site.homePageId].nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === made.results[0].definitionId
+    ) as InstanceNode;
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: pageOwner(s),
+        nodeId: outer.id,
+        partId: 'root',
+        scope: 'base',
+        property: 'backgroundImage',
+        value: { assetId: 'a_other' }
+      }
+    ]);
     const css = allCss(generateProject(s));
     expect(css).not.toMatch(/--so-bg-image: url\("\/assets\/field\.jpg"\)/);
     expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
@@ -243,8 +314,18 @@ describe("Foundation's centred hero inside a design", () => {
   it('refuses Parallax in a look on the hero a design places, which its code would never be told of', () => {
     const { s, design, nested } = wrapped({ backgroundImage: { assetId: 'a_hero' } });
     const withLook = apply(s, [{ type: 'component.setVariant', definitionId: design.id, axis: 'style', variant: 'dark', label: 'Dark' }]);
-    const look = { type: 'node.setStyle', owner: { kind: 'component', id: design.id }, nodeId: nested.id, variant: 'dark', axis: 'style', scope: 'base', property: 'parallax' };
-    expect(() => apply(withLook, [{ ...look, value: 'standard' }])).toThrow(/Parallax on a placed component is set on that placement itself/);
+    const look = {
+      type: 'node.setStyle',
+      owner: { kind: 'component', id: design.id },
+      nodeId: nested.id,
+      variant: 'dark',
+      axis: 'style',
+      scope: 'base',
+      property: 'parallax'
+    };
+    expect(() => apply(withLook, [{ ...look, value: 'standard' }])).toThrow(
+      /Parallax on a placed component is set on that placement itself/
+    );
     // Clearing one is always allowed.
     expect(() => apply(withLook, [{ ...look, value: null }])).not.toThrow();
   });
@@ -264,7 +345,17 @@ describe("Foundation's centred hero inside a design", () => {
 
   it('leaves a design’s photograph still where the hero it places has no Parallax of its own', () => {
     const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' } });
-    const s = apply(base, [{ type: 'node.setStyle', owner: pageOwner(base), nodeId: placed.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
+    const s = apply(base, [
+      {
+        type: 'node.setStyle',
+        owner: pageOwner(base),
+        nodeId: placed.id,
+        partId: 'root',
+        scope: 'base',
+        property: 'backgroundImage',
+        value: { assetId: 'a_other' }
+      }
+    ]);
     const files = generateProject(s);
     expect(allCss(files)).not.toContain('--so-px-image');
     expect([...files.values()].some((v) => v.includes('so_px='))).toBe(false);
@@ -277,7 +368,14 @@ describe('code that hands a Foundation part its frame itself', () => {
     const before = generateProject(s);
     expect(before.get(`${RUNTIME_DIR}/Image.svelte`)).not.toContain('frame = false');
     // Code of the project's that places the split hero, telling it to frame its image (as converted code is written).
-    const converted = { ...def, id: 'c_converted', componentId: 'project.converted', name: 'Converted', owner: 'project' as const, source: def.source!.replace('</section>', '</section>\n<HeroSplit so_px={{ media: true }} />') };
+    const converted = {
+      ...def,
+      id: 'c_converted',
+      componentId: 'project.converted',
+      name: 'Converted',
+      owner: 'project' as const,
+      source: def.source!.replace('</section>', '</section>\n<HeroSplit so_px={{ media: true }} />')
+    };
     const files = generateProject({ ...s, components: { ...s.components, [converted.id]: converted } });
     expect(files.get(`${STYLES_DIR}/site.css`)).toContain(PARALLAX_CSS);
     expect(files.get(`${RUNTIME_DIR}/Image.svelte`)).toContain('frame = false');
@@ -297,13 +395,23 @@ describe('a design made from a design whose own photo box drifts', () => {
     let s = createStarterState('blank', 'Harbour Studio', false);
     s.assets.assets.a_hero = structuredClone(HERO);
     const page = s.pages[s.site.homePageId];
-    page.nodes.n_band = { id: 'n_band', kind: 'element', tag: 'section', children: [], styles: { base: { minHeight: '480px', backgroundImage: { assetId: 'a_hero' }, parallax: 'subtle' } } } as unknown as InstanceNode;
+    page.nodes.n_band = {
+      id: 'n_band',
+      kind: 'element',
+      tag: 'section',
+      children: [],
+      styles: { base: { minHeight: '480px', backgroundImage: { assetId: 'a_hero' }, parallax: 'subtle' } }
+    } as unknown as InstanceNode;
     page.rootIds = ['n_band'];
-    const first = applyOperations(s, [{ type: 'component.createFromNode', owner: pageOwner(s), nodeId: 'n_band', name: 'Band' } as EditOperation]);
+    const first = applyOperations(s, [
+      { type: 'component.createFromNode', owner: pageOwner(s), nodeId: 'n_band', name: 'Band' } as EditOperation
+    ]);
     s = first.state;
     const inner = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance') as InstanceNode;
     expect(partStyleControls(s.components[first.results[0].definitionId as string], 'root')).toContain('parallax');
-    const second = applyOperations(s, [{ type: 'component.createFromNode', owner: pageOwner(s), nodeId: inner.id, name: 'Outer band' } as EditOperation]);
+    const second = applyOperations(s, [
+      { type: 'component.createFromNode', owner: pageOwner(s), nodeId: inner.id, name: 'Outer band' } as EditOperation
+    ]);
     expect(partStyleControls(second.state.components[second.results[0].definitionId as string], 'root')).toContain('parallax');
   });
 });

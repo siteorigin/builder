@@ -86,7 +86,10 @@ describe('stepping History to a chosen entry', () => {
     await s.apply({ operations: [{ type: 'page.update', pageId: about, seoTitle: 'Fresh' }] }, { label: 'Title About again' });
     expect(s.historyInfo().entries.map((e) => e.label)).toEqual(['Rename site', 'Title About again']);
     expect(s.historyInfo().canRedo).toBe(false);
-    expect(await s.stepTo(ids[3], 'redo')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'That change is no longer in History.' } });
+    expect(await s.stepTo(ids[3], 'redo')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'That change is no longer in History.' }
+    });
     await s.close();
   });
 
@@ -101,7 +104,14 @@ describe('stepping History to a chosen entry', () => {
     await s.stepTo(ids[0], 'undo');
     await s.stepTo(ids[3], 'redo');
     // One change event for each step, however many entries it takes.
-    expect(labels).toEqual(['Undo Title Contact', 'Undo 3 changes', 'Redo Rename site', 'Redo 3 changes', 'Undo 4 changes', 'Redo 4 changes']);
+    expect(labels).toEqual([
+      'Undo Title Contact',
+      'Undo 3 changes',
+      'Redo Rename site',
+      'Redo 3 changes',
+      'Undo 4 changes',
+      'Redo 4 changes'
+    ]);
     await s.close();
   });
 
@@ -110,18 +120,34 @@ describe('stepping History to a chosen entry', () => {
     await s.stepTo(ids[2], 'undo');
     const before = unchanged(s);
     // Shown as applied, then undone (by Cmd+Z, say) before the click arrived: the nearest undone one too.
-    expect(await s.stepTo(ids[2], 'undo')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: '“Title About” was already undone.' } });
-    expect(await s.stepTo(ids[3], 'undo')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: '“Title Contact” was already undone.' } });
+    expect(await s.stepTo(ids[2], 'undo')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: '“Title About” was already undone.' }
+    });
+    expect(await s.stepTo(ids[3], 'undo')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: '“Title Contact” was already undone.' }
+    });
     // Shown as undone, then redone.
-    expect(await s.stepTo(ids[1], 'redo')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: '“Title Home” was already redone.' } });
-    expect(await s.stepTo('h_missing', 'undo')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'That change is no longer in History.' } });
+    expect(await s.stepTo(ids[1], 'redo')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: '“Title Home” was already redone.' }
+    });
+    expect(await s.stepTo('h_missing', 'undo')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'That change is no longer in History.' }
+    });
     expect(unchanged(s)).toEqual(before);
     await s.close();
   });
 
   it('refuses a step chosen before the project moved on, even one folded into the same entry', async () => {
     const { s, contact } = await fourChanges();
-    const typed = (seoTitle: string) => s.apply({ operations: [{ type: 'page.update', pageId: contact, seoTitle }] }, { label: 'Type Contact title', coalesceKey: 'contact-title' });
+    const typed = (seoTitle: string) =>
+      s.apply(
+        { operations: [{ type: 'page.update', pageId: contact, seoTitle }] },
+        { label: 'Type Contact title', coalesceKey: 'contact-title' }
+      );
     expect((await typed('Typed')).ok).toBe(true);
     const shown = { entries: s.historyInfo().entries.map((e) => e.id), revision: s.revision };
     // Typed into the same field again: the change joins the same entry, so the row still offers one change.
@@ -129,7 +155,10 @@ describe('stepping History to a chosen entry', () => {
     expect(s.historyInfo().entries.map((e) => e.id)).toEqual(shown.entries);
     const before = unchanged(s);
     const id = shown.entries.at(-1)!;
-    expect(await s.stepTo(id, 'undo', { revision: shown.revision, count: 1 })).toMatchObject({ ok: false, error: { code: 'STALE_REVISION', message: 'History changed. Choose the change again.' } });
+    expect(await s.stepTo(id, 'undo', { revision: shown.revision, count: 1 })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION', message: 'History changed. Choose the change again.' }
+    });
     expect(unchanged(s)).toEqual(before);
     expect((await s.stepTo(id, 'undo', { revision: s.revision, count: 1 })).ok).toBe(true);
     expect(s.state.pages[contact].seo.title).toBe('Contact title');
@@ -139,7 +168,14 @@ describe('stepping History to a chosen entry', () => {
   it('refuses a step that would take back an AI turn recorded since it was shown, at the same revision', async () => {
     const { s, ids } = await fourChanges();
     expect(await s.beginRun('run_steps')).toBeNull();
-    expect((await s.apply({ operations: [{ type: 'site.update', name: 'By the AI' }] }, { label: 'AI', source: 'ai', runId: 'run_steps', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'By the AI' }] },
+          { label: 'AI', source: 'ai', runId: 'run_steps', history: false }
+        )
+      ).ok
+    ).toBe(true);
     // History shown now offers to undo "Title Contact" alone; the AI's turn is not in it yet.
     const shown = { revision: s.revision, count: 1 };
     expect(await s.completeRun('AI: rename the site')).toBe(true);
@@ -167,7 +203,9 @@ describe('stepping History to a chosen entry', () => {
     const before = unchanged(s);
     const r = await s.stepTo(second, 'undo', { revision: s.revision });
     expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', recoverable: true } });
-    expect(r.error?.message).toBe(`Cannot undo 3 changes yet: siteorigin/pages/${about}.json changed outside the app. Try again in a moment.`);
+    expect(r.error?.message).toBe(
+      `Cannot undo 3 changes yet: siteorigin/pages/${about}.json changed outside the app. Try again in a moment.`
+    );
     expect(unchanged(s)).toEqual(before);
     expect(JSON.parse(readFileSync(aboutPath, 'utf8')).seo.title).toBe('By hand');
     await s.close();
@@ -226,13 +264,32 @@ describe('stepping History to a chosen entry', () => {
 });
 
 describe('what choosing a row in History does', () => {
-  const entry = (label: string, applied: boolean) => ({ id: label, label, source: 'user', time: '2026-11-24T10:00:00.000Z', revision: 1, applied });
+  const entry = (label: string, applied: boolean) => ({
+    id: label,
+    label,
+    source: 'user',
+    time: '2026-11-24T10:00:00.000Z',
+    revision: 1,
+    applied
+  });
   // Oldest first: three applied, two undone.
-  const entries = [entry('Rename site', true), entry('Duplicate Split hero on Home', true), entry('Edit Heading on About', true), entry('Delete Logo strip on Home', false), entry('Insert Gallery on Home', false)];
+  const entries = [
+    entry('Rename site', true),
+    entry('Duplicate Split hero on Home', true),
+    entry('Edit Heading on About', true),
+    entry('Delete Logo strip on Home', false),
+    entry('Insert Gallery on Home', false)
+  ];
 
   it('undoes an applied row with every change after it', () => {
     expect(appliedCount(entries)).toBe(3);
-    expect(historyStep(entries, 2)).toEqual({ direction: 'undo', count: 1, text: 'Undo', name: 'Undo “Edit Heading on About”', done: 'Undid “Edit Heading on About”.' });
+    expect(historyStep(entries, 2)).toEqual({
+      direction: 'undo',
+      count: 1,
+      text: 'Undo',
+      name: 'Undo “Edit Heading on About”',
+      done: 'Undid “Edit Heading on About”.'
+    });
     expect(historyStep(entries, 0)).toEqual({
       direction: 'undo',
       count: 3,
@@ -250,7 +307,13 @@ describe('what choosing a row in History does', () => {
   });
 
   it('redoes an undone row with every undone change before it', () => {
-    expect(historyStep(entries, 3)).toEqual({ direction: 'redo', count: 1, text: 'Redo', name: 'Redo “Delete Logo strip on Home”', done: 'Redid “Delete Logo strip on Home”.' });
+    expect(historyStep(entries, 3)).toEqual({
+      direction: 'redo',
+      count: 1,
+      text: 'Redo',
+      name: 'Redo “Delete Logo strip on Home”',
+      done: 'Redid “Delete Logo strip on Home”.'
+    });
     expect(historyStep(entries, 4)).toEqual({
       direction: 'redo',
       count: 2,
@@ -281,7 +344,14 @@ describe('Undo of a live-session guest’s step (#2192)', () => {
     const s = await ProjectSession.create(dir, createStarterState('business', 'Steps', false));
     const home = s.state.site.homePageId;
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site' })).ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Ann’s title' }] }, { label: 'Title Home (Ann)', guestName: 'Ann', guestGrant: 'grant-ann' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.update', pageId: home, seoTitle: 'Ann’s title' }] },
+          { label: 'Title Home (Ann)', guestName: 'Ann', guestGrant: 'grant-ann' }
+        )
+      ).ok
+    ).toBe(true);
     const top = s.historyInfo().entries.at(-1)!;
     return { s, home, top };
   }
@@ -290,7 +360,13 @@ describe('Undo of a live-session guest’s step (#2192)', () => {
     const { s, home, top } = await guestOnTop();
     const before = unchanged(s);
     const undone: unknown[] = [];
-    expect(await s.undo(undefined, (e) => undone.push(e))).toMatchObject({ ok: false, error: { code: 'STALE_REVISION', message: 'Nothing was undone: the latest change, “Title Home (Ann)”, is a guest’s. Undo again to review it.' } });
+    expect(await s.undo(undefined, (e) => undone.push(e))).toMatchObject({
+      ok: false,
+      error: {
+        code: 'STALE_REVISION',
+        message: 'Nothing was undone: the latest change, “Title Home (Ann)”, is a guest’s. Undo again to review it.'
+      }
+    });
     // Confirmed for another step, or for this one at another revision, the same.
     expect((await s.undo({ entryId: 'h-else', revision: top.revision })).ok).toBe(false);
     expect((await s.undo({ entryId: top.id, revision: top.revision + 1 })).ok).toBe(false);
@@ -321,7 +397,10 @@ describe('Undo of a live-session guest’s step (#2192)', () => {
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Later' }] }, { label: 'Rename site again' })).ok).toBe(true);
     const before = unchanged(s);
     const undone: unknown[] = [];
-    expect(await s.undo({ entryId: top.id, revision: top.revision }, (e) => undone.push(e))).toMatchObject({ ok: false, error: { code: 'STALE_REVISION', message: expect.stringContaining('“Rename site again” was saved after') } });
+    expect(await s.undo({ entryId: top.id, revision: top.revision }, (e) => undone.push(e))).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION', message: expect.stringContaining('“Rename site again” was saved after') }
+    });
     expect(unchanged(s)).toEqual(before);
     expect(s.state.site.name).toBe('Later');
     expect(s.state.pages[home].seo.title).toBe('Ann’s title');
@@ -335,7 +414,10 @@ describe('Undo of a live-session guest’s step (#2192)', () => {
     await s.abortRun();
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Later' }] }, { label: 'Rename site again' })).ok).toBe(true);
     expect(await s.beginRun('run_undo')).toBeNull();
-    expect(await s.stepHistoryForRun('run_undo', 'undo', 2)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('“Title Home (Ann)”, a live-session guest’s change') } });
+    expect(await s.stepHistoryForRun('run_undo', 'undo', 2)).toMatchObject({
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH', message: expect.stringContaining('“Title Home (Ann)”, a live-session guest’s change') }
+    });
     expect(s.state.pages[home].seo.title).toBe('Ann’s title');
     // The author's own step on top is still its to take.
     expect((await s.stepHistoryForRun('run_undo', 'undo', 1)).ok).toBe(true);
@@ -358,7 +440,15 @@ describe('Undo of a live-session guest’s step (#2192)', () => {
 
 describe('the question an Undo of a guest’s step asks (#2192)', () => {
   let n = 0;
-  const entry = (label: string, applied: boolean, more: { guestName?: string; source?: string } = {}) => ({ id: `h${++n}`, label, source: 'user', time: '2026-11-24T10:00:00.000Z', revision: 10 + n, applied, ...more });
+  const entry = (label: string, applied: boolean, more: { guestName?: string; source?: string } = {}) => ({
+    id: `h${++n}`,
+    label,
+    source: 'user',
+    time: '2026-11-24T10:00:00.000Z',
+    revision: 10 + n,
+    applied,
+    ...more
+  });
 
   it('names the guest whose step the next Undo takes back, and says who else it reaches while a session runs', () => {
     const entries = [entry('Mine', true), entry('Ann’s edit', true, { guestName: 'Ann' }), entry('Undone', false, { guestName: 'Bob' })];
@@ -371,7 +461,10 @@ describe('the question an Undo of a guest’s step asks (#2192)', () => {
     });
     expect(guestUndo(entries, false)?.body).toBe('The latest change is Ann’s, not yours. Undo takes it back. Redo puts it back.');
     // An AI step made for a guest is theirs too.
-    expect(guestUndo([entry('AI for Ann: Retone', true, { guestName: 'Ann', source: 'ai' })], false)).toMatchObject({ title: 'Undo the AI’s change for Ann?', body: 'The latest change is the AI’s, made for Ann, not yours. Undo takes it back. Redo puts it back.' });
+    expect(guestUndo([entry('AI for Ann: Retone', true, { guestName: 'Ann', source: 'ai' })], false)).toMatchObject({
+      title: 'Undo the AI’s change for Ann?',
+      body: 'The latest change is the AI’s, made for Ann, not yours. Undo takes it back. Redo puts it back.'
+    });
   });
 
   it('asks nothing when the next Undo takes back the author’s own step, or nothing at all', () => {

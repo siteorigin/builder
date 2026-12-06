@@ -13,7 +13,8 @@ import { SITE_ADDRESS_FILE, siteAddressJs } from '@generator/site-address';
 
 const RICH_RUNTIME = ['RichText.svelte', 'Link.svelte', 'Image.svelte', 'Turnstile.svelte'];
 
-const source = (files: Map<string, string>, name: string) => files.get(`${RUNTIME_DIR}/${name}`) ?? (name === 'Turnstile.svelte' ? turnstileSvelte() : '');
+const source = (files: Map<string, string>, name: string) =>
+  files.get(`${RUNTIME_DIR}/${name}`) ?? (name === 'Turnstile.svelte' ? turnstileSvelte() : '');
 
 /** The site's address (#3684), as the export writes it: a site without a Public URL has "". */
 const siteAddress = (files: Map<string, string>) => files.get(`${RUNTIME_DIR}/${SITE_ADDRESS_FILE}`) ?? siteAddressJs({});
@@ -23,7 +24,8 @@ export const ASSET_STUB = 'export const asset = (path) => path;';
 
 /** The runtime as modules for a browser bundle, by the specifiers the form and RichText.svelte import them with. */
 export function clientRichRuntime(files: Map<string, string>): Record<string, string> {
-  const compiled = (name: string) => compile(source(files, name), { filename: name, generate: 'client', css: 'injected', runes: true }).js.code;
+  const compiled = (name: string) =>
+    compile(source(files, name), { filename: name, generate: 'client', css: 'injected', runes: true }).js.code;
   return {
     '../runtime/RichText.svelte': compiled('RichText.svelte'),
     './Link.svelte': compiled('Link.svelte'),
@@ -44,13 +46,19 @@ export function clientRichRuntime(files: Map<string, string>): Record<string, st
 export function writeServerRichRuntime(dir: string, files: Map<string, string>, pathsFile: string): (formCode: string) => string {
   for (const name of RICH_RUNTIME) {
     const code = compile(source(files, name), { filename: name, generate: 'server', runes: true }).js.code;
-    writeFileSync(join(dir, 'runtime', `${name}.js`), code.replace(/(["'])\$app\/paths\1/g, JSON.stringify(pathsFile)).replace(/(["'])\.\/(Link|Image)\.svelte\1/g, "'./$2.svelte.js'"));
+    writeFileSync(
+      join(dir, 'runtime', `${name}.js`),
+      code.replace(/(["'])\$app\/paths\1/g, JSON.stringify(pathsFile)).replace(/(["'])\.\/(Link|Image)\.svelte\1/g, "'./$2.svelte.js'")
+    );
   }
   writeFileSync(join(dir, 'runtime', 'turnstile.js'), files.get(`${RUNTIME_DIR}/turnstile.js`) ?? '');
   writeFileSync(join(dir, 'runtime', SITE_ADDRESS_FILE), siteAddress(files));
   const navigation = join(dir, 'app-navigation.js');
   writeFileSync(navigation, 'export const afterNavigate = () => {};\n');
-  return (formCode) => formCode.replace(/(["'])\.\.\/runtime\/(RichText|Turnstile)\.svelte\1/g, "'../runtime/$2.svelte.js'").replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation));
+  return (formCode) =>
+    formCode
+      .replace(/(["'])\.\.\/runtime\/(RichText|Turnstile)\.svelte\1/g, "'../runtime/$2.svelte.js'")
+      .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation));
 }
 
 /** `$app/navigation` for a browser bundle without a router: no page is ever arrived on after the first. */

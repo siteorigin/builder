@@ -48,14 +48,21 @@ export function setSiteIconRenderer(next: SiteIconRenderer | null, remember: { i
  */
 export function siteIconRecord(projectDir: string): { file: string; renderer: string } | null {
   if (!remembering) return null;
-  return { file: join(remembering.records, `${createHash('sha256').update(projectDir).digest('hex')}.json`), renderer: `${remembering.id} fonts ${fontsStamp()}` };
+  return {
+    file: join(remembering.records, `${createHash('sha256').update(projectDir).digest('hex')}.json`),
+    renderer: `${remembering.id} fonts ${fontsStamp()}`
+  };
 }
 
 /** The folders the system's fonts are installed in. */
 function fontFolders(): string[] {
   const home = homedir();
   if (process.platform === 'darwin') return ['/System/Library/Fonts', '/Library/Fonts', join(home, 'Library', 'Fonts')];
-  if (process.platform === 'win32') return [join(process.env.WINDIR ?? 'C:\\Windows', 'Fonts'), join(process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'Microsoft', 'Windows', 'Fonts')];
+  if (process.platform === 'win32')
+    return [
+      join(process.env.WINDIR ?? 'C:\\Windows', 'Fonts'),
+      join(process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'Microsoft', 'Windows', 'Fonts')
+    ];
   return ['/usr/share/fonts', '/usr/local/share/fonts', join(home, '.local', 'share', 'fonts'), join(home, '.fonts')];
 }
 
@@ -100,7 +107,8 @@ function rasterType(b: Buffer): string | null {
   if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
   // The brands of the file-type box, read from its first bytes only, whatever size the box claims.
   if (b.length < 16 || b.toString('latin1', 4, 8) !== 'ftyp') return null;
-  for (let p = 8; p + 4 <= Math.min(b.readUInt32BE(0), b.length, 64); p += p === 8 ? 8 : 4) if (/^avi[fs]$/.test(b.toString('latin1', p, p + 4))) return 'image/avif';
+  for (let p = 8; p + 4 <= Math.min(b.readUInt32BE(0), b.length, 64); p += p === 8 ? 8 : 4)
+    if (/^avi[fs]$/.test(b.toString('latin1', p, p + 4))) return 'image/avif';
   return null;
 }
 
@@ -302,7 +310,9 @@ export class SiteIconMaker {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // An endless budget waits for the drawing itself (a timer cannot wait that long: it would fire at once).
     const done = draw.done.then(() => true);
-    const ready = Number.isFinite(budgetMs) ? await Promise.race([done, new Promise<false>((r) => (timer = setTimeout(() => r(false), budgetMs)))]) : await done;
+    const ready = Number.isFinite(budgetMs)
+      ? await Promise.race([done, new Promise<false>((r) => (timer = setTimeout(() => r(false), budgetMs)))])
+      : await done;
     clearTimeout(timer);
     if (!ready) draw.late = true;
     return kept();
@@ -371,7 +381,10 @@ export class SiteIconMaker {
   /** Draws one set, keeping it, or noting that it could not be made. Says whether it was made. */
   private async draw(input: IconInput, draw: SiteIconRenderer): Promise<boolean> {
     const specs = input.icons.map(({ path: _, ...spec }) => spec);
-    let r = await draw(input.data, input.mime, specs, { untrusted: input.untrusted }).catch((): IconsResult => ({ ok: false, unreadable: false }));
+    let r = await draw(input.data, input.mime, specs, { untrusted: input.untrusted }).catch((): IconsResult => ({
+      ok: false,
+      unreadable: false
+    }));
     const standIn = !r.ok && r.unreadable && !!input.monogram;
     if (standIn) r = await draw(input.monogram!, 'image/svg+xml', specs).catch((): IconsResult => ({ ok: false, unreadable: false }));
     const now = Date.now();
@@ -386,7 +399,11 @@ export class SiteIconMaker {
     const icons = r.icons;
     this.failed.delete(input.key);
     this.made.delete(input.key);
-    this.made.set(input.key, { files: new Map(input.icons.map((i, n) => [i.path, icons[n]])), id: ++this.drawn, ...(standIn ? { retryAt: now + RETRY_MS } : {}) });
+    this.made.set(input.key, {
+      files: new Map(input.icons.map((i, n) => [i.path, icons[n]])),
+      id: ++this.drawn,
+      ...(standIn ? { retryAt: now + RETRY_MS } : {})
+    });
     for (const k of this.made.keys()) if (this.made.size > KEEP_SETS) this.made.delete(k);
     this.last = input.key;
     return true;

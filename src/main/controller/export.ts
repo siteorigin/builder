@@ -7,13 +7,40 @@ import { app, dialog } from 'electron';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { markdownMirrorRoute } from '@shared/llms';
 import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrations';
-import { SiteFolderChanged, applySiteFolderUpdate, enclosingSiteFolder, exportFolderName, folderIdentity, hashSiteFiles, keptSiteFilesNote, namesList, planSiteFolderUpdate, prepareSiteFolderUpdate, recordSiteFolder, recordedFolder, recordedSiteFolder } from '../site-folder-update';
+import {
+  SiteFolderChanged,
+  applySiteFolderUpdate,
+  enclosingSiteFolder,
+  exportFolderName,
+  folderIdentity,
+  hashSiteFiles,
+  keptSiteFilesNote,
+  namesList,
+  planSiteFolderUpdate,
+  prepareSiteFolderUpdate,
+  recordSiteFolder,
+  recordedFolder,
+  recordedSiteFolder
+} from '../site-folder-update';
 import { existsSync, mkdtempSync, promises as fs } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import type { ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, ProjectSnapshot, RecentExport, UnexportedChanges, RecheckExportResult } from '@shared/api';
+import type {
+  ExportBrowserCheck,
+  ExportCheckedPage,
+  ExportFormat,
+  ExportNote,
+  ExportNotesChoice,
+  ExportNotesConsent,
+  ExportResult,
+  StaticExportOptions,
+  ProjectSnapshot,
+  RecentExport,
+  UnexportedChanges,
+  RecheckExportResult
+} from '@shared/api';
 import type { ProjectState, PublishedDoc } from '@shared/types';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
@@ -27,8 +54,27 @@ import { siteEntries } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
 import { isDraftPage } from '@engine/published-state';
 import { publishedState } from '@engine/published-state';
-import { changedParts, endpointParts, laterWebsiteEdits, unexportedChanges, websitePrint, withEndpoints, type WebsitePrint } from '../later-edits';
-import { PUBLISH_HISTORY_FILE, publishStatus, publishVersionName, readPublishRecords, writePublishRecords, type PublishBy, type PublishRecord, type PublishRecords, type PublishSlot, type PublishTargets } from '../publish-status';
+import {
+  changedParts,
+  endpointParts,
+  laterWebsiteEdits,
+  unexportedChanges,
+  websitePrint,
+  withEndpoints,
+  type WebsitePrint
+} from '../later-edits';
+import {
+  PUBLISH_HISTORY_FILE,
+  publishStatus,
+  publishVersionName,
+  readPublishRecords,
+  writePublishRecords,
+  type PublishBy,
+  type PublishRecord,
+  type PublishRecords,
+  type PublishSlot,
+  type PublishTargets
+} from '../publish-status';
 import { EXPORT_HISTORY_FILE, keptExports, writeExportHistory, type ExportHistory, type WebsiteBaseline } from '../export-history';
 import { archivePages, deliveredArchives } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -40,16 +86,156 @@ import type { BuildFailureContext } from '../build-failure';
 import { zipDirectory } from '../zip';
 import { markHandover } from '../project/handover-marker';
 import { StaticPreviews } from '../static-preview';
-import { listReviewEditions, openReviewEdition, readReviewEdition, removeReviewEdition, ReviewEditionChanged, writeReviewEdition } from '../review-edition';
+import {
+  listReviewEditions,
+  openReviewEdition,
+  readReviewEdition,
+  removeReviewEdition,
+  ReviewEditionChanged,
+  writeReviewEdition
+} from '../review-edition';
 import { reviewSheet, reviewSheetName, writeReviewSheet } from '../review-sheet';
 import type { ReviewShot } from '../review-shot';
 import type { PageCheck, PageCheckCookie } from '../page-check';
-import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { answersUnavailable, CLOUDFLARE_PASSWORD_COST, holdingMode, holdingNoindex, holdingServerOf, HOST_PASSWORD_EXPORT_NOTE, isPasswordHost, passwordDeliveryStop, passwordLeftToHost, passwordProtected, passwordPublishStop, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
-import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from '../maintenance';
-import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from '../password-gate';
+import {
+  pickReviewPages,
+  REVIEWS_DIR,
+  reviewDraftsAsked,
+  reviewPages,
+  reviewRoundWords,
+  reviewRoutes,
+  reviewState,
+  reviewWidths,
+  type ReviewCaptureStep,
+  type ReviewDeleteResult,
+  type ReviewDrafts,
+  type ReviewEditionManifest,
+  type ReviewEditionResult,
+  type ReviewPage,
+  type ReviewSheetResult,
+  type ReviewShown
+} from '@shared/review-edition';
+import {
+  answersUnavailable,
+  CLOUDFLARE_PASSWORD_COST,
+  holdingMode,
+  holdingNoindex,
+  holdingServerOf,
+  HOST_PASSWORD_EXPORT_NOTE,
+  isPasswordHost,
+  passwordDeliveryStop,
+  passwordLeftToHost,
+  passwordProtected,
+  passwordPublishStop,
+  sitePassword,
+  SITE_VISIBILITY_LABELS
+} from '@shared/site-visibility';
+import {
+  answerMaintenanceOnNode,
+  answerMaintenanceOnWorker,
+  builtAppDir,
+  MaintenanceBuildError,
+  unansweredMaintenance
+} from '../maintenance';
+import {
+  firstScriptFile,
+  PASSWORD_CONFIG_FILE,
+  PasswordBuildError,
+  protectNodeServer,
+  SESSION_COOKIE,
+  SESSION_SECONDS,
+  sessionValue,
+  unlockedAddress
+} from '../password-gate';
 import { PAGES_GATE_FILE, PAGES_SERVER_FILES, protectPagesSite, protectWorkerSite, rewriteRule } from '../password-gate-worker';
-import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, hostRulesStop, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, writeHandoverPublication, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, nameExportedProject, leaveOutDrafts, leaveOutOwnPages, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, sourcePathKept, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, publishFolder, pruneWebsiteAssets, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerEnvNames, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources } from '../export';
+import {
+  answeredAddressFile,
+  assetSizeWarnings,
+  sizesWriters,
+  isPlainFile,
+  fileAtAddress,
+  spelledExactly,
+  builtPhotosMessage,
+  deliverVercelConfig,
+  hostRulesStop,
+  pageLanguageWarning,
+  publicUrlNote,
+  cleanBuiltSite,
+  cleanWebsiteMedia,
+  cleanWebsitePhotos,
+  copyProjectSource,
+  writeHandoverPublication,
+  draftLinksStop,
+  draftOnlyAssetFiles,
+  draftSourceNotes,
+  editSourceFiles,
+  heldDraftAssetsNote,
+  heldEditSourcesNote,
+  missingEditSourceWarnings,
+  publishedChanged,
+  withheldRoutes,
+  withheldStaticFiles,
+  editedGeneratedFile,
+  explainBuildFailure,
+  finishExportedSource,
+  nameExportedProject,
+  leaveOutDrafts,
+  leaveOutOwnPages,
+  leaveOutRetiredAssets,
+  listFiles,
+  locatedMedia,
+  locatedPhotos,
+  locationKeptNote,
+  locationRemovedNote,
+  mediaLocationKeptNote,
+  mediaLocationRemovedNote,
+  missingAssetsStop,
+  missingSourceWarnings,
+  missingUnusedWarnings,
+  missingWebsiteAssets,
+  notFoundAddressWarning,
+  notFoundHostNote,
+  notFoundPageProblem,
+  omittedAssetsWarning,
+  ownNotFoundFileNote,
+  ownNotFoundFileStop,
+  ownServerHookNote,
+  readNotFoundPage,
+  rootOnlyFiles,
+  settleServerHook,
+  sourcePathKept,
+  settlePageModules,
+  shipFeedSizes,
+  stripCodeMarkers,
+  carriesCodeMarker,
+  projectInventory,
+  inventoryChanged,
+  readExportFile,
+  type ExportHashes,
+  publishFolder,
+  pruneWebsiteAssets,
+  sectionLinkWarnings,
+  uncleanableMessage,
+  uniqueChild,
+  unlinkedButtonWarnings,
+  unlinkedMenuLinkWarnings,
+  emptySectionWarnings,
+  blankPageWarnings,
+  formNameWarnings,
+  netlifyFormMarkup,
+  runtimeFontWarnings,
+  brokenPagesStop,
+  checkedPage,
+  errorPageDetail,
+  inBatches,
+  nodeServerEnvNames,
+  nodeServerHostNote,
+  nodeUncleanedMessage,
+  writeNodeServerFiles,
+  variantCredits,
+  writeExportedNotes,
+  writeExportedSources
+} from '../export';
 import { ProjectSession, type ExportedVersion } from '../project/session';
 import { sourceStores } from '../sources/process';
 import { gitClient } from '../git/process';
@@ -57,10 +243,32 @@ import { GitError, type GitRepository, type Oid } from '../git/protocol';
 import { readRemoteState } from '../remote/binding';
 import type { GitPublicationAuthor } from '@shared/git-publish';
 import type { HostingServerBuilder } from '../hosting/provider';
-import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from '../hosting/server-build';
-import { type HostingPublishMode, HOSTING_CHANGED_SINCE_CHECKS, HOSTING_PROVIDER_LABELS, type HostingProviderId, appRestartPending } from '@shared/hosting';
+import {
+  locateServerBuild,
+  ServerBuildError,
+  SERVER_HOST_NAMES,
+  unservedBuiltFile,
+  type LocatedServerBuild
+} from '../hosting/server-build';
+import {
+  type HostingPublishMode,
+  HOSTING_CHANGED_SINCE_CHECKS,
+  HOSTING_PROVIDER_LABELS,
+  type HostingProviderId,
+  appRestartPending
+} from '@shared/hosting';
 import { listSnapshotFiles, SNAPSHOT_ROOT_FILES } from '../project/snapshot-inventory';
-import { commitPublication, credentialProblem, projectPublication, projectPublishedOnly, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from '../publication';
+import {
+  commitPublication,
+  credentialProblem,
+  projectPublication,
+  projectPublishedOnly,
+  publishedTree,
+  treeOid,
+  type PreparedPublication,
+  type Projection,
+  type PublicationStatus
+} from '../publication';
 import { redactSecrets } from '../sources/redact';
 import { findMissingAssetFiles } from '../project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../project/draft-assets';
@@ -84,10 +292,31 @@ import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
 import { shopifyDeliveryStop } from '@shared/shopify-setup';
 import { perf, timed } from '../perf';
-import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
+import {
+  pagePerformance,
+  unmeasuredPage,
+  cacheFinding,
+  PERFORMANCE_BUDGETS,
+  PERFORMANCE_VIEWPORT,
+  type PerformanceReport,
+  type PerformanceStatus
+} from '@shared/performance';
 import { exportCachePolicies, immutableFiles, staticHostOf } from '../cache-policy';
 import type { ControllerContext, Coordinators } from './context';
-import { READ_ONLY, STOPPED, hostingHookNeedsServer, hostingModeMismatch, untilCalledOff, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type PublishCapture, type DeployHandoff, type SiteExportJob } from './shared';
+import {
+  READ_ONLY,
+  STOPPED,
+  hostingHookNeedsServer,
+  hostingModeMismatch,
+  untilCalledOff,
+  configHash,
+  isInside,
+  TOOLS_SETTING_UP,
+  TOOLS_MISSING,
+  type PublishCapture,
+  type DeployHandoff,
+  type SiteExportJob
+} from './shared';
 import type { GitPublishing } from './git-publishing';
 import { HostingPublishing } from './hosting';
 
@@ -95,7 +324,8 @@ import { HostingPublishing } from './hosting';
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
 
 /** What a published-only editable export (#2140) says it left out. */
-const PUBLISHED_ONLY_LEFT_OUT = 'It holds only the published content: drafts, unused library files and the originals of cropped or rotated images were left out, and photos no longer say where they were taken.';
+const PUBLISHED_ONLY_LEFT_OUT =
+  'It holds only the published content: drafts, unused library files and the originals of cropped or rotated images were left out, and photos no longer say where they were taken.';
 
 /** How an editable project is exported: with `publishedOnly`, only what the website publishes (#2140). */
 export interface SourceExportOptions {
@@ -103,7 +333,8 @@ export interface SourceExportOptions {
 }
 
 /** Why an editable export asked for with options that make no sense was refused. */
-export const BAD_SOURCE_EXPORT_OPTIONS = 'The export options could not be read, so nothing was exported. Close the Publish dialog and try again.';
+export const BAD_SOURCE_EXPORT_OPTIONS =
+  'The export options could not be read, so nothing was exported. Close the Publish dialog and try again.';
 
 /** The editable export's options as the renderer sent them, or null when they are malformed (no option means the complete project). */
 export function sourceExportOptions(value: unknown): SourceExportOptions | null {
@@ -180,14 +411,27 @@ const PUBLISHED_VERSION = 'Published website';
  * A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts).
  * One for a review build that shows drafts carries `review`: the site it was built as, and the drafts it shows (#1848).
  */
-type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; authored?: string | null; unsaved?: string; drafts?: Map<string, string>; review?: { state: ProjectState; shown: ReviewShown } } | { ok: false; message: string };
+type SourceSnapshot =
+  | {
+      ok: true;
+      revision: number;
+      epoch: number;
+      state: ProjectState;
+      milestone?: ExportedVersion;
+      authored?: string | null;
+      unsaved?: string;
+      drafts?: Map<string, string>;
+      review?: { state: ProjectState; shown: ReviewShown };
+    }
+  | { ok: false; message: string };
 
 /** Fingerprinted by projectInventory before and after an export's copy: any change there stops the export already. */
 const FINGERPRINTED = new Set(['src', 'static', 'siteorigin']);
 
 async function copiedAsCaptured(dir: string, dest: string, files: Map<string, string>, docs: Set<string>): Promise<boolean> {
   const covered = (rel: string) => FINGERPRINTED.has(rel.split('/')[0]) || rel === VERCEL_CONFIG_FILE;
-  const read = (abs: string) => fs.readFile(abs).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'EISDIR' ? null : Promise.reject(e)));
+  const read = (abs: string) =>
+    fs.readFile(abs).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'EISDIR' ? null : Promise.reject(e)));
   for (const [rel, hash] of files) {
     if (covered(rel)) continue;
     const bytes = await read(join(dest, rel));
@@ -286,7 +530,12 @@ async function syncCliText(state: ProjectState): Promise<string | null> {
  * answered instead. Each is asked as a bookmark has it and with a query, which a move within the site keeps unless the
  * redirect names its own. Null when every one answers, or the check is called off.
  */
-export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal, cookie?: string): Promise<{ from: string; to: string; temporary: boolean; answer: string } | null> {
+export async function unredirectedAddress(
+  live: ProjectState,
+  origin: string,
+  signal?: AbortSignal,
+  cookie?: string
+): Promise<{ from: string; to: string; temporary: boolean; answer: string } | null> {
   const mount = basePath(live);
   for (const r of liveRedirects(live)) {
     const { from, temporary } = r;
@@ -295,12 +544,21 @@ export async function unredirectedAddress(live: ProjectState, origin: string, si
       const expected = nodeRedirectAnswer(live, r, query);
       let answer: string;
       try {
-        const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', ...(cookie ? { headers: { cookie } } : {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
+        const res = await fetch(origin + mount + routeUrl(from) + query, {
+          redirect: 'manual',
+          ...(cookie ? { headers: { cookie } } : {}),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000)
+        });
         await res.body?.cancel();
         const got = res.headers.get('location');
         if (res.status === status && got === expected) continue;
         const bare = nodeRedirectAnswer(live, r, '');
-        answer = res.status !== status ? `HTTP ${res.status}` : got === bare && bare !== expected ? `a redirect to ${bare} without the query` : `a redirect to ${got ?? 'nowhere'}`;
+        answer =
+          res.status !== status
+            ? `HTTP ${res.status}`
+            : got === bare && bare !== expected
+              ? `a redirect to ${bare} without the query`
+              : `a redirect to ${got ?? 'nowhere'}`;
       } catch (e) {
         if (signal?.aborted) return null;
         answer = `no answer (${e instanceof Error ? e.message : String(e)})`;
@@ -332,8 +590,13 @@ const editorScript = (js: string) => /siteorigin-bridge|data-so-ctx/.test(js) ||
 
 /** What a publication says when the versions repository refused it: the repository's own words, which name no secret. */
 function publicationFailed(e: unknown): { ok: false; message: string; warnings: string[] } {
-  if (e instanceof GitError && e.code === 'conflict') return { ok: false, message: 'Another publication was prepared while this one was. Prepare the publication again.', warnings: [] };
-  return { ok: false, message: e instanceof GitError ? e.message : 'The versions repository could not be used, so the publication was not prepared.', warnings: [] };
+  if (e instanceof GitError && e.code === 'conflict')
+    return { ok: false, message: 'Another publication was prepared while this one was. Prepare the publication again.', warnings: [] };
+  return {
+    ok: false,
+    message: e instanceof GitError ? e.message : 'The versions repository could not be used, so the publication was not prepared.',
+    warnings: []
+  };
 }
 
 /** The record of exported addresses a copied project folder holds, or `fallback` when it holds none it can read. */
@@ -378,7 +641,12 @@ export class ExportCoordinator {
   websiteBaseline: WebsiteBaseline | null = null;
 
   /** What changed since websiteBaseline, last worked out: for the project and baseline it was worked out for. */
-  private unexportedFor: { state: ProjectState; baseline: WebsiteBaseline; endpoints: WebsitePrint | null; changes: UnexportedChanges | null } | null = null;
+  private unexportedFor: {
+    state: ProjectState;
+    baseline: WebsiteBaseline;
+    endpoints: WebsitePrint | null;
+    changes: UnexportedChanges | null;
+  } | null = null;
 
   /**
    * The open project's own API endpoint files as last read (#3052, endpointParts), which its website export has too:
@@ -397,7 +665,8 @@ export class ExportCoordinator {
    * What the open project's bound targets are and were last published with (#2649), once read for this opening. Reads
    * run one at a time, so the last one asked for is the last to land.
    */
-  private publishState: { session: ProjectSession; targets: PublishTargets; records: PublishRecords; authored: string | null } | null = null;
+  private publishState: { session: ProjectSession; targets: PublishTargets; records: PublishRecords; authored: string | null } | null =
+    null;
 
   private publishingRead: Promise<void> = Promise.resolve();
 
@@ -426,11 +695,16 @@ export class ExportCoordinator {
    * (#2194); asked of an opening since closed, it never sends another's. With `publishedOnly`, only what the website
    * publishes (#2140).
    */
-  async exportSource(format: ExportFormat = 'folder', notes?: ExportNotesConsent, options: SourceExportOptions = {}): Promise<ExportResult> {
+  async exportSource(
+    format: ExportFormat = 'folder',
+    notes?: ExportNotesConsent,
+    options: SourceExportOptions = {}
+  ): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.context.session;
-    if (notes && notes.workspaceKey !== this.context.openingKey) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
+    if (notes && notes.workspaceKey !== this.context.openingKey)
+      return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
     // Before asking where to save it: files kept aside by an earlier export stop this one until the author decides.
     const leftover = await heldDraftAssetFiles(s!.dir);
     if (leftover.length) return { ok: false, message: heldDraftAssetsStop(leftover), warnings: [] };
@@ -448,11 +722,25 @@ export class ExportCoordinator {
    * Export the website, choosing where; with `id`, its stages are said and the author can call it off (#1891). With
    * `options.cloudflarePages`, a Password protected static website carries the check Cloudflare Pages runs (#3101).
    */
-  exportStatic(format: ExportFormat = 'folder', published?: string[], id?: string, options: StaticExportOptions = {}): Promise<ExportResult> {
-    return timed('controller.exportStatic', () => this.siteExport(id, (job) => this.exportStaticNow(format, published, job, options)), (r) => ({ ok: r?.ok ?? false, format, ...(r?.cancelled ? { cancelled: true } : {}) }))();
+  exportStatic(
+    format: ExportFormat = 'folder',
+    published?: string[],
+    id?: string,
+    options: StaticExportOptions = {}
+  ): Promise<ExportResult> {
+    return timed(
+      'controller.exportStatic',
+      () => this.siteExport(id, (job) => this.exportStaticNow(format, published, job, options)),
+      (r) => ({ ok: r?.ok ?? false, format, ...(r?.cancelled ? { cancelled: true } : {}) })
+    )();
   }
 
-  private async exportStaticNow(format: ExportFormat, published: string[] | undefined, job: SiteExportJob, options: StaticExportOptions): Promise<ExportResult> {
+  private async exportStaticNow(
+    format: ExportFormat,
+    published: string[] | undefined,
+    job: SiteExportJob,
+    options: StaticExportOptions
+  ): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.context.session;
@@ -466,7 +754,11 @@ export class ExportCoordinator {
     // Password protected (#2618): a Node.js server, or a static website exported for Cloudflare Pages, checks the
     // password once one is set; another static website leaves it to its host (#2620). Said before a folder is chosen;
     // the build looks again at the snapshot it builds.
-    const locked = runsOnNode(s!.state.site) ? passwordDeliveryStop(s!.state.site, 'node') : options.cloudflarePages ? passwordDeliveryStop(s!.state.site, 'static') : null;
+    const locked = runsOnNode(s!.state.site)
+      ? passwordDeliveryStop(s!.state.site, 'node')
+      : options.cloudflarePages
+        ? passwordDeliveryStop(s!.state.site, 'static')
+        : null;
     if (locked) return { ok: false, message: locked, warnings: [] };
     // Said before a folder is chosen when it is already known; the build checks again when it copies the tools.
     const tools = await this.context.toolsUnready(s!);
@@ -498,7 +790,8 @@ export class ExportCoordinator {
       signal: entry.abort.signal,
       // Said only to the editor of the project it is exporting, and never once it was called off.
       stage: (stage) => {
-        if (entry.id && this.siteExports.has(entry) && this.context.session === s && !entry.abort.signal.aborted) this.context.send('export:progress', { id: entry.id, ...stage });
+        if (entry.id && this.siteExports.has(entry) && this.context.session === s && !entry.abort.signal.aborted)
+          this.context.send('export:progress', { id: entry.id, ...stage });
       },
       commit: () => {
         entry.committed = true;
@@ -537,7 +830,9 @@ export class ExportCoordinator {
 
   /** What a website export says once it was called off: by the author (#1891), or by its project going away. */
   private calledOff(signal: AbortSignal): ExportResult {
-    return signal.reason === STOPPED ? { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] } : { ok: false, message: EXPORT_CLOSED, warnings: [] };
+    return signal.reason === STOPPED
+      ? { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] }
+      : { ok: false, message: EXPORT_CLOSED, warnings: [] };
   }
 
   /**
@@ -549,23 +844,51 @@ export class ExportCoordinator {
     if (!s) return { ok: false, message: 'No project open.', warnings: [] };
     // Export builds from the project folder and needs the writer lock (spec 20).
     if (s.readOnly) return { ok: false, message: s.readOnly.reason, warnings: [] };
-    if (this.context.aiBusy() && !(aiRun && this.context.aiRunId() === aiRun)) return { ok: false, message: 'Wait for the AI to finish before exporting.', warnings: [] };
+    if (this.context.aiBusy() && !(aiRun && this.context.aiRunId() === aiRun))
+      return { ok: false, message: 'Wait for the AI to finish before exporting.', warnings: [] };
     // A code component whose file is gone is named (#1540): the build would only name the page that imports it.
-    const owned = (c: (typeof s.conflicts)[number]) => (c.deletedCode && Object.hasOwn(s.state.components, c.deletedCode.definitionId) && s.state.components[c.deletedCode.definitionId].sourcePath === c.path ? s.state.components[c.deletedCode.definitionId] : undefined);
+    const owned = (c: (typeof s.conflicts)[number]) =>
+      c.deletedCode &&
+      Object.hasOwn(s.state.components, c.deletedCode.definitionId) &&
+      s.state.components[c.deletedCode.definitionId].sourcePath === c.path
+        ? s.state.components[c.deletedCode.definitionId]
+        : undefined;
     const deleted = s.conflicts.find((c) => owned(c));
     const gone = deleted && owned(deleted);
-    if (deleted && gone) return { ok: false, message: `The file of the code component “${gone.name}” (${deleted.path}) was deleted outside SiteOrigin Builder. Put it back or remove the component in Project health, then export.`, warnings: [] };
+    if (deleted && gone)
+      return {
+        ok: false,
+        message: `The file of the code component “${gone.name}” (${deleted.path}) was deleted outside SiteOrigin Builder. Put it back or remove the component in Project health, then export.`,
+        warnings: []
+      };
     if (s.conflicts.length) return { ok: false, message: 'Resolve file conflicts before exporting.', warnings: [] };
     const missing = s.missingCode()[0];
     if (missing) return { ok: false, message: `${missing.message} Then export.`, warnings: [] };
     // The generated files may still say what the project said before (a page since made a draft, in llms-full.txt).
-    if (s.saveUnfinished) return { ok: false, message: 'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then export again.', warnings: [] };
+    if (s.saveUnfinished)
+      return {
+        ok: false,
+        message:
+          'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then export again.',
+        warnings: []
+      };
     // A change that failed to save (#753), perhaps just as the Export button was pressed, would be left out without a word.
-    if (s.saveFailure) return { ok: false, message: 'A change could not be saved, so the export would leave it out. Make the change again (Project health says what went wrong), then export.', warnings: [] };
+    if (s.saveFailure)
+      return {
+        ok: false,
+        message:
+          'A change could not be saved, so the export would leave it out. Make the change again (Project health says what went wrong), then export.',
+        warnings: []
+      };
     // An entry's text never decides where a contact form sends (#1127). Edits refuse it; a project written by hand that
     // does is not published until it is undone.
     const routed = formDestinationProblems(s.state)[0];
-    if (routed) return { ok: false, message: `${routed.label}: ${displayName(s.state, routed.node)} ${routed.message} Change that before exporting: Project health lists it.`, warnings: [] };
+    if (routed)
+      return {
+        ok: false,
+        message: `${routed.label}: ${displayName(s.state, routed.node)} ${routed.message} Change that before exporting: Project health lists it.`,
+        warnings: []
+      };
     return null;
   }
 
@@ -581,14 +904,25 @@ export class ExportCoordinator {
     const docs = app.getPath('documents');
     const what = kind === 'site' ? 'website' : 'source project';
     if (format === 'zip') {
-      const r = await dialog.showSaveDialog(this.context.getWindow()!, { title: `Export ${what} as a ZIP file`, defaultPath: join(docs, `${base}.zip`), filters: [{ name: 'ZIP archive', extensions: ['zip'] }], buttonLabel: 'Export', properties: ['showOverwriteConfirmation', 'createDirectory'] });
+      const r = await dialog.showSaveDialog(this.context.getWindow()!, {
+        title: `Export ${what} as a ZIP file`,
+        defaultPath: join(docs, `${base}.zip`),
+        filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+        buttonLabel: 'Export',
+        properties: ['showOverwriteConfirmation', 'createDirectory']
+      });
       if (r.canceled || !r.filePath) return null;
       if (/\.zip$/i.test(r.filePath)) return r.filePath;
       let zip = `${r.filePath}.zip`;
       for (let i = 2; existsSync(zip); i++) zip = `${r.filePath}-${i}.zip`;
       return zip;
     }
-    const r = await dialog.showOpenDialog(this.context.getWindow()!, { title: `Choose where to save the ${what} folder`, defaultPath: docs, buttonLabel: 'Export here', properties: ['openDirectory', 'createDirectory'] });
+    const r = await dialog.showOpenDialog(this.context.getWindow()!, {
+      title: `Choose where to save the ${what} folder`,
+      defaultPath: docs,
+      buttonLabel: 'Export here',
+      properties: ['openDirectory', 'createDirectory']
+    });
     if (r.canceled || !r.filePaths[0]) return null;
     const picked = r.filePaths[0];
     if (kind === 'site') {
@@ -597,7 +931,10 @@ export class ExportCoordinator {
       const userData = app.getPath('userData');
       const recorded = await recordedFolder(userData, picked);
       if (recorded?.projectId === s.state.manifest.projectId) return picked;
-      if (recorded) return { refused: `“${basename(picked)}” holds the website of another project. Choose the folder that holds it to export beside it, or another folder.` };
+      if (recorded)
+        return {
+          refused: `“${basename(picked)}” holds the website of another project. Choose the folder that holds it to export beside it, or another folder.`
+        };
       const around = await enclosingSiteFolder(userData, picked);
       if (around)
         return {
@@ -609,7 +946,9 @@ export class ExportCoordinator {
       // Named like an earlier export this computer has no record of (exported elsewhere, or moved here): nothing in it
       // can be told apart from the author's own files, so it is never written into, and nothing is nested inside it.
       if (exportFolderName(basename(picked), base))
-        return { refused: `“${basename(picked)}” looks like an earlier website export, but SiteOrigin Builder has no record of exporting it, so it can’t tell its files from yours and won’t update it. Choose the folder that holds it to export a new copy beside it.` };
+        return {
+          refused: `“${basename(picked)}” looks like an earlier website export, but SiteOrigin Builder has no record of exporting it, so it can’t tell its files from yours and won’t update it. Choose the folder that holds it to export a new copy beside it.`
+        };
     }
     return uniqueChild(picked, base);
   }
@@ -625,7 +964,14 @@ export class ExportCoordinator {
    * Put a finished folder or ZIP file in place, unless the project was taken over or closed meanwhile (only the lock's
    * owner exports, spec 20). A folder that appeared in the meantime is reported instead of merged into.
    */
-  private async publish(s: ProjectSession, from: string, dest: string, format: ExportFormat, zipFolder = '', job?: SiteExportJob): Promise<string | null> {
+  private async publish(
+    s: ProjectSession,
+    from: string,
+    dest: string,
+    format: ExportFormat,
+    zipFolder = '',
+    job?: SiteExportJob
+  ): Promise<string | null> {
     const stillOwned = async () => {
       const closed = () => new ExportStopped(EXPORT_CLOSED);
       if (this.context.session !== s) throw closed();
@@ -651,14 +997,19 @@ export class ExportCoordinator {
       if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned, stop);
       // The staged export is thrown away once it is in place: it is moved there rather than copied when it can be. A
       // copy to another disk called off meanwhile copies nothing more.
-      else await publishFolder(from, dest, stillOwned, { move: true, ...(job ? { stopped: () => job.signal.aborted, beforeMove: gate } : {}) });
+      else
+        await publishFolder(from, dest, stillOwned, {
+          move: true,
+          ...(job ? { stopped: () => job.signal.aborted, beforeMove: gate } : {})
+        });
       return null;
     } catch (e) {
       if (e instanceof ExportStopped) return e.message;
       const code = (e as NodeJS.ErrnoException).code;
       if (format === 'folder' && code === 'EEXIST') return 'Choose a new folder; the export never overwrites an existing location.';
       // Asking again cannot help: the chosen location is the problem.
-      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return `SiteOrigin Builder cannot write to ${dirname(dest)}. Choose another location for the export.`;
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
+        return `SiteOrigin Builder cannot write to ${dirname(dest)}. Choose another location for the export.`;
       throw e;
     }
   }
@@ -672,28 +1023,41 @@ export class ExportCoordinator {
    * since, where the website puts a file stops it with nothing changed. Like `publish`, it checks the project is still
    * this app's and the export not called off just before the first change, and is past calling off from there.
    */
-  private async publishUpdate(s: ProjectSession, from: string, dest: string, next: ReadonlyMap<string, string>, job?: SiteExportJob): Promise<{ problem: string | null; kept: string[]; unrecorded?: true }> {
+  private async publishUpdate(
+    s: ProjectSession,
+    from: string,
+    dest: string,
+    next: ReadonlyMap<string, string>,
+    job?: SiteExportJob
+  ): Promise<{ problem: string | null; kept: string[]; unrecorded?: true }> {
     const refused = (problem: string) => ({ problem, kept: [] });
     const name = basename(dest);
     const id = await folderIdentity(dest);
     if (!id) return refused('Choose a new folder; the export never overwrites an existing location.');
-    if (this.updatingFolders.has(id)) return refused(`${name} is already being updated by another export. Export again once it has finished.`);
+    if (this.updatingFolders.has(id))
+      return refused(`${name} is already being updated by another export. Export again once it has finished.`);
     this.updatingFolders.add(id);
     const userData = app.getPath('userData');
     const projectId = s.state.manifest.projectId;
     let begun = false;
     try {
       const record = await recordedSiteFolder(userData, dest, projectId);
-      if (!record || (await folderIdentity(dest)) !== id) return refused('Choose a new folder; the export never overwrites an existing location.');
+      if (!record || (await folderIdentity(dest)) !== id)
+        return refused('Choose a new folder; the export never overwrites an existing location.');
       const plan = await planSiteFolderUpdate(dest, record, next);
       if (plan.conflicts.length) {
         const one = plan.conflicts.length === 1;
-        return refused(`${name} has ${one ? 'something' : 'things'} SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`);
+        return refused(
+          `${name} has ${one ? 'something' : 'things'} SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`
+        );
       }
       // The only _worker.js an export delivers is the password check for Cloudflare Pages, which holds the password's
       // hash and the session key: one changed since, which an update for any host would keep, could go out to a host
       // that serves it as a public file (#3101).
-      if (plan.kept.includes(PAGES_GATE_FILE)) return refused(`${name} still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE}), changed since, with the password’s hash in it. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`);
+      if (plan.kept.includes(PAGES_GATE_FILE))
+        return refused(
+          `${name} still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE}), changed since, with the password’s hash in it. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`
+        );
       // The folder's earlier proofs (by identity, whatever the path was spelled as), found before the last check.
       const earlier: RecentExport[] = [];
       for (const old of this.recentExports) if (old.format === 'folder' && (await folderIdentity(old.path)) === id) earlier.push(old);
@@ -720,7 +1084,8 @@ export class ExportCoordinator {
       return { problem: null, kept: plan.kept, ...(recorded ? {} : { unrecorded: true as const }) };
     } catch (e) {
       const partly = begun ? ' The update stopped part way: export again to finish it.' : ' Nothing in the folder was changed.';
-      if (e instanceof SiteFolderChanged) return refused(`${e.changedPath} in ${name} changed while the export was updating the folder, so it was left as it is.${partly}`);
+      if (e instanceof SiteFolderChanged)
+        return refused(`${e.changedPath} in ${name} changed while the export was updating the folder, so it was left as it is.${partly}`);
       const code = (e as NodeJS.ErrnoException).code;
       if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return refused(`SiteOrigin Builder cannot write to ${dest}.${partly}`);
       if (code === 'ENOSPC') return refused(`There is not enough disk space to update ${dest}.${partly}`);
@@ -735,7 +1100,12 @@ export class ExportCoordinator {
    * list stay behind unless `privateNotes` asks for them (#2194). With `publishedOnly` (#2140), the project handed over
    * holds only what the website publishes (projectPublishedOnly), and the notes asked for besides.
    */
-  async exportSourceTo(dest: string, format: ExportFormat = 'folder', privateNotes?: ExportNotesChoice, options: SourceExportOptions = {}): Promise<ExportResult> {
+  async exportSourceTo(
+    dest: string,
+    format: ExportFormat = 'folder',
+    privateNotes?: ExportNotesChoice,
+    options: SourceExportOptions = {}
+  ): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.context.session!;
@@ -759,7 +1129,10 @@ export class ExportCoordinator {
       if (snap.unsaved) warn(snap.unsaved);
       // Password protected (#2618): the project itself checks no password; only the website SiteOrigin Builder exports
       // as a Node.js server does.
-      if (passwordProtected(snap.state.site)) warn(`Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export it from SiteOrigin Builder for Cloudflare Pages or as a Node.js server, or publish it to Cloudflare, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`);
+      if (passwordProtected(snap.state.site))
+        warn(
+          `Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export it from SiteOrigin Builder for Cloudflare Pages or as a Node.js server, or publish it to Cloudflare, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`
+        );
       // Anyone who edits the handoff in SiteOrigin Builder needs the installed theme it uses (#1477).
       const theme = installedThemeRequirement(snap.state);
       if (theme) warn(installedThemeNote(theme));
@@ -779,7 +1152,9 @@ export class ExportCoordinator {
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
       // to the record the copied folder holds, which is the project's as it is on disk. A published-only copy starts a
       // record of its own, naming no draft: the addresses earlier exports delivered are its redirects already.
-      const record = clean ? withPublished(undefined, handed, deliveredEntries(handed), deliveredArchives(handed)) : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live), deliveredArchives(live));
+      const record = clean
+        ? withPublished(undefined, handed, deliveredEntries(handed), deliveredArchives(handed))
+        : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live), deliveredArchives(live));
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
       // Its README and notices say what it has now: no drafts, no originals, no sources to sync.
       if (clean) await finishExportedSource(folder, handed, null, await this.hosting.handoverHost(s));
@@ -789,16 +1164,29 @@ export class ExportCoordinator {
       const searchFails = searchSocketNote(snap.state);
       if (searchFails) notes.push(searchFails);
       warn(...hostRuleMessages(live));
-      warn(...(clean ? [] : draftSourceNotes(snap.state)), ...sectionLinkWarnings(live), ...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live), ...formNameWarnings(live), ...runtimeFontWarnings(live));
+      warn(
+        ...(clean ? [] : draftSourceNotes(snap.state)),
+        ...sectionLinkWarnings(live),
+        ...blankPageWarnings(live),
+        ...unlinkedButtonWarnings(live),
+        ...unlinkedMenuLinkWarnings(live),
+        ...emptySectionWarnings(live),
+        ...formNameWarnings(live),
+        ...runtimeFontWarnings(live)
+      );
       // The library files only drafts use, which a build of the handoff would publish from static/ (#1450): held apart
       // just before it is delivered, once everything said about the copy's files has looked at them where they are.
       // A published-only copy has none of them: they went with its drafts and its library's unused files.
-      const draftOnly = clean ? [] : await timed('export.draftAssets', () => draftOnlyAssetFiles(folder, snap.state, snap.drafts ?? new Map()))();
+      const draftOnly = clean
+        ? []
+        : await timed('export.draftAssets', () => draftOnlyAssetFiles(folder, snap.state, snap.drafts ?? new Map()))();
       const heldNote = heldDraftAssetsNote(snap.state, draftOnly);
       if (heldNote) warn(heldNote);
       // And the pictures cropped or turned images were made from (#1932), which a build would serve uncropped: held with
       // them, for an opening to put back. One only a draft uses is held as a draft's file already.
-      const sources = clean ? [] : (await timed('export.editSources', () => editSourceFiles(folder, snap.state))()).filter((f) => !draftOnly.includes(f));
+      const sources = clean
+        ? []
+        : (await timed('export.editSources', () => editSourceFiles(folder, snap.state))()).filter((f) => !draftOnly.includes(f));
       const sourcesNote = heldEditSourcesNote(snap.state, sources);
       if (sourcesNote) warn(sourcesNote);
       if (!clean) warn(...(await missingEditSourceWarnings(folder, snap.state)));
@@ -808,9 +1196,13 @@ export class ExportCoordinator {
             ? `${file} is served at ${route} as the Markdown copy of the draft ${draft}, so a build of the exported project publishes it there. Remove or move the file before building.`
             : `${file} is served at ${route}, the address of the draft ${draft}, so a build of the exported project publishes it there. Remove or move the file before building.`
         );
-      const kept = clean ? locationRemovedNote(clean.located, 'The exported project') : locationKeptNote(await locatedPhotos(folder, snap.state));
+      const kept = clean
+        ? locationRemovedNote(clean.located, 'The exported project')
+        : locationKeptNote(await locatedPhotos(folder, snap.state));
       if (kept) warn(kept);
-      const keptMedia = clean ? mediaLocationRemovedNote(clean.mediaLocated, 'The exported project') : mediaLocationKeptNote(await locatedMedia(folder, snap.state));
+      const keptMedia = clean
+        ? mediaLocationRemovedNote(clean.mediaLocated, 'The exported project')
+        : mediaLocationKeptNote(await locatedMedia(folder, snap.state));
       if (keptMedia) warn(keptMedia);
       warn(...missingSourceWarnings(handed, await findMissingAssetFiles(folder, handed.assets.assets)));
       const ownNotFound = ownNotFoundFileNote(folder);
@@ -828,8 +1220,30 @@ export class ExportCoordinator {
       this.context.allowReveal(dest);
       await this.notePublished(s, live, warn);
       await this.listExported(s, snap.milestone, warn);
-      this.recordExport(s, { kind: 'source', format, path: dest, revision: snap.revision, exportedAt: new Date().toISOString(), notes, ...(included ? { privateNotes: true as const } : {}) });
-      return { ok: true, path: dest, message: [format === 'zip' ? 'Source project exported as a ZIP file.' : 'Source project exported.', clean ? PUBLISHED_ONLY_LEFT_OUT : null, PRIVATE_FILES_LEFT_OUT, included].filter(Boolean).join(' '), warnings: notes.map((n) => n.message), notes, revision: snap.revision };
+      this.recordExport(s, {
+        kind: 'source',
+        format,
+        path: dest,
+        revision: snap.revision,
+        exportedAt: new Date().toISOString(),
+        notes,
+        ...(included ? { privateNotes: true as const } : {})
+      });
+      return {
+        ok: true,
+        path: dest,
+        message: [
+          format === 'zip' ? 'Source project exported as a ZIP file.' : 'Source project exported.',
+          clean ? PUBLISHED_ONLY_LEFT_OUT : null,
+          PRIVATE_FILES_LEFT_OUT,
+          included
+        ]
+          .filter(Boolean)
+          .join(' '),
+        warnings: notes.map((n) => n.message),
+        notes,
+        revision: snap.revision
+      };
     }).finally(() => held.forEach((release) => release()));
   }
 
@@ -851,11 +1265,23 @@ export class ExportCoordinator {
    * Build the production site and copy it to `dest` (a new folder, or a ZIP file). Used by export and tests. With
    * `published`, the pages the author was shown as published, a snapshot that would publish others stops.
    */
-  buildStaticTo(dest: string, format: ExportFormat = 'folder', published?: string[], id?: string, options: StaticExportOptions = {}): Promise<ExportResult> {
+  buildStaticTo(
+    dest: string,
+    format: ExportFormat = 'folder',
+    published?: string[],
+    id?: string,
+    options: StaticExportOptions = {}
+  ): Promise<ExportResult> {
     return this.siteExport(id, (job) => this.buildStaticNow(dest, format, published, job, options));
   }
 
-  private async buildStaticNow(dest: string, format: ExportFormat, published: string[] | undefined, job: SiteExportJob, options: StaticExportOptions = {}): Promise<ExportResult> {
+  private async buildStaticNow(
+    dest: string,
+    format: ExportFormat,
+    published: string[] | undefined,
+    job: SiteExportJob,
+    options: StaticExportOptions = {}
+  ): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.context.session!;
@@ -863,8 +1289,13 @@ export class ExportCoordinator {
     const demo = this.context.shopifyStop(s);
     if (demo) return { ok: false, message: demo, warnings: [] };
     // A website folder this project exported before is updated in place (#2300); any other existing folder is refused.
-    const update = format === 'folder' && existsSync(dest) ? await recordedSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId) : null;
-    const bad = update ? (isInside(s.dir, dest) ? 'Choose a location outside the project folder.' : null) : this.badExportTarget(s, dest, format);
+    const update =
+      format === 'folder' && existsSync(dest) ? await recordedSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId) : null;
+    const bad = update
+      ? isInside(s.dir, dest)
+        ? 'Choose a location outside the project folder.'
+        : null
+      : this.badExportTarget(s, dest, format);
     if (bad) return { ok: false, message: bad, warnings: [] };
     job.stage({ phase: 'prepare' });
     // The site offers every copy of the images just added (#979): it waits for the ones being made, unless it is called
@@ -874,7 +1305,14 @@ export class ExportCoordinator {
     if (job.signal.aborted) return this.calledOff(job.signal);
     // Build an isolated snapshot so the running preview and later edits cannot mix into the output.
     const held: Array<() => void> = [];
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, format, published, { held, job, ...(update ? { update: true } : {}), ...(options.cloudflarePages ? { cloudflarePages: true } : {}) })).finally(() => held.forEach((release) => release()));
+    return this.withStaging((staging) =>
+      this.buildFromStaging(s, staging, dest, format, published, {
+        held,
+        job,
+        ...(update ? { update: true } : {}),
+        ...(options.cloudflarePages ? { cloudflarePages: true } : {})
+      })
+    ).finally(() => held.forEach((release) => release()));
   }
 
   /**
@@ -896,7 +1334,14 @@ export class ExportCoordinator {
     if (signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
     // A review says no stages of its own here: its capture says them (review:progress).
     const job: SiteExportJob | undefined = signal && { signal, stage: () => undefined, commit: () => undefined };
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}), ...(draftCount(drafts) ? { reviewDrafts: drafts } : {}) }));
+    return this.withStaging((staging) =>
+      this.buildFromStaging(s, staging, dest, 'folder', undefined, {
+        review: true,
+        ...(job ? { job } : {}),
+        ...(aiRun ? { aiRun } : {}),
+        ...(draftCount(drafts) ? { reviewDrafts: drafts } : {})
+      })
+    );
   }
 
   /** Photographs one page of a served review build at one width; set by the app (main/review-capture). */
@@ -906,7 +1351,9 @@ export class ExportCoordinator {
    * Opens one page of a served website build as a visitor's browser does, to see that it still shows its content once
    * started; set by the app (main/page-check-window). Without it, exports open no page.
    */
-  pageCheck: ((url: string, signal: AbortSignal, measureUntil?: number, status?: number, cookie?: PageCheckCookie) => Promise<PageCheck>) | null = null;
+  pageCheck:
+    ((url: string, signal: AbortSignal, measureUntil?: number, status?: number, cookie?: PageCheckCookie) => Promise<PageCheck>) | null =
+    null;
 
   /** The website exports opening their pages, called off when their project closes. */
   private pageChecks = new Set<AbortController>();
@@ -930,7 +1377,10 @@ export class ExportCoordinator {
    * author's `round` name and `note` to the reviewer, when given, are kept with it. Nothing is
    * kept when the build fails, the project closes or changes hands, or the edition cannot be written.
    */
-  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
+  async captureReviewEdition(
+    request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown },
+    run?: { runId: string; signal: AbortSignal }
+  ): Promise<ReviewEditionResult> {
     const shoot = this.reviewShoot;
     if (!shoot) return { ok: false, message: 'Review pages cannot be captured here.' };
     // The AI request it is captured for (#1984): only while that request is the one running.
@@ -964,8 +1414,10 @@ export class ExportCoordinator {
     };
     // One capture at a time; one called off (its project closed) is on its way out and holds nothing up. One the author
     // stopped (#1413) may still be building in this project, and holds the next until it has ended.
-    if (this.reviewCapture?.signal.reason === STOPPED) return { ok: false, message: 'The review edition stopped a moment ago is still ending. Capture again in a moment.' };
-    if (this.reviewCapture && !this.reviewCapture.signal.aborted) return { ok: false, message: 'A review edition is already being captured. Wait for it to finish.' };
+    if (this.reviewCapture?.signal.reason === STOPPED)
+      return { ok: false, message: 'The review edition stopped a moment ago is still ending. Capture again in a moment.' };
+    if (this.reviewCapture && !this.reviewCapture.signal.aborted)
+      return { ok: false, message: 'A review edition is already being captured. Wait for it to finish.' };
     const job = new AbortController();
     this.reviewCapture = job;
     // The request's Stop stops this capture, as the dialog's Stop does (#1413); this one alone.
@@ -978,7 +1430,8 @@ export class ExportCoordinator {
     const gone = () => job.signal.aborted || this.context.session !== s;
     // Stopped by the author (stopReviewCapture), with the project still open: said as such, not as a failure (#1413).
     const stopped = () => job.signal.reason === STOPPED && this.context.session === s;
-    const closed = (): ReviewEditionResult => (stopped() ? { ok: false, stopped: true, message: REVIEW_STOPPED } : { ok: false, message: closedMessage });
+    const closed = (): ReviewEditionResult =>
+      stopped() ? { ok: false, stopped: true, message: REVIEW_STOPPED } : { ok: false, message: closedMessage };
     // Where it has got to, for the dialog to say (#1413); only this capture's, while it is the one being captured, and
     // named with the ID it was asked with.
     const progress = (p: ReviewCaptureStep) => {
@@ -1021,11 +1474,17 @@ export class ExportCoordinator {
             shoot: (url, width) => shoot(url, width, job.signal),
             work: join(staging, 'edition'),
             signal: job.signal,
-            onProgress: (p) => progress(p.step === 'shot' ? { phase: 'capture', done: p.done, total: p.total, route: p.page.route, title: p.page.title, label: p.width.label } : { phase: 'saving', done: p.done, total: p.total }),
+            onProgress: (p) =>
+              progress(
+                p.step === 'shot'
+                  ? { phase: 'capture', done: p.done, total: p.total, route: p.page.route, title: p.page.title, label: p.width.label }
+                  : { phase: 'saving', done: p.done, total: p.total }
+              ),
             // Written as every write into the project is (writeFence): in its queue, only while it is the open project,
             // not closing, and owned by this app, holding its claim throughout; and looked at again just before the move.
             commit: async (publish) => {
-              if (!(await this.context.writeFence(s)(publish))) throw new Error(gone() || this.context.closing ? closedMessage : (s.readOnly?.reason ?? READ_ONLY));
+              if (!(await this.context.writeFence(s)(publish)))
+                throw new Error(gone() || this.context.closing ? closedMessage : (s.readOnly?.reason ?? READ_ONLY));
             },
             beforeCommit: () => {
               if (gone() || this.context.closing) throw new Error(closedMessage);
@@ -1033,7 +1492,14 @@ export class ExportCoordinator {
           });
           const missing = manifest.captures.filter((c) => c.status !== 'captured').length;
           const shots = manifest.captures.length;
-          return { ok: true, edition: manifest, path: dir, message: missing ? `Captured ${shots - missing} of ${shots} pictures; ${missing} could not be taken.` : `Captured ${shots} ${shots === 1 ? 'picture' : 'pictures'}.` };
+          return {
+            ok: true,
+            edition: manifest,
+            path: dir,
+            message: missing
+              ? `Captured ${shots - missing} of ${shots} pictures; ${missing} could not be taken.`
+              : `Captured ${shots} ${shots === 1 ? 'picture' : 'pictures'}.`
+          };
         } finally {
           // Gone before the staging folder is: a Node.js server runs from the build in it.
           await served.stop();
@@ -1061,7 +1527,14 @@ export class ExportCoordinator {
    * its capture says so.
    */
   stopReviewCapture(id?: unknown) {
-    if (this.reviewCapture && !this.reviewCapture.signal.aborted && typeof id === 'string' && !!id && id.slice(0, 64) === this.reviewCaptureId) this.reviewCapture.abort(STOPPED);
+    if (
+      this.reviewCapture &&
+      !this.reviewCapture.signal.aborted &&
+      typeof id === 'string' &&
+      !!id &&
+      id.slice(0, 64) === this.reviewCaptureId
+    )
+      this.reviewCapture.abort(STOPPED);
   }
 
   /** The open project's review editions, newest first. */
@@ -1091,7 +1564,12 @@ export class ExportCoordinator {
       // Refused with the project still open: it was taken over meanwhile.
       if (!wrote) return { ok: false, message: open() ? (this.context.session?.readOnly?.reason ?? READ_ONLY) : closed };
       if (!removed) return { ok: false, message: gone };
-      return { ok: true, message: removed.held ? `Deleted the review edition. Some of its files could not be removed from ${REVIEWS_DIR} yet.` : 'Deleted the review edition.' };
+      return {
+        ok: true,
+        message: removed.held
+          ? `Deleted the review edition. Some of its files could not be removed from ${REVIEWS_DIR} yet.`
+          : 'Deleted the review edition.'
+      };
     } catch (e) {
       return { ok: false, message: open() ? `The review edition was not deleted: ${e instanceof Error ? e.message : String(e)}` : closed };
     }
@@ -1114,15 +1592,28 @@ export class ExportCoordinator {
    * copy, its root files held still too, turned into the publication (projectPublication).
    */
   /** `publishing`: the publish it is staged for, which keeps what it sends (#2649). */
-  private async stagePublication(s: ProjectSession, staging: string, publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }, deliver = false): Promise<Projection> {
+  private async stagePublication(
+    s: ProjectSession,
+    staging: string,
+    publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] },
+    deliver = false
+  ): Promise<Projection> {
     const project = join(staging, 'project');
-    const snap = await this.snapshotSource(s, project, { forBuild: true, roots: SNAPSHOT_ROOT_FILES, ...(publishing ? { milestone: PUBLISHED_VERSION, held: publishing.held, publishing: true } : {}) });
+    const snap = await this.snapshotSource(s, project, {
+      forBuild: true,
+      roots: SNAPSHOT_ROOT_FILES,
+      ...(publishing ? { milestone: PUBLISHED_VERSION, held: publishing.held, publishing: true } : {})
+    });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     // A publication to deliver goes as its snapshot is (#3218): a demo store connected since the request was checked stops it.
     const demo = deliver ? shopifyDeliveryStop(snap.state.site.shopify, this.context.shopifyDemoAllowed()) : null;
     if (demo) return { ok: false, message: demo, warnings: [] };
     if (publishing) {
-      publishing.sent = { print: websitePrint(snap.state), authored: snap.authored ?? null, ...(snap.milestone ? { milestone: snap.milestone } : {}) };
+      publishing.sent = {
+        print: websitePrint(snap.state),
+        authored: snap.authored ?? null,
+        ...(snap.milestone ? { milestone: snap.milestone } : {})
+      };
       // The website the push delivers, whose addresses it records once it lands (#3093): none while it is held.
       publishing.live = holdingMode(snap.state.site) ? undefined : publishedState(snap.state);
       if (snap.unsaved) publishing.warnings.push(snap.unsaved);
@@ -1152,7 +1643,15 @@ export class ExportCoordinator {
   /** The user's secrets and keys, to search the publication for and to keep out of what it says, or why they cannot be read. */
   async publicationSecrets(s: ProjectSession): Promise<{ values: string[] } | { failed: string }> {
     try {
-      return { values: [...(await sourceStores(s).secrets.values(s.state.manifest.projectId)), ...(await keyValues()), ...(await this.git.remoteCredentials.values()), ...(await this.hosting.hostingCredentials.values()), ...(await this.hosting.webServerCredentials.values())] };
+      return {
+        values: [
+          ...(await sourceStores(s).secrets.values(s.state.manifest.projectId)),
+          ...(await keyValues()),
+          ...(await this.git.remoteCredentials.values()),
+          ...(await this.hosting.hostingCredentials.values()),
+          ...(await this.hosting.webServerCredentials.values())
+        ]
+      };
     } catch (e) {
       return { failed: `${(e as Error).message} The website could not be checked for your secrets, so it was not prepared.` };
     }
@@ -1163,7 +1662,13 @@ export class ExportCoordinator {
    * holds, which this one follows in place of the last prepared here (commitPublication's `after`). `author`: who it
    * is by (#2662; null: the app).
    */
-  async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid; adopted?: boolean } | null, author?: GitPublicationAuthor | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }): Promise<PreparedPublication> {
+  async preparePublicationNow(
+    s: ProjectSession | null,
+    signal?: AbortSignal,
+    follows?: { commit: Oid; tree: Oid; adopted?: boolean } | null,
+    author?: GitPublicationAuthor | null,
+    publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }
+  ): Promise<PreparedPublication> {
     const closed = { ok: false as const, message: 'The project was closed before the publication was prepared.', warnings: [] };
     if (s && this.context.session !== s) return closed;
     const blocked = this.exportBlocked();
@@ -1190,19 +1695,30 @@ export class ExportCoordinator {
       if ('failed' in after) return { ok: false, message: after.failed, warnings: [] };
       const secrets = { values: [...new Set([...before.values, ...after.values])] };
       // What a stop says names files and pictures, any of which may be named with a secret.
-      const told = <T extends { ok: false; message: string; warnings: string[] }>(r: T): T => ({ ...r, message: redactSecrets(r.message, secrets.values), warnings: r.warnings.map((w) => redactSecrets(w, secrets.values)) });
+      const told = <T extends { ok: false; message: string; warnings: string[] }>(r: T): T => ({
+        ...r,
+        message: redactSecrets(r.message, secrets.values),
+        warnings: r.warnings.map((w) => redactSecrets(w, secrets.values))
+      });
       if (!made.ok) return told(made);
       const problem = await credentialProblem(made.files, secrets.values);
       if (problem) return { ok: false, message: problem, warnings: [] };
       if (this.context.session !== s) return closed;
       let prepared: Awaited<ReturnType<typeof commitPublication>>;
       try {
-        prepared = await commitPublication(repo, made.files, last, { ...(signal ? { signal } : {}), ...(follows !== undefined ? { after: follows } : {}), ...(author ? { author } : {}) });
+        prepared = await commitPublication(repo, made.files, last, {
+          ...(signal ? { signal } : {}),
+          ...(follows !== undefined ? { after: follows } : {}),
+          ...(author ? { author } : {})
+        });
       } catch (e) {
         return told(publicationFailed(e));
       }
       // What was just prepared is the website as it is.
-      await this.git.recordRemote(s, null, (st) => ({ ...st, content: { prepared: prepared.commit, changed: false, at: new Date().toISOString() } }));
+      await this.git.recordRemote(s, null, (st) => ({
+        ...st,
+        content: { prepared: prepared.commit, changed: false, at: new Date().toISOString() }
+      }));
       return { ok: true, ...prepared };
     });
   }
@@ -1215,7 +1731,13 @@ export class ExportCoordinator {
    */
   publicationStatus(): Promise<PublicationStatus> {
     const s = this.context.session;
-    return this.onePublication(() => timed('controller.publicationStatus', () => this.publicationStatusNow(s), (r) => ({ ok: r?.ok ?? false }))());
+    return this.onePublication(() =>
+      timed(
+        'controller.publicationStatus',
+        () => this.publicationStatusNow(s),
+        (r) => ({ ok: r?.ok ?? false })
+      )()
+    );
   }
 
   private async publicationStatusNow(s: ProjectSession | null): Promise<PublicationStatus> {
@@ -1241,7 +1763,10 @@ export class ExportCoordinator {
         return publicationFailed(e);
       }
       // A project published to a host keeps what was found, for whatever shows its state later (#1157).
-      await this.git.recordRemote(s, null, (st) => ({ ...st, content: { prepared: status.prepared, changed: status.changed, at: new Date().toISOString() } }));
+      await this.git.recordRemote(s, null, (st) => ({
+        ...st,
+        content: { prepared: status.prepared, changed: status.changed, at: new Date().toISOString() }
+      }));
       return status;
     });
   }
@@ -1279,7 +1804,11 @@ export class ExportCoordinator {
     // A file written into the project would be one of its own, outside its history.
     if (isInside(s.dir, typed ? `${typed}.html` : file)) return { ok: false, message: 'Choose a location outside the project folder.' };
     const named = (i: number) => `${typed}${i > 1 ? `-${i}` : ''}.html`;
-    const exists = (p: string) => fs.lstat(p).then(() => true, () => false);
+    const exists = (p: string) =>
+      fs.lstat(p).then(
+        () => true,
+        () => false
+      );
     try {
       // Read after the chooser closed, a picture at a time: what is saved is the edition as it is on disk now.
       const edition = await openReviewEdition(s.dir, editionId);
@@ -1289,7 +1818,10 @@ export class ExportCoordinator {
           while (await exists(named(i))) i++;
           file = named(i);
         }
-        const r = await writeReviewSheet(file, reviewSheet(edition.manifest, edition.picture, edition.copy), { fresh: !!typed, stillOpen: open });
+        const r = await writeReviewSheet(file, reviewSheet(edition.manifest, edition.picture, edition.copy), {
+          fresh: !!typed,
+          stillOpen: open
+        });
         if (r === 'closed') return { ok: false, message: closed };
         if (r === 'written') break;
       }
@@ -1352,7 +1884,11 @@ export class ExportCoordinator {
    * files were copied from, so everything said about the export describes this snapshot.
    */
   private snapshotSource(s: ProjectSession, dest: string, opts: SnapshotOptions = {}): Promise<SourceSnapshot> {
-    return timed('export.stage', () => this.snapshotSourceNow(s, dest, opts), (r) => ({ ok: r?.ok ?? false, forBuild: !!opts.forBuild }))();
+    return timed(
+      'export.stage',
+      () => this.snapshotSourceNow(s, dest, opts),
+      (r) => ({ ok: r?.ok ?? false, forBuild: !!opts.forBuild })
+    )();
   }
 
   private async snapshotSourceNow(s: ProjectSession, dest: string, opts: SnapshotOptions): Promise<SourceSnapshot> {
@@ -1370,93 +1906,133 @@ export class ExportCoordinator {
     }
     preparing();
     // Everything in here holds the writer lock: no edit lands until it returns (the benchmark's export.lockHeld).
-    return s.exclusive(timed('export.lockHeld', async () => {
-      // The native dialog and the queue for the lock both give the project time to change.
-      if (this.context.session !== s) return stop('The project was closed before the export started.');
-      const blocked = this.exportBlocked(opts.aiRun);
-      if (blocked) return stop(blocked.message);
-      // Another app may have taken the project over meanwhile: only the lock's owner exports it (spec 20).
-      if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
-      // Files left alone since an earlier pass (this export's, or the last one's) are known by their stamps.
-      const cache = this.exportHashes.get(s) ?? new Map();
-      this.exportHashes.set(s, cache);
-      const before = await timed('export.fingerprint', () => projectInventory(s.dir, { cache, settleMs: s.settleMs, roots: opts.roots }), () => ({ pass: 'before' }))();
-      // The generated files were just hashed for the fingerprint: those whose stamps stand for their bytes are checked
-      // against the manifest by those hashes (inventoryChanged below sees any write to them since), the rest are read.
-      const trusted = new Map([...before.hashes].filter(([rel]) => before.stamps.get(rel)?.trusted));
-      const edited = await timed('export.generatedCheck', () => editedGeneratedFile(s.dir, trusted))();
-      if (edited) return stop(`${edited} was changed outside SiteOrigin Builder. Open Project health to restore it, then export again.`);
-      // A source's settings go out as the project holds them, and only when the folder holds them so too.
-      const sources = opts.forBuild ? null : await this.context.sourcesCopyProblem(s);
-      if (sources) return stop(sources);
-      // A brief or to-do list asked for goes out as the project holds it, and only when the folder holds it so too: one
-      // changed outside the app and not loaded yet may no longer say what the app still does (#2194).
-      const wanted = opts.privateNotes;
-      const notesChanged = wanted ? await s.unloadedNotes([...(wanted.brief ? [BRIEF_FILE] : []), ...(wanted.tasks ? [TASKS_FILE] : [])]) : null;
-      if (notesChanged) return stop(`${notesChanged} changed outside the app. Export again in a moment.`);
-      // The export's milestone (#1156): the project as this export copies it, listed once it is delivered. One that
-      // can't be saved (the list of versions unusable, the disk full, a file too large for a Git snapshot) never keeps
-      // the site from being exported: the export says so. A document changed outside the app and not loaded yet stops
-      // it, since the export would carry the folder's copy and the milestone the app's.
-      let milestone: ExportedVersion | undefined;
-      let unsaved: string | undefined;
-      if (opts.milestone && opts.held) {
-        try {
-          const captured = await timed('export.milestone', () => s.captureExported(opts.milestone!))();
-          if ('changed' in captured) return stop(`${captured.changed} changed outside the app. ${opts.publishing ? 'Publish' : 'Export'} again in a moment.`);
-          milestone = captured;
-          opts.held.push(milestone.release);
-        } catch (e) {
-          unsaved = opts.publishing ? `What is published couldn’t be saved in Saved versions: ${(e as Error).message}` : `This export couldn’t be saved in Saved versions as “${opts.milestone}”: ${(e as Error).message}`;
+    return s.exclusive(
+      timed('export.lockHeld', async () => {
+        // The native dialog and the queue for the lock both give the project time to change.
+        if (this.context.session !== s) return stop('The project was closed before the export started.');
+        const blocked = this.exportBlocked(opts.aiRun);
+        if (blocked) return stop(blocked.message);
+        // Another app may have taken the project over meanwhile: only the lock's owner exports it (spec 20).
+        if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
+        // Files left alone since an earlier pass (this export's, or the last one's) are known by their stamps.
+        const cache = this.exportHashes.get(s) ?? new Map();
+        this.exportHashes.set(s, cache);
+        const before = await timed(
+          'export.fingerprint',
+          () => projectInventory(s.dir, { cache, settleMs: s.settleMs, roots: opts.roots }),
+          () => ({ pass: 'before' })
+        )();
+        // The generated files were just hashed for the fingerprint: those whose stamps stand for their bytes are checked
+        // against the manifest by those hashes (inventoryChanged below sees any write to them since), the rest are read.
+        const trusted = new Map([...before.hashes].filter(([rel]) => before.stamps.get(rel)?.trusted));
+        const edited = await timed('export.generatedCheck', () => editedGeneratedFile(s.dir, trusted))();
+        if (edited) return stop(`${edited} was changed outside SiteOrigin Builder. Open Project health to restore it, then export again.`);
+        // A source's settings go out as the project holds them, and only when the folder holds them so too.
+        const sources = opts.forBuild ? null : await this.context.sourcesCopyProblem(s);
+        if (sources) return stop(sources);
+        // A brief or to-do list asked for goes out as the project holds it, and only when the folder holds it so too: one
+        // changed outside the app and not loaded yet may no longer say what the app still does (#2194).
+        const wanted = opts.privateNotes;
+        const notesChanged = wanted
+          ? await s.unloadedNotes([...(wanted.brief ? [BRIEF_FILE] : []), ...(wanted.tasks ? [TASKS_FILE] : [])])
+          : null;
+        if (notesChanged) return stop(`${notesChanged} changed outside the app. Export again in a moment.`);
+        // The export's milestone (#1156): the project as this export copies it, listed once it is delivered. One that
+        // can't be saved (the list of versions unusable, the disk full, a file too large for a Git snapshot) never keeps
+        // the site from being exported: the export says so. A document changed outside the app and not loaded yet stops
+        // it, since the export would carry the folder's copy and the milestone the app's.
+        let milestone: ExportedVersion | undefined;
+        let unsaved: string | undefined;
+        if (opts.milestone && opts.held) {
+          try {
+            const captured = await timed('export.milestone', () => s.captureExported(opts.milestone!))();
+            if ('changed' in captured)
+              return stop(`${captured.changed} changed outside the app. ${opts.publishing ? 'Publish' : 'Export'} again in a moment.`);
+            milestone = captured;
+            opts.held.push(milestone.release);
+          } catch (e) {
+            unsaved = opts.publishing
+              ? `What is published couldn’t be saved in Saved versions: ${(e as Error).message}`
+              : `This export couldn’t be saved in Saved versions as “${opts.milestone}”: ${(e as Error).message}`;
+          }
         }
-      }
-      // A publish keeps what the hand-written files held as they are copied.
-      const authored = opts.publishing ? await s.authoredDigest(this.authoredHashes) : undefined;
-      // The handover note (#2406) goes with an editable project, never into what builds the website.
-      await timed('export.copySource', () => copyProjectSource(s.dir, dest, { handover: !opts.forBuild }))();
-      // The files the fingerprints don't cover (the project's own setup files) are copied as the milestone holds them.
-      if (milestone?.version.git && !(await copiedAsCaptured(s.dir, dest, milestone.files, new Set(Object.keys(milestone.version.docs))))) return stop('The project changed on disk while it was being exported. Export again.');
-      // An editable project says where its site is published, so whoever takes it over can find the same one (#2655).
-      if (!opts.forBuild) await writeHandoverPublication(dest, await this.hosting.handoverPublication(s));
-      await writeExportedSources(dest, s.state, { keep: !opts.forBuild });
-      // The icons go out with the favicon they were made from: one replaced since would go out beside icons of the
-      // picture it replaced. Only while icons cannot be made at all do those the project has go out as they are.
-      const iconSource = await s.siteIconSource(dest);
-      if (iconSource !== s.siteIconsPublished) {
-        // Being drawn again by now (a save meanwhile tried once more): the icons are ready to export in a moment.
-        if (s.siteIconsDrawing(iconSource)) return stop('The site’s icons are still being made. Export again in a moment.');
-        const unmade = iconSource === icons?.key && s.siteIconsUnmakeable(iconSource);
-        if (!unmade) return stop('The project changed on disk while it was being exported. Export again.');
-      }
-      // Both exports carry the published site's generated files; the drafts stay in the canonical documents. A review
-      // build carries those of the site with the drafts it shows published (#1848), worked out from the state copied.
-      const drafts = opts.forBuild ? undefined : new Map<string, string>();
-      // A draft moved since it was asked for is not shown, and its capture is refused (captureReviewEdition).
-      const stillAt = (asked: ReadonlyMap<string, string>, address: (id: string) => string | undefined) => [...asked].flatMap(([id, route]) => (address(id) === route ? [id] : []));
-      const asked = opts.reviewDrafts && { pages: stillAt(opts.reviewDrafts.pages, (id) => s.state.pages[id]?.route), entries: stillAt(opts.reviewDrafts.entries, (id) => entryAddress(s.state, id)) };
-      const review = asked ? reviewState(s.state, publishedState(s.state), asked) : null;
-      const shows = review && review.shown.pages.size + review.shown.entries.size ? review : undefined;
-      const target = shows && publishedState(shows.state);
-      // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, and no page of the author's own
-      // (under src/routes, or in static/) answers beside it.
-      const held = opts.forBuild && opts.website && !shows && holdingMode(s.state.site) ? holdingState(target || publishedState(s.state)) : undefined;
-      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, held ?? target, drafts))();
-      if (held) await timed('export.leaveOutOwnPages', () => leaveOutOwnPages(dest, held))();
-      // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
-      // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
-      // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
-      await timed('export.retiredAssets', () => leaveOutRetiredAssets(dest, s.state, { authoring: false }))();
-      // What the editor finds in code components by their markers: neither export carries a marker, whoever owns the code.
-      await timed('export.markers', () => stripCodeMarkers(dest, s.state))();
-      if (opts.forBuild) {
-        if (!(await isTrusted(s.dir, await configHash(dest)))) return stop("This project's build settings changed outside SiteOrigin Builder. Reopen the project to review them.");
-      } else await finishExportedSource(dest, s.state, await syncCliText(s.state), await this.hosting.handoverHost(s));
-      if (inventoryChanged(before, await timed('export.fingerprint', () => projectInventory(s.dir, { cache, settleMs: s.settleMs, roots: opts.roots }), () => ({ pass: 'after' }))())) return stop('The project changed on disk while it was being exported. Export again.');
-      if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
-      // The session's state is frozen through and through, and a change makes a new one, so the state the files were
-      // copied from is kept as it is: no copy of the whole project for the length of the export (#1044).
-      return { ok: true as const, revision: s.revision, epoch: this.context.changeEpochs.get(s) ?? 0, state: s.state, ...(milestone ? { milestone } : {}), ...(authored !== undefined ? { authored } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}), ...(shows ? { review: shows } : {}) };
-    }));
+        // A publish keeps what the hand-written files held as they are copied.
+        const authored = opts.publishing ? await s.authoredDigest(this.authoredHashes) : undefined;
+        // The handover note (#2406) goes with an editable project, never into what builds the website.
+        await timed('export.copySource', () => copyProjectSource(s.dir, dest, { handover: !opts.forBuild }))();
+        // The files the fingerprints don't cover (the project's own setup files) are copied as the milestone holds them.
+        if (milestone?.version.git && !(await copiedAsCaptured(s.dir, dest, milestone.files, new Set(Object.keys(milestone.version.docs)))))
+          return stop('The project changed on disk while it was being exported. Export again.');
+        // An editable project says where its site is published, so whoever takes it over can find the same one (#2655).
+        if (!opts.forBuild) await writeHandoverPublication(dest, await this.hosting.handoverPublication(s));
+        await writeExportedSources(dest, s.state, { keep: !opts.forBuild });
+        // The icons go out with the favicon they were made from: one replaced since would go out beside icons of the
+        // picture it replaced. Only while icons cannot be made at all do those the project has go out as they are.
+        const iconSource = await s.siteIconSource(dest);
+        if (iconSource !== s.siteIconsPublished) {
+          // Being drawn again by now (a save meanwhile tried once more): the icons are ready to export in a moment.
+          if (s.siteIconsDrawing(iconSource)) return stop('The site’s icons are still being made. Export again in a moment.');
+          const unmade = iconSource === icons?.key && s.siteIconsUnmakeable(iconSource);
+          if (!unmade) return stop('The project changed on disk while it was being exported. Export again.');
+        }
+        // Both exports carry the published site's generated files; the drafts stay in the canonical documents. A review
+        // build carries those of the site with the drafts it shows published (#1848), worked out from the state copied.
+        const drafts = opts.forBuild ? undefined : new Map<string, string>();
+        // A draft moved since it was asked for is not shown, and its capture is refused (captureReviewEdition).
+        const stillAt = (asked: ReadonlyMap<string, string>, address: (id: string) => string | undefined) =>
+          [...asked].flatMap(([id, route]) => (address(id) === route ? [id] : []));
+        const asked = opts.reviewDrafts && {
+          pages: stillAt(opts.reviewDrafts.pages, (id) => s.state.pages[id]?.route),
+          entries: stillAt(opts.reviewDrafts.entries, (id) => entryAddress(s.state, id))
+        };
+        const review = asked ? reviewState(s.state, publishedState(s.state), asked) : null;
+        const shows = review && review.shown.pages.size + review.shown.entries.size ? review : undefined;
+        const target = shows && publishedState(shows.state);
+        // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, and no page of the author's own
+        // (under src/routes, or in static/) answers beside it.
+        const held =
+          opts.forBuild && opts.website && !shows && holdingMode(s.state.site)
+            ? holdingState(target || publishedState(s.state))
+            : undefined;
+        await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, held ?? target, drafts))();
+        if (held) await timed('export.leaveOutOwnPages', () => leaveOutOwnPages(dest, held))();
+        // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
+        // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
+        // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
+        await timed('export.retiredAssets', () => leaveOutRetiredAssets(dest, s.state, { authoring: false }))();
+        // What the editor finds in code components by their markers: neither export carries a marker, whoever owns the code.
+        await timed('export.markers', () => stripCodeMarkers(dest, s.state))();
+        if (opts.forBuild) {
+          if (!(await isTrusted(s.dir, await configHash(dest))))
+            return stop("This project's build settings changed outside SiteOrigin Builder. Reopen the project to review them.");
+        } else await finishExportedSource(dest, s.state, await syncCliText(s.state), await this.hosting.handoverHost(s));
+        if (
+          inventoryChanged(
+            before,
+            await timed(
+              'export.fingerprint',
+              () => projectInventory(s.dir, { cache, settleMs: s.settleMs, roots: opts.roots }),
+              () => ({ pass: 'after' })
+            )()
+          )
+        )
+          return stop('The project changed on disk while it was being exported. Export again.');
+        if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
+        // The session's state is frozen through and through, and a change makes a new one, so the state the files were
+        // copied from is kept as it is: no copy of the whole project for the length of the export (#1044).
+        return {
+          ok: true as const,
+          revision: s.revision,
+          epoch: this.context.changeEpochs.get(s) ?? 0,
+          state: s.state,
+          ...(milestone ? { milestone } : {}),
+          ...(authored !== undefined ? { authored } : {}),
+          ...(unsaved ? { unsaved } : {}),
+          ...(drafts ? { drafts } : {}),
+          ...(shows ? { review: shows } : {})
+        };
+      })
+    );
   }
 
   /**
@@ -1482,16 +2058,36 @@ export class ExportCoordinator {
     };
   }
 
-  async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: ReviewDraftRoutes; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string; deploy?: DeployRun; update?: boolean; cloudflarePages?: boolean } = {}): Promise<ExportResult> {
+  async buildFromStaging(
+    s: ProjectSession,
+    staging: string,
+    dest: string,
+    format: ExportFormat,
+    shown?: string[],
+    opts: {
+      review?: boolean;
+      reviewDrafts?: ReviewDraftRoutes;
+      held?: Array<() => void>;
+      job?: SiteExportJob;
+      aiRun?: string;
+      deploy?: DeployRun;
+      update?: boolean;
+      cloudflarePages?: boolean;
+    } = {}
+  ): Promise<ExportResult> {
     const project = join(staging, 'project');
     const { job } = opts;
     // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
-    const calledOff = (): ExportResult | null => (!job?.signal.aborted ? null : opts.review ? { ok: false, message: BUILD_CALLED_OFF, warnings: [] } : this.calledOff(job.signal));
+    const calledOff = (): ExportResult | null =>
+      !job?.signal.aborted ? null : opts.review ? { ok: false, message: BUILD_CALLED_OFF, warnings: [] } : this.calledOff(job.signal);
     // A site with a server built for its host gets that host's build tools first, once (#3820): before the tools are
     // counted and the source is copied, so the build copies the tools set up for the package files it adds.
     if (opts.deploy?.mode === 'full') {
       let added = false;
-      const lacking = await this.context.ensureHostTools(s, opts.deploy.provider, { ...(job ? { signal: job.signal } : {}), onSetup: () => ((added = true), job?.stage({ phase: 'tools' })) });
+      const lacking = await this.context.ensureHostTools(s, opts.deploy.provider, {
+        ...(job ? { signal: job.signal } : {}),
+        onSetup: () => ((added = true), job?.stage({ phase: 'tools' }))
+      });
       const off = calledOff();
       if (off) return off;
       if (lacking) return { ok: false, message: lacking, warnings: [] };
@@ -1502,7 +2098,15 @@ export class ExportCoordinator {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.context.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review ? {} : { website: true }), ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}) });
+    const snap = await this.snapshotSource(s, project, {
+      forBuild: true,
+      ...(opts.review ? {} : { website: true }),
+      ...(opts.review || !opts.held
+        ? {}
+        : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }),
+      ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}),
+      ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {})
+    });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     // The project's own endpoints the website is built with (#3052), read from the snapshot before the build touches it.
     // Not known when one could not be read: then the endpoints are said to have changed until an export can read them.
@@ -1515,13 +2119,19 @@ export class ExportCoordinator {
     // lead there, their pictures are kept, and nothing is withheld at their addresses.
     // A draft asked for and not shown (moved, published or gone meanwhile) is said as the pages having changed, before
     // anything the build would say about the site without it.
-    if (opts.review && (snap.review ? snap.review.shown.pages.size + snap.review.shown.entries.size : 0) < draftCount(opts.reviewDrafts)) return { ok: false, message: REVIEW_DRAFTS_CHANGED, warnings: [] };
+    if (opts.review && (snap.review ? snap.review.shown.pages.size + snap.review.shown.entries.size : 0) < draftCount(opts.reviewDrafts))
+      return { ok: false, message: REVIEW_DRAFTS_CHANGED, warnings: [] };
     const { revision } = snap;
     // Publish changes ran its checks on one revision (#2650): a project changed since then goes nowhere unchecked.
-    if (opts.deploy?.checked !== undefined && revision !== opts.deploy.checked) return { ok: false, message: HOSTING_CHANGED_SINCE_CHECKS, warnings: [] };
+    if (opts.deploy?.checked !== undefined && revision !== opts.deploy.checked)
+      return { ok: false, message: HOSTING_CHANGED_SINCE_CHECKS, warnings: [] };
     const state = snap.review?.state ?? snap.state;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).
-    if (perf.on) perf.mark('export.library', { files: Object.values(state.assets.assets).length, bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0) });
+    if (perf.on)
+      perf.mark('export.library', {
+        files: Object.values(state.assets.assets).length,
+        bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0)
+      });
     // Coming soon or Maintenance (#2616): visitors get the holding page alone, made from the snapshot as it was copied
     // (snapshotSourceNow), so nothing of the whole site stops it.
     const holding = !opts.review && holdingMode(state.site) !== null;
@@ -1535,28 +2145,37 @@ export class ExportCoordinator {
     const live = holding ? holdingState(published) : published;
     // Password protected, delivered for the host to check (#2620): a host's own protection the author confirmed, or a
     // static website exported for any host, not for Cloudflare Pages (#3101). Its files hold no gate.
-    const hostChecks = opts.deploy ? opts.deploy.hostProtected === true && isPasswordHost(opts.deploy.provider) : !opts.cloudflarePages && passwordLeftToHost(live.site);
+    const hostChecks = opts.deploy
+      ? opts.deploy.hostProtected === true && isPasswordHost(opts.deploy.provider)
+      : !opts.cloudflarePages && passwordLeftToHost(live.site);
     // Password protected (#2618, #2619): otherwise the whole website, delivered only where its password is checked (a
     // Node.js server, Cloudflare Pages or a Cloudflare Worker), and only once a password is set; anywhere else would put
     // it live open.
     const locked = !opts.review && passwordProtected(state.site) && !hostChecks;
-    const lockStop = !locked ? null : opts.deploy ? passwordPublishStop(state.site, opts.deploy.provider, HOSTING_PROVIDER_LABELS[opts.deploy.provider], false) : passwordDeliveryStop(state.site, runsOnNode(live.site) ? 'node' : 'static');
+    const lockStop = !locked
+      ? null
+      : opts.deploy
+        ? passwordPublishStop(state.site, opts.deploy.provider, HOSTING_PROVIDER_LABELS[opts.deploy.provider], false)
+        : passwordDeliveryStop(state.site, runsOnNode(live.site) ? 'node' : 'static');
     if (lockStop) return { ok: false, message: lockStop, warnings: [] };
     // A demo store's website (#3218), checked again on the snapshot: one connected since the request was checked stops it.
     const demoStop = opts.review ? null : shopifyDeliveryStop(state.site.shopify, this.context.shopifyDemoAllowed());
     if (demoStop) return { ok: false, message: demoStop, warnings: [] };
     // Published the way Site settings › Deployment says (#2492, #2522): checked on the snapshot, which may have changed since.
-    if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode) return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
+    if (opts.deploy && (runsOnNode(live.site) ? 'full' : 'static') !== opts.deploy.mode)
+      return { ok: false, message: hostingModeMismatch(opts.deploy.mode), warnings: [] };
     // A static site goes out as the copy it is built from holds it (#2798): a server hook of the author's own in it, come
     // since the request was checked, stops it, as it would never run. Staging writes the generated hook into the copy
     // for itself, so only a hook under another name counts there; one of the author's at the generated hook's own path
     // is found in the project when the request is checked.
     if (opts.deploy?.mode === 'static') {
       const hook = stagedServerHook(project);
-      if (hook && publishDeployTarget(live.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node') return { ok: false, message: hostingHookNeedsServer(hook), warnings: [] };
+      if (hook && publishDeployTarget(live.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node')
+        return { ok: false, message: hostingHookNeedsServer(hook), warnings: [] };
     }
     // Built with the Public URL the author saw as they asked (#2641): a file changed outside the editor meanwhile stops it.
-    if (opts.deploy?.publicUrl !== undefined && (state.site.baseUrl ?? '') !== opts.deploy.publicUrl) return { ok: false, message: PUBLIC_URL_CHANGED, warnings: [] };
+    if (opts.deploy?.publicUrl !== undefined && (state.site.baseUrl ?? '') !== opts.deploy.publicUrl)
+      return { ok: false, message: PUBLIC_URL_CHANGED, warnings: [] };
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
     const rulesStop = opts.deploy && !runsOnNode(live.site) ? await hostRulesStop(project, live, opts.deploy.provider) : null;
     if (rulesStop) return { ok: false, message: rulesStop, warnings: [] };
@@ -1569,7 +2188,12 @@ export class ExportCoordinator {
     // A file of the author's own at a draft's address the website answers at (an old address kept working there) would
     // be built with the website's page there: the built page alone cannot tell (#1363).
     const around = await answeredAddressFile(project, state, published);
-    if (around) return { ok: false, message: `The website has ${around.file} at ${around.route}, the address of the draft ${around.draft}. Remove or move the file, then export again.`, warnings: [] };
+    if (around)
+      return {
+        ok: false,
+        message: `The website has ${around.file} at ${around.route}, the address of the draft ${around.draft}. Remove or move the file, then export again.`,
+        warnings: []
+      };
     // A Node.js server runs the project's own endpoints when visitors ask (#1481): one whose route can answer at a
     // draft's address, or at an old address that leads to one, would publish what the author kept back, and no built
     // file shows it.
@@ -1577,7 +2201,12 @@ export class ExportCoordinator {
       const endpoints = await listEndpoints(project);
       for (const { route, draft } of withheldRoutes(state, published)) {
         const answering = endpoints.find((e) => endpointAnswers(e.route, route));
-        if (answering) return { ok: false, message: `The API endpoint ${answering.file} can answer at ${route}, the address of the draft ${draft}, so the Node.js server would publish it. Move the endpoint, or publish the draft, then export again.`, warnings: [] };
+        if (answering)
+          return {
+            ok: false,
+            message: `The API endpoint ${answering.file} can answer at ${route}, the address of the draft ${draft}, so the Node.js server would publish it. Move the endpoint, or publish the draft, then export again.`,
+            warnings: []
+          };
       }
     }
     // An image file the site uses but the folder does not have fails the build without naming the picture: stop first,
@@ -1622,7 +2251,10 @@ export class ExportCoordinator {
         if (!(await copyServed(project))) throw new Error(EXTERNAL_TOOLS_UNSET);
         await timed('export.linkTools', () => linkTools(toolsLocation(project)))();
         tools = { keep: async () => undefined };
-      } else tools = await timed('export.copyTools', () => (this.keptTools ??= new KeptTools(join(this.stagingRoot(), 'tools'))).take(s.dir, project, s.settleMs))();
+      } else
+        tools = await timed('export.copyTools', () =>
+          (this.keptTools ??= new KeptTools(join(this.stagingRoot(), 'tools'))).take(s.dir, project, s.settleMs)
+        )();
     } catch (e) {
       if (changed()) return { ok: false, message: TOOLS_SETTING_UP, warnings: [] };
       return { ok: false, message: TOOLS_MISSING, warnings: [(e as Error).message] };
@@ -1648,7 +2280,12 @@ export class ExportCoordinator {
       try {
         publicEnv = await readPublicEnvValues(s.dir, await readDeclaredEnvNames(project));
       } catch (e) {
-        if (!holding) return { ok: false, message: `The website’s public variables could not be read from this project’s .env, so it wasn’t built. ${e instanceof Error ? e.message : String(e)}`, warnings: [] };
+        if (!holding)
+          return {
+            ok: false,
+            message: `The website’s public variables could not be read from this project’s .env, so it wasn’t built. ${e instanceof Error ? e.message : String(e)}`,
+            warnings: []
+          };
       }
     }
     job?.stage({ phase: 'build' });
@@ -1660,8 +2297,23 @@ export class ExportCoordinator {
     if (host && !serverBuilder) return { ok: false, message: 'Publishing a site with a server is not available yet.', warnings: [] };
     const build =
       host && serverBuilder
-        ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()
-        : await timed('export.build', () => buildProject(project, job?.signal, { publicEnv: publicEnv.values, ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {}) }), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
+        ? await timed(
+            'export.serverBuild',
+            () =>
+              serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch(
+                (e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })
+              ),
+            (b) => ({ ok: b?.ok ?? false })
+          )()
+        : await timed(
+            'export.build',
+            () =>
+              buildProject(project, job?.signal, {
+                publicEnv: publicEnv.values,
+                ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {})
+              }),
+            (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) })
+          )();
     // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy. A
     // Node.js server keeps them until its pages have been opened: the packages its server code imports at run time
     // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them. A host's
@@ -1679,7 +2331,14 @@ export class ExportCoordinator {
       try {
         // The 503 says noindex as the holding page does while it is hidden from search engines (#2956).
         const noindex = holdingNoindex(live.site);
-        if (host === 'cloudflare') await answerMaintenanceOnWorker(join(project, '.svelte-kit', 'cloudflare', 'worker'), join(project, '.svelte-kit', 'cloudflare', 'client'), basePath(state), await builtAppDir(project), noindex);
+        if (host === 'cloudflare')
+          await answerMaintenanceOnWorker(
+            join(project, '.svelte-kit', 'cloudflare', 'worker'),
+            join(project, '.svelte-kit', 'cloudflare', 'client'),
+            basePath(state),
+            await builtAppDir(project),
+            noindex
+          );
         else await answerMaintenanceOnNode(join(project, 'build'), basePath(state), noindex);
       } catch (e) {
         if (e instanceof MaintenanceBuildError) return { ok: false, message: e.message, warnings: [] };
@@ -1692,9 +2351,24 @@ export class ExportCoordinator {
     if (locked && (node || host)) {
       try {
         // A full site on a Cloudflare Worker (#2619): the check runs first, in front of its static assets too.
-        if (host === 'cloudflare') await protectWorkerSite(join(project, '.svelte-kit', 'cloudflare', 'worker'), join(project, '.svelte-kit', 'cloudflare', 'client'), basePath(state), live, sitePassword(state.site)!);
-        else if (!host) ({ key: sessionKey } = await protectNodeServer(join(project, 'build'), basePath(state), live, sitePassword(state.site)!));
-        else return { ok: false, message: passwordDeliveryStop(state.site, 'host', host) ?? 'Password protected is on, but this host can’t check a password, so nothing was published.', warnings: [] };
+        if (host === 'cloudflare')
+          await protectWorkerSite(
+            join(project, '.svelte-kit', 'cloudflare', 'worker'),
+            join(project, '.svelte-kit', 'cloudflare', 'client'),
+            basePath(state),
+            live,
+            sitePassword(state.site)!
+          );
+        else if (!host)
+          ({ key: sessionKey } = await protectNodeServer(join(project, 'build'), basePath(state), live, sitePassword(state.site)!));
+        else
+          return {
+            ok: false,
+            message:
+              passwordDeliveryStop(state.site, 'host', host) ??
+              'Password protected is on, but this host can’t check a password, so nothing was published.',
+            warnings: []
+          };
       } catch (e) {
         if (e instanceof PasswordBuildError) return { ok: false, message: e.message, warnings: [] };
         throw e;
@@ -1710,8 +2384,17 @@ export class ExportCoordinator {
     if (host) {
       try {
         hostBuild = await locateServerBuild(project, host);
-        const unserved = await unservedBuiltFile(project, { client: join(hostBuild.served.client, ...mount), prerendered: join(hostBuild.served.prerendered, ...mount) }, host);
-        if (unserved) return { ok: false, message: `The website’s build for ${SERVER_HOST_NAMES[host]} is missing ${unserved}, which SvelteKit built for visitors, so it was not published. Publish again.`, warnings: [] };
+        const unserved = await unservedBuiltFile(
+          project,
+          { client: join(hostBuild.served.client, ...mount), prerendered: join(hostBuild.served.prerendered, ...mount) },
+          host
+        );
+        if (unserved)
+          return {
+            ok: false,
+            message: `The website’s build for ${SERVER_HOST_NAMES[host]} is missing ${unserved}, which SvelteKit built for visitors, so it was not published. Publish again.`,
+            warnings: []
+          };
       } catch (e) {
         if (e instanceof ServerBuildError) return { ok: false, message: e.message, warnings: [] };
         throw e;
@@ -1726,7 +2409,13 @@ export class ExportCoordinator {
     // A Node.js server (shared/deploy-target.ts) keeps its prerendered pages and its assets in folders of their own,
     // each under the site's sub-path, beside the server that answers everything else (adapter-node).
     const pagesRoot = hostBuild ? join(hostBuild.served.prerendered, ...mount) : node ? join(out, 'prerendered', ...mount) : out;
-    const publicRoots = oneFolder ? [pagesRoot] : hostBuild ? [pagesRoot, join(hostBuild.served.client, ...mount)] : node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
+    const publicRoots = oneFolder
+      ? [pagesRoot]
+      : hostBuild
+        ? [pagesRoot, join(hostBuild.served.client, ...mount)]
+        : node
+          ? [pagesRoot, join(out, 'client', ...mount)]
+          : [out];
     // Vercel's redirect rules go beside the website's files, where it reads them. A Node.js server reads none.
     const vercelStop = node ? null : await deliverVercelConfig(project, out, live, opts.deploy?.provider ?? null);
     if (vercelStop) return { ok: false, message: vercelStop, warnings: [] };
@@ -1736,8 +2425,13 @@ export class ExportCoordinator {
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
     // A public variable .env on this computer doesn't set went out without a value: the site's code reads none (#3041).
-    if (!opts.review && !holding && publicEnv.missing.length) notes.push({ message: publicEnvMissingNote(publicEnv.missing, opts.deploy ? 'publish' : 'export'), destination: { kind: 'siteSection', section: 'site-endpoints' } });
-    if (!opts.review && !opts.deploy && hostChecks && passwordProtected(live.site)) notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' } });
+    if (!opts.review && !holding && publicEnv.missing.length)
+      notes.push({
+        message: publicEnvMissingNote(publicEnv.missing, opts.deploy ? 'publish' : 'export'),
+        destination: { kind: 'siteSection', section: 'site-endpoints' }
+      });
+    if (!opts.review && !opts.deploy && hostChecks && passwordProtected(live.site))
+      notes.push({ message: HOST_PASSWORD_EXPORT_NOTE, destination: { kind: 'site', field: 'visibility' } });
     notes.push(...hostRuleMessages(live).map((message): ExportNote => ({ message, destination: { kind: 'site', field: 'redirects' } })));
     // Only Apache and LiteSpeed read .htaccess: a full site's host would serve one the build carries (the project's own,
     // in static/; a site with a server gets none generated) as a public file (#2643), and its build has already listed
@@ -1746,7 +2440,12 @@ export class ExportCoordinator {
     // on a web server serves no file whose name starts with a dot either, and an app's folder holds none of the build's (#3339).
     if (oneFolder && host) {
       const strays = await Promise.all([...new Set([out, pagesRoot])].map((root) => fs.lstat(join(root, '.htaccess')).catch(() => null)));
-      if (strays.some(Boolean)) return { ok: false, message: `The website has its own static/.htaccess, which only Apache and LiteSpeed read and ${SERVER_HOST_NAMES[host]} would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.`, warnings: [] };
+      if (strays.some(Boolean))
+        return {
+          ok: false,
+          message: `The website has its own static/.htaccess, which only Apache and LiteSpeed read and ${SERVER_HOST_NAMES[host]} would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.`,
+          warnings: []
+        };
     }
     // A static website carries every host's rule files (#3101): one published straight to a host leaves out those it
     // would serve as public files. An export keeps them all, for whichever host it goes to.
@@ -1758,7 +2457,13 @@ export class ExportCoordinator {
     // Every built file is read once, as it is cleaned (the images the build brought in from somewhere other than the
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as
     // the build wrote it; they still decide in their own order, and read what the pass did not see.
-    const builtRel = (file: string) => (file.startsWith(out + sep) ? file.slice(out.length + 1).split(sep).join('/') : '');
+    const builtRel = (file: string) =>
+      file.startsWith(out + sep)
+        ? file
+            .slice(out.length + 1)
+            .split(sep)
+            .join('/')
+        : '';
     const pageFile = (route: string) => join(pagesRoot, route === '/' ? 'index.html' : join(route, 'index.html'));
     const notFoundRel = builtRel(join(pagesRoot, NOT_FOUND_FILE));
     // A file of the site's own (static/) that adapter-node would send at a page's address in place of the page.
@@ -1773,13 +2478,25 @@ export class ExportCoordinator {
       oneFolder
         ? [join(shadowRoot!, route, 'index.html')].find((f) => isPlainFile(f))
         : shadowRoot
-          ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(shadowRoot, f))
+          ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find(
+              (f) => isPlainFile(f) && spelledExactly(shadowRoot, f)
+            )
           : undefined;
     const shadowStop = (route: string, file: string) => ({
       ok: false as const,
       message: oneFolder
-        ? `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, at ${route}, the address of a page, so the host would serve only one of them. Remove or rename the file, then export again.`
-        : `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`,
+        ? `The website has its own file ${file
+            .slice(shadowRoot!.length + 1)
+            .split(sep)
+            .join(
+              '/'
+            )} in static/, at ${route}, the address of a page, so the host would serve only one of them. Remove or rename the file, then export again.`
+        : `The website has its own file ${file
+            .slice(shadowRoot!.length + 1)
+            .split(sep)
+            .join(
+              '/'
+            )} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`,
       warnings: warnings()
     });
     // What a Node.js server's build would need rewritten to be cleaned: it records every file's size and hash as it
@@ -1794,15 +2511,19 @@ export class ExportCoordinator {
     // A failure to write a cleaned file is said where the cleaning used to be, after the checks that came before it.
     let cleaningFailed: { error: unknown } | null = null;
     const unchecked = await timed('export.verify.cleanBuilt', () =>
-      cleanBuiltSite(out, (rel, bytes) => {
-        if (rel.endsWith('.html')) {
-          const html = bytes.toString('utf8');
-          const page = pageAt.get(rel);
-          builtPages.set(rel, { markup: editorMarkup(html), language: page ? pageLanguageWarning(live, page, html) : null });
-          if (rel === notFoundRel) notFoundSeen = html;
-          netlifyForms ||= netlifyFormMarkup(html);
-        } else if (rel.endsWith('.js')) scripts.set(rel, editorScript(bytes.toString('utf8')));
-      }, { ...(node ? { unrewritten } : {}), ...(job ? { signal: job.signal } : {}) }).catch((error: unknown) => {
+      cleanBuiltSite(
+        out,
+        (rel, bytes) => {
+          if (rel.endsWith('.html')) {
+            const html = bytes.toString('utf8');
+            const page = pageAt.get(rel);
+            builtPages.set(rel, { markup: editorMarkup(html), language: page ? pageLanguageWarning(live, page, html) : null });
+            if (rel === notFoundRel) notFoundSeen = html;
+            netlifyForms ||= netlifyFormMarkup(html);
+          } else if (rel.endsWith('.js')) scripts.set(rel, editorScript(bytes.toString('utf8')));
+        },
+        { ...(node ? { unrewritten } : {}), ...(job ? { signal: job.signal } : {}) }
+      ).catch((error: unknown) => {
         cleaningFailed = { error };
         return [] as string[];
       })
@@ -1833,7 +2554,8 @@ export class ExportCoordinator {
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${route}.`, warnings: warnings() };
       const shadow = shadowing(route);
       if (shadow) return shadowStop(route, shadow);
-      if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
+      if ((await pageAtFile(file)).markup)
+        return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
     // So is each page of every collection's index and category archives.
     for (const { route } of archivePages(live)) {
@@ -1841,7 +2563,8 @@ export class ExportCoordinator {
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${route}.`, warnings: warnings() };
       const shadow = shadowing(route);
       if (shadow) return shadowStop(route, shadow);
-      if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
+      if ((await pageAtFile(file)).markup)
+        return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
     // Old addresses kept working are pages of their own on a static host: each must be there to send visitors on. A
     // Node.js server answers each with a permanent redirect instead (generateRedirectModule), which a prerendered
@@ -1849,7 +2572,12 @@ export class ExportCoordinator {
     for (const { from, temporary } of liveRedirects(live)) {
       // A file's old address has no page: nothing may be there, or it would answer in place of the redirect.
       if (isFileAddress(from)) {
-        if (fileAtAddress(publicRoots, from)) return { ok: false, message: `The website has its own file at ${from}, an old address that should send visitors on. Remove or rename the file in static/, or remove the redirect, then export again.`, warnings: warnings() };
+        if (fileAtAddress(publicRoots, from))
+          return {
+            ok: false,
+            message: `The website has its own file at ${from}, an old address that should send visitors on. Remove or rename the file in static/, or remove the redirect, then export again.`,
+            warnings: warnings()
+          };
         continue;
       }
       const file = join(pagesRoot, from, 'index.html');
@@ -1858,11 +2586,18 @@ export class ExportCoordinator {
       if (node) {
         // A host also serves `old.html` at `old/` before its server code is asked (Cloudflare moves one address to the other).
         const asHtml = oneFolder && from !== '/' ? join(pagesRoot, `${from.replace(/\/$/, '')}.html`) : null;
-        if (existsSync(file) || (asHtml && isPlainFile(asHtml))) return { ok: false, message: `The build has a page at ${from}, an old address ${hostBuild ? 'the website’s server code' : 'the Node.js server'} should answer with a ${temporary ? 'temporary' : 'permanent'} redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
+        if (existsSync(file) || (asHtml && isPlainFile(asHtml)))
+          return {
+            ok: false,
+            message: `The build has a page at ${from}, an old address ${hostBuild ? 'the website’s server code' : 'the Node.js server'} should answer with a ${temporary ? 'temporary' : 'permanent'} redirect. Remove what puts the page there, then export again.`,
+            warnings: warnings()
+          };
         continue;
       }
-      if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
-      if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${from}. Export aborted.`, warnings: warnings() };
+      if (!existsSync(file))
+        return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
+      if ((await pageAtFile(file)).markup)
+        return { ok: false, message: `Editor-only markup was found in ${from}. Export aborted.`, warnings: warnings() };
     }
     // Nothing may answer at a draft's address, or at an old address that leads to one: a file of the same name in
     // static/, say, would publish the address the author kept back.
@@ -1871,11 +2606,23 @@ export class ExportCoordinator {
     for (const { route, draft, answered } of withheldRoutes(state, published)) {
       // A Node.js server answers from its pages' folder and its assets' alike.
       for (const root of publicRoots) {
-        if ((!answered && existsSync(join(root, route, 'index.html'))) || existsSync(join(root, `${route.replace(/\/$/, '')}.html`)) || (isFileAddress(route) && fileAtAddress([root], route)))
-          return { ok: false, message: `The website has a page at ${route}, which leads to the draft ${draft}. Remove the file that puts it there, then export again.`, warnings: warnings() };
+        if (
+          (!answered && existsSync(join(root, route, 'index.html'))) ||
+          existsSync(join(root, `${route.replace(/\/$/, '')}.html`)) ||
+          (isFileAddress(route) && fileAtAddress([root], route))
+        )
+          return {
+            ok: false,
+            message: `The website has a page at ${route}, which leads to the draft ${draft}. Remove the file that puts it there, then export again.`,
+            warnings: warnings()
+          };
         // The website never writes a Markdown copy at such an address (an archive page has none): one there is a file of the draft's.
         if (isPlainFile(join(root, markdownMirrorRoute(route))))
-          return { ok: false, message: `The website has a Markdown copy of the draft ${draft} at ${markdownMirrorRoute(route)}. Remove the file that puts it there, then export again.`, warnings: warnings() };
+          return {
+            ok: false,
+            message: `The website has a Markdown copy of the draft ${draft} at ${markdownMirrorRoute(route)}. Remove the file that puts it there, then export again.`,
+            warnings: warnings()
+          };
       }
     }
     // The not-found page, which hosts show at any address the site does not have (null when it is no plain file).
@@ -1890,7 +2637,12 @@ export class ExportCoordinator {
       const homeRel = builtRel(pageFile('/'));
       const isHolding = (html: string | null | undefined) => !!html && new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(html);
       const homeHtml = await readExportFile(pageFile('/'), 'utf8').catch(() => null);
-      if (!isHolding(homeHtml) || !isHolding(notFound)) return { ok: false, message: `${label} is on, but the website’s ${isHolding(homeHtml) ? 'not-found page' : 'home page'} isn’t the holding page, so it wasn’t exported. Export again.`, warnings: warnings() };
+      if (!isHolding(homeHtml) || !isHolding(notFound))
+        return {
+          ok: false,
+          message: `${label} is on, but the website’s ${isHolding(homeHtml) ? 'not-found page' : 'home page'} isn’t the holding page, so it wasn’t exported. Export again.`,
+          warnings: warnings()
+        };
       // Each served page by its address: under the folders visitors are served from (a Node.js server's own code is not).
       // A host serves the whole folder its build uploads, around the site's sub-path too.
       const served = oneFolder ? [''] : publicRoots.map((root) => builtRel(root));
@@ -1904,32 +2656,50 @@ export class ExportCoordinator {
         .sort();
       if (others.length) {
         const named = others.slice(0, 3).join(', ') + (others.length > 3 ? ` and ${others.length - 3} more` : '');
-        warn(`${label} is on, but the website still has ${others.length === 1 ? 'a page' : 'pages'} visitors can open: ${named}. Remove what puts ${others.length === 1 ? 'it' : 'them'} in the build to keep everyone on the holding page.`);
+        warn(
+          `${label} is on, but the website still has ${others.length === 1 ? 'a page' : 'pages'} visitors can open: ${named}. Remove what puts ${others.length === 1 ? 'it' : 'them'} in the build to keep everyone on the holding page.`
+        );
       }
     }
     perf.mark('export.verify.pagesChecked');
     for (const f of await listFiles(out)) {
-      if (/\.(m?js|cjs)$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
+      if (/\.(m?js|cjs)$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8'))))
+        return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
     }
     // A host's server code and configuration go out too, beside its served files.
     for (const f of hostBuild?.code ?? []) {
-      if (/\.(m?js|cjs)$/.test(f) && editorScript(await readExportFile(f, 'utf8'))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
+      if (/\.(m?js|cjs)$/.test(f) && editorScript(await readExportFile(f, 'utf8')))
+        return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
     }
     perf.mark('export.verify.scriptsChecked');
     if (cleaningFailed) throw (cleaningFailed as { error: unknown }).error;
     if (unchecked.length) return { ok: false, message: builtPhotosMessage(unchecked), warnings: warnings() };
-    if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten, host ? SERVER_HOST_NAMES[host] : undefined), warnings: warnings() };
+    if (unrewritten.length)
+      return { ok: false, message: nodeUncleanedMessage(unrewritten, host ? SERVER_HOST_NAMES[host] : undefined), warnings: warnings() };
     // A form visitors cannot send leads the notes: enquiries that fail are what the author most needs to know about.
     // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
     // Held, the website has neither (#2616).
     const searchFails = holding ? null : searchSocketNote(state);
-    notes.unshift(...(holding ? [] : withHostFormNotes(websiteFormNotes(state), hostFormNotes(state, opts.deploy?.provider))), ...(searchFails ? [searchFails] : []));
+    notes.unshift(
+      ...(holding ? [] : withHostFormNotes(websiteFormNotes(state), hostFormNotes(state, opts.deploy?.provider))),
+      ...(searchFails ? [searchFails] : [])
+    );
     const noPublicUrl = publicUrlNote(state);
     if (noPublicUrl) notes.push(noPublicUrl);
     const placeholders = placeholderImageCount(live);
-    if (placeholders) warn(placeholders === 1 ? 'One image has not been chosen yet and shows a placeholder.' : `${placeholders} images have not been chosen yet and show placeholders.`);
+    if (placeholders)
+      warn(
+        placeholders === 1
+          ? 'One image has not been chosen yet and shows a placeholder.'
+          : `${placeholders} images have not been chosen yet and show placeholders.`
+      );
     // The holding page has no content of its own to be blank (#2616).
-    warn(...(holding ? [] : blankPageWarnings(live)), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live));
+    warn(
+      ...(holding ? [] : blankPageWarnings(live)),
+      ...unlinkedButtonWarnings(live),
+      ...unlinkedMenuLinkWarnings(live),
+      ...emptySectionWarnings(live)
+    );
     notes.push(...formNameNotes(live));
     warn(...runtimeFontWarnings(live));
     const absent = new Set(missingFiles.filter((m) => m.missing.original).map((m) => m.asset.id));
@@ -1950,7 +2720,13 @@ export class ExportCoordinator {
     // Pages outside the folder the build was read in are none of its.
     const homeFile = builtRel(join(pagesRoot, 'index.html'));
     const pagesPrefix = homeFile.slice(0, -'index.html'.length);
-    const madePages = homeFile ? [...builtPages.keys()].flatMap((rel) => (rel.startsWith(pagesPrefix) && !isPlainFile(join(project, 'static', ...rel.slice(pagesPrefix.length).split('/'))) ? [rel.slice(pagesPrefix.length)] : [])) : [];
+    const madePages = homeFile
+      ? [...builtPages.keys()].flatMap((rel) =>
+          rel.startsWith(pagesPrefix) && !isPlainFile(join(project, 'static', ...rel.slice(pagesPrefix.length).split('/')))
+            ? [rel.slice(pagesPrefix.length)]
+            : []
+        )
+      : [];
     const store = builtStore(live.site, siteOwnRoutes(live), madePages);
     // In the Export dialog's words: "3 pages and 3 entries from Posts", "3 pages and the shop, with pages for 48 products".
     const exported = exportedCounts(pages, siteEntries(live), store);
@@ -1964,7 +2740,16 @@ export class ExportCoordinator {
     let browserCheck: ExportBrowserCheck | undefined;
     const openPages = async () => {
       const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey))();
-      const unchecked: ExportBrowserCheck | undefined = opened.unchecked?.length ? { id: randomUUID(), total: reviewPages(live).length, basePath: basePath(state), ...(node ? { nodeServer: true } : {}), unchecked: opened.unchecked, failed: [] } : undefined;
+      const unchecked: ExportBrowserCheck | undefined = opened.unchecked?.length
+        ? {
+            id: randomUUID(),
+            total: reviewPages(live).length,
+            basePath: basePath(state),
+            ...(node ? { nodeServer: true } : {}),
+            unchecked: opened.unchecked,
+            failed: []
+          }
+        : undefined;
       return { opened, unchecked };
     };
     // Published straight to a host as a static website, its pages are opened once it is known to be sent: one the host
@@ -1999,7 +2784,11 @@ export class ExportCoordinator {
     // local export (a folder, a preview, Recent exports) is made.
     if (opts.deploy) {
       try {
-        const sent: PublishCapture = { print: websitePrint(snap.state), authored: snap.authored ?? null, ...(snap.milestone ? { milestone: snap.milestone } : {}) };
+        const sent: PublishCapture = {
+          print: websitePrint(snap.state),
+          authored: snap.authored ?? null,
+          ...(snap.milestone ? { milestone: snap.milestone } : {})
+        };
         const checkPages = async () => {
           const { opened, unchecked } = await openPages();
           return opened.stop ? { stop: opened.stop } : unchecked ? { browserCheck: unchecked } : {};
@@ -2034,7 +2823,11 @@ export class ExportCoordinator {
         if (!existsSync(file)) continue;
         // Held to a lockfile's rules, which also read a token in an address's query, whichever file it is.
         if (await credentialProblem([{ path: `${name}/package-lock.json`, read: () => fs.readFile(file) }], []))
-          return { ok: false, message: `The Node.js server would go out with a ${name} that names a package address with a password or token in it. Install that package from an address without one, then export again.`, warnings: warnings() };
+          return {
+            ok: false,
+            message: `The Node.js server would go out with a ${name} that names a package address with a password or token in it. Install that package from an address without one, then export again.`,
+            warnings: warnings()
+          };
       }
     }
     if ((off = calledOff())) return off;
@@ -2050,28 +2843,79 @@ export class ExportCoordinator {
     // go out with no password asked. Only a folder that already holds a Password protected server is updated in place.
     // Nor is a folder for Cloudflare Pages that holds a file Pages would route by or run in place of the check, which an
     // update in place would keep (#2619).
-    const strayServerFile = locked && !node && opts.update ? PAGES_SERVER_FILES.find((name) => name !== PAGES_GATE_FILE && existsSync(join(dest, name))) : undefined;
-    if (strayServerFile) return { ok: false, message: `Password protected is on, and this folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the password check. Choose a new folder for the website, or remove the file, then export again.`, warnings: warnings() };
+    const strayServerFile =
+      locked && !node && opts.update
+        ? PAGES_SERVER_FILES.find((name) => name !== PAGES_GATE_FILE && existsSync(join(dest, name)))
+        : undefined;
+    if (strayServerFile)
+      return {
+        ok: false,
+        message: `Password protected is on, and this folder holds ${strayServerFile}, which Cloudflare Pages would run or route by in place of the password check. Choose a new folder for the website, or remove the file, then export again.`,
+        warnings: warnings()
+      };
     // Nor a _redirects of the folder's own that the website has none to replace, with a rule that would show another
     // address's content at one the lock page loads before the password.
-    const keptRewrite = locked && !node && opts.update && !existsSync(join(out, '_redirects')) ? rewriteRule(await fs.readFile(join(dest, '_redirects'), 'utf8').catch(() => '')) : undefined;
-    if (keptRewrite) return { ok: false, message: `Password protected is on, and this folder’s _redirects has a rule that shows one address’s content at another (${keptRewrite.trim()}), which could show a page or file without the password on Cloudflare Pages. Choose a new folder for the website, or remove the rule, then export again.`, warnings: warnings() };
-    if (locked && node && opts.update && !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))) return { ok: false, message: 'Password protected is on, and this folder holds a website that doesn’t ask for the password, which may still be sending its pages as they are. Choose a new folder for the Node.js server.', warnings: warnings() };
-    if (opts.update && delivered?.others.length) return { ok: false, message: `The website has links in it (${namesList(delivered.others)}), so it can’t update an existing folder. Choose a new folder for it.`, warnings: warnings() };
-    const updated = opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
+    const keptRewrite =
+      locked && !node && opts.update && !existsSync(join(out, '_redirects'))
+        ? rewriteRule(await fs.readFile(join(dest, '_redirects'), 'utf8').catch(() => ''))
+        : undefined;
+    if (keptRewrite)
+      return {
+        ok: false,
+        message: `Password protected is on, and this folder’s _redirects has a rule that shows one address’s content at another (${keptRewrite.trim()}), which could show a page or file without the password on Cloudflare Pages. Choose a new folder for the website, or remove the rule, then export again.`,
+        warnings: warnings()
+      };
+    if (
+      locked &&
+      node &&
+      opts.update &&
+      !['adapter-node.js', 'server', 'prerendered', 'client', PASSWORD_CONFIG_FILE].every((name) => existsSync(join(dest, name)))
+    )
+      return {
+        ok: false,
+        message:
+          'Password protected is on, and this folder holds a website that doesn’t ask for the password, which may still be sending its pages as they are. Choose a new folder for the Node.js server.',
+        warnings: warnings()
+      };
+    if (opts.update && delivered?.others.length)
+      return {
+        ok: false,
+        message: `The website has links in it (${namesList(delivered.others)}), so it can’t update an existing folder. Choose a new folder for it.`,
+        warnings: warnings()
+      };
+    const updated =
+      opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
     const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
     if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
     const unremembered = `The website was exported, but SiteOrigin Builder couldn’t remember it, so exporting into ${basename(dest)} again won’t update it.`;
     if (updated?.kept.length) warn(keptSiteFilesNote(updated.kept));
     if (updated?.unrecorded) warn(unremembered);
-    if (delivered && !updated) await recordSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId, delivered.files).catch(() => warn(unremembered));
+    if (delivered && !updated)
+      await recordSiteFolder(app.getPath('userData'), dest, s.state.manifest.projectId, delivered.files).catch(() => warn(unremembered));
     // A review build is put in place and nothing more: no address it holds was delivered to visitors.
-    if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live, snap.review?.shown), ...(node ? { nodeServer: true } : {}) };
+    if (opts.review)
+      return {
+        ok: true,
+        path: dest,
+        message: `Built ${exported} for review.`,
+        warnings: warnings(),
+        notes,
+        revision,
+        basePath: basePath(state),
+        pages: reviewPages(live, snap.review?.shown),
+        ...(node ? { nodeServer: true } : {})
+      };
     // Kept for Project health and the assistant once the website is delivered: a failed export leaves the last report.
     if (measured && this.context.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
-    const hosting = node ? nodeServerHostNote(locked, envNames) : notFoundHostNote(basePath(state), (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route), rootFiles);
+    const hosting = node
+      ? nodeServerHostNote(locked, envNames)
+      : notFoundHostNote(
+          basePath(state),
+          (holding ? [] : notFoundLanguageSections(state)).map((section) => section.route),
+          rootFiles
+        );
     const exportedAt = new Date().toISOString();
     this.context.allowReveal(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
@@ -2083,13 +2927,58 @@ export class ExportCoordinator {
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
       const later = await this.laterExportEdits(s, exportedPrint);
-      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(browserCheck ? { browserCheck } : {}), ...later });
-      return { ok: true, path: dest, message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
+      this.recordExport(s, {
+        kind: 'site',
+        format,
+        path: dest,
+        revision,
+        exportedAt,
+        notes,
+        ...(browserCheck ? { browserCheck } : {}),
+        ...later
+      });
+      return {
+        ok: true,
+        path: dest,
+        message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`,
+        warnings: warnings(),
+        notes,
+        revision,
+        hosting,
+        ...(browserCheck ? { browserCheck } : {}),
+        ...later
+      };
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
     // Netlify Forms only receive on the published site: the preview's row says its forms can't be sent from it (#1875).
-    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}), ...(browserCheck ? { browserCheck } : {}) }, basePath(state), exportedPrint, delivered && !delivered.others.length ? new Set(delivered.files.keys()) : undefined);
-    return { ok: true, path: dest, message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
+    const { previewUrl, later } = await this.previewAndRecord(
+      s,
+      {
+        kind: 'site',
+        format,
+        path: dest,
+        revision,
+        exportedAt,
+        notes,
+        ...(netlifyForms ? { netlifyForms } : {}),
+        ...(browserCheck ? { browserCheck } : {})
+      },
+      basePath(state),
+      exportedPrint,
+      delivered && !delivered.others.length ? new Set(delivered.files.keys()) : undefined
+    );
+    return {
+      ok: true,
+      path: dest,
+      message: `${updated ? 'Updated the website folder with' : 'Exported'} ${exported}.`,
+      warnings: warnings(),
+      notes,
+      revision,
+      previewUrl,
+      hosting,
+      ...(browserCheck ? { browserCheck } : {}),
+      ...later
+    };
   }
 
   /**
@@ -2170,7 +3059,19 @@ export class ExportCoordinator {
    * time is up, the checks under way are called off and no more are begun. Nothing when there is no browser to open
    * them in, or the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob, unavailable = false, sessionKey?: string): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: ExportCheckedPage[]; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
+  private async openBuiltPages(
+    s: ProjectSession,
+    out: string,
+    live: ProjectState,
+    node = false,
+    parent?: SiteExportJob,
+    unavailable = false,
+    sessionKey?: string
+  ): Promise<{
+    stop?: ReturnType<typeof brokenPagesStop>;
+    unchecked?: ExportCheckedPage[];
+    checks?: Array<{ page: ReviewPage; check: PageCheck }>;
+  }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
     // A Node.js server in Maintenance (#2617), or Password protected (#2618), is asked how it answers even when no page
@@ -2193,7 +3094,14 @@ export class ExportCoordinator {
       } catch (e) {
         if (gone()) return {};
         // A Node.js server that cannot start would not start where it is published either: the export stops on it.
-        if (node) return { stop: { message: 'The website’s Node.js server could not be started to check its pages.', warnings: [e instanceof Error ? e.message : String(e)], details: '' } };
+        if (node)
+          return {
+            stop: {
+              message: 'The website’s Node.js server could not be started to check its pages.',
+              warnings: [e instanceof Error ? e.message : String(e)],
+              details: ''
+            }
+          };
         return { unchecked: pages.map((page) => checkedPage(page, 'the built website could not be served to open it')) };
       }
       if (gone()) return {};
@@ -2203,27 +3111,71 @@ export class ExportCoordinator {
       if (sessionKey) {
         const mount = basePath(live).split('/').filter(Boolean);
         const file = await firstScriptFile(join(out, 'client', ...mount));
-        const locked = await unlockedAddress(new URL(served.url).origin + basePath(live), file ? [`/${file}`] : [], job.signal, fetch, true);
+        const locked = await unlockedAddress(
+          new URL(served.url).origin + basePath(live),
+          file ? [`/${file}`] : [],
+          job.signal,
+          fetch,
+          true
+        );
         if (gone()) return {};
-        if (locked) return { stop: { message: `Password protected is on, but the website’s Node.js server answers ${locked.path} with ${locked.answer} instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.`, warnings: [], details: '' } };
+        if (locked)
+          return {
+            stop: {
+              message: `Password protected is on, but the website’s Node.js server answers ${locked.path} with ${locked.answer} instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.`,
+              warnings: [],
+              details: ''
+            }
+          };
         // Long enough for every check below, and no longer.
-        cookie = { name: SESSION_COOKIE, value: sessionValue(sessionKey, basePath(live), Math.floor(Date.now() / 1000) + Math.min(SESSION_SECONDS, 60 * 60)), path: basePath(live) || '/' };
+        cookie = {
+          name: SESSION_COOKIE,
+          value: sessionValue(sessionKey, basePath(live), Math.floor(Date.now() / 1000) + Math.min(SESSION_SECONDS, 60 * 60)),
+          path: basePath(live) || '/'
+        };
         // A visitor who gave the password gets the home page: a session the server refuses would keep everyone out.
-        const home = await fetch(`${new URL(served.url).origin}${basePath(live)}/`, { redirect: 'manual', headers: { cookie: `${cookie.name}=${cookie.value}` }, signal: AbortSignal.any([job.signal, AbortSignal.timeout(15_000)]) }).then(
+        const home = await fetch(`${new URL(served.url).origin}${basePath(live)}/`, {
+          redirect: 'manual',
+          headers: { cookie: `${cookie.name}=${cookie.value}` },
+          signal: AbortSignal.any([job.signal, AbortSignal.timeout(15_000)])
+        }).then(
           async (res) => (await res.body?.cancel().catch(() => undefined), res.status),
           () => null
         );
         if (gone()) return {};
-        if (home !== 200) return { stop: { message: `Password protected is on, but the website’s Node.js server answers its home page with ${home === null ? 'no answer' : `HTTP ${home}`} even to a visitor who gave the password, so it wasn’t exported. Export again.`, warnings: [], details: '' } };
+        if (home !== 200)
+          return {
+            stop: {
+              message: `Password protected is on, but the website’s Node.js server answers its home page with ${home === null ? 'no answer' : `HTTP ${home}`} even to a visitor who gave the password, so it wasn’t exported. Export again.`,
+              warnings: [],
+              details: ''
+            }
+          };
       }
       // Each old address a Node.js server answers with a permanent redirect, not with a page (generateRedirectModule).
-      const unredirected = node ? await unredirectedAddress(live, new URL(served.url).origin, job.signal, cookie && `${cookie.name}=${cookie.value}`) : null;
+      const unredirected = node
+        ? await unredirectedAddress(live, new URL(served.url).origin, job.signal, cookie && `${cookie.name}=${cookie.value}`)
+        : null;
       if (gone()) return {};
-      if (unredirected) return { stop: { message: `The website’s Node.js server answers ${unredirected.from}, an old address, with ${unredirected.answer} instead of a ${unredirected.temporary ? 'temporary' : 'permanent'} redirect to ${unredirected.to}. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`, warnings: [], details: '' } };
+      if (unredirected)
+        return {
+          stop: {
+            message: `The website’s Node.js server answers ${unredirected.from}, an old address, with ${unredirected.answer} instead of a ${unredirected.temporary ? 'temporary' : 'permanent'} redirect to ${unredirected.to}. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`,
+            warnings: [],
+            details: ''
+          }
+        };
       // In Maintenance (#2617), its home page and an address the site does not have answer HTTP 503 with the holding page.
       const unanswered = unavailable ? await unansweredMaintenance(new URL(served.url).origin + basePath(live), job.signal) : null;
       if (gone()) return {};
-      if (unanswered) return { stop: { message: `Maintenance is on, but the website’s Node.js server answers ${unanswered.path} with ${unanswered.answer} instead of HTTP 503 with Retry-After and the holding page, so it wasn’t exported. Export again.`, warnings: [], details: '' } };
+      if (unanswered)
+        return {
+          stop: {
+            message: `Maintenance is on, but the website’s Node.js server answers ${unanswered.path} with ${unanswered.answer} instead of HTTP 503 with Retry-After and the holding page, so it wasn’t exported. Export again.`,
+            warnings: [],
+            details: ''
+          }
+        };
       if (!check) return {};
       // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
       let done = 0;
@@ -2265,7 +3217,15 @@ export class ExportCoordinator {
     check: NonNullable<ExportCoordinator['pageCheck']>,
     rest: AbortController,
     gone: () => boolean,
-    opts: { measuring: number; stopOnError: boolean; outOfTime: string; status?: number; cookie?: PageCheckCookie; onBegin?: (page: ReviewPage) => void; onDone?: (page: ReviewPage) => void }
+    opts: {
+      measuring: number;
+      stopOnError: boolean;
+      outOfTime: string;
+      status?: number;
+      cookie?: PageCheckCookie;
+      onBegin?: (page: ReviewPage) => void;
+      onDone?: (page: ReviewPage) => void;
+    }
   ): Promise<Array<{ page: ReviewPage; check: PageCheck } | null>> {
     let timeUp = false;
     let failed = false;
@@ -2289,7 +3249,12 @@ export class ExportCoordinator {
             rest.signal.addEventListener('abort', onEnd, { once: true });
           });
           const r = await Promise.race([
-            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil, opts.status, opts.cookie).catch((e: unknown): PageCheck => ({ status: 'unchecked', detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}` })),
+            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil, opts.status, opts.cookie).catch(
+              (e: unknown): PageCheck => ({
+                status: 'unchecked',
+                detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}`
+              })
+            ),
             ended
           ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
           if (r.status === 'error-page') {
@@ -2322,8 +3287,10 @@ export class ExportCoordinator {
     const check = this.pageCheck;
     const listed = () => this.recentExports.find((e) => e.browserCheck?.id === id);
     const record = listed();
-    if (!s || !record?.browserCheck) return { ok: false, message: 'That export is no longer listed. Export the website again to check its pages.' };
-    if (!record.previewUrl) return { ok: false, message: 'Only a website exported as a folder, while its preview runs, can be checked from here.' };
+    if (!s || !record?.browserCheck)
+      return { ok: false, message: 'That export is no longer listed. Export the website again to check its pages.' };
+    if (!record.previewUrl)
+      return { ok: false, message: 'Only a website exported as a folder, while its preview runs, can be checked from here.' };
     if (!check) return { ok: false, message: 'Pages can’t be opened in a browser right now.' };
     if (this.recheck) return { ok: false, message: 'Pages are already being checked. Try again once that check finishes.' };
     const before = record.browserCheck;
@@ -2340,14 +3307,22 @@ export class ExportCoordinator {
       // so the pages are left to check by hand rather than opened, every one, to find the same.
       const at = record.previewUrl;
       // Only the preview's own answer that its folder is gone (410) retires it; asked for a few seconds at most.
-      const status = await fetch(at, { method: 'HEAD', signal: AbortSignal.any([job.signal, AbortSignal.timeout(PREVIEW_PROBE_MS)]) }).then((r) => r.status, () => 0);
+      const status = await fetch(at, { method: 'HEAD', signal: AbortSignal.any([job.signal, AbortSignal.timeout(PREVIEW_PROBE_MS)]) }).then(
+        (r) => r.status,
+        () => 0
+      );
       if (gone()) return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
-      if (!status) return { ok: false, message: 'The export’s preview isn’t answering, so its pages can’t be opened from it. Try again in a moment.' };
+      if (!status)
+        return { ok: false, message: 'The export’s preview isn’t answering, so its pages can’t be opened from it. Try again in a moment.' };
       if (status === 410) {
         this.previews.stop(at);
         this.recentExports = this.recentExports.map((e) => (e.browserCheck?.id === id ? { ...e, previewUrl: undefined } : e));
         this.context.broadcast();
-        return { ok: false, message: 'The exported folder was moved or deleted, so its preview can’t open these pages. Check them by hand where the folder is now.' };
+        return {
+          ok: false,
+          message:
+            'The exported folder was moved or deleted, so its preview can’t open these pages. Check them by hand where the folder is now.'
+        };
       }
       // Begun where the last check stopped, and round to the start, so pages that keep running out of time never keep the rest from their turn.
       const start = (before.next ?? 0) % before.unchecked.length;
@@ -2362,7 +3337,8 @@ export class ExportCoordinator {
         { measuring: 0, stopOnError: false, outOfTime: 'the check ran out of time to open it', onBegin: (p) => begun.add(p.route) }
       );
       const now = listed();
-      if (gone() || !now?.browserCheck) return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
+      if (gone() || !now?.browserCheck)
+        return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
       const outcome = new Map(order.map((p, i) => [p.route, checks[i]]));
       const unchecked: ExportCheckedPage[] = [];
       const failed = [...now.browserCheck.failed];
@@ -2420,12 +3396,21 @@ export class ExportCoordinator {
    * hashed files. Files are matched to the library pictures they are, or are copies of, by their addresses, and a
    * picture's `sizes` to the project's own code components on its page that write it (#2341).
    */
-  private async measuredPerformance(out: string, live: ProjectState, revision: number, checks: Array<{ page: ReviewPage; check: PageCheck }>, provider?: HostingProviderId): Promise<PerformanceReport> {
+  private async measuredPerformance(
+    out: string,
+    live: ProjectState,
+    revision: number,
+    checks: Array<{ page: ReviewPage; check: PageCheck }>,
+    provider?: HostingProviderId
+  ): Promise<PerformanceReport> {
     const base = basePath(live);
     const pictures = new Map<string, string>();
     for (const a of Object.values(live.assets.assets)) {
       if (a?.kind !== 'image' || typeof a.file !== 'string') continue;
-      const files = [a.file, ...(Array.isArray(a.variants) ? a.variants.flatMap((v) => (typeof v?.file === 'string' ? [v.file] : [])) : [])];
+      const files = [
+        a.file,
+        ...(Array.isArray(a.variants) ? a.variants.flatMap((v) => (typeof v?.file === 'string' ? [v.file] : [])) : [])
+      ];
       for (const file of files) {
         const at = `/${file.replace(/^static\//, '')}`;
         pictures.set(at, a.id);
@@ -2436,12 +3421,22 @@ export class ExportCoordinator {
     const byRoute = new Map(checks.map((c) => [c.page.route, c.check] as const));
     const writers = sizesWriters(live);
     // The website's own files are read from its root; another host's by their whole address.
-    const bySizes = (by: (sizes: string | null, assetId?: string, external?: boolean) => string[]) => (sizes: string | null, url: string) => by(sizes, assetFor(url), !url.startsWith('/'));
+    const bySizes = (by: (sizes: string | null, assetId?: string, external?: boolean) => string[]) => (sizes: string | null, url: string) =>
+      by(sizes, assetFor(url), !url.startsWith('/'));
     // A page of the site's own is also known by its ID, which a later move of the page leaves as it is.
     const ids = new Map(live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => [live.pages[id].route, id] as const));
     const pages = reviewPages(live).map((page) => {
       const check = byRoute.get(page.route);
-      const measured = check?.status === 'working' && check.sample ? pagePerformance(page.route, page.title, check.sample, assetFor, bySizes(writers(page.route))) : unmeasuredPage(page.route, page.title, check?.status === 'unchecked' ? check.detail : 'the export did not measure it (it ran out of time, or the page could not be set up to be measured)');
+      const measured =
+        check?.status === 'working' && check.sample
+          ? pagePerformance(page.route, page.title, check.sample, assetFor, bySizes(writers(page.route)))
+          : unmeasuredPage(
+              page.route,
+              page.title,
+              check?.status === 'unchecked'
+                ? check.detail
+                : 'the export did not measure it (it ran out of time, or the page could not be set up to be measured)'
+            );
       const pageId = ids.get(page.route);
       return pageId ? { ...measured, pageId } : measured;
     });
@@ -2450,7 +3445,15 @@ export class ExportCoordinator {
     const cache = await exportCachePolicies(out, provider ? staticHostOf(provider) : 'cloudflare', base, await immutableFiles(out));
     // A Node.js server (adapter-node) gives its hashed files a year's caching itself: no host rule to advise.
     const finding = runsOnNode(live.site) ? null : cacheFinding(cache);
-    return { measuredAt: new Date().toISOString(), revision, viewport: PERFORMANCE_VIEWPORT, budgets: { ...PERFORMANCE_BUDGETS }, pages, cache, findings: finding ? [finding] : [] };
+    return {
+      measuredAt: new Date().toISOString(),
+      revision,
+      viewport: PERFORMANCE_VIEWPORT,
+      budgets: { ...PERFORMANCE_BUDGETS },
+      pages,
+      cache,
+      findings: finding ? [finding] : []
+    };
   }
 
   /** The open project's last performance report, and whether it has changed since the website it measured was built. */
@@ -2466,9 +3469,16 @@ export class ExportCoordinator {
    * finish, and list the export. A project that closed while the export was put in place gets neither; one that
    * closes while the preview binds stops it.
    */
-  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string, exported: WebsitePrint, delivered?: ReadonlySet<string>): Promise<{ previewUrl?: string; later: { laterEdits?: true } }> {
+  private async previewAndRecord(
+    s: ProjectSession,
+    record: RecentExport,
+    base: string,
+    exported: WebsitePrint,
+    delivered?: ReadonlySet<string>
+  ): Promise<{ previewUrl?: string; later: { laterEdits?: true } }> {
     // Only the files the export delivered: a website folder can hold the author's own too (#2300).
-    const previewUrl = this.context.session === s ? await this.previews.serve(record.path, base, delivered).catch(() => undefined) : undefined;
+    const previewUrl =
+      this.context.session === s ? await this.previews.serve(record.path, base, delivered).catch(() => undefined) : undefined;
     // An edit made while the preview started is missing from the export too.
     const later = await this.laterExportEdits(s, exported);
     return { previewUrl: this.recordExport(s, { ...record, previewUrl, ...later }) ? previewUrl : undefined, later };
@@ -2478,15 +3488,35 @@ export class ExportCoordinator {
    * Record the page addresses an export delivered, so pages that move from them keep them working. The export is done
    * either way: a record that cannot be written is a note, since a page moved later then leaves no old address.
    */
-  async notePublished(s: ProjectSession, live: ProjectState, warn: (...messages: string[]) => void, note: (n: ExportNote) => void = (n) => warn(n.message)) {
-    const problem = this.context.session !== s ? 'the project was closed before the export finished' : await s.recordPublished(live).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-    if (problem) return warn(`The exported page addresses couldn’t be recorded in the project (${problem.replace(/\.$/, '')}), so a page moved before the next export won’t keep its old address working. Export again once the project can be saved.`);
+  async notePublished(
+    s: ProjectSession,
+    live: ProjectState,
+    warn: (...messages: string[]) => void,
+    note: (n: ExportNote) => void = (n) => warn(n.message)
+  ) {
+    const problem =
+      this.context.session !== s
+        ? 'the project was closed before the export finished'
+        : await s.recordPublished(live).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+    if (problem)
+      return warn(
+        `The exported page addresses couldn’t be recorded in the project (${problem.replace(/\.$/, '')}), so a page moved before the next export won’t keep its old address working. Export again once the project can be saved.`
+      );
     // A page moved while the export ran left an address the export has just published, with nothing kept there.
     for (const p of Object.values(live.pages)) {
       const now = Object.hasOwn(s.state.pages, p.id) ? s.state.pages[p.id] : undefined;
       const at = (route: string) => route.toLowerCase() === p.route.toLowerCase();
-      if (now && now.route !== p.route && !Object.values(s.state.pages).some((q) => at(q.route)) && !liveRedirects(s.state).some((r) => at(r.from)) && !collectionRouteOwner(s.state, p.route))
-        note({ message: `“${now.title}” moved from ${p.route} to ${now.route} while the website was being exported, so ${p.route} isn’t kept working. Add it in Site settings, under Redirects, to send visitors on.`, destination: { kind: 'site', field: 'redirects', from: p.route } });
+      if (
+        now &&
+        now.route !== p.route &&
+        !Object.values(s.state.pages).some((q) => at(q.route)) &&
+        !liveRedirects(s.state).some((r) => at(r.from)) &&
+        !collectionRouteOwner(s.state, p.route)
+      )
+        note({
+          message: `“${now.title}” moved from ${p.route} to ${now.route} while the website was being exported, so ${p.route} isn’t kept working. Add it in Site settings, under Redirects, to send visitors on.`,
+          destination: { kind: 'site', field: 'redirects', from: p.route }
+        });
     }
   }
 
@@ -2529,8 +3559,13 @@ export class ExportCoordinator {
    */
   private saveExportHistory(s: ProjectSession) {
     if (this.context.session !== s || s.readOnly || this.exportHistoryUnread.has(s)) return;
-    const history: ExportHistory = { exports: keptExports(this.recentExports), ...(this.websiteBaseline ? { website: this.websiteBaseline } : {}) };
-    this.exportHistoryWrites = this.exportHistoryWrites.then(() => s.whileOwner(() => writeExportHistory(s.local(EXPORT_HISTORY_FILE), history))).catch(() => false);
+    const history: ExportHistory = {
+      exports: keptExports(this.recentExports),
+      ...(this.websiteBaseline ? { website: this.websiteBaseline } : {})
+    };
+    this.exportHistoryWrites = this.exportHistoryWrites
+      .then(() => s.whileOwner(() => writeExportHistory(s.local(EXPORT_HISTORY_FILE), history)))
+      .catch(() => false);
   }
 
   /**
@@ -2599,9 +3634,24 @@ export class ExportCoordinator {
         url: host.receipt?.url ?? null,
         last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
         // A Node.js app still to be restarted (#3340) is said too, though the project was closed before its check said so.
-        ...(host.receipt?.smoke && (host.receipt.smoke.status === 'failed' || appRestartPending(host.receipt)) ? { checkFailed: HostingPublishing.smokeSaid(host, host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined) } : {})
+        ...(host.receipt?.smoke && (host.receipt.smoke.status === 'failed' || appRestartPending(host.receipt))
+          ? {
+              checkFailed: HostingPublishing.smokeSaid(
+                host,
+                host.receipt.smoke,
+                host.receipt.smoke.expect === 'unavailable',
+                host.receipt.smoke.expect === 'locked',
+                host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined
+              )
+            }
+          : {})
       },
-      git: git && { bindingId: git.binding.id, url: git.binding.url, branch: git.binding.branch, last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at } }
+      git: git && {
+        bindingId: git.binding.id,
+        url: git.binding.url,
+        branch: git.binding.branch,
+        last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at }
+      }
     };
     // Written in turn with any record on its way, so what is read is what the last publish left.
     await this.publishingWrites;
@@ -2621,7 +3671,12 @@ export class ExportCoordinator {
   publishingSoon() {
     this.endpointsSoon();
     const s = this.context.session;
-    if (!s || !this.publishState || !(this.publishState.records.host || this.publishState.records.hostFull || this.publishState.records.git)) return;
+    if (
+      !s ||
+      !this.publishState ||
+      !(this.publishState.records.host || this.publishState.records.hostFull || this.publishState.records.git)
+    )
+      return;
     if (this.publishingTimer) clearTimeout(this.publishingTimer);
     this.publishingTimer = setTimeout(() => void this.refreshPublishing(s), 500);
     this.publishingTimer.unref?.();
@@ -2649,15 +3704,31 @@ export class ExportCoordinator {
    * of it in Versions named for where it went. A publication the target already held adds no version and keeps its
    * time. The publish is done whatever happens here: what could not be kept is said among its warnings.
    */
-  async recordPublished(s: ProjectSession, by: PublishBy, label: string, delivered: Pick<PublishRecord, 'bindingId' | 'url' | 'delivery' | 'publishedAt'>, sent: PublishCapture, warn: (...messages: string[]) => void, slot: PublishSlot = by): Promise<void> {
+  async recordPublished(
+    s: ProjectSession,
+    by: PublishBy,
+    label: string,
+    delivered: Pick<PublishRecord, 'bindingId' | 'url' | 'delivery' | 'publishedAt'>,
+    sent: PublishCapture,
+    warn: (...messages: string[]) => void,
+    slot: PublishSlot = by
+  ): Promise<void> {
     const name = publishVersionName(label, delivered.url, by);
     // A delivery already recorded, with its version listed, is nothing new.
     let listed = false;
     const kept = await this.changePublishRecords(s, (records) => {
       const old = records[slot];
-      const again = !!old && old.bindingId === delivered.bindingId && old.delivery === delivered.delivery && old.dir === canonicalDir(s.dir);
+      const again =
+        !!old && old.bindingId === delivered.bindingId && old.delivery === delivered.delivery && old.dir === canonicalDir(s.dir);
       listed = again && !old!.unlisted;
-      const record: PublishRecord = { ...delivered, ...(again ? { publishedAt: old!.publishedAt } : {}), dir: canonicalDir(s.dir), print: sent.print, authored: sent.authored, ...(listed ? {} : { unlisted: true as const }) };
+      const record: PublishRecord = {
+        ...delivered,
+        ...(again ? { publishedAt: old!.publishedAt } : {}),
+        dir: canonicalDir(s.dir),
+        print: sent.print,
+        authored: sent.authored,
+        ...(listed ? {} : { unlisted: true as const })
+      };
       return { ...records, [slot]: record };
     });
     if (!kept) warn('The website was published, but the project could not record what was sent, so it may show changes as not published.');

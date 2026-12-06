@@ -35,7 +35,13 @@ export interface PageMenuRow {
  * address as the hint, as one radio group in which `checked` is chosen (none while a component or layout is open).
  */
 export function pageMenuItems(state: ProjectState, checked: string | null, open: (pageId: string) => void): PageMenuRow[] {
-  return pageChoices(state).map((p) => ({ id: p.id, label: p.title, checked: p.id === checked, hint: p.home ? 'Home page · /' : p.address, onSelect: () => open(p.id) }));
+  return pageChoices(state).map((p) => ({
+    id: p.id,
+    label: p.title,
+    checked: p.id === checked,
+    hint: p.home ? 'Home page · /' : p.address,
+    onSelect: () => open(p.id)
+  }));
 }
 
 /** Whether every word of the query is in the text, in any order, case or accents ("zurich" finds Zürich, as the sidebar lists find it); an empty query matches everything. */

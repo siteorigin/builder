@@ -8,7 +8,16 @@ import { statusPage, type StatusPage } from '../../src/shared/status-page';
  * Which page is chosen by the refusal, never by its words: the Worker names its own by where it turned the request
  * away (refusalKind), and a room names its answers to the preview with INTERNAL_HEADERS.page.
  */
-export type RefusalKind = 'invite-not-found' | 'room-address' | 'not-found' | 'preview-private' | 'access-ended' | 'session-ended' | 'host-away' | 'busy' | 'unavailable';
+export type RefusalKind =
+  | 'invite-not-found'
+  | 'room-address'
+  | 'not-found'
+  | 'preview-private'
+  | 'access-ended'
+  | 'session-ended'
+  | 'host-away'
+  | 'busy'
+  | 'unavailable';
 
 const PAGES: Record<RefusalKind, Pick<StatusPage, 'title' | 'heading' | 'text' | 'next' | 'action' | 'icon' | 'tone'>> = {
   'invite-not-found': {
@@ -110,11 +119,22 @@ export function varyByNegotiation(headers: Headers): void {
  * The page for a refusal, with the refusal's status and headers (Allow, Retry-After) kept. `mark` is the relay's own
  * mark as this page's origin reaches it: the relay's host serves it, and a room's preview origin names the relay's.
  */
-export function refusalPage(request: Request, refusal: Response, kind: RefusalKind, mark: string | null, action?: StatusPage['action']): Response {
+export function refusalPage(
+  request: Request,
+  refusal: Response,
+  kind: RefusalKind,
+  mark: string | null,
+  action?: StatusPage['action']
+): Response {
   const body = statusPage({ ...PAGES[kind], ...(action ? { action } : {}), brand: mark ? { mark } : {} });
   // No frame-ancestors: a browser without Fetch Metadata asking for the viewer's frame with Accept: text/html is shown
   // this page there, and the page is harmless anywhere.
-  return pageResponse(request, refusal, body, `default-src 'none'; style-src 'unsafe-inline'; img-src ${mark ? `${new URL(mark).origin} ` : ''}data:; base-uri 'none'; form-action 'none'`);
+  return pageResponse(
+    request,
+    refusal,
+    body,
+    `default-src 'none'; style-src 'unsafe-inline'; img-src ${mark ? `${new URL(mark).origin} ` : ''}data:; base-uri 'none'; form-action 'none'`
+  );
 }
 
 /** A page in place of a refusal: its status and its own headers (Allow, Retry-After, Upgrade, Vary) kept. */
@@ -146,7 +166,12 @@ const FRAMED_ACCESS: Pick<StatusPage, 'title' | 'heading' | 'next' | 'icon'> = {
  * already names the product). For a refusal, `bridge` is the reload bridge, marked data-refused: the viewer covers
  * this page with its own notice as soon as the bridge tells it, so the page shows only where the bridge does not run.
  */
-export function framedRefusalPage(request: Request, refusal: { status: number; headers: Headers }, kind: RefusalKind, bridge: string | null): Response {
+export function framedRefusalPage(
+  request: Request,
+  refusal: { status: number; headers: Headers },
+  kind: RefusalKind,
+  bridge: string | null
+): Response {
   const copy =
     kind === 'preview-private'
       ? { ...FRAMED_ACCESS, text: 'This page couldn’t confirm you’re still in the live session.' }
@@ -154,10 +179,19 @@ export function framedRefusalPage(request: Request, refusal: { status: number; h
         ? { ...FRAMED_ACCESS, text: 'Your access to this preview has changed.' }
         : PAGES[kind];
   const body = statusPage({ ...copy, framed: true, head: bridge ? `<script src="${bridge}" data-refused></script>\n` : undefined });
-  return pageResponse(request, refusal, body, `default-src 'none';${bridge ? ` script-src ${new URL(bridge).origin};` : ''} style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`);
+  return pageResponse(
+    request,
+    refusal,
+    body,
+    `default-src 'none';${bridge ? ` script-src ${new URL(bridge).origin};` : ''} style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`
+  );
 }
 
 /** Whether a refusal is for the viewer's frame, which is shown the viewer's notice rather than a line of text. */
 export function wantsFramedPage(request: Request): boolean {
-  return (request.method === 'GET' || request.method === 'HEAD') && !request.headers.has('upgrade') && request.headers.get('sec-fetch-dest') === 'iframe';
+  return (
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    !request.headers.has('upgrade') &&
+    request.headers.get('sec-fetch-dest') === 'iframe'
+  );
 }

@@ -36,7 +36,9 @@ describe('Site details', () => {
     // An address the site can't use says nothing about where it lives.
     expect(siteDetailsScope({ baseUrl: 'harbourlane.studio' })).toBeUndefined();
     expect(siteDetailsScope({ baseUrl: '', identity: { kind: 'LocalBusiness' } } as Partial<SiteDoc>)).toBe('Local business');
-    expect(siteDetailsScope({ baseUrl: 'https://harbourlane.studio', identity: { kind: 'Person' } } as Partial<SiteDoc>)).toBe('harbourlane.studio');
+    expect(siteDetailsScope({ baseUrl: 'https://harbourlane.studio', identity: { kind: 'Person' } } as Partial<SiteDoc>)).toBe(
+      'harbourlane.studio'
+    );
     // A new site: a starter name and description are not settings of the owner's own.
     expect(siteDetailsScope({ name: 'Harbour Lane Studio', description: 'A studio.' })).toBeUndefined();
     expect(siteDetailsScope({ identity: { kind: 'Spaceship' } } as unknown as Partial<SiteDoc>)).toBeUndefined();
@@ -69,7 +71,15 @@ describe('Not-found page', () => {
     expect(notFoundScope({ visitorText: { en: { notFoundHeading: 'Lost?', notFoundMessage: 'Try the menu.' } } })).toBe('2 changed');
     expect(notFoundScope({ visitorText: { en: { notFoundLinkLabel: 'Home' } } })).toBe('1 changed');
     // Each language's own wording counts, and the rest of the visitor text never does.
-    expect(notFoundScope({ visitorText: { en: { notFoundHeading: 'Lost?', menu: 'Menu' }, ur: { notFoundHeading: 'صفحہ نہیں ملا' }, UR: { notFoundMessage: 'معذرت' } } })).toBe('3 changed');
+    expect(
+      notFoundScope({
+        visitorText: {
+          en: { notFoundHeading: 'Lost?', menu: 'Menu' },
+          ur: { notFoundHeading: 'صفحہ نہیں ملا' },
+          UR: { notFoundMessage: 'معذرت' }
+        }
+      })
+    ).toBe('3 changed');
     expect(notFoundScope({ visitorText: { en: { menu: 'Menu' } } })).toBeUndefined();
   });
 

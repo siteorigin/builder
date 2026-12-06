@@ -35,11 +35,13 @@ function site(): ProjectState {
 }
 
 /** The same site with Google Analytics, which sets cookies, beside Fathom. */
-const withAnalytics = (state: ProjectState): ProjectState => applyOperations(state, [{ type: 'site.update', integrations: { googleAnalytics: { measurementId: 'G-ABC123' } } }]).state;
+const withAnalytics = (state: ProjectState): ProjectState =>
+  applyOperations(state, [{ type: 'site.update', integrations: { googleAnalytics: { measurementId: 'G-ABC123' } } }]).state;
 
 /** The layout's Svelte markup as a page in English shows it. */
 const words = builtInVisitorText('en') as Record<string, string>;
-const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+const plain = (svelte: string) =>
+  svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
 
 /**
  * gtag.js as it reads Google's queue: every command already there, then that it has loaded, then each command pushed,
@@ -76,28 +78,61 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await browser?.close();
   }, 60_000);
 
-  const open = async (options: { javaScriptEnabled?: boolean; init?: string; head?: string; routes?: (context: BrowserContext) => Promise<unknown> } = {}) => {
+  const open = async (
+    options: { javaScriptEnabled?: boolean; init?: string; head?: string; routes?: (context: BrowserContext) => Promise<unknown> } = {}
+  ) => {
     context = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: options.javaScriptEnabled ?? true });
     context.setDefaultTimeout(5_000);
     if (options.init) await context.addInitScript(options.init);
     await options.routes?.(context);
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
-    await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state)) }));
+    await context.route(`${SITE}/**`, (route) =>
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state)) })
+    );
     await context.route(`${TRACKER}/**`, async (route) => {
       const url = route.request().url();
       requests.push(url);
       if (url.endsWith('/slow.css')) await new Promise((done) => setTimeout(done, 300));
-      if (url.endsWith('.css')) return route.fulfill({ contentType: 'text/css', body: url.endsWith('/brand.css') ? 'h1, main, footer { color: rgb(255, 0, 0) }' : url.endsWith('/swap.css') ? 'main { color: rgb(255, 0, 0); text-transform: uppercase }' : url.endsWith('/slow.css') ? ':root { --brand: ready }' : '' });
-      if (url.endsWith('.woff2')) return route.fulfill({ contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: '' });
+      if (url.endsWith('.css'))
+        return route.fulfill({
+          contentType: 'text/css',
+          body: url.endsWith('/brand.css')
+            ? 'h1, main, footer { color: rgb(255, 0, 0) }'
+            : url.endsWith('/swap.css')
+              ? 'main { color: rgb(255, 0, 0); text-transform: uppercase }'
+              : url.endsWith('/slow.css')
+                ? ':root { --brand: ready }'
+                : ''
+        });
+      if (url.endsWith('.woff2'))
+        return route.fulfill({ contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: '' });
       // A deferred initialiser arrives at once; everything else is slow, so a script after it that needs it would run
       // first if it were not waited for.
-      if (url.endsWith('/init.js')) return route.fulfill({ contentType: 'text/javascript', body: `window.order.push(window.lib ? 'init after lib' : 'init too early');` });
+      if (url.endsWith('/init.js'))
+        return route.fulfill({
+          contentType: 'text/javascript',
+          body: `window.order.push(window.lib ? 'init after lib' : 'init too early');`
+        });
       await new Promise((done) => setTimeout(done, 300));
-      await route.fulfill({ contentType: 'text/javascript', body: url.endsWith('/lib.js') ? `window.lib = true; window.order.push('lib');` : `window.slow = () => {}; window.order.push('slow');` });
+      await route.fulfill({
+        contentType: 'text/javascript',
+        body: url.endsWith('/lib.js')
+          ? `window.lib = true; window.order.push('lib');`
+          : `window.slow = () => {}; window.order.push('slow');`
+      });
     });
-    await context.route('https://www.googletagmanager.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: GTAG })));
-    await context.route('https://cdn.usefathom.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: `window.order.push('fathom');` })));
+    await context.route(
+      'https://www.googletagmanager.com/**',
+      (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: GTAG }))
+    );
+    await context.route(
+      'https://cdn.usefathom.com/**',
+      (route) => (
+        requests.push(route.request().url()),
+        route.fulfill({ contentType: 'text/javascript', body: `window.order.push('fathom');` })
+      )
+    );
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
   // expect.poll calls with arguments of its own: these read the tab given, or the first.
@@ -105,7 +140,10 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   const orderIn = (on: Page) => on.evaluate<string[]>('window.order');
   const ui = () => uiIn(tab);
   const order = () => orderIn(tab);
-  const focused = () => tab.evaluate<string | undefined>(`document.activeElement?.id || document.activeElement?.getAttribute('data-so-consent') || document.activeElement?.tagName`);
+  const focused = () =>
+    tab.evaluate<string | undefined>(
+      `document.activeElement?.id || document.activeElement?.getAttribute('data-so-consent') || document.activeElement?.tagName`
+    );
   const settle = () => tab.waitForTimeout(400);
 
   beforeEach(() => {
@@ -198,10 +236,19 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(await tab.getByRole('button', { name: 'Reject', pressed: true }).isVisible()).toBe(true);
     expect(await tab.getByRole('button', { name: 'Accept', pressed: false }).isVisible()).toBe(true);
     // Seen as well as announced.
-    const underline = (name: string) => tab.getByRole('button', { name }).evaluate((b) => (globalThis as unknown as { getComputedStyle(e: unknown): { textDecorationLine: string } }).getComputedStyle(b).textDecorationLine);
+    const underline = (name: string) =>
+      tab
+        .getByRole('button', { name })
+        .evaluate(
+          (b) =>
+            (globalThis as unknown as { getComputedStyle(e: unknown): { textDecorationLine: string } }).getComputedStyle(b)
+              .textDecorationLine
+        );
     expect([await underline('Reject'), await underline('Accept')]).toEqual(['underline', 'none']);
     // Escape from elsewhere on the page belongs to whatever has focus there.
-    await tab.locator('main h1').evaluate((h: { setAttribute(name: string, value: string): void; focus(): void }) => (h.setAttribute('tabindex', '-1'), h.focus()));
+    await tab
+      .locator('main h1')
+      .evaluate((h: { setAttribute(name: string, value: string): void; focus(): void }) => (h.setAttribute('tabindex', '-1'), h.focus()));
     await tab.keyboard.press('Escape');
     expect(await ui()).toBe('choose');
     // Close puts the button back, with the choice as it was.
@@ -264,25 +311,39 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       { name: OTHER, value: 'other', domain: 'consent.test', path: '/' },
       { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
     ]);
-    await tab.evaluate(([id, other, ph]) => {
-      localStorage.setItem(id, '{"distinct_id":"1"}');
-      localStorage.setItem(other, 'other');
-      localStorage.setItem('cart', 'keep');
-      sessionStorage.setItem(`ph_${ph}_window_id`, 'w1');
-      sessionStorage.setItem('step', 'keep');
-      const told: string[] = [];
-      (globalThis as unknown as { posthog: unknown }).posthog = {
-        opt_out_capturing: () => (told.push(`opt out, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`), localStorage.setItem(`__ph_opt_in_out_${ph}`, '0')),
-        set_config: (c: unknown) => told.push(`${JSON.stringify(c)}, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`)
-      };
-      (globalThis as unknown as { addEventListener(type: string, listener: () => void): void }).addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify(told)));
-    }, [ID, OTHER, PH]);
+    await tab.evaluate(
+      ([id, other, ph]) => {
+        localStorage.setItem(id, '{"distinct_id":"1"}');
+        localStorage.setItem(other, 'other');
+        localStorage.setItem('cart', 'keep');
+        sessionStorage.setItem(`ph_${ph}_window_id`, 'w1');
+        sessionStorage.setItem('step', 'keep');
+        const told: string[] = [];
+        (globalThis as unknown as { posthog: unknown }).posthog = {
+          opt_out_capturing: () => (
+            told.push(`opt out, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`),
+            localStorage.setItem(`__ph_opt_in_out_${ph}`, '0')
+          ),
+          set_config: (c: unknown) => told.push(`${JSON.stringify(c)}, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`)
+        };
+        (globalThis as unknown as { addEventListener(type: string, listener: () => void): void }).addEventListener('pagehide', () =>
+          sessionStorage.setItem('told', JSON.stringify(told))
+        );
+      },
+      [ID, OTHER, PH]
+    );
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
     // Its cookies are named by pattern (Integration.cookies), so another PostHog project's on the host goes too; its
     // storage is cleared by its own project key alone.
     expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['session']);
-    const [local, session, told] = await tab.evaluate(() => [Object.keys(localStorage).filter((k) => !k.startsWith('so-consent')).sort(), Object.keys(sessionStorage).sort(), JSON.parse(sessionStorage.getItem('told') ?? '[]')]);
+    const [local, session, told] = await tab.evaluate(() => [
+      Object.keys(localStorage)
+        .filter((k) => !k.startsWith('so-consent'))
+        .sort(),
+      Object.keys(sessionStorage).sort(),
+      JSON.parse(sessionStorage.getItem('told') ?? '[]')
+    ]);
     // Told to stop, it stays stopped while the page goes: PostHog captures whenever that is absent.
     expect(local).toEqual([`__ph_opt_in_out_${PH}`, 'cart', OTHER]);
     expect(session).toEqual(['step', 'told']);
@@ -291,7 +352,13 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('inline after slow');
-    expect(await tab.evaluate(() => Object.keys(localStorage).filter((k) => !k.startsWith('so-consent')).sort())).toEqual(['cart', OTHER]);
+    expect(
+      await tab.evaluate(() =>
+        Object.keys(localStorage)
+          .filter((k) => !k.startsWith('so-consent'))
+          .sort()
+      )
+    ).toEqual(['cart', OTHER]);
     expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['session']);
   });
 
@@ -311,7 +378,9 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('loads Microsoft Clarity only once accepted, tells it yes, and tells it no before a withdrawal reloads the page (#3610)', async () => {
-    const clarity = applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', privacyConsent: true, integrations: { clarity: { projectId: 'abcde12345' } } }]).state;
+    const clarity = applyOperations(createStarterState('blank', 'Riverside Studio', false), [
+      { type: 'site.update', privacyConsent: true, integrations: { clarity: { projectId: 'abcde12345' } } }
+    ]).state;
     const calls = () => tab.evaluate<unknown[][]>(`JSON.parse(localStorage.getItem('clarity-calls') || '[]')`);
     // Clarity's tag as far as the page sees it: it takes over the queue, keeps each call where a reload leaves it, and
     // sets its cookies once analytics storage is granted.
@@ -327,7 +396,14 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       window.order.push('clarity');
     })();`;
     // Clarity's hosts are answered from the first page on, so nothing could reach Microsoft before the choice.
-    await open({ head: publishedHead(clarity), routes: (c) => c.route(/^https:\/\/[^/]*clarity\.ms\//, (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: fake }))) });
+    await open({
+      head: publishedHead(clarity),
+      routes: (c) =>
+        c.route(
+          /^https:\/\/[^/]*clarity\.ms\//,
+          (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: fake }))
+        )
+    });
     await tab.goto(`${SITE}/blog/post`, { waitUntil: 'load' });
     await settle();
     expect(requests).toEqual([]);
@@ -385,7 +461,9 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('runs deferred scripts after the page’s blocking ones, in their order, as the page itself would', async () => {
-    const deferred = applyOperations(state, [{ type: 'site.update', headCode: `<script defer src="${TRACKER}/lib.js"></script>\n<script defer src="${TRACKER}/init.js"></script>` }]).state;
+    const deferred = applyOperations(state, [
+      { type: 'site.update', headCode: `<script defer src="${TRACKER}/lib.js"></script>\n<script defer src="${TRACKER}/init.js"></script>` }
+    ]).state;
     await open({ head: publishedHead(deferred) });
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('init after lib');
@@ -394,7 +472,10 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
 
   it('never holds the rest up for a script the browser ignores, and runs an inline module after the scripts before it', async () => {
     const odd = applyOperations(state, [
-      { type: 'site.update', headCode: `<script type=" " src="${TRACKER}/ignored.js"></script>\n<script src="${TRACKER}/slow.js" onload="event.stopImmediatePropagation()"></script>\n<script type="module">window.order.push(window.slow ? 'module after slow' : 'module too early');</script>\n<link rel="modulepreload" href="${TRACKER}/m.js">` }
+      {
+        type: 'site.update',
+        headCode: `<script type=" " src="${TRACKER}/ignored.js"></script>\n<script src="${TRACKER}/slow.js" onload="event.stopImmediatePropagation()"></script>\n<script type="module">window.order.push(window.slow ? 'module after slow' : 'module too early');</script>\n<link rel="modulepreload" href="${TRACKER}/m.js">`
+      }
     ]).state;
     await open({ head: publishedHead(odd) });
     await tab.getByRole('button', { name: 'Accept' }).click();
@@ -406,14 +487,21 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
 
   it('asks before a stylesheet or font from elsewhere loads, and puts the stylesheet where it stood', async () => {
     const styled = applyOperations(state, [
-      { type: 'site.update', integrations: { fathom: null }, headCode: `<link rel="stylesheet" href="${TRACKER}/brand.css">\n<style>h1 { color: rgb(0, 128, 0) }</style>\n<link rel="preload" as="style" href="${TRACKER}/swap.css" onload="this.onload=null;this.rel='stylesheet'">\n<link rel="preload" as="font" href="${TRACKER}/f.woff2" crossorigin>` }
+      {
+        type: 'site.update',
+        integrations: { fathom: null },
+        headCode: `<link rel="stylesheet" href="${TRACKER}/brand.css">\n<style>h1 { color: rgb(0, 128, 0) }</style>\n<link rel="preload" as="style" href="${TRACKER}/swap.css" onload="this.onload=null;this.rel='stylesheet'">\n<link rel="preload" as="font" href="${TRACKER}/f.woff2" crossorigin>`
+      }
     ]).state;
     // The site's own stylesheet comes after the head code, as the website's build writes it.
     await open({ head: `${publishedHead(styled)}\n<style>main { color: rgb(0, 0, 255) }</style>` });
     await settle();
     expect(requests).toEqual([]);
     expect(await ui()).toBe('choose');
-    const styles = () => tab.evaluate<string[]>(`['h1', 'main'].map((s) => getComputedStyle(document.querySelector(s)).color).concat(getComputedStyle(document.querySelector('footer')).color)`);
+    const styles = () =>
+      tab.evaluate<string[]>(
+        `['h1', 'main'].map((s) => getComputedStyle(document.querySelector(s)).color).concat(getComputedStyle(document.querySelector('footer')).color)`
+      );
     await tab.getByRole('button', { name: 'Accept' }).click();
     // The later head-code style and the site's own still win over the stylesheet; what only it sets applies.
     await expect.poll(styles).toEqual(['rgb(0, 128, 0)', 'rgb(0, 0, 255)', 'rgb(255, 0, 0)']);
@@ -427,7 +515,11 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   it('runs a script only once the stylesheets above it have loaded, and keeps a held style’s rules', async () => {
     const read = `window.order.push(getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || 'too early');`;
     const styled = applyOperations(state, [
-      { type: 'site.update', integrations: { fathom: null }, headCode: `<link rel="STYLESHEET" href="${TRACKER}/slow.css">\n<link rel="stylesheet" type="text/plain" href="${TRACKER}/plain.css">\n<link rel="stylesheet" href="${TRACKER}/off.css" disabled>\n<link rel="stylesheet" href="${TRACKER}/print.css" media="print">\n<script>${read}</script>\n<style onload="this.onload=null">footer { color: rgb(0, 128, 0) }</style>` }
+      {
+        type: 'site.update',
+        integrations: { fathom: null },
+        headCode: `<link rel="STYLESHEET" href="${TRACKER}/slow.css">\n<link rel="stylesheet" type="text/plain" href="${TRACKER}/plain.css">\n<link rel="stylesheet" href="${TRACKER}/off.css" disabled>\n<link rel="stylesheet" href="${TRACKER}/print.css" media="print">\n<script>${read}</script>\n<style onload="this.onload=null">footer { color: rgb(0, 128, 0) }</style>`
+      }
     ]).state;
     await open({ head: publishedHead(styled) });
     await tab.getByRole('button', { name: 'Accept' }).click();
@@ -437,14 +529,26 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
 
   it('tells Google the consent state: all denied by default, analytics alone granted once accepted, and denied again before a withdrawal reloads', async () => {
     // The page's own code may take gtag() over: the withdrawal reaches Google's queue all the same.
-    const google = applyOperations(state, [{ type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }, headCode: `<script>window.gtag = () => {};</script>` }]).state;
+    const google = applyOperations(state, [
+      {
+        type: 'site.update',
+        integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' } },
+        headCode: `<script>window.gtag = () => {};</script>`
+      }
+    ]).state;
     await open({ head: publishedHead(google) });
     const commands = (on: Page) => on.evaluate<unknown[][]>(`JSON.parse(sessionStorage.getItem('gtag') || '[]')`);
     await settle();
     expect([requests, await commands(tab)]).toEqual([[], []]);
     const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' };
     // All of it queued before gtag.js reads the queue.
-    const accepted = [['consent', 'default', denied], ['consent', 'update', { analytics_storage: 'granted' }], ['js', 'date'], ['config', 'G-AB12CD34EF'], ['gtag.js loaded']];
+    const accepted = [
+      ['consent', 'default', denied],
+      ['consent', 'update', { analytics_storage: 'granted' }],
+      ['js', 'date'],
+      ['config', 'G-AB12CD34EF'],
+      ['gtag.js loaded']
+    ];
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(() => commands(tab)).toEqual(accepted);
     expect(requests).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF']);
@@ -475,19 +579,41 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('grants Google Ads the advertising signals a conversion needs beside Google Analytics’, on one gtag.js, and takes them back with its cookies (#3623)', async () => {
-    const ads = applyOperations(state, [{ type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } }]).state;
+    const ads = applyOperations(state, [
+      {
+        type: 'site.update',
+        integrations: {
+          fathom: null,
+          googleAnalytics: { measurementId: 'G-AB12CD34EF' },
+          googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' }
+        }
+      }
+    ]).state;
     await open({ head: publishedHead(ads) });
     const commands = () => tab.evaluate<unknown[][]>(`JSON.parse(sessionStorage.getItem('gtag') || '[]')`);
     await settle();
     // Before the visitor's yes, Google has nothing: no request, not even a queue.
-    expect([requests, await commands(), await tab.evaluate('typeof window.dataLayer + typeof window.gtag')]).toEqual([[], [], 'undefinedundefined']);
+    expect([requests, await commands(), await tab.evaluate('typeof window.dataLayer + typeof window.gtag')]).toEqual([
+      [],
+      [],
+      'undefinedundefined'
+    ]);
     const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' };
     // Personalised ads stay denied: nothing on the site is for them.
-    const accepted = [['consent', 'default', denied], ['consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', analytics_storage: 'granted' }], ['js', 'date'], ['config', 'G-AB12CD34EF'], ['config', 'AW-123456789'], ['gtag.js loaded']];
+    const accepted = [
+      ['consent', 'default', denied],
+      ['consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', analytics_storage: 'granted' }],
+      ['js', 'date'],
+      ['config', 'G-AB12CD34EF'],
+      ['config', 'AW-123456789'],
+      ['gtag.js loaded']
+    ];
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(commands).toEqual(accepted);
     // Beside the head code's own script, which waited with it.
-    expect(requests.filter((r) => r.startsWith('https://www.googletagmanager.com/'))).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF']);
+    expect(requests.filter((r) => r.startsWith('https://www.googletagmanager.com/'))).toEqual([
+      'https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF'
+    ]);
     // As its conversion linker sets them: on the site's domain and on the host.
     await context.addCookies([
       { name: '_gcl_au', value: '1.1.1', domain: '.consent.test', path: '/' },
@@ -507,7 +633,13 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('gives Google nothing on a first no, not even a queue', async () => {
-    await open({ head: publishedHead(applyOperations(state, [{ type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }]).state) });
+    await open({
+      head: publishedHead(
+        applyOperations(state, [
+          { type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }
+        ]).state
+      )
+    });
     await tab.getByRole('button', { name: 'Reject' }).click();
     await settle();
     expect([await ui(), await tab.evaluate<string>('typeof window.dataLayer'), requests]).toEqual(['saved', 'undefined', []]);
@@ -544,9 +676,15 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('never takes an earlier yes back after a withdrawal the browser would not store', async () => {
-    const record = JSON.stringify({ choice: 'accept', policy: /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1], expires: Date.now() + 864e5 });
+    const record = JSON.stringify({
+      choice: 'accept',
+      policy: /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1],
+      expires: Date.now() + 864e5
+    });
     // The yes is stored; from then on the browser reads storage but changes nothing in it.
-    await open({ init: `localStorage.setItem(${JSON.stringify(consentStorageKey(state))}, ${JSON.stringify(record)}); Storage.prototype.setItem = Storage.prototype.removeItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };` });
+    await open({
+      init: `localStorage.setItem(${JSON.stringify(consentStorageKey(state))}, ${JSON.stringify(record)}); Storage.prototype.setItem = Storage.prototype.removeItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };`
+    });
     await expect.poll(order).toContain('inline after slow');
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     requests = [];
@@ -566,7 +704,10 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
 
   it('asks again when what waits has changed since the choice, or the choice has run out', async () => {
     const key = consentStorageKey(state);
-    for (const record of [{ choice: 'accept', policy: 'another', expires: Date.now() + 864e5 }, { choice: 'accept', policy: /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1], expires: Date.now() - 1 }]) {
+    for (const record of [
+      { choice: 'accept', policy: 'another', expires: Date.now() + 864e5 },
+      { choice: 'accept', policy: /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1], expires: Date.now() - 1 }
+    ]) {
       await open({ init: `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(JSON.stringify(record))})` });
       await settle();
       expect(await ui()).toBe('choose');
@@ -576,7 +717,9 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('works for the page it is on when the browser refuses storage, and shows nothing without JavaScript', async () => {
-    await open({ init: `Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Refused', 'SecurityError'); } });` });
+    await open({
+      init: `Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Refused', 'SecurityError'); } });`
+    });
     expect(await ui()).toBe('choose');
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('inline after slow');

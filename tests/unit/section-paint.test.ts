@@ -65,7 +65,13 @@ function markup(source: string): { root: Seen; problems: string[] } {
   const snippets = new Map<string, AstNode>();
   for (const n of ast.fragment.nodes) {
     const params = n.parameters as AstNode[] | undefined;
-    if (n.type === 'SnippetBlock' && (n.expression as AstNode).type === 'Identifier' && params?.length === 1 && params[0].type === 'Identifier') snippets.set(String((n.expression as AstNode).name), n);
+    if (
+      n.type === 'SnippetBlock' &&
+      (n.expression as AstNode).type === 'Identifier' &&
+      params?.length === 1 &&
+      params[0].type === 'Identifier'
+    )
+      snippets.set(String((n.expression as AstNode).name), n);
   }
   /**
    * Whether a snippet only lays out the words it is given: it shows its parameter, or the pieces a list of its own
@@ -77,21 +83,36 @@ function markup(source: string): { root: Seen; problems: string[] } {
     const plain = (nodes: AstNode[]): boolean =>
       nodes.every((n) => {
         if (n.type === 'Text') return true;
-        if (n.type === 'ExpressionTag') return (n.expression as AstNode).type === 'Identifier' && shown.has(String((n.expression as AstNode).name));
-        if (n.type === 'IfBlock') return plain(((n.consequent as AstNode).nodes as AstNode[]) ?? []) && (!n.alternate || plain(((n.alternate as AstNode).nodes as AstNode[]) ?? []));
+        if (n.type === 'ExpressionTag')
+          return (n.expression as AstNode).type === 'Identifier' && shown.has(String((n.expression as AstNode).name));
+        if (n.type === 'IfBlock')
+          return (
+            plain(((n.consequent as AstNode).nodes as AstNode[]) ?? []) &&
+            (!n.alternate || plain(((n.alternate as AstNode).nodes as AstNode[]) ?? []))
+          );
         if (n.type === 'EachBlock' && (n.context as AstNode | null)?.type === 'Identifier' && !n.fallback) {
           shown.add(String((n.context as AstNode).name));
           return plain((n.body as AstNode).nodes as AstNode[]);
         }
         const attrs = (n.attributes as AstNode[] | undefined) ?? [];
-        return (n.type === 'RegularElement' && (n.name === 'bdo' || n.name === 'bdi') && attrs.every((a) => a.type === 'Attribute' && a.name === 'dir') && plain((n.fragment as AstNode).nodes as AstNode[])) || (n.type === 'RegularElement' && n.name === 'wbr' && !attrs.length);
+        return (
+          (n.type === 'RegularElement' &&
+            (n.name === 'bdo' || n.name === 'bdi') &&
+            attrs.every((a) => a.type === 'Attribute' && a.name === 'dir') &&
+            plain((n.fragment as AstNode).nodes as AstNode[])) ||
+          (n.type === 'RegularElement' && n.name === 'wbr' && !attrs.length)
+        );
       });
     return plain((snippet.body as AstNode).nodes as AstNode[]);
   };
   /** The words an element shows: a property, an item's field, or something else. */
   const words = (e: AstNode | undefined, into: Seen) => {
     const read =
-      e?.type === 'Identifier' ? { prop: String(e.name) } : e?.type === 'MemberExpression' && isId(e.object, 'item') && !e.computed ? { field: String((e.property as AstNode).name) } : { other: true };
+      e?.type === 'Identifier'
+        ? { prop: String(e.name) }
+        : e?.type === 'MemberExpression' && isId(e.object, 'item') && !e.computed
+          ? { field: String((e.property as AstNode).name) }
+          : { other: true };
     if (into.text !== undefined && !into.component) problems.push(`.${into.classes[0]} shows more than one value.`);
     into.text = read as Seen['text'];
   };
@@ -102,7 +123,8 @@ function markup(source: string): { root: Seen; problems: string[] } {
         if (n.alternate) read(((n.alternate as AstNode).nodes as AstNode[]) ?? [], into, depth, each);
       } else if (n.type === 'EachBlock') {
         // Each item as `item`, keyed by its ID: what the model's fields and item hooks read.
-        if (!isId(n.context, 'item') || !(n.expression as AstNode).name) problems.push(`{#each} at ${n.start} does not give each item of a property as \`item\`.`);
+        if (!isId(n.context, 'item') || !(n.expression as AstNode).name)
+          problems.push(`{#each} at ${n.start} does not give each item of a property as \`item\`.`);
         read((n.body as AstNode).nodes as AstNode[], into, depth, String((n.expression as AstNode).name ?? '?'));
       } else if (n.type === 'RenderTag') {
         const call = member(n.expression as AstNode)!;
@@ -110,7 +132,8 @@ function markup(source: string): { root: Seen; problems: string[] } {
         const snippet = (call.callee as AstNode).type === 'Identifier' ? snippets.get(name) : undefined;
         if (snippet) {
           // A snippet of the section's own given words to lay out shows them as its element's words.
-          if (!laysOut(snippet) || (call.arguments as AstNode[]).length !== 1) problems.push(`{@render ${name}()} at ${n.start} shows more than the words it is given.`);
+          if (!laysOut(snippet) || (call.arguments as AstNode[]).length !== 1)
+            problems.push(`{@render ${name}()} at ${n.start} shows more than the words it is given.`);
           words(((call.arguments as AstNode[]) ?? [])[0], into);
           continue;
         }
@@ -118,14 +141,30 @@ function markup(source: string): { root: Seen; problems: string[] } {
         into.slot = name.replace(/^slot_/, '');
       } else if (n.type === 'ExpressionTag') {
         words(n.expression as AstNode, into);
-      } else if (n.type === 'SnippetBlock' && depth === 0 && nodes === ast.fragment.nodes && snippets.get(String((n.expression as AstNode).name)) === n) {
+      } else if (
+        n.type === 'SnippetBlock' &&
+        depth === 0 &&
+        nodes === ast.fragment.nodes &&
+        snippets.get(String((n.expression as AstNode).name)) === n
+      ) {
         // Read where it is rendered.
-      } else if (n.type === 'ConstTag' || n.type === 'SnippetBlock' || n.type === 'HtmlTag' || n.type === 'KeyBlock' || n.type === 'AwaitBlock') {
+      } else if (
+        n.type === 'ConstTag' ||
+        n.type === 'SnippetBlock' ||
+        n.type === 'HtmlTag' ||
+        n.type === 'KeyBlock' ||
+        n.type === 'AwaitBlock'
+      ) {
         problems.push(`${n.type} at ${n.start} is not read.`);
       } else if (n.type === 'RegularElement' || n.type === 'SvelteElement' || n.type === 'Component') {
         const seen: Seen = { tag: String(n.name), classes: [], children: [] };
         if (n.type === 'SvelteElement') seen.tagProp = String(((n.tag as AstNode).name as string) ?? '?');
-        if ((n.attributes as AstNode[]).some((a) => a.type === 'ClassDirective' || a.type === 'StyleDirective' || (a.type === 'Attribute' && a.name === 'style'))) problems.push(`<${seen.tag}> at ${n.start} has a class or style directive.`);
+        if (
+          (n.attributes as AstNode[]).some(
+            (a) => a.type === 'ClassDirective' || a.type === 'StyleDirective' || (a.type === 'Attribute' && a.name === 'style')
+          )
+        )
+          problems.push(`<${seen.tag}> at ${n.start} has a class or style directive.`);
         const cls = attr(n, 'class');
         const parts = Array.isArray(cls?.value) ? (cls.value as AstNode[]) : [];
         for (const t of parts) if (t.type === 'Text') seen.classes.push(...String(t.data).split(/\s+/).filter(Boolean));
@@ -137,11 +176,26 @@ function markup(source: string): { root: Seen; problems: string[] } {
           // `so_o?.part`, the part's override class.
           else if (m.type === 'MemberExpression' && isId(m.object, 'so_o')) seen.part = String((m.property as AstNode).name);
           // `so_oi?.[item.id]?.part`, the part's item class.
-          else if (m.type === 'MemberExpression' && member(m.object as AstNode)?.type === 'MemberExpression' && isId((member(m.object as AstNode) as AstNode).object, 'so_oi')) seen.itemPart = String((m.property as AstNode).name);
+          else if (
+            m.type === 'MemberExpression' &&
+            member(m.object as AstNode)?.type === 'MemberExpression' &&
+            isId((member(m.object as AstNode) as AstNode).object, 'so_oi')
+          )
+            seen.itemPart = String((m.property as AstNode).name);
           // `so_px?.part && 'so-px'`, the parallax frame a placement turns on (#3504): it frames the picture and paints no text.
-          else if (item.type === 'LogicalExpression' && member(item.left as AstNode)?.type === 'MemberExpression' && isId((member(item.left as AstNode) as AstNode).object, 'so_px') && (item.right as AstNode).value === 'so-px') continue;
+          else if (
+            item.type === 'LogicalExpression' &&
+            member(item.left as AstNode)?.type === 'MemberExpression' &&
+            isId((member(item.left as AstNode) as AstNode).object, 'so_px') &&
+            (item.right as AstNode).value === 'so-px'
+          )
+            continue;
           // The root's options (`hero--tone-${variant_tone}`) and what the page gives it; nothing else.
-          else if (!(depth === 0 && (item.type === 'TemplateLiteral' || isId(item, 'className') || (m.type === 'MemberExpression' && isId(m.object, 'so_o'))))) problems.push(`<${seen.tag}> at ${n.start} has a class this does not read.`);
+          else if (!(
+            depth === 0 &&
+            (item.type === 'TemplateLiteral' || isId(item, 'className') || (m.type === 'MemberExpression' && isId(m.object, 'so_o')))
+          ))
+            problems.push(`<${seen.tag}> at ${n.start} has a class this does not read.`);
         }
         if (n.type === 'Component') {
           if (n.name === 'SoRichText') {
@@ -171,10 +225,12 @@ function markupProblems(d: ComponentDefinition, model: PaintNode, seen: Seen, pa
   const out: string[] = [];
   const at = `${path} > ${model.classes[0]}`;
   if (model.text?.tagProp) {
-    if (seen.tagProp !== model.text.tagProp) out.push(`${at}: its tag is ${seen.tagProp ?? seen.tag}, not the property ${model.text.tagProp}.`);
+    if (seen.tagProp !== model.text.tagProp)
+      out.push(`${at}: its tag is ${seen.tagProp ?? seen.tag}, not the property ${model.text.tagProp}.`);
   } else if (model.text?.itemHeading) {
     // The item's heading the script derives from headingLevel, exactly as shared/item-heading.ts reads it.
-    if (!seen.tagProp || !itemHeadingNames(parse(d.source ?? '', { modern: true }) as never, d.source ?? '').has(seen.tagProp)) out.push(`${at}: its tag is ${seen.tagProp ?? seen.tag}, not an item's heading.`);
+    if (!seen.tagProp || !itemHeadingNames(parse(d.source ?? '', { modern: true }) as never, d.source ?? '').has(seen.tagProp))
+      out.push(`${at}: its tag is ${seen.tagProp ?? seen.tag}, not an item's heading.`);
   } else if (seen.tag !== model.tag || seen.tagProp) out.push(`${at}: it is a <${seen.tagProp ?? seen.tag}>, not a <${model.tag}>.`);
   if (seen.classes.join(' ') !== model.classes.join(' ')) out.push(`${at}: its classes are "${seen.classes.join(' ')}".`);
   if (seen.part !== model.part) out.push(`${at}: its part hook is ${seen.part ?? 'none'}.`);
@@ -183,7 +239,13 @@ function markupProblems(d: ComponentDefinition, model: PaintNode, seen: Seen, pa
   if (seen.itemPart !== listed) out.push(`${at}: its item hook is ${seen.itemPart ?? 'none'}.`);
   if (seen.each !== model.each) out.push(`${at}: it repeats over ${seen.each ?? 'nothing'}.`);
   if (seen.slot !== model.slot) out.push(`${at}: it renders the slot ${seen.slot ?? 'none'}.`);
-  const words = model.text ? { ...(model.text.prop ? { prop: model.text.prop } : {}), ...(model.text.field ? { field: model.text.field } : {}), ...(model.text.rich ? { rich: true } : {}) } : undefined;
+  const words = model.text
+    ? {
+        ...(model.text.prop ? { prop: model.text.prop } : {}),
+        ...(model.text.field ? { field: model.text.field } : {}),
+        ...(model.text.rich ? { rich: true } : {})
+      }
+    : undefined;
   if (JSON.stringify(seen.text) !== JSON.stringify(words)) out.push(`${at}: it shows ${JSON.stringify(seen.text)}.`);
   // A slot's element renders only the slot, and a text's only its words.
   if ((model.slot || model.text) && seen.children.length) out.push(`${at}: it holds other elements too.`);
@@ -193,7 +255,9 @@ function markupProblems(d: ComponentDefinition, model: PaintNode, seen: Seen, pa
     else out.push(...markupProblems(d, child, matches[0], at));
   }
   // Every element that shows words or a slot is read.
-  for (const c of seen.children) if (holds(c) && !(model.children ?? []).some((m) => m.classes[0] === c.classes[0])) out.push(`${at}: .${c.classes[0] ?? c.tag} shows words or a slot the model leaves out.`);
+  for (const c of seen.children)
+    if (holds(c) && !(model.children ?? []).some((m) => m.classes[0] === c.classes[0]))
+      out.push(`${at}: .${c.classes[0] ?? c.tag} shows words or a slot the model leaves out.`);
   return out;
 }
 
@@ -248,7 +312,12 @@ function propsOf(decls: Array<{ prop: string; value: string }>): StyleProps {
     else if (prop === 'font-weight' && !(styled && value === `var(--so-text-${size}-weight)`)) out.fontWeight = value;
     else if (prop === 'position') out.position = value;
     else if (/^(inset|top|bottom|left|right)(-[a-z-]+)?$/.test(prop)) out.inset = value;
-    else if (/^(background-image|background-clip|transform|translate|rotate|scale|filter|backdrop-filter|mix-blend-mode|visibility|-webkit-text-fill-color|content-visibility|zoom)$/.test(prop)) out[prop] = value;
+    else if (
+      /^(background-image|background-clip|transform|translate|rotate|scale|filter|backdrop-filter|mix-blend-mode|visibility|-webkit-text-fill-color|content-visibility|zoom)$/.test(
+        prop
+      )
+    )
+      out[prop] = value;
     else if (prop === 'box-shadow' && /\binset\b/.test(value)) out.shadow = value;
     else if (prop === 'display' && /^(none|contents)$|var\(/.test(value)) out.display = value;
     // A reset or a shorthand that sets the colour or the size: no declaration says it, so the source never matches one.
@@ -260,20 +329,28 @@ function propsOf(decls: Array<{ prop: string; value: string }>): StyleProps {
 /** Declarations Foundation's model leaves out on purpose, by component, class and property, with their exact value: for Foundation's releases only. */
 const LEFT_OUT: Record<string, Record<string, string>> = {
   // A hairline ring at the panel's edge, inside its padding, not under its words.
-  'cta.banner': { 'cta__panel box-shadow': 'inset 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent), inset 0 1px 0 color-mix(in srgb, currentColor 8%, transparent)' }
+  'cta.banner': {
+    'cta__panel box-shadow':
+      'inset 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent), inset 0 1px 0 color-mix(in srgb, currentColor 8%, transparent)'
+  }
 };
 
 /** The elements rich text renders its words in (shared/richtext.ts, the runtime's SoRichText). */
 const RICH_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'strong', 'em', 'a'];
 
 /** The classes a compound selector requires of its element: those outside any brackets. */
-const requiredClasses = (compound: string) => [...compound.replace(/\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+const requiredClasses = (compound: string) =>
+  [...compound.replace(/\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\]/g, '').matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
 
 /**
  * The rules of a section's stylesheet that paint the modelled elements, keyed as the model keys them (by the options
  * a selector's `:where()` names and the screen size), each element's in the stylesheet's order.
  */
-function stylesheetRules(source: string, d: ComponentDefinition, leftOut?: Record<string, string>): { rules: Record<string, Record<string, StyleProps>>; problems: string[] } {
+function stylesheetRules(
+  source: string,
+  d: ComponentDefinition,
+  leftOut?: Record<string, string>
+): { rules: Record<string, Record<string, StyleProps>>; problems: string[] } {
   const ast = parse(source, { modern: true }) as unknown as { css: { children: AstNode[] } };
   const model = d.paint!;
   const axes = Object.keys(d.variantAxes ?? {});
@@ -303,7 +380,9 @@ function stylesheetRules(source: string, d: ComponentDefinition, leftOut?: Recor
     const prelude = source.slice((r.prelude as AstNode).start, (r.prelude as AstNode).end);
     const children = (r.block as AstNode).children as AstNode[];
     if (children.some((c) => c.type !== 'Declaration')) problems.push(`${prelude}: a rule nested in it is not read.`);
-    const decls = children.filter((c) => c.type === 'Declaration').map((c) => ({ prop: String(c.property).toLowerCase(), value: String(c.value).replace(/\s+/g, ' ').trim() }));
+    const decls = children
+      .filter((c) => c.type === 'Declaration')
+      .map((c) => ({ prop: String(c.property).toLowerCase(), value: String(c.value).replace(/\s+/g, ' ').trim() }));
     // A rule that paints, or that changes a site style under it.
     const paints = Object.keys(propsOf(decls)).length > 0 || decls.some((c) => /^--so-(color|text|font)/.test(c.prop));
     for (const selector of splitTop(prelude)) {
@@ -324,12 +403,14 @@ function stylesheetRules(source: string, d: ComponentDefinition, leftOut?: Recor
       // A rule by tag, or for every element, may paint a modelled one, which the model can't say.
       if (!required.length) {
         const tag = /^[a-z][\w-]*/i.exec(subject)?.[0].toLowerCase();
-        if ((tag === undefined || tags.has(tag)) && paints) problems.push(`${selector}: it paints elements by their tag, which the model can't say.`);
+        if ((tag === undefined || tags.has(tag)) && paints)
+          problems.push(`${selector}: it paints elements by their tag, which the model can't say.`);
         continue;
       }
       // One by a class a modelled element writes after its own: the model keys each element's rules by its own.
       const by = required.find((c) => secondary.has(c) && !around.has(c));
-      if (by && paints) problems.push(`${selector}: .${by} is not the own class of the element it paints, which the model keys its rules by.`);
+      if (by && paints)
+        problems.push(`${selector}: .${by} is not the own class of the element it paints, which the model keys its rules by.`);
       if (!named.some((c) => around.has(c))) continue;
       if (/^\.[\w-]+:where\(:empty\)$/.test(subject)) continue; // An empty element shows no text.
       // A class, then only conditions that add no strength.
@@ -355,7 +436,8 @@ function stylesheetRules(source: string, d: ComponentDefinition, leftOut?: Recor
       for (const cls of named) {
         if (cls === subjectClass) continue;
         if (isOption(cls)) conditions.push(cls.slice(block.length + 2));
-        else if (!around.get(subjectClass)!.above.includes(cls)) problems.push(`${selector}: .${cls} is neither an option nor an element around .${subjectClass}.`);
+        else if (!around.get(subjectClass)!.above.includes(cls))
+          problems.push(`${selector}: .${cls} is neither an option nor an element around .${subjectClass}.`);
       }
       // Each child combinator, in a condition too, joins an element to its own parent, or the root's options to the
       // root's child. A condition of its own is read as its elements in order; one on an element, as that element.
@@ -371,19 +453,24 @@ function stylesheetRules(source: string, d: ComponentDefinition, leftOut?: Recor
         const right = [...chain[i + 1].matchAll(/\.([\w-]+)/g)].map((m) => m[1]).find((c) => around.has(c));
         if (right === undefined) continue;
         const parent = around.get(right)!.parent;
-        if (!parent.some((c) => left.includes(c)) && !(parent[0] === block && left.length && left.every(isOption))) problems.push(`${selector}: what it names before ">" is not .${right}'s parent.`);
+        if (!parent.some((c) => left.includes(c)) && !(parent[0] === block && left.length && left.every(isOption)))
+          problems.push(`${selector}: what it names before ">" is not .${right}'s parent.`);
       }
       // A condition on the element itself names only classes of its own or options, never other elements.
-      for (const m of plain.matchAll(/(?<![\s>]|^):where\(((?:[^()]|\([^()]*\))*)\)/g)) if (/[\s>]/.test(m[1].trim())) problems.push(`${selector}: :where(${m[1]}) on an element names others, which is not read.`);
+      for (const m of plain.matchAll(/(?<![\s>]|^):where\(((?:[^()]|\([^()]*\))*)\)/g))
+        if (/[\s>]/.test(m[1].trim())) problems.push(`${selector}: :where(${m[1]}) on an element names others, which is not read.`);
       // Every condition is in a :where(), so the rule is as strong as the element's own class.
-      if ((plain.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '').match(/[.#[]|:(?!where)/g) ?? []).length !== 1) problems.push(`${selector}: stronger than the element's own class.`);
+      if ((plain.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '').match(/[.#[]|:(?!where)/g) ?? []).length !== 1)
+        problems.push(`${selector}: stronger than the element's own class.`);
       // Each condition is classes the model keys by, all of them: not a state, a choice of several or anything else.
       for (const m of plain.matchAll(/:where\(((?:[^()]|\([^()]*\))*)\)/g))
-        if (!/^\.[\w-]+(?:\.[\w-]+)*(?:\s*>?\s*\.[\w-]+(?:\.[\w-]+)*)*$/.test(m[1].trim())) problems.push(`${selector}: :where(${m[1]}) is a condition the model can't say.`);
+        if (!/^\.[\w-]+(?:\.[\w-]+)*(?:\s*>?\s*\.[\w-]+(?:\.[\w-]+)*)*$/.test(m[1].trim()))
+          problems.push(`${selector}: :where(${m[1]}) is a condition the model can't say.`);
       const key = `${conditions.length ? conditions.sort().join('+') : 'base'}${size ?? ''}`;
       const into = (rules[subjectClass] ??= {});
       // A rule under conditions seen before, after another: the stylesheet's order is not the model's.
-      if (Object.hasOwn(into, key) && last.get(subjectClass) !== key) problems.push(`${selector}: it comes after another rule with the same conditions as an earlier one.`);
+      if (Object.hasOwn(into, key) && last.get(subjectClass) !== key)
+        problems.push(`${selector}: it comes after another rule with the same conditions as an earlier one.`);
       into[key] = { ...into[key], ...props };
       last.set(subjectClass, key);
     }
@@ -411,12 +498,17 @@ const pack = (id: string) => {
   if (!theme) throw new Error(`${id} is not registered.`);
   return theme;
 };
-const leftOutOf = (id: string, componentId: string) => (PACKS.includes(id) && Object.hasOwn(LEFT_OUT, componentId) ? LEFT_OUT[componentId] : undefined);
+const leftOutOf = (id: string, componentId: string) =>
+  PACKS.includes(id) && Object.hasOwn(LEFT_OUT, componentId) ? LEFT_OUT[componentId] : undefined;
 /** A declaration as JSON, its rules in their order: which of two rules that both apply wins depends on it. */
 const ordered = (n: unknown) => JSON.stringify(n);
 
 describe('how a bundled theme’s sections paint their text, held to each release’s source (#2200, #3809)', () => {
-  const cases = BUNDLED.flatMap((id) => pack(id).components.filter((c) => c.paint).map((c) => ({ pack: id, componentId: c.componentId })));
+  const cases = BUNDLED.flatMap((id) =>
+    pack(id)
+      .components.filter((c) => c.paint)
+      .map((c) => ({ pack: id, componentId: c.componentId }))
+  );
 
   it.each(PACKS)('%s declares exactly how the Builder listed Foundation’s sections paint, before they declared it', (id) => {
     expect(BUNDLED).toEqual(expect.arrayContaining(PACKS));
@@ -424,7 +516,8 @@ describe('how a bundled theme’s sections paint their text, held to each releas
     expect(declared.map((c) => c.componentId).sort()).toEqual(Object.keys(FOUNDATION_PAINT).sort());
     // A refresh that changes a declared section's markup changes its declaration, held to the source above: its entry
     // in the fixture follows it, so the diff shows what the contrast check now reads.
-    const follow = (componentId: string) => `${componentId}: the release declares otherwise than tests/unit/fixtures/foundation-paint.ts; once its source checks pass, update the fixture to match.`;
+    const follow = (componentId: string) =>
+      `${componentId}: the release declares otherwise than tests/unit/fixtures/foundation-paint.ts; once its source checks pass, update the fixture to match.`;
     for (const d of declared) {
       expect(d.paint, follow(d.componentId)).toEqual(FOUNDATION_PAINT[d.componentId]);
       expect(ordered(d.paint), follow(d.componentId)).toBe(ordered(FOUNDATION_PAINT[d.componentId]));
@@ -454,17 +547,29 @@ describe('how a bundled theme’s sections paint their text, held to each releas
     expect(problems).toEqual([]);
     const modelled: Record<string, Record<string, StyleProps>> = {};
     const walk = (n: PaintNode) => {
-      if (n.rules && Object.keys(n.rules).length) modelled[n.classes[0]] = Object.fromEntries(Object.entries(n.rules).map(([k, v]) => [k.split('@')[0].split('+').sort().join('+') + (k.includes('@') ? `@${k.split('@')[1]}` : ''), v]));
+      if (n.rules && Object.keys(n.rules).length)
+        modelled[n.classes[0]] = Object.fromEntries(
+          Object.entries(n.rules).map(([k, v]) => [
+            k.split('@')[0].split('+').sort().join('+') + (k.includes('@') ? `@${k.split('@')[1]}` : ''),
+            v
+          ])
+        );
       n.children?.forEach(walk);
     };
     walk(model);
     // In the stylesheet's order, which decides which of two rules that both apply wins.
-    const inOrder = (r: Record<string, Record<string, StyleProps>>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Object.entries(v)]));
+    const inOrder = (r: Record<string, Record<string, StyleProps>>) =>
+      Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Object.entries(v)]));
     expect(inOrder(modelled)).toEqual(inOrder(rules));
     // Each option a rule names is one the section offers.
     for (const r of Object.values(modelled))
       for (const key of Object.keys(r))
-        for (const c of key.split('@')[0].split('+')) if (c !== 'base') expect(axes.some((a) => c.startsWith(`${a}-`) && Object.hasOwn(d.variantAxes![a].options, c.slice(a.length + 1))), `${componentId} ${c}`).toBe(true);
+        for (const c of key.split('@')[0].split('+'))
+          if (c !== 'base')
+            expect(
+              axes.some((a) => c.startsWith(`${a}-`) && Object.hasOwn(d.variantAxes![a].options, c.slice(a.length + 1))),
+              `${componentId} ${c}`
+            ).toBe(true);
   });
 
   it('finds a release that paints otherwise than its declaration', () => {
@@ -473,7 +578,12 @@ describe('how a bundled theme’s sections paint their text, held to each releas
     const problemsOf = (source: string) => {
       const { root, problems } = markup(source);
       const css = stylesheetRules(source, d);
-      return [...problems, ...markupProblems(d, model, root, 'hero.split'), ...css.problems, ...(JSON.stringify(css.rules) === JSON.stringify(stylesheetRules(d.source!, d).rules) ? [] : ['rules differ'])];
+      return [
+        ...problems,
+        ...markupProblems(d, model, root, 'hero.split'),
+        ...css.problems,
+        ...(JSON.stringify(css.rules) === JSON.stringify(stylesheetRules(d.source!, d).rules) ? [] : ['rules differ'])
+      ];
     };
     const edit = (from: string, to: string) => {
       expect(d.source!.includes(from), from).toBe(true);
@@ -502,7 +612,7 @@ describe('how a bundled theme’s sections paint their text, held to each releas
       ['font-weight: var(--so-text-lead-weight);', ''],
       // Markup: a second value, a wrapper around the heading, a class directive, an item named otherwise.
       ['{heading}</svelte:element>', '{heading}{lead}</svelte:element>'],
-      ["<div class=\"hero__content\">", "<div class=\"hero__content\"><div class=\"hero__wrap\"><p class=\"hero__extra\">{heading}</p></div>"],
+      ['<div class="hero__content">', '<div class="hero__content"><div class="hero__wrap"><p class="hero__extra">{heading}</p></div>'],
       ["class={['hero__lead', so_o?.lead]}", "class={['hero__lead', so_o?.lead]} class:washed={true}"]
     ])
       expect(edit(from, to), to).not.toEqual([]);
@@ -523,12 +633,24 @@ describe('how a bundled theme’s sections paint their text, held to each releas
     // Rules that paint nothing are not held to how they are written; a site style changed in a state is.
     expect(stylesheetRules(d.source!.replace(style, '.hero__lead:where(:not(.compact)) { margin: 0; }\n</style>'), d).problems).toEqual([]);
     expect(stylesheetRules(d.source!.replace(style, '.hero:hover { --so-color-text: #fff; }\n</style>'), d).problems).not.toEqual([]);
-    expect(stylesheetRules(d.source!.replace(style, '.hero__lead:where(.hero--tone-inverse > .hero__content .hero__lead) { color: #fff; }\n</style>'), d).problems.join(' ')).toMatch(/names others/);
+    expect(
+      stylesheetRules(
+        d.source!.replace(style, '.hero__lead:where(.hero--tone-inverse > .hero__content .hero__lead) { color: #fff; }\n</style>'),
+        d
+      ).problems.join(' ')
+    ).toMatch(/names others/);
     // The size that wins is the last one written.
-    expect(stylesheetRules(d.source!.replace('font-weight: var(--so-text-lead-weight);', 'font-weight: var(--so-text-lead-weight);\n\t\tfont-size: 16px;'), d).rules).not.toEqual(stylesheetRules(d.source!, d).rules);
+    expect(
+      stylesheetRules(
+        d.source!.replace('font-weight: var(--so-text-lead-weight);', 'font-weight: var(--so-text-lead-weight);\n\t\tfont-size: 16px;'),
+        d
+      ).rules
+    ).not.toEqual(stylesheetRules(d.source!, d).rules);
     // Rich text's own elements are painted by tag too.
     const text = def('foundation', 'content.text');
-    expect(stylesheetRules(text.source!.replace(style, '.text__body :global(a) { color: #fff; }\n</style>'), text).problems.join(' ')).toMatch(/by their tag/);
+    expect(
+      stylesheetRules(text.source!.replace(style, '.text__body :global(a) { color: #fff; }\n</style>'), text).problems.join(' ')
+    ).toMatch(/by their tag/);
   });
 
   it('reads a snippet of the section’s own where it is rendered, only while it lays out the words it is given (#3184)', () => {
@@ -564,12 +686,21 @@ describe('how a bundled theme’s sections paint their text, held to each releas
   it('applies a section’s rules for the options chosen, a later rule winning where both apply', () => {
     const hero = FOUNDATION_PAINT['hero.split'];
     const tone = (t: string) => (axis: string) => (axis === 'tone' ? t : 'default');
-    expect(paintStyles(hero.rules, tone('default'))).toEqual({ base: { background: { token: 'color.background' }, color: { token: 'color.text' } } });
+    expect(paintStyles(hero.rules, tone('default'))).toEqual({
+      base: { background: { token: 'color.background' }, color: { token: 'color.text' } }
+    });
     // A later rule changes only what it sets.
-    expect(paintStyles(hero.rules, tone('muted'))).toEqual({ base: { background: { token: 'color.surface-alt' }, color: { token: 'color.text' } } });
-    expect(paintStyles(hero.rules, tone('inverse'))).toEqual({ base: { background: { token: 'color.inverse' }, color: { token: 'color.on-inverse' } } });
+    expect(paintStyles(hero.rules, tone('muted'))).toEqual({
+      base: { background: { token: 'color.surface-alt' }, color: { token: 'color.text' } }
+    });
+    expect(paintStyles(hero.rules, tone('inverse'))).toEqual({
+      base: { background: { token: 'color.inverse' }, color: { token: 'color.on-inverse' } }
+    });
     const both = { 'layout-wide+tone-dark@tablet': { opacity: 0.5 } };
-    expect(paintStyles(both, (a) => ({ layout: 'wide', tone: 'dark' })[a] ?? '')).toEqual({ tablet: { opacity: 0.5 }, desktop: { opacity: 0.5 } });
+    expect(paintStyles(both, (a) => ({ layout: 'wide', tone: 'dark' })[a] ?? '')).toEqual({
+      tablet: { opacity: 0.5 },
+      desktop: { opacity: 0.5 }
+    });
     // Every condition is needed, the first as much as the last.
     expect(paintStyles(both, (a) => ({ layout: 'wide' })[a] ?? '')).toEqual({});
     expect(paintStyles(both, (a) => ({ tone: 'dark' })[a] ?? '')).toEqual({});
@@ -579,13 +710,30 @@ describe('how a bundled theme’s sections paint their text, held to each releas
   it('lets a later rule for every size win over an earlier one for a screen size, as the stylesheet’s order does', () => {
     // `.x { color }` inside a tablet query, then `:where(.x--tone-dark) .x { color }`: on a tablet in the dark tone, the later rule wins.
     const later = { 'base@tablet': { color: '#111111' }, 'tone-dark': { color: '#eeeeee' } };
-    expect(paintStyles(later, (a) => (a === 'tone' ? 'dark' : ''))).toEqual({ base: { color: '#eeeeee' }, tablet: { color: '#eeeeee' }, desktop: { color: '#eeeeee' } });
+    expect(paintStyles(later, (a) => (a === 'tone' ? 'dark' : ''))).toEqual({
+      base: { color: '#eeeeee' },
+      tablet: { color: '#eeeeee' },
+      desktop: { color: '#eeeeee' }
+    });
     expect(paintStyles(later, () => '')).toEqual({ tablet: { color: '#111111' }, desktop: { color: '#111111' } });
     // A tablet rule after a desktop one wins on desktops too; a desktop rule after a tablet one only there.
-    expect(paintStyles({ 'base@desktop': { opacity: 0.5 }, 'base@tablet': { opacity: 0.7 } }, () => '')).toEqual({ desktop: { opacity: 0.7 }, tablet: { opacity: 0.7 } });
-    expect(paintStyles({ 'base@tablet': { opacity: 0.7 }, 'base@desktop': { opacity: 0.5 } }, () => '')).toEqual({ tablet: { opacity: 0.7 }, desktop: { opacity: 0.5 } });
-    expect(paintRuleKey('layout-sticky-split+tone-dark@phone')).toEqual({ options: [['layout', 'sticky-split'], ['tone', 'dark']], sizes: ['phone'] });
-    for (const key of ['base@tablet@junk', 'tone', 'tone-', '-dark', '@tablet', 'tone-dark+', 'base@wide']) expect(paintRuleKey(key), key).toBeNull();
+    expect(paintStyles({ 'base@desktop': { opacity: 0.5 }, 'base@tablet': { opacity: 0.7 } }, () => '')).toEqual({
+      desktop: { opacity: 0.7 },
+      tablet: { opacity: 0.7 }
+    });
+    expect(paintStyles({ 'base@tablet': { opacity: 0.7 }, 'base@desktop': { opacity: 0.5 } }, () => '')).toEqual({
+      tablet: { opacity: 0.7 },
+      desktop: { opacity: 0.5 }
+    });
+    expect(paintRuleKey('layout-sticky-split+tone-dark@phone')).toEqual({
+      options: [
+        ['layout', 'sticky-split'],
+        ['tone', 'dark']
+      ],
+      sizes: ['phone']
+    });
+    for (const key of ['base@tablet@junk', 'tone', 'tone-', '-dark', '@tablet', 'tone-dark+', 'base@wide'])
+      expect(paintRuleKey(key), key).toBeNull();
   });
 });
 
@@ -598,12 +746,15 @@ describe('a paint declaration the pack loader can read (#3809)', () => {
     return paintProblems(d).join(' ');
   };
   /** The element of a declaration with `cls`, wherever it sits. */
-  const find = (p: PaintNode, cls: string): PaintNode | undefined => (p.classes[0] === cls ? p : p.children?.reduce<PaintNode | undefined>((hit, c) => hit ?? find(c, cls), undefined));
+  const find = (p: PaintNode, cls: string): PaintNode | undefined =>
+    p.classes[0] === cls ? p : p.children?.reduce<PaintNode | undefined>((hit, c) => hit ?? find(c, cls), undefined);
   const heading = (p: PaintNode) => find(p, 'hero__heading')!;
 
   it('reads every bundled declaration, and refuses one on a managed design', () => {
     for (const id of BUNDLED) for (const d of pack(id).components) expect(paintProblems(d), `${id} ${d.componentId}`).toEqual([]);
-    expect(paintProblems({ ...hero(), kind: 'managed' })).toEqual(['only a code component declares paint; a managed design is read from its own tree.']);
+    expect(paintProblems({ ...hero(), kind: 'managed' })).toEqual([
+      'only a code component declares paint; a managed design is read from its own tree.'
+    ]);
   });
 
   it.each<[string, (p: PaintNode & Record<string, unknown>, d: ComponentDefinition) => void, RegExp]>([
@@ -611,17 +762,33 @@ describe('a paint declaration the pack loader can read (#3809)', () => {
     ['no classes', (p) => (p.classes = []), /the root has no list of class names/],
     ['a class that is no class name', (p) => (p.classes = ['hero', 'a b']), /the root has no list of class names/],
     ['no tag', (p) => (p.tag = '<b>'), /the root has no tag/],
-    ['a rule for an option the section lacks', (p) => (p.rules!['tone-nope'] = { opacity: 0.5 }), /a rule for “tone-nope”, which is not one of the component’s options/],
+    [
+      'a rule for an option the section lacks',
+      (p) => (p.rules!['tone-nope'] = { opacity: 0.5 }),
+      /a rule for “tone-nope”, which is not one of the component’s options/
+    ],
     ['a rule key it can’t read', (p) => (p.rules!['base@wide'] = { opacity: 0.5 }), /a rule keyed “base@wide”/],
     ['a style property the Inspector lacks', (p) => (p.rules!.base = { colour: 'red' } as never), /sets colour: Unknown style property/],
     ['a colour the Inspector can’t read', (p) => (p.rules!.base = { color: { token: 'space.md' } }), /sets color: /],
-    ['a part the section lacks', (p) => (heading(p).part = 'nope'), /carries the part hook “nope”, which is not one of the component’s parts/],
-    ['words of a property the section lacks', (p) => (heading(p).text = { prop: 'nope' }), /shows “nope”, which is not one of the component’s properties/],
+    [
+      'a part the section lacks',
+      (p) => (heading(p).part = 'nope'),
+      /carries the part hook “nope”, which is not one of the component’s parts/
+    ],
+    [
+      'words of a property the section lacks',
+      (p) => (heading(p).text = { prop: 'nope' }),
+      /shows “nope”, which is not one of the component’s properties/
+    ],
     ['words of a field outside a repeat', (p) => (heading(p).text = { field: 'title' }), /shows a field of an item outside a repeat/],
     ['words of no property', (p) => (heading(p).text = {}), /shows neither one property nor one field/],
     ['a tag from a property the section lacks', (p) => (heading(p).text = { prop: 'heading', tagProp: 'nope' }), /tag comes from “nope”/],
     ['a slot the section lacks', (p) => (p.children![0].slot = 'nope'), /renders “nope”, which is not one of the component’s slots/],
-    ['words and elements', (p) => (heading(p).children = [{ tag: 'span', classes: ['x'] }]), /shows words or a slot, so holds no other elements/],
+    [
+      'words and elements',
+      (p) => (heading(p).children = [{ tag: 'span', classes: ['x'] }]),
+      /shows words or a slot, so holds no other elements/
+    ],
     ['a repeat over no list', (p) => (p.children![0].each = 'heading'), /repeats over “heading”, which is not a list property/],
     ['a repeat at the root', (p) => (p.each = 'heading'), /the root can’t repeat over a list/],
     // Words the check would not read: a number, plain words read as rich text, or a tag no text takes.
@@ -633,15 +800,31 @@ describe('a paint declaration the pack loader can read (#3809)', () => {
       },
       /shows a number property, which is not plain words/
     ],
-    ['rich words of plain text', (p) => (heading(p).text = { prop: 'heading', rich: true }), /shows a string property, which is not rich text/],
+    [
+      'rich words of plain text',
+      (p) => (heading(p).text = { prop: 'heading', rich: true }),
+      /shows a string property, which is not rich text/
+    ],
     ['words in a tag no text takes', (p) => (heading(p).tag = 'label'), /shows words in a <label>, which is not a text’s tag/],
-    ['a tag from a property of no text tags', (p) => (heading(p).text = { prop: 'heading', tagProp: 'heading' }), /tag comes from “heading”, which is not a choice of text tags/],
+    [
+      'a tag from a property of no text tags',
+      (p) => (heading(p).text = { prop: 'heading', tagProp: 'heading' }),
+      /tag comes from “heading”, which is not a choice of text tags/
+    ],
     // Values of no shape, named without being asked to describe themselves.
     ['a part that is no name', (p) => (heading(p).part = { toString: 5 } as never), /carries the part hook “an object”/],
     ['a style value of no shape', (p) => (p.rules!.base = { opacity: null } as never), /sets opacity: not a style value/],
     // A text style and a size or weight of the element's own: which shows depends on where each is set.
-    ['a text style beside a weight', (p) => (heading(p).rules = { base: { textStyle: 'text.h1' }, 'base@tablet': { fontWeight: '700' } }), /sets a text style and a size or weight of its own/],
-    ['a size beside a text style', (p) => (heading(p).rules = { base: { fontSize: '24px', textStyle: 'text.h1' } }), /sets a text style and a size or weight of its own/]
+    [
+      'a text style beside a weight',
+      (p) => (heading(p).rules = { base: { textStyle: 'text.h1' }, 'base@tablet': { fontWeight: '700' } }),
+      /sets a text style and a size or weight of its own/
+    ],
+    [
+      'a size beside a text style',
+      (p) => (heading(p).rules = { base: { fontSize: '24px', textStyle: 'text.h1' } }),
+      /sets a text style and a size or weight of its own/
+    ]
   ])('refuses %s', (_, change, reason) => {
     expect(problemsOf(change)).toMatch(reason);
   });
@@ -651,16 +834,28 @@ describe('a paint declaration the pack loader can read (#3809)', () => {
   });
 
   it('refuses a list’s part outside its list, a repeat in a repeat and a field its items lack', () => {
-    expect(problemsOf((p) => (find(p, 'features__grid')!.part = 'card'), grid())).toMatch(/carries the part “card”, repeated for each item of “items”, outside that list/);
+    expect(problemsOf((p) => (find(p, 'features__grid')!.part = 'card'), grid())).toMatch(
+      /carries the part “card”, repeated for each item of “items”, outside that list/
+    );
     expect(problemsOf((p) => (find(p, 'features__title')!.each = 'items'), grid())).toMatch(/repeats inside another repeat/);
-    expect(problemsOf((p) => (find(p, 'features__text')!.text = { field: 'nope' }), grid())).toMatch(/shows “nope”, which is not a field of “items” items/);
+    expect(problemsOf((p) => (find(p, 'features__text')!.text = { field: 'nope' }), grid())).toMatch(
+      /shows “nope”, which is not a field of “items” items/
+    );
   });
 
   it('refuses a tree too deep or too large to read, without walking all of it', () => {
     let deep: PaintNode = { tag: 'span', classes: ['leaf'] };
     for (let i = 0; i < 5000; i++) deep = { tag: 'div', classes: [`d${i}`], children: [deep] };
     expect(paintProblems({ ...hero(), paint: deep })).toEqual(['paint nests elements more than 24 deep.']);
-    const wide: PaintNode = { tag: 'div', classes: ['w'], children: Array.from({ length: 20 }, (_, i) => ({ tag: 'div', classes: [`r${i}`], children: Array.from({ length: 30 }, (_, j) => ({ tag: 'span', classes: [`c${i}-${j}`] })) })) };
+    const wide: PaintNode = {
+      tag: 'div',
+      classes: ['w'],
+      children: Array.from({ length: 20 }, (_, i) => ({
+        tag: 'div',
+        classes: [`r${i}`],
+        children: Array.from({ length: 30 }, (_, j) => ({ tag: 'span', classes: [`c${i}-${j}`] }))
+      }))
+    };
     expect(paintProblems({ ...hero(), paint: wide })).toEqual(['paint describes more than 400 elements.']);
   });
 });
@@ -697,7 +892,8 @@ function classesOf(n: AstNode): { always: string[]; maybe: string[]; unknown: bo
   const entry = (e: AstNode | null): void => {
     if (!e || isHook(e)) return;
     if (e.type === 'Literal' && typeof e.value === 'string') maybe.push(...words(e.value));
-    else if (e.type === 'TemplateLiteral' && !(e.expressions as AstNode[]).length) maybe.push(...words(String(((e.quasis as AstNode[])[0]?.value as { cooked?: string })?.cooked ?? '')));
+    else if (e.type === 'TemplateLiteral' && !(e.expressions as AstNode[]).length)
+      maybe.push(...words(String(((e.quasis as AstNode[])[0]?.value as { cooked?: string })?.cooked ?? '')));
     else if (e.type === 'ConditionalExpression') [e.consequent, e.alternate].forEach((x) => entry(x as AstNode));
     else if (e.type === 'LogicalExpression' && e.operator === '&&') entry(e.right as AstNode);
     else if (e.type === 'ArrayExpression') (e.elements as Array<AstNode | null>).forEach(entry);
@@ -718,12 +914,14 @@ function classesOf(n: AstNode): { always: string[]; maybe: string[]; unknown: bo
       if (t.type === 'Text') {
         // Words joined to a value beside them (`frame{wide ? '--wide' : ''}`) are a fragment of a class, not one.
         const data = String(t.data);
-        if ((parts[i - 1]?.type === 'ExpressionTag' && /^\S/.test(data)) || (parts[i + 1]?.type === 'ExpressionTag' && /\S$/.test(data))) unknown = true;
+        if ((parts[i - 1]?.type === 'ExpressionTag' && /^\S/.test(data)) || (parts[i + 1]?.type === 'ExpressionTag' && /\S$/.test(data)))
+          unknown = true;
         always.push(...words(data));
       }
       const e = t.type === 'ExpressionTag' ? (t.expression as AstNode) : undefined;
       if (e?.type === 'Literal' && typeof e.value === 'string') always.push(...words(e.value));
-      for (const item of e?.type === 'ArrayExpression' ? (e.elements as Array<AstNode | null>) : []) if (item?.type === 'Literal' && typeof item.value === 'string') always.push(...words(item.value));
+      for (const item of e?.type === 'ArrayExpression' ? (e.elements as Array<AstNode | null>) : [])
+        if (item?.type === 'Literal' && typeof item.value === 'string') always.push(...words(item.value));
       if (e) entry(e);
     });
   }
@@ -738,12 +936,18 @@ function pictureFrames(source: string, part: string): { frames: Frame[]; problem
   /** How many of the part's hooks a node's class list carries. */
   const hooks = (n: AstNode) => {
     const cls = (n.attributes as AstNode[]).find((a) => a.type === 'Attribute' && a.name === 'class');
-    const v = Array.isArray(cls?.value) && (cls.value as AstNode[]).length === 1 ? (cls.value as AstNode[])[0] : (cls?.value as AstNode | undefined);
+    const v =
+      Array.isArray(cls?.value) && (cls.value as AstNode[]).length === 1
+        ? (cls.value as AstNode[])[0]
+        : (cls?.value as AstNode | undefined);
     const e = v?.type === 'ExpressionTag' ? (v.expression as AstNode) : undefined;
     return (e?.type === 'ArrayExpression' ? (e.elements as Array<AstNode | null>) : []).filter((item) => isHook(item, part)).length;
   };
   /** Styles of an element's own, inline or spread onto it, which no stylesheet rule shows. */
-  const styled = (n: AstNode) => (n.attributes as AstNode[]).some((a) => a.type === 'StyleDirective' || a.type === 'SpreadAttribute' || (a.type === 'Attribute' && a.name === 'style'));
+  const styled = (n: AstNode) =>
+    (n.attributes as AstNode[]).some(
+      (a) => a.type === 'StyleDirective' || a.type === 'SpreadAttribute' || (a.type === 'Attribute' && a.name === 'style')
+    );
   let read = 0;
   const visit = (nodes: AstNode[] | undefined, parent: AstNode | undefined): void => {
     for (const n of nodes ?? []) {
@@ -752,16 +956,19 @@ function pictureFrames(source: string, part: string): { frames: Frame[]; problem
         read += carried;
         if (n.type === 'Component' && carried) {
           if (n.name !== 'SoImage') problems.push(`<${String(n.name)}> at ${n.start} carries the part ${part}, and is no SoImage.`);
-          else if (parent?.type !== 'RegularElement' && parent?.type !== 'SvelteElement') problems.push(`the ${part} picture at ${n.start} sits in no element of the section's own.`);
+          else if (parent?.type !== 'RegularElement' && parent?.type !== 'SvelteElement')
+            problems.push(`the ${part} picture at ${n.start} sits in no element of the section's own.`);
           else {
-            if (styled(parent) || styled(n)) problems.push(`the ${part} picture at ${n.start}, or its frame, is given styles or attributes this doesn't read.`);
+            if (styled(parent) || styled(n))
+              problems.push(`the ${part} picture at ${n.start}, or its frame, is given styles or attributes this doesn't read.`);
             const frame = classesOf(parent);
             if (frame.unknown) problems.push(`the ${part} picture's frame at ${parent.start} is given classes this can't read.`);
             const picture = classesOf(n);
             if (picture.unknown) problems.push(`the ${part} picture at ${n.start} is given classes this can't read.`);
             frames.push({ always: frame.always, maybe: frame.maybe, picture: [...picture.maybe, ...PICTURE_CLASSES] });
           }
-        } else if (n.type !== 'Component' && carried) problems.push(`<${String(n.name)}> at ${n.start} carries the part ${part}, and is no SoImage.`);
+        } else if (n.type !== 'Component' && carried)
+          problems.push(`<${String(n.name)}> at ${n.start} carries the part ${part}, and is no SoImage.`);
         visit((n.fragment as AstNode).nodes as AstNode[], n);
       } else if (n.type === 'IfBlock') {
         visit((n.consequent as AstNode).nodes as AstNode[], parent);
@@ -772,7 +979,8 @@ function pictureFrames(source: string, part: string): { frames: Frame[]; problem
       } else if (n.type === 'KeyBlock') visit((n.fragment as AstNode).nodes as AstNode[], parent);
       // A snippet is rendered elsewhere, and an awaited block when it settles: what is around them is not read here.
       else if (n.type === 'SnippetBlock') visit((n.body as AstNode).nodes as AstNode[], undefined);
-      else if (n.type === 'AwaitBlock') for (const k of ['pending', 'then', 'catch']) if (n[k]) visit((n[k] as AstNode).nodes as AstNode[], undefined);
+      else if (n.type === 'AwaitBlock')
+        for (const k of ['pending', 'then', 'catch']) if (n[k]) visit((n[k] as AstNode).nodes as AstNode[], undefined);
     }
   };
   visit(ast.fragment.nodes, undefined);
@@ -790,12 +998,21 @@ function pictureFrames(source: string, part: string): { frames: Frame[]; problem
     if (n.type === 'Identifier' && (n.name === 'so_o' || n.name === 'so_oi')) {
       const value = parent?.value as AstNode | undefined;
       // In the props' destructuring, each hook keeps its own name.
-      const bound = parent?.type === 'Property' && grand?.type === 'ObjectPattern' && (isId(value, String(n.name)) || (value?.type === 'AssignmentPattern' && isId(value.left, String(n.name))));
+      const bound =
+        parent?.type === 'Property' &&
+        grand?.type === 'ObjectPattern' &&
+        (isId(value, String(n.name)) || (value?.type === 'AssignmentPattern' && isId(value.left, String(n.name))));
       const defaulted = parent?.type === 'AssignmentPattern' && parent.left === n && grand?.type === 'Property';
       // A type's or an object's key of that name is no use of the hook.
-      const named = (String(parent?.type ?? '').startsWith('TS') && parent?.expression !== n) || (parent?.type === 'Property' && grand?.type !== 'ObjectPattern' && parent.key === n && !parent.computed && !parent.shorthand);
-      const used = parent?.type === 'MemberExpression' && parent.object === n && (n.name === 'so_o' ? !parent.computed : grand?.type === 'MemberExpression' && grand.object === parent && !grand.computed);
-      if (!bound && !defaulted && !named && !used) problems.push(`${String(n.name)} at ${n.start} is used otherwise than as a part's class.`);
+      const named =
+        (String(parent?.type ?? '').startsWith('TS') && parent?.expression !== n) ||
+        (parent?.type === 'Property' && grand?.type !== 'ObjectPattern' && parent.key === n && !parent.computed && !parent.shorthand);
+      const used =
+        parent?.type === 'MemberExpression' &&
+        parent.object === n &&
+        (n.name === 'so_o' ? !parent.computed : grand?.type === 'MemberExpression' && grand.object === parent && !grand.computed);
+      if (!bound && !defaulted && !named && !used)
+        problems.push(`${String(n.name)} at ${n.start} is used otherwise than as a part's class.`);
     }
     if (n.type === 'MemberExpression' && isHook(n, part)) all++;
     for (const [k, x] of Object.entries(n)) if (k !== 'metadata') scan(x, n, parent);
@@ -824,7 +1041,14 @@ function frameProblems(source: string, frame: Frame): string[] {
     if (children.some((c) => c.type !== 'Declaration')) problems.push(`${prelude}: a rule nested in it is not read.`);
     const decls = children
       .filter((c) => c.type === 'Declaration')
-      .map((c) => ({ prop: String(c.property).toLowerCase(), value: String(c.value).replace(/\s+/g, ' ').replace(/\s*!important$/i, '').trim().toLowerCase() }));
+      .map((c) => ({
+        prop: String(c.property).toLowerCase(),
+        value: String(c.value)
+          .replace(/\s+/g, ' ')
+          .replace(/\s*!important$/i, '')
+          .trim()
+          .toLowerCase()
+      }));
     for (const selector of splitTop(prelude)) {
       const plain = selector.replace(/:global\(([^()]*)\)/g, '$1').trim();
       let depth = 0;
@@ -845,13 +1069,25 @@ function frameProblems(source: string, frame: Frame): string[] {
         for (const { prop, value } of decls) {
           if (/^overflow(-[xy]|-inline|-block)?$/.test(prop)) {
             if (!CLIPPING.test(value)) problems.push(`${selector} sets ${prop}: ${value}.`);
-            else if (top && cut === 0 && /^overflow(-[xy])?$/.test(prop) && required.length === 1 && subject === `.${required[0]}` && frame.always.includes(required[0])) for (const axis of prop === 'overflow' ? ['x', 'y'] : [prop.slice(-1)]) clipped.add(axis);
+            else if (
+              top &&
+              cut === 0 &&
+              /^overflow(-[xy])?$/.test(prop) &&
+              required.length === 1 &&
+              subject === `.${required[0]}` &&
+              frame.always.includes(required[0])
+            )
+              for (const axis of prop === 'overflow' ? ['x', 'y'] : [prop.slice(-1)]) clipped.add(axis);
           }
           if (prop === 'overflow-clip-margin' && !/^0(px)?$/.test(value)) problems.push(`${selector} sets ${prop}: ${value}.`);
           if (prop === 'all') problems.push(`${selector} sets all: ${value}.`);
-          if (prop === 'display' && /\b(contents|none)\b|var\(|^(inline|initial|inherit|unset|revert|revert-layer)$/.test(value)) problems.push(`${selector} sets display: ${value}.`);
+          if (prop === 'display' && /\b(contents|none)\b|var\(|^(inline|initial|inherit|unset|revert|revert-layer)$/.test(value))
+            problems.push(`${selector} sets display: ${value}.`);
         }
-      if (reaches(frame.picture)) for (const { prop, value } of decls) if (prop === 'position' && !/^(static|relative|sticky)$/.test(value)) problems.push(`${selector} sets position: ${value}, which may take the picture out of its frame.`);
+      if (reaches(frame.picture))
+        for (const { prop, value } of decls)
+          if (prop === 'position' && !/^(static|relative|sticky)$/.test(value))
+            problems.push(`${selector} sets position: ${value}, which may take the picture out of its frame.`);
     }
   };
   const block = (nodes: AstNode[], top: boolean) => {
@@ -861,7 +1097,8 @@ function frameProblems(source: string, frame: Frame): string[] {
     }
   };
   block(ast.css?.children ?? [], true);
-  if (!clipped.has('x') || !clipped.has('y')) problems.push(`no rule for every size on .${frame.always[0] ?? '?'} alone clips what spills out of it.`);
+  if (!clipped.has('x') || !clipped.has('y'))
+    problems.push(`no rule for every size on .${frame.always[0] ?? '?'} alone clips what spills out of it.`);
   return problems;
 }
 
@@ -869,15 +1106,22 @@ function frameProblems(source: string, frame: Frame): string[] {
 const framedProblems = (source: string, part: string): string[] => {
   const { frames, problems } = pictureFrames(source, part);
   if (!frames.length) problems.push(`no SoImage carries the part ${part}.`);
-  for (const f of frames) problems.push(...(f.always.length ? frameProblems(source, f) : [`the ${part} picture's frame has no class of its own.`]));
+  for (const f of frames)
+    problems.push(...(f.always.length ? frameProblems(source, f) : [`the ${part} picture's frame has no class of its own.`]));
   return problems;
 };
 
 describe('the pictures a bundled section declares clipped sit in a frame that clips them (#3492, #3809)', () => {
-  const cases = BUNDLED.flatMap((id) => pack(id).components.flatMap((c) => (c.clippedPictures ?? []).map((part) => ({ pack: id, componentId: c.componentId, part }))));
+  const cases = BUNDLED.flatMap((id) =>
+    pack(id).components.flatMap((c) => (c.clippedPictures ?? []).map((part) => ({ pack: id, componentId: c.componentId, part })))
+  );
 
   it.each(PACKS)('%s declares exactly the pictures the Builder listed by hand, before they declared them', (id) => {
-    const declared = Object.fromEntries(pack(id).components.filter((c) => c.clippedPictures).map((c) => [c.componentId, c.clippedPictures]));
+    const declared = Object.fromEntries(
+      pack(id)
+        .components.filter((c) => c.clippedPictures)
+        .map((c) => [c.componentId, c.clippedPictures])
+    );
     expect(declared).toEqual({ 'features.bento': ['featuredImage', 'cardImage'], 'block.feature': ['image'] });
   });
 
@@ -907,7 +1151,9 @@ describe('the pictures a bundled section declares clipped sit in a frame that cl
       [feature, 'image', "class={['feature__image', so_o?.image]}", "class={['feature__image', so_o?.other]}"]
     ] as const) {
       expect(source.includes(from), from).toBe(true);
-      const changed = to.startsWith('<div class="feature__media"><div') ? source.replace(from, to).replace(/(<SoImage \{image\}[^\n]*\n)(\t*<\/div>)/, '$1</div>$2') : source.replace(from, to);
+      const changed = to.startsWith('<div class="feature__media"><div')
+        ? source.replace(from, to).replace(/(<SoImage \{image\}[^\n]*\n)(\t*<\/div>)/, '$1</div>$2')
+        : source.replace(from, to);
       expect(framedProblems(changed, part), to).not.toEqual([]);
     }
     // A class it may be given, its picture taken out of its box, a query nested in its rule, a frame reset or given styles
@@ -925,20 +1171,41 @@ describe('the pictures a bundled section declares clipped sit in a frame that cl
       [feature, 'image', [[style, '.feature__media { all: unset; }\n</style>']]],
       [feature, 'image', [[media, '<div class="feature__media" style="display: contents">']]],
       [feature, 'image', [[media, `<SoImage {image} class={['feature__image', so_o?.image]} />${media}`]]],
-      [feature, 'image', [[script, `${script}\n\tconst loose = $derived(so_o?.image);`], [media, `<SoImage {image} class={loose} />${media}`]]],
+      [
+        feature,
+        'image',
+        [
+          [script, `${script}\n\tconst loose = $derived(so_o?.image);`],
+          [media, `<SoImage {image} class={loose} />${media}`]
+        ]
+      ],
       [feature, 'image', [[media, `{#snippet pic(cls)}<SoImage {image} class={cls} />{/snippet}{@render pic(so_o?.image)}${media}`]]],
       // A rule by tag that only excludes a class, a class an object gives it or one this can't read, styles on the picture
       // or a runtime class of it, a display that drops the clip, or a hook bound to another name.
       [feature, 'image', [[style, 'div:not(.uncropped) { overflow: visible; }\n</style>']]],
-      [feature, 'image', [[media, "<div class={['feature__media', { flush: compact }]}>"], [style, '.flush { overflow: visible; }\n</style>']]],
+      [
+        feature,
+        'image',
+        [
+          [media, "<div class={['feature__media', { flush: compact }]}>"],
+          [style, '.flush { overflow: visible; }\n</style>']
+        ]
+      ],
       [feature, 'image', [[media, "<div class={['feature__media', mods]}>"]]],
       [feature, 'image', [['<SoImage {image} eager={so_eager}', '<SoImage {image} style="position: fixed" eager={so_eager}']]],
       [feature, 'image', [[style, '.feature__media :global(.so-img) { position: absolute; }\n</style>']]],
       [feature, 'image', [[style, '.feature__media { display: INLINE; }\n</style>']]],
       [feature, 'image', [[style, '.feature__media { display: initial; }\n</style>']]],
-      [feature, 'image', [['so_o = undefined,', 'so_o = undefined, so_o: hooks,'], [media, `<SoImage {image} class={hooks?.image} />${media}`]]],
+      [
+        feature,
+        'image',
+        [
+          ['so_o = undefined,', 'so_o = undefined, so_o: hooks,'],
+          [media, `<SoImage {image} class={hooks?.image} />${media}`]
+        ]
+      ],
       [feature, 'image', [[style, '.feature__media[data-label="media.full"] { overflow: visible; }\n</style>']]],
-      [feature, 'image', [[media, '<div class="feature__media{wide ? \'--wide\' : \'\'}">']]]
+      [feature, 'image', [[media, "<div class=\"feature__media{wide ? '--wide' : ''}\">"]]]
     ] as Array<[string, string, Array<[string, string]>]>) {
       let changed = source;
       for (const [from, to] of edits) {
@@ -956,13 +1223,23 @@ describe('the pictures a bundled section declares clipped sit in a frame that cl
 
   it('refuses a declaration that names no picture part of the section', () => {
     const feature = def('foundation', 'block.feature');
-    expect(clippedPicturesProblems({ ...feature, clippedPictures: ['nope'] })).toEqual(['clippedPictures: “nope” is not one of the component’s parts.']);
+    expect(clippedPicturesProblems({ ...feature, clippedPictures: ['nope'] })).toEqual([
+      'clippedPictures: “nope” is not one of the component’s parts.'
+    ]);
     expect(clippedPicturesProblems({ ...feature, clippedPictures: ['image', 'image'] })).toEqual(['clippedPictures names “image” twice.']);
-    expect(clippedPicturesProblems({ ...feature, clippedPictures: ['link'] })).toEqual(['clippedPictures: “link” is not a picture part whose controls take Zoom image.']);
-    expect(clippedPicturesProblems({ ...feature, clippedPictures: 'image' as never })).toEqual(['clippedPictures must be a list of at most 20 picture part IDs.']);
+    expect(clippedPicturesProblems({ ...feature, clippedPictures: ['link'] })).toEqual([
+      'clippedPictures: “link” is not a picture part whose controls take Zoom image.'
+    ]);
+    expect(clippedPicturesProblems({ ...feature, clippedPictures: 'image' as never })).toEqual([
+      'clippedPictures must be a list of at most 20 picture part IDs.'
+    ]);
     for (const styleControls of [{ length: 1 }, 'zoom opacity transform'])
-      expect(clippedPicturesProblems({ ...feature, parts: { ...feature.parts, image: { ...feature.parts.image, styleControls } as never } })).toEqual(['clippedPictures: “image” has no list of style controls.']);
-    expect(clippedPicturesProblems({ ...feature, kind: 'managed' })).toEqual(['only a code component declares clippedPictures; a managed design shows its frames in its own tree.']);
+      expect(
+        clippedPicturesProblems({ ...feature, parts: { ...feature.parts, image: { ...feature.parts.image, styleControls } as never } })
+      ).toEqual(['clippedPictures: “image” has no list of style controls.']);
+    expect(clippedPicturesProblems({ ...feature, kind: 'managed' })).toEqual([
+      'only a code component declares clippedPictures; a managed design shows its frames in its own tree.'
+    ]);
     // A changed section, or a project's own copy, declares nothing that counts.
     expect(bundledClippedPictures({ ...feature, source: `${feature.source}\n` })).toEqual([]);
     expect(bundledClippedPictures({ ...feature, clippedPictures: ['image', 'link'] })).toEqual([]);

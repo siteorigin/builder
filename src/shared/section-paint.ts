@@ -96,9 +96,19 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
 const short = (s: string) => s.slice(0, 60);
 /** A value of a malformed declaration, said without asking it to describe itself. */
-const say = (v: unknown) => (typeof v === 'string' ? short(v) : typeof v === 'number' || typeof v === 'boolean' || v === null || v === undefined ? String(v) : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : `a ${typeof v}`);
+const say = (v: unknown) =>
+  typeof v === 'string'
+    ? short(v)
+    : typeof v === 'number' || typeof v === 'boolean' || v === null || v === undefined
+      ? String(v)
+      : Array.isArray(v)
+        ? 'a list'
+        : typeof v === 'object'
+          ? 'an object'
+          : `a ${typeof v}`;
 /** A value the Inspector's own check can be asked about: not null, and a number only when it is one. */
-const styleValueShape = (v: unknown): boolean => v !== null && (typeof v === 'number' ? Number.isFinite(v) : ['string', 'boolean', 'object'].includes(typeof v));
+const styleValueShape = (v: unknown): boolean =>
+  v !== null && (typeof v === 'number' ? Number.isFinite(v) : ['string', 'boolean', 'object'].includes(typeof v));
 
 type PaintDef = Pick<ComponentDefinition, 'kind' | 'properties' | 'parts' | 'slots' | 'variantAxes'> & { paint?: unknown };
 
@@ -124,27 +134,40 @@ export function paintProblems(def: PaintDef): string[] {
     if (extra) out.push(`paint: ${at} has “${short(extra)}”, which an element doesn’t take.`);
     const { tag, classes, part, rules, text, each, slot, children } = node;
     if (typeof tag !== 'string' || tag.length > 40 || !TAG.test(tag)) out.push(`paint: ${at} has no tag.`);
-    if (!Array.isArray(classes) || !classes.length || classes.length > 12 || !classes.every((c) => typeof c === 'string' && c.length <= 120 && CLASS.test(c))) return void out.push(`paint: ${at} has no list of class names, its own first.`);
+    if (
+      !Array.isArray(classes) ||
+      !classes.length ||
+      classes.length > 12 ||
+      !classes.every((c) => typeof c === 'string' && c.length <= 120 && CLASS.test(c))
+    )
+      return void out.push(`paint: ${at} has no list of class names, its own first.`);
     const here = depth === 0 ? `.${classes[0]}` : `${at} > .${classes[0]}`;
     if (each !== undefined) {
       if (depth === 0) out.push(`paint: the root can’t repeat over a list.`);
       else if (list !== undefined) out.push(`paint: ${here} repeats inside another repeat.`);
-      else if (typeof each !== 'string' || own(def.properties, each)?.type !== 'list') out.push(`paint: ${here} repeats over “${say(each)}”, which is not a list property.`);
+      else if (typeof each !== 'string' || own(def.properties, each)?.type !== 'list')
+        out.push(`paint: ${here} repeats over “${say(each)}”, which is not a list property.`);
       else list = each;
     }
     if (part !== undefined) {
       const declared = typeof part === 'string' ? own(def.parts, part) : undefined;
       if (!declared) out.push(`paint: ${here} carries the part hook “${say(part)}”, which is not one of the component’s parts.`);
-      else if (declared.list !== undefined && declared.list !== list) out.push(`paint: ${here} carries the part “${part}”, repeated for each item of “${declared.list}”, outside that list.`);
+      else if (declared.list !== undefined && declared.list !== list)
+        out.push(`paint: ${here} carries the part “${part}”, repeated for each item of “${declared.list}”, outside that list.`);
     }
     if (rules !== undefined) {
-      if (!isRecord(rules) || Object.keys(rules).length > MAX_RULES) out.push(`paint: ${here}’s rules are not a map of at most ${MAX_RULES} rules.`);
+      if (!isRecord(rules) || Object.keys(rules).length > MAX_RULES)
+        out.push(`paint: ${here}’s rules are not a map of at most ${MAX_RULES} rules.`);
       else {
         for (const [key, props] of Object.entries(rules)) {
           const read = paintRuleKey(key);
-          if (!read) out.push(`paint: ${here} has a rule keyed “${short(key)}”, which is not “base” or options, and a screen size after “@”.`);
-          for (const [axis, option] of read?.options ?? []) if (!own(own(def.variantAxes, axis)?.options, option)) out.push(`paint: ${here} has a rule for “${short(axis)}-${short(option)}”, which is not one of the component’s options.`);
-          if (!isRecord(props) || Object.keys(props).length > MAX_PROPS) out.push(`paint: ${here}’s rule “${short(key)}” is not a map of style properties.`);
+          if (!read)
+            out.push(`paint: ${here} has a rule keyed “${short(key)}”, which is not “base” or options, and a screen size after “@”.`);
+          for (const [axis, option] of read?.options ?? [])
+            if (!own(own(def.variantAxes, axis)?.options, option))
+              out.push(`paint: ${here} has a rule for “${short(axis)}-${short(option)}”, which is not one of the component’s options.`);
+          if (!isRecord(props) || Object.keys(props).length > MAX_PROPS)
+            out.push(`paint: ${here}’s rule “${short(key)}” is not a map of style properties.`);
           else
             for (const [prop, value] of Object.entries(props)) {
               const problem = styleValueShape(value) ? validateStyleValue(prop, value as StyleValue) : 'not a style value.';
@@ -154,7 +177,8 @@ export function paintProblems(def: PaintDef): string[] {
         // A text style sets a size and a weight: with either set as well, which shows depends on where each is set, and
         // the check reads both as unknown, so may let pale small words pass.
         const sets = (prop: string) => Object.values(rules).some((r) => isRecord(r) && r[prop] !== undefined);
-        if (sets('textStyle') && (sets('fontSize') || sets('fontWeight'))) out.push(`paint: ${here} sets a text style and a size or weight of its own, so the check can’t tell which shows.`);
+        if (sets('textStyle') && (sets('fontSize') || sets('fontWeight')))
+          out.push(`paint: ${here} sets a text style and a size or weight of its own, so the check can’t tell which shows.`);
       }
     }
     if (text !== undefined) {
@@ -163,31 +187,45 @@ export function paintProblems(def: PaintDef): string[] {
         const bad = Object.keys(text).find((k) => !TEXT_KEYS.has(k));
         if (bad) out.push(`paint: ${here}’s text has “${short(bad)}”, which a text doesn’t take.`);
         const { prop, field, tagProp, itemHeading, rich } = text;
-        if ((prop === undefined) === (field === undefined)) out.push(`paint: ${here} shows neither one property nor one field of its list’s items.`);
+        if ((prop === undefined) === (field === undefined))
+          out.push(`paint: ${here} shows neither one property nor one field of its list’s items.`);
         let shown: { type: string } | undefined;
-        if (prop !== undefined && (typeof prop !== 'string' || !(shown = own(def.properties, prop)))) out.push(`paint: ${here} shows “${say(prop)}”, which is not one of the component’s properties.`);
+        if (prop !== undefined && (typeof prop !== 'string' || !(shown = own(def.properties, prop))))
+          out.push(`paint: ${here} shows “${say(prop)}”, which is not one of the component’s properties.`);
         if (field !== undefined) {
           const listed = list !== undefined ? own(def.properties, list) : undefined;
           const fields = listed?.type === 'list' ? listed.fields : undefined;
           if (list === undefined) out.push(`paint: ${here} shows a field of an item outside a repeat.`);
-          else if (typeof field !== 'string' || !(shown = own(fields, field))) out.push(`paint: ${here} shows “${say(field)}”, which is not a field of “${list}” items.`);
+          else if (typeof field !== 'string' || !(shown = own(fields, field)))
+            out.push(`paint: ${here} shows “${say(field)}”, which is not a field of “${list}” items.`);
         }
         // Only words the check can read: plain text, or rich text where it says so.
-        if (shown && (rich === true ? shown.type !== 'richtext' : shown.type !== 'string' && shown.type !== 'enum')) out.push(`paint: ${here} shows a ${shown.type} property, which is not ${rich === true ? 'rich text' : 'plain words'}.`);
-        if (typeof tag === 'string' && !TEXT_TAG_SET.has(tag)) out.push(`paint: ${here} shows words in a <${short(tag)}>, which is not a text’s tag.`);
+        if (shown && (rich === true ? shown.type !== 'richtext' : shown.type !== 'string' && shown.type !== 'enum'))
+          out.push(`paint: ${here} shows a ${shown.type} property, which is not ${rich === true ? 'rich text' : 'plain words'}.`);
+        if (typeof tag === 'string' && !TEXT_TAG_SET.has(tag))
+          out.push(`paint: ${here} shows words in a <${short(tag)}>, which is not a text’s tag.`);
         const chooses = typeof tagProp === 'string' ? own(def.properties, tagProp) : undefined;
-        if (tagProp !== undefined && !chooses) out.push(`paint: ${here}’s tag comes from “${say(tagProp)}”, which is not one of the component’s properties.`);
-        else if (chooses && (chooses.type !== 'enum' || !Array.isArray(chooses.options) || !chooses.options.every((o) => TEXT_TAG_SET.has(o?.value)))) out.push(`paint: ${here}’s tag comes from “${tagProp}”, which is not a choice of text tags.`);
+        if (tagProp !== undefined && !chooses)
+          out.push(`paint: ${here}’s tag comes from “${say(tagProp)}”, which is not one of the component’s properties.`);
+        else if (
+          chooses &&
+          (chooses.type !== 'enum' || !Array.isArray(chooses.options) || !chooses.options.every((o) => TEXT_TAG_SET.has(o?.value)))
+        )
+          out.push(`paint: ${here}’s tag comes from “${tagProp}”, which is not a choice of text tags.`);
         if (itemHeading !== undefined && itemHeading !== true) out.push(`paint: ${here}’s itemHeading is not true.`);
-        if (itemHeading && tagProp !== undefined) out.push(`paint: ${here}’s tag comes from both a property and the section’s heading level.`);
+        if (itemHeading && tagProp !== undefined)
+          out.push(`paint: ${here}’s tag comes from both a property and the section’s heading level.`);
         if (rich !== undefined && rich !== true) out.push(`paint: ${here}’s rich is not true.`);
       }
     }
-    if (slot !== undefined && (typeof slot !== 'string' || !own(def.slots, slot))) out.push(`paint: ${here} renders “${say(slot)}”, which is not one of the component’s slots.`);
+    if (slot !== undefined && (typeof slot !== 'string' || !own(def.slots, slot)))
+      out.push(`paint: ${here} renders “${say(slot)}”, which is not one of the component’s slots.`);
     if (text !== undefined && slot !== undefined) out.push(`paint: ${here} shows both words and a slot.`);
     if (children === undefined) return;
-    if (!Array.isArray(children) || children.length > MAX_CHILDREN) return void out.push(`paint: ${here}’s children are not a list of at most ${MAX_CHILDREN} elements.`);
-    if ((text !== undefined || slot !== undefined) && children.length) return void out.push(`paint: ${here} shows words or a slot, so holds no other elements.`);
+    if (!Array.isArray(children) || children.length > MAX_CHILDREN)
+      return void out.push(`paint: ${here}’s children are not a list of at most ${MAX_CHILDREN} elements.`);
+    if ((text !== undefined || slot !== undefined) && children.length)
+      return void out.push(`paint: ${here} shows words or a slot, so holds no other elements.`);
     for (const child of children) walk(child, here, depth + 1, list);
   };
   walk(def.paint, 'the root', 0, undefined);

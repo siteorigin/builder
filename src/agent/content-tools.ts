@@ -21,7 +21,8 @@ const MAX_NOT_REPLACED = 10;
 export const MAX_REPLACE_MATCHES = 2000;
 /** The most matches either tool finds: a word this common is too short to search for, and listing it all would hold up the app. */
 export const MAX_FOUND = 10000;
-const TOO_COMMON = (query: string) => `"${clip(query, 60)}" matches more than ${MAX_FOUND} times. Use longer words, wholeWord or matchCase.`;
+const TOO_COMMON = (query: string) =>
+  `"${clip(query, 60)}" matches more than ${MAX_FOUND} times. Use longer words, wholeWord or matchCase.`;
 
 const QUERY = z.string().min(1).max(200).describe('Literal words.');
 const MATCH_CASE = z.boolean().optional();
@@ -41,25 +42,45 @@ export const REPLACE_TEXT_ARGS = z.object({
   matchCase: MATCH_CASE,
   wholeWord: WHOLE_WORD,
   includeLinks: z.boolean().optional().describe('Also link destinations.'),
-  matchIds: z.array(z.string().min(1).max(1000)).min(1).max(200).optional().describe('Only these search_site_content ids, with its revision.'),
+  matchIds: z
+    .array(z.string().min(1).max(1000))
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Only these search_site_content ids, with its revision.'),
   expectedRevision: z.number().int().optional()
 });
 
 export const SEARCH_CONTENT_DESCRIPTION =
   'Find words anywhere in the site, as written: its name, description and publisher details (Published by), pages (sections, table cells, search settings), header, footer, collection layouts and entries, and link destinations. Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
-export const SEARCH_CONTENT_BRIEF = 'Find words across the site (pages, header, footer, tables, search settings, entries): each match with its id, where it is and the words around it. More: offset=nextOffset.';
+export const SEARCH_CONTENT_BRIEF =
+  'Find words across the site (pages, header, footer, tables, search settings, entries): each match with its id, where it is and the words around it. More: offset=nextOffset.';
 export const REPLACE_TEXT_DESCRIPTION =
   'Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, site and page settings, and entries. Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.';
-export const REPLACE_TEXT_BRIEF = 'Replace words everywhere this request may change, in one undoable step. Returns how many it replaced and where, and what it left alone, with why.';
+export const REPLACE_TEXT_BRIEF =
+  'Replace words everywhere this request may change, in one undoable step. Returns how many it replaced and where, and what it left alone, with why.';
 
 type Located = Record<string, unknown>;
 
 /** Where a field is, as the other tools name it: a node's field, an entry's field, or a site or page setting. */
 function located(f: ContentField): Located {
-  const out: Located = { where: clip(f.where, 80), ...(f.section !== f.where ? { section: clip(f.section, 80) } : {}), label: clip(f.label, 120) };
+  const out: Located = {
+    where: clip(f.where, 80),
+    ...(f.section !== f.where ? { section: clip(f.section, 80) } : {}),
+    label: clip(f.label, 120)
+  };
   if (f.sharedPages) out.sharedPages = f.sharedPages;
   if (f.setting) return { ...out, setting: f.setting };
-  if (f.entry) return { ...out, entry: { collectionId: f.entry.collectionId, entryId: f.entry.entryId, field: f.entry.field, ...(f.entry.valueName ? { valueName: f.entry.valueName } : {}) } };
+  if (f.entry)
+    return {
+      ...out,
+      entry: {
+        collectionId: f.entry.collectionId,
+        entryId: f.entry.entryId,
+        field: f.entry.field,
+        ...(f.entry.valueName ? { valueName: f.entry.valueName } : {})
+      }
+    };
   out.owner = f.owner;
   out.nodeId = f.nodeId;
   const s = f.source;
@@ -69,12 +90,21 @@ function located(f: ContentField): Located {
   } else if (s.kind === 'node') out.field = s.field;
   else if (s.kind === 'tableColumn') Object.assign(out, { prop: s.prop, columnId: s.columnId });
   else if (s.kind === 'tableCell') Object.assign(out, { prop: s.prop, rowId: s.rowId, columnId: s.columnId });
-  else Object.assign(out, { prop: s.prop, ...(s.itemId ? { itemId: s.itemId } : {}), ...(s.field !== undefined ? { field: s.field } : {}) });
+  else
+    Object.assign(out, { prop: s.prop, ...(s.itemId ? { itemId: s.itemId } : {}), ...(s.field !== undefined ? { field: s.field } : {}) });
   return out;
 }
 
 const clip = (t: string, max = 160) => (t.length > max ? `${t.slice(0, max)}…` : t);
-const hit = (m: ContentMatch) => ({ id: m.id, kind: m.kind, ...located(m.field), before: clip(m.before, 60), match: clip(m.match, 200), after: clip(m.after, 80), ...(m.blocked ? { blocked: clip(m.blocked, 200) } : {}) });
+const hit = (m: ContentMatch) => ({
+  id: m.id,
+  kind: m.kind,
+  ...located(m.field),
+  before: clip(m.before, 60),
+  match: clip(m.match, 200),
+  after: clip(m.after, 80),
+  ...(m.blocked ? { blocked: clip(m.blocked, 200) } : {})
+});
 const changeRow = (c: ContentChange) => ({ ...located(c.field), kind: c.kind, before: clip(c.before), after: clip(c.after) });
 const size = (v: unknown) => JSON.stringify(v).length;
 
@@ -102,7 +132,17 @@ export function runSearchContent(args: z.infer<typeof SEARCH_CONTENT_ARGS>, host
   // Paged by what fits as well as by limit, and on from the last match returned, so none is skipped.
   const page = fitting(matches.slice(offset, offset + (args.limit ?? DEFAULT_SEARCH_HITS)).map(hit), ROWS_ROOM);
   const next = offset + page.length < matches.length ? offset + page.length : null;
-  return { ok: true, content: { total: matches.length, ...(more ? { totalIsAtLeast: true, note: TOO_COMMON(args.query) } : {}), offset, nextOffset: next, hits: page, ...(!matches.length ? { note: 'Nothing in the site matches. Check the spelling, or search for fewer words.' } : {}) } };
+  return {
+    ok: true,
+    content: {
+      total: matches.length,
+      ...(more ? { totalIsAtLeast: true, note: TOO_COMMON(args.query) } : {}),
+      offset,
+      nextOffset: next,
+      hits: page,
+      ...(!matches.length ? { note: 'Nothing in the site matches. Check the spelling, or search for fewer words.' } : {})
+    }
+  };
 }
 
 /**
@@ -112,16 +152,53 @@ export function runSearchContent(args: z.infer<typeof SEARCH_CONTENT_ARGS>, host
  */
 function reachProbe(f: ContentField): EditOperation | null {
   if (f.setting?.kind === 'identity') return { type: 'site.update', identity: { [f.setting.field]: f.value } } as EditOperation;
-  if (f.setting) return f.setting.kind === 'site' ? ({ type: 'site.update', [f.setting.field]: f.value } as EditOperation) : ({ type: 'page.update', pageId: f.setting.pageId, [f.setting.field]: f.value } as EditOperation);
+  if (f.setting)
+    return f.setting.kind === 'site'
+      ? ({ type: 'site.update', [f.setting.field]: f.value } as EditOperation)
+      : ({ type: 'page.update', pageId: f.setting.pageId, [f.setting.field]: f.value } as EditOperation);
   if (f.entry) return { type: 'entry.update', collectionId: f.entry.collectionId, entryId: f.entry.entryId, title: 'x' } as EditOperation;
   const s = f.source;
   const owner = f.owner as OwnerRef;
   if (!s) return null;
   if (s.kind === 'node') return { type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: f.value } as EditOperation;
-  if (s.kind === 'tableColumn') return { type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'renameColumn', columnId: s.columnId, value: String(f.value ?? '') } as EditOperation;
-  if (s.kind === 'tableCell') return { type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'setCell', rowId: s.rowId, columnId: s.columnId, value: [] } as EditOperation;
-  if (s.itemId && s.field) return { type: 'instance.setProp', owner, nodeId: f.nodeId, prop: s.prop, itemId: s.itemId, value: { [s.field]: f.value } } as EditOperation;
-  return { type: 'instance.setProp', owner, nodeId: f.nodeId, prop: s.prop, ...(s.field !== undefined ? { field: s.field } : {}), value: f.value } as EditOperation;
+  if (s.kind === 'tableColumn')
+    return {
+      type: 'instance.editTable',
+      owner,
+      nodeId: f.nodeId,
+      prop: s.prop,
+      action: 'renameColumn',
+      columnId: s.columnId,
+      value: String(f.value ?? '')
+    } as EditOperation;
+  if (s.kind === 'tableCell')
+    return {
+      type: 'instance.editTable',
+      owner,
+      nodeId: f.nodeId,
+      prop: s.prop,
+      action: 'setCell',
+      rowId: s.rowId,
+      columnId: s.columnId,
+      value: []
+    } as EditOperation;
+  if (s.itemId && s.field)
+    return {
+      type: 'instance.setProp',
+      owner,
+      nodeId: f.nodeId,
+      prop: s.prop,
+      itemId: s.itemId,
+      value: { [s.field]: f.value }
+    } as EditOperation;
+  return {
+    type: 'instance.setProp',
+    owner,
+    nodeId: f.nodeId,
+    prop: s.prop,
+    ...(s.field !== undefined ? { field: s.field } : {}),
+    value: f.value
+  } as EditOperation;
 }
 
 /**
@@ -162,9 +239,15 @@ function matchTarget(m: ContentMatch): string {
 export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, host: ToolHost, callId: string): Promise<ToolOutcome> {
   if (!args.query.trim()) return toolError('INVALID_ARGUMENT', 'query: give the words to replace.');
   // A match's id names where it was at the search's revision: the words there may have moved since.
-  if (args.matchIds && args.expectedRevision === undefined) return toolError('INVALID_ARGUMENT', 'expectedRevision: send the revision search_site_content returned with the matchIds.');
+  if (args.matchIds && args.expectedRevision === undefined)
+    return toolError('INVALID_ARGUMENT', 'expectedRevision: send the revision search_site_content returned with the matchIds.');
   const revision = host.revision();
-  if (args.expectedRevision !== undefined && args.expectedRevision !== revision) return toolError('STALE_REVISION', `The site changed since revision ${args.expectedRevision} (now ${revision}). Search again with search_site_content, then replace.`, { revision });
+  if (args.expectedRevision !== undefined && args.expectedRevision !== revision)
+    return toolError(
+      'STALE_REVISION',
+      `The site changed since revision ${args.expectedRevision} (now ${revision}). Search again with search_site_content, then replace.`,
+      { revision }
+    );
   const state = host.state();
   const found = findContent(state, args.query, { matchCase: args.matchCase, wholeWord: args.wholeWord, limit: MAX_FOUND + 1 });
   if (found.length > MAX_FOUND) return toolError('INVALID_ARGUMENT', `${TOO_COMMON(args.query)} Nothing was replaced.`);
@@ -172,7 +255,14 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
   if (args.matchIds) {
     const byId = new Map(found.map((m) => [m.id, m]));
     const unknown = args.matchIds.filter((id) => !byId.has(id));
-    if (unknown.length) return toolError('INVALID_ARGUMENT', `No match of "${clip(args.query, 60)}" has the id ${unknown.slice(0, 3).map((id) => JSON.stringify(clip(id, 120))).join(', ')} at revision ${revision}. Nothing was replaced. Search again and use the ids it returns.`);
+    if (unknown.length)
+      return toolError(
+        'INVALID_ARGUMENT',
+        `No match of "${clip(args.query, 60)}" has the id ${unknown
+          .slice(0, 3)
+          .map((id) => JSON.stringify(clip(id, 120)))
+          .join(', ')} at revision ${revision}. Nothing was replaced. Search again and use the ids it returns.`
+      );
     chosen = [...new Set(args.matchIds)].map((id) => byId.get(id)!);
   }
   const notReplaced: Array<{ m: ContentMatch; reason: string }> = [];
@@ -180,7 +270,8 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
   // Destinations change only when asked: replacing a name never moves where a link goes.
   let usable: ContentMatch[] = [];
   for (const m of chosen) {
-    if (m.kind === 'link' && !args.includeLinks) notReplaced.push({ m, reason: 'A link destination: send includeLinks to change destinations too.' });
+    if (m.kind === 'link' && !args.includeLinks)
+      notReplaced.push({ m, reason: 'A link destination: send includeLinks to change destinations too.' });
     else if (m.blocked) notReplaced.push({ m, reason: m.blocked });
     else usable.push(m);
   }
@@ -199,7 +290,11 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
     });
   }
   // Counted once the run's reach is known: matches it may not change cost no planning.
-  if (usable.length > MAX_REPLACE_MATCHES) return toolError('INVALID_ARGUMENT', `"${clip(args.query, 60)}" matches ${usable.length} times this request may change, more than ${MAX_REPLACE_MATCHES} one replacement changes. Nothing was replaced. Use longer words, wholeWord or matchCase, or choose matches with matchIds.`);
+  if (usable.length > MAX_REPLACE_MATCHES)
+    return toolError(
+      'INVALID_ARGUMENT',
+      `"${clip(args.query, 60)}" matches ${usable.length} times this request may change, more than ${MAX_REPLACE_MATCHES} one replacement changes. Nothing was replaced. Use longer words, wholeWord or matchCase, or choose matches with matchIds.`
+    );
   let plan = planReplace(state, usable, args.replacement);
   // And edit by edit as planned (a list item's fields go together): one the run may not make leaves its matches alone.
   if (!plan.error && plan.operations.length && host.outsideReach) {
@@ -222,23 +317,46 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
   const replaced = new Set(plan.replaced ?? []);
   for (const m of usable) if (!replaced.has(m.id)) notReplaced.push({ m, reason: 'Already reads as the replacement.' });
   const examples = fitting(
-    notReplaced.slice(0, MAX_NOT_REPLACED).map(({ m, reason }) => ({ id: m.id, ...located(m.field), match: clip(m.match, 120), reason: clip(reason, 240) })),
+    notReplaced
+      .slice(0, MAX_NOT_REPLACED)
+      .map(({ m, reason }) => ({ id: m.id, ...located(m.field), match: clip(m.match, 120), reason: clip(reason, 240) })),
     ROWS_ROOM / 3
   );
   const left = {
     notReplaced: notReplaced.length,
-    ...(notReplaced.length ? { notReplacedExamples: examples, ...(notReplaced.length > examples.length ? { notReplacedMore: notReplaced.length - examples.length } : {}) } : {})
+    ...(notReplaced.length
+      ? {
+          notReplacedExamples: examples,
+          ...(notReplaced.length > examples.length ? { notReplacedMore: notReplaced.length - examples.length } : {})
+        }
+      : {})
   };
   if (!plan.operations.length) {
-    const note = !found.length ? 'Nothing in the site matches. Check the spelling, or search with search_site_content.' : usable.length ? 'Every match already reads as the replacement.' : 'No match could be replaced here: see notReplaced.';
+    const note = !found.length
+      ? 'Nothing in the site matches. Check the spelling, or search with search_site_content.'
+      : usable.length
+        ? 'Every match already reads as the replacement.'
+        : 'No match could be replaced here: see notReplaced.';
     return { ok: true, content: { replaced: 0, total: found.length, ...left, note } };
   }
   const operations = plan.operations;
   // An entry's words, or a collection layout's, are written only through the grant for exactly this batch.
-  const reachesCollections = operations.some((o) => o.type.startsWith('entry.') || ['template', 'archive'].includes((o as { owner?: { kind?: string } }).owner?.kind ?? ''));
+  const reachesCollections = operations.some(
+    (o) => o.type.startsWith('entry.') || ['template', 'archive'].includes((o as { owner?: { kind?: string } }).owner?.kind ?? '')
+  );
   const label = `Replace “${clip(args.query.trim(), 40)}” with “${clip(args.replacement, 40)}”`;
-  const res = await host.apply(operations, args.expectedRevision ?? revision, label, callId, reachesCollections ? { collectionWrite: { kind: 'textReplace', operations } } : undefined);
-  if (!res.ok) return applyFailure(res, res.error?.code === 'STALE_REVISION' ? 'Nothing was replaced. Search again, then replace.' : 'Nothing was replaced.');
+  const res = await host.apply(
+    operations,
+    args.expectedRevision ?? revision,
+    label,
+    callId,
+    reachesCollections ? { collectionWrite: { kind: 'textReplace', operations } } : undefined
+  );
+  if (!res.ok)
+    return applyFailure(
+      res,
+      res.error?.code === 'STALE_REVISION' ? 'Nothing was replaced. Search again, then replace.' : 'Nothing was replaced.'
+    );
   const changed = plan.changes.filter((c) => !c.knockOn);
   const knockOn = plan.changes.filter((c) => c.knockOn);
   // Listed as far as fits beside the counts, which are always whole.
@@ -256,7 +374,9 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
       fieldsChanged: changed.length,
       changed: rows,
       ...(changed.length > rows.length ? { changedMore: changed.length - rows.length } : {}),
-      ...(knockOn.length ? { alsoChanged: also, ...(knockOn.length > also.length ? { alsoChangedMore: knockOn.length - also.length } : {}) } : {}),
+      ...(knockOn.length
+        ? { alsoChanged: also, ...(knockOn.length > also.length ? { alsoChangedMore: knockOn.length - also.length } : {}) }
+        : {}),
       ...left,
       ...(plan.notice ? { notice: plan.notice } : {})
     }

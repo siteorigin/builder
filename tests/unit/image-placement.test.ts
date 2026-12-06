@@ -50,7 +50,12 @@ type Checked = { kind: string; where?: string; what?: string; message?: string }
 interface StoreModule {
   commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts?: { checkOnly?: boolean }): Promise<Checked>;
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string): Promise<unknown>;
-  applyWith(edit: { operations: EditOperation[]; separate?: boolean } | undefined, operations: EditOperation[], label: string, coalesceKey?: string): Promise<unknown>;
+  applyWith(
+    edit: { operations: EditOperation[]; separate?: boolean } | undefined,
+    operations: EditOperation[],
+    label: string,
+    coalesceKey?: string
+  ): Promise<unknown>;
   getState(): StoreState;
   setState(patch: Partial<StoreState>): void;
   aiOpenAsked(): boolean;
@@ -58,16 +63,31 @@ interface StoreModule {
 }
 type PlaceResult = { kind: 'none' } | { kind: 'placed' | 'kept'; assetId: string };
 interface PlaceModule {
-  importAndPlace(opts: { paths?: string[]; base: ProjectSnapshot | null; place: (asset: AssetRecord) => string | void; holds?: (asset: AssetRecord) => boolean; shown: () => boolean }): Promise<PlaceResult>;
+  importAndPlace(opts: {
+    paths?: string[];
+    base: ProjectSnapshot | null;
+    place: (asset: AssetRecord) => string | void;
+    holds?: (asset: AssetRecord) => boolean;
+    shown: () => boolean;
+  }): Promise<PlaceResult>;
   SHOW_ASSET_EVENT: string;
   takeShowAsset(): { opening: string; assetId: string } | null;
 }
 
-type Placement = { at: { owner: OwnerRef; parentId: string | null; slot?: string; index?: number } | null; where?: { lead: string; target: string; node?: boolean }; page?: string; key?: string; reason?: string };
+type Placement = {
+  at: { owner: OwnerRef; parentId: string | null; slot?: string; index?: number } | null;
+  where?: { lead: string; target: string; node?: boolean };
+  page?: string;
+  key?: string;
+  reason?: string;
+};
 interface ActionsModule {
   imagePlacement(): Placement;
   placeAsset(assetId: string, shown: string): Promise<boolean>;
-  insert(spec: { primitive?: string; componentId?: string; definitionId?: string; text?: string; columns?: number }, label: string): Promise<void>;
+  insert(
+    spec: { primitive?: string; componentId?: string; definitionId?: string; text?: string; columns?: number },
+    label: string
+  ): Promise<void>;
   insertPlan(spec: { primitive?: string; componentId?: string; definitionId?: string }): { role: string; at: Placement['at'] };
   insertionPoint(kind: 'section' | 'element', from?: unknown): Placement['at'];
   assetDropRefusal(assetId: string): string | null;
@@ -111,7 +131,15 @@ const kinds: string[] = [];
 const key = () => `${session!.dir}#${opening}`;
 function snapshot(): ProjectSnapshot | null {
   if (!session) return null;
-  return { dir: session.dir, workspaceKey: key(), state: structuredClone(session.state), revision: session.revision, aiBusy, aiRunId: null, conflicts: [] } as unknown as ProjectSnapshot;
+  return {
+    dir: session.dir,
+    workspaceKey: key(),
+    state: structuredClone(session.state),
+    revision: session.revision,
+    aiBusy,
+    aiRunId: null,
+    conflicts: []
+  } as unknown as ProjectSnapshot;
 }
 /** The main process tells the renderer about every change, as it does after each write. */
 const publish = () => store.setState({ snapshot: snapshot() });
@@ -130,7 +158,10 @@ beforeAll(async () => {
       platform: 'test',
       project: {
         snapshot: async () => (onFetch ? onFetch() : snapshot()),
-        apply: async (batch: { operations: EditOperation[]; expectedRevision?: number }, opts?: { label?: string; coalesceKey?: string; opening?: string }) => {
+        apply: async (
+          batch: { operations: EditOperation[]; expectedRevision?: number },
+          opts?: { label?: string; coalesceKey?: string; opening?: string }
+        ) => {
           applyCalls++;
           const meanwhile = beforeApply;
           beforeApply = null;
@@ -139,7 +170,8 @@ beforeAll(async () => {
             await meanwhile();
             quiet = false;
           }
-          if (opts?.opening !== undefined && opts.opening !== key()) return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'That project is no longer open.' } };
+          if (opts?.opening !== undefined && opts.opening !== key())
+            return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'That project is no longer open.' } };
           if (aiBusy) return { ok: false, revision: session!.revision, error: { code: 'BUSY', message: 'The AI is making changes.' } };
           const r = await session!.apply(batch, { label: opts?.label ?? 'Edit', coalesceKey: opts?.coalesceKey, source: 'user' });
           if (r.ok && lateBroadcast) setTimeout(publish, lateBroadcast);
@@ -156,7 +188,10 @@ beforeAll(async () => {
           reviews++;
           kinds.push(`review:${only}`);
           const chosen = paths ?? ['/photos/studio-at-sunrise.png'];
-          return { paths: chosen, rows: chosen.map((path) => ({ path, name: path.split('/').pop(), bytes: 1000, fingerprint: `sha:${path}`, ...reviewRow })) };
+          return {
+            paths: chosen,
+            rows: chosen.map((path) => ({ path, name: path.split('/').pop(), bytes: 1000, fingerprint: `sha:${path}`, ...reviewRow }))
+          };
         },
         importAssets: (paths?: string[], only?: string, choices?: unknown) =>
           new Promise((resolve) => {
@@ -196,7 +231,23 @@ afterEach(async () => {
   applyCalls = 0;
   events.length = 0;
   resetPendingForTests();
-  store.setState({ snapshot: null, pendingSave: 0, toasts: [], selection: null, leftTab: 'pages', pageId: null, mode: 'edit', definitionMode: null, rightTab: 'inspect', dockOpen: false, aiOpen: false, chatContextEnabled: { page: true, scope: 'selection' }, modal: null, leaving: false, inspectorFocus: null } as Partial<StoreState>);
+  store.setState({
+    snapshot: null,
+    pendingSave: 0,
+    toasts: [],
+    selection: null,
+    leftTab: 'pages',
+    pageId: null,
+    mode: 'edit',
+    definitionMode: null,
+    rightTab: 'inspect',
+    dockOpen: false,
+    aiOpen: false,
+    chatContextEnabled: { page: true, scope: 'selection' },
+    modal: null,
+    leaving: false,
+    inspectorFocus: null
+  } as Partial<StoreState>);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
@@ -221,7 +272,10 @@ async function setup() {
   session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
   const home = session.state.site.homePageId;
   const owner: OwnerRef = { kind: 'page', id: home };
-  const heroOf = () => Object.values(session!.state.pages[home].nodes).filter((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.hero.split');
+  const heroOf = () =>
+    Object.values(session!.state.pages[home].nodes).filter(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.hero.split'
+    );
   const first = heroOf()[0];
   expect(first).toBeTruthy();
   await write([{ type: 'instance.setProp', owner, nodeId: first.id, prop: 'image', value: { assetId: null, alt: '' } }]);
@@ -229,9 +283,16 @@ async function setup() {
   const [a, b] = heroOf();
   expect(b).toBeTruthy();
   publish();
-  const image = (id: string) => session!.state.pages[home].nodes[id] && ((session!.state.pages[home].nodes[id] as InstanceNode).props.image as ImageValue);
+  const image = (id: string) =>
+    session!.state.pages[home].nodes[id] && ((session!.state.pages[home].nodes[id] as InstanceNode).props.image as ImageValue);
   /** The image field's change handler, as the inspector builds it for one hero when it renders. */
-  const field = (nodeId: string) => (v: ImageValue) => void store.applyWith(undefined, [{ type: 'instance.setProp', owner, nodeId, prop: 'image', value: v }], 'Edit Image', `${nodeId}:image`);
+  const field = (nodeId: string) => (v: ImageValue) =>
+    void store.applyWith(
+      undefined,
+      [{ type: 'instance.setProp', owner, nodeId, prop: 'image', value: v }],
+      'Edit Image',
+      `${nodeId}:image`
+    );
   return { home, owner, a: a.id, b: b.id, image, field };
 }
 
@@ -319,7 +380,10 @@ describe('placing an imported image (issue #262)', () => {
     expect(image(b)).toEqual({ assetId: null, alt: '' });
     expect(session!.state.assets.assets[photo.id]).toBeTruthy();
     const note = lastToast()!;
-    expect(note).toMatchObject({ kind: 'error', text: '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was edited while it was being added.' });
+    expect(note).toMatchObject({
+      kind: 'error',
+      text: '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was edited while it was being added.'
+    });
     expect(note.action?.label).toBe('Show image');
     note.action!.run();
     expect(store.getState().leftTab).toBe('assets');
@@ -340,7 +404,10 @@ describe('placing an imported image (issue #262)', () => {
     await write([{ type: 'node.remove', owner, nodeId: a }]);
     await importing!.release();
     expect(await run).toEqual({ kind: 'kept', assetId: photo.id });
-    expect(lastToast()).toMatchObject({ kind: 'error', text: '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was removed while it was being added.' });
+    expect(lastToast()).toMatchObject({
+      kind: 'error',
+      text: '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was removed while it was being added.'
+    });
     expect(lastToast()!.action?.label).toBe('Show image');
   });
 
@@ -359,12 +426,15 @@ describe('placing an imported image (issue #262)', () => {
   it('checks the field again after a stale write, and keeps the image when it was edited', async () => {
     const { a, owner, image, field } = await setup();
     const { run } = await startImport(field(a));
-    beforeApply = () => write([{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Typed elsewhere' } }]);
+    beforeApply = () =>
+      write([{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Typed elsewhere' } }]);
     await importing!.release();
     expect(await run).toEqual({ kind: 'kept', assetId: photo.id });
     expect(image(a)).toEqual({ assetId: null, alt: 'Typed elsewhere' });
     expect(applyCalls).toBe(1);
-    expect(lastToast()!.text).toBe('“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was edited while it was being added.');
+    expect(lastToast()!.text).toBe(
+      '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was edited while it was being added.'
+    );
   });
 
   it('places the second of two imports into the same hero only if the first did not', async () => {
@@ -374,7 +444,14 @@ describe('placing an imported image (issue #262)', () => {
     const { run: second } = await startImport(field(a));
     await firstImport.release();
     expect(await first).toEqual({ kind: 'placed', assetId: photo.id });
-    const other: AssetRecord = { ...photo, id: 'img_dusk', name: 'Dusk.png', file: 'static/assets/dusk.png', hash: 'dusk', altSuggestion: 'Dusk' };
+    const other: AssetRecord = {
+      ...photo,
+      id: 'img_dusk',
+      name: 'Dusk.png',
+      file: 'static/assets/dusk.png',
+      hash: 'dusk',
+      altSuggestion: 'Dusk'
+    };
     await write([{ type: 'asset.add', asset: other }]);
     await importing!.release([other.id]);
     expect(await second).toEqual({ kind: 'kept', assetId: other.id });
@@ -425,7 +502,10 @@ describe('placing an imported image (issue #262)', () => {
     await importing!.release([photo.id]);
     expect(await run).toEqual({ kind: 'kept', assetId: photo.id });
     expect(applyCalls).toBe(0);
-    expect(lastToast()).toMatchObject({ kind: 'error', text: '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was removed while it was being added.' });
+    expect(lastToast()).toMatchObject({
+      kind: 'error',
+      text: '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was removed while it was being added.'
+    });
   });
 
   it('asks the project before refusing on what this window last heard (the AI had already finished)', async () => {
@@ -461,7 +541,9 @@ describe('placing an imported image (issue #262)', () => {
     expect(await run).toMatchObject({ kind: 'kept' });
     const { problems, finish } = await saving;
     finish();
-    expect(problems).toEqual(['“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was removed while it was being added.']);
+    expect(problems).toEqual([
+      '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was removed while it was being added.'
+    ]);
   });
 
   it('never writes a checked edit into a project opened since, even when it was asked for there', async () => {
@@ -469,7 +551,9 @@ describe('placing an imported image (issue #262)', () => {
     const base = store.getState().snapshot!;
     opening = 2;
     publish();
-    const done = await store.commitIfUnchanged(base, () => store.applyOps([{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Late' } }], 'Edit Image'));
+    const done = await store.commitIfUnchanged(base, () =>
+      store.applyOps([{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Late' } }], 'Edit Image')
+    );
     expect(done).toEqual({ kind: 'closed' });
     expect(applyCalls).toBe(0);
   });
@@ -477,7 +561,8 @@ describe('placing an imported image (issue #262)', () => {
   it('applies one edit per checked commit, and reports a commit that made none', async () => {
     const { a, b, owner, image } = await setup();
     const base = store.getState().snapshot!;
-    const set = (nodeId: string, alt: string) => store.applyOps([{ type: 'instance.setProp', owner, nodeId, prop: 'image', value: { assetId: null, alt } }], 'Edit Image');
+    const set = (nodeId: string, alt: string) =>
+      store.applyOps([{ type: 'instance.setProp', owner, nodeId, prop: 'image', value: { assetId: null, alt } }], 'Edit Image');
     const done = await store.commitIfUnchanged(base, () => (set(a, 'First'), set(b, 'Second')));
     expect(done).toMatchObject({ kind: 'applied' });
     expect(image(a).alt).toBe('First');
@@ -499,7 +584,9 @@ describe('placing an imported image (issue #262)', () => {
     quiet = false;
     await importing!.release([photo.id]);
     expect(await run).toEqual({ kind: 'kept', assetId: photo.id });
-    expect(lastToast()!.text).toBe('“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was removed while it was being added.');
+    expect(lastToast()!.text).toBe(
+      '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was removed while it was being added.'
+    );
   });
 
   it('offers the image it found in the project, even when this window has not heard of it yet', async () => {
@@ -513,13 +600,22 @@ describe('placing an imported image (issue #262)', () => {
     quiet = false;
     expect(image(a)).toEqual({ assetId: null, alt: 'Typed elsewhere' });
     const note = lastToast()!;
-    expect(note.text).toBe('“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was edited while it was being added.');
+    expect(note.text).toBe(
+      '“Studio at sunrise.png” was added to Assets but not placed: the Split hero on Home was edited while it was being added.'
+    );
     expect(note.action?.label).toBe('Show image');
   });
 });
 
 describe('placing a library image from Assets (issue #13)', () => {
-  const nook: AssetRecord = { ...photo, id: 'img_nook', name: 'Reading nook', file: 'static/assets/reading-nook.png', hash: 'nook', altSuggestion: 'A reading corner with an armchair and shelves of books' };
+  const nook: AssetRecord = {
+    ...photo,
+    id: 'img_nook',
+    name: 'Reading nook',
+    file: 'static/assets/reading-nook.png',
+    hash: 'nook',
+    altSuggestion: 'A reading corner with an armchair and shelves of books'
+  };
 
   /** Business Home, whose Gallery already shows the reading nook (with alt text of its own), and the studio photo
    *  imported but not used anywhere. The author is editing Home. */
@@ -533,18 +629,37 @@ describe('placing a library image from Assets (issue #13)', () => {
     const home = session.state.site.homePageId;
     const owner: OwnerRef = { kind: 'page', id: home };
     const page = () => session!.state.pages[home];
-    const gallery = Object.values(page().nodes).find((n): n is InstanceNode => n.kind === 'instance' && session!.state.components[n.definitionId]?.componentId === 'media.gallery')!;
+    const gallery = Object.values(page().nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && session!.state.components[n.definitionId]?.componentId === 'media.gallery'
+    )!;
     expect(gallery).toBeTruthy();
-    await write([{ type: 'asset.add', asset: nook }, { type: 'asset.add', asset: photo }], 'Import images');
+    await write(
+      [
+        { type: 'asset.add', asset: nook },
+        { type: 'asset.add', asset: photo }
+      ],
+      'Import images'
+    );
     const item = (gallery.props.images as Array<{ id: string }>)[2].id;
-    await write([{ type: 'instance.setProp', owner, nodeId: gallery.id, prop: 'images', itemId: item, field: 'image', value: { assetId: nook.id, alt: 'The reading room at the Old Mill' } }]);
+    await write([
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: gallery.id,
+        prop: 'images',
+        itemId: item,
+        field: 'image',
+        value: { assetId: nook.id, alt: 'The reading room at the Old Mill' }
+      }
+    ]);
     store.setState({ pageId: home, mode: 'edit', definitionMode: null, selection: null });
     const uses = (id: string) => assetUsages(session!.state)[id] ?? 0;
     const entries = () => session!.historyInfo().entries.length;
     const galleryName = session.state.components[gallery.definitionId].name;
     return { home, owner, page, gallery: gallery.id, item, galleryName, uses, entries };
   }
-  const placed = (page: { nodes: Record<string, GraphNode> }, assetId: string) => Object.values(page.nodes).filter((n): n is ImageNode => n.kind === 'image' && (n.image as ImageValue).assetId === assetId);
+  const placed = (page: { nodes: Record<string, GraphNode> }, assetId: string) =>
+    Object.values(page.nodes).filter((n): n is ImageNode => n.kind === 'image' && (n.image as ImageValue).assetId === assetId);
 
   it('places another copy of an image used elsewhere after the selected Gallery, keeping that use, in one change', async () => {
     const { home, owner, page, gallery, galleryName, uses, entries } = await library();
@@ -621,7 +736,10 @@ describe('placing a library image from Assets (issue #13)', () => {
     expect(p.where).toEqual({ lead: 'inside', target: 'Section', node: true });
     expect(await actions.placeAsset(photo.id, p.key!)).toBe(true);
     expect(placed(page(), photo.id)).toHaveLength(1);
-    expect((page().nodes[after.id] as InstanceNode).slots!.content).toEqual([placed(page(), nook.id)[0].id, placed(page(), photo.id)[0].id]);
+    expect((page().nodes[after.id] as InstanceNode).slots!.content).toEqual([
+      placed(page(), nook.id)[0].id,
+      placed(page(), photo.id)[0].id
+    ]);
     expect(Object.values(session!.state.site.shell.header.nodes).some((n) => n.kind === 'image')).toBe(false);
   });
 
@@ -641,12 +759,22 @@ describe('placing a library image from Assets (issue #13)', () => {
     expect(actions.imagePlacement()).toEqual({ at: null, reason: 'The AI is making changes. You can place the image once it finishes.' });
     store.setState({ snapshot: { ...snapshot()!, readOnly: { reason: 'Made by a newer version.' } } as unknown as ProjectSnapshot });
     expect(actions.imagePlacement()).toEqual({ at: null, reason: 'Made by a newer version.' });
-    store.setState({ snapshot: { ...snapshot()!, missingAssets: [{ assetId: photo.id, original: true, variants: [], damaged: [] }] } as unknown as ProjectSnapshot });
+    store.setState({
+      snapshot: {
+        ...snapshot()!,
+        missingAssets: [{ assetId: photo.id, original: true, variants: [], damaged: [] }]
+      } as unknown as ProjectSnapshot
+    });
     expect(await actions.placeAsset(photo.id, actions.imagePlacement().key!)).toBe(false);
     expect(lastToast()).toMatchObject({ kind: 'error', text: 'Locate the file to place this image.' });
     expect(applyCalls).toBe(0);
     // Smaller copies missing, with the original there: it is placed, and the copies are made again from it.
-    store.setState({ snapshot: { ...snapshot()!, missingAssets: [{ assetId: photo.id, original: false, variants: [640], damaged: [] }] } as unknown as ProjectSnapshot });
+    store.setState({
+      snapshot: {
+        ...snapshot()!,
+        missingAssets: [{ assetId: photo.id, original: false, variants: [640], damaged: [] }]
+      } as unknown as ProjectSnapshot
+    });
     expect(await actions.placeAsset(photo.id, actions.imagePlacement().key!)).toBe(true);
   });
 
@@ -660,7 +788,10 @@ describe('placing a library image from Assets (issue #13)', () => {
     expect(await actions.placeAsset(nook.id, shown)).toBe(false);
     expect(page().rootIds).toEqual(roots);
     expect(applyCalls).toBe(0);
-    expect(lastToast()).toMatchObject({ kind: 'info', text: 'Where the image would go has changed. Check the new place, then place it again.' });
+    expect(lastToast()).toMatchObject({
+      kind: 'info',
+      text: 'Where the image would go has changed. Check the new place, then place it again.'
+    });
   });
 
   it('places nothing when the page or the Gallery it goes after changed, even at the same position', async () => {
@@ -691,7 +822,10 @@ describe('placing a library image from Assets (issue #13)', () => {
     beforeApply = () => write([{ type: 'node.move', owner, nodeId: gallery, parentId: null, index: 0 }]);
     expect(await actions.placeAsset(nook.id, shown)).toBe(false);
     expect(placed(page(), nook.id)).toEqual([]);
-    expect(lastToast()).toMatchObject({ kind: 'info', text: 'Where the image would go has changed. Check the new place, then place it again.' });
+    expect(lastToast()).toMatchObject({
+      kind: 'info',
+      text: 'Where the image would go has changed. Check the new place, then place it again.'
+    });
     // One that leaves the destination as it was (a rename) does not stop it.
     publish();
     shown = actions.imagePlacement().key!;
@@ -712,7 +846,10 @@ describe('placing a library image from Assets (issue #13)', () => {
     // landed, and this window hears of each change only after its answer.
     lateBroadcast = 40;
     const renamed = store.applyOps([{ type: 'asset.update', assetId: nook.id, name: 'Reading corner' }], 'Rename image');
-    const typed = store.applyOps([{ type: 'asset.update', assetId: nook.id, altSuggestion: 'Armchair and bookshelves by a window' }], 'Edit alt suggestion');
+    const typed = store.applyOps(
+      [{ type: 'asset.update', assetId: nook.id, altSuggestion: 'Armchair and bookshelves by a window' }],
+      'Edit alt suggestion'
+    );
     expect(await actions.placeAsset(nook.id, shown)).toBe(true);
     await Promise.all([renamed, typed]);
     expect(placed(page(), nook.id).map((n) => (n.image as ImageValue).alt)).toEqual(['Armchair and bookshelves by a window']);
@@ -785,7 +922,10 @@ describe('placing a library image from Assets (issue #13)', () => {
     const selected = () => store.getState().selection as { nodeId: string } | null;
     expect(store.getState().selection).toEqual({ owner, instancePath: [], nodeId: left });
     // So the next element fills it; then a click on the other column's frame (#511) selects it, and Insert fills that.
-    for (const [column, text, pick] of [[left, 'Left words', false], [right, 'Right words', true]] as const) {
+    for (const [column, text, pick] of [
+      [left, 'Left words', false],
+      [right, 'Right words', true]
+    ] as const) {
       if (pick) store.setState({ selection: { owner, instancePath: [], nodeId: column } });
       const before = entries();
       await actions.insert({ primitive: 'paragraph', text }, 'Paragraph');
@@ -831,7 +971,8 @@ describe('placing a library image from Assets (issue #13)', () => {
       { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }
     ]);
     const [first, last] = sections.results!.map((r) => r.nodeId as string);
-    const stack = (await write([{ type: 'node.insert', owner, parentId: first, slot: 'content', primitive: 'stack' }])).results![0].nodeId as string;
+    const stack = (await write([{ type: 'node.insert', owner, parentId: first, slot: 'content', primitive: 'stack' }])).results![0]
+      .nodeId as string;
     const made = await write([{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Feature card' }]);
     const card = made.results![0].definitionId as string;
     const content = (id: string) => (page().nodes[id] as InstanceNode).slots?.content ?? [];
@@ -896,13 +1037,16 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(content(last)).toEqual(lastContent);
     };
     await checkGallery(rootIds().at(-1)!);
-    const last = (await write([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }])).results![0].nodeId as string;
+    const last = (await write([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }])).results![0]
+      .nodeId as string;
     await checkGallery(last);
     const lastContent = content(last);
 
     // A part of a section that takes content, with another such section after it: the element goes into its slot and
     // the section after it, not into the page's last section.
-    const [first] = (await write([{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }])).results!.map((r) => r.nodeId as string);
+    const [first] = (await write([{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }])).results!.map(
+      (r) => r.nodeId as string
+    );
     const container = { owner, instancePath: [first], nodeId: definitionOf(first).parts.container.nodeId, partId: 'container' };
     store.setState({ selection: container });
     expect(actions.insertionPoint('element')).toEqual({ owner, parentId: first, slot: 'content' });
@@ -921,13 +1065,22 @@ describe('placing a library image from Assets (issue #13)', () => {
     expect(rootIds().slice(2)).toEqual(beforeSection.slice(1));
 
     // Edit everywhere: a section placed in a component's design is read the same way, from a part of it.
-    const stack = (await write([{ type: 'node.insert', owner, parentId: first, slot: 'content', primitive: 'stack' }])).results![0].nodeId as string;
-    const card = (await write([{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Feature card' }])).results![0].definitionId as string;
+    const stack = (await write([{ type: 'node.insert', owner, parentId: first, slot: 'content', primitive: 'stack' }])).results![0]
+      .nodeId as string;
+    const card = (await write([{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Feature card' }])).results![0]
+      .definitionId as string;
     const inside: OwnerRef = { kind: 'component', id: card };
     const root = state().components[card].tree!.rootIds[0];
-    const nested = (await write([{ type: 'node.insert', owner: inside, parentId: root, componentId: 'layout.section' }])).results![0].nodeId as string;
+    const nested = (await write([{ type: 'node.insert', owner: inside, parentId: root, componentId: 'layout.section' }])).results![0]
+      .nodeId as string;
     const nestedDef = state().components[(state().components[card].tree!.nodes[nested] as InstanceNode).definitionId];
-    const part = { owner: inside, instancePath: [nested], nodeId: nestedDef.parts.container.nodeId, partId: 'container', itemPath: ['row-1'] };
+    const part = {
+      owner: inside,
+      instancePath: [nested],
+      nodeId: nestedDef.parts.container.nodeId,
+      partId: 'container',
+      itemPath: ['row-1']
+    };
     store.setState({ definitionMode: { definitionId: card, returnPageId: home }, selection: part });
     expect(actions.insertionPoint('element')).toEqual({ owner: inside, parentId: nested, slot: 'content' });
     expect(actions.insertionPoint('section')).toEqual({ owner: inside, parentId: root });
@@ -961,7 +1114,9 @@ describe('placing a library image from Assets (issue #13)', () => {
     expect(entries()).toBe(history + 4);
     await session!.undo();
     await session!.undo();
-    expect(session!.state.pages[owner.id].nodes[nodeId]).toMatchObject({ text: [{ type: 'ul', items: [[{ text: 'Two words' }], [{ text: 'One' }]] }] });
+    expect(session!.state.pages[owner.id].nodes[nodeId]).toMatchObject({
+      text: [{ type: 'ul', items: [[{ text: 'Two words' }], [{ text: 'One' }]] }]
+    });
   });
 
   it('does not wait on a long import elsewhere before placing', async () => {
@@ -1012,7 +1167,12 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(await actions.placeAsset(nook.id, actions.imagePlacement().key!)).toBe(true);
       const first = placed(page(), nook.id)[0].id;
       // A new target, not a call for the Inspector: the AI stays, its next message about the image.
-      expect(store.getState()).toMatchObject({ selection: { owner, instancePath: [], nodeId: first }, aiOpen: true, dockOpen: false, chatContextEnabled: { scope: 'selection' } });
+      expect(store.getState()).toMatchObject({
+        selection: { owner, instancePath: [], nodeId: first },
+        aiOpen: true,
+        dockOpen: false,
+        chatContextEnabled: { scope: 'selection' }
+      });
       // Dropped between content on the canvas, the same.
       expect(await actions.dropAssetAt(photo.id, { owner, parentId: null, index: 0 }, store.getState().snapshot!.revision)).toBe(true);
       const dropped = placed(page(), photo.id)[0].id;
@@ -1157,7 +1317,9 @@ describe('placing a library image from Assets (issue #13)', () => {
     /** Home's Split hero, with its image emptied, and the images a drag from Assets finds on Home now. */
     async function onHome(prepare?: (s: ProjectState) => void) {
       const lib = await library(prepare);
-      const hero = Object.values(lib.page().nodes).find((n): n is InstanceNode => n.kind === 'instance' && session!.state.components[n.definitionId]?.componentId === 'hero.split')!;
+      const hero = Object.values(lib.page().nodes).find(
+        (n): n is InstanceNode => n.kind === 'instance' && session!.state.components[n.definitionId]?.componentId === 'hero.split'
+      )!;
       expect(hero).toBeTruthy();
       await write([{ type: 'instance.setProp', owner: lib.owner, nodeId: hero.id, prop: 'image', value: { assetId: null, alt: '' } }]);
       const targets = () => imageDropTargets(store.getState().snapshot!.state, lib.home);
@@ -1175,7 +1337,12 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(applyCalls).toBe(1);
       expect(entries()).toBe(history + 1);
       // The hero is selected, with its inspector open at the image field.
-      expect(store.getState()).toMatchObject({ selection: { owner, instancePath: [], nodeId: hero }, rightTab: 'inspect', dockOpen: true, inspectorFocus: { owner, nodeId: hero, prop: 'image' } });
+      expect(store.getState()).toMatchObject({
+        selection: { owner, instancePath: [], nodeId: hero },
+        rightTab: 'inspect',
+        dockOpen: true,
+        inspectorFocus: { owner, nodeId: hero, prop: 'image' }
+      });
       const note = lastToast()!;
       expect(note).toMatchObject({ kind: 'info', text: `Placed “${photo.name}” as Image in Split hero.` });
       note.action!.run();
@@ -1187,20 +1354,37 @@ describe('placing a library image from Assets (issue #13)', () => {
       // A Gallery designed in the editor, added to Home (Foundation's takes a drop on one row too: the test below).
       let gallery = '';
       const { owner, page, targets, uses } = await onHome((s) => {
-        const placed = makeInstance(projectDesign(s, GALLERY), { images: [{ image: { assetId: null, alt: '' }, caption: 'One' }, { image: { assetId: null, alt: '' }, caption: 'Two' }] });
+        const placed = makeInstance(projectDesign(s, GALLERY), {
+          images: [
+            { image: { assetId: null, alt: '' }, caption: 'One' },
+            { image: { assetId: null, alt: '' }, caption: 'Two' }
+          ]
+        });
         s.pages[s.site.homePageId].nodes[placed.id] = placed;
         s.pages[s.site.homePageId].rootIds.push(placed.id);
         gallery = placed.id;
       });
       const rows = () => (page().nodes[gallery] as InstanceNode).props.images as Array<{ id: string; image: ImageValue }>;
       const item = rows()[1].id;
-      await write([{ type: 'instance.setProp', owner, nodeId: gallery, prop: 'images', itemId: item, field: 'image', value: { assetId: nook.id, alt: 'The nook' } }]);
+      await write([
+        {
+          type: 'instance.setProp',
+          owner,
+          nodeId: gallery,
+          prop: 'images',
+          itemId: item,
+          field: 'image',
+          value: { assetId: nook.id, alt: 'The nook' }
+        }
+      ]);
       const used = uses(nook.id);
       const target = targets().find((t) => t.field?.nodeId === gallery && t.field.itemId === item)!;
       expect(target).toMatchObject({ unfilled: false, field: { prop: 'images', field: 'image' } });
       const before = structuredClone(rows());
       expect(await actions.dropAsset(photo.id, target, store.getState().snapshot!.revision)).toBe(true);
-      expect(rows().map((r) => r.image)).toEqual(before.map((r) => (r.id === item ? { assetId: photo.id, alt: photo.altSuggestion } : r.image)));
+      expect(rows().map((r) => r.image)).toEqual(
+        before.map((r) => (r.id === item ? { assetId: photo.id, alt: photo.altSuggestion } : r.image))
+      );
       expect(uses(nook.id)).toBe(used - 1);
       expect(store.getState().inspectorFocus).toMatchObject({ owner, nodeId: gallery, prop: 'images', itemId: item, field: 'image' });
       expect(lastToast()!.text).toBe(`Replaced ${target.label} with “${photo.name}”.`);
@@ -1211,7 +1395,10 @@ describe('placing a library image from Assets (issue #13)', () => {
 
     it('offers one picture of the release’s Gallery as a drop target of its own (#1386)', async () => {
       const { gallery, item, targets } = await onHome();
-      expect(targets().find((t) => t.field?.nodeId === gallery && t.field.itemId === item)).toMatchObject({ unfilled: false, field: { prop: 'images', field: 'image' } });
+      expect(targets().find((t) => t.field?.nodeId === gallery && t.field.itemId === item)).toMatchObject({
+        unfilled: false,
+        field: { prop: 'images', field: 'image' }
+      });
     });
 
     it('is refused for the reasons Place on page gives, and changes nothing', async () => {
@@ -1225,23 +1412,46 @@ describe('placing a library image from Assets (issue #13)', () => {
       };
       store.setState({ mode: 'preview' });
       await refused('Switch to Edit to place the image on a page.');
-      store.setState({ mode: 'edit', definitionMode: { definitionId: (page().nodes[hero] as InstanceNode).definitionId, returnPageId: page().id } });
+      store.setState({
+        mode: 'edit',
+        definitionMode: { definitionId: (page().nodes[hero] as InstanceNode).definitionId, returnPageId: page().id }
+      });
       await refused('Finish editing this component to place the image on a page.');
       store.setState({ definitionMode: null, snapshot: { ...snapshot()!, aiBusy: true } });
       await refused('The AI is making changes. You can place the image once it finishes.');
       store.setState({ snapshot: { ...snapshot()!, readOnly: { reason: 'Made by a newer version.' } } as unknown as ProjectSnapshot });
       await refused('Made by a newer version.');
-      store.setState({ snapshot: { ...snapshot()!, missingAssets: [{ assetId: photo.id, original: true, variants: [], damaged: [] }] } as unknown as ProjectSnapshot });
+      store.setState({
+        snapshot: {
+          ...snapshot()!,
+          missingAssets: [{ assetId: photo.id, original: true, variants: [], damaged: [] }]
+        } as unknown as ProjectSnapshot
+      });
       await refused('Locate the file to place this image.');
       // Smaller copies missing: the page shows those, so they are made again first, as the Place on page button says.
-      store.setState({ snapshot: { ...snapshot()!, missingAssets: [{ assetId: photo.id, original: false, variants: [640], damaged: [] }] } as unknown as ProjectSnapshot });
+      store.setState({
+        snapshot: {
+          ...snapshot()!,
+          missingAssets: [{ assetId: photo.id, original: false, variants: [640], damaged: [] }]
+        } as unknown as ProjectSnapshot
+      });
       await refused('Make the missing copy again to place this image.');
-      store.setState({ snapshot: { ...snapshot()!, missingAssets: [{ assetId: photo.id, original: false, variants: [640, 1280], damaged: [] }] } as unknown as ProjectSnapshot });
+      store.setState({
+        snapshot: {
+          ...snapshot()!,
+          missingAssets: [{ assetId: photo.id, original: false, variants: [640, 1280], damaged: [] }]
+        } as unknown as ProjectSnapshot
+      });
       await refused('Make the missing copies again to place this image.');
       expect(applyCalls).toBe(0);
       expect((page().nodes[hero] as InstanceNode).props.image).toEqual({ assetId: null, alt: '' });
       // Another picture's missing file is no reason.
-      store.setState({ snapshot: { ...snapshot()!, missingAssets: [{ assetId: nook.id, original: true, variants: [], damaged: [] }] } as unknown as ProjectSnapshot });
+      store.setState({
+        snapshot: {
+          ...snapshot()!,
+          missingAssets: [{ assetId: nook.id, original: true, variants: [], damaged: [] }]
+        } as unknown as ProjectSnapshot
+      });
       expect(actions.assetDropRefusal(photo.id)).toBeNull();
       expect(await actions.dropAsset(photo.id, target, revision)).toBe(true);
     });
@@ -1252,7 +1462,12 @@ describe('placing a library image from Assets (issue #13)', () => {
       // Dropped while another tab is open: the hero's field opens in the Inspector.
       store.setState({ rightTab: 'styles', dockOpen: true });
       expect(await actions.dropAsset(photo.id, target, store.getState().snapshot!.revision)).toBe(true);
-      expect(store.getState()).toMatchObject({ selection: { owner, nodeId: hero }, rightTab: 'inspect', dockOpen: true, inspectorFocus: { nodeId: hero, prop: 'image' } });
+      expect(store.getState()).toMatchObject({
+        selection: { owner, nodeId: hero },
+        rightTab: 'inspect',
+        dockOpen: true,
+        inspectorFocus: { nodeId: hero, prop: 'image' }
+      });
       // The author opens the AI column while the next drop saves: it stays there, with nothing asked of the Inspector.
       store.setState({ inspectorFocus: null });
       const next = targets().find((t) => t.field?.nodeId === hero)!;
@@ -1294,7 +1509,9 @@ describe('placing a library image from Assets (issue #13)', () => {
     async function onHome() {
       const lib = await library();
       const { owner } = lib;
-      const [section] = (await write([{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }])).results!.map((r) => r.nodeId as string);
+      const [section] = (
+        await write([{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }])
+      ).results!.map((r) => r.nodeId as string);
       const [intro, more, grid] = (
         await write([
           { type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'paragraph', text: 'Intro' },
@@ -1302,7 +1519,9 @@ describe('placing a library image from Assets (issue #13)', () => {
           { type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'grid' }
         ])
       ).results!.map((r) => r.nodeId as string);
-      const [column] = (await write([{ type: 'node.insert', owner, parentId: grid, primitive: 'stack' }])).results!.map((r) => r.nodeId as string);
+      const [column] = (await write([{ type: 'node.insert', owner, parentId: grid, primitive: 'stack' }])).results!.map(
+        (r) => r.nodeId as string
+      );
       const revision = () => store.getState().snapshot!.revision;
       return { ...lib, section, intro, more, grid, column, revision };
     }
@@ -1322,7 +1541,11 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(img).toMatchObject({ kind: 'image', image: { assetId: photo.id, alt: photo.altSuggestion } });
       expect(applyCalls).toBe(1);
       expect(entries()).toBe(history + 1);
-      expect(store.getState()).toMatchObject({ selection: { owner, instancePath: [], nodeId: img.id }, rightTab: 'inspect', dockOpen: true });
+      expect(store.getState()).toMatchObject({
+        selection: { owner, instancePath: [], nodeId: img.id },
+        rightTab: 'inspect',
+        dockOpen: true
+      });
       const note = lastToast()!;
       expect(note).toMatchObject({ kind: 'info', text: 'Placed “Studio at sunrise.png” in a new section after Section on Home.' });
       const placedRevision = revision();
@@ -1379,13 +1602,21 @@ describe('placing a library image from Assets (issue #13)', () => {
       };
       store.setState({ mode: 'preview' });
       await refused('Switch to Edit to place the image on a page.');
-      store.setState({ mode: 'edit', definitionMode: { definitionId: (page().nodes[section] as InstanceNode).definitionId, returnPageId: page().id } });
+      store.setState({
+        mode: 'edit',
+        definitionMode: { definitionId: (page().nodes[section] as InstanceNode).definitionId, returnPageId: page().id }
+      });
       await refused('Finish editing this component to place the image on a page.');
       store.setState({ definitionMode: null, snapshot: { ...snapshot()!, aiBusy: true } });
       await refused('The AI is making changes. You can place the image once it finishes.');
       store.setState({ snapshot: { ...snapshot()!, readOnly: { reason: 'Made by a newer version.' } } as unknown as ProjectSnapshot });
       await refused('Made by a newer version.');
-      store.setState({ snapshot: { ...snapshot()!, missingAssets: [{ assetId: photo.id, original: true, variants: [], damaged: [] }] } as unknown as ProjectSnapshot });
+      store.setState({
+        snapshot: {
+          ...snapshot()!,
+          missingAssets: [{ assetId: photo.id, original: true, variants: [], damaged: [] }]
+        } as unknown as ProjectSnapshot
+      });
       await refused('Locate the file to place this image.');
       expect(applyCalls).toBe(calls);
       expect(page()).toEqual(before);
@@ -1486,7 +1717,10 @@ describe('reviewing a phone photo before it is placed (issue #230)', () => {
     for (let i = 0; i < 50 && !importing; i++) await tick();
     // From the moment the author confirms, a placement is owed.
     expect(store.getState().pendingSave).toBe(1);
-    expect(importing!.choices).toEqual({ opening: key(), files: [{ path: '/photos/studio-at-sunrise.png', fingerprint: 'sha:/photos/studio-at-sunrise.png', webCopy: true }] });
+    expect(importing!.choices).toEqual({
+      opening: key(),
+      files: [{ path: '/photos/studio-at-sunrise.png', fingerprint: 'sha:/photos/studio-at-sunrise.png', webCopy: true }]
+    });
     await importing!.release();
     expect(await run).toEqual({ kind: 'placed', assetId: photo.id });
     expect(image(a).assetId).toBe(photo.id);
@@ -1531,7 +1765,11 @@ describe('reviewing a phone photo before it is placed (issue #230)', () => {
 
   it('adds nothing, and owes nothing, when the only photo chosen can’t be converted here', async () => {
     const { a, image, field } = await setup();
-    reviewRow = { action: 'refuse', format: 'HEIC', reason: 'it is a HEIC photo, which browsers can’t show, and this computer has no converter for it.' };
+    reviewRow = {
+      action: 'refuse',
+      format: 'HEIC',
+      reason: 'it is a HEIC photo, which browsers can’t show, and this computer has no converter for it.'
+    };
     const run = beginImport(field(a));
     const modal = await shownReview();
     review.settleImportReview(modal.id, new Set());
@@ -1543,4 +1781,3 @@ describe('reviewing a phone photo before it is placed (issue #230)', () => {
     expect(reviews).toBe(1);
   });
 });
-

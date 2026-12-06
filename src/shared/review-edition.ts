@@ -58,7 +58,11 @@ export interface ReviewWidth {
 const titleText = (t: unknown): string => (typeof t === 'string' ? t : '');
 
 /** An entry the site has a page for, as one that can be captured. */
-const entryPage = (e: SiteEntry, drafts?: ReviewShown): ReviewPage => ({ route: e.route, title: titleText(e.entry.title), ...(drafts?.entries.has(e.entry.id) ? { draft: true as const } : {}) });
+const entryPage = (e: SiteEntry, drafts?: ReviewShown): ReviewPage => ({
+  route: e.route,
+  title: titleText(e.entry.title),
+  ...(drafts?.entries.has(e.entry.id) ? { draft: true as const } : {})
+});
 
 /**
  * Every page the published site `live` has, with the title the edition names it by: its pages in the site's order,
@@ -68,7 +72,13 @@ const entryPage = (e: SiteEntry, drafts?: ReviewShown): ReviewPage => ({ route: 
  */
 export function reviewPages(live: ProjectState, drafts?: ReviewShown): ReviewPage[] {
   return [
-    ...live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => ({ route: live.pages[id].route, title: titleText(live.pages[id].title), ...(drafts?.pages.has(id) ? { draft: true as const } : {}) })),
+    ...live.site.pageOrder
+      .filter((id) => Object.hasOwn(live.pages, id))
+      .map((id) => ({
+        route: live.pages[id].route,
+        title: titleText(live.pages[id].title),
+        ...(drafts?.pages.has(id) ? { draft: true as const } : {})
+      })),
     ...siteEntries(live).map((e) => entryPage(e, drafts)),
     ...archivePages(live).map((a) => ({ route: a.route, title: archiveWords(live, a).name }))
   ];
@@ -81,10 +91,17 @@ const isDraft = (state: ProjectState, id: string): boolean => state.pages[id]?.d
 const takenRoutes = (live: ProjectState): Set<string> => new Set(reviewPages(live).map((p) => p.route.toLowerCase()));
 
 const draftPageIds = (state: ProjectState, taken: ReadonlySet<string>): string[] =>
-  state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id) && isDraft(state, id) && typeof state.pages[id].route === 'string' && !taken.has(state.pages[id].route.toLowerCase()));
+  state.site.pageOrder.filter(
+    (id) =>
+      Object.hasOwn(state.pages, id) &&
+      isDraft(state, id) &&
+      typeof state.pages[id].route === 'string' &&
+      !taken.has(state.pages[id].route.toLowerCase())
+  );
 
 /** Of `entries` (siteEntries of the whole project, so each address is one entry's), the drafts a review can show. */
-const draftEntriesOf = (entries: readonly SiteEntry[], taken: ReadonlySet<string>): SiteEntry[] => entries.filter((e) => isDraftEntry(e.entry) && !taken.has(e.route.toLowerCase()));
+const draftEntriesOf = (entries: readonly SiteEntry[], taken: ReadonlySet<string>): SiteEntry[] =>
+  entries.filter((e) => isDraftEntry(e.entry) && !taken.has(e.route.toLowerCase()));
 
 /**
  * The draft pages and draft collection entries of `state` a review can show (#1848, #2327), each in the site's order:
@@ -99,7 +116,14 @@ export function reviewDraftIds(state: ProjectState, live: ProjectState): ReviewD
 
 /** The collections of `state` with only the entries `keep` says; a damaged entry or collection is left as siteEntries reads it: without. */
 const keepEntries = (state: ProjectState, keep: (e: EntryDoc) => boolean): ProjectState['collections'] =>
-  Object.fromEntries(Object.entries(state.collections ?? {}).map(([id, c]) => [id, c?.entries && typeof c.entries === 'object' ? { ...c, entries: Object.fromEntries(Object.entries(c.entries).filter(([, e]) => !!e && typeof e === 'object' && keep(e))) } : c]));
+  Object.fromEntries(
+    Object.entries(state.collections ?? {}).map(([id, c]) => [
+      id,
+      c?.entries && typeof c.entries === 'object'
+        ? { ...c, entries: Object.fromEntries(Object.entries(c.entries).filter(([, e]) => !!e && typeof e === 'object' && keep(e))) }
+        : c
+    ])
+  );
 
 /**
  * The pages the author can choose to capture (#1848, #2327): every page the published site `live` has, and every draft
@@ -112,12 +136,20 @@ export function reviewChoices(state: ProjectState, live: ProjectState): ReviewCh
   const published = reviewPages(live);
   const pageCount = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).length;
   const pages = state.site.pageOrder.flatMap((id): ReviewChoice[] =>
-    drafts.has(id) ? [{ route: state.pages[id].route, title: titleText(state.pages[id].title), draft: true, pageId: id }] : Object.hasOwn(live.pages, id) ? [{ route: live.pages[id].route, title: titleText(live.pages[id].title) }] : []
+    drafts.has(id)
+      ? [{ route: state.pages[id].route, title: titleText(state.pages[id].title), draft: true, pageId: id }]
+      : Object.hasOwn(live.pages, id)
+        ? [{ route: live.pages[id].route, title: titleText(live.pages[id].title) }]
+        : []
   );
   const offered = new Set(draftEntriesOf(siteEntries(state), taken).map((e) => e.entry));
   // In the order the website would list them with every draft offered published: no other draft takes part, so one at a
   // published entry's address moves nothing.
-  const entries = siteEntries({ ...state, pages: live.pages, collections: keepEntries(state, (e) => !isDraftEntry(e) || offered.has(e)) }).map((e): ReviewChoice =>
+  const entries = siteEntries({
+    ...state,
+    pages: live.pages,
+    collections: keepEntries(state, (e) => !isDraftEntry(e) || offered.has(e))
+  }).map((e): ReviewChoice =>
     offered.has(e.entry) ? { route: e.route, title: titleText(e.entry.title), draft: true, entryId: e.entry.id } : entryPage(e)
   );
   return [...pages, ...entries, ...published.slice(pageCount + siteEntries(live).length)];
@@ -137,7 +169,9 @@ export function reviewState(state: ProjectState, live: ProjectState, drafts: Rev
   };
   const shown = { pages: shownOf(drafts.pages, offered.pages), entries: shownOf(drafts.entries, offered.entries) };
   if (!shown.pages.size && !shown.entries.size) return { state, shown };
-  const pages = shown.pages.size ? Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, shown.pages.has(id) ? { ...p, draft: false } : p])) : state.pages;
+  const pages = shown.pages.size
+    ? Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, shown.pages.has(id) ? { ...p, draft: false } : p]))
+    : state.pages;
   // Each collection with an entry shown is copied once, however many of its entries are.
   const collections = { ...state.collections };
   const copied = new Set<string>();
@@ -153,7 +187,12 @@ export function reviewState(state: ProjectState, live: ProjectState, drafts: Rev
   return { state: { ...state, pages, collections }, shown };
 }
 
-const idList = (asked: unknown): string[] | null => (asked === undefined ? [] : Array.isArray(asked) && asked.every((id) => typeof id === 'string' && id) ? [...new Set(asked as string[])] : null);
+const idList = (asked: unknown): string[] | null =>
+  asked === undefined
+    ? []
+    : Array.isArray(asked) && asked.every((id) => typeof id === 'string' && id)
+      ? [...new Set(asked as string[])]
+      : null;
 
 /** The draft pages and draft entries asked for (#1848, #2327), by their IDs: absent means none. */
 export function reviewDraftsAsked(pages: unknown, entries: unknown): ReviewDrafts | { error: string } {
@@ -172,7 +211,11 @@ export type ReviewCaptureReason = 'navigation' | 'fonts' | 'assets' | 'too-tall'
  * two), a label that groups what follows (the page's header, a tab's panel), or any other run of text the page shows. What the offline sheet gives a reader who cannot, or would rather
  * not, read the picture.
  */
-export type ReviewCopyBlock = { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string } | { type: 'item'; list: number; ordered: boolean; text: string } | { type: 'text'; text: string } | { type: 'group'; text: string };
+export type ReviewCopyBlock =
+  | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string }
+  | { type: 'item'; list: number; ordered: boolean; text: string }
+  | { type: 'text'; text: string }
+  | { type: 'group'; text: string };
 
 /**
  * A picture's readable text, kept in a file of its own beside the picture (so an edition's manifest stays small
@@ -193,7 +236,15 @@ const keysAre = (o: object, keys: string[]) => Object.keys(o).length === keys.le
 /** Whether `v` is a picture's readable text as an edition records it, with nothing else in it. */
 export function isReviewCopy(v: unknown): v is ReviewCopy {
   const o = v as { blocks?: unknown; complete?: unknown } | null;
-  if (!o || typeof o !== 'object' || !keysAre(o, ['blocks', 'complete']) || typeof o.complete !== 'boolean' || !Array.isArray(o.blocks) || o.blocks.length > MAX_REVIEW_COPY_BLOCKS) return false;
+  if (
+    !o ||
+    typeof o !== 'object' ||
+    !keysAre(o, ['blocks', 'complete']) ||
+    typeof o.complete !== 'boolean' ||
+    !Array.isArray(o.blocks) ||
+    o.blocks.length > MAX_REVIEW_COPY_BLOCKS
+  )
+    return false;
   let chars = 0;
   for (const b of o.blocks as Array<Record<string, unknown> | null>) {
     if (!b || typeof b !== 'object' || typeof b.text !== 'string' || !b.text) return false;
@@ -202,7 +253,10 @@ export function isReviewCopy(v: unknown): v is ReviewCopy {
       b.type === 'heading'
         ? keysAre(b, ['type', 'level', 'text']) && Number.isInteger(b.level) && (b.level as number) >= 1 && (b.level as number) <= 6
         : b.type === 'item'
-          ? keysAre(b, ['type', 'list', 'ordered', 'text']) && Number.isInteger(b.list) && (b.list as number) >= 0 && typeof b.ordered === 'boolean'
+          ? keysAre(b, ['type', 'list', 'ordered', 'text']) &&
+            Number.isInteger(b.list) &&
+            (b.list as number) >= 0 &&
+            typeof b.ordered === 'boolean'
           : (b.type === 'text' || b.type === 'group') && keysAre(b, ['type', 'text']);
     if (!ok) return false;
   }
@@ -214,7 +268,15 @@ export function isReviewCopy(v: unknown): v is ReviewCopy {
  * text could not be read: the picture is kept all the same), or why there is none.
  */
 export type ReviewCapture =
-  | { route: string; width: number; status: 'captured'; file: string; height: number; sha256: string; copy: { file: string; sha256: string } | null }
+  | {
+      route: string;
+      width: number;
+      status: 'captured';
+      file: string;
+      height: number;
+      sha256: string;
+      copy: { file: string; sha256: string } | null;
+    }
   | { route: string; width: number; status: 'unavailable'; reason: ReviewCaptureReason; detail: string };
 
 /** What an edition's manifest.json says. */
@@ -275,7 +337,8 @@ export function reviewMissingPictures(m: Pick<ReviewEditionManifest, 'routes' | 
     if (c.status === 'captured') return [];
     const page = m.routes.find((p) => p.route === c.route);
     const width = m.widths.find((w) => w.width === c.width);
-    const detail = typeof c.detail === 'string' && c.detail.trim() ? c.detail.trim() : (REVIEW_REASON_WORDS[c.reason] ?? REVIEW_REASON_WORDS.failed);
+    const detail =
+      typeof c.detail === 'string' && c.detail.trim() ? c.detail.trim() : (REVIEW_REASON_WORDS[c.reason] ?? REVIEW_REASON_WORDS.failed);
     return [{ route: c.route, title: page?.title ?? '', label: width?.label ?? '', width: c.width, reason: c.reason, detail }];
   });
 }
@@ -288,7 +351,9 @@ export function missingPictureWords(p: ReviewMissingPicture): string {
 
 /** What capturing an edition came to: the edition kept and where, or why there is none. */
 /** What capturing an edition came to; `stopped` when the author stopped it, so nothing was kept and nothing went wrong (#1413). */
-export type ReviewEditionResult = { ok: true; edition: ReviewEditionManifest; path: string; message: string } | { ok: false; message: string; details?: string; stopped?: true };
+export type ReviewEditionResult =
+  | { ok: true; edition: ReviewEditionManifest; path: string; message: string }
+  | { ok: false; message: string; details?: string; stopped?: true };
 
 /**
  * Where the edition being captured has got to (#1413), sent as `review:progress` while it is captured: the website
@@ -297,7 +362,10 @@ export type ReviewEditionResult = { ok: true; edition: ReviewEditionManifest; pa
  * (it travels apart from it), so the editor shows only those of the capture it is waiting for.
  */
 export type ReviewCaptureProgress = { id: string } & ReviewCaptureStep;
-export type ReviewCaptureStep = { phase: 'build' } | { phase: 'capture'; done: number; total: number; route: string; title: string; label: string } | { phase: 'saving'; done: number; total: number };
+export type ReviewCaptureStep =
+  | { phase: 'build' }
+  | { phase: 'capture'; done: number; total: number; route: string; title: string; label: string }
+  | { phase: 'saving'; done: number; total: number };
 
 /** What saving an edition's offline sheet (#1134) came to: the file written, or why there is none (no message: the chooser was closed). */
 export type ReviewSheetResult = { ok: true; path: string; message: string } | { ok: false; message?: string };
@@ -323,7 +391,8 @@ export function reviewWidths(asked: unknown): ReviewWidth[] | { error: string } 
   const out: ReviewWidth[] = [];
   for (const w of asked as Array<Partial<ReviewWidth> | null>) {
     const width = w?.width;
-    if (typeof width !== 'number' || !Number.isInteger(width) || width < MIN_REVIEW_WIDTH || width > MAX_REVIEW_WIDTH) return { error: `Each width must be a whole number of pixels from ${MIN_REVIEW_WIDTH} to ${MAX_REVIEW_WIDTH}.` };
+    if (typeof width !== 'number' || !Number.isInteger(width) || width < MIN_REVIEW_WIDTH || width > MAX_REVIEW_WIDTH)
+      return { error: `Each width must be a whole number of pixels from ${MIN_REVIEW_WIDTH} to ${MAX_REVIEW_WIDTH}.` };
     const label = typeof w?.label === 'string' ? w.label.trim() : '';
     if (!label || label.length > MAX_LABEL) return { error: `Each width needs a name of up to ${MAX_LABEL} characters.` };
     if (out.some((o) => o.width === width)) return { error: `${width} px is asked for twice.` };
@@ -390,7 +459,9 @@ export function pickReviewPages(available: readonly ReviewPage[], routes: readon
 }
 
 /** What the content digest is taken of, in a fixed order with nothing that differs between two runs of the same capture. */
-export function reviewDigestInput(m: Pick<ReviewEditionManifest, 'siteName' | 'round' | 'note' | 'siteDigest' | 'basePath' | 'routes' | 'widths' | 'captures'>): string {
+export function reviewDigestInput(
+  m: Pick<ReviewEditionManifest, 'siteName' | 'round' | 'note' | 'siteDigest' | 'basePath' | 'routes' | 'widths' | 'captures'>
+): string {
   return JSON.stringify([
     'siteorigin-review-edition',
     m.siteName,
@@ -400,7 +471,11 @@ export function reviewDigestInput(m: Pick<ReviewEditionManifest, 'siteName' | 'r
     m.basePath,
     m.routes.map((p) => [p.route, p.title, p.draft === true]),
     m.widths.map((w) => [w.width, w.label]),
-    m.captures.map((c) => (c.status === 'captured' ? [c.route, c.width, c.status, c.height, c.file, c.sha256, c.copy && [c.copy.file, c.copy.sha256]] : [c.route, c.width, c.status, c.reason]))
+    m.captures.map((c) =>
+      c.status === 'captured'
+        ? [c.route, c.width, c.status, c.height, c.file, c.sha256, c.copy && [c.copy.file, c.copy.sha256]]
+        : [c.route, c.width, c.status, c.reason]
+    )
   ]);
 }
 

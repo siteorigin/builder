@@ -3,85 +3,368 @@
      hand-off; To do; Done folded), each task a row on one grid in every lane: its place in the AI's order, its round
      box (the Get started checklist's to-do circle), its title (edited where it shows: its field's edge comes only
      with the caret) with its note and link under it, and its actions. NotesPopover.css gives the window, the composer, the cards and the row their shape. */
-  .notes-popover .task.list-row { grid-template-columns: 18px 20px minmax(0, 1fr) 52px; }
+  .notes-popover .task.list-row {
+    grid-template-columns: 18px 20px minmax(0, 1fr) 52px;
+  }
   /* The gutter holds the AI's number at rest and the drag grip while the row is pointed at. */
-  .notes-popover .task-place { position: relative; padding-top: 6px; font-size: 11px; font-weight: 700; line-height: 16px; text-align: right; font-variant-numeric: tabular-nums; color: var(--accent-text); }
-  .notes-popover .task > .task-check { justify-self: center; width: 17px; height: 17px; margin: 5px 0 0; border-width: 1.5px; border-radius: 50%; transition: background-color 140ms ease-out, border-color 140ms ease-out, transform 140ms ease-out; }
-  .notes-popover .task > .task-check:active { transform: scale(0.88); }
-  @media (prefers-reduced-motion: reduce) { .notes-popover .task > .task-check { transition: none; } .notes-popover .task > .task-check:active { transform: none; } }
-  .notes-popover .task:is(:hover, :has(:focus-visible, [aria-expanded='true'])) > .task-check { --check-edge: var(--text-2); }
-  .notes-popover .task-body { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+  .notes-popover .task-place {
+    position: relative;
+    padding-top: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent-text);
+  }
+  .notes-popover .task > .task-check {
+    justify-self: center;
+    width: 17px;
+    height: 17px;
+    margin: 5px 0 0;
+    border-width: 1.5px;
+    border-radius: 50%;
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out,
+      transform 140ms ease-out;
+  }
+  .notes-popover .task > .task-check:active {
+    transform: scale(0.88);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .notes-popover .task > .task-check {
+      transition: none;
+    }
+    .notes-popover .task > .task-check:active {
+      transform: none;
+    }
+  }
+  .notes-popover .task:is(:hover, :has(:focus-visible, [aria-expanded='true'])) > .task-check {
+    --check-edge: var(--text-2);
+  }
+  .notes-popover .task-body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
   /* A title reads as text, wrapping as a note does, until it is edited, so a list is not a column of boxes. */
-  .notes-popover .task .task-title { width: 100%; min-height: 0; max-height: none; margin-left: -2px; padding: 3px 4px 3px 3px; line-height: 20px; font-size: 13px; resize: none; border-color: transparent; background: transparent; box-shadow: none; cursor: text; }
-  .notes-popover .task-body > .field-counted { width: 100%; }
-  .notes-popover .task .task-title:focus { border-color: var(--border-control); background: var(--raised); }
-  .notes-popover .task .field-counted > .task-title:not(:focus) { padding-right: 4px; }
+  .notes-popover .task .task-title {
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+    margin-left: -2px;
+    padding: 3px 4px 3px 3px;
+    line-height: 20px;
+    font-size: 13px;
+    resize: none;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    cursor: text;
+  }
+  .notes-popover .task-body > .field-counted {
+    width: 100%;
+  }
+  .notes-popover .task .task-title:focus {
+    border-color: var(--border-control);
+    background: var(--raised);
+  }
+  .notes-popover .task .field-counted > .task-title:not(:focus) {
+    padding-right: 4px;
+  }
   /* Finished work is quiet: its tick in ink, not the accent (its title struck through in the text colour below). */
-  .notes-popover .task.done > .task-check { --check-on: color-mix(in srgb, var(--text-2) 72%, var(--raised)); --check-on-hover: var(--text-2); }
+  .notes-popover .task.done > .task-check {
+    --check-on: color-mix(in srgb, var(--text-2) 72%, var(--raised));
+    --check-on-hover: var(--text-2);
+  }
   /* Ticked a moment ago: the title is struck through in place before the row goes to Done. */
-  .notes-popover .task.checking .task-title { color: var(--text-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); transition: color 160ms ease-out; }
-  .notes-popover .task.done .task-title { color: var(--text-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
-  .notes-popover .task.done .task-title:focus { text-decoration: none; }
-  .notes-popover .task-note { width: 100%; margin: 2px 0 2px -2px; }
-  .notes-popover .task-note .textarea { min-height: 0; padding: 3px 4px; font-size: 12px; line-height: 18px; }
+  .notes-popover .task.checking .task-title {
+    color: var(--text-2);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+    transition: color 160ms ease-out;
+  }
+  .notes-popover .task.done .task-title {
+    color: var(--text-2);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  }
+  .notes-popover .task.done .task-title:focus {
+    text-decoration: none;
+  }
+  .notes-popover .task-note {
+    width: 100%;
+    margin: 2px 0 2px -2px;
+  }
+  .notes-popover .task-note .textarea {
+    min-height: 0;
+    padding: 3px 4px;
+    font-size: 12px;
+    line-height: 18px;
+  }
   /* Where a task leads: a quiet chip under its title, the place's colour coming up when it is pointed at. */
-  .notes-popover .task-link { position: relative; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 20px; margin: 1px 0 1px 1px; padding: 0 7px 0 5px; border: 0; border-radius: 5px; background: var(--hover); color: var(--text-2); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; }
-  .notes-popover .list-row:is(:hover, :has(:focus-visible)) .task-link { background: var(--active); }
-  .notes-popover .task-link::after { content: ''; position: absolute; inset: -2px -3px; }
-  .notes-popover .task-link:is(:hover, :focus-visible) { color: var(--accent-text); }
-  .notes-popover .task-link > svg { width: 12px; height: 12px; flex: none; }
-  .notes-popover .task-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .notes-popover .task-link.gone { color: var(--text-3); text-decoration: line-through; }
+  .notes-popover .task-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    height: 20px;
+    margin: 1px 0 1px 1px;
+    padding: 0 7px 0 5px;
+    border: 0;
+    border-radius: 5px;
+    background: var(--hover);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .notes-popover .list-row:is(:hover, :has(:focus-visible)) .task-link {
+    background: var(--active);
+  }
+  .notes-popover .task-link::after {
+    content: '';
+    position: absolute;
+    inset: -2px -3px;
+  }
+  .notes-popover .task-link:is(:hover, :focus-visible) {
+    color: var(--accent-text);
+  }
+  .notes-popover .task-link > svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
+  .notes-popover .task-link > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .notes-popover .task-link.gone {
+    color: var(--text-3);
+    text-decoration: line-through;
+  }
 
   /* The AI's lane: a card on the house surface whose head, in the AI's tint, carries its count and its one action, the
      hand-off, where it stays in reach however long the queue grows. */
-  .notes-popover .lane-next.lane-card { border-color: var(--nt-ai-edge); }
-  .notes-popover .lane-next .notes-lane-head { height: 40px; margin: -2px -4px 2px; padding: 0 6px 0 28px; border-bottom: 1px solid var(--nt-ai-edge); border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0; background: var(--nt-ai); }
-  .notes-popover .lane-next .notes-lane-head > svg { left: 10px; top: 13px; }
-  .notes-popover .lane-next .notes-lane-head h3 { color: var(--accent-text); }
-  .notes-popover .lane-next .tasks-handoff { flex: none; margin-left: auto; }
-  .notes-popover .lane-next .tasks-handoff > svg { width: 14px; height: 14px; }
-  .notes-popover .lane-next .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) { background: color-mix(in srgb, var(--accent-fill) 7%, var(--raised)); }
+  .notes-popover .lane-next.lane-card {
+    border-color: var(--nt-ai-edge);
+  }
+  .notes-popover .lane-next .notes-lane-head {
+    height: 40px;
+    margin: -2px -4px 2px;
+    padding: 0 6px 0 28px;
+    border-bottom: 1px solid var(--nt-ai-edge);
+    border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
+    background: var(--nt-ai);
+  }
+  .notes-popover .lane-next .notes-lane-head > svg {
+    left: 10px;
+    top: 13px;
+  }
+  .notes-popover .lane-next .notes-lane-head h3 {
+    color: var(--accent-text);
+  }
+  .notes-popover .lane-next .tasks-handoff {
+    flex: none;
+    margin-left: auto;
+  }
+  .notes-popover .lane-next .tasks-handoff > svg {
+    width: 14px;
+    height: 14px;
+  }
+  .notes-popover .lane-next .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) {
+    background: color-mix(in srgb, var(--accent-fill) 7%, var(--raised));
+  }
   /* Nothing lined up yet: the lane is a dashed outline of itself, saying how to fill it. */
-  .notes-popover .lane-next-empty { flex: none; display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 4px; row-gap: 1px; align-items: center; padding: 9px 12px 10px 10px; border: 1px dashed var(--nt-ai-edge); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent-fill) 3%, transparent); }
-  .notes-popover .lane-next-empty > svg { width: 14px; height: 14px; color: var(--accent-text); }
-  .notes-popover .lane-next-empty h3 { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent-text); }
-  .notes-popover .lane-next-empty .lane-empty { grid-column: 2; margin: 0; font-size: 12px; line-height: 17px; color: var(--text-2); }
-  .notes-popover .lane-next-empty .lane-empty > svg { width: 12px; height: 12px; vertical-align: -2px; color: var(--accent-text); }
+  .notes-popover .lane-next-empty {
+    flex: none;
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    column-gap: 4px;
+    row-gap: 1px;
+    align-items: center;
+    padding: 9px 12px 10px 10px;
+    border: 1px dashed var(--nt-ai-edge);
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--accent-fill) 3%, transparent);
+  }
+  .notes-popover .lane-next-empty > svg {
+    width: 14px;
+    height: 14px;
+    color: var(--accent-text);
+  }
+  .notes-popover .lane-next-empty h3 {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--accent-text);
+  }
+  .notes-popover .lane-next-empty .lane-empty {
+    grid-column: 2;
+    margin: 0;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-2);
+  }
+  .notes-popover .lane-next-empty .lane-empty > svg {
+    width: 12px;
+    height: 12px;
+    vertical-align: -2px;
+    color: var(--accent-text);
+  }
 
   /* Lining up rests on every open task in To do, quiet, at the row's right end, so it is always in reach; in the AI's
      lane the row's number says it is lined up, and taking it out is a quiet × that comes with the row. */
-  .notes-popover .task:not(.done) .row-actions > .task-queue { opacity: 1; }
-  .notes-popover .task:not(.done, .queued, :hover, :has(:focus-visible, [aria-expanded='true'])) .task-queue { color: var(--text-3); }
-  .notes-popover .task.queued .task-queue { background: transparent; box-shadow: none; }
-  .notes-popover .task.queued .task-queue > svg { color: var(--text-2); }
-  .notes-popover .task.queued .task-queue:hover { background: var(--hover); }
-  .notes-popover .task.queued .task-queue:hover > svg { color: var(--text); }
-  @media (hover: hover) { .notes-popover .task.queued:not(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions > .task-queue { opacity: 0; } }
-  .notes-popover .tasks-done > .tasks-clear { position: absolute; top: 2px; right: 2px; height: 26px; font-size: 12px; color: var(--text-2); }
-  .notes-popover .tasks-done > .tasks-clear:hover { color: var(--text); }
-  .notes-popover .tasks-done .task-list.lane-card { margin-top: 4px; }
+  .notes-popover .task:not(.done) .row-actions > .task-queue {
+    opacity: 1;
+  }
+  .notes-popover .task:not(.done, .queued, :hover, :has(:focus-visible, [aria-expanded='true'])) .task-queue {
+    color: var(--text-3);
+  }
+  .notes-popover .task.queued .task-queue {
+    background: transparent;
+    box-shadow: none;
+  }
+  .notes-popover .task.queued .task-queue > svg {
+    color: var(--text-2);
+  }
+  .notes-popover .task.queued .task-queue:hover {
+    background: var(--hover);
+  }
+  .notes-popover .task.queued .task-queue:hover > svg {
+    color: var(--text);
+  }
+  @media (hover: hover) {
+    .notes-popover .task.queued:not(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions > .task-queue {
+      opacity: 0;
+    }
+  }
+  .notes-popover .tasks-done > .tasks-clear {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    height: 26px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .notes-popover .tasks-done > .tasks-clear:hover {
+    color: var(--text);
+  }
+  .notes-popover .tasks-done .task-list.lane-card {
+    margin-top: 4px;
+  }
 }
 
 @layer components {
-  .notes-popover .task-grip { position: absolute; top: 2px; left: -4px; right: -2px; height: 28px; display: none; align-items: flex-start; justify-content: center; padding-top: 5px; border-radius: 5px; color: var(--text-3); cursor: grab; touch-action: none; }
-  .notes-popover .task-grip > svg { width: 14px; height: 14px; }
-  .notes-popover .task-grip:hover { color: var(--text); background: var(--active); }
-  .notes-popover .task:is(:hover, .dragging) .task-grip { display: flex; }
-  .notes-popover .task:is(:hover, .dragging):has(.task-grip) .task-place-n { visibility: hidden; }
+  .notes-popover .task-grip {
+    position: absolute;
+    top: 2px;
+    left: -4px;
+    right: -2px;
+    height: 28px;
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 5px;
+    border-radius: 5px;
+    color: var(--text-3);
+    cursor: grab;
+    touch-action: none;
+  }
+  .notes-popover .task-grip > svg {
+    width: 14px;
+    height: 14px;
+  }
+  .notes-popover .task-grip:hover {
+    color: var(--text);
+    background: var(--active);
+  }
+  .notes-popover .task:is(:hover, .dragging) .task-grip {
+    display: flex;
+  }
+  .notes-popover .task:is(:hover, .dragging):has(.task-grip) .task-place-n {
+    visibility: hidden;
+  }
   /* On touch the grip rests on To do rows; the AI's rows keep their numbers (the row menu moves them). */
-  @media (hover: none) { .notes-popover .task:not(.queued) .task-grip { display: flex; } .notes-popover .task.queued .task-grip { display: none; } .notes-popover .task.queued .task-place-n { visibility: visible; } }
+  @media (hover: none) {
+    .notes-popover .task:not(.queued) .task-grip {
+      display: flex;
+    }
+    .notes-popover .task.queued .task-grip {
+      display: none;
+    }
+    .notes-popover .task.queued .task-place-n {
+      visibility: visible;
+    }
+  }
   /* Picked up: lifted over the list, the gap it will land in drawn as an accent line. */
-  .notes-popover .task.dragging { position: relative; z-index: 2; opacity: 0.92; background: var(--raised); box-shadow: var(--shadow-md), 0 0 0 1px var(--border); cursor: grabbing; }
-  .notes-popover .task.dragging .task-grip { cursor: grabbing; }
-  .notes-popover .task.dragging:not(.done) .row-actions > * { opacity: 0; }
-  .notes-popover .lane-card > .notes-empty-line { padding: 2px 12px 10px 24px; }
-  .notes-popover .task:is(.drop-before, .drop-after) { position: relative; }
-  .notes-popover .task:is(.drop-before, .drop-after)::after { content: ''; position: absolute; z-index: 3; left: 18px; right: 6px; height: 2px; border-radius: 1px; background: var(--accent-fill); pointer-events: none; }
-  .notes-popover .task.drop-before::after { top: -2px; }
-  .notes-popover .task.drop-after::after { bottom: -2px; }
-  .notes-popover .lane-next-empty.drop-into { border-style: solid; border-color: var(--accent-fill); }
+  .notes-popover .task.dragging {
+    position: relative;
+    z-index: 2;
+    opacity: 0.92;
+    background: var(--raised);
+    box-shadow:
+      var(--shadow-md),
+      0 0 0 1px var(--border);
+    cursor: grabbing;
+  }
+  .notes-popover .task.dragging .task-grip {
+    cursor: grabbing;
+  }
+  .notes-popover .task.dragging:not(.done) .row-actions > * {
+    opacity: 0;
+  }
+  .notes-popover .lane-card > .notes-empty-line {
+    padding: 2px 12px 10px 24px;
+  }
+  .notes-popover .task:is(.drop-before, .drop-after) {
+    position: relative;
+  }
+  .notes-popover .task:is(.drop-before, .drop-after)::after {
+    content: '';
+    position: absolute;
+    z-index: 3;
+    left: 18px;
+    right: 6px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent-fill);
+    pointer-events: none;
+  }
+  .notes-popover .task.drop-before::after {
+    top: -2px;
+  }
+  .notes-popover .task.drop-after::after {
+    bottom: -2px;
+  }
+  .notes-popover .lane-next-empty.drop-into {
+    border-style: solid;
+    border-color: var(--accent-fill);
+  }
   /* While a drag is on and every open task is lined up: somewhere to put one back. */
-  .notes-popover .lane-todo-empty { flex: none; display: flex; align-items: center; min-height: 40px; padding: 0 12px 0 29px; border: 1px dashed var(--border-strong); border-radius: var(--r-md); font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-  .notes-popover .lane-todo-empty.drop-into { border-style: solid; border-color: var(--accent-fill); color: var(--text); }
+  .notes-popover .lane-todo-empty {
+    flex: none;
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 12px 0 29px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-md);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .notes-popover .lane-todo-empty.drop-into {
+    border-style: solid;
+    border-color: var(--accent-fill);
+    color: var(--text);
+  }
 }

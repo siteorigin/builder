@@ -39,7 +39,13 @@ const CODE_LANG_RE = /^[\w+#.-]{1,40}$/;
 /** `v` as a block of code's language, or undefined when it is none (empty, or not a language name). */
 export const codeLang = (v: unknown): string | undefined => (typeof v === 'string' && CODE_LANG_RE.test(v) ? v : undefined);
 /** The language a fence's opening line names: the first word after its backticks, when it is a language name. */
-export const fenceLang = (line: string): string | undefined => codeLang(line.replace(/^\s*`+/, '').trim().split(/\s+/)[0]);
+export const fenceLang = (line: string): string | undefined =>
+  codeLang(
+    line
+      .replace(/^\s*`+/, '')
+      .trim()
+      .split(/\s+/)[0]
+  );
 /**
  * A list. In an article, a list inside a list item is a block of its own with a `depth` (1 and deeper, absent at the
  * top): it belongs to the last item of the nearest list before it one level up, and keeps its own kind. The list's
@@ -95,7 +101,8 @@ export const isRuleBlock = (b: RichBlock): b is RichRuleBlock => b.type === 'hr'
 export const isTextBlock = (b: RichBlock): b is RichTextBlock => TEXT_BLOCKS.includes(b.type);
 
 /** The runs of text a block holds, in reading order: one per list item or table cell, the block's own, or none. */
-export const spanRuns = (b: RichBlock): RichSpan[][] => (isListBlock(b) ? b.items : isTableBlock(b) ? b.rows.flat() : isTextBlock(b) ? [b.spans] : []);
+export const spanRuns = (b: RichBlock): RichSpan[][] =>
+  isListBlock(b) ? b.items : isTableBlock(b) ? b.rows.flat() : isTextBlock(b) ? [b.spans] : [];
 
 /** The same block with every run of its text given to `fn`, its shape kept (a link rewritten, say). */
 export function mapRuns(b: RichBlock, fn: (run: RichSpan[]) => RichSpan[]): RichBlock {
@@ -109,13 +116,37 @@ const isRun = (v: unknown) => Array.isArray(v) && v.every((s) => !!s && typeof s
 
 export function isRichBlock(v: unknown): v is RichBlock {
   if (!v || typeof v !== 'object') return false;
-  const b = v as { type?: unknown; spans?: unknown; items?: unknown; rows?: unknown; depth?: unknown; head?: unknown; assetId?: unknown; alt?: unknown; caption?: unknown; decorative?: unknown; lang?: unknown };
+  const b = v as {
+    type?: unknown;
+    spans?: unknown;
+    items?: unknown;
+    rows?: unknown;
+    depth?: unknown;
+    head?: unknown;
+    assetId?: unknown;
+    alt?: unknown;
+    caption?: unknown;
+    decorative?: unknown;
+    lang?: unknown;
+  };
   if (typeof b.type !== 'string') return false;
   // A picture's fields are each what they claim to be: text damaged by a hand edit is no picture, and is reported.
-  if (b.type === 'image') return typeof b.assetId === 'string' && (b.alt === undefined || typeof b.alt === 'string') && (b.caption === undefined || typeof b.caption === 'string') && (b.decorative === undefined || typeof b.decorative === 'boolean');
+  if (b.type === 'image')
+    return (
+      typeof b.assetId === 'string' &&
+      (b.alt === undefined || typeof b.alt === 'string') &&
+      (b.caption === undefined || typeof b.caption === 'string') &&
+      (b.decorative === undefined || typeof b.decorative === 'boolean')
+    );
   if (b.type === 'hr') return true;
-  if (b.type === 'table') return Array.isArray(b.rows) && b.rows.every((r) => Array.isArray(r) && r.every(isRun)) && (b.head === undefined || typeof b.head === 'boolean');
-  if (LIST_BLOCKS.includes(b.type)) return Array.isArray(b.items) && (b.depth === undefined || (Number.isInteger(b.depth) && (b.depth as number) >= 0));
+  if (b.type === 'table')
+    return (
+      Array.isArray(b.rows) &&
+      b.rows.every((r) => Array.isArray(r) && r.every(isRun)) &&
+      (b.head === undefined || typeof b.head === 'boolean')
+    );
+  if (LIST_BLOCKS.includes(b.type))
+    return Array.isArray(b.items) && (b.depth === undefined || (Number.isInteger(b.depth) && (b.depth as number) >= 0));
   // Only a block of code names a language, and only one a fence could.
   if (b.lang !== undefined && (b.type !== 'pre' || !codeLang(b.lang))) return false;
   return TEXT_BLOCKS.includes(b.type) && Array.isArray(b.spans);
@@ -157,7 +188,8 @@ export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = fa
     else if (isListBlock(b)) {
       if (!b.depth || !top) top = b.type;
       out.push({ type: top, items: b.items.map(plain) });
-    } else if (isTextBlock(b)) out.push({ type: b.type === 'h2' && !keepSectionHeadings ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
+    } else if (isTextBlock(b))
+      out.push({ type: b.type === 'h2' && !keepSectionHeadings ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
   }
   return mergeLists(cleanBlocks(out));
 }
@@ -167,7 +199,11 @@ export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = fa
 // Canonical spans
 // ---------------------------------------------------------------------------
 
-const sameMarks = (a: RichSpan, b: RichSpan) => !!a.strong === !!b.strong && !!a.em === !!b.em && !!a.code === !!b.code && JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null);
+const sameMarks = (a: RichSpan, b: RichSpan) =>
+  !!a.strong === !!b.strong &&
+  !!a.em === !!b.em &&
+  !!a.code === !!b.code &&
+  JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null);
 
 function span(text: string, from: Partial<RichSpan> = {}): RichSpan {
   const out: RichSpan = { text };
@@ -250,7 +286,10 @@ export function tableFits(rows: unknown[][]): boolean {
 
 /** A table as paragraphs, one a row, its cells parted by " · ": for text that cannot keep the table itself. */
 export function tableAsParagraphs(b: RichTableBlock, keep: (run: RichSpan[]) => RichSpan[] = (r) => r): RichTextBlock[] {
-  return b.rows.map((r) => ({ type: 'p' as const, spans: r.filter((c) => Array.isArray(c) && c.length).flatMap((c, i) => [...(i ? [{ text: ' · ' }] : []), ...keep(c)]) }));
+  return b.rows.map((r) => ({
+    type: 'p' as const,
+    spans: r.filter((c) => Array.isArray(c) && c.length).flatMap((c, i) => [...(i ? [{ text: ' · ' }] : []), ...keep(c)])
+  }));
 }
 
 /** Far past what a table holds: a damaged one is cut here rather than padded out without end (normalizeRichText refuses one too big). */
@@ -258,7 +297,9 @@ const TABLE_SAFETY_CELLS = 200_000;
 
 /** A table's rows as it keeps them: every cell's run canonical, and every row as wide as the widest. Null when it holds no words. */
 function cleanTable(b: RichTableBlock): RichTableBlock | null {
-  const all = (Array.isArray(b.rows) ? b.rows : []).map((r) => (Array.isArray(r) ? r : []).slice(0, TABLE_SAFETY_CELLS).map((c) => (Array.isArray(c) ? cleanSpans(c) : [])));
+  const all = (Array.isArray(b.rows) ? b.rows : []).map((r) =>
+    (Array.isArray(r) ? r : []).slice(0, TABLE_SAFETY_CELLS).map((c) => (Array.isArray(c) ? cleanSpans(c) : []))
+  );
   // Empty rows at the end of a table show nothing; one between rows is a row.
   while (all.length && !all[all.length - 1].some((c) => c.length)) all.pop();
   // Columns past what a table holds that are empty in every row are no columns of it.
@@ -302,7 +343,11 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
       const depth = Math.min(Math.max(0, Math.floor(Number(b.depth) || 0)), listDepth(out[out.length - 1]) + 1, MAX_LIST_DEPTH);
       const cleaned = b.items.map((it) => (Array.isArray(it) ? cleanSpans(it) : []));
       // The last item holds the list that follows one level down, words or not.
-      const next = blocks.slice(k + 1).find((n) => !!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length)));
+      const next = blocks
+        .slice(k + 1)
+        .find(
+          (n) => !!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length))
+        );
       const holds = !!next && isListBlock(next) && Math.floor(Number(next.depth) || 0) > depth;
       const items = cleaned.filter((it, i) => it.length || (holds && i === cleaned.length - 1));
       if (items.length) out.push({ type: b.type, items, ...(depth ? { depth } : {}) });
@@ -345,14 +390,26 @@ export const isTelephone = (t: string): boolean => TEL_RE.test(t) && (t.match(/\
  * address of a collection's index in `indexes` or of an entry or a term's archive in `routes` (while no page has it). Null for anything else, javascript: and other schemes included. `rel` is kept only
  * on a web address.
  */
-export function linkFromTarget(raw: string, pages: RichPages, newTab = false, rel?: readonly string[], indexes: RichIndexes = {}, routes: RichRoutes = {}): LinkValue | null {
+export function linkFromTarget(
+  raw: string,
+  pages: RichPages,
+  newTab = false,
+  rel?: readonly string[],
+  indexes: RichIndexes = {},
+  routes: RichRoutes = {}
+): LinkValue | null {
   const t = raw.trim();
   const tab = newTab ? { newTab: true } : {};
   // A collection's index by its ID: whether the project has it is for the project to say (see normalizeLink).
   if (t.startsWith(COLLECTION_LINK_PREFIX)) {
     // Or one of its terms' archive, written after it: `collection:posts/categories/soil`.
     const [id, taxonomy, term, ...more] = t.slice(COLLECTION_LINK_PREFIX.length).split('/');
-    if (!COLLECTION_ID_RE.test(id) || more.length || (taxonomy !== undefined && !(TERM_ID_RE.test(taxonomy) && TERM_ID_RE.test(term ?? '')))) return null;
+    if (
+      !COLLECTION_ID_RE.test(id) ||
+      more.length ||
+      (taxonomy !== undefined && !(TERM_ID_RE.test(taxonomy) && TERM_ID_RE.test(term ?? '')))
+    )
+      return null;
     return { type: 'collection', target: id, ...(taxonomy !== undefined ? { term: { taxonomy, id: term } } : {}), ...tab };
   }
   // An entry by its ID, its query going with it (#2278): whether the project has it is the project's to say too.
@@ -398,10 +455,13 @@ export function linkFromTarget(raw: string, pages: RichPages, newTab = false, re
   // An entry's page or a term's archive, neither with sections either. Only an entry's link keeps a query.
   if (anchor) return null;
   const q = path.indexOf('?');
-  const at = q < 0 ? wanted : (() => {
-    const r = readablePath(path.slice(0, q));
-    return r === '/' ? '/' : `/${r.replace(/^\/+|\/+$/g, '')}/`;
-  })();
+  const at =
+    q < 0
+      ? wanted
+      : (() => {
+          const r = readablePath(path.slice(0, q));
+          return r === '/' ? '/' : `/${r.replace(/^\/+|\/+$/g, '')}/`;
+        })();
   const found = Object.hasOwn(routes, at.toLowerCase()) ? routes[at.toLowerCase()] : undefined;
   if (!found) {
     // A page of the storefront, read back by its address while the site has one (see linkRoutes).
@@ -504,7 +564,10 @@ const MAX_MARK_DEPTH = 4;
 const REL_LIST = '(?:nofollow|sponsored|ugc)(?:,(?:nofollow|sponsored|ugc))*';
 const COUNT = '(count)(?:=((?:\\\\.|[^"\\\\\\n])+))?';
 const LINK_OPTIONS = `(?:(new tab)(?: rel=(${REL_LIST}))?(?: ${COUNT})?|rel=(${REL_LIST})(?: ${COUNT})?|${COUNT})`;
-const LINK_RE = new RegExp(`\\[((?:\\\\.|[^[\\]\\\\])+)\\]\\(\\s*(?:<([^<>\\n]+)>|((?:[^\\s()]|\\([^\\s()]*\\))+))(?:\\s+"${LINK_OPTIONS}")?\\s*\\)`, 'y');
+const LINK_RE = new RegExp(
+  `\\[((?:\\\\.|[^[\\]\\\\])+)\\]\\(\\s*(?:<([^<>\\n]+)>|((?:[^\\s()]|\\([^\\s()]*\\))+))(?:\\s+"${LINK_OPTIONS}")?\\s*\\)`,
+  'y'
+);
 
 /** The options written after a link's destination: whether it opens a new tab, its relationships, and its count. */
 function linkOptions(m: RegExpExecArray): { newTab: boolean; rel: LinkRel[]; count?: LinkCount } {
@@ -527,7 +590,7 @@ function codeClose(text: string, from: number, n: number): number {
 /** Where the closing run for an opening run of `n` asterisks starts, or -1. */
 function findClose(text: string, from: number, n: number, escapes: boolean, code = false): number {
   let stars = 0;
-  for (let i = from; i < text.length; ) {
+  for (let i = from; i < text.length;) {
     if (escapes && text[i] === '\\') {
       i += 2;
       continue;
@@ -572,7 +635,7 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
     if (buf) out.push(span(buf, marks));
     buf = '';
   };
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const c = text[i];
     if (escapes && !opts.cell && c === '\\' && text[i + 1] === '|') {
       i += 2;
@@ -720,9 +783,12 @@ export interface LinkToken {
  * The links in one line of the text form, read as parseRichText reads them: escaped characters are skipped, and
  * `[label](target)` is a link only when `resolve` accepts its target (anything else stays text as written).
  */
-export function linkTokens(line: string, resolve: (target: string, newTab: boolean, rel: LinkRel[], count?: LinkCount) => LinkValue | null): LinkToken[] {
+export function linkTokens(
+  line: string,
+  resolve: (target: string, newTab: boolean, rel: LinkRel[], count?: LinkCount) => LinkValue | null
+): LinkToken[] {
   const out: LinkToken[] = [];
-  for (let i = 0; i < line.length; ) {
+  for (let i = 0; i < line.length;) {
     if (line[i] === '\\' && i + 1 < line.length && (ESCAPABLE.includes(line[i + 1]) || line[i + 1] === '|')) {
       i += 2;
       continue;
@@ -765,7 +831,10 @@ export interface ArticleLinesState {
 }
 
 /** The state after `text`'s lines, read on from `from`. */
-export function articleLines(text: string, from: ArticleLinesState = { fence: null, tableLines: 0, lastIsDelimiter: false, breaks: false }): ArticleLinesState {
+export function articleLines(
+  text: string,
+  from: ArticleLinesState = { fence: null, tableLines: 0, lastIsDelimiter: false, breaks: false }
+): ArticleLinesState {
   const out = { ...from };
   for (const line of text.split(/\r?\n/)) {
     if (out.fence) {
@@ -826,7 +895,7 @@ function articlePieces(input: string, opts: ParseOptions): ArticlePiece[] {
     if (plain.length) out.push({ lines: plain.join('\n') });
     plain = [];
   };
-  for (let i = 0; i < lines.length; ) {
+  for (let i = 0; i < lines.length;) {
     const line = lines[i];
     // Inside a line that goes on from a break, nothing starts a block.
     const continued = plain.length > 0 && endsWithBreak(plain[plain.length - 1]);
@@ -855,7 +924,13 @@ function articlePieces(input: string, opts: ParseOptions): ArticlePiece[] {
       const head = rowLines.length > 1 && DELIMITER_RE.test(rowLines[1]);
       const rows = rowLines.filter((l, k) => !((k === 1 && head) || (k === 0 && DELIMITER_RE.test(l))));
       endPlain();
-      out.push({ block: { type: 'table', rows: rows.map((r) => tableCells(r).map((c) => parseInline(c, {}, { ...opts, cell: true }))), ...(head ? { head: true as const } : {}) } });
+      out.push({
+        block: {
+          type: 'table',
+          rows: rows.map((r) => tableCells(r).map((c) => parseInline(c, {}, { ...opts, cell: true }))),
+          ...(head ? { head: true as const } : {})
+        }
+      });
       continue;
     }
     // A list item indented under another: two spaces a level.
@@ -887,14 +962,22 @@ export function parseRichText(input: string | string[], opts: ParseOptions = {})
   };
   const readLine = (line: string, depth: number) => {
     const plain = !!opts.markdown && line.startsWith(SEPARATOR);
-    const marker = opts.markdown && !plain ? (opts.articles && H2_MARKER.re.test(line) ? H2_MARKER : LINE_MARKERS.find((m) => m.re.test(line))) : undefined;
+    const marker =
+      opts.markdown && !plain
+        ? opts.articles && H2_MARKER.re.test(line)
+          ? H2_MARKER
+          : LINE_MARKERS.find((m) => m.re.test(line))
+        : undefined;
     const body = plain ? line.slice(SEPARATOR.length) : marker ? line.replace(marker.re, '') : line;
     const spans = parseInline(body, {}, opts);
     const type = marker?.type ?? (plain ? 'p' : (opts.plainAs ?? 'p'));
     if (LIST_BLOCKS.includes(type)) addItem(type as RichListType, spans, depth);
     else blocks.push({ type: type as RichTextBlockType, spans });
   };
-  const readLines = (s: string) => textLines(s, !!opts.markdown).filter(Boolean).forEach((line) => readLine(line, 0));
+  const readLines = (s: string) =>
+    textLines(s, !!opts.markdown)
+      .filter(Boolean)
+      .forEach((line) => readLine(line, 0));
   for (const s of strings) {
     if (!(opts.articles && opts.markdown)) {
       readLines(s);
@@ -902,7 +985,10 @@ export function parseRichText(input: string | string[], opts: ParseOptions = {})
     }
     for (const piece of articlePieces(s, opts)) {
       if ('block' in piece) blocks.push(piece.block);
-      else if ('depth' in piece) textLines(piece.line, true).filter(Boolean).forEach((line) => readLine(line, piece.depth));
+      else if ('depth' in piece)
+        textLines(piece.line, true)
+          .filter(Boolean)
+          .forEach((line) => readLine(line, piece.depth));
       else readLines(piece.lines);
     }
   }
@@ -929,7 +1015,8 @@ export function mergeLists(blocks: RichText): RichText {
   const out: RichText = [];
   for (const b of blocks) {
     const last = out[out.length - 1];
-    if (last && isListBlock(b) && isListBlock(last) && last.type === b.type && (last.depth ?? 0) === (b.depth ?? 0)) out[out.length - 1] = { ...last, items: [...last.items, ...b.items] };
+    if (last && isListBlock(b) && isListBlock(last) && last.type === b.type && (last.depth ?? 0) === (b.depth ?? 0))
+      out[out.length - 1] = { ...last, items: [...last.items, ...b.items] };
     else out.push(b);
   }
   return out;
@@ -967,9 +1054,7 @@ function escapeInline(text: string, cell = false): string {
 export function escapeLineStart(line: string): string {
   // A pipe starts a table: the separator before it says the line is a paragraph.
   if (line.startsWith('|')) return SEPARATOR + line;
-  return line
-    .replace(/^(#{2,4}\s|>|[-+]\s|-{3,}$)/, '\\$1')
-    .replace(/^(\d+)([.)]\s)/, '$1\\$2');
+  return line.replace(/^(#{2,4}\s|>|[-+]\s|-{3,}$)/, '\\$1').replace(/^(\d+)([.)]\s)/, '$1\\$2');
 }
 
 /** Code within a line as the text form writes it: between runs of backticks longer than any it holds. */
@@ -1013,7 +1098,9 @@ export const spansToText = (spans: RichSpan[], pages: RichPages): string => span
 /** One string per paragraph or list item with ** and * marks: the form older code components were written for. */
 export function richTextToParagraphs(blocks: RichText): string[] {
   const line = (spans: RichSpan[]) => spans.map((s) => (s.strong ? `**${s.text}**` : s.em ? `*${s.text}*` : s.text)).join('');
-  return blocks.flatMap((b) => (isListBlock(b) ? b.items.map(line) : isTableBlock(b) ? b.rows.map((r) => r.map(line).join(' ')) : isTextBlock(b) ? [line(b.spans)] : []));
+  return blocks.flatMap((b) =>
+    isListBlock(b) ? b.items.map(line) : isTableBlock(b) ? b.rows.map((r) => r.map(line).join(' ')) : isTextBlock(b) ? [line(b.spans)] : []
+  );
 }
 
 /**
@@ -1086,8 +1173,19 @@ export function articleProblem(body: unknown): string | null {
   // Not a download: post text cannot keep one yet, so the writer could not write it back.
   const LINKS = ['page', 'entry', 'collection', 'feed', 'storefront', 'url', 'email', 'tel', 'anchor'];
   // A link the writer can show: one of the kinds it knows, with an address that is text.
-  const link = (l: unknown) => l === undefined || (!!l && typeof l === 'object' && LINKS.includes((l as LinkValue).type) && typeof (l as LinkValue).target === 'string' && ((l as LinkValue).anchor === undefined || typeof (l as LinkValue).anchor === 'string') && ((l as LinkValue).query === undefined || typeof (l as LinkValue).query === 'string'));
-  const spans = (v: unknown) => Array.isArray(v) && v.every((s) => !!s && typeof s === 'object' && typeof (s as { text?: unknown }).text === 'string' && link((s as { link?: unknown }).link));
+  const link = (l: unknown) =>
+    l === undefined ||
+    (!!l &&
+      typeof l === 'object' &&
+      LINKS.includes((l as LinkValue).type) &&
+      typeof (l as LinkValue).target === 'string' &&
+      ((l as LinkValue).anchor === undefined || typeof (l as LinkValue).anchor === 'string') &&
+      ((l as LinkValue).query === undefined || typeof (l as LinkValue).query === 'string'));
+  const spans = (v: unknown) =>
+    Array.isArray(v) &&
+    v.every(
+      (s) => !!s && typeof s === 'object' && typeof (s as { text?: unknown }).text === 'string' && link((s as { link?: unknown }).link)
+    );
   const ok =
     Array.isArray(body) &&
     body.every((b) => {
@@ -1097,5 +1195,7 @@ export function articleProblem(body: unknown): string | null {
       if (b.type === 'pre') return spans(b.spans) && b.spans.every((s) => !s.link);
       return spanRuns(b).every(spans);
     });
-  return ok ? null : 'This post’s text holds something the writer cannot show (a hand edit, or a newer version of SiteOrigin Builder), so it is not edited here. Project health says what.';
+  return ok
+    ? null
+    : 'This post’s text holds something the writer cannot show (a hand edit, or a newer version of SiteOrigin Builder), so it is not edited here. Project health says what.';
 }

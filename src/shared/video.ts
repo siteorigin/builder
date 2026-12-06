@@ -69,9 +69,7 @@ export type VideoSource = HostedVideo | VideoFile;
 
 /** What an author's video amounts to. */
 export type VideoCheck =
-  | { status: 'empty' }
-  | { status: 'unsupported'; message: string }
-  | { status: 'ok'; source: VideoSource; asset?: AssetRecord };
+  { status: 'empty' } | { status: 'unsupported'; message: string } | { status: 'ok'; source: VideoSource; asset?: AssetRecord };
 
 const MAX_URL = 2048;
 /** A video file's address may be longer, as a signed address for a private bucket is. */
@@ -91,7 +89,9 @@ const YOUTUBE_NOT_VIDEOS = new Set(['videoseries', 'live_stream']);
 
 /** A start time as YouTube and Vimeo write it ("90", "90s", "1m30s", "1h2m3s"), in seconds. */
 export function parseStart(raw: string | null | undefined): number | undefined {
-  const v = String(raw ?? '').trim().toLowerCase();
+  const v = String(raw ?? '')
+    .trim()
+    .toLowerCase();
   if (!v) return undefined;
   if (/^\d+$/.test(v)) return safeSeconds(Number(v));
   const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(v);
@@ -198,7 +198,8 @@ export function parseVideoUrl(raw: unknown): VideoSource | null {
  * the site's copy (VIDEO_JS) mirrors.
  */
 export function parsePlayerUrl(raw: unknown): VideoSource | null {
-  if (typeof raw === 'string' && SITE_FILE.test(raw) && !CONTROL.test(raw) && raw.length <= MAX_FILE_URL) return { provider: 'file', src: raw, type: videoFormat(raw)!.mime };
+  if (typeof raw === 'string' && SITE_FILE.test(raw) && !CONTROL.test(raw) && raw.length <= MAX_FILE_URL)
+    return { provider: 'file', src: raw, type: videoFormat(raw)!.mime };
   return parseVideoUrl(raw);
 }
 
@@ -210,9 +211,22 @@ export function checkVideoUrl(raw: unknown): VideoCheck {
   const s = raw.trim();
   // An address that names a video file, but not one the site can play from where it is.
   if (videoFormat(s.replace(/[?#].*$/, ''))) {
-    if (/^http:\/\//i.test(s)) return { status: 'unsupported', message: 'A video file must be on a secure address, one that starts with https://. Paste its https:// address.' };
-    if (s.length > MAX_FILE_URL) return { status: 'unsupported', message: `This address is longer than ${MAX_FILE_URL.toLocaleString('en-US')} characters. Paste a shorter address for the video file.` };
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return { status: 'unsupported', message: 'Paste the whole address of the video file, starting with https://. To play a file from your computer, add it to Assets and choose it here.' };
+    if (/^http:\/\//i.test(s))
+      return {
+        status: 'unsupported',
+        message: 'A video file must be on a secure address, one that starts with https://. Paste its https:// address.'
+      };
+    if (s.length > MAX_FILE_URL)
+      return {
+        status: 'unsupported',
+        message: `This address is longer than ${MAX_FILE_URL.toLocaleString('en-US')} characters. Paste a shorter address for the video file.`
+      };
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s))
+      return {
+        status: 'unsupported',
+        message:
+          'Paste the whole address of the video file, starting with https://. To play a file from your computer, add it to Assets and choose it here.'
+      };
   }
   return {
     status: 'unsupported',
@@ -225,7 +239,10 @@ export function isVideoValue(v: unknown): v is VideoValue {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const keys = Object.keys(v);
   if (keys.length !== 1) return false;
-  return (keys[0] === 'assetId' && typeof (v as { assetId: unknown }).assetId === 'string') || (keys[0] === 'url' && typeof (v as { url: unknown }).url === 'string');
+  return (
+    (keys[0] === 'assetId' && typeof (v as { assetId: unknown }).assetId === 'string') ||
+    (keys[0] === 'url' && typeof (v as { url: unknown }).url === 'string')
+  );
 }
 
 /** The library video a value chooses, by ID, or undefined for an address. */
@@ -253,7 +270,13 @@ export function checkVideoValue(value: unknown, assets: Record<string, AssetReco
   if ('url' in value) return checkVideoUrl(value.url);
   const asset = Object.hasOwn(assets, value.assetId) ? assets[value.assetId] : undefined;
   const src = videoAssetPath(asset);
-  if (!asset || !src) return { status: 'unsupported', message: asset ? `“${asset.name}” is not a video. Choose a video from Assets.` : 'The video chosen from Assets is no longer there. Choose another video, or paste an address.' };
+  if (!asset || !src)
+    return {
+      status: 'unsupported',
+      message: asset
+        ? `“${asset.name}” is not a video. Choose a video from Assets.`
+        : 'The video chosen from Assets is no longer there. Choose another video, or paste an address.'
+    };
   return { status: 'ok', source: { provider: 'file', src, type: videoFormat(src)!.mime }, asset };
 }
 
@@ -322,16 +345,23 @@ export function videoFieldNotes(props: Record<string, unknown>, assets: Record<s
   if (check.source.provider === 'file') {
     const host = check.asset ? '' : fileHost(check.source.src);
     const notes: VideoFieldNotes = {
-      url: { hint: check.asset ? `“${check.asset.name}” from Assets, played in the site’s own player.` : `A video file, played in the site’s own player. Visitors’ browsers load it from ${host}.` }
+      url: {
+        hint: check.asset
+          ? `“${check.asset.name}” from Assets, played in the site’s own player.`
+          : `A video file, played in the site’s own player. Visitors’ browsers load it from ${host}.`
+      }
     };
     if (untitled) notes.title = { error: 'Add a title that says what the video is. Screen readers announce it as the video’s name.' };
     return notes;
   }
   const name = VIDEO_PROVIDERS[check.source.provider].name;
   const notes: VideoFieldNotes = {
-    url: { hint: `A ${name} video. Visitors’ browsers load ${name}’s player from ${playerHost(check.source.provider)} only when they press Play.` }
+    url: {
+      hint: `A ${name} video. Visitors’ browsers load ${name}’s player from ${playerHost(check.source.provider)} only when they press Play.`
+    }
   };
-  if (untitled) notes.title = { error: `Add a title that says what the video is. Without one, screen readers announce only “Video from ${name}”.` };
+  if (untitled)
+    notes.title = { error: `Add a title that says what the video is. Without one, screen readers announce only “Video from ${name}”.` };
   return notes;
 }
 
@@ -343,10 +373,21 @@ export const isVideoContract = (componentId: string | undefined): boolean => com
  * No video, one it cannot play, and a YouTube or Vimeo video, which plays in its host's player, take none. The
  * playback keeps its value for a switch back, and a video bound to data, only known where the page renders, leaves it in.
  */
-export function videoHiddenProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, assets: Record<string, AssetRecord>): string[] {
+export function videoHiddenProps(
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  assets: Record<string, AssetRecord>
+): string[] {
   // The theme's video, or a copy of it made unique (its provenance names the video), with the video and playback it
   // passes to the player.
-  if (!def || !(isVideoContract(def.componentId) || (isVideoContract(def.provenance?.componentId) && passesProps(def.source, 'VideoPlayer', ['url', 'playback'])))) return [];
+  if (
+    !def ||
+    !(
+      isVideoContract(def.componentId) ||
+      (isVideoContract(def.provenance?.componentId) && passesProps(def.source, 'VideoPlayer', ['url', 'playback']))
+    )
+  )
+    return [];
   if (def.properties.url?.type !== 'video' || def.properties.playback?.type !== 'enum') return [];
   const value = props.url ?? def.properties.url.default;
   if (isBinding(value)) return [];

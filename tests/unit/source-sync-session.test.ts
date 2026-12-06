@@ -7,7 +7,19 @@
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import sharp from 'sharp';
@@ -19,7 +31,9 @@ const env = vi.hoisted(() => ({ userData: '' }));
 /** The media worker, run in this process by the code the real worker runs. */
 class InlineMediaWorker extends EventEmitter {
   postMessage(m: VariantRequest) {
-    void import('../../src/main/project/image-variants').then(({ handleVariantRequest }) => handleVariantRequest(m)).then((r) => this.emit('message', r));
+    void import('../../src/main/project/image-variants')
+      .then(({ handleVariantRequest }) => handleVariantRequest(m))
+      .then((r) => this.emit('message', r));
   }
   kill() {
     return true;
@@ -64,7 +78,10 @@ const temp = (name: string) => {
   return d;
 };
 
-const png = (r: number) => sharp({ create: { width: 8, height: 8, channels: 3, background: { r, g: 40, b: 90 } } }).png().toBuffer();
+const png = (r: number) =>
+  sharp({ create: { width: 8, height: 8, channels: 3, background: { r, g: 40, b: 90 } } })
+    .png()
+    .toBuffer();
 
 /**
  * A project with a team collection and a source syncing into it, the secret it names saved for it, and a source
@@ -78,8 +95,23 @@ async function setup() {
   const r = await s.apply(
     {
       operations: [
-        { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } },
-        { type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: { credentials: { token: { $secret: 'people-token' } } } }
+        {
+          type: 'collection.create',
+          collectionId: 'team',
+          name: 'Team',
+          kind: 'structured',
+          pages: { detail: true, archive: false },
+          route: '/team/',
+          fields: { role: { type: 'string', label: 'Role', default: '' } }
+        },
+        {
+          type: 'source.upsert',
+          sourceId: 'people',
+          name: 'People API',
+          adapter: 'fixture',
+          collectionId: 'team',
+          config: { credentials: { token: { $secret: 'people-token' } } }
+        }
       ] as EditOperation[]
     },
     { label: 'Add the team source' }
@@ -90,7 +122,16 @@ async function setup() {
   pictures = { 'https://cdn.example/ana.png': await png(10), 'https://cdn.example/ben.png': await png(200) };
   // Another address for Ana's very picture.
   pictures['https://cdn.example/cy.png'] = pictures['https://cdn.example/ana.png'];
-  const world = { records: [] as NormalizedRecord[], reads: 0, fetched: [] as string[], broken: [] as string[], gate: null as Promise<void> | null, importGate: null as Promise<void> | null, imports: 0, signedWith: [] as string[] };
+  const world = {
+    records: [] as NormalizedRecord[],
+    reads: 0,
+    fetched: [] as string[],
+    broken: [] as string[],
+    gate: null as Promise<void> | null,
+    importGate: null as Promise<void> | null,
+    imports: 0,
+    signedWith: [] as string[]
+  };
   // The sync worker, run in this process by the code the real worker runs, with a reader of fixture records.
   const spawn = (): SyncHandle => {
     const e = new EventEmitter();
@@ -125,10 +166,20 @@ async function setup() {
     approvals: { approved: async () => true },
     current: () => true,
     spoolRoot: join(env.userData, 'source-sync'),
-    importImage: async (img: { name: string; mime: string; ext: string; bytes: Uint8Array }, known: Parameters<typeof importPackageImage>[2], createdAt: string) => {
+    importImage: async (
+      img: { name: string; mime: string; ext: string; bytes: Uint8Array },
+      known: Parameters<typeof importPackageImage>[2],
+      createdAt: string
+    ) => {
       world.imports++;
       if (world.importGate) await world.importGate;
-      return importPackageImage(dir, { name: img.name, mime: img.mime, ext: img.ext, bytes: Buffer.from(img.bytes) }, known, undefined, createdAt);
+      return importPackageImage(
+        dir,
+        { name: img.name, mime: img.mime, ext: img.ext, bytes: Buffer.from(img.bytes) },
+        known,
+        undefined,
+        createdAt
+      );
     }
   };
   return { dir, s, world, deps };
@@ -142,8 +193,12 @@ const person = (id: string, name: string, extra: Partial<NormalizedRecord> = {})
   featuredImage: { $image: { url: `https://cdn.example/${name.toLowerCase()}.png`, name } },
   ...extra
 });
-const entryFile = (dir: string, externalId: string) => join(dir, 'siteorigin/collections/team/entries', `${syncedEntryId('people', externalId, () => false)}.json`);
-const files = (root: string): string[] => readdirSync(root, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join(d.parentPath, d.name));
+const entryFile = (dir: string, externalId: string) =>
+  join(dir, 'siteorigin/collections/team/entries', `${syncedEntryId('people', externalId, () => false)}.json`);
+const files = (root: string): string[] =>
+  readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((d) => d.isFile())
+    .map((d) => join(d.parentPath, d.name));
 
 describe('syncing a source into a project', () => {
   it('re-syncs in place: changed records keep their IDs, unchanged files are untouched, gone records are drafted, pictures come in once', async () => {
@@ -156,7 +211,9 @@ describe('syncing a source into a project', () => {
     expect(world.fetched.sort()).toEqual(['https://cdn.example/ana.png', 'https://cdn.example/ben.png', 'https://cdn.example/cy.png']);
     // Two addresses of one picture are one library image.
     const entries = s.state.collections.team.entries;
-    expect(entries[syncedEntryId('people', '3', () => false)].featuredImage).toBe(entries[syncedEntryId('people', '1', () => false)].featuredImage);
+    expect(entries[syncedEntryId('people', '3', () => false)].featuredImage).toBe(
+      entries[syncedEntryId('people', '1', () => false)].featuredImage
+    );
     const team = s.state.collections.team;
     expect(team.settings.sourceId).toBe('people');
     const ana = team.entries[syncedEntryId('people', '1', () => false)];
@@ -194,20 +251,31 @@ describe('syncing a source into a project', () => {
     expect(readFileSync(benFile, 'utf8')).toBe(benText);
     expect(statSync(benFile).mtime.getTime()).toBe(old.getTime());
     // The secret is nowhere in the project.
-    for (const f of files(dir)) if (!f.endsWith('.png') && !f.endsWith('.webp') && !f.endsWith('.jpg')) expect(readFileSync(f, 'utf8')).not.toContain(SECRET);
-    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/sources/people/source.json'), 'utf8')).config).toEqual({ credentials: { token: { $secret: 'people-token' } } });
+    for (const f of files(dir))
+      if (!f.endsWith('.png') && !f.endsWith('.webp') && !f.endsWith('.jpg')) expect(readFileSync(f, 'utf8')).not.toContain(SECRET);
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/sources/people/source.json'), 'utf8')).config).toEqual({
+      credentials: { token: { $secret: 'people-token' } }
+    });
   });
 
   it('lists the collection in the order the source gives its records, and follows the source when only that order changes (#2245)', async () => {
     const { dir, s, world, deps } = await setup();
-    world.records = [person('kattegat', 'Kattegat', { featuredImage: undefined }), person('skagerak', 'Skagerak', { featuredImage: undefined }), person('vatten', 'Vatten', { featuredImage: undefined })].reverse();
+    world.records = [
+      person('kattegat', 'Kattegat', { featuredImage: undefined }),
+      person('skagerak', 'Skagerak', { featuredImage: undefined }),
+      person('vatten', 'Vatten', { featuredImage: undefined })
+    ].reverse();
     await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 3 });
     expect(orderedEntries(s.state.collections.team).map((e) => e.title)).toEqual(['Vatten', 'Skagerak', 'Kattegat']);
     const history = s.historyInfo().entries.length;
     const revision = s.revision;
     const file = entryFile(dir, 'vatten');
     const text = readFileSync(file, 'utf8');
-    world.records = [person('skagerak', 'Skagerak', { featuredImage: undefined }), person('vatten', 'Vatten', { featuredImage: undefined }), person('kattegat', 'Kattegat', { featuredImage: undefined })];
+    world.records = [
+      person('skagerak', 'Skagerak', { featuredImage: undefined }),
+      person('vatten', 'Vatten', { featuredImage: undefined }),
+      person('kattegat', 'Kattegat', { featuredImage: undefined })
+    ];
     await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 3, reordered: true });
     expect(s.revision).toBeGreaterThan(revision);
     expect(orderedEntries(s.state.collections.team).map((e) => e.title)).toEqual(['Skagerak', 'Vatten', 'Kattegat']);
@@ -285,7 +353,14 @@ describe('syncing a source into a project', () => {
     mkdirSync(join(deps.spoolRoot, 'sync-left'), { recursive: true });
     writeFileSync(join(deps.spoolRoot, 'sync-left', spoolFile(0)), 'old');
     const replies: SyncResult[] = [];
-    const runner: SyncRunner = { run: async (...a) => { const r = await deps.runner.run(...a); replies.push(r); return r; }, stop: () => deps.runner.stop() };
+    const runner: SyncRunner = {
+      run: async (...a) => {
+        const r = await deps.runner.run(...a);
+        replies.push(r);
+        return r;
+      },
+      stop: () => deps.runner.stop()
+    };
     const imported: string[] = [];
     const importImage: typeof deps.importImage = async (img, known, at) => (imported.push(img.name), deps.importImage(img, known, at));
     // Listed in another order than the one the sync imports them in (by external ID).
@@ -300,8 +375,13 @@ describe('syncing a source into a project', () => {
     expect(world.fetched).toEqual(['https://cdn.example/ben.png', 'https://cdn.example/ana.png']);
     expect(imported).toEqual(['Ana', 'Ben']);
     const entries = s.state.collections.team.entries;
-    for (const [id, name] of [['1', 'ana'], ['2', 'ben']])
-      expect(s.state.assets.assets[entries[syncedEntryId('people', id, () => false)].featuredImage!].hash).toBe(createHash('sha256').update(pictures[`https://cdn.example/${name}.png`]).digest('hex'));
+    for (const [id, name] of [
+      ['1', 'ana'],
+      ['2', 'ben']
+    ])
+      expect(s.state.assets.assets[entries[syncedEntryId('people', id, () => false)].featuredImage!].hash).toBe(
+        createHash('sha256').update(pictures[`https://cdn.example/${name}.png`]).digest('hex')
+      );
     expect(spools()).toEqual([]);
   });
 
@@ -316,7 +396,12 @@ describe('syncing a source into a project', () => {
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'image' });
     // Two pictures fetched and kept before the third failed: none of them reached the library or the project's folder.
     expect(world.fetched).toEqual(['https://cdn.example/ana.png', 'https://cdn.example/ben.png', 'https://cdn.example/cy.png']);
-    expect([world.imports, assets(), Object.keys(s.state.assets.assets).length, Object.keys(s.state.collections.team.entries)]).toEqual([0, before, library, []]);
+    expect([world.imports, assets(), Object.keys(s.state.assets.assets).length, Object.keys(s.state.collections.team.entries)]).toEqual([
+      0,
+      before,
+      library,
+      []
+    ]);
     expect(spools()).toEqual([]);
     world.broken = [];
     // A picture's file cut short, or put in place as a link to the very bytes, or missing, after the worker said what
@@ -336,22 +421,52 @@ describe('syncing a source into a project', () => {
       const r = await syncSource({ ...deps, runner }, 'people');
       expect(r).toMatchObject({ ok: false, code: 'image' });
       expect(r.ok === false && r.message).toBe('“People API” was not synced: a picture could not be fetched.');
-      expect([world.imports, assets(), Object.keys(s.state.assets.assets).length, Object.keys(s.state.collections.team.entries)]).toEqual([0, before, library, []]);
+      expect([world.imports, assets(), Object.keys(s.state.assets.assets).length, Object.keys(s.state.collections.team.entries)]).toEqual([
+        0,
+        before,
+        library,
+        []
+      ]);
       expect(spools()).toEqual([]);
     }
     // A reply that leaves out one of the pictures its records show.
-    const short: SyncRunner = { run: async (...a) => { const r = await deps.runner.run(...a); r.images.pop(); return r; }, stop: () => deps.runner.stop() };
+    const short: SyncRunner = {
+      run: async (...a) => {
+        const r = await deps.runner.run(...a);
+        r.images.pop();
+        return r;
+      },
+      stop: () => deps.runner.stop()
+    };
     expect(await syncSource({ ...deps, runner: short }, 'people')).toMatchObject({ ok: false, code: 'image' });
     expect(world.imports).toBe(0);
     // A file lost once importing has begun, and a picture the library cannot take in.
     let read: string | undefined;
-    const losing: SyncRunner = { run: async (name, req, opts) => ((read = req.spool), deps.runner.run(name, req, opts)), stop: () => deps.runner.stop() };
-    const lost = await syncSource({ ...deps, runner: losing, importImage: async (...a) => (rmSync(join(read!, spoolFile(1))), deps.importImage(...a)) }, 'people');
+    const losing: SyncRunner = {
+      run: async (name, req, opts) => ((read = req.spool), deps.runner.run(name, req, opts)),
+      stop: () => deps.runner.stop()
+    };
+    const lost = await syncSource(
+      { ...deps, runner: losing, importImage: async (...a) => (rmSync(join(read!, spoolFile(1))), deps.importImage(...a)) },
+      'people'
+    );
     expect(lost).toEqual({ ok: false, code: 'image', message: '“People API” was not synced: a picture could not be fetched.' });
     // The first picture was imported, so the check before importing had passed: reading the second is what failed.
     expect(world.imports).toBe(1);
-    const undecodable = await syncSource({ ...deps, importImage: async () => { throw new Error('Unsupported image.'); } }, 'people');
-    expect(undecodable).toEqual({ ok: false, code: 'image', message: '“People API” was not synced: a picture could not be fetched (Unsupported image).' });
+    const undecodable = await syncSource(
+      {
+        ...deps,
+        importImage: async () => {
+          throw new Error('Unsupported image.');
+        }
+      },
+      'people'
+    );
+    expect(undecodable).toEqual({
+      ok: false,
+      code: 'image',
+      message: '“People API” was not synced: a picture could not be fetched (Unsupported image).'
+    });
     expect(Object.keys(s.state.collections.team.entries)).toEqual([]);
     expect(spools()).toEqual([]);
     // Closed, or changed under it, while its pictures were being brought in: no spool is left either.
@@ -387,7 +502,11 @@ describe('syncing a source into a project', () => {
   it('never lets an undo take away a picture a synced entry found in the library', async () => {
     const { dir, s, world, deps } = await setup();
     // The author adds Ana's picture by hand first; the sync then finds the same bytes in the library.
-    const { record } = await importPackageImage(dir, { name: 'Ana', mime: 'image/png', ext: '.png', bytes: await png(10) }, Object.values(s.state.assets.assets));
+    const { record } = await importPackageImage(
+      dir,
+      { name: 'Ana', mime: 'image/png', ext: '.png', bytes: await png(10) },
+      Object.values(s.state.assets.assets)
+    );
     const added = await s.apply({ operations: [{ type: 'asset.add', asset: record }] }, { label: 'Add Ana' });
     expect(added.ok).toBe(true);
     world.records = [person('1', 'Ana')];
@@ -407,7 +526,10 @@ describe('syncing a source into a project', () => {
     const synced = structuredClone(s.state.collections.team.entries);
     expect(synced[ana].values).toEqual({ role: 'Maker' });
     // As Collection settings saves it, once the author agrees to remove what the entries hold.
-    const removed = await s.apply({ operations: [{ type: 'collection.update', collectionId: 'team', fields: {} }] }, { label: 'Remove Role' });
+    const removed = await s.apply(
+      { operations: [{ type: 'collection.update', collectionId: 'team', fields: {} }] },
+      { label: 'Remove Role' }
+    );
     expect(removed.error?.message).toBeUndefined();
     expect(s.state.collections.team.settings.sourceId).toBe('people');
     expect(s.state.collections.team.entries[ana]).toMatchObject({ values: {}, source: synced[ana].source });
@@ -469,7 +591,14 @@ describe('syncing a source into a project', () => {
           { type: 'collection.update', collectionId: 'team', sourceId: null },
           { type: 'entry.remove', collectionId: 'team', entryId: syncedEntryId('people', '1', () => false) },
           { type: 'source.remove', sourceId: 'people' },
-          { type: 'source.upsert', sourceId: 'crew', name: 'Crew API', adapter: 'fixture', collectionId: 'team', config: { credentials: { token: { $secret: 'people-token' } } } }
+          {
+            type: 'source.upsert',
+            sourceId: 'crew',
+            name: 'Crew API',
+            adapter: 'fixture',
+            collectionId: 'team',
+            config: { credentials: { token: { $secret: 'people-token' } } }
+          }
         ] as EditOperation[]
       },
       { label: 'Move to Crew' }
@@ -499,10 +628,20 @@ describe('syncing a source into a project', () => {
     await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 1 });
     expect(foreignSyncedEntry(s.state, ['team'])).toBeNull();
     const ana = s.state.collections.team.entries[syncedEntryId('people', '1', () => false)];
-    const withEntry = (e: typeof ana) => ({ ...s.state, collections: { ...s.state.collections, team: { ...s.state.collections.team, entries: { ...s.state.collections.team.entries, [e.id]: e } } } });
+    const withEntry = (e: typeof ana) => ({
+      ...s.state,
+      collections: {
+        ...s.state.collections,
+        team: { ...s.state.collections.team, entries: { ...s.state.collections.team.entries, [e.id]: e } }
+      }
+    });
     // The same record under a second ID (one synced since, where the first ID was taken).
-    expect(foreignSyncedEntry(withEntry({ ...ana, id: 'en_0000000000000002' }), ['team'])).toMatch(/two entries of the Team collection from the same record/);
-    expect(foreignSyncedEntry(withEntry({ ...ana, id: 'en_0000000000000003', source: { sourceId: 'people' } as never }), ['team'])).toMatch(/would leave “Ana”/);
+    expect(foreignSyncedEntry(withEntry({ ...ana, id: 'en_0000000000000002' }), ['team'])).toMatch(
+      /two entries of the Team collection from the same record/
+    );
+    expect(foreignSyncedEntry(withEntry({ ...ana, id: 'en_0000000000000003', source: { sourceId: 'people' } as never }), ['team'])).toMatch(
+      /would leave “Ana”/
+    );
     // Only the collections it is asked about.
     expect(foreignSyncedEntry(withEntry({ ...ana, id: 'en_0000000000000002' }), [])).toBeNull();
   });
@@ -528,7 +667,15 @@ describe('a source’s settings in the project', () => {
     }
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/sources/people/source.json'), 'utf8')).name).toBe('People API');
     // Nor may an edit pass the sync's grant to write a collection, synced or not.
-    const local = await s.apply({ operations: [{ type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' }, { type: 'entry.create', collectionId: 'news', entryId: 'en_news1', title: 'Hello' }] as EditOperation[] }, { label: 'News' });
+    const local = await s.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+          { type: 'entry.create', collectionId: 'news', entryId: 'en_news1', title: 'Hello' }
+        ] as EditOperation[]
+      },
+      { label: 'News' }
+    );
     expect(local.ok).toBe(true);
     const granted = await s.apply(
       { operations: [{ type: 'entry.update', collectionId: 'news', entryId: 'en_news1', title: 'Rewritten' }] },
@@ -541,7 +688,15 @@ describe('a source’s settings in the project', () => {
     const attached = await s.apply({ operations: [{ type: 'source.remove', sourceId: 'people' }] }, { label: 'Remove' });
     expect(attached.error?.message).toMatch(/Detach it from the source first/);
     // Detached, its entries stay as local ones, and the source can go.
-    const gone = await s.apply({ operations: [{ type: 'collection.update', collectionId: 'team', sourceId: null }, { type: 'source.remove', sourceId: 'people' }] }, { label: 'Detach and remove' });
+    const gone = await s.apply(
+      {
+        operations: [
+          { type: 'collection.update', collectionId: 'team', sourceId: null },
+          { type: 'source.remove', sourceId: 'people' }
+        ]
+      },
+      { label: 'Detach and remove' }
+    );
     expect(gone.error?.message).toBeUndefined();
     expect(existsSync(join(dir, 'siteorigin/sources/people'))).toBe(false);
     expect(Object.keys(s.state.collections.team.entries)).toHaveLength(1);
@@ -549,7 +704,21 @@ describe('a source’s settings in the project', () => {
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/sources/people/source.json'), 'utf8')).name).toBe('People API');
     // A credential given as a value, under any name, is never saved, and never repeated.
     for (const credentials of [{ token: SECRET }, { [SECRET.replace(/-/g, '_')]: { $secret: 'people-token', extra: SECRET } }]) {
-      const leaked = await s.apply({ operations: [{ type: 'source.upsert', sourceId: 'people', name: 'People API', adapter: 'fixture', collectionId: 'team', config: { credentials: credentials as never } }] }, { label: 'Change' });
+      const leaked = await s.apply(
+        {
+          operations: [
+            {
+              type: 'source.upsert',
+              sourceId: 'people',
+              name: 'People API',
+              adapter: 'fixture',
+              collectionId: 'team',
+              config: { credentials: credentials as never }
+            }
+          ]
+        },
+        { label: 'Change' }
+      );
       expect(leaked.error?.code).toBe('INVALID_ARGUMENT');
       expect(JSON.stringify(leaked.error)).not.toContain(SECRET);
       expect(JSON.stringify(leaked.error)).not.toContain(SECRET.replace(/-/g, '_'));
@@ -560,9 +729,30 @@ describe('a source’s settings in the project', () => {
   it('are never taken away by an undo while a collection syncs from them', async () => {
     const { s, world, deps } = await setup();
     // A second source, added on its own, synced into a collection of its own.
-    const made = await s.apply({ operations: [{ type: 'collection.create', collectionId: 'crew', name: 'Crew', kind: 'structured', pages: { detail: false, archive: false } }] as EditOperation[] }, { label: 'Crew' });
+    const made = await s.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'crew', name: 'Crew', kind: 'structured', pages: { detail: false, archive: false } }
+        ] as EditOperation[]
+      },
+      { label: 'Crew' }
+    );
     expect(made.ok).toBe(true);
-    const added = await s.apply({ operations: [{ type: 'source.upsert', sourceId: 'crew-api', name: 'Crew API', adapter: 'fixture', collectionId: 'crew', config: { credentials: { token: { $secret: 'people-token' } } } }] }, { label: 'Add Crew API' });
+    const added = await s.apply(
+      {
+        operations: [
+          {
+            type: 'source.upsert',
+            sourceId: 'crew-api',
+            name: 'Crew API',
+            adapter: 'fixture',
+            collectionId: 'crew',
+            config: { credentials: { token: { $secret: 'people-token' } } }
+          }
+        ]
+      },
+      { label: 'Add Crew API' }
+    );
     expect(added.ok).toBe(true);
     world.records = [person('1', 'Ana', { values: {} })];
     await expect(syncSource(deps, 'crew-api')).resolves.toMatchObject({ ok: true, created: 1 });
@@ -574,7 +764,8 @@ describe('a source’s settings in the project', () => {
 
   it('keep a sync out of the step a coalesced edit merges into', async () => {
     const { s, world, deps } = await setup();
-    const rename = (name: string) => s.apply({ operations: [{ type: 'collection.update', collectionId: 'team', name }] }, { label: 'Rename', coalesceKey: 'rename-team' });
+    const rename = (name: string) =>
+      s.apply({ operations: [{ type: 'collection.update', collectionId: 'team', name }] }, { label: 'Rename', coalesceKey: 'rename-team' });
     expect((await rename('Team A')).ok).toBe(true);
     world.records = [person('1', 'Ana')];
     await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true });
@@ -594,7 +785,9 @@ describe('a source’s settings in the project', () => {
     writeFileSync(file, JSON.stringify({ ...doc, config: { credentials: { token: SECRET } } }));
     const read = await readState(dir).catch((e: Error) => e);
     expect(read).toBeInstanceOf(ProjectFormatError);
-    expect((read as Error).message).toMatch(/siteorigin\/sources\/people\/source\.json cannot be used: one of its credentials holds a value/);
+    expect((read as Error).message).toMatch(
+      /siteorigin\/sources\/people\/source\.json cannot be used: one of its credentials holds a value/
+    );
     // Nor is the name of the slot it was written under repeated, which may itself be the credential.
     writeFileSync(file, JSON.stringify({ ...doc, config: { credentials: { [SECRET.replace(/-/g, '_')]: SECRET } } }));
     expect(((await readState(dir).catch((e: Error) => e)) as Error).message).not.toContain(SECRET.replace(/-/g, '_'));
@@ -635,8 +828,10 @@ describe('a source’s settings in the project', () => {
     // A library image named after them is no credential file; every copy's spelling of one is, at once whatever its name.
     writeFileSync(join(dir, 'static/deep/api-keys-guide-1a2b3c4d.png'), 'png');
     expect(inProjectSource(dir, join(dir, 'static/deep/api-keys-guide-1a2b3c4d.png'))).toBe(true);
-    for (const name of ['source-secrets (copy).json', 'Copy of api-keys.json', 'api-keys copy 2.json', '#source-secrets.json#']) expect(isPrivateFileName(name), name).toBe(true);
-    for (const name of ['api-keys.jsonc', 'api-keys.json-diagram.png', 'api-keys-guide.json']) expect(isPrivateFileName(name), name).toBe(false);
+    for (const name of ['source-secrets (copy).json', 'Copy of api-keys.json', 'api-keys copy 2.json', '#source-secrets.json#'])
+      expect(isPrivateFileName(name), name).toBe(true);
+    for (const name of ['api-keys.jsonc', 'api-keys.json-diagram.png', 'api-keys-guide.json'])
+      expect(isPrivateFileName(name), name).toBe(false);
     const started = Date.now();
     expect(isPrivateFileName(`api-keys${'1'.repeat(20000)}.png`)).toBe(false);
     expect(Date.now() - started).toBeLessThan(500);

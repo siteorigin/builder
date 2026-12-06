@@ -8,7 +8,24 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { ProjectSession } from '../../src/main/project/session';
-import { emptyPickNote, mergeChoice, movePick, overNote, pickAnnouncement, pickedImage, pickImagesField, pickLabel, pickOperations, pickRoom, planChoice, planPicks, sampleRows, startingSamples, togglePick, type PickStep } from '../../src/renderer/src/lib/gallery-picks';
+import {
+  emptyPickNote,
+  mergeChoice,
+  movePick,
+  overNote,
+  pickAnnouncement,
+  pickedImage,
+  pickImagesField,
+  pickLabel,
+  pickOperations,
+  pickRoom,
+  planChoice,
+  planPicks,
+  sampleRows,
+  startingSamples,
+  togglePick,
+  type PickStep
+} from '../../src/renderer/src/lib/gallery-picks';
 
 /** Issue #60: build a gallery by choosing several library images in one pass. */
 
@@ -20,22 +37,52 @@ const team = theme('team.grid');
 
 const images = gallery.properties.images as ListProp;
 /** The six rows a Gallery used to start with, as a project made then still holds them. */
-const EARLIER = ['Garden room, Ashford', 'Kitchen, Millbrook', 'Studio, Harbour Lane', 'Living room, Westfield', 'Library, Old Mill', 'Courtyard, Elm Street'].map((caption, i) => ({ id: `i_old${i}`, image: { assetId: null, alt: '' }, caption }));
+const EARLIER = [
+  'Garden room, Ashford',
+  'Kitchen, Millbrook',
+  'Studio, Harbour Lane',
+  'Living room, Westfield',
+  'Library, Old Mill',
+  'Courtyard, Elm Street'
+].map((caption, i) => ({ id: `i_old${i}`, image: { assetId: null, alt: '' }, caption }));
 /** The installed copy of the component a project made then still has. */
 const earlierSchema: ListProp = { ...images, default: EARLIER.map((r, i) => ({ ...r, id: `item-${i + 1}` })) };
 
-const asset = (n: number, extra: Partial<AssetRecord> = {}): AssetRecord => ({ id: `img_p${n}`, name: `swatch-${n}.png`, file: `static/assets/swatch-${n}.png`, mime: 'image/png', bytes: 10, width: 800, height: 600, hash: `h${n}`, kind: 'image', createdAt: '2026-01-01T00:00:00Z', ...extra });
+const asset = (n: number, extra: Partial<AssetRecord> = {}): AssetRecord => ({
+  id: `img_p${n}`,
+  name: `swatch-${n}.png`,
+  file: `static/assets/swatch-${n}.png`,
+  mime: 'image/png',
+  bytes: 10,
+  width: 800,
+  height: 600,
+  hash: `h${n}`,
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00Z',
+  ...extra
+});
 
 function blankWithGallery(rows?: Array<Record<string, unknown>>) {
   const state = createStarterState('blank', 'Test', false);
   const home = state.site.homePageId;
   const owner: OwnerRef = { kind: 'page', id: home };
   const library = Array.from({ length: 30 }, (_, i) => asset(i + 1, i === 0 ? { altSuggestion: 'A grey swatch' } : {}));
-  const ops: EditOperation[] = [...library.map((a) => ({ type: 'asset.add', asset: a }) as EditOperation), { type: 'node.insert', owner, parentId: null, componentId: 'media.gallery', ...(rows ? { props: { images: rows } } : {}) }];
+  const ops: EditOperation[] = [
+    ...library.map((a) => ({ type: 'asset.add', asset: a }) as EditOperation),
+    { type: 'node.insert', owner, parentId: null, componentId: 'media.gallery', ...(rows ? { props: { images: rows } } : {}) }
+  ];
   const r = applyOperations(state, ops);
   const next = r.state;
-  const node = Object.values(next.pages[home].nodes).find((n): n is InstanceNode => n.kind === 'instance' && next.components[n.definitionId]?.componentId === 'media.gallery')!;
-  return { state: next, owner, nodeId: node.id, library, rows: (s: ProjectState) => (s.pages[home].nodes[node.id] as InstanceNode).props.images as ListItem[] };
+  const node = Object.values(next.pages[home].nodes).find(
+    (n): n is InstanceNode => n.kind === 'instance' && next.components[n.definitionId]?.componentId === 'media.gallery'
+  )!;
+  return {
+    state: next,
+    owner,
+    nodeId: node.id,
+    library,
+    rows: (s: ProjectState) => (s.pages[home].nodes[node.id] as InstanceNode).props.images as ListItem[]
+  };
 }
 
 const toOps = (owner: OwnerRef, nodeId: string, steps: PickStep[]): EditOperation[] => pickOperations(owner, nodeId, 'images', steps);
@@ -52,7 +99,13 @@ describe('a new gallery', () => {
     expect(pickImagesField({ componentId: 'media.gallery' }, 'heading', gallery.properties.heading)).toBeNull();
     expect(pickImagesField({ componentId: 'team.grid' }, 'people', team.properties.people)).toBeNull();
     expect(pickImagesField(undefined, 'images', images)).toBeNull();
-    expect(pickImagesField({ componentId: 'project.our-work', provenance: { componentId: 'media.gallery', forkedFrom: 'foundation.media.gallery' } }, 'images', images)).toBe('image');
+    expect(
+      pickImagesField(
+        { componentId: 'project.our-work', provenance: { componentId: 'media.gallery', forkedFrom: 'foundation.media.gallery' } },
+        'images',
+        images
+      )
+    ).toBe('image');
     expect(pickImagesField({ componentId: 'project.our-work', provenance: { componentId: 'team.grid' } }, 'images', images)).toBeNull();
     // A copy whose list no longer holds an image in that field has nothing to put chosen images in.
     const textOnly: ListProp = { ...images, fields: { ...images.fields, image: { type: 'string', label: 'Image', default: '' } } };
@@ -110,7 +163,12 @@ describe('samples and what a gallery item can do when clicked', () => {
     const plan = planPicks(images, [], 'image', [pickedImage(library[0])], []);
     if ('error' in plan) throw new Error(plan.error);
     const [row] = rows(applyOperations(state, toOps(owner, nodeId, plan.steps)).state);
-    expect(row).toMatchObject({ image: { assetId: 'img_p1', alt: 'A grey swatch' }, caption: '', action: 'image', link: { type: 'none', target: '' } });
+    expect(row).toMatchObject({
+      image: { assetId: 'img_p1', alt: 'A grey swatch' },
+      caption: '',
+      action: 'image',
+      link: { type: 'none', target: '' }
+    });
   });
 });
 
@@ -225,21 +283,54 @@ describe('adding the chosen images', () => {
     expect(after).toHaveLength(24);
     expect(after.map((r) => (r.image as { assetId: string }).assetId)).toEqual(library.slice(0, 24).map((a) => a.id));
     // Inserting first would have passed the maximum.
-    const naive: PickStep[] = [...chosen.map((image) => ({ kind: 'insert' as const, item: { image } })), ...before.map((r) => ({ kind: 'remove' as const, itemId: r.id }))];
+    const naive: PickStep[] = [
+      ...chosen.map((image) => ({ kind: 'insert' as const, item: { image } })),
+      ...before.map((r) => ({ kind: 'remove' as const, itemId: r.id }))
+    ];
     expect(() => applyOperations(state, toOps(owner, nodeId, naive))).toThrow(/at most 24/);
   });
 
   it('refuses a choice that does not fit, and one that would take a list below its minimum', () => {
-    expect(planPicks(images, EARLIER, 'image', Array.from({ length: 19 }, (_, i) => pickedImage(asset(i))), [])).toEqual({ error: 'This gallery has room for 18 more images. Leave out 1 image.' });
+    expect(
+      planPicks(
+        images,
+        EARLIER,
+        'image',
+        Array.from({ length: 19 }, (_, i) => pickedImage(asset(i))),
+        []
+      )
+    ).toEqual({ error: 'This gallery has room for 18 more images. Leave out 1 image.' });
     expect(planPicks(images, [], 'image', [], [])).toEqual({ error: 'Choose at least one image to add.' });
     // A list that must keep two rows swaps its samples one for one as the images come in.
     const fixed = { ...images, min: 2, max: 3 };
-    const plan = planPicks(fixed, EARLIER.slice(0, 2), 'image', [pickedImage(asset(1)), pickedImage(asset(2))], EARLIER.slice(0, 2).map((r) => r.id));
+    const plan = planPicks(
+      fixed,
+      EARLIER.slice(0, 2),
+      'image',
+      [pickedImage(asset(1)), pickedImage(asset(2))],
+      EARLIER.slice(0, 2).map((r) => r.id)
+    );
     expect('steps' in plan && plan.steps.map((s) => s.kind)).toEqual(['insert', 'remove', 'insert', 'remove']);
-    expect(planPicks(fixed, EARLIER.slice(0, 2), 'image', [pickedImage(asset(1))], EARLIER.slice(0, 2).map((r) => r.id))).toMatchObject({ error: expect.stringContaining('at least 2') });
+    expect(
+      planPicks(
+        fixed,
+        EARLIER.slice(0, 2),
+        'image',
+        [pickedImage(asset(1))],
+        EARLIER.slice(0, 2).map((r) => r.id)
+      )
+    ).toMatchObject({ error: expect.stringContaining('at least 2') });
     // A list fixed at its size can neither lose a row first nor gain one first: it is refused rather than half made.
     const exact = { ...images, min: 2, max: 2 };
-    expect(planPicks(exact, EARLIER.slice(0, 2), 'image', [pickedImage(asset(1)), pickedImage(asset(2))], EARLIER.slice(0, 2).map((r) => r.id))).toMatchObject({ error: expect.stringContaining('at least 2') });
+    expect(
+      planPicks(
+        exact,
+        EARLIER.slice(0, 2),
+        'image',
+        [pickedImage(asset(1)), pickedImage(asset(2))],
+        EARLIER.slice(0, 2).map((r) => r.id)
+      )
+    ).toMatchObject({ error: expect.stringContaining('at least 2') });
   });
 });
 
@@ -249,22 +340,35 @@ describe('pressing Add', () => {
   it('plans against the gallery as it is now, replacing only the samples the author was shown that are still samples', () => {
     const shown = EARLIER.map((r) => r.id);
     // Since the picker was drawn, one sample got a picture, and a seventh sample came back with an Undo.
-    const now: ListItem[] = [{ ...EARLIER[0], image: { assetId: 'img_p3', alt: '' } }, ...EARLIER.slice(1), { ...EARLIER[0], id: 'i_back' }];
+    const now: ListItem[] = [
+      { ...EARLIER[0], image: { assetId: 'img_p3', alt: '' } },
+      ...EARLIER.slice(1),
+      { ...EARLIER[0], id: 'i_back' }
+    ];
     const plan = planChoice(images, now, 'image', ['img_p2', 'img_p1'], shown, assets);
     if ('error' in plan) throw new Error(plan.error);
     const removed = plan.steps.filter((s) => s.kind === 'remove').map((s) => s.itemId);
     expect(removed).toEqual(shown.slice(1));
-    expect(plan.steps.filter((s) => s.kind === 'insert').map((s) => s.item)).toEqual([{ image: { assetId: 'img_p2', alt: 'Two' } }, { image: { assetId: 'img_p1', alt: '' } }]);
+    expect(plan.steps.filter((s) => s.kind === 'insert').map((s) => s.item)).toEqual([
+      { image: { assetId: 'img_p2', alt: 'Two' } },
+      { image: { assetId: 'img_p1', alt: '' } }
+    ]);
     expect(plan.label).toBe('Replace sample images with 2 images');
     expect(planChoice(images, now, 'image', ['img_p1'], [], assets)).toMatchObject({ label: 'Add 1 image' });
   });
 
   it('stops when a chosen image left Assets, so the author confirms what is left', () => {
-    expect(planChoice(images, [], 'image', ['img_p1', 'img_gone'], [], assets)).toEqual({ error: 'An image you chose was removed from Assets. Check your choice, then add again.' });
-    expect(planChoice(images, [], 'image', ['img_x', 'img_y'], [], assets)).toEqual({ error: '2 images you chose were removed from Assets. Check your choice, then add again.' });
+    expect(planChoice(images, [], 'image', ['img_p1', 'img_gone'], [], assets)).toEqual({
+      error: 'An image you chose was removed from Assets. Check your choice, then add again.'
+    });
+    expect(planChoice(images, [], 'image', ['img_x', 'img_y'], [], assets)).toEqual({
+      error: '2 images you chose were removed from Assets. Check your choice, then add again.'
+    });
     // A font is not an image, whatever its ID.
     const withFont = { ...assets, font_a: { ...asset(9), id: 'font_a', kind: 'font' as const } };
-    expect(planChoice(images, [], 'image', ['font_a'], [], withFont)).toEqual({ error: 'An image you chose was removed from Assets. Check your choice, then add again.' });
+    expect(planChoice(images, [], 'image', ['font_a'], [], withFont)).toEqual({
+      error: 'An image you chose was removed from Assets. Check your choice, then add again.'
+    });
   });
 });
 
@@ -283,7 +387,10 @@ describe('one undo step', () => {
     const plan = planPicks(images, before, 'image', chosen, sampleRows(images, before));
     if ('error' in plan) throw new Error(plan.error);
     const label = pickLabel(chosen.length, 6);
-    const r = await session.apply({ operations: toOps(owner, nodeId, plan.steps), expectedRevision: session.revision }, { label, source: 'user' });
+    const r = await session.apply(
+      { operations: toOps(owner, nodeId, plan.steps), expectedRevision: session.revision },
+      { label, source: 'user' }
+    );
     expect(r.ok).toBe(true);
     const added = structuredClone(rows(session.state));
     expect(added.map((x) => (x.image as { assetId: string }).assetId)).toEqual(['img_p5', 'img_p3', 'img_p4']);
@@ -304,11 +411,29 @@ describe('one undo step', () => {
     const seen = session.revision;
     const before = structuredClone(rows(session.state));
     // Meanwhile a sample gets a real picture.
-    await session.apply({ operations: [{ type: 'instance.setProp', owner, nodeId, prop: 'images', itemId: before[0].id, field: 'image', value: { assetId: 'img_p30', alt: 'Real' } }] }, { label: 'Edit', source: 'user' });
+    await session.apply(
+      {
+        operations: [
+          {
+            type: 'instance.setProp',
+            owner,
+            nodeId,
+            prop: 'images',
+            itemId: before[0].id,
+            field: 'image',
+            value: { assetId: 'img_p30', alt: 'Real' }
+          }
+        ]
+      },
+      { label: 'Edit', source: 'user' }
+    );
     const filled = structuredClone(rows(session.state));
     const plan = planPicks(images, before, 'image', [pickedImage(library[0])], sampleRows(images, before));
     if ('error' in plan) throw new Error(plan.error);
-    const r = await session.apply({ operations: toOps(owner, nodeId, plan.steps), expectedRevision: seen }, { label: 'Add 1 image', source: 'user' });
+    const r = await session.apply(
+      { operations: toOps(owner, nodeId, plan.steps), expectedRevision: seen },
+      { label: 'Add 1 image', source: 'user' }
+    );
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('STALE_REVISION');
     expect(rows(session.state)).toEqual(filled);

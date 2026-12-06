@@ -15,7 +15,13 @@ import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
 import { isWorkerGate, PAGES_GATE_FILE } from '../../src/main/password-gate-worker';
 import { partOf } from './controller-parts';
 
-const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, handoff: false as boolean | 'bypass', oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page' }));
+const env = vi.hoisted(() => ({
+  userData: '',
+  served: [] as string[],
+  unstartable: false,
+  handoff: false as boolean | 'bypass',
+  oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page'
+}));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -26,14 +32,22 @@ vi.mock('electron', () => ({
 }));
 
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+        .sort()
+    : [];
 
 /**
  * The stand-in server, under the base path: the one endpoint, the prerendered pages, then the files, then each route
  * module's permanent redirect as SvelteKit answers it (`redirects`: the decoded address without its trailing slash,
  * with the module's Location, whether the query goes along, and the status it answers with).
  */
-const handlerJs = (base: string, redirects: Record<string, { location: string; query: boolean; status: number }>) => `import { existsSync, readFileSync, statSync } from 'node:fs';
+const handlerJs = (
+  base: string,
+  redirects: Record<string, { location: string; query: boolean; status: number }>
+) => `import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -75,7 +89,11 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       return {
         ok: false,
         error: 'Encountered dynamic routes',
-        logs: ['@sveltejs/adapter-static: all routes must be fully prerenderable, but found the following routes that are dynamic:', ...endpoints.map((f) => `  - src/routes/${dirname(f)}`), 'You have the following options:']
+        logs: [
+          '@sveltejs/adapter-static: all routes must be fully prerenderable, but found the following routes that are dynamic:',
+          ...endpoints.map((f) => `  - src/routes/${dirname(f)}`),
+          'You have the following options:'
+        ]
       };
     const out = join(dir, 'build');
     const mount = paths.base.split('/').filter(Boolean);
@@ -93,15 +111,30 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       if (env.oldAddress === 'page') continue;
       unprerendered.add(dirname(f));
       const [, location, rest] = /redirect\(301, ("(?:[^"\\]|\\.)*")(.*)\);/.exec(module)!;
-      if (env.oldAddress !== 'missing') redirects[`${paths.base}/${dirname(f)}`] = { location: env.oldAddress === 'elsewhere' ? `${paths.base}/` : JSON.parse(location), query: rest.includes('url.search') && env.oldAddress !== 'queryless', status: env.oldAddress === 'temporary' ? 302 : 301 };
+      if (env.oldAddress !== 'missing')
+        redirects[`${paths.base}/${dirname(f)}`] = {
+          location: env.oldAddress === 'elsewhere' ? `${paths.base}/` : JSON.parse(location),
+          query: rest.includes('url.search') && env.oldAddress !== 'queryless',
+          status: env.oldAddress === 'temporary' ? 302 : 301
+        };
     }
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
       if (unprerendered.has(dirname(f))) continue;
       const html = dirname(f).endsWith('.html') ? join(pages, dirname(f)) : join(pages, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
       // A holding page (#2616) is built as one, loading SvelteKit's stylesheet from the root.
-      const holding = readFileSync(join(dir, 'src/routes', f), 'utf8').includes('so-holding') || filesIn(join(dir, 'src/routes')).some((r) => r.endsWith('+page.svelte') && dirname(f).endsWith('.html') && readFileSync(join(dir, 'src/routes', r), 'utf8').includes('so-holding'));
-      writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8">${holding ? `<link rel="stylesheet" href="${paths.base}/_app/immutable/assets/0.abc.css">` : ''}</head><body><main id="main">${holding ? '<section class="so-holding">' : ''}<p>Built ${f}</p></main></body></html>`);
+      const holding =
+        readFileSync(join(dir, 'src/routes', f), 'utf8').includes('so-holding') ||
+        filesIn(join(dir, 'src/routes')).some(
+          (r) =>
+            r.endsWith('+page.svelte') &&
+            dirname(f).endsWith('.html') &&
+            readFileSync(join(dir, 'src/routes', r), 'utf8').includes('so-holding')
+        );
+      writeFileSync(
+        html,
+        `<!doctype html><html><head><meta charset="utf-8">${holding ? `<link rel="stylesheet" href="${paths.base}/_app/immutable/assets/0.abc.css">` : ''}</head><body><main id="main">${holding ? '<section class="so-holding">' : ''}<p>Built ${f}</p></main></body></html>`
+      );
     }
     if (node && env.handoff) {
       mkdirSync(join(assets, '_app', 'immutable', 'assets'), { recursive: true });
@@ -112,7 +145,8 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       writeFileSync(join(out, 'server', 'index.js'), 'export const server = {};\n');
       writeFileSync(join(out, 'index.js'), `export * from './handler.js';\n`);
       writeFileSync(join(out, 'handler.js'), handlerJs(paths.base, redirects));
-      if (existsSync(join(dir, 'pkg-photo.jpg'))) cpSync(join(dir, 'pkg-photo.jpg'), join(assets, '_app', 'immutable', 'assets', 'pkg.abc.jpg'));
+      if (existsSync(join(dir, 'pkg-photo.jpg')))
+        cpSync(join(dir, 'pkg-photo.jpg'), join(assets, '_app', 'immutable', 'assets', 'pkg.abc.jpg'));
     }
     return { ok: true, logs: [] };
   },
@@ -130,7 +164,12 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     };
   }
 }));
-vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+vi.mock('../../src/main/runtime/stage', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/stage')>()),
+  KeptTools: class {
+    take = async () => ({ keep: async () => undefined });
+  }
+}));
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
@@ -164,14 +203,33 @@ afterEach(async () => {
 });
 
 /** A business site, built as `target`, open in a controller whose page checks fetch each page and the endpoint. */
-async function site(target: 'static' | 'node', opts: { base?: string; endpoint?: boolean; vercel?: boolean; draft?: boolean; lock?: string; manifest?: string; visibility?: 'coming-soon' | 'maintenance' | 'password'; password?: string } = {}) {
+async function site(
+  target: 'static' | 'node',
+  opts: {
+    base?: string;
+    endpoint?: boolean;
+    vercel?: boolean;
+    draft?: boolean;
+    lock?: string;
+    manifest?: string;
+    visibility?: 'coming-soon' | 'maintenance' | 'password';
+    password?: string;
+  } = {}
+) {
   const dir = temp('project');
   let state = createStarterState('business', 'Harbour Lane', false);
   if (opts.base) state.site.baseUrl = `https://harbour.example${opts.base}`;
-  state = applyOperations(state, [{ type: 'site.update', deployTarget: target }, ...(opts.vercel ? [{ type: 'redirect.add' as const, from: '/old/', to: '/contact/' }] : [])]).state;
+  state = applyOperations(state, [
+    { type: 'site.update', deployTarget: target },
+    ...(opts.vercel ? [{ type: 'redirect.add' as const, from: '/old/', to: '/contact/' }] : [])
+  ]).state;
   if (opts.visibility) state = applyOperations(state, [{ type: 'site.update', visibility: opts.visibility }]).state;
   if (opts.password) state = applyOperations(state, [{ type: 'site.update', password: await hashSitePassword(opts.password) }]).state;
-  if (opts.draft) state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_staff001', title: 'Staff', route: '/staff/' }, { type: 'page.update', pageId: 'pg_staff001', draft: true }]).state;
+  if (opts.draft)
+    state = applyOperations(state, [
+      { type: 'page.create', pageId: 'pg_staff001', title: 'Staff', route: '/staff/' },
+      { type: 'page.update', pageId: 'pg_staff001', draft: true }
+    ]).state;
   await (await ProjectSession.create(dir, state)).close();
   if (opts.manifest) writeFileSync(join(dir, 'package.json'), opts.manifest);
   if (opts.lock) {
@@ -180,7 +238,10 @@ async function site(target: 'static' | 'node', opts: { base?: string; endpoint?:
   }
   if (opts.endpoint) {
     mkdirSync(join(dir, 'src/routes/api/hello'), { recursive: true });
-    writeFileSync(join(dir, 'src/routes/api/hello/+server.js'), `import { json } from '@sveltejs/kit';\nexport const GET = () => json({ hello: 'world' });\n`);
+    writeFileSync(
+      join(dir, 'src/routes/api/hello/+server.js'),
+      `import { json } from '@sveltejs/kit';\nexport const GET = () => json({ hello: 'world' });\n`
+    );
   }
   const c = new Controller(() => null);
   c.send = () => undefined;
@@ -197,7 +258,9 @@ async function site(target: 'static' | 'node', opts: { base?: string; endpoint?:
     const headers: Record<string, string> = cookie ? { cookie: `${cookie.name}=${cookie.value}` } : {};
     answers.push(await (await fetch(`${at.origin}${opts.base ?? ''}/api/hello?name=check`, { headers })).json().catch(() => null));
     const res = await fetch(url, { headers });
-    return (status === undefined ? res.ok : res.status === status) ? { status: 'working' } : { status: 'error-page', heading: `Error ${res.status}`, cause: 'Not found', logged: [] };
+    return (status === undefined ? res.ok : res.status === status)
+      ? { status: 'working' }
+      : { status: 'error-page', heading: `Error ${res.status}`, cause: 'Not found', logged: [] };
   };
   return { c, dir, asked, answers };
 }
@@ -222,7 +285,12 @@ describe('a website built as a Node.js server', () => {
     expect(existsSync(join(dest, 'client/harbour/robots.txt'))).toBe(true);
     expect(existsSync(join(dest, 'handler.js'))).toBe(true);
     const pkg = JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8'));
-    expect(pkg).toMatchObject({ private: true, type: 'module', scripts: { start: 'node index.js' }, engines: { node: expect.any(String) } });
+    expect(pkg).toMatchObject({
+      private: true,
+      type: 'module',
+      scripts: { start: 'node index.js' },
+      engines: { node: expect.any(String) }
+    });
     expect(pkg.dependencies).toBeUndefined();
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('node index.js');
     // No host's redirect rules, nor a page at the old address: the server answers it with a permanent redirect, which
@@ -291,7 +359,10 @@ describe('a Node.js server in Maintenance (#2617)', () => {
     const { c } = await site('node', { base: '/harbour', visibility: 'maintenance' });
     const dest = join(temp('out'), 'server');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('Maintenance is on, but the website’s Node.js server is not built as SiteOrigin Builder expects') });
+    expect(r).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Maintenance is on, but the website’s Node.js server is not built as SiteOrigin Builder expects')
+    });
     expect(existsSync(dest)).toBe(false);
   });
 
@@ -301,7 +372,11 @@ describe('a Node.js server in Maintenance (#2617)', () => {
     c.pageCheck = null;
     const dest = join(temp('out'), 'server');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: 'Maintenance is on, but the website’s Node.js server answers /harbour/ with HTTP 200 instead of HTTP 503 with Retry-After and the holding page, so it wasn’t exported. Export again.' });
+    expect(r).toMatchObject({
+      ok: false,
+      message:
+        'Maintenance is on, but the website’s Node.js server answers /harbour/ with HTTP 200 instead of HTTP 503 with Retry-After and the holding page, so it wasn’t exported. Export again.'
+    });
     expect(existsSync(dest)).toBe(false);
   });
 
@@ -329,13 +404,21 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect(settings).not.toContain('harbour-pass');
     // Its README and the export say where the password comes from and how to change it.
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('## Password');
-    expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('To change the password, set a new one in SiteOrigin Builder and export the site again');
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain(
+      'To change the password, set a new one in SiteOrigin Builder and export the site again'
+    );
     expect(r.hosting).toContain('siteorigin-password.json');
     const { serveBuilt } = await import('../../src/runtime/serve-built');
     const { url, server } = await serveBuilt(dest);
     try {
-      for (const path of ['/harbour/', '/harbour/contact/', '/harbour/api/hello', '/harbour/nowhere/']) expect([path, (await fetch(url + path)).status]).toEqual([path, 401]);
-      const unlocked = await fetch(`${url}/harbour/_siteorigin/unlock`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'next=%2Fharbour%2Fcontact%2F&password=harbour-pass' });
+      for (const path of ['/harbour/', '/harbour/contact/', '/harbour/api/hello', '/harbour/nowhere/'])
+        expect([path, (await fetch(url + path)).status]).toEqual([path, 401]);
+      const unlocked = await fetch(`${url}/harbour/_siteorigin/unlock`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'next=%2Fharbour%2Fcontact%2F&password=harbour-pass'
+      });
       expect([unlocked.status, unlocked.headers.get('location')]).toEqual([303, '/harbour/contact/']);
       const cookie = unlocked.headers.get('set-cookie')!.split(';')[0];
       expect((await fetch(`${url}/harbour/contact/`, { headers: { cookie } })).status).toBe(200);
@@ -349,13 +432,21 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     env.handoff = true;
     const unset = await site('node', { visibility: 'password' });
     const dest = join(temp('out'), 'server');
-    expect(await unset.c.buildStaticTo(dest)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
+    expect(await unset.c.buildStaticTo(dest)).toMatchObject({
+      ok: false,
+      message:
+        'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.'
+    });
     expect(existsSync(dest)).toBe(false);
     for (const ctl of controllers.splice(0)) await ctl.close();
     // A static website exported for any host is left to that host's own protection (#2620), below.
     const plain = await site('static', { visibility: 'password' });
     const files = join(temp('out'), 'site');
-    expect(await plain.c.buildStaticTo(files, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: false, message: 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.' });
+    expect(await plain.c.buildStaticTo(files, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: false,
+      message:
+        'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.'
+    });
     expect(existsSync(files)).toBe(false);
   });
 
@@ -388,7 +479,11 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     c.pageCheck = null;
     const dest = join(temp('out'), 'server');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: 'Password protected is on, but the website’s Node.js server answers /harbour/ with HTTP 200 instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.' });
+    expect(r).toMatchObject({
+      ok: false,
+      message:
+        'Password protected is on, but the website’s Node.js server answers /harbour/ with HTTP 200 instead of HTTP 401 and the lock page to a visitor without the password, so it wasn’t exported. Export again.'
+    });
     expect(existsSync(dest)).toBe(false);
   });
 
@@ -397,8 +492,14 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     const { c } = await site('node', { base: '/harbour' });
     const dest = join(temp('out'), 'server');
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true });
-    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] })).ok).toBe(true);
-    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('this folder holds a website that doesn’t ask for the password') });
+    expect(
+      (await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] }))
+        .ok
+    ).toBe(true);
+    expect(await c.buildStaticTo(dest)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('this folder holds a website that doesn’t ask for the password')
+    });
     expect(existsSync(join(dest, 'siteorigin-password.json'))).toBe(false);
     // A new folder takes it; once it holds a protected server, that folder is updated in place.
     const fresh = join(temp('out'), 'server');
@@ -410,23 +511,38 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     const { c } = await site('static');
     const dest = join(temp('out'), 'site');
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true });
-    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] })).ok).toBe(true);
+    expect(
+      (await c.apply({ operations: [{ type: 'site.update', visibility: 'password', password: await hashSitePassword('harbour-pass') }] }))
+        .ok
+    ).toBe(true);
     // The author's own file beside the website, which an update in place keeps.
     writeFileSync(join(dest, '_routes.json'), '{"version":1,"include":[],"exclude":["/*"]}');
-    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: false, message: expect.stringContaining('this folder holds _routes.json') });
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('this folder holds _routes.json')
+    });
     expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(false);
     rmSync(join(dest, '_routes.json'));
     // Nor a _redirects of its own, which the website has none to replace, that would show a private file at a lock page file's address.
     expect(existsSync(join(dest, '_redirects'))).toBe(false);
     writeFileSync(join(dest, '_redirects'), '/favicon.svg /private.pdf 200\n');
-    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: false, message: expect.stringContaining('this folder’s _redirects has a rule that shows one address’s content at another') });
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('this folder’s _redirects has a rule that shows one address’s content at another')
+    });
     rmSync(join(dest, '_redirects'));
-    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
+    expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({
+      ok: true,
+      message: expect.stringContaining('Updated the website folder')
+    });
     expect(isWorkerGate(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8'))).toBe(true);
     // Updated for any host, a check changed since is never kept: the update stops, changing nothing (#3101).
     const gate = readFileSync(join(dest, PAGES_GATE_FILE), 'utf8');
     writeFileSync(join(dest, PAGES_GATE_FILE), `${gate}// edited\n`);
-    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining(`still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE})`) });
+    expect(await c.buildStaticTo(dest)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(`still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE})`)
+    });
     expect(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8')).toBe(`${gate}// edited\n`);
     // As it was exported, the check goes, with the password's hash and the session key it holds.
     writeFileSync(join(dest, PAGES_GATE_FILE), gate);
@@ -437,7 +553,12 @@ describe('a Node.js server that is Password protected (#2618)', () => {
   it('stops, delivering nothing, when the server is not built as adapter-node builds it', async () => {
     const { c } = await site('node', { base: '/harbour', visibility: 'password', password: 'harbour-pass' });
     const dest = join(temp('out'), 'server');
-    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining('Password protected is on, but the website’s Node.js server is not built as SiteOrigin Builder expects') });
+    expect(await c.buildStaticTo(dest)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(
+        'Password protected is on, but the website’s Node.js server is not built as SiteOrigin Builder expects'
+      )
+    });
     expect(existsSync(dest)).toBe(false);
   });
 });
@@ -449,7 +570,11 @@ describe('a Password protected static website exported for any host (#2620, #310
     const r = await c.buildStaticTo(dest);
     expect(r).toMatchObject({ ok: true });
     const note = r.notes!.find((n) => n.message.startsWith('Password protected is on'))!;
-    expect(note).toEqual({ message: 'Password protected is on, but these files check no password: anyone who can reach them can open the site. A static website is plain files, so it can’t check a password. Turn on password protection at your host, export the website for Cloudflare Pages, or build the site as a Node.js server.', destination: { kind: 'site', field: 'visibility' } });
+    expect(note).toEqual({
+      message:
+        'Password protected is on, but these files check no password: anyone who can reach them can open the site. A static website is plain files, so it can’t check a password. Turn on password protection at your host, export the website for Cloudflare Pages, or build the site as a Node.js server.',
+      destination: { kind: 'site', field: 'visibility' }
+    });
     const files = filesIn(dest);
     expect(files.some((f) => f.endsWith('about/index.html'))).toBe(true);
     expect(files.filter((f) => /adapter-node|siteorigin-password|_worker\.js|middleware/.test(f))).toEqual([]);
@@ -467,23 +592,42 @@ describe('a Password protected static website exported for any host (#2620, #310
 
 describe('what a Node.js server goes out with', () => {
   it('its lockfile, when its server code imports packages, but never one naming an address with a token in it', async () => {
-    const clean = JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/secretpkg': { resolved: 'https://registry.npmjs.org/secretpkg/-/secretpkg-1.0.0.tgz' } } });
+    const clean = JSON.stringify({
+      lockfileVersion: 3,
+      packages: { 'node_modules/secretpkg': { resolved: 'https://registry.npmjs.org/secretpkg/-/secretpkg-1.0.0.tgz' } }
+    });
     const ok = await site('node', { lock: clean });
     const dest = join(temp('out'), 'server');
     expect(await ok.c.buildStaticTo(dest)).toMatchObject({ ok: true });
     expect(readFileSync(join(dest, 'package-lock.json'), 'utf8')).toBe(clean);
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('npm ci --omit=dev');
     for (const ctl of controllers.splice(0)) await ctl.close();
-    const leaky = await site('node', { lock: JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/secretpkg': { resolved: 'https://ci:npm_abcdefghijklmnop@registry.example.com/secretpkg-1.0.0.tgz' } } }) });
+    const leaky = await site('node', {
+      lock: JSON.stringify({
+        lockfileVersion: 3,
+        packages: { 'node_modules/secretpkg': { resolved: 'https://ci:npm_abcdefghijklmnop@registry.example.com/secretpkg-1.0.0.tgz' } }
+      })
+    });
     const stopped = join(temp('out'), 'server');
     const r = await leaky.c.buildStaticTo(stopped);
-    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('package-lock.json that names a package address with a password or token') });
+    expect(r).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('package-lock.json that names a package address with a password or token')
+    });
     expect(existsSync(stopped)).toBe(false);
     for (const ctl of controllers.splice(0)) await ctl.close();
     // Without a lockfile, the manifest is checked the same way.
-    for (const url of ['https://ci:npm_abcdefghijklmnop@registry.example.com/secretpkg-1.0.0.tgz', 'https://registry.example.com/secretpkg-1.0.0.tgz?access_token=abcdefghijklmnop']) {
-      const inManifest = await site('node', { manifest: JSON.stringify({ name: 'harbour', type: 'module', dependencies: { secretpkg: url } }) });
-      expect(await inManifest.c.buildStaticTo(join(temp('out'), 'server')), url).toMatchObject({ ok: false, message: expect.stringContaining('package.json that names a package address') });
+    for (const url of [
+      'https://ci:npm_abcdefghijklmnop@registry.example.com/secretpkg-1.0.0.tgz',
+      'https://registry.example.com/secretpkg-1.0.0.tgz?access_token=abcdefghijklmnop'
+    ]) {
+      const inManifest = await site('node', {
+        manifest: JSON.stringify({ name: 'harbour', type: 'module', dependencies: { secretpkg: url } })
+      });
+      expect(await inManifest.c.buildStaticTo(join(temp('out'), 'server')), url).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('package.json that names a package address')
+      });
       for (const ctl of controllers.splice(0)) await ctl.close();
     }
   });
@@ -499,7 +643,11 @@ describe('the variables a Node.js server’s endpoints read (#3055)', () => {
     const dest = join(temp('out'), 'server');
     const r = await c.buildStaticTo(dest);
     expect(r).toMatchObject({ ok: true });
-    expect(readFileSync(join(dest, '.env.example'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))).toEqual(['SEARCH_API_KEY=', 'MAIL_TOKEN=']);
+    expect(
+      readFileSync(join(dest, '.env.example'), 'utf8')
+        .split('\n')
+        .filter((l) => l && !l.startsWith('#'))
+    ).toEqual(['SEARCH_API_KEY=', 'MAIL_TOKEN=']);
     const readme = readFileSync(join(dest, 'README.md'), 'utf8');
     expect(readme).toContain('- `SEARCH_API_KEY`');
     expect(readme).toContain('- `MAIL_TOKEN`');
@@ -535,7 +683,11 @@ describe('what a Node.js server must not answer', () => {
     writeFileSync(join(dir, 'src/routes/[section]/+server.js'), 'export const GET = () => new Response("internal");\n');
     const dest = join(temp('out'), 'server');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: 'The API endpoint src/routes/[section]/+server.js can answer at /staff/, the address of the draft Staff, so the Node.js server would publish it. Move the endpoint, or publish the draft, then export again.' });
+    expect(r).toMatchObject({
+      ok: false,
+      message:
+        'The API endpoint src/routes/[section]/+server.js can answer at /staff/, the address of the draft Staff, so the Node.js server would publish it. Move the endpoint, or publish the draft, then export again.'
+    });
     expect(env.served).toEqual([]);
     expect(existsSync(dest)).toBe(false);
   });
@@ -564,13 +716,21 @@ describe('what a Node.js server must not answer', () => {
 
 describe('the old addresses a Node.js server keeps', () => {
   it('stops, delivering nothing, when the server answers one with anything but its permanent redirect', async () => {
-    const answers = { missing: 'HTTP 404', elsewhere: 'a redirect to /harbour/', queryless: 'a redirect to /harbour/contact/ without the query', temporary: 'HTTP 302' } as const;
+    const answers = {
+      missing: 'HTTP 404',
+      elsewhere: 'a redirect to /harbour/',
+      queryless: 'a redirect to /harbour/contact/ without the query',
+      temporary: 'HTTP 302'
+    } as const;
     for (const [mode, answer] of Object.entries(answers) as Array<[keyof typeof answers, string]>) {
       const { c } = await site('node', { base: '/harbour', vercel: true });
       env.oldAddress = mode;
       const dest = join(temp('out'), 'server');
       const r = await c.buildStaticTo(dest);
-      expect(r, mode).toMatchObject({ ok: false, message: `The website’s Node.js server answers /old/, an old address, with ${answer} instead of a permanent redirect to /harbour/contact/. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.` });
+      expect(r, mode).toMatchObject({
+        ok: false,
+        message: `The website’s Node.js server answers /old/, an old address, with ${answer} instead of a permanent redirect to /harbour/contact/. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`
+      });
       expect(existsSync(dest)).toBe(false);
       for (const ctl of controllers.splice(0)) await ctl.close();
     }
@@ -581,7 +741,11 @@ describe('the old addresses a Node.js server keeps', () => {
     env.oldAddress = 'page';
     const dest = join(temp('out'), 'server');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: 'The build has a page at /old/, an old address the Node.js server should answer with a permanent redirect. Remove what puts the page there, then export again.' });
+    expect(r).toMatchObject({
+      ok: false,
+      message:
+        'The build has a page at /old/, an old address the Node.js server should answer with a permanent redirect. Remove what puts the page there, then export again.'
+    });
     expect(env.served).toEqual([]);
     expect(existsSync(dest)).toBe(false);
   });
@@ -592,7 +756,9 @@ describe('a static website with an API endpoint', () => {
     const { c } = await site('static', { endpoint: true });
     const r = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(r.ok).toBe(false);
-    expect(r.message).toBe('The website is set to Static site, which cannot answer a page or API endpoint that needs a server: src/routes/api/hello. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish it to a host or export it as a Node.js server, then publish or export again.');
+    expect(r.message).toBe(
+      'The website is set to Static site, which cannot answer a page or API endpoint that needs a server: src/routes/api/hello. Choose Site with server under Deployment in Site settings (with Developer mode on) to publish it to a host or export it as a Node.js server, then publish or export again.'
+    );
     expect(r.warnings[0]).toContain('export const prerender = true');
   });
 

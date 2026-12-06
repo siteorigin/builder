@@ -55,7 +55,12 @@ export function storePick(conversationId: string, m: ChatModel): void {
  * A conversation that takes another's unsent message along (Start fresh, a draft left unsent) takes the model that
  * message was written for too: `pick` when it is given (the model the chat showed), else the other's own pick.
  */
-export function carryPick(picks: Readonly<Record<string, ChatModel>>, from: string, to: string, pick?: ChatModel | null): Record<string, ChatModel> {
+export function carryPick(
+  picks: Readonly<Record<string, ChatModel>>,
+  from: string,
+  to: string,
+  pick?: ChatModel | null
+): Record<string, ChatModel> {
   const carried = pick ?? pickFor(picks, from);
   if (!carried) return { ...picks };
   storePick(to, carried);
@@ -66,16 +71,20 @@ export function carryPick(picks: Readonly<Record<string, ChatModel>>, from: stri
 export const pickFor = (picks: Readonly<Record<string, ChatModel>>, conversationId: string | undefined): ChatModel | undefined =>
   conversationId ? (picks[conversationId] ?? storedPick(conversationId) ?? undefined) : undefined;
 
-type Ai = Pick<AppSettings['ai'], 'provider' | 'models'> & Partial<Pick<AppSettings['ai'], 'routing'>> & { local: Pick<AppSettings['ai']['local'], 'baseURL'> };
+type Ai = Pick<AppSettings['ai'], 'provider' | 'models'> &
+  Partial<Pick<AppSettings['ai'], 'routing'>> & { local: Pick<AppSettings['ai']['local'], 'baseURL'> };
 
 /** The default model: what Settings choose for new chats. With automatic routing on, new chats route (#3866). */
-export function defaultChatModel(ai: Pick<AppSettings['ai'], 'provider' | 'models'> & Partial<Pick<AppSettings['ai'], 'routing'>>): ChatModel {
+export function defaultChatModel(
+  ai: Pick<AppSettings['ai'], 'provider' | 'models'> & Partial<Pick<AppSettings['ai'], 'routing'>>
+): ChatModel {
   if (ai.routing === 'automatic') return { ...ROUTED_CHAT };
   const id = ai.models[ai.provider]?.trim();
   return { provider: ai.provider, id: id || null };
 }
 
-export const sameChatModel = (a: ChatModel | null | undefined, b: ChatModel | null | undefined) => !!a && !!b && !!a.routed === !!b.routed && a.provider === b.provider && (a.id ?? null) === (b.id ?? null);
+export const sameChatModel = (a: ChatModel | null | undefined, b: ChatModel | null | undefined) =>
+  !!a && !!b && !!a.routed === !!b.routed && a.provider === b.provider && (a.id ?? null) === (b.id ?? null);
 
 /**
  * Whether a chat can still send to `m`: its provider is set up, a hosted model is one it lists (or the custom ID saved in
@@ -93,11 +102,17 @@ function reachable(m: ChatModel & { localServer?: string | null }, ai: Ai, provi
  * went to (the author's, not a live-session guest's) while that model can still be reached, or while only its provider's
  * setup is missing, and keeps routing when automatic routing sent that turn (#3866); otherwise it starts from the default.
  */
-export function chatModelFor(ai: Ai, providers: readonly ProviderStatus[], messages: readonly ChatMessage[] | undefined, picked: ChatModel | undefined): ChatModel {
+export function chatModelFor(
+  ai: Ai,
+  providers: readonly ProviderStatus[],
+  messages: readonly ChatMessage[] | undefined,
+  picked: ChatModel | undefined
+): ChatModel {
   // A pick stays this chat's even while its provider can't take a message (the composer says so and offers the setup),
   // except a local one from a server that is no longer the saved one: its models were that server's.
   if (picked?.routed) return { ...ROUTED_CHAT };
-  if (picked && !(picked.provider === 'local' && (picked.localServer ?? null) !== localServerKey(ai.local.baseURL))) return { provider: picked.provider, id: picked.id };
+  if (picked && !(picked.provider === 'local' && (picked.localServer ?? null) !== localServerKey(ai.local.baseURL)))
+    return { provider: picked.provider, id: picked.id };
   for (let i = (messages?.length ?? 0) - 1; i >= 0; i--) {
     const m = messages![i];
     if (m.role !== 'assistant' || m.guest) continue;
@@ -131,9 +146,18 @@ export function chatAi<T extends Ai>(ai: T, model: ChatModel): T {
  */
 export function defaultPatch(m: ChatModel, ai: Ai): SettingsPatch {
   if (m.routed) return { ai: { routing: 'automatic' } };
-  if (m.provider !== 'local') return { ai: { provider: m.provider, models: { [m.provider]: m.id ?? '' }, ...(ai.routing === 'automatic' ? { routing: 'fixed' as const } : {}) } };
+  if (m.provider !== 'local')
+    return {
+      ai: {
+        provider: m.provider,
+        models: { [m.provider]: m.id ?? '' },
+        ...(ai.routing === 'automatic' ? { routing: 'fixed' as const } : {})
+      }
+    };
   // Each local server keeps its own choice, so the choice is saved for the saved server.
   const server = localServerKey(ai.local.baseURL);
   const fixed = ai.routing === 'automatic' ? { routing: 'fixed' as const } : {};
-  return server ? { ai: { provider: 'local', local: { modelsByServer: { [server]: m.id ?? '' } }, ...fixed } } : { ai: { provider: 'local', models: { local: m.id ?? '' }, ...fixed } };
+  return server
+    ? { ai: { provider: 'local', local: { modelsByServer: { [server]: m.id ?? '' } }, ...fixed } }
+    : { ai: { provider: 'local', models: { local: m.id ?? '' }, ...fixed } };
 }

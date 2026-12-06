@@ -11,7 +11,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const browserInstalled = existsSync(chromium.executablePath());
 // The global layers, and the failure screen's own styles (FailureScreen.css), which the startup error views wear.
-const css = [...['tokens.css', 'reset.css', 'layout.css'].map((f) => resolve('src/renderer/src/styles', f)), resolve('src/renderer/src/components/FailureScreen.css')]
+const css = [
+  ...['tokens.css', 'reset.css', 'layout.css'].map((f) => resolve('src/renderer/src/styles', f)),
+  resolve('src/renderer/src/components/FailureScreen.css')
+]
   .map((f) => readFileSync(f, 'utf8'))
   .join('\n');
 
@@ -50,7 +53,9 @@ describe.skipIf(!browserInstalled)('the editor document in a browser', () => {
 
   it('is never taller than the window, whatever a panel holds', async () => {
     await page.setContent(shell);
-    const { scrollHeight, innerHeight } = (await page.evaluate(`({ scrollHeight: document.documentElement.scrollHeight, innerHeight })`)) as { scrollHeight: number; innerHeight: number };
+    const { scrollHeight, innerHeight } = (await page.evaluate(
+      `({ scrollHeight: document.documentElement.scrollHeight, innerHeight })`
+    )) as { scrollHeight: number; innerHeight: number };
     expect(scrollHeight).toBeLessThanOrEqual(innerHeight);
   });
 
@@ -59,7 +64,8 @@ describe.skipIf(!browserInstalled)('the editor document in a browser', () => {
     const frame = page.frames()[1];
     await frame.waitForSelector('#hero');
     /** The editor document's and #root's scroll positions, which must never move. */
-    const editor = () => page.evaluate(`[scrollX, scrollY, document.scrollingElement.scrollTop, document.getElementById('root').scrollTop]`);
+    const editor = () =>
+      page.evaluate(`[scrollX, scrollY, document.scrollingElement.scrollTop, document.getElementById('root').scrollTop]`);
     // The bridge scrolls the selection into view inside the preview, which also scrolls every scrollable ancestor.
     await frame.evaluate(`document.getElementById('hero').scrollIntoView({ block: 'center' })`);
     expect(await frame.evaluate(`scrollY`)).toBeGreaterThan(0);
@@ -75,15 +81,22 @@ describe.skipIf(!browserInstalled)('the editor document in a browser', () => {
   });
 
   it('keeps the startup error view inside the window', async () => {
-    await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body><div id="root"><div class="fatal"><p>No theme pack could be loaded.</p></div></div></body></html>`);
-    const { scrollHeight, innerHeight, rootTop } = (await page.evaluate(`({ scrollHeight: document.documentElement.scrollHeight, innerHeight, rootTop: document.getElementById('root').getBoundingClientRect().top })`)) as { scrollHeight: number; innerHeight: number; rootTop: number };
+    await page.setContent(
+      `<!doctype html><html><head><style>${css}</style></head><body><div id="root"><div class="fatal"><p>No theme pack could be loaded.</p></div></div></body></html>`
+    );
+    const { scrollHeight, innerHeight, rootTop } = (await page.evaluate(
+      `({ scrollHeight: document.documentElement.scrollHeight, innerHeight, rootTop: document.getElementById('root').getBoundingClientRect().top })`
+    )) as { scrollHeight: number; innerHeight: number; rootTop: number };
     expect(rootTop).toBe(0);
     expect(scrollHeight).toBeLessThanOrEqual(innerHeight);
   });
 
   it('lets a startup error longer than the window scroll to its last reason, inside the window', async () => {
     // The no-themes screen as StartupFailure.tsx renders it: one card naming each theme that failed, with why.
-    const reasons = Array.from({ length: 80 }, (_, i) => `<li><span class="failure-theme-name">Theme ${i}</span><span class="failure-theme-reason">It could not be read.</span></li>`).join('');
+    const reasons = Array.from(
+      { length: 80 },
+      (_, i) => `<li><span class="failure-theme-name">Theme ${i}</span><span class="failure-theme-reason">It could not be read.</span></li>`
+    ).join('');
     await page.setContent(
       `<!doctype html><html><head><style>${css}</style></head><body><div id="root"><main class="fatal failure"><div class="failure-card"><div class="failure-body"><h1>No themes</h1><ul class="failure-themes">${reasons}</ul></div></div></main></div></body></html>`
     );

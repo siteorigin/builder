@@ -65,7 +65,8 @@ function compileWarnings(s: ProjectState, defs: ComponentDefinition[]): string[]
   for (const instrument of [false, true]) {
     for (const [path, source] of generateProject(s, { instrument })) {
       if (!files.has(path)) continue;
-      for (const generate of ['server', 'client'] as const) out.push(...compile(source, { filename: path, generate, runes: true }).warnings.map((w) => `${path} (${generate}): ${w.code}`));
+      for (const generate of ['server', 'client'] as const)
+        out.push(...compile(source, { filename: path, generate, runes: true }).warnings.map((w) => `${path} (${generate}): ${w.code}`));
     }
   }
   return out;
@@ -118,7 +119,15 @@ async function renderHome(s: ProjectState): Promise<string> {
 const openTag = (html: string, cls: string) => new RegExp(`<[a-z0-9]+\\b[^>]*class="[^"]*\\b${cls}\\b[^"]*"[^>]*>`).exec(html)?.[0] ?? '';
 
 const NONE = { type: 'none' as const, target: '' };
-const BILLING: UiStateSchema = { type: 'enum', label: 'Billing', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }], initial: 'annual' };
+const BILLING: UiStateSchema = {
+  type: 'enum',
+  label: 'Billing',
+  options: [
+    { value: 'monthly', label: 'Monthly' },
+    { value: 'annual', label: 'Annual' }
+  ],
+  initial: 'annual'
+};
 const OPEN: UiStateSchema = { type: 'boolean', label: 'Open', initial: false };
 
 /** A price shown monthly by default: its period axis is what a billing switch chooses. */
@@ -128,7 +137,9 @@ function priceDef(s: ProjectState) {
     name: 'Price',
     properties: { amount: P.str('Amount', '$10') },
     parts: {},
-    variantAxes: { period: { label: 'Period', default: 'monthly', options: { monthly: { label: 'Monthly' }, annual: { label: 'Annual' } } } },
+    variantAxes: {
+      period: { label: 'Period', default: 'monthly', options: { monthly: { label: 'Monthly' }, annual: { label: 'Annual' } } }
+    },
     build: (b) => b.el('price-root', 'div', {}, [b.text('amount', 'p', prop('amount'))])
   });
 }
@@ -138,7 +149,10 @@ function priceDef(s: ProjectState) {
  * one period each, and the nested price takes its period from the switch. Billing starts annual, which is not the
  * price's own default, so a rendering that ignored the state would show the other period.
  */
-function billingDef(s: ProjectState, opts: { state?: Record<string, UiStateSchema>; extra?: (b: Parameters<ComponentSpec['build']>[0]) => string[] } = {}) {
+function billingDef(
+  s: ProjectState,
+  opts: { state?: Record<string, UiStateSchema>; extra?: (b: Parameters<ComponentSpec['build']>[0]) => string[] } = {}
+) {
   const price = priceDef(s);
   const def = addDef(s, {
     componentId: 'test.billing',
@@ -153,8 +167,14 @@ function billingDef(s: ProjectState, opts: { state?: Record<string, UiStateSchem
       b.nodes.price = nested;
       return b.el('root', 'section', {}, [
         b.text('title', 'h2', prop('title')),
-        b.link('monthly-btn', NONE, 'Monthly', 'secondary', { name: 'Monthly', stateAction: { state: 'billing', op: 'set', value: 'monthly' } }),
-        b.link('annual-btn', NONE, 'Annual', 'secondary', { name: 'Annual', stateAction: { state: 'billing', op: 'set', value: 'annual' } }),
+        b.link('monthly-btn', NONE, 'Monthly', 'secondary', {
+          name: 'Monthly',
+          stateAction: { state: 'billing', op: 'set', value: 'monthly' }
+        }),
+        b.link('annual-btn', NONE, 'Annual', 'secondary', {
+          name: 'Annual',
+          stateAction: { state: 'billing', op: 'set', value: 'annual' }
+        }),
         b.link('toggle-btn', NONE, 'Small print', 'text', { name: 'Toggle', stateAction: { state: 'open', op: 'toggle' } }),
         b.text('monthly-note', 'p', 'Billed monthly', { name: 'Monthly note', when: eq(uiState('billing'), 'monthly') }),
         b.text('annual-note', 'p', 'Billed yearly', { name: 'Annual note', when: eq(uiState('billing'), 'annual') }),
@@ -174,13 +194,24 @@ function plainDef(s: ProjectState) {
   const def = addDef(s, {
     componentId: 'test.plain',
     name: 'Plain',
-    properties: { title: P.str('Title', 'Plans'), tone: P.choice('Tone', 'calm', [['calm', 'Calm'], ['loud', 'Loud']]) },
+    properties: {
+      title: P.str('Title', 'Plans'),
+      tone: P.choice('Tone', 'calm', [
+        ['calm', 'Calm'],
+        ['loud', 'Loud']
+      ])
+    },
     parts: {},
     build: (b) => {
       const nested = makeInstance(price, {});
       nested.id = 'price';
       b.nodes.price = nested;
-      return b.el('root', 'section', {}, [b.text('title', 'h2', prop('title')), b.text('note', 'p', 'A note'), b.link('btn', NONE, 'Next', 'primary', { name: 'Next' }), 'price']);
+      return b.el('root', 'section', {}, [
+        b.text('title', 'h2', prop('title')),
+        b.text('note', 'p', 'A note'),
+        b.link('btn', NONE, 'Next', 'primary', { name: 'Next' }),
+        'price'
+      ]);
     }
   });
   return { def, price };
@@ -198,41 +229,79 @@ describe('UI state a component declares', () => {
     const { def } = plainDef(s);
     const setOpen: EditOperation = { type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean' } };
     expect(validateOperation(setOpen).ok).toBe(true);
-    let r = apply(s, [setOpen, { type: 'component.setState', definitionId: def.id, state: 'billing', schema: { type: 'enum', label: 'Billing', options: ['monthly', { value: 'annual', label: 'Annual' }], initial: 'annual' } }]);
+    let r = apply(s, [
+      setOpen,
+      {
+        type: 'component.setState',
+        definitionId: def.id,
+        state: 'billing',
+        schema: { type: 'enum', label: 'Billing', options: ['monthly', { value: 'annual', label: 'Annual' }], initial: 'annual' }
+      }
+    ]);
     expect(r.components[def.id].state).toEqual({
       open: { type: 'boolean', label: 'open', initial: false },
-      billing: { type: 'enum', label: 'Billing', options: [{ value: 'monthly', label: 'monthly' }, { value: 'annual', label: 'Annual' }], initial: 'annual' }
+      billing: {
+        type: 'enum',
+        label: 'Billing',
+        options: [
+          { value: 'monthly', label: 'monthly' },
+          { value: 'annual', label: 'Annual' }
+        ],
+        initial: 'annual'
+      }
     });
     // A choice without an initial value starts at its first option.
-    r = apply(r, [{ type: 'component.setState', definitionId: def.id, state: 'billing', schema: { type: 'enum', label: 'Plan period', options: ['annual', 'monthly'] } }]);
+    r = apply(r, [
+      {
+        type: 'component.setState',
+        definitionId: def.id,
+        state: 'billing',
+        schema: { type: 'enum', label: 'Plan period', options: ['annual', 'monthly'] }
+      }
+    ]);
     expect(r.components[def.id].state!.billing).toMatchObject({ label: 'Plan period', initial: 'annual' });
     expect(errors(r)).toEqual([]);
     // A change that leaves out the starting value or the label keeps them while they still fit: relabelling a choice
     // never moves every placement to another option.
     r = apply(r, [
-      { type: 'component.setState', definitionId: def.id, state: 'billing', schema: { type: 'enum', options: ['weekly', 'monthly', 'annual'], initial: 'monthly' } },
+      {
+        type: 'component.setState',
+        definitionId: def.id,
+        state: 'billing',
+        schema: { type: 'enum', options: ['weekly', 'monthly', 'annual'], initial: 'monthly' }
+      },
       { type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean', label: 'Open', initial: true } }
     ]);
     r = apply(r, [
-      { type: 'component.setState', definitionId: def.id, state: 'billing', schema: { type: 'enum', options: ['annual', 'weekly', 'monthly'] } },
+      {
+        type: 'component.setState',
+        definitionId: def.id,
+        state: 'billing',
+        schema: { type: 'enum', options: ['annual', 'weekly', 'monthly'] }
+      },
       { type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean' } }
     ]);
     expect(r.components[def.id].state!.billing).toMatchObject({ label: 'Plan period', initial: 'monthly' });
     expect(r.components[def.id].state!.open).toEqual({ type: 'boolean', label: 'Open', initial: true });
     // Without its old starting value among the options, a choice starts at its first.
-    r = apply(r, [{ type: 'component.setState', definitionId: def.id, state: 'billing', schema: { type: 'enum', options: ['weekly', 'annual'] } }]);
+    r = apply(r, [
+      { type: 'component.setState', definitionId: def.id, state: 'billing', schema: { type: 'enum', options: ['weekly', 'annual'] } }
+    ]);
     expect(r.components[def.id].state!.billing.initial).toBe('weekly');
     r = apply(r, [{ type: 'component.removeState', definitionId: def.id, state: 'open' }]);
     expect(Object.keys(r.components[def.id].state!)).toEqual(['billing']);
     r = apply(r, [{ type: 'component.removeState', definitionId: def.id, state: 'billing' }]);
     expect('state' in r.components[def.id]).toBe(false);
-    expect(() => apply(r, [{ type: 'component.removeState', definitionId: def.id, state: 'billing' }])).toThrow(/has no UI state "billing"/);
+    expect(() => apply(r, [{ type: 'component.removeState', definitionId: def.id, state: 'billing' }])).toThrow(
+      /has no UI state "billing"/
+    );
   });
 
   it('refuses names, types and starting values state cannot have', () => {
     const s = fresh();
     const { def } = plainDef(s);
-    const set = (state: string, schema: Record<string, unknown>) => () => apply(s, [{ type: 'component.setState', definitionId: def.id, state, schema } as EditOperation]);
+    const set = (state: string, schema: Record<string, unknown>) => () =>
+      apply(s, [{ type: 'component.setState', definitionId: def.id, state, schema } as EditOperation]);
     expect(set('Open', { type: 'boolean' })).toThrow(/camelCase/);
     expect(set('class', { type: 'boolean' })).toThrow(/reserved/);
     expect(set('prototype', { type: 'boolean' })).toThrow(/reserved/);
@@ -241,35 +310,61 @@ describe('UI state a component declares', () => {
     expect(set('tab', { type: 'enum', options: Array.from({ length: 51 }, (_, i) => `o${i}`) })).toThrow(/2 to 50 options/);
     expect(set('tab', { type: 'enum', options: Array.from({ length: 50 }, (_, i) => `o${i}`) })).not.toThrow();
     expect(set('tab', { type: 'enum', options: ['one', 'one'] })).toThrow(/listed twice/);
-    expect(set('tab', { type: 'enum', options: ['one', 'two'], initial: 'three' })).toThrow(/starts as "three", which is not one of its options \("one", "two"\)/);
+    expect(set('tab', { type: 'enum', options: ['one', 'two'], initial: 'three' })).toThrow(
+      /starts as "three", which is not one of its options \("one", "two"\)/
+    );
     expect(set('open', { type: 'boolean', initial: 'false' })).toThrow(/true or false/);
     expect(set('open', { type: 'boolean', options: ['a', 'b'] })).toThrow(/no options/);
     expect(set('count', { type: 'number' })).toThrow(/boolean, enum or item/);
     // A property may not take a state's name either: both become names in the component's code.
     const withOpen = apply(s, [{ type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean' } }]);
-    expect(() => apply(withOpen, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'open', schema: { type: 'boolean', label: 'Open' } }])).toThrow(/already has UI state "open"/);
-    const many = Array.from({ length: 20 }, (_, i): EditOperation => ({ type: 'component.setState', definitionId: def.id, state: `flag${i}`, schema: { type: 'boolean' } }));
+    expect(() =>
+      apply(withOpen, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'open', schema: { type: 'boolean', label: 'Open' } }])
+    ).toThrow(/already has UI state "open"/);
+    const many = Array.from({ length: 20 }, (_, i): EditOperation => ({
+      type: 'component.setState',
+      definitionId: def.id,
+      state: `flag${i}`,
+      schema: { type: 'boolean' }
+    }));
     const full = apply(s, many);
-    expect(() => apply(full, [{ type: 'component.setState', definitionId: def.id, state: 'oneMore', schema: { type: 'boolean' } }])).toThrow(/at most 20/);
+    expect(() =>
+      apply(full, [{ type: 'component.setState', definitionId: def.id, state: 'oneMore', schema: { type: 'boolean' } }])
+    ).toThrow(/at most 20/);
     // Changing one of the twenty is still allowed.
-    expect(apply(full, [{ type: 'component.setState', definitionId: def.id, state: 'flag3', schema: { type: 'boolean', initial: true } }]).components[def.id].state!.flag3.initial).toBe(true);
+    expect(
+      apply(full, [{ type: 'component.setState', definitionId: def.id, state: 'flag3', schema: { type: 'boolean', initial: true } }])
+        .components[def.id].state!.flag3.initial
+    ).toBe(true);
   });
 
   it('belongs to project designs only: not to code components, and not to theme components until forked', () => {
     const s = fresh();
     const code = apply(s, [{ type: 'component.createCode', name: 'Widget', source: '<p>Hi</p>\n' }]);
     const codeId = Object.values(code.components).find((d) => d.name === 'Widget')!.id;
-    expect(() => apply(code, [{ type: 'component.setState', definitionId: codeId, state: 'open', schema: { type: 'boolean' } }])).toThrow(/code component/);
+    expect(() => apply(code, [{ type: 'component.setState', definitionId: codeId, state: 'open', schema: { type: 'boolean' } }])).toThrow(
+      /code component/
+    );
     // A design the theme owns, in the project as a theme's section is.
-    const theme = foundationDesign({ componentId: 'features.grid', name: 'Services grid', properties: {}, parts: { root: { nodeId: 'root', label: 'Section' } }, build: (b) => b.el('root', 'section', {}, []) });
+    const theme = foundationDesign({
+      componentId: 'features.grid',
+      name: 'Services grid',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Section' } },
+      build: (b) => b.el('root', 'section', {}, [])
+    });
     s.components[theme.id] = theme;
-    expect(() => apply(s, [{ type: 'component.setState', definitionId: theme.id, state: 'open', schema: { type: 'boolean' } }])).toThrow(/belongs to the theme/);
+    expect(() => apply(s, [{ type: 'component.setState', definitionId: theme.id, state: 'open', schema: { type: 'boolean' } }])).toThrow(
+      /belongs to the theme/
+    );
     // A fork carries the theme's state as its own.
     theme.state = { open: structuredClone(OPEN) };
     const forked = applyOperations(s, [{ type: 'component.fork', definitionId: theme.id }]);
     const copy = forked.results[0].definitionId as string;
     expect(copy).not.toBe(theme.id);
-    const changed = apply(forked.state, [{ type: 'component.setState', definitionId: copy, state: 'open', schema: { type: 'boolean', initial: true } }]);
+    const changed = apply(forked.state, [
+      { type: 'component.setState', definitionId: copy, state: 'open', schema: { type: 'boolean', initial: true } }
+    ]);
     expect(changed.components[copy].state!.open.initial).toBe(true);
     expect(changed.components[theme.id].state!.open.initial).toBe(false);
   });
@@ -292,17 +387,35 @@ describe('conditions and variants that read UI state', () => {
     expect(node(r, def, 'note').when).toEqual({ ref: { $state: 'billing' }, eq: 'annual' });
     expect(node(r, def, 'title').unless).toEqual({ $state: 'open' });
     expect(errors(r)).toEqual([]);
-    const bind = (op: Partial<Extract<EditOperation, { type: 'node.setBinding' }>>) => () => apply(r, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'note', field: 'when', binding: null, ...op } as EditOperation]);
-    expect(bind({ binding: { $state: 'billing' }, eq: 'weekly' })).toThrow(/compares a choice with "weekly", which is not one of its options \("monthly", "annual"\)/);
-    expect(bind({ binding: { $state: 'open' }, eq: 'true' })).toThrow(/compares a yes\/no state with "true"; compare it with true or false/);
+    const bind = (op: Partial<Extract<EditOperation, { type: 'node.setBinding' }>>) => () =>
+      apply(r, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'note', field: 'when', binding: null, ...op } as EditOperation]);
+    expect(bind({ binding: { $state: 'billing' }, eq: 'weekly' })).toThrow(
+      /compares a choice with "weekly", which is not one of its options \("monthly", "annual"\)/
+    );
+    expect(bind({ binding: { $state: 'open' }, eq: 'true' })).toThrow(
+      /compares a yes\/no state with "true"; compare it with true or false/
+    );
     expect(bind({ binding: { $state: 'nope' } })).toThrow(/has no UI state "nope"/);
     expect(bind({ field: 'text', binding: { $state: 'billing' } })).toThrow(/cannot read UI state as its text/);
     // A value naming two sources is refused before it reaches the engine, not read as whichever comes first.
-    expect(validateOperation({ type: 'node.setBinding', owner: owner(def), nodeId: 'note', field: 'when', binding: { $prop: 'title', $state: 'open' } }).ok).toBe(false);
+    expect(
+      validateOperation({
+        type: 'node.setBinding',
+        owner: owner(def),
+        nodeId: 'note',
+        field: 'when',
+        binding: { $prop: 'title', $state: 'open' }
+      }).ok
+    ).toBe(false);
     // The Inspector reads a state rule as it reads a property's.
     const d = r.components[def.id];
     expect(conditionSources(d, 'note').state.map((x) => x.key)).toEqual(['state:billing', 'state:open']);
-    expect(readRule(d, d.tree!.nodes.note, 'when')).toMatchObject({ binding: { $state: 'billing' }, test: 'eq', value: 'annual', source: { key: 'state:billing' } });
+    expect(readRule(d, d.tree!.nodes.note, 'when')).toMatchObject({
+      binding: { $state: 'billing' },
+      test: 'eq',
+      value: 'annual',
+      source: { key: 'state:billing' }
+    });
     expect(describeConditions(d, d.tree!.nodes.note)).toEqual(['Show when Billing is Annual']);
     // A rule the Inspector saves for state keeps its comparison.
     const saved = apply(r, [ruleOp(owner(def), 'title', 'when', { binding: { $state: 'billing' }, test: 'ne', value: 'monthly' })]);
@@ -317,17 +430,24 @@ describe('conditions and variants that read UI state', () => {
       { type: 'component.setState', definitionId: def.id, state: 'size', schema: { type: 'enum', options: ['monthly', 'weekly'] } },
       { type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean' } }
     ]);
-    const variant = (binding: unknown) => () => apply(r, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'price', field: 'variant', axis: 'period', binding } as EditOperation]);
+    const variant = (binding: unknown) => () =>
+      apply(r, [
+        { type: 'node.setBinding', owner: owner(def), nodeId: 'price', field: 'variant', axis: 'period', binding } as EditOperation
+      ]);
     expect(variant({ $state: 'size' })).toThrow(/options "weekly" are not options of "Price"/);
     expect(variant({ $state: 'open' })).toThrow(/A boolean state cannot be used as the variant/);
     r = variant({ $state: 'billing' })();
     expect((node(r, def, 'price') as InstanceNode).variants).toEqual({ period: { $state: 'billing' } });
     expect(errors(r)).toEqual([]);
     // Unbound, the placement keeps the option the state starts at.
-    const startsMonthly = apply(r, [{ type: 'component.setState', definitionId: def.id, state: 'billing', schema: { ...BILLING, initial: 'monthly' } }]);
+    const startsMonthly = apply(r, [
+      { type: 'component.setState', definitionId: def.id, state: 'billing', schema: { ...BILLING, initial: 'monthly' } }
+    ]);
     r = apply(r, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'price', field: 'variant', axis: 'period', binding: null }]);
     expect((node(r, def, 'price') as InstanceNode).variants).toEqual({ period: 'annual' });
-    const unboundMonthly = apply(startsMonthly, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'price', field: 'variant', axis: 'period', binding: null }]);
+    const unboundMonthly = apply(startsMonthly, [
+      { type: 'node.setBinding', owner: owner(def), nodeId: 'price', field: 'variant', axis: 'period', binding: null }
+    ]);
     expect((node(unboundMonthly, def, 'price') as InstanceNode).variants).toEqual({ period: 'monthly' });
   });
 
@@ -343,22 +463,33 @@ describe('conditions and variants that read UI state', () => {
     delete tree.nodes['annual-note'].when;
     delete (tree.nodes.price as InstanceNode).variants;
     delete (tree.nodes['annual-btn'] as LinkNode).stateAction;
-    expect(() => apply(s, [{ type: 'component.removeState', definitionId: def.id, state: 'billing' }])).toThrow(/still used by Monthly \(changes it\)\. Unbind/);
+    expect(() => apply(s, [{ type: 'component.removeState', definitionId: def.id, state: 'billing' }])).toThrow(
+      /still used by Monthly \(changes it\)\. Unbind/
+    );
     // A "hide when" alone keeps it in use too.
     delete tree.nodes.details.when;
     delete (tree.nodes['toggle-btn'] as LinkNode).stateAction;
-    expect(() => apply(s, [{ type: 'component.removeState', definitionId: def.id, state: 'open' }])).toThrow(/"Open" is still used by a text element \(hides when it\)\. Unbind/);
+    expect(() => apply(s, [{ type: 'component.removeState', definitionId: def.id, state: 'open' }])).toThrow(
+      /"Open" is still used by a text element \(hides when it\)\. Unbind/
+    );
     const t = fresh();
     const built = billingDef(t);
-    const set = (state: string, schema: Record<string, unknown>) => () => apply(t, [{ type: 'component.setState', definitionId: built.def.id, state, schema } as EditOperation]);
+    const set = (state: string, schema: Record<string, unknown>) => () =>
+      apply(t, [{ type: 'component.setState', definitionId: built.def.id, state, schema } as EditOperation]);
     // The nested component cannot lose an option the state can choose.
-    expect(() => apply(t, [{ type: 'component.removeVariant', definitionId: built.price.id, variant: 'annual', axis: 'period' }])).toThrow(/can choose the period "annual" through its "Billing" UI state/);
-    expect(() => apply(t, [{ type: 'component.removeVariant', definitionId: built.price.id, variant: 'monthly', axis: 'period' }])).toThrow(/can choose the period "monthly" through its "Billing" UI state/);
+    expect(() => apply(t, [{ type: 'component.removeVariant', definitionId: built.price.id, variant: 'annual', axis: 'period' }])).toThrow(
+      /can choose the period "annual" through its "Billing" UI state/
+    );
+    expect(() => apply(t, [{ type: 'component.removeVariant', definitionId: built.price.id, variant: 'monthly', axis: 'period' }])).toThrow(
+      /can choose the period "monthly" through its "Billing" UI state/
+    );
     // Relabelling or reordering keeps every reader.
     expect(errors(set('billing', { type: 'enum', label: 'Pay', options: ['annual', 'monthly'], initial: 'monthly' })())).toEqual([]);
     // Dropping an option the nested variant, a comparison or a button uses: each is enough to refuse it.
     const drop = set('billing', { type: 'enum', options: ['monthly', 'weekly'] });
-    expect(drop).toThrow(/"billing" cannot change this way: a nested component takes its Period from a choice whose options "weekly" are not options of "Price"/);
+    expect(drop).toThrow(
+      /"billing" cannot change this way: a nested component takes its Period from a choice whose options "weekly" are not options of "Price"/
+    );
     const tt = t.components[built.def.id].tree!;
     delete (tt.nodes.price as InstanceNode).variants;
     expect(drop).toThrow(/"billing" cannot change this way: Annual note compares a choice with "annual", which is not one of its options/);
@@ -367,7 +498,9 @@ describe('conditions and variants that read UI state', () => {
     delete (tt.nodes['annual-btn'] as LinkNode).stateAction;
     expect(drop).not.toThrow();
     // A yes/no state its button toggles cannot become a choice.
-    expect(set('open', { type: 'enum', options: ['shut', 'ajar'] })).toThrow(/"open" cannot change this way: Toggle toggles the choice "open"/);
+    expect(set('open', { type: 'enum', options: ['shut', 'ajar'] })).toThrow(
+      /"open" cannot change this way: Toggle toggles the choice "open"/
+    );
   });
 });
 
@@ -384,15 +517,32 @@ describe('buttons that change UI state', () => {
       { type: 'component.setState', definitionId: def.id, state: 'billing', schema: BILLING },
       { type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean' } }
     ]);
-    const act = (action: unknown, nodeId = 'btn', o: { kind: 'component' | 'page'; id: string } = owner(def)) => () =>
-      apply(r, [{ type: 'node.setStateAction', owner: o, nodeId, action } as EditOperation]);
+    const act =
+      (action: unknown, nodeId = 'btn', o: { kind: 'component' | 'page'; id: string } = owner(def)) =>
+      () =>
+        apply(r, [{ type: 'node.setStateAction', owner: o, nodeId, action } as EditOperation]);
     const next = act({ state: 'billing', op: 'next', wrap: true })();
-    expect(node(next, def, 'btn')).toMatchObject({ stateAction: { state: 'billing', op: 'next', wrap: true }, link: { type: 'anchor', target: 'plans' } });
+    expect(node(next, def, 'btn')).toMatchObject({
+      stateAction: { state: 'billing', op: 'next', wrap: true },
+      link: { type: 'anchor', target: 'plans' }
+    });
     expect(errors(next)).toEqual([]);
     expect((node(act({ state: 'open', op: 'toggle' })(), def, 'btn') as LinkNode).stateAction).toEqual({ state: 'open', op: 'toggle' });
-    expect((node(act({ state: 'billing', op: 'set', value: 'monthly' })(), def, 'btn') as LinkNode).stateAction).toEqual({ state: 'billing', op: 'set', value: 'monthly' });
-    expect((node(act({ state: 'open', op: 'set', value: true })(), def, 'btn') as LinkNode).stateAction).toEqual({ state: 'open', op: 'set', value: true });
-    expect((node(act({ state: 'billing', op: 'prev', wrap: false })(), def, 'btn') as LinkNode).stateAction).toEqual({ state: 'billing', op: 'prev', wrap: false });
+    expect((node(act({ state: 'billing', op: 'set', value: 'monthly' })(), def, 'btn') as LinkNode).stateAction).toEqual({
+      state: 'billing',
+      op: 'set',
+      value: 'monthly'
+    });
+    expect((node(act({ state: 'open', op: 'set', value: true })(), def, 'btn') as LinkNode).stateAction).toEqual({
+      state: 'open',
+      op: 'set',
+      value: true
+    });
+    expect((node(act({ state: 'billing', op: 'prev', wrap: false })(), def, 'btn') as LinkNode).stateAction).toEqual({
+      state: 'billing',
+      op: 'prev',
+      wrap: false
+    });
     expect(act({ state: 'billing', op: 'toggle' })).toThrow(/toggles the choice "billing"/);
     expect(act({ state: 'open', op: 'prev' })).toThrow(/steps the yes\/no state "open" to its prev option/);
     expect(act({ state: 'open', op: 'next' })).toThrow(/steps the yes\/no state "open" to its next option/);
@@ -400,7 +550,9 @@ describe('buttons that change UI state', () => {
     expect(act({ state: 'open', op: 'set', value: 'yes' })).toThrow(/sets the yes\/no state "open" to "yes"; set it to true or false/);
     expect(act({ state: 'ghost', op: 'toggle' })).toThrow(/changes the UI state "ghost", which the component does not declare/);
     expect(act({ state: 'open', op: 'toggle' }, 'note')).toThrow(/not a button/);
-    expect(act({ state: 'open', op: 'toggle' }, home(r).rootIds[0], { kind: 'page', id: home(r).id })).toThrow(/only inside a component's design/);
+    expect(act({ state: 'open', op: 'toggle' }, home(r).rootIds[0], { kind: 'page', id: home(r).id })).toThrow(
+      /only inside a component's design/
+    );
     // Cleared, the button keeps its link.
     const cleared = apply(next, [{ type: 'node.setStateAction', owner: owner(def), nodeId: 'btn', action: null }]);
     expect(node(cleared, def, 'btn')).not.toHaveProperty('stateAction');
@@ -446,42 +598,93 @@ describe('documents that declare, read and change UI state', () => {
   const nodes = (def: ComponentDefinition) => def.tree!.nodes as Record<string, GraphNode & Record<string, unknown>>;
 
   it('reports reads of state the design lacks, of the wrong type, or where content belongs', () => {
-    expect(problems((_, d) => (nodes(d).details.when = { $state: 'nope' }))).toEqual([['BINDING_INVALID', 'details', expect.stringMatching(/“Details” reads the UI state "nope", which the component does not declare/)]]);
-    expect(problems((_, d) => (nodes(d).details.when = { ref: { $state: 'open' }, eq: 'true' }))).toEqual([['BINDING_INVALID', 'details', expect.stringMatching(/compares a yes\/no state with "true"/)]]);
-    expect(problems((_, d) => (nodes(d)['annual-note'].when = { ref: { $state: 'billing' }, ne: 'weekly' }))).toEqual([['BINDING_INVALID', 'annual-note', expect.stringMatching(/not one of its options/)]]);
-    expect(problems((_, d) => (nodes(d).title.text = { $state: 'billing' }))).toEqual([['BINDING_INVALID', 'title', expect.stringMatching(/reads the UI state "billing" as its text; only conditions and the variants of a nested component read UI state/)]]);
-    expect(problems((_, d) => (nodes(d).price.variants = { period: { $state: 'open' } }))).toEqual([['BINDING_INVALID', 'price', expect.stringMatching(/shows a boolean state as its variant/)]]);
+    expect(problems((_, d) => (nodes(d).details.when = { $state: 'nope' }))).toEqual([
+      ['BINDING_INVALID', 'details', expect.stringMatching(/“Details” reads the UI state "nope", which the component does not declare/)]
+    ]);
+    expect(problems((_, d) => (nodes(d).details.when = { ref: { $state: 'open' }, eq: 'true' }))).toEqual([
+      ['BINDING_INVALID', 'details', expect.stringMatching(/compares a yes\/no state with "true"/)]
+    ]);
+    expect(problems((_, d) => (nodes(d)['annual-note'].when = { ref: { $state: 'billing' }, ne: 'weekly' }))).toEqual([
+      ['BINDING_INVALID', 'annual-note', expect.stringMatching(/not one of its options/)]
+    ]);
+    expect(problems((_, d) => (nodes(d).title.text = { $state: 'billing' }))).toEqual([
+      [
+        'BINDING_INVALID',
+        'title',
+        expect.stringMatching(
+          /reads the UI state "billing" as its text; only conditions and the variants of a nested component read UI state/
+        )
+      ]
+    ]);
+    expect(problems((_, d) => (nodes(d).price.variants = { period: { $state: 'open' } }))).toEqual([
+      ['BINDING_INVALID', 'price', expect.stringMatching(/shows a boolean state as its variant/)]
+    ]);
     expect(
       problems((_, d) => {
-        d.state!.size = { type: 'enum', label: 'Size', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'weekly', label: 'Weekly' }], initial: 'monthly' };
+        d.state!.size = {
+          type: 'enum',
+          label: 'Size',
+          options: [
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'weekly', label: 'Weekly' }
+          ],
+          initial: 'monthly'
+        };
         nodes(d).price.variants = { period: { $state: 'size' } };
       })
     ).toEqual([['BINDING_INVALID', 'price', expect.stringMatching(/options "weekly" are not options of "Price"/)]]);
     // A read of state that also names a property is neither, wherever it is.
-    expect(problems((_, d) => (nodes(d).price.variants = { period: { $prop: 'title', $state: 'billing' } }))).toEqual([['BINDING_INVALID', 'price', expect.stringMatching(/reads UI state and something else at once/)]]);
+    expect(problems((_, d) => (nodes(d).price.variants = { period: { $prop: 'title', $state: 'billing' } }))).toEqual([
+      ['BINDING_INVALID', 'price', expect.stringMatching(/reads UI state and something else at once/)]
+    ]);
     // A comparison has no place on a variant: it would be silently dropped.
-    expect(problems((_, d) => (nodes(d).price.variants = { period: { $state: 'billing', eq: 'annual' } as never }))).toEqual([['BINDING_INVALID', 'price', expect.stringMatching(/reads UI state and something else at once/)]]);
+    expect(problems((_, d) => (nodes(d).price.variants = { period: { $state: 'billing', eq: 'annual' } as never }))).toEqual([
+      ['BINDING_INVALID', 'price', expect.stringMatching(/reads UI state and something else at once/)]
+    ]);
     // Two sources in one condition is not a condition.
-    expect(problems((_, d) => (nodes(d).details.when = { $state: 'open', $prop: 'title' }))).toEqual([['BINDING_INVALID', 'details', expect.stringMatching(/neither a property, a list item field, UI state/)]]);
+    expect(problems((_, d) => (nodes(d).details.when = { $state: 'open', $prop: 'title' }))).toEqual([
+      ['BINDING_INVALID', 'details', expect.stringMatching(/neither a property, a list item field, UI state/)]
+    ]);
   });
 
   it('reports declarations and button actions that do not fit, once each', () => {
     // A damaged declaration is reported on its own, not again by everything that reads it.
-    expect(problems((_, d) => ((d.state!.billing as { initial: string }).initial = 'weekly'))).toEqual([['STATE_INVALID', undefined, expect.stringMatching(/the UI state "billing" starts as "weekly", which is not one of its options/)]]);
-    expect(problems((_, d) => ((d.state!.open as { initial: unknown }).initial = 'no'))).toEqual([['STATE_INVALID', undefined, expect.stringMatching(/a yes\/no state starts as true or false/)]]);
-    expect(problems((_, d) => (d.state!.billing = { ...BILLING, options: [{ value: 'monthly', label: 'Monthly' }], initial: 'monthly' } as UiStateSchema))).toEqual([
-      ['STATE_INVALID', undefined, expect.stringMatching(/needs 2 to 50 options/)]
+    expect(problems((_, d) => ((d.state!.billing as { initial: string }).initial = 'weekly'))).toEqual([
+      ['STATE_INVALID', undefined, expect.stringMatching(/the UI state "billing" starts as "weekly", which is not one of its options/)]
     ]);
-    expect(problems((_, d) => (d.state!.title = OPEN))).toEqual([['STATE_INVALID', undefined, expect.stringMatching(/"title" is both a property and UI state/)]]);
-    expect(problems((_, d) => ((d.state!.billing as { options: unknown[] }).options = [{ value: 'annual', label: 'A' }, { value: 'annual', label: 'B' }]))).toEqual([
-      ['STATE_INVALID', undefined, expect.stringMatching(/lists the option "annual" twice/)]
+    expect(problems((_, d) => ((d.state!.open as { initial: unknown }).initial = 'no'))).toEqual([
+      ['STATE_INVALID', undefined, expect.stringMatching(/a yes\/no state starts as true or false/)]
     ]);
-    expect(problems((_, d) => (d.state = null as never))).toEqual([['STATE_INVALID', undefined, expect.stringMatching(/its UI state is not in the expected form/)]]);
-    expect(problems((_, d) => (nodes(d)['toggle-btn'].stateAction = { state: 'billing', op: 'toggle' }))).toEqual([['STATE_ACTION_INVALID', 'toggle-btn', expect.stringMatching(/toggles the choice "billing"/)]]);
-    expect(problems((_, d) => (nodes(d)['monthly-btn'].stateAction = { state: 'billing', op: 'set', value: 'monthly', wrap: true }))).toEqual([
-      ['STATE_ACTION_INVALID', 'monthly-btn', expect.stringMatching(/also says "wrap"/)]
+    expect(
+      problems(
+        (_, d) =>
+          (d.state!.billing = { ...BILLING, options: [{ value: 'monthly', label: 'Monthly' }], initial: 'monthly' } as UiStateSchema)
+      )
+    ).toEqual([['STATE_INVALID', undefined, expect.stringMatching(/needs 2 to 50 options/)]]);
+    expect(problems((_, d) => (d.state!.title = OPEN))).toEqual([
+      ['STATE_INVALID', undefined, expect.stringMatching(/"title" is both a property and UI state/)]
     ]);
-    expect(problems((_, d) => (nodes(d).title.stateAction = { state: 'open', op: 'toggle' }))).toEqual([['STATE_ACTION_INVALID', 'title', expect.stringMatching(/changes UI state, which only a button can/)]]);
+    expect(
+      problems(
+        (_, d) =>
+          ((d.state!.billing as { options: unknown[] }).options = [
+            { value: 'annual', label: 'A' },
+            { value: 'annual', label: 'B' }
+          ])
+      )
+    ).toEqual([['STATE_INVALID', undefined, expect.stringMatching(/lists the option "annual" twice/)]]);
+    expect(problems((_, d) => (d.state = null as never))).toEqual([
+      ['STATE_INVALID', undefined, expect.stringMatching(/its UI state is not in the expected form/)]
+    ]);
+    expect(problems((_, d) => (nodes(d)['toggle-btn'].stateAction = { state: 'billing', op: 'toggle' }))).toEqual([
+      ['STATE_ACTION_INVALID', 'toggle-btn', expect.stringMatching(/toggles the choice "billing"/)]
+    ]);
+    expect(
+      problems((_, d) => (nodes(d)['monthly-btn'].stateAction = { state: 'billing', op: 'set', value: 'monthly', wrap: true }))
+    ).toEqual([['STATE_ACTION_INVALID', 'monthly-btn', expect.stringMatching(/also says "wrap"/)]]);
+    expect(problems((_, d) => (nodes(d).title.stateAction = { state: 'open', op: 'toggle' }))).toEqual([
+      ['STATE_ACTION_INVALID', 'title', expect.stringMatching(/changes UI state, which only a button can/)]
+    ]);
   });
 
   it('keeps state to managed designs: a code component, a page or the shared header has none', () => {
@@ -489,16 +692,29 @@ describe('documents that declare, read and change UI state', () => {
     const code = apply(s, [{ type: 'component.createCode', name: 'Widget', source: '<p>Hi</p>\n' }]);
     const widget = Object.values(code.components).find((d) => d.name === 'Widget')!;
     widget.state = { open: OPEN };
-    expect(errors(code).map((d) => [d.code, d.message])).toEqual([['STATE_INVALID', expect.stringMatching(/a code component declares UI state/)]]);
+    expect(errors(code).map((d) => [d.code, d.message])).toEqual([
+      ['STATE_INVALID', expect.stringMatching(/a code component declares UI state/)]
+    ]);
     const page = fresh();
     const pageNode = home(page).nodes[home(page).rootIds[0]];
     pageNode.when = { $state: 'open' };
-    expect(errors(page).map((d) => [d.code, d.message])).toEqual([['BINDING_SCOPE', expect.stringMatching(/UI state, which only an element inside a component definition can/)]]);
+    expect(errors(page).map((d) => [d.code, d.message])).toEqual([
+      ['BINDING_SCOPE', expect.stringMatching(/UI state, which only an element inside a component definition can/)]
+    ]);
     const button = fresh();
     const id = 'n_trigger';
-    home(button).nodes[id] = { id, kind: 'link', link: NONE, label: 'Open', appearance: 'primary', stateAction: { state: 'open', op: 'toggle' } };
+    home(button).nodes[id] = {
+      id,
+      kind: 'link',
+      link: NONE,
+      label: 'Open',
+      appearance: 'primary',
+      stateAction: { state: 'open', op: 'toggle' }
+    };
     home(button).rootIds.push(id);
-    expect(errors(button).map((d) => [d.code, d.message])).toEqual([['BINDING_SCOPE', expect.stringMatching(/changes UI state, which only a button inside a component definition can/)]]);
+    expect(errors(button).map((d) => [d.code, d.message])).toEqual([
+      ['BINDING_SCOPE', expect.stringMatching(/changes UI state, which only a button inside a component definition can/)]
+    ]);
     // A read and an action on one button are two problems, so an action added beside a read is new.
     const before = validateState(button);
     home(button).nodes[id].when = { $state: 'open' };
@@ -522,7 +738,13 @@ describe('documents that declare, read and change UI state', () => {
 describe('state buttons inside cards that link', () => {
   it('refuses a button that changes state inside a card of the same design', () => {
     const s = fresh();
-    const { def } = billingDef(s, { extra: (b) => [b.el('card', 'article', { link: { type: 'url', target: 'https://example.com/plans' } }, [b.link('card-btn', NONE, 'Switch', 'secondary', { stateAction: { state: 'billing', op: 'set', value: 'monthly' } })])] });
+    const { def } = billingDef(s, {
+      extra: (b) => [
+        b.el('card', 'article', { link: { type: 'url', target: 'https://example.com/plans' } }, [
+          b.link('card-btn', NONE, 'Switch', 'secondary', { stateAction: { state: 'billing', op: 'set', value: 'monthly' } })
+        ])
+      ]
+    });
     place(s, def);
     const found = errors(s);
     expect(found.map((d) => [d.code, d.nodeId])).toEqual([['CARD_LINK_INTERACTIVE', 'card']]);
@@ -531,7 +753,9 @@ describe('state buttons inside cards that link', () => {
 
   it('tells two broken cards apart, and keeps a broken card the same problem when its button changes', () => {
     const card = (b: Parameters<ComponentSpec['build']>[0], id: string) =>
-      b.el(id, 'article', { link: { type: 'url', target: `https://example.com/${id}` } }, [b.link(`${id}-btn`, NONE, 'Switch', 'secondary', { stateAction: { state: 'open', op: 'toggle' } })]);
+      b.el(id, 'article', { link: { type: 'url', target: `https://example.com/${id}` } }, [
+        b.link(`${id}-btn`, NONE, 'Switch', 'secondary', { stateAction: { state: 'open', op: 'toggle' } })
+      ]);
     const s = fresh();
     const { def } = billingDef(s, { extra: (b) => [card(b, 'card-a'), card(b, 'card-b')] });
     place(s, def);
@@ -543,17 +767,26 @@ describe('state buttons inside cards that link', () => {
     delete tree.nodes['card-b-btn'];
     const one = validateState(s);
     // The cards' fixed label and link are also flagged as design content every placement shares; that is not this test's subject.
-    const cardProblems = (before: Diagnostic[], after: Diagnostic[]) => introducedDiagnostics(before, after).filter((d) => !REUSABILITY_CODES.has(d.code));
+    const cardProblems = (before: Diagnostic[], after: Diagnostic[]) =>
+      introducedDiagnostics(before, after).filter((d) => !REUSABILITY_CODES.has(d.code));
     expect(cardProblems(one, both).map((d) => [d.code, d.nodeId])).toEqual([['CARD_LINK_INTERACTIVE', 'card-b']]);
     // Without its action the button is still a control in the card: the same problem, not a new one. It is now also a
     // button with nowhere to go, which the site leaves out, where its action made it a real button.
     delete (tree.nodes['card-a-btn'] as LinkNode).stateAction;
     const actionless = introducedDiagnostics(one, validateState(s));
     expect(actionless.filter((d) => d.code === 'CARD_LINK_INTERACTIVE')).toEqual([]);
-    expect(validateState(s).filter((d) => d.code === 'CARD_LINK_INTERACTIVE').map((d) => d.nodeId)).toEqual(['card-a']);
-    expect(actionless.filter((d) => !REUSABILITY_CODES.has(d.code)).map((d) => [d.code, d.message])).toEqual([['BUTTON_UNLINKED', expect.stringMatching(/the “Switch” button has no link/)]]);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'CARD_LINK_INTERACTIVE')
+        .map((d) => d.nodeId)
+    ).toEqual(['card-a']);
+    expect(actionless.filter((d) => !REUSABILITY_CODES.has(d.code)).map((d) => [d.code, d.message])).toEqual([
+      ['BUTTON_UNLINKED', expect.stringMatching(/the “Switch” button has no link/)]
+    ]);
     // Its action made it a control every placement shares (#377); without one, it is a button with no destination.
-    expect(actionless.filter((d) => REUSABILITY_CODES.has(d.code)).map((d) => [d.nodeId, d.message])).toEqual([['card-a-btn', expect.stringMatching(/the “Switch” button has no destination in the design/)]]);
+    expect(actionless.filter((d) => REUSABILITY_CODES.has(d.code)).map((d) => [d.nodeId, d.message])).toEqual([
+      ['card-a-btn', expect.stringMatching(/the “Switch” button has no destination in the design/)]
+    ]);
   });
 
   it('keeps a placement whose content sits in several cards one problem while those cards are repaired one by one', () => {
@@ -572,7 +805,13 @@ describe('state buttons inside cards that link', () => {
     });
     const inst = place(s, twin);
     const id = 'n_extrabtn';
-    home(s).nodes[id] = { id, kind: 'link', link: { type: 'url', target: 'https://example.com/more' }, label: 'More', appearance: 'primary' };
+    home(s).nodes[id] = {
+      id,
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com/more' },
+      label: 'More',
+      appearance: 'primary'
+    };
     inst.slots = { extra: [id] };
     const broken = validateState(s);
     expect(broken.filter((d) => d.code === 'CARD_LINK_INTERACTIVE').map((d) => d.nodeId)).toEqual([inst.id]);
@@ -591,7 +830,11 @@ describe('state buttons inside cards that link', () => {
       properties: {},
       parts: {},
       state: { open: structuredClone(OPEN) },
-      build: (b) => b.el('d-root', 'div', {}, [b.link('d-btn', NONE, 'More', 'text', { stateAction: { state: 'open', op: 'toggle' } }), b.text('d-body', 'p', 'Details', { when: uiState('open') })])
+      build: (b) =>
+        b.el('d-root', 'div', {}, [
+          b.link('d-btn', NONE, 'More', 'text', { stateAction: { state: 'open', op: 'toggle' } }),
+          b.text('d-body', 'p', 'Details', { when: uiState('open') })
+        ])
     });
     const outer = addDef(s, {
       componentId: 'test.outer',
@@ -637,13 +880,17 @@ describe('the generated site', () => {
     expect(priceRoot).toContain(period('annual'));
     expect(priceRoot).not.toContain(period('monthly'));
     // Starting monthly instead shows the other note and the price's own default.
-    const monthly = apply(s, [{ type: 'component.setState', definitionId: def.id, state: 'billing', schema: { ...BILLING, initial: 'monthly' } }]);
+    const monthly = apply(s, [
+      { type: 'component.setState', definitionId: def.id, state: 'billing', schema: { ...BILLING, initial: 'monthly' } }
+    ]);
     const other = await renderHome(monthly);
     expect(other).toContain('Billed monthly');
     expect(other).not.toContain('Billed yearly');
     expect(openTag(other, nodeClass(price, 'price-root'))).toContain(period('monthly'));
     // A yes/no state that starts on shows what it guards and hides what it guards against.
-    const open = apply(s, [{ type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean', label: 'Open', initial: true } }]);
+    const open = apply(s, [
+      { type: 'component.setState', definitionId: def.id, state: 'open', schema: { type: 'boolean', label: 'Open', initial: true } }
+    ]);
     const shown = await renderHome(open);
     expect(shown).toContain('Cancel any time');
     expect(shown).not.toContain('Read the terms');
@@ -655,16 +902,23 @@ describe('the generated site', () => {
     const variants = (s.components[def.id].tree!.nodes.price as InstanceNode).variants;
     expect(startingVariants(variants, s.components[def.id])).toEqual({ period: 'annual' });
     // A state the design does not declare, or a choice bound to a property, stays bound.
-    expect(startingVariants({ period: { $state: 'nope' }, tone: { $prop: 'tone' } }, s.components[def.id])).toEqual({ period: { $state: 'nope' }, tone: { $prop: 'tone' } });
+    expect(startingVariants({ period: { $state: 'nope' }, tone: { $prop: 'tone' } }, s.components[def.id])).toEqual({
+      period: { $state: 'nope' },
+      tone: { $prop: 'tone' }
+    });
     expect(startingVariants(variants, undefined)).toBe(variants);
   });
 
   it('decides the editor’s checks the way the site renders: a link behind state counts only while the state shows it', () => {
     const s = fresh();
-    const { def } = billingDef(s, { extra: (b) => [b.link('jump', { type: 'anchor', target: 'nowhere' }, 'Compare', 'link', { when: eq(uiState('billing'), 'monthly') })] });
+    const { def } = billingDef(s, {
+      extra: (b) => [b.link('jump', { type: 'anchor', target: 'nowhere' }, 'Compare', 'link', { when: eq(uiState('billing'), 'monthly') })]
+    });
     place(s, def);
     expect(validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING')).toEqual([]);
-    const monthly = apply(s, [{ type: 'component.setState', definitionId: def.id, state: 'billing', schema: { ...BILLING, initial: 'monthly' } }]);
+    const monthly = apply(s, [
+      { type: 'component.setState', definitionId: def.id, state: 'billing', schema: { ...BILLING, initial: 'monthly' } }
+    ]);
     expect(validateState(monthly).filter((d) => d.code === 'LINK_SECTION_MISSING')).toHaveLength(1);
   });
 });
@@ -673,7 +927,16 @@ describe('the generated site', () => {
 // Generated buttons, tabs and disclosures (#376)
 // ---------------------------------------------------------------------------
 
-const PLAN: UiStateSchema = { type: 'enum', label: 'Plan', options: [{ value: 'a', label: 'Starter' }, { value: 'b', label: 'Team' }, { value: 'c', label: 'Studio' }], initial: 'b' };
+const PLAN: UiStateSchema = {
+  type: 'enum',
+  label: 'Plan',
+  options: [
+    { value: 'a', label: 'Starter' },
+    { value: 'b', label: 'Team' },
+    { value: 'c', label: 'Studio' }
+  ],
+  initial: 'b'
+};
 
 /**
  * A tab list over a three-option choice that starts on its middle option, with the tabs in another order than the
@@ -703,21 +966,38 @@ function tabsDef(
     state: structuredClone({ plan: PLAN, open: OPEN }),
     build: (b) =>
       b.el('root', 'section', {}, [
-        b.el('list', 'div', opts.listLabel !== undefined ? { ariaLabel: opts.listLabel } : {}, tabs.map((v) => b.link(`tab-${v}`, NONE, label[v], appearance[v], { stateAction: { state: 'plan', op: 'set', value: v } }))),
+        b.el(
+          'list',
+          'div',
+          opts.listLabel !== undefined ? { ariaLabel: opts.listLabel } : {},
+          tabs.map((v) => b.link(`tab-${v}`, NONE, label[v], appearance[v], { stateAction: { state: 'plan', op: 'set', value: v } }))
+        ),
         ...(['a', 'b', 'c'] as const).map((v) =>
-          b.el(`panel-${v}`, opts.panelTag ?? 'div', { when: eq(uiState('plan'), v), styles: { layout: 'grid' }, ...(v === 'a' && opts.panelAnchor ? { anchor: opts.panelAnchor } : {}) }, [b.text(`text-${v}`, 'p', `${label[v]} plan details`), ...(v === 'a' ? (opts.panelExtra?.(b) ?? []) : [])])
+          b.el(
+            `panel-${v}`,
+            opts.panelTag ?? 'div',
+            {
+              when: eq(uiState('plan'), v),
+              styles: { layout: 'grid' },
+              ...(v === 'a' && opts.panelAnchor ? { anchor: opts.panelAnchor } : {})
+            },
+            [b.text(`text-${v}`, 'p', `${label[v]} plan details`), ...(v === 'a' ? (opts.panelExtra?.(b) ?? []) : [])]
+          )
         ),
         b.link('next', NONE, 'Next plan', 'text', { stateAction: { state: 'plan', op: 'next', wrap: true } }),
         b.link('prev', NONE, 'Previous plan', 'text', { stateAction: { state: 'plan', op: 'prev' } }),
         b.link('more', NONE, 'More', 'secondary', { stateAction: { state: 'open', op: 'toggle' } }),
-        b.el('wrap', 'div', { collapseEmpty: true }, [b.el('details', 'div', { when: uiState('open') }, [b.text('details-text', 'p', 'Cancel any time')])]),
+        b.el('wrap', 'div', { collapseEmpty: true }, [
+          b.el('details', 'div', { when: uiState('open') }, [b.text('details-text', 'p', 'Cancel any time')])
+        ]),
         ...(opts.extra?.(b) ?? [])
       ])
   });
 }
 
 /** Every opening tag in the html carrying this attribute set to this value (any value when it is undefined). */
-const tagsWith = (html: string, attr: string, value?: string) => [...html.matchAll(new RegExp(`<[a-z0-9]+\\b[^>]*\\s${attr}="${value ?? '[^"]*'}"[^>]*>`, 'g'))].map((m) => m[0]);
+const tagsWith = (html: string, attr: string, value?: string) =>
+  [...html.matchAll(new RegExp(`<[a-z0-9]+\\b[^>]*\\s${attr}="${value ?? '[^"]*'}"[^>]*>`, 'g'))].map((m) => m[0]);
 const attrOf = (tag: string, attr: string) => new RegExp(`\\s${attr}="([^"]*)"`).exec(tag)?.[1];
 
 describe('generated buttons, tabs and disclosures', () => {
@@ -755,7 +1035,15 @@ describe('generated buttons, tabs and disclosures', () => {
 
   it('compiles a design whose properties are named like its own helpers or like Svelte runes', async () => {
     const s = fresh();
-    const def = tabsDef(s, { properties: { state: P.str('State', 'Ready'), tabKey: P.str('Tab key', 'k'), props: P.str('Props', 'p'), derived: P.str('Derived', 'd') }, extra: (b) => [b.text('note', 'p', prop('state'))] });
+    const def = tabsDef(s, {
+      properties: {
+        state: P.str('State', 'Ready'),
+        tabKey: P.str('Tab key', 'k'),
+        props: P.str('Props', 'p'),
+        derived: P.str('Derived', 'd')
+      },
+      extra: (b) => [b.text('note', 'p', prop('state'))]
+    });
     place(s, def);
     expect(errors(s)).toEqual([]);
     expect(compileErrors(s)).toEqual([]);
@@ -822,10 +1110,17 @@ describe('generated buttons, tabs and disclosures', () => {
     // A jump to a section the page lacks, inside the panel of a tab not chosen at first: the build would stop on it.
     const def = tabsDef(s, { panelExtra: (b) => [b.link('jump', { type: 'anchor', target: 'nowhere' }, 'Compare', 'link')] });
     place(s, def);
-    expect(validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING').map((d) => d.nodeId)).toHaveLength(1);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'LINK_SECTION_MISSING')
+        .map((d) => d.nodeId)
+    ).toHaveLength(1);
     // A section inside that hidden panel is in the HTML, but a jump to it from outside lands on nothing to see.
     const t = fresh();
-    const hidden = tabsDef(t, { panelExtra: (b) => [b.text('terms', 'p', 'Starter terms', { anchor: 'starter-terms' })], extra: (b) => [b.link('to-terms', { type: 'anchor', target: 'starter-terms' }, 'Terms', 'link')] });
+    const hidden = tabsDef(t, {
+      panelExtra: (b) => [b.text('terms', 'p', 'Starter terms', { anchor: 'starter-terms' })],
+      extra: (b) => [b.link('to-terms', { type: 'anchor', target: 'starter-terms' }, 'Terms', 'link')]
+    });
     place(t, hidden);
     expect(await renderHome(t)).toContain('id="starter-terms"');
     expect(validateState(t).filter((d) => d.code === 'LINK_SECTION_MISSING')).toHaveLength(1);
@@ -834,7 +1129,15 @@ describe('generated buttons, tabs and disclosures', () => {
     expect(validateState(shown).filter((d) => d.code === 'LINK_SECTION_MISSING')).toEqual([]);
     // A jump within that hidden panel shows with its section, so it is fine too.
     const u = fresh();
-    place(u, tabsDef(u, { panelExtra: (b) => [b.text('terms', 'p', 'Starter terms', { anchor: 'starter-terms' }), b.link('to-terms', { type: 'anchor', target: 'starter-terms' }, 'Terms', 'link')] }));
+    place(
+      u,
+      tabsDef(u, {
+        panelExtra: (b) => [
+          b.text('terms', 'p', 'Starter terms', { anchor: 'starter-terms' }),
+          b.link('to-terms', { type: 'anchor', target: 'starter-terms' }, 'Terms', 'link')
+        ]
+      })
+    );
     expect(validateState(u).filter((d) => d.code === 'LINK_SECTION_MISSING')).toEqual([]);
   });
 
@@ -849,7 +1152,9 @@ describe('generated buttons, tabs and disclosures', () => {
       build: (b) =>
         b.el('root', 'section', {}, [
           b.link('more', NONE, 'More', 'secondary', { stateAction: { state: 'open', op: 'toggle' } }),
-          b.el('summary', 'div', { when: uiState('open') }, [b.link('to-terms', { type: 'anchor', target: 'terms' }, 'See the terms', 'link')]),
+          b.el('summary', 'div', { when: uiState('open') }, [
+            b.link('to-terms', { type: 'anchor', target: 'terms' }, 'See the terms', 'link')
+          ]),
           b.el('terms', 'div', { when: uiState('open'), anchor: 'terms' }, [b.text('terms-text', 'p', 'The terms')])
         ])
     });
@@ -874,7 +1179,13 @@ describe('generated buttons, tabs and disclosures', () => {
   it('follows kept panels where a page’s HTML is copied or served: a copied page’s jumps, the not-found page’s', () => {
     const s = fresh();
     place(s, termsDef(s));
-    const jump = { id: 'n_jumpterm', kind: 'link', link: { type: 'page', target: home(s).id, anchor: 'terms' }, label: 'Terms', appearance: 'link' } as GraphNode;
+    const jump = {
+      id: 'n_jumpterm',
+      kind: 'link',
+      link: { type: 'page', target: home(s).id, anchor: 'terms' },
+      label: 'Terms',
+      appearance: 'link'
+    } as GraphNode;
     home(s).nodes[jump.id] = jump;
     home(s).rootIds.push(jump.id);
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: home(s).id }]);
@@ -884,7 +1195,10 @@ describe('generated buttons, tabs and disclosures', () => {
     // A jump in a panel the shared header keeps hidden is served on the not-found page, which sends it to its section.
     const h = fresh();
     const header = h.site.shell.header;
-    const inHeader = makeInstance(tabsDef(h, { panelExtra: (b) => [b.link('to-pricing', { type: 'anchor', target: 'pricing' }, 'Pricing', 'link')] }), {});
+    const inHeader = makeInstance(
+      tabsDef(h, { panelExtra: (b) => [b.link('to-pricing', { type: 'anchor', target: 'pricing' }, 'Pricing', 'link')] }),
+      {}
+    );
     header.nodes[inHeader.id] = inHeader;
     header.rootIds.push(inHeader.id);
     home(h).nodes[home(h).rootIds[0]].anchor = 'pricing';
@@ -906,7 +1220,13 @@ describe('generated buttons, tabs and disclosures', () => {
     expect(panels).toHaveLength(6);
     for (const tab of tabs) expect(tab).toMatch(/^<button\b[^>]*\stype="button"/);
     // Each placement chooses Team at first: one tab selected and in the tab order, the others reached by arrows.
-    expect(tabs.map((t) => [attrOf(t, 'aria-selected'), attrOf(t, 'tabindex')])).toEqual([...Array(2)].flatMap(() => [['false', '-1'], ['false', '-1'], ['true', '0']]));
+    expect(tabs.map((t) => [attrOf(t, 'aria-selected'), attrOf(t, 'tabindex')])).toEqual(
+      [...Array(2)].flatMap(() => [
+        ['false', '-1'],
+        ['false', '-1'],
+        ['true', '0']
+      ])
+    );
     // Every reference finds exactly one element, and no ID is used twice on the page.
     const ids = [...html.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]);
     expect(new Set(ids).size).toBe(ids.length);
@@ -953,7 +1273,10 @@ describe('generated buttons, tabs and disclosures', () => {
     // The billing buttons share their row with the title and notes: they are real buttons the site shows, saying which
     // choice is on, and the notes stay plain conditions.
     const pressed = tagsWith(html, 'aria-pressed');
-    expect(pressed.map((t) => [t.slice(0, 7), attrOf(t, 'aria-pressed')])).toEqual([['<button', 'false'], ['<button', 'true']]);
+    expect(pressed.map((t) => [t.slice(0, 7), attrOf(t, 'aria-pressed')])).toEqual([
+      ['<button', 'false'],
+      ['<button', 'true']
+    ]);
     for (const t of pressed) expect(t).toContain('type="button"');
     expect(html).not.toContain('Billed monthly');
     expect(validateState(s).filter((d) => d.code === 'BUTTON_UNLINKED')).toEqual([]);
@@ -995,12 +1318,17 @@ describe('generated buttons, tabs and disclosures', () => {
   });
 
   it('treats a state button as one the site shows, and checks links a visitor reaches by changing state', () => {
-    const plan = apply(fresh(), [{ type: 'page.create', pageId: 'pg_draft001', title: 'Soon', route: '/soon/' }, { type: 'page.update', pageId: 'pg_draft001', draft: true }]);
+    const plan = apply(fresh(), [
+      { type: 'page.create', pageId: 'pg_draft001', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_draft001', draft: true }
+    ]);
     // A link to the draft inside the panel of a tab not chosen at first.
     const def = tabsDef(plan, { panelExtra: (b) => [b.link('soon', { type: 'page', target: 'pg_draft001' }, 'Coming soon', 'link')] });
     place(plan, def);
     expect(validateState(plan).filter((d) => d.code === 'BUTTON_UNLINKED')).toEqual([]);
-    const words = renderedContent(plan, home(plan)).filter((c) => c.kind === 'text').map((c) => c.value);
+    const words = renderedContent(plan, home(plan))
+      .filter((c) => c.kind === 'text')
+      .map((c) => c.value);
     expect(words).toEqual(expect.arrayContaining(['Starter', 'Team', 'Studio', 'Next plan', 'More']));
     expect(publicationPlan(plan).draftLinks.map((l) => l.label)).toEqual(['Coming soon']);
   });
@@ -1010,9 +1338,16 @@ describe('generated buttons, tabs and disclosures', () => {
     const dir = mkdtempSync(join(resolve('.tmp'), 'ui-state-util-'));
     roots.push(dir);
     writeFileSync(join(dir, 'util.mjs'), UTIL_JS);
-    const { stepState } = (await import(/* @vite-ignore */ join(dir, 'util.mjs'))) as { stepState: (o: string[], v: string, by: number, wrap: boolean) => string };
+    const { stepState } = (await import(/* @vite-ignore */ join(dir, 'util.mjs'))) as {
+      stepState: (o: string[], v: string, by: number, wrap: boolean) => string;
+    };
     const o = ['a', 'b', 'c'];
-    expect([stepState(o, 'a', 1, false), stepState(o, 'c', 1, false), stepState(o, 'a', -1, false), stepState(o, 'b', -1, false)]).toEqual(['b', 'c', 'a', 'a']);
+    expect([stepState(o, 'a', 1, false), stepState(o, 'c', 1, false), stepState(o, 'a', -1, false), stepState(o, 'b', -1, false)]).toEqual([
+      'b',
+      'c',
+      'a',
+      'a'
+    ]);
     expect([stepState(o, 'c', 1, true), stepState(o, 'a', -1, true)]).toEqual(['a', 'c']);
     expect([stepState(o, 'gone', 1, true), stepState(o, 'gone', -1, true), stepState(o, 'gone', -1, false)]).toEqual(['a', 'a', 'a']);
   });
@@ -1025,15 +1360,21 @@ describe('generated buttons, tabs and disclosures', () => {
     const files = generateProject(s);
     const css = files.get('src/lib/siteorigin/styles/components.css')!;
     // Where no script runs, the buttons do nothing, so nothing a state hides stays hidden (issue #885).
-    expect(css).toMatch(new RegExp(`@media not print \\{\\s*\\.${SCRIPTS_CLASS} \\.${STATE_OFF_CLASS}:not\\(#so-print\\) \\{ display: none !important; \\}`));
+    expect(css).toMatch(
+      new RegExp(`@media not print \\{\\s*\\.${SCRIPTS_CLASS} \\.${STATE_OFF_CLASS}:not\\(#so-print\\) \\{ display: none !important; \\}`)
+    );
     // No rule hides it whether or not scripts run.
     expect(css).not.toMatch(new RegExp(`^\\s*\\.${STATE_OFF_CLASS}`, 'm'));
     // An option a group's buttons choose hides while scripts run, printed too: a page prints the option chosen.
-    expect(css).toMatch(new RegExp(`\\}\\n\\.${SCRIPTS_CLASS} \\.${CHOICE_OFF_CLASS}:not\\(#so-print\\) \\{ display: none !important; \\}`));
+    expect(css).toMatch(
+      new RegExp(`\\}\\n\\.${SCRIPTS_CLASS} \\.${CHOICE_OFF_CLASS}:not\\(#so-print\\) \\{ display: none !important; \\}`)
+    );
     // The page marks itself as running scripts before anything shows, from a script of its own first in its <head>: the
     // layout's, on every page that runs them (#1754), not app.html's.
     expect(files.get('src/app.html')).not.toContain(SCRIPTS_CLASS);
-    expect(files.get('src/routes/+layout.svelte')).toContain(`<svelte:head>\n\t{#if !page.data?.soStaticHtml}<script>document.documentElement.classList.add("${SCRIPTS_CLASS}");</script>{/if}`);
+    expect(files.get('src/routes/+layout.svelte')).toContain(
+      `<svelte:head>\n\t{#if !page.data?.soStaticHtml}<script>document.documentElement.classList.add("${SCRIPTS_CLASS}");</script>{/if}`
+    );
     // Without scripts the tab row is left out and every panel shows under its tab's label, as printed.
     const screen = FOUNDATION_BASE_CSS.slice(FOUNDATION_BASE_CSS.indexOf('@media not print'), FOUNDATION_BASE_CSS.indexOf('@media print'));
     expect(screen).toContain(`:root:not(.${SCRIPTS_CLASS}) .so-tablist:not(#so-print) { display: none !important; }`);
@@ -1080,14 +1421,22 @@ function optionalTabsDef(
     componentId: 'test.showcase',
     name: 'Showcase',
     properties: {
-      tabs: P.object('Tabs', { label1: P.str('First', 'One tab'), label2: P.str('Second', 'Two tab'), label3: P.str('Third', ''), label4: P.str('Fourth', 'Four tab') }),
+      tabs: P.object('Tabs', {
+        label1: P.str('First', 'One tab'),
+        label2: P.str('Second', 'Two tab'),
+        label3: P.str('Third', ''),
+        label4: P.str('Fourth', 'Four tab')
+      }),
       heading: P.str('Heading', 'Our work')
     },
     parts: {},
     state: structuredClone({ show: SHOW }),
     build: (b) => {
       const panel = (n: 1 | 2 | 3 | 4) =>
-        b.el(`panel-${n}`, 'div', { when: eq(uiState('show'), `t${n}`), styles: { layout: 'stack' } }, [b.text(`text-${n}`, 'p', `Panel ${n} words`), ...(n === 3 ? (shape.panelExtra?.(b) ?? []) : [])]);
+        b.el(`panel-${n}`, 'div', { when: eq(uiState('show'), `t${n}`), styles: { layout: 'stack' } }, [
+          b.text(`text-${n}`, 'p', `Panel ${n} words`),
+          ...(n === 3 ? (shape.panelExtra?.(b) ?? []) : [])
+        ]);
       const wrapped = (n: 3 | 4) => {
         const gated = n === 3 && shape.wrapperGate ? shape.wrapperGate : gate(n);
         const kids = [panel(n), ...(n === 3 && shape.crowdedThird ? [b.text('aside-3', 'p', 'An aside')] : [])];
@@ -1139,7 +1488,13 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
     }
     for (const panel of panels) expect(tabs.some((t) => attrOf(t, 'id') === attrOf(panel, 'aria-labelledby'))).toBe(true);
     // The first tab is chosen in each, the one in the tab order.
-    expect(tabs.map((t) => [attrOf(t, 'aria-selected'), attrOf(t, 'tabindex')])).toEqual([...Array(2)].flatMap(() => [['true', '0'], ['false', '-1'], ['false', '-1']]));
+    expect(tabs.map((t) => [attrOf(t, 'aria-selected'), attrOf(t, 'tabindex')])).toEqual(
+      [...Array(2)].flatMap(() => [
+        ['true', '0'],
+        ['false', '-1'],
+        ['false', '-1']
+      ])
+    );
     // A tab left out takes its panel with it: neither the words nor an empty wrapper stay behind.
     expect(html.split('Panel 3 words')).toHaveLength(2);
     expect(html.split('Panel 4 words')).toHaveLength(2);
@@ -1156,7 +1511,9 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
     place(s, def);
     const source = generateProject(s).get(defFile(def))!;
     expect(source).toContain('let so_state_show = $state("t1");');
-    expect(source).toContain('const so_state_show_shown = $derived((so_state_show === "t3" && !(has(tabs?.["label3"]))) || (so_state_show === "t4" && !(has(tabs?.["label4"]))) ? "t1" : so_state_show);');
+    expect(source).toContain(
+      'const so_state_show_shown = $derived((so_state_show === "t3" && !(has(tabs?.["label3"]))) || (so_state_show === "t4" && !(has(tabs?.["label4"]))) ? "t1" : so_state_show);'
+    );
     // What the tabs and panels show reads the tab shown; only the buttons change the state itself.
     expect(source).toContain('aria-selected={so_state_show_shown === "t1"}');
     expect(source).toContain('!(so_state_show_shown === "t4") && "so-state-off"');
@@ -1171,10 +1528,14 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
 
   it('steps Next and Previous through the tabs a placement has, never onto one it leaves out', () => {
     const s = fresh();
-    const def = optionalTabsDef(s, { extra: (b) => [b.link('next', NONE, 'Next', 'text', { stateAction: { state: 'show', op: 'next', wrap: true } })] });
+    const def = optionalTabsDef(s, {
+      extra: (b) => [b.link('next', NONE, 'Next', 'text', { stateAction: { state: 'show', op: 'next', wrap: true } })]
+    });
     place(s, def);
     const source = generateProject(s).get(defFile(def))!;
-    expect(source).toContain('onclick={() => (so_state_show = stepState(["t1", "t2", ...(has(tabs?.["label3"]) ? ["t3"] : []), ...(has(tabs?.["label4"]) ? ["t4"] : [])], so_state_show_shown, 1, true))}');
+    expect(source).toContain(
+      'onclick={() => (so_state_show = stepState(["t1", "t2", ...(has(tabs?.["label3"]) ? ["t3"] : []), ...(has(tabs?.["label4"]) ? ["t4"] : [])], so_state_show_shown, 1, true))}'
+    );
     expect(compileWarnings(s, [def])).toEqual([]);
   });
 
@@ -1182,7 +1543,17 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
     const s = fresh();
     const def = optionalTabsDef(s, {
       extra: (b) => [
-        b.el('shortcuts', 'div', {}, ([1, 2, 3, 4] as const).map((n) => b.link(`short-${n}`, NONE, `Go ${n}`, 'text', { stateAction: { state: 'show', op: 'set', value: `t${n}` }, ...(n === 4 ? { when: prop('heading') } : {}) })))
+        b.el(
+          'shortcuts',
+          'div',
+          {},
+          ([1, 2, 3, 4] as const).map((n) =>
+            b.link(`short-${n}`, NONE, `Go ${n}`, 'text', {
+              stateAction: { state: 'show', op: 'set', value: `t${n}` },
+              ...(n === 4 ? { when: prop('heading') } : {})
+            })
+          )
+        )
       ]
     });
     place(s, def);
@@ -1196,21 +1567,41 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
   });
 
   it('checks a placement’s reachable options as it renders them: content for a tab it leaves out is never shown', () => {
-    const plan = apply(fresh(), [{ type: 'page.create', pageId: 'pg_draft001', title: 'Soon', route: '/soon/' }, { type: 'page.update', pageId: 'pg_draft001', draft: true }]);
+    const plan = apply(fresh(), [
+      { type: 'page.create', pageId: 'pg_draft001', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_draft001', draft: true }
+    ]);
     // Beside the panels, shown only while the third tab is chosen.
-    const def = optionalTabsDef(plan, { extra: (b) => [b.link('soon', { type: 'page', target: 'pg_draft001' }, 'Coming soon', 'link', { when: eq(uiState('show'), 't3') })] });
+    const def = optionalTabsDef(plan, {
+      extra: (b) => [b.link('soon', { type: 'page', target: 'pg_draft001' }, 'Coming soon', 'link', { when: eq(uiState('show'), 't3') })]
+    });
     place(plan, def);
     expect(publicationPlan(plan).draftLinks).toEqual([]);
     place(plan, def, { tabs: { label1: 'One tab', label2: 'Two tab', label3: 'Three tab', label4: 'Four tab' } });
     expect(publicationPlan(plan).draftLinks.map((l) => l.label)).toEqual(['Coming soon']);
     // Hidden unless the state is the third tab says the same.
-    const other = apply(fresh(), [{ type: 'page.create', pageId: 'pg_draft001', title: 'Soon', route: '/soon/' }, { type: 'page.update', pageId: 'pg_draft001', draft: true }]);
-    place(other, optionalTabsDef(other, { extra: (b) => [b.link('soon', { type: 'page', target: 'pg_draft001' }, 'Coming soon', 'link', { unless: ne(uiState('show'), 't3') })] }));
+    const other = apply(fresh(), [
+      { type: 'page.create', pageId: 'pg_draft001', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_draft001', draft: true }
+    ]);
+    place(
+      other,
+      optionalTabsDef(other, {
+        extra: (b) => [
+          b.link('soon', { type: 'page', target: 'pg_draft001' }, 'Coming soon', 'link', { unless: ne(uiState('show'), 't3') })
+        ]
+      })
+    );
     expect(publicationPlan(other).draftLinks).toEqual([]);
   });
 
   it('keeps to pressed buttons where an optional tab does not have the shape: a starting tab, another condition, a panel not wrapped alone', async () => {
-    for (const shape of [{ gateFirst: true }, { wrapperGate: { $prop: 'heading' } as Condition }, { bareThird: true }, { crowdedThird: true }]) {
+    for (const shape of [
+      { gateFirst: true },
+      { wrapperGate: { $prop: 'heading' } as Condition },
+      { bareThird: true },
+      { crowdedThird: true }
+    ]) {
       const s = fresh();
       const def = optionalTabsDef(s, shape);
       place(s, def, { tabs: { label1: 'One tab', label2: 'Two tab', label3: 'Three tab', label4: 'Four tab' } });
@@ -1229,13 +1620,23 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
     place(s, def, { tabs: { label1: '  ', label2: 'Two tab', label3: '', label4: 'Four tab' } });
     const html = await renderHome(s);
     const [first] = tagsWith(html, 'role', 'tab');
-    expect(html.slice(html.indexOf(first) + first.length).replace(/<[^>]+>/g, '').trimStart()).toMatch(/^One\b/);
+    expect(
+      html
+        .slice(html.indexOf(first) + first.length)
+        .replace(/<[^>]+>/g, '')
+        .trimStart()
+    ).toMatch(/^One\b/);
     expect(tagsWith(html, 'role', 'tabpanel').map((p) => attrOf(p, 'data-tab-label'))).toEqual(['One', 'Two tab', 'Four tab']);
   });
 
   it('checks each placement’s tabs as it renders them: a draft link in a tab left out is not followed', () => {
-    const plan = apply(fresh(), [{ type: 'page.create', pageId: 'pg_draft001', title: 'Soon', route: '/soon/' }, { type: 'page.update', pageId: 'pg_draft001', draft: true }]);
-    const def = optionalTabsDef(plan, { panelExtra: (b) => [b.link('soon', { type: 'page', target: 'pg_draft001' }, 'Coming soon', 'link')] });
+    const plan = apply(fresh(), [
+      { type: 'page.create', pageId: 'pg_draft001', title: 'Soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_draft001', draft: true }
+    ]);
+    const def = optionalTabsDef(plan, {
+      panelExtra: (b) => [b.link('soon', { type: 'page', target: 'pg_draft001' }, 'Coming soon', 'link')]
+    });
     place(plan, def);
     expect(publicationPlan(plan).draftLinks).toEqual([]);
     place(plan, def, { tabs: { label1: 'One tab', label2: 'Two tab', label3: 'Three tab', label4: 'Four tab' } });
@@ -1244,7 +1645,16 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
 
   it('keeps in the page, for a page whose scripts never run, only the options a group’s buttons choose, in every item of a list', async () => {
     const s = fresh();
-    const PERIOD: UiStateSchema = { type: 'enum', label: 'Billing', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }, { value: 'legacy', label: 'Legacy' }], initial: 'monthly' };
+    const PERIOD: UiStateSchema = {
+      type: 'enum',
+      label: 'Billing',
+      options: [
+        { value: 'monthly', label: 'Monthly' },
+        { value: 'annual', label: 'Annual' },
+        { value: 'legacy', label: 'Legacy' }
+      ],
+      initial: 'monthly'
+    };
     const def = addDef(s, {
       componentId: 'test.plans',
       name: 'Plans switch',
@@ -1261,8 +1671,12 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
             b.repeat('items', 'plans', [
               b.el('plan', 'li', {}, [
                 b.text('name', 'h3', { $item: 'name' }),
-                b.el('monthly', 'p', { when: eq(uiState('billing'), 'monthly'), collapseEmpty: true }, [b.text('monthly-text', 'span', 'Paid monthly')]),
-                b.el('annual', 'p', { when: eq(uiState('billing'), 'annual'), collapseEmpty: true }, [b.text('annual-text', 'span', 'Paid yearly')])
+                b.el('monthly', 'p', { when: eq(uiState('billing'), 'monthly'), collapseEmpty: true }, [
+                  b.text('monthly-text', 'span', 'Paid monthly')
+                ]),
+                b.el('annual', 'p', { when: eq(uiState('billing'), 'annual'), collapseEmpty: true }, [
+                  b.text('annual-text', 'span', 'Paid yearly')
+                ])
               ])
             ])
           ]),
@@ -1288,7 +1702,19 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
     const def = addDef(s, {
       componentId: 'test.choice-shapes',
       name: 'Choice shapes',
-      properties: { items: P.list('Items', 'Item', { tag: P.choice('Tag', 'summary', [['summary', 'Summary'], ['p', 'Paragraph']]) }, [{ tag: 'summary' }]) },
+      properties: {
+        items: P.list(
+          'Items',
+          'Item',
+          {
+            tag: P.choice('Tag', 'summary', [
+              ['summary', 'Summary'],
+              ['p', 'Paragraph']
+            ])
+          },
+          [{ tag: 'summary' }]
+        )
+      },
       parts: {},
       state: structuredClone({ billing: BILLING }),
       build: (b) =>
@@ -1299,19 +1725,29 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
           ]),
           // A disclosure's first summary is its control, hidden or not: only the chosen one is in the page.
           b.el('terms', 'details', {}, [
-            b.el('summary-monthly', 'summary', { when: eq(uiState('billing'), 'monthly') }, [b.text('summary-monthly-text', 'span', 'Monthly terms')]),
-            b.el('summary-annual', 'summary', { when: eq(uiState('billing'), 'annual') }, [b.text('summary-annual-text', 'span', 'Annual terms')]),
+            b.el('summary-monthly', 'summary', { when: eq(uiState('billing'), 'monthly') }, [
+              b.text('summary-monthly-text', 'span', 'Monthly terms')
+            ]),
+            b.el('summary-annual', 'summary', { when: eq(uiState('billing'), 'annual') }, [
+              b.text('summary-annual-text', 'span', 'Annual terms')
+            ]),
             b.text('terms-text', 'p', 'Cancel any time.')
           ]),
           // A padded wrapper that collapses with what it holds hides with the option it holds, printed too.
-          b.el('wrap', 'div', { collapseEmpty: true, styles: { paddingBlock: '24px' } }, [b.text('monthly-note', 'p', 'Billed monthly', { when: eq(uiState('billing'), 'monthly') })]),
+          b.el('wrap', 'div', { collapseEmpty: true, styles: { paddingBlock: '24px' } }, [
+            b.text('monthly-note', 'p', 'Billed monthly', { when: eq(uiState('billing'), 'monthly') })
+          ]),
           // A summary whose tag each item of a list chooses could be any item's disclosure control: kept out too.
           b.el('list', 'ul', {}, [
             b.repeat('items', 'items', [
               b.el('item', 'li', {}, [
                 b.el('item-terms', 'details', {}, [
-                  b.el('item-monthly', { $item: 'tag' }, { when: eq(uiState('billing'), 'monthly') }, [b.text('item-monthly-text', 'span', 'Item monthly')]),
-                  b.el('item-annual', 'summary', { when: eq(uiState('billing'), 'annual') }, [b.text('item-annual-text', 'span', 'Item annual')])
+                  b.el('item-monthly', { $item: 'tag' }, { when: eq(uiState('billing'), 'monthly') }, [
+                    b.text('item-monthly-text', 'span', 'Item monthly')
+                  ]),
+                  b.el('item-annual', 'summary', { when: eq(uiState('billing'), 'annual') }, [
+                    b.text('item-annual-text', 'span', 'Item annual')
+                  ])
                 ])
               ])
             ])
@@ -1402,7 +1838,10 @@ describe('optional tabs, unnamed tabs and groups of a choice’s buttons', () =>
     });
     place(blank, unnamed);
     const named = await renderHome(blank);
-    expect(tagsWith(named, 'aria-pressed').map((t) => named.slice(named.indexOf(t) + t.length).split('<')[0])).toEqual(['Monthly', 'Annual']);
+    expect(tagsWith(named, 'aria-pressed').map((t) => named.slice(named.indexOf(t) + t.length).split('<')[0])).toEqual([
+      'Monthly',
+      'Annual'
+    ]);
     // Beside other content, or as the design's root itself, the buttons stay ungrouped.
     const { def: mixed } = billingDef(s);
     place(s, mixed);
@@ -1447,14 +1886,20 @@ describe('copies and conversions', () => {
     const s = fresh();
     const { def } = billingDef(s);
     const inst = place(s, def);
-    expect(() => apply(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: home(s).id }, nodeId: inst.id }])).toThrow(/has UI state its buttons change, which a code copy would not keep/);
+    expect(() => apply(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: home(s).id }, nodeId: inst.id }])).toThrow(
+      /has UI state its buttons change, which a code copy would not keep/
+    );
     const r = applyOperations(s, [{ type: 'component.duplicate', definitionId: def.id, name: 'Billing copy' }]);
     const copy = r.state.components[r.results[0].definitionId as string];
     expect(copy.state).toEqual(def.state);
     expect(copy.state!.billing).not.toBe(r.state.components[def.id].state!.billing);
-    expect((copy.state!.billing as { options: unknown[] }).options).not.toBe((r.state.components[def.id].state!.billing as { options: unknown[] }).options);
+    expect((copy.state!.billing as { options: unknown[] }).options).not.toBe(
+      (r.state.components[def.id].state!.billing as { options: unknown[] }).options
+    );
     expect((copy.tree!.nodes['monthly-btn'] as LinkNode).stateAction).toEqual({ state: 'billing', op: 'set', value: 'monthly' });
-    const changed = apply(r.state, [{ type: 'component.setState', definitionId: copy.id, state: 'open', schema: { type: 'boolean', initial: true } }]);
+    const changed = apply(r.state, [
+      { type: 'component.setState', definitionId: copy.id, state: 'open', schema: { type: 'boolean', initial: true } }
+    ]);
     expect(changed.components[copy.id].state!.open.initial).toBe(true);
     expect(changed.components[def.id].state!.open.initial).toBe(false);
     expect(errors(changed)).toEqual([]);
@@ -1475,7 +1920,10 @@ describe('copies and conversions', () => {
   it('unbinds state a hand edit put where content belongs, leaving the value it starts at', () => {
     const s = fresh();
     const { def } = billingDef(s);
-    s.components[def.id].tree!.nodes.title = { ...s.components[def.id].tree!.nodes.title, text: { $state: 'billing' } } as unknown as GraphNode;
+    s.components[def.id].tree!.nodes.title = {
+      ...s.components[def.id].tree!.nodes.title,
+      text: { $state: 'billing' }
+    } as unknown as GraphNode;
     const r = apply(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'title', field: 'text', binding: null }]);
     expect((node(r, def, 'title') as { text: unknown }).text).toBe('annual');
     expect(errors(r)).toEqual([]);
@@ -1485,13 +1933,28 @@ describe('copies and conversions', () => {
     const s = fresh();
     const { def, price } = billingDef(s);
     (s.components[def.id].state!.billing as { initial: string }).initial = 'weekly';
-    expect(() => apply(s, [{ type: 'node.setStateAction', owner: owner(def), nodeId: 'toggle-btn', action: { state: 'billing', op: 'toggle' } }])).toThrow(/"billing" of "Billing switch" is damaged/);
-    expect(() => apply(s, [{ type: 'component.removeVariant', definitionId: price.id, variant: 'annual', axis: 'period' }])).toThrow(/UI state "billing", which is damaged/);
+    expect(() =>
+      apply(s, [{ type: 'node.setStateAction', owner: owner(def), nodeId: 'toggle-btn', action: { state: 'billing', op: 'toggle' } }])
+    ).toThrow(/"billing" of "Billing switch" is damaged/);
+    expect(() => apply(s, [{ type: 'component.removeVariant', definitionId: price.id, variant: 'annual', axis: 'period' }])).toThrow(
+      /UI state "billing", which is damaged/
+    );
     // Declared again, it is whole, and keeps the label it had: the edits it guards are judged as usual.
-    const repaired = apply(s, [{ type: 'component.setState', definitionId: def.id, state: 'billing', schema: { type: 'enum', options: ['monthly', 'annual'], initial: 'annual' } }]);
+    const repaired = apply(s, [
+      {
+        type: 'component.setState',
+        definitionId: def.id,
+        state: 'billing',
+        schema: { type: 'enum', options: ['monthly', 'annual'], initial: 'annual' }
+      }
+    ]);
     expect(repaired.components[def.id].state!.billing).toMatchObject({ label: 'Billing', initial: 'annual' });
     expect(errors(repaired)).toEqual([]);
-    expect(() => apply(repaired, [{ type: 'node.setStateAction', owner: owner(def), nodeId: 'toggle-btn', action: { state: 'billing', op: 'toggle' } }])).toThrow(/toggles the choice "billing"/);
+    expect(() =>
+      apply(repaired, [
+        { type: 'node.setStateAction', owner: owner(def), nodeId: 'toggle-btn', action: { state: 'billing', op: 'toggle' } }
+      ])
+    ).toThrow(/toggles the choice "billing"/);
   });
 });
 
@@ -1506,7 +1969,9 @@ describe('state and the assistant', () => {
     // A new state is the design's own addition; removing one changes every placement; a button is one node.
     expect(types.map((t) => OP_REACH[t])).toEqual(['definition', 'wider', 'node']);
     // Without Developer mode too: state is design, not code.
-    const offered = JSON.stringify(toolDefinitions({ codeEnabled: false, definitionOps: true }).find((t) => t.name === 'apply_operations')!.parameters);
+    const offered = JSON.stringify(
+      toolDefinitions({ codeEnabled: false, definitionOps: true }).find((t) => t.name === 'apply_operations')!.parameters
+    );
     expect(offered).toContain('component.setPropSchema');
     expect(offered).toContain('node.setBinding');
     for (const t of types) expect(offered).toContain(t);
@@ -1517,7 +1982,9 @@ describe('state and the assistant', () => {
     expect(offered).toContain('"$state"');
     expect(offered).not.toContain('"$entry"');
     // A run that may not change a design is offered none of them.
-    const page = JSON.stringify(toolDefinitions({ codeEnabled: true, definitionOps: false }).find((t) => t.name === 'apply_operations')!.parameters);
+    const page = JSON.stringify(
+      toolDefinitions({ codeEnabled: true, definitionOps: false }).find((t) => t.name === 'apply_operations')!.parameters
+    );
     for (const t of types) expect(page).not.toContain(t);
   });
 
@@ -1538,7 +2005,8 @@ describe('state and the assistant', () => {
         }
       }
     } as unknown as Parameters<typeof executeTool>[2];
-    const send = (operations: unknown[]) => executeTool('apply_operations', JSON.stringify({ expectedRevision: revision, operations }), host, `c${revision}`);
+    const send = (operations: unknown[]) =>
+      executeTool('apply_operations', JSON.stringify({ expectedRevision: revision, operations }), host, `c${revision}`);
     for (const op of [
       { type: 'component.setState', definitionId: def.id, state: 'tab', schema: { type: 'boolean', label: 'Tab' } },
       { type: 'node.setStateAction', owner: owner(def), nodeId: 'toggle-btn', action: { state: 'tab', op: 'toggle' } },
@@ -1574,7 +2042,18 @@ describe('UI state built by the assistant in one call (#377)', () => {
     } as unknown as Parameters<typeof executeTool>[2];
     const args = {
       name: 'Plan switch',
-      state: [{ type: 'enum', name: 'plan', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }], initial: 'annual' }],
+      state: [
+        {
+          type: 'enum',
+          name: 'plan',
+          label: 'Plan',
+          options: [
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'annual', label: 'Annual' }
+          ],
+          initial: 'annual'
+        }
+      ],
       nodes: [
         { kind: 'element', id: 'root', tag: 'section', children: ['tabs', 'monthly', 'annual'] },
         { kind: 'element', id: 'tabs', children: ['monthlyTab', 'annualTab'] },

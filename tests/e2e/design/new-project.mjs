@@ -39,10 +39,15 @@ const RECENTS = [
 ];
 const LONG_NAME = 'Kōwhai Garden Supplies & Landscaping Co-operative';
 const TRUST = { name: 'Harbour Lane Studio', dir: '/Users/alex/Downloads/harbour-lane-studio', reason: 'new' };
-const TRUST_LONG = { name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region', dir: '/Users/alex/Downloads/from-client/2026/final-handover/kowhai-garden-supplies-and-landscaping-co-operative-of-the-greater-wellington-region', reason: 'unpacked' };
+const TRUST_LONG = {
+  name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region',
+  dir: '/Users/alex/Downloads/from-client/2026/final-handover/kowhai-garden-supplies-and-landscaping-co-operative-of-the-greater-wellington-region',
+  reason: 'unpacked'
+};
 // The main process's own messages for these failures (src/main/controller.ts).
 const CREATE_ERROR = '/Users/alex/Websites/harbour-lane-studio already exists and is not empty. Choose another name or folder.';
-const NO_PERMISSION = 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
+const NO_PERMISSION =
+  'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
 
 // The renderer's seam: every channel it reads for this flow answers from a fixture the script controls.
 await app.evaluate(({ ipcMain }) => {
@@ -69,14 +74,25 @@ await app.evaluate(({ ipcMain }) => {
 });
 
 const send = (channel, payload) =>
-  app.evaluate(({ BrowserWindow }, { channel, payload }) => {
-    const p = channel === 'create:progress' ? { ...payload, attempt: globalThis.__capture.attempt } : payload;
-    BrowserWindow.getAllWindows()[0].webContents.send(channel, p);
-  }, { channel, payload });
+  app.evaluate(
+    ({ BrowserWindow }, { channel, payload }) => {
+      const p = channel === 'create:progress' ? { ...payload, attempt: globalThis.__capture.attempt } : payload;
+      BrowserWindow.getAllWindows()[0].webContents.send(channel, p);
+    },
+    { channel, payload }
+  );
 
 /** A fresh renderer over the given fixtures, so no state leaks from the capture before it. */
 async function fresh(fixture = {}, viewport = FULL) {
-  await app.evaluate((_, f) => Object.assign(globalThis.__capture, { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null, dev: false }, f), fixture);
+  await app.evaluate(
+    (_, f) =>
+      Object.assign(
+        globalThis.__capture,
+        { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null, dev: false },
+        f
+      ),
+    fixture
+  );
   await win.setViewportSize(viewport);
   await win.reload();
   await win.waitForSelector('.welcome');
@@ -96,7 +112,12 @@ async function dialogClip(margin = 40) {
   if (!box) throw new Error('no dialog to crop to');
   const x = Math.max(0, Math.floor(box.x - margin));
   const y = Math.max(0, Math.floor(box.y - margin));
-  return { x, y, width: Math.min(vp.width - x, Math.ceil(box.width + margin * 2)), height: Math.min(vp.height - y, Math.ceil(box.height + margin * 2)) };
+  return {
+    x,
+    y,
+    width: Math.min(vp.width - x, Math.ceil(box.width + margin * 2)),
+    height: Math.min(vp.height - y, Math.ceil(box.height + margin * 2))
+  };
 }
 
 /**
@@ -109,11 +130,18 @@ async function shot(state, check, { themes = BOTH, text = null, full = false, re
     await setTheme(theme);
     await pause(120);
     const target = win.locator(check).first();
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
-    if (text && !(await target.innerText()).includes(text)) throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
-    if (ready) await win.locator(ready).first().waitFor({ state: 'detached', timeout: 8000 }).catch(() => {
-      throw new Error(`state "${state}" (${theme}) still shows "${ready}"; refusing to write`);
-    });
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    if (text && !(await target.innerText()).includes(text))
+      throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
+    if (ready)
+      await win
+        .locator(ready)
+        .first()
+        .waitFor({ state: 'detached', timeout: 8000 })
+        .catch(() => {
+          throw new Error(`state "${state}" (${theme}) still shows "${ready}"; refusing to write`);
+        });
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await dialogClip() }) });
     written.push(path);
@@ -130,12 +158,19 @@ const openNew = async (starters = 2) => {
 };
 /** The form's layout, logged with each window size so the previews' height budget can be read off a run. */
 const metrics = (label) =>
-  win.evaluate(() => {
-    const b = document.querySelector('.modal-body');
-    const art = document.querySelector('.new-project-form .starter-art');
-    const m = document.querySelector('.modal');
-    return { over: b.scrollHeight - b.clientHeight, art: Math.round(art.getBoundingClientRect().height), modal: Math.round(m.getBoundingClientRect().height), vh: innerHeight };
-  }).then((m) => console.log('metrics', label, JSON.stringify(m)));
+  win
+    .evaluate(() => {
+      const b = document.querySelector('.modal-body');
+      const art = document.querySelector('.new-project-form .starter-art');
+      const m = document.querySelector('.modal');
+      return {
+        over: b.scrollHeight - b.clientHeight,
+        art: Math.round(art.getBoundingClientRect().height),
+        modal: Math.round(m.getBoundingClientRect().height),
+        vh: innerHeight
+      };
+    })
+    .then((m) => console.log('metrics', label, JSON.stringify(m)));
 const nameIt = (name = 'Harbour Lane Studio') => win.fill('#new-project-name', name);
 // The pointer leaves Create once it is pressed, so a returning form never shows it hovered.
 const create = async () => {
@@ -157,7 +192,11 @@ await shot('new-default', '.starter-grid', { full: true, ready: ART });
 await nameIt();
 await shot('new-filled', '.starter-grid', { ready: ART });
 // Where Create sits with an ordinary name: a name long enough to wrap the folder must not move it.
-const createAt = () => win.getByRole('button', { name: /^Create/ }).boundingBox().then((b) => Math.round(b.y));
+const createAt = () =>
+  win
+    .getByRole('button', { name: /^Create/ })
+    .boundingBox()
+    .then((b) => Math.round(b.y));
 const createY = await createAt();
 
 // Blank site chosen from the keyboard, so the radio's focus shows.
@@ -182,7 +221,12 @@ for (const id of ['foundation']) {
 }
 
 // Shorter windows, where the previews have the least room, down to the window's minimum size.
-for (const [label, width, height] of [['wide', 1440, 900], ['short', 1280, 800], ['shorter', 1280, 730], ['minimum', 1100, 700]]) {
+for (const [label, width, height] of [
+  ['wide', 1440, 900],
+  ['short', 1280, 800],
+  ['shorter', 1280, 730],
+  ['minimum', 1100, 700]
+]) {
   await fresh({ recents: RECENTS }, { width, height });
   await openNew();
   await nameIt();
@@ -228,7 +272,8 @@ await nameIt();
 await create();
 await pause(250);
 await shot('new-error', '.modal [role="alert"]', { text: 'already exists', ready: ART });
-if (await win.getByRole('button', { name: /^Create/ }).isEnabled()) throw new Error('Create is offered again for a folder already found taken');
+if (await win.getByRole('button', { name: /^Create/ }).isEnabled())
+  throw new Error('Create is offered again for a folder already found taken');
 
 // A failure about the chosen location: the form comes back with the reason beside the folder.
 await fresh({ recents: RECENTS, tools: 'download', create: { ok: false, message: NO_PERMISSION } });
@@ -320,7 +365,13 @@ if (process.env.DESIGN_CAPTURE_ONLY !== 'new') {
 
   // ---- Unpacking a project ZIP file ----
   await fresh({ recents: RECENTS });
-  await send('projects:unpacking', { name: 'Harbour Lane Studio', dir: '/Users/alex/Websites', folder: 'harbour-lane-studio', done: 112, total: 486 });
+  await send('projects:unpacking', {
+    name: 'Harbour Lane Studio',
+    dir: '/Users/alex/Websites',
+    folder: 'harbour-lane-studio',
+    done: 112,
+    total: 486
+  });
   await win.waitForSelector('.modal .unpack-body');
   await pause(150);
   await shot('unpacking', '.modal', { text: 'Unpacking' });

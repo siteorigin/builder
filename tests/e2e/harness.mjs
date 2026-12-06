@@ -43,7 +43,10 @@ export function scratch(name) {
 /** Race a promise against a deadline, so a hung app call fails the script instead of stalling it. */
 export function withTimeout(promise, ms, what) {
   let timer;
-  return Promise.race([promise, new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} did not finish within ${ms / 1000}s`)), ms)))]).finally(() => clearTimeout(timer));
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${what} did not finish within ${ms / 1000}s`)), ms)))
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** The environment `launch` gives the app: its own settings folder and Documents folder inside the run's
@@ -51,7 +54,15 @@ export function withTimeout(promise, ms, what) {
  *  and no AI provider keys or development theme folders (#3781), unless `env` says otherwise. The Documents folder is not overridable: no script may write outside its scratch folder. */
 export function launchEnv(WORK, env = {}, base = process.env) {
   const { SITEORIGIN_DEV_PACKS: _devPacks, SITEORIGIN_ALLOW_DEV_PACKS: _allowDevPacks, ...inherited } = base;
-  return { ...inherited, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '', ...env, SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), SITEORIGIN_HOME: join(WORK, 'home') };
+  return {
+    ...inherited,
+    SITEORIGIN_USER_DATA: join(WORK, 'userdata'),
+    OPENAI_API_KEY: '',
+    ANTHROPIC_API_KEY: '',
+    ...env,
+    SITEORIGIN_DOCUMENTS: join(WORK, 'documents'),
+    SITEORIGIN_HOME: join(WORK, 'home')
+  };
 }
 
 /** Launch the built app (out/) with its own settings folder and Documents folder and no AI provider keys unless given. The page
@@ -74,13 +85,28 @@ export async function createProject(win, opts) {
   await win.waitForSelector('.editor');
   const frame = win.frameLocator('.frame-box iframe');
   try {
-    await frame.locator(opts.starter === 'blank' ? 'body *' : 'h1').first().waitFor({ timeout: 90000 });
+    await frame
+      .locator(opts.starter === 'blank' ? 'body *' : 'h1')
+      .first()
+      .waitFor({ timeout: 90000 });
   } catch (error) {
-    console.error('preview startup state', JSON.stringify({
-      src: await win.locator('.frame-box iframe').getAttribute('src').catch(() => null),
-      body: await frame.locator('body').innerText({ timeout: 3000 }).catch(() => null),
-      status: await win.locator('.status-card').allInnerTexts().catch(() => [])
-    }));
+    console.error(
+      'preview startup state',
+      JSON.stringify({
+        src: await win
+          .locator('.frame-box iframe')
+          .getAttribute('src')
+          .catch(() => null),
+        body: await frame
+          .locator('body')
+          .innerText({ timeout: 3000 })
+          .catch(() => null),
+        status: await win
+          .locator('.status-card')
+          .allInnerTexts()
+          .catch(() => [])
+      })
+    );
     throw error;
   }
   // The selection bridge loads after hydration; clicks before it is ready are lost.
@@ -98,12 +124,16 @@ export async function createProject(win, opts) {
  * pictures land, and makes their copies after (#979).
  */
 export async function copiesMade(win, ids, timeout = 120000) {
-  return eventually(async () => {
-    const snap = await win.evaluate(() => window.builder.project.snapshot());
-    const waiting = ids.filter((id) => snap.state.assets.assets[id]?.copiesPending);
-    assert.deepEqual(waiting, [], 'the imported pictures have their copies');
-    return snap;
-  }, timeout, 200);
+  return eventually(
+    async () => {
+      const snap = await win.evaluate(() => window.builder.project.snapshot());
+      const waiting = ids.filter((id) => snap.state.assets.assets[id]?.copiesPending);
+      assert.deepEqual(waiting, [], 'the imported pictures have their copies');
+      return snap;
+    },
+    timeout,
+    200
+  );
 }
 
 export async function eventually(check, timeout = 10000, interval = 150) {
@@ -125,7 +155,15 @@ export async function eventually(check, timeout = 10000, interval = 150) {
 export function processCommands() {
   const [cmd, args] =
     process.platform === 'win32'
-      ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }']]
+      ? [
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }'
+          ]
+        ]
       : ['ps', ['-A', '-o', 'pid=,command=']];
   return new Promise((resolve, reject) =>
     execFile(cmd, args, { maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (e, out) => {
@@ -141,7 +179,8 @@ export function processCommands() {
 }
 
 /** Each process whose command line names `dir`, as `pid command`. */
-export const processesNaming = async (dir) => [...(await processCommands())].filter(([, c]) => c.includes(dir)).map(([pid, c]) => `${pid} ${c}`);
+export const processesNaming = async (dir) =>
+  [...(await processCommands())].filter(([, c]) => c.includes(dir)).map(([pid, c]) => `${pid} ${c}`);
 
 /** Aim within the scaled preview. Playwright's locator actions omit the canvas scale across the process boundary. */
 export async function previewPoint(win, locator, position = null) {
@@ -174,7 +213,11 @@ export async function choosePublishDestination(dialog, name) {
   const select = await openPublishDestinations(dialog);
   if ((await select.getAttribute('aria-expanded')) !== 'true') await select.click();
   // The list is in the body, over the dialog (#3774).
-  await dialog.page().getByTestId('publish-destination-list').getByRole('option', { name: new RegExp(`^${RegExp.escape(name)}(?: |$)`) }).click();
+  await dialog
+    .page()
+    .getByTestId('publish-destination-list')
+    .getByRole('option', { name: new RegExp(`^${RegExp.escape(name)}(?: |$)`) })
+    .click();
 }
 
 /** Reveal the host's existing sites. */
@@ -205,7 +248,8 @@ const stableHash = (text) => {
 };
 
 /** The asset ID a theme's sample picture gets in a project, as src/engine/theme-content.ts's sampleAssetId. */
-export const sampleAsset = (mediaId, packId = 'foundation') => `a_${stableHash(`${packId}\u0000${mediaId}`)}${stableHash(`${mediaId}\u0000${packId}`)}`;
+export const sampleAsset = (mediaId, packId = 'foundation') =>
+  `a_${stableHash(`${packId}\u0000${mediaId}`)}${stableHash(`${mediaId}\u0000${packId}`)}`;
 
 export const step = (m) => console.log(`\n== ${m}`);
 
@@ -246,9 +290,11 @@ export async function assertTabsResolve(win, where, within = '.modal') {
         continue;
       }
       const panel = panels[0];
-      if (panel.getAttribute('role') !== 'tabpanel' || panel.getAttribute('aria-labelledby') !== tab.id) out.push(`${tab.id}: "${id}" is not its tabpanel`);
+      if (panel.getAttribute('role') !== 'tabpanel' || panel.getAttribute('aria-labelledby') !== tab.id)
+        out.push(`${tab.id}: "${id}" is not its tabpanel`);
       const selected = tab.getAttribute('aria-selected') === 'true';
-      if ((getComputedStyle(panel).display !== 'none') !== selected) out.push(`${tab.id}: its panel is ${selected ? 'hidden' : 'shown'} while the tab is ${selected ? '' : 'not '}selected`);
+      if ((getComputedStyle(panel).display !== 'none') !== selected)
+        out.push(`${tab.id}: its panel is ${selected ? 'hidden' : 'shown'} while the tab is ${selected ? '' : 'not '}selected`);
     }
     return out;
   }, within);

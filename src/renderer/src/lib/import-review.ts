@@ -61,7 +61,12 @@ const needsReview = (r: ImportReviewRow) => r.action === 'convert' || r.action =
  * changed meanwhile). `wanted` says whether whoever asked still wants the files once they have been read: when it
  * no longer does (the author moved on), no review is shown and nothing is to be imported.
  */
-export async function reviewImport(paths: string[] | undefined, only?: AssetRecord['kind'], wanted?: () => boolean, single = false): Promise<ReviewedImport | null> {
+export async function reviewImport(
+  paths: string[] | undefined,
+  only?: AssetRecord['kind'],
+  wanted?: () => boolean,
+  single = false
+): Promise<ReviewedImport | null> {
   const opening = getState().snapshot?.workspaceKey;
   if (!opening || getState().leaving) return null;
   const request = ++requests;
@@ -82,7 +87,9 @@ export async function reviewImport(paths: string[] | undefined, only?: AssetReco
   if (!webCopies || !current()) return null;
   // A file the review showed can't be added is left out: the review already said why.
   const refused = new Set(reviewed ? rows.filter((r) => r.action === 'refuse').map((r) => r.path) : []);
-  const files = rows.filter((r) => (r.action === 'convert' || r.action === 'offer') && r.fingerprint).map((r) => ({ path: r.path, fingerprint: r.fingerprint!, webCopy: r.action === 'convert' || !!r.copyOnly || webCopies.has(r.path) }));
+  const files = rows
+    .filter((r) => (r.action === 'convert' || r.action === 'offer') && r.fingerprint)
+    .map((r) => ({ path: r.path, fingerprint: r.fingerprint!, webCopy: r.action === 'convert' || !!r.copyOnly || webCopies.has(r.path) }));
   return { paths: review.paths.filter((p) => !refused.has(p)), chosen: review.paths.length, choices: { opening, files }, reviewed };
 }
 

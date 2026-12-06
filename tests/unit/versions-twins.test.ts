@@ -6,7 +6,11 @@ const v = (id: string, name: string, time: string): SavedVersionInfo => ({ id, n
 
 describe('twinsOf (#1457)', () => {
   it('tells versions of one name and minute apart by second and place, newest-first list', () => {
-    const list = [v('b', 'Approved draft', '2026-11-28T10:00:40Z'), v('a', 'Approved draft', '2026-11-28T10:00:05Z'), v('c', 'Other', '2026-11-28T10:00:10Z')];
+    const list = [
+      v('b', 'Approved draft', '2026-11-28T10:00:40Z'),
+      v('a', 'Approved draft', '2026-11-28T10:00:05Z'),
+      v('c', 'Other', '2026-11-28T10:00:10Z')
+    ];
     const t = twinsOf(list, 'en-US');
     expect(t.get('a')?.place).toBe('1 of 2 with this name, oldest first');
     expect(t.get('b')?.place).toBe('2 of 2 with this name, oldest first');

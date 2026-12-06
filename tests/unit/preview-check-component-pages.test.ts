@@ -26,9 +26,26 @@ function site() {
   return { s: made.state, definitionId };
 }
 /** Places the design on these pages too. */
-const place = (s: ProjectState, definitionId: string, ...titles: string[]) => apply(s, ...titles.map((t): EditOperation => ({ type: 'node.insert', owner: { kind: 'page', id: byTitle(s, t) }, parentId: null, index: 0, definitionId }))).state;
+const place = (s: ProjectState, definitionId: string, ...titles: string[]) =>
+  apply(
+    s,
+    ...titles.map((t): EditOperation => ({
+      type: 'node.insert',
+      owner: { kind: 'page', id: byTitle(s, t) },
+      parentId: null,
+      index: 0,
+      definitionId
+    }))
+  ).state;
 /** A style change to the root of the design. */
-const restyle = (s: ProjectState, definitionId: string): EditOperation => ({ type: 'node.setStyle', owner: { kind: 'component', id: definitionId }, nodeId: s.components[definitionId].tree!.rootIds[0], scope: 'base', property: 'paddingBlock', value: '2rem' });
+const restyle = (s: ProjectState, definitionId: string): EditOperation => ({
+  type: 'node.setStyle',
+  owner: { kind: 'component', id: definitionId },
+  nodeId: s.components[definitionId].tree!.rootIds[0],
+  scope: 'base',
+  property: 'paddingBlock',
+  value: '2rem'
+});
 
 /** The pages a run's final check measures, and the card rows it says it could not check, after one batch. */
 function planned(s: ProjectState, ops: EditOperation[], request = 'Give the promo more room') {
@@ -36,7 +53,10 @@ function planned(s: ProjectState, ops: EditOperation[], request = 'Give the prom
   const after = apply(s, ...ops).state;
   check.landed(ops, s, after);
   const plan = check.plan(after);
-  return { pages: [...new Set(plan.targets.map((t) => after.pages[t.pageId]?.title ?? t.pageId))], unchecked: plan.unchecked.map((r) => r.text) };
+  return {
+    pages: [...new Set(plan.targets.map((t) => after.pages[t.pageId]?.title ?? t.pageId))],
+    unchecked: plan.unchecked.map((r) => r.text)
+  };
 }
 
 describe('a changed component in the preview check', () => {
@@ -64,7 +84,11 @@ describe('a changed component in the preview check', () => {
   it('checks the pages that show a design through code that imports it', () => {
     const { s: one, definitionId } = site();
     const file = defFile(one.components[definitionId]).split('/').pop();
-    const made = apply(one, { type: 'component.createCode', name: 'Wrapper', source: `<script>\n  import Promo from '../generated/${file}';\n</script>\n\n<Promo />\n` });
+    const made = apply(one, {
+      type: 'component.createCode',
+      name: 'Wrapper',
+      source: `<script>\n  import Promo from '../generated/${file}';\n</script>\n\n<Promo />\n`
+    });
     const s = place(made.state, made.results[0].definitionId as string, 'Gamma');
     expect(planned(s, [restyle(s, definitionId)])).toEqual({ pages: ['Beta', 'Gamma'], unchecked: [] });
   });
@@ -74,7 +98,9 @@ describe('a changed component in the preview check', () => {
     const made = apply(one, { type: 'component.createCode', name: 'Banner', source: '<p>Hi</p>\n' });
     const definitionId = made.results[0].definitionId as string;
     const s = place(made.state, definitionId, 'Beta');
-    expect(planned(s, [{ type: 'component.updateSource', definitionId, source: '<p>Hello</p>\n' } as EditOperation]).unchecked).toEqual([OTHERS]);
+    expect(planned(s, [{ type: 'component.updateSource', definitionId, source: '<p>Hello</p>\n' } as EditOperation]).unchecked).toEqual([
+      OTHERS
+    ]);
   });
 
   it('says the rest were not checked when a design shows on more pages than are sampled', () => {
@@ -89,9 +115,22 @@ describe('a changed component in the preview check', () => {
     const { s: one, definitionId } = site();
     let s = apply(one, { type: 'collection.create', collectionId: 'posts' }).state;
     s = apply(s, { type: 'node.insert', owner: { kind: 'template', id: 'posts' }, parentId: null, index: 0, definitionId }).state;
-    const draft = apply(s, { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Coming soon', publishedAt: '2026-01-02' } as EditOperation).state;
+    const draft = apply(s, {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_draft',
+      title: 'Coming soon',
+      publishedAt: '2026-01-02'
+    } as EditOperation).state;
     expect(planned(draft, [restyle(draft, definitionId)])).toEqual({ pages: ['Beta'], unchecked: [] });
-    const published = apply(draft, { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Opening day', publishedAt: '2026-01-01', draft: false } as EditOperation).state;
+    const published = apply(draft, {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_open',
+      title: 'Opening day',
+      publishedAt: '2026-01-01',
+      draft: false
+    } as EditOperation).state;
     expect(planned(published, [restyle(published, definitionId)])).toEqual({ pages: ['Beta'], unchecked: [OTHERS] });
   });
 
@@ -103,7 +142,9 @@ describe('a changed component in the preview check', () => {
 
   it('says the other pages were not checked when the change also reaches what every page shows', () => {
     const { s, definitionId } = site();
-    expect(planned(s, [restyle(s, definitionId), { type: 'token.set', tokenId: 'color.brand', value: '#000080' }]).unchecked).toEqual([OTHERS]);
+    expect(planned(s, [restyle(s, definitionId), { type: 'token.set', tokenId: 'color.brand', value: '#000080' }]).unchecked).toEqual([
+      OTHERS
+    ]);
     expect(planned(s, [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }]).unchecked).toEqual([OTHERS]);
   });
 });

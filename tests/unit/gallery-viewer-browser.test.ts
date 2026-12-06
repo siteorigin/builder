@@ -21,7 +21,8 @@ const FIRST = `First photo. ${'The morning light falls across the oak bench and 
 const SECOND = `Second photo. ${'A long hallway runs past the reading nook towards the garden door, lined with framed prints. '.repeat(7)}`;
 
 /** Every photo: 800 × 600, as the gallery's images are. */
-const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#8a9"/></svg>';
+const PHOTO =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#8a9"/></svg>';
 
 /** Two photos of one gallery, each opening full size, with the captions above. */
 const HARNESS = [
@@ -137,7 +138,9 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
     })()`) as Promise<{ start: string; top: number; room: number }>;
   /** Reads the open caption to its end. */
   const readToEnd = async (page: Page) => {
-    await page.evaluate(`(() => { const c = document.querySelector('dialog.so-viewer[open] .so-viewer__caption'); c.scrollTop = c.scrollHeight; })()`);
+    await page.evaluate(
+      `(() => { const c = document.querySelector('dialog.so-viewer[open] .so-viewer__caption'); c.scrollTop = c.scrollHeight; })()`
+    );
     expect((await captionOf(page)).top).toBeGreaterThan(0);
   };
 
@@ -181,7 +184,8 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
     try {
       await page.locator('a.so-action--image').first().click();
       await page.waitForSelector('dialog.so-viewer[open]');
-      const tab = () => page.evaluate(`document.querySelector('dialog.so-viewer[open] .so-viewer__caption')?.getAttribute('tabindex') ?? null`);
+      const tab = () =>
+        page.evaluate(`document.querySelector('dialog.so-viewer[open] .so-viewer__caption')?.getAttribute('tabindex') ?? null`);
       await expect.poll(tab).toBe('0');
       // Close has focus on opening; the caption is the next stop, and the keys scroll it.
       await page.keyboard.press('Tab');
@@ -202,7 +206,9 @@ describe.skipIf(!browserInstalled)('the full-image viewer moving through a galle
     try {
       await page.locator('a.so-action--image').first().click();
       await page.waitForSelector('dialog.so-viewer[open]');
-      await page.evaluate(`(() => { const c = document.querySelector('dialog.so-viewer[open] .so-viewer__caption'); c.tabIndex = -1; c.focus(); })()`);
+      await page.evaluate(
+        `(() => { const c = document.querySelector('dialog.so-viewer[open] .so-viewer__caption'); c.tabIndex = -1; c.focus(); })()`
+      );
       await page.keyboard.press('End');
       // End scrolls smoothly: the caption is read once it reaches its end.
       await expect

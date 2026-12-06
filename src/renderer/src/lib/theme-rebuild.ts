@@ -25,7 +25,10 @@ export const REBUILD_CHANGE_MAX = 600;
  * what isn't a theme's code component (a design is duplicated instead), nor where the AI isn't offered, nor to a guest
  * who doesn't change the site's design.
  */
-export function rebuildOffer(s: Pick<State, 'remote' | 'snapshot' | 'settings'>, def: ComponentDefinition): { problem: string | null } | null {
+export function rebuildOffer(
+  s: Pick<State, 'remote' | 'snapshot' | 'settings'>,
+  def: ComponentDefinition
+): { problem: string | null } | null {
   const st = s.snapshot?.state;
   if (!st || !rebuildApplies(def) || !aiChatOffered(s) || !structureOffered(s)) return null;
   const refused = rebuildRefusal(def);
@@ -39,7 +42,10 @@ export function rebuildOffer(s: Pick<State, 'remote' | 'snapshot' | 'settings'>,
  * rebuildOffer as a store selector can hold it: null when Make it my own isn't shown, '' when it can be used, else why
  * it can't.
  */
-export function rebuildSaid(s: Pick<State, 'remote' | 'snapshot' | 'settings'>, def: ComponentDefinition | null | undefined): string | null {
+export function rebuildSaid(
+  s: Pick<State, 'remote' | 'snapshot' | 'settings'>,
+  def: ComponentDefinition | null | undefined
+): string | null {
   const offer = def ? rebuildOffer(s, def) : null;
   return offer ? (offer.problem ?? '') : null;
 }
@@ -61,9 +67,23 @@ export function rebuildChangeOf(text: string, name: string): string {
  * it rebuilds, by its ID and the name it has now, with the placement it was asked from (`placement`, the Inspector's),
  * which the request's card switches first (#3479).
  */
-export function rebuildRequestContext(state: ProjectState, def: Pick<ComponentDefinition, 'id' | 'name'>, view: { pageId: string | null; viewport: number }, placement?: PlacementRef): ChatContext {
+export function rebuildRequestContext(
+  state: ProjectState,
+  def: Pick<ComponentDefinition, 'id' | 'name'>,
+  view: { pageId: string | null; viewport: number },
+  placement?: PlacementRef
+): ChatContext {
   const pageId = view.pageId && Object.hasOwn(state.pages, view.pageId) ? view.pageId : state.site.homePageId;
-  return { pageId, pageTitle: state.pages[pageId]?.title ?? '', selection: null, selectionLabel: null, viewport: view.viewport, mode: 'edit', task: 'rebuild', rebuild: { definitionId: def.id, name: def.name, ...(placement ? { placement } : {}) } };
+  return {
+    pageId,
+    pageTitle: state.pages[pageId]?.title ?? '',
+    selection: null,
+    selectionLabel: null,
+    viewport: view.viewport,
+    mode: 'edit',
+    task: 'rebuild',
+    rebuild: { definitionId: def.id, name: def.name, ...(placement ? { placement } : {}) }
+  };
 }
 
 /**
@@ -71,7 +91,15 @@ export function rebuildRequestContext(state: ProjectState, def: Pick<ComponentDe
  * from its request with the change it asked for.
  */
 export function openRebuild(def: Pick<ComponentDefinition, 'id'>, change = '', placement?: PlacementRef): void {
-  setState({ modal: { kind: 'rebuild-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey, ...(change ? { change } : {}), ...(placement ? { placement } : {}) } });
+  setState({
+    modal: {
+      kind: 'rebuild-component',
+      definitionId: def.id,
+      workspaceKey: getState().snapshot?.workspaceKey,
+      ...(change ? { change } : {}),
+      ...(placement ? { placement } : {})
+    }
+  });
 }
 
 /**
@@ -91,7 +119,10 @@ export function comparable(state: ProjectState, from: string, definitionId: stri
 export function openComparison(from: string, definitionId: string, start?: PlacementRef): boolean {
   const snap = getState().snapshot;
   if (!snap || !comparable(snap.state, from, definitionId)) return false;
-  setState({ leftTab: 'components', componentPreview: { opening: snap.workspaceKey, id: from, compare: definitionId, ...(start ? { start } : {}) } });
+  setState({
+    leftTab: 'components',
+    componentPreview: { opening: snap.workspaceKey, id: from, compare: definitionId, ...(start ? { start } : {}) }
+  });
   return true;
 }
 
@@ -101,7 +132,12 @@ export function sendRebuild(def: Pick<ComponentDefinition, 'id' | 'name'>, chang
   if (!s.snapshot) return false;
   setState({
     modal: null,
-    chatRequest: { id: newId('req'), text: rebuildRequest(def.name, change), context: rebuildRequestContext(s.snapshot.state, def, { pageId: s.pageId, viewport: s.viewport }, placement), workspaceKey: s.snapshot.workspaceKey },
+    chatRequest: {
+      id: newId('req'),
+      text: rebuildRequest(def.name, change),
+      context: rebuildRequestContext(s.snapshot.state, def, { pageId: s.pageId, viewport: s.viewport }, placement),
+      workspaceKey: s.snapshot.workspaceKey
+    },
     aiOpen: true
   });
   return true;

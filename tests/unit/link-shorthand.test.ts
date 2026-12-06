@@ -39,11 +39,19 @@ describe('page links written as text', () => {
     const s = fresh();
     const about = aboutOf(s);
     const team = { type: 'page', target: about.id, anchor: 'team' };
-    for (const o of [{ type: 'page', target: `${about.id}#team` }, { type: 'page', target: '/about/#team' }, { type: 'url', target: '/about/#team' }]) {
+    for (const o of [
+      { type: 'page', target: `${about.id}#team` },
+      { type: 'page', target: '/about/#team' },
+      { type: 'url', target: '/about/#team' }
+    ]) {
       expect(normalizeLink(o, s, 'Link'), JSON.stringify(o)).toEqual(team);
     }
     expect(normalizeLink({ type: 'page', target: '/about/' }, s, 'Link')).toEqual({ type: 'page', target: about.id });
-    expect(normalizeLink({ type: 'url', target: '/#classes' }, s, 'Link')).toEqual({ type: 'page', target: s.site.homePageId, anchor: 'classes' });
+    expect(normalizeLink({ type: 'url', target: '/#classes' }, s, 'Link')).toEqual({
+      type: 'page',
+      target: s.site.homePageId,
+      anchor: 'classes'
+    });
     expect(normalizeLink({ type: 'url', target: '#classes' }, s, 'Link')).toEqual({ type: 'anchor', target: 'classes' });
     expect(normalizeLink({ type: 'page', target: '/about/#team', newTab: true }, s, 'Link')).toEqual({ ...team, newTab: true });
     expect(() => normalizeLink({ type: 'page', target: `${about.id}#9x` }, s, 'Link')).toThrow('is not a valid anchor');
@@ -56,11 +64,18 @@ describe('page links written as text', () => {
   it('refuses an anchor that is empty or not a valid id, and a page that does not exist', () => {
     const s = fresh();
     expect(aboutOf(s).route).toBe('/about/');
-    for (const [v, anchor] of [['/about/#', ''], ['/about/##team', '#team'], ['/about/#9team', '9team'], ['/about/#te am', 'te am']]) {
+    for (const [v, anchor] of [
+      ['/about/#', ''],
+      ['/about/##team', '#team'],
+      ['/about/#9team', '9team'],
+      ['/about/#te am', 'te am']
+    ]) {
       expect(() => normalizeLink(v, s, 'Link'), v).toThrow(`Link: "${anchor}" is not a valid anchor.`);
       expect(linkFromTarget(v, s.pages), v).toBeNull();
     }
-    expect(() => normalizeLink('/missing/#team', s, 'Link')).toThrow('Link: "/missing/#team" is not a page ID, route (with an optional #anchor)');
+    expect(() => normalizeLink('/missing/#team', s, 'Link')).toThrow(
+      'Link: "/missing/#team" is not a page ID, route (with an optional #anchor)'
+    );
     expect(linkFromTarget('/missing/#team', s.pages)).toBeNull();
   });
 
@@ -68,7 +83,9 @@ describe('page links written as text', () => {
     const s = fresh();
     const about = aboutOf(s);
     const header = headerOf(s);
-    const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: '/about/#team' }]);
+    const r = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: '/about/#team' }
+    ]);
     expect(headerOf(r.state).props.ctaLink).toEqual({ type: 'page', target: about.id, anchor: 'team' });
   });
 });
@@ -91,12 +108,15 @@ describe('telephone links', () => {
     expect(resolveLink({ type: 'tel', target: '---' }, { state: s })).toBeNull();
     expect(resolveLink({ type: 'tel', target: '(1)-2' }, { state: s })).toBeNull();
     // A country code and its trunk zero alone dial nothing either (#905).
-    for (const target of ['+27 (0)', '+358 (0)', '+358 (0) ']) expect(resolveLink({ type: 'tel', target }, { state: s }), target).toBeNull();
+    for (const target of ['+27 (0)', '+358 (0)', '+358 (0) '])
+      expect(resolveLink({ type: 'tel', target }, { state: s }), target).toBeNull();
     const at = { owner: { kind: 'shell' as const, id: 'header' }, nodeId: header.id, prop: 'links', itemId: 'i_call' };
     const r = applyOperations(s, [{ type: 'instance.setProp', ...at, field: 'label', value: 'Call us' }]);
     expect(headerOf(r.state).props.links).toMatchObject([{ id: 'i_call', label: 'Call us', link: { type: 'tel', target: '---' } }]);
     // A number typed now must dial.
-    expect(() => applyOperations(r.state, [{ type: 'instance.setProp', ...at, field: 'link', value: { type: 'tel', target: '( )' } }])).toThrow(/is not a valid telephone number/);
+    expect(() =>
+      applyOperations(r.state, [{ type: 'instance.setProp', ...at, field: 'link', value: { type: 'tel', target: '( )' } }])
+    ).toThrow(/is not a valid telephone number/);
   });
 
   it('keeps numbers that dial', () => {

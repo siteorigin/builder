@@ -79,7 +79,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -89,7 +93,12 @@ async function bundle(): Promise<string> {
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('Visitor browsing did not bundle');
@@ -97,7 +106,9 @@ async function bundle(): Promise<string> {
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
-const blog: ProjectState = applyOperations(createStarterState('business', 'Harbour Lane Studio', false), [{ type: 'collection.create', collectionId: 'posts' } as EditOperation]).state;
+const blog: ProjectState = applyOperations(createStarterState('business', 'Harbour Lane Studio', false), [
+  { type: 'collection.create', collectionId: 'posts' } as EditOperation
+]).state;
 
 interface Call {
   operations: EditOperation[];
@@ -114,164 +125,176 @@ const browses = async (page: Page) =>
     return browse;
   });
 const saved = (page: Page) => page.evaluate('window.store.getState().snapshot.state.collections.posts.settings.browse ?? null');
-const errors = (page: Page) => page.evaluate<string[]>("window.store.getState().toasts.filter((t) => t.kind === 'error').map((t) => t.text)");
+const errors = (page: Page) =>
+  page.evaluate<string[]>("window.store.getState().toasts.filter((t) => t.kind === 'error').map((t) => t.text)");
 
-describe.skipIf(!existsSync(chromium.executablePath()))('Visitor browsing while a change is being saved (#3057)', { timeout: 60_000 }, () => {
-  let browser: Browser;
-  let script: string;
+describe.skipIf(!existsSync(chromium.executablePath()))(
+  'Visitor browsing while a change is being saved (#3057)',
+  { timeout: 60_000 },
+  () => {
+    let browser: Browser;
+    let script: string;
 
-  beforeAll(async () => {
-    [script] = await Promise.all([bundle(), chromium.launch({ headless: true }).then((b) => (browser = b))]);
-  }, 180_000);
-  afterAll(async () => {
-    await browser?.close();
-  }, 60_000);
+    beforeAll(async () => {
+      [script] = await Promise.all([bundle(), chromium.launch({ headless: true }).then((b) => (browser = b))]);
+    }, 180_000);
+    afterAll(async () => {
+      await browser?.close();
+    }, 60_000);
 
-  async function withPanel(run: (page: Page) => Promise<void>) {
-    const context = await browser.newContext({ viewport: { width: 900, height: 800 } });
-    const page = await context.newPage();
-    const pageErrors: string[] = [];
-    page.on('pageerror', (e) => pageErrors.push(e.message));
-    await page.route(`${SITE}/**`, (route) =>
-      new URL(route.request().url()).pathname === '/app.js'
-        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(blog)};</script><script src="/app.js"></script>` })
-    );
-    try {
-      await page.goto(`${SITE}/`);
-      await page.getByRole('group', { name: 'Visitor browsing', exact: true }).waitFor();
-      await run(page);
-      expect(pageErrors).toEqual([]);
-    } finally {
-      await context.close();
+    async function withPanel(run: (page: Page) => Promise<void>) {
+      const context = await browser.newContext({ viewport: { width: 900, height: 800 } });
+      const page = await context.newPage();
+      const pageErrors: string[] = [];
+      page.on('pageerror', (e) => pageErrors.push(e.message));
+      await page.route(`${SITE}/**`, (route) =>
+        new URL(route.request().url()).pathname === '/app.js'
+          ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+          : route.fulfill({
+              contentType: 'text/html; charset=utf-8',
+              body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(blog)};</script><script src="/app.js"></script>`
+            })
+      );
+      try {
+        await page.goto(`${SITE}/`);
+        await page.getByRole('group', { name: 'Visitor browsing', exact: true }).waitFor();
+        await run(page);
+        expect(pageErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
+
+    const panel = (page: Page, legend = 'Visitor browsing') => page.getByRole('group', { name: legend, exact: true });
+    const search = (page: Page, legend?: string) => panel(page, legend).getByRole('switch', { name: 'Search' });
+    const filter = (page: Page) =>
+      panel(page)
+        .getByRole('group', { name: 'Filters' })
+        .getByRole('checkbox', { name: /Categories/ });
+    const sort = (page: Page, name: string, legend?: string) =>
+      panel(page, legend).getByRole('group', { name: 'Sorting' }).getByRole('checkbox', { name });
+
+    it('saves every click made while the first is on its way, after it and together', () =>
+      withPanel(async (page) => {
+        const filterKey = 'terms.categories';
+        await page.evaluate('window.hold = true');
+        await filter(page).check();
+        await sort(page, 'Title').check();
+        await sort(page, 'Publication date').check();
+        await search(page).click();
+        // Each shows at once, and only the first has been sent.
+        expect(await filter(page).isChecked()).toBe(true);
+        expect(await sort(page, 'Title').isChecked()).toBe(true);
+        expect(await sort(page, 'Publication date').isChecked()).toBe(true);
+        expect(await search(page).getAttribute('aria-checked')).toBe('true');
+        expect(await browses(page)).toEqual([{ filters: [filterKey] }]);
+
+        await page.evaluate('window.hold = false; window.release()');
+        // The rest go together, held to the revision the first made.
+        const all = { search: true, filters: [filterKey], sort: ['title', 'publishedAt'] };
+        await expect.poll(() => browses(page)).toEqual([{ filters: [filterKey] }, all]);
+        const [first, second] = await calls(page);
+        expect(first.expectedRevision).toBeUndefined();
+        expect(second.expectedRevision).toBe(2);
+        expect(second.label).toBe('Change visitor browsing for Posts');
+        await expect.poll(() => saved(page)).toEqual(all);
+        expect(await sort(page, 'Title').isChecked()).toBe(true);
+        expect(await search(page).getAttribute('aria-checked')).toBe('true');
+        expect(await errors(page)).toEqual([]);
+
+        // A single click after the burst is its own change, named for itself.
+        await sort(page, 'Title').uncheck();
+        await expect.poll(async () => (await calls(page)).length).toBe(3);
+        expect((await calls(page))[2].label).toBe('Stop letting visitors sort Posts by Title');
+        await expect.poll(() => saved(page)).toEqual({ search: true, filters: [filterKey], sort: ['publishedAt'] });
+      }));
+
+    it('drops the clicks made on top of a refused change, and says so', () =>
+      withPanel(async (page) => {
+        await page.evaluate('window.hold = true');
+        await sort(page, 'Title').check();
+        await sort(page, 'Publication date').check();
+        expect(await sort(page, 'Publication date').isChecked()).toBe(true);
+        await page.evaluate("window.hold = false; window.release({ code: 'INVALID_ARGUMENT', message: 'Not today.', recoverable: true })");
+        await expect.poll(() => sort(page, 'Title').isChecked()).toBe(false);
+        expect(await sort(page, 'Publication date').isChecked()).toBe(false);
+        expect(await calls(page)).toHaveLength(1);
+        expect(await saved(page)).toBeNull();
+        const said = await errors(page);
+        expect(said).toContain('Not today.');
+        expect(said.some((t) => t.includes('were not saved'))).toBe(true);
+      }));
+
+    it('never overwrites a change made elsewhere while clicks wait', () =>
+      withPanel(async (page) => {
+        await page.evaluate('window.hold = true');
+        await sort(page, 'Title').check();
+        await sort(page, 'Publication date').check();
+        // The first lands, and someone else turns Search on before the editor acts on it.
+        await page.evaluate("window.hold = false; window.release(); window.show('posts', { search: true, sort: ['title'] })");
+        await expect.poll(() => search(page).getAttribute('aria-checked')).toBe('true');
+        await expect.poll(() => sort(page, 'Publication date').isChecked()).toBe(false);
+        expect(await calls(page)).toHaveLength(1);
+        expect(await saved(page)).toEqual({ search: true, sort: ['title'] });
+        expect((await errors(page)).some((t) => t.includes('changed meanwhile'))).toBe(true);
+      }));
+
+    it('adds a click in another panel of the same collection to the change on its way, never a rival one', () =>
+      withPanel(async (page) => {
+        await page.evaluate('window.hold = true');
+        await sort(page, 'Title').check();
+        // The list's panel shows the choice on its way, and its own click waits behind it.
+        await expect.poll(() => sort(page, 'Title', 'List browsing').isChecked()).toBe(true);
+        await search(page, 'List browsing').click();
+        await expect.poll(() => search(page).getAttribute('aria-checked')).toBe('true');
+        expect(await calls(page)).toHaveLength(1);
+        await page.evaluate('window.hold = false; window.release()');
+        await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { search: true, sort: ['title'] }]);
+        expect((await calls(page))[1].label).toBe('Let visitors search the Posts index');
+        expect((await calls(page))[1].expectedRevision).toBe(2);
+        await expect.poll(() => saved(page)).toEqual({ search: true, sort: ['title'] });
+      }));
+
+    it('sends the next change only once the project shows the one before it', () =>
+      withPanel(async (page) => {
+        await page.evaluate('window.hold = true; window.lag = true');
+        await sort(page, 'Title').check();
+        await sort(page, 'Publication date').check();
+        // Answered, but not yet shown: the second waits, and stays shown.
+        await page.evaluate('window.hold = false; window.release()');
+        await page.waitForTimeout(300);
+        expect(await calls(page)).toHaveLength(1);
+        expect(await sort(page, 'Publication date').isChecked()).toBe(true);
+        await page.evaluate('window.lag = false; window.deliver()');
+        await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { sort: ['title', 'publishedAt'] }]);
+        expect((await calls(page))[1].expectedRevision).toBe(2);
+        await expect.poll(() => saved(page)).toEqual({ sort: ['title', 'publishedAt'] });
+      }));
+
+    it('says so when the project never shows a save, and never undoes it with a click made before it shows', () =>
+      withPanel(async (page) => {
+        await page.evaluate('window.lag = true');
+        await sort(page, 'Title').check();
+        await sort(page, 'Publication date').check();
+        // The wait for the project to show the first runs out: the second is not sent, and the author is told.
+        await expect.poll(() => errors(page), { timeout: 6000 }).toEqual([expect.stringContaining('did not show the change before them')]);
+        expect(await calls(page)).toHaveLength(1);
+        expect(await page.evaluate('window.store.getState().pendingSave')).toBe(0);
+        // A click on the panel as it still shows the project waits for the save main answered to show, and is not made on
+        // top of a setting it never saw.
+        await search(page).click();
+        await page.waitForTimeout(300);
+        expect(await calls(page)).toHaveLength(1);
+        await page.evaluate('window.lag = false; window.deliver()');
+        await expect.poll(() => errors(page)).toContainEqual(expect.stringContaining('changed meanwhile'));
+        expect(await calls(page)).toHaveLength(1);
+        expect(await saved(page)).toEqual({ sort: ['title'] });
+        await expect.poll(() => search(page).getAttribute('aria-checked')).toBe('false');
+        // Shown now, so the next click is made on it, held to the revision it saw.
+        await search(page).click();
+        await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { search: true, sort: ['title'] }]);
+        expect((await calls(page))[1].expectedRevision).toBeUndefined();
+        await expect.poll(() => saved(page)).toEqual({ search: true, sort: ['title'] });
+      }));
   }
-
-  const panel = (page: Page, legend = 'Visitor browsing') => page.getByRole('group', { name: legend, exact: true });
-  const search = (page: Page, legend?: string) => panel(page, legend).getByRole('switch', { name: 'Search' });
-  const filter = (page: Page) => panel(page).getByRole('group', { name: 'Filters' }).getByRole('checkbox', { name: /Categories/ });
-  const sort = (page: Page, name: string, legend?: string) => panel(page, legend).getByRole('group', { name: 'Sorting' }).getByRole('checkbox', { name });
-
-  it('saves every click made while the first is on its way, after it and together', () =>
-    withPanel(async (page) => {
-      const filterKey = 'terms.categories';
-      await page.evaluate('window.hold = true');
-      await filter(page).check();
-      await sort(page, 'Title').check();
-      await sort(page, 'Publication date').check();
-      await search(page).click();
-      // Each shows at once, and only the first has been sent.
-      expect(await filter(page).isChecked()).toBe(true);
-      expect(await sort(page, 'Title').isChecked()).toBe(true);
-      expect(await sort(page, 'Publication date').isChecked()).toBe(true);
-      expect(await search(page).getAttribute('aria-checked')).toBe('true');
-      expect(await browses(page)).toEqual([{ filters: [filterKey] }]);
-
-      await page.evaluate('window.hold = false; window.release()');
-      // The rest go together, held to the revision the first made.
-      const all = { search: true, filters: [filterKey], sort: ['title', 'publishedAt'] };
-      await expect.poll(() => browses(page)).toEqual([{ filters: [filterKey] }, all]);
-      const [first, second] = await calls(page);
-      expect(first.expectedRevision).toBeUndefined();
-      expect(second.expectedRevision).toBe(2);
-      expect(second.label).toBe('Change visitor browsing for Posts');
-      await expect.poll(() => saved(page)).toEqual(all);
-      expect(await sort(page, 'Title').isChecked()).toBe(true);
-      expect(await search(page).getAttribute('aria-checked')).toBe('true');
-      expect(await errors(page)).toEqual([]);
-
-      // A single click after the burst is its own change, named for itself.
-      await sort(page, 'Title').uncheck();
-      await expect.poll(async () => (await calls(page)).length).toBe(3);
-      expect((await calls(page))[2].label).toBe('Stop letting visitors sort Posts by Title');
-      await expect.poll(() => saved(page)).toEqual({ search: true, filters: [filterKey], sort: ['publishedAt'] });
-    }));
-
-  it('drops the clicks made on top of a refused change, and says so', () =>
-    withPanel(async (page) => {
-      await page.evaluate('window.hold = true');
-      await sort(page, 'Title').check();
-      await sort(page, 'Publication date').check();
-      expect(await sort(page, 'Publication date').isChecked()).toBe(true);
-      await page.evaluate("window.hold = false; window.release({ code: 'INVALID_ARGUMENT', message: 'Not today.', recoverable: true })");
-      await expect.poll(() => sort(page, 'Title').isChecked()).toBe(false);
-      expect(await sort(page, 'Publication date').isChecked()).toBe(false);
-      expect(await calls(page)).toHaveLength(1);
-      expect(await saved(page)).toBeNull();
-      const said = await errors(page);
-      expect(said).toContain('Not today.');
-      expect(said.some((t) => t.includes('were not saved'))).toBe(true);
-    }));
-
-  it('never overwrites a change made elsewhere while clicks wait', () =>
-    withPanel(async (page) => {
-      await page.evaluate('window.hold = true');
-      await sort(page, 'Title').check();
-      await sort(page, 'Publication date').check();
-      // The first lands, and someone else turns Search on before the editor acts on it.
-      await page.evaluate("window.hold = false; window.release(); window.show('posts', { search: true, sort: ['title'] })");
-      await expect.poll(() => search(page).getAttribute('aria-checked')).toBe('true');
-      await expect.poll(() => sort(page, 'Publication date').isChecked()).toBe(false);
-      expect(await calls(page)).toHaveLength(1);
-      expect(await saved(page)).toEqual({ search: true, sort: ['title'] });
-      expect((await errors(page)).some((t) => t.includes('changed meanwhile'))).toBe(true);
-    }));
-
-  it('adds a click in another panel of the same collection to the change on its way, never a rival one', () =>
-    withPanel(async (page) => {
-      await page.evaluate('window.hold = true');
-      await sort(page, 'Title').check();
-      // The list's panel shows the choice on its way, and its own click waits behind it.
-      await expect.poll(() => sort(page, 'Title', 'List browsing').isChecked()).toBe(true);
-      await search(page, 'List browsing').click();
-      await expect.poll(() => search(page).getAttribute('aria-checked')).toBe('true');
-      expect(await calls(page)).toHaveLength(1);
-      await page.evaluate('window.hold = false; window.release()');
-      await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { search: true, sort: ['title'] }]);
-      expect((await calls(page))[1].label).toBe('Let visitors search the Posts index');
-      expect((await calls(page))[1].expectedRevision).toBe(2);
-      await expect.poll(() => saved(page)).toEqual({ search: true, sort: ['title'] });
-    }));
-
-  it('sends the next change only once the project shows the one before it', () =>
-    withPanel(async (page) => {
-      await page.evaluate('window.hold = true; window.lag = true');
-      await sort(page, 'Title').check();
-      await sort(page, 'Publication date').check();
-      // Answered, but not yet shown: the second waits, and stays shown.
-      await page.evaluate('window.hold = false; window.release()');
-      await page.waitForTimeout(300);
-      expect(await calls(page)).toHaveLength(1);
-      expect(await sort(page, 'Publication date').isChecked()).toBe(true);
-      await page.evaluate('window.lag = false; window.deliver()');
-      await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { sort: ['title', 'publishedAt'] }]);
-      expect((await calls(page))[1].expectedRevision).toBe(2);
-      await expect.poll(() => saved(page)).toEqual({ sort: ['title', 'publishedAt'] });
-    }));
-
-  it('says so when the project never shows a save, and never undoes it with a click made before it shows', () =>
-    withPanel(async (page) => {
-      await page.evaluate('window.lag = true');
-      await sort(page, 'Title').check();
-      await sort(page, 'Publication date').check();
-      // The wait for the project to show the first runs out: the second is not sent, and the author is told.
-      await expect.poll(() => errors(page), { timeout: 6000 }).toEqual([expect.stringContaining('did not show the change before them')]);
-      expect(await calls(page)).toHaveLength(1);
-      expect(await page.evaluate('window.store.getState().pendingSave')).toBe(0);
-      // A click on the panel as it still shows the project waits for the save main answered to show, and is not made on
-      // top of a setting it never saw.
-      await search(page).click();
-      await page.waitForTimeout(300);
-      expect(await calls(page)).toHaveLength(1);
-      await page.evaluate('window.lag = false; window.deliver()');
-      await expect.poll(() => errors(page)).toContainEqual(expect.stringContaining('changed meanwhile'));
-      expect(await calls(page)).toHaveLength(1);
-      expect(await saved(page)).toEqual({ sort: ['title'] });
-      await expect.poll(() => search(page).getAttribute('aria-checked')).toBe('false');
-      // Shown now, so the next click is made on it, held to the revision it saw.
-      await search(page).click();
-      await expect.poll(() => browses(page)).toEqual([{ sort: ['title'] }, { search: true, sort: ['title'] }]);
-      expect((await calls(page))[1].expectedRevision).toBeUndefined();
-      await expect.poll(() => saved(page)).toEqual({ search: true, sort: ['title'] });
-    }));
-});
+);

@@ -54,10 +54,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'inspector-tooltips', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'inspector-tooltips',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -106,7 +122,10 @@ describe.skipIf(!browserInstalled)('the Inspector’s tooltips (#2968)', { timeo
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${styles}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${styles}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -117,18 +136,28 @@ describe.skipIf(!browserInstalled)('the Inspector’s tooltips (#2968)', { timeo
   });
 
   type Editor = { show: (s: unknown, p: unknown) => void };
-  const show = (patch: object) => page.evaluate(([state, p]) => (globalThis as unknown as Editor).show(state, p), [s, { leftTab: null, pageId: home, ...patch }] as const);
+  const show = (patch: object) =>
+    page.evaluate(([state, p]) => (globalThis as unknown as Editor).show(state, p), [
+      s,
+      { leftTab: null, pageId: home, ...patch }
+    ] as const);
   /** The placed component, selected on its page. */
-  const placedOnPage = () => show({ definitionMode: null, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: placed } });
+  const placedOnPage = () =>
+    show({ definitionMode: null, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: placed } });
   /** The component's own design, with its root selected. */
-  const design = () => show({ definitionMode: { definitionId, returnPageId: home }, selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root } });
+  const design = () =>
+    show({
+      definitionMode: { definitionId, returnPageId: home },
+      selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root }
+    });
   const panel = () => page.locator('#dock-panel-inspect');
   const tip = () => page.locator('.tip');
 
   /** Every native title in the panel: none belongs there (an `iframe` has none, and a component's `title` prop is no attribute). */
-  const nativeTitles = () => page.evaluate(
-    `(() => { const el = document.querySelector('#dock-panel-inspect'); return [...el.querySelectorAll('.insp-head [title], .action-grid [title]')].map((n) => n.tagName.toLowerCase() + ': ' + n.getAttribute('title')); })()`
-  ) as Promise<string[]>;
+  const nativeTitles = () =>
+    page.evaluate(
+      `(() => { const el = document.querySelector('#dock-panel-inspect'); return [...el.querySelectorAll('.insp-head [title], .action-grid [title]')].map((n) => n.tagName.toLowerCase() + ': ' + n.getAttribute('title')); })()`
+    ) as Promise<string[]>;
 
   it('has no native title on a placed component or its design', async () => {
     await placedOnPage();
@@ -172,7 +201,11 @@ describe.skipIf(!browserInstalled)('the Inspector’s tooltips (#2968)', { timeo
     await design();
     const heading = panel().locator('.insp-name h3');
     await expect.poll(() => heading.innerText()).toBe(LONG_NAME);
-    expect(await page.evaluate("(() => { const el = document.querySelector('#dock-panel-inspect .insp-name h3'); return el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1; })()")).toBe(true);
+    expect(
+      await page.evaluate(
+        "(() => { const el = document.querySelector('#dock-panel-inspect .insp-name h3'); return el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1; })()"
+      )
+    ).toBe(true);
     await heading.hover();
     await expect.poll(() => tip().innerText()).toBe(LONG_NAME);
     await page.mouse.move(2, 2, { steps: 5 });

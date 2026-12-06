@@ -24,14 +24,24 @@ const refusal = (s: ProjectState, ...ops: EditOperation[]) => {
   }
   throw new Error('The change was not refused.');
 };
-const codes = (s: ProjectState) => validateState(s).filter((d) => d.code.startsWith('REDIRECT_')).map((d) => d.code);
+const codes = (s: ProjectState) =>
+  validateState(s)
+    .filter((d) => d.code.startsWith('REDIRECT_'))
+    .map((d) => d.code);
 
 /** A blog with one draft post, its old feed address kept, and no public URL yet. */
 function site() {
   return run(
     createStarterState('business', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter workshop', publishedAt: '2026-01-12', body: ['Bring an apron.'] },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      title: 'Winter workshop',
+      publishedAt: '2026-01-12',
+      body: ['Bring an apron.']
+    },
     { type: 'redirect.add', from: '/feed/', to: '/rss.xml' }
   );
 }
@@ -46,7 +56,11 @@ describe('an old address leading to the site’s feed', () => {
     // Another file is still no place to send visitors to.
     expect(redirectTargetProblem('/about.html')).not.toBeNull();
     expect(site().site.redirects).toEqual([{ from: '/feed/', to: '/rss.xml', custom: true }]);
-    const typed = run(site(), { type: 'redirect.add', from: '/blog/feed/', to: ' /RSS.xml ' }, { type: 'redirect.update', from: '/feed/', to: '/rss.xml?from=feed' });
+    const typed = run(
+      site(),
+      { type: 'redirect.add', from: '/blog/feed/', to: ' /RSS.xml ' },
+      { type: 'redirect.update', from: '/feed/', to: '/rss.xml?from=feed' }
+    );
     expect(typed.site.redirects!.map((r) => [r.from, r.to])).toEqual([
       ['/feed/', '/rss.xml?from=feed'],
       ['/blog/feed/', '/rss.xml']
@@ -66,7 +80,9 @@ describe('an old address leading to the site’s feed', () => {
       expect(generateProject(s).has(redirectFile('/feed/'))).toBe(false);
     }
     // A collection left out of the feed gives it no post.
-    expect(waiting(run(withUrl(publish(site())), { type: 'collection.update', collectionId: 'posts', rss: false }))).toEqual([{ kind: 'pending', from: '/feed/', to: '/rss.xml' }]);
+    expect(waiting(run(withUrl(publish(site())), { type: 'collection.update', collectionId: 'posts', rss: false }))).toEqual([
+      { kind: 'pending', from: '/feed/', to: '/rss.xml' }
+    ]);
     const live = withUrl(publish(site()));
     expect(siteFeedGap(live)).toBeNull();
     expect(resolveRedirects(live, 'website').live.map((r) => [r.from, r.to, r.temporary])).toEqual([['/feed/', '/rss.xml', false]]);
@@ -115,7 +131,11 @@ describe('an old address leading to the site’s feed', () => {
     // post, and the feed, are there.
     const base = withUrl(publish(site()));
     const home = base.pages[base.site.homePageId];
-    const s: ProjectState = { ...base, pages: { ...base.pages, pg_clash01: { ...home, id: 'pg_clash01', title: 'Clash', route: '/blog/winter-workshop/', draft: true } }, site: { ...base.site, pageOrder: [...base.site.pageOrder, 'pg_clash01'] } };
+    const s: ProjectState = {
+      ...base,
+      pages: { ...base.pages, pg_clash01: { ...home, id: 'pg_clash01', title: 'Clash', route: '/blog/winter-workshop/', draft: true } },
+      site: { ...base.site, pageOrder: [...base.site.pageOrder, 'pg_clash01'] }
+    };
     expect(siteFeedGap(s)).toBeNull();
     expect(resolveRedirects(s, 'website').live.map((r) => r.from)).toEqual(['/feed/']);
   });

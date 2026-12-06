@@ -14,7 +14,13 @@ export type AddAt = { left: number; top: number };
  *  outline. Trailing is the left in a right-to-left box. Drawn before the spacing handles and the chip, which stay on
  *  top where a small page brings them together. An edge button never sits on the site's header (`headers`, its boxes
  *  where the page shows them now): see clearOfHeaders. */
-export function placeAdd(side: AddSide, b: AddBox, frame: { width: number; height: number }, rtl = false, headers: AddBox[] = []): AddAt | null {
+export function placeAdd(
+  side: AddSide,
+  b: AddBox,
+  frame: { width: number; height: number },
+  rtl = false,
+  headers: AddBox[] = []
+): AddAt | null {
   const { width: frameW, height: h } = frame;
   if (b.top > h || b.top + b.height < 0 || b.left > frameW || b.left + b.width < 0) return null;
   if (side === 'inside') {
@@ -56,7 +62,9 @@ const SLACK = 0.01;
 const reach = CLEAR - SLACK;
 
 const onHeader = (at: AddAt, headers: AddBox[]) =>
-  headers.filter((r) => at.left + reach > r.left && at.left - reach < r.left + r.width && at.top + reach > r.top && at.top - reach < r.top + r.height);
+  headers.filter(
+    (r) => at.left + reach > r.left && at.left - reach < r.left + r.width && at.top + reach > r.top && at.top - reach < r.top + r.height
+  );
 
 /** The first spot past every header in the way, going down (`step` 1) or up (-1): one header can sit right under another. */
 function past(at: AddAt, headers: AddBox[], step: 1 | -1): AddAt {
@@ -64,7 +72,10 @@ function past(at: AddAt, headers: AddBox[], step: 1 | -1): AddAt {
   let ahead = headers;
   // Each header is passed once, so this ends whatever their positions are.
   for (let over = onHeader(spot, ahead); over.length; over = onHeader(spot, ahead)) {
-    spot = { left: at.left, top: step > 0 ? Math.max(...over.map((r) => r.top + r.height)) + CLEAR : Math.min(...over.map((r) => r.top)) - CLEAR };
+    spot = {
+      left: at.left,
+      top: step > 0 ? Math.max(...over.map((r) => r.top + r.height)) + CLEAR : Math.min(...over.map((r) => r.top)) - CLEAR
+    };
     ahead = ahead.filter((r) => !over.includes(r));
   }
   return spot;
@@ -100,7 +111,8 @@ export function underHeader(y: number, b: AddBox, headers: AddBox[]): boolean {
 function spreadAdds<T extends { side: AddSide; at: AddAt }>(buttons: T[], width: number, headers: AddBox[]): T[] {
   const out: T[] = [];
   for (const b of buttons) {
-    const taken = (at: AddAt) => out.some((o) => o.side !== 'inside' && Math.abs(o.at.left - at.left) < 34 && Math.abs(o.at.top - at.top) < 34);
+    const taken = (at: AddAt) =>
+      out.some((o) => o.side !== 'inside' && Math.abs(o.at.left - at.left) < 34 && Math.abs(o.at.top - at.top) < 34);
     if (b.side === 'inside' || !taken(b.at)) {
       out.push(b);
       continue;

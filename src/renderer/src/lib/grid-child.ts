@@ -2,7 +2,18 @@
  * Whether what the Inspector styles sits directly in a grid, and the style rows that follow from it: a grid item's
  * Column start, Column span and Row span show in the Layout group itself rather than behind its "more" toggle.
  */
-import type { Binding, ComponentDefinition, ElementNode, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, StyleScope } from '@shared/types';
+import type {
+  Binding,
+  ComponentDefinition,
+  ElementNode,
+  ElementRef,
+  GraphNode,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  StyleScope
+} from '@shared/types';
 import { CONTAINER_SCOPES, isBinding, isContainerScope } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { cascadeStyles, styleWinnerInRange, type StyleLayer, type StylePropDef } from '@shared/styles';
@@ -126,7 +137,8 @@ function inQueryContainer(walk: Walk, frame: Frame, nodeId: string, depth = 0): 
   const parent = findParent(frame.tree, nodeId);
   if (!parent) return false;
   // A design's root renders where its placement sits.
-  if (parent.parentId === null) return !!frame.outer && !!frame.placement && inQueryContainer(walk, frame.outer, frame.placement.id, depth + 1);
+  if (parent.parentId === null)
+    return !!frame.outer && !!frame.placement && inQueryContainer(walk, frame.outer, frame.placement.id, depth + 1);
   const node = nodeOf(frame.tree, parent.parentId);
   if (!node) return false;
   if (node.kind === 'element') {
@@ -135,12 +147,25 @@ function inQueryContainer(walk: Walk, frame: Frame, nodeId: string, depth = 0): 
   }
   // Content in a placement's slot renders inside whatever the placement's design puts around that slot.
   const design = node.kind === 'instance' ? inside(walk, frame, node) : null;
-  if (design && Object.values(design.tree.nodes).some((n) => n.kind === 'slot' && n.slot === parent.slot && inQueryContainer(walk, design, n.id, depth + 1))) return true;
+  if (
+    design &&
+    Object.values(design.tree.nodes).some(
+      (n) => n.kind === 'slot' && n.slot === parent.slot && inQueryContainer(walk, design, n.id, depth + 1)
+    )
+  )
+    return true;
   return inQueryContainer(walk, frame, node.id, depth + 1);
 }
 
 /** Whether the element that renders directly around a node is a grid at any of `sizes`. */
-function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>, depth = 0, ranged = false): boolean {
+function parentIsGrid(
+  walk: Walk,
+  frame: Frame,
+  nodeId: string,
+  sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>,
+  depth = 0,
+  ranged = false
+): boolean {
   if (depth > MAX_DEPTH) return false;
   const parent = findParent(frame.tree, nodeId);
   if (!parent) return false;
@@ -156,14 +181,23 @@ function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyA
     if (sizes.some((size) => styles[size]?.layout === 'grid')) return true;
     // Editing a container width: a parent that is a grid in some container width, at some screen size, may be one where
     // this one's width holds. Its container rules apply only inside a query container of its own.
-    return ranged && sizes.some((size) => CONTAINER_SCOPES.some((c) => styleWinnerInRange(layers, size, c, 'layout')?.value === 'grid')) && inQueryContainer(walk, frame, node.id);
+    return (
+      ranged &&
+      sizes.some((size) => CONTAINER_SCOPES.some((c) => styleWinnerInRange(layers, size, c, 'layout')?.value === 'grid')) &&
+      inQueryContainer(walk, frame, node.id)
+    );
   }
   // Repeats and slot outlets render no element of their own.
   if (node.kind === 'repeat' || node.kind === 'slot') return parentIsGrid(walk, frame, node.id, sizes, depth + 1, ranged);
   if (node.kind !== 'instance') return false;
   // Content in a placement's slot renders where the placement's design shows that slot.
   const design = inside(walk, frame, node);
-  return !!design && Object.values(design.tree.nodes).some((n) => n.kind === 'slot' && n.slot === parent.slot && parentIsGrid(walk, design, n.id, sizes, depth + 1, ranged));
+  return (
+    !!design &&
+    Object.values(design.tree.nodes).some(
+      (n) => n.kind === 'slot' && n.slot === parent.slot && parentIsGrid(walk, design, n.id, sizes, depth + 1, ranged)
+    )
+  );
 }
 
 /** Whether an element holds a picture its own action could open: one of its images, outside lists and components. */
@@ -200,7 +234,8 @@ export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleSc
   const tree = treeFor(state, ref.owner);
   if (!tree) return false;
   const walk: Walk = { state, look, itemId: ref.itemPath?.[ref.itemPath.length - 1] };
-  const owner = ref.owner.kind === 'component' && Object.hasOwn(state.components, ref.owner.id) ? state.components[ref.owner.id] : undefined;
+  const owner =
+    ref.owner.kind === 'component' && Object.hasOwn(state.components, ref.owner.id) ? state.components[ref.owner.id] : undefined;
   let frame: Frame = { tree, def: owner };
   for (const id of ref.instancePath) {
     const placement = nodeOf(frame.tree, id);
@@ -211,7 +246,14 @@ export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleSc
   const node = nodeOf(frame.tree, ref.nodeId);
   if (!node || node.kind === 'repeat' || node.kind === 'slot' || wrapped(state, frame.tree, node)) return false;
   // A container width applies at whichever screen size the element sits in a container that wide, so any counts.
-  return parentIsGrid(walk, frame, node.id, scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope], 0, isContainerScope(scope));
+  return parentIsGrid(
+    walk,
+    frame,
+    node.id,
+    scope === 'base' || isContainerScope(scope) ? ['phone', 'tablet', 'desktop'] : [scope],
+    0,
+    isContainerScope(scope)
+  );
 }
 
 /**
@@ -262,7 +304,8 @@ export function styleRowGroups(
   // A list that held no layout control of its own leads with Layout, where its spans are.
   const added = entries.findIndex(([g, list]) => g === 'layout' && list.every((p) => promoted(p.id)));
   if (added > 0) entries.unshift(...entries.splice(added, 1));
-  const tucked = (g: StylePropDef['group'], p: StylePropDef) => long && !promoted(p.id) && !(primary.has(g) && !p.advanced) && !setAnywhere(p.id);
+  const tucked = (g: StylePropDef['group'], p: StylePropDef) =>
+    long && !promoted(p.id) && !(primary.has(g) && !p.advanced) && !setAnywhere(p.id);
   return entries
     .map(([g, list]) => {
       const rel = list.filter((p) => relevant(p.id));

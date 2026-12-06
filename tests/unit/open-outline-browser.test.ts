@@ -14,7 +14,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 const browserInstalled = existsSync(chromium.executablePath());
 
 /** The page's own globals, as the scripts handed to page.evaluate see them (this file compiles without the DOM). */
-type Node = { textContent: string | null; isConnected: boolean; inert?: boolean; offsetParent: unknown; focus(): void; click(): void; closest(s: string): Node | null };
+type Node = {
+  textContent: string | null;
+  isConnected: boolean;
+  inert?: boolean;
+  offsetParent: unknown;
+  focus(): void;
+  click(): void;
+  closest(s: string): Node | null;
+};
 type Dom = {
   document: { querySelector(s: string): Node | null; querySelectorAll(s: string): Iterable<Node>; activeElement: Node | null };
   requestAnimationFrame(cb: () => void): void;
@@ -109,7 +117,12 @@ const BRIDGE = `
   );
 `;
 
-const css = [...['tokens', 'reset', 'primitives', 'layout'].map((n) => `styles/${n}.css`), 'Welcome.css', 'components/EditorSkeleton.css', 'panels/PreviewStatus.css']
+const css = [
+  ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `styles/${n}.css`),
+  'Welcome.css',
+  'components/EditorSkeleton.css',
+  'panels/PreviewStatus.css'
+]
   .map((n) => readFileSync(resolve('src/renderer/src', n), 'utf8'))
   .join('\n');
 
@@ -117,7 +130,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -129,7 +146,14 @@ async function bundle(): Promise<string> {
           if (importer && /editor-module$/.test(id)) return '\0editor';
           return id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null;
         },
-        load: (id) => (id === '\0entry' ? ENTRY : id === '\0editor' ? 'export const editorModule = () => null; export const loadEditor = () => new Promise(() => {});' : id === '\0empty' ? '' : null)
+        load: (id) =>
+          id === '\0entry'
+            ? ENTRY
+            : id === '\0editor'
+              ? 'export const editorModule = () => null; export const loadEditor = () => new Promise(() => {});'
+              : id === '\0empty'
+                ? ''
+                : null
       }
     ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
@@ -178,9 +202,11 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
 
   const calls = () => page.evaluate(() => (globalThis as unknown as Dom).calls);
   const opens = async () => (await calls()).filter((c) => Array.isArray(c) && c[0] === 'open');
-  const send = (channel: string, payload: unknown) => page.evaluate(([c, p]) => (globalThis as unknown as Dom).main.send(c as string, p), [channel, payload] as const);
+  const send = (channel: string, payload: unknown) =>
+    page.evaluate(([c, p]) => (globalThis as unknown as Dom).main.send(c as string, p), [channel, payload] as const);
   const answerOpen = (r: unknown) => page.evaluate((a) => (globalThis as unknown as Dom).main.answerOpen(a), r);
-  const so = <T>(fn: string, ...args: unknown[]) => page.evaluate(([f, a]) => (globalThis as unknown as Dom).so[f as string](...(a as unknown[])) as T, [fn, args] as const);
+  const so = <T>(fn: string, ...args: unknown[]) =>
+    page.evaluate(([f, a]) => (globalThis as unknown as Dom).so[f as string](...(a as unknown[])) as T, [fn, args] as const);
   /** Click a card, and say what the next frame to be painted shows: the clock is run to it, so it comes when paused too. */
   const clickAndLook = async (name: string) => {
     const look = await page.evaluateHandle((n) => {
@@ -189,7 +215,17 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
       card!.focus();
       card!.click();
       const shown = (el: Node | null) => !!el && el.offsetParent !== null;
-      return { frame: new Promise<{ outline: boolean; welcome: boolean; canvas: boolean }>((done) => g.requestAnimationFrame(() => done({ outline: shown(g.document.querySelector('.editor-skeleton')), welcome: shown(g.document.querySelector('.welcome')), canvas: shown(g.document.querySelector('.canvas-skeleton')) }))) };
+      return {
+        frame: new Promise<{ outline: boolean; welcome: boolean; canvas: boolean }>((done) =>
+          g.requestAnimationFrame(() =>
+            done({
+              outline: shown(g.document.querySelector('.editor-skeleton')),
+              welcome: shown(g.document.querySelector('.welcome')),
+              canvas: shown(g.document.querySelector('.canvas-skeleton'))
+            })
+          )
+        )
+      };
     }, name);
     await page.clock.runFor(FRAME_MS);
     return look.evaluate(({ frame }) => frame);
@@ -197,7 +233,10 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
   const visible = (sel: string) => page.locator(sel).first().isVisible();
   const count = (sel: string) => page.locator(sel).count();
   const text = (sel: string) => page.locator(sel).first().textContent();
-  const statusText = () => page.evaluate(() => [...(globalThis as unknown as Dom).document.querySelectorAll('[role="status"]')].map((s) => s.textContent?.trim()).filter(Boolean));
+  const statusText = () =>
+    page.evaluate(() =>
+      [...(globalThis as unknown as Dom).document.querySelectorAll('[role="status"]')].map((s) => s.textContent?.trim()).filter(Boolean)
+    );
 
   it('shows the outline in the frame the card is clicked, before the project is asked for, and announces it once', async () => {
     // From the click the clock moves only as the test moves it, so the second below is the opening's alone, however
@@ -225,7 +264,12 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     const sheet = await page.locator('.sk-page').evaluate((e) => {
       const g = globalThis as unknown as { getComputedStyle(e: unknown, p?: string): { animationName: string; borderTopWidth: string } };
       const box = (e as unknown as { getBoundingClientRect(): { width: number; height: number } }).getBoundingClientRect();
-      return { tall: box.height > box.width / 4, turns: g.getComputedStyle(e).animationName, border: g.getComputedStyle(e).borderTopWidth, sheen: g.getComputedStyle(e, '::after').animationName };
+      return {
+        tall: box.height > box.width / 4,
+        turns: g.getComputedStyle(e).animationName,
+        border: g.getComputedStyle(e).borderTopWidth,
+        sheen: g.getComputedStyle(e, '::after').animationName
+      };
     });
     expect(sheet).toEqual({ tall: true, turns: 'none', border: '0px', sheen: 'sk-sweep' });
     await page.clock.resume();
@@ -366,7 +410,9 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(() => visible('.welcome')).toBe(true);
     await expect.poll(() => count('.editor-skeleton')).toBe(0);
     await expect.poll(() => page.getByText('The project folder could not be read.').first().isVisible()).toBe(true);
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Dom).document.activeElement?.closest('.recent-card')?.textContent ?? '')).toContain('Acme Bakery');
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as Dom).document.activeElement?.closest('.recent-card')?.textContent ?? ''))
+      .toContain('Acme Bakery');
     await expect.poll(async () => (await calls()).filter((c) => c === 'menuReady').length).toBeGreaterThan(ready);
   });
 
@@ -479,25 +525,33 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(() => card().count()).toBe(0);
     // A start that runs long says so, and setting up the website tools does wherever it is not outlined.
     await so('status', { runtime: { state: 'starting' }, outlined: true, slow: true });
-    await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('This is taking longer than usual.');
+    await expect
+      .poll(async () => ((await card().count()) ? await card().first().textContent() : ''))
+      .toContain('This is taking longer than usual.');
     await so('status', { runtime: { state: 'preparing', message: 'Setting up website tools…' }, outlined: false, slow: false });
-    await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('Setting up website tools');
+    await expect.poll(async () => ((await card().count()) ? await card().first().textContent() : '')).toContain('Setting up website tools');
     // Outlined only while a new project's starter page stands in for its first page (#3832): the setup shows nothing of
     // its own until it runs long, the status bar saying it is under way.
     await so('status', { runtime: { state: 'preparing', message: 'Setting up website tools…' }, outlined: true, slow: false });
     await expect.poll(() => card().count()).toBe(0);
     await so('status', { runtime: { state: 'preparing', message: 'Setting up website tools…' }, outlined: true, slow: true });
-    await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('Setting up website tools');
+    await expect.poll(async () => ((await card().count()) ? await card().first().textContent() : '')).toContain('Setting up website tools');
     // Not outlined, the start keeps its own card, as before.
     await so('status', { runtime: { state: 'starting' }, outlined: false, slow: false });
-    await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('Starting preview');
-    await so('status', { runtime: { state: 'error', message: 'The preview hit an error while loading Vite: Cannot find module \'vite\'' }, outlined: true, slow: false });
-    await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('The preview couldn’t start');
-    expect(await page.locator('#status .status-card-text').first().textContent()).toContain('Cannot find module \'vite\'');
+    await expect.poll(async () => ((await card().count()) ? await card().first().textContent() : '')).toContain('Starting preview');
+    await so('status', {
+      runtime: { state: 'error', message: "The preview hit an error while loading Vite: Cannot find module 'vite'" },
+      outlined: true,
+      slow: false
+    });
+    await expect
+      .poll(async () => ((await card().count()) ? await card().first().textContent() : ''))
+      .toContain('The preview couldn’t start');
+    expect(await page.locator('#status .status-card-text').first().textContent()).toContain("Cannot find module 'vite'");
     // A preview that cannot run from the project's folder (#1366) says why, and the project it is in is still edited.
     const why = 'The preview can’t run from this project’s location, because the folder “Client #47” has “#” in its name.';
     await so('status', { runtime: { state: 'unavailable', message: why }, outlined: false, slow: false });
-    await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain(why);
+    await expect.poll(async () => ((await card().count()) ? await card().first().textContent() : '')).toContain(why);
     const text = await card().first().textContent();
     expect(text).toContain('Preview unavailable');
     expect(text).toContain('You can keep editing in Layers and the Inspector.');
@@ -518,7 +572,13 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
       { step: 'creating', at: now - 20_000 }
     ];
     await so('status', { runtime: { state: 'starting', attempt: 7, steps }, outlined: false });
-    expect(await rows()).toEqual(['Starting the preview process, done1 s', 'Loading Vite, done39 s', 'Creating the dev server, under way20 s', 'Starting the dev server', 'Waiting for the home page']);
+    expect(await rows()).toEqual([
+      'Starting the preview process, done1 s',
+      'Loading Vite, done39 s',
+      'Creating the dev server, under way20 s',
+      'Starting the dev server',
+      'Waiting for the home page'
+    ]);
     expect(await page.locator('#status .start-step[aria-current="step"]').textContent()).toContain('Creating the dev server');
     // Not run long: nothing to restart yet.
     expect(await card().getByRole('button').count()).toBe(0);
@@ -534,17 +594,55 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(await card().count()).toBe(0);
     await page.clock.runFor(15_500);
     await restart().click();
-    expect((await calls()).filter((c) => Array.isArray(c) && c[0] === 'retryPreview')).toEqual([['retryPreview', 7], ['retryPreview', 8]]);
+    expect((await calls()).filter((c) => Array.isArray(c) && c[0] === 'retryPreview')).toEqual([
+      ['retryPreview', 7],
+      ['retryPreview', 8]
+    ]);
     // A start no process speaks for yet has no steps and nothing to restart.
     await so('status', { runtime: { state: 'starting' }, outlined: false, slow: true });
     expect(await page.locator('#status .start-step').count()).toBe(0);
     expect(await card().getByRole('button', { name: 'Restart preview' }).count()).toBe(0);
     // A macOS start loads the native binaries as a step of its own, listed in its place once begun (#3439).
     const at = await page.evaluate(() => Date.now());
-    await so('status', { runtime: { state: 'starting', attempt: 9, steps: [{ step: 'process', at: at - 3_000 }, { step: 'natives', at: at - 2_000 }] }, outlined: false });
-    expect(await rows()).toEqual(['Starting the preview process, done1 s', 'Loading native binaries, under way2 s', 'Loading Vite', 'Creating the dev server', 'Starting the dev server', 'Waiting for the home page']);
-    await so('status', { runtime: { state: 'starting', attempt: 9, steps: [{ step: 'process', at: at - 3_000 }, { step: 'natives', at: at - 2_000 }, { step: 'loading', at }] }, outlined: false });
-    expect(await rows()).toEqual(['Starting the preview process, done1 s', 'Loading native binaries, done2 s', 'Loading Vite, under way0 s', 'Creating the dev server', 'Starting the dev server', 'Waiting for the home page']);
+    await so('status', {
+      runtime: {
+        state: 'starting',
+        attempt: 9,
+        steps: [
+          { step: 'process', at: at - 3_000 },
+          { step: 'natives', at: at - 2_000 }
+        ]
+      },
+      outlined: false
+    });
+    expect(await rows()).toEqual([
+      'Starting the preview process, done1 s',
+      'Loading native binaries, under way2 s',
+      'Loading Vite',
+      'Creating the dev server',
+      'Starting the dev server',
+      'Waiting for the home page'
+    ]);
+    await so('status', {
+      runtime: {
+        state: 'starting',
+        attempt: 9,
+        steps: [
+          { step: 'process', at: at - 3_000 },
+          { step: 'natives', at: at - 2_000 },
+          { step: 'loading', at }
+        ]
+      },
+      outlined: false
+    });
+    expect(await rows()).toEqual([
+      'Starting the preview process, done1 s',
+      'Loading native binaries, done2 s',
+      'Loading Vite, under way0 s',
+      'Creating the dev server',
+      'Starting the dev server',
+      'Waiting for the home page'
+    ]);
   });
 
   it('says why a preview stopped on the card itself, the details folded away (#3264)', async () => {
@@ -558,11 +656,19 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(await card().locator('.status-card-details').getAttribute('open')).toBeNull();
     // A cause that happens to say a thing stopped is still a start that never got going.
     const thrown = 'The preview hit an error while loading Vite: The database stopped unexpectedly.';
-    await so('status', { runtime: { state: 'error', message: thrown, detail: 'Error: The database stopped unexpectedly.' }, outlined: false, slow: false });
+    await so('status', {
+      runtime: { state: 'error', message: thrown, detail: 'Error: The database stopped unexpectedly.' },
+      outlined: false,
+      slow: false
+    });
     expect(await title()).toBe('The preview couldn’t start');
     expect(await body()).toContain(thrown);
     // One that ran and stopped says only that: its title says it all.
-    await so('status', { runtime: { state: 'error', message: 'The preview process stopped unexpectedly.', detail: 'The preview process exited with code 1.' }, outlined: false, slow: false });
+    await so('status', {
+      runtime: { state: 'error', message: 'The preview process stopped unexpectedly.', detail: 'The preview process exited with code 1.' },
+      outlined: false,
+      slow: false
+    });
     expect(await title()).toBe('The preview stopped');
     expect(await body()).not.toContain('stopped unexpectedly');
   });
@@ -616,11 +722,13 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
       g.region = g.document.querySelector('#status [role="status"]');
     });
     await so('status', { runtime: { state: 'starting' }, outlined: true, slow: true });
-    expect(await page.evaluate(() => {
-      const g = globalThis as unknown as Dom;
-      const region = g.region;
-      return !!region?.isConnected && region === g.document.querySelector('#status [role="status"]') && region.textContent;
-    })).toBe('Starting the preview is taking longer than usual.');
+    expect(
+      await page.evaluate(() => {
+        const g = globalThis as unknown as Dom;
+        const region = g.region;
+        return !!region?.isConnected && region === g.document.querySelector('#status [role="status"]') && region.textContent;
+      })
+    ).toBe('Starting the preview is taking longer than usual.');
   });
 
   /** Drag `names` (files, or text when none) over Welcome's main pane, and `drop` them where the cue then is. */
@@ -647,7 +755,15 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(() => count('.welcome-drop')).toBe(0);
     await expect.poll(opens).toEqual([['open', '/drops/cafe-source.zip', { dropped: true }]]);
     // The trust prompt that follows says what the project holds, under its warning, which is as it always was.
-    await answerOpen({ ok: false, needsTrust: { dir: '/sites/cafe', name: 'Cafe', reason: 'unpacked', summary: { pages: 3, codeComponents: 0, endpoints: 1, converters: 0, headCode: 'markup', packages: 0 } } });
+    await answerOpen({
+      ok: false,
+      needsTrust: {
+        dir: '/sites/cafe',
+        name: 'Cafe',
+        reason: 'unpacked',
+        summary: { pages: 3, codeComponents: 0, endpoints: 1, converters: 0, headCode: 'markup', packages: 0 }
+      }
+    });
     const dialog = page.getByRole('dialog').first();
     await expect.poll(() => dialog.isVisible()).toBe(true);
     const said = (await dialog.textContent()) ?? '';

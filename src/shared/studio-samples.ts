@@ -39,7 +39,17 @@ function longerSpans(spans: RichSpan[]): RichSpan[] {
 }
 
 /** The characters rich text holds, counted as the normalizer counts them against its limit. */
-const richChars = (blocks: RichText) => blocks.reduce((n, b) => n + (isImageBlock(b) ? b.alt.length + (b.caption?.length ?? 0) : spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0)), 0);
+const richChars = (blocks: RichText) =>
+  blocks.reduce(
+    (n, b) =>
+      n +
+      (isImageBlock(b)
+        ? b.alt.length + (b.caption?.length ?? 0)
+        : spanRuns(b)
+            .flat()
+            .reduce((m, sp) => m + sp.text.length, 0)),
+    0
+  );
 
 /** Rich text made longer, or undefined (its starting value kept) when the longer form would pass rich text's limits. */
 function longerRich(value: unknown): RichText | undefined {
@@ -58,7 +68,29 @@ function longerRich(value: unknown): RichText | undefined {
  * Words of a property's name that mark a string a component reads as data rather than shows as copy: the last word
  * (`feedUrl`, `propertySlug`, `APIKey`, `currencySymbol`, `latitude`, a map's `address`), or `currency` anywhere (`currencyCode`).
  */
-const DATA_NAME_WORDS = new Set(['url', 'uri', 'href', 'src', 'slug', 'endpoint', 'path', 'id', 'key', 'token', 'symbol', 'currency', 'email', 'domain', 'host', 'latitude', 'longitude', 'lat', 'lng', 'lon', 'address']);
+const DATA_NAME_WORDS = new Set([
+  'url',
+  'uri',
+  'href',
+  'src',
+  'slug',
+  'endpoint',
+  'path',
+  'id',
+  'key',
+  'token',
+  'symbol',
+  'currency',
+  'email',
+  'domain',
+  'host',
+  'latitude',
+  'longitude',
+  'lat',
+  'lng',
+  'lon',
+  'address'
+]);
 const nameWords = (name: string) => name.split(/(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})|[_-]/u).map((w) => w.toLowerCase());
 function dataNamed(name: string): boolean {
   const words = nameWords(name);
@@ -109,7 +141,12 @@ function emptyScalar(schema: ScalarPropSchema): unknown {
   return undefined;
 }
 
-function fieldsOf(fields: Record<string, ScalarPropSchema>, values: Record<string, unknown>, make: (schema: ScalarPropSchema, value: unknown, name: string) => unknown, keep?: string): Record<string, unknown> {
+function fieldsOf(
+  fields: Record<string, ScalarPropSchema>,
+  values: Record<string, unknown>,
+  make: (schema: ScalarPropSchema, value: unknown, name: string) => unknown,
+  keep?: string
+): Record<string, unknown> {
   const out: Record<string, unknown> = { ...values };
   for (const [name, schema] of Object.entries(fields)) {
     if (name === keep) continue;
@@ -124,7 +161,11 @@ function fieldsOf(fields: Record<string, ScalarPropSchema>, values: Record<strin
  * within its limits, which a sample cannot send as it is either (the preview checks it afresh, with no saved value
  * to let it stand): the property then keeps its starting value.
  */
-function longFields(fields: Record<string, ScalarPropSchema>, values: Record<string, unknown>, key?: string): Record<string, unknown> | undefined {
+function longFields(
+  fields: Record<string, ScalarPropSchema>,
+  values: Record<string, unknown>,
+  key?: string
+): Record<string, unknown> | undefined {
   let fits = true;
   const out = fieldsOf(
     fields,
@@ -180,14 +221,20 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
   // Settings read as data however they are written: what a form service needs (a Netlify form name, an access key),
   // and the collection, category, tag and pinned entry an entry feed lists.
   const dataProps = new Set<string>(readsFormServices(def) ? [...Object.values(FORM_SERVICES).map((s) => s.prop), TURNSTILE_PROP] : []);
-  if (Object.values(def.properties).some((s) => s.type === 'list' && s.feed === 'entries')) for (const p of ['collection', 'category', 'tag', 'entry']) dataProps.add(p);
+  if (Object.values(def.properties).some((s) => s.type === 'list' && s.feed === 'entries'))
+    for (const p of ['collection', 'category', 'tag', 'entry']) dataProps.add(p);
   for (const [name, schema] of Object.entries(def.properties) as Array<[string, PropSchema]>) {
     let v: unknown;
     if (schema.type === 'list') {
       if (schema.feed) continue;
       const key = name === 'fields' ? formKey : undefined;
       // Empty keeps the fewest items the list allows, each with its fields cleared.
-      v = sample === 'long' ? longList(schema, key) : (Array.isArray(schema.default) ? schema.default : []).slice(0, schema.min ?? 0).map((it) => ({ ...fieldsOf(schema.fields, it, (s) => emptyScalar(s), key), id: it.id }));
+      v =
+        sample === 'long'
+          ? longList(schema, key)
+          : (Array.isArray(schema.default) ? schema.default : [])
+              .slice(0, schema.min ?? 0)
+              .map((it) => ({ ...fieldsOf(schema.fields, it, (s) => emptyScalar(s), key), id: it.id }));
     } else if (schema.type === 'object') {
       const values = (schema as ObjectProp).default ?? {};
       v = sample === 'long' ? longFields(schema.fields, values) : fieldsOf(schema.fields, values, (s) => emptyScalar(s));
@@ -203,5 +250,7 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
 export function sampleChanges(def: ComponentDefinition, sample: StudioSample): boolean {
   const props = studioSampleProps(def, sample);
   if (!props) return false;
-  return Object.entries(props).some(([name, v]) => JSON.stringify(v) !== JSON.stringify((def.properties as Record<string, { default?: unknown }>)[name]?.default));
+  return Object.entries(props).some(
+    ([name, v]) => JSON.stringify(v) !== JSON.stringify((def.properties as Record<string, { default?: unknown }>)[name]?.default)
+  );
 }

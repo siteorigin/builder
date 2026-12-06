@@ -1,7 +1,19 @@
 import { useState, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { ProjectState, SiteDoc } from '@shared/types';
-import { checkSearchEndpoint, checkSearchPathPrefix, searchProvider, searchSocketSettings, SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX, SEARCH_PROVIDERS, SEARCHSOCKET_SETUP_URL, UPSTASH_VECTOR_CONSOLE_URL, UPSTASH_VECTOR_ENV, type SearchSettingCheck } from '@shared/site-search';
+import {
+  checkSearchEndpoint,
+  checkSearchPathPrefix,
+  searchProvider,
+  searchSocketSettings,
+  SEARCH_ENDPOINT_MAX,
+  SEARCH_PATH_PREFIX_MAX,
+  SEARCH_PROVIDERS,
+  SEARCHSOCKET_SETUP_URL,
+  UPSTASH_VECTOR_CONSOLE_URL,
+  UPSTASH_VECTOR_ENV,
+  type SearchSettingCheck
+} from '@shared/site-search';
 import { revealSiteSection } from '../lib/site-settings';
 import { ChoiceField, DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
 
@@ -44,7 +56,11 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
   // What is wrong with a saved value (a hand edit) shows while the field shows it, as what a draft was refused for does.
   // What the author just typed and was refused is announced; what is wrong with the saved value is read with the field.
   const refused = (message: string) => <span role="alert">{message} Not saved.</span>;
-  const endpointError = endpointProblem ? refused(endpointProblem.message) : endpoint && !settings.endpoint ? `${refusal(checkSearchEndpoint(endpoint))?.message ?? ''} Searches fail until it is corrected.` : undefined;
+  const endpointError = endpointProblem
+    ? refused(endpointProblem.message)
+    : endpoint && !settings.endpoint
+      ? `${refusal(checkSearchEndpoint(endpoint))?.message ?? ''} Searches fail until it is corrected.`
+      : undefined;
   const prefixError = prefixProblem ? refused(prefixProblem.message) : prefix ? refusal(checkSearchPathPrefix(prefix))?.message : undefined;
   const set = (patch: Record<string, unknown>) => onChange({ search: patch });
   return (
@@ -61,14 +77,21 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
         <div className="agents-sub">
           <div className="site-search-setup" data-testid="site-search-setup">
             <p className="agents-intro">
-              Upstash search needs an Upstash Vector index (Hybrid, embedding with openai/text-embedding-3-small and BM25) and a deployment running SearchSocket with {UPSTASH_VECTOR_ENV[0]} and {UPSTASH_VECTOR_ENV[1]} set on its server. Paste that deployment’s public search address below. The keys stay with the deployment, never in Site settings or the website.
+              Upstash search needs an Upstash Vector index (Hybrid, embedding with openai/text-embedding-3-small and BM25) and a deployment
+              running SearchSocket with {UPSTASH_VECTOR_ENV[0]} and {UPSTASH_VECTOR_ENV[1]} set on its server. Paste that deployment’s
+              public search address below. The keys stay with the deployment, never in Site settings or the website.
             </p>
             <div className="site-search-links">
               <SetupLink url={UPSTASH_VECTOR_CONSOLE_URL}>Create an Upstash Vector index</SetupLink>
               <SetupLink url={SEARCHSOCKET_SETUP_URL}>Set up and deploy SearchSocket</SetupLink>
             </div>
           </div>
-          <Field label="Search address" hint={endpointError ? undefined : settings.endpoint ? undefined : 'Searches fail until it is set'} error={endpointError} info="The public search address of your SearchSocket deployment, usually ending in /api/search. It needs no key, and must let this website’s address ask it (its CORS origins).">
+          <Field
+            label="Search address"
+            hint={endpointError ? undefined : settings.endpoint ? undefined : 'Searches fail until it is set'}
+            error={endpointError}
+            info="The public search address of your SearchSocket deployment, usually ending in /api/search. It needs no key, and must let this website’s address ask it (its CORS origins)."
+          >
             <DraftInput
               id="site-search-endpoint"
               keep="site:search.endpoint"
@@ -83,7 +106,12 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
               onCommit={(v) => commitChecked(checkSearchEndpoint(v), (value) => set({ endpoint: value }))}
             />
           </Field>
-          <Field label="Only pages under" hint={prefixError ? undefined : 'Empty: the whole site'} error={prefixError} info="Results come only from pages whose address starts with this, such as /docs/.">
+          <Field
+            label="Only pages under"
+            hint={prefixError ? undefined : 'Empty: the whole site'}
+            error={prefixError}
+            info="Results come only from pages whose address starts with this, such as /docs/."
+          >
             <DraftInput
               id="site-search-path-prefix"
               keep="site:search.pathPrefix"
@@ -103,7 +131,10 @@ export function SiteSearchFields({ state, onChange }: { state: ProjectState; onC
             label="Open results at the words found"
             info="A result opens its page scrolled to the part that matched, in browsers that can. Off: where the result’s address leads, usually the top of the page."
           />
-          <div className="field-hint">The editor’s preview searches this site’s own index. The exported website asks Upstash search, and a Source export adds searchsocket.config.ts to index it.</div>
+          <div className="field-hint">
+            The editor’s preview searches this site’s own index. The exported website asks Upstash search, and a Source export adds
+            searchsocket.config.ts to index it.
+          </div>
         </div>
       )}
     </>

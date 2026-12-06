@@ -69,11 +69,13 @@ async function openProject() {
  * Object.is for anything that is not an object. What IPC's copy keeps apart, so is told apart here.
  */
 function difference(a: unknown, b: unknown, at = 'snapshot'): string | null {
-  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return Object.is(a, b) ? null : `${at}: ${String(a)} is not ${String(b)}`;
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null)
+    return Object.is(a, b) ? null : `${at}: ${String(a)} is not ${String(b)}`;
   if (Array.isArray(a) !== Array.isArray(b)) return `${at}: a list and not a list`;
   const ka = Reflect.ownKeys(a);
   const kb = Reflect.ownKeys(b);
-  if (ka.length !== kb.length || ka.some((k, i) => k !== kb[i])) return `${at}: keys ${ka.map(String).join(',')} are not ${kb.map(String).join(',')}`;
+  if (ka.length !== kb.length || ka.some((k, i) => k !== kb[i]))
+    return `${at}: keys ${ka.map(String).join(',')} are not ${kb.map(String).join(',')}`;
   for (const k of ka) {
     const d = difference((a as Record<PropertyKey, unknown>)[k], (b as Record<PropertyKey, unknown>)[k], `${at}.${String(k)}`);
     if (d) return d;
@@ -105,7 +107,8 @@ function textOnHome(s: ProjectState): { nodeId: string; prop: string } {
   }
   throw new Error('The starter’s home page has no text to edit.');
 }
-const setText = (s: ProjectState, value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'page', id: s.site.homePageId }, ...textOnHome(s), value }) as EditOperation;
+const setText = (s: ProjectState, value: string): EditOperation =>
+  ({ type: 'instance.setProp', owner: { kind: 'page', id: s.site.homePageId }, ...textOnHome(s), value }) as EditOperation;
 const textNow = (s: ProjectState) => {
   const { nodeId, prop } = textOnHome(s);
   return (s.pages[s.site.homePageId].nodes[nodeId] as InstanceNode).props[prop];
@@ -126,7 +129,8 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     // Only the page edited was sent, and every other document is the very object the editor held.
     expect(editor.changes.slice(1).every((ch) => ch.base !== null)).toBe(true);
     expect(after.state.pages[home]).not.toBe(before.state.pages[home]);
-    for (const id of Object.keys(before.state.pages).filter((id) => id !== home)) expect(after.state.pages[id]).toBe(before.state.pages[id]);
+    for (const id of Object.keys(before.state.pages).filter((id) => id !== home))
+      expect(after.state.pages[id]).toBe(before.state.pages[id]);
     for (const id of Object.keys(before.state.components)) expect(after.state.components[id]).toBe(before.state.components[id]);
     expect(after.state.site).toBe(before.state.site);
 
@@ -140,7 +144,8 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     await settled(c, editor.reader);
     expect(textNow(editor.reader.snapshot!.state)).toBe(original);
     expect(editor.changes.slice(from).flatMap(sentDocs)).toEqual([`pages.${home}`]);
-    for (const id of Object.keys(before.state.pages).filter((id) => id !== home)) expect(editor.reader.snapshot!.state.pages[id]).toBe(before.state.pages[id]);
+    for (const id of Object.keys(before.state.pages).filter((id) => id !== home))
+      expect(editor.reader.snapshot!.state.pages[id]).toBe(before.state.pages[id]);
     expect(editor.reader.snapshot!.state.components).toBe(after.state.components);
     from = editor.changes.length;
     expect((await session.redo()).ok).toBe(true);
@@ -150,7 +155,9 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
 
     const saved = await session.saveVersion('Before the second edit');
     expect(saved.ok).toBe(true);
-    expect((await c.apply({ operations: [setText(session.state, 'Second heading')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(true);
+    expect((await c.apply({ operations: [setText(session.state, 'Second heading')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(
+      true
+    );
     await settled(c, editor.reader);
     expect(textNow(editor.reader.snapshot!.state)).toBe('Second heading');
     from = editor.changes.length;
@@ -161,7 +168,8 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     // A version is read back from its files, every document a new object: only the page it puts back crosses, and
     // every other document stays the very object the editor held.
     expect(editor.changes.slice(from).flatMap(sentDocs)).toEqual([`pages.${home}`]);
-    for (const id of Object.keys(held.pages).filter((id) => id !== home)) expect(editor.reader.snapshot!.state.pages[id]).toBe(held.pages[id]);
+    for (const id of Object.keys(held.pages).filter((id) => id !== home))
+      expect(editor.reader.snapshot!.state.pages[id]).toBe(held.pages[id]);
     expect(editor.reader.snapshot!.state.components).toBe(held.components);
     expect(editor.reader.snapshot!.state.site).toBe(held.site);
 
@@ -234,15 +242,23 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     (c as unknown as { getWindow: () => unknown }).getWindow = () => shown;
     c.broadcast();
     c.broadcast();
-    expect(got.map((g) => [g.to, g.change.base === null])).toEqual([['first', true], ['first', false]]);
+    expect(got.map((g) => [g.to, g.change.base === null])).toEqual([
+      ['first', true],
+      ['first', false]
+    ]);
     expect(got[1].change.base).toBe(got[0].change.seq);
     shown = second;
     c.broadcast();
     c.broadcast();
-    expect(got.slice(2).map((g) => [g.to, g.change.base === null])).toEqual([['second', true], ['second', false]]);
+    expect(got.slice(2).map((g) => [g.to, g.change.base === null])).toEqual([
+      ['second', true],
+      ['second', false]
+    ]);
     failNext = true;
     expect(() => c.broadcast()).toThrow(/could not be cloned/);
-    expect((await c.apply({ operations: [setText(session.state, 'After a failed send')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(true);
+    expect(
+      (await c.apply({ operations: [setText(session.state, 'After a failed send')] }, { opening: c.snapshot()!.workspaceKey })).ok
+    ).toBe(true);
     const after = got.filter((g) => g.change.revision === session.revision);
     expect(after[0].change.base).toBeNull();
   });
@@ -255,7 +271,9 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     const whole = structuredClone(c.editorFeed()) as ProjectChange;
     expect(whole.base).toBeNull();
     expect(fresh.read(whole)).not.toBeNull();
-    expect((await c.apply({ operations: [setText(session.state, 'After the reload')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(true);
+    expect((await c.apply({ operations: [setText(session.state, 'After the reload')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(
+      true
+    );
     const next = editor.changes.at(-1)!;
     expect(next.base).toBe(whole.seq);
     expect(fresh.read(next)).not.toBeNull();

@@ -12,7 +12,14 @@ import { FORM_SERVICES } from '@shared/form-contract';
 import { projectDesign } from './fixtures/packs';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
-import { formNameDiagnostics, formNameNotes, searchSocketNote, validateState, websiteFormNotes, websiteFormProblems } from '@pipeline/validate';
+import {
+  formNameDiagnostics,
+  formNameNotes,
+  searchSocketNote,
+  validateState,
+  websiteFormNotes,
+  websiteFormProblems
+} from '@pipeline/validate';
 import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
 import { generateProject } from '@generator/index';
 import { headingOutline } from '@generator/checks';
@@ -49,8 +56,15 @@ describe('the website’s contact forms visitors cannot send', () => {
     const health = healthForms(s).filter((d) => d.nodeId === node.id);
     expect(health).toHaveLength(1);
     expect(websiteFormProblems(s)).toEqual(health);
-    expect(health[0].message).toBe(`Lookbook: the contact form is not connected to a form service, so visitors cannot send it. ${FORM_SERVICES.endpoint.missing}`);
-    expect(websiteFormNotes(s)).toEqual([{ message: health[0].message, destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'connection' } }]);
+    expect(health[0].message).toBe(
+      `Lookbook: the contact form is not connected to a form service, so visitors cannot send it. ${FORM_SERVICES.endpoint.missing}`
+    );
+    expect(websiteFormNotes(s)).toEqual([
+      {
+        message: health[0].message,
+        destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'connection' }
+      }
+    ]);
   });
 
   it('tells two forms with the same words apart by where they lead', () => {
@@ -94,13 +108,20 @@ describe('the website’s contact forms visitors cannot send', () => {
   });
 
   it('lists a form in a collection’s layout only while an entry of it is published', () => {
-    const drafted = apply(fresh(), [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon' }]);
+    const drafted = apply(fresh(), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon' }
+    ]);
     const layout = drafted.collections.posts.settings.template!;
     const node = place(drafted, layout);
     expect(healthForms(drafted).map(at)).toContain(`template:posts:${node.id}`);
     expect(websiteFormProblems(drafted).filter((d) => d.owner?.kind === 'template')).toEqual([]);
     const published = apply(drafted, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_soon', draft: false }]);
-    expect(websiteFormProblems(published).filter((d) => d.owner?.kind === 'template').map(at)).toEqual([`template:posts:${node.id}`]);
+    expect(
+      websiteFormProblems(published)
+        .filter((d) => d.owner?.kind === 'template')
+        .map(at)
+    ).toEqual([`template:posts:${node.id}`]);
   });
 
   it('refuses a layout’s form taking its endpoint from each entry, which would let an entry decide where it sends', () => {
@@ -108,21 +129,53 @@ describe('the website’s contact forms visitors cannot send', () => {
     // visitors' messages wherever its excerpt says (#1127).
     const s = apply(fresh(), [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Open studio', draft: false, excerpt: 'https://formspree.io/f/abcd1234' }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_open',
+        title: 'Open studio',
+        draft: false,
+        excerpt: 'https://formspree.io/f/abcd1234'
+      }
     ]);
     const node = place(s, s.collections.posts.settings.template!);
-    expect(() => apply(s, [{ type: 'node.setBinding', owner: { kind: 'template', id: 'posts' }, nodeId: node.id, field: 'prop', prop: 'endpoint', binding: { $entry: 'excerpt' } }])).toThrow(/a form's destination is set on the form, never read from an entry/);
+    expect(() =>
+      apply(s, [
+        {
+          type: 'node.setBinding',
+          owner: { kind: 'template', id: 'posts' },
+          nodeId: node.id,
+          field: 'prop',
+          prop: 'endpoint',
+          binding: { $entry: 'excerpt' }
+        }
+      ])
+    ).toThrow(/a form's destination is set on the form, never read from an entry/);
     // Written by hand, it is an error, and the form is judged by its own settings: it has none, so it cannot send.
     node.props.endpoint = { $entry: 'excerpt' };
-    expect(validateState(s).filter((d) => d.nodeId === node.id).map((d) => [d.severity, d.code])).toEqual(
+    expect(
+      validateState(s)
+        .filter((d) => d.nodeId === node.id)
+        .map((d) => [d.severity, d.code])
+    ).toEqual(
       expect.arrayContaining([
         ['error', 'COLLECTION_SOURCE'],
         ['warning', 'FORM_UNCONNECTED']
       ])
     );
-    expect(websiteFormProblems(s).map((d) => [at(d), d.message])).toEqual([[`template:posts:${node.id}`, `Posts layout: the contact form is not connected to a form service, so visitors cannot send it. ${FORM_SERVICES.endpoint.missing}`]]);
+    expect(websiteFormProblems(s).map((d) => [at(d), d.message])).toEqual([
+      [
+        `template:posts:${node.id}`,
+        `Posts layout: the contact form is not connected to a form service, so visitors cannot send it. ${FORM_SERVICES.endpoint.missing}`
+      ]
+    ]);
     // Go to form opens the layout at the setting, typed in Content.
-    const dest = { kind: 'form' as const, owner: { kind: 'template' as const, id: 'posts' }, nodeId: node.id, setting: 'connection' as const };
+    const dest = {
+      kind: 'form' as const,
+      owner: { kind: 'template' as const, id: 'posts' },
+      nodeId: node.id,
+      setting: 'connection' as const
+    };
     expect(formDestinationField(s, dest)).toEqual({ prop: 'endpoint', label: 'Form endpoint URL' });
   });
 
@@ -131,15 +184,44 @@ describe('the website’s contact forms visitors cannot send', () => {
     const s = apply(fresh(), [
       { type: 'collection.create', collectionId: 'posts' },
       { type: 'collection.update', collectionId: 'posts', fields: { invite: { type: 'string', label: 'Invitation' } } },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Open studio', draft: false, values: { invite: 'Book a studio visit' } },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_blank', title: 'Coming soon', draft: false, values: { invite: 'Ask about the launch' } }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_open',
+        title: 'Open studio',
+        draft: false,
+        values: { invite: 'Book a studio visit' }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_blank',
+        title: 'Coming soon',
+        draft: false,
+        values: { invite: 'Ask about the launch' }
+      }
     ]);
     const node = place(s, s.collections.posts.settings.template!, { provider: 'endpoint', endpoint: 'https://formspree.io/f/abcd1234' });
-    const bound = apply(s, [{ type: 'node.setBinding', owner: { kind: 'template', id: 'posts' }, nodeId: node.id, field: 'prop', prop: 'heading', binding: { $entry: 'field.invite' } }]);
-    expect(validateState(bound).filter((d) => d.nodeId === node.id && (d.severity === 'error' || d.code === 'FORM_UNCONNECTED'))).toEqual([]);
+    const bound = apply(s, [
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'template', id: 'posts' },
+        nodeId: node.id,
+        field: 'prop',
+        prop: 'heading',
+        binding: { $entry: 'field.invite' }
+      }
+    ]);
+    expect(validateState(bound).filter((d) => d.nodeId === node.id && (d.severity === 'error' || d.code === 'FORM_UNCONNECTED'))).toEqual(
+      []
+    );
     expect(websiteFormProblems(bound)).toEqual([]);
-    const page = (slug: string) => String([...generateProject(bound).entries()].find(([path]) => path.includes(slug) && path.endsWith('.svelte'))?.[1]);
-    for (const [slug, invite] of [['open-studio', 'Book a studio visit'], ['coming-soon', 'Ask about the launch']]) {
+    const page = (slug: string) =>
+      String([...generateProject(bound).entries()].find(([path]) => path.includes(slug) && path.endsWith('.svelte'))?.[1]);
+    for (const [slug, invite] of [
+      ['open-studio', 'Book a studio visit'],
+      ['coming-soon', 'Ask about the launch']
+    ]) {
       expect(page(slug)).toContain(invite);
       expect(page(slug)).toContain('https://formspree.io/f/abcd1234');
     }
@@ -150,7 +232,10 @@ describe('the website’s contact forms visitors cannot send', () => {
     const { s, node } = lookbook({ provider: 'web3forms', accessKey: unreadable });
     expect(() => validateState(s)).not.toThrow();
     // A layout's form, with a key of its own no one can read.
-    const posts = apply(fresh(), [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', draft: false }]);
+    const posts = apply(fresh(), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', draft: false }
+    ]);
     place(posts, posts.collections.posts.settings.template!, { provider: 'web3forms', accessKey: unreadable });
     expect(() => validateState(posts)).not.toThrow();
     expect(() => websiteFormProblems(posts)).not.toThrow();
@@ -173,14 +258,17 @@ describe('the public URL note', () => {
 
 describe('the SearchSocket note (#1903)', () => {
   const ENDPOINT = 'https://search.example.com/api/search';
-  const withSearch = (s: ProjectState = fresh()) => apply(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'site.search' }]);
-  const socket = (s: ProjectState, search: Record<string, unknown> = {}) => apply(s, [{ type: 'site.update', search: { provider: 'searchsocket', ...search } } as Parameters<typeof applyOperations>[1][number]]);
+  const withSearch = (s: ProjectState = fresh()) =>
+    apply(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'site.search' }]);
+  const socket = (s: ProjectState, search: Record<string, unknown> = {}) =>
+    apply(s, [{ type: 'site.update', search: { provider: 'searchsocket', ...search } } as Parameters<typeof applyOperations>[1][number]]);
 
   it('names a published Site search asking SearchSocket with no address, leading to Site search', () => {
     const s = socket(withSearch());
     const note = searchSocketNote(s)!;
     expect(note).toEqual({
-      message: 'Site search uses Upstash search (SearchSocket), but no Search address is set, so every search on the website fails. Set the Search address, or choose This site’s own index, in Site settings › Site search, then export again.',
+      message:
+        'Site search uses Upstash search (SearchSocket), but no Search address is set, so every search on the website fails. Set the Search address, or choose This site’s own index, in Site settings › Site search, then export again.',
       destination: { kind: 'site', field: 'search' }
     });
     expect(destinationLabel(note.destination!)).toBe('Go to Site search');
@@ -190,11 +278,18 @@ describe('the SearchSocket note (#1903)', () => {
     unusable.site.search = { provider: 'searchsocket', endpoint: 'http://search.example.com/api/search' };
     expect(noteState(unusable, note, [])).toBe('open');
     expect(noteState(socket(s, { endpoint: ENDPOINT }), note, [])).toBe('fixed');
-    expect(noteState(apply(s, [{ type: 'site.update', search: { provider: 'builtin' } } as Parameters<typeof applyOperations>[1][number]]), note, [])).toBe('fixed');
+    expect(
+      noteState(
+        apply(s, [{ type: 'site.update', search: { provider: 'builtin' } } as Parameters<typeof applyOperations>[1][number]]),
+        note,
+        []
+      )
+    ).toBe('fixed');
     // Gone once the website shows no Site search: its page made a draft, or the box removed.
     const gone = structuredClone(s);
     const home = gone.pages[gone.site.homePageId];
-    for (const id of Object.keys(home.nodes)) if (home.nodes[id].kind === 'instance' && (home.nodes[id] as InstanceNode).definitionId.includes('search')) delete home.nodes[id];
+    for (const id of Object.keys(home.nodes))
+      if (home.nodes[id].kind === 'instance' && (home.nodes[id] as InstanceNode).definitionId.includes('search')) delete home.nodes[id];
     home.rootIds = home.rootIds.filter((id) => Object.hasOwn(home.nodes, id));
     expect(noteState(gone, note, [])).toBe('gone');
   });
@@ -214,7 +309,13 @@ describe('the SearchSocket note (#1903)', () => {
     expect(searchSocketNote(withSearch())).toBeNull();
     // SearchSocket chosen, but no published page searches.
     expect(searchSocketNote(socket(fresh()))).toBeNull();
-    const draft = socket(apply(fresh(), [{ type: 'page.create', pageId: 'pg_find', title: 'Find', route: '/find/', draft: true } as Parameters<typeof applyOperations>[1][number]]));
+    const draft = socket(
+      apply(fresh(), [
+        { type: 'page.create', pageId: 'pg_find', title: 'Find', route: '/find/', draft: true } as Parameters<
+          typeof applyOperations
+        >[1][number]
+      ])
+    );
     const onDraft = apply(draft, [{ type: 'node.insert', owner: { kind: 'page', id: 'pg_find' }, componentId: 'site.search' }]);
     expect(searchSocketNote(onDraft)).toBeNull();
   });
@@ -233,15 +334,20 @@ describe('the signup form block (#664)', () => {
     expect(found[0].message).toMatch(/the signup form is not connected to a form service, so visitors cannot send it\. /);
     expect(destinationForDiagnostic(next, found[0])).toEqual({ kind: 'form', owner, nodeId: 'n_signup', setting: 'connection' });
     // Listed before an export, leading to its endpoint.
-    const signupNote = (s: ProjectState) => websiteFormNotes(s).find((n) => n.destination?.kind === 'form' && n.destination.nodeId === 'n_signup');
+    const signupNote = (s: ProjectState) =>
+      websiteFormNotes(s).find((n) => n.destination?.kind === 'form' && n.destination.nodeId === 'n_signup');
     const note = signupNote(next);
     expect(note?.message).toBe(found[0].message);
     expect(note?.destination?.kind === 'form' ? formDestinationField(next, note.destination) : null).toMatchObject({ prop: 'endpoint' });
     // With Web3Forms chosen, it leads to the access key instead.
     const web3 = apply(next, [{ type: 'instance.setProp', owner, nodeId: 'n_signup', prop: 'provider', value: 'web3forms' }]);
     const keyNote = signupNote(web3);
-    expect(keyNote?.destination?.kind === 'form' ? formDestinationField(web3, keyNote.destination) : null).toMatchObject({ prop: 'accessKey' });
-    const connected = apply(next, [{ type: 'instance.setProp', owner, nodeId: 'n_signup', prop: 'endpoint', value: 'https://formspree.io/f/abc123' }]);
+    expect(keyNote?.destination?.kind === 'form' ? formDestinationField(web3, keyNote.destination) : null).toMatchObject({
+      prop: 'accessKey'
+    });
+    const connected = apply(next, [
+      { type: 'instance.setProp', owner, nodeId: 'n_signup', prop: 'endpoint', value: 'https://formspree.io/f/abc123' }
+    ]);
     expect(healthForms(connected).filter((d) => d.nodeId === 'n_signup')).toEqual([]);
     expect(signupNote(connected)).toBeUndefined();
   });
@@ -254,7 +360,11 @@ describe('the signup form block (#664)', () => {
       { type: 'node.insert', newNodeId: 'n_signsec', owner, parentId: null, componentId: 'layout.section' },
       { type: 'node.insert', newNodeId: 'n_signup', owner, parentId: 'n_signsec', slot: 'content', componentId: 'block.signup' }
     ]);
-    expect(headingOutline(next, s.site.homePageId).filter((h) => h.text === 'Get our newsletter').map((h) => h.level)).toEqual([3]);
+    expect(
+      headingOutline(next, s.site.homePageId)
+        .filter((h) => h.text === 'Get our newsletter')
+        .map((h) => h.level)
+    ).toEqual([3]);
     // The copy's headings sit one below its own title (#): a Heading 3 is ####, as a section's Heading 2 is ###.
     expect(generateProject(next).get('static/index.html.md')).toMatch(/^#### Get our newsletter$/m);
   });
@@ -272,10 +382,18 @@ describe('the signup form block (#664)', () => {
       { type: 'node.insert', newNodeId: 'n_signup2', owner, parentId: 'n_signsec', slot: 'content', componentId: 'block.signup' },
       { type: 'node.insert', newNodeId: 'n_contact', owner, parentId: null, componentId: 'contact.form' }
     ]);
-    const signups = apply(base, [...netlify('n_signup1', 'newsletter'), ...netlify('n_signup2', 'newsletter'), ...netlify('n_contact', 'contact')]);
-    expect(formNameDiagnostics(signups).map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringContaining('2 signup forms send to the Netlify form “newsletter”')]));
+    const signups = apply(base, [
+      ...netlify('n_signup1', 'newsletter'),
+      ...netlify('n_signup2', 'newsletter'),
+      ...netlify('n_contact', 'contact')
+    ]);
+    expect(formNameDiagnostics(signups).map((d) => d.message)).toEqual(
+      expect.arrayContaining([expect.stringContaining('2 signup forms send to the Netlify form “newsletter”')])
+    );
     const mixed = apply(base, [...netlify('n_signup1', 'contact'), ...netlify('n_contact', 'contact')]);
-    expect(formNameDiagnostics(mixed).map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringContaining('2 forms send to the Netlify form “contact”')]));
+    expect(formNameDiagnostics(mixed).map((d) => d.message)).toEqual(
+      expect.arrayContaining([expect.stringContaining('2 forms send to the Netlify form “contact”')])
+    );
   });
 });
 
@@ -284,25 +402,55 @@ describe('where a Project health finding leads', () => {
     const { s, node } = lookbook();
     const owner: OwnerRef = { kind: 'page', id: 'pg_lookbook' };
     const finding = (code: string): Diagnostic => ({ severity: 'warning', code, message: '', owner, nodeId: node.id });
-    expect(destinationForDiagnostic(s, finding('FORM_UNCONNECTED'))).toEqual({ kind: 'form', owner, nodeId: node.id, setting: 'connection' });
+    expect(destinationForDiagnostic(s, finding('FORM_UNCONNECTED'))).toEqual({
+      kind: 'form',
+      owner,
+      nodeId: node.id,
+      setting: 'connection'
+    });
     expect(destinationForDiagnostic(s, finding('FORM_FIELD_KEYS'))).toEqual({ kind: 'form', owner, nodeId: node.id, setting: 'fieldKeys' });
-    expect(destinationForDiagnostic(s, finding('FORM_NO_CHOICES'))).toEqual({ kind: 'form', owner, nodeId: node.id, setting: 'fieldChoices' });
-    expect(destinationForDiagnostic(s, finding('FORM_NAME_DUPLICATE'))).toEqual({ kind: 'form', owner, nodeId: node.id, setting: 'formName' });
+    expect(destinationForDiagnostic(s, finding('FORM_NO_CHOICES'))).toEqual({
+      kind: 'form',
+      owner,
+      nodeId: node.id,
+      setting: 'fieldChoices'
+    });
+    expect(destinationForDiagnostic(s, finding('FORM_NAME_DUPLICATE'))).toEqual({
+      kind: 'form',
+      owner,
+      nodeId: node.id,
+      setting: 'formName'
+    });
     // Anything else keeps its own action.
     expect(destinationForDiagnostic(s, finding('BUTTON_UNLINKED'))).toBeNull();
     // The site's icon or sharing image, set to something that is not a picture: Site details.
-    expect(destinationForDiagnostic(s, { severity: 'error', code: 'ASSET_NOT_IMAGE', message: '', site: 'favicon' })).toEqual({ kind: 'site', field: 'favicon' });
-    expect(destinationForDiagnostic(s, { severity: 'error', code: 'ASSET_NOT_IMAGE', message: '', site: 'socialImage' })).toEqual({ kind: 'site', field: 'socialImage' });
+    expect(destinationForDiagnostic(s, { severity: 'error', code: 'ASSET_NOT_IMAGE', message: '', site: 'favicon' })).toEqual({
+      kind: 'site',
+      field: 'favicon'
+    });
+    expect(destinationForDiagnostic(s, { severity: 'error', code: 'ASSET_NOT_IMAGE', message: '', site: 'socialImage' })).toEqual({
+      kind: 'site',
+      field: 'socialImage'
+    });
     // A page's own sharing image is the page's, not the site's.
     expect(destinationForDiagnostic(s, { severity: 'error', code: 'ASSET_NOT_IMAGE', message: '', owner, site: 'socialImage' })).toBeNull();
-    expect([destinationLabel({ kind: 'form', owner, nodeId: node.id, setting: 'connection' }), destinationLabel({ kind: 'site', field: 'baseUrl' })]).toEqual(['Go to form', 'Go to Public URL']);
+    expect([
+      destinationLabel({ kind: 'form', owner, nodeId: node.id, setting: 'connection' }),
+      destinationLabel({ kind: 'site', field: 'baseUrl' })
+    ]).toEqual(['Go to form', 'Go to Public URL']);
   });
 
   it('keeps Show on page for a clash found at a placement whose design holds the form', () => {
     const s = fresh();
     const form = s.components[installComponent(s, 'contact.form')];
     // A banner design of the project's own, placed on Home, whose tree holds the form.
-    const wrapper = projectDesign(s, { componentId: 'project.banner', name: 'Banner', properties: {}, parts: {}, build: (b) => b.el('root', 'section', {}, []) });
+    const wrapper = projectDesign(s, {
+      componentId: 'project.banner',
+      name: 'Banner',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [])
+    });
     const inner = makeInstance(form, { provider: 'netlify' });
     wrapper.tree!.nodes[inner.id] = inner;
     (wrapper.tree!.nodes[wrapper.tree!.rootIds[0]] as { children: string[] }).children.push(inner.id);
@@ -323,7 +471,12 @@ describe('where a Project health finding leads', () => {
 
   it('focuses the setting the form’s service needs now, or the service when none can be read', () => {
     const { s, node } = lookbook();
-    const dest = { kind: 'form' as const, owner: { kind: 'page' as const, id: 'pg_lookbook' }, nodeId: node.id, setting: 'connection' as const };
+    const dest = {
+      kind: 'form' as const,
+      owner: { kind: 'page' as const, id: 'pg_lookbook' },
+      nodeId: node.id,
+      setting: 'connection' as const
+    };
     expect(formDestinationField(s, dest)?.prop).toBe('endpoint');
     node.props.provider = 'web3forms';
     expect(formDestinationField(s, dest)?.prop).toBe('accessKey');
@@ -338,8 +491,18 @@ describe('where a Project health finding leads', () => {
       { id: 'f_again', label: 'Your name', name: 'name', type: 'text' }
     ];
     node.props.fields = fields;
-    expect(formDestinationField(s, { ...dest, setting: 'fieldKeys' })).toEqual({ prop: 'fields', label: 'Fields', itemId: 'f_again', field: 'name' });
-    expect(formDestinationField(s, { ...dest, setting: 'fieldChoices' })).toEqual({ prop: 'fields', label: 'Fields', itemId: 'f_pick', field: 'options' });
+    expect(formDestinationField(s, { ...dest, setting: 'fieldKeys' })).toEqual({
+      prop: 'fields',
+      label: 'Fields',
+      itemId: 'f_again',
+      field: 'name'
+    });
+    expect(formDestinationField(s, { ...dest, setting: 'fieldChoices' })).toEqual({
+      prop: 'fields',
+      label: 'Fields',
+      itemId: 'f_pick',
+      field: 'options'
+    });
     node.props.fields = [fields[0]];
     expect(formDestinationField(s, { ...dest, setting: 'fieldKeys' })).toEqual({ prop: 'fields', label: 'Fields' });
     // A form deleted since has nowhere to go.
@@ -355,11 +518,15 @@ describe('where a Project health finding leads', () => {
     ];
     const findings = validateState(s).filter((d) => d.code === 'FORM_NO_CHOICES' && d.nodeId === node.id);
     expect(findings.map((d) => d.site)).toEqual([`${node.id}|fields|f_one`, `${node.id}|fields|f_two`]);
-    const rows = findings.map((d) => formDestinationField(s, destinationForDiagnostic(s, d) as Parameters<typeof formDestinationField>[1])?.itemId);
+    const rows = findings.map(
+      (d) => formDestinationField(s, destinationForDiagnostic(s, d) as Parameters<typeof formDestinationField>[1])?.itemId
+    );
     expect(rows).toEqual(['f_one', 'f_two']);
     // A row deleted since: the first that still has the problem.
     node.props.fields = [(node.props.fields as unknown[])[1]];
-    expect(formDestinationField(s, destinationForDiagnostic(s, findings[0]) as Parameters<typeof formDestinationField>[1])?.itemId).toBe('f_two');
+    expect(formDestinationField(s, destinationForDiagnostic(s, findings[0]) as Parameters<typeof formDestinationField>[1])?.itemId).toBe(
+      'f_two'
+    );
   });
 });
 
@@ -374,9 +541,19 @@ describe('an earlier export’s note, read against the project now', () => {
     const renamed = apply(s, [{ type: 'page.update', pageId: 'pg_lookbook', title: 'Look book' }]);
     expect(noteState(renamed, note, websiteFormNotes(renamed))).toBe('open');
     // Another service with its setting still missing is still a form visitors cannot send.
-    const switched = apply(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, prop: 'provider', value: 'web3forms' }]);
+    const switched = apply(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, prop: 'provider', value: 'web3forms' }
+    ]);
     expect(noteState(switched, note, websiteFormNotes(switched))).toBe('open');
-    const connected = apply(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, prop: 'endpoint', value: 'https://formspree.io/f/abcd1234' }]);
+    const connected = apply(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: 'pg_lookbook' },
+        nodeId: node.id,
+        prop: 'endpoint',
+        value: 'https://formspree.io/f/abcd1234'
+      }
+    ]);
     expect(noteState(connected, note, websiteFormNotes(connected))).toBe('fixed');
     const drafted = apply(s, [{ type: 'page.update', pageId: 'pg_lookbook', draft: true }]);
     expect(noteState(drafted, note, websiteFormNotes(drafted))).toBe('gone');
@@ -410,12 +587,23 @@ describe('a contact form made unique', () => {
     const { s, node } = lookbook();
     const before = healthForms(s).filter((d) => d.nodeId === node.id);
     expect(before).toHaveLength(1);
-    const made = apply(s, [{ type: 'component.makeUnique', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, name: 'Enquiry form' }]);
+    const made = apply(s, [
+      { type: 'component.makeUnique', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, name: 'Enquiry form' }
+    ]);
     const copy = made.pages.pg_lookbook.nodes[node.id] as InstanceNode;
     expect(made.components[copy.definitionId].componentId).not.toBe('contact.form');
-    expect(healthForms(made).filter((d) => d.nodeId === node.id).map((d) => d.message)).toEqual(before.map((d) => d.message));
+    expect(
+      healthForms(made)
+        .filter((d) => d.nodeId === node.id)
+        .map((d) => d.message)
+    ).toEqual(before.map((d) => d.message));
     expect(websiteFormNotes(made).map((n) => n.message)).toEqual(websiteFormNotes(s).map((n) => n.message));
-    expect(websiteFormNotes(made)[0].destination).toEqual({ kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'connection' });
+    expect(websiteFormNotes(made)[0].destination).toEqual({
+      kind: 'form',
+      owner: { kind: 'page', id: 'pg_lookbook' },
+      nodeId: node.id,
+      setting: 'connection'
+    });
   });
 });
 
@@ -429,7 +617,9 @@ describe('publish notes that lead to a fix (#2664)', () => {
     expect(said.destination).toEqual({ kind: 'form', owner: { kind: 'page', id: pageId }, nodeId: node.id, setting: 'formName' });
     expect(destinationLabel(said.destination!)).toBe('Go to form');
     expect(noteState(s, said, websiteFormNotes(s))).toBe('open');
-    const renamed = apply(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: other.id, prop: 'formName', value: 'callback' }]);
+    const renamed = apply(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: other.id, prop: 'formName', value: 'callback' }
+    ]);
     expect(formNameNotes(renamed)).toEqual([]);
     expect(noteState(renamed, said, websiteFormNotes(renamed))).toBe('fixed');
   });
@@ -439,7 +629,9 @@ describe('publish notes that lead to a fix (#2664)', () => {
     place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'enquiry' });
     place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'enquiry' });
     const [said] = formNameNotes(s);
-    const renamed = apply(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: node.id, prop: 'formName', value: 'callback' }]);
+    const renamed = apply(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: node.id, prop: 'formName', value: 'callback' }
+    ]);
     expect(noteState(renamed, said, websiteFormNotes(renamed))).toBeNull();
   });
 
@@ -448,7 +640,9 @@ describe('publish notes that lead to a fix (#2664)', () => {
     place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'enquiry' });
     place(s, s.pages.pg_lookbook, { provider: 'netlify', formName: 'callback' });
     const [said] = formNameNotes(s);
-    const renamed = apply(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: node.id, prop: 'formName', value: 'callback' }]);
+    const renamed = apply(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: node.id, prop: 'formName', value: 'callback' }
+    ]);
     expect(noteState(renamed, said, websiteFormNotes(renamed))).toBe('open');
   });
 

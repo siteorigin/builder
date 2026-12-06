@@ -9,28 +9,51 @@ const { WORK, SHOTS: OUT, cleanup } = scratch('focus');
 const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Focus Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
 // Focus editing needs a managed image node; the shipped image parts are marked code elements.
-await win.evaluate(async (placements) => {
-  const home = (await window.builder.project.snapshot()).state.site.homePageId;
-  for (const [name, assetId, ratio, index] of placements) {
-    const made = await window.builder.project.apply({ operations: [{ type: 'component.upsert', name,
-      properties: { image: { type: 'image', label: 'Image', default: { assetId, alt: name } } },
-      parts: { media: { nodeId: 'media', label: 'Image', styleControls: ['aspectRatio', 'objectFit', 'objectPosition'] } },
-      nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['media'] },
-        { kind: 'image', id: 'media', image: { $prop: 'image' }, styles: { base: { aspectRatio: ratio, objectFit: 'cover' } } }] }] }, { label: `Make ${name}` });
-    if (!made.ok) throw new Error(made.error?.message);
-    const placed = await window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index, definitionId: made.results[0].definitionId }] }, { label: `Place ${name}` });
-    if (!placed.ok) throw new Error(placed.error?.message);
-  }
-}, [
-  ['Editable focus hero', sampleAsset('hero'), '4/5', 0],
-  ['Editable focus media', sampleAsset('studio'), '4/3', 1]
-]);
+await win.evaluate(
+  async (placements) => {
+    const home = (await window.builder.project.snapshot()).state.site.homePageId;
+    for (const [name, assetId, ratio, index] of placements) {
+      const made = await window.builder.project.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              name,
+              properties: { image: { type: 'image', label: 'Image', default: { assetId, alt: name } } },
+              parts: { media: { nodeId: 'media', label: 'Image', styleControls: ['aspectRatio', 'objectFit', 'objectPosition'] } },
+              nodes: [
+                { kind: 'element', id: 'root', tag: 'section', children: ['media'] },
+                { kind: 'image', id: 'media', image: { $prop: 'image' }, styles: { base: { aspectRatio: ratio, objectFit: 'cover' } } }
+              ]
+            }
+          ]
+        },
+        { label: `Make ${name}` }
+      );
+      if (!made.ok) throw new Error(made.error?.message);
+      const placed = await window.builder.project.apply(
+        {
+          operations: [
+            { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index, definitionId: made.results[0].definitionId }
+          ]
+        },
+        { label: `Place ${name}` }
+      );
+      if (!placed.ok) throw new Error(placed.error?.message);
+    }
+  },
+  [
+    ['Editable focus hero', sampleAsset('hero'), '4/5', 0],
+    ['Editable focus media', sampleAsset('studio'), '4/3', 1]
+  ]
+);
 const dir = join(WORK, 'sites', 'focus-studio');
 const siteCss = () => readFileSync(join(dir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
 const block = (css, media) => (media ? (css.split(`@media ${media}`)[1] ?? '').split('@media')[0] : css.split('@media')[0]);
 const PHONE = '(max-width: 767.98px)';
 const positions = (css) => [...css.matchAll(/object-position: ([\d.]+)% ([\d.]+)%/g)].map((m) => [Number(m[1]), Number(m[2])]);
-const near = (actual, expected, what, slack = 1.5) => assert.ok(Math.abs(actual - expected) <= slack, `${what}: ${actual} is not within ${slack} of ${expected}`);
+const near = (actual, expected, what, slack = 1.5) =>
+  assert.ok(Math.abs(actual - expected) <= slack, `${what}: ${actual} is not within ${slack} of ${expected}`);
 const editableImage = async (name) => {
   const s = await win.evaluate(() => window.builder.project.snapshot());
   const page = s.state.pages[s.state.site.homePageId];
@@ -50,7 +73,15 @@ async function selectPart(img, section) {
   await openInspector(win);
   await eventually(() => img.scrollIntoViewIfNeeded({ timeout: 3000 }), 30000);
   await img.click({ modifiers: ['Alt'] });
-  await eventually(async () => assert.match(await win.locator('.insp-head').first().innerText(), new RegExp(`Image[\\s\\S]*Part of ${section}`), `the ${section} image is selected`), 15000);
+  await eventually(
+    async () =>
+      assert.match(
+        await win.locator('.insp-head').first().innerText(),
+        new RegExp(`Image[\\s\\S]*Part of ${section}`),
+        `the ${section} image is selected`
+      ),
+    15000
+  );
   await styleRow('Aspect ratio').waitFor({ timeout: 15000 });
 }
 
@@ -72,12 +103,20 @@ await studio.waitFor({ timeout: 30000 });
 await selectPart(studio, 'Editable focus media');
 await win.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: 'All sizes', exact: true }).click();
 await styleRow('Aspect ratio').locator('select').selectOption('1/1');
-await eventually(async () => assert.match(await win.locator('.focus-caption').innerText(), /67% of the picture’s width shows/, 'a 3:2 photo in a square loses a third of its width'));
+await eventually(async () =>
+  assert.match(
+    await win.locator('.focus-caption').innerText(),
+    /67% of the picture’s width shows/,
+    'a 3:2 photo in a square loses a third of its width'
+  )
+);
 await across.click();
 await across.fill('20');
 await across.press('Enter');
 await eventually(() => assert.deepEqual(positions(block(siteCss(), null)), [[20, 50]], 'the all-sizes focus is generated'));
-await eventually(async () => assert.equal(await studio.evaluate((el) => getComputedStyle(el).objectPosition), '20% 50%', 'the canvas shows it'));
+await eventually(async () =>
+  assert.equal(await studio.evaluate((el) => getComputedStyle(el).objectPosition), '20% 50%', 'the canvas shows it')
+);
 await win.screenshot({ path: join(OUT, 'focus-01-square.png') });
 
 step('Portrait 1 in the Home hero, cropped to 16:9 on phones');
@@ -86,7 +125,20 @@ await win.evaluate(async (assetId) => {
   const s = await window.builder.project.snapshot();
   const page = s.state.pages[s.state.site.homePageId];
   const hero = page.nodes[page.rootIds[0]];
-  const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: hero.id, prop: 'image', value: { assetId, alt: 'Portrait of Hannah Wells' } }] }, { label: 'Change image' });
+  const r = await window.builder.project.apply(
+    {
+      operations: [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: page.id },
+          nodeId: hero.id,
+          prop: 'image',
+          value: { assetId, alt: 'Portrait of Hannah Wells' }
+        }
+      ]
+    },
+    { label: 'Change image' }
+  );
   if (!r.ok) throw new Error(JSON.stringify(r.error));
 }, person1);
 const heroImg = await editableImage('Editable focus hero');
@@ -98,9 +150,16 @@ await eventually(() => assert.match(block(siteCss(), PHONE), /aspect-ratio: 16\/
 
 step('the inspector shows the crop the phone gets');
 await pad.and(win.locator('.is-cropped')).waitFor({ timeout: 15000 });
-await eventually(async () => assert.match(await win.locator('.focus-caption').innerText(), /45% of the picture’s height shows/, 'the caption names the crop'));
+await eventually(async () =>
+  assert.match(await win.locator('.focus-caption').innerText(), /45% of the picture’s height shows/, 'the caption names the crop')
+);
 // The window drawn on the picture is the part of it the canvas shows: compare with the rendered image.
-const measure = () => heroImg.evaluate((el) => ({ natural: el.naturalWidth / el.naturalHeight, box: el.clientWidth / el.clientHeight, fit: getComputedStyle(el).objectFit }));
+const measure = () =>
+  heroImg.evaluate((el) => ({
+    natural: el.naturalWidth / el.naturalHeight,
+    box: el.clientWidth / el.clientHeight,
+    fit: getComputedStyle(el).objectFit
+  }));
 // The canvas picks up the new stylesheet a moment after it is written.
 const shown = await eventually(async () => {
   const m = await measure();
@@ -130,7 +189,13 @@ await eventually(async () => {
   near((w.y - p.y) / p.height, (1 - shown.natural / shown.box) * (dragged[1] / 100), 'the drawn crop moved with the focus', 0.02);
 });
 assert.deepEqual(positions(block(siteCss(), null)), [[20, 50]], 'other sizes keep their focus: only the square photo has one');
-await eventually(async () => assert.equal(await heroImg.evaluate((el) => getComputedStyle(el).objectPosition), `${dragged[0]}% ${dragged[1]}%`, 'the canvas shows the new focus'));
+await eventually(async () =>
+  assert.equal(
+    await heroImg.evaluate((el) => getComputedStyle(el).objectPosition),
+    `${dragged[0]}% ${dragged[1]}%`,
+    'the canvas shows the new focus'
+  )
+);
 await win.screenshot({ path: join(OUT, 'focus-03-dragged.png') });
 
 step('a drag released outside the picture stops at its edge');
@@ -168,7 +233,11 @@ await across.press('Escape');
 // The export restarts the preview, so nothing after it clicks in the canvas.
 step('export');
 const exportDir = join(WORK, 'export-site');
-const er = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), exportDir), 300000, 'Static export');
+const er = await withTimeout(
+  win.evaluate((dest) => window.builderTest.exportStatic(dest), exportDir),
+  300000,
+  'Static export'
+);
 assert.ok(er.ok, `export succeeded: ${er.message}`);
 const exportedCss = readdirSync(exportDir, { recursive: true })
   .filter((f) => String(f).endsWith('.css'))
@@ -182,7 +251,11 @@ const ids = await win.evaluate(async () => {
 });
 const rule = (id) => `\\.so-o-${id}-media\\.so-o-${id}-media\\{[^}]*`;
 // The minified query reads "(width<=767.98px)" or "(max-width:767.98px)", depending on the CSS minifier.
-assert.match(exportedCss, new RegExp(`@media \\((?:width\\s*<=\\s*|max-width:\\s*)767\\.98px\\)\\{[^@]*${rule(ids.hero)}object-position:\\s*20% 75%`), 'the exported hero carries its phone focal point');
+assert.match(
+  exportedCss,
+  new RegExp(`@media \\((?:width\\s*<=\\s*|max-width:\\s*)767\\.98px\\)\\{[^@]*${rule(ids.hero)}object-position:\\s*20% 75%`),
+  'the exported hero carries its phone focal point'
+);
 assert.match(exportedCss, new RegExp(`(?:^|\\})${rule(ids.media)}object-position:\\s*20% 50%`), 'and the square photo its all-sizes one');
 
 step('Center');
@@ -195,7 +268,9 @@ step('Undo takes back one change at a time');
 await undo();
 await eventually(() => assert.deepEqual(positions(block(siteCss(), PHONE)), [[20, 75]], 'Undo restores the typed values'));
 await undo();
-await eventually(() => assert.deepEqual(positions(block(siteCss(), PHONE)), [[20, 100]], 'Undo takes back Down alone, leaving Across on the last drag'));
+await eventually(() =>
+  assert.deepEqual(positions(block(siteCss(), PHONE)), [[20, 100]], 'Undo takes back Down alone, leaving Across on the last drag')
+);
 await undo();
 await eventually(() => assert.deepEqual(positions(block(siteCss(), PHONE)), [[50, 100]], 'Undo restores the second drag'));
 await undo();
@@ -205,7 +280,9 @@ await eventually(() => assert.deepEqual(positions(block(siteCss(), PHONE)), [], 
 assert.deepEqual(positions(siteCss()), [[20, 50]], 'the square photo keeps its own');
 assert.match(block(siteCss(), PHONE), /aspect-ratio: 16\/9/, 'the crop itself stays');
 await eventually(async () => assert.equal(await across.inputValue(), '', 'the inspector shows the value as it is again'));
-await eventually(async () => assert.equal(await heroImg.evaluate((el) => getComputedStyle(el).objectPosition), '50% 50%', 'the canvas is back at the center'));
+await eventually(async () =>
+  assert.equal(await heroImg.evaluate((el) => getComputedStyle(el).objectPosition), '50% 50%', 'the canvas is back at the center')
+);
 // Then the hero's ratio and picture, and the square photo's focus, its crop staying.
 await undo();
 await eventually(() => assert.doesNotMatch(block(siteCss(), PHONE), /aspect-ratio: 16\/9/, 'Undo takes back the phone crop'));

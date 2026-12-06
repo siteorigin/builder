@@ -22,7 +22,10 @@ export function activityHint(iso: string, now = new Date(), locale?: string): st
   const days = Math.round((dayStart(now) - dayStart(d)) / 86400000);
   if (days === 0) return d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
   if (days === 1) return 'Yesterday';
-  return d.toLocaleDateString(locale, d.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+  return d.toLocaleDateString(
+    locale,
+    d.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' }
+  );
 }
 
 /** The same, said in full for a list row: “today at 2:40 pm”, “yesterday”, “on 20 Nov”. */
@@ -46,7 +49,10 @@ export function cutFromRequest(c: Pick<ConversationSummary, 'title' | 'named' | 
  * The part of a matched request worth showing: the match with some words either side, on one line, with an ellipsis
  * where the request goes on. A match deep in a long request is shown where it is, never cut off by a clamp.
  */
-export function matchExcerpt(m: Pick<ConversationMatch, 'text' | 'start' | 'end'>, around = 48): { before: string; hit: string; after: string } {
+export function matchExcerpt(
+  m: Pick<ConversationMatch, 'text' | 'start' | 'end'>,
+  around = 48
+): { before: string; hit: string; after: string } {
   const flat = (s: string) => s.replace(/\s+/g, ' ');
   let from = Math.max(0, m.start - around);
   let to = Math.min(m.text.length, m.end + around);

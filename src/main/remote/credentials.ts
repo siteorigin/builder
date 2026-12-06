@@ -71,7 +71,16 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 function ownerOk(o: unknown): o is CredentialOwner {
   const v = o as CredentialOwner;
-  if (!isRecord(v) || typeof v.projectId !== 'string' || !v.projectId || typeof v.dir !== 'string' || !isAbsolute(v.dir) || typeof v.url !== 'string' || !publishBranchOk(v.branch)) return false;
+  if (
+    !isRecord(v) ||
+    typeof v.projectId !== 'string' ||
+    !v.projectId ||
+    typeof v.dir !== 'string' ||
+    !isAbsolute(v.dir) ||
+    typeof v.url !== 'string' ||
+    !publishBranchOk(v.branch)
+  )
+    return false;
   try {
     return approveEndpoint(v.url) === v.url;
   } catch {
@@ -79,7 +88,8 @@ function ownerOk(o: unknown): o is CredentialOwner {
   }
 }
 
-const sameOwner = (a: CredentialOwner, b: CredentialOwner) => a.projectId === b.projectId && a.dir === b.dir && a.url === b.url && a.branch === b.branch;
+const sameOwner = (a: CredentialOwner, b: CredentialOwner) =>
+  a.projectId === b.projectId && a.dir === b.dir && a.url === b.url && a.branch === b.branch;
 
 const entryOk = (e: unknown): e is Entry => ownerOk(e) && remoteAuthOk({ username: (e as Entry).username, password: (e as Entry).token });
 
@@ -91,7 +101,9 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
    * the read, so the next change never writes over every other credential.
    */
   const read = async (): Promise<CredentialFile> => {
-    const text = await readCredentialFile(file()).catch((e: unknown) => Promise.reject(new RemoteCredentialError(unreadableCredentials('Your saved publishing credentials', e))));
+    const text = await readCredentialFile(file()).catch((e: unknown) =>
+      Promise.reject(new RemoteCredentialError(unreadableCredentials('Your saved publishing credentials', e)))
+    );
     if (text === null) return {};
     let parsed: unknown;
     try {
@@ -100,7 +112,9 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
       parsed = null;
     }
     if (!isRecord(parsed) || !Object.entries(parsed).every(([k, v]) => BINDING_ID_RE.test(k) && entryOk(v)))
-      throw new RemoteCredentialError(`Your saved publishing credentials are damaged, so they were left as they are. Remove ${REMOTE_CREDENTIALS_FILE} from the app’s data folder to start again.`);
+      throw new RemoteCredentialError(
+        `Your saved publishing credentials are damaged, so they were left as they are. Remove ${REMOTE_CREDENTIALS_FILE} from the app’s data folder to start again.`
+      );
     return parsed as CredentialFile;
   };
   const change = (f: (all: CredentialFile) => void): Promise<void> => {
@@ -117,10 +131,17 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
     set(binding, owner, credential) {
       // Checked before anything is read or written, so a refused credential leaves the saved one as it was.
       if (!BINDING_ID_RE.test(binding)) return Promise.reject(new RemoteCredentialError('A credential belongs to a remote binding.'));
-      if (!ownerOk(owner)) return Promise.reject(new GitError('invalid', 'A credential belongs to a project, a repository address and a branch.'));
+      if (!ownerOk(owner))
+        return Promise.reject(new GitError('invalid', 'A credential belongs to a project, a repository address and a branch.'));
       const token = typeof credential?.token === 'string' ? credential.token.trim() : '';
       const username = typeof credential?.username === 'string' ? credential.username.trim() : '';
-      if (!remoteAuthOk({ username, password: token })) return Promise.reject(new GitError('invalid', `A credential is a username without a colon and an access token of ${MIN_REMOTE_TOKEN} characters or more, each on one line.`));
+      if (!remoteAuthOk({ username, password: token }))
+        return Promise.reject(
+          new GitError(
+            'invalid',
+            `A credential is a username without a colon and an access token of ${MIN_REMOTE_TOKEN} characters or more, each on one line.`
+          )
+        );
       const entry: Entry = { projectId: owner.projectId, dir: owner.dir, url: owner.url, branch: owner.branch, username, token };
       return change((all) => {
         all[binding] = entry;
@@ -150,14 +171,23 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
       return e.dir;
     },
     adopt(from, formerDir, to, owner) {
-      if (!BINDING_ID_RE.test(from) || !BINDING_ID_RE.test(to) || from === to) return Promise.reject(new RemoteCredentialError('A credential belongs to a remote binding.'));
-      if (!ownerOk(owner)) return Promise.reject(new GitError('invalid', 'A credential belongs to a project, a repository address and a branch.'));
+      if (!BINDING_ID_RE.test(from) || !BINDING_ID_RE.test(to) || from === to)
+        return Promise.reject(new RemoteCredentialError('A credential belongs to a remote binding.'));
+      if (!ownerOk(owner))
+        return Promise.reject(new GitError('invalid', 'A credential belongs to a project, a repository address and a branch.'));
       let adopted = false;
       return change((all) => {
         const e = Object.hasOwn(all, from) ? all[from] : null;
         // Only the one kept for this project, address and branch, in the folder the author was shown.
         if (!e || e.dir !== formerDir || !sameOwner(e, { ...owner, dir: formerDir }) || Object.hasOwn(all, to)) return;
-        all[to] = { projectId: owner.projectId, dir: owner.dir, url: owner.url, branch: owner.branch, username: e.username, token: e.token };
+        all[to] = {
+          projectId: owner.projectId,
+          dir: owner.dir,
+          url: owner.url,
+          branch: owner.branch,
+          username: e.username,
+          token: e.token
+        };
         adopted = true;
       }).then(() => adopted);
     },

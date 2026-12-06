@@ -14,6 +14,9 @@ export function codeImports(state: ProjectState, d: ComponentDefinition, defId: 
   if ((d.dependencies ?? []).includes(defId)) return true;
   const target = Object.hasOwn(state.components, defId) ? state.components[defId] : undefined;
   if (!target || !d.source) return false;
-  const file = defFile(target).split('/').pop()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const file = defFile(target)
+    .split('/')
+    .pop()!
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*)['"][^'"\\n]*/${file}['"]`).test(d.source);
 }

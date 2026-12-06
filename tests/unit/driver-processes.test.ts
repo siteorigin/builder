@@ -6,7 +6,11 @@ import { descendants, isAlive, killTree, ownedEntries, ownedProcesses, parseProc
 
 describe('the process table', () => {
   it('reads ps output with start times, and the Windows listing, skipping anything else', () => {
-    expect(parseProcessTable('  PID  PPID  PGID STARTED\n 10 1 10 Mon Nov 24 13:27:01 2026\n 11 10 10\n\nbad line\n12 11\n-3 1 1\n13 -1 1\n14 1 -5\n15 1 - 638700000000000000\n')).toEqual([
+    expect(
+      parseProcessTable(
+        '  PID  PPID  PGID STARTED\n 10 1 10 Mon Nov 24 13:27:01 2026\n 11 10 10\n\nbad line\n12 11\n-3 1 1\n13 -1 1\n14 1 -5\n15 1 - 638700000000000000\n'
+      )
+    ).toEqual([
       { pid: 10, ppid: 1, pgid: 10, started: 'Mon Nov 24 13:27:01 2026' },
       { pid: 11, ppid: 10, pgid: 10 },
       { pid: 12, ppid: 11 },
@@ -35,7 +39,9 @@ describe('the process table', () => {
     const known = parseProcessTable('10 1 10 Mon Nov 24 13:00:00 2026\n30 1 30 Mon Nov 24 13:00:05 2026\n31 1 31 Mon Nov 24 13:00:06 2026');
     // 10 exited and its pid went to an unrelated program with children of its own; 30 (which had left the group) runs
     // on; 31 exited and its pid went to something else.
-    const table = parseProcessTable('1 0 1 Mon Nov 24 09:00:00 2026\n10 1 10 Mon Nov 24 14:00:00 2026\n11 10 10 Mon Nov 24 14:00:01 2026\n30 1 30 Mon Nov 24 13:00:05 2026\n31 1 31 Mon Nov 24 14:00:02 2026');
+    const table = parseProcessTable(
+      '1 0 1 Mon Nov 24 09:00:00 2026\n10 1 10 Mon Nov 24 14:00:00 2026\n11 10 10 Mon Nov 24 14:00:01 2026\n30 1 30 Mon Nov 24 13:00:05 2026\n31 1 31 Mon Nov 24 14:00:02 2026'
+    );
     expect(ownedEntries(table, 10, known).map((e) => e.pid)).toEqual([30]);
     // While the root is still the process recorded, it and its tree are owned as usual.
     const same = parseProcessTable('10 1 10 Mon Nov 24 13:00:00 2026\n11 10 10 Mon Nov 24 13:00:01 2026');
@@ -43,7 +49,9 @@ describe('the process table', () => {
     // With nothing recorded about the root, it is taken as found.
     expect(ownedEntries(same, 10).map((e) => e.pid)).toEqual([10, 11]);
     // What a remembered process started after it left is owned with it.
-    const later = parseProcessTable('1 0 1 Mon Nov 24 09:00:00 2026\n30 1 30 Mon Nov 24 13:00:05 2026\n32 30 30 Mon Nov 24 13:10:00 2026\n33 32 33 Mon Nov 24 13:10:01 2026');
+    const later = parseProcessTable(
+      '1 0 1 Mon Nov 24 09:00:00 2026\n30 1 30 Mon Nov 24 13:00:05 2026\n32 30 30 Mon Nov 24 13:10:00 2026\n33 32 33 Mon Nov 24 13:10:01 2026'
+    );
     expect(ownedEntries(later, 10, known).map((e) => e.pid)).toEqual([30, 32, 33]);
   });
 
@@ -72,7 +80,10 @@ describe.skipIf(process.platform === 'win32')('killing a tree', () => {
   /** A process group like the app's: a detached leader with a child, and a grandchild orphaned by its parent. */
   async function group() {
     // The inner shell starts a sleep and exits at once, so that sleep is re-parented to init but stays in the group.
-    const leader = spawn('/bin/sh', ['-c', '/bin/sh -c "sleep 60 & echo \\$!" & sleep 60 & wait'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const leader = spawn('/bin/sh', ['-c', '/bin/sh -c "sleep 60 & echo \\$!" & sleep 60 & wait'], {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
     const orphan = await new Promise<number>((resolve) => leader.stdout!.once('data', (d) => resolve(Number(String(d).trim()))));
     await new Promise((r) => setTimeout(r, 200));
     return { leader: leader.pid!, orphan };

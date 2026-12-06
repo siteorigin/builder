@@ -55,14 +55,16 @@ function minimalPath() {
   const dir = join(WORK, 'path');
   mkdirSync(dir, { recursive: true });
   for (const from of ['/usr/bin', '/bin'])
-    for (const name of readdirSync(from)) if (!/^git(-|$)/.test(name) && !existsSync(join(dir, name))) symlinkSync(join(from, name), join(dir, name));
+    for (const name of readdirSync(from))
+      if (!/^git(-|$)/.test(name) && !existsSync(join(dir, name))) symlinkSync(join(from, name), join(dir, name));
   assert.ok(!existsSync(join(dir, 'git')), 'no git on the app’s PATH');
   return dir;
 }
 // Launched by path, the app does not see Playwright's loader: SITEORIGIN_HEADLESS says a test drives it, so it stays
 // off screen and answers its own native choosers (#494).
 const env = { PATH: minimalPath(), SITEORIGIN_USER_DATA: join(WORK, 'u'), SITEORIGIN_HEADLESS: '1' };
-for (const k of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'SystemRoot', 'DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR']) if (process.env[k]) env[k] = process.env[k];
+for (const k of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'SystemRoot', 'DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR'])
+  if (process.env[k]) env[k] = process.env[k];
 const args = process.platform === 'linux' ? ['--no-sandbox'] : [];
 await assertHardened(executablePath);
 await startShipped(executablePath, { args, env: { ...env, SITEORIGIN_USER_DATA: join(WORK, 'u-shipped') } });
@@ -72,16 +74,29 @@ try {
   win = await app.firstWindow();
   await win.waitForSelector('.welcome', { timeout: 60000 });
   // The editor itself is served from the app's own origin, under its own content policy.
-  const editor = await win.evaluate(() => ({ origin: location.origin, csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '' }));
+  const editor = await win.evaluate(() => ({
+    origin: location.origin,
+    csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? ''
+  }));
   assert.equal(editor.origin, 'app://editor', 'the packaged editor is served from app://editor');
   assert.match(editor.csp, /default-src 'self'/, 'the editor page carries its content security policy');
   assert.match(editor.csp, /script-src 'self'(;|$)/, 'the editor runs only its own scripts');
   // Its policy also comes as a response header from app://editor, and neither carries the dev server's localhost (#3873).
-  const page = await win.evaluate(() => fetch(location.href).then((r) => ({ status: r.status, type: r.headers.get('content-type') ?? '', csp: r.headers.get('content-security-policy') ?? '' })));
+  const page = await win.evaluate(() =>
+    fetch(location.href).then((r) => ({
+      status: r.status,
+      type: r.headers.get('content-type') ?? '',
+      csp: r.headers.get('content-security-policy') ?? ''
+    }))
+  );
   assert.equal(page.status, 200, 'app://editor serves the editor page');
   assert.match(page.type, /^text\/html/, 'as a page');
   assert.equal(page.csp, editor.csp, 'app://editor sends the same content security policy as a header');
-  assert.equal(await win.evaluate(() => document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').length), 1, 'the page carries the policy once');
+  assert.equal(
+    await win.evaluate(() => document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').length),
+    1,
+    'the page carries the policy once'
+  );
   assert.match(page.csp, /connect-src 'self'(;|$)/, 'the packaged editor connects only to its own origin');
   assert.doesNotMatch(page.csp, /localhost/, 'the packaged editor allows no dev-server connection');
 
@@ -92,14 +107,34 @@ try {
   // answers its own native choosers, so a chooser nobody answered is closed and recorded, never shown on screen.
   assert.equal(await app.evaluate(({ app: a }) => a.isPackaged), true, 'this is the packaged app');
   const devHooks = await win.evaluate(() =>
-    Promise.all(Object.entries(window.builderTest).map(([name, call]) => call().then(() => [name, 'answered'], (e) => [name, String(e?.message ?? e)])))
+    Promise.all(
+      Object.entries(window.builderTest).map(([name, call]) =>
+        call().then(
+          () => [name, 'answered'],
+          (e) => [name, String(e?.message ?? e)]
+        )
+      )
+    )
   );
   assert.ok(devHooks.length >= 7, `the preload offers the builderTest calls (${devHooks.length})`);
-  for (const [name, outcome] of devHooks) assert.match(outcome, /No handler registered for 'test:/, `a packaged build has no handler for builderTest.${name}`);
-  assert.equal(await app.evaluate(() => typeof globalThis[Symbol.for('siteorigin.desktopFixtures')]?.events), 'function', 'the packaged app answers its choosers from the test');
-  const picked = await Promise.race([win.evaluate(() => window.builder.dialogs.chooseFolder('Choose a folder')), new Promise((_, reject) => setTimeout(() => reject(new Error('the folder chooser did not close within 10s')), 10000))]);
+  for (const [name, outcome] of devHooks)
+    assert.match(outcome, /No handler registered for 'test:/, `a packaged build has no handler for builderTest.${name}`);
+  assert.equal(
+    await app.evaluate(() => typeof globalThis[Symbol.for('siteorigin.desktopFixtures')]?.events),
+    'function',
+    'the packaged app answers its choosers from the test'
+  );
+  const picked = await Promise.race([
+    win.evaluate(() => window.builder.dialogs.chooseFolder('Choose a folder')),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('the folder chooser did not close within 10s')), 10000))
+  ]);
   assert.equal(picked, null, 'an unanswered folder chooser chooses nothing');
-  const choosers = await app.evaluate(() => globalThis[Symbol.for('siteorigin.desktopFixtures')].events(0).entries.filter((e) => e.type === 'chooser').map((e) => [e.title, e.outcome]));
+  const choosers = await app.evaluate(() =>
+    globalThis[Symbol.for('siteorigin.desktopFixtures')]
+      .events(0)
+      .entries.filter((e) => e.type === 'chooser')
+      .map((e) => [e.title, e.outcome])
+  );
   assert.deepEqual(choosers, [['Choose a folder', 'unanswered']], 'it was closed and recorded, not shown');
 
   // The app's own licence and the notices the build generated sit in its resources, on every platform (#823).
@@ -125,21 +160,39 @@ try {
     [/^@codemirror\/view \d/, 'MIT', 'compiled into the editor', /Copyright \(C\) .*Marijn Haverbeke/],
     [/^@radix-ui\/react-dropdown-menu \d/, 'MIT', 'compiled into the editor', /Copyright \(c\) .*WorkOS/],
     [/^lucide-react \d/, 'ISC', 'compiled into the editor', /Copyright \(c\) 2013-present Cole Bemis/],
-    [/^rolldown \d/, 'MIT', 'compiled into the editor', /--- THIRD-PARTY-LICENSE ---\n\n[\s\S]*github\.com\/rollup\/rollup[\s\S]*Copyright \(c\) 2020 Evan Wallace/],
+    [
+      /^rolldown \d/,
+      'MIT',
+      'compiled into the editor',
+      /--- THIRD-PARTY-LICENSE ---\n\n[\s\S]*github\.com\/rollup\/rollup[\s\S]*Copyright \(c\) 2020 Evan Wallace/
+    ],
     [/^@oxc-project\/runtime \d/, 'MIT', 'compiled into the app', /Sebastian McKenzie/],
     [/^svelte \d/, 'MIT', 'shipped with the app', /Copyright \(c\) .*Svelte Contributors/],
     [/^isomorphic-git \d/, 'MIT', 'shipped with the app', /the 'isomorphic-git' authors[\s\S]*Permission is hereby granted/],
     [/^sharp \d/, 'Apache-2.0', 'shipped with the app', /Apache License/],
     [/^npm \d/, 'Artistic-2.0', 'npm, which sets projects up', /The Artistic License 2\.0/],
     [/^@sveltejs\/kit \d/, 'MIT', "the website starter's tools, shipped with the app", /Copyright \(c\) 2020 \[these people\]/],
-    [/^Font: Inter \(Inter Variable\)$/, 'OFL-1.1', null, /The Inter Project Authors[\s\S]*SIL OPEN FONT LICENSE Version 1\.1[\s\S]*PERMISSION & CONDITIONS/]
+    [
+      /^Font: Inter \(Inter Variable\)$/,
+      'OFL-1.1',
+      null,
+      /The Inter Project Authors[\s\S]*SIL OPEN FONT LICENSE Version 1\.1[\s\S]*PERMISSION & CONDITIONS/
+    ]
   ];
   for (const [heading, licence, part, text] of listed) {
     const e = entry(heading);
     // The header is the lines before the first blank one; the licence texts follow it.
     const header = e.slice(0, e.indexOf('\n\n')).split('\n');
-    assert.equal(header.find((l) => l.startsWith('Licence: ')), `Licence: ${licence}`, `${heading} declares ${licence}`);
-    if (part) assert.ok((header.find((l) => l.startsWith('Included in: ')) ?? '').slice('Included in: '.length).split('; ').includes(part), `${heading} is listed as ${part}`);
+    assert.equal(
+      header.find((l) => l.startsWith('Licence: ')),
+      `Licence: ${licence}`,
+      `${heading} declares ${licence}`
+    );
+    if (part)
+      assert.ok(
+        (header.find((l) => l.startsWith('Included in: ')) ?? '').slice('Included in: '.length).split('; ').includes(part),
+        `${heading} is listed as ${part}`
+      );
     assert.match(e.slice(e.indexOf('\n\n')), text, `${heading} carries its licence text`);
   }
   // The starter's tools ship installed (#3827), in place of the npm cache of their tarballs the app used to carry: exactly
@@ -148,11 +201,22 @@ try {
   const toolchainDir = join(resources, starterToolchain.TOOLCHAIN_DIR);
   assert.ok(!existsSync(join(resources, 'npm-cache')), 'the app ships no npm cache');
   const starterLock = readFileSync(join('templates', 'sveltekit-brochure', 'files', 'package-lock.json'), 'utf8');
-  assert.equal(readFileSync(join(toolchainDir, 'package-lock.json'), 'utf8'), starterLock, "the starter's tools are installed from the starter's own lock");
+  assert.equal(
+    readFileSync(join(toolchainDir, 'package-lock.json'), 'utf8'),
+    starterLock,
+    "the starter's tools are installed from the starter's own lock"
+  );
   const [appPlatform, appArch] = await app.evaluate(() => [process.platform, process.arch]);
-  assert.deepEqual(starterToolchain.treeProblems(toolchainDir, JSON.parse(starterLock), appPlatform, [appArch]), [], `the starter's tools are what its lock installs on ${appPlatform}-${appArch}`);
+  assert.deepEqual(
+    starterToolchain.treeProblems(toolchainDir, JSON.parse(starterLock), appPlatform, [appArch]),
+    [],
+    `the starter's tools are what its lock installs on ${appPlatform}-${appArch}`
+  );
   const natives = starterToolchain.nativesFor(JSON.parse(starterLock), appPlatform, [appArch]);
-  assert.ok(natives.some((l) => l.includes('rolldown')) && natives.some((l) => l.includes('lightningcss')), `the starter's lock binds Rolldown and Lightning CSS natively on ${appPlatform}-${appArch}`);
+  assert.ok(
+    natives.some((l) => l.includes('rolldown')) && natives.some((l) => l.includes('lightningcss')),
+    `the starter's lock binds Rolldown and Lightning CSS natively on ${appPlatform}-${appArch}`
+  );
   const nativeFiles = [];
   const findNative = (at) => {
     for (const e of readdirSync(at, { withFileTypes: true })) {
@@ -166,7 +230,10 @@ try {
     const { name, version } = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8'));
     const notice = entries.get(`${name} ${version}`);
     assert.ok(notice, `the notices have an entry for ${name} ${version}`);
-    assert.ok(notice.includes("Included in: the website starter's tools, shipped with the app"), `${name} is listed among the starter's tools`);
+    assert.ok(
+      notice.includes("Included in: the website starter's tools, shipped with the app"),
+      `${name} is listed among the starter's tools`
+    );
     assert.match(notice, /\n--- [^\n]+ ---\n/, `${name} carries a licence text`);
     if (name.startsWith('@rolldown/binding-')) assert.match(notice, /\n--- rolldown\/LICENSE ---\n/, `${name} carries Rolldown's licence`);
   }
@@ -186,17 +253,38 @@ try {
   // resolves them, in a Node of their own.
   const probe = `const vite = await import('vite'); const { compile } = await import('svelte/compiler'); const kit = await import('@sveltejs/kit/vite');
 console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { generate: 'client' }).js.code.includes('Hi'), typeof kit.sveltekit]));`;
-  const imported = execFileSync(process.execPath, ['--input-type=module', '-e', probe], { cwd: toolchainDir, encoding: 'utf8' }).trim().split('\n').pop();
-  assert.deepEqual(JSON.parse(imported), ['function', true, 'function'], "the starter's Vite, Svelte compiler and SvelteKit load from the tree");
-  console.log('starter toolchain', `${natives.length} native bindings loaded:`, natives.map((l) => l.replace(/^node_modules\//, '')).join(', '));
+  const imported = execFileSync(process.execPath, ['--input-type=module', '-e', probe], { cwd: toolchainDir, encoding: 'utf8' })
+    .trim()
+    .split('\n')
+    .pop();
+  assert.deepEqual(
+    JSON.parse(imported),
+    ['function', true, 'function'],
+    "the starter's Vite, Svelte compiler and SvelteKit load from the tree"
+  );
+  console.log(
+    'starter toolchain',
+    `${natives.length} native bindings loaded:`,
+    natives.map((l) => l.replace(/^node_modules\//, '')).join(', ')
+  );
   // The development fixtures stay out of every installer (#2336), and the app starts with its own theme alone.
   assert.ok(existsSync(join(resources, 'resources', 'packs', 'foundation', 'pack.json')), 'the app ships Foundation');
   assert.ok(!existsSync(join(resources, 'resources', 'packs-dev')), 'the app ships no development fixtures');
   // Every bundled theme that ships (BUNDLED_PACKS, development fixtures left out), in its order: Foundation first, as the default.
   const shippedThemes = BUNDLED_PACKS.filter((p) => !p.devOnly).map((p) => p.id);
-  assert.deepEqual(readdirSync(join(resources, 'resources', 'packs')).filter((name) => !name.startsWith('.')).sort(), [...shippedThemes].sort(), 'the installer carries every shipped bundled theme and nothing else');
+  assert.deepEqual(
+    readdirSync(join(resources, 'resources', 'packs'))
+      .filter((name) => !name.startsWith('.'))
+      .sort(),
+    [...shippedThemes].sort(),
+    'the installer carries every shipped bundled theme and nothing else'
+  );
   const catalogue = await win.evaluate(() => window.builder.app.catalogue());
-  assert.deepEqual([catalogue.packs.map((p) => p.id), catalogue.refused], [shippedThemes, []], 'the packaged app loads its bundled themes and refuses none');
+  assert.deepEqual(
+    [catalogue.packs.map((p) => p.id), catalogue.refused],
+    [shippedThemes, []],
+    'the packaged app loads its bundled themes and refuses none'
+  );
 
   // Help > Third-Party Notices hands that file to the desktop (recorded, as a test drives the app).
   const before = await desktopCursor(app);
@@ -212,13 +300,19 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   mkdirSync(emptyPath, { recursive: true });
   const bundledGit = await app.evaluate(
     async ({ app: electronApp, utilityProcess }, { project, path }) => {
-      const worker = utilityProcess.fork(`${electronApp.getAppPath()}/out/main/git-worker.js`, [], { serviceName: 'SiteOrigin versions (test)', env: { PATH: path }, stdio: 'pipe' });
+      const worker = utilityProcess.fork(`${electronApp.getAppPath()}/out/main/git-worker.js`, [], {
+        serviceName: 'SiteOrigin versions (test)',
+        env: { PATH: path },
+        stdio: 'pipe'
+      });
       let stderr = '';
       worker.stderr?.on('data', (d) => (stderr += d));
       const waiting = new Map();
       worker.on('message', (m) => waiting.get(m.id)?.(m));
       // A worker that cannot start says why at once, rather than at the first answer's deadline.
-      const ended = new Promise((_, reject) => worker.once('exit', (code) => reject(new Error(`the Git worker exited (${code}): ${stderr.slice(0, 2000)}`))));
+      const ended = new Promise((_, reject) =>
+        worker.once('exit', (code) => reject(new Error(`the Git worker exited (${code}): ${stderr.slice(0, 2000)}`)))
+      );
       ended.catch(() => undefined);
       let ids = 0;
       const ask = (op) =>
@@ -226,7 +320,10 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
           ended,
           new Promise((resolve, reject) => {
             const id = ++ids;
-            const timer = setTimeout(() => reject(new Error(`the Git worker did not answer ${op.op} within 30s: ${stderr.slice(0, 2000)}`)), 30000);
+            const timer = setTimeout(
+              () => reject(new Error(`the Git worker did not answer ${op.op} within 30s: ${stderr.slice(0, 2000)}`)),
+              30000
+            );
             waiting.set(id, (m) => (clearTimeout(timer), m.ok ? resolve(m.value) : reject(new Error(`${op.op}: ${m.code}: ${m.message}`))));
             worker.postMessage({ id, ...op });
           })
@@ -235,9 +332,17 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
         const version = await ask({ op: 'version' });
         await ask({ op: 'init', root: project });
         const unborn = await ask({ op: 'resolveRef', root: project, ref: 'refs/heads/siteorigin-versions' });
-        const tree = await ask({ op: 'writeFiles', root: project, files: [{ path: 'siteorigin/site.json', bytes: new TextEncoder().encode('{"name":"Packaged"}\n') }] });
+        const tree = await ask({
+          op: 'writeFiles',
+          root: project,
+          files: [{ path: 'siteorigin/site.json', bytes: new TextEncoder().encode('{"name":"Packaged"}\n') }]
+        });
         const who = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1790000000, timezoneOffset: 0 };
-        const commit = await ask({ op: 'writeCommit', root: project, commit: { tree, parents: [], author: who, committer: who, message: 'Packaged\n' } });
+        const commit = await ask({
+          op: 'writeCommit',
+          root: project,
+          commit: { tree, parents: [], author: who, committer: who, message: 'Packaged\n' }
+        });
         await ask({ op: 'advanceRef', root: project, ref: 'refs/heads/siteorigin-versions', next: commit, expected: null });
         const tip = await ask({ op: 'resolveRef', root: project, ref: 'refs/heads/siteorigin-versions' });
         const text = new TextDecoder().decode(await ask({ op: 'readBlob', root: project, oid: commit, filepath: 'siteorigin/site.json' }));
@@ -249,16 +354,28 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     { project: gitProject, path: emptyPath }
   );
   console.log('bundled git', bundledGit.version, bundledGit.commit);
-  assert.equal(bundledGit.version, JSON.parse(readFileSync('package.json', 'utf8')).dependencies['isomorphic-git'], 'the bundled Git is the version the app pins');
+  assert.equal(
+    bundledGit.version,
+    JSON.parse(readFileSync('package.json', 'utf8')).dependencies['isomorphic-git'],
+    'the bundled Git is the version the app pins'
+  );
   assert.equal(bundledGit.unborn, null, 'a new repository’s branch does not exist yet');
   assert.match(bundledGit.commit, /^[0-9a-f]{40}$/, 'the commit has a Git name');
   assert.equal(bundledGit.tip, bundledGit.commit, 'the branch points at the commit saved');
   assert.equal(bundledGit.text, '{"name":"Packaged"}\n', 'the file reads back as saved');
-  assert.equal(readFileSync(join(gitProject, '.siteorigin', 'versions.git', 'refs', 'heads', 'siteorigin-versions'), 'utf8'), `${bundledGit.commit}\n`, 'the branch is on the disk');
+  assert.equal(
+    readFileSync(join(gitProject, '.siteorigin', 'versions.git', 'refs', 'heads', 'siteorigin-versions'), 'utf8'),
+    `${bundledGit.commit}\n`,
+    'the branch is on the disk'
+  );
 
   // A fresh profile has no npm cache and no store: only the starter's tools shipped with the app can set a first project
   // up with nothing downloaded (#3828).
-  assert.equal(await win.evaluate(() => window.builder.projects.websiteTools()), 'local', "a first project's website tools need no download");
+  assert.equal(
+    await win.evaluate(() => window.builder.projects.websiteTools()),
+    'local',
+    "a first project's website tools need no download"
+  );
   const progress = [];
   // Each step is printed as it comes, so a create that hangs still shows in the log how far it got.
   await win.exposeFunction('__progress', (p) => (progress.push(p), console.log('create:', p)));
@@ -266,7 +383,10 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   const t0 = Date.now();
   // Its own deadline, inside the release step's, so a hang fails here with a screenshot rather than at the step's timeout.
   const r = await withTimeout(
-    win.evaluate((dir) => window.builder.projects.create({ name: 'Packaged Test', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 's')),
+    win.evaluate(
+      (dir) => window.builder.projects.create({ name: 'Packaged Test', parentDir: dir, starter: 'business', sampleImages: true }),
+      join(WORK, 's')
+    ),
     10 * 60000,
     'creating the project'
   );
@@ -295,7 +415,12 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     const page = new URL(frame.url());
     const responses = [
       { what: 'rendered page', url: page.href, accept: 'text/html', type: /^text\/html/ },
-      { what: 'image copy', url: new URL(`/${photo.variants[0].file.replace(/^static\//, '')}`, page.origin).href, accept: 'image/*', type: /^image\/(jpeg|webp|avif)/ }
+      {
+        what: 'image copy',
+        url: new URL(`/${photo.variants[0].file.replace(/^static\//, '')}`, page.origin).href,
+        accept: 'image/*',
+        type: /^image\/(jpeg|webp|avif)/
+      }
     ];
     for (const { what, url, accept, type } of responses) {
       const res = await fetch(url, { headers: { accept }, signal: AbortSignal.timeout(30000) });
@@ -324,13 +449,20 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     );
     const freshPath = join(WORK, 'packaged-photo.jpg');
     writeFileSync(freshPath, fresh);
-    const imported = await withTimeout(win.evaluate((p) => window.builder.project.importAssets([p]), freshPath), 60000, 'importing the photo');
+    const imported = await withTimeout(
+      win.evaluate((p) => window.builder.project.importAssets([p]), freshPath),
+      60000,
+      'importing the photo'
+    );
     assert.equal(imported.ok, true, `the photo imports: ${imported.message}`);
     const freshId = imported.assetIds[0];
     const freshAsset = (await withTimeout(copiesMade(win, [freshId]), 150000, 'making the photo’s copies')).state.assets.assets[freshId];
     const formats = [...new Set((freshAsset.variants ?? []).map((v) => v.file.split('.').pop()))].sort();
     console.log('imported photo copies', (freshAsset.variants ?? []).map((v) => `${v.width}.${v.file.split('.').pop()}`).join(' '));
-    assert.ok(formats.includes('jpg') && formats.includes('webp'), `the imported photo gets JPEG and WebP copies from the packaged image library (${formats.join(', ') || 'none'})`);
+    assert.ok(
+      formats.includes('jpg') && formats.includes('webp'),
+      `the imported photo gets JPEG and WebP copies from the packaged image library (${formats.join(', ') || 'none'})`
+    );
     await win.screenshot({ path: join(WORK, `packaged-${process.platform}.png`) });
     console.log('packaged checks passed');
   }
@@ -342,7 +474,13 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   // A quit that hangs must not hold the run (or a release job) until its timeout, nor hide the failure above, and it
   // is a failure of its own: the app and everything it started are killed and the run fails.
   let timer;
-  const closed = await Promise.race([app.close().then(() => true, () => false), new Promise((r) => (timer = setTimeout(() => r(false), 30000)))]);
+  const closed = await Promise.race([
+    app.close().then(
+      () => true,
+      () => false
+    ),
+    new Promise((r) => (timer = setTimeout(() => r(false), 30000)))
+  ]);
   clearTimeout(timer);
   if (!closed) {
     killTree(app.process().pid);

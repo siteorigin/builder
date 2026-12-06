@@ -13,7 +13,16 @@ const PATH = '/oauth/cloudflare/callback';
 
 /** Ports free on this machine just now, found by listening on 0 and letting go. */
 async function freePorts(n: number): Promise<number[]> {
-  const servers = await Promise.all(Array.from({ length: n }, () => new Promise<Server>((resolve) => { const s = createServer(); s.listen(0, '127.0.0.1', () => resolve(s)); })));
+  const servers = await Promise.all(
+    Array.from(
+      { length: n },
+      () =>
+        new Promise<Server>((resolve) => {
+          const s = createServer();
+          s.listen(0, '127.0.0.1', () => resolve(s));
+        })
+    )
+  );
   const ports = servers.map((s) => (s.address() as { port: number }).port);
   await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
   return ports;
@@ -32,14 +41,21 @@ afterEach(async () => {
 });
 
 /** A GET to the listener, as a browser makes it (Host is the address it was sent to unless `host` says otherwise). */
-function get(port: number, path: string, o: { method?: string; host?: string } = {}): Promise<{ status: number; body: string; headers: Record<string, unknown> }> {
+function get(
+  port: number,
+  path: string,
+  o: { method?: string; host?: string } = {}
+): Promise<{ status: number; body: string; headers: Record<string, unknown> }> {
   return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, path, method: o.method ?? 'GET', headers: { Host: o.host ?? `127.0.0.1:${port}` }, agent: false }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (c) => (body += c));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
-    });
+    const req = request(
+      { host: '127.0.0.1', port, path, method: o.method ?? 'GET', headers: { Host: o.host ?? `127.0.0.1:${port}` }, agent: false },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (body += c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
+      }
+    );
     req.on('error', reject);
     req.end();
   });
@@ -74,8 +90,13 @@ const closed = (s: Socket) =>
     s.resume();
   });
 
-const start = (ports: number[], o: Partial<LoopbackOptions> = {}) => startLoopback({ ports, path: PATH, state: STATE, hostLabel: 'Cloudflare', ...o });
-const reason = (p: Promise<unknown>) => p.then(() => 'resolved', (e) => (e instanceof LoopbackError ? e.reason : String(e)));
+const start = (ports: number[], o: Partial<LoopbackOptions> = {}) =>
+  startLoopback({ ports, path: PATH, state: STATE, hostLabel: 'Cloudflare', ...o });
+const reason = (p: Promise<unknown>) =>
+  p.then(
+    () => 'resolved',
+    (e) => (e instanceof LoopbackError ? e.reason : String(e))
+  );
 
 describe('the sign-in loopback listener', () => {
   it('listens on 127.0.0.1 at the first registered port, takes the code with the right state once, and closes', async () => {
@@ -104,7 +125,14 @@ describe('the sign-in loopback listener', () => {
   it('refuses a callback with a wrong or missing state, and goes on waiting for its own', async () => {
     const [a] = await freePorts(1);
     const lb = await start([a]);
-    for (const q of [`code=x&state=wrong`, `code=x`, `code=x&state=${STATE}&state=other`, `code=x&state=`, `code=x&state=${STATE}x`, `code=x&state=${STATE.slice(0, -1)}`]) {
+    for (const q of [
+      `code=x&state=wrong`,
+      `code=x`,
+      `code=x&state=${STATE}&state=other`,
+      `code=x&state=`,
+      `code=x&state=${STATE}x`,
+      `code=x&state=${STATE.slice(0, -1)}`
+    ]) {
       const r = await get(a, `${PATH}?${q}`);
       expect(r.status).toBe(400);
       expect(r.body).toMatch(/Return to SiteOrigin Builder/);
@@ -112,7 +140,13 @@ describe('the sign-in loopback listener', () => {
       expect(r.body).not.toMatch(/<script|<link|<img|src=|url\((?!#)/i);
       expect(r.headers['content-security-policy']).toMatch(/default-src 'none'/);
     }
-    const settled = await Promise.race([lb.code.then(() => 'settled', () => 'settled'), new Promise((r) => setTimeout(() => r('waiting'), 50))]);
+    const settled = await Promise.race([
+      lb.code.then(
+        () => 'settled',
+        () => 'settled'
+      ),
+      new Promise((r) => setTimeout(() => r('waiting'), 50))
+    ]);
     expect(settled).toBe('waiting');
     expect((await get(a, `${PATH}?code=real&state=${STATE}`)).status).toBe(200);
     await expect(lb.code).resolves.toBe('real');

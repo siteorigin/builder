@@ -1,7 +1,11 @@
 /** Leaving the SEO view (#803) puts the sidebar back on the panel the view replaced, and never closes it. */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' }, addEventListener: () => undefined, removeEventListener: () => undefined });
+vi.stubGlobal('window', {
+  builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' },
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined
+});
 
 type Store = { setState: (p: Record<string, unknown>) => void; getState: () => { leftTab: string | null }; leaveSeoView: () => void };
 const load = (path: string) => import(/* @vite-ignore */ path);

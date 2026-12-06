@@ -13,7 +13,7 @@ export function folded(s: string): { text: string; at: number[] } {
   [...s].forEach((c, i) => {
     // One index per UTF-16 unit, as indexOf counts them, so a match after an emoji maps back onto the right letters.
     // A final sigma is a sigma: lowered a character at a time, "Σ" is "σ" wherever it stands, so "φως" finds "ΦΩΣ".
-    for (const f of foldChar(c)) for (let k = 0; k < f.length; k++) (text += f[k]), at.push(i);
+    for (const f of foldChar(c)) for (let k = 0; k < f.length; k++) ((text += f[k]), at.push(i));
   });
   return { text, at };
 }
@@ -47,7 +47,8 @@ export function foldedRanges(s: string): { text: string; from: number[]; to: num
   let kept = 0;
   for (const c of s) {
     const f = foldAccents(c);
-    for (let k = 0; k < f.length; k++) (text += f[k]), from.push(i), to.push(i + c.length), first.push(k === 0), last.push(k === f.length - 1);
+    for (let k = 0; k < f.length; k++)
+      ((text += f[k]), from.push(i), to.push(i + c.length), first.push(k === 0), last.push(k === f.length - 1));
     if (!f) for (let k = to.length - kept; k < to.length; k++) to[k] = i + c.length;
     else kept = f.length;
     i += c.length;

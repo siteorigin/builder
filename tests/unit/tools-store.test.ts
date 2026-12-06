@@ -36,7 +36,8 @@ const hooks: ToolsStoreHooks = {
       signal.addEventListener('abort', () => reject(new Error('Canceled')), { once: true });
       installs.push({ dir, signal, finish, fail: reject, say: onLine });
     }),
-  serves: async (dir, key) => existsSync(join(dir, 'node_modules', 'whole')) && readFileSync(join(dir, 'node_modules', 'whole'), 'utf8') === key,
+  serves: async (dir, key) =>
+    existsSync(join(dir, 'node_modules', 'whole')) && readFileSync(join(dir, 'node_modules', 'whole'), 'utf8') === key,
   inUse: (dir) => used.has(dir),
   now: () => now
 };
@@ -133,7 +134,10 @@ describe('the shared store of website tools', () => {
 
   it('publishes nothing once the last project waiting gives up while the install is checked', async () => {
     let checked: ((whole: boolean) => void) | null = null;
-    const slow: ToolsStoreHooks = { ...hooks, serves: (dir, key) => (dir.includes('staging') ? new Promise<boolean>((r) => (checked = r)) : hooks.serves(dir, key)) };
+    const slow: ToolsStoreHooks = {
+      ...hooks,
+      serves: (dir, key) => (dir.includes('staging') ? new Promise<boolean>((r) => (checked = r)) : hooks.serves(dir, key))
+    };
     const store = new ToolsStore(root, slow);
     const stop = new AbortController();
     const only = store.acquire(A, files(A), () => undefined, stop.signal);
@@ -237,7 +241,10 @@ describe('the shared store of website tools', () => {
       await entry(store, A, STORE_UNUSED_MS + DAY);
       // Looked for by a project while the sweep runs: the project gets it.
       let found!: (v: boolean) => void;
-      const slow: ToolsStoreHooks = { ...hooks, serves: (dir, key) => new Promise((r) => (found = (v) => r(v && dir.length > 0 && key.length > 0))) };
+      const slow: ToolsStoreHooks = {
+        ...hooks,
+        serves: (dir, key) => new Promise((r) => (found = (v) => r(v && dir.length > 0 && key.length > 0)))
+      };
       const racing = new ToolsStore(root, slow);
       const acquiring = racing.acquire(A, files(A), () => undefined);
       expect(await racing.retire(A, { unusedFor: STORE_UNUSED_MS })).toBe(false);

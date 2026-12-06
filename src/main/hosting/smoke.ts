@@ -115,7 +115,8 @@ const pause = (ms: number, signal: AbortSignal) =>
   });
 
 /** The endpoint a visitor's GET reaches at a fixed address (no parameter in its route), or none. */
-const askableEndpoint = (endpoints: readonly EndpointFile[]) => endpoints.find((e) => !/[[\]()]/.test(e.route) && (e.methods.includes('GET') || e.methods.includes('fallback')));
+const askableEndpoint = (endpoints: readonly EndpointFile[]) =>
+  endpoints.find((e) => !/[[\]()]/.test(e.route) && (e.methods.includes('GET') || e.methods.includes('fallback')));
 
 /** Whether `location`, as a reply to `asked`, is `expected` (each read against the address asked for). */
 const sameAddress = (location: string | null, expected: string, asked: string) => {
@@ -136,7 +137,11 @@ interface SmokePlan extends HostingSmokeAsks {
 }
 
 /** What the check asks of `live` as it went live, with its `endpoints`. */
-function smokePlan(live: ProjectState, endpoints: readonly EndpointFile[], opts: Pick<SmokeCommon, 'unavailable' | 'locked' | 'hostProtected'>): SmokePlan {
+function smokePlan(
+  live: ProjectState,
+  endpoints: readonly EndpointFile[],
+  opts: Pick<SmokeCommon, 'unavailable' | 'locked' | 'hostProtected'>
+): SmokePlan {
   const mount = basePath(live);
   // The home page (or the first the site has), as a visitor opens it.
   const pages = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => live.pages[id].route);
@@ -171,7 +176,11 @@ function smokePlan(live: ProjectState, endpoints: readonly EndpointFile[], opts:
  * (#3340): kept before the app is asked, so a project closed while it restarts can still have it checked. Null when it
  * can't be kept.
  */
-export function smokeAsks(live: ProjectState, endpoints: readonly EndpointFile[], opts: Pick<SmokeCommon, 'unavailable' | 'locked' | 'hostProtected'>): HostingSmokeAsks | null {
+export function smokeAsks(
+  live: ProjectState,
+  endpoints: readonly EndpointFile[],
+  opts: Pick<SmokeCommon, 'unavailable' | 'locked' | 'hostProtected'>
+): HostingSmokeAsks | null {
   const { locked: _locked, behindHost: _behindHost, ...asks } = smokePlan(live, endpoints, opts);
   return keptSmokeAsks(asks);
 }
@@ -186,7 +195,8 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   // Each kind of request is asked once with its whole time, however much of the budget the ones before it spent, so a
   // slow host never fails an endpoint for a page's sake; one asked again ends by the deadline. The whole check takes
   // the budget and one attempt for each request after it at most.
-  const timeout = (first: boolean, until = deadline) => AbortSignal.any([signal, AbortSignal.timeout(first ? attemptMs : Math.min(attemptMs, Math.max(MIN_RETRY_MS, until - Date.now())))]);
+  const timeout = (first: boolean, until = deadline) =>
+    AbortSignal.any([signal, AbortSignal.timeout(first ? attemptMs : Math.min(attemptMs, Math.max(MIN_RETRY_MS, until - Date.now())))]);
   const kept = (path: string) => (path.length <= MAX_KEPT_PATH ? { path } : {});
   const { signal } = opts;
   const origin = new URL(opts.url).origin;
@@ -236,7 +246,12 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
       if (signal.aborted) break;
       const ask = releaseAsk(release);
       try {
-        const res = await get(origin + path, { method: 'OPTIONS', redirect: 'manual', headers: { [NODE_APP_RELEASE_HEADER]: ask.header, 'cache-control': 'no-cache' }, signal: timeout(attempt === 0, until) });
+        const res = await get(origin + path, {
+          method: 'OPTIONS',
+          redirect: 'manual',
+          headers: { [NODE_APP_RELEASE_HEADER]: ask.header, 'cache-control': 'no-cache' },
+          signal: timeout(attempt === 0, until)
+        });
         // Not waited for: only the header is read.
         void res.body?.cancel().catch(() => undefined);
         const said = ask.answer(res.headers.get(NODE_APP_RELEASE_HEADER));
@@ -273,7 +288,8 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     const problem = await lockAnswerProblem(res, () => res.text());
     return problem ? { ok: false, answer: problem } : { ok: true };
   };
-  const refused = (res: Response, asked: string): Verdict => (hostRefused(res, asked, behindHost!) ? { ok: true } : { ok: false, answer: status(res) });
+  const refused = (res: Response, asked: string): Verdict =>
+    hostRefused(res, asked, behindHost!) ? { ok: true } : { ok: false, answer: status(res) };
   const page = async (res: Response): Promise<Verdict> => {
     if (res.status !== 200) return { ok: false, answer: status(res) };
     if (!/\btext\/html\b/i.test(res.headers.get('content-type') ?? '')) return { ok: false, answer: 'HTTP 200 without a page' };
@@ -307,10 +323,22 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
       }
     });
   else checks.push({ kind: 'page', result: 'skipped' });
-  if (opts.pageOnly) return { status: interrupted ? 'interrupted' : checks.some((c) => c.result === 'failed') ? 'failed' : 'passed', checks };
+  if (opts.pageOnly)
+    return { status: interrupted ? 'interrupted' : checks.some((c) => c.result === 'failed') ? 'failed' : 'passed', checks };
 
   // An address no site has, so neither a page nor the server code may answer it with anything but its not-found page.
-  if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res, asked) => (behindHost ? refused(res, asked) : unavailable ? maintenance(res) : locked ? lock(res) : res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
+  if (!interrupted)
+    await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res, asked) =>
+      behindHost
+        ? refused(res, asked)
+        : unavailable
+          ? maintenance(res)
+          : locked
+            ? lock(res)
+            : res.status === 404
+              ? { ok: true }
+              : { ok: false, answer: status(res) }
+    );
 
   // The first old address that sends visitors on for good, answered by the site's server code with where it leads now.
   const { redirect } = plan;
@@ -318,7 +346,8 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     // Nothing more is asked.
   } else if (redirect)
     await probe('redirect', redirect.path, async (res, asked) => {
-      if (res.status === 301 || res.status === 308) return sameAddress(res.headers.get('location'), redirect.to, asked) ? { ok: true } : { ok: false, answer: 'a redirect elsewhere' };
+      if (res.status === 301 || res.status === 308)
+        return sameAddress(res.headers.get('location'), redirect.to, asked) ? { ok: true } : { ok: false, answer: 'a redirect elsewhere' };
       return { ok: false, answer: res.status === 302 || res.status === 307 ? 'a temporary redirect' : status(res) };
     });
   else checks.push({ kind: 'redirect', result: 'skipped' });
@@ -331,7 +360,10 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     // Nothing more is asked.
   } else if (endpoint) {
     const path = endpoint;
-    const answered = (res: Response): Verdict => (res.status < 300 || (res.status >= 400 && res.status < 500 && ![404, 405, 429].includes(res.status)) ? { ok: true } : { ok: false, answer: status(res) });
+    const answered = (res: Response): Verdict =>
+      res.status < 300 || (res.status >= 400 && res.status < 500 && ![404, 405, 429].includes(res.status))
+        ? { ok: true }
+        : { ok: false, answer: status(res) };
     await probe('endpoint', path, async (res, asked) => {
       if (behindHost) return refused(res, asked);
       // Behind the password, the endpoint is never reached: the lock page answers for it.
@@ -392,14 +424,16 @@ const PREVIOUS_RELEASE = 'the previous version';
  * Restart may not.
  */
 function releaseMessage(answer?: string): string {
-  if (answer === PREVIOUS_RELEASE) return 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.';
+  if (answer === PREVIOUS_RELEASE)
+    return 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.';
   if (!answer || answer === 'no answer')
     return 'The upload finished, but the app didn’t answer when checked, so it may not have restarted yet, or may not start. Restart the app and check again. If it still doesn’t answer, its log in the app’s folder (stderr.log) says why.';
   return `The upload finished, but the app didn’t answer as the new version when checked (it answered ${answer}), so it may not have restarted yet. Restart the app and check again. If it answers the same way once restarted, something in front of the app, such as a proxy or the host’s own protection, may be answering for it.`;
 }
 
 /** A Node.js app's check closed before the app answered as the release just published (#3340): kept to ask again. */
-const RELEASE_UNCHECKED = 'The project was closed before the app was checked, so it isn’t known whether it runs the new version yet. Restart the app and check again.';
+const RELEASE_UNCHECKED =
+  'The project was closed before the app was checked, so it isn’t known whether it runs the new version yet. Restart the app and check again.';
 
 /** What Maintenance answers with on a host that says so (#2617). */
 const MAINTENANCE_ANSWER = 'HTTP 503 with Retry-After and the holding page';
@@ -410,11 +444,19 @@ const LOCK_ANSWER = 'HTTP 401 and the lock page';
  * What a check that did not pass says: the deployment is live, and what did not answer as it should. `unavailable` and
  * `locked` as the check was given them (SmokeOptions), and `host` the host's name.
  */
-export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = false, hostProtected?: PasswordHost, host = 'the host'): string {
+export function smokeMessage(
+  smoke: HostingSmoke,
+  unavailable = false,
+  locked = false,
+  hostProtected?: PasswordHost,
+  host = 'the host'
+): string {
   // A page by the name a visitor knows it: the home page, not its address, "/".
   const page = (path?: string) => (!path || path === '/' ? 'the home page' : path);
-  if (smoke.status === 'interrupted' && smoke.asks && !smoke.checks.some((c) => c.kind === 'release' && c.result === 'passed')) return RELEASE_UNCHECKED;
-  if (smoke.status === 'interrupted') return `The project was closed before the live site could be checked at ${host}. ${hostProtected ? 'It may be open to anyone: open it in a private window and check that it asks for the password.' : 'Open the live site to check it.'}`;
+  if (smoke.status === 'interrupted' && smoke.asks && !smoke.checks.some((c) => c.kind === 'release' && c.result === 'passed'))
+    return RELEASE_UNCHECKED;
+  if (smoke.status === 'interrupted')
+    return `The project was closed before the live site could be checked at ${host}. ${hostProtected ? 'It may be open to anyone: open it in a private window and check that it asks for the password.' : 'Open the live site to check it.'}`;
   const failed = smoke.checks.filter((c) => c.result === 'failed');
   // A Node.js app that didn't answer as the release just published (#3340): nothing else was asked of it.
   const release = failed.find((c) => c.kind === 'release');

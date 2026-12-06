@@ -19,10 +19,18 @@ import { assertWellFormed } from './fixtures/xml';
 const SITE = 'https://example.com/studio';
 const SPRING = `${SITE}/blog/spring-pottery-classes/`;
 
-const collection = (collectionId: string, fields: Record<string, unknown>): EditOperation => ({ type: 'collection.update', collectionId, ...fields }) as EditOperation;
-const update = (entryId: string, fields: Record<string, unknown>, collectionId = 'posts'): EditOperation => ({ type: 'entry.update', collectionId, entryId, ...fields }) as EditOperation;
+const collection = (collectionId: string, fields: Record<string, unknown>): EditOperation =>
+  ({ type: 'collection.update', collectionId, ...fields }) as EditOperation;
+const update = (entryId: string, fields: Record<string, unknown>, collectionId = 'posts'): EditOperation =>
+  ({ type: 'entry.update', collectionId, entryId, ...fields }) as EditOperation;
 
-const unescape = (t: string) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+const unescape = (t: string) =>
+  t
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
 
 /** Each item's XML, the feed checked well-formed first. */
 function itemsOf(xml: string | null): string[] {
@@ -38,7 +46,18 @@ const contentOf = (item: string) => {
 };
 
 const BODY: RichText = [
-  { type: 'p', spans: [{ text: 'See ' }, { text: 'our services', link: { type: 'page', target: 'pg_services' } }, { text: ', ' }, { text: 'the kiln', link: { type: 'anchor', target: 'kiln' } }, { text: ' and ' }, { text: 'a secret', link: { type: 'entry', target: 'en_draft' } }, { text: '.' }] },
+  {
+    type: 'p',
+    spans: [
+      { text: 'See ' },
+      { text: 'our services', link: { type: 'page', target: 'pg_services' } },
+      { text: ', ' },
+      { text: 'the kiln', link: { type: 'anchor', target: 'kiln' } },
+      { text: ' and ' },
+      { text: 'a secret', link: { type: 'entry', target: 'en_draft' } },
+      { text: '.' }
+    ]
+  },
   { type: 'blockquote', spans: [{ text: 'A sponsor', link: { type: 'url', target: 'https://shop.example/', rel: ['sponsored'] } }] },
   { type: 'h2', spans: [{ text: 'Code <b> & "quotes" ]]>' }] },
   { type: 'image', assetId: 'img_bowls', alt: 'Three bowls', caption: 'Fresh from the kiln' },
@@ -46,14 +65,26 @@ const BODY: RichText = [
   { type: 'ul', items: [[{ text: 'Wheel', strong: true }], [{ text: 'Glaze' }]] },
   { type: 'ol', depth: 1, items: [[{ text: 'Dip' }]] },
   { type: 'pre', lang: 'bash', spans: [{ text: 'kiln --fire\n  </pre>' }] },
-  { type: 'table', head: true, rows: [[[{ text: 'Day' }], [{ text: 'Class' }]], [[{ text: 'Mon' }], [{ text: 'Throwing', em: true }]]] },
+  {
+    type: 'table',
+    head: true,
+    rows: [
+      [[{ text: 'Day' }], [{ text: 'Class' }]],
+      [[{ text: 'Mon' }], [{ text: 'Throwing', em: true }]]
+    ]
+  },
   { type: 'hr' }
 ];
 
 /** The seo site with a draft post, the post's text above, and its collection's items carrying the full article. */
 function fullSite(): ProjectState {
   const { state } = seoSite();
-  return run(state, { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Unannounced', draft: true } as EditOperation, update('en_spring', { body: BODY }), collection('posts', { rssContent: 'full' }));
+  return run(
+    state,
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Unannounced', draft: true } as EditOperation,
+    update('en_spring', { body: BODY }),
+    collection('posts', { rssContent: 'full' })
+  );
 }
 
 describe('what a feed item carries', () => {
@@ -62,7 +93,9 @@ describe('what a feed item carries', () => {
     const xml = generateRssFeed(state)!;
     const [item] = itemsOf(xml);
     expect(item).not.toContain('content:encoded');
-    expect(xml).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<rss version="2\.0" xmlns:atom="http:\/\/www\.w3\.org\/2005\/Atom" xmlns:dc="http:\/\/purl\.org\/dc\/elements\/1\.1\/">\n/);
+    expect(xml).toMatch(
+      /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<rss version="2\.0" xmlns:atom="http:\/\/www\.w3\.org\/2005\/Atom" xmlns:dc="http:\/\/purl\.org\/dc\/elements\/1\.1\/">\n/
+    );
   });
 
   it('is the whole article as HTML with full addresses when the collection asks for it, beside its summary', () => {
@@ -78,11 +111,15 @@ describe('what a feed item carries', () => {
     // A relationship the author declared stays with the link.
     expect(html).toContain('<blockquote><a href="https://shop.example/" rel="sponsored">A sponsor</a></blockquote>');
     expect(html).toContain('<h2>Code &lt;b&gt; &amp; "quotes" ]]&gt;</h2>');
-    expect(html).toContain(`<figure><img src="${SITE}/assets/img_bowls-1a2b3c4d.png" alt="Three bowls" width="1200" height="630"><figcaption>Fresh from the kiln</figcaption></figure>`);
+    expect(html).toContain(
+      `<figure><img src="${SITE}/assets/img_bowls-1a2b3c4d.png" alt="Three bowls" width="1200" height="630"><figcaption>Fresh from the kiln</figcaption></figure>`
+    );
     expect(html).toContain(`<img src="${SITE}/assets/img_texture-1a2b3c4d.png" alt=""`);
     expect(html).toContain('<ul><li><strong>Wheel</strong></li><li>Glaze<ol><li>Dip</li></ol></li></ul>');
     expect(html).toContain('<pre><code class="language-bash">kiln --fire\n  &lt;/pre&gt;</code></pre>');
-    expect(html).toContain('<table><thead><tr><th>Day</th><th>Class</th></tr></thead><tbody><tr><td>Mon</td><td><em>Throwing</em></td></tr></tbody></table>');
+    expect(html).toContain(
+      '<table><thead><tr><th>Day</th><th>Class</th></tr></thead><tbody><tr><td>Mon</td><td><em>Throwing</em></td></tr></tbody></table>'
+    );
     expect(html).toContain('<hr>');
   });
 
@@ -103,7 +140,11 @@ describe('what a feed item carries', () => {
   it('refuses a hand-edited setting that is neither', () => {
     const s = copy(fullSite());
     (s.collections.posts.settings as { rssContent: unknown }).rssContent = 'everything';
-    expect(validateState(s).map((p) => p.message ?? String(p)).join('\n')).toMatch(/RSS feed items carry is not summary or full/);
+    expect(
+      validateState(s)
+        .map((p) => p.message ?? String(p))
+        .join('\n')
+    ).toMatch(/RSS feed items carry is not summary or full/);
   });
 
   it('leaves out text the entry’s page does not show', () => {
@@ -127,7 +168,9 @@ describe('what a feed item carries', () => {
     const t = s.collections.posts.settings.template;
     const nodes = t.nodes as Record<string, { id: string; children?: string[]; slots?: Record<string, string[]>; styles?: unknown }>;
     const body = Object.values(nodes).find((n) => JSON.stringify(n).includes('"$entry":"body"'))!;
-    const parent = Object.values(nodes).find((n) => n.children?.includes(body.id) || Object.values(n.slots ?? {}).some((ids) => ids.includes(body.id)))!;
+    const parent = Object.values(nodes).find(
+      (n) => n.children?.includes(body.id) || Object.values(n.slots ?? {}).some((ids) => ids.includes(body.id))
+    )!;
     expect(body && parent).toBeTruthy();
     // Its section hidden on tablets and desktops, the text itself on phones: no size shows it.
     parent.styles = { tablet: { hidden: true }, desktop: { hidden: true } };
@@ -174,7 +217,12 @@ describe('a feed item’s categories and picture', () => {
       update('en_spring', { terms: { categories: ['glaze', 'news'], tags: ['latest', 'wheel'], levels: ['beginner'] } })
     );
     const [item] = itemsOf(generateRssFeed(s));
-    expect([...item.matchAll(/<category>([^<]*)<\/category>/g)].map((m) => unescape(m[1]))).toEqual(['Glazes & <slips>', 'News', 'Wheel', 'Beginner']);
+    expect([...item.matchAll(/<category>([^<]*)<\/category>/g)].map((m) => unescape(m[1]))).toEqual([
+      'Glazes & <slips>',
+      'News',
+      'Wheel',
+      'Beginner'
+    ]);
   });
 
   it('gives the featured image as Media RSS content, and nothing for one the library no longer has', () => {
@@ -182,7 +230,9 @@ describe('a feed item’s categories and picture', () => {
     const s = run(state, update('en_spring', { featuredImage: 'img_share' }));
     const xml = generateRssFeed(s)!;
     expect(xml).toContain('xmlns:media="http://search.yahoo.com/mrss/"');
-    expect(itemsOf(xml)[0]).toContain(`<media:content url="${SITE}/assets/img_share-1a2b3c4d.png" medium="image" type="image/png" width="1200" height="630"/>`);
+    expect(itemsOf(xml)[0]).toContain(
+      `<media:content url="${SITE}/assets/img_share-1a2b3c4d.png" medium="image" type="image/png" width="1200" height="630"/>`
+    );
     const gone = copy(s);
     delete gone.assets.assets.img_share;
     expect(generateRssFeed(gone)).not.toContain('media:');
@@ -195,8 +245,22 @@ describe('a collection’s own feed', () => {
     const { state } = seoSite();
     return run(
       state,
-      { type: 'collection.create', collectionId: 'changelog', name: 'Changelog', route: '/changelog/', description: 'What changed in the studio.' } as EditOperation,
-      { type: 'entry.create', collectionId: 'changelog', entryId: 'en_v2', title: 'Version two', publishedAt: '2027-04-01', draft: false, excerpt: 'New kiln.' } as EditOperation
+      {
+        type: 'collection.create',
+        collectionId: 'changelog',
+        name: 'Changelog',
+        route: '/changelog/',
+        description: 'What changed in the studio.'
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'changelog',
+        entryId: 'en_v2',
+        title: 'Version two',
+        publishedAt: '2027-04-01',
+        draft: false,
+        excerpt: 'New kiln.'
+      } as EditOperation
     );
   }
 
@@ -225,7 +289,8 @@ describe('a collection’s own feed', () => {
     expect(out.has(RSS_PATH)).toBe(true);
     expect(out.get(collectionFeedPath('changelog'))).toBe(generateCollectionRssFeed(s, 'changelog'));
     expect(out.get(collectionFeedPath('posts'))).toBe(generateCollectionRssFeed(s, 'posts'));
-    const link = (id: string, name: string) => `<link rel="alternate" type="application/rss+xml" title={"Riverside Studio – ${name}"} href={"${SITE}/rss/${id}.xml"} />`;
+    const link = (id: string, name: string) =>
+      `<link rel="alternate" type="application/rss+xml" title={"Riverside Studio – ${name}"} href={"${SITE}/rss/${id}.xml"} />`;
     const pageOf = (marker: string) => [...out].find(([path, content]) => path.endsWith('+page.svelte') && content.includes(marker))?.[1];
     const release = pageOf('siteorigin/collections/changelog/entries/en_v2.json')!;
     expect(release).toContain(link('changelog', 'Changelog'));
@@ -233,8 +298,14 @@ describe('a collection’s own feed', () => {
     expect(pageOf('siteorigin/collections/changelog/collection.json')).toContain(link('changelog', 'Changelog'));
     expect(pageOf('siteorigin/collections/posts/entries/en_spring.json')).toContain(link('posts', 'Posts'));
     // So does each of its groupings' archives.
-    const tagged = run(s, collection('changelog', { taxonomies: { categories: { label: 'Categories', terms: { kiln: { label: 'Kiln' } } } } }), update('en_v2', { terms: { categories: ['kiln'] } }, 'changelog'));
-    const term = [...generateProject(publishedState(tagged))].find(([path]) => path.includes('changelog/category/kiln/') && path.endsWith('+page.svelte'))?.[1];
+    const tagged = run(
+      s,
+      collection('changelog', { taxonomies: { categories: { label: 'Categories', terms: { kiln: { label: 'Kiln' } } } } }),
+      update('en_v2', { terms: { categories: ['kiln'] } }, 'changelog')
+    );
+    const term = [...generateProject(publishedState(tagged))].find(
+      ([path]) => path.includes('changelog/category/kiln/') && path.endsWith('+page.svelte')
+    )?.[1];
     expect(term).toContain(link('changelog', 'Changelog'));
     // Without a public URL there are no feeds at all.
     const local = generateProject(publishedState(run(s, { type: 'site.update', baseUrl: '' } as EditOperation)));

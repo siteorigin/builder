@@ -18,7 +18,15 @@ export const VIEWER_METHODS = ['project.snapshot', 'notes.list', 'notes.add'] as
  * host's AI to edit, and stop or answer its own request (#769): the relay passes those on for any collaborator, and the
  * host refuses each one unless it has allowed that collaborator AI editing, which it never does by itself.
  */
-export const COLLABORATOR_METHODS = [...VIEWER_METHODS, 'project.apply', 'notes.resolve', 'notes.delete', 'ai.send', 'ai.stop', 'ai.answer'] as const;
+export const COLLABORATOR_METHODS = [
+  ...VIEWER_METHODS,
+  'project.apply',
+  'notes.resolve',
+  'notes.delete',
+  'ai.send',
+  'ai.stop',
+  'ai.answer'
+] as const;
 /**
  * A copy editor edits through the same method: which edits it may make is the host's to check, with the arguments
  * (capabilities.ts) and against the project the edit would leave (engine/copy-editor.ts). It never asks the host's AI.
@@ -29,7 +37,11 @@ export const COPY_EDITOR_METHODS = [...VIEWER_METHODS, 'project.apply'] as const
 export const LIVE_METHODS = COLLABORATOR_METHODS;
 export type LiveMethod = (typeof LIVE_METHODS)[number];
 
-const METHODS: Record<GuestRole, readonly string[]> = { viewer: VIEWER_METHODS, 'copy-editor': COPY_EDITOR_METHODS, collaborator: COLLABORATOR_METHODS };
+const METHODS: Record<GuestRole, readonly string[]> = {
+  viewer: VIEWER_METHODS,
+  'copy-editor': COPY_EDITOR_METHODS,
+  collaborator: COLLABORATOR_METHODS
+};
 
 /** Whether a guest holding `role` may call the dotted `BuilderApi` method. Unknown roles and names are refused. */
 export function canCall(role: GuestRole, method: string): method is LiveMethod {

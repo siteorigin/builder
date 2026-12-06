@@ -26,7 +26,8 @@ export function imageInfo(buf: Buffer, mime: string): ImageInfo | null {
   try {
     // Each format is confirmed by its signature: the decoder goes by the bytes, whatever the file is named.
     if (mime === 'image/png' && buf.subarray(0, 8).equals(PNG_SIGNATURE) && buf.readUInt32BE(12) === 0x49484452) return pngInfo(buf);
-    if (mime === 'image/gif' && /^GIF8[79]a$/.test(buf.toString('latin1', 0, 6))) return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8), orientation: 1 };
+    if (mime === 'image/gif' && /^GIF8[79]a$/.test(buf.toString('latin1', 0, 6)))
+      return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8), orientation: 1 };
     if (mime === 'image/jpeg' && buf[0] === 0xff && buf[1] === 0xd8) return jpegInfo(buf);
     if (mime === 'image/webp' && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
       const chunk = buf.toString('ascii', 12, 16);
@@ -63,7 +64,9 @@ function svgInfo(text: string): ImageInfo | null {
   const root = /<svg(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*/.exec(text)?.[0];
   if (!root) return null;
   // Each attribute read whole, in order, so text inside one value never passes for another attribute.
-  const attributes = new Map([...root.matchAll(/\s([^\s=/"'>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], (m[2] ?? m[3]).trim()]));
+  const attributes = new Map(
+    [...root.matchAll(/\s([^\s=/"'>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1], (m[2] ?? m[3]).trim()])
+  );
   const attribute = (name: string) => attributes.get(name);
   const length = (name: string) => {
     const m = /^\+?((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([a-z]*)$/i.exec(attribute(name) ?? '');
@@ -89,7 +92,7 @@ function svgInfo(text: string): ImageInfo | null {
  */
 export function isAnimatedPng(buf: Buffer): boolean {
   if (!buf.subarray(0, 8).equals(PNG_SIGNATURE)) return false;
-  for (let i = 8; i + 8 <= buf.length; ) {
+  for (let i = 8; i + 8 <= buf.length;) {
     const len = buf.readUInt32BE(i);
     const type = buf.toString('ascii', i + 4, i + 8);
     if (type === 'acTL') return true;
@@ -113,7 +116,17 @@ export function imageProblem(buf: Buffer, mime: string): ImageProblem | null {
   let problem: ImageProblem | null;
   try {
     problem =
-      mime === 'image/jpeg' ? jpegProblem(buf) : mime === 'image/png' ? pngProblem(buf) : mime === 'image/gif' ? gifProblem(buf) : mime === 'image/webp' ? webpProblem(buf) : mime === 'image/avif' || mime === 'image/heic' ? avifProblem(buf) : 'unreadable';
+      mime === 'image/jpeg'
+        ? jpegProblem(buf)
+        : mime === 'image/png'
+          ? pngProblem(buf)
+          : mime === 'image/gif'
+            ? gifProblem(buf)
+            : mime === 'image/webp'
+              ? webpProblem(buf)
+              : mime === 'image/avif' || mime === 'image/heic'
+                ? avifProblem(buf)
+                : 'unreadable';
   } catch {
     // A read past the end: the structure promised more bytes than the file has.
     return 'incomplete';
@@ -153,7 +166,7 @@ const JPEG_END = Buffer.from([0xff, 0xd9]);
 function pngProblem(buf: Buffer): ImageProblem | null {
   if (buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) return 'unreadable';
   let data = false;
-  for (let i = 8; ; ) {
+  for (let i = 8; ;) {
     if (i + 12 > buf.length) return 'incomplete';
     const len = buf.readUInt32BE(i);
     const type = buf.toString('latin1', i + 4, i + 8);
@@ -205,7 +218,7 @@ function webpProblem(buf: Buffer): ImageProblem | null {
 /** Top-level boxes, starting with the file type, each ending inside the file. */
 function avifProblem(buf: Buffer): ImageProblem | null {
   if (buf.length < 12 || buf.toString('ascii', 4, 8) !== 'ftyp') return 'unreadable';
-  for (let p = 0; p < buf.length; ) {
+  for (let p = 0; p < buf.length;) {
     if (p + 8 > buf.length) return 'incomplete';
     let size = buf.readUInt32BE(p);
     if (size === 1) {
@@ -248,7 +261,7 @@ function pngInfo(buf: Buffer): ImageInfo {
   const width = buf.readUInt32BE(16);
   const height = buf.readUInt32BE(20);
   let orientation = 1;
-  for (let i = 8; i + 8 <= buf.length; ) {
+  for (let i = 8; i + 8 <= buf.length;) {
     const len = buf.readUInt32BE(i);
     const type = buf.toString('ascii', i + 4, i + 8);
     if (type === 'IDAT' || type === 'IEND' || i + 12 + len > buf.length) break;
@@ -298,7 +311,7 @@ function webpOrientation(buf: Buffer): number {
   if (!(buf[20] & 0x08)) return 1;
   // Within the RIFF container as it says it is, and only a chunk that is whole.
   const end = Math.min(buf.length, buf.readUInt32LE(4) + 8);
-  for (let p = 12; p + 8 <= end; ) {
+  for (let p = 12; p + 8 <= end;) {
     const size = buf.readUInt32LE(p + 4);
     if (p + 8 + size > end) return 1;
     if (buf.toString('ascii', p, p + 4) === 'EXIF') {
@@ -421,7 +434,10 @@ function avifInfo(buf: Buffer): ImageInfo | null {
   }
   // Only the primary item's own properties count: another item's extent may be a thumbnail.
   if (primary === null || !assoc.has(primary)) return null;
-  const mine = assoc.get(primary)!.map((i) => props[i - 1]).filter(Boolean);
+  const mine = assoc
+    .get(primary)!
+    .map((i) => props[i - 1])
+    .filter(Boolean);
   const ispe = mine.find((p) => p.type === 'ispe');
   if (!ispe || ispe.body + 12 > ispe.end) return null;
   const width = buf.readUInt32BE(ispe.body + 4);
@@ -454,10 +470,69 @@ export interface FontInfo {
 
 /** The tags a WOFF2 table directory names by index (its "known table tags"). */
 export const WOFF2_TAGS = [
-  'cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post', 'cvt ', 'fpgm', 'glyf', 'loca', 'prep', 'CFF ', 'VORG', 'EBDT',
-  'EBLC', 'gasp', 'hdmx', 'kern', 'LTSH', 'PCLT', 'VDMX', 'vhea', 'vmtx', 'BASE', 'GDEF', 'GPOS', 'GSUB', 'EBSC', 'JSTF', 'MATH',
-  'CBDT', 'CBLC', 'COLR', 'CPAL', 'SVG ', 'sbix', 'acnt', 'avar', 'bdat', 'bloc', 'bsln', 'cvar', 'fdsc', 'feat', 'fmtx', 'fvar',
-  'gvar', 'hsty', 'just', 'lcar', 'mort', 'morx', 'opbd', 'prop', 'trak', 'Zapf', 'Silf', 'Glat', 'Gloc', 'Feat', 'Sill'
+  'cmap',
+  'head',
+  'hhea',
+  'hmtx',
+  'maxp',
+  'name',
+  'OS/2',
+  'post',
+  'cvt ',
+  'fpgm',
+  'glyf',
+  'loca',
+  'prep',
+  'CFF ',
+  'VORG',
+  'EBDT',
+  'EBLC',
+  'gasp',
+  'hdmx',
+  'kern',
+  'LTSH',
+  'PCLT',
+  'VDMX',
+  'vhea',
+  'vmtx',
+  'BASE',
+  'GDEF',
+  'GPOS',
+  'GSUB',
+  'EBSC',
+  'JSTF',
+  'MATH',
+  'CBDT',
+  'CBLC',
+  'COLR',
+  'CPAL',
+  'SVG ',
+  'sbix',
+  'acnt',
+  'avar',
+  'bdat',
+  'bloc',
+  'bsln',
+  'cvar',
+  'fdsc',
+  'feat',
+  'fmtx',
+  'fvar',
+  'gvar',
+  'hsty',
+  'just',
+  'lcar',
+  'mort',
+  'morx',
+  'opbd',
+  'prop',
+  'trak',
+  'Zapf',
+  'Silf',
+  'Glat',
+  'Gloc',
+  'Feat',
+  'Sill'
 ];
 
 /** The metadata tables are small; anything larger is not a real font's. */
@@ -590,7 +665,8 @@ async function readFontInfo(buf: Buffer): Promise<FontInfo> {
   if (!family) throw new FontFileError('it does not name its font family');
   const os2 = tables.get('OS/2');
   let weight = os2 && os2.length >= 6 ? String(os2.readUInt16BE(4) || 400) : '400';
-  const italic = os2 && os2.length >= 64 ? (os2.readUInt16BE(62) & 0x201) !== 0 : /italic|oblique/i.test(name ? nameString(name, [17, 2]) ?? '' : '');
+  const italic =
+    os2 && os2.length >= 64 ? (os2.readUInt16BE(62) & 0x201) !== 0 : /italic|oblique/i.test(name ? (nameString(name, [17, 2]) ?? '') : '');
   // A variable font with a weight axis covers a range of weights.
   const fvar = tables.get('fvar');
   let varied = false;
@@ -609,7 +685,11 @@ async function readFontInfo(buf: Buffer): Promise<FontInfo> {
       }
     }
   }
-  const cleanAll = (f: string) => f.replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim();
+  const cleanAll = (f: string) =>
+    f
+      .replace(/[^\p{L}\p{N} _-]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
   const clean = (f: string) => cleanAll(f).slice(0, 60);
   let shown = clean(family) || 'Custom font';
   // A variable font that spans weights and has no typographic family (16) names its default instance in the legacy
@@ -624,7 +704,13 @@ async function readFontInfo(buf: Buffer): Promise<FontInfo> {
   const declared = !!os2 && os2.length >= 64 && os2.readUInt16BE(4) !== 0 && !fvar;
   const joins = name && declared && !nameString(name, [16]) ? legacyFamilies(shown, Number(weight), italic).map(clean).filter(Boolean) : [];
   const category = fontCategory(os2, tables.get('post'));
-  return { family: shown, weight, style: italic ? 'italic' : 'normal', ...(category ? { category } : {}), ...(joins.length ? { joins } : {}) };
+  return {
+    family: shown,
+    weight,
+    style: italic ? 'italic' : 'normal',
+    ...(category ? { category } : {}),
+    ...(joins.length ? { joins } : {})
+  };
 }
 
 /**

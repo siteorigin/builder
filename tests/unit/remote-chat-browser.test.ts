@@ -58,7 +58,9 @@ async function bundle(): Promise<string> {
     configFile: false,
     logLevel: 'silent',
     resolve: {
-      alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
     },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
@@ -109,15 +111,22 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     result: { status: 'failed', summary, changes: [], ...(setupFailure ? { setupFailure: true } : {}) }
   });
   /** The host's turn as the guest's main process would hand it on: ended, so nothing is running. */
-  const ended = (turn: unknown) => page!.evaluate(`(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [${JSON.stringify(turn)}], activeRunId: null } }); })()`);
+  const ended = (turn: unknown) =>
+    page!.evaluate(
+      `(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [${JSON.stringify(turn)}], activeRunId: null } }); })()`
+    );
   /** The guest's request as its main process holds it once the host took it: running. */
   const running = (runId: string) =>
-    page!.evaluate(`(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [{ runId: ${JSON.stringify(runId)}, request: 'Make the heading bigger', reply: '', status: 'preparing', activities: [], question: null, result: null }], activeRunId: ${JSON.stringify(runId)} } }); })()`);
+    page!.evaluate(
+      `(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [{ runId: ${JSON.stringify(runId)}, request: 'Make the heading bigger', reply: '', status: 'preparing', activities: [], question: null, result: null }], activeRunId: ${JSON.stringify(runId)} } }); })()`
+    );
   /** The host's answer to the request last sent: taken, as this run. */
   const answerSend = (runId: string) => page!.evaluate(`window.__sent.at(-1).answer({ ok: true, runId: ${JSON.stringify(runId)} })`);
   /** Select the home page's first element, as clicking it on the canvas would. */
   const select = () =>
-    page!.evaluate(`(() => { const p = window.__project; const home = p.site.homePageId; window.__store.setState({ selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: Object.keys(p.pages[home].nodes)[0] } }); })()`);
+    page!.evaluate(
+      `(() => { const p = window.__project; const home = p.site.homePageId; window.__store.setState({ selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: Object.keys(p.pages[home].nodes)[0] } }); })()`
+    );
   const sendDraft = async (text: string) => {
     await box().fill(text);
     await choose(/This page/);
@@ -145,8 +154,12 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     await page.route(`${SITE}/**`, (route) => {
-      if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script></body>` });
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script></body>`
+      });
     });
     await page.goto(`${SITE}/`);
     await box().waitFor();
@@ -224,11 +237,17 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
   });
 
   /** The host gives the guest another role, the same join throughout. */
-  const role = (to: string) => page!.evaluate(`(() => { const s = window.__store; s.setState({ remote: { ...s.getState().remote, role: ${JSON.stringify(to)} } }); })()`);
+  const role = (to: string) =>
+    page!.evaluate(
+      `(() => { const s = window.__store; s.setState({ remote: { ...s.getState().remote, role: ${JSON.stringify(to)} } }); })()`
+    );
 
   const modeButton = () => page!.getByRole('button', { name: /What your next request does/ });
   /** The host turns the guest's AI access off or on. */
-  const access = (allowed: boolean) => page!.evaluate(`(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, access: { allowed: ${allowed}, turnsLeft: 3 } } }); })()`);
+  const access = (allowed: boolean) =>
+    page!.evaluate(
+      `(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, access: { allowed: ${allowed}, turnsLeft: 3 } } }); })()`
+    );
 
   it('keeps an unsent request, and what it is about, through a Viewer round trip (#1841)', async () => {
     await open();
@@ -273,15 +292,22 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await box().fill('Make the heading bigger');
     await role('viewer');
     await expect.poll(() => box().count()).toBe(0);
-    await page!.evaluate(`(() => { const s = window.__store; s.setState({ remote: { ...s.getState().remote, joinId: 'j2', role: 'collaborator' }, remoteAi: { ...s.getState().remoteAi, joinId: 'j2' }, snapshot: { ...s.getState().snapshot, workspaceKey: 'remote:j2' } }); })()`);
+    await page!.evaluate(
+      `(() => { const s = window.__store; s.setState({ remote: { ...s.getState().remote, joinId: 'j2', role: 'collaborator' }, remoteAi: { ...s.getState().remoteAi, joinId: 'j2' }, snapshot: { ...s.getState().snapshot, workspaceKey: 'remote:j2' } }); })()`
+    );
     await box().waitFor();
     expect(await box().inputValue()).toBe('');
   });
 
   /** The home page's first element, and the shared header's. */
   const nodes = () =>
-    page!.evaluate<{ home: string; node: string; header: string }>(`(() => { const p = window.__project; const home = p.site.homePageId; return { home, node: Object.keys(p.pages[home].nodes).find((id) => p.pages[home].nodes[id].kind === 'instance'), header: Object.keys(p.site.shell.header.nodes).find((id) => p.site.shell.header.nodes[id].kind === 'instance') }; })()`);
-  const picked = () => page!.evaluate<{ pageId: string | null; selection: { owner: { kind: string; id: string }; nodeId: string } | null; rightTab: string }>(`(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection && { owner: s.selection.owner, nodeId: s.selection.nodeId }, rightTab: s.rightTab }; })()`);
+    page!.evaluate<{ home: string; node: string; header: string }>(
+      `(() => { const p = window.__project; const home = p.site.homePageId; return { home, node: Object.keys(p.pages[home].nodes).find((id) => p.pages[home].nodes[id].kind === 'instance'), header: Object.keys(p.site.shell.header.nodes).find((id) => p.site.shell.header.nodes[id].kind === 'instance') }; })()`
+    );
+  const picked = () =>
+    page!.evaluate<{ pageId: string | null; selection: { owner: { kind: string; id: string }; nodeId: string } | null; rightTab: string }>(
+      `(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection && { owner: s.selection.owner, nodeId: s.selection.nodeId }, rightTab: s.rightTab }; })()`
+    );
 
   it('opens each change on a page or the shared header where it is, and leaves the host’s others as words (#2029)', async () => {
     await open();
@@ -298,7 +324,12 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
       result: {
         status: 'completed',
         summary: '',
-        changes: [{ label: 'Changed the hero on Home', pageId: home, nodeId: node }, { label: 'Changed the logo on the shared header', nodeId: header, shell: 'header' }, { label: 'Changed the entry layout' }, { label: 'Changed a page since removed', pageId: 'p_gone' }]
+        changes: [
+          { label: 'Changed the hero on Home', pageId: home, nodeId: node },
+          { label: 'Changed the logo on the shared header', nodeId: header, shell: 'header' },
+          { label: 'Changed the entry layout' },
+          { label: 'Changed a page since removed', pageId: 'p_gone' }
+        ]
       }
     });
     const list = page!.getByRole('list', { name: 'What changed' });
@@ -310,7 +341,15 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await list.getByRole('button', { name: 'Changed the hero on Home' }).click();
     await expect.poll(picked).toMatchObject({ pageId: home, selection: { owner: { kind: 'page', id: home }, nodeId: node } });
     // A request that failed put its changes back: there is nothing to go to.
-    await ended({ runId: 'run-2', request: 'x', reply: '', status: 'failed', activities: [], question: null, result: { status: 'failed', summary: 'It failed.', changes: [{ label: 'Changed the hero on Home', pageId: home, nodeId: node }] } });
+    await ended({
+      runId: 'run-2',
+      request: 'x',
+      reply: '',
+      status: 'failed',
+      activities: [],
+      question: null,
+      result: { status: 'failed', summary: 'It failed.', changes: [{ label: 'Changed the hero on Home', pageId: home, nodeId: node }] }
+    });
     await expect.poll(() => page!.getByRole('list', { name: 'What changed' }).getByRole('button').count()).toBe(0);
   });
 
@@ -332,7 +371,10 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
         summary: '',
         changes: [],
         locations: [
-          { destination: { kind: 'prop', owner: { kind: 'page', id: home }, nodeId: node, prop: 'heading' }, path: ['Home', 'Split hero', 'Heading'] },
+          {
+            destination: { kind: 'prop', owner: { kind: 'page', id: home }, nodeId: node, prop: 'heading' },
+            path: ['Home', 'Split hero', 'Heading']
+          },
           { destination: { kind: 'site', field: 'name' }, path: ['Site details', 'Name'] },
           // Neither of these is one the guest could open: a setting the editor has not got, and a page since removed.
           { destination: { kind: 'site', field: 'nonsense' }, path: ['Site details', 'Nonsense'] },
@@ -343,9 +385,14 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     const list = page!.getByRole('list', { name: 'Where to change it' });
     await list.waitFor();
     expect(await list.locator('.location-path').allTextContents()).toEqual(['Home → Split hero → Heading', 'Site details → Name']);
-    expect(await list.getByRole('button').allTextContents()).toEqual([expect.stringContaining('Open in Inspector'), expect.stringContaining('Open in Site settings')]);
+    expect(await list.getByRole('button').allTextContents()).toEqual([
+      expect.stringContaining('Open in Inspector'),
+      expect.stringContaining('Open in Site settings')
+    ]);
     await list.getByRole('button', { name: /Open in Inspector/ }).click();
-    await expect.poll(picked).toEqual({ pageId: home, selection: { owner: { kind: 'page', id: home }, nodeId: node }, rightTab: 'inspect' });
+    await expect
+      .poll(picked)
+      .toEqual({ pageId: home, selection: { owner: { kind: 'page', id: home }, nodeId: node }, rightTab: 'inspect' });
     expect(await page!.evaluate(`window.__store.getState().inspectorFocus?.prop`)).toBe('heading');
   });
 
@@ -365,8 +412,14 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     expect(await page!.locator('#remote-question-hint').count()).toBe(0);
     // Told apart by their IDs, since they share a name.
     expect(await choices.locator('.image-chip-id').allTextContents()).toEqual(['img-1', 'img-2']);
-    await choices.getByRole('listitem').nth(1).getByRole('button', { name: /^Choose/ }).click();
-    await expect.poll(() => page!.evaluate(`window.__answers`)).toEqual([{ joinId: 'j1', runId: 'run-1', questionId: 'q1', answer: { assetId: 'img-2' } }]);
+    await choices
+      .getByRole('listitem')
+      .nth(1)
+      .getByRole('button', { name: /^Choose/ })
+      .click();
+    await expect
+      .poll(() => page!.evaluate(`window.__answers`))
+      .toEqual([{ joinId: 'j1', runId: 'run-1', questionId: 'q1', answer: { assetId: 'img-2' } }]);
   });
 
   it('shows a guest each choice’s line under its label, and answers with the label (#2537)', async () => {
@@ -380,7 +433,9 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     expect(await described.locator('.choice-description').innerText()).toBe('One shared template.');
     expect(await page!.getByRole('button', { name: 'Pages', exact: true }).getAttribute('aria-describedby')).toBeNull();
     await described.click();
-    await expect.poll(() => page!.evaluate(`window.__answers`)).toEqual([{ joinId: 'j1', runId: 'run-1', questionId: 'q1', answer: 'A Collection' }]);
+    await expect
+      .poll(() => page!.evaluate(`window.__answers`))
+      .toEqual([{ joinId: 'j1', runId: 'run-1', questionId: 'q1', answer: 'A Collection' }]);
   });
 
   it('says what each choice allows when a guest’s widening question also offers one page alone (#3179)', async () => {
@@ -392,7 +447,9 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
       })()`);
     const note = page!.locator('#remote-question-scope');
     await ask(['Yes, allow changes across the whole site', 'Just Our Story', 'No, only change the selection']);
-    await expect.poll(() => note.textContent()).toBe(' Yes lets this request change the whole site. Just Our Story allows that page alone, for this request only.');
+    await expect
+      .poll(() => note.textContent())
+      .toBe(' Yes lets this request change the whole site. Just Our Story allows that page alone, for this request only.');
     await ask(['Yes, allow changes across the whole site', 'No, only change Home']);
     await expect.poll(() => note.textContent()).toBe(' Yes lets this request change the whole site.');
   });

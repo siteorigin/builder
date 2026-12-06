@@ -28,17 +28,70 @@ import { isAppCodePath } from '@shared/code-workspace';
 import { isDiscoveryPath } from '@shared/llms';
 import { isRssPath } from '@generator/rss';
 import { HOST_REDIRECTS_FILE, HTACCESS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
-import { atomicWrite, eachAtMost, ensureDir, ensureParents, FolderPass, inBatches, type Looked, readBytesIfExists, readIfExists, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageEach, type StagedWrite, stageWrites, syncDir, syncStaged, toJson, WRITES_AT_ONCE } from './fsutil';
+import {
+  atomicWrite,
+  eachAtMost,
+  ensureDir,
+  ensureParents,
+  FolderPass,
+  inBatches,
+  type Looked,
+  readBytesIfExists,
+  readIfExists,
+  removeDurable,
+  removeEmptyDirs,
+  safeJoin,
+  safeJoinLooking,
+  sha,
+  stageEach,
+  type StagedWrite,
+  stageWrites,
+  syncDir,
+  syncStaged,
+  toJson,
+  WRITES_AT_ONCE
+} from './fsutil';
 import { designAt, textOfBytes } from './edited-design';
 import { putRunFile, readRunFile, runFileHash } from './run-files';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { isApiEndpointFile } from '@shared/endpoints';
-import { collectionDocPath, collectionPathOf, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, stateToAuthoredSources, stateToDocs } from './documents';
+import {
+  collectionDocPath,
+  collectionPathOf,
+  converterPathOf,
+  CUSTOM_SOURCE_RE,
+  DOC_DIR,
+  stateToAuthoredSources,
+  stateToDocs
+} from './documents';
 import { perf, timed } from '../perf';
 import { absent, handleStamp, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { foldName } from './snapshot-inventory';
-import type { ActiveRunInfo, CommitOptions, Conflict, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
-import { DiskConflictError, GuardRefusal, historyText, LOCAL_DIR, LOCK_UNCHECKED, sameContent, SAVED_COPIES, UNSETTLED, withNotesPending } from './session-shared';
+import type {
+  ActiveRunInfo,
+  CommitOptions,
+  Conflict,
+  GeneratedManifest,
+  HistoryEntry,
+  HistoryFile,
+  Journal,
+  PendingNotes,
+  PersistOptions,
+  ReadOnlyInfo,
+  RunMarker,
+  SessionEvent
+} from './session-types';
+import {
+  DiskConflictError,
+  GuardRefusal,
+  historyText,
+  LOCAL_DIR,
+  LOCK_UNCHECKED,
+  sameContent,
+  SAVED_COPIES,
+  UNSETTLED,
+  withNotesPending
+} from './session-shared';
 
 /** In the dev cache: hashes of the generated project files the dev variants stand in for. */
 export const CLEAN_HASHES = '.clean-hashes.json';
@@ -46,24 +99,32 @@ export const CLEAN_HASHES = '.clean-hashes.json';
 /** What a generated file that is there but cannot be read hashes to: never ours, never missing. */
 const UNREADABLE = 'unreadable';
 /** Why a file for AI agents the website no longer has, edited outside the app, is in conflict. */
-const OBSOLETE_DISCOVERY_REASON = 'This file for AI agents was edited outside SiteOrigin Builder, and the website no longer has it, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
+const OBSOLETE_DISCOVERY_REASON =
+  'This file for AI agents was edited outside SiteOrigin Builder, and the website no longer has it, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
 /** A generated file that publishes what the project says, not only where its pages are: one for AI agents, or the RSS feed. */
 const publishesWords = (path: string) => isDiscoveryPath(path) || isRssPath(path);
-const OBSOLETE_FEED_REASON = 'This RSS feed was edited outside SiteOrigin Builder, and the website no longer has one, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
+const OBSOLETE_FEED_REASON =
+  'This RSS feed was edited outside SiteOrigin Builder, and the website no longer has one, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
 /** A generated file of redirect rules a host follows ahead of the website's pages (generator/host-redirects.ts). */
 const routesVisitors = (path: string) => path === HOST_REDIRECTS_FILE || path === VERCEL_CONFIG_FILE || path === HTACCESS_FILE;
-const OBSOLETE_REDIRECTS_REASON = 'These redirect rules were edited outside SiteOrigin Builder, and the website no longer has any, so its host would still follow them, even past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+const OBSOLETE_REDIRECTS_REASON =
+  'These redirect rules were edited outside SiteOrigin Builder, and the website no longer has any, so its host would still follow them, even past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** Why a page's route module the page no longer has, edited outside the app, is in conflict (generator/static-pages.ts). */
-const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
+const OBSOLETE_PAGE_MODULE_REASON =
+  'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
 /** An obsolete generated file that stays claimed while edited outside the app, since a build would still act on it. */
 /** vercel.json, once the site is built as a Node.js server: it holds Vercel's caching rule as well as any redirects. */
-const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+const OBSOLETE_VERCEL_REASON =
+  'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
-const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
+const OBSOLETE_HTACCESS_REASON =
+  'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** Why a storefront's route module the website no longer has, edited outside the app, is in conflict (#3219). */
-const OBSOLETE_STORE_REASON = 'This route of the Shopify storefront was edited outside SiteOrigin Builder, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
+const OBSOLETE_STORE_REASON =
+  'This route of the Shopify storefront was edited outside SiteOrigin Builder, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
 const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
-const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
+const UNREADABLE_REASON =
+  'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
 /**
  * History with a change folded into it rather than recorded as a step (a library image's copies arriving after the
@@ -139,7 +200,20 @@ export interface WritesHost {
   ownServerHook: () => string | undefined;
   readonly pending: Map<string, string | null>;
   placeJournal: (j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>) => Promise<void>;
-  planHistory: (docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[]; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']) => { history: HistoryFile; pruned: boolean; entryId: string };
+  planHistory: (
+    docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>,
+    opts: CommitOptions & {
+      runId?: string;
+      restore?: boolean;
+      synced?: string[];
+      notes?: NoteChange[];
+      notesBack?: true;
+      notesPending?: PendingNotes[];
+      components?: HistoryEntry['components'];
+    },
+    revision: number,
+    files?: HistoryEntry['files']
+  ) => { history: HistoryFile; pruned: boolean; entryId: string };
   readonly previewHold: (() => Promise<(files: string[]) => void>) | null;
   projectModules: (state: ProjectState, files?: Map<string, string>, writes?: ProjectState) => (path: string) => boolean;
   publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }) => Promise<string[]>;
@@ -149,7 +223,10 @@ export interface WritesHost {
   readHash: (abs: string, keep?: (bytes: Buffer) => void) => Promise<{ hash: string | null; stamp: string | null }>;
   readonly readOnly: ReadOnlyInfo | null;
   recallSiteIcons: () => Promise<IconInput | undefined>;
-  recordSiteIcons: (icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean }, hashes: Map<string, { hash: string }>) => Promise<void>;
+  recordSiteIcons: (
+    icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean },
+    hashes: Map<string, { hash: string }>
+  ) => Promise<void>;
   removeCanonical: (path: string) => Promise<void>;
   restoreGeneratedLocked: (path: string) => Promise<void>;
   retireGeneratedLocked: (path: string) => Promise<void>;
@@ -195,7 +272,10 @@ export async function writeAllDocs(session: WritesHost) {
   const batch = docs.slice(at).filter(together);
   const after = docs.slice(at).filter((d) => !together(d));
   for (const [path, content] of docs.slice(0, at)) await atomicWrite(safeJoin(session.dir, path), content);
-  await ensureParents(session.dir, batch.map(([path]) => path));
+  await ensureParents(
+    session.dir,
+    batch.map(([path]) => path)
+  );
   await eachAtMost(WRITES_AT_ONCE, batch, ([path, content]) => atomicWrite(safeJoin(session.dir, path), content));
   for (const [path, content] of after) await atomicWrite(safeJoin(session.dir, path), content);
 }
@@ -214,9 +294,16 @@ export async function persist(session: WritesHost, next: ProjectState, opts: Per
       // What became of it (#1435): nothing of it written; its documents in place, with only the rest of the save left
       // for reopening to finish; its journal on disk, which reopening finishes; or its journal never put in place (its
       // rename failed), so reopening finishes nothing of it, although nothing more is saved until then.
-      const kind: WriteFailure = !session.unsettled ? 'failed' : session.state === next ? 'landed' : session.journalInPlace && session.journalOf(session.revision + 1) ? 'unfinished' : 'blocked';
+      const kind: WriteFailure = !session.unsettled
+        ? 'failed'
+        : session.state === next
+          ? 'landed'
+          : session.journalInPlace && session.journalOf(session.revision + 1)
+            ? 'unfinished'
+            : 'blocked';
       // The save indicator names the change reopening finishes, and so none that it does not.
-      session.failedSave = kind === 'blocked' ? null : { label: opts.label, message: e instanceof Error && e.message ? e.message : String(e) };
+      session.failedSave =
+        kind === 'blocked' ? null : { label: opts.label, message: e instanceof Error && e.message ? e.message : String(e) };
       if (e && typeof e === 'object') session.writeFailures.set(e, kind);
       session.emit('save-failed');
     }
@@ -309,7 +396,8 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   // Entries go before their collection's settings for the same reason: an entry is never left without the collection
   // it belongs to, which reading the project would refuse.
   // A source's converter goes before its settings, which name it.
-  const deleteRank = (p: string) => (CUSTOM_SOURCE_RE.test(p) || converterPathOf(p) !== null ? 0 : collectionPathOf(p)?.entryId !== undefined ? 1 : 2);
+  const deleteRank = (p: string) =>
+    CUSTOM_SOURCE_RE.test(p) || converterPathOf(p) !== null ? 0 : collectionPathOf(p)?.entryId !== undefined ? 1 : 2;
   deletes.sort((a, b) => deleteRank(a.path) - deleteRank(b.path));
   // A change worked out from the whole project (a theme update or switch, a format update) also depends on files it
   // does not write: what builds on a component, what its placements hold. One changed outside the app since it was
@@ -318,15 +406,21 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   // this, last, so an edit to one of them while this reads is still caught.
   if (opts.wholeProject) {
     // Files held in conflict are SiteOrigin Builder's version until settled, whatever is on disk.
-    const unloaded = await session.unloadedEdit(new Set([...Object.keys(changed), MANIFEST, ...session.pending.keys(), ...(opts.absent ?? [])]));
+    const unloaded = await session.unloadedEdit(
+      new Set([...Object.keys(changed), MANIFEST, ...session.pending.keys(), ...(opts.absent ?? [])])
+    );
     if (unloaded) throw new DiskConflictError(unloaded);
   }
   // A change to an entry is allowed by its collection's settings, which it may not write (a synced collection's
   // entries are read-only): one changed outside the app since it was read makes the change wait for it.
   // So is a step of one saved as steps (CommitOptions.steps) that a later step puts back as it was.
   const touched = new Set([...Object.keys(changed), ...stepped.flatMap((st) => Object.keys(st.docs))]);
-  const settings = new Set([...touched].flatMap((p) => (collectionPathOf(p)?.entryId !== undefined ? [collectionDocPath(collectionPathOf(p)!.collectionId)] : [])));
-  for (const path of settings) if (!Object.hasOwn(changed, path) && !sameContent(path, await session.diskContent(path), session.docs.get(path) ?? null)) throw new DiskConflictError(path);
+  const settings = new Set(
+    [...touched].flatMap((p) => (collectionPathOf(p)?.entryId !== undefined ? [collectionDocPath(collectionPathOf(p)!.collectionId)] : []))
+  );
+  for (const path of settings)
+    if (!Object.hasOwn(changed, path) && !sameContent(path, await session.diskContent(path), session.docs.get(path) ?? null))
+      throw new DiskConflictError(path);
   // Never overwrite a newer version on disk (for example an edit the file watcher has not delivered yet). A file
   // that already holds exactly what this change leaves there (a source kept when its definition was deleted
   // outside the app, say) is not overwritten by it.
@@ -338,14 +432,16 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       throw new DiskConflictError(path);
     }
     const target = nextDocs.get(path);
-    const already = (!session.activeRun || !!opts.checkpointRun) && target !== undefined && disk !== null && sameContent(path, disk, target);
+    const already =
+      (!session.activeRun || !!opts.checkpointRun) && target !== undefined && disk !== null && sameContent(path, disk, target);
     if (!sameContent(path, disk, session.docs.get(path) ?? null) && !already) throw new DiskConflictError(path);
     return true;
   };
   // So is a file a step changes and a later one puts back: its steps are Undo's to take back from what is there.
   for (const path of touched) await unchangedOnDisk(path);
   // The project files an Undo or Redo moves with its documents hold what it starts from, or nothing is written.
-  for (const f of opts.runFiles ?? []) if ((await readRunFile(session.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path);
+  for (const f of opts.runFiles ?? [])
+    if ((await readRunFile(session.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path);
   // An AI run's marker names the version it is leaving each file at, which is stored before the marker names it.
   if (session.activeRun) {
     await session.storeBlobs(blobs);
@@ -368,12 +464,12 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         ? session.planHistory(stepped, opts, session.revision + 1)
         : null
       : opts.history !== false && (Object.keys(changed).length || opts.notes?.length)
-      ? session.planHistory(changed, opts, session.revision + 1)
-      : opts.cursor !== undefined
-        ? { history: withNotesPending({ ...session.history, cursor: opts.cursor }, opts.notesPending), pruned: false, entryId: undefined }
-        : opts.amendHistory && Object.keys(changed).length
-          ? { history: amendedHistory(session.history, changed), pruned: false, entryId: undefined }
-          : null;
+        ? session.planHistory(changed, opts, session.revision + 1)
+        : opts.cursor !== undefined
+          ? { history: withNotesPending({ ...session.history, cursor: opts.cursor }, opts.notesPending), pruned: false, entryId: undefined }
+          : opts.amendHistory && Object.keys(changed).length
+            ? { history: amendedHistory(session.history, changed), pruned: false, entryId: undefined }
+            : null;
   const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
   // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
   // the change can be turned away whole, with nothing of it on disk but its blobs.
@@ -455,22 +551,32 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         if (planned) session.history = planned.history;
         session.revision++;
         // The run's History step is taken: it goes on from the project the step leaves, with nothing of its own yet.
-        if (opts.checkpointRun && session.activeRun?.id === opts.checkpointRun) session.activeRun = { ...session.runCheckpoint(opts.checkpointRun), stepped: true };
+        if (opts.checkpointRun && session.activeRun?.id === opts.checkpointRun)
+          session.activeRun = { ...session.runCheckpoint(opts.checkpointRun), stepped: true };
         return session.publishGenerated(false, generated);
       });
       // The project files it moves with them, once the documents are in place: a crash from here on finishes them. An
       // endpoint brought back beside one made for its route since, or declarations whose names were kept, stay.
       const leavingFiles = new Set((opts.runFiles ?? []).filter((f) => f.to === null).map((f) => f.path));
       for (const f of opts.runFiles ?? []) {
-        const namesKept = f.path === ENV_DECLARATIONS_FILE && (opts.runFiles ?? []).some((n) => n.path === ENV_NAMES_FILE && n.moved === false);
-        const taken = f.from === null && f.to !== null && isApiEndpointFile(f.path) && (await session.routeTaken(f.path, leavingFiles)) !== null;
+        const namesKept =
+          f.path === ENV_DECLARATIONS_FILE && (opts.runFiles ?? []).some((n) => n.path === ENV_NAMES_FILE && n.moved === false);
+        const taken =
+          f.from === null && f.to !== null && isApiEndpointFile(f.path) && (await session.routeTaken(f.path, leavingFiles)) !== null;
         f.moved = !namesKept && !taken && (await putRunFile(session.dir, f.path, f.from, f.text));
       }
       const files = changedFiles;
       const announce = () => {
         // This save reached the disk, so an earlier one that failed no longer describes the project.
         session.failedSave = null;
-        event = { revision: session.revision, changedDocs: Object.keys(changed), changedFiles: files, label: opts.label, source: opts.source ?? 'user', entryId: planned?.entryId };
+        event = {
+          revision: session.revision,
+          changedDocs: Object.keys(changed),
+          changedFiles: files,
+          label: opts.label,
+          source: opts.source ?? 'user',
+          entryId: planned?.entryId
+        };
         perf.mark('session.changed', { revision: session.revision, docs: event.changedDocs.length, files: files.length });
         try {
           session.emit('changed', event);
@@ -527,7 +633,9 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
  * the journal is about to take its place.
  */
 export async function placeJournal(session: WritesHost, j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>) {
-  const [journal] = await stageWrites([{ path: session.local('journal.json'), data: toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal) }]);
+  const [journal] = await stageWrites([
+    { path: session.local('journal.json'), data: toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal) }
+  ]);
   try {
     if (await journal.replace(beforeReplace)) session.journalInPlace = true;
     await syncStaged([journal]);
@@ -551,9 +659,17 @@ export async function finishSave(session: WritesHost, documents: StagedWrite[], 
   }
 }
 
-export async function writeJournal(session: WritesHost, j: Omit<Journal, 'schemaVersion'>, beforeReplace?: () => Promise<boolean>): Promise<boolean> {
+export async function writeJournal(
+  session: WritesHost,
+  j: Omit<Journal, 'schemaVersion'>,
+  beforeReplace?: () => Promise<boolean>
+): Promise<boolean> {
   // Asked again before each Windows rename retry too: the journal is the run's decision, and what decided it must hold.
-  return atomicWrite(session.local('journal.json'), toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal), beforeReplace ? { beforeReplace, retryCheck: beforeReplace } : {});
+  return atomicWrite(
+    session.local('journal.json'),
+    toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal),
+    beforeReplace ? { beforeReplace, retryCheck: beforeReplace } : {}
+  );
 }
 
 /**
@@ -567,7 +683,8 @@ export async function declaredPackages(session: WritesHost): Promise<Set<string>
 /** The names of the code components whose code imports the npm package `name` (#1480), however it imports it. */
 export async function packageUsers(session: WritesHost, name: string): Promise<string[]> {
   const users: string[] = [];
-  for (const def of Object.values(session.state.components)) if (def.kind === 'code' && def.source && (await importedPackages(def.source)).includes(name)) users.push(def.name);
+  for (const def of Object.values(session.state.components))
+    if (def.kind === 'code' && def.source && (await importedPackages(def.source)).includes(name)) users.push(def.name);
   return users;
 }
 
@@ -578,10 +695,17 @@ export async function packageUsers(session: WritesHost, name: string): Promise<s
  * only while it still writes it, whatever is on disk now. The app's files are made only when an import reaches
  * past the others, once per resolver and state, unless `files` already holds them.
  */
-export function projectModules(session: WritesHost, state: ProjectState, files?: Map<string, string>, writes: ProjectState = state): (path: string) => boolean {
+export function projectModules(
+  session: WritesHost,
+  state: ProjectState,
+  files?: Map<string, string>,
+  writes: ProjectState = state
+): (path: string) => boolean {
   const sources = componentSources(state.components);
   const saved = componentSources(session.state.components);
-  let made: Set<string> | null | undefined = files ? new Set([...files.keys(), ...packFileCopies(writes, session.generation).map((c) => c.path)]) : undefined;
+  let made: Set<string> | null | undefined = files
+    ? new Set([...files.keys(), ...packFileCopies(writes, session.generation).map((c) => c.path)])
+    : undefined;
   return (path) => {
     if (sources(path) !== undefined) return true;
     // A code component's file is the app's too: it goes with the component.
@@ -623,7 +747,10 @@ export function appWrites(session: WritesHost): (path: string) => boolean {
  * runs only the hook SiteOrigin Builder generates, which every site has and which needs no server of its own.
  */
 export function ownServerHook(session: WritesHost): string | undefined {
-  return ownServerHookOf(session.dir, Object.hasOwn(session.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(session.generated.pending ?? {}, SERVER_HOOK_FILE));
+  return ownServerHookOf(
+    session.dir,
+    Object.hasOwn(session.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(session.generated.pending ?? {}, SERVER_HOOK_FILE)
+  );
 }
 
 /** The files the app writes for `state`, or null when it cannot be generated; kept per state, as states never change. */
@@ -648,10 +775,30 @@ export function writtenFiles(session: WritesHost, state: ProjectState): Set<stri
  * A new component's draft stands in under a name of its own, which no import may find.
  */
 export function draftModules(session: WritesHost, source: string, definitionId?: string): (path: string) => boolean {
-  const was = definitionId !== undefined && Object.hasOwn(session.state.components, definitionId) ? session.state.components[definitionId] : undefined;
+  const was =
+    definitionId !== undefined && Object.hasOwn(session.state.components, definitionId)
+      ? session.state.components[definitionId]
+      : undefined;
   const own = was?.kind === 'code';
   const stand = `${CUSTOM_DIR}/.draft-check.svelte`;
-  const def: ComponentDefinition = own ? { ...was!, source } : { schemaVersion: SCHEMA_VERSION, id: 'code.draft-check', componentId: 'project.draft-check', contractVersion: 1, kind: 'code', owner: 'project', name: 'Draft', description: '', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: stand };
+  const def: ComponentDefinition = own
+    ? { ...was!, source }
+    : {
+        schemaVersion: SCHEMA_VERSION,
+        id: 'code.draft-check',
+        componentId: 'project.draft-check',
+        contractVersion: 1,
+        kind: 'code',
+        owner: 'project',
+        name: 'Draft',
+        description: '',
+        category: 'custom',
+        tags: [],
+        properties: {},
+        parts: { root: { nodeId: 'root', label: 'Root' } },
+        source,
+        sourcePath: stand
+      };
   const draft: ProjectState = { ...session.state, components: { ...session.state.components, [def.id]: def } };
   const base = own ? draft : session.state;
   const now = session.projectModules(base, undefined, session.state);
@@ -663,7 +810,14 @@ export function draftModules(session: WritesHost, source: string, definitionId?:
 export function generate(session: WritesHost, state: ProjectState, instrument: boolean): Map<string, string> {
   const files = generateProject(state, { instrument }, session.generation);
   // How long the generation cache spent finding which files' inputs are unchanged (src/generator/cache.ts).
-  if (perf.on) perf.mark('session.generateCheck', { variant: instrument ? 'dev' : 'clean', ms: session.generation.checkMs, files: session.generation.checked, looked: session.generation.looked, derived: session.generation.derived });
+  if (perf.on)
+    perf.mark('session.generateCheck', {
+      variant: instrument ? 'dev' : 'clean',
+      ms: session.generation.checkMs,
+      files: session.generation.checked,
+      looked: session.generation.looked,
+      derived: session.generation.derived
+    });
   return files;
 }
 
@@ -707,7 +861,11 @@ export async function seenHash(session: WritesHost, abs: string, looked?: Looked
  * taken the same way (path with path, handle with handle), since the two can differ in form on some systems.
  * Remembered by its stat when it can stand for its bytes.
  */
-export async function readHash(session: WritesHost, abs: string, keep?: (bytes: Buffer) => void): Promise<{ hash: string | null; stamp: string | null }> {
+export async function readHash(
+  session: WritesHost,
+  abs: string,
+  keep?: (bytes: Buffer) => void
+): Promise<{ hash: string | null; stamp: string | null }> {
   session.seenOnDisk.delete(abs);
   for (let attempt = 0; attempt < 3; attempt++) {
     const started = Date.now();
@@ -754,11 +912,25 @@ export async function publishing<T>(session: WritesHost, fn: () => Promise<T>): 
 }
 
 /** Regenerate derived files. Files edited externally since the last generation are preserved and reported. */
-export function publishGenerated(session: WritesHost, initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
-  return session.publishing(timed('session.publish', () => session.publishGeneratedNow(initial, pre), (files) => ({ initial, changed: files?.length ?? null })));
+export function publishGenerated(
+  session: WritesHost,
+  initial: boolean,
+  pre?: { clean: Map<string, string>; dev: Map<string, string> }
+): Promise<string[]> {
+  return session.publishing(
+    timed(
+      'session.publish',
+      () => session.publishGeneratedNow(initial, pre),
+      (files) => ({ initial, changed: files?.length ?? null })
+    )
+  );
 }
 
-export async function publishGeneratedNow(session: WritesHost, initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
+export async function publishGeneratedNow(
+  session: WritesHost,
+  initial: boolean,
+  pre?: { clean: Map<string, string>; dev: Map<string, string> }
+): Promise<string[]> {
   // The website's icons are drawn in the media worker while this generates and checks the files (on opening, when
   // none are kept yet, that takes as long as everything else here); they are waited for below, as before.
   if (!pre) await session.siteIcons.prepare(session.dir, session.state, await session.recallSiteIcons());
@@ -866,7 +1038,12 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
         () => true,
         (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
       );
-      if (!initial && there) session.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
+      if (!initial && there)
+        session.conflicts.push({
+          path,
+          reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.',
+          kind: 'generated'
+        });
       continue;
     }
     // One of this app's is kept as it is: claimed as whichever of its own versions is there (a publication that
@@ -875,7 +1052,15 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     if (hash !== null && ours(path, hash)) nextFiles[path] = hash;
     else {
       nextFiles[path] = prev[path] ?? inflight[path];
-      if (hash !== null) session.conflicts.push({ path, reason: hash === UNREADABLE ? UNREADABLE_REASON : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
+      if (hash !== null)
+        session.conflicts.push({
+          path,
+          reason:
+            hash === UNREADABLE
+              ? UNREADABLE_REASON
+              : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+          kind: 'generated'
+        });
     }
   }
   next('session.publish.check');
@@ -926,7 +1111,14 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     if (!initial && diskHash !== null && known(path) && !ours(path, diskHash)) {
       // Edited outside the app (or no longer readable by it): keep the external version.
       nextFiles[path] = prev[path] ?? inflight[path];
-      session.conflicts.push({ path, reason: diskHash === UNREADABLE ? UNREADABLE_REASON : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
+      session.conflicts.push({
+        path,
+        reason:
+          diskHash === UNREADABLE
+            ? UNREADABLE_REASON
+            : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+        kind: 'generated'
+      });
       if (diskHash !== UNREADABLE) edited.add(path);
       continue;
     }
@@ -935,7 +1127,11 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
       // (the host's _headers), or one host's own configuration (.htaccess, vercel.json), gives way to it unnamed.
       delete nextFiles[path];
       if (yieldsToOwnFile(path)) continue;
-      session.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
+      session.conflicts.push({
+        path,
+        reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.',
+        kind: 'generated'
+      });
       continue;
     }
     plan.push({ path, content, hash: h, stamp });
@@ -965,7 +1161,9 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
   const variantPass = new FolderPass();
   const variants = variantFiles.map(([path, content]) => ({ path, content, ...safeJoinLooking(devRoot, path, variantPass) }));
   // A variant that cannot be read is written again: only the app writes them.
-  const variantsOnDisk = await inBatches(variants, async (f) => (keptExternal.has(f.path) ? null : ((await session.seenHash(f.abs, f.st)) ?? (await session.readHash(f.abs)).hash)));
+  const variantsOnDisk = await inBatches(variants, async (f) =>
+    keptExternal.has(f.path) ? null : ((await session.seenHash(f.abs, f.st)) ?? (await session.readHash(f.abs)).hash)
+  );
   /** Project files whose variant this publication changed (an empty Grid arranged as a Row is named a Row there only). */
   const variantsChanged = new Set<string>();
   for (const [i, { path, content, abs }] of variants.entries()) {
@@ -977,7 +1175,13 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
         session.seenOnDisk.delete(abs);
         // The preview may have cached the variant; touching the real file makes it load that file instead.
         const now = new Date();
-        if (await fs.utimes(safeJoin(session.dir, path), now, now).then(() => true, () => false)) session.landing?.add(path);
+        if (
+          await fs.utimes(safeJoin(session.dir, path), now, now).then(
+            () => true,
+            () => false
+          )
+        )
+          session.landing?.add(path);
       }
       continue;
     }
@@ -1003,7 +1207,8 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
   // Then each replacement is written and flushed beside its path, all of them together so their flushes overlap,
   // before any takes its path; their folders are flushed once for all of them (#3841). Each path is checked again
   // as its own write starts: one that leads out of the project through a link by then stops the publication.
-  const staged = initial || !plan.length ? [] : await stageEach(plan.map((f) => ({ path: () => safeJoin(session.dir, f.path), data: f.content })));
+  const staged =
+    initial || !plan.length ? [] : await stageEach(plan.map((f) => ({ path: () => safeJoin(session.dir, f.path), data: f.content })));
   const isStaged = (w: StagedWrite | { error: unknown }): w is StagedWrite => !('error' in w);
   const discardStaged = () => Promise.all(staged.filter(isStaged).map((w) => w.discard()));
   const codeOf = (e: unknown) => (e as NodeJS.ErrnoException | null)?.code ?? '';
@@ -1018,7 +1223,10 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     // A new project's first publication, into the folder it was made in: nothing of anyone's can be in the way and
     // no preview watches it, so its files are written a few at a time, each as durably, into folders made first.
     for (const f of plan) session.seenOnDisk.delete(safeJoin(session.dir, f.path));
-    await ensureParents(session.dir, plan.map((f) => f.path));
+    await ensureParents(
+      session.dir,
+      plan.map((f) => f.path)
+    );
     await eachAtMost(WRITES_AT_ONCE, plan, (f) => atomicWrite(safeJoin(session.dir, f.path), f.content));
     for (const f of plan) {
       changedFiles.push(f.path);
@@ -1073,9 +1281,14 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
           nextFiles[path] = prev[path] ?? inflight[path];
           edited.add(path);
         } else delete nextFiles[path];
-        session.conflicts.push({ path, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
+        session.conflicts.push({
+          path,
+          reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+          kind: 'generated'
+        });
         // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
-        if (raced && isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m))) session.lateConflict = true;
+        if (raced && isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m)))
+          session.lateConflict = true;
         const variant = safeJoin(devRoot, path);
         await fs.rm(variant, { force: true });
         session.seenOnDisk.delete(variant);
@@ -1096,7 +1309,8 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     const now = new Date();
     for (const path of new Set([...variantsChanged, ...session.untouched])) {
       session.untouched.delete(path);
-      if (!(path in nextFiles) || changedFiles.includes(path) || keptExternal.has(path) || session.conflicts.some((c) => c.path === path)) continue;
+      if (!(path in nextFiles) || changedFiles.includes(path) || keptExternal.has(path) || session.conflicts.some((c) => c.path === path))
+        continue;
       // Never a reason for the save to fail: the path checked again (it may lead elsewhere now), the file read, the stamp set.
       try {
         const abs = safeJoin(session.dir, path);
@@ -1126,14 +1340,38 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
       session.landing?.add(path);
       await removeEmptyDirs(dirname(abs), join(session.dir, 'src'));
       changedFiles.push(path);
-    } else if (diskHash !== null && (claimedWhenObsolete(path) || (store = importsStorefront(path, (await readTextAt(abs))?.text ?? ''))) && (await fs.lstat(abs).then((st) => st.isFile(), () => false))) {
+    } else if (
+      diskHash !== null &&
+      (claimedWhenObsolete(path) || (store = importsStorefront(path, (await readTextAt(abs))?.text ?? ''))) &&
+      (await fs.lstat(abs).then(
+        (st) => st.isFile(),
+        () => false
+      ))
+    ) {
       // A file for AI agents or feed readers edited outside the app that the website no longer has (its page made a
       // draft or hidden from search engines, its copy turned off, its last post unpublished) would still publish its
       // words: it stays claimed, so neither export carries it unnoticed, and named, until it is restored (removed)
       // or moved away.
       nextFiles[path] = prev[path] ?? inflight[path];
       // So would redirect rules a host follows, even past a page given one of their addresses since.
-      session.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : store ? OBSOLETE_STORE_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
+      session.conflicts.push({
+        path,
+        reason: isRssPath(path)
+          ? OBSOLETE_FEED_REASON
+          : path === VERCEL_CONFIG_FILE
+            ? OBSOLETE_VERCEL_REASON
+            : path === HTACCESS_FILE
+              ? OBSOLETE_HTACCESS_REASON
+              : routesVisitors(path)
+                ? OBSOLETE_REDIRECTS_REASON
+                : store
+                  ? OBSOLETE_STORE_REASON
+                  : isPageModule(path)
+                    ? OBSOLETE_PAGE_MODULE_REASON
+                    : OBSOLETE_DISCOVERY_REASON,
+        kind: 'generated',
+        builderMissing: true
+      });
     }
   }
   // A publication that stopped part way may have renamed files into folders it never flushed; found already right
@@ -1146,7 +1384,12 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     }
   });
   // A folder that is gone holds nothing to flush; any other failure stops the publication, so the claims stay.
-  if (interrupted.length) await inBatches([...new Set(interrupted)], (dir) => syncDir(dir).catch((e: unknown) => (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException)?.code ?? '') ? undefined : Promise.reject(e))));
+  if (interrupted.length)
+    await inBatches([...new Set(interrupted)], (dir) =>
+      syncDir(dir).catch((e: unknown) =>
+        ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException)?.code ?? '') ? undefined : Promise.reject(e)
+      )
+    );
   await session.writeManifest(nextFiles);
   // The icons count as published only now, once every file and the manifest claiming them are in place.
   if (icons.files) {
@@ -1188,7 +1431,15 @@ export async function recallSiteIcons(session: WritesHost): Promise<IconInput | 
     record = null;
   }
   const input = await session.siteIcons.input(session.dir, session.state);
-  if (!record || record.renderer !== where.renderer || record.dir !== session.dir || record.key !== input.key || !record.files || typeof record.files !== 'object') return input;
+  if (
+    !record ||
+    record.renderer !== where.renderer ||
+    record.dir !== session.dir ||
+    record.key !== input.key ||
+    !record.files ||
+    typeof record.files !== 'object'
+  )
+    return input;
   const files = new Map<string, Buffer>();
   const known = new Map<string, { content: Buffer; hash: string }>();
   for (const { path } of input.icons) {
@@ -1209,7 +1460,11 @@ export async function recallSiteIcons(session: WritesHost): Promise<IconInput | 
 }
 
 /** Note which drawing the icons a publication carried are, for the next opening (recallSiteIcons). A cache: never durable. */
-export async function recordSiteIcons(session: WritesHost, icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean }, hashes: Map<string, { hash: string }>): Promise<void> {
+export async function recordSiteIcons(
+  session: WritesHost,
+  icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean },
+  hashes: Map<string, { hash: string }>
+): Promise<void> {
   const where = siteIconRecord(session.dir);
   // A stand-in for a picture that could not be decoded is drawn again in a while: never taken as the picture's.
   if (!where || !icons.files || icons.standIn) return;
@@ -1231,7 +1486,12 @@ export async function writeManifest(session: WritesHost, files: Record<string, s
   session.generated = { generator: GENERATOR_VERSION, files, ...(pending ? { pending } : {}) };
   const sorted = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).sort());
   const path = join(session.dir, 'siteorigin', 'generated-manifest.json');
-  const text = toJson({ generator: GENERATOR_VERSION, note: 'Hashes of files generated by SiteOrigin Builder.', files: sorted(files), ...(pending ? { pending: sorted(pending) } : {}) });
+  const text = toJson({
+    generator: GENERATOR_VERSION,
+    note: 'Hashes of files generated by SiteOrigin Builder.',
+    files: sorted(files),
+    ...(pending ? { pending: sorted(pending) } : {})
+  });
   // The file holds this very text already, as opening read it and unchanged since (reopening a project whose files
   // are current): writing it again would change nothing on disk. Only the final manifest: claims written ahead of
   // replacing files are always written, and made to last, before any file is replaced. The folder is flushed, so the
@@ -1262,30 +1522,49 @@ export function restoreGeneratedFile(session: WritesHost, path: string): Promise
 /** Writes are refused while the project is read-only or a project document is in conflict. */
 export async function writeBlocked(session: WritesHost): Promise<ApplyResult | null> {
   if (!(await session.stillOwner())) {
-    if (session.readOnly) return { ok: false, revision: session.revision, error: { code: 'SCOPE_MISMATCH', message: session.readOnly.reason, recoverable: false } };
+    if (session.readOnly)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'SCOPE_MISMATCH', message: session.readOnly.reason, recoverable: false }
+      };
     return { ok: false, revision: session.revision, error: { code: 'BUSY', message: LOCK_UNCHECKED, recoverable: true } };
   }
-  if (session.pending.size) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'Resolve the file conflicts in Project health before making more changes.', recoverable: false } };
+  if (session.pending.size)
+    return {
+      ok: false,
+      revision: session.revision,
+      error: { code: 'CONFLICT', message: 'Resolve the file conflicts in Project health before making more changes.', recoverable: false }
+    };
   // A new save would replace the journal the failed update left.
   // Nothing of this change is written, and reopening the project finishes only the earlier save: the editor keeps the
   // typed text to make again (#1435).
-  if (session.unsettled) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: UNSETTLED, recoverable: false, details: { save: 'blocked' } } };
+  if (session.unsettled)
+    return {
+      ok: false,
+      revision: session.revision,
+      error: { code: 'CONFLICT', message: UNSETTLED, recoverable: false, details: { save: 'blocked' } }
+    };
   return null;
 }
 
 export async function restoreGeneratedLocked(session: WritesHost, path: string) {
   const content = await session.generatedContent(path);
   if (content === undefined) {
-    if ((claimedWhenObsolete(path) || session.conflicts.some((c) => c.path === path && c.builderMissing)) && session.generated.files[path]) return session.retireGeneratedLocked(path);
-    if (SITE_ICON_PATHS.includes(path)) throw new Error('The site’s icons could not be made just now, so it was not restored. Try again in a moment.');
+    if ((claimedWhenObsolete(path) || session.conflicts.some((c) => c.path === path && c.builderMissing)) && session.generated.files[path])
+      return session.retireGeneratedLocked(path);
+    if (SITE_ICON_PATHS.includes(path))
+      throw new Error('The site’s icons could not be made just now, so it was not restored. Try again in a moment.');
     throw new Error('That file is no longer generated.');
   }
   const abs = safeJoin(session.dir, path);
   // Kept byte for byte before it is replaced; a file that cannot be read is never replaced unkept.
   const disk = await readFileAt(abs);
-  if (disk === 'failed' || disk === 'changed') throw new Error(`${path} could not be read, so it was not restored. Check that it is a file you can open, then try again.`);
+  if (disk === 'failed' || disk === 'changed')
+    throw new Error(`${path} could not be read, so it was not restored. Check that it is a file you can open, then try again.`);
   // A file that already is what SiteOrigin Builder makes has nothing of anyone else's to keep.
-  if (disk !== 'missing' && !disk.bytes.equals(typeof content === 'string' ? Buffer.from(content) : content)) await session.saveCopy(path, 'generated', 'external', disk.bytes);
+  if (disk !== 'missing' && !disk.bytes.equals(typeof content === 'string' ? Buffer.from(content) : content))
+    await session.saveCopy(path, 'generated', 'external', disk.bytes);
   session.seenOnDisk.delete(abs);
   // Saved again while the copy was kept: that save is not replaced unkept either.
   const unchanged = async () => {
@@ -1299,7 +1578,13 @@ export async function restoreGeneratedLocked(session: WritesHost, path: string) 
     session.conflicts = session.conflicts.filter((c) => c.path !== path);
     await session.publishGenerated(false);
   });
-  session.emit('changed', { revision: session.revision, changedDocs: [], changedFiles: [path], label: 'Restore generated file', source: 'user' } satisfies SessionEvent);
+  session.emit('changed', {
+    revision: session.revision,
+    changedDocs: [],
+    changedFiles: [path],
+    label: 'Restore generated file',
+    source: 'user'
+  } satisfies SessionEvent);
 }
 
 /**
@@ -1324,7 +1609,10 @@ export async function publishInstalled(session: WritesHost): Promise<string[]> {
 export async function retireGeneratedLocked(session: WritesHost, path: string) {
   const abs = safeJoin(session.dir, path);
   const st = await fs.lstat(abs).catch(() => null);
-  if (st && !st.isFile()) throw new Error(`${path} is not a file, so it was not restored. Move it ${path.startsWith('static/') ? 'out of static/' : 'away'}, then try again.`);
+  if (st && !st.isFile())
+    throw new Error(
+      `${path} is not a file, so it was not restored. Move it ${path.startsWith('static/') ? 'out of static/' : 'away'}, then try again.`
+    );
   await session.publishing(async () => {
     if (st) {
       // Read first, so a list that cannot be added to stops the restore before anything moves.
@@ -1344,7 +1632,13 @@ export async function retireGeneratedLocked(session: WritesHost, path: string) {
     // The claim stays until the publication below finds the path empty: a file put back there meanwhile is named again.
     await session.publishGenerated(false);
   });
-  session.emit('changed', { revision: session.revision, changedDocs: [], changedFiles: [path], label: 'Restore generated file', source: 'user' } satisfies SessionEvent);
+  session.emit('changed', {
+    revision: session.revision,
+    changedDocs: [],
+    changedFiles: [path],
+    label: 'Restore generated file',
+    source: 'user'
+  } satisfies SessionEvent);
 }
 
 /**
@@ -1355,9 +1649,15 @@ export async function retireGeneratedLocked(session: WritesHost, path: string) {
  * it, and the preview takes both as one update. Nothing follows a change `landed` says did not land. Null when the
  * generated files are up to date, or why they are not (or why the change was not made at all: a save unfinished).
  */
-export async function codeFilesChangedLocked(session: WritesHost, paths: string[], write: () => Promise<void>, landed: () => boolean): Promise<string | null> {
+export async function codeFilesChangedLocked(
+  session: WritesHost,
+  paths: string[],
+  write: () => Promise<void>,
+  landed: () => boolean
+): Promise<string | null> {
   // A save that did not finish holds the generated files as they are until the project is reopened (see persist).
-  if (session.unsettled) return 'The project’s last save did not finish, so a file that changes what SiteOrigin Builder generates can’t be changed until the project is reopened.';
+  if (session.unsettled)
+    return 'The project’s last save did not finish, so a file that changes what SiteOrigin Builder generates can’t be changed until the project is reopened.';
   let changedFiles: string[] = [];
   let failed: string | null = null;
   await session.publishing(async () => {
@@ -1371,7 +1671,14 @@ export async function codeFilesChangedLocked(session: WritesHost, paths: string[
       failed = `The generated files could not be brought up to date: ${(e as Error).message} Reopen the project to try again.`;
     }
   });
-  if (landed()) session.emit('changed', { revision: session.revision, changedDocs: [], changedFiles: [...new Set([...paths, ...changedFiles])], label: 'Change code files', source: 'user' } satisfies SessionEvent);
+  if (landed())
+    session.emit('changed', {
+      revision: session.revision,
+      changedDocs: [],
+      changedFiles: [...new Set([...paths, ...changedFiles])],
+      label: 'Change code files',
+      source: 'user'
+    } satisfies SessionEvent);
   return failed;
 }
 

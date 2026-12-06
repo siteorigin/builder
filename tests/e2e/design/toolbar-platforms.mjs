@@ -26,7 +26,10 @@ if (process.env.DESIGN_CAPTURE !== '1') {
 }
 const OUT = process.env.DESIGN_CAPTURE_DIR ?? join(realpathSync(tmpdir()), 'so-design-capture', 'toolbar-platforms');
 mkdirSync(OUT, { recursive: true });
-const PLATFORMS = (process.env.DESIGN_PLATFORMS ?? 'darwin,win32,linux').split(',').map((p) => p.trim()).filter(Boolean);
+const PLATFORMS = (process.env.DESIGN_PLATFORMS ?? 'darwin,win32,linux')
+  .split(',')
+  .map((p) => p.trim())
+  .filter(Boolean);
 const SHORT = { darwin: 'mac', win32: 'win', linux: 'linux' };
 const W = 1440;
 const H = 900;
@@ -47,7 +50,15 @@ for (const platform of PLATFORMS) {
   const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-toolbar-')));
   const app = await electron.launch({
     args: ['.'],
-    env: { ...process.env, SITEORIGIN_PLATFORM: platform, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), SITEORIGIN_HOME: join(WORK, 'home'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
+    env: {
+      ...process.env,
+      SITEORIGIN_PLATFORM: platform,
+      SITEORIGIN_USER_DATA: join(WORK, 'userdata'),
+      SITEORIGIN_DOCUMENTS: join(WORK, 'documents'),
+      SITEORIGIN_HOME: join(WORK, 'home'),
+      OPENAI_API_KEY: '',
+      ANTHROPIC_API_KEY: ''
+    }
   });
   let win = await app.firstWindow();
   // Windows reports its caption buttons through the window controls overlay, which the editor measures to keep their
@@ -88,7 +99,7 @@ for (const platform of PLATFORMS) {
   const frame = win.frameLocator('.frame-box iframe');
   const pause = (ms) => win.waitForTimeout(ms);
   const escape = async (n = 1) => {
-    for (let i = 0; i < n; i++) await win.keyboard.press('Escape'), await pause(150);
+    for (let i = 0; i < n; i++) (await win.keyboard.press('Escape'), await pause(150));
   };
 
   // macOS draws its traffic lights over the content at trafficLightPosition (16, 17): three 12px buttons, 20px apart,
@@ -100,7 +111,11 @@ for (const platform of PLATFORMS) {
       const box = document.createElement('div');
       box.id = 'design-traffic-lights';
       box.style.cssText = 'position:fixed;left:16px;top:20px;z-index:2147483647;display:flex;gap:8px;pointer-events:none';
-      for (const [fill, edge] of [['#ff5f57', '#e0443e'], ['#febc2e', '#dea123'], ['#28c840', '#1aab29']]) {
+      for (const [fill, edge] of [
+        ['#ff5f57', '#e0443e'],
+        ['#febc2e', '#dea123'],
+        ['#28c840', '#1aab29']
+      ]) {
         const dot = document.createElement('span');
         dot.style.cssText = `width:12px;height:12px;border-radius:50%;background:${fill};box-shadow:inset 0 0 0 0.5px ${edge}`;
         box.append(dot);
@@ -119,7 +134,11 @@ for (const platform of PLATFORMS) {
       box.id = 'design-caption-buttons';
       const ink = dark ? '#e7ecf4' : '#1c2742';
       box.style.cssText = `position:fixed;right:0;top:0;z-index:2147483647;display:flex;pointer-events:none;background:${dark ? '#171c25' : '#f4f6f9'};color:${ink}`;
-      const glyphs = ['<path d="M5 10.5h10" />', '<rect x="5.5" y="5.5" width="9" height="9" rx="1" />', '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />'];
+      const glyphs = [
+        '<path d="M5 10.5h10" />',
+        '<rect x="5.5" y="5.5" width="9" height="9" rx="1" />',
+        '<path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />'
+      ];
       for (const g of glyphs) {
         const b = document.createElement('span');
         b.style.cssText = 'width:46px;height:52px;display:grid;place-items:center';
@@ -158,7 +177,11 @@ for (const platform of PLATFORMS) {
       await captionButtons(theme);
       if (!keepPointer) await win.mouse.move(24, win.viewportSize().height - 60);
       await pause(150);
-      const visible = await win.locator(check).first().isVisible().catch(() => false);
+      const visible = await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`${tag} state "${state}" (${theme}) did not render "${check}"; refusing to write`);
       const path = join(OUT, `${tag}-${state}--${theme}.png`);
       await capture(path, await region(area));
@@ -175,7 +198,10 @@ for (const platform of PLATFORMS) {
   };
 
   const sites = join(WORK, 'sites');
-  await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+  await win.evaluate(
+    (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+    sites
+  );
   await win.waitForSelector('.editor');
   await frame.locator('h1').first().waitFor({ timeout: 120000 });
   await pause(1500);
@@ -250,7 +276,16 @@ for (const platform of PLATFORMS) {
   // A long project name in the smallest window.
   await win.evaluate(() => window.builder.projects.close());
   await win.waitForSelector('.welcome');
-  await win.evaluate((dir) => window.builder.projects.create({ name: 'Kōwhai Garden Supplies & Landscaping Co-operative', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+  await win.evaluate(
+    (dir) =>
+      window.builder.projects.create({
+        name: 'Kōwhai Garden Supplies & Landscaping Co-operative',
+        parentDir: dir,
+        starter: 'blank',
+        sampleImages: false
+      }),
+    sites
+  );
   await win.waitForSelector('.editor');
   await frame.locator('body *').first().waitFor({ timeout: 120000 });
   await size(1100, 800);

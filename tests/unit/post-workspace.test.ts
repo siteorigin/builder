@@ -15,7 +15,14 @@ function blog(): ProjectState {
   return run(
     createStarterState('business', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', draft: false },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2027-03-02',
+      draft: false
+    },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14' }
   );
 }
@@ -68,8 +75,18 @@ describe('what the editor names while the Posts workspace is in front', () => {
 
   it('names the Posts workspace itself while no post is open, or the open one has gone', () => {
     expect(postShown(s, 'write', null, null)).toEqual({ kind: 'post', ref: null, title: 'Posts', draft: false });
-    expect(postShown(s, 'write', { collectionId: 'posts', entryId: 'en_gone' }, null)).toEqual({ kind: 'post', ref: null, title: 'Posts', draft: false });
-    expect(postShown(s, 'preview', { collectionId: 'posts', entryId: 'en_gone' }, null)).toEqual({ kind: 'post', ref: null, title: 'Posts', draft: false });
+    expect(postShown(s, 'write', { collectionId: 'posts', entryId: 'en_gone' }, null)).toEqual({
+      kind: 'post',
+      ref: null,
+      title: 'Posts',
+      draft: false
+    });
+    expect(postShown(s, 'preview', { collectionId: 'posts', entryId: 'en_gone' }, null)).toEqual({
+      kind: 'post',
+      ref: null,
+      title: 'Posts',
+      draft: false
+    });
     // Before the project has a collection, the workspace is Content, as its list is; a collection other than the blog
     // is named by its own name (#895).
     const bare = createStarterState('business', 'Riverside Studio', false);
@@ -92,7 +109,13 @@ describe('what the editor names while the Posts workspace is in front', () => {
     expect(postShown(journal, 'write', null, null)).toEqual({ kind: 'post', ref: null, title: 'Journal', draft: false });
     expect(postShown(journal, 'write', { collectionId: 'posts', entryId: 'en_gone' }, null)).toMatchObject({ ref: null, title: 'Journal' });
     // The list turned to another collection: the toolbar and Inspector name it, as the list's head does.
-    const advisors = run(journal, { type: 'collection.create', collectionId: 'advisors', name: 'Advisors', singularName: 'Advisor', kind: 'structured' });
+    const advisors = run(journal, {
+      type: 'collection.create',
+      collectionId: 'advisors',
+      name: 'Advisors',
+      singularName: 'Advisor',
+      kind: 'structured'
+    });
     expect(postShown(advisors, 'write', null, null, 'advisors')).toMatchObject({ ref: null, title: 'Advisors' });
     expect(postShown(advisors, 'write', null, null, null)).toMatchObject({ ref: null, title: 'Journal' });
     // A collection since removed is no answer: the default is.
@@ -121,7 +144,12 @@ describe('what the editor names while the Posts workspace is in front', () => {
     expect(postShown(s, 'preview', spring, about.route)).toEqual({ kind: 'page', pageId: about.id });
     expect(about.route).toMatch(/.\/$/);
     expect(postShown(s, 'preview', spring, about.route.slice(0, -1))).toEqual({ kind: 'page', pageId: about.id });
-    expect(postShown(s, 'preview', spring, '/blog/winter-hours/')).toMatchObject({ kind: 'post', ref: winter, title: 'Winter hours', draft: true });
+    expect(postShown(s, 'preview', spring, '/blog/winter-hours/')).toMatchObject({
+      kind: 'post',
+      ref: winter,
+      title: 'Winter hours',
+      draft: true
+    });
     // An address that is neither (an old one, the not-found page) is named as it is.
     expect(postShown(s, 'preview', spring, '/no-such-page/')).toEqual({ kind: 'address', path: '/no-such-page/' });
   });

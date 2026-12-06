@@ -71,7 +71,8 @@ export function readTemplates(md: string, ref: (path: string) => string | null =
       if (fence.depth && !/\S/.test(line)) fence = null;
       else {
         out.push(line);
-        if (f && f[2][0] === fence.run[0] && f[2].length >= fence.run.length && !f[3].trim() && quoteDepth(f[1]) === fence.depth) fence = null;
+        if (f && f[2][0] === fence.run[0] && f[2].length >= fence.run.length && !f[3].trim() && quoteDepth(f[1]) === fence.depth)
+          fence = null;
         continue;
       }
     }
@@ -105,7 +106,13 @@ export function readTemplates(md: string, ref: (path: string) => string | null =
     const liq = hugo || unclosed.liquid ? null : LIQUID_HIGHLIGHT.exec(line);
     const open = hugo ?? liq;
     if (open && (!hugo || (hugo[2] === '<') === (hugo[4] === '>'))) {
-      const block = highlightBlock(lines, i, open, hugo ? HUGO_HIGHLIGHT_CLOSE[hugo[2] as '<' | '%'] : LIQUID_HIGHLIGHT_CLOSE, hugo ? hugo[3] : open[2]);
+      const block = highlightBlock(
+        lines,
+        i,
+        open,
+        hugo ? HUGO_HIGHLIGHT_CLOSE[hugo[2] as '<' | '%'] : LIQUID_HIGHLIGHT_CLOSE,
+        hugo ? hugo[3] : open[2]
+      );
       if (block) {
         if (!hugo) liquidSeen = true;
         flush();
@@ -129,7 +136,13 @@ export function readTemplates(md: string, ref: (path: string) => string | null =
  * A highlight pair opened on line `at` as a fenced block of code in its language, its code as written; null when it
  * never closes. What follows the closing tag on its line is `rest`.
  */
-function highlightBlock(lines: string[], at: number, open: RegExpExecArray, closing: RegExp, args: string): { text: string; end: number; rest: string } | null {
+function highlightBlock(
+  lines: string[],
+  at: number,
+  open: RegExpExecArray,
+  closing: RegExp,
+  args: string
+): { text: string; end: number; rest: string } | null {
   const lang = /^\s*["'`]?([A-Za-z0-9_+#.-]{1,40})/.exec(args)?.[1] ?? '';
   const code: string[] = [];
   const after = lines[at].slice(open[0].length);
@@ -148,7 +161,11 @@ function highlightBlock(lines: string[], at: number, open: RegExpExecArray, clos
     if (!close) continue;
     const mark = '`'.repeat(longest + 1);
     const indent = open[1];
-    return { text: [`${indent}${mark}${lang}`, ...code, `${indent}${mark}`].join('\n'), end: k, rest: line.slice(close.index + close[0].length) };
+    return {
+      text: [`${indent}${mark}${lang}`, ...code, `${indent}${mark}`].join('\n'),
+      end: k,
+      rest: line.slice(close.index + close[0].length)
+    };
   }
   return null;
 }
@@ -190,7 +207,7 @@ function keepCode(t: string, keep: (s: string) => string): string {
       const seen = new Map<number, number>();
       let out = '';
       let last = 0;
-      for (let k = 0; k < runs.length; ) {
+      for (let k = 0; k < runs.length;) {
         const { at, len } = runs[k];
         const list = byLen.get(len)!;
         let p = seen.get(len) ?? 0;
@@ -287,7 +304,10 @@ function readTag(t: string, at: number): Tag | null {
     if (c === '{' && OPENING.test(t.slice(j, j + 3))) return null;
     if (quotes.includes(c)) quote = c;
     else if (t.startsWith(close, j)) {
-      let inner = t.slice(at + head[0].length, j).replace(/-$/, '').trim();
+      let inner = t
+        .slice(at + head[0].length, j)
+        .replace(/-$/, '')
+        .trim();
       if (kind === 'output') return { kind, closing: false, name: '', args: inner, end: j + close.length };
       const closing = kind === 'hugo' && inner.startsWith('/');
       if (closing) inner = inner.slice(1).trim();
@@ -305,8 +325,11 @@ function readTag(t: string, at: number): Tag | null {
 function tagArgs(args: string): { named: Map<string, string>; plain: string[] } {
   const named = new Map<string, string>();
   const plain: string[] = [];
-  const unquote = (v: string) => (/^"[\s\S]*"$/.test(v) ? v.slice(1, -1).replace(/\\(["\\])/g, '$1') : /^(`[\s\S]*`|'[\s\S]*')$/.test(v) ? v.slice(1, -1) : v);
-  for (const m of args.matchAll(/([\w-]+)\s*[=:]\s*("(?:[^"\\]|\\.)*"|`[^`]*`|'[^']*'|[^\s,]+)|("(?:[^"\\]|\\.)*"|`[^`]*`|'[^']*'|[^\s,]+)/g)) {
+  const unquote = (v: string) =>
+    /^"[\s\S]*"$/.test(v) ? v.slice(1, -1).replace(/\\(["\\])/g, '$1') : /^(`[\s\S]*`|'[\s\S]*')$/.test(v) ? v.slice(1, -1) : v;
+  for (const m of args.matchAll(
+    /([\w-]+)\s*[=:]\s*("(?:[^"\\]|\\.)*"|`[^`]*`|'[^']*'|[^\s,]+)|("(?:[^"\\]|\\.)*"|`[^`]*`|'[^']*'|[^\s,]+)/g
+  )) {
     if (m[1]) named.set(m[1].toLowerCase(), unquote(m[2]));
     else plain.push(unquote(m[3]));
   }
@@ -400,7 +423,10 @@ function replaceTag(tag: Tag, t: string, at: number, read: TemplateRead, liquid:
       const fig = figure(tag, t, at, read);
       if (fig !== null) return fig;
     }
-    if ((tag.kind === 'hugo' && (tag.name === 'ref' || tag.name === 'relref')) || (tag.kind === 'liquid' && (tag.name === 'link' || tag.name === 'post_url'))) {
+    if (
+      (tag.kind === 'hugo' && (tag.name === 'ref' || tag.name === 'relref')) ||
+      (tag.kind === 'liquid' && (tag.name === 'link' || tag.name === 'post_url'))
+    ) {
       const target = refTarget(tag, ref);
       if (target) return target;
     }
@@ -426,12 +452,16 @@ function figure(tag: Tag, t: string, at: number, read: TemplateRead): string | n
   const src = named.get('src')?.trim();
   if (!src || /[<>\s]/.test(src)) return null;
   const alt = named.get('alt') ?? '';
-  const caption = [named.get('title'), named.get('caption')].map((s) => s?.trim()).filter(Boolean).join(' — ');
+  const caption = [named.get('title'), named.get('caption')]
+    .map((s) => s?.trim())
+    .filter(Boolean)
+    .join(' — ');
   if (named.get('link')) read.figureLinks++;
   // On a line of its own, at the margin: an indented one may be a list item's.
   LINE_END.lastIndex = tag.end;
   const alone = (at === 0 || t[at - 1] === '\n') && LINE_END.test(t);
-  if (alone) return `\n<figure><img src="${escapeAttr(src)}" alt="${escapeAttr(alt)}">${caption ? `<figcaption>${escapeText(caption)}</figcaption>` : ''}</figure>\n`;
+  if (alone)
+    return `\n<figure><img src="${escapeAttr(src)}" alt="${escapeAttr(alt)}">${caption ? `<figcaption>${escapeText(caption)}</figcaption>` : ''}</figure>\n`;
   if (read.figuresLeftOut.length < MAX_NAMED) read.figuresLeftOut.push(src);
   return escapeText([alt.trim(), caption].filter(Boolean).join(' — '));
 }
@@ -442,8 +472,15 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 export function templateNotes(read: TemplateRead): string[] {
   const out: string[] = [];
   const { removed, figuresLeftOut: left, figureLinks } = read;
-  if (removed.length) out.push(`Removed the template ${plural(removed.length, 'tag', 'tags')} ${removed.join(', ')}: the site’s generator filled ${plural(removed.length, 'it', 'them')} in, and an imported post can’t.`);
-  if (left.length) out.push(`Left out the ${plural(left.length, 'picture', 'pictures')} ${left.map((s) => `“${s.length > 200 ? `${s.slice(0, 200)}…` : s}”`).join(', ')} of ${plural(left.length, 'a figure', 'figures')} inside a list, a quote, a table or a line of text, keeping ${plural(left.length, 'its', 'their')} words: a post’s picture is a block of its own.`);
-  if (figureLinks) out.push(`Left out the link of ${figureLinks === 1 ? 'a figure' : `${figureLinks} figures`}: a post’s picture links nowhere.`);
+  if (removed.length)
+    out.push(
+      `Removed the template ${plural(removed.length, 'tag', 'tags')} ${removed.join(', ')}: the site’s generator filled ${plural(removed.length, 'it', 'them')} in, and an imported post can’t.`
+    );
+  if (left.length)
+    out.push(
+      `Left out the ${plural(left.length, 'picture', 'pictures')} ${left.map((s) => `“${s.length > 200 ? `${s.slice(0, 200)}…` : s}”`).join(', ')} of ${plural(left.length, 'a figure', 'figures')} inside a list, a quote, a table or a line of text, keeping ${plural(left.length, 'its', 'their')} words: a post’s picture is a block of its own.`
+    );
+  if (figureLinks)
+    out.push(`Left out the link of ${figureLinks === 1 ? 'a figure' : `${figureLinks} figures`}: a post’s picture links nowhere.`);
   return out;
 }

@@ -15,10 +15,27 @@
  * problem (a cell its field can't hold, a slug another address has, two records with one slug) stops it, named by
  * record and column, before anything changes.
  */
-import type { Collection, CollectionFieldSchema, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, ReferenceFieldSchema } from '@shared/types';
+import type {
+  Collection,
+  CollectionFieldSchema,
+  CollectionTaxonomy,
+  EntryDoc,
+  LinkValue,
+  ProjectState,
+  ReferenceFieldSchema
+} from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
-import { archiveRouteOwner, assignedTermIds, collectionKind, isSyncedCollection, orderedEntries, pagesPrefix, routeOwners, termIdFor } from '@shared/collections';
+import {
+  archiveRouteOwner,
+  assignedTermIds,
+  collectionKind,
+  isSyncedCollection,
+  orderedEntries,
+  pagesPrefix,
+  routeOwners,
+  termIdFor
+} from '@shared/collections';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
 import { DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import { linkCount } from '@shared/link-count';
@@ -30,7 +47,16 @@ import { contentModeRefusal } from './content-mode';
 import { fieldValue, MAX_REFERENCES, MAX_TERMS } from '@engine/collections';
 
 /** The custom fields a file's cells can fill, as text a spreadsheet holds. */
-export const RECORD_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'enum', 'date', 'link', 'richtext', 'reference']);
+export const RECORD_FIELD_TYPES: ReadonlySet<string> = new Set([
+  'string',
+  'number',
+  'boolean',
+  'enum',
+  'date',
+  'link',
+  'richtext',
+  'reference'
+]);
 
 /** The details of an entry a column can hold, other than its groupings and custom fields, in the order a file of a collection writes them. */
 const BUILT_IN = ['slug', 'title', 'excerpt', 'status', 'publishedAt', 'updatedAt', 'author'] as const;
@@ -54,7 +80,15 @@ const AUTHOR_MAX = 80;
 const TERM_LABEL_MAX = 80;
 /** The most terms of one grouping an entry may be filed under (as an entry's operation takes them). */
 const ENTRY_TERMS_MAX = 50;
-const BUILT_IN_LABELS: Record<BuiltIn, string> = { slug: 'Slug', title: 'Title', excerpt: 'Excerpt', status: 'Status', publishedAt: 'Publication date', updatedAt: 'Revision date', author: 'Author' };
+const BUILT_IN_LABELS: Record<BuiltIn, string> = {
+  slug: 'Slug',
+  title: 'Title',
+  excerpt: 'Excerpt',
+  status: 'Status',
+  publishedAt: 'Publication date',
+  updatedAt: 'Revision date',
+  author: 'Author'
+};
 /** Other names a column may give a built-in target or a standard grouping by, as other tools' spreadsheets name them. */
 const ALIASES: Record<string, string[]> = {
   status: ['published', 'draft', 'state', 'is published', 'is draft'],
@@ -76,7 +110,9 @@ export function recordFields(collection: Pick<Collection, 'settings'>): Array<[s
 
 /** The groupings of `collection` a file can fill, by ID, in the order its settings list them. */
 export function recordTaxonomies(collection: Pick<Collection, 'settings'>): Array<[string, CollectionTaxonomy]> {
-  return Object.entries(collection.settings.taxonomies ?? {}).filter(([, t]) => !!t && typeof t === 'object' && !!t.terms && typeof t.terms === 'object');
+  return Object.entries(collection.settings.taxonomies ?? {}).filter(
+    ([, t]) => !!t && typeof t === 'object' && !!t.terms && typeof t.terms === 'object'
+  );
 }
 
 /** The labels of the fields a file can't fill (pictures, galleries), which the review names. */
@@ -151,7 +187,10 @@ export function suggestMapping(collection: Pick<Collection, 'settings'>, columns
   for (const t of targets) {
     // A grouping is also named by its bare ID, as another tool's file names it, unless that is a built-in detail's name.
     const bare = t.startsWith('terms:') && !BUILT_IN_NAMES.has(lower(t.slice(6))) ? [t.slice(6)] : [];
-    const names = [exportHeader(collection, t), ...(t.startsWith('field:') ? [`field.${t.slice(6)}`] : t.startsWith('terms:') ? [`terms.${t.slice(6)}`, ...bare] : [])];
+    const names = [
+      exportHeader(collection, t),
+      ...(t.startsWith('field:') ? [`field.${t.slice(6)}`] : t.startsWith('terms:') ? [`terms.${t.slice(6)}`, ...bare] : [])
+    ];
     for (const n of names) {
       offer(spelled, n, t);
       offer(cased, lower(n), t);
@@ -278,7 +317,11 @@ export function collectionSheet(state: ProjectState, collectionId: string): stri
   if (!c) return [];
   const taxonomies = recordTaxonomies(c);
   const fields = recordFields(c);
-  const header = [...BUILT_IN, ...taxonomies.map(([id]) => exportHeader(c, `terms:${id}`)), ...fields.map(([name]) => exportHeader(c, `field:${name}`))];
+  const header = [
+    ...BUILT_IN,
+    ...taxonomies.map(([id]) => exportHeader(c, `terms:${id}`)),
+    ...fields.map(([name]) => exportHeader(c, `field:${name}`))
+  ];
   const cell = (schema: CollectionFieldSchema, v: unknown) => {
     const text = cellText(state, schema, v);
     return schema.type === 'number' || schema.type === 'boolean' ? text : asText(text);
@@ -371,7 +414,11 @@ const refuse = (message: string): never => {
 const slugIndexes = new WeakMap<object, Map<string, string>>();
 function slugIndex(entries: Record<string, EntryDoc>): Map<string, string> {
   let index = slugIndexes.get(entries);
-  if (!index) slugIndexes.set(entries, (index = new Map(Object.values(entries).flatMap((e) => (typeof e.slug === 'string' ? [[lower(e.slug), e.id] as const] : [])))));
+  if (!index)
+    slugIndexes.set(
+      entries,
+      (index = new Map(Object.values(entries).flatMap((e) => (typeof e.slug === 'string' ? [[lower(e.slug), e.id] as const] : []))))
+    );
   return index;
 }
 
@@ -390,12 +437,16 @@ function referenceCell(state: ProjectState, schema: ReferenceFieldSchema, cell: 
       return Array.isArray(cell) ? [n.trim()] : n.split(/[;,|]/).map((x) => x.trim());
     })
     .filter(Boolean);
-  if (!parts.length && names.length && (Array.isArray(cell) || names.some((n) => typeof n === 'string' && n.trim()))) return refuse('it names no entry');
+  if (!parts.length && names.length && (Array.isArray(cell) || names.some((n) => typeof n === 'string' && n.trim())))
+    return refuse('it names no entry');
   if (parts.length > MAX_REFERENCES) return refuse(`it names more than ${MAX_REFERENCES} entries`);
   const idOf = (name: string): string => {
     if (!target) return refuse('the collection it names is no longer in the project');
     if (Object.hasOwn(target.entries, name)) return name;
-    return slugIndex(target.entries).get(lower(name)) ?? refuse(`${target.settings.name} has no entry with the slug or ID “${name.slice(0, 40)}”`);
+    return (
+      slugIndex(target.entries).get(lower(name)) ??
+      refuse(`${target.settings.name} has no entry with the slug or ID “${name.slice(0, 40)}”`)
+    );
   };
   if (schema.multiple) return parts.map(idOf);
   if (parts.length > 1) return refuse(`${schema.label} takes one entry, and the cell names ${parts.length}`);
@@ -415,13 +466,16 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
   }
   if (inexact(cell) && schema.type !== 'number') return refuse(INEXACT);
   const t = textOf(cell);
-  if (t === undefined) return refuse(`it holds a list or an object, where ${schema.label} takes ${schema.type === 'richtext' ? 'text' : 'one value'}`);
+  if (t === undefined)
+    return refuse(`it holds a list or an object, where ${schema.label} takes ${schema.type === 'richtext' ? 'text' : 'one value'}`);
   const s = t.trim();
   switch (schema.type) {
     case 'number':
       if (typeof cell === 'number') return cell;
       if (NUMBER.test(s)) return Number(s);
-      return formattedNumber(s) ?? refuse(`“${s.slice(0, 40)}” is not a number written with digits and a point, such as 1200, 12.5 or $1,200`);
+      return (
+        formattedNumber(s) ?? refuse(`“${s.slice(0, 40)}” is not a number written with digits and a point, such as 1200, 12.5 or $1,200`)
+      );
     case 'boolean':
       if (typeof cell === 'boolean') return cell;
       if (YES.test(s)) return true;
@@ -429,8 +483,17 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
       return refuse(`“${s.slice(0, 40)}” is not yes or no (true or false)`);
     case 'enum': {
       const options = schema.options ?? [];
-      const found = options.find((o) => o.value === s) ?? options.find((o) => lower(o.label) === lower(s)) ?? options.find((o) => lower(o.value) === lower(s));
-      if (!found) return refuse(`“${s.slice(0, 40)}” is not one of its choices (${options.map((o) => o.label).join(', ').slice(0, 200)})`);
+      const found =
+        options.find((o) => o.value === s) ??
+        options.find((o) => lower(o.label) === lower(s)) ??
+        options.find((o) => lower(o.value) === lower(s));
+      if (!found)
+        return refuse(
+          `“${s.slice(0, 40)}” is not one of its choices (${options
+            .map((o) => o.label)
+            .join(', ')
+            .slice(0, 200)})`
+        );
       return found.value;
     }
     case 'date': {
@@ -490,7 +553,12 @@ function dayValue(cell: unknown): string {
 
 /** The names of the terms a cell gives: written between commas, or a JSON list of them. Blank names are left out. */
 function termNames(cell: unknown, grouping: string): string[] {
-  if (Array.isArray(cell)) return cell.map((v) => (typeof v === 'string' ? v.trim() : refuse(`it lists something other than names, where ${grouping} takes the names of its terms`))).filter(Boolean);
+  if (Array.isArray(cell))
+    return cell
+      .map((v) =>
+        typeof v === 'string' ? v.trim() : refuse(`it lists something other than names, where ${grouping} takes the names of its terms`)
+      )
+      .filter(Boolean);
   return splitTerms(textCell(cell, `${grouping} takes the names of its terms, between commas`)).filter(Boolean);
 }
 
@@ -532,8 +600,10 @@ export function recordImportTargetProblem(state: ProjectState, collectionId: str
   const c = own(state.collections, collectionId);
   if (!c) return 'That collection is no longer in the project.';
   // Articles come from a WordPress export or a folder of Markdown posts; a spreadsheet's rows are records (#3695).
-  if (collectionKind(c.settings) !== 'structured') return `The ${c.settings.name} collection holds articles rather than records, so a spreadsheet’s rows can’t be imported into it. Import them into a collection of records.`;
-  if (isSyncedCollection(c.settings)) return `The ${c.settings.name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
+  if (collectionKind(c.settings) !== 'structured')
+    return `The ${c.settings.name} collection holds articles rather than records, so a spreadsheet’s rows can’t be imported into it. Import them into a collection of records.`;
+  if (isSyncedCollection(c.settings))
+    return `The ${c.settings.name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
   return null;
 }
 
@@ -551,17 +621,35 @@ export function planRecordImport(
   existing: ExistingRecords,
   { check = true, newStatus = 'draft' }: { check?: boolean; newStatus?: NewRecordStatus } = {}
 ): RecordImportPlan {
-  const plan: RecordImportPlan = { records: [], creates: 0, published: 0, defaulted: 0, publishing: 0, unpublishing: 0, newTerms: 0, updates: 0, existing: 0, unchanged: 0, problems: [] };
+  const plan: RecordImportPlan = {
+    records: [],
+    creates: 0,
+    published: 0,
+    defaulted: 0,
+    publishing: 0,
+    unpublishing: 0,
+    newTerms: 0,
+    updates: 0,
+    existing: 0,
+    unchanged: 0,
+    problems: []
+  };
   const target = recordImportTargetProblem(state, collectionId);
   if (target) return { ...plan, problems: [target] };
   const c = state.collections[collectionId];
   const problems = plan.problems;
   const columnOf = (t: RecordTarget) => mapping.indexOf(t);
-  for (const t of new Set(mapping)) if (t && mapping.filter((m) => m === t).length > 1) problems.push(`${targetLabel(c, t)} is chosen for more than one column: choose it for one.`);
+  for (const t of new Set(mapping))
+    if (t && mapping.filter((m) => m === t).length > 1)
+      problems.push(`${targetLabel(c, t)} is chosen for more than one column: choose it for one.`);
   const fields = new Map(recordFields(c));
   const taxonomies = new Map(recordTaxonomies(c));
-  for (const t of mapping) if (t?.startsWith('field:') && !fields.has(t.slice(6))) problems.push(`The ${c.settings.name} collection has no field “${t.slice(6).slice(0, 60)}” a file can fill.`);
-  for (const t of mapping) if (t?.startsWith('terms:') && !taxonomies.has(t.slice(6))) problems.push(`The ${c.settings.name} collection has no grouping “${t.slice(6).slice(0, 60)}”.`);
+  for (const t of mapping)
+    if (t?.startsWith('field:') && !fields.has(t.slice(6)))
+      problems.push(`The ${c.settings.name} collection has no field “${t.slice(6).slice(0, 60)}” a file can fill.`);
+  for (const t of mapping)
+    if (t?.startsWith('terms:') && !taxonomies.has(t.slice(6)))
+      problems.push(`The ${c.settings.name} collection has no grouping “${t.slice(6).slice(0, 60)}”.`);
   if (!mapping.some(Boolean)) problems.push('Choose what at least one column holds.');
   if (problems.length) return plan;
   const titleAt = columnOf('title');
@@ -573,7 +661,9 @@ export function planRecordImport(
   const csv = table.format === 'csv';
   const rows = csv ? table.rows.map((r) => r.map((v) => (typeof v === 'string' ? fromText(v) : v))) : table.rows;
   // Every slug given first: a record's slug names the entry it is, and no slug made from a title may take it.
-  const bySlug = new Map<string, EntryDoc>(Object.values(c.entries).flatMap((e) => (typeof e.slug === 'string' ? [[lower(e.slug), e] as const] : [])));
+  const bySlug = new Map<string, EntryDoc>(
+    Object.values(c.entries).flatMap((e) => (typeof e.slug === 'string' ? [[lower(e.slug), e] as const] : []))
+  );
   const prefix = pagesPrefix(c);
   const taken = new Map(routeOwners(state).map((o) => [lower(o.route), o]));
   const planned = new Set<string>();
@@ -597,9 +687,15 @@ export function planRecordImport(
       if (typeof cell !== 'string') return refuse(`${at(row, slugAt)}: a slug is text: write it in quotes.`);
       const raw = cell.trim();
       const slug = normalizeRoute(raw).slice(1, -1);
-      if (!slug || slug.includes('/') || validateSegment(slug)) return refuse(`${at(row, slugAt)}: “${raw.slice(0, 80)}” is not a slug. Use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.`);
+      if (!slug || slug.includes('/') || validateSegment(slug))
+        return refuse(
+          `${at(row, slugAt)}: “${raw.slice(0, 80)}” is not a slug. Use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.`
+        );
       const first = firstWith.get(lower(slug));
-      if (first !== undefined) return refuse(`${recordName(table, first)} and ${recordName(table, row).toLowerCase()} both have the slug “${slug}”: give each its own.`);
+      if (first !== undefined)
+        return refuse(
+          `${recordName(table, first)} and ${recordName(table, row).toLowerCase()} both have the slug “${slug}”: give each its own.`
+        );
       firstWith.set(lower(slug), row);
       given.set(row, slug);
       if (bySlug.has(lower(slug))) return;
@@ -630,7 +726,13 @@ export function planRecordImport(
       const label: unknown = t.terms[id]?.label;
       if (typeof label === 'string' && !named.has(lower(label.trim()))) named.set(lower(label.trim()), id);
     }
-    l = { named, byId: new Map(ids.map((id) => [lower(id), id])), added: new Map(), addedIds: new Set(), taken: new Set([...ids, ...assignedTermIds(c, taxonomyId)]) };
+    l = {
+      named,
+      byId: new Map(ids.map((id) => [lower(id), id])),
+      added: new Map(),
+      addedIds: new Set(),
+      taken: new Set([...ids, ...assignedTermIds(c, taxonomyId)])
+    };
     lookups.set(taxonomyId, l);
     return l;
   };
@@ -641,12 +743,17 @@ export function planRecordImport(
     const l = lookupOf(taxonomyId, t);
     const found = l.named.get(key) ?? l.added.get(key) ?? l.byId.get(key) ?? (l.addedIds.has(key) ? key : undefined);
     if (found) return found;
-    if (name.length > TERM_LABEL_MAX) return refuse(`“${name.slice(0, 40)}…” is longer than ${TERM_LABEL_MAX} characters, the most a term’s name can have`);
+    if (name.length > TERM_LABEL_MAX)
+      return refuse(`“${name.slice(0, 40)}…” is longer than ${TERM_LABEL_MAX} characters, the most a term’s name can have`);
     if (name.includes(',')) return refuse(`“${name.slice(0, 40)}” has a comma in it, which a term’s name can’t have`);
     // A grouping holds so many terms: a file naming more is said at once, never planned term by term.
-    if (l.byId.size + l.added.size >= MAX_TERMS) return refuse(`“${name.slice(0, 40)}” would be a new term, and ${t.label} can have at most ${MAX_TERMS} terms`);
+    if (l.byId.size + l.added.size >= MAX_TERMS)
+      return refuse(`“${name.slice(0, 40)}” would be a new term, and ${t.label} can have at most ${MAX_TERMS} terms`);
     // Each new term is checked against every list of entries in the project: one import adds a grouping's worth at most.
-    if (termOps.length >= MAX_TERMS) return refuse(`“${name.slice(0, 40)}” would be a new term, and one import can add at most ${MAX_TERMS}: import the rest in another file`);
+    if (termOps.length >= MAX_TERMS)
+      return refuse(
+        `“${name.slice(0, 40)}” would be a new term, and one import can add at most ${MAX_TERMS}: import the rest in another file`
+      );
     const termId = termIdFor({}, name, undefined, l.taken);
     l.added.set(key, termId);
     l.addedIds.add(termId);
@@ -691,7 +798,8 @@ export function planRecordImport(
     const excerptCell = cell(excerptAt);
     if (excerptCell !== undefined) {
       const excerpt = isBlank(excerptCell) ? '' : inexact(excerptCell) ? undefined : textOf(excerptCell)?.trim();
-      if (excerpt === undefined) problem(excerptAt, inexact(excerptCell) ? INEXACT : 'it holds a list or an object, where the excerpt is text');
+      if (excerpt === undefined)
+        problem(excerptAt, inexact(excerptCell) ? INEXACT : 'it holds a list or an object, where the excerpt is text');
       else if (excerpt.length > EXCERPT_MAX) problem(excerptAt, `the excerpt is longer than ${EXCERPT_MAX} characters`);
       else if (excerpt !== (entry?.excerpt ?? '')) op.excerpt = excerpt || null;
     }
@@ -707,7 +815,10 @@ export function planRecordImport(
     };
     // Published or draft: a blank status leaves an entry here as it is, and makes a new one as the import says.
     const statusCell = cell(statusAt);
-    const draft = statusCell === undefined || isBlank(statusCell) ? undefined : reading(statusAt, () => draftValue(statusCell, table.columns[statusAt] ?? ''));
+    const draft =
+      statusCell === undefined || isBlank(statusCell)
+        ? undefined
+        : reading(statusAt, () => draftValue(statusCell, table.columns[statusAt] ?? ''));
     if (entry) {
       if (draft !== undefined && draft !== entry.draft) op.draft = draft;
     } else if (!(draft ?? newStatus === 'draft')) op.draft = false;
@@ -726,7 +837,8 @@ export function planRecordImport(
     const authorCell = cell(columnOf('author'));
     if (authorCell !== undefined) {
       const author = isBlank(authorCell) ? '' : reading(columnOf('author'), () => textCell(authorCell, 'the author is text'));
-      if (author !== undefined && author.length > AUTHOR_MAX) problem(columnOf('author'), `the author is longer than ${AUTHOR_MAX} characters`);
+      if (author !== undefined && author.length > AUTHOR_MAX)
+        problem(columnOf('author'), `the author is longer than ${AUTHOR_MAX} characters`);
       else if (author !== undefined && author !== (entry?.author ?? '')) op.author = author || null;
     }
     // Each grouping's terms: a blank cell files the entry under none of them.
@@ -781,8 +893,13 @@ export function planRecordImport(
           const was = stored as LinkValue;
           const now = kept as LinkValue;
           const count = was.type === now.type ? linkCount(was) : undefined;
-          const carried = { ...(was.newTab && now.type !== 'none' ? { newTab: true } : {}), ...(was.rel && was.type === 'url' && now.type === 'url' && !now.rel ? { rel: was.rel } : {}), ...(count && !now.count ? { count } : {}) };
-          if (Object.keys(carried).length && typeof v === 'string') kept = fieldValue(state, schema, { ...now, ...carried }, schema.label, stored);
+          const carried = {
+            ...(was.newTab && now.type !== 'none' ? { newTab: true } : {}),
+            ...(was.rel && was.type === 'url' && now.type === 'url' && !now.rel ? { rel: was.rel } : {}),
+            ...(count && !now.count ? { count } : {})
+          };
+          if (Object.keys(carried).length && typeof v === 'string')
+            kept = fieldValue(state, schema, { ...now, ...carried }, schema.label, stored);
         }
         if (stored === undefined || JSON.stringify(kept) !== JSON.stringify(stored)) values[name] = kept;
       } catch (e) {
@@ -792,7 +909,12 @@ export function planRecordImport(
           deferred = true;
           return void (values[name] = given);
         }
-        problem(column, e instanceof CellProblem ? e.message : (e as Error).message.replace(new RegExp(`^${schema.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `), '').replace(/\.$/, ''));
+        problem(
+          column,
+          e instanceof CellProblem
+            ? e.message
+            : (e as Error).message.replace(new RegExp(`^${schema.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `), '').replace(/\.$/, '')
+        );
       }
     });
     if (Object.keys(values).length) op.values = values;
@@ -809,7 +931,8 @@ export function planRecordImport(
         made = stem;
         for (let n = 2; (!free(made) || isDeviceName(made)) && n <= MAX_NUMBERED; n++) made = numberedSlug(stem, n);
         // Every numbered slug is held (a project whose addresses overlap another collection's archive): said, never looped on.
-        if (!free(made)) return void problem(titleAt, `every slug made from its title is already an address of the site: give it a slug of its own`);
+        if (!free(made))
+          return void problem(titleAt, `every slug made from its title is already an address of the site: give it a slug of its own`);
         planned.add(lower(made));
       }
       op.slug = made;
@@ -847,7 +970,10 @@ export function checkRecordImport(state: ProjectState, table: RecordTable, plan:
   );
   if (locked) {
     const r = plan.records[locked.operationIndex];
-    const what = r.op.type === 'collection.createTerm' ? ` “${r.op.label}” is no term of ${own(state.collections[r.op.collectionId]?.settings.taxonomies ?? {}, r.op.taxonomyId)?.label ?? r.op.taxonomyId} yet.` : '';
+    const what =
+      r.op.type === 'collection.createTerm'
+        ? ` “${r.op.label}” is no term of ${own(state.collections[r.op.collectionId]?.settings.taxonomies ?? {}, r.op.taxonomyId)?.label ?? r.op.taxonomyId} yet.`
+        : '';
     return void plan.problems.push(`${recordName(table, r.row)}:${what} ${locked.message}`);
   }
   try {

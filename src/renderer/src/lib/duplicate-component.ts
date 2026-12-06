@@ -11,13 +11,15 @@ const NAME_MAX = 60;
 const COPY_SUFFIX = /\s+copy(?:\s+\d+)?$/i;
 
 /** Whether a component can be duplicated from a menu: never the header or footer, and code only in Developer mode. */
-export const canDuplicate = (def: ComponentDefinition, developerMode: boolean): boolean => def.category !== 'shell' && (developerMode || def.kind !== 'code');
+export const canDuplicate = (def: ComponentDefinition, developerMode: boolean): boolean =>
+  def.category !== 'shell' && (developerMode || def.kind !== 'code');
 
 /** Room kept for the suffixes most series reach, up to " copy 99", so every copy in a series has the same stem. */
 const STEM_MAX = NAME_MAX - ' copy 99'.length;
 
 /** `name` cut to `max` without splitting a character in two. */
-const cut = (name: string, max: number) => (name.length <= max ? name : name.slice(0, /[\uD800-\uDBFF]/.test(name[max - 1]) ? max - 1 : max).trimEnd());
+const cut = (name: string, max: number) =>
+  name.length <= max ? name : name.slice(0, /[\uD800-\uDBFF]/.test(name[max - 1]) ? max - 1 : max).trimEnd();
 
 /** The name without the suffixes earlier duplicates added, short enough to take another. */
 function copyStem(name: string): string {

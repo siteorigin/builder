@@ -29,8 +29,16 @@ describe.skipIf(!browserInstalled)('selecting a match in the post writer', () =>
     const out = (await build({
       configFile: false,
       logLevel: 'silent',
-      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
-      build: { write: false, minify: false, lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' } }
+      resolve: {
+        alias: Object.fromEntries(
+          ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])
+        )
+      },
+      build: {
+        write: false,
+        minify: false,
+        lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' }
+      }
     })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
     const script = (Array.isArray(out) ? out[0] : out).output[0].code;
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
@@ -46,7 +54,8 @@ describe.skipIf(!browserInstalled)('selecting a match in the post writer', () =>
       { type: 'p', spans: [{ text: 'Read the ' }, { text: 'Driftglass', strong: true }, { text: ' Register\n476 now' }] },
       { type: 'ul', items: [[{ text: 'one' }], [{ text: 'Two ' }, { text: 'Driftglass', em: true }]] }
     ];
-    const select = (path: string, start: number, end: number) => inWriter<string>(body, `(root) => (postDom.selectWords(root.${path}, ${start}, ${end}), getSelection().toString())`);
+    const select = (path: string, start: number, end: number) =>
+      inWriter<string>(body, `(root) => (postDom.selectWords(root.${path}, ${start}, ${end}), getSelection().toString())`);
     // "Read the " is 9 characters; the line break after "Register" is one.
     expect(await select('children[0]', 9, 32)).toBe('Driftglass Register\n476');
     expect(await select('children[0]', 29, 36)).toBe('476 now');
@@ -55,11 +64,20 @@ describe.skipIf(!browserInstalled)('selecting a match in the post writer', () =>
 
   it('starts at the text when the paragraph opens with a line break, and finds words that moved', async () => {
     const reveal = (body: RichText, at: { block: number; item?: number; start: number; end: number; words: string }, edit = '') =>
-      inWriter<[number, string]>(body, `(root) => { const el = postDom.revealWords(root, ${JSON.stringify(at)}); return [el ? Array.prototype.indexOf.call(root.children, el.closest('#body > *')) : -1, getSelection().toString()]; }`, edit);
-    const opensWithBreak: RichText = [{ type: 'p', spans: [{ text: '\nSee ' }, { text: 'the pier', link: { type: 'url', target: 'https://example.com/' } }] }];
+      inWriter<[number, string]>(
+        body,
+        `(root) => { const el = postDom.revealWords(root, ${JSON.stringify(at)}); return [el ? Array.prototype.indexOf.call(root.children, el.closest('#body > *')) : -1, getSelection().toString()]; }`,
+        edit
+      );
+    const opensWithBreak: RichText = [
+      { type: 'p', spans: [{ text: '\nSee ' }, { text: 'the pier', link: { type: 'url', target: 'https://example.com/' } }] }
+    ];
     expect(await reveal(opensWithBreak, { block: 0, start: 0, end: 0, words: '' })).toEqual([0, '']);
     expect(await reveal(opensWithBreak, { block: 0, start: 5, end: 13, words: 'the pier' })).toEqual([0, 'the pier']);
-    const body: RichText = [{ type: 'p', spans: [{ text: 'Intro.' }] }, { type: 'p', spans: [{ text: 'The Driftglass Register' }] }];
+    const body: RichText = [
+      { type: 'p', spans: [{ text: 'Intro.' }] },
+      { type: 'p', spans: [{ text: 'The Driftglass Register' }] }
+    ];
     // Typed in the writer and not saved yet: a paragraph above the words.
     expect(await reveal(body, { block: 1, start: 4, end: 14, words: 'Driftglass' }, '<p>New words</p>')).toEqual([2, 'Driftglass']);
     // Words no longer in the text select nothing.

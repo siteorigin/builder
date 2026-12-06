@@ -14,7 +14,16 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { cartAddressTaken, generateProject, RUNTIME_DIR, SHOPIFY_DIR } from '@generator/index';
-import { CART_CONTENTS_FILE, CART_DRAWER_FILE, CART_ENDPOINT_FILE, CART_PAGE_FILE, CART_TEXT_KEYS, SHOPIFY_CART_FILE, cartCookieName, cartStorageKey } from '@generator/shopify-cart';
+import {
+  CART_CONTENTS_FILE,
+  CART_DRAWER_FILE,
+  CART_ENDPOINT_FILE,
+  CART_PAGE_FILE,
+  CART_TEXT_KEYS,
+  SHOPIFY_CART_FILE,
+  cartCookieName,
+  cartStorageKey
+} from '@generator/shopify-cart';
 import { holdingState } from '@generator/holding';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import type { EditOperation } from '@shared/ops';
@@ -27,16 +36,35 @@ import cartCreate from './fixtures/shopify/cart.create.json';
 import cartGet from './fixtures/shopify/cart.get.json';
 import cartNotFound from './fixtures/shopify/cart.not-found.json';
 
-const LIVE: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef' };
-const MOCK: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+const LIVE: ShopifyConnection = {
+  connectionId: 'store',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'harbour-lane.myshopify.com',
+  apiVersion: '2026-10',
+  publicToken: '0123456789abcdef0123456789abcdef'
+};
+const MOCK: ShopifyConnection = {
+  connectionId: 'demo',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
 const SECRET = 'fixturekey0001';
 
 const site = (shopify?: unknown, more: Record<string, unknown> = {}): ProjectState => {
   const s = createStarterState('business', 'Harbour Lane', false);
   return { ...s, site: { ...s.site, ...more, ...(shopify === undefined ? {} : { shopify }) } } as ProjectState;
 };
-const CART_FILES = [`${RUNTIME_DIR}/${SHOPIFY_CART_FILE}`, `${RUNTIME_DIR}/${CART_CONTENTS_FILE}`, `${RUNTIME_DIR}/${CART_DRAWER_FILE}`, CART_PAGE_FILE];
-const cartFiles = (files: Map<string, string>) => [...files.keys()].filter((p) => CART_FILES.includes(p) || p === CART_ENDPOINT_FILE).sort();
+const CART_FILES = [
+  `${RUNTIME_DIR}/${SHOPIFY_CART_FILE}`,
+  `${RUNTIME_DIR}/${CART_CONTENTS_FILE}`,
+  `${RUNTIME_DIR}/${CART_DRAWER_FILE}`,
+  CART_PAGE_FILE
+];
+const cartFiles = (files: Map<string, string>) =>
+  [...files.keys()].filter((p) => CART_FILES.includes(p) || p === CART_ENDPOINT_FILE).sort();
 const layout = (files: Map<string, string>) => files.get('src/routes/+layout.svelte')!;
 const visitorText = (files: Map<string, string>) => files.get(`${RUNTIME_DIR}/visitor-text.js`)!;
 
@@ -86,7 +114,12 @@ describe('the files a site that sells has', () => {
 
   it('keys the browser’s storage and the cookie to the project, the path it is published under and the store', () => {
     const a = site(LIVE);
-    const keys = [cartStorageKey(a, false), cartStorageKey({ ...a, site: { ...a.site, shopify: MOCK } } as ProjectState, false), cartStorageKey({ ...a, site: { ...a.site, baseUrl: 'https://example.com/shop/' } } as ProjectState, false), cartStorageKey({ ...a, manifest: { ...a.manifest, projectId: 'another' } } as ProjectState, false)];
+    const keys = [
+      cartStorageKey(a, false),
+      cartStorageKey({ ...a, site: { ...a.site, shopify: MOCK } } as ProjectState, false),
+      cartStorageKey({ ...a, site: { ...a.site, baseUrl: 'https://example.com/shop/' } } as ProjectState, false),
+      cartStorageKey({ ...a, manifest: { ...a.manifest, projectId: 'another' } } as ProjectState, false)
+    ];
     expect(new Set(keys).size).toBe(4);
     expect(cartCookieName(a)).toMatch(/^so-cart-[0-9a-z]+$/);
     expect(cartCookieName(a)).toBe(cartCookieName(a));
@@ -94,7 +127,11 @@ describe('the files a site that sells has', () => {
   });
 
   it('writes none of it for a site that sells nothing, or with a connection it cannot use', () => {
-    for (const s of [site(), site({ ...LIVE, shopDomain: 'evil.example' }), site({ ...LIVE, privateToken: 'shpss_x' }, { deployTarget: 'node' })]) {
+    for (const s of [
+      site(),
+      site({ ...LIVE, shopDomain: 'evil.example' }),
+      site({ ...LIVE, privateToken: 'shpss_x' }, { deployTarget: 'node' })
+    ]) {
       const files = generateProject(s);
       expect(cartFiles(files)).toEqual([]);
       expect(layout(files)).not.toContain('ShopifyCart');
@@ -121,7 +158,9 @@ describe('the files a site that sells has', () => {
     const verdict = staticHtmlVerdict(plain, home);
     expect(verdict).toEqual({ static: false, blocker: 'cart' });
     if (!verdict.static) expect(staticHtmlReason(verdict)).toMatch(/cart/);
-    expect(staticHtmlVerdict({ ...plain, site: { ...plain.site, shopify: undefined } } as ProjectState, home)).not.toMatchObject({ blocker: 'cart' });
+    expect(staticHtmlVerdict({ ...plain, site: { ...plain.site, shopify: undefined } } as ProjectState, home)).not.toMatchObject({
+      blocker: 'cart'
+    });
   });
 
   it('sells nothing while the site is held (Coming soon, Maintenance)', () => {
@@ -145,8 +184,13 @@ describe('the generated cart, as Svelte 5', () => {
       for (const path of [...CART_FILES, 'src/routes/+layout.svelte']) {
         const source = files.get(path)!;
         for (const generate of ['client', 'server'] as const) {
-          const out = path.endsWith('.svelte.js') ? compileModule(source, { filename: path, generate }) : compile(source, { filename: path, generate, runes: true });
-          expect(out.warnings.map((w) => `${w.code}: ${w.message}`), `${path} (${generate}${instrument ? ', preview' : ''})`).toEqual([]);
+          const out = path.endsWith('.svelte.js')
+            ? compileModule(source, { filename: path, generate })
+            : compile(source, { filename: path, generate, runes: true });
+          expect(
+            out.warnings.map((w) => `${w.code}: ${w.message}`),
+            `${path} (${generate}${instrument ? ', preview' : ''})`
+          ).toEqual([]);
         }
       }
     }
@@ -166,18 +210,37 @@ describe('the endpoint of a website with a server', () => {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), text);
     }
-    writeFileSync(join(dir, 'kit.js'), 'export const json = (data, init = {}) => new Response(JSON.stringify(data), { status: init.status ?? 200, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });\n');
+    writeFileSync(
+      join(dir, 'kit.js'),
+      'export const json = (data, init = {}) => new Response(JSON.stringify(data), { status: init.status ?? 200, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });\n'
+    );
     const out = (await build({
       root: dir,
       configFile: false,
       logLevel: 'silent',
       resolve: { alias: { '@sveltejs/kit': join(dir, 'kit.js') } },
-      build: { write: false, minify: false, ssr: true, rolldownOptions: { input: join(dir, CART_ENDPOINT_FILE), preserveEntrySignatures: 'exports-only', output: { format: 'esm', codeSplitting: false } } }
+      build: {
+        write: false,
+        minify: false,
+        ssr: true,
+        rolldownOptions: {
+          input: join(dir, CART_ENDPOINT_FILE),
+          preserveEntrySignatures: 'exports-only',
+          output: { format: 'esm', codeSplitting: false }
+        }
+      }
     })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
     const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk')!;
     if (chunk.type !== 'chunk') throw new Error('no endpoint');
     writeFileSync(join(dir, 'endpoint.mjs'), chunk.code);
-    return { module: (await import(/* @vite-ignore */ pathToFileURL(join(dir, 'endpoint.mjs')).href)) as { POST: (event: unknown) => Promise<Response>; prerender: boolean; trailingSlash: string }, cookie: cartCookieName(s) };
+    return {
+      module: (await import(/* @vite-ignore */ pathToFileURL(join(dir, 'endpoint.mjs')).href)) as {
+        POST: (event: unknown) => Promise<Response>;
+        prerender: boolean;
+        trailingSlash: string;
+      },
+      cookie: cartCookieName(s)
+    };
   }
 
   /** SvelteKit's cookies, in memory, with every set and delete kept. */
@@ -201,7 +264,8 @@ describe('the endpoint of a website with a server', () => {
 
   const ORIGIN = 'https://harbour-lane.example';
   const URL_ = new URL(`${ORIGIN}/api/siteorigin/cart`);
-  const post = (body: unknown, headers: Record<string, string> = { origin: ORIGIN, 'content-type': 'application/json' }) => new Request(URL_, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const post = (body: unknown, headers: Record<string, string> = { origin: ORIGIN, 'content-type': 'application/json' }) =>
+    new Request(URL_, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
   /** Shopify, answering from fixtures by operation name. */
   function shopify(...answers: Array<[string, unknown] | Error>) {
@@ -224,7 +288,11 @@ describe('the endpoint of a website with a server', () => {
     expect(module.trailingSlash).toBe('never');
     const sent = shopify(['CreateCart', cartCreate]);
     const cookies = jar();
-    const res = await module.POST({ request: post({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }), cookies, url: URL_ });
+    const res = await module.POST({
+      request: post({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }),
+      cookies,
+      url: URL_
+    });
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     const text = await res.text();
@@ -233,7 +301,9 @@ describe('the endpoint of a website with a server', () => {
     expect(JSON.parse(text).cart.totalQuantity).toBe(1);
     expect(sent.map((s) => s.op)).toEqual(['CreateCart']);
     expect(sent[0].variables).toMatchObject({ input: { lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] } });
-    expect(cookies.calls).toEqual([['set', cookie, { path: '/api/siteorigin/cart', httpOnly: true, sameSite: 'lax', maxAge: 60 * 60 * 24 * 30 }]]);
+    expect(cookies.calls).toEqual([
+      ['set', cookie, { path: '/api/siteorigin/cart', httpOnly: true, sameSite: 'lax', maxAge: 60 * 60 * 24 * 30 }]
+    ]);
     expect(cookies.values.get(cookie)).toBe('gid://shopify/Cart/c1-fixture0001?key=fixturekey0001');
   });
 
@@ -284,7 +354,11 @@ describe('the endpoint of a website with a server', () => {
     // The deadline, come already.
     const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
     try {
-      const res = await module.POST({ request: post({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }), cookies: jar({ [cookie]: 'gid://shopify/Cart/c1-fixture0001?key=fixturekey0001' }), url: URL_ });
+      const res = await module.POST({
+        request: post({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }),
+        cookies: jar({ [cookie]: 'gid://shopify/Cart/c1-fixture0001?key=fixturekey0001' }),
+        url: URL_
+      });
       expect(deadline).toHaveBeenCalledWith(15000);
       expect(res.status).toBe(502);
       // A timeout, which the page checks by reading the cart, never a plain failure.
@@ -300,7 +374,12 @@ describe('the endpoint of a website with a server', () => {
     const sent = shopify(['CreateCart', cartCreate]);
     // A body that starts and never ends.
     const stream = new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"type":"add",')) });
-    const request = new Request(URL_, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body: stream, duplex: 'half' } as RequestInit);
+    const request = new Request(URL_, {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/json' },
+      body: stream,
+      duplex: 'half'
+    } as RequestInit);
     const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
       const c = new AbortController();
       setTimeout(() => c.abort(new DOMException('The deadline passed.', 'TimeoutError')), 20);
@@ -321,8 +400,14 @@ describe('the endpoint of a website with a server', () => {
     const sent = shopify(['CreateCart', cartCreate]);
     const sentRequest = post({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] });
     // The page's request, ended: SvelteKit aborts its signal when the browser goes.
-    const request = new Proxy(sentRequest, { get: (target, key) => (key === 'signal' ? AbortSignal.abort() : Reflect.get(target, key, target)) });
-    const res = await module.POST({ request, cookies: jar({ [cookie]: 'gid://shopify/Cart/c1-fixture0001?key=fixturekey0001' }), url: URL_ });
+    const request = new Proxy(sentRequest, {
+      get: (target, key) => (key === 'signal' ? AbortSignal.abort() : Reflect.get(target, key, target))
+    });
+    const res = await module.POST({
+      request,
+      cookies: jar({ [cookie]: 'gid://shopify/Cart/c1-fixture0001?key=fixturekey0001' }),
+      url: URL_
+    });
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: 'timeout' });
     expect(sent).toEqual([]);
@@ -331,7 +416,11 @@ describe('the endpoint of a website with a server', () => {
   it('says what kind of failure reaching Shopify was, and nothing of the cart', async () => {
     const { module, cookie } = await endpoint();
     shopify(new TypeError('fetch failed'));
-    const res = await module.POST({ request: post({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }), cookies: jar({ [cookie]: 'gid://shopify/Cart/c1-fixture0001?key=fixturekey0001' }), url: URL_ });
+    const res = await module.POST({
+      request: post({ type: 'add', lines: [{ merchandiseId: 'gid://shopify/ProductVariant/24460', quantity: 1 }] }),
+      cookies: jar({ [cookie]: 'gid://shopify/Cart/c1-fixture0001?key=fixturekey0001' }),
+      url: URL_
+    });
     expect(res.status).toBe(502);
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({ error: 'network' });

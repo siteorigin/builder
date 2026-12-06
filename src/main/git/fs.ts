@@ -34,7 +34,9 @@ const FLUSHES_AT_ONCE = 4;
 /** An object used again is given the time now once it is older than this: well inside the two weeks `git gc` keeps one. */
 const FRESHEN_AFTER_MS = 86_400_000;
 /** This computer, as lock and temporary names carry it: the app's own id for it (process.ts), else its hostname's. */
-export const HOST = /^[0-9a-f]{8}$/.test(process.env.SITEORIGIN_GIT_HOST ?? '') ? process.env.SITEORIGIN_GIT_HOST! : createHash('sha1').update(hostname()).digest('hex').slice(0, 8);
+export const HOST = /^[0-9a-f]{8}$/.test(process.env.SITEORIGIN_GIT_HOST ?? '')
+  ? process.env.SITEORIGIN_GIT_HOST!
+  : createHash('sha1').update(hostname()).digest('hex').slice(0, 8);
 /**
  * The start of a temporary object's name: Git's own (`tmp_obj_`, which `git fsck` passes over and `git gc` clears), then
  * the computer and process writing it, so those of a process that has exited can be cleared (repo.ts).
@@ -79,7 +81,8 @@ export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => 
     for (let d = dir; d.length > gitdir.length && !checked.has(d); d = dirname(d)) {
       const st = await fs.lstat(d).catch((e) => (isMissing(e) ? null : Promise.reject(e)));
       if (!st) continue;
-      if (st.isSymbolicLink() || !st.isDirectory()) throw new GitError('corrupt', `The versions repository is damaged: ${relative(gitdir, d)} is not a folder of its own.`);
+      if (st.isSymbolicLink() || !st.isDirectory())
+        throw new GitError('corrupt', `The versions repository is damaged: ${relative(gitdir, d)} is not a folder of its own.`);
       checked.add(d);
     }
   };
@@ -126,7 +129,7 @@ export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => 
       for await (const chunk of chunks) {
         const bytes = chunk instanceof Uint8Array ? chunk : Buffer.from(chunk as string);
         // A write may take only part of what it is given: the rest is written until all is, or the disk refuses.
-        for (let at = 0; at < bytes.byteLength; ) {
+        for (let at = 0; at < bytes.byteLength;) {
           const { bytesWritten } = await handle.write(bytes, at, bytes.byteLength - at);
           if (bytesWritten <= 0) throw new GitError('failed', 'The disk took none of an object being written.');
           at += bytesWritten;
@@ -185,8 +188,15 @@ export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => 
       // Each is still there (a `git gc` meanwhile may have taken it for unused, and then this write cannot rely on it),
       // and one a day old is given the time now.
       await eachAtMost(FLUSHES_AT_ONCE * 4, relied, ([path, mtimeMs]) =>
-        (now.getTime() - mtimeMs < FRESHEN_AFTER_MS ? fs.lstat(path) : fs.utimes(path, now, now).catch((e) => (isMissing(e) ? Promise.reject(e) : fs.lstat(path)))).catch((e) => {
-          if (isMissing(e)) throw new GitError('changed', 'An object of the versions repository was removed while the version was being saved; save it again.');
+        (now.getTime() - mtimeMs < FRESHEN_AFTER_MS
+          ? fs.lstat(path)
+          : fs.utimes(path, now, now).catch((e) => (isMissing(e) ? Promise.reject(e) : fs.lstat(path)))
+        ).catch((e) => {
+          if (isMissing(e))
+            throw new GitError(
+              'changed',
+              'An object of the versions repository was removed while the version was being saved; save it again.'
+            );
           throw e;
         })
       );

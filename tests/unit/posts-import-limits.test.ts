@@ -19,12 +19,20 @@ const temp = () => {
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 const SITE = 'https://big.example';
-const known = (here: Partial<KnownPosts['here']>, ids: Record<string, string> = {}): KnownPosts => ({ ids: { [SITE]: ids }, paths: {}, mount: '', here: { posts: {}, files: {}, ...here } });
+const known = (here: Partial<KnownPosts['here']>, ids: Record<string, string> = {}): KnownPosts => ({
+  ids: { [SITE]: ids },
+  paths: {},
+  mount: '',
+  here: { posts: {}, files: {}, ...here }
+});
 const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
 
 function exportOf(items: string[]): string {
   const file = join(temp(), 'export.xml');
-  writeFileSync(file, `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`);
+  writeFileSync(
+    file,
+    `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`
+  );
   return file;
 }
 const item = (id: number, type: 'post' | 'page' = 'post', html = `<p>Text ${id}.</p>`) =>
@@ -34,8 +42,17 @@ describe('a WordPress export past the limits (#3652)', () => {
   it('counts the posts already in the collection apart from the new ones, and links to one it leaves out by its entry', async () => {
     // 2,001 posts here, then two new ones; the last links to a post here that the export reaches past its limit.
     const here = range(1, 2001);
-    const file = exportOf([...here.map((id) => item(id)), item(3001), item(3002, 'post', `<p><a href="${SITE}/post-1500/">Earlier</a></p>`)]);
-    const source = await readWordPress(file, {}, undefined, known({ posts: { [SITE]: here.map(String) } }, Object.fromEntries(here.map((id) => [String(id), `e${id}`]))));
+    const file = exportOf([
+      ...here.map((id) => item(id)),
+      item(3001),
+      item(3002, 'post', `<p><a href="${SITE}/post-1500/">Earlier</a></p>`)
+    ]);
+    const source = await readWordPress(
+      file,
+      {},
+      undefined,
+      known({ posts: { [SITE]: here.map(String) } }, Object.fromEntries(here.map((id) => [String(id), `e${id}`])))
+    );
     expect(source.posts.map((p) => p.postId)).toEqual([...range(1, 1000), 3001, 3002].map(String));
     expect(source.skipped).toEqual(['1,001 more posts already in the project: an import updates at most 1,000.']);
     const linked = source.posts.find((p) => p.postId === '3002')!;
@@ -45,11 +62,16 @@ describe('a WordPress export past the limits (#3652)', () => {
   it('knows a page again by the ID its import gave it, and a post only in the collection imported into', async () => {
     const file = exportOf([...range(1, 1002).map((id) => item(id)), ...range(5001, 202).map((id) => item(id, 'page'))]);
     // Pages 5001-5002 are here (one through the Home page it filled); posts 1-2 are, but in another collection.
-    const pages = { [importedPageId(SITE, '5001')]: { id: importedPageId(SITE, '5001'), route: '/page-5001/' }, [importedPageId(SITE, '5002')]: { id: 'pg_home', route: '/' } };
+    const pages = {
+      [importedPageId(SITE, '5001')]: { id: importedPageId(SITE, '5001'), route: '/page-5001/' },
+      [importedPageId(SITE, '5002')]: { id: 'pg_home', route: '/' }
+    };
     const source = await readWordPress(file, pages, undefined, known({}, { 1: 'e1', 2: 'e2' }), true);
     expect(source.pages!.map((p) => p.postId)).toEqual(range(5001, 202).map(String));
     expect(source.posts).toHaveLength(1000);
-    expect(source.skipped).toEqual(['2 more posts: an import brings at most 1,000 new ones. Import the same export again afterwards to bring the rest.']);
+    expect(source.skipped).toEqual([
+      '2 more posts: an import brings at most 1,000 new ones. Import the same export again afterwards to bring the rest.'
+    ]);
   });
   it('updates at most 200 pages already here, and counts a post it leaves out once, its ID never taken by a copy or a page', async () => {
     const herePosts = range(1, 1001);
@@ -63,17 +85,33 @@ describe('a WordPress export past the limits (#3652)', () => {
       item(3001, 'post', `<p><a href="${SITE}/?p=1001">By ID</a></p>`),
       ...range(5001, 202).map((id) => item(id, 'page'))
     ];
-    const pages = Object.fromEntries(range(5001, 201).map((id) => [importedPageId(SITE, String(id)), { id: importedPageId(SITE, String(id)), route: `/page-${id}/` }]));
-    const source = await readWordPress(exportOf(items), pages, undefined, known({ posts: { [SITE]: herePosts.map(String) } }, Object.fromEntries(herePosts.map((id) => [String(id), `e${id}`]))), true);
+    const pages = Object.fromEntries(
+      range(5001, 201).map((id) => [importedPageId(SITE, String(id)), { id: importedPageId(SITE, String(id)), route: `/page-${id}/` }])
+    );
+    const source = await readWordPress(
+      exportOf(items),
+      pages,
+      undefined,
+      known({ posts: { [SITE]: herePosts.map(String) } }, Object.fromEntries(herePosts.map((id) => [String(id), `e${id}`]))),
+      true
+    );
     expect(source.posts.map((p) => p.postId ?? p.title)).toEqual([...range(1, 1000).map(String), 'No ID', '3001']);
     expect(source.pages!.map((p) => p.postId)).toEqual([...range(5001, 200), 5202].map(String));
-    expect(source.skipped).toEqual(['1 more post already in the project: an import updates at most 1,000.', '1 more page already in the project: an import updates at most 200.']);
+    expect(source.skipped).toEqual([
+      '1 more post already in the project: an import updates at most 1,000.',
+      '1 more page already in the project: an import updates at most 200.'
+    ]);
     expect(JSON.stringify(source.posts.find((p) => p.postId === '3001')!.body)).toContain('"type":"entry","target":"e1001"');
   });
 
   it('promises nothing of importing again an export its posts can’t be known again by', async () => {
     const file = join(temp(), 'export.xml');
-    writeFileSync(file, `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><wp:wxr_version>1.2</wp:wxr_version>${range(1, 1001).map((id) => item(id)).join('')}</channel></rss>`);
+    writeFileSync(
+      file,
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><wp:wxr_version>1.2</wp:wxr_version>${range(1, 1001)
+        .map((id) => item(id))
+        .join('')}</channel></rss>`
+    );
     const source = await readWordPress(file, {}, undefined, known({}));
     expect(source.posts).toHaveLength(1000);
     expect(source.skipped).toEqual(['1 more post: an import brings at most 1,000 new ones.']);
@@ -92,18 +130,32 @@ describe('a Markdown folder past the limit (#3652)', () => {
 
   it('brings the files the first import left out, across every one of a Jekyll site’s posts folders', async () => {
     const name = (n: number) => `2020-01-01-p${String(n).padStart(4, '0')}.md`;
-    const files = ['_config.yml', ...range(1, 600).map((n) => `_posts/${name(n)}`), ...range(601, 405).map((n) => `news/_posts/${name(n)}`)];
+    const files = [
+      '_config.yml',
+      ...range(1, 600).map((n) => `_posts/${name(n)}`),
+      ...range(601, 405).map((n) => `news/_posts/${name(n)}`)
+    ];
     const root = folder(files);
     const first = await readMarkdownFolder(root, {});
     expect(first.posts).toHaveLength(1000);
-    expect(first.skipped).toEqual(['5 more posts: an import brings at most 1,000 new ones. Import the same folder again afterwards to bring the rest.']);
+    expect(first.skipped).toEqual([
+      '5 more posts: an import brings at most 1,000 new ones. Import the same folder again afterwards to bring the rest.'
+    ]);
     const imported = first.posts.map((p) => p.from);
     const again = await readMarkdownFolder(root, {}, undefined, undefined, known({ files: { [importedFolderId(root)]: imported } }));
-    expect(again.posts.map((p) => p.from).filter((f) => !imported.includes(f))).toEqual(range(1001, 5).map((n) => `news/_posts/${name(n)}`));
+    expect(again.posts.map((p) => p.from).filter((f) => !imported.includes(f))).toEqual(
+      range(1001, 5).map((n) => `news/_posts/${name(n)}`)
+    );
     expect(again.posts).toHaveLength(1005);
     expect(again.skipped).toEqual([]);
     // Another folder's files are not these.
-    const other = await readMarkdownFolder(root, {}, undefined, undefined, known({ files: { [importedFolderId(`${root}-other`)]: imported } }));
+    const other = await readMarkdownFolder(
+      root,
+      {},
+      undefined,
+      undefined,
+      known({ files: { [importedFolderId(`${root}-other`)]: imported } })
+    );
     expect(other.posts).toHaveLength(1000);
   });
 });

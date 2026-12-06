@@ -18,7 +18,8 @@ export interface ToolsCheckRequest {
   caches: string[];
 }
 
-export type ToolsCheckReply = ({ id: number; ok: true; packages: LockedPackage[] } & ToolsAvailability) | { id: number; ok: false; error: string };
+export type ToolsCheckReply =
+  ({ id: number; ok: true; packages: LockedPackage[] } & ToolsAvailability) | { id: number; ok: false; error: string };
 
 export type ToolsCheckResult = ToolsAvailability & { packages: LockedPackage[] };
 
@@ -123,7 +124,9 @@ export function createToolsChecker(spawn: () => ToolsWorkerHandle, opts: { timeo
   return {
     check(req, signal) {
       // A check whose process stopped under it is asked once more of a new one, so a crash is no answer about the tools.
-      const run = queue.then(() => ask(req, signal).catch((e) => (e instanceof NoAnswer && !stopped && !signal?.aborted ? ask(req, signal) : Promise.reject(e))));
+      const run = queue.then(() =>
+        ask(req, signal).catch((e) => (e instanceof NoAnswer && !stopped && !signal?.aborted ? ask(req, signal) : Promise.reject(e)))
+      );
       queue = run.catch(() => undefined);
       if (!signal) return run;
       // Called off while it waits its turn: given up at once, and passed over when its turn comes (ask, above).

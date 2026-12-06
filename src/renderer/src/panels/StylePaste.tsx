@@ -1,6 +1,18 @@
 import './StylePaste.css';
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronRight, CircleCheck, ClipboardPaste, Eraser, Info, LayoutGrid, Paintbrush, Palette, SquareMousePointer, X } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronRight,
+  CircleCheck,
+  ClipboardPaste,
+  Eraser,
+  Info,
+  LayoutGrid,
+  Paintbrush,
+  Palette,
+  SquareMousePointer,
+  X
+} from 'lucide-react';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ElementRef, StyleValue, TokenDef } from '@shared/types';
 import { STYLE_PROP_MAP, cssRivals } from '@shared/styles';
@@ -10,7 +22,21 @@ import { Tooltip } from '../components/Tooltip';
 import { ColorChip } from '../components/ColorPick';
 import { BlockedNote, useProjectBlock } from '../components/BlockedNote';
 import { commitOps, dismissToast, getState, setState, toast, undoAction, useStore, type State } from '../store';
-import { SCOPE_LABELS, STATE_LABELS, captureStyle, changeLabel, changeSize, pasteRowKey, planStylePaste, PLACEMENT_PROPS, styleSelection, type PastePlan, type PasteRow, type PasteScope, type RepeatReach } from '../lib/style-copy';
+import {
+  SCOPE_LABELS,
+  STATE_LABELS,
+  captureStyle,
+  changeLabel,
+  changeSize,
+  pasteRowKey,
+  planStylePaste,
+  PLACEMENT_PROPS,
+  styleSelection,
+  type PastePlan,
+  type PasteRow,
+  type PasteScope,
+  type RepeatReach
+} from '../lib/style-copy';
 import { chosenReach } from '../lib/item-reach';
 import { CONTAINER_SCOPES, isContainerScope, styleScopeKey, type StyleState } from '@shared/types';
 import { allSizesReach } from '../lib/style-source';
@@ -34,9 +60,16 @@ export function copyStyle(ref: ElementRef) {
   toast(`Copied the style of ${what}. Select another section, part or element and choose Paste style.`, 'info');
 }
 
-const listJoin = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const listJoin = (items: string[]) =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
-function itemsFor(ref: ElementRef, snap: ProjectSnapshot | null, stored: State['styleCopy'], editingDesign: boolean, copyOnly = false): MenuItem[] {
+function itemsFor(
+  ref: ElementRef,
+  snap: ProjectSnapshot | null,
+  stored: State['styleCopy'],
+  editingDesign: boolean,
+  copyOnly = false
+): MenuItem[] {
   // Edit everywhere styles a component's design, for every placement: a paste there would be a different edit.
   // Content mode (#2403) protects the design, styles included: nothing to copy or paste there.
   if (!snap || editingDesign || contentMode(snap) || !styleSelection(snap.state, ref)) return [];
@@ -45,7 +78,13 @@ function itemsFor(ref: ElementRef, snap: ProjectSnapshot | null, stored: State['
 }
 
 /** Paste style onto `refs`, reviewed together and applied as one edit; `label` names several ("3 sections"). */
-function pasteItem(refs: ElementRef[], snap: ProjectSnapshot, stored: State['styleCopy'], label?: string, guard: (open: () => void) => () => void = (open) => open): MenuItem {
+function pasteItem(
+  refs: ElementRef[],
+  snap: ProjectSnapshot,
+  stored: State['styleCopy'],
+  label?: string,
+  guard: (open: () => void) => () => void = (open) => open
+): MenuItem {
   const copy = stored?.opening === snap.workspaceKey ? stored : null;
   return {
     label: 'Paste style…',
@@ -80,7 +119,14 @@ export function useStyleCopyItems(ref: ElementRef, copyOnly = false): MenuItem[]
  * design is edited everywhere, or when none of them takes styles; disabled, saying why, when only some do. `guard`
  * wraps opening the review (the menu's check that the same layers are still selected).
  */
-function groupItems(refs: ElementRef[] | null, label: string, snap: ProjectSnapshot | null, stored: State['styleCopy'], editingDesign: boolean, guard?: (open: () => void) => () => void): MenuItem[] {
+function groupItems(
+  refs: ElementRef[] | null,
+  label: string,
+  snap: ProjectSnapshot | null,
+  stored: State['styleCopy'],
+  editingDesign: boolean,
+  guard?: (open: () => void) => () => void
+): MenuItem[] {
   if (!refs || refs.length < 2 || !snap || editingDesign || contentMode(snap)) return [];
   const taking = refs.filter((r) => styleSelection(snap.state, r)).length;
   if (!taking) return [];
@@ -118,9 +164,11 @@ function byTarget(rows: PasteRow[]): Array<[string, PasteRow[]]> {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Apply to's choice for every card, as the inspector words it: "All 3 cards", or "The card" in a list of one. */
-const allOf = (r: RepeatReach) => (r.count === undefined || r.count === 0 ? `Every ${r.partName}` : r.count === 1 ? `The ${r.partName}` : `All ${r.count} ${r.partName}s`);
+const allOf = (r: RepeatReach) =>
+  r.count === undefined || r.count === 0 ? `Every ${r.partName}` : r.count === 1 ? `The ${r.partName}` : `All ${r.count} ${r.partName}s`;
 /** The style every card shares, said as the thing that changes: "The style all 3 cards share". */
-const sharedStyle = (r: RepeatReach) => (r.count !== undefined && r.count > 1 ? `The style all ${r.count} ${r.partName}s share` : `The style every ${r.itemLabel} shares`);
+const sharedStyle = (r: RepeatReach) =>
+  r.count !== undefined && r.count > 1 ? `The style all ${r.count} ${r.partName}s share` : `The style every ${r.itemLabel} shares`;
 
 /**
  * Which cards a paste onto a repeated part changes, in the words of the inspector's Apply to, said with where it goes
@@ -150,7 +198,11 @@ function ReachNote({ reach, keeping, id }: { reach: RepeatReach; keeping: string
       ? reach.count === 1
         ? `To change the shared style for this ${part} and ${item}s added later, cancel and choose The ${part} in the Inspector.`
         : `To paste onto every ${part}, cancel and choose ${allOf(reach)} in the Inspector.`
-      : reach.oneByOne && !empty && (reach.picked ? `To paste onto this ${part} alone, cancel and choose This ${part} in the Inspector.` : `To paste onto one ${part}, cancel, pick it on the page and choose This ${part} in the Inspector.`);
+      : reach.oneByOne &&
+        !empty &&
+        (reach.picked
+          ? `To paste onto this ${part} alone, cancel and choose This ${part} in the Inspector.`
+          : `To paste onto one ${part}, cancel, pick it on the page and choose This ${part} in the Inspector.`);
   return (
     <div className="scope-note instance paste-reach-note" id={id}>
       {reach.kind === 'item' ? <SquareMousePointer aria-hidden="true" /> : <LayoutGrid aria-hidden="true" />}
@@ -193,7 +245,11 @@ export function HeldStyle() {
         </span>
       </Tooltip>
       <Tooltip side="top" label="Forget the copied style">
-        <button className="held-style-clear" aria-label={`Forget the style copied from ${held.label}`} onClick={() => setState({ styleCopy: null })}>
+        <button
+          className="held-style-clear"
+          aria-label={`Forget the style copied from ${held.label}`}
+          onClick={() => setState({ styleCopy: null })}
+        >
           <X aria-hidden="true" />
         </button>
       </Tooltip>
@@ -239,7 +295,11 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
     if (!state || !copy) return null;
     return targets.map((target, i) => {
       const full = planStylePaste(state, copy, target, scope, chosenReach);
-      const left = new Set(full.rows.filter((r) => r.status === 'change' && !(chosen[`${i}|${pasteRowKey(r)}`] ?? !PLACEMENT_PROPS.includes(r.property))).map(pasteRowKey));
+      const left = new Set(
+        full.rows
+          .filter((r) => r.status === 'change' && !(chosen[`${i}|${pasteRowKey(r)}`] ?? !PLACEMENT_PROPS.includes(r.property)))
+          .map(pasteRowKey)
+      );
       return left.size ? planStylePaste(state, copy, target, scope, chosenReach, left) : full;
     });
   }, [state, copy, targets, scope, chosen, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -262,7 +322,11 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
     const at = tree ? findParent(tree, ref.nodeId) : null;
     return at ? [at.parentId, at.slot ?? null] : null;
   };
-  const reachNow = allThere ? JSON.stringify(destinations.map((d, i) => [d!.repeat?.kind, d!.targets[0]?.itemId, d!.repeat?.oneByOne, ...(several ? [listOf(targets[i])] : [])])) : null;
+  const reachNow = allThere
+    ? JSON.stringify(
+        destinations.map((d, i) => [d!.repeat?.kind, d!.targets[0]?.itemId, d!.repeat?.oneByOne, ...(several ? [listOf(targets[i])] : [])])
+      )
+    : null;
   if (bound.current === null && reachNow !== null) bound.current = reachNow;
   if (bound.current !== null && !ended.current) ended.current = reachNow === null ? 'lost' : reachNow !== bound.current ? 'moved' : null;
   const moved = ended.current !== null;
@@ -282,7 +346,8 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const overLimit = isRemoteOpening(opening) && operations.length > LIVE_BATCH_MAX_OPERATIONS;
   const canPaste = !!plans && operations.length > 0 && !designProtected && !overLimit && !moved && !busy && !readOnly && !aiBusy;
   const close = () => !busy && setState({ modal: null });
-  const show = (r: PasteRow, v: StyleValue) => (Object.hasOwn(STYLE_PROP_MAP, r.property) ? describeStyleValue(STYLE_PROP_MAP[r.property], v, tokens) : String(v));
+  const show = (r: PasteRow, v: StyleValue) =>
+    Object.hasOwn(STYLE_PROP_MAP, r.property) ? describeStyleValue(STYLE_PROP_MAP[r.property], v, tokens) : String(v);
   const paste = async () => {
     // A click handled after another opening took over would otherwise send this review's edits to that project.
     if (!plans || !copy || !destination || moved || !canPaste || getState().snapshot?.workspaceKey !== opening) return;
@@ -302,7 +367,11 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
     if (several) {
       // Named as the review named them, so two of the same name are told apart.
       const changed = parts.flatMap((p) => (p.plan.operations.length ? [p.name] : []));
-      return toast(`Pasted the style of ${copy.label} onto ${changed.length > 3 ? `${changed.length} of the ${label ?? `${targets.length} selected`}` : listJoin(changed)}.`, 'info', undoAction(done));
+      return toast(
+        `Pasted the style of ${copy.label} onto ${changed.length > 3 ? `${changed.length} of the ${label ?? `${targets.length} selected`}` : listJoin(changed)}.`,
+        'info',
+        undoAction(done)
+      );
     }
     const r = destination.repeat;
     const many = r?.count !== undefined && r.count > 1;
@@ -312,7 +381,12 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
         : r
           ? `into the style ${many ? `all ${r.count} ${r.partName}s` : `every ${r.itemLabel}`} in ${r.parent} ${many ? 'share' : 'shares'}.${many ? '' : ` ${r.itemLabel.charAt(0).toUpperCase()}${r.itemLabel.slice(1)}s added later take it too.`}`
           : `onto ${destination.label}.`;
-    const kept = !r || !keeping.length ? '' : keeping.length === 1 ? ` ${keeping[0]} kept values of its own.` : ` ${plural(keeping.length, r.itemLabel)} kept values of their own.`;
+    const kept =
+      !r || !keeping.length
+        ? ''
+        : keeping.length === 1
+          ? ` ${keeping[0]} kept values of its own.`
+          : ` ${plural(keeping.length, r.itemLabel)} kept values of their own.`;
     toast(`Pasted the style of ${copy.label} ${onto}${kept}`, 'info', undoAction(done));
   };
   // What one layer's review reads: its own destination's parts and styles, and its own rows.
@@ -326,15 +400,19 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
     const allSizesAfter = (r: PasteRow, state?: StyleState) => {
       const pasted = r.changes.find((c) => c.scope === 'base' && c.state === state);
       if (pasted) return pasted.to;
-      const at = destination?.targets.find((t) => t.part === r.part) ?? (destination?.targets.length === 1 ? destination.targets[0] : undefined);
+      const at =
+        destination?.targets.find((t) => t.part === r.part) ?? (destination?.targets.length === 1 ? destination.targets[0] : undefined);
       return at?.styles?.[styleScopeKey('base', state)]?.[r.property];
     };
     // "Uses All sizes" only where the stylesheet carries that value to the size (a multi-column value on a placement
     // skips phones) and no other control writing the same CSS keeps its own value there (Column sizes over Columns).
-    const targetOf = (r: PasteRow) => destination?.targets.find((t) => t.part === r.part) ?? (destination?.targets.length === 1 ? destination.targets[0] : undefined);
+    const targetOf = (r: PasteRow) =>
+      destination?.targets.find((t) => t.part === r.part) ?? (destination?.targets.length === 1 ? destination.targets[0] : undefined);
     // A value at a size as the paste leaves it: what the review writes or clears, else what is there now.
     const valueAfter = (r: PasteRow, property: string, size: PasteRow['changes'][number]['scope'], state?: StyleState) => {
-      const planned = rows.find((x) => x.part === r.part && x.property === property && x.status === 'change' && !x.left)?.changes.find((c) => c.scope === size && c.state === state);
+      const planned = rows
+        .find((x) => x.part === r.part && x.property === property && x.status === 'change' && !x.left)
+        ?.changes.find((c) => c.scope === size && c.state === state);
       return planned ? planned.to : targetOf(r)?.styles?.[styleScopeKey(size, state)]?.[property];
     };
     // What a size with nothing of its own shows now: the All sizes value, where the stylesheet carries it there (as
@@ -345,7 +423,10 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
       const now = (sz: PasteRow['changes'][number]['scope'], property = r.property) => at?.styles?.[styleScopeKey(sz, state)]?.[property];
       const all = now('base');
       if (all === undefined || CONTAINER_SCOPES.some((c) => now(c) !== undefined)) return undefined;
-      return cssRivals(r.property).some((rv) => now(size, rv) !== undefined) || !allSizesReach(r.property, all, size, at?.partId !== undefined) ? undefined : all;
+      return cssRivals(r.property).some((rv) => now(size, rv) !== undefined) ||
+        !allSizesReach(r.property, all, size, at?.partId !== undefined)
+        ? undefined
+        : all;
     };
     const fallsToAll = (r: PasteRow, size: PasteRow['changes'][number]['scope'], state?: StyleState) => {
       // A container width's value cleared falls to whatever the screen sizes give, not to All sizes alone; and where a
@@ -364,7 +445,12 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const named = (r: PasteRow) => styleLabel(r.property, r.label);
   // Each layer reviewed, under its name: one with the same name as another says which of the selected it is.
   const names = plans?.map((p) => p.destination?.label ?? '') ?? [];
-  const parts = (plans ?? []).map((plan, i) => ({ i, plan, view: viewOf(plan), name: names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${i + 1} of ${names.length})` : names[i] }));
+  const parts = (plans ?? []).map((plan, i) => ({
+    i,
+    plan,
+    view: viewOf(plan),
+    name: names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${i + 1} of ${names.length})` : names[i]
+  }));
   // Onto several layers, a part's heading sits under the layer's own.
   const PartHeading = several ? 'h5' : 'h4';
   const sameText = parts
@@ -381,86 +467,91 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const changeRow = (i: number, view: ReturnType<typeof viewOf>, r: PasteRow) => {
     const { usesNow, fallsToAll } = view;
     return (
-    <li key={`${r.part}:${r.property}`} className={`paste-row${r.left ? ' paste-left' : ''}`}>
-      <label className="paste-prop paste-pick">
-        <input type="checkbox" checked={!r.left} disabled={busy} onChange={() => toggle(i, r)} />
-        <span>{named(r)}</span>
-        {r.left && <span className="paste-part">left out</span>}
-      </label>
-      <span className="paste-changes">
-        {r.changes.map((c) => (
-          <span key={styleScopeKey(c.scope, c.state)} className="paste-change">
-            <span className="paste-size">
-              {changeSize(c)}
-              {c.state && <span className="paste-state"> ({STATE_LABELS[c.state]})</span>}
-            </span>
-            <span className="paste-values">
-              {/* Before and after: what this size has of its own now, or that it has nothing of its own. */}
-              {c.from !== undefined ? (
-                <del className="paste-from">
-                  <PasteValue row={r} value={c.from} tokens={tokens} text={show(r, c.from)} />
-                </del>
-              ) : c.shared !== undefined ? (
-                // One card with nothing of its own here: the shared value it shows now, not struck, as it stays shared.
-                <span className="paste-shared">
-                  <PasteValue row={r} value={c.shared} tokens={tokens} text={show(r, c.shared)} />
-                  <span className="paste-source">
-                    <span className="sr-only">, </span>shared
-                  </span>
-                </span>
-              ) : usesNow(r, c.scope, c.state) !== undefined ? (
-                // A size with nothing of its own: the All sizes value it shows now, quiet and not struck.
-                <span className="paste-shared">
-                  <PasteValue row={r} value={usesNow(r, c.scope, c.state)!} tokens={tokens} text={show(r, usesNow(r, c.scope, c.state)!)} />
-                  <span className="paste-source">
-                    <span className="sr-only">, from </span>All sizes
-                  </span>
-                </span>
-              ) : (
-                <span className="paste-unset">not set</span>
-              )}
-              {/* The arrow goes with the new value, so a row that has to wrap breaks before it. */}
-              <span className="paste-after">
-                <ArrowRight className="paste-arrow" aria-hidden="true" />
-                <span className="sr-only"> becomes </span>
-                {c.to !== undefined ? (
-                  <ins className="paste-to">
-                    <PasteValue row={r} value={c.to} tokens={tokens} text={show(r, c.to)} />
-                  </ins>
-                ) : (
-                  // A removal is drawn as one, not as a new value: a quiet ringed token, then what the size uses instead.
-                  <>
-                    <span className="paste-cleared">
-                      <Eraser aria-hidden="true" />
-                      cleared
-                    </span>
-                    {c.shared !== undefined ? (
-                      // One card's own value cleared: the shared value it shows instead.
-                      <span className="paste-fallback">
-                        uses shared <PasteValue row={r} value={c.shared} tokens={tokens} text={show(r, c.shared)} />
-                      </span>
-                    ) : (
-                      c.scope !== 'base' && fallsToAll(r, c.scope, c.state) && <span className="paste-fallback">uses All sizes</span>
-                    )}
-                  </>
-                )}
+      <li key={`${r.part}:${r.property}`} className={`paste-row${r.left ? ' paste-left' : ''}`}>
+        <label className="paste-prop paste-pick">
+          <input type="checkbox" checked={!r.left} disabled={busy} onChange={() => toggle(i, r)} />
+          <span>{named(r)}</span>
+          {r.left && <span className="paste-part">left out</span>}
+        </label>
+        <span className="paste-changes">
+          {r.changes.map((c) => (
+            <span key={styleScopeKey(c.scope, c.state)} className="paste-change">
+              <span className="paste-size">
+                {changeSize(c)}
+                {c.state && <span className="paste-state"> ({STATE_LABELS[c.state]})</span>}
               </span>
-            </span>
-          </span>
-        ))}
-      </span>
-      {/* Onto every card: the cards that keep a value of their own for this style don't take it. */}
-      {r.kept && (
-        <span className="paste-kept">
-          {r.kept.map((k) => (
-            <span key={`${k.id}:${styleScopeKey(k.scope, k.state)}`} className="paste-kept-card">
-              {k.name} keeps <PasteValue row={r} value={k.value} tokens={tokens} text={show(r, k.value)} />
-              {(k.scope !== 'base' || k.state) && <span className="paste-kept-size">for {changeLabel(k)}</span>}
+              <span className="paste-values">
+                {/* Before and after: what this size has of its own now, or that it has nothing of its own. */}
+                {c.from !== undefined ? (
+                  <del className="paste-from">
+                    <PasteValue row={r} value={c.from} tokens={tokens} text={show(r, c.from)} />
+                  </del>
+                ) : c.shared !== undefined ? (
+                  // One card with nothing of its own here: the shared value it shows now, not struck, as it stays shared.
+                  <span className="paste-shared">
+                    <PasteValue row={r} value={c.shared} tokens={tokens} text={show(r, c.shared)} />
+                    <span className="paste-source">
+                      <span className="sr-only">, </span>shared
+                    </span>
+                  </span>
+                ) : usesNow(r, c.scope, c.state) !== undefined ? (
+                  // A size with nothing of its own: the All sizes value it shows now, quiet and not struck.
+                  <span className="paste-shared">
+                    <PasteValue
+                      row={r}
+                      value={usesNow(r, c.scope, c.state)!}
+                      tokens={tokens}
+                      text={show(r, usesNow(r, c.scope, c.state)!)}
+                    />
+                    <span className="paste-source">
+                      <span className="sr-only">, from </span>All sizes
+                    </span>
+                  </span>
+                ) : (
+                  <span className="paste-unset">not set</span>
+                )}
+                {/* The arrow goes with the new value, so a row that has to wrap breaks before it. */}
+                <span className="paste-after">
+                  <ArrowRight className="paste-arrow" aria-hidden="true" />
+                  <span className="sr-only"> becomes </span>
+                  {c.to !== undefined ? (
+                    <ins className="paste-to">
+                      <PasteValue row={r} value={c.to} tokens={tokens} text={show(r, c.to)} />
+                    </ins>
+                  ) : (
+                    // A removal is drawn as one, not as a new value: a quiet ringed token, then what the size uses instead.
+                    <>
+                      <span className="paste-cleared">
+                        <Eraser aria-hidden="true" />
+                        cleared
+                      </span>
+                      {c.shared !== undefined ? (
+                        // One card's own value cleared: the shared value it shows instead.
+                        <span className="paste-fallback">
+                          uses shared <PasteValue row={r} value={c.shared} tokens={tokens} text={show(r, c.shared)} />
+                        </span>
+                      ) : (
+                        c.scope !== 'base' && fallsToAll(r, c.scope, c.state) && <span className="paste-fallback">uses All sizes</span>
+                      )}
+                    </>
+                  )}
+                </span>
+              </span>
             </span>
           ))}
         </span>
-      )}
-    </li>
+        {/* Onto every card: the cards that keep a value of their own for this style don't take it. */}
+        {r.kept && (
+          <span className="paste-kept">
+            {r.kept.map((k) => (
+              <span key={`${k.id}:${styleScopeKey(k.scope, k.state)}`} className="paste-kept-card">
+                {k.name} keeps <PasteValue row={r} value={k.value} tokens={tokens} text={show(r, k.value)} />
+                {(k.scope !== 'base' || k.state) && <span className="paste-kept-size">for {changeLabel(k)}</span>}
+              </span>
+            ))}
+          </span>
+        )}
+      </li>
     );
   };
   const cleared = changing.reduce((n, r) => n + r.changes.filter((c) => c.to === undefined).length, 0);
@@ -485,22 +576,34 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const groupName = `The ${label ?? `${targets.length} selected`}`;
   const subject = several ? groupName : reach?.kind === 'every' ? sharedStyle(reach) : destination?.label;
   const verb = (one: string, many: string) => (several ? many : one);
-  const empty = scope === 'every'
-    ? same.length
-      ? skipped.length
-        ? `${subject} already ${verb('has', 'have')} the styles that apply here.`
-        : `${subject} already ${reach?.kind === 'every' ? 'matches the copy' : verb('has this style', 'have this style')}.`
-      : 'None of the copied style applies here.'
-    : same.length
-      ? `${subject} already ${verb('matches', 'match')} for ${SCOPE_LABELS[scope]}.`
-      : `The copy has no changes for ${SCOPE_LABELS[scope]} that apply here.`;
+  const empty =
+    scope === 'every'
+      ? same.length
+        ? skipped.length
+          ? `${subject} already ${verb('has', 'have')} the styles that apply here.`
+          : `${subject} already ${reach?.kind === 'every' ? 'matches the copy' : verb('has this style', 'have this style')}.`
+        : 'None of the copied style applies here.'
+      : same.length
+        ? `${subject} already ${verb('matches', 'match')} for ${SCOPE_LABELS[scope]}.`
+        : `The copy has no changes for ${SCOPE_LABELS[scope]} that apply here.`;
   // Why Paste style can't be pressed, said once: read-only or the AI at work on a row of its own above the buttons,
   // anything else beside them.
   // Held only while there is something to paste: with nothing to change, that is what the footer says instead.
   const projectHold = useProjectBlock('paste');
   const hold = changing.length ? projectHold : null;
   const heldId = useId();
-  const blocked = hold ?? (designProtected ? { icon: <Info aria-hidden="true" />, text: 'Styles are protected in Content mode.' } : overLimit ? { icon: <Info aria-hidden="true" />, text: `Too many changes for one edit in a live session. Leave some out${several ? ' or select fewer layers' : ''}.` } : destination && !changing.length ? { icon: <Info aria-hidden="true" />, text: listed.length ? 'Choose at least one style to paste.' : empty } : null);
+  const blocked =
+    hold ??
+    (designProtected
+      ? { icon: <Info aria-hidden="true" />, text: 'Styles are protected in Content mode.' }
+      : overLimit
+        ? {
+            icon: <Info aria-hidden="true" />,
+            text: `Too many changes for one edit in a live session. Leave some out${several ? ' or select fewer layers' : ''}.`
+          }
+        : destination && !changing.length
+          ? { icon: <Info aria-hidden="true" />, text: listed.length ? 'Choose at least one style to paste.' : empty }
+          : null);
   const showSkipped = skippedOpen ?? !listed.length;
   // The copy is gone, or the selection takes no style now: there is nothing to review, only the reason and a way out.
   const gone = !copy
@@ -572,7 +675,12 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className="btn btn-primary paste-go" disabled={!canPaste} aria-describedby={hold ? heldId : undefined} onClick={() => void paste()}>
+            <button
+              className="btn btn-primary paste-go"
+              disabled={!canPaste}
+              aria-describedby={hold ? heldId : undefined}
+              onClick={() => void paste()}
+            >
               {busy ? 'Pasting…' : changing.length ? `Paste ${plural(changing.length, 'style')}` : 'Paste style'}
             </button>
           </>
@@ -596,10 +704,18 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
                 <strong>{copy.label}</strong>
                 <ArrowRight className="paste-route-arrow" aria-hidden="true" />
                 <span className="sr-only"> onto </span>
-                <strong>{several ? (label ?? `${targets.length} selected`) : destination.label}</strong> <span className="faint">{destination.where}</span>
+                <strong>{several ? (label ?? `${targets.length} selected`) : destination.label}</strong>{' '}
+                <span className="faint">{destination.where}</span>
               </p>
               {!several && destination.repeat && <ReachNote reach={destination.repeat} keeping={keeping} id={reachId} />}
-              <ChoiceField label="Sizes" hint={scopeHint} value={scope} full options={SCOPE_CHOICES.map((c) => ({ value: c.value, label: c.label, disabled: busy }))} onChange={(v) => !busy && setScope(v)} />
+              <ChoiceField
+                label="Sizes"
+                hint={scopeHint}
+                value={scope}
+                full
+                options={SCOPE_CHOICES.map((c) => ({ value: c.value, label: c.label, disabled: busy }))}
+                onChange={(v) => !busy && setScope(v)}
+              />
             </div>
             <section className="paste-section" aria-label="Changes">
               <h3 className="paste-heading">
@@ -652,7 +768,14 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
             {skipped.length > 0 && (
               <section className="paste-section paste-skipped" aria-label="Not pasted">
                 <h3 className="paste-heading">
-                  <button ref={disclosureRef} type="button" className="paste-disclosure" aria-expanded={showSkipped} aria-controls={skippedId} onClick={() => setSkippedOpen(!showSkipped)}>
+                  <button
+                    ref={disclosureRef}
+                    type="button"
+                    className="paste-disclosure"
+                    aria-expanded={showSkipped}
+                    aria-controls={skippedId}
+                    onClick={() => setSkippedOpen(!showSkipped)}
+                  >
                     <ChevronRight className="chev" aria-hidden="true" />
                     {`Not pasted: ${plural(skipped.length, 'style')}`}
                   </button>

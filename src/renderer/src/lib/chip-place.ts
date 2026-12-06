@@ -17,7 +17,7 @@ export function chipLeft(
   selectionLeft: number,
   chipWidth: number,
   frameWidth: number,
-  view?: { left: number; right: number } | null,
+  view?: { left: number; right: number } | null
 ): number {
   const max = Math.max(0, frameWidth - chipWidth);
   // A frame wider than the canvas scrolls sideways (#2741): the chip stays within the part of the frame in view, so its

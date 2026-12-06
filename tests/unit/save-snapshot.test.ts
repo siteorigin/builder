@@ -44,7 +44,12 @@ function watch(dir: string, s: ProjectSession, before: () => unknown) {
     if (/^(siteorigin|\.siteorigin)(\/|$)/.test(file)) return;
     await new Promise((r) => setTimeout(r, 20));
     const h = s.historyInfo();
-    seen.push({ file, changed: s.state !== before(), revision: s.revision, applied: h.entries.filter((e) => e.applied).map((e) => e.label) });
+    seen.push({
+      file,
+      changed: s.state !== before(),
+      revision: s.revision,
+      applied: h.entries.filter((e) => e.applied).map((e) => e.label)
+    });
   });
   return seen;
 }
@@ -54,7 +59,10 @@ describe('a snapshot taken while a save lands', () => {
     const { dir, s } = await make();
     const about = s.state.site.pageOrder[1];
     const revision = s.revision;
-    const applied = s.historyInfo().entries.filter((e) => e.applied).map((e) => e.label);
+    const applied = s
+      .historyInfo()
+      .entries.filter((e) => e.applied)
+      .map((e) => e.label);
     const state = s.state;
     const seen = watch(dir, s, () => state);
 
@@ -64,14 +72,20 @@ describe('a snapshot taken while a save lands', () => {
     // The generated site was written after the documents: the window this is about.
     expect(landing.length).toBeGreaterThan(0);
     for (const x of landing) {
-      expect({ file: x.file, revision: x.revision, applied: x.applied }).toEqual({ file: x.file, revision: revision + 1, applied: [...applied, 'Duplicate page'] });
+      expect({ file: x.file, revision: x.revision, applied: x.applied }).toEqual({
+        file: x.file,
+        revision: revision + 1,
+        applied: [...applied, 'Duplicate page']
+      });
     }
   });
 
   it('shows an Undo with its step already taken back', async () => {
     const { dir, s } = await make();
     const about = s.state.site.pageOrder[1];
-    expect((await s.apply({ operations: [{ type: 'page.duplicate', pageId: about, title: 'Our team' }] }, { label: 'Duplicate page' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.duplicate', pageId: about, title: 'Our team' }] }, { label: 'Duplicate page' })).ok
+    ).toBe(true);
     const revision = s.revision;
     const state = s.state;
     const seen = watch(dir, s, () => state);
@@ -79,6 +93,11 @@ describe('a snapshot taken while a save lands', () => {
     expect((await s.undo()).ok).toBe(true);
     const landing = seen.filter((x) => x.changed);
     expect(landing.length).toBeGreaterThan(0);
-    for (const x of landing) expect({ file: x.file, revision: x.revision, stillApplied: x.applied.includes('Duplicate page') }).toEqual({ file: x.file, revision: revision + 1, stillApplied: false });
+    for (const x of landing)
+      expect({ file: x.file, revision: x.revision, stillApplied: x.applied.includes('Duplicate page') }).toEqual({
+        file: x.file,
+        revision: revision + 1,
+        stillApplied: false
+      });
   });
 });

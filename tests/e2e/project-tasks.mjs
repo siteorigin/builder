@@ -35,7 +35,9 @@ await dismissPopover();
 
 step('Cmd/Ctrl+K and Publish open Project tasks in the status bar’s Notes & tasks popover without switching the right panel');
 await showRightPanel(win, 'inspect');
-await eventually(async () => assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector is active'));
+await eventually(async () =>
+  assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute('aria-pressed'), 'true', 'Inspector is active')
+);
 
 // Cmd/Ctrl+K -> Add a project task… focuses the new-task composer and keeps Inspector active.
 await win.keyboard.press(`${MOD}+k`);
@@ -64,7 +66,14 @@ assert.equal(await win.locator('.rail-right [data-rail="inspect"]').getAttribute
 assert.equal(await popover.locator('.task-title').first().inputValue(), 'Double-check the launch checklist');
 
 // Completing a task and pressing Undo / Redo from its checkbox works with the popover open.
-const focusStayed = () => eventually(async () => assert.equal(await popover.evaluate((el) => el.contains(document.activeElement)), true, 'the popover still holds the keyboard after a task changes groups'));
+const focusStayed = () =>
+  eventually(async () =>
+    assert.equal(
+      await popover.evaluate((el) => el.contains(document.activeElement)),
+      true,
+      'the popover still holds the keyboard after a task changes groups'
+    )
+  );
 const taskCheck = popover.locator('.task-check').first();
 await taskCheck.focus();
 await win.keyboard.press('Space');
@@ -85,7 +94,10 @@ await dismissPopover();
 const snap = await win.evaluate(() => window.builder.project.snapshot());
 const homePageId = snap.state.site.homePageId;
 for (let i = 1; i <= 10; i++) {
-  await win.evaluate(([key, pid, n]) => window.builder.notes.add(key, { text: `Pinned feedback note ${n}`, pageId: pid, target: null }), [snap.workspaceKey, homePageId, i]);
+  await win.evaluate(
+    ([key, pid, n]) => window.builder.notes.add(key, { text: `Pinned feedback note ${n}`, pageId: pid, target: null }),
+    [snap.workspaceKey, homePageId, i]
+  );
 }
 await eventually(async () => assert.equal(await notesBtn.getAttribute('aria-label'), 'Notes & tasks: 10 notes · 1 task open'));
 

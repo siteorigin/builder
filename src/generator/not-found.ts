@@ -11,8 +11,25 @@
  */
 import type { ProjectState } from '@shared/types';
 import { routeDir } from '@shared/routes';
-import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
-import { languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, type TextDirection } from '@shared/languages';
+import {
+  NOT_FOUND_ENGLISH,
+  NOT_FOUND_PIECES,
+  NOT_FOUND_ROUTE,
+  notFoundEnglish,
+  notFoundLinkLabel,
+  notFoundLinks,
+  notFoundSearch
+} from '@shared/not-found';
+import {
+  languageDirection,
+  languageKey,
+  pageDirection,
+  pageLanguage,
+  sameLanguage,
+  siteDirection,
+  siteLanguage,
+  type TextDirection
+} from '@shared/languages';
 import { visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { localizedSiteNames } from '@shared/site-text';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -66,14 +83,16 @@ export interface NotFoundRecovery {
 export function notFoundRecovery(state: ProjectState, language = siteLanguage(state.site)): NotFoundRecovery {
   const search = notFoundSearch(state.site) ? searchPageRoute(state, language) : null;
   const key = languageKey(language);
-  const marked = (link: NotFoundRecoveryLink, lang: string, dir: TextDirection): NotFoundRecoveryLink => (languageKey(lang) === key ? link : { ...link, lang, dir });
+  const marked = (link: NotFoundRecoveryLink, lang: string, dir: TextDirection): NotFoundRecoveryLink =>
+    languageKey(lang) === key ? link : { ...link, lang, dir };
   // The collections' indexes are worked out only for a link to one: listing them walks every archive.
   let indexes: Record<string, string> | undefined;
   const links: NotFoundRecovery['links'] = [];
   for (const { label, link } of notFoundLinks(state.site)) {
     if (link.type === 'collection') {
       indexes ??= collectionIndexRoutes(state);
-      if (Object.hasOwn(indexes, link.target)) links.push(marked({ label, route: indexes[link.target] }, siteLanguage(state.site), siteDirection(state.site)));
+      if (Object.hasOwn(indexes, link.target))
+        links.push(marked({ label, route: indexes[link.target] }, siteLanguage(state.site), siteDirection(state.site)));
       continue;
     }
     const page = Object.hasOwn(state.pages, link.target) ? state.pages[link.target] : undefined;
@@ -82,7 +101,10 @@ export function notFoundRecovery(state: ProjectState, language = siteLanguage(st
     const there = version ? state.pages[version.pageId] : undefined;
     const title = there && label === notFoundLinkLabel(page.title) ? notFoundLinkLabel(there.title) : '';
     if (version && title) links.push({ label: title, route: version.route });
-    else links.push(marked({ label, route: version ? version.route : page.route }, pageLanguage(state.site, page), pageDirection(state.site, page)));
+    else
+      links.push(
+        marked({ label, route: version ? version.route : page.route }, pageLanguage(state.site, page), pageDirection(state.site, page))
+      );
   }
   return { search, links };
 }
@@ -186,7 +208,9 @@ function notFoundEnglishPieces(state: ProjectState): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const code of visitorTextCodes(state)) {
     const marked = notFoundEnglish(state.site, code, sameLanguage(code, site) ? siteDirection(state.site) : languageDirection(code));
-    const keys = (Object.keys(NOT_FOUND_PIECES) as Array<keyof typeof NOT_FOUND_PIECES>).filter((part) => marked[part]).map((part) => NOT_FOUND_PIECES[part]);
+    const keys = (Object.keys(NOT_FOUND_PIECES) as Array<keyof typeof NOT_FOUND_PIECES>)
+      .filter((part) => marked[part])
+      .map((part) => NOT_FOUND_PIECES[part]);
     if (keys.length) out[code] = keys;
   }
   return out;
@@ -211,7 +235,10 @@ export function generateNotFound(state: ProjectState): string {
   // each (see generateSiteHandle), and these targets keep the page buildable for a project with a hook of its own.
   // The languages that name the site otherwise (shared/site-text.ts), by the lower-case code visitorLanguage() gives: a
   // missing address's language section, or the page whose own load said it was not found.
-  const sectionNames = localizedSiteNames(state.site, [...languagesByRoute(state).map(([, language]) => language), ...languageSections(state).map((s) => s.language)].map(visitorTextLanguage));
+  const sectionNames = localizedSiteNames(
+    state.site,
+    [...languagesByRoute(state).map(([, language]) => language), ...languageSections(state).map((s) => s.language)].map(visitorTextLanguage)
+  );
   const targets = Object.keys(notFoundSections(state))
     .map((id) => `\n\t\t<span id=${attrJs(id)}></span>`)
     .join('');

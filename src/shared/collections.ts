@@ -44,7 +44,8 @@ export function inSiteFeed(settings: { kind?: unknown; rss?: unknown } | undefin
   return typeof settings?.rss === 'boolean' ? settings.rss : feedsByDefault(collectionKind(settings));
 }
 
-const pagesOf = (settings: { pages?: unknown } | undefined) => (settings?.pages && typeof settings.pages === 'object' ? (settings.pages as { detail?: unknown; archive?: unknown }) : {});
+const pagesOf = (settings: { pages?: unknown } | undefined) =>
+  settings?.pages && typeof settings.pages === 'object' ? (settings.pages as { detail?: unknown; archive?: unknown }) : {};
 
 /** Whether each of a collection's entries has a page of its own: yes unless it says no. */
 export function hasDetailPages(settings: { pages?: unknown } | undefined): boolean {
@@ -89,7 +90,14 @@ export { isDeviceName };
 const PROTO_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function isCollectionId(id: unknown): boolean {
-  return typeof id === 'string' && id.length <= 60 && COLLECTION_ID_RE.test(id) && !isDeviceName(id) && !PROTO_NAMES.has(id) && !(id in Object.prototype);
+  return (
+    typeof id === 'string' &&
+    id.length <= 60 &&
+    COLLECTION_ID_RE.test(id) &&
+    !isDeviceName(id) &&
+    !PROTO_NAMES.has(id) &&
+    !(id in Object.prototype)
+  );
 }
 
 export function isEntryId(id: unknown): boolean {
@@ -152,7 +160,11 @@ export function entryTitleCounts(collection: Collection): Map<string, number> {
  * How a picker names an entry: its title, with its address and, when another entry in the same collection has the same
  * title, its publication date too, so recurring items can be told apart. The entry ID stays the stored target.
  */
-export function entryPickerLabel(collection: Collection, entry: EntryDoc, titles: ReadonlyMap<string, number> = entryTitleCounts(collection)): string {
+export function entryPickerLabel(
+  collection: Collection,
+  entry: EntryDoc,
+  titles: ReadonlyMap<string, number> = entryTitleCounts(collection)
+): string {
   const twin = (titles.get(entry.title) ?? 0) > 1;
   const parts = [entryRoute(collection, entry), twin && entry.publishedAt ? entry.publishedAt : undefined].filter(Boolean);
   return parts.length ? `${entry.title} (${parts.join(', ')})` : entry.title;
@@ -171,7 +183,8 @@ let titleCollator: Intl.Collator | undefined;
  * An entry's title as same-day entries are ordered by: its first 240 characters (the editor allows 200), or none for
  * one without text.
  */
-export const entryTitleKey = (entry: EntryDoc): string => (typeof entry.title === 'string' && entry.title.trim() ? entry.title.slice(0, 240) : '');
+export const entryTitleKey = (entry: EntryDoc): string =>
+  typeof entry.title === 'string' && entry.title.trim() ? entry.title.slice(0, 240) : '';
 
 /**
  * How two entries of the same publication day (or of none) order: by title, naturally and ignoring case (Study 2,
@@ -195,7 +208,12 @@ export function compareSameDayEntries(at: string, aId: string, bt: string, bId: 
  */
 function sortEntriesByDate(entries: EntryDoc[]): EntryDoc[] {
   return entries
-    .map((entry) => ({ entry, at: typeof entry.publishedAt === 'string' ? entry.publishedAt : '', title: entryTitleKey(entry), id: typeof entry.id === 'string' ? entry.id : '' }))
+    .map((entry) => ({
+      entry,
+      at: typeof entry.publishedAt === 'string' ? entry.publishedAt : '',
+      title: entryTitleKey(entry),
+      id: typeof entry.id === 'string' ? entry.id : ''
+    }))
     .sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : compareSameDayEntries(a.title, a.id, b.title, b.id)))
     .map((k) => k.entry);
 }
@@ -225,7 +243,9 @@ export function orderedEntries(collection: Collection): EntryDoc[] {
   // A damaged non-object entry (written by hand) is compared as it always was.
   const byDate = all.every((e) => e && typeof e === 'object')
     ? sortEntriesByDate(all)
-    : all.sort((a, b) => (a.publishedAt !== b.publishedAt ? (a.publishedAt < b.publishedAt ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    : all.sort((a, b) =>
+        a.publishedAt !== b.publishedAt ? (a.publishedAt < b.publishedAt ? 1 : -1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+      );
   return applyEntryOrder(collection, byDate);
 }
 
@@ -300,7 +320,8 @@ export function collectionRoutes(state: ProjectState): RouteOwner[] {
   for (const c of Object.values(state.collections ?? {})) {
     const route = pagesPrefix(c);
     if (route === undefined) continue;
-    if (hasArchivePages(c.settings)) out.push({ kind: 'collection', route, collectionId: c.settings.id, label: `the ${c.settings.name} collection` });
+    if (hasArchivePages(c.settings))
+      out.push({ kind: 'collection', route, collectionId: c.settings.id, label: `the ${c.settings.name} collection` });
     for (const e of Object.values(c.entries)) {
       if (typeof e?.slug !== 'string') continue;
       out.push({ kind: 'entry', route: `${route}${e.slug}/`, collectionId: c.settings.id, entryId: e.id, label: `the entry “${e.title}”` });
@@ -318,7 +339,10 @@ export function keptPublishedAddresses(state: ProjectState): SiteRedirect[] {
   // The collections' own addresses once, however many addresses there are (as collectionRouteOwner finds each).
   let owners: RouteOwner[] | undefined;
   // Each entry's own address now, for the addresses exports delivered for an entry that has left them (#1888).
-  const entryRoutes = recordedEntries && typeof recordedEntries === 'object' && Object.keys(recordedEntries).length ? entryAddresses((owners = collectionRoutes(state))) : undefined;
+  const entryRoutes =
+    recordedEntries && typeof recordedEntries === 'object' && Object.keys(recordedEntries).length
+      ? entryAddresses((owners = collectionRoutes(state)))
+      : undefined;
   const left = addressesLeft(state, entryRoutes);
   if (!left.length) return left;
   const held = new Set((owners ?? collectionRoutes(state)).map((o) => o.route.toLowerCase()));
@@ -341,14 +365,43 @@ export function deliveredEntries(live: ProjectState): Array<{ id: string; route:
 
 /** Every address of the site: pages, old addresses kept working (of pages and of entries), collections and entries. */
 export function routeOwners(state: ProjectState): RouteOwner[] {
-  const out: RouteOwner[] = Object.values(state.pages).map((p) => ({ kind: 'page' as const, route: p.route, pageId: p.id, label: `the page “${p.title}”` }));
+  const out: RouteOwner[] = Object.values(state.pages).map((p) => ({
+    kind: 'page' as const,
+    route: p.route,
+    pageId: p.id,
+    label: `the page “${p.title}”`
+  }));
   const kept: unknown = state.site.redirects;
   // With the addresses exports delivered for pages that have left them, which the site keeps working too (#1382).
-  for (const r of [...(Array.isArray(kept) ? (kept as Array<{ from?: unknown; pageId?: unknown; entryId?: unknown; to?: unknown; archiveOf?: unknown }>) : []), ...keptPublishedAddresses(state)]) {
+  for (const r of [
+    ...(Array.isArray(kept)
+      ? (kept as Array<{ from?: unknown; pageId?: unknown; entryId?: unknown; to?: unknown; archiveOf?: unknown }>)
+      : []),
+    ...keptPublishedAddresses(state)
+  ]) {
     if (typeof r?.from !== 'string') continue;
-    if (typeof r.pageId === 'string') out.push({ kind: 'redirect', route: r.from, pageId: r.pageId, label: `the old address of “${state.pages[r.pageId]?.title ?? r.pageId}”` });
-    else if (typeof r.entryId === 'string') out.push({ kind: 'redirect', route: r.from, entryId: r.entryId, label: `the old address of “${findEntry(state, r.entryId)?.entry.title ?? r.entryId}”` });
-    else if (typeof r.to === 'string') out.push({ kind: 'redirect', route: r.from, to: r.to, ...(typeof r.archiveOf === 'string' ? { archiveOf: r.archiveOf } : {}), label: `a redirect to ${r.to}` });
+    if (typeof r.pageId === 'string')
+      out.push({
+        kind: 'redirect',
+        route: r.from,
+        pageId: r.pageId,
+        label: `the old address of “${state.pages[r.pageId]?.title ?? r.pageId}”`
+      });
+    else if (typeof r.entryId === 'string')
+      out.push({
+        kind: 'redirect',
+        route: r.from,
+        entryId: r.entryId,
+        label: `the old address of “${findEntry(state, r.entryId)?.entry.title ?? r.entryId}”`
+      });
+    else if (typeof r.to === 'string')
+      out.push({
+        kind: 'redirect',
+        route: r.from,
+        to: r.to,
+        ...(typeof r.archiveOf === 'string' ? { archiveOf: r.archiveOf } : {}),
+        label: `a redirect to ${r.to}`
+      });
   }
   return [...out, ...collectionRoutes(state)];
 }
@@ -367,7 +420,8 @@ export const ARCHIVE_FOLDERS = ['page', 'category', 'tag'] as const;
 export const RESERVED_GROUPING_IDS: ReadonlySet<string> = new Set(ARCHIVE_FOLDERS);
 
 /** Whether a grouping ID names one whose terms can have archives: categories, tags, and every other a folder can be named after. */
-export const isArchiveGrouping = (id: unknown): id is string => typeof id === 'string' && (id === 'categories' || id === 'tags' || (isTermId(id) && !RESERVED_GROUPING_IDS.has(id)));
+export const isArchiveGrouping = (id: unknown): id is string =>
+  typeof id === 'string' && (id === 'categories' || id === 'tags' || (isTermId(id) && !RESERVED_GROUPING_IDS.has(id)));
 
 /** The folder under its collection's address a grouping's term archives are in: `category`, `tag`, or the grouping's own ID. */
 export const groupingFolder = (id: string): string => (id === 'categories' ? 'category' : id === 'tags' ? 'tag' : id);
@@ -381,7 +435,8 @@ export function archiveFolders(settings: { taxonomies?: unknown } | undefined): 
   const out: string[] = [...ARCHIVE_FOLDERS];
   const taxonomies = settings?.taxonomies;
   if (taxonomies && typeof taxonomies === 'object')
-    for (const id of Object.keys(taxonomies)) if (id !== 'categories' && id !== 'tags' && isArchiveGrouping(id)) out.push(groupingFolder(id));
+    for (const id of Object.keys(taxonomies))
+      if (id !== 'categories' && id !== 'tags' && isArchiveGrouping(id)) out.push(groupingFolder(id));
   return out;
 }
 
@@ -397,7 +452,8 @@ export function archiveRouteOwner(state: ProjectState, route: string, exceptColl
   for (const c of Object.values(state.collections ?? {})) {
     const prefix: unknown = c?.settings?.route;
     if (typeof prefix !== 'string' || c.settings.id === exceptCollectionId || !hasArchivePages(c.settings)) continue;
-    if (underArchiveFolder(prefix, route, archiveFolders(c.settings))) return { kind: 'collection', route, collectionId: c.settings.id, label: `the ${c.settings.name} collection's archive pages` };
+    if (underArchiveFolder(prefix, route, archiveFolders(c.settings)))
+      return { kind: 'collection', route, collectionId: c.settings.id, label: `the ${c.settings.name} collection's archive pages` };
   }
   return undefined;
 }
@@ -423,7 +479,9 @@ export function entryNoun(collection: { settings: { id?: unknown; singularName?:
  */
 export function inSentence(name: string): string {
   // Words part at spaces, hyphens, dashes and slashes, and a quote or bracket before one doesn't hide it ("“Case Study”").
-  return name.replace(/[^\s\-–—/]+/g, (word) => word.replace(/^(\P{L}*)(\p{Lu}\p{Ll}\P{Lu}*)$/u, (_, lead: string, rest: string) => lead + rest.toLowerCase()));
+  return name.replace(/[^\s\-–—/]+/g, (word) =>
+    word.replace(/^(\P{L}*)(\p{Lu}\p{Ll}\P{Lu}*)$/u, (_, lead: string, rest: string) => lead + rest.toLowerCase())
+  );
 }
 
 /** The same, as it reads inside a sentence ("Delete this team member?"). */
@@ -441,7 +499,8 @@ export function withArticle(word: string): string {
   // start with a consonant sound, a silent h with a vowel.
   const vowelSound = /^[A-Z][^\sa-z]*[A-Z]/.test(w)
     ? /^[AEFHILMNORSX]/.test(w)
-    : /^(hour|honest|honou?r|heir)/i.test(w) || (!/^(uni(?![nmd])|us[eu]|ut[ei]|ur[aeio]|ubi|uku|eu|ewe|one\b|once)/i.test(w) && /^[aeiou]/i.test(w));
+    : /^(hour|honest|honou?r|heir)/i.test(w) ||
+      (!/^(uni(?![nmd])|us[eu]|ut[ei]|ur[aeio]|ubi|uku|eu|ewe|one\b|once)/i.test(w) && /^[aeiou]/i.test(w));
   return `${vowelSound ? 'an' : 'a'} ${word}`;
 }
 
@@ -474,12 +533,17 @@ export function postEntryNoun(post: unknown, state?: ProjectState): string {
 export function postImportTargetProblem(state: ProjectState, collectionId: string | null): string | null {
   const id = collectionId ?? POSTS_COLLECTION_ID;
   const c = Object.hasOwn(state.collections, id) ? state.collections[id] : undefined;
-  if (!c) return collectionId === null ? null : 'That collection is no longer in the project. Choose Import… in the collection to import into.';
+  if (!c)
+    return collectionId === null ? null : 'That collection is no longer in the project. Choose Import… in the collection to import into.';
   const name = c.settings.name;
-  if (collectionKind(c.settings) !== 'editorial') return `The ${name} collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.`;
-  if (isSyncedCollection(c.settings)) return `The ${name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
-  if (!collectionHasBody(c.settings)) return `Entries of the ${name} collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.`;
+  if (collectionKind(c.settings) !== 'editorial')
+    return `The ${name} collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.`;
+  if (isSyncedCollection(c.settings))
+    return `The ${name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
+  if (!collectionHasBody(c.settings))
+    return `Entries of the ${name} collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.`;
   // Imported posts keep their old permalinks working, which needs pages of their own to send visitors to.
-  if (!hasDetailPages(c.settings)) return `The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`;
+  if (!hasDetailPages(c.settings))
+    return `The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`;
   return null;
 }

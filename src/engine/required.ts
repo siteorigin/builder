@@ -31,9 +31,12 @@ export function requiredValueProblems(schema: PropSchema, v: unknown, label: str
     // A field the object leaves out shows the object's default, or the field's own.
     const defaults = schema.default && typeof schema.default === 'object' ? (schema.default as Record<string, unknown>) : {};
     const o = v as Record<string, unknown>;
-    const shown = Object.fromEntries(fieldsOf(schema).map(([k, f]) => [k, Object.hasOwn(o, k) ? o[k] : Object.hasOwn(defaults, k) ? defaults[k] : f.default]));
+    const shown = Object.fromEntries(
+      fieldsOf(schema).map(([k, f]) => [k, Object.hasOwn(o, k) ? o[k] : Object.hasOwn(defaults, k) ? defaults[k] : f.default])
+    );
     if (schema.required && isEmptyPropValue(schema, shown)) out.push({ key: '', message: requiredMessage(schema, label) });
-    for (const [k, f] of fieldsOf(schema)) if (f.required && isEmptyPropValue(f, shown[k])) out.push({ key: k, message: requiredMessage(f, `${label} → ${f.label}`) });
+    for (const [k, f] of fieldsOf(schema))
+      if (f.required && isEmptyPropValue(f, shown[k])) out.push({ key: k, message: requiredMessage(f, `${label} → ${f.label}`) });
     return out;
   }
   if (schema.required && isEmptyPropValue(schema, v)) out.push({ key: '', message: requiredMessage(schema, label) });
@@ -44,7 +47,9 @@ export function requiredValueProblems(schema: PropSchema, v: unknown, label: str
       const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
       const id = typeof row.id === 'string' ? row.id : String(i);
       // A field an item leaves out shows the field's default.
-      for (const [k, f] of required) if (isEmptyPropValue(f, Object.hasOwn(row, k) ? row[k] : f.default)) out.push({ key: `${id}|${k}`, message: requiredMessage(f, `${label} → ${schema.itemLabel} ${i + 1} → ${f.label}`) });
+      for (const [k, f] of required)
+        if (isEmptyPropValue(f, Object.hasOwn(row, k) ? row[k] : f.default))
+          out.push({ key: `${id}|${k}`, message: requiredMessage(f, `${label} → ${schema.itemLabel} ${i + 1} → ${f.label}`) });
     }
   }
   return out;
@@ -58,7 +63,8 @@ export function requiredValueProblems(schema: PropSchema, v: unknown, label: str
 export function bindingSource(state: ProjectState, owner: OwnerRef, node: GraphNode, v: unknown, to?: PropSchema): PropSchema | undefined {
   if (!isBindingRef(v)) return undefined;
   if (isEntryBinding(v)) {
-    const collection = owner.kind === 'template' && Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id] : undefined;
+    const collection =
+      owner.kind === 'template' && Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id] : undefined;
     const rows = collection ? entryListField(collection, v.$entry) : undefined;
     if (rows && to) return mappedListProp(rows, to, listBindingMap(rows, to, v));
     return collection ? entryFieldSchema(collection, v.$entry) : undefined;
@@ -86,13 +92,22 @@ export function requiredDefaults(state: ProjectState): { problems: RequiredProbl
 }
 
 /** What one tree's placements of `definitions` leave empty, as requiredProblems reports them for each tree in turn. */
-export function requiredPlacementProblems(state: ProjectState, { owner, tree, label }: { owner: OwnerRef; tree: NodeTree; label: string }, definitions: ReadonlySet<string>, bindings: boolean): RequiredProblem[] {
+export function requiredPlacementProblems(
+  state: ProjectState,
+  { owner, tree, label }: { owner: OwnerRef; tree: NodeTree; label: string },
+  definitions: ReadonlySet<string>,
+  bindings: boolean
+): RequiredProblem[] {
   const out: RequiredProblem[] = [];
-  for (const n of Object.values(tree.nodes ?? {})) if (n?.kind === 'instance' && definitions.has(n.definitionId)) out.push(...placementProblems(state, owner, n, label, bindings));
+  for (const n of Object.values(tree.nodes ?? {}))
+    if (n?.kind === 'instance' && definitions.has(n.definitionId)) out.push(...placementProblems(state, owner, n, label, bindings));
   return out;
 }
 
-const hasRequiredProps = (def: ComponentDefinition) => !!def.properties && typeof def.properties === 'object' && Object.values(def.properties).some((s) => !!s && typeof s === 'object' && hasRequired(s));
+const hasRequiredProps = (def: ComponentDefinition) =>
+  !!def.properties &&
+  typeof def.properties === 'object' &&
+  Object.values(def.properties).some((s) => !!s && typeof s === 'object' && hasRequired(s));
 
 /** A definition's defaults that leave a required value empty: each property's, and each required field's own. */
 function defaultProblems(def: ComponentDefinition): RequiredProblem[] {
@@ -100,11 +115,17 @@ function defaultProblems(def: ComponentDefinition): RequiredProblem[] {
   const owner: OwnerRef = { kind: 'component', id: def.id };
   for (const [k, s] of Object.entries(def.properties ?? {})) {
     if (!s || typeof s !== 'object' || !hasRequired(s)) continue;
-    for (const p of requiredValueProblems(s, s.default, `${def.name} → ${s.label} (default)`)) out.push({ key: `default|${def.id}|${k}|${p.key}`, message: p.message, owner });
+    for (const p of requiredValueProblems(s, s.default, `${def.name} → ${s.label} (default)`))
+      out.push({ key: `default|${def.id}|${k}|${p.key}`, message: p.message, owner });
     // Each field's own default starts every new item, whatever the property's default holds (an import can empty one).
     if (!(s.type === 'list' && s.feed))
       for (const [f, fs] of fieldsOf(s))
-        if (fs.required && isEmptyPropValue(fs, fs.default)) out.push({ key: `default|${def.id}|${k}|field|${f}`, message: requiredMessage(fs, `${def.name} → ${s.label} → ${fs.label} (default)`), owner });
+        if (fs.required && isEmptyPropValue(fs, fs.default))
+          out.push({
+            key: `default|${def.id}|${k}|field|${f}`,
+            message: requiredMessage(fs, `${def.name} → ${s.label} → ${fs.label} (default)`),
+            owner
+          });
   }
   return out;
 }
@@ -134,9 +155,18 @@ export function requiredSite(key: string, owner: OwnerRef, nodeId: string): { pr
  * change made, which can only hold an empty required value as a copy of one (a section moved or duplicated: new
  * content is checked as it is written). Any change that empties a required value, in the same batch or not, is refused.
  */
-export function madeRequiredBy(before: ProjectState, after: ProjectState, operations: ReadonlyArray<{ type: string; definitionId?: unknown }>, d: { code: string; owner?: { kind: string; id: string }; nodeId?: string; site?: string }): boolean {
+export function madeRequiredBy(
+  before: ProjectState,
+  after: ProjectState,
+  operations: ReadonlyArray<{ type: string; definitionId?: unknown }>,
+  d: { code: string; owner?: { kind: string; id: string }; nodeId?: string; site?: string }
+): boolean {
   if (d.code !== 'PROP_REQUIRED_EMPTY' || !d.owner || !d.nodeId || !d.site) return false;
-  const changed = new Set(operations.flatMap((o) => ((o.type === 'component.setPropSchema' || o.type === 'component.upsert') && typeof o.definitionId === 'string' ? [o.definitionId] : [])));
+  const changed = new Set(
+    operations.flatMap((o) =>
+      (o.type === 'component.setPropSchema' || o.type === 'component.upsert') && typeof o.definitionId === 'string' ? [o.definitionId] : []
+    )
+  );
   const at = requiredSite(d.site, d.owner as OwnerRef, d.nodeId);
   if (!at) return false;
   const placement = (state: ProjectState) => {
@@ -153,7 +183,12 @@ export function madeRequiredBy(before: ProjectState, after: ProjectState, operat
   const prevDef = Object.hasOwn(before.components, was.definitionId) ? before.components[was.definitionId] : undefined;
   const prev = prevDef?.properties[at.prop];
   // A value of another type before is not one that was empty under this rule (a picture is no text).
-  const typeAt = (s: PropSchema | undefined) => (at.field === undefined ? s?.type : s && (s.type === 'list' || s.type === 'object') && Object.hasOwn(s.fields, at.field) ? s.fields[at.field].type : undefined);
+  const typeAt = (s: PropSchema | undefined) =>
+    at.field === undefined
+      ? s?.type
+      : s && (s.type === 'list' || s.type === 'object') && Object.hasOwn(s.fields, at.field)
+        ? s.fields[at.field].type
+        : undefined;
   if (!schema || !prev || typeAt(prev) !== typeAt(schema)) return false;
   const v = was.props && Object.hasOwn(was.props, at.prop) ? was.props[at.prop] : prev.default;
   if (isBinding(v)) return false;
@@ -176,10 +211,12 @@ function placementProblems(state: ProjectState, owner: OwnerRef, n: InstanceNode
       if (!bindings) continue;
       const from = bindingSource(state, owner, n, v, s);
       const gap = from ? requiredGap(from, s) : null;
-      if (gap) out.push({ key, message: `${label}: ${def.name} → ${s.label} takes “${from!.label}”: ${gap}.`, owner, nodeId: n.id, bound: true });
+      if (gap)
+        out.push({ key, message: `${label}: ${def.name} → ${s.label} takes “${from!.label}”: ${gap}.`, owner, nodeId: n.id, bound: true });
       continue;
     }
-    for (const p of requiredValueProblems(s, v, `${label}: ${def.name} → ${s.label}`)) out.push({ key: `${key}|${p.key}`, message: p.message, owner, nodeId: n.id });
+    for (const p of requiredValueProblems(s, v, `${label}: ${def.name} → ${s.label}`))
+      out.push({ key: `${key}|${p.key}`, message: p.message, owner, nodeId: n.id });
   }
   return out;
 }
@@ -194,7 +231,8 @@ export function definitionRequiredProblems(state: ProjectState, defs: ComponentD
   state = { ...state, components: { ...state.components, ...Object.fromEntries(defs.map((d) => [d.id, d])) } };
   for (const def of defs) {
     if (hasRequiredProps(def)) out.push(...defaultProblems(def));
-    for (const n of Object.values(def.tree?.nodes ?? {})) if (n?.kind === 'instance') out.push(...placementProblems(state, { kind: 'component', id: def.id }, n, def.name, false));
+    for (const n of Object.values(def.tree?.nodes ?? {}))
+      if (n?.kind === 'instance') out.push(...placementProblems(state, { kind: 'component', id: def.id }, n, def.name, false));
   }
   return out;
 }

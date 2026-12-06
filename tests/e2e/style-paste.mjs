@@ -13,17 +13,37 @@ const home = () =>
   win.evaluate(async () => {
     const s = await window.builder.project.snapshot();
     const page = s.state.pages[s.state.site.homePageId];
-    const find = (componentId) => page.rootIds.map((id) => page.nodes[id]).find((n) => s.state.components[n.definitionId]?.componentId === componentId);
+    const find = (componentId) =>
+      page.rootIds.map((id) => page.nodes[id]).find((n) => s.state.components[n.definitionId]?.componentId === componentId);
     return { hero: find('hero.split'), media: find('content.media'), sections: page.rootIds.length };
   });
 const { hero, media: before, sections } = await home();
 
 step('give the Split hero 72px vertical padding at all sizes and 16px on phones; Content with image has 96px on desktops');
-const set = (scope, property, value, nodeId = hero.id) => ({ type: 'node.setStyle', owner: { kind: 'page', id: '' }, nodeId, partId: 'root', scope, property, value });
-const applied = await win.evaluate(async (ops) => {
-  const s = await window.builder.project.snapshot();
-  return window.builder.project.apply({ operations: ops.map((o) => ({ ...o, owner: { kind: 'page', id: s.state.site.homePageId } })) }, { label: 'Hero padding' });
-}, [set('base', 'paddingBlock', '72px'), set('phone', 'paddingBlock', '16px'), set('base', 'minHeight', '70vh'), set('desktop', 'paddingBlock', '96px', before.id)]);
+const set = (scope, property, value, nodeId = hero.id) => ({
+  type: 'node.setStyle',
+  owner: { kind: 'page', id: '' },
+  nodeId,
+  partId: 'root',
+  scope,
+  property,
+  value
+});
+const applied = await win.evaluate(
+  async (ops) => {
+    const s = await window.builder.project.snapshot();
+    return window.builder.project.apply(
+      { operations: ops.map((o) => ({ ...o, owner: { kind: 'page', id: s.state.site.homePageId } })) },
+      { label: 'Hero padding' }
+    );
+  },
+  [
+    set('base', 'paddingBlock', '72px'),
+    set('phone', 'paddingBlock', '16px'),
+    set('base', 'minHeight', '70vh'),
+    set('desktop', 'paddingBlock', '96px', before.id)
+  ]
+);
 assert.ok(applied.ok, `the hero padding is set: ${JSON.stringify(applied.error)}`);
 
 // A section in the preview, found by its own heading. The preview reloads its styles after each edit.
@@ -32,7 +52,11 @@ const studio = sectionWith('h2', 'Good design starts with listening');
 const paddingOf = (loc) => loc.evaluate((el) => [getComputedStyle(el).paddingTop, getComputedStyle(el).paddingBottom]);
 const padding = () => paddingOf(studio);
 const width = (name) => win.locator('.toolbar').getByRole('radio', { name, exact: true }).click();
-await eventually(async () => assert.deepEqual(await paddingOf(sectionWith('h1', 'Calm, considered spaces')), ['72px', '72px'], 'the hero shows its padding'), 30000);
+await eventually(
+  async () =>
+    assert.deepEqual(await paddingOf(sectionWith('h1', 'Calm, considered spaces')), ['72px', '72px'], 'the hero shows its padding'),
+  30000
+);
 await eventually(async () => assert.deepEqual(await padding(), ['96px', '96px'], 'the section starts with its own desktop padding'), 30000);
 await width('Phone');
 const phoneOriginal = await eventually(padding, 10000);
@@ -50,7 +74,10 @@ await win.locator('.toast', { hasText: 'Copied the style of Split hero' }).waitF
 step('the canvas menu of another section offers Copy style and Paste style (#2306)');
 await clickPreview(win, studio, { button: 'right' });
 await win.getByRole('menuitem', { name: 'Copy style' }).waitFor();
-assert.ok(await win.getByRole('menuitem', { name: /Paste style…/ }).isEnabled(), 'Paste style is available on the canvas while a style is copied');
+assert.ok(
+  await win.getByRole('menuitem', { name: /Paste style…/ }).isEnabled(),
+  'Paste style is available on the canvas while a style is copied'
+);
 await win.keyboard.press('Escape');
 
 step('paste it onto Content with image from its Layers menu');
@@ -82,11 +109,18 @@ await dialog.waitFor({ state: 'detached' });
 
 step('the section has the hero’s padding at desktop and on phones, and keeps its content');
 await width('Desktop');
-await eventually(async () => assert.deepEqual(await padding(), ['72px', '72px'], 'desktop padding: the pasted All sizes value, its own 96px removed'), 30000);
+await eventually(
+  async () => assert.deepEqual(await padding(), ['72px', '72px'], 'desktop padding: the pasted All sizes value, its own 96px removed'),
+  30000
+);
 await width('Phone');
 await eventually(async () => assert.deepEqual(await padding(), ['16px', '16px'], 'phone padding'), 30000);
 const after = await home();
-assert.deepEqual(after.media.overrides, { root: { base: { paddingBlock: '72px' }, phone: { paddingBlock: '16px' } } }, 'only the padding is pasted');
+assert.deepEqual(
+  after.media.overrides,
+  { root: { base: { paddingBlock: '72px' }, phone: { paddingBlock: '16px' } } },
+  'only the padding is pasted'
+);
 assert.deepEqual(after.media.props, before.props, 'its text, link and photo are its own');
 assert.deepEqual(after.media.variants, before.variants, 'its design options are its own');
 assert.equal(after.sections, sections, 'no section is added');
@@ -98,7 +132,11 @@ await width('Desktop');
 await eventually(async () => assert.deepEqual(await padding(), ['96px', '96px'], 'its own desktop padding is back'), 30000);
 const undone = await home();
 assert.deepEqual(undone.media.overrides, { root: { desktop: { paddingBlock: '96px' } } }, 'it has only its own override again');
-assert.deepEqual(undone.hero.overrides, { root: { base: { paddingBlock: '72px', minHeight: '70vh' }, phone: { paddingBlock: '16px' } } }, 'the hero keeps its own');
+assert.deepEqual(
+  undone.hero.overrides,
+  { root: { base: { paddingBlock: '72px', minHeight: '70vh' }, phone: { paddingBlock: '16px' } } },
+  'the hero keeps its own'
+);
 
 step('paste Phone only from the section’s own actions menu');
 await win.locator('.list-item', { hasText: 'Content with image' }).first().click();
@@ -117,7 +155,11 @@ await width('Phone');
 await eventually(async () => assert.deepEqual(await padding(), ['16px', '16px'], 'phone padding'), 30000);
 await width('Desktop');
 await eventually(async () => assert.deepEqual(await padding(), ['96px', '96px'], 'desktop keeps its own padding'), 30000);
-assert.deepEqual((await home()).media.overrides, { root: { phone: { paddingBlock: '16px' }, desktop: { paddingBlock: '96px' } } }, 'only the phone value is pasted');
+assert.deepEqual(
+  (await home()).media.overrides,
+  { root: { phone: { paddingBlock: '16px' }, desktop: { paddingBlock: '96px' } } },
+  'only the phone value is pasted'
+);
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();

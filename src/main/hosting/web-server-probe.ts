@@ -29,7 +29,15 @@ import {
   type WebServerNodeReport,
   type WebServerNodeVersion
 } from '@shared/web-server-app';
-import { CommandRefused, CommandTimedOut, ConnectionLost, normalizeFolder, type RemoteFolder, type RemoteRun, type WebServerTarget } from './web-server';
+import {
+  CommandRefused,
+  CommandTimedOut,
+  ConnectionLost,
+  normalizeFolder,
+  type RemoteFolder,
+  type RemoteRun,
+  type WebServerTarget
+} from './web-server';
 import { credentialRedactor, type WebServerLog } from './web-server-log';
 
 /** The line the shell check prints first: seen, commands run. */
@@ -75,16 +83,26 @@ export interface HostProbe {
 
 /** Why a step gave no answer, in a few words; never the server's own, which may quote anything. */
 const failed = (e: unknown): string =>
-  e instanceof CommandTimedOut ? 'no answer in time' : e instanceof ConnectionLost ? 'the connection closed' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed';
+  e instanceof CommandTimedOut
+    ? 'no answer in time'
+    : e instanceof ConnectionLost
+      ? 'the connection closed'
+      : e instanceof CommandRefused
+        ? 'the server refused to run it'
+        : 'it failed';
 
 /** `work`, or CommandTimedOut after `ms`: a request with no deadline of its own still gives way. */
 function within<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new CommandTimedOut(`no answer within ${ms}ms`)), ms)))]).finally(() => clearTimeout(timer));
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new CommandTimedOut(`no answer within ${ms}ms`)), ms)))
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** FTP servers as their welcome names them, with the version when it follows. */
-const FTP_SERVERS = /\b(?:Pure-FTPd|ProFTPD|vsFTPd|FileZilla Server|Microsoft FTP Service|Serv-U(?: FTP Server)?|glFTPd|wu-ftpd|Gene6 FTP Server|Cerberus FTP Server|CrushFTP|Titan FTP Server|WS_FTP Server|Xlight FTP Server|Wing FTP Server)(?:[ /]v?\d+(?:\.\d+){0,3}[a-z]?)?/i;
+const FTP_SERVERS =
+  /\b(?:Pure-FTPd|ProFTPD|vsFTPd|FileZilla Server|Microsoft FTP Service|Serv-U(?: FTP Server)?|glFTPd|wu-ftpd|Gene6 FTP Server|Cerberus FTP Server|CrushFTP|Titan FTP Server|WS_FTP Server|Xlight FTP Server|Wing FTP Server)(?:[ /]v?\d+(?:\.\d+){0,3}[a-z]?)?/i;
 
 /** An SSH server's software as it names itself: a product, then its version (`OpenSSH_9.6p1`, `dropbear_2022.83`). */
 const SSH_SERVER = /^[A-Za-z]+(?:[_-][A-Za-z]+)*[_-]v?\d{1,4}(?:\.\d{1,4}){0,3}(?:p\d{1,3})?$/;
@@ -110,7 +128,8 @@ export const absoluteFolder = (v: unknown): string | null => {
 };
 
 /** `path` below `dir` on whole path parts, without `dir` (`.` for `dir` itself); null when it isn't below it. */
-const below = (dir: string, path: string): string | null => (path === dir ? '.' : path.startsWith(dir === '/' ? '/' : `${dir}/`) ? path.slice(dir === '/' ? 1 : dir.length + 1) : null);
+const below = (dir: string, path: string): string | null =>
+  path === dir ? '.' : path.startsWith(dir === '/' ? '/' : `${dir}/`) ? path.slice(dir === '/' ? 1 : dir.length + 1) : null;
 
 /**
  * Where the connected folder is, as WebServerFacts says it, from the paths the server takes `home` and the folder to
@@ -140,7 +159,8 @@ export function jsonIn(text: string): Record<string, unknown> | null {
   return null;
 }
 
-const objectOf = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const objectOf = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
 /** What the selector said, as the report keeps it. */
 export interface SelectorAnswer {
@@ -170,7 +190,12 @@ const saysOff = (sample: string) =>
     sample
       .replace(/(["'`])[^"'`\n]*\1/g, ' ')
       .split('\n')
-      .map((line) => line.split(/[ \t\r\f\v\u00a0]+/).filter((word) => !/[/\\]/.test(word)).join(' '))
+      .map((line) =>
+        line
+          .split(/[ \t\r\f\v\u00a0]+/)
+          .filter((word) => !/[/\\]/.test(word))
+          .join(' ')
+      )
       .join('\n')
   );
 /**
@@ -204,7 +229,13 @@ export function selectorAppRoot(key: string, homes: readonly string[]): string |
 function startupFile(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const f = v.trim();
-  return f.length > 0 && f.length <= 255 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\\]/.test(f) && !/^[/~]/.test(f) && f.split('/').every((p) => p !== '' && p !== '..') ? f : null;
+  return f.length > 0 &&
+    f.length <= 255 &&
+    !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\\]/.test(f) &&
+    !/^[/~]/.test(f) &&
+    f.split('/').every((p) => p !== '' && p !== '..')
+    ? f
+    : null;
 }
 
 /** A path an app is mounted at below its domain, without slashes at either end; null when it can't be one. */
@@ -217,7 +248,9 @@ function mountPath(v: unknown): string | null {
   while (from < to && text[from] === '/') from++;
   while (to > from && text[to - 1] === '/') to--;
   const path = text.slice(from, to);
-  return path === '' || (path.length <= 255 && !UNPRINTABLE.test(path) && path.split('/').every((p) => p !== '' && p !== '.' && p !== '..')) ? path : null;
+  return path === '' || (path.length <= 255 && !UNPRINTABLE.test(path) && path.split('/').every((p) => p !== '' && p !== '.' && p !== '..'))
+    ? path
+    : null;
 }
 
 /**
@@ -245,7 +278,13 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
   if (json.selector_enabled === false) return switchedOff;
   if (result !== 'success') {
     if (json.selector_enabled !== true && result !== null && switchedOffSaid(result)) return switchedOff;
-    return unread(result === null ? 'its answer had no result' : /permission denied/i.test(result) ? 'it answered with an error: permission denied' : `it answered with an error (exit status ${run.code ?? 'unknown'})`);
+    return unread(
+      result === null
+        ? 'its answer had no result'
+        : /permission denied/i.test(result)
+          ? 'it answered with an error: permission denied'
+          : `it answered with an error (exit status ${run.code ?? 'unknown'})`
+    );
   }
   const listed = objectOf(json.available_versions);
   if (!listed) return unread('its answer listed no versions');
@@ -265,7 +304,10 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
       continue;
     }
     const name = keyed[1];
-    const fullOf = (v: unknown) => (typeof v === 'string' && nodeVersionOk(v.trim()) && v.trim().split('.').length === 3 && v.trim().startsWith(`${name}.`) ? v.trim() : null);
+    const fullOf = (v: unknown) =>
+      typeof v === 'string' && nodeVersionOk(v.trim()) && v.trim().split('.').length === 3 && v.trim().startsWith(`${name}.`)
+        ? v.trim()
+        : null;
     const full = fullOf(key) ?? fullOf(entry.full_version) ?? fullOf(entry.version);
     const rows = releases.get(name) ?? [];
     if (!rows.length) releases.set(name, rows);
@@ -298,7 +340,8 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
         else appsLeftOut++;
       }
   }
-  const newest = (fulls: (string | null)[]) => fulls.reduce<string | null>((best, f) => (f && (!best || nodeVersionMeets(f, best)) ? f : best), null);
+  const newest = (fulls: (string | null)[]) =>
+    fulls.reduce<string | null>((best, f) => (f && (!best || nodeVersionMeets(f, best)) ? f : best), null);
   // A major listed twice (two of its releases) is one version, enabled when either is. It is named by the newest release
   // an app may use: an enabled `22` beside a disabled `22.18.0` says nothing of which 22 an app gets, and an enabled
   // `22` beside an enabled `22.16.0` may be a newer one, so 22 is named by its release only when that is new enough.
@@ -306,10 +349,15 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
     const enabled = rows.some((r) => r.enabled);
     const same = rows.filter((r) => r.enabled === enabled);
     const full = newest(same.map((r) => r.full));
-    return { name, full: full && same.some((r) => r.full === null) && nodeVersionMeets(full, NODE_SERVER_MIN_VERSION) !== true ? null : full, enabled };
+    return {
+      name,
+      full: full && same.some((r) => r.full === null) && nodeVersionMeets(full, NODE_SERVER_MIN_VERSION) !== true ? null : full,
+      enabled
+    };
   });
   const versionList = versions.filter(webServerNodeVersionOk).sort((a, b) => Number(a.name) - Number(b.name));
-  if (partial && !versionList.some((v) => v.enabled && nodeVersionMeets(versionName(v), NODE_SERVER_MIN_VERSION) === true)) return unread('it listed a version in a way that could not be read');
+  if (partial && !versionList.some((v) => v.enabled && nodeVersionMeets(versionName(v), NODE_SERVER_MIN_VERSION) === true))
+    return unread('it listed a version in a way that could not be read');
   const appList = [...apps.values()].sort((a, b) => a.root.localeCompare(b.root));
   return {
     selector: 'on',
@@ -357,7 +405,15 @@ export async function probeWebServer(
   const { protocol } = target;
   let software: string | null = null;
   const checks: HostCheck[] = [];
-  const facts: WebServerFacts = { protocol, commands: protocol === 'ftps' ? false : null, selector: null, versions: null, apps: null, home: null, folder: null };
+  const facts: WebServerFacts = {
+    protocol,
+    commands: protocol === 'ftps' ? false : null,
+    selector: null,
+    versions: null,
+    apps: null,
+    home: null,
+    folder: null
+  };
   let appsLeftOut = 0;
   let homeReal: string | null = null;
   let startReal: string | null = null;
@@ -368,8 +424,18 @@ export async function probeWebServer(
   const done = (): HostProbe => {
     // Facts that can't all be true together are the probe's mistake: what it found is dropped, never a verdict made up.
     const fallback = { ...facts, selector: null, versions: null, apps: null, home: null, folder: null };
-    const ok = [facts, { ...facts, folder: null }, { ...facts, versions: null, apps: null }, fallback].find(webServerFactsOk) ?? { ...fallback, commands: protocol === 'ftps' ? false : null };
-    return { report: webServerNodeReport(ok, NODE_SERVER_MIN_VERSION), software, checks, appsLeftOut, homeReal: ok.home ? homeReal : null, startReal: ok.home ? startReal : null };
+    const ok = [facts, { ...facts, folder: null }, { ...facts, versions: null, apps: null }, fallback].find(webServerFactsOk) ?? {
+      ...fallback,
+      commands: protocol === 'ftps' ? false : null
+    };
+    return {
+      report: webServerNodeReport(ok, NODE_SERVER_MIN_VERSION),
+      software,
+      checks,
+      appsLeftOut,
+      homeReal: ok.home ? homeReal : null,
+      startReal: ok.home ? startReal : null
+    };
   };
   try {
     software = softwareOf(protocol, remote.software);
@@ -389,7 +455,10 @@ export async function probeWebServer(
     const realpath = remote.realpath?.bind(remote);
 
     if (protocol === 'ftps' || !run) {
-      checks.push({ name: SHELL, outcome: protocol === 'ftps' ? 'not run: FTPS can’t run commands' : 'not tried: this connection can’t run them' });
+      checks.push({
+        name: SHELL,
+        outcome: protocol === 'ftps' ? 'not run: FTPS can’t run commands' : 'not tried: this connection can’t run them'
+      });
       return;
     }
 
@@ -404,10 +473,22 @@ export async function probeWebServer(
         // OpenSSH's "This service allows sftp connections only". A shell that couldn't be started says nothing either way.
         facts.commands = noShell(ran) ? false : null;
         shell?.(`no answer of its own, exit status ${ran.code ?? 'none'}`);
-        checks.push({ name: SHELL, outcome: facts.commands === false ? 'refused: this account can’t run commands over SSH' : `not found out: the check could not start (exit status ${ran.code ?? 'none'})` });
+        checks.push({
+          name: SHELL,
+          outcome:
+            facts.commands === false
+              ? 'refused: this account can’t run commands over SSH'
+              : `not found out: the check could not start (exit status ${ran.code ?? 'none'})`
+        });
         return;
       }
-      said = new Map(lines.slice(at + 1).flatMap((l): [string, string][] => (/^(?:home|selector)=/.test(l) ? [[l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]] : [])));
+      said = new Map(
+        lines
+          .slice(at + 1)
+          .flatMap((l): [string, string][] =>
+            /^(?:home|selector)=/.test(l) ? [[l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]] : []
+          )
+      );
       facts.commands = true;
       shell?.('commands run');
     } catch (e) {
@@ -454,7 +535,9 @@ export async function probeWebServer(
       const answer = readSelectorAnswer(ran, { username: target.username, homes: [facts.home, homeReal] });
       Object.assign(facts, { selector: answer.selector, versions: answer.versions, apps: answer.apps });
       appsLeftOut = answer.appsLeftOut;
-      asked?.(`exit status ${ran.code ?? 'none'}, ${answer.unread ? `not read: ${answer.unread}` : `${answer.selector === 'off' ? 'switched off' : 'on'}, ${answer.versions?.length ?? 0} versions, ${answer.apps?.length ?? 0} apps`}`);
+      asked?.(
+        `exit status ${ran.code ?? 'none'}, ${answer.unread ? `not read: ${answer.unread}` : `${answer.selector === 'off' ? 'switched off' : 'on'}, ${answer.versions?.length ?? 0} versions, ${answer.apps?.length ?? 0} apps`}`
+      );
       if (answer.selector === 'off') checks.push({ name: 'Node.js apps switched on', outcome: 'no: the host has switched them off' });
       if (answer.unread) checks.push({ name: 'What the selector offers', outcome: `not found out: ${answer.unread}` });
     } catch (e) {
@@ -473,7 +556,12 @@ function verdictSaid({ report }: HostProbe, said: (text: string) => string): str
   const offered = (facts.versions ?? []).filter((v) => v.enabled);
   switch (report.reason) {
     case null:
-      return `available. The host offers Node.js ${said(offered.filter((v) => nodeVersionMeets(versionName(v), minNode) === true).map(versionName).at(-1)!)}`;
+      return `available. The host offers Node.js ${said(
+        offered
+          .filter((v) => nodeVersionMeets(versionName(v), minNode) === true)
+          .map(versionName)
+          .at(-1)!
+      )}`;
     case 'no-selector':
       return 'unavailable. The server has no CloudLinux Node.js selector (cloudlinux-selector), which cPanel hosting runs Node.js apps with';
     case 'selector-off':
@@ -483,7 +571,9 @@ function verdictSaid({ report }: HostProbe, said: (text: string) => string): str
     case 'old-node':
       return `unavailable. The newest Node.js the host offers is ${said(versionName(offered.at(-1)!))}, older than the build needs`;
     case 'no-commands':
-      return facts.protocol === 'ftps' ? 'unknown. FTPS can’t run commands, so nothing could be looked at' : 'unknown. This account can’t run commands over SSH, so nothing could be looked at';
+      return facts.protocol === 'ftps'
+        ? 'unknown. FTPS can’t run commands, so nothing could be looked at'
+        : 'unknown. This account can’t run commands over SSH, so nothing could be looked at';
     case 'version-unclear':
       return `unknown. The host doesn’t say which release of Node.js ${offered
         .filter((v) => nodeVersionMeets(versionName(v), minNode) === null)
@@ -528,22 +618,39 @@ export function hostReportText(
     `The build needs Node.js ${minNode} or newer.`,
     '',
     'Checks',
-    made.appToMake ? '- Sign in: done. The app’s folder isn’t there yet: the first publish sets up the app, and makes its folder' : made.wrote === false ? '- Sign in: done' : '- Sign in, and put a file in the folder and delete it: done'
+    made.appToMake
+      ? '- Sign in: done. The app’s folder isn’t there yet: the first publish sets up the app, and makes its folder'
+      : made.wrote === false
+        ? '- Sign in: done'
+        : '- Sign in, and put a file in the folder and delete it: done'
   ];
   // An outcome may carry what the server said (an exit status), so it goes as the server's.
   for (const check of probe.checks) out.push(`- ${check.name}: ${said(check.outcome)}`);
-  if (facts.versions) out.push(`- Node.js versions offered: ${facts.versions.length ? facts.versions.map((v) => `${said(versionName(v))}${v.enabled ? '' : ' (not enabled)'}`).join(', ') : 'none'}`);
+  if (facts.versions)
+    out.push(
+      `- Node.js versions offered: ${facts.versions.length ? facts.versions.map((v) => `${said(versionName(v))}${v.enabled ? '' : ' (not enabled)'}`).join(', ') : 'none'}`
+    );
   if (facts.apps) {
-    out.push(`- Node.js apps on the account: ${facts.apps.length || 'none'}${probe.appsLeftOut ? ` (and ${probe.appsLeftOut} more that could not be read)` : ''}`);
+    out.push(
+      `- Node.js apps on the account: ${facts.apps.length || 'none'}${probe.appsLeftOut ? ` (and ${probe.appsLeftOut} more that could not be read)` : ''}`
+    );
     for (const a of facts.apps) {
-      const details = [a.domain ? said(`${a.domain}${a.path ? `/${a.path}` : ''}`) : 'no address said', a.version && `Node.js ${said(a.version)}`, a.startupFile && `startup file ${said(a.startupFile)}`, a.mode && said(a.mode), a.running === null ? null : a.running ? 'running' : 'stopped'];
+      const details = [
+        a.domain ? said(`${a.domain}${a.path ? `/${a.path}` : ''}`) : 'no address said',
+        a.version && `Node.js ${said(a.version)}`,
+        a.startupFile && `startup file ${said(a.startupFile)}`,
+        a.mode && said(a.mode),
+        a.running === null ? null : a.running ? 'running' : 'stopped'
+      ];
       out.push(`  - ${said(a.root)}: ${details.filter(Boolean).join(', ')}`);
     }
   } else if (probe.appsLeftOut) out.push(`- Node.js apps on the account: ${probe.appsLeftOut} that could not be read`);
   if (facts.commands === true) {
     out.push(`- Home folder: ${facts.home ? said(facts.home) : 'not found out'}`);
     const f = facts.folder;
-    out.push(`- Connected folder: ${f === null ? 'not found out' : f === '.' ? 'the home folder itself' : f.startsWith('/') ? 'outside the home folder' : `${said(f)}, in the home folder`}`);
+    out.push(
+      `- Connected folder: ${f === null ? 'not found out' : f === '.' ? 'the home folder itself' : f.startsWith('/') ? 'outside the home folder' : `${said(f)}, in the home folder`}`
+    );
   }
   return `${out.join('\n')}\n`;
 }

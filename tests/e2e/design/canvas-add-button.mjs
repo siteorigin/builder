@@ -29,7 +29,14 @@ const H = 900;
 
 const app = await electron.launch({
   args: ['.'],
-  env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), SITEORIGIN_HOME: join(WORK, 'home'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
+  env: {
+    ...process.env,
+    SITEORIGIN_USER_DATA: join(WORK, 'userdata'),
+    SITEORIGIN_DOCUMENTS: join(WORK, 'documents'),
+    SITEORIGIN_HOME: join(WORK, 'home'),
+    OPENAI_API_KEY: '',
+    ANTHROPIC_API_KEY: ''
+  }
 });
 const win = await app.firstWindow();
 const errors = [];
@@ -53,7 +60,8 @@ const apply = (operations, label) =>
     },
     [operations, label]
   );
-const adds = () => win.locator('[data-testid="canvas-add"]').evaluateAll((els) => els.map((e) => `${e.dataset.side}:${e.getAttribute('aria-label')}`));
+const adds = () =>
+  win.locator('[data-testid="canvas-add"]').evaluateAll((els) => els.map((e) => `${e.dataset.side}:${e.getAttribute('aria-label')}`));
 const addButton = (side, nodeId) => win.locator(`[data-testid="canvas-add"][data-side="${side}"][data-node="${nodeId}"]`);
 const list = win.locator('[data-testid="quick-insert"]');
 
@@ -69,10 +77,22 @@ async function shot(state, check, { themes = LIGHT, hold = null, pad = 60, aroun
     if (hold) await hold();
     else await win.mouse.move(W - 4, H - 4);
     await pause(350);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
-    if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (${JSON.stringify(await adds())})`);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
+    if (!visible)
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (${JSON.stringify(await adds())})`);
     const boxes = [];
-    for (const sel of around) for (const b of await win.locator(sel).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }))) if (b.width || b.height) boxes.push(b);
+    for (const sel of around)
+      for (const b of await win.locator(sel).evaluateAll((els) =>
+        els.map((e) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        })
+      ))
+        if (b.width || b.height) boxes.push(b);
     if (!boxes.length) throw new Error(`state "${state}" (${theme}): nothing of ${around.join(', ')} to frame`);
     const bound = inWindow ? { x: 0, y: 0, width: W, height: H } : await win.locator('.canvas').boundingBox();
     const x0 = Math.max(bound.x, Math.min(...boxes.map((b) => b.x)) - pad);
@@ -81,7 +101,10 @@ async function shot(state, check, { themes = LIGHT, hold = null, pad = 60, aroun
     const y1 = Math.min(bound.y + bound.height, Math.max(...boxes.map((b) => b.y + b.height)) + pad);
     const path = join(OUT, `${state}--${theme}.png`);
     // Through the DevTools protocol: Playwright's own screenshot of an Electron window is taken at one pixel per CSS pixel.
-    const png = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: x0, y: y0, width: Math.max(60, x1 - x0), height: Math.max(60, y1 - y0), scale: 1 } });
+    const png = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: x0, y: y0, width: Math.max(60, x1 - x0), height: Math.max(60, y1 - y0), scale: 1 }
+    });
     writeFileSync(path, Buffer.from(png.data, 'base64'));
     written.push(path);
     console.log('wrote', path, JSON.stringify(await adds()));
@@ -112,7 +135,9 @@ const layerRow = (name) => win.locator('[role="tree"][aria-label="Layers"] .list
 /** Open the Layers tree until a row shows. */
 async function reveal(row) {
   for (let i = 0; i < 12 && !(await row.isVisible()); i++) {
-    const closed = win.locator('[role="tree"][aria-label="Layers"] [aria-expanded="false"] .tree-toggle, [role="tree"][aria-label="Layers"] .list-item[aria-expanded="false"] .tree-toggle');
+    const closed = win.locator(
+      '[role="tree"][aria-label="Layers"] [aria-expanded="false"] .tree-toggle, [role="tree"][aria-label="Layers"] .list-item[aria-expanded="false"] .tree-toggle'
+    );
     if (!(await closed.count())) break;
     await closed.first().click();
     await pause(150);
@@ -146,7 +171,10 @@ const scrollTo = async (locator) => {
 
 // ---- A business site, with fixture sections first on the page ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
@@ -171,12 +199,25 @@ const [{ nodeId: panel }, { nodeId: row }] = await apply(
 await apply(
   [
     { type: 'node.insert', owner, parentId: panel, primitive: 'heading', text: 'Visit the studio' },
-    { type: 'node.insert', owner, parentId: panel, primitive: 'paragraph', text: 'Open Tuesday to Saturday, ten until four. Bring your floor plan and we will sketch it with you.' },
+    {
+      type: 'node.insert',
+      owner,
+      parentId: panel,
+      primitive: 'paragraph',
+      text: 'Open Tuesday to Saturday, ten until four. Bring your floor plan and we will sketch it with you.'
+    },
     { type: 'node.insert', owner, parentId: row, primitive: 'paragraph', text: 'Free parking' },
     { type: 'node.insert', owner, parentId: row, primitive: 'paragraph', text: 'Step-free entrance' },
     { type: 'node.insert', owner, parentId: row, primitive: 'paragraph', text: 'Dogs welcome' },
     { type: 'node.insert', owner, parentId: dark, slot: 'content', primitive: 'heading', text: 'Commissions open for spring' },
-    { type: 'node.insert', owner, parentId: dark, slot: 'content', primitive: 'paragraph', text: 'Tell us about the room and we will come back within a week.' },
+    {
+      type: 'node.insert',
+      owner,
+      parentId: dark,
+      slot: 'content',
+      primitive: 'paragraph',
+      text: 'Tell us about the room and we will come back within a week.'
+    },
     { type: 'node.insert', owner, parentId: strip, slot: 'content', primitive: 'paragraph', text: 'Free delivery within the city.' }
   ],
   'Fill containers'
@@ -184,7 +225,10 @@ await apply(
 const [{ nodeId: badge }] = await apply([{ type: 'node.insert', owner, parentId: panel, primitive: 'stack' }], 'Insert badge');
 await apply([{ type: 'node.insert', owner, parentId: badge, primitive: 'paragraph', text: 'New' }], 'Fill badge');
 // A short container (one line and a little padding): its inside + must clear its side padding handle.
-const [{ nodeId: note }] = await apply([{ type: 'node.insert', owner, parentId: intro, slot: 'content', primitive: 'stack' }], 'Insert note');
+const [{ nodeId: note }] = await apply(
+  [{ type: 'node.insert', owner, parentId: intro, slot: 'content', primitive: 'stack' }],
+  'Insert note'
+);
 await apply([{ type: 'node.insert', owner, parentId: note, primitive: 'paragraph', text: 'Closed on public holidays.' }], 'Fill note');
 await apply(
   [
@@ -228,17 +272,34 @@ const zoomAround = (side, nodeId) => [`${ADD}[data-side="${side}"][data-node="${
 await select('Studio intro');
 await shot('section-selected', ADD, { themes: BOTH, pad: 40 });
 await shot('section-after-zoom', ADD, { around: zoomAround('after', intro), pad: 90 });
-await shot('section-after-hover-zoom', `${ADD}:hover`, { around: zoomAround('after', intro), pad: 90, hold: hoverOn(addButton('after', intro)) });
-await shot('section-after-focus-zoom', `${ADD}:focus-visible`, { around: zoomAround('after', intro), pad: 90, hold: keyFocus(addButton('after', intro)) });
+await shot('section-after-hover-zoom', `${ADD}:hover`, {
+  around: zoomAround('after', intro),
+  pad: 90,
+  hold: hoverOn(addButton('after', intro))
+});
+await shot('section-after-focus-zoom', `${ADD}:focus-visible`, {
+  around: zoomAround('after', intro),
+  pad: 90,
+  hold: keyFocus(addButton('after', intro))
+});
 // Open: the list beside it.
 await addButton('after', intro).click();
 await list.waitFor({ timeout: 5000 });
-await shot('section-after-open', `${ADD}[aria-expanded="true"]`, { around: [`${ADD}[aria-expanded="true"]`, '[data-testid="quick-insert"]'], pad: 50, inWindow: true, hold: async () => win.mouse.move(W - 4, H - 4) });
+await shot('section-after-open', `${ADD}[aria-expanded="true"]`, {
+  around: [`${ADD}[aria-expanded="true"]`, '[data-testid="quick-insert"]'],
+  pad: 50,
+  inWindow: true,
+  hold: async () => win.mouse.move(W - 4, H - 4)
+});
 await win.keyboard.press('Escape');
 await list.waitFor({ state: 'detached' });
 await pause(300);
 // Back on the + after Escape, focused from the keyboard: it must read apart from open.
-await shot('section-after-focus-after-close-zoom', `${ADD}[data-side="after"]`, { around: zoomAround('after', intro), pad: 90, hold: async () => win.mouse.move(W - 4, H - 4) });
+await shot('section-after-focus-after-close-zoom', `${ADD}[data-side="after"]`, {
+  around: zoomAround('after', intro),
+  pad: 90,
+  hold: async () => win.mouse.move(W - 4, H - 4)
+});
 
 // ---- The dark section, selected ----
 await select('Commissions');
@@ -265,8 +326,16 @@ await shot('shallow-section', ADD, { pad: 40 });
 // ---- A tall container on a tint: the + inside its corner ----
 await select('Visit panel');
 await shot('panel-inside', `${ADD}[data-side="inside"]`, { pad: 50 });
-await shot('panel-inside-hover-zoom', `${ADD}:hover`, { around: zoomAround('inside', panel), pad: 70, hold: hoverOn(addButton('inside', panel)) });
-await shot('panel-inside-focus-zoom', `${ADD}:focus-visible`, { around: zoomAround('inside', panel), pad: 70, hold: keyFocus(addButton('inside', panel)) });
+await shot('panel-inside-hover-zoom', `${ADD}:hover`, {
+  around: zoomAround('inside', panel),
+  pad: 70,
+  hold: hoverOn(addButton('inside', panel))
+});
+await shot('panel-inside-focus-zoom', `${ADD}:focus-visible`, {
+  around: zoomAround('inside', panel),
+  pad: 70,
+  hold: keyFocus(addButton('inside', panel))
+});
 
 // ---- A one-line Row, and a box smaller than the +'s corner: what the + sits on ----
 await select('Access row');

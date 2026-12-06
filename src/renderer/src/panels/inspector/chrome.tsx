@@ -1,5 +1,16 @@
 import { type ReactNode, useRef, useEffect, Children, useState } from 'react';
-import { Pilcrow, Heading, Image as ImageIcon, MousePointerClick, Link as LinkIcon, Shapes, SquareDashed, Lock, LockOpen, CircleAlert } from 'lucide-react';
+import {
+  Pilcrow,
+  Heading,
+  Image as ImageIcon,
+  MousePointerClick,
+  Link as LinkIcon,
+  Shapes,
+  SquareDashed,
+  Lock,
+  LockOpen,
+  CircleAlert
+} from 'lucide-react';
 import type { ProjectState, InstanceNode, GraphNode, ElementRef, PropSchema } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { effectiveTokens } from '@engine/effective-tokens';
@@ -16,7 +27,19 @@ import { announce } from './reveal';
  * The Inspector's sections that change only the site's design (its styles, a design's choices, columns, a page's
  * header and footer and language, a placement's component and advanced settings): Content mode (#2403) leaves them out.
  */
-const DESIGN_SECTIONS: ReadonlySet<string> = new Set(['style', 'prim-style', 'part-style', 'def-style', 'design', 'columns', 'page-shell', 'page-language', 'component', 'advanced', 'prim-advanced']);
+const DESIGN_SECTIONS: ReadonlySet<string> = new Set([
+  'style',
+  'prim-style',
+  'part-style',
+  'def-style',
+  'design',
+  'columns',
+  'page-shell',
+  'page-language',
+  'component',
+  'advanced',
+  'prim-advanced'
+]);
 
 export function Section(props: Parameters<typeof PanelSection>[0]) {
   const hidden = useStore((s) => !!props.id && DESIGN_SECTIONS.has(props.id) && contentMode(s.snapshot));
@@ -69,7 +92,9 @@ export function elementKind(node: GraphNode): { name: string; icon: ReactNode } 
     case 'image':
       return { name: 'Image', icon: <ImageIcon /> };
     case 'link':
-      return node.appearance === 'primary' || node.appearance === 'secondary' ? { name: 'Button', icon: <MousePointerClick /> } : { name: 'Link', icon: <LinkIcon /> };
+      return node.appearance === 'primary' || node.appearance === 'secondary'
+        ? { name: 'Button', icon: <MousePointerClick /> }
+        : { name: 'Link', icon: <LinkIcon /> };
     case 'icon':
       return { name: 'Icon', icon: <Shapes /> };
     case 'element':
@@ -87,7 +112,17 @@ export function elementKind(node: GraphNode): { name: string; icon: ReactNode } 
  * A project component's property on a placement (#2831): the field, and under it whether the placement shows the
  * component's default (and follows it when it changes) or a value set here, which Reset gives up.
  */
-export function PropDefaultState({ own, label, reset, children }: { own: boolean; label: string; reset?: () => void; children: ReactNode }) {
+export function PropDefaultState({
+  own,
+  label,
+  reset,
+  children
+}: {
+  own: boolean;
+  label: string;
+  reset?: () => void;
+  children: ReactNode;
+}) {
   return (
     <div className="insp-prop-default">
       {children}
@@ -111,7 +146,9 @@ export function LockNotice({ state, selection, lock }: { state: ProjectState; se
     <div className="scope-note info blocked-note insp-lock" role="status">
       <Lock aria-hidden="true" />
       <span>
-        {lock.own ? 'Locked: it can’t be changed, moved or deleted until it is unlocked.' : `Inside “${name}”, which is locked: nothing in it can be changed until it is unlocked.`}{' '}
+        {lock.own
+          ? 'Locked: it can’t be changed, moved or deleted until it is unlocked.'
+          : `Inside “${name}”, which is locked: nothing in it can be changed until it is unlocked.`}{' '}
         {cmd?.locked && (
           <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => void cmd.run()}>
             <LockOpen aria-hidden="true" /> {lock.own ? 'Unlock' : `Unlock “${name}”`}
@@ -126,7 +163,21 @@ export function LockNotice({ state, selection, lock }: { state: ProjectState; se
  * Sticky inspector header, the same anatomy for every selection: a kind tile, the name, what kind of thing it
  * is, then who a change affects. Commands for the selection sit at the right of the name.
  */
-export function Header({ title, kind, icon, tone = 'local', actions, children }: { title: string; kind: ReactNode; icon: ReactNode; tone?: Tone; actions?: ReactNode; children?: ReactNode }) {
+export function Header({
+  title,
+  kind,
+  icon,
+  tone = 'local',
+  actions,
+  children
+}: {
+  title: string;
+  kind: ReactNode;
+  icon: ReactNode;
+  tone?: Tone;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
   // The name takes focus (not a tab stop) when an Inspector link changes the selection, so focus stays here.
   // Keyboard focus scrolls fields clear of this header at whatever height it wraps to.
   const ref = useRef<HTMLDivElement>(null);
@@ -222,7 +273,8 @@ export function CodeImportantNote({ name, props }: { name: string; props: string
   if (!props.length) return null;
   return (
     <p className="insp-note muted">
-      {name}’s own code marks {props.map((p) => `“${p}”`).join(', ')} as !important, so a style set here for {props.length === 1 ? 'it' : 'those'} may not show. Remove !important from the component’s source to let these styles win.
+      {name}’s own code marks {props.map((p) => `“${p}”`).join(', ')} as !important, so a style set here for{' '}
+      {props.length === 1 ? 'it' : 'those'} may not show. Remove !important from the component’s source to let these styles win.
     </p>
   );
 }
@@ -240,6 +292,10 @@ export function contentEntries(properties: Record<string, PropSchema>, keys: str
     const schema = properties[key];
     const inLead = leading && schema.group === lead;
     if (!inLead) leading = false;
-    return { key, schema: (inLead || (levelsLast && isHeadingLevel(schema))) && schema.group ? { ...schema, group: undefined } : schema, data: null };
+    return {
+      key,
+      schema: (inLead || (levelsLast && isHeadingLevel(schema))) && schema.group ? { ...schema, group: undefined } : schema,
+      data: null
+    };
   });
 }

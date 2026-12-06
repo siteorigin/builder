@@ -61,16 +61,29 @@ const store = (await load('../../src/renderer/src/store')) as {
   toast: (text: string) => void;
 };
 const { saveNow } = (await load('../../src/renderer/src/lib/leave')) as { saveNow: () => Promise<void> };
-const pending = (await load('../../src/renderer/src/lib/pending')) as { trackApply: (p: Promise<{ ok: boolean }>) => void; isSettling: () => boolean; resetPendingForTests: () => void };
+const pending = (await load('../../src/renderer/src/lib/pending')) as {
+  trackApply: (p: Promise<{ ok: boolean }>) => void;
+  isSettling: () => boolean;
+  resetPendingForTests: () => void;
+};
 
-const open = (workspaceKey: string) => store.setState({ snapshot: { workspaceKey } as unknown as ProjectSnapshot, toasts: [], runStatus: null, runMode: null, leaving: false, drafting: 0 });
+const open = (workspaceKey: string) =>
+  store.setState({
+    snapshot: { workspaceKey } as unknown as ProjectSnapshot,
+    toasts: [],
+    runStatus: null,
+    runMode: null,
+    leaving: false,
+    drafting: 0
+  });
 const tick = () => new Promise<void>((r) => setTimeout(r, 30));
 const SAVED = 'All changes are saved on this computer.';
 const notices = () => store.getState().toasts.map((t) => t.text);
 
 afterEach(async () => {
   // An Undo or Redo a test left on its way, answered or not, never holds back the next test's.
-  for (const settle of undos) settle({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: true } });
+  for (const settle of undos)
+    settle({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: true } });
   store.setState({ snapshot: null });
   await tick();
   saved.length = 0;
@@ -197,7 +210,11 @@ describe('Save', () => {
   });
 
   it('says nothing while the AI is still making changes, which Stop would take back, or the project is being left', async () => {
-    for (const busy of [{ runStatus: 'awaiting-input', runMode: 'edit' }, { runStatus: 'running', runMode: 'edit' }, { leaving: true }] as const) {
+    for (const busy of [
+      { runStatus: 'awaiting-input', runMode: 'edit' },
+      { runStatus: 'running', runMode: 'edit' },
+      { leaving: true }
+    ] as const) {
       open('opening#a');
       flushes = [];
       store.setState(busy);
@@ -230,11 +247,32 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as { selectPa
 
 describe('an Undo or Redo of a change on another page (#903)', () => {
   const CONTACT_DOC = 'siteorigin/pages/contact.json';
-  const pages = (contact: string | null) => ({ home: { id: 'home', title: 'Home', rootIds: [], nodes: {} }, ...(contact ? { contact: { id: 'contact', title: contact, rootIds: [], nodes: {} } } : {}) });
+  const pages = (contact: string | null) => ({
+    home: { id: 'home', title: 'Home', rootIds: [], nodes: {} },
+    ...(contact ? { contact: { id: 'contact', title: contact, rootIds: [], nodes: {} } } : {})
+  });
   const show = (workspaceKey: string, revision: number, contact: string | null = 'Contact') =>
-    store.setState({ snapshot: { workspaceKey, revision, state: { pages: pages(contact) } } as unknown as ProjectSnapshot } as Partial<EditorState>);
-  const at = (place: Record<string, unknown>) => store.setState({ pageId: 'home', definitionMode: null, templateMode: null, leftTab: 'pages', postView: 'write', mode: 'edit', post: null, modal: null, ...place } as Partial<EditorState>);
-  const view = () => store.getState() as unknown as { pageId: string | null; modal: { kind: string } | null; toasts: Array<{ text: string; action?: { label: string; run: () => void } }> };
+    store.setState({
+      snapshot: { workspaceKey, revision, state: { pages: pages(contact) } } as unknown as ProjectSnapshot
+    } as Partial<EditorState>);
+  const at = (place: Record<string, unknown>) =>
+    store.setState({
+      pageId: 'home',
+      definitionMode: null,
+      templateMode: null,
+      leftTab: 'pages',
+      postView: 'write',
+      mode: 'edit',
+      post: null,
+      modal: null,
+      ...place
+    } as Partial<EditorState>);
+  const view = () =>
+    store.getState() as unknown as {
+      pageId: string | null;
+      modal: { kind: string } | null;
+      toasts: Array<{ text: string; action?: { label: string; run: () => void } }>;
+    };
   const landed = async (r: ApplyResult, next: () => void) => {
     undos.at(-1)!(r);
     await tick();
@@ -264,7 +302,9 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
     show('opening#a', 4);
     at({});
     store.projectHistory('redo');
-    await landed({ ok: true, revision: 5, changed: [CONTACT_DOC, 'siteorigin/site.json'], label: 'Change link to Contact' }, () => show('opening#a', 5));
+    await landed({ ok: true, revision: 5, changed: [CONTACT_DOC, 'siteorigin/site.json'], label: 'Change link to Contact' }, () =>
+      show('opening#a', 5)
+    );
     expect(notices()).toEqual(['Redid “Change link to Contact” on Contact.']);
 
     // A step that changed Home as well as Contact may look no different on Home: Contact is still named.
@@ -272,7 +312,9 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
     show('opening#a', 4);
     at({});
     store.projectHistory('undo');
-    await landed({ ok: true, revision: 5, changed: ['siteorigin/pages/home.json', CONTACT_DOC], label: 'Delete page Contact' }, () => show('opening#a', 5));
+    await landed({ ok: true, revision: 5, changed: ['siteorigin/pages/home.json', CONTACT_DOC], label: 'Delete page Contact' }, () =>
+      show('opening#a', 5)
+    );
     expect(notices()).toEqual(['Undid “Delete page Contact” on Contact.']);
 
     open('opening#a');
@@ -284,7 +326,12 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
   });
 
   it('speaks up when Contact is open but a component, a layout or a post is in front of it', async () => {
-    for (const place of [{ definitionMode: { definitionId: 'card' } }, { templateMode: { collectionId: 'posts' } }, { leftTab: 'posts', post: { collectionId: 'posts', entryId: 'p1' } }, { leftTab: 'seo' }]) {
+    for (const place of [
+      { definitionMode: { definitionId: 'card' } },
+      { templateMode: { collectionId: 'posts' } },
+      { leftTab: 'posts', post: { collectionId: 'posts', entryId: 'p1' } },
+      { leftTab: 'seo' }
+    ]) {
       open('opening#a');
       show('opening#a', 4);
       at({ pageId: 'contact', ...place });
@@ -299,7 +346,9 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
     show('opening#a', 4);
     at({});
     store.projectHistory('undo');
-    await landed({ ok: true, revision: 5, changed: [CONTACT_DOC, 'siteorigin/site.json'], label: 'Add page' }, () => show('opening#a', 5, null));
+    await landed({ ok: true, revision: 5, changed: [CONTACT_DOC, 'siteorigin/site.json'], label: 'Add page' }, () =>
+      show('opening#a', 5, null)
+    );
     expect(notices()).toEqual(['Undid “Add page” on Contact.']);
     expect(view().toasts[0].action).toBeUndefined();
 
@@ -373,7 +422,14 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
 
   it('says where a notification’s Undo undid its change, by History’s name for it, once another page is shown', async () => {
     open('opening#a');
-    store.setState({ snapshot: { workspaceKey: 'opening#a', revision: 4, state: { pages: pages('Contact') }, history: { entries: [{ id: 'h_delete', label: 'Delete Gallery on Contact' }] } } as unknown as ProjectSnapshot });
+    store.setState({
+      snapshot: {
+        workspaceKey: 'opening#a',
+        revision: 4,
+        state: { pages: pages('Contact') },
+        history: { entries: [{ id: 'h_delete', label: 'Delete Gallery on Contact' }] }
+      } as unknown as ProjectSnapshot
+    });
     at({});
     store.undoAction({ entryId: 'h_delete', revision: 4, workspaceKey: 'opening#a' })!.run();
     await landed({ ok: true, revision: 5, changed: [CONTACT_DOC] }, () => show('opening#a', 5));
@@ -415,43 +471,57 @@ describe('an Undo or Redo of a change on another page (#903)', () => {
 });
 
 describe('Undo or Redo held down (#1452)', () => {
-  const show = (workspaceKey: string, revision: number) => store.setState({ snapshot: { workspaceKey, revision } as unknown as ProjectSnapshot });
+  const show = (workspaceKey: string, revision: number) =>
+    store.setState({ snapshot: { workspaceKey, revision } as unknown as ProjectSnapshot });
   /** The project at `revision`, with History's entries h0, h1, … applied or not. */
   const showHistory = (revision: number, applied: boolean[]) =>
-    store.setState({ snapshot: { workspaceKey: 'opening#a', revision, history: { entries: applied.map((a, i) => ({ id: `h${i}`, applied: a })) } } as unknown as ProjectSnapshot });
+    store.setState({
+      snapshot: {
+        workspaceKey: 'opening#a',
+        revision,
+        history: { entries: applied.map((a, i) => ({ id: `h${i}`, applied: a })) }
+      } as unknown as ProjectSnapshot
+    });
   const lands = async (r: ApplyResult = { ok: true, revision: 5 }) => {
     undos.at(-1)!(r);
     await tick();
   };
-  const nothingLeft = { ok: false, revision: 9, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: true } } satisfies ApplyResult;
+  const nothingLeft = {
+    ok: false,
+    revision: 9,
+    error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: true }
+  } satisfies ApplyResult;
 
-  it.each(['undo', 'redo'] as const)('sends one %s at a time, and drops every press made while it is on its way until the editor shows it', async (action) => {
-    const other = action === 'undo' ? 'redo' : 'undo';
-    open('opening#a');
-    show('opening#a', 4);
-    // A second of key repeat while each step takes longer than a press, and the other way too.
-    store.projectHistory(action);
-    for (let i = 0; i < 28; i++) store.projectHistory(action);
-    store.projectHistory(other);
-    expect(sent).toEqual([action]);
-    // Saved, but not shown yet: the editor still shows what came before it.
-    await lands({ ok: true, revision: 5 });
-    store.projectHistory(action);
-    expect(sent).toEqual([action]);
-    show('opening#a', 5);
-    await tick();
-    // What was pressed meanwhile was dropped, never kept for later: the key was let go, and nothing more is sent.
-    expect(sent).toEqual([action]);
-    store.projectHistory(action);
-    expect(sent).toEqual([action, action]);
-    // The project the editor shows next is already past the step.
-    await lands({ ok: true, revision: 6 });
-    show('opening#a', 8);
-    await tick();
-    store.projectHistory(other);
-    expect(sent).toEqual([action, action, other]);
-    await lands(nothingLeft);
-  });
+  it.each(['undo', 'redo'] as const)(
+    'sends one %s at a time, and drops every press made while it is on its way until the editor shows it',
+    async (action) => {
+      const other = action === 'undo' ? 'redo' : 'undo';
+      open('opening#a');
+      show('opening#a', 4);
+      // A second of key repeat while each step takes longer than a press, and the other way too.
+      store.projectHistory(action);
+      for (let i = 0; i < 28; i++) store.projectHistory(action);
+      store.projectHistory(other);
+      expect(sent).toEqual([action]);
+      // Saved, but not shown yet: the editor still shows what came before it.
+      await lands({ ok: true, revision: 5 });
+      store.projectHistory(action);
+      expect(sent).toEqual([action]);
+      show('opening#a', 5);
+      await tick();
+      // What was pressed meanwhile was dropped, never kept for later: the key was let go, and nothing more is sent.
+      expect(sent).toEqual([action]);
+      store.projectHistory(action);
+      expect(sent).toEqual([action, action]);
+      // The project the editor shows next is already past the step.
+      await lands({ ok: true, revision: 6 });
+      show('opening#a', 8);
+      await tick();
+      store.projectHistory(other);
+      expect(sent).toEqual([action, action, other]);
+      await lands(nothingLeft);
+    }
+  );
 
   it('lets the next press go once the editor shows the step, though the rest of its save has not answered yet', async () => {
     open('opening#a');
@@ -510,7 +580,11 @@ describe('Undo or Redo held down (#1452)', () => {
     await tick();
     store.projectHistory('redo');
     expect(sent).toEqual(['undo', 'undo', 'redo']);
-    await lands({ ok: false, revision: 9, error: { code: 'CONFLICT', message: 'Cannot redo “Edit 2” because site.json has changed since.', recoverable: false } });
+    await lands({
+      ok: false,
+      revision: 9,
+      error: { code: 'CONFLICT', message: 'Cannot redo “Edit 2” because site.json has changed since.', recoverable: false }
+    });
     store.projectHistory('redo');
     expect(sent).toEqual(['undo', 'undo', 'redo', 'redo']);
     await lands(nothingLeft);
@@ -592,7 +666,12 @@ describe('Undo of a live-session guest’s change (#2192)', () => {
       snapshot: {
         workspaceKey,
         revision,
-        history: { entries: [{ id: 'h0', label: 'Rename site', source: 'user', revision: 4, applied: true }, { id: 'h1', label: 'Rename Home (Ann)', source: 'user', revision: 5, applied: true, guestName: 'Ann' }] }
+        history: {
+          entries: [
+            { id: 'h0', label: 'Rename site', source: 'user', revision: 4, applied: true },
+            { id: 'h1', label: 'Rename Home (Ann)', source: 'user', revision: 5, applied: true, guestName: 'Ann' }
+          ]
+        }
       } as unknown as ProjectSnapshot
     });
 
@@ -626,7 +705,15 @@ describe('Undo of a live-session guest’s change (#2192)', () => {
     expect(sent).toEqual(['undo']);
     expect(undoArgs).toEqual([[{ workspaceKey: 'opening#a', entryId: 'h1', revision: 5 }]]);
     // The project refuses it once History has moved on: said, and the next press goes through.
-    undos[0]({ ok: false, revision: 7, error: { code: 'STALE_REVISION', message: 'Nothing was undone: the latest change, “Edit (Ann)”, is a guest’s. Undo again to review it.', recoverable: true } });
+    undos[0]({
+      ok: false,
+      revision: 7,
+      error: {
+        code: 'STALE_REVISION',
+        message: 'Nothing was undone: the latest change, “Edit (Ann)”, is a guest’s. Undo again to review it.',
+        recoverable: true
+      }
+    });
     await tick();
     expect(notices()).toEqual(['Nothing was undone: the latest change, “Edit (Ann)”, is a guest’s. Undo again to review it.']);
   });
@@ -672,7 +759,18 @@ describe('Undo of a live-session guest’s change (#2192)', () => {
 
   it('asks nothing when the next Undo takes back the author’s own step', () => {
     open('opening#a');
-    store.setState({ snapshot: { workspaceKey: 'opening#a', revision: 6, history: { entries: [{ id: 'h0', label: 'Edit (Ann)', revision: 4, applied: true, guestName: 'Ann' }, { id: 'h1', label: 'Mine', revision: 5, applied: true }] } } as unknown as ProjectSnapshot });
+    store.setState({
+      snapshot: {
+        workspaceKey: 'opening#a',
+        revision: 6,
+        history: {
+          entries: [
+            { id: 'h0', label: 'Edit (Ann)', revision: 4, applied: true, guestName: 'Ann' },
+            { id: 'h1', label: 'Mine', revision: 5, applied: true }
+          ]
+        }
+      } as unknown as ProjectSnapshot
+    });
     store.projectHistory('undo');
     expect(store.getConfirm()).toBeNull();
     expect(sent).toEqual(['undo']);

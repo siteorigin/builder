@@ -30,7 +30,8 @@ export const localAddressProblem = (host: string, offSite = false, { place, rest
     : `${notThere(place)}, and its old address (${host}) is on this computer or the local network, which is never downloaded from: ${restore}`;
 
 /** Why a file a post links to that is over what an import takes is not imported (#3876). */
-export const oversizeFileProblem = (size: number) => `it is ${Math.ceil(size / (1024 * 1024))} MB, and an import takes files up to ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`;
+export const oversizeFileProblem = (size: number) =>
+  `it is ${Math.ceil(size / (1024 * 1024))} MB, and an import takes files up to ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`;
 
 /** Why a file a post links to is not imported when it is not a kind the library takes (#3876): `.exe`, `.mov`. */
 export const unsupportedFileProblem = (ext: string) => `it is a .${ext} file, which is not a kind of file the library takes`;
@@ -40,7 +41,9 @@ export const oversizeProblem = (size: number, ext: string) => {
   const mb = Math.ceil(size / (1024 * 1024));
   const head = `it is ${mb} MB, and an import takes pictures up to ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`;
   // Assets reads a JPEG or PNG up to 64 MB and keeps a web-sized copy of it.
-  return size <= CONVERT_MAX_BYTES && ['jpg', 'jpeg', 'png'].includes(ext) ? `${head}: add it in Assets` : `${head}: make it smaller, then add it in Assets`;
+  return size <= CONVERT_MAX_BYTES && ['jpg', 'jpeg', 'png'].includes(ext)
+    ? `${head}: add it in Assets`
+    : `${head}: make it smaller, then add it in Assets`;
 };
 
 /**
@@ -126,7 +129,13 @@ export class MediaTable {
     try {
       // One from the site's root (`/media`) is on the site; one without its scheme (`//cdn.example.com/media`), wherever it names.
       const url = uploads?.url ?? '';
-      at = /^https?:\/\//i.test(url) ? new URL(url) : url.startsWith('//') ? new URL(`https:${url}`) : url.startsWith('/') && siteOrigin ? new URL(url, `${siteOrigin}/`) : null;
+      at = /^https?:\/\//i.test(url)
+        ? new URL(url)
+        : url.startsWith('//')
+          ? new URL(`https:${url}`)
+          : url.startsWith('/') && siteOrigin
+            ? new URL(url, `${siteOrigin}/`)
+            : null;
     } catch {
       at = null;
     }
@@ -189,23 +198,40 @@ export class MediaTable {
     const where = this.locate(ref.trim(), dir, file);
     // A kind of file the library does not take is never looked for, nor offered for downloading.
     const ext = file ? pathExtension(ref) : '';
-    if (file && !linkedFileFormat(ref) && !('problem' in where)) Object.assign(where, { problem: unsupportedFileProblem(ext), download: undefined });
+    if (file && !linkedFileFormat(ref) && !('problem' in where))
+      Object.assign(where, { problem: unsupportedFileProblem(ext), download: undefined });
     // An address no download may reach is never offered: the picture is left out with why, as soon as it is read.
-    const local = this.offerDownloads && where.download && downloadAddressProblem(where.download) ? new URL(where.download).host : undefined;
+    const local =
+      this.offerDownloads && where.download && downloadAddressProblem(where.download) ? new URL(where.download).host : undefined;
     const download = this.offerDownloads && !local ? where.download : undefined;
     if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local, true, this.lookup) : where.problem;
     const candidates = 'candidates' in where ? where.candidates : [];
     // The address a download would ask, offered or not; else the file it names, as written (a resized copy is a file of
     // its own where there is no original); else the reference, which one with a scheme means alike from any folder.
-    const picture = where.download ? `url:${where.download}` : 'file' in where && where.file ? `path:${where.file}` : `ref:${/^[a-z][a-z0-9+.-]*:/i.test(ref.trim()) ? ref.trim() : id}`;
+    const picture = where.download
+      ? `url:${where.download}`
+      : 'file' in where && where.file
+        ? `path:${where.file}`
+        : `ref:${/^[a-z][a-z0-9+.-]*:/i.test(ref.trim()) ? ref.trim() : id}`;
     // Every row of the plan carries it, and an inline picture's address runs to megabytes.
     const short = picture.length > 2100 ? `sha256:${createHash('sha256').update(picture).digest('hex')}` : picture;
     if (media.problem) media.picture = short;
-    this.pending.push({ media, candidates, picture: short, ...(download ? { download } : {}), ...(local ? { local } : {}), ...(file ? { file: true as const } : {}) });
+    this.pending.push({
+      media,
+      candidates,
+      picture: short,
+      ...(download ? { download } : {}),
+      ...(local ? { local } : {}),
+      ...(file ? { file: true as const } : {})
+    });
     return key;
   }
 
-  private locate(ref: string, dir: string[], file = false): ({ candidates: string[][]; file: string } | { problem: string }) & { download?: string; offSite?: true } {
+  private locate(
+    ref: string,
+    dir: string[],
+    file = false
+  ): ({ candidates: string[][]; file: string } | { problem: string }) & { download?: string; offSite?: true } {
     if (!ref) return { problem: 'it names no file' };
     let path = ref;
     const web = /^(https?:)?\/\//i.test(ref);
@@ -224,8 +250,14 @@ export class MediaTable {
       if (rest) return { candidates: this.inUploads(rest, !file), file: ['uploads', ...rest].join('/'), download };
       const segs = segmentsWithin([], path);
       const at = segs ? segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads') : -1;
-      if (segs && at >= 0) return { candidates: this.inUploads(segs.slice(at + 2), !file), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
-      if (!this.siteOrigin || url.origin !== this.siteOrigin) return { problem: `it is on the web (${url.host}), and only pictures in ${this.lookup.place} are imported`, download, offSite: true };
+      if (segs && at >= 0)
+        return { candidates: this.inUploads(segs.slice(at + 2), !file), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
+      if (!this.siteOrigin || url.origin !== this.siteOrigin)
+        return {
+          problem: `it is on the web (${url.host}), and only pictures in ${this.lookup.place} are imported`,
+          download,
+          offSite: true
+        };
     } else if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { problem: `it is not a file in ${this.lookup.place}` };
     // A path from the site's root (`/wp-content/uploads/...`) is on the old site too.
     else if (ref.startsWith('/') && this.siteOrigin) {
@@ -242,7 +274,8 @@ export class MediaTable {
     const segs = segmentsWithin(dir, path.split(/[?#]/)[0]);
     if (!segs) return { problem: `its address leads outside ${this.lookup.place}`, download };
     const at = segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads');
-    if (at >= 0) return { candidates: this.inUploads(segs.slice(at + 2), !file), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
+    if (at >= 0)
+      return { candidates: this.inUploads(segs.slice(at + 2), !file), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
     // A path from the site's root: the folder itself, or a static site's static/ or public/ folder.
     return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs], file: segs.join('/'), download };
   }
@@ -274,7 +307,13 @@ export class MediaTable {
           for (const c of p.candidates) {
             const size = await this.lookup.oversize(c, MAX_PICTURE_BYTES);
             if (size !== null) {
-              big = { size, ext: extname(c[c.length - 1]).slice(1).toLowerCase(), named: c[c.length - 1] === own };
+              big = {
+                size,
+                ext: extname(c[c.length - 1])
+                  .slice(1)
+                  .toLowerCase(),
+                named: c[c.length - 1] === own
+              };
               break;
             }
           }
@@ -310,7 +349,13 @@ export class MediaTable {
       } else {
         const ext = extname(found.path).toLowerCase();
         // A file is the kind its link's address names (add); a picture is one the library takes, an SVG drawing included.
-        const refused = p.file ? (formatOfExtension(ext) ? null : unsupportedFileProblem(ext.slice(1))) : !PICTURE_PLACES.includes(ext.slice(1)) ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG)' : null;
+        const refused = p.file
+          ? formatOfExtension(ext)
+            ? null
+            : unsupportedFileProblem(ext.slice(1))
+          : !PICTURE_PLACES.includes(ext.slice(1))
+            ? 'it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG)'
+            : null;
         if (refused) {
           p.media.problem = refused;
           p.media.picture = `file:${found.path}`;

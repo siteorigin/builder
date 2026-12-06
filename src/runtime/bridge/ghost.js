@@ -25,7 +25,8 @@ export function ghostSpecOf(spec) {
   if (!spec || typeof spec !== 'object') return null;
   const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
   if (!num(spec.z, 0.05, 8) || !num(spec.pad, 0, 32) || typeof spec.key !== 'string' || !spec.key || spec.key.length > 500) return null;
-  const color = typeof spec.color === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(spec.color.trim()) ? spec.color.trim() : null;
+  const color =
+    typeof spec.color === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(spec.color.trim()) ? spec.color.trim() : null;
   return color ? { key: spec.key, color, z: spec.z, pad: spec.pad } : null;
 }
 export const ghostWanted = () => !!bridge.ghostSpec && !!bridge.selected && bridge.mode === 'edit' && !bridge.editing;
@@ -43,7 +44,8 @@ function staysPut(el) {
   const pinnedBox = (e) => {
     const s = getComputedStyle(e);
     if (s.position === 'sticky' || s.position === 'fixed') return true;
-    if (s.display === 'contents') for (const c of Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(e)) if (pinnedBox(c)) return true;
+    if (s.display === 'contents')
+      for (const c of Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(e)) if (pinnedBox(c)) return true;
     return false;
   };
   if (pinnedBox(el)) return true;
@@ -59,12 +61,34 @@ function ghostCan() {
   const els = findAll(bridge.selected).filter((el) => rectOf(el));
   if (!els.length || els.some((el) => staysPut(el)) || topLayerShown()) return false;
   const rs = getComputedStyle(document.documentElement);
-  return rs.transform === 'none' && rs.scale === 'none' && rs.rotate === 'none' && rs.translate === 'none' && (!rs.zoom || rs.zoom === '1' || rs.zoom === 'normal');
+  return (
+    rs.transform === 'none' &&
+    rs.scale === 'none' &&
+    rs.rotate === 'none' &&
+    rs.translate === 'none' &&
+    (!rs.zoom || rs.zoom === '1' || rs.zoom === 'normal')
+  );
 }
 /** The document scrolled: the page draws the outline until the scroll has stopped. */
 export function noteGhostScroll() {
   if (!ghostWanted()) return dropGhost();
-  if (!bridge.ghost) bridge.ghost = ghostCan() ? { refused: false, host: null, root: null, boxes: [], drawn: '', ltr: getComputedStyle(document.documentElement).direction !== 'rtl', shown: false, told: false, scrolling: true, showing: 0, endTimer: 0, releaseTimer: 0 } : { refused: true, endTimer: 0 };
+  if (!bridge.ghost)
+    bridge.ghost = ghostCan()
+      ? {
+          refused: false,
+          host: null,
+          root: null,
+          boxes: [],
+          drawn: '',
+          ltr: getComputedStyle(document.documentElement).direction !== 'rtl',
+          shown: false,
+          told: false,
+          scrolling: true,
+          showing: 0,
+          endTimer: 0,
+          releaseTimer: 0
+        }
+      : { refused: true, endTimer: 0 };
   bridge.ghost.scrolling = true;
   clearTimeout(bridge.ghost.releaseTimer);
   bridge.ghost.releaseTimer = 0;
@@ -111,7 +135,10 @@ function headerArea(headers) {
   const out = [];
   for (let i = 0; i + 1 < ys.length; i++) {
     const [top, bottom] = [ys[i], ys[i + 1]];
-    const runs = hs.filter((r) => r.y <= top && r.y + r.height >= bottom).map((r) => [r.x, r.x + r.width]).sort((a, b) => a[0] - b[0]);
+    const runs = hs
+      .filter((r) => r.y <= top && r.y + r.height >= bottom)
+      .map((r) => [r.x, r.x + r.width])
+      .sort((a, b) => a[0] - b[0]);
     let run = null;
     for (const [l, r] of runs) {
       if (run && l <= run[1]) run[1] = Math.max(run[1], r);
@@ -138,7 +165,8 @@ export function placeGhost(boxes, headers) {
     host.id = GHOST_HOST;
     host.setAttribute('aria-hidden', 'true');
     // At the page's own origin before it is measured against, taking no room and no pointer.
-    host.style.cssText = 'all: initial; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none;';
+    host.style.cssText =
+      'all: initial; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483647; pointer-events: none;';
     bridge.ghost.root = host.attachShadow({ mode: 'open' });
     bridge.ghost.host = host;
     root.appendChild(host);
@@ -150,14 +178,35 @@ export function placeGhost(boxes, headers) {
   const placed = boxes.filter(Boolean).map((b) => {
     const left = b.x - room - at.left;
     const top = b.y - room - at.top;
-    return { left, top, width: Math.max(0, Math.min(b.x + b.width + room - at.left, width) - left), height: Math.max(0, Math.min(b.y + b.height + room - at.top, height) - top) };
+    return {
+      left,
+      top,
+      width: Math.max(0, Math.min(b.x + b.width + room - at.left, width) - left),
+      height: Math.max(0, Math.min(b.y + b.height + room - at.top, height) - top)
+    };
   });
   // Never on the site's header (#1315), as the editor draws it: a header that stays in view while the document scrolls
   // is cut out where it is this frame. The header's own elements are outlined whole.
   const n = (v) => String(Math.round(v * 100) / 100);
-  const holes = headerCtx(bridge.selected) ? [] : headerArea(headers).map((r) => `M${n(r.x - at.left)} ${n(r.y - at.top)}H${n(r.x + r.width - at.left)}V${n(r.y + r.height - at.top)}H${n(r.x - at.left)}Z`);
+  const holes = headerCtx(bridge.selected)
+    ? []
+    : headerArea(headers).map(
+        (r) => `M${n(r.x - at.left)} ${n(r.y - at.top)}H${n(r.x + r.width - at.left)}V${n(r.y + r.height - at.top)}H${n(r.x - at.left)}Z`
+      );
   // The plane reaches past every hole, however far down a long document: a hole outside it would be filled instead.
-  const far = 100000 + Math.ceil(Math.max(0, ...headers.flatMap((r) => [Math.abs(r.x - at.left), Math.abs(r.y - at.top), Math.abs(r.x + r.width - at.left), Math.abs(r.y + r.height - at.top)])));
+  const far =
+    100000 +
+    Math.ceil(
+      Math.max(
+        0,
+        ...headers.flatMap((r) => [
+          Math.abs(r.x - at.left),
+          Math.abs(r.y - at.top),
+          Math.abs(r.x + r.width - at.left),
+          Math.abs(r.y + r.height - at.top)
+        ])
+      )
+    );
   const clip = holes.length ? `path(evenodd, "M-${far} -${far}H${far}V${far}H-${far}Z${holes.join('')}")` : '';
   // In the document's own pixels: unchanged while the document scrolls, so nothing is drawn again for it (but a cut
   // for a header that stays in view moves with it).

@@ -50,29 +50,29 @@ const ENTRY = [
   // The run stops short of a request about an element that the allowed work has since removed.
   "  cutOff: () => { const c = useStore.getState().conversation; flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null, conversation: { ...c, messages: c.messages.map((m) => m.role === 'assistant' ? { ...m, result: { status: 'partial', incomplete: true, summary: 'Stopped early.', changes: [], validation: [], canUndo: false } } : { ...m, context: { ...m.context, scope: 'selection', selection: { owner: { kind: 'page', id: window.home }, instancePath: [], nodeId: 'nd_gone' }, selectionLabel: 'Old section' } }) } })); },",
   // Two layers of Home selected together, as Layers picks them, and Edit and Preview as the toolbar switches them.
-  "  group: (lead = 0) => { const first = element(0); flushSync(() => setState({ selection: element(lead), layerSet: { owner: first.owner, ids: [first.nodeId, element(1).nodeId], anchor: first.nodeId } })); },",
-  "  selected: () => useStore.getState().selection && useStore.getState().selection.nodeId,",
-  "  nodeId: (i) => element(i).nodeId,",
-  "  mode: (m) => flushSync(() => setMode(m)),",
-  "  aside: () => useStore.getState().chatSetAside,",
+  '  group: (lead = 0) => { const first = element(0); flushSync(() => setState({ selection: element(lead), layerSet: { owner: first.owner, ids: [first.nodeId, element(1).nodeId], anchor: first.nodeId } })); },',
+  '  selected: () => useStore.getState().selection && useStore.getState().selection.nodeId,',
+  '  nodeId: (i) => element(i).nodeId,',
+  '  mode: (m) => flushSync(() => setMode(m)),',
+  '  aside: () => useStore.getState().chatSetAside,',
   // What an earlier Yes noted for the conversation.
-  "  noted: (target) => flushSync(() => useStore.setState({ chatSetAside: { c_1: target } })),",
+  '  noted: (target) => flushSync(() => useStore.setState({ chatSetAside: { c_1: target } })),',
   // A page with nothing on it yet, shown: its starters ask for more than the page.
   "  emptyPage: () => { const snap = useStore.getState().snapshot; const home = snap.state.pages[window.home]; const page = { ...home, id: 'pg_empty', title: 'Empty', route: '/empty', rootIds: [], nodes: {} }; flushSync(() => setState({ snapshot: { ...snap, state: { ...snap.state, pages: { ...snap.state.pages, pg_empty: page } } }, pageId: 'pg_empty', selection: null })); },",
-  "  goHome: () => flushSync(() => setState({ pageId: window.home, selection: null })),",
+  '  goHome: () => flushSync(() => setState({ pageId: window.home, selection: null })),',
   // The author edits Home's title: the site is no longer as its starter made it (#3842).
   "  edit: () => { const snap = useStore.getState().snapshot; const home = snap.state.pages[window.home]; flushSync(() => setState({ snapshot: { ...snap, revision: snap.revision + 1, state: { ...snap.state, pages: { ...snap.state.pages, [window.home]: { ...home, title: 'Welcome' } } } } })); },",
-  "  select: (i) => flushSync(() => setState({ selection: i === null ? null : element(i) })),",
+  '  select: (i) => flushSync(() => setState({ selection: i === null ? null : element(i) })),',
   // The run goes on and finishes; the conversation keeps its answered question.
   "  finish: () => { const c = useStore.getState().conversation; flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null, conversation: { ...c, messages: c.messages.map((m) => m.role === 'assistant' ? { ...m, result: { status: 'success', summary: 'Done.', changes: [], validation: [], canUndo: false } } : m) } })); },",
   "  show: (id) => flushSync(() => useStore.setState({ conversation: id === 'c_1' ? window.kept : { id, title: 'Other', createdAt: time, messages: [] } })),",
-  "  keep: () => { window.kept = useStore.getState().conversation; },",
+  '  keep: () => { window.kept = useStore.getState().conversation; },',
   '  grants: () => useStore.getState().chatSiteGrants,',
   // The question settles in the transcript (the run's own update) before the answer's reply comes back.
   "  settle: () => { const c = useStore.getState().conversation; flushSync(() => useStore.setState({ runStatus: 'running', conversation: { ...c, messages: c.messages.map((m) => m.role === 'assistant' ? { ...m, questions: m.questions.map((q) => ({ ...q, answered: q.choices[0] })) } : m) } })); },",
-  "  scope: () => useStore.getState().chatContextEnabled.scope,",
+  '  scope: () => useStore.getState().chatContextEnabled.scope,',
   "  ask: () => flushSync(() => useStore.setState({ runStatus: 'awaiting-input' })),",
-  "  toasts: () => useStore.getState().toasts.map((t) => t.text)",
+  '  toasts: () => useStore.getState().toasts.map((t) => t.text)',
   '};'
 ].join('\n');
 
@@ -102,13 +102,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'chat-site-grant',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -144,7 +149,9 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     if (!opts.fresh) delete state.manifest.starterSite;
     return state;
   };
-  const mount = async (opts: { guest?: boolean; plain?: boolean; scope?: 'page'; idle?: boolean; selected?: boolean; single?: boolean; fresh?: boolean } = {}) => {
+  const mount = async (
+    opts: { guest?: boolean; plain?: boolean; scope?: 'page'; idle?: boolean; selected?: boolean; single?: boolean; fresh?: boolean } = {}
+  ) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -152,12 +159,22 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([state, o]) => (globalThis as unknown as { mount(s: unknown, o: unknown): void }).mount(state, o), [starter(opts), opts] as unknown[]);
+    await page.evaluate(([state, o]) => (globalThis as unknown as { mount(s: unknown, o: unknown): void }).mount(state, o), [
+      starter(opts),
+      opts
+    ] as unknown[]);
   };
-  const calls = (path: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
+  const calls = (path: string) =>
+    page.evaluate(
+      (p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)),
+      path
+    );
   const chip = () => page.locator('.composer .scope-chip');
   const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
   /** Sends a message and returns the scope it went with. */
@@ -174,9 +191,25 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
       const answerBox = page.getByRole('textbox', { name: 'Your answer', exact: true });
       await answerBox.fill('ok');
       await answerBox.press('Enter');
-    } else await page.getByRole('button', { name: how === 'click yes' ? 'Yes, allow changes across the whole site' : 'No, only change Home', exact: true }).click();
+    } else
+      await page
+        .getByRole('button', {
+          name: how === 'click yes' ? 'Yes, allow changes across the whole site' : 'No, only change Home',
+          exact: true
+        })
+        .click();
     await expect.poll(async () => (await calls('ai.answer')).length).toBe(1);
-    expect((await calls('ai.answer'))[0]).toEqual(['run_c_1', 'q_1', how === 'type ok' ? 'ok' : how === 'click plain yes' ? 'Yes' : how === 'click yes' ? 'Yes, allow changes across the whole site' : 'No, only change Home']);
+    expect((await calls('ai.answer'))[0]).toEqual([
+      'run_c_1',
+      'q_1',
+      how === 'type ok'
+        ? 'ok'
+        : how === 'click plain yes'
+          ? 'Yes'
+          : how === 'click yes'
+            ? 'Yes, allow changes across the whole site'
+            : 'No, only change Home'
+    ]);
   };
   const narrowToPage = async () => {
     await chip().click();
@@ -530,7 +563,9 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await mount({ single: true, guest: true });
     const note = page.locator('#ai-question-scope');
     await note.waitFor();
-    expect(await note.textContent()).toBe(' Yes lets this request change the whole site. Just Workshop allows that page alone, for this request only.');
+    expect(await note.textContent()).toBe(
+      ' Yes lets this request change the whole site. Just Workshop allows that page alone, for this request only.'
+    );
   });
 
   it('widens a live-session guest’s turn alone: the host’s later requests keep their scope', async () => {

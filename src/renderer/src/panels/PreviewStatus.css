@@ -6,61 +6,246 @@
      (tokens.css), and keeps one width from state to state, so it never jumps as setting up turns into starting. */
   /* The layer itself lets clicks through (Preview's pill stays usable beneath it); only the card takes them. On a short
      canvas the card keeps its footer in view and its body scrolls. */
-  .canvas-state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: var(--z-canvas-state); pointer-events: none; }
+  .canvas-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: var(--z-canvas-state);
+    pointer-events: none;
+  }
   /* The card keeps clear of the canvas's foot (--foot-top, its measured top), so Back to editing and Stop are always
      there. */
-  .canvas-state { padding-bottom: max(16px, calc(var(--foot-top, 0px) + 12px)); }
-  .status-card { pointer-events: auto; display: flex; flex-direction: column; max-height: 100%; width: min(500px, 100%); border-radius: var(--r-md); background: var(--panel); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); overflow: hidden; color: var(--text); font-size: 13px; line-height: 1.5; }
-  .status-card-body { display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 22px 24px 20px; }
-  .status-card-mark { display: flex; margin-bottom: 14px; }
-  .status-card h3 { margin: 0 0 6px; font-size: 15px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
-  .status-card-text { display: flex; flex-direction: column; gap: 8px; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
-  .status-card-text p { margin: 0; }
+  .canvas-state {
+    padding-bottom: max(16px, calc(var(--foot-top, 0px) + 12px));
+  }
+  .status-card {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+    width: min(500px, 100%);
+    border-radius: var(--r-md);
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    overflow: hidden;
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .status-card-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+    padding: 22px 24px 20px;
+  }
+  .status-card-mark {
+    display: flex;
+    margin-bottom: 14px;
+  }
+  .status-card h3 {
+    margin: 0 0 6px;
+    font-size: 15px;
+    line-height: 1.35;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+  .status-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--text-2);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .status-card-text p {
+    margin: 0;
+  }
   /* What stays safe is the one line in full ink, as on the failure screen: it answers the first thing a person asks. */
-  .status-card-text .status-card-safe { color: var(--text); font-weight: 500; }
+  .status-card-text .status-card-safe {
+    color: var(--text);
+    font-weight: 500;
+  }
 
   /* Technical details: folded away, for everyone, selectable, in a scrolling box so a long log never pushes the way
      back off the card. */
-  .status-card-details { margin-top: 14px; }
-  .status-card-details pre { margin: 2px 0 0; padding: 9px 11px; max-height: min(24vh, 180px); overflow: auto; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--border); color: var(--text-2); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .status-card-details {
+    margin-top: 14px;
+  }
+  .status-card-details pre {
+    margin: 2px 0 0;
+    padding: 9px 11px;
+    max-height: min(24vh, 180px);
+    overflow: auto;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font: 12px/1.55 var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
 
   /* A help action that did not work, said where the person is looking, with what to do by hand. Empty until then: out
      of the flow, still in the page so a screen reader hears it fill. */
-  .status-card-note { margin-top: 12px; color: var(--text); }
-  .status-card-note:empty { position: absolute; margin: 0; }
-  .status-card-note p { margin: 0; }
-  .status-card-report { display: block; box-sizing: border-box; width: 100%; height: min(24vh, 180px); resize: none; margin: 6px 0 0; padding: 9px 11px; overflow: auto; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--border-control); color: var(--text-2); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-  .status-card-path { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; user-select: text; }
+  .status-card-note {
+    margin-top: 12px;
+    color: var(--text);
+  }
+  .status-card-note:empty {
+    position: absolute;
+    margin: 0;
+  }
+  .status-card-note p {
+    margin: 0;
+  }
+  .status-card-report {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: min(24vh, 180px);
+    resize: none;
+    margin: 6px 0 0;
+    padding: 9px 11px;
+    overflow: auto;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    border: 1px solid var(--border-control);
+    color: var(--text-2);
+    font: 12px/1.55 var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .status-card-path {
+    font: 12px/1.5 var(--mono);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
 
-  .status-card-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 10px 16px; border-top: 1px solid var(--border); background: var(--panel-2); }
-  .status-card-help { display: flex; align-items: center; gap: 2px; margin-left: -8px; margin-right: auto; }
-  .status-card-help .btn { color: var(--text-2); }
-  .status-card-help .btn:hover { color: var(--text); }
-  .status-card-help .btn svg { width: 13px; height: 13px; }
-  .status-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
+  .status-card-foot {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px 10px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .status-card-help {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: -8px;
+    margin-right: auto;
+  }
+  .status-card-help .btn {
+    color: var(--text-2);
+  }
+  .status-card-help .btn:hover {
+    color: var(--text);
+  }
+  .status-card-help .btn svg {
+    width: 13px;
+    height: 13px;
+  }
+  .status-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-left: auto;
+  }
 
   /* The mark inside its progress ring, while the preview is on its way. */
-  .starting-mark { position: relative; display: grid; place-items: center; width: 52px; height: 52px; }
-  .starting-mark > svg { position: absolute; }
-  .starting-mark .spinner.lg { width: 52px; height: 52px; border-width: 2px; border-color: color-mix(in srgb, var(--accent) 18%, transparent); border-top-color: var(--accent); }
+  .starting-mark {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+  }
+  .starting-mark > svg {
+    position: absolute;
+  }
+  .starting-mark .spinner.lg {
+    width: 52px;
+    height: 52px;
+    border-width: 2px;
+    border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+    border-top-color: var(--accent);
+  }
 
   /* The steps of a start under way (#3264): one row each, its mark, its name and its time in a column of their own, so
      a running time ticks without moving anything. Done in the card's secondary ink, the one under way in full ink, the
      ones to come quietest. */
-  .start-steps { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45; }
-  .start-step { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; color: var(--text-3); }
-  .start-step.done { color: var(--text-2); }
-  .start-step.current { color: var(--text); font-weight: 500; }
-  .start-step-icon { display: grid; place-items: center; width: 14px; height: 14px; }
-  .start-step-icon svg { width: 13px; height: 13px; }
-  .start-step.done .start-step-icon { color: var(--accent); }
-  .start-step.next .start-step-icon svg { width: 8px; height: 8px; }
-  .start-step-icon .spinner { width: 11px; height: 11px; border-width: 1.5px; }
-  .start-step-time { font-variant-numeric: tabular-nums; color: var(--text-3); font-weight: 400; }
+  .start-steps {
+    list-style: none;
+    margin: 2px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .start-step {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-3);
+  }
+  .start-step.done {
+    color: var(--text-2);
+  }
+  .start-step.current {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .start-step-icon {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+  }
+  .start-step-icon svg {
+    width: 13px;
+    height: 13px;
+  }
+  .start-step.done .start-step-icon {
+    color: var(--accent);
+  }
+  .start-step.next .start-step-icon svg {
+    width: 8px;
+    height: 8px;
+  }
+  .start-step-icon .spinner {
+    width: 11px;
+    height: 11px;
+    border-width: 1.5px;
+  }
+  .start-step-time {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+    font-weight: 400;
+  }
 
   @media (forced-colors: active) {
-    .status-card { border-color: CanvasText; }
+    .status-card {
+      border-color: CanvasText;
+    }
     /* The step under way keeps a ring with a mark of its own, apart from the plain circles of the steps to come. */
-    .start-step-icon .spinner { forced-color-adjust: none; border-color: GrayText; border-top-color: Highlight; }
+    .start-step-icon .spinner {
+      forced-color-adjust: none;
+      border-color: GrayText;
+      border-top-color: Highlight;
+    }
   }
 }

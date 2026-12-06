@@ -16,7 +16,8 @@ const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business' });
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 const pageRow = (title) => win.locator('.side-panel-view:not([hidden]) .pages-list [data-page]', { hasText: title }).first();
 /** The header menu as visitors read it, in the canvas. */
 const menu = async () => (await frame.locator('#so-site-nav ul a').allInnerTexts()).map((t) => t.trim());
@@ -78,7 +79,9 @@ assert.equal((await snapshot()).state.pages[portfolio.id].title, 'Portfolio', 't
 // The labels say Lookbook again under the title Portfolio, but the author has answered: the offer does not come back.
 assert.equal(await offer.count(), 0, 'an answered offer does not come back');
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.equal((await snapshot()).state.pages[portfolio.id].title, 'Lookbook', 'the second undo takes the rename back'));
+await eventually(async () =>
+  assert.equal((await snapshot()).state.pages[portfolio.id].title, 'Lookbook', 'the second undo takes the rename back')
+);
 
 step('rename from the inspector, choosing only the heading');
 await pageRow('Lookbook').click();
@@ -88,7 +91,11 @@ await titleField.fill('Gallery');
 // Leaving the field for the next control commits the rename, and focus stays where the author put it.
 await titleField.press('Tab');
 await offer.waitFor();
-assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'About Address', 'focus moved to the address explanation');
+assert.equal(
+  await win.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+  'About Address',
+  'focus moved to the address explanation'
+);
 await offer.getByRole('checkbox', { name: 'Header menu link' }).uncheck();
 await offer.getByRole('checkbox', { name: 'Footer link' }).uncheck();
 await offer.getByRole('button', { name: 'Update label' }).click();
@@ -112,7 +119,23 @@ assert.equal(await heading(), 'Gallery');
 step('a site with an external link and a page outside the menu');
 const s1 = await snapshot();
 const header = s1.state.site.shell.header.rootIds[0];
-assert.ok((await apply([{ type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'links', index: 3, item: { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } } }], 'Add shop link')).ok);
+assert.ok(
+  (
+    await apply(
+      [
+        {
+          type: 'instance.listInsert',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: header,
+          prop: 'links',
+          index: 3,
+          item: { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } }
+        }
+      ],
+      'Add shop link'
+    )
+  ).ok
+);
 assert.ok((await apply([{ type: 'page.create', title: 'Notes', layoutId: 'intro' }], 'Add page Notes')).ok);
 await pageRow('Notes').waitFor();
 await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Shop', 'Lookbook']), 30000);
@@ -151,12 +174,16 @@ assert.equal(await note.count(), 0, 'no menu order to offer for a page outside t
 
 step('Copy from header menu fills the footer’s links with the header’s top-level links, and Undo brings its own back (#575)');
 /** The footer's Explore links as visitors read them, in the canvas. */
-const footerLinks = async () => (await frame.locator('footer:not(main footer) nav').first().locator('a').allInnerTexts()).map((t) => t.trim());
+const footerLinks = async () =>
+  (await frame.locator('footer:not(main footer) nav').first().locator('a').allInnerTexts()).map((t) => t.trim());
 /** The shared header's and footer's stored links: label and destination of each top-level one, and every row's ID. */
 const stored = async () => {
   const st = (await snapshot()).state;
   const rows = (part) => st.site.shell[part].nodes[st.site.shell[part].rootIds[0]].props.links;
-  const shown = (part) => rows(part).filter((l, i) => !(i > 0 && l.sub)).map((l) => [l.label, JSON.stringify(l.link)]);
+  const shown = (part) =>
+    rows(part)
+      .filter((l, i) => !(i > 0 && l.sub))
+      .map((l) => [l.label, JSON.stringify(l.link)]);
   return { header: shown('header'), footer: shown('footer'), footerIds: rows('footer').map((l) => l.id) };
 };
 const footerOwn = await footerLinks();
@@ -170,8 +197,14 @@ const footerList = win.locator('#dock-panel-inspect [data-list="links"]');
 const copy = footerList.getByRole('button', { name: 'Copy from header menu' });
 await copy.waitFor({ timeout: 10000 });
 // Offered for the footer's links only, not for its contact links.
-assert.equal(await win.locator('#dock-panel-inspect [data-list="contact"]').getByRole('button', { name: 'Copy from header menu' }).count(), 0);
-assert.match(await footerList.locator('.insp-note', { hasText: 'Replaces' }).innerText(), new RegExp(`Replaces the ${footerOwn.length} links here`));
+assert.equal(
+  await win.locator('#dock-panel-inspect [data-list="contact"]').getByRole('button', { name: 'Copy from header menu' }).count(),
+  0
+);
+assert.match(
+  await footerList.locator('.insp-note', { hasText: 'Replaces' }).innerText(),
+  new RegExp(`Replaces the ${footerOwn.length} links here`)
+);
 await copy.click();
 await eventually(async () => {
   const now = await stored();
@@ -195,7 +228,9 @@ const byTitle = async (titles) => {
   const st = (await snapshot()).state;
   return titles.map((t) => st.site.pageOrder.find((id) => st.pages[id].title === t));
 };
-assert.ok((await apply([{ type: 'page.reorder', pageIds: await byTitle(['Home', 'About', 'Contact', 'Works', 'Notes']) }], 'Reorder pages')).ok);
+assert.ok(
+  (await apply([{ type: 'page.reorder', pageIds: await byTitle(['Home', 'About', 'Contact', 'Works', 'Notes']) }], 'Reorder pages')).ok
+);
 await pageMenu('Works', 'Move up');
 await note.waitFor();
 assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Shop', 'Lookbook']);
@@ -226,9 +261,20 @@ await win.getByRole('option', { name: /Edit header menu/ }).click();
 const headerList = win.locator('#dock-panel-inspect [data-list="links"]');
 const order = headerList.getByRole('combobox', { name: 'Order' });
 await order.waitFor({ timeout: 10000 });
-await eventually(async () => assert.ok(await headerList.evaluate((list) => !!document.activeElement?.matches('.list-editor-head .title') && list.contains(document.activeElement)), 'focus lands on the first of the menu’s links'));
+await eventually(async () =>
+  assert.ok(
+    await headerList.evaluate(
+      (list) => !!document.activeElement?.matches('.list-editor-head .title') && list.contains(document.activeElement)
+    ),
+    'focus lands on the first of the menu’s links'
+  )
+);
 assert.equal(await order.inputValue(), 'follow');
-assert.equal(await headerList.getByRole('button', { name: /^Move .+ (up|down)$/ }).count(), 0, 'links have no manual move controls while the menu follows Pages');
+assert.equal(
+  await headerList.getByRole('button', { name: /^Move .+ (up|down)$/ }).count(),
+  0,
+  'links have no manual move controls while the menu follows Pages'
+);
 assert.match(await headerList.innerText(), /To move a link here, choose Own order/);
 
 step('moving a page in Pages moves the menu with it, with no note, and one Undo takes both back');

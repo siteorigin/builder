@@ -32,7 +32,17 @@ const PRACTICE = '.canvas .form-practice';
 const TOAST = '.toasts .toast';
 // Every control a bar of the foot offers: each must be reachable by a pointer at its centre.
 const ACTIONS = { foot: '.canvas .canvas-foot button' };
-const PARTS = { foot: '.canvas .canvas-foot', addressFull: '.canvas .pill-address-full', pill: PILL, run: RUN, issue: ISSUE, practice: PRACTICE, page: '.canvas .frame-box', toasts: '.toasts', toast: TOAST };
+const PARTS = {
+  foot: '.canvas .canvas-foot',
+  addressFull: '.canvas .pill-address-full',
+  pill: PILL,
+  run: RUN,
+  issue: ISSUE,
+  practice: PRACTICE,
+  page: '.canvas .frame-box',
+  toasts: '.toasts',
+  toast: TOAST
+};
 
 const { app, win, errors } = await launch(WORK);
 const written = [];
@@ -42,43 +52,54 @@ await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system', 
 
 /** Where each part stands, in window pixels, and how far into the canvas's visible area the page reaches. */
 async function measure() {
-  return win.evaluate(([parts, actions]) => {
-    const out = {};
-    const canvas = document.querySelector('.canvas')?.getBoundingClientRect();
-    out.canvas = canvas && { top: Math.round(canvas.top), bottom: Math.round(canvas.bottom), height: Math.round(canvas.height) };
-    for (const [name, sel] of Object.entries(parts)) {
-      const els = [...document.querySelectorAll(sel)];
-      const boxes = els.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0);
-      if (!boxes.length) continue;
-      const top = Math.min(...boxes.map((r) => r.top));
-      const bottom = Math.max(...boxes.map((r) => r.bottom));
-      out[name] = { top: Math.round(top), bottom: Math.round(bottom), left: Math.round(Math.min(...boxes.map((r) => r.left))), right: Math.round(Math.max(...boxes.map((r) => r.right))) };
-      if (name !== 'page' && name !== 'toasts' && name !== 'toast') out[name].z = getComputedStyle(els[0]).zIndex;
-    }
-    // The foot's rows, which never overlap one another.
-    const rows = [...document.querySelectorAll('.canvas .canvas-foot > :not(.sr-only)')].map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0);
-    out.overlaps = 0;
-    for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
-      const a = rows[i];
-      const b = rows[j];
-      if (a.left < b.right && b.left < a.right && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) out.overlaps++;
-    }
-    const scroll = document.querySelector('.canvas-scroll');
-    if (scroll && out.page) out.pageVisibleBottom = Math.round(Math.min(out.page.bottom, scroll.getBoundingClientRect().bottom));
-    // Each bar's own action, and whether a pointer at its centre reaches it rather than something standing over it.
-    out.covered = [];
-    for (const [name, sel] of Object.entries(actions)) {
-      for (const el of document.querySelectorAll(sel)) {
-        const r = el.getBoundingClientRect();
-        if (!r.width || !r.height) continue;
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        if (!hit || !el.contains(hit)) out.covered.push(`${name}: ${el.textContent.trim() || el.getAttribute('aria-label')}`);
+  return win.evaluate(
+    ([parts, actions]) => {
+      const out = {};
+      const canvas = document.querySelector('.canvas')?.getBoundingClientRect();
+      out.canvas = canvas && { top: Math.round(canvas.top), bottom: Math.round(canvas.bottom), height: Math.round(canvas.height) };
+      for (const [name, sel] of Object.entries(parts)) {
+        const els = [...document.querySelectorAll(sel)];
+        const boxes = els.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0);
+        if (!boxes.length) continue;
+        const top = Math.min(...boxes.map((r) => r.top));
+        const bottom = Math.max(...boxes.map((r) => r.bottom));
+        out[name] = {
+          top: Math.round(top),
+          bottom: Math.round(bottom),
+          left: Math.round(Math.min(...boxes.map((r) => r.left))),
+          right: Math.round(Math.max(...boxes.map((r) => r.right)))
+        };
+        if (name !== 'page' && name !== 'toasts' && name !== 'toast') out[name].z = getComputedStyle(els[0]).zIndex;
       }
-    }
-    // How far the page reaches under the foot's top: positive means a bar stands on the page.
-    if (out.foot && out.pageVisibleBottom) out.pageUnderBars = Math.max(0, out.pageVisibleBottom - out.foot.top);
-    return out;
-  }, [PARTS, ACTIONS]);
+      // The foot's rows, which never overlap one another.
+      const rows = [...document.querySelectorAll('.canvas .canvas-foot > :not(.sr-only)')]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.height > 0);
+      out.overlaps = 0;
+      for (let i = 0; i < rows.length; i++)
+        for (let j = i + 1; j < rows.length; j++) {
+          const a = rows[i];
+          const b = rows[j];
+          if (a.left < b.right && b.left < a.right && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) out.overlaps++;
+        }
+      const scroll = document.querySelector('.canvas-scroll');
+      if (scroll && out.page) out.pageVisibleBottom = Math.round(Math.min(out.page.bottom, scroll.getBoundingClientRect().bottom));
+      // Each bar's own action, and whether a pointer at its centre reaches it rather than something standing over it.
+      out.covered = [];
+      for (const [name, sel] of Object.entries(actions)) {
+        for (const el of document.querySelectorAll(sel)) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (!hit || !el.contains(hit)) out.covered.push(`${name}: ${el.textContent.trim() || el.getAttribute('aria-label')}`);
+        }
+      }
+      // How far the page reaches under the foot's top: positive means a bar stands on the page.
+      if (out.foot && out.pageVisibleBottom) out.pageUnderBars = Math.max(0, out.pageVisibleBottom - out.foot.top);
+      return out;
+    },
+    [PARTS, ACTIONS]
+  );
 }
 
 /**
@@ -92,21 +113,32 @@ async function shot(state, check, { themes = BOTH, area = 'canvas', keepFocus = 
     if (!keepFocus) await win.mouse.move(2, 450);
     await pause(250);
     for (const sel of [check].flat()) {
-      const ok = await win.locator(sel).first().isVisible().catch(() => false);
+      const ok = await win
+        .locator(sel)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!ok) throw new Error(`state "${state}" (${theme}) did not render "${sel}"; refusing to write`);
     }
-    if (count) for (const [sel, n] of Object.entries(count)) {
-      const got = await win.locator(sel).count();
-      if (got !== n) throw new Error(`state "${state}" (${theme}): ${got} of "${sel}", expected ${n}; refusing to write`);
-    }
+    if (count)
+      for (const [sel, n] of Object.entries(count)) {
+        const got = await win.locator(sel).count();
+        if (got !== n) throw new Error(`state "${state}" (${theme}): ${got} of "${sel}", expected ${n}; refusing to write`);
+      }
     // The stack's promises, checked before anything is written: every bar's action can be pressed, no bar stands on the
     // page (8px clear), and a notice stands 12px clear above the topmost bar.
     const g = await measure();
     if (g.covered.length) throw new Error(`state "${state}" (${theme}): covered ${g.covered.join(', ')}; refusing to write`);
     if (g.overlaps) throw new Error(`state "${state}" (${theme}): ${g.overlaps} rows of the foot overlap; refusing to write`);
     const tops = g.foot ? [g.foot.top] : [];
-    if (tops.length && g.pageVisibleBottom > Math.min(...tops) - 8 + 1) throw new Error(`state "${state}" (${theme}): the page ends ${Math.min(...tops) - g.pageVisibleBottom}px above the foot, under 8px; refusing to write`);
-    if (tops.length && g.toasts && g.toasts.bottom > Math.min(...tops) - 12 + 1) throw new Error(`state "${state}" (${theme}): the notices end ${Math.min(...tops) - g.toasts.bottom}px above the foot, under 12px; refusing to write`);
+    if (tops.length && g.pageVisibleBottom > Math.min(...tops) - 8 + 1)
+      throw new Error(
+        `state "${state}" (${theme}): the page ends ${Math.min(...tops) - g.pageVisibleBottom}px above the foot, under 8px; refusing to write`
+      );
+    if (tops.length && g.toasts && g.toasts.bottom > Math.min(...tops) - 12 + 1)
+      throw new Error(
+        `state "${state}" (${theme}): the notices end ${Math.min(...tops) - g.toasts.bottom}px above the foot, under 12px; refusing to write`
+      );
     const path = join(OUT, `${state}--${theme}.png`);
     if (area === 'window') await win.screenshot({ path });
     else {
@@ -126,7 +158,13 @@ let runs = 0;
 async function emit(status, mode = 'edit') {
   // Filed in the conversation the chat shows, so its question is answered there.
   const conversationId = await win.evaluate(() => window.builder.ai.conversations().then((c) => c.active.id));
-  await app.evaluate(({ BrowserWindow }, ev) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', ev), { runId: `r_${mode}_${runs}`, conversationId, kind: 'status', status, mode });
+  await app.evaluate(({ BrowserWindow }, ev) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', ev), {
+    runId: `r_${mode}_${runs}`,
+    conversationId,
+    kind: 'status',
+    status,
+    mode
+  });
   await pause(300);
 }
 async function endRun(mode = 'edit') {
@@ -142,10 +180,18 @@ async function content() {
 }
 /** Report something to the editor from the preview page, exactly as its bridge does. */
 async function bridge(type, payload) {
-  await (await content()).evaluate(([t, p]) => {
-    const navigationId = document.documentElement.dataset.soNavigation;
-    window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId, revision: p.revision ?? 0, type: t, payload: p }, '*');
-  }, [type, payload]);
+  await (
+    await content()
+  ).evaluate(
+    ([t, p]) => {
+      const navigationId = document.documentElement.dataset.soNavigation;
+      window.parent.postMessage(
+        { protocolVersion: 1, sessionId: window.name, navigationId, revision: p.revision ?? 0, type: t, payload: p },
+        '*'
+      );
+    },
+    [type, payload]
+  );
 }
 async function problem() {
   await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")' });
@@ -159,9 +205,15 @@ async function clearProblem() {
 }
 /** The app's own error notice, which stays until dismissed: asking to delete the shared header. */
 async function raiseToast(frame) {
-  await frame.locator('header').first().click({ position: { x: 40, y: 20 } });
+  await frame
+    .locator('header')
+    .first()
+    .click({ position: { x: 40, y: 20 } });
   await pause(400);
-  await win.locator('.canvas').focus().catch(() => undefined);
+  await win
+    .locator('.canvas')
+    .focus()
+    .catch(() => undefined);
   await win.keyboard.press('Delete');
   await win.locator(TOAST).first().waitFor({ timeout: 8000 });
   await pause(500);
@@ -181,7 +233,12 @@ const toEdit = async () => {
   await pause(900);
 };
 
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await pause(1500);
 
 // ---- Edit: the AI at work and a page problem, with the page ending above them ----

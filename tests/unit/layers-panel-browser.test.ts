@@ -49,13 +49,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'layers-panel',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -72,7 +77,9 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
   let page: Page;
   let errors: string[];
   // A blog too, so a collection's layouts can be opened (#953).
-  const state = applyOperations(createStarterState('business', 'Test Studio', false), [{ type: 'collection.create', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation]).state;
+  const state = applyOperations(createStarterState('business', 'Test Studio', false), [
+    { type: 'collection.create', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation
+  ]).state;
   const project = JSON.stringify(state).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -88,7 +95,10 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('.layers-tree [role="treeitem"][data-owner^="page:"]').first().waitFor();
@@ -129,7 +139,9 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
   /** The head's switcher, by what it names; the page rows of its menu, with whether each is chosen. */
   const subject = () => page.locator('.panel-head .layers-subject');
   const switcherRows = () =>
-    page.evaluate<Array<{ name: string; checked: string | null }>>(`[...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map((r) => ({ name: r.textContent.replace(/\\s+/g, ' ').trim(), checked: r.getAttribute('aria-checked') }))`);
+    page.evaluate<Array<{ name: string; checked: string | null }>>(
+      `[...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map((r) => ({ name: r.textContent.replace(/\\s+/g, ' ').trim(), checked: r.getAttribute('aria-checked') }))`
+    );
   const store = (patch: string) => page.evaluate(`window.store.setState(${patch})`);
   const storeRead = <T>(expr: string) => page.evaluate<T>(`(() => { const s = window.store.getState(); return ${expr}; })()`);
 
@@ -163,7 +175,9 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     const labels = async () => {
       await sections().nth(1).locator('.layer-name').dispatchEvent('contextmenu');
       await page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Duplicate' }).waitFor();
-      const out = await page.evaluate<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent.replace(/\\s+/g, ' ').trim())`);
+      const out = await page.evaluate<string[]>(
+        `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent.replace(/\\s+/g, ' ').trim())`
+      );
       await page.keyboard.press('Escape');
       await page.locator('[role="menu"]').waitFor({ state: 'detached' });
       // The commands' names, without the shortcut written after them.
@@ -299,7 +313,13 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(labels.findIndex((l) => l.startsWith('Edit with AI'))).toBe(labels.findIndex((l) => l.trim() === 'Inspect') + 1);
       await inspectItem().click();
       await expect.poll(focusedLabel).toBe('First field');
-      expect(await storeRead('[s.dockOpen, s.aiOpen, s.rightTab, s.selection?.nodeId, s.layerSet]')).toEqual([true, false, 'inspect', node, null]);
+      expect(await storeRead('[s.dockOpen, s.aiOpen, s.rightTab, s.selection?.nodeId, s.layerSet]')).toEqual([
+        true,
+        false,
+        'inspect',
+        node,
+        null
+      ]);
       // The menu's own hand-back of focus to the row, which comes after it closes, does not take it back.
       await page.waitForTimeout(100);
       expect(await focusedLabel()).toBe('First field');
@@ -319,7 +339,6 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await inspectItem().click();
     await expect.poll(focusedLabel).toBe('First field');
     expect(await storeRead('[s.selection?.nodeId, s.layerSet]')).toEqual([named, null]);
-
 
     await store(`{ rightTab: 'styles', selection: null }`);
     await sections().nth(1).click({ button: 'right' });
@@ -353,7 +372,9 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     // Left alone, the name takes focus once nothing more has been drawn.
     await sections().nth(1).click({ button: 'right' });
     await inspectItem().click();
-    await expect.poll(() => page.evaluate<string | undefined>(`document.activeElement?.closest('.insp-name')?.textContent`), { timeout: 3000 }).toBe('Main');
+    await expect
+      .poll(() => page.evaluate<string | undefined>(`document.activeElement?.closest('.insp-name')?.textContent`), { timeout: 3000 })
+      .toBe('Main');
     await sections().nth(1).click({ button: 'right' });
     await inspectItem().click();
     await page.waitForTimeout(150);
@@ -370,10 +391,16 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     // The Services grid as a design drawn from data, with a card's title named by an item its list doesn't hold, as an
     // entry layout's list that leaves out its own entry names one.
     const drawn = withManaged(state, 'features.grid');
-    const [pageId, grid] = Object.entries(drawn.pages).flatMap(([id, p]) => Object.values(p.nodes).flatMap((n) => (n.kind === 'instance' && drawn.components[n.definitionId]?.componentId === 'features.grid' ? [[id, n.id] as const] : [])))[0];
+    const [pageId, grid] = Object.entries(drawn.pages).flatMap(([id, p]) =>
+      Object.values(p.nodes).flatMap((n) =>
+        n.kind === 'instance' && drawn.components[n.definitionId]?.componentId === 'features.grid' ? [[id, n.id] as const] : []
+      )
+    )[0];
     const ref = { owner: { kind: 'page' as const, id: pageId }, instancePath: [grid], nodeId: 'card-title', itemPath: ['not-listed'] };
     expect(refExists(drawn, ref)).toBe(false);
-    await page.evaluate(`window.store.setState({ snapshot: { ...window.store.getState().snapshot, state: ${JSON.stringify(drawn).replace(/</g, '\\u003c')}, revision: 2 } })`);
+    await page.evaluate(
+      `window.store.setState({ snapshot: { ...window.store.getState().snapshot, state: ${JSON.stringify(drawn).replace(/</g, '\\u003c')}, revision: 2 } })`
+    );
     await page.evaluate(`window.inspectElement(${JSON.stringify(ref)})`);
     await expect.poll(focusedLabel).toBe('First field');
     expect(await storeRead('[s.mode, s.rightTab, s.selection]')).toEqual(['preview', 'inspect', ref]);
@@ -418,7 +445,8 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     const layout = state.collections.posts.settings.template!;
     const title = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.tag === 'h1')!.id;
     const headings = page.getByRole('tab', { name: 'Headings' });
-    const rows = () => page.evaluate<string[]>(`[...document.querySelectorAll('.outline-view .outline-row')].map((r) => r.getAttribute('aria-label'))`);
+    const rows = () =>
+      page.evaluate<string[]>(`[...document.querySelectorAll('.outline-view .outline-row')].map((r) => r.getAttribute('aria-label'))`);
     await store(`{ templateMode: { collectionId: 'posts', entryId: null } }`);
     await headings.click();
     await expect.poll(rows).toEqual(['Heading 1, Entry’s title']);
@@ -432,7 +460,8 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
   });
 
   it('opens a layout’s headings from Project health, and keeps a layout open for the outline command (#2305)', async () => {
-    const rows = () => page.evaluate<string[]>(`[...document.querySelectorAll('.outline-view .outline-row')].map((r) => r.getAttribute('aria-label'))`);
+    const rows = () =>
+      page.evaluate<string[]>(`[...document.querySelectorAll('.outline-view .outline-row')].map((r) => r.getAttribute('aria-label'))`);
     expect(await page.evaluate(`window.openOutline({ kind: 'template', id: 'posts' })`)).toBe(true);
     expect(await storeRead('[s.templateMode?.collectionId, !!s.templateMode?.archive, s.layersView]')).toEqual(['posts', false, 'outline']);
     await expect.poll(rows).toEqual(['Heading 1, Entry’s title']);

@@ -15,11 +15,28 @@ import { lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { makeLocalFolder } from '../runtime/cloud-files';
 import type { ReadOnlyInfo } from './session-types';
 import { LOCAL_DIR } from './session-shared';
-import { claimLock, createExclusive, judgeLock, LOCK_HEARTBEAT_MS, lockGeneration, type LockSeen, NO_LOCK, OWNER_CLAIM_GRACE_MS, parseLock, ProjectLockedError, readLock, removeClaims, removeIfUnchanged, sameLock, strictLockVerdict } from './project-lock';
+import {
+  claimLock,
+  createExclusive,
+  judgeLock,
+  LOCK_HEARTBEAT_MS,
+  lockGeneration,
+  type LockSeen,
+  NO_LOCK,
+  OWNER_CLAIM_GRACE_MS,
+  parseLock,
+  ProjectLockedError,
+  readLock,
+  removeClaims,
+  removeIfUnchanged,
+  sameLock,
+  strictLockVerdict
+} from './project-lock';
 
 /** Why a project whose folder went while it was open is read-only. */
 const FOLDER_GONE: ReadOnlyInfo = {
-  reason: 'The project folder is gone: it was moved, renamed or deleted, so it is read-only here. Close the project, then open it from where it is now.',
+  reason:
+    'The project folder is gone: it was moved, renamed or deleted, so it is read-only here. Close the project, then open it from where it is now.',
   preview: 'There is no preview: the project folder is gone.',
   canUnlock: false
 };
@@ -54,7 +71,13 @@ export interface LockHost {
 
 export async function leaseLock(session: LockHost, instanceId: string): Promise<boolean> {
   const lockPath = session.local('lock.json');
-  if (!(await fs.lstat(session.local()).then((st) => st.isDirectory(), () => false))) return false;
+  if (
+    !(await fs.lstat(session.local()).then(
+      (st) => st.isDirectory(),
+      () => false
+    ))
+  )
+    return false;
   const token = randomBytes(8).toString('hex');
   const body = toJson({ pid: process.pid, host: hostname(), instance: instanceId, token, started: new Date().toISOString() });
   if (!(await createExclusive(lockPath, body))) return false;
@@ -140,7 +163,12 @@ export async function ensureLocalDirs(session: LockHost) {
  * takes over only that owner, so two Unlocks of one owner leave one successor rather than the second displacing it.
  * `strict` takes over only the lock of an app on this computer that is gone (strictLockVerdict).
  */
-export async function acquireLock(session: LockHost, instanceId: string, force: boolean | string = false, strict = false): Promise<ProjectLockedError | null> {
+export async function acquireLock(
+  session: LockHost,
+  instanceId: string,
+  force: boolean | string = false,
+  strict = false
+): Promise<ProjectLockedError | null> {
   const lockPath = session.local('lock.json');
   const token = randomBytes(8).toString('hex');
   const body = toJson({ pid: process.pid, host: hostname(), instance: instanceId, token, started: new Date().toISOString() });
@@ -162,8 +190,13 @@ export async function acquireLock(session: LockHost, instanceId: string, force: 
     const seen = await readLock(lockPath);
     if (!seen) continue; // released meanwhile
     const verdict = strict ? strictLockVerdict(lockPath, seen, instanceId) : judgeLock(lockPath, seen, instanceId, force);
-    if (!verdict.stale) return new ProjectLockedError(`This project is already open in SiteOrigin Builder on ${verdict.owner.host}.`, verdict.owner);
-    const claim = await claimLock(lockPath, verdict.generation, { holder: token, waitMs: Math.max(0, deadline - performance.now()), ownerGone: unlocking });
+    if (!verdict.stale)
+      return new ProjectLockedError(`This project is already open in SiteOrigin Builder on ${verdict.owner.host}.`, verdict.owner);
+    const claim = await claimLock(lockPath, verdict.generation, {
+      holder: token,
+      waitMs: Math.max(0, deadline - performance.now()),
+      ownerGone: unlocking
+    });
     if (!claim) continue;
     try {
       // Under the claim, the lock must still be the one judged: content, and time (a heartbeat changes only that).
@@ -204,11 +237,13 @@ export async function withOwnClaim<T>(session: LockHost, fn: (claimed: boolean) 
   try {
     const claim =
       session.lockState === 'held'
-        ? await claimLock(session.local('lock.json'), session.lockToken!, { holder: session.lockToken!, waitMs: 1000 }).catch(async (e: unknown) => {
-            // There is nowhere to make a claim in a folder that is gone.
-            if (await session.checkFolder()) return null;
-            throw e;
-          })
+        ? await claimLock(session.local('lock.json'), session.lockToken!, { holder: session.lockToken!, waitMs: 1000 }).catch(
+            async (e: unknown) => {
+              // There is nowhere to make a claim in a folder that is gone.
+              if (await session.checkFolder()) return null;
+              throw e;
+            }
+          )
         : null;
     try {
       return await fn(!!claim);
@@ -239,7 +274,11 @@ export async function fenced<T>(session: LockHost, fn: () => Promise<T>): Promis
  */
 export async function checkFolder(session: LockHost): Promise<boolean> {
   if (session.folderGone) return true;
-  const missing = (path: string) => fs.stat(path).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT' || e.code === 'ENOTDIR');
+  const missing = (path: string) =>
+    fs.stat(path).then(
+      () => false,
+      (e: NodeJS.ErrnoException) => e.code === 'ENOENT' || e.code === 'ENOTDIR'
+    );
   // While the lock is held, both of the project's own files are looked for: a manifest being replaced by another tool
   // never looks like the whole folder going, and an empty folder made again at the old address still does. Without
   // the lock (read-only, or taken over) there may rightly be no lock file, so only the folder says.
@@ -302,7 +341,9 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
     session.lockState = 'released';
     session.lockToken = null;
     session.readOnly = {
-      reason: seen ? 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.' : 'This project’s lock was removed, so it is read-only here. Unlock it to edit.',
+      reason: seen
+        ? 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.'
+        : 'This project’s lock was removed, so it is read-only here. Unlock it to edit.',
       canUnlock: true,
       lockToken: seen ? lockGeneration(seen) : NO_LOCK
     };

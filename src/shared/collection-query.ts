@@ -112,8 +112,10 @@ export interface QueryPlace {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
-const isScalar = (v: unknown): v is QueryScalar => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v));
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
+  rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
+const isScalar = (v: unknown): v is QueryScalar =>
+  typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v));
 const count = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined);
 
 /**
@@ -216,7 +218,11 @@ export function collectionQueryKey(raw: unknown, place: QueryPlace = {}): string
 }
 
 /** The collection a query reads: the one it names, or for `$current` the one whose entry's page it is on. */
-export function queryCollection(state: ProjectState, query: Pick<CollectionQuery, 'collectionId'>, place: QueryPlace = {}): Collection | undefined {
+export function queryCollection(
+  state: ProjectState,
+  query: Pick<CollectionQuery, 'collectionId'>,
+  place: QueryPlace = {}
+): Collection | undefined {
   const id = query.collectionId === CURRENT_COLLECTION ? normalizePlace(place).entry?.collectionId : query.collectionId;
   const c = typeof id === 'string' ? own(state.collections, id) : undefined;
   return c && isObj(c.settings) && c.settings.id === id && isObj(c.entries) ? c : undefined;
@@ -303,7 +309,8 @@ function fieldReader(state: ProjectState, collection: Collection, field: string)
         };
         return isObj(v) && v.type !== 'none' && typeof v.target === 'string' ? v.target : '';
       };
-    if (schema.type === 'date' || schema.type === 'richtext' || PLAIN.has(schema.type as string)) return (e) => scalar(entryFieldValue(ctx(e), field, 'raw'));
+    if (schema.type === 'date' || schema.type === 'richtext' || PLAIN.has(schema.type as string))
+      return (e) => scalar(entryFieldValue(ctx(e), field, 'raw'));
     return undefined;
   }
   return undefined;
@@ -436,7 +443,12 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
     const read = fieldReader(state, collection, clause.field);
     if (!read) return [];
     const { op } = clause;
-    let want = op === 'exists' ? [] : op === 'in' ? (clause.value as QueryScalar[]) : [isTodayClause(collection, clause) ? today : (clause.value as QueryScalar)];
+    let want =
+      op === 'exists'
+        ? []
+        : op === 'in'
+          ? (clause.value as QueryScalar[])
+          : [isTodayClause(collection, clause) ? today : (clause.value as QueryScalar)];
     const taxonomy = clause.field === 'categories' ? 'categories' : clause.field.startsWith('terms.') ? clause.field.slice(6) : undefined;
     if (taxonomy && op !== 'exists') {
       // A term the grouping does not have matches nothing, whatever the clause asks of it; `in` passes it over and
@@ -479,7 +491,9 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
   }
 
   const except = query.excludeCurrent ? place.entry?.entryId : undefined;
-  let found = candidates(state, collection, ordered).filter((e) => isDraftEntry(e) === drafts && e.id !== except && filters.every((f) => f(e)));
+  let found = candidates(state, collection, ordered).filter(
+    (e) => isDraftEntry(e) === drafts && e.id !== except && filters.every((f) => f(e))
+  );
   if (keys.length) {
     const rows = found.map((e) => ({ e, k: keys.map((key) => key.read(e)), title: entryTitleKey(e) }));
     rows.sort((a, b) => {
@@ -531,7 +545,12 @@ export function todayPlan(state: ProjectState, raw: unknown, place: QueryPlace =
     if (!clauses.length) return undefined;
     const rest = where.filter((c) => !isTodayClause(collection, c));
     const { where: _w, offset, limit, ...kept } = query;
-    return { candidates: { ...kept, ...(rest.length ? { where: rest } : {}) }, clauses, ...(offset ? { offset } : {}), ...(limit !== undefined ? { limit } : {}) };
+    return {
+      candidates: { ...kept, ...(rest.length ? { where: rest } : {}) },
+      clauses,
+      ...(offset ? { offset } : {}),
+      ...(limit !== undefined ? { limit } : {})
+    };
   } catch {
     return undefined;
   }
@@ -541,7 +560,12 @@ export function todayPlan(state: ProjectState, raw: unknown, place: QueryPlace =
  * The date each of `entries` holds in each field a plan compares with today, in its order: a date as YYYY-MM-DD, and
  * null for none (unset, or not a date of text). What selectOnDay reads of each entry.
  */
-export function todayDates(state: ProjectState, plan: TodayPlan, entries: readonly EntryDoc[], place: QueryPlace = {}): Array<Array<string | null>> {
+export function todayDates(
+  state: ProjectState,
+  plan: TodayPlan,
+  entries: readonly EntryDoc[],
+  place: QueryPlace = {}
+): Array<Array<string | null>> {
   const collection = queryCollection(state, plan.candidates, normalizePlace(place));
   if (!collection) return entries.map(() => plan.clauses.map(() => null));
   const readers = plan.clauses.map((c) => fieldReader(state, collection, c.field));

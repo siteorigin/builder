@@ -72,7 +72,13 @@ export function useFieldReveal(selection: ElementRef, section = 'content'): Insp
   return req;
 }
 
-export const focusName = () => requestAnimationFrame(() => requestAnimationFrame(() => { const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3'); if (name) quietFocus(name); }));
+export const focusName = () =>
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const name = document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3');
+      if (name) quietFocus(name);
+    })
+  );
 
 /** Change the selection from inside the Inspector, then put focus on the new selection's name. */
 export function selectAndFocus(ref: ElementRef) {
@@ -176,7 +182,7 @@ export function useFieldRefusals(scope: string) {
   // The latest edit of each field: a reply to an older one, which a newer edit has replaced, says nothing.
   const attempts = useRef(new Map<string, number>());
   /** Commit an edit of one field, whose refusal (if it would empty a required value) is said at that field. */
-  const claim = <T,>(prop: string, at: RefusedAt, commit: () => T): T => {
+  const claim = <T>(prop: string, at: RefusedAt, commit: () => T): T => {
     const key = keyOf(prop, at);
     const attempt = (attempts.current.get(key) ?? 0) + 1;
     attempts.current.set(key, attempt);

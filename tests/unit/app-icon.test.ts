@@ -10,13 +10,20 @@ function outline(d: string): [number, number][] {
   const points: [number, number][] = [];
   let at: [number, number] = [0, 0];
   for (const [, cmd, args] of d.matchAll(/([MLCZ])([^MLCZ]*)/g)) {
-    const n = args.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    const n = args
+      .trim()
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
     if (cmd === 'M' || cmd === 'L') points.push((at = [n[0], n[1]]));
     if (cmd === 'C') {
       const [x1, y1, x2, y2, x, y] = n;
       for (let t = 0.05; t <= 1.0001; t += 0.05) {
         const u = 1 - t;
-        points.push([u ** 3 * at[0] + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x, u ** 3 * at[1] + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y]);
+        points.push([
+          u ** 3 * at[0] + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x,
+          u ** 3 * at[1] + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y
+        ]);
       }
       at = [x, y];
     }
@@ -27,7 +34,8 @@ function outline(d: string): [number, number][] {
 function inside([x, y]: [number, number], poly: [number, number][]): boolean {
   let hit = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    const [xi, yi] = poly[i],
+      [xj, yj] = poly[j];
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
   }
   return hit;
@@ -40,7 +48,12 @@ describe('the app icon', () => {
     for (const [detail, d] of Object.entries(DESIGNS)) {
       const [x0, y0, x1, y1] = addoBox(d);
       // His box's sides at mid-height and its corners' inner points (the box corners themselves are empty space).
-      for (const point of [[x0, (y0 + y1) / 2], [x1, (y0 + y1) / 2], [(x0 + x1) / 2, y0], [(x0 + x1) / 2, y1]] as [number, number][]) {
+      for (const point of [
+        [x0, (y0 + y1) / 2],
+        [x1, (y0 + y1) / 2],
+        [(x0 + x1) / 2, y0],
+        [(x0 + x1) / 2, y1]
+      ] as [number, number][]) {
         expect(inside(point, tile), `${detail}: Addo reaches ${point}, outside the tile`).toBe(true);
       }
     }

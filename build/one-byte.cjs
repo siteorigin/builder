@@ -33,7 +33,15 @@ function wideCharacters(code, limit = 5) {
 }
 
 /** `String.raw` itself, as a template's tag. */
-const isStringRaw = (tag) => tag && tag.type === 'MemberExpression' && !tag.computed && !tag.optional && tag.object.type === 'Identifier' && tag.object.name === 'String' && tag.property.type === 'Identifier' && tag.property.name === 'raw';
+const isStringRaw = (tag) =>
+  tag &&
+  tag.type === 'MemberExpression' &&
+  !tag.computed &&
+  !tag.optional &&
+  tag.object.type === 'Identifier' &&
+  tag.object.name === 'String' &&
+  tag.property.type === 'Identifier' &&
+  tag.property.name === 'raw';
 
 /** A character as a JavaScript string literal of escapes only. */
 const escaped = (ch) => {
@@ -53,7 +61,8 @@ function escapeRawTemplates(code) {
   const stack = [ast];
   while (stack.length) {
     const node = stack.pop();
-    if (node.type === 'TaggedTemplateExpression' && isStringRaw(node.tag)) for (const q of node.quasi.quasis) if (hasWide(code.slice(q.start, q.end))) quasis.push(q);
+    if (node.type === 'TaggedTemplateExpression' && isStringRaw(node.tag))
+      for (const q of node.quasi.quasis) if (hasWide(code.slice(q.start, q.end))) quasis.push(q);
     for (const key of Object.keys(node)) {
       const v = node[key];
       if (Array.isArray(v)) for (const c of v) c && typeof c.type === 'string' && stack.push(c);
@@ -66,7 +75,9 @@ function escapeRawTemplates(code) {
   let at = 0;
   for (const q of quasis) {
     // One escaped by a backslash stays (a substitution after it would be `\${`, text): the check below then names it.
-    out += code.slice(at, q.start) + code.slice(q.start, q.end).replace(WIDE, (ch, i, text) => (/(^|[^\\])(\\\\)*\\$/.test(text.slice(0, i)) ? ch : `\${${escaped(ch)}}`));
+    out +=
+      code.slice(at, q.start) +
+      code.slice(q.start, q.end).replace(WIDE, (ch, i, text) => (/(^|[^\\])(\\\\)*\\$/.test(text.slice(0, i)) ? ch : `\${${escaped(ch)}}`));
     at = q.end;
   }
   return out + code.slice(at);
@@ -92,7 +103,8 @@ function oneByteScriptsPlugin(target) {
         for (const [file, out] of Object.entries(bundle)) {
           if (out.type !== 'chunk') continue;
           const wide = wideCharacters(out.code);
-          if (wide.length) problems.push(`${file}: ${wide.map((w) => `${w.codePoint} at ${w.line}:${w.column} (…${w.context}…)`).join('; ')}`);
+          if (wide.length)
+            problems.push(`${file}: ${wide.map((w) => `${w.codePoint} at ${w.line}:${w.column} (…${w.context}…)`).join('; ')}`);
         }
         if (problems.length)
           this.error(

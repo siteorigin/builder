@@ -42,7 +42,14 @@ async function bundle(): Promise<string> {
     configFile: false,
     logLevel: 'silent',
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'render-failure', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    plugins: [
+      {
+        name: 'render-failure',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
@@ -73,7 +80,10 @@ describe.skipIf(!browserInstalled)('a screen that fails while rendering (#886)',
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>window.closings = []; window.failures = [];</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>window.closings = []; window.failures = [];</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('#screen').waitFor();
@@ -91,7 +101,9 @@ describe.skipIf(!browserInstalled)('a screen that fails while rendering (#886)',
     await page.evaluate('window.beforeFailure = true; window.breakScreen()');
     await failure().getByRole('heading', { name: 'The editor stopped working' }).waitFor();
     expect(await page.getByRole('alert').count()).toBe(0);
-    expect(await failure().innerText()).toContain('Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.');
+    expect(await failure().innerText()).toContain(
+      'Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.'
+    );
     expect(await failure().innerText()).toContain('Reload the editor to go back to your project.');
     // What went wrong, with where in the editor, folded away under Technical details.
     const detail = await failure().locator('.failure-detail').textContent();

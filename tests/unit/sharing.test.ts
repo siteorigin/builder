@@ -10,14 +10,32 @@ import { generateProject, pageFile } from '@generator/index';
 import { defaultPageTitle, pageSharing } from '@shared/sharing';
 import { searchSummary, sharingView } from '../../src/renderer/src/lib/sharing';
 
-const image = (id: string, name: string, extra: Partial<AssetRecord> = {}): AssetRecord => ({ id, name, file: `static/assets/${name.toLowerCase().replace(/ +/g, '-')}.jpg`, mime: 'image/jpeg', bytes: 1, width: 1200, height: 630, hash: id, kind: 'image', createdAt: '', ...extra });
+const image = (id: string, name: string, extra: Partial<AssetRecord> = {}): AssetRecord => ({
+  id,
+  name,
+  file: `static/assets/${name.toLowerCase().replace(/ +/g, '-')}.jpg`,
+  mime: 'image/jpeg',
+  bytes: 1,
+  width: 1200,
+  height: 630,
+  hash: id,
+  kind: 'image',
+  createdAt: '',
+  ...extra
+});
 
 /** The business starter with three photos in its library and a public URL, and the page Kitchens added. */
 function site(options: { url?: string | null } = {}) {
   let state: ProjectState = createStarterState('business', 'Test Studio', false);
-  for (const a of [image('a_kitchen', 'Kitchen', { altSuggestion: 'An oak kitchen' }), image('a_bedroom', 'Bedroom'), image('a_table', 'Studio table')]) state.assets.assets[a.id] = a;
+  for (const a of [
+    image('a_kitchen', 'Kitchen', { altSuggestion: 'An oak kitchen' }),
+    image('a_bedroom', 'Bedroom'),
+    image('a_table', 'Studio table')
+  ])
+    state.assets.assets[a.id] = a;
   state = applyOperations(state, [{ type: 'page.create', title: 'Kitchens', route: '/kitchens/' }]).state;
-  if (options.url !== null) state = applyOperations(state, [{ type: 'site.update', baseUrl: options.url ?? 'https://studio.example' }]).state;
+  if (options.url !== null)
+    state = applyOperations(state, [{ type: 'site.update', baseUrl: options.url ?? 'https://studio.example' }]).state;
   const byTitle = (title: string) => Object.values(state.pages).find((p) => p.title === title) as PageDoc;
   return { state, byTitle };
 }
@@ -60,14 +78,23 @@ describe('pageSharing', () => {
     expect(pageSharing(none, none.pages[kitchens.id]).description).toBe('');
     // Each is its own choice: a title alone leaves the description to the site, and the other way round.
     const titleOnly = apply(withSite, { type: 'page.update', pageId: kitchens.id, seoTitle: 'Our kitchens' });
-    expect(pageSharing(titleOnly, titleOnly.pages[kitchens.id])).toMatchObject({ title: 'Our kitchens', description: 'Kitchens and gardens' });
+    expect(pageSharing(titleOnly, titleOnly.pages[kitchens.id])).toMatchObject({
+      title: 'Our kitchens',
+      description: 'Kitchens and gardens'
+    });
     const descriptionOnly = apply(withSite, { type: 'page.update', pageId: kitchens.id, description: 'Oak and steel' });
-    expect(pageSharing(descriptionOnly, descriptionOnly.pages[kitchens.id])).toMatchObject({ title: 'Kitchens · Test Studio', description: 'Oak and steel' });
+    expect(pageSharing(descriptionOnly, descriptionOnly.pages[kitchens.id])).toMatchObject({
+      title: 'Kitchens · Test Studio',
+      description: 'Oak and steel'
+    });
     // Stored empty text is no choice either.
     const blank = apply(withSite, { type: 'site.update', description: 'Kitchens and gardens' });
     blank.pages[kitchens.id].seo.title = '';
     blank.pages[kitchens.id].seo.description = '';
-    expect(pageSharing(blank, blank.pages[kitchens.id])).toMatchObject({ title: 'Kitchens · Test Studio', description: 'Kitchens and gardens' });
+    expect(pageSharing(blank, blank.pages[kitchens.id])).toMatchObject({
+      title: 'Kitchens · Test Studio',
+      description: 'Kitchens and gardens'
+    });
   });
 
   it('shares a page with its own image, else the site’s, else none', () => {
@@ -93,7 +120,11 @@ describe('pageSharing', () => {
     const { state, byTitle } = site();
     const broken = apply(state, { type: 'site.update', socialImage: 'a_table' });
     broken.pages[byTitle('Kitchens').id].seo.socialImage = 'a_gone';
-    expect(pageSharing(broken, broken.pages[byTitle('Kitchens').id])).toMatchObject({ imageId: 'a_gone', image: undefined, source: 'page' });
+    expect(pageSharing(broken, broken.pages[byTitle('Kitchens').id])).toMatchObject({
+      imageId: 'a_gone',
+      image: undefined,
+      source: 'page'
+    });
   });
 
   it('shows only a picture: a document or a font is no sharing image, and an empty ID is no choice', () => {
@@ -123,14 +154,23 @@ describe('pageSharing', () => {
 describe('sharingView', () => {
   it('says a page’s own image is its own, and what other pages show instead', () => {
     const { state, byTitle } = site();
-    const s = apply(state, { type: 'site.update', socialImage: 'a_table' }, { type: 'page.update', pageId: byTitle('Kitchens').id, socialImage: 'a_kitchen' });
+    const s = apply(
+      state,
+      { type: 'site.update', socialImage: 'a_table' },
+      { type: 'page.update', pageId: byTitle('Kitchens').id, socialImage: 'a_kitchen' }
+    );
     const v = sharingView(s, s.pages[byTitle('Kitchens').id]);
     expect(v).toMatchObject({ imageSource: 'page', imageName: 'Kitchen', host: 'studio.example', addressNote: null });
     expect(v.imageNote).toBe('Shown in link previews, and on this page’s card in page lists that follow it.');
     // The picker shows the page's own image itself: no line under it.
     expect(v.imageStatus).toBeNull();
     // Returning to the site's image is offered by name, with the site's picture to stand in for it.
-    expect(v.picker).toEqual({ inherited: 'a_table', from: 'The site’s sharing image.', none: 'No sharing image', back: 'Use the site’s image' });
+    expect(v.picker).toEqual({
+      inherited: 'a_table',
+      from: 'The site’s sharing image.',
+      none: 'No sharing image',
+      back: 'Use the site’s image'
+    });
   });
 
   it('says a page with no image of its own follows the site’s, and a site with none leaves the link bare', () => {
@@ -138,13 +178,17 @@ describe('sharingView', () => {
     const kitchens = byTitle('Kitchens');
     const bare = sharingView(state, kitchens);
     expect(bare).toMatchObject({ imageSource: 'none', imageName: undefined });
-    expect(bare.imageNote).toBe('Shown in link previews, and on this page’s card in page lists that follow it. Without one, shared links show no picture.');
+    expect(bare.imageNote).toBe(
+      'Shown in link previews, and on this page’s card in page lists that follow it. Without one, shared links show no picture.'
+    );
     expect(bare.imageStatus).toBeNull();
     expect(bare.picker.inherited).toBeNull();
     const inherited = apply(state, { type: 'site.update', socialImage: 'a_table' });
     const v = sharingView(inherited, inherited.pages[kitchens.id]);
     expect(v).toMatchObject({ imageSource: 'site', imageName: 'Studio table' });
-    expect(v.imageNote).toBe('Shown in link previews, and on this page’s card in page lists that follow it. Choose an image to use a different one for this page.');
+    expect(v.imageNote).toBe(
+      'Shown in link previews, and on this page’s card in page lists that follow it. Choose an image to use a different one for this page.'
+    );
     // The picker can't say the image it stands in with is the site's: one line under it does.
     expect(v.imageStatus).toBe('Using the site’s sharing image');
     expect(v.picker.inherited).toBe('a_table');
@@ -162,7 +206,9 @@ describe('sharingView', () => {
     dangling.pages[byTitle('Kitchens').id].seo.socialImage = 'a_gone';
     const d = sharingView(dangling, dangling.pages[byTitle('Kitchens').id]);
     expect(d).toMatchObject({ imageSource: 'page', imageName: undefined });
-    expect(d.imageNote).toBe('The image chosen for this page is no longer in Assets, so a shared link to it shows no picture. Choose another image, or return to the site’s image.');
+    expect(d.imageNote).toBe(
+      'The image chosen for this page is no longer in Assets, so a shared link to it shows no picture. Choose another image, or return to the site’s image.'
+    );
     expect(d.imageStatus).toBe('The chosen image is no longer in Assets');
     expect(d.picker).toMatchObject({ inherited: 'a_table', back: 'Use the site’s image' });
     // One that is a file but no picture says so, rather than that it has gone.
@@ -213,7 +259,10 @@ describe('sharingView', () => {
     // A stored address the build refuses is no public URL either.
     const bad = site();
     bad.state.site.baseUrl = 'http://studio.example';
-    expect(sharingView(bad.state, bad.byTitle('Kitchens'))).toMatchObject({ host: undefined, addressNote: expect.stringMatching(/no usable public URL/) });
+    expect(sharingView(bad.state, bad.byTitle('Kitchens'))).toMatchObject({
+      host: undefined,
+      addressNote: expect.stringMatching(/no usable public URL/)
+    });
   });
 });
 
@@ -261,7 +310,11 @@ describe('the generated sharing tags', () => {
 
   it('returns a cleared page to the site’s image, and writes none without any or without a public URL', () => {
     const { state, byTitle } = site();
-    const own = apply(state, { type: 'site.update', socialImage: 'a_table' }, { type: 'page.update', pageId: byTitle('Kitchens').id, socialImage: 'a_kitchen' });
+    const own = apply(
+      state,
+      { type: 'site.update', socialImage: 'a_table' },
+      { type: 'page.update', pageId: byTitle('Kitchens').id, socialImage: 'a_kitchen' }
+    );
     const cleared = apply(own, { type: 'page.update', pageId: byTitle('Kitchens').id, socialImage: null });
     expect(ogImages(head(cleared, cleared.pages[byTitle('Kitchens').id]))).toEqual(['https://studio.example/assets/studio-table.jpg']);
     const noImages = apply(cleared, { type: 'site.update', socialImage: null });
@@ -311,7 +364,11 @@ describe('the generated sharing tags', () => {
   it('carries the title and description the preview shows, the page’s own over the site’s', () => {
     const { state, byTitle } = site();
     const kitchens = byTitle('Kitchens').id;
-    const s = apply(state, { type: 'site.update', description: 'Kitchens and gardens' }, { type: 'page.update', pageId: kitchens, seoTitle: 'Our kitchens' });
+    const s = apply(
+      state,
+      { type: 'site.update', description: 'Kitchens and gardens' },
+      { type: 'page.update', pageId: kitchens, seoTitle: 'Our kitchens' }
+    );
     const src = head(s, s.pages[kitchens]);
     expect(src).toContain('<title>{"Our kitchens"}</title>');
     expect(src).toContain('<meta property="og:title" content={"Our kitchens"} />');

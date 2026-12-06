@@ -17,7 +17,12 @@ import { PROJECT_SECTIONS } from '@agent/budget';
 import { SELECTION_BRIEFS, SELECTION_DESCRIPTIONS } from '@agent/selection';
 import { DEFINITION_DESCRIPTIONS } from '@agent/definition';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
-import { MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, MANAGED_COMPONENT_FOCUSED_DESCRIPTION, TABLE_BLOCK_NOTE } from '@agent/managed-component';
+import {
+  MANAGED_COMPONENT_BRIEF,
+  MANAGED_COMPONENT_DESCRIPTION,
+  MANAGED_COMPONENT_FOCUSED_DESCRIPTION,
+  TABLE_BLOCK_NOTE
+} from '@agent/managed-component';
 import { UPSERT_BRIEF, UPSERT_DESCRIPTION } from '@agent/macros';
 import { STATE_STYLE_PROPS, STYLE_PROP_MAP } from '@shared/styles';
 import { ProjectSession } from '../../src/main/project/session';
@@ -30,11 +35,24 @@ class FakeAdapter implements AgentModelAdapter {
     private opens: string[] = []
   ) {}
   capabilities() {
-    return { toolCalling: this.toolCalling, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: this.toolCalling,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
-    if (this.requests.length === 1 && this.opens.length) yield { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 't1', name: 'request_tools', arguments: JSON.stringify({ groups: this.opens }) }] };
+    if (this.requests.length === 1 && this.opens.length)
+      yield {
+        type: 'done',
+        stopReason: 'tool_use',
+        text: '',
+        toolCalls: [{ id: 't1', name: 'request_tools', arguments: JSON.stringify({ groups: this.opens }) }]
+      };
     else yield { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] };
   }
 }
@@ -43,7 +61,13 @@ const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 /** The first request a run sends the model, for a chat context; with `opens`, the first after it asked for those groups. */
-async function firstRequest(text: string, extra: (state: ProjectState) => Partial<ChatContext> = () => ({}), codeEnabled = true, toolCalling?: 'constrained-json', opens: string[] = []): Promise<CanonicalModelRequest> {
+async function firstRequest(
+  text: string,
+  extra: (state: ProjectState) => Partial<ChatContext> = () => ({}),
+  codeEnabled = true,
+  toolCalling?: 'constrained-json',
+  opens: string[] = []
+): Promise<CanonicalModelRequest> {
   const dir = mkdtempSync(join(tmpdir(), 'so-instr-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
@@ -58,7 +82,14 @@ async function firstRequest(text: string, extra: (state: ProjectState) => Partia
     onBusyChange: (b) => (busy = b),
     codeEnabled: async () => codeEnabled
   });
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, ...extra(session.state) };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280,
+    ...extra(session.state)
+  };
   const r = await orch.send(text, ctx);
   expect(r.ok).toBe(true);
   while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
@@ -91,10 +122,13 @@ describe('agent instructions match the tool definitions (#815)', () => {
 
   it('states the batch limit apply_operations enforces', async () => {
     const op = { type: 'page.create', title: 'P' };
-    const batch = (n: number) => TOOL_ARGS.apply_operations.safeParse({ expectedRevision: 0, operations: Array.from({ length: n }, () => op) });
+    const batch = (n: number) =>
+      TOOL_ARGS.apply_operations.safeParse({ expectedRevision: 0, operations: Array.from({ length: n }, () => op) });
     expect(batch(MAX_BATCH_OPERATIONS).success).toBe(true);
     expect(batch(MAX_BATCH_OPERATIONS + 1).success).toBe(false);
-    const offered = toolDefinitions().find((t) => t.name === 'apply_operations')!.parameters as { properties: { operations: { maxItems: number } } };
+    const offered = toolDefinitions().find((t) => t.name === 'apply_operations')!.parameters as {
+      properties: { operations: { maxItems: number } };
+    };
     expect(offered.properties.operations.maxItems).toBe(MAX_BATCH_OPERATIONS);
     const req = await firstRequest('Add a team page');
     expect(req.system).toContain(`up to ${MAX_BATCH_OPERATIONS} operations`);
@@ -105,18 +139,37 @@ describe('agent instructions match the tool definitions (#815)', () => {
   it('offers read_project only the sections it adds, each of which adds its own field', async () => {
     const state = createStarterState('business', 'Test', false);
     const host = { state: () => state, revision: () => 1 } as unknown as ToolHost;
-    const schema = toolDefinitions().find((t) => t.name === 'read_project')!.parameters as { properties: { sections: { items: { enum: string[] } } } };
+    const schema = toolDefinitions().find((t) => t.name === 'read_project')!.parameters as {
+      properties: { sections: { items: { enum: string[] } } };
+    };
     expect(schema.properties.sections.items.enum).toEqual([...PROJECT_SECTIONS]);
     const base = (await executeTool('read_project', '{}', host, 'c0')).content as Record<string, unknown>;
     expect(base.pages).toBeDefined();
     expect(base.shell).toBeDefined();
-    const field = { tokens: 'tokens', catalogue: 'catalogue', icons: 'icons', components: 'installedComponents', redirects: 'redirects', siteCode: 'siteCode', visitorText: 'visitorText', tasks: 'tasks' } as const;
+    const field = {
+      tokens: 'tokens',
+      catalogue: 'catalogue',
+      icons: 'icons',
+      components: 'installedComponents',
+      redirects: 'redirects',
+      siteCode: 'siteCode',
+      visitorText: 'visitorText',
+      tasks: 'tasks'
+    } as const;
     for (const s of PROJECT_SECTIONS) {
       expect(base[field[s]], s).toBeUndefined();
       const read = await executeTool('read_project', JSON.stringify({ sections: [s] }), host, `c_${s}`);
       expect((read.content as Record<string, unknown>)[field[s]], s).toBeDefined();
     }
-    for (const dead of ['pages', 'shell']) expect(((await executeTool('read_project', JSON.stringify({ sections: [dead] }), host, `c_${dead}`)).content as { error?: { code: string } }).error?.code, dead).toBe('INVALID_ARGUMENT');
+    for (const dead of ['pages', 'shell'])
+      expect(
+        (
+          (await executeTool('read_project', JSON.stringify({ sections: [dead] }), host, `c_${dead}`)).content as {
+            error?: { code: string };
+          }
+        ).error?.code,
+        dead
+      ).toBe('INVALID_ARGUMENT');
   });
 
   it('says a new page is linked in a menu only when the call asks for it', async () => {
@@ -140,10 +193,23 @@ describe('agent instructions match the tool definitions (#815)', () => {
     const state = createStarterState('business', 'Test', false);
     const { state: blog } = applyOperations(state, [{ type: 'collection.create', collectionId: 'posts' }]);
     const caps = { toolCalling: 'native' as const, contextWindowTokens: 100000 };
-    const site = toolsForRun({ state: blog, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false }).tools.find((t) => t.name === 'upsert_collection_entry');
-    const entry = toolsForRun({ state: blog, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false, entry: { collectionId: 'posts', entryId: 'en_x' } }).tools.find((t) => t.name === 'upsert_collection_entry')!;
+    const site = toolsForRun({ state: blog, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false }).tools.find(
+      (t) => t.name === 'upsert_collection_entry'
+    );
+    const entry = toolsForRun({
+      state: blog,
+      selection: null,
+      capabilities: caps,
+      codeEnabled: false,
+      definitionOps: false,
+      entry: { collectionId: 'posts', entryId: 'en_x' }
+    }).tools.find((t) => t.name === 'upsert_collection_entry')!;
     expect(site?.description).toMatch(/adding any the collection lacks/);
-    for (const text of [entry.description, entry.brief ?? '', JSON.stringify((entry.parameters as { properties: { categories: unknown } }).properties.categories)]) {
+    for (const text of [
+      entry.description,
+      entry.brief ?? '',
+      JSON.stringify((entry.parameters as { properties: { categories: unknown } }).properties.categories)
+    ]) {
       expect(text).not.toMatch(/adding any|lacks is added|Create a draft/);
       expect(text).toMatch(/collection (already )?has/);
     }
@@ -154,7 +220,10 @@ describe('agent instructions match the tool definitions (#815)', () => {
     const runs = await Promise.all([
       firstRequest('Add a team page'),
       firstRequest('Rewrite this page', (s) => ({ pageId: s.site.homePageId, scope: 'page' })),
-      firstRequest('Make this darker', (s) => ({ selection: { owner: { kind: 'page', id: s.site.homePageId }, instancePath: [], nodeId: s.pages[s.site.homePageId].rootIds[0] }, selectionLabel: 'Hero' }))
+      firstRequest('Make this darker', (s) => ({
+        selection: { owner: { kind: 'page', id: s.site.homePageId }, instancePath: [], nodeId: s.pages[s.site.homePageId].rootIds[0] },
+        selectionLabel: 'Hero'
+      }))
     ]);
     const offered = runs.map((req) => req.tools.map((t) => t.name));
     // Each context reaches the run it stands for: the site run is offered both, the page run neither, a selection
@@ -164,13 +233,14 @@ describe('agent instructions match the tool definitions (#815)', () => {
     expect(offered[2]).toContain('inspect_component');
     expect(offered[2]).not.toContain('upsert_managed_component');
     runs.forEach((req, i) => {
-      for (const name of ['upsert_managed_component', 'inspect_component']) expect(req.system.includes(name), `${i} ${name}`).toBe(offered[i].includes(name));
+      for (const name of ['upsert_managed_component', 'inspect_component'])
+        expect(req.system.includes(name), `${i} ${name}`).toBe(offered[i].includes(name));
     });
     expect(runs[0].system).toContain('Making a new reusable component');
     expect(runs[2].system).toContain('Checking a component');
   });
 
-  it('tells every run offered upsert_managed_component that a table is shown by the theme\'s Table block, never built from divs (#3456)', async () => {
+  it("tells every run offered upsert_managed_component that a table is shown by the theme's Table block, never built from divs (#3456)", async () => {
     const runs = await Promise.all([
       firstRequest('Add a team page'),
       firstRequest('Make a comparison table component', () => ({ task: 'component' })),
@@ -196,7 +266,10 @@ describe('agent instructions match the tool definitions (#815)', () => {
 
   it('states the Svelte 5 runes contract before the first draft, to every run offered component.createCode (#1113)', async () => {
     const page = (s: ProjectState): Partial<ChatContext> => ({ pageId: s.site.homePageId, scope: 'page' });
-    const selected = (s: ProjectState): Partial<ChatContext> => ({ selection: { owner: { kind: 'page', id: s.site.homePageId }, instancePath: [], nodeId: s.pages[s.site.homePageId].rootIds[0] }, selectionLabel: 'Hero' });
+    const selected = (s: ProjectState): Partial<ChatContext> => ({
+      selection: { owner: { kind: 'page', id: s.site.homePageId }, instancePath: [], nodeId: s.pages[s.site.homePageId].rootIds[0] },
+      selectionLabel: 'Hero'
+    });
     const runs = await Promise.all([
       firstRequest('Write a code component that counts down to our sale'),
       firstRequest('Write a code component that counts down to our sale', () => ({ task: 'component' })),
@@ -213,7 +286,19 @@ describe('agent instructions match the tool definitions (#815)', () => {
     // The small model's run really is the short one.
     expect(runs[3].system).toContain('You make reusable components');
     runs.forEach((req, i) => {
-      for (const words of ['Svelte 5 runes mode', '$props()', '$state()', '$derived()', '$effect()', 'onclick', 'export let', '$$props', '$$restProps', '$: statements are rejected']) expect(req.system.includes(words), `${i} ${words}`).toBe(offered[i]);
+      for (const words of [
+        'Svelte 5 runes mode',
+        '$props()',
+        '$state()',
+        '$derived()',
+        '$effect()',
+        'onclick',
+        'export let',
+        '$$props',
+        '$$restProps',
+        '$: statements are rejected'
+      ])
+        expect(req.system.includes(words), `${i} ${words}`).toBe(offered[i]);
       expect(req.system.split('Svelte 5 runes mode').length - 1, `${i} said once`).toBe(offered[i] ? 1 : 0);
     });
   });
@@ -246,13 +331,17 @@ describe('agent instructions match the tool definitions (#815)', () => {
     runs.forEach((req, i) => {
       for (const words of contract) expect(req.system.includes(words), `${i} ${words}`).toBe(offered[i]);
       // data-so-text is for typing on the canvas, and promises nothing more.
-      expect(req.system.includes("data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property"), `${i} data-so-text`).toBe(offered[i]);
+      expect(
+        req.system.includes("data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property"),
+        `${i} data-so-text`
+      ).toBe(offered[i]);
       expect(req.system.includes('only lets an author type over that text on the canvas'), `${i} canvas only`).toBe(offered[i]);
       expect(req.system.includes('it makes nothing searchable'), `${i} not searchable`).toBe(offered[i]);
     });
     // A native model reads the same contract in createCode's own properties schema.
     const apply = runs[0].tools.find((t) => t.name === 'apply_operations')!;
-    const createCode = JSON.stringify(apply.parameters).match(/\{[^{}]*"const":"component\.createCode"[\s\S]*?"additionalProperties"/)?.[0] ?? '';
+    const createCode =
+      JSON.stringify(apply.parameters).match(/\{[^{}]*"const":"component\.createCode"[\s\S]*?"additionalProperties"/)?.[0] ?? '';
     expect(createCode).not.toBe('');
     // Its own schema, not another operation's.
     expect(createCode).not.toMatch(/"const":"component\.(?!createCode")/);
@@ -297,8 +386,16 @@ describe('a page for each item of a list (#2536)', () => {
     ['a grammar-constrained model', 'constrained-json' as const]
   ])('tells %s to offer a collection or separate pages, and to publish the items it moves', async (_, toolCalling) => {
     // A small model asks for the collection tools first (#3863).
-    const req = await firstRequest('hey, please add a page for each one of these', () => ({ scope: 'site' }), true, toolCalling, toolCalling ? ['collections'] : []);
-    expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'connect_collection_list', 'request_clarification']));
+    const req = await firstRequest(
+      'hey, please add a page for each one of these',
+      () => ({ scope: 'site' }),
+      true,
+      toolCalling,
+      toolCalling ? ['collections'] : []
+    );
+    expect(req.tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(['define_collection', 'connect_collection_list', 'request_clarification'])
+    );
     const said = line(req.system);
     expect(said).toMatch(/before changing anything ask with request_clarification, unless the request already says which/);
     expect(said).toMatch(/define_collection \(kind "structured", pages \{ detail: true, archive: false \}/);
@@ -309,11 +406,17 @@ describe('a page for each item of a list (#2536)', () => {
     // Items moved from a live list stay live.
     expect(said).toMatch(/upsert_collection_entry[^]*draft: false[^]*left out of the exported site/);
     // In the list's own order, which entries written together would otherwise lose.
-    expect(said).toMatch(/draft: false[^]*reorder_collection_entries[^]*connect_collection_list: query sort \[\{ "field": "entryOrder" \}\][^]*entryLink/);
+    expect(said).toMatch(
+      /draft: false[^]*reorder_collection_entries[^]*connect_collection_list: query sort \[\{ "field": "entryOrder" \}\][^]*entryLink/
+    );
     // A list a collection already fills is given pages, never copied, keeping what it shows.
-    expect(said).toMatch(/already shown from a collection copies nothing[^]*every entry of that collection gets a page \(a synced one too: its pages are the site's, its entries the source's\), give it pages with define_collection[^]*query and fields as they are/);
+    expect(said).toMatch(
+      /already shown from a collection copies nothing[^]*every entry of that collection gets a page \(a synced one too: its pages are the site's, its entries the source's\), give it pages with define_collection[^]*query and fields as they are/
+    );
     // Separate pages: where they go is asked too, and each item links to its page.
-    expect(said).toMatch(/For individual pages, ask where they go[^]*"\/about\/<name>\/"[^]*"\/team\/<name>\/"[^]*link each item of the list to its page/);
+    expect(said).toMatch(
+      /For individual pages, ask where they go[^]*"\/about\/<name>\/"[^]*"\/team\/<name>\/"[^]*link each item of the list to its page/
+    );
   });
 
   it('says nothing of it to a small run that cannot make a collection', async () => {

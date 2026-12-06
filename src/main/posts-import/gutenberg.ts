@@ -12,7 +12,16 @@
  */
 import { decodeEntities } from '@shared/html-entities';
 import type { RichText } from '@shared/types';
-import { MAX_LAYOUT_WIDGETS, attachment, plain, type SectionReader, type SoButton, type SoPart, type SoPicture, type SoSection } from './siteorigin';
+import {
+  MAX_LAYOUT_WIDGETS,
+  attachment,
+  plain,
+  type SectionReader,
+  type SoButton,
+  type SoPart,
+  type SoPicture,
+  type SoSection
+} from './siteorigin';
 
 /** What the import notes call the editor a page's layouts come from (see wordpress-source.ts). */
 export const BLOCK_EDITOR = 'block editor';
@@ -147,7 +156,8 @@ const PLAIN_CHARS = 600;
  * The words of HTML that holds only them, or null. Never a shortcode's brackets, whose gallery or embed only the page's
  * text reads (see readShortcodes), nor more than a section's field takes.
  */
-const wordsOnly = (html: string) => (html.length <= PLAIN_CHARS * 4 && !html.includes('[') && WORDS.test(html) && html.replace(/<[^<>]*>/g, '').trim() ? html.trim() : null);
+const wordsOnly = (html: string) =>
+  html.length <= PLAIN_CHARS * 4 && !html.includes('[') && WORDS.test(html) && html.replace(/<[^<>]*>/g, '').trim() ? html.trim() : null;
 /** Visible words outside the tags of a block's own HTML: a layout made of its inner blocks alone would leave them out. */
 const ownWords = (b: Block) => !!decodeEntities(ownHtml(b).replace(/<[^<>]*>/g, ''), true).trim();
 
@@ -177,12 +187,20 @@ const LABEL_CHARS = 200;
 function buttonOf(b: Block): SoButton | null {
   if (b.name !== 'button' || innerBlocks(b).length) return null;
   const html = ownHtml(b);
-  if (html.length > PLAIN_CHARS * 8 || (html.match(/<a\b/gi) ?? []).length !== 1 || /<img\b/i.test(html) || ownWords({ ...b, inner: [html.replace(/<a\b[\s\S]*<\/a>/i, '')] })) return null;
+  if (
+    html.length > PLAIN_CHARS * 8 ||
+    (html.match(/<a\b/gi) ?? []).length !== 1 ||
+    /<img\b/i.test(html) ||
+    ownWords({ ...b, inner: [html.replace(/<a\b[\s\S]*<\/a>/i, '')] })
+  )
+    return null;
   const anchor = /<a\b[^<>]*>([\s\S]*?)<\/a>/i.exec(html);
   const words = anchor ? wordsOnly(anchor[1]) : null;
   if (!anchor || !words) return null;
   const a = tagAttrs(anchor[0].slice(0, anchor[0].indexOf('>') + 1));
-  const label = decodeEntities(words.replace(/<br\b[^<>]*>/gi, ' ').replace(/<[^<>]*>/g, ''), true).replace(/\s+/g, ' ').trim();
+  const label = decodeEntities(words.replace(/<br\b[^<>]*>/gi, ' ').replace(/<[^<>]*>/g, ''), true)
+    .replace(/\s+/g, ' ')
+    .trim();
   const href = (a.href ?? '').trim();
   return label && href && label.length <= LABEL_CHARS ? { label, href, newTab: a.target === '_blank' } : null;
 }
@@ -235,7 +253,12 @@ export type GutenbergLayout =
   | { type: 'media'; heading: string; html: string; picture: SoPicture; end: boolean; buttons: SoButton[] };
 
 /** Blocks a cover, a group or a column holds that show nothing a section misses: space, and an empty paragraph. */
-const empty = (b: Block) => b.name === 'spacer' || (b.name === 'paragraph' && !innerBlocks(b).length && !/<img\b/i.test(ownHtml(b)) && !decodeEntities(ownHtml(b).replace(/<[^<>]*>/g, ''), true).trim());
+const empty = (b: Block) =>
+  b.name === 'spacer' ||
+  (b.name === 'paragraph' &&
+    !innerBlocks(b).length &&
+    !/<img\b/i.test(ownHtml(b)) &&
+    !decodeEntities(ownHtml(b).replace(/<[^<>]*>/g, ''), true).trim());
 const shown = (bs: Block[]) => bs.filter((b) => !empty(b));
 
 /**
@@ -265,7 +288,11 @@ function coverOf(b: Block): GutenbergLayout | null {
   const own = ownHtml(b);
   if (/<video\b/i.test(own)) return null;
   const shows = /<img\b/i.test(own);
-  const picture = shows ? pictureIn(own, a.id) : typeof a.url === 'string' && a.url.trim() ? { id: attachment(a.id), url: a.url.trim(), alt: plain(a.alt) } : null;
+  const picture = shows
+    ? pictureIn(own, a.id)
+    : typeof a.url === 'string' && a.url.trim()
+      ? { id: attachment(a.id), url: a.url.trim(), alt: plain(a.alt) }
+      : null;
   if (shows && !picture) return null;
   return { type: 'hero', ...content, picture };
 }
@@ -281,7 +308,9 @@ function columnsOf(b: Block): GutenbergLayout | null {
   const columns = innerBlocks(b);
   if (columns.length < 2 || columns.length > 4 || ownWords(b) || columns.some((c) => c.name !== 'column' || ownWords(c))) return null;
   // Columns of their own widths are a layout of their own, never a grid of alike cards.
-  const widths = new Set(columns.map((c) => (typeof c.attrs.width === 'string' || typeof c.attrs.width === 'number' ? String(c.attrs.width) : '')));
+  const widths = new Set(
+    columns.map((c) => (typeof c.attrs.width === 'string' || typeof c.attrs.width === 'number' ? String(c.attrs.width) : ''))
+  );
   if (widths.size > 1) return null;
   const items: Extract<GutenbergLayout, { type: 'cards' }>['items'] = [];
   for (const c of columns) {
@@ -303,7 +332,8 @@ function mediaTextOf(text: string, b: Block): GutenbergLayout | null {
   if (a.mediaType !== undefined && a.mediaType !== 'image') return null;
   const own = ownHtml(b);
   // A picture that links somewhere, or one shown as the side's backdrop, is more than a section's picture.
-  if (/<a\b|<video\b|<figcaption\b/i.test(own) || ownWords(b) || a.imageFill === true || (typeof a.href === 'string' && a.href.trim())) return null;
+  if (/<a\b|<video\b|<figcaption\b/i.test(own) || ownWords(b) || a.imageFill === true || (typeof a.href === 'string' && a.href.trim()))
+    return null;
   const picture = pictureIn(own, a.mediaId);
   if (!picture) return null;
   let bs = shown(innerBlocks(b));
@@ -402,11 +432,18 @@ export function gutenbergSections<L>(layout: GutenbergLayout, r: SectionReader<L
       if (!heading || !acts) return null;
       const image = layout.picture ? r.image(layout.picture) : null;
       // Under the page's introduction, which holds its title.
-      return [{ componentId: image ? 'hero.split' : 'hero.centered', props: { heading, headingLevel: 'h2', lead: r.plain(layout.lead), ...acts, ...(image ? { image } : {}) } }];
+      return [
+        {
+          componentId: image ? 'hero.split' : 'hero.centered',
+          props: { heading, headingLevel: 'h2', lead: r.plain(layout.lead), ...acts, ...(image ? { image } : {}) }
+        }
+      ];
     }
     case 'cta': {
       const acts = actions(layout.buttons, ['primaryLabel', 'primaryLink', 'secondaryLabel', 'secondaryLink']);
-      return acts ? [{ componentId: 'cta.banner', props: { heading: r.plain(layout.heading), lead: r.plain(layout.lead), ...acts } }] : null;
+      return acts
+        ? [{ componentId: 'cta.banner', props: { heading: r.plain(layout.heading), lead: r.plain(layout.lead), ...acts } }]
+        : null;
     }
     case 'cards': {
       const items: Array<Record<string, unknown>> = [];
@@ -418,7 +455,13 @@ export function gutenbergSections<L>(layout: GutenbergLayout, r: SectionReader<L
         items.push({ title, description: r.plain(c.text), ...(image ? { image } : {}), ...act });
       }
       const n = items.length;
-      return [{ componentId: 'features.grid', props: { items }, ...(n === 2 ? { variants: { layout: 'two-columns' } } : n === 4 ? { variants: { layout: 'four-columns' } } : {}) }];
+      return [
+        {
+          componentId: 'features.grid',
+          props: { items },
+          ...(n === 2 ? { variants: { layout: 'two-columns' } } : n === 4 ? { variants: { layout: 'four-columns' } } : {})
+        }
+      ];
     }
     case 'media': {
       const image = r.image(layout.picture);
@@ -426,7 +469,13 @@ export function gutenbergSections<L>(layout: GutenbergLayout, r: SectionReader<L
       const acts = actions(layout.buttons, ['actionLabel', 'actionLink', 'linkLabel', 'link']);
       // Its picture is the section's: one the export doesn't list leaves the block in the text, which says so.
       if (!image || !body || !acts) return null;
-      return [{ componentId: 'content.media', props: { heading: r.plain(layout.heading), body, image, ...acts }, ...(layout.end ? { variants: { layout: 'media-end' } } : {}) }];
+      return [
+        {
+          componentId: 'content.media',
+          props: { heading: r.plain(layout.heading), body, image, ...acts },
+          ...(layout.end ? { variants: { layout: 'media-end' } } : {})
+        }
+      ];
     }
   }
 }

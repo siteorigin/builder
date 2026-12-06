@@ -28,7 +28,8 @@ const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-preview-')));
 const BOTH = ['light', 'dark'];
 const LIGHT = ['light'];
 const ENDPOINT = 'https://forms.harbour-lane.test/f/studio-enquiries';
-const LONG_ADDRESS = '/services/kitchen-and-joinery/heritage-restoration-projects-in-the-harbour-district/#frequently-asked-questions-about-planning';
+const LONG_ADDRESS =
+  '/services/kitchen-and-joinery/heritage-restoration-projects-in-the-harbour-district/#frequently-asked-questions-about-planning';
 
 const { app, win, errors } = await launch(WORK);
 const written = [];
@@ -63,7 +64,12 @@ await app.context().addInitScript(() => {
   );
 });
 
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 const pill = win.locator('.preview-pill');
 const panel = win.locator('.form-practice');
 const issue = win.locator('.canvas-notice.issue');
@@ -79,7 +85,18 @@ async function page() {
 async function bridge(type, payload) {
   const content = await page();
   await content.evaluate(
-    ([t, p]) => window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: document.documentElement.getAttribute('data-so-navigation'), revision: 0, type: t, payload: p }, '*'),
+    ([t, p]) =>
+      window.parent.postMessage(
+        {
+          protocolVersion: 1,
+          sessionId: window.name,
+          navigationId: document.documentElement.getAttribute('data-so-navigation'),
+          revision: 0,
+          type: t,
+          payload: p
+        },
+        '*'
+      ),
     [type, payload]
   );
 }
@@ -122,7 +139,14 @@ if ((await frame.locator('form.so-form__form').count()) === 0) {
   await win.getByRole('button', { name: 'Insert', exact: true }).click();
   await win.getByRole('button', { name: 'Contact form' }).click();
 } else {
-  if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible().catch(() => false))) await win.locator('.rail [aria-label="Layers"]').click();
+  if (
+    !(await win
+      .locator('[role="tree"][aria-label="Layers"]')
+      .first()
+      .isVisible()
+      .catch(() => false))
+  )
+    await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Contact form' }).first().click();
 }
 await openInspector(win);
@@ -137,7 +161,14 @@ await eventually(async () => assert.equal(await (await page()).evaluate(() => lo
 // ---- The pill ----
 await win.locator('button[role="radio"][aria-label="Preview"]').click();
 await pill.waitFor();
-await eventually(async () => assert.equal(await frame.locator('html').evaluate((h) => document.readyState === 'complete' && !h.hasAttribute('data-so-editing')), true), 30000);
+await eventually(
+  async () =>
+    assert.equal(
+      await frame.locator('html').evaluate((h) => document.readyState === 'complete' && !h.hasAttribute('data-so-editing')),
+      true
+    ),
+  30000
+);
 
 // 1. Just entered: nowhere to go back or forward to.
 await shot('pill-start', async () => {
@@ -169,7 +200,11 @@ await win.keyboard.press('Tab');
 await shot('pill-focus', async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Back'));
 await pill.getByRole('button', { name: 'Forward', exact: true }).focus();
 await win.keyboard.press('Tab');
-await shot('pill-focus-exit', async () => assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Back to editing'), { themes: LIGHT });
+await shot(
+  'pill-focus-exit',
+  async () => assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Back to editing'),
+  { themes: LIGHT }
+);
 await win.evaluate(() => document.activeElement?.blur());
 
 // 5. A very long address, as it is reported by the page.
@@ -263,19 +298,37 @@ await shot('form-live-unreadable', () => text(panel.locator('[role="status"]'), 
 await bridge('navigated', { path: await (await page()).evaluate(() => location.pathname) });
 await eventually(async () => assert.equal((await panel.locator('[role="status"]').innerText()).trim(), ''), 8000);
 await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")' });
-await shot('form-with-problem', async () => {
-  assert.equal(await issue.isVisible(), true);
-  assert.equal(await panel.isVisible(), true);
-}, { area: 'all', themes: LIGHT });
+await shot(
+  'form-with-problem',
+  async () => {
+    assert.equal(await issue.isVisible(), true);
+    assert.equal(await panel.isVisible(), true);
+  },
+  { area: 'all', themes: LIGHT }
+);
 await bridge('revisionApplied', {});
 await issue.waitFor({ state: 'detached' });
 
 // Many forms of every kind, with long names and a long address.
 const MANY = [
-  { id: 'capture-a', label: 'Tell us about your kitchen or joinery project', place: 'page', service: 'endpoint', destination: 'https://forms.harbour-lane.test/f/studio-enquiries/kitchen-and-joinery?source=contact-page', live: true },
+  {
+    id: 'capture-a',
+    label: 'Tell us about your kitchen or joinery project',
+    place: 'page',
+    service: 'endpoint',
+    destination: 'https://forms.harbour-lane.test/f/studio-enquiries/kitchen-and-joinery?source=contact-page',
+    live: true
+  },
   { id: 'capture-b', label: 'Newsletter', place: 'footer', service: 'netlify', destination: '', live: false },
   { id: 'capture-c', label: '', place: 'header', service: 'none', destination: '', live: false },
-  { id: 'capture-d', label: 'Book a site visit', place: 'page', service: 'endpoint', destination: 'https://forms.harbour-lane.test/f/site-visits', live: true }
+  {
+    id: 'capture-d',
+    label: 'Book a site visit',
+    place: 'page',
+    service: 'endpoint',
+    destination: 'https://forms.harbour-lane.test/f/site-visits',
+    live: true
+  }
 ];
 await bridge('forms', { forms: MANY });
 await shot('form-many', () => text(panel, /4 forms on this page/), { area: 'all' });

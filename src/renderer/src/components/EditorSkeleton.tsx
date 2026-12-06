@@ -50,7 +50,8 @@ export function CanvasSkeleton({ leaving = false }: { leaving?: boolean }) {
   const live = sign.shown && (!leaving || signedBefore.current);
   // Where in its sweep the sheen is: set once, when this outline first shows it, from when the opening's sign began.
   const phase = useRef<number | null>(null);
-  if (live && phase.current === null) phase.current = Number.isFinite(sign.began) ? Math.max(0, Math.round(performance.now() - sign.began)) : 0;
+  if (live && phase.current === null)
+    phase.current = Number.isFinite(sign.began) ? Math.max(0, Math.round(performance.now() - sign.began)) : 0;
   // The frame's width as the canvas will draw it (Canvas.tsx zoom): at Fit the page's own width, narrowed to the
   // pasteboard; at a set zoom, scaled. Its height is the pasteboard's, under the strip (EditorSkeleton.css).
   const viewport = useStore((s) => s.viewport);

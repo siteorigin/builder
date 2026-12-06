@@ -50,13 +50,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'code-part-content',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -71,7 +76,9 @@ async function bundle(): Promise<string> {
 function project() {
   const state: ProjectState = createStarterState('business', 'Hero Content', true);
   const owner = { kind: 'page' as const, id: state.site.homePageId };
-  const hero = Object.values(state.pages[owner.id].nodes).find((n): n is InstanceNode => n.kind === 'instance' && state.components[n.definitionId]?.name === 'Split hero')!;
+  const hero = Object.values(state.pages[owner.id].nodes).find(
+    (n): n is InstanceNode => n.kind === 'instance' && state.components[n.definitionId]?.name === 'Split hero'
+  )!;
   const part = (partId: string): ElementRef => ({ owner, instancePath: [hero.id], nodeId: partId, partId });
   return { state, owner, hero, part };
 }
@@ -100,7 +107,10 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -111,17 +121,25 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
   });
 
   const show = async (selection: ElementRef, st: ProjectState = state) => {
-    await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel }), [st, selection] as const);
+    await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel }), [
+      st,
+      selection
+    ] as const);
     await page.locator('[data-section="part-style"]').waitFor();
   };
   /** The Inspector's sections, top to bottom. */
-  const sections = () => page.locator('[data-section]').evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.section));
+  const sections = () =>
+    page
+      .locator('[data-section]')
+      .evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.section));
   /** A section's visible title. */
   const title = (id: string) => page.locator(`[data-section="${id}"] .section-head`).innerText();
   const clear = () => page.evaluate(() => void ((globalThis as unknown as { sent: unknown[] }).sent.length = 0));
   const sent = async () => {
     await page.waitForFunction(() => (globalThis as unknown as { sent: unknown[] }).sent.length > 0);
-    return (await page.evaluate(() => (globalThis as unknown as { sent: Array<{ operations: unknown[] }> }).sent)).flatMap((b) => b.operations);
+    return (await page.evaluate(() => (globalThis as unknown as { sent: Array<{ operations: unknown[] }> }).sent)).flatMap(
+      (b) => b.operations
+    );
   };
 
   it('offers the hero picture, its description and its removal above Style', async () => {
@@ -133,17 +151,31 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(order.indexOf('part-content')).toBeLessThan(order.indexOf('part-style'));
     expect(await title('part-content')).toBe('Content');
     const content = page.locator('[data-section="part-content"]');
-    expect(await content.locator('[data-field]').evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.field))).toEqual(['image']);
+    expect(
+      await content
+        .locator('[data-field]')
+        .evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.field))
+    ).toEqual(['image']);
     expect(await content.getByRole('button', { name: 'Change…', exact: true }).count()).toBe(1);
     const description = content.getByLabel('Image description', { exact: true });
     expect(await description.inputValue()).toBe(image.alt);
     await description.fill('A bright studio with oak shelves');
     await description.blur();
     // The description is saved onto the same picture.
-    expect(await sent()).toEqual([{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'image', value: expect.objectContaining({ assetId: image.assetId, alt: 'A bright studio with oak shelves' }) }]);
+    expect(await sent()).toEqual([
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: hero.id,
+        prop: 'image',
+        value: expect.objectContaining({ assetId: image.assetId, alt: 'A bright studio with oak shelves' })
+      }
+    ]);
     await clear();
     await content.getByRole('button', { name: /^Remove/ }).click();
-    expect(await sent()).toEqual([{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'image', value: expect.objectContaining({ assetId: null }) }]);
+    expect(await sent()).toEqual([
+      { type: 'instance.setProp', owner, nodeId: hero.id, prop: 'image', value: expect.objectContaining({ assetId: null }) }
+    ]);
   });
 
   it('offers the primary button’s label and link above Style', async () => {
@@ -153,7 +185,11 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(await title('part-content')).toBe('Content');
     const content = page.locator('[data-section="part-content"]');
     // The label first, then where it goes; the secondary button's are its own part's.
-    expect(await content.locator('[data-field]').evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.field))).toEqual(['primaryLabel', 'primaryLink']);
+    expect(
+      await content
+        .locator('[data-field]')
+        .evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.field))
+    ).toEqual(['primaryLabel', 'primaryLink']);
     const label = content.getByLabel('Primary button label', { exact: true });
     expect(await label.inputValue()).toBe(hero.props.primaryLabel);
     await label.fill('Book a visit');
@@ -166,11 +202,21 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     await address.fill('https://example.com/start');
     await address.press('Enter');
     const ops = await sent();
-    expect(ops).toEqual([{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'primaryLink', value: expect.objectContaining({ type: 'url', target: 'https://example.com/start' }) }]);
+    expect(ops).toEqual([
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: hero.id,
+        prop: 'primaryLink',
+        value: expect.objectContaining({ type: 'url', target: 'https://example.com/start' })
+      }
+    ]);
   });
 
   it('says under the button’s link that visitors won’t see it while it goes nowhere, and offers to hide it', async () => {
-    const unlinked = applyOperations(state, [{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'primaryLink', value: { type: 'none', target: '' } }]).state;
+    const unlinked = applyOperations(state, [
+      { type: 'instance.setProp', owner, nodeId: hero.id, prop: 'primaryLink', value: { type: 'none', target: '' } }
+    ]).state;
     await show(part('action'), unlinked);
     const link = page.locator('[data-section="part-content"] [data-field="primaryLink"]');
     expect(await link.innerText()).toContain('No link yet, so visitors won’t see this button.');

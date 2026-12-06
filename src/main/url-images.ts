@@ -32,7 +32,8 @@ const MAX_PHOTO_BYTES = 64 * MB;
 const MAX_FILE_BYTES = 25 * MB;
 
 const NOT_A_PICTURE = 'This is not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image.';
-const LOCAL = 'Images can’t be imported from this computer or the local network. Add the file with Add images, or use a public web address.';
+const LOCAL =
+  'Images can’t be imported from this computer or the local network. Add the file with Add images, or use a public web address.';
 /** A page where a picture was expected: the commonest mistake, pasting the address of the page an image is on. */
 const A_PAGE = 'This address is a web page, not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image. Copy the address of the image itself.';
 const PAGE_START = /^\uFEFF?\s*<(?:!doctype\s+html|html)[\s>]/i;
@@ -61,7 +62,9 @@ export const throughTranslator =
 const platformFetchImage = createRemoteFetch(throughTranslator());
 
 /** The web's ports: its own two, and any past the system's, except those browsers refuse because another service listens there. */
-const OTHER_SERVICES = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+const OTHER_SERVICES = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080
+]);
 const webPort = (port: string) => !port || port === '80' || port === '443' || (Number(port) >= 1024 && !OTHER_SERVICES.has(Number(port)));
 
 /** Why an address is not one a picture is imported from, or null: a public http(s) address, at every hop. */
@@ -87,7 +90,8 @@ function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | 
   if (!type) {
     const named = mime !== 'text/html' && /\.svg$/i.test(new URL(url).pathname);
     const head = bytes.toString('utf8', 0, 4096);
-    if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(head)) return { problem: mime === 'text/html' || PAGE_START.test(head) ? A_PAGE : NOT_A_PICTURE };
+    if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(head))
+      return { problem: mime === 'text/html' || PAGE_START.test(head) ? A_PAGE : NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
     try {
       runInNewContext('check()', { check: () => void sanitizeSvg(bytes) }, { timeout: SVG_CHECK_MS });
@@ -102,7 +106,8 @@ function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | 
   const photo = ext === '.jpg' || ext === '.heic' || (ext === '.png' && !isAnimatedPng(bytes));
   if (!photo && bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
   const bad = imageProblem(bytes, stored);
-  if (bad) return { problem: bad === 'incomplete' ? 'The image arrived incomplete. Try again.' : 'The image is damaged and can’t be read.' };
+  if (bad)
+    return { problem: bad === 'incomplete' ? 'The image arrived incomplete. Try again.' : 'The image is damaged and can’t be read.' };
   return { ext };
 }
 
@@ -115,9 +120,11 @@ function failure(url: string, e: unknown): string {
   const detail = e.detail ?? '';
   if (e.code === 'too-large') return tooLarge(MAX_PHOTO_BYTES);
   const status = /\((\d{3})\)/.exec(detail)?.[1];
-  if (status === '404' || status === '410') return `There is no image at this address (${host} answered ${status}). Check it was copied whole.`;
+  if (status === '404' || status === '410')
+    return `There is no image at this address (${host} answered ${status}). Check it was copied whole.`;
   // Refused: the site keeps its pictures from other apps, though a browser on it may still save one.
-  if (status === '401' || status === '403') return `${host} did not send the image (it answered ${status}). Save it from your browser, then add the file.`;
+  if (status === '401' || status === '403')
+    return `${host} did not send the image (it answered ${status}). Save it from your browser, then add the file.`;
   if (status) return `${host} did not send the image (it answered ${status}).`;
   if (/could not be found/.test(detail)) return `${host} could not be found. Check the address.`;
   if (/local network/.test(detail)) return LOCAL;

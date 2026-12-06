@@ -33,7 +33,8 @@ export interface SwitchRow {
 export const placementKey = (owner: OwnerRef, nodeId: string) => `${owner.kind}:${owner.id}:${nodeId}`;
 
 /** A definition by its ID, only when the project has one of its own under that key. */
-const defOf = (state: ProjectState, id: string): ComponentDefinition | undefined => (Object.hasOwn(state.components, id) ? state.components[id] : undefined);
+const defOf = (state: ProjectState, id: string): ComponentDefinition | undefined =>
+  Object.hasOwn(state.components, id) ? state.components[id] : undefined;
 
 /**
  * Why the placements of `fromId` can't be switched to `toId`, or null when they can: the original must be a theme's
@@ -50,7 +51,13 @@ export function switchProblem(state: ProjectState, fromId: string, toId: string)
 
 /** The swap that switches one placement, letting go of what it would drop only when the author has seen that. */
 export function switchOperation(row: Pick<SwitchRow, 'owner' | 'nodeId' | 'plan'>, toId: string): EditOperation {
-  return { type: 'instance.swapComponent', owner: row.owner, nodeId: row.nodeId, definitionId: toId, ...(row.plan.dropped.length ? { allowDrops: true } : {}) };
+  return {
+    type: 'instance.swapComponent',
+    owner: row.owner,
+    nodeId: row.nodeId,
+    definitionId: toId,
+    ...(row.plan.dropped.length ? { allowDrops: true } : {})
+  };
 }
 
 /** What the engine says when a batch is refused, without the step of the batch it came from. */
@@ -73,10 +80,25 @@ export function switchRows(state: ProjectState, fromId: string, toId: string): S
   for (const { owner, node, label } of instancesOf(state, fromId)) {
     if (owner.kind === 'component' && defOf(state, owner.id)?.owner !== 'project') continue;
     const plan = planSwap(state, owner, getTree(state, owner), node, to);
-    rows.push({ key: placementKey(owner, node.id), owner, nodeId: node.id, where: owner.kind === 'component' ? `Inside ${label}` : label, name: node.name ?? from.name, plan, refusal: plan.problems[0] ?? null });
+    rows.push({
+      key: placementKey(owner, node.id),
+      owner,
+      nodeId: node.id,
+      where: owner.kind === 'component' ? `Inside ${label}` : label,
+      name: node.name ?? from.name,
+      plan,
+      refusal: plan.problems[0] ?? null
+    });
   }
   const tried = rows.filter((r) => !r.refusal);
-  if (tried.length && tryOps(state, tried.map((r) => switchOperation(r, toId)))) for (const r of tried) r.refusal = tryOps(state, [switchOperation(r, toId)]) ?? null;
+  if (
+    tried.length &&
+    tryOps(
+      state,
+      tried.map((r) => switchOperation(r, toId))
+    )
+  )
+    for (const r of tried) r.refusal = tryOps(state, [switchOperation(r, toId)]) ?? null;
   return rows;
 }
 
@@ -94,7 +116,11 @@ function tryOps(state: ProjectState, operations: EditOperation[]): string | unde
  * The swaps that switch `rows` (each one the author can switch), and why the project would refuse them together, when
  * it would: rows that each switch on their own can still clash as one batch.
  */
-export function switchBatch(state: ProjectState, rows: readonly SwitchRow[], toId: string): { operations: EditOperation[]; refusal: string | null } {
+export function switchBatch(
+  state: ProjectState,
+  rows: readonly SwitchRow[],
+  toId: string
+): { operations: EditOperation[]; refusal: string | null } {
   const operations = rows.filter((r) => !r.refusal).map((r) => switchOperation(r, toId));
   return { operations, refusal: operations.length ? (tryOps(state, operations) ?? null) : null };
 }

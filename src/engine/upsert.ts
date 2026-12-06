@@ -7,8 +7,52 @@
  * contract can no longer take.
  */
 import { isBackgroundImageValue } from '@shared/background-image';
-import type { AppearDelay, AppearFrom, Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextAppear, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
-import { APPEAR_DELAYS, ELEMENT_ACTIONS, ICON_POSITIONS, IMAGE_APPEAR_PRESETS, SCHEMA_VERSION, isCollectionLoop, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isBinding, isHeadingTag, isRichHeading, isTextAppearPreset, isStateRef, parseStyleScopeKey } from '@shared/types';
+import type {
+  AppearDelay,
+  AppearFrom,
+  Binding,
+  ComponentDefinition,
+  DividerNode,
+  ElementNode,
+  GraphNode,
+  ImageNode,
+  InstanceNode,
+  LinkNode,
+  LinkValue,
+  ListItem,
+  ListProp,
+  NodeTree,
+  ObjectProp,
+  OverlayMode,
+  PartDef,
+  ProjectState,
+  PropSchema,
+  SlotDef,
+  StateAction,
+  StyleValue,
+  TextAppear,
+  TextNode,
+  UiStateSchema,
+  VariantAxis
+} from '@shared/types';
+import {
+  APPEAR_DELAYS,
+  ELEMENT_ACTIONS,
+  ICON_POSITIONS,
+  IMAGE_APPEAR_PRESETS,
+  SCHEMA_VERSION,
+  isCollectionLoop,
+  isAppearDelay,
+  isAppearFrom,
+  isAppearPreset,
+  isImageAppearPreset,
+  isBinding,
+  isHeadingTag,
+  isRichHeading,
+  isTextAppearPreset,
+  isStateRef,
+  parseStyleScopeKey
+} from '@shared/types';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
 import { slugify } from '@shared/routes';
@@ -76,14 +120,20 @@ const quoted = (s: string) => `"${s}"`;
 export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: UpsertHelpers): OpResult {
   // The project keeps nothing of the caller's own objects.
   const op = clone(given);
-  if (op.definitionId !== undefined && op.newDefinitionId !== undefined) fail('Give definitionId to rebuild a component, or newDefinitionId to create one, not both.');
+  if (op.definitionId !== undefined && op.newDefinitionId !== undefined)
+    fail('Give definitionId to rebuild a component, or newDefinitionId to create one, not both.');
   const was = op.definitionId !== undefined ? rebuildTarget(state, op.definitionId) : undefined;
   const name = op.name.trim();
   if (!name) fail('A component needs a name.');
   const source = op.rebuiltFrom !== undefined ? rebuildSource(state, op) : undefined;
   installPlaced(state, op.nodes);
   // Everything is checked as the finished component first, so nothing changes until all of it holds.
-  const tree = designTree(state, op.nodes, { ownerId: op.definitionId ?? op.newDefinitionId, was, dependsOn: helpers.dependsOn, placesClass: helpers.placesClass });
+  const tree = designTree(state, op.nodes, {
+    ownerId: op.definitionId ?? op.newDefinitionId,
+    was,
+    dependsOn: helpers.dependsOn,
+    placesClass: helpers.placesClass
+  });
   if (source) rebuildPlaces(state, source, tree, helpers);
   const rootId = tree.rootIds[0];
   const properties = normalizeProperties(op.properties, state);
@@ -99,7 +149,12 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   else delete candidate.state;
   // An item state holds an item of one of the design's own lists, read and selected inside repeats of that list.
   const itemProblem = itemStateProblems(candidate).values().next().value;
-  if (itemProblem) throw new EngineError('INVALID_ARGUMENT', itemProblem.message, itemProblem.nodeId ? { owner: { kind: 'component', id: candidate.id }, nodeId: itemProblem.nodeId } : undefined);
+  if (itemProblem)
+    throw new EngineError(
+      'INVALID_ARGUMENT',
+      itemProblem.message,
+      itemProblem.nodeId ? { owner: { kind: 'component', id: candidate.id }, nodeId: itemProblem.nodeId } : undefined
+    );
   checkBindings(state, candidate, bindingSites(candidate));
   // A filter, a button's state action or a dialog that would not work is refused here, where load validation would
   // only report it.
@@ -108,15 +163,21 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
       repeatFilterProblem(candidate, n) ??
       (n.kind === 'link' && n.stateAction !== undefined ? actionProblem(candidate, n.stateAction, n.id) : null) ??
       overlayProblem(candidate, n) ??
-      (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n) ? 'reveals its words or lines, which only a heading can: its choice of tags must all be headings (h1 to h6).' : null) ??
-      (n.kind === 'text' && n.appearDelay !== undefined && !wordsCapable(candidate, n) ? 'delays its entrance, which only a heading has: its choice of tags must all be headings (h1 to h6).' : null);
+      (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n)
+        ? 'reveals its words or lines, which only a heading can: its choice of tags must all be headings (h1 to h6).'
+        : null) ??
+      (n.kind === 'text' && n.appearDelay !== undefined && !wordsCapable(candidate, n)
+        ? 'delays its entrance, which only a heading has: its choice of tags must all be headings (h1 to h6).'
+        : null);
     if (problem) fail(`${describeNode(n)} ${problem}`);
   }
 
   const id = was?.id ?? candidate.id;
   const before = was ? clone(was) : undefined;
   // The filled slots each placement shows now, worked out before its values move.
-  const shownBefore = new Map(was ? instancesOf(state, id).map(({ node, owner }) => [node, shownSlots(was, node, getTree(state, owner))] as const) : []);
+  const shownBefore = new Map(
+    was ? instancesOf(state, id).map(({ node, owner }) => [node, shownSlots(was, node, getTree(state, owner))] as const) : []
+  );
   if (was) retireContract(state, was, { variantAxes, slots, properties });
   else state.components[id] = { ...candidate, properties: {}, slots: undefined };
   const def = state.components[id];
@@ -124,7 +185,11 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   if (op.insertAs === null) delete def.insertAs;
   def.tree = tree;
   // Checked again with the design in place: code that imports this component's own file closes a loop only now.
-  for (const n of Object.values(tree.nodes)) if (n.kind === 'instance' && helpers.dependsOn(state, n.definitionId, id)) fail(`${describeNode(n)}: a component cannot contain itself, and "${state.components[n.definitionId]?.name ?? n.definitionId}" renders this component inside it.`);
+  for (const n of Object.values(tree.nodes))
+    if (n.kind === 'instance' && helpers.dependsOn(state, n.definitionId, id))
+      fail(
+        `${describeNode(n)}: a component cannot contain itself, and "${state.components[n.definitionId]?.name ?? n.definitionId}" renders this component inside it.`
+      );
   def.parts = parts;
   if (variantAxes) def.variantAxes = variantAxes;
   else delete def.variantAxes;
@@ -139,13 +204,17 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
     if (n.kind === 'instance')
       for (const [partId, styles] of Object.entries(n.overrides ?? {})) {
         if (isProtoKey(partId)) fail(`${quoted(n.id)}: "${partId}" cannot be a part ID.`);
-        if (!styles || typeof styles !== 'object' || Array.isArray(styles)) fail(`${quoted(n.id)}: the overrides of "${partId}" are not style rules.`);
+        if (!styles || typeof styles !== 'object' || Array.isArray(styles))
+          fail(`${quoted(n.id)}: the overrides of "${partId}" are not style rules.`);
         const placed = own(state.components, n.definitionId ?? '');
-        if (placed && partId !== 'root' && !own(placed.parts, partId)) fail(`${quoted(n.id)}: "${placed.name}" has no part "${partId}". Parts: ${Object.keys(placed.parts).join(', ')}.`);
+        if (placed && partId !== 'root' && !own(placed.parts, partId))
+          fail(`${quoted(n.id)}: "${placed.name}" has no part "${partId}". Parts: ${Object.keys(placed.parts).join(', ')}.`);
         applyStyles(state, id, n.id, styles as Record<string, unknown>, helpers, undefined, partId);
       }
   for (const [axis, a] of Object.entries(op.variantAxes ?? {}))
-    for (const [option, o] of Object.entries(a.options)) for (const [nodeId, styles] of Object.entries(o.styles ?? {})) applyStyles(state, id, nodeId, styles, helpers, { variant: option, axis });
+    for (const [option, o] of Object.entries(a.options))
+      for (const [nodeId, styles] of Object.entries(o.styles ?? {}))
+        applyStyles(state, id, nodeId, styles, helpers, { variant: option, axis });
   if (before) settlePlacements(state, before, def, shownBefore);
   return { definitionId: id, rootNodeId: rootId };
 }
@@ -159,7 +228,8 @@ function installPlaced(state: ProjectState, nodes: DesignNode[]) {
   for (const s of nodes) {
     if (s.kind !== 'instance') continue;
     const label = quoted(s.name?.trim() || s.id);
-    if ((s.definitionId === undefined) === (s.componentId === undefined)) fail(`${label}: name the component it places by its definitionId or by its componentId, one of them.`);
+    if ((s.definitionId === undefined) === (s.componentId === undefined))
+      fail(`${label}: name the component it places by its definitionId or by its componentId, one of them.`);
     if (s.componentId === undefined) continue;
     if (isProtoKey(s.componentId)) fail(`${label}: "${s.componentId}" cannot be a componentId.`);
     try {
@@ -178,7 +248,11 @@ function installPlaced(state: ProjectState, nodes: DesignNode[]) {
  * component around it that can still choose the option, refuses the rebuild. A list's or an object's field that changes
  * type keeps its content only where it can (keepFieldContent).
  */
-function retireContract(state: ProjectState, was: ComponentDefinition, next: { variantAxes?: Record<string, VariantAxis>; slots?: Record<string, SlotDef>; properties: Record<string, PropSchema> }) {
+function retireContract(
+  state: ProjectState,
+  was: ComponentDefinition,
+  next: { variantAxes?: Record<string, VariantAxis>; slots?: Record<string, SlotDef>; properties: Record<string, PropSchema> }
+) {
   const id = was.id;
   const keptAxes = next.variantAxes ?? {};
   for (const [axis, a] of Object.entries(was.variantAxes ?? {}))
@@ -189,7 +263,8 @@ function retireContract(state: ProjectState, was: ComponentDefinition, next: { v
       else removeVariant(state, { type: 'component.removeVariant', definitionId: id, variant: option, axis });
     }
   // The new design replaces the tree and its parts whole, so nothing of the old one is cleaned up here.
-  for (const slot of Object.keys(was.slots ?? {})) if (!own(next.slots, slot)) removeSlot(state, { type: 'component.removeSlot', definitionId: id, slot }, { designReplaced: true });
+  for (const slot of Object.keys(was.slots ?? {}))
+    if (!own(next.slots, slot)) removeSlot(state, { type: 'component.removeSlot', definitionId: id, slot }, { designReplaced: true });
   keepFieldContent(state, was, next.properties);
 }
 
@@ -198,11 +273,26 @@ function retireContract(state: ProjectState, was: ComponentDefinition, next: { v
  * against it: kept where they still fit, refused where they no longer do. Each slot is then declared as setSlot declares
  * it, which refuses one that no longer takes what a placement put there.
  */
-function moveToContract(state: ProjectState, def: ComponentDefinition, raw: Record<string, unknown>, slots: Record<string, SlotDef> | undefined) {
+function moveToContract(
+  state: ProjectState,
+  def: ComponentDefinition,
+  raw: Record<string, unknown>,
+  slots: Record<string, SlotDef> | undefined
+) {
   delete def.slots;
   replaceProperties(state, def, raw, [], { bindingsChecked: true });
   for (const [slot, d] of Object.entries(slots ?? {}))
-    setSlot(state, { type: 'component.setSlot', definitionId: def.id, slot, label: d.label, description: d.description ?? null, categories: d.categories ?? null, componentIds: d.componentIds ?? null, primitives: d.primitives ?? null, max: d.max ?? null });
+    setSlot(state, {
+      type: 'component.setSlot',
+      definitionId: def.id,
+      slot,
+      label: d.label,
+      description: d.description ?? null,
+      categories: d.categories ?? null,
+      componentIds: d.componentIds ?? null,
+      primitives: d.primitives ?? null,
+      max: d.max ?? null
+    });
 }
 
 /**
@@ -214,14 +304,17 @@ function moveToContract(state: ProjectState, def: ComponentDefinition, raw: Reco
  */
 export function replaceDefinition(state: ProjectState, next: ComponentDefinition): void {
   const was = own(state.components, next.id) ?? fail(`Component "${next.id}" does not exist.`);
-  if (was.owner !== 'project' || was.kind !== 'managed' || !was.tree || was.category === 'shell') fail(`"${was.name}" can't be updated from a package: only a design of the project's own can.`);
+  if (was.owner !== 'project' || was.kind !== 'managed' || !was.tree || was.category === 'shell')
+    fail(`"${was.name}" can't be updated from a package: only a design of the project's own can.`);
   if (next.kind !== 'managed' || !next.tree) fail(`The package's "${next.name}" is not a design, so it can't update "${was.name}".`);
   const properties = normalizeProperties(next.properties, state);
   const candidate: ComponentDefinition = { ...clone(next), properties };
   checkBindings(state, candidate, bindingSites(candidate));
   const before = clone(was);
   // The filled slots each placement shows now, worked out before its values move.
-  const shownBefore = new Map(instancesOf(state, was.id).map(({ node, owner }) => [node, shownSlots(was, node, getTree(state, owner))] as const));
+  const shownBefore = new Map(
+    instancesOf(state, was.id).map(({ node, owner }) => [node, shownSlots(was, node, getTree(state, owner))] as const)
+  );
   retireContract(state, was, { variantAxes: next.variantAxes, slots: next.slots, properties });
   // The same object stays the project's, so everything holding it sees the new version: all of it but the schema and
   // slots, which move with the placements' content.
@@ -243,7 +336,12 @@ function forgetOption(state: ProjectState, defId: string, axis: string, option: 
 }
 
 /** A field type a value can move to keeping what it says, as a property's own type change allows. */
-const LOSSLESS: Record<string, readonly string[]> = { string: ['richtext', 'enum', 'number'], richtext: ['string'], enum: ['string'], number: ['string'] };
+const LOSSLESS: Record<string, readonly string[]> = {
+  string: ['richtext', 'enum', 'number'],
+  richtext: ['string'],
+  enum: ['string'],
+  number: ['string']
+};
 
 /**
  * A list's or an object's field that changes type keeps each placement's value only where the change is lossless (and
@@ -255,7 +353,13 @@ function keepFieldContent(state: ProjectState, was: ComponentDefinition, next: R
   const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && !isBinding(v);
   for (const [name, now] of Object.entries(next)) {
     const prev = own(was.properties, name);
-    if (!prev || prev.type !== now.type || (now.type !== 'list' && now.type !== 'object') || (now.type === 'list' && (now.feed || (prev as ListProp).feed))) continue;
+    if (
+      !prev ||
+      prev.type !== now.type ||
+      (now.type !== 'list' && now.type !== 'object') ||
+      (now.type === 'list' && (now.feed || (prev as ListProp).feed))
+    )
+      continue;
     const prevFields = (prev as ListProp | ObjectProp).fields;
     for (const [field, schema] of Object.entries(now.fields)) {
       const old = own(prevFields, field);
@@ -270,7 +374,9 @@ function keepFieldContent(state: ProjectState, was: ComponentDefinition, next: R
           if (!Object.hasOwn(holder, field) || isBinding(holder[field])) continue;
           if (JSON.stringify(holder[field]) === start) holder[field] = clone(schema.default);
           else if (!LOSSLESS[old.type]?.includes(schema.type))
-            fail(`${label}: "${old.label}" in "${prev.label}" holds content that a ${schema.type} field cannot keep. Give the new field a name of its own to start it over.`);
+            fail(
+              `${label}: "${old.label}" in "${prev.label}" holds content that a ${schema.type} field cannot keep. Give the new field a name of its own to start it over.`
+            );
           else if (old.type === 'richtext') holder[field] = richTextToPlain(toRichText(holder[field]));
         }
       }
@@ -281,11 +387,18 @@ function keepFieldContent(state: ProjectState, was: ComponentDefinition, next: R
 /** The component a rebuild replaces: a managed design of the project's own, in a form the description can say whole. */
 function rebuildTarget(state: ProjectState, id: string): ComponentDefinition {
   const def = own(state.components, id) ?? fail(`Component "${id}" does not exist.`);
-  if (def.owner !== 'project') throw new EngineError('SCOPE_MISMATCH', `"${def.name}" belongs to the theme. Fork it first with component.fork, then rebuild the returned project definition.`);
+  if (def.owner !== 'project')
+    throw new EngineError(
+      'SCOPE_MISMATCH',
+      `"${def.name}" belongs to the theme. Fork it first with component.fork, then rebuild the returned project definition.`
+    );
   if (def.kind !== 'managed' || !def.tree) fail(`"${def.name}" is a code component. Change its code with component.updateSource.`);
   if (def.category === 'shell') fail(`"${def.name}" is the site's shared header or footer, which is changed one element at a time.`);
   // What the description cannot say yet would be lost without a word: refused until it can.
-  if (Object.values(def.tree.nodes).some((n) => isCollectionLoop(n))) fail(`"${def.name}" shows a collection's entries in its design, which component.upsert cannot describe yet. Change it with the node operations instead.`);
+  if (Object.values(def.tree.nodes).some((n) => isCollectionLoop(n)))
+    fail(
+      `"${def.name}" shows a collection's entries in its design, which component.upsert cannot describe yet. Change it with the node operations instead.`
+    );
   return def;
 }
 
@@ -312,7 +425,8 @@ function designState(op: UpsertOp, candidate: ComponentDefinition): Record<strin
  */
 function actionProblem(def: ComponentDefinition, action: unknown, nodeId: string): string | null {
   const name = (action as { state?: unknown }).state;
-  if (typeof name === 'string' && damagedState(def, name)) return `changes the UI state "${name}", which is damaged. Describe it again with state.`;
+  if (typeof name === 'string' && damagedState(def, name))
+    return `changes the UI state "${name}", which is damaged. Describe it again with state.`;
   return stateActionProblem(def, action, nodeId);
 }
 
@@ -322,9 +436,15 @@ function keptState(was: ComponentDefinition, candidate: ComponentDefinition): Re
   // A map a hand edit damaged stays as it was, for validation to report.
   if (!was.state || typeof was.state !== 'object' || Array.isArray(was.state)) return clone(was.state);
   const used = Object.keys(was.state).filter((name) => stateUsers(was, name).length);
-  if (used.length) fail(`"${was.name}" has UI state its design reads or its buttons change (${used.join(', ')}). Describe it again with state (state: {} removes it) when rebuilding the design.`);
+  if (used.length)
+    fail(
+      `"${was.name}" has UI state its design reads or its buttons change (${used.join(', ')}). Describe it again with state (state: {} removes it) when rebuilding the design.`
+    );
   const taken = Object.keys(was.state).find((name) => Object.hasOwn(candidate.properties, name));
-  if (taken) fail(`"${taken}" is both a new property and UI state "${was.name}" keeps. Rename the property, or describe the state again with state.`);
+  if (taken)
+    fail(
+      `"${taken}" is both a new property and UI state "${was.name}" keeps. Rename the property, or describe the state again with state.`
+    );
   return Object.keys(was.state).length ? clone(was.state) : undefined;
 }
 
@@ -337,7 +457,8 @@ function rebuildSource(state: ProjectState, op: UpsertOp): ComponentDefinition {
   // A new design records where it came from; a rebuild of one names it again, so it is held to the same rule.
   if (op.definitionId !== undefined) {
     const made = Object.hasOwn(state.components, op.definitionId) ? state.components[op.definitionId] : undefined;
-    if (made?.provenance?.forkedFrom !== id) fail(`rebuiltFrom says where a new component came from: "${op.definitionId}" was not made from "${id}".`);
+    if (made?.provenance?.forkedFrom !== id)
+      fail(`rebuiltFrom says where a new component came from: "${op.definitionId}" was not made from "${id}".`);
   }
   const source = themeDefinition(state, id);
   if (!source) fail(`Theme component "${id}" is not in this project or its theme.`);
@@ -429,12 +550,20 @@ function designTree(state: ProjectState, specs: DesignNode[], ctx: DesignContext
     }
   }
   const roots = specs.filter((s) => !parentOf.has(s.id));
-  if (roots.length > 1) fail(`The design has ${roots.length} top-level nodes (${roots.map((r) => quoted(r.id)).join(', ')}). Put them inside one root element, which carries the component.`);
-  const root = roots[0] ?? fail('Every node of the design is inside another, so it has no root. Leave the root out of every node\'s children.');
-  if (root.kind === 'repeat' || root.kind === 'slot') fail(`The root "${root.id}" is a ${root.kind}, which shows no element of its own to carry the component. Put it inside a container.`);
+  if (roots.length > 1)
+    fail(
+      `The design has ${roots.length} top-level nodes (${roots.map((r) => quoted(r.id)).join(', ')}). Put them inside one root element, which carries the component.`
+    );
+  const root =
+    roots[0] ?? fail("Every node of the design is inside another, so it has no root. Leave the root out of every node's children.");
+  if (root.kind === 'repeat' || root.kind === 'slot')
+    fail(`The root "${root.id}" is a ${root.kind}, which shows no element of its own to carry the component. Put it inside a container.`);
   // Code that plainly never places the classes it is handed would drop the design's root styles and anchor.
   const rootDef = root.kind === 'instance' && root.definitionId !== undefined ? own(state.components, root.definitionId) : undefined;
-  if (rootDef?.kind === 'code' && !ctx.placesClass(rootDef)) fail(`The root "${root.id}" is a code component that never places the classes it is given, so it cannot carry the component. Put it inside a container.`);
+  if (rootDef?.kind === 'code' && !ctx.placesClass(rootDef))
+    fail(
+      `The root "${root.id}" is a code component that never places the classes it is given, so it cannot carry the component. Put it inside a container.`
+    );
   // Each node has one parent and the root none, so a node the root never reaches sits inside itself.
   const reached = new Set<string>();
   const stack = [root.id];
@@ -452,7 +581,8 @@ function designTree(state: ProjectState, specs: DesignNode[], ctx: DesignContext
     let at = parentOf.get(s.id);
     while (at !== undefined && byId.get(at)!.kind !== 'repeat') at = parentOf.get(at);
     const outer = at === undefined ? undefined : byId.get(at);
-    if (outer?.kind === 'repeat' && outer.list === s.list) fail(`"${s.id}" repeats "${s.list}" inside "${outer.id}", a repeat of the same list.`);
+    if (outer?.kind === 'repeat' && outer.list === s.list)
+      fail(`"${s.id}" repeats "${s.list}" inside "${outer.id}", a repeat of the same list.`);
   }
   const anchors = new Set<string>();
   const nodes: Record<string, GraphNode> = {};
@@ -477,7 +607,8 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
   if (s.unless !== undefined) base.unless = clone(s.unless);
   if (s.anchor !== undefined) {
     const a = s.anchor.replace(/^#/, '');
-    if (s.kind === 'repeat' || s.kind === 'slot' || s.kind === 'instance') refuse('anchors can be set on elements, text, images, buttons, icons and dividers.');
+    if (s.kind === 'repeat' || s.kind === 'slot' || s.kind === 'instance')
+      refuse('anchors can be set on elements, text, images, buttons, icons and dividers.');
     if (a && !ANCHOR_RE.test(a)) refuse('anchors start with a letter and use letters, numbers, - and _.');
     if (RESERVED_ANCHORS.has(a)) refuse(`"${a}" is used by the site itself. Choose another anchor.`);
     if (a) base.anchor = a;
@@ -487,11 +618,18 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
     if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.keys(v).some((k) => k.startsWith('$'))) return false;
     const r = v as Record<string, unknown>;
     const keys = Object.keys(r).sort().join(',');
-    const ok = (keys === '$prop' || keys === '$prop,field') && typeof r.$prop === 'string' && (r.field === undefined || typeof r.field === 'string');
-    if (!ok && !(keys === '$item' && typeof r.$item === 'string')) refuse('a binding is {"$prop": name}, {"$prop": name, "field": objectField} or {"$item": field}.');
+    const ok =
+      (keys === '$prop' || keys === '$prop,field') && typeof r.$prop === 'string' && (r.field === undefined || typeof r.field === 'string');
+    if (!ok && !(keys === '$item' && typeof r.$item === 'string'))
+      refuse('a binding is {"$prop": name}, {"$prop": name, "field": objectField} or {"$item": field}.');
     return true;
   };
-  const text = (v: unknown, max = 200) => (bound(v) ? clone(v) : String(v ?? '').trim().slice(0, max));
+  const text = (v: unknown, max = 200) =>
+    bound(v)
+      ? clone(v)
+      : String(v ?? '')
+          .trim()
+          .slice(0, max);
   const oneOf = (v: unknown, values: readonly string[], what: string) => {
     if (bound(v)) return clone(v);
     if (typeof v !== 'string' || !values.includes(v)) refuse(`${what} must be ${values.join(', ')}.`);
@@ -543,24 +681,26 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         n.text = bound(s.text) ? clone(s.text) : normalizeRichText(s.text, state, label);
         // Rich text that is one heading (with a link in it) fades in whole; other rich text is body text.
         if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
-          if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words, lines or none.');
+          if (!isTextAppearPreset(s.appear)) refuse("a heading's entrance is words, lines or none.");
           if (!isRichHeading(n.text)) refuse('only rich text that is one heading takes an entrance; other rich text is body text.');
           n.appear = s.appear as TextAppear;
         }
         entranceDelay(n, s.appearDelay, refuse);
-        if (n.appearDelay !== undefined && !isRichHeading(n.text)) refuse('only rich text that is one heading takes an entrance to delay; other rich text is body text.');
+        if (n.appearDelay !== undefined && !isRichHeading(n.text))
+          refuse('only rich text that is one heading takes an entrance to delay; other rich text is body text.');
         if (s.datetime !== undefined) refuse('rich text cannot state a date; only plain text can.');
         return n;
       }
       if (s.tag !== undefined) n.tag = (bound(s.tag) ? clone(s.tag) : tagged(n, s.tag, refuse)) as TextNode['tag'];
       // Whether a choice of tags holds only headings is checked against the finished component's properties.
       if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
-        if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words, lines or none.');
+        if (!isTextAppearPreset(s.appear)) refuse("a heading's entrance is words, lines or none.");
         if (!bound(n.tag) && !isHeadingTag(n.tag)) refuse('only a heading (h1 to h6) can reveal its words or lines, never body text.');
         n.appear = s.appear as TextAppear;
       }
       entranceDelay(n, s.appearDelay, refuse);
-      if (n.appearDelay !== undefined && !bound(n.tag) && !isHeadingTag(n.tag)) refuse('only a heading (h1 to h6) has an entrance to delay, never body text.');
+      if (n.appearDelay !== undefined && !bound(n.tag) && !isHeadingTag(n.tag))
+        refuse('only a heading (h1 to h6) has an entrance to delay, never body text.');
       const plain = s.text;
       if (bound(plain)) n.text = clone(plain);
       else if (typeof plain === 'string') n.text = plain;
@@ -574,7 +714,11 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       return n;
     }
     case 'image': {
-      const n: GraphNode = { ...base, kind: 'image', image: bound(s.image) ? clone(s.image) : normalizeImage(s.image, state, label) } as GraphNode;
+      const n: GraphNode = {
+        ...base,
+        kind: 'image',
+        image: bound(s.image) ? clone(s.image) : normalizeImage(s.image, state, label)
+      } as GraphNode;
       if (s.fallbackAlt !== undefined && text(s.fallbackAlt, 300)) (n as { fallbackAlt?: unknown }).fallbackAlt = text(s.fallbackAlt, 300);
       if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
         if (!isImageAppearPreset(s.appear)) refuse(`an image's entrance is ${IMAGE_APPEAR_PRESETS.join(', ')} or none.`);
@@ -584,10 +728,17 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       return n;
     }
     case 'link': {
-      const n = { ...base, kind: 'link', link: link(s.link) as LinkValue, label: bound(s.label) ? clone(s.label) : String(s.label), appearance: s.appearance === undefined ? 'primary' : oneOf(s.appearance, APPEARANCES, 'A button\'s appearance') } as LinkNode;
+      const n = {
+        ...base,
+        kind: 'link',
+        link: link(s.link) as LinkValue,
+        label: bound(s.label) ? clone(s.label) : String(s.label),
+        appearance: s.appearance === undefined ? 'primary' : oneOf(s.appearance, APPEARANCES, "A button's appearance")
+      } as LinkNode;
       // A button without an icon leaves it out.
       if (s.icon !== undefined && (bound(s.icon) || s.icon.trim())) n.icon = bound(s.icon) ? clone(s.icon) : icon(s.icon.trim());
-      if (s.iconPosition !== undefined) n.iconPosition = oneOf(s.iconPosition, ICON_POSITIONS, 'The icon\'s side') as LinkNode['iconPosition'];
+      if (s.iconPosition !== undefined)
+        n.iconPosition = oneOf(s.iconPosition, ICON_POSITIONS, "The icon's side") as LinkNode['iconPosition'];
       if (s.ariaLabel !== undefined && text(s.ariaLabel)) n.ariaLabel = text(s.ariaLabel) as LinkNode['ariaLabel'];
       // Checked against the finished component (stateActionProblem), which declares the state it changes.
       if (s.stateAction !== undefined) n.stateAction = clone(s.stateAction) as StateAction;
@@ -615,7 +766,9 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         list: { $prop: s.list },
         children: [...(s.children ?? [])],
         ...(s.appearStagger ? { appearStagger: true } : {}),
-        ...(s.filter ? { filter: { field: s.filter.field, ...(s.filter.when !== undefined ? { when: { $prop: s.filter.when } } : {}) } } : {})
+        ...(s.filter
+          ? { filter: { field: s.filter.field, ...(s.filter.when !== undefined ? { when: { $prop: s.filter.when } } : {}) } }
+          : {})
       } as GraphNode;
     case 'slot':
       return { ...base, kind: 'slot', slot: s.slot, ...(s.children?.length ? { children: [...s.children] } : {}) } as GraphNode;
@@ -631,18 +784,35 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
  * that names a placement again, of the same component, keeps what the description cannot say about it (its styles,
  * its single-item styles, its entrance, its list connections) and the values and options it leaves out.
  */
-function placedComponent(state: ProjectState, s: Extract<DesignNode, { kind: 'instance' }>, base: Partial<GraphNode>, ctx: DesignContext, bound: (v: unknown) => v is Binding, refuse: (message: string) => never): InstanceNode {
+function placedComponent(
+  state: ProjectState,
+  s: Extract<DesignNode, { kind: 'instance' }>,
+  base: Partial<GraphNode>,
+  ctx: DesignContext,
+  bound: (v: unknown) => v is Binding,
+  refuse: (message: string) => never
+): InstanceNode {
   const childId = s.definitionId ?? refuse('it names no component to place.');
-  if (ctx.ownerId !== undefined && (childId === ctx.ownerId || (Object.hasOwn(state.components, childId) && ctx.dependsOn(state, childId, ctx.ownerId))))
-    refuse(`a component cannot contain itself, and "${own(state.components, childId)?.name ?? childId}" ${childId === ctx.ownerId ? 'is this component' : 'already places this component inside it'}.`);
-  const def = own(state.components, childId) ?? refuse(`"${childId}" is not an installed component. Use a definitionId from read_project or read_component.`);
+  if (
+    ctx.ownerId !== undefined &&
+    (childId === ctx.ownerId || (Object.hasOwn(state.components, childId) && ctx.dependsOn(state, childId, ctx.ownerId)))
+  )
+    refuse(
+      `a component cannot contain itself, and "${own(state.components, childId)?.name ?? childId}" ${childId === ctx.ownerId ? 'is this component' : 'already places this component inside it'}.`
+    );
+  const def =
+    own(state.components, childId) ??
+    refuse(`"${childId}" is not an installed component. Use a definitionId from read_project or read_component.`);
   if (def.category === 'shell') refuse('the shared header and footer are on every page already, so they cannot be placed in a component.');
   const prev = own(ctx.was?.tree?.nodes, s.id);
   const kept = prev?.kind === 'instance' && prev.definitionId === childId ? clone(prev) : undefined;
   if (kept) {
     // Content placed in its slots lives in the design around it, which the description replaces whole.
     const filled = Object.entries(kept.slots ?? {}).find(([, ids]) => Array.isArray(ids) && ids.length);
-    if (filled) refuse(`it holds content in the "${filled[0]}" slot of ${quoted(def.name)}, which component.upsert cannot describe yet. Change the design with the node operations instead.`);
+    if (filled)
+      refuse(
+        `it holds content in the "${filled[0]}" slot of ${quoted(def.name)}, which component.upsert cannot describe yet. Change the design with the node operations instead.`
+      );
     // Its styles stay: a read shows them as the placement's overrides, never as styles to send again, so the styles
     // the description gives are set over them.
     for (const k of ['name', 'when', 'unless'] as const) delete kept[k];
@@ -650,20 +820,31 @@ function placedComponent(state: ProjectState, s: Extract<DesignNode, { kind: 'in
   // A form's fields as it sends them now, so a field it keeps keeps the key its answers arrive under.
   // A list bound to the design's own property sends nothing of its own yet, as the field editor treats it.
   const keptFields = kept?.props.fields;
-  const formBefore = namesFormFields(def) ? (keptFields === undefined ? defaultFields(def) : Array.isArray(keptFields) ? (keptFields as ListItem[]) : []) : undefined;
+  const formBefore = namesFormFields(def)
+    ? keptFields === undefined
+      ? defaultFields(def)
+      : Array.isArray(keptFields)
+        ? (keptFields as ListItem[])
+        : []
+    : undefined;
   const node: InstanceNode = { ...(kept ?? makeInstance(def)), ...base, kind: 'instance', definitionId: childId } as InstanceNode;
   for (const [prop, v] of Object.entries(s.props ?? {})) {
     if (isProtoKey(prop)) refuse(`"${prop}" cannot be a property name.`);
-    const schema = own(def.properties, prop) ?? refuse(`${quoted(def.name)} has no property "${prop}". Properties: ${Object.keys(def.properties).join(', ') || 'none'}.`);
+    const schema =
+      own(def.properties, prop) ??
+      refuse(`${quoted(def.name)} has no property "${prop}". Properties: ${Object.keys(def.properties).join(', ') || 'none'}.`);
     try {
-      node.props[prop] = bound(v) ? clone(v) : normalizePlacedProp(def, prop, schema, v, state, `${def.name} → ${schema.label}`, own(kept?.props, prop));
+      node.props[prop] = bound(v)
+        ? clone(v)
+        : normalizePlacedProp(def, prop, schema, v, state, `${def.name} → ${schema.label}`, own(kept?.props, prop));
     } catch (e) {
       // Named by the node, so the call that sent it can point at the row.
       if (e instanceof EngineError) refuse(e.message);
       throw e;
     }
   }
-  if (formBefore && Object.hasOwn(s.props ?? {}, 'fields') && Array.isArray(node.props.fields)) node.props.fields = settleFormKeys(kept ? formBefore : [], node.props.fields as ListItem[], new Set(), formDefaults(def));
+  if (formBefore && Object.hasOwn(s.props ?? {}, 'fields') && Array.isArray(node.props.fields))
+    node.props.fields = settleFormKeys(kept ? formBefore : [], node.props.fields as ListItem[], new Set(), formDefaults(def));
   for (const [axis, option] of Object.entries(s.variants ?? {})) {
     if (isProtoKey(axis)) refuse(`"${axis}" cannot be a variant axis.`);
     const found = findVariant(def, option, axis);
@@ -706,8 +887,10 @@ function designParts(state: ProjectState, op: UpsertOp, tree: NodeTree, was: Com
     if (isProtoKey(pid) || (!prev && !NAME_RE.test(pid))) fail(`Part IDs must be camelCase identifiers ("${pid}").`);
     if (pid === 'root' && p.nodeId !== rootId) fail(`The root part is always the root node ("${rootId}").`);
     const node = own(tree.nodes, p.nodeId) ?? fail(`The part "${pid}" is "${p.nodeId}", which is not one of the nodes.`);
-    if (node.kind === 'slot' || node.kind === 'repeat') fail(`The part "${pid}" is a ${node.kind}, which renders no element of its own. Make the element inside it the part.`);
-    if (byNode.has(p.nodeId)) fail(`"${p.nodeId}" is both the "${byNode.get(p.nodeId)}" and the "${pid}" part. Each part is an element of its own.`);
+    if (node.kind === 'slot' || node.kind === 'repeat')
+      fail(`The part "${pid}" is a ${node.kind}, which renders no element of its own. Make the element inside it the part.`);
+    if (byNode.has(p.nodeId))
+      fail(`"${p.nodeId}" is both the "${byNode.get(p.nodeId)}" and the "${pid}" part. Each part is an element of its own.`);
     byNode.set(p.nodeId, pid);
     const label = p.label.trim() || fail(`The part "${pid}" needs a label.`);
     let controls: string[] | undefined;
@@ -718,7 +901,11 @@ function designParts(state: ProjectState, op: UpsertOp, tree: NodeTree, was: Com
     } else {
       // The controls it offered stay while it is the same element; another element offers what its kind takes.
       const before = own(was?.tree?.nodes, prev?.nodeId ?? '');
-      const same = prev && prev.nodeId === p.nodeId && before?.kind === node.kind && (node.kind !== 'instance' || (before as InstanceNode).definitionId === node.definitionId);
+      const same =
+        prev &&
+        prev.nodeId === p.nodeId &&
+        before?.kind === node.kind &&
+        (node.kind !== 'instance' || (before as InstanceNode).definitionId === node.definitionId);
       // A placed component offers what its own root offers, as a component made from a placement does.
       const placed = node.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
       controls = same ? prev.styleControls : placed ? partStyleControls(placed, 'root') : styleSetFor(node);
@@ -770,7 +957,8 @@ function designAxes(op: UpsertOp, tree: NodeTree, was: ComponentDefinition | und
       // An option kept under an ID no variant can have (an older save) is ignored already; it is not kept.
       const kept = !!own(prev?.options, id) && !('error' in findVariant(was!, id, axis));
       if (isProtoKey(id) || (!kept && !OPTION_RE.test(id))) fail(`Variant IDs use lowercase letters, numbers and hyphens ("${id}").`);
-      for (const nodeId of Object.keys(o.styles ?? {})) if (!Object.hasOwn(tree.nodes, nodeId)) fail(`The ${axis} option "${id}" styles "${nodeId}", which is not one of the nodes.`);
+      for (const nodeId of Object.keys(o.styles ?? {}))
+        if (!Object.hasOwn(tree.nodes, nodeId)) fail(`The ${axis} option "${id}" styles "${nodeId}", which is not one of the nodes.`);
       options[id] = { label: o.label.trim() || fail(`The ${axis} option "${id}" needs a label.`) };
     }
     const fallback = a.default ?? Object.keys(options)[0];
@@ -797,7 +985,8 @@ function checkBindings(state: ProjectState, def: ComponentDefinition, sites: Bin
     const at = `${where}${describeNode(node)}`;
     if (isStateRef(b)) {
       // A design built whole never reads state in a form a hand edit damaged: it would show only where it starts.
-      if (!where && damagedState(def, b.$state)) fail(`${at} reads the UI state "${b.$state}", which is damaged. Describe it again with state.`);
+      if (!where && damagedState(def, b.$state))
+        fail(`${at} reads the UI state "${b.$state}", which is damaged. Describe it again with state.`);
       const problem = stateRefProblem(state, def, site, b);
       if (problem) fail(`${at} ${problem}`);
       continue;
@@ -809,22 +998,37 @@ function checkBindings(state: ProjectState, def: ComponentDefinition, sites: Bin
       if ('$prop' in b) {
         const p = own(def.properties, b.$prop);
         if (!p) fail(`${at} shows "${b.$prop}", which is not one of the component's properties.`);
-        fail(p.type === 'object' ? `${at} shows the field "${b.field}" of "${b.$prop}", which has no such field. Fields: ${Object.keys(p.fields).join(', ')}.` : `${at} shows the field "${b.field}" of "${b.$prop}", which is not an object property.`);
+        fail(
+          p.type === 'object'
+            ? `${at} shows the field "${b.field}" of "${b.$prop}", which has no such field. Fields: ${Object.keys(p.fields).join(', ')}.`
+            : `${at} shows the field "${b.field}" of "${b.$prop}", which is not an object property.`
+        );
       }
-      fail(enclosingList(def, node.id) ? `${at} shows the item field "${b.$item}", which the list it repeats does not have.` : `${at} shows the item field "${b.$item}" outside any repeat.`);
+      fail(
+        enclosingList(def, node.id)
+          ? `${at} shows the item field "${b.$item}", which the list it repeats does not have.`
+          : `${at} shows the item field "${b.$item}" outside any repeat.`
+      );
     }
-    const nested = field === 'prop' && node.kind === 'instance' ? own(state.components[node.definitionId]?.properties, site.prop!) : undefined;
+    const nested =
+      field === 'prop' && node.kind === 'instance' ? own(state.components[node.definitionId]?.properties, site.prop!) : undefined;
     // A computed list is filled from a collection's entries where it is placed; items handed to it would be ignored.
-    if (nested?.type === 'list' && nested.feed) fail(`${at} passes "${'$prop' in b ? b.$prop : b.$item}" to "${nested.label}", which fills itself from a collection's entries and cannot take a property.`);
+    if (nested?.type === 'list' && nested.feed)
+      fail(
+        `${at} passes "${'$prop' in b ? b.$prop : b.$item}" to "${nested.label}", which fills itself from a collection's entries and cannot take a property.`
+      );
     const ok = acceptedTypes(node, field, nested);
-    if (ok && !ok.includes(schema.type)) fail(`${at} cannot show a ${schema.type} as its ${field === 'prop' ? quoted(site.prop!) : field}: it needs a ${ok.join(' or ')}.`);
+    if (ok && !ok.includes(schema.type))
+      fail(`${at} cannot show a ${schema.type} as its ${field === 'prop' ? quoted(site.prop!) : field}: it needs a ${ok.join(' or ')}.`);
     // A whole list passed on: each field the two lists share must hold the same kind of value at both ends.
     if (nested?.type === 'list' && schema.type === 'list')
       for (const [k, f] of Object.entries(nested.fields)) {
         const from = own(schema.fields, k);
-        if (from && from.type !== f.type) fail(`${at} passes "${schema.label}" to "${nested.label}", whose "${k}" takes a ${f.type}, not a ${from.type}.`);
+        if (from && from.type !== f.type)
+          fail(`${at} passes "${schema.label}" to "${nested.label}", whose "${k}" takes a ${f.type}, not a ${from.type}.`);
       }
-    if (field === 'list' && '$prop' in b && enclosingRepeatProp(def, node.id) === b.$prop) fail(`${at} repeats "${b.$prop}" inside a repeat of the same list.`);
+    if (field === 'list' && '$prop' in b && enclosingRepeatProp(def, node.id) === b.$prop)
+      fail(`${at} repeats "${b.$prop}" inside a repeat of the same list.`);
     const problem = bindingProblem(state, site, schema);
     if (problem) fail(`${at} ${problem}`);
   }
@@ -834,22 +1038,51 @@ function checkBindings(state: ProjectState, def: ComponentDefinition, sites: Bin
  * One node's described styles (plain rules, or rules by size and state), set rule by rule with node.setStyle: a
  * placement's part's when `partId` names one.
  */
-function applyStyles(state: ProjectState, defId: string, nodeId: string, raw: Record<string, unknown>, helpers: UpsertHelpers, variant?: { variant: string; axis: string }, partId?: string) {
-  const at = variant ? `The ${variant.axis} option "${variant.variant}" on "${nodeId}"` : partId !== undefined ? `${quoted(nodeId)} part "${partId}"` : quoted(nodeId);
+function applyStyles(
+  state: ProjectState,
+  defId: string,
+  nodeId: string,
+  raw: Record<string, unknown>,
+  helpers: UpsertHelpers,
+  variant?: { variant: string; axis: string },
+  partId?: string
+) {
+  const at = variant
+    ? `The ${variant.axis} option "${variant.variant}" on "${nodeId}"`
+    : partId !== undefined
+      ? `${quoted(nodeId)} part "${partId}"`
+      : quoted(nodeId);
   const keys = Object.keys(raw);
   const rules = keys.length && keys.every((k) => parseStyleScopeKey(k)) ? raw : { base: raw };
   for (const [key, props] of Object.entries(rules)) {
     const scope = parseStyleScopeKey(key);
     if (!scope) fail(`${at}: "${key}" is neither a screen size (base, phone, tablet, desktop) nor one with a state ("base:hover").`);
-    if (!props || typeof props !== 'object' || Array.isArray(props)) fail(`${at}: the rules for "${key}" are not a set of style properties.`);
+    if (!props || typeof props !== 'object' || Array.isArray(props))
+      fail(`${at}: the rules for "${key}" are not a set of style properties.`);
     for (const [property, value] of Object.entries(props as Record<string, unknown>)) {
       // A link names its token, and for a colour may give a strength ({"token", "alpha"}); a background image names a
       // library image ({"assetId", ...}); a rule may follow one of the component's site style properties ({"$prop"}):
       // node.setStyle checks the rest.
-      const token = !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every((k) => k === 'token' || k === 'alpha') && typeof (value as { token?: unknown }).token === 'string';
-      if (!token && !isStylePropRef(value) && !isBackgroundImageValue(value) && !['string', 'number', 'boolean'].includes(typeof value)) fail(`${at}: "${property}" needs a value, {"token": "..."} or {"$prop": "..."}.`);
+      const token =
+        !!value &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        Object.keys(value).every((k) => k === 'token' || k === 'alpha') &&
+        typeof (value as { token?: unknown }).token === 'string';
+      if (!token && !isStylePropRef(value) && !isBackgroundImageValue(value) && !['string', 'number', 'boolean'].includes(typeof value))
+        fail(`${at}: "${property}" needs a value, {"token": "..."} or {"$prop": "..."}.`);
       try {
-        helpers.setStyle(state, { type: 'node.setStyle', owner: { kind: 'component', id: defId }, nodeId, scope: scope!.scope, ...(scope!.state ? { state: scope!.state } : {}), property, value: value as StyleValue, ...(variant ?? {}), ...(partId !== undefined ? { partId } : {}) });
+        helpers.setStyle(state, {
+          type: 'node.setStyle',
+          owner: { kind: 'component', id: defId },
+          nodeId,
+          scope: scope!.scope,
+          ...(scope!.state ? { state: scope!.state } : {}),
+          property,
+          value: value as StyleValue,
+          ...(variant ?? {}),
+          ...(partId !== undefined ? { partId } : {})
+        });
       } catch (e) {
         if (e instanceof EngineError) e.message = `${at}: ${e.message}`;
         throw e;
@@ -863,11 +1096,17 @@ function applyStyles(state: ProjectState, defId: string, nodeId: string, raw: Re
  * longer has go, and single-item styles go where their part no longer repeats over the same list; filled slots the new
  * design would hide refuse the rebuild, and so do components that place this one and pass it what it no longer takes.
  */
-function settlePlacements(state: ProjectState, was: ComponentDefinition, def: ComponentDefinition, shownBefore: ReadonlyMap<InstanceNode, Set<string>>) {
+function settlePlacements(
+  state: ProjectState,
+  was: ComponentDefinition,
+  def: ComponentDefinition,
+  shownBefore: ReadonlyMap<InstanceNode, Set<string>>
+) {
   for (const partId of Object.keys(was.parts)) if (!Object.hasOwn(def.parts, partId)) dropPartOverrides(state, def.id, partId);
   for (const { node, label, owner } of instancesOf(state, def.id)) {
     for (const [partId, entry] of Object.entries(node.itemOverrides ?? {})) {
-      if (!entry || typeof entry !== 'object' || typeof entry.list !== 'string' || !entry.items || typeof entry.items !== 'object') continue;
+      if (!entry || typeof entry !== 'object' || typeof entry.list !== 'string' || !entry.items || typeof entry.items !== 'object')
+        continue;
       if (entry.list !== repeatedPartList(def, partId)) {
         delete node.itemOverrides![partId];
         continue;
@@ -881,9 +1120,20 @@ function settlePlacements(state: ProjectState, was: ComponentDefinition, def: Co
     // Content a placement shows now must still show: a slot the new design puts inside a list it holds no items of
     // would hide it.
     const shown = shownSlots(def, node, getTree(state, owner));
-    const hidden = Object.entries(node.slots ?? {}).find(([slot, ids]) => Array.isArray(ids) && ids.length && shownBefore.get(node)?.has(slot) && !shown.has(slot));
-    if (hidden) fail(`${label}: ${def.name} would no longer show the content in its "${hidden[0]}" slot. Move that content out first, or show the slot outside the list.`);
+    const hidden = Object.entries(node.slots ?? {}).find(
+      ([slot, ids]) => Array.isArray(ids) && ids.length && shownBefore.get(node)?.has(slot) && !shown.has(slot)
+    );
+    if (hidden)
+      fail(
+        `${label}: ${def.name} would no longer show the content in its "${hidden[0]}" slot. Move that content out first, or show the slot outside the list.`
+      );
     const around = owner.kind === 'component' ? own(state.components, owner.id) : undefined;
-    if (around) checkBindings(state, around, bindingSites(around).filter((s) => s.node === node), `"${around.name}" places "${def.name}" as `);
+    if (around)
+      checkBindings(
+        state,
+        around,
+        bindingSites(around).filter((s) => s.node === node),
+        `"${around.name}" places "${def.name}" as `
+      );
   }
 }

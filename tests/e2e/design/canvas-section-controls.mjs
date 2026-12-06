@@ -29,15 +29,36 @@ const css = (p) => pathToFileURL(join(ROOT, 'src/renderer/src', p)).href;
 // The page width the frame shows, and the room round it the canvas keeps (its 28px padding plus the grips' gutter).
 const PAGE = 1040;
 const W = PAGE + 2 * 140;
-const PLUS = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>';
+const PLUS =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>';
 
 const quote = (q, name, role) => `<div class="card"><div class="mark">❞</div><p>${q}</p><b>${name}</b><span>${role}</span></div>`;
 /** Stand-in sections, each `pad` px of padding above and below its content. */
 const SECTIONS = {
-  quotes: { pad: 96, bg: '#f0eee9', ink: '#1c1b19', html: `<div class="eyebrow">Kind words</div><h2>What our clients say</h2><div class="cards">${quote('They listened properly, explained every option and delivered exactly what was promised.', 'Amelia Hart', 'Homeowner, Ashford')}${quote('Calm, organised and genuinely good company. We would not hesitate to work with the team again.', 'Daniel Okafor', 'Owner, Copperline Café')}${quote('The attention to detail is remarkable. Every visitor asks who designed our new studio.', 'Priya Raman', 'Founder, Fernhill Yoga')}</div>` },
-  dark: { pad: 80, bg: '#14213d', ink: '#ffffff', html: '<h2>Commissions open for spring</h2><p class="lead">Tell us about the room and we will come back within a week.</p>' },
-  blue: { pad: 72, bg: '#1766c0', ink: '#ffffff', html: '<h2>Book a free consultation</h2><p class="lead">Thirty minutes, at the studio or on a call.</p>' },
-  photo: { pad: 120, bg: 'linear-gradient(135deg, #6b7a5e 0%, #c9b79c 38%, #f4efe6 52%, #8a6f55 70%, #2f3a2c 100%)', ink: '#ffffff', html: '<h2 style="text-shadow:0 1px 8px rgb(0 0 0 / .4)">Rooms that hold the light</h2>' }
+  quotes: {
+    pad: 96,
+    bg: '#f0eee9',
+    ink: '#1c1b19',
+    html: `<div class="eyebrow">Kind words</div><h2>What our clients say</h2><div class="cards">${quote('They listened properly, explained every option and delivered exactly what was promised.', 'Amelia Hart', 'Homeowner, Ashford')}${quote('Calm, organised and genuinely good company. We would not hesitate to work with the team again.', 'Daniel Okafor', 'Owner, Copperline Café')}${quote('The attention to detail is remarkable. Every visitor asks who designed our new studio.', 'Priya Raman', 'Founder, Fernhill Yoga')}</div>`
+  },
+  dark: {
+    pad: 80,
+    bg: '#14213d',
+    ink: '#ffffff',
+    html: '<h2>Commissions open for spring</h2><p class="lead">Tell us about the room and we will come back within a week.</p>'
+  },
+  blue: {
+    pad: 72,
+    bg: '#1766c0',
+    ink: '#ffffff',
+    html: '<h2>Book a free consultation</h2><p class="lead">Thirty minutes, at the studio or on a call.</p>'
+  },
+  photo: {
+    pad: 120,
+    bg: 'linear-gradient(135deg, #6b7a5e 0%, #c9b79c 38%, #f4efe6 52%, #8a6f55 70%, #2f3a2c 100%)',
+    ink: '#ffffff',
+    html: '<h2 style="text-shadow:0 1px 8px rgb(0 0 0 / .4)">Rooms that hold the light</h2>'
+  }
 };
 
 function page(theme) {
@@ -115,10 +136,16 @@ async function draw(theme, sc) {
       const b = { left: 0, top: sel.offsetTop, width, height: sel.offsetHeight };
       const layer = body.querySelector('.overlay-layer');
       const clip = body.querySelector('.overlay-clip');
-      clip.insertAdjacentHTML('beforeend', `<div class="ov-box ov-selected" style="left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px"></div>`);
+      clip.insertAdjacentHTML(
+        'beforeend',
+        `<div class="ov-box ov-selected" style="left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px"></div>`
+      );
       // add-place.ts: on the edge, three quarters across.
       const x = b.left + Math.max(b.width * 0.75, b.width / 2 + Math.min(28, b.width / 4) + 30);
-      for (const [side, y] of [['before', b.top], ['after', b.top + b.height]])
+      for (const [side, y] of [
+        ['before', b.top],
+        ['after', b.top + b.height]
+      ])
         layer.insertAdjacentHTML(
           'beforeend',
           `<span class="ov-add-at"><button type="button" class="ov-add ${side}" data-side="${side}" aria-label="Add a section ${side === 'before' ? 'above' : 'below'}" aria-haspopup="dialog" aria-expanded="false" style="left:${x}px;top:${y}px">${PLUS}</button><span class="ov-add-mark line" style="left:${b.left}px;top:${y}px;width:${b.width}px"></span></span>`
@@ -133,7 +160,11 @@ async function draw(theme, sc) {
         </div>`
       );
       // Canvas.tsx frameHandle: one in each gutter.
-      for (const side of ['left', 'right']) wrap.insertAdjacentHTML('beforeend', `<div class="frame-handle ${side}" data-side="${side}" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Preview width, ${side} edge"></div>`);
+      for (const side of ['left', 'right'])
+        wrap.insertAdjacentHTML(
+          'beforeend',
+          `<div class="frame-handle ${side}" data-side="${side}" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Preview width, ${side} edge"></div>`
+        );
       return { ...b, pad: s.pad, depth, addX: x };
     },
     { sc, PLUS }
@@ -151,14 +182,20 @@ async function spacingPeek(geo, how, dy = 0) {
         h.classList.add('active');
         h.style.top = `${geo.top + geo.depth + dy}px`;
       }
-      layer.insertAdjacentHTML('afterbegin', `<div class="ov-space-band padding" style="left:${geo.left}px;top:${geo.top}px;width:${geo.width}px;height:${pad}px"></div>`);
+      layer.insertAdjacentHTML(
+        'afterbegin',
+        `<div class="ov-space-band padding" style="left:${geo.left}px;top:${geo.top}px;width:${geo.width}px;height:${pad}px"></div>`
+      );
       const hud =
         how === 'focus'
           ? `<span class="main"><span class="what">Padding top</span><span class="val">Large · ${geo.pad}px</span></span><span class="hint">Arrow keys, <kbd>Option</kbd>+arrow for 1px</span>`
           : how === 'drag'
-          ? `<span class="main"><span class="what">Padding top</span><span class="val">Extra large · ${pad}px</span><span class="was">was Large · ${geo.pad}px</span></span><span class="hint"><kbd>Option</kbd> for exact pixels</span>`
-          : `<span class="main"><span class="what">Padding top</span><span class="val">Large · ${geo.pad}px</span></span><span class="hint">Drag to change</span>`;
-      layer.insertAdjacentHTML('beforeend', `<div class="ov-space-hud${how === 'drag' ? '' : ` peek ${how}`}" data-testid="spacing-hud" style="left:${geo.left + geo.width / 2 + 26}px;top:${geo.top + geo.depth + dy - 12}px">${hud}</div>`);
+            ? `<span class="main"><span class="what">Padding top</span><span class="val">Extra large · ${pad}px</span><span class="was">was Large · ${geo.pad}px</span></span><span class="hint"><kbd>Option</kbd> for exact pixels</span>`
+            : `<span class="main"><span class="what">Padding top</span><span class="val">Large · ${geo.pad}px</span></span><span class="hint">Drag to change</span>`;
+      layer.insertAdjacentHTML(
+        'beforeend',
+        `<div class="ov-space-hud${how === 'drag' ? '' : ` peek ${how}`}" data-testid="spacing-hud" style="left:${geo.left + geo.width / 2 + 26}px;top:${geo.top + geo.depth + dy - 12}px">${hud}</div>`
+      );
     },
     { geo, how, dy }
   );
@@ -185,15 +222,33 @@ async function tip(sel, name, state, side = 'top') {
 /** Write the scene's region round `around` (selectors), `pad` past it, once `check` shows. */
 async function shot(state, theme, check, around, pad) {
   await pause(120);
-  if (!(await win.locator(check).first().isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+  if (
+    !(await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false))
+  )
+    throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
   const boxes = [];
-  for (const sel of around) for (const b of await win.locator(sel).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; }))) if (b.width || b.height) boxes.push(b);
+  for (const sel of around)
+    for (const b of await win.locator(sel).evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height };
+      })
+    ))
+      if (b.width || b.height) boxes.push(b);
   const scene = await win.locator('.scene').boundingBox();
   const x0 = Math.max(0, Math.min(...boxes.map((b) => b.x)) - pad);
   const y0 = Math.max(0, Math.min(...boxes.map((b) => b.y)) - pad);
   const x1 = Math.min(W, Math.max(...boxes.map((b) => b.x + b.width)) + pad);
   const y1 = Math.min(scene.y + scene.height, Math.max(...boxes.map((b) => b.y + b.height)) + pad);
-  const png = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0, scale: 1 } });
+  const png = await cdp.send('Page.captureScreenshot', {
+    format: 'png',
+    captureBeyondViewport: true,
+    clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0, scale: 1 }
+  });
   const path = join(OUT, `${state}--${theme}.png`);
   writeFileSync(path, Buffer.from(png.data, 'base64'));
   written.push(path);
@@ -208,7 +263,13 @@ const keyFocus = async (sel) => {
   await win.locator(sel).first().focus();
   await win.keyboard.press('Tab');
   await win.keyboard.press('Shift+Tab');
-  if (!(await win.locator(sel).first().evaluate((el) => el.matches(':focus-visible')))) throw new Error(`${sel} did not take keyboard focus`);
+  if (
+    !(await win
+      .locator(sel)
+      .first()
+      .evaluate((el) => el.matches(':focus-visible')))
+  )
+    throw new Error(`${sel} did not take keyboard focus`);
 };
 const WHOLE = ['.ov-selected', '.frame-handle'];
 const TOP = ['.ov-space-handle[data-side="top"]', '.ov-add.before'];

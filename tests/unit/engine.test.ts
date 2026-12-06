@@ -57,7 +57,11 @@ describe('starter and generator', () => {
     // A code component's source is written as it is stored, with the text markers its author put in for the preview;
     // both exports take those out (withoutCodeMarkers), so what ships carries none. Everything the generator writes
     // itself carries none to begin with.
-    const codeFiles = new Set(Object.values(s.components).filter((d) => d.kind === 'code').map((d) => `src/lib/siteorigin/generated/${defKey(d.id)}.svelte`));
+    const codeFiles = new Set(
+      Object.values(s.components)
+        .filter((d) => d.kind === 'code')
+        .map((d) => `src/lib/siteorigin/generated/${defKey(d.id)}.svelte`)
+    );
     expect(codeFiles.size).toBeGreaterThan(0);
     const clean = generateProject(s);
     for (const [path, content] of clean) {
@@ -72,8 +76,12 @@ describe('starter and generator', () => {
     expect([...dev.values()].some((c) => c.includes('data-so-ctx'))).toBe(true);
     expect(clean.get('src/routes/+layout.svelte')).not.toContain('virtual:siteorigin-bridge');
     // A page opened by itself in a browser (Open in browser, #3775) loads no bridge and holds no form; Electron's frames do.
-    expect(dev.get('src/routes/+layout.svelte')).toContain("const standalone = typeof window !== 'undefined' && window.parent === window && !/Electron\\//.test(navigator.userAgent);");
-    expect(dev.get('src/routes/+layout.svelte')).toMatch(/if \(!standalone && !window\.__siteoriginLiveViewer\) \{[\s\S]*?import\('virtual:siteorigin-bridge'\)\.catch\(/);
+    expect(dev.get('src/routes/+layout.svelte')).toContain(
+      "const standalone = typeof window !== 'undefined' && window.parent === window && !/Electron\\//.test(navigator.userAgent);"
+    );
+    expect(dev.get('src/routes/+layout.svelte')).toMatch(
+      /if \(!standalone && !window\.__siteoriginLiveViewer\) \{[\s\S]*?import\('virtual:siteorigin-bridge'\)\.catch\(/
+    );
   });
 
   it('writes a prerendered route per page', () => {
@@ -90,8 +98,12 @@ describe('content operations', () => {
     const grid = firstInstance(s, 'features.grid');
     const items = grid.props.items as Array<{ id: string; title: string }>;
     const target = items[1].id;
-    s = applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: grid.id, prop: 'items', itemId: target, field: 'title', value: 'Changed' }]).state;
-    s = applyOperations(s, [{ type: 'instance.listMove', owner: owner(s), nodeId: grid.id, prop: 'items', itemId: target, index: 0 }]).state;
+    s = applyOperations(s, [
+      { type: 'instance.setProp', owner: owner(s), nodeId: grid.id, prop: 'items', itemId: target, field: 'title', value: 'Changed' }
+    ]).state;
+    s = applyOperations(s, [
+      { type: 'instance.listMove', owner: owner(s), nodeId: grid.id, prop: 'items', itemId: target, index: 0 }
+    ]).state;
     const after = (home(s).nodes[grid.id] as InstanceNode).props.items as Array<{ id: string; title: string }>;
     expect(after[0]).toMatchObject({ id: target, title: 'Changed' });
     expect(after.filter((i) => i.title === 'Changed')).toHaveLength(1);
@@ -100,19 +112,39 @@ describe('content operations', () => {
   it('applies a phone-only override without touching other ranges (P10)', () => {
     let s = fresh();
     const hero = firstInstance(s, 'hero.split');
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: hero.id, partId: 'root', scope: 'phone', property: 'paddingBlock', value: { token: 'space.lg' } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: hero.id,
+        partId: 'root',
+        scope: 'phone',
+        property: 'paddingBlock',
+        value: { token: 'space.lg' }
+      }
+    ]).state;
     const css = generateProject(s).get('src/lib/siteorigin/styles/site.css')!;
     expect(css).toMatch(/@media \(max-width: 767\.98px\) \{[\s\S]*padding-block: var\(--so-space-lg\)/);
     expect(css.split('@media')[0]).not.toContain('padding-block');
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: hero.id, partId: 'root', scope: 'phone', property: 'paddingBlock', value: null }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, partId: 'root', scope: 'phone', property: 'paddingBlock', value: null }
+    ]).state;
     expect((home(s).nodes[hero.id] as InstanceNode).overrides).toBeUndefined();
   });
 
   it('rejects invalid style values and unknown tokens', () => {
     const s = fresh();
     const hero = firstInstance(s, 'hero.split');
-    expect(() => applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: hero.id, scope: 'base', property: 'background', value: 'red; x: y' }])).toThrow(EngineError);
-    expect(() => applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: hero.id, scope: 'base', property: 'gap', value: { token: 'space.nope' } }])).toThrow(/does not exist/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, scope: 'base', property: 'background', value: 'red; x: y' }
+      ])
+    ).toThrow(EngineError);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, scope: 'base', property: 'gap', value: { token: 'space.nope' } }
+      ])
+    ).toThrow(/does not exist/);
   });
 
   it('updates internal links when a route changes and rejects duplicates (P14)', () => {
@@ -139,7 +171,11 @@ describe('content operations', () => {
     const about = Object.values(s.pages).find((p) => p.title === 'About')!.id;
     const header = s.site.shell.header.rootIds[0];
     const linksTo = (st: ProjectState, id: string) =>
-      ((st.site.shell.header.nodes[header] as InstanceNode).props.links as Array<{ link: { type: string; target: string; anchor?: string } }>).filter((l) => l.link.type === 'page' && l.link.target === id);
+      (
+        (st.site.shell.header.nodes[header] as InstanceNode).props.links as Array<{
+          link: { type: string; target: string; anchor?: string };
+        }>
+      ).filter((l) => l.link.type === 'page' && l.link.target === id);
     expect(linksTo(s, s.site.homePageId)).toHaveLength(1);
     expect(linksTo(s, about)).toHaveLength(1);
     const r = applyOperations(s, [{ type: 'page.remove', pageId: s.site.homePageId, replacementPageId: about }]).state;
@@ -158,20 +194,28 @@ describe('components', () => {
     useManaged(s, 'cta.banner');
     const cta = firstInstance(s, 'cta.banner');
     const oldDef = cta.definitionId;
-    expect(() => applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'component', id: oldDef }, nodeId: 'panel', scope: 'base', property: 'radius', value: '0' }])).toThrow(/Fork it first/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.setStyle', owner: { kind: 'component', id: oldDef }, nodeId: 'panel', scope: 'base', property: 'radius', value: '0' }
+      ])
+    ).toThrow(/Fork it first/);
     const r = applyOperations(s, [{ type: 'component.fork', definitionId: oldDef }]);
     s = r.state;
     const forked = r.results[0].definitionId as string;
     expect(instancesOf(s, oldDef)).toHaveLength(0);
     expect(instancesOf(s, forked).length).toBeGreaterThan(1);
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'component', id: forked }, nodeId: 'panel', scope: 'base', property: 'radius', value: '0' }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner: { kind: 'component', id: forked }, nodeId: 'panel', scope: 'base', property: 'radius', value: '0' }
+    ]).state;
     expect(generateProject(s).get('src/lib/siteorigin/styles/components.css')).toContain('border-radius: 0');
   });
 
   it('makes one instance unique while keeping its content, variant and overrides (P07)', () => {
     let s = fresh();
     const stats = firstInstance(s, 'stats.row');
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: stats.id, partId: 'value', scope: 'tablet', property: 'color', value: '#ff0000' }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: stats.id, partId: 'value', scope: 'tablet', property: 'color', value: '#ff0000' }
+    ]).state;
     const r = applyOperations(s, [{ type: 'component.makeUnique', owner: owner(s), nodeId: stats.id }]);
     const node = home(r.state).nodes[stats.id] as InstanceNode;
     expect(node.definitionId).toBe(r.results[0].definitionId);
@@ -277,10 +321,14 @@ describe('components', () => {
     it.each(leaves)('$primitive', ({ primitive, props, ...rest }) => {
       const base = blankWithSection();
       const text = 'text' in rest ? { text: rest.text } : {};
-      const ins = applyOperations(base, [{ type: 'node.insert', owner: owner(base), parentId: home(base).rootIds[0], slot: 'content', primitive, ...text }]);
+      const ins = applyOperations(base, [
+        { type: 'node.insert', owner: owner(base), parentId: home(base).rootIds[0], slot: 'content', primitive, ...text }
+      ]);
       const s = ins.state;
       const source = home(s).nodes[ins.results[0].nodeId as string] as unknown as Record<string, unknown>;
-      const r = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: ins.results[0].nodeId as string, name: 'Lead' }]);
+      const r = applyOperations(s, [
+        { type: 'component.createFromNode', owner: owner(s), nodeId: ins.results[0].nodeId as string, name: 'Lead' }
+      ]);
       const id = r.results[0].definitionId as string;
       const placed = r.results[0].nodeId as string;
       const def = r.state.components[id];
@@ -335,7 +383,17 @@ describe('theme switching (P06, I03)', () => {
     const hero = firstInstance(s, 'hero.split');
     const grid = firstInstance(s, 'features.grid');
     const ids = (grid.props.items as Array<{ id: string }>).map((i) => i.id);
-    s = applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: hero.id, partId: 'heading', scope: 'base', property: 'color', value: { token: 'color.accent' } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: hero.id,
+        partId: 'heading',
+        scope: 'base',
+        property: 'color',
+        value: { token: 'color.accent' }
+      }
+    ]).state;
     const cta = firstInstance(s, 'cta.banner');
     const fork = applyOperations(s, [{ type: 'component.fork', definitionId: cta.definitionId }]);
     s = fork.state;
@@ -365,13 +423,42 @@ describe('theme switching (P06, I03)', () => {
     const firstCard = (grid.props.items as Array<{ id: string }>)[0].id;
     const media = firstInstance(s, 'content.media');
     s = applyOperations(s, [
-      { type: 'asset.add', asset: { id: 'a_pic', name: 'Pic', file: 'static/assets/pic.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image', createdAt: 'now' } },
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_pic',
+          name: 'Pic',
+          file: 'static/assets/pic.png',
+          mime: 'image/png',
+          bytes: 10,
+          hash: 'h',
+          kind: 'image',
+          createdAt: 'now'
+        }
+      },
       { type: 'instance.setProp', owner: p, nodeId: hero.id, prop: 'image', value: { assetId: 'a_pic', alt: 'A studio' } },
       { type: 'instance.setProp', owner: p, nodeId: hero.id, prop: 'primaryLink', value: { type: 'page', target: about } },
       { type: 'instance.setProp', owner: p, nodeId: grid.id, prop: 'items', itemId: firstCard, field: 'title', value: 'Surveys' },
       { type: 'instance.setVariant', owner: p, nodeId: media.id, axis: 'layout', variant: 'media-end' },
-      { type: 'node.setStyle', owner: p, nodeId: hero.id, partId: 'heading', scope: 'base', property: 'color', value: { token: 'color.accent' } },
-      { type: 'node.setStyle', owner: p, nodeId: grid.id, partId: 'cardTitle', itemId: firstCard, scope: 'base', property: 'color', value: { token: 'color.brand' } },
+      {
+        type: 'node.setStyle',
+        owner: p,
+        nodeId: hero.id,
+        partId: 'heading',
+        scope: 'base',
+        property: 'color',
+        value: { token: 'color.accent' }
+      },
+      {
+        type: 'node.setStyle',
+        owner: p,
+        nodeId: grid.id,
+        partId: 'cardTitle',
+        itemId: firstCard,
+        scope: 'base',
+        property: 'color',
+        value: { token: 'color.brand' }
+      },
       { type: 'token.set', tokenId: 'color.brand', value: '#123456' },
       { type: 'token.set', tokenId: 'font.display', value: 'Lora' }
     ] as EditOperation[]).state;
@@ -380,7 +467,9 @@ describe('theme switching (P06, I03)', () => {
     s = fork.state;
     const forkId = fork.results[0].definitionId as string;
     // A project component built around a placed section keeps the definition it was made with.
-    const built = applyOperations(s, [{ type: 'component.createFromNode', owner: p, nodeId: firstInstance(s, 'stats.row').id, name: 'Figures' }]);
+    const built = applyOperations(s, [
+      { type: 'component.createFromNode', owner: p, nodeId: firstInstance(s, 'stats.row').id, name: 'Figures' }
+    ]);
     s = built.state;
     const builtId = built.results[0].definitionId as string;
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
@@ -395,10 +484,18 @@ describe('theme switching (P06, I03)', () => {
         const def = switched.components[n.definitionId];
         if (def.owner === 'theme') expect(n.definitionId, `${page.title} ${def.componentId}`).toBe(`foundation-alt.${def.componentId}`);
         const was = s.pages[page.id].nodes[n.id] as InstanceNode;
-        expect({ props: n.props, overrides: n.overrides, itemOverrides: n.itemOverrides, variants: n.variants }).toEqual({ props: was.props, overrides: was.overrides, itemOverrides: was.itemOverrides, variants: was.variants });
+        expect({ props: n.props, overrides: n.overrides, itemOverrides: n.itemOverrides, variants: n.variants }).toEqual({
+          props: was.props,
+          overrides: was.overrides,
+          itemOverrides: was.itemOverrides,
+          variants: was.variants
+        });
       }
     expect(switched.site.shell).toEqual({ header: expect.anything(), footer: expect.anything() });
-    for (const part of ['header', 'footer'] as const) expect(Object.values(switched.site.shell[part].nodes).map((n) => (n.kind === 'instance' ? n.definitionId : n.kind))).toEqual([`foundation-alt.shell.${part}`]);
+    for (const part of ['header', 'footer'] as const)
+      expect(Object.values(switched.site.shell[part].nodes).map((n) => (n.kind === 'instance' ? n.definitionId : n.kind))).toEqual([
+        `foundation-alt.shell.${part}`
+      ]);
     expect(switched.components[forkId]).toEqual(s.components[forkId]);
     expect(switched.components[builtId]).toEqual(s.components[builtId]);
     expect(switched.assets).toEqual(s.assets);
@@ -440,7 +537,12 @@ describe('review regressions', () => {
     // validateOperation is the gate used by every caller
     return import('@shared/ops').then(({ validateOperation }) => {
       expect(validateOperation({ type: 'asset.update', assetId: '__proto__', name: 'x' }).ok).toBe(false);
-      expect(validateOperation({ type: 'asset.add', asset: { id: 'a_x', name: 'x', file: '/etc/passwd', mime: 'image/png', bytes: 1, hash: 'h', kind: 'image', createdAt: 'now' } }).ok).toBe(false);
+      expect(
+        validateOperation({
+          type: 'asset.add',
+          asset: { id: 'a_x', name: 'x', file: '/etc/passwd', mime: 'image/png', bytes: 1, hash: 'h', kind: 'image', createdAt: 'now' }
+        }).ok
+      ).toBe(false);
     });
   });
 
@@ -481,7 +583,10 @@ describe('review regressions', () => {
     const gridItems = grid.props.items as Array<Record<string, unknown>>;
     delete gridItems[0].title;
     delete grid.props.heading;
-    const shown = (st: ProjectState, id: string) => resolveInstanceProps(st.components[(home(st).nodes[id] as InstanceNode).definitionId], home(st).nodes[id] as InstanceNode, { state: st });
+    const shown = (st: ProjectState, id: string) =>
+      resolveInstanceProps(st.components[(home(st).nodes[id] as InstanceNode).definitionId], home(st).nodes[id] as InstanceNode, {
+        state: st
+      });
     const before = { hero: shown(s, hero.id), grid: shown(s, grid.id) };
     const after = applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
     const heroAfter = home(after).nodes[hero.id] as InstanceNode;
@@ -500,10 +605,18 @@ describe('review regressions', () => {
     expect(gridAfter.variants).toBeUndefined();
     // A default the new theme cannot hold stops the switch, naming the placement.
     const bad = structuredClone(s);
-    bad.components[hero.definitionId].properties.headingLevel = { ...bad.components[hero.definitionId].properties.headingLevel, default: 'h7' } as never;
-    (bad.components[hero.definitionId].properties.headingLevel as { options: Array<{ value: string; label: string }> }).options.push({ value: 'h7', label: 'H7' });
+    bad.components[hero.definitionId].properties.headingLevel = {
+      ...bad.components[hero.definitionId].properties.headingLevel,
+      default: 'h7'
+    } as never;
+    (bad.components[hero.definitionId].properties.headingLevel as { options: Array<{ value: string; label: string }> }).options.push({
+      value: 'h7',
+      label: 'H7'
+    });
     delete (home(bad).nodes[hero.id] as InstanceNode).props.headingLevel;
-    expect(() => applyOperations(bad, [{ type: 'theme.apply', themeId: 'foundation-alt' }])).toThrow(/Home: Split hero → Heading level: must be one of/);
+    expect(() => applyOperations(bad, [{ type: 'theme.apply', themeId: 'foundation-alt' }])).toThrow(
+      /Home: Split hero → Heading level: must be one of/
+    );
   });
 
   it('keeps cards following their pages, values the generator falls back from, and the shell, on a theme switch (#103)', () => {
@@ -550,11 +663,15 @@ describe('review regressions', () => {
     items.default[0].title = 'Installed title';
     delete grid.props.items;
     grid.itemOverrides = { card: { list: 'items', items: { 'item-gone': { base: { opacity: 0.5 } } } } } as never;
-    expect(() => applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }])).toThrow(/keeps styles for “.*” items its list does not show now/);
+    expect(() => applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }])).toThrow(
+      /keeps styles for “.*” items its list does not show now/
+    );
     // Without them, the switch keeps the items the grid showed.
     delete grid.itemOverrides;
     const after = applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
-    expect(((after.pages[after.site.homePageId].nodes[grid.id] as InstanceNode).props.items as Array<{ title: string }>)[0].title).toBe('Installed title');
+    expect(((after.pages[after.site.homePageId].nodes[grid.id] as InstanceNode).props.items as Array<{ title: string }>)[0].title).toBe(
+      'Installed title'
+    );
   });
 
   it('refuses a theme switch that would hide a placement’s slot content inside an empty list (#103)', () => {
@@ -562,20 +679,32 @@ describe('review regressions', () => {
     const ins = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'layout.section' }]);
     s = ins.state;
     const id = ins.results[0].nodeId as string;
-    s = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: id, slot: 'content', primitive: 'paragraph', text: 'My words' }]).state;
+    s = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), parentId: id, slot: 'content', primitive: 'paragraph', text: 'My words' }
+    ]).state;
     const alt = getTheme('foundation-alt');
     const at = alt.components.findIndex((c) => c.componentId === 'layout.section');
     const shipped = alt.components[at];
     try {
       // The new theme's Section built in the editor, with its slot inside a repeat over a list it leaves empty.
       const next = createPack(metaOf(alt)).adopt(managedFoundation('layout.section'));
-      next.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { text: { type: 'string', label: 'Text', default: '' } }, default: [] } as never;
+      next.properties.rows = {
+        type: 'list',
+        label: 'Rows',
+        itemLabel: 'Row',
+        fields: { text: { type: 'string', label: 'Text', default: '' } },
+        default: []
+      } as never;
       const slotId = Object.values(next.tree!.nodes).find((n) => n.kind === 'slot')!.id;
-      const parent = Object.values(next.tree!.nodes).find((n) => (n.kind === 'element' || n.kind === 'repeat') && n.children.includes(slotId)) as { children: string[] };
+      const parent = Object.values(next.tree!.nodes).find(
+        (n) => (n.kind === 'element' || n.kind === 'repeat') && n.children.includes(slotId)
+      ) as { children: string[] };
       parent.children = parent.children.map((c) => (c === slotId ? 'each' : c));
       next.tree!.nodes.each = { id: 'each', kind: 'repeat', list: { $prop: 'rows' }, children: [slotId] };
       alt.components[at] = next;
-      expect(() => applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }])).toThrow(/would no longer show the content in its "content" slot/);
+      expect(() => applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }])).toThrow(
+        /would no longer show the content in its "content" slot/
+      );
     } finally {
       alt.components[at] = shipped;
     }
@@ -591,9 +720,13 @@ describe('review regressions', () => {
     const r = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: section, name: 'Hero wrap' }]);
     s = r.state;
     const wrap = s.components[r.results[0].definitionId as string];
-    const nestedBefore = Object.values(wrap.tree!.nodes).filter((n) => n.kind === 'instance').map((n) => (n as InstanceNode).definitionId);
+    const nestedBefore = Object.values(wrap.tree!.nodes)
+      .filter((n) => n.kind === 'instance')
+      .map((n) => (n as InstanceNode).definitionId);
     s = applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
-    const nestedAfter = Object.values(s.components[wrap.id].tree!.nodes).filter((n) => n.kind === 'instance').map((n) => (n as InstanceNode).definitionId);
+    const nestedAfter = Object.values(s.components[wrap.id].tree!.nodes)
+      .filter((n) => n.kind === 'instance')
+      .map((n) => (n as InstanceNode).definitionId);
     expect(nestedAfter).toEqual(nestedBefore);
     for (const id of nestedAfter) expect(s.components[id]).toBeDefined();
   });
@@ -614,9 +747,15 @@ describe('review regressions', () => {
     s = fork.state;
     const defId = fork.results[0].definitionId as string;
     // The move itself is refused (#205); a file that holds the same tree still reports it when loaded.
-    expect(() => applyOperations(s, [{ type: 'node.move', owner: { kind: 'component', id: defId }, nodeId: 'card-title', parentId: 'inner', index: 0 }])).toThrow(/stay inside a repeat/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.move', owner: { kind: 'component', id: defId }, nodeId: 'card-title', parentId: 'inner', index: 0 }
+      ])
+    ).toThrow(/stay inside a repeat/);
     const tree = s.components[defId].tree!;
-    (tree.nodes.card as { children: string[] }).children = (tree.nodes.card as { children: string[] }).children.filter((c) => c !== 'card-title');
+    (tree.nodes.card as { children: string[] }).children = (tree.nodes.card as { children: string[] }).children.filter(
+      (c) => c !== 'card-title'
+    );
     (tree.nodes.inner as { children: string[] }).children.unshift('card-title');
     expect(validateState(s).some((d) => d.code === 'BINDING_INVALID' && d.nodeId === 'card-title')).toBe(true);
   });
@@ -658,7 +797,8 @@ describe('follow-up regressions', () => {
 // Component and engine operations (review 04 §1.5, §2)
 // ---------------------------------------------------------------------------
 
-const defOf = (s: ProjectState, componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId && d.owner === 'theme')!;
+const defOf = (s: ProjectState, componentId: string) =>
+  Object.values(s.components).find((d) => d.componentId === componentId && d.owner === 'theme')!;
 const errors = (s: ProjectState) => validateState(s).filter((d) => d.severity === 'error');
 /**
  * The project's own copy of a Foundation section built in the editor. Foundation ships its sections as code, so the
@@ -680,11 +820,32 @@ describe('style token groups (§1.5)', () => {
     const s = fresh();
     const hero = firstInstance(s, 'hero.split');
     const r = applyOperations(s, [
-      { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, scope: 'base', property: 'paddingInline', value: { token: 'container.gutter' } },
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: hero.id,
+        scope: 'base',
+        property: 'paddingInline',
+        value: { token: 'container.gutter' }
+      },
       { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, scope: 'base', property: 'maxWidth', value: { token: 'space.2xl' } }
     ]).state;
-    expect((home(r).nodes[hero.id] as InstanceNode).overrides?.root?.base).toMatchObject({ paddingInline: { token: 'container.gutter' }, maxWidth: { token: 'space.2xl' } });
-    expect(() => applyOperations(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: hero.id, scope: 'base', property: 'paddingInline', value: { token: 'color.brand' } }])).toThrow(/space or container/);
+    expect((home(r).nodes[hero.id] as InstanceNode).overrides?.root?.base).toMatchObject({
+      paddingInline: { token: 'container.gutter' },
+      maxWidth: { token: 'space.2xl' }
+    });
+    expect(() =>
+      applyOperations(s, [
+        {
+          type: 'node.setStyle',
+          owner: owner(s),
+          nodeId: hero.id,
+          scope: 'base',
+          property: 'paddingInline',
+          value: { token: 'color.brand' }
+        }
+      ])
+    ).toThrow(/space or container/);
   });
 });
 
@@ -733,12 +894,23 @@ describe('code component schemas (§2.2)', () => {
           tone: { type: 'enum', label: 'Tone', options: [{ value: 'light', label: 'Light' }, 'dark'], default: 'dark' },
           count: { type: 'number', label: 'Count', min: 1, max: 5, default: 3 },
           intro: { type: 'string', label: 'Intro', multiline: true, maxLength: 200, default: 'a\nb' },
-          rows: { type: 'list', label: 'Rows', itemLabel: 'Row', titleField: 'name', min: 1, fields: { name: { type: 'string', label: 'Name', default: 'Row' } } }
+          rows: {
+            type: 'list',
+            label: 'Rows',
+            itemLabel: 'Row',
+            titleField: 'name',
+            min: 1,
+            fields: { name: { type: 'string', label: 'Name', default: 'Row' } }
+          }
         }
       }
     ]);
     const def = r.state.components[r.results[0].definitionId as string];
-    expect(def.properties.tone).toMatchObject({ type: 'enum', default: 'dark', options: [{ value: 'light' }, { value: 'dark', label: 'dark' }] });
+    expect(def.properties.tone).toMatchObject({
+      type: 'enum',
+      default: 'dark',
+      options: [{ value: 'light' }, { value: 'dark', label: 'dark' }]
+    });
     expect(def.properties.count).toMatchObject({ min: 1, max: 5, default: 3 });
     expect(def.properties.intro).toMatchObject({ multiline: true, maxLength: 200, default: 'a\nb' });
     const rows = def.properties.rows as unknown as { default: Array<{ id: string; name: string }>; min: number };
@@ -746,7 +918,8 @@ describe('code component schemas (§2.2)', () => {
     expect(rows.default).toHaveLength(1);
     expect(rows.default[0]).toMatchObject({ name: 'Row' });
     expect(rows.default[0].id).toMatch(/^i_/);
-    const bad = (properties: Record<string, unknown>) => () => applyOperations(s, [{ type: 'component.createCode', name: 'X', source: '', properties }]);
+    const bad = (properties: Record<string, unknown>) => () =>
+      applyOperations(s, [{ type: 'component.createCode', name: 'X', source: '', properties }]);
     expect(bad({ t: { type: 'enum', options: [] } })).toThrow(/1 to 50 options/);
     expect(bad({ n: { type: 'number', min: 5, max: 1 } })).toThrow(/min is greater/);
     expect(bad({ n: { type: 'number', max: 2, default: 9 } })).toThrow(/at most 2/);
@@ -756,39 +929,86 @@ describe('code component schemas (§2.2)', () => {
 
   it('edits a schema and moves instance content to it', () => {
     let s = fresh();
-    const c = applyOperations(s, [{ type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: { label: { type: 'string', label: 'Label', default: 'Hi' } } }]);
+    const c = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Note',
+        source: '<p>x</p>\n',
+        properties: { label: { type: 'string', label: 'Label', default: 'Hi' } }
+      }
+    ]);
     s = c.state;
     const id = c.results[0].definitionId as string;
     const ins = applyOperations(s, [{ type: 'node.insert', owner: owner(s), definitionId: id, props: { label: 'dark' } }]);
     s = ins.state;
     const nodeId = ins.results[0].nodeId as string;
-    s = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: id, prop: 'label', schema: { type: 'enum', label: 'Tone', options: ['light', 'dark'] } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: id,
+        prop: 'label',
+        schema: { type: 'enum', label: 'Tone', options: ['light', 'dark'] }
+      }
+    ]).state;
     expect((home(s).nodes[nodeId] as InstanceNode).props.label).toBe('dark');
-    expect(() => applyOperations(s, [{ type: 'component.setPropSchema', definitionId: id, prop: 'label', schema: { type: 'enum', label: 'Tone', options: ['light'] } }])).toThrow(/must be one of/);
-    s = applyOperations(s, [{ type: 'component.updateSource', definitionId: id, source: '<p>y</p>\n', properties: { size: { type: 'number', label: 'Size', default: 2 } } }]).state;
+    expect(() =>
+      applyOperations(s, [
+        { type: 'component.setPropSchema', definitionId: id, prop: 'label', schema: { type: 'enum', label: 'Tone', options: ['light'] } }
+      ])
+    ).toThrow(/must be one of/);
+    s = applyOperations(s, [
+      {
+        type: 'component.updateSource',
+        definitionId: id,
+        source: '<p>y</p>\n',
+        properties: { size: { type: 'number', label: 'Size', default: 2 } }
+      }
+    ]).state;
     expect(Object.keys(s.components[id].properties)).toEqual(['size']);
     expect((home(s).nodes[nodeId] as InstanceNode).props.label).toBeUndefined();
     s = applyOperations(s, [{ type: 'component.removePropSchema', definitionId: id, prop: 'size' }]).state;
     expect(s.components[id].properties).toEqual({});
-    expect(() => applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defOf(s, 'cta.banner').id, prop: 'x', schema: { type: 'string' } }])).toThrow(/Fork it first/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'component.setPropSchema', definitionId: defOf(s, 'cta.banner').id, prop: 'x', schema: { type: 'string' } }
+      ])
+    ).toThrow(/Fork it first/);
   });
 
   it('refuses a whole schema edited from one that has changed since, keeping the newer property and its content (#103)', () => {
     let s = fresh();
-    const c = applyOperations(s, [{ type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: { title: { type: 'string', label: 'Title', default: 'Hi' } } }]);
+    const c = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Note',
+        source: '<p>x</p>\n',
+        properties: { title: { type: 'string', label: 'Title', default: 'Hi' } }
+      }
+    ]);
     s = c.state;
     const id = c.results[0].definitionId as string;
     // The Properties tab opens on this schema, and its rows are edited.
     const opened = propertiesHash(s.components[id].properties);
     const edited = { title: { type: 'string', label: 'Heading', default: 'Hi' } };
     // Meanwhile another change adds a property, and a placement fills it.
-    s = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: id, prop: 'subtitle', schema: { type: 'string', label: 'Subtitle' } }]).state;
+    s = applyOperations(s, [
+      { type: 'component.setPropSchema', definitionId: id, prop: 'subtitle', schema: { type: 'string', label: 'Subtitle' } }
+    ]).state;
     const ins = applyOperations(s, [{ type: 'node.insert', owner: owner(s), definitionId: id, props: { subtitle: 'Kept' } }]);
     s = ins.state;
     const nodeId = ins.results[0].nodeId as string;
     const source = s.components[id].source!;
     const save = (expectedPropertiesHash: string) => () =>
-      applyOperations(s, [{ type: 'component.updateSource', definitionId: id, source: '<p>y</p>\n', expectedHash: sourceHash(source), properties: edited, expectedPropertiesHash }]);
+      applyOperations(s, [
+        {
+          type: 'component.updateSource',
+          definitionId: id,
+          source: '<p>y</p>\n',
+          expectedHash: sourceHash(source),
+          properties: edited,
+          expectedPropertiesHash
+        }
+      ]);
     const err = (() => {
       try {
         save(opened)();
@@ -809,9 +1029,21 @@ describe('code component schemas (§2.2)', () => {
     expect(next.components[id].properties.title.label).toBe('Heading');
     expect(next.components[id].source).toBe('<p>y</p>\n');
     // A change to an existing property, with the same names, is a newer schema too.
-    const relabelled = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: id, prop: 'subtitle', schema: { type: 'string', label: 'Kicker' } }]).state;
+    const relabelled = applyOperations(s, [
+      { type: 'component.setPropSchema', definitionId: id, prop: 'subtitle', schema: { type: 'string', label: 'Kicker' } }
+    ]).state;
     expect(Object.keys(relabelled.components[id].properties)).toEqual(Object.keys(s.components[id].properties));
-    expect(() => applyOperations(relabelled, [{ type: 'component.updateSource', definitionId: id, source: '<p>y</p>\n', properties: edited, expectedPropertiesHash: propertiesHash(s.components[id].properties) }])).toThrow(/changed since they were opened/);
+    expect(() =>
+      applyOperations(relabelled, [
+        {
+          type: 'component.updateSource',
+          definitionId: id,
+          source: '<p>y</p>\n',
+          properties: edited,
+          expectedPropertiesHash: propertiesHash(s.components[id].properties)
+        }
+      ])
+    ).toThrow(/changed since they were opened/);
   });
 });
 
@@ -838,14 +1070,33 @@ describe('renaming code component properties', () => {
     const bound = (st: ProjectState) => (st.components[outerId].tree!.nodes[boundNote] as InstanceNode).props;
     return { s, noteId, outerId, boundNote, page, bound };
   }
-  const save = (s: ProjectState, definitionId: string, properties: Record<string, unknown>, renames?: Array<{ from: string; to: string }>) =>
-    applyOperations(s, [{ type: 'component.updateSource', definitionId, source: '<p>y</p>\n', properties, ...(renames ? { renames } : {}) }]).state;
+  const save = (
+    s: ProjectState,
+    definitionId: string,
+    properties: Record<string, unknown>,
+    renames?: Array<{ from: string; to: string }>
+  ) =>
+    applyOperations(s, [
+      { type: 'component.updateSource', definitionId, source: '<p>y</p>\n', properties, ...(renames ? { renames } : {}) }
+    ]).state;
 
   it('moves placement content and managed bindings to the new name', () => {
     const p = placed({ label: text('Label', { default: 'Hi' }) }, { label: 'Authored' });
     let s = applyOperations(p.s, [
-      { type: 'component.setPropSchema', definitionId: p.outerId, prop: 'title', schema: { type: 'string', label: 'Title', default: 'Welcome' } },
-      { type: 'node.setBinding', owner: { kind: 'component', id: p.outerId }, nodeId: p.boundNote, field: 'prop', prop: 'label', binding: { $prop: 'title' } }
+      {
+        type: 'component.setPropSchema',
+        definitionId: p.outerId,
+        prop: 'title',
+        schema: { type: 'string', label: 'Title', default: 'Welcome' }
+      },
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'component', id: p.outerId },
+        nodeId: p.boundNote,
+        field: 'prop',
+        prop: 'label',
+        binding: { $prop: 'title' }
+      }
     ]).state;
     s.components[p.noteId].examples = [{ description: 'Short', props: { label: 'Example' } }];
     s = save(s, p.noteId, { caption: text('Caption', { default: 'Hi' }) }, [{ from: 'label', to: 'caption' }]);
@@ -880,7 +1131,9 @@ describe('renaming code component properties', () => {
 
   it('keeps examples to the properties the component has, with values their schemas accept', () => {
     let s = fresh();
-    const c = applyOperations(s, [{ type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: { a: text('A'), b: text('B'), c: text('C') } }]);
+    const c = applyOperations(s, [
+      { type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: { a: text('A'), b: text('B'), c: text('C') } }
+    ]);
     s = c.state;
     const id = c.results[0].definitionId as string;
     s.components[id].examples = [{ description: 'One', props: { a: 'words', b: 'kept', c: 'gone' } }];
@@ -894,13 +1147,27 @@ describe('renaming code component properties', () => {
   it('refuses content the renamed property cannot keep and malformed renames, changing nothing', () => {
     const p = placed({ a: text('A'), b: text('B') }, { a: 'words', b: 'more' });
     const before = JSON.stringify(p.s);
-    expect(() => save(p.s, p.noteId, { n: { type: 'boolean', label: 'N' }, b: text('B') }, [{ from: 'a', to: 'n' }])).toThrow(/cannot keep/);
+    expect(() => save(p.s, p.noteId, { n: { type: 'boolean', label: 'N' }, b: text('B') }, [{ from: 'a', to: 'n' }])).toThrow(
+      /cannot keep/
+    );
     expect(() => save(p.s, p.noteId, { n: text('N') }, [{ from: 'zz', to: 'n' }])).toThrow(/no property "zz"/);
     expect(() => save(p.s, p.noteId, { n: text('N') }, [{ from: 'a', to: 'm' }])).toThrow(/not one of the new properties/);
     expect(() => save(p.s, p.noteId, { a: text('A') }, [{ from: 'a', to: 'a' }])).toThrow(/to itself/);
-    expect(() => save(p.s, p.noteId, { n: text('N'), m: text('M') }, [{ from: 'a', to: 'n' }, { from: 'a', to: 'm' }])).toThrow(/renamed twice/);
-    expect(() => save(p.s, p.noteId, { n: text('N') }, [{ from: 'a', to: 'n' }, { from: 'b', to: 'n' }])).toThrow(/More than one/);
-    expect(() => applyOperations(p.s, [{ type: 'component.updateSource', definitionId: p.noteId, source: '', renames: [{ from: 'a', to: 'n' }] }])).toThrow(/needs the whole new schema/);
+    expect(() =>
+      save(p.s, p.noteId, { n: text('N'), m: text('M') }, [
+        { from: 'a', to: 'n' },
+        { from: 'a', to: 'm' }
+      ])
+    ).toThrow(/renamed twice/);
+    expect(() =>
+      save(p.s, p.noteId, { n: text('N') }, [
+        { from: 'a', to: 'n' },
+        { from: 'b', to: 'n' }
+      ])
+    ).toThrow(/More than one/);
+    expect(() =>
+      applyOperations(p.s, [{ type: 'component.updateSource', definitionId: p.noteId, source: '', renames: [{ from: 'a', to: 'n' }] }])
+    ).toThrow(/needs the whole new schema/);
     expect(JSON.stringify(p.s)).toBe(before);
   });
 });
@@ -935,7 +1202,9 @@ describe('create component from a selection (§2.3)', () => {
     const own = { kind: 'component' as const, id: f.id };
     // A variant that restyles the card text is something the new component could not follow.
     f.state.components[f.id].variantAxes!.tone.options.inverse.styles!['card-text'] = { base: { opacity: 0.78 } };
-    expect(() => applyOperations(f.state, [{ type: 'component.createFromNode', owner: own, nodeId: 'card', name: 'Card' }])).toThrow(/variant styles elements inside/);
+    expect(() => applyOperations(f.state, [{ type: 'component.createFromNode', owner: own, nodeId: 'card', name: 'Card' }])).toThrow(
+      /variant styles elements inside/
+    );
     const styled = Object.entries(f.state.components[f.id].variantAxes!.tone.options).filter(([, v]) => v.styles?.['card-text']);
     const reset = applyOperations(
       f.state,
@@ -954,9 +1223,13 @@ describe('create component from a selection (§2.3)', () => {
     for (const [path, src] of generateProject(s)) if (path.endsWith('.svelte')) await compiles(path, src);
 
     const sec = fork(blankWithSection(), 'layout.section');
-    const w = applyOperations(sec.state, [{ type: 'component.createFromNode', owner: { kind: 'component', id: sec.id }, nodeId: 'inner', name: 'Inner' }]);
+    const w = applyOperations(sec.state, [
+      { type: 'component.createFromNode', owner: { kind: 'component', id: sec.id }, nodeId: 'inner', name: 'Inner' }
+    ]);
     const inner = w.state.components[w.results[0].definitionId as string];
-    expect(inner.slots).toEqual({ content: { label: 'Content', description: 'Headings, text, images, buttons and components placed inside the section.' } });
+    expect(inner.slots).toEqual({
+      content: { label: 'Content', description: 'Headings, text, images, buttons and components placed inside the section.' }
+    });
     const through = w.state.components[sec.id].tree!.nodes[w.results[0].nodeId as string] as InstanceNode;
     expect(through.slots?.content).toHaveLength(1);
     expect(errors(w.state)).toEqual([]);
@@ -1002,7 +1275,15 @@ describe('definition editing operations (§2.5)', () => {
       { type: 'component.setPart', definitionId: id, partId: 'cardText', nodeId: 'card-text', label: 'Card text' },
       { type: 'node.setStyle', owner: owner(s), nodeId: grid.id, partId: 'cardText', scope: 'base', property: 'color', value: '#ff0000' },
       { type: 'component.setVariant', definitionId: id, axis: 'layout', variant: 'compact', label: 'Compact' },
-      { type: 'node.setStyle', owner: own, nodeId: 'grid', variant: 'compact', scope: 'desktop', property: 'gap', value: { token: 'space.sm' } },
+      {
+        type: 'node.setStyle',
+        owner: own,
+        nodeId: 'grid',
+        variant: 'compact',
+        scope: 'desktop',
+        property: 'gap',
+        value: { token: 'space.sm' }
+      },
       { type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, variant: 'compact' },
       { type: 'component.setSlot', definitionId: id, slot: 'footer', label: 'Footer' },
       { type: 'node.insert', owner: own, parentId: 'inner', primitive: 'slot', bind: 'footer' }
@@ -1013,7 +1294,9 @@ describe('definition editing operations (§2.5)', () => {
     const css = generateProject(s).get('src/lib/siteorigin/styles/components.css')!;
     expect(css).toMatch(/--layout-compact\.so-[^{]*__grid \{\n\t\tgap: var\(--so-space-sm\)/);
     expect(errors(s)).toEqual([]);
-    expect(() => applyOperations(s, [{ type: 'component.setPart', definitionId: id, partId: 'again', nodeId: 'card-text', label: 'x' }])).toThrow(/already the "cardText" part/);
+    expect(() =>
+      applyOperations(s, [{ type: 'component.setPart', definitionId: id, partId: 'again', nodeId: 'card-text', label: 'x' }])
+    ).toThrow(/already the "cardText" part/);
     expect(() => applyOperations(s, [{ type: 'component.removePart', definitionId: id, partId: 'root' }])).toThrow();
     s = applyOperations(s, [
       { type: 'component.removePart', definitionId: id, partId: 'cardText' },
@@ -1037,7 +1320,9 @@ describe('definition editing operations (§2.5)', () => {
     s = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: section, slot: 'content', primitive: 'heading' }]).state;
     expect(() => applyOperations(s, [{ type: 'component.removeSlot', definitionId: f.id, slot: 'content' }])).toThrow(/has content/);
     // However much it holds.
-    s = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: section, slot: 'content', primitive: 'paragraph', text: 'More' }]).state;
+    s = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), parentId: section, slot: 'content', primitive: 'paragraph', text: 'More' }
+    ]).state;
     expect(() => applyOperations(s, [{ type: 'component.removeSlot', definitionId: f.id, slot: 'content' }])).toThrow(/has content/);
   });
 
@@ -1048,14 +1333,30 @@ describe('definition editing operations (§2.5)', () => {
       const first = home(start).rootIds[0];
       start = applyOperations(start, [
         { type: 'node.insert', owner: owner(start), parentId: first, slot: 'content', primitive: 'heading', text: 'Welcome to Blank' },
-        { type: 'node.insert', owner: owner(start), parentId: first, slot: 'content', primitive: 'paragraph', text: 'Select this text to edit it.' }
+        {
+          type: 'node.insert',
+          owner: owner(start),
+          parentId: first,
+          slot: 'content',
+          primitive: 'paragraph',
+          text: 'Select this text to edit it.'
+        }
       ]).state;
       const f = fork(start, 'layout.section');
       let s = applyOperations(f.state, [{ type: 'node.insert', owner: owner(f.state), parentId: null, definitionId: f.id }]).state;
       const [a, b] = home(s).rootIds;
       const own = { kind: 'component' as const, id: f.id };
       s = applyOperations(s, [
-        { type: 'component.setSlot', definitionId: f.id, slot: 'content', label: 'Content', description: 'Words and buttons', categories: ['media'], primitives: ['text', 'link'], max: 2 },
+        {
+          type: 'component.setSlot',
+          definitionId: f.id,
+          slot: 'content',
+          label: 'Content',
+          description: 'Words and buttons',
+          categories: ['media'],
+          primitives: ['text', 'link'],
+          max: 2
+        },
         { type: 'component.setSlot', definitionId: f.id, slot: 'aside', label: 'Aside', primitives: ['text'], max: 1 },
         { type: 'node.insert', owner: own, parentId: 'inner', primitive: 'slot', bind: 'aside' }
       ]).state;
@@ -1065,14 +1366,28 @@ describe('definition editing operations (§2.5)', () => {
 
     it('takes only the components and elements it lists, and no more than its limit', () => {
       const { s: base, id, b, page } = sections();
-      expect(base.components[id].slots!.content).toEqual({ label: 'Content', description: 'Words and buttons', categories: ['media'], primitives: ['text', 'link'], max: 2 });
+      expect(base.components[id].slots!.content).toEqual({
+        label: 'Content',
+        description: 'Words and buttons',
+        categories: ['media'],
+        primitives: ['text', 'link'],
+        max: 2
+      });
       let s = applyOperations(base, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'heading' }]).state;
-      expect(() => applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'image' }])).toThrow(/“Content” slot of “Section” takes media components, text and buttons, not an image/);
-      expect(() => applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'stack' }])).toThrow(/not a container/);
-      expect(() => applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', componentId: 'features.grid' }])).toThrow(/not “Services grid” \(a content component\)/);
+      expect(() => applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'image' }])).toThrow(
+        /“Content” slot of “Section” takes media components, text and buttons, not an image/
+      );
+      expect(() => applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'stack' }])).toThrow(
+        /not a container/
+      );
+      expect(() =>
+        applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', componentId: 'features.grid' }])
+      ).toThrow(/not “Services grid” \(a content component\)/);
       s = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', componentId: 'media.gallery' }]).state;
       expect(slotOf(s, b)).toHaveLength(2);
-      expect(() => applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'button' }])).toThrow(/holds at most 2 items/);
+      expect(() => applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'button' }])).toThrow(
+        /holds at most 2 items/
+      );
       // Duplicating inside a full slot would put a third there.
       expect(() => applyOperations(s, [{ type: 'node.duplicate', owner: page, nodeId: slotOf(s, b)[0] }])).toThrow(/holds at most 2 items/);
       expect(errors(s)).toEqual([]);
@@ -1092,14 +1407,24 @@ describe('definition editing operations (§2.5)', () => {
       expect(slotOf(s, a)).toEqual([second, first]);
       // Into the full slot of the same placement, or of another one, is refused, and the content stays where it was.
       const aside = slotOf(s, a, 'aside')[0];
-      expect(() => applyOperations(s, [{ type: 'node.move', owner: page, nodeId: aside, parentId: a, slot: 'content', index: 0 }])).toThrow(/holds at most 2 items/);
-      expect(() => applyOperations(s, [{ type: 'node.move', owner: page, nodeId: slotOf(s, b)[0], parentId: a, slot: 'aside', index: 0 }])).toThrow(/“Aside” slot of “Section” takes text, not a button/);
-      expect(() => applyOperations(s, [{ type: 'node.copy', owner: page, nodeId: slotOf(s, b)[0], toOwner: page, parentId: a, slot: 'content' }])).toThrow(/holds at most 2 items/);
+      expect(() => applyOperations(s, [{ type: 'node.move', owner: page, nodeId: aside, parentId: a, slot: 'content', index: 0 }])).toThrow(
+        /holds at most 2 items/
+      );
+      expect(() =>
+        applyOperations(s, [{ type: 'node.move', owner: page, nodeId: slotOf(s, b)[0], parentId: a, slot: 'aside', index: 0 }])
+      ).toThrow(/“Aside” slot of “Section” takes text, not a button/);
+      expect(() =>
+        applyOperations(s, [{ type: 'node.copy', owner: page, nodeId: slotOf(s, b)[0], toOwner: page, parentId: a, slot: 'content' }])
+      ).toThrow(/holds at most 2 items/);
       // A copy into a slot with room is still refused when the slot does not take what it is.
-      expect(() => applyOperations(s, [{ type: 'node.copy', owner: page, nodeId: slotOf(s, b)[0], toOwner: page, parentId: b, slot: 'aside' }])).toThrow(/“Aside” slot of “Section” takes text, not a button/);
+      expect(() =>
+        applyOperations(s, [{ type: 'node.copy', owner: page, nodeId: slotOf(s, b)[0], toOwner: page, parentId: b, slot: 'aside' }])
+      ).toThrow(/“Aside” slot of “Section” takes text, not a button/);
       // Making a component of text in a text-only slot would put a custom component there.
       const [asideText] = slotOf(s, a, 'aside');
-      expect(() => applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId: asideText, name: 'Note' }])).toThrow(/takes text, not “Note” \(a custom component\)/);
+      expect(() => applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId: asideText, name: 'Note' }])).toThrow(
+        /takes text, not “Note” \(a custom component\)/
+      );
       expect(slotOf(s, a, 'aside')).toEqual([aside]);
       // A slot with room takes content moved out of a full one.
       s = applyOperations(s, [{ type: 'node.move', owner: page, nodeId: first, parentId: b, slot: 'content', index: 0 }]).state;
@@ -1111,30 +1436,65 @@ describe('definition editing operations (§2.5)', () => {
       const { s: base, id, b, page } = sections();
       const s = applyOperations(base, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'button' }]).state;
       const relabelled = applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Body' }]).state;
-      expect(relabelled.components[id].slots!.content).toEqual({ label: 'Body', description: 'Words and buttons', categories: ['media'], primitives: ['text', 'link'], max: 2 });
-      const opened = applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', categories: null, primitives: null, max: null, description: null }]).state;
+      expect(relabelled.components[id].slots!.content).toEqual({
+        label: 'Body',
+        description: 'Words and buttons',
+        categories: ['media'],
+        primitives: ['text', 'link'],
+        max: 2
+      });
+      const opened = applyOperations(s, [
+        {
+          type: 'component.setSlot',
+          definitionId: id,
+          slot: 'content',
+          label: 'Content',
+          categories: null,
+          primitives: null,
+          max: null,
+          description: null
+        }
+      ]).state;
       expect(opened.components[id].slots!.content).toEqual({ label: 'Content' });
-      expect(() => applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', max: 1 }])).toThrow(/Home: the “Content” slot already holds more than 1/);
-      expect(() => applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', primitives: ['text'] }])).toThrow(/already holds a button, which it would no longer take/);
-      expect(validateOperation({ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'x', primitives: ['video'] }).ok).toBe(false);
+      expect(() =>
+        applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', max: 1 }])
+      ).toThrow(/Home: the “Content” slot already holds more than 1/);
+      expect(() =>
+        applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', primitives: ['text'] }])
+      ).toThrow(/already holds a button, which it would no longer take/);
+      expect(
+        validateOperation({ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'x', primitives: ['video'] }).ok
+      ).toBe(false);
     });
 
     it('refuses a contract that a collection layout’s content no longer fits, and keeps that content (#655)', () => {
       const { s: base, id, a, b, page } = sections();
       const posts = { kind: 'template' as const, id: 'posts' };
       // Only the layout's placement holds content, so only it can refuse.
-      const made = applyOperations(base, [{ type: 'node.remove', owner: page, nodeId: a }, { type: 'node.remove', owner: page, nodeId: b }, { type: 'collection.create', collectionId: 'posts' }]).state;
+      const made = applyOperations(base, [
+        { type: 'node.remove', owner: page, nodeId: a },
+        { type: 'node.remove', owner: page, nodeId: b },
+        { type: 'collection.create', collectionId: 'posts' }
+      ]).state;
       const placed = applyOperations(made, [{ type: 'node.insert', owner: posts, parentId: null, index: 0, definitionId: id }]);
       const holder = placed.results[0].nodeId as string;
-      const s = applyOperations(placed.state, [{ type: 'node.insert', owner: posts, parentId: holder, slot: 'content', primitive: 'paragraph', text: 'Entry intro' }]).state;
+      const s = applyOperations(placed.state, [
+        { type: 'node.insert', owner: posts, parentId: holder, slot: 'content', primitive: 'paragraph', text: 'Entry intro' }
+      ]).state;
       const held = [...(s.collections.posts.settings.template.nodes[holder] as InstanceNode).slots!.content];
       expect(held).toHaveLength(1);
-      expect(() => applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', primitives: ['image'] }])).toThrow(/layout: the “Content” slot already holds text, which it would no longer take/);
-      expect(() => applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', max: 0 }])).toThrow(/layout: the “Content” slot already holds more than 0/);
+      expect(() =>
+        applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', primitives: ['image'] }])
+      ).toThrow(/layout: the “Content” slot already holds text, which it would no longer take/);
+      expect(() =>
+        applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', max: 0 }])
+      ).toThrow(/layout: the “Content” slot already holds more than 0/);
       expect(s.components[id].slots!.content.max).toBe(2);
       expect((s.collections.posts.settings.template.nodes[holder] as InstanceNode).slots!.content).toEqual(held);
       // A contract it still fits is taken, with the layout's content as it was.
-      const kept = applyOperations(s, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', primitives: ['text'], max: 1 }]).state;
+      const kept = applyOperations(s, [
+        { type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', primitives: ['text'], max: 1 }
+      ]).state;
       expect((kept.collections.posts.settings.template.nodes[holder] as InstanceNode).slots!.content).toEqual(held);
       expect(kept.collections.posts.settings.template.nodes[held[0]]).toEqual(s.collections.posts.settings.template.nodes[held[0]]);
     });
@@ -1150,13 +1510,18 @@ describe('definition editing operations (§2.5)', () => {
       home(s).nodes.img2 = { id: 'img2', kind: 'image', image: { assetId: null, alt: '' } };
       const saved = [...inst.slots!.content];
       inst.slots!.content = ['img1', 'img2'];
-      expect(errors(s).map((d) => [d.code, d.nodeId])).toEqual([['SLOT_REFUSED', 'img1'], ['SLOT_REFUSED', 'img2']]);
+      expect(errors(s).map((d) => [d.code, d.nodeId])).toEqual([
+        ['SLOT_REFUSED', 'img1'],
+        ['SLOT_REFUSED', 'img2']
+      ]);
       inst.slots!.content = saved;
       delete home(s).nodes.img2;
       home(s).nodes.img1 = { id: 'img1', kind: 'text', tag: 'p', text: 'More' };
       home(s).nodes.t2 = { id: 't2', kind: 'text', tag: 'p', text: 'Most' };
       inst.slots!.content.push('t2');
-      expect(errors(s).map((d) => [d.code, d.message])).toEqual([['SLOT_FULL', 'Home: the “Content” slot of Section holds at most 2, but shows more.']]);
+      expect(errors(s).map((d) => [d.code, d.message])).toEqual([
+        ['SLOT_FULL', 'Home: the “Content” slot of Section holds at most 2, but shows more.']
+      ]);
       // Taking one out of a slot still over its limit is no new problem, so the session lets the author repair it.
       home(s).nodes.t3 = { id: 't3', kind: 'text', tag: 'p', text: 'Even more' };
       inst.slots!.content.push('t3');
@@ -1171,18 +1536,30 @@ describe('definition editing operations (§2.5)', () => {
         expect(() => generateProject(s)).not.toThrow();
         expect(() => generateProject(s, { instrument: true })).not.toThrow();
         // New content starts the damaged list again.
-        const fixed = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'heading', text: 'Again' }]).state;
+        const fixed = applyOperations(s, [
+          { type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'heading', text: 'Again' }
+        ]).state;
         expect(slotOf(fixed, b)).toHaveLength(1);
       }
       inst.slots!.content = [];
       s.components[id].slots!.content.categories = ['banner' as never];
-      expect(errors(s).map((d) => d.message)).toEqual(['Section: the slot "content" lists categories other than hero, content, social-proof, conversion, commerce, media, layout, shell, primitive, custom.']);
+      expect(errors(s).map((d) => d.message)).toEqual([
+        'Section: the slot "content" lists categories other than hero, content, social-proof, conversion, commerce, media, layout, shell, primitive, custom.'
+      ]);
     });
 
     it('lets a component be made from content in a slot already over its limit, since it only takes that content’s place', () => {
       const { s: base, id, b, page } = sections();
       let s = applyOperations(base, [
-        { type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', categories: ['custom'], primitives: ['text'], max: 3 },
+        {
+          type: 'component.setSlot',
+          definitionId: id,
+          slot: 'content',
+          label: 'Content',
+          categories: ['custom'],
+          primitives: ['text'],
+          max: 3
+        },
         { type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'heading' },
         { type: 'node.insert', owner: page, parentId: b, slot: 'content', primitive: 'paragraph' }
       ]).state;
@@ -1193,7 +1570,14 @@ describe('definition editing operations (§2.5)', () => {
     });
 
     it('counts a repeat in a slot as any number of items, whatever its list holds today', () => {
-      const tree = { rootIds: ['r'], nodes: { r: { id: 'r', kind: 'repeat' as const, list: { $prop: 'rows' }, children: ['t'] }, t: { id: 't', kind: 'text' as const, tag: 'p' as const, text: 'x' }, e: { id: 'e', kind: 'repeat' as const, list: { $prop: 'rows' }, children: [] } } };
+      const tree = {
+        rootIds: ['r'],
+        nodes: {
+          r: { id: 'r', kind: 'repeat' as const, list: { $prop: 'rows' }, children: ['t'] },
+          t: { id: 't', kind: 'text' as const, tag: 'p' as const, text: 'x' },
+          e: { id: 'e', kind: 'repeat' as const, list: { $prop: 'rows' }, children: [] }
+        }
+      };
       const s = fresh();
       // The list can be handed in from an enclosing component with more items than its own maximum allows.
       expect(slotFill(s, tree, ['r'], { label: 'Content', max: 1 }).count).toBe(Infinity);
@@ -1204,19 +1588,29 @@ describe('definition editing operations (§2.5)', () => {
     it('takes a slot passed on from outside only when what that slot allows fits it', () => {
       const { s: base, id } = sections();
       // The section's inner box becomes a component of its own: its slots pass the section's slots straight on.
-      const w = applyOperations(base, [{ type: 'component.createFromNode', owner: { kind: 'component', id }, nodeId: 'inner', name: 'Inner' }]);
+      const w = applyOperations(base, [
+        { type: 'component.createFromNode', owner: { kind: 'component', id }, nodeId: 'inner', name: 'Inner' }
+      ]);
       const inner = w.results[0].definitionId as string;
       expect(w.state.components[inner].slots!.content).toEqual(w.state.components[id].slots!.content);
       expect(errors(w.state)).toEqual([]);
       // Narrower than what is passed on is refused: the outer slot can bring two items, or an image.
-      expect(() => applyOperations(w.state, [{ type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Content', max: 1 }])).toThrow(/already holds more than 1/);
-      expect(() => applyOperations(w.state, [{ type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Content', categories: null }])).toThrow(/already holds the content of “Content”, which can be media components, text and buttons/);
+      expect(() =>
+        applyOperations(w.state, [{ type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Content', max: 1 }])
+      ).toThrow(/already holds more than 1/);
+      expect(() =>
+        applyOperations(w.state, [{ type: 'component.setSlot', definitionId: inner, slot: 'content', label: 'Content', categories: null }])
+      ).toThrow(/already holds the content of “Content”, which can be media components, text and buttons/);
       // Widening the outer slot past what the inner one holds is refused too, at the outer slot.
       // Widening the outer slot past what the inner one holds is reported when the edit is saved...
-      const wider = applyOperations(w.state, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', max: 3 }]).state;
+      const wider = applyOperations(w.state, [
+        { type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', max: 3 }
+      ]).state;
       expect(errors(wider).map((d) => d.code)).toEqual(['SLOT_FULL']);
       // ...and once the inner one is over its limit, which the save cannot tell apart, widening further is refused here.
-      expect(() => applyOperations(wider, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', max: 4 }])).toThrow(/slot it passes this content to holds at most 2/);
+      expect(() =>
+        applyOperations(wider, [{ type: 'component.setSlot', definitionId: id, slot: 'content', label: 'Content', max: 4 }])
+      ).toThrow(/slot it passes this content to holds at most 2/);
       // Both ends can change together in one edit.
       const images = applyOperations(w.state, [
         { type: 'component.setSlot', definitionId: id, slot: 'aside', label: 'Aside', primitives: ['image'] },
@@ -1242,17 +1636,25 @@ describe('definition editing operations (§2.5)', () => {
     const pid = (s.components[id].tree!.nodes.inner as { children: string[] }).children.at(-1)!;
     s = applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: { $prop: 'note' } }]).state;
     expect(generateProject(s).get(`src/lib/siteorigin/generated/${defKey(id)}.svelte`)).toContain('{note}');
-    expect(() => applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: { $prop: 'items' } }])).toThrow(/list property cannot/);
-    expect(() => applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: { $item: 'title' } }])).toThrow(/inside a repeat/);
+    expect(() =>
+      applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: { $prop: 'items' } }])
+    ).toThrow(/list property cannot/);
+    expect(() =>
+      applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: { $item: 'title' } }])
+    ).toThrow(/inside a repeat/);
     expect(() => applyOperations(s, [{ type: 'component.removePropSchema', definitionId: id, prop: 'note' }])).toThrow(/still shown/);
-    expect(() => applyOperations(s, [{ type: 'component.setPropSchema', definitionId: id, prop: 'note', schema: { type: 'image', label: 'Note' } }])).toThrow(/Unbind it first/);
+    expect(() =>
+      applyOperations(s, [{ type: 'component.setPropSchema', definitionId: id, prop: 'note', schema: { type: 'image', label: 'Note' } }])
+    ).toThrow(/Unbind it first/);
     s = applyOperations(s, [
       { type: 'node.setBinding', owner: own, nodeId: 'card-title', field: 'when', binding: { $item: 'title' } },
       { type: 'node.setBinding', owner: own, nodeId: pid, field: 'text', binding: null }
     ]).state;
     expect(s.components[id].tree!.nodes[pid]).toMatchObject({ text: 'Hello' });
     expect(s.components[id].tree!.nodes['card-title'].when).toEqual({ $item: 'title' });
-    expect(() => applyOperations(s, [{ type: 'node.setBinding', owner: owner(s), nodeId: home(s).rootIds[0], field: 'when', binding: { $prop: 'x' } }])).toThrow(/component definitions/);
+    expect(() =>
+      applyOperations(s, [{ type: 'node.setBinding', owner: owner(s), nodeId: home(s).rootIds[0], field: 'when', binding: { $prop: 'x' } }])
+    ).toThrow(/component definitions/);
     expect(errors(s)).toEqual([]);
   });
 
@@ -1261,8 +1663,12 @@ describe('definition editing operations (§2.5)', () => {
     let s = f.state;
     const own = { kind: 'component' as const, id: f.id };
     expect(s.components[f.id].tree!.nodes['logo-image']).toMatchObject({ fallbackAlt: { $item: 'name' } });
-    expect(() => applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: 'logo-image', field: 'fallbackAlt', binding: { $item: 'logo' } }])).toThrow(/cannot be used as the fallbackAlt/);
-    expect(() => applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: 'wordmark', field: 'fallbackAlt', binding: { $item: 'name' } }])).toThrow(/has no "fallbackAlt" to bind/);
+    expect(() =>
+      applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: 'logo-image', field: 'fallbackAlt', binding: { $item: 'logo' } }])
+    ).toThrow(/cannot be used as the fallbackAlt/);
+    expect(() =>
+      applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: 'wordmark', field: 'fallbackAlt', binding: { $item: 'name' } }])
+    ).toThrow(/has no "fallbackAlt" to bind/);
     // A property only the fallback shows is still in use: it can be bound, but not removed or retyped.
     s = applyOperations(s, [
       { type: 'component.setPropSchema', definitionId: f.id, prop: 'brand', schema: { type: 'string', label: 'Brand', default: 'Acme' } },
@@ -1270,12 +1676,21 @@ describe('definition editing operations (§2.5)', () => {
     ]).state;
     expect(s.components[f.id].tree!.nodes['logo-image']).toMatchObject({ fallbackAlt: { $prop: 'brand' } });
     expect(() => applyOperations(s, [{ type: 'component.removePropSchema', definitionId: f.id, prop: 'brand' }])).toThrow(/still shown/);
-    expect(() => applyOperations(s, [{ type: 'component.setPropSchema', definitionId: f.id, prop: 'brand', schema: { type: 'image', label: 'Brand' } }])).toThrow(/Unbind it first/);
-    s = applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: 'logo-image', field: 'fallbackAlt', binding: { $item: 'name' } }]).state;
+    expect(() =>
+      applyOperations(s, [
+        { type: 'component.setPropSchema', definitionId: f.id, prop: 'brand', schema: { type: 'image', label: 'Brand' } }
+      ])
+    ).toThrow(/Unbind it first/);
+    s = applyOperations(s, [
+      { type: 'node.setBinding', owner: own, nodeId: 'logo-image', field: 'fallbackAlt', binding: { $item: 'name' } }
+    ]).state;
 
     // A logo item made into its own component takes the name as a property, for its wordmark and its fallback alt.
     const styled = Object.entries(s.components[f.id].variantAxes!.tone.options).filter(([, v]) => v.styles?.wordmark);
-    const reset = applyOperations(s, styled.map(([vid]) => ({ type: 'node.resetStyles' as const, owner: own, nodeId: 'wordmark', variant: vid }))).state;
+    const reset = applyOperations(
+      s,
+      styled.map(([vid]) => ({ type: 'node.resetStyles' as const, owner: own, nodeId: 'wordmark', variant: vid }))
+    ).state;
     const r = applyOperations(reset, [{ type: 'component.createFromNode', owner: own, nodeId: 'logo-item', name: 'Logo' }]);
     const logo = r.state.components[r.results[0].definitionId as string];
     const image = Object.values(logo.tree!.nodes).find((n) => n.kind === 'image')!;
@@ -1303,13 +1718,28 @@ describe('definition editing operations (§2.5)', () => {
       { type: 'node.insert', owner: own, parentId: rep, primitive: 'heading' }
     ]).state;
     const repNode = s.components[f.id].tree!.nodes[rep] as { children: string[] };
-    expect(s.components[f.id].tree!.nodes[repNode.children[0]]).toMatchObject({ kind: 'text', rich: true, text: [{ type: 'p', spans: [{ text: 'One' }] }, { type: 'p', spans: [{ text: 'Two' }] }] });
-    s = applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: repNode.children[1], field: 'text', binding: { $item: 'title' } }]).state;
+    expect(s.components[f.id].tree!.nodes[repNode.children[0]]).toMatchObject({
+      kind: 'text',
+      rich: true,
+      text: [
+        { type: 'p', spans: [{ text: 'One' }] },
+        { type: 'p', spans: [{ text: 'Two' }] }
+      ]
+    });
+    s = applyOperations(s, [
+      { type: 'node.setBinding', owner: own, nodeId: repNode.children[1], field: 'text', binding: { $item: 'title' } }
+    ]).state;
     expect(errors(s)).toEqual([]);
     for (const [path, src] of generateProject(s)) if (path.endsWith('.svelte')) await compiles(path, src);
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner: own, parentId: 'inner', primitive: 'repeat', bind: 'heading' }])).toThrow(/not a list/);
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner: own, parentId: 'inner', primitive: 'slot', bind: 'nope' }])).toThrow(/setSlot/);
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner: owner(s), primitive: 'repeat', bind: 'items' }])).toThrow(/editing a component/);
+    expect(() =>
+      applyOperations(s, [{ type: 'node.insert', owner: own, parentId: 'inner', primitive: 'repeat', bind: 'heading' }])
+    ).toThrow(/not a list/);
+    expect(() => applyOperations(s, [{ type: 'node.insert', owner: own, parentId: 'inner', primitive: 'slot', bind: 'nope' }])).toThrow(
+      /setSlot/
+    );
+    expect(() => applyOperations(s, [{ type: 'node.insert', owner: owner(s), primitive: 'repeat', bind: 'items' }])).toThrow(
+      /editing a component/
+    );
   });
 
   it('builds new list items from field defaults', () => {
@@ -1324,7 +1754,19 @@ describe('definition editing operations (§2.5)', () => {
   it('sets and clears a page social image', () => {
     let s = fresh();
     s = applyOperations(s, [
-      { type: 'asset.add', asset: { id: 'a_one', name: 'One', file: 'static/assets/one.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image', createdAt: 'now' } },
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_one',
+          name: 'One',
+          file: 'static/assets/one.png',
+          mime: 'image/png',
+          bytes: 10,
+          hash: 'h',
+          kind: 'image',
+          createdAt: 'now'
+        }
+      },
       { type: 'page.update', pageId: s.site.homePageId, socialImage: 'a_one' }
     ]).state;
     expect(home(s).seo.socialImage).toBe('a_one');
@@ -1347,7 +1789,9 @@ describe('custom site styles (§2.5)', () => {
     expect(s.tokens.overrides[id]).toBeUndefined();
     expect(generateProject(s).get('src/lib/siteorigin/styles/tokens.css')).toContain('--so-color-custom-sea-green: #2e8b57;');
     expect(() => applyOperations(s, [{ type: 'token.create', group: 'color', label: 'Bad', value: 'red; x' }])).toThrow();
-    expect(() => applyOperations(s, [{ type: 'token.create', group: 'text', label: 'Bad', value: { size: '1rem' } }])).toThrow(/needs family/);
+    expect(() => applyOperations(s, [{ type: 'token.create', group: 'text', label: 'Bad', value: { size: '1rem' } }])).toThrow(
+      /needs family/
+    );
     s = applyOperations(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: hero.id, scope: 'base', property: 'background', value: { token: id } },
       { type: 'token.create', group: 'color', label: 'Sea green', value: { token: id } },
@@ -1392,11 +1836,29 @@ describe('token properties (issue #96)', () => {
       owner: 'project' as const,
       kind: 'code' as const,
       tree: undefined,
-      source: '<script>let { spacing, cards } = $props();</script><div style:gap={spacing}>{#each cards as c (c.id)}<p style:color={c.accent}>{c.title}</p>{/each}</div>',
+      source:
+        '<script>let { spacing, cards } = $props();</script><div style:gap={spacing}>{#each cards as c (c.id)}<p style:color={c.accent}>{c.title}</p>{/each}</div>',
       properties: {
         spacing: { type: 'token' as const, label: 'Spacing', tokenGroup: 'space' as const, default: { token: space } },
-        cards: { type: 'list' as const, label: 'Cards', itemLabel: 'Card', fields: { title: { type: 'string' as const, label: 'Title', default: 'Card' }, accent: { type: 'token' as const, label: 'Accent', tokenGroup: 'color' as const, default: { token: 'color.brand' } } }, default: [] },
-        frame: { type: 'object' as const, label: 'Frame', fields: { note: { type: 'string' as const, label: 'Note', default: '' }, edge: { type: 'token' as const, label: 'Edge', tokenGroup: 'color' as const, default: { token: 'color.brand' } } }, default: { note: '', edge: { token: 'color.brand' } } }
+        cards: {
+          type: 'list' as const,
+          label: 'Cards',
+          itemLabel: 'Card',
+          fields: {
+            title: { type: 'string' as const, label: 'Title', default: 'Card' },
+            accent: { type: 'token' as const, label: 'Accent', tokenGroup: 'color' as const, default: { token: 'color.brand' } }
+          },
+          default: []
+        },
+        frame: {
+          type: 'object' as const,
+          label: 'Frame',
+          fields: {
+            note: { type: 'string' as const, label: 'Note', default: '' },
+            edge: { type: 'token' as const, label: 'Edge', tokenGroup: 'color' as const, default: { token: 'color.brand' } }
+          },
+          default: { note: '', edge: { token: 'color.brand' } }
+        }
       }
     };
     s.components[def.id] = def as never;
@@ -1405,7 +1867,22 @@ describe('token properties (issue #96)', () => {
 
   it('offers only tokens of its group, counts each one it holds, refuses removal while used and follows a replacement', () => {
     const { s: base, def, space, color } = tokenDef(fresh());
-    let s = applyOperations(base, [{ type: 'node.insert', owner: owner(base), parentId: null, definitionId: def.id, props: { spacing: { token: space }, cards: [{ title: 'One', accent: color }, { title: 'Two', accent: { token: 'color.brand' } }], frame: { edge: color } } }]).state;
+    let s = applyOperations(base, [
+      {
+        type: 'node.insert',
+        owner: owner(base),
+        parentId: null,
+        definitionId: def.id,
+        props: {
+          spacing: { token: space },
+          cards: [
+            { title: 'One', accent: color },
+            { title: 'Two', accent: { token: 'color.brand' } }
+          ],
+          frame: { edge: color }
+        }
+      }
+    ]).state;
     const inst = () => home(s).nodes[home(s).rootIds.at(-1)!] as InstanceNode;
     // The placement's own choice, its default (unchanged, so the same token) and one card's accent are each a use.
     expect(inst().props.spacing).toEqual({ token: space });
@@ -1414,18 +1891,27 @@ describe('token properties (issue #96)', () => {
     expect(tokenUsageCounts(s)[color]).toBe(2);
     // A token of another group, or one that does not exist, is not a choice.
     const at = { owner: owner(s), nodeId: inst().id };
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', ...at, prop: 'spacing', value: { token: 'color.brand' } }])).toThrow(/"Brand" is a color token; choose a space token/);
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', ...at, prop: 'spacing', value: 'space.nope' }])).toThrow(/there is no token "space.nope"/);
+    expect(() => applyOperations(s, [{ type: 'instance.setProp', ...at, prop: 'spacing', value: { token: 'color.brand' } }])).toThrow(
+      /"Brand" is a color token; choose a space token/
+    );
+    expect(() => applyOperations(s, [{ type: 'instance.setProp', ...at, prop: 'spacing', value: 'space.nope' }])).toThrow(
+      /there is no token "space.nope"/
+    );
     // Removing a token a property holds is refused, and a property cannot keep a plain value in its place.
     expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: space }])).toThrow(/used 2 times/);
     expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: space, detach: true }])).toThrow(/chosen by 2 component properties/);
-    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: color, replacementTokenId: 'space.md' }])).toThrow(/replace it with a color style/);
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: color, replacementTokenId: 'space.md' }])).toThrow(
+      /replace it with a color style/
+    );
     // Replacing moves every property that holds it, the definition's default included.
     s = applyOperations(s, [{ type: 'token.remove', tokenId: space, replacementTokenId: 'space.lg' }]).state;
     expect(inst().props.spacing).toEqual({ token: 'space.lg' });
     expect((s.components[def.id].properties.spacing as { default: unknown }).default).toEqual({ token: 'space.lg' });
     s = applyOperations(s, [{ type: 'token.replace', tokenId: color, withTokenId: 'color.accent' }]).state;
-    expect((inst().props.cards as Array<{ accent: unknown }>).map((c) => c.accent)).toEqual([{ token: 'color.accent' }, { token: 'color.brand' }]);
+    expect((inst().props.cards as Array<{ accent: unknown }>).map((c) => c.accent)).toEqual([
+      { token: 'color.accent' },
+      { token: 'color.brand' }
+    ]);
     expect(inst().props.frame).toEqual({ note: '', edge: { token: 'color.accent' } });
     expect(tokenUsageCounts(s)[color]).toBeUndefined();
     expect(errors(s)).toEqual([]);
@@ -1451,17 +1937,33 @@ describe('token properties (issue #96)', () => {
     const { s: base, def, space } = tokenDef(fresh());
     let s = applyOperations(base, [{ type: 'node.insert', owner: owner(base), parentId: null, definitionId: def.id }]).state;
     const inst = () => home(s).nodes[home(s).rootIds.at(-1)!] as InstanceNode;
-    const toColor = { type: 'component.setPropSchema' as const, definitionId: def.id, prop: 'spacing', schema: { type: 'token', label: 'Tint', tokenGroup: 'color', default: 'color.accent' } };
+    const toColor = {
+      type: 'component.setPropSchema' as const,
+      definitionId: def.id,
+      prop: 'spacing',
+      schema: { type: 'token', label: 'Tint', tokenGroup: 'color', default: 'color.accent' }
+    };
     // A placement without a value of its own follows the new default (#2831); one that holds the old default as its
     // own value starts over on the new one, as no value of the old group fits.
     const regrouped = applyOperations(s, [toColor]).state;
     expect(Object.hasOwn((regrouped.pages[s.site.homePageId].nodes[inst().id] as InstanceNode).props, 'spacing')).toBe(false);
     expect((regrouped.components[def.id].properties.spacing as { default: unknown }).default).toEqual({ token: 'color.accent' });
-    const holding = applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: inst().id, prop: 'spacing', value: space }]).state;
-    expect(Object.hasOwn((applyOperations(holding, [toColor]).state.pages[s.site.homePageId].nodes[inst().id] as InstanceNode).props, 'spacing')).toBe(false);
+    const holding = applyOperations(s, [
+      { type: 'instance.setProp', owner: owner(s), nodeId: inst().id, prop: 'spacing', value: space }
+    ]).state;
+    expect(
+      Object.hasOwn((applyOperations(holding, [toColor]).state.pages[s.site.homePageId].nodes[inst().id] as InstanceNode).props, 'spacing')
+    ).toBe(false);
     // Another default in the same group is not a change of type: the placement keeps what it holds.
-    const sameGroup = { type: 'component.setPropSchema' as const, definitionId: def.id, prop: 'spacing', schema: { type: 'token', label: 'Spacing', tokenGroup: 'space', default: 'space.lg' } };
-    expect(applyOperations(holding, [sameGroup]).state.pages[s.site.homePageId].nodes[inst().id]).toMatchObject({ props: { spacing: { token: space } } });
+    const sameGroup = {
+      type: 'component.setPropSchema' as const,
+      definitionId: def.id,
+      prop: 'spacing',
+      schema: { type: 'token', label: 'Spacing', tokenGroup: 'space', default: 'space.lg' }
+    };
+    expect(applyOperations(holding, [sameGroup]).state.pages[s.site.homePageId].nodes[inst().id]).toMatchObject({
+      props: { spacing: { token: space } }
+    });
     // A token the placement chose is content a color property cannot keep.
     expect(space).not.toBe('space.lg');
     s = applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: inst().id, prop: 'spacing', value: 'space.lg' }]).state;
@@ -1475,16 +1977,39 @@ describe('token properties (issue #96)', () => {
     const inst = home(s).nodes[home(s).rootIds.at(-1)!] as InstanceNode;
     const { cards, frame } = s.components[def.id].properties as Record<string, any>;
     const regroup = [
-      { type: 'component.setPropSchema' as const, definitionId: def.id, prop: 'cards', schema: { ...cards, fields: { ...cards.fields, accent: { type: 'token', label: 'Accent', tokenGroup: 'space', default: 'space.md' } } } },
-      { type: 'component.setPropSchema' as const, definitionId: def.id, prop: 'frame', schema: { ...frame, fields: { ...frame.fields, edge: { type: 'token', label: 'Edge', tokenGroup: 'radius' } }, default: { note: '' } } }
+      {
+        type: 'component.setPropSchema' as const,
+        definitionId: def.id,
+        prop: 'cards',
+        schema: {
+          ...cards,
+          fields: { ...cards.fields, accent: { type: 'token', label: 'Accent', tokenGroup: 'space', default: 'space.md' } }
+        }
+      },
+      {
+        type: 'component.setPropSchema' as const,
+        definitionId: def.id,
+        prop: 'frame',
+        schema: {
+          ...frame,
+          fields: { ...frame.fields, edge: { type: 'token', label: 'Edge', tokenGroup: 'radius' } },
+          default: { note: '' }
+        }
+      }
     ];
     const after = applyOperations(s, regroup).state;
     const props = (after.pages[after.site.homePageId].nodes[inst.id] as InstanceNode).props;
-    expect(props.cards).toEqual((inst.props.cards as Array<{ id: string; title: string }>).map((c) => ({ id: c.id, title: c.title, accent: { token: 'space.md' } })));
+    expect(props.cards).toEqual(
+      (inst.props.cards as Array<{ id: string; title: string }>).map((c) => ({ id: c.id, title: c.title, accent: { token: 'space.md' } }))
+    );
     expect(props.frame).toEqual({ note: 'Kept', edge: (after.components[def.id].properties.frame as any).fields.edge.default });
-    const chosen = applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: inst.id, prop: 'cards', value: [{ title: 'One', accent: color }] }]).state;
+    const chosen = applyOperations(s, [
+      { type: 'instance.setProp', owner: owner(s), nodeId: inst.id, prop: 'cards', value: [{ title: 'One', accent: color }] }
+    ]).state;
     expect(() => applyOperations(chosen, [regroup[0]])).toThrow(/is a color token; choose a space token/);
-    const edged = applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: inst.id, prop: 'frame', value: { edge: color } }]).state;
+    const edged = applyOperations(s, [
+      { type: 'instance.setProp', owner: owner(s), nodeId: inst.id, prop: 'frame', value: { edge: color } }
+    ]).state;
     expect(() => applyOperations(edged, [regroup[1]])).toThrow(/is a color token; choose a radius token/);
   });
 
@@ -1492,25 +2017,55 @@ describe('token properties (issue #96)', () => {
     const { s: base, def } = tokenDef(fresh());
     const { frame } = base.components[def.id].properties as Record<string, any>;
     // The object's own default for the field is another token than the field starts with, before and after.
-    const seeded = applyOperations(base, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'frame', schema: { ...frame, default: { note: '', edge: 'color.accent' } } }]).state;
+    const seeded = applyOperations(base, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: def.id,
+        prop: 'frame',
+        schema: { ...frame, default: { note: '', edge: 'color.accent' } }
+      }
+    ]).state;
     // A placement holding the object's own default as its value (one made unique from a theme's, say).
-    const s = applyOperations(seeded, [{ type: 'node.insert', owner: owner(seeded), parentId: null, definitionId: def.id, props: { frame: { note: '', edge: 'color.accent' } } }]).state;
+    const s = applyOperations(seeded, [
+      {
+        type: 'node.insert',
+        owner: owner(seeded),
+        parentId: null,
+        definitionId: def.id,
+        props: { frame: { note: '', edge: 'color.accent' } }
+      }
+    ]).state;
     const id = home(s).rootIds.at(-1)!;
     const edge = { type: 'token', label: 'Edge', tokenGroup: 'space', default: 'space.md' };
-    const after = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'frame', schema: { ...frame, fields: { ...frame.fields, edge }, default: { note: '', edge: 'space.lg' } } }]).state;
+    const after = applyOperations(s, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: def.id,
+        prop: 'frame',
+        schema: { ...frame, fields: { ...frame.fields, edge }, default: { note: '', edge: 'space.lg' } }
+      }
+    ]).state;
     expect((after.pages[after.site.homePageId].nodes[id] as InstanceNode).props.frame).toEqual({ note: '', edge: { token: 'space.lg' } });
   });
 
   it('turns an untouched text field of placed items into a token, and back', () => {
     const { s: base, def } = tokenDef(fresh());
-    const s = applyOperations(base, [{ type: 'node.insert', owner: owner(base), parentId: null, definitionId: def.id, props: { cards: [{ title: 'One' }] } }]).state;
+    const s = applyOperations(base, [
+      { type: 'node.insert', owner: owner(base), parentId: null, definitionId: def.id, props: { cards: [{ title: 'One' }] } }
+    ]).state;
     const id = home(s).rootIds.at(-1)!;
     const { cards } = s.components[def.id].properties as Record<string, any>;
-    const set = (from: ProjectState, accent: Record<string, unknown>) => applyOperations(from, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'cards', schema: { ...cards, fields: { ...cards.fields, accent } } }]).state;
-    const accentOf = (from: ProjectState) => ((from.pages[from.site.homePageId].nodes[id] as InstanceNode).props.cards as Array<{ accent: unknown }>)[0].accent;
+    const set = (from: ProjectState, accent: Record<string, unknown>) =>
+      applyOperations(from, [
+        { type: 'component.setPropSchema', definitionId: def.id, prop: 'cards', schema: { ...cards, fields: { ...cards.fields, accent } } }
+      ]).state;
+    const accentOf = (from: ProjectState) =>
+      ((from.pages[from.site.homePageId].nodes[id] as InstanceNode).props.cards as Array<{ accent: unknown }>)[0].accent;
     const text = set(s, { type: 'string', label: 'Accent', default: '' });
     expect(accentOf(text)).toBe('');
-    expect(accentOf(set(text, { type: 'token', label: 'Accent', tokenGroup: 'color', default: 'color.accent' }))).toEqual({ token: 'color.accent' });
+    expect(accentOf(set(text, { type: 'token', label: 'Accent', tokenGroup: 'color', default: 'color.accent' }))).toEqual({
+      token: 'color.accent'
+    });
   });
 
   it('declares a token property through the schema operation, starting on a token of its group', () => {
@@ -1518,21 +2073,59 @@ describe('token properties (issue #96)', () => {
     const r = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: home(s).rootIds[0], name: 'Mine' }]);
     const id = r.results[0].definitionId as string;
     const set = applyOperations(r.state, [
-      { type: 'component.setPropSchema', definitionId: id, prop: 'accent', schema: { type: 'token', label: 'Accent', tokenGroup: 'color' } },
+      {
+        type: 'component.setPropSchema',
+        definitionId: id,
+        prop: 'accent',
+        schema: { type: 'token', label: 'Accent', tokenGroup: 'color' }
+      },
       { type: 'component.setPropSchema', definitionId: id, prop: 'gap', schema: { type: 'token', label: 'Gap', tokenGroup: 'space' } }
     ]).state;
     // Each starts on the first token of its own group.
     const first = (group: string) => effectiveTokens(set).find((t) => t.group === group)!.id;
-    expect(set.components[id].properties.accent).toEqual({ type: 'token', label: 'Accent', tokenGroup: 'color', default: { token: first('color') } });
-    expect(set.components[id].properties.gap).toEqual({ type: 'token', label: 'Gap', tokenGroup: 'space', default: { token: first('space') } });
-    expect(() => applyOperations(r.state, [{ type: 'component.setPropSchema', definitionId: id, prop: 'accent', schema: { type: 'token', label: 'Accent', tokenGroup: 'text' } }])).toThrow(/tokenGroup must be one of color, font, space/);
-    expect(() => applyOperations(r.state, [{ type: 'component.setPropSchema', definitionId: id, prop: 'accent', schema: { type: 'token', label: 'Accent', tokenGroup: 'color', default: 'space.md' } }])).toThrow(/is a space token; choose a color token/);
+    expect(set.components[id].properties.accent).toEqual({
+      type: 'token',
+      label: 'Accent',
+      tokenGroup: 'color',
+      default: { token: first('color') }
+    });
+    expect(set.components[id].properties.gap).toEqual({
+      type: 'token',
+      label: 'Gap',
+      tokenGroup: 'space',
+      default: { token: first('space') }
+    });
+    expect(() =>
+      applyOperations(r.state, [
+        {
+          type: 'component.setPropSchema',
+          definitionId: id,
+          prop: 'accent',
+          schema: { type: 'token', label: 'Accent', tokenGroup: 'text' }
+        }
+      ])
+    ).toThrow(/tokenGroup must be one of color, font, space/);
+    expect(() =>
+      applyOperations(r.state, [
+        {
+          type: 'component.setPropSchema',
+          definitionId: id,
+          prop: 'accent',
+          schema: { type: 'token', label: 'Accent', tokenGroup: 'color', default: 'space.md' }
+        }
+      ])
+    ).toThrow(/is a space token; choose a color token/);
   });
 });
 
 describe('site styles that follow other styles (#201)', () => {
   const css = (s: ProjectState) => generateProject(s).get('src/lib/siteorigin/styles/tokens.css')!;
-  const create = (s: ProjectState, group: 'space' | 'container' | 'radius' | 'shadow' | 'border' | 'font' | 'color', label: string, value: unknown) => {
+  const create = (
+    s: ProjectState,
+    group: 'space' | 'container' | 'radius' | 'shadow' | 'border' | 'font' | 'color',
+    label: string,
+    value: unknown
+  ) => {
     const r = applyOperations(s, [{ type: 'token.create', group, label, value }]);
     return { state: r.state, id: r.results[0].tokenId as string };
   };
@@ -1599,10 +2192,19 @@ describe('site styles that follow other styles (#201)', () => {
   it('refuses a text style following another text style, and leaves the style and its CSS whole', () => {
     const s = fresh();
     expect(() => set(s, 'text.h1', { token: 'text.h2' })).toThrow(/text style/i);
-    const custom = applyOperations(s, [{ type: 'token.create', group: 'text', label: 'Callout', value: { family: { token: 'font.body' }, size: '1rem', lineHeight: '1.5', weight: 400, tracking: '0' } }]);
+    const custom = applyOperations(s, [
+      {
+        type: 'token.create',
+        group: 'text',
+        label: 'Callout',
+        value: { family: { token: 'font.body' }, size: '1rem', lineHeight: '1.5', weight: 400, tracking: '0' }
+      }
+    ]);
     const id = custom.results[0].tokenId as string;
     expect(() => set(custom.state, id, { token: 'text.h2' })).toThrow(/text style/i);
-    expect(() => applyOperations(s, [{ type: 'token.create', group: 'text', label: 'Alias', value: { token: 'text.h2' } }])).toThrow(/cannot follow/);
+    expect(() => applyOperations(s, [{ type: 'token.create', group: 'text', label: 'Alias', value: { token: 'text.h2' } }])).toThrow(
+      /cannot follow/
+    );
     const before = css(custom.state);
     expect(() => set(custom.state, 'text.h1', { token: 'text.h2' })).toThrow(/cannot follow/);
     expect(css(custom.state)).toBe(before);
@@ -1614,8 +2216,7 @@ describe('site styles that follow other styles (#201)', () => {
 
   it('checks spacing, page width and corner values are CSS lengths', () => {
     const made = create(fresh(), 'space', 'Gutter', '20px');
-    for (const bad of ['red', '12px solid', '1 2', 'url(x)', '#fff'])
-      expect(() => set(made.state, made.id, bad), bad).toThrow(/length/);
+    for (const bad of ['red', '12px solid', '1 2', 'url(x)', '#fff']) expect(() => set(made.state, made.id, bad), bad).toThrow(/length/);
     for (const good of ['0', '1.5rem', '-8px', 'clamp(1rem, 2vw + 1rem, 3rem)', 'calc(100% - 2rem)', 'min(90vw, 1200px)'])
       expect(set(made.state, made.id, good).tokens.custom[0].value, good).toBe(good);
     expect(() => set(fresh(), 'container.content', 'wide')).toThrow(/length/);
@@ -1683,7 +2284,15 @@ describe('theme switching contracts (§2.5)', () => {
     const s = fresh();
     const hero = firstInstance(s, 'hero.split');
     const def = s.components[hero.definitionId];
-    def.properties.mood = { type: 'enum', label: 'Mood', default: 'calm', options: [{ value: 'calm', label: 'Calm' }, { value: 'loud', label: 'Loud' }] };
+    def.properties.mood = {
+      type: 'enum',
+      label: 'Mood',
+      default: 'calm',
+      options: [
+        { value: 'calm', label: 'Calm' },
+        { value: 'loud', label: 'Loud' }
+      ]
+    };
     hero.props.mood = 'loud';
     expect(() => applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }])).toThrow(/property "mood" is not compatible/);
   });
@@ -1700,7 +2309,9 @@ describe('theme switching contracts (§2.5)', () => {
     (cta.tree!.nodes[cta.tree!.rootIds[0]] as { children: string[] }).children.push('nested');
     s = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, componentId: 'layout.section' }]).state;
     const section = home(s).rootIds[0];
-    s = applyOperations(s, [{ type: 'node.move', owner: owner(s), nodeId: firstInstance(s, 'cta.banner').id, parentId: section, slot: 'content', index: 0 }]).state;
+    s = applyOperations(s, [
+      { type: 'node.move', owner: owner(s), nodeId: firstInstance(s, 'cta.banner').id, parentId: section, slot: 'content', index: 0 }
+    ]).state;
     s = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: section, name: 'Pinned' }]).state;
     s = applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
     expect(s.components[cta.id]).toBeDefined();
@@ -1714,38 +2325,107 @@ describe('theme switching contracts (§2.5)', () => {
 describe('review follow-ups for definition editing', () => {
   it('rejects names generated code already uses, and inherited object keys', () => {
     const s = fresh();
-    const bad = (properties: Record<string, unknown>) => () => applyOperations(s, [{ type: 'component.createCode', name: 'X', source: '', properties }]);
-    for (const name of ['has', 'item2', 'toString', 'constructor']) expect(bad({ [name]: { type: 'string' } }), name).toThrow(/reserved|camelCase/);
+    const bad = (properties: Record<string, unknown>) => () =>
+      applyOperations(s, [{ type: 'component.createCode', name: 'X', source: '', properties }]);
+    for (const name of ['has', 'item2', 'toString', 'constructor'])
+      expect(bad({ [name]: { type: 'string' } }), name).toThrow(/reserved|camelCase/);
     expect(bad({ rows: { type: 'list', fields: { id: { type: 'string' } } } })).toThrow(/reserved/);
     const f = fork(s, 'features.grid');
-    expect(() => applyOperations(f.state, [{ type: 'component.setSlot', definitionId: f.id, slot: 'toString', label: 'x' }])).toThrow(/camelCase/);
-    expect(() => applyOperations(f.state, [{ type: 'component.setPart', definitionId: f.id, partId: 'x', nodeId: 'card-text', label: 'x', styleControls: ['toString'] }])).toThrow(/Unknown style/);
-    expect(() => applyOperations(f.state, [{ type: 'node.setStyle', owner: owner(s), nodeId: firstInstance(s, 'hero.split').id, scope: 'base', property: 'toString', value: '1' }])).toThrow(/Unknown style/);
-    expect(() => applyOperations(f.state, [{ type: 'node.setStyle', owner: owner(s), nodeId: firstInstance(s, 'hero.split').id, scope: 'base', property: 'maxWidth', value: { token: 'color.brand' } }])).toThrow(/container or space/);
+    expect(() => applyOperations(f.state, [{ type: 'component.setSlot', definitionId: f.id, slot: 'toString', label: 'x' }])).toThrow(
+      /camelCase/
+    );
+    expect(() =>
+      applyOperations(f.state, [
+        { type: 'component.setPart', definitionId: f.id, partId: 'x', nodeId: 'card-text', label: 'x', styleControls: ['toString'] }
+      ])
+    ).toThrow(/Unknown style/);
+    expect(() =>
+      applyOperations(f.state, [
+        {
+          type: 'node.setStyle',
+          owner: owner(s),
+          nodeId: firstInstance(s, 'hero.split').id,
+          scope: 'base',
+          property: 'toString',
+          value: '1'
+        }
+      ])
+    ).toThrow(/Unknown style/);
+    expect(() =>
+      applyOperations(f.state, [
+        {
+          type: 'node.setStyle',
+          owner: owner(s),
+          nodeId: firstInstance(s, 'hero.split').id,
+          scope: 'base',
+          property: 'maxWidth',
+          value: { token: 'color.brand' }
+        }
+      ])
+    ).toThrow(/container or space/);
   });
 
   it('refuses type changes that would lose placed content', () => {
     let s = fresh();
-    s = applyOperations(s, [{ type: 'asset.add', asset: { id: 'a_pic', name: 'Pic', file: 'static/assets/pic.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image', createdAt: 'now' } }]).state;
-    const c = applyOperations(s, [{ type: 'component.createCode', name: 'Pic', source: '<p>x</p>\n', properties: { photo: { type: 'image', label: 'Photo' } } }]);
+    s = applyOperations(s, [
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_pic',
+          name: 'Pic',
+          file: 'static/assets/pic.png',
+          mime: 'image/png',
+          bytes: 10,
+          hash: 'h',
+          kind: 'image',
+          createdAt: 'now'
+        }
+      }
+    ]).state;
+    const c = applyOperations(s, [
+      { type: 'component.createCode', name: 'Pic', source: '<p>x</p>\n', properties: { photo: { type: 'image', label: 'Photo' } } }
+    ]);
     s = c.state;
     const id = c.results[0].definitionId as string;
-    s = applyOperations(s, [{ type: 'node.insert', owner: owner(s), definitionId: id, props: { photo: { assetId: 'a_pic', alt: 'A' } } }]).state;
-    expect(() => applyOperations(s, [{ type: 'component.setPropSchema', definitionId: id, prop: 'photo', schema: { type: 'link', label: 'Photo' } }])).toThrow(/cannot keep/);
+    s = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), definitionId: id, props: { photo: { assetId: 'a_pic', alt: 'A' } } }
+    ]).state;
+    expect(() =>
+      applyOperations(s, [{ type: 'component.setPropSchema', definitionId: id, prop: 'photo', schema: { type: 'link', label: 'Photo' } }])
+    ).toThrow(/cannot keep/);
   });
 
   it('checks item fields when a repeat changes list, and when an element moves out of its list', () => {
     const f = fork(fresh(), 'features.grid');
     const own = { kind: 'component' as const, id: f.id };
-    const s = applyOperations(f.state, [{ type: 'component.setPropSchema', definitionId: f.id, prop: 'names', schema: { type: 'list', label: 'Names', fields: { name: { type: 'string', label: 'Name' } } } }]).state;
-    expect(() => applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: 'cards', field: 'list', binding: { $prop: 'names' } }])).toThrow(/items do not have/);
+    const s = applyOperations(f.state, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: f.id,
+        prop: 'names',
+        schema: { type: 'list', label: 'Names', fields: { name: { type: 'string', label: 'Name' } } }
+      }
+    ]).state;
+    expect(() =>
+      applyOperations(s, [{ type: 'node.setBinding', owner: own, nodeId: 'cards', field: 'list', binding: { $prop: 'names' } }])
+    ).toThrow(/items do not have/);
     expect(s.components[f.id].tree!.nodes.cards).toMatchObject({ list: { $prop: 'items' } });
   });
 
   it('drops placement overrides of a part whose element is removed from the definition', () => {
     const f = fork(fresh(), 'hero.split');
     const hero = firstInstance(f.state, 'hero.split');
-    let s = applyOperations(f.state, [{ type: 'node.setStyle', owner: owner(f.state), nodeId: hero.id, partId: 'eyebrow', scope: 'base', property: 'color', value: '#ff0000' }]).state;
+    let s = applyOperations(f.state, [
+      {
+        type: 'node.setStyle',
+        owner: owner(f.state),
+        nodeId: hero.id,
+        partId: 'eyebrow',
+        scope: 'base',
+        property: 'color',
+        value: '#ff0000'
+      }
+    ]).state;
     expect((home(s).nodes[hero.id] as InstanceNode).overrides?.eyebrow).toBeDefined();
     s = applyOperations(s, [{ type: 'node.remove', owner: { kind: 'component', id: f.id }, nodeId: 'eyebrow' }]).state;
     expect((home(s).nodes[hero.id] as InstanceNode).overrides?.eyebrow).toBeUndefined();
@@ -1767,7 +2447,11 @@ describe('review follow-ups for definition editing', () => {
     const target = `${defKey(wrap.id)}.svelte`;
     s = applyOperations(s, [
       { type: 'node.remove', owner: owner(s), nodeId: r.results[0].nodeId as string },
-      { type: 'component.createCode', name: 'Uses wrap', source: `<script>\n\timport W from '../generated/${target}';\n</script>\n<W />\n<p style="color: var(--so-color-custom-teal)">x</p>\n` },
+      {
+        type: 'component.createCode',
+        name: 'Uses wrap',
+        source: `<script>\n\timport W from '../generated/${target}';\n</script>\n<W />\n<p style="color: var(--so-color-custom-teal)">x</p>\n`
+      },
       { type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }
     ]).state;
     expect(() => applyOperations(s, [{ type: 'component.remove', definitionId: wrap.id }])).toThrow(/needed by/);
@@ -1777,7 +2461,19 @@ describe('review follow-ups for definition editing', () => {
   it('rejects variant rules on elements that render nothing', () => {
     const f = fork(fresh(), 'features.grid');
     const variant = Object.keys(f.state.components[f.id].variantAxes!.tone.options)[0];
-    expect(() => applyOperations(f.state, [{ type: 'node.setStyle', owner: { kind: 'component', id: f.id }, nodeId: 'cards', variant, scope: 'base', property: 'gap', value: '1px' }])).toThrow(/render no element/);
+    expect(() =>
+      applyOperations(f.state, [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'component', id: f.id },
+          nodeId: 'cards',
+          variant,
+          scope: 'base',
+          property: 'gap',
+          value: '1px'
+        }
+      ])
+    ).toThrow(/render no element/);
   });
 
   it('checks enum options in use against the new theme, ignoring pinned placements', async () => {
@@ -1787,7 +2483,15 @@ describe('review follow-ups for definition editing', () => {
     try {
       const s = fresh();
       const hero = firstInstance(s, 'hero.split');
-      s.components[hero.definitionId].properties.mood = { type: 'enum', label: 'Mood', default: 'calm', options: [{ value: 'calm', label: 'Calm' }, { value: 'loud', label: 'Loud' }] };
+      s.components[hero.definitionId].properties.mood = {
+        type: 'enum',
+        label: 'Mood',
+        default: 'calm',
+        options: [
+          { value: 'calm', label: 'Calm' },
+          { value: 'loud', label: 'Loud' }
+        ]
+      };
       hero.props.mood = 'loud';
       expect(() => applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }])).toThrow(/has no option "loud"/);
       hero.props.mood = 'calm';
@@ -1801,7 +2505,14 @@ describe('review follow-ups for definition editing', () => {
 describe('schema type changes on placed components', () => {
   it('treats an untouched default as no content, so the type can change', () => {
     let s = fresh();
-    const c = applyOperations(s, [{ type: 'component.createCode', name: 'Flag', source: '<p>x</p>\n', properties: { shown: { type: 'string', label: 'Shown', default: 'yes' } } }]);
+    const c = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Flag',
+        source: '<p>x</p>\n',
+        properties: { shown: { type: 'string', label: 'Shown', default: 'yes' } }
+      }
+    ]);
     s = c.state;
     const id = c.results[0].definitionId as string;
     // One placement follows the default (#2831); another holds the old default as its own value.
@@ -1810,18 +2521,29 @@ describe('schema type changes on placed components', () => {
       { type: 'node.insert', owner: owner(s), definitionId: id, props: { shown: 'yes' } }
     ]);
     expect((home(ins.state).nodes[ins.results[1].nodeId as string] as InstanceNode).props.shown).toBe('yes');
-    s = applyOperations(ins.state, [{ type: 'component.setPropSchema', definitionId: id, prop: 'shown', schema: { type: 'boolean', label: 'Shown', default: true } }]).state;
+    s = applyOperations(ins.state, [
+      { type: 'component.setPropSchema', definitionId: id, prop: 'shown', schema: { type: 'boolean', label: 'Shown', default: true } }
+    ]).state;
     for (const r of ins.results) expect(Object.hasOwn((home(s).nodes[r.nodeId as string] as InstanceNode).props, 'shown')).toBe(false);
     expect((s.components[id].properties.shown as { default: unknown }).default).toBe(true);
   });
 
   it('keeps a value a placement set that equals the old default where the new type can hold it', () => {
     let s = fresh();
-    const c = applyOperations(s, [{ type: 'component.createCode', name: 'Count', source: '<p>x</p>\n', properties: { count: { type: 'string', label: 'Count', default: '7' } } }]);
+    const c = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Count',
+        source: '<p>x</p>\n',
+        properties: { count: { type: 'string', label: 'Count', default: '7' } }
+      }
+    ]);
     s = c.state;
     const id = c.results[0].definitionId as string;
     const ins = applyOperations(s, [{ type: 'node.insert', owner: owner(s), definitionId: id, props: { count: '7' } }]);
-    s = applyOperations(ins.state, [{ type: 'component.setPropSchema', definitionId: id, prop: 'count', schema: { type: 'number', label: 'Count', default: 9 } }]).state;
+    s = applyOperations(ins.state, [
+      { type: 'component.setPropSchema', definitionId: id, prop: 'count', schema: { type: 'number', label: 'Count', default: 9 } }
+    ]).state;
     expect((home(s).nodes[ins.results[0].nodeId as string] as InstanceNode).props.count).toBe(7);
   });
 });
@@ -1836,9 +2558,13 @@ describe('duplicating a page', () => {
     const o = { kind: 'page' as const, id: contactId };
     const sec = applyOperations(s, [{ type: 'node.insert', owner: o, parentId: null, index: 0, componentId: 'layout.section' }]);
     const sectionId = sec.results[0].nodeId as string;
-    s = applyOperations(sec.state, [{ type: 'node.setContent', owner: o, nodeId: sectionId, field: 'anchor', value: 'studio-hours' }]).state;
+    s = applyOperations(sec.state, [
+      { type: 'node.setContent', owner: o, nodeId: sectionId, field: 'anchor', value: 'studio-hours' }
+    ]).state;
     const button = (link: unknown) => {
-      const b = applyOperations(s, [{ type: 'node.insert', owner: o, parentId: sectionId, slot: 'content', primitive: 'button', text: 'Go' }]);
+      const b = applyOperations(s, [
+        { type: 'node.insert', owner: o, parentId: sectionId, slot: 'content', primitive: 'button', text: 'Go' }
+      ]);
       const id = b.results[0].nodeId as string;
       s = applyOperations(b.state, [{ type: 'node.setContent', owner: o, nodeId: id, field: 'link', value: link }]).state;
       return id;
@@ -1852,7 +2578,9 @@ describe('duplicating a page', () => {
     const other = button({ type: 'page', target: aboutId, anchor: 'studio-hours' });
     const local = button({ type: 'anchor', target: 'studio-hours' });
     // A link inside rich text, which the engine stores the same way.
-    const rich = applyOperations(s, [{ type: 'node.insert', owner: o, parentId: sectionId, slot: 'content', primitive: 'richtext', text: 'See the hours' }]);
+    const rich = applyOperations(s, [
+      { type: 'node.insert', owner: o, parentId: sectionId, slot: 'content', primitive: 'richtext', text: 'See the hours' }
+    ]);
     s = structuredClone(rich.state);
     const richId = rich.results[0].nodeId as string;
     const richNode = s.pages[contactId].nodes[richId] as unknown as { text: Array<{ spans: Array<Record<string, unknown>> }> };
@@ -1867,13 +2595,19 @@ describe('duplicating a page', () => {
     const copyId = r.results[0].pageId as string;
     const copy = r.state.pages[copyId];
     // Nodes get new IDs; find the copied buttons by their links, in page order.
-    const links = Object.values(copy.nodes).filter((n) => n.kind === 'link').map((n) => (n as { link: Record<string, unknown> }).link);
+    const links = Object.values(copy.nodes)
+      .filter((n) => n.kind === 'link')
+      .map((n) => (n as { link: Record<string, unknown> }).link);
     expect(links).toContainEqual({ type: 'page', target: copyId, anchor: 'studio-hours' });
     expect(links).toContainEqual({ type: 'page', target: contactId });
     expect(links).toContainEqual({ type: 'page', target: aboutId, anchor: 'studio-hours' });
     expect(links).toContainEqual({ type: 'anchor', target: 'studio-hours' });
     expect(links.filter((l) => l.target === contactId && l.anchor)).toEqual([]);
-    const spans = Object.values(copy.nodes).flatMap((n) => (n.kind === 'text' && Array.isArray(n.text) ? (n.text as Array<{ spans?: Array<{ link?: unknown }> }>).flatMap((b) => b.spans ?? []) : []));
+    const spans = Object.values(copy.nodes).flatMap((n) =>
+      n.kind === 'text' && Array.isArray(n.text)
+        ? (n.text as Array<{ spans?: Array<{ link?: unknown }> }>).flatMap((b) => b.spans ?? [])
+        : []
+    );
     expect(spans.find((sp) => sp.link)?.link).toEqual({ type: 'page', target: copyId, anchor: 'studio-hours' });
     // The original is untouched, and both pages have the section and a working link to it.
     expect(linkOf(r.state, contactId, ids.own)).toEqual({ type: 'page', target: contactId, anchor: 'studio-hours' });
@@ -1889,7 +2623,9 @@ describe('duplicating a page', () => {
     (btn as { link: unknown }).link = { type: 'page', target: contactId, anchor: 'so-site-nav' };
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: contactId, title: 'Contact copy' }]);
     const copy = r.state.pages[r.results[0].pageId as string];
-    const link = Object.values(copy.nodes).find((n) => n.kind === 'link' && (n as { link: { anchor?: string } }).link.anchor === 'so-site-nav') as { link: { target: string } };
+    const link = Object.values(copy.nodes).find(
+      (n) => n.kind === 'link' && (n as { link: { anchor?: string } }).link.anchor === 'so-site-nav'
+    ) as { link: { target: string } };
     expect(link.link.target).toBe(contactId);
   });
 });
@@ -1900,7 +2636,13 @@ describe('a duplicated page says which page it is, not the original (#1942)', ()
     s.site.baseUrl = 'https://sablier.watch';
     const about = Object.values(s.pages).find((p) => p.title === 'About')!;
     about.navLabel = 'Calibres';
-    about.seo = { ...about.seo, title: 'Calibre MS-01 Tourbillon', canonical: 'https://sablier.watch/calibres/', description: 'Hand-wound calibres.', noindex: true };
+    about.seo = {
+      ...about.seo,
+      title: 'Calibre MS-01 Tourbillon',
+      canonical: 'https://sablier.watch/calibres/',
+      description: 'Hand-wound calibres.',
+      noindex: true
+    };
     return { s, about };
   };
 
@@ -1941,14 +2683,14 @@ describe('a duplicated page says which page it is, not the original (#1942)', ()
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id, title: 'Calibre MS-02' }]);
     expect(r.state.pages[r.results[0].pageId as string].navLabel).toBeUndefined();
   });
-
 });
 
 describe('making another page Home keeps its old address working (#37)', () => {
   /** The project once the website has been exported as it is now: its pages' addresses are kept working when they move (#890). */
   const published = (s: ProjectState): ProjectState => ({ ...s, published: withPublished(s.published, s) ?? s.published });
   const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
-  const setHome = (s: ProjectState, pageId: string, keepOldAddress?: boolean) => applyOperations(s, [{ type: 'page.setHome', pageId, ...(keepOldAddress === undefined ? {} : { keepOldAddress }) }]);
+  const setHome = (s: ProjectState, pageId: string, keepOldAddress?: boolean) =>
+    applyOperations(s, [{ type: 'page.setHome', pageId, ...(keepOldAddress === undefined ? {} : { keepOldAddress }) }]);
   const errors = (s: ProjectState) => validateState(s).filter((d) => d.severity === 'error');
   /** The generated route at `dir`: "redirect" with its destination, "page" for a page, or undefined. */
   const routeAt = (s: ProjectState, dir: string) => {
@@ -1962,7 +2704,13 @@ describe('making another page Home keeps its old address working (#37)', () => {
     const about = byTitle(s, 'About').id;
     const homeId = s.site.homePageId;
     const r = setHome(s, about);
-    expect(r.results[0]).toEqual({ moved: [{ pageId: about, from: '/about/', to: '/' }, { pageId: homeId, from: '/', to: '/home/' }], kept: '/about/' });
+    expect(r.results[0]).toEqual({
+      moved: [
+        { pageId: about, from: '/about/', to: '/' },
+        { pageId: homeId, from: '/', to: '/home/' }
+      ],
+      kept: '/about/'
+    });
     expect(r.state.pages[about].route).toBe('/');
     expect(r.state.pages[homeId].route).toBe('/home/');
     expect(r.state.site.redirects).toEqual([{ from: '/about/', pageId: about }]);
@@ -1996,7 +2744,9 @@ describe('making another page Home keeps its old address working (#37)', () => {
     const r = setHome(s, byTitle(s, 'About').id, false);
     expect(r.results[0]).toEqual({ moved: expect.any(Array) });
     expect(r.state.site.redirects).toBeUndefined();
-    expect(r.results[0]).toEqual({ moved: [{ pageId: r.state.site.homePageId, from: '/about/', to: '/' }, expect.objectContaining({ to: '/home/' })] });
+    expect(r.results[0]).toEqual({
+      moved: [{ pageId: r.state.site.homePageId, from: '/about/', to: '/' }, expect.objectContaining({ to: '/home/' })]
+    });
     expect(routeAt(r.state, 'about')).toBeUndefined();
   });
 
@@ -2022,7 +2772,17 @@ describe('making another page Home keeps its old address working (#37)', () => {
     const header = s.site.shell.header.rootIds[0];
     const links = (s.site.shell.header.nodes[header] as InstanceNode).props.links as Array<{ id: string; label: string }>;
     const aboutItem = links.find((l) => l.label === 'About')!.id;
-    s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'links', itemId: aboutItem, field: 'label', value: 'Our practice' }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header,
+        prop: 'links',
+        itemId: aboutItem,
+        field: 'label',
+        value: 'Our practice'
+      }
+    ]).state;
     const shellBefore = structuredClone(s.site.shell);
     const r = setHome(s, about);
     expect(r.state.site.shell).toEqual(shellBefore);
@@ -2047,7 +2807,9 @@ describe('making another page Home keeps its old address working (#37)', () => {
     expect(chosen.state.site.redirects).toBeUndefined();
     // Taking one address over leaves the others.
     const two = { ...s, site: { ...s.site, redirects: [...s.site.redirects!, { from: '/old/', pageId: about }] } };
-    expect(applyOperations(two, [{ type: 'page.create', title: 'Team', route: '/about/' }]).state.site.redirects).toEqual([{ from: '/old/', pageId: about }]);
+    expect(applyOperations(two, [{ type: 'page.create', title: 'Team', route: '/about/' }]).state.site.redirects).toEqual([
+      { from: '/old/', pageId: about }
+    ]);
     expect(routeAt(chosen.state, 'about')).toBe('page');
     const moved = applyOperations(s, [{ type: 'page.update', pageId: byTitle(s, 'Contact').id, route: '/ABOUT/' }]);
     // Contact takes /about/ over; the address it leaves is kept working for it in turn (#169).
@@ -2073,12 +2835,17 @@ describe('making another page Home keeps its old address working (#37)', () => {
     t = applyOperations(t, [{ type: 'page.update', pageId: team, title: 'Crew' }]).state;
     t = setHome(t, homeId).state;
     expect(t.pages[team].route).toBe('/crew/');
-    expect(t.site.redirects).toEqual([{ from: '/team/', pageId: team }, { from: '/home/', pageId: homeId }]);
+    expect(t.site.redirects).toEqual([
+      { from: '/team/', pageId: team },
+      { from: '/home/', pageId: homeId }
+    ]);
     const gone = applyOperations(t, [{ type: 'page.remove', pageId: team }]).state;
     expect(gone.site.redirects).toEqual([{ from: '/home/', pageId: homeId }]);
     expect(errors(gone)).toEqual([]);
     // Removing Home promotes another page, which keeps no address of its own.
-    const homeGone = applyOperations(replaced, [{ type: 'page.remove', pageId: contact, replacementPageId: byTitle(replaced, 'Home').id }]).state;
+    const homeGone = applyOperations(replaced, [
+      { type: 'page.remove', pageId: contact, replacementPageId: byTitle(replaced, 'Home').id }
+    ]).state;
     expect(homeGone.pages[byTitle(replaced, 'Home').id].route).toBe('/');
     expect(homeGone.site.redirects).toEqual([{ from: '/about/', pageId: byTitle(replaced, 'Home').id }]);
   });
@@ -2125,7 +2892,9 @@ describe('making another page Home keeps its old address working (#37)', () => {
 
   it('refuses a replacement Home that is not one of the pages', () => {
     const s = published(fresh());
-    expect(() => applyOperations(s, [{ type: 'page.remove', pageId: s.site.homePageId, replacementPageId: 'toString' }])).toThrow(/replacement page does not exist/);
+    expect(() => applyOperations(s, [{ type: 'page.remove', pageId: s.site.homePageId, replacementPageId: 'toString' }])).toThrow(
+      /replacement page does not exist/
+    );
   });
 
   it('removes the list once its last kept address goes', () => {
@@ -2147,21 +2916,43 @@ describe('making another page Home keeps its old address working (#37)', () => {
     const about = byTitle(s, 'About').id;
     const header = s.site.shell.header.rootIds[0];
     // A labelled call to action counts; one without a label is not shown, so it is not listed.
-    s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'ctaLink', value: { type: 'page', target: about } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header,
+        prop: 'ctaLink',
+        value: { type: 'page', target: about }
+      }
+    ]).state;
     expect(shellPageLinks(s, [about]).map((l) => `${l.part}:${l.label}`)).toEqual(['header:About', 'header:Book a call', 'footer:About']);
-    s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'ctaLabel', value: '' }]).state;
+    s = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'ctaLabel', value: '' }
+    ]).state;
     expect(shellPageLinks(s, [about]).map((l) => `${l.part}:${l.label}`)).toEqual(['header:About', 'footer:About']);
     // A link inside footer text counts too, and names the footer element it is in.
     const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'shell', id: 'footer' }, primitive: 'richtext' }]);
     const text = r.results[0].nodeId as string;
-    (r.state.site.shell.footer.nodes[text] as { text: unknown }).text = [{ type: 'p', spans: [{ text: 'Read ' }, { text: 'our story', link: { type: 'page', target: about } }] }];
+    (r.state.site.shell.footer.nodes[text] as { text: unknown }).text = [
+      { type: 'p', spans: [{ text: 'Read ' }, { text: 'our story', link: { type: 'page', target: about } }] }
+    ];
     const inText = shellPageLinks(r.state, [about]).find((l) => l.nodeId === text);
     expect(inText).toMatchObject({ part: 'footer', label: 'our story', pageId: about });
   });
 });
 
 describe('inserting a node the same batch fills (#13)', () => {
-  const photo = { id: 'img_nook', name: 'Reading nook', file: 'static/assets/reading-nook.png', mime: 'image/png', bytes: 10, hash: 'nook', kind: 'image' as const, createdAt: '2026-11-24T00:00:00.000Z', altSuggestion: 'A reading corner with an armchair' };
+  const photo = {
+    id: 'img_nook',
+    name: 'Reading nook',
+    file: 'static/assets/reading-nook.png',
+    mime: 'image/png',
+    bytes: 10,
+    hash: 'nook',
+    kind: 'image' as const,
+    createdAt: '2026-11-24T00:00:00.000Z',
+    altSuggestion: 'A reading corner with an armchair'
+  };
   const withPhoto = () => applyOperations(fresh(), [{ type: 'asset.add', asset: photo }]).state;
 
   it('puts a new section and a picture placed in it into one batch, with the asset’s suggested alt text', () => {
@@ -2176,7 +2967,11 @@ describe('inserting a node the same batch fills (#13)', () => {
     const page = home(r.state);
     expect(page.rootIds[1]).toBe('n_section1');
     expect((page.nodes.n_section1 as InstanceNode).slots).toEqual({ content: ['n_picture1'] });
-    expect(page.nodes.n_picture1).toMatchObject({ id: 'n_picture1', kind: 'image', image: { assetId: photo.id, alt: photo.altSuggestion } });
+    expect(page.nodes.n_picture1).toMatchObject({
+      id: 'n_picture1',
+      kind: 'image',
+      image: { assetId: photo.id, alt: photo.altSuggestion }
+    });
     expect(validateState(r.state).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
@@ -2190,7 +2985,9 @@ describe('inserting a node the same batch fills (#13)', () => {
     const s = withPhoto();
     const o = owner(s);
     const taken = home(s).rootIds[0];
-    expect(() => applyOperations(s, [{ type: 'node.insert', newNodeId: taken, owner: o, parentId: null, primitive: 'image' }])).toThrow(/already exists/);
+    expect(() => applyOperations(s, [{ type: 'node.insert', newNodeId: taken, owner: o, parentId: null, primitive: 'image' }])).toThrow(
+      /already exists/
+    );
     // Or one inserted earlier in the same batch.
     expect(() =>
       applyOperations(s, [
@@ -2213,8 +3010,10 @@ describe('inserting a node the same batch fills (#13)', () => {
   it('accepts only IDs shaped like the ones it makes', async () => {
     const { validateOperation } = await import('@shared/ops');
     const o = { kind: 'page', id: 'pg_home' };
-    for (const good of ['n_abcd', 'n_abc123', `n_${'a'.repeat(32)}`]) expect(validateOperation({ type: 'node.insert', newNodeId: good, owner: o, primitive: 'image' }).ok, good).toBe(true);
-    for (const bad of ['abc', 'n_', 'n_abc', `n_${'a'.repeat(33)}`, 'pg_abcdef', 'n_ABC123', '__proto__']) expect(validateOperation({ type: 'node.insert', newNodeId: bad, owner: o, primitive: 'image' }).ok, bad).toBe(false);
+    for (const good of ['n_abcd', 'n_abc123', `n_${'a'.repeat(32)}`])
+      expect(validateOperation({ type: 'node.insert', newNodeId: good, owner: o, primitive: 'image' }).ok, good).toBe(true);
+    for (const bad of ['abc', 'n_', 'n_abc', `n_${'a'.repeat(33)}`, 'pg_abcdef', 'n_ABC123', '__proto__'])
+      expect(validateOperation({ type: 'node.insert', newNodeId: bad, owner: o, primitive: 'image' }).ok, bad).toBe(false);
   });
 });
 
@@ -2225,9 +3024,48 @@ describe('site style lengths and older text links (#201)', () => {
   it('accepts math of lengths, and refuses names inside it, negative widths and corners, and lists', () => {
     for (const good of ['max(1rem, 2vw)', 'calc(100% - clamp(1rem, 2vw, 3rem))', 'clamp(1.25rem, 0.8rem + 2.4vw, 2.5rem)', '0.5em'])
       expect(set(fresh(), 'space.md', good).tokens.overrides['space.md'], good).toBe(good);
-    for (const bad of ['calc(red)', 'calc(1px + auto)', 'min()', 'clamp(1rem,, 2rem)', 'var(--so-space-md)', 'auto', '24', '1px 2px', 'calc(1px; x)', 'clamp(40rem, 80vw)', 'calc(1rem, 2rem)', 'min(, 2rem)', 'min(2rem,)', 'calc(1px+)', 'calc(1px+2px)', 'calc(1px -2px)', '12.px', 'calc(1px +(-2px))', 'calc(1px + 2)', 'calc(2 + 3)', 'calc(2px * 3px)', 'calc(2 / 1px)', 'clamp(0, 2vw, 1rem)', 'calc(1px\u00a0+\u00a02px)', 'calc(VAR(--so-space-md) * 2)'])
+    for (const bad of [
+      'calc(red)',
+      'calc(1px + auto)',
+      'min()',
+      'clamp(1rem,, 2rem)',
+      'var(--so-space-md)',
+      'auto',
+      '24',
+      '1px 2px',
+      'calc(1px; x)',
+      'clamp(40rem, 80vw)',
+      'calc(1rem, 2rem)',
+      'min(, 2rem)',
+      'min(2rem,)',
+      'calc(1px+)',
+      'calc(1px+2px)',
+      'calc(1px -2px)',
+      '12.px',
+      'calc(1px +(-2px))',
+      'calc(1px + 2)',
+      'calc(2 + 3)',
+      'calc(2px * 3px)',
+      'calc(2 / 1px)',
+      'clamp(0, 2vw, 1rem)',
+      'calc(1px\u00a0+\u00a02px)',
+      'calc(VAR(--so-space-md) * 2)'
+    ])
       expect(() => set(fresh(), 'space.md', bad), bad).toThrow(/length/);
-    for (const good of ['+12px', '0.0', '10vmin', '100lvh', '2lh', 'calc(100dvw - 2rem)', 'calc((1rem + 2px) * 1.5)', 'calc(1px + -2px)', '100dvi', 'calc(2 * 1rem)', 'calc(10px / 2)', 'max(1rem, 2vw, 10px)'])
+    for (const good of [
+      '+12px',
+      '0.0',
+      '10vmin',
+      '100lvh',
+      '2lh',
+      'calc(100dvw - 2rem)',
+      'calc((1rem + 2px) * 1.5)',
+      'calc(1px + -2px)',
+      '100dvi',
+      'calc(2 * 1rem)',
+      'calc(10px / 2)',
+      'max(1rem, 2vw, 10px)'
+    ])
       expect(set(fresh(), 'space.md', good).tokens.overrides['space.md'], good).toBe(good);
     // Variables are not part of a length: a style that should follow another links to it.
     for (const bad of ['calc(var(--so-space-md) * 2)', 'calc(var(--so-space-missing) * 2)', 'calc(1 + 2 * 3px)', 'max(1px, 2)'])
@@ -2243,7 +3081,9 @@ describe('site style lengths and older text links (#201)', () => {
 
   it('refuses creating a text style that follows another, even beside metrics', () => {
     const metrics = { family: { token: 'font.body' }, size: '1rem', lineHeight: '1.5', weight: 400, tracking: '0' };
-    expect(() => applyOperations(fresh(), [{ type: 'token.create', group: 'text', label: 'Alias', value: { ...metrics, token: 'text.h2' } }])).toThrow(/cannot follow/);
+    expect(() =>
+      applyOperations(fresh(), [{ type: 'token.create', group: 'text', label: 'Alias', value: { ...metrics, token: 'text.h2' } }])
+    ).toThrow(/cannot follow/);
   });
 
   it('writes every metric for a text style an older version left with a stray link, and mends it on the next edit', () => {
@@ -2261,11 +3101,20 @@ describe('site style lengths and older text links (#201)', () => {
 
   it('keeps the metrics of a text style with a stray link when the style it named is replaced', () => {
     let s = fresh();
-    const c = applyOperations(s, [{ type: 'token.create', group: 'text', label: 'Callout', value: { family: { token: 'font.body' }, size: '1rem', lineHeight: '1.5', weight: 400, tracking: '0' } }]);
+    const c = applyOperations(s, [
+      {
+        type: 'token.create',
+        group: 'text',
+        label: 'Callout',
+        value: { family: { token: 'font.body' }, size: '1rem', lineHeight: '1.5', weight: 400, tracking: '0' }
+      }
+    ]);
     s = c.state;
     const h1 = effectiveTokens(s).find((t) => t.id === 'text.h1')!.value as Record<string, unknown>;
     s.tokens.overrides['text.h1'] = { ...h1, size: '3.3rem', token: c.results[0].tokenId } as never;
-    const after = applyOperations(s, [{ type: 'token.remove', tokenId: c.results[0].tokenId as string, replacementTokenId: 'text.h2' }]).state;
+    const after = applyOperations(s, [
+      { type: 'token.remove', tokenId: c.results[0].tokenId as string, replacementTokenId: 'text.h2' }
+    ]).state;
     expect(after.tokens.custom.some((t) => t.id === c.results[0].tokenId)).toBe(false);
     expect((after.tokens.overrides['text.h1'] as unknown as { size: string }).size).toBe('3.3rem');
     expect(css(after)).toContain('--so-text-h1-size: 3.3rem;');
@@ -2275,7 +3124,14 @@ describe('site style lengths and older text links (#201)', () => {
     let s = fresh();
     const h1 = effectiveTokens(s).find((t) => t.id === 'text.h1')!.value as Record<string, unknown>;
     s.tokens.overrides['text.h1'] = { token: 'text.missing' } as never;
-    for (const [k, v] of [['size', h1.size], ['line-height', h1.lineHeight], ['weight', h1.weight], ['tracking', h1.tracking], ['family', 'var(--so-font-display)'], ['transform', 'none']])
+    for (const [k, v] of [
+      ['size', h1.size],
+      ['line-height', h1.lineHeight],
+      ['weight', h1.weight],
+      ['tracking', h1.tracking],
+      ['family', 'var(--so-font-display)'],
+      ['transform', 'none']
+    ])
       expect(css(s)).toContain(`--so-text-h1-${k}: ${v};`);
     // Through a style of another kind, the link leads to no text style either.
     const through = fresh();
@@ -2297,7 +3153,8 @@ describe('site style lengths and older text links (#201)', () => {
     let s = fresh();
     s.tokens.overrides['text.h1'] = { token: 'text.h2' } as never;
     const out = css(s);
-    for (const k of ['family', 'size', 'line-height', 'weight', 'tracking', 'transform']) expect(out).toContain(`--so-text-h1-${k}: var(--so-text-h2-${k});`);
+    for (const k of ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'])
+      expect(out).toContain(`--so-text-h1-${k}: var(--so-text-h2-${k});`);
     expect(out).not.toContain('[object Object]');
     const h2 = effectiveTokens(s).find((t) => t.id === 'text.h2')!.value as Record<string, unknown>;
     s = set(s, 'text.h1', { size: '3rem' });
@@ -2379,7 +3236,10 @@ describe('a component keeps its one root (#205)', () => {
       [{ type: 'node.move', owner: own, nodeId: 'root', parentId: null, index: 0 }, /component itself, so it cannot be moved/],
       [{ type: 'node.move', owner: own, nodeId: 'inner', parentId: null, index: 0 }, /Move it inside the component, not beside its root/],
       [{ type: 'node.move', owner: own, nodeId: 'heading', parentId: null, index: 1 }, /not beside its root/],
-      [{ type: 'node.insert', owner: own, parentId: null, index: 0, primitive: 'heading' }, /Insert inside the component, not beside its root/],
+      [
+        { type: 'node.insert', owner: own, parentId: null, index: 0, primitive: 'heading' },
+        /Insert inside the component, not beside its root/
+      ],
       [{ type: 'node.insert', owner: own, primitive: 'container' }, /Insert inside the component/],
       [{ type: 'node.insert', owner: own, parentId: null, componentId: 'cta.banner' }, /Insert inside the component/]
     ];
@@ -2412,7 +3272,11 @@ describe('a component keeps its one root (#205)', () => {
     const tree = s.components[id].tree!;
     tree.nodes.extra = { id: 'extra', kind: 'text', tag: 'p', text: 'Loose' };
     tree.rootIds.push('extra');
-    expect(validateState(s).filter((d) => d.code === 'COMPONENT_ROOT').map((d) => d.nodeId)).toEqual(['extra']);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'COMPONENT_ROOT')
+        .map((d) => d.nodeId)
+    ).toEqual(['extra']);
     expect(() => applyOperations(s, [{ type: 'node.duplicate', owner: own, nodeId: 'extra' }])).toThrow(/cannot be duplicated/);
     const moved = applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'extra', parentId: 'inner', index: 0 }]).state;
     expect(moved.components[id].tree!.rootIds).toEqual(['root']);
@@ -2447,15 +3311,21 @@ describe('a component keeps its one root (#205)', () => {
     expect(introducedDiagnostics(validateState(s), validateState(r.state)).filter(blocksSaving)).toEqual([]);
     expect(introducedDiagnostics(validateState(r.state), validateState(step)).filter(blocksSaving)).toEqual([]);
     // Nothing else joins the top level meanwhile.
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner: own, parentId: null, index: 0, primitive: 'paragraph' }])).toThrow(/no single top-level element yet/);
-    expect(() => applyOperations(r.state, [{ type: 'node.move', owner: own, nodeId: 'heading', parentId: null, index: 0 }])).toThrow(/no single top-level element yet/);
+    expect(() => applyOperations(s, [{ type: 'node.insert', owner: own, parentId: null, index: 0, primitive: 'paragraph' }])).toThrow(
+      /no single top-level element yet/
+    );
+    expect(() => applyOperations(r.state, [{ type: 'node.move', owner: own, nodeId: 'heading', parentId: null, index: 0 }])).toThrow(
+      /no single top-level element yet/
+    );
     // Removing the first old root leaves the next one as the root, part and all.
     const kept = applyOperations(s, [{ type: 'node.remove', owner: own, nodeId: 'p1' }]).state;
     expect(kept.components[id].tree!.rootIds).toEqual(['p2']);
     expect(kept.components[id].parts.root.nodeId).toBe('p2');
     expect(introducedDiagnostics(validateState(s), validateState(kept)).filter(blocksSaving)).toEqual([]);
     // Once settled, the top level is closed again.
-    expect(() => applyOperations(fixed, [{ type: 'node.insert', owner: own, parentId: null, primitive: 'container' }])).toThrow(/Insert inside the component/);
+    expect(() => applyOperations(fixed, [{ type: 'node.insert', owner: own, parentId: null, primitive: 'container' }])).toThrow(
+      /Insert inside the component/
+    );
     const empty = structuredClone(s);
     empty.components[id].tree!.rootIds = [];
     const first = applyOperations(empty, [{ type: 'node.insert', owner: own, primitive: 'container' }]).state;
@@ -2481,11 +3351,15 @@ describe('a component keeps its one root (#205)', () => {
     (repeatFirst.components[id].tree!.nodes.grid as { children: string[] }).children = [];
     const intoRepeat = applyOperations(repeatFirst, [{ type: 'node.move', owner: own, nodeId: 'root', parentId: 'cards', index: 0 }]);
     expect(intoRepeat.state.components[id].tree!.rootIds).toEqual(['cards']);
-    expect(introducedDiagnostics(validateState(s).filter(blocksSaving), validateState(intoRepeat.state).filter(blocksSaving)).map((d) => d.code)).toContain('COMPONENT_ROOT');
+    expect(
+      introducedDiagnostics(validateState(s).filter(blocksSaving), validateState(intoRepeat.state).filter(blocksSaving)).map((d) => d.code)
+    ).toContain('COMPONENT_ROOT');
     // A repeat at the top is put right with a container that holds it, one step at a time.
     const lone = structuredClone(repeatFirst);
     lone.components[id].tree!.rootIds = ['cards'];
-    const held = applyOperations(lone, [{ type: 'node.insert', owner: own, parentId: null, primitive: 'container', newNodeId: 'n_hold' }]).state;
+    const held = applyOperations(lone, [
+      { type: 'node.insert', owner: own, parentId: null, primitive: 'container', newNodeId: 'n_hold' }
+    ]).state;
     expect(introducedDiagnostics(validateState(lone).filter(blocksSaving), validateState(held).filter(blocksSaving))).toEqual([]);
     const done = applyOperations(held, [{ type: 'node.move', owner: own, nodeId: 'cards', parentId: 'n_hold', index: 0 }]).state;
     expect(done.components[id].tree!.rootIds).toEqual(['n_hold']);
@@ -2498,7 +3372,14 @@ describe('moving definition content across repeats (#205)', () => {
   const setup = (fields: Record<string, unknown> = { title: { type: 'string', label: 'Title' } }) => {
     const f = fork(fresh(), 'features.grid');
     const own = { kind: 'component' as const, id: f.id };
-    let s = applyOperations(f.state, [{ type: 'component.setPropSchema', definitionId: f.id, prop: 'names', schema: { type: 'list', label: 'Names', itemLabel: 'Name', fields } as never }]).state;
+    let s = applyOperations(f.state, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: f.id,
+        prop: 'names',
+        schema: { type: 'list', label: 'Names', itemLabel: 'Name', fields } as never
+      }
+    ]).state;
     const r = applyOperations(s, [{ type: 'node.insert', owner: own, parentId: 'intro', primitive: 'repeat', bind: 'names' }]);
     s = r.state;
     return { s, own, id: f.id, names: r.results[0].nodeId as string };
@@ -2511,29 +3392,41 @@ describe('moving definition content across repeats (#205)', () => {
     // A second repeat over the cards' own list: the fields are the same, so nothing to check.
     const again = applyOperations(s, [{ type: 'node.insert', owner: own, parentId: 'intro', primitive: 'repeat', bind: 'items' }]);
     const twin = again.results[0].nodeId as string;
-    const moved = applyOperations(again.state, [{ type: 'node.move', owner: own, nodeId: 'card-icon-wrap', parentId: twin, index: 0 }]).state;
+    const moved = applyOperations(again.state, [
+      { type: 'node.move', owner: own, nodeId: 'card-icon-wrap', parentId: twin, index: 0 }
+    ]).state;
     expect(moved.components[id].tree!.nodes[twin]).toMatchObject({ children: ['card-icon-wrap'] });
   });
 
   it('refuses a move that leaves an item field without its list, or with a list that lacks it', () => {
     const { s, own, names } = setup();
-    expect(() => applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'card-title', parentId: 'intro', index: 0 }])).toThrow(/"title", so it has to stay inside a repeat over its list/);
+    expect(() => applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'card-title', parentId: 'intro', index: 0 }])).toThrow(
+      /"title", so it has to stay inside a repeat over its list/
+    );
     // The card's link shows its label and is shown only when there is one: "names" items have no linkLabel.
-    expect(() => applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'card-link', parentId: names, index: 0 }])).toThrow(/"linkLabel", which "names" items do not have\./);
+    expect(() => applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'card-link', parentId: names, index: 0 }])).toThrow(
+      /"linkLabel", which "names" items do not have\./
+    );
     // A whole card moves with every field it shows.
-    expect(() => applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'card', parentId: names, index: 0 }])).toThrow(/which "names" items do not have/);
+    expect(() => applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'card', parentId: names, index: 0 }])).toThrow(
+      /which "names" items do not have/
+    );
   });
 
   it('refuses an item field of a type that cannot show there', () => {
     const { s, own, names } = setup({ title: { type: 'link', label: 'Title' } });
-    expect(() => applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'card-title', parentId: names, index: 0 }])).toThrow(/"title", which "names" items do not have in a fitting type/);
+    expect(() => applyOperations(s, [{ type: 'node.move', owner: own, nodeId: 'card-title', parentId: names, index: 0 }])).toThrow(
+      /"title", which "names" items do not have in a fitting type/
+    );
   });
 
   it('refuses a repeat moved inside a repeat over its own list', () => {
     const { s, own } = setup();
     const again = applyOperations(s, [{ type: 'node.insert', owner: own, parentId: 'intro', primitive: 'repeat', bind: 'items' }]);
     const twin = again.results[0].nodeId as string;
-    expect(() => applyOperations(again.state, [{ type: 'node.move', owner: own, nodeId: twin, parentId: 'card', index: 0 }])).toThrow(/cannot repeat the list it is already inside/);
+    expect(() => applyOperations(again.state, [{ type: 'node.move', owner: own, nodeId: twin, parentId: 'card', index: 0 }])).toThrow(
+      /cannot repeat the list it is already inside/
+    );
   });
 });
 
@@ -2541,19 +3434,34 @@ describe('load validation (#205)', () => {
   const codes = (s: ProjectState, code: string) => validateState(s).filter((d) => d.code === code);
 
   it('compares problems by place and count, and an external change’s others by element too', () => {
-    const d = (over: Partial<Diagnostic>): Diagnostic => ({ severity: 'error', code: 'X', message: 'M', owner: { kind: 'page', id: 'p' }, ...over });
+    const d = (over: Partial<Diagnostic>): Diagnostic => ({
+      severity: 'error',
+      code: 'X',
+      message: 'M',
+      owner: { kind: 'page', id: 'p' },
+      ...over
+    });
     // One more at the same place is new; the same place with other words is not.
     expect(introducedDiagnostics([d({ site: 's' })], [d({ site: 's', message: 'Other words' }), d({ site: 's' })])).toHaveLength(1);
     expect(introducedDiagnostics([d({ site: 's' })], [d({ site: 's', message: 'Other words' })])).toEqual([]);
     // Without a place, an edit is told by its message; an external change by element too.
     expect(introducedDiagnostics([d({ nodeId: 'a' })], [d({ nodeId: 'a' }), d({ nodeId: 'b' })])).toEqual([]);
-    expect(introducedDiagnostics([d({ nodeId: 'a' })], [d({ nodeId: 'a' }), d({ nodeId: 'b' })], { byNode: true })).toEqual([d({ nodeId: 'b' })]);
+    expect(introducedDiagnostics([d({ nodeId: 'a' })], [d({ nodeId: 'a' }), d({ nodeId: 'b' })], { byNode: true })).toEqual([
+      d({ nodeId: 'b' })
+    ]);
   });
 
   it('counts a problem by where it is: a rename or a second one at another place tells them apart', () => {
     const s = fresh();
     const page = home(s);
-    page.nodes.n_t = { id: 'n_t', kind: 'text', tag: 'p', text: 'x', styles: { base: { radius: { token: 'color.brand' } } }, when: { $prop: 'show' } };
+    page.nodes.n_t = {
+      id: 'n_t',
+      kind: 'text',
+      tag: 'p',
+      text: 'x',
+      styles: { base: { radius: { token: 'color.brand' } } },
+      when: { $prop: 'show' }
+    };
     page.rootIds.push('n_t');
     const before = validateState(s).filter(blocksSaving);
     // Renaming the page changes every message that names it, and brings in nothing.
@@ -2590,14 +3498,27 @@ describe('load validation (#205)', () => {
     const header = s.site.shell.header;
     const inst = header.nodes[header.rootIds[0]] as InstanceNode;
     inst.props.links = { $prop: 'menu' };
-    expect(codes(s, 'BINDING_SCOPE').map((d) => d.nodeId).sort()).toEqual(['n_rep', 'n_when', inst.id].sort());
+    expect(
+      codes(s, 'BINDING_SCOPE')
+        .map((d) => d.nodeId)
+        .sort()
+    ).toEqual(['n_rep', 'n_when', inst.id].sort());
     expect(codes(s, 'BINDING_SCOPE').every((d) => d.severity === 'error')).toBe(true);
   });
 
   it('reports a site style of the wrong kind for its property', () => {
     const s = fresh();
     const page = home(s);
-    page.nodes.n_t = { id: 'n_t', kind: 'text', tag: 'p', text: 'x', styles: { base: { textStyle: { token: 'color.brand' }, paddingBlock: { token: 'space.lg' } }, phone: { radius: { token: 'color.brand' } } } };
+    page.nodes.n_t = {
+      id: 'n_t',
+      kind: 'text',
+      tag: 'p',
+      text: 'x',
+      styles: {
+        base: { textStyle: { token: 'color.brand' }, paddingBlock: { token: 'space.lg' } },
+        phone: { radius: { token: 'color.brand' } }
+      }
+    };
     page.nodes.n_o = { id: 'n_o', kind: 'text', tag: 'p', text: 'y', styles: { base: { opacity: { token: 'space.md' } } } };
     page.rootIds.push('n_t', 'n_o');
     const found = codes(s, 'TOKEN_GROUP');
@@ -2611,7 +3532,11 @@ describe('load validation (#205)', () => {
     const s = fresh();
     const grid = firstInstance(s, 'features.grid');
     const items = (s.components[grid.definitionId].properties.items as { default: Array<Record<string, unknown>> }).default;
-    grid.props.items = [{ ...items[0], id: 'x' }, { ...items[1], id: 'x' }, { ...items[2], id: 'x-2' }];
+    grid.props.items = [
+      { ...items[0], id: 'x' },
+      { ...items[1], id: 'x' },
+      { ...items[2], id: 'x-2' }
+    ];
     expect(codes(s, 'LIST_ITEM_DUPLICATE').map((d) => [d.nodeId, d.message.match(/"([^"]+)"/)?.[1]])).toEqual([[grid.id, 'x']]);
     const f = fork(fresh(), 'features.grid');
     const schema = f.state.components[f.id].properties.items as { default: Array<{ id: string }> };
@@ -2637,7 +3562,16 @@ describe('load validation (#205)', () => {
 
   it('reports a font or a document shown as a picture, the site icon and sharing images included', () => {
     const s = fresh();
-    const record = (id: string, kind: 'font' | 'document') => ({ id, name: `${id}.file`, file: `static/${id}`, mime: 'application/octet-stream', bytes: 10, hash: id, kind, createdAt: '2026-01-01T00:00:00.000Z' });
+    const record = (id: string, kind: 'font' | 'document') => ({
+      id,
+      name: `${id}.file`,
+      file: `static/${id}`,
+      mime: 'application/octet-stream',
+      bytes: 10,
+      hash: id,
+      kind,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    });
     s.assets.assets.a_font = record('a_font', 'font');
     s.assets.assets.a_doc = record('a_doc', 'document');
     const page = home(s);
@@ -2650,7 +3584,11 @@ describe('load validation (#205)', () => {
     const f = fork(s, 'hero.split');
     const pictureProp = Object.entries(f.state.components[f.id].properties).find(([, sch]) => sch.type === 'image')![0];
     (f.state.components[f.id].properties[pictureProp] as { default: unknown }).default = { assetId: 'a_doc', alt: '' };
-    expect(codes(f.state, 'ASSET_NOT_IMAGE').filter((d) => d.owner?.id === f.id).map((d) => d.message)).toEqual([expect.stringMatching(/the default of “.+” shows “a_doc\.file”, which is a document/)]);
+    expect(
+      codes(f.state, 'ASSET_NOT_IMAGE')
+        .filter((d) => d.owner?.id === f.id)
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/the default of “.+” shows “a_doc\.file”, which is a document/)]);
     const found = codes(s, 'ASSET_NOT_IMAGE');
     expect(found.map((d) => d.message)).toEqual([
       expect.stringMatching(/an image shows “a_font\.file”, which is a font, not a picture/),
@@ -2663,7 +3601,16 @@ describe('load validation (#205)', () => {
 
   it('leaves the stored items of a computed list alone: a collection’s entries fill it', () => {
     const s = fresh();
-    s.assets.assets.a_doc = { id: 'a_doc', name: 'guide.pdf', file: 'static/a_doc', mime: 'application/pdf', bytes: 10, hash: 'a_doc', kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' };
+    s.assets.assets.a_doc = {
+      id: 'a_doc',
+      name: 'guide.pdf',
+      file: 'static/a_doc',
+      mime: 'application/pdf',
+      bytes: 10,
+      hash: 'a_doc',
+      kind: 'document',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
     const grid = firstInstance(s, 'features.grid');
     const def = s.components[grid.definitionId];
     const items = def.properties.items as { type: 'list'; feed?: string; fields: Record<string, unknown> };

@@ -14,7 +14,10 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
   BrowserWindow: class {},
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  dialog: { showOpenDialog: async () => (picker.asked++, { canceled: true, filePaths: [] }), showSaveDialog: async () => (picker.asked++, { canceled: true }) },
+  dialog: {
+    showOpenDialog: async () => (picker.asked++, { canceled: true, filePaths: [] }),
+    showSaveDialog: async () => (picker.asked++, { canceled: true })
+  },
   shell: {}
 }));
 vi.mock('../../src/main/settings', () => ({
@@ -27,7 +30,12 @@ vi.mock('../../src/main/settings', () => ({
 
 /** Every file under `dir`, as forward-slash paths relative to it. */
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+        .sort()
+    : [];
 
 // The tools are ready or not as the test says; setting them up runs until the test ends it, and the preview server is
 // starting until the test lets it go.
@@ -74,7 +82,9 @@ vi.mock('../../src/main/runtime/manager', () => ({
       const html = dirname(f).endsWith('.html') ? join(out, dirname(f)) : join(out, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
       const source = readFileSync(join(dir, 'src/routes', f), 'utf8');
-      const shown = [...source.matchAll(/^\s*import NotFound from '(\.[^']+\/NotFound\.svelte)';$/gm)].map((m) => readFileSync(join(dir, 'src/routes', dirname(f), m[1]), 'utf8'));
+      const shown = [...source.matchAll(/^\s*import NotFound from '(\.[^']+\/NotFound\.svelte)';$/gm)].map((m) =>
+        readFileSync(join(dir, 'src/routes', dirname(f), m[1]), 'utf8')
+      );
       writeFileSync(html, [source, ...shown].join('\n'));
     }
     return { ok: true, logs: [], exited: true };
@@ -140,7 +150,18 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   picker.asked = 0;
   picker.trusted = true;
-  Object.assign(env, { ready: true, dir: '', unmarked: [], installs: 0, install: null, builds: 0, takes: 0, take: null, starting: null, release: () => {} });
+  Object.assign(env, {
+    ready: true,
+    dir: '',
+    unmarked: [],
+    installs: 0,
+    install: null,
+    builds: 0,
+    takes: 0,
+    take: null,
+    starting: null,
+    release: () => {}
+  });
 });
 
 const until = async (what: () => boolean) => {

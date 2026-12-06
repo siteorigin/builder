@@ -7,7 +7,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Collection, CollectionDoc, EntryDoc, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { orderedEntries } from '@shared/collections';
-import { collectionQueryKey, normalizeCollectionQuery, queryEntries, selectOnDay, todayDates, todayPlan, type CollectionQuery, type DaySelection, type QueryPlace } from '@shared/collection-query';
+import {
+  collectionQueryKey,
+  normalizeCollectionQuery,
+  queryEntries,
+  selectOnDay,
+  todayDates,
+  todayPlan,
+  type CollectionQuery,
+  type DaySelection,
+  type QueryPlace
+} from '@shared/collection-query';
 import { queriedEntries, queriedEntryIds } from '@generator/collection-query';
 import { TODAY_JS } from '@generator/today';
 import { propLocals } from '@generator/index';
@@ -199,7 +209,11 @@ function project(): ProjectState {
 }
 
 const ids = (s: ProjectState, q: unknown, place?: QueryPlace) => queryEntries(s, q, place).map((e) => e.id);
-const team = (where: CollectionQuery['where'], sort?: CollectionQuery['sort']) => ({ collectionId: 'team', where, ...(sort ? { sort } : {}) });
+const team = (where: CollectionQuery['where'], sort?: CollectionQuery['sort']) => ({
+  collectionId: 'team',
+  where,
+  ...(sort ? { sort } : {})
+});
 const byId: CollectionQuery['sort'] = [{ field: 'id' }];
 
 describe('collection query filters', () => {
@@ -347,7 +361,12 @@ describe('collection query sorting and slicing', () => {
     ).toEqual(['en_first', 'en_samedate', 'en_third', 'en_second']);
     expect(ids(s, team(undefined, [{ field: 'field.years', direction: 'desc' }]))).toEqual(['en_ruiz', 'en_okafor', 'en_chen']);
     expect(ids(s, team(undefined, [{ field: 'field.years' }]))).toEqual(['en_okafor', 'en_chen', 'en_ruiz']);
-    expect(ids(s, { collectionId: 'posts', sort: [{ field: 'publishedAt' }] })).toEqual(['en_first', 'en_samedate', 'en_third', 'en_second']);
+    expect(ids(s, { collectionId: 'posts', sort: [{ field: 'publishedAt' }] })).toEqual([
+      'en_first',
+      'en_samedate',
+      'en_third',
+      'en_second'
+    ]);
     expect(
       ids(s, {
         collectionId: 'posts',
@@ -357,7 +376,11 @@ describe('collection query sorting and slicing', () => {
   });
 
   it('sorts by later keys within ties of earlier ones', () => {
-    expect(ids(s, team(undefined, [{ field: 'field.years' }, { field: 'title', direction: 'desc' }]))).toEqual(['en_chen', 'en_okafor', 'en_ruiz']);
+    expect(ids(s, team(undefined, [{ field: 'field.years' }, { field: 'title', direction: 'desc' }]))).toEqual([
+      'en_chen',
+      'en_okafor',
+      'en_ruiz'
+    ]);
     expect(ids(s, team(undefined, [{ field: 'field.years' }, { field: 'title' }]))).toEqual(['en_okafor', 'en_chen', 'en_ruiz']);
   });
 
@@ -367,7 +390,12 @@ describe('collection query sorting and slicing', () => {
   });
 
   it('sorts by the editorial order, either way', () => {
-    expect(ids(s, { collectionId: 'posts', sort: [{ field: 'entryOrder' }] })).toEqual(['en_third', 'en_first', 'en_second', 'en_samedate']);
+    expect(ids(s, { collectionId: 'posts', sort: [{ field: 'entryOrder' }] })).toEqual([
+      'en_third',
+      'en_first',
+      'en_second',
+      'en_samedate'
+    ]);
     expect(
       ids(s, {
         collectionId: 'posts',
@@ -607,8 +635,14 @@ describe('collection query edges', () => {
 
   it('matches every value of in, not only the first', () => {
     const s = project();
-    expect(ids(s, team([{ field: 'field.level', op: 'in', value: ['junior', 'senior'] }], byId))).toEqual(['en_chen', 'en_okafor', 'en_ruiz']);
-    expect(ids(s, { collectionId: 'projects', where: [{ field: 'field.crew', op: 'in', value: ['en_nobody', 'en_okafor'] }] })).toEqual(['en_mill']);
+    expect(ids(s, team([{ field: 'field.level', op: 'in', value: ['junior', 'senior'] }], byId))).toEqual([
+      'en_chen',
+      'en_okafor',
+      'en_ruiz'
+    ]);
+    expect(ids(s, { collectionId: 'projects', where: [{ field: 'field.crew', op: 'in', value: ['en_nobody', 'en_okafor'] }] })).toEqual([
+      'en_mill'
+    ]);
   });
 
   it('names a term by a label that is not its ID, and passes over terms in does not know', () => {
@@ -631,7 +665,15 @@ describe('collection query edges', () => {
 
   it('filters before it slices', () => {
     const s = project();
-    expect(ids(s, { collectionId: 'posts', where: [{ field: 'categories', op: 'eq', value: 'news' }], sort: [{ field: 'publishedAt' }], offset: 1, limit: 1 })).toEqual(['en_third']);
+    expect(
+      ids(s, {
+        collectionId: 'posts',
+        where: [{ field: 'categories', op: 'eq', value: 'news' }],
+        sort: [{ field: 'publishedAt' }],
+        offset: 1,
+        limit: 1
+      })
+    ).toEqual(['en_third']);
   });
 
   it('orders newest first without an editorial order, and sorts by it only when asked', () => {
@@ -640,8 +682,18 @@ describe('collection query edges', () => {
     expect(ids(s, { collectionId: 'posts' })).toEqual(['en_second', 'en_samedate', 'en_third', 'en_first']);
     const t = project();
     t.collections.posts.settings.entryOrder = ['en_second', 'en_first', 'en_third', 'en_samedate'];
-    expect(ids(t, { collectionId: 'posts', sort: [{ field: 'title' }, { field: 'entryOrder' }] })).toEqual(['en_second', 'en_third', 'en_samedate', 'en_first']);
-    expect(ids(t, { collectionId: 'posts', sort: [{ field: 'title' }, { field: 'entryOrder', direction: 'desc' }] })).toEqual(['en_second', 'en_samedate', 'en_third', 'en_first']);
+    expect(ids(t, { collectionId: 'posts', sort: [{ field: 'title' }, { field: 'entryOrder' }] })).toEqual([
+      'en_second',
+      'en_third',
+      'en_samedate',
+      'en_first'
+    ]);
+    expect(ids(t, { collectionId: 'posts', sort: [{ field: 'title' }, { field: 'entryOrder', direction: 'desc' }] })).toEqual([
+      'en_second',
+      'en_samedate',
+      'en_third',
+      'en_first'
+    ]);
   });
 
   it('breaks a numeric tie by title, then ID, whatever the editorial order says', () => {
@@ -697,7 +749,9 @@ describe('collection query edges', () => {
 
   it('reads $current as the collection of whichever entry page it is on', () => {
     const s = project();
-    expect(ids(s, { collectionId: '$current', excludeCurrent: true, sort: byId }, { entry: { collectionId: 'projects', entryId: 'en_dock' } })).toEqual(['en_barn', 'en_mill']);
+    expect(
+      ids(s, { collectionId: '$current', excludeCurrent: true, sort: byId }, { entry: { collectionId: 'projects', entryId: 'en_dock' } })
+    ).toEqual(['en_barn', 'en_mill']);
   });
 
   it('never throws on values that throw or answer differently each time they are read', () => {
@@ -737,7 +791,9 @@ describe('collection query edges', () => {
     expect(queryEntries(s, { collectionId: 'posts', where: [{ field: 'body', op: 'contains', value: 'x' }] })).toEqual([]);
     expect(normalizeCollectionQuery({ collectionId: 'team', where: [{ field: 'field.years', op: 'gt', value: Number.NaN }] })).toBeNull();
     // A boxed collection ID is no ID.
-    expect(ids(s, { collectionId: '$current' }, { entry: { collectionId: new String('posts') as unknown as string, entryId: 'en_first' } })).toEqual([]);
+    expect(
+      ids(s, { collectionId: '$current' }, { entry: { collectionId: new String('posts') as unknown as string, entryId: 'en_first' } })
+    ).toEqual([]);
   });
 });
 
@@ -846,13 +902,22 @@ describe('collection queries comparing a date with today (#2266)', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-  const posts = (where: CollectionQuery['where'], extra: Partial<CollectionQuery> = {}): CollectionQuery => ({ collectionId: 'posts', where, sort: [{ field: 'publishedAt' }], ...extra });
+  const posts = (where: CollectionQuery['where'], extra: Partial<CollectionQuery> = {}): CollectionQuery => ({
+    collectionId: 'posts',
+    where,
+    sort: [{ field: 'publishedAt' }],
+    ...extra
+  });
 
   it('compares a built-in or custom date with the date given, every test as with a fixed date', () => {
     const s = project();
     const on = (q: unknown, today: string) => queryEntries(s, q, {}, { today }).map((e) => e.id);
     // Upcoming and past, split on the day: the day itself is upcoming.
-    expect(on(posts([{ field: 'publishedAt', op: 'gte', value: 'today' }]), '2026-02-20')).toEqual(['en_samedate', 'en_third', 'en_second']);
+    expect(on(posts([{ field: 'publishedAt', op: 'gte', value: 'today' }]), '2026-02-20')).toEqual([
+      'en_samedate',
+      'en_third',
+      'en_second'
+    ]);
     expect(on(posts([{ field: 'publishedAt', op: 'lt', value: 'today' }]), '2026-02-20')).toEqual(['en_first']);
     expect(on(posts([{ field: 'publishedAt', op: 'gt', value: 'today' }]), '2026-02-20')).toEqual(['en_second']);
     expect(on(posts([{ field: 'publishedAt', op: 'lte', value: 'today' }]), '2026-02-20')).toEqual(['en_first', 'en_samedate', 'en_third']);
@@ -870,7 +935,11 @@ describe('collection queries comparing a date with today (#2266)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 1, 20, 12));
     const s = project();
-    expect(queryEntries(s, posts([{ field: 'publishedAt', op: 'gte', value: 'today' }])).map((e) => e.id)).toEqual(['en_samedate', 'en_third', 'en_second']);
+    expect(queryEntries(s, posts([{ field: 'publishedAt', op: 'gte', value: 'today' }])).map((e) => e.id)).toEqual([
+      'en_samedate',
+      'en_third',
+      'en_second'
+    ]);
     vi.setSystemTime(new Date(2026, 1, 21, 12));
     expect(queryEntries(s, posts([{ field: 'publishedAt', op: 'gte', value: 'today' }])).map((e) => e.id)).toEqual(['en_second']);
   });
@@ -909,7 +978,9 @@ describe('collection queries comparing a date with today (#2266)', () => {
     s.collections.posts.entries.en_second.updatedAt = '2026-01-15';
     s.collections.posts.entries.en_third.updatedAt = '2026-12-01';
     const days = ['2025-12-31', '2026-01-10', '2026-02-19', '2026-02-20', '2026-03-02', '2027-01-01'];
-    const pick = new Function(`${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`)() as typeof selectOnDay;
+    const pick = new Function(
+      `${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`
+    )() as typeof selectOnDay;
     for (const q of queries) {
       const plan = todayPlan(s, q)!;
       expect(plan.candidates.where?.some((c) => c.value === 'today')).toBeFalsy();
@@ -933,16 +1004,27 @@ describe('collection queries comparing a date with today (#2266)', () => {
     expect(selectOnDay(dates, { ops: ['gte'], top: 1, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2]);
     expect(selectOnDay(dates, { ops: ['gte'], top: 2, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2, 3, 4]);
     // The website's copy caps the same way.
-    const pick = new Function(`${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`)() as typeof selectOnDay;
+    const pick = new Function(
+      `${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`
+    )() as typeof selectOnDay;
     expect(pick(dates, { ops: ['gte'], max: 2 }, '2026-02-01')).toEqual([1, 2]);
     expect(pick(dates, { ops: ['gte'], top: 1, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2]);
     expect(pick(dates, { ops: ['gte'], offset: 1, limit: 2, max: 1 }, '2026-01-01')).toEqual([1]);
   });
 
   it('never gives a component’s property the name of what a list picked by day reads', () => {
-    const def = { kind: 'managed', properties: Object.fromEntries(['soToday', 'soOnDay', 'soPickOnDay', 'soBuiltOn', 'so_all_0', 'so_pick_0', 'so_i'].map((n) => [n, { type: 'string', label: n, default: '' }])) } as unknown as ComponentDefinition;
+    const def = {
+      kind: 'managed',
+      properties: Object.fromEntries(
+        ['soToday', 'soOnDay', 'soPickOnDay', 'soBuiltOn', 'so_all_0', 'so_pick_0', 'so_i'].map((n) => [
+          n,
+          { type: 'string', label: n, default: '' }
+        ])
+      )
+    } as unknown as ComponentDefinition;
     const locals = [...propLocals(def).values()];
-    for (const name of ['soToday', 'soOnDay', 'soPickOnDay', 'soBuiltOn', 'so_all_0', 'so_pick_0', 'so_i']) expect(locals).not.toContain(name);
+    for (const name of ['soToday', 'soOnDay', 'soPickOnDay', 'soBuiltOn', 'so_all_0', 'so_pick_0', 'so_i'])
+      expect(locals).not.toContain(name);
   });
 
   it('tells the assistant a date can be compared with today', () => {

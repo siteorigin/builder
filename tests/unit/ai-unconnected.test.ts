@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '@shared/api';
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { aiUnconnected } = (await load('../../src/renderer/src/lib/ai-features')) as { aiUnconnected: (p: ProviderStatus[], chosen?: string) => boolean };
+const { aiUnconnected } = (await load('../../src/renderer/src/lib/ai-features')) as {
+  aiUnconnected: (p: ProviderStatus[], chosen?: string) => boolean;
+};
 
-const p = (id: string, configured: boolean, ok?: boolean) => ({ id, configured, ...(ok === undefined ? {} : { check: { ok } }) }) as unknown as ProviderStatus;
+const p = (id: string, configured: boolean, ok?: boolean) =>
+  ({ id, configured, ...(ok === undefined ? {} : { check: { ok } }) }) as unknown as ProviderStatus;
 
 describe('aiUnconnected', () => {
   it('says nothing before the providers are read', () => {

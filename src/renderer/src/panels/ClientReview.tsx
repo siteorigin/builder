@@ -1,7 +1,25 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info, Trash2, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { DEFAULT_REVIEW_WIDTHS, MAX_REVIEW_NOTE, MAX_REVIEW_ROUND, MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, TABLET_REVIEW_WIDTH, missingPictureWords, reviewChoices, reviewMissingPictures, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewChoice, type ReviewDrafts, type ReviewEditionManifest, type ReviewMissingPicture, type ReviewWidth } from '@shared/review-edition';
+import {
+  DEFAULT_REVIEW_WIDTHS,
+  MAX_REVIEW_NOTE,
+  MAX_REVIEW_ROUND,
+  MAX_REVIEW_WIDTH,
+  MIN_REVIEW_WIDTH,
+  TABLET_REVIEW_WIDTH,
+  missingPictureWords,
+  reviewChoices,
+  reviewMissingPictures,
+  reviewState,
+  reviewWidths,
+  type ReviewCaptureStep,
+  type ReviewChoice,
+  type ReviewDrafts,
+  type ReviewEditionManifest,
+  type ReviewMissingPicture,
+  type ReviewWidth
+} from '@shared/review-edition';
 import { publishedState } from '@engine/published-state';
 import { draftTarget, publicationPlan, type DraftLink } from '@generator/checks';
 import { api, confirmDialog, getState, withdrawConfirm } from '../store';
@@ -25,7 +43,8 @@ const choiceKey = (p: ReviewChoice): string => (p.pageId ? `draft:${p.pageId}` :
 const choicesOf = (state: ProjectState): ReviewChoice[] => reviewChoices(state, publishedState(state));
 
 /** The first link of the review of `state` showing the drafts `drafts` to a draft it leaves out, which stops its build as it stops the website's; or null. */
-const linkToDraft = (state: ProjectState, drafts: ReviewDrafts): DraftLink | null => publicationPlan(reviewState(state, publishedState(state), drafts).state).draftLinks[0] ?? null;
+const linkToDraft = (state: ProjectState, drafts: ReviewDrafts): DraftLink | null =>
+  publicationPlan(reviewState(state, publishedState(state), drafts).state).draftLinks[0] ?? null;
 
 /** The widths offered as ticks: the defaults, ticked to start with, and a tablet's. */
 const PRESET_WIDTHS: readonly ReviewWidth[] = [DEFAULT_REVIEW_WIDTHS[0], TABLET_REVIEW_WIDTH, DEFAULT_REVIEW_WIDTHS[1]];
@@ -48,13 +67,16 @@ function chosenWidths(ticked: readonly number[], custom: string): ReviewWidth[] 
 }
 
 /** An edition as a button on it names it. */
-const editionName = (m: ReviewEditionManifest): string => `${m.round ? `${m.round}, ` : ''}the edition of ${madeAt(m.createdAt)}, ${m.editionId}`;
+const editionName = (m: ReviewEditionManifest): string =>
+  `${m.round ? `${m.round}, ` : ''}the edition of ${madeAt(m.createdAt)}, ${m.editionId}`;
 
 /** When an edition was made: the time today, or the date and time on an earlier day. */
 function madeAt(iso: string): string {
   const d = new Date(iso);
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return d.toDateString() === new Date().toDateString() ? `Today, ${time}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
+  return d.toDateString() === new Date().toDateString()
+    ? `Today, ${time}`
+    : `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
 }
 
 /**
@@ -73,7 +95,8 @@ function editionSummary(m: ReviewEditionManifest): string {
   const drafts = m.routes.filter((p) => p.draft).length;
   const pages = `${m.routes.length} ${m.routes.length === 1 ? 'page' : 'pages'}${drafts ? ` (${drafts === m.routes.length ? (drafts === 1 ? 'a draft' : 'all drafts') : `${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`})` : ''}`;
   const taken = m.captures.filter((c) => c.status === 'captured').length;
-  const shots = m.captures.length === taken ? `${taken} ${taken === 1 ? 'picture' : 'pictures'}` : `${taken} of ${m.captures.length} pictures taken`;
+  const shots =
+    m.captures.length === taken ? `${taken} ${taken === 1 ? 'picture' : 'pictures'}` : `${taken} of ${m.captures.length} pictures taken`;
   return `${pages} · ${shots}`;
 }
 
@@ -81,7 +104,10 @@ function editionSummary(m: ReviewEditionManifest): string {
 function MissingPictures({ missing }: { missing: readonly ReviewMissingPicture[] }) {
   if (!missing.length) return null;
   return (
-    <ul className="client-review-missing" aria-label={missing.length === 1 ? 'The picture not taken' : `The ${missing.length} pictures not taken`}>
+    <ul
+      className="client-review-missing"
+      aria-label={missing.length === 1 ? 'The picture not taken' : `The ${missing.length} pictures not taken`}
+    >
       {missing.map((p, i) => (
         <li key={`${p.route} ${p.width} ${i}`}>
           <CircleAlert size={12} aria-hidden />
@@ -99,13 +125,33 @@ function MissingPictures({ missing }: { missing: readonly ReviewMissingPicture[]
  * it waits on what stops an export (`blocked`); saving an edition only reads the project and is always offered. An
  * edition can be deleted, once the author confirms it, unless the project is `readOnly`.
  */
-export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy, busy, onBusy, startOpen = false }: { state: ProjectState; workspaceKey: string | undefined; blocked: boolean; readOnly: boolean; otherBusy: boolean; busy: ReviewBusy | null; onBusy: (b: ReviewBusy | null) => void; startOpen?: boolean }) {
+export function ClientReview({
+  state,
+  workspaceKey,
+  blocked,
+  readOnly,
+  otherBusy,
+  busy,
+  onBusy,
+  startOpen = false
+}: {
+  state: ProjectState;
+  workspaceKey: string | undefined;
+  blocked: boolean;
+  readOnly: boolean;
+  otherBusy: boolean;
+  busy: ReviewBusy | null;
+  onBusy: (b: ReviewBusy | null) => void;
+  startOpen?: boolean;
+}) {
   const bodyId = useId();
   const listId = useId();
   const [open, setOpen] = useState(startOpen);
   const pages = useMemo(() => choicesOf(state), [state]);
   // Chosen by choiceKey: a draft only when the author ticks it, never by default.
-  const [chosen, setChosen] = useState<string[]>(() => [pages.find((p) => p.route === '/') ?? pages.find((p) => !p.draft)].flatMap((p) => (p ? [choiceKey(p)] : [])));
+  const [chosen, setChosen] = useState<string[]>(() =>
+    [pages.find((p) => p.route === '/') ?? pages.find((p) => !p.draft)].flatMap((p) => (p ? [choiceKey(p)] : []))
+  );
   const [widthsTicked, setWidthsTicked] = useState<number[]>(() => DEFAULT_REVIEW_WIDTHS.map((w) => w.width));
   const [customWidth, setCustomWidth] = useState('');
   const [round, setRound] = useState('');
@@ -142,7 +188,10 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
   // takes the address later.
   const picked = chosen.filter((k) => pages.some((p) => choiceKey(p) === k));
   const pickedPages = picked.flatMap((k) => pages.filter((p) => choiceKey(p) === k));
-  const pickedDrafts = { pages: pickedPages.flatMap((p) => (p.pageId ? [p.pageId] : [])), entries: pickedPages.flatMap((p) => (p.entryId ? [p.entryId] : [])) };
+  const pickedDrafts = {
+    pages: pickedPages.flatMap((p) => (p.pageId ? [p.pageId] : [])),
+    entries: pickedPages.flatMap((p) => (p.entryId ? [p.entryId] : []))
+  };
   const draftsKey = JSON.stringify(pickedDrafts);
   // The review is built as the website is, with the chosen drafts published: a link to a draft left out stops it.
   const draftLink = useMemo(() => linkToDraft(state, pickedDrafts), [state, draftsKey]);
@@ -153,7 +202,9 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
   // What the hint says of it: the draft linked to, and whether it can be chosen here (one at an address the website
   // answers with something else cannot).
   const linked = draftLink && (draftTarget(state, draftLink)?.title || 'a draft');
-  const linkedChoosable = !!draftLink && pages.some((p) => (draftLink.pageId ? p.pageId === draftLink.pageId : !!draftLink.entryId && p.entryId === draftLink.entryId));
+  const linkedChoosable =
+    !!draftLink &&
+    pages.some((p) => (draftLink.pageId ? p.pageId === draftLink.pageId : !!draftLink.entryId && p.entryId === draftLink.entryId));
   useEffect(() => {
     if (picked.length !== chosen.length) setChosen(picked);
   }, [pages]);
@@ -202,15 +253,31 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
           // the list no longer shows as it was chosen.
           const live = choicesOf(now.state);
           const lost = pickedPages.find((c) => !live.some((p) => choiceKey(p) === choiceKey(c) && p.route === c.route));
-          if (lost) return { ok: false as const, message: lost.draft || live.some((p) => p.route === lost.route) ? 'The pages to capture changed. Check them, then capture again.' : `The website no longer has a page at ${lost.route}. Check the pages to capture, then capture again.` };
-          return await api.project.captureReviewEdition({ routes, widths, ...words, id, ...(drafts.length ? { drafts } : {}), ...(draftEntries.length ? { draftEntries } : {}) });
+          if (lost)
+            return {
+              ok: false as const,
+              message:
+                lost.draft || live.some((p) => p.route === lost.route)
+                  ? 'The pages to capture changed. Check them, then capture again.'
+                  : `The website no longer has a page at ${lost.route}. Check the pages to capture, then capture again.`
+            };
+          return await api.project.captureReviewEdition({
+            routes,
+            widths,
+            ...words,
+            id,
+            ...(drafts.length ? { drafts } : {}),
+            ...(draftEntries.length ? { draftEntries } : {})
+          });
         }
       );
       if (key.current !== opening) return;
       setStoppable(false);
       // Stopped while the edits were being saved: that is what is said, with what could not be saved.
-      if (!started.ok && stopAsked.current) return say({ ok: false, stopped: true, message: `${STOPPED_EARLY} A change isn’t saved yet. ${started.problems.join(' ')}` });
-      if (!started.ok) return say({ ok: false, message: `The pages were not captured, because a change isn’t saved yet. ${started.problems.join(' ')}` });
+      if (!started.ok && stopAsked.current)
+        return say({ ok: false, stopped: true, message: `${STOPPED_EARLY} A change isn’t saved yet. ${started.problems.join(' ')}` });
+      if (!started.ok)
+        return say({ ok: false, message: `The pages were not captured, because a change isn’t saved yet. ${started.problems.join(' ')}` });
       const r = started.value;
       if (!r) return;
       // Stopped, nothing was kept: the editions listed are those there were before.
@@ -305,22 +372,44 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
     <section className="client-review" aria-labelledby={`${bodyId}-title`}>
       <h3 className="client-review-title" id={`${bodyId}-title`}>
         {/* Kept open while it works, so its progress and outcome stay where the author is reading. */}
-        <button type="button" className="btn btn-sm btn-ghost client-review-toggle" data-autofocus={startOpen || undefined} aria-expanded={open} aria-controls={bodyId} aria-disabled={(open && !!busy) || undefined} onClick={() => !(open && busy) && setOpen(!open)}>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost client-review-toggle"
+          data-autofocus={startOpen || undefined}
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-disabled={(open && !!busy) || undefined}
+          onClick={() => !(open && busy) && setOpen(!open)}
+        >
           <ChevronRight size={14} aria-hidden /> Client review pages
         </button>
       </h3>
       <div className="client-review-body" id={bodyId} hidden={!open}>
-        <p className="client-review-intro">Picture chosen pages at the widths you choose, then save them as one file a client can open without SiteOrigin Builder or the internet. Links, menus and forms need a live preview. A draft chosen here is shown in the review only, and stays out of the website until it is published.</p>
+        <p className="client-review-intro">
+          Picture chosen pages at the widths you choose, then save them as one file a client can open without SiteOrigin Builder or the
+          internet. Links, menus and forms need a live preview. A draft chosen here is shown in the review only, and stays out of the
+          website until it is published.
+        </p>
         {open && (
           <>
             <fieldset className="client-review-pages" disabled={anyBusy}>
               <legend>Pages to capture</legend>
               {pages.length > 0 && (
                 <div className="client-review-bulk">
-                  <button type="button" className="btn btn-sm btn-ghost" aria-disabled={!hasPublished || undefined} onClick={() => hasPublished && selectPublished()}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    aria-disabled={!hasPublished || undefined}
+                    onClick={() => hasPublished && selectPublished()}
+                  >
                     Select all published
                   </button>
-                  <button type="button" className="btn btn-sm btn-ghost" aria-disabled={!picked.length || undefined} onClick={() => setChosen([])}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    aria-disabled={!picked.length || undefined}
+                    onClick={() => setChosen([])}
+                  >
                     Clear
                   </button>
                   <span className="client-review-count">
@@ -335,7 +424,13 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                   {pages.map((p) => (
                     <li key={choiceKey(p)}>
                       <label>
-                        <input type="checkbox" checked={picked.includes(choiceKey(p))} onChange={(e) => setChosen(e.target.checked ? [...picked, choiceKey(p)] : picked.filter((k) => k !== choiceKey(p)))} />
+                        <input
+                          type="checkbox"
+                          checked={picked.includes(choiceKey(p))}
+                          onChange={(e) =>
+                            setChosen(e.target.checked ? [...picked, choiceKey(p)] : picked.filter((k) => k !== choiceKey(p)))
+                          }
+                        />
                         <span className="grow">{p.title || p.route}</span>
                         {p.draft && <span className="badge client-review-draft">Draft</span>}
                         <span className="client-review-route">{p.route}</span>
@@ -349,28 +444,62 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
               <legend>Widths</legend>
               {PRESET_WIDTHS.map((w) => (
                 <label key={w.width}>
-                  <input type="checkbox" checked={widthsTicked.includes(w.width)} onChange={(e) => setWidthsTicked(e.target.checked ? [...widthsTicked, w.width] : widthsTicked.filter((x) => x !== w.width))} />
+                  <input
+                    type="checkbox"
+                    checked={widthsTicked.includes(w.width)}
+                    onChange={(e) =>
+                      setWidthsTicked(e.target.checked ? [...widthsTicked, w.width] : widthsTicked.filter((x) => x !== w.width))
+                    }
+                  />
                   {w.label} · {w.width} px
                 </label>
               ))}
               <label>
                 Custom width
-                <input className="input sm client-review-custom" type="text" inputMode="numeric" value={customWidth} placeholder="px" aria-invalid={(!!customWidth.trim() && !!widthsError) || undefined} aria-describedby={widthsError ? hintId : undefined} onChange={(e) => setCustomWidth(e.target.value)} />
+                <input
+                  className="input sm client-review-custom"
+                  type="text"
+                  inputMode="numeric"
+                  value={customWidth}
+                  placeholder="px"
+                  aria-invalid={(!!customWidth.trim() && !!widthsError) || undefined}
+                  aria-describedby={widthsError ? hintId : undefined}
+                  onChange={(e) => setCustomWidth(e.target.value)}
+                />
               </label>
             </fieldset>
             <fieldset className="client-review-round" disabled={anyBusy}>
               <legend className="sr-only">Review round</legend>
               <label className="field">
                 <span className="field-label">Round name (optional)</span>
-                <input className="input sm" type="text" value={round} maxLength={MAX_REVIEW_ROUND} placeholder="Round 2: Updated pricing" onChange={(e) => setRound(e.target.value)} />
+                <input
+                  className="input sm"
+                  type="text"
+                  value={round}
+                  maxLength={MAX_REVIEW_ROUND}
+                  placeholder="Round 2: Updated pricing"
+                  onChange={(e) => setRound(e.target.value)}
+                />
               </label>
               <label className="field">
                 <span className="field-label">Note for the reviewer (optional)</span>
-                <textarea className="textarea" rows={3} value={note} maxLength={MAX_REVIEW_NOTE} placeholder="What to look at in this round" onChange={(e) => setNote(e.target.value)} />
+                <textarea
+                  className="textarea"
+                  rows={3}
+                  value={note}
+                  maxLength={MAX_REVIEW_NOTE}
+                  placeholder="What to look at in this round"
+                  onChange={(e) => setNote(e.target.value)}
+                />
               </label>
             </fieldset>
             <div className="client-review-actions">
-              <button type="button" className="btn btn-sm" aria-disabled={anyBusy || cannot || !picked.length || undefined} onClick={() => void capture()}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-disabled={anyBusy || cannot || !picked.length || undefined}
+                onClick={() => void capture()}
+              >
                 <Camera size={13} aria-hidden /> {picked.length > 1 ? `Capture ${picked.length} pages` : 'Capture page'}
               </button>
               {busy === 'capture' && stoppable && (
@@ -396,7 +525,11 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                 ) : widthsError ? (
                   widthsError
                 ) : draftLink ? (
-                  linkedChoosable ? `The website links to ${linked}, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.` : `The website links to ${linked}, a draft a review cannot show. Change the link or publish it to capture. Earlier editions can still be saved.`
+                  linkedChoosable ? (
+                    `The website links to ${linked}, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.`
+                  ) : (
+                    `The website links to ${linked}, a draft a review cannot show. Change the link or publish it to capture. Earlier editions can still be saved.`
+                  )
                 ) : !picked.length ? (
                   'Choose at least one page.'
                 ) : (
@@ -406,7 +539,12 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
             </div>
             {outcome && (
               // An edition kept with pictures missing is no plain success: it is said as news, with what is missing.
-              <div ref={outcomeRef} tabIndex={-1} className={`scope-note ${outcome.stopped || outcome.missing?.length ? 'instance' : outcome.ok ? 'shared' : 'danger'} client-review-outcome`} role={outcome.ok || outcome.stopped ? 'status' : 'alert'}>
+              <div
+                ref={outcomeRef}
+                tabIndex={-1}
+                className={`scope-note ${outcome.stopped || outcome.missing?.length ? 'instance' : outcome.ok ? 'shared' : 'danger'} client-review-outcome`}
+                role={outcome.ok || outcome.stopped ? 'status' : 'alert'}
+              >
                 {outcome.stopped ? <Info /> : outcome.missing?.length ? <TriangleAlert /> : outcome.ok ? <CircleCheck /> : <CircleAlert />}
                 <div className="export-note-body">
                   <strong>{outcome.message}</strong>
@@ -433,7 +571,9 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                   {editions.map((m) => (
                     <li key={m.editionId} className={outcome?.editionId === m.editionId ? 'is-latest' : undefined}>
                       <div className="grow">
-                        <strong>{m.round ? <span dir="auto">{m.round}</span> : <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>}</strong>
+                        <strong>
+                          {m.round ? <span dir="auto">{m.round}</span> : <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>}
+                        </strong>
                         {m.round && <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>}
                         <span>{editionSummary(m)}</span>
                         {m.note && (
@@ -444,11 +584,23 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                         <MissingPictures missing={reviewMissingPictures(m)} />
                         <code>{m.editionId}</code>
                       </div>
-                      <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} aria-label={`Save as one file: ${editionName(m)}`} onClick={(e) => void save(m.editionId, e.currentTarget)}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        aria-disabled={anyBusy || undefined}
+                        aria-label={`Save as one file: ${editionName(m)}`}
+                        onClick={(e) => void save(m.editionId, e.currentTarget)}
+                      >
                         Save as one file
                       </button>
                       <Tooltip label="Delete edition" state={readOnly ? 'This project is read-only.' : undefined}>
-                        <button type="button" className="icon-btn md" aria-disabled={anyBusy || readOnly || undefined} aria-label={`Delete: ${editionName(m)}`} onClick={() => void remove(m)}>
+                        <button
+                          type="button"
+                          className="icon-btn md"
+                          aria-disabled={anyBusy || readOnly || undefined}
+                          aria-label={`Delete: ${editionName(m)}`}
+                          onClick={() => void remove(m)}
+                        >
                           <Trash2 aria-hidden />
                         </button>
                       </Tooltip>

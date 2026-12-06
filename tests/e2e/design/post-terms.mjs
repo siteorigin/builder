@@ -76,7 +76,10 @@ const apply = (operations, label = 'Seed') =>
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 // ---- Project and its blog ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -90,8 +93,18 @@ let s = await snapshot();
 const FEW_CATEGORIES = ['Workshops', 'Studio news', 'Glazes', 'Firing', 'Events', 'Open studio'];
 const FEW_TAGS = ['beginners', 'celadon', 'cone 10', 'kiln opening', 'studio tour'];
 await apply([
-  ...FEW_CATEGORIES.filter((l) => !terms(s, 'categories').includes(l.toLowerCase().replace(/[^a-z0-9]+/g, '-'))).map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label })),
-  ...FEW_TAGS.filter((l) => !terms(s, 'tags').includes(l.toLowerCase().replace(/[^a-z0-9]+/g, '-'))).map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label }))
+  ...FEW_CATEGORIES.filter((l) => !terms(s, 'categories').includes(l.toLowerCase().replace(/[^a-z0-9]+/g, '-'))).map((label) => ({
+    type: 'collection.createTerm',
+    collectionId: 'posts',
+    taxonomyId: 'categories',
+    label
+  })),
+  ...FEW_TAGS.filter((l) => !terms(s, 'tags').includes(l.toLowerCase().replace(/[^a-z0-9]+/g, '-'))).map((label) => ({
+    type: 'collection.createTerm',
+    collectionId: 'posts',
+    taxonomyId: 'tags',
+    label
+  }))
 ]);
 s = await snapshot();
 console.log('categories:', terms(s, 'categories').length, 'tags:', terms(s, 'tags').length);
@@ -107,23 +120,61 @@ await apply([
     terms: { categories: ['glazes', 'firing'], tags: ['celadon', 'cone-10', 'kiln-opening'] },
     body: ['Every firing is a small act of faith.']
   },
-  { type: 'entry.create', collectionId: 'posts', entryId: 'en_open0002', title: 'Open studio weekend', publishedAt: '2026-10-02', draft: false, author: 'Mere Tākao', terms: { categories: ['events', 'open-studio', 'glazes'], tags: ['studio-tour'] }, body: ['Nearly three hundred people came through.'] }
+  {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_open0002',
+    title: 'Open studio weekend',
+    publishedAt: '2026-10-02',
+    draft: false,
+    author: 'Mere Tākao',
+    terms: { categories: ['events', 'open-studio', 'glazes'], tags: ['studio-tour'] },
+    body: ['Nearly three hundred people came through.']
+  }
 ]);
 // A list of posts on Home that chooses a category, so that category cannot be deleted.
 s = await snapshot();
-await apply([{ type: 'node.insert', owner: { kind: 'page', id: s.state.site.homePageId }, componentId: 'blog.posts', props: { category: 'Events', heading: 'Events' } }], 'Latest events');
+await apply(
+  [
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: s.state.site.homePageId },
+      componentId: 'blog.posts',
+      props: { category: 'Events', heading: 'Events' }
+    }
+  ],
+  'Latest events'
+);
 await pause(600);
 
 /** The blog's list in the Content panel (a list of collections first, when there is more than one). */
 async function openBlog() {
   const pick = win.locator('.content-collection-open[data-collection="posts"]');
   if (await pick.isVisible().catch(() => false)) await pick.click();
-  else if (!(await win.locator('.posts-panel .post-row').first().isVisible().catch(() => false))) await win.locator('.rail [aria-label="Content"]').click();
-  await win.locator('.posts-panel .post-row').first().waitFor().catch(async (e) => {
-    await win.screenshot({ path: '/var/folders/4k/8y6fcy3d1tvbpv09130h9vqw0000gn/T/design-review/SiteOriginBuilder-post-terms/debug.png' });
-    console.log(await win.locator('.posts-panel').innerHTML().catch(() => 'no panel'));
-    throw e;
-  });
+  else if (
+    !(await win
+      .locator('.posts-panel .post-row')
+      .first()
+      .isVisible()
+      .catch(() => false))
+  )
+    await win.locator('.rail [aria-label="Content"]').click();
+  await win
+    .locator('.posts-panel .post-row')
+    .first()
+    .waitFor()
+    .catch(async (e) => {
+      await win.screenshot({
+        path: '/var/folders/4k/8y6fcy3d1tvbpv09130h9vqw0000gn/T/design-review/SiteOriginBuilder-post-terms/debug.png'
+      });
+      console.log(
+        await win
+          .locator('.posts-panel')
+          .innerHTML()
+          .catch(() => 'no panel')
+      );
+      throw e;
+    });
 }
 /** The writer's Categories and Tags boxes, cropped together with a margin, the first scrolled to the top of the view. */
 const termsBox = {
@@ -149,11 +200,24 @@ async function clearToasts() {
 }
 async function openPost(title) {
   await openBlog();
-  await win.locator('.posts-panel .post-row', { hasText: title }).first().click({ timeout: 8000 }).catch(async (e) => {
-    await win.screenshot({ path: '/var/folders/4k/8y6fcy3d1tvbpv09130h9vqw0000gn/T/design-review/SiteOriginBuilder-post-terms/debug.png' });
-    console.log((await win.locator('.posts-panel').innerText().catch(() => 'no panel')).slice(0, 1500));
-    throw e;
-  });
+  await win
+    .locator('.posts-panel .post-row', { hasText: title })
+    .first()
+    .click({ timeout: 8000 })
+    .catch(async (e) => {
+      await win.screenshot({
+        path: '/var/folders/4k/8y6fcy3d1tvbpv09130h9vqw0000gn/T/design-review/SiteOriginBuilder-post-terms/debug.png'
+      });
+      console.log(
+        (
+          await win
+            .locator('.posts-panel')
+            .innerText()
+            .catch(() => 'no panel')
+        ).slice(0, 1500)
+      );
+      throw e;
+    });
   await until(async () => (await win.locator('.post-title-input').inputValue()) === title, `the writer to show “${title}”`);
   await pause(400);
   const head = win.locator('.post-page .post-details .section-head').first();
@@ -162,7 +226,10 @@ async function openPost(title) {
   await win.locator('.post-page .post-terms').last().scrollIntoViewIfNeeded();
   await pause(300);
 }
-const termsShown = (n = 2) => async () => (await win.locator('.post-page .post-terms').count()) >= n && (await win.locator('.post-page .post-terms').last().isVisible());
+const termsShown =
+  (n = 2) =>
+  async () =>
+    (await win.locator('.post-page .post-terms').count()) >= n && (await win.locator('.post-page .post-terms').last().isVisible());
 
 // ---- The writer, a few terms each ----
 await openPost('Opening the kiln after the spring glaze firing');
@@ -171,7 +238,13 @@ await shot('writer-few', termsBox, termsShown());
 await win.locator('.post-page .post-terms[data-taxonomy="categories"] input[type="checkbox"]').nth(1).focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
-await shot('writer-few-focus', termsBox, () => win.evaluate(() => document.activeElement?.matches('.post-terms input:focus-visible')), LIGHT, { moveMouse: false });
+await shot(
+  'writer-few-focus',
+  termsBox,
+  () => win.evaluate(() => document.activeElement?.matches('.post-terms input:focus-visible')),
+  LIGHT,
+  { moveMouse: false }
+);
 await win.evaluate(() => document.activeElement?.blur());
 // A name typed to add.
 const catField = () => win.locator('.post-page .post-terms[data-taxonomy="categories"] input.input');
@@ -187,7 +260,8 @@ await app.evaluate(({ ipcMain }) => {
   globalThis.__termsApply = orig;
   ipcMain.removeHandler('project:apply');
   ipcMain.handle('project:apply', (event, batch, opts) => {
-    if (batch?.operations?.some((o) => o.type === 'entry.update' && o.terms)) return { ok: false, error: { code: 'VALIDATION', message: 'Refused for the capture.' } };
+    if (batch?.operations?.some((o) => o.type === 'entry.update' && o.terms))
+      return { ok: false, error: { code: 'VALIDATION', message: 'Refused for the capture.' } };
     return orig(event, batch, opts);
   });
 });
@@ -204,7 +278,8 @@ await app.evaluate(({ ipcMain }) => {
   ipcMain.removeHandler('project:apply');
   ipcMain.handle('project:apply', globalThis.__termsApply);
 });
-while (await win.locator('.post-page .post-terms-failed').count()) await win.locator('.post-page .post-terms-failed').first().getByRole('button', { name: 'Leave it' }).click();
+while (await win.locator('.post-page .post-terms-failed').count())
+  await win.locator('.post-page .post-terms-failed').first().getByRole('button', { name: 'Leave it' }).click();
 await catField().fill('');
 await clearToasts();
 await pause(300);
@@ -244,7 +319,11 @@ if (await describeToggle.count()) {
 await modal.locator('.term-row').nth(1).hover();
 await shot('manager-hover', modal, () => modal.locator('.term-row').nth(1).isVisible(), LIGHT, { moveMouse: false });
 // Renaming, with the archive's new address.
-await modal.locator('.term-row').filter({ hasText: 'Glazes' }).getByRole('button', { name: /^Rename/ }).click();
+await modal
+  .locator('.term-row')
+  .filter({ hasText: 'Glazes' })
+  .getByRole('button', { name: /^Rename/ })
+  .click();
 await modal.locator('.term-rename input').fill('Glazes and surfaces');
 await pause(300);
 await shot('manager-rename', modal, () => modal.locator('.term-rename').isVisible(), BOTH, { moveMouse: false });
@@ -258,7 +337,11 @@ await modal.locator('.terms-add input').fill('Glazes');
 await shot('manager-taken', modal, () => modal.locator('.terms-panel .field-error').isVisible(), LIGHT);
 await modal.locator('.terms-add input').fill('');
 // A rename to a name already in use.
-await modal.locator('.term-row').filter({ hasText: 'Glazes' }).getByRole('button', { name: /^Rename/ }).click();
+await modal
+  .locator('.term-row')
+  .filter({ hasText: 'Glazes' })
+  .getByRole('button', { name: /^Rename/ })
+  .click();
 await modal.locator('.term-row.editing input').fill('Firing');
 await pause(200);
 await shot('manager-rename-clash', modal, () => modal.locator('.term-row.editing .field-error').isVisible(), LIGHT, { moveMouse: false });
@@ -279,11 +362,75 @@ await win.keyboard.press('Escape');
 await until(async () => !(await modal.isVisible()), 'the manager to close');
 
 // ---- Many terms ----
-const MANY_CATEGORIES = ['Wheel throwing', 'Hand building', 'Kiln diaries', 'Materials', 'Tools', 'Students', 'Exhibitions', 'Commissions', 'Behind the scenes', 'Raku', 'Stoneware', 'Porcelain', 'Earthenware', 'Surface decoration', 'Sgraffito', 'Slip casting', 'Community', 'Guest makers', 'Holiday courses', 'Kids classes and family days at the studio'];
-const MANY_TAGS = ['beginners', 'advanced', 'glaze recipes', 'cone 6', 'cone 10', 'reduction', 'oxidation', 'celadon', 'tenmoku', 'shino', 'ash glaze', 'crawling', 'pinholes', 'crazing', 'bisque', 'wedging', 'centering', 'trimming', 'handles', 'lids', 'mugs', 'bowls', 'kiln opening', 'studio tour'];
+const MANY_CATEGORIES = [
+  'Wheel throwing',
+  'Hand building',
+  'Kiln diaries',
+  'Materials',
+  'Tools',
+  'Students',
+  'Exhibitions',
+  'Commissions',
+  'Behind the scenes',
+  'Raku',
+  'Stoneware',
+  'Porcelain',
+  'Earthenware',
+  'Surface decoration',
+  'Sgraffito',
+  'Slip casting',
+  'Community',
+  'Guest makers',
+  'Holiday courses',
+  'Kids classes and family days at the studio'
+];
+const MANY_TAGS = [
+  'beginners',
+  'advanced',
+  'glaze recipes',
+  'cone 6',
+  'cone 10',
+  'reduction',
+  'oxidation',
+  'celadon',
+  'tenmoku',
+  'shino',
+  'ash glaze',
+  'crawling',
+  'pinholes',
+  'crazing',
+  'bisque',
+  'wedging',
+  'centering',
+  'trimming',
+  'handles',
+  'lids',
+  'mugs',
+  'bowls',
+  'kiln opening',
+  'studio tour'
+];
 s = await snapshot();
-await apply([...MANY_CATEGORIES.filter((l) => !terms(s, 'categories').includes(l.toLowerCase().replace(/[^a-z0-9]+/g, '-'))).map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label })), ...MANY_TAGS.map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label }))]);
-await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln0001', terms: { categories: ['glazes', 'firing', 'kiln-diaries', 'stoneware'], tags: ['celadon', 'cone-10', 'kiln-opening', 'reduction', 'bowls'] } }]);
+await apply([
+  ...MANY_CATEGORIES.filter((l) => !terms(s, 'categories').includes(l.toLowerCase().replace(/[^a-z0-9]+/g, '-'))).map((label) => ({
+    type: 'collection.createTerm',
+    collectionId: 'posts',
+    taxonomyId: 'categories',
+    label
+  })),
+  ...MANY_TAGS.map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label }))
+]);
+await apply([
+  {
+    type: 'entry.update',
+    collectionId: 'posts',
+    entryId: 'en_kiln0001',
+    terms: {
+      categories: ['glazes', 'firing', 'kiln-diaries', 'stoneware'],
+      tags: ['celadon', 'cone-10', 'kiln-opening', 'reduction', 'bowls']
+    }
+  }
+]);
 await pause(500);
 
 await openPost('Opening the kiln after the spring glaze firing');
@@ -292,7 +439,11 @@ const findField = () => win.locator('.post-page .post-terms[data-taxonomy="categ
 // A refusal with many terms: between the field and the list.
 await app.evaluate(({ ipcMain }) => {
   ipcMain.removeHandler('project:apply');
-  ipcMain.handle('project:apply', (event, batch, opts) => (batch?.operations?.some((o) => o.type === 'entry.update' && o.terms) ? { ok: false, error: { code: 'VALIDATION', message: 'Refused for the capture.' } } : globalThis.__termsApply(event, batch, opts)));
+  ipcMain.handle('project:apply', (event, batch, opts) =>
+    batch?.operations?.some((o) => o.type === 'entry.update' && o.terms)
+      ? { ok: false, error: { code: 'VALIDATION', message: 'Refused for the capture.' } }
+      : globalThis.__termsApply(event, batch, opts)
+  );
 });
 await win.locator('.post-page .post-terms[data-taxonomy="categories"] .post-term', { hasText: 'Materials' }).click();
 await until(() => win.locator('.post-page .post-terms-failed').isVisible(), 'the refused note (many)', 30000);

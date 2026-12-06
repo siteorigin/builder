@@ -52,13 +52,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'toolbar-place',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -76,7 +81,15 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   let errors: string[];
   const state = applyOperations(createStarterState('business', 'Test Studio', false), [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'First post', publishedAt: '2026-01-12', draft: false, body: ['Hello.'] },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      title: 'First post',
+      publishedAt: '2026-01-12',
+      draft: false,
+      body: ['Hello.']
+    },
     { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' }
   ]).state;
   const home = state.pages[state.site.homePageId].title;
@@ -96,7 +109,10 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('.toolbar-page').waitFor();
@@ -106,7 +122,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(errors).toEqual([]);
   });
 
-  const set = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const set = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
   const place = () => page.locator('.toolbar-page .page').innerText();
   const homeGlyphs = () => page.locator('.toolbar-page .page .lucide-house').count();
 
@@ -136,8 +153,22 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
         const w = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
         w.set({ snapshot: { ...w.current(), ...f } });
       }, fields);
-    const status = (state: string, publishedAt?: string) => ({ state, by: 'host', host: 'Netlify', site: 'books.example', address: 'https://books.example/', ...(publishedAt ? { publishedAt } : {}) });
-    const exported = { exportedAt: '2026-09-14T10:42:00.000Z', path: '/exports/site', format: 'folder', pages: [], entries: [], shared: [{ kind: 'header' }] };
+    const status = (state: string, publishedAt?: string) => ({
+      state,
+      by: 'host',
+      host: 'Netlify',
+      site: 'books.example',
+      address: 'https://books.example/',
+      ...(publishedAt ? { publishedAt } : {})
+    });
+    const exported = {
+      exportedAt: '2026-09-14T10:42:00.000Z',
+      path: '/exports/site',
+      format: 'folder',
+      pages: [],
+      entries: [],
+      shared: [{ kind: 'header' }]
+    };
     const AT = '2026-09-15T09:00:00.000Z';
     expect(await page.getByTestId('publish-state').count()).toBe(0);
 
@@ -145,21 +176,30 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await patch({ publishStatus: status('never'), unexported: exported });
     expect(await page.getByTestId('publish-state').getAttribute('data-state')).toBe('never');
     expect(await page.getByTestId('publish-state').getAttribute('title')).toBeNull();
-    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain('Not published yet. Netlify: https://books.example/.');
+    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain(
+      'Not published yet. Netlify: https://books.example/.'
+    );
     expect((await hoverTip(page, page.getByTestId('publish-state'))).name).toContain('Not published yet. Netlify: https://books.example/.');
     // The state beside it says where the site stands: the button doesn't say it again, in words or with a dot.
     expect(await button.getAttribute('aria-description')).toBe('Publish your website');
 
     // Published since: what the export left out no longer counts.
     await patch({ publishStatus: status('live', AT) });
-    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toMatch(/^Live\. Netlify: https:\/\/books\.example\/\. Last published /);
+    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toMatch(
+      /^Live\. Netlify: https:\/\/books\.example\/\. Last published /
+    );
     expect(await button.getAttribute('data-unexported')).toBeNull();
 
     await patch({ publishStatus: status('changes', AT), unexported: null });
     expect(await button.getAttribute('aria-description')).toBe('Publish your website');
 
-    await patch({ publishStatus: { ...status('changes', AT), by: 'git', host: 'Git', branch: 'main', address: 'https://git.example/site.git' }, unexported: null });
-    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain('Git repository https://git.example/site.git, branch main, which your host builds from.');
+    await patch({
+      publishStatus: { ...status('changes', AT), by: 'git', host: 'Git', branch: 'main', address: 'https://git.example/site.git' },
+      unexported: null
+    });
+    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain(
+      'Git repository https://git.example/site.git, branch main, which your host builds from.'
+    );
     expect(await button.getAttribute('aria-description')).toBe('Publish your website');
     expect(await button.locator('.export-unexported-dot').count()).toBe(0);
     expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
@@ -171,12 +211,28 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await button.locator('.export-unexported-dot').count()).toBe(0);
     await page.evaluate(() => {
       const w = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
-      w.set({ snapshot: { ...w.current(), unexported: { exportedAt: '2026-09-14T10:42:00.000Z', path: '/exports/site', format: 'folder', pages: [{ id: 'pg_home', title: 'Home' }], entries: [], shared: [] } } });
+      w.set({
+        snapshot: {
+          ...w.current(),
+          unexported: {
+            exportedAt: '2026-09-14T10:42:00.000Z',
+            path: '/exports/site',
+            format: 'folder',
+            pages: [{ id: 'pg_home', title: 'Home' }],
+            entries: [],
+            shared: []
+          }
+        }
+      });
     });
     expect(await button.getAttribute('data-unexported')).toBe('true');
     expect(await button.locator('.export-unexported-dot').count()).toBe(1);
     expect(await button.getAttribute('title')).toBeNull();
-    expect(await hoverTip(page, button)).toEqual({ name: null, keys: ['⌘E'], state: 'Publish your website\nWebsite changes not exported yet' });
+    expect(await hoverTip(page, button)).toEqual({
+      name: null,
+      keys: ['⌘E'],
+      state: 'Publish your website\nWebsite changes not exported yet'
+    });
     expect(await button.getAttribute('aria-description')).toBe('Publish your website\nWebsite changes not exported yet');
     expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
     await page.evaluate(() => {
@@ -193,7 +249,13 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await set({ templateMode: { collectionId: 'posts', entryId: 'en_one' } });
     await set({ leftTab: 'seo' });
     expect(await place()).toBe('SEO');
-    await set({ leftTab: 'posts', postView: 'preview', mode: 'preview', post: { collectionId: 'posts', entryId: 'en_one' }, postPreviewAt: null });
+    await set({
+      leftTab: 'posts',
+      postView: 'preview',
+      mode: 'preview',
+      post: { collectionId: 'posts', entryId: 'en_one' },
+      postPreviewAt: null
+    });
     expect(await place()).toBe('First post');
     const [definitionId, definition] = Object.entries(state.components)[0];
     await set({ leftTab: 'layers', mode: 'edit', definitionMode: { definitionId, returnPageId: state.site.homePageId } });
@@ -214,17 +276,49 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     colors: await page.locator('.toolbar .scheme-btn').count()
   });
   // Two palettes, so the toolbar offers Preview colors too.
-  const dualPalette = () => set({ snapshot: { state: { ...state, tokens: { ...state.tokens, colorSchemeMode: 'toggle' } }, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
+  const dualPalette = () =>
+    set({
+      snapshot: {
+        state: { ...state, tokens: { ...state.tokens, colorSchemeMode: 'toggle' } },
+        revision: 1,
+        workspaceKey: 'w1',
+        conflicts: [],
+        history: { canUndo: false, canRedo: false }
+      }
+    });
   const guest = (role: 'collaborator' | 'copy-editor' | 'viewer') =>
     set({
-      remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role, projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
+      remote: {
+        phase: 'admitted',
+        joinId: 'j1',
+        relayUrl: 'https://relay.test',
+        roomId: 'r1',
+        displayName: 'Guest',
+        hostConnected: true,
+        reconnecting: false,
+        guestId: 'g1',
+        role,
+        projectName: 'Host project',
+        guestExpiresAt: null,
+        sessionExpiresAt: null,
+        relayClockOffsetMs: 0,
+        hostRuntime: 'ready',
+        previewRevision: 1,
+        previewUrl: null,
+        previewProblem: null,
+        tooLarge: false,
+        participants: []
+      },
       snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], history: { canUndo: false, canRedo: false } }
     });
 
   it('offers Edit and Preview as the only modes, at every width and for every guest role (#2887)', async () => {
     const radio = (name: string) => mode().getByRole('radio', { name, exact: true });
     const checked = () => mode().locator('[aria-checked="true"]').getAttribute('aria-label');
-    const store = () => page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { leftTab: string | null; mode: string } } }).__store.getState());
+    const store = () =>
+      page.evaluate(() =>
+        (globalThis as unknown as { __store: { getState: () => { leftTab: string | null; mode: string } } }).__store.getState()
+      );
     for (const width of [1440, 1200, 1000]) {
       await page.setViewportSize({ width, height: 800 });
       expect(await modeNames(), `at ${width}px`).toEqual(['Edit', 'Preview']);
@@ -272,7 +366,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await canvasControls(), 'the SEO view over the preview').toEqual(none);
   });
 
-  it("drops the combined Zoom menu from a narrow window while the canvas is covered, App settings being in the App menu (#2887, #2888)", async () => {
+  it('drops the combined Zoom menu from a narrow window while the canvas is covered, App settings being in the App menu (#2887, #2888)', async () => {
     await dualPalette();
     await page.setViewportSize({ width: 1000, height: 800 });
     // A narrow window puts Preview colors into Zoom's menu.
@@ -313,8 +407,12 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
 
   it('follows the collection being renamed, and goes back to the page when the collection is gone', async () => {
     await set({ templateMode: { collectionId: 'posts', entryId: 'en_one' } });
-    const snapshot = (next: typeof state) => set({ snapshot: { state: next, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
-    await snapshot({ ...state, collections: { posts: { ...state.collections.posts, settings: { ...state.collections.posts.settings, name: 'Journal' } } } });
+    const snapshot = (next: typeof state) =>
+      set({ snapshot: { state: next, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
+    await snapshot({
+      ...state,
+      collections: { posts: { ...state.collections.posts, settings: { ...state.collections.posts.settings, name: 'Journal' } } }
+    });
     expect(await place()).toBe('Journal layout');
     await snapshot({ ...state, collections: {} });
     expect(await place()).toBe(home);
@@ -333,7 +431,10 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   });
   // ---- App › Project › Page (#2888) ----
   // Each row's label, without the line under it that says what it means.
-  const menuRows = async () => (await page.locator('[role="menu"] [role^="menuitem"] :is(.grow:not(.menu-text), .menu-text > :first-child)').allInnerTexts()).map((t) => t.trim());
+  const menuRows = async () =>
+    (await page.locator('[role="menu"] [role^="menuitem"] :is(.grow:not(.menu-text), .menu-text > :first-child)').allInnerTexts()).map(
+      (t) => t.trim()
+    );
   const openMenu = async (trigger: ReturnType<Page['locator']>) => {
     await trigger.click();
     await page.locator('[role="menu"]').waitFor();
@@ -346,8 +447,35 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   const focusedClass = () => page.evaluate<string>("document.activeElement?.className ?? ''");
   const guestShell = (role: 'collaborator' | 'copy-editor' | 'viewer', readOnly = false) =>
     set({
-      remote: { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role, projectName: 'Host project', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] },
-      snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], history: { canUndo: false, canRedo: false }, ...(readOnly ? { readOnly: { reason: 'The host paused editing.' } } : {}) }
+      remote: {
+        phase: 'admitted',
+        joinId: 'j1',
+        relayUrl: 'https://relay.test',
+        roomId: 'r1',
+        displayName: 'Guest',
+        hostConnected: true,
+        reconnecting: false,
+        guestId: 'g1',
+        role,
+        projectName: 'Host project',
+        guestExpiresAt: null,
+        sessionExpiresAt: null,
+        relayClockOffsetMs: 0,
+        hostRuntime: 'ready',
+        previewRevision: 1,
+        previewUrl: null,
+        previewProblem: null,
+        tooLarge: false,
+        participants: []
+      },
+      snapshot: {
+        state,
+        revision: 1,
+        workspaceKey: 'remote:j1',
+        conflicts: [],
+        history: { canUndo: false, canRedo: false },
+        ...(readOnly ? { readOnly: { reason: 'The host paused editing.' } } : {})
+      }
     });
   const mark = () => page.locator('.toolbar-mark');
   const projectMenu = () => page.locator('button.toolbar-project');
@@ -357,10 +485,30 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   it('reads App › Project › Page, each its own menu with its own items, and no Settings gear (#2888)', async () => {
     expect(await mark().getAttribute('aria-label')).toBe('App');
     // The project's full name is in its tooltip only when the trigger shortens it; shown whole, the tooltip says what it holds.
-    expect(await hoverTip(page, projectMenu())).toEqual({ name: null, keys: [], state: 'Home page, project folder, versions and Close project' });
-    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Import…', 'Join live session…', 'App settings…', 'Keyboard shortcuts']);
+    expect(await hoverTip(page, projectMenu())).toEqual({
+      name: null,
+      keys: [],
+      state: 'Home page, project folder, versions and Close project'
+    });
+    expect(await openMenu(mark())).toEqual([
+      'All projects',
+      'New project…',
+      'Open project…',
+      'Import…',
+      'Join live session…',
+      'App settings…',
+      'Keyboard shortcuts'
+    ]);
     await closeMenu();
-    expect(await openMenu(projectMenu())).toEqual(['Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    expect(await openMenu(projectMenu())).toEqual([
+      'Home',
+      'Show project folder',
+      'Duplicate project…',
+      'Version history…',
+      'Save version…',
+      'Lock design (Content mode)',
+      'Close project'
+    ]);
     // It opens on Home with its house (#3313), not on the name its trigger shows.
     expect(await page.locator('[role="menu"] .menu-label').count()).toBe(0);
     expect(await page.locator('[role="menu"] [role^="menuitem"]').first().locator('.lucide-house').count()).toBe(1);
@@ -380,12 +528,28 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     const at = () =>
       page.evaluate(() => {
         const s = (globalThis as unknown as { __store: { getState: () => Record<string, unknown> } }).__store.getState();
-        return { pageId: s.pageId, definitionMode: s.definitionMode, templateMode: s.templateMode, workspace: s.workspace, postView: s.postView, mode: s.mode };
+        return {
+          pageId: s.pageId,
+          definitionMode: s.definitionMode,
+          templateMode: s.templateMode,
+          workspace: s.workspace,
+          postView: s.postView,
+          mode: s.mode
+        };
       });
     // As the editor's own controls change it, so a workspace in front is held as it is in the app.
-    const go = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { storeSet: (p: unknown) => void }).storeSet(p), patch);
+    const go = (patch: Record<string, unknown>) =>
+      page.evaluate((p) => (globalThis as unknown as { storeSet: (p: unknown) => void }).storeSet(p), patch);
     const row = () => page.locator('[role="menu"] [role="menuitem"]').filter({ has: page.locator('.lucide-house') });
-    const clear = { leftTab: 'layers', postView: 'write', post: null, mode: 'edit', pageId: other, definitionMode: null, templateMode: null };
+    const clear = {
+      leftTab: 'layers',
+      postView: 'write',
+      post: null,
+      mode: 'edit',
+      pageId: other,
+      definitionMode: null,
+      templateMode: null
+    };
     const title = state.pages[other].title;
     for (const [where, starts, patch] of [
       ['another page', title, {}],
@@ -405,7 +569,14 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       await projectMenu().click();
       await row().click();
       // Preview goes on previewing, on the home page, as choosing it in the Page menu does.
-      expect(await at(), where).toEqual({ pageId: homeId, definitionMode: null, templateMode: null, workspace: null, postView: 'write', mode: where === 'Preview' ? 'preview' : 'edit' });
+      expect(await at(), where).toEqual({
+        pageId: homeId,
+        definitionMode: null,
+        templateMode: null,
+        workspace: null,
+        postView: 'write',
+        mode: where === 'Preview' ? 'preview' : 'edit'
+      });
       expect(await place(), where).toBe(home);
       expect(await homeGlyphs(), where).toBe(1);
     }
@@ -430,16 +601,22 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await projectMenu().click();
     await row().waitFor();
     await page.evaluate((id) => {
-      const store = (globalThis as unknown as { __store: { getState: () => { snapshot: { state: typeof state } }; setState: (p: unknown) => void } }).__store;
+      const store = (
+        globalThis as unknown as { __store: { getState: () => { snapshot: { state: typeof state } }; setState: (p: unknown) => void } }
+      ).__store;
       const { snapshot } = store.getState();
-      store.setState({ pageId: snapshot.state.site.homePageId, snapshot: { ...snapshot, revision: 2, state: { ...snapshot.state, site: { ...snapshot.state.site, homePageId: id } } } });
+      store.setState({
+        pageId: snapshot.state.site.homePageId,
+        snapshot: { ...snapshot, revision: 2, state: { ...snapshot.state, site: { ...snapshot.state.site, homePageId: id } } }
+      });
     }, other);
     await row().click();
     expect((await at()).pageId).toBe(other);
   });
 
   it('opens App settings, Version history and Save version from their menus', async () => {
-    const modal = () => page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { modal: unknown } } }).__store.getState().modal);
+    const modal = () =>
+      page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { modal: unknown } } }).__store.getState().modal);
     for (const [trigger, row, expected] of [
       [mark, 'App settings…', { kind: 'settings' }],
       [mark, 'Keyboard shortcuts', { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' }],
@@ -527,7 +704,16 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   });
 
   it('shows Add page unavailable over a read-only project, saying why, as the command menu does (#2723)', async () => {
-    await set({ snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false }, readOnly: { reason: 'Opened read-only.' } } });
+    await set({
+      snapshot: {
+        state,
+        revision: 1,
+        workspaceKey: 'w1',
+        conflicts: [],
+        history: { canUndo: false, canRedo: false },
+        readOnly: { reason: 'Opened read-only.' }
+      }
+    });
     expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
     const row = page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Add page…' });
     expect(await row.getAttribute('aria-disabled')).toBe('true');
@@ -536,7 +722,22 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
 
   it('carries the project’s actions in the App menu while a narrow window lets the Project menu go', async () => {
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
-    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Import…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    expect(await openMenu(mark())).toEqual([
+      'All projects',
+      'New project…',
+      'Open project…',
+      'Import…',
+      'Join live session…',
+      'App settings…',
+      'Keyboard shortcuts',
+      'Home',
+      'Show project folder',
+      'Duplicate project…',
+      'Version history…',
+      'Save version…',
+      'Lock design (Content mode)',
+      'Close project'
+    ]);
     // Under the project's name, so they don't read as the app's.
     expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([expect.stringContaining('Test Studio')]);
     const first = page.locator('[role="menu"] .menu-label + [role="menuitem"]');
@@ -555,14 +756,33 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await lock().innerText()).toContain('Words, pictures, SEO and posts stay editable; styles, layout and sections are protected.');
     await page.evaluate('window.calls.length = 0');
     await lock().click();
-    await expect.poll(() => page.evaluate("window.calls.filter(([p]) => p === 'project.setEditingMode').map(([, ...a]) => a)")).toEqual([['w1', 'content']]);
+    await expect
+      .poll(() => page.evaluate("window.calls.filter(([p]) => p === 'project.setEditingMode').map(([, ...a]) => a)"))
+      .toEqual([['w1', 'content']]);
     // Locked, it shows checked: choosing it again asks before unlocking (setContentMode).
-    await set({ snapshot: { state: { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
+    await set({
+      snapshot: {
+        state: { ...state, manifest: { ...state.manifest, editingMode: 'content' } },
+        revision: 2,
+        workspaceKey: 'w1',
+        conflicts: [],
+        history: { canUndo: false, canRedo: false }
+      }
+    });
     await openMenu(projectMenu());
     expect(await lock().getAttribute('aria-checked')).toBe('true');
     await closeMenu();
     // A read-only project can't save it: the row waits, saying why.
-    await set({ snapshot: { state, revision: 3, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false }, readOnly: { reason: 'Opened read-only.' } } });
+    await set({
+      snapshot: {
+        state,
+        revision: 3,
+        workspaceKey: 'w1',
+        conflicts: [],
+        history: { canUndo: false, canRedo: false },
+        readOnly: { reason: 'Opened read-only.' }
+      }
+    });
     await openMenu(projectMenu());
     expect(await lock().getAttribute('aria-disabled')).toBe('true');
     expect(await lock().innerText()).toContain('Read-only');
@@ -573,9 +793,19 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await pageMenu().click();
     await page.locator('[role="menu"] [role="menuitem"]', { hasText: 'Add page…' }).click();
     await expect.poll(() => page.evaluate('window.__asked')).toBe(1);
-    expect(await page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { leftTab: string } } }).__store.getState().leftTab)).toBe('pages');
+    expect(
+      await page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { leftTab: string } } }).__store.getState().leftTab)
+    ).toBe('pages');
     // Content mode (#2403) adds no pages, as the command menu offers none.
-    await set({ snapshot: { state: { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } } });
+    await set({
+      snapshot: {
+        state: { ...state, manifest: { ...state.manifest, editingMode: 'content' } },
+        revision: 2,
+        workspaceKey: 'w1',
+        conflicts: [],
+        history: { canUndo: false, canRedo: false }
+      }
+    });
     expect(await openMenu(pageMenu())).toEqual(pages);
   });
 
@@ -583,7 +813,14 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     const [aboutId, contactId] = state.site.pageOrder.filter((id) => id !== state.site.homePageId);
     const about = state.pages[aboutId];
     // Another page open underneath, so the checked row is the one the preview shows.
-    await set({ pageId: contactId, leftTab: 'posts', postView: 'preview', mode: 'preview', post: { collectionId: 'posts', entryId: 'en_one' }, postPreviewAt: null });
+    await set({
+      pageId: contactId,
+      leftTab: 'posts',
+      postView: 'preview',
+      mode: 'preview',
+      post: { collectionId: 'posts', entryId: 'en_one' },
+      postPreviewAt: null
+    });
     expect(await place()).toBe('First post');
     expect(await pageMenu().count()).toBe(0);
     await set({ postPreviewAt: '/nowhere/' });
@@ -606,7 +843,9 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   it('brings focus back to the crumbs when the browser already dropped it from a Project menu that stopped drawing', async () => {
     await projectMenu().focus();
     // As Chromium does with a focused control that stops rendering: focus goes to the page before anything else runs.
-    await page.evaluate("document.activeElement.blur(); const s = document.createElement('style'); s.textContent = '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }'; document.head.append(s)");
+    await page.evaluate(
+      "document.activeElement.blur(); const s = document.createElement('style'); s.textContent = '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }'; document.head.append(s)"
+    );
     await expect.poll(focusedClass).toContain('toolbar-page');
   });
   it('closes the Project menu when its button stops drawing, and lands on the Page menu', async () => {
@@ -622,6 +861,23 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await openMenu(mark());
     expect(await menuRows()).not.toContain('Version history…');
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
-    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Import…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    await expect
+      .poll(menuRows)
+      .toEqual([
+        'All projects',
+        'New project…',
+        'Open project…',
+        'Import…',
+        'Join live session…',
+        'App settings…',
+        'Keyboard shortcuts',
+        'Home',
+        'Show project folder',
+        'Duplicate project…',
+        'Version history…',
+        'Save version…',
+        'Lock design (Content mode)',
+        'Close project'
+      ]);
   });
 });

@@ -56,7 +56,15 @@ function bookingDef(s: ProjectState, dialog: Partial<ElementNode> = {}) {
     parts: {},
     state: {
       booking: { type: 'boolean', label: 'Booking form', initial: false },
-      size: { type: 'enum', label: 'Sizes', options: [{ value: 'men', label: 'Men' }, { value: 'women', label: 'Women' }], initial: 'men' }
+      size: {
+        type: 'enum',
+        label: 'Sizes',
+        options: [
+          { value: 'men', label: 'Men' },
+          { value: 'women', label: 'Women' }
+        ],
+        initial: 'men'
+      }
     },
     build: (b) =>
       b.el('root', 'section', {}, [
@@ -83,7 +91,12 @@ function compileWarnings(s: ProjectState, def: ComponentDefinition): string[] {
   const out: string[] = [];
   for (const instrument of [false, true]) {
     const source = generateProject(s, { instrument }).get(defFile(def))!;
-    for (const generate of ['server', 'client'] as const) out.push(...compile(source, { filename: defFile(def), generate, runes: true }).warnings.map((w) => `${instrument ? 'editor' : 'site'} (${generate}): ${w.code}`));
+    for (const generate of ['server', 'client'] as const)
+      out.push(
+        ...compile(source, { filename: defFile(def), generate, runes: true }).warnings.map(
+          (w) => `${instrument ? 'editor' : 'site'} (${generate}): ${w.code}`
+        )
+      );
   }
   return out;
 }
@@ -124,18 +137,32 @@ describe('where a dialog or drawer can be', () => {
     ['a choice state', (def) => (node(def, 'dialog').when = eq(uiState('size'), 'men')), /no yes\/no UI state of the component opens/],
     ['no condition', (def) => delete node(def, 'dialog').when, /no yes\/no UI state of the component opens/],
     ['two conditions', (def) => (node(def, 'dialog').unless = { $prop: 'title' }), /no yes\/no UI state of the component opens/],
-    ['the top element', (def) => Object.assign(node(def, 'root'), { overlay: 'dialog', when: uiState('booking') }), /the component’s top element/],
+    [
+      'the top element',
+      (def) => Object.assign(node(def, 'root'), { overlay: 'dialog', when: uiState('booking') }),
+      /the component’s top element/
+    ],
     ['a tag of its own', (def) => (node(def, 'dialog').tag = 'section'), /plain div container/],
     ['an anchor', (def) => (node(def, 'dialog').anchor = 'booking'), /anchor of its own/],
     ['an entrance', (def) => (node(def, 'dialog').appear = 'fade'), /takes no entrance/],
     ['hiding when empty', (def) => (node(def, 'dialog').collapseEmpty = true), /cannot hide when everything inside it is hidden/],
-    ['a link of its own', (def) => (node(def, 'dialog').link = { type: 'url', target: 'https://example.com' }), /links somewhere or opens something/],
-    ['a mode it does not have', (def) => ((node(def, 'dialog') as { overlay: unknown }).overlay = 'popover'), /"popover", which is not "dialog", "drawer-start", "drawer-end", "drawer-bottom"/],
+    [
+      'a link of its own',
+      (def) => (node(def, 'dialog').link = { type: 'url', target: 'https://example.com' }),
+      /links somewhere or opens something/
+    ],
+    [
+      'a mode it does not have',
+      (def) => ((node(def, 'dialog') as { overlay: unknown }).overlay = 'popover'),
+      /"popover", which is not "dialog", "drawer-start", "drawer-end", "drawer-bottom"/
+    ],
     [
       'content shown on a condition',
       (def) => {
         tree(def).nodes.wrap = { id: 'wrap', kind: 'element', tag: 'div', children: ['dialog'], when: { $prop: 'title' } } as ElementNode;
-        (tree(def).nodes.root as ElementNode).children = (tree(def).nodes.root as ElementNode).children.map((c) => (c === 'dialog' ? 'wrap' : c));
+        (tree(def).nodes.root as ElementNode).children = (tree(def).nodes.root as ElementNode).children.map((c) =>
+          c === 'dialog' ? 'wrap' : c
+        );
       },
       /inside content shown only on a condition/
     ],
@@ -144,14 +171,23 @@ describe('where a dialog or drawer can be', () => {
       (def) => {
         def.slots = { extra: { label: 'Extra' } };
         tree(def).nodes.outlet = { id: 'outlet', kind: 'slot', slot: 'extra', children: ['dialog'] };
-        (tree(def).nodes.root as ElementNode).children = (tree(def).nodes.root as ElementNode).children.map((c) => (c === 'dialog' ? 'outlet' : c));
+        (tree(def).nodes.root as ElementNode).children = (tree(def).nodes.root as ElementNode).children.map((c) =>
+          c === 'dialog' ? 'outlet' : c
+        );
       },
       /in what a slot shows while it is empty/
     ],
     [
       'a second dialog on the same state',
       (def) => {
-        tree(def).nodes.again = { id: 'again', kind: 'element', tag: 'div', children: [], when: uiState('booking'), overlay: 'drawer-end' } as ElementNode;
+        tree(def).nodes.again = {
+          id: 'again',
+          kind: 'element',
+          tag: 'div',
+          children: [],
+          when: uiState('booking'),
+          overlay: 'drawer-end'
+        } as ElementNode;
         (tree(def).nodes.root as ElementNode).children.push('again');
       },
       /one of two dialogs or drawers opened by the UI state "booking"/
@@ -174,7 +210,9 @@ describe('where a dialog or drawer can be', () => {
     const s = fresh();
     const def = bookingDef(s);
     tree(def).nodes.holder = { id: 'holder', kind: 'element', tag: 'div', name: 'Holder', children: ['dialog'] } as ElementNode;
-    (tree(def).nodes.root as ElementNode).children = (tree(def).nodes.root as ElementNode).children.map((c) => (c === 'dialog' ? 'holder' : c));
+    (tree(def).nodes.root as ElementNode).children = (tree(def).nodes.root as ElementNode).children.map((c) =>
+      c === 'dialog' ? 'holder' : c
+    );
     place(s, def);
     expect(overlayErrors(s)).toEqual([]);
     const preflight = (keep: 'fallback' | 'none') => turnIntoSlotPreflight(s, turnIntoSlotOp(s, def, 'holder', 'Holder', keep)!);
@@ -200,17 +238,30 @@ describe('where a dialog or drawer can be', () => {
     const def = addDef(s, {
       componentId: 'test.filtered',
       name: 'Filtered',
-      properties: { items: P.list('Projects', 'Project', { title: P.str('Title', 'Project'), category: P.str('Category', '') }, [{ title: 'A', category: 'One' }, { title: 'B', category: 'Two' }]) },
+      properties: {
+        items: P.list('Projects', 'Project', { title: P.str('Title', 'Project'), category: P.str('Category', '') }, [
+          { title: 'A', category: 'One' },
+          { title: 'B', category: 'Two' }
+        ])
+      },
       parts: {},
       state: { open: { type: 'boolean', label: 'Projects', initial: false } },
       build: (b) =>
         b.el('root', 'section', {}, [
           b.link('show', NONE, 'Projects', 'primary', { stateAction: { state: 'open', op: 'toggle' } }),
-          b.el('dialog', 'div', { when: uiState('open'), overlay: 'dialog' }, [b.repeat('cards', 'items', [b.el('card', 'div', {}, [b.text('title', 'h3', { $item: 'title' })])], { filter: { field: 'category' } })])
+          b.el('dialog', 'div', { when: uiState('open'), overlay: 'dialog' }, [
+            b.repeat('cards', 'items', [b.el('card', 'div', {}, [b.text('title', 'h3', { $item: 'title' })])], {
+              filter: { field: 'category' }
+            })
+          ])
         ])
     });
     place(s, def);
-    expect(validateState(s).filter((d) => d.code === 'FILTER_INVALID').map((d) => d.message)).toEqual([expect.stringMatching(/held by a dialog or drawer itself/)]);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'FILTER_INVALID')
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/held by a dialog or drawer itself/)]);
     const out = generateProject(s).get(defFile(def))!;
     expect(out).toContain('<dialog');
     expect(out).not.toContain('so-filter');
@@ -233,7 +284,8 @@ describe('the operation that makes a container a dialog or drawer', () => {
       name: 'Plain',
       properties: {},
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.link('open', NONE, 'Open', 'primary'), b.el('panel', 'div', {}, [b.text('words', 'p', 'Inside')])])
+      build: (b) =>
+        b.el('root', 'section', {}, [b.link('open', NONE, 'Open', 'primary'), b.el('panel', 'div', {}, [b.text('words', 'p', 'Inside')])])
     });
     place(s, def);
     const o = owner(def);
@@ -258,11 +310,19 @@ describe('the operation that makes a container a dialog or drawer', () => {
     const s = fresh();
     const def = bookingDef(s);
     const o = owner(def);
-    expect(() => applyOperations(s, [{ type: 'node.setContent', owner: o, nodeId: 'dialog', field: 'overlay', value: 'modal' }])).toThrow(/A dialog or drawer is dialog, drawer-start, drawer-end, drawer-bottom/);
-    expect(() => applyOperations(s, [{ type: 'node.setContent', owner: o, nodeId: 'body', field: 'overlay', value: 'dialog' }])).toThrow(/Only a container in a component’s design/);
+    expect(() => applyOperations(s, [{ type: 'node.setContent', owner: o, nodeId: 'dialog', field: 'overlay', value: 'modal' }])).toThrow(
+      /A dialog or drawer is dialog, drawer-start, drawer-end, drawer-bottom/
+    );
+    expect(() => applyOperations(s, [{ type: 'node.setContent', owner: o, nodeId: 'body', field: 'overlay', value: 'dialog' }])).toThrow(
+      /Only a container in a component’s design/
+    );
     home(s).nodes.box = { id: 'box', kind: 'element', tag: 'div', children: [] } as ElementNode;
     home(s).rootIds.push('box');
-    expect(() => applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'page', id: home(s).id }, nodeId: 'box', field: 'overlay', value: 'dialog' }])).toThrow(/Only a container in a component’s design/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.setContent', owner: { kind: 'page', id: home(s).id }, nodeId: 'box', field: 'overlay', value: 'dialog' }
+      ])
+    ).toThrow(/Only a container in a component’s design/);
   });
 
   it('is the assistant’s to set, with the rest of UI state, now that the site opens it (#377)', async () => {
@@ -274,9 +334,21 @@ describe('the operation that makes a container a dialog or drawer', () => {
       state: () => state,
       revision: () => 1,
       diagnostics: () => validateState(state),
-      apply: async (ops: EditOperation[]) => ((applied += 1), (state = applyOperations(state, ops).state), { ok: true, revision: 2, results: [] })
+      apply: async (ops: EditOperation[]) => (
+        (applied += 1),
+        (state = applyOperations(state, ops).state),
+        { ok: true, revision: 2, results: [] }
+      )
     } as unknown as Parameters<typeof executeTool>[2];
-    const out = await executeTool('apply_operations', JSON.stringify({ expectedRevision: 1, operations: [{ type: 'node.setContent', owner: owner(def), nodeId: 'dialog', field: 'overlay', value: 'drawer-end' }] }), host, 'c1');
+    const out = await executeTool(
+      'apply_operations',
+      JSON.stringify({
+        expectedRevision: 1,
+        operations: [{ type: 'node.setContent', owner: owner(def), nodeId: 'dialog', field: 'overlay', value: 'drawer-end' }]
+      }),
+      host,
+      'c1'
+    );
     expect(out.ok, JSON.stringify(out.content)).toBe(true);
     expect((state.components[def.id].tree!.nodes.dialog as { overlay?: string }).overlay).toBe('drawer-end');
     expect(applied).toBe(1);
@@ -298,7 +370,8 @@ describe('the generated dialog', () => {
     place(s, def);
     const out = generateProject(s).get(defFile(def))!;
     // Book (a toggle) and Reserve (sets it on) open it and say so; Cancel, outside, and Close, inside, are commands.
-    const button = (label: string) => out.slice(out.lastIndexOf('<SoLink', out.indexOf(`{"${label}"}</SoLink>`)), out.indexOf(`{"${label}"}</SoLink>`));
+    const button = (label: string) =>
+      out.slice(out.lastIndexOf('<SoLink', out.indexOf(`{"${label}"}</SoLink>`)), out.indexOf(`{"${label}"}</SoLink>`));
     for (const label of ['Book', 'Reserve']) {
       expect(button(label)).toContain('aria-haspopup="dialog" aria-expanded={so_state_booking} aria-controls={`${uid}.dialog.dialog`}');
       expect(button(label)).toContain('so_opener_1 = event.currentTarget;');
@@ -306,7 +379,9 @@ describe('the generated dialog', () => {
     expect(out).toContain('so_state_booking = false;\n\t\t\tso_opener_1 = overlayClosed(so_opener_1);');
     for (const label of ['Cancel', 'Close']) expect(button(label)).not.toMatch(/aria-(haspopup|pressed|expanded)/);
     // Named by its heading while the placement gives it words, else by its state's label.
-    expect(out).toMatch(/<dialog\s+bind:this=\{so_dialog_1\}\s+id=\{`\$\{uid\}\.dialog\.dialog`\}\s+class=\{\["so-foundation-test-booking__dialog", "so-overlay", "so-overlay--dialog"\]\} aria-label=\{has\(title\) \? undefined : "Booking form"\} aria-labelledby=\{has\(title\) \? `\$\{uid\}-title` : undefined\}/);
+    expect(out).toMatch(
+      /<dialog\s+bind:this=\{so_dialog_1\}\s+id=\{`\$\{uid\}\.dialog\.dialog`\}\s+class=\{\["so-foundation-test-booking__dialog", "so-overlay", "so-overlay--dialog"\]\} aria-label=\{has\(title\) \? undefined : "Booking form"\} aria-labelledby=\{has\(title\) \? `\$\{uid\}-title` : undefined\}/
+    );
     expect(out).toContain('<h2 class={["so-foundation-test-booking__title"]} id={`${uid}-title`}>');
     expect(out).not.toMatch(/<dialog[^>]*\sopen/);
     expect(out).toContain('$effect(() => overlayOpen(so_dialog_1, so_state_booking));');
@@ -329,7 +404,8 @@ describe('the generated dialog', () => {
     expect(out).toContain('$effect(() => overlayOpen(so_dialog_1, !so_state_booking));');
     expect(out).toContain('if (away) so_state_booking = true;');
     // Turning the state on closes it, so Reserve is a command, and Cancel (turning it off) opens it.
-    const tag = (label: string) => out.slice(out.lastIndexOf('<SoLink', out.indexOf(`{"${label}"}</SoLink>`)), out.indexOf(`{"${label}"}</SoLink>`));
+    const tag = (label: string) =>
+      out.slice(out.lastIndexOf('<SoLink', out.indexOf(`{"${label}"}</SoLink>`)), out.indexOf(`{"${label}"}</SoLink>`));
     expect(tag('Reserve')).not.toContain('aria-haspopup');
     expect(tag('Cancel')).toContain('aria-haspopup="dialog" aria-expanded={!so_state_booking}');
   });
@@ -346,14 +422,18 @@ describe('the generated dialog', () => {
     const both = fresh();
     const other = bookingDef(both, { ariaLabel: { $prop: 'title' } });
     place(both, other);
-    expect(generateProject(both).get(defFile(other))).toContain('aria-label={has(title) ? title : has(title) ? undefined : "Booking form"} aria-labelledby={!has(title) && has(title) ? `${uid}-title` : undefined}');
+    expect(generateProject(both).get(defFile(other))).toContain(
+      'aria-label={has(title) ? title : has(title) ? undefined : "Booking form"} aria-labelledby={!has(title) && has(title) ? `${uid}-title` : undefined}'
+    );
   });
 
   it('is named by its own name, falling back to its state’s label while a bound one is blank', () => {
     const named = fresh();
     const def = bookingDef(named, { ariaLabel: 'Booking' });
     place(named, def);
-    expect(generateProject(named).get(defFile(def))).toContain('class={["so-foundation-test-booking__dialog", "so-overlay", "so-overlay--dialog"]} aria-label={"Booking"}\n');
+    expect(generateProject(named).get(defFile(def))).toContain(
+      'class={["so-foundation-test-booking__dialog", "so-overlay", "so-overlay--dialog"]} aria-label={"Booking"}\n'
+    );
     const bound = fresh();
     const other = bookingDef(bound, { ariaLabel: { $prop: 'title' } });
     tree(other).nodes.title = { ...tree(other).nodes.title, tag: 'p' } as never;
@@ -368,7 +448,9 @@ describe('the generated dialog', () => {
     const out = generateProject(s, { instrument: true }).get(defFile(def))!;
     expect(out).toContain(`const sync = () => (so_previewing = html.getAttribute('data-so-bridge') === 'preview');`);
     expect(out).toContain('$effect(() => overlayOpen(so_dialog_1, so_previewing && so_state_booking));');
-    expect(out).toMatch(/\{#if so_editing\}\n\t\t<button type="button" class="so-overlay-peek" data-so-editor-only="" data-so-overlay-peek="" aria-controls=\{`\$\{uid\}\.dialog\.dialog`\} aria-expanded="false">\{"Drawer: Booking form"\}<\/button>\n\t\t<div id=\{`\$\{uid\}\.dialog\.dialog`\} class=\{[^}]*\} data-so-overlay="drawer-start" data-so-ctx=\{__so\} data-so-node="dialog">\n\t\t\t\{@render so_overlay_1\(\)\}/);
+    expect(out).toMatch(
+      /\{#if so_editing\}\n\t\t<button type="button" class="so-overlay-peek" data-so-editor-only="" data-so-overlay-peek="" aria-controls=\{`\$\{uid\}\.dialog\.dialog`\} aria-expanded="false">\{"Drawer: Booking form"\}<\/button>\n\t\t<div id=\{`\$\{uid\}\.dialog\.dialog`\} class=\{[^}]*\} data-so-overlay="drawer-start" data-so-ctx=\{__so\} data-so-node="dialog">\n\t\t\t\{@render so_overlay_1\(\)\}/
+    );
     expect(out.match(/\{@render so_overlay_1\(\)\}/g)).toHaveLength(2);
     // The site's own copy has none of the editor's.
     expect(generateProject(s).get(defFile(def))).not.toMatch(/so_editing|so_previewing|data-so-/);
@@ -388,17 +470,36 @@ describe('the checks', () => {
       build: (b) =>
         b.el('root', 'section', {}, [
           b.link('show', NONE, 'Terms', 'secondary', { stateAction: { state: 'open', op: 'toggle' } }),
-          b.el('dialog', 'div', { when: uiState('open'), overlay: 'dialog' }, [b.text('terms', 'p', 'The terms', { anchor: 'terms' }), b.slot('extra', 'extra')])
+          b.el('dialog', 'div', { when: uiState('open'), overlay: 'dialog' }, [
+            b.text('terms', 'p', 'The terms', { anchor: 'terms' }),
+            b.slot('extra', 'extra')
+          ])
         ])
     });
     const placed = place(s, def);
-    home(s).nodes.jump = { id: 'jump', kind: 'link', link: { type: 'anchor', target: 'terms' }, label: 'Read the terms', appearance: 'link' } as never;
+    home(s).nodes.jump = {
+      id: 'jump',
+      kind: 'link',
+      link: { type: 'anchor', target: 'terms' },
+      label: 'Read the terms',
+      appearance: 'link'
+    } as never;
     placed.slots = { extra: ['jump'] };
     expect(validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING')).toEqual([]);
     // A jump to it from outside the dialog lands on nothing a visitor sees.
-    home(s).nodes.outside = { id: 'outside', kind: 'link', link: { type: 'anchor', target: 'terms' }, label: 'Terms', appearance: 'link' } as never;
+    home(s).nodes.outside = {
+      id: 'outside',
+      kind: 'link',
+      link: { type: 'anchor', target: 'terms' },
+      label: 'Terms',
+      appearance: 'link'
+    } as never;
     home(s).rootIds.push('outside');
-    expect(validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING').map((d) => d.nodeId)).toEqual(['outside']);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'LINK_SECTION_MISSING')
+        .map((d) => d.nodeId)
+    ).toEqual(['outside']);
   });
 });
 
@@ -409,19 +510,29 @@ describe('the stylesheets', () => {
     const def = bookingDef(s, { styles: { base: { width: '40rem' } } });
     place(s, def);
     const css = generateProject(s).get('src/lib/siteorigin/styles/components.css')!;
-    expect(css).toContain('@media not print {\n\tdialog.so-overlay:not([open]):not(#so-print) { display: none !important; }\n\thtml:has(dialog.so-overlay) { scrollbar-gutter: stable; }\n\thtml:has(dialog.so-overlay:modal) { overflow: hidden; }\n}');
+    expect(css).toContain(
+      '@media not print {\n\tdialog.so-overlay:not([open]):not(#so-print) { display: none !important; }\n\thtml:has(dialog.so-overlay) { scrollbar-gutter: stable; }\n\thtml:has(dialog.so-overlay:modal) { overflow: hidden; }\n}'
+    );
     expect(css).toContain('overscroll-behavior: contain;');
     expect(css).toContain(':where(dialog.so-overlay--drawer-start:modal) { margin-inline: 0 auto; }');
     expect(css).toContain(':where(dialog.so-overlay--drawer-end:modal) { margin-inline: auto 0; }');
-    expect(css).toContain(':where(dialog.so-overlay--drawer-bottom:modal) { width: 100%; max-width: none; max-height: 85vh; max-height: 85dvh; margin: auto 0 0; }');
-    expect(css).toContain('@media print {\n\tdialog.so-overlay:not(#so-print), dialog.so-overlay:not(#so-print)::backdrop { display: none !important; }\n}');
+    expect(css).toContain(
+      ':where(dialog.so-overlay--drawer-bottom:modal) { width: 100%; max-width: none; max-height: 85vh; max-height: 85dvh; margin: auto 0 0; }'
+    );
+    expect(css).toContain(
+      '@media print {\n\tdialog.so-overlay:not(#so-print), dialog.so-overlay:not(#so-print)::backdrop { display: none !important; }\n}'
+    );
     // The rules come before the designs' own, at no weight, so a design's sizes for its dialog win.
     expect(css).toMatch(/\.so-foundation-test-booking__dialog \{\n\twidth: 40rem;/);
     expect(css.indexOf('so-overlay')).toBeLessThan(css.indexOf('.so-foundation-test-booking__dialog'));
     expect(FOUNDATION_BASE_CSS).toContain('.so-overlay::backdrop');
     expect(UTIL_JS).toContain('export function overlayOpen(dialog, open)');
     // The surface takes the page's own ink, in a dark section too, and a design's radius for a drawer wins.
-    expect(FOUNDATION_BASE_CSS).toMatch(/, \.so-overlay\n\) \{ --so-surface-ink: initial; --so-surface-ink-text: initial; --so-surface-ink-hover: initial; --so-table-pin-fill: initial; \}/);
-    expect(FOUNDATION_BASE_CSS).toContain('.so-overlay:where(.so-overlay--drawer-start, .so-overlay--drawer-end, .so-overlay--drawer-bottom) { border-radius: 0; }');
+    expect(FOUNDATION_BASE_CSS).toMatch(
+      /, \.so-overlay\n\) \{ --so-surface-ink: initial; --so-surface-ink-text: initial; --so-surface-ink-hover: initial; --so-table-pin-fill: initial; \}/
+    );
+    expect(FOUNDATION_BASE_CSS).toContain(
+      '.so-overlay:where(.so-overlay--drawer-start, .so-overlay--drawer-end, .so-overlay--drawer-bottom) { border-radius: 0; }'
+    );
   });
 });

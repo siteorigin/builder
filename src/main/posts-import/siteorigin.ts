@@ -45,7 +45,8 @@ export function phpUnserialize(text: string): Value | undefined {
   // When both read whole but say different things, which it is can't be told: none is taken.
   const restored = /(^|[^\r])\n/.test(text) ? unserialize(text.replace(/\r?\n/g, '\r\n'), false) : undefined;
   const written = unserialize(text, false);
-  if (restored !== undefined && written !== undefined) return JSON.stringify(restored).replace(/\\r\\n/g, '\\n') === JSON.stringify(written) ? written : undefined;
+  if (restored !== undefined && written !== undefined)
+    return JSON.stringify(restored).replace(/\\r\\n/g, '\\n') === JSON.stringify(written) ? written : undefined;
   return restored ?? written ?? unserialize(text, true);
 }
 
@@ -168,7 +169,15 @@ export const obj = (v: unknown): Obj => (isObj(v) ? v : {});
 /** A list, whether written as one or as an object keyed by number (as PHP and Page Builder's JSON both do). */
 export const list = (v: unknown): Value[] => (Array.isArray(v) ? v : isObj(v) ? Object.values(v) : []);
 /** A plain field: text or a number, on one line, its entities read. */
-export const plain = (v: unknown, max = FIELD_CHARS): string => (typeof v === 'string' ? decodeEntities(v.slice(0, max * 4), true).replace(/\s+/g, ' ').trim().slice(0, max) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+export const plain = (v: unknown, max = FIELD_CHARS): string =>
+  typeof v === 'string'
+    ? decodeEntities(v.slice(0, max * 4), true)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, max)
+    : typeof v === 'number' && Number.isFinite(v)
+      ? String(v)
+      : '';
 /** A rich field: HTML as written. */
 export const rich = (v: unknown): string => (typeof v === 'string' ? v.slice(0, RICH_CHARS) : '');
 export const truthy = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'on' || v === 'true';
@@ -218,14 +227,36 @@ export type SoWidget =
    * `pictures`: each item shows its picture, as a picture beside its words rather than an icon. `titleLinks`: each item's
    * link is its title's (#2491), never a link of its own under its words.
    */
-  | { kind: 'features'; title: string; items: Array<{ title: string; html: string; more: SoButton | null; picture: SoPicture | null }>; pictures?: true; titleLinks?: true }
+  | {
+      kind: 'features';
+      title: string;
+      items: Array<{ title: string; html: string; more: SoButton | null; picture: SoPicture | null }>;
+      pictures?: true;
+      titleLinks?: true;
+    }
   /**
    * `tabs`: shown as tabs on the old site, each panel's title its tab's label (#2491). `heading`: the HTML of a heading
    * right above it on the old site (#3654), its section's heading, or above it in the text.
    */
   | { kind: 'accordion'; title: string; items: Array<{ title: string; html: string }>; tabs?: true; heading?: string }
-  | { kind: 'testimonials'; title: string; items: Array<{ name: string; role: string; html: string; picture: SoPicture | null; href: string }> }
-  | { kind: 'prices'; title: string; columns: Array<{ title: string; sub: string; price: string; per: string; featured: boolean; features: string[]; button: SoButton | null }> }
+  | {
+      kind: 'testimonials';
+      title: string;
+      items: Array<{ name: string; role: string; html: string; picture: SoPicture | null; href: string }>;
+    }
+  | {
+      kind: 'prices';
+      title: string;
+      columns: Array<{
+        title: string;
+        sub: string;
+        price: string;
+        per: string;
+        featured: boolean;
+        features: string[];
+        button: SoButton | null;
+      }>;
+    }
   /** `caption`: its own; `libraryCaption`: its picture's in the media library, which the export lists (#2491). */
   | { kind: 'image'; title: string; picture: SoPicture; href: string; newTab: boolean; caption?: string; libraryCaption?: true }
   /** `heading`: as an accordion's. */
@@ -265,7 +296,12 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
     case 'WP_Widget_Text':
     case 'WP_Widget_Black_Studio_TinyMCE':
       // A text widget's paragraphs are WordPress's to add when it says so (`filter`), or when it is the visual editor's.
-      return { kind: 'text', title: plain(w.title), html: rich(w.text), autop: truthy(w.filter) || w.filter === 'content' || truthy(w.visual) };
+      return {
+        kind: 'text',
+        title: plain(w.title),
+        html: rich(w.text),
+        autop: truthy(w.filter) || w.filter === 'content' || truthy(w.visual)
+      };
     case 'WP_Widget_Custom_HTML':
       return { kind: 'text', title: plain(w.title), html: rich(w.content), autop: false };
     case 'SiteOrigin_Widget_Headline_Widget': {
@@ -295,7 +331,11 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
               const one = button(inner.text, inner.url, inner.new_window);
               return one ? [one] : [];
             }),
-            picture: picture(bg.image || frame.foreground_image || frame.background_image, bg.image_fallback || frame.foreground_image_fallback || frame.background_image_fallback, bg.alt)
+            picture: picture(
+              bg.image || frame.foreground_image || frame.background_image,
+              bg.image_fallback || frame.foreground_image_fallback || frame.background_image_fallback,
+              bg.alt
+            )
           };
         })
         .filter((f) => f.html.trim() || f.buttons.length || f.picture);
@@ -307,7 +347,12 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
         .map((f) => {
           const o = obj(f);
           const more = plain(o.more_text, 200);
-          return { title: plain(o.title), html: rich(o.text), more: more ? button(more, o.more_url, w.new_window) : null, picture: picture(o.icon_image, o.icon_image_fallback) };
+          return {
+            title: plain(o.title),
+            html: rich(o.text),
+            more: more ? button(more, o.more_url, w.new_window) : null,
+            picture: picture(o.icon_image, o.icon_image_fallback)
+          };
         })
         .filter((f) => f.title || f.html.trim());
       return items.length ? { kind: 'features', title: plain(w.title), items } : null;
@@ -325,7 +370,13 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
         .slice(0, MAX_ITEMS)
         .map((t) => {
           const o = obj(t);
-          return { name: plain(o.name), role: plain(o.location), html: rich(o.text), picture: picture(o.image, o.image_fallback, o.name), href: soHref(o.url) };
+          return {
+            name: plain(o.name),
+            role: plain(o.location),
+            html: rich(o.text),
+            picture: picture(o.image, o.image_fallback, o.name),
+            href: soHref(o.url)
+          };
         })
         .filter((t) => t.html.trim() || t.name);
       return items.length ? { kind: 'testimonials', title: plain(w.title), items } : null;
@@ -358,7 +409,15 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
     }
     case 'WP_Widget_Media_Image': {
       const p = picture(w.attachment_id, w.url, w.alt);
-      return p ? { kind: 'image', title: plain(w.title), picture: p, href: w.link_type === 'custom' || w.link_type === undefined ? soHref(w.link_url) : '', newTab: plain(w.link_target_blank) === '_blank' } : null;
+      return p
+        ? {
+            kind: 'image',
+            title: plain(w.title),
+            picture: p,
+            href: w.link_type === 'custom' || w.link_type === undefined ? soHref(w.link_url) : '',
+            newTab: plain(w.link_target_blank) === '_blank'
+          }
+        : null;
     }
     case 'SiteOrigin_Widget_Video_Widget': {
       const v = obj(w.video);
@@ -367,8 +426,10 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
       // address of one, which plays whether or not the export lists the file.
       const sources = list(v.self_sources).map(obj);
       const external = plain(w.external_video ?? v.external_video ?? w.video_external);
-      const file = sources.map((x) => attachment(x.self_video)).find(Boolean) || attachment(w.self_video ?? v.self_video ?? w.video_self_hosted);
-      const fallback = sources.map((x) => plain(x.self_video_fallback)).find(Boolean) || plain(w.self_video_fallback ?? v.self_video_fallback);
+      const file =
+        sources.map((x) => attachment(x.self_video)).find(Boolean) || attachment(w.self_video ?? v.self_video ?? w.video_self_hosted);
+      const fallback =
+        sources.map((x) => plain(x.self_video_fallback)).find(Boolean) || plain(w.self_video_fallback ?? v.self_video_fallback);
       const self = (w.host_type ?? v.host_type) === 'self';
       const url = self ? fallback : external || fallback;
       return url || file ? { kind: 'video', title: plain(w.title), url, file: self || !url ? file : '' } : null;
@@ -574,7 +635,14 @@ export function pageBuilderParts(content: string, panelsMeta: string | undefined
 // ---------------------------------------------------------------------------
 
 /** Text as HTML: never markup, nor a shortcode the post's reader would read (its brackets written as entities). */
-export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
+export const esc = (s: string) =>
+  s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/\[/g, '&#91;')
+    .replace(/\]/g, '&#93;');
 const BUTTONS = /\[\s*buttons\s*\]/gi;
 const anchor = (b: SoButton) => `<a href="${esc(b.href)}"${b.newTab ? ' target="_blank"' : ''}>${esc(b.label || b.href)}</a>`;
 const heading = (level: number, text: string) => (text ? `<h${level}>${esc(text)}</h${level}>` : '');
@@ -607,7 +675,10 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
           const buttons = f.buttons.length ? `<p>${f.buttons.map(anchor).join(' ')}</p>` : '';
           // A frame places its buttons with `[buttons]`, or under its text without one.
           const placed = new RegExp(BUTTONS.source, 'i').test(f.html);
-          const body = text(f.html.replace(BUTTONS, '\n\n[[so-buttons]]\n\n')).replace(/(?:<p>\s*)?\[\[so-buttons\]\](?:\s*<\/p>)?/g, () => buttons);
+          const body = text(f.html.replace(BUTTONS, '\n\n[[so-buttons]]\n\n')).replace(
+            /(?:<p>\s*)?\[\[so-buttons\]\](?:\s*<\/p>)?/g,
+            () => buttons
+          );
           return (f.picture ? `<p>${img(f.picture)}</p>` : '') + body + (placed ? '' : buttons);
         })
         .join('');
@@ -626,12 +697,27 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
     case 'accordion':
       return (w.heading ?? '') + heading(2, w.title) + w.items.map((p) => heading(3, p.title) + text(p.html)).join('');
     case 'testimonials':
-      return heading(2, w.title) + w.items.map((t) => `<blockquote>${text(t.html)}</blockquote>${t.name || t.role ? `<p>${esc([t.name, t.role].filter(Boolean).join(', '))}</p>` : ''}`).join('');
+      return (
+        heading(2, w.title) +
+        w.items
+          .map(
+            (t) =>
+              `<blockquote>${text(t.html)}</blockquote>${t.name || t.role ? `<p>${esc([t.name, t.role].filter(Boolean).join(', '))}</p>` : ''}`
+          )
+          .join('')
+      );
     case 'prices':
       return (
         heading(2, w.title) +
         w.columns
-          .map((c) => heading(3, c.title) + (c.sub ? `<p>${esc(c.sub)}</p>` : '') + (c.price ? `<p><strong>${esc(c.price)}</strong>${c.per ? ` ${esc(c.per)}` : ''}</p>` : '') + (c.features.length ? `<ul>${c.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>` : '') + (c.button ? `<p>${anchor(c.button)}</p>` : ''))
+          .map(
+            (c) =>
+              heading(3, c.title) +
+              (c.sub ? `<p>${esc(c.sub)}</p>` : '') +
+              (c.price ? `<p><strong>${esc(c.price)}</strong>${c.per ? ` ${esc(c.per)}` : ''}</p>` : '') +
+              (c.features.length ? `<ul>${c.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>` : '') +
+              (c.button ? `<p>${anchor(c.button)}</p>` : '')
+          )
           .join('')
       );
     case 'image': {
@@ -717,7 +803,8 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
   const link = (b: SoButton | null) => (b?.href ? r.link(b.href, b.newTab) : null);
   // The words of a heading above it on the old site (#3654), its section's heading.
   const above = (w.kind === 'accordion' || w.kind === 'video') && w.heading ? r.plain(w.heading) : '';
-  const action = (b: SoButton | null, label: string, to: string) => (b && b.label ? { [label]: b.label, ...(link(b) ? { [to]: link(b) } : {}) } : {});
+  const action = (b: SoButton | null, label: string, to: string) =>
+    b && b.label ? { [label]: b.label, ...(link(b) ? { [to]: link(b) } : {}) } : {};
   switch (w.kind) {
     case 'cta': {
       if (!w.title && !w.sub) return null;
@@ -735,7 +822,14 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
         out.push({
           componentId: image ? 'hero.split' : 'hero.centered',
           // Under the page's introduction, which holds its title.
-          props: { heading: title, headingLevel: 'h2', lead: r.plain(rest), ...action(one ?? null, 'primaryLabel', 'primaryLink'), ...action(two ?? null, 'secondaryLabel', 'secondaryLink'), ...(image ? { image } : {}) }
+          props: {
+            heading: title,
+            headingLevel: 'h2',
+            lead: r.plain(rest),
+            ...action(one ?? null, 'primaryLabel', 'primaryLink'),
+            ...action(two ?? null, 'secondaryLabel', 'secondaryLink'),
+            ...(image ? { image } : {})
+          }
         });
       }
       return out.length ? out : null;
@@ -750,7 +844,13 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
             // Its pictures on alternate sides, as the section shows them.
             items: items.map((f, j) => {
               const image = r.image(f.picture);
-              return { title: f.title, text: r.plain(f.html), ...(image ? { image } : {}), side: j % 2 ? 'start' : 'end', ...(f.more ? action({ ...f.more, label: f.more.label || f.title }, 'linkLabel', 'link') : {}) };
+              return {
+                title: f.title,
+                text: r.plain(f.html),
+                ...(image ? { image } : {}),
+                side: j % 2 ? 'start' : 'end',
+                ...(f.more ? action({ ...f.more, label: f.more.label || f.title }, 'linkLabel', 'link') : {})
+              };
             })
           }
         }));
@@ -758,7 +858,11 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
         componentId: 'features.grid',
         props: {
           heading: i ? '' : w.title,
-          items: items.map((f) => ({ title: f.title, description: r.plain(f.html), ...(f.more ? action(f.more, 'linkLabel', 'link') : {}) }))
+          items: items.map((f) => ({
+            title: f.title,
+            description: r.plain(f.html),
+            ...(f.more ? action(f.more, 'linkLabel', 'link') : {})
+          }))
         }
       }));
     case 'accordion': {
@@ -766,7 +870,10 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       const title = w.title || above;
       if (w.tabs && w.items.length >= 2 && w.items.length <= 6 && w.items.every((p) => p.title)) {
         const copies = w.items.map((p) => r.rich(p.html));
-        if (copies.every((c): c is RichText => !!c && c.length > 0)) return [{ componentId: 'tabs.showcase', props: { heading: title, tabs: w.items.map((p, i) => ({ label: p.title, copy: copies[i] })) } }];
+        if (copies.every((c): c is RichText => !!c && c.length > 0))
+          return [
+            { componentId: 'tabs.showcase', props: { heading: title, tabs: w.items.map((p, i) => ({ label: p.title, copy: copies[i] })) } }
+          ];
       }
       // A question needs its answer, and an answer its question, as the site's list of them shows them, each answer with
       // its formatting and links; one with a picture, or anything else a section can't hold, keeps it all in the page's text.
@@ -774,12 +881,23 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       const drawer = (html: string): RichText => (r.rich(html) ?? []).map((b) => (b.type === 'h2' ? { ...b, type: 'h3' } : b));
       const items = w.items.map((p) => ({ question: p.title, answer: drawer(p.html) }));
       if (items.some((p) => !p.question || !p.answer.length)) return null;
-      return chunks(items, SECTION_ITEMS.faq).map((list, i) => ({ componentId: 'faq.list', props: { heading: i ? '' : title, items: list, structuredData: false } }));
+      return chunks(items, SECTION_ITEMS.faq).map((list, i) => ({
+        componentId: 'faq.list',
+        props: { heading: i ? '' : title, items: list, structuredData: false }
+      }));
     }
     case 'testimonials': {
-      const items = w.items.map((t) => ({ quote: r.plain(t.html), name: t.name, role: t.role, ...(r.image(t.picture) ? { portrait: r.image(t.picture) } : {}) }));
+      const items = w.items.map((t) => ({
+        quote: r.plain(t.html),
+        name: t.name,
+        role: t.role,
+        ...(r.image(t.picture) ? { portrait: r.image(t.picture) } : {})
+      }));
       if (items.some((t) => !t.quote)) return null;
-      return chunks(items, SECTION_ITEMS.testimonials).map((list, i) => ({ componentId: 'testimonials.grid', props: { heading: i ? '' : w.title, items: list } }));
+      return chunks(items, SECTION_ITEMS.testimonials).map((list, i) => ({
+        componentId: 'testimonials.grid',
+        props: { heading: i ? '' : w.title, items: list }
+      }));
     }
     case 'prices':
       return chunks(w.columns, SECTION_ITEMS.plans).map((cols, i) => ({
@@ -798,7 +916,9 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       }));
     case 'video':
       // A video on the old site alone is never fetched: it goes into the text as a link to it.
-      return w.url && !w.file && /^https:\/\//i.test(w.url) && parseVideoUrl(w.url) ? [{ componentId: 'media.video', props: { ...(above ? { heading: above } : {}), title: w.title, url: { url: w.url } } }] : null;
+      return w.url && !w.file && /^https:\/\//i.test(w.url) && parseVideoUrl(w.url)
+        ? [{ componentId: 'media.video', props: { ...(above ? { heading: above } : {}), title: w.title, url: { url: w.url } } }]
+        : null;
     default:
       return null;
   }
@@ -806,6 +926,9 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
 
 /** What the import notes call a widget it can't bring: its class, without SiteOrigin's prefixes. */
 export function widgetName(cls: string): string {
-  const short = cls.replace(/^.*\\/, '').replace(/^(SiteOrigin_Widgets?_|SiteOrigin_Panels_Widgets?_|WP_Widget_)/, '').replace(/_Widget$/, '');
+  const short = cls
+    .replace(/^.*\\/, '')
+    .replace(/^(SiteOrigin_Widgets?_|SiteOrigin_Panels_Widgets?_|WP_Widget_)/, '')
+    .replace(/_Widget$/, '');
   return (short || cls).replace(/_/g, ' ').slice(0, 80);
 }

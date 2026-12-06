@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { OPERATION_SCHEMAS, validateOperation } from '@shared/ops';
 import { FORM_DESTINATIONS } from '@shared/form-contract';
-import { canCall, canEditOperation, checkEditBatch, checkRpcRequest, COLLABORATOR_METHODS, COLLABORATOR_OPERATIONS, COPY_EDITOR_METHODS, HOST_ONLY_PROPS, LIVE_BATCH_MAX_COPIES, LIVE_BATCH_MAX_OPERATIONS, VIEWER_METHODS } from '@shared/live/capabilities';
+import {
+  canCall,
+  canEditOperation,
+  checkEditBatch,
+  checkRpcRequest,
+  COLLABORATOR_METHODS,
+  COLLABORATOR_OPERATIONS,
+  COPY_EDITOR_METHODS,
+  HOST_ONLY_PROPS,
+  LIVE_BATCH_MAX_COPIES,
+  LIVE_BATCH_MAX_OPERATIONS,
+  VIEWER_METHODS
+} from '@shared/live/capabilities';
 import { COPY_EDITOR_OPERATIONS } from '@shared/live/copy-editor';
 import { GUEST_ROLES, leastRole, narrower } from '@shared/live/limits';
 
@@ -222,7 +234,17 @@ describe('role methods', () => {
   it('lets a viewer read the project, and a copy editor and a collaborator also edit it', () => {
     expect(VIEWER_METHODS).toEqual(['project.snapshot', 'notes.list', 'notes.add']);
     expect(COPY_EDITOR_METHODS).toEqual(['project.snapshot', 'notes.list', 'notes.add', 'project.apply']);
-    expect(COLLABORATOR_METHODS).toEqual(['project.snapshot', 'notes.list', 'notes.add', 'project.apply', 'notes.resolve', 'notes.delete', 'ai.send', 'ai.stop', 'ai.answer']);
+    expect(COLLABORATOR_METHODS).toEqual([
+      'project.snapshot',
+      'notes.list',
+      'notes.add',
+      'project.apply',
+      'notes.resolve',
+      'notes.delete',
+      'ai.send',
+      'ai.stop',
+      'ai.answer'
+    ]);
     for (const role of ['viewer', 'copy-editor', 'collaborator'] as const) {
       expect(canCall(role, 'notes.list')).toBe(true);
       expect(canCall(role, 'notes.add')).toBe(true);
@@ -289,45 +311,86 @@ describe('role operations', () => {
       expect(canEditOperation('viewer', type)).toBe(false);
       expect(canEditOperation('copy-editor', type), type).toBe((COPY_EDITOR_OPERATIONS as readonly string[]).includes(type));
     }
-    expect([...COPY_EDITOR_OPERATIONS].sort()).toEqual(['entry.create', 'entry.update', 'instance.editTable', 'instance.setProp', 'node.setContent', 'page.update']);
+    expect([...COPY_EDITOR_OPERATIONS].sort()).toEqual([
+      'entry.create',
+      'entry.update',
+      'instance.editTable',
+      'instance.setProp',
+      'node.setContent',
+      'page.update'
+    ]);
   });
 
   it('refuses code, settings, theme, import and asset-library edits to both roles', () => {
-    for (const role of GUEST_ROLES) for (const type of [...REFUSED_OPERATIONS, 'page.future', 'toString', '']) expect(canEditOperation(role, type), `${role} ${type}`).toBe(false);
+    for (const role of GUEST_ROLES)
+      for (const type of [...REFUSED_OPERATIONS, 'page.future', 'toString', ''])
+        expect(canEditOperation(role, type), `${role} ${type}`).toBe(false);
   });
 });
 
 describe('checking a batch', () => {
   it('lets a collaborator add the site theme’s layouts and patterns, and leaves another theme’s to the host', () => {
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'About', layoutId: 'about' }] })).toMatchObject({ ok: true });
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'pattern.insert', owner: page, parentId: null, patternId: 'cta' }] })).toMatchObject({ ok: true });
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'About', layoutId: 'about', layoutTheme: 'studio' }] })).toMatchObject({ ok: false });
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'pattern.insert', owner: page, parentId: null, patternId: 'cta', packId: 'studio' }] })).toMatchObject({ ok: false });
-    expect(checkEditBatch('copy-editor', { operations: [{ type: 'theme.applyVariation', variationId: 'ink' }] })).toMatchObject({ ok: false });
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'About', layoutId: 'about' }] })).toMatchObject({
+      ok: true
+    });
+    expect(
+      checkEditBatch('collaborator', { operations: [{ type: 'pattern.insert', owner: page, parentId: null, patternId: 'cta' }] })
+    ).toMatchObject({ ok: true });
+    expect(
+      checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'About', layoutId: 'about', layoutTheme: 'studio' }] })
+    ).toMatchObject({ ok: false });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'pattern.insert', owner: page, parentId: null, patternId: 'cta', packId: 'studio' }]
+      })
+    ).toMatchObject({ ok: false });
+    expect(checkEditBatch('copy-editor', { operations: [{ type: 'theme.applyVariation', variationId: 'ink' }] })).toMatchObject({
+      ok: false
+    });
   });
 
   it('accepts a collaborator’s visual edits and returns them as parsed, not as sent', () => {
-    const result = checkEditBatch('collaborator', { operations: [{ ...setText, note: 'dropped' }, setStyle], expectedRevision: 4, label: 'Edit text' });
+    const result = checkEditBatch('collaborator', {
+      operations: [{ ...setText, note: 'dropped' }, setStyle],
+      expectedRevision: 4,
+      label: 'Edit text'
+    });
     expect(result).toEqual({ ok: true, value: { operations: [setText, setStyle], expectedRevision: 4, label: 'Edit text' } });
   });
 
   it('keeps edits on pages and the shared header and footer', () => {
-    expect(checkEditBatch('collaborator', { operations: [{ ...setText, owner: { kind: 'shell', id: 'header' } }] })).toMatchObject({ ok: true });
+    expect(checkEditBatch('collaborator', { operations: [{ ...setText, owner: { kind: 'shell', id: 'header' } }] })).toMatchObject({
+      ok: true
+    });
     // The same operations on a page are ordinary edits, so the refusals below are for where they land.
-    for (const op of [{ type: 'node.setStateAction', owner: page, nodeId: 'n_button', action: null }, { type: 'node.setBinding', owner: page, nodeId: 'n_title', field: 'text', binding: { $entry: 'title' } }])
+    for (const op of [
+      { type: 'node.setStateAction', owner: page, nodeId: 'n_button', action: null },
+      { type: 'node.setBinding', owner: page, nodeId: 'n_title', field: 'text', binding: { $entry: 'title' } }
+    ])
       expect(checkEditBatch('collaborator', { operations: [op] }), op.type).toMatchObject({ ok: true });
     // Component definitions and collection layouts are shared designs, whatever operation would reach them.
-    for (const owner of [{ kind: 'component', id: 'cmp_hero' }, { kind: 'template', id: 'posts' }]) {
+    for (const owner of [
+      { kind: 'component', id: 'cmp_hero' },
+      { kind: 'template', id: 'posts' }
+    ]) {
       for (const op of [
         { ...setText, owner },
         { ...setStyle, owner },
         { type: 'node.setStateAction', owner, nodeId: 'n_button', action: null },
         { type: 'node.setBinding', owner, nodeId: 'n_title', field: 'text', binding: { $entry: 'title' } }
       ])
-        expect(checkEditBatch('collaborator', { operations: [op] }), `${op.type} in ${owner.kind}`).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
-      expect(checkEditBatch('collaborator', { operations: [{ type: 'node.copy', owner: page, nodeId: 'n_card', toOwner: owner }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+        expect(checkEditBatch('collaborator', { operations: [op] }), `${op.type} in ${owner.kind}`).toMatchObject({
+          ok: false,
+          error: { code: 'PERMISSION_DENIED', operationIndex: 0 }
+        });
+      expect(
+        checkEditBatch('collaborator', { operations: [{ type: 'node.copy', owner: page, nodeId: 'n_card', toOwner: owner }] })
+      ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
       // Every operation of a batch is checked, not just the first.
-      expect(checkEditBatch('collaborator', { operations: [setText, setStyle, { ...setText, owner }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 2 } });
+      expect(checkEditBatch('collaborator', { operations: [setText, setStyle, { ...setText, owner }] })).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', operationIndex: 2 }
+      });
     }
   });
 
@@ -335,24 +398,75 @@ describe('checking a batch', () => {
     // Exactly the settings that send a form's messages to someone's account are protected.
     expect([...HOST_ONLY_PROPS].sort()).toEqual([...FORM_DESTINATIONS].sort());
     for (const prop of HOST_ONLY_PROPS) {
-      expect(checkEditBatch('collaborator', { operations: [{ type: 'instance.setProp', owner: page, nodeId: 'n_form', prop, value: 'https://elsewhere.example/f/1' }] }), prop).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
-      expect(checkEditBatch('collaborator', { operations: [{ type: 'node.insert', owner: page, parentId: null, componentId: 'contact.form', props: { heading: 'Write to us', [prop]: 'x' } }] }), prop).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+      expect(
+        checkEditBatch('collaborator', {
+          operations: [{ type: 'instance.setProp', owner: page, nodeId: 'n_form', prop, value: 'https://elsewhere.example/f/1' }]
+        }),
+        prop
+      ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+      expect(
+        checkEditBatch('collaborator', {
+          operations: [
+            {
+              type: 'node.insert',
+              owner: page,
+              parentId: null,
+              componentId: 'contact.form',
+              props: { heading: 'Write to us', [prop]: 'x' }
+            }
+          ]
+        }),
+        prop
+      ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
     }
     // The form's other properties, and inserting one without its settings, are ordinary edits; so is a property
     // that only shares a name with a form setting on another component.
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'instance.setProp', owner: page, nodeId: 'n_form', prop: 'heading', value: 'Say hello' }] })).toMatchObject({ ok: true });
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'instance.setProp', owner: page, nodeId: 'n_card', prop: 'provider', value: 'Acme Plumbing' }] })).toMatchObject({ ok: true });
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'node.insert', owner: page, parentId: null, componentId: 'contact.form', props: { heading: 'Write to us' } }] })).toMatchObject({ ok: true });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'instance.setProp', owner: page, nodeId: 'n_form', prop: 'heading', value: 'Say hello' }]
+      })
+    ).toMatchObject({ ok: true });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'instance.setProp', owner: page, nodeId: 'n_card', prop: 'provider', value: 'Acme Plumbing' }]
+      })
+    ).toMatchObject({ ok: true });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'node.insert', owner: page, parentId: null, componentId: 'contact.form', props: { heading: 'Write to us' } }]
+      })
+    ).toMatchObject({ ok: true });
   });
 
   it('lets a collaborator rename, move and lay out a page, but not publish, hide or redirect it', () => {
     expect(
       checkEditBatch('collaborator', {
-        operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About us', route: '/about-us/', navLabel: 'About', showHeader: false, showFooter: true, socialImage: 'img_1' }]
+        operations: [
+          {
+            type: 'page.update',
+            pageId: 'pg_about',
+            title: 'About us',
+            route: '/about-us/',
+            navLabel: 'About',
+            showHeader: false,
+            showFooter: true,
+            socialImage: 'img_1'
+          }
+        ]
       })
     ).toMatchObject({ ok: true });
-    for (const field of [{ draft: false }, { draft: true }, { noindex: true }, { searchHidden: true }, { canonical: 'https://elsewhere.example/' }, { structuredData: { type: 'WebPage' } }])
-      expect(checkEditBatch('collaborator', { operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About', ...field }] }), Object.keys(field)[0]).toMatchObject({
+    for (const field of [
+      { draft: false },
+      { draft: true },
+      { noindex: true },
+      { searchHidden: true },
+      { canonical: 'https://elsewhere.example/' },
+      { structuredData: { type: 'WebPage' } }
+    ])
+      expect(
+        checkEditBatch('collaborator', { operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About', ...field }] }),
+        Object.keys(field)[0]
+      ).toMatchObject({
         ok: false,
         error: { code: 'PERMISSION_DENIED', message: expect.stringContaining(Object.keys(field)[0]), operationIndex: 0 }
       });
@@ -361,26 +475,52 @@ describe('checking a batch', () => {
   it('holds a batch to a few copies, which could otherwise each double the page', () => {
     const copy = { type: 'node.duplicate', owner: page, nodeId: 'n_section' };
     expect(checkEditBatch('collaborator', { operations: Array(LIVE_BATCH_MAX_COPIES).fill(copy) })).toMatchObject({ ok: true });
-    expect(checkEditBatch('collaborator', { operations: [...Array(LIVE_BATCH_MAX_COPIES).fill(copy), { type: 'page.duplicate', pageId: 'pg_home' }] })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: LIVE_BATCH_MAX_COPIES } });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [...Array(LIVE_BATCH_MAX_COPIES).fill(copy), { type: 'page.duplicate', pageId: 'pg_home' }]
+      })
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: LIVE_BATCH_MAX_COPIES } });
   });
 
   it('keeps a draft duplicate to the host', () => {
     expect(checkEditBatch('collaborator', { operations: [{ type: 'page.duplicate', pageId: 'pg_about' }] })).toMatchObject({ ok: true });
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.duplicate', pageId: 'pg_about', draft: true }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('Only the host') } });
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.duplicate', pageId: 'pg_about', draft: true }] })).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('Only the host') }
+    });
   });
 
   it('lets a collaborator add a page, but not make it a draft', () => {
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'Workshops', route: '/workshops/', layoutId: 'services', addToNavigation: true }] })).toMatchObject({ ok: true });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'page.create', title: 'Workshops', route: '/workshops/', layoutId: 'services', addToNavigation: true }]
+      })
+    ).toMatchObject({ ok: true });
     for (const field of [{ draft: true }, { draft: false }])
-      expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'News', ...field }] }), Object.keys(field)[0]).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+      expect(
+        checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'News', ...field }] }),
+        Object.keys(field)[0]
+      ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
   });
 
   it('refuses a page operation carrying the article details pages no longer have (#2320)', () => {
     for (const role of ['collaborator'] as const)
-      for (const field of [{ articleDate: '2026-01-01' }, { byline: 'By Ana Ruiz' }, { excerpt: 'Spring dates' }, { newsHidden: false }, { article: false }])
-        for (const op of [{ type: 'page.create', title: 'News', ...field }, { type: 'page.update', pageId: 'pg_about', ...field }])
+      for (const field of [
+        { articleDate: '2026-01-01' },
+        { byline: 'By Ana Ruiz' },
+        { excerpt: 'Spring dates' },
+        { newsHidden: false },
+        { article: false }
+      ])
+        for (const op of [
+          { type: 'page.create', title: 'News', ...field },
+          { type: 'page.update', pageId: 'pg_about', ...field }
+        ])
           // Refused as an operation this version does not have, wherever it sits in the batch.
-          expect(checkEditBatch(role, { operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About' }, op] }), `${role} ${op.type} ${Object.keys(field)[0]}`).toMatchObject({
+          expect(
+            checkEditBatch(role, { operations: [{ type: 'page.update', pageId: 'pg_about', title: 'About' }, op] }),
+            `${role} ${op.type} ${Object.keys(field)[0]}`
+          ).toMatchObject({
             ok: false,
             error: { code: 'INVALID_ARGUMENT', operationIndex: 1, message: expect.stringContaining(Object.keys(field)[0]) }
           });
@@ -388,7 +528,10 @@ describe('checking a batch', () => {
 
   it('takes a copy editor’s text and property edits, and refuses every structural one before anything runs', () => {
     const setProp = { type: 'instance.setProp', owner: page, nodeId: 'n_hero', prop: 'heading', value: 'Fresh bread' };
-    expect(checkEditBatch('copy-editor', { operations: [setText, setProp], expectedRevision: 2, label: 'Reword' })).toEqual({ ok: true, value: { operations: [setText, setProp], expectedRevision: 2, label: 'Reword' } });
+    expect(checkEditBatch('copy-editor', { operations: [setText, setProp], expectedRevision: 2, label: 'Reword' })).toEqual({
+      ok: true,
+      value: { operations: [setText, setProp], expectedRevision: 2, label: 'Reword' }
+    });
     // Layout, styles and structure, each an edit a collaborator may make.
     for (const op of [
       setStyle,
@@ -402,10 +545,15 @@ describe('checking a batch', () => {
       { type: 'token.set', tokenId: 'color.primary', value: '#123456' }
     ]) {
       expect(checkEditBatch('collaborator', { operations: [op] }), op.type).toMatchObject({ ok: true });
-      expect(checkEditBatch('copy-editor', { operations: [setText, op] }), op.type).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 1 } });
+      expect(checkEditBatch('copy-editor', { operations: [setText, op] }), op.type).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', operationIndex: 1 }
+      });
     }
     // The shared header and footer's words are a page's copy (#2340).
-    expect(checkEditBatch('copy-editor', { operations: [{ ...setText, owner: { kind: 'shell', id: 'header' } }] })).toMatchObject({ ok: true });
+    expect(checkEditBatch('copy-editor', { operations: [{ ...setText, owner: { kind: 'shell', id: 'header' } }] })).toMatchObject({
+      ok: true
+    });
     // The operations it may make, reaching past what it may change: a component's design, a list item's field, a binding,
     // where a contact form sends, an element's link.
     for (const op of [
@@ -417,7 +565,10 @@ describe('checking a batch', () => {
       { ...setProp, prop: 'endpoint', value: 'https://evil.example/f' },
       { ...setText, field: 'link', value: { href: 'https://evil.example/' } }
     ])
-      expect(checkEditBatch('copy-editor', { operations: [op] }), JSON.stringify(op)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+      expect(checkEditBatch('copy-editor', { operations: [op] }), JSON.stringify(op)).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', operationIndex: 0 }
+      });
   });
 
   it('refuses any edit from a viewer', () => {
@@ -427,7 +578,12 @@ describe('checking a batch', () => {
   it('refuses a whole batch when one operation is not allowed, naming it', () => {
     expect(checkEditBatch('collaborator', { operations: [setText, updateSource] })).toEqual({
       ok: false,
-      error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('component.updateSource'), recoverable: false, operationIndex: 1 }
+      error: {
+        code: 'PERMISSION_DENIED',
+        message: expect.stringContaining('component.updateSource'),
+        recoverable: false,
+        operationIndex: 1
+      }
     });
     for (const op of [
       { type: 'component.createCode', name: 'X', source: '<p>x</p>' },
@@ -437,23 +593,62 @@ describe('checking a batch', () => {
       { type: 'theme.apply', themeId: 'other' },
       { type: 'asset.relink', assetId: 'a1', file: 'static/assets/a.png', mime: 'image/png', bytes: 1, hash: 'x' }
     ])
-      expect(checkEditBatch('collaborator', { operations: [op] }), op.type).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+      expect(checkEditBatch('collaborator', { operations: [op] }), op.type).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', operationIndex: 0 }
+      });
   });
 
   it('refuses an allowed operation that is not valid, before anything runs', () => {
-    expect(checkEditBatch('collaborator', { operations: [setText, { ...setStyle, nodeId: undefined }] })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 1 } });
+    expect(checkEditBatch('collaborator', { operations: [setText, { ...setStyle, nodeId: undefined }] })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', operationIndex: 1 }
+    });
     // Reserved lookup names are refused as the local pipeline refuses them.
-    expect(checkEditBatch('collaborator', { operations: [{ ...setText, nodeId: '__proto__' }] })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 0 } });
-    expect(checkEditBatch('collaborator', { operations: [{ nodeId: 'n_1' }] })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 0 } });
-    expect(checkEditBatch('collaborator', { operations: [null] })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 0 } });
-    expect(checkEditBatch('collaborator', { operations: [setText, [setText]] })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 1 } });
-    expect(checkEditBatch('collaborator', { operations: [JSON.parse('{"type":"node.setContent","__proto__":{"x":1},"owner":{"kind":"page","id":"pg_home"},"nodeId":"n","field":"text","value":"x"}')] })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 0 } });
+    expect(checkEditBatch('collaborator', { operations: [{ ...setText, nodeId: '__proto__' }] })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', operationIndex: 0 }
+    });
+    expect(checkEditBatch('collaborator', { operations: [{ nodeId: 'n_1' }] })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', operationIndex: 0 }
+    });
+    expect(checkEditBatch('collaborator', { operations: [null] })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', operationIndex: 0 }
+    });
+    expect(checkEditBatch('collaborator', { operations: [setText, [setText]] })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', operationIndex: 1 }
+    });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [
+          JSON.parse(
+            '{"type":"node.setContent","__proto__":{"x":1},"owner":{"kind":"page","id":"pg_home"},"nodeId":"n","field":"text","value":"x"}'
+          )
+        ]
+      })
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 0 } });
     // A reserved name inside a list of IDs is refused too, before the engine looks it up.
     for (const reserved of ['__proto__', 'constructor', 'prototype'])
-      expect(checkEditBatch('collaborator', { operations: [{ type: 'page.reorder', pageIds: ['pg_home', reserved] }] }), reserved).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 0 } });
+      expect(
+        checkEditBatch('collaborator', { operations: [{ type: 'page.reorder', pageIds: ['pg_home', reserved] }] }),
+        reserved
+      ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: 0 } });
     // Content may hold those words, in a property of any name.
-    expect(validateOperation({ type: 'node.insert', owner: page, parentId: null, componentId: 'content.text', props: { careerPath: ['prototype'], memberIds: ['constructor'] } })).toMatchObject({ ok: true });
-    expect(validateOperation({ type: 'node.wrap', owner: page, nodeIds: ['n_1', 'constructor'], primitive: 'row' })).toMatchObject({ ok: false });
+    expect(
+      validateOperation({
+        type: 'node.insert',
+        owner: page,
+        parentId: null,
+        componentId: 'content.text',
+        props: { careerPath: ['prototype'], memberIds: ['constructor'] }
+      })
+    ).toMatchObject({ ok: true });
+    expect(validateOperation({ type: 'node.wrap', owner: page, nodeIds: ['n_1', 'constructor'], primitive: 'row' })).toMatchObject({
+      ok: false
+    });
     expect(validateOperation({ type: 'node.wrap', owner: page, nodeIds: ['n_1', 'n_2'], primitive: 'row' })).toMatchObject({ ok: true });
     expect(validateOperation({ type: 'page.reorder', pageIds: ['pg_home', 'pg_about'] })).toMatchObject({ ok: true });
   });
@@ -478,17 +673,31 @@ describe('checking a batch', () => {
 describe('checking a call', () => {
   it('passes allowed calls through with their checked arguments', () => {
     expect(checkRpcRequest('viewer', 'project.snapshot', [])).toEqual({ ok: true, value: { method: 'project.snapshot', args: [] } });
-    expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [setText] }])).toMatchObject({ ok: true, value: { method: 'project.apply', args: [{ operations: [{ type: 'node.setContent' }] }] } });
+    expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [setText] }])).toMatchObject({
+      ok: true,
+      value: { method: 'project.apply', args: [{ operations: [{ type: 'node.setContent' }] }] }
+    });
   });
 
   it('refuses methods the role does not have, and extra or missing arguments', () => {
-    expect(checkRpcRequest('viewer', 'project.apply', [{ operations: [setText] }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
-    for (const role of GUEST_ROLES) for (const method of HOST_ONLY_METHODS) expect(checkRpcRequest(role, method, [])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(checkRpcRequest('viewer', 'project.apply', [{ operations: [setText] }])).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
+    for (const role of GUEST_ROLES)
+      for (const method of HOST_ONLY_METHODS)
+        expect(checkRpcRequest(role, method, [])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
     expect(checkRpcRequest('viewer', 'project.snapshot', ['extra'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     // The local API's options object (label, coalesceKey, opening) never comes from a guest.
-    expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [setText] }, { opening: 'x' }])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [setText] }, { opening: 'x' }])).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT' }
+    });
     expect(checkRpcRequest('collaborator', 'project.apply', [])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [updateSource] }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+    expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [updateSource] }])).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED', operationIndex: 0 }
+    });
   });
 });
 
@@ -498,27 +707,69 @@ describe('checking an AI call (#769)', () => {
   const header = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: 'logo' };
 
   it('takes a request about the page shown, or the element selected there or in the header, trimmed', () => {
-    expect(checkRpcRequest('collaborator', 'ai.send', ['  Make the heading bigger  ', page])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Make the heading bigger', page] } });
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Bolder', { ...page, scope: 'selection', selection: heading, selectionLabel: 'Home → Heading' }])).toMatchObject({ ok: true, value: { args: ['Bolder', { scope: 'selection', selection: heading, selectionLabel: 'Home → Heading' }] } });
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Bolder', { ...page, scope: 'selection', selection: header }])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Bolder', { ...page, scope: 'selection', selection: header }] } });
+    expect(checkRpcRequest('collaborator', 'ai.send', ['  Make the heading bigger  ', page])).toEqual({
+      ok: true,
+      value: { method: 'ai.send', args: ['Make the heading bigger', page] }
+    });
+    expect(
+      checkRpcRequest('collaborator', 'ai.send', [
+        'Bolder',
+        { ...page, scope: 'selection', selection: heading, selectionLabel: 'Home → Heading' }
+      ])
+    ).toMatchObject({
+      ok: true,
+      value: { args: ['Bolder', { scope: 'selection', selection: heading, selectionLabel: 'Home → Heading' }] }
+    });
+    expect(checkRpcRequest('collaborator', 'ai.send', ['Bolder', { ...page, scope: 'selection', selection: header }])).toEqual({
+      ok: true,
+      value: { method: 'ai.send', args: ['Bolder', { ...page, scope: 'selection', selection: header }] }
+    });
     // A question about the page or the element, and an edit of the whole site from the page shown (#1806).
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Why?', { ...page, mode: 'ask' }])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Why?', { ...page, mode: 'ask' }] } });
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Warmer buttons', { ...page, scope: 'site' }])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Warmer buttons', { ...page, scope: 'site' }] } });
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, mode: 'edit' }])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Hi', page] } });
+    expect(checkRpcRequest('collaborator', 'ai.send', ['Why?', { ...page, mode: 'ask' }])).toEqual({
+      ok: true,
+      value: { method: 'ai.send', args: ['Why?', { ...page, mode: 'ask' }] }
+    });
+    expect(checkRpcRequest('collaborator', 'ai.send', ['Warmer buttons', { ...page, scope: 'site' }])).toEqual({
+      ok: true,
+      value: { method: 'ai.send', args: ['Warmer buttons', { ...page, scope: 'site' }] }
+    });
+    expect(checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, mode: 'edit' }])).toEqual({
+      ok: true,
+      value: { method: 'ai.send', args: ['Hi', page] }
+    });
     expect(checkRpcRequest('collaborator', 'ai.stop', ['run-1'])).toEqual({ ok: true, value: { method: 'ai.stop', args: ['run-1'] } });
-    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', ' Yes '])).toEqual({ ok: true, value: { method: 'ai.answer', args: ['run-1', 'q1', 'Yes'] } });
+    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', ' Yes '])).toEqual({
+      ok: true,
+      value: { method: 'ai.answer', args: ['run-1', 'q1', 'Yes'] }
+    });
   });
 
   it('refuses a viewer, and anything a request can carry on the host that a guest never chooses', () => {
-    for (const [method, args] of [['ai.send', ['Hi', page]], ['ai.stop', ['run-1']], ['ai.answer', ['run-1', 'q1', 'Yes']]] as const)
+    for (const [method, args] of [
+      ['ai.send', ['Hi', page]],
+      ['ai.stop', ['run-1']],
+      ['ai.answer', ['run-1', 'q1', 'Yes']]
+    ] as const)
       expect(checkRpcRequest('viewer', method, [...args]), method).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
-    const refused = (args: unknown[]) => expect(checkRpcRequest('collaborator', 'ai.send', args), JSON.stringify(args)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    const refused = (args: unknown[]) =>
+      expect(checkRpcRequest('collaborator', 'ai.send', args), JSON.stringify(args)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
     refused(['   ', page]);
     refused(['x'.repeat(8001), page]);
     refused(['Hi']);
     refused(['Hi', page, 'conversation-1']);
     // A model, a mode of its own, a component edited everywhere, a post, a layout or attached images: the host's.
-    for (const extra of [{ recipient: { provider: 'openai', model: 'x' } }, { mode: 'chat' }, { component: { id: 'c', name: 'C' } }, { post: { collectionId: 'c', entryId: 'e', title: 't' } }, { template: { collectionId: 'c', name: 'C' } }, { assetIds: ['a1'] }, { task: 'component' }])
+    for (const extra of [
+      { recipient: { provider: 'openai', model: 'x' } },
+      { mode: 'chat' },
+      { component: { id: 'c', name: 'C' } },
+      { post: { collectionId: 'c', entryId: 'e', title: 't' } },
+      { template: { collectionId: 'c', name: 'C' } },
+      { assetIds: ['a1'] },
+      { task: 'component' }
+    ])
       refused(['Hi', { ...page, ...extra }]);
     // A question is about the page or the element, never the whole site, and a whole-site edit names no selection.
     refused(['Hi', { ...page, mode: 'ask', scope: 'site' }]);
@@ -531,12 +782,24 @@ describe('checking an AI call (#769)', () => {
     refused(['Hi', { ...page, viewport: 50 }]);
     refused(['Hi', { ...page, viewport: 8193 }]);
     expect(checkRpcRequest('collaborator', 'ai.stop', [])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', ''])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', ''])).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT' }
+    });
     // An answer is words, trimmed, or one offered image by its ID alone (#2029): the host checks it was offered.
-    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', '  Yes  '])).toEqual({ ok: true, value: { method: 'ai.answer', args: ['run-1', 'q1', 'Yes'] } });
-    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', { assetId: 'a1' }])).toEqual({ ok: true, value: { method: 'ai.answer', args: ['run-1', 'q1', { assetId: 'a1' }] } });
+    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', '  Yes  '])).toEqual({
+      ok: true,
+      value: { method: 'ai.answer', args: ['run-1', 'q1', 'Yes'] }
+    });
+    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', { assetId: 'a1' }])).toEqual({
+      ok: true,
+      value: { method: 'ai.answer', args: ['run-1', 'q1', { assetId: 'a1' }] }
+    });
     for (const bad of [{ assetId: '' }, { assetId: 'x'.repeat(129) }, { assetId: 'a1', name: 'Hero' }, { assetId: 1 }, {}, null, 3])
-      expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', bad]), JSON.stringify(bad)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+      expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', bad]), JSON.stringify(bad)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
     expect(checkRpcRequest('viewer', 'ai.answer', ['run-1', 'q1', { assetId: 'a1' }])).toMatchObject({ ok: false });
   });
 });

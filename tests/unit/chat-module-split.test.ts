@@ -18,7 +18,23 @@ beforeAll(async () => {
 
 describe('Chat.tsx after the split', () => {
   it('still exports every symbol that callers and tests import from it', () => {
-    const functions = ['Chat', 'Md', 'StripParts', 'outcome', 'openFrom', 'scopeOf', 'selectsPart', 'boundaryOf', 'widenNoteFor', 'measureQuestion', 'markScrolled', 'sizeToFit', 'Locations', 'openLocation', 'openChange'];
+    const functions = [
+      'Chat',
+      'Md',
+      'StripParts',
+      'outcome',
+      'openFrom',
+      'scopeOf',
+      'selectsPart',
+      'boundaryOf',
+      'widenNoteFor',
+      'measureQuestion',
+      'markScrolled',
+      'sizeToFit',
+      'Locations',
+      'openLocation',
+      'openChange'
+    ];
     for (const name of functions) expect(typeof chat[name], name).toBe('function');
     expect(chat.FOLLOW_PX).toBe(48);
     expect(chat.PHASE).toMatchObject({ running: 'Thinking', 'awaiting-input': 'Needs your answer' });
@@ -34,8 +50,14 @@ describe('Chat.tsx after the split', () => {
       const source = readFileSync(resolve(DIR, file), 'utf8');
       const targets = [...source.matchAll(/(?:from|import)\s*'(\.[^']*)'/g)].map((m) => m[1]);
       // `../Chat` or `../Chat.tsx` would be the panel itself, imported for its exports or for its effects.
-      expect(targets.filter((t) => /^\.\.\/Chat(\.tsx)?$/.test(t)), file).toEqual([]);
-      graph.set(file.replace(/\.tsx?$/, ''), targets.filter((t) => t.startsWith('./')).map((t) => t.slice(2)));
+      expect(
+        targets.filter((t) => /^\.\.\/Chat(\.tsx)?$/.test(t)),
+        file
+      ).toEqual([]);
+      graph.set(
+        file.replace(/\.tsx?$/, ''),
+        targets.filter((t) => t.startsWith('./')).map((t) => t.slice(2))
+      );
     }
     const state = new Map<string, 'open' | 'done'>();
     const cycle: string[] = [];

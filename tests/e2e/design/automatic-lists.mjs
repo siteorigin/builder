@@ -83,9 +83,14 @@ async function setProp(componentId, prop, value, pageId) {
     async ({ componentId, prop, value, pageId }) => {
       const s = await window.builder.project.snapshot();
       const page = s.state.pages[pageId ?? s.state.site.homePageId];
-      const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === componentId);
+      const node = Object.values(page.nodes).find(
+        (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === componentId
+      );
       if (!node) throw new Error(`no ${componentId} on ${page.title}`);
-      const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop, value }] }, { label: 'Seed field' });
+      const r = await window.builder.project.apply(
+        { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop, value }] },
+        { label: 'Seed field' }
+      );
       if (!r.ok) throw new Error(JSON.stringify(r.error));
     },
     { componentId, prop, value, pageId }
@@ -109,7 +114,10 @@ async function select(name) {
 async function insert(search, name) {
   await openRail('Insert');
   await win.getByLabel('Search items to add').fill(search);
-  await until(async () => new RegExp(`^${name}`).test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()), `the ${name} result`);
+  await until(
+    async () => new RegExp(`^${name}`).test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()),
+    `the ${name} result`
+  );
   await win.getByLabel('Search items to add').press('Enter');
   await insp.locator('.insp-name h3', { hasText: name }).waitFor({ timeout: 45000 });
   await pause(500);
@@ -126,7 +134,10 @@ const contentOf = (selector) => insp.locator('.section', { has: win.locator(sele
 const FEED = '.computed-list[data-list="items"]';
 
 // ---- Project ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 180000 });
 await pause(1500);
@@ -162,11 +173,29 @@ const posts = [
 await apply(
   [
     { type: 'collection.create', collectionId: 'posts' },
-    ...posts.map(([title, publishedAt, draft, author], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post${String(i).padStart(2, '0')}`, title, publishedAt, draft, author, excerpt: title, body: [title] }))
+    ...posts.map(([title, publishedAt, draft, author], i) => ({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: `en_post${String(i).padStart(2, '0')}`,
+      title,
+      publishedAt,
+      draft,
+      author,
+      excerpt: title,
+      body: [title]
+    }))
   ],
   'Start the blog'
 );
-await apply(['Renovations', 'Studio news'].map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label })), 'Add categories');
+await apply(
+  ['Renovations', 'Studio news'].map((label) => ({
+    type: 'collection.createTerm',
+    collectionId: 'posts',
+    taxonomyId: 'categories',
+    label
+  })),
+  'Add categories'
+);
 await until(async () => (await feed.locator('li').count()) > 0, 'the feed to fill');
 await shot('feed-populated', contentOf(FEED), async () => (await feed.locator('li').count()) >= 3, BOTH);
 await shot('feed-list-only', feed, async () => (await feed.locator('li').count()) >= 3, LIGHT);
@@ -206,12 +235,19 @@ await setProp(
   choiceField([
     { id: 'o1', label: 'A full renovation', value: 'Renovation' },
     { id: 'o2', label: 'A new kitchen or bathroom', value: 'A new kitchen or bathroom' },
-    { id: 'o3', label: 'An extension with planning permission and structural drawings', value: 'An extension with planning permission and structural drawings' },
+    {
+      id: 'o3',
+      label: 'An extension with planning permission and structural drawings',
+      value: 'An extension with planning permission and structural drawings'
+    },
     { id: 'o4', label: 'Not sure yet', value: 'Not sure yet' }
   ])
 );
 await until(async () => (await fields.locator('.list-editor-item').count()) === 2, 'two form fields');
-const head = fields.locator('.list-editor-item', { has: win.locator('button.title', { hasText: 'What are you planning' }) }).first().locator('button.title');
+const head = fields
+  .locator('.list-editor-item', { has: win.locator('button.title', { hasText: 'What are you planning' }) })
+  .first()
+  .locator('button.title');
 if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
 const choices = insp.locator('.choices-editor');
 await choices.waitFor({ timeout: 10000 });
@@ -222,7 +258,9 @@ await shot('choices-populated', choices, async () => (await choices.innerText())
 await choices.getByRole('button', { name: /^Move “Not sure yet” up$/ }).focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
-await shot('choices-keyboard-focus', choices, () => win.evaluate(() => document.activeElement?.matches(':focus-visible') && !!document.activeElement.closest('.choices-editor')));
+await shot('choices-keyboard-focus', choices, () =>
+  win.evaluate(() => document.activeElement?.matches(':focus-visible') && !!document.activeElement.closest('.choices-editor'))
+);
 await win.evaluate(() => document.activeElement?.blur());
 
 const addChoice = choices.getByRole('textbox', { name: 'New choice' });
@@ -236,7 +274,11 @@ await setProp('contact.form', 'fields', choiceField([]));
 await until(async () => (await choices.locator('.choices-row').count()) === 0, 'no choices');
 await shot('choices-empty', choices, async () => (await choices.innerText()).includes('No choices'), BOTH);
 
-await setProp('contact.form', 'fields', choiceField(Array.from({ length: 24 }, (_, i) => ({ id: `x${i}`, label: `Answer ${i + 1}`, value: `Answer ${i + 1}` }))));
+await setProp(
+  'contact.form',
+  'fields',
+  choiceField(Array.from({ length: 24 }, (_, i) => ({ id: `x${i}`, label: `Answer ${i + 1}`, value: `Answer ${i + 1}` })))
+);
 await until(async () => (await choices.locator('.choices-row').count()) === 24, 'a full set of choices');
 await shot('choices-full', choices.locator('.choices-add').locator('..'), async () => await addChoice.evaluate((el) => el.readOnly));
 

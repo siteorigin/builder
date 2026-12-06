@@ -4,7 +4,13 @@ import type { PostRef } from '../../src/renderer/src/lib/posts';
 
 const WORKSPACE = '../../src/renderer/src/lib/workspace';
 const post = { id: 'p' } as unknown as PostRef;
-type S = { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null; leftTab: string | null };
+type S = {
+  workspace: string | null;
+  postView: 'write' | 'preview';
+  mode: 'edit' | 'preview';
+  post: PostRef | null;
+  leftTab: string | null;
+};
 const base: S = { workspace: null, postView: 'write', mode: 'edit', post: null, leftTab: 'pages' };
 
 describe('railSelection', () => {

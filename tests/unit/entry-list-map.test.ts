@@ -15,7 +15,11 @@ const PANEL_PATH = '../../src/renderer/src/panels/EntryFields';
 let Panel: FunctionComponent<{ state: ProjectState; owner: OwnerRef; node: GraphNode }>;
 
 beforeAll(async () => {
-  (globalThis as unknown as { localStorage: unknown }).localStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
+  (globalThis as unknown as { localStorage: unknown }).localStorage = {
+    getItem: () => null,
+    setItem: () => undefined,
+    removeItem: () => undefined
+  };
   (globalThis as unknown as { window: unknown }).window = {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
@@ -40,19 +44,28 @@ const FACTS = {
 
 function placed(): { s: ProjectState; id: string } {
   const base = applyOperations(createStarterState('business', 'Harbour Studio', false), [
-    { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', route: '/services/', fields: { facts: FACTS } } as unknown as EditOperation
+    {
+      type: 'collection.create',
+      collectionId: 'services',
+      kind: 'structured',
+      singularName: 'Service',
+      route: '/services/',
+      fields: { facts: FACTS }
+    } as unknown as EditOperation
   ]).state;
   const r = applyOperations(base, [{ type: 'node.insert', owner: SERVICES, parentId: null, componentId: 'block.facts' }]);
   return { s: r.state, id: r.results[0].nodeId as string };
 }
 
-const html = (s: ProjectState, id: string) => renderToStaticMarkup(createElement(Panel, { state: s, owner: SERVICES, node: s.collections.services.settings.template.nodes[id] }));
+const html = (s: ProjectState, id: string) =>
+  renderToStaticMarkup(createElement(Panel, { state: s, owner: SERVICES, node: s.collections.services.settings.template.nodes[id] }));
 /** The options of the select with a test ID, as their values. */
 const options = (markup: string, testId: string): string[] => {
   const select = markup.match(new RegExp(`<select[^>]*data-testid="${testId}"[^>]*>(.*?)</select>`))?.[1] ?? '';
   return [...select.matchAll(/<option[^>]*value="([^"]*)"/g)].map((m) => m[1]);
 };
-const selected = (markup: string, testId: string): string | undefined => markup.match(new RegExp(`<select[^>]*data-testid="${testId}"[^>]*>.*?<option[^>]*value="([^"]*)"[^>]*selected`))?.[1];
+const selected = (markup: string, testId: string): string | undefined =>
+  markup.match(new RegExp(`<select[^>]*data-testid="${testId}"[^>]*>.*?<option[^>]*value="([^"]*)"[^>]*selected`))?.[1];
 
 describe('Entry content for a section list and a list field', () => {
   it('offers the list field to the list, and once bound, the cells that fit each item field', () => {
@@ -60,7 +73,16 @@ describe('Entry content for a section list and a list field', () => {
     let markup = html(s, id);
     expect(options(markup, 'entry-field-items')).toContain('field.facts');
     expect(markup).not.toContain('data-testid="entry-list-map-items"');
-    const bound = applyOperations(s, [{ type: 'node.setBinding', owner: SERVICES, nodeId: id, field: 'prop', prop: 'items', binding: { $entry: 'field.facts', fields: { label: 'name', value: 'detail' } } }]).state;
+    const bound = applyOperations(s, [
+      {
+        type: 'node.setBinding',
+        owner: SERVICES,
+        nodeId: id,
+        field: 'prop',
+        prop: 'items',
+        binding: { $entry: 'field.facts', fields: { label: 'name', value: 'detail' } }
+      }
+    ]).state;
     markup = html(bound, id);
     expect(selected(markup, 'entry-field-items')).toBe('field.facts');
     // A required label: only the cell every row fills, and no default to fall back on.
@@ -75,7 +97,18 @@ describe('Entry content for a section list and a list field', () => {
 
   it('keeps showing a cell since removed from the field, with what is wrong', () => {
     const { s, id } = placed();
-    const bound = structuredClone(applyOperations(s, [{ type: 'node.setBinding', owner: SERVICES, nodeId: id, field: 'prop', prop: 'items', binding: { $entry: 'field.facts', fields: { label: 'name', value: 'detail' } } }]).state);
+    const bound = structuredClone(
+      applyOperations(s, [
+        {
+          type: 'node.setBinding',
+          owner: SERVICES,
+          nodeId: id,
+          field: 'prop',
+          prop: 'items',
+          binding: { $entry: 'field.facts', fields: { label: 'name', value: 'detail' } }
+        }
+      ]).state
+    );
     delete (bound.collections.services.settings.fields.facts as { fields: Record<string, unknown> }).fields.detail;
     const markup = html(bound, id);
     expect(selected(markup, 'entry-list-map-items-value')).toBe('detail');

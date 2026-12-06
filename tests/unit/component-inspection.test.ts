@@ -9,7 +9,18 @@ import { createStarterState } from '@catalogue/starters';
 import { catalogueEntries } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { generateComponentPreview } from '@generator/preview';
-import { componentLocation, digestComponentInspection, INSPECT_WIDTHS, inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget, resumeAt, type InspectCase, type InspectTarget } from '@agent/component-inspection';
+import {
+  componentLocation,
+  digestComponentInspection,
+  INSPECT_WIDTHS,
+  inspectionSteps,
+  MAX_CASES,
+  planComponentInspection,
+  resolveInspectTarget,
+  resumeAt,
+  type InspectCase,
+  type InspectTarget
+} from '@agent/component-inspection';
 
 const LINK = { type: 'url', target: 'https://a.test/' };
 const NONE = { type: 'none', target: '' };
@@ -32,13 +43,40 @@ const card = (): ComponentDefinition =>
       body: { type: 'richtext', label: 'Body', default: [{ type: 'p', spans: [{ text: 'Ten percent off.' }] }] },
       eyebrow: { type: 'string', label: 'Eyebrow', default: 'New' },
       more: { type: 'link', label: 'More link', default: NONE },
-      cta: { type: 'object', label: 'Button', fields: { label: { type: 'string', label: 'Label', default: 'Book' }, link: { type: 'link', label: 'Link', default: LINK } }, default: { label: 'Book', link: LINK } },
-      items: { type: 'list', label: 'Points', itemLabel: 'Point', min: 1, max: 4, fields: { title: { type: 'string', label: 'Title', default: 'Point' } }, default: [{ id: 'p1', title: 'Fast' }, { id: 'p2', title: 'Kind' }] },
-      latest: { type: 'list', label: 'Latest', itemLabel: 'Article', feed: 'entries', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] }
+      cta: {
+        type: 'object',
+        label: 'Button',
+        fields: { label: { type: 'string', label: 'Label', default: 'Book' }, link: { type: 'link', label: 'Link', default: LINK } },
+        default: { label: 'Book', link: LINK }
+      },
+      items: {
+        type: 'list',
+        label: 'Points',
+        itemLabel: 'Point',
+        min: 1,
+        max: 4,
+        fields: { title: { type: 'string', label: 'Title', default: 'Point' } },
+        default: [
+          { id: 'p1', title: 'Fast' },
+          { id: 'p2', title: 'Kind' }
+        ]
+      },
+      latest: {
+        type: 'list',
+        label: 'Latest',
+        itemLabel: 'Article',
+        feed: 'entries',
+        fields: { title: { type: 'string', label: 'Title', default: '' } },
+        default: []
+      }
     },
     parts: { root: { nodeId: 'r', label: 'Card' }, title: { nodeId: 'h', label: 'Title' }, actions: { nodeId: 'row', label: 'Actions' } },
     variantAxes: {
-      tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, inverse: { label: 'Inverse' }, accent: { label: 'Accent' } } },
+      tone: {
+        label: 'Tone',
+        default: 'light',
+        options: { light: { label: 'Light' }, inverse: { label: 'Inverse' }, accent: { label: 'Accent' } }
+      },
       layout: { label: 'Layout', default: 'stacked', options: { stacked: { label: 'Stacked' }, split: { label: 'Split' } } }
     },
     tree: {
@@ -54,7 +92,24 @@ const card = (): ComponentDefinition =>
     }
   }) as unknown as ComponentDefinition;
 
-const target = (def = card(), extra: Partial<InspectTarget> = {}): InspectTarget => ({ def, select: { definitionId: def.id }, values: extra.values ?? { heading: 'Spring offer', body: card().properties.body.default, eyebrow: 'New', more: NONE, cta: { label: 'Book', link: LINK }, items: [{ id: 'p1', title: 'Fast' }, { id: 'p2', title: 'Kind' }] }, variants: {}, notes: [], ...extra });
+const target = (def = card(), extra: Partial<InspectTarget> = {}): InspectTarget => ({
+  def,
+  select: { definitionId: def.id },
+  values: extra.values ?? {
+    heading: 'Spring offer',
+    body: card().properties.body.default,
+    eyebrow: 'New',
+    more: NONE,
+    cta: { label: 'Book', link: LINK },
+    items: [
+      { id: 'p1', title: 'Fast' },
+      { id: 'p2', title: 'Kind' }
+    ]
+  },
+  variants: {},
+  notes: [],
+  ...extra
+});
 const labels = (cases: InspectCase[]) => cases.map((c) => c.label);
 const byLabel = (cases: InspectCase[], label: string) => cases.find((c) => c.label === label)!;
 
@@ -99,7 +154,13 @@ describe('planning the cases (#362)', () => {
 
   it('empties an optional item field only in the list that shows it only when present, and reads present-tests of every kind', () => {
     const def = card();
-    def.properties.team = { type: 'list', label: 'Team', itemLabel: 'Person', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] } as never;
+    def.properties.team = {
+      type: 'list',
+      label: 'Team',
+      itemLabel: 'Person',
+      fields: { title: { type: 'string', label: 'Title', default: '' } },
+      default: []
+    } as never;
     def.properties.caption = { type: 'string', label: 'Caption', default: '' } as never;
     def.properties.note = { type: 'string', label: 'Note', default: '' } as never;
     Object.assign(def.tree!.nodes, {
@@ -123,12 +184,17 @@ describe('planning the cases (#362)', () => {
     def.properties.video = { type: 'string', label: 'Video address', default: '' } as never;
     def.properties.page = { type: 'string', label: 'Page', default: '/about/' } as never;
     def.properties.key = { type: 'string', label: 'Web3Forms access key', default: '' } as never;
-    const long = byLabel(planComponentInspection(target(def, { values: { ...target().values, video: 'https://vimeo.com/1', page: '/about/', key: 'abc123' } })), 'long text').props;
+    const long = byLabel(
+      planComponentInspection(
+        target(def, { values: { ...target().values, video: 'https://vimeo.com/1', page: '/about/', key: 'abc123' } })
+      ),
+      'long text'
+    ).props;
     expect(String(long.heading)).toMatch(/^[A-Za-z]{40}$/);
     expect(String(long.eyebrow).length).toBeGreaterThan(150);
     expect(long.body).toEqual([{ type: 'p', spans: [{ text: expect.stringMatching(/^[A-Za-z]{60}/) }] }]);
     expect((long.cta as { label: string }).label.length).toBeGreaterThan(150);
-    expect((long.items as Array<{ title: string }>)).toHaveLength(2);
+    expect(long.items as Array<{ title: string }>).toHaveLength(2);
     expect((long.items as Array<{ title: string }>).every((i) => i.title.length > 150)).toBe(true);
     // Links are set, so the buttons that need one show their long labels.
     expect(long.more).toEqual({ type: 'url', target: 'https://example.com/' });
@@ -141,26 +207,50 @@ describe('planning the cases (#362)', () => {
     const ranked = planComponentInspection(target(only, { values: { heading: '#1 in the region' } }));
     expect(String(byLabel(ranked, 'long text').props.heading)).toMatch(/^[A-Za-z]{60}/);
     only.properties.anchor = { type: 'string', label: 'Jump to', default: '#contact' } as never;
-    expect(byLabel(planComponentInspection(target(only, { values: { heading: 'Hi', anchor: '#café' } })), 'long text').props.anchor).toBe('#café');
+    expect(byLabel(planComponentInspection(target(only, { values: { heading: 'Hi', anchor: '#café' } })), 'long text').props.anchor).toBe(
+      '#café'
+    );
   });
 
   it('tries one and five items within each list’s limits, with content enough to show, never in a list that fills itself', () => {
     const def = card();
-    def.properties.steps = { type: 'list', label: 'Steps', itemLabel: 'Step', min: 3, fields: { label: { type: 'string', label: 'Label', default: '' }, link: { type: 'link', label: 'Link', default: NONE } }, default: [] } as never;
+    def.properties.steps = {
+      type: 'list',
+      label: 'Steps',
+      itemLabel: 'Step',
+      min: 3,
+      fields: { label: { type: 'string', label: 'Label', default: '' }, link: { type: 'link', label: 'Link', default: NONE } },
+      default: []
+    } as never;
     const cases = planComponentInspection(target(def, { values: { ...target().values, steps: [] } }));
     // Lists that come out at different lengths are named by the count asked for.
     const one = byLabel(cases, '1 item (within limits)').props;
     expect((one.items as unknown[]).length).toBe(1);
-    expect(one.steps).toEqual([1, 2, 3].map((i) => ({ id: `sweep${i}`, label: 'Sample text', link: { type: 'url', target: 'https://example.com/' } })));
+    expect(one.steps).toEqual(
+      [1, 2, 3].map((i) => ({ id: `sweep${i}`, label: 'Sample text', link: { type: 'url', target: 'https://example.com/' } }))
+    );
     const five = byLabel(cases, '5 items (within limits)').props;
-    expect((five.items as Array<{ id: string; title: string }>).map((i) => [i.id, i.title])).toEqual([['sweep1', 'Fast'], ['sweep2', 'Kind'], ['sweep3', 'Fast'], ['sweep4', 'Kind']]);
+    expect((five.items as Array<{ id: string; title: string }>).map((i) => [i.id, i.title])).toEqual([
+      ['sweep1', 'Fast'],
+      ['sweep2', 'Kind'],
+      ['sweep3', 'Fast'],
+      ['sweep4', 'Kind']
+    ]);
     expect((five.steps as unknown[]).length).toBe(5);
     for (const c of cases) expect(c.props.latest).toBeUndefined();
     // A list already at its limit still marks the case it limits.
     const capped = card();
     (capped.properties.items as { max: number }).max = 1;
-    capped.properties.steps = { type: 'list', label: 'Steps', itemLabel: 'Step', fields: { label: { type: 'string', label: 'Label', default: 'Go' } }, default: [] } as never;
-    expect(labels(planComponentInspection(target(capped, { values: { ...target().values, items: [{ id: 'p1', title: 'Fast' }], steps: [] } })))).toEqual(expect.arrayContaining(['1 item', '5 items (within limits)']));
+    capped.properties.steps = {
+      type: 'list',
+      label: 'Steps',
+      itemLabel: 'Step',
+      fields: { label: { type: 'string', label: 'Label', default: 'Go' } },
+      default: []
+    } as never;
+    expect(
+      labels(planComponentInspection(target(capped, { values: { ...target().values, items: [{ id: 'p1', title: 'Fast' }], steps: [] } })))
+    ).toEqual(expect.arrayContaining(['1 item', '5 items (within limits)']));
   });
 
   it('measures the same thing once, under both names', () => {
@@ -211,11 +301,17 @@ describe('planning the cases (#362)', () => {
   it('names exactly one component, and says what is wrong with anything else', () => {
     const s = createStarterState('blank', 'Inspect', false);
     expect(resolveInspectTarget(s, {})).toEqual({ error: expect.stringContaining('Name one component') });
-    expect(resolveInspectTarget(s, { definitionId: 'a', componentId: 'b' })).toEqual({ error: expect.stringContaining('Name one component') });
+    expect(resolveInspectTarget(s, { definitionId: 'a', componentId: 'b' })).toEqual({
+      error: expect.stringContaining('Name one component')
+    });
     expect(resolveInspectTarget(s, { definitionId: 'nope' })).toEqual({ error: expect.stringContaining('no component "nope"') });
     expect(resolveInspectTarget(s, { componentId: 'nope.nope' })).toEqual({ error: expect.stringContaining('no component "nope.nope"') });
-    expect(resolveInspectTarget(s, { owner: { kind: 'page', id: s.site.homePageId } })).toEqual({ error: expect.stringContaining('both owner and nodeId') });
-    expect(resolveInspectTarget(s, { owner: { kind: 'page', id: 'pg_none' }, nodeId: 'n' })).toEqual({ error: expect.stringContaining('no page') });
+    expect(resolveInspectTarget(s, { owner: { kind: 'page', id: s.site.homePageId } })).toEqual({
+      error: expect.stringContaining('both owner and nodeId')
+    });
+    expect(resolveInspectTarget(s, { owner: { kind: 'page', id: 'pg_none' }, nodeId: 'n' })).toEqual({
+      error: expect.stringContaining('no page')
+    });
     // A theme component the project does not have yet is shown as adding it would make it.
     const t = resolveInspectTarget(s, { componentId: 'features.grid' });
     if ('error' in t) throw new Error(t.error);
@@ -236,7 +332,11 @@ describe('planning the cases (#362)', () => {
     expect(steps).toHaveLength(cases.length * 2);
     cases.forEach((c, i) => {
       for (const [j, width] of [INSPECT_WIDTHS.phone, INSPECT_WIDTHS.desktop].entries())
-        expect(steps[i * 2 + j]).toEqual({ spec: { definitionId: 'proj_card', ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), props: c.props }, width, frame: 0 });
+        expect(steps[i * 2 + j]).toEqual({
+          spec: { definitionId: 'proj_card', ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), props: c.props },
+          width,
+          frame: 0
+        });
     });
   });
 
@@ -245,7 +345,9 @@ describe('planning the cases (#362)', () => {
     expect(resumeAt(cases, 2)).toBe(1);
     expect(resumeAt(cases, 1)).toBe(1);
     expect(resumeAt(cases, 3)).toBe(3);
-    const bare = planComponentInspection(target(card(), { values: { ...target().values, eyebrow: '', cta: { label: 'Book', link: NONE } } }));
+    const bare = planComponentInspection(
+      target(card(), { values: { ...target().values, eyebrow: '', cta: { label: 'Book', link: NONE } } })
+    );
     expect(resumeAt(bare, 1)).toBe(0);
   });
 
@@ -279,7 +381,12 @@ describe('planning the cases (#362)', () => {
 // ---------------------------------------------------------------------------
 
 const ctx = 'preview:proj_card|preview';
-const CHECKS = { contrast: { checked: 4, failed: 0, unverified: 0 }, overlaps: { checked: 6, failed: 0, unverified: 0 }, clippedText: { checked: 2, failed: 0, unverified: 0 }, tapTargets: { checked: 1, failed: 0, unverified: 0 } };
+const CHECKS = {
+  contrast: { checked: 4, failed: 0, unverified: 0 },
+  overlaps: { checked: 6, failed: 0, unverified: 0 },
+  clippedText: { checked: 2, failed: 0, unverified: 0 },
+  tapTargets: { checked: 1, failed: 0, unverified: 0 }
+};
 const ready = (issues: unknown[], extra: Record<string, unknown> = {}, width = 390): ComponentPreviewResult => ({
   state: 'ready',
   width,
@@ -289,39 +396,108 @@ const ready = (issues: unknown[], extra: Record<string, unknown> = {}, width = 3
   report: { viewportWidth: width, issues, runtimeErrors: [], checks: CHECKS, gaps: [], ...extra }
 });
 /** Results for `cases` at both widths, each made by `at(label, width)`. */
-const resultsFor = (cases: InspectCase[], at: (label: string, width: number) => ComponentPreviewResult) => cases.flatMap((c) => [at(c.label, 390), at(c.label, 1280)]);
+const resultsFor = (cases: InspectCase[], at: (label: string, width: number) => ComponentPreviewResult) =>
+  cases.flatMap((c) => [at(c.label, 390), at(c.label, 1280)]);
 const plan = () => planComponentInspection(target()).slice(0, MAX_CASES);
 
 describe('the digest (#362)', () => {
   it('keeps a clean component to one short summary line', () => {
     const cases = plan();
-    const d = digestComponentInspection(target(), cases, resultsFor(cases, (_l, w) => ready([], {}, w)), { offset: 0, total: 9 });
+    const d = digestComponentInspection(
+      target(),
+      cases,
+      resultsFor(cases, (_l, w) => ready([], {}, w)),
+      { offset: 0, total: 9 }
+    );
     expect(d.measured).toBe(16);
-    expect(d.content.summary).toBe('Offer card: no problems found in 8 cases at phone (390px) and desktop (1280px) width. 1 more case to measure: call again with offset 8.');
+    expect(d.content.summary).toBe(
+      'Offer card: no problems found in 8 cases at phone (390px) and desktop (1280px) width. 1 more case to measure: call again with offset 8.'
+    );
     expect(Object.keys(d.content).sort()).toEqual(['cases', 'definitionId', 'name', 'next', 'summary']);
     expect(d.content.next).toEqual({ offset: 8, remaining: 1 });
   });
 
   it('reports each defect once, with the cases and widths it showed in and where it is in the design', () => {
     const cases = plan();
-    const overflow = { kind: 'text-overflow', desc: { ctx, node: 'h', items: '' }, text: 'Pneumono…', message: 'Text is wider than its box.' };
-    const contrast = { kind: 'low-contrast', desc: { ctx, node: 'btn', items: '' }, text: 'Book', ratio: 1.9, message: 'Text contrast is 1.9:1 (#777 on #111); text this size needs at least 4.5:1.' };
+    const overflow = {
+      kind: 'text-overflow',
+      desc: { ctx, node: 'h', items: '' },
+      text: 'Pneumono…',
+      message: 'Text is wider than its box.'
+    };
+    const contrast = {
+      kind: 'low-contrast',
+      desc: { ctx, node: 'btn', items: '' },
+      text: 'Book',
+      ratio: 1.9,
+      message: 'Text contrast is 1.9:1 (#777 on #111); text this size needs at least 4.5:1.'
+    };
     const eyebrow = { ...contrast, desc: { ctx, node: 'e', items: '' }, text: 'New' };
     // The same overlap, its two boxes named the other way round at desktop width.
-    const overlap = (w: number) => (w === 390 ? { kind: 'overlap', desc: { ctx, node: 'h' }, with: { desc: { ctx, node: 'row' }, text: 'Book' }, text: 'Spring', message: 'Overlaps.' } : { kind: 'overlap', desc: { ctx, node: 'row' }, with: { desc: { ctx, node: 'h' }, text: 'Spring' }, text: 'Book', message: 'Overlaps.' });
+    const overlap = (w: number) =>
+      w === 390
+        ? {
+            kind: 'overlap',
+            desc: { ctx, node: 'h' },
+            with: { desc: { ctx, node: 'row' }, text: 'Book' },
+            text: 'Spring',
+            message: 'Overlaps.'
+          }
+        : {
+            kind: 'overlap',
+            desc: { ctx, node: 'row' },
+            with: { desc: { ctx, node: 'h' }, text: 'Spring' },
+            text: 'Book',
+            message: 'Overlaps.'
+          };
     const d = digestComponentInspection(
       target(),
       cases,
       resultsFor(cases, (label, w) =>
-        ready([...(label === 'long text' && w === 390 ? [overflow] : []), ...(label.startsWith('tone=') ? [contrast] : []), ...(label === 'tone=inverse' && w === 1280 ? [eyebrow] : []), ...(label === '1 item' ? [overlap(w)] : []), { kind: 'image-unverified', message: 'still loading' }], {}, w)
+        ready(
+          [
+            ...(label === 'long text' && w === 390 ? [overflow] : []),
+            ...(label.startsWith('tone=') ? [contrast] : []),
+            ...(label === 'tone=inverse' && w === 1280 ? [eyebrow] : []),
+            ...(label === '1 item' ? [overlap(w)] : []),
+            { kind: 'image-unverified', message: 'still loading' }
+          ],
+          {},
+          w
+        )
       ),
       { offset: 0, total: 8 }
     );
     expect(d.content.findings).toEqual([
-      { kind: 'text-overflow', message: 'Text is wider than its box.', text: 'Pneumono…', at: { nodeId: 'h', partId: 'title' }, in: ['long text: phone'] },
-      { kind: 'overlap', message: 'Overlaps.', text: 'Spring', at: { nodeId: 'h', partId: 'title' }, with: { at: { nodeId: 'row', partId: 'actions' }, text: 'Book' }, in: ['1 item: phone, desktop'] },
-      { kind: 'low-contrast', message: contrast.message, text: 'Book', at: { nodeId: 'btn', partId: 'actions', match: 'nearest-part' }, in: ['tone=inverse: phone, desktop', 'tone=accent: phone, desktop'] },
-      { kind: 'low-contrast', message: contrast.message, text: 'New', at: { nodeId: 'e', partId: 'root', match: 'nearest-part' }, in: ['tone=inverse: desktop'] }
+      {
+        kind: 'text-overflow',
+        message: 'Text is wider than its box.',
+        text: 'Pneumono…',
+        at: { nodeId: 'h', partId: 'title' },
+        in: ['long text: phone']
+      },
+      {
+        kind: 'overlap',
+        message: 'Overlaps.',
+        text: 'Spring',
+        at: { nodeId: 'h', partId: 'title' },
+        with: { at: { nodeId: 'row', partId: 'actions' }, text: 'Book' },
+        in: ['1 item: phone, desktop']
+      },
+      {
+        kind: 'low-contrast',
+        message: contrast.message,
+        text: 'Book',
+        at: { nodeId: 'btn', partId: 'actions', match: 'nearest-part' },
+        in: ['tone=inverse: phone, desktop', 'tone=accent: phone, desktop']
+      },
+      {
+        kind: 'low-contrast',
+        message: contrast.message,
+        text: 'New',
+        at: { nodeId: 'e', partId: 'root', match: 'nearest-part' },
+        in: ['tone=inverse: desktop']
+      }
     ]);
     expect(d.content.summary).toMatch(/^Offer card: 4 problems found in 8 cases/);
     // Inside a code component every element has the wrapper's address: what they say tells them apart.
@@ -329,16 +505,28 @@ describe('the digest (#362)', () => {
     const two = digestComponentInspection(
       target(),
       cases.slice(0, 1),
-      [ready([{ kind: 'low-contrast', desc: wrapper, text: 'Heading', message: 'a' }], {}, 390), ready([{ kind: 'low-contrast', desc: wrapper, text: 'Caption', message: 'b' }], { checks: { contrast: { checked: 2, failed: 1, unverified: 2 } } }, 1280)],
+      [
+        ready([{ kind: 'low-contrast', desc: wrapper, text: 'Heading', message: 'a' }], {}, 390),
+        ready(
+          [{ kind: 'low-contrast', desc: wrapper, text: 'Caption', message: 'b' }],
+          { checks: { contrast: { checked: 2, failed: 1, unverified: 2 } } },
+          1280
+        )
+      ],
       { offset: 0, total: 1 }
     ).content;
-    expect((two.findings as Array<{ text: string; in: string[] }>).map((f) => [f.text, f.in])).toEqual([['Heading', ['defaults: phone']], ['Caption', ['defaults: desktop']]]);
+    expect((two.findings as Array<{ text: string; in: string[] }>).map((f) => [f.text, f.in])).toEqual([
+      ['Heading', ['defaults: phone']],
+      ['Caption', ['defaults: desktop']]
+    ]);
     expect(two.unverifiedContrast).toBe(2);
   });
 
   it('reports a measurement that failed as one, never as clean, and leaves the cases not reached for the next call', () => {
     const cases = plan();
-    const results = resultsFor(cases, (label, w) => (label === 'tone=inverse' ? { state: 'error', error: 'Timed out measuring the component preview.', width: w } : ready([], {}, w)));
+    const results = resultsFor(cases, (label, w) =>
+      label === 'tone=inverse' ? { state: 'error', error: 'Timed out measuring the component preview.', width: w } : ready([], {}, w)
+    );
     const all = digestComponentInspection(target(), cases, results, { offset: 0, total: 9 });
     expect(all.measured).toBe(14);
     expect(all.content.failed).toEqual([{ error: 'Timed out measuring the component preview.', in: ['tone=inverse: phone, desktop'] }]);
@@ -351,7 +539,12 @@ describe('the digest (#362)', () => {
     expect(cut.content.summary).toContain('1 measurement failed');
     expect(cut.content.next).toEqual({ offset: 6, remaining: 3 });
     // A measurement without its readability counts did not run every check.
-    const partial = digestComponentInspection(target(), cases.slice(0, 1), resultsFor(cases.slice(0, 1), (_l, w) => ready([], { checks: undefined }, w)), { offset: 0, total: 1 });
+    const partial = digestComponentInspection(
+      target(),
+      cases.slice(0, 1),
+      resultsFor(cases.slice(0, 1), (_l, w) => ready([], { checks: undefined }, w)),
+      { offset: 0, total: 1 }
+    );
     expect(partial.measured).toBe(0);
     expect(partial.content.failed).toEqual([{ error: 'The measurement did not run every check.', in: ['defaults: phone, desktop'] }]);
     const none = digestComponentInspection(target(), cases, [], { offset: 0, total: 9 });
@@ -367,21 +560,33 @@ describe('the digest (#362)', () => {
     expect(d.content.cases).toEqual(['tone=inverse']);
     expect(d.content.offset).toBe(6);
     expect(d.content.next).toEqual({ offset: 7, remaining: 2 });
-    expect(d.content.summary).toBe('Offer card: no problems found in 1 case at phone (390px) and desktop (1280px) width. "tone=accent" was measured at phone width only. 2 more cases to measure: call again with offset 7.');
+    expect(d.content.summary).toBe(
+      'Offer card: no problems found in 1 case at phone (390px) and desktop (1280px) width. "tone=accent" was measured at phone width only. 2 more cases to measure: call again with offset 7.'
+    );
     expect(d.content.incomplete).toBe(true);
     // Cut short between the filled case and the empty case compared with it: both are measured again.
     const first = all.slice(0, 8);
-    const early = digestComponentInspection(target(), first, resultsFor(first, (_l, w) => ready([], {}, w)).slice(0, 5), { offset: 0, total: 9, all });
+    const early = digestComponentInspection(target(), first, resultsFor(first, (_l, w) => ready([], {}, w)).slice(0, 5), {
+      offset: 0,
+      total: 9,
+      all
+    });
     expect(early.content.next).toEqual({ offset: 1, remaining: 8 });
     // Cut short there again when starting from the filled case: on to the empty case rather than this window again.
     const again = all.slice(1, 9);
-    const retried = digestComponentInspection(target(), again, resultsFor(again, (_l, w) => ready([], {}, w)).slice(0, 3), { offset: 1, total: 9, all });
+    const retried = digestComponentInspection(target(), again, resultsFor(again, (_l, w) => ready([], {}, w)).slice(0, 3), {
+      offset: 1,
+      total: 9,
+      all
+    });
     expect(retried.content.next).toEqual({ offset: 2, remaining: 7 });
   });
 
   it('counts a case as measured only at the widths that did not fail', () => {
     const cases = plan().slice(0, 2);
-    const results = resultsFor(cases, (label, w) => (label === 'filled' && w === 1280 ? { state: 'error', error: 'Timed out loading the component preview.', width: w } : ready([], {}, w)));
+    const results = resultsFor(cases, (label, w) =>
+      label === 'filled' && w === 1280 ? { state: 'error', error: 'Timed out loading the component preview.', width: w } : ready([], {}, w)
+    );
     const d = digestComponentInspection(target(), cases, results, { offset: 0, total: 2 });
     expect(d.content.cases).toEqual(['defaults']);
     expect(d.content.summary).toContain('"filled" was measured at phone width only.');
@@ -391,8 +596,16 @@ describe('the digest (#362)', () => {
   it('lists runtime errors once each, told apart by their whole text', () => {
     const cases = plan().slice(0, 1);
     const long = (end: string) => `TypeError: ${'x'.repeat(100)} ${end}`;
-    const d = digestComponentInspection(target(), cases, resultsFor(cases, (_l, w) => ready([], { runtimeErrors: w === 390 ? [long('a'), long('b')] : [long('a')] }, w)), { offset: 0, total: 1 });
-    expect((d.content.runtimeErrors as Array<{ in: string[] }>).map((e) => e.in)).toEqual([['defaults: phone, desktop'], ['defaults: phone']]);
+    const d = digestComponentInspection(
+      target(),
+      cases,
+      resultsFor(cases, (_l, w) => ready([], { runtimeErrors: w === 390 ? [long('a'), long('b')] : [long('a')] }, w)),
+      { offset: 0, total: 1 }
+    );
+    expect((d.content.runtimeErrors as Array<{ in: string[] }>).map((e) => e.in)).toEqual([
+      ['defaults: phone, desktop'],
+      ['defaults: phone']
+    ]);
     expect(d.content.summary).toMatch(/^Offer card: 2 problems found/);
   });
 
@@ -400,7 +613,11 @@ describe('the digest (#362)', () => {
     const def = card();
     expect(componentLocation(def, { ctx, node: 'h' })).toEqual({ nodeId: 'h', partId: 'title' });
     expect(componentLocation(def, { ctx, node: 'btn' })).toEqual({ nodeId: 'btn', partId: 'actions', match: 'nearest-part' });
-    expect(componentLocation(def, { ctx: `${ctx}|row`, node: 'inner' })).toEqual({ nodeId: 'row', partId: 'actions', match: 'nearest-part' });
+    expect(componentLocation(def, { ctx: `${ctx}|row`, node: 'inner' })).toEqual({
+      nodeId: 'row',
+      partId: 'actions',
+      match: 'nearest-part'
+    });
     expect(componentLocation(def, { ctx: 'preview:proj_card', node: 'preview', inside: true })).toBeUndefined();
     expect(componentLocation(def, { ctx: 'page:pg_a', node: 'h' })).toBeUndefined();
     expect(componentLocation(def, { ctx, node: 'gone' })).toBeUndefined();
@@ -418,49 +635,106 @@ describe('the digest (#362)', () => {
       digestComponentInspection(
         target(),
         cases,
-        resultsFor(cases, (label, w) => (w === 1280 && desktop ? ready([], { gaps: label === 'empty' ? (desktop.empty ?? empty) : (desktop.control ?? control), ...(desktop.gapsIncomplete ? { gapsIncomplete: true } : {}) }, w) : ready([], { gaps: label === 'empty' ? empty : control }, w))),
+        resultsFor(cases, (label, w) =>
+          w === 1280 && desktop
+            ? ready(
+                [],
+                {
+                  gaps: label === 'empty' ? (desktop.empty ?? empty) : (desktop.control ?? control),
+                  ...(desktop.gapsIncomplete ? { gapsIncomplete: true } : {})
+                },
+                w
+              )
+            : ready([], { gaps: label === 'empty' ? empty : control }, w)
+        ),
         { offset: 0, total: 2 }
       ).content;
 
     it('finds two elements that touch once what carried the space between them is gone', () => {
       // Heading, button row (24px above and below it), list; with the links empty the row is gone. At desktop width
       // the container keeps them apart.
-      const found = digest([gap(at('h'), at('row'), 24), gap(at('row'), at('list'), 24)], [gap(at('h'), at('list'), 0)], { empty: [gap(at('h'), at('list'), 24)] });
-      expect(found.findings).toEqual([expect.objectContaining({ kind: 'spacing-collapse', at: { nodeId: 'h', partId: 'title' }, with: { at: { nodeId: 'list', partId: 'root', match: 'nearest-part' } }, in: ['empty: phone'] })]);
+      const found = digest([gap(at('h'), at('row'), 24), gap(at('row'), at('list'), 24)], [gap(at('h'), at('list'), 0)], {
+        empty: [gap(at('h'), at('list'), 24)]
+      });
+      expect(found.findings).toEqual([
+        expect.objectContaining({
+          kind: 'spacing-collapse',
+          at: { nodeId: 'h', partId: 'title' },
+          with: { at: { nodeId: 'list', partId: 'root', match: 'nearest-part' } },
+          in: ['empty: phone']
+        })
+      ]);
       expect((found.findings as Array<{ message: string }>)[0].message).toContain('at least 24px');
       expect(digest([gap(at('h'), at('row'), 8), gap(at('row'), at('list'), 8)], [gap(at('h'), at('list'), 1)]).findings).toHaveLength(1);
       // Two elements gone from between them.
-      expect(digest([gap(at('h'), at('row'), 16), gap(at('row'), at('e'), 0), gap(at('e'), at('list'), 16)], [gap(at('h'), at('list'), 0)]).findings).toBeUndefined();
-      expect(digest([gap(at('h'), at('row'), 16), gap(at('row'), at('e'), 16), gap(at('e'), at('list'), 16)], [gap(at('h'), at('list'), 0)]).findings).toHaveLength(1);
+      expect(
+        digest([gap(at('h'), at('row'), 16), gap(at('row'), at('e'), 0), gap(at('e'), at('list'), 16)], [gap(at('h'), at('list'), 0)])
+          .findings
+      ).toBeUndefined();
+      expect(
+        digest([gap(at('h'), at('row'), 16), gap(at('row'), at('e'), 16), gap(at('e'), at('list'), 16)], [gap(at('h'), at('list'), 0)])
+          .findings
+      ).toHaveLength(1);
     });
 
     it('finds a gap between the same two elements that closed', () => {
-      expect(digest([gap(at('h'), at('list'), 16)], [gap(at('h'), at('list'), 0)]).findings).toEqual([expect.objectContaining({ kind: 'spacing-collapse', with: { at: expect.objectContaining({ nodeId: 'list' }) }, in: ['empty: phone, desktop'] })]);
+      expect(digest([gap(at('h'), at('list'), 16)], [gap(at('h'), at('list'), 0)]).findings).toEqual([
+        expect.objectContaining({
+          kind: 'spacing-collapse',
+          with: { at: expect.objectContaining({ nodeId: 'list' }) },
+          in: ['empty: phone, desktop']
+        })
+      ]);
     });
 
     it('leaves alone spacing that stays, elements that touched already, and something still between them', () => {
       // The container's gap keeps them apart, or they are only a little closer.
-      expect(digest([gap(at('h'), at('row'), 16), gap(at('row'), at('list'), 16)], [gap(at('h'), at('list'), 16)]).findings).toBeUndefined();
+      expect(
+        digest([gap(at('h'), at('row'), 16), gap(at('row'), at('list'), 16)], [gap(at('h'), at('list'), 16)]).findings
+      ).toBeUndefined();
       expect(digest([gap(at('h'), at('row'), 7), gap(at('row'), at('list'), 24)], [gap(at('h'), at('list'), 0)]).findings).toBeUndefined();
       expect(digest([gap(at('h'), at('row'), 24), gap(at('row'), at('list'), 24)], [gap(at('h'), at('list'), 2)]).findings).toBeUndefined();
       // They touched the row before, on either side.
       expect(digest([gap(at('h'), at('row'), 0), gap(at('row'), at('list'), 24)], [gap(at('h'), at('list'), 0)]).findings).toBeUndefined();
       expect(digest([gap(at('h'), at('row'), 24), gap(at('row'), at('list'), 0)], [gap(at('h'), at('list'), 0)]).findings).toBeUndefined();
       // The row is still there, so the heading and the list were never neighbours.
-      expect(digest([gap(at('h'), at('row'), 24), gap(at('row'), at('list'), 24)], [gap(at('h'), at('list'), 0), gap(at('row'), at('e'), 0)]).findings).toBeUndefined();
+      expect(
+        digest([gap(at('h'), at('row'), 24), gap(at('row'), at('list'), 24)], [gap(at('h'), at('list'), 0), gap(at('row'), at('e'), 0)])
+          .findings
+      ).toBeUndefined();
     });
 
     it('tells repeated rows apart by the list item they show, and skips rows outside a list whose count changed', () => {
       // Two cards' action rows: card a's row is gone (it held only a link), card b's stays.
       const row = (item: string) => at('row', 0, 1, item);
-      const control = [gap(at('h', 0, 1, 'a'), row('a'), 24), gap(row('a'), at('p', 0, 1, 'a'), 24), gap(at('h', 0, 1, 'b'), row('b'), 24), gap(row('b'), at('p', 0, 1, 'b'), 24)];
-      const empty = [gap(at('h', 0, 1, 'a'), at('p', 0, 1, 'a'), 0), gap(at('h', 0, 1, 'b'), row('b'), 24), gap(row('b'), at('p', 0, 1, 'b'), 24)];
-      expect(digest(control, empty).findings).toEqual([expect.objectContaining({ kind: 'spacing-collapse', at: { nodeId: 'h', partId: 'title' }, in: ['empty: phone, desktop'] })]);
+      const control = [
+        gap(at('h', 0, 1, 'a'), row('a'), 24),
+        gap(row('a'), at('p', 0, 1, 'a'), 24),
+        gap(at('h', 0, 1, 'b'), row('b'), 24),
+        gap(row('b'), at('p', 0, 1, 'b'), 24)
+      ];
+      const empty = [
+        gap(at('h', 0, 1, 'a'), at('p', 0, 1, 'a'), 0),
+        gap(at('h', 0, 1, 'b'), row('b'), 24),
+        gap(row('b'), at('p', 0, 1, 'b'), 24)
+      ];
+      expect(digest(control, empty).findings).toEqual([
+        expect.objectContaining({ kind: 'spacing-collapse', at: { nodeId: 'h', partId: 'title' }, in: ['empty: phone, desktop'] })
+      ]);
       // Three rows of one design node outside a list; the first is gone, so the other two are now 0 and 1.
-      expect(digest([gap(at('row', 0, 3), at('row', 1, 3), 16), gap(at('row', 1, 3), at('row', 2, 3), 0)], [gap(at('row', 0, 2), at('row', 1, 2), 0)]).findings).toBeUndefined();
+      expect(
+        digest(
+          [gap(at('row', 0, 3), at('row', 1, 3), 16), gap(at('row', 1, 3), at('row', 2, 3), 0)],
+          [gap(at('row', 0, 2), at('row', 1, 2), 0)]
+        ).findings
+      ).toBeUndefined();
       // Only one end's count changed: still not a comparison of the same elements.
-      expect(digest([gap(at('h'), at('row', 0, 2), 16), gap(at('row', 0, 2), at('list'), 16)], [gap(at('h'), at('list'), 0)]).findings).toHaveLength(1);
-      expect(digest([gap(at('h', 0, 2), at('row'), 16), gap(at('row'), at('list'), 16)], [gap(at('h', 0, 1), at('list'), 0)]).findings).toBeUndefined();
+      expect(
+        digest([gap(at('h'), at('row', 0, 2), 16), gap(at('row', 0, 2), at('list'), 16)], [gap(at('h'), at('list'), 0)]).findings
+      ).toHaveLength(1);
+      expect(
+        digest([gap(at('h', 0, 2), at('row'), 16), gap(at('row'), at('list'), 16)], [gap(at('h', 0, 1), at('list'), 0)]).findings
+      ).toBeUndefined();
     });
 
     it('compares as far as a short gap list goes, and says when a side was short or missing', () => {
@@ -472,7 +746,11 @@ describe('the digest (#362)', () => {
       const missing = digestComponentInspection(
         target(),
         cases,
-        resultsFor(cases, (label, w) => (label === 'filled' && w === 1280 ? ready([], { gaps: undefined }, w) : ready([], { gaps: label === 'empty' ? [gap(at('h'), at('list'), 0)] : [gap(at('h'), at('list'), 16)] }, w))),
+        resultsFor(cases, (label, w) =>
+          label === 'filled' && w === 1280
+            ? ready([], { gaps: undefined }, w)
+            : ready([], { gaps: label === 'empty' ? [gap(at('h'), at('list'), 0)] : [gap(at('h'), at('list'), 16)] }, w)
+        ),
         { offset: 0, total: 2 }
       ).content;
       expect(missing.findings).toEqual([expect.objectContaining({ in: ['empty: phone'] })]);

@@ -87,9 +87,14 @@ async function setProp(componentId, prop, value) {
     async ({ componentId, prop, value }) => {
       const s = await window.builder.project.snapshot();
       const page = s.state.pages[s.state.site.homePageId];
-      const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === componentId);
+      const node = Object.values(page.nodes).find(
+        (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === componentId
+      );
       if (!node) throw new Error(`no ${componentId} on the home page`);
-      const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop, value }] }, { label: 'Seed field' });
+      const r = await window.builder.project.apply(
+        { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop, value }] },
+        { label: 'Seed field' }
+      );
       if (!r.ok) throw new Error(JSON.stringify(r.error));
     },
     { componentId, prop, value }
@@ -139,7 +144,10 @@ async function dockWidth(key) {
 }
 
 // ---- Project ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 180000 });
 await pause(1500);
@@ -153,9 +161,30 @@ await select('Services grid');
 const cards = insp.locator('[data-list="items"]');
 await cards.waitFor({ timeout: 15000 });
 await setProp('features.grid', 'items', [
-  { id: 'c1', icon: 'compass', title: 'Planning', description: 'Clear priorities and a realistic budget.', linkLabel: 'How we plan', link: { type: 'none', target: '' } },
-  { id: 'c2', icon: 'ruler', title: 'Design', description: 'Drawings, materials and finishes.', linkLabel: '', link: { type: 'none', target: '' } },
-  { id: 'c3', icon: 'hammer', title: 'Delivery', description: 'On site from first fix to handover.', linkLabel: '', link: { type: 'none', target: '' } }
+  {
+    id: 'c1',
+    icon: 'compass',
+    title: 'Planning',
+    description: 'Clear priorities and a realistic budget.',
+    linkLabel: 'How we plan',
+    link: { type: 'none', target: '' }
+  },
+  {
+    id: 'c2',
+    icon: 'ruler',
+    title: 'Design',
+    description: 'Drawings, materials and finishes.',
+    linkLabel: '',
+    link: { type: 'none', target: '' }
+  },
+  {
+    id: 'c3',
+    icon: 'hammer',
+    title: 'Delivery',
+    description: 'On site from first fix to handover.',
+    linkLabel: '',
+    link: { type: 'none', target: '' }
+  }
 ]);
 await until(async () => (await cards.locator('.list-editor-item').count()) === 3, 'three cards');
 await openRow('Planning');
@@ -177,7 +206,12 @@ await shot('open', async () => (await tiles().count()) > 40 && (await isOpen()),
 const pointed = await tiles().nth(2).getAttribute('aria-label');
 await tiles().nth(2).hover();
 await pause(200);
-await shot('hover', async () => (await tiles().nth(2).getAttribute('aria-selected')) === 'false' && (await popup().locator('.insp-icon-foot').innerText()).includes(pointed));
+await shot(
+  'hover',
+  async () =>
+    (await tiles().nth(2).getAttribute('aria-selected')) === 'false' &&
+    (await popup().locator('.insp-icon-foot').innerText()).includes(pointed)
+);
 await win.mouse.move(5, 5);
 
 await search().fill('arrow');
@@ -198,11 +232,20 @@ await pause(150);
 await popup().locator('[role="option"][aria-selected="true"]').focus();
 await win.keyboard.press('ArrowDown');
 await pause(150);
-await shot('keyboard', () => win.evaluate(() => document.activeElement?.getAttribute('role') === 'option' && document.activeElement.matches(':focus-visible')), BOTH);
+await shot(
+  'keyboard',
+  () => win.evaluate(() => document.activeElement?.getAttribute('role') === 'option' && document.activeElement.matches(':focus-visible')),
+  BOTH
+);
 // Tab from the icons goes on to the card's next field, with the picker put away.
 await win.keyboard.press('Tab');
 await pause(200);
-await shot('tab-out', async () => !(await isOpen()) && (await win.evaluate(() => document.activeElement instanceof HTMLInputElement && document.activeElement.value === 'Planning')));
+await shot(
+  'tab-out',
+  async () =>
+    !(await isOpen()) &&
+    (await win.evaluate(() => document.activeElement instanceof HTMLInputElement && document.activeElement.value === 'Planning'))
+);
 await closePicker();
 
 // ---- Narrowest and widest dock ----

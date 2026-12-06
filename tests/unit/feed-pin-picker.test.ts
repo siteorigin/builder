@@ -11,7 +11,14 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryQuery } from '@shared/entry-feed';
 
-type FeedQueryFieldProps = { prop: string; label: string; value: unknown; query: unknown; state: ProjectState; onChange: (v: string) => void };
+type FeedQueryFieldProps = {
+  prop: string;
+  label: string;
+  value: unknown;
+  query: unknown;
+  state: ProjectState;
+  onChange: (v: string) => void;
+};
 interface EditorsModule {
   FeedQueryField(props: FeedQueryFieldProps): unknown;
   FEED_QUERY_PICKS: readonly string[];
@@ -32,13 +39,30 @@ beforeAll(async () => {
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const post = (entryId: string, title: string, publishedAt: string, extra: Record<string, unknown> = {}): EditOperation =>
-  ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt, draft: false, body: [`${title}.`], ...extra }) as EditOperation;
+  ({
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId,
+    title,
+    publishedAt,
+    draft: false,
+    body: [`${title}.`],
+    ...extra
+  }) as EditOperation;
 
 /** A blog of two published posts and a draft, with a Featured post on Home pinned to `entry`. */
 function placed(entry: string) {
-  let s = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' } as EditOperation, post('en_kiln', 'New kiln', '2026-04-01'), post('en_open', 'Open studio', '2026-02-20'), post('en_plans', 'Secret plans', '2026-05-01', { draft: true }));
+  let s = run(
+    createStarterState('business', 'Riverside Studio', false),
+    { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+    post('en_kiln', 'New kiln', '2026-04-01'),
+    post('en_open', 'Open studio', '2026-02-20'),
+    post('en_plans', 'Secret plans', '2026-05-01', { draft: true })
+  );
   const home = s.site.homePageId;
-  const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.featured', props: { entry } }]);
+  const r = applyOperations(s, [
+    { type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.featured', props: { entry } }
+  ]);
   s = r.state;
   const n = s.pages[home].nodes[r.results[0].nodeId as string] as InstanceNode;
   return { s, def: s.components[n.definitionId], props: n.props as Record<string, unknown> };
@@ -46,7 +70,16 @@ function placed(entry: string) {
 
 const render = (entry: string) => {
   const { s, def, props } = placed(entry);
-  return renderToStaticMarkup(createElement(editors.FeedQueryField as never, { prop: 'entry', label: 'Pinned entry', value: props.entry ?? '', query: entryQuery(def.properties, props), state: s, onChange: () => undefined }));
+  return renderToStaticMarkup(
+    createElement(editors.FeedQueryField as never, {
+      prop: 'entry',
+      label: 'Pinned entry',
+      value: props.entry ?? '',
+      query: entryQuery(def.properties, props),
+      state: s,
+      onChange: () => undefined
+    })
+  );
 };
 const options = (html: string) => [...html.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((m) => [m[1], m[2]]);
 
@@ -79,7 +112,16 @@ describe('the pinned entry picker', () => {
     expect(shown).toContain('whatever the category and tag');
     expect(shown).not.toContain('It cannot show here');
     const { s, def, props } = placed('en_open');
-    const category = renderToStaticMarkup(createElement(editors.FeedQueryField as never, { prop: 'category', label: 'Category', value: '', query: entryQuery(def.properties, props), state: s, onChange: () => undefined }));
+    const category = renderToStaticMarkup(
+      createElement(editors.FeedQueryField as never, {
+        prop: 'category',
+        label: 'Category',
+        value: '',
+        query: entryQuery(def.properties, props),
+        state: s,
+        onChange: () => undefined
+      })
+    );
     expect(category).toContain('Applies only while Pinned entry is Automatic.');
   });
 });

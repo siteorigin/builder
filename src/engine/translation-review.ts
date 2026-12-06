@@ -17,7 +17,19 @@ import { isTranslationOf, reviewRecords } from '@shared/translation-review';
 import { sameValue } from './restore';
 
 /** A page's settings that say nothing a visitor reads in it: where it is, its language and links, how it is published. */
-const NOT_CONTENT = ['id', 'schemaVersion', 'route', 'language', 'translationGroup', 'translationReview', 'draft', 'showHeader', 'showFooter', 'preferStaticHtml', 'updatedAt'];
+const NOT_CONTENT = [
+  'id',
+  'schemaVersion',
+  'route',
+  'language',
+  'translationGroup',
+  'translationReview',
+  'draft',
+  'showHeader',
+  'showFooter',
+  'preferStaticHtml',
+  'updatedAt'
+];
 /** Its search settings that are not words: whether it is listed, and the address search engines are told it has. */
 const NOT_CONTENT_SEO = ['noindex', 'searchHidden', 'canonical'];
 /** An element's look, lock state and name in Layers, which one version may change without the words it shows changing. */
@@ -40,7 +52,8 @@ function pageContent(page: PageDoc, choices: boolean): Record<string, unknown> {
   const out = without(page as unknown as Record<string, unknown>, NOT_CONTENT);
   const node = choices ? NOT_CONTENT_NODE : [...NOT_CONTENT_NODE, 'variants'];
   if (isRecord(page.seo)) out.seo = without(page.seo as unknown as Record<string, unknown>, NOT_CONTENT_SEO);
-  if (isRecord(page.nodes)) out.nodes = Object.fromEntries(Object.entries(page.nodes).map(([id, n]) => [id, isRecord(n) ? without(n, node) : n]));
+  if (isRecord(page.nodes))
+    out.nodes = Object.fromEntries(Object.entries(page.nodes).map(([id, n]) => [id, isRecord(n) ? without(n, node) : n]));
   return out;
 }
 
@@ -117,7 +130,9 @@ export function settleTranslationReview(before: ProjectState, after: ProjectStat
     const [from, to] = [old && translationGroup(old), translationGroup(p)];
     if (from !== to) for (const g of [from, to]) if (g) regrouped.add(g);
   }
-  for (const id of Object.keys(before.pages)) if (!Object.hasOwn(after.pages, id) && before.pages[id] && translationGroup(before.pages[id])) regrouped.add(translationGroup(before.pages[id])!);
+  for (const id of Object.keys(before.pages))
+    if (!Object.hasOwn(after.pages, id) && before.pages[id] && translationGroup(before.pages[id]))
+      regrouped.add(translationGroup(before.pages[id])!);
   const groups = new Map<string, string[]>();
   if (edited.length || regrouped.size)
     for (const p of Object.values(after.pages)) {
@@ -140,7 +155,12 @@ export function settleTranslationReview(before: ProjectState, after: ProjectStat
     const page = after.pages[id];
     if (page.translationReview === undefined && !next.has(page.id)) continue;
     const old = was(page.id);
-    next.set(page.id, Object.fromEntries(Object.entries(records(page.id)).filter(([id]) => isTranslationOf(after, page, id) && !!old && isTranslationOf(before, old, id))));
+    next.set(
+      page.id,
+      Object.fromEntries(
+        Object.entries(records(page.id)).filter(([id]) => isTranslationOf(after, page, id) && !!old && isTranslationOf(before, old, id))
+      )
+    );
   }
   let pages = after.pages;
   for (const [id, review] of next) {

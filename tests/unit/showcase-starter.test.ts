@@ -37,7 +37,17 @@ const SAMPLES = themeSamples('foundation');
 /** The sample photos as the app records them once imported, so a site with them validates as it opens. */
 function withSampleRecords(s: ProjectState): ProjectState {
   for (const a of SAMPLES)
-    s.assets.assets[a.id] = { id: a.id, name: a.name, kind: 'image', file: `static/assets/${a.id}.webp`, mime: 'image/webp', width: 1600, height: 1067, size: 1000, alt: a.alt } as unknown as AssetRecord;
+    s.assets.assets[a.id] = {
+      id: a.id,
+      name: a.name,
+      kind: 'image',
+      file: `static/assets/${a.id}.webp`,
+      mime: 'image/webp',
+      width: 1600,
+      height: 1067,
+      size: 1000,
+      alt: a.alt
+    } as unknown as AssetRecord;
   return s;
 }
 
@@ -76,10 +86,17 @@ describe('Component showcase starter', () => {
 
   it('places the layouts first on the Blocks page, and every block once on it', () => {
     const { s, blocks, roots, blockIds } = blocksPage();
-    expect(roots.slice(0, 2).map((n) => n.kind === 'instance' && s.components[n.definitionId].componentId)).toEqual(['layout.section', 'layout.split']);
+    expect(roots.slice(0, 2).map((n) => n.kind === 'instance' && s.components[n.definitionId].componentId)).toEqual([
+      'layout.section',
+      'layout.split'
+    ]);
     // Every block is on the page once: in a layout's slot, or in the section that holds what no layout takes.
-    const held = roots.flatMap((n) => (n.kind === 'instance' ? Object.values(n.slots ?? {}).flat() : n.kind === 'element' ? n.children : []));
-    expect(held.map((id) => s.components[(blocks.nodes[id] as InstanceNode).definitionId].componentId).sort()).toEqual([...blockIds].sort());
+    const held = roots.flatMap((n) =>
+      n.kind === 'instance' ? Object.values(n.slots ?? {}).flat() : n.kind === 'element' ? n.children : []
+    );
+    expect(held.map((id) => s.components[(blocks.nodes[id] as InstanceNode).definitionId].componentId).sort()).toEqual(
+      [...blockIds].sort()
+    );
   });
 
   it('puts each block inside a layout', () => {
@@ -87,7 +104,9 @@ describe('Component showcase starter', () => {
     // Only the layouts are sections; every block sits in one of their slots.
     expect(roots.map((n) => n.kind === 'instance' && s.components[n.definitionId].componentId)).toEqual(['layout.section', 'layout.split']);
     const inSlots = roots.flatMap((n) => (n.kind === 'instance' ? Object.values(n.slots ?? {}).flat() : []));
-    expect(inSlots.map((id) => s.components[(blocks.nodes[id] as InstanceNode).definitionId].componentId).sort()).toEqual([...blockIds].sort());
+    expect(inSlots.map((id) => s.components[(blocks.nodes[id] as InstanceNode).definitionId].componentId).sort()).toEqual(
+      [...blockIds].sort()
+    );
   });
 
   it('puts the shop’s blocks inside the shop sections they work in', () => {
@@ -95,10 +114,21 @@ describe('Component showcase starter', () => {
     const shop = Object.values(s.pages).find((p) => p.title === 'Pricing')!;
     const inside = (id: string) => {
       const node = shop.rootIds.map((r) => shop.nodes[r] as InstanceNode).find((n) => s.components[n.definitionId].componentId === id)!;
-      return { variants: node.variants, slots: Object.fromEntries(Object.entries(node.slots ?? {}).map(([k, ids]) => [k, ids.map((n) => s.components[(shop.nodes[n] as InstanceNode).definitionId].componentId)])) };
+      return {
+        variants: node.variants,
+        slots: Object.fromEntries(
+          Object.entries(node.slots ?? {}).map(([k, ids]) => [
+            k,
+            ids.map((n) => s.components[(shop.nodes[n] as InstanceNode).definitionId].componentId)
+          ])
+        )
+      };
     };
     expect(inside('shop.product-grid').slots).toEqual({ filters: ['shop.collection-filters'] });
-    expect(inside('shop.product-details')).toEqual({ variants: { content: 'blocks' }, slots: { gallery: ['shop.product-gallery'], details: ['shop.variant-selector', 'shop.price', 'shop.purchase'] } });
+    expect(inside('shop.product-details')).toEqual({
+      variants: { content: 'blocks' },
+      slots: { gallery: ['shop.product-gallery'], details: ['shop.variant-selector', 'shop.price', 'shop.purchase'] }
+    });
     // No block stands outside a section.
     expect(shop.rootIds.every((r) => s.components[(shop.nodes[r] as InstanceNode).definitionId].insertAs !== 'element')).toBe(true);
   });
@@ -116,7 +146,11 @@ describe('Component showcase starter', () => {
   for (const theme of shipped)
     it(`shows Posts sections alone on the Blog page for ${theme.name}`, () => {
       const s = createStarterState('showcase', 'Showcase', false, theme.id);
-      expect(showcasePages(theme.id).find((p) => p.kind === 'blog')!.components.map((c) => c.componentId)).toEqual(['blog.featured', 'blog.posts']);
+      expect(
+        showcasePages(theme.id)
+          .find((p) => p.kind === 'blog')!
+          .components.map((c) => c.componentId)
+      ).toEqual(['blog.featured', 'blog.posts']);
       const blog = Object.values(s.pages).find((p) => p.route === '/blog/')!;
       expect(componentIds(s, placed(blog))).toEqual(['blog.featured', 'blog.posts']);
     });
@@ -173,7 +207,12 @@ describe('Component showcase starter', () => {
     const disclosure = foundationDesign({
       componentId: 'content.disclosure',
       name: 'Disclosure',
-      properties: { actionLabel: P.str('Toggle label', 'Show details'), actionLink: P.link('Toggle link'), linkLabel: P.str('Link label', 'Read more'), link: P.link('Link') },
+      properties: {
+        actionLabel: P.str('Toggle label', 'Show details'),
+        actionLink: P.link('Toggle link'),
+        linkLabel: P.str('Link label', 'Read more'),
+        link: P.link('Link')
+      },
       parts: { root: { nodeId: 'root', label: 'Section' } },
       state: { open: { type: 'boolean', label: 'Open', initial: false } },
       build: (b) =>
@@ -206,7 +245,9 @@ describe('Component showcase starter', () => {
       return d;
     });
     registerBeside(author.define(defs));
-    expect(starterProblem('showcase', 'narrow')).toMatch(/^The Narrow theme cannot make the Component showcase: its Header menu holds 3 links, and the showcase has 10 pages\./);
+    expect(starterProblem('showcase', 'narrow')).toMatch(
+      /^The Narrow theme cannot make the Component showcase: its Header menu holds 3 links, and the showcase has 10 pages\./
+    );
     expect(starterProblem('blank', 'narrow')).toBeNull();
     // Every showcase link is at the top level, so a top level holding fewer than the whole menu is what counts.
     const shallow = testPack('shallow', { name: 'Shallow', license: 'MIT' });

@@ -13,7 +13,12 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://table-import.test';
 const css = [
   '@layer tokens, reset, base, primitives, layout, components;',
-  ...[...['tokens', 'reset', 'primitives', 'layout'].map((f) => `styles/${f}.css`), 'panels/Inspector.css', 'panels/TableEditor.css', 'panels/TableImportDialog.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  ...[
+    ...['tokens', 'reset', 'primitives', 'layout'].map((f) => `styles/${f}.css`),
+    'panels/Inspector.css',
+    'panels/TableEditor.css',
+    'panels/TableImportDialog.css'
+  ].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
 ].join('\n');
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
@@ -47,13 +52,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'table-import',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -99,8 +109,10 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     await page.screenshot({ path: resolve(process.env.TABLE_SHOTS, `${name}.png`), animations: 'disabled' });
   };
   const steps = (page: Page) => page.evaluate<Array<Record<string, unknown>>>('window.steps');
-  const focused = (page: Page) => page.evaluate<string>('document.activeElement.closest("[data-cell-field]")?.dataset.cellField + " " + document.activeElement.value');
-  const openAt = (page: Page) => page.evaluate<number>('[...document.querySelectorAll(".table-grid-row")].findIndex((row) => row.classList.contains("is-open"))');
+  const focused = (page: Page) =>
+    page.evaluate<string>('document.activeElement.closest("[data-cell-field]")?.dataset.cellField + " " + document.activeElement.value');
+  const openAt = (page: Page) =>
+    page.evaluate<number>('[...document.querySelectorAll(".table-grid-row")].findIndex((row) => row.classList.contains("is-open"))');
   const said = (page: Page) => page.locator('.table-editor [role="status"]').textContent();
 
   it('previews pasted cells, imports them in one step and goes to the first new row', async () => {
@@ -111,14 +123,32 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     // A first row naming the columns is taken as the header.
     expect(await dialog.getByTestId('table-import-headers').isChecked()).toBe(true);
     // Read cell by cell: each cell's text sits in a clamped block, so a row's innerText breaks lines around it.
-    const previewed = await dialog.locator('tbody tr').evaluateAll((rows) => rows.map((row) => Array.from((row as unknown as { cells: ArrayLike<{ innerText: string }> }).cells, (cell) => cell.innerText)));
-    expect(previewed).toEqual([['Pie', '£7'], ['*Cake*', '£3']]);
+    const previewed = await dialog
+      .locator('tbody tr')
+      .evaluateAll((rows) =>
+        rows.map((row) => Array.from((row as unknown as { cells: ArrayLike<{ innerText: string }> }).cells, (cell) => cell.innerText))
+      );
+    expect(previewed).toEqual([
+      ['Pie', '£7'],
+      ['*Cake*', '£3']
+    ]);
     await shot(page, 'dialog');
     expect(await steps(page)).toEqual([]);
     await dialog.getByRole('button', { name: 'Import 2 rows' }).click();
     await dialog.waitFor({ state: 'detached' });
     await expect.poll(() => focused(page)).toBe('col_dish Pie');
-    expect(await steps(page)).toMatchObject([{ action: 'importRows', mode: 'append', headers: ['Dish', 'Price'], rows: [['Pie', '£7'], ['*Cake*', '£3']], seen: expect.any(String) }]);
+    expect(await steps(page)).toMatchObject([
+      {
+        action: 'importRows',
+        mode: 'append',
+        headers: ['Dish', 'Price'],
+        rows: [
+          ['Pie', '£7'],
+          ['*Cake*', '£3']
+        ],
+        seen: expect.any(String)
+      }
+    ]);
     expect(await said(page)).toContain('Imported 2 rows');
     expect(errors).toEqual([]);
   });

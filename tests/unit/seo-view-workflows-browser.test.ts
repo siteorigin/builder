@@ -72,13 +72,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'seo-workflows',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -125,7 +130,14 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     seoSite().state,
     { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' } as EditOperation,
     { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['news'] } } as EditOperation,
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_summer', title: 'Summer glazing', publishedAt: '2027-06-01', draft: false } as EditOperation
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_summer',
+      title: 'Summer glazing',
+      publishedAt: '2027-06-01',
+      draft: false
+    } as EditOperation
   );
   const services = { kind: 'page', pageId: 'pg_services' };
   const spring = { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' };
@@ -143,10 +155,16 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([s, t]) => (globalThis as unknown as { mount(s: unknown, t: unknown): void }).mount(s, t), [project, subject] as const);
+    await page.evaluate(([s, t]) => (globalThis as unknown as { mount(s: unknown, t: unknown): void }).mount(s, t), [
+      project,
+      subject
+    ] as const);
     await page.locator('.seo-view').waitFor();
     return page;
   }
@@ -154,12 +172,20 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   const editor = (page: Page) => page.evaluate(() => (globalThis as unknown as { editor(): Editor }).editor());
   const applied = (page: Page) => page.evaluate(() => (globalThis as unknown as Win).applied);
   type Marked = Array<{ getAttribute(name: string): string | null }>;
-  const listed = (page: Page) => page.locator('aside .seo-list .seo-open').evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('data-seo')));
-  const rows = (page: Page) => page.locator('.seo-ov-row').evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('data-seo-row')));
+  const listed = (page: Page) =>
+    page.locator('aside .seo-list .seo-open').evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('data-seo')));
+  const rows = (page: Page) =>
+    page.locator('.seo-ov-row').evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('data-seo-row')));
   // Whatever the page had queued has run once a later timer of its own has.
   const settled = (page: Page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  const focusIn = (page: Page, selector: string) => page.waitForFunction((s) => !!(globalThis as unknown as { document: { activeElement: { closest(s: string): unknown } } }).document.activeElement.closest(s), selector);
-  const toggle = (page: Page) => page.getByRole('switch', { name: 'Hide from search engines' }).or(page.getByRole('checkbox', { name: 'Hide from search engines' }));
+  const focusIn = (page: Page, selector: string) =>
+    page.waitForFunction(
+      (s) =>
+        !!(globalThis as unknown as { document: { activeElement: { closest(s: string): unknown } } }).document.activeElement.closest(s),
+      selector
+    );
+  const toggle = (page: Page) =>
+    page.getByRole('switch', { name: 'Hide from search engines' }).or(page.getByRole('checkbox', { name: 'Hide from search engines' }));
   const left = (page: Page) => page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().leftTab !== 'seo');
 
   it('narrows the list and the overview alike from one centre filter bar, with one live count and Tab row navigation', async () => {
@@ -170,7 +196,11 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await page.locator('input[aria-label="Search by title or address"]').count()).toBe(1);
     expect(await page.locator('select[aria-label="Show"]').count()).toBe(1);
     expect(await page.getByRole('checkbox', { name: 'Problems only' }).count()).toBe(1);
-    expect(await page.locator('aside input[aria-label="Search by title or address"], aside select[aria-label="Show"], aside input[type="checkbox"]').count()).toBe(0);
+    expect(
+      await page
+        .locator('aside input[aria-label="Search by title or address"], aside select[aria-label="Show"], aside input[type="checkbox"]')
+        .count()
+    ).toBe(0);
     const live = page.locator('.seo-ov [aria-live="polite"]');
     expect(await page.locator('[aria-live="polite"]').count()).toBe(1);
     expect(await live.getAttribute('aria-hidden')).toBeNull();
@@ -180,9 +210,27 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     // Tab from the overview's last filter control reaches consecutive table row buttons (native Tab stops).
     await problemsOnly.focus();
     await page.keyboard.press('Tab');
-    const firstRowKey = await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { closest(s: string): { getAttribute(a: string): string | null } | null } } }).document.activeElement.closest('[data-seo-row]')?.getAttribute('data-seo-row') ?? null);
+    const firstRowKey = await page.evaluate(
+      () =>
+        (
+          globalThis as unknown as {
+            document: { activeElement: { closest(s: string): { getAttribute(a: string): string | null } | null } };
+          }
+        ).document.activeElement
+          .closest('[data-seo-row]')
+          ?.getAttribute('data-seo-row') ?? null
+    );
     await page.keyboard.press('Tab');
-    const secondRowKey = await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { closest(s: string): { getAttribute(a: string): string | null } | null } } }).document.activeElement.closest('[data-seo-row]')?.getAttribute('data-seo-row') ?? null);
+    const secondRowKey = await page.evaluate(
+      () =>
+        (
+          globalThis as unknown as {
+            document: { activeElement: { closest(s: string): { getAttribute(a: string): string | null } | null } };
+          }
+        ).document.activeElement
+          .closest('[data-seo-row]')
+          ?.getAttribute('data-seo-row') ?? null
+    );
     expect(firstRowKey).toBeTruthy();
     expect(secondRowKey).toBeTruthy();
     expect(secondRowKey).not.toBe(firstRowKey);
@@ -230,10 +278,13 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   });
 
   it('lets the overview read each name, title and description in its own direction (#3123)', async () => {
-    const arabic = run(
-      seoSite().state,
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', title: 'دروس الفخار', description: 'تواصل: info@example.com.' } as EditOperation
-    );
+    const arabic = run(seoSite().state, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'دروس الفخار',
+      description: 'تواصل: info@example.com.'
+    } as EditOperation);
     const page = await open(null, arabic);
     const row = page.locator('.seo-ov-row[data-seo-row="entry:posts:en_spring"]');
     await row.waitFor();
@@ -273,7 +324,13 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'seo' }));
     expect(await search.inputValue()).toBe('/blog/spring-pottery-classes');
     expect(await rows(page)).toEqual([]);
-    expect(await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { closest(s: string): unknown } } }).document.activeElement.closest('.seo-ov'))).toBeNull();
+    expect(
+      await page.evaluate(() =>
+        (globalThis as unknown as { document: { activeElement: { closest(s: string): unknown } } }).document.activeElement.closest(
+          '.seo-ov'
+        )
+      )
+    ).toBeNull();
     // Escape in the search box empties the search first.
     await search.focus();
     await search.press('Escape');
@@ -321,7 +378,10 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
 
   it('puts Write with AI or Improve with AI on the search title and the description, each asking for its own field (#3109)', async () => {
     const chat = { conversation: { id: 'c_1' }, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, runStatus: null };
-    const names = (page: Page) => page.locator('.seo-settings .seo-field-ai').evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('aria-label')));
+    const names = (page: Page) =>
+      page
+        .locator('.seo-settings .seo-field-ai')
+        .evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('aria-label')));
     // A page with its own title and description: improve each.
     const page = await open(services);
     await page.evaluate((patch) => (globalThis as unknown as Win).set(patch), chat);
@@ -338,9 +398,14 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     };
     // A page's request opens the page itself, out of the view: each is asked from the view opened again.
     await page.getByRole('button', { name: 'Improve with AI: Description' }).click();
-    expect(await asked(page)).toBe('Read the “Services” page and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings. Change only its meta description.');
+    expect(await asked(page)).toBe(
+      'Read the “Services” page and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings. Change only its meta description.'
+    );
     await left(page);
-    await page.evaluate(([patch, subject]) => (globalThis as unknown as Win).set({ ...(patch as object), leftTab: 'seo', seoSubject: subject }), [chat, services] as const);
+    await page.evaluate(
+      ([patch, subject]) => (globalThis as unknown as Win).set({ ...(patch as object), leftTab: 'seo', seoSubject: subject }),
+      [chat, services] as const
+    );
     await page.locator('.seo-settings .seo-field-ai').first().waitFor();
     // Cleared and not yet left, the field shows its default again: write one.
     const title = page.locator('#seo-view-title');
@@ -349,15 +414,21 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.getByRole('button', { name: 'Write with AI: Search title' }).waitFor();
     expect(await names(page)).toEqual(['Write with AI: Search title', 'Improve with AI: Description']);
     await page.getByRole('button', { name: 'Write with AI: Search title' }).click();
-    expect(await asked(page)).toBe('Read the “Services” page and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.');
+    expect(await asked(page)).toBe(
+      'Read the “Services” page and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.'
+    );
 
     // A post with neither: write each, and typing in one makes it improve, quoting what is not saved yet.
     const post = await open(spring);
     await post.evaluate((patch) => (globalThis as unknown as Win).set(patch), chat);
     expect(await names(post)).toEqual(['Write with AI: Search title', 'Write with AI: Description']);
     await post.getByRole('button', { name: 'Write with AI: Search title' }).click();
-    expect(await asked(post)).toBe('Read the post “Spring pottery classes” and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.');
-    await post.locator('#seo-view-description').fill('Six weeks of wheel classes from March: throwing, trimming and glazing, for beginners.');
+    expect(await asked(post)).toBe(
+      'Read the post “Spring pottery classes” and write a search title of its own for search results, link previews and AI answers, in its Search & sharing settings. Change only its search title.'
+    );
+    await post
+      .locator('#seo-view-description')
+      .fill('Six weeks of wheel classes from March: throwing, trimming and glazing, for beginners.');
     await post.getByRole('button', { name: 'Improve with AI: Description' }).waitFor();
     expect(await names(post)).toEqual(['Write with AI: Search title', 'Improve with AI: Description']);
     // Put back with Escape, it shows the default again.
@@ -366,7 +437,9 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await post.locator('#seo-view-description').fill('Six weeks of wheel classes from March.');
     await post.getByRole('button', { name: 'Improve with AI: Description' }).click();
     const improved = await asked(post);
-    expect(improved).toMatch(/^Read the post “Spring pottery classes” and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings\. Change only its meta description\.(\n|$)/);
+    expect(improved).toMatch(
+      /^Read the post “Spring pottery classes” and improve its meta description for search results, link previews and AI answers, in its Search & sharing settings\. Change only its meta description\.(\n|$)/
+    );
     expect(improved).not.toMatch(/search title/i);
   });
 
@@ -379,7 +452,9 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await applied(page)).toEqual([]);
     // Text that can't be saved keeps the view.
     await page.locator('.seo-edit').click();
-    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('Correct it or press Escape')));
+    await page.waitForFunction(() =>
+      (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('Correct it or press Escape'))
+    );
     expect((await editor(page)).leftTab).toBe('seo');
     // The reason is there again when the field takes the refused text up.
     await page.evaluate((s) => (globalThis as unknown as Win).choose(s), spring);
@@ -407,7 +482,9 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const page = await open(category);
     await page.locator('#seo-view-description').fill('long '.repeat(2000));
     await page.locator('.seo-edit').click();
-    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('too long to save')));
+    await page.waitForFunction(() =>
+      (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('too long to save'))
+    );
     expect(await editor(page)).toMatchObject({ leftTab: 'seo', subject: category });
     expect(await applied(page)).toEqual([]);
     // Put back, nothing holds the view.
@@ -432,7 +509,12 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.evaluate(() => (globalThis as unknown as Win).set({ mode: 'preview', postView: 'preview' }));
     await page.locator('.seo-edit', { hasText: 'Open in editor' }).click();
     await left(page);
-    expect(await editor(page)).toMatchObject({ leftTab: 'posts', mode: 'edit', postView: 'write', post: { collectionId: 'posts', entryId: 'en_spring' } });
+    expect(await editor(page)).toMatchObject({
+      leftTab: 'posts',
+      mode: 'edit',
+      postView: 'write',
+      post: { collectionId: 'posts', entryId: 'en_spring' }
+    });
   });
 
   /** Move to drafts, from the writer bar's More menu, by the keyboard: this page has no stylesheet, so the menu sits below the window. */
@@ -444,14 +526,21 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
 
   it('keeps the writer from moving a post to drafts over a slug the view could not save', async () => {
     // The post holding the slug is a draft, so its address is free again once it moves.
-    const page = await open(spring, run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_summer', draft: true } as EditOperation));
+    const page = await open(
+      spring,
+      run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_summer', draft: true } as EditOperation)
+    );
     await page.locator('#seo-view-address').fill('Summer glazing');
     await page.locator('#seo-view-address').press('Tab');
     await page.evaluate(() => (globalThis as unknown as Win).choose(null));
-    await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_spring' }, postView: 'write' }));
+    await page.evaluate(() =>
+      (globalThis as unknown as Win).set({ leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_spring' }, postView: 'write' })
+    );
     await page.evaluate(() => (globalThis as unknown as Win).writer());
     await moveToDrafts(page);
-    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('See its search settings in the SEO view.')));
+    await page.waitForFunction(() =>
+      (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('See its search settings in the SEO view.'))
+    );
     expect(await applied(page)).toEqual([]);
     // Going somewhere else is not held up by it, even while the view that refused it is still there, put away.
     await page.evaluate((s) => (globalThis as unknown as Win).set({ leftTab: 'seo', seoSubject: s }), spring);
@@ -461,7 +550,14 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.evaluate(() => (globalThis as unknown as Win).choose(null));
     expect(await page.evaluate(() => (globalThis as unknown as Win).saveWriter())).toBe(true);
     // Once the post has that very slug, there is nothing left unsaved to wait for.
-    await page.evaluate(() => (globalThis as unknown as Win).fakeApply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_summer', slug: 'high-summer' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', slug: 'summer-glazing' }] }));
+    await page.evaluate(() =>
+      (globalThis as unknown as Win).fakeApply({
+        operations: [
+          { type: 'entry.update', collectionId: 'posts', entryId: 'en_summer', slug: 'high-summer' },
+          { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', slug: 'summer-glazing' }
+        ]
+      })
+    );
     expect((await applied(page)).length).toBe(2);
     await moveToDrafts(page);
     await page.waitForFunction(() => (globalThis as unknown as Win).applied.some((op) => op.draft === true));
@@ -498,13 +594,23 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   });
 
   it('keeps a category out of search engines, and opens its collection', async () => {
-    const described = run(state, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Notes from the studio on firing, glazing and the kiln, with a new post whenever there is something worth sharing.' } } as EditOperation);
+    const described = run(state, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: {
+        taxonomyId: 'categories',
+        termId: 'news',
+        description: 'Notes from the studio on firing, glazing and the kiln, with a new post whenever there is something worth sharing.'
+      }
+    } as EditOperation);
     const page = await open(category, described);
     expect(await page.locator('.seo-clear').count()).toBe(1);
     expect(await toggle(page).isChecked()).toBe(false);
     await toggle(page).click();
     await page.waitForFunction(() => (globalThis as unknown as Win).applied.length === 1);
-    expect(await applied(page)).toEqual([{ type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: true } }]);
+    expect(await applied(page)).toEqual([
+      { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: true } }
+    ]);
     expect(await toggle(page).isChecked()).toBe(true);
     expect(await page.locator('.seo-clear').count()).toBe(0);
     // And listed again.

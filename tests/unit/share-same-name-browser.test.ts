@@ -43,7 +43,9 @@ async function bundle(): Promise<{ script: string; styles: string }> {
     configFile: false,
     logLevel: 'silent',
     resolve: {
-      alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
     },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
@@ -79,11 +81,36 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
   const NOW = Date.parse('2026-11-28T10:00:00Z');
   const project = createStarterState('business', 'Test Studio', false);
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
-  const admitted = (guestId: string, displayName: string) => ({ guestId, displayName, status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true });
+  const admitted = (guestId: string, displayName: string) => ({
+    guestId,
+    displayName,
+    status: 'admitted',
+    role: 'collaborator',
+    guestExpiresAt: null,
+    colorSlot: 0,
+    connected: true
+  });
   const waiting = (guestId: string, displayName: string) => ({ guestId, displayName, status: 'pending' });
   const live = (participants: unknown[]) => ({
-    ...{ phase: 'active', workspaceKey: 'w1', runId: 'run-1', roomId: 'abcdefghijkmnpqrstuvwxyz', inviteUrl: 'http://relay.test/s/abcdefghijkmnpqrstuvwxyz', projectName: 'Test Studio' },
-    ...{ duration: '2h', startedAt: NOW, expiresAt: NOW + 7_200_000, relayClockOffsetMs: 0, locked: false, guestNotes: false, previewReady: true, lastError: null, ai: {} },
+    ...{
+      phase: 'active',
+      workspaceKey: 'w1',
+      runId: 'run-1',
+      roomId: 'abcdefghijkmnpqrstuvwxyz',
+      inviteUrl: 'http://relay.test/s/abcdefghijkmnpqrstuvwxyz',
+      projectName: 'Test Studio'
+    },
+    ...{
+      duration: '2h',
+      startedAt: NOW,
+      expiresAt: NOW + 7_200_000,
+      relayClockOffsetMs: 0,
+      locked: false,
+      guestNotes: false,
+      previewReady: true,
+      lastError: null,
+      ai: {}
+    },
     participants
   });
 
@@ -120,7 +147,10 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     await p.locator('.share-popover').waitFor();
     return p;
   };
-  const labels = (p: Page, selector: string) => p.evaluate<Array<string | null>>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.getAttribute('aria-label'))`);
+  const labels = (p: Page, selector: string) =>
+    p.evaluate<Array<string | null>>(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.getAttribute('aria-label'))`
+    );
   const names = (p: Page, selector: string) => p.locator(`${selector} .live-name strong`).allInnerTexts();
 
   it('names each guest in the session apart, in what it shows and in its controls', async () => {
@@ -130,7 +160,10 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await labels(p, '.live-roster button.live-more')).toEqual(['More for Clara Copy', 'More for Clara Copy (2)']);
     await p.getByRole('button', { name: 'More for Clara Copy', exact: true }).click();
     await p.getByRole('button', { name: 'More for Clara Copy (2)', exact: true }).click();
-    expect(await labels(p, '.live-roster button.live-remove')).toEqual(['Remove from session, Clara Copy', 'Remove from session, Clara Copy (2)']);
+    expect(await labels(p, '.live-roster button.live-remove')).toEqual([
+      'Remove from session, Clara Copy',
+      'Remove from session, Clara Copy (2)'
+    ]);
     expect(await labels(p, '.live-roster select')).toEqual([
       'Role for Clara Copy',
       'Access for Clara Copy',

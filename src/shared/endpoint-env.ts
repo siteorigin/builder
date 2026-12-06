@@ -48,9 +48,80 @@ export const variables = defineEnvVars(Object.fromEntries(names.map((name) => [n
 /** A variable's name: a letter or underscore, then letters, digits and underscores, as a shell and SvelteKit take one. */
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 /** Names SvelteKit's adapter-node and Node itself read, which a site's variable must not take. */
-const RESERVED = new Set(['PORT', 'HOST', 'ORIGIN', 'SOCKET_PATH', 'XFF_DEPTH', 'ADDRESS_HEADER', 'PROTOCOL_HEADER', 'HOST_HEADER', 'PORT_HEADER', 'BODY_SIZE_LIMIT', 'SHUTDOWN_TIMEOUT', 'IDLE_TIMEOUT', 'KEEP_ALIVE_TIMEOUT', 'HEADERS_TIMEOUT', 'NODE_ENV', 'NODE_OPTIONS', 'PATH', 'HOME', 'TMPDIR', 'LANG']);
+const RESERVED = new Set([
+  'PORT',
+  'HOST',
+  'ORIGIN',
+  'SOCKET_PATH',
+  'XFF_DEPTH',
+  'ADDRESS_HEADER',
+  'PROTOCOL_HEADER',
+  'HOST_HEADER',
+  'PORT_HEADER',
+  'BODY_SIZE_LIMIT',
+  'SHUTDOWN_TIMEOUT',
+  'IDLE_TIMEOUT',
+  'KEEP_ALIVE_TIMEOUT',
+  'HEADERS_TIMEOUT',
+  'NODE_ENV',
+  'NODE_OPTIONS',
+  'PATH',
+  'HOME',
+  'TMPDIR',
+  'LANG'
+]);
 /** The words SvelteKit 3 refuses as a variable's name (JavaScript's reserved words, `eval` and `arguments`). */
-const JS_RESERVED = new Set(['await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else', 'enum', 'eval', 'arguments', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if', 'implements', 'import', 'in', 'instanceof', 'interface', 'let', 'new', 'null', 'package', 'private', 'protected', 'public', 'return', 'static', 'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'var', 'void', 'while', 'with', 'yield', '__proto__']);
+const JS_RESERVED = new Set([
+  'await',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'eval',
+  'arguments',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'function',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'instanceof',
+  'interface',
+  'let',
+  'new',
+  'null',
+  'package',
+  'private',
+  'protected',
+  'public',
+  'return',
+  'static',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+  '__proto__'
+]);
 /**
  * Vite's own prefix (`import.meta.env`): the dev server sends its values with any page module that reads
  * import.meta.env, whatever src/env.js declares, so no variable here takes it.
@@ -66,11 +137,14 @@ export const MAX_ENV_NAMES = 100;
 
 /** Why `name` cannot be a variable's name, or null when it can. */
 export function envNameProblem(name: string): string | null {
-  if (!NAME.test(name)) return 'A variable’s name is letters, numbers and underscores, starting with a letter or underscore, as in SEARCH_API_KEY.';
+  if (!NAME.test(name))
+    return 'A variable’s name is letters, numbers and underscores, starting with a letter or underscore, as in SEARCH_API_KEY.';
   if (RESERVED.has(name.toUpperCase())) return `${name} is set by the server or the system itself: choose another name.`;
   if (JS_RESERVED.has(name)) return `${name} is a word JavaScript keeps for itself: choose another name.`;
-  if (name.toUpperCase().startsWith(VITE_PREFIX)) return `A name starting with ${VITE_PREFIX} is Vite’s own, which it sends to the browser however it is declared. For a value the browser reads, start its name with ${PUBLIC_ENV_PREFIX}; otherwise choose another name.`;
-  if (name.toUpperCase().startsWith(PUBLIC_ENV_PREFIX) && !isPublicEnvName(name)) return `A public variable’s name starts with ${PUBLIC_ENV_PREFIX} in capitals, as in PUBLIC_MAP_KEY.`;
+  if (name.toUpperCase().startsWith(VITE_PREFIX))
+    return `A name starting with ${VITE_PREFIX} is Vite’s own, which it sends to the browser however it is declared. For a value the browser reads, start its name with ${PUBLIC_ENV_PREFIX}; otherwise choose another name.`;
+  if (name.toUpperCase().startsWith(PUBLIC_ENV_PREFIX) && !isPublicEnvName(name))
+    return `A public variable’s name starts with ${PUBLIC_ENV_PREFIX} in capitals, as in PUBLIC_MAP_KEY.`;
   if (name === PUBLIC_ENV_PREFIX) return `Name the public variable after ${PUBLIC_ENV_PREFIX}, as in PUBLIC_MAP_KEY.`;
   return null;
 }
@@ -80,7 +154,12 @@ export function envNameProblem(name: string): string | null {
  * value is sent to every visitor's browser (#3041), so a secret is never kept in one.
  */
 export function envLinkProblem(name: string): string | null {
-  return envNameProblem(name) ?? (isPublicEnvName(name) ? `A name starting with ${PUBLIC_ENV_PREFIX} is for values sent to the browser, so a source secret never shares one. Choose another name.` : null);
+  return (
+    envNameProblem(name) ??
+    (isPublicEnvName(name)
+      ? `A name starting with ${PUBLIC_ENV_PREFIX} is for values sent to the browser, so a source secret never shares one. Choose another name.`
+      : null)
+  );
 }
 
 /** Why `value` cannot be kept as a variable's local value, or null when it can. */
@@ -88,7 +167,8 @@ export function envValueProblem(value: string): string | null {
   if (value.length > MAX_ENV_VALUE) return `A value can be at most ${MAX_ENV_VALUE} characters.`;
   // eslint-disable-next-line no-control-regex
   if (/[\r\n\u0000]/.test(value)) return 'A value cannot have line breaks.';
-  if (value.includes("'") && (value.includes('"') || value.includes('\\n')) && value.includes('`')) return 'A value cannot have single quotes, double quotes and back quotes all at once.';
+  if (value.includes("'") && (value.includes('"') || value.includes('\\n')) && value.includes('`'))
+    return 'A value cannot have single quotes, double quotes and back quotes all at once.';
   return null;
 }
 

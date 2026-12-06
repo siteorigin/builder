@@ -21,7 +21,9 @@ describe('New Project style look', () => {
     expect(variationSwatches(tokens, { tokens: { 'color.accent': '#ff0000' } })[2]).toBe('#ff0000');
   });
   it('follows long token reference chains', () => {
-    const chain = Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [n === 1 ? 'color.background' : `a${n - 1}`, { token: n === 6 ? 'color.text' : `a${n}` }]));
+    const chain = Object.fromEntries(
+      [1, 2, 3, 4, 5, 6].map((n) => [n === 1 ? 'color.background' : `a${n - 1}`, { token: n === 6 ? 'color.text' : `a${n}` }])
+    );
     expect(variationSwatches(tokens, { tokens: chain })[0]).toBe('#111111');
   });
   it('follows token references', () => {

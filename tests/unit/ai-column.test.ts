@@ -53,7 +53,12 @@ let canvasPickPanel: (s: unknown) => Patch | null;
 let doubleClickPanel: (s: unknown) => Patch;
 /** Focus as the shortcut reads it: inside the AI column, or elsewhere. */
 let focusInAi = false;
-const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1728, addEventListener: () => {}, removeEventListener: () => {} };
+const win = {
+  builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } },
+  innerWidth: 1728,
+  addEventListener: () => {},
+  removeEventListener: () => {}
+};
 
 const state = createStarterState('business', 'Studio', false);
 const home = state.site.homePageId;
@@ -62,14 +67,23 @@ const ref = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
 const otherId = state.pages[home].rootIds[1];
 const other = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: otherId };
 const asset = { id: 'as_photo', kind: 'image', name: 'Photo', path: 'static/images/photo.png' };
-const snapshot = { workspaceKey: 'w1', revision: 1, state: { ...state, assets: { ...state.assets, assets: { [asset.id]: asset } } }, conflicts: [], diagnostics: [], history: { canUndo: false, canRedo: false } };
+const snapshot = {
+  workspaceKey: 'w1',
+  revision: 1,
+  state: { ...state, assets: { ...state.assets, assets: { [asset.id]: asset } } },
+  conflicts: [],
+  diagnostics: [],
+  history: { canUndo: false, canRedo: false }
+};
 
 beforeAll(async () => {
   // The renderer modules read the preload bridge at import time.
   vi.stubGlobal('window', win);
   ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
   let useStore: { subscribe: typeof subscribe };
-  ({ getState, setState, oneRightPanel, attachToChat, restoreLayout, aiOpenAsked, useStore, showLayer } = await import(/* @vite-ignore */ STORE));
+  ({ getState, setState, oneRightPanel, attachToChat, restoreLayout, aiOpenAsked, useStore, showLayer } = await import(
+    /* @vite-ignore */ STORE
+  ));
   subscribe = useStore.subscribe;
   actions = await import(/* @vite-ignore */ ACTIONS);
   rail = await import(/* @vite-ignore */ RAIL);
@@ -77,14 +91,42 @@ beforeAll(async () => {
   ({ pressRightRail } = await import(/* @vite-ignore */ RIGHT_RAIL));
   // Where focus is, as the shortcut reads it when pressed (stubbed once the modules have loaded: some read the page as
   // they load).
-  vi.stubGlobal('document', { activeElement: { closest: (sel: string) => (focusInAi && sel.includes('#editor-ai') ? {} : null) }, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null });
+  vi.stubGlobal('document', {
+    activeElement: { closest: (sel: string) => (focusInAi && sel.includes('#editor-ai') ? {} : null) },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getElementById: () => null
+  });
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 });
 
 beforeEach(() => {
   win.innerWidth = 1728;
   focusInAi = false;
-  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, dockAwaitsPick: false, aiOpen: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatContextEnabled: { page: true, scope: 'selection' }, chatTargetSite: null, chatCommand: null, toasts: [] });
+  setState({
+    snapshot,
+    pageId: home,
+    modal: null,
+    leaving: false,
+    mode: 'edit',
+    leftTab: 'pages',
+    workspace: null,
+    dockOpen: true,
+    dockAwaitsPick: false,
+    aiOpen: false,
+    rightTab: 'inspect',
+    selection: null,
+    layerSet: null,
+    definitionMode: null,
+    templateMode: null,
+    conversation: { id: 'c_1', messages: [] },
+    chatImages: {},
+    chatMode: 'ask',
+    chatContextEnabled: { page: true, scope: 'selection' },
+    chatTargetSite: null,
+    chatCommand: null,
+    toasts: []
+  });
 });
 
 const panels = () => {
@@ -164,40 +206,43 @@ describe('one panel on the right (#3008)', () => {
     expect(oneRightPanel(dock, { leftTab: 'layers' })).toEqual({ leftTab: 'layers' });
   });
 
-  it.each([1100, 1280, 1440])('keeps a right panel waiting for the first pick until anything shows or hides the right side, at %ipx (#3765)', (width) => {
-    win.innerWidth = width;
-    const waits = () => (getState() as unknown as { dockAwaitsPick: boolean }).dockAwaitsPick;
-    const arm = () => {
+  it.each([1100, 1280, 1440])(
+    'keeps a right panel waiting for the first pick until anything shows or hides the right side, at %ipx (#3765)',
+    (width) => {
+      win.innerWidth = width;
+      const waits = () => (getState() as unknown as { dockAwaitsPick: boolean }).dockAwaitsPick;
+      const arm = () => {
+        setState({ dockOpen: false, dockAwaitsPick: true });
+        expect(waits()).toBe(true);
+      };
+      arm();
+      // Armed again while it waits (a project opening after another): the update's own word stands.
       setState({ dockOpen: false, dockAwaitsPick: true });
       expect(waits()).toBe(true);
-    };
-    arm();
-    // Armed again while it waits (a project opening after another): the update's own word stands.
-    setState({ dockOpen: false, dockAwaitsPick: true });
-    expect(waits()).toBe(true);
-    // The sidebar, the selection and the right panel's view say nothing of the right side.
-    setState({ leftTab: 'layers' });
-    setState({ selection: ref, rightTab: 'styles' });
-    expect(waits()).toBe(true);
-    // Hidden again (its shortcut pressed twice): the author's, and a pick leaves it hidden from now on.
-    setState({ dockOpen: false });
-    expect(waits()).toBe(false);
-    // The AI column brought forward, or put away: the right side is the author's too.
-    arm();
-    setState({ aiOpen: true });
-    expect(waits()).toBe(false);
-    setState({ aiOpen: false });
-    arm();
-    setState({ aiOpen: false });
-    expect(waits()).toBe(false);
-    expect(panels()).toMatchObject({ dock: false, ai: false });
-    // A double-click on another element with nothing to type into brings it forward on the Inspector, and ends the wait.
-    arm();
-    actions.selectOnPage(other, doubleClickPanel(getState()));
-    expect(getState().selection?.nodeId).toBe(otherId);
-    expect(panels()).toMatchObject({ dock: true, tab: 'inspect' });
-    expect(waits()).toBe(false);
-  });
+      // The sidebar, the selection and the right panel's view say nothing of the right side.
+      setState({ leftTab: 'layers' });
+      setState({ selection: ref, rightTab: 'styles' });
+      expect(waits()).toBe(true);
+      // Hidden again (its shortcut pressed twice): the author's, and a pick leaves it hidden from now on.
+      setState({ dockOpen: false });
+      expect(waits()).toBe(false);
+      // The AI column brought forward, or put away: the right side is the author's too.
+      arm();
+      setState({ aiOpen: true });
+      expect(waits()).toBe(false);
+      setState({ aiOpen: false });
+      arm();
+      setState({ aiOpen: false });
+      expect(waits()).toBe(false);
+      expect(panels()).toMatchObject({ dock: false, ai: false });
+      // A double-click on another element with nothing to type into brings it forward on the Inspector, and ends the wait.
+      arm();
+      actions.selectOnPage(other, doubleClickPanel(getState()));
+      expect(getState().selection?.nodeId).toBe(otherId);
+      expect(panels()).toMatchObject({ dock: true, tab: 'inspect' });
+      expect(waits()).toBe(false);
+    }
+  );
 
   it('is the right side’s one panel in the compact layout, taking the sidebar’s room as the right panel does', () => {
     win.innerWidth = 900;
@@ -358,7 +403,11 @@ describe('a selection made while the AI column shows (#3357)', () => {
       // In the compact window the right side's panel already holds the window's one side: the sidebar gave way.
       const sidebar = getState().leftTab;
       expect(sidebar).toBe(width === 900 && after.length ? null : 'pages');
-      for (const [click, target] of [[canvasClick, ref], [labelClick, other], [canvasClick, ref]] as const) {
+      for (const [click, target] of [
+        [canvasClick, ref],
+        [labelClick, other],
+        [canvasClick, ref]
+      ] as const) {
         click(target);
         expect(getState().selection).toEqual(target);
         expect(pressed()).toEqual(after);
@@ -370,15 +419,30 @@ describe('a selection made while the AI column shows (#3357)', () => {
 
   it('retargets the AI’s next message at each new selection while a run streams, never recording the AI column as put away', () => {
     // A run is streaming: what it was sent with went with it (Chat's send); a pick aims only the next message.
-    setState({ snapshot: { ...snapshot, aiBusy: true }, aiOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' } });
+    setState({
+      snapshot: { ...snapshot, aiBusy: true },
+      aiOpen: true,
+      chatMode: 'edit',
+      chatContextEnabled: { page: true, scope: 'page' }
+    });
     const changes: boolean[] = [];
     const off = subscribe((s, prev) => void (s.aiOpen !== prev.aiOpen && changes.push(aiOpenAsked())));
     try {
       canvasClick(ref);
-      expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, selection: { nodeId }, chatContextEnabled: { scope: 'selection' } });
+      expect(getState()).toMatchObject({
+        aiOpen: true,
+        dockOpen: false,
+        selection: { nodeId },
+        chatContextEnabled: { scope: 'selection' }
+      });
       setState({ chatContextEnabled: { page: true, scope: 'page' } });
       labelClick(other);
-      expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, selection: { nodeId: otherId }, chatContextEnabled: { scope: 'selection' } });
+      expect(getState()).toMatchObject({
+        aiOpen: true,
+        dockOpen: false,
+        selection: { nodeId: otherId },
+        chatContextEnabled: { scope: 'selection' }
+      });
       // A Layers row, as before.
       showLayer(ref);
       expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, selection: { nodeId } });

@@ -14,7 +14,14 @@ import { liveRedirects } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
 import { GenerationCache } from '@generator/cache';
 import { publicationIds, publicationPlan } from '@generator/checks';
-import { draftLinksStop, draftSourceNotes, isGeneratedReadme, projectReadme, publishedChanged, withheldRoutes } from '../../src/main/export';
+import {
+  draftLinksStop,
+  draftSourceNotes,
+  isGeneratedReadme,
+  projectReadme,
+  publishedChanged,
+  withheldRoutes
+} from '../../src/main/export';
 import { withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
 import { deliveredArchives } from '@shared/archives';
@@ -49,9 +56,35 @@ function blogOps(baseUrl = 'https://example.com'): EditOperation[] {
   return [
     { type: 'site.update', baseUrl },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter workshop', publishedAt: '2026-01-12', draft: false, author: 'Ana Ruiz', excerpt: 'Three evenings of glazing.', body: ['Bring an apron.'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2026-03-02', updatedAt: '2026-03-09', draft: false, body: ['Read about [the winter workshop](entry:en_winter).'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_secret', title: 'Secret plans', publishedAt: '2026-04-01', body: ['Not yet.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      title: 'Winter workshop',
+      publishedAt: '2026-01-12',
+      draft: false,
+      author: 'Ana Ruiz',
+      excerpt: 'Three evenings of glazing.',
+      body: ['Bring an apron.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2026-03-02',
+      updatedAt: '2026-03-09',
+      draft: false,
+      body: ['Read about [the winter workshop](entry:en_winter).']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_secret',
+      title: 'Secret plans',
+      publishedAt: '2026-04-01',
+      body: ['Not yet.']
+    }
   ];
 }
 
@@ -70,7 +103,9 @@ describe('collection entries on the website', () => {
     expect(winter).toContain('<link rel="canonical" href={"https://example.com/blog/winter-workshop/"} />');
     expect(winter).toContain('<meta name="description" content={"Three evenings of glazing."} />');
     expect(winter).toMatch(/<h1 class=\{\["so-n-[a-z0-9_-]+"\]\}>\{"Winter workshop"\}<\/h1>/);
-    expect(files.get('src/routes/blog/spring-open-studio/+page.svelte')).toContain('<meta property="article:modified_time" content={"2026-03-09"} />');
+    expect(files.get('src/routes/blog/spring-open-studio/+page.svelte')).toContain(
+      '<meta property="article:modified_time" content={"2026-03-09"} />'
+    );
     // The working project has the draft too, as it has draft pages, so the editor can show it.
     expect(files.has('src/routes/blog/secret-plans/+page.svelte')).toBe(true);
     // Nothing of the editor in the page.
@@ -93,7 +128,9 @@ describe('collection entries on the website', () => {
     const home = { kind: 'page' as const, id: s.site.homePageId };
     const header = { kind: 'shell' as const, id: 'header' };
     const headerId = s.site.shell.header.rootIds[0];
-    const hero = s.pages[s.site.homePageId].rootIds.find((id) => (s.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId === 'foundation.hero.split')!;
+    const hero = s.pages[s.site.homePageId].rootIds.find(
+      (id) => (s.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId === 'foundation.hero.split'
+    )!;
     const navItem = ((s.site.shell.header.nodes[headerId] as InstanceNode).props.links as Array<{ id: string }>)[0].id;
     s = run(
       s,
@@ -101,11 +138,29 @@ describe('collection entries on the website', () => {
       { type: 'node.setContent', owner: home, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_winter' } },
       // The text form an AI or a paste writes: the entry by its ID, with a query.
       { type: 'instance.setProp', owner: home, nodeId: hero, prop: 'primaryLink', value: 'entry:en_winter?ref=hero' },
-      { type: 'instance.setProp', owner: header, nodeId: headerId, prop: 'ctaLink', value: { type: 'entry', target: 'en_spring', newTab: true } },
-      { type: 'instance.setProp', owner: header, nodeId: headerId, prop: 'links', itemId: navItem, field: 'link', value: { type: 'entry', target: 'en_winter' } }
+      {
+        type: 'instance.setProp',
+        owner: header,
+        nodeId: headerId,
+        prop: 'ctaLink',
+        value: { type: 'entry', target: 'en_spring', newTab: true }
+      },
+      {
+        type: 'instance.setProp',
+        owner: header,
+        nodeId: headerId,
+        prop: 'links',
+        itemId: navItem,
+        field: 'link',
+        value: { type: 'entry', target: 'en_winter' }
+      }
     );
     expect(s.pages[s.site.homePageId].nodes.n_read).toMatchObject({ kind: 'link', link: { type: 'entry', target: 'en_winter' } });
-    expect((s.pages[s.site.homePageId].nodes[hero] as InstanceNode).props.primaryLink).toEqual({ type: 'entry', target: 'en_winter', query: '?ref=hero' });
+    expect((s.pages[s.site.homePageId].nodes[hero] as InstanceNode).props.primaryLink).toEqual({
+      type: 'entry',
+      target: 'en_winter',
+      query: '?ref=hero'
+    });
     expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN' || d.code === 'LINK_TO_DRAFT')).toEqual([]);
     // Each link as Home and the shared layout render it.
     const rendered = (state: ProjectState) => {
@@ -119,7 +174,11 @@ describe('collection entries on the website', () => {
     expect(layout).toContain('ctaLink={{"href":"/blog/spring-open-studio/","newTab":true}}');
     expect(navLinks(layout)).toContain('{"href":"/blog/winter-workshop/"}');
     // A new slug and a moved collection are followed without touching the links.
-    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', slug: 'glazing-evenings' }, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    s = run(
+      s,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', slug: 'glazing-evenings' },
+      { type: 'collection.update', collectionId: 'posts', route: '/journal/' }
+    );
     expect((s.pages[s.site.homePageId].nodes.n_read as { link: unknown }).link).toEqual({ type: 'entry', target: 'en_winter' });
     ({ home: homeFile, layout } = rendered(s));
     expect(homeFile).toContain('<SoLink link={{"href":"/journal/glazing-evenings/"}}');
@@ -127,11 +186,20 @@ describe('collection entries on the website', () => {
     expect(layout).toContain('ctaLink={{"href":"/journal/spring-open-studio/","newTab":true}}');
     expect(navLinks(layout)).toContain('{"href":"/journal/glazing-evenings/"}');
     // Only the old address's redirects still name it.
-    expect([...generateProject(s)].filter(([, t]) => t.includes('/blog/winter-workshop/')).map(([f]) => f).sort()).toEqual(['src/routes/blog/winter-workshop/+page.svelte', 'static/.htaccess', 'static/_redirects', 'vercel.json']);
+    expect(
+      [...generateProject(s)]
+        .filter(([, t]) => t.includes('/blog/winter-workshop/'))
+        .map(([f]) => f)
+        .sort()
+    ).toEqual(['src/routes/blog/winter-workshop/+page.svelte', 'static/.htaccess', 'static/_redirects', 'vercel.json']);
     // The entry only the header's button links to can't be deleted from under it; with a replacement, the link follows.
     expect(() => run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' })).toThrow();
     const replaced = run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring', replacementEntryId: 'en_winter' });
-    expect((replaced.site.shell.header.nodes[headerId] as InstanceNode).props.ctaLink).toEqual({ type: 'entry', target: 'en_winter', newTab: true });
+    expect((replaced.site.shell.header.nodes[headerId] as InstanceNode).props.ctaLink).toEqual({
+      type: 'entry',
+      target: 'en_winter',
+      newTab: true
+    });
   });
 
   it('stops the website export at a page button or header link to a draft entry until it is published (#2764)', () => {
@@ -142,10 +210,21 @@ describe('collection entries on the website', () => {
       s,
       { type: 'node.insert', owner: home, parentId: null, primitive: 'button', newNodeId: 'n_read' },
       { type: 'node.setContent', owner: home, nodeId: 'n_read', field: 'link', value: { type: 'entry', target: 'en_secret' } },
-      { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerId, prop: 'ctaLink', value: { type: 'entry', target: 'en_secret' } }
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: headerId,
+        prop: 'ctaLink',
+        value: { type: 'entry', target: 'en_secret' }
+      }
     );
     const drafts = validateState(s).filter((d) => d.code === 'LINK_TO_DRAFT');
-    expect(drafts.map((d) => [d.owner, d.nodeId, d.severity])).toEqual(expect.arrayContaining([[home, 'n_read', 'error'], [{ kind: 'shell', id: 'header' }, headerId, 'error']]));
+    expect(drafts.map((d) => [d.owner, d.nodeId, d.severity])).toEqual(
+      expect.arrayContaining([
+        [home, 'n_read', 'error'],
+        [{ kind: 'shell', id: 'header' }, headerId, 'error']
+      ])
+    );
     expect(drafts.every((d) => d.severity === 'error' && /Secret plans/.test(d.message))).toBe(true);
     expect(draftLinksStop(s)).not.toBeNull();
     // The website never shows a link to the draft: the button shows its words alone.
@@ -156,7 +235,16 @@ describe('collection entries on the website', () => {
     // A deleted entry, as a hand edit leaves the link, is a broken link.
     const hand = structuredClone(published);
     delete hand.collections.posts.entries.en_secret;
-    expect(validateState(hand).filter((d) => d.code === 'LINK_BROKEN' && /a collection entry that no longer exists/.test(d.message)).map((d) => [d.owner, d.nodeId])).toEqual(expect.arrayContaining([[home, 'n_read'], [{ kind: 'shell', id: 'header' }, headerId]]));
+    expect(
+      validateState(hand)
+        .filter((d) => d.code === 'LINK_BROKEN' && /a collection entry that no longer exists/.test(d.message))
+        .map((d) => [d.owner, d.nodeId])
+    ).toEqual(
+      expect.arrayContaining([
+        [home, 'n_read'],
+        [{ kind: 'shell', id: 'header' }, headerId]
+      ])
+    );
   });
 
   it('leaves draft entries out of the website, its sitemap and links to them', () => {
@@ -222,23 +310,32 @@ describe('old addresses of entries', () => {
       { from: '/blog/glazing-evenings/', entryId: 'en_winter' }
     ]);
     files = generateProject(s);
-    for (const from of ['winter-workshop', 'glazing-evenings']) expect(files.get(`src/routes/blog/${from}/+page.svelte`)).toContain('resolve("/blog/glaze/")');
+    for (const from of ['winter-workshop', 'glazing-evenings'])
+      expect(files.get(`src/routes/blog/${from}/+page.svelte`)).toContain('resolve("/blog/glaze/")');
     // Taking an old address back makes it the entry's own again.
     s = run(exported(s), rename('en_winter', 'winter-workshop'));
     expect(kept(s)).toEqual([
       { from: '/blog/glazing-evenings/', entryId: 'en_winter' },
       { from: '/blog/glaze/', entryId: 'en_winter' }
     ]);
-    expect(generateProject(s).get('src/routes/blog/winter-workshop/+page.svelte')).toMatch(/<h1 class=\{\["so-n-[a-z0-9_-]+"\]\}>\{"Winter workshop"\}<\/h1>/);
+    expect(generateProject(s).get('src/routes/blog/winter-workshop/+page.svelte')).toMatch(
+      /<h1 class=\{\["so-n-[a-z0-9_-]+"\]\}>\{"Winter workshop"\}<\/h1>/
+    );
   });
 
   it('keeps nothing for a draft, for one published in the same change, or for a slug it only passed through', () => {
     // A draft's address is one no visitor has.
     expect(kept(run(blog(), rename('en_secret', 'plans')))).toEqual([]);
-    expect(kept(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false, slug: 'plans' }))).toEqual([]);
-    expect(kept(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false }, rename('en_secret', 'plans')))).toEqual([]);
+    expect(kept(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false, slug: 'plans' }))).toEqual(
+      []
+    );
+    expect(
+      kept(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false }, rename('en_secret', 'plans')))
+    ).toEqual([]);
     // A rename through a spare slug keeps the address visitors knew, not the spare one.
-    expect(kept(run(blog(), rename('en_winter', 'spare'), rename('en_winter', 'final')))).toEqual([{ from: '/blog/winter-workshop/', entryId: 'en_winter' }]);
+    expect(kept(run(blog(), rename('en_winter', 'spare'), rename('en_winter', 'final')))).toEqual([
+      { from: '/blog/winter-workshop/', entryId: 'en_winter' }
+    ]);
   });
 
   it('keeps an entry’s old address from every other entry, and lets a page take it over', () => {
@@ -272,12 +369,21 @@ describe('old addresses of entries', () => {
       body: ['Firing.'],
       imported: { kind: 'wordpress', site: 'https://old.example.com', postId: '12', address: '/blog/kiln-day/' }
     });
-    expect(kept(run(imported, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }))).toEqual([{ from: '/blog/kiln-day/', entryId: 'en_kiln' }]);
+    expect(kept(run(imported, { type: 'collection.update', collectionId: 'posts', route: '/journal/' }))).toEqual([
+      { from: '/blog/kiln-day/', entryId: 'en_kiln' }
+    ]);
     // Renamed twice before any export, only that address is kept, leading straight to the newest; none for the slug between.
     const twice = run(imported, rename('en_kiln', 'kiln'), rename('en_kiln', 'firing'));
     expect(kept(twice)).toEqual([{ from: '/blog/kiln-day/', entryId: 'en_kiln' }]);
     expect(liveRedirects(twice).map((r) => [r.from, r.to])).toEqual([['/blog/kiln-day/', '/blog/firing/']]);
-    expect(() => run(imported, { type: 'entry.create', collectionId: 'posts', title: 'Bad', imported: { kind: 'wordpress', site: 'https://old.example.com', postId: '13', address: '/Blog/Bad/' } })).toThrow();
+    expect(() =>
+      run(imported, {
+        type: 'entry.create',
+        collectionId: 'posts',
+        title: 'Bad',
+        imported: { kind: 'wordpress', site: 'https://old.example.com', postId: '13', address: '/Blog/Bad/' }
+      })
+    ).toThrow();
   });
 
   it('keeps every published entry’s address when the collection moves, and settles old addresses when entries go', () => {
@@ -297,16 +403,30 @@ describe('old addresses of entries', () => {
     ]);
     // An entry removed for another sends its old addresses there; without one they go with it.
     const about = Object.values(s.pages).find((p) => p.route === '/about/')!.id;
-    expect(entryKept(run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' }))).toEqual([
+    expect(
+      entryKept(run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' }))
+    ).toEqual([
       { from: '/blog/winter-workshop/', entryId: 'en_spring' },
       { from: '/blog/spring-open-studio/', entryId: 'en_spring' }
     ]);
-    expect(entryKept(run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementPageId: about }))).toContainEqual({ from: '/blog/winter-workshop/', pageId: about });
+    expect(
+      entryKept(run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementPageId: about }))
+    ).toContainEqual({ from: '/blog/winter-workshop/', pageId: about });
     const unlinked = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] });
-    expect(entryKept(run(unlinked, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' }))).toEqual([{ from: '/blog/spring-open-studio/', entryId: 'en_spring' }]);
+    expect(entryKept(run(unlinked, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' }))).toEqual([
+      { from: '/blog/spring-open-studio/', entryId: 'en_spring' }
+    ]);
     s = run(exported(s), { type: 'page.update', pageId: about, route: '/about-us/' });
     // The collection's archive's old address goes with it too.
-    expect(kept(run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring', replacementEntryId: 'en_winter' }, { type: 'collection.remove', collectionId: 'posts' }))).toEqual([{ from: '/about/', pageId: about }]);
+    expect(
+      kept(
+        run(
+          s,
+          { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring', replacementEntryId: 'en_winter' },
+          { type: 'collection.remove', collectionId: 'posts' }
+        )
+      )
+    ).toEqual([{ from: '/about/', pageId: about }]);
   });
 
   it('refuses to hand links and old addresses to a record with no page of its own (#1495)', () => {
@@ -323,7 +443,9 @@ describe('old addresses of entries', () => {
     const unlinked = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] });
     expect(() => run(unlinked, remove('en_winter'))).toThrow(/has no page of its own/);
     // And a link alone.
-    expect(() => run(s, { type: 'redirect.remove', from: '/blog/winter-workshop/' }, remove('en_winter'))).toThrow(/has no page of its own/);
+    expect(() => run(s, { type: 'redirect.remove', from: '/blog/winter-workshop/' }, remove('en_winter'))).toThrow(
+      /has no page of its own/
+    );
     // With nothing to hand over, the replacement is never used.
     expect(run(unlinked, remove('en_secret')).collections.posts.entries).not.toHaveProperty('en_secret');
   });
@@ -340,7 +462,12 @@ describe('old addresses of entries', () => {
     );
     // Taken back, and the spare address's own redirect removed: only the reclaimed address is left to hand over.
     const remove = (replacementEntryId: string) =>
-      run(s, rename('en_winter', 'winter-workshop'), { type: 'redirect.remove', from: '/blog/glazing-evenings/' }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId });
+      run(
+        s,
+        rename('en_winter', 'winter-workshop'),
+        { type: 'redirect.remove', from: '/blog/glazing-evenings/' },
+        { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId }
+      );
     expect(() => remove('en_ruiz')).toThrow(/has no page of its own/);
     expect(kept(remove('en_spring'))).toEqual([{ from: '/blog/winter-workshop/', entryId: 'en_spring' }]);
   });
@@ -354,7 +481,13 @@ describe('old addresses of entries', () => {
       { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } }
     );
     // With no reference to move, a sibling with no page is no way out either.
-    expect(() => run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', values: { next: null } }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' })).toThrow(/has no page of its own/);
+    expect(() =>
+      run(
+        s,
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', values: { next: null } },
+        { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' }
+      )
+    ).toThrow(/has no page of its own/);
     const gone = run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' });
     expect(gone.collections.posts.entries.en_secret.values.next).toBe('en_spring');
     expect(kept(gone)).toEqual([{ from: '/blog/winter-workshop/', entryId: 'en_spring' }]);
@@ -368,7 +501,9 @@ describe('old addresses of entries', () => {
     const codes = (redirects: unknown) => {
       const t = structuredClone(s);
       t.site.redirects = redirects as never;
-      return validateState(t).filter((d) => d.code.startsWith('REDIRECT')).map((d) => d.code);
+      return validateState(t)
+        .filter((d) => d.code.startsWith('REDIRECT'))
+        .map((d) => d.code);
     };
     expect(codes([{ from: '/old/', entryId: 'en_winter' }])).toEqual([]);
     expect(codes([{ from: '/old/', entryId: 'en_gone' }])).toEqual(['REDIRECT_TARGET']);
@@ -379,7 +514,12 @@ describe('old addresses of entries', () => {
 
 describe('draft entries and the website export', () => {
   it('withholds a draft entry’s address and the old addresses that lead to it', () => {
-    let s = run(blog(), rename('en_winter', 'glazing-evenings'), { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', draft: true });
+    let s = run(blog(), rename('en_winter', 'glazing-evenings'), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      draft: true
+    });
     const live = publishedState(s);
     expect(live.site.redirects).toBeUndefined();
     expect(liveRedirects(live)).toEqual([]);
@@ -390,7 +530,10 @@ describe('draft entries and the website export', () => {
     ]);
     const files = generateProject(live);
     // The published entry's page, and the collection's index listing it alone (#397).
-    expect([...files.keys()].filter((f) => f.startsWith('src/routes/blog/'))).toEqual(['src/routes/blog/spring-open-studio/+page.svelte', 'src/routes/blog/+page.svelte']);
+    expect([...files.keys()].filter((f) => f.startsWith('src/routes/blog/'))).toEqual([
+      'src/routes/blog/spring-open-studio/+page.svelte',
+      'src/routes/blog/+page.svelte'
+    ]);
     expect(files.get('src/routes/blog/+page.svelte')).toContain('Spring open studio');
     expect(files.get('src/routes/blog/+page.svelte')).not.toContain('Winter workshop');
     // Published again, its old address works again.
@@ -415,14 +558,33 @@ describe('draft entries and the website export', () => {
     expect(all.draftEntries).toEqual([]);
     expect(all.publishedEntries.map((e) => e.entry.id)).toEqual(['en_secret', 'en_spring', 'en_winter']);
     // Only drafts: nothing of the collection is published.
-    const onlyDrafts = publicationPlan(run(s, ...['en_winter', 'en_spring'].map((entryId): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId, draft: true }))));
+    const onlyDrafts = publicationPlan(
+      run(
+        s,
+        ...['en_winter', 'en_spring'].map((entryId): EditOperation => ({
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId,
+          draft: true
+        }))
+      )
+    );
     expect(onlyDrafts.publishedEntries).toEqual([]);
     expect(onlyDrafts.draftEntries.map((e) => e.entry.id).sort()).toEqual(['en_secret', 'en_spring', 'en_winter']);
     // Entries of every collection are counted.
-    const two = publicationPlan(run(s, { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' }, { type: 'entry.create', collectionId: 'news', entryId: 'en_news1', title: 'Opening', publishedAt: '2026-05-01', draft: false }));
+    const two = publicationPlan(
+      run(
+        s,
+        { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+        { type: 'entry.create', collectionId: 'news', entryId: 'en_news1', title: 'Opening', publishedAt: '2026-05-01', draft: false }
+      )
+    );
     expect(two.publishedEntries.map((e) => e.entry.id).sort()).toEqual(['en_news1', 'en_spring', 'en_winter']);
     // A site without collections has none.
-    expect(publicationPlan(createStarterState('business', 'Riverside Studio', false))).toMatchObject({ publishedEntries: [], draftEntries: [] });
+    expect(publicationPlan(createStarterState('business', 'Riverside Studio', false))).toMatchObject({
+      publishedEntries: [],
+      draftEntries: []
+    });
     // An entry at an address the site cannot have is no page of the website, so it is not counted.
     const damaged = structuredClone(s);
     damaged.collections.posts.entries.en_winter.slug = 'Not a slug';
@@ -431,7 +593,10 @@ describe('draft entries and the website export', () => {
     const clash = structuredClone(s);
     clash.collections.posts.entries.en_secret.slug = 'winter-workshop';
     const held = publicationPlan(clash);
-    expect(held.publishedEntries.map((e) => [e.entry.id, e.route])).toEqual([['en_spring', '/blog/spring-open-studio/'], ['en_winter', '/blog/winter-workshop/']]);
+    expect(held.publishedEntries.map((e) => [e.entry.id, e.route])).toEqual([
+      ['en_spring', '/blog/spring-open-studio/'],
+      ['en_winter', '/blog/winter-workshop/']
+    ]);
     expect(generateProject(publishedState(clash)).has('src/routes/blog/winter-workshop/+page.svelte')).toBe(true);
   });
 
@@ -451,21 +616,49 @@ describe('draft entries and the website export', () => {
     const published = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false });
     expect(publishedChanged(published, shown)?.message).toMatch(/changed while the export was starting/);
     // And a post kept back in its place, with as many entries as before.
-    const swapped = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', draft: true });
+    const swapped = run(
+      s,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', draft: false },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', draft: true }
+    );
     expect(publicationIds(publicationPlan(swapped))).toHaveLength(shown.length);
     expect(publishedChanged(swapped, shown)).not.toBeNull();
     // Pages alone are not what this site publishes.
-    expect(publishedChanged(s, publicationPlan(s).published.map((p) => p.id))).not.toBeNull();
+    expect(
+      publishedChanged(
+        s,
+        publicationPlan(s).published.map((p) => p.id)
+      )
+    ).not.toBeNull();
   });
 
   it('stops the website export over a typed address of a draft entry, naming it', () => {
     const s = run(blog(), rename('en_secret', 'plans'));
     const home = s.site.homePageId;
-    s.pages[home].nodes.n_typed001 = { id: 'n_typed001', kind: 'link', label: 'Our plans', appearance: 'primary', link: { type: 'url', target: 'https://example.com/blog/plans/#soon' } } as never;
+    s.pages[home].nodes.n_typed001 = {
+      id: 'n_typed001',
+      kind: 'link',
+      label: 'Our plans',
+      appearance: 'primary',
+      link: { type: 'url', target: 'https://example.com/blog/plans/#soon' }
+    } as never;
     s.pages[home].rootIds.push('n_typed001');
-    expect(publicationPlan(s).draftLinks).toEqual([{ owner: { kind: 'page', id: home }, nodeId: 'n_typed001', label: 'Our plans', key: ':n_typed001:', inText: false, entryId: 'en_secret', anchor: 'soon', at: { prop: 'link' } }]);
+    expect(publicationPlan(s).draftLinks).toEqual([
+      {
+        owner: { kind: 'page', id: home },
+        nodeId: 'n_typed001',
+        label: 'Our plans',
+        key: ':n_typed001:',
+        inText: false,
+        entryId: 'en_secret',
+        anchor: 'soon',
+        at: { prop: 'link' }
+      }
+    ]);
     const stop = draftLinksStop(s)!;
-    expect(stop.message).toBe('A published page links to Secret plans, which is a draft and is left out of the website. Change the link or publish the entry, then export again.');
+    expect(stop.message).toBe(
+      'A published page links to Secret plans, which is a draft and is left out of the website. Change the link or publish the entry, then export again.'
+    );
     expect(stop.warnings).toEqual(['Home: “Our plans” goes to Secret plans (/blog/plans/#soon)']);
     // A published entry's address is no draft.
     (s.pages[home].nodes.n_typed001 as { link: { target: string } }).link.target = 'https://example.com/blog/winter-workshop/';
@@ -477,9 +670,18 @@ describe('draft entries and the website export', () => {
     const nav = Object.values(s.site.shell.header.nodes).find((n) => n.kind === 'instance') as InstanceNode;
     const linkProp = Object.entries(s.components[nav.definitionId].properties).find(([, p]) => p.type === 'link')?.[0];
     expect(linkProp).toBeDefined();
-    return run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: nav.id, prop: linkProp!, value: { type: 'anchor', target } });
+    return run(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: nav.id,
+      prop: linkProp!,
+      value: { type: 'anchor', target }
+    });
   };
-  const sectionMissing = (s: ProjectState) => validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING').map((d) => d.message);
+  const sectionMissing = (s: ProjectState) =>
+    validateState(s)
+      .filter((d) => d.code === 'LINK_SECTION_MISSING')
+      .map((d) => d.message);
 
   it('reports a header link to a section of the page it is on, which an entry’s page does not have', () => {
     // The layout's own sections are on every entry's page.
@@ -487,14 +689,28 @@ describe('draft entries and the website export', () => {
     // A section of Home's, as a managed design of the project's own: the release's sections are code, which takes no
     // anchor (the Release gap test below).
     let s = blog();
-    const def = projectDesign(s, { componentId: 'test.visit', name: 'Visit', properties: {}, parts: {}, build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h2', 'Visit us')]) });
+    const def = projectDesign(s, {
+      componentId: 'test.visit',
+      name: 'Visit',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h2', 'Visit us')])
+    });
     const home = s.site.homePageId;
     const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, definitionId: def.id }]);
-    s = run(r.state, { type: 'node.setContent', owner: { kind: 'page', id: home }, nodeId: r.results[0].nodeId as string, field: 'anchor', value: 'visit' });
+    s = run(r.state, {
+      type: 'node.setContent',
+      owner: { kind: 'page', id: home },
+      nodeId: r.results[0].nodeId as string,
+      field: 'anchor',
+      value: 'visit'
+    });
     const found = sectionMissing(headerLinkTo(s, 'visit'));
     expect(found).toHaveLength(1);
     // The collection's index (#397) shows the header too, and has none of a page's sections either.
-    expect(found[0]).toMatch(/goes to #visit, but .*2 collection entries and the collection index at \/blog\/ have no section with that ID/);
+    expect(found[0]).toMatch(
+      /goes to #visit, but .*2 collection entries and the collection index at \/blog\/ have no section with that ID/
+    );
     expect(found[0]).toMatch(/Entries have none of a page’s sections/);
   });
 
@@ -502,7 +718,11 @@ describe('draft entries and the website export', () => {
     const s = blog();
     const home = s.pages[s.site.homePageId];
     const anchored = Object.values(home.nodes).find((n) => n.kind === 'instance')!;
-    expect(applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'page', id: home.id }, nodeId: anchored.id, field: 'anchor', value: 'visit' }]).state.pages[home.id].nodes[anchored.id]).toMatchObject({ anchor: 'visit' });
+    expect(
+      applyOperations(s, [
+        { type: 'node.setContent', owner: { kind: 'page', id: home.id }, nodeId: anchored.id, field: 'anchor', value: 'visit' }
+      ]).state.pages[home.id].nodes[anchored.id]
+    ).toMatchObject({ anchor: 'visit' });
   });
 });
 
@@ -553,9 +773,25 @@ describe('a renamed entry in a cached run', () => {
     // collection's own feed, whose title names it, as does every one of its entries' links to it (#2128); no other page.
     // The sitemap of an exported site is made again too: the addresses its export delivered are read with the collections.
     s = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Journal' });
-    expect(made()).toEqual(['archive:posts:/blog/', 'entry:posts:en_secret#clean', 'entry:posts:en_secret#dev', 'entry:posts:en_spring#clean', 'entry:posts:en_spring#dev', 'entry:posts:en_winter#clean', 'entry:posts:en_winter#dev', 'llms.txt', 'rss/posts.xml', 'sitemap.xml']);
+    expect(made()).toEqual([
+      'archive:posts:/blog/',
+      'entry:posts:en_secret#clean',
+      'entry:posts:en_secret#dev',
+      'entry:posts:en_spring#clean',
+      'entry:posts:en_spring#dev',
+      'entry:posts:en_winter#clean',
+      'entry:posts:en_winter#dev',
+      'llms.txt',
+      'rss/posts.xml',
+      'sitemap.xml'
+    ]);
     const entryPage = generateProject(s, {}, cache).get('src/routes/blog/glaze/+page.svelte')!;
-    const graph = JSON.parse((JSON.parse(/\{@html ("(?:[^"\\]|\\.)*")\}/.exec(entryPage)![1]) as string).replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as { '@graph': Array<{ '@type': string; itemListElement?: Array<{ name: string; item: string }> }> };
+    const graph = JSON.parse(
+      (JSON.parse(/\{@html ("(?:[^"\\]|\\.)*")\}/.exec(entryPage)![1]) as string).replace(
+        /^<script type="application\/ld\+json">|<\/script>$/g,
+        ''
+      )
+    ) as { '@graph': Array<{ '@type': string; itemListElement?: Array<{ name: string; item: string }> }> };
     expect(graph['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement!.map((i) => [i.name, i.item])).toEqual([
       ['Home', 'https://example.com/'],
       ['Journal', 'https://example.com/blog/'],
@@ -566,11 +802,18 @@ describe('a renamed entry in a cached run', () => {
 });
 
 describe('old addresses of entries, across a batch', () => {
-  const draft = (entryId: string, value: boolean): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId, draft: value });
+  const draft = (entryId: string, value: boolean): EditOperation => ({
+    type: 'entry.update',
+    collectionId: 'posts',
+    entryId,
+    draft: value
+  });
 
   it('keeps the address a post was published at, whatever its draft flag in between', () => {
     // Withdrawn, renamed and published again in one batch: the address visitors knew still works.
-    expect(kept(run(blog(), draft('en_winter', true), rename('en_winter', 'final'), draft('en_winter', false)))).toEqual([{ from: '/blog/winter-workshop/', entryId: 'en_winter' }]);
+    expect(kept(run(blog(), draft('en_winter', true), rename('en_winter', 'final'), draft('en_winter', false)))).toEqual([
+      { from: '/blog/winter-workshop/', entryId: 'en_winter' }
+    ]);
     // Withdrawn and renamed: kept for when it is published again, and out of the website meanwhile.
     const withdrawn = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', draft: true, slug: 'final' });
     expect(kept(withdrawn)).toEqual([{ from: '/blog/winter-workshop/', entryId: 'en_winter' }]);
@@ -590,7 +833,11 @@ describe('old addresses of entries, across a batch', () => {
   });
 
   it('keeps only the addresses visitors knew when the collection moves twice in one batch', () => {
-    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, { type: 'collection.update', collectionId: 'posts', route: '/news/' });
+    const s = run(
+      blog(),
+      { type: 'collection.update', collectionId: 'posts', route: '/journal/' },
+      { type: 'collection.update', collectionId: 'posts', route: '/news/' }
+    );
     expect(kept(s)).toEqual([
       { from: '/blog/winter-workshop/', entryId: 'en_winter' },
       { from: '/blog/spring-open-studio/', entryId: 'en_spring' },
@@ -599,18 +846,36 @@ describe('old addresses of entries, across a batch', () => {
   });
 
   it('refuses to move a collection onto one of its entries’ addresses, or an entry onto another’s old address', () => {
-    expect(() => run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/blog/winter-workshop/' })).toThrow(/address of the entry “Winter workshop”/);
+    expect(() => run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/blog/winter-workshop/' })).toThrow(
+      /address of the entry “Winter workshop”/
+    );
     // Spring leaves /blog/spring/ behind; Winter takes Spring's old slug under /journal/, so moving back would put
     // Winter on Spring's old address.
-    let s = run(blog(), rename('en_spring', 'spring'), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }, rename('en_winter', 'spring-open-studio'));
-    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' })).toThrow(/old address of “Spring open studio”/);
+    let s = run(
+      blog(),
+      rename('en_spring', 'spring'),
+      { type: 'collection.update', collectionId: 'posts', route: '/journal/' },
+      rename('en_winter', 'spring-open-studio')
+    );
+    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' })).toThrow(
+      /old address of “Spring open studio”/
+    );
     // Moving back with no clash takes each entry's own addresses back, once /journal/ was exported.
     s = exported(run(blog(), { type: 'collection.update', collectionId: 'posts', route: '/journal/' }));
-    expect(kept(run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' })).map((r) => r.from)).toEqual(['/journal/winter-workshop/', '/journal/spring-open-studio/', '/journal/']);
+    expect(kept(run(s, { type: 'collection.update', collectionId: 'posts', route: '/blog/' })).map((r) => r.from)).toEqual([
+      '/journal/winter-workshop/',
+      '/journal/spring-open-studio/',
+      '/journal/'
+    ]);
   });
 
   it('gives a page made automatically a numbered address beside an entry’s old address', () => {
-    let s = run(blog(), rename('en_winter', 'glazing-evenings'), { type: 'page.create', pageId: 'pg_notes01', title: 'Notes', route: '/blog/notes/' });
+    let s = run(blog(), rename('en_winter', 'glazing-evenings'), {
+      type: 'page.create',
+      pageId: 'pg_notes01',
+      title: 'Notes',
+      route: '/blog/notes/'
+    });
     s = run(s, { type: 'page.duplicate', pageId: 'pg_notes01', title: 'Winter workshop' });
     const copy = Object.values(s.pages).find((p) => p.title === 'Winter workshop')!;
     expect(copy.route).toBe('/blog/winter-workshop-2/');
@@ -627,10 +892,19 @@ describe('old addresses of entries, across a batch', () => {
   });
 
   it('removes only the removed collection’s old addresses, and reports one on another address', () => {
-    let s = run(blog(), rename('en_winter', 'glazing-evenings'), { type: 'collection.create', collectionId: 'projects' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall01', title: 'Hall', draft: false });
+    let s = run(
+      blog(),
+      rename('en_winter', 'glazing-evenings'),
+      { type: 'collection.create', collectionId: 'projects' },
+      { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall01', title: 'Hall', draft: false }
+    );
     s = run(exported(s), { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall01', slug: 'great-hall' });
     expect(kept(s)).toContainEqual({ from: '/projects/hall/', entryId: 'en_hall01' });
-    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] }, { type: 'collection.remove', collectionId: 'posts' });
+    s = run(
+      s,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] },
+      { type: 'collection.remove', collectionId: 'posts' }
+    );
     expect(kept(s)).toEqual([{ from: '/projects/hall/', entryId: 'en_hall01' }]);
     const clash = structuredClone(s);
     clash.site.redirects = [{ from: '/about/', entryId: 'en_hall01' }];
@@ -643,8 +917,24 @@ describe('old addresses of entries, across a batch', () => {
 describe('entry pages in more detail', () => {
   it('writes the date as readers of the site’s language do, shows its picture and dates a same-day revision', () => {
     let s = blog();
-    s.assets.assets.img_hall = { id: 'img_hall', name: 'Hall', file: 'static/assets/hall-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 1600, height: 900, hash: 'h', kind: 'image', altSuggestion: 'The great hall', createdAt: '2026-01-01T00:00:00.000Z' };
-    s = run(s, { type: 'site.update', language: 'fr' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', featuredImage: 'img_hall', updatedAt: '2026-01-12' });
+    s.assets.assets.img_hall = {
+      id: 'img_hall',
+      name: 'Hall',
+      file: 'static/assets/hall-1a2b3c4d.jpg',
+      mime: 'image/jpeg',
+      bytes: 10,
+      width: 1600,
+      height: 900,
+      hash: 'h',
+      kind: 'image',
+      altSuggestion: 'The great hall',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
+    s = run(
+      s,
+      { type: 'site.update', language: 'fr' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', featuredImage: 'img_hall', updatedAt: '2026-01-12' }
+    );
     const page = generateProject(s).get('src/routes/blog/winter-workshop/+page.svelte')!;
     expect(page).toContain('<time datetime={"2026-01-12"}>{"12 janvier 2026"}</time>');
     expect(page).toContain('<meta property="article:modified_time" content={"2026-01-12"} />');
@@ -662,8 +952,17 @@ describe('entry pages in more detail', () => {
   });
 
   it('links to an entry in another collection, and follows a collection that moves', () => {
-    let s = run(blog(), { type: 'collection.create', collectionId: 'case-studies', route: '/work/studies/' }, { type: 'entry.create', collectionId: 'case-studies', entryId: 'en_hall01', title: 'Hall', draft: false });
-    s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['See [the hall](entry:en_hall01) and [hours](entry:en_winter).'] });
+    let s = run(
+      blog(),
+      { type: 'collection.create', collectionId: 'case-studies', route: '/work/studies/' },
+      { type: 'entry.create', collectionId: 'case-studies', entryId: 'en_hall01', title: 'Hall', draft: false }
+    );
+    s = run(s, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      body: ['See [the hall](entry:en_hall01) and [hours](entry:en_winter).']
+    });
     expect(generateProject(s).has('src/routes/work/studies/hall/+page.svelte')).toBe(true);
     s = run(s, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
     const spring = generateProject(s).get('src/routes/journal/spring-open-studio/+page.svelte')!;
@@ -674,35 +973,71 @@ describe('entry pages in more detail', () => {
 
 describe('links in entries that the website cannot follow', () => {
   it('reports a section an entry’s page or the linked page does not have', () => {
-    const s = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['See [details](#not-here), [the top](#main) and [About](/about/#not-here).'] });
+    const s = run(blog(), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      body: ['See [details](#not-here), [the top](#main) and [About](/about/#not-here).']
+    });
     const found = validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING');
     expect(found.map((d) => d.owner)).toEqual([
       { kind: 'entry', id: 'en_winter' },
       { kind: 'entry', id: 'en_winter' }
     ]);
-    expect(found[0].message).toMatch(/^Winter workshop \(Posts\): the “details” link in the text goes to #not-here, but its page has no section with that ID/);
+    expect(found[0].message).toMatch(
+      /^Winter workshop \(Posts\): the “details” link in the text goes to #not-here, but its page has no section with that ID/
+    );
     expect(found[1].message).toMatch(/goes to #not-here on About, but that page has no section with that ID/);
   });
 
   it('stops the website export over a published entry’s link to a draft, naming the entry', () => {
-    const s = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['See [the plans](entry:en_secret) and [typed](https://example.com/blog/secret-plans/).'] });
+    const s = run(blog(), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      body: ['See [the plans](entry:en_secret) and [typed](https://example.com/blog/secret-plans/).']
+    });
     expect(publicationPlan(s).draftLinks).toEqual([
       { owner: { kind: 'entry', id: 'en_winter' }, nodeId: '', label: 'the plans', key: 'body:0', inText: true, entryId: 'en_secret' },
       { owner: { kind: 'entry', id: 'en_winter' }, nodeId: '', label: 'typed', key: 'body:1', inText: true, entryId: 'en_secret' }
     ]);
-    expect(draftLinksStop(s)!.warnings).toEqual(['Winter workshop (Posts): “the plans” goes to Secret plans (/blog/secret-plans/)', 'Winter workshop (Posts): “typed” goes to Secret plans (/blog/secret-plans/)']);
+    expect(draftLinksStop(s)!.warnings).toEqual([
+      'Winter workshop (Posts): “the plans” goes to Secret plans (/blog/secret-plans/)',
+      'Winter workshop (Posts): “typed” goes to Secret plans (/blog/secret-plans/)'
+    ]);
     // A draft's own links are not checked.
-    expect(publicationPlan(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', body: ['[x](entry:en_secret)'] })).draftLinks).toEqual([]);
+    expect(
+      publicationPlan(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', body: ['[x](entry:en_secret)'] }))
+        .draftLinks
+    ).toEqual([]);
   });
 
   it('names a draft entry in the exported project’s notes, and catches a typed old address of one', () => {
     let s = blog();
-    expect(draftSourceNotes(s)).toEqual(['The draft Secret plans is kept in the project to edit in SiteOrigin Builder, and left out of its website build.']);
+    expect(draftSourceNotes(s)).toEqual([
+      'The draft Secret plans is kept in the project to edit in SiteOrigin Builder, and left out of its website build.'
+    ]);
     s = run(s, rename('en_winter', 'glazing-evenings'), { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', draft: true });
     const home = s.site.homePageId;
-    s.pages[home].nodes.n_typed002 = { id: 'n_typed002', kind: 'link', label: 'Workshop', appearance: 'primary', link: { type: 'url', target: 'https://example.com/blog/winter-workshop/' } } as never;
+    s.pages[home].nodes.n_typed002 = {
+      id: 'n_typed002',
+      kind: 'link',
+      label: 'Workshop',
+      appearance: 'primary',
+      link: { type: 'url', target: 'https://example.com/blog/winter-workshop/' }
+    } as never;
     s.pages[home].rootIds.push('n_typed002');
-    expect(publicationPlan(s).draftLinks.filter((l) => l.nodeId === 'n_typed002')).toEqual([{ owner: { kind: 'page', id: home }, nodeId: 'n_typed002', label: 'Workshop', key: ':n_typed002:', inText: false, entryId: 'en_winter', at: { prop: 'link' } }]);
+    expect(publicationPlan(s).draftLinks.filter((l) => l.nodeId === 'n_typed002')).toEqual([
+      {
+        owner: { kind: 'page', id: home },
+        nodeId: 'n_typed002',
+        label: 'Workshop',
+        key: ':n_typed002:',
+        inText: false,
+        entryId: 'en_winter',
+        at: { prop: 'link' }
+      }
+    ]);
   });
 });
 
@@ -724,7 +1059,10 @@ describe('after the focused review', () => {
     // A draft's links are not the website's yet.
     expect(validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING')).toEqual([]);
     const damaged = structuredClone(s);
-    damaged.collections.posts.entries.en_winter.body = [null as never, { type: 'p', spans: [{ text: '  ', link: { type: 'entry', target: 'en_secret' } }] }];
+    damaged.collections.posts.entries.en_winter.body = [
+      null as never,
+      { type: 'p', spans: [{ text: '  ', link: { type: 'entry', target: 'en_secret' } }] }
+    ];
     expect(() => validateState(damaged)).not.toThrow();
     expect(validateState(damaged).map((d) => d.code)).toContain('ENTRY_INVALID');
     // A link with no words shows nothing to follow.
@@ -732,8 +1070,15 @@ describe('after the focused review', () => {
   });
 
   it('names an entry that links to a draft as the source of the stop, and keeps the README’s note on reopening', () => {
-    const s = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['See [the plans](entry:en_secret).'] });
-    expect(draftLinksStop(s)!.message).toBe('A published entry links to Secret plans, which is a draft and is left out of the website. Change the link or publish the entry, then export again.');
+    const s = run(blog(), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      body: ['See [the plans](entry:en_secret).']
+    });
+    expect(draftLinksStop(s)!.message).toBe(
+      'A published entry links to Secret plans, which is a draft and is left out of the website. Change the link or publish the entry, then export again.'
+    );
     const readme = projectReadme('Riverside Studio', false, undefined, true);
     expect(readme).toContain('## Draft entries');
     expect(isGeneratedReadme(readme)).toBe(true);
@@ -781,6 +1126,14 @@ describe('handing on an entry’s addresses', () => {
       { from: '/blog/winter-workshop/', entryId: 'en_spring' }
     ]);
     // Its own address at the start of the batch is not one: a removed entry's address goes, as a page's does.
-    expect(kept(run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' }))).toEqual([]);
+    expect(
+      kept(
+        run(
+          blog(),
+          { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['No link.'] },
+          { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter', replacementEntryId: 'en_spring' }
+        )
+      )
+    ).toEqual([]);
   });
 });

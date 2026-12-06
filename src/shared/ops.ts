@@ -5,7 +5,22 @@ import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
 import { sha256Hex } from './sha256';
-import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, MOTION_SPEEDS, OVERLAY_MODES, PAGE_TRANSITIONS, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile, type AppearPreset, type MotionSpeed, type PageTransition } from './types';
+import {
+  APPEAR_PRESETS,
+  COMPONENT_CATEGORIES,
+  DIVIDER_SHAPES,
+  LINK_RELS,
+  MOTION_SPEEDS,
+  OVERLAY_MODES,
+  PAGE_TRANSITIONS,
+  SLOT_PRIMITIVES,
+  STYLE_SCOPES,
+  STYLE_STATES,
+  isImportedFile,
+  type AppearPreset,
+  type MotionSpeed,
+  type PageTransition
+} from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { HOVER_PRESETS, HOVER_PRESET_WORDS } from './hover-presets';
 import { MAX_COMPONENT_SOURCE } from './code-workspace';
@@ -36,7 +51,16 @@ import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
  */
 function integrationOp(id: IntegrationId, describe: Record<string, string>) {
   return z
-    .object(Object.fromEntries(integration(id).fields.map((f) => [f.key, (f.options ? z.enum(f.options.map((o) => o.value) as [string, ...string[]]) : z.string().max(f.max)).optional().describe(describe[f.key])])))
+    .object(
+      Object.fromEntries(
+        integration(id).fields.map((f) => [
+          f.key,
+          (f.options ? z.enum(f.options.map((o) => o.value) as [string, ...string[]]) : z.string().max(f.max))
+            .optional()
+            .describe(describe[f.key])
+        ])
+      )
+    )
     .strict()
     .nullable()
     .optional();
@@ -47,9 +71,11 @@ function integrationOp(id: IntegrationId, describe: Record<string, string>) {
  * Tool schemas and runtime validators are both derived from these definitions.
  */
 /** What rich text accepts, for models writing a value. */
-const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc", and "count" to record each click in the site\'s analytics under the link\'s words or "count=Event name" under that name, in that order: [label](https://… "new tab rel=sponsored count=Book a call")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
+const RICH_TEXT_VALUE =
+  'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc", and "count" to record each click in the site\'s analytics under the link\'s words or "count=Event name" under that name, in that order: [label](https://… "new tab rel=sponsored count=Book a call")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
 /** What a table property accepts, for models writing a whole table. */
-const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
+const TABLE_VALUE =
+  'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
 /**
  * How a code component takes a table property (#3453), for models writing its source: the site runtime's Table, the
  * stored and the resolved value, the published mark (TableProp.published) and edits by ID. Said in the instructions as
@@ -58,32 +84,63 @@ const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Mon
 export const TABLE_CODE_CONTRACT =
   'Tables: draw a table property with <Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class). Stored, as its default: { "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] } }] }, ids unique, col_ or row_ then up to 32 lowercase letters or digits (or leave them out, or write the short form { "columns": ["Day"], "rows": [["Monday"]] }), spans { text, strong?, em?, link? } with links { type, target }. The prop arrives resolved, each link { href, newTab?, rel?, download? } or dropped: pass it, never the default. Set published: true on a table property by default (its cells are page content); omit it when the component filters rows, hides columns or puts the table behind a toggle. Placed tables are edited by row and column ID (instance.editTable): key loops by id.';
 /** What `data-so-text` is for, so a model never relies on it for anything else (#3453). */
-export const CODE_TEXT_NOTE = "data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property only lets an author type over that text on the canvas; it makes nothing searchable.";
+export const CODE_TEXT_NOTE =
+  "data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property only lets an author type over that text on the canvas; it makes nothing searchable.";
 
 /** One step of a table edit by row and column ID (engine/table.ts `TableEdit`): a placement's table, or a design's default. */
 const TABLE_EDIT_FIELDS = {
-  action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'duplicateRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn', 'importRows']),
-  rowId: z.string().optional().describe('The row to change (setCell, duplicateRow, removeRow, moveRow). duplicateRow puts the copy right after it.'),
+  action: z.enum([
+    'setCell',
+    'renameColumn',
+    'alignColumn',
+    'insertRow',
+    'duplicateRow',
+    'removeRow',
+    'moveRow',
+    'insertColumn',
+    'removeColumn',
+    'moveColumn',
+    'importRows'
+  ]),
+  rowId: z
+    .string()
+    .optional()
+    .describe('The row to change (setCell, duplicateRow, removeRow, moveRow). duplicateRow puts the copy right after it.'),
   columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
   index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
   value: z
     .union([z.string(), z.array(z.unknown())])
     .optional()
-    .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
+    .describe(
+      "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."
+    ),
   cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order."),
-  rows: z.array(z.array(z.string()).max(64)).max(60).optional().describe("importRows: each new row's cells in column order, as plain words (no formatting)."),
-  headers: z.array(z.string()).max(64).optional().describe("importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."),
+  rows: z
+    .array(z.array(z.string()).max(64))
+    .max(60)
+    .optional()
+    .describe("importRows: each new row's cells in column order, as plain words (no formatting)."),
+  headers: z
+    .array(z.string())
+    .max(64)
+    .optional()
+    .describe(
+      "importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."
+    ),
   mode: z.enum(['append', 'replace']).optional().describe("importRows: add after the table's rows (default) or replace them."),
   seen: z.string().max(40).optional().describe('importRows, from the editor: a mark of the table as it was shown. Leave it out.')
 };
 
 /** A property's new default, as `component.setPropDefault` takes it whole (a model always sends it). */
-export const PROP_DEFAULT_VALUE = z.unknown().describe('The new default: what placements without a value of their own show, and what new placements start with.');
+export const PROP_DEFAULT_VALUE = z
+  .unknown()
+  .describe('The new default: what placements without a value of their own show, and what new placements start with.');
 
 export const OPS_VERSION = 1;
 
 /** Text up to one of TEXT_LIMITS, refused over it with its length and the limit (issue #226). */
-const limited = (limit: number) => z.string().max(limit, { error: (iss) => tooLongMessage(typeof iss.input === 'string' ? iss.input.length : limit + 1, limit) });
+const limited = (limit: number) =>
+  z.string().max(limit, { error: (iss) => tooLongMessage(typeof iss.input === 'string' ? iss.input.length : limit + 1, limit) });
 
 /** The identity of a definition's property schema, which a whole-schema save names to prove it saw the latest one. */
 export function propertiesHash(properties: Record<string, unknown> | undefined): string {
@@ -95,17 +152,32 @@ export function propertiesHash(properties: Record<string, unknown> | undefined):
  * ("plans[0].price", by the item's position), in place of the placement's own for the properties it writes. Not offered
  * to the model: the page tool sets it from its call's samplePrices.
  */
-const SAMPLE_PRICES_ARG = z.array(z.string().max(200)).max(100).optional().describe('Internal: the prices this write makes up as placeholders. Not offered to the model.');
+const SAMPLE_PRICES_ARG = z
+  .array(z.string().max(200))
+  .max(100)
+  .optional()
+  .describe('Internal: the prices this write makes up as placeholders. Not offered to the model.');
 
 const owner = z
   .object({
-    kind: z.enum(['page', 'shell', 'component', 'template', 'archive']).describe("A page, the shared shell (header/footer), a component definition, a collection's layout template or its archive layout."),
-    id: z.string().describe('Page ID, "header" or "footer" for the shell, a component definition ID, or (for a template or archive) the collection ID.')
+    kind: z
+      .enum(['page', 'shell', 'component', 'template', 'archive'])
+      .describe("A page, the shared shell (header/footer), a component definition, a collection's layout template or its archive layout."),
+    id: z
+      .string()
+      .describe('Page ID, "header" or "footer" for the shell, a component definition ID, or (for a template or archive) the collection ID.')
   })
   .describe('Owner document of the node.');
 
 /** A product or collection of a Shopify store, as a component keeps it (shared/shopify/connection.ts, checked as it lands). */
-const SHOPIFY_BINDING = z.object({ kind: z.enum(['product', 'collection']), connectionId: z.string().max(40), id: z.string().max(300), handle: z.string().max(255) }).strict();
+const SHOPIFY_BINDING = z
+  .object({
+    kind: z.enum(['product', 'collection']),
+    connectionId: z.string().max(40),
+    id: z.string().max(300),
+    handle: z.string().max(255)
+  })
+  .strict();
 
 /** One use of a library image (ImageUseTarget): list items are reached by their ID, never by position. */
 const USE_PATH = z.array(z.string().min(1)).min(1).max(64);
@@ -116,7 +188,9 @@ const IMAGE_USE = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('site'), field: z.enum(['favicon', 'socialImage', 'logo']) })
 ]);
 
-const scope = z.enum(STYLE_SCOPES).describe(`Responsive scope. "base" applies at all sizes; "phone", "tablet" and "desktop" at one screen size. ${CONTAINER_SCOPE_HELP}`);
+const scope = z
+  .enum(STYLE_SCOPES)
+  .describe(`Responsive scope. "base" applies at all sizes; "phone", "tablet" and "desktop" at one screen size. ${CONTAINER_SCOPE_HELP}`);
 const styleState = z
   .enum(STYLE_STATES)
   .describe(
@@ -139,14 +213,25 @@ const FONT_SOURCE = z.object({
 /** A style's token link: `{ token }`, or a colour token at part strength, `{ token, alpha }` (checked by validateStyleValue). */
 export const STYLE_TOKEN_REF = z.object({ token: z.string(), alpha: z.number().optional() }).strict();
 /** backgroundImage's value: a library image by asset ID, how it fills the box, its focus and a scrim (checked by validateStyleValue). */
-export const BACKGROUND_IMAGE = z.object({ assetId: z.string(), size: z.enum(['cover', 'contain', 'tile']).optional(), tileSize: z.number().optional(), position: z.string().optional(), scrim: z.string().optional() }).strict();
+export const BACKGROUND_IMAGE = z
+  .object({
+    assetId: z.string(),
+    size: z.enum(['cover', 'contain', 'tile']).optional(),
+    tileSize: z.number().optional(),
+    position: z.string().optional(),
+    scrim: z.string().optional()
+  })
+  .strict();
 /** A managed design's rule following one of its component's site style properties (checked by styleBindingProblem). */
 export const STYLE_PROP_REF = z.object({ $prop: z.string() }).strict();
 /** Any style property's value: a literal, a token link, (backgroundImage only) a library image, or (a design's elements) a site style property. */
 export const STYLE_VALUE = z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF]);
 const styleValue = STYLE_VALUE;
 // Strict, so a value naming two sources ({ $prop, $state }) is refused rather than read as whichever comes first.
-const contentBinding = [z.object({ $prop: z.string(), field: z.string().optional() }).strict(), z.object({ $item: z.string() }).strict()] as const;
+const contentBinding = [
+  z.object({ $prop: z.string(), field: z.string().optional() }).strict(),
+  z.object({ $item: z.string() }).strict()
+] as const;
 /** A read of the entry a layout is shown for; a list property reading a list field may name the cell filling each item field. */
 const entryBinding = z.object({ $entry: z.string().max(80), fields: z.record(z.string().max(80), z.string().max(80)).optional() }).strict();
 const binding = z.union([...contentBinding, z.object({ $state: z.string() }).strict(), entryBinding]);
@@ -154,7 +239,9 @@ const binding = z.union([...contentBinding, z.object({ $state: z.string() }).str
 export const MODEL_BINDING = z
   .union([...contentBinding, z.object({ $state: z.string() }).strict()])
   .nullable()
-  .describe('{"$prop": name}, {"$prop": name, "field": objectField} for one field of an object property, or {"$item": field}; {"$state": name} (when, unless and variant only) reads the component\'s UI state. null unbinds, keeping the current default.');
+  .describe(
+    '{"$prop": name}, {"$prop": name, "field": objectField} for one field of an object property, or {"$item": field}; {"$state": name} (when, unless and variant only) reads the component\'s UI state. null unbinds, keeping the current default.'
+  );
 /**
  * node.setBinding's binding as a run limited to a collection's entry layout is offered it (#679): an element there may
  * also show the entry its page is for, by field.
@@ -162,14 +249,37 @@ export const MODEL_BINDING = z
 export const LAYOUT_BINDING = z
   .union([...contentBinding, z.object({ $state: z.string() }).strict(), entryBinding])
   .nullable()
-  .describe('{"$entry": field} shows the entry the page is for: "title", "slug", "externalId" (a synced entry\'s record ID in its source, empty for a local one), "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>" or "terms.<grouping>.links" (rich text: each term a link to its archive page) or "field.<name>" (a custom field, from read_project collections fields). A placed section\'s list showing a list field\'s rows may add "fields": { itemField: cell } naming the cell that fills each item field (left out: the cell of the same name). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.');
+  .describe(
+    '{"$entry": field} shows the entry the page is for: "title", "slug", "externalId" (a synced entry\'s record ID in its source, empty for a local one), "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>" or "terms.<grouping>.links" (rich text: each term a link to its archive page) or "field.<name>" (a custom field, from read_project collections fields). A placed section\'s list showing a list field\'s rows may add "fields": { itemField: cell } naming the cell that fills each item field (left out: the cell of the same name). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.'
+  );
 /** What a button does to its component's UI state (see `StateAction` in shared/types). */
 const stateAction = z.discriminatedUnion('op', [
-  z.object({ state: z.string(), op: z.literal('set'), value: z.union([z.boolean(), z.string()]).describe('true or false for a yes/no state; one of the options of a choice.') }).strict(),
+  z
+    .object({
+      state: z.string(),
+      op: z.literal('set'),
+      value: z.union([z.boolean(), z.string()]).describe('true or false for a yes/no state; one of the options of a choice.')
+    })
+    .strict(),
   z.object({ state: z.string(), op: z.literal('toggle') }).strict(),
-  z.object({ state: z.string(), op: z.literal('next'), wrap: z.boolean().optional().describe('After the last option, go back to the first.') }).strict(),
-  z.object({ state: z.string(), op: z.literal('prev'), wrap: z.boolean().optional().describe('Before the first option, go round to the last.') }).strict(),
-  z.object({ state: z.string(), op: z.literal('select') }).strict().describe("An item state only, on a button inside a repeat of its list: makes the button's own item the active one.")
+  z
+    .object({
+      state: z.string(),
+      op: z.literal('next'),
+      wrap: z.boolean().optional().describe('After the last option, go back to the first.')
+    })
+    .strict(),
+  z
+    .object({
+      state: z.string(),
+      op: z.literal('prev'),
+      wrap: z.boolean().optional().describe('Before the first option, go round to the last.')
+    })
+    .strict(),
+  z
+    .object({ state: z.string(), op: z.literal('select') })
+    .strict()
+    .describe("An item state only, on a button inside a repeat of its list: makes the button's own item the active one.")
 ]);
 const conditionValue = z.union([z.string(), z.number(), z.boolean()]);
 /** A UI state variable as a person or the AI declares it (component.setState, component.upsert); see normalizeUiState. */
@@ -184,14 +294,20 @@ const uiStateDecl = z.object({
   initial: z
     .union([z.boolean(), z.string(), z.number()])
     .optional()
-    .describe('What every placement starts with: true or false, one of the options, or (item) the position of the item, counting from 0. Defaults to false, the first option or the first item.')
+    .describe(
+      'What every placement starts with: true or false, one of the options, or (item) the position of the item, counting from 0. Defaults to false, the first option or the first item.'
+    )
 });
 /** How a divider's shape is offered: the same words wherever one can be set. */
 export const DIVIDER_SHAPE_TEXT =
   'How the divider is drawn: "line" (default) is a plain rule, which screen readers announce as a separator. The others are decorative rules inside content, drawn in the divider\'s text color (its "color" style) and hidden from screen readers: "wave" a fine wavy line, "angle" a fine zigzag line, "icon" a hairline either side of an icon. None is a full-width edge between two sections.';
 const link = z.object({
   type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection', 'entry', 'feed', 'storefront']),
-  target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), an entry ID, "/rss.xml" for a feed link to the site\'s RSS feed, or, on a site connected to a Shopify store, "shop", "search", "cart", "products/<handle>" or "collections/<handle>" for a storefront link.'),
+  target: z
+    .string()
+    .describe(
+      'Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), an entry ID, "/rss.xml" for a feed link to the site\'s RSS feed, or, on a site connected to a Shopify store, "shop", "search", "cart", "products/<handle>" or "collections/<handle>" for a storefront link.'
+    ),
   anchor: z.string().optional(),
   query: z.string().optional(),
   newTab: z.boolean().optional(),
@@ -200,7 +316,9 @@ const link = z.object({
     .object({ event: z.string().max(LINK_EVENT_MAX).optional() })
     .strict()
     .optional()
-    .describe('url and document only: each click records one event in the site\'s analytics, named event, or the link\'s own words when event is left out. Leave count out to stop counting.')
+    .describe(
+      "url and document only: each click records one event in the site's analytics, named event, or the link's own words when event is left out. Leave count out to stop counting."
+    )
 });
 
 /**
@@ -214,13 +332,23 @@ const bindable = <T extends z.ZodType>(literal: T) => z.union([...contentBinding
 /** What a design's condition reads: a property, a list item field, or the component's own UI state. */
 const conditionRefs = [...contentBinding, z.object({ $state: z.string() }).strict()] as const;
 const designCondition = z
-  .union([...conditionRefs, z.object({ ref: z.union(conditionRefs), eq: conditionValue }).strict(), z.object({ ref: z.union(conditionRefs), ne: conditionValue }).strict()])
-  .describe('Shown only while the property, item field or UI state ({"$state": name}) is set (a yes/no state on), or compared with "eq" / "ne".');
+  .union([
+    ...conditionRefs,
+    z.object({ ref: z.union(conditionRefs), eq: conditionValue }).strict(),
+    z.object({ ref: z.union(conditionRefs), ne: conditionValue }).strict()
+  ])
+  .describe(
+    'Shown only while the property, item field or UI state ({"$state": name}) is set (a yes/no state on), or compared with "eq" / "ne".'
+  );
 const designStyles = z
   .record(z.string(), z.unknown())
-  .describe('Style rules: { "paddingBlock": { "token": "space.lg" } } for every size, or by size and state: { "base": {...}, "desktop": {...}, "base:hover": {...} }.');
+  .describe(
+    'Style rules: { "paddingBlock": { "token": "space.lg" } } for every size, or by size and state: { "base": {...}, "desktop": {...}, "base:hover": {...} }.'
+  );
 const DESIGN_NODE_BASE = {
-  id: DESIGN_NODE_ID.describe('The node\'s ID in the design, such as "title" or "card". Kept as it is, so a rebuild that names a node again keeps it.'),
+  id: DESIGN_NODE_ID.describe(
+    'The node\'s ID in the design, such as "title" or "card". Kept as it is, so a rebuild that names a node again keeps it.'
+  ),
   name: z.string().max(60).optional().describe('Layer name.'),
   styles: designStyles.optional(),
   when: designCondition.optional(),
@@ -235,7 +363,9 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('element'),
       ...DESIGN_NODE_BASE,
-      tag: bindable(z.string()).optional().describe('Element tag such as "section", "article", "ul" or "li", or a choice of them. Defaults to "div".'),
+      tag: bindable(z.string())
+        .optional()
+        .describe('Element tag such as "section", "article", "ul" or "li", or a choice of them. Defaults to "div".'),
       children: DESIGN_CHILDREN,
       link: bindable(link).optional().describe('Makes the whole container one link (a card): nothing inside may be interactive.'),
       action: bindable(z.string()).optional(),
@@ -245,29 +375,64 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
       interactionGroup: z
         .literal(true)
         .optional()
-        .describe('An interaction group (a card): hovering it, or focus inside it, shows the groupHover and groupFocus styles of the elements inside whose nearest group it is.'),
+        .describe(
+          'An interaction group (a card): hovering it, or focus inside it, shows the groupHover and groupFocus styles of the elements inside whose nearest group it is.'
+        ),
       appear: z.string().optional(),
       appearFrom: z.string().optional().describe('A lift only: "below" (the default) rises into place, "above" comes down into it.'),
-      appearDelay: z.number().optional().describe('Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.'),
+      appearDelay: z
+        .number()
+        .optional()
+        .describe(
+          'Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.'
+        ),
       overlay: z
         .enum(OVERLAY_MODES as unknown as [string, ...string[]])
         .optional()
-        .describe('A plain div whose one condition reads a yes/no UI state: shown over the page as a dialog or drawer while it holds, opened and closed by the state\'s buttons.')
+        .describe(
+          "A plain div whose one condition reads a yes/no UI state: shown over the page as a dialog or drawer while it holds, opened and closed by the state's buttons."
+        )
     })
     .strict(),
   z
     .object({
       kind: z.literal('text'),
       ...DESIGN_NODE_BASE,
-      tag: bindable(z.string()).optional().describe('Text tag such as "h2" or "p", or a choice of them. Defaults to "p"; rich text is always "div".'),
+      tag: bindable(z.string())
+        .optional()
+        .describe('Text tag such as "h2" or "p", or a choice of them. Defaults to "p"; rich text is always "div".'),
       text: bindable(z.union([z.string(), z.array(z.unknown())])),
       rich: z.boolean().optional().describe(`Rich text: paragraphs, lists and links. ${RICH_TEXT_VALUE}`),
       datetime: bindable(z.string()).optional(),
-      appear: z.string().optional().describe('A plain-text heading only, as it first scrolls into view: "words" brings its words in one after another; "lines" brings its lines up one after another, each rising out of its own line.'),
-      appearDelay: z.number().optional().describe('Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.')
+      appear: z
+        .string()
+        .optional()
+        .describe(
+          'A plain-text heading only, as it first scrolls into view: "words" brings its words in one after another; "lines" brings its lines up one after another, each rising out of its own line.'
+        ),
+      appearDelay: z
+        .number()
+        .optional()
+        .describe(
+          'Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.'
+        )
     })
     .strict(),
-  z.object({ kind: z.literal('image'), ...DESIGN_NODE_BASE, image: bindable(z.record(z.string(), z.unknown())), fallbackAlt: bindable(z.string()).optional(), appear: z.string().optional(), appearDelay: z.number().optional().describe('Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.') }).strict(),
+  z
+    .object({
+      kind: z.literal('image'),
+      ...DESIGN_NODE_BASE,
+      image: bindable(z.record(z.string(), z.unknown())),
+      fallbackAlt: bindable(z.string()).optional(),
+      appear: z.string().optional(),
+      appearDelay: z
+        .number()
+        .optional()
+        .describe(
+          'Its entrance waits 1 to 3 short steps before it starts, so a design brings its parts in one after another; 0 or left out: none.'
+        )
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('link'),
@@ -278,10 +443,14 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
       icon: bindable(z.string()).optional(),
       iconPosition: bindable(z.string()).optional(),
       ariaLabel: bindable(z.string()).optional(),
-      stateAction: stateAction.optional().describe("What clicking it does to the component's UI state; with no link it is a button that only does that.")
+      stateAction: stateAction
+        .optional()
+        .describe("What clicking it does to the component's UI state; with no link it is a button that only does that.")
     })
     .strict(),
-  z.object({ kind: z.literal('icon'), ...DESIGN_NODE_BASE, icon: bindable(z.string()), ariaLabel: bindable(z.string()).optional() }).strict(),
+  z
+    .object({ kind: z.literal('icon'), ...DESIGN_NODE_BASE, icon: bindable(z.string()), ariaLabel: bindable(z.string()).optional() })
+    .strict(),
   z
     .object({
       kind: z.literal('divider'),
@@ -316,7 +485,12 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('instance'),
       ...DESIGN_NODE_BASE,
-      definitionId: z.string().min(1).max(120).optional().describe('An installed component to place in the design, such as a project component of the site.'),
+      definitionId: z
+        .string()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe('An installed component to place in the design, such as a project component of the site.'),
       componentId: z
         .string()
         .min(1)
@@ -326,8 +500,15 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
       props: z
         .record(z.string(), z.unknown())
         .optional()
-        .describe('Its property values by name, each a literal or the property ({"$prop"}) or list item field ({"$item"}) of this design it shows. Left out, a property starts at its default (or, on a rebuild, keeps what the placement holds).'),
-      variants: z.record(z.string(), z.string()).optional().describe('The option it shows on each of its variant axes, by axis. An axis left out uses its default (or, on a rebuild, keeps the option the placement shows).'),
+        .describe(
+          'Its property values by name, each a literal or the property ({"$prop"}) or list item field ({"$item"}) of this design it shows. Left out, a property starts at its default (or, on a rebuild, keeps what the placement holds).'
+        ),
+      variants: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe(
+          'The option it shows on each of its variant axes, by axis. An axis left out uses its default (or, on a rebuild, keeps the option the placement shows).'
+        ),
       overrides: z
         .record(z.string(), designStyles)
         .optional()
@@ -337,17 +518,38 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
 ]);
 
 /** Only files written by the importer, inside static/assets/. */
-const ASSET_FILE = z.string().regex(new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|woff2?|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`));
+const ASSET_FILE = z
+  .string()
+  .regex(
+    new RegExp(
+      `^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|woff2?|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`
+    )
+  );
 /** A library file's new type: a picture, one of the document formats, a video format or an audio format. */
-const RELINK_MIME = z.string().regex(new RegExp(`^(image/[a-z0-9.+-]+|${[...Object.values(DOCUMENT_FORMATS), ...Object.values(VIDEO_FORMATS), ...Object.values(AUDIO_FORMATS)].map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`));
+const RELINK_MIME = z
+  .string()
+  .regex(
+    new RegExp(
+      `^(image/[a-z0-9.+-]+|${[...Object.values(DOCUMENT_FORMATS), ...Object.values(VIDEO_FORMATS), ...Object.values(AUDIO_FORMATS)].map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`
+    )
+  );
 /** How long a recording plays, in seconds (#1945). */
 const AUDIO_DURATION = z.number().positive().finite();
 /** A picture's responsive copies: each a width and an importer-named file, whose extension says its format. */
-const ASSET_VARIANTS = z.array(z.object({ width: z.number().int().positive(), file: z.string().regex(/^static\/assets\/[a-z0-9][a-z0-9-]*\.(jpg|png|webp|avif)$/) }));
+const ASSET_VARIANTS = z.array(
+  z.object({ width: z.number().int().positive(), file: z.string().regex(/^static\/assets\/[a-z0-9][a-z0-9-]*\.(jpg|png|webp|avif)$/) })
+);
 /** A crop and turn of a library image (shared/image-edit.ts): a quarter turn clockwise, then a crop of whole pixels. */
 const IMAGE_EDIT = z.object({
   rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
-  crop: z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative(), width: z.number().int().positive(), height: z.number().int().positive() }).optional()
+  crop: z
+    .object({
+      x: z.number().int().nonnegative(),
+      y: z.number().int().nonnegative(),
+      width: z.number().int().positive(),
+      height: z.number().int().positive()
+    })
+    .optional()
 });
 
 /** A collection's settings, as collection.create and collection.update take them (see shared/collections.ts). */
@@ -366,13 +568,25 @@ const CHOICE_QUERY = z
           .object({
             field: z.string().min(1).describe('title, slug, publishedAt, terms.<grouping> (a term by name or ID), field.<name>...'),
             op: z.enum(QUERY_OPERATORS),
-            value: z.union([QUERY_SCALAR, z.array(QUERY_SCALAR)]).optional().describe('A list for in; true or false for exists (default true); one value for the rest. A date is YYYY-MM-DD.')
+            value: z
+              .union([QUERY_SCALAR, z.array(QUERY_SCALAR)])
+              .optional()
+              .describe('A list for in; true or false for exists (default true); one value for the rest. A date is YYYY-MM-DD.')
           })
           .strict()
       )
       .optional()
       .describe('Filters every entry must pass, such as { "field": "field.availability", "op": "eq", "value": "Open" }.'),
-    sort: z.array(z.object({ field: z.string().min(1).describe('A field, or "entryOrder" for the collection\'s own order.'), direction: z.enum(['asc', 'desc']).optional() }).strict()).optional(),
+    sort: z
+      .array(
+        z
+          .object({
+            field: z.string().min(1).describe('A field, or "entryOrder" for the collection\'s own order.'),
+            direction: z.enum(['asc', 'desc']).optional()
+          })
+          .strict()
+      )
+      .optional(),
     limit: z.number().int().min(0).optional(),
     offset: z.number().int().min(0).optional()
   })
@@ -382,12 +596,16 @@ const CHOICE_QUERY = z
 const BROWSE_LIST = z
   .literal(true)
   .optional()
-  .describe("true lets visitors search, filter and sort the entries the list shows, with the controls the collection's browse setting offers (collection.update browse); left out, they cannot. It never changes which entries show.");
+  .describe(
+    "true lets visitors search, filter and sort the entries the list shows, with the controls the collection's browse setting offers (collection.update browse); left out, they cannot. It never changes which entries show."
+  );
 
 /** A collection list's empty-state message (see ListConnection.empty), beside its query and never part of it. */
 const EMPTY_LIST = limited(TEXT_LIMITS.listEmpty)
   .optional()
-  .describe('Plain text visitors read in the list\'s place while its query finds no published entry, in the page\'s own language ("No tours match these filters."). Left out or blank, the list shows nothing then.');
+  .describe(
+    'Plain text visitors read in the list\'s place while its query finds no published entry, in the page\'s own language ("No tours match these filters."). Left out or blank, the list shows nothing then.'
+  );
 
 /** What a collection's entries are for search engines, as collection.create and collection.update (and define_collection) take it. */
 export const COLLECTION_STRUCTURED_DATA = z
@@ -395,7 +613,20 @@ export const COLLECTION_STRUCTURED_DATA = z
     type: z.enum(ENTRY_STRUCTURED_TYPES).optional(),
     currency: z.string().max(8).optional(),
     byPublisher: z.boolean().optional(),
-    fields: z.object(Object.fromEntries(MAPPED_TYPES.map((t) => [t, z.object(Object.fromEntries(ENTRY_TYPE_FACTS[t].map((f) => [f, z.string().max(80).optional()]))).strict().optional()]))).strict().optional()
+    fields: z
+      .object(
+        Object.fromEntries(
+          MAPPED_TYPES.map((t) => [
+            t,
+            z
+              .object(Object.fromEntries(ENTRY_TYPE_FACTS[t].map((f) => [f, z.string().max(80).optional()])))
+              .strict()
+              .optional()
+          ])
+        )
+      )
+      .strict()
+      .optional()
   })
   .strict()
   .nullable()
@@ -416,7 +647,7 @@ export const COLLECTION_CARD_FIELDS = z
 
 /** How the ready-made index layouts are described to callers (see shared/archive-presets.ts). */
 export const ARCHIVE_PRESET_TEXT =
-  'How its index and term archives lay out entries, in the site\'s styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (first entry large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.';
+  "How its index and term archives lay out entries, in the site's styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (first entry large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.";
 
 /** The ready-made layout of a collection's index, as collection.create and collection.update (and define_collection) take it. */
 export const COLLECTION_ARCHIVE_PRESET = z
@@ -424,7 +655,12 @@ export const COLLECTION_ARCHIVE_PRESET = z
     layout: z.enum(ARCHIVE_LAYOUTS),
     columns: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
     imageShape: z.enum(ARCHIVE_IMAGE_SHAPES).optional(),
-    show: z.object(Object.fromEntries(ARCHIVE_SHOWN.map((part) => [part, z.boolean().optional()])) as Record<ArchiveShown, z.ZodOptional<z.ZodBoolean>>).strict().optional()
+    show: z
+      .object(
+        Object.fromEntries(ARCHIVE_SHOWN.map((part) => [part, z.boolean().optional()])) as Record<ArchiveShown, z.ZodOptional<z.ZodBoolean>>
+      )
+      .strict()
+      .optional()
   })
   .strict()
   .nullable()
@@ -445,31 +681,67 @@ export const COLLECTION_ARCHIVE_SORT = z
 
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
-  kind: z.enum(['editorial', 'structured']).optional().describe('What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'),
-  singularName: z.string().max(80).nullable().optional().describe('What one entry is called ("Team member" of "Team"). "" or null removes it.'),
-  hasBody: z.boolean().optional().describe('Whether entries have text of their own. Default true. Turning it off needs every entry\'s text, and the layout\'s showing it, cleared first.'),
+  kind: z
+    .enum(['editorial', 'structured'])
+    .optional()
+    .describe(
+      'What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'
+    ),
+  singularName: z
+    .string()
+    .max(80)
+    .nullable()
+    .optional()
+    .describe('What one entry is called ("Team member" of "Team"). "" or null removes it.'),
+  hasBody: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether entries have text of their own. Default true. Turning it off needs every entry's text, and the layout's showing it, cleared first."
+    ),
   pages: z
     .object({ detail: z.boolean(), archive: z.boolean() })
     .strict()
     .optional()
-    .describe('The pages the website has for it: one per entry (detail) and an index with category archives at its address (archive, which needs detail). Default both. Neither makes it data only: records other pages show, with no address of their own.'),
-  route: z.string().max(1100).optional().describe('Address prefix every entry\'s address starts with, such as "/blog/" or "/お知らせ/". At most three levels deep. With an archive, the collection owns this address too. A data-only collection needs none.'),
+    .describe(
+      'The pages the website has for it: one per entry (detail) and an index with category archives at its address (archive, which needs detail). Default both. Neither makes it data only: records other pages show, with no address of their own.'
+    ),
+  route: z
+    .string()
+    .max(1100)
+    .optional()
+    .describe(
+      'Address prefix every entry\'s address starts with, such as "/blog/" or "/お知らせ/". At most three levels deep. With an archive, the collection owns this address too. A data-only collection needs none.'
+    ),
   language: z
     .string()
     .max(20)
     .optional()
-    .describe('Language code such as "ar" its index, archives and entries are written in. "" (the default) uses the language of the translated Home its address is under (a collection at /ar/news/ under an Arabic Home at /ar/), else the site language.'),
+    .describe(
+      'Language code such as "ar" its index, archives and entries are written in. "" (the default) uses the language of the translated Home its address is under (a collection at /ar/news/ under an Arabic Home at /ar/), else the site language.'
+    ),
   linkTranslationTo: z
     .string()
     .nullable()
     .optional()
-    .describe('ID of this collection in another language: links them, joining any versions the other has, so each index names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.'),
+    .describe(
+      'ID of this collection in another language: links them, joining any versions the other has, so each index names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.'
+    ),
   taxonomies: z
     .record(
       z.string(),
       z.object({
         label: z.string().min(1).max(60),
-        terms: z.record(z.string(), z.object({ label: z.string().min(1).max(80), description: limited(TEXT_LIMITS.pageDescription).optional(), noindex: z.boolean().optional() })).optional()
+        terms: z
+          .record(
+            z.string(),
+            z.object({
+              label: z.string().min(1).max(80),
+              description: limited(TEXT_LIMITS.pageDescription).optional(),
+              noindex: z.boolean().optional()
+            })
+          )
+          .optional()
       })
     )
     .optional()
@@ -479,27 +751,50 @@ const COLLECTION_SETTINGS = {
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
     .optional()
-    .describe('Every custom field, by camelCase name: { type, label, default?, ... } with type string, number, boolean, enum (options), image, link, richtext, date (YYYY-MM-DD), reference (collection: the ID of the collection whose entries it names; multiple: true for a list of them), gallery (an ordered list of library photos, default []) or audio (an entry\'s recording, which the RSS feed carries as its enclosure; default { url: "" }). Replaces the whole set: a field left out is removed from every entry.'),
-  pageSize: z.number().int().min(1).max(100).optional().describe('How many entries each page of the collection\'s index and category archives lists, in the collection\'s order (later pages at page/2/, page/3/...). Default 10.'),
+    .describe(
+      'Every custom field, by camelCase name: { type, label, default?, ... } with type string, number, boolean, enum (options), image, link, richtext, date (YYYY-MM-DD), reference (collection: the ID of the collection whose entries it names; multiple: true for a list of them), gallery (an ordered list of library photos, default []) or audio (an entry\'s recording, which the RSS feed carries as its enclosure; default { url: "" }). Replaces the whole set: a field left out is removed from every entry.'
+    ),
+  pageSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      "How many entries each page of the collection's index and category archives lists, in the collection's order (later pages at page/2/, page/3/...). Default 10."
+    ),
   rss: z
     .boolean()
     .nullable()
     .optional()
-    .describe('Whether its published entries are listed in the website\'s RSS feed (rss.xml). Default: as its kind says, editorial yes and structured no. null goes back to that default.'),
+    .describe(
+      "Whether its published entries are listed in the website's RSS feed (rss.xml). Default: as its kind says, editorial yes and structured no. null goes back to that default."
+    ),
   rssContent: z
     .enum(['summary', 'full'])
     .nullable()
     .optional()
-    .describe('What each entry\'s item in the RSS feeds carries: "summary" (its one-line summary, the default) or "full" (the whole article as HTML in <content:encoded>, with full addresses for its links and pictures, besides the summary). null goes back to the default.'),
-  termArchives: z.boolean().optional().describe('Whether each category and tag with a published entry gets an archive page under the collection\'s address, at category/<term ID>/ or tag/<term ID>/. Default true.'),
+    .describe(
+      'What each entry\'s item in the RSS feeds carries: "summary" (its one-line summary, the default) or "full" (the whole article as HTML in <content:encoded>, with full addresses for its links and pictures, besides the summary). null goes back to the default.'
+    ),
+  termArchives: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether each category and tag with a published entry gets an archive page under the collection's address, at category/<term ID>/ or tag/<term ID>/. Default true."
+    ),
   archiveTemplate: z
     .union([z.object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.unknown()) }), z.literal('start'), z.null()])
     .optional()
-    .describe('The layout of its archive pages, in place of the ready-made cards: a tree of sections and elements whose collection loop over { "$archive": true } shows the page\'s entries. "start" begins one (a list of linked titles and excerpts); null goes back to the ready-made cards.'),
+    .describe(
+      'The layout of its archive pages, in place of the ready-made cards: a tree of sections and elements whose collection loop over { "$archive": true } shows the page\'s entries. "start" begins one (a list of linked titles and excerpts); null goes back to the ready-made cards.'
+    ),
   archivePreset: COLLECTION_ARCHIVE_PRESET,
   description: limited(TEXT_LIMITS.pageDescription)
     .optional()
-    .describe('What the collection\'s index tells search engines and link previews. "" removes it: the index then uses the site\'s description, else a sentence naming the collection.'),
+    .describe(
+      'What the collection\'s index tells search engines and link previews. "" removes it: the index then uses the site\'s description, else a sentence naming the collection.'
+    ),
   browse: z
     .object({
       search: z.boolean().optional(),
@@ -510,7 +805,7 @@ const COLLECTION_SETTINGS = {
     .nullable()
     .optional()
     .describe(
-      'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts, the facts a record\'s ready-made card shows, and the options of its choice filters), filters (terms.<grouping> or field.<name> of an enum, reference, boolean or number field: pick terms, options or the entries named, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
+      "Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design's loops over the page's entries): search (its titles and excerpts, the facts a record's ready-made card shows, and the options of its choice filters), filters (terms.<grouping> or field.<name> of an enum, reference, boolean or number field: pick terms, options or the entries named, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it."
     ),
   archiveSort: COLLECTION_ARCHIVE_SORT,
   structuredData: COLLECTION_STRUCTURED_DATA,
@@ -527,51 +822,104 @@ const structuredDataPatch = (described: boolean) => {
   /** The fact's own words are left out where the tool's description already lists the facts. */
   const note = <T extends z.ZodType>(schema: T, text: string): T => (described ? schema.describe(text) : schema);
   return z
-  .object({
-    type: note(z.enum(PAGE_STRUCTURED_TYPES), 'What the page is. "WebPage" removes the type and its facts; another type drops the facts of the one before.').optional(),
-    serviceType: note(loose(STRUCTURED_LIMITS.text), 'Service: what kind of service, e.g. "Pottery classes".').optional(),
-    areaServed: note(loose(STRUCTURED_LIMITS.text), 'Service: where it is offered, e.g. "Cape Town".').optional(),
-    price: note(loose(STRUCTURED_LIMITS.price), 'Product or Event tickets: a number, e.g. "129.50" ("0" is free).').optional(),
-    currency: note(loose(3), 'Product or Event tickets: ISO 4217 code, e.g. "ZAR".').optional(),
-    availability: note(z.enum(['', ...PRODUCT_AVAILABILITY] as const), 'Product or Event tickets.').optional(),
-    offerUrl: note(loose(STRUCTURED_LIMITS.url), 'Product or Event tickets: where to buy it (https://…).').optional(),
-    startDate: note(loose(25), 'Event: YYYY-MM-DD, or YYYY-MM-DDThh:mm with an optional +hh:mm offset.').optional(),
-    endDate: note(loose(25), 'Event: as startDate.').optional(),
-    venue: note(loose(STRUCTURED_LIMITS.text), 'Event: the venue\'s name.').optional(),
-    address: note(loose(STRUCTURED_LIMITS.address), 'Event: the venue\'s address on one line.').optional()
-  })
-  .strict();
+    .object({
+      type: note(
+        z.enum(PAGE_STRUCTURED_TYPES),
+        'What the page is. "WebPage" removes the type and its facts; another type drops the facts of the one before.'
+      ).optional(),
+      serviceType: note(loose(STRUCTURED_LIMITS.text), 'Service: what kind of service, e.g. "Pottery classes".').optional(),
+      areaServed: note(loose(STRUCTURED_LIMITS.text), 'Service: where it is offered, e.g. "Cape Town".').optional(),
+      price: note(loose(STRUCTURED_LIMITS.price), 'Product or Event tickets: a number, e.g. "129.50" ("0" is free).').optional(),
+      currency: note(loose(3), 'Product or Event tickets: ISO 4217 code, e.g. "ZAR".').optional(),
+      availability: note(z.enum(['', ...PRODUCT_AVAILABILITY] as const), 'Product or Event tickets.').optional(),
+      offerUrl: note(loose(STRUCTURED_LIMITS.url), 'Product or Event tickets: where to buy it (https://…).').optional(),
+      startDate: note(loose(25), 'Event: YYYY-MM-DD, or YYYY-MM-DDThh:mm with an optional +hh:mm offset.').optional(),
+      endDate: note(loose(25), 'Event: as startDate.').optional(),
+      venue: note(loose(STRUCTURED_LIMITS.text), "Event: the venue's name.").optional(),
+      address: note(loose(STRUCTURED_LIMITS.address), "Event: the venue's address on one line.").optional()
+    })
+    .strict();
 };
 export const STRUCTURED_DATA_PATCH = structuredDataPatch(true);
 /** The same patch without a description for each fact, for tools whose description lists them. */
 export const STRUCTURED_DATA_PATCH_BRIEF = structuredDataPatch(false);
 
-const CANONICAL_DESCRIPTION = 'The full address (https://…) search engines are told is the original, when it is published elsewhere first. "" uses its own public URL.';
+const CANONICAL_DESCRIPTION =
+  'The full address (https://…) search engines are told is the original, when it is published elsewhere first. "" uses its own public URL.';
 
 /** One entry's own type for search engines, as entry.create and entry.update (and upsert_collection_entry) take it. */
 export const ENTRY_STRUCTURED_TYPE = z
   .enum(ENTRY_STRUCTURED_TYPES)
   .nullable()
   .optional()
-  .describe("What this entry's page is about for search engines, where it differs from its collection's type (one service among products); a type's facts, where it has any, are read from that type's fields in the collection's structuredData. null goes back to the collection's type.");
+  .describe(
+    "What this entry's page is about for search engines, where it differs from its collection's type (one service among products); a type's facts, where it has any, are read from that type's fields in the collection's structuredData. null goes back to the collection's type."
+  );
 
 /** An entry's details, as entry.create and entry.update take them. */
 const ENTRY_FIELDS = {
-  slug: z.string().max(400).optional().describe('The last part of its address: lowercase letters, numbers and hyphens, in any script ("spring-sale", "春のセール"). Defaults to a slug of the title, numbered when taken.'),
-  publishedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Publication date, YYYY-MM-DD; a past date backdates it. Defaults to today.'),
-  updatedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('When it was last revised, YYYY-MM-DD. null removes it.'),
-  draft: z.boolean().optional().describe('true keeps it out of the website while it stays in the project; false publishes it. New entries are drafts.'),
+  slug: z
+    .string()
+    .max(400)
+    .optional()
+    .describe(
+      'The last part of its address: lowercase letters, numbers and hyphens, in any script ("spring-sale", "春のセール"). Defaults to a slug of the title, numbered when taken.'
+    ),
+  publishedAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .describe('Publication date, YYYY-MM-DD; a past date backdates it. Defaults to today.'),
+  updatedAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional()
+    .describe('When it was last revised, YYYY-MM-DD. null removes it.'),
+  draft: z
+    .boolean()
+    .optional()
+    .describe('true keeps it out of the website while it stays in the project; false publishes it. New entries are drafts.'),
   author: z.string().max(80).nullable().optional(),
   excerpt: z.string().max(320).nullable().optional(),
-  featuredImage: z.string().nullable().optional().describe('A library image\'s asset ID; null removes it.'),
-  featuredImageAlt: limited(TEXT_LIMITS.imageAlt).nullable().optional().describe('What the featured image shows, for people who cannot see it, on one line. null or "" goes back to the library\'s suggested alt text for the picture. A different featured image given without it starts with none.'),
-  featuredImageDecorative: z.boolean().optional().describe('true: the featured image says nothing a visitor needs, so it is published with an empty description (alt="") rather than the library\'s; its own description is kept for when it is turned off. false turns it off. A different featured image starts without it.'),
-  terms: z.record(z.string(), z.array(z.string()).max(50)).optional().describe('Term IDs by taxonomy ID. Each taxonomy given replaces that taxonomy\'s terms; others stay.'),
-  values: z.record(z.string(), z.unknown()).optional().describe('Custom field values by field name. Each field given is set; null goes back to the field\'s default; others stay. A date is "YYYY-MM-DD" or ""; a reference is an entry ID ("" for none), or a list of them; a gallery is every photo in order, each { id?, image: assetId or { assetId, alt }, caption? } (a photo sent with its id keeps it; [] for none); a recording is { assetId } of a library recording or { url } of an https:// one ({ url: "" } for none).'),
-  body: z.unknown().optional().describe(`The entry's text. ${RICH_TEXT_VALUE} Links may also go to another entry: [label](entry:en_…) or its address.`),
-  seoTitle: limited(TEXT_LIMITS.seoTitle).optional().describe('The browser title and link-preview title, used as written. "" goes back to the entry\'s title and the site name.'),
-  description: limited(TEXT_LIMITS.pageDescription).optional().describe('What search engines and link previews show. "" goes back to the excerpt, else the site description.'),
-  socialImage: z.string().nullable().optional().describe('A library image\'s asset ID to share it with; null goes back to the featured image, else the site\'s sharing image.'),
+  featuredImage: z.string().nullable().optional().describe("A library image's asset ID; null removes it."),
+  featuredImageAlt: limited(TEXT_LIMITS.imageAlt)
+    .nullable()
+    .optional()
+    .describe(
+      'What the featured image shows, for people who cannot see it, on one line. null or "" goes back to the library\'s suggested alt text for the picture. A different featured image given without it starts with none.'
+    ),
+  featuredImageDecorative: z
+    .boolean()
+    .optional()
+    .describe(
+      'true: the featured image says nothing a visitor needs, so it is published with an empty description (alt="") rather than the library\'s; its own description is kept for when it is turned off. false turns it off. A different featured image starts without it.'
+    ),
+  terms: z
+    .record(z.string(), z.array(z.string()).max(50))
+    .optional()
+    .describe("Term IDs by taxonomy ID. Each taxonomy given replaces that taxonomy's terms; others stay."),
+  values: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe(
+      'Custom field values by field name. Each field given is set; null goes back to the field\'s default; others stay. A date is "YYYY-MM-DD" or ""; a reference is an entry ID ("" for none), or a list of them; a gallery is every photo in order, each { id?, image: assetId or { assetId, alt }, caption? } (a photo sent with its id keeps it; [] for none); a recording is { assetId } of a library recording or { url } of an https:// one ({ url: "" } for none).'
+    ),
+  body: z
+    .unknown()
+    .optional()
+    .describe(`The entry's text. ${RICH_TEXT_VALUE} Links may also go to another entry: [label](entry:en_…) or its address.`),
+  seoTitle: limited(TEXT_LIMITS.seoTitle)
+    .optional()
+    .describe('The browser title and link-preview title, used as written. "" goes back to the entry\'s title and the site name.'),
+  description: limited(TEXT_LIMITS.pageDescription)
+    .optional()
+    .describe('What search engines and link previews show. "" goes back to the excerpt, else the site description.'),
+  socialImage: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("A library image's asset ID to share it with; null goes back to the featured image, else the site's sharing image."),
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
   searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex."),
@@ -580,17 +928,34 @@ const ENTRY_FIELDS = {
     .string()
     .nullable()
     .optional()
-    .describe("ID of this entry in another language (an entry of a collection in that language): links them, joining any versions the other has, so each page names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.")
+    .describe(
+      'ID of this entry in another language (an entry of a collection in that language): links them, joining any versions the other has, so each page names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.'
+    )
 };
 
 /** The address the source had a post at on the website, its own there or one kept working for it (EntryImport.address). */
-const ENTRY_IMPORTED_ADDRESS = z.string().min(2).max(2000).regex(/^\/[^A-Z]*\/$/, 'a lowercased address').optional();
+const ENTRY_IMPORTED_ADDRESS = z
+  .string()
+  .min(2)
+  .max(2000)
+  .regex(/^\/[^A-Z]*\/$/, 'a lowercased address')
+  .optional();
 
 /** Where a posts import made an entry from (see EntryImport). */
 const ENTRY_IMPORTED = z
   .discriminatedUnion('kind', [
-    z.object({ kind: z.literal('wordpress'), site: z.string().min(1).max(400), postId: z.string().regex(/^\d{1,20}$/), address: ENTRY_IMPORTED_ADDRESS }),
-    z.object({ kind: z.literal('markdown'), folder: z.string().regex(/^[0-9a-f]{24}$/), file: z.string().min(1).max(1000).refine(isImportedFile, 'a relative path in the folder'), address: ENTRY_IMPORTED_ADDRESS })
+    z.object({
+      kind: z.literal('wordpress'),
+      site: z.string().min(1).max(400),
+      postId: z.string().regex(/^\d{1,20}$/),
+      address: ENTRY_IMPORTED_ADDRESS
+    }),
+    z.object({
+      kind: z.literal('markdown'),
+      folder: z.string().regex(/^[0-9a-f]{24}$/),
+      file: z.string().min(1).max(1000).refine(isImportedFile, 'a relative path in the folder'),
+      address: ENTRY_IMPORTED_ADDRESS
+    })
   ])
   .optional()
   .describe('Internal: the WordPress post or Markdown file a posts import made it from.');
@@ -602,7 +967,13 @@ const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
-  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or "/rss.xml", the site\u2019s RSS feed, while the site has it (a public URL and a published post in its feed). It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
+  to: z
+    .string()
+    .max(REDIRECT_PATH_MAX)
+    .optional()
+    .describe(
+      'Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or "/rss.xml", the site\u2019s RSS feed, while the site has it (a public URL and a published post in its feed). It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.'
+    )
 };
 
 /**
@@ -611,9 +982,10 @@ const REDIRECT_TARGET = {
  */
 const SITE_VERIFICATION_PATCH = z
   .object(
-    Object.fromEntries(
-      VERIFICATION_SERVICES.map((s) => [s.id, z.string().max(VERIFICATION_INPUT_MAX).optional()])
-    ) as Record<(typeof VERIFICATION_SERVICES)[number]['id'], z.ZodOptional<z.ZodString>>
+    Object.fromEntries(VERIFICATION_SERVICES.map((s) => [s.id, z.string().max(VERIFICATION_INPUT_MAX).optional()])) as Record<
+      (typeof VERIFICATION_SERVICES)[number]['id'],
+      z.ZodOptional<z.ZodString>
+    >
   )
   .strict()
   .describe('Google and Bing verification: the code or its <meta> tag. No Developer mode; "" removes one.');
@@ -625,113 +997,269 @@ export const CODE_PROPERTIES_HELP =
 export const CODE_TABLE_HELP = ` ${TABLE_CODE_CONTRACT}`;
 
 export const OPERATION_SCHEMAS = {
-  'page.create': z.object({
-    type: z.literal('page.create'),
-    pageId: z.string().regex(/^pg_[a-z0-9]{4,32}$/).optional().describe('Internal: lets one batch create a page and fill it. Not offered to the model.'),
-    title: z.string().min(1).max(80),
-    route: z.string().optional().describe('Static route such as "/services/" or "/お問い合わせ/": lowercase letters, numbers and hyphens, in any script. Defaults to a slug of the title. "/services/design/" is a child page of "/services/".'),
-    afterPageId: z.string().optional(),
-    layoutId: z
-      .string()
-      .max(80)
-      .optional()
-      .describe('One of the theme\'s page layouts (theme.pageLayouts, listed by inspect_site / list_page_layouts), placed on the new page: its sections with the theme\'s sample text to replace. Omitted: an empty page.'),
-    layoutTheme: z.string().max(40).optional().describe('The installed theme the layout comes from, when not the site\'s own.'),
-    addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
-    draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
-    language: z.string().max(20).optional().describe('The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.'),
-    liveAddress: z.literal(true).optional().describe('Internal: a posts import brought the page from a website where its route was already live, so the route keeps working once the page moves. Not offered to the model.')
-  }).strict(),
-  'page.update': z.object({
-    type: z.literal('page.update'),
+  'page.create': z
+    .object({
+      type: z.literal('page.create'),
+      pageId: z
+        .string()
+        .regex(/^pg_[a-z0-9]{4,32}$/)
+        .optional()
+        .describe('Internal: lets one batch create a page and fill it. Not offered to the model.'),
+      title: z.string().min(1).max(80),
+      route: z
+        .string()
+        .optional()
+        .describe(
+          'Static route such as "/services/" or "/お問い合わせ/": lowercase letters, numbers and hyphens, in any script. Defaults to a slug of the title. "/services/design/" is a child page of "/services/".'
+        ),
+      afterPageId: z.string().optional(),
+      layoutId: z
+        .string()
+        .max(80)
+        .optional()
+        .describe(
+          "One of the theme's page layouts (theme.pageLayouts, listed by inspect_site / list_page_layouts), placed on the new page: its sections with the theme's sample text to replace. Omitted: an empty page."
+        ),
+      layoutTheme: z.string().max(40).optional().describe("The installed theme the layout comes from, when not the site's own."),
+      addToNavigation: z
+        .boolean()
+        .optional()
+        .describe(
+          "Also add a link to the new page to the shared header navigation (a child page's link goes under its parent's) and, for a page at the top level, to the end of the shared footer's links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter)."
+        ),
+      draft: z
+        .boolean()
+        .optional()
+        .describe(
+          'true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'
+        ),
+      language: z
+        .string()
+        .max(20)
+        .optional()
+        .describe(
+          'The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.'
+        ),
+      liveAddress: z
+        .literal(true)
+        .optional()
+        .describe(
+          'Internal: a posts import brought the page from a website where its route was already live, so the route keeps working once the page moves. Not offered to the model.'
+        )
+    })
+    .strict(),
+  'page.update': z
+    .object({
+      type: z.literal('page.update'),
+      pageId: z.string(),
+      title: limited(TEXT_LIMITS.pageTitle).min(1).optional(),
+      route: z
+        .string()
+        .optional()
+        .describe('Child pages move with it. Old addresses the website was exported with keep working; others are not kept.'),
+      navLabel: limited(TEXT_LIMITS.navLabel).optional(),
+      seoTitle: limited(TEXT_LIMITS.seoTitle).optional(),
+      description: limited(TEXT_LIMITS.pageDescription).optional(),
+      noindex: z.boolean().optional(),
+      searchHidden: z.boolean().optional().describe("Leave the page out of the site's own Site search results. Independent of noindex."),
+      draft: z
+        .boolean()
+        .optional()
+        .describe(
+          'true keeps the page as a draft: still editable and previewed, but left out of the exported website. false publishes it. The Home page cannot be a draft.'
+        ),
+      showHeader: z
+        .boolean()
+        .optional()
+        .describe("Whether this page shows the site's shared header. Only this page changes; the footer setting is separate."),
+      showFooter: z
+        .boolean()
+        .optional()
+        .describe("Whether this page shows the site's shared footer. Only this page changes; the header setting is separate."),
+      preferStaticHtml: z
+        .boolean()
+        .optional()
+        .describe(
+          "true prefers this page as plain HTML on the website, without SvelteKit's scripts, while nothing it shows needs them (forms, search, tabs, carousels, entrances, the shared header's submenus). While something does, the page keeps the preference and loads its scripts. false loads them always, the default. The site's own head code loads either way."
+        ),
+      socialImage: z.string().nullable().optional().describe('Asset ID of the social sharing image; null uses the site image.'),
+      canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
+      updatedAt: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .optional()
+        .describe('When its content was last revised, YYYY-MM-DD, for the sitemap. null removes it.'),
+      language: z
+        .string()
+        .max(20)
+        .optional()
+        .describe('Language code such as "fr", when not the site language. "" uses the site language.'),
+      linkTranslationTo: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(
+          'Page ID of this page in another language: links them, joining any versions the other has. Each version needs its own language. null unlinks.'
+        ),
+      translationUpToDate: z
+        .literal(true)
+        .optional()
+        .describe(
+          'Only once the author has checked this page against the newer changes of its versions in other languages: marks it up to date, clearing its translation review.'
+        ),
+      structuredData: STRUCTURED_DATA_PATCH.optional().describe(
+        'What the page is for search engines: one of the publisher\'s own services, products or events, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" clears one.'
+      ),
+      importedFrom: z
+        .string()
+        .regex(/^pg_wp[0-9a-f]{24}$/)
+        .optional()
+        .describe('Internal: the WordPress page a posts import filled this page with.'),
+      liveAddress: z
+        .literal(true)
+        .optional()
+        .describe(
+          'Internal: a posts import filled the page from a website where its route was already live, so the route keeps working once the page moves. Not offered to the model.'
+        )
+    })
+    .strict(),
+  'page.duplicate': z.object({
+    type: z.literal('page.duplicate'),
     pageId: z.string(),
-    title: limited(TEXT_LIMITS.pageTitle).min(1).optional(),
-    route: z.string().optional().describe('Child pages move with it. Old addresses the website was exported with keep working; others are not kept.'),
-    navLabel: limited(TEXT_LIMITS.navLabel).optional(),
-    seoTitle: limited(TEXT_LIMITS.seoTitle).optional(),
-    description: limited(TEXT_LIMITS.pageDescription).optional(),
-    noindex: z.boolean().optional(),
-    searchHidden: z.boolean().optional().describe("Leave the page out of the site's own Site search results. Independent of noindex."),
-    draft: z.boolean().optional().describe('true keeps the page as a draft: still editable and previewed, but left out of the exported website. false publishes it. The Home page cannot be a draft.'),
-    showHeader: z.boolean().optional().describe('Whether this page shows the site\'s shared header. Only this page changes; the footer setting is separate.'),
-    showFooter: z.boolean().optional().describe('Whether this page shows the site\'s shared footer. Only this page changes; the header setting is separate.'),
-    preferStaticHtml: z
-      .boolean()
-      .optional()
-      .describe('true prefers this page as plain HTML on the website, without SvelteKit\'s scripts, while nothing it shows needs them (forms, search, tabs, carousels, entrances, the shared header\'s submenus). While something does, the page keeps the preference and loads its scripts. false loads them always, the default. The site\'s own head code loads either way.'),
-    socialImage: z.string().nullable().optional().describe('Asset ID of the social sharing image; null uses the site image.'),
-    canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
-    updatedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('When its content was last revised, YYYY-MM-DD, for the sitemap. null removes it.'),
-    language: z.string().max(20).optional().describe('Language code such as "fr", when not the site language. "" uses the site language.'),
-    linkTranslationTo: z.string().nullable().optional().describe('Page ID of this page in another language: links them, joining any versions the other has. Each version needs its own language. null unlinks.'),
-    translationUpToDate: z
-      .literal(true)
-      .optional()
-      .describe('Only once the author has checked this page against the newer changes of its versions in other languages: marks it up to date, clearing its translation review.'),
-    structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products or events, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" clears one.'),
-    importedFrom: z.string().regex(/^pg_wp[0-9a-f]{24}$/).optional().describe('Internal: the WordPress page a posts import filled this page with.'),
-    liveAddress: z.literal(true).optional().describe('Internal: a posts import filled the page from a website where its route was already live, so the route keeps working once the page moves. Not offered to the model.')
-  }).strict(),
-  'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional(), draft: z.boolean().optional() }),
+    title: z.string().optional(),
+    draft: z.boolean().optional()
+  }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),
   'page.remove': z.object({
     type: z.literal('page.remove'),
     pageId: z.string(),
-    replacementPageId: z.string().optional().describe('Links to the removed page are pointed here. Required when other content links to it. Cards for the page in page lists are removed with it, not pointed here.'),
-    sectionReplacements: z
-      .array(z.object({ from: z.string().describe('A section ID on the removed page that links jump to.'), to: z.string().describe('The section ID on the replacement page they jump to instead, or "" for the top of the page.') }))
+    replacementPageId: z
+      .string()
       .optional()
-      .describe('Where links to sections of the removed page go when the replacement page has no section with that ID. A section the replacement page also has is always kept; any other goes to the top of the replacement page unless chosen here.'),
+      .describe(
+        'Links to the removed page are pointed here. Required when other content links to it. Cards for the page in page lists are removed with it, not pointed here.'
+      ),
+    sectionReplacements: z
+      .array(
+        z.object({
+          from: z.string().describe('A section ID on the removed page that links jump to.'),
+          to: z.string().describe('The section ID on the replacement page they jump to instead, or "" for the top of the page.')
+        })
+      )
+      .optional()
+      .describe(
+        'Where links to sections of the removed page go when the replacement page has no section with that ID. A section the replacement page also has is always kept; any other goes to the top of the replacement page unless chosen here.'
+      ),
     newHome: z
       .literal(true)
       .optional()
-      .describe('Home page only, instead of replacementPageId: leaves a new, empty, published Home page at "/" in its place. Every link and kept old address of the removed page opens the top of the new Home; no other page moves.')
+      .describe(
+        'Home page only, instead of replacementPageId: leaves a new, empty, published Home page at "/" in its place. Every link and kept old address of the removed page opens the top of the new Home; no other page moves.'
+      )
   }),
-  'page.setHeaderMenu': z.object({
-    type: z.literal('page.setHeaderMenu'),
-    pageId: z.string(),
-    inMenu: z.boolean().describe('true adds a link to the page to the header menu its language shows, where a new page\'s link goes (at the end, under its parent\'s link, or in page order when the menu follows it); false takes the page\'s link out of it. Links under it stay in the menu. The footer and other languages\' menus are not changed.')
-  }).describe('Add a page to the header menu, or take it out. The page is never deleted.'),
+  'page.setHeaderMenu': z
+    .object({
+      type: z.literal('page.setHeaderMenu'),
+      pageId: z.string(),
+      inMenu: z
+        .boolean()
+        .describe(
+          "true adds a link to the page to the header menu its language shows, where a new page's link goes (at the end, under its parent's link, or in page order when the menu follows it); false takes the page's link out of it. Links under it stay in the menu. The footer and other languages' menus are not changed."
+        )
+    })
+    .describe('Add a page to the header menu, or take it out. The page is never deleted.'),
   'page.setHome': z.object({
     type: z.literal('page.setHome'),
     pageId: z.string(),
     keepOldAddress: z
       .boolean()
       .optional()
-      .describe("The page moves to \"/\". Unless false, its old address keeps working (once the website was exported with it) and sends visitors there, so old links and bookmarks still reach it. The previous Home page moves to a new address of its own.")
+      .describe(
+        'The page moves to "/". Unless false, its old address keeps working (once the website was exported with it) and sends visitors there, so old links and bookmarks still reach it. The previous Home page moves to a new address of its own.'
+      )
   }),
 
   'node.insert': z.object({
     type: z.literal('node.insert'),
-    newNodeId: z.string().regex(/^n_[a-z0-9]{4,32}$/).optional().describe('Internal: lets one batch insert a node and fill it. Not offered to the model.'),
+    newNodeId: z
+      .string()
+      .regex(/^n_[a-z0-9]{4,32}$/)
+      .optional()
+      .describe('Internal: lets one batch insert a node and fill it. Not offered to the model.'),
     samplePrices: SAMPLE_PRICES_ARG,
     owner,
-    parentId: z.string().nullable().optional().describe('Parent element or instance node. Omit or null to insert a top-level section on a page; a component definition has one top-level element, so insert inside it.'),
+    parentId: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'Parent element or instance node. Omit or null to insert a top-level section on a page; a component definition has one top-level element, so insert inside it.'
+      ),
     slot: z.string().optional().describe('Slot name when inserting into a component instance slot (e.g. "content").'),
     index: z.number().int().min(0).optional().describe('Position among siblings. Defaults to the end.'),
-    componentId: z.string().optional().describe('Catalog component ID such as "features.grid": the site theme\'s, unless packId names another installed theme.'),
+    componentId: z
+      .string()
+      .optional()
+      .describe('Catalog component ID such as "features.grid": the site theme\'s, unless packId names another installed theme.'),
     packId: z
       .string()
       .min(1)
       .max(40)
       .optional()
-      .describe('With componentId only: the installed theme whose component to place, when not the site\'s own. Installed into the project on first use and reused after; it renders with the site\'s tokens and fonts.'),
+      .describe(
+        "With componentId only: the installed theme whose component to place, when not the site's own. Installed into the project on first use and reused after; it renders with the site's tokens and fonts."
+      ),
     definitionId: z.string().optional().describe('An installed project component definition ID.'),
     primitive: z
-      .enum(['container', 'stack', 'row', 'grid', 'heading', 'paragraph', 'richtext', 'image', 'button', 'icon', 'divider', 'badge', 'figure', 'slot', 'repeat'])
+      .enum([
+        'container',
+        'stack',
+        'row',
+        'grid',
+        'heading',
+        'paragraph',
+        'richtext',
+        'image',
+        'button',
+        'icon',
+        'divider',
+        'badge',
+        'figure',
+        'slot',
+        'repeat'
+      ])
       .optional()
-      .describe('"badge" is a compact pill label (an eyebrow) with an optional leading icon; "figure" is an image with a caption beneath it.'),
-    bind: z.string().optional().describe('Component definitions only: the list property a "repeat" repeats, or the declared slot a "slot" renders.'),
-    query: z.record(z.string(), z.unknown()).optional().describe(`A "repeat" anywhere: the collection loop's query, which it repeats once for each entry it finds. ${COLLECTION_QUERY_TEXT}`),
-    archive: z.literal(true).optional().describe("A \"repeat\" in a collection's archive layout: repeat once for each entry the archive page shown lists."),
+      .describe(
+        '"badge" is a compact pill label (an eyebrow) with an optional leading icon; "figure" is an image with a caption beneath it.'
+      ),
+    bind: z
+      .string()
+      .optional()
+      .describe('Component definitions only: the list property a "repeat" repeats, or the declared slot a "slot" renders.'),
+    query: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe(
+        `A "repeat" anywhere: the collection loop's query, which it repeats once for each entry it finds. ${COLLECTION_QUERY_TEXT}`
+      ),
+    archive: z
+      .literal(true)
+      .optional()
+      .describe('A "repeat" in a collection\'s archive layout: repeat once for each entry the archive page shown lists.'),
     entryList: z
       .string()
       .optional()
-      .describe('A "repeat" in a collection\'s layout: the list field of the entry shown ("field.<name>") whose rows it repeats; its elements show each row\'s fields with { "$item": field }.'),
+      .describe(
+        'A "repeat" in a collection\'s layout: the list field of the entry shown ("field.<name>") whose rows it repeats; its elements show each row\'s fields with { "$item": field }.'
+      ),
     props: z.record(z.string(), z.unknown()).optional().describe('Initial property values for a component.'),
     variant: z.string().optional().describe('One variant option, found on whichever axis has it.'),
     variants: z.record(z.string(), z.string()).optional().describe('Options by axis, e.g. { "tone": "inverse", "layout": "two-columns" }.'),
-    text: z.string().optional().describe('Initial text for heading, paragraph, button or badge primitives, or a figure\'s caption ("" leaves the caption out).'),
+    text: z
+      .string()
+      .optional()
+      .describe('Initial text for heading, paragraph, button or badge primitives, or a figure\'s caption ("" leaves the caption out).'),
     shape: z.enum(DIVIDER_SHAPES).optional().describe(`Divider only. ${DIVIDER_SHAPE_TEXT}`),
     icon: z.string().optional().describe('A badge\'s leading icon, or the icon of a divider of shape "icon", by name.')
   }),
@@ -739,16 +1267,28 @@ export const OPERATION_SCHEMAS = {
     .object({
       type: z.literal('pattern.insert'),
       owner,
-      parentId: z.string().nullable().optional().describe('Parent element or instance node. Omit or null for top-level sections of a page.'),
+      parentId: z
+        .string()
+        .nullable()
+        .optional()
+        .describe('Parent element or instance node. Omit or null for top-level sections of a page.'),
       slot: z.string().optional(),
       index: z.number().int().min(0).optional().describe('Position among siblings. Defaults to the end.'),
-      patternId: z.string().max(80).describe('One of the theme\'s patterns: ready-arranged, filled sections (list_patterns).'),
-      packId: z.string().max(40).optional().describe('The installed theme the pattern comes from, when not the site\'s own.')
+      patternId: z.string().max(80).describe("One of the theme's patterns: ready-arranged, filled sections (list_patterns)."),
+      packId: z.string().max(40).optional().describe("The installed theme the pattern comes from, when not the site's own.")
     })
-    .describe('Insert one of a theme\'s patterns: one or more sections arranged and filled for a purpose, as ordinary editable content.'),
+    .describe("Insert one of a theme's patterns: one or more sections arranged and filled for a purpose, as ordinary editable content."),
   'theme.applyVariation': z
-    .object({ type: z.literal('theme.applyVariation'), variationId: z.string().max(80).describe("One of the theme's style variations: a ready-made set of colors, fonts and spacing for the same design.") })
-    .describe("Apply one of the theme's style variations to the site's styles. The site's own overrides of the tokens it sets are replaced."),
+    .object({
+      type: z.literal('theme.applyVariation'),
+      variationId: z
+        .string()
+        .max(80)
+        .describe("One of the theme's style variations: a ready-made set of colors, fonts and spacing for the same design.")
+    })
+    .describe(
+      "Apply one of the theme's style variations to the site's styles. The site's own overrides of the tokens it sets are replaced."
+    ),
   'node.remove': z.object({ type: z.literal('node.remove'), owner, nodeId: z.string() }),
   'node.removeKeepContent': z
     .object({
@@ -757,7 +1297,7 @@ export const OPERATION_SCHEMAS = {
       nodeId: z.string().describe('A container, or a placed component with slots, that holds content.')
     })
     .describe(
-      'Delete a container or a placed component (a two-column layout, say) but keep what it holds: its children, or the content of its slots in the order its component declares them, take its place with their IDs, styles and anchors. The node goes with its own styles, properties, anchor and link. A slot that held it must take that content. On a page\'s top level, sections stay sections and each run of other content goes into a new Section. Not for a component\'s own root, a list repeat, or the shared header or footer.'
+      "Delete a container or a placed component (a two-column layout, say) but keep what it holds: its children, or the content of its slots in the order its component declares them, take its place with their IDs, styles and anchors. The node goes with its own styles, properties, anchor and link. A slot that held it must take that content. On a page's top level, sections stay sections and each run of other content goes into a new Section. Not for a component's own root, a list repeat, or the shared header or footer."
     ),
   'node.move': z.object({
     type: z.literal('node.move'),
@@ -771,22 +1311,41 @@ export const OPERATION_SCHEMAS = {
     .object({
       type: z.literal('node.wrap'),
       owner,
-      nodeIds: z.array(z.string()).min(1).max(200).describe('The elements to wrap: side by side in one list (the same parent, or the same slot of a component), with nothing between them.'),
-      primitive: z.enum(['stack', 'row', 'grid']).describe('The new container: "stack" (one above another), "row" (side by side) or "grid".')
+      nodeIds: z
+        .array(z.string())
+        .min(1)
+        .max(200)
+        .describe(
+          'The elements to wrap: side by side in one list (the same parent, or the same slot of a component), with nothing between them.'
+        ),
+      primitive: z
+        .enum(['stack', 'row', 'grid'])
+        .describe('The new container: "stack" (one above another), "row" (side by side) or "grid".')
     })
-    .describe('Wrap elements where they are in a new Stack, Row or Grid: it takes their place and holds them, in their order. Not for sections at the top of a page, or a component\'s own root.'),
+    .describe(
+      "Wrap elements where they are in a new Stack, Row or Grid: it takes their place and holds them, in their order. Not for sections at the top of a page, or a component's own root."
+    ),
   'node.unwrap': z
     .object({
       type: z.literal('node.unwrap'),
       owner,
       nodeIds: z.array(z.string()).min(1).max(200).describe('Plain containers (a Stack, Row, Grid or Container) side by side in one list.')
     })
-    .describe('Ungroup containers: what each one holds takes its place, in order, and the container goes with its own layout and styles. Not for a container that links, shows under a condition, carries an anchor or accessible name, or has a tag other than div.'),
+    .describe(
+      'Ungroup containers: what each one holds takes its place, in order, and the container goes with its own layout and styles. Not for a container that links, shows under a condition, carries an anchor or accessible name, or has a tag other than div.'
+    ),
   'node.duplicate': z.object({
     type: z.literal('node.duplicate'),
     owner,
     nodeId: z.string(),
-    index: z.number().int().min(0).optional().describe('Internal: where in the same list the copy goes (by default right after the original), so the editor can duplicate several layers as one group. Not offered to the model.')
+    index: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe(
+        'Internal: where in the same list the copy goes (by default right after the original), so the editor can duplicate several layers as one group. Not offered to the model.'
+      )
   }),
   'node.copy': z
     .object({
@@ -794,7 +1353,11 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('The node to copy, in `owner`.'),
       toOwner: owner.describe('Document the copy goes into: another page, or the same one.'),
-      parentId: z.string().nullable().optional().describe('Parent element or instance in `toOwner`. Omit or null for a top-level section of a page.'),
+      parentId: z
+        .string()
+        .nullable()
+        .optional()
+        .describe('Parent element or instance in `toOwner`. Omit or null for a top-level section of a page.'),
       slot: z.string().optional(),
       index: z.number().int().min(0).optional().describe('Position among siblings. Defaults to the end.')
     })
@@ -815,25 +1378,40 @@ export const OPERATION_SCHEMAS = {
   'node.setStyle': z.object({
     type: z.literal('node.setStyle'),
     owner,
-    nodeId: z.string().describe('The node to style. A list (repeat) or a slot renders no element of its own and takes no styles: style the container around it, or an element inside it.'),
+    nodeId: z
+      .string()
+      .describe(
+        'The node to style. A list (repeat) or a slot renders no element of its own and takes no styles: style the container around it, or an element inside it.'
+      ),
     partId: z.string().optional().describe('For component instances: the public part to style. Defaults to "root".'),
     itemId: z
       .string()
       .optional()
-      .describe('For a repeated part (one card of a grid, one plan, one testimonial): style only the list item with this stable ID, leaving its siblings on the shared style. Needs partId. Omit to style every item.'),
+      .describe(
+        'For a repeated part (one card of a grid, one plan, one testimonial): style only the list item with this stable ID, leaving its siblings on the shared style. Needs partId. Omit to style every item.'
+      ),
     variant: z.string().optional().describe('Component definitions only: set the rule for this variant option.'),
     axis: z.string().optional().describe('The variant axis, when the option ID is on several.'),
     scope,
     state: styleState.optional(),
     property: z.string().describe('Style property ID, e.g. paddingBlock, background, textStyle, gap, columns.'),
-    value: styleValue.nullable().describe('Literal value or {"token": "space.lg"}. color and background also take a color token at part strength, {"token": "color.surface", "alpha": 0.7} for 70%, for a see-through surface (with backdropBlur, frosted glass); a plain {"token"} sets it back to full strength. objectPosition also takes a focal point "X% Y%" (each 0 to 100). backgroundImage (containers and sections) takes a library image: {"assetId": "...", "size": "cover", "contain" or "tile" (repeat it, for a pattern or grain), "tileSize": 24, "position": "50% 30%", "scrim": "rgba(0, 0, 0, 0.55)" or one linear-gradient(), or "color-mix(in srgb, var(--so-color-background) 75%, transparent)" to follow a site color in both palettes}; size, tileSize (one tile\'s width in whole CSS pixels, only used by "tile"; without it the picture keeps its own size), position and scrim are optional, and a scrim keeps text over the picture readable. gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem" or "repeat(auto-fit, minmax(18rem, 1fr))"; rowSpan 1 to 6. On a grid, gridAutoFlow "dense" fills holes with later items, and gridAutoRows takes one row size such as "minmax(12rem, auto)" or "1fr". In a managed component\'s design (owner kind "component"), an element\'s own or option rule may follow one of the component\'s site style properties (type "token") instead: {"$prop": name}, where the property picks a group the style takes (color for color and background, space for padding, margins and gaps, radius, shadow, border, font), so each placement\'s choice paints it. null removes the override.')
+    value: styleValue
+      .nullable()
+      .describe(
+        'Literal value or {"token": "space.lg"}. color and background also take a color token at part strength, {"token": "color.surface", "alpha": 0.7} for 70%, for a see-through surface (with backdropBlur, frosted glass); a plain {"token"} sets it back to full strength. objectPosition also takes a focal point "X% Y%" (each 0 to 100). backgroundImage (containers and sections) takes a library image: {"assetId": "...", "size": "cover", "contain" or "tile" (repeat it, for a pattern or grain), "tileSize": 24, "position": "50% 30%", "scrim": "rgba(0, 0, 0, 0.55)" or one linear-gradient(), or "color-mix(in srgb, var(--so-color-background) 75%, transparent)" to follow a site color in both palettes}; size, tileSize (one tile\'s width in whole CSS pixels, only used by "tile"; without it the picture keeps its own size), position and scrim are optional, and a scrim keeps text over the picture readable. gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem" or "repeat(auto-fit, minmax(18rem, 1fr))"; rowSpan 1 to 6. On a grid, gridAutoFlow "dense" fills holes with later items, and gridAutoRows takes one row size such as "minmax(12rem, auto)" or "1fr". In a managed component\'s design (owner kind "component"), an element\'s own or option rule may follow one of the component\'s site style properties (type "token") instead: {"$prop": name}, where the property picks a group the style takes (color for color and background, space for padding, margins and gaps, radius, shadow, border, font), so each placement\'s choice paints it. null removes the override.'
+      )
   }),
   'node.resetStyles': z.object({
     type: z.literal('node.resetStyles'),
     owner,
     nodeId: z.string(),
     partId: z.string().optional(),
-    itemId: z.string().optional().describe('Reset only this repeated item\'s own styles for the part, so it shows the shared style again. Needs partId. Without it the shared part styles are reset and item styles stay.'),
+    itemId: z
+      .string()
+      .optional()
+      .describe(
+        "Reset only this repeated item's own styles for the part, so it shows the shared style again. Needs partId. Without it the shared part styles are reset and item styles stay."
+      ),
     variant: z.string().optional(),
     axis: z.string().optional(),
     scope: scope.optional().describe('Reset only this size, its states included.'),
@@ -854,8 +1432,33 @@ export const OPERATION_SCHEMAS = {
     owner,
     nodeId: z.string(),
     field: z
-      .enum(['text', 'image', 'link', 'label', 'appearance', 'icon', 'iconPosition', 'ariaLabel', 'tag', 'action', 'anchor', 'collapseEmpty', 'appear', 'appearFrom', 'appearDelay', 'appearStagger', 'overlay', 'webmcpToolName', 'webmcpToolDescription', 'shape', 'interactionGroup', 'carousel'])
-      .describe('"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'),
+      .enum([
+        'text',
+        'image',
+        'link',
+        'label',
+        'appearance',
+        'icon',
+        'iconPosition',
+        'ariaLabel',
+        'tag',
+        'action',
+        'anchor',
+        'collapseEmpty',
+        'appear',
+        'appearFrom',
+        'appearDelay',
+        'appearStagger',
+        'overlay',
+        'webmcpToolName',
+        'webmcpToolDescription',
+        'shape',
+        'interactionGroup',
+        'carousel'
+      ])
+      .describe(
+        '"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle", and a plain-text heading (h1 to h6) as "words" (its words rise in one after another) or "lines" (its lines rise one after another, each out of its own line); null clears, "none" turns a design\'s off. An image enters as "settle" (fades in, easing to its size in its frame) or "reveal" (uncovers from its bottom edge; "reveal-top", "reveal-left", "reveal-right" from that edge; append "-settle" to any reveal to also ease), or null. "appearFrom" (sections and containers): "below" or "above", which way a lift travels; null follows the design\'s (else below). "appearDelay" (anything with an entrance): 0 to 3 short steps its entrance waits, added to a staggered item\'s own step, so a design brings its parts in one after another; null follows the design\'s (else none). "appearStagger" (repeats): true staggers item entrances.'
+      ),
     value: z.unknown().describe(RICH_TEXT_VALUE)
   }),
   'node.setBinding': z.object({
@@ -863,28 +1466,60 @@ export const OPERATION_SCHEMAS = {
     owner,
     nodeId: z.string(),
     field: z
-      .enum(['text', 'image', 'fallbackAlt', 'link', 'label', 'appearance', 'icon', 'iconPosition', 'ariaLabel', 'datetime', 'tag', 'action', 'when', 'unless', 'list', 'prop', 'variant'])
+      .enum([
+        'text',
+        'image',
+        'fallbackAlt',
+        'link',
+        'label',
+        'appearance',
+        'icon',
+        'iconPosition',
+        'ariaLabel',
+        'datetime',
+        'tag',
+        'action',
+        'when',
+        'unless',
+        'list',
+        'prop',
+        'variant'
+      ])
       .describe('"datetime" (plain text only): a YYYY-MM-DD date text property the text states, rendered as a <time> element.'),
     prop: z.string().optional().describe('For field "prop": the nested instance property to bind.'),
     axis: z.string().optional().describe('For field "variant": the nested instance variant axis to bind to an enum property.'),
     binding: binding
       .nullable()
-      .describe('{"$prop": name}, {"$prop": name, "field": objectField} for one field of an object property, or {"$item": field}; {"$state": name} (when, unless and variant only) reads the component\'s UI state; {"$entry": field} (a collection\'s layout template only) reads the entry it is shown for, with "fields": { itemField: cell } on a list property showing a list field\'s rows. null unbinds, keeping the current default.'),
-    eq: conditionValue.optional().describe('For "when"/"unless": render when the bound value equals this (or, for unless, when it does not).'),
-    ne: conditionValue.optional().describe('For "when"/"unless": render when the bound value differs from this (or, for unless, when it does not).')
+      .describe(
+        '{"$prop": name}, {"$prop": name, "field": objectField} for one field of an object property, or {"$item": field}; {"$state": name} (when, unless and variant only) reads the component\'s UI state; {"$entry": field} (a collection\'s layout template only) reads the entry it is shown for, with "fields": { itemField: cell } on a list property showing a list field\'s rows. null unbinds, keeping the current default.'
+      ),
+    eq: conditionValue
+      .optional()
+      .describe('For "when"/"unless": render when the bound value equals this (or, for unless, when it does not).'),
+    ne: conditionValue
+      .optional()
+      .describe('For "when"/"unless": render when the bound value differs from this (or, for unless, when it does not).')
   }),
   'node.setRepeatSource': z
     .object({
       type: z.literal('node.setRepeatSource'),
       owner,
-      nodeId: z.string().describe("A collection loop (a repeat over a query or over an archive page's entries), or a repeat over a list field of the entry a collection's layout shows."),
+      nodeId: z
+        .string()
+        .describe(
+          "A collection loop (a repeat over a query or over an archive page's entries), or a repeat over a list field of the entry a collection's layout shows."
+        ),
       source: z
         .union([
-          z.object({ $query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT), browse: BROWSE_LIST, empty: EMPTY_LIST }).strict(),
+          z
+            .object({ $query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT), browse: BROWSE_LIST, empty: EMPTY_LIST })
+            .strict(),
           z.object({ $archive: z.literal(true) }).strict(),
           z.object({ $entry: z.string().describe('"field.<name>": a list field of the collection.') }).strict()
         ])
-        .describe("What it repeats: a query's entries, (in a collection's archive layout) the entries of the archive page shown, or (in a collection's layout) the rows of a list field of the entry shown.")
+        .describe(
+          "What it repeats: a query's entries, (in a collection's archive layout) the entries of the archive page shown, or (in a collection's layout) the rows of a list field of the entry shown."
+        )
     })
     .describe('Change what a collection loop or a repeated list field repeats, keeping what each row shows.'),
   'node.setStateAction': z
@@ -894,15 +1529,24 @@ export const OPERATION_SCHEMAS = {
       nodeId: z.string().describe('A button in a component definition.'),
       action: stateAction.nullable().describe('What clicking the button does to the UI state; null removes it. The button keeps its link.')
     })
-    .describe("Make a button in a component's design change the component's UI state: set it, toggle it, or step to the next or previous option."),
+    .describe(
+      "Make a button in a component's design change the component's UI state: set it, toggle it, or step to the next or previous option."
+    ),
   'instance.setProp': z.object({
     type: z.literal('instance.setProp'),
     owner,
     nodeId: z.string().describe('Instance node ID.'),
     prop: z.string(),
     itemId: z.string().optional().describe('For list properties: the stable item ID to edit.'),
-    field: z.string().optional().describe('For list properties: the item field to set. For object properties: the one field to set, keeping the others.'),
-    value: z.unknown().describe(`${RICH_TEXT_VALUE} For choices: the whole set in order, { label } for a new choice and the saved { id, label, value } for one kept or renamed. ${TABLE_VALUE}`),
+    field: z
+      .string()
+      .optional()
+      .describe('For list properties: the item field to set. For object properties: the one field to set, keeping the others.'),
+    value: z
+      .unknown()
+      .describe(
+        `${RICH_TEXT_VALUE} For choices: the whole set in order, { label } for a new choice and the saved { id, label, value } for one kept or renamed. ${TABLE_VALUE}`
+      ),
     samplePrices: SAMPLE_PRICES_ARG
   }),
   'instance.resetProp': z
@@ -912,7 +1556,9 @@ export const OPERATION_SCHEMAS = {
       nodeId: z.string().describe('Instance node ID.'),
       prop: z.string().describe('A property the placement set a value of its own for. Not a list: a placement keeps its own items.')
     })
-    .describe("Drop a placement's own value for one property, so it shows the component's default again and follows that default when it changes."),
+    .describe(
+      "Drop a placement's own value for one property, so it shows the component's default again and follows that default when it changes."
+    ),
   'instance.setListSource': z
     .object({
       type: z.literal('instance.setListSource'),
@@ -922,7 +1568,11 @@ export const OPERATION_SCHEMAS = {
       source: z
         .object({
           query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT),
-          fields: z.record(z.string(), z.string()).describe('Which entry field fills each item field, by item field name: "title", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "field.<name>", "id", "slug" or "entryLink" (a link to the entry\'s page). Every field an item needs must be filled; others left out show their default.'),
+          fields: z
+            .record(z.string(), z.string())
+            .describe(
+              'Which entry field fills each item field, by item field name: "title", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "field.<name>", "id", "slug" or "entryLink" (a link to the entry\'s page). Every field an item needs must be filled; others left out show their default.'
+            ),
           browse: BROWSE_LIST,
           empty: EMPTY_LIST
         })
@@ -930,27 +1580,44 @@ export const OPERATION_SCHEMAS = {
         .nullable()
         .describe('null disconnects it: the placement shows its own items again, as it kept them.')
     })
-    .describe("Show a collection's entries in a placed section's list (a Team grid's people from a Team collection), each entry one item, instead of the items it holds itself."),
+    .describe(
+      "Show a collection's entries in a placed section's list (a Team grid's people from a Team collection), each entry one item, instead of the items it holds itself."
+    ),
   'instance.setChoiceSource': z
     .object({
       type: z.literal('instance.setChoiceSource'),
       owner,
       nodeId: z.string().describe('Contact form instance node ID.'),
-      itemId: z.string().describe('The ID of the question (an item of its "fields" list) whose choices to set: a dropdown ("select") or single choice ("choice").'),
+      itemId: z
+        .string()
+        .describe(
+          'The ID of the question (an item of its "fields" list) whose choices to set: a dropdown ("select") or single choice ("choice").'
+        ),
       source: z
         .object({
-          query: CHOICE_QUERY.optional().describe('Which entries become choices, in the collection\'s order unless it sorts them. Drafts are always left out. Needed to connect a question; left out, a connected one keeps its query.'),
-          labelField: z.string().optional().describe('The entry field each choice shows and is sent as: "title" (the default), "slug" or "field.<name>" of a text, choice, number or date field. Left out, a connected question keeps its own.'),
+          query: CHOICE_QUERY.optional().describe(
+            "Which entries become choices, in the collection's order unless it sorts them. Drafts are always left out. Needed to connect a question; left out, a connected one keeps its query."
+          ),
+          labelField: z
+            .string()
+            .optional()
+            .describe(
+              'The entry field each choice shows and is sent as: "title" (the default), "slug" or "field.<name>" of a text, choice, number or date field. Left out, a connected question keeps its own.'
+            ),
           extras: z
             .array(z.union([z.string(), z.object({ id: z.string().optional(), label: z.string(), value: z.string().optional() }).strict()]))
             .optional()
-            .describe('The question\'s own choices, offered after the entries, such as ["Help me choose"]. Send the saved ones with their ids, so earlier answers keep their values. Left out: the ones it has stay.')
+            .describe(
+              'The question\'s own choices, offered after the entries, such as ["Help me choose"]. Send the saved ones with their ids, so earlier answers keep their values. Left out: the ones it has stay.'
+            )
         })
         .strict()
         .nullable()
-        .describe("null disconnects it: the question offers its own choices again, as it kept them.")
+        .describe('null disconnects it: the question offers its own choices again, as it kept them.')
     })
-    .describe("Make one contact form question offer a collection's entries as its choices (a Workshop dropdown listing the Workshops collection's open entries), worked out each time the site is generated, so adding, renaming or filtering out an entry changes the form with it."),
+    .describe(
+      "Make one contact form question offer a collection's entries as its choices (a Workshop dropdown listing the Workshops collection's open entries), worked out each time the site is generated, so adding, renaming or filtering out an entry changes the form with it."
+    ),
   'instance.listInsert': z.object({
     type: z.literal('instance.listInsert'),
     owner,
@@ -959,8 +1626,21 @@ export const OPERATION_SCHEMAS = {
     index: z.number().int().min(0).optional(),
     item: z.record(z.string(), z.unknown()).optional()
   }),
-  'instance.listRemove': z.object({ type: z.literal('instance.listRemove'), owner, nodeId: z.string(), prop: z.string(), itemId: z.string() }),
-  'instance.listMove': z.object({ type: z.literal('instance.listMove'), owner, nodeId: z.string(), prop: z.string(), itemId: z.string(), index: z.number().int().min(0) }),
+  'instance.listRemove': z.object({
+    type: z.literal('instance.listRemove'),
+    owner,
+    nodeId: z.string(),
+    prop: z.string(),
+    itemId: z.string()
+  }),
+  'instance.listMove': z.object({
+    type: z.literal('instance.listMove'),
+    owner,
+    nodeId: z.string(),
+    prop: z.string(),
+    itemId: z.string(),
+    index: z.number().int().min(0)
+  }),
   'instance.editTable': z
     .object({
       type: z.literal('instance.editTable'),
@@ -969,7 +1649,9 @@ export const OPERATION_SCHEMAS = {
       prop: z.string().describe('The table property.'),
       ...TABLE_EDIT_FIELDS
     })
-    .describe('Change one cell, row or column of a table property by its ID, or add many rows at once (importRows). Other cells stay where they are. Replace a whole table with instance.setProp.'),
+    .describe(
+      'Change one cell, row or column of a table property by its ID, or add many rows at once (importRows). Other cells stay where they are. Replace a whole table with instance.setProp.'
+    ),
   'instance.setVariant': z.object({
     type: z.literal('instance.setVariant'),
     owner,
@@ -987,7 +1669,9 @@ export const OPERATION_SCHEMAS = {
       allowDrops: z
         .boolean()
         .optional()
-        .describe('Let go of content the new design has no place for, as the Inspector does once the author confirms its preview. Without it, such a change is refused and the refusal names that content.')
+        .describe(
+          'Let go of content the new design has no place for, as the Inspector does once the author confirms its preview. Without it, such a change is refused and the refusal names that content.'
+        )
     })
     .describe(
       'Change a placed component to another design where it is, keeping its content: text, links, images and list items carry over to properties of the same name or meaning (heading/title, lead/body, items/cards/plans), and its anchor, styles and options the new design also has (such as tone) stay.'
@@ -999,17 +1683,30 @@ export const OPERATION_SCHEMAS = {
     value: z
       .unknown()
       .nullable()
-      .describe('New value; { "token": "group.name" } to follow another style of the same kind (not for text styles); or null to go back to the theme default (theme styles only).'),
+      .describe(
+        'New value; { "token": "group.name" } to follow another style of the same kind (not for text styles); or null to go back to the theme default (theme styles only).'
+      ),
     scheme: z
       .literal('dark')
       .optional()
-      .describe('Colors only, on a site with a dark palette (token.setColorScheme): sets the color in the dark palette instead of the light one. null there makes it show its light color again.')
+      .describe(
+        'Colors only, on a site with a dark palette (token.setColorScheme): sets the color in the dark palette instead of the light one. null there makes it show its light color again.'
+      )
   }),
   'token.setColorScheme': z
     .object({
       type: z.literal('token.setColorScheme'),
-      mode: z.enum(['single', 'system', 'toggle']).describe('"single": one palette. "system": a dark palette beside it, shown when the visitor\'s device asks for dark. "toggle": that, plus a Light/Dark switch in the shared header that the browser remembers.'),
-      regenerate: z.boolean().optional().describe('Make the dark palette afresh from the light one, replacing its colors. It is made automatically the first time it is turned on.')
+      mode: z
+        .enum(['single', 'system', 'toggle'])
+        .describe(
+          '"single": one palette. "system": a dark palette beside it, shown when the visitor\'s device asks for dark. "toggle": that, plus a Light/Dark switch in the shared header that the browser remembers.'
+        ),
+      regenerate: z
+        .boolean()
+        .optional()
+        .describe(
+          'Make the dark palette afresh from the light one, replacing its colors. It is made automatically the first time it is turned on.'
+        )
     })
     .describe('Choose whether the website has a dark palette for visitors. Edit its colors with token.set and scheme "dark".'),
   'token.setMotion': z
@@ -1019,21 +1716,33 @@ export const OPERATION_SCHEMAS = {
         .object({
           entrance: z
             .enum(['none', ...APPEAR_PRESETS] as ['none', ...AppearPreset[]])
-            .describe('The entrance the top-level sections of every page and collection layout take when neither the section nor its design chooses one. "none": no entrance. The shared header and footer, and anything nested, never take it.'),
-          speed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).describe('How quickly entrances play: "brisk", "standard" (the presets\' own timing) or "leisurely".'),
+            .describe(
+              'The entrance the top-level sections of every page and collection layout take when neither the section nor its design chooses one. "none": no entrance. The shared header and footer, and anything nested, never take it.'
+            ),
+          speed: z
+            .enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]])
+            .describe('How quickly entrances play: "brisk", "standard" (the presets\' own timing) or "leisurely".'),
           pageTransition: z
             .enum(PAGE_TRANSITIONS as [PageTransition, ...PageTransition[]])
             .optional()
-            .describe('How one page gives way to the next as a visitor follows a link: "none" (at once, the default) or "cross-fade" (a short fade). Back and Forward, links within a page and visitors who ask for reduced motion always change at once.')
+            .describe(
+              'How one page gives way to the next as a visitor follows a link: "none" (at once, the default) or "cross-fade" (a short fade). Back and Forward, links within a page and visitors who ask for reduced motion always change at once.'
+            )
         })
         .strict()
         .nullable()
-        .describe('The site\'s own motion style, or null to remove it, so the site follows its theme\'s default motion style again (none when the theme declares none).')
+        .describe(
+          "The site's own motion style, or null to remove it, so the site follows its theme's default motion style again (none when the theme declares none)."
+        )
     })
-    .describe('Set or remove the site\'s motion style: one entrance for the top-level sections of its pages and collection layouts, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'),
+    .describe(
+      'Set or remove the site\'s motion style: one entrance for the top-level sections of its pages and collection layouts, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'
+    ),
   'token.resetAll': z
     .object({ type: z.literal('token.resetAll') })
-    .describe('Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values. The site\'s own motion style is removed, so it follows its theme\'s again.'),
+    .describe(
+      "Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values. The site's own motion style is removed, so it follows its theme's again."
+    ),
   'token.create': z.object({
     type: z.literal('token.create'),
     group: z.enum(['color', 'font', 'text', 'space', 'container', 'radius', 'shadow', 'border']),
@@ -1041,7 +1750,12 @@ export const OPERATION_SCHEMAS = {
     value: z.unknown(),
     description: z.string().max(200).optional()
   }),
-  'token.rename': z.object({ type: z.literal('token.rename'), tokenId: z.string(), label: z.string().min(1).max(60), description: z.string().max(200).optional() }),
+  'token.rename': z.object({
+    type: z.literal('token.rename'),
+    tokenId: z.string(),
+    label: z.string().min(1).max(60),
+    description: z.string().max(200).optional()
+  }),
   'token.remove': z.object({
     type: z.literal('token.remove'),
     tokenId: z.string(),
@@ -1053,12 +1767,24 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('site.update'),
     name: z.string().min(1).max(80).optional(),
     language: z.string().max(20).optional(),
-    direction: z.enum(['auto', 'ltr', 'rtl']).optional().describe('Which way the site\'s text runs. "auto" (the default) follows the language: right to left for Arabic, Hebrew, Persian or Urdu, left to right otherwise.'),
-    description: limited(TEXT_LIMITS.siteDescription).optional().describe('The site\'s default search description. The shared footer\'s tagline that says the old description says the new one; a tagline of the author\'s own stays.'),
+    direction: z
+      .enum(['auto', 'ltr', 'rtl'])
+      .optional()
+      .describe(
+        'Which way the site\'s text runs. "auto" (the default) follows the language: right to left for Arabic, Hebrew, Persian or Urdu, left to right otherwise.'
+      ),
+    description: limited(TEXT_LIMITS.siteDescription)
+      .optional()
+      .describe(
+        "The site's default search description. The shared footer's tagline that says the old description says the new one; a tagline of the author's own stays."
+      ),
     baseUrl: z.string().max(200).optional(),
     favicon: z.string().nullable().optional(),
     socialImage: z.string().nullable().optional(),
-    notFoundSearch: z.boolean().optional().describe('Not-found page: a search box opening the site\'s search page (one showing Site search). Default false.'),
+    notFoundSearch: z
+      .boolean()
+      .optional()
+      .describe("Not-found page: a search box opening the site's search page (one showing Site search). Default false."),
     notFoundLinks: z
       .array(
         z
@@ -1079,67 +1805,152 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe('Relabel one of those links.'),
-    noindex: z.boolean().optional().describe('Hide the whole site from search engines, as for a staging site or an intranet: every page, entry and archive asks not to be listed, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. Each page\'s own setting is kept. It never keeps visitors out. Applies to the mode the site is left in: Public\'s defaults to false, and Coming soon and Maintenance share one that defaults to true; each is kept while the other applies.'),
+    noindex: z
+      .boolean()
+      .optional()
+      .describe(
+        "Hide the whole site from search engines, as for a staging site or an intranet: every page, entry and archive asks not to be listed, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. Each page's own setting is kept. It never keeps visitors out. Applies to the mode the site is left in: Public's defaults to false, and Coming soon and Maintenance share one that defaults to true; each is kept while the other applies."
+      ),
     visibility: z
       .enum(SITE_VISIBILITY_MODES as [SiteVisibilityMode, ...SiteVisibilityMode[]])
       .optional()
-      .describe('Who can see the site. "public" (default): the whole website. "coming-soon" or "maintenance": the exported and published website holds only the holding page (holdingTitle, holdingMessage), at Home and every missing address, while the project keeps every page; returning to "public" gives the whole website back. "password": the whole website, behind a password checked where it is delivered (a Node.js server, Cloudflare Pages or a Cloudflare Worker); visitors without it see a lock page (holdingTitle, holdingMessage). Only the author sets the password, in Site visibility.'),
-    holdingTitle: z.string().max(HOLDING_TITLE_MAX).optional().describe('The holding page\'s title, shared by Coming soon and Maintenance, and the lock page\'s while Password protected. "" restores the mode\'s default.'),
-    holdingMessage: z.string().max(HOLDING_MESSAGE_MAX).optional().describe('The holding page\'s (or lock page\'s) message under its title; a blank line starts a new paragraph. "" restores the mode\'s default.'),
+      .describe(
+        'Who can see the site. "public" (default): the whole website. "coming-soon" or "maintenance": the exported and published website holds only the holding page (holdingTitle, holdingMessage), at Home and every missing address, while the project keeps every page; returning to "public" gives the whole website back. "password": the whole website, behind a password checked where it is delivered (a Node.js server, Cloudflare Pages or a Cloudflare Worker); visitors without it see a lock page (holdingTitle, holdingMessage). Only the author sets the password, in Site visibility.'
+      ),
+    holdingTitle: z
+      .string()
+      .max(HOLDING_TITLE_MAX)
+      .optional()
+      .describe(
+        "The holding page's title, shared by Coming soon and Maintenance, and the lock page's while Password protected. \"\" restores the mode's default."
+      ),
+    holdingMessage: z
+      .string()
+      .max(HOLDING_MESSAGE_MAX)
+      .optional()
+      .describe(
+        "The holding page's (or lock page's) message under its title; a blank line starts a new paragraph. \"\" restores the mode's default."
+      ),
     password: z
       .object({ iterations: z.number().int(), salt: z.string().max(64), hash: z.string().max(64) })
       .strict()
       .nullable()
       .optional()
-      .describe('The password a Password protected site asks for, as its salted PBKDF2-SHA256 hash. Set from Site visibility only; null forgets it.'),
-    llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true; false while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
+      .describe(
+        'The password a Password protected site asks for, as its salted PBKDF2-SHA256 hash. Set from Site visibility only; null forgets it.'
+      ),
+    llmsTxt: z
+      .boolean()
+      .optional()
+      .describe(
+        'llms.txt, the index of listed pages for AI agents. Default true; false while crawlerPolicy keeps AI search and AI assistant crawlers out.'
+      ),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),
     llmsSummary: limited(TEXT_LIMITS.siteDescription).optional().describe('llms.txt summary; "" uses the description.'),
     headerMenuOrder: z
       .enum(['own', 'follow'])
       .optional()
-      .describe('The header menu\'s order. "own" (default): its links keep the order the author gave them, whatever the page order. "follow": its links to pages stay in the page order through every edit (a page.reorder, a page added to the menu), a deleted page\'s menu links are removed rather than pointed at its replacement, and its links cannot be moved by hand. Other links and submenus keep their places.'),
+      .describe(
+        'The header menu\'s order. "own" (default): its links keep the order the author gave them, whatever the page order. "follow": its links to pages stay in the page order through every edit (a page.reorder, a page added to the menu), a deleted page\'s menu links are removed rather than pointed at its replacement, and its links cannot be moved by hand. Other links and submenus keep their places.'
+      ),
     languageSwitcher: z
       .boolean()
       .optional()
-      .describe("Language switcher: the shared header's menu ends with a link to each of the site's other languages, from each page to its translation (page.update linkTranslationTo), else to that language's Home. Shown only while the site has pages in more than one language. Default false."),
-    languageSelector: z.boolean().optional().describe('A bar above the header leading to each page\'s linked translations. Default false.'),
-    webmcp: z.boolean().optional().describe('WebMCP: declare each contact and signup form, and site search, as tools AI agents in visitors\' browsers can use. Default false.'),
+      .describe(
+        "Language switcher: the shared header's menu ends with a link to each of the site's other languages, from each page to its translation (page.update linkTranslationTo), else to that language's Home. Shown only while the site has pages in more than one language. Default false."
+      ),
+    languageSelector: z.boolean().optional().describe("A bar above the header leading to each page's linked translations. Default false."),
+    webmcp: z
+      .boolean()
+      .optional()
+      .describe(
+        "WebMCP: declare each contact and signup form, and site search, as tools AI agents in visitors' browsers can use. Default false."
+      ),
     search: z
       .object({
-        provider: z.enum(['builtin', 'searchsocket']).optional().describe('"builtin" (default): Site search finds pages in an index written with the site. "searchsocket": Upstash search (SearchSocket): it asks the author\'s SearchSocket deployment at endpoint, which holds the Upstash Vector keys (never the site). Setup: console.upstash.com/vector, github.com/gregpriday/searchsocket#quickstart.'),
-        endpoint: z.string().max(SEARCH_ENDPOINT_MAX).optional().describe('The public search address of the author\'s SearchSocket deployment (https://…/api/search). "" removes it.'),
-        pathPrefix: z.string().max(SEARCH_PATH_PREFIX_MAX).optional().describe('Only results whose address starts with this ("/docs/"). "" is the whole site.'),
+        provider: z
+          .enum(['builtin', 'searchsocket'])
+          .optional()
+          .describe(
+            '"builtin" (default): Site search finds pages in an index written with the site. "searchsocket": Upstash search (SearchSocket): it asks the author\'s SearchSocket deployment at endpoint, which holds the Upstash Vector keys (never the site). Setup: console.upstash.com/vector, github.com/gregpriday/searchsocket#quickstart.'
+          ),
+        endpoint: z
+          .string()
+          .max(SEARCH_ENDPOINT_MAX)
+          .optional()
+          .describe('The public search address of the author\'s SearchSocket deployment (https://…/api/search). "" removes it.'),
+        pathPrefix: z
+          .string()
+          .max(SEARCH_PATH_PREFIX_MAX)
+          .optional()
+          .describe('Only results whose address starts with this ("/docs/"). "" is the whole site.'),
         scrollToText: z.boolean().optional().describe('A result opens its page scrolled to the passage found. Default true.')
       })
       .strict()
       .nullable()
       .optional()
-      .describe('Which search Site search runs. Only the fields given change; null restores the site\'s own index and forgets the rest.'),
+      .describe("Which search Site search runs. Only the fields given change; null restores the site's own index and forgets the rest."),
     headCode: z
       .string()
       .max(HEAD_CODE_MAX)
       .optional()
-      .describe('Developer mode only. The author\'s own markup for the <head> of every page of the published website (<link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script> and <style> elements and comments, each closed. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'),
+      .describe(
+        'Developer mode only. The author\'s own markup for the <head> of every page of the published website (<link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script> and <style> elements and comments, each closed. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'
+      ),
     globalCss: z
       .string()
       .max(GLOBAL_CSS_MAX)
       .optional()
-      .describe('Developer mode only. The site\'s own stylesheet, loaded after every other on every page (preview too): rules, @media and the like, no @import; url() must be https:, data: or a path from the site root. Replaces it whole, kept as written; "" removes it.'),
+      .describe(
+        'Developer mode only. The site\'s own stylesheet, loaded after every other on every page (preview too): rules, @media and the like, no @import; url() must be https:, data: or a path from the site root. Replaces it whole, kept as written; "" removes it.'
+      ),
     integrations: z
       .object({
         fathom: integrationOp('fathom', { siteId: 'Fathom site ID, e.g. "ABCDEFGH".' }).describe('Fathom Analytics (no cookies).'),
-        plausible: integrationOp('plausible', { site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").', host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.', script: 'Its script\'s full address for a proxy or renamed script: https://… or a path on the site\'s own domain ("/stats/js/script.js"); "" for the host\'s /js/script.js.', collector: 'Where it sends visits, for a proxy: https://… or a site path ("/stats/api/event"); "" for the host\'s /api/event, or beside the script.' }).describe('Plausible Analytics (no cookies).'),
-        simpleAnalytics: integrationOp('simpleAnalytics', { hostname: 'Domain to count visits under in Simple Analytics, e.g. a staging copy as "example.com"; "" counts each visit under its own hostname.' }).describe('Simple Analytics (no cookies). {} adds it with no settings.'),
+        plausible: integrationOp('plausible', {
+          site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").',
+          host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.',
+          script:
+            'Its script\'s full address for a proxy or renamed script: https://… or a path on the site\'s own domain ("/stats/js/script.js"); "" for the host\'s /js/script.js.',
+          collector:
+            'Where it sends visits, for a proxy: https://… or a site path ("/stats/api/event"); "" for the host\'s /api/event, or beside the script.'
+        }).describe('Plausible Analytics (no cookies).'),
+        simpleAnalytics: integrationOp('simpleAnalytics', {
+          hostname:
+            'Domain to count visits under in Simple Analytics, e.g. a staging copy as "example.com"; "" counts each visit under its own hostname.'
+        }).describe('Simple Analytics (no cookies). {} adds it with no settings.'),
         pirsch: integrationOp('pirsch', { code: 'Pirsch identification code (32 letters and digits).' }).describe('Pirsch (no cookies).'),
-        umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.', script: 'Its script\'s full address for a proxy or renamed script: https://… or a site path ("/stats/script.js"); "" for the host\'s /script.js.', collector: 'Where it sends visits, ending /api/send: https://… or a site path ("/stats/api/send"); "" for the host\'s, or beside the script.' }).describe('Umami (no cookies).'),
-        rybbit: integrationOp('rybbit', { siteId: 'Rybbit site ID (12 hex digits, or an older site\'s number).', host: 'https:// origin of a self-hosted Rybbit; "" for Rybbit Cloud.' }).describe('Rybbit (no cookies).'),
-        goatcounter: integrationOp('goatcounter', { site: 'Code, or a self-hosted https://…/count.' }).describe('GoatCounter (no cookies).'),
-        cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
-        clarity: integrationOp('clarity', { projectId: 'Clarity project ID, e.g. "abcde12345".' }).describe('Microsoft Clarity: heatmaps and session recordings (sets cookies).'),
-        googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).'),
-        googleAds: integrationOp('googleAds', { conversionId: 'Google Ads conversion ID alone, "AW-" and digits ("AW-123456789"), from the Google tag or the event snippet\'s send_to before the slash.', label: 'Conversion label, after the slash in the event snippet\'s send_to; each form sent is recorded as that conversion. "" records none.' }).describe('Google Ads tag and conversion tracking (sets cookies for advertising).'),
+        umami: integrationOp('umami', {
+          websiteId: 'Umami website ID (a UUID).',
+          host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.',
+          script:
+            'Its script\'s full address for a proxy or renamed script: https://… or a site path ("/stats/script.js"); "" for the host\'s /script.js.',
+          collector:
+            'Where it sends visits, ending /api/send: https://… or a site path ("/stats/api/send"); "" for the host\'s, or beside the script.'
+        }).describe('Umami (no cookies).'),
+        rybbit: integrationOp('rybbit', {
+          siteId: "Rybbit site ID (12 hex digits, or an older site's number).",
+          host: 'https:// origin of a self-hosted Rybbit; "" for Rybbit Cloud.'
+        }).describe('Rybbit (no cookies).'),
+        goatcounter: integrationOp('goatcounter', { site: 'Code, or a self-hosted https://…/count.' }).describe(
+          'GoatCounter (no cookies).'
+        ),
+        cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe(
+          'Cloudflare Web Analytics (no cookies).'
+        ),
+        clarity: integrationOp('clarity', { projectId: 'Clarity project ID, e.g. "abcde12345".' }).describe(
+          'Microsoft Clarity: heatmaps and session recordings (sets cookies).'
+        ),
+        googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe(
+          'Google Analytics 4 (sets cookies).'
+        ),
+        googleAds: integrationOp('googleAds', {
+          conversionId:
+            'Google Ads conversion ID alone, "AW-" and digits ("AW-123456789"), from the Google tag or the event snippet\'s send_to before the slash.',
+          label:
+            'Conversion label, after the slash in the event snippet\'s send_to; each form sent is recorded as that conversion. "" records none.'
+        }).describe('Google Ads tag and conversion tracking (sets cookies for advertising).'),
         posthog: integrationOp('posthog', {
           apiKey: 'Project API key ("phc_…"), never a personal one.',
           region: 'PostHog Cloud region; default "us".',
@@ -1148,25 +1959,47 @@ export const OPERATION_SCHEMAS = {
           recordings: '"off" (default), or "on": sessions recorded where the project allows.',
           autocapture: '"off" (default): pageviews and page leaves only; "on": clicks, form changes and heatmaps too.'
         }).describe('PostHog product analytics (cookies only with storage "cookies").'),
-        matomo: integrationOp('matomo', { siteId: 'Matomo site ID, a number ("1").', host: 'https:// address of its Matomo Cloud ("https://example.matomo.cloud") or self-hosted Matomo, with its path if it has one ("https://example.com/matomo").', cookies: '"off" (default): no cookies; "on": cookies, so returning visitors are recognized.' }).describe('Matomo (cookies only with cookies "on").')
+        matomo: integrationOp('matomo', {
+          siteId: 'Matomo site ID, a number ("1").',
+          host: 'https:// address of its Matomo Cloud ("https://example.matomo.cloud") or self-hosted Matomo, with its path if it has one ("https://example.com/matomo").',
+          cookies: '"off" (default): no cookies; "on": cookies, so returning visitors are recognized.'
+        }).describe('Matomo (cookies only with cookies "on").')
       })
       .strict()
       .optional()
-      .describe('Analytics services. Only those given change, and of one only the fields given; adding one needs its required field; null removes it.'),
+      .describe(
+        'Analytics services. Only those given change, and of one only the fields given; adding one needs its required field; null removes it.'
+      ),
     privacyConsent: z
       .boolean()
       .optional()
-      .describe('Ask visitors before analytics load: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'),
+      .describe(
+        'Ask visitors before analytics load: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'
+      ),
     verification: SITE_VERIFICATION_PATCH.optional(),
     deployTarget: z
       .enum(['static', 'node'])
       .nullable()
       .optional()
-      .describe('How the website is built and deployed: "static" prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered. null (the default) lets Publish to web pick it from the site\'s own server code, building a static site until then.'),
+      .describe(
+        'How the website is built and deployed: "static" prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered. null (the default) lets Publish to web pick it from the site\'s own server code, building a static site until then.'
+      ),
     storefront: z
       .object({
-        cacheSeconds: z.number().int().min(0).max(MAX_CACHE_SECONDS).nullable().optional().describe('Site with server only: how long the server keeps a catalog answer before asking Shopify again. 0 asks every time. null is the default, 30.'),
-        prerender: z.boolean().optional().describe('Static site only: build the pages of the products and collections the store has when the site is built. Default true.')
+        cacheSeconds: z
+          .number()
+          .int()
+          .min(0)
+          .max(MAX_CACHE_SECONDS)
+          .nullable()
+          .optional()
+          .describe(
+            'Site with server only: how long the server keeps a catalog answer before asking Shopify again. 0 asks every time. null is the default, 30.'
+          ),
+        prerender: z
+          .boolean()
+          .optional()
+          .describe('Static site only: build the pages of the products and collections the store has when the site is built. Default true.')
       })
       .strict()
       .optional()
@@ -1176,15 +2009,37 @@ export const OPERATION_SCHEMAS = {
         preset: z
           .enum(CRAWLER_PRESETS)
           .optional()
-          .describe('"allow-all" (default): every crawler. "block-ai-training": AI training crawlers kept out. "search-engines-only": AI search, assistant and training crawlers kept out. "custom": a base preset changed by the fields below. Leaving custom drops its rules.'),
-        base: z.enum(FIXED_CRAWLER_PRESETS).nullable().optional().describe('Custom only: the preset it starts from. Defaults to the preset it was switched from; null is allow-all.'),
+          .describe(
+            '"allow-all" (default): every crawler. "block-ai-training": AI training crawlers kept out. "search-engines-only": AI search, assistant and training crawlers kept out. "custom": a base preset changed by the fields below. Leaving custom drops its rules.'
+          ),
+        base: z
+          .enum(FIXED_CRAWLER_PRESETS)
+          .nullable()
+          .optional()
+          .describe('Custom only: the preset it starts from. Defaults to the preset it was switched from; null is allow-all.'),
         overrides: z
           .record(z.string().max(CRAWLER_LIMITS.token), z.enum(['allow', 'disallow']).nullable())
           .optional()
-          .describe('Custom only: crawlers by robots.txt product token (e.g. "GPTBot"), let in or kept out of the whole site whatever the base does; null drops one. Only the tokens given change.'),
-        alsoBlock: z.array(z.string().max(CRAWLER_LIMITS.token)).max(CRAWLER_LIMITS.overrides).optional().describe('Custom only: every crawler not listed in a preset to keep out (replaces those); applied before overrides.'),
-        disallowPaths: z.array(z.string().max(CRAWLER_LIMITS.path)).max(CRAWLER_LIMITS.paths).optional().describe('Custom only: paths no crawler may fetch, from the site root ("/private/", "/*.pdf$"). Replaces the list.'),
-        noAiMeta: z.boolean().nullable().optional().describe('Pages carry <meta name="robots" content="noai, noimageai">. Kept through presets; null: on while the (base) preset blocks AI training.')
+          .describe(
+            'Custom only: crawlers by robots.txt product token (e.g. "GPTBot"), let in or kept out of the whole site whatever the base does; null drops one. Only the tokens given change.'
+          ),
+        alsoBlock: z
+          .array(z.string().max(CRAWLER_LIMITS.token))
+          .max(CRAWLER_LIMITS.overrides)
+          .optional()
+          .describe('Custom only: every crawler not listed in a preset to keep out (replaces those); applied before overrides.'),
+        disallowPaths: z
+          .array(z.string().max(CRAWLER_LIMITS.path))
+          .max(CRAWLER_LIMITS.paths)
+          .optional()
+          .describe('Custom only: paths no crawler may fetch, from the site root ("/private/", "/*.pdf$"). Replaces the list.'),
+        noAiMeta: z
+          .boolean()
+          .nullable()
+          .optional()
+          .describe(
+            'Pages carry <meta name="robots" content="noai, noimageai">. Kept through presets; null: on while the (base) preset blocks AI training.'
+          )
       })
       .strict()
       .superRefine((policy, ctx) => {
@@ -1203,7 +2058,9 @@ export const OPERATION_SCHEMAS = {
       })
       .nullable()
       .optional()
-      .describe('robots.txt crawler policy (projectSummary.site.crawlerPolicy shows it once set). Only the fields given change; null restores the default.'),
+      .describe(
+        'robots.txt crawler policy (projectSummary.site.crawlerPolicy shows it once set). Only the fields given change; null restores the default.'
+      ),
     visitorText: z
       .object({
         language: z.string().max(20).describe('Language code, e.g. "ar": pages in it use this wording.'),
@@ -1211,7 +2068,8 @@ export const OPERATION_SCHEMAS = {
           .record(z.string(), z.string().max(VISITOR_TEXT_MAX))
           .superRefine((text, ctx) => {
             for (const [key, value] of Object.entries(text))
-              if (value.length > visitorTextLimit(key)) ctx.addIssue({ code: 'custom', path: [key], message: `${key} can be at most ${visitorTextLimit(key)} characters.` });
+              if (value.length > visitorTextLimit(key))
+                ctx.addIssue({ code: 'custom', path: [key], message: `${key} can be at most ${visitorTextLimit(key)} characters.` });
           })
           .describe(
             `Wording by key (${VISITOR_TEXT_KEYS.join(', ')}). At most ${VISITOR_TEXT_LIMIT} characters each, except notFoundHeading ${NOT_FOUND_LIMITS.notFoundHeading}, notFoundMessage ${NOT_FOUND_LIMITS.notFoundMessage} and notFoundLinkLabel ${NOT_FOUND_LIMITS.notFoundLinkLabel}. "" goes back to the wording used without it. {braced} names are filled in.`
@@ -1223,29 +2081,85 @@ export const OPERATION_SCHEMAS = {
       ),
     siteText: z
       .object({
-        language: z.string().max(20).describe('Language code, e.g. "ar": pages in it use this name and description. Not the site\'s own language, which uses name and description.'),
-        name: limited(TEXT_LIMITS.siteName).optional().describe('The site\'s name in this language, ending its pages\' default titles. "" falls back to its primary language\'s ("ar" for "ar-EG"), else the site\'s name.'),
-        description: limited(TEXT_LIMITS.siteDescription).optional().describe('The default search description for pages in this language. "" falls back to its primary language\'s, else the site\'s description.')
+        language: z
+          .string()
+          .max(20)
+          .describe(
+            'Language code, e.g. "ar": pages in it use this name and description. Not the site\'s own language, which uses name and description.'
+          ),
+        name: limited(TEXT_LIMITS.siteName)
+          .optional()
+          .describe(
+            'The site\'s name in this language, ending its pages\' default titles. "" falls back to its primary language\'s ("ar" for "ar-EG"), else the site\'s name.'
+          ),
+        description: limited(TEXT_LIMITS.siteDescription)
+          .optional()
+          .describe(
+            'The default search description for pages in this language. "" falls back to its primary language\'s, else the site\'s description.'
+          )
       })
       .strict()
       .optional()
-      .describe('The site\'s name and default search description in one of its other languages (projectSummary.site.siteText shows them). Only the pieces given change.'),
+      .describe(
+        "The site's name and default search description in one of its other languages (projectSummary.site.siteText shows them). Only the pieces given change."
+      ),
     identity: z
       .object({
-        kind: z.enum(['Organization', 'LocalBusiness', 'Person']).nullable().optional().describe('Who publishes the site. Unset: described as an organization named after the site.'),
+        kind: z
+          .enum(['Organization', 'LocalBusiness', 'Person'])
+          .nullable()
+          .optional()
+          .describe('Who publishes the site. Unset: described as an organization named after the site.'),
         name: z.string().max(IDENTITY_LIMITS.name).nullable().optional().describe('Legal or brand name, when it is not the site name.'),
-        url: z.string().max(IDENTITY_LIMITS.url).nullable().optional().describe('The publisher\'s own home page, when it is not this site (https://…).'),
-        logo: z.string().nullable().optional().describe('Asset ID of an image: the logo, or a person\'s photo.'),
-        sameAs: z.array(z.string().max(IDENTITY_LIMITS.url)).max(IDENTITY_LIMITS.profiles).nullable().optional().describe('Every https:// address of a profile that says who the publisher is (Wikidata, LinkedIn, GitHub, X, YouTube). Replaces the list.'),
+        url: z
+          .string()
+          .max(IDENTITY_LIMITS.url)
+          .nullable()
+          .optional()
+          .describe("The publisher's own home page, when it is not this site (https://…)."),
+        logo: z.string().nullable().optional().describe("Asset ID of an image: the logo, or a person's photo."),
+        sameAs: z
+          .array(z.string().max(IDENTITY_LIMITS.url))
+          .max(IDENTITY_LIMITS.profiles)
+          .nullable()
+          .optional()
+          .describe(
+            'Every https:// address of a profile that says who the publisher is (Wikidata, LinkedIn, GitHub, X, YouTube). Replaces the list.'
+          ),
         twitterSite: z.string().max(IDENTITY_LIMITS.twitterSite).nullable().optional().describe('X (Twitter) handle, e.g. "@riverside".'),
         address: z.string().max(IDENTITY_LIMITS.address).nullable().optional().describe('Postal address on one line.'),
         telephone: z.string().max(IDENTITY_LIMITS.telephone).nullable().optional(),
         email: z.string().max(IDENTITY_LIMITS.email).nullable().optional(),
-        areaServed: z.array(z.string().max(IDENTITY_LIMITS.areaLine)).max(IDENTITY_LIMITS.areas).nullable().optional().describe('Local business only: the places it works, such as "Cape Town Southern Suburbs", for one with no street address to give. Replaces the list.'),
-        openingHours: z.array(z.string().max(IDENTITY_LIMITS.hoursTyped)).max(IDENTITY_LIMITS.hours).nullable().optional().describe('Local business only: periods such as "Mo-Fr 09:00-17:00" or "Mon-Fri 9am-5pm", kept as Schema.org writes them. Replaces the list.'),
-        hoursNote: z.string().max(IDENTITY_LIMITS.hoursNote).nullable().optional().describe('Local business only: how its hours are said beyond the periods, such as "By appointment only" or "Closed public holidays". Shown with the hours, never in structured data.'),
+        areaServed: z
+          .array(z.string().max(IDENTITY_LIMITS.areaLine))
+          .max(IDENTITY_LIMITS.areas)
+          .nullable()
+          .optional()
+          .describe(
+            'Local business only: the places it works, such as "Cape Town Southern Suburbs", for one with no street address to give. Replaces the list.'
+          ),
+        openingHours: z
+          .array(z.string().max(IDENTITY_LIMITS.hoursTyped))
+          .max(IDENTITY_LIMITS.hours)
+          .nullable()
+          .optional()
+          .describe(
+            'Local business only: periods such as "Mo-Fr 09:00-17:00" or "Mon-Fri 9am-5pm", kept as Schema.org writes them. Replaces the list.'
+          ),
+        hoursNote: z
+          .string()
+          .max(IDENTITY_LIMITS.hoursNote)
+          .nullable()
+          .optional()
+          .describe(
+            'Local business only: how its hours are said beyond the periods, such as "By appointment only" or "Closed public holidays". Shown with the hours, never in structured data.'
+          ),
         priceRange: z.string().max(IDENTITY_LIMITS.priceRange).nullable().optional().describe('Local business only, e.g. "$$".'),
-        geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.'),
+        geo: z
+          .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
+          .nullable()
+          .optional()
+          .describe('Local business only: its map position.'),
         businessType: z.string().max(40).nullable().optional().describe('Local business Schema.org subtype, e.g. Restaurant.'),
         servesCuisine: z.array(z.string().max(IDENTITY_LIMITS.cuisineLine)).max(IDENTITY_LIMITS.cuisines).nullable().optional(),
         hasMenu: z.string().max(IDENTITY_LIMITS.url).nullable().optional(),
@@ -1253,21 +2167,37 @@ export const OPERATION_SCHEMAS = {
       })
       .nullable()
       .optional()
-      .describe('Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. Service areas, opening hours, hoursNote, price range and geo belong to a LocalBusiness: another kind clears them.')
+      .describe(
+        'Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. Service areas, opening hours, hoursNote, price range and geo belong to a LocalBusiness: another kind clears them.'
+      )
   }),
   'redirect.add': z
     .object({
       type: z.literal('redirect.add'),
-      from: z.string().max(REDIRECT_PATH_MAX).describe('The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'),
+      from: z
+        .string()
+        .max(REDIRECT_PATH_MAX)
+        .describe(
+          'The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'
+        ),
       ...REDIRECT_TARGET,
-      temporary: z.boolean().optional().describe('true for one that is only for now (HTTP 302), which browsers and search engines do not remember; otherwise it is permanent (HTTP 301).'),
+      temporary: z
+        .boolean()
+        .optional()
+        .describe(
+          'true for one that is only for now (HTTP 302), which browsers and search engines do not remember; otherwise it is permanent (HTTP 301).'
+        ),
       archiveOf: z
         .string()
         .max(60)
         .optional()
-        .describe('With `to`, a collection (by ID) whose archive page `to` is (its index, a later page, or a category\'s or tag\'s archive): the redirect then follows the collection when it moves, even while that page has nothing to list yet.')
+        .describe(
+          "With `to`, a collection (by ID) whose archive page `to` is (its index, a later page, or a category's or tag's archive): the redirect then follows the collection when it moves, even while that page has nothing to list yet."
+        )
     })
-    .describe('Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId or to.'),
+    .describe(
+      'Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId or to.'
+    ),
   'redirect.update': z
     .object({
       type: z.literal('redirect.update'),
@@ -1283,7 +2213,7 @@ export const OPERATION_SCHEMAS = {
       language: z.string().max(20).describe('A language some pages are in, as a code ("es", "ar"), not the site\'s own.')
     })
     .describe(
-      "Give the shared header or footer a version of its own for one language: a copy of the one that language's pages show now (anchors kept), shown on those pages instead of it, so its menu, action and words can be translated while every other language keeps its own. Edit the copy like any other part of the shell (owner {kind:'shell', id:part}, the node IDs this returns as nodeIds): its top-level nodes say the language (language). Every page in that language, \"es-MX\" for \"es\" too, shows it; Pages > Menu adds a new page in it to its menu."
+      'Give the shared header or footer a version of its own for one language: a copy of the one that language\'s pages show now (anchors kept), shown on those pages instead of it, so its menu, action and words can be translated while every other language keeps its own. Edit the copy like any other part of the shell (owner {kind:\'shell\', id:part}, the node IDs this returns as nodeIds): its top-level nodes say the language (language). Every page in that language, "es-MX" for "es" too, shows it; Pages > Menu adds a new page in it to its menu.'
     ),
   'shell.unlocalize': z
     .object({
@@ -1291,8 +2221,15 @@ export const OPERATION_SCHEMAS = {
       part: z.enum(['header', 'footer']).describe('The shared part.'),
       language: z.string().max(20).describe('The language whose own version goes, as its top-level nodes say it.')
     })
-    .describe("Remove the shared header's or footer's own version for one language (shell.localize): that language's pages show the one every other language without its own shows again."),
-  'redirect.remove': z.object({ type: z.literal('redirect.remove'), from: z.string().max(REDIRECT_PATH_MAX).describe('The old address of a redirect the site keeps.') }).describe('Stop keeping an old address working: it then shows the not-found page.'),
+    .describe(
+      "Remove the shared header's or footer's own version for one language (shell.localize): that language's pages show the one every other language without its own shows again."
+    ),
+  'redirect.remove': z
+    .object({
+      type: z.literal('redirect.remove'),
+      from: z.string().max(REDIRECT_PATH_MAX).describe('The old address of a redirect the site keeps.')
+    })
+    .describe('Stop keeping an old address working: it then shows the not-found page.'),
   // Editor only: the project's private brief (#518), which never reaches the website. Only the fields given change;
   // "" clears one.
   'brief.update': z.object({
@@ -1305,25 +2242,23 @@ export const OPERATION_SCHEMAS = {
   'handover.update': z.object({ type: z.literal('handover.update'), note: limited(TEXT_LIMITS.handoverNote) }),
   // The project's private to-do list (#1927), which never reaches the website. Tasks are named by their IDs, which the
   // editor, or the assistant's update_project_tasks (#1928), makes when it adds one; never offered to a run as operations.
-  'task.add': z
-    .object({
-      type: z.literal('task.add'),
-      taskId: TASK_ID,
-      title: TASK_TITLE,
-      note: TASK_NOTE.optional(),
-      target: TASK_TARGET.optional(),
-      queued: z.boolean().optional().describe('Internal: added lined up for the AI. Not offered to the model.'),
-      beforeId: TASK_ID.optional().describe('The task the new one goes before; the end of the list without one.')
-    }),
-  'task.update': z
-    .object({
-      type: z.literal('task.update'),
-      taskId: TASK_ID,
-      title: TASK_TITLE.optional(),
-      note: TASK_NOTE.nullable().optional().describe('null or "" takes the note away.'),
-      target: TASK_TARGET.nullable().optional().describe('null takes the link away.'),
-      queued: z.boolean().optional().describe('Internal: lines the task up for the AI, or takes it off. Not offered to the model.')
-    }),
+  'task.add': z.object({
+    type: z.literal('task.add'),
+    taskId: TASK_ID,
+    title: TASK_TITLE,
+    note: TASK_NOTE.optional(),
+    target: TASK_TARGET.optional(),
+    queued: z.boolean().optional().describe('Internal: added lined up for the AI. Not offered to the model.'),
+    beforeId: TASK_ID.optional().describe('The task the new one goes before; the end of the list without one.')
+  }),
+  'task.update': z.object({
+    type: z.literal('task.update'),
+    taskId: TASK_ID,
+    title: TASK_TITLE.optional(),
+    note: TASK_NOTE.nullable().optional().describe('null or "" takes the note away.'),
+    target: TASK_TARGET.nullable().optional().describe('null takes the link away.'),
+    queued: z.boolean().optional().describe('Internal: lines the task up for the AI, or takes it off. Not offered to the model.')
+  }),
   'task.setDone': z.object({ type: z.literal('task.setDone'), taskId: TASK_ID, done: z.boolean() }),
   'task.move': z.object({ type: z.literal('task.move'), taskId: TASK_ID, anchorId: TASK_ID, side: z.enum(['before', 'after']) }),
   'task.remove': z.object({ type: z.literal('task.remove'), taskId: TASK_ID }),
@@ -1331,7 +2266,9 @@ export const OPERATION_SCHEMAS = {
 
   'storefront.customize': z
     .object({ type: z.literal('storefront.customize'), kind: z.enum(['product', 'collection']) })
-    .describe('On a site connected to a Shopify store: make the one design every product page (or every collection page) shows a managed project component, so it can be edited as any other. The result names its definitionId; asked again, it names the same one. Removing that component goes back to the default design.'),
+    .describe(
+      'On a site connected to a Shopify store: make the one design every product page (or every collection page) shows a managed project component, so it can be edited as any other. The result names its definitionId; asked again, it names the same one. Removing that component goes back to the default design.'
+    ),
 
   'component.create': z
     .object({
@@ -1347,18 +2284,44 @@ export const OPERATION_SCHEMAS = {
     .object({
       type: z.literal('component.upsert'),
       definitionId: z.string().optional().describe('A managed project component to rebuild. Omit to create a new one.'),
-      newDefinitionId: z.string().optional().describe('Internal: lets one batch create a component and place it. Not offered to the model.'),
-      rebuiltFrom: z.string().optional().describe("Internal: the theme code component a new design is the author's own rebuild of (Make it my own, #3478), recorded as where it came from. Not offered to the model."),
+      newDefinitionId: z
+        .string()
+        .optional()
+        .describe('Internal: lets one batch create a component and place it. Not offered to the model.'),
+      rebuiltFrom: z
+        .string()
+        .optional()
+        .describe(
+          "Internal: the theme code component a new design is the author's own rebuild of (Make it my own, #3478), recorded as where it came from. Not offered to the model."
+        ),
       name: z.string().min(1).max(60),
       description: z.string().max(300).optional(),
       category: z.enum(COMPONENT_CATEGORIES.filter((c) => c !== 'shell') as unknown as [string, ...string[]]).optional(),
       tags: z.array(z.string().min(1).max(40)).max(12).optional(),
-      icon: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
-      insertAs: z.enum(['section', 'element']).nullable().optional().describe('Where Insert puts a new placement; null lets the editor tell from the design.'),
-      properties: z.record(z.string(), z.unknown()).describe('The whole property schema, in order: { propName: { type, label, default, ... } } as in component.createCode.'),
-      nodes: z.array(DESIGN_NODE).min(1).max(300).describe('Every node of the design. Exactly one is inside no other: the root, an element that carries the component.'),
+      icon: z
+        .string()
+        .regex(/^[a-z0-9-]{1,40}$/)
+        .optional(),
+      insertAs: z
+        .enum(['section', 'element'])
+        .nullable()
+        .optional()
+        .describe('Where Insert puts a new placement; null lets the editor tell from the design.'),
+      properties: z
+        .record(z.string(), z.unknown())
+        .describe('The whole property schema, in order: { propName: { type, label, default, ... } } as in component.createCode.'),
+      nodes: z
+        .array(DESIGN_NODE)
+        .min(1)
+        .max(300)
+        .describe('Every node of the design. Exactly one is inside no other: the root, an element that carries the component.'),
       parts: z
-        .record(z.string(), z.object({ nodeId: DESIGN_NODE_ID, label: z.string().min(1).max(60), styleControls: z.array(z.string()).max(80).optional() }).strict())
+        .record(
+          z.string(),
+          z
+            .object({ nodeId: DESIGN_NODE_ID, label: z.string().min(1).max(60), styleControls: z.array(z.string()).max(80).optional() })
+            .strict()
+        )
         .optional()
         .describe('Parts placements can style, by ID. "root" is always the root node.'),
       slots: z
@@ -1368,9 +2331,15 @@ export const OPERATION_SCHEMAS = {
             .object({
               label: z.string().min(1).max(60),
               description: z.string().max(300).optional(),
-              categories: z.array(z.enum(COMPONENT_CATEGORIES as unknown as [string, ...string[]])).max(20).optional(),
+              categories: z
+                .array(z.enum(COMPONENT_CATEGORIES as unknown as [string, ...string[]]))
+                .max(20)
+                .optional(),
               componentIds: z.array(z.string().min(1).max(120)).max(50).optional(),
-              primitives: z.array(z.enum(SLOT_PRIMITIVES as unknown as [string, ...string[]])).max(6).optional(),
+              primitives: z
+                .array(z.enum(SLOT_PRIMITIVES as unknown as [string, ...string[]]))
+                .max(6)
+                .optional(),
               max: z.number().int().min(0).max(1000).optional()
             })
             .strict()
@@ -1385,7 +2354,15 @@ export const OPERATION_SCHEMAS = {
               label: z.string().min(1).max(40),
               default: z.string().optional().describe('The option placements show until they choose. Defaults to the first.'),
               options: z
-                .record(z.string(), z.object({ label: z.string().min(1).max(60), styles: z.record(DESIGN_NODE_ID, designStyles).optional().describe('Style rules by node ID.') }).strict())
+                .record(
+                  z.string(),
+                  z
+                    .object({
+                      label: z.string().min(1).max(60),
+                      styles: z.record(DESIGN_NODE_ID, designStyles).optional().describe('Style rules by node ID.')
+                    })
+                    .strict()
+                )
                 .refine((o) => Object.keys(o).length > 0, 'An axis needs at least one option.')
             })
             .strict()
@@ -1395,24 +2372,43 @@ export const OPERATION_SCHEMAS = {
       state: z
         .record(z.string(), uiStateDecl)
         .optional()
-        .describe('UI state the design reads in conditions ({"$state": name}) and its buttons change (stateAction), by camelCase name: { "open": { "type": "boolean" } }, { "plan": { "type": "enum", "options": ["monthly", "annual"] } }. Placements never set it.')
+        .describe(
+          'UI state the design reads in conditions ({"$state": name}) and its buttons change (stateAction), by camelCase name: { "open": { "type": "boolean" } }, { "plan": { "type": "enum", "options": ["monthly", "annual"] } }. Placements never set it.'
+        )
     })
     .describe(
       'Create a managed project component, or rebuild one, from one description of its properties, design, parts, slots, variants and UI state. A rebuild replaces the whole design and its UI state; placements keep the values, list items, style changes and slot content the new contract still takes, or nothing changes.'
     ),
-  'component.createFromNode': z.object({ type: z.literal('component.createFromNode'), owner, nodeId: z.string(), name: z.string().min(1).max(60) }),
-  'component.makeUnique': z.object({ type: z.literal('component.makeUnique'), owner, nodeId: z.string(), name: z.string().max(60).optional() }),
+  'component.createFromNode': z.object({
+    type: z.literal('component.createFromNode'),
+    owner,
+    nodeId: z.string(),
+    name: z.string().min(1).max(60)
+  }),
+  'component.makeUnique': z.object({
+    type: z.literal('component.makeUnique'),
+    owner,
+    nodeId: z.string(),
+    name: z.string().max(60).optional()
+  }),
   'component.detachInstance': z
     .object({ type: z.literal('component.detachInstance'), owner, nodeId: z.string().describe('A managed component placement on a page.') })
     .describe(
       "Replace one placement with ordinary page elements that look the same: its properties' current values, one copy per list item, the branches its settings show, its variant and style changes, and its slot content in place. The component and its other placements stay as they are."
     ),
   'component.duplicate': z.object({ type: z.literal('component.duplicate'), definitionId: z.string(), name: z.string().min(1).max(60) }),
-  'component.rename': z.object({ type: z.literal('component.rename'), definitionId: z.string(), name: z.string().min(1).max(60), description: z.string().max(300).optional() }),
+  'component.rename': z.object({
+    type: z.literal('component.rename'),
+    definitionId: z.string(),
+    name: z.string().min(1).max(60),
+    description: z.string().max(300).optional()
+  }),
   // Where Insert and quick-add put a new placement of a project component (#661), chosen in Component Studio or by a run on its design (#1980).
   'component.setInsertAs': z
     .object({ type: z.literal('component.setInsertAs'), definitionId: z.string(), insertAs: z.enum(['section', 'element']).nullable() })
-    .describe('Where Insert puts a new placement: one of a page\'s sections, or an element inside a layout; null lets the editor tell from the design.'),
+    .describe(
+      "Where Insert puts a new placement: one of a page's sections, or an element inside a layout; null lets the editor tell from the design."
+    ),
   // A project copy of a component that can be changed on its own: for every placement, or only some.
   'component.fork': z.object({
     type: z.literal('component.fork'),
@@ -1424,7 +2420,12 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe('Only these move to the copy, sharing it; the rest keep the original. Without it, every placement moves.')
   }),
-  'component.convertToCode': z.object({ type: z.literal('component.convertToCode'), owner, nodeId: z.string(), name: z.string().max(60).optional() }),
+  'component.convertToCode': z.object({
+    type: z.literal('component.convertToCode'),
+    owner,
+    nodeId: z.string(),
+    name: z.string().max(60).optional()
+  }),
   'component.createCode': z.object({
     type: z.literal('component.createCode'),
     name: z.string().min(1).max(60),
@@ -1445,8 +2446,13 @@ export const OPERATION_SCHEMAS = {
       .array(z.object({ from: z.string(), to: z.string() }))
       .max(60)
       .optional()
-      .describe('With properties: stored properties that properties keeps under a new name (from the stored name, to its name in properties). Every placement keeps its value for them. All pairs apply at once, so two names can swap.'),
-    expectedPropertiesHash: z.string().optional().describe('propertiesHash() of the schema `properties` was edited from. Refused when the stored schema has changed since.')
+      .describe(
+        'With properties: stored properties that properties keeps under a new name (from the stored name, to its name in properties). Every placement keeps its value for them. All pairs apply at once, so two names can swap.'
+      ),
+    expectedPropertiesHash: z
+      .string()
+      .optional()
+      .describe('propertiesHash() of the schema `properties` was edited from. Refused when the stored schema has changed since.')
   }),
   'component.remove': z.object({ type: z.literal('component.remove'), definitionId: z.string() }),
   // Editor only: lands a component package the editor read and checked. The package travels beside the batch, never
@@ -1463,7 +2469,11 @@ export const OPERATION_SCHEMAS = {
   'component.orderProperties': z.object({
     type: z.literal('component.orderProperties'),
     definitionId: z.string(),
-    order: z.array(z.string()).describe('Every property name of the component, each once, in the order placements list them. Only the order changes: every binding and placement value stays, so never remove and re-add a property to move it.')
+    order: z
+      .array(z.string())
+      .describe(
+        'Every property name of the component, each once, in the order placements list them. Only the order changes: every binding and placement value stays, so never remove and re-add a property to move it.'
+      )
   }),
   'component.setPropDefault': z.object({
     type: z.literal('component.setPropDefault'),
@@ -1478,10 +2488,14 @@ export const OPERATION_SCHEMAS = {
     .object({
       type: z.literal('component.setState'),
       definitionId: z.string(),
-      state: z.string().describe('The UI state variable to add or change: a camelCase name such as "open" or "billing", not one of the properties.'),
+      state: z
+        .string()
+        .describe('The UI state variable to add or change: a camelCase name such as "open" or "billing", not one of the properties.'),
       schema: uiStateDecl
     })
-    .describe("Declare UI state a managed component's design reads in conditions and variants and its buttons change. Placements never set it."),
+    .describe(
+      "Declare UI state a managed component's design reads in conditions and variants and its buttons change. Placements never set it."
+    ),
   'component.removeState': z.object({ type: z.literal('component.removeState'), definitionId: z.string(), state: z.string() }),
   'component.setPart': z.object({
     type: z.literal('component.setPart'),
@@ -1495,18 +2509,30 @@ export const OPERATION_SCHEMAS = {
   'component.setVariant': z.object({
     type: z.literal('component.setVariant'),
     definitionId: z.string(),
-    axis: z.string().optional().describe('The variant axis to add to. A new name creates the axis, with a plain "default" option that placements keep unless makeDefault is set. Defaults to the only axis, or "style".'),
+    axis: z
+      .string()
+      .optional()
+      .describe(
+        'The variant axis to add to. A new name creates the axis, with a plain "default" option that placements keep unless makeDefault is set. Defaults to the only axis, or "style".'
+      ),
     axisLabel: z.string().min(1).max(40).optional(),
     prop: z
       .string()
       .max(60)
       .optional()
-      .describe('Code components only: the property the code takes this axis’s option through, from $props(). Left out, a new axis arrives in a property named as the axis, and an existing one keeps its own.'),
+      .describe(
+        'Code components only: the property the code takes this axis’s option through, from $props(). Left out, a new axis arrives in a property named as the axis, and an existing one keeps its own.'
+      ),
     variant: z.string(),
     label: z.string().min(1).max(60),
     makeDefault: z.boolean().optional()
   }),
-  'component.removeVariant': z.object({ type: z.literal('component.removeVariant'), definitionId: z.string(), variant: z.string(), axis: z.string().optional() }),
+  'component.removeVariant': z.object({
+    type: z.literal('component.removeVariant'),
+    definitionId: z.string(),
+    variant: z.string(),
+    axis: z.string().optional()
+  }),
   'component.setSlot': z.object({
     type: z.literal('component.setSlot'),
     definitionId: z.string(),
@@ -1518,46 +2544,80 @@ export const OPERATION_SCHEMAS = {
       .max(20)
       .nullable()
       .optional()
-      .describe('Component categories the slot takes. With componentIds or primitives, the slot takes only what one of them lists; with none, anything. Left out keeps it; null removes the restriction.'),
+      .describe(
+        'Component categories the slot takes. With componentIds or primitives, the slot takes only what one of them lists; with none, anything. Left out keeps it; null removes the restriction.'
+      ),
     componentIds: z
       .array(z.string().min(1).max(120))
       .max(50)
       .nullable()
       .optional()
-      .describe('Components the slot takes by ID, whatever their category: a catalog contract ID (such as "features.grid") or a project component definition ID. Left out keeps it; null removes the restriction.'),
+      .describe(
+        'Components the slot takes by ID, whatever their category: a catalog contract ID (such as "features.grid") or a project component definition ID. Left out keeps it; null removes the restriction.'
+      ),
     primitives: z
       .array(z.enum(SLOT_PRIMITIVES as unknown as [string, ...string[]]))
       .max(6)
       .nullable()
       .optional()
-      .describe('Element kinds the slot takes: element (containers), text, image, link (buttons), icon, divider. Left out keeps it; null removes the restriction.'),
-    max: z.number().int().min(0).max(1000).nullable().optional().describe('The most children the slot holds; 0 closes it. Left out keeps it; null removes the limit.')
+      .describe(
+        'Element kinds the slot takes: element (containers), text, image, link (buttons), icon, divider. Left out keeps it; null removes the restriction.'
+      ),
+    max: z
+      .number()
+      .int()
+      .min(0)
+      .max(1000)
+      .nullable()
+      .optional()
+      .describe('The most children the slot holds; 0 closes it. Left out keeps it; null removes the limit.')
   }),
   'component.removeSlot': z.object({ type: z.literal('component.removeSlot'), definitionId: z.string(), slot: z.string() }),
   'component.containerToSlot': z
     .object({
       type: z.literal('component.containerToSlot'),
       definitionId: z.string(),
-      nodeId: z.string().describe('A container (element) of the design. It stays, with its tag and styles; its children give way to the new slot.'),
-      slot: z.string().describe('The new slot\'s name: a camelCase identifier no slot, property or placement of the component uses yet.'),
+      nodeId: z
+        .string()
+        .describe('A container (element) of the design. It stays, with its tag and styles; its children give way to the new slot.'),
+      slot: z.string().describe("The new slot's name: a camelCase identifier no slot, property or placement of the component uses yet."),
       label: z.string().min(1).max(60),
       keep: z
         .enum(['placements', 'fallback', 'none'])
-        .describe('placements: each placement gets its own copy of the children, as it shows them now, in its new slot. fallback: the children stay in the design as the slot\'s fallback content, shown wherever a placement leaves the slot empty. none: the children are removed, and the slot starts empty everywhere.')
+        .describe(
+          "placements: each placement gets its own copy of the children, as it shows them now, in its new slot. fallback: the children stay in the design as the slot's fallback content, shown wherever a placement leaves the slot empty. none: the children are removed, and the slot starts empty everywhere."
+        )
     })
-    .describe('Turn a container of a project component into a slot that takes anything, in one change: its children become each placement\'s content there, the slot\'s fallback content, or go.'),
+    .describe(
+      "Turn a container of a project component into a slot that takes anything, in one change: its children become each placement's content there, the slot's fallback content, or go."
+    ),
 
   'theme.apply': z.object({ type: z.literal('theme.apply'), themeId: z.string() }),
   'theme.refresh': z
-    .object({ type: z.literal('theme.refresh'), definitionIds: z.array(z.string()).optional().describe('Only these definitions. Defaults to every one that can be updated.') })
-    .describe('Update installed theme components to the current theme version. Forked, project and hand-edited components are never changed.'),
+    .object({
+      type: z.literal('theme.refresh'),
+      definitionIds: z.array(z.string()).optional().describe('Only these definitions. Defaults to every one that can be updated.')
+    })
+    .describe(
+      'Update installed theme components to the current theme version. Forked, project and hand-edited components are never changed.'
+    ),
 
   'collection.create': z
     .object({
       type: z.literal('collection.create'),
-      collectionId: z.string().max(60).describe('Stable lowercase ID and folder name, such as "posts" or "case-studies". "posts" is the ready-made blog: Posts at /blog/, with categories and tags.'),
+      collectionId: z
+        .string()
+        .max(60)
+        .describe(
+          'Stable lowercase ID and folder name, such as "posts" or "case-studies". "posts" is the ready-made blog: Posts at /blog/, with categories and tags.'
+        ),
       ...COLLECTION_SETTINGS,
-      addToNavigation: z.boolean().optional().describe('Also add a link to the collection\'s index (its list of entries) to the shared header navigation and the shared footer\'s links, each while it has room; the result says which did (addedToNavigation, addedToFooter).')
+      addToNavigation: z
+        .boolean()
+        .optional()
+        .describe(
+          "Also add a link to the collection's index (its list of entries) to the shared header navigation and the shared footer's links, each while it has room; the result says which did (addedToNavigation, addedToFooter)."
+        )
     })
     .describe('Add a collection of entries kept apart from the pages, such as blog posts or projects.'),
   'collection.update': z.object({
@@ -1573,19 +2633,41 @@ export const OPERATION_SCHEMAS = {
       })
       .strict()
       .optional()
-      .describe('What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'),
-    sourceId: z.null().optional().describe('null detaches it from the external source its entries are synced from, so they can be edited here. Attaching is done by a sync.')
+      .describe(
+        'What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'
+      ),
+    sourceId: z
+      .null()
+      .optional()
+      .describe(
+        'null detaches it from the external source its entries are synced from, so they can be edited here. Attaching is done by a sync.'
+      )
   }),
-  'collection.remove': z.object({ type: z.literal('collection.remove'), collectionId: z.string() }).describe('Delete a collection and every entry in it. Refused while anything outside it links to one of its entries.'),
+  'collection.remove': z
+    .object({ type: z.literal('collection.remove'), collectionId: z.string() })
+    .describe('Delete a collection and every entry in it. Refused while anything outside it links to one of its entries.'),
   'collection.createTerm': z
     .object({
       type: z.literal('collection.createTerm'),
       collectionId: z.string(),
-      taxonomyId: z.string().max(60).describe('The grouping: "categories" or "tags" (added to a collection that has none), or another grouping the collection has.'),
-      label: z.string().min(1).max(80).describe('The term\'s name as readers see it; no other term of the grouping may have it, ignoring case.'),
-      termId: z.string().max(60).optional().describe('Its stable ID, also its archive address (category/<ID>/): lowercase letters, numbers and hyphens. Defaults to a slug of the name, numbered when taken.')
+      taxonomyId: z
+        .string()
+        .max(60)
+        .describe('The grouping: "categories" or "tags" (added to a collection that has none), or another grouping the collection has.'),
+      label: z
+        .string()
+        .min(1)
+        .max(80)
+        .describe("The term's name as readers see it; no other term of the grouping may have it, ignoring case."),
+      termId: z
+        .string()
+        .max(60)
+        .optional()
+        .describe(
+          'Its stable ID, also its archive address (category/<ID>/): lowercase letters, numbers and hyphens. Defaults to a slug of the name, numbered when taken.'
+        )
     })
-    .describe('Add a category, a tag or another term to one of a collection\'s groupings.'),
+    .describe("Add a category, a tag or another term to one of a collection's groupings."),
   'collection.renameTerm': z
     .object({
       type: z.literal('collection.renameTerm'),
@@ -1593,19 +2675,42 @@ export const OPERATION_SCHEMAS = {
       taxonomyId: z.string().max(60),
       termId: z.string().max(60),
       label: z.string().min(1).max(80).describe('Its new name.'),
-      newTermId: z.string().max(60).optional().describe('Its new ID and archive address. Defaults to a slug of the new name (the ID it has, when that slug is the same).')
+      newTermId: z
+        .string()
+        .max(60)
+        .optional()
+        .describe('Its new ID and archive address. Defaults to a slug of the new name (the ID it has, when that slug is the same).')
     })
-    .describe('Rename a term. Its name and ID change together: every entry filed under it stays filed under it, and every list of entries that chooses it, by name or ID, goes on listing the same entries.'),
+    .describe(
+      'Rename a term. Its name and ID change together: every entry filed under it stays filed under it, and every list of entries that chooses it, by name or ID, goes on listing the same entries.'
+    ),
   'collection.removeTerm': z
-    .object({ type: z.literal('collection.removeTerm'), collectionId: z.string(), taxonomyId: z.string().max(60), termId: z.string().max(60) })
-    .describe('Delete a term from its grouping and from every entry filed under it. Refused while a list of entries chooses entries by it.'),
+    .object({
+      type: z.literal('collection.removeTerm'),
+      collectionId: z.string(),
+      taxonomyId: z.string().max(60),
+      termId: z.string().max(60)
+    })
+    .describe(
+      'Delete a term from its grouping and from every entry filed under it. Refused while a list of entries chooses entries by it.'
+    ),
   'entry.create': z.object({
     type: z.literal('entry.create'),
     collectionId: z.string(),
-    entryId: z.string().regex(/^en_[a-z0-9]{4,32}$/).optional().describe('Internal: lets one batch create an entry and link to it.'),
+    entryId: z
+      .string()
+      .regex(/^en_[a-z0-9]{4,32}$/)
+      .optional()
+      .describe('Internal: lets one batch create an entry and link to it.'),
     title: z.string().min(1).max(200),
     ...ENTRY_FIELDS,
-    redirectFrom: z.string().max(1100).optional().describe('An address the post had on an earlier site, such as "/2019/03/winter-workshop/", kept working by sending visitors to the new entry. Nothing else may use it.'),
+    redirectFrom: z
+      .string()
+      .max(1100)
+      .optional()
+      .describe(
+        'An address the post had on an earlier site, such as "/2019/03/winter-workshop/", kept working by sending visitors to the new entry. Nothing else may use it.'
+      ),
     imported: ENTRY_IMPORTED
   }),
   'entry.update': z.object({
@@ -1619,22 +2724,35 @@ export const OPERATION_SCHEMAS = {
         block: z.number().int().min(0).describe("The picture's index among the blocks of the entry's text."),
         alt: z.string().optional().describe('Its description, on one line.'),
         caption: z.string().optional().describe('The caption shown under it; "" removes it.'),
-        decorative: z.boolean().optional().describe('true: screen readers pass it over (alt=""), its description kept; false: it is described again.')
+        decorative: z
+          .boolean()
+          .optional()
+          .describe('true: screen readers pass it over (alt=""), its description kept; false: it is described again.')
       })
       .strict()
       .optional()
-      .describe("Change one picture in the entry's text alone, every other block exactly as it is: its description, caption or whether it is decorative. Not with body.")
+      .describe(
+        "Change one picture in the entry's text alone, every other block exactly as it is: its description, caption or whether it is decorative. Not with body."
+      )
   }),
   'entry.reorder': z.object({
     type: z.literal('entry.reorder'),
     collectionId: z.string(),
-    entryIds: z.array(z.string()).nullable().describe('Every entry of the collection exactly once, in the order chosen; null goes back to newest first.')
+    entryIds: z
+      .array(z.string())
+      .nullable()
+      .describe('Every entry of the collection exactly once, in the order chosen; null goes back to newest first.')
   }),
   'entry.remove': z.object({
     type: z.literal('entry.remove'),
     collectionId: z.string(),
     entryId: z.string(),
-    replacementEntryId: z.string().optional().describe('Links to the removed entry, and its old addresses, are pointed to this entry, which needs a page of its own to take them (reference fields move only to another entry of the same collection). One of the replacements is required while anything links to it.'),
+    replacementEntryId: z
+      .string()
+      .optional()
+      .describe(
+        'Links to the removed entry, and its old addresses, are pointed to this entry, which needs a page of its own to take them (reference fields move only to another entry of the same collection). One of the replacements is required while anything links to it.'
+      ),
     replacementPageId: z.string().optional().describe('Links to the removed entry are pointed to this page instead.')
   }),
 
@@ -1649,13 +2767,31 @@ export const OPERATION_SCHEMAS = {
       collectionId: z.string().max(60).describe('The collection its records are synced into.'),
       config: z
         .record(z.string().max(40), z.unknown())
-        .describe('Its kind of source’s settings (an address, headers, a query…). Credentials only as { "credentials": { "<slot>": { "$secret": "<name>" } } } or ${secret:NAME} in a header or query value, never the value.'),
-      mapping: z.record(z.string().max(40), z.unknown()).optional().describe('Where each detail of an entry is read from in a record, by path ("fields.title"). Left out: the kind of source’s own reading.'),
-      converter: z.string().max(60_000).optional().describe('The text of its converter.mjs, which puts its records in shape instead of a mapping. Left out: none.'),
-      removal: z.enum(['unpublish', 'remove', 'keep']).optional().describe('What a sync does with an entry the source no longer has. unpublish (the default) keeps it in the project as a draft: saved links and references remain, website exports leave it out, and a link to it on a published page stops the website export. remove deletes it, and stops the whole sync while a link, reference field or author-added redirect elsewhere still names the entry itself. keep leaves its content and draft status as they are.')
+        .describe(
+          'Its kind of source’s settings (an address, headers, a query…). Credentials only as { "credentials": { "<slot>": { "$secret": "<name>" } } } or ${secret:NAME} in a header or query value, never the value.'
+        ),
+      mapping: z
+        .record(z.string().max(40), z.unknown())
+        .optional()
+        .describe(
+          'Where each detail of an entry is read from in a record, by path ("fields.title"). Left out: the kind of source’s own reading.'
+        ),
+      converter: z
+        .string()
+        .max(60_000)
+        .optional()
+        .describe('The text of its converter.mjs, which puts its records in shape instead of a mapping. Left out: none.'),
+      removal: z
+        .enum(['unpublish', 'remove', 'keep'])
+        .optional()
+        .describe(
+          'What a sync does with an entry the source no longer has. unpublish (the default) keeps it in the project as a draft: saved links and references remain, website exports leave it out, and a link to it on a published page stops the website export. remove deletes it, and stops the whole sync while a link, reference field or author-added redirect elsewhere still names the entry itself. keep leaves its content and draft status as they are.'
+        )
     })
     .describe('Add an external source, or replace its settings whole.'),
-  'source.remove': z.object({ type: z.literal('source.remove'), sourceId: z.string() }).describe('Delete an external source. Refused while a collection is synced from it.'),
+  'source.remove': z
+    .object({ type: z.literal('source.remove'), sourceId: z.string() })
+    .describe('Delete an external source. Refused while a collection is synced from it.'),
 
   // Editor only (#3218): the site's Shopify connection, saved from Site settings > Shopify once a test of the store
   // passed there (controller.shopifySave), never from anywhere else. The connection is checked whole as it lands, so
@@ -1666,7 +2802,27 @@ export const OPERATION_SCHEMAS = {
   // chosen from another store (engine/shopify-bindings.ts), while the value there is still `from`.
   'shopify.remapBinding': z.object({
     type: z.literal('shopify.remapBinding'),
-    place: z.union([z.object({ owner, nodeId: z.string(), path: z.array(z.union([z.string(), z.number().int().min(0)])).min(1).max(64) }).strict(), z.object({ definitionId: z.string(), path: z.array(z.union([z.string(), z.number().int().min(0)])).min(1).max(64) }).strict()]),
+    place: z.union([
+      z
+        .object({
+          owner,
+          nodeId: z.string(),
+          path: z
+            .array(z.union([z.string(), z.number().int().min(0)]))
+            .min(1)
+            .max(64)
+        })
+        .strict(),
+      z
+        .object({
+          definitionId: z.string(),
+          path: z
+            .array(z.union([z.string(), z.number().int().min(0)]))
+            .min(1)
+            .max(64)
+        })
+        .strict()
+    ]),
     from: SHOPIFY_BINDING,
     to: SHOPIFY_BINDING
   }),
@@ -1674,14 +2830,33 @@ export const OPERATION_SCHEMAS = {
   'asset.add': z.object({
     type: z.literal('asset.add'),
     asset: z.object({
-      id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/), name: z.string().max(200),
-      file: ASSET_FILE, mime: z.string(), bytes: z.number(), width: z.number().optional(), height: z.number().optional(),
-      hash: z.string(), kind: z.enum(['image', 'font', 'document', 'video', 'audio']), createdAt: z.string(), variants: ASSET_VARIANTS.optional(), copiesPending: z.literal(true).optional(), description: z.string().optional(), altSuggestion: z.string().optional(),
-      font: FONT_FACE.optional(), fontSource: FONT_SOURCE.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()
+      id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/),
+      name: z.string().max(200),
+      file: ASSET_FILE,
+      mime: z.string(),
+      bytes: z.number(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+      hash: z.string(),
+      kind: z.enum(['image', 'font', 'document', 'video', 'audio']),
+      createdAt: z.string(),
+      variants: ASSET_VARIANTS.optional(),
+      copiesPending: z.literal(true).optional(),
+      description: z.string().optional(),
+      altSuggestion: z.string().optional(),
+      font: FONT_FACE.optional(),
+      fontSource: FONT_SOURCE.optional(),
+      originalName: z.string().max(255).optional(),
+      duration: AUDIO_DURATION.optional()
     })
   }),
   'asset.update': z.object({
-    type: z.literal('asset.update'), assetId: z.string(), name: z.string().max(120).optional(), description: limited(TEXT_LIMITS.assetDescription).optional(), altSuggestion: limited(TEXT_LIMITS.altSuggestion).optional(), font: FONT_FACE.optional(),
+    type: z.literal('asset.update'),
+    assetId: z.string(),
+    name: z.string().max(120).optional(),
+    description: limited(TEXT_LIMITS.assetDescription).optional(),
+    altSuggestion: limited(TEXT_LIMITS.altSuggestion).optional(),
+    font: FONT_FACE.optional(),
     // Editor only: the font library's record of where a font file it already holds came from (#1916).
     fontSource: FONT_SOURCE.optional()
   }),
@@ -1699,7 +2874,12 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('asset.replace'),
     assetId: z.string(),
     withAssetId: z.string(),
-    keepAlt: z.boolean().optional().describe('Keep every use’s alt text as it is, for a copy of the same picture. Otherwise a use with the old image’s suggested alt text takes the new image’s.'),
+    keepAlt: z
+      .boolean()
+      .optional()
+      .describe(
+        'Keep every use’s alt text as it is, for a copy of the same picture. Otherwise a use with the old image’s suggested alt text takes the new image’s.'
+      ),
     // Editor only: the uses the author chose. Every one must still show the image, or nothing is replaced.
     uses: z.array(IMAGE_USE).min(1).optional().describe('Replace only these uses of the image. Without it, every use is replaced.')
   }),
@@ -1707,15 +2887,31 @@ export const OPERATION_SCHEMAS = {
   // and descriptions stay, as does a name the author chose (one still the old file's own follows the new file); the
   // file details are replaced as a whole.
   'asset.relink': z.object({
-    type: z.literal('asset.relink'), assetId: z.string(), file: ASSET_FILE, mime: RELINK_MIME, bytes: z.number(), hash: z.string(),
-    width: z.number().optional(), height: z.number().optional(), variants: ASSET_VARIANTS.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()
+    type: z.literal('asset.relink'),
+    assetId: z.string(),
+    file: ASSET_FILE,
+    mime: RELINK_MIME,
+    bytes: z.number(),
+    hash: z.string(),
+    width: z.number().optional(),
+    height: z.number().optional(),
+    variants: ASSET_VARIANTS.optional(),
+    originalName: z.string().max(255).optional(),
+    duration: AUDIO_DURATION.optional()
   }),
   // Editor only: a library image cropped and turned in Assets (#1932), or with `edit` null shown as it was before.
   // The file details are the picture now shown, already written, whose copies are made once it lands (copiesPending);
   // the picture it was made from is kept on the image. Its uses, name and descriptions stay.
   'asset.edit': z.object({
-    type: z.literal('asset.edit'), assetId: z.string(), edit: IMAGE_EDIT.nullable(),
-    file: ASSET_FILE, mime: RELINK_MIME, bytes: z.number().int().nonnegative(), hash: z.string().regex(/^[a-f0-9]{64}$/), width: z.number().int().positive(), height: z.number().int().positive(),
+    type: z.literal('asset.edit'),
+    assetId: z.string(),
+    edit: IMAGE_EDIT.nullable(),
+    file: ASSET_FILE,
+    mime: RELINK_MIME,
+    bytes: z.number().int().nonnegative(),
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
     copiesPending: z.literal(true).optional()
   })
 } as const;
@@ -1723,7 +2919,10 @@ export const OPERATION_SCHEMAS = {
 export type OperationType = keyof typeof OPERATION_SCHEMAS;
 export const EditOperationSchema = z.discriminatedUnion(
   'type',
-  Object.values(OPERATION_SCHEMAS) as unknown as [z.ZodObject<{ type: z.ZodLiteral<string> }>, ...z.ZodObject<{ type: z.ZodLiteral<string> }>[]]
+  Object.values(OPERATION_SCHEMAS) as unknown as [
+    z.ZodObject<{ type: z.ZodLiteral<string> }>,
+    ...z.ZodObject<{ type: z.ZodLiteral<string> }>[]
+  ]
 );
 
 export type Op<T extends OperationType> = z.infer<(typeof OPERATION_SCHEMAS)[T]>;
@@ -1748,7 +2947,19 @@ export interface EditBatch {
  * this project cannot take yet. SAVE_FAILED: the editor's change could not be written to the project's folder (its
  * `details.save` says whether reopening the project finishes it); an AI run's save that fails ends the run instead.
  */
-export const TOOL_ERROR_CODES = ['INVALID_ARGUMENT', 'STALE_REVISION', 'SCOPE_MISMATCH', 'PATH_DENIED', 'VALIDATION_FAILED', 'CONFLICT', 'CANCELLED', 'BUSY', 'ONE_CHANGE_PER_TURN', 'UPDATE_HELD', 'SAVE_FAILED'] as const;
+export const TOOL_ERROR_CODES = [
+  'INVALID_ARGUMENT',
+  'STALE_REVISION',
+  'SCOPE_MISMATCH',
+  'PATH_DENIED',
+  'VALIDATION_FAILED',
+  'CONFLICT',
+  'CANCELLED',
+  'BUSY',
+  'ONE_CHANGE_PER_TURN',
+  'UPDATE_HELD',
+  'SAVE_FAILED'
+] as const;
 export type ToolErrorCode = (typeof TOOL_ERROR_CODES)[number];
 
 /** Why a change or a tool call failed. `recoverable`: a corrected or later call can still succeed in this run. */
@@ -1797,13 +3008,18 @@ const KEY_FIELDS = /(^id$|Id$|^prop$|^field$|^property$|^variant$|^axis$|^slot$|
  * never the content it carries, where a property may be named anything and hold any words.
  */
 const KEY_LIST_FIELDS = /Ids$/;
-const forbiddenList = (k: string, x: unknown) => KEY_LIST_FIELDS.test(k) && Array.isArray(x) && x.some((e) => typeof e === 'string' && FORBIDDEN_KEYS.has(e));
+const forbiddenList = (k: string, x: unknown) =>
+  KEY_LIST_FIELDS.test(k) && Array.isArray(x) && x.some((e) => typeof e === 'string' && FORBIDDEN_KEYS.has(e));
 function hasForbidden(v: unknown, depth = 0): boolean {
   if (depth > 12) return true;
   if (Array.isArray(v)) return v.some((x) => hasForbidden(x, depth + 1));
   if (v && typeof v === 'object')
     return Object.entries(v).some(
-      ([k, x]) => FORBIDDEN_KEYS.has(k) || (KEY_FIELDS.test(k) && typeof x === 'string' && FORBIDDEN_KEYS.has(x)) || (depth === 0 && forbiddenList(k, x)) || hasForbidden(x, depth + 1)
+      ([k, x]) =>
+        FORBIDDEN_KEYS.has(k) ||
+        (KEY_FIELDS.test(k) && typeof x === 'string' && FORBIDDEN_KEYS.has(x)) ||
+        (depth === 0 && forbiddenList(k, x)) ||
+        hasForbidden(x, depth + 1)
     );
   return false;
 }
@@ -1814,7 +3030,11 @@ export function validateOperation(op: unknown): { ok: true; op: EditOperation } 
   if (hasForbidden(op)) return { ok: false, message: 'Operation contains a reserved name.' };
   const type = String((op as { type: unknown }).type);
   const schema = Object.hasOwn(OPERATION_SCHEMAS, type) ? OPERATION_SCHEMAS[type as OperationType] : undefined;
-  if (!schema) return { ok: false, message: `Unknown operation type "${(op as { type: string }).type}". Valid types: ${Object.keys(OPERATION_SCHEMAS).join(', ')}.` };
+  if (!schema)
+    return {
+      ok: false,
+      message: `Unknown operation type "${(op as { type: string }).type}". Valid types: ${Object.keys(OPERATION_SCHEMAS).join(', ')}.`
+    };
   const r = schema.safeParse(op);
   if (!r.success) return { ok: false, message: r.error.issues.map((i) => `${i.path.join('.') || 'operation'}: ${i.message}`).join('; ') };
   return { ok: true, op: r.data as EditOperation };

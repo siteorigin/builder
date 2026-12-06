@@ -95,10 +95,13 @@ describe('holding the preview while a save lands (#735)', () => {
     let n = 0;
     rename.mockImplementation(async (from, to) => {
       // The second file the save replaces that the preview watches (not a document or an editor variant).
-      if (watched(relative(dir, String(to)).split(sep).join('/')) && ++n === 2) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      if (watched(relative(dir, String(to)).split(sep).join('/')) && ++n === 2)
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
       return real(from, to);
     });
-    await expect(s.apply({ operations: [{ type: 'page.duplicate', pageId: about, title: 'Our team' }] }, { label: 'Duplicate page' })).rejects.toThrow('disk full');
+    await expect(
+      s.apply({ operations: [{ type: 'page.duplicate', pageId: about, title: 'Our team' }] }, { label: 'Duplicate page' })
+    ).rejects.toThrow('disk full');
     expect(steps.filter((step) => /^(held|released) /.test(step))).toEqual(['held 1', 'released 1']);
     // What did land is handed over, so the preview shows the files as they are on disk.
     const landed = steps.filter((step) => step.startsWith('write ')).map((step) => step.slice('write '.length));
@@ -110,6 +113,8 @@ describe('holding the preview while a save lands (#735)', () => {
     const { s } = await make();
     const about = s.state.site.pageOrder[1];
     expect(s.previewHold).toBeNull();
-    expect((await s.apply({ operations: [{ type: 'page.duplicate', pageId: about, title: 'Our team' }] }, { label: 'Duplicate page' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.duplicate', pageId: about, title: 'Our team' }] }, { label: 'Duplicate page' })).ok
+    ).toBe(true);
   });
 });

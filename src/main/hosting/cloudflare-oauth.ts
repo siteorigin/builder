@@ -157,7 +157,8 @@ class OAuthRefused extends Error {
 }
 
 /** Whether `config` can sign anyone in: a client, a loopback port, and a base that brings a refresh token. */
-export const cloudflareOAuthReady = (config: CloudflareOAuthConfig) => config.enabled && config.clientId.length > 0 && config.ports.length > 0 && config.scopes.base.includes('offline_access');
+export const cloudflareOAuthReady = (config: CloudflareOAuthConfig) =>
+  config.enabled && config.clientId.length > 0 && config.ports.length > 0 && config.scopes.base.includes('offline_access');
 
 export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: CloudflareOAuthOptions = {}): CloudflareOAuth {
   if (!config.clientId) return {};
@@ -166,7 +167,12 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
   const grants = cloudflareGrantPolicy(config.scopes);
 
   /** POST `fields` form-encoded to `url`, bounded in time: the parsed JSON body (null when it has none) and the status. */
-  async function post(url: string, fields: Record<string, string>, signal: AbortSignal, ms = opts.requestMs ?? CLOUDFLARE_OAUTH_REQUEST_MS): Promise<unknown> {
+  async function post(
+    url: string,
+    fields: Record<string, string>,
+    signal: AbortSignal,
+    ms = opts.requestMs ?? CLOUDFLARE_OAUTH_REQUEST_MS
+  ): Promise<unknown> {
     const timer = AbortSignal.timeout(ms);
     let res: Response;
     try {
@@ -193,7 +199,8 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
     } catch {
       body = null;
     }
-    if (!res.ok) throw new OAuthRefused(res.status, !!body && typeof body === 'object' && (body as { error?: unknown }).error === 'invalid_grant');
+    if (!res.ok)
+      throw new OAuthRefused(res.status, !!body && typeof body === 'object' && (body as { error?: unknown }).error === 'invalid_grant');
     return body;
   }
 
@@ -201,8 +208,18 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
    * The tokens in a token endpoint's answer, or null when it is not one. Their expiry counts from `asked`, when the
    * request was sent, so time the answer took to arrive is never counted as time the token has left.
    */
-  function tokensOf(body: unknown, needRefresh: boolean, asked: number): (Omit<HostingRenewal, 'grantedScopes'> & { grantedScopes: string[] | null }) | null {
-    const v = (body ?? {}) as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown; token_type?: unknown; scope?: unknown };
+  function tokensOf(
+    body: unknown,
+    needRefresh: boolean,
+    asked: number
+  ): (Omit<HostingRenewal, 'grantedScopes'> & { grantedScopes: string[] | null }) | null {
+    const v = (body ?? {}) as {
+      access_token?: unknown;
+      refresh_token?: unknown;
+      expires_in?: unknown;
+      token_type?: unknown;
+      scope?: unknown;
+    };
     if (!hostingTokenOk(v.access_token)) return null;
     if (typeof v.token_type !== 'string' || v.token_type.toLowerCase() !== 'bearer') return null;
     if (v.refresh_token !== undefined && !hostingTokenOk(v.refresh_token)) return null;
@@ -210,18 +227,33 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
     if (!Number.isSafeInteger(v.expires_in) || (v.expires_in as number) <= 0 || (v.expires_in as number) > 365 * 86_400) return null;
     // What was granted is the answer's to say (#2637): an author may turn an optional scope off on the consent page.
     const grantedScopes = grantedScopesOf(v.scope, grants.known);
-    return { accessToken: v.access_token, ...(v.refresh_token !== undefined ? { refreshToken: v.refresh_token as string } : {}), expiresAt: asked + (v.expires_in as number) * 1000, grantedScopes };
+    return {
+      accessToken: v.access_token,
+      ...(v.refresh_token !== undefined ? { refreshToken: v.refresh_token as string } : {}),
+      expiresAt: asked + (v.expires_in as number) * 1000,
+      grantedScopes
+    };
   }
 
   async function renew(refreshToken: string, signal: AbortSignal): Promise<HostingRenewal> {
     let body: unknown;
     const asked = now();
     try {
-      body = await post(CLOUDFLARE_OAUTH_TOKEN_URL, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: config.clientId }, signal, opts.renewMs ?? CLOUDFLARE_OAUTH_RENEW_MS);
+      body = await post(
+        CLOUDFLARE_OAUTH_TOKEN_URL,
+        { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: config.clientId },
+        signal,
+        opts.renewMs ?? CLOUDFLARE_OAUTH_RENEW_MS
+      );
     } catch (e) {
       // Refused outright: the grant is gone (revoked, expired, or a refresh token already used), and the author signs in
       // again. A busy or failing Cloudflare (429, 5xx) is never that, whatever its answer says.
-      const definite = e instanceof OAuthRefused && e.status >= 400 && e.status < 500 && e.status !== 429 && (e.status === 400 || e.status === 401 || e.invalidGrant);
+      const definite =
+        e instanceof OAuthRefused &&
+        e.status >= 400 &&
+        e.status < 500 &&
+        e.status !== 429 &&
+        (e.status === 400 || e.status === 401 || e.invalidGrant);
       if (definite) throw new HostingRenewalRefused('Cloudflare refused to renew the sign-in.');
       // Busy, failing or unreachable: the sign-in is kept for next time.
       throw e;
@@ -230,14 +262,23 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
     if (!renewed) throw new Error('Cloudflare’s answer to the renewal could not be read.');
     // Tokens rotated whatever the scopes say, and kept: a renewal whose scopes can't be read is kept allowing nothing
     // beyond the accounts, so whatever needs more asks the author to sign in again, never assumes it.
-    return { accessToken: renewed.accessToken, ...(renewed.refreshToken !== undefined ? { refreshToken: renewed.refreshToken } : {}), expiresAt: renewed.expiresAt, grantedScopes: renewed.grantedScopes ?? [] };
+    return {
+      accessToken: renewed.accessToken,
+      ...(renewed.refreshToken !== undefined ? { refreshToken: renewed.refreshToken } : {}),
+      expiresAt: renewed.expiresAt,
+      grantedScopes: renewed.grantedScopes ?? []
+    };
   }
 
   async function revoke(auth: HostingAuth, signal: AbortSignal): Promise<void> {
     if (auth.kind !== 'cloudflare-oauth') return;
     // The refresh token, which ends the grant (RFC 7009 §2.1): revoking access tokens is optional for a server, and one
     // that does not would make every sign-out say it could not be confirmed.
-    await post(CLOUDFLARE_OAUTH_REVOKE_URL, { token: auth.refreshToken, token_type_hint: 'refresh_token', client_id: config.clientId }, signal);
+    await post(
+      CLOUDFLARE_OAUTH_REVOKE_URL,
+      { token: auth.refreshToken, token_type_hint: 'refresh_token', client_id: config.clientId },
+      signal
+    );
   }
 
   const signIn: HostingBrowserSignIn = {
@@ -249,23 +290,45 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
       // The base, and what the controller asked for this time: only scopes the app knows, each once.
       const scope = [...new Set([...grants.base, ...(request?.scopes ?? []).filter((id) => grants.known.has(id))])].join(' ');
       const url = new URL(CLOUDFLARE_OAUTH_AUTHORIZE_URL);
-      url.search = new URLSearchParams({ response_type: 'code', client_id: config.clientId, redirect_uri: redirectUri, scope, state, code_challenge: challenge, code_challenge_method: 'S256' }).toString();
+      url.search = new URLSearchParams({
+        response_type: 'code',
+        client_id: config.clientId,
+        redirect_uri: redirectUri,
+        scope,
+        state,
+        code_challenge: challenge,
+        code_challenge_method: 'S256'
+      }).toString();
       return {
         url: url.href,
         state,
         async finish(code, signal) {
           /** A grant this sign-in will not keep, ended at Cloudflare: best effort, never waited on, never said. */
           const end = (t: { accessToken: string; refreshToken?: string; expiresAt: number }) =>
-            void revoke({ kind: 'cloudflare-oauth', accessToken: t.accessToken, refreshToken: t.refreshToken!, expiresAt: t.expiresAt, grantedScopes: [] }, AbortSignal.timeout(opts.requestMs ?? CLOUDFLARE_OAUTH_REQUEST_MS)).catch(() => undefined);
+            void revoke(
+              {
+                kind: 'cloudflare-oauth',
+                accessToken: t.accessToken,
+                refreshToken: t.refreshToken!,
+                expiresAt: t.expiresAt,
+                grantedScopes: []
+              },
+              AbortSignal.timeout(opts.requestMs ?? CLOUDFLARE_OAUTH_REQUEST_MS)
+            ).catch(() => undefined);
           // Traded on its own time, never cut off by Cancel: Cloudflare may have issued the grant before its answer came,
           // and an answer read after the sign-in was called off is ended at once rather than left live (#2637).
           const exchange = (async (): Promise<HostingAuth> => {
             let body: unknown;
             const asked = now();
             try {
-              body = await post(CLOUDFLARE_OAUTH_TOKEN_URL, { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: config.clientId, code_verifier: verifier }, new AbortController().signal);
+              body = await post(
+                CLOUDFLARE_OAUTH_TOKEN_URL,
+                { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: config.clientId, code_verifier: verifier },
+                new AbortController().signal
+              );
             } catch (e) {
-              if (e instanceof OAuthRefused && e.status < 500 && e.status !== 429) throw new HostingError('auth-rejected', 'Cloudflare did not accept the sign-in. Sign in to Cloudflare again.');
+              if (e instanceof OAuthRefused && e.status < 500 && e.status !== 429)
+                throw new HostingError('auth-rejected', 'Cloudflare did not accept the sign-in. Sign in to Cloudflare again.');
               throw new HostingError('failed', 'Cloudflare could not finish the sign-in just now. Try again in a few minutes.');
             }
             const t = tokensOf(body, true, asked);
@@ -274,7 +337,13 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
             // Tokens whose grant can't be told are not kept, and the grant they hold is ended.
             if (!t.grantedScopes) throw (end(t), unread);
             if (signal.aborted) throw (end(t), new HostingError('cancelled', 'The sign-in was called off.'));
-            return { kind: 'cloudflare-oauth', accessToken: t.accessToken, refreshToken: t.refreshToken!, expiresAt: t.expiresAt, grantedScopes: t.grantedScopes };
+            return {
+              kind: 'cloudflare-oauth',
+              accessToken: t.accessToken,
+              refreshToken: t.refreshToken!,
+              expiresAt: t.expiresAt,
+              grantedScopes: t.grantedScopes
+            };
           })();
           exchange.catch(() => undefined);
           // Called off: said at once, whatever the exchange comes to (ended above, should it bring a grant).

@@ -3,7 +3,18 @@
  * has never had one, saved once it is open and never again on reopening (a duplicate gets one of its own), and the
  * version an export was staged from, listed under the export's name only once the export is delivered.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,7 +32,12 @@ vi.mock('electron', () => ({
 }));
 
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+        .sort()
+    : [];
 
 // The website build without SvelteKit, as in review-build.test.ts.
 vi.mock('../../src/main/runtime/manager', async (original) => ({
@@ -36,13 +52,20 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       const html = dirname(f).endsWith('.html') ? join(out, dirname(f)) : join(out, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
       const source = readFileSync(join(dir, 'src/routes', f), 'utf8');
-      const shown = [...source.matchAll(/^\s*import NotFound from '(\.[^']+\/NotFound\.svelte)';$/gm)].map((m) => readFileSync(join(dir, 'src/routes', dirname(f), m[1]), 'utf8'));
+      const shown = [...source.matchAll(/^\s*import NotFound from '(\.[^']+\/NotFound\.svelte)';$/gm)].map((m) =>
+        readFileSync(join(dir, 'src/routes', dirname(f), m[1]), 'utf8')
+      );
       writeFileSync(html, [source, ...shown].join('\n'));
     }
     return { ok: true, logs: [] };
   }
 }));
-vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+vi.mock('../../src/main/runtime/stage', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/stage')>()),
+  KeptTools: class {
+    take = async () => ({ keep: async () => undefined });
+  }
+}));
 
 const { Controller } = await import('../../src/main/controller');
 const { HANDOVER_MARKER } = await import('../../src/main/project/handover-marker');
@@ -157,25 +180,39 @@ describe('a project handed over (#2405)', () => {
 });
 
 describe('a project handed over with a note (#2406)', () => {
-  it.each([['folder', false], ['zip', false], ['folder', true]] as const)('carries the client handover note into the exported project, which opens with it [%s, published content only: %s]', async (format, publishedOnly) => {
-    const dir = await project();
-    const c = await open(dir);
-    expect((await c.session!.apply({ operations: [{ type: 'handover.update', note: 'Hi Ana!\nStart on the Classes page.' }] }, { label: 'Edit handover note' })).ok).toBe(true);
-    // A copy a file manager left beside it, of an older note, never goes.
-    writeFileSync(join(dir, 'siteorigin', 'Copy of handover.json'), '{"note":"An older note"}');
-    const out = join(temp('out'), format === 'zip' ? 'noted.zip' : 'noted');
-    expect(await c.exportSourceTo(out, format, undefined, { publishedOnly })).toMatchObject({ ok: true });
-    await c.close();
-    let received = out;
-    if (format === 'zip') {
-      const zip = await readProjectZip(out);
-      if (zip.kind !== 'project') throw new Error('not a project ZIP');
-      received = await unpackProject(out, zip, temp('received'), 'noted');
+  it.each([
+    ['folder', false],
+    ['zip', false],
+    ['folder', true]
+  ] as const)(
+    'carries the client handover note into the exported project, which opens with it [%s, published content only: %s]',
+    async (format, publishedOnly) => {
+      const dir = await project();
+      const c = await open(dir);
+      expect(
+        (
+          await c.session!.apply(
+            { operations: [{ type: 'handover.update', note: 'Hi Ana!\nStart on the Classes page.' }] },
+            { label: 'Edit handover note' }
+          )
+        ).ok
+      ).toBe(true);
+      // A copy a file manager left beside it, of an older note, never goes.
+      writeFileSync(join(dir, 'siteorigin', 'Copy of handover.json'), '{"note":"An older note"}');
+      const out = join(temp('out'), format === 'zip' ? 'noted.zip' : 'noted');
+      expect(await c.exportSourceTo(out, format, undefined, { publishedOnly })).toMatchObject({ ok: true });
+      await c.close();
+      let received = out;
+      if (format === 'zip') {
+        const zip = await readProjectZip(out);
+        if (zip.kind !== 'project') throw new Error('not a project ZIP');
+        received = await unpackProject(out, zip, temp('received'), 'noted');
+      }
+      expect(existsSync(join(received, 'siteorigin', 'Copy of handover.json'))).toBe(false);
+      const client = await open(received);
+      expect(client.session!.state.handover?.note).toBe('Hi Ana!\nStart on the Classes page.');
     }
-    expect(existsSync(join(received, 'siteorigin', 'Copy of handover.json'))).toBe(false);
-    const client = await open(received);
-    expect(client.session!.state.handover?.note).toBe('Hi Ana!\nStart on the Classes page.');
-  });
+  );
 });
 
 describe('the milestone of an export (#1156)', () => {
@@ -277,7 +314,9 @@ describe('the milestone of an export (#1156)', () => {
     const r = await c.exportSourceTo(dest);
     expect(r.ok).toBe(true);
     expect(existsSync(dest)).toBe(true);
-    expect(r.warnings.join(' ')).toMatch(/couldn’t be saved in Saved versions as “Exported source project”: The list of saved versions could not be read/);
+    expect(r.warnings.join(' ')).toMatch(
+      /couldn’t be saved in Saved versions as “Exported source project”: The list of saved versions could not be read/
+    );
     expect(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).toBe('{ not json');
   });
 
@@ -285,7 +324,10 @@ describe('the milestone of an export (#1156)', () => {
     const dir = await project('Bookshop', 'Approved');
     const c = await open(dir);
     const capture = ProjectSession.prototype.captureExported;
-    vi.spyOn(ProjectSession.prototype, 'captureExported').mockImplementationOnce(async function (this: InstanceType<typeof ProjectSession>, name: string) {
+    vi.spyOn(ProjectSession.prototype, 'captureExported').mockImplementationOnce(async function (
+      this: InstanceType<typeof ProjectSession>,
+      name: string
+    ) {
       const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8'));
       writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, name: 'Changed outside' }, null, 2) + '\n');
       return capture.call(this, name);
@@ -318,13 +360,19 @@ describe('the milestone of an export (#1156)', () => {
     writeFileSync(join(dir, 'tests/api.test.js'), '// a test\n');
     const c = await open(dir);
     const capture = ProjectSession.prototype.captureExported;
-    vi.spyOn(ProjectSession.prototype, 'captureExported').mockImplementationOnce(async function (this: InstanceType<typeof ProjectSession>, name: string) {
+    vi.spyOn(ProjectSession.prototype, 'captureExported').mockImplementationOnce(async function (
+      this: InstanceType<typeof ProjectSession>,
+      name: string
+    ) {
       const captured = await capture.call(this, name);
       change(dir);
       return captured;
     });
     const dest = join(temp('out'), 'source');
-    expect(await c.exportSourceTo(dest)).toMatchObject({ ok: false, message: 'The project changed on disk while it was being exported. Export again.' });
+    expect(await c.exportSourceTo(dest)).toMatchObject({
+      ok: false,
+      message: 'The project changed on disk while it was being exported. Export again.'
+    });
     expect(existsSync(dest)).toBe(false);
     expect(listed(c)).toEqual(['Approved']);
     // Left alone, the same export goes through.
@@ -348,7 +396,10 @@ describe('the milestone of an export (#1156)', () => {
     }
     const c = await open(dir);
     const capture = ProjectSession.prototype.captureExported;
-    vi.spyOn(ProjectSession.prototype, 'captureExported').mockImplementationOnce(async function (this: InstanceType<typeof ProjectSession>, name: string) {
+    vi.spyOn(ProjectSession.prototype, 'captureExported').mockImplementationOnce(async function (
+      this: InstanceType<typeof ProjectSession>,
+      name: string
+    ) {
       const captured = await capture.call(this, name);
       mkdirSync(join(dir, 'tests/playwright-report'), { recursive: true });
       writeFileSync(join(dir, 'tests/playwright-report/index.html'), '<p>report</p>\n');

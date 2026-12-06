@@ -21,7 +21,8 @@ const STOCK = [ON, OFF, ON, ON, OFF, OFF, OFF, ON, ON];
 const SHIPPED = [ON, OFF, OFF, OFF, ON, ON, OFF, ON, ON];
 
 /** A stand-in Electron binary carrying `wire` (version 1) between other bytes. */
-const binary = (wire: number[]) => Buffer.concat([Buffer.from('\0ELF stand-in\0'), Buffer.from(SENTINEL), Buffer.from([1, wire.length, ...wire]), Buffer.from('\0rest')]);
+const binary = (wire: number[]) =>
+  Buffer.concat([Buffer.from('\0ELF stand-in\0'), Buffer.from(SENTINEL), Buffer.from([1, wire.length, ...wire]), Buffer.from('\0rest')]);
 const wireOf = (bytes: number[]) => ({ version: '1', ...Object.fromEntries(bytes.map((b, i) => [i, b])) });
 
 let dir: string;
@@ -124,7 +125,10 @@ describe('checking a packaged app', () => {
     await createPackage(join(dir, 'src'), join(app, 'Contents', 'Resources', 'app.asar'));
     const plist = (hash: string) => {
       const file = join(app, 'Contents', 'Info.plist');
-      writeFileSync(file, JSON.stringify({ CFBundleName: 'Builder', ElectronAsarIntegrity: { 'Resources/app.asar': { algorithm: 'SHA256', hash } } }));
+      writeFileSync(
+        file,
+        JSON.stringify({ CFBundleName: 'Builder', ElectronAsarIntegrity: { 'Resources/app.asar': { algorithm: 'SHA256', hash } } })
+      );
       execFileSync('/usr/bin/plutil', ['-convert', 'xml1', file]);
     };
     plist(asarHeaderHash(join(app, 'Contents', 'Resources', 'app.asar')));
@@ -142,6 +146,10 @@ describe('the macOS entitlements', () => {
     const keys = [...readFileSync('build/entitlements.mac.plist', 'utf8').matchAll(/<key>\s*([^<]+?)\s*<\/key>/g)].map((m) => m[1]);
     expect(keys).toEqual(['com.apple.security.cs.allow-jit', 'com.apple.security.cs.disable-library-validation']);
     const config = load(readFileSync('electron-builder.yml', 'utf8')) as { mac: Record<string, unknown> };
-    expect(config.mac).toMatchObject({ hardenedRuntime: true, entitlements: 'build/entitlements.mac.plist', entitlementsInherit: 'build/entitlements.mac.plist' });
+    expect(config.mac).toMatchObject({
+      hardenedRuntime: true,
+      entitlements: 'build/entitlements.mac.plist',
+      entitlementsInherit: 'build/entitlements.mac.plist'
+    });
   });
 });

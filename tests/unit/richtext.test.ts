@@ -5,7 +5,17 @@ import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import type { ComponentDefinition, InstanceNode, ProjectState, RichText } from '@shared/types';
-import { cleanBlocks, linkFromTarget, mergeLists, parseRichText, richTextToMarkdown, richTextToParagraphs, richTextToPlain, toRichText, withoutArticleForms } from '@shared/richtext';
+import {
+  cleanBlocks,
+  linkFromTarget,
+  mergeLists,
+  parseRichText,
+  richTextToMarkdown,
+  richTextToParagraphs,
+  richTextToPlain,
+  toRichText,
+  withoutArticleForms
+} from '@shared/richtext';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations, pageLinkReferences } from '@pipeline/apply';
@@ -41,12 +51,21 @@ const PRICING: DesignSpec = {
   componentId: 'pricing.plans',
   name: 'Pricing',
   properties: {
-    plans: P.list('Plans', 'Plan', { name: P.str('Name', 'Plan'), features: P.rich('Features', ['A feature'], { plainAs: 'check' }) }, [{ name: 'Consultation', features: ['Two hours in your home'] }])
+    plans: P.list('Plans', 'Plan', { name: P.str('Name', 'Plan'), features: P.rich('Features', ['A feature'], { plainAs: 'check' }) }, [
+      { name: 'Consultation', features: ['Two hours in your home'] }
+    ])
   },
   parts: { root: { nodeId: 'root', label: 'Pricing' } },
   build: (b) =>
     b.el('root', 'section', { name: 'Pricing' }, [
-      b.el('grid', 'ul', { name: 'Plans' }, [b.repeat('cards', 'plans', [b.el('plan', 'li', { name: 'Plan' }, [b.text('name', 'h3', { $item: 'name' }, { name: 'Name' }), b.rich('features', { $item: 'features' }, { name: 'Features' })])])])
+      b.el('grid', 'ul', { name: 'Plans' }, [
+        b.repeat('cards', 'plans', [
+          b.el('plan', 'li', { name: 'Plan' }, [
+            b.text('name', 'h3', { $item: 'name' }, { name: 'Name' }),
+            b.rich('features', { $item: 'features' }, { name: 'Features' })
+          ])
+        ])
+      ])
     ])
 };
 /**
@@ -60,7 +79,10 @@ const managedAs = (s: ProjectState, spec: DesignSpec): ComponentDefinition => {
   return s.components[id];
 };
 
-const p = (...spans: Array<string | Record<string, unknown>>) => ({ type: 'p', spans: spans.map((x) => (typeof x === 'string' ? { text: x } : x)) });
+const p = (...spans: Array<string | Record<string, unknown>>) => ({
+  type: 'p',
+  spans: spans.map((x) => (typeof x === 'string' ? { text: x } : x))
+});
 
 describe('rich text input', () => {
   const s = fresh();
@@ -74,10 +96,14 @@ describe('rich text input', () => {
   });
 
   it('keeps accepting the old ** and * markers', () => {
-    expect(norm('A **bold** and *italic* word')).toEqual([p('A ', { text: 'bold', strong: true }, ' and ', { text: 'italic', em: true }, ' word')]);
+    expect(norm('A **bold** and *italic* word')).toEqual([
+      p('A ', { text: 'bold', strong: true }, ' and ', { text: 'italic', em: true }, ' word')
+    ]);
     expect(norm(['**One**', '*Two*'])).toEqual([p({ text: 'One', strong: true }), p({ text: 'Two', em: true })]);
     expect(norm('***both***')).toEqual([p({ text: 'both', strong: true, em: true })]);
-    expect(norm('**bold *both* bold**')).toEqual([p({ text: 'bold', strong: true }, ' ', { text: 'both', strong: true, em: true }, ' ', { text: 'bold', strong: true })]);
+    expect(norm('**bold *both* bold**')).toEqual([
+      p({ text: 'bold', strong: true }, ' ', { text: 'both', strong: true, em: true }, ' ', { text: 'bold', strong: true })
+    ]);
   });
 
   it('leaves asterisks that are not marks alone', () => {
@@ -99,10 +125,18 @@ describe('rich text input', () => {
 
   it('stores a page ID for a link written as a route', () => {
     expect(norm(`See [our story](${about.route}) and [the team](${about.route}#team).`)).toEqual([
-      p('See ', { text: 'our story', link: { type: 'page', target: about.id } }, ' and ', { text: 'the team', link: { type: 'page', target: about.id, anchor: 'team' } }, '.')
+      p(
+        'See ',
+        { text: 'our story', link: { type: 'page', target: about.id } },
+        ' and ',
+        { text: 'the team', link: { type: 'page', target: about.id, anchor: 'team' } },
+        '.'
+      )
     ]);
     expect(norm(`[x](${about.id})`)).toEqual([p({ text: 'x', link: { type: 'page', target: about.id } })]);
-    expect(norm('[web](https://example.com/a "new tab")')).toEqual([p({ text: 'web', link: { type: 'url', target: 'https://example.com/a', newTab: true } })]);
+    expect(norm('[web](https://example.com/a "new tab")')).toEqual([
+      p({ text: 'web', link: { type: 'url', target: 'https://example.com/a', newTab: true } })
+    ]);
     expect(norm('[mail](mailto:hi@example.com)')).toEqual([p({ text: 'mail', link: { type: 'email', target: 'hi@example.com' } })]);
   });
 
@@ -114,7 +148,9 @@ describe('rich text input', () => {
 
   it('validates structured blocks and every link in them', () => {
     expect(norm([{ type: 'p', spans: [{ text: 'a', strong: true, junk: 1 }] }])).toEqual([p({ text: 'a', strong: true })]);
-    expect(norm([{ type: 'ul', items: [[{ text: 'a' }], [{ text: 'b', link: { type: 'page', target: about.id } }]] }])).toEqual([{ type: 'ul', items: [[{ text: 'a' }], [{ text: 'b', link: { type: 'page', target: about.id } }]] }]);
+    expect(norm([{ type: 'ul', items: [[{ text: 'a' }], [{ text: 'b', link: { type: 'page', target: about.id } }]] }])).toEqual([
+      { type: 'ul', items: [[{ text: 'a' }], [{ text: 'b', link: { type: 'page', target: about.id } }]] }
+    ]);
     expect(() => norm([{ type: 'p', spans: [{ text: 'a', link: { type: 'page', target: 'pg_nope' } }] }])).toThrow(/does not exist/);
     expect(() => norm([{ type: 'p', spans: [{ text: 'a', link: { type: 'url', target: 'javascript:alert(1)' } }] }])).toThrow(/http/);
     expect(() => norm([{ type: 'marquee', spans: [] }])).toThrow(/expected text or blocks/);
@@ -141,7 +177,17 @@ describe('rich text input', () => {
   it('reads back its own text form exactly', () => {
     const value = norm([
       { type: 'h3', spans: [{ text: 'Title * with star' }] },
-      { type: 'p', spans: [{ text: '- not a list, 2 * 3 [x] ' }, { text: 'bold', strong: true }, { text: ' ' }, { text: 'both', strong: true, em: true }, { text: ' ' }, { text: 'link', link: { type: 'page', target: about.id, anchor: 'team' } }] },
+      {
+        type: 'p',
+        spans: [
+          { text: '- not a list, 2 * 3 [x] ' },
+          { text: 'bold', strong: true },
+          { text: ' ' },
+          { text: 'both', strong: true, em: true },
+          { text: ' ' },
+          { text: 'link', link: { type: 'page', target: about.id, anchor: 'team' } }
+        ]
+      },
       { type: 'p', spans: [{ text: '1. not a list either' }] },
       { type: 'p', spans: [{ text: '### not a heading' }] },
       { type: 'p', spans: [{ text: '> not a quote' }] },
@@ -156,11 +202,34 @@ describe('rich text input', () => {
   describe('reads back its own text form for each case that needs care', () => {
     const team = { type: 'page', target: about.id, anchor: 'team' };
     const cases: Array<[string, RichText, ('ul' | 'ol' | 'check')?]> = [
-      ['marks that touch', [p({ text: 'a', strong: true }, { text: 'b', em: true }, { text: 'c', strong: true, em: true }, { text: 'd', strong: true }, 'e', { text: 'f', em: true })] as unknown as RichText],
-      ['a mark touching a link', [p({ text: 'a', strong: true }, { text: 'b', link: team }, { text: 'c', em: true })] as unknown as RichText],
+      [
+        'marks that touch',
+        [
+          p({ text: 'a', strong: true }, { text: 'b', em: true }, { text: 'c', strong: true, em: true }, { text: 'd', strong: true }, 'e', {
+            text: 'f',
+            em: true
+          })
+        ] as unknown as RichText
+      ],
+      [
+        'a mark touching a link',
+        [p({ text: 'a', strong: true }, { text: 'b', link: team }, { text: 'c', em: true })] as unknown as RichText
+      ],
       ['lines that start like numbered items', [p('1) not a list'), p('2. nor this'), p('3)also not')] as unknown as RichText],
-      ['URLs with parentheses', [p({ text: 'wiki', link: { type: 'url', target: 'https://en.wikipedia.org/wiki/Foo_(bar)' } }, ' ', { text: 'odd', link: { type: 'url', target: 'https://example.com/a)b(' } })] as unknown as RichText],
-      ['paragraphs in a field whose plain lines are items', [p('Intro'), { type: 'check', items: [[{ text: 'One' }], [{ text: '- two' }]] }, p('- dash'), p('Outro')] as unknown as RichText, 'check'],
+      [
+        'URLs with parentheses',
+        [
+          p({ text: 'wiki', link: { type: 'url', target: 'https://en.wikipedia.org/wiki/Foo_(bar)' } }, ' ', {
+            text: 'odd',
+            link: { type: 'url', target: 'https://example.com/a)b(' }
+          })
+        ] as unknown as RichText
+      ],
+      [
+        'paragraphs in a field whose plain lines are items',
+        [p('Intro'), { type: 'check', items: [[{ text: 'One' }], [{ text: '- two' }]] }, p('- dash'), p('Outro')] as unknown as RichText,
+        'check'
+      ],
       ['a page link with an anchor', [p({ text: 'the team', link: team })] as unknown as RichText]
     ];
     for (const [name, value, plainAs] of cases)
@@ -172,8 +241,15 @@ describe('rich text input', () => {
 
     it('reads each case as written by hand, too', () => {
       expect(norm('1) One\n2) Two')).toEqual([{ type: 'ol', items: [[{ text: 'One' }], [{ text: 'Two' }]] }]);
-      expect(norm('[wiki](https://en.wikipedia.org/wiki/Foo_(bar))')).toEqual([p({ text: 'wiki', link: { type: 'url', target: 'https://en.wikipedia.org/wiki/Foo_(bar)' } })]);
-      expect(norm('[**a** b](https://example.com/)')).toEqual([p({ text: 'a', strong: true, link: { type: 'url', target: 'https://example.com/' } }, ' ', { text: 'b', link: { type: 'url', target: 'https://example.com/' } })]);
+      expect(norm('[wiki](https://en.wikipedia.org/wiki/Foo_(bar))')).toEqual([
+        p({ text: 'wiki', link: { type: 'url', target: 'https://en.wikipedia.org/wiki/Foo_(bar)' } })
+      ]);
+      expect(norm('[**a** b](https://example.com/)')).toEqual([
+        p({ text: 'a', strong: true, link: { type: 'url', target: 'https://example.com/' } }, ' ', {
+          text: 'b',
+          link: { type: 'url', target: 'https://example.com/' }
+        })
+      ]);
       expect(norm('One\n\\|Two', 'check')).toEqual([{ type: 'check', items: [[{ text: 'One' }]] }, p('Two')]);
     });
 
@@ -208,27 +284,45 @@ describe('rich text input', () => {
   });
 
   it('reads a line ending in a backslash as a line break inside the block', () => {
-    expect(norm('Harbour Lane Studio\\\n12 Quay Street\\\nPort Town\n\nNext')).toEqual([p('Harbour Lane Studio\n12 Quay Street\nPort Town'), p('Next')]);
+    expect(norm('Harbour Lane Studio\\\n12 Quay Street\\\nPort Town\n\nNext')).toEqual([
+      p('Harbour Lane Studio\n12 Quay Street\nPort Town'),
+      p('Next')
+    ]);
     expect(norm('- One\\\n  more\n- Two')).toEqual([{ type: 'ul', items: [[{ text: 'One\nmore' }], [{ text: 'Two' }]] }]);
     // Only an odd run of backslashes breaks the line: an even run is escaped backslashes.
     expect(norm('C:\\\\\nNext')).toEqual([p('C:\\'), p('Next')]);
     expect(norm('A' + '\\'.repeat(5) + '\nB')).toEqual([p('A' + '\\'.repeat(2) + '\nB')]);
     // A marker is followed by any space but a line break.
     expect(norm('1.\u00a0Buy')).toEqual([{ type: 'ol', items: [[{ text: 'Buy' }]] }]);
-    expect(norm('###\u00a0Title\n-\u00a0Item')).toEqual([{ type: 'h3', spans: [{ text: 'Title' }] }, { type: 'ul', items: [[{ text: 'Item' }]] }]);
+    expect(norm('###\u00a0Title\n-\u00a0Item')).toEqual([
+      { type: 'h3', spans: [{ text: 'Title' }] },
+      { type: 'ul', items: [[{ text: 'Item' }]] }
+    ]);
     // A string never goes on into the next one, and old strings are read for their marks only.
     expect(norm(['A\\', 'B'])).toEqual([p('A\n'), p('B')]);
     expect(toRichText(['A\\', 'B'])).toEqual([p('A\\'), p('B')]);
   });
 
   it('keeps line breaks in structured blocks, without the spaces around them', () => {
-    expect(norm([{ type: 'p', spans: [{ text: 'a \r\n b' }, { text: ' bold \n', strong: true }, { text: 'c' }] }])).toEqual([p('a\nb ', { text: 'bold', strong: true }, '\nc')]);
+    expect(norm([{ type: 'p', spans: [{ text: 'a \r\n b' }, { text: ' bold \n', strong: true }, { text: 'c' }] }])).toEqual([
+      p('a\nb ', { text: 'bold', strong: true }, '\nc')
+    ]);
     // A carriage return alone is spacing, as it always was.
-    expect(norm([{ type: 'p', spans: [{ text: 'a\rb' }] }, { type: 'p', spans: [{ text: 'c\rd', strong: true }] }])).toEqual([p('a b'), p({ text: 'c d', strong: true })]);
+    expect(
+      norm([
+        { type: 'p', spans: [{ text: 'a\rb' }] },
+        { type: 'p', spans: [{ text: 'c\rd', strong: true }] }
+      ])
+    ).toEqual([p('a b'), p({ text: 'c d', strong: true })]);
     expect(toRichText(['A\rB'])).toEqual([p('A B')]);
     expect(norm([{ type: 'p', spans: [{ text: '\nlead and trail\n\n' }] }])).toEqual([p('\nlead and trail\n\n')]);
     // A block of breaks alone has nothing to show.
-    expect(norm([{ type: 'p', spans: [{ text: ' \n \n' }] }, { type: 'p', spans: [{ text: 'x' }] }])).toEqual([p('x')]);
+    expect(
+      norm([
+        { type: 'p', spans: [{ text: ' \n \n' }] },
+        { type: 'p', spans: [{ text: 'x' }] }
+      ])
+    ).toEqual([p('x')]);
     // Every break counts toward the size limit.
     expect(() => norm([{ type: 'p', spans: [{ text: 'a' + '\n'.repeat(20000) }] }])).toThrow(/too long/);
   });
@@ -237,7 +331,14 @@ describe('rich text input', () => {
     const value = norm([
       { type: 'p', spans: [{ text: 'Harbour Lane Studio\n12 Quay Street' }] },
       { type: 'p', spans: [{ text: 'ends with a backslash \\\nthen more' }] },
-      { type: 'p', spans: [{ text: 'Before ' }, { text: 'bold\nlink', strong: true, link: { type: 'page', target: about.id } }, { text: '\n- not a list' }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Before ' },
+          { text: 'bold\nlink', strong: true, link: { type: 'page', target: about.id } },
+          { text: '\n- not a list' }
+        ]
+      },
       { type: 'p', spans: [{ text: '\nstarts and ends with a break\n\n' }] },
       { type: 'h3', spans: [{ text: 'Two\nlines' }] },
       { type: 'h3', spans: [{ text: '\nAfter a break' }] },
@@ -318,12 +419,22 @@ describe('links inside rich text are real links', () => {
     expect(broken()).toEqual([]);
     const text = s.components['foundation.content.text'];
     (text.properties.body as { default: unknown }).default = [p('Read ', { text: 'this', link: gone })];
-    expect(broken()).toEqual([expect.objectContaining({ owner: { kind: 'component', id: text.id }, message: expect.stringContaining('default “Text” links to a page') })]);
+    expect(broken()).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'component', id: text.id },
+        message: expect.stringContaining('default “Text” links to a page')
+      })
+    ]);
     (text.properties.body as { default: unknown }).default = [];
     const plans = s.components['foundation.pricing.plans'];
     const list = plans.properties.plans as unknown as { label: string; default: Array<{ features: unknown }> };
     list.default[0].features = [{ type: 'check', items: [[{ text: 'See more', link: gone }]] }];
-    expect(broken()).toEqual([expect.objectContaining({ owner: { kind: 'component', id: plans.id }, message: expect.stringContaining(`default “${list.label}” links to a page`) })]);
+    expect(broken()).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'component', id: plans.id },
+        message: expect.stringContaining(`default “${list.label}” links to a page`)
+      })
+    ]);
     // A link to a page that exists is not reported, and neither is list data that only looks like a link.
     list.default[0].features = [{ type: 'check', items: [[{ text: 'About', link: { type: 'page', target: pageNamed(s, 'About').id } }]] }];
     expect(broken()).toEqual([]);
@@ -334,19 +445,49 @@ describe('links inside rich text are real links', () => {
     expect(broken()).toEqual([expect.objectContaining({ owner: { kind: 'component', id: cta.id } })]);
     (linkSchema as { default: unknown }).default = ctaDefault;
     (text.properties.body as { default: unknown }).default = [p({ text: 'file', link: { type: 'document', target: 'asset_gone' } })];
-    expect(broken()).toEqual([expect.objectContaining({ message: expect.stringContaining('default “Text” links to a document that is no longer in Assets') })]);
+    expect(broken()).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('default “Text” links to a document that is no longer in Assets') })
+    ]);
     (text.properties.body as { default: unknown }).default = [];
     list.default[0].features = [];
-    const data = applyOperations(s, [{ type: 'component.createCode', name: 'Data', source: '<p>x</p>\n', properties: { rows: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { type: { type: 'string', label: 'Type' }, target: { type: 'string', label: 'Target' } } } } }]);
+    const data = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Data',
+        source: '<p>x</p>\n',
+        properties: {
+          rows: {
+            type: 'list',
+            label: 'Rows',
+            itemLabel: 'Row',
+            fields: { type: { type: 'string', label: 'Type' }, target: { type: 'string', label: 'Target' } }
+          }
+        }
+      }
+    ]);
     const rows = data.state.components[data.results[0].definitionId as string].properties.rows as unknown as { default: unknown[] };
     rows.default = [{ id: 'r1', type: 'page', target: 'landing' }];
     expect(validateState(data.state).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
     // An unplaced code component whose list starts empty, with the link only in the default of a new item's field.
-    const r = applyOperations(s, [{ type: 'component.createCode', name: 'Notes', source: '<p>x</p>\n', properties: { notes: { type: 'list', label: 'Notes', itemLabel: 'Note', fields: { body: { type: 'richtext', label: 'Body' } } } } }]);
+    const r = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Notes',
+        source: '<p>x</p>\n',
+        properties: { notes: { type: 'list', label: 'Notes', itemLabel: 'Note', fields: { body: { type: 'richtext', label: 'Body' } } } }
+      }
+    ]);
     const code = r.state.components[r.results[0].definitionId as string];
-    (code.properties.notes as unknown as { fields: { body: { default: unknown } } }).fields.body.default = [p({ text: 'gone', link: gone })];
+    (code.properties.notes as unknown as { fields: { body: { default: unknown } } }).fields.body.default = [
+      p({ text: 'gone', link: gone })
+    ];
     const found = validateState(r.state).filter((d) => d.code === 'LINK_BROKEN');
-    expect(found).toEqual([expect.objectContaining({ owner: { kind: 'component', id: code.id }, message: 'Notes: the default “Notes › Body” links to a page that no longer exists.' })]);
+    expect(found).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'component', id: code.id },
+        message: 'Notes: the default “Notes › Body” links to a page that no longer exists.'
+      })
+    ]);
     expect(found[0]).not.toHaveProperty('nodeId');
   });
 
@@ -356,26 +497,53 @@ describe('links inside rich text are real links', () => {
     place(s, 'content.text');
     const invalid = () => validateState(s).filter((d) => d.code === 'BINDING_INVALID');
     expect(invalid()).toEqual([]);
-    const [nodeId] = Object.entries(def.tree!.nodes).find(([, n]) => n.kind === 'text' && n.rich && JSON.stringify(n.text) === '{"$prop":"body"}')!;
+    const [nodeId] = Object.entries(def.tree!.nodes).find(
+      ([, n]) => n.kind === 'text' && n.rich && JSON.stringify(n.text) === '{"$prop":"body"}'
+    )!;
     def.properties.body = { type: 'string', label: 'Body', default: 'Plain' };
-    expect(invalid()).toEqual([expect.objectContaining({ owner: { kind: 'component', id: def.id }, nodeId, message: expect.stringMatching(/string property as its text, which needs a richtext property/) })]);
+    expect(invalid()).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'component', id: def.id },
+        nodeId,
+        message: expect.stringMatching(/string property as its text, which needs a richtext property/)
+      })
+    ]);
     // A list item field, too.
     const plans = managedAs(s, PRICING);
-    const [featuresId] = Object.entries(plans.tree!.nodes).find(([, n]) => n.kind === 'text' && n.rich && JSON.stringify(n.text) === '{"$item":"features"}')!;
-    (plans.properties.plans as unknown as { fields: Record<string, unknown> }).fields.features = { type: 'string', label: 'Features', default: '' };
-    expect(invalid()).toEqual(expect.arrayContaining([expect.objectContaining({ owner: { kind: 'component', id: plans.id }, nodeId: featuresId })]));
+    const [featuresId] = Object.entries(plans.tree!.nodes).find(
+      ([, n]) => n.kind === 'text' && n.rich && JSON.stringify(n.text) === '{"$item":"features"}'
+    )!;
+    (plans.properties.plans as unknown as { fields: Record<string, unknown> }).fields.features = {
+      type: 'string',
+      label: 'Features',
+      default: ''
+    };
+    expect(invalid()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ owner: { kind: 'component', id: plans.id }, nodeId: featuresId })])
+    );
   });
 
   it('goes through instance and node content operations', () => {
     const { s, about, node } = withLink();
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const set = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'body', value: `**New** [link](${about.route})` }]).state;
-    expect((set.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.body).toEqual([p({ text: 'New', strong: true }, ' ', { text: 'link', link: { type: 'page', target: about.id } })]);
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'body', value: '[x](/missing/)' }])).toThrow(/no page or entry has/);
+    const set = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId: node.id, prop: 'body', value: `**New** [link](${about.route})` }
+    ]).state;
+    expect((set.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.body).toEqual([
+      p({ text: 'New', strong: true }, ' ', { text: 'link', link: { type: 'page', target: about.id } })
+    ]);
+    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'body', value: '[x](/missing/)' }])).toThrow(
+      /no page or entry has/
+    );
     const inserted = applyOperations(s, [{ type: 'node.insert', owner, primitive: 'richtext', text: 'One **two**' }]);
     const id = inserted.results[0].nodeId as string;
-    expect(inserted.state.pages[s.site.homePageId].nodes[id]).toMatchObject({ rich: true, text: [p('One ', { text: 'two', strong: true })] });
-    const edited = applyOperations(inserted.state, [{ type: 'node.setContent', owner, nodeId: id, field: 'text', value: '- a\n- b' }]).state;
+    expect(inserted.state.pages[s.site.homePageId].nodes[id]).toMatchObject({
+      rich: true,
+      text: [p('One ', { text: 'two', strong: true })]
+    });
+    const edited = applyOperations(inserted.state, [
+      { type: 'node.setContent', owner, nodeId: id, field: 'text', value: '- a\n- b' }
+    ]).state;
     expect(edited.pages[s.site.homePageId].nodes[id]).toMatchObject({ text: [{ type: 'ul', items: [[{ text: 'a' }], [{ text: 'b' }]] }] });
   });
 });
@@ -407,7 +575,9 @@ describe('generated rich text', () => {
   it('writes literal rich text through the same resolution', () => {
     const s = fresh();
     const about = pageNamed(s, 'About');
-    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, primitive: 'richtext', text: `[go](${about.route})` }]);
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, primitive: 'richtext', text: `[go](${about.route})` }
+    ]);
     // The home page links to About elsewhere too, so only the element written for this text is read.
     const literal = (state: ProjectState) => {
       const page = generateProject(state).get('src/routes/+page.svelte')!;
@@ -433,16 +603,28 @@ describe('generated rich text', () => {
     const def = catalogueComponent('foundation', 'pricing.plans')!;
     // Its code shows whatever list the value holds: no node of a design marks it.
     expect(def.tree).toBeUndefined();
-    const plans = def.properties.plans as unknown as { fields: Record<string, { plainAs?: string }>; default: Array<{ features: RichText }> };
+    const plans = def.properties.plans as unknown as {
+      fields: Record<string, { plainAs?: string }>;
+      default: Array<{ features: RichText }>;
+    };
     expect(plans.fields.features.plainAs).toBe('check');
     expect(plans.default[0].features[0].type).toBe('check');
   });
 
   describe('code components', () => {
     const code = (s: ProjectState, source: string, form: Record<string, unknown> = {}) => {
-      const r = applyOperations(s, [{ type: 'component.createCode', name: 'Note', source, properties: { body: { type: 'richtext', label: 'Body', default: 'Default **text**', ...form } } }]);
+      const r = applyOperations(s, [
+        {
+          type: 'component.createCode',
+          name: 'Note',
+          source,
+          properties: { body: { type: 'richtext', label: 'Body', default: 'Default **text**', ...form } }
+        }
+      ]);
       const defId = r.results[0].definitionId as string;
-      const node = makeInstance(r.state.components[defId], { body: normalizeRichText('A **b** [c](https://example.com/)', r.state, 'Body') });
+      const node = makeInstance(r.state.components[defId], {
+        body: normalizeRichText('A **b** [c](https://example.com/)', r.state, 'Body')
+      });
       const page = r.state.pages[r.state.site.homePageId];
       page.nodes[node.id] = node;
       page.rootIds.push(node.id);
@@ -452,11 +634,15 @@ describe('generated rich text', () => {
     const helper = `<script>import SoRichText from '#lib/siteorigin/runtime/RichText.svelte'; let { body = [] } = $props();</script><SoRichText value={body} />`;
 
     it('passes paragraph strings to a property that declares no form, as code components always had', () => {
-      const out = generateProject(code(fresh(), `<script>let { body = [] } = $props();</script>{#each body as line}<p>{line}</p>{/each}`)).get('src/routes/+page.svelte')!;
+      const out = generateProject(
+        code(fresh(), `<script>let { body = [] } = $props();</script>{#each body as line}<p>{line}</p>{/each}`)
+      ).get('src/routes/+page.svelte')!;
       expect(out).toContain('body={["A **b** c"]}');
       // Importing the helper decides nothing: only the declaration does.
       expect(generateProject(code(fresh(), helper)).get('src/routes/+page.svelte')).toContain('body={["A **b** c"]}');
-      expect(generateProject(code(fresh(), helper, { codeForm: 'paragraphs' })).get('src/routes/+page.svelte')).toContain('body={["A **b** c"]}');
+      expect(generateProject(code(fresh(), helper, { codeForm: 'paragraphs' })).get('src/routes/+page.svelte')).toContain(
+        'body={["A **b** c"]}'
+      );
     });
 
     it('keeps a declared form as declared', () => {
@@ -494,7 +680,13 @@ describe('generated rich text', () => {
 
 /** Just enough HTML parsing to read server-rendered rich text the way the bridge copies the live DOM. */
 function domFromHtml(html: string): RichDomNode[] {
-  const decode = (t: string) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  const decode = (t: string) =>
+    t
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
   const root: { children: RichDomNode[] } = { children: [] };
   const stack: Array<{ children: RichDomNode[] }> = [root];
   for (const m of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?)([a-z0-9]+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g)) {
@@ -561,8 +753,33 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
       [
         { type: 'h3', spans: [{ text: 'A heading with ' }, { text: 'emphasis', em: true }] },
         { type: 'h4', spans: [{ text: 'A smaller one' }] },
-        { type: 'p', spans: [{ text: 'Plain, ' }, { text: 'bold', strong: true }, { text: ', ' }, { text: 'italic', em: true }, { text: ', ' }, { text: 'both', strong: true, em: true }, { text: ' & <tags> 2 * 3 **literal**.' }] },
-        { type: 'p', spans: [{ text: 'Links: ' }, { text: 'page', link: { type: 'page', target: about.id } }, { text: ' ' }, { text: 'anchor', link: { type: 'page', target: about.id, anchor: 'team' } }, { text: ' ' }, { text: 'bold link', strong: true, link: { type: 'url', target: 'https://example.com/a?b=1&c=2', newTab: true } }, { text: ' ' }, { text: 'mail', link: { type: 'email', target: 'hi@example.com' } }, { text: ' ' }, { text: 'jump', link: { type: 'anchor', target: 'top' } }] },
+        {
+          type: 'p',
+          spans: [
+            { text: 'Plain, ' },
+            { text: 'bold', strong: true },
+            { text: ', ' },
+            { text: 'italic', em: true },
+            { text: ', ' },
+            { text: 'both', strong: true, em: true },
+            { text: ' & <tags> 2 * 3 **literal**.' }
+          ]
+        },
+        {
+          type: 'p',
+          spans: [
+            { text: 'Links: ' },
+            { text: 'page', link: { type: 'page', target: about.id } },
+            { text: ' ' },
+            { text: 'anchor', link: { type: 'page', target: about.id, anchor: 'team' } },
+            { text: ' ' },
+            { text: 'bold link', strong: true, link: { type: 'url', target: 'https://example.com/a?b=1&c=2', newTab: true } },
+            { text: ' ' },
+            { text: 'mail', link: { type: 'email', target: 'hi@example.com' } },
+            { text: ' ' },
+            { text: 'jump', link: { type: 'anchor', target: 'top' } }
+          ]
+        },
         { type: 'blockquote', spans: [{ text: 'A quote' }] },
         { type: 'ul', items: [[{ text: 'Bullet' }], [{ text: 'With ' }, { text: 'bold', strong: true }]] },
         { type: 'p', spans: [{ text: 'Between lists' }] },
@@ -574,9 +791,20 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
       'Body'
     );
 
-  it('renders an article\'s section headings, and its pictures as figures with their captions (#395)', () => {
+  it("renders an article's section headings, and its pictures as figures with their captions (#395)", () => {
     const t = fresh();
-    t.assets.assets.img_a = { id: 'img_a', name: 'Kiln', file: 'static/assets/img_a-1a2b3c4d.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z', width: 800, height: 600 };
+    t.assets.assets.img_a = {
+      id: 'img_a',
+      name: 'Kiln',
+      file: 'static/assets/img_a-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'h',
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      width: 800,
+      height: 600
+    };
     const value: RichText = [
       { type: 'h2', spans: [{ text: 'Firing' }] },
       { type: 'image', assetId: 'img_a', alt: 'The kiln at night', caption: 'Cone 6 & <hot>' },
@@ -592,7 +820,16 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
 
   /** An article's code, blocks of code, tables, rules and lists inside list items (#1880). */
   const articleExtras = (): RichText => [
-    { type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' then ' }, { text: 'a < b', code: true, strong: true }, { text: '.' }] },
+    {
+      type: 'p',
+      spans: [
+        { text: 'Run ' },
+        { text: 'npm ci', code: true },
+        { text: ' then ' },
+        { text: 'a < b', code: true, strong: true },
+        { text: '.' }
+      ]
+    },
     { type: 'pre', spans: [{ text: 'if (a < b) {\n\treturn "<x>";\n}\n\n  done();' }] },
     { type: 'hr' },
     {
@@ -612,7 +849,7 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     { type: 'ul', items: [[{ text: 'Two' }]] }
   ];
 
-  it('renders an article\'s code, blocks of code, tables, rules and lists inside list items (#1880)', () => {
+  it("renders an article's code, blocks of code, tables, rules and lists inside list items (#1880)", () => {
     const out = html(articleExtras()).replace(/<!--[\s\S]*?-->/g, '');
     expect(out).toContain('<code>npm ci</code>');
     expect(out).toContain('<strong><code>a &lt; b</code></strong>');
@@ -624,20 +861,29 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     // A table without headings has no head.
     expect(out).toMatch(/<table><tbody><tr><td>no<\/td><td>heading<\/td><\/tr><\/tbody><\/table>/);
     // Each list inside an item is drawn inside it, its own kind, and the items after it go on in the same list.
-    expect(out).toMatch(/<ul class="so-rich--bullet"><li>One<ol class="so-rich--number"><li>Step a<\/li><li><ul class="so-rich--check"><li>Deep<\/li><\/ul><\/li><li>Step b<\/li><\/ol><\/li><li>Two<\/li><\/ul>/);
+    expect(out).toMatch(
+      /<ul class="so-rich--bullet"><li>One<ol class="so-rich--number"><li>Step a<\/li><li><ul class="so-rich--check"><li>Deep<\/li><\/ul><\/li><li>Step b<\/li><\/ol><\/li><li>Two<\/li><\/ul>/
+    );
   });
 
-  it('names a block of code\'s language on its code, as highlighters read it, and keeps only a language name (#2236)', () => {
-    const out = html([{ type: 'pre', spans: [{ text: 'ls -la' }], lang: 'bash' }, { type: 'pre', spans: [{ text: 'plain' }] }]).replace(/<!--[\s\S]*?-->/g, '');
+  it("names a block of code's language on its code, as highlighters read it, and keeps only a language name (#2236)", () => {
+    const out = html([
+      { type: 'pre', spans: [{ text: 'ls -la' }], lang: 'bash' },
+      { type: 'pre', spans: [{ text: 'plain' }] }
+    ]).replace(/<!--[\s\S]*?-->/g, '');
     expect(out).toContain('<pre class="so-rich__code"><code class="language-bash">ls -la</code></pre>');
     expect(out).toContain('<pre class="so-rich__code"><code>plain</code></pre>');
-    expect(normalizeRichText([{ type: 'pre', spans: [{ text: 'x' }], lang: 'c++' }], s, 'Body', undefined, { article: true })).toEqual([{ type: 'pre', spans: [{ text: 'x' }], lang: 'c++' }]);
+    expect(normalizeRichText([{ type: 'pre', spans: [{ text: 'x' }], lang: 'c++' }], s, 'Body', undefined, { article: true })).toEqual([
+      { type: 'pre', spans: [{ text: 'x' }], lang: 'c++' }
+    ]);
     // Not a language name, or a language on anything but a block of code: refused, never written into a class.
-    expect(() => normalizeRichText([{ type: 'pre', spans: [{ text: 'x' }], lang: 'a" onload="b' }], s, 'Body', undefined, { article: true })).toThrow();
+    expect(() =>
+      normalizeRichText([{ type: 'pre', spans: [{ text: 'x' }], lang: 'a" onload="b' }], s, 'Body', undefined, { article: true })
+    ).toThrow();
     expect(() => normalizeRichText([{ type: 'p', spans: [{ text: 'x' }], lang: 'js' }], s, 'Body', undefined, { article: true })).toThrow();
   });
 
-  it('reads an article\'s code, tables, rules and lists inside lists back from the page as they were (#1880)', () => {
+  it("reads an article's code, tables, rules and lists inside lists back from the page as they were (#1880)", () => {
     const value = articleExtras();
     const out = blocksFromDom(edited(html(value)), s.pages, { link: (href, newTab, rel) => linkFromTarget(href, s.pages, newTab, rel) });
     expect(out.droppedLinks).toBe(0);
@@ -649,7 +895,16 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
 
   it('renders clean semantic HTML', () => {
     const out = html(everything()).replace(/<!--[\s\S]*?-->/g, '');
-    for (const tag of ['<h3>', '<h4>', '<p>', '<blockquote>', '<ol class="so-rich--number">', '<ul class="so-rich--bullet">', '<ul class="so-rich--check">', '<strong><em>both</em></strong>'])
+    for (const tag of [
+      '<h3>',
+      '<h4>',
+      '<p>',
+      '<blockquote>',
+      '<ol class="so-rich--number">',
+      '<ul class="so-rich--bullet">',
+      '<ul class="so-rich--check">',
+      '<strong><em>both</em></strong>'
+    ])
       expect(out, tag).toContain(tag);
     expect(out).toContain('&lt;tags>');
     expect(out).toContain('href="/about/#team"');
@@ -669,7 +924,11 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
         {
           type: 'p',
           spans: [
-            { text: 'Paid', strong: true, link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['ugc', 'sponsored', 'ugc'] } },
+            {
+              text: 'Paid',
+              strong: true,
+              link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['ugc', 'sponsored', 'ugc'] }
+            },
             { text: 'review', em: true, link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['ugc'] } },
             { text: ', ' },
             { text: 'cited', link: { type: 'url', target: 'https://cite.example/', rel: ['nofollow'] } },
@@ -682,8 +941,12 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
       'Body'
     );
     const out = html(value).replace(/<!--[\s\S]*?-->/g, '');
-    expect(out).toMatch(/<a href="https:\/\/shop\.example\/" class="so-link" target="_blank" rel="noopener noreferrer sponsored ugc"><strong>Paid<\/strong><\/a>/);
-    expect(out).toMatch(/<a href="https:\/\/shop\.example\/" class="so-link" target="_blank" rel="noopener noreferrer ugc"><em>review<\/em><\/a>/);
+    expect(out).toMatch(
+      /<a href="https:\/\/shop\.example\/" class="so-link" target="_blank" rel="noopener noreferrer sponsored ugc"><strong>Paid<\/strong><\/a>/
+    );
+    expect(out).toMatch(
+      /<a href="https:\/\/shop\.example\/" class="so-link" target="_blank" rel="noopener noreferrer ugc"><em>review<\/em><\/a>/
+    );
     expect(out).toContain('<a href="https://cite.example/" class="so-link" rel="nofollow">cited</a>');
     // A link that says nothing has no rel at all, as before.
     expect(out).toContain('<a href="https://plain.example/" class="so-link">plain</a>');
@@ -693,7 +956,10 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
 
   it('gives a link a new tab’s tokens however it was given the new tab, each token once (#582)', async () => {
     const LinkView = (await import(/* @vite-ignore */ join(dir, 'Link.js'))).default as Component<Record<string, unknown>>;
-    const rel = (link: Record<string, unknown>) => render(LinkView, { props: { link } }).body.match(/<a [^>]*>/)![0].match(/ rel="([^"]*)"/)?.[1];
+    const rel = (link: Record<string, unknown>) =>
+      render(LinkView, { props: { link } })
+        .body.match(/<a [^>]*>/)![0]
+        .match(/ rel="([^"]*)"/)?.[1];
     const href = 'https://shop.example/';
     // A code component that opens a resolved link in a new tab ({ ...link, newTab: true }).
     expect(rel({ href, newTab: true, rel: 'sponsored' })).toBe('noopener noreferrer sponsored');
@@ -708,14 +974,19 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     const dom = edited(html(value)) as Array<Exclude<RichDomNode, string>>;
     dom[0].children[0] = 'Now read ';
     const next = blocksFromDom(dom, s.pages).blocks;
-    expect(next).toEqual([p('Now read ', { text: 'our', strong: true }, ' ', { text: 'story', link: { type: 'page', target: about.id } }, '.')]);
+    expect(next).toEqual([
+      p('Now read ', { text: 'our', strong: true }, ' ', { text: 'story', link: { type: 'page', target: about.id } }, '.')
+    ]);
     expect(normalizeRichText(next, s, 'Body')).toEqual(next);
   });
 
   it('keeps a page link’s ID through a route change after an inline edit', () => {
     const state = structuredClone(s);
     const value = normalizeRichText(`[story](${about.route})`, state, 'Body');
-    const back = blocksFromDom(edited(render(RichTextView, { props: { value: resolveRichText(value, { state }) } }).body), state.pages).blocks;
+    const back = blocksFromDom(
+      edited(render(RichTextView, { props: { value: resolveRichText(value, { state }) } }).body),
+      state.pages
+    ).blocks;
     const moved = applyOperations(state, [{ type: 'page.update', pageId: about.id, route: '/renamed/' }]).state;
     expect(resolveRichText(back, { state: moved })[0]).toEqual({ type: 'p', spans: [{ text: 'story', link: { href: '/renamed/' } }] });
   });
@@ -724,7 +995,14 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     const value = normalizeRichText(
       [
         { type: 'p', spans: [{ text: 'Harbour Lane Studio\n12 Quay Street\nPort Town' }] },
-        { type: 'p', spans: [{ text: 'A ' }, { text: 'bold\nbreak', strong: true, link: { type: 'url', target: 'https://example.com/' } }, { text: '\nB\n\n' }] },
+        {
+          type: 'p',
+          spans: [
+            { text: 'A ' },
+            { text: 'bold\nbreak', strong: true, link: { type: 'url', target: 'https://example.com/' } },
+            { text: '\nB\n\n' }
+          ]
+        },
         { type: 'p', spans: [{ text: 'a\nb', strong: true, em: true }, { text: '\nOne break at the end\n' }] },
         { type: 'ul', items: [[{ text: '\nOne' }], [{ text: 'Two\n' }]] }
       ],
@@ -745,22 +1023,40 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
   });
 
   it('renders the older form code components may still pass, with the list as its root', () => {
-    const markup = (props: Record<string, unknown>) => render(RichTextView, { props }).body.replace(/<!--[\s\S]*?-->/g, '').replace(/>\s+</g, '><').trim();
+    const markup = (props: Record<string, unknown>) =>
+      render(RichTextView, { props })
+        .body.replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/>\s+</g, '><')
+        .trim();
     // Selectors such as `.x > li` were written against this root.
-    expect(markup({ paragraphs: ['With **bold**', 'Second'], list: 'check', class: 'x', id: 'f' })).toBe('<ul class="so-rich so-rich--check x" id="f"><li>With <strong>bold</strong></li><li>Second</li></ul>');
+    expect(markup({ paragraphs: ['With **bold**', 'Second'], list: 'check', class: 'x', id: 'f' })).toBe(
+      '<ul class="so-rich so-rich--check x" id="f"><li>With <strong>bold</strong></li><li>Second</li></ul>'
+    );
     expect(markup({ paragraphs: ['One'], list: 'bullet', class: 'x' })).toBe('<ul class="so-rich so-rich--bullet x"><li>One</li></ul>');
     // Paragraphs and items of the same kind of list keep that form; anything else shows as written.
-    expect(markup({ value: [p('A'), { type: 'check', items: [[{ text: 'B' }]] }], list: 'check' })).toBe('<ul class="so-rich so-rich--check"><li>A</li><li>B</li></ul>');
-    expect(markup({ value: [p('A'), { type: 'ul', items: [[{ text: 'B' }]] }], list: 'bullet' })).toBe('<ul class="so-rich so-rich--bullet"><li>A</li><li>B</li></ul>');
-    expect(markup({ value: [{ type: 'h3', spans: [{ text: 'T' }] }, p('A')], list: 'check', class: 'x' })).toBe('<div class="so-rich x"><h3>T</h3><p>A</p></div>');
-    expect(markup({ value: [{ type: 'ul', items: [[{ text: 'B' }]] }], list: 'check' })).toBe('<div class="so-rich"><ul class="so-rich--bullet"><li>B</li></ul></div>');
+    expect(markup({ value: [p('A'), { type: 'check', items: [[{ text: 'B' }]] }], list: 'check' })).toBe(
+      '<ul class="so-rich so-rich--check"><li>A</li><li>B</li></ul>'
+    );
+    expect(markup({ value: [p('A'), { type: 'ul', items: [[{ text: 'B' }]] }], list: 'bullet' })).toBe(
+      '<ul class="so-rich so-rich--bullet"><li>A</li><li>B</li></ul>'
+    );
+    expect(markup({ value: [{ type: 'h3', spans: [{ text: 'T' }] }, p('A')], list: 'check', class: 'x' })).toBe(
+      '<div class="so-rich x"><h3>T</h3><p>A</p></div>'
+    );
+    expect(markup({ value: [{ type: 'ul', items: [[{ text: 'B' }]] }], list: 'check' })).toBe(
+      '<div class="so-rich"><ul class="so-rich--bullet"><li>B</li></ul></div>'
+    );
     expect(markup({ value: [], list: 'check', class: 'x' })).toBe('<ul class="so-rich so-rich--check x"></ul>');
     expect(markup({ paragraphs: ['One', '*Two*'], class: 'x' })).toBe('<div class="so-rich x"><p>One</p><p><em>Two</em></p></div>');
   });
 
   it('refuses an unsafe address that reaches the helper from a code component', () => {
-    const spans = ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,x', 'vbscript:x', ' javascript:alert(1)'].map((href, i) => ({ text: `t${i} `, link: { href } }));
-    const out = render(RichTextView, { props: { value: [{ type: 'p', spans: [...spans, { text: 'ok', link: { href: '/about/' } }] }] } }).body;
+    const spans = ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,x', 'vbscript:x', ' javascript:alert(1)'].map(
+      (href, i) => ({ text: `t${i} `, link: { href } })
+    );
+    const out = render(RichTextView, {
+      props: { value: [{ type: 'p', spans: [...spans, { text: 'ok', link: { href: '/about/' } }] }] }
+    }).body;
     expect(out).not.toMatch(/script:|data:|href=" /i);
     for (let i = 0; i < spans.length; i++) expect(out).toContain(`t${i} `);
     expect(out).toContain('href="/about/"');
@@ -771,14 +1067,25 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
   });
 });
 
-describe('an article\'s code, tables, rules and lists inside lists (#1880)', () => {
+describe("an article's code, tables, rules and lists inside lists (#1880)", () => {
   const s = fresh();
   const pages = Object.fromEntries(Object.values(s.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
   const read = (text: string) => parseRichText(text, { markdown: true, articles: true, link: (t, n, r) => linkFromTarget(t, pages, n, r) });
   const write = (blocks: RichText) => richTextToMarkdown(blocks, pages);
 
   const value: RichText = cleanBlocks([
-    { type: 'p', spans: [{ text: 'Use ' }, { text: 'a `tick`', code: true }, { text: ', ' }, { text: '`', code: true }, { text: ' and ' }, { text: 'x|y', code: true, em: true }, { text: ' with *stars* and `ticks`.' }] },
+    {
+      type: 'p',
+      spans: [
+        { text: 'Use ' },
+        { text: 'a `tick`', code: true },
+        { text: ', ' },
+        { text: '`', code: true },
+        { text: ' and ' },
+        { text: 'x|y', code: true, em: true },
+        { text: ' with *stars* and `ticks`.' }
+      ]
+    },
     { type: 'pre', spans: [{ text: '```\n- not a list\n---\n| not | a table |\n\tindented  twice' }] },
     { type: 'pre', spans: [{ text: 'int main();\n```' }], lang: 'c++' },
     { type: 'hr' },
@@ -815,7 +1122,7 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     expect(text).toContain('    - [x] Deepest');
   });
 
-  it('writes cells and code that look like the text form\'s own marks so they read back as they were', () => {
+  it("writes cells and code that look like the text form's own marks so they read back as they were", () => {
     const tricky: RichText = cleanBlocks([
       { type: 'table', head: true, rows: [[[{ text: '---' }]], [[{ text: ':--' }]], [[{ text: 'a<br>b' }]]] },
       { type: 'table', rows: [[[{ text: '---' }], [{ text: '-5' }]]] },
@@ -826,17 +1133,27 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
 
   it('refuses a table larger than a table holds, counted with every row as wide as the widest', () => {
     const rows = [Array.from({ length: 30 }, () => [{ text: 'x' }]), ...Array.from({ length: 167 }, () => [[{ text: 'y' }]])];
-    expect(() => normalizeRichText([{ type: 'table', rows }], s, 'Body', undefined, { article: true })).toThrow('a table has at most 30 columns and 5000 cells');
+    expect(() => normalizeRichText([{ type: 'table', rows }], s, 'Body', undefined, { article: true })).toThrow(
+      'a table has at most 30 columns and 5000 cells'
+    );
     // Empty cells past what a table holds are no columns of it: the words in it stay.
     const trailing = [Array.from({ length: 5001 }, () => []), ...Array.from({ length: 39 }, () => [[]]), [[{ text: 'kept' }]]];
-    expect(normalizeRichText([{ type: 'table', rows: trailing }], s, 'Body', undefined, { article: true })[0]).toMatchObject({ type: 'table', rows: expect.arrayContaining([expect.arrayContaining([[{ text: 'kept' }]])]) });
+    expect(normalizeRichText([{ type: 'table', rows: trailing }], s, 'Body', undefined, { article: true })[0]).toMatchObject({
+      type: 'table',
+      rows: expect.arrayContaining([expect.arrayContaining([[{ text: 'kept' }]])])
+    });
     const wide = [Array.from({ length: 31 }, (_, i) => [{ text: String(i) }])];
-    expect(() => normalizeRichText([{ type: 'table', rows: wide }], s, 'Body', undefined, { article: true })).toThrow('a table has at most 30 columns');
+    expect(() => normalizeRichText([{ type: 'table', rows: wide }], s, 'Body', undefined, { article: true })).toThrow(
+      'a table has at most 30 columns'
+    );
   });
 
   it('reads body lines side by side together in an article, a break or a table without headings still starting afresh', () => {
     const body = (lines: string[]) => normalizeRichText(lines, s, 'Body', undefined, { article: true });
-    expect(body(['A\\', 'B'])).toEqual([{ type: 'p', spans: [{ text: 'A\n' }] }, { type: 'p', spans: [{ text: 'B' }] }]);
+    expect(body(['A\\', 'B'])).toEqual([
+      { type: 'p', spans: [{ text: 'A\n' }] },
+      { type: 'p', spans: [{ text: 'B' }] }
+    ]);
     const headless = '| --- | --- |\n| a | b |';
     expect(body([headless, headless]).filter((b) => b.type === 'table')).toHaveLength(2);
     // Inside a fence, a line ending in a backslash or looking like a line of dashes is code like any other.
@@ -849,11 +1166,26 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     const started = performance.now();
     expect(body(['```', ...Array.from({ length: 2000 }, (_, i) => `line ${i} ${'x'.repeat(40)}`), '```'])[0].type).toBe('pre');
     expect(performance.now() - started).toBeLessThan(2000);
-    expect(body(['- One', '  - Two'])).toEqual([{ type: 'ul', items: [[{ text: 'One' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'Two' }]] }]);
+    expect(body(['- One', '  - Two'])).toEqual([
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: 'Two' }]] }
+    ]);
   });
 
   it('keeps the words a list item has after a list inside it in that item', () => {
-    const read = blocksFromDom([{ tag: 'ol', children: [{ tag: 'li', children: ['Before', { tag: 'ul', children: [{ tag: 'li', children: ['Child'] }] }, 'After'] }, { tag: 'li', children: ['Next'] }] }], pages, { link: () => null });
+    const read = blocksFromDom(
+      [
+        {
+          tag: 'ol',
+          children: [
+            { tag: 'li', children: ['Before', { tag: 'ul', children: [{ tag: 'li', children: ['Child'] }] }, 'After'] },
+            { tag: 'li', children: ['Next'] }
+          ]
+        }
+      ],
+      pages,
+      { link: () => null }
+    );
     expect(read.blocks).toEqual([
       { type: 'ol', items: [[{ text: 'Before\nAfter' }]] },
       { type: 'ul', depth: 1, items: [[{ text: 'Child' }]] },
@@ -868,13 +1200,19 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     expect(richTextToPlain(plain)).toContain('with `ticks`');
   });
 
-  it('is refused outside a collection entry\'s text, each with what it is', () => {
+  it("is refused outside a collection entry's text, each with what it is", () => {
     for (const [block, what] of [
       [{ type: 'pre', spans: [{ text: 'x' }] }, 'blocks of code'],
       [{ type: 'hr' }, 'horizontal rules'],
       [{ type: 'table', rows: [[[{ text: 'x' }]]] }, 'tables'],
       [{ type: 'p', spans: [{ text: 'x', code: true }] }, 'code'],
-      [[{ type: 'ul', items: [[{ text: 'a' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'b' }]] }], 'lists inside list items']
+      [
+        [
+          { type: 'ul', items: [[{ text: 'a' }]] },
+          { type: 'ul', depth: 1, items: [[{ text: 'b' }]] }
+        ],
+        'lists inside list items'
+      ]
     ] as const) {
       const input = Array.isArray(block) ? block : [block];
       expect(() => normalizeRichText(input, s, 'Body'), what).toThrow(`Body: ${what} can only be placed in a collection entry's text.`);
@@ -882,9 +1220,15 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     }
     // Typed as text, an article reads them; other text keeps the words.
     expect(normalizeRichText('```\nx\n```', s, 'Body', undefined, { article: true })).toEqual([{ type: 'pre', spans: [{ text: 'x' }] }]);
-    expect(normalizeRichText('```\nx\n```', s, 'Body')).toEqual([{ type: 'p', spans: [{ text: '```' }] }, { type: 'p', spans: [{ text: 'x' }] }, { type: 'p', spans: [{ text: '```' }] }]);
+    expect(normalizeRichText('```\nx\n```', s, 'Body')).toEqual([
+      { type: 'p', spans: [{ text: '```' }] },
+      { type: 'p', spans: [{ text: 'x' }] },
+      { type: 'p', spans: [{ text: '```' }] }
+    ]);
     // A block of code holds plain text only.
-    expect(() => normalizeRichText([{ type: 'pre', spans: [{ text: 'x', strong: true }] }], s, 'Body', undefined, { article: true })).toThrow('a block of code holds plain text only');
+    expect(() =>
+      normalizeRichText([{ type: 'pre', spans: [{ text: 'x', strong: true }] }], s, 'Body', undefined, { article: true })
+    ).toThrow('a block of code holds plain text only');
   });
 
   it('keeps its blocks canonical: depths one level at a time, an empty item that holds a list, square tables, code as written', () => {
@@ -901,21 +1245,40 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     ]);
     // An item with no words is left out where no deeper list follows it.
     expect(cleanBlocks([{ type: 'ul', items: [[{ text: 'a' }], []] }])).toEqual([{ type: 'ul', items: [[{ text: 'a' }]] }]);
-    expect(cleanBlocks([{ type: 'table', rows: [[[{ text: 'a' }]], [[], [{ text: '  b ' }]], [[]]] }])).toEqual([{ type: 'table', rows: [[[{ text: 'a' }], []], [[], [{ text: 'b' }]]] }]);
+    expect(cleanBlocks([{ type: 'table', rows: [[[{ text: 'a' }]], [[], [{ text: '  b ' }]], [[]]] }])).toEqual([
+      {
+        type: 'table',
+        rows: [
+          [[{ text: 'a' }], []],
+          [[], [{ text: 'b' }]]
+        ]
+      }
+    ]);
     expect(cleanBlocks([{ type: 'table', rows: [[[], []]] }])).toEqual([]);
-    expect(cleanBlocks([{ type: 'pre', spans: [{ text: '\r\n  \n  a  \r\n\tb \n\n' }] }])).toEqual([{ type: 'pre', spans: [{ text: '  a  \n\tb' }] }]);
+    expect(cleanBlocks([{ type: 'pre', spans: [{ text: '\r\n  \n  a  \r\n\tb \n\n' }] }])).toEqual([
+      { type: 'pre', spans: [{ text: '  a  \n\tb' }] }
+    ]);
     expect(cleanBlocks([{ type: 'pre', spans: [{ text: ' \n ' }] }])).toEqual([]);
     // Code within a line is one line, and stays apart from the words beside it.
-    expect(cleanBlocks([{ type: 'p', spans: [{ text: 'a ' }, { text: ' x\ny ', code: true }, { text: 'b' }] }])).toEqual([{ type: 'p', spans: [{ text: 'a ' }, { text: 'x y', code: true }, { text: ' b' }] }]);
+    expect(cleanBlocks([{ type: 'p', spans: [{ text: 'a ' }, { text: ' x\ny ', code: true }, { text: 'b' }] }])).toEqual([
+      { type: 'p', spans: [{ text: 'a ' }, { text: 'x y', code: true }, { text: ' b' }] }
+    ]);
     // Lists side by side join only at the same depth.
-    expect(mergeLists([{ type: 'ul', items: [[{ text: 'a' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'b' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'c' }]] }])).toEqual([
+    expect(
+      mergeLists([
+        { type: 'ul', items: [[{ text: 'a' }]] },
+        { type: 'ul', depth: 1, items: [[{ text: 'b' }]] },
+        { type: 'ul', depth: 1, items: [[{ text: 'c' }]] }
+      ])
+    ).toEqual([
       { type: 'ul', items: [[{ text: 'a' }]] },
       { type: 'ul', depth: 1, items: [[{ text: 'b' }], [{ text: 'c' }]] }
     ]);
   });
 
-  it('keeps a synced custom field\'s rich text to the forms such a field takes', () => {
-    const html = '<h2>T</h2><p>Use <code>x</code></p><pre>a\n b</pre><hr><table><tr><th>A</th><th>B</th></tr><tr><td></td><td>c</td></tr></table><ul><li>i<ul><li>j</li></ul></li></ul>';
+  it("keeps a synced custom field's rich text to the forms such a field takes", () => {
+    const html =
+      '<h2>T</h2><p>Use <code>x</code></p><pre>a\n b</pre><hr><table><tr><th>A</th><th>B</th></tr><tr><td></td><td>c</td></tr></table><ul><li>i<ul><li>j</li></ul></li></ul>';
     const value = fieldValue(html, 'richtext') as RichText;
     expect(value).toEqual([
       { type: 'h3', spans: [{ text: 'T' }] },
@@ -932,7 +1295,9 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
   it('gives plain text and paragraph strings their words', () => {
     expect(richTextToPlain(value)).toContain('A | B Code\ntwo\nlines bold a|b\n last');
     expect(richTextToPlain([{ type: 'hr' }, { type: 'p', spans: [{ text: 'x' }] }])).toBe('x');
-    expect(richTextToParagraphs([{ type: 'table', rows: [[[{ text: 'a' }], [{ text: 'b', strong: true }]]] }, { type: 'hr' }])).toEqual(['a **b**']);
+    expect(richTextToParagraphs([{ type: 'table', rows: [[[{ text: 'a' }], [{ text: 'b', strong: true }]]] }, { type: 'hr' }])).toEqual([
+      'a **b**'
+    ]);
   });
 });
 

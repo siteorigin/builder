@@ -50,7 +50,12 @@ async function shot(state, check, themes = BOTH) {
     await setTheme(theme);
     await win.mouse.move(10, 10);
     await pause(200);
-    const visible = await win.locator('.dock').locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator('.dock')
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.locator('.dock').screenshot({ path });
@@ -65,7 +70,8 @@ async function onlyContent() {
   await win.evaluate(() => {
     for (const k of Object.keys(localStorage)) if (k.startsWith('section:')) localStorage.removeItem(k);
     for (const id of ['content', 'prim-content', 'part-content']) localStorage.setItem(`section:${id}`, '1');
-    for (const id of ['style', 'component', 'advanced', 'part-style', 'prim-style', 'prim-actions', 'prim-advanced', 'design']) localStorage.setItem(`section:${id}`, '0');
+    for (const id of ['style', 'component', 'advanced', 'part-style', 'prim-style', 'prim-actions', 'prim-advanced', 'design'])
+      localStorage.setItem(`section:${id}`, '0');
   });
 }
 
@@ -108,7 +114,13 @@ const homeSections = () =>
       pageId: page.id,
       sections: Object.values(page.nodes)
         .filter((n) => n.kind === 'instance')
-        .map((n) => ({ id: n.id, name: n.name ?? state.components[n.definitionId]?.name, def: state.components[n.definitionId]?.name, props: n.props, schema: state.components[n.definitionId]?.properties }))
+        .map((n) => ({
+          id: n.id,
+          name: n.name ?? state.components[n.definitionId]?.name,
+          def: state.components[n.definitionId]?.name,
+          props: n.props,
+          schema: state.components[n.definitionId]?.properties
+        }))
     };
   });
 
@@ -148,7 +160,10 @@ async function openCard(title) {
 
 // ---- Project ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -177,7 +192,10 @@ async function insertNamed(name, query) {
   await openRail('Insert');
   const search = win.getByLabel('Search items to add');
   await search.fill(query);
-  await until(async () => (await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()).startsWith(name), `the ${name} result`);
+  await until(
+    async () => (await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()).startsWith(name),
+    `the ${name} result`
+  );
   await search.press('Enter');
   await win.locator('#dock-panel-inspect .insp-name h3', { hasText: name }).waitFor({ timeout: 30000 });
   await showRightPanel(win, 'inspect');
@@ -206,8 +224,22 @@ const textKey = (want) => Object.entries(hero.schema).find(([, s]) => s.type ===
 const headingKey = textKey(/^heading$/i);
 const primaryLabelKey = textKey(/primary.*label|^button label|^label/i);
 const seed = [];
-if (headingKey) seed.push({ type: 'instance.setProp', owner: { kind: 'page', id: home.pageId }, nodeId: hero.id, prop: headingKey, value: 'Calm, considered spaces for everyday living, working and the slow weekend mornings in between' });
-if (primaryLabelKey) seed.push({ type: 'instance.setProp', owner: { kind: 'page', id: home.pageId }, nodeId: hero.id, prop: primaryLabelKey, value: `${props[primaryLabelKey] ?? 'Start'} with a free consultation call` });
+if (headingKey)
+  seed.push({
+    type: 'instance.setProp',
+    owner: { kind: 'page', id: home.pageId },
+    nodeId: hero.id,
+    prop: headingKey,
+    value: 'Calm, considered spaces for everyday living, working and the slow weekend mornings in between'
+  });
+if (primaryLabelKey)
+  seed.push({
+    type: 'instance.setProp',
+    owner: { kind: 'page', id: home.pageId },
+    nodeId: hero.id,
+    prop: primaryLabelKey,
+    value: `${props[primaryLabelKey] ?? 'Start'} with a free consultation call`
+  });
 if (!seed.length) throw new Error(`no heading or button label on ${hero.def}: ${Object.keys(hero.schema).join(', ')}`);
 await applyOps(seed, 'Seed long hero words');
 await selectSection(hero.name);

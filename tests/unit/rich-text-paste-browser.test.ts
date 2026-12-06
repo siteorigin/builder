@@ -57,13 +57,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'rich-text-paste',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -102,7 +107,10 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the Inspector ri
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -135,7 +143,8 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the Inspector ri
 
   it('keeps paragraphs, subheadings, lists, quotes, bold, italic and links, and drops the copy’s styles', async () => {
     expect(await paste('Text', DOCS, DOCS_PLAIN)).toBe(true);
-    const form = 'Read **this** and *that* on [the site](https://example.com/x) or [our story](/about/).\n\n### Classes\n\n- One\n- Two\n\n1. First\n\n> Said well.';
+    const form =
+      'Read **this** and *that* on [the site](https://example.com/x) or [our story](/about/).\n\n### Classes\n\n- One\n- Two\n\n1. First\n\n> Said well.';
     expect(await field('Text').inputValue()).toBe(form);
     // The caret after what was pasted.
     expect(await page.evaluate<number>("document.querySelector('textarea').selectionStart")).toBe(form.length);
@@ -144,9 +153,18 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the Inspector ri
   });
 
   it('splits the paragraph the caret is in around pasted blocks, the caret after them, and reads a table’s rows as lines', async () => {
-    expect(await paste('Text', '<ul><li>One</li></ul><table><tr><td>First</td><td>Last</td></tr><tr><td>Mia</td><td>Lee</td></tr></table>', 'One', 4)).toBe(true);
+    expect(
+      await paste(
+        'Text',
+        '<ul><li>One</li></ul><table><tr><td>First</td><td>Last</td></tr><tr><td>Mia</td><td>Lee</td></tr></table>',
+        'One',
+        4
+      )
+    ).toBe(true);
     expect(await field('Text').inputValue()).toBe('Old\n\n- One\n\nFirst Last\n\nMia Lee\n\nwords.');
-    expect(await page.evaluate<number>("document.querySelector('textarea').selectionStart")).toBe('Old\n\n- One\n\nFirst Last\n\nMia Lee'.length);
+    expect(await page.evaluate<number>("document.querySelector('textarea').selectionStart")).toBe(
+      'Old\n\n- One\n\nFirst Last\n\nMia Lee'.length
+    );
   });
 
   it('is one step of the field’s own Undo', async () => {
@@ -157,7 +175,9 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the Inspector ri
   });
 
   it('pastes subheadings and quotes as paragraphs where the field shows none', async () => {
-    expect(await paste('Paragraphs', '<h2>Classes</h2><blockquote>Said <em>well</em>.</blockquote><ul><li>One</li></ul>', 'Classes')).toBe(true);
+    expect(await paste('Paragraphs', '<h2>Classes</h2><blockquote>Said <em>well</em>.</blockquote><ul><li>One</li></ul>', 'Classes')).toBe(
+      true
+    );
     expect(await field('Paragraphs').inputValue()).toBe('Classes\n\nSaid *well*.\n\n- One');
   });
 

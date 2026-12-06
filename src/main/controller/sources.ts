@@ -50,13 +50,19 @@ export class SourceCoordinator {
    * Stop took back never says it brought them in, and so is any sync that found the project up to date after one did;
    * a failure, and an up-to-date sync before anything landed, still say how the source is.
    */
-  private stagedRunStatus: Array<{ runId: string; session: ProjectSession; landed: boolean; failed: boolean; keep: () => Promise<void> }> = [];
+  private stagedRunStatus: Array<{ runId: string; session: ProjectSession; landed: boolean; failed: boolean; keep: () => Promise<void> }> =
+    [];
 
   /** Keep what the run that just ended staged (stagedRunStatus), in the order it was staged, decided once for each run. */
   async settleRunStatuses() {
     const staged = this.stagedRunStatus.splice(0);
     const kept = new Map<string, boolean>();
-    for (const item of staged) if (!kept.has(item.runId)) kept.set(item.runId, item.session.historyInfo().entries.some((e) => e.runId === item.runId && e.applied));
+    for (const item of staged)
+      if (!kept.has(item.runId))
+        kept.set(
+          item.runId,
+          item.session.historyInfo().entries.some((e) => e.runId === item.runId && e.applied)
+        );
     const changed = new Set<string>();
     const keep: Array<() => Promise<void>> = [];
     for (const item of staged) {
@@ -74,7 +80,13 @@ export class SourceCoordinator {
    * failure only while the sync is still wanted (`current`), as the closing or a stop may be what ended it. A status
    * that cannot be written is still shown in this opening.
    */
-  private async keepSyncStatus(s: ProjectSession, sourceId: string, binding: SourceDoc | undefined, r: SourceSyncResult, current: () => boolean): Promise<void> {
+  private async keepSyncStatus(
+    s: ProjectSession,
+    sourceId: string,
+    binding: SourceDoc | undefined,
+    r: SourceSyncResult,
+    current: () => boolean
+  ): Promise<void> {
     if (!binding || !keptSyncResult(r) || (!r.ok && !current()) || s.readOnly || s.state.sources?.[sourceId] !== binding) return;
     const statuses = this.context.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
     if (!statuses) return;
@@ -103,7 +115,9 @@ export class SourceCoordinator {
     if (this.context.session === s) this.syncStatusOf = { session: new WeakRef(s), statuses };
     // An opening whose file could not be read writes none over it: it may hold other sources' statuses.
     if (this.syncStatusUnread.has(s)) return Promise.resolve();
-    const write = this.syncStatusWrites.then(() => s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), statuses)).catch(() => false));
+    const write = this.syncStatusWrites.then(() =>
+      s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), statuses)).catch(() => false)
+    );
     this.syncStatusWrites = write;
     return write.then(() => undefined);
   }
@@ -124,7 +138,10 @@ export class SourceCoordinator {
     const saved = s.state.sources?.[sourceId];
     const { [sourceId]: status, ...rest } = statuses;
     const same = !!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved);
-    const next = same && status.lastSuccessAt ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt, ...(status.lastCounts ? { lastCounts: status.lastCounts } : {}) } } : rest;
+    const next =
+      same && status.lastSuccessAt
+        ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt, ...(status.lastCounts ? { lastCounts: status.lastCounts } : {}) } }
+        : rest;
     if (this.context.session === s) this.sourceSyncStatus = next;
     const written = this.writeSyncStatus(s, next);
     if (this.context.session === s && !this.peers.lifecycle.closing) this.peers.snapshots.sendSnapshot();
@@ -149,7 +166,11 @@ export class SourceCoordinator {
     const read = await readTextFile(file, MAX_RECORD_FILE_BYTES);
     if (!read.ok) {
       if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
-      if (read.problem === 'large') return { ok: false, message: `${name} is larger than ${MAX_RECORD_FILE_BYTES / 1024 / 1024} MB, the most a collection imports at a time. Split it into smaller files.` };
+      if (read.problem === 'large')
+        return {
+          ok: false,
+          message: `${name} is larger than ${MAX_RECORD_FILE_BYTES / 1024 / 1024} MB, the most a collection imports at a time. Split it into smaller files.`
+        };
       return { ok: false, message: `${name} isn’t saved as UTF-8 text. In the spreadsheet, save it as “CSV UTF-8”, then import again.` };
     }
     const text = read.text;
@@ -213,12 +234,18 @@ export class SourceCoordinator {
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     // The editor's Sync now waits for the assistant; an AI run's sync (#1964) is that run's, while it still holds the project.
-    if (run ? run.signal.aborted || this.context.aiRunId() !== run.id : this.context.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before syncing a source.' };
+    if (run ? run.signal.aborted || this.context.aiRunId() !== run.id : this.context.aiBusy())
+      return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before syncing a source.' };
     const abort = new AbortController();
     this.sourceSyncs.add(abort);
     const stop = () => abort.abort();
     if (run) run.signal.addEventListener('abort', stop, { once: true });
-    const current = () => !abort.signal.aborted && this.context.session === s && opening === this.peers.lifecycle.workspaceKey && !this.peers.lifecycle.closing && (!run || this.context.aiRunId() === run.id);
+    const current = () =>
+      !abort.signal.aborted &&
+      this.context.session === s &&
+      opening === this.peers.lifecycle.workspaceKey &&
+      !this.peers.lifecycle.closing &&
+      (!run || this.context.aiRunId() === run.id);
     const timing = perf.span('source.sync');
     let result: SourceSyncResult = closed;
     try {
@@ -250,9 +277,14 @@ export class SourceCoordinator {
             const now = s.state.sources?.[sourceId];
             return now && read !== null && sourceFingerprint(now) === read ? now : binding;
           };
-          this.stagedRunStatus.push({ runId: run.id, session: s, landed: r.ok && r.revision !== at, failed: !r.ok, keep: () => this.keepSyncStatus(s, sourceId, still(), r, () => this.context.session === s && !this.peers.lifecycle.closing) });
-        }
-        else await this.keepSyncStatus(s, sourceId, binding, r, current);
+          this.stagedRunStatus.push({
+            runId: run.id,
+            session: s,
+            landed: r.ok && r.revision !== at,
+            failed: !r.ok,
+            keep: () => this.keepSyncStatus(s, sourceId, still(), r, () => this.context.session === s && !this.peers.lifecycle.closing)
+          });
+        } else await this.keepSyncStatus(s, sourceId, binding, r, current);
         return r;
       }));
     } finally {
@@ -283,7 +315,10 @@ export class SourceCoordinator {
    * the engine's own reasons, a converter that may not run (each problem by its line), or one of the user's saved
    * secrets written into them.
    */
-  private sourceDraft(s: ProjectSession, draft: SourceSettingsDraft): Promise<{ state: ProjectState; source: SourceDoc } | { message: string }> {
+  private sourceDraft(
+    s: ProjectSession,
+    draft: SourceSettingsDraft
+  ): Promise<{ state: ProjectState; source: SourceDoc } | { message: string }> {
     return sourceDraftState(s.state, draft, sourceStores(s).secrets);
   }
 
@@ -302,9 +337,20 @@ export class SourceCoordinator {
     try {
       const made = await this.sourceDraft(s, draft);
       if ('message' in made) return { ok: false, message: made.message };
-      if (abort.signal.aborted || this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
-      const r = await sampleSource({ runner: sourceSyncRunner, secrets: sourceStores(s).secrets, signal: abort.signal }, made.state, made.source);
-      if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey) return { ok: false, message: 'The project was closed before the source was tested.' };
+      if (
+        abort.signal.aborted ||
+        this.context.session !== s ||
+        opening !== this.peers.lifecycle.workspaceKey ||
+        this.peers.lifecycle.closing
+      )
+        return closed;
+      const r = await sampleSource(
+        { runner: sourceSyncRunner, secrets: sourceStores(s).secrets, signal: abort.signal },
+        made.state,
+        made.source
+      );
+      if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey)
+        return { ok: false, message: 'The project was closed before the source was tested.' };
       return r;
     } finally {
       this.sourceSyncs.delete(abort);
@@ -315,26 +361,46 @@ export class SourceCoordinator {
    * Save source settings `draft`, once a Test of them now passes: a source is never saved that its next sync would
    * refuse, so a bad converter or mapping never claims its collection. Saved against the project as it was tested.
    */
-  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
+  async saveSource(
+    draft: SourceSettingsDraft,
+    opening: string,
+    base: string | null = null
+  ): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
     const s = this.context.session;
-    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return { ok: false, message: 'The project was closed before the source was saved.' };
+    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)
+      return { ok: false, message: 'The project was closed before the source was saved.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing a source.' };
     // Saved over the source's settings as the dialog was opened on them, never over a later change (its converter.mjs
     // edited outside the app, say).
     const now = Object.hasOwn(s.state.sources ?? {}, draft.sourceId) ? s.state.sources![draft.sourceId] : null;
-    if (sourceFingerprint(now) !== (base ?? sourceFingerprint(null))) return { ok: false, message: 'The source’s settings changed since they were opened here. Close this and open them again.' };
+    if (sourceFingerprint(now) !== (base ?? sourceFingerprint(null)))
+      return { ok: false, message: 'The source’s settings changed since they were opened here. Close this and open them again.' };
     const revision = s.revision;
     const tested = await this.testSource(draft, opening);
     if (!tested.ok) return tested;
-    if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return { ok: false, message: 'The project was closed before the source was saved.' };
+    if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)
+      return { ok: false, message: 'The project was closed before the source was saved.' };
     if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing a source.' };
-    const r = await s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation], expectedRevision: revision }, { label: `Save “${draft.name.trim()}”`, source: 'user' });
-    if (!r.ok) return { ok: false, message: r.error?.code === 'STALE_REVISION' ? 'The project changed while the source was being tested. Save it again.' : (r.error?.message ?? 'The source could not be saved.') };
+    const r = await s.apply(
+      { operations: [{ ...draft, type: 'source.upsert' } as EditOperation], expectedRevision: revision },
+      { label: `Save “${draft.name.trim()}”`, source: 'user' }
+    );
+    if (!r.ok)
+      return {
+        ok: false,
+        message:
+          r.error?.code === 'STALE_REVISION'
+            ? 'The project changed while the source was being tested. Save it again.'
+            : (r.error?.message ?? 'The source could not be saved.')
+      };
     const kept = this.syncStatusAfterSave(s, draft.sourceId, now);
     // Tested and saved here: these settings may sign in with the user's secrets.
     const saved = s.state.sources?.[draft.sourceId];
-    if (saved) await sourceStores(s).approvals.approve(s.state.manifest.projectId, saved).catch(() => undefined);
+    if (saved)
+      await sourceStores(s)
+        .approvals.approve(s.state.manifest.projectId, saved)
+        .catch(() => undefined);
     await kept;
     return { ok: true, revision: r.revision };
   }
@@ -354,11 +420,21 @@ export class SourceCoordinator {
       if (s !== project) return;
       // The same settings saved again change nothing a rollback could take back.
       const same = !!was && sourceFingerprint(was) === sourceFingerprint(s.state.sources?.[sourceId] ?? null);
-      if (runId) this.stagedRunStatus.push({ runId, session: s, landed: !same, failed: false, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
+      if (runId)
+        this.stagedRunStatus.push({
+          runId,
+          session: s,
+          landed: !same,
+          failed: false,
+          keep: () => this.syncStatusAfterSave(s, sourceId, was)
+        });
       else void this.syncStatusAfterSave(s, sourceId, was);
     },
     // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.
-    sync: (project, sourceId, runId, signal) => (this.context.session === project && this.peers.lifecycle.workspaceKey ? this.syncSource(sourceId, this.peers.lifecycle.workspaceKey, { id: runId, signal }) : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' }))
+    sync: (project, sourceId, runId, signal) =>
+      this.context.session === project && this.peers.lifecycle.workspaceKey
+        ? this.syncSource(sourceId, this.peers.lifecycle.workspaceKey, { id: runId, signal })
+        : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' })
   });
 
   /** The source tools' host for one run (#680), ended with `signal`; a sync it makes lands as a change of run `runId` (#1964). */

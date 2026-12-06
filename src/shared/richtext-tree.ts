@@ -12,7 +12,21 @@ import { withCount } from './link-count';
  *  check list, `href`, `newTab`, `rel` (its authored relationships, see LINK_RELS) and `event` (how its clicks are
  *  counted, as LINK_EVENT_ATTR says it: a name, or empty for its words) a link, `lang` a block of code's language (on
  *  its `pre`, or the `code` directly inside it). */
-export type RichDomNode = string | { tag: string; b?: boolean; i?: boolean; check?: boolean; href?: string; newTab?: boolean; rel?: string[]; event?: string; image?: RichDomImage; lang?: string; children: RichDomNode[] };
+export type RichDomNode =
+  | string
+  | {
+      tag: string;
+      b?: boolean;
+      i?: boolean;
+      check?: boolean;
+      href?: string;
+      newTab?: boolean;
+      rel?: string[];
+      event?: string;
+      image?: RichDomImage;
+      lang?: string;
+      children: RichDomNode[];
+    };
 /** A picture placed in an article's text (the Posts writer's figures): read only in article mode. */
 export interface RichDomImage {
   assetId: string;
@@ -56,14 +70,24 @@ function tableRows(table: Exclude<RichDomNode, string>): Array<{ head: boolean; 
     if (typeof n === 'string') return;
     const tag = n.tag.toLowerCase();
     if (tag === 'tr') {
-      const cells = n.children.filter((c): c is Exclude<RichDomNode, string> => typeof c !== 'string' && (c.tag.toLowerCase() === 'td' || c.tag.toLowerCase() === 'th'));
+      const cells = n.children.filter(
+        (c): c is Exclude<RichDomNode, string> => typeof c !== 'string' && (c.tag.toLowerCase() === 'td' || c.tag.toLowerCase() === 'th')
+      );
       rows.push({ head: inHead || (cells.length > 0 && cells.every((c) => c.tag.toLowerCase() === 'th')), cells });
     } else if (tag === 'thead' || tag === 'tbody' || tag === 'tfoot') n.children.forEach((c) => walk(c, tag === 'thead'));
   };
   table.children.forEach((c) => walk(c, false));
   return rows;
 }
-const TEXT_BLOCKS_ON_PAGE: Record<string, RichTextBlock['type']> = { h1: 'h3', h2: 'h3', h3: 'h3', h4: 'h4', h5: 'h4', h6: 'h4', blockquote: 'blockquote' };
+const TEXT_BLOCKS_ON_PAGE: Record<string, RichTextBlock['type']> = {
+  h1: 'h3',
+  h2: 'h3',
+  h3: 'h3',
+  h4: 'h4',
+  h5: 'h4',
+  h6: 'h4',
+  blockquote: 'blockquote'
+};
 /** In an article, a section heading stays one: the title above it is the page's h1. */
 const ARTICLE_BLOCK: Record<string, RichTextBlock['type']> = { ...TEXT_BLOCKS_ON_PAGE, h1: 'h2', h2: 'h2' };
 
@@ -71,7 +95,13 @@ const ARTICLE_BLOCK: Record<string, RichTextBlock['type']> = { ...TEXT_BLOCKS_ON
  * The blocks the edited element now holds. `droppedLinks` counts links whose destination cannot be stored; their
  * words stay as plain text.
  */
-export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: ArticleRead, indexes?: RichIndexes, routes?: RichRoutes): { blocks: RichText; droppedLinks: number } {
+export function blocksFromDom(
+  nodes: RichDomNode[],
+  pages: RichPages,
+  article?: ArticleRead,
+  indexes?: RichIndexes,
+  routes?: RichRoutes
+): { blocks: RichText; droppedLinks: number } {
   const TEXT_BLOCK = article ? ARTICLE_BLOCK : TEXT_BLOCKS_ON_PAGE;
   const blocks: RichBlock[] = [];
   let run: RichSpan[] = [];
@@ -156,7 +186,8 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     if (article && tag === 'table' && !list) {
       flush();
       // Its caption reads before it, as words of their own.
-      for (const c of n.children) if (typeof c !== 'string' && c.tag.toLowerCase() === 'caption') walk({ tag: 'p', children: c.children }, {});
+      for (const c of n.children)
+        if (typeof c !== 'string' && c.tag.toLowerCase() === 'caption') walk({ tag: 'p', children: c.children }, {});
       flush();
       const rows = tableRows(n);
       blocks.push({ type: 'table', rows: rows.map((r) => r.cells.map(cellRun)), ...(rows[0]?.head ? { head: true as const } : {}) });
@@ -166,7 +197,14 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     if (article && tag === 'figure') {
       flush();
       const img = n.image;
-      if (img && typeof img.assetId === 'string' && img.assetId) blocks.push({ type: 'image', assetId: img.assetId, alt: img.alt ?? '', ...(img.caption ? { caption: img.caption } : {}), ...(img.decorative ? { decorative: true } : {}) });
+      if (img && typeof img.assetId === 'string' && img.assetId)
+        blocks.push({
+          type: 'image',
+          assetId: img.assetId,
+          alt: img.alt ?? '',
+          ...(img.caption ? { caption: img.caption } : {}),
+          ...(img.decorative ? { decorative: true } : {})
+        });
       return;
     }
     if (tag === 'a' && n.href !== undefined) {
@@ -181,7 +219,7 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     if (tag === 'ul' || tag === 'ol') {
       flush();
       // Outside an article, a list inside a list has no stored form: its items join the outer one.
-      if (list && !article) return children(), flush();
+      if (list && !article) return (children(), flush());
       const outer: RichListBlock | null = list;
       // In an article it is a list of its own one level down, belonging to the item it is in: an item with no words
       // before it holds it all the same.

@@ -5,7 +5,19 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { breadcrumb } from '@shared/model';
 import { contentSection, installThemeDesigns, servicesGrid } from './fixtures/inspector-workflows-designs';
-import { clip, everySizeEdits, eyeAction, eyeFace, hideHereEdits, layerLabel, ownVisibility, rowVisibility, showHereEdits, type Size, type VisibilityEdit } from '@shared/layers';
+import {
+  clip,
+  everySizeEdits,
+  eyeAction,
+  eyeFace,
+  hideHereEdits,
+  layerLabel,
+  ownVisibility,
+  rowVisibility,
+  showHereEdits,
+  type Size,
+  type VisibilityEdit
+} from '@shared/layers';
 
 /**
  * A home page whose first section holds a Grid with a paragraph in it: Section > Grid > Text. The section is
@@ -19,7 +31,9 @@ function nested(built?: 'built') {
   const pageId = s.site.homePageId;
   const owner = { kind: 'page' as const, id: pageId };
   const run = (ops: EditOperation[]) => (s = applyOperations(s, ops).state);
-  run([{ type: 'node.insert', owner, parentId: null, index: 0, ...(built ? { definitionId: section.id } : { componentId: 'layout.section' }) }]);
+  run([
+    { type: 'node.insert', owner, parentId: null, index: 0, ...(built ? { definitionId: section.id } : { componentId: 'layout.section' }) }
+  ]);
   const sectionId = s.pages[pageId].rootIds[0];
   run([{ type: 'node.insert', owner, parentId: sectionId, slot: 'content', primitive: 'grid' }]);
   const gridId = (s.pages[pageId].nodes[sectionId] as InstanceNode).slots!.content.at(-1)!;
@@ -35,7 +49,21 @@ function nested(built?: 'built') {
     run([{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: grid.id }]);
     return s.pages[pageId].rootIds[0];
   };
-  return { get s() { return s; }, run, owner, pageId, section: sectionId, grid: gridId, para, at, node, insert, insertGrid };
+  return {
+    get s() {
+      return s;
+    },
+    run,
+    owner,
+    pageId,
+    section: sectionId,
+    grid: gridId,
+    para,
+    at,
+    node,
+    insert,
+    insertGrid
+  };
 }
 type T = ReturnType<typeof nested>;
 
@@ -106,7 +134,13 @@ describe('the breadcrumb shows every layer the selection sits in', () => {
     const card = tree.nodes.card as { children: string[] };
     tree.nodes.inner = { id: 'inner', kind: 'repeat', list: { $prop: 'items' }, children: ['card-title'] };
     card.children = card.children.map((c) => (c === 'card-title' ? 'inner' : c));
-    const crumbs = breadcrumb(t.s, { owner: t.owner, instancePath: [fg], nodeId: 'card-title', partId: 'cardTitle', itemPath: ['outer', 'inner'] });
+    const crumbs = breadcrumb(t.s, {
+      owner: t.owner,
+      instancePath: [fg],
+      nodeId: 'card-title',
+      partId: 'cardTitle',
+      itemPath: ['outer', 'inner']
+    });
     expect(crumbs.find((c) => c.ref?.nodeId === 'card')?.ref?.itemPath).toEqual(['outer']);
     expect(crumbs.find((c) => c.ref?.nodeId === 'grid')?.ref?.itemPath).toBeUndefined();
     expect(crumbs.at(-1)!.ref?.itemPath).toEqual(['outer', 'inner']);
@@ -149,7 +183,13 @@ describe('layer names', () => {
   it('say when a paragraph is empty', () => {
     const t = nested();
     t.run([{ type: 'node.setContent', owner: t.owner, nodeId: t.para, field: 'text', value: '   ' }]);
-    expect(layerLabel(t.s, t.node(t.para))).toEqual({ label: 'Text · empty', kind: 'Text', excerpt: 'empty', empty: true, full: 'Text, empty' });
+    expect(layerLabel(t.s, t.node(t.para))).toEqual({
+      label: 'Text · empty',
+      kind: 'Text',
+      excerpt: 'empty',
+      empty: true,
+      full: 'Text, empty'
+    });
   });
 
   it('keep a name the author gave after the copy changes', () => {
@@ -257,7 +297,10 @@ describe('visibility at the previewed size', () => {
     // "At every size" means it: a size's own hide goes too, and so does a size's own exception.
     hide(t, t.para, 'phone');
     hide(t, t.para, 'base');
-    expect(everySizeEdits(t.s, t.node(t.para), false)).toEqual([{ scope: 'phone', value: null }, { scope: 'base', value: null }]);
+    expect(everySizeEdits(t.s, t.node(t.para), false)).toEqual([
+      { scope: 'phone', value: null },
+      { scope: 'base', value: null }
+    ]);
     hide(t, t.para, 'phone', false);
     apply(t, t.para, everySizeEdits(t.s, t.node(t.para), true));
     expect(hiddenAt(t, t.para)).toEqual(['phone', 'tablet', 'desktop']);
@@ -290,7 +333,13 @@ describe('visibility at the previewed size', () => {
     expect(row(t, t.para, 'phone')).toMatchObject({ hiddenHere: false, hiddenBy: null });
     hide(t, t.section, 'phone', true, 'container');
     const onPhone = row(t, t.para, 'phone');
-    expect(onPhone.hiddenBy).toEqual({ id: t.section, part: { id: 'container', nodeId: 'inner' }, name: 'Section › Container', target: 'Section › Container', sizes: ['phone'] });
+    expect(onPhone.hiddenBy).toEqual({
+      id: t.section,
+      part: { id: 'container', nodeId: 'inner' },
+      name: 'Section › Container',
+      target: 'Section › Container',
+      sizes: ['phone']
+    });
     expect(row(t, t.grid, 'phone').hiddenBy?.part?.id).toBe('container');
     // The section itself still shows on phone: only what its Container holds is hidden.
     expect(hiddenAt(t, t.section)).toEqual([]);
@@ -310,7 +359,13 @@ describe('visibility at the previewed size', () => {
     hide(t, fg, 'phone', true, 'grid');
     const title = row(t, fg, 'phone', 'cardTitle');
     expect(title.hiddenHere).toBe(false);
-    expect(title.hiddenBy).toEqual({ id: fg, part: { id: 'grid', nodeId: 'grid' }, name: 'Services grid › Card grid', target: 'Services grid › Card grid', sizes: ['phone'] });
+    expect(title.hiddenBy).toEqual({
+      id: fg,
+      part: { id: 'grid', nodeId: 'grid' },
+      name: 'Services grid › Card grid',
+      target: 'Services grid › Card grid',
+      sizes: ['phone']
+    });
     expect(row(t, fg, 'desktop', 'cardTitle').hiddenBy).toBeNull();
   });
 
@@ -319,7 +374,12 @@ describe('visibility at the previewed size', () => {
     const fg = t.insertGrid();
     const def = t.s.components[(t.node(fg) as InstanceNode).definitionId];
     def.tree!.nodes['card-icon-wrap'].styles = { ...def.tree!.nodes['card-icon-wrap'].styles, phone: { hidden: true } };
-    expect(row(t, fg, 'phone', 'cardIcon').hiddenBy).toEqual({ id: fg, name: 'Services grid › Icon badge', target: 'Services grid', sizes: ['phone'] });
+    expect(row(t, fg, 'phone', 'cardIcon').hiddenBy).toEqual({
+      id: fg,
+      name: 'Services grid › Icon badge',
+      target: 'Services grid',
+      sizes: ['phone']
+    });
   });
 
   it('shows a placement again when another part on the same element also hides it', () => {
@@ -331,11 +391,22 @@ describe('visibility at the previewed size', () => {
     const same = 'copy';
     def.parts[same] = { nodeId: def.tree!.rootIds[0], label: 'Copy' };
     let s = made.state;
-    for (const partId of ['root', same]) s = applyOperations(s, [{ type: 'node.setStyle', owner: t.owner, nodeId: placed, partId, scope: 'base', property: 'hidden', value: true }]).state;
+    for (const partId of ['root', same])
+      s = applyOperations(s, [
+        { type: 'node.setStyle', owner: t.owner, nodeId: placed, partId, scope: 'base', property: 'hidden', value: true }
+      ]).state;
     const n = s.pages[t.pageId].nodes[placed];
     const edits = everySizeEdits(s, n, false);
-    expect(edits).toEqual(expect.arrayContaining([{ partId: 'root', scope: 'base', value: null }, { partId: same, scope: 'base', value: null }]));
-    for (const e of edits) s = applyOperations(s, [{ type: 'node.setStyle', owner: t.owner, nodeId: placed, partId: e.partId, scope: e.scope, property: 'hidden', value: e.value }]).state;
+    expect(edits).toEqual(
+      expect.arrayContaining([
+        { partId: 'root', scope: 'base', value: null },
+        { partId: same, scope: 'base', value: null }
+      ])
+    );
+    for (const e of edits)
+      s = applyOperations(s, [
+        { type: 'node.setStyle', owner: t.owner, nodeId: placed, partId: e.partId, scope: e.scope, property: 'hidden', value: e.value }
+      ]).state;
     expect(ownVisibility(s, s.pages[t.pageId].nodes[placed]).hiddenAt).toEqual([]);
   });
 
@@ -358,10 +429,19 @@ describe('visibility at the previewed size', () => {
     def.parts.text = { nodeId: def.tree!.rootIds[0], label: 'Text' };
     let s = made.state;
     const set = (partId: string, scope: Scope, property: string, value: unknown) =>
-      (s = applyOperations(s, [{ type: 'node.setStyle', owner: t.owner, nodeId: placed, partId, scope, property, value: value as never }]).state);
+      (s = applyOperations(s, [
+        { type: 'node.setStyle', owner: t.owner, nodeId: placed, partId, scope, property, value: value as never }
+      ]).state);
     const node = () => s.pages[t.pageId].nodes[placed];
     const apply = (edits: VisibilityEdit[]) => edits.forEach((e) => set(e.partId!, e.scope, 'hidden', e.value));
-    return { set, node, apply, get s() { return s; } };
+    return {
+      set,
+      node,
+      apply,
+      get s() {
+        return s;
+      }
+    };
   }
 
   it('hides on phone only without showing it on another size', () => {
@@ -437,14 +517,19 @@ describe('visibility at the previewed size', () => {
 });
 
 describe('the eye in Layers', () => {
-  const set = (t: T, scope: 'base' | Size, value: boolean | null) => t.run([{ type: 'node.setStyle', owner: t.owner, nodeId: t.para, scope, property: 'hidden', value }]);
+  const set = (t: T, scope: 'base' | Size, value: boolean | null) =>
+    t.run([{ type: 'node.setStyle', owner: t.owner, nodeId: t.para, scope, property: 'hidden', value }]);
   const click = (t: T, size: Size) => eyeAction(t.s, t.node(t.para), size).edits.forEach((e) => set(t, e.scope, e.value));
   const hiddenAt = (t: T) => ownVisibility(t.s, t.node(t.para)).hiddenAt;
 
   it('is pressed for a phone-only hide in the phone preview, and takes that hide away', () => {
     const t = nested();
     set(t, 'phone', true);
-    expect(eyeAction(t.s, t.node(t.para), 'phone')).toEqual({ pressed: true, action: 'Show on phone', edits: [{ scope: 'phone', value: null }] });
+    expect(eyeAction(t.s, t.node(t.para), 'phone')).toEqual({
+      pressed: true,
+      action: 'Show on phone',
+      edits: [{ scope: 'phone', value: null }]
+    });
     expect(eyeAction(t.s, t.node(t.para), 'desktop')).toMatchObject({ pressed: false, action: 'Hide at every size' });
     click(t, 'phone');
     expect(t.node(t.para).styles?.phone?.hidden).toBeUndefined();
@@ -455,7 +540,11 @@ describe('the eye in Layers', () => {
     const t = nested();
     click(t, 'desktop');
     expect(hiddenAt(t)).toEqual(['phone', 'tablet', 'desktop']);
-    expect(eyeAction(t.s, t.node(t.para), 'phone')).toEqual({ pressed: true, action: 'Show at every size', edits: [{ scope: 'base', value: null }] });
+    expect(eyeAction(t.s, t.node(t.para), 'phone')).toEqual({
+      pressed: true,
+      action: 'Show at every size',
+      edits: [{ scope: 'base', value: null }]
+    });
     click(t, 'phone');
     expect(hiddenAt(t)).toEqual([]);
   });
@@ -473,7 +562,11 @@ describe('the eye in Layers', () => {
     const t = nested();
     set(t, 'base', true);
     set(t, 'phone', false);
-    expect(eyeAction(t.s, t.node(t.para), 'phone')).toEqual({ pressed: false, action: 'Hide at every size', edits: [{ scope: 'phone', value: null }] });
+    expect(eyeAction(t.s, t.node(t.para), 'phone')).toEqual({
+      pressed: false,
+      action: 'Hide at every size',
+      edits: [{ scope: 'phone', value: null }]
+    });
     click(t, 'phone');
     expect(hiddenAt(t)).toEqual(['phone', 'tablet', 'desktop']);
   });
@@ -488,9 +581,27 @@ describe('the eye in Layers', () => {
       { steps: [], want: { phone: open, tablet: open, desktop: open } },
       { steps: [['phone', true]], want: { phone: here('phone'), tablet: open, desktop: open } },
       { steps: [['base', true]], want: { phone: everywhere, tablet: everywhere, desktop: everywhere } },
-      { steps: [['base', true], ['phone', true]], want: { phone: here('phone'), tablet: everywhere, desktop: everywhere } },
-      { steps: [['base', true], ['phone', false]], want: { phone: open, tablet: everywhere, desktop: everywhere } },
-      { steps: [['tablet', true], ['desktop', true]], want: { phone: open, tablet: here('tablet'), desktop: here('desktop') } }
+      {
+        steps: [
+          ['base', true],
+          ['phone', true]
+        ],
+        want: { phone: here('phone'), tablet: everywhere, desktop: everywhere }
+      },
+      {
+        steps: [
+          ['base', true],
+          ['phone', false]
+        ],
+        want: { phone: open, tablet: everywhere, desktop: everywhere }
+      },
+      {
+        steps: [
+          ['tablet', true],
+          ['desktop', true]
+        ],
+        want: { phone: open, tablet: here('tablet'), desktop: here('desktop') }
+      }
     ];
     for (const { steps, want } of cases)
       for (const size of ['phone', 'tablet', 'desktop'] as Size[]) {

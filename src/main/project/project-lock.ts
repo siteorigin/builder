@@ -15,7 +15,10 @@ export const LOCK_STALE_MS = 2 * 60_000;
 
 /** The project is open in another live SiteOrigin Builder (on this or another computer). */
 export class ProjectLockedError extends ProjectFormatError {
-  constructor(message: string, public readonly owner: LockOwner) {
+  constructor(
+    message: string,
+    public readonly owner: LockOwner
+  ) {
     super(message);
   }
 }
@@ -135,7 +138,12 @@ function processAlive(pid: unknown): boolean {
   }
 }
 
-export function judgeLock(path: string, seen: LockSeen, instanceId: string, force: boolean | string): { stale: boolean; owner: LockOwner; generation: string } {
+export function judgeLock(
+  path: string,
+  seen: LockSeen,
+  instanceId: string,
+  force: boolean | string
+): { stale: boolean; owner: LockOwner; generation: string } {
   const l = parseLock(seen.text);
   const generation = lockGeneration(seen);
   const owner: LockOwner = l
@@ -159,7 +167,11 @@ export function judgeLock(path: string, seen: LockSeen, instanceId: string, forc
  * on this computer left behind when it went is stale. This app's own (an opening of the same folder under way, a preview
  * started for it), one that cannot be read, and any other app's, however quiet, are never taken.
  */
-export function strictLockVerdict(path: string, seen: LockSeen, instanceId: string): { stale: boolean; owner: LockOwner; generation: string } {
+export function strictLockVerdict(
+  path: string,
+  seen: LockSeen,
+  instanceId: string
+): { stale: boolean; owner: LockOwner; generation: string } {
   const judged = judgeLock(path, seen, instanceId, false);
   const l = parseLock(seen.text);
   return { ...judged, stale: !!l && l.instance !== instanceId && l.host === hostname() && !processAlive(l.pid) };
@@ -192,7 +204,11 @@ export async function removeIfUnchanged(path: string, seen: LockSeen): Promise<b
  * period, or (`ownerGone`, an unlock) once a claim the owner of that generation left has sat unchanged for longer
  * than any command takes.
  */
-export async function claimLock(lockPath: string, generation: string, opts: { holder: string; waitMs?: number; ownerGone?: boolean }): Promise<string | null> {
+export async function claimLock(
+  lockPath: string,
+  generation: string,
+  opts: { holder: string; waitMs?: number; ownerGone?: boolean }
+): Promise<string | null> {
   const dir = dirname(lockPath);
   const prefix = `${basename(lockPath)}.${generation}.claim.`;
   const body = toJson({ pid: process.pid, host: hostname(), holder: opts.holder, started: new Date().toISOString() });
@@ -207,11 +223,15 @@ export async function claimLock(lockPath: string, generation: string, opts: { ho
     if (top) {
       const path = join(dir, `${prefix}${top}`);
       const seen = await readLock(path).catch(() => null);
-      if (!seen) next = top; // released just now: that number is free again
+      if (!seen)
+        next = top; // released just now: that number is free again
       else {
         const l = parseLock(seen.text) as (LockFile & { holder?: unknown }) | null;
         const quiet = unchangedFor(path, seen);
-        const dead = (l?.host === hostname() && !processAlive(l.pid)) || (opts.ownerGone && l?.holder === generation && quiet > OWNER_CLAIM_GRACE_MS) || quiet > LOCK_STALE_MS;
+        const dead =
+          (l?.host === hostname() && !processAlive(l.pid)) ||
+          (opts.ownerGone && l?.holder === generation && quiet > OWNER_CLAIM_GRACE_MS) ||
+          quiet > LOCK_STALE_MS;
         if (!dead) next = 0;
       }
     }
@@ -225,5 +245,6 @@ export async function claimLock(lockPath: string, generation: string, opts: { ho
 export async function removeClaims(lockPath: string, generation: string) {
   const dir = dirname(lockPath);
   const prefix = `${basename(lockPath)}.${generation}.claim.`;
-  for (const f of await fs.readdir(dir).catch(() => [] as string[])) if (f.startsWith(prefix)) await fs.rm(join(dir, f), { force: true }).catch(() => undefined);
+  for (const f of await fs.readdir(dir).catch(() => [] as string[]))
+    if (f.startsWith(prefix)) await fs.rm(join(dir, f), { force: true }).catch(() => undefined);
 }

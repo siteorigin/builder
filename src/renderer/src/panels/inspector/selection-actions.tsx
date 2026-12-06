@@ -34,30 +34,56 @@ export function wrapMenu(plan: ReturnType<typeof planLayers>, trail = true): Men
 /** Lock the selection against every change (#2404); a locked one is unlocked from the notice above its fields. */
 export function lockMenu(state: ProjectState, selection: ElementRef | null): MenuItem[] {
   const cmd = lockCommand(state, selection);
-  return cmd && !cmd.locked ? [{ separator: true }, { label: 'Lock', icon: <Lock />, hint: 'Against changes', onSelect: () => void cmd.run() }] : [];
+  return cmd && !cmd.locked
+    ? [{ separator: true }, { label: 'Lock', icon: <Lock />, hint: 'Against changes', onSelect: () => void cmd.run() }]
+    : [];
 }
 
 /** Delete for a part of a placed section that shows an optional property (#3356), as the canvas's menu offers it. */
 export function useDeletePartItems(selection: ElementRef): MenuItem[] {
   const seen = useStore((s) => partDeletable(s, selection));
-  return seen !== null ? [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(selection, seen) }] : [];
+  return seen !== null
+    ? [
+        { separator: true },
+        { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(selection, seen) }
+      ]
+    : [];
 }
 
 export function groupedItems(plan: ReturnType<typeof planLayers>, title: string, own: MenuItem[], batch: MenuItem[]): MenuItem[] {
   const ownItems = own.filter((it, i, all) => !(it.separator && (i === 0 || i === all.length - 1 || all[i - 1]?.separator)));
   if (!plan?.several) return [...ownItems, ...(ownItems.length && batch.length ? [{ separator: true }] : []), ...batch];
-  return [...(ownItems.length ? [{ heading: title }, ...ownItems, { separator: true }] : []), { heading: groupCount(plan.group) }, ...batch];
+  return [
+    ...(ownItems.length ? [{ heading: title }, ...ownItems, { separator: true }] : []),
+    { heading: groupCount(plan.group) },
+    ...batch
+  ];
 }
 
 /** What the Copy and Paste of the Inspector's actions do: Copy takes content from a page (the layers selected together
  *  with it, as planned when the menu was built), Paste goes after or inside the selection, on a page or in a component
  *  edited everywhere. */
 export function clipboardActions(owner: OwnerRef, plan: ReturnType<typeof planLayers>): CopyPasteActions {
-  return { copy: plan && owner.kind === 'page' ? asPlanned(plan, async (p) => void copySelection(p)) : null, paste: () => void pasteFromMenu() };
+  return {
+    copy: plan && owner.kind === 'page' ? asPlanned(plan, async (p) => void copySelection(p)) : null,
+    paste: () => void pasteFromMenu()
+  };
 }
 
 /** Edit with AI, plus a menu of everything else that can be done to the selection. */
-export function SelectionActions({ title, selection, items, group, ask = true }: { title: string; selection: ElementRef; items: MenuItem[]; group?: string; ask?: boolean }) {
+export function SelectionActions({
+  title,
+  selection,
+  items,
+  group,
+  ask = true
+}: {
+  title: string;
+  selection: ElementRef;
+  items: MenuItem[];
+  group?: string;
+  ask?: boolean;
+}) {
   const menu = useMenu();
   // A live session's viewer has no AI, and a collaborator only while the host allows it (#2778).
   const offered = useStore(editWithAiOffered);
@@ -67,7 +93,11 @@ export function SelectionActions({ title, selection, items, group, ask = true }:
     <>
       {ask && offered && (
         <Tooltip label="Edit with AI" shortcut="askAi">
-          <button className="icon-btn" aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`} onClick={() => askAiAbout(selection, true)}>
+          <button
+            className="icon-btn"
+            aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`}
+            onClick={() => askAiAbout(selection, true)}
+          >
             <Sparkles />
           </button>
         </Tooltip>
@@ -78,7 +108,9 @@ export function SelectionActions({ title, selection, items, group, ask = true }:
             className="icon-btn"
             {...menu.triggerProps()}
             aria-label={group ? `More actions for ${title} and the ${group} selected` : `More actions for ${title}`}
-            onClick={(e) => menu.openAt(e.currentTarget, items, group ? `Actions for ${title} and the ${group} selected` : `Actions for ${title}`)}
+            onClick={(e) =>
+              menu.openAt(e.currentTarget, items, group ? `Actions for ${title} and the ${group} selected` : `Actions for ${title}`)
+            }
           >
             <Ellipsis />
           </button>

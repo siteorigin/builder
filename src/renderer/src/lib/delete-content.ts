@@ -42,7 +42,9 @@ export function removalKey(state: ProjectState, owner: OwnerRef, tree: NodeTree,
     return styled.length ? [[axis, id, styled]] : [];
   });
   const set = instancesOf(state, def.id).flatMap(({ owner: at, node }) => {
-    const own = parts.filter(([pid]) => node.overrides?.[pid] !== undefined || node.itemOverrides?.[pid] !== undefined).map(([pid]) => [pid, node.overrides?.[pid] ?? null, node.itemOverrides?.[pid] ?? null]);
+    const own = parts
+      .filter(([pid]) => node.overrides?.[pid] !== undefined || node.itemOverrides?.[pid] !== undefined)
+      .map(([pid]) => [pid, node.overrides?.[pid] ?? null, node.itemOverrides?.[pid] ?? null]);
     return own.length ? [[at.kind, at.id, node.id, own]] : [];
   });
   return JSON.stringify([ids.map((id) => tree.nodes[id]), parts, variants, set]);

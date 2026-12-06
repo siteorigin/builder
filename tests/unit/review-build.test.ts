@@ -22,7 +22,12 @@ vi.mock('electron', () => ({
 
 /** Every file under `dir`, as forward-slash paths relative to it. */
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+        .sort()
+    : [];
 
 // The website build without SvelteKit, as in draft-export.test.ts: each page module becomes the HTML file a static
 // host serves at its address, and static/ is copied as it is.
@@ -39,13 +44,20 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       const html = dirname(f).endsWith('.html') ? join(out, dirname(f)) : join(out, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
       const source = readFileSync(join(dir, 'src/routes', f), 'utf8');
-      const shown = [...source.matchAll(/^\s*import NotFound from '(\.[^']+\/NotFound\.svelte)';$/gm)].map((m) => readFileSync(join(dir, 'src/routes', dirname(f), m[1]), 'utf8'));
+      const shown = [...source.matchAll(/^\s*import NotFound from '(\.[^']+\/NotFound\.svelte)';$/gm)].map((m) =>
+        readFileSync(join(dir, 'src/routes', dirname(f), m[1]), 'utf8')
+      );
       writeFileSync(html, [source, ...shown].join('\n'));
     }
     return { ok: true, logs: [] };
   }
 }));
-vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+vi.mock('../../src/main/runtime/stage', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/stage')>()),
+  KeptTools: class {
+    take = async () => ({ keep: async () => undefined });
+  }
+}));
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
@@ -84,13 +96,24 @@ const hash = (file: string) => createHash('sha256').update(readFileSync(file)).d
 /** Each file of the project's canonical documents and private records (revision, versions, History), by its bytes' hash. */
 const recordFiles = (dir: string): Record<string, string> => ({
   '.siteorigin/state.json': hash(join(dir, '.siteorigin/state.json')),
-  ...Object.fromEntries(['siteorigin', '.siteorigin/versions', '.siteorigin/history'].flatMap((root) => filesIn(join(dir, root)).map((f) => [`${root}/${f}`, hash(join(dir, root, f))])))
+  ...Object.fromEntries(
+    ['siteorigin', '.siteorigin/versions', '.siteorigin/history'].flatMap((root) =>
+      filesIn(join(dir, root)).map((f) => [`${root}/${f}`, hash(join(dir, root, f))])
+    )
+  )
 });
 
 /** What the project knows of its publication: the record, the redirects, its revision, its versions and History. */
 const publication = (c: InstanceType<typeof Controller>) => {
   const snap = c.snapshot()!;
-  return JSON.stringify({ published: snap.state.published ?? null, redirects: snap.state.site.redirects ?? [], revision: snap.revision, versions: snap.versions, history: snap.history, exports: snap.recentExports });
+  return JSON.stringify({
+    published: snap.state.published ?? null,
+    redirects: snap.state.site.redirects ?? [],
+    revision: snap.revision,
+    versions: snap.versions,
+    history: snap.history,
+    exports: snap.recentExports
+  });
 };
 
 /**
@@ -159,8 +182,14 @@ describe('staging a review build', () => {
   it('refuses a folder that exists or one inside the project, as the export does', async () => {
     const { c, dir } = await exportedBookshop();
     const files = recordFiles(dir);
-    expect(await c.stageReviewBuild(temp('taken'))).toMatchObject({ ok: false, message: 'Choose a new folder; the export never overwrites an existing location.' });
-    expect(await c.stageReviewBuild(join(dir, 'review'))).toMatchObject({ ok: false, message: 'Choose a location outside the project folder.' });
+    expect(await c.stageReviewBuild(temp('taken'))).toMatchObject({
+      ok: false,
+      message: 'Choose a new folder; the export never overwrites an existing location.'
+    });
+    expect(await c.stageReviewBuild(join(dir, 'review'))).toMatchObject({
+      ok: false,
+      message: 'Choose a location outside the project folder.'
+    });
     expect(env.builds).toBe(0);
     expect(recordFiles(dir)).toEqual(files);
   });

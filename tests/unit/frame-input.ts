@@ -8,7 +8,9 @@ import type { Frame, Page } from 'playwright';
  * hover. For a test's `beforeAll`, where `expect.poll` is not available.
  */
 export async function inputReachesFrame(page: Page, frame: Frame, at = { x: 1, y: 1 }, timeout = 10000): Promise<void> {
-  await frame.evaluate(`window.__inputReached = false; addEventListener('pointermove', () => (window.__inputReached = true), { capture: true, once: true })`);
+  await frame.evaluate(
+    `window.__inputReached = false; addEventListener('pointermove', () => (window.__inputReached = true), { capture: true, once: true })`
+  );
   const until = Date.now() + timeout;
   // Alternate between two points: a move to where the pointer already is fires nothing.
   for (let nudge = 0; ; nudge++) {

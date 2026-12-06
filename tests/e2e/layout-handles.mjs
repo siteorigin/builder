@@ -13,22 +13,72 @@ const frame = await createProject(win, { name: 'Layout Studio', parentDir: join(
 await win.evaluate(async () => {
   const home = (await window.builder.project.snapshot()).state.site.homePageId;
   const link = { type: 'page', target: home };
-  const made = await window.builder.project.apply({ operations: [{ type: 'component.upsert', name: 'Editable layout hero', properties: {},
-    parts: { root: { nodeId: 'root', label: 'Section' }, container: { nodeId: 'container', label: 'Container', styleControls: ['maxWidth', 'gap'] },
-      actions: { nodeId: 'actions', label: 'Actions', styleControls: ['gap'] } },
-    nodes: [{ kind: 'element', id: 'root', tag: 'section', styles: { base: { paddingBlock: '96px' } }, children: ['container'] },
-      { kind: 'element', id: 'container', tag: 'div', styles: { base: { marginInline: 'auto', layout: 'stack', gap: '24px' } }, children: ['heading', 'actions'] },
-      { kind: 'text', id: 'heading', tag: 'h1', text: 'Editable layout hero' },
-      { kind: 'element', id: 'actions', tag: 'div', styles: { base: { layout: 'row' } }, children: ['primary', 'secondary'] },
-      { kind: 'link', id: 'primary', label: 'Start a project', link, appearance: 'primary' },
-      { kind: 'link', id: 'secondary', label: 'See our work', link, appearance: 'secondary' }] }] }, { label: 'Make layout hero' });
+  const made = await window.builder.project.apply(
+    {
+      operations: [
+        {
+          type: 'component.upsert',
+          name: 'Editable layout hero',
+          properties: {},
+          parts: {
+            root: { nodeId: 'root', label: 'Section' },
+            container: { nodeId: 'container', label: 'Container', styleControls: ['maxWidth', 'gap'] },
+            actions: { nodeId: 'actions', label: 'Actions', styleControls: ['gap'] }
+          },
+          nodes: [
+            { kind: 'element', id: 'root', tag: 'section', styles: { base: { paddingBlock: '96px' } }, children: ['container'] },
+            {
+              kind: 'element',
+              id: 'container',
+              tag: 'div',
+              styles: { base: { marginInline: 'auto', layout: 'stack', gap: '24px' } },
+              children: ['heading', 'actions']
+            },
+            { kind: 'text', id: 'heading', tag: 'h1', text: 'Editable layout hero' },
+            { kind: 'element', id: 'actions', tag: 'div', styles: { base: { layout: 'row' } }, children: ['primary', 'secondary'] },
+            { kind: 'link', id: 'primary', label: 'Start a project', link, appearance: 'primary' },
+            { kind: 'link', id: 'secondary', label: 'See our work', link, appearance: 'secondary' }
+          ]
+        }
+      ]
+    },
+    { label: 'Make layout hero' }
+  );
   if (!made.ok) throw new Error(made.error?.message);
-  const placed = await window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, definitionId: made.results[0].definitionId }] }, { label: 'Place layout hero' });
+  const placed = await window.builder.project.apply(
+    {
+      operations: [
+        { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, definitionId: made.results[0].definitionId }
+      ]
+    },
+    { label: 'Place layout hero' }
+  );
   if (!placed.ok) throw new Error(placed.error?.message);
-  const base = await window.builder.project.apply({ operations: [
-    { type: 'node.setStyle', owner: { kind: 'page', id: home }, nodeId: placed.results[0].nodeId, partId: 'actions', scope: 'base', property: 'gap', value: '12px' },
-    { type: 'node.setStyle', owner: { kind: 'page', id: home }, nodeId: placed.results[0].nodeId, partId: 'container', scope: 'base', property: 'maxWidth', value: '960px' }
-  ] }, { label: 'Start layout sizes' });
+  const base = await window.builder.project.apply(
+    {
+      operations: [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'page', id: home },
+          nodeId: placed.results[0].nodeId,
+          partId: 'actions',
+          scope: 'base',
+          property: 'gap',
+          value: '12px'
+        },
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'page', id: home },
+          nodeId: placed.results[0].nodeId,
+          partId: 'container',
+          scope: 'base',
+          property: 'maxWidth',
+          value: '960px'
+        }
+      ]
+    },
+    { label: 'Start layout sizes' }
+  );
   if (!base.ok) throw new Error(base.error?.message);
 });
 
@@ -114,7 +164,10 @@ try {
   // The handle sits in the gap between the two buttons, level with them.
   const [first, second] = [await onScreen(actions.locator('a').first()), await onScreen(actions.locator('a').nth(1))];
   const g = await centre('layout-gap-x-0');
-  assert.ok(g.x >= first.right - 1 && g.x <= second.left + 1 && g.y > first.top && g.y < first.bottom, `the gap handle is between the buttons: ${JSON.stringify([first, second, g])}`);
+  assert.ok(
+    g.x >= first.right - 1 && g.x <= second.left + 1 && g.y > first.top && g.y < first.bottom,
+    `the gap handle is between the buttons: ${JSON.stringify([first, second, g])}`
+  );
 
   step('drag the gap toward 25px: it snaps to Large (24px) as it moves, and nothing is saved yet');
   await dragBy('layout-gap-x-0', 25 - startGap);
@@ -146,12 +199,18 @@ try {
 
   // Each handle sits on its edge of the box.
   const contBox = await onScreen(container);
-  assert.ok(Math.abs((await centre('layout-width-left')).x - contBox.left) < 2 && Math.abs((await centre('layout-width-right')).x - contBox.right) < 2, 'the handles sit on the box\u2019s edges');
+  assert.ok(
+    Math.abs((await centre('layout-width-left')).x - contBox.left) < 2 &&
+      Math.abs((await centre('layout-width-right')).x - contBox.right) < 2,
+    'the handles sit on the box\u2019s edges'
+  );
 
   step('Escape mid-drag puts the width back and saves nothing');
   // The left edge, dragged inward (to the right), narrows the box from both sides.
   await dragBy('layout-width-left', 100);
-  await eventually(async () => assert.ok((await edges(container)).width < startBox.width - 150, 'the page shows the narrower box while dragging'));
+  await eventually(async () =>
+    assert.ok((await edges(container)).width < startBox.width - 150, 'the page shows the narrower box while dragging')
+  );
   await win.keyboard.press('Escape');
   await eventually(async () => assert.deepEqual(await edges(container), startBox, 'the width is back where it was'));
   assert.equal(await previews(), 0, 'no preview is left on the page');
@@ -169,7 +228,9 @@ try {
     assert.ok(Math.abs(b.left - startBox.left - (startBox.width - 720) / 2) <= 1, `both edges moved: ${JSON.stringify([startBox, b])}`);
   });
   await win.mouse.up();
-  const widthSaved = await landed(gapUndone, (s) => assert.deepEqual(heroNode(s).overrides?.container?.base?.maxWidth, { token: 'container.reading' }));
+  const widthSaved = await landed(gapUndone, (s) =>
+    assert.deepEqual(heroNode(s).overrides?.container?.base?.maxWidth, { token: 'container.reading' })
+  );
   assert.equal(applied(widthSaved).length, applied(gapUndone).length + 1, 'one history entry');
   await eventually(async () => assert.equal(await previews(), 0), 15000);
   assert.equal((await edges(container)).width, 720);
@@ -179,7 +240,9 @@ try {
   await win.locator('.rail [aria-label="Insert"]').click();
   const panel = win.locator('.side-panel-view:not([hidden])');
   await panel.locator('.insert-group[data-group="columns"]').waitFor();
-  await panel.locator('.insert-group[data-group="columns"] .insert-tile', { has: win.locator('strong', { hasText: /^2 columns$/ }) }).click();
+  await panel
+    .locator('.insert-group[data-group="columns"] .insert-tile', { has: win.locator('strong', { hasText: /^2 columns$/ }) })
+    .click();
   const gridId = await eventually(async () => {
     const grid = Object.values(homeNodes(await snap())).find((n) => n.kind === 'element' && n.name === 'Columns');
     assert.ok(grid, 'the columns are on the page');
@@ -193,13 +256,24 @@ try {
   await grid.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const divider = win.getByTestId('layout-split-0');
   await divider.waitFor();
-  const tracks = () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').map((v) => Number.parseFloat(v)));
+  const tracks = () =>
+    grid.evaluate((el) =>
+      getComputedStyle(el)
+        .gridTemplateColumns.split(' ')
+        .map((v) => Number.parseFloat(v))
+    );
   const [a, b] = await tracks();
   assert.ok(Math.abs(a - b) < 1, `the columns start equal: ${[a, b]}`);
   // On the gutter between the columns, near the grid's top.
-  const [c1, c2] = [await onScreen(frame.locator(`[data-so-node="${gridId}"] > *`).first()), await onScreen(frame.locator(`[data-so-node="${gridId}"] > *`).nth(1))];
+  const [c1, c2] = [
+    await onScreen(frame.locator(`[data-so-node="${gridId}"] > *`).first()),
+    await onScreen(frame.locator(`[data-so-node="${gridId}"] > *`).nth(1))
+  ];
   const d0 = await centre('layout-split-0');
-  assert.ok(d0.x > c1.right - 1 && d0.x < c2.left + 1 && d0.y >= c1.top && d0.y < (c1.top + c1.bottom) / 2, `the divider sits on the gutter: ${JSON.stringify([c1, c2, d0])}`);
+  assert.ok(
+    d0.x > c1.right - 1 && d0.x < c2.left + 1 && d0.y >= c1.top && d0.y < (c1.top + c1.bottom) / 2,
+    `the divider sits on the gutter: ${JSON.stringify([c1, c2, d0])}`
+  );
   const beforeSplit = await snap();
 
   step('drag the divider a third of the way across: the columns preview at 1:2, and release saves 1fr 2fr');
@@ -214,7 +288,11 @@ try {
     const d = await divider.boundingBox();
     const g = await grid.evaluate((el) => {
       const s = getComputedStyle(el);
-      return { left: el.getBoundingClientRect().left, first: Number.parseFloat(s.gridTemplateColumns), gap: Number.parseFloat(s.columnGap) };
+      return {
+        left: el.getBoundingClientRect().left,
+        first: Number.parseFloat(s.gridTemplateColumns),
+        gap: Number.parseFloat(s.columnGap)
+      };
     });
     const f = await win.locator('.frame-box iframe').boundingBox();
     const at = f.x + (g.left + g.first + g.gap / 2) * (await zoom());

@@ -24,5 +24,8 @@ const isFile = (path: string) => {
  * so the generated one is never written beside it: the project's own runs the site's (SITE_HANDLE) beside its own.
  */
 export function ownServerHook(dir: string, claimed: boolean): string | undefined {
-  return OTHER_HOOKS.find((p) => isFile(join(dir, ...p.split('/')))) ?? (!claimed && isFile(join(dir, ...SERVER_HOOK_FILE.split('/'))) ? SERVER_HOOK_FILE : undefined);
+  return (
+    OTHER_HOOKS.find((p) => isFile(join(dir, ...p.split('/')))) ??
+    (!claimed && isFile(join(dir, ...SERVER_HOOK_FILE.split('/'))) ? SERVER_HOOK_FILE : undefined)
+  );
 }

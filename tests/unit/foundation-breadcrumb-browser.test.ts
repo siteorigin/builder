@@ -40,7 +40,14 @@ function project(tone: Tone): ProjectState {
     { type: 'page.create', pageId: 'pg_jo', title: 'Jo', route: '/us/team/go/jo/' }
   ] as EditOperation[]).state;
   return applyOperations(created, [
-    { type: 'node.insert', owner: { kind: 'page', id: 'pg_jo' }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs: true }, variants: { tone } } as EditOperation
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: 'pg_jo' },
+      componentId: 'intro.page',
+      index: 0,
+      props: { showBreadcrumbs: true },
+      variants: { tone }
+    } as EditOperation
   ]).state;
 }
 
@@ -56,25 +63,36 @@ async function exported(tone: Tone): Promise<string> {
   const stubs: Record<string, string> = {
     '$app/paths': 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";\n',
     '$app/navigation': 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const goto = () => {};\n',
-    '$app/state': 'export const page = { route: { id: "/us/team/go/jo" }, url: new URL("http://crumbs.test/us/team/go/jo/"), params: {}, data: {} };\n'
+    '$app/state':
+      'export const page = { route: { id: "/us/team/go/jo" }, url: new URL("http://crumbs.test/us/team/go/jo/"), params: {}, data: {} };\n'
   };
-  const stubPaths = Object.fromEntries(Object.entries(stubs).map(([id, code]) => {
-    const file = join(dir, `${id.replace(/\W/g, '-')}.js`);
-    writeFileSync(file, code);
-    return [id, file];
-  }));
+  const stubPaths = Object.fromEntries(
+    Object.entries(stubs).map(([id, code]) => {
+      const file = join(dir, `${id.replace(/\W/g, '-')}.js`);
+      writeFileSync(file, code);
+      return [id, file];
+    })
+  );
   for (const [path, source] of files) {
     if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
     let code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
     code = code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1');
-    for (const [id, file] of Object.entries(stubPaths)) code = code.replaceAll(`'${id}'`, JSON.stringify(file)).replaceAll(`"${id}"`, JSON.stringify(file));
+    for (const [id, file] of Object.entries(stubPaths))
+      code = code.replaceAll(`'${id}'`, JSON.stringify(file)).replaceAll(`"${id}"`, JSON.stringify(file));
     writeFileSync(out, code);
   }
-  const Page = (await import(/* @vite-ignore */ join(dir, 'src/routes/us/team/go/jo/+page.svelte.js'))).default as Component<Record<string, unknown>>;
-  const scoped = [...files].filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-  const css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
+  const Page = (await import(/* @vite-ignore */ join(dir, 'src/routes/us/team/go/jo/+page.svelte.js'))).default as Component<
+    Record<string, unknown>
+  >;
+  const scoped = [...files]
+    .filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte'))
+    .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
+  const css = [
+    ...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''),
+    ...scoped
+  ].join('\n');
   return `<!doctype html><html lang="en" class="so-js"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="app">${render(Page, { props: {} }).body}</div><script type="module" src="/bridge.js"></script></body></html>`;
 }
 
@@ -116,7 +134,8 @@ describe.skipIf(!browserInstalled)('Foundation’s breadcrumb on a nested page',
       await page.route(`${ORIGIN}/**`, (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
-        if (path === '/frame') return route.fulfill({ contentType: 'text/html', body: pages.get(tone)!.replace('<html ', `<html dir="${dir}" `) });
+        if (path === '/frame')
+          return route.fulfill({ contentType: 'text/html', body: pages.get(tone)!.replace('<html ', `<html dir="${dir}" `) });
         return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title>' });
       });
       await page.goto(`${ORIGIN}/`);
@@ -155,7 +174,8 @@ describe.skipIf(!browserInstalled)('Foundation’s breadcrumb on a nested page',
   }
 
   /** Nothing else on the page has a finding to begin with, so every one of these is the breadcrumb's. */
-  const readability = (r: Result) => r.issues.filter((i) => ['low-contrast', 'small-tap-target', 'overlap', 'clipped-text', 'contrast-unverified'].includes(i.kind));
+  const readability = (r: Result) =>
+    r.issues.filter((i) => ['low-contrast', 'small-tap-target', 'overlap', 'clipped-text', 'contrast-unverified'].includes(i.kind));
 
   const cases = TONES.flatMap((tone) => [320, 390, 767, 768, 1280].map((width) => [tone, width, 'ltr'] as const));
 
@@ -181,7 +201,8 @@ describe.skipIf(!browserInstalled)('Foundation’s breadcrumb on a nested page',
     expect(r.others).toHaveLength(5);
     for (const [i, a] of r.links.entries()) {
       for (const b of [...r.links.slice(i + 1), ...r.others]) {
-        const overlapping = Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+        const overlapping =
+          Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
         expect(overlapping, `${a.text} over ${b.text}`).toBe(false);
       }
     }

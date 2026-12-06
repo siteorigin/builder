@@ -106,7 +106,11 @@ function numbered(base: string, i: number): string {
  * for the same key is filled again; one the author made is filled only by the one key whose name is its own; any
  * other name already there, or another key's, is never taken. `chosen` are the meta keys ticked.
  */
-export function offerCustomFields(posts: Iterable<SourceFields | undefined>, fields: Readonly<Record<string, { type: string; description?: string }>>, chosen: ReadonlySet<string>): CustomFieldOffer[] {
+export function offerCustomFields(
+  posts: Iterable<SourceFields | undefined>,
+  fields: Readonly<Record<string, { type: string; description?: string }>>,
+  chosen: ReadonlySet<string>
+): CustomFieldOffer[] {
   const found = new Map<string, { values: string[]; acf: Set<string>; untyped: boolean; label?: string }>();
   for (const p of posts) {
     for (const [key, f] of Object.entries(p ?? {})) {
@@ -126,17 +130,23 @@ export function offerCustomFields(posts: Iterable<SourceFields | undefined>, fie
   }
   // Each key's kind: ACF's when every value has the same one (two post types may keep the same name as different
   // fields), else the narrowest every value fits.
-  const typeOf = new Map([...found].map(([key, k]) => [key, k.acf.size === 1 && !k.untyped ? ACF_TYPES[[...k.acf][0]] : inferType(k.values)]));
-  const baseOf = new Map([...found.keys()].map((key) => {
-    const base = fieldName(key);
-    return [key, validName(base) ? base : `wp${base[0].toUpperCase()}${base.slice(1)}`.slice(0, 40)];
-  }));
+  const typeOf = new Map(
+    [...found].map(([key, k]) => [key, k.acf.size === 1 && !k.untyped ? ACF_TYPES[[...k.acf][0]] : inferType(k.values)])
+  );
+  const baseOf = new Map(
+    [...found.keys()].map((key) => {
+      const base = fieldName(key);
+      return [key, validName(base) ? base : `wp${base[0].toUpperCase()}${base.slice(1)}`.slice(0, 40)];
+    })
+  );
   const bases = new Map<string, number>();
   for (const base of baseOf.values()) bases.set(base, (bases.get(base) ?? 0) + 1);
   const names = new Map<string, string>();
   const taken = new Set<string>();
   // First the fields an earlier import made for these very keys, of the same kind.
-  const made = new Map(Object.entries(fields).flatMap(([name, f]) => (f.description ? [[`${f.type}\n${f.description}`, name] as const] : [])));
+  const made = new Map(
+    Object.entries(fields).flatMap(([name, f]) => (f.description ? [[`${f.type}\n${f.description}`, name] as const] : []))
+  );
   for (const key of found.keys()) {
     const name = made.get(`${typeOf.get(key)}\n${sourceNote(key)}`);
     if (name !== undefined && !taken.has(name)) {
@@ -185,7 +195,13 @@ export function offerCustomFields(posts: Iterable<SourceFields | undefined>, fie
 
 /** What a collection field of `offer`'s kind is made with, as `collection.create` and `collection.update` take it. */
 export function customFieldSchema(offer: CustomFieldOffer): Record<string, unknown> {
-  return { type: offer.type, label: offer.label, description: sourceNote(offer.key), ...(offer.multiline ? { multiline: true } : {}), ...(offer.long ? { maxLength: MAX_FIELD_CHARS } : {}) };
+  return {
+    type: offer.type,
+    label: offer.label,
+    description: sourceNote(offer.key),
+    ...(offer.multiline ? { multiline: true } : {}),
+    ...(offer.long ? { maxLength: MAX_FIELD_CHARS } : {})
+  };
 }
 
 /** A post's value for `offer`, as the collection field keeps it; undefined when it can't be one. */

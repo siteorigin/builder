@@ -129,7 +129,15 @@ export function firstStepsStart(state: ProjectState, colorIds: string[]): FirstS
     colors: colorsOf(state.tokens, colorIds),
     pages: [...state.site.pageOrder],
     heading: homeHeading(state),
-    headings: [...new Set(Object.values(state.pages).flatMap((p) => Object.values(p.nodes).flatMap((n) => (headingElement(n) ? [headingText(n.text)] : shownHeading(state, n) === undefined ? [] : [headingText(shownHeading(state, n))]))))].filter(Boolean)
+    headings: [
+      ...new Set(
+        Object.values(state.pages).flatMap((p) =>
+          Object.values(p.nodes).flatMap((n) =>
+            headingElement(n) ? [headingText(n.text)] : shownHeading(state, n) === undefined ? [] : [headingText(shownHeading(state, n))]
+          )
+        )
+      )
+    ].filter(Boolean)
   };
 }
 
@@ -167,9 +175,18 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
   const pages = strings(s?.pages);
   const colorIds = strings(s?.colorIds);
   const headings = strings(s?.headings);
-  if (!s || typeof s !== 'object' || typeof s.themeId !== 'string' || typeof s.colors !== 'string' || !pages || !colorIds || !headings) return null;
+  if (!s || typeof s !== 'object' || typeof s.themeId !== 'string' || typeof s.colors !== 'string' || !pages || !colorIds || !headings)
+    return null;
   const h = s.heading as Record<string, unknown> | undefined;
-  const heading = h && typeof h === 'object' && typeof h.pageId === 'string' && typeof h.nodeId === 'string' && typeof h.prop === 'string' && typeof h.value === 'string' ? { pageId: h.pageId, nodeId: h.nodeId, prop: h.prop, value: h.value } : undefined;
+  const heading =
+    h &&
+    typeof h === 'object' &&
+    typeof h.pageId === 'string' &&
+    typeof h.nodeId === 'string' &&
+    typeof h.prop === 'string' &&
+    typeof h.value === 'string'
+      ? { pageId: h.pageId, nodeId: h.nodeId, prop: h.prop, value: h.value }
+      : undefined;
   return {
     start: { themeId: s.themeId, colorIds, colors: s.colors, pages, heading, headings },
     previewed: v.previewed === true,

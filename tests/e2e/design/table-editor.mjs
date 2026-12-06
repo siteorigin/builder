@@ -64,7 +64,9 @@ async function shot(state, verify, { themes = LIGHT, pad = 12, mouse = true, scr
       while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
       if (!box) return;
       // Below whatever sticks to the top of the Inspector's scroller (its header card), so the label shows.
-      const stuck = [...box.querySelectorAll('*')].filter((x) => getComputedStyle(x).position === 'sticky' && !x.closest('.table-editor')).reduce((m, x) => Math.max(m, x.getBoundingClientRect().bottom), box.getBoundingClientRect().top);
+      const stuck = [...box.querySelectorAll('*')]
+        .filter((x) => getComputedStyle(x).position === 'sticky' && !x.closest('.table-editor'))
+        .reduce((m, x) => Math.max(m, x.getBoundingClientRect().bottom), box.getBoundingClientRect().top);
       const gap = stuck + 24 - el.getBoundingClientRect().top;
       if (gap > 0) box.scrollTop -= gap;
     });
@@ -113,14 +115,20 @@ async function dockWidth(key) {
 }
 
 // ---- The Business starter, with a Data table on its home page ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 180000 });
 await pause(1500);
 await showRightPanel(win, 'inspect');
 await win.getByRole('button', { name: 'Insert', exact: true }).click();
 await win.getByLabel('Search items to add').fill('table');
-await until(async () => /^Data table/.test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()), 'the Data table result');
+await until(
+  async () => /^Data table/.test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()),
+  'the Data table result'
+);
 await win.getByLabel('Search items to add').press('Enter');
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Data table' }).waitFor({ timeout: 30000 });
 const tableEd = win.locator('#dock-panel-inspect [data-table="table"]');
@@ -135,9 +143,14 @@ async function setTable(columns, rows, aligns = {}) {
   await win.evaluate(async (v) => {
     const s = await window.builder.project.snapshot();
     for (const page of Object.values(s.state.pages)) {
-      const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'data.table');
+      const node = Object.values(page.nodes).find(
+        (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'data.table'
+      );
       if (!node) continue;
-      const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop: 'table', value: v }] }, { label: 'Seed table' });
+      const r = await window.builder.project.apply(
+        { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop: 'table', value: v }] },
+        { label: 'Seed table' }
+      );
       if (!r.ok) throw new Error(JSON.stringify(r.error));
       return;
     }
@@ -180,14 +193,20 @@ await shot('row-hover', shows('Studio'), { mouse: false, scroll: false });
 
 // 3. A row open, its fields below it.
 await openRow(1);
-await shot('row-open', async () => (await tableEd.getByLabel('Support', { exact: true }).inputValue()) === 'Email and chat', { themes: BOTH });
+await shot('row-open', async () => (await tableEd.getByLabel('Support', { exact: true }).inputValue()) === 'Email and chat', {
+  themes: BOTH
+});
 await closeRows();
 
 // 4. Long column names and values, with an untitled row, the first row open.
 await setTable(
   ['Workshop or course name as printed in the brochure', 'Who it suits best', 'Starts'],
   [
-    ['Wheel throwing for complete beginners, including all clay, glazes and two firings', 'Anyone who has never touched clay before', 'Monday 18:30'],
+    [
+      'Wheel throwing for complete beginners, including all clay, glazes and two firings',
+      'Anyone who has never touched clay before',
+      'Monday 18:30'
+    ],
     ['Hand building', 'Returning students', 'Wednesday 18:30'],
     ['', 'To be confirmed', '']
   ]
@@ -237,7 +256,10 @@ await shot('narrow', shows('Enterprise'));
 await openRow(2);
 await shot('narrow-open', async () => (await tableEd.getByLabel('Support', { exact: true }).inputValue()) === 'Priority');
 await closeRows();
-await win.locator('.resizer[aria-label="Resize right panel"]').dblclick().catch(() => {});
+await win
+  .locator('.resizer[aria-label="Resize right panel"]')
+  .dblclick()
+  .catch(() => {});
 await pause(500);
 
 // ---- The Import rows dialog ----
@@ -270,9 +292,7 @@ await paste('Price\tPlan\tPages\n$29\tFreelancer\t10\n$25\tNonprofit\t25');
 await dialogShot('import-reordered', dialogShows('is left empty'));
 
 // 11. Replacing the rows with a file's worth that names a different column: what goes is said first.
-await paste(
-  ['Plan,Pages,Price', ...Array.from({ length: 9 }, (_, i) => `Tier ${i + 1},${(i + 1) * 5},$${(i + 1) * 10}`)].join('\n')
-);
+await paste(['Plan,Pages,Price', ...Array.from({ length: 9 }, (_, i) => `Tier ${i + 1},${(i + 1) * 5},$${(i + 1) * 10}`)].join('\n'));
 await win.getByTestId('table-import-replace').check();
 await pause(300);
 await dialogShot('import-replace', dialogShows('First 5 of 9 rows'));
@@ -280,7 +300,10 @@ await dialogShot('import-replace', dialogShows('First 5 of 9 rows'));
 // 12. A row with too many cells: the problem, and nothing to import.
 await win.locator('.modal input[type="radio"]').first().check();
 await paste('Plan\tPages\tSupport\tPrice\nFreelancer\t10\tEmail\t$29\t(monthly)\textra');
-await dialogShot('import-problem', async () => (await win.getByTestId('table-import-problem').isVisible()) && (await win.getByTestId('table-import-confirm').isDisabled()));
+await dialogShot(
+  'import-problem',
+  async () => (await win.getByTestId('table-import-problem').isVisible()) && (await win.getByTestId('table-import-confirm').isDisabled())
+);
 
 // 13. No header row: values pasted straight in, wider than the dialog.
 await paste(
@@ -300,7 +323,10 @@ await paste(
 );
 await win.getByRole('button', { name: 'Show whole values' }).click();
 await pause(300);
-await dialogShot('import-whole', async () => (await win.getByRole('button', { name: 'Show whole values' }).getAttribute('aria-pressed')) === 'true');
+await dialogShot(
+  'import-whole',
+  async () => (await win.getByRole('button', { name: 'Show whole values' }).getAttribute('aria-pressed')) === 'true'
+);
 
 // 13c. Comma-separated, with one line that has no comma: read split, said so, and the short line named.
 await paste('Freelancer,10,Email,$29\nNonprofit\nAgency,Unlimited,Priority,$129');
@@ -311,7 +337,10 @@ await closeImport();
 await setTable(['Day', 'Workshop', 'Start time'], []);
 await dockWidth('Home');
 await shot('narrow-empty', shows('0 rows'));
-await win.locator('.resizer[aria-label="Resize right panel"]').dblclick().catch(() => {});
+await win
+  .locator('.resizer[aria-label="Resize right panel"]')
+  .dblclick()
+  .catch(() => {});
 await pause(400);
 
 await app.close();

@@ -31,7 +31,8 @@ export const themeBootstrap = (key: string): string =>
   `<script>try{var c=localStorage.getItem(${scriptString(key)});if(c==="light"||c==="dark")document.documentElement.dataset.soTheme=c}catch(e){}</script>`;
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */
-const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const scriptString = (s: string) =>
+  JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /**
  * The switch's rules, appended to site.css: a 44px target that takes the header's text colour, with the theme's

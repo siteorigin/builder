@@ -59,7 +59,14 @@ async function shot(state, check, { themes = BOTH, prepare, canvas = 220 } = {})
       await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
     }
     await pause(250);
-    if (!(await win.locator(check).first().isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    if (
+      !(await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const b = await win.locator('.side-panel').boundingBox();
     if (!b) throw new Error(`state "${state}": the sidebar is not on screen`);
     const path = join(OUT, `${state}--${theme}.png`);
@@ -116,7 +123,10 @@ async function resizeSidebar(dx) {
 
 // ---- Project: the business starter, healthy ----
 const sites = join(WORK, 'sites');
-const created = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+const created = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 if (!created?.ok) throw new Error(`project creation failed: ${created?.message}`);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 240000 });
@@ -131,7 +141,10 @@ await shot('outline-clean', '.outline-view .outline-row');
   const snap = await snapshot();
   const about = pageNamed(snap, 'About');
   const owner = { kind: 'page', id: about.id };
-  await apply([{ type: 'node.insert', owner, componentId: 'hero.centered', props: { heading: 'Meet the studio behind Harbour Lane' } }], 'Add a second title');
+  await apply(
+    [{ type: 'node.insert', owner, componentId: 'hero.centered', props: { heading: 'Meet the studio behind Harbour Lane' } }],
+    'Add a second title'
+  );
   await apply(
     [
       {
@@ -141,7 +154,10 @@ await shot('outline-clean', '.outline-view .outline-row');
         props: {
           heading: 'How we work',
           body: [
-            { type: 'h4', spans: [{ text: 'Listening first, drawing second, and building only once the whole household has signed off on the plan' }] },
+            {
+              type: 'h4',
+              spans: [{ text: 'Listening first, drawing second, and building only once the whole household has signed off on the plan' }]
+            },
             { type: 'p', spans: [{ text: 'We start every project at your kitchen table.' }] }
           ]
         }
@@ -155,7 +171,11 @@ await shot('outline-clean', '.outline-view .outline-row');
     return prop && (n.props.headingLevel ?? prop.default) === 'h1';
   });
   if (!levelled.length) throw new Error('Contact has no Heading 1 whose level can be changed');
-  for (const [nodeId] of levelled) await apply([{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId, prop: 'headingLevel', value: 'h2' }], 'Remove the page title');
+  for (const [nodeId] of levelled)
+    await apply(
+      [{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId, prop: 'headingLevel', value: 'h2' }],
+      'Remove the page title'
+    );
   await apply([{ type: 'page.create', title: 'Holding page', route: '/holding/' }], 'Add a page with no headings');
   // A page six levels deep, with long words at the deepest levels and one skip the outline can fix.
   await apply([{ type: 'page.create', title: 'Renovation guide', route: '/guide/' }], 'Add a deep page');
@@ -176,7 +196,8 @@ await shot('outline-clean', '.outline-view .outline-row');
     const r = await apply([{ type: 'node.insert', owner: gOwner, primitive: 'heading', text, index: i }], `Heading ${level}`);
     const nodeId = r.results?.[0]?.nodeId;
     if (!nodeId) throw new Error('heading insert returned no node');
-    if (level !== 2) await apply([{ type: 'node.setContent', owner: gOwner, nodeId, field: 'tag', value: `h${level}` }], `Make it Heading ${level}`);
+    if (level !== 2)
+      await apply([{ type: 'node.setContent', owner: gOwner, nodeId, field: 'tag', value: `h${level}` }], `Make it Heading ${level}`);
   }
 }
 await pause(800);
@@ -240,7 +261,10 @@ await resizeSidebar(60);
   const { dir } = await snapshot();
   await win.evaluate(() => window.builder.projects.close());
   await win.waitForSelector('.welcome');
-  writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+  writeFileSync(
+    join(dir, '.siteorigin/lock.json'),
+    JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+  );
   const opened = await win.evaluate((d) => window.builder.projects.open(d), dir);
   if (!opened?.ok) throw new Error(`could not reopen read-only: ${opened?.message}`);
   await win.waitForSelector('.editor', { timeout: 120000 });
@@ -254,14 +278,20 @@ await resizeSidebar(60);
 // ---- The minimum: a blank site, with no headings anywhere ----
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
-const blank = await win.evaluate((dir) => window.builder.projects.create({ name: 'Blank', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+const blank = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Blank', parentDir: dir, starter: 'blank', sampleImages: false }),
+  sites
+);
 if (!blank?.ok) throw new Error(`blank project failed: ${blank?.message}`);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await pause(2500);
 {
   // The blank starter's Home has nothing on it, and the footer has headings: take the footer away.
   const s = await snapshot();
-  await apply(s.state.site.shell.footer.rootIds.map((nodeId) => ({ type: 'node.remove', owner: { kind: 'shell', id: 'footer' }, nodeId })), 'Remove the footer');
+  await apply(
+    s.state.site.shell.footer.rootIds.map((nodeId) => ({ type: 'node.remove', owner: { kind: 'shell', id: 'footer' }, nodeId })),
+    'Remove the footer'
+  );
 }
 await outlineView();
 await shot('outline-empty', '.outline-view .outline-empty', { themes: LIGHT });

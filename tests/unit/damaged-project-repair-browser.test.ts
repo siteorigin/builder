@@ -24,7 +24,7 @@ const ENTRY = [
   `import { damagedReply } from ${renderer('lib/damaged-project')};`,
   'window.reopened = [];',
   // As Welcome asks: the reply carries how it opens projects.
-  "window.say = (damaged) => flushSync(() => damagedReply(undefined, (dir) => window.reopened.push(dir))(damaged));",
+  'window.say = (damaged) => flushSync(() => damagedReply(undefined, (dir) => window.reopened.push(dir))(damaged));',
   'window.shown = () => !!useStore.getState().damagedProject;',
   'window.toasts = () => useStore.getState().toasts.map((t) => t.text);',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(DamagedProjectModal)));"
@@ -49,13 +49,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'damaged-repair',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -71,7 +76,12 @@ const VERSIONS = [
   { id: 'vtwo00001', name: 'Before the redesign', time: '2026-11-20T10:30:00.000Z' },
   { id: 'vone00001', name: 'Starting version', time: '2026-11-02T09:00:00.000Z' }
 ];
-const damaged = (versions: typeof VERSIONS) => ({ dir: DIR, reason: 'Could not read siteorigin/site.json: it is incomplete or damaged (not valid JSON).', reveal: `${DIR}/siteorigin/site.json`, versions });
+const damaged = (versions: typeof VERSIONS) => ({
+  dir: DIR,
+  reason: 'Could not read siteorigin/site.json: it is incomplete or damaged (not valid JSON).',
+  reveal: `${DIR}/siteorigin/site.json`,
+  versions
+});
 
 describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved version (#3837)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -89,14 +99,22 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
 
   beforeEach(async () => {
     errors = [];
-    context = await browser.newContext({ viewport: { width: 1100, height: 700 }, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC' });
+    context = await browser.newContext({
+      viewport: { width: 1100, height: 700 },
+      reducedMotion: 'reduce',
+      locale: 'en-US',
+      timezoneId: 'UTC'
+    });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -107,7 +125,8 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
 
   const dialog = () => page.getByRole('dialog');
   const restoreButton = () => dialog().getByRole('button', { name: 'Restore and open' });
-  const repairs = () => page.evaluate<Array<{ dir: string; version: string }>>('window.repairs.map(({ dir, version }) => ({ dir, version }))');
+  const repairs = () =>
+    page.evaluate<Array<{ dir: string; version: string }>>('window.repairs.map(({ dir, version }) => ({ dir, version }))');
   const answer = (r: object) => page.evaluate(`window.repairs.shift().resolve(${JSON.stringify(r)})`);
   const say = (versions: typeof VERSIONS) => page.evaluate(`window.say(${JSON.stringify(damaged(versions))})`);
   const focused = () => page.evaluate<string | undefined>('document.activeElement?.textContent');
@@ -116,12 +135,16 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await say(VERSIONS);
     const radios = dialog().getByRole('radio');
     await expect.poll(() => radios.count()).toBe(2);
-    await expect.poll(() => dialog().getByRole('group', { name: 'Restore a saved version' }).innerText()).toMatch(/Before the redesign\s*Nov 20(, 2026)?, 10:30 AM\s*Starting version\s*Nov 2(, 2026)?, 9:00 AM/);
+    await expect
+      .poll(() => dialog().getByRole('group', { name: 'Restore a saved version' }).innerText())
+      .toMatch(/Before the redesign\s*Nov 20(, 2026)?, 10:30 AM\s*Starting version\s*Nov 2(, 2026)?, 9:00 AM/);
     expect(await radios.nth(0).isChecked()).toBe(true);
     // Focus on the chosen version, not on Restore: a key still held from opening the project restores nothing.
     await expect.poll(() => page.evaluate<string | null>('document.activeElement?.getAttribute("value")')).toBe('vtwo00001');
 
-    await dialog().getByRole('radio', { name: /Starting version/ }).check();
+    await dialog()
+      .getByRole('radio', { name: /Starting version/ })
+      .check();
     await restoreButton().click();
     await dialog().getByRole('button', { name: 'Restoring…' }).waitFor();
     // Pressed again while it restores: nothing more is asked.
@@ -131,7 +154,9 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await answer({ ok: true, name: 'Starting version', archive: `${DIR}/.siteorigin/recovery/repair-2026-12-06T10-00-00Z-ab12` });
     await expect.poll(() => page.evaluate<boolean>('window.shown()')).toBe(false);
     expect(await page.evaluate<string[]>('window.reopened')).toEqual([DIR]);
-    expect(await page.evaluate<string[]>('window.toasts()')).toEqual([`Restored “Starting version”. The project’s files as they were are kept in ${DIR}/.siteorigin/recovery/repair-2026-12-06T10-00-00Z-ab12.`]);
+    expect(await page.evaluate<string[]>('window.toasts()')).toEqual([
+      `Restored “Starting version”. The project’s files as they were are kept in ${DIR}/.siteorigin/recovery/repair-2026-12-06T10-00-00Z-ab12.`
+    ]);
   });
 
   it('says why a version could not be restored, and stays for another to be chosen', async () => {
@@ -139,16 +164,24 @@ describe.skipIf(!browserInstalled)('the damaged project dialog restores a saved 
     await restoreButton().click();
     await expect.poll(repairs).toEqual([{ dir: DIR, version: 'vtwo00001' }]);
     await answer({ ok: false, message: 'Part of this saved version is missing or damaged, so it can’t be restored.' });
-    await expect.poll(() => dialog().getByRole('alert').innerText()).toBe('Part of this saved version is missing or damaged, so it can’t be restored.');
+    await expect
+      .poll(() => dialog().getByRole('alert').innerText())
+      .toBe('Part of this saved version is missing or damaged, so it can’t be restored.');
     expect(await page.evaluate<string[]>('window.reopened')).toEqual([]);
-    await dialog().getByRole('radio', { name: /Starting version/ }).check();
+    await dialog()
+      .getByRole('radio', { name: /Starting version/ })
+      .check();
     await restoreButton().click();
     await expect.poll(repairs).toEqual([{ dir: DIR, version: 'vone00001' }]);
   });
 
   it('with no version to offer, says so and offers what it did before', async () => {
     await say([]);
-    await dialog().getByText('No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.').waitFor();
+    await dialog()
+      .getByText(
+        'No saved version of this project can be read. Restore the file from a backup or an earlier version, then open the project again.'
+      )
+      .waitFor();
     expect(await restoreButton().count()).toBe(0);
     expect(await dialog().getByRole('radio').count()).toBe(0);
     await expect.poll(focused).toBe('Show in folder');

@@ -13,18 +13,23 @@ const { app, win, errors } = await launch(WORK);
 await createProject(win, { name: 'Slot Studio', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
-const history = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
+const history = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const tree = win.locator('.layers-tree');
 const row = (id) => tree.locator(`[data-node="${id}"]`);
 const panel = win.locator('.side-panel-view:not([hidden])');
 const showLayers = async () => {
-  if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+  if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail [aria-label="Layers"]').click();
   await tree.waitFor();
 };
 /** Open a row's branch, if it is closed. */
@@ -45,7 +50,13 @@ const [{ definitionId: splitDef }] = await apply(
       insertAs: 'element',
       properties: {},
       nodes: [
-        { kind: 'element', id: 'root', tag: 'div', children: ['mainBox', 'sideBox'], styles: { base: { layout: 'row', gap: { token: 'space.md' } } } },
+        {
+          kind: 'element',
+          id: 'root',
+          tag: 'div',
+          children: ['mainBox', 'sideBox'],
+          styles: { base: { layout: 'row', gap: { token: 'space.md' } } }
+        },
         { kind: 'element', id: 'mainBox', tag: 'div', children: ['mainSlot'] },
         { kind: 'slot', id: 'mainSlot', slot: 'main' },
         { kind: 'element', id: 'sideBox', tag: 'aside', children: ['sideSlot'] },
@@ -56,11 +67,21 @@ const [{ definitionId: splitDef }] = await apply(
   ],
   'Make Split'
 );
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }], 'Insert section');
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }],
+  'Insert section'
+);
 const [{ nodeId: split }, { nodeId: one }, { nodeId: two }, { nodeId: three }, { nodeId: four }] = await apply(
   [
     { type: 'node.insert', owner, parentId: section, slot: 'content', definitionId: splitDef },
-    ...['First note', 'Second note', 'Third note', 'Fourth note'].map((text) => ({ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'paragraph', text }))
+    ...['First note', 'Second note', 'Third note', 'Fourth note'].map((text) => ({
+      type: 'node.insert',
+      owner,
+      parentId: section,
+      slot: 'content',
+      primitive: 'paragraph',
+      text
+    }))
   ],
   'Insert content'
 );
@@ -71,7 +92,9 @@ step('expanding the Split lists both slots in the order it declares them, each m
 await showLayers();
 await expand(section);
 await expand(split);
-const listed = await tree.locator(`[data-placement="${split}"][data-slot]`).evaluateAll((rows) => rows.map((r) => [r.dataset.slot, r.getAttribute('role'), r.getAttribute('aria-label'), r.textContent.trim()]));
+const listed = await tree
+  .locator(`[data-placement="${split}"][data-slot]`)
+  .evaluateAll((rows) => rows.map((r) => [r.dataset.slot, r.getAttribute('role'), r.getAttribute('aria-label'), r.textContent.trim()]));
 assert.deepEqual(listed, [
   ['main', 'treeitem', 'Main, slot of Split, empty', 'MainEmpty'],
   ['sidebar', 'treeitem', 'Sidebar, slot of Split, empty', 'SidebarEmpty']
@@ -87,7 +110,9 @@ assert.equal(await tree.locator('[role="treeitem"][aria-selected="true"]').count
 assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').count(), 1, 'one tab stop');
 assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').getAttribute('data-slot'), 'sidebar', 'the picked slot holds it');
 await win.locator('.rail [aria-label="Insert"]').click();
-await eventually(async () => assert.match(await panel.locator('.insert-where').innerText(), /inside Sidebar in Split/, 'Insert says where the next tile goes'));
+await eventually(async () =>
+  assert.match(await panel.locator('.insert-where').innerText(), /inside Sidebar in Split/, 'Insert says where the next tile goes')
+);
 await panel.locator('.insert-tile.basic', { has: win.locator('strong', { hasText: /^Paragraph$/ }) }).click();
 let added;
 await eventually(async () => {
@@ -96,7 +121,11 @@ await eventually(async () => {
   assert.deepEqual(s.main ?? [], [], 'Main is still empty');
   added = s.sidebar[0];
 });
-assert.deepEqual([(await snapshot()).pages[pageId].nodes[added].kind, (await snapshot()).pages[pageId].nodes[added].tag], ['text', 'p'], 'the Paragraph tile');
+assert.deepEqual(
+  [(await snapshot()).pages[pageId].nodes[added].kind, (await snapshot()).pages[pageId].nodes[added].tag],
+  ['text', 'p'],
+  'the Paragraph tile'
+);
 await win.screenshot({ path: join(SHOTS, 'layers-slots-inserted.png') });
 
 step('one Undo empties the Sidebar again');
@@ -111,7 +140,9 @@ step('Escape lets a picked slot go');
 await slotRow('sidebar').click();
 await eventually(async () => assert.equal(await slotRow('sidebar').getAttribute('aria-selected'), 'true'));
 await win.keyboard.press('Escape');
-await eventually(async () => assert.equal(await slotRow('sidebar').getAttribute('aria-selected'), 'false', 'the Sidebar is no longer picked'));
+await eventually(async () =>
+  assert.equal(await slotRow('sidebar').getAttribute('aria-selected'), 'false', 'the Sidebar is no longer picked')
+);
 
 step('two paragraphs dragged together onto the empty Sidebar, which takes one, are refused whole');
 const start = JSON.stringify((await snapshot()).pages[pageId]);
@@ -129,11 +160,17 @@ await row(one).click();
 await eventually(async () => assert.equal(await tree.locator('[role="treeitem"][aria-selected="true"]').count(), 1));
 await row(one).dragTo(slotRow('sidebar'));
 await eventually(async () => assert.deepEqual((await slots()).sidebar, [one], 'the first paragraph is in the Sidebar'));
-assert.deepEqual((await snapshot()).pages[pageId].nodes[section].slots.content, [split, two, three, four], 'and gone from beside the Split');
+assert.deepEqual(
+  (await snapshot()).pages[pageId].nodes[section].slots.content,
+  [split, two, three, four],
+  'and gone from beside the Split'
+);
 assert.deepEqual((await history()).slice(applied), ['Move Text · First note on Home'], 'one change');
 // Layers shows the move once the save has landed and the editor has heard of it, which on a slow disk is after the
 // project's own snapshot has it.
-await eventually(async () => assert.equal(await slotRow('sidebar').locator('.layer-slot-empty').count(), 0, 'the Sidebar row is no longer marked empty'));
+await eventually(async () =>
+  assert.equal(await slotRow('sidebar').locator('.layer-slot-empty').count(), 0, 'the Sidebar row is no longer marked empty')
+);
 
 // Screen readers hear which slot of the Split it is in: its row follows that slot's, in the same column.
 assert.equal(await row(one).getAttribute('aria-description'), 'In Sidebar.', 'a layer in a slot says which');

@@ -4,7 +4,20 @@
  * under it, out of reach, as it was.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { AppWindow, ArrowRightLeft, Eye, Lock, MessageSquareText, NotebookPen, PlugZap, SearchCode, Server, Settings2, ShoppingBag, X } from 'lucide-react';
+import {
+  AppWindow,
+  ArrowRightLeft,
+  Eye,
+  Lock,
+  MessageSquareText,
+  NotebookPen,
+  PlugZap,
+  SearchCode,
+  Server,
+  Settings2,
+  ShoppingBag,
+  X
+} from 'lucide-react';
 import type { SiteSettingsGroup } from '@shared/api';
 import { SITE_SETTINGS_KIND_NAMES, type SiteSettingsKind } from '@shared/site-settings';
 import { getState, leaveSiteSettings, useStore } from '../store';
@@ -65,7 +78,15 @@ const GROUP_ICONS: Record<SiteSettingsGroup, ReactNode> = {
 
 /** A group's name, its hyphenated words kept whole ("not-found") when a narrow sidebar wraps it. */
 const unbroken = (label: string): ReactNode[] =>
-  label.split(/(\S+-\S+)/).map((part, i) => (i % 2 ? <span key={i} className="ssg-whole">{part}</span> : part));
+  label.split(/(\S+-\S+)/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="ssg-whole">
+        {part}
+      </span>
+    ) : (
+      part
+    )
+  );
 
 /**
  * The workspace's groups, in the sidebar (#3630): one line each, its mark and its name, under a heading for its kind
@@ -107,11 +128,22 @@ export function SiteSettingsPanel() {
             )}
             <ul className="ssg-rows" aria-labelledby={headed ? `ssg-kind-${kind}` : undefined}>
               {rows.map((g) => {
-                const state = g.id === 'visibility' && hidden ? <span className="badge ssg-state">{hidden}</span> : g.id === 'details' && scope ? <span className="ssg-state ssg-scope">{scope}</span> : null;
+                const state =
+                  g.id === 'visibility' && hidden ? (
+                    <span className="badge ssg-state">{hidden}</span>
+                  ) : g.id === 'details' && scope ? (
+                    <span className="ssg-state ssg-scope">{scope}</span>
+                  ) : null;
                 return (
                   <li key={g.id}>
                     <Tooltip state={g.description} side="right" offset={12}>
-                      <button type="button" className="ssg-row" data-group={g.id} aria-current={g.id === shown ? 'true' : undefined} onClick={() => openSiteSettings(null, { group: g.id, control: `#site-settings-${g.id}` })}>
+                      <button
+                        type="button"
+                        className="ssg-row"
+                        data-group={g.id}
+                        aria-current={g.id === shown ? 'true' : undefined}
+                        onClick={() => openSiteSettings(null, { group: g.id, control: `#site-settings-${g.id}` })}
+                      >
                         {GROUP_ICONS[g.id]}
                         <span className="ssg-text">
                           <span className="ssg-label">{unbroken(g.label)}</span>
@@ -157,7 +189,8 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
     () =>
       useStore.subscribe((s, prev) => {
         if (activeWorkspace(prev) === 'site' && activeWorkspace(s) !== 'site') leaveField(root.current);
-        else if (activeWorkspace(s) === 'site' && prev.siteSettingsGroup !== s.siteSettingsGroup) leaveField(root.current?.querySelector<HTMLElement>(`[data-ssv-group="${prev.siteSettingsGroup}"]`) ?? null);
+        else if (activeWorkspace(s) === 'site' && prev.siteSettingsGroup !== s.siteSettingsGroup)
+          leaveField(root.current?.querySelector<HTMLElement>(`[data-ssv-group="${prev.siteSettingsGroup}"]`) ?? null);
       }),
     []
   );
@@ -175,7 +208,8 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
     scroller.current?.scrollTo({ top: 0 });
     const at = document.activeElement;
     const lost = !at || at === document.body || !!at.closest('[hidden]');
-    if (lost && getState().siteSettingsGroup !== group && shown) root.current?.querySelector<HTMLElement>(`#site-settings-${group}`)?.focus({ preventScroll: true });
+    if (lost && getState().siteSettingsGroup !== group && shown)
+      root.current?.querySelector<HTMLElement>(`#site-settings-${group}`)?.focus({ preventScroll: true });
   }, [group, shown]);
   return (
     <section className="site-settings-view" aria-label="Site settings" ref={root}>
@@ -207,9 +241,23 @@ export function SiteSettingsView({ shown }: { shown: boolean }) {
           {said}
         </div>
         {groups.map((g) => (
-          <div key={g.id} className="ssv-group" role="group" aria-labelledby={`site-settings-${g.id}`} data-ssv-group={g.id} data-group={g.id} hidden={g.id !== group}>
+          <div
+            key={g.id}
+            className="ssv-group"
+            role="group"
+            aria-labelledby={`site-settings-${g.id}`}
+            data-ssv-group={g.id}
+            data-group={g.id}
+            hidden={g.id !== group}
+          >
             <p className="ssv-group-description">{g.id === 'deployment' && !endpoints ? `${g.description}.` : INTRO[g.id]}</p>
-            {g.id === 'details' ? <SiteDetailsFields /> : g.id === 'project' ? <ProjectSettingsFields /> : <SiteSettingsSections group={g.id} say={say} />}
+            {g.id === 'details' ? (
+              <SiteDetailsFields />
+            ) : g.id === 'project' ? (
+              <ProjectSettingsFields />
+            ) : (
+              <SiteSettingsSections group={g.id} say={say} />
+            )}
           </div>
         ))}
       </div>

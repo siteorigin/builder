@@ -47,13 +47,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'status-bar-tooltips',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -85,7 +90,10 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('.status-bar .problems').waitFor();
@@ -95,13 +103,25 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
-  const set = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
-  const snapshot = (extra: Record<string, unknown>) => page.evaluate((e) => (globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> }).set({ snapshot: { ...(globalThis as unknown as { current: () => Record<string, unknown> }).current(), ...e } }), extra);
+  const set = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const snapshot = (extra: Record<string, unknown>) =>
+    page.evaluate(
+      (e) =>
+        (globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> }).set({
+          snapshot: { ...(globalThis as unknown as { current: () => Record<string, unknown> }).current(), ...e }
+        }),
+      extra
+    );
 
   it('names Project health by what it opens, above the bar, with no native title', async () => {
     const health = page.locator('.status-bar .problems');
     expect(await page.locator('.status-bar [title]').count()).toBe(0);
-    expect(await hoverTip(page, health)).toEqual({ name: 'Project health', keys: [], state: 'Open Project health to check this project for problems' });
+    expect(await hoverTip(page, health)).toEqual({
+      name: 'Project health',
+      keys: [],
+      state: 'Open Project health to check this project for problems'
+    });
     expect(await health.getAttribute('aria-description')).toBe('Open Project health to check this project for problems');
     // Room on both sides: the tooltip opens above the bar because it asks to, not because it has nowhere else to go.
     await page.addStyleTag({ content: '.status-bar { position: fixed; top: 300px; left: 0; right: 0; }' });
@@ -111,7 +131,11 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
   it('says why a project is read-only, and where to go', async () => {
     await snapshot({ readOnly: { reason: 'This project is open in another window.' } });
     const badge = page.locator('.status-bar button.read-only');
-    expect(await hoverTip(page, badge)).toEqual({ name: null, keys: [], state: 'This project is open in another window. Open Project health for what you can do.' });
+    expect(await hoverTip(page, badge)).toEqual({
+      name: null,
+      keys: [],
+      state: 'This project is open in another window. Open Project health for what you can do.'
+    });
     expect(await page.locator('.status-bar [title]').count()).toBe(0);
   });
 
@@ -162,7 +186,9 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     expect(await open(blank, { publishStatus: null })).toBe('Review before publishing');
     await expect.poll(async () => (await said.textContent())?.trim()).toBe('Review before publishing');
     // Out, the Business starter's sample contact details are warnings beside its sample content to review.
-    expect(await open(createStarterState('business', 'Test Studio', true), { publishStatus: live })).toBe('3 warnings, Review before publishing');
+    expect(await open(createStarterState('business', 'Test Studio', true), { publishStatus: live })).toBe(
+      '3 warnings, Review before publishing'
+    );
     expect(await page.locator('.status-bar .problems .tally.warn').count()).toBe(1);
     expect(await page.locator('.status-bar .problems .tally.sample').count()).toBe(1);
   });

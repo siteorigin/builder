@@ -50,7 +50,16 @@ let pictures = 0;
 function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'update' = 'skip') {
   const plan = selectPlan(planPostImport(state, source, '2026-11-24'), existing);
   expect(plan.problems).toEqual([]);
-  const assets = plan.media.map((m) => ({ id: `a_img${pictures}`, name: m.key, file: `static/assets/img${pictures}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, hash: `h${pictures++}`, kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z' }));
+  const assets = plan.media.map((m) => ({
+    id: `a_img${pictures}`,
+    name: m.key,
+    file: `static/assets/img${pictures}-1a2b3c4d.jpg`,
+    mime: 'image/jpeg',
+    bytes: 10,
+    hash: `h${pictures++}`,
+    kind: 'image' as const,
+    createdAt: '2026-01-01T00:00:00.000Z'
+  }));
   const ids = new Map(plan.media.map((m, i) => [m.key, assets[i].id]));
   const ops = planOperations(plan, ids, assets).map((op) => {
     const v = validateOperation(op);
@@ -88,15 +97,22 @@ describe('the old WordPress feed address', () => {
 
   it('is read under the old installation and the folder the website is published in', async () => {
     // WordPress at /news, the website at the host's root: the old feed was at /news/feed/.
-    expect(planPostImport(site(), await wordpress('https://riverside.example/news'), '2026-11-24').feedRedirect).toEqual({ from: '/news/feed/' });
+    expect(planPostImport(site(), await wordpress('https://riverside.example/news'), '2026-11-24').feedRedirect).toEqual({
+      from: '/news/feed/'
+    });
     // The website published in /news too: that is its own /feed/.
     const mounted = run(site(), { type: 'site.update', baseUrl: 'https://riverside.example/news' });
-    expect(planPostImport(mounted, await wordpress('https://riverside.example/news'), '2026-11-24').feedRedirect).toEqual({ from: '/feed/' });
+    expect(planPostImport(mounted, await wordpress('https://riverside.example/news'), '2026-11-24').feedRedirect).toEqual({
+      from: '/feed/'
+    });
     // The website published in another folder: the old feed is outside it.
     const elsewhere = run(site(), { type: 'site.update', baseUrl: 'https://riverside.example/shop' });
     const plan = planPostImport(elsewhere, await wordpress(), '2026-11-24');
     expect(plan.feedRedirect).toEqual({ from: '/feed/', lost: 'it is outside /shop/, where the website is published' });
-    expect(postImportPreview('r2', plan).archiveRedirects.lost).toContainEqual({ from: '/feed/', reason: 'it is outside /shop/, where the website is published' });
+    expect(postImportPreview('r2', plan).archiveRedirects.lost).toContainEqual({
+      from: '/feed/',
+      reason: 'it is outside /shop/, where the website is published'
+    });
     expect(planOperations(plan, new Map()).some((op) => op.type === 'redirect.add' && op.to === '/rss.xml')).toBe(false);
   });
 
@@ -112,20 +128,35 @@ describe('the old WordPress feed address', () => {
     expect(sent.after.site.redirects?.find((r) => r.from === '/feed/')?.to).toBe('/about/');
 
     // One the author already sent to the feed, directly or through another old address, needs nothing.
-    const kept = run(site(), { type: 'redirect.add', from: '/rss/', to: '/rss.xml' }, { type: 'redirect.add', from: '/feed/', to: '/rss/' });
+    const kept = run(
+      site(),
+      { type: 'redirect.add', from: '/rss/', to: '/rss.xml' },
+      { type: 'redirect.add', from: '/feed/', to: '/rss/' }
+    );
     expect(commit(kept, await wordpress()).plan.feedRedirect).toBeUndefined();
   });
 
   it('can’t keep working in the archive folders of the collection the posts go to, and the import goes ahead without it', async () => {
     // WordPress at /blog/category, and the posts going to a Posts collection at /blog/, made by the import or there already.
     const made = commit(site(), await wordpress('https://riverside.example/blog/category'));
-    expect(made.plan.feedRedirect).toEqual({ from: '/blog/category/feed/', lost: "it is the address of the Posts collection's archive pages" });
+    expect(made.plan.feedRedirect).toEqual({
+      from: '/blog/category/feed/',
+      lost: "it is the address of the Posts collection's archive pages"
+    });
     expect(feedRules(made.after)).toEqual([]);
-    const there = commit(run(site(), { type: 'collection.create', collectionId: 'posts' }), await wordpress('https://riverside.example/blog/category'));
+    const there = commit(
+      run(site(), { type: 'collection.create', collectionId: 'posts' }),
+      await wordpress('https://riverside.example/blog/category')
+    );
     expect(there.plan.feedRedirect?.lost).toBeDefined();
     expect(feedRules(there.after)).toEqual([]);
     // A collection at /feed/ with no archive pages holds only its entries' addresses: the old feed still goes to the feed.
-    const plain = run(site(), { type: 'collection.create', collectionId: 'posts', route: '/feed/', pages: { detail: true, archive: false } });
+    const plain = run(site(), {
+      type: 'collection.create',
+      collectionId: 'posts',
+      route: '/feed/',
+      pages: { detail: true, archive: false }
+    });
     const free = commit(plain, await wordpress());
     expect(free.plan.feedRedirect).toEqual({ from: '/feed/' });
     expect(feedRules(free.after)).toEqual(['/feed/']);
@@ -138,7 +169,20 @@ describe('the old WordPress feed address', () => {
       const source = await wordpress();
       // The first post's permalink is the old feed's address now, and a post was written since.
       source.posts[0].oldPath = '/feed/';
-      source.posts.push({ key: 'wp:20', postId: '20', from: 'Autumn', title: 'Autumn', slug: 'autumn', date: '2019-09-01', draft: false, categories: [], tags: [], body: [{ type: 'p', spans: [{ text: 'Apples.' }] }], oldPath: '/2019/09/autumn/', notes: [] });
+      source.posts.push({
+        key: 'wp:20',
+        postId: '20',
+        from: 'Autumn',
+        title: 'Autumn',
+        slug: 'autumn',
+        date: '2019-09-01',
+        draft: false,
+        categories: [],
+        tags: [],
+        body: [{ type: 'p', spans: [{ text: 'Apples.' }] }],
+        oldPath: '/2019/09/autumn/',
+        notes: []
+      });
       return source;
     };
     const skipped = commit(removed, await later());

@@ -15,7 +15,17 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { chatStatePatch, cleanDrafts, cleanImages, draftFor, imagesFor, withDraft, withImages, type ChatDrafts, type ChatImages } from '../../src/renderer/src/lib/chatDrafts';
+import {
+  chatStatePatch,
+  cleanDrafts,
+  cleanImages,
+  draftFor,
+  imagesFor,
+  withDraft,
+  withImages,
+  type ChatDrafts,
+  type ChatImages
+} from '../../src/renderer/src/lib/chatDrafts';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
 
@@ -24,7 +34,14 @@ class RecordingAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   turns: Turn[] = [];
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 };
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    };
   }
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -39,14 +56,20 @@ class RecordingAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent[] => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }];
+const call = (id: string, name: string, args: unknown): ModelEvent[] => [
+  { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+];
 const finish = (text: string): ModelEvent[] => [
   { type: 'text', delta: text },
   { type: 'done', stopReason: 'end', text, toolCalls: [] }
 ];
 /** What the editor told the model with the request's latest message. */
 const editorContext = (req: CanonicalModelRequest) => {
-  const said = req.items.filter((i) => i.kind === 'user').map((i) => (i as { text: string }).text).filter((t) => t.includes('<editor_context>')).at(-1)!;
+  const said = req.items
+    .filter((i) => i.kind === 'user')
+    .map((i) => (i as { text: string }).text)
+    .filter((t) => t.includes('<editor_context>'))
+    .at(-1)!;
   return JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(said)![1]) as { attachedImages?: unknown };
 };
 const toolResult = (req: CanonicalModelRequest, id: string) => {
@@ -55,7 +78,18 @@ const toolResult = (req: CanonicalModelRequest, id: string) => {
 };
 
 /** Two different photos with the same name, size and file name pattern: only the asset ID tells them apart. */
-const photo = (id: string, file: string) => ({ id, name: 'hero', file: `static/assets/${file}.jpg`, mime: 'image/jpeg', bytes: 1000, width: 1536, height: 1024, hash: id, kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' });
+const photo = (id: string, file: string) => ({
+  id,
+  name: 'hero',
+  file: `static/assets/${file}.jpg`,
+  mime: 'image/jpeg',
+  bytes: 1000,
+  width: 1536,
+  height: 1024,
+  hash: id,
+  kind: 'image' as const,
+  createdAt: '2026-01-01T00:00:00Z'
+});
 const KLOOF_WARM = photo('a_kloofwarm', 'hero-1a2b3c4d');
 const KLOOF_BLUE = photo('a_kloofblue', 'hero-5e6f7a8b');
 const LIGHTHOUSE = photo('a_lighthse1', 'hero-9a0b1c2d');
@@ -69,7 +103,11 @@ const KLOOF_ONLY = [KLOOF_WARM.id, KLOOF_BLUE.id, 'Kloof', KLOOF_REQUEST, KLOOF_
 
 const heroOf = (s: ProjectState) => {
   const home = s.pages[s.site.homePageId];
-  return { pageId: home.id, nodeId: home.rootIds[0], image: (home.nodes[home.rootIds[0]] as { props: Record<string, unknown> }).props.image as { assetId: string | null; alt: string } };
+  return {
+    pageId: home.id,
+    nodeId: home.rootIds[0],
+    image: (home.nodes[home.rootIds[0]] as { props: Record<string, unknown> }).props.image as { assetId: string | null; alt: string }
+  };
 };
 
 /**
@@ -96,9 +134,28 @@ async function client(name: string, assets: ReturnType<typeof photo>[]) {
   // The business starter without its sample photos: Home's hero has no image yet.
   const session = await ProjectSession.create(dir, createStarterState('business', name, false));
   sessions.push(session);
-  expect((await session.apply({ operations: assets.map((asset) => ({ type: 'asset.add' as const, asset })) }, { label: 'Import', source: 'user' })).ok).toBe(true);
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
-  return { dir, session, ctx, chatDir: join(dir, '.siteorigin', 'sessions', 'chat'), workspace: {} as { chatDrafts?: unknown; chatImages?: unknown; chatConversation?: string } };
+  expect(
+    (
+      await session.apply(
+        { operations: assets.map((asset) => ({ type: 'asset.add' as const, asset })) },
+        { label: 'Import', source: 'user' }
+      )
+    ).ok
+  ).toBe(true);
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
+  return {
+    dir,
+    session,
+    ctx,
+    chatDir: join(dir, '.siteorigin', 'sessions', 'chat'),
+    workspace: {} as { chatDrafts?: unknown; chatImages?: unknown; chatConversation?: string }
+  };
 }
 
 async function setup() {
@@ -131,7 +188,12 @@ async function setup() {
     orch.reset();
     const key = `${to.dir}#${++n}`;
     openings.set(key, to);
-    const loaded = { key, drafts: cleanDrafts(to.workspace.chatDrafts), images: cleanImages(to.workspace.chatImages), conversationId: null };
+    const loaded = {
+      key,
+      drafts: cleanDrafts(to.workspace.chatDrafts),
+      images: cleanImages(to.workspace.chatImages),
+      conversationId: null
+    };
     // Loading a project's own composer writes nothing, into it or into the project that was open.
     expect(chatStatePatch(composer, loaded)).toBeNull();
     edit(loaded);
@@ -141,20 +203,21 @@ async function setup() {
   };
   /** The run has ended and its transcript is written (a save lands just after the assistant is idle, through a temporary file). */
   const settle = async () => {
-    for (const end = Date.now() + 10_000; orch.busy && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+    for (const end = Date.now() + 10_000; orch.busy && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
     expect(orch.busy).toBe(false);
     await orch.loadConversations();
   };
   /** A project's saved transcripts, once no write is under way. */
   const transcripts = async (dir: string) => {
     const now = () => (existsSync(dir) ? readdirSync(dir) : []);
-    for (const end = Date.now() + 10_000; now().some((f) => !f.endsWith('.json')) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+    for (const end = Date.now() + 10_000; now().some((f) => !f.endsWith('.json')) && Date.now() < end;)
+      await new Promise((r) => setTimeout(r, 10));
     return now();
   };
   /** The question the run is waiting on. */
   const waiting = async () => {
     const q = () => [...events].reverse().find((e) => e.message?.questions?.length && e.message.questions.at(-1)!.answered === undefined);
-    for (const end = Date.now() + 10_000; !q() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+    for (const end = Date.now() + 10_000; !q() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
     const e = q()!;
     expect(e).toBeDefined();
     return { runId: e.runId!, question: e.message!.questions!.at(-1)! };
@@ -169,20 +232,48 @@ describe('one client’s chat never reaches another’s (#41)', () => {
 
     // Kloof: the blue photo is attached; the model asks which one to use, and the author picks the warm one.
     const kloofThread = await open(kloof);
-    edit({ ...composer(), drafts: withDraft(composer().drafts, kloofThread.id, KLOOF_REQUEST), images: withImages(composer().images, kloofThread.id, [KLOOF_BLUE.id]) });
+    edit({
+      ...composer(),
+      drafts: withDraft(composer().drafts, kloofThread.id, KLOOF_REQUEST),
+      images: withImages(composer().images, kloofThread.id, [KLOOF_BLUE.id])
+    });
     adapter.turns.push(
-      () => call('q1', 'request_clarification', { question: KLOOF_QUESTION, assetIds: [KLOOF_WARM.id, KLOOF_BLUE.id], choices: ['Keep it as it is'] }),
+      () =>
+        call('q1', 'request_clarification', {
+          question: KLOOF_QUESTION,
+          assetIds: [KLOOF_WARM.id, KLOOF_BLUE.id],
+          choices: ['Keep it as it is']
+        }),
       (req) => {
         const assetId = /assetId: ([\w-]+)/.exec(String(toolResult(req, 'q1')?.answer))?.[1] ?? null;
         const hero = heroOf(kloof.session.state);
-        return call('e1', 'apply_operations', { expectedRevision: kloof.session.revision, operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: hero.pageId }, nodeId: hero.nodeId, prop: 'image', value: { assetId, alt: KLOOF_ALT } }] });
+        return call('e1', 'apply_operations', {
+          expectedRevision: kloof.session.revision,
+          operations: [
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'page', id: hero.pageId },
+              nodeId: hero.nodeId,
+              prop: 'image',
+              value: { assetId, alt: KLOOF_ALT }
+            }
+          ]
+        });
       },
       () => finish('The Kloof hero uses the photo you chose.')
     );
-    const sent = await orch.send(draftFor(composer().drafts, kloofThread.id), { ...kloof.ctx, assetIds: imagesFor(composer().images, kloofThread.id) }, kloofThread.id);
+    const sent = await orch.send(
+      draftFor(composer().drafts, kloofThread.id),
+      { ...kloof.ctx, assetIds: imagesFor(composer().images, kloofThread.id) },
+      kloofThread.id
+    );
     expect(sent.ok).toBe(true);
     // Sent, the message leaves the composer.
-    edit({ ...composer(), drafts: withDraft(composer().drafts, kloofThread.id, ''), images: withImages(composer().images, kloofThread.id, []) });
+    edit({
+      ...composer(),
+      drafts: withDraft(composer().drafts, kloofThread.id, ''),
+      images: withImages(composer().images, kloofThread.id, [])
+    });
     const { runId, question } = await waiting();
     expect(question.images?.map((i) => i.assetId)).toEqual([KLOOF_WARM.id, KLOOF_BLUE.id]);
     expect(orch.answer(runId, question.id!, { assetId: KLOOF_WARM.id })).toBe(true);
@@ -194,8 +285,15 @@ describe('one client’s chat never reaches another’s (#41)', () => {
     // A new Kloof thread, left with an unsent draft and the other photo attached.
     const draftThread = await orch.newConversation();
     edit({ ...composer(), conversationId: draftThread.id });
-    edit({ ...composer(), drafts: withDraft(composer().drafts, draftThread.id, KLOOF_DRAFT), images: withImages(composer().images, draftThread.id, [KLOOF_BLUE.id]) });
-    expect(kloof.workspace).toMatchObject({ chatDrafts: { [draftThread.id]: KLOOF_DRAFT }, chatImages: { [draftThread.id]: [KLOOF_BLUE.id] } });
+    edit({
+      ...composer(),
+      drafts: withDraft(composer().drafts, draftThread.id, KLOOF_DRAFT),
+      images: withImages(composer().images, draftThread.id, [KLOOF_BLUE.id])
+    });
+    expect(kloof.workspace).toMatchObject({
+      chatDrafts: { [draftThread.id]: KLOOF_DRAFT },
+      chatImages: { [draftThread.id]: [KLOOF_BLUE.id] }
+    });
 
     // Lighthouse opens. Its composer, its conversations and its workspace hold nothing of Kloof's.
     const lighthouseThread = await open(lighthouse);
@@ -218,12 +316,24 @@ describe('one client’s chat never reaches another’s (#41)', () => {
     expect(adapter.requests.length).toBe(kloofRequests);
 
     // Lighthouse's own request, with its own photo named hero: the model hears of Lighthouse alone.
-    edit({ ...composer(), drafts: withDraft(composer().drafts, lighthouseThread.id, 'Make the Lighthouse hero warmer with this photo'), images: withImages(composer().images, lighthouseThread.id, [LIGHTHOUSE.id]) });
+    edit({
+      ...composer(),
+      drafts: withDraft(composer().drafts, lighthouseThread.id, 'Make the Lighthouse hero warmer with this photo'),
+      images: withImages(composer().images, lighthouseThread.id, [LIGHTHOUSE.id])
+    });
     adapter.turns.push(
       () => call('s1', 'search_assets', { query: 'hero' }),
       () => finish('Lighthouse has one photo named hero.')
     );
-    expect((await orch.send(draftFor(composer().drafts, lighthouseThread.id), { ...lighthouse.ctx, assetIds: imagesFor(composer().images, lighthouseThread.id) }, lighthouseThread.id)).ok).toBe(true);
+    expect(
+      (
+        await orch.send(
+          draftFor(composer().drafts, lighthouseThread.id),
+          { ...lighthouse.ctx, assetIds: imagesFor(composer().images, lighthouseThread.id) },
+          lighthouseThread.id
+        )
+      ).ok
+    ).toBe(true);
     await settle();
     const lighthouseRequests = adapter.requests.slice(kloofRequests);
     expect(lighthouseRequests.length).toBe(2);

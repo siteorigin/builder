@@ -10,9 +10,34 @@
  * New files of the project's own are made from the file list, and the open one renamed or moved to the Trash (#1873).
  */
 import './CodeWorkspace.css';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type ReactElement
+} from 'react';
 import { createPortal } from 'react-dom';
-import { CircleAlert, Code, ExternalLink, FileCode, FilePlus, FolderOpen, PanelBottom, PanelLeft, PanelRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  CircleAlert,
+  Code,
+  ExternalLink,
+  FileCode,
+  FilePlus,
+  FolderOpen,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
+  Pencil,
+  RefreshCw,
+  Trash2
+} from 'lucide-react';
 import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
 import { codeLanguage, codePathProblem } from '@shared/code-workspace';
 import { isEndpointFile } from '@shared/endpoints';
@@ -20,7 +45,17 @@ import { api, confirmDialog, markDraft, setState, toast, useStore } from '../sto
 import { CODE_DRAFT, hasDraft } from '../lib/pending';
 import { Modal, Spinner } from '../components/ui';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
-import { CodeBadge, CodeTitle, ComponentSourceEditor, SAVE_KEYS, SourceLoading, useFocusKeeper, useSaveKey, type EditorFrame, type LeaveGuard } from './SourceModal';
+import {
+  CodeBadge,
+  CodeTitle,
+  ComponentSourceEditor,
+  SAVE_KEYS,
+  SourceLoading,
+  useFocusKeeper,
+  useSaveKey,
+  type EditorFrame,
+  type LeaveGuard
+} from './SourceModal';
 import { WorkspacePreview, type PreviewIssue } from './WorkspacePreview';
 import { WorkspaceChecks, type ChecksStatus, type ChecksTab } from './WorkspaceChecks';
 import { ENDPOINT_TABS_ID, WorkspaceEndpointTools, type EndpointTab } from './WorkspaceEndpoint';
@@ -32,7 +67,10 @@ import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 /** What the workspace has open: a code component, one of the project's own files, or nothing yet. */
 export type WorkspaceFile = { kind: 'component'; definitionId: string } | { kind: 'file'; path: string };
 
-const sameFile = (a: WorkspaceFile | null, b: WorkspaceFile | null) => !!a && !!b && (a.kind === 'component' ? b.kind === 'component' && a.definitionId === b.definitionId : b.kind === 'file' && a.path === b.path);
+const sameFile = (a: WorkspaceFile | null, b: WorkspaceFile | null) =>
+  !!a &&
+  !!b &&
+  (a.kind === 'component' ? b.kind === 'component' && a.definitionId === b.definitionId : b.kind === 'file' && a.path === b.path);
 
 /** A listing the main process gave, or null for anything else (a bridge with nothing to say). */
 const listing = (r: unknown): CodeFileList | null => {
@@ -43,7 +81,9 @@ const listing = (r: unknown): CodeFileList | null => {
 /** A file change the main process gave, or a refusal saying `fallback` for anything else. */
 const changeResult = (r: unknown, fallback: string): CodeFileChange => {
   const v = r as CodeFileChange | null;
-  return v && (v.ok === true || (v.ok === false && typeof v.message === 'string')) ? v : { ok: false, reason: 'refused', message: fallback };
+  return v && (v.ok === true || (v.ok === false && typeof v.message === 'string'))
+    ? v
+    : { ok: false, reason: 'refused', message: fallback };
 };
 
 /** Where a deleted file goes, as the system names it. */
@@ -205,10 +245,21 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     } catch {
       r = { ok: false, message: 'The file could not be handed to your code editor.' };
     }
-    if (r && r.ok === false) toast(r.message, 'error', r.chooseAgain ? { label: 'App settings', run: () => setState({ modal: { kind: 'settings' } }) } : undefined);
+    if (r && r.ok === false)
+      toast(
+        r.message,
+        'error',
+        r.chooseAgain ? { label: 'App settings', run: () => setState({ modal: { kind: 'settings' } }) } : undefined
+      );
   };
   const editorName = useStore((s) => (s.settings?.externalEditor?.kind === 'app' ? s.settings.externalEditor.name : null));
-  const openTarget: EditorTarget | null = !open ? null : open.kind === 'file' ? { kind: 'file', path: open.path } : components?.[open.definitionId]?.kind === 'code' && components[open.definitionId].owner === 'project' ? { kind: 'component', definitionId: open.definitionId } : null;
+  const openTarget: EditorTarget | null = !open
+    ? null
+    : open.kind === 'file'
+      ? { kind: 'file', path: open.path }
+      : components?.[open.definitionId]?.kind === 'code' && components[open.definitionId].owner === 'project'
+        ? { kind: 'component', definitionId: open.definitionId }
+        : null;
 
   const toggle = (pane: keyof typeof panes) => {
     const on = !panes[pane];
@@ -227,11 +278,27 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   const actions = (
     <div className="cw-actions" role="toolbar" aria-label="Code workspace" ref={toolbar} {...toolbarKeys}>
       <PaneToggle on={panes.files} onClick={() => toggle('files')} label="Files" icon={<PanelLeft />} />
-      <PaneToggle on={panes.preview} onClick={() => toggle('preview')} label={endpoint ? 'Preview and endpoint tools' : 'Preview'} icon={<PanelRight />} />
-      <PaneToggle on={panes.checks} onClick={() => toggle('checks')} label="Checks" icon={<PanelBottom />} alert={checks.failing ? checks.text : null} />
+      <PaneToggle
+        on={panes.preview}
+        onClick={() => toggle('preview')}
+        label={endpoint ? 'Preview and endpoint tools' : 'Preview'}
+        icon={<PanelRight />}
+      />
+      <PaneToggle
+        on={panes.checks}
+        onClick={() => toggle('checks')}
+        label="Checks"
+        icon={<PanelBottom />}
+        alert={checks.failing ? checks.text : null}
+      />
       <span className="cw-actions-sep" aria-hidden="true" />
       <Tooltip state={`Opens this file in ${editorName ?? 'your code editor'}`}>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!openTarget || !!projectReadOnly} onClick={() => openTarget && void hand(openTarget)}>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          disabled={!openTarget || !!projectReadOnly}
+          onClick={() => openTarget && void hand(openTarget)}
+        >
           <ExternalLink aria-hidden="true" /> Open in editor
         </button>
       </Tooltip>
@@ -280,7 +347,11 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     else
       void refresh().then(() =>
         requestAnimationFrame(() =>
-          (document.querySelector<HTMLElement>('.cw-files .cw-file[tabindex="0"]') ?? document.querySelector<HTMLElement>('.cw-files-head [aria-label="New file"]') ?? document.querySelector<HTMLElement>('.modal-foot .btn'))?.focus()
+          (
+            document.querySelector<HTMLElement>('.cw-files .cw-file[tabindex="0"]') ??
+            document.querySelector<HTMLElement>('.cw-files-head [aria-label="New file"]') ??
+            document.querySelector<HTMLElement>('.modal-foot .btn')
+          )?.focus()
         )
       );
     if (warning) toast(warning, 'error');
@@ -301,11 +372,28 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
         onSaved={saved}
         onCodeDirty={setCodeDirty}
         reveal={revealHere}
-        onDraftDefaults={(defaults) => setDraftDefaults(Object.keys(defaults).length ? { definitionId, defaults } : (d) => (d?.definitionId === definitionId ? null : d))}
+        onDraftDefaults={(defaults) =>
+          setDraftDefaults(Object.keys(defaults).length ? { definitionId, defaults } : (d) => (d?.definitionId === definitionId ? null : d))
+        }
       />
     );
-  }
-  else if (open?.kind === 'file' && opening && dev) editor = <ProjectFileEditor key={open.path} opening={opening} path={open.path} frame={frame} leave={leave} onSaved={saved} onMoved={moved} onFile={setFileText} onDirty={setCodeDirty} onNewer={newer} onChanged={() => setSavedAt(Date.now())} reveal={revealHere} />;
+  } else if (open?.kind === 'file' && opening && dev)
+    editor = (
+      <ProjectFileEditor
+        key={open.path}
+        opening={opening}
+        path={open.path}
+        frame={frame}
+        leave={leave}
+        onSaved={saved}
+        onMoved={moved}
+        onFile={setFileText}
+        onDirty={setCodeDirty}
+        onNewer={newer}
+        onChanged={() => setSavedAt(Date.now())}
+        reveal={revealHere}
+      />
+    );
   else {
     leave.current = null;
     editor = frame({
@@ -315,7 +403,9 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
       onClose: () => setState({ modal: null }),
       footer: (
         <>
-          <span className="code-foot-note grow">{!dev && <span>The code workspace needs Developer mode. Turn it on in App settings.</span>}</span>
+          <span className="code-foot-note grow">
+            {!dev && <span>The code workspace needs Developer mode. Turn it on in App settings.</span>}
+          </span>
           <button className="btn" onClick={() => setState({ modal: null })}>
             Close
           </button>
@@ -325,7 +415,10 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
         <div className="code-dialog cw-empty">
           <div className="cw-empty-inner">
             <p className="cw-empty-title">Nothing is open yet.</p>
-            <p className="cw-empty-text">Choose a code component or one of your project’s files to edit it here. Project files save straight to disk; code components save with the project.</p>
+            <p className="cw-empty-text">
+              Choose a code component or one of your project’s files to edit it here. Project files save straight to disk; code components
+              save with the project.
+            </p>
             {!panes.files && (
               <div className="cw-empty-actions">
                 {!panes.files && (
@@ -377,7 +470,15 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     });
   }
   return (
-    <Modal wide busy={busy} title={<span className="cw-slot" ref={titleRef} />} icon={<span className="cw-slot" ref={iconRef} />} onClose={() => closing.current()} footer={<div className="cw-slot" ref={footerRef} />} actions={dev ? actions : undefined}>
+    <Modal
+      wide
+      busy={busy}
+      title={<span className="cw-slot" ref={titleRef} />}
+      icon={<span className="cw-slot" ref={iconRef} />}
+      onClose={() => closing.current()}
+      footer={<div className="cw-slot" ref={footerRef} />}
+      actions={dev ? actions : undefined}
+    >
       <div className={`code-workspace${dev && panes.files ? ' with-files' : ''}${dev && panes.preview ? ' with-preview' : ''}`}>
         <div className="cw-main" ref={main}>
           {dev && panes.files && (
@@ -397,17 +498,55 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
             <WorkspacePreview
               file={open}
               saves={saves}
-              defaults={open?.kind === 'component' && draftDefaults?.definitionId === open.definitionId ? draftDefaults.defaults : undefined}
+              defaults={
+                open?.kind === 'component' && draftDefaults?.definitionId === open.definitionId ? draftDefaults.defaults : undefined
+              }
               onIssues={setIssues}
               stale={staleLabel}
               place={previewAt}
               errors={issues.filter((i) => i.kind !== 'load').length}
               onShowLog={showLog}
-              tools={endpoint && opening ? { node: <WorkspaceEndpointTools opening={opening} file={endpoint} text={endpointText} tab={endpointTab} onTab={setEndpointTab} aside={staleLabel && endpointTab !== 'page' ? <span className="code-chip readonly cw-preview-stale">{staleLabel}</span> : null} />, page: endpointTab === 'page', pageId: `${ENDPOINT_TABS_ID}-panel-page`, pageTabId: `${ENDPOINT_TABS_ID}-tab-page` } : undefined}
+              tools={
+                endpoint && opening
+                  ? {
+                      node: (
+                        <WorkspaceEndpointTools
+                          opening={opening}
+                          file={endpoint}
+                          text={endpointText}
+                          tab={endpointTab}
+                          onTab={setEndpointTab}
+                          aside={
+                            staleLabel && endpointTab !== 'page' ? (
+                              <span className="code-chip readonly cw-preview-stale">{staleLabel}</span>
+                            ) : null
+                          }
+                        />
+                      ),
+                      page: endpointTab === 'page',
+                      pageId: `${ENDPOINT_TABS_ID}-panel-page`,
+                      pageTabId: `${ENDPOINT_TABS_ID}-tab-page`
+                    }
+                  : undefined
+              }
             />
           )}
         </div>
-        {dev && <WorkspaceChecks shown={panes.checks} tab={checksTab} onTab={setChecksTab} opening={opening ?? null} issues={issues} onOpen={choose} own={own} listed={!!files?.ok && !files.truncated} dirty={codeDirty && !!open} changedAt={savedAt} onStatus={setChecks} />}
+        {dev && (
+          <WorkspaceChecks
+            shown={panes.checks}
+            tab={checksTab}
+            onTab={setChecksTab}
+            opening={opening ?? null}
+            issues={issues}
+            onOpen={choose}
+            own={own}
+            listed={!!files?.ok && !files.truncated}
+            dirty={codeDirty && !!open}
+            changedAt={savedAt}
+            onStatus={setChecks}
+          />
+        )}
         {/* How each check run ended, said once as it ends, whichever tab shows and whether the checks show at all. */}
         <span className="sr-only" role="status">
           {dev ? checks.announce : ''}
@@ -432,7 +571,17 @@ interface Slots {
  * An editor's part of the dialog: its body in place, its heading, badge and footer in the dialog's own places, and its
  * way of closing the dialog and whether it is writing told to the dialog. The dialog itself stays as editors come and go.
  */
-function EditorChrome({ f, slots, onBusy, closing }: { f: EditorFrame; slots: Slots; onBusy: (busy: boolean) => void; closing: MutableRefObject<() => void> }) {
+function EditorChrome({
+  f,
+  slots,
+  onBusy,
+  closing
+}: {
+  f: EditorFrame;
+  slots: Slots;
+  onBusy: (busy: boolean) => void;
+  closing: MutableRefObject<() => void>;
+}) {
   closing.current = f.onClose;
   useEffect(() => onBusy(f.busy), [f.busy, onBusy]);
   useEffect(() => () => onBusy(false), [onBusy]);
@@ -447,12 +596,31 @@ function EditorChrome({ f, slots, onBusy, closing }: { f: EditorFrame; slots: Sl
 }
 
 /** A side pane's toggle: pressed while it shows. `alert`: what failed in it, marked on the toggle while it is away. */
-function PaneToggle({ on, onClick, label, icon, alert }: { on: boolean; onClick: () => void; label: string; icon: ReactElement; alert?: string | null }) {
+function PaneToggle({
+  on,
+  onClick,
+  label,
+  icon,
+  alert
+}: {
+  on: boolean;
+  onClick: () => void;
+  label: string;
+  icon: ReactElement;
+  alert?: string | null;
+}) {
   const action = `${on ? 'Hide' : 'Show'} ${label.toLowerCase()}`;
   const flagged = !!alert && !on;
   return (
     <Tooltip label={flagged ? `${action}: ${alert}` : action}>
-      <button type="button" className={`icon-btn cw-pane-toggle${flagged ? ' alert' : ''}`} aria-pressed={on} onClick={onClick} aria-label={label} aria-description={flagged ? alert : undefined}>
+      <button
+        type="button"
+        className={`icon-btn cw-pane-toggle${flagged ? ' alert' : ''}`}
+        aria-pressed={on}
+        onClick={onClick}
+        aria-label={label}
+        aria-description={flagged ? alert : undefined}
+      >
         {icon}
         {flagged && <CircleAlert className="cw-toggle-alert" aria-hidden="true" />}
       </button>
@@ -465,14 +633,24 @@ function PaneToggle({ on, onClick, label, icon, alert }: { on: boolean; onClick:
  * marked current, else the first. Arrows move between them, Home and End go to the ends. `autofocus` marks that stop
  * as the dialog's first focus.
  */
-function useRoving(ref: { current: HTMLElement | null }, selector: string, axis: 'horizontal' | 'vertical', current?: string, autofocus?: boolean) {
+function useRoving(
+  ref: { current: HTMLElement | null },
+  selector: string,
+  axis: 'horizontal' | 'vertical',
+  current?: string,
+  autofocus?: boolean
+) {
   const last = useRef<HTMLElement | null>(null);
   const items = () => [...(ref.current?.querySelectorAll<HTMLElement>(selector) ?? [])].filter((el) => !(el as HTMLButtonElement).disabled);
   const settle = () => {
     const all = items();
     const active = document.activeElement as HTMLElement | null;
     // Coming back to the set, the current one (the open file) comes first, then the one left last.
-    const stop = (active && all.includes(active) ? active : null) ?? (current ? all.find((el) => el.matches(current)) : undefined) ?? (last.current && all.includes(last.current) ? last.current : null) ?? all[0];
+    const stop =
+      (active && all.includes(active) ? active : null) ??
+      (current ? all.find((el) => el.matches(current)) : undefined) ??
+      (last.current && all.includes(last.current) ? last.current : null) ??
+      all[0];
     for (const el of ref.current?.querySelectorAll<HTMLElement>(selector) ?? []) {
       el.tabIndex = el === stop ? 0 : -1;
       if (autofocus !== undefined) el.toggleAttribute('data-autofocus', autofocus && el === stop);
@@ -518,7 +696,16 @@ const titleOf = (path: string) => {
  * The files the workspace can open: the project's code components, then its own code files grouped by folder. Up and
  * Down move between them, Home and End go to the ends; each opens with Enter or a click.
  */
-function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newForm }: {
+function FileList({
+  code,
+  files,
+  loading,
+  open,
+  onOpen,
+  onRefresh,
+  onNew,
+  newForm
+}: {
   code: Array<{ id: string; name: string }>;
   files: CodeFileList | null;
   loading: boolean;
@@ -543,7 +730,8 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
   useEffect(() => {
     if (settled.current || !files) return;
     settled.current = true;
-    const target = list.current?.querySelector<HTMLElement>("[aria-current='true']") ?? list.current?.querySelector<HTMLElement>('.cw-file');
+    const target =
+      list.current?.querySelector<HTMLElement>("[aria-current='true']") ?? list.current?.querySelector<HTMLElement>('.cw-file');
     const at = document.activeElement as HTMLElement | null;
     if (!target || at === target) return;
     if (!at || at === document.body || at.closest('.cw-files-head') || at.matches('.cw-file')) target.focus();
@@ -561,7 +749,13 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
           </Tooltip>
         )}
         <Tooltip label="Refresh files">
-          <button type="button" className="icon-btn" onClick={() => !loading && onRefresh()} aria-disabled={loading || undefined} aria-label="Refresh the file list">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => !loading && onRefresh()}
+            aria-disabled={loading || undefined}
+            aria-label="Refresh the file list"
+          >
             {loading ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
           </button>
         </Tooltip>
@@ -572,7 +766,13 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
           <div className="cw-section-head">Code components</div>
           {code.length ? (
             code.map((d) => (
-              <button key={d.id} type="button" className="cw-file component" aria-current={isOpen({ kind: 'component', definitionId: d.id }) ? 'true' : undefined} onClick={() => onOpen({ kind: 'component', definitionId: d.id })}>
+              <button
+                key={d.id}
+                type="button"
+                className="cw-file component"
+                aria-current={isOpen({ kind: 'component', definitionId: d.id }) ? 'true' : undefined}
+                onClick={() => onOpen({ kind: 'component', definitionId: d.id })}
+              >
                 <Code aria-hidden="true" />
                 <span className="cw-file-name">{d.name}</span>
               </button>
@@ -582,38 +782,46 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
           )}
         </div>
         <div className="cw-section" role="group" aria-label="Project files">
-        <div className="cw-section-head">Project files</div>
-        {files && !files.ok ? (
-          <p className="cw-files-note" role="alert">
-            <CircleAlert aria-hidden="true" /> {files.message}
-          </p>
-        ) : files?.ok && !files.files.length ? (
-          <div className="cw-group">
-            <p className="cw-files-note cw-files-empty">
-              No code of the project’s own yet. Helpers go in <code>src/lib/</code>, endpoints and pages of your own in <code>src/routes/</code>.
+          <div className="cw-section-head">Project files</div>
+          {files && !files.ok ? (
+            <p className="cw-files-note" role="alert">
+              <CircleAlert aria-hidden="true" /> {files.message}
             </p>
-            {onNew && !newForm && (
-              <button type="button" className="btn btn-sm" onClick={onNew}>
-                <FilePlus aria-hidden="true" /> New file
-              </button>
-            )}
-          </div>
-        ) : (
-          groups.map(([folder, entries]) => (
-            <div key={folder} className="cw-group" role="group" aria-label={`src/${folder}`}>
-              <div className="cw-group-head mono">src/{folder}</div>
-              {entries.map((f) => (
-                <Tooltip key={f.path} label={f.path} side="right">
-                  <button type="button" className="cw-file" aria-current={isOpen({ kind: 'file', path: f.path }) ? 'true' : undefined} onClick={() => onOpen({ kind: 'file', path: f.path })}>
-                    <FileCode aria-hidden="true" />
-                    <span className="cw-file-name">{nameOf(f.path)}</span>
-                  </button>
-                </Tooltip>
-              ))}
+          ) : files?.ok && !files.files.length ? (
+            <div className="cw-group">
+              <p className="cw-files-note cw-files-empty">
+                No code of the project’s own yet. Helpers go in <code>src/lib/</code>, endpoints and pages of your own in{' '}
+                <code>src/routes/</code>.
+              </p>
+              {onNew && !newForm && (
+                <button type="button" className="btn btn-sm" onClick={onNew}>
+                  <FilePlus aria-hidden="true" /> New file
+                </button>
+              )}
             </div>
-          ))
-        )}
-        {files?.ok && files.truncated && <p className="cw-files-note">The project has more files than the list shows. Open the rest in your code editor.</p>}
+          ) : (
+            groups.map(([folder, entries]) => (
+              <div key={folder} className="cw-group" role="group" aria-label={`src/${folder}`}>
+                <div className="cw-group-head mono">src/{folder}</div>
+                {entries.map((f) => (
+                  <Tooltip key={f.path} label={f.path} side="right">
+                    <button
+                      type="button"
+                      className="cw-file"
+                      aria-current={isOpen({ kind: 'file', path: f.path }) ? 'true' : undefined}
+                      onClick={() => onOpen({ kind: 'file', path: f.path })}
+                    >
+                      <FileCode aria-hidden="true" />
+                      <span className="cw-file-name">{nameOf(f.path)}</span>
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+            ))
+          )}
+          {files?.ok && files.truncated && (
+            <p className="cw-files-note">The project has more files than the list shows. Open the rest in your code editor.</p>
+          )}
         </div>
       </div>
     </nav>
@@ -624,7 +832,15 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newFor
  * A project-relative path to type, for a new file or a rename: Enter makes it, Escape lets go. What the main process
  * refuses (a name already taken, the app's) is said under it, and the path stays to fix.
  */
-function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions, fallback }: {
+function PathForm({
+  label,
+  initial,
+  submit,
+  onSubmit,
+  onCancel,
+  suggestions,
+  fallback
+}: {
   label: string;
   initial: string;
   submit: string;
@@ -718,22 +934,22 @@ function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions, fal
           {suggestions.map((s) => (
             <Tooltip key={s} label={s} side="right" clipped>
               <button
-              type="button"
-              className="cw-path-suggestion mono"
-              onClick={() => {
-                setPath(s);
-                setError(null);
-                input.current?.focus();
-              }}
-            >
-              <FilePlus aria-hidden="true" />
-              {/* The folder gives way first; the file's name, which says what it is, stays whole. */}
-              <span className="cw-path-dir">{s.slice(0, s.lastIndexOf('/'))}</span>
-              <span className="cw-path-name">
-                <span className="cw-path-slash">/</span>
-                {nameOf(s)}
-              </span>
-            </button>
+                type="button"
+                className="cw-path-suggestion mono"
+                onClick={() => {
+                  setPath(s);
+                  setError(null);
+                  input.current?.focus();
+                }}
+              >
+                <FilePlus aria-hidden="true" />
+                {/* The folder gives way first; the file's name, which says what it is, stays whole. */}
+                <span className="cw-path-dir">{s.slice(0, s.lastIndexOf('/'))}</span>
+                <span className="cw-path-name">
+                  <span className="cw-path-slash">/</span>
+                  {nameOf(s)}
+                </span>
+              </button>
             </Tooltip>
           ))}
         </div>
@@ -751,10 +967,33 @@ function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions, fal
 }
 
 /** The form for a new file, with the files a project most often starts: a helper, its own server hook, a test. */
-function NewFileForm({ own, onCreate, onCancel }: { own: ReadonlySet<string>; onCreate: (path: string) => Promise<string | null>; onCancel: () => void }) {
+function NewFileForm({
+  own,
+  onCreate,
+  onCancel
+}: {
+  own: ReadonlySet<string>;
+  onCreate: (path: string) => Promise<string | null>;
+  onCancel: () => void;
+}) {
   const hasHook = [...own].some((p) => /^src\/hooks\.server(\.|\/|$)/.test(p));
-  const suggestions = ['src/lib/helpers.ts', 'src/routes/api/hello/+server.ts', ...(hasHook ? [] : ['src/hooks.server.ts']), 'src/lib/helpers.test.ts'].filter((p) => !own.has(p));
-  return <PathForm label="Path of the new file" initial="src/lib/" submit="Create" onSubmit={onCreate} onCancel={onCancel} suggestions={suggestions} fallback={() => document.querySelector<HTMLElement>('.cw-files-head [aria-label="New file"]')} />;
+  const suggestions = [
+    'src/lib/helpers.ts',
+    'src/routes/api/hello/+server.ts',
+    ...(hasHook ? [] : ['src/hooks.server.ts']),
+    'src/lib/helpers.test.ts'
+  ].filter((p) => !own.has(p));
+  return (
+    <PathForm
+      label="Path of the new file"
+      initial="src/lib/"
+      submit="Create"
+      onSubmit={onCreate}
+      onCancel={onCancel}
+      suggestions={suggestions}
+      fallback={() => document.querySelector<HTMLElement>('.cw-files-head [aria-label="New file"]')}
+    />
+  );
 }
 
 const CHANGED_ON_DISK = 'This file changed on disk since you started editing it.';
@@ -762,7 +1001,9 @@ const CHANGED_ON_DISK = 'This file changed on disk since you started editing it.
 /** A file as read from the project, or why it could not be. */
 const readResult = (r: unknown): CodeFileRead => {
   const v = r as CodeFileRead | null;
-  return v && (v.ok === true ? typeof v.text === 'string' && typeof v.hash === 'string' : typeof v.message === 'string') ? v : { ok: false, reason: 'refused', message: 'The file could not be read.' };
+  return v && (v.ok === true ? typeof v.text === 'string' && typeof v.hash === 'string' : typeof v.message === 'string')
+    ? v
+    : { ok: false, reason: 'refused', message: 'The file could not be read.' };
 };
 
 /**
@@ -774,7 +1015,19 @@ const readResult = (r: unknown): CodeFileRead => {
  * `onFile`: the file's text each time it is read from disk or saved (#3056): a newer version on disk, while there is a
  * choice to make about it, since that is the code the preview runs.
  */
-function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFile, onDirty, onNewer, onChanged, reveal }: {
+function ProjectFileEditor({
+  opening,
+  path,
+  frame,
+  leave,
+  onSaved,
+  onMoved,
+  onFile,
+  onDirty,
+  onNewer,
+  onChanged,
+  reveal
+}: {
   opening: string;
   path: string;
   frame: (f: EditorFrame) => ReactElement;
@@ -936,7 +1189,11 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
         void read(false);
         return;
       }
-      setProblem(r?.ok === false && typeof r.message === 'string' ? r.message : 'The save did not finish. Your edits are still here, so you can try again.');
+      setProblem(
+        r?.ok === false && typeof r.message === 'string'
+          ? r.message
+          : 'The save did not finish. Your edits are still here, so you can try again.'
+      );
     } catch {
       if (alive.current) setProblem('The save did not finish. Your edits are still here, so you can try again.');
     } finally {
@@ -946,7 +1203,12 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
   const latest = useRef(save);
   latest.current = save;
   useSaveKey(body, () => void latest.current());
-  useFocusKeeper(body, () => alive.current, none, () => editor.current?.focus());
+  useFocusKeeper(
+    body,
+    () => alive.current,
+    none,
+    () => editor.current?.focus()
+  );
 
   const useNewer = () => {
     if (!newer) return;
@@ -976,7 +1238,12 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
 
   // A rename or delete acts on the file as last read, so only without unsaved edits or a newer version to choose.
   const canChange = !!file && !readOnly && !dirty && !newer && !saving && !changing;
-  const changeTitle = (what: string) => (dirty ? `Save or revert your changes before you ${what} this file` : newer ? `Choose which version to keep before you ${what} this file` : undefined);
+  const changeTitle = (what: string) =>
+    dirty
+      ? `Save or revert your changes before you ${what} this file`
+      : newer
+        ? `Choose which version to keep before you ${what} this file`
+        : undefined;
   /** After a rename or delete was refused: a file changed on disk is shown as it is now, then why. */
   const refused = async (r: Extract<CodeFileChange, { ok: false }>) => {
     if (r.reason === 'changed') await read(false);
@@ -1036,7 +1303,21 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
   };
 
   const justSaved = saved && !dirty;
-  const note = saving ? 'Saving…' : changing ? 'Working…' : readOnly ? readOnly : newer ? 'Choose which version of the file to keep before saving.' : problem ? problem : justSaved ? 'Saved to the file.' : dirty ? 'Saves straight to the file, as your own code editor would.' : 'No unsaved changes';
+  const note = saving
+    ? 'Saving…'
+    : changing
+      ? 'Working…'
+      : readOnly
+        ? readOnly
+        : newer
+          ? 'Choose which version of the file to keep before saving.'
+          : problem
+            ? problem
+            : justSaved
+              ? 'Saved to the file.'
+              : dirty
+                ? 'Saves straight to the file, as your own code editor would.'
+                : 'No unsaved changes';
   const language = codeLanguage(path) ?? 'javascript';
   const name = titleOf(path);
   return frame({
@@ -1049,7 +1330,12 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
         {file && !readOnly && (
           <>
             <Tooltip state={changeTitle('rename')}>
-              <button className="btn btn-ghost" disabled={!canChange} aria-pressed={renaming || undefined} onClick={() => setRenaming((r) => !r)}>
+              <button
+                className="btn btn-ghost"
+                disabled={!canChange}
+                aria-pressed={renaming || undefined}
+                onClick={() => setRenaming((r) => !r)}
+              >
                 <Pencil aria-hidden="true" /> Rename
               </button>
             </Tooltip>
@@ -1061,7 +1347,10 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
             {note && <span className="cw-actions-sep" aria-hidden="true" />}
           </>
         )}
-        <span className={`code-foot-note grow${justSaved ? ' saved' : ''}${problem && !saving && !changing && !readOnly && !newer ? ' problem' : ''}`} role="status">
+        <span
+          className={`code-foot-note grow${justSaved ? ' saved' : ''}${problem && !saving && !changing && !readOnly && !newer ? ' problem' : ''}`}
+          role="status"
+        >
           {(saving || changing) && <Spinner decorative />}
           {problem && !saving && !changing && !readOnly && !newer && <CircleAlert aria-hidden="true" />}
           <span>{note}</span>
@@ -1077,7 +1366,13 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
         </button>
         {!readOnly && (
           <Tooltip shortcut={dirty && !newer && !changing ? 'save' : undefined}>
-            <button className="btn btn-primary code-save" disabled={!dirty || !!newer || changing} aria-disabled={saving || undefined} onClick={() => void save()} aria-keyshortcuts={SAVE_KEYS}>
+            <button
+              className="btn btn-primary code-save"
+              disabled={!dirty || !!newer || changing}
+              aria-disabled={saving || undefined}
+              onClick={() => void save()}
+              aria-keyshortcuts={SAVE_KEYS}
+            >
               {saving ? 'Saving…' : 'Save'}
             </button>
           </Tooltip>
@@ -1086,7 +1381,9 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
     ),
     body: (
       <div className="code-dialog" ref={body}>
-        {renaming && file && !readOnly && <PathForm label="Rename to" initial={path} submit="Rename" onSubmit={rename} onCancel={() => setRenaming(false)} />}
+        {renaming && file && !readOnly && (
+          <PathForm label="Rename to" initial={path} submit="Rename" onSubmit={rename} onCancel={() => setRenaming(false)} />
+        )}
         {file ? (
           <CodeEditor
             value={text}
@@ -1109,12 +1406,15 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved, onFi
           <SourceLoading failed={!!failed} what={path} onRetry={() => setReload((n) => n + 1)} />
         )}
         {failed && !file && <p className="cw-read-failed">{failed}</p>}
-        {kept.offer && file && <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving || changing} />}
+        {kept.offer && file && (
+          <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving || changing} />
+        )}
         {newer && (
           <div className="scope-note danger source-stale" role="alert">
             <CircleAlert aria-hidden="true" />
             <span className="grow">
-              <strong>{CHANGED_ON_DISK}</strong> Saving your edits would replace the newer version. If you use the newer version, Undo brings your edits back.
+              <strong>{CHANGED_ON_DISK}</strong> Saving your edits would replace the newer version. If you use the newer version, Undo
+              brings your edits back.
             </span>
             <button className="btn btn-sm" disabled={saving} onClick={useNewer}>
               Use the newer version

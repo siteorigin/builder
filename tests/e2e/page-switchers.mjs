@@ -10,7 +10,8 @@ const { app, win, errors } = await launch(WORK);
 await createProject(win, { name: 'Studio Pages', parentDir: join(WORK, 'sites'), starter: 'business' });
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 
 step('two pages with the same title');
 const s0 = await snapshot();
@@ -24,32 +25,59 @@ const openToolbar = async () => {
   await win.locator('.toolbar-page').click();
   await win.locator('[role="menu"]').waitFor();
 };
-const menuNames = async () => (await win.locator('[role="menu"] [role^="menuitem"]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+const menuNames = async () =>
+  (await win.locator('[role="menu"] [role^="menuitem"]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
 const openCmdk = async (q) => {
   await win.keyboard.press(`${MOD}+K`);
   await win.locator('.cmdk').waitFor();
   if (q) await win.keyboard.type(q);
 };
-const options = async () => (await win.locator('.cmdk [role="option"]').evaluateAll((els) => els.map((e) => ({ name: e.innerText })))).map((o) => ({ name: o.name.replace(/\s+/g, ' ').trim() }));
+const options = async () =>
+  (await win.locator('.cmdk [role="option"]').evaluateAll((els) => els.map((e) => ({ name: e.innerText })))).map((o) => ({
+    name: o.name.replace(/\s+/g, ' ').trim()
+  }));
 
 step('toolbar page menu shows each address');
 await openToolbar();
 let names = await menuNames();
-assert.ok(names.some((n) => /^Portfolio\s*\/lookbook\/$/.test(n)), `lookbook is listed with its address: ${names.join(' | ')}`);
-assert.ok(names.some((n) => /^Portfolio\s*\/portfolio-archive\/$/.test(n)), 'the archive is listed with its address');
+assert.ok(
+  names.some((n) => /^Portfolio\s*\/lookbook\/$/.test(n)),
+  `lookbook is listed with its address: ${names.join(' | ')}`
+);
+assert.ok(
+  names.some((n) => /^Portfolio\s*\/portfolio-archive\/$/.test(n)),
+  'the archive is listed with its address'
+);
 await win.keyboard.press('Escape');
 await win.locator('[role="menu"]').waitFor({ state: 'detached' });
 
 step('command menu shows and searches by address');
 await openCmdk('portfolio');
 let opts = await options();
-assert.deepEqual(opts.filter((o) => o.name.startsWith('Go to Portfolio')).map((o) => o.name).sort(), ['Go to Portfolio /lookbook/', 'Go to Portfolio /portfolio-archive/']);
-assert.equal(await win.getByRole('group', { name: 'Pages' }).getByRole('option', { name: /Go to Portfolio/ }).count(), 2, 'both pages are listed under Pages');
+assert.deepEqual(
+  opts
+    .filter((o) => o.name.startsWith('Go to Portfolio'))
+    .map((o) => o.name)
+    .sort(),
+  ['Go to Portfolio /lookbook/', 'Go to Portfolio /portfolio-archive/']
+);
+assert.equal(
+  await win
+    .getByRole('group', { name: 'Pages' })
+    .getByRole('option', { name: /Go to Portfolio/ })
+    .count(),
+  2,
+  'both pages are listed under Pages'
+);
 await win.keyboard.press('Escape');
 await win.locator('.cmdk').waitFor({ state: 'detached' });
 await openCmdk('/lookbook/');
 opts = await options();
-assert.deepEqual(opts.map((o) => o.name), ['Go to Portfolio /lookbook/'], 'the address finds exactly that page, not the page nested under it');
+assert.deepEqual(
+  opts.map((o) => o.name),
+  ['Go to Portfolio /lookbook/'],
+  'the address finds exactly that page, not the page nested under it'
+);
 
 step('keyboard choice opens the page shown');
 await win.keyboard.press('Enter');
@@ -79,11 +107,17 @@ step('both menus follow a rename');
 assert.ok((await apply([{ type: 'page.update', pageId: first, title: 'Lookbook', route: '/looks/' }], 'Rename')).ok);
 await openToolbar();
 names = await menuNames();
-assert.ok(names.some((n) => /^Lookbook\s*\/looks\/$/.test(n)), `the toolbar shows the new title and address: ${names.join(' | ')}`);
+assert.ok(
+  names.some((n) => /^Lookbook\s*\/looks\/$/.test(n)),
+  `the toolbar shows the new title and address: ${names.join(' | ')}`
+);
 await win.keyboard.press('Escape');
 await win.locator('[role="menu"]').waitFor({ state: 'detached' });
 await openCmdk('/looks/');
-assert.deepEqual((await options()).map((o) => o.name), ['Go to Lookbook /looks/']);
+assert.deepEqual(
+  (await options()).map((o) => o.name),
+  ['Go to Lookbook /looks/']
+);
 await win.keyboard.press('Escape');
 await win.locator('.cmdk').waitFor({ state: 'detached' });
 

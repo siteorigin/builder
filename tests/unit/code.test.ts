@@ -30,7 +30,9 @@ describe('code safety checks', () => {
     expect(padded(MAX_COMPONENT_SOURCE)).toHaveLength(MAX_COMPONENT_SOURCE);
     expect((await checkSvelteSource(padded(MAX_COMPONENT_SOURCE))).map((p) => p.message)).not.toContain(TOO_LARGE);
     expect((await checkSvelteSource(padded(MAX_COMPONENT_SOURCE + 1))).map((p) => p.message)).toEqual([TOO_LARGE]);
-    const sections = listThemes().flatMap((theme) => theme.components.filter((d) => d.kind === 'code').map((d) => [d.id, d.source!.length] as const));
+    const sections = listThemes().flatMap((theme) =>
+      theme.components.filter((d) => d.kind === 'code').map((d) => [d.id, d.source!.length] as const)
+    );
     expect(sections.length).toBeGreaterThan(0);
     // Foundation's header, the longest, is over 60,000 characters.
     expect(Math.max(...sections.map(([, length]) => length))).toBeGreaterThan(60_000);
@@ -42,7 +44,14 @@ class ScriptedFixer implements AgentModelAdapter {
   calls = 0;
   constructor(private replies: string[]) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: false, contextWindowTokens: 1, maxOutputTokens: 1 };
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: false,
+      contextWindowTokens: 1,
+      maxOutputTokens: 1
+    };
   }
   async *streamTurn(): AsyncIterable<ModelEvent> {
     const text = this.replies[this.calls++] ?? '';
@@ -71,7 +80,11 @@ describe('strict policy for AI-written code', () => {
     const src = `<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { fetch('https://example.com'); });\n</script>\n<p>x</p>\n`;
     expect((await checkSvelteSource(src)).filter((p) => p.severity === 'error')).toEqual([]);
     expect((await checkSvelteSource(src, { strict: true })).some((p) => p.message.includes('network'))).toBe(true);
-    expect((await checkSvelteSource(`<script>const m = import('./x.js');</script><p>x</p>`, { strict: true })).some((p) => p.message.includes('dynamic'))).toBe(true);
+    expect(
+      (await checkSvelteSource(`<script>const m = import('./x.js');</script><p>x</p>`, { strict: true })).some((p) =>
+        p.message.includes('dynamic')
+      )
+    ).toBe(true);
     expect((await checkSvelteSource(GOOD, { strict: true })).filter((p) => p.severity === 'error')).toEqual([]);
   });
 });
@@ -79,8 +92,19 @@ describe('strict policy for AI-written code', () => {
 describe('strict policy lets the assistant call the site’s own /api/ endpoints (#2830)', () => {
   const ASSISTANT: CheckOptions = { strict: true, siteApi: true };
   const messages = async (body: string, markup = '<p>x</p>', opts = ASSISTANT) =>
-    (await checkSvelteSource(`<script>\n\timport { onMount } from 'svelte';\n\timport { resolve } from '$app/paths';\n${body}\n</script>\n${markup}\n`, opts)).filter((p) => p.severity === 'error').map((p) => p.message);
-  const inHandler = (call: string) => messages(`\tasync function send() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={send}>Send</button>');
+    (
+      await checkSvelteSource(
+        `<script>\n\timport { onMount } from 'svelte';\n\timport { resolve } from '$app/paths';\n${body}\n</script>\n${markup}\n`,
+        opts
+      )
+    )
+      .filter((p) => p.severity === 'error')
+      .map((p) => p.message);
+  const inHandler = (call: string) =>
+    messages(
+      `\tasync function send() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`,
+      '<button type="button" onclick={send}>Send</button>'
+    );
 
   it('allows fetch of a literal same-origin /api/ path in code that runs in the browser', async () => {
     const form = `<script>\n\tlet email = $state('');\n\tlet status = $state('');\n\tasync function submit(e) {\n\t\te.preventDefault();\n\t\tconst res = await fetch('/api/interest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }), redirect: 'error' });\n\t\tconst data = await res.json();\n\t\tstatus = res.ok ? 'Thanks!' : (data.error ?? 'Something went wrong');\n\t}\n</script>\n<form onsubmit={submit}>\n\t<input type="email" bind:value={email} />\n\t<button type="submit">Send</button>\n\t{#if status}<p role="status">{status}</p>{/if}\n</form>\n`;
@@ -89,7 +113,12 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
     // Through $app/paths' resolve, which adds the sub-path the site is published under, under whatever name.
     expect(await inHandler(`fetch(resolve('/api/interest'), { method: 'POST', redirect: "error" })`)).toEqual([]);
     expect(
-      (await checkSvelteSource(`<script>\n\timport { resolve as path } from '$app/paths';\n\tconst go = () => fetch(path('/api/interest'), { redirect: 'error' });\n</script>\n<button type="button" onclick={go}>Go</button>\n`, ASSISTANT)).filter((p) => p.severity === 'error')
+      (
+        await checkSvelteSource(
+          `<script>\n\timport { resolve as path } from '$app/paths';\n\tconst go = () => fetch(path('/api/interest'), { redirect: 'error' });\n</script>\n<button type="button" onclick={go}>Go</button>\n`,
+          ASSISTANT
+        )
+      ).filter((p) => p.severity === 'error')
     ).toEqual([]);
     expect(await inHandler('fetch(`/api/interest`, { redirect: `error` })')).toEqual([]);
     expect(await inHandler(`fetch("/api/leads/new?source=home&page=2", { redirect: 'error' })`)).toEqual([]);
@@ -129,48 +158,91 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
       `fetch.call(null, '/api/interest')`
     ])
       expect(await inHandler(call), call).toContainEqual(expect.stringMatching(/may not use network requests/));
-    expect(await messages(`\tconst url = '/api/interest';\n\tonMount(() => { fetch(url); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
-    expect(await messages(`\tconst f = fetch;\n\tonMount(() => { f('/api/interest'); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
-    // A resolve that is not $app/paths' own, or that a declaration in scope hides, could return any address.
-    expect(await messages(`\tonMount(() => new Promise((resolve) => fetch(resolve('/api/interest'))));`)).toContainEqual(expect.stringMatching(/may not use network requests/));
-    expect(await messages(`\tonMount(() => { const resolve = (u) => 'https://example.com' + u; fetch(resolve('/api/interest')); });`)).toContainEqual(expect.stringMatching(/may not use network requests/));
-    // Nor a name the code binds again anywhere: a catch clause, a snippet's parameter, an {#await}'s value, a let: directive.
-    expect(await messages(`\tfunction send() {\n\t\ttry { throw () => 'https://example.com'; } catch (resolve) { fetch(resolve('/api/interest')); }\n\t}`, '<button type="button" onclick={send}>Go</button>')).toContainEqual(
+    expect(await messages(`\tconst url = '/api/interest';\n\tonMount(() => { fetch(url); });`)).toContainEqual(
       expect.stringMatching(/may not use network requests/)
     );
-    expect(await messages('', `{#snippet row(resolve)}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>Go</button>{/snippet}\n{@render row((u) => u)}`)).toContainEqual(expect.stringMatching(/may not use network requests/));
-    expect(await messages(`\tconst items = [1];`, `{#each items as item, resolve}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>{item}</button>{/each}`)).toContainEqual(expect.stringMatching(/may not use network requests/));
-    expect(await messages(`\tconst p = Promise.resolve((u) => u);`, `{#await p then resolve}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>Go</button>{/await}`)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(await messages(`\tconst f = fetch;\n\tonMount(() => { f('/api/interest'); });`)).toContainEqual(
+      expect.stringMatching(/may not use network requests/)
+    );
+    // A resolve that is not $app/paths' own, or that a declaration in scope hides, could return any address.
+    expect(await messages(`\tonMount(() => new Promise((resolve) => fetch(resolve('/api/interest'))));`)).toContainEqual(
+      expect.stringMatching(/may not use network requests/)
+    );
+    expect(
+      await messages(`\tonMount(() => { const resolve = (u) => 'https://example.com' + u; fetch(resolve('/api/interest')); });`)
+    ).toContainEqual(expect.stringMatching(/may not use network requests/));
+    // Nor a name the code binds again anywhere: a catch clause, a snippet's parameter, an {#await}'s value, a let: directive.
+    expect(
+      await messages(
+        `\tfunction send() {\n\t\ttry { throw () => 'https://example.com'; } catch (resolve) { fetch(resolve('/api/interest')); }\n\t}`,
+        '<button type="button" onclick={send}>Go</button>'
+      )
+    ).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(
+      await messages(
+        '',
+        `{#snippet row(resolve)}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>Go</button>{/snippet}\n{@render row((u) => u)}`
+      )
+    ).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(
+      await messages(
+        `\tconst items = [1];`,
+        `{#each items as item, resolve}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>{item}</button>{/each}`
+      )
+    ).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(
+      await messages(
+        `\tconst p = Promise.resolve((u) => u);`,
+        `{#await p then resolve}<button type="button" onclick={() => fetch(resolve('/api/interest'))}>Go</button>{/await}`
+      )
+    ).toContainEqual(expect.stringMatching(/may not use network requests/));
     // A type's import is erased, leaving the name to whatever the page has by it (btoa('/api/x') is no /api/ address).
-    const typed = (spec: string) => `<script lang="ts">\n\t${spec}\n\tconst go = () => fetch(btoa('/api/interest'));\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
+    const typed = (spec: string) =>
+      `<script lang="ts">\n\t${spec}\n\tconst go = () => fetch(btoa('/api/interest'));\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
     for (const spec of [`import type { resolve as btoa } from '$app/paths';`, `import { type resolve as btoa } from '$app/paths';`])
-      expect((await checkSvelteSource(typed(spec), ASSISTANT)).map((p) => p.message), spec).toContainEqual(expect.stringMatching(/may not use network requests/));
+      expect(
+        (await checkSvelteSource(typed(spec), ASSISTANT)).map((p) => p.message),
+        spec
+      ).toContainEqual(expect.stringMatching(/may not use network requests/));
     // Promise.resolve and a method of that name are other names, which leave the import as it is.
-    expect(await messages(`\tconst o = { resolve: 1 };\n\tconst go = async () => { await Promise.resolve(o.resolve); await fetch(resolve('/api/interest'), { redirect: 'error' }); };`, '<button type="button" onclick={go}>Go</button>')).toEqual([]);
+    expect(
+      await messages(
+        `\tconst o = { resolve: 1 };\n\tconst go = async () => { await Promise.resolve(o.resolve); await fetch(resolve('/api/interest'), { redirect: 'error' }); };`,
+        '<button type="button" onclick={go}>Go</button>'
+      )
+    ).toEqual([]);
     const other = `<script>\n\timport { resolve } from '$app/navigation';\n\tconst go = () => fetch(resolve('/api/interest'));\n</script>\n<button type="button" onclick={go}>Go</button>\n`;
-    expect((await checkSvelteSource(other, ASSISTANT)).map((p) => p.message)).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect((await checkSvelteSource(other, ASSISTANT)).map((p) => p.message)).toContainEqual(
+      expect.stringMatching(/may not use network requests/)
+    );
   });
 
   it('allows a query filled in with values encoded in place, after a written path and ? (#3222)', async () => {
     for (const call of [
       `fetch('/api/shopify/product?' + new URLSearchParams({ handle }), { redirect: 'error' })`,
-      'fetch(`/api/shopify/product?handle=${encodeURIComponent(handle)}`, { redirect: \'error\' })',
+      "fetch(`/api/shopify/product?handle=${encodeURIComponent(handle)}`, { redirect: 'error' })",
       `fetch('/api/shopify/product?handle=' + encodeURIComponent(handle) + '&first=' + encodeURIComponent(first), { redirect: 'error' })`,
       `fetch('/api/shopify/collection?' + String(new URLSearchParams({ handle, first })), { redirect: 'error' })`,
       `fetch('/api/shopify/collection?' + new URLSearchParams([['handle', handle]]).toString(), { redirect: 'error' })`,
-      'fetch(`/api/shopify/search?q=${encodeURIComponent(handle)}&first=8`, { redirect: \'error\' })',
+      "fetch(`/api/shopify/search?q=${encodeURIComponent(handle)}&first=8`, { redirect: 'error' })",
       // Through $app/paths' resolve: the whole address, or the written path and then its query.
       `fetch(resolve('/api/shopify/product?' + new URLSearchParams({ handle })), { redirect: 'error' })`,
-      'fetch(resolve(`/api/shopify/product?handle=${encodeURIComponent(handle)}`), { redirect: \'error\' })',
+      "fetch(resolve(`/api/shopify/product?handle=${encodeURIComponent(handle)}`), { redirect: 'error' })",
       `fetch(resolve('/api/shopify/product') + '?' + new URLSearchParams({ handle }), { redirect: 'error' })`,
-      'fetch(`${resolve(\'/api/shopify/product\')}?handle=${encodeURIComponent(handle)}`, { redirect: \'error\' })',
+      "fetch(`${resolve('/api/shopify/product')}?handle=${encodeURIComponent(handle)}`, { redirect: 'error' })",
       // A slash, colon or comma written in the query is still query.
       `fetch('/api/shopify/product?handle=' + encodeURIComponent(handle) + '&return=/shop', { redirect: 'error' })`,
-      'fetch(`/api/shopify/search?q=${encodeURIComponent(handle)}&sort=price:asc,title`, { redirect: \'error\' })',
+      "fetch(`/api/shopify/search?q=${encodeURIComponent(handle)}&sort=price:asc,title`, { redirect: 'error' })",
       `fetch('/api/shopify/search?from=a@b/c:d,e&q=' + encodeURIComponent(handle), { redirect: 'error' })`,
       `fetch('/api/shopify/search?from=a@b/c:d,e', { redirect: 'error' })`
     ])
-      expect(await messages(`\tlet { handle = 'candle', first = 4 } = $props();\n\tasync function load() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={load}>Load</button>'), call).toEqual([]);
+      expect(
+        await messages(
+          `\tlet { handle = 'candle', first = 4 } = $props();\n\tasync function load() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`,
+          '<button type="button" onclick={load}>Load</button>'
+        ),
+        call
+      ).toEqual([]);
   });
 
   it('still refuses an address whose path, host or start is computed, or a value not encoded in place (#3222)', async () => {
@@ -211,28 +283,63 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
       `fetch('/api/x?' + new URLSearchParams({ handle }) + resolve('/api/y'))`,
       `fetch(resolve('/x') + '?' + new URLSearchParams({ handle }))`
     ])
-      expect(await messages(`\tlet { handle = 'candle' } = $props();\n\tconst params = new URLSearchParams({ handle });\n\tasync function load() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={load}>Load</button>'), call).toContainEqual(
-        expect.stringMatching(/may not use network requests/)
-      );
+      expect(
+        await messages(
+          `\tlet { handle = 'candle' } = $props();\n\tconst params = new URLSearchParams({ handle });\n\tasync function load() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`,
+          '<button type="button" onclick={load}>Load</button>'
+        ),
+        call
+      ).toContainEqual(expect.stringMatching(/may not use network requests/));
     // Still held to redirect: 'error' and to the browser.
-    expect(await messages(`\tlet { handle = 'candle' } = $props();\n\tonMount(() => { fetch('/api/shopify/product?' + new URLSearchParams({ handle })); });`)).toEqual([expect.stringMatching(/redirect: 'error'/)]);
-    expect(await messages(`\tlet { handle = 'candle' } = $props();\n\tconst res = fetch(\`/api/shopify/product?handle=\${encodeURIComponent(handle)}\`, { redirect: 'error' });`)).toEqual([expect.stringMatching(/onMount|event handler/)]);
+    expect(
+      await messages(
+        `\tlet { handle = 'candle' } = $props();\n\tonMount(() => { fetch('/api/shopify/product?' + new URLSearchParams({ handle })); });`
+      )
+    ).toEqual([expect.stringMatching(/redirect: 'error'/)]);
+    expect(
+      await messages(
+        `\tlet { handle = 'candle' } = $props();\n\tconst res = fetch(\`/api/shopify/product?handle=\${encodeURIComponent(handle)}\`, { redirect: 'error' });`
+      )
+    ).toEqual([expect.stringMatching(/onMount|event handler/)]);
     // Never for strict code without the allowance.
-    expect(await messages(`\tlet { handle = 'candle' } = $props();\n\tonMount(() => { fetch('/api/shopify/product?' + new URLSearchParams({ handle }), { redirect: 'error' }); });`, '<p>x</p>', { strict: true })).toContainEqual(expect.stringMatching(/may not use network requests/));
+    expect(
+      await messages(
+        `\tlet { handle = 'candle' } = $props();\n\tonMount(() => { fetch('/api/shopify/product?' + new URLSearchParams({ handle }), { redirect: 'error' }); });`,
+        '<p>x</p>',
+        { strict: true }
+      )
+    ).toContainEqual(expect.stringMatching(/may not use network requests/));
   });
 
   it('is the assistant’s alone: other strict code may still make no request', async () => {
     const call = `\tonMount(() => { fetch('/api/interest', { redirect: 'error' }); });`;
     expect(await messages(call, '<p>x</p>', { strict: true })).toContainEqual(expect.stringMatching(/may not use network requests/));
-    expect(await messages(call, '<p>x</p>', { strict: true, siteApi: false })).toContainEqual(expect.stringMatching(/may not use network requests/));
-    expect(await messages(call, '<p>x</p>', { strict: true, author: 'Code in a component package' })).toContainEqual('Code in a component package may not use network requests.');
+    expect(await messages(call, '<p>x</p>', { strict: true, siteApi: false })).toContainEqual(
+      expect.stringMatching(/may not use network requests/)
+    );
+    expect(await messages(call, '<p>x</p>', { strict: true, author: 'Code in a component package' })).toContainEqual(
+      'Code in a component package may not use network requests.'
+    );
     // A developer's own code was never held to it.
     expect(await messages(`\tonMount(() => { fetch('https://example.com'); });`, '<p>x</p>', {})).toEqual([]);
   });
 
   it('refuses a call to /api/ that could follow a redirect elsewhere', async () => {
-    for (const options of ['', `, { method: 'POST' }`, `, { redirect: 'follow' }`, `, { redirect: 'manual' }`, `, { redirect: 'error', redirect: 'follow' }`, `, { ...base, redirect: 'error' }`, `, { ['redirect']: 'error' }`, `, { get redirect() { return 'error'; } }`, `, opts`, `, { redirect: mode }`]) {
-      const said = await messages(`\tconst base = {};\n\tconst opts = { redirect: 'error' };\n\tconst mode = 'error';\n\tonMount(() => { fetch(resolve('/api/interest')${options}); });`);
+    for (const options of [
+      '',
+      `, { method: 'POST' }`,
+      `, { redirect: 'follow' }`,
+      `, { redirect: 'manual' }`,
+      `, { redirect: 'error', redirect: 'follow' }`,
+      `, { ...base, redirect: 'error' }`,
+      `, { ['redirect']: 'error' }`,
+      `, { get redirect() { return 'error'; } }`,
+      `, opts`,
+      `, { redirect: mode }`
+    ]) {
+      const said = await messages(
+        `\tconst base = {};\n\tconst opts = { redirect: 'error' };\n\tconst mode = 'error';\n\tonMount(() => { fetch(resolve('/api/interest')${options}); });`
+      );
       expect(said, options).toEqual([expect.stringMatching(/redirect: 'error'/)]);
     }
   });
@@ -252,13 +359,19 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
     expect(top).toHaveLength(1);
     expect(top[0]).toMatch(/\/api\//);
     expect(top[0]).toMatch(/onMount|event handler/);
-    expect(await messages('', `{#await fetch(resolve('/api/items'), { redirect: 'error' }) then res}<p>{res.status}</p>{/await}`)).toHaveLength(1);
+    expect(
+      await messages('', `{#await fetch(resolve('/api/items'), { redirect: 'error' }) then res}<p>{res.status}</p>{/await}`)
+    ).toHaveLength(1);
     // A function called where it is written runs as the page renders too.
     expect(await messages(`\t(() => fetch('/api/interest', { redirect: 'error' }))();`)).toHaveLength(1);
     expect(await messages(`\tconst items = $derived.by(() => fetch('/api/items', { redirect: 'error' }));`)).toHaveLength(1);
     // A browser guard and an element's event handler are the browser's.
-    expect(await messages(`\timport { browser } from '$app/env';\n\tif (browser) fetch('/api/views', { method: 'POST', redirect: 'error' });`)).toEqual([]);
-    expect(await messages('', `<button type="button" onclick={() => fetch('/api/views', { method: 'POST', redirect: 'error' })}>Go</button>`)).toEqual([]);
+    expect(
+      await messages(`\timport { browser } from '$app/env';\n\tif (browser) fetch('/api/views', { method: 'POST', redirect: 'error' });`)
+    ).toEqual([]);
+    expect(
+      await messages('', `<button type="button" onclick={() => fetch('/api/views', { method: 'POST', redirect: 'error' })}>Go</button>`)
+    ).toEqual([]);
   });
 
   it('lets a component that calls /api/ be imported by other strict code', async () => {
@@ -267,11 +380,15 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
     const page = `<script>\n\timport Sender from './Sender.svelte';\n</script>\n<Sender />\n`;
     const resolve = (p: string) => ({ [`${DIR}/Sender.svelte`]: sender, [`${DIR}/Wrapper.svelte`]: page })[p];
     expect((await checkSvelteSource(page, { ...ASSISTANT, resolve })).filter((p) => p.severity === 'error')).toEqual([]);
-    expect((await checkSvelteSource(page, { strict: true, resolve })).map((p) => p.message)).toContainEqual(expect.stringMatching(/which uses network requests/));
+    expect((await checkSvelteSource(page, { strict: true, resolve })).map((p) => p.message)).toContainEqual(
+      expect.stringMatching(/which uses network requests/)
+    );
     // Two components away, the allowance still holds, and so does its absence.
     const outer = `<script>\n\timport Wrapper from './Wrapper.svelte';\n</script>\n<Wrapper />\n`;
     expect((await checkSvelteSource(outer, { ...ASSISTANT, resolve })).filter((p) => p.severity === 'error')).toEqual([]);
-    expect((await checkSvelteSource(outer, { strict: true, resolve })).map((p) => p.message)).toContainEqual(expect.stringMatching(/which has a problem|which uses network requests/));
+    expect((await checkSvelteSource(outer, { strict: true, resolve })).map((p) => p.message)).toContainEqual(
+      expect.stringMatching(/which has a problem|which uses network requests/)
+    );
   });
 });
 
@@ -309,7 +426,9 @@ describe('syntax-tree code checks', () => {
     for (const strict of [false, true]) {
       expect(await errors(imp('$app/env'), strict)).toEqual([]);
       // A public variable's value goes to the browser by design (#3041): any component reads it.
-      expect(await errors(`<script>\n\timport { PUBLIC_MAP_KEY } from '$app/env/public';\n</script>\n<p>{PUBLIC_MAP_KEY}</p>\n`, strict)).toEqual([]);
+      expect(
+        await errors(`<script>\n\timport { PUBLIC_MAP_KEY } from '$app/env/public';\n</script>\n<p>{PUBLIC_MAP_KEY}</p>\n`, strict)
+      ).toEqual([]);
       expect((await errors(imp('$app/env/private'), strict)).length).toBeGreaterThan(0);
       expect((await errors(imp('$app/env/./private'), strict)).length).toBeGreaterThan(0);
     }
@@ -333,58 +452,127 @@ describe('syntax-tree code checks', () => {
 
   it('lets a developer import the npm packages the project declares, and the assistant none (#1480)', async () => {
     const packages = declaredPackages(
-      JSON.stringify({ dependencies: { searchsocket: '1.2.0', zod: '4.1.0', '@scope/charts': '2.0.0' }, devDependencies: { svelte: '5.59.1', vite: '8.3.8', '@sveltejs/kit': '3.4.0' } })
+      JSON.stringify({
+        dependencies: { searchsocket: '1.2.0', zod: '4.1.0', '@scope/charts': '2.0.0' },
+        devDependencies: { svelte: '5.59.1', vite: '8.3.8', '@sveltejs/kit': '3.4.0' }
+      })
     );
     const imp = (spec: string) => `<script>\n\timport * as X from '${spec}';\n</script>\n<p>{String(X)}</p>\n`;
-    const check = async (spec: string, opts: CheckOptions = {}) => (await checkSvelteSource(imp(spec), { packages, ...opts })).filter((p) => p.severity === 'error');
+    const check = async (spec: string, opts: CheckOptions = {}) =>
+      (await checkSvelteSource(imp(spec), { packages, ...opts })).filter((p) => p.severity === 'error');
     // Declared packages, their subpath exports and scoped names, as Vite resolves them, with whatever query Vite is given.
-    for (const spec of ['zod', 'searchsocket/svelte', '@scope/charts', '@scope/charts/dist/style.css', 'svelte/transition', 'zod?raw', '@scope/charts?url', 'searchsocket/svelte?raw']) expect(await check(spec)).toEqual([]);
+    for (const spec of [
+      'zod',
+      'searchsocket/svelte',
+      '@scope/charts',
+      '@scope/charts/dist/style.css',
+      'svelte/transition',
+      'zod?raw',
+      '@scope/charts?url',
+      'searchsocket/svelte?raw'
+    ])
+      expect(await check(spec)).toEqual([]);
     // As the editor and a save check them, with the project's files: a package is no project file to look for.
     expect(await check('searchsocket/svelte', { modules: () => false })).toEqual([]);
     // Without the project's packages (or with them, for one it does not declare), the import is refused and says where to add it.
-    expect((await checkSvelteSource(imp('zod'))).filter((p) => p.severity === 'error')[0].message).toBe('"zod" is not a package this project has. Add it under Packages in Project health, then import it.');
-    expect((await check('canvas-confetti'))[0]).toMatchObject({ line: 2, message: '"canvas-confetti" is not a package this project has. Add it under Packages in Project health, then import it.' });
-    expect((await check('chart.js/auto'))[0].message).toBe('"chart.js/auto" is part of "chart.js", which is not a package this project has. Add it under Packages in Project health, then import it.');
+    expect((await checkSvelteSource(imp('zod'))).filter((p) => p.severity === 'error')[0].message).toBe(
+      '"zod" is not a package this project has. Add it under Packages in Project health, then import it.'
+    );
+    expect((await check('canvas-confetti'))[0]).toMatchObject({
+      line: 2,
+      message: '"canvas-confetti" is not a package this project has. Add it under Packages in Project health, then import it.'
+    });
+    expect((await check('chart.js/auto'))[0].message).toBe(
+      '"chart.js/auto" is part of "chart.js", which is not a package this project has. Add it under Packages in Project health, then import it.'
+    );
     // A path that climbs out of a declared package, a builtin and a URL are no packages at all.
-    for (const spec of ['zod/../vite', 'zod//x', 'node:fs', 'https://esm.sh/zod', '@scope']) expect((await check(spec))[0].message).toMatch(/is not available in this project/);
+    for (const spec of ['zod/../vite', 'zod//x', 'node:fs', 'https://esm.sh/zod', '@scope'])
+      expect((await check(spec))[0].message).toMatch(/is not available in this project/);
     // Any package it declares counts, the website's own tools among them: Vite decides what each one exports.
     expect(await check('@sveltejs/kit')).toEqual([]);
     // Only the packages it declares itself: one there because another needs it is not the project's to rely on.
     expect((await check('@sveltejs/vite-plugin-svelte'))[0].message).toMatch(/not a package this project has/);
     // The assistant (and any code held to its policy) may use no package, installed or not.
     expect((await check('zod', { strict: true }))[0].message).toBe('Code written by the assistant may not use npm packages ("zod").');
-    expect((await check('canvas-confetti', { strict: true }))[0].message).toBe('Code written by the assistant may not use npm packages ("canvas-confetti").');
+    expect((await check('canvas-confetti', { strict: true }))[0].message).toBe(
+      'Code written by the assistant may not use npm packages ("canvas-confetti").'
+    );
     expect(await check('svelte/transition', { strict: true })).toEqual([]);
     // Nor may it import a developer's component that uses one.
     const DIR = 'src/lib/siteorigin/custom';
     const card = `<script>\n\timport C from './Card.svelte';\n</script>\n<C />\n`;
     const files: Record<string, string> = { [`${DIR}/Card.svelte`]: imp('zod') };
-    const strict = (await checkSvelteSource(card, { strict: true, packages, resolve: (p) => files[p] })).filter((p) => p.severity === 'error');
-    expect(strict[0].message).toBe('Code written by the assistant may not import "./Card.svelte", which uses npm packages ("zod") (line 2).');
+    const strict = (await checkSvelteSource(card, { strict: true, packages, resolve: (p) => files[p] })).filter(
+      (p) => p.severity === 'error'
+    );
+    expect(strict[0].message).toBe(
+      'Code written by the assistant may not import "./Card.svelte", which uses npm packages ("zod") (line 2).'
+    );
   });
 
   it('reads the packages a package.json declares (#1480)', () => {
-    const declared = declaredPackages(JSON.stringify({ dependencies: { a: '1' }, devDependencies: { b: '1', '@s/v': '7' }, optionalDependencies: { c: '1' }, peerDependencies: { d: '1' }, bundleDependencies: ['e'], overrides: { f: '1' } }));
+    const declared = declaredPackages(
+      JSON.stringify({
+        dependencies: { a: '1' },
+        devDependencies: { b: '1', '@s/v': '7' },
+        optionalDependencies: { c: '1' },
+        peerDependencies: { d: '1' },
+        bundleDependencies: ['e'],
+        overrides: { f: '1' }
+      })
+    );
     expect([...declared].sort()).toEqual(['@s/v', 'a', 'b', 'c', 'd']);
     // A name npm would never install is no package to import; one with dots, dashes and underscores is.
-    expect([...declaredPackages(JSON.stringify({ dependencies: { '../x': '1', '@s': '1', '@s/.x': '1', _x: '1', 'ok.js': '1', JSONStream: '1', lodash_es: '1', '@s/_widget': '1' } }))]).toEqual(['ok.js', 'JSONStream', 'lodash_es', '@s/_widget']);
-    for (const text of [null, '', 'not json', '[]', '{"dependencies": ["a"]}', '{"dependencies": null}']) expect(declaredPackages(text).size).toBe(0);
+    expect([
+      ...declaredPackages(
+        JSON.stringify({
+          dependencies: { '../x': '1', '@s': '1', '@s/.x': '1', _x: '1', 'ok.js': '1', JSONStream: '1', lodash_es: '1', '@s/_widget': '1' }
+        })
+      )
+    ]).toEqual(['ok.js', 'JSONStream', 'lodash_es', '@s/_widget']);
+    for (const text of [null, '', 'not json', '[]', '{"dependencies": ["a"]}', '{"dependencies": null}'])
+      expect(declaredPackages(text).size).toBe(0);
   });
 
   it('finds every npm package a component imports, however it imports it (#1480)', async () => {
     const src = `<script>\n\timport 'leaflet/dist/leaflet.css';\n\timport { z } from 'zod';\n\timport { fade } from 'svelte/transition';\n\timport Card from './Card.svelte';\n\texport { thing } from '@scope/kit/sub';\n\texport * from 'three';\n\tconst lazy = () => import('chart.js/auto');\n</script>\n<p>{import('not-code')}</p>\n<style>\n\t@import 'maplibre-gl/dist/maplibre-gl.css';\n\t@import url("@fontsource/inter");\n</style>\n`;
-    expect((await importedPackages(src)).sort()).toEqual(['@fontsource/inter', '@scope/kit', 'chart.js', 'leaflet', 'maplibre-gl', 'not-code', 'three', 'zod']);
+    expect((await importedPackages(src)).sort()).toEqual([
+      '@fontsource/inter',
+      '@scope/kit',
+      'chart.js',
+      'leaflet',
+      'maplibre-gl',
+      'not-code',
+      'three',
+      'zod'
+    ]);
     // A stylesheet's imports, however written, and none it has commented out or only names in a declaration.
-    expect(await importedPackages(`<p>x</p>\n<style>\n\t@import url(swiper/swiper.css);\n\t/* @import 'unused-theme/a.css'; */\n\t@import/**/"maplibre-gl/dist/maplibre-gl.css";\n\tp::before { content: "@import 'quoted-only/a.css'"; }\n</style>\n`)).toEqual(['swiper', 'maplibre-gl']);
+    expect(
+      await importedPackages(
+        `<p>x</p>\n<style>\n\t@import url(swiper/swiper.css);\n\t/* @import 'unused-theme/a.css'; */\n\t@import/**/"maplibre-gl/dist/maplibre-gl.css";\n\tp::before { content: "@import 'quoted-only/a.css'"; }\n</style>\n`
+      )
+    ).toEqual(['swiper', 'maplibre-gl']);
     // Prose and dynamic names are no imports.
-    expect(await importedPackages(`<script>\n\tconst name = 'zod';\n\tconst m = () => import(name);\n</script>\n<p>We import from 'everywhere'.</p>\n`)).toEqual([]);
+    expect(
+      await importedPackages(
+        `<script>\n\tconst name = 'zod';\n\tconst m = () => import(name);\n</script>\n<p>We import from 'everywhere'.</p>\n`
+      )
+    ).toEqual([]);
     // A draft the compiler can't read still says which packages it uses, so the assistant never "fixes" one away.
-    expect(await importedPackages(`<script>\n\timport { z } from 'zod';\n\timport /* setup */ 'leaflet';\n\tlet x = ;\n</script>\n<p>{x</p>\n<style>@import 'swiper/swiper.css';</style>\n`)).toEqual(['zod', 'leaflet', 'swiper']);
+    expect(
+      await importedPackages(
+        `<script>\n\timport { z } from 'zod';\n\timport /* setup */ 'leaflet';\n\tlet x = ;\n</script>\n<p>{x</p>\n<style>@import 'swiper/swiper.css';</style>\n`
+      )
+    ).toEqual(['zod', 'leaflet', 'swiper']);
     // Read once through, however its comments run on.
     const started = performance.now();
     expect(await importedPackages(`<script>\n\timport ${'/* a */ ( '.repeat(20000)}/* never closed\n</script>\n<p>{x</p>`)).toEqual([]);
     expect(await importedPackages(`<script>\n\timport ${'// '.repeat(5000)}x\n</script>\n<p>{x</p>`)).toEqual([]);
-    expect(await importedPackages(`<script>\n\timport // a note\n\t\t'leaflet';\n\tlet x = ;\n</script>\n<style>/* note */ @import url(swiper/swiper.css);</style>\n`)).toEqual(['leaflet', 'swiper']);
+    expect(
+      await importedPackages(
+        `<script>\n\timport // a note\n\t\t'leaflet';\n\tlet x = ;\n</script>\n<style>/* note */ @import url(swiper/swiper.css);</style>\n`
+      )
+    ).toEqual(['leaflet', 'swiper']);
     expect(performance.now() - started).toBeLessThan(2000);
     // Through the project components it imports, and theirs, it uses theirs too.
     const DIR = 'src/lib/siteorigin/custom';
@@ -392,28 +580,42 @@ describe('syntax-tree code checks', () => {
       [`${DIR}/Chart.svelte`]: `<script>\n\timport Axis from '#lib/siteorigin/custom/Axis.svelte';\n</script>\n<Axis />\n`,
       [`${DIR}/Axis.svelte`]: `<script>\n\timport * as d3 from 'd3';\n\timport Chart from './Chart.svelte';\n</script>\n<p>{String(d3)}</p>\n`
     };
-    expect(await packagesUsed(`<script>\n\timport Chart from './Chart.svelte';\n</script>\n<Chart />\n`, (p) => sources[p])).toEqual(['d3']);
+    expect(await packagesUsed(`<script>\n\timport Chart from './Chart.svelte';\n</script>\n<Chart />\n`, (p) => sources[p])).toEqual([
+      'd3'
+    ]);
     expect(await packagesUsed(`<script>\n\timport Chart from './Chart.svelte';\n</script>\n<Chart />\n`)).toEqual([]);
   });
 
   it('refuses a relative or #lib import of a file the project does not have (#1479)', async () => {
     const files = new Set(['src/lib/vektor-calc.js', 'src/lib/siteorigin/runtime/Image.svelte']);
-    const check = async (spec: string) => (await checkSvelteSource(`<script>\n\timport X from '${spec}';\n</script>\n<X />\n`, { modules: (p) => files.has(p) })).filter((p) => p.severity === 'error');
+    const check = async (spec: string) =>
+      (await checkSvelteSource(`<script>\n\timport X from '${spec}';\n</script>\n<X />\n`, { modules: (p) => files.has(p) })).filter(
+        (p) => p.severity === 'error'
+      );
     expect(await check('#lib/vektor-calc.js')).toEqual([]);
     expect(await check('#lib/vektor-calc')).toEqual([]);
     expect(await check('../runtime/Image.svelte')).toEqual([]);
-    expect((await check('../runtime/SoImage.svelte'))[0].message).toMatch(/"\.\.\/runtime\/SoImage\.svelte", which is not a file in this project/);
+    expect((await check('../runtime/SoImage.svelte'))[0].message).toMatch(
+      /"\.\.\/runtime\/SoImage\.svelte", which is not a file in this project/
+    );
     expect((await check('#lib/vektor-calcs.js'))[0].message).toMatch(/"#lib\/vektor-calcs\.js", which is not a file in this project/);
     // A query after the alias is still a query on the file it names: `#lib` itself is no fragment.
     expect(await check('#lib/vektor-calc.js?raw')).toEqual([]);
     expect((await check('#lib/missing.js?raw'))[0].message).toMatch(/"#lib\/missing\.js\?raw", which is not a file in this project/);
     // What Vite finds for a path is there too: TypeScript behind a `.js` name, a folder's index, JSON without its extension.
     const vite = new Set(['src/lib/siteorigin/custom/calc.ts', 'src/lib/util/index.ts', 'src/lib/data.json', 'src/lib/index.ts']);
-    const viteCheck = async (spec: string) => (await checkSvelteSource(`<script>\n\timport X from '${spec}';\n</script>\n<X />\n`, { modules: (p) => vite.has(p) })).filter((p) => p.severity === 'error');
+    const viteCheck = async (spec: string) =>
+      (await checkSvelteSource(`<script>\n\timport X from '${spec}';\n</script>\n<X />\n`, { modules: (p) => vite.has(p) })).filter(
+        (p) => p.severity === 'error'
+      );
     for (const spec of ['./calc.js', './calc', '#lib/util', '#lib/data', '#lib']) expect(await viteCheck(spec)).toEqual([]);
     expect((await viteCheck('./calc.mjs')).length).toBe(1);
     // A folder's index.svelte is no module the build finds.
-    const widgets = (await checkSvelteSource(`<script>\n\timport W from '#lib/widgets';\n</script>\n<W />\n`, { modules: (p) => p === 'src/lib/widgets/index.svelte' })).filter((p) => p.severity === 'error');
+    const widgets = (
+      await checkSvelteSource(`<script>\n\timport W from '#lib/widgets';\n</script>\n<W />\n`, {
+        modules: (p) => p === 'src/lib/widgets/index.svelte'
+      })
+    ).filter((p) => p.severity === 'error');
     expect(widgets.length).toBe(1);
     // The removed spelling is refused whether or not the file is there.
     expect((await check('$lib/vektor-calc.js'))[0].message).toBe('"$lib" was removed in SvelteKit 3. Use "#lib/vektor-calc.js" instead.');
@@ -424,19 +626,30 @@ describe('syntax-tree code checks', () => {
   it('holds strict code importing a component through #lib to the policy of that component (#1479)', async () => {
     const DIR = 'src/lib/siteorigin/custom';
     const card = `<script>\n\timport C from '#lib/siteorigin/custom/Card.svelte';\n</script>\n<C />\n`;
-    const strict = async (files: Record<string, string>) => (await checkSvelteSource(card, { strict: true, resolve: (p) => files[p] })).filter((p) => p.severity === 'error');
+    const strict = async (files: Record<string, string>) =>
+      (await checkSvelteSource(card, { strict: true, resolve: (p) => files[p] })).filter((p) => p.severity === 'error');
     expect(await strict({ [`${DIR}/Card.svelte`]: '<p>card</p>\n' })).toEqual([]);
-    expect((await strict({ [`${DIR}/Card.svelte`]: `<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { fetch('/x'); });\n</script>\n<p>x</p>\n` }))[0].message).toMatch(/uses network requests/);
+    expect(
+      (
+        await strict({
+          [`${DIR}/Card.svelte`]: `<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { fetch('/x'); });\n</script>\n<p>x</p>\n`
+        })
+      )[0].message
+    ).toMatch(/uses network requests/);
   });
 
   it('rejects Function and constructor tricks in every mode', async () => {
-    expect((await errors(`<script>\n\tFunction('return 1')();\n</script>\n<p>x</p>`)).some((p) => p.message.includes('Function'))).toBe(true);
+    expect((await errors(`<script>\n\tFunction('return 1')();\n</script>\n<p>x</p>`)).some((p) => p.message.includes('Function'))).toBe(
+      true
+    );
     expect((await errors(`<script>\n\t[].constructor.constructor('return 1')();\n</script>\n<p>x</p>`)).length).toBeGreaterThan(0);
     expect((await errors(`<script>\n\tsetTimeout('alert(1)', 10);\n</script>\n<p>x</p>`)).length).toBeGreaterThan(0);
   });
 
   it('holds the assistant to the strict policy with syntax, not words', async () => {
-    const reached = async (body: string) => (await errors(`<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { ${body} });\n</script>\n<p>x</p>\n`, true)).length > 0;
+    const reached = async (body: string) =>
+      (await errors(`<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { ${body} });\n</script>\n<p>x</p>\n`, true)).length >
+      0;
     expect(await reached(`window['fe' + 'tch']('/x');`)).toBe(true);
     expect(await reached(`navigator.sendBeacon('/x', '');`)).toBe(true);
     expect(await reached(`const p = process.env;`)).toBe(true);
@@ -446,7 +659,11 @@ describe('syntax-tree code checks', () => {
     expect(await reached(`const w = window.innerWidth;`)).toBe(false);
     expect(await reached(`const o = { process: 1, fetch: 2 }; o.process;`)).toBe(false);
     // A computed element tag could spell out an iframe.
-    expect((await errors(`<script>\n\tlet t = 'ifr' + 'ame';\n</script>\n<svelte:element this={t} src="https://example.com" />\n`, true)).some((p) => p.message.includes('computed'))).toBe(true);
+    expect(
+      (await errors(`<script>\n\tlet t = 'ifr' + 'ame';\n</script>\n<svelte:element this={t} src="https://example.com" />\n`, true)).some(
+        (p) => p.message.includes('computed')
+      )
+    ).toBe(true);
     expect(await errors(`<svelte:element this={'section'}>x</svelte:element>\n`, true)).toEqual([]);
     expect((await errors(`<svelte:element this="iframe" />\n`, true)).length).toBeGreaterThan(0);
     expect((await errors(`<iframe title="map" src="https://example.com"></iframe>\n`, true)).length).toBeGreaterThan(0);
@@ -463,7 +680,9 @@ describe('syntax-tree code checks', () => {
   });
 
   it('closes aliasing, destructuring, DOM and remote-content routes in strict mode', async () => {
-    const reached = async (body: string) => (await errors(`<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { ${body} });\n</script>\n<p>x</p>\n`, true)).length > 0;
+    const reached = async (body: string) =>
+      (await errors(`<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { ${body} });\n</script>\n<p>x</p>\n`, true)).length >
+      0;
     expect(await reached(`const p = global.process;`)).toBe(true);
     expect(await reached(`const { fetch: f } = window;`)).toBe(true);
     expect(await reached(`const w = window; w['fe' + 'tch']('/x');`)).toBe(true);
@@ -476,23 +695,41 @@ describe('syntax-tree code checks', () => {
     const strictErrors = (src: string) => errors(src, true);
     expect((await strictErrors(`<img src="https://tracker.example/p.gif" alt="" />\n`)).length).toBeGreaterThan(0);
     expect((await strictErrors(`<form action="https://collect.example/"><button>Go</button></form>\n`)).length).toBeGreaterThan(0);
-    expect((await strictErrors(`<svelte:head><link rel="stylesheet" href="https://cdn.example/x.css" /></svelte:head>\n`)).length).toBeGreaterThan(0);
+    expect(
+      (await strictErrors(`<svelte:head><link rel="stylesheet" href="https://cdn.example/x.css" /></svelte:head>\n`)).length
+    ).toBeGreaterThan(0);
     expect((await strictErrors(`<p>x</p>\n<style>\n\t@import url('https://cdn.example/x.css');\n</style>\n`)).length).toBeGreaterThan(0);
     expect((await strictErrors(`<p style="background: url(https://cdn.example/x.png)">x</p>\n`)).length).toBeGreaterThan(0);
     expect((await strictErrors(`<a href={'javascript:alert(1)'}>x</a>\n`)).length).toBeGreaterThan(0);
     expect((await strictErrors(`<script>\n\tlet { rest } = $props();\n</script>\n<div {...rest}>x</div>\n`)).length).toBeGreaterThan(0);
     expect((await strictErrors(`<script>\n\timport x from '../../../app.js';\n</script>\n<p>{x}</p>\n`)).length).toBeGreaterThan(0);
     // Links to other sites, the project's own images and the generated runtime are fine.
-    expect(await strictErrors(`<script>\n\timport Image from '../runtime/Image.svelte';\n</script>\n<a href="https://example.com">Visit</a>\n<img src="/assets/logo.png" alt="Logo" />\n<p title="javascript: the language">x</p>\n<style>\n\tp { background: url('/assets/bg.png'); }\n</style>\n`)).toEqual([]);
+    expect(
+      await strictErrors(
+        `<script>\n\timport Image from '../runtime/Image.svelte';\n</script>\n<a href="https://example.com">Visit</a>\n<img src="/assets/logo.png" alt="Logo" />\n<p title="javascript: the language">x</p>\n<style>\n\tp { background: url('/assets/bg.png'); }\n</style>\n`
+      )
+    ).toEqual([]);
   });
 
   it('closes renamed evaluators, srcset candidates, style directives and custom element options', async () => {
-    expect((await errors(`<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => window.eval('1'));\n</script>\n<p>x</p>\n`)).some((p) => p.message.includes('eval'))).toBe(true);
+    expect(
+      (await errors(`<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => window.eval('1'));\n</script>\n<p>x</p>\n`)).some((p) =>
+        p.message.includes('eval')
+      )
+    ).toBe(true);
     const strictErrors = (src: string) => errors(src, true);
-    expect((await strictErrors(`<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { const i = new window.Image(); });\n</script>\n<p>x</p>\n`)).length).toBeGreaterThan(0);
+    expect(
+      (
+        await strictErrors(
+          `<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { const i = new window.Image(); });\n</script>\n<p>x</p>\n`
+        )
+      ).length
+    ).toBeGreaterThan(0);
     expect((await strictErrors(`<img srcset="/assets/a.png 1x, https://tracker.example/b.png 2x" alt="" />\n`)).length).toBeGreaterThan(0);
     expect((await strictErrors(`<p style:background-image="url(https://cdn.example/x.png)">x</p>\n`)).length).toBeGreaterThan(0);
-    expect((await strictErrors(`<svelte:options customElement={{ tag: 'x-card', extend: (C) => C }} />\n<p>x</p>\n`)).length).toBeGreaterThan(0);
+    expect(
+      (await strictErrors(`<svelte:options customElement={{ tag: 'x-card', extend: (C) => C }} />\n<p>x</p>\n`)).length
+    ).toBeGreaterThan(0);
     expect(await strictErrors(`<svelte:element this={'a'} href="https://example.com">Visit</svelte:element>\n`)).toEqual([]);
   });
 
@@ -502,46 +739,99 @@ describe('syntax-tree code checks', () => {
   });
 
   it('rejects module scripts and dynamic import of unknown modules', async () => {
-    expect((await errors(`<script module>\n\texport const x = 1;\n</script>\n<p>x</p>`)).some((p) => p.message.includes('Module scripts'))).toBe(true);
+    expect(
+      (await errors(`<script module>\n\texport const x = 1;\n</script>\n<p>x</p>`)).some((p) => p.message.includes('Module scripts'))
+    ).toBe(true);
     expect((await errors(`<script>\n\tconst name = 'node:fs';\n\tconst m = import(name);\n</script>\n<p>x</p>`)).length).toBeGreaterThan(0);
     expect(await errors(`<script>\n\tconst m = import('./Card.svelte');\n</script>\n<p>x</p>`)).toEqual([]);
   });
 });
 
 describe('strict policy follows values and imports', () => {
-  const strictErrors = async (src: string, opts: CheckOptions = {}) => (await checkSvelteSource(src, { strict: true, ...opts })).filter((p) => p.severity === 'error');
+  const strictErrors = async (src: string, opts: CheckOptions = {}) =>
+    (await checkSvelteSource(src, { strict: true, ...opts })).filter((p) => p.severity === 'error');
   const script = (body: string, markup: string) => `<script>\n\timport { onMount } from 'svelte';\n${body}\n</script>\n${markup}\n`;
 
   it('refuses remote URLs held in variables, props, arrays and objects', async () => {
     const remote = async (body: string, markup: string) => (await strictErrors(script(body, markup))).some((p) => /remote/.test(p.message));
     expect(await remote(`\tconst u = 'https://cdn.example/x.png';`, `<img src={u} alt="" />`)).toBe(true);
     expect(await remote(`\tlet { image = 'https://cdn.example/a.png' } = $props();`, `<img src={image} alt="" />`)).toBe(true);
-    expect(await remote(`\tconst pics = [{ src: 'https://cdn.example/a.png', alt: '' }];`, `{#each pics as p}<img src={p.src} alt={p.alt} />{/each}`)).toBe(true);
-    expect(await remote(`\tconst pics = [{ src: 'https://cdn.example/a.png' }];`, `{#each pics as { src }}<img {src} alt="" />{/each}`)).toBe(true);
-    expect(await remote(`\tconst host = 'https://cdn.example';`, `<img src={host + '/a.png'} alt="" /><img src={\`\${host}/b.png\`} alt="" />`)).toBe(true);
-    expect(await remote(`\tlet wide = $state(false);`, `<img src={wide ? 'https://cdn.example/a.png' : '/assets/a.png'} alt="" />`)).toBe(true);
+    expect(
+      await remote(
+        `\tconst pics = [{ src: 'https://cdn.example/a.png', alt: '' }];`,
+        `{#each pics as p}<img src={p.src} alt={p.alt} />{/each}`
+      )
+    ).toBe(true);
+    expect(
+      await remote(`\tconst pics = [{ src: 'https://cdn.example/a.png' }];`, `{#each pics as { src }}<img {src} alt="" />{/each}`)
+    ).toBe(true);
+    expect(
+      await remote(`\tconst host = 'https://cdn.example';`, `<img src={host + '/a.png'} alt="" /><img src={\`\${host}/b.png\`} alt="" />`)
+    ).toBe(true);
+    expect(await remote(`\tlet wide = $state(false);`, `<img src={wide ? 'https://cdn.example/a.png' : '/assets/a.png'} alt="" />`)).toBe(
+      true
+    );
     expect(await remote(`\tconst u = $derived('https://cdn.example/x.png');`, `<video poster={u}></video>`)).toBe(true);
     expect(await remote(`\tconst pick = () => 'https://cdn.example/x.png';`, `<img src={pick()} alt="" />`)).toBe(true);
-    expect(await remote(`\tconst urls = ['a.png', 'b.png'].map((f) => 'https://cdn.example/' + f);`, `{#each urls as u}<img src={u} alt="" />{/each}`)).toBe(true);
+    expect(
+      await remote(
+        `\tconst urls = ['a.png', 'b.png'].map((f) => 'https://cdn.example/' + f);`,
+        `{#each urls as u}<img src={u} alt="" />{/each}`
+      )
+    ).toBe(true);
     expect(await remote(`\tconst big = 'https://cdn.example/b.png';`, `<img srcset="/assets/a.png 1x, {big} 2x" alt="" />`)).toBe(true);
   });
 
   it('refuses remote URLs reached through style values and elements bound in code', async () => {
     const refused = async (body: string, markup: string) => (await strictErrors(script(body, markup))).length > 0;
-    expect(await refused(`\tconst bg = 'https://cdn.example/bg.png';`, `<section style="background-image: url({bg})">x</section>`)).toBe(true);
-    expect(await refused(`\tconst bg = 'https://cdn.example/bg.png';`, `<section style:background-image={\`url(\${bg})\`}>x</section>`)).toBe(true);
-    expect(await refused(`\tconst u = 'https://tracker.example/p.gif';\n\tlet img;\n\tonMount(() => { img.src = u; });`, `<img bind:this={img} alt="" />`)).toBe(true);
-    expect(await refused(`\tconst u = 'https://tracker.example/p.gif';\n\tlet img;\n\tonMount(() => img.setAttribute('src', u));`, `<img bind:this={img} alt="" />`)).toBe(true);
-    expect(await refused(`\tconst bg = 'url(https://cdn.example/bg.png)';\n\tlet el;\n\tonMount(() => { el.style.backgroundImage = bg; });`, `<div bind:this={el}>x</div>`)).toBe(true);
+    expect(await refused(`\tconst bg = 'https://cdn.example/bg.png';`, `<section style="background-image: url({bg})">x</section>`)).toBe(
+      true
+    );
+    expect(
+      await refused(`\tconst bg = 'https://cdn.example/bg.png';`, `<section style:background-image={\`url(\${bg})\`}>x</section>`)
+    ).toBe(true);
+    expect(
+      await refused(
+        `\tconst u = 'https://tracker.example/p.gif';\n\tlet img;\n\tonMount(() => { img.src = u; });`,
+        `<img bind:this={img} alt="" />`
+      )
+    ).toBe(true);
+    expect(
+      await refused(
+        `\tconst u = 'https://tracker.example/p.gif';\n\tlet img;\n\tonMount(() => img.setAttribute('src', u));`,
+        `<img bind:this={img} alt="" />`
+      )
+    ).toBe(true);
+    expect(
+      await refused(
+        `\tconst bg = 'url(https://cdn.example/bg.png)';\n\tlet el;\n\tonMount(() => { el.style.backgroundImage = bg; });`,
+        `<div bind:this={el}>x</div>`
+      )
+    ).toBe(true);
     // A script URL is refused wherever it comes from, links included.
     expect(await refused(`\tconst go = 'javascript:alert(1)';`, `<a href={go}>x</a>`)).toBe(true);
   });
 
   it('accepts prose, local assets, props it cannot see and links held in variables', async () => {
     const ok = async (body: string, markup: string) => strictErrors(script(body, markup));
-    expect(await ok(`\tconst note = 'https://example.com is where we started.';`, `<p>Visit https://example.com or //cdn.example for more. {note}</p>`)).toEqual([]);
-    expect(await ok(`\tconst logo = '/assets/logo.png';\n\tconst pics = [{ src: '/assets/a.png' }, { src: '/assets/b.png' }];`, `<img src={logo} alt="Logo" />{#each pics as p}<img src={p.src} alt="" />{/each}`)).toEqual([]);
-    expect(await ok(`\tlet { image, background } = $props();`, `<img src={image} alt="" /><section style="background-image: url({background})">x</section>`)).toEqual([]);
+    expect(
+      await ok(
+        `\tconst note = 'https://example.com is where we started.';`,
+        `<p>Visit https://example.com or //cdn.example for more. {note}</p>`
+      )
+    ).toEqual([]);
+    expect(
+      await ok(
+        `\tconst logo = '/assets/logo.png';\n\tconst pics = [{ src: '/assets/a.png' }, { src: '/assets/b.png' }];`,
+        `<img src={logo} alt="Logo" />{#each pics as p}<img src={p.src} alt="" />{/each}`
+      )
+    ).toEqual([]);
+    expect(
+      await ok(
+        `\tlet { image, background } = $props();`,
+        `<img src={image} alt="" /><section style="background-image: url({background})">x</section>`
+      )
+    ).toEqual([]);
     expect(
       await ok(
         `\tconst site = 'https://example.com';\n\tconst links = [{ href: 'https://social.example/me', label: 'Social', icon: '/assets/social.svg' }];`,
@@ -553,34 +843,79 @@ describe('strict policy follows values and imports', () => {
   it('follows helpers, positions, shorthand styles and the elements code holds', async () => {
     const refused = async (body: string, markup: string) => (await strictErrors(script(body, markup))).length > 0;
     // A helper given a remote URL sets it on a bound image.
-    expect(await refused(`\tlet img;\n\tfunction show(url) { img.src = url; }\n\tonMount(() => show('https://cdn.example/x.png'));`, `<img bind:this={img} alt="" />`)).toBe(true);
+    expect(
+      await refused(
+        `\tlet img;\n\tfunction show(url) { img.src = url; }\n\tonMount(() => show('https://cdn.example/x.png'));`,
+        `<img bind:this={img} alt="" />`
+      )
+    ).toBe(true);
     // A list grown through its own spread, by a helper given a remote URL; growing it with local images is fine.
-    const gallery = (arg: string) => `\tlet slides = $state(['/assets/a.png']);\n\tfunction add(next) { slides = [...slides, next]; }\n\tonMount(() => add('${arg}'));`;
+    const gallery = (arg: string) =>
+      `\tlet slides = $state(['/assets/a.png']);\n\tfunction add(next) { slides = [...slides, next]; }\n\tonMount(() => add('${arg}'));`;
     expect(await refused(gallery('https://cdn.example/b.png'), `{#each slides as s}<img src={s} alt="" />{/each}`)).toBe(true);
     expect(await refused(gallery('/assets/b.png'), `{#each slides as s}<img src={s} alt="" />{/each}`)).toBe(false);
     // A written-out position is that element alone; past the cap a remote URL still counts.
-    expect(await refused(`\tconst pair = ['/assets/a.png', 'https://example.com'];`, `<img src={pair[0]} alt="" /><a href={pair[1]}>Site</a>`)).toBe(false);
+    expect(
+      await refused(`\tconst pair = ['/assets/a.png', 'https://example.com'];`, `<img src={pair[0]} alt="" /><a href={pair[1]}>Site</a>`)
+    ).toBe(false);
     const many = [...Array.from({ length: 70 }, (_, i) => `'/assets/${i}.png'`), `'https://cdn.example/last.png'`].join(', ');
     expect(await refused(`\tconst pics = [${many}];`, `{#each pics as p}<img src={p} alt="" />{/each}`)).toBe(true);
     // style:background reads the variable of that name; style.setProperty is CSS too.
     expect(await refused(`\tconst background = 'url(https://cdn.example/bg.png)';`, `<div style:background>x</div>`)).toBe(true);
-    expect(await refused(`\tconst bg = 'url(https://cdn.example/bg.png)';\n\tlet el;\n\tonMount(() => el.style.setProperty('background-image', bg));`, `<div bind:this={el}>x</div>`)).toBe(true);
+    expect(
+      await refused(
+        `\tconst bg = 'url(https://cdn.example/bg.png)';\n\tlet el;\n\tonMount(() => el.style.setProperty('background-image', bg));`,
+        `<div bind:this={el}>x</div>`
+      )
+    ).toBe(true);
     // An SVG image loads its href; a bound link only opens it.
-    expect(await refused(`\tconst u = 'https://cdn.example/x.png';\n\tlet pic;\n\tonMount(() => pic.setAttribute('href', u));`, `<svg><image bind:this={pic} /></svg>`)).toBe(true);
-    expect(await refused(`\tconst site = 'https://example.com';\n\tlet link;\n\tonMount(() => { link.href = site; });`, `<a bind:this={link}>Site</a>`)).toBe(false);
+    expect(
+      await refused(
+        `\tconst u = 'https://cdn.example/x.png';\n\tlet pic;\n\tonMount(() => pic.setAttribute('href', u));`,
+        `<svg><image bind:this={pic} /></svg>`
+      )
+    ).toBe(true);
+    expect(
+      await refused(
+        `\tconst site = 'https://example.com';\n\tlet link;\n\tonMount(() => { link.href = site; });`,
+        `<a bind:this={link}>Site</a>`
+      )
+    ).toBe(false);
     // An item read through map counts, as does a URL found at the end of a long chain of names.
-    expect(await refused(`\tconst urls = [{ url: 'https://cdn.example/x.png' }].map((p) => p.url);`, `{#each urls as u}<img src={u} alt="" />{/each}`)).toBe(true);
+    expect(
+      await refused(
+        `\tconst urls = [{ url: 'https://cdn.example/x.png' }].map((p) => p.url);`,
+        `{#each urls as u}<img src={u} alt="" />{/each}`
+      )
+    ).toBe(true);
     const chain = Array.from({ length: 30 }, (_, i) => `\tconst a${i + 1} = a${i};`).join('\n');
-    expect(await refused(`\tconst a0 = 'https://cdn.example/hero.png';\n${chain}`, `<img src={a30} alt="" /><img src={a0} alt="" />`)).toBe(true);
+    expect(await refused(`\tconst a0 = 'https://cdn.example/hero.png';\n${chain}`, `<img src={a30} alt="" /><img src={a0} alt="" />`)).toBe(
+      true
+    );
     // A list reached through a long chain first is still read in full when it is read directly.
     const listChain = Array.from({ length: 22 }, (_, i) => `\tconst a${i + 1} = a${i};`).join('\n');
-    expect(await refused(`\tconst a0 = [{ src: 'https://cdn.example/a.png' }];\n${listChain}`, `<img src={a22[0].src} alt="" /><img src={a0[0].src} alt="" />`)).toBe(true);
+    expect(
+      await refused(
+        `\tconst a0 = [{ src: 'https://cdn.example/a.png' }];\n${listChain}`,
+        `<img src={a22[0].src} alt="" /><img src={a0[0].src} alt="" />`
+      )
+    ).toBe(true);
     // Array methods move positions; every object counts, however long the list.
-    expect(await refused(`\tconst pics = ['/assets/a.png', 'https://cdn.example/b.png'];`, `<img src={pics.slice(1)[0]} alt="" />`)).toBe(true);
-    const objects = [...Array.from({ length: 70 }, (_, i) => `{ src: '/assets/${i}.png' }`), `{ src: 'https://cdn.example/last.png' }`].join(', ');
+    expect(await refused(`\tconst pics = ['/assets/a.png', 'https://cdn.example/b.png'];`, `<img src={pics.slice(1)[0]} alt="" />`)).toBe(
+      true
+    );
+    const objects = [
+      ...Array.from({ length: 70 }, (_, i) => `{ src: '/assets/${i}.png' }`),
+      `{ src: 'https://cdn.example/last.png' }`
+    ].join(', ');
     expect(await refused(`\tconst pics = [${objects}];`, `{#each pics as p}<img src={p.src} alt="" />{/each}`)).toBe(true);
     // An SVG image's href set through its baseVal.
-    expect(await refused(`\tconst u = 'https://cdn.example/x.png';\n\tlet pic;\n\tonMount(() => { pic.href.baseVal = u; });`, `<svg><image bind:this={pic} /></svg>`)).toBe(true);
+    expect(
+      await refused(
+        `\tconst u = 'https://cdn.example/x.png';\n\tlet pic;\n\tonMount(() => { pic.href.baseVal = u; });`,
+        `<svg><image bind:this={pic} /></svg>`
+      )
+    ).toBe(true);
   });
 
   it('stays bounded on values that grow, and reads each call with its own arguments', async () => {
@@ -594,22 +929,47 @@ describe('strict policy follows values and imports', () => {
     expect(Date.now() - t0).toBeLessThan(10_000);
     // A chain of names that doubles the ways to reach one list, read through an object, finishes.
     const aliases = Array.from({ length: 18 }, (_, i) => `\tconst a${i + 1} = show ? a${i} : a${i};`).join('\n');
-    expect(await errorsOf(`\tlet show = $state(true);\n\tconst a0 = ['/assets/logo.svg'];\n${aliases}\n\tconst box = { photos: a18 };`, `<p data-a={a8} data-b={a16}>x</p><img src={box.photos[0]} alt="" />`)).toEqual([]);
+    expect(
+      await errorsOf(
+        `\tlet show = $state(true);\n\tconst a0 = ['/assets/logo.svg'];\n${aliases}\n\tconst box = { photos: a18 };`,
+        `<p data-a={a8} data-b={a16}>x</p><img src={box.photos[0]} alt="" />`
+      )
+    ).toEqual([]);
     // A helper used for a local image and for a link: the image reads only its own call.
     const identity = `\tconst site = 'https://example.com';\n\tfunction identity(x) { return x; }`;
     expect(await errorsOf(identity, `<img src={identity('/assets/logo.svg')} alt="" /><a href={identity(site)}>Site</a>`)).toEqual([]);
     expect((await errorsOf(identity, `<img src={identity(site)} alt="" />`)).length).toBe(1);
-    expect(await errorsOf(`\tconst site = 'https://example.com';`, `<img src={['/assets/logo.svg', site].slice(0, 1)[0]} alt="" />`)).toEqual([]);
+    expect(
+      await errorsOf(`\tconst site = 'https://example.com';`, `<img src={['/assets/logo.svg', site].slice(0, 1)[0]} alt="" />`)
+    ).toEqual([]);
   }, 20_000);
 
   it('follows parameter defaults, functions passed by name and calls written before the function', async () => {
     const refused = async (body: string, markup: string) => (await strictErrors(script(body, markup))).length > 0;
     const bound = `<img bind:this={img} alt="" />`;
-    expect(await refused(`\tconst remote = 'https://cdn.example/x.png';\n\tlet img;\n\tfunction show(url = remote) { img.src = url; }\n\tonMount(() => show());`, bound)).toBe(true);
-    expect(await refused(`\tconst urls = ['https://cdn.example/x.png'];\n\tlet img;\n\tfunction show(url) { img.src = url; }\n\tonMount(() => urls.forEach(show));`, bound)).toBe(true);
-    expect(await refused(`\tlet img;\n\tlet helper;\n\tfunction init() { helper('https://cdn.example/x.png'); }\n\thelper = (u) => { img.src = u; };\n\tonMount(init);`, bound)).toBe(true);
+    expect(
+      await refused(
+        `\tconst remote = 'https://cdn.example/x.png';\n\tlet img;\n\tfunction show(url = remote) { img.src = url; }\n\tonMount(() => show());`,
+        bound
+      )
+    ).toBe(true);
+    expect(
+      await refused(
+        `\tconst urls = ['https://cdn.example/x.png'];\n\tlet img;\n\tfunction show(url) { img.src = url; }\n\tonMount(() => urls.forEach(show));`,
+        bound
+      )
+    ).toBe(true);
+    expect(
+      await refused(
+        `\tlet img;\n\tlet helper;\n\tfunction init() { helper('https://cdn.example/x.png'); }\n\thelper = (u) => { img.src = u; };\n\tonMount(init);`,
+        bound
+      )
+    ).toBe(true);
     // A remote picture at the end of a long gallery of records.
-    const records = [...Array.from({ length: 320 }, (_, i) => `{ src: '/assets/${i}.png' }`), `{ src: 'https://cdn.example/last.png' }`].join(', ');
+    const records = [
+      ...Array.from({ length: 320 }, (_, i) => `{ src: '/assets/${i}.png' }`),
+      `{ src: 'https://cdn.example/last.png' }`
+    ].join(', ');
     expect(await refused(`\tconst pics = [${records}];`, `{#each pics as p}<img src={p.src} alt="" />{/each}`)).toBe(true);
   });
 
@@ -617,9 +977,18 @@ describe('strict policy follows values and imports', () => {
     const errorsOf = (body: string, markup: string) => strictErrors(script(body, markup));
     // Two helpers with a parameter of the same name: only show() loads its argument.
     const helpers = `\tlet img;\n\tfunction show(url) { img.src = url; }\n\tfunction caption(url) { return url; }\n\tonMount(() => show('/assets/a.png'));`;
-    expect(await errorsOf(helpers, `<img bind:this={img} alt="" /><p>{caption('https://example.com is where we started')}</p>`)).toEqual([]);
+    expect(await errorsOf(helpers, `<img bind:this={img} alt="" /><p>{caption('https://example.com is where we started')}</p>`)).toEqual(
+      []
+    );
     // A helper written in the script returns the script's url, not the each block's.
-    expect((await errorsOf(`\tconst url = 'https://cdn.example/x.png';\n\tconst pick = () => url;\n\tconst photos = ['/assets/a.png'];`, `{#each photos as url}<img src={pick()} alt={url} />{/each}`)).length).toBe(1);
+    expect(
+      (
+        await errorsOf(
+          `\tconst url = 'https://cdn.example/x.png';\n\tconst pick = () => url;\n\tconst photos = ['/assets/a.png'];`,
+          `{#each photos as url}<img src={pick()} alt={url} />{/each}`
+        )
+      ).length
+    ).toBe(1);
   });
 
   it('keeps the names each block gives its items apart, and accepts image-map links', async () => {
@@ -630,7 +999,12 @@ describe('strict policy follows values and imports', () => {
         `{#each links as url}<a href={url}>Social</a>{/each}{#each photos as url}<img src={url} alt="" />{/each}`
       )
     ).toEqual([]);
-    expect(await ok(`\tconst site = 'https://example.com';`, `<img src="/assets/map.png" alt="Map" usemap="#m" /><map name="m"><area href={site} alt="Site" coords="0,0,10,10" /></map>`)).toEqual([]);
+    expect(
+      await ok(
+        `\tconst site = 'https://example.com';`,
+        `<img src="/assets/map.png" alt="Map" usemap="#m" /><map name="m"><area href={site} alt="Site" coords="0,0,10,10" /></map>`
+      )
+    ).toEqual([]);
   });
 
   const FETCHES = `<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { fetch('/api'); });\n</script>\n<p>map</p>\n`;
@@ -641,17 +1015,23 @@ describe('strict policy follows values and imports', () => {
 
   it('refuses importing a project component that breaks the policy, however far away', async () => {
     const direct = await strictErrors(importing('./Map.svelte'), { resolve: project({ [`${DIR}/Map.svelte`]: FETCHES }) });
-    expect(direct.map((p) => p.message)).toEqual(['Code written by the assistant may not import "./Map.svelte", which uses network requests (line 3).']);
+    expect(direct.map((p) => p.message)).toEqual([
+      'Code written by the assistant may not import "./Map.svelte", which uses network requests (line 3).'
+    ]);
     // Through another component, and through #lib.
     const files = { [`${DIR}/Card.svelte`]: importing('./Map.svelte'), [`${DIR}/Map.svelte`]: FETCHES };
     expect((await strictErrors(importing('#lib/siteorigin/custom/Card.svelte'), { resolve: project(files) })).length).toBe(1);
     // A component that does not exist, or any project component when nothing can be checked.
-    expect((await strictErrors(importing('./Gone.svelte'), { resolve: project({}) }))[0].message).toMatch(/not a component in this project/);
+    expect((await strictErrors(importing('./Gone.svelte'), { resolve: project({}) }))[0].message).toMatch(
+      /not a component in this project/
+    );
     expect((await strictErrors(importing('./Card.svelte')))[0].message).toMatch(/cannot be checked/);
     // A clean import does not hide a bad one after it.
     const both = `<script>\n\timport Card from './Card.svelte';\n\timport Map from './Map.svelte';\n</script>\n<Card /><Map />\n`;
     const two = await strictErrors(both, { resolve: project({ [`${DIR}/Card.svelte`]: CLEAN, [`${DIR}/Map.svelte`]: FETCHES }) });
-    expect(two.map((p) => [p.line, p.message])).toEqual([[3, 'Code written by the assistant may not import "./Map.svelte", which uses network requests (line 3).']]);
+    expect(two.map((p) => [p.line, p.message])).toEqual([
+      [3, 'Code written by the assistant may not import "./Map.svelte", which uses network requests (line 3).']
+    ]);
   });
 
   it('judges what it passes to a project component by where that component puts it', async () => {
@@ -663,7 +1043,11 @@ describe('strict policy follows values and imports', () => {
       [`${DIR}/Pics.svelte`]: `<script>\n\tlet { images } = $props();\n</script>\n<img srcset={images} alt="" />\n`,
       [`${DIR}/Plain.svelte`]: `<p>plain</p>\n`
     };
-    const use = (spec: string, name: string, attrs: string) => strictErrors(`<script>\n\timport ${name} from '${spec}';\n\tconst remote = 'https://cdn.example/x.png';\n</script>\n<${name} ${attrs} />\n`, { resolve: project(files) });
+    const use = (spec: string, name: string, attrs: string) =>
+      strictErrors(
+        `<script>\n\timport ${name} from '${spec}';\n\tconst remote = 'https://cdn.example/x.png';\n</script>\n<${name} ${attrs} />\n`,
+        { resolve: project(files) }
+      );
     expect((await use('./Card.svelte', 'Card', 'photo="https://cdn.example/x.png" title="x"')).length).toBe(1);
     expect((await use('./Card.svelte', 'Card', 'photo={remote} title="https://example.com is our site"')).length).toBe(1);
     expect(await use('./Card.svelte', 'Card', 'photo="/assets/x.png" title="https://example.com is our site"')).toEqual([]);
@@ -684,8 +1068,9 @@ describe('strict policy follows values and imports', () => {
     expect(await strictErrors(importing('./A.svelte'), { filename: `${DIR}/Top.svelte`, resolve: project(cycle) })).toEqual([]);
     expect(await strictErrors(importing('./A.svelte'), { filename: `${DIR}/A.svelte`, resolve: project(cycle) })).toEqual([]);
     // Compiler warnings in an imported component are not problems.
-    expect(await strictErrors(importing('./Pic.svelte'), { resolve: project({ [`${DIR}/Pic.svelte`]: `<img src="/assets/a.png" />\n` }) })).toEqual([]);
+    expect(
+      await strictErrors(importing('./Pic.svelte'), { resolve: project({ [`${DIR}/Pic.svelte`]: `<img src="/assets/a.png" />\n` }) })
+    ).toEqual([]);
     expect((await checkSvelteSource(importing('./Map.svelte'))).filter((p) => p.severity === 'error')).toEqual([]);
   });
 });
-

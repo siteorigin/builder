@@ -31,10 +31,21 @@ import { promisify } from 'node:util';
 import { crc32, inflateRaw, type ZlibOptions } from 'node:zlib';
 import { shaCryptMatches } from './sha-crypt';
 import { NameTree, ZipError, safeEntryPath } from './unzip';
-import { ArchivePasswordWrong, MAX_MEMBERS, MAX_NAMES, type IndexProgress, type ZipArchive, type ZipMember, type ZipSource } from './zip-members';
+import {
+  ArchivePasswordWrong,
+  MAX_MEMBERS,
+  MAX_NAMES,
+  type IndexProgress,
+  type ZipArchive,
+  type ZipMember,
+  type ZipSource
+} from './zip-members';
 
 /** Raw inflate with `info`, which also hands back how many bytes it consumed. */
-const inflate = promisify(inflateRaw) as unknown as (buffer: Buffer, opts: ZlibOptions & { info: true }) => Promise<{ buffer: Buffer; engine: { bytesWritten: number } }>;
+const inflate = promisify(inflateRaw) as unknown as (
+  buffer: Buffer,
+  opts: ZlibOptions & { info: true }
+) => Promise<{ buffer: Buffer; engine: { bytesWritten: number } }>;
 
 /** Whether the start of a file is a DupArchive's: its header, `<A><V>`. */
 export const isDupArchive = (bytes: Buffer) => bytes.subarray(0, 6).toString('latin1') === '<A><V>';
@@ -50,7 +61,8 @@ const DAMAGED = 'That backup is damaged or incomplete, so it was not opened. Dow
 const TOO_MANY = 'That backup holds more files than SiteOrigin Builder can read, so it was not opened.';
 const damaged = () => new ZipError(DAMAGED);
 const quote = (path: string) => JSON.stringify(path.slice(0, 120));
-const damagedMember = (path: string) => new ZipError(`${quote(path)} in the backup is damaged, so it could not be read. Download or copy the backup again, then try again.`);
+const damagedMember = (path: string) =>
+  new ZipError(`${quote(path)} in the backup is damaged, so it could not be read. Download or copy the backup again, then try again.`);
 
 /** Duplicator's flags: the files are deflated, or encrypted. */
 const FLAG_COMPRESS = 1;
@@ -90,7 +102,7 @@ interface Placement {
 
 async function readAt(source: ZipSource, position: number, length: number, fail: () => Error): Promise<Buffer> {
   const buf = Buffer.alloc(length);
-  for (let done = 0; done < length; ) {
+  for (let done = 0; done < length;) {
     const n = await source.read(buf.subarray(done), position + done);
     if (!n) throw fail();
     done += n;
@@ -103,7 +115,10 @@ async function readAt(source: ZipSource, position: number, length: number, fail:
  * `take(n)` moves past them too. Anything that is not as it must be is `fail()`. `onRead` is told how far the window
  * has reached, out of the archive's size, each time it moves.
  */
-function cursor(source: ZipSource, opts: { start?: number; window?: number; fail?: () => Error; signal?: AbortSignal; onRead?: IndexProgress } = {}) {
+function cursor(
+  source: ZipSource,
+  opts: { start?: number; window?: number; fail?: () => Error; signal?: AbortSignal; onRead?: IndexProgress } = {}
+) {
   const { size } = source;
   const fail = opts.fail ?? damaged;
   const span = opts.window ?? WINDOW;
@@ -232,7 +247,11 @@ async function readHeader(c: Cursor, password?: string): Promise<{ v5: boolean; 
  * Nothing past the header is looked at.
  */
 export async function dupArchiveHeader(head: Buffer): Promise<'readable' | 'locked' | 'damaged'> {
-  const source: ZipSource = { size: head.length, read: async (buffer, position) => head.copy(buffer, 0, position, Math.min(head.length, position + buffer.length)), close: async () => undefined };
+  const source: ZipSource = {
+    size: head.length,
+    read: async (buffer, position) => head.copy(buffer, 0, position, Math.min(head.length, position + buffer.length)),
+    close: async () => undefined
+  };
   try {
     await readHeader(cursor(source));
     return 'readable';
@@ -271,12 +290,20 @@ async function readGlob(c: Cursor, size: number, held: number, flags: number): P
   await c.expect('</G>');
   if (!original || !stored || held + original > size || original > MAX_GLOB || stored > MAX_GLOB || !CRC.test(hash)) throw c.fail();
   if (!(flags & (FLAG_COMPRESS | FLAG_CRYPT)) && stored !== original) throw c.fail();
-  if (flags & FLAG_CRYPT && (stored % BLOCK || stored < 2 * BLOCK || (!(flags & FLAG_COMPRESS) && stored !== BLOCK + (Math.floor(original / BLOCK) + 1) * BLOCK))) throw c.fail();
+  if (
+    flags & FLAG_CRYPT &&
+    (stored % BLOCK || stored < 2 * BLOCK || (!(flags & FLAG_COMPRESS) && stored !== BLOCK + (Math.floor(original / BLOCK) + 1) * BLOCK))
+  )
+    throw c.fail();
   return { original, stored, hash: hash.toLowerCase() };
 }
 
 /** A file's header after its `<F>`: its size, flags (its own from version 5, else the archive's), CRC-32 field and path. */
-async function readFileHeader(c: Cursor, v5: boolean, archiveFlags: number): Promise<{ size: number; flags: number; hash: string; path: string }> {
+async function readFileHeader(
+  c: Cursor,
+  v5: boolean,
+  archiveFlags: number
+): Promise<{ size: number; flags: number; hash: string; path: string }> {
   const size = await c.number('FS');
   await c.field('MT');
   await c.field('P');
@@ -289,7 +316,11 @@ async function readFileHeader(c: Cursor, v5: boolean, archiveFlags: number): Pro
 }
 
 /** The member a file's header describes, at `offset`, whose globs (`compressedSize` of them stored) follow it. */
-function fileMember(header: { size: number; flags: number; hash: string; path: string }, offset: number, compressedSize: number): { member: ZipMember; crc: boolean } {
+function fileMember(
+  header: { size: number; flags: number; hash: string; path: string },
+  offset: number,
+  compressedSize: number
+): { member: ZipMember; crc: boolean } {
   const known = CRC.test(header.hash);
   const encrypted = header.flags & FLAG_CRYPT ? 'aes' : null;
   const member: ZipMember = Object.freeze({
@@ -308,7 +339,12 @@ function fileMember(header: { size: number; flags: number; hash: string; path: s
 }
 
 /** The members the archive's headers list, every name checked and every limit kept before any member is read. */
-async function readIndex(source: ZipSource, password: string | undefined, signal?: AbortSignal, onRead?: IndexProgress): Promise<{ v5: boolean; archiveFlags: number; key: Buffer | null; members: ZipMember[]; placements: Map<ZipMember, Placement> }> {
+async function readIndex(
+  source: ZipSource,
+  password: string | undefined,
+  signal?: AbortSignal,
+  onRead?: IndexProgress
+): Promise<{ v5: boolean; archiveFlags: number; key: Buffer | null; members: ZipMember[]; placements: Map<ZipMember, Placement> }> {
   let reported = 0;
   const c = cursor(source, { signal, onRead: onRead && ((done, total) => onRead((reported = done), total)) });
   const { v5, flags: archiveFlags, key } = await readHeader(c, password);
@@ -331,7 +367,20 @@ async function readIndex(source: ZipSource, password: string | undefined, signal
       await c.field('P');
       const path = await readPath(c, '</D>');
       add(path, true);
-      members.push(Object.freeze({ path, directory: true, special: false, encrypted: null, aesBits: null, method: 0, crc: 0, size: 0, compressedSize: 0, offset }));
+      members.push(
+        Object.freeze({
+          path,
+          directory: true,
+          special: false,
+          encrypted: null,
+          aesBits: null,
+          method: 0,
+          crc: 0,
+          size: 0,
+          compressedSize: 0,
+          offset
+        })
+      );
       continue;
     }
     if (marker !== '<F>') throw damaged();
@@ -341,7 +390,7 @@ async function readIndex(source: ZipSource, password: string | undefined, signal
     // Its globs, until they hold the whole file: each header read, its bytes passed over. An empty file has none.
     const first = c.at;
     let compressedSize = 0;
-    for (let held = 0; held < size; ) {
+    for (let held = 0; held < size;) {
       const glob = await readGlob(c, size, held, header.flags);
       c.skip(glob.stored);
       held += glob.original;
@@ -363,7 +412,10 @@ async function readIndex(source: ZipSource, password: string | undefined, signal
  * by `locate` where a review found it (its header's offset), so reading a few files of it never walks the rest.
  * `password` opens one protected by a password (#3711), checked against its header's hash before anything else is read.
  */
-export async function readDupArchive(source: ZipSource, opts: { signal?: AbortSignal; onIndex?: IndexProgress; locate?: boolean; password?: string } = {}): Promise<ZipArchive> {
+export async function readDupArchive(
+  source: ZipSource,
+  opts: { signal?: AbortSignal; onIndex?: IndexProgress; locate?: boolean; password?: string } = {}
+): Promise<ZipArchive> {
   let index: Awaited<ReturnType<typeof readIndex>>;
   try {
     opts.signal?.throwIfAborted();
@@ -406,7 +458,7 @@ export async function readDupArchive(source: ZipSource, opts: { signal?: AbortSi
     let crc = 0;
     const sealed = member.encrypted ? key : null;
     const flags = (member.method === 8 ? FLAG_COMPRESS : 0) | (sealed ? FLAG_CRYPT : 0);
-    for (let held = 0; held < member.size; ) {
+    for (let held = 0; held < member.size;) {
       const glob = await readGlob(c, member.size, held, flags);
       const stored = await readAt(source, c.at, glob.stored, fail);
       c.skip(glob.stored);
@@ -476,7 +528,8 @@ export async function readDupArchive(source: ZipSource, opts: { signal?: AbortSi
       if (closed) throw new ZipError('That backup has been closed.');
       const problem = unreadable(member);
       if (problem) throw new ZipError(problem);
-      if (maxBytes !== undefined && member.size > maxBytes) throw new ZipError(`${quote(member.path)} in the backup is too large to read here.`);
+      if (maxBytes !== undefined && member.size > maxBytes)
+        throw new ZipError(`${quote(member.path)} in the backup is too large to read here.`);
       signal?.throwIfAborted();
       const out = Readable.from(content(member, placements.get(member)!), { objectMode: false });
       // A stream nobody listens to (opened, then left, then called off or closed with the archive) has nobody to tell.

@@ -12,7 +12,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MotionSpeed } from '@shared/types';
 import { appearCss, appearJs } from '@generator/appear';
 
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 
 if (!ENGINES.length) describe.skip('word reveals in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
 
@@ -43,7 +48,16 @@ const BASE_CSS = 'body { margin: 0; font: 16px/1.5 sans-serif; } h2, h3 { font: 
  * What runs in the page is written as source, as in appear-browser.test.ts: these tests compile without the DOM's types.
  */
 const q = (sel: string) => `document.querySelector(${JSON.stringify(sel)})`;
-type Read = { state: string | null; words: string[]; split: boolean; text: string; opacity: string; animation: string; delays: string[]; height: number };
+type Read = {
+  state: string | null;
+  words: string[];
+  split: boolean;
+  text: string;
+  opacity: string;
+  animation: string;
+  delays: string[];
+  height: number;
+};
 const READ = (sel: string) =>
   `(() => { const el = ${q(sel)}; const cs = getComputedStyle(el); const spans = [...el.querySelectorAll('[data-so-word]')]; return { state: el.getAttribute('data-appear-state'), words: spans.map((s) => s.textContent), split: el.hasAttribute('data-appear-words'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, delays: spans.map((s) => getComputedStyle(s).animationDelay), height: el.getBoundingClientRect().height }; })()`;
 const stateOf = (sel: string) => `${q(sel)}.getAttribute('data-appear-state')`;
@@ -62,12 +76,17 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
     await browser?.close();
   });
 
-  async function open(options: BrowserContextOptions & { extraCss?: string; script?: boolean; speed?: MotionSpeed } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+  async function open(
+    options: BrowserContextOptions & { extraCss?: string; script?: boolean; speed?: MotionSpeed } = {}
+  ): Promise<{ page: Page; close: () => Promise<void> }> {
     const { extraCss = '', script: run = true, speed, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
     const script = run ? `<script type="module">${appearJs()}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
-    await page.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${BASE_CSS}\n${appearCss(speed)}\n${extraCss}</style></head><body><main>${BODY}${SPACER}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${BASE_CSS}\n${appearCss(speed)}\n${extraCss}</style></head><body><main>${BODY}${SPACER}</main>${script}</body></html>`,
+      { waitUntil: 'domcontentloaded' }
+    );
     if (run) await page.waitForFunction('window.__ready === true');
     return { page, close: () => context.close() };
   }
@@ -101,18 +120,30 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
         return out; })()`);
       await enter(page, '#title');
       const now = await read(page, '#title');
-      expect(now).toMatchObject({ state: 'running', split: true, words: TITLE.split(' '), text: TITLE, opacity: '1', animation: 'none', height: waiting.height });
+      expect(now).toMatchObject({
+        state: 'running',
+        split: true,
+        words: TITLE.split(' '),
+        text: TITLE,
+        opacity: '1',
+        animation: 'none',
+        height: waiting.height
+      });
       // One after another, the last no later than the cap.
       const delays = now.delays.map(ms);
       expect(delays[0]).toBe(0);
       expect(delays.every((d, i) => !i || d > delays[i - 1])).toBe(true);
       expect(delays.at(-1)).toBeLessThanOrEqual(350);
       // Each word sits where it was written (its animation adds only a rise, measured here without it).
-      const after = await page.evaluate<Array<{ left: number; top: number }>>(`[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { s.style.animation = 'none'; const b = s.getBoundingClientRect(); s.style.animation = ''; return { left: b.left, top: b.top + window.scrollY }; })`);
+      const after = await page.evaluate<Array<{ left: number; top: number }>>(
+        `[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { s.style.animation = 'none'; const b = s.getBoundingClientRect(); s.style.animation = ''; return { left: b.left, top: b.top + window.scrollY }; })`
+      );
       expect(after).toHaveLength(before.length);
       expect(after.every((a, i) => Math.abs(a.left - before[i].left) <= 1 && Math.abs(a.top - before[i].top) < 20)).toBe(true);
       // The first word is on its way up; the last waits out its delay, unseen.
-      const looks = await page.evaluate<Array<{ opacity: number; transform: string }>>(`[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: parseFloat(cs.opacity), transform: cs.transform }; })`);
+      const looks = await page.evaluate<Array<{ opacity: number; transform: string }>>(
+        `[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: parseFloat(cs.opacity), transform: cs.transform }; })`
+      );
       expect(looks[0].transform).not.toBe('none');
       expect(looks.at(-1)!.opacity).toBeLessThan(0.1);
       // One heading, read once, as its words.
@@ -132,7 +163,9 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       expect((await read(page, '#title')).split).toBe(true);
       await page.waitForFunction(`${stateOf('#title')} === null`, undefined, { timeout: 2_000 });
       expect(await read(page, '#title')).toMatchObject({ words: [], split: false, text: TITLE, opacity: '1', animation: 'none' });
-      expect(await page.evaluate<boolean>(`${q('#title')}.firstChild === window.__text && ${q('#title')}.childNodes.length === 1`)).toBe(true);
+      expect(await page.evaluate<boolean>(`${q('#title')}.firstChild === window.__text && ${q('#title')}.childNodes.length === 1`)).toBe(
+        true
+      );
       expect(await named(page, TITLE)).toBe(1);
     } finally {
       await close();
@@ -145,7 +178,9 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       await enter(page, '#rtl');
       const now = await read(page, '#rtl');
       expect(now).toMatchObject({ split: true, words: ARABIC.split(' '), text: ARABIC });
-      const rights = await page.evaluate<number[]>(`[...${q('#rtl')}.querySelectorAll('[data-so-word]')].map((s) => { s.style.animation = 'none'; return s.getBoundingClientRect().right; })`);
+      const rights = await page.evaluate<number[]>(
+        `[...${q('#rtl')}.querySelectorAll('[data-so-word]')].map((s) => { s.style.animation = 'none'; return s.getBoundingClientRect().right; })`
+      );
       // The first word read is the first to come in, at once, and the rightmost.
       expect(rights.every((r, i) => !i || r < rights[i - 1])).toBe(true);
       expect(ms(now.delays[0])).toBe(0);
@@ -197,7 +232,10 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
 
   it('starts a staggered list item’s words with its place in the list at the site’s speed (#3497)', async () => {
     // The stylesheet's step at each speed: a brisk site's second item starts 60ms in, a leisurely one's 120ms.
-    for (const [speed, step] of [['brisk', 60], ['leisurely', 120]] as const) {
+    for (const [speed, step] of [
+      ['brisk', 60],
+      ['leisurely', 120]
+    ] as const) {
       const { page, close } = await open({ extraCss: SLOW, speed });
       try {
         await page.evaluate(`${q('#pair')}.scrollIntoView({ block: 'center' })`);
@@ -274,7 +312,9 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       await enter(page, '#title');
       await page.emulateMedia({ media: 'print' });
       // Printed at once, every word as written, however soon the heading is whole again.
-      const printed = await page.evaluate<Array<{ opacity: string; animation: string; display: string }>>(`[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: cs.opacity, animation: cs.animationName, display: cs.display }; })`);
+      const printed = await page.evaluate<Array<{ opacity: string; animation: string; display: string }>>(
+        `[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: cs.opacity, animation: cs.animationName, display: cs.display }; })`
+      );
       expect(printed.every((w) => w.opacity === '1' && w.animation === 'none' && w.display === 'inline')).toBe(true);
       expect((await read(page, '#title')).opacity).toBe('1');
       await page.waitForFunction(`!${q('#title')}.querySelector('[data-so-word]')`, undefined, { timeout: 5_000 });
@@ -294,7 +334,9 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       await page.evaluate('window.__stop()');
       expect(await read(page, '#title')).toMatchObject({ state: null, words: [], split: false, text: TITLE });
       expect(await read(page, '#rtl')).toMatchObject({ state: null, words: [], split: false, text: ARABIC });
-      expect(await page.evaluate<boolean>(`${q('#title')}.firstChild === window.__texts[0] && ${q('#rtl')}.firstChild === window.__texts[1]`)).toBe(true);
+      expect(
+        await page.evaluate<boolean>(`${q('#title')}.firstChild === window.__texts[0] && ${q('#rtl')}.firstChild === window.__texts[1]`)
+      ).toBe(true);
       expect(await page.evaluate<number>(`document.querySelectorAll('[data-so-word], [data-appear-state]').length`)).toBe(0);
     } finally {
       await close();

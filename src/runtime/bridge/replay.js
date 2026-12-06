@@ -47,7 +47,12 @@ export function stopReplay() {
 function replayTargetOf(host, fallback) {
   if (host.hasAttribute('data-appear')) return host;
   // Its own markup only: never an element of another placement inside it.
-  const own = [...host.querySelectorAll('[data-appear]')].filter((el) => REPLAY_PRESETS.includes(el.getAttribute('data-appear')) && !el.hasAttribute('data-so-node') && el.parentElement.closest('[data-so-node]') === host);
+  const own = [...host.querySelectorAll('[data-appear]')].filter(
+    (el) =>
+      REPLAY_PRESETS.includes(el.getAttribute('data-appear')) &&
+      !el.hasAttribute('data-so-node') &&
+      el.parentElement.closest('[data-so-node]') === host
+  );
   if (own.length) return own.find((el) => rectOf(el)) || own[0];
   if (host.hasAttribute('data-so-code') && !REPLAY_PRESETS.includes(fallback)) return null;
   let target = host;
@@ -90,12 +95,14 @@ export function startReplay(desc, fallback) {
   const own = staggerParts(target);
   // Every item of the list that shows counts towards the steps, as it does on the site, a heading whose words reveal
   // included; only the entrances a replay plays are marked.
-  const members = own ? [...document.querySelectorAll('[data-appear-stagger]')].filter((el) => staggerParts(el).list === own.list && rectOf(el)) : [target];
+  const members = own
+    ? [...document.querySelectorAll('[data-appear-stagger]')].filter((el) => staggerParts(el).list === own.list && rectOf(el))
+    : [target];
   if (!members.includes(target)) members.push(target);
   const items = [];
   const steps = new Map();
   for (const el of members) {
-    const item = own ? staggerParts(el)?.item ?? '' : '';
+    const item = own ? (staggerParts(el)?.item ?? '') : '';
     if (!items.includes(item)) items.push(item);
     // An entrance that waits starts that much after its place in a list, all told no more than the longest wait.
     steps.set(el, Math.min(Math.min(items.indexOf(item), REPLAY_MAX_STAGGER) + replayWaits(el), REPLAY_MAX_STEP));

@@ -16,7 +16,19 @@ function project() {
   state = applyOperations(state, [
     {
       type: 'asset.add',
-      asset: { id: 'as_office', name: 'Office photo', file: 'static/assets/office-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 1600, height: 900, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00Z', altSuggestion: 'A bright office' }
+      asset: {
+        id: 'as_office',
+        name: 'Office photo',
+        file: 'static/assets/office-1a2b3c4d.jpg',
+        mime: 'image/jpeg',
+        bytes: 1000,
+        width: 1600,
+        height: 900,
+        hash: 'h',
+        kind: 'image',
+        createdAt: '2026-01-01T00:00:00Z',
+        altSuggestion: 'A bright office'
+      }
     },
     { type: 'page.create', title: 'お問い合わせ', route: '/inquiries/' }
   ]).state;
@@ -51,9 +63,29 @@ describe('change descriptions', () => {
     s.pages[home.id].rootIds.push(table.id);
     const def = s.components[(table as InstanceNode).definitionId];
     const prop = Object.keys(def.properties).find((k) => def.properties[k].type === 'table')!;
-    const value = ((table as InstanceNode).props[prop] ?? def.properties[prop].default) as { rows: Array<{ id: string }>; columns: Array<{ id: string }> };
-    const cell = (c: number, text: string): EditOperation => ({ type: 'instance.editTable', owner: home, nodeId: table.id, prop, action: 'setCell', rowId: value.rows[0].id, columnId: value.columns[c].id, value: text });
-    const rename = (c: number): EditOperation => ({ type: 'instance.editTable', owner: home, nodeId: table.id, prop, action: 'renameColumn', columnId: value.columns[c].id, value: 'Renamed' });
+    const value = ((table as InstanceNode).props[prop] ?? def.properties[prop].default) as {
+      rows: Array<{ id: string }>;
+      columns: Array<{ id: string }>;
+    };
+    const cell = (c: number, text: string): EditOperation => ({
+      type: 'instance.editTable',
+      owner: home,
+      nodeId: table.id,
+      prop,
+      action: 'setCell',
+      rowId: value.rows[0].id,
+      columnId: value.columns[c].id,
+      value: text
+    });
+    const rename = (c: number): EditOperation => ({
+      type: 'instance.editTable',
+      owner: home,
+      nodeId: table.id,
+      prop,
+      action: 'renameColumn',
+      columnId: value.columns[c].id,
+      value: 'Renamed'
+    });
     const labels = (ops: EditOperation[]) => run(s, [() => ops]).changes.map((c) => c.label);
     expect(labels([cell(0, 'One')])).toEqual([expect.stringMatching(/^Changed a cell in the .+ of .+ on Home$/)]);
     expect(labels([cell(0, 'One'), cell(1, 'Two')])).toEqual([expect.stringMatching(/^Changed 2 cells in the .+ of .+ on Home$/)]);
@@ -61,7 +93,9 @@ describe('change descriptions', () => {
     expect(labels([rename(0), rename(1)])).toEqual([expect.stringMatching(/^Renamed 2 columns in the .+ of .+ on Home$/)]);
     // A cell edit and a rename stay separate entries, and an ignored `mode` doesn't split cell edits.
     expect(labels([cell(0, 'One'), rename(0)])).toHaveLength(2);
-    expect(labels([cell(0, 'One'), { ...cell(1, 'Two'), mode: 'append' } as EditOperation])).toEqual([expect.stringMatching(/^Changed 2 cells /)]);
+    expect(labels([cell(0, 'One'), { ...cell(1, 'Two'), mode: 'append' } as EditOperation])).toEqual([
+      expect.stringMatching(/^Changed 2 cells /)
+    ]);
   });
 
   it('names both address changes, the address kept working and the menu links to check when a page becomes Home (#37)', () => {
@@ -78,15 +112,25 @@ describe('change descriptions', () => {
     const declined = run(start, [() => [{ type: 'page.setHome', pageId: about, keepOldAddress: false }]]).changes[0].label;
     expect(declined).not.toContain('still works');
     // A page given the address later in the run takes it over: the report does not promise the redirect.
-    const claimed = run(start, [() => [{ type: 'page.setHome', pageId: about }], () => [{ type: 'page.create', title: 'Team', route: '/about/' }]]).changes[0].label;
+    const claimed = run(start, [
+      () => [{ type: 'page.setHome', pageId: about }],
+      () => [{ type: 'page.create', title: 'Team', route: '/about/' }]
+    ]).changes[0].label;
     expect(claimed).toContain('“About” moved from /about/ to /');
     expect(claimed).not.toContain('still works');
     // Each promotion is described by its own moves, not by where the pages ended up after the run.
-    const twice = run(start, [() => [{ type: 'page.setHome', pageId: about }], () => [{ type: 'page.setHome', pageId: start.site.homePageId }]]).changes.map((c) => c.label);
+    const twice = run(start, [
+      () => [{ type: 'page.setHome', pageId: about }],
+      () => [{ type: 'page.setHome', pageId: start.site.homePageId }]
+    ]).changes.map((c) => c.label);
     // /about/ was About's again by the end, so the first promotion no longer claims it still sends visitors on.
-    expect(twice[0]).toBe('Made About the home page: “About” moved from /about/ to / and “Home” moved from / to /home/. Check the header and footer links “Home” and “About”: they keep their words and go to the new addresses.');
+    expect(twice[0]).toBe(
+      'Made About the home page: “About” moved from /about/ to / and “Home” moved from / to /home/. Check the header and footer links “Home” and “About”: they keep their words and go to the new addresses.'
+    );
     // /home/ was Home's address only within the run, never exported, so nothing is kept there (#890).
-    expect(twice[1]).toMatch(/^Made Home the home page: “Home” moved from \/home\/ to \/ and “About” moved from \/ to \/about\/\. Check the header and footer links/);
+    expect(twice[1]).toMatch(
+      /^Made Home the home page: “Home” moved from \/home\/ to \/ and “About” moved from \/ to \/about\/\. Check the header and footer links/
+    );
     expect(twice[1]).not.toContain('still works');
   });
 
@@ -94,11 +138,22 @@ describe('change descriptions', () => {
     const { state, pageId, owner } = project();
     const { changes } = run(state, [
       () => [{ type: 'node.insert', owner, primitive: 'image', index: 1 }],
-      (_s, results) => [{ type: 'node.setContent', owner, nodeId: (results[0] as { nodeId: string }).nodeId, field: 'image', value: { assetId: 'as_office', alt: 'Our office in the morning' } }]
+      (_s, results) => [
+        {
+          type: 'node.setContent',
+          owner,
+          nodeId: (results[0] as { nodeId: string }).nodeId,
+          field: 'image',
+          value: { assetId: 'as_office', alt: 'Our office in the morning' }
+        }
+      ]
     ]);
     const imageId = changes[0].nodeId;
     expect(imageId).toBeTruthy();
-    expect(changes.map((c) => c.label)).toEqual(['Added image to お問い合わせ', 'Set the image (“Office photo”) and alt text of Image on お問い合わせ']);
+    expect(changes.map((c) => c.label)).toEqual([
+      'Added image to お問い合わせ',
+      'Set the image (“Office photo”) and alt text of Image on お問い合わせ'
+    ]);
     for (const c of changes) {
       expect(c).toMatchObject({ pageId, nodeId: imageId, owner });
       expect(c.label).not.toMatch(RAW);
@@ -109,7 +164,10 @@ describe('change descriptions', () => {
 
   it('names only what changed on an existing image, and merges several edits to one element', () => {
     const { state, owner } = project();
-    const placed = run(state, [() => [{ type: 'node.insert', owner, primitive: 'image' }], (_s, r) => [{ type: 'node.setContent', owner, nodeId: (r[0] as { nodeId: string }).nodeId, field: 'image', value: 'as_office' }]]).after;
+    const placed = run(state, [
+      () => [{ type: 'node.insert', owner, primitive: 'image' }],
+      (_s, r) => [{ type: 'node.setContent', owner, nodeId: (r[0] as { nodeId: string }).nodeId, field: 'image', value: 'as_office' }]
+    ]).after;
     const imageId = Object.values(placed.pages[owner.id].nodes).find((n) => n.kind === 'image')!.id;
     const { changes } = run(placed, [
       () => [{ type: 'node.setContent', owner, nodeId: imageId, field: 'image', value: { assetId: 'as_office', alt: 'New words' } }],
@@ -118,21 +176,36 @@ describe('change descriptions', () => {
         { type: 'node.setStyle', owner, nodeId: imageId, scope: 'phone', property: 'width', value: '100%' }
       ]
     ]);
-    expect(changes.map((c) => c.label)).toEqual(['Changed the alt text of Image on お問い合わせ', 'Changed the corner radius and width (phone) of Image on お問い合わせ']);
+    expect(changes.map((c) => c.label)).toEqual([
+      'Changed the alt text of Image on お問い合わせ',
+      'Changed the corner radius and width (phone) of Image on お問い合わせ'
+    ]);
     expect(changes[1].operations).toEqual(['node.setStyle']);
   });
 
   it('names search engine verification and integrations among the site settings a turn changed', () => {
     const { state } = project();
-    const { changes } = run(state, [() => [{ type: 'site.update', verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' }, integrations: { fathom: { siteId: 'ABCDEFGH' } } }]]);
+    const { changes } = run(state, [
+      () => [
+        {
+          type: 'site.update',
+          verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' },
+          integrations: { fathom: { siteId: 'ABCDEFGH' } }
+        }
+      ]
+    ]);
     // Each in its own entry, opening its own section of Site styles.
     expect(changes.map((c) => [c.label, c.view])).toEqual([
       ['Changed the site integrations', { kind: 'siteSettings', group: 'code', section: 'site-integrations' }],
       ['Changed the site search engine verification', { kind: 'siteSettings', group: 'visibility', section: 'site-verification' }]
     ]);
     // Each named only when it changed.
-    expect(run(state, [() => [{ type: 'site.update', verification: { bing: '0123456789ABCDEF0123456789ABCDEF' } }]]).changes.map((c) => c.label)).toEqual(['Changed the site search engine verification']);
-    expect(run(state, [() => [{ type: 'site.update', integrations: { fathom: null } }]]).changes.map((c) => c.label)).toEqual(['Changed the site integrations']);
+    expect(
+      run(state, [() => [{ type: 'site.update', verification: { bing: '0123456789ABCDEF0123456789ABCDEF' } }]]).changes.map((c) => c.label)
+    ).toEqual(['Changed the site search engine verification']);
+    expect(run(state, [() => [{ type: 'site.update', integrations: { fathom: null } }]]).changes.map((c) => c.label)).toEqual([
+      'Changed the site integrations'
+    ]);
   });
 
   it('describes properties by their labels, and shared header edits with a link to the element', () => {
@@ -214,7 +287,16 @@ describe('change descriptions', () => {
     const createdNoop = run(state, [
       () => [
         { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/' },
-        { type: 'page.update', pageId: 'pg_services', navLabel: '', description: '', showHeader: true, showFooter: true, draft: false, structuredData: { type: 'WebPage' } }
+        {
+          type: 'page.update',
+          pageId: 'pg_services',
+          navLabel: '',
+          description: '',
+          showHeader: true,
+          showFooter: true,
+          draft: false,
+          structuredData: { type: 'WebPage' }
+        }
       ]
     ]);
     expect(createdNoop.changes.map((c) => c.label)).toEqual(['Added page “Services” (/services/)']);
@@ -222,7 +304,16 @@ describe('change descriptions', () => {
     const createdChanged = run(state, [
       () => [
         { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/' },
-        { type: 'page.update', pageId: 'pg_services', navLabel: '', description: 'What we build.', showHeader: false, showFooter: true, language: 'fr', linkTranslationTo: pageId }
+        {
+          type: 'page.update',
+          pageId: 'pg_services',
+          navLabel: '',
+          description: 'What we build.',
+          showHeader: false,
+          showFooter: true,
+          language: 'fr',
+          linkTranslationTo: pageId
+        }
       ]
     ]);
     expect(createdChanged.changes.map((c) => c.label)).toEqual([
@@ -331,7 +422,10 @@ describe('change descriptions', () => {
     expect(labels({ type: 'site.update', search: { provider: 'searchsocket' } })).toEqual(['Changed the site search service']);
     expect(labels({ type: 'site.update', search: null })).toEqual(['Changed the site search service']);
     // With other settings, each section of Site styles is its own entry (#2046), and each still says “site” once.
-    expect(labels({ type: 'site.update', name: 'New name', language: 'en', search: null })).toEqual(['Changed the site name and language', 'Changed the site search service']);
+    expect(labels({ type: 'site.update', name: 'New name', language: 'en', search: null })).toEqual([
+      'Changed the site name and language',
+      'Changed the site search service'
+    ]);
   });
 
   it('links site styles, site settings, redirects, library files and the brief to where each is seen (#2046)', () => {
@@ -353,7 +447,17 @@ describe('change descriptions', () => {
         return [
           { type: 'token.rename', tokenId: sky, label: 'Sea' },
           { type: 'token.remove', tokenId: gap },
-          { type: 'site.update', name: 'New name', language: 'en', llmsTxt: false, crawlerPolicy: { preset: 'block-ai-training' }, search: { scrollToText: false }, visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } }, globalCss: 'body { margin: 0 }', headerMenuOrder: 'follow' },
+          {
+            type: 'site.update',
+            name: 'New name',
+            language: 'en',
+            llmsTxt: false,
+            crawlerPolicy: { preset: 'block-ai-training' },
+            search: { scrollToText: false },
+            visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } },
+            globalCss: 'body { margin: 0 }',
+            headerMenuOrder: 'follow'
+          },
           { type: 'redirect.add', from: '/old/', to: '/' },
           { type: 'redirect.remove', from: '/old/' },
           { type: 'token.replace', tokenId: sky, withTokenId: 'color.accent' },
@@ -370,7 +474,12 @@ describe('change descriptions', () => {
     };
     expect(viewOf(/^Gave the site a dark palette/)).toEqual({ kind: 'siteStyles', section: 'tok-color', scheme: 'dark' });
     expect(viewOf(/^Changed the site style “Brand”$/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.brand' });
-    expect(viewOf(/^Changed the dark palette's/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.background', scheme: 'dark' });
+    expect(viewOf(/^Changed the dark palette's/)).toEqual({
+      kind: 'siteStyles',
+      section: 'tok-color',
+      tokenId: 'color.background',
+      scheme: 'dark'
+    });
     expect(viewOf(/^Set the site's default section entrance/)).toEqual({ kind: 'siteStyles', section: 'tok-motion' });
     // Each style at the section it is edited in: fonts in Basics, the theme's button corners in Buttons.
     const reset = changes.filter((c) => c.label.startsWith('Reset the site style')).map((c) => c.view);
@@ -385,7 +494,11 @@ describe('change descriptions', () => {
     expect(sky).toMatchObject({ kind: 'siteStyles', section: 'tok-color', tokenId: expect.any(String) });
     // A name is edited in the author's own styles.
     expect(viewOf(/^Renamed the site style .+ to “Sea”$/)).toEqual({ ...sky, section: 'tok-custom' });
-    expect(viewOf(/^Replaced the site style .+ with “Accent”$/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.accent' });
+    expect(viewOf(/^Replaced the site style .+ with “Accent”$/)).toEqual({
+      kind: 'siteStyles',
+      section: 'tok-color',
+      tokenId: 'color.accent'
+    });
     expect(viewOf(/^Added the site style “Gap”$/)).toEqual({ kind: 'siteStyles', section: 'tok-custom', tokenId: expect.any(String) });
     expect(viewOf(/^Removed the site style /)).toEqual({ kind: 'siteStyles', section: 'tok-custom' });
     // Site details is one entry, in Site settings at the first field changed (#2894); the other site settings one entry
@@ -399,7 +512,11 @@ describe('change descriptions', () => {
     expect(viewOf(/^Changed the site visitor text$/)).toEqual({ kind: 'siteSettings', group: 'text', section: 'site-not-found' });
     expect(viewOf(/^Changed the site custom CSS$/)).toEqual({ kind: 'siteSettings', group: 'code', section: 'site-code' });
     expect(viewOf(/^Changed the site header menu order$/)).toBeUndefined();
-    expect(viewOf(/^Added a redirect from \/old\/ to \/$/)).toEqual({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' });
+    expect(viewOf(/^Added a redirect from \/old\/ to \/$/)).toEqual({
+      kind: 'siteSettings',
+      group: 'redirects',
+      section: 'site-redirects'
+    });
     expect(viewOf(/^Removed the redirect from \/old\/$/)).toEqual({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' });
     expect(viewOf(/^Changed the details of “Office” in the library$/)).toEqual({ kind: 'assets', assetId: 'as_office' });
     // At its field in Site settings' Project group (#2897): the summary here.
@@ -408,7 +525,10 @@ describe('change descriptions', () => {
 
   it('links a change to the working notes, or to the handover note, to its own field (#2897)', () => {
     const { state } = project();
-    const { changes } = run(state, [() => [{ type: 'brief.update', notes: 'Prefers short headings.' }], () => [{ type: 'handover.update', note: 'Hi Ana!' }]]);
+    const { changes } = run(state, [
+      () => [{ type: 'brief.update', notes: 'Prefers short headings.' }],
+      () => [{ type: 'handover.update', note: 'Hi Ana!' }]
+    ]);
     expect(changes.map((c) => [c.label, c.view])).toEqual([
       ['Changed the project brief', { kind: 'brief', field: 'notes' }],
       ['Changed the handover note', { kind: 'brief', field: 'handover' }]
@@ -418,14 +538,34 @@ describe('change descriptions', () => {
   it('links library files added, replaced and removed to Assets (#2046)', () => {
     const { state } = project();
     const photo = { ...state.assets.assets.as_office, id: 'as_new', name: 'New photo', file: 'static/assets/new-1a2b3c4e.jpg', hash: 'h2' };
-    const { changes } = run(state, [() => [{ type: 'asset.add', asset: photo }, { type: 'asset.replace', assetId: 'as_office', withAssetId: 'as_new' }, { type: 'asset.remove', assetId: 'as_office' }]]);
-    expect(changes.map((c) => c.view)).toEqual([{ kind: 'assets', assetId: 'as_new' }, { kind: 'assets', assetId: 'as_new' }, { kind: 'assets' }]);
+    const { changes } = run(state, [
+      () => [
+        { type: 'asset.add', asset: photo },
+        { type: 'asset.replace', assetId: 'as_office', withAssetId: 'as_new' },
+        { type: 'asset.remove', assetId: 'as_office' }
+      ]
+    ]);
+    expect(changes.map((c) => c.view)).toEqual([
+      { kind: 'assets', assetId: 'as_new' },
+      { kind: 'assets', assetId: 'as_new' },
+      { kind: 'assets' }
+    ]);
   });
 
   it('links a cropped or turned library image to it in Assets', () => {
     const { state } = project();
     const office = state.assets.assets.as_office;
-    const edit = (e: { rotate: 90 } | null): EditOperation => ({ type: 'asset.edit', assetId: 'as_office', edit: e, file: office.file, mime: 'image/jpeg', bytes: 800, hash: '2'.repeat(64), width: 200, height: 100 });
+    const edit = (e: { rotate: 90 } | null): EditOperation => ({
+      type: 'asset.edit',
+      assetId: 'as_office',
+      edit: e,
+      file: office.file,
+      mime: 'image/jpeg',
+      bytes: 800,
+      hash: '2'.repeat(64),
+      width: 200,
+      height: 100
+    });
     const changes = describeOps([edit({ rotate: 90 }), edit(null)], state, state, [{}, {}]);
     expect(changes.map((c) => [c.label, c.view])).toEqual([
       ['Cropped or turned “Office photo”', { kind: 'assets', assetId: 'as_office' }],
@@ -437,7 +577,9 @@ describe('change descriptions', () => {
     const { state } = project();
     const header = { kind: 'shell' as const, id: 'header' };
     const nav = state.site.shell.header.rootIds[0];
-    const { changes } = run(state, [() => [{ type: 'instance.setProp', owner: header, nodeId: nav, prop: 'ctaLabel', value: 'Book a call' }]]);
+    const { changes } = run(state, [
+      () => [{ type: 'instance.setProp', owner: header, nodeId: nav, prop: 'ctaLabel', value: 'Book a call' }]
+    ]);
     // Not "… of Header on the shared header": the element is the header.
     expect(changes[0].label).toMatch(/^Changed the .+ of the shared header$/);
     expect(changes[0]).toMatchObject({ owner: header, nodeId: nav });
@@ -451,7 +593,11 @@ describe('change descriptions', () => {
       () => [{ type: 'instance.setProp', owner: home, nodeId: hero, prop: 'image', value: 'as_office' }],
       () => [{ type: 'instance.swapComponent', owner: home, nodeId: hero, componentId: 'hero.centered', allowDrops: true }]
     ]);
-    expect(changes.at(-1)).toMatchObject({ label: 'Changed Split hero on Home to “Centered hero”, dropping “Image”', pageId: home.id, nodeId: hero });
+    expect(changes.at(-1)).toMatchObject({
+      label: 'Changed Split hero on Home to “Centered hero”, dropping “Image”',
+      pageId: home.id,
+      nodeId: hero
+    });
     for (const c of changes) expect(c.label).not.toMatch(RAW);
     // Each change names the design it left, though an earlier one in the run chose it.
     const twice = run(state, [
@@ -490,7 +636,10 @@ describe('change descriptions', () => {
     const copied = after.pages[pageId].nodes[copy.nodeId!];
     expect(copy.nodeId).not.toBe(hero);
     expect(state.pages[pageId].nodes[copy.nodeId!]).toBeUndefined();
-    expect(copied).toMatchObject({ kind: 'instance', definitionId: (state.pages[home.id].nodes[hero] as { definitionId: string }).definitionId });
+    expect(copied).toMatchObject({
+      kind: 'instance',
+      definitionId: (state.pages[home.id].nodes[hero] as { definitionId: string }).definitionId
+    });
   });
 
   it('names a component part in a style edit, so two parts are two details', () => {
@@ -498,9 +647,22 @@ describe('change descriptions', () => {
     const home = { kind: 'page' as const, id: state.site.homePageId };
     const hero = state.pages[home.id].rootIds[0];
     const def = state.components[(state.pages[home.id].nodes[hero] as { definitionId: string }).definitionId];
-    const parts = Object.entries(def.parts).filter(([id]) => id !== 'root').slice(0, 2);
+    const parts = Object.entries(def.parts)
+      .filter(([id]) => id !== 'root')
+      .slice(0, 2);
     expect(parts).toHaveLength(2);
-    const { changes } = run(state, [() => parts.map(([partId]) => ({ type: 'node.setStyle' as const, owner: home, nodeId: hero, partId, scope: 'base' as const, property: 'paddingBlock', value: '1rem' }))]);
+    const { changes } = run(state, [
+      () =>
+        parts.map(([partId]) => ({
+          type: 'node.setStyle' as const,
+          owner: home,
+          nodeId: hero,
+          partId,
+          scope: 'base' as const,
+          property: 'paddingBlock',
+          value: '1rem'
+        }))
+    ]);
     expect(changes).toHaveLength(1);
     for (const [, part] of parts) expect(changes[0].label).toContain(part.label.toLowerCase());
   });
@@ -515,10 +677,19 @@ describe('change descriptions', () => {
       parts: { root: { nodeId: 'root', label: 'Section' } },
       build: (b) => b.el('root', 'section', {}, [b.image('picture', prop('image'))])
     });
-    state = applyOperations(state, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'image', schema: { ...def.properties.image, default: { assetId: 'as_office', alt: 'Old words' } } }]).state;
+    state = applyOperations(state, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: def.id,
+        prop: 'image',
+        schema: { ...def.properties.image, default: { assetId: 'as_office', alt: 'Old words' } }
+      }
+    ]).state;
     const owner = { kind: 'component' as const, id: def.id };
     const image = Object.values(state.components[def.id].tree!.nodes).find((n) => n.kind === 'image')!;
-    const { changes } = run(state, [() => [{ type: 'node.setContent', owner, nodeId: image.id, field: 'image', value: { assetId: 'as_office', alt: 'New words' } }]]);
+    const { changes } = run(state, [
+      () => [{ type: 'node.setContent', owner, nodeId: image.id, field: 'image', value: { assetId: 'as_office', alt: 'New words' } }]
+    ]);
     expect(changes.map((c) => c.label)).toEqual(['Changed the alt text of Image on the “My hero” component']);
     expect(changes[0]).toMatchObject({ owner, definitionId: def.id, nodeId: image.id });
   });
@@ -532,7 +703,9 @@ describe('change descriptions', () => {
 
   it('names the properties a source update renames', () => {
     const start = createStarterState('business', 'Test', false);
-    const created = applyOperations(start, [{ type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: { label: { type: 'string', label: 'Label' } } }]);
+    const created = applyOperations(start, [
+      { type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: { label: { type: 'string', label: 'Label' } } }
+    ]);
     const definitionId = created.results[0].definitionId as string;
     const update = (renames?: Array<{ from: string; to: string }>): EditOperation => ({
       type: 'component.updateSource',
@@ -541,24 +714,43 @@ describe('change descriptions', () => {
       properties: { caption: { type: 'string', label: 'Caption' } },
       ...(renames ? { renames } : {})
     });
-    expect(run(created.state, [() => [update([{ from: 'label', to: 'caption' }])]]).changes[0].label).toBe('Updated the code of the “Note” component and renamed “label” to “caption”');
+    expect(run(created.state, [() => [update([{ from: 'label', to: 'caption' }])]]).changes[0].label).toBe(
+      'Updated the code of the “Note” component and renamed “label” to “caption”'
+    );
     expect(run(created.state, [() => [update()]]).changes[0].label).toBe('Updated the code of the “Note” component');
   });
 });
 
 describe('check results', () => {
-  const ok = (images?: object, issues: object[] = []) => ({ pageId: 'p', viewport: 'phone', report: { issues, ...(images ? { images } : {}) } });
+  const ok = (images?: object, issues: object[] = []) => ({
+    pageId: 'p',
+    viewport: 'phone',
+    report: { issues, ...(images ? { images } : {}) }
+  });
 
   it('reports image loading next to layout fit, and an inspection that failed as unchecked', () => {
     expect(inspectionChecks(true, ok({ total: 2, loaded: 2, failed: 0, unverified: 0 }))).toEqual([
       { status: 'pass', text: 'Fits the screen at phone width.' },
       { status: 'pass', text: 'All 2 images load at phone width.' }
     ]);
-    expect(inspectionChecks(true, ok({ total: 2, loaded: 1, failed: 1, unverified: 0, failedFiles: ['missing.jpg'] }))[1]).toEqual({ status: 'issue', text: 'An image failed to load at phone width (missing.jpg).' });
-    expect(inspectionChecks(true, ok({ total: 1, loaded: 0, failed: 0, unverified: 1 }))[1]).toEqual({ status: 'unverified', text: "Couldn't confirm that an image loaded at phone width." });
-    expect(inspectionChecks(true, ok({ total: 3, loaded: 1, failed: 1, unverified: 1, failedFiles: ['gone.jpg'] }))[1]).toEqual({ status: 'issue', text: 'An image failed to load at phone width (gone.jpg). 1 other could not be checked.' });
+    expect(inspectionChecks(true, ok({ total: 2, loaded: 1, failed: 1, unverified: 0, failedFiles: ['missing.jpg'] }))[1]).toEqual({
+      status: 'issue',
+      text: 'An image failed to load at phone width (missing.jpg).'
+    });
+    expect(inspectionChecks(true, ok({ total: 1, loaded: 0, failed: 0, unverified: 1 }))[1]).toEqual({
+      status: 'unverified',
+      text: "Couldn't confirm that an image loaded at phone width."
+    });
+    expect(inspectionChecks(true, ok({ total: 3, loaded: 1, failed: 1, unverified: 1, failedFiles: ['gone.jpg'] }))[1]).toEqual({
+      status: 'issue',
+      text: 'An image failed to load at phone width (gone.jpg). 1 other could not be checked.'
+    });
     // The measured widths decide fit even when the capped issue list kept no overflow entry.
-    const wide = { pageId: 'p', viewport: 'phone', report: { issues: Array(40).fill({ kind: 'broken-image' }), documentWidth: 600, viewportWidth: 390 } };
+    const wide = {
+      pageId: 'p',
+      viewport: 'phone',
+      report: { issues: Array(40).fill({ kind: 'broken-image' }), documentWidth: 600, viewportWidth: 390 }
+    };
     expect(inspectionChecks(true, wide)[0]).toEqual({ status: 'issue', text: 'Content is wider than the screen at phone width.' });
     // A pixel of rounding is not overflow.
     expect(inspectionChecks(true, { ...wide, report: { issues: [], documentWidth: 391, viewportWidth: 390 } })[0].status).toBe('pass');
@@ -566,7 +758,9 @@ describe('check results', () => {
     expect(inspectionChecks(true, ok(undefined, [{ kind: 'broken-image', message: 'x' }]))[1]).toMatchObject({ status: 'issue' });
     // No images: no image line, and no pass claimed for images that are not there.
     expect(inspectionChecks(true, ok({ total: 0, loaded: 0, failed: 0, unverified: 0 }))).toHaveLength(1);
-    expect(inspectionChecks(false, { viewport: 'tablet', error: 'VALIDATION_FAILED' })).toEqual([{ status: 'unverified', text: "Couldn't check the layout at tablet width." }]);
+    expect(inspectionChecks(false, { viewport: 'tablet', error: 'VALIDATION_FAILED' })).toEqual([
+      { status: 'unverified', text: "Couldn't check the layout at tablet width." }
+    ]);
   });
 
   it('puts the script errors a page reported on the card, whatever its layout measured (#742)', () => {
@@ -581,7 +775,13 @@ describe('check results', () => {
     expect(rows[1].text).toMatch(/^Found 2 script errors at phone width \(TypeError: x+…\)\.$/);
     expect(rows[1].text.length).toBeLessThan(180);
     // A page too wide and failing a script has both rows.
-    expect(inspectionChecks(true, { pageId: 'p', viewport: 'phone', report: { issues: [], documentWidth: 520, viewportWidth: 390, runtimeErrors: ['Boom'] } })).toEqual([
+    expect(
+      inspectionChecks(true, {
+        pageId: 'p',
+        viewport: 'phone',
+        report: { issues: [], documentWidth: 520, viewportWidth: 390, runtimeErrors: ['Boom'] }
+      })
+    ).toEqual([
       { status: 'issue', text: 'Content is wider than the screen at phone width.' },
       { status: 'issue', text: 'Found a script error at phone width (Boom).' }
     ]);
@@ -591,27 +791,57 @@ describe('check results', () => {
   });
 
   it('reports the readability checks in at most two rows, and only from reports that ran them (#361)', () => {
-    const count = (checked: number, failed = 0, unverified = 0, skipped?: string) => ({ checked, failed, unverified, ...(skipped ? { skipped } : {}) });
+    const count = (checked: number, failed = 0, unverified = 0, skipped?: string) => ({
+      checked,
+      failed,
+      unverified,
+      ...(skipped ? { skipped } : {})
+    });
     const withChecks = (checks: object, viewport = 'phone') => ({ pageId: 'p', viewport, report: { issues: [], checks } });
     const clean = { contrast: count(30), overlaps: count(12), clippedText: count(0), tapTargets: count(6) };
-    expect(inspectionChecks(true, withChecks(clean)).slice(1)).toEqual([{ status: 'pass', text: 'No problems with text contrast, overlaps, cut-off text and tap targets at phone width.' }]);
+    expect(inspectionChecks(true, withChecks(clean)).slice(1)).toEqual([
+      { status: 'pass', text: 'No problems with text contrast, overlaps, cut-off text and tap targets at phone width.' }
+    ]);
     // Above phone width the tap targets are not checked, and the pass does not claim them.
-    expect(inspectionChecks(true, withChecks({ ...clean, tapTargets: count(0, 0, 0, 'Phone widths only.') }, 'desktop')).at(-1)).toEqual({ status: 'pass', text: 'No problems with text contrast, overlaps and cut-off text at desktop width.' });
-    expect(inspectionChecks(true, withChecks({ contrast: count(30, 3), overlaps: count(12, 1), clippedText: count(2, 2), tapTargets: count(6, 1) })).slice(1)).toEqual([
-      { status: 'issue', text: 'Found 3 text elements with low contrast, overlapping boxes, 2 boxes that cut off text and a link or button too small to tap easily at phone width.' }
+    expect(inspectionChecks(true, withChecks({ ...clean, tapTargets: count(0, 0, 0, 'Phone widths only.') }, 'desktop')).at(-1)).toEqual({
+      status: 'pass',
+      text: 'No problems with text contrast, overlaps and cut-off text at desktop width.'
+    });
+    expect(
+      inspectionChecks(
+        true,
+        withChecks({ contrast: count(30, 3), overlaps: count(12, 1), clippedText: count(2, 2), tapTargets: count(6, 1) })
+      ).slice(1)
+    ).toEqual([
+      {
+        status: 'issue',
+        text: 'Found 3 text elements with low contrast, overlapping boxes, 2 boxes that cut off text and a link or button too small to tap easily at phone width.'
+      }
     ]);
     // What only pixels could judge is never a pass, and never a failure.
-    expect(inspectionChecks(true, withChecks({ ...clean, contrast: count(30, 0, 2) })).slice(1)).toEqual([{ status: 'unverified', text: "Couldn't confirm the contrast of 2 text elements over images or mixed backgrounds at phone width." }]);
-    expect(inspectionChecks(true, withChecks({ ...clean, contrast: count(30, 1, 1) })).slice(1).map((c) => c.status)).toEqual(['issue', 'unverified']);
+    expect(inspectionChecks(true, withChecks({ ...clean, contrast: count(30, 0, 2) })).slice(1)).toEqual([
+      { status: 'unverified', text: "Couldn't confirm the contrast of 2 text elements over images or mixed backgrounds at phone width." }
+    ]);
+    expect(
+      inspectionChecks(true, withChecks({ ...clean, contrast: count(30, 1, 1) }))
+        .slice(1)
+        .map((c) => c.status)
+    ).toEqual(['issue', 'unverified']);
     // A check that ran out of time (or met markup it could not measure) never yields a pass.
-    expect(inspectionChecks(true, withChecks({ ...clean, contrast: { ...count(30), incomplete: true } })).slice(1)).toEqual([{ status: 'unverified', text: "Couldn't check all of the page's readability at phone width." }]);
+    expect(inspectionChecks(true, withChecks({ ...clean, contrast: { ...count(30), incomplete: true } })).slice(1)).toEqual([
+      { status: 'unverified', text: "Couldn't check all of the page's readability at phone width." }
+    ]);
     // A report from before these checks keeps its rows as they were.
     expect(inspectionChecks(true, ok())).toEqual([{ status: 'pass', text: 'Fits the screen at phone width.' }]);
   });
 
-  it("leaves the rows as they are for a page with notes on its rhythm: advice, never a problem (#366)", () => {
+  it('leaves the rows as they are for a page with notes on its rhythm: advice, never a problem (#366)', () => {
     const count = (checked: number) => ({ checked, failed: 0, unverified: 0 });
-    const report = { issues: [], images: { total: 1, loaded: 1, failed: 0, unverified: 0 }, checks: { contrast: count(30), overlaps: count(12), clippedText: count(0), tapTargets: count(6) } };
+    const report = {
+      issues: [],
+      images: { total: 1, loaded: 1, failed: 0, unverified: 0 },
+      checks: { contrast: count(30), overlaps: count(12), clippedText: count(0), tapTargets: count(6) }
+    };
     const rhythm = [
       { kind: 'repeated-layout', sections: { first: 2, last: 4 }, message: 'Same layout.' },
       { kind: 'crowded-actions', sections: { first: 1, last: 4 }, message: 'Buttons.' },
@@ -621,15 +851,30 @@ describe('check results', () => {
     expect(rows.every((r) => r.status === 'pass')).toBe(true);
     expect(inspectionChecks(true, { pageId: 'p', viewport: 'desktop', report: { ...report, rhythm } })).toEqual(rows);
     // A page with problems keeps exactly its rows too.
-    const broken = { ...report, issues: [{ kind: 'text-overflow', message: 'Wide.' }], checks: { ...report.checks, contrast: { checked: 30, failed: 2, unverified: 0 } } };
+    const broken = {
+      ...report,
+      issues: [{ kind: 'text-overflow', message: 'Wide.' }],
+      checks: { ...report.checks, contrast: { checked: 30, failed: 2, unverified: 0 } }
+    };
     const brokenRows = inspectionChecks(true, { pageId: 'p', viewport: 'desktop', report: broken });
     expect(brokenRows.some((r) => r.status === 'issue')).toBe(true);
     expect(inspectionChecks(true, { pageId: 'p', viewport: 'desktop', report: { ...broken, rhythm } })).toEqual(brokenRows);
   });
 
   it('cuts a layout report to fit a tool result without losing a count or a kind of finding', () => {
-    const issue = (kind: string, i: number) => ({ kind, ref: { owner: { kind: 'page', id: 'p' }, nodeId: `n${i}` }, text: 't'.repeat(80), with: { ref: { owner: { kind: 'page', id: 'p' }, nodeId: 'm' }, text: 'w'.repeat(80) }, message: 'm'.repeat(400) });
-    const report = { checks: { contrast: { checked: 200, failed: 70, unverified: 0 } }, images: { total: 1, loaded: 1, failed: 0, unverified: 0 }, issues: [...Array.from({ length: 70 }, (_, i) => issue('low-contrast', i)), issue('overlap', 99), issue('small-tap-target', 98)], runtimeErrors: ['e'.repeat(5000)] };
+    const issue = (kind: string, i: number) => ({
+      kind,
+      ref: { owner: { kind: 'page', id: 'p' }, nodeId: `n${i}` },
+      text: 't'.repeat(80),
+      with: { ref: { owner: { kind: 'page', id: 'p' }, nodeId: 'm' }, text: 'w'.repeat(80) },
+      message: 'm'.repeat(400)
+    });
+    const report = {
+      checks: { contrast: { checked: 200, failed: 70, unverified: 0 } },
+      images: { total: 1, loaded: 1, failed: 0, unverified: 0 },
+      issues: [...Array.from({ length: 70 }, (_, i) => issue('low-contrast', i)), issue('overlap', 99), issue('small-tap-target', 98)],
+      runtimeErrors: ['e'.repeat(5000)]
+    };
     const envelope = { revision: 3, pageId: 'p', viewport: 'phone', width: 390 };
     const fitted = fitInspection(envelope, report) as typeof report & { omittedIssues: number };
     expect(serializeResult({ ok: true, ...envelope, report: fitted }).length).toBeLessThanOrEqual(24000);
@@ -648,16 +893,40 @@ describe('check results', () => {
   it("keeps every note on the page's rhythm when a layout report is cut to fit: whole but for what they quote, and shortened before a finding goes (#366)", () => {
     const ref = (nodeId: string) => ({ owner: { kind: 'page', id: 'p' }, nodeId });
     const rhythm = [
-      { kind: 'repeated-layout', sections: { first: 2, last: 4 }, ref: ref('a'), with: { ref: ref('b') }, layout: 'three card columns', background: '#ffffff', message: 'Same layout.' },
+      {
+        kind: 'repeated-layout',
+        sections: { first: 2, last: 4 },
+        ref: ref('a'),
+        with: { ref: ref('b') },
+        layout: 'three card columns',
+        background: '#ffffff',
+        message: 'Same layout.'
+      },
       { kind: 'crowded-actions', sections: { first: 1, last: 4 }, ref: ref('c'), with: { ref: ref('d') }, buttons: 4, message: 'Buttons.' },
-      { kind: 'heading-scale', ref: ref('e'), text: 'h'.repeat(80), with: { ref: ref('f'), text: 'g'.repeat(80) }, heading: 'h2', size: 48, h1Size: 48, message: 'Large.' }
+      {
+        kind: 'heading-scale',
+        ref: ref('e'),
+        text: 'h'.repeat(80),
+        with: { ref: ref('f'), text: 'g'.repeat(80) },
+        heading: 'h2',
+        size: 48,
+        h1Size: 48,
+        message: 'Large.'
+      }
     ];
     const envelope = { revision: 3, pageId: 'p', viewport: 'desktop', width: 1280 };
     // Long only for the text the findings quote: dropping that is enough.
-    const quoted = { issues: Array.from({ length: 40 }, (_, i) => ({ kind: 'low-contrast', ref: ref(`n${i}`), text: 't'.repeat(700), message: 'Pale.' })), rhythm };
+    const quoted = {
+      issues: Array.from({ length: 40 }, (_, i) => ({ kind: 'low-contrast', ref: ref(`n${i}`), text: 't'.repeat(700), message: 'Pale.' })),
+      rhythm
+    };
     const whole = fitInspection(envelope, quoted) as typeof quoted & { omittedIssues?: number };
     expect(whole.omittedIssues).toBeUndefined();
-    expect(whole.rhythm).toEqual([rhythm[0], rhythm[1], { kind: 'heading-scale', ref: ref('e'), with: { ref: ref('f') }, heading: 'h2', size: 48, h1Size: 48, message: 'Large.' }]);
+    expect(whole.rhythm).toEqual([
+      rhythm[0],
+      rhythm[1],
+      { kind: 'heading-scale', ref: ref('e'), with: { ref: ref('f') }, heading: 'h2', size: 48, h1Size: 48, message: 'Large.' }
+    ]);
     // Long findings: the notes keep what they say, and the findings are cut to fit.
     const issue = (i: number) => ({ kind: 'low-contrast', ref: ref(`n${i}`), text: 't'.repeat(80), message: 'm'.repeat(400) });
     const report = { issues: Array.from({ length: 70 }, (_, i) => issue(i)), rhythm };
@@ -677,7 +946,10 @@ describe('check results', () => {
     const note = (kind: string) => ({ kind, ref, with: { ref }, layout: 'x'.repeat(300), message: `${kind} advice` });
     const rhythm = [note('repeated-layout'), note('crowded-actions'), note('heading-scale')];
     // One finding of each kind, sized to leave room for the notes' messages but not for all they measured.
-    const fill = (n: number) => ({ issues: ['overflow', 'overlap', 'low-contrast'].map((kind) => ({ kind, message: 'm'.repeat(n) })), rhythm });
+    const fill = (n: number) => ({
+      issues: ['overflow', 'overlap', 'low-contrast'].map((kind) => ({ kind, message: 'm'.repeat(n) })),
+      rhythm
+    });
     const room = 24000 - 200;
     const bare = JSON.stringify({ ...envelope, report: { issues: fill(0).issues } }).length;
     const short = fitInspection(envelope, fill(Math.floor((room - bare - 300) / 3))) as Record<string, unknown>;
@@ -705,8 +977,14 @@ describe('check results', () => {
     let state = createStarterState('business', 'Test', false);
     const [home, about, contact] = state.site.pageOrder;
     const log = new InspectionLog();
-    log.record(home, 'phone', true, { viewport: 'phone', report: { issues: [], images: { total: 1, loaded: 0, failed: 1, unverified: 0, failedFiles: ['a.jpg'] } } });
-    log.record(home, 'phone', true, { viewport: 'phone', report: { issues: [], images: { total: 1, loaded: 1, failed: 0, unverified: 0 } } });
+    log.record(home, 'phone', true, {
+      viewport: 'phone',
+      report: { issues: [], images: { total: 1, loaded: 0, failed: 1, unverified: 0, failedFiles: ['a.jpg'] } }
+    });
+    log.record(home, 'phone', true, {
+      viewport: 'phone',
+      report: { issues: [], images: { total: 1, loaded: 1, failed: 0, unverified: 0 } }
+    });
     expect(log.checks(state)).toEqual([
       { status: 'pass', text: 'Fits the screen at phone width on Home.' },
       { status: 'pass', text: 'The image loads at phone width on Home.' }
@@ -718,7 +996,12 @@ describe('check results', () => {
     log.record(contact, 'phone', true, { viewport: 'phone', report: { issues: [] } });
     // A page removed after its check has nothing left to report.
     state = applyOperations(state, [{ type: 'page.remove', pageId: contact, replacementPageId: home }]).state;
-    expect(log.checks(state).map((c) => c.text)).toEqual(['Fits the screen at phone width on Home.', 'The image loads at phone width on Home.', "Couldn't check the layout at desktop width on Home.", `Fits the screen at phone width on ${state.pages[about].title}.`]);
+    expect(log.checks(state).map((c) => c.text)).toEqual([
+      'Fits the screen at phone width on Home.',
+      'The image loads at phone width on Home.',
+      "Couldn't check the layout at desktop width on Home.",
+      `Fits the screen at phone width on ${state.pages[about].title}.`
+    ]);
   });
 
   it('names the address of a failed check whose target is no page, and says an unnamed one once (#2697)', () => {
@@ -726,7 +1009,8 @@ describe('check results', () => {
     const about = state.site.pageOrder[1];
     const log = new InspectionLog();
     // As a run records a refused target: keyed by the raw arguments, with no page in the details.
-    const refused = (pageId: string) => log.record(`?${JSON.stringify({ pageId, viewport: 'phone' })}`, 'phone', false, { viewport: 'phone' });
+    const refused = (pageId: string) =>
+      log.record(`?${JSON.stringify({ pageId, viewport: 'phone' })}`, 'phone', false, { viewport: 'phone' });
     refused('/about/team/hannah-wells/');
     refused('/about/team/marcus-lee/');
     refused('about/team/hannah-wells');
@@ -752,18 +1036,32 @@ describe('check results', () => {
     const state = createStarterState('business', 'Test', false);
     const [home, about] = state.site.pageOrder;
     const log = new InspectionLog();
-    log.record(home, 'phone', true, { viewport: 'phone', report: { issues: [], images: { total: 1, loaded: 0, failed: 1, unverified: 0, failedFiles: ['old.jpg'] } } });
+    log.record(home, 'phone', true, {
+      viewport: 'phone',
+      report: { issues: [], images: { total: 1, loaded: 0, failed: 1, unverified: 0, failedFiles: ['old.jpg'] } }
+    });
     log.record(about, 'phone', true, { viewport: 'phone', report: { issues: [] } });
     // The broken image was replaced afterwards: the failure no longer describes the page.
     log.invalidate(new Set([home]));
     expect(log.checks(state)).toEqual([
       { status: 'unverified', text: `Fits the screen at phone width on ${state.pages[home].title}, before later changes.` },
-      { status: 'unverified', text: `An image failed to load at phone width on ${state.pages[home].title} (old.jpg), before later changes.` },
+      {
+        status: 'unverified',
+        text: `An image failed to load at phone width on ${state.pages[home].title} (old.jpg), before later changes.`
+      },
       { status: 'pass', text: `Fits the screen at phone width on ${state.pages[about].title}.` }
     ]);
     // Checked again: the latest result stands.
-    log.record(home, 'phone', true, { viewport: 'phone', report: { issues: [], images: { total: 1, loaded: 1, failed: 0, unverified: 0 } } });
-    expect(log.checks(state).slice(0, 2).map((c) => c.status)).toEqual(['pass', 'pass']);
+    log.record(home, 'phone', true, {
+      viewport: 'phone',
+      report: { issues: [], images: { total: 1, loaded: 1, failed: 0, unverified: 0 } }
+    });
+    expect(
+      log
+        .checks(state)
+        .slice(0, 2)
+        .map((c) => c.status)
+    ).toEqual(['pass', 'pass']);
     // A site-wide change reaches every page.
     log.invalidate('all');
     const all = log.checks(state);
@@ -776,7 +1074,9 @@ describe('check results', () => {
     const [home, about] = state.site.pageOrder;
     const page = (id: string) => ({ kind: 'page' as const, id });
     const node = state.pages[home].rootIds[0];
-    expect(pagesTouched([{ type: 'node.setStyle', owner: page(home), nodeId: node, scope: 'base', property: 'gap', value: '1rem' }])).toEqual(new Set([home]));
+    expect(
+      pagesTouched([{ type: 'node.setStyle', owner: page(home), nodeId: node, scope: 'base', property: 'gap', value: '1rem' }])
+    ).toEqual(new Set([home]));
     // A copy changes only the page it lands on.
     expect(pagesTouched([{ type: 'node.copy', owner: page(home), nodeId: node, toOwner: page(about) }])).toEqual(new Set([about]));
     expect(pagesTouched([{ type: 'node.paste', clipboardId: 'c', toOwner: page(home) }])).toEqual(new Set([home]));
@@ -786,13 +1086,30 @@ describe('check results', () => {
     expect(pagesTouched([{ type: 'page.update', pageId: about, draft: true }])).toEqual(new Set([about]));
     // A new Home moves header and footer links on every page.
     expect(pagesTouched([{ type: 'page.setHome', pageId: home }])).toBe('all');
-    expect(pagesTouched([{ type: 'page.update', pageId: about, seoTitle: 'x' }, { type: 'page.setHome', pageId: home }])).toBe('all');
+    expect(
+      pagesTouched([
+        { type: 'page.update', pageId: about, seoTitle: 'x' },
+        { type: 'page.setHome', pageId: home }
+      ])
+    ).toBe('all');
     // A removed page's card leaves page lists on other pages.
-    expect(pagesTouched([{ type: 'page.remove', pageId: about }, { type: 'page.reorder', pageIds: [about, home] }])).toBe('all');
-    expect(pagesTouched([{ type: 'page.update', pageId: about, seoTitle: 'x' }, { type: 'page.reorder', pageIds: [about, home] }])).toEqual(new Set([about]));
+    expect(
+      pagesTouched([
+        { type: 'page.remove', pageId: about },
+        { type: 'page.reorder', pageIds: [about, home] }
+      ])
+    ).toBe('all');
+    expect(
+      pagesTouched([
+        { type: 'page.update', pageId: about, seoTitle: 'x' },
+        { type: 'page.reorder', pageIds: [about, home] }
+      ])
+    ).toEqual(new Set([about]));
     expect(pagesTouched([{ type: 'page.create', title: 'New' }])).toEqual(new Set());
     expect(pagesTouched([{ type: 'page.create', title: 'New', addToNavigation: true }])).toBe('all');
-    expect(pagesTouched([{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: 'n', prop: 'x', value: 1 }])).toBe('all');
+    expect(pagesTouched([{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: 'n', prop: 'x', value: 1 }])).toBe(
+      'all'
+    );
     expect(pagesTouched([{ type: 'token.set', tokenId: 'color.brand', value: '#000' }])).toBe('all');
   });
 });
@@ -803,7 +1120,14 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
   /** A Journal collection with an index layout of its own and one entry. */
   function journal() {
     return applyOperations(createStarterState('business', 'Test', false), [
-      { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        kind: 'editorial',
+        route: '/journal/',
+        pages: { detail: true, archive: true }
+      },
       { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
       { type: 'entry.create', collectionId: 'journal', entryId: 'en_first', title: 'First note' }
     ]).state;
@@ -827,10 +1151,16 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
   });
 
   it('says an entry binding connects to the entry, not to a property', () => {
-    const start = applyOperations(journal(), [{ type: 'node.insert', newNodeId: 'n_head', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Title here' }]).state;
-    const connected = run(start, [() => [{ type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_head', field: 'text', binding: { $entry: 'title' } }]]);
+    const start = applyOperations(journal(), [
+      { type: 'node.insert', newNodeId: 'n_head', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Title here' }
+    ]).state;
+    const connected = run(start, [
+      () => [{ type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_head', field: 'text', binding: { $entry: 'title' } }]
+    ]);
     expect(connected.changes[0].label).toMatch(/^Connected the text of .+ to the entry’s title in the “Journal” entry layout$/);
-    const cleared = run(connected.after, [() => [{ type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_head', field: 'text', binding: null }]]);
+    const cleared = run(connected.after, [
+      () => [{ type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_head', field: 'text', binding: null }]
+    ]);
     expect(cleared.changes[0].label).toMatch(/^Disconnected the text of .+ from the entry’s title in the “Journal” entry layout$/);
     // Connected and cleared in one run: what it read is the run's own binding, which the state before the run never had.
     const both = run(journal(), [
@@ -845,7 +1175,14 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
 
   it('names starting the index layout, and goes to it', () => {
     const start = applyOperations(createStarterState('business', 'Test', false), [
-      { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } }
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        kind: 'editorial',
+        route: '/journal/',
+        pages: { detail: true, archive: true }
+      }
     ]).state;
     const { changes } = run(start, [() => [{ type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' }]]);
     expect(changes[0]).toMatchObject({ label: 'Started the “Journal” index layout', owner: INDEX, collectionId: 'journal' });
@@ -889,7 +1226,9 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
   });
 
   it('reports no disconnect when the field read nothing', () => {
-    const start = applyOperations(journal(), [{ type: 'node.insert', newNodeId: 'n_plain', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Plain' }]).state;
+    const start = applyOperations(journal(), [
+      { type: 'node.insert', newNodeId: 'n_plain', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Plain' }
+    ]).state;
     const { changes } = run(start, [() => [{ type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_plain', field: 'text', binding: null }]]);
     expect(changes).toEqual([]);
   });
@@ -932,7 +1271,12 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
       }
     });
     const { changes } = run(state, [
-      () => [file('as_b', 'latin-ext', 'Outfit Variable', 'normal'), file('as_a', 'latin', 'Outfit Variable', 'normal'), file('as_c', 'latin', 'Outfit Variable Italic', 'italic'), file('as_d', 'latin-ext', 'Outfit Variable Italic', 'italic')]
+      () => [
+        file('as_b', 'latin-ext', 'Outfit Variable', 'normal'),
+        file('as_a', 'latin', 'Outfit Variable', 'normal'),
+        file('as_c', 'latin', 'Outfit Variable Italic', 'italic'),
+        file('as_d', 'latin-ext', 'Outfit Variable Italic', 'italic')
+      ]
     ]);
     expect(changes.map((c) => c.label)).toEqual([
       'Added the font “Outfit Variable” to the library (Latin and Latin Extended)',

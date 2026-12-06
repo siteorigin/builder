@@ -16,13 +16,13 @@ vi.mock('electron', () => ({
     },
     getPath: () => env.userData,
     getVersion: () => '0.0.0',
-    getAppPath: () => process.cwd(),
+    getAppPath: () => process.cwd()
   },
   BrowserWindow: class {},
   shell: { showItemInFolder: () => undefined },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {},
-  utilityProcess: {},
+  utilityProcess: {}
 }));
 
 const { Controller } = await import('../../src/main/controller');
@@ -39,16 +39,17 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.packaged = false;
 });
-afterEach(() =>
-  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })),
-);
+afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 describe('the Component showcase starter in a packaged build', () => {
   it('is the only starter marked development-only', () => {
     for (const theme of listThemes())
-      expect(startersFor(theme.id).filter((s) => s.devOnly).map((s) => s.id), theme.id).toEqual([
-        'showcase',
-      ]);
+      expect(
+        startersFor(theme.id)
+          .filter((s) => s.devOnly)
+          .map((s) => s.id),
+        theme.id
+      ).toEqual(['showcase']);
   });
 
   it('is refused before anything is made', async () => {
@@ -56,18 +57,15 @@ describe('the Component showcase starter in a packaged build', () => {
     const parent = temp('parent');
     const c = new Controller(() => null as never);
     const r = await partOf<{
-      createProject(
-        o: object,
-        a: AbortController,
-      ): Promise<{ ok: boolean; message?: string }>;
+      createProject(o: object, a: AbortController): Promise<{ ok: boolean; message?: string }>;
     }>(c, 'lifecycle').createProject(
       {
         name: 'Showcase',
         parentDir: parent,
         starter: 'showcase',
-        sampleImages: false,
+        sampleImages: false
       },
-      new AbortController(),
+      new AbortController()
     );
     expect(r.ok).toBe(false);
     expect(r.message).toMatch(/development fixture/);

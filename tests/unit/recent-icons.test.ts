@@ -65,7 +65,9 @@ describe('Recent projects site icons', () => {
     const entry = (await settings.recents()).find((r) => r.dir === dir);
     expect(entry?.missing).toBe(true);
     expect(entry?.icon).toBeUndefined();
-    const saved = JSON.parse((await import('node:fs')).readFileSync(join(env.userData, 'settings.json'), 'utf8')) as { recents: Array<Record<string, unknown>> };
+    const saved = JSON.parse((await import('node:fs')).readFileSync(join(env.userData, 'settings.json'), 'utf8')) as {
+      recents: Array<Record<string, unknown>>;
+    };
     expect(saved.recents.every((r) => !('icon' in r))).toBe(true);
   });
 });

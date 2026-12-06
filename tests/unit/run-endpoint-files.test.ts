@@ -59,16 +59,35 @@ const put = (dir: string, rel: string, t: string) => {
   writeFileSync(at(dir, rel), t);
 };
 /** History as the session holds it, with each step's files. */
-const historyOf = (s: Session) => (s as unknown as { history: { cursor: number; entries: Array<{ id: string; runId?: string; docs: Record<string, unknown>; files?: Record<string, { before: string | null; after: string | null }> }> } }).history;
-const markerFiles = (dir: string) => Object.keys((JSON.parse(readFileSync(at(dir, '.siteorigin/sessions/active-run.json'), 'utf8')) as { files?: Record<string, unknown> }).files ?? {});
-const rename = (s: Session, runId: string, name: string) => s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'AI', source: 'ai', runId, history: false });
+const historyOf = (s: Session) =>
+  (
+    s as unknown as {
+      history: {
+        cursor: number;
+        entries: Array<{
+          id: string;
+          runId?: string;
+          docs: Record<string, unknown>;
+          files?: Record<string, { before: string | null; after: string | null }>;
+        }>;
+      };
+    }
+  ).history;
+const markerFiles = (dir: string) =>
+  Object.keys(
+    (JSON.parse(readFileSync(at(dir, '.siteorigin/sessions/active-run.json'), 'utf8')) as { files?: Record<string, unknown> }).files ?? {}
+  );
+const rename = (s: Session, runId: string, name: string) =>
+  s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'AI', source: 'ai', runId, history: false });
 
 describe('an AI run’s endpoint files', () => {
   it('are one History step with its documents: Undo takes them all back, Redo puts them back', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_lead');
     expect((await rename(s, 'run_lead', 'Solar leads')).ok).toBe(true);
-    expect(await s.writeRunFiles('run_lead', [{ path: LEAD, expected: null, next: 'export const POST = () => new Response("ok");\n' }])).toEqual({ ok: true });
+    expect(
+      await s.writeRunFiles('run_lead', [{ path: LEAD, expected: null, next: 'export const POST = () => new Response("ok");\n' }])
+    ).toEqual({ ok: true });
     expect(
       await s.writeRunFiles('run_lead', [
         { path: ENV_NAMES_FILE, expected: null, next: '["CRM_URL"]\n' },
@@ -210,11 +229,24 @@ describe('an AI run’s endpoint files', () => {
   it('are only files an AI request may change, for the run that holds the project, while it may', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_paths');
-    for (const path of ['src/routes/+server.ts', 'src/routes/about/+page.svelte', 'src/routes/(shop)/api/cart/+server.ts', 'src/routes/api/.hidden/+server.ts', '.env', 'siteorigin/site.json', 'src/routes/api/../+server.ts'])
+    for (const path of [
+      'src/routes/+server.ts',
+      'src/routes/about/+page.svelte',
+      'src/routes/(shop)/api/cart/+server.ts',
+      'src/routes/api/.hidden/+server.ts',
+      '.env',
+      'siteorigin/site.json',
+      'src/routes/api/../+server.ts'
+    ])
       expect((await s.writeRunFiles('run_paths', [{ path, expected: null, next: 'x' }])).ok, path).toBe(false);
     expect(await s.writeRunFiles('run_other', [{ path: LEAD, expected: null, next: 'x' }])).toMatchObject({ ok: false });
     // Named twice in one batch, nothing is written.
-    expect(await s.writeRunFiles('run_paths', [{ path: LEAD, expected: null, next: 'x' }, { path: LEAD, expected: null, next: 'y' }])).toMatchObject({ ok: false });
+    expect(
+      await s.writeRunFiles('run_paths', [
+        { path: LEAD, expected: null, next: 'x' },
+        { path: LEAD, expected: null, next: 'y' }
+      ])
+    ).toMatchObject({ ok: false });
     // Developer mode turned off as the write was about to land.
     expect(await s.writeRunFiles('run_paths', [{ path: LEAD, expected: null, next: 'x' }], () => false)).toMatchObject({ ok: false });
     // Too large for its own Undo to read back.
@@ -408,7 +440,9 @@ describe('an AI run’s endpoint files', () => {
       put(dir, QUOTE, 'v1');
       await s.beginRun(`run_own_${how}`);
       expect(await s.writeRunFiles(`run_own_${how}`, [{ path: QUOTE, expected: 'v1', next: null }])).toEqual({ ok: true });
-      expect(await s.writeRunFiles(`run_own_${how}`, [{ path: QUOTE_TS, expected: null, next: 'export const GET = () => {};' }])).toEqual({ ok: true });
+      expect(await s.writeRunFiles(`run_own_${how}`, [{ path: QUOTE_TS, expected: null, next: 'export const GET = () => {};' }])).toEqual({
+        ok: true
+      });
       if (how === 'stopped') expect(await s.abortRun()).toEqual({ restored: true });
       else {
         await s.releaseLock();
@@ -443,8 +477,14 @@ describe('an AI run’s endpoint files', () => {
     await s.completeRun('AI: lead');
     const id = historyOf(s).entries.at(-1)!.id;
     // Reviewed in full (#2274), with the reason it can only be undone whole.
-    expect(await s.reviewAiEntry(id)).toMatchObject({ ok: true, review: { revert: { ok: false, reason: expect.stringContaining('API endpoints') } } });
-    expect(await s.revertAiEntry(id)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringContaining('API endpoints') } });
+    expect(await s.reviewAiEntry(id)).toMatchObject({
+      ok: true,
+      review: { revert: { ok: false, reason: expect.stringContaining('API endpoints') } }
+    });
+    expect(await s.revertAiEntry(id)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining('API endpoints') }
+    });
     expect(s.state.site.name).toBe('AI name');
     expect(has(dir, LEAD)).toBe(true);
   });
@@ -456,12 +496,23 @@ describe('an AI run’s endpoint files', () => {
     expect(await s.completeRun('AI: lead only')).toBe(true);
     const id = historyOf(s).entries.at(-1)!.id;
     const { review } = await s.reviewAiEntry(id);
-    expect(review).toMatchObject({ label: 'AI: lead only', changes: [{ owner: 'API endpoint /api/lead', property: 'Code', change: 'added' }], revert: { ok: false, reason: expect.stringContaining('API endpoints') } });
-    expect(await s.revertAiEntry(id, { revision: review!.revision, history: review!.history })).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(review).toMatchObject({
+      label: 'AI: lead only',
+      changes: [{ owner: 'API endpoint /api/lead', property: 'Code', change: 'added' }],
+      revert: { ok: false, reason: expect.stringContaining('API endpoints') }
+    });
+    expect(await s.revertAiEntry(id, { revision: review!.revision, history: review!.history })).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT' }
+    });
     expect(text(dir, LEAD)).toBe('ai lead');
     // Undone whole, it says so, and still names what it changed.
     expect((await s.undoGroup('run_files_only')).ok).toBe(true);
     expect(has(dir, LEAD)).toBe(false);
-    expect((await s.reviewAiEntry(id)).review).toMatchObject({ applied: false, changes: [{ owner: 'API endpoint /api/lead', change: 'added' }], revert: { ok: false, reason: 'It is already undone.' } });
+    expect((await s.reviewAiEntry(id)).review).toMatchObject({
+      applied: false,
+      changes: [{ owner: 'API endpoint /api/lead', change: 'added' }],
+      revert: { ok: false, reason: 'It is already undone.' }
+    });
   });
 });

@@ -1,7 +1,39 @@
 import './Dialogs.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Bookmark, Box, Check, ChevronRight, CircleAlert, CircleMinus, Component, Copy, CornerDownRight, FileCode2, FileText, FolderSync, History, House, Info, Library, Newspaper, Package, PanelBottom, PanelTop, Pencil, Redo2, ShieldCheck, Sparkles, Split, Trash2, TriangleAlert, Undo2, User, Users } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Bookmark,
+  Box,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  CircleMinus,
+  Component,
+  Copy,
+  CornerDownRight,
+  FileCode2,
+  FileText,
+  FolderSync,
+  History,
+  House,
+  Info,
+  Library,
+  Newspaper,
+  Package,
+  PanelBottom,
+  PanelTop,
+  Pencil,
+  Redo2,
+  ShieldCheck,
+  Sparkles,
+  Split,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+  User,
+  Users
+} from 'lucide-react';
 import type { ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import type { AiTurnReview, ProjectSnapshot } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
@@ -16,10 +48,32 @@ import type { LinkHolder, PageLinkUse } from '@engine/page-links';
 import { shellPageLinks, type ShellPageLink } from '@generator/checks';
 import { isDraftPage } from '@engine/published-state';
 import { TurnPictures } from '../components/TurnPictures';
-import { applyOps, api, commitOps, errorText, getState, projectHistory, revertAiTurn, saveLocal, setState, shownAt, stepHistory, toast, useStore } from '../store';
+import {
+  applyOps,
+  api,
+  commitOps,
+  errorText,
+  getState,
+  projectHistory,
+  revertAiTurn,
+  saveLocal,
+  setState,
+  shownAt,
+  stepHistory,
+  toast,
+  useStore
+} from '../store';
 import { Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
-import { BlockedNote, BlockedStatus, aiRunning, projectBlock, readOnlyBlock, useProjectBlock, type Blocked } from '../components/BlockedNote';
+import {
+  BlockedNote,
+  BlockedStatus,
+  aiRunning,
+  projectBlock,
+  readOnlyBlock,
+  useProjectBlock,
+  type Blocked
+} from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
 import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '@shared/model';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
@@ -73,7 +127,19 @@ export function Badge({ icon, tone = 'neutral' }: { icon: React.ReactNode; tone?
 }
 
 /** What the dialog acts on, with how far it reaches. */
-export function Subject({ id, icon, name, note, tone }: { id?: string; icon: React.ReactNode; name: React.ReactNode; note?: React.ReactNode; tone?: 'definition' }) {
+export function Subject({
+  id,
+  icon,
+  name,
+  note,
+  tone
+}: {
+  id?: string;
+  icon: React.ReactNode;
+  name: React.ReactNode;
+  note?: React.ReactNode;
+  tone?: 'definition';
+}) {
   return (
     <div id={id} className="confirm-subject authoring-subject" data-tone={tone}>
       {icon}
@@ -115,7 +181,17 @@ export function Count({ length, max }: { length: number; max: number }) {
 }
 
 /** A list that can be scrolled by keyboard, with a tab stop only when it actually overflows. */
-export function ScrollList({ className, labelledBy, label, children }: { className: string; labelledBy?: string; label?: string; children: React.ReactNode }) {
+export function ScrollList({
+  className,
+  labelledBy,
+  label,
+  children
+}: {
+  className: string;
+  labelledBy?: string;
+  label?: string;
+  children: React.ReactNode;
+}) {
   const ref = useRef<HTMLUListElement>(null);
   const [scrolls, setScrolls] = useState(false);
   useLayoutEffect(() => {
@@ -138,7 +214,8 @@ function whereItShows(st: ProjectState, owner: OwnerRef): string {
 }
 
 /** Said aloud once a field reaches its limit, since the counter beside it is only seen. */
-export const limitSaid = (length: number, max: number, what: string) => (length >= max ? `${what} can be up to ${max} characters.` : undefined);
+export const limitSaid = (length: number, max: number, what: string) =>
+  length >= max ? `${what} can be up to ${max} characters.` : undefined;
 
 /** Where a placement or element is: a page, a shared part, or inside another component. */
 function placeOf(st: ProjectState, owner: OwnerRef): string {
@@ -198,7 +275,12 @@ export function FormStatus({ text }: { text?: string }) {
  */
 export function GoneNotice({ refused, children }: { refused?: boolean; children: React.ReactNode }) {
   return (
-    <div id={GONE_ID} className={`scope-note ${refused ? 'info' : 'danger'} authoring-gone`} data-refused={refused || undefined} role="alert">
+    <div
+      id={GONE_ID}
+      className={`scope-note ${refused ? 'info' : 'danger'} authoring-gone`}
+      data-refused={refused || undefined}
+      role="alert"
+    >
       {refused ? <Info /> : <CircleAlert />}
       <span>{children}</span>
     </div>
@@ -247,13 +329,17 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
   const unfit = !busy && !gone && !hold && !!st && !createComponentTarget(snap, target);
   // The AI at work only holds the change: the form stays as it is, with why under it.
   const runStatus = useStore((s) => s.runStatus);
-  const wait: Blocked | null = busy || gone || hold || unfit ? null : projectBlock({ aiBusy: snap?.aiBusy }, 'create the component', runStatus);
+  const wait: Blocked | null =
+    busy || gone || hold || unfit ? null : projectBlock({ aiBusy: snap?.aiBusy }, 'create the component', runStatus);
   const [targetName] = useState(() => (st && targetNode ? displayName(st, targetNode) : null));
   const [where] = useState(() => (st ? `${placeOf(st, target.owner)}${whereItShows(st, target.owner)}` : ''));
   // A theme's configured section goes into the component as it is set up: its copy is the design's, not each placement's.
   // Read from the element as it is now (another change can swap it while the dialog is open), and kept once it is
   // replaced by its component, while the form stays up.
-  const configuredNow = !!st && targetNode?.kind === 'instance' && configuredThemeSection(st, Object.hasOwn(st.components, targetNode.definitionId) ? st.components[targetNode.definitionId] : undefined);
+  const configuredNow =
+    !!st &&
+    targetNode?.kind === 'instance' &&
+    configuredThemeSection(st, Object.hasOwn(st.components, targetNode.definitionId) ? st.components[targetNode.definitionId] : undefined);
   const lastConfigured = useRef(configuredNow);
   if (targetNode) lastConfigured.current = configuredNow;
   const configured = lastConfigured.current;
@@ -275,7 +361,12 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
     setBusy(true);
     let r: Awaited<ReturnType<typeof applyOps>> = null;
     try {
-      r = await applyOps([{ type: 'component.createFromNode', owner: target.owner, nodeId: target.nodeId, name: name.trim() }], `Create component ${name.trim()}`, undefined, now?.revision);
+      r = await applyOps(
+        [{ type: 'component.createFromNode', owner: target.owner, nodeId: target.nodeId, name: name.trim() }],
+        `Create component ${name.trim()}`,
+        undefined,
+        now?.revision
+      );
     } finally {
       if (!r?.[0]?.nodeId) setBusy(false);
     }
@@ -287,7 +378,11 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
       icon={<Badge icon={<Component />} tone={gone || unfit ? 'caution' : 'neutral'} />}
       onClose={close}
       busy={busy}
-      describedBy={gone || unfit || hold ? GONE_ID : `create-component-desc create-component-subject create-component-details${wait ? ' create-component-wait' : ''}`}
+      describedBy={
+        gone || unfit || hold
+          ? GONE_ID
+          : `create-component-desc create-component-subject create-component-details${wait ? ' create-component-wait' : ''}`
+      }
       footer={
         gone || unfit || hold ? (
           <GoneClose onClose={close} />
@@ -296,7 +391,12 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className="btn btn-primary" disabled={!ready} aria-describedby={wait ? 'create-component-wait' : undefined} onClick={() => void create()}>
+            <button
+              className="btn btn-primary"
+              disabled={!ready}
+              aria-describedby={wait ? 'create-component-wait' : undefined}
+              onClick={() => void create()}
+            >
               {busy ? 'Creating…' : 'Create component'}
             </button>
           </>
@@ -305,14 +405,23 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
     >
       <BlockedStatus block={hold ?? wait} lifted={name.trim() ? 'You can create the component now.' : 'Name the component to create it.'} />
       {gone ? (
-        <GoneNotice>{targetName ? <><strong>{targetName}</strong> was removed, so no component was made.</> : 'This element was removed, so no component was made.'}</GoneNotice>
+        <GoneNotice>
+          {targetName ? (
+            <>
+              <strong>{targetName}</strong> was removed, so no component was made.
+            </>
+          ) : (
+            'This element was removed, so no component was made.'
+          )}
+        </GoneNotice>
       ) : hold ? (
         <BlockedNote block={hold} id={GONE_ID} live={false} />
       ) : unfit ? (
         <GoneNotice>
           {targetNode?.kind === 'instance' ? (
             <>
-              {targetName ? <strong>{targetName}</strong> : 'This section'} no longer holds any content of its own, so no component was made.
+              {targetName ? <strong>{targetName}</strong> : 'This section'} no longer holds any content of its own, so no component was
+              made.
             </>
           ) : (
             'This element can no longer be made into a component, so none was made.'
@@ -331,12 +440,21 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
               configured
                 ? [
                     { kind: 'keep', icon: <ShieldCheck />, text: 'Keeps its text, items, design and styles, the same in every placement.' },
-                    { kind: 'note', icon: <Info />, text: 'Change its text, items and design choices everywhere with Edit everywhere, or use Make unique on one placement.' }
+                    {
+                      kind: 'note',
+                      icon: <Info />,
+                      text: 'Change its text, items and design choices everywhere with Edit everywhere, or use Make unique on one placement.'
+                    }
                   ]
                 : [{ kind: 'keep', icon: <ShieldCheck />, text: 'Each placement keeps its own text, images and buttons.' }]
             }
           />
-          <Field label="Component name" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
+          <Field
+            label="Component name"
+            hint={nameHint(name, WHERE_NAMES_SHOW)}
+            error={nameError}
+            extra={<Count length={name.length} max={NAME_MAX} />}
+          >
             <input
               ref={input}
               className="input"
@@ -463,15 +581,36 @@ export function NewComponentModal() {
     // The chat sends it, as its own Send would, once it can; its own unsent message stays as it is.
     setState({
       modal: null,
-      chatRequest: { id: newId('req'), text: componentRequest(name, description), context: componentRequestContext(s.snapshot.state, newComponentPlaceNow(), s.viewport), workspaceKey: s.snapshot.workspaceKey },
+      chatRequest: {
+        id: newId('req'),
+        text: componentRequest(name, description),
+        context: componentRequestContext(s.snapshot.state, newComponentPlaceNow(), s.viewport),
+        workspaceKey: s.snapshot.workspaceKey
+      },
       aiOpen: true
     });
   };
 
   const details: Detail[] = [
-    { kind: 'change', icon: <Component />, text: pageTitle ? `Start blank adds it to ${pageTitle} and opens its design, ready for elements.` : 'Start blank adds it to Your components and opens its design, ready for elements.' },
-    ...(builds ? [{ kind: 'note' as const, icon: <Sparkles />, text: 'Build with AI sends the name and description to the AI, which builds it from the components your site already has.' }] : []),
-    ...(builds && noProvider ? [{ kind: 'note' as const, icon: <Sparkles />, text: `${NO_PROVIDER_NOTE} Start blank works without one.` }] : []),
+    {
+      kind: 'change',
+      icon: <Component />,
+      text: pageTitle
+        ? `Start blank adds it to ${pageTitle} and opens its design, ready for elements.`
+        : 'Start blank adds it to Your components and opens its design, ready for elements.'
+    },
+    ...(builds
+      ? [
+          {
+            kind: 'note' as const,
+            icon: <Sparkles />,
+            text: 'Build with AI sends the name and description to the AI, which builds it from the components your site already has.'
+          }
+        ]
+      : []),
+    ...(builds && noProvider
+      ? [{ kind: 'note' as const, icon: <Sparkles />, text: `${NO_PROVIDER_NOTE} Start blank works without one.` }]
+      : []),
     { kind: 'keep', icon: <Undo2 />, text: 'Either way, one Undo takes it back.' }
   ];
   return (
@@ -490,29 +629,58 @@ export function NewComponentModal() {
               Cancel
             </button>
             {builds && (
-              <button className={aiFirst ? 'btn btn-primary' : 'btn'} disabled={!canBuild} aria-describedby={held ? 'new-component-held' : undefined} onClick={build}>
+              <button
+                className={aiFirst ? 'btn btn-primary' : 'btn'}
+                disabled={!canBuild}
+                aria-describedby={held ? 'new-component-held' : undefined}
+                onClick={build}
+              >
                 <Sparkles aria-hidden="true" />
                 Build with AI
               </button>
             )}
-            <button className={aiFirst ? 'btn' : 'btn btn-primary'} disabled={busy || aiBusy || !name.trim()} aria-describedby={aiBusy ? 'new-component-held' : undefined} onClick={() => void start()}>
+            <button
+              className={aiFirst ? 'btn' : 'btn btn-primary'}
+              disabled={busy || aiBusy || !name.trim()}
+              aria-describedby={aiBusy ? 'new-component-held' : undefined}
+              onClick={() => void start()}
+            >
               {busy ? 'Creating…' : 'Start blank'}
             </button>
           </>
         )
       }
     >
-      <BlockedStatus block={readOnlyBlock(snap) ?? held} lifted={!builds ? (name.trim() ? 'You can create the component now.' : 'Name the component to create it.') : name.trim() ? 'You can start blank or build with AI now.' : description.trim() ? 'You can build with AI now. Add a name to start blank.' : 'Name the component to start blank or build with AI.'} />
+      <BlockedStatus
+        block={readOnlyBlock(snap) ?? held}
+        lifted={
+          !builds
+            ? name.trim()
+              ? 'You can create the component now.'
+              : 'Name the component to create it.'
+            : name.trim()
+              ? 'You can start blank or build with AI now.'
+              : description.trim()
+                ? 'You can build with AI now. Add a name to start blank.'
+                : 'Name the component to start blank or build with AI.'
+        }
+      />
       {snap?.readOnly ? (
         <BlockedNote block={readOnlyBlock(snap)!} id={GONE_ID} live={false} />
       ) : (
         <div className="authoring-form">
           <FormStatus text={busy ? 'Creating component' : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
           <p id="new-component-desc" className="confirm-lead">
-            A component is a design you place on any page and keep in step everywhere. {builds ? 'Start with an empty one, or describe it for the AI.' : 'Start with an empty one.'}
+            A component is a design you place on any page and keep in step everywhere.{' '}
+            {builds ? 'Start with an empty one, or describe it for the AI.' : 'Start with an empty one.'}
           </p>
           <Details id="new-component-details" items={details} />
-          <Field label="Component name" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
+          <Field
+            label="Component name"
+            hint={nameHint(name, WHERE_NAMES_SHOW)}
+            error={nameError}
+            extra={<Count length={name.length} max={NAME_MAX} />}
+          >
             <input
               ref={input}
               className="input"
@@ -532,7 +700,13 @@ export function NewComponentModal() {
           </Field>
           <Field
             label="Description"
-            hint={description.length >= DESCRIPTION_MAX ? `Descriptions can be up to ${DESCRIPTION_MAX} characters.` : builds ? 'What it shows and how it looks. The AI builds from it, and Insert shows it.' : 'What it shows and how it looks. Insert shows it.'}
+            hint={
+              description.length >= DESCRIPTION_MAX
+                ? `Descriptions can be up to ${DESCRIPTION_MAX} characters.`
+                : builds
+                  ? 'What it shows and how it looks. The AI builds from it, and Insert shows it.'
+                  : 'What it shows and how it looks. Insert shows it.'
+            }
             extra={<Count length={description.length} max={DESCRIPTION_MAX} />}
           >
             <textarea
@@ -607,7 +781,12 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
     const from = getState();
     let r: Awaited<ReturnType<typeof commitOps>> = null;
     try {
-      r = await commitOps([{ type: 'component.makeUnique', owner, nodeId, ...(chosen === suggested ? {} : { name: chosen }) }], 'Make unique', undefined, revision);
+      r = await commitOps(
+        [{ type: 'component.makeUnique', owner, nodeId, ...(chosen === suggested ? {} : { name: chosen }) }],
+        'Make unique',
+        undefined,
+        revision
+      );
     } finally {
       if (!r) setBusy(false);
     }
@@ -653,7 +832,11 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
       icon={<Badge icon={<Split />} tone={def ? 'neutral' : 'caution'} />}
       onClose={close}
       busy={busy}
-      describedBy={def && !locked ? `make-unique-desc make-unique-subject make-unique-details${hold ? ' make-unique-held' : ''}${needs ? ' make-unique-needs' : ''}` : GONE_ID}
+      describedBy={
+        def && !locked
+          ? `make-unique-desc make-unique-subject make-unique-details${hold ? ' make-unique-held' : ''}${needs ? ' make-unique-needs' : ''}`
+          : GONE_ID
+      }
       footer={
         def && !locked && needs ? (
           <NeedsDeveloperModeFooter onClose={close} />
@@ -662,7 +845,12 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className="btn btn-primary" disabled={!ready} aria-describedby={hold ? 'make-unique-held' : undefined} onClick={() => void make()}>
+            <button
+              className="btn btn-primary"
+              disabled={!ready}
+              aria-describedby={hold ? 'make-unique-held' : undefined}
+              onClick={() => void make()}
+            >
               {busy ? 'Making unique…' : 'Make unique'}
             </button>
           </>
@@ -676,21 +864,49 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
         <div className="authoring-form">
           <FormStatus text={busy ? 'Making a unique copy' : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
           <p id="make-unique-desc" className="confirm-lead">
-            This placement switches to its own copy and stops following {def.name}.{def.kind === 'code' ? ' The copy’s Svelte source opens in the code workspace.' : ''}
+            This placement switches to its own copy and stops following {def.name}.
+            {def.kind === 'code' ? ' The copy’s Svelte source opens in the code workspace.' : ''}
           </p>
-          <Subject id="make-unique-subject" icon={<Component />} name={def.name} note={st ? `${placeOf(st, owner)}${whereItShows(st, owner)} · ${reach && reach.placements > 1 ? `1 of ${reach.placements} placements` : 'its only placement'}` : undefined} />
+          <Subject
+            id="make-unique-subject"
+            icon={<Component />}
+            name={def.name}
+            note={
+              st
+                ? `${placeOf(st, owner)}${whereItShows(st, owner)} · ${reach && reach.placements > 1 ? `1 of ${reach.placements} placements` : 'its only placement'}`
+                : undefined
+            }
+          />
           <Details
             id="make-unique-details"
             items={[
               {
                 kind: 'keep',
                 icon: <ShieldCheck />,
-                text: reach && reach.placements > 1 ? `${reach.placements === 2 ? 'The other placement keeps' : `The other ${reach.placements - 1} placements keep`} following ${def.name}.` : `${def.name} stays in Insert, ready to place again.`
+                text:
+                  reach && reach.placements > 1
+                    ? `${reach.placements === 2 ? 'The other placement keeps' : `The other ${reach.placements - 1} placements keep`} following ${def.name}.`
+                    : `${def.name} stays in Insert, ready to place again.`
               }
             ]}
           />
-          <Field label="Name for the copy" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
-            <input ref={input} className="input" autoFocus readOnly={busy || !!needs} aria-required="true" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void make()} />
+          <Field
+            label="Name for the copy"
+            hint={nameHint(name, WHERE_NAMES_SHOW)}
+            error={nameError}
+            extra={<Count length={name.length} max={NAME_MAX} />}
+          >
+            <input
+              ref={input}
+              className="input"
+              autoFocus
+              readOnly={busy || !!needs}
+              aria-required="true"
+              maxLength={NAME_MAX}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void make()}
+            />
           </Field>
           {needs && <DeveloperModeNote id="make-unique-needs" text={needs} />}
           {hold && !locked && <BlockedNote block={hold} id="make-unique-held" live={false} />}
@@ -787,7 +1003,8 @@ function CurrentThumb({ def, st, section }: { def: ComponentDefinition; st: Proj
 }
 
 /** Why a design can't be used, without its own name, which its row already shows: "Has no “Content” slot for …". */
-const reasonOf = (plan: SwapPlan, name: string) => plan.problems.map((p) => sentence(p.startsWith(`“${name}” `) ? p.slice(name.length + 3) : p)).join(' ');
+const reasonOf = (plan: SwapPlan, name: string) =>
+  plan.problems.map((p) => sentence(p.startsWith(`“${name}” `) ? p.slice(name.length + 3) : p)).join(' ');
 /** Whether the placement keeps what is inside it: elements in its slots carry over as content does. */
 const holdsOf = (plan: SwapPlan) => Object.values(plan.slots ?? {}).some((ids) => ids.length);
 /** What the change takes away, as a key: a pick holds only while what it would drop stays the same. */
@@ -796,12 +1013,17 @@ const lossKey = (plan: SwapPlan) => JSON.stringify([plan.dropped, plan.restyled,
 /** What a design would do to the placement, in a few words: on its row, before it is picked. */
 function fitOf(plan: SwapPlan | undefined, name: string): { kind: 'keep' | 'lose' | 'unfit'; text: string } {
   if (!plan || plan.problems.length) return { kind: 'unfit', text: plan ? reasonOf(plan, name) : UNFIT };
-  if (plan.dropped.length) return { kind: 'lose', text: plan.kept.length || holdsOf(plan) ? `Drops ${plural(plan.dropped.length, 'field')}` : 'Drops all its content' };
+  if (plan.dropped.length)
+    return {
+      kind: 'lose',
+      text: plan.kept.length || holdsOf(plan) ? `Drops ${plural(plan.dropped.length, 'field')}` : 'Drops all its content'
+    };
   return { kind: 'keep', text: plan.kept.length || holdsOf(plan) ? 'Keeps all its content' : NOTHING_TO_CARRY };
 }
 
 /** The confirm's words: they name what it drops, so the author reads the cost on the button they press. */
-const confirmText = (plan: SwapPlan | undefined) => (plan?.dropped.length ? `Change and drop ${plural(plan.dropped.length, 'field')}` : 'Change design');
+const confirmText = (plan: SwapPlan | undefined) =>
+  plan?.dropped.length ? `Change and drop ${plural(plan.dropped.length, 'field')}` : 'Change design';
 
 /**
  * Show one placement as another design where it is (#374). Every design it could change to is listed with its
@@ -819,12 +1041,19 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
   // The placement chosen, still showing the design it showed then: an Undo or the AI may have changed it.
   const current = node?.kind === 'instance' && node.definitionId === definitionId ? node : undefined;
   const def = st && current ? st.components[definitionId] : undefined;
-  const [opened] = useState(() => (def && current ? { name: current.name ?? def.name, top: !!tree?.rootIds.includes(nodeId) && placementRole(st!, owner, nodeId) === 'section' } : null));
+  const [opened] = useState(() =>
+    def && current
+      ? { name: current.name ?? def.name, top: !!tree?.rootIds.includes(nodeId) && placementRole(st!, owner, nodeId) === 'section' }
+      : null
+  );
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
   const loadedPacks = useStore((s) => s.packs);
   const choices = useMemo(() => (st && current ? swapChoices(st, current, dev) : []), [st, current, dev, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each design's plan, so every row says what it would keep or drop before it is picked.
-  const plans = useMemo(() => new Map(st && tree && current ? choices.map((c) => [c.key, planSwap(st, owner, tree, current, c.def)] as const) : []), [st, tree, current, choices, owner]);
+  const plans = useMemo(
+    () => new Map(st && tree && current ? choices.map((c) => [c.key, planSwap(st, owner, tree, current, c.def)] as const) : []),
+    [st, tree, current, choices, owner]
+  );
   // Nothing is picked until the author picks. A pick stands for the losses it showed: one that has gone since (an
   // Undo, the AI) is never swapped for another, and one whose losses have changed is shown again before it can be confirmed.
   const [picked, setPicked] = useState<{ key: string; name: string; losses: string; void?: boolean } | null>(null);
@@ -840,7 +1069,13 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
   }, [lapsed]);
   const stale = !!picked?.void && !!plan && !refused && !changed;
   // What the dialog showed when the change was sent: the placement shows the new design as it lands, before the reply.
-  const [sent, setSent] = useState<{ plan: SwapPlan; choice: SwapChoice; choices: SwapChoice[]; plans: Map<string, SwapPlan>; name: string } | null>(null);
+  const [sent, setSent] = useState<{
+    plan: SwapPlan;
+    choice: SwapChoice;
+    choices: SwapChoice[];
+    plans: Map<string, SwapPlan>;
+    name: string;
+  } | null>(null);
   const busy = !!sent;
   const offered = sent?.choices ?? choices;
   const offeredPlans = sent?.plans ?? plans;
@@ -859,23 +1094,51 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
   const noun = opened?.top === false ? 'block' : 'section';
   const ready = !!plan && !refused && !changed && !stale && !lapsed && !busy && !readOnly && !hold;
   // A collection's layout is shared by every entry shown with it.
-  const where = st ? (owner.kind === 'template' ? `In the layout of ${st.collections?.[owner.id]?.settings.name ?? 'a collection'}, shown for every entry` : placeOf(st, owner)) : undefined;
+  const where = st
+    ? owner.kind === 'template'
+      ? `In the layout of ${st.collections?.[owner.id]?.settings.name ?? 'a collection'}, shown for every entry`
+      : placeOf(st, owner)
+    : undefined;
 
   // The rows in the order they are listed and reached by the arrow keys: usable designs by group, then the rest.
   const usable = offered.filter((c) => !offeredPlans.get(c.key)?.problems.length);
   const unfit = offered.filter((c) => !usable.includes(c));
-  const groups = [...SWAP_GROUPS.map((name) => ({ name, rows: usable.filter((c) => c.group === name) })), { name: UNFIT, rows: unfit }].filter((g) => g.rows.length);
+  const groups = [
+    ...SWAP_GROUPS.map((name) => ({ name, rows: usable.filter((c) => c.group === name) })),
+    { name: UNFIT, rows: unfit }
+  ].filter((g) => g.rows.length);
   const rows = groups.flatMap((g) => g.rows);
   // When every design is refused for the same reason, it is said once over them rather than on every row.
-  const reasons = new Set(unfit.map((c) => { const p = offeredPlans.get(c.key); return p && p.problems.every((x) => x.startsWith(`“${c.def.name}” `)) ? reasonOf(p, c.def.name) : c.key; }));
+  const reasons = new Set(
+    unfit.map((c) => {
+      const p = offeredPlans.get(c.key);
+      return p && p.problems.every((x) => x.startsWith(`“${c.def.name}” `)) ? reasonOf(p, c.def.name) : c.key;
+    })
+  );
   const sharedReason = unfit.length > 1 && reasons.size === 1 ? [...reasons][0] : null;
   // What the placement holds, named, for the way on when nothing can take it.
-  const inside = current && tree ? Object.values(current.slots ?? {}).flat().filter((i) => Object.hasOwn(tree.nodes, i)) : [];
-  const insideName = inside.length === 1 && st && tree ? `“${displayName(st, tree.nodes[inside[0]])}”` : `the ${plural(inside.length, 'element')}`;
+  const inside =
+    current && tree
+      ? Object.values(current.slots ?? {})
+          .flat()
+          .filter((i) => Object.hasOwn(tree.nodes, i))
+      : [];
+  const insideName =
+    inside.length === 1 && st && tree ? `“${displayName(st, tree.nodes[inside[0]])}”` : `the ${plural(inside.length, 'element')}`;
   // A design refused for what the placement holds is said in the author's words, naming it.
   const occupied = Object.values(current?.slots ?? {}).filter((ids) => ids.length).length;
-  const noPlace = inside.length > 0 && unfit.length > 0 && unfit.every((c) => { const p = offeredPlans.get(c.key)?.problems ?? []; return p.length === occupied && p.every((x) => x.startsWith(`“${c.def.name}” has no “`)); });
-  const unfitNote = sharedReason ? (noPlace ? `None of these has a place for ${insideName} inside this ${noun}.` : `Each of these ${sharedReason.charAt(0).toLowerCase()}${sharedReason.slice(1)}`) : null;
+  const noPlace =
+    inside.length > 0 &&
+    unfit.length > 0 &&
+    unfit.every((c) => {
+      const p = offeredPlans.get(c.key)?.problems ?? [];
+      return p.length === occupied && p.every((x) => x.startsWith(`“${c.def.name}” has no “`));
+    });
+  const unfitNote = sharedReason
+    ? noPlace
+      ? `None of these has a place for ${insideName} inside this ${noun}.`
+      : `Each of these ${sharedReason.charAt(0).toLowerCase()}${sharedReason.slice(1)}`
+    : null;
   // The confirm keeps the width of its longest words, so neither button moves as the pick changes.
   const confirmChars = Math.max(...[undefined, ...usable.map((c) => offeredPlans.get(c.key))].map((p) => confirmText(p).length));
   const [active, setActive] = useState<string | null>(null);
@@ -927,7 +1190,12 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
     // Checked against the revision previewed, so a change on its way (an Undo, the AI) can't alter what was shown.
     let r: Awaited<ReturnType<typeof applyOps>> = null;
     try {
-      r = await applyOps([{ type: 'instance.swapComponent', owner, nodeId, ...choice.spec, ...(plan.dropped.length ? { allowDrops: true } : {}) }], `Change ${opened?.name ?? 'section'} to ${choice.def.name}`, undefined, revision);
+      r = await applyOps(
+        [{ type: 'instance.swapComponent', owner, nodeId, ...choice.spec, ...(plan.dropped.length ? { allowDrops: true } : {}) }],
+        `Change ${opened?.name ?? 'section'} to ${choice.def.name}`,
+        undefined,
+        revision
+      );
     } finally {
       if (!r) setSent(null);
     }
@@ -950,7 +1218,11 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
                 icon: <CircleMinus />,
                 text: (
                   <>
-                    <strong>{carried.length || holds ? `Drops ${plural(dropped.length, 'field')}` : `Drops all its content: ${plural(dropped.length, 'field')}`}</strong>
+                    <strong>
+                      {carried.length || holds
+                        ? `Drops ${plural(dropped.length, 'field')}`
+                        : `Drops all its content: ${plural(dropped.length, 'field')}`}
+                    </strong>
                     <ul className="swap-fields">
                       {dropped.map((d, i) => (
                         <li key={i}>
@@ -964,7 +1236,15 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
               }
             ]
           : []),
-        ...(restyled.length ? [{ kind: 'note' as const, icon: <Info />, text: `Leaves behind what ${shown.choice.def.name} has no place for: ${listAll(restyled.map(restyleText))}.` }] : []),
+        ...(restyled.length
+          ? [
+              {
+                kind: 'note' as const,
+                icon: <Info />,
+                text: `Leaves behind what ${shown.choice.def.name} has no place for: ${listAll(restyled.map(restyleText))}.`
+              }
+            ]
+          : []),
         ...(carried.length
           ? [
               {
@@ -973,7 +1253,9 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
                 text:
                   carried.length > CARRY_LIST ? (
                     <>
-                      {keepsAll ? `Carries over all its content: ${plural(carried.length, 'field')}` : `Carries over ${plural(carried.length, 'field')}`}
+                      {keepsAll
+                        ? `Carries over all its content: ${plural(carried.length, 'field')}`
+                        : `Carries over ${plural(carried.length, 'field')}`}
                       <ul className="swap-fields" data-kind="keep">
                         {carried.map((k, i) => (
                           <li key={i}>
@@ -995,26 +1277,31 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
         { kind: 'note', icon: <Undo2 />, text: `It stays where it is. One Undo brings ${designName ?? 'the old design'} back.` }
       ]
     : [];
-  const said = busy && shown
-    ? `Changing to ${shown.choice.def.name}`
-    : gone
-      ? `${picked!.name} is no longer offered here. Pick another design.`
-      : refused && plan && picked
-        ? `${picked.name} can no longer be used here. ${plan.problems.join(' ')} Pick another design.`
-        : (changed || stale) && picked
-          ? changed
-            ? `What ${picked.name} would drop has changed. Pick it again to see it.`
-            : `${picked.name} changed while this was open. Pick it again to see its plan and confirm it.`
-          : shown
-            ? `${shown.choice.def.name}: ${[
-                dropped.length ? `drops ${carried.length || holds ? plural(dropped.length, 'field') : 'all its content'}` : carried.length || holds ? 'carries over all its content' : NOTHING_TO_CARRY.toLowerCase(),
-                restyled.length ? `leaves behind ${plural(restyled.length, 'setting')}` : '',
-                dropped.length && carried.length ? `carries over ${plural(carried.length, 'field')}` : '',
-                dropped.length && holds ? 'carries over the elements inside it' : ''
-              ]
-                .filter(Boolean)
-                .join(', ')}.`
-            : undefined;
+  const said =
+    busy && shown
+      ? `Changing to ${shown.choice.def.name}`
+      : gone
+        ? `${picked!.name} is no longer offered here. Pick another design.`
+        : refused && plan && picked
+          ? `${picked.name} can no longer be used here. ${plan.problems.join(' ')} Pick another design.`
+          : (changed || stale) && picked
+            ? changed
+              ? `What ${picked.name} would drop has changed. Pick it again to see it.`
+              : `${picked.name} changed while this was open. Pick it again to see its plan and confirm it.`
+            : shown
+              ? `${shown.choice.def.name}: ${[
+                  dropped.length
+                    ? `drops ${carried.length || holds ? plural(dropped.length, 'field') : 'all its content'}`
+                    : carried.length || holds
+                      ? 'carries over all its content'
+                      : NOTHING_TO_CARRY.toLowerCase(),
+                  restyled.length ? `leaves behind ${plural(restyled.length, 'setting')}` : '',
+                  dropped.length && carried.length ? `carries over ${plural(carried.length, 'field')}` : '',
+                  dropped.length && holds ? 'carries over the elements inside it' : ''
+                ]
+                  .filter(Boolean)
+                  .join(', ')}.`
+              : undefined;
   return (
     <Modal
       title={title}
@@ -1029,7 +1316,13 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className={`btn ${dropped.length && !changed && !refused && !stale ? 'btn-danger' : 'btn-primary'}`} style={{ width: `calc(${confirmChars} * 0.56em + 30px)` }} disabled={!ready} aria-describedby={hold ? `${id}-held` : undefined} onClick={() => void change()}>
+            <button
+              className={`btn ${dropped.length && !changed && !refused && !stale ? 'btn-danger' : 'btn-primary'}`}
+              style={{ width: `calc(${confirmChars} * 0.56em + 30px)` }}
+              disabled={!ready}
+              aria-describedby={hold ? `${id}-held` : undefined}
+              onClick={() => void change()}
+            >
               {busy ? 'Changing…' : confirmText(changed || refused || stale ? undefined : shown?.plan)}
             </button>
           </>
@@ -1047,7 +1340,13 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
               ? `Pick another design for this ${noun}. It stays where it is, and its content carries over wherever the new design has a matching field.`
               : `No other design can take this ${noun} as it is now.`}
           </p>
-          {designName && <Subject icon={def && st ? <CurrentThumb def={def} st={st} section={opened?.top !== false} /> : <Component />} name={designName} note={where} />}
+          {designName && (
+            <Subject
+              icon={def && st ? <CurrentThumb def={def} st={st} section={opened?.top !== false} /> : <Component />}
+              name={designName}
+              note={where}
+            />
+          )}
           <div className="swap-pick">
             <div className="swap-choose">
               <span id={`${id}-label`} className="swap-label">
@@ -1068,7 +1367,13 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
                   onFocus={() => active === null && rows.length > 0 && setActive(picked?.key ?? rows[0].key)}
                 >
                   {groups.map((g, gi) => (
-                    <div key={g.name} role="group" aria-labelledby={`${id}-g${gi}`} className="swap-group" data-unfit={g.name === UNFIT || undefined}>
+                    <div
+                      key={g.name}
+                      role="group"
+                      aria-labelledby={`${id}-g${gi}`}
+                      className="swap-group"
+                      data-unfit={g.name === UNFIT || undefined}
+                    >
                       <div className="swap-group-top" role="presentation">
                         <div id={`${id}-g${gi}`} className="swap-group-head" role="presentation">
                           {g.name}
@@ -1141,7 +1446,8 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
                     <div className="scope-note danger">
                       <CircleAlert />
                       <span>
-                        <strong>{shown.choice.def.name}</strong> can no longer be used here. {shown.plan.problems.join(' ')} Pick another design.
+                        <strong>{shown.choice.def.name}</strong> can no longer be used here. {shown.plan.problems.join(' ')} Pick another
+                        design.
                       </span>
                     </div>
                   ) : changed || stale ? (
@@ -1150,11 +1456,13 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
                       <span>
                         {changed ? (
                           <>
-                            What <strong>{shown.choice.def.name}</strong> would drop has changed since you picked it. Pick it again to see what it drops now.
+                            What <strong>{shown.choice.def.name}</strong> would drop has changed since you picked it. Pick it again to see
+                            what it drops now.
                           </>
                         ) : (
                           <>
-                            <strong>{shown.choice.def.name}</strong> changed while this was open. Pick it again to see its plan and confirm it.
+                            <strong>{shown.choice.def.name}</strong> changed while this was open. Pick it again to see its plan and confirm
+                            it.
                           </>
                         )}
                       </span>
@@ -1169,12 +1477,22 @@ export function SwapComponentModal({ owner, nodeId, definitionId }: { owner: Own
                   {usable.length ? (
                     <span>
                       Pick a design to see what carries over and what it would drop.
-                      {unfit.length > 0 && <span className="swap-empty-note">{unfit.length === 1 ? 'One design can’t be used here. It is listed last, with the reason.' : `${unfit.length} designs can’t be used here. They are listed last, with the reason.`}</span>}
+                      {unfit.length > 0 && (
+                        <span className="swap-empty-note">
+                          {unfit.length === 1
+                            ? 'One design can’t be used here. It is listed last, with the reason.'
+                            : `${unfit.length} designs can’t be used here. They are listed last, with the reason.`}
+                        </span>
+                      )}
                     </span>
                   ) : noPlace ? (
                     <span>
-                      <strong className="swap-empty-title">None of these designs has a place for {insideName} inside this {noun}.</strong>
-                      <span className="swap-empty-note">Move {inside.length === 1 ? 'it' : 'them'} out of the {noun} first, then change its design.</span>
+                      <strong className="swap-empty-title">
+                        None of these designs has a place for {insideName} inside this {noun}.
+                      </strong>
+                      <span className="swap-empty-note">
+                        Move {inside.length === 1 ? 'it' : 'them'} out of the {noun} first, then change its design.
+                      </span>
                     </span>
                   ) : (
                     <span>
@@ -1257,7 +1575,8 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
         label: 'Open code',
         run: () => {
           const now = getState().snapshot;
-          if (now?.workspaceKey === openedIn && now && Object.hasOwn(now.state.components, made)) setState({ modal: { kind: 'source', definitionId: made } });
+          if (now?.workspaceKey === openedIn && now && Object.hasOwn(now.state.components, made))
+            setState({ modal: { kind: 'source', definitionId: made } });
           else toast(`${op.name} is no longer in this project.`, 'info');
         }
       });
@@ -1277,7 +1596,11 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
       icon={<Badge icon={editable ? <FileCode2 /> : <Copy />} tone={def ? 'neutral' : 'caution'} />}
       onClose={close}
       busy={busy}
-      describedBy={def && !locked ? `duplicate-component-desc duplicate-component-subject duplicate-component-details${hold ? ' duplicate-component-held' : ''}${needs ? ' duplicate-component-needs' : ''}` : GONE_ID}
+      describedBy={
+        def && !locked
+          ? `duplicate-component-desc duplicate-component-subject duplicate-component-details${hold ? ' duplicate-component-held' : ''}${needs ? ' duplicate-component-needs' : ''}`
+          : GONE_ID
+      }
       footer={
         def && !locked && needs ? (
           <NeedsDeveloperModeFooter onClose={close} />
@@ -1286,7 +1609,12 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className="btn btn-primary" disabled={!ready} aria-describedby={hold ? 'duplicate-component-held' : undefined} onClick={() => void duplicate()}>
+            <button
+              className="btn btn-primary"
+              disabled={!ready}
+              aria-describedby={hold ? 'duplicate-component-held' : undefined}
+              onClick={() => void duplicate()}
+            >
               {busy ? (editable ? 'Making a copy…' : 'Duplicating…') : editable ? 'Make a copy' : 'Duplicate'}
             </button>
           </>
@@ -1298,21 +1626,59 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
       <BlockedStatus block={hold} lifted="You can duplicate it now." />
       {def && !locked ? (
         <div className="authoring-form">
-          <FormStatus text={busy ? (editable ? 'Making a copy' : 'Duplicating component') : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
+          <FormStatus
+            text={busy ? (editable ? 'Making a copy' : 'Duplicating component') : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))}
+          />
           <p id="duplicate-component-desc" className="confirm-lead">
-            {editable ? `Makes a code component of your own from ${def.name}’s Svelte source, and opens it in the code workspace.` : 'Makes a new component with the same design, which you can change on its own.'}
+            {editable
+              ? `Makes a code component of your own from ${def.name}’s Svelte source, and opens it in the code workspace.`
+              : 'Makes a new component with the same design, which you can change on its own.'}
           </p>
-          <Subject id="duplicate-component-subject" icon={<Component />} name={def.name} note={st ? reachOf(st, placesOf(st, definitionId)).text : undefined} />
+          <Subject
+            id="duplicate-component-subject"
+            icon={<Component />}
+            name={def.name}
+            note={st ? reachOf(st, placesOf(st, definitionId)).text : undefined}
+          />
           <Details
             id="duplicate-component-details"
             items={[
-              { kind: 'keep', icon: <ShieldCheck />, text: count ? `${count === 1 ? 'Its placement keeps' : `All ${count} placements keep`} following ${def.name}.` : `${def.name} stays as it is.` },
-              ...(editable ? [{ kind: 'keep' as const, icon: <Package />, text: `The original ${def.name} stays in Insert, as it came with the theme.` }] : [])
+              {
+                kind: 'keep',
+                icon: <ShieldCheck />,
+                text: count
+                  ? `${count === 1 ? 'Its placement keeps' : `All ${count} placements keep`} following ${def.name}.`
+                  : `${def.name} stays as it is.`
+              },
+              ...(editable
+                ? [
+                    {
+                      kind: 'keep' as const,
+                      icon: <Package />,
+                      text: `The original ${def.name} stays in Insert, as it came with the theme.`
+                    }
+                  ]
+                : [])
             ]}
           />
           {needs && <DeveloperModeNote id="duplicate-component-needs" text={needs} />}
-          <Field label="Name for the copy" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
-            <input ref={input} className="input" autoFocus readOnly={busy || !!needs} aria-required="true" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void duplicate()} />
+          <Field
+            label="Name for the copy"
+            hint={nameHint(name, WHERE_NAMES_SHOW)}
+            error={nameError}
+            extra={<Count length={name.length} max={NAME_MAX} />}
+          >
+            <input
+              ref={input}
+              className="input"
+              autoFocus
+              readOnly={busy || !!needs}
+              aria-required="true"
+              maxLength={NAME_MAX}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void duplicate()}
+            />
           </Field>
           {hold && !locked && <BlockedNote block={hold} id="duplicate-component-held" live={false} />}
         </div>
@@ -1332,7 +1698,17 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
  * it, with the change they describe here. Sent to the chat, as Build with AI sends a new component; the original stays
  * as it is, and nothing placed on the site moves to the new design.
  */
-export function RebuildComponentModal({ definitionId, openedIn, change: asked = '', placement }: { definitionId: string; openedIn?: string; change?: string; placement?: { owner: OwnerRef; nodeId: string } }) {
+export function RebuildComponentModal({
+  definitionId,
+  openedIn,
+  change: asked = '',
+  placement
+}: {
+  definitionId: string;
+  openedIn?: string;
+  change?: string;
+  placement?: { owner: OwnerRef; nodeId: string };
+}) {
   const st = useStore((s) => s.snapshot?.state);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   const runStatus = useStore((s) => s.runStatus);
@@ -1349,7 +1725,13 @@ export function RebuildComponentModal({ definitionId, openedIn, change: asked = 
   useHeldFocus(input);
   const close = useCloseOwn();
   // The AI changing the site, a request it is answering and one waiting in the chat each hold it, with why.
-  const held: Blocked | null = aiBusy ? projectBlock({ aiBusy }, 'make it your own', runStatus) : runStatus ? { kind: 'ai', text: aiRunning(runStatus, 'make it your own') } : waiting ? { kind: 'ai', text: 'Another request is waiting to be sent in the chat. You can make it your own once it’s sent.' } : null;
+  const held: Blocked | null = aiBusy
+    ? projectBlock({ aiBusy }, 'make it your own', runStatus)
+    : runStatus
+      ? { kind: 'ai', text: aiRunning(runStatus, 'make it your own') }
+      : waiting
+        ? { kind: 'ai', text: 'Another request is waiting to be sent in the chat. You can make it your own once it’s sent.' }
+        : null;
   const problem = offer?.problem ?? null;
   const ready = !!def && !!offer && !problem && !held;
   const send = () => {
@@ -1363,14 +1745,24 @@ export function RebuildComponentModal({ definitionId, openedIn, change: asked = 
       title={def ? `Make ${def.name} your own` : 'Make it my own'}
       icon={<Badge icon={<Sparkles />} tone={def && offer ? 'neutral' : 'caution'} />}
       onClose={close}
-      describedBy={def && offer ? `rebuild-component-desc rebuild-component-details${problem ? ' rebuild-component-refused' : held ? ' rebuild-component-held' : ''}` : GONE_ID}
+      describedBy={
+        def && offer
+          ? `rebuild-component-desc rebuild-component-details${problem ? ' rebuild-component-refused' : held ? ' rebuild-component-held' : ''}`
+          : GONE_ID
+      }
       footer={
         def && offer ? (
           <>
             <button className="btn" onClick={close}>
               Cancel
             </button>
-            <button className="btn btn-primary" data-rebuild-send disabled={!ready} aria-describedby={problem ? 'rebuild-component-refused' : held ? 'rebuild-component-held' : undefined} onClick={send}>
+            <button
+              className="btn btn-primary"
+              data-rebuild-send
+              disabled={!ready}
+              aria-describedby={problem ? 'rebuild-component-refused' : held ? 'rebuild-component-held' : undefined}
+              onClick={send}
+            >
               <Sparkles aria-hidden="true" />
               Make it my own
             </button>
@@ -1384,12 +1776,17 @@ export function RebuildComponentModal({ definitionId, openedIn, change: asked = 
       {def && offer ? (
         <div className="authoring-form">
           <p id="rebuild-component-desc" className="confirm-lead">
-            The AI rebuilds {def.name} as a design of your own that matches it, with the change you describe. You can then edit it like any of your components, without Developer mode.
+            The AI rebuilds {def.name} as a design of your own that matches it, with the change you describe. You can then edit it like any
+            of your components, without Developer mode.
           </p>
           <Details
             id="rebuild-component-details"
             items={[
-              { kind: 'change', icon: <Component />, text: 'It’s added to Your components once it shows at phone and desktop widths. Nothing on your pages changes.' },
+              {
+                kind: 'change',
+                icon: <Component />,
+                text: 'It’s added to Your components once it shows at phone and desktop widths. Nothing on your pages changes.'
+              },
               { kind: 'keep', icon: <ShieldCheck />, text: `${def.name} stays as it is, and its theme can still update it.` },
               { kind: 'note', icon: <Info />, text: `Compare the two from ${def.name}’s preview in Components.` },
               { kind: 'keep', icon: <Undo2 />, text: 'One Undo takes it back.' }
@@ -1401,7 +1798,11 @@ export function RebuildComponentModal({ definitionId, openedIn, change: asked = 
               <span>{problem}</span>
             </div>
           ) : (
-            <Field label="What would you like to change?" hint="Optional. Leave it empty to match it as it is." extra={<Count length={change.length} max={REBUILD_CHANGE_MAX} />}>
+            <Field
+              label="What would you like to change?"
+              hint="Optional. Leave it empty to match it as it is."
+              extra={<Count length={change.length} max={REBUILD_CHANGE_MAX} />}
+            >
               <textarea
                 ref={input}
                 className="textarea"
@@ -1442,7 +1843,17 @@ export function RebuildComponentModal({ definitionId, openedIn, change: asked = 
  * chooses every one, naming how far that reaches. What the chosen ones would drop is listed before they switch. One
  * change, so one Undo switches them all back; the theme's original stays installed.
  */
-export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: string; to?: string; start?: { owner: OwnerRef; nodeId: string }; openedIn?: string }) {
+export function SwitchPlacementsModal({
+  from,
+  to,
+  start,
+  openedIn
+}: {
+  from: string;
+  to?: string;
+  start?: { owner: OwnerRef; nodeId: string };
+  openedIn?: string;
+}) {
   const snap = useStore((s) => (s.snapshot && s.snapshot.workspaceKey === openedIn ? s.snapshot : null));
   const st = snap?.state;
   const revision = snap?.revision;
@@ -1465,7 +1876,8 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
   const close = useCloseOwn();
   const hold = useProjectBlock('switch placements');
   // Content mode protects the site's design, and a switch changes it: the project would refuse it.
-  const designHeld = st && contentModeOn(st) ? 'Content mode protects the site’s design: unlock design editing to switch placements.' : null;
+  const designHeld =
+    st && contentModeOn(st) ? 'Content mode protects the site’s design: unlock design editing to switch placements.' : null;
   const usable = rows.filter((r) => !r.refusal);
   // A choice stands while its placement can still switch and would lose what it showed when it was chosen.
   const picked = usable.filter((r) => chosen.get(r.key) === lossesOf(r));
@@ -1513,8 +1925,16 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
     if (r) close();
   };
   const reachAll = st && usable.length ? switchReach(st, usable) : '';
-  const confirm = busy ? 'Switching…' : dropCount ? `Switch and drop ${plural(dropCount, 'field')}` : picked.length > 1 ? `Switch ${picked.length} placements` : 'Switch placement';
-  const lapseNote = lapsed ? `${plural(lapsed, 'placement')} you chose changed while this was open, so ${lapsed === 1 ? 'it was' : 'they were'} let go of. Choose again.` : null;
+  const confirm = busy
+    ? 'Switching…'
+    : dropCount
+      ? `Switch and drop ${plural(dropCount, 'field')}`
+      : picked.length > 1
+        ? `Switch ${picked.length} placements`
+        : 'Switch placement';
+  const lapseNote = lapsed
+    ? `${plural(lapsed, 'placement')} you chose changed while this was open, so ${lapsed === 1 ? 'it was' : 'they were'} let go of. Choose again.`
+    : null;
   const said = busy ? `Switching to ${design?.name}` : (batch.refusal ?? lapseNote ?? undefined);
   const live = !!st && !!original && !!design && !problem;
   return (
@@ -1531,7 +1951,13 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className={`btn ${dropCount ? 'btn-danger' : 'btn-primary'}`} data-switch-confirm disabled={!ready} aria-describedby={hold ? `${id}-held` : undefined} onClick={() => void switchThem()}>
+            <button
+              className={`btn ${dropCount ? 'btn-danger' : 'btn-primary'}`}
+              data-switch-confirm
+              disabled={!ready}
+              aria-describedby={hold ? `${id}-held` : undefined}
+              onClick={() => void switchThem()}
+            >
               {confirm}
             </button>
           </>
@@ -1545,11 +1971,18 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
         <div className="authoring-form" data-testid="switch-placements-dialog">
           <FormStatus text={said} />
           <p id={`${id}-lead`} className="confirm-lead">
-            Choose the placements of {original.name} that switch to {design.name}. Each stays where it is, and keeps its content wherever the two designs have a matching field.
+            Choose the placements of {original.name} that switch to {design.name}. Each stays where it is, and keeps its content wherever
+            the two designs have a matching field.
           </p>
           {versions.length > 1 && (
             <Field label="Your design">
-              <select className="select" data-switch-design value={target} disabled={busy} onChange={(e) => (setTarget(e.target.value), setChosen(new Map()), setLapsed(0))}>
+              <select
+                className="select"
+                data-switch-design
+                value={target}
+                disabled={busy}
+                onChange={(e) => (setTarget(e.target.value), setChosen(new Map()), setLapsed(0))}
+              >
                 {versions.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
@@ -1565,18 +1998,35 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
                   {usable.length === rows.length ? 'Switch everywhere' : 'Choose every one that can switch'}
                 </button>
                 <span className="switch-reach" data-switch-reach>
-                  {usable.length ? `${usable.length === rows.length ? 'Everywhere' : 'Every one that can switch'}: ${reachAll}` : 'None of its placements can switch.'}
+                  {usable.length
+                    ? `${usable.length === rows.length ? 'Everywhere' : 'Every one that can switch'}: ${reachAll}`
+                    : 'None of its placements can switch.'}
                 </span>
               </div>
               <ul className="switch-rows" aria-label={`Placements of ${original.name}`}>
                 {rows.map((r) => {
                   const leaves = r.plan.restyled.length ? `leaves behind ${plural(r.plan.restyled.length, 'setting')}` : '';
-                  const kept = r.plan.dropped.length ? `Drops ${listAll(r.plan.dropped.map((d) => d.label))}` : r.plan.kept.length || holdsOf(r.plan) ? 'Keeps all its content' : NOTHING_TO_CARRY;
+                  const kept = r.plan.dropped.length
+                    ? `Drops ${listAll(r.plan.dropped.map((d) => d.label))}`
+                    : r.plan.kept.length || holdsOf(r.plan)
+                      ? 'Keeps all its content'
+                      : NOTHING_TO_CARRY;
                   const fit = r.refusal ?? (leaves ? `${kept}, and ${leaves}` : kept);
                   return (
-                    <li key={r.key} className="switch-row" data-switch-row={r.key} data-fit={r.refusal ? 'unfit' : r.plan.dropped.length ? 'lose' : 'keep'}>
+                    <li
+                      key={r.key}
+                      className="switch-row"
+                      data-switch-row={r.key}
+                      data-fit={r.refusal ? 'unfit' : r.plan.dropped.length ? 'lose' : 'keep'}
+                    >
                       <label>
-                        <input type="checkbox" checked={picked.includes(r)} disabled={busy || !!r.refusal} aria-describedby={`${id}-${r.key}`} onChange={(e) => toggle(r, e.target.checked)} />
+                        <input
+                          type="checkbox"
+                          checked={picked.includes(r)}
+                          disabled={busy || !!r.refusal}
+                          aria-describedby={`${id}-${r.key}`}
+                          onChange={(e) => toggle(r, e.target.checked)}
+                        />
                         <span className="switch-row-text">
                           <span className="switch-row-where">{r.where}</span>
                           {r.name !== original.name && <span className="switch-row-name">{r.name}</span>}
@@ -1591,7 +2041,15 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
               </ul>
               <Details
                 items={[
-                  ...(picked.length ? [{ kind: 'change' as const, icon: <ArrowRightLeft />, text: `Switches ${st ? switchReach(st, picked) : plural(picked.length, 'placement')}.` }] : []),
+                  ...(picked.length
+                    ? [
+                        {
+                          kind: 'change' as const,
+                          icon: <ArrowRightLeft />,
+                          text: `Switches ${st ? switchReach(st, picked) : plural(picked.length, 'placement')}.`
+                        }
+                      ]
+                    : []),
                   ...(drops.length
                     ? [
                         {
@@ -1641,7 +2099,11 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
                         }
                       ]
                     : []),
-                  { kind: 'keep', icon: <ShieldCheck />, text: `${original.name} stays installed, and placements you don’t choose keep showing it.` },
+                  {
+                    kind: 'keep',
+                    icon: <ShieldCheck />,
+                    text: `${original.name} stays installed, and placements you don’t choose keep showing it.`
+                  },
                   { kind: 'note', icon: <Undo2 />, text: 'One Undo switches them all back.' }
                 ]}
               />
@@ -1679,7 +2141,9 @@ export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: str
 
 /** Rename one of the project's components, and say what it is for. Every placement keeps showing it. */
 export function RenameComponentModal({ definitionId }: { definitionId: string }) {
-  const def = useStore((s) => (s.snapshot && Object.hasOwn(s.snapshot.state.components, definitionId) ? s.snapshot.state.components[definitionId] : undefined));
+  const def = useStore((s) =>
+    s.snapshot && Object.hasOwn(s.snapshot.state.components, definitionId) ? s.snapshot.state.components[definitionId] : undefined
+  );
   const revision = useStore((s) => s.snapshot?.revision);
   // What the fields showed when the dialog opened: only a field the author changed is saved, so a change made
   // meanwhile (by the AI) to the other one is kept.
@@ -1707,7 +2171,12 @@ export function RenameComponentModal({ definitionId }: { definitionId: string })
     // Checked against the revision shown, so the name kept when only the description changes is the current one.
     let r: Awaited<ReturnType<typeof applyOps>> = null;
     try {
-      r = await applyOps([{ type: 'component.rename', definitionId, name: renamed ? n : def.name, ...(described ? { description: d } : {}) }], `Rename component ${renamed ? n : def.name}`, undefined, revision);
+      r = await applyOps(
+        [{ type: 'component.rename', definitionId, name: renamed ? n : def.name, ...(described ? { description: d } : {}) }],
+        `Rename component ${renamed ? n : def.name}`,
+        undefined,
+        revision
+      );
     } finally {
       if (!r) setBusy(false);
     }
@@ -1733,7 +2202,12 @@ export function RenameComponentModal({ definitionId }: { definitionId: string })
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className="btn btn-primary" disabled={!ready} aria-describedby={hold ? 'rename-component-held' : undefined} onClick={() => void save()}>
+            <button
+              className="btn btn-primary"
+              disabled={!ready}
+              aria-describedby={hold ? 'rename-component-held' : undefined}
+              onClick={() => void save()}
+            >
               {busy ? 'Renaming…' : 'Rename'}
             </button>
           </>
@@ -1745,13 +2219,38 @@ export function RenameComponentModal({ definitionId }: { definitionId: string })
       <BlockedStatus block={hold} lifted="You can rename it now." />
       {def && !locked ? (
         <div className="authoring-form">
-          <FormStatus text={busy ? 'Renaming component' : (nameError ?? ([limitSaid(name.length, NAME_MAX, 'Names'), limitSaid(description.length, DESCRIPTION_MAX, 'Descriptions')].filter(Boolean).join(' ') || undefined))} />
+          <FormStatus
+            text={
+              busy
+                ? 'Renaming component'
+                : (nameError ??
+                  ([limitSaid(name.length, NAME_MAX, 'Names'), limitSaid(description.length, DESCRIPTION_MAX, 'Descriptions')]
+                    .filter(Boolean)
+                    .join(' ') ||
+                    undefined))
+            }
+          />
           <p id="rename-component-desc" className="confirm-lead">
             The new name shows in Insert and on every placement. Its design and content stay as they are.
           </p>
           <Subject id="rename-component-subject" icon={<Component />} name={shown.name} note={reach} />
-          <Field label="Component name" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
-            <input ref={input} className="input" autoFocus readOnly={busy} aria-required="true" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} />
+          <Field
+            label="Component name"
+            hint={nameHint(name, WHERE_NAMES_SHOW)}
+            error={nameError}
+            extra={<Count length={name.length} max={NAME_MAX} />}
+          >
+            <input
+              ref={input}
+              className="input"
+              autoFocus
+              readOnly={busy}
+              aria-required="true"
+              maxLength={NAME_MAX}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={onKey}
+            />
           </Field>
           <Field
             label={
@@ -1759,10 +2258,23 @@ export function RenameComponentModal({ definitionId }: { definitionId: string })
                 Description <span className="authoring-optional">(optional)</span>
               </>
             }
-            hint={description.length >= DESCRIPTION_MAX ? `Descriptions can be up to ${DESCRIPTION_MAX} characters.` : 'Shown when you point at it in Insert, and found by search.'}
+            hint={
+              description.length >= DESCRIPTION_MAX
+                ? `Descriptions can be up to ${DESCRIPTION_MAX} characters.`
+                : 'Shown when you point at it in Insert, and found by search.'
+            }
             extra={<Count length={description.length} max={DESCRIPTION_MAX} />}
           >
-            <textarea className="textarea" rows={2} readOnly={busy} maxLength={DESCRIPTION_MAX} value={description} placeholder="What this component is for" onChange={(e) => setDescription(e.target.value.replace(/\s*\n\s*/g, ' '))} onKeyDown={onKey} />
+            <textarea
+              className="textarea"
+              rows={2}
+              readOnly={busy}
+              maxLength={DESCRIPTION_MAX}
+              value={description}
+              placeholder="What this component is for"
+              onChange={(e) => setDescription(e.target.value.replace(/\s*\n\s*/g, ' '))}
+              onKeyDown={onKey}
+            />
           </Field>
           {hold && !locked && <BlockedNote block={hold} id="rename-component-held" live={false} />}
         </div>
@@ -1792,7 +2304,9 @@ export function RenameSavedModal({ entry }: { entry: { id: string; digest: strin
     const n = name.trim();
     if (n === entry.name) return close();
     setBusy(true);
-    const r = await api.project.renameSavedComponent(entry.id, entry.digest, n).catch((e: Error) => ({ ok: false, changed: false, message: `It couldn’t be renamed: ${e.message}` }));
+    const r = await api.project
+      .renameSavedComponent(entry.id, entry.digest, n)
+      .catch((e: Error) => ({ ok: false, changed: false, message: `It couldn’t be renamed: ${e.message}` }));
     if (r.ok || r.changed) setState({ libraryVersion: getState().libraryVersion + 1 });
     if (!r.ok) {
       setBusy(false);
@@ -1824,10 +2338,16 @@ export function RenameSavedModal({ entry }: { entry: { id: string; digest: strin
       <div className="authoring-form">
         <FormStatus text={busy ? 'Renaming component' : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
         <p id="rename-saved-desc" className="confirm-lead">
-          The new name shows in Insert in every project, and is the name it takes when you insert or export it. Projects it was inserted into keep their own copies.
+          The new name shows in Insert in every project, and is the name it takes when you insert or export it. Projects it was inserted
+          into keep their own copies.
         </p>
         <Subject id="rename-saved-subject" icon={<Library />} name={entry.name} note="In your personal library" />
-        <Field label="Component name" hint={nameHint(name, 'Shown in Insert under Saved across projects.')} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
+        <Field
+          label="Component name"
+          hint={nameHint(name, 'Shown in Insert under Saved across projects.')}
+          error={nameError}
+          extra={<Count length={name.length} max={NAME_MAX} />}
+        >
           <input
             ref={input}
             className="input"
@@ -1935,7 +2455,15 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   // A replacement that has gone since it was picked (an undo, the assistant) is never swapped for another page
   // without asking: the author chooses again. So too when the blank Home was chosen and this page has since
   // stopped being Home: the page picked before that is never used without asking.
-  const pagePicked = !blank && !blankChosen && picked && picked !== pageId && Object.hasOwn(st.pages, picked) && !(isHome && isDraftPage(st, st.pages[picked])) ? picked : undefined;
+  const pagePicked =
+    !blank &&
+    !blankChosen &&
+    picked &&
+    picked !== pageId &&
+    Object.hasOwn(st.pages, picked) &&
+    !(isHome && isDraftPage(st, st.pages[picked]))
+      ? picked
+      : undefined;
   const replacement: PageReplacement = blank ? NEW_HOME : pagePicked;
   // Section choices hold only for the replacement and the project they were made for: a new replacement or any
   // change to the project (an undo, the assistant) asks again.
@@ -1980,9 +2508,17 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
     // Only leave the current page when it is the one that went.
     const current = getState().pageId;
     // A new blank Home is the Home page the deletion left.
-    if (current === pageId || !getState().snapshot?.state.pages[current ?? '']) selectPage(pagePicked ?? getState().snapshot?.state.site.homePageId ?? st.site.homePageId);
+    if (current === pageId || !getState().snapshot?.state.pages[current ?? ''])
+      selectPage(pagePicked ?? getState().snapshot?.state.site.homePageId ?? st.site.homePageId);
     // The row that opened this is gone: keyboard focus goes to the current page's row.
-    setTimeout(() => (document.querySelector<HTMLElement>('.pages-list [data-page][aria-selected="true"]') ?? document.querySelector<HTMLElement>('.pages-list [data-page][tabindex="0"]'))?.focus(), 0);
+    setTimeout(
+      () =>
+        (
+          document.querySelector<HTMLElement>('.pages-list [data-page][aria-selected="true"]') ??
+          document.querySelector<HTMLElement>('.pages-list [data-page][tabindex="0"]')
+        )?.focus(),
+      0
+    );
   };
   const draft = isDraftPage(st, page);
   const asks = refs > 0 || isHome;
@@ -2000,7 +2536,8 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
     `Choose the page ${isHome ? 'that becomes the home page' : `its ${linkWord(refs)} open instead`}.`
   ) : isHome ? (
     <>
-      “{target.title}” moves from <span className="page-dialog-address">{target.route}</span> to <span className="page-dialog-address">/</span>, the home page’s address.
+      “{target.title}” moves from <span className="page-dialog-address">{target.route}</span> to{' '}
+      <span className="page-dialog-address">/</span>, the home page’s address.
     </>
   ) : isDraftPage(st, target) ? (
     `“${target.title}” is a draft: your site can’t be exported until it is published, or until you choose a published page here.`
@@ -2017,7 +2554,9 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   const refused = !!target && !open && !plan.operations;
   // Top of page ('') can never be refused, so only a section picked is a candidate.
   const placed = missing.filter((m) => !!choices.get(m.fragment));
-  const named = placed.filter((m) => (plan.lost.length ? choices.get(m.fragment)!.startsWith(SECTION_NODE) : !options.some((o) => o.value === choices.get(m.fragment))));
+  const named = placed.filter((m) =>
+    plan.lost.length ? choices.get(m.fragment)!.startsWith(SECTION_NODE) : !options.some((o) => o.value === choices.get(m.fragment))
+  );
   const implicated = new Set(refused ? (named.length ? named : placed).map((m) => m.fragment) : []);
   // Several new IDs that together take one away can't be told apart: the tray says so as a group, blaming no field.
   const jointly = refused && plan.lost.length > 0 && implicated.size > 1;
@@ -2054,7 +2593,8 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
           icon: <TriangleAlert />,
           text: (
             <>
-              Once your site is published again, <span className="page-dialog-address">{target.route}</span> stops working, so bookmarks and links from other sites to it will break.
+              Once your site is published again, <span className="page-dialog-address">{target.route}</span> stops working, so bookmarks and
+              links from other sites to it will break.
             </>
           )
         }
@@ -2066,12 +2606,33 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
       text: (
         <>
           <span>
-            {linkWord(refs)} on your site {blank ? <>will open the top of the new blank Home</> : target ? <>will open <strong>“{target.title}”</strong></> : 'will open the page you choose'}.{' '}
-            <span className="page-dialog-quiet">{refs === 1 ? 'Its' : 'Their'} words stay as they are.</span>
+            {linkWord(refs)} on your site{' '}
+            {blank ? (
+              <>will open the top of the new blank Home</>
+            ) : target ? (
+              <>
+                will open <strong>“{target.title}”</strong>
+              </>
+            ) : (
+              'will open the page you choose'
+            )}
+            . <span className="page-dialog-quiet">{refs === 1 ? 'Its' : 'Their'} words stay as they are.</span>
           </span>
           <ScrollList className="page-dialog-list" labelledBy="delete-page-links">
             {review.uses.map((u, i) => (
-              <RemovedPageLink key={i} use={u} landing={u.link.anchor ? (blank ? { text: 'top of page' } : target ? (landings.get(u.link.anchor) ?? { text: 'same section' }) : undefined) : undefined} />
+              <RemovedPageLink
+                key={i}
+                use={u}
+                landing={
+                  u.link.anchor
+                    ? blank
+                      ? { text: 'top of page' }
+                      : target
+                        ? (landings.get(u.link.anchor) ?? { text: 'same section' })
+                        : undefined
+                    : undefined
+                }
+              />
             ))}
           </ScrollList>
         </>
@@ -2083,7 +2644,11 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
       icon: <CircleMinus />,
       text: (
         <>
-          <span id="delete-page-cards">{review.cards.length === 1 ? 'Its card is removed from the page list it is in.' : `Its ${review.cards.length} cards are removed from the page lists they are in.`}</span>
+          <span id="delete-page-cards">
+            {review.cards.length === 1
+              ? 'Its card is removed from the page list it is in.'
+              : `Its ${review.cards.length} cards are removed from the page lists they are in.`}
+          </span>
           <ScrollList className="page-dialog-list" labelledBy="delete-page-cards">
             {review.cards.map((u, i) => (
               <RemovedPageLink key={i} use={u} />
@@ -2095,14 +2660,19 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   for (const part of ['header', 'footer'] as const) {
     const labels = part === 'header' ? review.menu : review.footer;
     if (!labels.length) continue;
-    const why = part === 'header' && isHome ? (follows ? ', which follows the page order' : ', which already links to the new Home page') : '';
+    const why =
+      part === 'header' && isHome ? (follows ? ', which follows the page order' : ', which already links to the new Home page') : '';
     const id = `delete-page-${part === 'header' ? 'menu' : 'footer'}`;
     details.push({
       kind: 'lose',
       icon: <CircleMinus />,
       text: (
         <>
-          <span id={id}>{labels.length === 1 ? `Its link is removed from the ${part} menu${why}.` : `Its ${labels.length} links are removed from the ${part} menu${why}.`}</span>
+          <span id={id}>
+            {labels.length === 1
+              ? `Its link is removed from the ${part} menu${why}.`
+              : `Its ${labels.length} links are removed from the ${part} menu${why}.`}
+          </span>
           <ScrollList className="page-dialog-list" labelledBy={id}>
             {labels.map((label, i) => (
               <li key={i}>
@@ -2123,7 +2693,12 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
       text:
         under.length === 1
           ? `“${under[0].title}” stays on your site at its own address.`
-          : `${listAll(under.slice(0, 2).map((p) => `“${p.title}”`).concat(under.length > 2 ? [`${under.length - 2} more`] : []))} stay on your site at their own addresses.`
+          : `${listAll(
+              under
+                .slice(0, 2)
+                .map((p) => `“${p.title}”`)
+                .concat(under.length > 2 ? [`${under.length - 2} more`] : [])
+            )} stay on your site at their own addresses.`
     });
   details.push({ kind: 'note', icon: <Undo2 />, text: 'You can undo this.' });
   return (
@@ -2158,7 +2733,12 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
           <SafeButton onClick={close} disabled={busy}>
             Cancel
           </SafeButton>
-          <button className="btn btn-danger" disabled={!plan.operations || busy || !!hold} aria-describedby={hold ? 'delete-page-held' : undefined} onClick={() => void remove()}>
+          <button
+            className="btn btn-danger"
+            disabled={!plan.operations || busy || !!hold}
+            aria-describedby={hold ? 'delete-page-held' : undefined}
+            onClick={() => void remove()}
+          >
             Delete page
           </button>
         </>
@@ -2187,11 +2767,20 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
             </div>
             {others.length > 0 && (
               <label className="page-dialog-choice">
-                <input type="radio" name={homeChoice} checked={!blank} disabled={busy} onChange={() => setBlankChosen(false)} /> Make another page Home
+                <input type="radio" name={homeChoice} checked={!blank} disabled={busy} onChange={() => setBlankChosen(false)} /> Make
+                another page Home
               </label>
             )}
             <label className="page-dialog-choice">
-              <input type="radio" name={homeChoice} checked={blank} disabled={busy} aria-describedby={blankNote ? `${homeChoice}-note` : undefined} onChange={() => setBlankChosen(true)} /> Leave a new blank Home
+              <input
+                type="radio"
+                name={homeChoice}
+                checked={blank}
+                disabled={busy}
+                aria-describedby={blankNote ? `${homeChoice}-note` : undefined}
+                onChange={() => setBlankChosen(true)}
+              />{' '}
+              Leave a new blank Home
             </label>
             {blankNote && (
               <p className="page-dialog-block-note" id={`${homeChoice}-note`}>
@@ -2202,7 +2791,14 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
         )}
         {asks && !blank && (
           <Field label={isHome ? 'Page that becomes Home' : `Send its ${linkWord(refs)} to`} hint={outcome}>
-            <select className="select" aria-required="true" data-unset={!pagePicked || undefined} value={pagePicked ?? NO_PAGE} disabled={busy} onChange={(e) => pick(e.target.value)}>
+            <select
+              className="select"
+              aria-required="true"
+              data-unset={!pagePicked || undefined}
+              value={pagePicked ?? NO_PAGE}
+              disabled={busy}
+              onChange={(e) => pick(e.target.value)}
+            >
               {!pagePicked && (
                 <option value={NO_PAGE} disabled>
                   Choose a page…
@@ -2225,7 +2821,12 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
         )}
         {homeRisk && <Details items={[homeRisk]} />}
         {target && missing.length > 0 && (
-          <div className="page-dialog-sections" role="group" aria-labelledby="delete-page-sections" aria-describedby="delete-page-sections-note">
+          <div
+            className="page-dialog-sections"
+            role="group"
+            aria-labelledby="delete-page-sections"
+            aria-describedby="delete-page-sections-note"
+          >
             <div>
               <div className="page-dialog-heading" id="delete-page-sections">
                 Links to sections “{target.title}” doesn’t have
@@ -2237,11 +2838,12 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
             {missing.map((m) => {
               const choice = choices.get(m.fragment);
               // A refused choice says why beside itself, and the footer's action brings the author here.
-              const error = !implicated.has(m.fragment) || jointly
-                ? undefined
-                : plan.lost.length
-                  ? `This would take ${lostIds} away from “${target.title}”, where other links still go. Choose Top of page or another section.`
-                  : 'This section can’t take these links now. Choose again, or choose Top of page.';
+              const error =
+                !implicated.has(m.fragment) || jointly
+                  ? undefined
+                  : plan.lost.length
+                    ? `This would take ${lostIds} away from “${target.title}”, where other links still go. Choose Top of page or another section.`
+                    : 'This section can’t take these links now. Choose again, or choose Top of page.';
               return (
                 <Field
                   key={m.fragment}
@@ -2252,7 +2854,15 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
                   }
                   error={error}
                 >
-                  <select className="select" aria-required="true" data-unset={choice === undefined || undefined} data-refused={(jointly && implicated.has(m.fragment)) || undefined} value={choice ?? UNCHOSEN} disabled={busy} onChange={(e) => choose(m.fragment, e.target.value)}>
+                  <select
+                    className="select"
+                    aria-required="true"
+                    data-unset={choice === undefined || undefined}
+                    data-refused={(jointly && implicated.has(m.fragment)) || undefined}
+                    value={choice ?? UNCHOSEN}
+                    disabled={busy}
+                    onChange={(e) => choose(m.fragment, e.target.value)}
+                  >
                     <option value={UNCHOSEN} disabled>
                       Choose a section…
                     </option>
@@ -2270,7 +2880,8 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
               <div className="scope-note danger" role="alert">
                 <CircleAlert />
                 <span>
-                  Together, the sections chosen would take <span className="page-dialog-address">{lostIds}</span> away from “{target.title}”, where other links still go. Choose Top of page for one of them.
+                  Together, the sections chosen would take <span className="page-dialog-address">{lostIds}</span> away from “{target.title}
+                  ”, where other links still go. Choose Top of page for one of them.
                 </span>
               </div>
             )}
@@ -2288,9 +2899,16 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
 /** Select the header or footer element a link is in, with its content open, so its words can be checked. */
 function reviewShellLink(link: ShellPageLink) {
   // The link may have gone since (an undo, an edit): leave the selection as it is.
-  if (!getState().snapshot?.state.site.shell[link.part].nodes[link.nodeId]) return toast('That link is no longer in the header or footer.', 'info');
-  if (!goToShellPart(link.part, link.nodeId)) return toast(`No page shows the shared ${link.part}, so the link is not on any page.`, 'info');
-  setState({ selection: { owner: { kind: 'shell', id: link.part }, instancePath: [], nodeId: link.nodeId }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
+  if (!getState().snapshot?.state.site.shell[link.part].nodes[link.nodeId])
+    return toast('That link is no longer in the header or footer.', 'info');
+  if (!goToShellPart(link.part, link.nodeId))
+    return toast(`No page shows the shared ${link.part}, so the link is not on any page.`, 'info');
+  setState({
+    selection: { owner: { kind: 'shell', id: link.part }, instancePath: [], nodeId: link.nodeId },
+    rightTab: 'inspect',
+    dockOpen: true,
+    definitionMode: null
+  });
   setTimeout(() => openSection('content'), 50);
 }
 
@@ -2316,7 +2934,10 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
   const review = useMemo(() => {
     if (!st || !page || gone) return null;
     const moves = planHomeChange(st, pageId, keep).moved.filter((m) => st.pages[m.pageId]);
-    const links = shellPageLinks(st, moves.map((m) => m.pageId));
+    const links = shellPageLinks(
+      st,
+      moves.map((m) => m.pageId)
+    );
     // Header and footer elements are told apart by name when one part holds links in more than one of them.
     const owners = new Map<string, Set<string>>();
     for (const l of links) owners.set(l.part, (owners.get(l.part) ?? new Set<string>()).add(l.nodeId));
@@ -2360,7 +2981,9 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
   };
   const former = moves.find((m) => m.pageId !== pageId);
   // Which shared parts hold the links, so the heading names only those.
-  const parts = [rows.some((r) => r.link.part === 'header') && 'header', rows.some((r) => r.link.part === 'footer') && 'footer'].filter(Boolean).join(' and ');
+  const parts = [rows.some((r) => r.link.part === 'header') && 'header', rows.some((r) => r.link.part === 'footer') && 'footer']
+    .filter(Boolean)
+    .join(' and ');
   return (
     <Modal
       title={`Make “${page.title}” the home page?`}
@@ -2376,7 +2999,12 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
           <SafeButton onClick={close} disabled={busy}>
             Cancel
           </SafeButton>
-          <button className="btn btn-primary" onClick={() => void confirm()} disabled={busy || !!hold} aria-describedby={hold ? 'set-home-held' : undefined}>
+          <button
+            className="btn btn-primary"
+            onClick={() => void confirm()}
+            disabled={busy || !!hold}
+            aria-describedby={hold ? 'set-home-held' : undefined}
+          >
             Make home page
           </button>
         </>
@@ -2384,7 +3012,8 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
     >
       <div className="confirm page-dialog">
         <p id="set-home-desc" className="confirm-lead">
-          Visitors who open your site’s address will land on “{page.title}”.{former ? ` “${st.pages[former.pageId].title}” moves to an address of its own.` : ''} Links inside your site follow both pages.
+          Visitors who open your site’s address will land on “{page.title}”.
+          {former ? ` “${st.pages[former.pageId].title}” moves to an address of its own.` : ''} Links inside your site follow both pages.
         </p>
         <ul className="page-dialog-moves" aria-label="Address changes">
           {moves.map((m) => (
@@ -2407,7 +3036,13 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
         {published ? (
           <div className="page-dialog-option" data-off={!keep || undefined}>
             <label>
-              <input type="checkbox" checked={keep} disabled={busy} aria-describedby="set-home-keep-note" onChange={(e) => setKeep(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={keep}
+                disabled={busy}
+                aria-describedby="set-home-keep-note"
+                onChange={(e) => setKeep(e.target.checked)}
+              />
               <span>
                 Keep <span className="page-dialog-address">{vacated}</span> working
               </span>
@@ -2417,15 +3052,18 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
               <span>
                 {keep ? (
                   <>
-                    Bookmarks and links from other sites to <span className="page-dialog-address">{vacated}</span> are sent to “{page.title}” at <span className="page-dialog-address">/</span> instead of breaking.
+                    Bookmarks and links from other sites to <span className="page-dialog-address">{vacated}</span> are sent to “{page.title}
+                    ” at <span className="page-dialog-address">/</span> instead of breaking.
                   </>
                 ) : taker ? (
                   <>
-                    Once your site is published again, <span className="page-dialog-address">{vacated}</span> shows “{st.pages[taker.pageId].title}”, so bookmarks and links from other sites to it reach the wrong page.
+                    Once your site is published again, <span className="page-dialog-address">{vacated}</span> shows “
+                    {st.pages[taker.pageId].title}”, so bookmarks and links from other sites to it reach the wrong page.
                   </>
                 ) : (
                   <>
-                    Once your site is published again, <span className="page-dialog-address">{vacated}</span> stops working, so bookmarks and links from other sites to it will break.
+                    Once your site is published again, <span className="page-dialog-address">{vacated}</span> stops working, so bookmarks
+                    and links from other sites to it will break.
                   </>
                 )}
               </span>
@@ -2434,7 +3072,8 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
         ) : (
           <p className="page-dialog-option-note">
             <span>
-              The website hasn’t been exported with “{page.title}” at <span className="page-dialog-address">{vacated}</span>, so no old address is kept for it there.
+              The website hasn’t been exported with “{page.title}” at <span className="page-dialog-address">{vacated}</span>, so no old
+              address is kept for it there.
             </span>
           </p>
         )}
@@ -2443,7 +3082,11 @@ export function SetHomeModal({ pageId }: { pageId: string }) {
             <div className="page-dialog-heading" id="set-home-links">
               {total === 1 ? `A ${parts} link will use a new address` : `${total} ${parts} links will use new addresses`}
             </div>
-            <p className="page-dialog-block-note">{total === 1 ? 'Its words stay as they are, so check it still reads right.' : 'Their words stay as they are, so check they still read right.'}</p>
+            <p className="page-dialog-block-note">
+              {total === 1
+                ? 'Its words stay as they are, so check it still reads right.'
+                : 'Their words stay as they are, so check they still read right.'}
+            </p>
             <ScrollList className="page-dialog-list page-dialog-links" label="Header and footer links to review">
               {rows.map(({ link: l, where, count }, i) => (
                 <li key={`${l.part}:${l.nodeId}:${i}`}>
@@ -2491,7 +3134,13 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
   const [own] = useState(() => getState().modal);
   if (!def || !node)
     return (
-      <Modal title="Edit component" icon={<Badge icon={<Component />} tone="caution" />} onClose={close} describedBy={GONE_ID} footer={<GoneClose onClose={close} />}>
+      <Modal
+        title="Edit component"
+        icon={<Badge icon={<Component />} tone="caution" />}
+        onClose={close}
+        describedBy={GONE_ID}
+        footer={<GoneClose onClose={close} />}
+      >
         <GoneNotice>
           {node ? (
             'This placement now shows a different component. Select it again to edit its design.'
@@ -2519,14 +3168,29 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
     if (p.owner.kind === 'component') return `Inside ${p.label}`;
     return pageTitles.indexOf(p.label) !== pageTitles.lastIndexOf(p.label) ? `${p.label} (${st.pages[p.owner.id]?.route ?? ''})` : p.label;
   };
-  const placeIcon = (p: (typeof places)[number]) => (p.owner.kind === 'shell' ? p.owner.id === 'footer' ? <PanelBottom /> : <PanelTop /> : p.owner.kind === 'component' ? <Component /> : <FileText />);
+  const placeIcon = (p: (typeof places)[number]) =>
+    p.owner.kind === 'shell' ? (
+      p.owner.id === 'footer' ? (
+        <PanelBottom />
+      ) : (
+        <PanelTop />
+      )
+    ) : p.owner.kind === 'component' ? (
+      <Component />
+    ) : (
+      <FileText />
+    );
   /** The pages a shared or nested placement actually reaches, so the list never leaves them to be inferred. */
   const reachOfPlace = (p: (typeof places)[number]) => {
     if (p.owner.kind === 'shell') return 'shows on every page';
     if (p.owner.kind !== 'component') return '';
     const nested = reachOf(st, placesOf(st, p.owner.id));
     const times = p.nodeIds.length * Math.max(nested.appears, 1);
-    return nested.everyPage ? 'shows on every page' : nested.pages ? `shows on ${listAll(nested.titles)}${times > 1 ? `, ${times} times` : ''}` : 'not on a page yet';
+    return nested.everyPage
+      ? 'shows on every page'
+      : nested.pages
+        ? `shows on ${listAll(nested.titles)}${times > 1 ? `, ${times} times` : ''}`
+        : 'not on a page yet';
   };
   const go = async () => {
     if (busy || hold || needs) return;
@@ -2536,7 +3200,12 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
       let res: Awaited<ReturnType<typeof commitOps>> = null;
       try {
         // Checked against the project shown, so the copy is made of what this dialog described.
-        res = await commitOps([{ type: 'component.fork', definitionId: def.id }], `Make ${def.name} a project component`, undefined, snap?.revision);
+        res = await commitOps(
+          [{ type: 'component.fork', definitionId: def.id }],
+          `Make ${def.name} a project component`,
+          undefined,
+          snap?.revision
+        );
       } finally {
         if (!res) setBusy(false);
       }
@@ -2569,28 +3238,53 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
       ? `Edit ${def.name} everywhere?`
       : `Edit the ${def.name} design?`;
   // Says what the button does (opens the design for editing) and where those edits land.
-  const lead = isTheme && code
-    ? count > 1
-      ? `You edit a copy of its Svelte source, added to Your components. ${staying ? `These ${count} placements` : `All ${count} placements`} switch to it.`
-      : wide
-        ? 'You edit a copy of its Svelte source, added to Your components. This placement switches to it, so the copy shows everywhere it shows, below.'
-        : 'You edit a copy of its Svelte source, added to Your components. This placement switches to it.'
-    : isTheme
-    ? count > 1
-      ? `You edit a copy, added to Your components. ${staying ? `These ${count} placements` : `All ${count} placements`} switch to it and follow its layout, styles and starting content.`
-      : wide
-        ? 'You edit a copy, added to Your components. This placement switches to it, so its layout, styles and starting content apply everywhere it shows, below.'
-        : 'You edit a copy, added to Your components. This placement switches to it and follows its layout, styles and starting content.'
-    : count > 1
-      ? 'Changes you make to its layout, styles and starting content apply to every placement below.'
-      : wide
-        ? 'Changes you make to its layout, styles and starting content apply everywhere it shows, below.'
-        : 'Changes you make to its layout, styles and starting content apply here, and anywhere you place it later.';
+  const lead =
+    isTheme && code
+      ? count > 1
+        ? `You edit a copy of its Svelte source, added to Your components. ${staying ? `These ${count} placements` : `All ${count} placements`} switch to it.`
+        : wide
+          ? 'You edit a copy of its Svelte source, added to Your components. This placement switches to it, so the copy shows everywhere it shows, below.'
+          : 'You edit a copy of its Svelte source, added to Your components. This placement switches to it.'
+      : isTheme
+        ? count > 1
+          ? `You edit a copy, added to Your components. ${staying ? `These ${count} placements` : `All ${count} placements`} switch to it and follow its layout, styles and starting content.`
+          : wide
+            ? 'You edit a copy, added to Your components. This placement switches to it, so its layout, styles and starting content apply everywhere it shows, below.'
+            : 'You edit a copy, added to Your components. This placement switches to it and follows its layout, styles and starting content.'
+        : count > 1
+          ? 'Changes you make to its layout, styles and starting content apply to every placement below.'
+          : wide
+            ? 'Changes you make to its layout, styles and starting content apply everywhere it shows, below.'
+            : 'Changes you make to its layout, styles and starting content apply here, and anywhere you place it later.';
   const once = places[0];
-  const note = count === 1 && !wide ? (once?.owner.kind === 'component' ? `Used once, inside ${once.label}` : `Used once, on ${once ? placeName(once) : 'this page'}`) : reach.text.replace(/^./, (c) => c.toUpperCase());
-  const details: Detail[] = [{ kind: 'keep', icon: <ShieldCheck />, text: count > 1 ? 'Each placement keeps its own text, images and changes made on the page.' : 'This placement keeps its own text, images and changes made on the page.' }];
-  if (isTheme) details.push({ kind: 'keep', icon: <Package />, text: `The original ${def.name} stays in Insert, as it came with the Foundation theme.` });
-  if (isTheme && staying > 0) details.push({ kind: 'note', icon: <Info />, text: `${staying === 1 ? 'One use' : `${staying} uses`} inside other theme components stay${staying === 1 ? 's' : ''} on the original.` });
+  const note =
+    count === 1 && !wide
+      ? once?.owner.kind === 'component'
+        ? `Used once, inside ${once.label}`
+        : `Used once, on ${once ? placeName(once) : 'this page'}`
+      : reach.text.replace(/^./, (c) => c.toUpperCase());
+  const details: Detail[] = [
+    {
+      kind: 'keep',
+      icon: <ShieldCheck />,
+      text:
+        count > 1
+          ? 'Each placement keeps its own text, images and changes made on the page.'
+          : 'This placement keeps its own text, images and changes made on the page.'
+    }
+  ];
+  if (isTheme)
+    details.push({
+      kind: 'keep',
+      icon: <Package />,
+      text: `The original ${def.name} stays in Insert, as it came with the Foundation theme.`
+    });
+  if (isTheme && staying > 0)
+    details.push({
+      kind: 'note',
+      icon: <Info />,
+      text: `${staying === 1 ? 'One use' : `${staying} uses`} inside other theme components stay${staying === 1 ? 's' : ''} on the original.`
+    });
   return (
     <Modal
       title={title}
@@ -2602,14 +3296,27 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
         needs ? (
           <NeedsDeveloperModeFooter onClose={close} />
         ) : (
-        <>
-          <SafeButton onClick={close} disabled={busy}>
-            Cancel
-          </SafeButton>
-          <button className="btn btn-primary" disabled={busy || !!hold} aria-describedby={hold ? 'edit-definition-held' : undefined} onClick={() => void go()}>
-            {busy ? 'Making a copy…' : isTheme ? (code && count > 1 ? `Switch all ${count} and edit` : 'Make a copy and edit') : wide ? 'Edit everywhere' : 'Edit design'}
-          </button>
-        </>
+          <>
+            <SafeButton onClick={close} disabled={busy}>
+              Cancel
+            </SafeButton>
+            <button
+              className="btn btn-primary"
+              disabled={busy || !!hold}
+              aria-describedby={hold ? 'edit-definition-held' : undefined}
+              onClick={() => void go()}
+            >
+              {busy
+                ? 'Making a copy…'
+                : isTheme
+                  ? code && count > 1
+                    ? `Switch all ${count} and edit`
+                    : 'Make a copy and edit'
+                  : wide
+                    ? 'Edit everywhere'
+                    : 'Edit design'}
+            </button>
+          </>
         )
       }
     >
@@ -2618,7 +3325,13 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
         <p id="edit-definition-desc" className="confirm-lead">
           {lead}
         </p>
-        <Subject id="edit-definition-subject" icon={<Component />} tone="definition" name={def.name} note={isTheme ? `Foundation theme · ${note}` : note} />
+        <Subject
+          id="edit-definition-subject"
+          icon={<Component />}
+          tone="definition"
+          name={def.name}
+          note={isTheme ? `Foundation theme · ${note}` : note}
+        />
         {(count > 1 || wide) && (
           <div className="placement-block">
             <div className="field-label" id="edit-definition-places">
@@ -2695,7 +3408,8 @@ function TurnReview({
   useEffect(() => {
     let live = true;
     api.project.reviewAiTurn(entryId, snap.workspaceKey).then(
-      (r) => live && setGot({ key, ...(r.ok && r.review ? { review: r.review } : { message: r.message ?? 'This turn can’t be reviewed.' }) }),
+      (r) =>
+        live && setGot({ key, ...(r.ok && r.review ? { review: r.review } : { message: r.message ?? 'This turn can’t be reviewed.' }) }),
       (e: unknown) => live && setGot({ key, message: errorText(e) })
     );
     return () => {
@@ -2740,12 +3454,18 @@ function TurnReview({
           )}
           {/* Its notes and files can still be named when History has lost the versions of its documents. */}
           {review.detailsLost ? (
-            <p className="muted">{review.changes.length ? 'History no longer holds what it changed in its documents.' : 'History no longer holds what it changed.'}</p>
+            <p className="muted">
+              {review.changes.length
+                ? 'History no longer holds what it changed in its documents.'
+                : 'History no longer holds what it changed.'}
+            </p>
           ) : (
             !review.changes.length && <p className="muted">Nothing it changed can be described here.</p>
           )}
           {/* The components it changed, as they looked before it and after it (#3477). */}
-          {entries.some((e) => e.id === entryId && !!e.components) && <TurnPictures entryId={entryId} workspaceKey={snap.workspaceKey} load={api.project.aiTurnCaptures} />}
+          {entries.some((e) => e.id === entryId && !!e.components) && (
+            <TurnPictures entryId={entryId} workspaceKey={snap.workspaceKey} load={api.project.aiTurnCaptures} />
+          )}
           {review.later.length > 0 && (
             <>
               <h4>Changes made after it</h4>
@@ -2755,7 +3475,11 @@ function TurnReview({
                     <span className="turn-review-label">
                       {l.source === 'ai' ? <Sparkles aria-hidden="true" /> : <User aria-hidden="true" />}
                       <span className="grow">{l.label}</span>
-                      {l.relation === 'depends' ? <span className="badge amber">Depends on this turn</span> : plan?.revert.ok ? <span className="badge green">Kept</span> : null}
+                      {l.relation === 'depends' ? (
+                        <span className="badge amber">Depends on this turn</span>
+                      ) : plan?.revert.ok ? (
+                        <span className="badge green">Kept</span>
+                      ) : null}
                     </span>
                     {l.reason && <span className="turn-review-reason">{l.reason}</span>}
                     {l.changes.length > 0 && (
@@ -2774,7 +3498,15 @@ function TurnReview({
             <div className="turn-review-actions">
               {plan.revert.ok ? (
                 <div className="turn-review-action">
-                  <button className="btn btn-sm btn-primary" disabled={off} aria-describedby={revertNote} onClick={() => ((acted.current = true), onRevert({ revision: review.revision, history: review.history }, `Undid “${name}” on its own.`))}>
+                  <button
+                    className="btn btn-sm btn-primary"
+                    disabled={off}
+                    aria-describedby={revertNote}
+                    onClick={() => (
+                      (acted.current = true),
+                      onRevert({ revision: review.revision, history: review.history }, `Undid “${name}” on its own.`)
+                    )}
+                  >
                     <Undo2 /> Undo this turn only
                   </button>
                   <p id={revertNote}>
@@ -2787,7 +3519,13 @@ function TurnReview({
               )}
               {plan.step && (
                 <div className="turn-review-action">
-                  <button className="btn btn-sm" disabled={off} aria-label={plan.step.name} aria-describedby={stepNote} onClick={() => ((acted.current = true), onStep(plan.step!.index))}>
+                  <button
+                    className="btn btn-sm"
+                    disabled={off}
+                    aria-label={plan.step.name}
+                    aria-describedby={stepNote}
+                    onClick={() => ((acted.current = true), onStep(plan.step!.index))}
+                  >
                     {plan.step.direction === 'undo' ? <Undo2 /> : <Redo2 />} {plan.step.text}
                   </button>
                   <p id={stepNote}>{plan.step.note}</p>
@@ -2828,7 +3566,13 @@ export function HistoryModal() {
     if (m?.kind === 'history') setState({ modal: { ...m, tab: next === 'versions' ? 'versions' : undefined } });
   };
   return (
-    <Modal title="History" icon={<History />} onClose={() => setState({ modal: null })} busy={busy} footer={<span ref={setFoot} className="history-foot" />}>
+    <Modal
+      title="History"
+      icon={<History />}
+      onClose={() => setState({ modal: null })}
+      busy={busy}
+      footer={<span ref={setFoot} className="history-foot" />}
+    >
       <div className="history-body">
         <Tabs<HistoryTab>
           value={tab}
@@ -2838,8 +3582,18 @@ export function HistoryModal() {
           keepMounted
           panelClassName="history-panel"
           options={[
-            { value: 'changes', label: 'Changes', icon: <Undo2 aria-hidden="true" />, panel: () => <ChangesPanel active={tab === 'changes'} foot={foot} holding={busy} /> },
-            { value: 'versions', label: 'Saved versions', icon: <Bookmark aria-hidden="true" />, panel: () => <SavedVersionsPanel active={tab === 'versions'} foot={foot} onBusy={setBusy} /> }
+            {
+              value: 'changes',
+              label: 'Changes',
+              icon: <Undo2 aria-hidden="true" />,
+              panel: () => <ChangesPanel active={tab === 'changes'} foot={foot} holding={busy} />
+            },
+            {
+              value: 'versions',
+              label: 'Saved versions',
+              icon: <Bookmark aria-hidden="true" />,
+              panel: () => <SavedVersionsPanel active={tab === 'versions'} foot={foot} onBusy={setBusy} />
+            }
           ]}
         />
       </div>
@@ -2849,7 +3603,16 @@ export function HistoryModal() {
 
 type Entry = ProjectSnapshot['history']['entries'][number];
 /** Who made a change, as its row says it. An AI step a live-session guest asked for names the guest (#769). */
-const changeBy = (e: Entry) => (e.source === 'ai' ? (e.guestName ? `AI for ${e.guestName} (guest)` : 'AI') : e.source === 'system' ? 'Outside the app' : e.guestName ? `${e.guestName} (guest)` : 'You');
+const changeBy = (e: Entry) =>
+  e.source === 'ai'
+    ? e.guestName
+      ? `AI for ${e.guestName} (guest)`
+      : 'AI'
+    : e.source === 'system'
+      ? 'Outside the app'
+      : e.guestName
+        ? `${e.guestName} (guest)`
+        : 'You';
 /** Its glyph: two people for a live-session guest, the AI's sparkles, a synced folder for a change made outside. Your
  *  own changes have none: they are most of History, and the rest stand out against them. */
 function ChangeGlyph({ e }: { e: Entry }) {
@@ -2867,7 +3630,9 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const focusId = useStore((s) => (s.modal?.kind === 'history' ? s.modal.entryId : undefined));
   // Opened from an AI turn's card to review it (issue 164): its review leads, and focus starts on it, never on a row
   // that would step History at a key press.
-  const reviewing = useStore((s) => (s.modal?.kind === 'history' && s.modal.review && s.modal.opening === s.snapshot?.workspaceKey ? s.modal.entryId : undefined));
+  const reviewing = useStore((s) =>
+    s.modal?.kind === 'history' && s.modal.review && s.modal.opening === s.snapshot?.workspaceKey ? s.modal.entryId : undefined
+  );
   const all = snap?.history.entries ?? [];
   const cursor = appliedCount(all);
   // Newest first, each with its place in History, which is oldest first.
@@ -2884,26 +3649,39 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   });
   const isOpen = (r: HistoryRun) => r.size > 1 && opened.has(r.key);
   const [toggled, setToggled] = useState('');
-  const toggle = (r: HistoryRun, open = !isOpen(r)) =>
-    (setToggled(open ? `Showing each of the ${r.size} changes.` : `${r.size} changes shown as one.`),
+  const toggle = (r: HistoryRun, open = !isOpen(r)) => (
+    setToggled(open ? `Showing each of the ${r.size} changes.` : `${r.size} changes shown as one.`),
     setOpened((was) => {
       const next = new Set(was);
       if (open) next.add(r.key);
       else next.delete(r.key);
       return next;
-    }));
+    })
+  );
   // The list is one Tab stop: the row last focused, else the change asked for, else where History stands now. A
   // change inside a closed run stops on the run. Stops name an entry, or a run as `run:{key}`.
   const [stop, setStop] = useState<string | null>(null);
   // `start` is the Before-these-changes marker, a stop only while every change is undone.
-  const hasStop = (id: string | null) => !!id && (id === 'start' ? cursor === 0 && all.length > 0 : id.startsWith('run:') ? runs.some((r) => r.size > 1 && `run:${r.key}` === id) : has(id));
+  const hasStop = (id: string | null) =>
+    !!id &&
+    (id === 'start'
+      ? cursor === 0 && all.length > 0
+      : id.startsWith('run:')
+        ? runs.some((r) => r.size > 1 && `run:${r.key}` === id)
+        : has(id));
   const stopFor = (id: string | undefined) => {
     const i = id ? all.findIndex((e) => e.id === id) : -1;
     const run = i < 0 ? undefined : runOf(i);
     return run && run.size > 1 && !isOpen(run) ? `run:${run.key}` : id;
   };
   // With every change undone, History stands before them all: focus starts on that marker, where Enter does nothing.
-  const wanted = hasStop(stop) ? stop! : has(focusId) ? focusId : cursor === 0 && all.length > 0 ? 'start' : (all[cursor - 1] ?? all.at(-1))?.id;
+  const wanted = hasStop(stop)
+    ? stop!
+    : has(focusId)
+      ? focusId
+      : cursor === 0 && all.length > 0
+        ? 'start'
+        : (all[cursor - 1] ?? all.at(-1))?.id;
   const tabId = wanted === 'start' || wanted?.startsWith('run:') ? wanted : stopFor(wanted);
   // Until the pointer is used in the list, the row focus started on keeps its ring: the dialog's safe default is seen.
   const [fresh, setFresh] = useState(true);
@@ -2955,14 +3733,20 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const root = el?.closest<HTMLElement>('.history-scroll');
     if (!el || !root || typeof IntersectionObserver === 'undefined') return setNowSeen(true);
     // Under the sticky day heading counts as out of sight.
-    const seen = new IntersectionObserver(([e]) => setNowSeen(e.intersectionRatio >= 0.6), { root, rootMargin: '-30px 0px 0px 0px', threshold: [0, 0.6, 1] });
+    const seen = new IntersectionObserver(([e]) => setNowSeen(e.intersectionRatio >= 0.6), {
+      root,
+      rootMargin: '-30px 0px 0px 0px',
+      threshold: [0, 0.6, 1]
+    });
     seen.observe(el);
     return () => seen.disconnect();
   }, [cursor, all.length, active, opened]);
   const showNow = () => {
     const el = nowRow.current;
     el?.scrollIntoView({ block: 'center' });
-    (el?.querySelector<HTMLElement>('.history-step') ?? (el?.classList.contains('history-start') ? el : null))?.focus({ preventScroll: true });
+    (el?.querySelector<HTMLElement>('.history-step') ?? (el?.classList.contains('history-start') ? el : null))?.focus({
+      preventScroll: true
+    });
   };
   // Focus starts on the list's Tab stop, and stays there while the menu that opened History finishes closing.
   const startRef = useRef<HTMLElement | null>(null);
@@ -2997,23 +3781,34 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const key = snap.workspaceKey;
     stepping.current = true;
     setWaitFor(Infinity);
-    run(snap).then(
-      (r) => {
-        if (getState().snapshot?.workspaceKey !== key) return;
-        // A step that was made is said for History as the step left it; one that failed, for History as it is.
-        const now = getState().snapshot;
-        const nowAll = now?.history.entries ?? [];
-        const here = (revision: number, entries: typeof nowAll) => `${revision}|${entries.length}|${appliedCount(entries)}|${entries.at(-1)?.id ?? ''}`;
-        setSaid(r.ok ? { text: done, failed: false, at: '', want: r.revision } : { text: r.error?.message ?? 'That step could not be made.', failed: true, at: here(now?.revision ?? 0, nowAll) });
-        setWaitFor(r.ok ? r.revision : null);
-      },
-      (e: unknown) => {
-        const now = getState().snapshot;
-        const nowAll = now?.history.entries ?? [];
-        setSaid({ text: errorText(e), failed: true, at: `${now?.revision ?? 0}|${nowAll.length}|${appliedCount(nowAll)}|${nowAll.at(-1)?.id ?? ''}` });
-        setWaitFor(null);
-      }
-    ).finally(() => (stepping.current = false));
+    run(snap)
+      .then(
+        (r) => {
+          if (getState().snapshot?.workspaceKey !== key) return;
+          // A step that was made is said for History as the step left it; one that failed, for History as it is.
+          const now = getState().snapshot;
+          const nowAll = now?.history.entries ?? [];
+          const here = (revision: number, entries: typeof nowAll) =>
+            `${revision}|${entries.length}|${appliedCount(entries)}|${entries.at(-1)?.id ?? ''}`;
+          setSaid(
+            r.ok
+              ? { text: done, failed: false, at: '', want: r.revision }
+              : { text: r.error?.message ?? 'That step could not be made.', failed: true, at: here(now?.revision ?? 0, nowAll) }
+          );
+          setWaitFor(r.ok ? r.revision : null);
+        },
+        (e: unknown) => {
+          const now = getState().snapshot;
+          const nowAll = now?.history.entries ?? [];
+          setSaid({
+            text: errorText(e),
+            failed: true,
+            at: `${now?.revision ?? 0}|${nowAll.length}|${appliedCount(nowAll)}|${nowAll.at(-1)?.id ?? ''}`
+          });
+          setWaitFor(null);
+        }
+      )
+      .finally(() => (stepping.current = false));
   };
   const go = (i: number, run?: HistoryRun) => {
     const step = run ? runStep(all, run) : historyStep(all, i);
@@ -3045,7 +3840,14 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     // The before-all marker is in the arrow order too, under the oldest change, so a jump to it can come back up.
     const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.history-step, .history-start')];
     const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-    const n = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : e.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
+    const n =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? rows.length - 1
+          : e.key === 'ArrowDown'
+            ? Math.min(rows.length - 1, at + 1)
+            : Math.max(0, at - 1);
     if (!rows[n] || n === at) return;
     e.preventDefault();
     rows[n].focus();
@@ -3067,7 +3869,13 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const nowName = cursor === 0 ? null : all[cursor - 1].label;
   const nowWhere = [
     cursor > 0 ? dayAndTime(all[cursor - 1].time) : null,
-    cursor === all.length ? (cursor > 0 ? 'the latest change' : null) : cursor === 0 ? `${undoneCount === 1 ? 'the change' : `all ${undoneCount} changes`} undone` : `${undoneCount} newer ${undoneCount === 1 ? 'change' : 'changes'} undone`
+    cursor === all.length
+      ? cursor > 0
+        ? 'the latest change'
+        : null
+      : cursor === 0
+        ? `${undoneCount === 1 ? 'the change' : `all ${undoneCount} changes`} undone`
+        : `${undoneCount} newer ${undoneCount === 1 ? 'change' : 'changes'} undone`
   ]
     .filter(Boolean)
     .join(' · ');
@@ -3100,7 +3908,9 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const who = whoOf(e);
     // Inside an open run, every change is told to the second once any two of them share a minute.
     const sameMinute = !!inRun && new Set(all.slice(inRun.from, inRun.to + 1).map((n) => clock(n.time))).size < inRun.size;
-    const when = [!e.applied && 'Undone', who, whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time)].filter(Boolean).join(' · ');
+    const when = [!e.applied && 'Undone', who, whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time)]
+      .filter(Boolean)
+      .join(' · ');
     const said = `${whole ? `${whole.size} changes, ${isOpen(whole) ? 'shown below' : 'Right arrow shows each'}, ` : ''}${e.source === 'ai' ? (e.guestName ? `by AI, for ${e.guestName}, a guest` : 'by AI') : e.source === 'system' ? 'from outside the app' : e.guestName ? `by ${e.guestName}, a guest` : 'by you'}, ${whole ? `${fullWhen(all[whole.from].time)} to ${fullWhen(all[whole.to].time)}` : fullWhen(e.time)}${e.applied ? '' : ', undone'}`;
     return (
       <button
@@ -3148,12 +3958,34 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const footer = (
     <>
       {/* The button says Undo or Redo; the tooltip says which change that takes back or brings back, or why it can't. */}
-      <Tooltip side="top" state={lock ? lock.text : !snap?.history.canUndo ? 'Nothing to undo' : snap.history.undoLabel ? `Takes back “${snap.history.undoLabel}”` : 'Takes back the last change'}>
+      <Tooltip
+        side="top"
+        state={
+          lock
+            ? lock.text
+            : !snap?.history.canUndo
+              ? 'Nothing to undo'
+              : snap.history.undoLabel
+                ? `Takes back “${snap.history.undoLabel}”`
+                : 'Takes back the last change'
+        }
+      >
         <button className="btn" disabled={!snap?.history.canUndo || locked} onClick={() => (setSaid(null), projectHistory('undo'))}>
           <Undo2 /> Undo
         </button>
       </Tooltip>
-      <Tooltip side="top" state={lock ? lock.text : !snap?.history.canRedo ? 'Nothing to redo' : snap.history.redoLabel ? `Brings back “${snap.history.redoLabel}”` : 'Brings back the last change'}>
+      <Tooltip
+        side="top"
+        state={
+          lock
+            ? lock.text
+            : !snap?.history.canRedo
+              ? 'Nothing to redo'
+              : snap.history.redoLabel
+                ? `Brings back “${snap.history.redoLabel}”`
+                : 'Brings back the last change'
+        }
+      >
         <button className="btn" disabled={!snap?.history.canRedo || locked} onClick={() => (setSaid(null), projectHistory('redo'))}>
           <Redo2 /> Redo
         </button>
@@ -3227,7 +4059,14 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
           </span>
         )}
         {entries.length > 0 && (
-          <div ref={listRef} className={`history-steps${locked ? ' locked' : ''}${slot ? ' slotted' : ''}`} role="group" aria-label="Changes" onKeyDown={onKeyDown} onPointerDown={() => setFresh(false)}>
+          <div
+            ref={listRef}
+            className={`history-steps${locked ? ' locked' : ''}${slot ? ' slotted' : ''}`}
+            role="group"
+            aria-label="Changes"
+            onKeyDown={onKeyDown}
+            onPointerDown={() => setFresh(false)}
+          >
             {days.map((day, d) => (
               <section key={day.key} className="history-day" aria-labelledby={`history-day-${day.key}`}>
                 <h3 className="history-day-head" id={`history-day-${day.key}`}>
@@ -3236,7 +4075,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                 <ol className="history-list">
                   {day.runs.map((run) => {
                     const open = isOpen(run);
-                    const marks = (i: number, key: string) => `${all[i].applied ? '' : 'undone'}${all[i].id === focusId ? ' focus' : ''}${inStep(i) ? ' in-step' : ''}${aimed && aim?.key === key ? ' aim' : ''}`;
+                    const marks = (i: number, key: string) =>
+                      `${all[i].applied ? '' : 'undone'}${all[i].id === focusId ? ' focus' : ''}${inStep(i) ? ' in-step' : ''}${aimed && aim?.key === key ? ' aim' : ''}`;
                     if (run.size === 1)
                       return (
                         <li key={run.key} ref={run.from === cursor - 1 ? nowRef : undefined} className={marks(run.from, all[run.from].id)}>
@@ -3247,8 +4087,22 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                     // The whole run is tinted when a step takes all of it; inside an open run each change is marked.
                     const all_in = inStep(run.from) && inStep(run.to);
                     return (
-                      <li key={run.key} ref={holdsNow && !open ? nowRef : undefined} className={`history-run${open ? ' open' : ''} ${marks(run.to, `run:${run.key}`)}${all_in ? '' : ' part'}`}>
-                        <button type="button" className="history-run-toggle" tabIndex={-1} aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} each of the ${run.size} changes`} onClick={(ev) => (toggle(run), ev.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > .history-step')?.focus())}>
+                      <li
+                        key={run.key}
+                        ref={holdsNow && !open ? nowRef : undefined}
+                        className={`history-run${open ? ' open' : ''} ${marks(run.to, `run:${run.key}`)}${all_in ? '' : ' part'}`}
+                      >
+                        <button
+                          type="button"
+                          className="history-run-toggle"
+                          tabIndex={-1}
+                          aria-expanded={open}
+                          aria-label={`${open ? 'Hide' : 'Show'} each of the ${run.size} changes`}
+                          onClick={(ev) => (
+                            toggle(run),
+                            ev.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > .history-step')?.focus()
+                          )}
+                        >
                           <ChevronRight aria-hidden="true" />
                         </button>
                         {stepButton(run.to, { run })}

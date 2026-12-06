@@ -14,7 +14,18 @@
 import { randomBytes } from 'node:crypto';
 import type { HostingCapabilities, WebServerBackup, WebServerFolder, WebServerIdentityShown } from '@shared/hosting';
 import { HostingError, type DeployFile, type DeployRequest, type HostingProviderAdapter } from './provider';
-import { credentialSecrets, ExistingSiteError, existingSiteMessage, inspectWebServer, normalizeFolder, restartWebServerApp, uploadToWebServer, WebServerError, type WebServerConnector, type WebServerTarget } from './web-server';
+import {
+  credentialSecrets,
+  ExistingSiteError,
+  existingSiteMessage,
+  inspectWebServer,
+  normalizeFolder,
+  restartWebServerApp,
+  uploadToWebServer,
+  WebServerError,
+  type WebServerConnector,
+  type WebServerTarget
+} from './web-server';
 import { writeWebServerBackup } from './web-server-backup';
 import type { WebServerLog } from './web-server-log';
 import type { WebServerCredential } from './web-server-credentials';
@@ -26,10 +37,13 @@ import { newRelease, type AppRelease } from './web-server-release';
  * whose variables are read and set through the server's Node.js selector where Builder sets the app up, and named for
  * the author to set in cPanel anywhere else (#3342).
  */
-export const WEB_SERVER_CAPABILITIES: HostingCapabilities = { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: true, domains: false } } };
+export const WEB_SERVER_CAPABILITIES: HostingCapabilities = {
+  targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: true, domains: false } }
+};
 
 /** What a publish to a web server says when it stopped while files were going into place. */
-export const WEB_SERVER_OUTCOME_UNKNOWN = 'Publishing stopped while files were going into place, so the server may have part of the new version. Publish again to finish it: the upload picks up where it stopped.';
+export const WEB_SERVER_OUTCOME_UNKNOWN =
+  'Publishing stopped while files were going into place, so the server may have part of the new version. Publish again to finish it: the upload picks up where it stopped.';
 
 /** The uploader's target: the folder as its binding keeps it, signed in to with `credential`. */
 export function webServerTarget(server: WebServerFolder, credential: WebServerCredential): WebServerTarget {
@@ -39,7 +53,9 @@ export function webServerTarget(server: WebServerFolder, credential: WebServerCr
     port: server.port,
     username: server.username,
     folder: server.folder,
-    ...(server.auth === 'key' ? { privateKey: credential.privateKey, ...(credential.passphrase ? { passphrase: credential.passphrase } : {}) } : { password: credential.password }),
+    ...(server.auth === 'key'
+      ? { privateKey: credential.privateKey, ...(credential.passphrase ? { passphrase: credential.passphrase } : {}) }
+      : { password: credential.password }),
     ...(server.trustedFingerprint ? { trustedFingerprint: server.trustedFingerprint } : {})
   };
 }
@@ -48,7 +64,9 @@ export function webServerTarget(server: WebServerFolder, credential: WebServerCr
  * What a web server asks of the author before anything is sent: an identity to accept, or what to do about the website
  * there. `app`: the Node.js app in the folder as it was found, when the question is whether to change it (#3341).
  */
-export type WebServerQuestion = { code: 'untrusted-server'; message: string; identity: WebServerIdentityShown } | { code: 'existing-site'; message: string; found: string[]; app?: string };
+export type WebServerQuestion =
+  | { code: 'untrusted-server'; message: string; identity: WebServerIdentityShown }
+  | { code: 'existing-site'; message: string; found: string[]; app?: string };
 
 export interface WebServerHostAdapter extends HostingProviderAdapter {
   /** Every value of the credential, which nothing said or published may hold. */
@@ -102,7 +120,14 @@ export interface WebServerHostOptions {
 
 /** The identity a server showed, with only what is shown to the author. */
 const shownIdentity = (e: WebServerError): WebServerIdentityShown | null =>
-  e.identity ? { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) } : null;
+  e.identity
+    ? {
+        kind: e.identity.kind,
+        fingerprint: e.identity.fingerprint,
+        changed: e.identity.changed,
+        ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {})
+      }
+    : null;
 
 export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAdapter {
   const target = webServerTarget(opts.server, opts.credential);
@@ -111,10 +136,12 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
   let managed: boolean | 'unsure' = false;
   /** The app the author agreed to change, as they were shown it. */
   const approved = opts.replaceSite ? (opts.replaceApp ?? null) : null;
-  const unavailable = () => Promise.reject(new HostingError('unavailable', 'A web server is reached with its own password or key, not a token.'));
+  const unavailable = () =>
+    Promise.reject(new HostingError('unavailable', 'A web server is reached with its own password or key, not a token.'));
   /** Keeps what a failure asks of the author, and gives the failure back. */
   const asked = (e: unknown): unknown => {
-    if (e instanceof ExistingSiteError) host.question = { code: 'existing-site', message: e.message, found: [...e.found], ...(e.app ? { app: e.app } : {}) };
+    if (e instanceof ExistingSiteError)
+      host.question = { code: 'existing-site', message: e.message, found: [...e.found], ...(e.app ? { app: e.app } : {}) };
     else if (e instanceof WebServerError && e.code === 'untrusted-server') {
       const identity = shownIdentity(e);
       if (identity) host.question = { code: 'untrusted-server', message: e.message, identity };
@@ -158,13 +185,20 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
     },
     deployFiles(_token, request) {
       // A static site's files go in a folder; a Node.js app's folder takes a full site's build alone.
-      if (opts.app) return Promise.reject(new HostingError('unsupported-target', 'A Node.js app takes a site with a server, so nothing was published.'));
+      if (opts.app)
+        return Promise.reject(
+          new HostingError('unsupported-target', 'A Node.js app takes a site with a server, so nothing was published.')
+        );
       return upload(request, request.files, false);
     },
     deployServer(_token, request) {
-      if (!opts.app || request.kind !== 'app') return Promise.reject(new HostingError('unsupported-target', 'A web server folder takes a static site, so nothing was published.'));
+      if (!opts.app || request.kind !== 'app')
+        return Promise.reject(new HostingError('unsupported-target', 'A web server folder takes a static site, so nothing was published.'));
       // The password check is not built for a web server: never put live without it (the controller stops it first).
-      if (request.passwordGate) return Promise.reject(new HostingError('unsupported-target', 'SiteOrigin Builder can’t check a password on a web server yet, so nothing was published.'));
+      if (request.passwordGate)
+        return Promise.reject(
+          new HostingError('unsupported-target', 'SiteOrigin Builder can’t check a password on a web server yet, so nothing was published.')
+        );
       // Its parts are in the app's own folder (node-server-layout.ts), so every file goes where its path says.
       const { assets, server, config } = request.artifact;
       return upload(request, [...assets.files, ...server.files, ...config.files], true);

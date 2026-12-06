@@ -28,7 +28,12 @@ const rail = (id) => win.locator(`.rail [data-rail="${id}"]`);
 const modeGroup = win.getByRole('radiogroup', { name: 'Mode', exact: true });
 const modeButton = (name) => modeGroup.getByRole('radio', { name, exact: true });
 /** The canvas's own controls in the toolbar: the Mode switch, the width presets and field, and zoom (#2887). */
-const canvasControls = async () => ({ mode: await modeGroup.count(), presets: await win.getByRole('radiogroup', { name: 'Preview width', exact: true }).count(), width: await win.getByLabel('Preview width in pixels').count(), zoom: await win.locator('.toolbar .zoom-btn').count() });
+const canvasControls = async () => ({
+  mode: await modeGroup.count(),
+  presets: await win.getByRole('radiogroup', { name: 'Preview width', exact: true }).count(),
+  width: await win.getByLabel('Preview width in pixels').count(),
+  zoom: await win.locator('.toolbar .zoom-btn').count()
+});
 const holder = win.locator('.seo-view-holder');
 const view = win.getByRole('region', { name: 'SEO view' });
 const panel = win.locator('.seo-panel');
@@ -40,7 +45,9 @@ const placeShown = win.locator('.toolbar .toolbar-page .page');
 const canvasInert = () => win.locator('.canvas-holder').evaluate((el) => el.hasAttribute('inert'));
 /** No window of the app is shown or focused: the run is headless throughout. */
 const noWindowShown = async (where) => {
-  const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
+  const windows = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() }))
+  );
   assert.ok(windows.length > 0 && windows.every((w) => !w.visible), `${where}: no window is shown (${JSON.stringify(windows)})`);
 };
 
@@ -48,7 +55,14 @@ step('a blog with a published post and a draft');
 await apply(
   [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', draft: false },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2027-03-02',
+      draft: false
+    },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14' }
   ],
   'Add posts'
@@ -87,16 +101,35 @@ const overview = view.locator('.seo-ov');
 await eventually(async () => assert.equal(await overview.isVisible(), true, 'nothing is chosen yet: the view shows the overview'));
 await eventually(async () => assert.equal(await placeShown.innerText(), 'SEO', 'the toolbar names the view'));
 await eventually(async () => assert.equal(await dockShown(), false, 'the right panel steps aside for the view (#2899)'));
-assert.equal(await inspector.locator('.insp-workspace-note').textContent(), 'Nothing to inspect in the SEO view.', 'and the Inspector has nothing of the view’s');
-assert.equal(await inspector.locator('input, textarea, select, [contenteditable="true"]').count(), 0, 'nothing in the Inspector changes the page under the view');
+assert.equal(
+  await inspector.locator('.insp-workspace-note').textContent(),
+  'Nothing to inspect in the SEO view.',
+  'and the Inspector has nothing of the view’s'
+);
+assert.equal(
+  await inspector.locator('input, textarea, select, [contenteditable="true"]').count(),
+  0,
+  'nothing in the Inspector changes the page under the view'
+);
 assert.ok(!(await inspector.innerText()).includes(sectionName), 'Home’s section is out of the Inspector');
-assert.deepEqual(await canvasControls(), { mode: 0, presets: 0, width: 0, zoom: 0 }, 'the canvas’s own controls, the Mode switch with them, leave the toolbar while the view covers it');
+assert.deepEqual(
+  await canvasControls(),
+  { mode: 0, presets: 0, width: 0, zoom: 0 },
+  'the canvas’s own controls, the Mode switch with them, leave the toolbar while the view covers it'
+);
 assert.equal(await crumbs.count(), 0, 'no path in the status bar leads to the section under the view');
 await noWindowShown('opening the view');
 
 step('the list: pages in the site’s page order, then posts by collection, drafts included');
 const groups = await panel.locator('.seo-group').evaluateAll((els) =>
-  els.map((g) => ({ head: g.querySelector('.seo-group-head')?.textContent, rows: [...g.querySelectorAll('.seo-open')].map((b) => ({ title: b.querySelector('.seo-row-title')?.textContent, address: b.querySelector('.seo-row-address')?.textContent, draft: [...b.querySelectorAll('.badge')].some((x) => x.textContent === 'Draft') })) }))
+  els.map((g) => ({
+    head: g.querySelector('.seo-group-head')?.textContent,
+    rows: [...g.querySelectorAll('.seo-open')].map((b) => ({
+      title: b.querySelector('.seo-row-title')?.textContent,
+      address: b.querySelector('.seo-row-address')?.textContent,
+      draft: [...b.querySelectorAll('.badge')].some((x) => x.textContent === 'Draft')
+    }))
+  }))
 );
 assert.deepEqual(
   groups.map((g) => g.head),
@@ -117,7 +150,10 @@ assert.deepEqual(groups[1].rows, [
 
 step('the overview: a row per page and post, drafts marked, the ones with something to fix first');
 const ovRow = (key) => overview.locator(`[data-seo-row="${key}"]`);
-const ovRows = () => overview.locator('tbody .seo-ov-row').evaluateAll((els) => els.map((r) => ({ key: r.dataset.seoRow, level: r.dataset.level, draft: !!r.querySelector('th .badge') })));
+const ovRows = () =>
+  overview
+    .locator('tbody .seo-ov-row')
+    .evaluateAll((els) => els.map((r) => ({ key: r.dataset.seoRow, level: r.dataset.level, draft: !!r.querySelector('th .badge') })));
 const pageKeys = s0.site.pageOrder.map((id) => `page:${id}`);
 const postKeys = ['archive:posts', 'entry:posts:en_spring', 'entry:posts:en_winter'];
 let rows = await ovRows();
@@ -150,14 +186,29 @@ assert.notEqual(await ovRow(`page:${about.id}`).getAttribute('data-level'), 'ok'
 await apply(
   [
     { type: 'site.update', socialImage: imported.assetIds[0] },
-    { type: 'page.update', pageId: about.id, description: 'Meet the designers behind Riverside Studio, and how a calm, practical room comes together.' }
+    {
+      type: 'page.update',
+      pageId: about.id,
+      description: 'Meet the designers behind Riverside Studio, and how a calm, practical room comes together.'
+    }
   ],
   'Share and describe About'
 );
-await eventually(async () => assert.equal(await ovRow(`page:${about.id}`).getAttribute('data-level'), 'ok', 'About has nothing left to fix, without reopening the view'));
+await eventually(async () =>
+  assert.equal(
+    await ovRow(`page:${about.id}`).getAttribute('data-level'),
+    'ok',
+    'About has nothing left to fix, without reopening the view'
+  )
+);
 const aboutText = await ovRow(`page:${about.id}`).innerText();
-for (const shown of ['Meet the designers behind Riverside Studio', 'Site image', 'Can be listed']) assert.ok(aboutText.includes(shown), `About’s row shows “${shown}”: ${aboutText}`);
-assert.match(await ovRow('entry:posts:en_winter').innerText(), /Kept out of search until published/, 'the draft says it is kept out of search until it is published');
+for (const shown of ['Meet the designers behind Riverside Studio', 'Site image', 'Can be listed'])
+  assert.ok(aboutText.includes(shown), `About’s row shows “${shown}”: ${aboutText}`);
+assert.match(
+  await ovRow('entry:posts:en_winter').innerText(),
+  /Kept out of search until published/,
+  'the draft says it is kept out of search until it is published'
+);
 rows = await ovRows();
 assert.ok(sortedByLevel(rows), 'and the order follows');
 const toFix = rows.filter((r) => r.level !== 'ok' && r.level !== 'excluded').map((r) => r.key);
@@ -167,7 +218,11 @@ step('one search and filter bar in the centre, with live count, Back focus, and 
 assert.equal(await win.locator('input[aria-label="Search by title or address"]').count(), 1, 'one search box across the SEO view');
 assert.equal(await win.locator('select[aria-label="Show"]').count(), 1, 'one Show filter across the SEO view');
 assert.equal(await win.getByRole('checkbox', { name: 'Problems only' }).count(), 1, 'one Problems only checkbox across the SEO view');
-assert.equal(await panel.locator('input[aria-label="Search by title or address"], select[aria-label="Show"], input[type="checkbox"]').count(), 0, 'the sidebar has no duplicate filter bar');
+assert.equal(
+  await panel.locator('input[aria-label="Search by title or address"], select[aria-label="Show"], input[type="checkbox"]').count(),
+  0,
+  'the sidebar has no duplicate filter bar'
+);
 const searchInput = overview.getByRole('textbox', { name: 'Search by title or address' });
 const scopeSelect = overview.getByRole('combobox', { name: 'Show' });
 const filter = overview.getByRole('checkbox', { name: 'Problems only' });
@@ -175,17 +230,39 @@ const liveCount = overview.locator('[aria-live="polite"]');
 assert.equal(await liveCount.count(), 1, 'one polite live region announces filter counts');
 assert.equal(await liveCount.getAttribute('aria-hidden'), null, 'the live region is exposed to screen readers');
 await filter.check();
-await eventually(async () => assert.deepEqual((await ovRows()).map((r) => r.key), toFix, 'only the rows with something to fix'));
+await eventually(async () =>
+  assert.deepEqual(
+    (await ovRows()).map((r) => r.key),
+    toFix,
+    'only the rows with something to fix'
+  )
+);
 assert.equal(await liveCount.textContent(), `${toFix.length} of ${rows.length} listed`, 'the live region announces the filtered count');
 assert.equal(await ovRow(`page:${about.id}`).count(), 0, 'About is left out');
 // Tab from Problems only reaches table rows sequentially; open a non-first row when several have problems.
 const opening = toFix[1] ?? toFix[0];
 await filter.focus();
 await win.keyboard.press('Tab');
-await eventually(async () => assert.equal(await ovRow(toFix[0]).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Tab reaches the first table row'));
+await eventually(async () =>
+  assert.equal(
+    await ovRow(toFix[0])
+      .locator('.seo-ov-open')
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'Tab reaches the first table row'
+  )
+);
 if (toFix.length > 1) {
   await win.keyboard.press('Tab');
-  await eventually(async () => assert.equal(await ovRow(opening).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Tab advances to the next table row'));
+  await eventually(async () =>
+    assert.equal(
+      await ovRow(opening)
+        .locator('.seo-ov-open')
+        .evaluate((el) => el === document.activeElement),
+      true,
+      'Tab advances to the next table row'
+    )
+  );
 }
 await win.keyboard.press('Enter');
 const back = view.getByRole('button', { name: 'Back to overview' });
@@ -196,10 +273,20 @@ await eventually(async () => assert.equal(await back.evaluate((el) => el === doc
 await win.keyboard.press('Enter');
 await eventually(async () => assert.equal(await overview.isVisible(), true, 'Back returns to the overview'));
 assert.equal(await filter.isChecked(), true, 'still filtered');
-await eventually(async () => assert.equal(await ovRow(opening).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'with focus on the row it opened'));
+await eventually(async () =>
+  assert.equal(
+    await ovRow(opening)
+      .locator('.seo-ov-open')
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'with focus on the row it opened'
+  )
+);
 // Search and scope narrow both surfaces and survive leaving and re-entering the view with a non-first focused row.
 await filter.uncheck();
-await eventually(async () => assert.equal(await liveCount.textContent(), `All ${rows.length} listed`, 'clearing the last filter announces the restored count'));
+await eventually(async () =>
+  assert.equal(await liveCount.textContent(), `All ${rows.length} listed`, 'clearing the last filter announces the restored count')
+);
 await scopeSelect.selectOption('collection:posts');
 const postRowKeys = await eventually(async () => {
   const keys = (await ovRows()).map((r) => r.key);
@@ -214,9 +301,22 @@ await eventually(async () => assert.equal(await holder.isVisible(), false, 'leav
 await rail('seo').click();
 await eventually(async () => assert.equal(await overview.isVisible(), true, 're-entering the SEO view'));
 assert.equal(await scopeSelect.inputValue(), 'collection:posts', 'the scope survives re-entry');
-await eventually(async () => assert.equal(await ovRow(focusedPost).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'the focused non-first row survives re-entry'));
+await eventually(async () =>
+  assert.equal(
+    await ovRow(focusedPost)
+      .locator('.seo-ov-open')
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'the focused non-first row survives re-entry'
+  )
+);
 await searchInput.fill('spring');
-await eventually(async () => assert.deepEqual((await ovRows()).map((r) => r.key), ['entry:posts:en_spring']));
+await eventually(async () =>
+  assert.deepEqual(
+    (await ovRows()).map((r) => r.key),
+    ['entry:posts:en_spring']
+  )
+);
 assert.equal(await liveCount.textContent(), `1 of ${rows.length} listed`);
 await searchInput.fill('');
 await scopeSelect.selectOption('all');
@@ -255,7 +355,15 @@ assert.equal(await leave.isVisible(), true, 'a chosen document offers it too');
 await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await overview.isVisible(), true, 'Escape steps back to the overview first'));
-await eventually(async () => assert.equal(await ovRow(`page:${about.id}`).locator('.seo-ov-open').evaluate((el) => el === document.activeElement), true, 'Escape puts focus back on About’s row'));
+await eventually(async () =>
+  assert.equal(
+    await ovRow(`page:${about.id}`)
+      .locator('.seo-ov-open')
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'Escape puts focus back on About’s row'
+  )
+);
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'and a second Escape leaves the view'));
 await rail('seo').click();
@@ -267,10 +375,18 @@ const cmdk = win.locator('.cmdk');
 await cmdk.waitFor();
 await win.keyboard.type('phone width');
 const phoneRow = cmdk.getByRole('option', { name: /^Preview at phone width/ });
-await eventually(async () => assert.equal(await phoneRow.getAttribute('aria-disabled'), 'true', 'a width waits while the view covers the canvas'));
+await eventually(async () =>
+  assert.equal(await phoneRow.getAttribute('aria-disabled'), 'true', 'a width waits while the view covers the canvas')
+);
 assert.match(await phoneRow.innerText(), /Not in the SEO view/);
 await cmdk.getByRole('combobox').fill('');
-await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: new RegExp(`^Go to ${home.title}`) }).count(), 1, 'Home, under the view, is offered to go to'));
+await eventually(async () =>
+  assert.equal(
+    await cmdk.getByRole('option', { name: new RegExp(`^Go to ${home.title}`) }).count(),
+    1,
+    'Home, under the view, is offered to go to'
+  )
+);
 await win.keyboard.press('Escape');
 await cmdk.waitFor({ state: 'detached' });
 
@@ -290,16 +406,42 @@ assert.equal(await row('About').getAttribute('aria-current'), null, 'one documen
 assert.equal(await row('Winter hours').getAttribute('aria-current'), 'true');
 assert.equal(await dockShown(), false, 'and for the chosen post');
 // The list is one Tab stop, on the chosen row; the arrow keys move between rows across the groups, and Enter chooses.
-assert.deepEqual(await panel.locator('.seo-open[tabindex="0"]').allInnerTexts().then((t) => t.map((x) => x.split('\n')[0])), ['Winter hours'], 'the chosen row is the list’s Tab stop');
+assert.deepEqual(
+  await panel
+    .locator('.seo-open[tabindex="0"]')
+    .allInnerTexts()
+    .then((t) => t.map((x) => x.split('\n')[0])),
+  ['Winter hours'],
+  'the chosen row is the list’s Tab stop'
+);
 await row('Winter hours').focus();
 await win.keyboard.press('ArrowUp');
-await eventually(async () => assert.equal(await row('Spring open studio').evaluate((el) => el === document.activeElement), true, 'Up goes to the row above'));
+await eventually(async () =>
+  assert.equal(await row('Spring open studio').evaluate((el) => el === document.activeElement), true, 'Up goes to the row above')
+);
 await win.keyboard.press('Home');
-await eventually(async () => assert.equal(await panel.locator('.seo-open[data-seo="overview"]').evaluate((el) => el === document.activeElement), true, 'Home goes to the overview, the list’s first row'));
+await eventually(async () =>
+  assert.equal(
+    await panel.locator('.seo-open[data-seo="overview"]').evaluate((el) => el === document.activeElement),
+    true,
+    'Home goes to the overview, the list’s first row'
+  )
+);
 await win.keyboard.press('ArrowDown');
-await eventually(async () => assert.equal(await panel.locator('.seo-group .seo-open').first().evaluate((el) => el === document.activeElement), true, 'and Down to the first page'));
+await eventually(async () =>
+  assert.equal(
+    await panel
+      .locator('.seo-group .seo-open')
+      .first()
+      .evaluate((el) => el === document.activeElement),
+    true,
+    'and Down to the first page'
+  )
+);
 await win.keyboard.press('Enter');
-await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), s0.pages[s0.site.pageOrder[0]].title, 'Enter chooses it'));
+await eventually(async () =>
+  assert.equal(await view.locator('.seo-title').innerText(), s0.pages[s0.site.pageOrder[0]].title, 'Enter chooses it')
+);
 await row('Winter hours').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours'));
 await win.screenshot({ path: join(SHOTS, 'seo-view.png') });
@@ -330,8 +472,19 @@ step('the chosen document’s previews at the view’s width: each surface for a
 await apply(
   [
     { type: 'site.update', baseUrl: 'https://riverside.example' },
-    { type: 'page.update', pageId: about.id, seoTitle: 'About the studio · Riverside', description: 'A pottery studio by the river, with wheel and hand-building classes for every level.' },
-    { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', seoTitle: 'Spring open studio at Riverside', description: 'Throw, glaze and fire with us at the spring open studio, with free taster sessions all weekend.' }
+    {
+      type: 'page.update',
+      pageId: about.id,
+      seoTitle: 'About the studio · Riverside',
+      description: 'A pottery studio by the river, with wheel and hand-building classes for every level.'
+    },
+    {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      seoTitle: 'Spring open studio at Riverside',
+      description: 'Throw, glaze and fire with us at the spring open studio, with free taster sessions all weekend.'
+    }
   ],
   'Search settings'
 );
@@ -381,7 +534,14 @@ const cardDrawn = (platform) =>
     const q = (s) => el.querySelector(s);
     const picture = q('.share-card-image');
     const img = q('.share-card-image img');
-    const line = (n) => (n ? { height: n.getBoundingClientRect().height, line: parseFloat(getComputedStyle(n).lineHeight), cut: n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1 } : null);
+    const line = (n) =>
+      n
+        ? {
+            height: n.getBoundingClientRect().height,
+            line: parseFloat(getComputedStyle(n).lineHeight),
+            cut: n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1
+          }
+        : null;
     const box = picture?.getBoundingClientRect();
     return {
       card: q('.share-card').getBoundingClientRect().width,
@@ -393,9 +553,15 @@ const cardDrawn = (platform) =>
       loaded: !!img && img.complete && img.naturalWidth > 0,
       src: img?.getAttribute('src') ?? '',
       // Where the card's parts sit, and whether the picture fills its slot.
-      places: Object.fromEntries(Object.entries({ picture, img, title: q('.share-card-title'), desc: q('.share-card-desc'), host: q('.share-card-host') }).map(([k, n]) => [k, n?.getBoundingClientRect().toJSON() ?? null])),
+      places: Object.fromEntries(
+        Object.entries({ picture, img, title: q('.share-card-title'), desc: q('.share-card-desc'), host: q('.share-card-host') }).map(
+          ([k, n]) => [k, n?.getBoundingClientRect().toJSON() ?? null]
+        )
+      ),
       position: img ? getComputedStyle(img).objectPosition : null,
-      colours: [q('.share-card-frame'), q('.share-card-title'), q('.share-card-host')].map((n) => `${getComputedStyle(n).color} on ${getComputedStyle(n).backgroundColor}`),
+      colours: [q('.share-card-frame'), q('.share-card-title'), q('.share-card-host')].map(
+        (n) => `${getComputedStyle(n).color} on ${getComputedStyle(n).backgroundColor}`
+      ),
       title: line(q('.share-card-title')),
       desc: line(q('.share-card-desc'))
     };
@@ -408,33 +574,61 @@ const checkCards = async (d) => {
   assert.equal(shape < 1, d.cropped, `${d.title}: its fixture is the shape the check expects`);
   assert.equal(await view.locator('.share-card').count(), 5, 'a card for each platform');
   assert.match(await view.locator('.share-preview-image').innerText(), d.whose, `${d.title}: whose picture it is`);
-  assert.equal(/crop the top and bottom/.test(await view.locator('.share-preview-image').innerText()), d.cropped, `${d.title}: a tall picture alone is said to be cropped`);
+  assert.equal(
+    /crop the top and bottom/.test(await view.locator('.share-preview-image').innerText()),
+    d.cropped,
+    `${d.title}: a tall picture alone is said to be cropped`
+  );
   for (const platform of ['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Slack']) {
     const where = `${d.title} on ${platform}`;
     assert.equal(await sample(platform).locator('.share-card-host').innerText(), 'riverside.example', `${where}: host`);
     assert.equal(await sample(platform).locator('.share-card-title').innerText(), d.seoTitle, `${where}: title`);
-    if (platform === 'X' || platform === 'LinkedIn') assert.equal(await sample(platform).locator('.share-card-desc').count(), 0, `${where}: no description on its card`);
+    if (platform === 'X' || platform === 'LinkedIn')
+      assert.equal(await sample(platform).locator('.share-card-desc').count(), 0, `${where}: no description on its card`);
     else assert.ok((await sample(platform).locator('.share-card-desc').innerText()).includes(d.description), `${where}: description`);
     await eventually(async () => assert.ok((await cardDrawn(platform)).loaded, `${where}: its picture loads`));
     const v = await cardDrawn(platform);
-    assert.ok(v.src.includes(asset.file.split('/').pop().replace(/\.[^.]+$/, '')), `${where}: the effective picture (${v.src})`);
+    assert.ok(
+      v.src.includes(
+        asset.file
+          .split('/')
+          .pop()
+          .replace(/\.[^.]+$/, '')
+      ),
+      `${where}: the effective picture (${v.src})`
+    );
     const expected = { Facebook: 1.91, X: 2, LinkedIn: 1.91, WhatsApp: 1.91, Slack: shape }[platform];
     assert.ok(Math.abs(v.ratio - expected) < 0.03, `${where}: the picture’s box is ${expected}:1 (${v.ratio})`);
     assert.equal(v.fit, platform === 'Slack' ? 'contain' : 'cover', `${where}: cropped or whole`);
     assert.equal(v.position, '50% 50%', `${where}: cropped about its centre`);
     const at = v.places;
-    assert.ok(Math.abs(at.img.width - at.picture.width) < 1 && Math.abs(at.img.height - at.picture.height) < 1, `${where}: the picture fills its slot`);
+    assert.ok(
+      Math.abs(at.img.width - at.picture.width) < 1 && Math.abs(at.img.height - at.picture.height) < 1,
+      `${where}: the picture fills its slot`
+    );
     if (platform === 'Slack') assert.ok(at.picture.top >= at.desc.bottom, `${where}: the picture is under the text`);
-    else if (platform === 'X') assert.ok(at.title.top > at.picture.top && at.title.bottom < at.picture.bottom, `${where}: the title is over the picture`);
+    else if (platform === 'X')
+      assert.ok(at.title.top > at.picture.top && at.title.bottom < at.picture.bottom, `${where}: the title is over the picture`);
     else assert.ok(at.title.top >= at.picture.bottom, `${where}: the text is under the picture`);
     if (platform === 'WhatsApp') assert.ok(at.host.top >= at.desc.bottom, `${where}: the host is under the description`);
     if (platform === 'LinkedIn') assert.ok(at.host.top >= at.title.bottom - 1, `${where}: the host is under the title`);
     if (platform === 'Facebook') assert.ok(at.host.bottom <= at.title.top + 1, `${where}: the host is over the title`);
-    assert.ok(Math.abs(v.card - Math.min(v.natural, v.room)) < 1, `${where}: the card is drawn at its width, or the room there is (${v.card} of ${v.natural} in ${v.room})`);
-    if (platform === 'Slack') assert.ok(Math.abs(v.width / v.card - Math.min(360, 500 * shape, asset.width) / v.natural) < 0.01, `${where}: shrunk within its bounds`);
+    assert.ok(
+      Math.abs(v.card - Math.min(v.natural, v.room)) < 1,
+      `${where}: the card is drawn at its width, or the room there is (${v.card} of ${v.natural} in ${v.room})`
+    );
+    if (platform === 'Slack')
+      assert.ok(
+        Math.abs(v.width / v.card - Math.min(360, 500 * shape, asset.width) / v.natural) < 0.01,
+        `${where}: shrunk within its bounds`
+      );
   }
   // The Sharing image field beside the previews says the same of the picture it shows (#2166).
-  assert.equal(await view.locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(), d.cropped ? 1 : 0, `${d.title}: the field says a tall picture is cropped`);
+  assert.equal(
+    await view.locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(),
+    d.cropped ? 1 : 0,
+    `${d.title}: the field says a tall picture is cropped`
+  );
 };
 const card = (platform) => sample(platform);
 const graphShown = view.getByTestId('seo-graph');
@@ -466,14 +660,25 @@ const drawn = () =>
       slotHolds: Math.abs(slot.height - box.height) <= 1 && Math.abs(slot.width - box.width) <= 1,
       titleSize: getComputedStyle(result.querySelector('.serp-title')).fontSize,
       descSize: getComputedStyle(result.querySelector('.serp-desc')).fontSize,
-      lines: [...result.querySelectorAll('.serp-title-line')].map((l) => ({ text: l.textContent, height: l.offsetHeight, fits: l.querySelector('.serp-title-text').getBoundingClientRect().right <= l.getBoundingClientRect().right + 0.5 })),
+      lines: [...result.querySelectorAll('.serp-title-line')].map((l) => ({
+        text: l.textContent,
+        height: l.offsetHeight,
+        fits: l.querySelector('.serp-title-text').getBoundingClientRect().right <= l.getBoundingClientRect().right + 0.5
+      })),
       order: [...page.querySelectorAll('.serp-result')].map((r) => (r.classList.contains('serp-filler') ? 'filler' : 'document')),
       fillers: [...page.querySelectorAll('.serp-filler .serp-url')].map((u) => u.textContent),
       /* The marker beside the site's own result: in the margin, left of the page, level with the result. */
       marks: el.querySelectorAll('.serp-mark-tag').length,
       markInPage: !!page.querySelector('.serp-mark'),
-      markLeftOfPage: (() => { const m = el.querySelector('.serp-mark-tag')?.getBoundingClientRect(); return !!m && m.right <= box.left + 0.5 && box.left - m.right <= 8; })(),
-      markLevel: (() => { const m = el.querySelector('.serp-mark-tag')?.getBoundingClientRect(); const r = result.getBoundingClientRect(); return !!m && m.top >= r.top - 0.5 && m.bottom <= r.bottom + 0.5; })(),
+      markLeftOfPage: (() => {
+        const m = el.querySelector('.serp-mark-tag')?.getBoundingClientRect();
+        return !!m && m.right <= box.left + 0.5 && box.left - m.right <= 8;
+      })(),
+      markLevel: (() => {
+        const m = el.querySelector('.serp-mark-tag')?.getBoundingClientRect();
+        const r = result.getBoundingClientRect();
+        return !!m && m.top >= r.top - 0.5 && m.bottom <= r.bottom + 0.5;
+      })(),
       ownLabel: result.querySelector('.sr-only')?.textContent,
       fillerMarked: page.querySelectorAll('.serp-filler [data-serp-own], .serp-filler .sr-only').length,
       hiddenExtras: [...page.querySelectorAll('.serp-filler, .serp-search')].every((n) => n.getAttribute('aria-hidden') === 'true')
@@ -483,11 +688,17 @@ const LIGHT = 'rgb(255, 255, 255)';
 const DARK = 'rgb(30, 31, 34)';
 /** Nothing in the view scrolls sideways, and the results page shows whole. */
 const noSidewaysScroll = async (where) => {
-  const w = await view.evaluate((el) => ({ scroll: el.querySelector('.seo-scroll').scrollWidth, client: el.querySelector('.seo-scroll').clientWidth }));
+  const w = await view.evaluate((el) => ({
+    scroll: el.querySelector('.seo-scroll').scrollWidth,
+    client: el.querySelector('.seo-scroll').clientWidth
+  }));
   assert.ok(w.scroll <= w.client, `${where}: nothing scrolls sideways (${JSON.stringify(w)})`);
   const d = await drawn();
   assert.ok(d.fits && d.slotHolds, `${where}: the results page shows whole, in room of its own size (${JSON.stringify(d)})`);
-  assert.ok(d.marks === 1 && !d.markInPage && d.markLeftOfPage && d.markLevel && d.fillerMarked === 0 && d.ownLabel, `${where}: one marker sits left of the page, level with the site's own result (${JSON.stringify(d)})`);
+  assert.ok(
+    d.marks === 1 && !d.markInPage && d.markLeftOfPage && d.markLevel && d.fillerMarked === 0 && d.ownLabel,
+    `${where}: one marker sits left of the page, level with the site's own result (${JSON.stringify(d)})`
+  );
   assert.ok(Math.abs(d.scale - d.roomScale) < 0.002, `${where}: scaled by what the room asks for (${JSON.stringify(d)})`);
 };
 /** Both screens in both of the results page's themes, in the dark editor. */
@@ -497,7 +708,9 @@ const bothScreensBothThemes = async (d) => {
     ['Phone', 'mobile', 376, 320]
   ]) {
     await screen(name).click();
-    await eventually(async () => assert.equal(await result(device).locator('.serp-title').innerText(), d.seoTitle, `${d.title}’s result on ${name}`));
+    await eventually(async () =>
+      assert.equal(await result(device).locator('.serp-title').innerText(), d.seoTitle, `${d.title}’s result on ${name}`)
+    );
     assert.equal(await view.locator('.serp').count(), 1, 'only the chosen screen’s results show');
     for (const dark of [false, true]) {
       if ((await darkResults.getAttribute('aria-checked')) !== String(dark)) await darkResults.click();
@@ -515,14 +728,24 @@ const bothScreensBothThemes = async (d) => {
       assert.equal(shown.fillers.length, 3, where);
       assert.deepEqual([shown.titleSize, shown.descSize], ['20px', '14px'], where);
       assert.deepEqual(shown.order, ['filler', 'document', 'filler', 'filler'], `${where}: the result sits among others`);
-      assert.ok(shown.fillers.every((u) => /^example\.(com|org|net)( › |$)/.test(u)) && shown.hiddenExtras, `${where}: placeholders only (${shown.fillers})`);
+      assert.ok(
+        shown.fillers.every((u) => /^example\.(com|org|net)( › |$)/.test(u)) && shown.hiddenExtras,
+        `${where}: placeholders only (${shown.fillers})`
+      );
       assert.ok((await result(device).locator('.serp-desc').innerText()).includes(d.description), `${where}: the description`);
       // A phone's results show the site's host alone; a computer's its path too.
-      assert.equal(await result(device).locator('.serp-url').innerText(), device === 'mobile' ? d.trail.split(' › ')[0] : d.trail, `${where}: the address`);
+      assert.equal(
+        await result(device).locator('.serp-url').innerText(),
+        device === 'mobile' ? d.trail.split(' › ')[0] : d.trail,
+        `${where}: the address`
+      );
       assert.equal(await result(device).locator('.serp-site-name').innerText(), 'Riverside Studio', `${where}: the site’s name`);
-      await eventually(async () => assert.match((await result(device).locator('.serp-icon img').getAttribute('src')) ?? '', /siteicon/, `${where}: the site’s favicon`));
+      await eventually(async () =>
+        assert.match((await result(device).locator('.serp-icon img').getAttribute('src')) ?? '', /siteicon/, `${where}: the site’s favicon`)
+      );
       assert.equal(await result(device).locator('.serp-date').count(), d.dated ? 1 : 0, `${where}: the date`);
-      if (d.dated) assert.match(await result(device).locator('.serp-desc').innerText(), /^Mar 2, 2027 — Throw, /, `${where}: the post’s date`);
+      if (d.dated)
+        assert.match(await result(device).locator('.serp-desc').innerText(), /^Mar 2, 2027 — Throw, /, `${where}: the post’s date`);
       await win.screenshot({ path: join(SHOTS, `seo-view-${d.dated ? 'post' : 'page'}-${device}-${dark ? 'dark' : 'light'}.png`) });
     }
   }
@@ -530,8 +753,27 @@ const bothScreensBothThemes = async (d) => {
   await screen('Computer').click();
 };
 const documents = [
-  { image: ownImport.assetIds[0], cropped: true, whose: /this page’s own sharing image\./, title: 'About', seoTitle: 'About the studio · Riverside', description: 'A pottery studio by the river', url: `https://riverside.example${about.route}`, trail: `riverside.example › ${about.route.split('/').filter(Boolean).join(' › ')}` },
-  { image: siteImage, cropped: false, whose: /the site’s sharing image\./, title: 'Spring open studio', dated: true, seoTitle: 'Spring open studio at Riverside', description: 'Throw, glaze and fire with us', url: 'https://riverside.example/blog/spring-open-studio/', trail: 'riverside.example › blog › spring-open-studio' }
+  {
+    image: ownImport.assetIds[0],
+    cropped: true,
+    whose: /this page’s own sharing image\./,
+    title: 'About',
+    seoTitle: 'About the studio · Riverside',
+    description: 'A pottery studio by the river',
+    url: `https://riverside.example${about.route}`,
+    trail: `riverside.example › ${about.route.split('/').filter(Boolean).join(' › ')}`
+  },
+  {
+    image: siteImage,
+    cropped: false,
+    whose: /the site’s sharing image\./,
+    title: 'Spring open studio',
+    dated: true,
+    seoTitle: 'Spring open studio at Riverside',
+    description: 'Throw, glaze and fire with us',
+    url: 'https://riverside.example/blog/spring-open-studio/',
+    trail: 'riverside.example › blog › spring-open-studio'
+  }
 ];
 // The editor is dark from here on; the results page stays light until its own dark toggle is used.
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'dark' }));
@@ -542,12 +784,16 @@ for (const d of documents) {
   // Each document opens on its search result, whatever surface the one before was left on.
   await eventually(async () => assert.equal(await surfaceShown('Search result'), true, `${d.title} opens on its search result`));
   assert.equal(await graphShown.count(), 0, 'the structured data is not worked out while another surface shows');
-  await eventually(async () => assert.equal(await screen('Computer').getAttribute('aria-checked'), 'true', 'a computer’s results until a phone’s are chosen'));
+  await eventually(async () =>
+    assert.equal(await screen('Computer').getAttribute('aria-checked'), 'true', 'a computer’s results until a phone’s are chosen')
+  );
   assert.equal(await darkResults.getAttribute('aria-checked'), 'false', 'light in the dark editor until the toggle is used');
   assert.equal((await drawn()).background, LIGHT);
   await bothScreensBothThemes(d);
   await surface('Link preview').click();
-  await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-host').innerText(), 'riverside.example', `${d.title}’s link preview`));
+  await eventually(async () =>
+    assert.equal(await card('Facebook').locator('.share-card-host').innerText(), 'riverside.example', `${d.title}’s link preview`)
+  );
   await checkCards(d);
   await win.screenshot({ path: join(SHOTS, `seo-view-cards-${d.title.split(' ')[0].toLowerCase()}.png`) });
   await view.locator('.seo-scroll').evaluate((el) => el.scrollTo(0, el.scrollHeight));
@@ -570,7 +816,9 @@ assert.equal(await graphShown.count(), 0);
 await surface('Link preview').click();
 await eventually(async () => assert.equal(await surfaceShown('Link preview'), true));
 await row('Spring open studio').click();
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), documents[1].seoTitle, 'the post’s result, not the page’s card'));
+await eventually(async () =>
+  assert.equal(await result('desktop').locator('.serp-title').innerText(), documents[1].seoTitle, 'the post’s result, not the page’s card')
+);
 assert.equal(await surfaceShown('Search result'), true);
 await row('About').click();
 await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), documents[0].seoTitle));
@@ -579,21 +827,38 @@ assert.equal(await surfaceShown('Search result'), true, 'About opens on its sear
 await row('Winter hours').click();
 await eventually(async () => assert.match(await view.innerText(), /draft is left out of the website/i));
 await surface('Structured data').click();
-await eventually(async () => assert.ok((await view.locator('.seo-graph-none').innerText()).trim(), 'the draft’s structured data says why it has none'));
+await eventually(async () =>
+  assert.ok((await view.locator('.seo-graph-none').innerText()).trim(), 'the draft’s structured data says why it has none')
+);
 // Write with AI is in the view, on each of the chosen document's search fields (#3109).
 assert.equal(await view.getByRole('button', { name: /Optimize with AI/ }).count(), 0, 'no Optimize with AI is left');
-for (const field of ['Search title', 'Description']) assert.equal(await view.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).count(), 1, `Write with AI is on the ${field} field`);
+for (const field of ['Search title', 'Description'])
+  assert.equal(
+    await view.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).count(),
+    1,
+    `Write with AI is on the ${field} field`
+  );
 // An overlong title and description are cut after each platform's own number of lines, in Chinese and in a word too
 // long for a line too.
 await row('About').click();
 await eventually(async () => assert.equal(await surfaceShown('Search result'), true));
-for (const long of ['WHEEL THROWING, HAND BUILDING AND GLAZING CLASSES FOR EVERY LEVEL, ALL YEAR ROUND. '.repeat(4), '河畔陶艺工作室全年开设拉坯与手工成型课程'.repeat(15), 'MWPottery'.repeat(35)]) {
+for (const long of [
+  'WHEEL THROWING, HAND BUILDING AND GLAZING CLASSES FOR EVERY LEVEL, ALL YEAR ROUND. '.repeat(4),
+  '河畔陶艺工作室全年开设拉坯与手工成型课程'.repeat(15),
+  'MWPottery'.repeat(35)
+]) {
   // A search title has a shorter limit than a description.
   const seoTitle = long.slice(0, 120).trim();
   await apply([{ type: 'page.update', pageId: about.id, seoTitle, description: long.slice(0, 300).trim() }], 'Long text');
   await surface('Link preview').click();
   await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').textContent(), seoTitle));
-  for (const [platform, titleLines, descLines] of [['Facebook', 2, 1], ['X', 1, 0], ['LinkedIn', 2, 0], ['WhatsApp', 2, 2], ['Slack', 2, 3]]) {
+  for (const [platform, titleLines, descLines] of [
+    ['Facebook', 2, 1],
+    ['X', 1, 0],
+    ['LinkedIn', 2, 0],
+    ['WhatsApp', 2, 2],
+    ['Slack', 2, 3]
+  ]) {
     const v = await cardDrawn(platform);
     const lines = (t) => Math.round(t.height / t.line);
     assert.equal(lines(v.title), titleLines, `${platform}: the title keeps ${titleLines} (${JSON.stringify(v.title)})`);
@@ -612,26 +877,45 @@ const grounds = () => Promise.all(['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Sla
 const editorGround = () => win.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const editorBefore = await editorGround();
 const groundsBefore = await grounds();
-const editorQuiet = () => win.evaluate(() => {
-  const sample = document.createElement('span');
-  sample.style.color = 'var(--text-3)';
-  document.body.append(sample);
-  const color = getComputedStyle(sample).color;
-  sample.remove();
-  return color;
-});
+const editorQuiet = () =>
+  win.evaluate(() => {
+    const sample = document.createElement('span');
+    sample.style.color = 'var(--text-3)';
+    document.body.append(sample);
+    const color = getComputedStyle(sample).color;
+    sample.remove();
+    return color;
+  });
 assert.equal(groundsBefore[1][2].split(' on ')[0], await editorQuiet(), 'X’s host uses the editor’s quiet ink outside its card');
 const appearance = await win.evaluate(() => document.documentElement.getAttribute('data-appearance'));
 await win.evaluate((t) => document.documentElement.setAttribute('data-appearance', t === 'dark' ? 'light' : 'dark'), appearance);
 await win.screenshot({ path: join(SHOTS, 'seo-view-cards-other-appearance.png') });
 await eventually(async () => assert.notEqual(await editorGround(), editorBefore, 'the editor’s own colours change'));
 const groundsAfter = await grounds();
-assert.deepEqual(groundsAfter.map((colours, index) => index === 1 ? colours.slice(0, 2) : colours), groundsBefore.map((colours, index) => index === 1 ? colours.slice(0, 2) : colours), 'the cards keep their own colours');
+assert.deepEqual(
+  groundsAfter.map((colours, index) => (index === 1 ? colours.slice(0, 2) : colours)),
+  groundsBefore.map((colours, index) => (index === 1 ? colours.slice(0, 2) : colours)),
+  'the cards keep their own colours'
+);
 assert.equal(groundsAfter[1][2].split(' on ')[0], await editorQuiet(), 'X’s host follows the editor’s quiet ink');
 assert.notEqual(groundsAfter[1][2], groundsBefore[1][2], 'X’s host changes with the editor');
-await win.evaluate((t) => (t === null ? document.documentElement.removeAttribute('data-appearance') : document.documentElement.setAttribute('data-appearance', t)), appearance);
+await win.evaluate(
+  (t) =>
+    t === null ? document.documentElement.removeAttribute('data-appearance') : document.documentElement.setAttribute('data-appearance', t),
+  appearance
+);
 // The Inspector shows one platform at a time, shrunk as one piece to the room it has.
-await apply([{ type: 'page.update', pageId: about.id, seoTitle: documents[0].seoTitle, description: 'A pottery studio by the river, with wheel and hand-building classes for every level.' }], 'Short text again');
+await apply(
+  [
+    {
+      type: 'page.update',
+      pageId: about.id,
+      seoTitle: documents[0].seoTitle,
+      description: 'A pottery studio by the river, with wheel and hand-building classes for every level.'
+    }
+  ],
+  'Short text again'
+);
 await surface('Search result').click();
 // In a 1280px window, with both side panels open, the computer's result still fits whole, laid out at the width it is
 // measured against.
@@ -658,7 +942,10 @@ for (const [name, count, column] of [
     assert.equal(shown.column, column);
     assert.equal(shown.lines.length, count, `${name}: ${JSON.stringify(shown.lines)}`);
     assert.match(shown.lines.at(-1).text, /…$/, `${name}: cut with an ellipsis`);
-    assert.ok(shown.lines.every((l) => l.height === 26 && l.fits), `${name}: each line is one line, inside the column (${JSON.stringify(shown.lines)})`);
+    assert.ok(
+      shown.lines.every((l) => l.height === 26 && l.fits),
+      `${name}: each line is one line, inside the column (${JSON.stringify(shown.lines)})`
+    );
   });
 }
 await screen('Computer').click();
@@ -672,36 +959,91 @@ await eventually(async () => {
 await win.screenshot({ path: join(SHOTS, 'seo-view-narrow.png') });
 // A line the browser sets wider than it was measured (here, letters pushed apart) is narrowed to its column: still one
 // line each, and let go again once it fits. (Pressing the dark toggle draws the page again.)
-const squeezed = () => view.locator('.serp .serp-title-text').evaluateAll((els) => els.map((el) => ({ over: el.offsetWidth > el.parentElement.clientWidth, squeeze: el.style.transform })));
+const squeezed = () =>
+  view
+    .locator('.serp .serp-title-text')
+    .evaluateAll((els) => els.map((el) => ({ over: el.offsetWidth > el.parentElement.clientWidth, squeeze: el.style.transform })));
 const spread = await win.addStyleTag({ content: '.serp .serp-title-text { letter-spacing: 3px; }' });
 await darkResults.click();
 await eventually(async () => {
   const lines = await squeezed();
-  assert.ok(lines.some((l) => l.over) && lines.every((l) => !l.over || /^scaleX\(0\./.test(l.squeeze)), `the wide line is narrowed: ${JSON.stringify(lines)}`);
-  assert.ok((await drawn()).lines.every((l) => l.height === 26 && l.fits), 'inside the column, on its own line');
+  assert.ok(
+    lines.some((l) => l.over) && lines.every((l) => !l.over || /^scaleX\(0\./.test(l.squeeze)),
+    `the wide line is narrowed: ${JSON.stringify(lines)}`
+  );
+  assert.ok(
+    (await drawn()).lines.every((l) => l.height === 26 && l.fits),
+    'inside the column, on its own line'
+  );
 });
 await spread.evaluate((el) => el.remove());
 await darkResults.click();
-await eventually(async () => assert.ok((await squeezed()).every((l) => !l.over && !l.squeeze), 'a line that fits is left as set'));
+await eventually(async () =>
+  assert.ok(
+    (await squeezed()).every((l) => !l.over && !l.squeeze),
+    'a line that fits is left as set'
+  )
+);
 // A right-to-left title reads right to left, so its "…" falls at its end; the page around it does not turn.
-await apply([{ type: 'page.update', pageId: about.id, seoTitle: 'קורסי קדרות ליד הנהר: סדנאות סוף שבוע, השכרת תנור ושיעורים למתחילים ולוותיקים כאחד לאורך כל השנה' }], 'A Hebrew title');
-const directions = () => view.locator('.serp').evaluate((el) => [el, el.querySelector('.serp-title'), el.querySelector('.serp-url')].map((n) => getComputedStyle(n).direction));
+await apply(
+  [
+    {
+      type: 'page.update',
+      pageId: about.id,
+      seoTitle: 'קורסי קדרות ליד הנהר: סדנאות סוף שבוע, השכרת תנור ושיעורים למתחילים ולוותיקים כאחד לאורך כל השנה'
+    }
+  ],
+  'A Hebrew title'
+);
+const directions = () =>
+  view
+    .locator('.serp')
+    .evaluate((el) => [el, el.querySelector('.serp-title'), el.querySelector('.serp-url')].map((n) => getComputedStyle(n).direction));
 await eventually(async () => assert.deepEqual(await directions(), ['ltr', 'rtl', 'ltr']));
 await apply([{ type: 'page.update', pageId: about.id, seoTitle: documents[0].seoTitle }], 'The title back');
 // A dated post's title and description are cut exactly where the shared measurements cut them, on each screen.
-const longDescription = 'Throw, glaze and fire with us at the spring open studio, with free taster sessions all weekend, a kiln tour, family clay tables, and tea on the riverside deck.';
-await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', seoTitle: longTitle, description: longDescription }], 'Long post text');
+const longDescription =
+  'Throw, glaze and fire with us at the spring open studio, with free taster sessions all weekend, a kiln tour, family clay tables, and tea on the riverside deck.';
+await apply(
+  [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', seoTitle: longTitle, description: longDescription }],
+  'Long post text'
+);
 await row('Spring open studio').click();
 for (const [name, lines, description] of [
-  ['Computer', ['Hand-thrown pottery classes, kiln hire and open studio weekends…'], 'Throw, glaze and fire with us at the spring open studio, with free taster sessions all weekend, a kiln tour, family clay tables, and tea…'],
-  ['Phone', ['Hand-thrown pottery classes, kiln', 'hire and open studio weekends…'], 'Throw, glaze and fire with us at the spring open studio, with free taster sessions all…']
+  [
+    'Computer',
+    ['Hand-thrown pottery classes, kiln hire and open studio weekends…'],
+    'Throw, glaze and fire with us at the spring open studio, with free taster sessions all weekend, a kiln tour, family clay tables, and tea…'
+  ],
+  [
+    'Phone',
+    ['Hand-thrown pottery classes, kiln', 'hire and open studio weekends…'],
+    'Throw, glaze and fire with us at the spring open studio, with free taster sessions all…'
+  ]
 ]) {
   await screen(name).click();
-  await eventually(async () => assert.deepEqual((await drawn()).lines.map((l) => l.text), lines, `${name}: the title’s lines`));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await drawn()).lines.map((l) => l.text),
+      lines,
+      `${name}: the title’s lines`
+    )
+  );
   assert.equal(await view.locator('.serp .serp-desc').innerText(), `Mar 2, 2027 — ${description}`, `${name}: the description`);
 }
 await screen('Computer').click();
-await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', seoTitle: documents[1].seoTitle, description: 'Throw, glaze and fire with us at the spring open studio, with free taster sessions all weekend.' }], 'The post’s text back');
+await apply(
+  [
+    {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      seoTitle: documents[1].seoTitle,
+      description: 'Throw, glaze and fire with us at the spring open studio, with free taster sessions all weekend.'
+    }
+  ],
+  'The post’s text back'
+);
 await row('About').click();
 await win.setViewportSize({ width: 1440, height: 900 });
 
@@ -718,7 +1060,14 @@ const entryNow = async (id) => (await snapshot()).state.collections.posts.entrie
 const lastStep = (label) =>
   eventually(async () => {
     assert.equal((await snapshot()).history.undoLabel, label);
-    assert.equal(await win.locator('.toolbar').getByRole('button', { name: `Undo ${label}`, exact: true }).count(), 1, `the editor has heard of “${label}”`);
+    assert.equal(
+      await win
+        .locator('.toolbar')
+        .getByRole('button', { name: `Undo ${label}`, exact: true })
+        .count(),
+      1,
+      `the editor has heard of “${label}”`
+    );
   });
 const toasts = async () => (await win.locator('.toast').allInnerTexts()).join('\n');
 assert.equal(await win.locator('.post-writer-holder .post-page').count(), 0, 'no post is open in the writer');
@@ -731,7 +1080,9 @@ assert.equal(await titleBox.inputValue(), 'Spring open studio at Riverside', 'th
 // Each keystroke reaches the result and the meter; nothing is saved while it is typed.
 await titleBox.fill('');
 await titleBox.pressSequentially('Glaze');
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Glaze', 'the result follows the title as it is typed'));
+await eventually(async () =>
+  assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Glaze', 'the result follows the title as it is typed')
+);
 assert.equal(await viewMeter('title').innerText(), '5 characters · aim for 15–60', 'and so does the meter');
 await titleBox.pressSequentially(' weekend');
 await peekScreen('Phone');
@@ -740,31 +1091,60 @@ await peekScreen('Computer');
 assert.equal(await viewMeter('title').innerText(), '13 characters · aim for 15–60');
 assert.equal((await entryNow('en_spring')).seo.title, 'Spring open studio at Riverside', 'nothing is saved while it is typed');
 await titleBox.press('Escape');
-await eventually(async () => assert.equal(await titleBox.inputValue(), 'Spring open studio at Riverside', 'Escape puts the saved title back'));
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Spring open studio at Riverside', 'in the result too'));
+await eventually(async () =>
+  assert.equal(await titleBox.inputValue(), 'Spring open studio at Riverside', 'Escape puts the saved title back')
+);
+await eventually(async () =>
+  assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Spring open studio at Riverside', 'in the result too')
+);
 assert.match(await viewMeter('title').innerText(), /^31 characters/);
 // Saved as the writer saves it: trimmed, as a step named as the writer names it.
 await titleBox.fill('  Glaze weekend at Riverside  ');
 await titleBox.press('Enter');
-await eventually(async () => assert.equal((await entryNow('en_spring')).seo.title, 'Glaze weekend at Riverside', 'Enter saves the title, trimmed'));
+await eventually(async () =>
+  assert.equal((await entryNow('en_spring')).seo.title, 'Glaze weekend at Riverside', 'Enter saves the title, trimmed')
+);
 await lastStep('Change post browser title');
 await eventually(async () => assert.equal(await titleBox.inputValue(), 'Glaze weekend at Riverside'));
 const descriptionBox = viewField('Description');
 await descriptionBox.fill('Throw, glaze and fire with us this spring.');
-await eventually(async () => assert.ok((await result('desktop').locator('.serp-desc').innerText()).includes('Throw, glaze and fire with us this spring.'), 'the result follows the description as it is typed'));
+await eventually(async () =>
+  assert.ok(
+    (await result('desktop').locator('.serp-desc').innerText()).includes('Throw, glaze and fire with us this spring.'),
+    'the result follows the description as it is typed'
+  )
+);
 assert.equal(await viewMeter('description').innerText(), '42 characters · aim for 50–160');
-assert.match((await entryNow('en_spring')).seo.description, /^Throw, glaze and fire with us at the spring open studio/, 'nothing is saved while it is typed');
+assert.match(
+  (await entryNow('en_spring')).seo.description,
+  /^Throw, glaze and fire with us at the spring open studio/,
+  'nothing is saved while it is typed'
+);
 await descriptionBox.press('Tab');
-await eventually(async () => assert.equal((await entryNow('en_spring')).seo.description, 'Throw, glaze and fire with us this spring.', 'leaving the field saves it'));
+await eventually(async () =>
+  assert.equal((await entryNow('en_spring')).seo.description, 'Throw, glaze and fire with us this spring.', 'leaving the field saves it')
+);
 await lastStep('Change post description');
 // The canonical URL, followed by the link preview as it is typed.
 await surface('Link preview').click();
 const canonicalBox = viewField('Canonical URL');
 await canonicalBox.fill('https://journal.example/spring/');
-await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-host').innerText(), 'journal.example', 'the card follows the canonical URL as it is typed'));
+await eventually(async () =>
+  assert.equal(
+    await card('Facebook').locator('.share-card-host').innerText(),
+    'journal.example',
+    'the card follows the canonical URL as it is typed'
+  )
+);
 assert.equal((await entryNow('en_spring')).seo.canonical, undefined, 'nothing is saved while it is typed');
 await canonicalBox.press('Escape');
-await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-host').innerText(), 'riverside.example', 'Escape puts the post’s own address back'));
+await eventually(async () =>
+  assert.equal(
+    await card('Facebook').locator('.share-card-host').innerText(),
+    'riverside.example',
+    'Escape puts the post’s own address back'
+  )
+);
 assert.equal(await canonicalBox.inputValue(), '');
 await canonicalBox.fill('https://journal.example/spring/');
 await canonicalBox.press('Enter');
@@ -789,7 +1169,10 @@ await sharing.getByRole('button', { name: /Use the (featured|site’s) image/ })
 await eventually(async () => assert.equal((await entryNow('en_spring')).seo.socialImage, undefined));
 await lastStep('Use the default sharing image');
 // A tall picture of the post's own is said to be cropped under its field, which is described by the note (#2166).
-await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: ownImport.assetIds[0] }], 'A tall post image');
+await apply(
+  [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: ownImport.assetIds[0] }],
+  'A tall post image'
+);
 await eventually(async () => assert.equal(await sharing.getByText(CROPPED).count(), 1, 'the post field says its tall picture is cropped'));
 assert.equal(await sharing.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby'))?.textContent), CROPPED);
 await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: null }], 'The default again');
@@ -798,13 +1181,27 @@ await eventually(async () => assert.equal(await sharing.getByText(CROPPED).count
 await surface('Structured data').click();
 await eventually(async () => assert.equal(await view.locator('[data-status="search"] dd').innerText(), 'May list it'));
 for (const [name, field, status, on, label] of [
-  ['Hide from search engines', 'noindex', 'search', 'Asked not to list it', ['Hide post from search engines', 'Show post to search engines']],
-  ['Hide from site search', 'searchHidden', 'siteSearch', 'Hidden from site search', ['Hide post from site search', 'Show post in site search']]
+  [
+    'Hide from search engines',
+    'noindex',
+    'search',
+    'Asked not to list it',
+    ['Hide post from search engines', 'Show post to search engines']
+  ],
+  [
+    'Hide from site search',
+    'searchHidden',
+    'siteSearch',
+    'Hidden from site search',
+    ['Hide post from site search', 'Show post in site search']
+  ]
 ]) {
   await viewSwitch(name).click();
   await eventually(async () => assert.equal((await entryNow('en_spring')).seo[field], true, `${name} is saved`));
   await lastStep(label[0]);
-  await eventually(async () => assert.equal(await view.locator(`[data-status="${status}"] dd`).innerText(), on, `the status follows ${name}`));
+  await eventually(async () =>
+    assert.equal(await view.locator(`[data-status="${status}"] dd`).innerText(), on, `the status follows ${name}`)
+  );
   await viewSwitch(name).click();
   await eventually(async () => assert.equal((await entryNow('en_spring')).seo[field] ?? false, false, `${name} is turned off again`));
   await lastStep(label[1]);
@@ -814,7 +1211,16 @@ await surface('Search result').click();
 await titleBox.fill('A'.repeat(130));
 await titleBox.press('Tab');
 await eventually(async () => assert.equal(await titleBox.getAttribute('aria-invalid'), 'true', 'text too long to save stays, marked'));
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText().then((t) => t.startsWith('AAAA')), true, 'and the result shows it'));
+await eventually(async () =>
+  assert.equal(
+    await result('desktop')
+      .locator('.serp-title')
+      .innerText()
+      .then((t) => t.startsWith('AAAA')),
+    true,
+    'and the result shows it'
+  )
+);
 await row('Winter hours').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours'));
 await eventually(async () => assert.equal(await titleBox.inputValue(), '', 'Winter’s title field shows its own title, none'));
@@ -825,7 +1231,9 @@ assert.equal(await descriptionBox.inputValue(), '', 'and its own description, no
 assert.equal((await entryNow('en_spring')).seo.title, 'Glaze weekend at Riverside', 'the text too long to save was never saved');
 await row('Spring open studio').click();
 await eventually(async () => assert.equal(await titleBox.inputValue(), 'A'.repeat(130), 'back on the post, its refused draft is kept'));
-await eventually(async () => assert.ok((await result('desktop').locator('.serp-title').innerText()).startsWith('AAAA'), 'the refused draft is previewed again'));
+await eventually(async () =>
+  assert.ok((await result('desktop').locator('.serp-title').innerText()).startsWith('AAAA'), 'the refused draft is previewed again')
+);
 await titleBox.press('Escape');
 await eventually(async () => assert.equal(await titleBox.inputValue(), 'Glaze weekend at Riverside', 'Escape restores the saved title'));
 await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Glaze weekend at Riverside'));
@@ -846,7 +1254,10 @@ assert.equal(await crumbs.count(), 1, 'and the status bar leads to the section a
 
 step('the Mode switch offers Edit and Preview only, and neither it nor the command menu offers them while the view is open (#2887)');
 assert.deepEqual(await canvasControls(), { mode: 1, presets: 1, width: 1, zoom: 1 }, 'the canvas’s controls are back with the canvas');
-assert.deepEqual(await modeGroup.getByRole('radio').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))), ['Edit', 'Preview']);
+assert.deepEqual(await modeGroup.getByRole('radio').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))), [
+  'Edit',
+  'Preview'
+]);
 await rail('seo').click();
 await eventually(async () => assert.equal(await holder.isVisible(), true));
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', 'on the document it had chosen'));
@@ -863,7 +1274,13 @@ await eventually(async () => assert.equal(await holder.isVisible(), false));
 await win.keyboard.press(`${MOD}+K`);
 await cmdk.waitFor();
 await win.keyboard.type('Switch to preview');
-await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: /^Switch to preview/ }).count(), 1, 'with the canvas back, the command is offered again'));
+await eventually(async () =>
+  assert.equal(
+    await cmdk.getByRole('option', { name: /^Switch to preview/ }).count(),
+    1,
+    'with the canvas back, the command is offered again'
+  )
+);
 await win.keyboard.press('Escape');
 await cmdk.waitFor({ state: 'detached' });
 assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true', 'the canvas is in Edit');
@@ -871,7 +1288,9 @@ await eventually(async () => assert.equal(await inspected.innerText(), sectionNa
 
 step('the chosen document survives switching away and back, another panel leaves the view, and hiding the sidebar does not (#2886)');
 await rail('seo').click();
-await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', 'the view opens on the post it had chosen'));
+await eventually(async () =>
+  assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', 'the view opens on the post it had chosen')
+);
 await rail('layers').click();
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'Layers takes the sidebar and the canvas shows'));
 assert.equal(await canvasInert(), false);
@@ -882,7 +1301,9 @@ await win.evaluate(() => (document.activeElement instanceof HTMLElement ? docume
 const sidebar = win.locator('#editor-sidebar');
 /** The SEO view still in front, on the post it had chosen, with its list hidden or shown. */
 const seoHeld = async (how, listShown) => {
-  await eventually(async () => assert.equal(await sidebar.isVisible(), listShown, `${how}: the sidebar is ${listShown ? 'shown' : 'hidden'}`));
+  await eventually(async () =>
+    assert.equal(await sidebar.isVisible(), listShown, `${how}: the sidebar is ${listShown ? 'shown' : 'hidden'}`)
+  );
   if (listShown) assert.equal(await rail('seo').getAttribute('aria-pressed'), 'true', `${how}: on the SEO list, not Pages`);
   assert.equal(await holder.isVisible(), true, `${how}: the view stays`);
   assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', `${how}: on the same post`);
@@ -908,7 +1329,9 @@ await splitter.focus();
 await win.keyboard.press('Enter');
 await seoHeld('Enter on the splitter again', true);
 
-step('the toolbar names the view, with no page list, and a page chosen in the command menu puts it away and opens that page, its list hidden or not');
+step(
+  'the toolbar names the view, with no page list, and a page chosen in the command menu puts it away and opens that page, its list hidden or not'
+);
 await eventually(async () => assert.equal(await holder.isVisible(), true));
 await win.keyboard.press(`${MOD}+\\`);
 await seoHeld('hidden before choosing a page', false);
@@ -932,13 +1355,19 @@ await win.keyboard.press(`${MOD}+K`);
 await cmdk.waitFor();
 await cmdk.getByRole('combobox').fill('Switch to');
 await eventually(async () => assert.ok((await cmdk.getByRole('option').count()) > 0, 'the menu lists what matches'));
-assert.equal(await cmdk.getByRole('option', { name: /^Switch to (editing|preview)/ }).count(), 0, 'nor a command to switch modes over the writer');
+assert.equal(
+  await cmdk.getByRole('option', { name: /^Switch to (editing|preview)/ }).count(),
+  0,
+  'nor a command to switch modes over the writer'
+);
 await win.keyboard.press('Escape');
 await cmdk.waitFor({ state: 'detached' });
 // Left alone, the writer's Preview in site previews the post once the writer has saved it, with the canvas's controls.
 await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await win.locator('.posts-previewing').isVisible(), true, 'the post is previewed'));
-await eventually(async () => assert.deepEqual(await canvasControls(), { mode: 1, presets: 1, width: 1, zoom: 1 }, 'the canvas’s controls are back for the preview'));
+await eventually(async () =>
+  assert.deepEqual(await canvasControls(), { mode: 1, presets: 1, width: 1, zoom: 1 }, 'the canvas’s controls are back for the preview')
+);
 assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'true');
 await win.locator('.posts-previewing').getByRole('button', { name: 'Back to writing' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'back in the writer'));
@@ -951,7 +1380,13 @@ const writingAtClick = await win.evaluate(() => {
 });
 assert.equal(writingAtClick, true, 'Preview in site was chosen from the writer');
 await eventually(async () => assert.equal(await holder.isVisible(), true, 'the view is open'));
-await eventually(async () => assert.equal(await win.locator('.canvas-holder .canvas.edit-mode').count(), 1, 'the post’s preview never began, so the canvas under the view is in Edit'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator('.canvas-holder .canvas.edit-mode').count(),
+    1,
+    'the post’s preview never began, so the canvas under the view is in Edit'
+  )
+);
 await rail('posts').click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer is back'));
 assert.equal(await win.locator('.posts-previewing').count(), 0, 'with no preview begun');
@@ -965,12 +1400,16 @@ await rail('seo').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours'));
 await viewField('Search title').fill('Winter hours by the river');
 await viewField('Search title').press('Enter');
-await eventually(async () => assert.equal((await entryNow('en_winter')).seo?.title, 'Winter hours by the river', 'saved to the post chosen in the view'));
+await eventually(async () =>
+  assert.equal((await entryNow('en_winter')).seo?.title, 'Winter hours by the river', 'saved to the post chosen in the view')
+);
 assert.equal((await entryNow('en_spring')).seo.title, 'Glaze weekend at Riverside', 'never to the post the writer holds');
 await lastStep('Change post browser title');
 await rail('posts').click();
 await win.locator('.post-row', { hasText: 'Winter hours' }).click({ position: { x: 48, y: 12 } });
-await eventually(async () => assert.equal(await writerHolder.locator('.post-title-input').inputValue(), 'Winter hours', 'the writer holds Winter'));
+await eventually(async () =>
+  assert.equal(await writerHolder.locator('.post-title-input').inputValue(), 'Winter hours', 'the writer holds Winter')
+);
 const writerSeo = writerHolder.locator('.post-seo');
 await writerSeo.locator('.section-head').first().click();
 const writerField = (name) => writerSeo.getByLabel(name, { exact: true });
@@ -981,23 +1420,28 @@ await writerField('Search title').press('Enter');
 await eventually(async () => assert.equal((await entryNow('en_winter')).seo?.title, 'Winter hours at the studio'));
 await rail('seo').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours'));
-await eventually(async () => assert.equal(await viewField('Search title').inputValue(), 'Winter hours at the studio', 'a title saved in the writer shows in the view'));
+await eventually(async () =>
+  assert.equal(await viewField('Search title').inputValue(), 'Winter hours at the studio', 'a title saved in the writer shows in the view')
+);
 assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Winter hours at the studio');
 // Saved in the view, it shows in the writer.
 await viewField('Search title').fill('Short winter days');
 await viewField('Search title').press('Enter');
 await eventually(async () => assert.equal((await entryNow('en_winter')).seo?.title, 'Short winter days'));
 await lastStep('Change post browser title');
-await eventually(async () => assert.equal(await writerField('Search title').inputValue(), 'Short winter days', 'a title saved in the view shows in the writer'));
+await eventually(async () =>
+  assert.equal(await writerField('Search title').inputValue(), 'Short winter days', 'a title saved in the view shows in the writer')
+);
 /** Show the writer and press one of its buttons in one go, while a field of the view still has the text typed in it. */
 const pressInWriterWhileTyping = (button) =>
   win.evaluate((name) => {
     const typing = !!document.activeElement?.closest('.seo-view .seo-settings');
     document.querySelector('.rail [data-rail="posts"]').click();
     const bar = document.querySelector('.post-writer-holder .post-bar');
-    const action = name === 'Save draft'
-      ? bar.querySelector('.post-bar-more')
-      : [...bar.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+    const action =
+      name === 'Save draft'
+        ? bar.querySelector('.post-bar-more')
+        : [...bar.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
     if (!action) throw new Error(`No writer action for ${name}`);
     action.click();
     return typing;
@@ -1006,10 +1450,14 @@ const pressInWriterWhileTyping = (button) =>
 await viewField('Description').fill('Long nights at the wheel.');
 assert.equal(await pressInWriterWhileTyping('Save draft'), true, 'the description was still being typed in the view');
 await win.getByRole('menuitem', { name: 'Save draft', exact: true }).click();
-await eventually(async () => assert.equal((await entryNow('en_winter')).seo?.description, 'Long nights at the wheel.', 'Save draft keeps what was typed in the view'));
+await eventually(async () =>
+  assert.equal((await entryNow('en_winter')).seo?.description, 'Long nights at the wheel.', 'Save draft keeps what was typed in the view')
+);
 await eventually(async () => assert.match(await toasts(), /Saved as a draft\./, 'and says it saved'));
 assert.notEqual((await entryNow('en_winter')).draft, false, 'the post is still a draft');
-await eventually(async () => assert.equal(await writerField('Description').inputValue(), 'Long nights at the wheel.', 'the writer shows the description'));
+await eventually(async () =>
+  assert.equal(await writerField('Description').inputValue(), 'Long nights at the wheel.', 'the writer shows the description')
+);
 // The writer queues the post for the next website publish with the title typed in the SEO view.
 await rail('seo').click();
 await eventually(async () => assert.equal(await holder.isVisible(), true));
@@ -1020,12 +1468,21 @@ const review = win.getByRole('dialog', { name: 'Add this post to the next publis
 await eventually(async () => assert.equal(await review.isVisible(), true, 'the review reports what is missing'), 20000);
 assert.equal((await entryNow('en_winter')).seo.title, 'Winter hours, shorter days', 'the title was saved before the question');
 await review.getByRole('button', { name: 'Add to next publish', exact: true }).click();
-await eventually(async () => assert.equal((await entryNow('en_winter')).draft, false, 'adding to the next publish takes the post out of drafts'));
+await eventually(async () =>
+  assert.equal((await entryNow('en_winter')).draft, false, 'adding to the next publish takes the post out of drafts')
+);
 assert.equal((await entryNow('en_winter')).seo.title, 'Winter hours, shorter days', 'with the title typed in the view');
 // History names the step once it has recorded it, which can be just after the post itself changed.
 await eventually(async () => {
-  const lastSteps = (await snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label).slice(-2);
-  assert.deepEqual(lastSteps, ['Change post browser title', 'Add post to next publish'], 'the view’s change is saved before the post is queued');
+  const lastSteps = (await snapshot()).history.entries
+    .filter((e) => e.applied)
+    .map((e) => e.label)
+    .slice(-2);
+  assert.deepEqual(
+    lastSteps,
+    ['Change post browser title', 'Add post to next publish'],
+    'the view’s change is saved before the post is queued'
+  );
 });
 await eventually(async () => assert.equal(await writerField('Search title').inputValue(), 'Winter hours, shorter days'));
 // An address the view refused is still the post’s: Move to drafts waits, and says where to look.
@@ -1034,12 +1491,20 @@ await eventually(async () => assert.equal(await holder.isVisible(), true));
 const viewCanonical = viewField('Canonical URL');
 await viewCanonical.fill('journal.example/winter');
 await viewCanonical.press('Tab');
-await eventually(async () => assert.equal(await viewCanonical.getAttribute('aria-invalid'), 'true', 'the view keeps the address it refused'));
+await eventually(async () =>
+  assert.equal(await viewCanonical.getAttribute('aria-invalid'), 'true', 'the view keeps the address it refused')
+);
 await rail('posts').click();
 await eventually(async () => assert.equal(await writerHolder.isVisible(), true));
 await writerHolder.getByRole('button', { name: 'More post actions', exact: true }).click();
 await win.getByRole('menuitem', { name: /^Move to drafts/ }).click();
-await eventually(async () => assert.match(await toasts(), /Part of the post is not saved yet, so it stays as it is\. See its search settings in the SEO view\./, 'Move to drafts says where the unsaved text is'));
+await eventually(async () =>
+  assert.match(
+    await toasts(),
+    /Part of the post is not saved yet, so it stays as it is\. See its search settings in the SEO view\./,
+    'Move to drafts says where the unsaved text is'
+  )
+);
 assert.equal((await entryNow('en_winter')).draft, false, 'the post stays published');
 await rail('seo').click();
 await eventually(async () => assert.equal(await holder.isVisible(), true));
@@ -1068,10 +1533,16 @@ await eventually(async () => assert.equal(await win.locator('.preview-pill').isV
 await win.keyboard.press(`${MOD}+K`);
 await cmdk.waitFor();
 await win.keyboard.type('SEO panel');
-await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: /^Show the SEO panel/ }).getAttribute('aria-selected'), 'true'));
+await eventually(async () =>
+  assert.equal(await cmdk.getByRole('option', { name: /^Show the SEO panel/ }).getAttribute('aria-selected'), 'true')
+);
 await win.keyboard.press('Enter');
 await eventually(async () => assert.equal(await holder.isVisible(), true, 'the command menu opens the view'));
-assert.deepEqual(await canvasControls(), { mode: 0, presets: 0, width: 0, zoom: 0 }, 'over a Preview too, the canvas’s controls leave the toolbar');
+assert.deepEqual(
+  await canvasControls(),
+  { mode: 0, presets: 0, width: 0, zoom: 0 },
+  'over a Preview too, the canvas’s controls leave the toolbar'
+);
 // The pill sits where the view is drawn: what is painted there is the view, never the pill (the canvas is inert, so
 // it is told apart by its own paint, not by hit-testing).
 const pillBox = await win.locator('.preview-pill').boundingBox();
@@ -1080,7 +1551,9 @@ await win.locator('.seo-view-holder').evaluate((el) => {
   el.style.background = 'rgb(1, 2, 3)';
   el.firstElementChild.style.visibility = 'hidden';
 });
-const shot = await win.screenshot({ clip: { x: pillBox.x + pillBox.width / 2 - 1, y: pillBox.y + pillBox.height / 2 - 1, width: 2, height: 2 } });
+const shot = await win.screenshot({
+  clip: { x: pillBox.x + pillBox.width / 2 - 1, y: pillBox.y + pillBox.height / 2 - 1, width: 2, height: 2 }
+});
 await win.locator('.seo-view-holder').evaluate((el) => {
   el.style.background = '';
   el.firstElementChild.style.visibility = '';
@@ -1105,14 +1578,17 @@ await modeButton('Edit').click();
 
 step('a page’s Search & sharing settings sit beside its previews in the view, and typing shows in them before it is saved (#702)');
 // About is the page under the view, with nothing selected on it: the Inspector shows its settings once the view goes.
-const latest = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1)?.label ?? null);
+const latest = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1)?.label ?? null);
 const aboutPage = async () => (await snapshot()).state.pages[about.id];
 const allSaved = () => eventually(async () => assert.equal(await win.locator('.toolbar .save-state').innerText(), 'Saved'));
 const inspField = (id) => inspector.locator(`#page-seo-${id}`);
 const pageField = (id) => view.locator(`#seo-view-${id}`);
-const fieldAlert = (box) => box.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " field ")][1]').locator('[role="alert"]');
+const fieldAlert = (box) =>
+  box.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " field ")][1]').locator('[role="alert"]');
 const meter = (kind) => view.locator(`.seo-meter[data-meter="${kind}"]`);
-const countOf = (box) => box.locator('xpath=ancestor::span[contains(concat(" ", normalize-space(@class), " "), " field-counted ")][1]').locator('.field-count');
+const countOf = (box) =>
+  box.locator('xpath=ancestor::span[contains(concat(" ", normalize-space(@class), " "), " field-counted ")][1]').locator('.field-count');
 await eventually(async () => assert.equal(await inspected.innerText(), 'About', 'the Inspector shows About, the page on the canvas'));
 // Search & sharing starts collapsed (#3764); open it once, and the Inspector keeps it open for the rest of the script.
 const inspHead = inspector.locator('button.section-head', { hasText: 'Search & sharing' }).first();
@@ -1120,9 +1596,16 @@ if ((await inspHead.getAttribute('aria-expanded')) !== 'true') await inspHead.cl
 assert.equal(await inspField('title').inputValue(), documents[0].seoTitle);
 await rail('seo').click();
 await row('About').click();
-await eventually(async () => assert.equal(await pageField('title').inputValue(), documents[0].seoTitle, 'the view’s browser title holds the saved one'));
-assert.equal(await inspector.locator('#page-seo-title').count(), 0, 'the page’s fields are in one place at a time: the Inspector names the view');
-for (const id of ['description', 'noindex', 'canonical', 'updated']) assert.equal(await pageField(id).count(), 1, `the view has the page’s ${id} setting`);
+await eventually(async () =>
+  assert.equal(await pageField('title').inputValue(), documents[0].seoTitle, 'the view’s browser title holds the saved one')
+);
+assert.equal(
+  await inspector.locator('#page-seo-title').count(),
+  0,
+  'the page’s fields are in one place at a time: the Inspector names the view'
+);
+for (const id of ['description', 'noindex', 'canonical', 'updated'])
+  assert.equal(await pageField(id).count(), 1, `the view has the page’s ${id} setting`);
 assert.equal(await view.getByRole('switch', { name: 'Hide from site search' }).count(), 1, 'and whether the site’s own search lists it');
 assert.equal(await view.locator('[data-seo-field="socialImage"]').count(), 1, 'and its sharing image');
 assert.equal(await view.locator('#page-structured-type').count(), 1, 'and what it is for search engines');
@@ -1131,7 +1614,9 @@ await surface('Search result').click();
 const title = pageField('title');
 await title.fill('');
 await title.pressSequentially('Pot');
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Pot', 'the result follows each keystroke'));
+await eventually(async () =>
+  assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Pot', 'the result follows each keystroke')
+);
 assert.match(await meter('title').innerText(), /^3 characters/, 'and so does the title’s meter');
 await title.pressSequentially('tery classes by the river');
 await peekScreen('Phone');
@@ -1140,25 +1625,58 @@ await peekScreen('Computer');
 assert.match(await meter('title').innerText(), /^28 characters/);
 assert.equal((await aboutPage()).seo.title, documents[0].seoTitle, 'nothing is saved while it is typed');
 await title.press('Escape');
-await eventually(async () => assert.equal(await title.inputValue(), documents[0].seoTitle, 'Escape puts the saved title back in the field'));
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), documents[0].seoTitle, 'and in the result'));
+await eventually(async () =>
+  assert.equal(await title.inputValue(), documents[0].seoTitle, 'Escape puts the saved title back in the field')
+);
+await eventually(async () =>
+  assert.equal(await result('desktop').locator('.serp-title').innerText(), documents[0].seoTitle, 'and in the result')
+);
 const description = pageField('description');
 await description.fill('Wheel and hand-building classes by the river.');
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-desc').innerText(), 'Wheel and hand-building classes by the river.', 'the description being typed shows in the result'));
+await eventually(async () =>
+  assert.equal(
+    await result('desktop').locator('.serp-desc').innerText(),
+    'Wheel and hand-building classes by the river.',
+    'the description being typed shows in the result'
+  )
+);
 assert.match(await meter('description').innerText(), /^45 characters/);
 await description.press('Escape');
-await eventually(async () => assert.ok((await result('desktop').locator('.serp-desc').innerText()).includes(documents[0].description), 'Escape puts the saved description back'));
+await eventually(async () =>
+  assert.ok(
+    (await result('desktop').locator('.serp-desc').innerText()).includes(documents[0].description),
+    'Escape puts the saved description back'
+  )
+);
 await surface('Link preview').click();
 await title.fill('Wheel classes');
-await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').innerText(), 'Wheel classes', 'the link preview follows the title being typed'));
+await eventually(async () =>
+  assert.equal(
+    await card('Facebook').locator('.share-card-title').innerText(),
+    'Wheel classes',
+    'the link preview follows the title being typed'
+  )
+);
 await title.press('Escape');
 await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').innerText(), documents[0].seoTitle));
 const canonical = pageField('canonical');
 await canonical.fill('https://journal.example/about/');
-await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-host').innerText(), 'journal.example', 'the link preview follows the canonical URL being typed'));
+await eventually(async () =>
+  assert.equal(
+    await card('Facebook').locator('.share-card-host').innerText(),
+    'journal.example',
+    'the link preview follows the canonical URL being typed'
+  )
+);
 assert.equal((await aboutPage()).seo.canonical, undefined, 'nothing is saved while it is typed');
 await canonical.press('Escape');
-await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-host').innerText(), 'riverside.example', 'Escape puts the page’s own address back'));
+await eventually(async () =>
+  assert.equal(
+    await card('Facebook').locator('.share-card-host').innerText(),
+    'riverside.example',
+    'Escape puts the page’s own address back'
+  )
+);
 assert.equal(await canonical.inputValue(), '');
 await surface('Search result').click();
 await win.screenshot({ path: join(SHOTS, 'seo-view-settings.png') });
@@ -1201,7 +1719,9 @@ assert.notEqual((await aboutPage()).seo.description, 'Wheel and hand-building cl
 // once, as a click away would save it.
 await rail('pages').evaluate((el) => el.click());
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'another rail entry leaves the view'));
-await eventually(async () => assert.equal((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'what was typed is saved'));
+await eventually(async () =>
+  assert.equal((await aboutPage()).seo.description, 'Wheel and hand-building classes by the river.', 'what was typed is saved')
+);
 assert.equal(await latest(), 'Change page description (About)');
 await allSaved();
 await eventually(async () => assert.equal(await inspected.innerText(), 'About'));
@@ -1225,7 +1745,9 @@ await eventually(async () => assert.equal(await title.inputValue(), tooLong, 'th
 assert.match(await countOf(title).innerText(), /^Not saved: 121 \/ 120/, 'still refused');
 assert.equal((await aboutPage()).seo.title, 'Pottery at Riverside', 'and nothing of it is saved');
 await title.press('Escape');
-await eventually(async () => assert.equal(await title.inputValue(), 'Pottery at Riverside', 'Escape puts the Inspector’s saved title back in the view'));
+await eventually(async () =>
+  assert.equal(await title.inputValue(), 'Pottery at Riverside', 'Escape puts the Inspector’s saved title back in the view')
+);
 // An address that can’t be a canonical URL, refused in the view while the caret is still in it, goes to the Inspector.
 const original = 'https://journal.example/about/';
 await canonical.fill(original);
@@ -1235,7 +1757,9 @@ assert.equal(await latest(), 'Change canonical URL (About)');
 await canonical.fill('journal.example/about');
 await rail('pages').evaluate((el) => el.click());
 await eventually(async () => assert.equal(await holder.isVisible(), false));
-await eventually(async () => assert.equal(await inspField('canonical').inputValue(), 'journal.example/about', 'the Inspector shows the refused address'));
+await eventually(async () =>
+  assert.equal(await inspField('canonical').inputValue(), 'journal.example/about', 'the Inspector shows the refused address')
+);
 assert.match(await fieldAlert(inspField('canonical')).innerText(), /Not saved/, 'with why it is not saved');
 assert.equal((await aboutPage()).seo.canonical, original, 'nothing of it is saved');
 // An undo of the saved address leaves the refused one where it is, and says what is saved now.
@@ -1270,7 +1794,9 @@ await row('Winter hours').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours'));
 await rail('seo').click();
 await eventually(async () => assert.equal(await holder.isVisible(), false));
-await eventually(async () => assert.equal(await inspField('canonical').inputValue(), original, 'and the Inspector has nothing refused either'));
+await eventually(async () =>
+  assert.equal(await inspField('canonical').inputValue(), original, 'and the Inspector has nothing refused either')
+);
 assert.equal(await fieldAlert(inspField('canonical')).count(), 0);
 await allSaved();
 
@@ -1283,7 +1809,9 @@ await eventually(async () => assert.equal(await overview.isVisible(), true, 'it 
 assert.equal(await ovRow('entry:posts:en_winter').count(), 0, 'without the deleted post');
 assert.equal(await panel.locator('.seo-open', { hasText: 'Winter hours' }).count(), 0, 'the list no longer has it');
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.equal(await panel.locator('.seo-open', { hasText: 'Winter hours' }).count(), 1, 'Undo brings the post back to the list'));
+await eventually(async () =>
+  assert.equal(await panel.locator('.seo-open', { hasText: 'Winter hours' }).count(), 1, 'Undo brings the post back to the list')
+);
 assert.equal(await view.locator('.seo-title').innerText(), 'SEO', 'without choosing it again on its own');
 await eventually(async () => assert.equal(await ovRow('entry:posts:en_winter').count(), 1, 'and the overview lists it again'));
 
@@ -1309,30 +1837,64 @@ assert.equal(await inspSearch.getByRole('tab').count(), 0, 'the Inspector shows 
 assert.equal(await inspSearch.locator('.serp, .share-card, [data-testid="seo-graph"]').count(), 0);
 // Each search field has its own AI action, named by what it shows (#3109): the title shows its default.
 assert.equal(await inspSearch.getByRole('button', { name: /Optimize with AI/ }).count(), 0, 'no Optimize with AI is left');
-assert.equal(await inspSearch.getByRole('button', { name: 'Write with AI: Search title', exact: true }).isEnabled(), true, 'Write with AI is on the search title');
-assert.equal(await inspSearch.getByRole('button', { name: 'Write with AI: Description', exact: true }).count(), 1, 'Write with AI is on the description');
+assert.equal(
+  await inspSearch.getByRole('button', { name: 'Write with AI: Search title', exact: true }).isEnabled(),
+  true,
+  'Write with AI is on the search title'
+);
+assert.equal(
+  await inspSearch.getByRole('button', { name: 'Write with AI: Description', exact: true }).count(),
+  1,
+  'Write with AI is on the description'
+);
 assert.equal(await inspMeter('title').innerText(), 'Default · 27 characters · fits everywhere', 'the Inspector keeps the title meter');
 assert.match(await inspMeter('description').innerText(), /^Default · \d+ characters/, 'and the description meter');
 await inspField('title').fill('Kitchens in oak');
-await eventually(async () => assert.equal(await inspMeter('title').innerText(), '15 characters · fits everywhere', 'the meter follows the title as it is typed'));
-await eventually(async () => assert.equal(await inspSearch.getByRole('button', { name: 'Improve with AI: Search title', exact: true }).count(), 1, 'the title’s action improves what is typed'));
+await eventually(async () =>
+  assert.equal(await inspMeter('title').innerText(), '15 characters · fits everywhere', 'the meter follows the title as it is typed')
+);
+await eventually(async () =>
+  assert.equal(
+    await inspSearch.getByRole('button', { name: 'Improve with AI: Search title', exact: true }).count(),
+    1,
+    'the title’s action improves what is typed'
+  )
+);
 await inspField('title').press('Escape');
 await eventually(async () => assert.match(await inspMeter('title').innerText(), /^Default ·/));
 await openInView.click();
-await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Kitchens', 'Open in SEO view opens the view on the page'));
+await eventually(async () =>
+  assert.equal(await view.locator('.seo-title').innerText(), 'Kitchens', 'Open in SEO view opens the view on the page')
+);
 assert.equal(await holder.isVisible(), true);
 await eventually(async () => assert.equal(await back.evaluate((el) => el === document.activeElement), true, 'focus moves into the view'));
 
 step('the search result and the title meter follow the browser title as it is typed, before it is saved (#597)');
 await eventually(async () => assert.equal(await surfaceShown('Search result'), true));
 await screen('Computer').click();
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Kitchens · Riverside Studio', 'a page without a title of its own is listed by its default'));
+await eventually(async () =>
+  assert.equal(
+    await result('desktop').locator('.serp-title').innerText(),
+    'Kitchens · Riverside Studio',
+    'a page without a title of its own is listed by its default'
+  )
+);
 assert.equal(await result('desktop').locator('.serp-url').innerText(), 'riverside.example › kitchens', 'under its public address');
 assert.equal(await meter('title').innerText(), 'Default · 27 characters · fits everywhere', 'the meter measures the default title');
-assert.match(await meter('description').innerText(), /^Default · \d+ characters/, 'and the site’s description, which the page falls back to');
+assert.match(
+  await meter('description').innerText(),
+  /^Default · \d+ characters/,
+  'and the site’s description, which the page falls back to'
+);
 const kitchensTitle = 'Kitchens in oak, steel and stone, designed and built by hand in our Riverside workshop';
 await title.fill(kitchensTitle);
-await eventually(async () => assert.match(await result('desktop').locator('.serp-title').innerText(), /^Kitchens in oak, .*…$/, 'the title being typed is cut short with an ellipsis'));
+await eventually(async () =>
+  assert.match(
+    await result('desktop').locator('.serp-title').innerText(),
+    /^Kitchens in oak, .*…$/,
+    'the title being typed is cut short with an ellipsis'
+  )
+);
 assert.equal(await meter('title').innerText(), `${kitchensTitle.length} characters · too long`);
 assert.equal(await meter('title').getAttribute('data-tone'), 'cut');
 assert.equal((await kitchensSeo()).title, undefined, 'nothing is saved while it is typed');
@@ -1344,7 +1906,9 @@ await eventually(async () => assert.equal(await phoneTitle(), 'Kitchens · River
 await title.fill(kitchensTitle);
 await eventually(async () => assert.match(await phoneTitle(), /^Kitchens in oak, [\s\S]*…$/, 'cut short on a phone too'));
 await title.press('Escape');
-await eventually(async () => assert.equal(await phoneTitle(), 'Kitchens · Riverside Studio', 'Escape puts the default back on a phone too'));
+await eventually(async () =>
+  assert.equal(await phoneTitle(), 'Kitchens · Riverside Studio', 'Escape puts the default back on a phone too')
+);
 await allSaved();
 assert.equal((await kitchensSeo()).title, undefined, 'nothing was saved while it was typed');
 await screen('Computer').click();
@@ -1354,7 +1918,13 @@ await surface('Search result').click();
 await eventually(() => noSidewaysScroll('the search result shown again'));
 assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Kitchens · Riverside Studio');
 await description.fill('Oak, steel and stone kitchens, drawn and built by hand.');
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-desc').innerText(), 'Oak, steel and stone kitchens, drawn and built by hand.', 'the description being typed shows in the result'));
+await eventually(async () =>
+  assert.equal(
+    await result('desktop').locator('.serp-desc').innerText(),
+    'Oak, steel and stone kitchens, drawn and built by hand.',
+    'the description being typed shows in the result'
+  )
+);
 assert.equal(await meter('description').innerText(), '55 characters · fits everywhere', 'and is what the meter measures');
 assert.equal((await kitchensSeo()).description, undefined, 'nothing is saved while it is typed');
 await description.press('Escape');
@@ -1365,30 +1935,51 @@ step('the structured data follows the title and canonical URL as they are typed 
 await surface('Structured data').click();
 const graphOf = async () => JSON.parse(await graphShown.textContent());
 const webPage = async () => (await graphOf())['@graph'].find((n) => n['@type'] === 'WebPage');
-await eventually(async () => assert.deepEqual(await webPage().then((n) => ({ url: n.url, name: n.name })), { url: 'https://riverside.example/kitchens/', name: 'Kitchens · Riverside Studio' }), 20000);
+await eventually(
+  async () =>
+    assert.deepEqual(await webPage().then((n) => ({ url: n.url, name: n.name })), {
+      url: 'https://riverside.example/kitchens/',
+      name: 'Kitchens · Riverside Studio'
+    }),
+  20000
+);
 assert.equal(await view.getByRole('region', { name: 'This page', exact: true }).isVisible(), true, 'the view says it in words');
 const status = (id) => view.locator(`[data-status="${id}"] dd`);
 assert.equal(await status('canonical').innerText(), 'https://riverside.example/kitchens/');
 assert.equal(await status('search').innerText(), 'May list it');
 assert.equal(await status('sitemap').innerText(), 'Listed');
 await title.fill('Oak and steel kitchens · Riverside');
-await eventually(async () => assert.equal((await webPage()).name, 'Oak and steel kitchens · Riverside', 'the graph names the page by the title being typed'));
+await eventually(async () =>
+  assert.equal((await webPage()).name, 'Oak and steel kitchens · Riverside', 'the graph names the page by the title being typed')
+);
 assert.equal((await kitchensSeo()).title, undefined, 'still unsaved');
 await title.press('Enter');
 await eventually(async () => assert.equal((await kitchensSeo()).title, 'Oak and steel kitchens · Riverside', 'Enter saves it'));
 await allSaved();
 await canonical.fill('https://journal.example/kitchens/');
-await eventually(async () => assert.equal(await status('canonical').innerText(), 'https://journal.example/kitchens/ (another address)', 'the canonical URL being typed shows in the status'));
+await eventually(async () =>
+  assert.equal(
+    await status('canonical').innerText(),
+    'https://journal.example/kitchens/ (another address)',
+    'the canonical URL being typed shows in the status'
+  )
+);
 assert.match(await status('sitemap').innerText(), /canonical URL names another address/, 'a copy leaves the sitemap to the original');
 assert.equal(await status('structured').innerText(), 'Written into its page', 'and still carries its structured data');
 assert.equal((await webPage()).url, 'https://riverside.example/kitchens/', 'its graph names the page by its own address');
 assert.equal((await kitchensSeo()).canonical, undefined, 'nothing is saved while it is typed');
 await canonical.press('Escape');
-await eventually(async () => assert.equal(await status('canonical').innerText(), 'https://riverside.example/kitchens/', 'Escape puts the page’s own address back'));
+await eventually(async () =>
+  assert.equal(await status('canonical').innerText(), 'https://riverside.example/kitchens/', 'Escape puts the page’s own address back')
+);
 // Text that is no address is never previewed as one: the status keeps the saved address.
 await canonical.fill('journal.example/kitchens');
 await win.waitForTimeout(500);
-assert.equal(await status('canonical').innerText(), 'https://riverside.example/kitchens/', 'an unusable address leaves the status as saved');
+assert.equal(
+  await status('canonical').innerText(),
+  'https://riverside.example/kitchens/',
+  'an unusable address leaves the status as saved'
+);
 await canonical.press('Escape');
 await win.screenshot({ path: join(SHOTS, 'seo-view-kitchens-structured-data.png') });
 
@@ -1399,15 +1990,25 @@ await allSaved();
 await surface('Search result').click();
 await title.fill(refusedTitle);
 await title.press('Tab');
-await eventually(async () => assert.equal(await title.getAttribute('aria-invalid'), 'true', 'the title over the limit is refused and kept'));
+await eventually(async () =>
+  assert.equal(await title.getAttribute('aria-invalid'), 'true', 'the title over the limit is refused and kept')
+);
 await row('About').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'About'));
 await row('Kitchens').click();
 await eventually(async () => assert.equal(await title.inputValue(), refusedTitle, 'the refused title is shown again'));
-await eventually(async () => assert.equal(await meter('title').innerText(), `${refusedTitle.trim().length} characters · too long`, 'and the meter measures what the field shows'));
+await eventually(async () =>
+  assert.equal(
+    await meter('title').innerText(),
+    `${refusedTitle.trim().length} characters · too long`,
+    'and the meter measures what the field shows'
+  )
+);
 await title.click();
 await title.press('Escape');
-await eventually(async () => assert.match(await meter('title').innerText(), /^\d+ characters · fits everywhere$/, 'Escape puts the saved title back in the meter'));
+await eventually(async () =>
+  assert.match(await meter('title').innerText(), /^\d+ characters · fits everywhere$/, 'Escape puts the saved title back in the meter')
+);
 assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Oak and steel kitchens · Riverside');
 
 step('Open in SEO view from the Inspector saves what is being typed first, and carries text it could not save to the view (#708)');
@@ -1417,7 +2018,9 @@ await openInView.click();
 await eventually(async () => assert.equal((await kitchensSeo()).title, 'Kitchens by the river', 'what was typed is saved'));
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Kitchens'));
 await eventually(async () => assert.equal(await title.inputValue(), 'Kitchens by the river', 'the view’s field shows it'));
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Kitchens by the river', 'and so does its result'));
+await eventually(async () =>
+  assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Kitchens by the river', 'and so does its result')
+);
 await allSaved();
 await inspectKitchens();
 await inspField('title').fill(refusedTitle);
@@ -1438,7 +2041,15 @@ const fullTitle = `${left} ${right}`;
 await apply(
   [
     { type: 'site.update', baseUrl: '' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_raku', title: fullTitle, slug: 'raku', publishedAt: '2025-06-01', draft: false }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_raku',
+      title: fullTitle,
+      slug: 'raku',
+      publishedAt: '2025-06-01',
+      draft: false
+    }
   ],
   'A long post, no public URL'
 );
@@ -1450,11 +2061,19 @@ const postDescription = viewField('Description');
 const postCanonical = viewField('Canonical URL');
 await eventually(async () => assert.equal(await surfaceShown('Search result'), true, 'the previews open on the search result'));
 await screen('Computer').click();
-await eventually(async () => assert.match(await result('desktop').locator('.serp-title').innerText(), /^Winter light on the water .*…$/, 'the long default title is cut short with an ellipsis'));
+await eventually(async () =>
+  assert.match(
+    await result('desktop').locator('.serp-title').innerText(),
+    /^Winter light on the water .*…$/,
+    'the long default title is cut short with an ellipsis'
+  )
+);
 assert.match(await viewMeter('title').innerText(), /^Default · \d+ characters · too long$/, 'the meter measures the default title');
 assert.match(await result('desktop').locator('.serp-date').innerText(), /2025 — $/, 'a dated post opens its description with its date');
 await postTitle.fill('Raku notes');
-await eventually(async () => assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Raku notes', 'the result follows the title as it is typed'));
+await eventually(async () =>
+  assert.equal(await result('desktop').locator('.serp-title').innerText(), 'Raku notes', 'the result follows the title as it is typed')
+);
 assert.equal(await viewMeter('title').innerText(), '10 characters · aim for 15–60');
 assert.equal((await rakuSeo()).title, undefined, 'nothing is saved while it is typed');
 await postTitle.press('Escape');
@@ -1464,43 +2083,85 @@ await eventually(async () => assert.match(await phoneTitle(), /^Winter light on 
 await postTitle.fill('Glaze diary');
 await eventually(async () => assert.equal(await phoneTitle(), 'Glaze diary', 'and on a phone'));
 await postTitle.press('Escape');
-await eventually(async () => assert.match(await phoneTitle(), /^Winter light on the water [\s\S]*…$/, 'Escape puts the default back on a phone too'));
+await eventually(async () =>
+  assert.match(await phoneTitle(), /^Winter light on the water [\s\S]*…$/, 'Escape puts the default back on a phone too')
+);
 assert.equal((await rakuSeo()).title, undefined, 'nothing was saved while it was typed');
 await screen('Computer').click();
 await postDescription.fill('Notes from a weekend of raku firing.');
-await eventually(async () => assert.match(await result('desktop').locator('.serp-desc').innerText(), /— Notes from a weekend of raku firing\.$/, 'the description being typed follows the date in the result'));
+await eventually(async () =>
+  assert.match(
+    await result('desktop').locator('.serp-desc').innerText(),
+    /— Notes from a weekend of raku firing\.$/,
+    'the description being typed follows the date in the result'
+  )
+);
 assert.equal(await viewMeter('description').innerText(), '36 characters · aim for 50–160');
 assert.equal((await rakuSeo()).description, undefined, 'nothing is saved while it is typed');
 await postDescription.press('Escape');
 await eventually(async () => assert.match(await viewMeter('description').innerText(), /^Default ·/, 'Escape puts the fallback back'));
 await surface('Link preview').click();
-await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').textContent(), fullTitle, 'a shared link shows the post’s own title, without the site’s name'));
+await eventually(async () =>
+  assert.equal(
+    await card('Facebook').locator('.share-card-title').textContent(),
+    fullTitle,
+    'a shared link shows the post’s own title, without the site’s name'
+  )
+);
 assert.equal(await card('Facebook').locator('.share-card-host').textContent(), 'No public URL');
 await postTitle.fill('Raku firing notes from the weekend');
-await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').textContent(), 'Raku firing notes from the weekend', 'the card follows the title as it is typed'));
+await eventually(async () =>
+  assert.equal(
+    await card('Facebook').locator('.share-card-title').textContent(),
+    'Raku firing notes from the weekend',
+    'the card follows the title as it is typed'
+  )
+);
 await postTitle.press('Enter');
 await eventually(async () => assert.equal((await rakuSeo()).title, 'Raku firing notes from the weekend', 'Enter saves it'), 20000);
 await surface('Structured data').click();
-await eventually(async () => assert.match(await view.locator('.seo-graph-none').innerText(), /public URL/, 'without a public URL the post carries no structured data, and says why'));
+await eventually(async () =>
+  assert.match(
+    await view.locator('.seo-graph-none').innerText(),
+    /public URL/,
+    'without a public URL the post carries no structured data, and says why'
+  )
+);
 assert.equal(await status('search').innerText(), 'May list it');
 assert.equal(await status('siteSearch').innerText(), 'May find it', 'Site search finds a published post');
 await apply([{ type: 'site.update', baseUrl: 'https://riverside.example' }], 'Set public URL');
 await eventually(async () => {
   const node = (await webPage()) ?? {};
-  assert.deepEqual({ url: node.url, name: node.name }, { url: 'https://riverside.example/blog/raku/', name: 'Raku firing notes from the weekend' }, 'the post’s structured data names it by its address and its title');
+  assert.deepEqual(
+    { url: node.url, name: node.name },
+    { url: 'https://riverside.example/blog/raku/', name: 'Raku firing notes from the weekend' },
+    'the post’s structured data names it by its address and its title'
+  );
 }, 20000);
 assert.equal(await view.getByRole('region', { name: 'Blog post', exact: true }).isVisible(), true, 'the view says it in words');
 await postTitle.fill('Raku notes from the kiln');
-await eventually(async () => assert.equal((await webPage()).name, 'Raku notes from the kiln', 'the graph follows the title as it is typed'));
+await eventually(async () =>
+  assert.equal((await webPage()).name, 'Raku notes from the kiln', 'the graph follows the title as it is typed')
+);
 assert.equal((await rakuSeo()).title, 'Raku firing notes from the weekend', 'nothing new is saved while it is typed');
 await postTitle.press('Escape');
-await eventually(async () => assert.equal((await webPage()).name, 'Raku firing notes from the weekend', 'Escape puts the saved title back in the graph'));
+await eventually(async () =>
+  assert.equal((await webPage()).name, 'Raku firing notes from the weekend', 'Escape puts the saved title back in the graph')
+);
 await postCanonical.fill('https://journal.example/raku/');
-await eventually(async () => assert.equal(await status('canonical').innerText(), 'https://journal.example/raku/ (another address)', 'the canonical URL being typed shows in the status'));
+await eventually(async () =>
+  assert.equal(
+    await status('canonical').innerText(),
+    'https://journal.example/raku/ (another address)',
+    'the canonical URL being typed shows in the status'
+  )
+);
 assert.match(await status('sitemap').innerText(), /another address/);
 assert.equal((await rakuSeo()).canonical, undefined, 'nothing is saved while it is typed');
 await postCanonical.press('Escape');
-await eventually(async () => assert.equal(await status('canonical').innerText(), 'https://riverside.example/blog/raku/', 'Escape puts the post’s own address back'));
+await eventually(async () =>
+  assert.equal(await status('canonical').innerText(), 'https://riverside.example/blog/raku/', 'Escape puts the post’s own address back')
+);
 await win.screenshot({ path: join(SHOTS, 'seo-view-post-typing.png') });
 await surface('Search result').click();
 await allSaved();
@@ -1542,7 +2203,10 @@ assert.equal(await darkResults.getAttribute('aria-checked'), 'false', 'and the l
 assert.equal((await drawn()).background, LIGHT);
 
 step('the structured data in words: a typed page and a post, what is missing with its fix, and the exact JSON-LD a click away (#706)');
-await apply([{ type: 'page.update', pageId: about.id, noindex: false, canonical: '', structuredData: { type: 'Product', price: '12' } }], 'Make About indexable and type the page');
+await apply(
+  [{ type: 'page.update', pageId: about.id, noindex: false, canonical: '', structuredData: { type: 'Product', price: '12' } }],
+  'Make About indexable and type the page'
+);
 const entity = (name) => view.getByRole('region', { name, exact: true });
 const problem = view.locator('.seo-data-problem');
 const jsonBlock = view.locator('details.seo-json');
@@ -1564,7 +2228,11 @@ assert.ok((await topOf(view.locator('.seo-status'))) < (await topOf(problem)), '
 assert.ok((await topOf(problem)) < (await topOf(entity('This page'))), 'then what is missing');
 await problem.getByRole('button', { name: 'Go to Structured data' }).click();
 await eventually(async () => assert.equal(await holder.isVisible(), false, 'the link leaves the view'));
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.id), 'page-structured-type', 'for the page’s Structured data setting'), 20000);
+await eventually(
+  async () =>
+    assert.equal(await win.evaluate(() => document.activeElement?.id), 'page-structured-type', 'for the page’s Structured data setting'),
+  20000
+);
 assert.equal(await inspected.innerText(), 'About', 'of the page the view was on');
 assert.equal(await win.locator('#page-structured-type').inputValue(), 'Product');
 await rail('seo').click();
@@ -1576,14 +2244,30 @@ assert.equal(await problem.count(), 0, 'nothing is missing');
 await jsonBlock.locator('summary').click();
 assert.equal(await graphShown.isVisible(), true, 'the JSON-LD is one click away');
 const shownJson = await graphShown.textContent();
-assert.equal(shownJson, JSON.stringify(JSON.parse(shownJson), null, 2).replace(/</g, '\\u003c'), 'the JSON-LD is formatted for reading and escapes markup');
-assert.ok(await graphShown.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto'), 'long JSON-LD lines scroll inside their own code block');
-assert.deepEqual(await entity('Breadcrumb trail').getByRole('listitem').allInnerTexts().then((all) => all.map((t) => t.split('\n')[0])), ['Home', 'About'], 'the trail in order');
+assert.equal(
+  shownJson,
+  JSON.stringify(JSON.parse(shownJson), null, 2).replace(/</g, '\\u003c'),
+  'the JSON-LD is formatted for reading and escapes markup'
+);
+assert.ok(
+  await graphShown.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto'),
+  'long JSON-LD lines scroll inside their own code block'
+);
+assert.deepEqual(
+  await entity('Breadcrumb trail')
+    .getByRole('listitem')
+    .allInnerTexts()
+    .then((all) => all.map((t) => t.split('\n')[0])),
+  ['Home', 'About'],
+  'the trail in order'
+);
 await apply([{ type: 'page.update', pageId: about.id, structuredData: { price: '14' } }], 'Change the price');
 await eventually(async () => assert.match(await entity('Product').innerText(), /14 ZAR/), 20000);
 assert.equal(await jsonOpen(), true, 'an edit leaves the open JSON-LD open');
 assert.equal(JSON.parse(await graphShown.textContent())['@graph'].find((n) => n['@type'] === 'Product')?.offers.price, '14');
-const wide = await view.evaluate((el) => [el.querySelector('.seo-scroll')].map((n) => ({ scroll: n.scrollWidth, client: n.clientWidth }))[0]);
+const wide = await view.evaluate(
+  (el) => [el.querySelector('.seo-scroll')].map((n) => ({ scroll: n.scrollWidth, client: n.clientWidth }))[0]
+);
 assert.ok(wide.scroll <= wide.client, `the structured data: nothing scrolls sideways (${JSON.stringify(wide)})`);
 await win.screenshot({ path: join(SHOTS, 'seo-view-structured-data-words.png') });
 // A page title left blank (only an edit made outside its field can) names no product, and the link goes to the title.
@@ -1591,7 +2275,15 @@ await apply([{ type: 'page.update', pageId: about.id, title: '   ' }], 'Blank th
 await eventually(async () => assert.match(await problem.innerText(), /until the page has a title/), 20000);
 assert.equal(await entity('Product').count(), 0);
 await problem.getByRole('button', { name: 'Go to page title' }).click();
-await eventually(async () => assert.equal(await win.evaluate(() => !!document.activeElement?.closest('[data-seo-field="pageTitle"]') && document.activeElement.tagName), 'INPUT', 'the page’s Title has the cursor'), 20000);
+await eventually(
+  async () =>
+    assert.equal(
+      await win.evaluate(() => !!document.activeElement?.closest('[data-seo-field="pageTitle"]') && document.activeElement.tagName),
+      'INPUT',
+      'the page’s Title has the cursor'
+    ),
+  20000
+);
 await apply([{ type: 'page.update', pageId: about.id, title: 'About' }], 'Name the page again');
 await rail('seo').click();
 await row('Spring open studio').click();

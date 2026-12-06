@@ -5,8 +5,43 @@
  */
 import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
 import { isLinkedFileKind } from '@shared/document-files';
-import type { ArchiveSort, Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntryImport, EntrySeo, GalleryItem, GraphNode, LinkValue, ListFieldCellSchema, ListFieldSchema, ListItem, NodeTree, ProjectState, ReferenceFieldSchema, RichText, ScalarPropSchema, SiteRedirect } from '@shared/types';
-import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, LIST_FIELD_CELL_TYPES, MAX_GALLERY_PHOTOS, MAX_LIST_FIELD_ROWS, RSS_CONTENTS, SCHEMA_VERSION, conditionRef, isEntryBinding, isImportedFile } from '@shared/types';
+import type {
+  ArchiveSort,
+  Collection,
+  CollectionBrowse,
+  CollectionDoc,
+  CollectionFieldSchema,
+  CollectionFieldValue,
+  CollectionPages,
+  CollectionTaxonomy,
+  EntryDoc,
+  EntryImport,
+  EntrySeo,
+  GalleryItem,
+  GraphNode,
+  LinkValue,
+  ListFieldCellSchema,
+  ListFieldSchema,
+  ListItem,
+  NodeTree,
+  ProjectState,
+  ReferenceFieldSchema,
+  RichText,
+  ScalarPropSchema,
+  SiteRedirect
+} from '@shared/types';
+import {
+  COLLECTION_FIELD_TYPES,
+  COLLECTION_KINDS,
+  LIST_FIELD_CELL_TYPES,
+  MAX_GALLERY_PHOTOS,
+  MAX_LIST_FIELD_ROWS,
+  RSS_CONTENTS,
+  SCHEMA_VERSION,
+  conditionRef,
+  isEntryBinding,
+  isImportedFile
+} from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
   RESERVED_GROUPING_IDS,
@@ -45,7 +80,13 @@ import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
-import { LANGUAGE_CODE_ERROR, collectionTranslationMembers, entryTranslationMembers, isLanguageCode, translationGroup } from '@shared/languages';
+import {
+  LANGUAGE_CODE_ERROR,
+  collectionTranslationMembers,
+  entryTranslationMembers,
+  isLanguageCode,
+  translationGroup
+} from '@shared/languages';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
 import { starterArchiveLayout } from './collection-sources';
@@ -115,14 +156,16 @@ function prefixRoute(input: string): string {
   if (route === '/') fail('A collection cannot use "/": that is the Home page\'s address. Give it an address such as "/blog/".');
   const err = validateRoute(route);
   if (err) fail(err);
-  if (route.slice(1, -1).split('/').length > MAX_PREFIX_DEPTH) fail(`A collection's address can be at most ${MAX_PREFIX_DEPTH} levels deep, so its entries' addresses fit in four.`);
+  if (route.slice(1, -1).split('/').length > MAX_PREFIX_DEPTH)
+    fail(`A collection's address can be at most ${MAX_PREFIX_DEPTH} levels deep, so its entries' addresses fit in four.`);
   return route;
 }
 
 /** A slug as given: one segment of an address, spelled as addresses are (see normalizeRoute). */
 function explicitSlug(input: string): string {
   const slug = normalizeRoute(input).slice(1, -1);
-  if (!slug || slug.includes('/') || validateSegment(slug)) fail(`"${input.slice(0, 80)}" is not a slug: use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.`);
+  if (!slug || slug.includes('/') || validateSegment(slug))
+    fail(`"${input.slice(0, 80)}" is not a slug: use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.`);
   return slug;
 }
 
@@ -135,7 +178,8 @@ function autoSlug(state: ProjectState, collection: Collection, title: string, en
   const prefix = pagesPrefix(collection);
   // An entry without a page holds no address: its slug only needs to be its own among the collection's.
   const holder = prefix === undefined ? undefined : routeIndex(state);
-  const free = (slug: string) => (holder ? !holder(`${prefix}${slug}/`, { entryIds: new Set([entryId]) }) : !siblingWithSlug(collection, slug, entryId));
+  const free = (slug: string) =>
+    holder ? !holder(`${prefix}${slug}/`, { entryIds: new Set([entryId]) }) : !siblingWithSlug(collection, slug, entryId);
   let slug = stem;
   // Windows holds a device's name ("nul"): numbered past it as past any other holder.
   for (let i = 2; !free(slug) || isDeviceName(slug); i++) slug = numberedSlug(stem, i);
@@ -149,7 +193,8 @@ function refuseTaken(state: ProjectState, route: string, except: Except, what: s
 }
 
 /** Another entry of the collection with this slug (compared as addresses are, ignoring case), if any. */
-const siblingWithSlug = (c: Collection, slug: string, entryId: string) => Object.values(c.entries).find((e) => e.id !== entryId && typeof e.slug === 'string' && e.slug.toLowerCase() === slug.toLowerCase());
+const siblingWithSlug = (c: Collection, slug: string, entryId: string) =>
+  Object.values(c.entries).find((e) => e.id !== entryId && typeof e.slug === 'string' && e.slug.toLowerCase() === slug.toLowerCase());
 
 /**
  * Refuses a slug for an entry: one whose address something else holds, or for an entry without a page (which holds
@@ -189,7 +234,10 @@ function refuseArchiveClash(state: ProjectState, route: string, collectionId: st
   for (const c of Object.values(state.collections)) {
     if (c.settings.id === collectionId || typeof c.settings.route !== 'string' || !hasArchivePages(c.settings)) continue;
     const folder = archiveFolders(c.settings).find((f) => key.startsWith(`${c.settings.route!.toLowerCase()}${f}/`));
-    if (folder) fail(`${route} is inside ${c.settings.route}${folder}/, which is kept for the ${c.settings.name} collection's archive pages. Choose another address for the collection.`);
+    if (folder)
+      fail(
+        `${route} is inside ${c.settings.route}${folder}/, which is kept for the ${c.settings.name} collection's archive pages. Choose another address for the collection.`
+      );
   }
   const inside = archiveRouteOwner(state, route, collectionId);
   if (inside) fail(`${route} is inside ${inside.label}. Choose another address for the collection.`);
@@ -213,18 +261,28 @@ function refuseFolderClash(state: ProjectState, route: string, collectionId: str
     ((o.kind === 'collection' || o.kind === 'entry') && o.collectionId === collectionId) ||
     (o.kind === 'redirect' && 'archiveOf' in o && o.archiveOf === collectionId && archivePathTail(route, o.route, folders) === null);
   // Another collection may not sit at an archive folder itself either: its entries would be in it.
-  const inFolder = (o: RouteOwner) => underArchiveFolder(route, o.route, folders) || (o.kind === 'collection' && folders.some((f) => o.route.toLowerCase() === `${key}${f}/`));
+  const inFolder = (o: RouteOwner) =>
+    underArchiveFolder(route, o.route, folders) ||
+    (o.kind === 'collection' && folders.some((f) => o.route.toLowerCase() === `${key}${f}/`));
   const clash = routeOwners(state).find((o) => !mine(o) && inFolder(o));
-  if (clash) fail(`${clash.route} is the address of ${clash.label}, and the addresses under ${folderList(route, folders)} are kept for the collection's archive pages. ${then}`);
+  if (clash)
+    fail(
+      `${clash.route} is the address of ${clash.label}, and the addresses under ${folderList(route, folders)} are kept for the collection's archive pages. ${then}`
+    );
   // Nor one whose entries have pages there, with or without an archive of its own, or entries yet.
-  const nested = Object.values(state.collections).find((c) => c.settings.id !== collectionId && folders.some((f) => pagesPrefix(c)?.toLowerCase().startsWith(`${key}${f}/`)));
+  const nested = Object.values(state.collections).find(
+    (c) => c.settings.id !== collectionId && folders.some((f) => pagesPrefix(c)?.toLowerCase().startsWith(`${key}${f}/`))
+  );
   if (nested)
-    fail(`${nested.settings.route} is the address of the ${nested.settings.name} collection's pages, and the addresses under ${folderList(route, folders)} are kept for the collection's archive pages. ${then}`);
+    fail(
+      `${nested.settings.route} is the address of the ${nested.settings.name} collection's pages, and the addresses under ${folderList(route, folders)} are kept for the collection's archive pages. ${then}`
+    );
 }
 
 /** A page size as given: a whole number of entries from 1 to MAX_PAGE_SIZE. */
 function pageSizeOf(input: number): number {
-  if (!Number.isInteger(input) || input < 1 || input > MAX_PAGE_SIZE) fail(`A collection's page size must be a whole number from 1 to ${MAX_PAGE_SIZE}.`);
+  if (!Number.isInteger(input) || input < 1 || input > MAX_PAGE_SIZE)
+    fail(`A collection's page size must be a whole number from 1 to ${MAX_PAGE_SIZE}.`);
   return input;
 }
 
@@ -278,20 +336,27 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
       if (route !== undefined) out.set(route.toLowerCase(), { entryId: e.id, old: false });
     }
   // With the addresses an export delivered for an entry that has left them since, which the site keeps working (#1888).
-  for (const r of [...keptAddresses(state), ...keptPublishedAddresses(state)]) if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
+  for (const r of [...keptAddresses(state), ...keptPublishedAddresses(state)])
+    if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
   return out;
 }
 
 /** Entries answer at these addresses again (lowercased, by entry ID): an old address of each one's own kept there stops sending visitors on. */
 function claimOwnAddresses(state: ProjectState, routes: ReadonlyMap<string, string>) {
   const list = keptAddresses(state);
-  const rest = list.filter((r) => !(typeof r?.entryId === 'string' && typeof r.from === 'string' && routes.get(r.from.toLowerCase()) === r.entryId));
+  const rest = list.filter(
+    (r) => !(typeof r?.entryId === 'string' && typeof r.from === 'string' && routes.get(r.from.toLowerCase()) === r.entryId)
+  );
   if (rest.length !== list.length) setKeptAddresses(state, rest);
 }
 
 /** Whether visitors may know `from`, an address `entry` has just left: one an export delivered, or one it was imported at. */
 function wasLive(state: ProjectState, entry: EntryDoc, from: string): boolean {
-  return publishedOwnerAt(state, from) !== undefined || publishedArchiveAt(state, from) !== undefined || entry.imported?.address === from.toLowerCase();
+  return (
+    publishedOwnerAt(state, from) !== undefined ||
+    publishedArchiveAt(state, from) !== undefined ||
+    entry.imported?.address === from.toLowerCase()
+  );
 }
 
 /**
@@ -300,7 +365,14 @@ function wasLive(state: ProjectState, entry: EntryDoc, from: string): boolean {
  * entry's draft flag says in between. Without a batch to go by, an address the entry had while published. Never one
  * an address cannot be, or one anything else holds now.
  */
-function keepsAddress(state: ProjectState, entry: EntryDoc, from: string, published: boolean, atStart: ReadonlyMap<string, EntryAddress> | undefined, holder: ReturnType<typeof routeIndex>): boolean {
+function keepsAddress(
+  state: ProjectState,
+  entry: EntryDoc,
+  from: string,
+  published: boolean,
+  atStart: ReadonlyMap<string, EntryAddress> | undefined,
+  holder: ReturnType<typeof routeIndex>
+): boolean {
   if (from === '/' || validateRoute(from)) return false;
   // Only an address visitors may have been given, as a page's (#890, #3093): one an export delivered, or the post's own
   // address on the site it was imported from. One the entry only had in the editor was never given to anyone.
@@ -309,7 +381,10 @@ function keepsAddress(state: ProjectState, entry: EntryDoc, from: string, publis
   // An address an export delivered for the entry is kept working for it already once it leaves (#1888): kept as a
   // redirect of the site's own too, as a move's are. One the site keeps already stops it, whoever it is for.
   const held = holder(from);
-  const delivered = held?.kind === 'redirect' && held.entryId === entryId && !keptAddresses(state).some((r) => typeof r?.from === 'string' && r.from.toLowerCase() === from.toLowerCase());
+  const delivered =
+    held?.kind === 'redirect' &&
+    held.entryId === entryId &&
+    !keptAddresses(state).some((r) => typeof r?.from === 'string' && r.from.toLowerCase() === from.toLowerCase());
   if (held && !delivered) return false;
   return atStart ? atStart.get(from.toLowerCase())?.entryId === entryId : published;
 }
@@ -319,7 +394,13 @@ function keepsAddress(state: ProjectState, entry: EntryDoc, from: string, publis
  * address `prefix` takes back: the index and addresses where it can generate archive pages. A nested WordPress
  * category alias follows the collection even when the archive folders move over its address.
  */
-function releaseArchiveAddresses(state: ProjectState, collectionId: string, prefix: string, folders: readonly string[], only?: readonly string[]) {
+function releaseArchiveAddresses(
+  state: ProjectState,
+  collectionId: string,
+  prefix: string,
+  folders: readonly string[],
+  only?: readonly string[]
+) {
   const list = keptAddresses(state);
   // With `only`, just those in these folders (the ones a grouping it did not have takes) that a move kept, leading to
   // the same page at another address: an imported alias there leading elsewhere is the author's to move first.
@@ -344,7 +425,8 @@ export const archiveAddressKey = (collectionId: string, route: string) => `${col
  */
 export function archiveAddressesInUse(state: ProjectState): Set<string> {
   const out = new Set(archivePages(state).map((p) => archiveAddressKey(p.collectionId, p.route)));
-  for (const r of keptAddresses(state)) if (typeof r?.archiveOf === 'string' && typeof r.from === 'string') out.add(archiveAddressKey(r.archiveOf, r.from));
+  for (const r of keptAddresses(state))
+    if (typeof r?.archiveOf === 'string' && typeof r.from === 'string') out.add(archiveAddressKey(r.archiveOf, r.from));
   return out;
 }
 
@@ -376,7 +458,12 @@ export function archivesAtStartOf(state: ProjectState): ArchivesAtStart {
 /** Whether `route` is where one of collection `c`'s archive pages is, or would be once it has entries to list there. */
 export function isArchiveAddressOf(c: Collection, route: string): boolean {
   const prefix = c.settings.route;
-  return typeof prefix === 'string' && prefix !== '/' && hasArchivePages(c.settings) && archivePathTail(prefix, route, archiveFolders(c.settings)) !== null;
+  return (
+    typeof prefix === 'string' &&
+    prefix !== '/' &&
+    hasArchivePages(c.settings) &&
+    archivePathTail(prefix, route, archiveFolders(c.settings)) !== null
+  );
 }
 
 /**
@@ -388,7 +475,15 @@ export function isArchiveAddressOf(c: Collection, route: string): boolean {
  * one whose page is gone for now goes to where the page would be, and works again when it is back. While the archive
  * is off, one is left as it is where sending it on would lead it back to itself or to something else's address.
  */
-function keepArchiveAddresses(state: ProjectState, collectionId: string, from: string, prefix: string, before: readonly ArchivePage[], foldersBefore: readonly string[], atStart?: ArchivesAtStart) {
+function keepArchiveAddresses(
+  state: ProjectState,
+  collectionId: string,
+  from: string,
+  prefix: string,
+  before: readonly ArchivePage[],
+  foldersBefore: readonly string[],
+  atStart?: ArchivesAtStart
+) {
   const after = new Set(
     archivePages(state)
       .filter((p) => p.collectionId === collectionId)
@@ -429,7 +524,13 @@ function keepArchiveAddresses(state: ProjectState, collectionId: string, from: s
     // Only an address an export delivered for this collection's archive (#3093): one it only had in the editor, before
     // the website was ever exported with it there, was never given to anyone.
     if (publishedArchiveAt(state, p.route) !== collectionId) continue;
-    if (after.has(p.route.toLowerCase()) || underArchiveFolder(prefix, p.route, folders) || holder(p.route) || archiveRouteOwner(state, p.route, collectionId)) continue;
+    if (
+      after.has(p.route.toLowerCase()) ||
+      underArchiveFolder(prefix, p.route, folders) ||
+      holder(p.route) ||
+      archiveRouteOwner(state, p.route, collectionId)
+    )
+      continue;
     list.push({ from: p.route, to, archiveOf: collectionId });
   }
   if (list.length !== keptAddresses(state).length || list.some((r, i) => r !== keptAddresses(state)[i])) setKeptAddresses(state, list);
@@ -469,7 +570,8 @@ function normalizeTaxonomies(
   for (const [id, t] of entries) {
     if (!isTermId(id)) fail(`"${id.slice(0, 60)}" is not a grouping ID: use lowercase letters, numbers and hyphens.`);
     // Its terms' archives are in a folder named after it, which these already are (see archiveFolders).
-    if (RESERVED_GROUPING_IDS.has(id)) fail(`"${id}" can't be a grouping ID: the collection's archive pages already use its folder. Choose another ID.`);
+    if (RESERVED_GROUPING_IDS.has(id))
+      fail(`"${id}" can't be a grouping ID: the collection's archive pages already use its folder. Choose another ID.`);
     const terms = Object.entries(t.terms ?? {});
     if (terms.length > MAX_TERMS) fail(`${t.label} can have at most ${MAX_TERMS} terms.`);
     const seen = new Set<string>();
@@ -481,10 +583,19 @@ function normalizeTaxonomies(
       // Two terms readers cannot tell apart would split the same entries between them.
       if (seen.has(label.toLowerCase())) fail(`${t.label}: there are two terms called “${label}”.`);
       seen.add(label.toLowerCase());
-      const kept = Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId]?.description : undefined;
-      const description = term.description !== undefined ? descriptionOf(term.description) : typeof kept === 'string' ? descriptionOf(kept) : undefined;
-      const keptTerm = Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId] : undefined;
-      out[id].terms[termId] = { label, ...(description ? { description } : {}), ...((term.noindex ?? keptTerm?.noindex) === true ? { noindex: true as const } : {}) };
+      const kept =
+        Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId)
+          ? previous[id].terms[termId]?.description
+          : undefined;
+      const description =
+        term.description !== undefined ? descriptionOf(term.description) : typeof kept === 'string' ? descriptionOf(kept) : undefined;
+      const keptTerm =
+        Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId] : undefined;
+      out[id].terms[termId] = {
+        label,
+        ...(description ? { description } : {}),
+        ...((term.noindex ?? keptTerm?.noindex) === true ? { noindex: true as const } : {})
+      };
     }
   }
   return out;
@@ -501,16 +612,23 @@ const words = (v: unknown, max: number): string | undefined => (typeof v === 'st
 function normalizeField(name: string, raw: Record<string, unknown>, state: ProjectState, collectionId: string): CollectionFieldSchema {
   checkPropName(name, 'Field');
   const type = raw?.type;
-  if (!(COLLECTION_FIELD_TYPES as readonly unknown[]).includes(type)) fail(`Field "${name}" needs a type of ${COLLECTION_FIELD_TYPES.join(', ')}.`);
+  if (!(COLLECTION_FIELD_TYPES as readonly unknown[]).includes(type))
+    fail(`Field "${name}" needs a type of ${COLLECTION_FIELD_TYPES.join(', ')}.`);
   // A list of rows, each of single values (#2934).
   if (type === 'list') return normalizeListField(name, raw, state);
   if (type !== 'date' && type !== 'reference' && type !== 'gallery') {
     // A day is a collection's own date field, which its layouts and lists read as one: never a text field's format.
     if (raw?.format !== undefined) fail(`Field "${name}": a date is a field of type date, not a text format.`);
     // Which recording plays is each entry's own, as a gallery's photos are: a default would follow every new entry.
-    if (type === 'audio' && raw.default !== undefined && JSON.stringify(raw.default) !== JSON.stringify(EMPTY_AUDIO)) fail(`Field "${name}": a recording field plays nothing until an entry chooses one, so its default is { "url": "" }.`);
+    if (type === 'audio' && raw.default !== undefined && JSON.stringify(raw.default) !== JSON.stringify(EMPTY_AUDIO))
+      fail(`Field "${name}": a recording field plays nothing until an entry chooses one, so its default is { "url": "" }.`);
     // An entry's field has no sample content to mark: every entry is written by its author (shared/sample-defaults.ts).
-    const { sampleDefault: _sample, ...field } = normalizePropSchema(type === 'audio' ? { ...raw, default: { ...EMPTY_AUDIO } } : raw, state, name, true) as CollectionFieldSchema & { sampleDefault?: true };
+    const { sampleDefault: _sample, ...field } = normalizePropSchema(
+      type === 'audio' ? { ...raw, default: { ...EMPTY_AUDIO } } : raw,
+      state,
+      name,
+      true
+    ) as CollectionFieldSchema & { sampleDefault?: true };
     void _sample;
     return field as CollectionFieldSchema;
   }
@@ -520,25 +638,34 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
   const base = { label: words(raw.label, 80) ?? name, ...(description ? { description } : {}), ...(group ? { group } : {}) };
   if (type === 'date') {
     const d = raw.default ?? '';
-    if (d !== '' && !(typeof d === 'string' && isCalendarDate(d))) fail(`${what}: its default must be a calendar date written YYYY-MM-DD, or "" for none.`);
+    if (d !== '' && !(typeof d === 'string' && isCalendarDate(d)))
+      fail(`${what}: its default must be a calendar date written YYYY-MM-DD, or "" for none.`);
     return { type: 'date', ...base, default: d as string };
   }
   if (type === 'gallery') {
     // Which photos it shows is each entry's own, as a reference's entries are: a default would follow every new entry.
-    if (raw.default !== undefined && !(Array.isArray(raw.default) && !raw.default.length)) fail(`${what}: a gallery holds no photo until an entry adds one, so its default is [].`);
+    if (raw.default !== undefined && !(Array.isArray(raw.default) && !raw.default.length))
+      fail(`${what}: a gallery holds no photo until an entry adds one, so its default is [].`);
     return { type: 'gallery', ...base, default: [] };
   }
   const target = raw.collection;
   if (typeof target !== 'string' || (target !== collectionId && !Object.hasOwn(state.collections, target)))
-    fail(`${what}: name the collection whose entries it refers to with "collection": ${[...new Set([collectionId, ...Object.keys(state.collections)])].map((id) => `"${id}"`).join(', ')}.`);
+    fail(
+      `${what}: name the collection whose entries it refers to with "collection": ${[...new Set([collectionId, ...Object.keys(state.collections)])].map((id) => `"${id}"`).join(', ')}.`
+    );
   const multiple = raw.multiple === true;
   const empty: string | string[] = multiple ? [] : '';
   // Which entries it names is each entry's own: a default naming one would follow every new entry, and guard it.
-  if (raw.default !== undefined && JSON.stringify(raw.default) !== JSON.stringify(empty)) fail(`${what}: a reference names no entry until an entry chooses one, so its default is ${multiple ? '[]' : '""'}.`);
+  if (raw.default !== undefined && JSON.stringify(raw.default) !== JSON.stringify(empty))
+    fail(`${what}: a reference names no entry until an entry chooses one, so its default is ${multiple ? '[]' : '""'}.`);
   return { type: 'reference', ...base, collection: target, ...(multiple ? { multiple: true } : {}), default: empty };
 }
 
-function normalizeFields(raw: Record<string, Record<string, unknown>>, state: ProjectState, collectionId: string): Record<string, CollectionFieldSchema> {
+function normalizeFields(
+  raw: Record<string, Record<string, unknown>>,
+  state: ProjectState,
+  collectionId: string
+): Record<string, CollectionFieldSchema> {
   const entries = Object.entries(raw);
   if (entries.length > MAX_FIELDS) fail(`A collection can have at most ${MAX_FIELDS} custom fields.`);
   const out: Record<string, CollectionFieldSchema> = {};
@@ -554,7 +681,8 @@ function referenceValue(state: ProjectState, schema: ReferenceFieldSchema, v: un
   const target = own(state.collections, schema.collection);
   const check = (id: unknown): string => {
     if (typeof id !== 'string' || !isEntryId(id)) fail(`${label}: ${JSON.stringify(id)?.slice(0, 60)} is not an entry ID.`);
-    if (!target || !Object.hasOwn(target.entries, id as string)) fail(`${label}: the ${target?.settings.name ?? schema.collection} collection has no entry "${String(id).slice(0, 60)}".`);
+    if (!target || !Object.hasOwn(target.entries, id as string))
+      fail(`${label}: the ${target?.settings.name ?? schema.collection} collection has no entry "${String(id).slice(0, 60)}".`);
     return id as string;
   };
   if (!schema.multiple) return v === '' ? '' : check(v);
@@ -575,7 +703,11 @@ function galleryValue(state: ProjectState, v: unknown, label: string, stored?: u
   if (!Array.isArray(v)) fail(`${label}: expected a list of photos, each { image, caption? }.`);
   const rows = v as unknown[];
   if (rows.length > MAX_GALLERY_PHOTOS) fail(`${label}: a gallery holds at most ${MAX_GALLERY_PHOTOS} photos.`);
-  const before = new Map((Array.isArray(stored) ? stored : []).flatMap((r) => (r && typeof r === 'object' && typeof (r as GalleryItem).id === 'string' ? [[(r as GalleryItem).id, r as GalleryItem]] : [])));
+  const before = new Map(
+    (Array.isArray(stored) ? stored : []).flatMap((r) =>
+      r && typeof r === 'object' && typeof (r as GalleryItem).id === 'string' ? [[(r as GalleryItem).id, r as GalleryItem]] : []
+    )
+  );
   const seen = new Set<string>();
   const out = rows.map((row, i) => {
     const at = `${label} → Photo ${i + 1}`;
@@ -583,13 +715,17 @@ function galleryValue(state: ProjectState, v: unknown, label: string, stored?: u
     const r = row as Record<string, unknown>;
     const extra = Object.keys(r).filter((k) => k !== 'id' && k !== 'image' && k !== 'caption');
     if (extra.length) fail(`${at}: a photo has an image and a caption, not ${extra.map((k) => `"${k.slice(0, 40)}"`).join(', ')}.`);
-    if (r.id !== undefined && (typeof r.id !== 'string' || !GALLERY_ITEM_ID.test(r.id))) fail(`${at}: ${JSON.stringify(r.id)?.slice(0, 60)} is not a photo ID.`);
+    if (r.id !== undefined && (typeof r.id !== 'string' || !GALLERY_ITEM_ID.test(r.id)))
+      fail(`${at}: ${JSON.stringify(r.id)?.slice(0, 60)} is not a photo ID.`);
     const id = typeof r.id === 'string' ? r.id : newId('i');
-    if (seen.has(id)) fail(`${at}: the photo "${id}" is in the gallery twice. Add the picture again as a new photo (with no id) to show it twice.`);
+    if (seen.has(id))
+      fail(`${at}: the photo "${id}" is in the gallery twice. Add the picture again as a new photo (with no id) to show it twice.`);
     seen.add(id);
     const given = r.image;
-    if (given === undefined || given === null || given === '' || (typeof given === 'object' && !(given as { assetId?: unknown }).assetId)) fail(`${at}: choose its picture from Assets.`);
-    if (typeof given !== 'string' && (typeof given !== 'object' || Array.isArray(given))) fail(`${at}: its image is an asset ID or { assetId, alt }.`);
+    if (given === undefined || given === null || given === '' || (typeof given === 'object' && !(given as { assetId?: unknown }).assetId))
+      fail(`${at}: choose its picture from Assets.`);
+    if (typeof given !== 'string' && (typeof given !== 'object' || Array.isArray(given)))
+      fail(`${at}: its image is an asset ID or { assetId, alt }.`);
     const image = normalizeImage(given, state, at, before.get(id)?.image?.alt);
     const caption = r.caption === undefined ? '' : r.caption;
     if (typeof caption !== 'string') fail(`${at}: its caption is text.`);
@@ -606,11 +742,18 @@ function galleryValue(state: ProjectState, v: unknown, label: string, stored?: u
  * it is unchanged (see normalizeScalar). Its links may go to entries, as the entry's own text's may; its rich text is
  * not an article (no section headings or pictures).
  */
-export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v: unknown, label: string, stored?: unknown): CollectionFieldValue {
+export function fieldValue(
+  state: ProjectState,
+  schema: CollectionFieldSchema,
+  v: unknown,
+  label: string,
+  stored?: unknown
+): CollectionFieldValue {
   const unchanged = stored !== undefined && JSON.stringify(v) === JSON.stringify(stored);
   switch (schema.type) {
     case 'date':
-      if (v !== '' && !(typeof v === 'string' && isCalendarDate(v))) fail(`${label}: ${JSON.stringify(v)?.slice(0, 40)} is not a calendar date written YYYY-MM-DD.`);
+      if (v !== '' && !(typeof v === 'string' && isCalendarDate(v)))
+        fail(`${label}: ${JSON.stringify(v)?.slice(0, 40)} is not a calendar date written YYYY-MM-DD.`);
       return v as string;
     case 'reference':
       return referenceValue(state, schema, v, label);
@@ -621,7 +764,9 @@ export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v
     case 'link':
       return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label, { was: stored });
     case 'richtext':
-      return unchanged && Array.isArray(v) && !v.some(isArticleBlock) ? (v as RichText) : normalizeRichText(v, state, label, schema.plainAs);
+      return unchanged && Array.isArray(v) && !v.some(isArticleBlock)
+        ? (v as RichText)
+        : normalizeRichText(v, state, label, schema.plainAs);
     default:
       return normalizeScalar(schema, v, state, label, stored) as CollectionFieldValue;
   }
@@ -632,7 +777,12 @@ export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v
  * values with it; a field that stays keeps each entry's value, which must still be one the field takes: an option
  * removed from a choice, say, is refused while an entry has chosen it, so no entry's choice changes on its own.
  */
-function settleEntries(state: ProjectState, collection: Collection, taxonomies: Record<string, CollectionTaxonomy>, fields: Record<string, CollectionFieldSchema>) {
+function settleEntries(
+  state: ProjectState,
+  collection: Collection,
+  taxonomies: Record<string, CollectionTaxonomy>,
+  fields: Record<string, CollectionFieldSchema>
+) {
   for (const entry of Object.values(collection.entries)) {
     const terms: Record<string, string[]> = {};
     for (const [tax, ids] of Object.entries(entry.terms ?? {})) {
@@ -660,7 +810,9 @@ function settleEntries(state: ProjectState, collection: Collection, taxonomies: 
         kept = undefined;
       }
       if (kept === undefined || JSON.stringify(kept) !== JSON.stringify(v))
-        fail(`“${entry.title}” has a value for ${fields[name].label} that the changed field would not keep as it is. Change that entry first, or remove the field and add it again.`);
+        fail(
+          `“${entry.title}” has a value for ${fields[name].label} that the changed field would not keep as it is. Change that entry first, or remove the field and add it again.`
+        );
       values[name] = v;
     }
     entry.values = values;
@@ -687,7 +839,9 @@ function settleListRows(state: ProjectState, before: ListFieldSchema, after: Lis
   });
   // A kept cell keeps a value saved under older rules while it is the same kind of cell; one that changes kind is read
   // again, and a required cell it adds must be filled in each row first.
-  const retyped = Object.keys(after.fields).filter((k) => Object.hasOwn(before.fields ?? {}, k) && before.fields[k]?.type !== after.fields[k].type);
+  const retyped = Object.keys(after.fields).filter(
+    (k) => Object.hasOwn(before.fields ?? {}, k) && before.fields[k]?.type !== after.fields[k].type
+  );
   const stored = rows.map((row) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
     const r = { ...(row as Record<string, unknown>) };
@@ -705,13 +859,17 @@ function settleListRows(state: ProjectState, before: ListFieldSchema, after: Lis
     const was = rows[i] as Record<string, unknown>;
     return row.id !== was.id || Object.keys(after.fields).some((k) => Object.hasOwn(was, k) && !sameValue(was[k], row[k]));
   });
-  if (changed >= 0) fail(`${label} → ${after.itemLabel} ${changed + 1} has a value that the changed field would not keep as it is. ${retry}`);
+  if (changed >= 0)
+    fail(`${label} → ${after.itemLabel} ${changed + 1} has a value that the changed field would not keep as it is. ${retry}`);
   return out;
 }
 
 /** The pages a collection asks for, as given: an archive lists its entries' pages, so it needs them. */
 function pagesOf(input: CollectionPages): CollectionPages {
-  if (input.archive && !input.detail) fail("A collection's archive lists links to its entries' pages, so it needs them: turn on entry pages (detail) too, or turn off the archive.");
+  if (input.archive && !input.detail)
+    fail(
+      "A collection's archive lists links to its entries' pages, so it needs them: turn on entry pages (detail) too, or turn off the archive."
+    );
   return { detail: input.detail, archive: input.archive };
 }
 
@@ -742,17 +900,27 @@ function browseOf(settings: CollectionDoc, input: CollectionBrowse): CollectionB
   // A field it has by its label; any other name as given.
   const label = (k: string) => (entryFieldSchema({ settings }, k) ? `“${entryFieldLabel({ settings }, k)}”` : `"${k.slice(0, 80)}"`);
   for (const k of input.filters ?? [])
-    if (!browseFilterKind(settings, k)) fail(`Visitors can filter ${name} by one of its groupings (terms.<ID>) or by a choice, reference, yes/no or number field (field.<name>), and ${label(k)} is none of those.`);
+    if (!browseFilterKind(settings, k))
+      fail(
+        `Visitors can filter ${name} by one of its groupings (terms.<ID>) or by a choice, reference, yes/no or number field (field.<name>), and ${label(k)} is none of those.`
+      );
   for (const k of input.sort ?? [])
-    if (!browseSortKind(settings, k)) fail(`Visitors can sort ${name} by title, publishedAt, or a text, number or date field (field.<name>), and ${label(k)} is none of those.`);
+    if (!browseSortKind(settings, k))
+      fail(
+        `Visitors can sort ${name} by title, publishedAt, or a text, number or date field (field.<name>), and ${label(k)} is none of those.`
+      );
   return storedBrowse({ ...settings, browse: input });
 }
 
 /** The sort a collection's index lists its entries by, as given, checked against the fields it has. */
 function archiveSortFrom(settings: CollectionDoc, input: ArchiveSort): ArchiveSort {
   if (!browseSortKind(settings, input.field)) {
-    const label = entryFieldSchema({ settings }, input.field) ? `“${entryFieldLabel({ settings }, input.field)}”` : `"${input.field.slice(0, 80)}"`;
-    fail(`The ${settings.name} index can be sorted by title, publishedAt, or a text, number or date field (field.<name>), and ${label} is none of those.`);
+    const label = entryFieldSchema({ settings }, input.field)
+      ? `“${entryFieldLabel({ settings }, input.field)}”`
+      : `"${input.field.slice(0, 80)}"`;
+    fail(
+      `The ${settings.name} index can be sorted by title, publishedAt, or a text, number or date field (field.<name>), and ${label} is none of those.`
+    );
   }
   return { field: input.field, direction: input.direction };
 }
@@ -778,7 +946,13 @@ function cardFieldsOf(settings: CollectionDoc, input: readonly string[]): string
 /** Why a choice of card facts can't be the collection's, or null. */
 function cardFieldsProblem(s: CollectionDoc, input: unknown): string | null {
   if (collectionKind(s) !== 'structured') return 'only a collection of records chooses the facts on its cards.';
-  if (!Array.isArray(input) || !input.every((k) => typeof k === 'string') || input.length > RECORD_CARD_FACTS || new Set(input).size !== input.length) return `the facts on its cards are a list of at most ${RECORD_CARD_FACTS} fields, each once.`;
+  if (
+    !Array.isArray(input) ||
+    !input.every((k) => typeof k === 'string') ||
+    input.length > RECORD_CARD_FACTS ||
+    new Set(input).size !== input.length
+  )
+    return `the facts on its cards are a list of at most ${RECORD_CARD_FACTS} fields, each once.`;
   const chosen = new Set(chosenCardFields(s.fields, input));
   const other = input.find((k) => !chosen.has(k));
   if (other === undefined) return null;
@@ -803,7 +977,10 @@ function setBrowse(settings: CollectionDoc, browse: CollectionBrowse | undefined
 }
 
 export function collectionCreate(state: ProjectState, op: Op<'collection.create'>): OpResult {
-  if (!isCollectionId(op.collectionId)) fail(`"${op.collectionId.slice(0, 60)}" is not a collection ID: use lowercase letters, numbers and single hyphens, such as "posts" or "case-studies".`);
+  if (!isCollectionId(op.collectionId))
+    fail(
+      `"${op.collectionId.slice(0, 60)}" is not a collection ID: use lowercase letters, numbers and single hyphens, such as "posts" or "case-studies".`
+    );
   if (Object.hasOwn(state.collections, op.collectionId)) fail(`The collection "${op.collectionId}" already exists.`);
   if (Object.keys(state.collections).length >= MAX_COLLECTIONS) fail(`A project can have at most ${MAX_COLLECTIONS} collections.`);
   const preset = op.collectionId === POSTS_COLLECTION_ID ? POSTS_PRESET : undefined;
@@ -850,7 +1027,12 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
 }
 
-export function collectionUpdate(state: ProjectState, op: Op<'collection.update'>, atStart?: ReadonlyMap<string, EntryAddress>, archivesAtStart?: ArchivesAtStart): OpResult {
+export function collectionUpdate(
+  state: ProjectState,
+  op: Op<'collection.update'>,
+  atStart?: ReadonlyMap<string, EntryAddress>,
+  archivesAtStart?: ArchivesAtStart
+): OpResult {
   const c = getCollection(state, op.collectionId);
   if (op.name !== undefined) c.settings.name = op.name.trim() || c.settings.name;
   // A records layout nobody has edited keeps up with the collection: its fields, its text and its kind (see the end).
@@ -872,19 +1054,23 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   if (was.archive && !pages.archive) {
     const held = collectionLinkUses(state, c.settings.id);
     if (held.length)
-      fail(`${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to the ${name} index (in ${[...new Set(held.map((u) => u.where))].slice(0, 3).join(', ')}). Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`);
+      fail(
+        `${held.length} link${held.length === 1 ? '' : 's'} go${held.length === 1 ? 'es' : ''} to the ${name} index (in ${[...new Set(held.map((u) => u.where))].slice(0, 3).join(', ')}). Point ${held.length === 1 ? 'it' : 'them'} elsewhere before turning the index off.`
+      );
   }
   if (pages.detail && route === undefined) fail(`The ${name} collection needs an address for its pages, such as "/${c.settings.id}/".`);
   // The collection's pages take every address they did not have: moved, or turned on.
   const moved = route !== was.route;
   // Its archive pages as they are before the move, so their old addresses can be kept working after it (#1548).
-  const archivesBefore = moved && pages.detail && was.archive && pages.archive ? archivePages(state).filter((p) => p.collectionId === c.settings.id) : [];
+  const archivesBefore =
+    moved && pages.detail && was.archive && pages.archive ? archivePages(state).filter((p) => p.collectionId === c.settings.id) : [];
   // And the folders they were in, with the groupings it has before the change.
   const foldersBefore = archiveFolders(c.settings);
   if (pages.detail && (moved || !was.detail || (pages.archive && !was.archive))) {
     const prefix = route!;
     // Old addresses where its own archive pages can be generated are taken back.
-    if (pages.archive) releaseArchiveAddresses(state, c.settings.id, prefix, archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies }));
+    if (pages.archive)
+      releaseArchiveAddresses(state, c.settings.id, prefix, archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies }));
     // The collection and every entry move together: each new address must be free of everything else, apart from
     // an old address of the entry's own, which it takes back.
     const except = { collectionId: c.settings.id };
@@ -893,7 +1079,9 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       const taken = held(prefix, except);
       if (taken) fail(`${prefix} is already the address of ${taken.label}. Choose another address for the collection.`);
       // Nor one of its own entries' addresses, which the collection would take from under it.
-      const under = was.detail ? Object.values(c.entries).find((e) => `${was.route}${e.slug}/`.toLowerCase() === prefix.toLowerCase()) : undefined;
+      const under = was.detail
+        ? Object.values(c.entries).find((e) => `${was.route}${e.slug}/`.toLowerCase() === prefix.toLowerCase())
+        : undefined;
       if (under) fail(`${prefix} is the address of the entry “${under.title}”. Choose another address for the collection.`);
     }
     // With the groupings the change gives it, whose folders it takes as it moves.
@@ -901,7 +1089,9 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     for (const e of Object.values(c.entries)) {
       const holder = held(`${prefix}${e.slug}/`, { ...except, entryIds: new Set([e.id]) });
       if (holder)
-        fail(`${moved ? `Moving the collection to ${prefix}` : 'Giving its entries pages'} would give “${e.title}” the address ${prefix}${e.slug}/, which is ${holder.label}'s. Change that entry's slug first, or choose another address.`);
+        fail(
+          `${moved ? `Moving the collection to ${prefix}` : 'Giving its entries pages'} would give “${e.title}” the address ${prefix}${e.slug}/, which is ${holder.label}'s. Change that entry's slug first, or choose another address.`
+        );
     }
     // Addresses its entries had, which visitors may have reached them at: where they were, or for entries whose pages
     // this batch turned off before, where they were as it began.
@@ -918,14 +1108,18 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     const holder = routeIndex(state);
     // Never one another collection's archive pages have by now (one turned on in the same batch).
     const kept = left
-      .filter(({ e, from }) => keepsAddress(state, e, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id))
+      .filter(
+        ({ e, from }) => keepsAddress(state, e, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id)
+      )
       .map(({ e, from }): SiteRedirect => ({ from, entryId: e.id }));
     // An address kept working is never in the archive folders the move gives the collection: it would stop its index there.
     const folders = archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies });
     const stranded = pages.archive ? kept.find((k) => underArchiveFolder(prefix, k.from, folders)) : undefined;
     if (stranded) {
       const folder = folders.find((f) => stranded.from.toLowerCase().startsWith(`${prefix.toLowerCase()}${f}/`));
-      fail(`Moving the collection to ${prefix} would keep “${c.entries[stranded.entryId!].title}”'s address ${stranded.from} working inside ${prefix}${folder}/, which is kept for the collection's archive pages. Choose another address for the collection.`);
+      fail(
+        `Moving the collection to ${prefix} would keep “${c.entries[stranded.entryId!].title}”'s address ${stranded.from} working inside ${prefix}${folder}/, which is kept for the collection's archive pages. Choose another address for the collection.`
+      );
     }
     if (kept.length) setKeptAddresses(state, [...keptAddresses(state), ...kept]);
   } else {
@@ -937,14 +1131,20 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   // Once the rest of the change is made, which can change what its archive has (its page size, its categories). The
   // old addresses an earlier move kept follow it however it moves, its archive on or off.
   const from = was.route;
-  const keepArchive = moved && from !== undefined && route !== undefined ? () => keepArchiveAddresses(state, c.settings.id, from, route, archivesBefore, foldersBefore, archivesAtStart) : undefined;
+  const keepArchive =
+    moved && from !== undefined && route !== undefined
+      ? () => keepArchiveAddresses(state, c.settings.id, from, route, archivesBefore, foldersBefore, archivesAtStart)
+      : undefined;
   if (op.archiveTemplate !== undefined) {
     // The archive pages' own layout, or back to the ready-made cards. A fresh one to design is seeded below, once the
     // rest of the change has settled what its cards show (its fields, their facts, whether entries have text).
     if (op.archiveTemplate === null) delete c.settings.archiveTemplate;
     else if (op.archiveTemplate === 'start') {
       delete c.settings.archiveTemplate;
-      if (op.archivePreset) fail(`The ${c.settings.name} index has a layout of its own, which a ready-made layout would replace. Replacing it needs "archiveTemplate": null in the same change.`);
+      if (op.archivePreset)
+        fail(
+          `The ${c.settings.name} index has a layout of its own, which a ready-made layout would replace. Replacing it needs "archiveTemplate": null in the same change.`
+        );
     } else setArchiveLayout(state, c, op.archiveTemplate);
   }
   // After it, so one change can let a layout of its own go and choose the ready-made one that takes its place.
@@ -964,7 +1164,10 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       const written = Object.values(c.entries).find((e) => Array.isArray(e.body) && e.body.length);
       if (written) fail(`“${written.title}” has text of its own. Clear the text of every entry of ${name} before turning entry text off.`);
       const shown = [...(follows ? [] : layoutReads(c))].find((f) => f === 'body' || f === 'readingTime');
-      if (shown) fail(`The ${name} layout shows the entries' ${shown === 'body' ? 'text' : 'reading time'}. Unbind it in the layout before turning entry text off.`);
+      if (shown)
+        fail(
+          `The ${name} layout shows the entries' ${shown === 'body' ? 'text' : 'reading time'}. Unbind it in the layout before turning entry text off.`
+        );
     }
     c.settings.hasBody = op.hasBody;
   }
@@ -1010,7 +1213,10 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       if (!now || now.type !== was.type) fail(`${shows} ${now ? 'changing its kind' : 'removing it'}.`);
       // Nor change so it no longer fills that item field (a choice it lacks, a required one left optional), even if
       // a later change in the same batch puts it back: rows could be emptied or given that choice meanwhile.
-      if (read.target && cellFills(was, read.target) && !cellFills(now, read.target)) fail(`${shows} changing it so: ${cellFitProblem(now, read.target) ?? `“${read.label}” is required, and every row must fill ${was.label}`}.`);
+      if (read.target && cellFills(was, read.target) && !cellFills(now, read.target))
+        fail(
+          `${shows} changing it so: ${cellFitProblem(now, read.target) ?? `“${read.label}” is required, and every row must fill ${was.label}`}.`
+        );
     }
     // A grouping likewise, while the layout shows its terms.
     for (const f of follows ? [] : layoutReads(c)) {
@@ -1058,7 +1264,8 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     const kind = taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : `${t?.label ?? taxonomyId} term`;
     if (!t) fail(`${name} has no grouping "${taxonomyId.slice(0, 60)}".`);
     if (!terms || !Object.hasOwn(terms, termId)) fail(`${name} has no ${kind} "${termId.slice(0, 60)}".`);
-    if (description === undefined && noindex === undefined) fail(`Say what to change about the ${kind}: its description, or whether search engines may list it.`);
+    if (description === undefined && noindex === undefined)
+      fail(`Say what to change about the ${kind}: its description, or whether search engines may list it.`);
     const next = { ...terms[termId] };
     if (description !== undefined) {
       const text = descriptionOf(description);
@@ -1098,14 +1305,16 @@ const linkedSet = (key: string | undefined, members: number) => (key && members 
 /** Link a collection with another, as a version of it in another language: it joins the other's set, or they start one. */
 function linkCollectionTranslation(state: ProjectState, c: Collection, otherId: string) {
   if (otherId === c.settings.id) fail('Choose another collection as its translation.');
-  const other = own(state.collections, otherId)?.settings ?? fail(`The collection "${otherId.slice(0, 60)}" to link as a translation does not exist.`);
+  const other =
+    own(state.collections, otherId)?.settings ?? fail(`The collection "${otherId.slice(0, 60)}" to link as a translation does not exist.`);
   const setOf = (s: CollectionDoc) => {
     const key = translationGroup(s);
     return linkedSet(key, key ? collectionTranslationMembers(state, key).length : 0);
   };
   const mine = setOf(c.settings);
   const theirs = setOf(other);
-  if (mine && theirs && mine !== theirs) fail(`${c.settings.name} and ${other.name} each already have other translations. Unlink one of them first.`);
+  if (mine && theirs && mine !== theirs)
+    fail(`${c.settings.name} and ${other.name} each already have other translations. Unlink one of them first.`);
   const group = mine ?? theirs ?? newId('tr');
   c.settings.translationGroup = group;
   other.translationGroup = group;
@@ -1125,14 +1334,18 @@ function linkEntryTranslation(state: ProjectState, entry: EntryDoc, otherId: str
   if (otherId === entry.id) fail('Choose another entry as its translation.');
   const other = findEntry(state, otherId) ?? fail(`The entry "${otherId.slice(0, 60)}" to link as a translation does not exist.`);
   // A synced entry is the source's: nothing here writes to it.
-  if (isSyncedCollection(other.collection.settings)) fail(`“${other.entry.title}” is synced from an external source, so it can't be linked as a translation until the ${other.collection.settings.name} collection is detached from it.`);
+  if (isSyncedCollection(other.collection.settings))
+    fail(
+      `“${other.entry.title}” is synced from an external source, so it can't be linked as a translation until the ${other.collection.settings.name} collection is detached from it.`
+    );
   const setOf = (e: EntryDoc) => {
     const key = translationGroup(e);
     return linkedSet(key, key ? entryTranslationMembers(state, key).length : 0);
   };
   const mine = setOf(entry);
   const theirs = setOf(other.entry);
-  if (mine && theirs && mine !== theirs) fail(`“${entry.title}” and “${other.entry.title}” each already have other translations. Unlink one of them first.`);
+  if (mine && theirs && mine !== theirs)
+    fail(`“${entry.title}” and “${other.entry.title}” each already have other translations. Unlink one of them first.`);
   const group = mine ?? theirs ?? newId('tr');
   entry.translationGroup = group;
   other.entry.translationGroup = group;
@@ -1172,7 +1385,10 @@ function layoutReads(c: Collection): Set<string> {
  * The cells of list fields a collection's layout fills a placed section's list items from: each field and cell, and
  * the item field it fills, by its label.
  */
-function layoutCellReads(state: ProjectState, c: Collection): Array<{ field: string; cell: string; label: string; target?: ScalarPropSchema }> {
+function layoutCellReads(
+  state: ProjectState,
+  c: Collection
+): Array<{ field: string; cell: string; label: string; target?: ScalarPropSchema }> {
   const out: Array<{ field: string; cell: string; label: string; target?: ScalarPropSchema }> = [];
   const nodes = c.settings.template?.nodes;
   for (const n of Object.values(nodes && typeof nodes === 'object' ? nodes : {})) {
@@ -1184,32 +1400,51 @@ function layoutCellReads(state: ProjectState, c: Collection): Array<{ field: str
       if (!list) continue;
       const to = own(props ?? {}, prop);
       const items = to?.type === 'list' && to.fields && typeof to.fields === 'object' ? to.fields : {};
-      for (const [item, cell] of Object.entries(listBindingMap(list, to, v))) out.push({ field: v.$entry.slice(6), cell, label: own(items, item)?.label ?? item, target: own(items, item) });
+      for (const [item, cell] of Object.entries(listBindingMap(list, to, v)))
+        out.push({ field: v.$entry.slice(6), cell, label: own(items, item)?.label ?? item, target: own(items, item) });
     }
   }
   return out;
 }
 
-export function collectionRemove(state: ProjectState, op: Op<'collection.remove'>, atStart?: Map<string, EntryAddress>, archivesAtStart?: ArchivesAtStart): OpResult {
+export function collectionRemove(
+  state: ProjectState,
+  op: Op<'collection.remove'>,
+  atStart?: Map<string, EntryAddress>,
+  archivesAtStart?: ArchivesAtStart
+): OpResult {
   const c = getCollection(state, op.collectionId);
   // Its entries are the source's: it is detached first, so a collection made again under its ID is never mistaken for it.
   if (isSyncedCollection(c.settings))
-    throw new EngineError('VALIDATION_FAILED', `The ${c.settings.name} collection is synced from an external source, so its entries are read-only here. Detach it from the source before removing it.`);
+    throw new EngineError(
+      'VALIDATION_FAILED',
+      `The ${c.settings.name} collection is synced from an external source, so its entries are read-only here. Detach it from the source before removing it.`
+    );
   // Another collection's reference field names its entries, even while no entry has chosen one yet.
   for (const other of Object.values(state.collections)) {
     if (other.settings.id === c.settings.id) continue;
     const field = Object.values(other.settings.fields ?? {}).find((f) => f?.type === 'reference' && f.collection === c.settings.id);
-    if (field) throw new EngineError('VALIDATION_FAILED', `${field.label} of the ${other.settings.name} collection refers to entries of ${c.settings.name}. Remove that field first.`);
+    if (field)
+      throw new EngineError(
+        'VALIDATION_FAILED',
+        `${field.label} of the ${other.settings.name} collection refers to entries of ${c.settings.name}. Remove that field first.`
+      );
   }
   const members = new Set(Object.keys(c.entries));
   // Links its own entries, layouts and fields' defaults hold go with them; any other link to one of its entries, or to
   // its list, would be left going nowhere.
-  const mine = (u: PageLinkUse) => ((u.owner.kind === 'template' || u.owner.kind === 'archive') && u.owner.id === c.settings.id) || (u.owner.kind === 'entry' && 'collectionId' in u.owner && u.owner.collectionId === c.settings.id);
+  const mine = (u: PageLinkUse) =>
+    ((u.owner.kind === 'template' || u.owner.kind === 'archive') && u.owner.id === c.settings.id) ||
+    (u.owner.kind === 'entry' && 'collectionId' in u.owner && u.owner.collectionId === c.settings.id);
   const toIndex = collectionLinkUses(state, c.settings.id).filter((u) => !mine(u));
   const outside = [...entryLinkUses(state, members).filter((u) => !mine(u)), ...toIndex];
   if (outside.length) {
     const n = outside.length;
-    throw new EngineError('VALIDATION_FAILED', `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point to ${toIndex.length ? 'its list or its entries' : 'its entries'} (in ${[...new Set(outside.map((u) => u.where))].slice(0, 3).join(', ')}). Point them elsewhere first.`, { references: n });
+    throw new EngineError(
+      'VALIDATION_FAILED',
+      `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point to ${toIndex.length ? 'its list or its entries' : 'its entries'} (in ${[...new Set(outside.map((u) => u.where))].slice(0, 3).join(', ')}). Point them elsewhere first.`,
+      { references: n }
+    );
   }
   // Its versions in other languages, and its entries', are no longer translations of it.
   leaveCollectionTranslations(state, c);
@@ -1238,7 +1473,10 @@ function refuseSynced(c: Collection, what: string, sync?: { collectionId: string
   // Only the sync of its own source may write them (see SourceSyncGrant).
   if (sync?.collectionId === c.settings.id) return;
   if (isSyncedCollection(c.settings))
-    throw new EngineError('VALIDATION_FAILED', `The ${c.settings.name} collection is synced from an external source, so its entries are read-only here and cannot be ${what}. Change them in the source, or detach the collection from it to edit them here.`);
+    throw new EngineError(
+      'VALIDATION_FAILED',
+      `The ${c.settings.name} collection is synced from an external source, so its entries are read-only here and cannot be ${what}. Change them in the source, or detach the collection from it to edit them here.`
+    );
 }
 
 /**
@@ -1246,9 +1484,14 @@ function refuseSynced(c: Collection, what: string, sync?: { collectionId: string
  * to): the next sync would bring back what the source says, going nowhere. `holders` are the stored links' places.
  */
 export function refuseSyncedHolders(state: ProjectState, holders: ReadonlyArray<{ owner: LinkHolder; where: string }>, what: string) {
-  const synced = holders.find((u) => u.owner.kind === 'entry' && isSyncedCollection(own(state.collections, u.owner.collectionId)?.settings));
+  const synced = holders.find(
+    (u) => u.owner.kind === 'entry' && isSyncedCollection(own(state.collections, u.owner.collectionId)?.settings)
+  );
   if (synced)
-    throw new EngineError('VALIDATION_FAILED', `${synced.where} links to ${what}, and its collection is synced from an external source, so its entries are read-only here. Change that link in the source, or detach the collection first.`);
+    throw new EngineError(
+      'VALIDATION_FAILED',
+      `${synced.where} links to ${what}, and its collection is synced from an external source, so its entries are read-only here. Change that link in the source, or detach the collection first.`
+    );
 }
 
 /** Whether two stored values say the same, whatever order their keys are in. */
@@ -1257,7 +1500,10 @@ function sameValue(a: unknown, b: unknown): boolean {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((x, i) => sameValue(x, (b as unknown[])[i]));
   const ka = Object.keys(a);
-  return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  return (
+    ka.length === Object.keys(b).length &&
+    ka.every((k) => Object.hasOwn(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
 }
 
 /**
@@ -1282,7 +1528,8 @@ export function strandedSyncedEntry(before: ProjectState, after: ProjectState): 
     const was = own(before.collections ?? {}, c.settings.id);
     if (!was || !isSyncedCollection(was.settings)) continue;
     const kept = Object.values(c.entries ?? {}).find((e) => e?.source);
-    if (kept) return `would leave “${kept.title}”, which a sync of its source brought in, in the ${c.settings.name} collection once it is no longer synced. Detach the collection from its source instead, keeping its entries.`;
+    if (kept)
+      return `would leave “${kept.title}”, which a sync of its source brought in, in the ${c.settings.name} collection once it is no longer synced. Detach the collection from its source instead, keeping its entries.`;
   }
   return null;
 }
@@ -1325,7 +1572,10 @@ function lessRetired(full: Collection, less: Collection): boolean {
   const kept = less.settings.fields ?? {};
   const taxonomies = full.settings.taxonomies ?? {};
   const keptTaxonomies = less.settings.taxonomies ?? {};
-  const retiredTerm = (tax: string, term: string) => Object.hasOwn(taxonomies, tax) && Object.hasOwn(taxonomies[tax].terms, term) && !(Object.hasOwn(keptTaxonomies, tax) && Object.hasOwn(keptTaxonomies[tax].terms, term));
+  const retiredTerm = (tax: string, term: string) =>
+    Object.hasOwn(taxonomies, tax) &&
+    Object.hasOwn(taxonomies[tax].terms, term) &&
+    !(Object.hasOwn(keptTaxonomies, tax) && Object.hasOwn(keptTaxonomies[tax].terms, term));
   return ids.every((id) => {
     const f = own(full.entries, id);
     if (!f) return false;
@@ -1348,7 +1598,14 @@ function lessRetired(full: Collection, less: Collection): boolean {
       );
     const { values: _v, terms: ft, ...rest } = f;
     const { values: lv, terms: lt, ...lrest } = less.entries[id];
-    return sameValue(rest, lrest) && sameValue(values, lv ?? {}) && sameValue(filed(ft, (tax, t) => !retiredTerm(tax, t)), filed(lt, () => true));
+    return (
+      sameValue(rest, lrest) &&
+      sameValue(values, lv ?? {}) &&
+      sameValue(
+        filed(ft, (tax, t) => !retiredTerm(tax, t)),
+        filed(lt, () => true)
+      )
+    );
   });
 }
 
@@ -1386,7 +1643,8 @@ export function foreignSyncedEntry(state: ProjectState, ids: Iterable<string>): 
       const src = e.source;
       if (src?.sourceId !== c.settings.sourceId || typeof src?.externalId !== 'string')
         return `would leave “${e.title}” in the ${c.settings.name} collection, which would be synced from a source that did not write it. Restore a saved version instead.`;
-      if (records.has(src.externalId)) return `would leave two entries of the ${c.settings.name} collection from the same record of its source. Restore a saved version instead.`;
+      if (records.has(src.externalId))
+        return `would leave two entries of the ${c.settings.name} collection from the same record of its source. Restore a saved version instead.`;
       records.add(src.externalId);
     }
   }
@@ -1415,7 +1673,8 @@ export function entryReferenceUses(state: ProjectState, entryIds: string | Reado
       if (ids.has(entry.id)) continue;
       for (const [field, schema] of refs) {
         const v: unknown = own(entry.values ?? {}, field);
-        if ((Array.isArray(v) ? v : [v]).some((id) => typeof id === 'string' && ids.has(id))) out.push({ collection: c, entry, field, schema });
+        if ((Array.isArray(v) ? v : [v]).some((id) => typeof id === 'string' && ids.has(id)))
+          out.push({ collection: c, entry, field, schema });
       }
     }
   }
@@ -1425,7 +1684,27 @@ export function entryReferenceUses(state: ProjectState, entryIds: string | Reado
 type EntryFields = Partial<
   Pick<
     Op<'entry.update'>,
-    'title' | 'slug' | 'publishedAt' | 'updatedAt' | 'draft' | 'author' | 'excerpt' | 'featuredImage' | 'featuredImageAlt' | 'featuredImageDecorative' | 'bodyPicture' | 'terms' | 'values' | 'body' | 'seoTitle' | 'description' | 'socialImage' | 'canonical' | 'noindex' | 'searchHidden' | 'structuredType'
+    | 'title'
+    | 'slug'
+    | 'publishedAt'
+    | 'updatedAt'
+    | 'draft'
+    | 'author'
+    | 'excerpt'
+    | 'featuredImage'
+    | 'featuredImageAlt'
+    | 'featuredImageDecorative'
+    | 'bodyPicture'
+    | 'terms'
+    | 'values'
+    | 'body'
+    | 'seoTitle'
+    | 'description'
+    | 'socialImage'
+    | 'canonical'
+    | 'noindex'
+    | 'searchHidden'
+    | 'structuredType'
   >
 >;
 
@@ -1439,7 +1718,13 @@ function date(v: string, what: string): string {
  * keeps its old address working when visitors reached it there as the batch began (see keepsAddress), since a
  * draft's address is one no visitor has.
  */
-function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, op: EntryFields, atStart?: ReadonlyMap<string, EntryAddress>) {
+function applyEntryFields(
+  state: ProjectState,
+  c: Collection,
+  entry: EntryDoc,
+  op: EntryFields,
+  atStart?: ReadonlyMap<string, EntryAddress>
+) {
   const label = `“${op.title ?? entry.title}”`;
   const wasPublished = entry.draft === false;
   if (op.title !== undefined) entry.title = op.title.trim() || fail('An entry needs a title.');
@@ -1504,7 +1789,8 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
       const to = entryRoute(c, entry);
       if (from !== undefined && to !== undefined) {
         claimOwnAddresses(state, new Map([[to.toLowerCase(), entry.id]]));
-        if (keepsAddress(state, entry, from, wasPublished, atStart, routeIndex(state))) setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
+        if (keepsAddress(state, entry, from, wasPublished, atStart, routeIndex(state)))
+          setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
       }
     }
   }
@@ -1514,13 +1800,21 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
       const schema = own(c.settings.fields, name) ?? fail(`The ${c.settings.name} collection has no field "${name.slice(0, 60)}".`);
       // Left out, a field shows its default.
       if (v === null) delete values[name];
-      else values[name] = fieldValue(state, schema, v, `${label} → ${schema.label}`, Object.hasOwn(entry.values, name) ? entry.values[name] : undefined);
+      else
+        values[name] = fieldValue(
+          state,
+          schema,
+          v,
+          `${label} → ${schema.label}`,
+          Object.hasOwn(entry.values, name) ? entry.values[name] : undefined
+        );
     }
     entry.values = values;
   }
   if (op.body !== undefined) {
     const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { article: true });
-    if (body.length && !collectionHasBody(c.settings)) fail(`${label}: entries of ${c.settings.name} have no text of their own. Use a rich text field for words they show.`);
+    if (body.length && !collectionHasBody(c.settings))
+      fail(`${label}: entries of ${c.settings.name} have no text of their own. Use a rich text field for words they show.`);
     entry.body = body;
   }
   if (op.bodyPicture !== undefined) entry.body = withBodyPicture(state, entry, op.bodyPicture, op.body !== undefined, label);
@@ -1532,13 +1826,20 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
  * each left out staying as it is. Every other block is kept exactly as stored, never written again, so a change to a
  * picture alone never touches the text around it. A picture that is not decorative is described.
  */
-function withBodyPicture(state: ProjectState, entry: EntryDoc, edit: NonNullable<EntryFields['bodyPicture']>, withBody: boolean, label: string): RichText {
+function withBodyPicture(
+  state: ProjectState,
+  entry: EntryDoc,
+  edit: NonNullable<EntryFields['bodyPicture']>,
+  withBody: boolean,
+  label: string
+): RichText {
   if (withBody) fail(`${label}: change a picture with bodyPicture or the whole text with body, not both.`);
   const body: RichText = Array.isArray(entry.body) ? entry.body : [];
   const was = body[edit.block];
   if (!was || !isImageBlock(was)) fail(`${label}: block ${edit.block} of its text is not a picture.`);
   const picture = was as RichImageBlock;
-  if (edit.alt === undefined && edit.caption === undefined && edit.decorative === undefined) fail(`${label}: say what changes about the picture: its description, caption or whether it is decorative.`);
+  if (edit.alt === undefined && edit.caption === undefined && edit.decorative === undefined)
+    fail(`${label}: say what changes about the picture: its description, caption or whether it is decorative.`);
   const next: RichImageBlock = { ...picture };
   if (edit.alt !== undefined) next.alt = edit.alt.replace(/\s+/g, ' ').trim();
   if (edit.caption !== undefined) {
@@ -1549,7 +1850,8 @@ function withBodyPicture(state: ProjectState, entry: EntryDoc, edit: NonNullable
   if (edit.decorative === true) next.decorative = true;
   else if (edit.decorative === false) delete next.decorative;
   // Asked to be described, or its description taken away, a picture that says something needs words.
-  if (!next.decorative && !next.alt && (edit.alt !== undefined || edit.decorative === false)) fail(`${label}: picture ${body.filter(isImageBlock).indexOf(picture) + 1} in its text needs a description, or mark it decorative.`);
+  if (!next.decorative && !next.alt && (edit.alt !== undefined || edit.decorative === false))
+    fail(`${label}: picture ${body.filter(isImageBlock).indexOf(picture) + 1} in its text needs a description, or mark it decorative.`);
   // The library, and the description's and caption's lengths, checked as any picture's are.
   const [stored] = normalizeRichText([next], state, `${label} text`, undefined, { article: true });
   const out = body.map((b, i) => (i === edit.block ? stored : b));
@@ -1564,7 +1866,16 @@ function withBodyPicture(state: ProjectState, entry: EntryDoc, edit: NonNullable
  * with none keeps no settings object at all, as entries stored before they existed have none.
  */
 function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, label: string) {
-  if (op.seoTitle === undefined && op.description === undefined && op.socialImage === undefined && op.canonical === undefined && op.noindex === undefined && op.searchHidden === undefined && op.structuredType === undefined) return;
+  if (
+    op.seoTitle === undefined &&
+    op.description === undefined &&
+    op.socialImage === undefined &&
+    op.canonical === undefined &&
+    op.noindex === undefined &&
+    op.searchHidden === undefined &&
+    op.structuredType === undefined
+  )
+    return;
   const seo: EntrySeo = entry.seo && typeof entry.seo === 'object' ? { ...entry.seo } : {};
   const text = (k: 'title' | 'description', v: string | undefined) => {
     if (v === undefined) return;
@@ -1628,7 +1939,17 @@ export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: 
   const id = op.entryId ?? newId('en');
   if (findEntry(state, id)) fail(`An entry with the ID "${id}" already exists.`);
   const title = op.title.trim() || fail('An entry needs a title.');
-  const entry: EntryDoc = { schemaVersion: SCHEMA_VERSION, id, slug: '', title, publishedAt: todayDate(), draft: true, terms: {}, values: {}, body: [] };
+  const entry: EntryDoc = {
+    schemaVersion: SCHEMA_VERSION,
+    id,
+    slug: '',
+    title,
+    publishedAt: todayDate(),
+    draft: true,
+    terms: {},
+    values: {},
+    body: []
+  };
   // Added, with its address, before anything else, so its own text can link to it.
   c.entries[id] = entry;
   if (op.slug !== undefined) {
@@ -1648,7 +1969,12 @@ export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: 
   return entryResult(c, entry);
 }
 
-export function entryUpdate(state: ProjectState, op: Op<'entry.update'>, atStart?: ReadonlyMap<string, EntryAddress>, sync?: { collectionId: string }): OpResult {
+export function entryUpdate(
+  state: ProjectState,
+  op: Op<'entry.update'>,
+  atStart?: ReadonlyMap<string, EntryAddress>,
+  sync?: { collectionId: string }
+): OpResult {
   const c = getCollection(state, op.collectionId);
   const entry = getEntry(c, op.entryId);
   refuseSynced(c, 'changed', sync);
@@ -1659,9 +1985,13 @@ export function entryUpdate(state: ProjectState, op: Op<'entry.update'>, atStart
 
 /** Record the WordPress post or Markdown file an entry was imported from. */
 function setImported(entry: EntryDoc, imported: EntryImport) {
-  if (entryImportProblem(imported)) fail(`“${entry.title}”: where it was imported from is not a WordPress site and post ID, or a folder and a Markdown file in it.`);
+  if (entryImportProblem(imported))
+    fail(`“${entry.title}”: where it was imported from is not a WordPress site and post ID, or a folder and a Markdown file in it.`);
   const address = imported.address !== undefined ? { address: imported.address } : {};
-  entry.imported = imported.kind === 'wordpress' ? { kind: 'wordpress', site: imported.site, postId: imported.postId, ...address } : { kind: 'markdown', folder: imported.folder, file: imported.file, ...address };
+  entry.imported =
+    imported.kind === 'wordpress'
+      ? { kind: 'wordpress', site: imported.site, postId: imported.postId, ...address }
+      : { kind: 'markdown', folder: imported.folder, file: imported.file, ...address };
 }
 
 export function entryReorder(state: ProjectState, op: Op<'entry.reorder'>, sync?: { collectionId: string }): OpResult {
@@ -1688,46 +2018,88 @@ export function canReplaceEntry(from: Collection, to: { collection: Collection; 
   return isEntryPath(to.collection, to.entry) || (referenced && to.collection === from && !hasDetailPages(from.settings));
 }
 
-export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart?: Map<string, EntryAddress>, sync?: { collectionId: string }): OpResult {
+export function entryRemove(
+  state: ProjectState,
+  op: Op<'entry.remove'>,
+  atStart?: Map<string, EntryAddress>,
+  sync?: { collectionId: string }
+): OpResult {
   const c = getCollection(state, op.collectionId);
   const entry = getEntry(c, op.entryId);
   refuseSynced(c, 'removed', sync);
   // An old address the author keeps for it is theirs: a sync never takes it away with the entry.
   const custom = sync ? keptAddresses(state).find((r) => r?.entryId === entry.id && r.custom) : undefined;
-  if (custom) fail(`The old address ${custom.from} goes to “${entry.title}”, which its source no longer has. Point that address elsewhere in Site settings, under Redirects, before syncing.`);
-  if (op.replacementEntryId !== undefined && op.replacementPageId !== undefined) fail('Choose a replacement entry or a replacement page, not both.');
+  if (custom)
+    fail(
+      `The old address ${custom.from} goes to “${entry.title}”, which its source no longer has. Point that address elsewhere in Site settings, under Redirects, before syncing.`
+    );
+  if (op.replacementEntryId !== undefined && op.replacementPageId !== undefined)
+    fail('Choose a replacement entry or a replacement page, not both.');
   if (op.replacementEntryId === entry.id) fail('The replacement must be a different entry.');
   const replacement = op.replacementEntryId !== undefined ? findEntry(state, op.replacementEntryId) : undefined;
-  if (op.replacementEntryId !== undefined && !replacement) fail(`The replacement entry "${op.replacementEntryId.slice(0, 60)}" does not exist.`);
+  if (op.replacementEntryId !== undefined && !replacement)
+    fail(`The replacement entry "${op.replacementEntryId.slice(0, 60)}" does not exist.`);
   if (op.replacementPageId !== undefined && !own(state.pages, op.replacementPageId)) fail('The replacement page does not exist.');
   const uses = entryLinkUses(state, entry.id);
   const refs = entryReferenceUses(state, entry.id);
-  const to: LinkValue | undefined = op.replacementEntryId !== undefined ? { type: 'entry', target: op.replacementEntryId } : op.replacementPageId !== undefined ? { type: 'page', target: op.replacementPageId } : undefined;
+  const to: LinkValue | undefined =
+    op.replacementEntryId !== undefined
+      ? { type: 'entry', target: op.replacementEntryId }
+      : op.replacementPageId !== undefined
+        ? { type: 'page', target: op.replacementPageId }
+        : undefined;
   if (uses.length && !to)
-    throw new EngineError('VALIDATION_FAILED', `${uses.length} link${uses.length === 1 ? ' points' : 's point'} to “${entry.title}”. Choose a replacement entry or page for them.`, { references: uses.length + refs.length });
+    throw new EngineError(
+      'VALIDATION_FAILED',
+      `${uses.length} link${uses.length === 1 ? ' points' : 's point'} to “${entry.title}”. Choose a replacement entry or page for them.`,
+      { references: uses.length + refs.length }
+    );
   if (refs.length) {
     // A reference names an entry of its field's collection: only another of them can take its place.
     const where = [...new Set(refs.map((r) => `${r.entry.title} (${r.collection.settings.name})`))].slice(0, 3).join(', ');
     const n = refs.length;
     const asked = `${n} reference${n === 1 ? ' names' : 's name'} “${entry.title}” (in ${where})`;
     if (op.replacementEntryId === undefined)
-      throw new EngineError('VALIDATION_FAILED', `${asked}. Choose a replacement entry of ${c.settings.name} for them, or clear them first.`, { references: uses.length + n });
-    if (!Object.hasOwn(c.entries, op.replacementEntryId)) throw new EngineError('VALIDATION_FAILED', `${asked}, and only another entry of ${c.settings.name} can take its place. Choose one of those, or clear them first.`, { references: uses.length + n });
+      throw new EngineError(
+        'VALIDATION_FAILED',
+        `${asked}. Choose a replacement entry of ${c.settings.name} for them, or clear them first.`,
+        { references: uses.length + n }
+      );
+    if (!Object.hasOwn(c.entries, op.replacementEntryId))
+      throw new EngineError(
+        'VALIDATION_FAILED',
+        `${asked}, and only another entry of ${c.settings.name} can take its place. Choose one of those, or clear them first.`,
+        { references: uses.length + n }
+      );
   }
-  refuseSyncedHolders(state, [...uses, ...refs.map((r) => ({ owner: { kind: 'entry' as const, id: r.entry.id, collectionId: r.collection.settings.id }, where: `${r.entry.title} (${r.collection.settings.name})` }))], `“${entry.title}”`);
+  refuseSyncedHolders(
+    state,
+    [
+      ...uses,
+      ...refs.map((r) => ({
+        owner: { kind: 'entry' as const, id: r.entry.id, collectionId: r.collection.settings.id },
+        where: `${r.entry.title} (${r.collection.settings.name})`
+      }))
+    ],
+    `“${entry.title}”`
+  );
   // The address it answers at now, when that was an old address of its own as the batch began (taken back during it):
   // visitors' bookmarks to it go on to the replacement like the old addresses it still keeps.
   const current = entryRoute(c, entry);
   const start = current !== undefined ? atStart?.get(current.toLowerCase()) : undefined;
   const reclaimed = start?.entryId === entry.id && start.old;
-  const handed = keptAddresses(state).filter((r) => r?.entryId === entry.id && typeof r.from === 'string').map((r) => r.from);
+  const handed = keptAddresses(state)
+    .filter((r) => r?.entryId === entry.id && typeof r.from === 'string')
+    .map((r) => r.from);
   // And those an export delivered for it that it has left since (#1888), which go on to the replacement as these do.
   const delivered = keptPublishedAddresses(state)
     .filter((r) => r.entryId === entry.id)
     .map((r) => r.from);
   handed.push(...delivered);
   if (replacement && (uses.length || handed.length || reclaimed) && !canReplaceEntry(c, replacement, refs.length > 0))
-    fail(`“${replacement.entry.title}” has no page of its own, so links and old addresses can’t send visitors to it. Choose a page, or an entry with a page of its own.`);
+    fail(
+      `“${replacement.entry.title}” has no page of its own, so links and old addresses can’t send visitors to it. Choose a page, or an entry with a page of its own.`
+    );
   for (const { link } of uses) {
     link.type = to!.type;
     link.target = to!.target;
@@ -1746,10 +2118,28 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
   retireDeliveredAddresses(state, new Set([entry.id]));
   if (Array.isArray(c.settings.entryOrder)) c.settings.entryOrder = c.settings.entryOrder.filter((id) => id !== entry.id);
   // Its old addresses send visitors to the replacement the links now go to, or go with it when there is none.
-  const heir: { entryId: string } | { pageId: string } | null = op.replacementEntryId !== undefined ? { entryId: op.replacementEntryId } : op.replacementPageId !== undefined ? { pageId: op.replacementPageId } : null;
+  const heir: { entryId: string } | { pageId: string } | null =
+    op.replacementEntryId !== undefined
+      ? { entryId: op.replacementEntryId }
+      : op.replacementPageId !== undefined
+        ? { pageId: op.replacementPageId }
+        : null;
   const kept = keptAddresses(state);
   if (handed.length || (reclaimed && heir)) {
-    const rest = kept.flatMap((r): SiteRedirect[] => (r?.entryId !== entry.id ? [r] : heir ? [{ from: r.from, ...(r.custom ? { custom: true as const } : {}), ...heir, ...(r.temporary ? { temporary: true as const } : {}) }] : []));
+    const rest = kept.flatMap((r): SiteRedirect[] =>
+      r?.entryId !== entry.id
+        ? [r]
+        : heir
+          ? [
+              {
+                from: r.from,
+                ...(r.custom ? { custom: true as const } : {}),
+                ...heir,
+                ...(r.temporary ? { temporary: true as const } : {})
+              }
+            ]
+          : []
+    );
     if (heir) for (const from of delivered) rest.push({ from, ...heir });
     if (reclaimed && heir) {
       rest.push({ from: current!, ...heir });
@@ -1799,7 +2189,8 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
   const assets = state.assets.assets;
   const claim = (route: string, label: string, owner: CollectionDiagnostic['owner']) => {
     const key = route.toLowerCase();
-    if (routes.has(key)) out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${routes.get(key)} and ${label} share ${route}.`, owner });
+    if (routes.has(key))
+      out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${routes.get(key)} and ${label} share ${route}.`, owner });
     else routes.set(key, label);
   };
   const entryIds = new Map<string, string>();
@@ -1807,7 +2198,12 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     const s = c?.settings;
     const owner = { kind: 'collection' as const, id: cid };
     if (!s || typeof s !== 'object' || s.id !== cid || !isCollectionId(cid) || typeof s.name !== 'string') {
-      out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `The collection in siteorigin/collections/${cid}/ has damaged settings.`, owner });
+      out.push({
+        severity: 'error',
+        code: 'COLLECTION_INVALID',
+        message: `The collection in siteorigin/collections/${cid}/ has damaged settings.`,
+        owner
+      });
       continue;
     }
     const name = `The ${s.name} collection`;
@@ -1819,137 +2215,392 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
         ? 'it has no address.'
         : s.route === '/'
           ? 'it cannot use "/".'
-          : (validateRoute(s.route) ?? (s.route.slice(1, -1).split('/').length > MAX_PREFIX_DEPTH ? `its address can be at most ${MAX_PREFIX_DEPTH} levels deep.` : null));
+          : (validateRoute(s.route) ??
+            (s.route.slice(1, -1).split('/').length > MAX_PREFIX_DEPTH
+              ? `its address can be at most ${MAX_PREFIX_DEPTH} levels deep.`
+              : null));
     if (prefixErr) out.push({ severity: 'error', code: 'ROUTE_INVALID', message: `${name}: ${prefixErr}`, owner });
     else if (routed && hasArchivePages(s)) claim(s.route!, `the ${s.name} collection`, owner);
     const settingProblem = collectionSettingProblem(s);
-    if (settingProblem) out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: ${settingProblem}`, owner, site: 'settings' });
+    if (settingProblem)
+      out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: ${settingProblem}`, owner, site: 'settings' });
     // The website reads what it can of a hand-edited one (a fact read from a field that has gone is read from nothing).
     if (s.structuredData !== undefined) {
       const sd = checkCollectionStructuredData(s.structuredData, s.fields && typeof s.fields === 'object' ? s.fields : {});
-      if (!sd.ok) out.push({ severity: 'warning', code: 'STRUCTURED_DATA_INVALID', message: `${name}: what its entries are for search engines can’t all be used. ${sd.message}`, owner, site: 'structuredData' });
+      if (!sd.ok)
+        out.push({
+          severity: 'warning',
+          code: 'STRUCTURED_DATA_INVALID',
+          message: `${name}: what its entries are for search engines can’t all be used. ${sd.message}`,
+          owner,
+          site: 'structuredData'
+        });
     }
     const taxonomies = s.taxonomies && typeof s.taxonomies === 'object' ? s.taxonomies : {};
     const fields = s.fields && typeof s.fields === 'object' ? s.fields : {};
-    if (taxonomies !== s.taxonomies || Object.entries(taxonomies).some(([id, t]) => !isTermId(id) || RESERVED_GROUPING_IDS.has(id) || typeof t?.label !== 'string' || !t.terms || typeof t.terms !== 'object'))
+    if (
+      taxonomies !== s.taxonomies ||
+      Object.entries(taxonomies).some(
+        ([id, t]) =>
+          !isTermId(id) || RESERVED_GROUPING_IDS.has(id) || typeof t?.label !== 'string' || !t.terms || typeof t.terms !== 'object'
+      )
+    )
       out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: its groupings are damaged.`, owner });
     const damaged = (f: CollectionFieldSchema | undefined) => fieldDamaged(state, f);
     const fieldsDamaged = fields !== s.fields || Object.values(fields).some(damaged);
-    if (fieldsDamaged) out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: its custom fields are damaged.`, owner });
+    if (fieldsDamaged)
+      out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: its custom fields are damaged.`, owner });
     // Links in fields' defaults go where links in an entry's fields do.
-    for (const [k, f] of Object.entries(fields)) if ((f?.type === 'link' || f?.type === 'richtext') && !damaged(f)) out.push(...linkProblems(state, f.default, `${name}: the default of ${f.label}`, owner, `default|${k}`));
+    for (const [k, f] of Object.entries(fields))
+      if ((f?.type === 'link' || f?.type === 'richtext') && !damaged(f))
+        out.push(...linkProblems(state, f.default, `${name}: the default of ${f.label}`, owner, `default|${k}`));
     // And in the defaults of a list's cells, each of which a row that leaves the cell out shows.
     for (const [k, f] of Object.entries(fields))
       if (f?.type === 'list' && !damaged(f))
-        for (const [key, cell] of listCellDefaults(f, ['link', 'richtext', 'audio'])) out.push(...listCellProblems(state, cell, cell.default, `${name}: the default of ${f.label} › ${cell.label || key}`, owner, `default|${k}|${key}`));
+        for (const [key, cell] of listCellDefaults(f, ['link', 'richtext', 'audio']))
+          out.push(
+            ...listCellProblems(
+              state,
+              cell,
+              cell.default,
+              `${name}: the default of ${f.label} › ${cell.label || key}`,
+              owner,
+              `default|${k}|${key}`
+            )
+          );
     // Its layout is checked as a tree, element by element, with the others (validate.ts); here only that there is one.
     const t = s.template as Partial<NodeTree> | undefined;
     if (!t || typeof t !== 'object' || !Array.isArray(t.rootIds) || !t.nodes || typeof t.nodes !== 'object')
-      out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: its layout is damaged, so its entries cannot be shown.`, owner });
+      out.push({
+        severity: 'error',
+        code: 'COLLECTION_INVALID',
+        message: `${name}: its layout is damaged, so its entries cannot be shown.`,
+        owner
+      });
     for (const [k, f] of Object.entries(fields)) {
       if (f?.type === 'list' && !damaged(f))
         for (const [key, cell] of listCellDefaults(f, ['image'])) {
           const id = (cell.default as { assetId?: unknown } | undefined)?.assetId;
           const a = typeof id === 'string' && id ? own(assets, id) : undefined;
-          if (typeof id === 'string' && id && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${name}: the default of ${f.label} › ${cell.label || key} shows an image that is not in the library.`, owner, site: `default|${k}|${key}` });
-          else if (a && a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${name}: the default of ${f.label} › ${cell.label || key} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner, site: `default|${k}|${key}|${a.id}` });
+          if (typeof id === 'string' && id && !a)
+            out.push({
+              severity: 'error',
+              code: 'ASSET_MISSING',
+              message: `${name}: the default of ${f.label} › ${cell.label || key} shows an image that is not in the library.`,
+              owner,
+              site: `default|${k}|${key}`
+            });
+          else if (a && a.kind !== 'image')
+            out.push({
+              severity: 'error',
+              code: 'ASSET_NOT_IMAGE',
+              message: `${name}: the default of ${f.label} › ${cell.label || key} shows “${a.name}”, which is a ${a.kind}, not a picture.`,
+              owner,
+              site: `default|${k}|${key}|${a.id}`
+            });
         }
       const a = f?.type === 'image' && f.default?.assetId ? own(assets, f.default.assetId) : undefined;
-      if (f?.type === 'image' && f.default?.assetId && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${name}: the default of ${f.label} shows an image that is not in the library.`, owner, site: `default|${k}` });
-      else if (a && a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${name}: the default of ${f!.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner, site: `default|${k}|${a.id}` });
+      if (f?.type === 'image' && f.default?.assetId && !a)
+        out.push({
+          severity: 'error',
+          code: 'ASSET_MISSING',
+          message: `${name}: the default of ${f.label} shows an image that is not in the library.`,
+          owner,
+          site: `default|${k}`
+        });
+      else if (a && a.kind !== 'image')
+        out.push({
+          severity: 'error',
+          code: 'ASSET_NOT_IMAGE',
+          message: `${name}: the default of ${f!.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`,
+          owner,
+          site: `default|${k}|${a.id}`
+        });
     }
     const order = s.entryOrder;
-    if (order !== undefined && (!Array.isArray(order) || order.length !== Object.keys(c.entries).length || new Set(order).size !== order.length || !order.every((id) => typeof id === 'string' && Object.hasOwn(c.entries, id))))
-      out.push({ severity: 'warning', code: 'ENTRY_ORDER_INVALID', message: `${name}: its chosen order does not list every entry exactly once, so entries it misses follow it newest first.`, owner });
+    if (
+      order !== undefined &&
+      (!Array.isArray(order) ||
+        order.length !== Object.keys(c.entries).length ||
+        new Set(order).size !== order.length ||
+        !order.every((id) => typeof id === 'string' && Object.hasOwn(c.entries, id)))
+    )
+      out.push({
+        severity: 'warning',
+        code: 'ENTRY_ORDER_INVALID',
+        message: `${name}: its chosen order does not list every entry exactly once, so entries it misses follow it newest first.`,
+        owner
+      });
     const slugs = new Map<string, string>();
     for (const [eid, e] of Object.entries(c.entries)) {
       const eo = { kind: 'entry' as const, id: eid };
-      if (!e || typeof e !== 'object' || e.id !== eid || !isEntryId(eid) || typeof e.title !== 'string' || !Array.isArray(e.body) || !e.body.every(isRichBlock)) {
+      if (
+        !e ||
+        typeof e !== 'object' ||
+        e.id !== eid ||
+        !isEntryId(eid) ||
+        typeof e.title !== 'string' ||
+        !Array.isArray(e.body) ||
+        !e.body.every(isRichBlock)
+      ) {
         out.push({ severity: 'error', code: 'ENTRY_INVALID', message: `${name}: the entry ${eid} is damaged.`, owner: eo });
         continue;
       }
       const what = `${s.name}: “${e.title}”`;
-      if (entryIds.has(eid)) out.push({ severity: 'error', code: 'ENTRY_INVALID', message: `${what} has the same ID as an entry of the ${entryIds.get(eid)} collection.`, owner: eo });
+      if (entryIds.has(eid))
+        out.push({
+          severity: 'error',
+          code: 'ENTRY_INVALID',
+          message: `${what} has the same ID as an entry of the ${entryIds.get(eid)} collection.`,
+          owner: eo
+        });
       entryIds.set(eid, s.name);
       const slugOk = typeof e.slug === 'string' && !validateSegment(e.slug);
-      if (!slugOk) out.push({ severity: 'error', code: 'ROUTE_INVALID', message: `${what}: its slug is not one lowercase part of an address.`, owner: eo });
+      if (!slugOk)
+        out.push({
+          severity: 'error',
+          code: 'ROUTE_INVALID',
+          message: `${what}: its slug is not one lowercase part of an address.`,
+          owner: eo
+        });
       else if (routed && !prefixErr) claim(`${s.route}${e.slug}/`, `the entry “${e.title}”`, eo);
       else if (!routed) {
         // Without pages, two entries' slugs only clash once the collection has them again.
         const twin = slugs.get(e.slug.toLowerCase());
-        if (twin !== undefined) out.push({ severity: 'warning', code: 'SLUG_DUPLICATE', message: `${what} has the same slug as “${twin}”, so the two would share an address if its entries had pages.`, owner: eo, site: 'slug' });
+        if (twin !== undefined)
+          out.push({
+            severity: 'warning',
+            code: 'SLUG_DUPLICATE',
+            message: `${what} has the same slug as “${twin}”, so the two would share an address if its entries had pages.`,
+            owner: eo,
+            site: 'slug'
+          });
         else slugs.set(e.slug.toLowerCase(), e.title);
       }
       if (!collectionHasBody(s) && Array.isArray(e.body) && e.body.length)
-        out.push({ severity: 'warning', code: 'ENTRY_TEXT_HIDDEN', message: `${what} has text of its own, which entries of ${s.name} do not show. Clear it, or turn entry text back on.`, owner: eo, site: 'body' });
+        out.push({
+          severity: 'warning',
+          code: 'ENTRY_TEXT_HIDDEN',
+          message: `${what} has text of its own, which entries of ${s.name} do not show. Clear it, or turn entry text back on.`,
+          owner: eo,
+          site: 'body'
+        });
       const sourceProblem = e.source !== undefined ? entrySourceProblem(e.source) : null;
-      if (sourceProblem) out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: ${sourceProblem}`, owner: eo, site: 'source' });
-      if (e.imported !== undefined && entryImportProblem(e.imported)) out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: where it was imported from is damaged, so importing from the same source again brings it as a new post.`, owner: eo, site: 'imported' });
-      if (!isCalendarDate(e.publishedAt)) out.push({ severity: 'warning', code: 'ENTRY_DATE_INVALID', message: `${what}: its publication date is not a calendar date written YYYY-MM-DD.`, owner: eo });
-      if (e.updatedAt !== undefined && !isCalendarDate(e.updatedAt)) out.push({ severity: 'warning', code: 'ENTRY_DATE_INVALID', message: `${what}: its revision date is not a calendar date written YYYY-MM-DD.`, owner: eo, site: 'updatedAt' });
+      if (sourceProblem)
+        out.push({ severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: `${what}: ${sourceProblem}`, owner: eo, site: 'source' });
+      if (e.imported !== undefined && entryImportProblem(e.imported))
+        out.push({
+          severity: 'warning',
+          code: 'ENTRY_SOURCE_INVALID',
+          message: `${what}: where it was imported from is damaged, so importing from the same source again brings it as a new post.`,
+          owner: eo,
+          site: 'imported'
+        });
+      if (!isCalendarDate(e.publishedAt))
+        out.push({
+          severity: 'warning',
+          code: 'ENTRY_DATE_INVALID',
+          message: `${what}: its publication date is not a calendar date written YYYY-MM-DD.`,
+          owner: eo
+        });
+      if (e.updatedAt !== undefined && !isCalendarDate(e.updatedAt))
+        out.push({
+          severity: 'warning',
+          code: 'ENTRY_DATE_INVALID',
+          message: `${what}: its revision date is not a calendar date written YYYY-MM-DD.`,
+          owner: eo,
+          site: 'updatedAt'
+        });
       if (e.featuredImage !== undefined) {
         const a = typeof e.featuredImage === 'string' ? own(assets, e.featuredImage) : undefined;
-        if (!a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: its featured image is not in the library.`, owner: eo, site: 'featuredImage' });
-        else if (a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what}: its featured image is “${a.name}”, which is a ${a.kind}, not a picture.`, owner: eo, site: `featuredImage|${a.id}` });
+        if (!a)
+          out.push({
+            severity: 'error',
+            code: 'ASSET_MISSING',
+            message: `${what}: its featured image is not in the library.`,
+            owner: eo,
+            site: 'featuredImage'
+          });
+        else if (a.kind !== 'image')
+          out.push({
+            severity: 'error',
+            code: 'ASSET_NOT_IMAGE',
+            message: `${what}: its featured image is “${a.name}”, which is a ${a.kind}, not a picture.`,
+            owner: eo,
+            site: `featuredImage|${a.id}`
+          });
       }
       const seo = e.seo && typeof e.seo === 'object' ? e.seo : undefined;
       if (seo?.socialImage !== undefined && seo.socialImage !== '') {
         const a = typeof seo.socialImage === 'string' ? own(assets, seo.socialImage) : undefined;
-        if (!a) out.push({ severity: 'warning', code: 'ASSET_MISSING', message: `${what}: its sharing image is not in the library, so links to it are shared without one.`, owner: eo, site: 'socialImage' });
-        else if (a.kind !== 'image') out.push({ severity: 'warning', code: 'ASSET_NOT_IMAGE', message: `${what}: its sharing image is “${a.name}”, which is a ${a.kind}, not a picture.`, owner: eo, site: `socialImage|${a.id}` });
+        if (!a)
+          out.push({
+            severity: 'warning',
+            code: 'ASSET_MISSING',
+            message: `${what}: its sharing image is not in the library, so links to it are shared without one.`,
+            owner: eo,
+            site: 'socialImage'
+          });
+        else if (a.kind !== 'image')
+          out.push({
+            severity: 'warning',
+            code: 'ASSET_NOT_IMAGE',
+            message: `${what}: its sharing image is “${a.name}”, which is a ${a.kind}, not a picture.`,
+            owner: eo,
+            site: `socialImage|${a.id}`
+          });
       }
       if (seo?.canonical !== undefined && !storedCanonical(seo.canonical))
-        out.push({ severity: 'warning', code: 'CANONICAL_INVALID', message: `${what}: its canonical URL is not a full http(s) address, so its own public URL is used.`, owner: eo, site: 'canonical' });
+        out.push({
+          severity: 'warning',
+          code: 'CANONICAL_INVALID',
+          message: `${what}: its canonical URL is not a full http(s) address, so its own public URL is used.`,
+          owner: eo,
+          site: 'canonical'
+        });
       if (seo?.structuredType !== undefined && !isEntryStructuredType(seo.structuredType))
-        out.push({ severity: 'warning', code: 'STRUCTURED_DATA_INVALID', message: `${what}: “${String(seo.structuredType).slice(0, 40)}” is not a type its page can be, so it is what its collection’s entries are.`, owner: eo, site: 'structuredType' });
+        out.push({
+          severity: 'warning',
+          code: 'STRUCTURED_DATA_INVALID',
+          message: `${what}: “${String(seo.structuredType).slice(0, 40)}” is not a type its page can be, so it is what its collection’s entries are.`,
+          owner: eo,
+          site: 'structuredType'
+        });
       for (const [tax, ids] of Object.entries(e.terms && typeof e.terms === 'object' ? e.terms : {})) {
         const t = own(taxonomies, tax);
         const unknown = Array.isArray(ids) ? ids.filter((id) => !t || !Object.hasOwn(t.terms ?? {}, id)) : [String(ids)];
-        if (unknown.length) out.push({ severity: 'warning', code: 'TERM_UNKNOWN', message: `${what}: ${t ? `${t.label} has no term` : `the collection has no grouping "${tax}" for`} ${unknown.map((u) => `“${u}”`).join(', ')}.`, owner: eo, site: `terms|${tax}` });
+        if (unknown.length)
+          out.push({
+            severity: 'warning',
+            code: 'TERM_UNKNOWN',
+            message: `${what}: ${t ? `${t.label} has no term` : `the collection has no grouping "${tax}" for`} ${unknown.map((u) => `“${u}”`).join(', ')}.`,
+            owner: eo,
+            site: `terms|${tax}`
+          });
       }
       for (const [k, v] of Object.entries(e.values && typeof e.values === 'object' ? e.values : {})) {
         const f = own(fields, k);
         // A damaged field is reported once, above; its values cannot be judged. A reference to a collection there is
         // can, whatever its default says.
-        if (f && damaged(f) && !(f.type === 'reference' && typeof f.collection === 'string' && Object.hasOwn(state.collections, f.collection))) continue;
+        if (
+          f &&
+          damaged(f) &&
+          !(f.type === 'reference' && typeof f.collection === 'string' && Object.hasOwn(state.collections, f.collection))
+        )
+          continue;
         if (!f) {
-          out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: the collection has no field "${k}".`, owner: eo, site: `values|${k}` });
+          out.push({
+            severity: 'warning',
+            code: 'FIELD_VALUE_INVALID',
+            message: `${what}: the collection has no field "${k}".`,
+            owner: eo,
+            site: `values|${k}`
+          });
           continue;
         }
         if (f.type === 'image') {
           const id = (v as { assetId?: unknown })?.assetId;
           const a = typeof id === 'string' ? own(assets, id) : undefined;
-          if (typeof id === 'string' && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: ${f.label} shows an image that is not in the library.`, owner: eo, site: `values|${k}` });
-          else if (a && a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what}: ${f.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner: eo, site: `values|${k}|${a.id}` });
+          if (typeof id === 'string' && !a)
+            out.push({
+              severity: 'error',
+              code: 'ASSET_MISSING',
+              message: `${what}: ${f.label} shows an image that is not in the library.`,
+              owner: eo,
+              site: `values|${k}`
+            });
+          else if (a && a.kind !== 'image')
+            out.push({
+              severity: 'error',
+              code: 'ASSET_NOT_IMAGE',
+              message: `${what}: ${f.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`,
+              owner: eo,
+              site: `values|${k}|${a.id}`
+            });
           continue;
         }
         if (f.type === 'gallery') {
           // The photos it can show still show; a damaged one is left out, and each picture gone is a problem of its own.
           const rows = galleryRows(v);
-          if (!Array.isArray(v) || rows.length !== v.length || v.length > MAX_GALLERY_PHOTOS || rows.some((r) => r.caption.length > GALLERY_CAPTION_MAX))
-            out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a list of at most ${MAX_GALLERY_PHOTOS} photos, each with its own ID, a picture and a caption of at most ${GALLERY_CAPTION_MAX} characters, so the ones that are not show nothing.`, owner: eo, site: `values|${k}` });
+          if (
+            !Array.isArray(v) ||
+            rows.length !== v.length ||
+            v.length > MAX_GALLERY_PHOTOS ||
+            rows.some((r) => r.caption.length > GALLERY_CAPTION_MAX)
+          )
+            out.push({
+              severity: 'warning',
+              code: 'FIELD_VALUE_INVALID',
+              message: `${what}: its ${f.label} is not a list of at most ${MAX_GALLERY_PHOTOS} photos, each with its own ID, a picture and a caption of at most ${GALLERY_CAPTION_MAX} characters, so the ones that are not show nothing.`,
+              owner: eo,
+              site: `values|${k}`
+            });
           for (const row of rows) {
             const a = own(assets, row.image.assetId as string);
-            if (!a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: a photo of ${f.label} shows an image that is not in the library.`, owner: eo, site: `values|${k}|${row.id}` });
-            else if (a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what}: a photo of ${f.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner: eo, site: `values|${k}|${row.id}|${a.id}` });
+            if (!a)
+              out.push({
+                severity: 'error',
+                code: 'ASSET_MISSING',
+                message: `${what}: a photo of ${f.label} shows an image that is not in the library.`,
+                owner: eo,
+                site: `values|${k}|${row.id}`
+              });
+            else if (a.kind !== 'image')
+              out.push({
+                severity: 'error',
+                code: 'ASSET_NOT_IMAGE',
+                message: `${what}: a photo of ${f.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`,
+                owner: eo,
+                site: `values|${k}|${row.id}|${a.id}`
+              });
           }
           continue;
         }
         if (f.type === 'link' || f.type === 'richtext') {
           // A rich text field's text is no article: a section heading or a picture in it is left out, and the rest shows.
-          const readable = f.type === 'link' ? !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string' : Array.isArray(v) && v.every(isRichBlock);
+          const readable =
+            f.type === 'link'
+              ? !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string'
+              : Array.isArray(v) && v.every(isRichBlock);
           if (!readable || (f.type === 'richtext' && (v as unknown[]).some(isArticleBlock)))
-            out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a value the field takes.`, owner: eo, site: `values|${k}` });
+            out.push({
+              severity: 'warning',
+              code: 'FIELD_VALUE_INVALID',
+              message: `${what}: its ${f.label} is not a value the field takes.`,
+              owner: eo,
+              site: `values|${k}`
+            });
           if (readable) out.push(...linkProblems(state, v, `${what}: ${f.label}`, eo, `values|${k}`));
           continue;
         }
         if (f.type === 'audio') {
           // A recording that can't play shows a player that plays nothing, and the feed leaves the episode's audio out.
-          if (!isAudioValue(v) || ('url' in v && audioUrlProblem(v.url))) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a recording the field takes.`, owner: eo, site: `values|${k}` });
+          if (!isAudioValue(v) || ('url' in v && audioUrlProblem(v.url)))
+            out.push({
+              severity: 'warning',
+              code: 'FIELD_VALUE_INVALID',
+              message: `${what}: its ${f.label} is not a recording the field takes.`,
+              owner: eo,
+              site: `values|${k}`
+            });
           else if ('assetId' in v) {
             const a = own(assets, v.assetId);
-            if (!a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: ${f.label} plays a recording that is not in the library.`, owner: eo, site: `values|${k}` });
-            else if (a.kind !== 'audio') out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${what}: ${f.label} plays “${a.name}”, which is a ${a.kind}, not a recording.`, owner: eo, site: `values|${k}|${a.id}` });
+            if (!a)
+              out.push({
+                severity: 'error',
+                code: 'ASSET_MISSING',
+                message: `${what}: ${f.label} plays a recording that is not in the library.`,
+                owner: eo,
+                site: `values|${k}`
+              });
+            else if (a.kind !== 'audio')
+              out.push({
+                severity: 'error',
+                code: 'ASSET_NOT_AUDIO',
+                message: `${what}: ${f.label} plays “${a.name}”, which is a ${a.kind}, not a recording.`,
+                owner: eo,
+                site: `values|${k}|${a.id}`
+              });
           }
           continue;
         }
@@ -1975,11 +2626,36 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
             Array.isArray(v) &&
             rows.length === v.length &&
             v.length <= Math.min(f.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) &&
-            (v as Array<Record<string, unknown>>).every((row) => Object.keys(row).every((c) => c === 'id' || Object.hasOwn(f.fields, c)) && cells.every(([c, cell]) => !Object.hasOwn(row, c) || (isCellValue(cell, row[c]) && !(cell.type === 'richtext' && (row[c] as unknown[]).some(isArticleBlock)))));
-          if (!whole) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a list of rows the field takes, so the rows or cells that are not show nothing.`, owner: eo, site: `values|${k}` });
+            (v as Array<Record<string, unknown>>).every(
+              (row) =>
+                Object.keys(row).every((c) => c === 'id' || Object.hasOwn(f.fields, c)) &&
+                cells.every(
+                  ([c, cell]) =>
+                    !Object.hasOwn(row, c) ||
+                    (isCellValue(cell, row[c]) && !(cell.type === 'richtext' && (row[c] as unknown[]).some(isArticleBlock)))
+                )
+            );
+          if (!whole)
+            out.push({
+              severity: 'warning',
+              code: 'FIELD_VALUE_INVALID',
+              message: `${what}: its ${f.label} is not a list of rows the field takes, so the rows or cells that are not show nothing.`,
+              owner: eo,
+              site: `values|${k}`
+            });
           // Each row's own pictures, recordings and links, as the field of their kind's are (#2935), each by its row's ID
           // and the cell's name, which stay its own however the rows are reordered.
-          for (const cell of listFieldCells(f, v)) out.push(...listCellProblems(state, cell.cell, cell.value, `${what}: ${listCellLabel(f, cell)}`, eo, `values|${k}|${cell.rowId}|${cell.key}`));
+          for (const cell of listFieldCells(f, v))
+            out.push(
+              ...listCellProblems(
+                state,
+                cell.cell,
+                cell.value,
+                `${what}: ${listCellLabel(f, cell)}`,
+                eo,
+                `values|${k}|${cell.rowId}|${cell.key}`
+              )
+            );
           continue;
         }
         const fits =
@@ -1992,7 +2668,14 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
                 : f.type === 'date'
                   ? v === '' || (typeof v === 'string' && isCalendarDate(v))
                   : f.options?.some((o) => o.value === v);
-        if (!fits) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a value the field takes.`, owner: eo, site: `values|${k}` });
+        if (!fits)
+          out.push({
+            severity: 'warning',
+            code: 'FIELD_VALUE_INVALID',
+            message: `${what}: its ${f.label} is not a value the field takes.`,
+            owner: eo,
+            site: `values|${k}`
+          });
       }
       out.push(...linkProblems(state, e.body, `${what}: a link in its text`, eo, 'body'));
       out.push(...bodyImageProblems(state, e.body, what, eo));
@@ -2006,7 +2689,13 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     if (!archive || archive.kind !== 'collection' || (o.kind === 'entry' && o.collectionId === archive.collectionId)) continue;
     // Nor an imported alias the collection owns at an address its archive pages never have (see refuseFolderClash).
     const owner = state.collections[archive.collectionId].settings;
-    if (o.kind === 'redirect' && 'archiveOf' in o && o.archiveOf === archive.collectionId && archivePathTail(owner.route!, o.route, archiveFolders(owner)) === null) continue;
+    if (
+      o.kind === 'redirect' &&
+      'archiveOf' in o &&
+      o.archiveOf === archive.collectionId &&
+      archivePathTail(owner.route!, o.route, archiveFolders(owner)) === null
+    )
+      continue;
     // A draft is left out of the website, where an archive page can show at its address instead; anything else there
     // stops the archive pages before it.
     const draftEntry = (id: string | undefined) => (id ? findEntry(state, id)?.entry.draft !== false : false);
@@ -2036,16 +2725,42 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
  * Pictures in an entry's text that cannot show: no longer in the library, or not a picture. One the author left
  * undescribed (and did not mark decorative) is said too, as an image on a page is. Numbered as the text shows them.
  */
-export function bodyImageProblems(state: ProjectState, body: RichText, what: string, owner: CollectionDiagnostic['owner']): CollectionDiagnostic[] {
+export function bodyImageProblems(
+  state: ProjectState,
+  body: RichText,
+  what: string,
+  owner: CollectionDiagnostic['owner']
+): CollectionDiagnostic[] {
   const out: CollectionDiagnostic[] = [];
   let n = 0;
   for (const b of body) {
     if (!isImageBlock(b)) continue;
     n++;
     const a = typeof b.assetId === 'string' ? own(state.assets.assets, b.assetId) : undefined;
-    if (!a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: picture ${n} in its text is not in the library.`, owner, site: `body|image|${n}` });
-    else if (a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what}: picture ${n} in its text is “${a.name}”, which is a ${a.kind}, not a picture.`, owner, site: `body|image|${n}|${a.id}` });
-    else if (!b.decorative && !String(b.alt ?? '').trim()) out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${what}: picture ${n} in its text has no description.`, owner, site: `body|alt|${n}` });
+    if (!a)
+      out.push({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        message: `${what}: picture ${n} in its text is not in the library.`,
+        owner,
+        site: `body|image|${n}`
+      });
+    else if (a.kind !== 'image')
+      out.push({
+        severity: 'error',
+        code: 'ASSET_NOT_IMAGE',
+        message: `${what}: picture ${n} in its text is “${a.name}”, which is a ${a.kind}, not a picture.`,
+        owner,
+        site: `body|image|${n}|${a.id}`
+      });
+    else if (!b.decorative && !String(b.alt ?? '').trim())
+      out.push({
+        severity: 'warning',
+        code: 'ALT_MISSING',
+        message: `${what}: picture ${n} in its text has no description.`,
+        owner,
+        site: `body|alt|${n}`
+      });
   }
   return out;
 }
@@ -2059,7 +2774,14 @@ export function bodyImageProblems(state: ProjectState, body: RichText, what: str
  * picture or a recording the library no longer has or holds as another kind, a picture with no description where the
  * library suggests none either (a decorative one needs none), and a link that goes nowhere, one in rich text included.
  */
-function listCellProblems(state: ProjectState, cell: ListFieldCellSchema, v: unknown, what: string, owner: CollectionDiagnostic['owner'], site: string): CollectionDiagnostic[] {
+function listCellProblems(
+  state: ProjectState,
+  cell: ListFieldCellSchema,
+  v: unknown,
+  what: string,
+  owner: CollectionDiagnostic['owner'],
+  site: string
+): CollectionDiagnostic[] {
   if (cell.type === 'link' || cell.type === 'richtext') return linkProblems(state, v, what, owner, site);
   if (cell.type !== 'image' && cell.type !== 'audio') return [];
   const value = v && typeof v === 'object' ? (v as { assetId?: unknown; alt?: unknown; decorative?: unknown }) : {};
@@ -2067,42 +2789,93 @@ function listCellProblems(state: ProjectState, cell: ListFieldCellSchema, v: unk
   if (typeof id !== 'string' || !id) return [];
   const a = own(state.assets.assets, id);
   if (cell.type === 'audio') {
-    if (!a) return [{ severity: 'error', code: 'ASSET_MISSING', message: `${what} plays a recording that is not in the library.`, owner, site }];
-    return a.kind === 'audio' ? [] : [{ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${what} plays “${a.name}”, which is a ${a.kind}, not a recording.`, owner, site: `${site}|${a.id}` }];
+    if (!a)
+      return [{ severity: 'error', code: 'ASSET_MISSING', message: `${what} plays a recording that is not in the library.`, owner, site }];
+    return a.kind === 'audio'
+      ? []
+      : [
+          {
+            severity: 'error',
+            code: 'ASSET_NOT_AUDIO',
+            message: `${what} plays “${a.name}”, which is a ${a.kind}, not a recording.`,
+            owner,
+            site: `${site}|${a.id}`
+          }
+        ];
   }
   if (!a) return [{ severity: 'error', code: 'ASSET_MISSING', message: `${what} shows an image that is not in the library.`, owner, site }];
-  if (a.kind !== 'image') return [{ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner, site: `${site}|${a.id}` }];
+  if (a.kind !== 'image')
+    return [
+      {
+        severity: 'error',
+        code: 'ASSET_NOT_IMAGE',
+        message: `${what} shows “${a.name}”, which is a ${a.kind}, not a picture.`,
+        owner,
+        site: `${site}|${a.id}`
+      }
+    ];
   if (value.decorative === true || (typeof value.alt === 'string' && value.alt.trim()) || libraryAlt(a)) return [];
-  return [{ severity: 'warning', code: 'ALT_MISSING', message: `${what} shows a picture with no description. Describe it, or mark it decorative.`, owner, site: `${site}|alt` }];
+  return [
+    {
+      severity: 'warning',
+      code: 'ALT_MISSING',
+      message: `${what} shows a picture with no description. Describe it, or mark it decorative.`,
+      owner,
+      site: `${site}|alt`
+    }
+  ];
 }
 
-function linkProblems(state: ProjectState, value: unknown, what: string, owner: CollectionDiagnostic['owner'], site: string): CollectionDiagnostic[] {
+function linkProblems(
+  state: ProjectState,
+  value: unknown,
+  what: string,
+  owner: CollectionDiagnostic['owner'],
+  site: string
+): CollectionDiagnostic[] {
   const gone = new Set<string>();
   for (const l of linksIn(value)) {
     if (l.type === 'page' && !Object.hasOwn(state.pages, l.target)) gone.add('a page that no longer exists');
     if (l.type === 'entry' && !findEntry(state, l.target)) gone.add('an entry that no longer exists');
     if (l.type === 'collection' && !own(state.collections, l.target)) gone.add('a collection that no longer exists');
-    if (l.type === 'document' && !isLinkedFileKind(own(state.assets.assets, l.target)?.kind)) gone.add('a document that is no longer in Assets');
+    if (l.type === 'document' && !isLinkedFileKind(own(state.assets.assets, l.target)?.kind))
+      gone.add('a document that is no longer in Assets');
   }
-  return [...gone].map((g) => ({ severity: 'error' as const, code: 'LINK_BROKEN', message: `${what} goes to ${g}.`, owner, site: `${site}|${g}` }));
+  return [...gone].map((g) => ({
+    severity: 'error' as const,
+    code: 'LINK_BROKEN',
+    message: `${what} goes to ${g}.`,
+    owner,
+    site: `${site}|${g}`
+  }));
 }
 
 /** What is wrong with a collection's settings beyond its address, groupings, fields and layout, as a hand edit leaves them, or null. */
 function collectionSettingProblem(s: CollectionDoc): string | null {
   if (s.kind !== undefined && !COLLECTION_KINDS.includes(s.kind)) return `its kind is not ${COLLECTION_KINDS.join(' or ')}.`;
-  if (s.singularName !== undefined && (typeof s.singularName !== 'string' || !s.singularName.trim())) return 'what one entry is called is not a name.';
+  if (s.singularName !== undefined && (typeof s.singularName !== 'string' || !s.singularName.trim()))
+    return 'what one entry is called is not a name.';
   if (s.hasBody !== undefined && typeof s.hasBody !== 'boolean') return 'whether entries have text is not true or false.';
   if (s.rss !== undefined && typeof s.rss !== 'boolean') return 'whether its entries are in the RSS feed is not true or false.';
-  if (s.rssContent !== undefined && !RSS_CONTENTS.includes(s.rssContent)) return `what its RSS feed items carry is not ${RSS_CONTENTS.join(' or ')}.`;
+  if (s.rssContent !== undefined && !RSS_CONTENTS.includes(s.rssContent))
+    return `what its RSS feed items carry is not ${RSS_CONTENTS.join(' or ')}.`;
   const p = s.pages as Partial<CollectionPages> | undefined;
-  if (p !== undefined && (!p || typeof p !== 'object' || typeof p.detail !== 'boolean' || typeof p.archive !== 'boolean')) return 'its pages are damaged.';
-  if (p?.archive && !p.detail) return "it has an archive without entry pages to list, so it has neither. Turn on entry pages, or turn off the archive.";
-  if (s.sourceId !== undefined && (typeof s.sourceId !== 'string' || !s.sourceId.trim() || s.sourceId.length > 200)) return 'the external source it is synced from is damaged.';
+  if (p !== undefined && (!p || typeof p !== 'object' || typeof p.detail !== 'boolean' || typeof p.archive !== 'boolean'))
+    return 'its pages are damaged.';
+  if (p?.archive && !p.detail)
+    return 'it has an archive without entry pages to list, so it has neither. Turn on entry pages, or turn off the archive.';
+  if (s.sourceId !== undefined && (typeof s.sourceId !== 'string' || !s.sourceId.trim() || s.sourceId.length > 200))
+    return 'the external source it is synced from is damaged.';
   const longDescription = (d: unknown) => d !== undefined && (typeof d !== 'string' || d.length > TEXT_LIMITS.pageDescription);
-  if (longDescription(s.description)) return `what its index tells search engines is not text of at most ${TEXT_LIMITS.pageDescription} characters.`;
+  if (longDescription(s.description))
+    return `what its index tells search engines is not text of at most ${TEXT_LIMITS.pageDescription} characters.`;
   const terms = s.taxonomies?.categories?.terms;
-  const term = terms && typeof terms === 'object' ? Object.entries(terms).find(([, t]) => t && typeof t === 'object' && longDescription(t.description)) : undefined;
-  if (term) return `what the category “${typeof term[1].label === 'string' ? term[1].label : term[0]}” tells search engines is not text of at most ${TEXT_LIMITS.pageDescription} characters.`;
+  const term =
+    terms && typeof terms === 'object'
+      ? Object.entries(terms).find(([, t]) => t && typeof t === 'object' && longDescription(t.description))
+      : undefined;
+  if (term)
+    return `what the category “${typeof term[1].label === 'string' ? term[1].label : term[0]}” tells search engines is not text of at most ${TEXT_LIMITS.pageDescription} characters.`;
   const cards = s.cardFields === undefined ? null : cardFieldsProblem(s, s.cardFields);
   if (cards) return cards;
   const preset = archivePresetProblem(s.archivePreset);
@@ -2117,7 +2890,12 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
   if (!f || typeof f !== 'object' || !(COLLECTION_FIELD_TYPES as readonly unknown[]).includes(f.type)) return true;
   if (f.type === 'enum') return !Array.isArray(f.options) || !f.options.length || !f.options.every((o) => typeof o?.value === 'string');
   // A reference names no entry by default (see normalizeField): one that did would escape the guard on removing it.
-  if (f.type === 'reference') return typeof f.collection !== 'string' || !Object.hasOwn(state.collections, f.collection) || JSON.stringify(f.default) !== JSON.stringify(f.multiple ? [] : '');
+  if (f.type === 'reference')
+    return (
+      typeof f.collection !== 'string' ||
+      !Object.hasOwn(state.collections, f.collection) ||
+      JSON.stringify(f.default) !== JSON.stringify(f.multiple ? [] : '')
+    );
   if (f.type === 'date') return f.default !== '' && !(typeof f.default === 'string' && isCalendarDate(f.default));
   // A gallery holds no photo by default (see normalizeField).
   if (f.type === 'gallery') return !Array.isArray(f.default) || f.default.length > 0;
@@ -2129,7 +2907,9 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
       !f.fields ||
       typeof f.fields !== 'object' ||
       !Object.keys(f.fields).length ||
-      !Object.values(f.fields).every((c) => c && typeof c === 'object' && (LIST_FIELD_CELL_TYPES as readonly unknown[]).includes(c.type) && isCellValue(c, c.default))
+      !Object.values(f.fields).every(
+        (c) => c && typeof c === 'object' && (LIST_FIELD_CELL_TYPES as readonly unknown[]).includes(c.type) && isCellValue(c, c.default)
+      )
     );
   if (f.type === 'link') return !f.default || typeof f.default !== 'object';
   // A recording field plays nothing by default (see normalizeField).
@@ -2148,24 +2928,34 @@ function referenceProblems(state: ProjectState, f: ReferenceFieldSchema, v: unkn
   const ids = Array.isArray(given) ? given.filter((id): id is string => typeof id === 'string') : [];
   // Each entry ID it holds is checked whatever else is wrong with it: those are what it shows.
   const out: Array<{ message: string; missing?: string }> = [];
-  if (!Array.isArray(given) || ids.length !== given.length) out.push({ message: `is not ${f.multiple ? 'a list of entry IDs' : 'an entry ID'}.` });
+  if (!Array.isArray(given) || ids.length !== given.length)
+    out.push({ message: `is not ${f.multiple ? 'a list of entry IDs' : 'an entry ID'}.` });
   else if (new Set(ids).size !== ids.length) out.push({ message: 'names an entry twice.' });
   const target = own(state.collections, f.collection)!;
   for (const id of new Set(ids))
-    if (id !== '' && !Object.hasOwn(target.entries, id)) out.push({ message: `names "${id}", which the ${target.settings.name} collection has no entry for, so it shows nothing there.`, missing: id });
+    if (id !== '' && !Object.hasOwn(target.entries, id))
+      out.push({
+        message: `names "${id}", which the ${target.settings.name} collection has no entry for, so it shows nothing there.`,
+        missing: id
+      });
   return out;
 }
 
 /** A block only an entry's own text (an article) has: a section heading or a picture. */
 /** A block only an article's text keeps (a section heading, a picture, code, a table, a rule, a list inside a list). */
-const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]) || (isRichBlock(b) && articleOnly(b) !== null));
+const isArticleBlock = (b: unknown) =>
+  !!b &&
+  typeof b === 'object' &&
+  ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]) || (isRichBlock(b) && articleOnly(b) !== null));
 
 /** What is wrong with where a synced entry came from, as a hand edit leaves it, or null. */
 /** Whether a stored or given origin is neither a WordPress site's address and a post ID nor a folder and a file in it. */
 function entryImportProblem(imported: unknown): boolean {
   const i = (imported && typeof imported === 'object' ? imported : {}) as Record<string, unknown>;
-  if (i.address !== undefined && (typeof i.address !== 'string' || i.address !== i.address.toLowerCase() || !!validateRoute(i.address))) return true;
-  if (i.kind === 'wordpress') return typeof i.site !== 'string' || !i.site || i.site.length > 400 || typeof i.postId !== 'string' || !/^\d{1,20}$/.test(i.postId);
+  if (i.address !== undefined && (typeof i.address !== 'string' || i.address !== i.address.toLowerCase() || !!validateRoute(i.address)))
+    return true;
+  if (i.kind === 'wordpress')
+    return typeof i.site !== 'string' || !i.site || i.site.length > 400 || typeof i.postId !== 'string' || !/^\d{1,20}$/.test(i.postId);
   if (i.kind === 'markdown') return typeof i.folder !== 'string' || !/^[0-9a-f]{24}$/.test(i.folder) || !isImportedFile(i.file);
   return true;
 }
@@ -2173,7 +2963,14 @@ function entryImportProblem(imported: unknown): boolean {
 function entrySourceProblem(source: unknown): string | null {
   const src = (source && typeof source === 'object' ? source : {}) as Record<string, unknown>;
   const text = (k: string) => typeof src[k] === 'string' && (src[k] as string).trim() !== '';
-  if (!text('sourceId') || !text('externalId') || !text('contentHash') || !text('syncedAt') || Number.isNaN(Date.parse(src.syncedAt as string))) return 'where it was synced from is damaged.';
+  if (
+    !text('sourceId') ||
+    !text('externalId') ||
+    !text('contentHash') ||
+    !text('syncedAt') ||
+    Number.isNaN(Date.parse(src.syncedAt as string))
+  )
+    return 'where it was synced from is damaged.';
   return null;
 }
 
@@ -2190,22 +2987,36 @@ function archiveLayoutOf(state: ProjectState, collectionId: string, raw: { rootI
   const nodes: Record<string, GraphNode> = {};
   // An ID of its own is kept, so a batch can go on to edit the node it names; one another tree has (it was copied from
   // a page), or one a class name could not carry, is given a fresh one.
-  const taken = new Set(allTrees(state).filter((t) => !(t.owner.kind === 'archive' && t.owner.id === collectionId)).flatMap((t) => Object.keys(t.tree.nodes ?? {})));
+  const taken = new Set(
+    allTrees(state)
+      .filter((t) => !(t.owner.kind === 'archive' && t.owner.id === collectionId))
+      .flatMap((t) => Object.keys(t.tree.nodes ?? {}))
+  );
   const idFor = (id: string) => (/^[A-Za-z0-9_-]{1,64}$/.test(id) && !taken.has(id) ? id : newId('n'));
   const take = (id: string, depth: number): string => {
     const n = Object.hasOwn(src.nodes, id) ? (src.nodes[id] as GraphNode | null) : undefined;
-    if (!n || typeof n !== 'object' || n.id !== id || !LAYOUT_NODE_KINDS.has(n.kind)) fail(`The archive layout's node "${id.slice(0, 60)}" is not one it can hold: give each node its own ID and a kind a page can show.`);
+    if (!n || typeof n !== 'object' || n.id !== id || !LAYOUT_NODE_KINDS.has(n.kind))
+      fail(`The archive layout's node "${id.slice(0, 60)}" is not one it can hold: give each node its own ID and a kind a page can show.`);
     if (ids.has(id)) fail(`The archive layout shows the node "${id.slice(0, 60)}" twice.`);
     if (depth > 100) fail('The archive layout nests its elements more than 100 deep.');
-    if (n.kind === 'repeat' && (!n.list || typeof n.list !== 'object' || Array.isArray(n.list))) fail(`The archive layout's list "${id.slice(0, 60)}" repeats nothing: give it a query, or the archive page's entries.`);
-    if (n.kind === 'repeat' && Object.hasOwn(n, 'styles')) fail(`The archive layout's list "${id.slice(0, 60)}" has styles, which a list cannot show: it renders no element of its own. Style the container around it to lay out the entries, or an element inside it to style each one.`);
+    if (n.kind === 'repeat' && (!n.list || typeof n.list !== 'object' || Array.isArray(n.list)))
+      fail(`The archive layout's list "${id.slice(0, 60)}" repeats nothing: give it a query, or the archive page's entries.`);
+    if (n.kind === 'repeat' && Object.hasOwn(n, 'styles'))
+      fail(
+        `The archive layout's list "${id.slice(0, 60)}" has styles, which a list cannot show: it renders no element of its own. Style the container around it to lay out the entries, or an element inside it to style each one.`
+      );
     const fresh = idFor(id);
     taken.add(fresh);
     ids.set(id, fresh);
     const copy = { ...n, id: fresh } as GraphNode;
-    if ((copy.kind === 'element' || copy.kind === 'repeat') && Array.isArray(copy.children)) copy.children = copy.children.map((c) => take(c, depth + 1));
-    else if (copy.kind === 'element' || copy.kind === 'repeat') fail(`The archive layout's node "${id.slice(0, 60)}" has no list of children.`);
-    if (copy.kind === 'instance' && copy.slots) copy.slots = Object.fromEntries(Object.entries(copy.slots).map(([slot, kids]) => [slot, (Array.isArray(kids) ? kids : []).map((c) => take(c, depth + 1))]));
+    if ((copy.kind === 'element' || copy.kind === 'repeat') && Array.isArray(copy.children))
+      copy.children = copy.children.map((c) => take(c, depth + 1));
+    else if (copy.kind === 'element' || copy.kind === 'repeat')
+      fail(`The archive layout's node "${id.slice(0, 60)}" has no list of children.`);
+    if (copy.kind === 'instance' && copy.slots)
+      copy.slots = Object.fromEntries(
+        Object.entries(copy.slots).map(([slot, kids]) => [slot, (Array.isArray(kids) ? kids : []).map((c) => take(c, depth + 1))])
+      );
     nodes[fresh] = copy;
     return fresh;
   };
@@ -2218,10 +3029,18 @@ function archiveLayoutOf(state: ProjectState, collectionId: string, raw: { rootI
  * the collection's own is never discarded by it: the same change has to let that go.
  */
 function setArchivePreset(c: Collection, preset: ArchivePreset): void {
-  if (c.settings.archiveTemplate) fail(`The ${c.settings.name} index has a layout of its own, which a ready-made layout would replace. Replacing it needs "archiveTemplate": null in the same change.`);
+  if (c.settings.archiveTemplate)
+    fail(
+      `The ${c.settings.name} index has a layout of its own, which a ready-made layout would replace. Replacing it needs "archiveTemplate": null in the same change.`
+    );
   const { layout, columns, imageShape, show } = preset;
   const shown = Object.fromEntries(Object.entries(show ?? {}).filter(([, on]) => typeof on === 'boolean'));
-  c.settings.archivePreset = { layout, ...(columns ? { columns } : {}), ...(imageShape ? { imageShape } : {}), ...(Object.keys(shown).length ? { show: shown } : {}) };
+  c.settings.archivePreset = {
+    layout,
+    ...(columns ? { columns } : {}),
+    ...(imageShape ? { imageShape } : {}),
+    ...(Object.keys(shown).length ? { show: shown } : {})
+  };
 }
 
 /** A collection's archive layout as `collection.create` or `collection.update` sets it. */

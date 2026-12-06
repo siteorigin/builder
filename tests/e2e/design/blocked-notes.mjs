@@ -23,7 +23,10 @@ const OUT = process.env.DESIGN_CAPTURE_DIR ?? join(realpathSync(tmpdir()), 'so-d
 mkdirSync(OUT, { recursive: true });
 const BOTH = ['light', 'dark'];
 const LIGHT = ['light'];
-const READ_ONLY = { reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.', canUnlock: true };
+const READ_ONLY = {
+  reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+  canUnlock: true
+};
 const started = Date.now();
 
 const { WORK, cleanup } = scratch('design-blocked-notes');
@@ -45,20 +48,33 @@ async function shot(state, root, checks, { themes = LIGHT, margin = 24 } = {}) {
     await win.mouse.move(4, 4);
     if (held) await push(held);
     await pause(300);
-    if (!(await root.first().isVisible().catch(() => false))) throw new Error(`"${state}" (${theme}): the surface is not on screen; refusing to write`);
+    if (
+      !(await root
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      throw new Error(`"${state}" (${theme}): the surface is not on screen; refusing to write`);
     for (const check of [].concat(checks)) {
       const target = typeof check === 'string' ? root.locator(check).first() : check.first();
       if (!(await target.isVisible().catch(() => false))) {
         // The window as it was, kept in the run's scratch folder (never the captures) for whoever fixes the harness.
         await win.screenshot({ path: join(WORK, `failed-${state}.png`) }).catch(() => undefined);
-        throw new Error(`"${state}" (${theme}): ${check} is not on screen; refusing to write (window: ${join(WORK, `failed-${state}.png`)})`);
+        throw new Error(
+          `"${state}" (${theme}): ${check} is not on screen; refusing to write (window: ${join(WORK, `failed-${state}.png`)})`
+        );
       }
     }
     const box = await root.first().boundingBox();
     const size = win.viewportSize();
     const x = Math.max(0, Math.floor(box.x - margin));
     const y = Math.max(0, Math.floor(box.y - margin));
-    const clip = { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 2 * margin)), height: Math.min(size.height - y, Math.ceil(box.height + 2 * margin)) };
+    const clip = {
+      x,
+      y,
+      width: Math.min(size.width - x, Math.ceil(box.width + 2 * margin)),
+      height: Math.min(size.height - y, Math.ceil(box.height + 2 * margin))
+    };
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip });
     written.push(path);
@@ -83,21 +99,24 @@ let held = null;
  * windows of their own, so the first window is not always the editor.
  */
 const send = (channel, payload) =>
-  app.evaluate(({ BrowserWindow }, [channel, payload]) => {
-    const known = globalThis[Symbol.for('siteorigin.desktopFixtures')]?.editor;
-    const editor =
-      (known !== null && known !== undefined ? BrowserWindow.fromId(known) : null) ??
-      BrowserWindow.getAllWindows().find((w) => {
-        try {
-          const u = new URL(w.webContents.getURL());
-          return !w.isDestroyed() && u.protocol === 'app:' && u.host === 'editor';
-        } catch {
-          return false;
-        }
-      });
-    if (!editor) throw new Error('no editor window');
-    editor.webContents.send(channel, payload);
-  }, [channel, payload]);
+  app.evaluate(
+    ({ BrowserWindow }, [channel, payload]) => {
+      const known = globalThis[Symbol.for('siteorigin.desktopFixtures')]?.editor;
+      const editor =
+        (known !== null && known !== undefined ? BrowserWindow.fromId(known) : null) ??
+        BrowserWindow.getAllWindows().find((w) => {
+          try {
+            const u = new URL(w.webContents.getURL());
+            return !w.isDestroyed() && u.protocol === 'app:' && u.host === 'editor';
+          } catch {
+            return false;
+          }
+        });
+      if (!editor) throw new Error('no editor window');
+      editor.webContents.send(channel, payload);
+    },
+    [channel, payload]
+  );
 async function push(change) {
   held = change;
   const s = await snapshot();
@@ -176,15 +195,41 @@ function conversation(id, requests, when, extra = {}) {
     const time = new Date(new Date(when).getTime() - (requests.length - 1 - i) * 6 * 60e3).toISOString();
     const runId = `r_cap${++n}`;
     messages.push({ id: `m_u${n}`, role: 'user', text, time, runId });
-    messages.push({ id: `m_a${n}`, role: 'assistant', text: 'Done.', time, runId, result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: false } });
+    messages.push({
+      id: `m_a${n}`,
+      role: 'assistant',
+      text: 'Done.',
+      time,
+      runId,
+      result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: false }
+    });
   });
-  return { id, title: extra.title ?? requests[0].slice(0, 60), createdAt: messages[0].time, messages, ...(extra.named ? { named: true } : {}) };
+  return {
+    id,
+    title: extra.title ?? requests[0].slice(0, 60),
+    createdAt: messages[0].time,
+    messages,
+    ...(extra.named ? { named: true } : {})
+  };
 }
 const SEED = [
-  conversation('c_hero', ['Rewrite the home page hero to sound warmer and more confident', 'Make the button say “Book a consultation” instead'], at(0, 14, 40), { title: 'Home page hero, warmer', named: true }),
-  conversation('c_faq', ['Add an FAQ section to the Services page with five questions about parking, bookings and cancellations'], at(0, 11, 5)),
+  conversation(
+    'c_hero',
+    ['Rewrite the home page hero to sound warmer and more confident', 'Make the button say “Book a consultation” instead'],
+    at(0, 14, 40),
+    { title: 'Home page hero, warmer', named: true }
+  ),
+  conversation(
+    'c_faq',
+    ['Add an FAQ section to the Services page with five questions about parking, bookings and cancellations'],
+    at(0, 11, 5)
+  ),
   conversation('c_brand', ['Make the brand colour a deeper terracotta and check every button still reads'], at(1, 9, 12)),
-  conversation('c_about', ['Write an About page for the studio: founded in 2014 by Marama Tuhoe, two architects and a joiner'], at(5, 13, 45)),
+  conversation(
+    'c_about',
+    ['Write an About page for the studio: founded in 2014 by Marama Tuhoe, two architects and a joiner'],
+    at(5, 13, 45)
+  ),
   conversation('c_alt', ['Add alt text to the gallery images'], at(12, 9, 30))
 ];
 const chatDir = join(projectDir, '.siteorigin', 'sessions', 'chat');
@@ -218,13 +263,27 @@ await apply(
   ],
   'Build the split'
 );
-const [{ definitionId: defId, nodeId: firstSplit }] = await apply([{ type: 'component.createFromNode', owner: home, nodeId: split, name: 'Split' }], 'Create Split');
+const [{ definitionId: defId, nodeId: firstSplit }] = await apply(
+  [{ type: 'component.createFromNode', owner: home, nodeId: split, name: 'Split' }],
+  'Create Split'
+);
 const made = (await snapshot()).state.components[defId];
 const column = Object.values(made.tree.nodes).find((x) => x.name === 'Side column').id;
 const mainColumn = Object.values(made.tree.nodes).find((x) => x.name === 'Main column').id;
 const designRoot = made.tree.rootIds[0];
 const [hoursProp, daysProp] = made.tree.nodes[column].children.map((id) => made.tree.nodes[id].text?.$prop);
-await apply([{ type: 'node.insert', owner: home, parentId: null, definitionId: defId, props: hoursProp && daysProp ? { [hoursProp]: 'Weekend hours', [daysProp]: 'Sat, 9 to 1' } : {} }], 'Place a second Split');
+await apply(
+  [
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: null,
+      definitionId: defId,
+      props: hoursProp && daysProp ? { [hoursProp]: 'Weekend hours', [daysProp]: 'Sat, 9 to 1' } : {}
+    }
+  ],
+  'Place a second Split'
+);
 await apply(
   [
     { type: 'node.insert', owner: home, newNodeId: plain, parentId: null, primitive: 'stack' },
@@ -235,7 +294,10 @@ await apply(
   'Add a plain group'
 );
 // Feature cards: a grid holding one static card, for Repeat as list (as tests/e2e/repeat-as-list.mjs builds it).
-const [{ definitionId: cardsId, rootNodeId: cardsRoot }] = await apply([{ type: 'component.create', name: 'Feature cards' }], 'Create Feature cards');
+const [{ definitionId: cardsId, rootNodeId: cardsRoot }] = await apply(
+  [{ type: 'component.create', name: 'Feature cards' }],
+  'Create Feature cards'
+);
 const cards = { kind: 'component', id: cardsId };
 const card = 'n_card0001';
 await apply(
@@ -249,15 +311,23 @@ await apply(
   ],
   'Build Feature cards'
 );
-const [{ nodeId: cardsPlacement }] = await apply([{ type: 'node.insert', owner: home, parentId: null, definitionId: cardsId }], 'Place Feature cards');
+const [{ nodeId: cardsPlacement }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: null, definitionId: cardsId }],
+  'Place Feature cards'
+);
 await apply([{ type: 'page.create', title: 'Opening times', route: '/opening-times/' }], 'Add a page');
 {
   const guide = Object.values((await snapshot()).state.pages).find((p) => p.title === 'Opening times');
   const owner = { kind: 'page', id: guide.id };
   for (const id of [...guide.rootIds]) await apply([{ type: 'node.remove', owner, nodeId: id }], 'Clear');
-  for (const [i, [level, text]] of [[1, 'Opening times'], [2, 'Weekdays'], [4, 'Public holidays']].entries()) {
+  for (const [i, [level, text]] of [
+    [1, 'Opening times'],
+    [2, 'Weekdays'],
+    [4, 'Public holidays']
+  ].entries()) {
     const [{ nodeId }] = await apply([{ type: 'node.insert', owner, primitive: 'heading', text, index: i }], `Heading ${level}`);
-    if (level !== 2) await apply([{ type: 'node.setContent', owner, nodeId, field: 'tag', value: `h${level}` }], `Make it Heading ${level}`);
+    if (level !== 2)
+      await apply([{ type: 'node.setContent', owner, nodeId, field: 'tag', value: `h${level}` }], `Make it Heading ${level}`);
   }
 }
 await pause(1200);
@@ -328,7 +398,8 @@ await pause(1200);
 // ---- 3. The AI conversations manager ----
 {
   const manager = win.getByRole('dialog', { name: 'AI conversations' });
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await pause(400);
   await win.getByRole('button', { name: 'Earlier conversations' }).click();
   await win.getByRole('menuitem', { name: 'Find, rename or delete…' }).click();
@@ -362,7 +433,8 @@ await pause(1200);
   // Read-only: the dialog stays open on a project that turns read-only, its sample contact review unable to keep anything.
   await readOnly();
   // It has no read-only note of its own: Keep it, unavailable, is all that says so.
-  if (await dialog.isVisible().catch(() => false)) await shot('export-read-only', dialog, ['.export-blocker, .export-review-keep:disabled']);
+  if (await dialog.isVisible().catch(() => false))
+    await shot('export-read-only', dialog, ['.export-blocker, .export-review-keep:disabled']);
   else skip('export-read-only', 'the Export dialog closes when the project turns read-only');
   await real();
   await closeAll();
@@ -373,7 +445,11 @@ const tree = (owner, nodeId) => win.locator(`[role="tree"][aria-label="Layers"] 
 async function selectPlacement(nodeId) {
   await openRail('Layers');
   await win.locator(`.layers-tree [data-node="${nodeId}"]`).first().click();
-  await until(async () => (await tree(`page:${homeId}`, nodeId).getAttribute('aria-selected')) === 'true', 15000, 'the placement to be selected');
+  await until(
+    async () => (await tree(`page:${homeId}`, nodeId).getAttribute('aria-selected')) === 'true',
+    15000,
+    'the placement to be selected'
+  );
   await openInspector();
   await pause(300);
 }
@@ -383,7 +459,10 @@ async function editEverywhere(placement) {
   await section.waitFor();
   if ((await section.getAttribute('aria-expanded')) === 'false') await section.click();
   await win.getByRole('button', { name: 'Edit everywhere…' }).click();
-  await win.getByRole('dialog').getByRole('button', { name: /^Edit (everywhere|design)$/ }).click();
+  await win
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Edit (everywhere|design)$/ })
+    .click();
   await win.locator('.mode-band').waitFor();
   await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
   await openRail('Layers');
@@ -392,19 +471,26 @@ async function editEverywhere(placement) {
 async function selectInDesign(nodeId, def = defId, placement = firstSplit) {
   const row = tree(`component:${def}`, nodeId);
   const onPage = frame.locator(`[data-so-ctx$="|${placement}"] [data-so-node="${nodeId}"]`).first();
-  await until(async () => {
-    if ((await row.getAttribute('aria-selected', { timeout: 500 }).catch(() => null)) === 'true') return true;
-    if (await row.isVisible().catch(() => false)) await row.click();
-    else await onPage.dispatchEvent('click');
-    await pause(300);
-    return (await row.getAttribute('aria-selected', { timeout: 500 }).catch(() => null)) === 'true';
-  }, 20000, `${nodeId} in the design to be selected`);
+  await until(
+    async () => {
+      if ((await row.getAttribute('aria-selected', { timeout: 500 }).catch(() => null)) === 'true') return true;
+      if (await row.isVisible().catch(() => false)) await row.click();
+      else await onPage.dispatchEvent('click');
+      await pause(300);
+      return (await row.getAttribute('aria-selected', { timeout: 500 }).catch(() => null)) === 'true';
+    },
+    20000,
+    `${nodeId} in the design to be selected`
+  );
   await openInspector();
   await pause(300);
 }
 /** Open `item` from the inspector's More actions on the selection; false if it isn't offered or is unavailable. */
 async function moreAction(item) {
-  await inspector.getByRole('button', { name: /^More actions for / }).first().click();
+  await inspector
+    .getByRole('button', { name: /^More actions for / })
+    .first()
+    .click();
   await menu.first().waitFor();
   const entry = menu.getByRole('menuitem', { name: item });
   if (!(await entry.count()) || (await entry.first().getAttribute('aria-disabled')) === 'true') {
@@ -431,7 +517,12 @@ if (await moreAction('Turn into slot…')) {
 } else skip('turn-into-slot-read-only', 'Turn into slot… is not offered on the Side column');
 
 // 7. The removal review: the Side column becomes a slot each placement fills, then removing that slot reviews them.
-await apply([{ type: 'component.containerToSlot', definitionId: defId, nodeId: column, slot: 'sideColumn', label: 'Side column', keep: 'placements' }], 'Turn Side column into a slot');
+await apply(
+  [
+    { type: 'component.containerToSlot', definitionId: defId, nodeId: column, slot: 'sideColumn', label: 'Side column', keep: 'placements' }
+  ],
+  'Turn Side column into a slot'
+);
 await pause(800);
 await selectInDesign(designRoot);
 await expand('Slots');
@@ -472,7 +563,11 @@ await pause(600);
 {
   await openRail('Layers');
   await win.locator(`.layers-tree [data-node="${plain}"]`).first().click();
-  await until(async () => (await tree(`page:${homeId}`, plain).getAttribute('aria-selected')) === 'true', 15000, 'the group to be selected');
+  await until(
+    async () => (await tree(`page:${homeId}`, plain).getAttribute('aria-selected')) === 'true',
+    15000,
+    'the group to be selected'
+  );
   await openInspector();
   await pause(300);
   if (await moreAction(/^Create component/)) {
@@ -555,6 +650,8 @@ const files = readdirSync(OUT).filter((f) => f.endsWith('.png'));
 const missing = written.filter((p) => !files.includes(p.slice(OUT.length + 1)));
 if (missing.length) throw new Error(`not written: ${missing.join(', ')}`);
 if (errors.length) console.log('page errors:', errors);
-console.log(`blocked notes capture: ${written.length} images written${skipped.length ? `, ${skipped.length} skipped (${skipped.join(', ')})` : ''}, ${files.length} PNGs in ${OUT}, ${Math.round((Date.now() - started) / 1000)}s`);
+console.log(
+  `blocked notes capture: ${written.length} images written${skipped.length ? `, ${skipped.length} skipped (${skipped.join(', ')})` : ''}, ${files.length} PNGs in ${OUT}, ${Math.round((Date.now() - started) / 1000)}s`
+);
 await app.close();
 cleanup();

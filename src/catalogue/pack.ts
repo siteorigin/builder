@@ -97,7 +97,10 @@ export interface ThemePack extends ThemeContent {
 }
 
 /** Everything a pack is made from except its components and built files. */
-export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'signed' | 'fonts' | 'media'> & { fonts: PackFontSource[]; media?: PackMediaSource[] };
+export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'signed' | 'fonts' | 'media'> & {
+  fonts: PackFontSource[];
+  media?: PackMediaSource[];
+};
 
 /** A sample picture as a pack author declares it: a JPEG, PNG or WebP file, made into the release's WebP when built. */
 export interface PackMediaSource extends Omit<PackMedia, 'file' | 'width' | 'height'> {
@@ -184,7 +187,8 @@ export interface PackManifest extends Omit<ThemePack, 'digest' | 'source'> {
 /** Pack IDs and component IDs are short, lower-case and safe in file and CSS names. */
 export const PACK_ID_RE = /^[a-z][a-z0-9-]{0,39}$/;
 /** A canonical semver release (no leading zeros or empty parts), so two spellings never name one release. */
-export const PACK_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
+export const PACK_VERSION_RE =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/;
 
 /**
  * Semver precedence of two pack versions (PACK_VERSION_RE): negative when `a` is older than `b`, 0 when they rank
@@ -226,15 +230,55 @@ export const PACK_FILE_RE = /^(fonts|previews|media)\/[a-z0-9][a-z0-9._-]{0,119}
  * of those gives a fallback (`var(--so-x, …)`), so it still renders where the site's theme lacks it.
  */
 export const CORE_TOKEN_IDS: readonly string[] = [
-  'color.background', 'color.surface', 'color.surface-alt', 'color.text', 'color.muted', 'color.brand', 'color.brand-strong', 'color.on-brand',
-  'color.accent', 'color.inverse', 'color.on-inverse', 'color.border', 'color.focus', 'color.error', 'color.error-on-inverse',
-  'font.body', 'font.display',
-  'text.display', 'text.h1', 'text.h2', 'text.h3', 'text.lead', 'text.body', 'text.small', 'text.eyebrow', 'text.stat', 'text.button',
-  'space.2xs', 'space.xs', 'space.sm', 'space.md', 'space.lg', 'space.xl', 'space.2xl', 'space.3xl', 'space.section',
-  'container.reading', 'container.content', 'container.gutter',
-  'radius.sm', 'radius.md', 'radius.lg', 'radius.pill', 'radius.button',
-  'border.default', 'border.strong',
-  'shadow.sm', 'shadow.md', 'shadow.lg'
+  'color.background',
+  'color.surface',
+  'color.surface-alt',
+  'color.text',
+  'color.muted',
+  'color.brand',
+  'color.brand-strong',
+  'color.on-brand',
+  'color.accent',
+  'color.inverse',
+  'color.on-inverse',
+  'color.border',
+  'color.focus',
+  'color.error',
+  'color.error-on-inverse',
+  'font.body',
+  'font.display',
+  'text.display',
+  'text.h1',
+  'text.h2',
+  'text.h3',
+  'text.lead',
+  'text.body',
+  'text.small',
+  'text.eyebrow',
+  'text.stat',
+  'text.button',
+  'space.2xs',
+  'space.xs',
+  'space.sm',
+  'space.md',
+  'space.lg',
+  'space.xl',
+  'space.2xl',
+  'space.3xl',
+  'space.section',
+  'container.reading',
+  'container.content',
+  'container.gutter',
+  'radius.sm',
+  'radius.md',
+  'radius.lg',
+  'radius.pill',
+  'radius.button',
+  'border.default',
+  'border.strong',
+  'shadow.sm',
+  'shadow.md',
+  'shadow.lg'
 ];
 
 /** The file a preview is written to, inside the release. */

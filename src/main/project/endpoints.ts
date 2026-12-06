@@ -8,7 +8,23 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, promises as fs, type Dirent } from 'node:fs';
 import { join } from 'node:path';
-import { conflictingRoute, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, sameRouteMessage, type EndpointFile, type RouteLeaf, type EndpointDelete, type EndpointLanguage, type EndpointWrite } from '@shared/endpoints';
+import {
+  conflictingRoute,
+  endpointFileFor,
+  endpointLanguage,
+  endpointMethods,
+  endpointRoute,
+  endpointStarter,
+  isEndpointFile,
+  MAX_ENDPOINT_BYTES,
+  newEndpointProblem,
+  sameRouteMessage,
+  type EndpointFile,
+  type RouteLeaf,
+  type EndpointDelete,
+  type EndpointLanguage,
+  type EndpointWrite
+} from '@shared/endpoints';
 import { atomicWrite, safeJoin } from './fsutil';
 import { hashFileAt } from './stable-read';
 import { endpointMatcherProblem } from './param-matchers';
@@ -69,7 +85,10 @@ export async function endpointInventory(dir: string): Promise<{ endpoints: Endpo
  * The paths of the project's own endpoint files, in the order the walk met them (see endpointInventory), and whether
  * that is all of them.
  */
-async function endpointFiles(dir: string, opts: { all?: boolean; kept?: (abs: string) => boolean } = {}): Promise<{ files: string[]; complete: boolean }> {
+async function endpointFiles(
+  dir: string,
+  opts: { all?: boolean; kept?: (abs: string) => boolean } = {}
+): Promise<{ files: string[]; complete: boolean }> {
   const generated = await generatedFiles(dir);
   const files: string[] = [];
   let complete = true;
@@ -188,7 +207,8 @@ async function isPlainFolder(dir: string, rel: string): Promise<boolean> {
 /** The plain file at `file` below `dir`, reached through no link, or none there. Throws for anything else. */
 function plainFile(dir: string, file: string): { abs: string; exists: boolean } {
   const { abs, kind } = lookPlain(dir, file);
-  if (kind === 'other') throw new Error(`${file} is not a plain file in the project (it is a folder, or reached through a link), so it is not opened.`);
+  if (kind === 'other')
+    throw new Error(`${file} is not a plain file in the project (it is a folder, or reached through a link), so it is not opened.`);
   return { abs, exists: kind === 'file' };
 }
 
@@ -201,7 +221,10 @@ async function readEndpointText(dir: string, file: string): Promise<string> {
 }
 
 /** An endpoint's text and the hash a save of it names, or why it cannot be opened. */
-export async function readEndpoint(dir: string, file: string): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }> {
+export async function readEndpoint(
+  dir: string,
+  file: string
+): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }> {
   const no = await endpointRefusal(dir, file);
   if (no) return { ok: false, message: no };
   try {
@@ -212,16 +235,22 @@ export async function readEndpoint(dir: string, file: string): Promise<{ ok: tru
   }
 }
 
-
 /**
  * Replace an endpoint's text with `text`, only while it still holds the text whose hash is `expected`: one changed
  * meanwhile is a conflict, and nothing is written. `fence` runs the write (the controller's writeFence), saying false
  * when the project is no longer this app's to write.
  */
-export async function saveEndpoint(dir: string, file: string, text: string, expected: string, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<EndpointWrite> {
+export async function saveEndpoint(
+  dir: string,
+  file: string,
+  text: string,
+  expected: string,
+  fence: (write: () => Promise<void>) => Promise<boolean>
+): Promise<EndpointWrite> {
   const no = await endpointRefusal(dir, file);
   if (no) return { ok: false, message: no };
-  if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES) return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
+  if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES)
+    return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
   let outcome = null as EndpointWrite | null;
   try {
     const wrote = await fence(async () => {
@@ -232,16 +261,28 @@ export async function saveEndpoint(dir: string, file: string, text: string, expe
         return;
       }
       if (endpointHash(now) !== expected) {
-        outcome = { ok: false, message: `${file} changed outside SiteOrigin Builder since it was opened. Open it again to see the change.`, conflict: true };
+        outcome = {
+          ok: false,
+          message: `${file} changed outside SiteOrigin Builder since it was opened. Open it again to see the change.`,
+          conflict: true
+        };
         return;
       }
       // Looked at again just before the file is replaced, and before any retry of the rename.
       const unchanged = async () => endpointHash(await fs.readFile(abs, 'utf8').catch(() => '')) === expected;
       if (!(await atomicWrite(abs, text, { beforeReplace: unchanged, retryCheck: unchanged }))) {
-        outcome = { ok: false, message: `${file} changed outside SiteOrigin Builder while it was being saved. Open it again to see the change.`, conflict: true };
+        outcome = {
+          ok: false,
+          message: `${file} changed outside SiteOrigin Builder while it was being saved. Open it again to see the change.`,
+          conflict: true
+        };
         return;
       }
-      outcome = { ok: true, hash: endpointHash(text), endpoint: { file, route: endpointRoute(file), language: endpointLanguage(file), methods: endpointMethods(text) } };
+      outcome = {
+        ok: true,
+        hash: endpointHash(text),
+        endpoint: { file, route: endpointRoute(file), language: endpointLanguage(file), methods: endpointMethods(text) }
+      };
     });
     if (!wrote) return { ok: false, message: 'The project can’t be changed here now.' };
   } catch (e) {
@@ -284,7 +325,13 @@ export async function routeLeaves(dir: string): Promise<{ leaves: RouteLeaf[]; u
       const routeFile = (SERVER_FILE.test(e.name) || PAGE_FILE.test(e.name)) && !NOT_ROUTE_FILE.test(e.name);
       // A link to a folder may hold routes this does not look for; a route file that is a link is a route where it is.
       if (e.isSymbolicLink() && !routeFile) {
-        if (await fs.stat(join(dir, path)).then((st) => st.isDirectory(), () => false)) unseen ??= path;
+        if (
+          await fs.stat(join(dir, path)).then(
+            (st) => st.isDirectory(),
+            () => false
+          )
+        )
+          unseen ??= path;
       } else if (e.isDirectory()) await walk(path, depth + 1);
       else if (routeFile) leaves.push({ file: path, page: !SERVER_FILE.test(e.name) });
     }
@@ -303,8 +350,10 @@ export async function routeTaken(dir: string, route: string): Promise<string | n
   const { leaves, unseen } = await routeLeaves(dir);
   const same = conflictingRoute(route, leaves);
   if (same) return sameRouteMessage(route, same);
-  if (unseen) return `${unseen} could not be looked in (it is a link, or could not be read), so a route ${route} would conflict with may be missed: nothing was made.`;
-  for (const f of [endpointFileFor(route, 'ts'), endpointFileFor(route, 'js')]) if (plainFile(dir, f).exists) return `${route} already has an endpoint: ${f}.`;
+  if (unseen)
+    return `${unseen} could not be looked in (it is a link, or could not be read), so a route ${route} would conflict with may be missed: nothing was made.`;
+  for (const f of [endpointFileFor(route, 'ts'), endpointFileFor(route, 'js')])
+    if (plainFile(dir, f).exists) return `${route} already has an endpoint: ${f}.`;
   return endpointMatcherProblem(dir, route);
 }
 
@@ -312,7 +361,12 @@ export async function routeTaken(dir: string, route: string): Promise<string | n
  * Make a new endpoint at `route` (under /api/), in `language`, with a starter handler: refused where the route already
  * has an endpoint in either language, or anything else is at the file's path.
  */
-export async function createEndpoint(dir: string, route: string, language: EndpointLanguage, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<EndpointWrite> {
+export async function createEndpoint(
+  dir: string,
+  route: string,
+  language: EndpointLanguage,
+  fence: (write: () => Promise<void>) => Promise<boolean>
+): Promise<EndpointWrite> {
   const problem = newEndpointProblem(route);
   if (problem) return { ok: false, message: problem };
   const file = endpointFileFor(route, language);
@@ -349,7 +403,12 @@ export async function createEndpoint(dir: string, route: string, language: Endpo
  * meanwhile is a conflict, and nothing goes), then the folders below src/routes/api (kept) it leaves empty: a folder
  * with anything else in it stays, as does anything reached through a link, and an endpoint elsewhere leaves its folders.
  */
-export async function deleteEndpoint(dir: string, file: string, expected: string, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<EndpointDelete> {
+export async function deleteEndpoint(
+  dir: string,
+  file: string,
+  expected: string,
+  fence: (write: () => Promise<void>) => Promise<boolean>
+): Promise<EndpointDelete> {
   const no = await endpointRefusal(dir, file);
   if (no) return { ok: false, message: no };
   let outcome = null as EndpointDelete | null;

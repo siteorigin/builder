@@ -13,7 +13,14 @@ import { generateComponentPreview } from '@generator/preview';
 import { TABLE_LIMITS } from '@engine/table';
 import { tableFixture, tableSamples } from '@engine/table-fixtures';
 import { normalizeProp } from '@engine/values';
-import { digestComponentInspection, INSPECT_WIDTHS, inspectionSteps, planComponentInspection, resolveInspectTarget, type InspectTarget } from '@agent/component-inspection';
+import {
+  digestComponentInspection,
+  INSPECT_WIDTHS,
+  inspectionSteps,
+  planComponentInspection,
+  resolveInspectTarget,
+  type InspectTarget
+} from '@agent/component-inspection';
 import { previewSpec } from '../../src/main/runtime/component-preview';
 import { sampleChanges, studioSampleProps } from '@shared/studio-samples';
 import { studioSpec } from '@shared/studio';
@@ -26,7 +33,10 @@ const START: TableValue = {
 };
 
 /** A table component of the project's own, in code, whose wrapper treats what it cannot fit as `overflow` says. */
-function tableComponent(overflow: 'hidden' | 'auto', properties?: ComponentDefinition['properties']): { state: ProjectState; def: ComponentDefinition } {
+function tableComponent(
+  overflow: 'hidden' | 'auto',
+  properties?: ComponentDefinition['properties']
+): { state: ProjectState; def: ComponentDefinition } {
   const state = createStarterState('blank', 'Table Stress', false);
   const def = {
     schemaVersion: 1,
@@ -92,7 +102,10 @@ describe('stress tables', () => {
 
   it('keep every column and row ID of a wider table, adding IDs none of them uses', () => {
     const wide: TableValue = {
-      columns: [{ id: 'col_sample1', label: 'Day' }, { id: 'col_time', label: 'Time', align: 'center' }],
+      columns: [
+        { id: 'col_sample1', label: 'Day' },
+        { id: 'col_time', label: 'Time', align: 'center' }
+      ],
       rows: [{ id: 'row_sample1', cells: { col_sample1: [], col_time: [] } }]
     };
     for (const fixture of ['empty', 'long', 'rtl'] as const) expect(tableFixture(wide, fixture).columns, fixture).toEqual(wide.columns);
@@ -143,9 +156,19 @@ describe('stress tables', () => {
 
   it('are cases of an inspection, the largest in the starting variant options only', () => {
     const { state, def } = tableComponent('auto');
-    def.variantAxes = { tone: { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain' }, loud: { label: 'Loud' }, soft: { label: 'Soft' } } } };
+    def.variantAxes = {
+      tone: { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain' }, loud: { label: 'Loud' }, soft: { label: 'Soft' } } }
+    };
     const cases = planComponentInspection(target(state, def));
-    expect(cases.map((c) => c.label)).toEqual(['defaults + filled', 'empty table', 'long table', 'right-to-left table', 'largest table', 'tone=loud', 'tone=soft']);
+    expect(cases.map((c) => c.label)).toEqual([
+      'defaults + filled',
+      'empty table',
+      'long table',
+      'right-to-left table',
+      'largest table',
+      'tone=loud',
+      'tone=soft'
+    ]);
     const largest = cases.filter((c) => (c.props.table as TableValue).rows.length === TABLE_LIMITS.rows);
     expect(largest.map((c) => [c.label, c.variants])).toEqual([['largest table', {}]]);
     const rtl = inspectionSteps(target(state, def), cases).filter((s) => s.spec.dir === 'rtl');
@@ -161,7 +184,11 @@ describe('stress tables', () => {
     });
     const t = target(state, def);
     const cases = planComponentInspection(t);
-    const sent = (label: string) => inspectionSteps(t, cases.filter((c) => c.label.endsWith(label)))[0].spec.props!;
+    const sent = (label: string) =>
+      inspectionSteps(
+        t,
+        cases.filter((c) => c.label.endsWith(label))
+      )[0].spec.props!;
     expect(sent('filled')).toEqual({ title: 'Opening times' });
     expect(Object.keys(sent('largest table')).sort()).toEqual(['table', 'title']);
   });
@@ -180,7 +207,10 @@ async function measure(state: ProjectState, steps: ComponentPreviewStep[]): Prom
     if ('error' in made) throw new Error(made.error);
     const { lang, dir } = JSON.parse(made.files.get(PREVIEW_META)!) as { lang: string; dir: string };
     const body = await serverHtml(made.files as Map<string, string>, 'table-stress-', PREVIEW_MODULE, true);
-    pages.set(key, `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><style>body{margin:0}</style></head><body><main id="main">${body}</main><script>window.__siteoriginPreview = {"key":"abcdefabcdefabcdef","mounted":true};</script><script type="module" src="/bridge.js"></script></body></html>`);
+    pages.set(
+      key,
+      `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><style>body{margin:0}</style></head><body><main id="main">${body}</main><script>window.__siteoriginPreview = {"key":"abcdefabcdefabcdef","mounted":true};</script><script type="module" src="/bridge.js"></script></body></html>`
+    );
   }
   const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   try {
@@ -191,7 +221,10 @@ async function measure(state: ProjectState, steps: ComponentPreviewStep[]): Prom
       await page.route(`${origin}/**`, (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
-        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: path === ROUTE ? pages.get(JSON.stringify(step.spec))! : '<!doctype html><title>host</title>' });
+        return route.fulfill({
+          contentType: 'text/html; charset=utf-8',
+          body: path === ROUTE ? pages.get(JSON.stringify(step.spec))! : '<!doctype html><title>host</title>'
+        });
       });
       await page.goto(`${origin}/`);
       const report = await page.evaluate<unknown>(`new Promise((done, fail) => {
@@ -227,16 +260,24 @@ describe('inspect_component on a table component', () => {
     return (digest.content.findings ?? []) as Array<{ kind: string; message: string; in: string[] }>;
   };
 
-  it.runIf(browserInstalled)('reports a table that clips at phone width, which its starting content does not show', async () => {
-    const clipped = (await findings('hidden')).filter((f) => f.kind === 'clipped-text');
-    expect(clipped.map((f) => f.in)).toEqual([['long table: phone']]);
-    expect(clipped[0].message).toMatch(/side|horizontal|wid/i);
-  }, 60_000);
+  it.runIf(browserInstalled)(
+    'reports a table that clips at phone width, which its starting content does not show',
+    async () => {
+      const clipped = (await findings('hidden')).filter((f) => f.kind === 'clipped-text');
+      expect(clipped.map((f) => f.in)).toEqual([['long table: phone']]);
+      expect(clipped[0].message).toMatch(/side|horizontal|wid/i);
+    },
+    60_000
+  );
 
-  it.runIf(browserInstalled)('reports nothing cut off where the table scrolls sideways instead', async () => {
-    // Nor wider than the screen: the wrapper holds the table.
-    expect((await findings('auto')).filter((f) => f.kind === 'clipped-text' || f.kind === 'horizontal-overflow')).toEqual([]);
-  }, 60_000);
+  it.runIf(browserInstalled)(
+    'reports nothing cut off where the table scrolls sideways instead',
+    async () => {
+      // Nor wider than the screen: the wrapper holds the table.
+      expect((await findings('auto')).filter((f) => f.kind === 'clipped-text' || f.kind === 'horizontal-overflow')).toEqual([]);
+    },
+    60_000
+  );
 });
 
 describe('inspect_component on Foundation’s tables', () => {
@@ -244,53 +285,64 @@ describe('inspect_component on Foundation’s tables', () => {
 
   // A link alone in its cell (the right-to-left table's third) has no sentence around it, so at phone width the
   // runtime Table gives it a fingertip's height and width rather than its line of text (#3996).
-  it.runIf(browserInstalled).each(['block.table', 'data.table'])('measures %s’s lone links as tap targets of full size at phone width', async (componentId) => {
-    const state = createStarterState('blank', 'Table Stress', false, 'foundation');
-    const t = resolveInspectTarget(state, { componentId }) as InspectTarget;
-    const cases = planComponentInspection(t).filter((c) => c.label === 'right-to-left table');
-    const steps = inspectionSteps(t, cases).filter((s) => s.width === INSPECT_WIDTHS.phone);
-    expect(steps).toHaveLength(1);
-    const [{ report }] = (await measure(state, steps)) as Array<{ report: { checks: { tapTargets: { checked: number; failed: number } }; issues: Array<{ kind: string }> } }>;
-    // Each of the stress table's three rows has a link alone in one of its cells, and each is measured.
-    expect(report.checks.tapTargets).toMatchObject({ checked: 3, failed: 0 });
-    expect(report.issues.filter((i) => i.kind === 'small-tap-target')).toEqual([]);
-  }, 60_000);
+  it.runIf(browserInstalled).each(['block.table', 'data.table'])(
+    'measures %s’s lone links as tap targets of full size at phone width',
+    async (componentId) => {
+      const state = createStarterState('blank', 'Table Stress', false, 'foundation');
+      const t = resolveInspectTarget(state, { componentId }) as InspectTarget;
+      const cases = planComponentInspection(t).filter((c) => c.label === 'right-to-left table');
+      const steps = inspectionSteps(t, cases).filter((s) => s.width === INSPECT_WIDTHS.phone);
+      expect(steps).toHaveLength(1);
+      const [{ report }] = (await measure(state, steps)) as Array<{
+        report: { checks: { tapTargets: { checked: number; failed: number } }; issues: Array<{ kind: string }> };
+      }>;
+      // Each of the stress table's three rows has a link alone in one of its cells, and each is measured.
+      expect(report.checks.tapTargets).toMatchObject({ checked: 3, failed: 0 });
+      expect(report.issues.filter((i) => i.kind === 'small-tap-target')).toEqual([]);
+    },
+    60_000
+  );
 
   // A link's words marked differently are still one link, and a full stop beside it is not a sentence, so each is a
   // tap target of full size; a link among words stays the size of its line, as the check allows.
-  it.runIf(browserInstalled)('takes a link split by its marks, or with a full stop after it, as alone in its cell', async () => {
-    const state = createStarterState('blank', 'Table Stress', false, 'foundation');
-    const book = { type: 'url', target: 'https://example.com/book' };
-    const call = { type: 'tel', target: '+15550142' };
-    const terms = { type: 'url', target: 'https://example.com/terms' };
-    const table = {
-      columns: [{ id: 'col_more', label: 'More' }],
-      rows: [
-        { id: 'row_book', cells: { col_more: [{ text: 'Book', strong: true, link: book }, { text: ' ' }, { text: 'now', link: book }] } },
-        { id: 'row_call', cells: { col_more: [{ text: 'Call', link: call }, { text: '.' }] } },
-        { id: 'row_terms', cells: { col_more: [{ text: 'Read the ' }, { text: 'terms', link: terms }] } }
-      ]
-    } as unknown as TableValue;
-    const def = {
-      ...tableComponent('auto').def,
-      properties: { table: { type: 'table', label: 'More', default: table } },
-      source: `<script>
+  it.runIf(browserInstalled)(
+    'takes a link split by its marks, or with a full stop after it, as alone in its cell',
+    async () => {
+      const state = createStarterState('blank', 'Table Stress', false, 'foundation');
+      const book = { type: 'url', target: 'https://example.com/book' };
+      const call = { type: 'tel', target: '+15550142' };
+      const terms = { type: 'url', target: 'https://example.com/terms' };
+      const table = {
+        columns: [{ id: 'col_more', label: 'More' }],
+        rows: [
+          { id: 'row_book', cells: { col_more: [{ text: 'Book', strong: true, link: book }, { text: ' ' }, { text: 'now', link: book }] } },
+          { id: 'row_call', cells: { col_more: [{ text: 'Call', link: call }, { text: '.' }] } },
+          { id: 'row_terms', cells: { col_more: [{ text: 'Read the ' }, { text: 'terms', link: terms }] } }
+        ]
+      } as unknown as TableValue;
+      const def = {
+        ...tableComponent('auto').def,
+        properties: { table: { type: 'table', label: 'More', default: table } },
+        source: `<script>
   import SoTable from '../runtime/Table.svelte';
   let { table } = $props();
 </script>
 
 <SoTable {table} />
 `
-    } as ComponentDefinition;
-    state.components[def.id] = def;
-    const t = target(state, def);
-    const cases = planComponentInspection(t).filter((c) => c.label.split(' + ').includes('defaults'));
-    const steps = inspectionSteps(t, cases).filter((s) => s.width === INSPECT_WIDTHS.phone);
-    expect(steps).toHaveLength(1);
-    const [{ report }] = (await measure(state, steps)) as Array<{ report: { checks: { tapTargets: { checked: number; failed: number } }; issues: Array<{ kind: string }> } }>;
-    // "Book now" is one link and "Call" another, each measured and of full size; "terms" sits in a sentence.
-    expect(report.checks.tapTargets).toMatchObject({ checked: 2, failed: 0 });
-    expect(report.issues.filter((i) => i.kind === 'small-tap-target')).toEqual([]);
-  }, 60_000);
+      } as ComponentDefinition;
+      state.components[def.id] = def;
+      const t = target(state, def);
+      const cases = planComponentInspection(t).filter((c) => c.label.split(' + ').includes('defaults'));
+      const steps = inspectionSteps(t, cases).filter((s) => s.width === INSPECT_WIDTHS.phone);
+      expect(steps).toHaveLength(1);
+      const [{ report }] = (await measure(state, steps)) as Array<{
+        report: { checks: { tapTargets: { checked: number; failed: number } }; issues: Array<{ kind: string }> };
+      }>;
+      // "Book now" is one link and "Call" another, each measured and of full size; "terms" sits in a sentence.
+      expect(report.checks.tapTargets).toMatchObject({ checked: 2, failed: 0 });
+      expect(report.issues.filter((i) => i.kind === 'small-tap-target')).toEqual([]);
+    },
+    60_000
+  );
 });
-

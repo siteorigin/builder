@@ -29,16 +29,17 @@ mkdirSync(HOST_WORK, { recursive: true });
 mkdirSync(GUEST_WORK, { recursive: true });
 // Headless whatever the caller's shell says: a person debugging another script may have SITEORIGIN_HEADED set.
 const HEADLESS = { SITEORIGIN_HEADLESS: '1', SITEORIGIN_HEADED: '' };
-const loopbackRelay = (app) => app.evaluate(() => {
-  const dns = process.getBuiltinModule('node:dns');
-  const original = dns.lookup;
-  dns.lookup = (hostname, options, callback) => {
-    if (!/(^|\.)localhost\.?$/i.test(hostname)) return original.call(dns, hostname, options, callback);
-    const done = typeof options === 'function' ? options : callback;
-    const all = typeof options === 'object' && options?.all;
-    process.nextTick(() => (all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4)));
-  };
-});
+const loopbackRelay = (app) =>
+  app.evaluate(() => {
+    const dns = process.getBuiltinModule('node:dns');
+    const original = dns.lookup;
+    dns.lookup = (hostname, options, callback) => {
+      if (!/(^|\.)localhost\.?$/i.test(hostname)) return original.call(dns, hostname, options, callback);
+      const done = typeof options === 'function' ? options : callback;
+      const all = typeof options === 'object' && options?.all;
+      process.nextTick(() => (all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4)));
+    };
+  });
 
 let server = null;
 let relay = null;
@@ -49,7 +50,8 @@ let viewer = null;
 let release = () => undefined;
 
 /** Every native window of an app: none may be shown or take focus. */
-const windows = (app) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
+const windows = (app) =>
+  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
 const assertHeadless = async (app, who) => {
   const all = await windows(app);
   assert.ok(all.length > 0, `${who} has its window`);
@@ -82,7 +84,19 @@ const watchSockets = (app) =>
     const Native = globalThis.WebSocket;
     const sockets = [];
     globalThis.__e2eSockets = sockets;
-    const KEPT = new Set(['room:create', 'room:ready', 'room:roster', 'host:reconnect', 'host:challenge', 'host:proof', 'host:availability', 'guest:join', 'guest:status', 'rpc:request', 'rpc:response']);
+    const KEPT = new Set([
+      'room:create',
+      'room:ready',
+      'room:roster',
+      'host:reconnect',
+      'host:challenge',
+      'host:proof',
+      'host:availability',
+      'guest:join',
+      'guest:status',
+      'rpc:request',
+      'rpc:response'
+    ]);
     const keep = (entry, dir, data) => {
       if (typeof data !== 'string') return;
       let frame;
@@ -93,7 +107,15 @@ const watchSockets = (app) =>
       }
       if (!frame || !KEPT.has(frame.type)) return;
       // A call's arguments and results can be a whole project: what a test reads of them is who asked what.
-      if (frame.type === 'rpc:request' || frame.type === 'rpc:response') frame = { type: frame.type, guestId: frame.guestId, requestId: frame.requestId, method: frame.method, ok: frame.ok, error: frame.error };
+      if (frame.type === 'rpc:request' || frame.type === 'rpc:response')
+        frame = {
+          type: frame.type,
+          guestId: frame.guestId,
+          requestId: frame.requestId,
+          method: frame.method,
+          ok: frame.ok,
+          error: frame.error
+        };
       entry.frames.push({ dir, frame });
     };
     globalThis.WebSocket = class extends Native {
@@ -138,7 +160,13 @@ try {
   await watchWindows(host.app);
   const hw = host.win;
   // The host's AI is the scripted local model; the second app has no AI settings of its own.
-  await hw.evaluate((baseURL) => window.builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } } }), server.baseURL);
+  await hw.evaluate(
+    (baseURL) =>
+      window.builder.app.setSettings({
+        ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } }
+      }),
+    server.baseURL
+  );
   await hw.reload();
   await hw.waitForSelector('.welcome');
   await createProject(hw, { name: 'Harbour Lane Studio', parentDir: join(HOST_WORK, 'sites'), starter: 'business', sampleImages: false });
@@ -156,9 +184,12 @@ try {
   const workspaceKey = first.workspaceKey;
   const homeId = first.state.site.homePageId;
   const homePage = first.state.pages[homeId];
-  const heroId = homePage.rootIds.find((id) => homePage.nodes[id].kind === 'instance' && first.state.components[homePage.nodes[id].definitionId]?.name === 'Split hero');
+  const heroId = homePage.rootIds.find(
+    (id) => homePage.nodes[id].kind === 'instance' && first.state.components[homePage.nodes[id].definitionId]?.name === 'Split hero'
+  );
   assert.ok(heroId, 'the Business Home page has a Split hero');
-  const savedHeading = () => JSON.parse(readFileSync(join(dir, 'siteorigin', 'pages', `${homeId}.json`), 'utf8')).nodes[heroId].props.heading;
+  const savedHeading = () =>
+    JSON.parse(readFileSync(join(dir, 'siteorigin', 'pages', `${homeId}.json`), 'utf8')).nodes[heroId].props.heading;
   const hostState = () => hw.evaluate(() => window.builder.live.state());
   const roster = async () => (await hostState()).participants ?? [];
   const remoteState = () => gw.evaluate(() => window.builder.remote.state());
@@ -171,11 +202,21 @@ try {
     window.__liveStates = [];
     window.__aiEvents = [];
     window.builder.on('live:state', (s) => window.__liveStates.push({ phase: s.phase, roomId: s.roomId ?? null, runId: s.runId ?? null }));
-    window.builder.on('ai:event', (e) => window.__aiEvents.push({ runId: e.runId ?? null, kind: e.kind, status: e.status ?? null, role: e.message?.role ?? null, result: e.message?.result?.status ?? null }));
+    window.builder.on('ai:event', (e) =>
+      window.__aiEvents.push({
+        runId: e.runId ?? null,
+        kind: e.kind,
+        status: e.status ?? null,
+        role: e.message?.role ?? null,
+        result: e.message?.result?.status ?? null
+      })
+    );
   });
   await gw.evaluate(() => {
     window.__remoteStates = [];
-    window.builder.on('remote:state', (s) => window.__remoteStates.push({ phase: s.phase, hostConnected: s.hostConnected ?? null, role: s.role ?? null }));
+    window.builder.on('remote:state', (s) =>
+      window.__remoteStates.push({ phase: s.phase, hostConnected: s.hostConnected ?? null, role: s.role ?? null })
+    );
   });
   const aiEvents = (runId) => hw.evaluate((id) => window.__aiEvents.filter((e) => e.runId === id), runId);
 
@@ -248,7 +289,12 @@ try {
   step('a viewer is admitted, opens the preview, pins a note and points at the page');
   const robin = await joinGuest(relay, room.roomId, 'Robin');
   viewer = robin.guest;
-  await eventually(async () => assert.ok((await roster()).some((p) => p.guestId === robin.guestId && p.status === 'pending'), 'Robin is waiting'));
+  await eventually(async () =>
+    assert.ok(
+      (await roster()).some((p) => p.guestId === robin.guestId && p.status === 'pending'),
+      'Robin is waiting'
+    )
+  );
   await dialog.getByRole('group', { name: 'Answer Robin' }).getByRole('button', { name: 'Admit as viewer' }).click();
   const robinIn = await statusOf(viewer, 'admitted');
   assert.equal(robinIn.role, 'viewer');
@@ -267,11 +313,25 @@ try {
   // A note and a spotlight: what of the session the project could keep, and the canvas show.
   const noteText = `Is the hero bright enough ${Date.now().toString(36)}`;
   viewer.discard('rpc:response');
-  viewer.send('guest-to-relay', { type: 'rpc:request', requestId: 'robin-note', method: 'notes.add', args: [{ text: noteText, previewPath: '/' }] });
+  viewer.send('guest-to-relay', {
+    type: 'rpc:request',
+    requestId: 'robin-note',
+    method: 'notes.add',
+    args: [{ text: noteText, previewPath: '/' }]
+  });
   const kept = await viewer.next('rpc:response', 10000);
   assert.equal(kept.ok, true, `the viewer's note is kept: ${JSON.stringify(kept.error ?? null)}`);
-  await eventually(async () => assert.equal((await hw.evaluate((key) => window.builder.notes.list(key), workspaceKey))?.notes.find((n) => n.text === noteText)?.authorName, 'Robin', 'the host has the viewer’s note'));
-  assert.ok(readFileSync(join(dir, '.siteorigin', 'notes.json'), 'utf8').includes(noteText), 'the note is kept in the host project’s own state');
+  await eventually(async () =>
+    assert.equal(
+      (await hw.evaluate((key) => window.builder.notes.list(key), workspaceKey))?.notes.find((n) => n.text === noteText)?.authorName,
+      'Robin',
+      'the host has the viewer’s note'
+    )
+  );
+  assert.ok(
+    readFileSync(join(dir, '.siteorigin', 'notes.json'), 'utf8').includes(noteText),
+    'the note is kept in the host project’s own state'
+  );
   viewer.send('guest-to-relay', { type: 'spotlight:point', spotlight: { previewPath: '/', target: null, x: 0.5, y: 0.2 } });
   await hw.locator(`.ov-spot-dot[data-peer="${robin.guestId}"]`).waitFor({ state: 'attached', timeout: 10000 });
 
@@ -282,7 +342,8 @@ try {
     const ref = JSON.parse((await gw.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null');
     assert.equal(ref?.instancePath[0] ?? ref?.nodeId, heroId, 'the collaborator selected the Split hero');
   });
-  if ((await gw.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await gw.locator('.rail-right [data-rail="ai"]').click();
+  if ((await gw.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await gw.locator('.rail-right [data-rail="ai"]').click();
   await gw.locator('.remote-chat-off', { hasText: 'AI editing is off' }).waitFor();
   dialog = await openShare();
   const changeAiAccess = async () => {
@@ -305,7 +366,10 @@ try {
   const aiMark = `Rooms the AI planned for Ann ${Date.now().toString(36)}`;
   const firstAsk = `Make the hero heading say ${aiMark}`;
   const postsBefore = posts().length;
-  server.script(envelopeReply('update_selected_props', { props: { heading: aiMark } }, 'Changing the heading'), envelopeReply('finish', { message: 'Changed the heading.' }));
+  server.script(
+    envelopeReply('update_selected_props', { props: { heading: aiMark } }, 'Changing the heading'),
+    envelopeReply('finish', { message: 'Changed the heading.' })
+  );
   await ask.fill(firstAsk);
   await gw.getByRole('button', { name: 'Send' }).click();
   await eventually(async () => assert.equal(await turn(firstAsk).locator('.result-title').innerText(), 'Completed'), 60000);
@@ -315,7 +379,10 @@ try {
   assert.equal(asked[0].body.model, 'test-model', 'on the host’s own model');
   const done = (await remoteAi(joinId)).turns.find((t) => t.request === firstAsk);
   assert.equal(done?.result?.status, 'completed', 'the collaborator hears the request is done');
-  assert.ok((await aiEvents(done.runId)).some((e) => e.role === 'assistant' && e.result === 'completed'), 'the request ran in the host’s assistant');
+  assert.ok(
+    (await aiEvents(done.runId)).some((e) => e.role === 'assistant' && e.result === 'completed'),
+    'the request ran in the host’s assistant'
+  );
   assert.equal(savedHeading(), aiMark, 'the host’s page file has the AI’s heading');
   const madeByAi = await eventually(async () => {
     const added = (await hostSnap()).history.entries.filter((e) => !beforeIds.has(e.id));
@@ -352,10 +419,19 @@ try {
   assert.ok((await aiEvents(running)).length > 0, 'the host’s assistant is running it');
   dialog = await openShare();
   await changeAiAccess();
-  await eventually(async () => assert.equal((await hostState()).ai?.[ann.guestId]?.allowed, false, 'the host no longer lets Ann use its AI'));
+  await eventually(async () =>
+    assert.equal((await hostState()).ai?.[ann.guestId]?.allowed, false, 'the host no longer lets Ann use its AI')
+  );
   await closeShare();
   // The host stops its own run, and lets go of the model request it was waiting on, before the answer comes.
-  await eventually(async () => assert.ok((await aiEvents(running)).some((e) => e.role === 'assistant' && e.result === 'cancelled'), 'the host’s run ended, stopped'), 15000);
+  await eventually(
+    async () =>
+      assert.ok(
+        (await aiEvents(running)).some((e) => e.role === 'assistant' && e.result === 'cancelled'),
+        'the host’s run ended, stopped'
+      ),
+    15000
+  );
   await eventually(() => assert.equal(server.disconnects, disconnects + 1, 'the host gave up the model request it was waiting on'), 15000);
   release();
   await eventually(async () => assert.equal(await turn(secondAsk).locator('.result-title').innerText(), 'Stopped'), 15000);
@@ -374,9 +450,21 @@ try {
   // reaches the host as Ann's, and the host refuses it.
   const probe = `e2e-ai-${Date.now().toString(36)}`;
   const thirdAsk = `Make the hero heading quieter ${Date.now().toString(36)}`;
-  const encoded = encodeFrame('guest-to-relay', { type: 'rpc:request', requestId: probe, method: 'ai.send', args: [thirdAsk, { scope: 'page', pageId: homeId, selection: null, viewport: 1280 }] });
+  const encoded = encodeFrame('guest-to-relay', {
+    type: 'rpc:request',
+    requestId: probe,
+    method: 'ai.send',
+    args: [thirdAsk, { scope: 'page', pageId: homeId, selection: null, viewport: 1280 }]
+  });
   assert.ok(encoded.ok, encoded.error?.message);
-  await guest.app.evaluate((_electron, text) => globalThis.__e2eSockets.filter(({ entry }) => !entry.closed).at(-1).socket.send(text), encoded.frame);
+  await guest.app.evaluate(
+    (_electron, text) =>
+      globalThis.__e2eSockets
+        .filter(({ entry }) => !entry.closed)
+        .at(-1)
+        .socket.send(text),
+    encoded.frame
+  );
   const refusal = await eventually(async () => {
     const frames = (await openSocket(guest.app, 'the second app')).frames;
     const answer = frames.find((f) => f.dir === 'in' && f.frame.type === 'rpc:response' && f.frame.requestId === probe);
@@ -384,7 +472,10 @@ try {
     assert.ok(answer, `the second app hears the answer: ${JSON.stringify({ guest: frames.slice(-6), host: sent })}`);
     return answer.frame;
   }, 10000);
-  assert.deepEqual({ ok: refusal.ok, error: refusal.error }, { ok: false, error: { code: 'PERMISSION_DENIED', message: 'The host has not allowed you to use its AI.', recoverable: false } });
+  assert.deepEqual(
+    { ok: refusal.ok, error: refusal.error },
+    { ok: false, error: { code: 'PERMISSION_DENIED', message: 'The host has not allowed you to use its AI.', recoverable: false } }
+  );
   const hostSaw = (await openSocket(host.app, 'the host')).frames.filter((f) => f.frame.requestId === probe);
   assert.deepEqual(
     hostSaw.map((f) => [f.dir, f.frame.type, f.frame.method, f.frame.guestId]),
@@ -429,7 +520,10 @@ try {
     assert.equal(s.inviteUrl, invite, 'the same invite link');
   }, 30000);
   const phases = await hw.evaluate(() => window.__liveStates.map((s) => s.phase));
-  assert.ok(phases.indexOf('reconnecting') >= 0 && phases.lastIndexOf('active') > phases.indexOf('reconnecting'), `the host went from reconnecting back to live: ${phases.join(' → ')}`);
+  assert.ok(
+    phases.indexOf('reconnecting') >= 0 && phases.lastIndexOf('active') > phases.indexOf('reconnecting'),
+    `the host went from reconnecting back to live: ${phases.join(' → ')}`
+  );
   const hostSockets = await socketsOf(host.app);
   assert.equal(hostSockets[0].closed?.code, 3999);
   assert.deepEqual(
@@ -448,7 +542,11 @@ try {
   const [, challenge, proof, ready] = exchange.map((f) => f.frame);
   assert.equal(challenge.roomId, room.roomId);
   assert.equal(proof.nonce, challenge.nonce);
-  assert.equal(await verifyHostChallenge(create.publicKey, challenge, proof.signature), true, 'signed with the session key the room was made with');
+  assert.equal(
+    await verifyHostChallenge(create.publicKey, challenge, proof.signature),
+    true,
+    'signed with the session key the room was made with'
+  );
   assert.equal(ready.roomId, room.roomId);
   assert.equal(hostSockets.flatMap((s) => s.frames).filter((f) => f.frame.type === 'room:create').length, 1, 'no new room was made');
   // Every admitted guest is still in the room, as the host and the guests see it.
@@ -462,7 +560,10 @@ try {
     assert.equal(s.hostConnected, true);
   }, 15000);
   const seen = await gw.evaluate(() => window.__remoteStates.map((s) => s.hostConnected));
-  assert.ok(seen.indexOf(false) >= 0 && seen.lastIndexOf(true) > seen.indexOf(false), `the second app heard the host go and come back: ${seen.join(' → ')}`);
+  assert.ok(
+    seen.indexOf(false) >= 0 && seen.lastIndexOf(true) > seen.indexOf(false),
+    `the second app heard the host go and come back: ${seen.join(' → ')}`
+  );
   assert.equal((await socketsOf(guest.app)).length, 1, 'the second app kept its own socket');
   assert.equal(viewer.closeEvent, null, 'the viewer’s socket stayed open');
   assert.equal(
@@ -476,7 +577,10 @@ try {
   // The collaborator's edits reach the host again.
   const recovered = `Rooms planned after the drop ${Date.now().toString(36)}`;
   const edited = await gw.evaluate(
-    ({ id, heroId, homeId, value }) => window.builder.remote.apply(id, { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: heroId, prop: 'heading', value }] }),
+    ({ id, heroId, homeId, value }) =>
+      window.builder.remote.apply(id, {
+        operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: heroId, prop: 'heading', value }]
+      }),
     { id: joinId, heroId, homeId, value: recovered }
   );
   assert.equal(edited.ok, true, `the collaborator’s edit lands: ${edited.error?.message ?? ''}`);
@@ -486,7 +590,10 @@ try {
   dialog = await openShare();
   await dialog.getByRole('button', { name: 'More for Robin' }).click();
   await dialog.getByRole('button', { name: 'Remove from session, Robin' }).click();
-  await dialog.getByRole('group', { name: /^Remove Robin\?/ }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await dialog
+    .getByRole('group', { name: /^Remove Robin\?/ })
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click();
   await statusOf(viewer, 'kicked');
   // Asked the moment the guest hears it is removed: its cookie is already refused.
   const refused = await robinPage();
@@ -494,7 +601,11 @@ try {
   assert.match(refused.body, /You no longer have access to this preview/);
   assert.equal((await viewer.closed()).code, LIVE_CLOSE_CODES.REMOVED, 'and its socket is closed');
   await eventually(async () => assert.deepEqual(inRoom(await roster()), [everyone[0]], 'the host’s roster has only Ann'));
-  await eventually(async () => assert.equal(await hw.locator(`[data-peer="${robin.guestId}"]`).count(), 0, 'nothing of the removed guest’s shows on the canvas'), 2000);
+  await eventually(
+    async () =>
+      assert.equal(await hw.locator(`[data-peer="${robin.guestId}"]`).count(), 0, 'nothing of the removed guest’s shows on the canvas'),
+    2000
+  );
 
   step('ending the session sends the second app back to Welcome, saying why');
   await dialog.getByRole('button', { name: 'End session' }).click();
@@ -511,10 +622,18 @@ try {
   const exportsDir = join(HOST_WORK, 'exports');
   mkdirSync(exportsDir, { recursive: true });
   await answerChoosers(host.app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
-  const source = await withTimeout(hw.evaluate(() => window.builder.project.exportSource()), 120000, 'Source export');
+  const source = await withTimeout(
+    hw.evaluate(() => window.builder.project.exportSource()),
+    120000,
+    'Source export'
+  );
   assert.equal(source.ok, true, `the source export succeeds: ${source.message ?? ''}`);
   await answerChoosers(host.app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
-  const site = await withTimeout(hw.evaluate(() => window.builder.project.exportStatic()), 300000, 'Website export');
+  const site = await withTimeout(
+    hw.evaluate(() => window.builder.project.exportStatic()),
+    300000,
+    'Website export'
+  );
   assert.equal(site.ok, true, `the website export succeeds: ${site.message ?? ''} ${site.warnings?.join(' ') ?? ''}`);
   /** Every file under `root`, relative, with `/` separators. */
   const files = (root, rel = '') =>
@@ -532,7 +651,10 @@ try {
   const text = (path) => readFileSync(path).toString('latin1');
   const scan = (root, label) => {
     const all = files(root);
-    assert.ok(all.some((f) => f.endsWith('index.html') || f.endsWith('.svelte')), `the ${label} export has the site in it`);
+    assert.ok(
+      all.some((f) => f.endsWith('index.html') || f.endsWith('.svelte')),
+      `the ${label} export has the site in it`
+    );
     assert.deepEqual(
       all.filter((f) => f.toLowerCase().split('/').includes('.siteorigin')),
       [],
@@ -560,7 +682,11 @@ try {
   );
   const sourceFiles = scan(source.path, 'source');
   assert.ok(sourceFiles.includes(`siteorigin/pages/${homeId}.json`), 'the source export keeps the documents');
-  assert.equal(JSON.parse(readFileSync(join(source.path, 'siteorigin', 'pages', `${homeId}.json`), 'utf8')).nodes[heroId].props.heading, recovered, 'with the edits made during the session');
+  assert.equal(
+    JSON.parse(readFileSync(join(source.path, 'siteorigin', 'pages', `${homeId}.json`), 'utf8')).nodes[heroId].props.heading,
+    recovered,
+    'with the edits made during the session'
+  );
   const siteFiles = scan(site.path, 'website');
   assert.ok(siteFiles.includes('index.html'), 'the website has its home page');
   assert.ok(readFileSync(join(site.path, 'index.html'), 'utf8').includes(recovered), 'with the edits made during the session');
@@ -568,14 +694,24 @@ try {
   step('both apps stayed headless, with no uncaught errors');
   await assertHeadless(host.app, 'the host');
   await assertHeadless(guest.app, 'the second app');
-  assert.deepEqual(await host.app.evaluate(() => globalThis.__e2eWindowEvents), [], 'no window of the host’s was shown or focused at any point');
-  assert.deepEqual(await guest.app.evaluate(() => globalThis.__e2eWindowEvents), [], 'no window of the second app’s was shown or focused at any point');
+  assert.deepEqual(
+    await host.app.evaluate(() => globalThis.__e2eWindowEvents),
+    [],
+    'no window of the host’s was shown or focused at any point'
+  );
+  assert.deepEqual(
+    await guest.app.evaluate(() => globalThis.__e2eWindowEvents),
+    [],
+    'no window of the second app’s was shown or focused at any point'
+  );
   assert.deepEqual(host.errors, [], 'no uncaught errors in the host’s editor');
   assert.deepEqual(guest.errors, [], 'no uncaught errors in the second app’s editor');
 } finally {
   viewer?.close();
   // Each is let go in turn, and one that hangs does not keep the others running.
-  await withTimeout(guest?.app.close() ?? Promise.resolve(), 30000, 'Closing the second app').catch(() => guest?.app.process().kill('SIGKILL'));
+  await withTimeout(guest?.app.close() ?? Promise.resolve(), 30000, 'Closing the second app').catch(() =>
+    guest?.app.process().kill('SIGKILL')
+  );
   await withTimeout(host?.app.close() ?? Promise.resolve(), 30000, 'Closing the host').catch(() => host?.app.process().kill('SIGKILL'));
   // The held answer goes only once its app is gone, so it can never land.
   release();

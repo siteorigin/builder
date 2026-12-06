@@ -13,7 +13,17 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { cardKey } from '@engine/card-links';
 import { archivePages } from '@shared/archives';
 import type { NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
-import { accessibilityProblems, layoutHeadings, pageTrees, partHeadings, treeIdUses, type IdUse, type OutlineHeading, type UnnamedControl, type VideoProblem } from '@generator/checks';
+import {
+  accessibilityProblems,
+  layoutHeadings,
+  pageTrees,
+  partHeadings,
+  treeIdUses,
+  type IdUse,
+  type OutlineHeading,
+  type UnnamedControl,
+  type VideoProblem
+} from '@generator/checks';
 import { loopEntries } from '@generator/collection-loops';
 import { SHELL_PARTS, pagesShowing } from '@shared/page-shell';
 import { loopMembers } from '@engine/collection-sources';
@@ -63,12 +73,14 @@ export const DUPLICATE_ID_CODE = 'HTML_ID_DUPLICATE';
 /** The code of a heading the page renders with no words. */
 export const EMPTY_HEADING_CODE = 'EMPTY_HEADING';
 
-const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? ''));
+const listed = (names: string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
 const partLabel = (part: string) => (part === 'header' ? 'Header' : 'Footer');
 const PLACE_NAMES: Record<string, string> = { header: 'the shared header', footer: 'the shared footer' };
 
 /** What a tree's element is called in a finding: its placement's name, or the element's own. */
-const nodeName = (state: ProjectState, tree: NodeTree, nodeId: string) => (Object.hasOwn(tree.nodes, nodeId) ? displayName(state, tree.nodes[nodeId]) : 'element');
+const nodeName = (state: ProjectState, tree: NodeTree, nodeId: string) =>
+  Object.hasOwn(tree.nodes, nodeId) ? displayName(state, tree.nodes[nodeId]) : 'element';
 
 /**
  * Every HTML id a page renders, once per element rendering it (treeIdUses), with what its own collection loops repeat:
@@ -87,7 +99,8 @@ function layoutIdUses(state: ProjectState, main: OwnerRef, trees: Array<{ owner:
     const loops = loopMembers(tree);
     if (!loops.size) continue;
     const parents = new Map<string, string>();
-    for (const n of Object.values(tree.nodes)) for (const c of n.kind === 'element' || n.kind === 'repeat' ? n.children : []) parents.set(c, n.id);
+    for (const n of Object.values(tree.nodes))
+      for (const c of n.kind === 'element' || n.kind === 'repeat' ? n.children : []) parents.set(c, n.id);
     // A condition on the way from the loop decides row by row whether the element renders: such an id is not counted.
     // `seen` ends the climb in a damaged document whose element holds itself, which validation reports.
     const conditional = (id: string, loop: string) => {
@@ -136,7 +149,13 @@ function duplicateIds(uses: IdUse[], own: OwnerRef, label: string): Diagnostic[]
     const mine = authored.filter((u) => isOwn(u.owner));
     const at = mine[1] ?? mine[0] ?? authored[1] ?? authored[0];
     // The page's own content first, then the shared parts it shows.
-    const places = [...new Set(uses.map((u) => (!u.nodeId ? 'in the page’s layout (its main content)' : u.owner.kind === 'shell' ? `in ${PLACE_NAMES[u.owner.id]}` : 'on the page')))].sort((a, b) => Number(a !== 'on the page') - Number(b !== 'on the page'));
+    const places = [
+      ...new Set(
+        uses.map((u) =>
+          !u.nodeId ? 'in the page’s layout (its main content)' : u.owner.kind === 'shell' ? `in ${PLACE_NAMES[u.owner.id]}` : 'on the page'
+        )
+      )
+    ].sort((a, b) => Number(a !== 'on the page') - Number(b !== 'on the page'));
     const where = isOwn(at.owner) ? label : partLabel(at.owner.id);
     out.push({
       severity: 'warning',
@@ -154,7 +173,12 @@ function duplicateIds(uses: IdUse[], own: OwnerRef, label: string): Diagnostic[]
  * The headings of an outline (headingOutline, partHeadings) that render with no words: a screen reader's list of
  * headings shows an empty one, and a visitor finds nothing under it. `label` names the page or shared part.
  */
-export function emptyHeadingDiagnostics(state: ProjectState, outline: readonly OutlineHeading[], label: string, tree: NodeTree): Diagnostic[] {
+export function emptyHeadingDiagnostics(
+  state: ProjectState,
+  outline: readonly OutlineHeading[],
+  label: string,
+  tree: NodeTree
+): Diagnostic[] {
   const seen = new Map<string, number>();
   return outline.flatMap((h): Diagnostic[] => {
     if (h.text) return [];
@@ -179,17 +203,31 @@ export function emptyHeadingDiagnostics(state: ProjectState, outline: readonly O
 }
 
 /** The codes of a control with no accessible name and of a video visitors cannot use, by what they are. */
-const CONTROL_CODES: Record<UnnamedControl['what'], string> = { link: 'LINK_NAME_MISSING', card: 'LINK_NAME_MISSING', button: 'BUTTON_NAME_MISSING' };
+const CONTROL_CODES: Record<UnnamedControl['what'], string> = {
+  link: 'LINK_NAME_MISSING',
+  card: 'LINK_NAME_MISSING',
+  button: 'BUTTON_NAME_MISSING'
+};
 const VIDEO_CODES: Record<VideoProblem['kind'], Partial<Record<VideoProblem['problem'], string>>> = {
   video: { title: 'VIDEO_TITLE_MISSING', url: 'VIDEO_URL_UNSUPPORTED' },
   embed: { title: 'EMBED_TITLE_MISSING', url: 'EMBED_URL_UNSUPPORTED' },
   map: { place: 'MAP_PLACE_UNSUPPORTED' }
 };
 /** How a finding starts, after the item's name, by what it is and what is wrong. */
-const VIDEO_LEADS: Record<VideoProblem['kind'], string> = { video: 'has no video its player can play.', embed: 'has no content it can show.', map: 'names no place it can show.' };
+const VIDEO_LEADS: Record<VideoProblem['kind'], string> = {
+  video: 'has no video its player can play.',
+  embed: 'has no content it can show.',
+  map: 'names no place it can show.'
+};
 
 /** What a tree renders that screen readers cannot use (accessibilityProblems), as Project health reports it. `label` names the page or shared part. */
-export function treeAccessibilityDiagnostics(state: ProjectState, owner: OwnerRef, tree: NodeTree, label: string, broken?: ReadonlySet<string>): Diagnostic[] {
+export function treeAccessibilityDiagnostics(
+  state: ProjectState,
+  owner: OwnerRef,
+  tree: NodeTree,
+  label: string,
+  broken?: ReadonlySet<string>
+): Diagnostic[] {
   const { controls, videos } = accessibilityProblems(state, owner, tree, broken);
   const out: Diagnostic[] = [];
   for (const c of controls) {
@@ -229,7 +267,10 @@ export function pageAccessibilityDiagnostics(state: ProjectState, keep: Keeper):
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
     if (!page) continue;
     const owner: OwnerRef = { kind: 'page', id };
-    const found = keep.tree({ owner, tree: page, label: page.title }, 'accessibility', () => [...treeAccessibilityDiagnostics(state, owner, page, page.title, broken()), ...duplicateIdDiagnostics(state, page)]);
+    const found = keep.tree({ owner, tree: page, label: page.title }, 'accessibility', () => [
+      ...treeAccessibilityDiagnostics(state, owner, page, page.title, broken()),
+      ...duplicateIdDiagnostics(state, page)
+    ]);
     for (const d of found) {
       const key = diagnosticKey(d);
       if (d.owner?.kind === 'shell' && said.has(key)) continue;
@@ -244,7 +285,12 @@ export function pageAccessibilityDiagnostics(state: ProjectState, keep: Keeper):
     const owner: OwnerRef = { kind: 'shell', id: part };
     const tree = state.site.shell[part];
     const label = partLabel(part);
-    out.push(...keep.tree({ owner, tree, label }, 'accessibility', () => [...emptyHeadingDiagnostics(state, partHeadings(state, part), label, tree), ...treeAccessibilityDiagnostics(state, owner, tree, label, broken())]));
+    out.push(
+      ...keep.tree({ owner, tree, label }, 'accessibility', () => [
+        ...emptyHeadingDiagnostics(state, partHeadings(state, part), label, tree),
+        ...treeAccessibilityDiagnostics(state, owner, tree, label, broken())
+      ])
+    );
   }
   // The collection entry and index layouts the website shows, each with the shared header and footer around it.
   for (const { owner, tree, label } of websiteTrees(publishedState(state))) {

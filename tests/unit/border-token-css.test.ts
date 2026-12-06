@@ -10,7 +10,8 @@ import { SHOPIFY_MARKET_CSS } from '@generator/shopify-market';
 import { CONSENT_CSS } from '@generator/privacy-consent';
 
 /** A `--so-border-*` token after a border style or width, where it would repeat them. */
-const BORDER_TOKEN_AFTER_STYLE = /(?:\b(?:none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)|\d(?:px|r?em|%)?|\b(?:thin|medium|thick))\s+var\(\s*--so-border-[\w-]*/gi;
+const BORDER_TOKEN_AFTER_STYLE =
+  /(?:\b(?:none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)|\d(?:px|r?em|%)?|\b(?:thin|medium|thick))\s+var\(\s*--so-border-[\w-]*/gi;
 /** A `--so-border-*` token as a border or outline colour longhand. */
 const BORDER_TOKEN_AS_COLOUR = /\b(?:border|outline)(?:-[a-z-]+)?-color\s*:\s*var\(\s*--so-border-[\w-]*/gi;
 

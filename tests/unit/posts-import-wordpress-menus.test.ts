@@ -22,7 +22,12 @@ const fresh = () => createStarterState('business', 'Riverside Bakery', false);
 const pagesOf = (state: ProjectState) => Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
 
 async function source(state: ProjectState, site: WordPressSite = readWxr(menuExport(), 'export.xml')): Promise<ParsedSource> {
-  return wordpressSource(site, { label: 'export.xml', pictures: folderLookup('/nowhere', '/nowhere'), pages: pagesOf(state), withPages: true });
+  return wordpressSource(site, {
+    label: 'export.xml',
+    pictures: folderLookup('/nowhere', '/nowhere'),
+    pages: pagesOf(state),
+    withPages: true
+  });
 }
 
 describe('WordPress menus read from an export (#3706)', () => {
@@ -44,7 +49,11 @@ describe('WordPress menus read from an export (#3706)', () => {
       ['107', null, 'Shop', 'url'],
       ['108', null, 'Summer plans', 'post']
     ]);
-    expect(main.items.find((it) => it.id === '106')!.target).toEqual({ kind: 'post', postId: '3', why: 'what it links to is in the trash or was never published' });
+    expect(main.items.find((it) => it.id === '106')!.target).toEqual({
+      kind: 'post',
+      postId: '3',
+      why: 'what it links to is in the trash or was never published'
+    });
     expect(main.items.find((it) => it.id === '107')).toMatchObject({ newTab: true, target: { kind: 'url', url: 'https://shop.example/' } });
     expect(footer.items.map((it) => it.label)).toEqual(['Contact', 'Spring menu']);
     // Its items come as its links, not among what is left out.
@@ -64,8 +73,14 @@ describe('WordPress menus read from an export (#3706)', () => {
       { id: 109, menu: 'main', order: 9, type: 'post_type', object: 'attachment', objectId: 77 },
       { id: 110, menu: 'main', order: 10, type: 'taxonomy', object: 'product_cat', objectId: 40 }
     ])
-      .replace('</channel>', '<wp:term><wp:term_id>40</wp:term_id><wp:term_taxonomy><![CDATA[product_cat]]></wp:term_taxonomy><wp:term_slug><![CDATA[breads]]></wp:term_slug><wp:term_name><![CDATA[Breads]]></wp:term_name></wp:term><wp:term><wp:term_id>41</wp:term_id><wp:term_taxonomy><![CDATA[product_cat]]></wp:term_taxonomy><wp:term_slug><![CDATA[cakes]]></wp:term_slug><wp:term_name><![CDATA[Cakes]]></wp:term_name></wp:term></channel>')
-      .replace('</channel>', '<item><title><![CDATA[Opening hours card]]></title><wp:post_id>77</wp:post_id><wp:status><![CDATA[inherit]]></wp:status><wp:post_type><![CDATA[attachment]]></wp:post_type><wp:attachment_url><![CDATA[https://riverside.example/wp-content/uploads/hours.png]]></wp:attachment_url></item></channel>');
+      .replace(
+        '</channel>',
+        '<wp:term><wp:term_id>40</wp:term_id><wp:term_taxonomy><![CDATA[product_cat]]></wp:term_taxonomy><wp:term_slug><![CDATA[breads]]></wp:term_slug><wp:term_name><![CDATA[Breads]]></wp:term_name></wp:term><wp:term><wp:term_id>41</wp:term_id><wp:term_taxonomy><![CDATA[product_cat]]></wp:term_taxonomy><wp:term_slug><![CDATA[cakes]]></wp:term_slug><wp:term_name><![CDATA[Cakes]]></wp:term_name></wp:term></channel>'
+      )
+      .replace(
+        '</channel>',
+        '<item><title><![CDATA[Opening hours card]]></title><wp:post_id>77</wp:post_id><wp:status><![CDATA[inherit]]></wp:status><wp:post_type><![CDATA[attachment]]></wp:post_type><wp:attachment_url><![CDATA[https://riverside.example/wp-content/uploads/hours.png]]></wp:attachment_url></item></channel>'
+      );
     const site = readWxr(xml, 'export.xml');
     const kept: WordPressSite = { ...keptSiteHeader(site), items: site.items.map((i) => keptItem(i)) };
     const read = (await source(fresh())).menus;
@@ -104,7 +119,10 @@ describe('WordPress menus read from an export (#3706)', () => {
   });
 
   it('counts menu items that are in no menu among what is left out', async () => {
-    const orphan = menuExport([...MENU_ITEMS]).replaceAll('<category domain="nav_menu" nicename="footer">', '<category domain="post_tag" nicename="footer">');
+    const orphan = menuExport([...MENU_ITEMS]).replaceAll(
+      '<category domain="nav_menu" nicename="footer">',
+      '<category domain="post_tag" nicename="footer">'
+    );
     const src = await source(fresh(), readWxr(orphan, 'export.xml'));
     expect(src.menus?.map((m) => m.name)).toEqual(['Main']);
     expect(src.skipped).toContain('2 menu items: they are in no menu the import can bring.');
@@ -154,7 +172,14 @@ describe('WordPress menus planned into the project (#3706)', () => {
     const [main] = checkPlan(state, plan);
     const ops = [...planOperations(selectPlan(plan, 'skip'), new Map()), ...menuOperations(state, { header: main.rows.header })];
     const after = applyOperations(state, ops).state;
-    expect((headerMenu(after)!.node.props.links as Array<{ label: string }>).map((l) => l.label)).toEqual(['Home', 'About us', 'Services', 'Winter workshop & tasting', 'News', 'Shop']);
+    expect((headerMenu(after)!.node.props.links as Array<{ label: string }>).map((l) => l.label)).toEqual([
+      'Home',
+      'About us',
+      'Services',
+      'Winter workshop & tasting',
+      'News',
+      'Shop'
+    ]);
     // The footer is left as it was.
     expect(shellMenu(after, 'footer')!.node.props.links).toEqual(shellMenu(state, 'footer')!.node.props.links);
   });
@@ -216,7 +241,9 @@ describe('WordPress menus planned into the project (#3706)', () => {
   it('can’t go in a part whose menu is locked, or that holds fewer links', async () => {
     let state = fresh();
     const footer = shellMenu(state, 'footer')!;
-    state = applyOperations(state, [{ type: 'node.setLocked', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.node.id, locked: true }]).state;
+    state = applyOperations(state, [
+      { type: 'node.setLocked', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.node.id, locked: true }
+    ]).state;
     const plan = planPostImport(state, await source(state), '2026-12-06', { check: false });
     const [main] = checkPlan(state, plan);
     expect(main.preview.footer).toEqual({ refused: 'The footer’s menu is locked.' });
@@ -226,16 +253,47 @@ describe('WordPress menus planned into the project (#3706)', () => {
 
 describe('the part of the site a menu’s theme locations suggest (#3706)', () => {
   it('suggests the header for a primary location and the footer for a footer one', () => {
-    expect(suggestedParts([{ id: '5', locations: ['primary'] }, { id: '6', locations: ['footer'] }, { id: '7', locations: ['social'] }])).toEqual(new Map([['5', 'header'], ['6', 'footer']]));
-    expect(suggestedParts([{ id: '5', locations: ['menu-1'] }, { id: '6', locations: ['Footer_Menu'] }])).toEqual(new Map([['5', 'header'], ['6', 'footer']]));
+    expect(
+      suggestedParts([
+        { id: '5', locations: ['primary'] },
+        { id: '6', locations: ['footer'] },
+        { id: '7', locations: ['social'] }
+      ])
+    ).toEqual(
+      new Map([
+        ['5', 'header'],
+        ['6', 'footer']
+      ])
+    );
+    expect(
+      suggestedParts([
+        { id: '5', locations: ['menu-1'] },
+        { id: '6', locations: ['Footer_Menu'] }
+      ])
+    ).toEqual(
+      new Map([
+        ['5', 'header'],
+        ['6', 'footer']
+      ])
+    );
   });
 
   it('suggests nothing where the locations leave it open', () => {
     // Two menus claim the header; one menu fills both parts.
-    expect(suggestedParts([{ id: '5', locations: ['primary'] }, { id: '6', locations: ['main'] }])).toEqual(new Map());
+    expect(
+      suggestedParts([
+        { id: '5', locations: ['primary'] },
+        { id: '6', locations: ['main'] }
+      ])
+    ).toEqual(new Map());
     expect(suggestedParts([{ id: '5', locations: ['primary', 'footer'] }])).toEqual(new Map());
     expect(suggestedParts([{ id: '5', locations: [] }])).toEqual(new Map());
     // A menu in both parts claims the header too, so the other menu there isn't suggested for it.
-    expect(suggestedParts([{ id: '5', locations: ['primary', 'footer'] }, { id: '6', locations: ['main'] }])).toEqual(new Map());
+    expect(
+      suggestedParts([
+        { id: '5', locations: ['primary', 'footer'] },
+        { id: '6', locations: ['main'] }
+      ])
+    ).toEqual(new Map());
   });
 });

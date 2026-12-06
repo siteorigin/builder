@@ -23,7 +23,72 @@ export function pageLanguage(site: Pick<SiteDoc, 'language'>, page: Pick<PageDoc
 export type TextDirection = 'ltr' | 'rtl';
 
 /** Languages written right to left in their usual script, Arabic's regional varieties under their own codes ("arz", "ary") included (Hebrew and Yiddish also under their old codes). */
-const RTL_LANGUAGES = new Set(['ar', 'aao', 'abh', 'abv', 'acm', 'acq', 'acw', 'acx', 'adf', 'aeb', 'aec', 'afb', 'ajp', 'apc', 'apd', 'arb', 'arq', 'ars', 'ary', 'arz', 'auz', 'avl', 'ayh', 'ayl', 'ayn', 'ayp', 'shu', 'ssh', 'bgn', 'haz', 'hnd', 'lki', 'mey', 'jrb', 'aju', 'jye', 'yhd', 'yud', 'arc', 'azb', 'bal', 'bqi', 'ckb', 'dv', 'fa', 'glk', 'he', 'iw', 'ji', 'khw', 'ks', 'lrc', 'mzn', 'nqo', 'pnb', 'prs', 'ps', 'sd', 'sdh', 'skr', 'syr', 'ug', 'ur', 'yi']);
+const RTL_LANGUAGES = new Set([
+  'ar',
+  'aao',
+  'abh',
+  'abv',
+  'acm',
+  'acq',
+  'acw',
+  'acx',
+  'adf',
+  'aeb',
+  'aec',
+  'afb',
+  'ajp',
+  'apc',
+  'apd',
+  'arb',
+  'arq',
+  'ars',
+  'ary',
+  'arz',
+  'auz',
+  'avl',
+  'ayh',
+  'ayl',
+  'ayn',
+  'ayp',
+  'shu',
+  'ssh',
+  'bgn',
+  'haz',
+  'hnd',
+  'lki',
+  'mey',
+  'jrb',
+  'aju',
+  'jye',
+  'yhd',
+  'yud',
+  'arc',
+  'azb',
+  'bal',
+  'bqi',
+  'ckb',
+  'dv',
+  'fa',
+  'glk',
+  'he',
+  'iw',
+  'ji',
+  'khw',
+  'ks',
+  'lrc',
+  'mzn',
+  'nqo',
+  'pnb',
+  'prs',
+  'ps',
+  'sd',
+  'sdh',
+  'skr',
+  'syr',
+  'ug',
+  'ur',
+  'yi'
+]);
 /** Scripts written right to left. A code that names its script ("az-Arab", "ku-Latn") goes the script's way. */
 const RTL_SCRIPTS = new Set(['adlm', 'arab', 'aran', 'hebr', 'mand', 'mend', 'nkoo', 'rohg', 'samr', 'syrc', 'thaa', 'yezi']);
 
@@ -31,7 +96,18 @@ const RTL_SCRIPTS = new Set(['adlm', 'arab', 'aran', 'hebr', 'mand', 'mend', 'nk
  * Languages whose usual script in a region differs from the one it has elsewhere (Unicode's likely subtags):
  * Punjabi in Pakistan is written in Arabic script, Sindhi in India in Devanagari.
  */
-const REGION_DIRECTIONS: Record<string, TextDirection> = { 'pa-pk': 'rtl', 'az-ir': 'rtl', 'ku-iq': 'rtl', 'ku-ir': 'rtl', 'uz-af': 'rtl', 'tg-pk': 'rtl', 'kk-cn': 'rtl', 'ky-cn': 'rtl', 'sd-in': 'ltr', 'mey-sn': 'ltr' };
+const REGION_DIRECTIONS: Record<string, TextDirection> = {
+  'pa-pk': 'rtl',
+  'az-ir': 'rtl',
+  'ku-iq': 'rtl',
+  'ku-ir': 'rtl',
+  'uz-af': 'rtl',
+  'tg-pk': 'rtl',
+  'kk-cn': 'rtl',
+  'ky-cn': 'rtl',
+  'sd-in': 'ltr',
+  'mey-sn': 'ltr'
+};
 
 /** The way a language is written: right to left for Arabic, Hebrew and the like, left to right otherwise. */
 export function languageDirection(code: string): TextDirection {
@@ -137,7 +213,9 @@ export function homeSections(state: Pick<ProjectState, 'site' | 'pages'>): HomeS
   const home = Object.hasOwn(state.pages, state.site.homePageId) ? state.pages[state.site.homePageId] : undefined;
   const group = home && translationGroup(home);
   if (!home || !group) return [];
-  const members = [...new Set(translationMembers(state, group))].filter((p) => state.site.pageOrder.includes(p.id) && !(p.draft === true && p.id !== state.site.homePageId));
+  const members = [...new Set(translationMembers(state, group))].filter(
+    (p) => state.site.pageOrder.includes(p.id) && !(p.draft === true && p.id !== state.site.homePageId)
+  );
   if (members.length < 2 || new Set(members.map((p) => languageKey(pageLanguage(state.site, p)))).size < members.length) return [];
   return members
     .filter((p) => p.route !== home.route && routeSegments(p.route).length > 0)
@@ -184,11 +262,15 @@ export function collectionTranslationMembers(state: Pick<ProjectState, 'collecti
 }
 
 /** The entries in a translation group, across every collection, by collection ID and then in each one's own order of keys. */
-export function entryTranslationMembers(state: Pick<ProjectState, 'collections'>, group: string): Array<{ collection: Collection; entry: EntryDoc }> {
+export function entryTranslationMembers(
+  state: Pick<ProjectState, 'collections'>,
+  group: string
+): Array<{ collection: Collection; entry: EntryDoc }> {
   const out: Array<{ collection: Collection; entry: EntryDoc }> = [];
   for (const id of Object.keys(state.collections ?? {}).sort()) {
     const collection = state.collections[id];
-    for (const entry of Object.values(collection?.entries ?? {})) if (entry && typeof entry === 'object' && translationGroup(entry) === group) out.push({ collection, entry });
+    for (const entry of Object.values(collection?.entries ?? {}))
+      if (entry && typeof entry === 'object' && translationGroup(entry) === group) out.push({ collection, entry });
   }
   return out;
 }
@@ -206,7 +288,9 @@ export interface CollectionTranslationClash {
  * that language. A member that joins a language its set already had twice is a key of its own, so a clash the project
  * already had never hides a new one. Worked out in one pass; none for a site that links nothing.
  */
-export function collectionTranslationClashes(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>): Array<{ key: string; clash: CollectionTranslationClash }> {
+export function collectionTranslationClashes(
+  state: Pick<ProjectState, 'site' | 'pages' | 'collections'>
+): Array<{ key: string; clash: CollectionTranslationClash }> {
   const sets = new Map<string, Array<{ id: string; name: string; language: string }>>();
   const add = (set: string, member: { id: string; name: string; language: string }) => {
     const members = sets.get(set);
@@ -291,7 +375,13 @@ function firstClash(site: Pick<SiteDoc, 'language'>, pages: PageDoc[], group: st
 
 /** Every translation group with two pages in the same language: its first such pair. */
 export function translationClashes(state: Pick<ProjectState, 'site' | 'pages'>): TranslationClash[] {
-  const groups = [...new Set(Object.values(state.pages).map((p) => p && translationGroup(p)).filter((g): g is string => !!g))];
+  const groups = [
+    ...new Set(
+      Object.values(state.pages)
+        .map((p) => p && translationGroup(p))
+        .filter((g): g is string => !!g)
+    )
+  ];
   return groups.flatMap((g) => firstClash(state.site, translationMembers(state, g), g) ?? []);
 }
 
@@ -305,7 +395,9 @@ export function translationClash(state: Pick<ProjectState, 'site' | 'pages'>, gr
  * group key no other page shares is no set at all.
  */
 export function linkClash(state: Pick<ProjectState, 'site' | 'pages'>, page: PageDoc, other: PageDoc): TranslationClash | null {
-  const pages = [page, ...translationPeers(state, page), other, ...translationPeers(state, other)].filter((p, i, all) => all.findIndex((q) => q.id === p.id) === i);
+  const pages = [page, ...translationPeers(state, page), other, ...translationPeers(state, other)].filter(
+    (p, i, all) => all.findIndex((q) => q.id === p.id) === i
+  );
   return firstClash(state.site, pages, translationGroup(page) ?? translationGroup(other) ?? '');
 }
 
@@ -319,7 +411,8 @@ export function translationClashMessage(clash: Pick<TranslationClash, 'a' | 'b' 
  * name as written, its attributes, and the end of the tag. Quoted attribute values may hold anything, ">" included.
  * Each comment ends at its first "-->", so a document without the tag is turned down in one pass.
  */
-export const HTML_START = /^((?:\s|<!--(?:(?!-->)[\s\S])*-->|<!doctype[^>]*>)*)<(html)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)(\s*\/?>)/i;
+export const HTML_START =
+  /^((?:\s|<!--(?:(?!-->)[\s\S])*-->|<!doctype[^>]*>)*)<(html)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)(\s*\/?>)/i;
 
 /** One attribute of a tag: the white space before it, its name, and its value as written (with any quotes). */
 export const HTML_ATTR = /(\s+)([^\s"'>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g;
@@ -328,7 +421,8 @@ export const HTML_ATTR = /(\s+)([^\s"'>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>
 function rootAttribute(html: string, attribute: string): string | null {
   // The opening tag is near the start; a page's whole body is never searched.
   const attrs = html.slice(0, 65536).match(HTML_START)?.[3] ?? '';
-  for (const [, , name, value] of attrs.matchAll(HTML_ATTR)) if (name.toLowerCase() === attribute) return value === undefined ? '' : value.replace(/^["']|["']$/g, '');
+  for (const [, , name, value] of attrs.matchAll(HTML_ATTR))
+    if (name.toLowerCase() === attribute) return value === undefined ? '' : value.replace(/^["']|["']$/g, '');
   return null;
 }
 
@@ -346,7 +440,13 @@ export const declaredDirection = (html: string): string | null => rootAttribute(
 export function siteLanguageClash(state: Pick<ProjectState, 'site' | 'pages'>, language: string): TranslationClash | null {
   const key = languageKey(language);
   if (languageKey(siteLanguage(state.site)) === key) return null;
-  const groups = [...new Set(Object.values(state.pages).map((p) => p && translationGroup(p)).filter((g): g is string => !!g))];
+  const groups = [
+    ...new Set(
+      Object.values(state.pages)
+        .map((p) => p && translationGroup(p))
+        .filter((g): g is string => !!g)
+    )
+  ];
   for (const group of groups) {
     const members = translationMembers(state, group);
     const named = members.find((p) => isLanguageCode(p.language) && languageKey(p.language) === key);

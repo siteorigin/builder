@@ -38,7 +38,11 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     const { cpSync, mkdirSync, readdirSync: list, readFileSync: read, writeFileSync: write } = await import('node:fs');
     const { dirname, relative } = await import('node:path');
     const routes = join(dir, 'src/routes');
-    const files = existsSync(routes) ? list(routes, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(routes, join(e.parentPath, e.name)).split('\\').join('/')) : [];
+    const files = existsSync(routes)
+      ? list(routes, { recursive: true, withFileTypes: true })
+          .filter((e) => e.isFile())
+          .map((e) => relative(routes, join(e.parentPath, e.name)).split('\\').join('/'))
+      : [];
     const out = join(dir, 'build');
     if (existsSync(join(dir, 'static'))) cpSync(join(dir, 'static'), out, { recursive: true });
     // A route with a parameter makes the pages its entries name, as SvelteKit prerenders them: the store's product and
@@ -73,8 +77,21 @@ const { readLocalEnvValue } = await import('../../src/main/project/endpoint-env'
 const { updateSettings } = await import('../../src/main/settings');
 const { SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyEndpointFile, SHOPIFY_ENDPOINTS } = await import('@shared/shopify-setup');
 
-const DEMO: ShopifyConnection = { connectionId: 'shop-demo1', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
-const LIVE: ShopifyConnection = { connectionId: 'shop-live1', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef' };
+const DEMO: ShopifyConnection = {
+  connectionId: 'shop-demo1',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
+const LIVE: ShopifyConnection = {
+  connectionId: 'shop-live1',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'harbour-lane.myshopify.com',
+  apiVersion: '2026-10',
+  publicToken: '0123456789abcdef0123456789abcdef'
+};
 const OTHER_TOKEN = 'shpss_SENTINEL_TOKEN_OF_ANOTHER_STORE';
 const IDENTITY = { data: { shop: { name: 'Harbour Lane' }, localization: { country: { currency: { isoCode: 'NZD' } } } } };
 
@@ -101,7 +118,11 @@ afterEach(async () => {
 type C = InstanceType<typeof Controller>;
 /** The project's session: what Site settings > Shopify's own saves go through, for a test to change the store directly. */
 const session = (c: C) => (c as unknown as { session: InstanceType<typeof ProjectSession> }).session;
-const connect = (c: C, connection: ShopifyConnection) => session(c).apply({ operations: [{ type: 'shopify.connect', connection } as unknown as EditOperation] }, { label: 'Connect', source: 'user' });
+const connect = (c: C, connection: ShopifyConnection) =>
+  session(c).apply(
+    { operations: [{ type: 'shopify.connect', connection } as unknown as EditOperation] },
+    { label: 'Connect', source: 'user' }
+  );
 
 async function openProject(): Promise<{ c: C; dir: string; key: string }> {
   const dir = temp('project');
@@ -126,12 +147,17 @@ describe('saving a store', () => {
   it('saves only a store whose test passes, under the ID its store keeps, and a new one for another store', async () => {
     const { c, dir, key } = await openProject();
     store();
-    const first = await c.shopifySave({ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: LIVE.publicToken } }, key);
+    const first = await c.shopifySave(
+      { draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: LIVE.publicToken } },
+      key
+    );
     expect(first, JSON.stringify(first)).toMatchObject({ ok: true, check: { state: 'connected-live' } });
     const saved = c.snapshot()!.state.site.shopify!;
     expect(saved).toMatchObject({ mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: LIVE.publicToken });
     // The same store, no token pasted: the ID and the token it has are kept.
-    expect(await c.shopifySave({ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: '' } }, key)).toMatchObject({ ok: true });
+    expect(await c.shopifySave({ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: '' } }, key)).toMatchObject({
+      ok: true
+    });
     expect(c.snapshot()!.state.site.shopify).toEqual(saved);
     // Another store: a new ID, and nothing of the store before.
     expect(await c.shopifySave({ draft: { mode: 'live', shopDomain: 'riverside.myshopify.com' } }, key)).toMatchObject({ ok: true });
@@ -142,13 +168,19 @@ describe('saving a store', () => {
     // A test that fails changes nothing: not the project, not its .env.
     const revision = c.snapshot()!.revision;
     store({ ListProducts: json({ errors: [{ message: 'Unauthorized' }] }, 401), ListCollections: json({}, 401) });
-    const refused = await c.shopifySave({ draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: 'ffffffffffffffffffffffffffffffff' } }, key);
+    const refused = await c.shopifySave(
+      { draft: { mode: 'live', shopDomain: 'harbour-lane.myshopify.com', publicToken: 'ffffffffffffffffffffffffffffffff' } },
+      key
+    );
     expect(refused).toMatchObject({ ok: false, check: { state: 'invalid-credentials' } });
     expect(c.snapshot()!.revision).toBe(revision);
     expect(c.snapshot()!.state.site.shopify).toEqual(other);
     expect(existsSync(join(dir, '.env'))).toBe(false);
     // Asked from an opening that is no longer the project's: refused before anything is asked.
-    expect(await c.shopifySave({ draft: { mode: 'mock', shopDomain: 'candles.mock.shop' } }, 'another-opening')).toEqual({ ok: false, message: 'No project is open.' });
+    expect(await c.shopifySave({ draft: { mode: 'mock', shopDomain: 'candles.mock.shop' } }, 'another-opening')).toEqual({
+      ok: false,
+      message: 'No project is open.'
+    });
   });
 
   it('never sends a private token kept for another store with a saved store’s test', async () => {
@@ -174,18 +206,27 @@ describe('disconnecting', () => {
   it('acts only on the store it was shown, and not over an endpoint the developer changed', async () => {
     const { c, dir, key } = await openProject();
     await connect(c, LIVE);
-    expect(await c.shopifyDisconnect({ connectionId: 'shop-other' }, key)).toMatchObject({ ok: false, message: expect.stringContaining('changed since this was shown') });
+    expect(await c.shopifyDisconnect({ connectionId: 'shop-other' }, key)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('changed since this was shown')
+    });
     await installShopifyEndpoints(dir, { domain: LIVE.shopDomain }, async (w) => (await w(), true));
     const cart = join(dir, shopifyEndpointFile(SHOPIFY_ENDPOINTS[2].route));
     writeFileSync(cart, `${readFileSync(cart, 'utf8')}// mine\n`);
     const revision = c.snapshot()!.revision;
-    expect(await c.shopifyDisconnect({ connectionId: LIVE.connectionId, endpoints: true }, key)).toMatchObject({ ok: false, message: expect.stringContaining('changed since it was installed') });
+    expect(await c.shopifyDisconnect({ connectionId: LIVE.connectionId, endpoints: true }, key)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('changed since it was installed')
+    });
     expect(c.snapshot()!.revision).toBe(revision);
     expect(c.snapshot()!.state.site.shopify).toEqual(LIVE);
     // Put back as it was: the store goes, with its endpoints and their address.
     writeFileSync(cart, readFileSync(cart, 'utf8').replace('// mine\n', ''));
     // Confirmed with no endpoints to remove, as the panel showed before they were installed: asked again.
-    expect(await c.shopifyDisconnect({ connectionId: LIVE.connectionId, endpoints: false }, key)).toMatchObject({ ok: false, message: expect.stringContaining('installed since this was shown') });
+    expect(await c.shopifyDisconnect({ connectionId: LIVE.connectionId, endpoints: false }, key)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('installed since this was shown')
+    });
     expect(existsSync(cart)).toBe(true);
     expect(await c.shopifyDisconnect({ connectionId: LIVE.connectionId, endpoints: true }, key)).toMatchObject({ ok: true });
     expect(c.snapshot()!.state.site.shopify).toBeUndefined();
@@ -202,7 +243,10 @@ describe('disconnecting', () => {
     // Installed while it had a server, which it no longer has: still shown, and taken away when confirmed.
     await connect(c, LIVE);
     await installShopifyEndpoints(dir, { domain: LIVE.shopDomain }, async (w) => (await w(), true));
-    expect(await c.shopifyStatus(key)).toMatchObject({ ok: true, status: { endpoints: { installed: SHOPIFY_ENDPOINTS.map((e) => shopifyEndpointFile(e.route)) } } });
+    expect(await c.shopifyStatus(key)).toMatchObject({
+      ok: true,
+      status: { endpoints: { installed: SHOPIFY_ENDPOINTS.map((e) => shopifyEndpointFile(e.route)) } }
+    });
     expect(await c.shopifyDisconnect({ connectionId: LIVE.connectionId, endpoints: true }, key)).toMatchObject({ ok: true });
     expect(existsSync(join(dir, shopifyEndpointFile(SHOPIFY_ENDPOINTS[0].route)))).toBe(false);
   });
@@ -210,11 +254,21 @@ describe('disconnecting', () => {
   it('never lets an install asked for meanwhile land between the endpoints going and the store going', async () => {
     const { c, dir, key } = await openProject();
     await updateSettings({ developerMode: true });
-    expect((await session(c).apply({ operations: [{ type: 'site.update', deployTarget: 'node' } as EditOperation] }, { label: 'Server', source: 'user' })).ok).toBe(true);
+    expect(
+      (
+        await session(c).apply(
+          { operations: [{ type: 'site.update', deployTarget: 'node' } as EditOperation] },
+          { label: 'Server', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     await connect(c, LIVE);
     expect(await c.shopifyInstallEndpoints({ connectionId: LIVE.connectionId }, key)).toMatchObject({ ok: true });
     const cart = join(dir, shopifyEndpointFile(SHOPIFY_ENDPOINTS[2].route));
-    const [gone, again] = await Promise.all([c.shopifyDisconnect({ connectionId: LIVE.connectionId, endpoints: true }, key), c.shopifyInstallEndpoints({ connectionId: LIVE.connectionId }, key)]);
+    const [gone, again] = await Promise.all([
+      c.shopifyDisconnect({ connectionId: LIVE.connectionId, endpoints: true }, key),
+      c.shopifyInstallEndpoints({ connectionId: LIVE.connectionId }, key)
+    ]);
     expect(gone).toMatchObject({ ok: true });
     // The install, asked for after it, finds the store gone: no endpoint is left importing what the site no longer makes.
     expect(again).toMatchObject({ ok: false });
@@ -231,7 +285,9 @@ describe('delivering a demo store’s website', () => {
     // A switch to a demo store lands just as the snapshot is taken, after the request's own check passed, and is
     // switched back to the live store at once: the open project is a live store's, the snapshot a demo's.
     await connect(c, LIVE);
-    const proto = Object.getPrototypeOf((c as unknown as { exports: object }).exports) as { snapshotSource: (...a: unknown[]) => Promise<unknown> };
+    const proto = Object.getPrototypeOf((c as unknown as { exports: object }).exports) as {
+      snapshotSource: (...a: unknown[]) => Promise<unknown>;
+    };
     const take = proto.snapshotSource;
     let switched = false;
     vi.spyOn(proto, 'snapshotSource').mockImplementation(async function (this: unknown, ...args: unknown[]) {
@@ -252,13 +308,19 @@ describe('delivering a demo store’s website', () => {
     expect(live.ok, live.message).toBe(true);
     await connect(c, DEMO);
     // Already a demo store's: stopped before anything is staged, until a demo of it is allowed.
-    expect(await c.exportStatic('folder')).toMatchObject({ ok: false, message: expect.stringContaining('Allow publishing a demo website') });
+    expect(await c.exportStatic('folder')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Allow publishing a demo website')
+    });
     expect(c.shopifyAllowDemo(true, key)).toEqual({ ok: true, demoAllowed: true });
     const allowed = await c.exportStatic('folder');
     expect(allowed.ok, allowed.message).toBe(true);
     // Allowed for that connection alone: another demo store asks again.
     await connect(c, { ...DEMO, connectionId: 'shop-demo2', shopDomain: 'coffee.mock.shop' });
-    expect(await c.exportStatic('folder')).toMatchObject({ ok: false, message: expect.stringContaining('Allow publishing a demo website') });
+    expect(await c.exportStatic('folder')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Allow publishing a demo website')
+    });
   });
 });
 
@@ -270,7 +332,10 @@ describe('a store’s pages in what the website export says it published (#3605)
     env.pick = async () => out;
     env.catalogue = ['products/linen-throw', 'products/oak-board', 'collections/summer', 'products/care-guide'];
     // A page of the site's own at a product's address is one of its pages.
-    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_care01', title: 'Care guide', route: '/products/care-guide/' }] })).ok).toBe(true);
+    expect(
+      (await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_care01', title: 'Care guide', route: '/products/care-guide/' }] }))
+        .ok
+    ).toBe(true);
     // A file of the site's own at a product's address, copied into the build from static/, is not one of them.
     const { mkdirSync } = await import('node:fs');
     mkdirSync(join(dir, 'static/products/spare'), { recursive: true });
@@ -288,7 +353,12 @@ describe('a store’s pages in what the website export says it published (#3605)
     await connect(c, LIVE);
     const f = store();
     const handles = (nodes: Array<{ handle: string }>) => new Set(nodes.map((n) => n.handle)).size;
-    expect(await c.shopifyCatalogueCount(key, 'count')).toEqual({ ok: true, connectionId: LIVE.connectionId, products: { count: handles(productsPage1.data.products.nodes), more: false }, collections: { count: handles(listCollections.data.collections.nodes), more: false } });
+    expect(await c.shopifyCatalogueCount(key, 'count')).toEqual({
+      ok: true,
+      connectionId: LIVE.connectionId,
+      products: { count: handles(productsPage1.data.products.nodes), more: false },
+      collections: { count: handles(listCollections.data.collections.nodes), more: false }
+    });
     expect(f.sent.length).toBeGreaterThan(0);
     expect(f.sent.every((call) => call.url.startsWith('https://harbour-lane.myshopify.com/'))).toBe(true);
     expect(f.problems).toEqual([]);
@@ -296,7 +366,9 @@ describe('a store’s pages in what the website export says it published (#3605)
     // Stopped when the dialog closes, and outlived by a change of store.
     store({ ListProducts: hang });
     const stopped = c.shopifyCatalogueCount(key, 'closing');
-    await vi.waitFor(() => expect((c as unknown as { shopify: { shopifyListings: Map<string, unknown> } }).shopify.shopifyListings.has('closing')).toBe(true));
+    await vi.waitFor(() =>
+      expect((c as unknown as { shopify: { shopifyListings: Map<string, unknown> } }).shopify.shopifyListings.has('closing')).toBe(true)
+    );
     c.stopShopifyCatalogue('closing');
     expect(await stopped).toMatchObject({ ok: false, stopped: true });
     // A count the store answers only once the site is connected to another store is that store's no longer.

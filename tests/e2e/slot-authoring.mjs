@@ -15,11 +15,14 @@ await openInspector(win);
 
 const snapshot = () => win.evaluate(async () => window.builder.project.snapshot());
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 /** The engine's refusal of a change, which must be refused. */
 const refusal = (operations) =>
   win.evaluate(async (operations) => {
@@ -30,7 +33,8 @@ const inspector = win.locator('#dock-panel-inspect');
 const panel = win.locator('.side-panel-view:not([hidden])');
 const band = win.locator('.mode-band');
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const expand = async (title) => {
   const head = inspector.locator('.section-head', { hasText: title }).first();
@@ -82,13 +86,18 @@ const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-ow
 const selectRow = async (nodeId) => {
   if (await row(nodeId).isVisible()) await row(nodeId).click();
   else await inStudio(` [data-so-node="${nodeId}"]`).first().dispatchEvent('click');
-  await eventually(async () => assert.equal(await row(nodeId).getAttribute('aria-selected'), 'true', `the ${nodeId} row is selected`), 15000);
+  await eventually(
+    async () => assert.equal(await row(nodeId).getAttribute('aria-selected'), 'true', `the ${nodeId} row is selected`),
+    15000
+  );
 };
 
 step('Add slot declares Buttons and places it inside the selected Body, in one Undo');
 await selectRow('body');
 await expand('Slots');
-await eventually(async () => assert.match(await inspector.locator('[data-slot-where]').innerText(), /goes inside Body/, 'the Inspector says where it goes'));
+await eventually(async () =>
+  assert.match(await inspector.locator('[data-slot-where]').innerText(), /goes inside Body/, 'the Inspector says where it goes')
+);
 const before = await design();
 assert.equal(before.slots, undefined, 'no slot is declared yet');
 assert.deepEqual(before.tree.nodes.body.children, [], 'Body is empty');
@@ -125,25 +134,40 @@ await form.getByRole('button', { name: 'Save' }).click();
 // only when the save is done.
 await eventually(async () => {
   const now = await snapshot();
-  assert.deepEqual(now.state.components[defId].slots, { buttons: { label: 'Actions', description: 'A short call to action', categories: ['media'], primitives: ['text'], max: 1 } }, 'saved');
+  assert.deepEqual(
+    now.state.components[defId].slots,
+    { buttons: { label: 'Actions', description: 'A short call to action', categories: ['media'], primitives: ['text'], max: 1 } },
+    'saved'
+  );
   assert.notEqual(now.revision, configuring, 'and the save is done');
 }, 30000);
 assert.equal((await snapshot()).revision, configuring + 1, 'in one change');
 await form.waitFor({ state: 'detached' });
-await eventually(async () => assert.match(await inspector.locator('[data-slot="buttons"]').innerText(), /Takes media components and text · At most 1/));
+await eventually(async () =>
+  assert.match(await inspector.locator('[data-slot="buttons"]').innerText(), /Takes media components and text · At most 1/)
+);
 
 step('Insert offers the placeholder of a slot the design no longer shows, and only then');
 await openRail('Insert');
 const slotTile = panel.locator('.insert-group[data-group="slots"] [data-key$=":buttons"]');
 assert.equal(await panel.locator('.insert-group[data-group="slots"]').count(), 0, 'nothing to offer while it is placed');
-await apply([{ type: 'node.remove', owner: { kind: 'component', id: defId }, nodeId: placeholders(await design())[0].id }], 'Take the placeholder out');
+await apply(
+  [{ type: 'node.remove', owner: { kind: 'component', id: defId }, nodeId: placeholders(await design())[0].id }],
+  'Take the placeholder out'
+);
 await slotTile.waitFor();
 assert.match(await slotTile.innerText(), /Actions slot/, 'named for the slot');
 // With a heading picked, it goes where Add slot would put it: inside the whole design, not beside the heading.
 await openRail('Layers');
 await selectRow('title');
 await openRail('Insert');
-await eventually(async () => assert.match(await win.locator(`[id="${await slotTile.getAttribute('aria-describedby')}"]`).textContent(), /^Goes inside Container$/, 'the tile says where it goes'));
+await eventually(async () =>
+  assert.match(
+    await win.locator(`[id="${await slotTile.getAttribute('aria-describedby')}"]`).textContent(),
+    /^Goes inside Container$/,
+    'the tile says where it goes'
+  )
+);
 await slotTile.click();
 await eventually(async () => {
   const def = await design();
@@ -167,28 +191,60 @@ await eventually(async () => {
   instance = Object.values((await snapshot()).state.pages[pageId].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId);
   assert.ok(instance, 'the card is on the page');
 }, 15000);
-const [{ nodeId: words }] = await apply([{ type: 'node.insert', owner: page, parentId: instance.id, slot: 'buttons', primitive: 'paragraph', text: 'Book your place' }], 'Fill the slot');
+const [{ nodeId: words }] = await apply(
+  [{ type: 'node.insert', owner: page, parentId: instance.id, slot: 'buttons', primitive: 'paragraph', text: 'Book your place' }],
+  'Fill the slot'
+);
 const held = async () => (await snapshot()).state.pages[pageId].nodes[instance.id].slots?.buttons;
 assert.deepEqual(await held(), [words], 'the slot holds the paragraph');
-assert.match(await refusal([{ type: 'node.insert', owner: page, parentId: instance.id, slot: 'buttons', primitive: 'image' }]), /“Actions” slot of “Offer card” takes media components and text, not an image/, 'an image is refused');
-assert.match(await refusal([{ type: 'node.insert', owner: page, parentId: instance.id, slot: 'buttons', primitive: 'paragraph' }]), /holds at most one item/, 'a second paragraph is refused');
-await eventually(async () => assert.equal(await frame.getByText('Book your place', { exact: true }).count(), 1, 'the page shows the slot’s content, once'), 30000);
+assert.match(
+  await refusal([{ type: 'node.insert', owner: page, parentId: instance.id, slot: 'buttons', primitive: 'image' }]),
+  /“Actions” slot of “Offer card” takes media components and text, not an image/,
+  'an image is refused'
+);
+assert.match(
+  await refusal([{ type: 'node.insert', owner: page, parentId: instance.id, slot: 'buttons', primitive: 'paragraph' }]),
+  /holds at most one item/,
+  'a second paragraph is refused'
+);
+await eventually(
+  async () => assert.equal(await frame.getByText('Book your place', { exact: true }).count(), 1, 'the page shows the slot’s content, once'),
+  30000
+);
 const wordsNode = (await snapshot()).state.pages[pageId].nodes[words];
 
 step('a tighter contract is refused with the engine’s reason, and the content stays');
 // Home remembers its paragraph as the place to come back to, so Go to placement below has to select the card itself.
 await openRail('Layers');
 await frame.locator(`[data-so-node="${words}"]`).first().dispatchEvent('click');
-await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${words}"]`).getAttribute('aria-selected'), 'true', 'the paragraph is selected on Home'), 15000);
+await eventually(
+  async () =>
+    assert.equal(
+      await win
+        .locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${words}"]`)
+        .getAttribute('aria-selected'),
+      'true',
+      'the paragraph is selected on Home'
+    ),
+  15000
+);
 await openStudio();
 await openRail('Layers');
 await selectRow('root');
 await expand('Slots');
-await eventually(async () => assert.match(await inspector.locator('[data-slot="buttons"]').innerText(), /Holds content on Home/, 'the section says where it holds content'));
+await eventually(async () =>
+  assert.match(
+    await inspector.locator('[data-slot="buttons"]').innerText(),
+    /Holds content on Home/,
+    'the section says where it holds content'
+  )
+);
 await inspector.locator('[data-slot="buttons"]').getByRole('button', { name: 'Edit Actions' }).click();
 await form.getByLabel('Holds at most').fill('0');
 await form.getByRole('button', { name: 'Save' }).click();
-await win.locator('.toast.error', { hasText: /Home: the “Actions” slot already holds more than 0\. Move some of it out first\./ }).waitFor();
+await win
+  .locator('.toast.error', { hasText: /Home: the “Actions” slot already holds more than 0\. Move some of it out first\./ })
+  .waitFor();
 assert.equal(await form.getByLabel('Holds at most').inputValue(), '0', 'the form keeps what was chosen');
 assert.equal((await design()).slots.buttons.max, 1, 'the contract is unchanged');
 assert.deepEqual(await held(), [words], 'and so is the page’s content');
@@ -211,7 +267,17 @@ assert.equal((await snapshot()).revision, unchanged, 'opening the review changes
 await review.getByRole('button', { name: 'Go to placement: Home' }).click();
 await review.waitFor({ state: 'detached' });
 await band.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${instance.id}"]`).getAttribute('aria-selected'), 'true', 'the card is selected on Home'), 15000);
+await eventually(
+  async () =>
+    assert.equal(
+      await win
+        .locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${instance.id}"]`)
+        .getAttribute('aria-selected'),
+      'true',
+      'the card is selected on Home'
+    ),
+  15000
+);
 assert.ok((await design()).slots?.buttons, 'the slot stays');
 assert.deepEqual(await held(), [words], 'with its content');
 assert.deepEqual((await snapshot()).state.pages[pageId].nodes[words], wordsNode, 'word for word');

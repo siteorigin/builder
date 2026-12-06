@@ -20,11 +20,26 @@ const { WORK, cleanup } = scratch('child-pages');
 const { app, win, errors } = await launch(WORK);
 
 let root = null;
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.xml': 'application/xml', '.txt': 'text/plain' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.xml': 'application/xml',
+  '.txt': 'text/plain'
+};
 // A static host serving the export under /studio/, as a site published below its domain's root.
 const server = createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
-  const send = (status, body, type = 'text/plain') => (res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }), res.end(body));
+  const send = (status, body, type = 'text/plain') => (
+    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }),
+    res.end(body)
+  );
   if (!root || !path.startsWith('/studio/')) return send(404, 'Not found');
   let file = normalize(join(root, path.slice('/studio/'.length)));
   const rel = relative(root, file);
@@ -41,23 +56,39 @@ const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 let browser = null;
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 const pageBy = async (title) => Object.values((await snapshot()).state.pages).find((p) => p.title === title);
 const menuRows = async () => {
   const s = (await snapshot()).state;
   const header = s.site.shell.header;
-  return header.nodes[header.rootIds[0]].props.links.map((i) => ({ id: i.id, row: `${i.sub ? '  ' : ''}${i.label}`, target: i.link?.target }));
+  return header.nodes[header.rootIds[0]].props.links.map((i) => ({
+    id: i.id,
+    row: `${i.sub ? '  ' : ''}${i.label}`,
+    target: i.link?.target
+  }));
 };
 const pagesPanel = () => win.locator('.side-panel-view:not([hidden]) .pages-list');
 const pageRow = (title) => pagesPanel().locator('[data-page]', { hasText: title }).first();
-const outline = () => pagesPanel().locator('[data-page]').evaluateAll((rows) => rows.map((r) => `${'  '.repeat(Number(r.style.getPropertyValue('--depth') || 0))}${r.querySelector('.page-title').textContent}`));
+const outline = () =>
+  pagesPanel()
+    .locator('[data-page]')
+    .evaluateAll((rows) =>
+      rows.map((r) => `${'  '.repeat(Number(r.style.getPropertyValue('--depth') || 0))}${r.querySelector('.page-title').textContent}`)
+    );
 const inspector = () => win.locator('#dock-panel-inspect');
 
 try {
-  const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+  const frame = await createProject(win, {
+    name: 'Harbour Lane Studio',
+    parentDir: join(WORK, 'sites'),
+    starter: 'business',
+    sampleImages: false
+  });
   const site = await apply([{ type: 'site.update', baseUrl: 'https://example.test/studio/' }], 'Set the public address');
   assert.equal(site.ok, true, 'the site is published under /studio/');
-  if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
+  if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail [aria-label="Pages"]').click();
 
   step('add Lookbook, then Kitchens inside it from Lookbook’s options');
   await win.locator('.pages-head-add').click();
@@ -72,13 +103,19 @@ try {
   assert.equal(await win.locator('#pages-add-inside').inputValue(), lookbook.id, 'the form starts inside Lookbook');
   await win.getByLabel('New page title').fill('Kitchens');
   assert.equal(await win.locator('#pages-add-route .value').innerText(), '/lookbook/kitchens/', 'the address previews inside Lookbook');
-  assert.match(await win.locator('.pages-add-form').innerText(), /Add to header menu, under Lookbook/, 'the form says where the menu link goes');
+  assert.match(
+    await win.locator('.pages-add-form').innerText(),
+    /Add to header menu, under Lookbook/,
+    'the form says where the menu link goes'
+  );
   // A page inside another starts out of the menu; asked for, its link goes under its parent's.
   const navBox = win.locator('.pages-add-form').getByRole('checkbox', { name: /Add to header menu/ });
   assert.equal(await navBox.isChecked(), false, 'a page inside another is left out of the menu unless asked');
   await navBox.check();
   await win.locator('.pages-add-actions .btn-primary').click();
-  await eventually(async () => assert.equal((await pageBy('Kitchens'))?.route, '/lookbook/kitchens/', 'Kitchens gets the previewed address'));
+  await eventually(async () =>
+    assert.equal((await pageBy('Kitchens'))?.route, '/lookbook/kitchens/', 'Kitchens gets the previewed address')
+  );
   const kitchens = await pageBy('Kitchens');
 
   step('Pages shows Kitchens inside Lookbook, and the header menu groups its link under Lookbook’s');
@@ -88,7 +125,10 @@ try {
   const titleX = async (title) => (await pageRow(title).locator('.page-title').boundingBox()).x;
   assert.ok((await titleX('Kitchens')) >= (await titleX('Lookbook')) + 12, 'Kitchens is shown indented under Lookbook');
   const rows = await menuRows();
-  assert.deepEqual(rows.map((r) => r.row), ['Home', 'About', 'Contact', 'Lookbook', '  Kitchens']);
+  assert.deepEqual(
+    rows.map((r) => r.row),
+    ['Home', 'About', 'Contact', 'Lookbook', '  Kitchens']
+  );
   const kitchensItem = rows.find((r) => r.target === kitchens.id);
 
   step('Edit menu shows the grouping, and ungrouping the link leaves the page where it is');
@@ -96,7 +136,12 @@ try {
   await win.getByRole('menuitem', { name: /^Edit header menu…/ }).click();
   const list = inspector().locator('[data-list="links"]');
   const nested = list.locator('.list-editor-item.nested');
-  await eventually(async () => assert.ok(await list.evaluate((el) => !!document.activeElement?.matches('.list-editor-head .title') && el.contains(document.activeElement)), 'focus lands on the first of the menu’s links'));
+  await eventually(async () =>
+    assert.ok(
+      await list.evaluate((el) => !!document.activeElement?.matches('.list-editor-head .title') && el.contains(document.activeElement)),
+      'focus lands on the first of the menu’s links'
+    )
+  );
   await eventually(async () => assert.equal(await nested.count(), 1, 'one link is under another'));
   assert.match(await nested.locator('.title').innerText(), /Kitchens/);
   assert.match(await nested.locator('.list-editor-meta').first().innerText(), /Under Lookbook/);
@@ -104,15 +149,31 @@ try {
   const sub = nested.getByRole('switch', { name: 'Show under the link above' });
   assert.equal(await sub.getAttribute('aria-checked'), 'true');
   await sub.click();
-  await eventually(async () => assert.deepEqual((await menuRows()).map((r) => r.row), ['Home', 'About', 'Contact', 'Lookbook', 'Kitchens']));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await menuRows()).map((r) => r.row),
+      ['Home', 'About', 'Contact', 'Lookbook', 'Kitchens']
+    )
+  );
   // The project holds the change before this window hears of it: the list follows once it does.
-  await eventually(async () => assert.equal(await list.locator('.list-editor-item.nested').count(), 0, 'the row is no longer shown under Lookbook'));
+  await eventually(async () =>
+    assert.equal(await list.locator('.list-editor-item.nested').count(), 0, 'the row is no longer shown under Lookbook')
+  );
   assert.equal((await pageBy('Kitchens')).route, '/lookbook/kitchens/', 'the page stays inside Lookbook');
   await list.locator('.list-editor-item', { hasText: 'Kitchens' }).getByRole('switch', { name: 'Show under the link above' }).click();
-  await eventually(async () => assert.deepEqual((await menuRows()).map((r) => r.row), ['Home', 'About', 'Contact', 'Lookbook', '  Kitchens']));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await menuRows()).map((r) => r.row),
+      ['Home', 'About', 'Contact', 'Lookbook', '  Kitchens']
+    )
+  );
 
   step('a first export publishes Kitchens at /lookbook/kitchens/, so the address is kept working when it moves');
-  const firstExport = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), join(WORK, 'export-first')), 300000, 'First export');
+  const firstExport = await withTimeout(
+    win.evaluate((dest) => window.builderTest.exportStatic(dest), join(WORK, 'export-first')),
+    300000,
+    'First export'
+  );
   assert.equal(firstExport.ok, true, `the first export succeeds: ${firstExport.message}`);
 
   step('move Kitchens into Work from its page settings: it is listed in Work, the menu stays as it was');
@@ -135,9 +196,17 @@ try {
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
   const after = await menuRows();
-  assert.deepEqual(after.map((r) => r.row), ['Home', 'About', 'Contact', 'Lookbook', '  Kitchens'], 'the menu link stays under Lookbook');
+  assert.deepEqual(
+    after.map((r) => r.row),
+    ['Home', 'About', 'Contact', 'Lookbook', '  Kitchens'],
+    'the menu link stays under Lookbook'
+  );
   assert.equal(after.find((r) => r.target === kitchens.id)?.id, kitchensItem.id, 'it is the same link, still leading to Kitchens');
-  assert.deepEqual((await snapshot()).state.site.redirects, [{ from: '/lookbook/kitchens/', pageId: kitchens.id }], 'the old address keeps leading to Kitchens');
+  assert.deepEqual(
+    (await snapshot()).state.site.redirects,
+    [{ from: '/lookbook/kitchens/', pageId: kitchens.id }],
+    'the old address keeps leading to Kitchens'
+  );
 
   step('a reorder that lists Kitchens apart from Work saves it in Work’s section all the same (#2716)');
   const order = (await snapshot()).state.site.pageOrder;
@@ -145,7 +214,11 @@ try {
   // Work moves ahead of Lookbook too, so the list shows when it has the new order.
   const apart = [...order.filter((id) => ![kitchens.id, workId, lookbookId].includes(id)), kitchens.id, workId, lookbookId];
   assert.equal((await apply([{ type: 'page.reorder', pageIds: apart }], 'List Kitchens before Work')).ok, true);
-  assert.deepEqual((await snapshot()).state.site.pageOrder.slice(-3), [workId, kitchens.id, lookbookId], 'Kitchens is saved straight after Work, the page it is inside');
+  assert.deepEqual(
+    (await snapshot()).state.site.pageOrder.slice(-3),
+    [workId, kitchens.id, lookbookId],
+    'Kitchens is saved straight after Work, the page it is inside'
+  );
   await eventually(async () => assert.deepEqual(await outline(), ['Home', 'About', 'Contact', 'Work', '  Kitchens', 'Lookbook']));
   assert.equal(await pageRow('Kitchens').getAttribute('aria-description'), '/work/kitchens/');
   assert.equal(await pageRow('Kitchens').getAttribute('aria-level'), '2', 'Pages says it is inside Work');
@@ -160,11 +233,19 @@ try {
   await win.getByLabel('New page title').fill('お問い合わせ');
   assert.equal(await win.locator('#pages-add-route .value').innerText(), '/お問い合わせ/', 'the address previews as the title reads');
   // Left out of the menu, so the menu the keyboard steps below walk through stays as it is.
-  await win.locator('.pages-add-form').getByRole('checkbox', { name: /Add to header menu/ }).uncheck();
+  await win
+    .locator('.pages-add-form')
+    .getByRole('checkbox', { name: /Add to header menu/ })
+    .uncheck();
   await win.locator('.pages-add-actions .btn-primary').click();
-  await eventually(async () => assert.equal((await pageBy('お問い合わせ'))?.route, '/お問い合わせ/', 'the page gets the previewed address'));
+  await eventually(async () =>
+    assert.equal((await pageBy('お問い合わせ'))?.route, '/お問い合わせ/', 'the page gets the previewed address')
+  );
   const contactJa = await pageBy('お問い合わせ');
-  assert.deepEqual((await menuRows()).map((r) => r.row), menuBefore);
+  assert.deepEqual(
+    (await menuRows()).map((r) => r.row),
+    menuBefore
+  );
   await pageRow('お問い合わせ').hover();
   await pageRow('お問い合わせ').getByRole('button', { name: 'お問い合わせ options' }).click();
   await win.getByRole('menuitem', { name: 'Page settings' }).click();
@@ -173,23 +254,40 @@ try {
   // An address that can't be one is refused beside the field, in the field's own words, and what was typed stays.
   await addressField.fill('/bad!/');
   await addressField.press('Enter');
-  await eventually(async () => assert.match(await inspector().locator('.field-error').innerText(), /"bad!" can’t be part of an address/, 'the reason is given beside the field'));
+  await eventually(async () =>
+    assert.match(
+      await inspector().locator('.field-error').innerText(),
+      /"bad!" can’t be part of an address/,
+      'the reason is given beside the field'
+    )
+  );
   assert.equal(await addressField.inputValue(), '/bad!/', 'the typed address stays in the field');
   assert.equal((await pageBy('お問い合わせ')).route, '/お問い合わせ/', 'nothing is saved');
   await addressField.press('Escape');
   await eventually(async () => assert.equal(await addressField.inputValue(), '/お問い合わせ/', 'Escape puts the saved address back'));
   // One typed, one copied from a browser's address bar with its escapes.
-  for (const [typed, route] of [['/連絡先/', '/連絡先/'], [encodeURI('/お問い合わせ/'), '/お問い合わせ/']]) {
+  for (const [typed, route] of [
+    ['/連絡先/', '/連絡先/'],
+    [encodeURI('/お問い合わせ/'), '/お問い合わせ/']
+  ]) {
     await addressField.fill(typed);
     await addressField.press('Enter');
     await eventually(async () => assert.equal((await pageBy('お問い合わせ')).route, route, `the address ${typed} is kept as ${route}`));
     await eventually(async () => assert.equal(await addressField.inputValue(), route, 'the field shows the address the page has'));
     if (route !== '/連絡先/') continue;
     // Published at /連絡先/ before it moves back, so that address is kept working.
-    const published = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), join(WORK, 'export-second')), 300000, 'Second export');
+    const published = await withTimeout(
+      win.evaluate((dest) => window.builderTest.exportStatic(dest), join(WORK, 'export-second')),
+      300000,
+      'Second export'
+    );
     assert.equal(published.ok, true, `the second export succeeds: ${published.message}`);
   }
-  assert.deepEqual((await snapshot()).state.site.redirects.find((r) => r.pageId === contactJa.id), { from: '/連絡先/', pageId: contactJa.id }, 'the address it left keeps leading to it');
+  assert.deepEqual(
+    (await snapshot()).state.site.redirects.find((r) => r.pageId === contactJa.id),
+    { from: '/連絡先/', pageId: contactJa.id },
+    'the address it left keeps leading to it'
+  );
 
   step('in Preview, the editor follows a visitor to the page, and back');
   await pageRow('Home').click();
@@ -199,9 +297,25 @@ try {
   const pill = win.getByRole('group', { name: 'Preview', exact: true });
   const pageShown = win.locator('.toolbar-page .page');
   // The Japanese page changed outside the visible Home preview, so Home need not report its revision.
-  await eventually(async () => assert.equal(await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')), true, 'the page is ready for a visitor'), 30000);
+  await eventually(
+    async () =>
+      assert.equal(
+        await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')),
+        true,
+        'the page is ready for a visitor'
+      ),
+    30000
+  );
   const publishedRevision = (await snapshot()).revision;
-  await eventually(async () => assert.equal(await win.evaluate((at) => window.builder.project.previewRouteReady('/お問い合わせ/', at), publishedRevision), true, 'the Japanese route is ready for browser navigation'), 30000);
+  await eventually(
+    async () =>
+      assert.equal(
+        await win.evaluate((at) => window.builder.project.previewRouteReady('/お問い合わせ/', at), publishedRevision),
+        true,
+        'the Japanese route is ready for browser navigation'
+      ),
+    30000
+  );
   // This sequence created and renamed several routes. Load the published route table before testing the visitor's
   // navigation, so a pending full reload cannot replace the document midway through the check.
   const visitorFrame = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
@@ -231,11 +345,19 @@ try {
 
   step('static export, served under /studio/');
   root = join(WORK, 'export');
-  const r = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), root), 300000, 'Static export');
+  const r = await withTimeout(
+    win.evaluate((dest) => window.builderTest.exportStatic(dest), root),
+    300000,
+    'Static export'
+  );
   assert.equal(r.ok, true, `static export succeeds: ${r.message} ${r.warnings?.join(' ') ?? ''}`);
   const served = await (await fetch(`${ORIGIN}/studio/work/kitchens/`)).text();
   assert.match(served, /<h1[^>]*>\s*Kitchens\s*</, 'the nested address loads directly, with its content in the first HTML');
-  assert.match(served, /<ul id="so-sub:[^"]+" class="so-header__sub[^"]*">/, 'the submenu is in the HTML, which hides it only by its styles until the script starts (#2256)');
+  assert.match(
+    served,
+    /<ul id="so-sub:[^"]+" class="so-header__sub[^"]*">/,
+    'the submenu is in the HTML, which hides it only by its styles until the script starts (#2256)'
+  );
   assert.doesNotMatch(served, /data-so-|siteorigin-bridge/, 'no editor instrumentation');
   assert.ok(existsSync(join(root, 'お問い合わせ', 'index.html')), 'the page in Japanese is written at its address as written');
   const servedJa = await fetch(`${ORIGIN}/studio/${encodeURI('お問い合わせ')}/`);
@@ -246,7 +368,8 @@ try {
 
   browser = await chromium.launch();
   /** Wait until the header has hydrated: once mounted, it publishes its height on the page root. */
-  const hydrated = (page) => page.waitForFunction(() => document.documentElement.style.getPropertyValue('--so-header-offset') !== '', null, { timeout: 30000 });
+  const hydrated = (page) =>
+    page.waitForFunction(() => document.documentElement.style.getPropertyValue('--so-header-offset') !== '', null, { timeout: 30000 });
   const expanded = (toggle) => toggle.getAttribute('aria-expanded');
   // The phone menu is a native disclosure: its open attribute is its state.
   const menuOpen = (p) => p.evaluate(() => document.querySelector('.so-header__menu').open);
@@ -305,7 +428,11 @@ try {
   assert.deepEqual(await nav.locator('[aria-current="page"]').allInnerTexts(), ['Kitchens'], 'only the open page is marked current');
   assert.equal(await nav.locator('li.so-header__group--current').count(), 1, 'its parent link is marked as the section');
   const color = (l) => l.evaluate((el) => getComputedStyle(el).color);
-  assert.notEqual(await color(nav.getByRole('link', { name: 'Lookbook', exact: true })), await color(nav.getByRole('link', { name: 'About', exact: true })), 'the section link stands out from the others');
+  assert.notEqual(
+    await color(nav.getByRole('link', { name: 'Lookbook', exact: true })),
+    await color(nav.getByRole('link', { name: 'About', exact: true })),
+    'the section link stands out from the others'
+  );
   // Choosing the page already open changes no address, and still closes the submenu.
   await toggle.click();
   await eventually(async () => assert.equal(await expanded(toggle), 'true'));

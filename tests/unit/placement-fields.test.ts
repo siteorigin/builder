@@ -46,9 +46,11 @@ const home = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePage
 const pageAt = (s: ProjectState, route: string) => Object.values(s.pages).find((p) => p.route === route);
 const withForm = (s: ProjectState) => applyOperations(s, [{ type: 'node.insert', owner: home(s), componentId: 'contact.form' }]).state;
 const placed = (s: ProjectState, pageId: string, nodeId: string) => s.pages[pageId].nodes[nodeId] as InstanceNode;
-const fieldsOf = (out: { content: unknown }) => ((out.content as { error?: { details?: { fields?: Array<{ field: string }> } } }).error?.details?.fields ?? []).map((f) => f.field);
+const fieldsOf = (out: { content: unknown }) =>
+  ((out.content as { error?: { details?: { fields?: Array<{ field: string }> } } }).error?.details?.fields ?? []).map((f) => f.field);
 const updater = (s: ProjectState, target: SelectionTarget) => selectionTools(s, target)!.find((t) => t.name === 'update_selected_props')!;
-const params = (s: ProjectState, target: SelectionTarget) => (updater(s, target).parameters as { properties: Record<string, unknown> }).properties;
+const params = (s: ProjectState, target: SelectionTarget) =>
+  (updater(s, target).parameters as { properties: Record<string, unknown> }).properties;
 const upsert = (host: ToolHost, args: unknown, id: string) => executeTool('upsert_page_with_sections', JSON.stringify(args), host, id);
 /** Hero's code without the id={so_id} that places its anchor: it still takes an entrance. */
 function heroWithoutAnchor(s: ProjectState): string {
@@ -87,7 +89,12 @@ describe('anchors, entrances and form tools in the selection tool (#2052)', () =
     expect(Object.keys(params(s, target))).toEqual(expect.arrayContaining(['webmcpToolName', 'webmcpToolDescription']));
     expect(updater(s, target).brief).toContain('the webmcp fields.');
     const { host, state } = hostFor(s, { kind: 'selection', owner: home(s), nodeId, label: 'the form' }, target);
-    const out = await executeTool('update_selected_props', JSON.stringify({ webmcpToolName: 'book_a_class', webmcpToolDescription: 'Book a yoga class.' }), host, 'c1');
+    const out = await executeTool(
+      'update_selected_props',
+      JSON.stringify({ webmcpToolName: 'book_a_class', webmcpToolDescription: 'Book a yoga class.' }),
+      host,
+      'c1'
+    );
     expect(out.ok).toBe(true);
     expect(placed(state(), s.site.homePageId, nodeId).webmcp).toEqual({ toolName: 'book_a_class', toolDescription: 'Book a yoga class.' });
 
@@ -109,7 +116,12 @@ describe('anchors, entrances and form tools in the selection tool (#2052)', () =
     ({ host, state } = hostFor(state(), authority, { owner: home(s), nodeId: second }));
     const bad = await executeTool('update_selected_props', JSON.stringify({ appear: 'fade-up' }), host, 'c2');
     expect(fieldsOf(bad)).toEqual(['appear']);
-    const taken = await executeTool('update_selected_props', JSON.stringify({ anchor: 'pricing', props: { heading: 'Plans' } }), host, 'c3');
+    const taken = await executeTool(
+      'update_selected_props',
+      JSON.stringify({ anchor: 'pricing', props: { heading: 'Plans' } }),
+      host,
+      'c3'
+    );
     expect(taken.ok).toBe(false);
     expect(JSON.stringify(taken.content)).toContain('already uses the anchor');
     expect(placed(state(), s.site.homePageId, second).anchor).toBeUndefined();
@@ -145,11 +157,18 @@ describe('anchors, entrances and form tools in the selection tool (#2052)', () =
     // The hero's heading, as the editor sends a code part: the text its code shows there.
     const sectionId = page.rootIds[0];
     const def = s.components[(page.nodes[sectionId] as InstanceNode).definitionId];
-    const part = { owner: home(s), nodeId: sectionId, partId: 'heading', texts: { sourceHash: sourceHash(def.source!), paths: ['heading'] } };
+    const part = {
+      owner: home(s),
+      nodeId: sectionId,
+      partId: 'heading',
+      texts: { sourceHash: sourceHash(def.source!), paths: ['heading'] }
+    };
     const tool = updater(s, part);
     const shown = Object.keys((tool.parameters as { properties: Record<string, { properties?: object }> }).properties);
     expect(shown).toEqual(['props']);
-    expect(Object.keys((tool.parameters as { properties: { props: { properties: object } } }).properties.props.properties)).toEqual(['heading']);
+    expect(Object.keys((tool.parameters as { properties: { props: { properties: object } } }).properties.props.properties)).toEqual([
+      'heading'
+    ]);
     expect(tool.brief).toBe(SELECTION_BRIEFS.update_selected_props);
     const inPart = hostFor(s, { kind: 'selection', owner: home(s), nodeId: sectionId, label: 'the heading' }, part);
     const refused = await executeTool('update_selected_props', JSON.stringify({ anchor: 'top' }), inPart.host, 'c2');
@@ -166,7 +185,11 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
       host,
       {
         slug: 'classes',
-        sections: [{ componentId: 'intro.page', props: { heading: 'Classes' } }, { componentId: 'features.grid' }, { componentId: 'contact.form' }],
+        sections: [
+          { componentId: 'intro.page', props: { heading: 'Classes' } },
+          { componentId: 'features.grid' },
+          { componentId: 'contact.form' }
+        ],
         placements: [
           { index: 0, appear: 'fade' },
           { index: 1, anchor: 'classes', appear: 'lift' },
@@ -187,7 +210,11 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
     expect((out.content as unknown as { sections: Array<{ nodeId: string }> }).sections.map((x) => x.nodeId)).toEqual(page.rootIds);
 
     // Updated in place: a field left out keeps its value; "" clears one.
-    const again = await upsert(host, { slug: 'classes', sections: [{ componentId: 'features.grid' }], placements: [{ index: 0, appear: '' }] }, 'c2');
+    const again = await upsert(
+      host,
+      { slug: 'classes', sections: [{ componentId: 'features.grid' }], placements: [{ index: 0, appear: '' }] },
+      'c2'
+    );
     expect(again.ok).toBe(true);
     const kept = pageAt(state(), '/classes/')!.nodes[grid.id] as InstanceNode;
     expect(kept.anchor).toBe('classes');
@@ -203,18 +230,40 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
         slug: 'pricing',
         title: 'Pricing',
         sections: [{ componentId: 'features.grid' }, { componentId: 'cta.banner' }, { componentId: 'intro.page' }],
-        placements: [{ index: 0, anchor: 'pricing' }, { index: 1, anchor: '#pricing' }, { index: 2, appear: 'bounce', webmcpToolName: 'x' }]
+        placements: [
+          { index: 0, anchor: 'pricing' },
+          { index: 1, anchor: '#pricing' },
+          { index: 2, appear: 'bounce', webmcpToolName: 'x' }
+        ]
       },
       'c1'
     );
     expect(out.ok).toBe(false);
     expect(fieldsOf(out).sort()).toEqual(['placements[2].appear', 'placements[2].webmcpToolName']);
-    const fixed = await upsert(host, { slug: 'pricing', repair: true, sections: [{ index: 2, componentId: 'intro.page' }], placements: [{ index: 2, appear: '', webmcpToolName: '' }] }, 'c2');
+    const fixed = await upsert(
+      host,
+      {
+        slug: 'pricing',
+        repair: true,
+        sections: [{ index: 2, componentId: 'intro.page' }],
+        placements: [{ index: 2, appear: '', webmcpToolName: '' }]
+      },
+      'c2'
+    );
     // The other two still share one anchor, kept in the draft: the second is named by its field there.
     expect(fixed.ok).toBe(false);
     expect(fieldsOf(fixed)).toEqual(['sections[1].placement.anchor']);
     expect(pageAt(state(), '/pricing/')).toBeUndefined();
-    const done = await upsert(host, { slug: 'pricing', repair: true, sections: [{ index: 1, componentId: 'cta.banner' }], placements: [{ index: 1, anchor: 'contact-us' }] }, 'c3');
+    const done = await upsert(
+      host,
+      {
+        slug: 'pricing',
+        repair: true,
+        sections: [{ index: 1, componentId: 'cta.banner' }],
+        placements: [{ index: 1, anchor: 'contact-us' }]
+      },
+      'c3'
+    );
     expect(done.ok).toBe(true);
     const page = pageAt(state(), '/pricing/')!;
     expect(page.title).toBe('Pricing');
@@ -225,10 +274,30 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
     const s = createStarterState('business', 'Test', false);
     const { host, state } = hostFor(s, { kind: 'site' });
     // Listed out of section order: each placement goes by its index, not its position.
-    const out = await upsert(host, { slug: 'book', sections: [{ componentId: 'intro.page' }, { componentId: 'features.grid' }], placements: [{ index: 1, anchor: 'book', appear: 'bounce', webmcpToolName: 'x' }, { index: 0, appear: 'fade' }] }, 'c1');
+    const out = await upsert(
+      host,
+      {
+        slug: 'book',
+        sections: [{ componentId: 'intro.page' }, { componentId: 'features.grid' }],
+        placements: [
+          { index: 1, anchor: 'book', appear: 'bounce', webmcpToolName: 'x' },
+          { index: 0, appear: 'fade' }
+        ]
+      },
+      'c1'
+    );
     expect(fieldsOf(out).sort()).toEqual(['placements[0].appear', 'placements[0].webmcpToolName']);
     // The repair fixes the entrance and withdraws the tool name; the anchor sent before stays.
-    const done = await upsert(host, { slug: 'book', repair: true, sections: [{ index: 1, componentId: 'features.grid', props: { heading: 'Book' } }], placements: [{ index: 1, appear: 'lift', webmcpToolName: '' }] }, 'c2');
+    const done = await upsert(
+      host,
+      {
+        slug: 'book',
+        repair: true,
+        sections: [{ index: 1, componentId: 'features.grid', props: { heading: 'Book' } }],
+        placements: [{ index: 1, appear: 'lift', webmcpToolName: '' }]
+      },
+      'c2'
+    );
     expect(done.ok).toBe(true);
     const page = pageAt(state(), '/book/')!;
     const [intro, grid] = page.rootIds.map((id) => page.nodes[id] as InstanceNode);
@@ -240,8 +309,32 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
   it('gives a repair that sends one index twice the placement on the entry that is kept', async () => {
     const s = createStarterState('business', 'Test', false);
     const { host, state } = hostFor(s, { kind: 'site' });
-    expect((await upsert(host, { slug: 'twice', sections: [{ componentId: 'intro.page' }, { componentId: 'features.grid' }], placements: [{ index: 1, appear: 'bounce' }] }, 'c1')).ok).toBe(false);
-    const done = await upsert(host, { slug: 'twice', repair: true, sections: [{ index: 1, componentId: 'features.grid', props: { heading: 'First' } }, { index: 1, componentId: 'features.grid', props: { heading: 'Second' } }], placements: [{ index: 1, appear: 'lift' }] }, 'c2');
+    expect(
+      (
+        await upsert(
+          host,
+          {
+            slug: 'twice',
+            sections: [{ componentId: 'intro.page' }, { componentId: 'features.grid' }],
+            placements: [{ index: 1, appear: 'bounce' }]
+          },
+          'c1'
+        )
+      ).ok
+    ).toBe(false);
+    const done = await upsert(
+      host,
+      {
+        slug: 'twice',
+        repair: true,
+        sections: [
+          { index: 1, componentId: 'features.grid', props: { heading: 'First' } },
+          { index: 1, componentId: 'features.grid', props: { heading: 'Second' } }
+        ],
+        placements: [{ index: 1, appear: 'lift' }]
+      },
+      'c2'
+    );
     expect(done.ok).toBe(true);
     const page = pageAt(state(), '/twice/')!;
     expect(page.nodes[page.rootIds[1]]).toMatchObject({ appear: 'lift', props: { heading: 'Second' } });
@@ -251,16 +344,55 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
     const s = createStarterState('business', 'Test', false);
     const { host, state } = hostFor(s, { kind: 'site' });
     const two = [{ componentId: 'features.grid' }, { componentId: 'cta.banner' }];
-    expect((await upsert(host, { slug: 'plans', sections: two, placements: [{ index: 0, anchor: 'pricing' }, { index: 1, anchor: 'contact' }] }, 'c1')).ok).toBe(true);
-    const swapped = await upsert(host, { slug: 'plans', sections: two, placements: [{ index: 0, anchor: 'contact' }, { index: 1, anchor: 'pricing' }] }, 'c2');
+    expect(
+      (
+        await upsert(
+          host,
+          {
+            slug: 'plans',
+            sections: two,
+            placements: [
+              { index: 0, anchor: 'pricing' },
+              { index: 1, anchor: 'contact' }
+            ]
+          },
+          'c1'
+        )
+      ).ok
+    ).toBe(true);
+    const swapped = await upsert(
+      host,
+      {
+        slug: 'plans',
+        sections: two,
+        placements: [
+          { index: 0, anchor: 'contact' },
+          { index: 1, anchor: 'pricing' }
+        ]
+      },
+      'c2'
+    );
     expect(swapped.ok).toBe(true);
     const page = () => pageAt(state(), '/plans/')!;
     expect(page().rootIds.map((id) => (page().nodes[id] as InstanceNode).anchor)).toEqual(['contact', 'pricing']);
     // Kept, the grid still holds its anchor, so another section cannot take it.
-    const taken = await upsert(host, { slug: 'plans', sections: [{ componentId: 'intro.page' }], placements: [{ index: 0, anchor: 'contact' }] }, 'c3');
+    const taken = await upsert(
+      host,
+      { slug: 'plans', sections: [{ componentId: 'intro.page' }], placements: [{ index: 0, anchor: 'contact' }] },
+      'c3'
+    );
     expect(fieldsOf(taken)).toEqual(['placements[0].anchor']);
     // Removed in the same call, it lets it go.
-    const replaced = await upsert(host, { slug: 'plans', removeOtherSections: true, sections: [{ componentId: 'intro.page' }], placements: [{ index: 0, anchor: '#contact' }] }, 'c4');
+    const replaced = await upsert(
+      host,
+      {
+        slug: 'plans',
+        removeOtherSections: true,
+        sections: [{ componentId: 'intro.page' }],
+        placements: [{ index: 0, anchor: '#contact' }]
+      },
+      'c4'
+    );
     expect(replaced.ok).toBe(true);
     expect(page().rootIds.map((id) => (page().nodes[id] as InstanceNode).anchor)).toEqual(['contact']);
   });
@@ -269,10 +401,26 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
     const s = createStarterState('business', 'Test', false);
     const heroDef = heroWithoutAnchor(s);
     const { host } = hostFor(s, { kind: 'site' });
-    const out = await upsert(host, { slug: 'start', sections: [{ componentId: 'hero.split' }], placements: [{ index: 0, anchor: 'top', appear: 'lift' }] }, 'c1');
+    const out = await upsert(
+      host,
+      { slug: 'start', sections: [{ componentId: 'hero.split' }], placements: [{ index: 0, anchor: 'top', appear: 'lift' }] },
+      'c1'
+    );
     expect(fieldsOf(out)).toEqual(['placements[0].anchor']);
     // A placement must name a section the call sends, once.
-    const stray = await upsert(host, { slug: 'start', sections: [{ componentId: 'intro.page' }], placements: [{ index: 3, appear: 'fade' }, { index: 0, appear: 'fade' }, { index: 0, appear: 'lift' }] }, 'c2');
+    const stray = await upsert(
+      host,
+      {
+        slug: 'start',
+        sections: [{ componentId: 'intro.page' }],
+        placements: [
+          { index: 3, appear: 'fade' },
+          { index: 0, appear: 'fade' },
+          { index: 0, appear: 'lift' }
+        ]
+      },
+      'c2'
+    );
     expect(fieldsOf(stray)).toEqual(['placements[0].index', 'placements[2].index']);
     expect(s.components[heroDef].componentId).toBe('hero.split');
   });
@@ -280,9 +428,22 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
   it('offers placements once for the whole page, full and focused, never per section', () => {
     const s = withForm(createStarterState('business', 'Test', false));
     for (const focused of [false, true]) {
-      const schema = upsertToolSchema(s, undefined, focused) as { properties: Record<string, unknown> & { placements: { items: { properties: Record<string, { enum?: string[] }>; required: string[]; additionalProperties: boolean } }; sections: { items: { oneOf: Array<{ properties: Record<string, unknown> }> } } } };
+      const schema = upsertToolSchema(s, undefined, focused) as {
+        properties: Record<string, unknown> & {
+          placements: { items: { properties: Record<string, { enum?: string[] }>; required: string[]; additionalProperties: boolean } };
+          sections: { items: { oneOf: Array<{ properties: Record<string, unknown> }> } };
+        };
+      };
       const item = schema.properties.placements.items;
-      expect(Object.keys(item.properties)).toEqual(['index', 'anchor', 'appear', 'appearFrom', 'appearDelay', 'webmcpToolName', 'webmcpToolDescription']);
+      expect(Object.keys(item.properties)).toEqual([
+        'index',
+        'anchor',
+        'appear',
+        'appearFrom',
+        'appearDelay',
+        'webmcpToolName',
+        'webmcpToolDescription'
+      ]);
       expect(item.properties.appear.enum).toEqual(['', 'fade', 'lift', 'scale-subtle', 'none']);
       expect(item.properties.appearFrom.enum).toEqual(['', 'below', 'above']);
       expect(item.properties.appearDelay.enum).toEqual(['', '0', '1', '2', '3']);

@@ -32,7 +32,8 @@ function withServiceCard() {
   return { state: out.state, def: out.state.components[id] };
 }
 
-const named = (state: ProjectState, name: string) => applyOperations(state, [{ type: 'component.duplicate', definitionId: Object.keys(state.components)[0], name }]).state;
+const named = (state: ProjectState, name: string) =>
+  applyOperations(state, [{ type: 'component.duplicate', definitionId: Object.keys(state.components)[0], name }]).state;
 
 describe('the name a duplicate is offered', () => {
   it('adds "copy", then numbers it past every name already taken, whatever its case', () => {
@@ -90,7 +91,16 @@ describe('what the Duplicate dialog sends', () => {
     expect(copy).toMatchObject({ name: 'Service card copy', owner: 'project', provenance: { forkedFrom: def.id } });
     // Everything but what makes it a component of its own: properties and defaults, design, parts, variants, the rest.
     // Foundation's hero is code, so the copy's source is the original's, in a file of its own.
-    const contract = ({ id: _id, name: _name, componentId: _componentId, owner: _owner, category: _category, provenance: _provenance, sourcePath: _sourcePath, ...rest }: ComponentDefinition) => rest;
+    const contract = ({
+      id: _id,
+      name: _name,
+      componentId: _componentId,
+      owner: _owner,
+      category: _category,
+      provenance: _provenance,
+      sourcePath: _sourcePath,
+      ...rest
+    }: ComponentDefinition) => rest;
     expect(original.sourcePath).toBeTruthy();
     expect(copy.sourcePath).toBeTruthy();
     expect(copy.sourcePath).not.toBe(original.sourcePath);
@@ -121,13 +131,19 @@ describe('what the Duplicate dialog sends', () => {
   it('is refused for a code component outside Developer mode, with the reason shown, and nothing changes', async () => {
     const { state, def } = withServiceCard();
     const code = structuredClone(state);
-    Object.assign(code.components[def.id], { kind: 'code', source: '<div></div>', sourcePath: 'src/lib/components/custom/ServiceCard.svelte' });
+    Object.assign(code.components[def.id], {
+      kind: 'code',
+      source: '<div></div>',
+      sourcePath: 'src/lib/components/custom/ServiceCard.svelte'
+    });
     delete code.components[def.id].tree;
     // Code that takes none of the design's variant axes declares none.
     delete code.components[def.id].variantAxes;
     const op = duplicateOperation(code, code.components[def.id], 'Service card copy', 'Service card copy');
     const reason = developerModeReason(code, op)!;
-    expect(reason).toBe('“Service card” is a code component. Duplicating it copies its Svelte source into a new code component, which needs Developer mode.');
+    expect(reason).toBe(
+      '“Service card” is a code component. Duplicating it copies its Svelte source into a new code component, which needs Developer mode.'
+    );
     const dir = mkdtempSync(join(tmpdir(), 'so-duplicate-'));
     dirs.push(dir);
     const s = await ProjectSession.create(dir, code);
@@ -146,10 +162,27 @@ describe('where Duplicate is offered', () => {
     const { state, themeDef } = business();
     const { def } = withServiceCard();
     // A theme's managed design; Foundation's own sections are code, offered like any other code.
-    const designed = foundationDesign({ componentId: 'designed.card', name: 'Card', properties: {}, parts: { root: { nodeId: 'root', label: 'Card' } }, build: (b) => b.el('root', 'div', {}, []) });
+    const designed = foundationDesign({
+      componentId: 'designed.card',
+      name: 'Card',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Card' } },
+      build: (b) => b.el('root', 'div', {}, [])
+    });
     expect(designed.owner).toBe('theme');
     expect(canDuplicate(designed, false)).toBe(true);
-    expect(canDuplicate(projectDesign(structuredClone(state), { componentId: 'project.card', name: 'Card', properties: {}, parts: { root: { nodeId: 'root', label: 'Card' } }, build: (b) => b.el('root', 'div', {}, []) }), false)).toBe(true);
+    expect(
+      canDuplicate(
+        projectDesign(structuredClone(state), {
+          componentId: 'project.card',
+          name: 'Card',
+          properties: {},
+          parts: { root: { nodeId: 'root', label: 'Card' } },
+          build: (b) => b.el('root', 'div', {}, [])
+        }),
+        false
+      )
+    ).toBe(true);
     expect(themeDef).toMatchObject({ owner: 'theme', kind: 'code' });
     expect([canDuplicate(themeDef, false), canDuplicate(themeDef, true)]).toEqual([false, true]);
     expect(canDuplicate({ ...def, kind: 'code' }, false)).toBe(false);

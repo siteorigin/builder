@@ -67,7 +67,12 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
   const seen = new Set<object>();
   const ids = typeof target === 'string' ? new Set([target]) : target;
   const pageId = kind === 'page' && typeof target === 'string' ? target : undefined;
-  const isTarget = (v: unknown): v is LinkValue => !!v && typeof v === 'object' && (v as LinkValue).type === kind && typeof (v as LinkValue).target === 'string' && ids.has((v as LinkValue).target);
+  const isTarget = (v: unknown): v is LinkValue =>
+    !!v &&
+    typeof v === 'object' &&
+    (v as LinkValue).type === kind &&
+    typeof (v as LinkValue).target === 'string' &&
+    ids.has((v as LinkValue).target);
   const add = (link: LinkValue, owner: LinkHolder, where: string, label: string, card?: PageLinkUse['card']) => {
     if (seen.has(link)) return;
     seen.add(link);
@@ -95,14 +100,23 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
     for (const [key, value] of Object.entries(values)) {
       const schema = Object.hasOwn(schemas, key) ? schemas[key] : undefined;
       const labelKey = labelKeyFor(key);
-      const paired = Object.hasOwn(values, labelKey) ? values[labelKey] : Object.hasOwn(schemas, labelKey) ? schemas[labelKey].default : undefined;
+      const paired = Object.hasOwn(values, labelKey)
+        ? values[labelKey]
+        : Object.hasOwn(schemas, labelKey)
+          ? schemas[labelKey].default
+          : undefined;
       const name = text(paired) || schema?.label || key;
       // An object's link is named by the label beside it in the object, else by the object's name.
       if (schema?.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) {
         const obj = value as Record<string, unknown>;
         for (const [f, v] of Object.entries(obj)) {
           const own = labelKeyFor(f);
-          collect(v, owner, where, text(Object.hasOwn(obj, own) ? obj[own] : Object.hasOwn(schema.fields, own) ? schema.fields[own].default : undefined) || name);
+          collect(
+            v,
+            owner,
+            where,
+            text(Object.hasOwn(obj, own) ? obj[own] : Object.hasOwn(schema.fields, own) ? schema.fields[own].default : undefined) || name
+          );
         }
         continue;
       }
@@ -153,11 +167,15 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
     // Only the text and link and rich text fields hold links, and a list field's link and rich text cells (#2935):
     // other custom fields and cells are plain values, whatever they are named, so each field's value is read by its
     // kind and never the values as a whole.
-    const linking = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'link' || f?.type === 'richtext' || f?.type === 'list');
+    const linking = Object.entries(c.settings.fields ?? {}).filter(
+      ([, f]) => f?.type === 'link' || f?.type === 'richtext' || f?.type === 'list'
+    );
     for (const [, f] of linking) {
       const where = `${c.settings.name} (default)`;
       if (f.type !== 'list') collect(f.default, { kind: 'template', id: c.settings.id }, where, f.label);
-      else for (const [key, cell] of listCellDefaults(f, ['link', 'richtext'])) collect(cell.default, { kind: 'template', id: c.settings.id }, where, `${f.label} › ${cell.label || key}`);
+      else
+        for (const [key, cell] of listCellDefaults(f, ['link', 'richtext']))
+          collect(cell.default, { kind: 'template', id: c.settings.id }, where, `${f.label} › ${cell.label || key}`);
     }
     for (const e of Object.values(c.entries)) {
       if (kind === 'entry' && ids.has(e.id)) continue;
@@ -167,7 +185,9 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
       for (const [name, f] of linking) {
         if (!e.values || !Object.hasOwn(e.values, name)) continue;
         if (f.type !== 'list') collect(e.values[name], owner, where, f.label);
-        else for (const cell of listFieldCells(f, e.values[name], ['link', 'richtext'])) collect(cell.value, owner, where, listCellLabel(f, cell));
+        else
+          for (const cell of listFieldCells(f, e.values[name], ['link', 'richtext']))
+            collect(cell.value, owner, where, listCellLabel(f, cell));
       }
     }
   }

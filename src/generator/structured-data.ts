@@ -22,7 +22,18 @@ import { isHomeVersion, pageLanguage, sameLanguage, siteLanguage, translationGro
 import { pageShell } from '@engine/tree';
 import { seoText } from '@shared/seo';
 import { inspectEntryStructuredData, PUBLISHER_ROLES } from '@shared/entry-structured-data';
-import { buildArchiveGraph, buildSeoGraph, graphScriptText, trail, type GraphContext, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph, type TrailStep } from './seo-graph';
+import {
+  buildArchiveGraph,
+  buildSeoGraph,
+  graphScriptText,
+  trail,
+  type GraphContext,
+  type GraphContribution,
+  type GraphContributor,
+  type JsonValue,
+  type SeoGraph,
+  type TrailStep
+} from './seo-graph';
 import { derived } from './cache';
 import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-metadata';
 import { siteArchives } from './archive';
@@ -36,7 +47,10 @@ import { inspectPageStructuredData } from '@shared/page-structured-data';
 const oneOrMany = (list: string[]): JsonValue | undefined => (list.length === 1 ? list[0] : list.length ? list : undefined);
 /** A property only when it has a value. */
 /** The Home page, in every language it is written in, is about whoever publishes the site. Other pages have subjects of their own. */
-const homeAbout: GraphContributor = ({ state, meta, ids }) => (meta.subject.kind === 'page' && isHomeVersion(state, meta.subject.pageId) ? { extend: [{ id: ids.webpage, set: { about: { '@id': ids.publisher } } }] } : null);
+const homeAbout: GraphContributor = ({ state, meta, ids }) =>
+  meta.subject.kind === 'page' && isHomeVersion(state, meta.subject.pageId)
+    ? { extend: [{ id: ids.webpage, set: { about: { '@id': ids.publisher } } }] }
+    : null;
 
 /** An entry says when it was last revised, when its author says so. A publication date is not a revision. */
 const revised: GraphContributor = ({ state, meta, ids }) => {
@@ -97,15 +111,44 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
   const publisher = (as: typeof role) => (role === as ? { [as!]: { '@id': ids.publisher } } : {});
   const offer = (): Record<string, JsonValue> =>
     facts.price && facts.currency
-      ? { offers: { '@type': 'Offer', price: facts.price, priceCurrency: facts.currency, ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl), ...publisher('seller') } }
+      ? {
+          offers: {
+            '@type': 'Offer',
+            price: facts.price,
+            priceCurrency: facts.currency,
+            ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined),
+            ...opt('url', facts.offerUrl),
+            ...publisher('seller')
+          }
+        }
       : {};
   const own: Record<Exclude<typeof type, 'WebPage' | 'Article' | 'BlogPosting'>, () => Record<string, JsonValue>> = {
     Product: offer,
     // A course with no price stated is still offered where it is enrolled in.
-    Course: () => ({ ...opt('courseCode', facts.courseCode), ...(facts.price && facts.currency ? offer() : facts.offerUrl ? { offers: { '@type': 'Offer', url: facts.offerUrl } } : {}), ...publisher('provider') }),
+    Course: () => ({
+      ...opt('courseCode', facts.courseCode),
+      ...(facts.price && facts.currency ? offer() : facts.offerUrl ? { offers: { '@type': 'Offer', url: facts.offerUrl } } : {}),
+      ...publisher('provider')
+    }),
     Service: () => ({ serviceType: facts.serviceType!, ...opt('areaServed', facts.areaServed), ...publisher('provider') }),
     // Tickets are optional: a price with its currency, else only where to book or whether tickets are left.
-    Event: () => ({ startDate: facts.startDate!, ...opt('endDate', facts.endDate), location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) }, ...publisher('organizer'), ...(facts.price && facts.currency ? offer() : facts.offerUrl || facts.availability ? { offers: { '@type': 'Offer', ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl) } } : {}) }),
+    Event: () => ({
+      startDate: facts.startDate!,
+      ...opt('endDate', facts.endDate),
+      location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) },
+      ...publisher('organizer'),
+      ...(facts.price && facts.currency
+        ? offer()
+        : facts.offerUrl || facts.availability
+          ? {
+              offers: {
+                '@type': 'Offer',
+                ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined),
+                ...opt('url', facts.offerUrl)
+              }
+            }
+          : {})
+    }),
     Person: () => ({ ...opt('jobTitle', facts.jobTitle) }),
     LocalBusiness: () => ({ address: facts.address!, ...opt('telephone', facts.telephone) }),
     // A portfolio work or case study states no facts of its own.
@@ -140,7 +183,12 @@ function contentShown(state: ProjectState, subject: GraphContext['meta']['subjec
     if (!page) return null;
     // A page shows the header and footer in its language (src/shared/shell-languages.ts), each worked out once per language.
     const language = pageLanguage(state.site, page).toLowerCase();
-    return structuredContent(state, page, (part) => showsPart(page, part), (part) => perRun(state, `structured-shell:${part}:${language}`, (s) => shellStructuredContent(s, part, language)));
+    return structuredContent(
+      state,
+      page,
+      (part) => showsPart(page, part),
+      (part) => perRun(state, `structured-shell:${part}:${language}`, (s) => shellStructuredContent(s, part, language))
+    );
   }
   const collection = state.collections[subject.collectionId];
   if (!collection) return null;
@@ -164,15 +212,25 @@ const pageContent: GraphContributor = ({ state, meta, ids }) => {
     extend.push({
       id: ids.webpage,
       add: { '@type': 'FAQPage' },
-      set: { mainEntity: found.faq.map((e) => ({ '@type': 'Question', name: e.question, acceptedAnswer: { '@type': 'Answer', text: e.answer } })) }
+      set: {
+        mainEntity: found.faq.map((e) => ({ '@type': 'Question', name: e.question, acceptedAnswer: { '@type': 'Answer', text: e.answer } }))
+      }
     });
   const nodes = found.businesses
     .filter((b) => b.email.length || b.telephone.length || b.address.length)
     .map((b, i) => {
-      const point = b.email.length || b.telephone.length ? [{ '@type': 'ContactPoint', ...opt('email', oneOrMany(b.email)), ...opt('telephone', oneOrMany(b.telephone)) }] : [];
+      const point =
+        b.email.length || b.telephone.length
+          ? [{ '@type': 'ContactPoint', ...opt('email', oneOrMany(b.email)), ...opt('telephone', oneOrMany(b.telephone)) }]
+          : [];
       const places = b.address.map((address) => ({ '@type': 'Place', address }));
       const about = [...point, ...places];
-      return { '@type': 'WebPageElement', '@id': ids.page(i ? `contact-${i + 1}` : 'contact'), isPartOf: { '@id': ids.webpage }, about: about.length === 1 ? about[0] : about };
+      return {
+        '@type': 'WebPageElement',
+        '@id': ids.page(i ? `contact-${i + 1}` : 'contact'),
+        isPartOf: { '@id': ids.webpage },
+        about: about.length === 1 ? about[0] : about
+      };
     });
   return { nodes, extend };
 };
@@ -205,7 +263,10 @@ const typedPage: GraphContributor = ({ state, meta, ids }) => {
     mainEntityOfPage: { '@id': ids.webpage }
   });
   const publisher = { '@id': ids.publisher };
-  if (type === 'Service') return { nodes: [{ ...entity('service'), serviceType: facts.serviceType!, ...opt('areaServed', facts.areaServed), provider: publisher }] };
+  if (type === 'Service')
+    return {
+      nodes: [{ ...entity('service'), serviceType: facts.serviceType!, ...opt('areaServed', facts.areaServed), provider: publisher }]
+    };
   if (type === 'Product')
     return {
       nodes: [
@@ -232,9 +293,23 @@ const typedPage: GraphContributor = ({ state, meta, ids }) => {
         organizer: publisher,
         // Tickets are optional: a price with its currency, else only where to book.
         ...(facts.price && facts.currency
-          ? { offers: { '@type': 'Offer', price: facts.price, priceCurrency: facts.currency, ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl) } }
+          ? {
+              offers: {
+                '@type': 'Offer',
+                price: facts.price,
+                priceCurrency: facts.currency,
+                ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined),
+                ...opt('url', facts.offerUrl)
+              }
+            }
           : facts.offerUrl || facts.availability
-            ? { offers: { '@type': 'Offer', ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl) } }
+            ? {
+                offers: {
+                  '@type': 'Offer',
+                  ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined),
+                  ...opt('url', facts.offerUrl)
+                }
+              }
             : {})
       }
     ]
@@ -261,7 +336,8 @@ function placesCode(
     if (picks(def, n)) return true;
     if (seen.has(def.id)) continue;
     seen.add(def.id);
-    if (def.kind === 'code' ? codeReaches(state, def, reaches, reached) : placesCode(state, def.tree, picks, reaches, reached, seen)) return true;
+    if (def.kind === 'code' ? codeReaches(state, def, reaches, reached) : placesCode(state, def.tree, picks, reaches, reached, seen))
+      return true;
   }
   return false;
 }
@@ -282,7 +358,12 @@ function treeSearches(state: ProjectState, tree: NodeTree | undefined, reached =
 function searchPages(state: ProjectState, resolver: SeoResolver): EffectiveSeo[] {
   // Nothing installed searches, or leads to code that does: no page can.
   const reached = new Map<string, boolean>();
-  if (!Object.values(state.components).some((d) => !!d && (searchesFromAddress(d) || (d.kind === 'code' && codeReaches(state, d, searchesFromAddress, reached))))) return [];
+  if (
+    !Object.values(state.components).some(
+      (d) => !!d && (searchesFromAddress(d) || (d.kind === 'code' && codeReaches(state, d, searchesFromAddress, reached)))
+    )
+  )
+    return [];
   // The shared header and footer, each version read once for every page that shows it: in the page's language
   // (shared/shell-languages.ts).
   const shell = new Map<string, boolean>();
@@ -312,7 +393,9 @@ function searchPageIn(state: ProjectState, pages: readonly EffectiveSeo[], langu
   const main = firstListed(pages);
   if (!main || language === undefined) return main;
   // Compared as the website's search compares the pages it finds: by the code as written, in any case.
-  const inLanguage = pages.filter((d) => d.subject.kind === 'page' && sameLanguage(pageLanguage(state.site, state.pages[d.subject.pageId]), language));
+  const inLanguage = pages.filter(
+    (d) => d.subject.kind === 'page' && sameLanguage(pageLanguage(state.site, state.pages[d.subject.pageId]), language)
+  );
   const group = main.subject.kind === 'page' ? translationGroup(state.pages[main.subject.pageId]) : undefined;
   const version = group && inLanguage.find((d) => d.subject.kind === 'page' && translationGroup(state.pages[d.subject.pageId]) === group);
   return version || firstListed(inLanguage) || main;
@@ -357,7 +440,12 @@ export function searchPageRoutes(state: ProjectState): SearchPageRoutes {
       const route = firstListed(pages)?.route ?? null;
       const languages: Record<string, string> = {};
       if (route) {
-        const codes = new Set([siteLanguage(t.site), ...t.site.pageOrder.filter((id) => Object.hasOwn(t.pages, id)).map((id) => pageLanguage(t.site, t.pages[id]))].map((c) => c.toLowerCase()));
+        const codes = new Set(
+          [
+            siteLanguage(t.site),
+            ...t.site.pageOrder.filter((id) => Object.hasOwn(t.pages, id)).map((id) => pageLanguage(t.site, t.pages[id]))
+          ].map((c) => c.toLowerCase())
+        );
         for (const code of [...codes].sort()) {
           const there = searchPageIn(t, pages, code)?.route;
           if (there && there !== route) languages[code] = there;
@@ -453,17 +541,32 @@ const siteSearch: GraphContributor = ({ state, resolver, meta, ids }) => {
     extend: [
       {
         id: ids.website,
-        set: { potentialAction: { '@type': 'SearchAction', target: { '@type': 'EntryPoint', urlTemplate: `${at}?q={search_term_string}` }, 'query-input': 'required name=search_term_string' } }
+        set: {
+          potentialAction: {
+            '@type': 'SearchAction',
+            target: { '@type': 'EntryPoint', urlTemplate: `${at}?q={search_term_string}` },
+            'query-input': 'required name=search_term_string'
+          }
+        }
       }
     ]
   };
 };
 
 /** A page of a collection's index or category archive is a collection page: a list of the entries it links to. */
-const archivePage: GraphContributor = ({ meta, ids }) => (meta.subject.kind === 'archive' ? { extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' } }] } : null);
+const archivePage: GraphContributor = ({ meta, ids }) =>
+  meta.subject.kind === 'archive' ? { extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' } }] } : null;
 
 /** What the generated website says about its documents, beyond the graph's own entities. */
-export const SITE_CONTRIBUTORS: readonly GraphContributor[] = [homeAbout, revised, entryEntity, pageContent, typedPage, archivePage, siteSearch];
+export const SITE_CONTRIBUTORS: readonly GraphContributor[] = [
+  homeAbout,
+  revised,
+  entryEntity,
+  pageContent,
+  typedPage,
+  archivePage,
+  siteSearch
+];
 
 /**
  * The resolver of each project state a generator run is working from, while one is (`inGenerationRun`): every page's
@@ -562,7 +665,10 @@ export function archiveGraphScript(state: ProjectState, collectionId: string, ro
           (t) => {
             const resolver = resolverFor(t);
             const archive = archiveAt(t, resolver, collectionId, route);
-            const graph = archive && !archiveNoindex(t, archive) ? buildArchiveGraph(t, resolver, archiveMetadata(t, archive), SITE_CONTRIBUTORS) : null;
+            const graph =
+              archive && !archiveNoindex(t, archive)
+                ? buildArchiveGraph(t, resolver, archiveMetadata(t, archive), SITE_CONTRIBUTORS)
+                : null;
             return graph ? `<script type="application/ld+json">${graphScriptText(graph)}</script>` : null;
           },
           { opaque: true }

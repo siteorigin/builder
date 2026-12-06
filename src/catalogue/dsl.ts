@@ -88,7 +88,14 @@ export class TreeBuilder {
   el(
     id: string,
     tag: Bindable<ElementTag>,
-    opts: NamedOpts & { collapseEmpty?: boolean; link?: Bindable<LinkValue>; action?: Bindable<ElementAction>; carousel?: true; overlay?: OverlayMode; interactionGroup?: true },
+    opts: NamedOpts & {
+      collapseEmpty?: boolean;
+      link?: Bindable<LinkValue>;
+      action?: Bindable<ElementAction>;
+      carousel?: true;
+      overlay?: OverlayMode;
+      interactionGroup?: true;
+    },
     children: string[]
   ): string {
     return this.add(
@@ -211,17 +218,22 @@ export function createPack(meta: PackMeta): PackAuthor {
       const b = new TreeBuilder();
       const rootId = spec.build(b);
       // Shared variant helpers may style nodes a particular component does not have; keep only real nodes.
-      const variantAxes = spec.variantAxes && Object.fromEntries(
-        Object.entries(spec.variantAxes).map(([axis, a]) => [
-          axis,
-          {
-            ...a,
-            options: Object.fromEntries(
-              Object.entries(a.options).map(([id, v]) => [id, v.styles ? { ...v, styles: Object.fromEntries(Object.entries(v.styles).filter(([nid]) => nid in b.nodes)) } : v])
-            )
-          }
-        ])
-      );
+      const variantAxes =
+        spec.variantAxes &&
+        Object.fromEntries(
+          Object.entries(spec.variantAxes).map(([axis, a]) => [
+            axis,
+            {
+              ...a,
+              options: Object.fromEntries(
+                Object.entries(a.options).map(([id, v]) => [
+                  id,
+                  v.styles ? { ...v, styles: Object.fromEntries(Object.entries(v.styles).filter(([nid]) => nid in b.nodes)) } : v
+                ])
+              )
+            }
+          ])
+        );
       return {
         schemaVersion: SCHEMA_VERSION,
         id: definitionId(spec.componentId),
@@ -250,12 +262,18 @@ export function createPack(meta: PackMeta): PackAuthor {
     adopt(def) {
       // Spread keeps every key where it was, so the definition serializes in the same order as the original.
       const c = structuredClone(def);
-      return { ...c, id: definitionId(def.componentId!), provenance: { ...c.provenance, ...provenance(def.componentId!) }, license: meta.license };
+      return {
+        ...c,
+        id: definitionId(def.componentId!),
+        provenance: { ...c.provenance, ...provenance(def.componentId!) },
+        license: meta.license
+      };
     },
     define(components) {
       const seen = new Set<string>();
       for (const c of components) {
-        if (c.id !== definitionId(c.componentId ?? '') || c.provenance?.pack !== meta.id || c.provenance?.packVersion !== meta.version) throw new Error(`${c.id} does not belong to pack ${meta.id}@${meta.version}.`);
+        if (c.id !== definitionId(c.componentId ?? '') || c.provenance?.pack !== meta.id || c.provenance?.packVersion !== meta.version)
+          throw new Error(`${c.id} does not belong to pack ${meta.id}@${meta.version}.`);
         if (seen.has(c.id)) throw new Error(`Pack ${meta.id} lists ${c.id} twice.`);
         seen.add(c.id);
       }
@@ -302,9 +320,15 @@ export const P = {
    * items the list starts with; on a field of a list or object, what the field holds in a new item or the object.
    */
   sample: <T extends StringProp | RichTextProp | ListProp | TableProp>(schema: T): T => ({ ...schema, sampleDefault: true }),
-  str: (label: string, def: string, extra: Partial<StringProp> = {}): StringProp => ({ type: 'string', label, default: def, ...extra }) as StringProp,
+  str: (label: string, def: string, extra: Partial<StringProp> = {}): StringProp =>
+    ({ type: 'string', label, default: def, ...extra }) as StringProp,
   text: (label: string, def: string): StringProp => ({ type: 'string', label, default: def, multiline: true }),
-  rich: (label: string, def: string[], extra: { plainAs?: RichListType } = {}): RichTextProp => ({ type: 'richtext', label, default: toRichText(def, extra.plainAs), ...extra }),
+  rich: (label: string, def: string[], extra: { plainAs?: RichListType } = {}): RichTextProp => ({
+    type: 'richtext',
+    label,
+    default: toRichText(def, extra.plainAs),
+    ...extra
+  }),
   bool: (label: string, def: boolean): ScalarPropSchema => ({ type: 'boolean', label, default: def }),
   num: (label: string, def: number, min?: number, max?: number): ScalarPropSchema => ({ type: 'number', label, default: def, min, max }),
   choice: (label: string, def: string, options: Array<[string, string]>): ScalarPropSchema => ({
@@ -320,11 +344,24 @@ export const P = {
   }),
   image: (label: string, alt = ''): ScalarPropSchema => ({ type: 'image', label, default: { assetId: null, alt } }),
   icon: (label: string, def: string): ScalarPropSchema => ({ type: 'icon', label, default: def }),
-  choices: (label: string, extra: Partial<ScalarPropSchema> = {}): ScalarPropSchema => ({ type: 'choices', label, default: [], ...extra }) as ScalarPropSchema,
+  choices: (label: string, extra: Partial<ScalarPropSchema> = {}): ScalarPropSchema =>
+    ({ type: 'choices', label, default: [], ...extra }) as ScalarPropSchema,
   /** One of the site's tokens of `tokenGroup` (an accent color, a spacing step), starting as `def`. */
-  token: (label: string, tokenGroup: TokenGroup, def: string, extra: { description?: string } = {}): ScalarPropSchema => ({ type: 'token', label, tokenGroup, default: { token: def }, ...extra }),
+  token: (label: string, tokenGroup: TokenGroup, def: string, extra: { description?: string } = {}): ScalarPropSchema => ({
+    type: 'token',
+    label,
+    tokenGroup,
+    default: { token: def },
+    ...extra
+  }),
   /** A product or collection of the site's Shopify store, which each placement chooses. */
-  shopify: (label: string, bindingKind: 'product' | 'collection', extra: { description?: string } = {}): ScalarPropSchema => ({ type: 'shopify', label, bindingKind, default: null, ...extra }),
+  shopify: (label: string, bindingKind: 'product' | 'collection', extra: { description?: string } = {}): ScalarPropSchema => ({
+    type: 'shopify',
+    label,
+    bindingKind,
+    default: null,
+    ...extra
+  }),
   /** Related single values kept together as one property, such as a button's label and link. */
   object: (label: string, fields: Record<string, ScalarPropSchema>, extra: { description?: string } = {}): ObjectProp => ({
     type: 'object',
@@ -344,7 +381,9 @@ export const P = {
     label,
     itemLabel,
     fields,
-    default: items.map((it, i) => canonicalRich({ type: 'list', fields } as ListProp, [{ id: `item-${i + 1}`, ...it }]) as ListItem[]).flat(),
+    default: items
+      .map((it, i) => canonicalRich({ type: 'list', fields } as ListProp, [{ id: `item-${i + 1}`, ...it }]) as ListItem[])
+      .flat(),
     max: 24,
     ...extra
   })

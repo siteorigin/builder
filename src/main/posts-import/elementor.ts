@@ -10,7 +10,22 @@
  * checked for its type where it is used.
  */
 import { LONE_SHORTCODES } from './html';
-import { MAX_ITEMS, MAX_LAYOUT_WIDGETS, attachment, esc, list, obj, plain, rich, truthy, type Obj, type SoButton, type SoPart, type SoPicture, type SoWidget } from './siteorigin';
+import {
+  MAX_ITEMS,
+  MAX_LAYOUT_WIDGETS,
+  attachment,
+  esc,
+  list,
+  obj,
+  plain,
+  rich,
+  truthy,
+  type Obj,
+  type SoButton,
+  type SoPart,
+  type SoPicture,
+  type SoWidget
+} from './siteorigin';
 
 /** The largest `_elementor_data` read, the deepest its elements are followed, and the most of them read. */
 const MAX_DATA_CHARS = 8_000_000;
@@ -99,17 +114,32 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
       const unread = new Set(unreadShortcodes(html));
       if (!unread.size) return [{ kind: 'text', title: '', html, autop: false }];
       // Each tag is read no further than the next bracket, so the widget is read once.
-      const rest = html.replace(/\[\/?([a-z][a-z0-9_-]{0,40})\b[^[\]]*\]/gi, (m, name: string) => (unread.has(name.toLowerCase()) ? '' : m));
-      return [...[...unread].map((n): SoWidget => ({ kind: 'unsupported', name: `shortcode [${n}]` })), ...(rest.trim() ? [{ kind: 'text' as const, title: '', html: rest, autop: false }] : [])];
+      const rest = html.replace(/\[\/?([a-z][a-z0-9_-]{0,40})\b[^[\]]*\]/gi, (m, name: string) =>
+        unread.has(name.toLowerCase()) ? '' : m
+      );
+      return [
+        ...[...unread].map((n): SoWidget => ({ kind: 'unsupported', name: `shortcode [${n}]` })),
+        ...(rest.trim() ? [{ kind: 'text' as const, title: '', html: rest, autop: false }] : [])
+      ];
     }
     case 'image': {
       const picture = pictureOf(s.image);
       if (!picture) return [];
       // Linked to its own file, or to an address of its own; by default to nothing.
-      const link = s.link_to === 'custom' ? linkOf(s.link) : s.link_to === 'file' ? { href: picture.url, newTab: false } : { href: '', newTab: false };
+      const link =
+        s.link_to === 'custom' ? linkOf(s.link) : s.link_to === 'file' ? { href: picture.url, newTab: false } : { href: '', newTab: false };
       // Its own caption, or its picture's in the media library.
       const caption = s.caption_source === 'custom' ? plain(s.caption) : '';
-      return [{ kind: 'image', title: '', picture, href: link.href, newTab: link.newTab, ...(caption ? { caption } : s.caption_source === 'attachment' ? { libraryCaption: true as const } : {}) }];
+      return [
+        {
+          kind: 'image',
+          title: '',
+          picture,
+          href: link.href,
+          newTab: link.newTab,
+          ...(caption ? { caption } : s.caption_source === 'attachment' ? { libraryCaption: true as const } : {})
+        }
+      ];
     }
     case 'image-gallery':
       return list(s.wp_gallery)
@@ -129,7 +159,15 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
       const picture = type === 'image-box' ? pictureOf(s.image) : null;
       if (!title && !html.trim() && !picture) return [];
       const more = buttonOf(title, s.link);
-      return [{ kind: 'features', title: '', items: [{ title, html, more: more?.href ? more : null, picture }], titleLinks: true, ...(type === 'image-box' ? { pictures: true as const } : {}) }];
+      return [
+        {
+          kind: 'features',
+          title: '',
+          items: [{ title, html, more: more?.href ? more : null, picture }],
+          titleLinks: true,
+          ...(type === 'image-box' ? { pictures: true as const } : {})
+        }
+      ];
     }
     case 'accordion':
     case 'toggle':
@@ -144,7 +182,13 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
       const name = plain(s.testimonial_name);
       const html = rich(s.testimonial_content);
       if (!name && !html.trim()) return [];
-      return [{ kind: 'testimonials', title: '', items: [{ name, role: plain(s.testimonial_job), html, picture: pictureOf(s.testimonial_image, name), href: linkOf(s.link).href }] }];
+      return [
+        {
+          kind: 'testimonials',
+          title: '',
+          items: [{ name, role: plain(s.testimonial_job), html, picture: pictureOf(s.testimonial_image, name), href: linkOf(s.link).href }]
+        }
+      ];
     }
     case 'video': {
       const host = typeof s.video_type === 'string' ? s.video_type : 'youtube';
@@ -160,7 +204,12 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
         const file = attachment(own.id);
         return url || file ? [{ kind: 'video', title: '', url, file }] : [];
       }
-      const fields: Record<string, string> = { youtube: 'youtube_url', vimeo: 'vimeo_url', dailymotion: 'dailymotion_url', videopress: 'videopress_url' };
+      const fields: Record<string, string> = {
+        youtube: 'youtube_url',
+        vimeo: 'vimeo_url',
+        dailymotion: 'dailymotion_url',
+        videopress: 'videopress_url'
+      };
       const url = Object.hasOwn(fields, host) ? plain(s[fields[host]]) : '';
       return url ? [{ kind: 'video', title: '', url, file: '' }] : [];
     }
@@ -181,7 +230,9 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
         .map((i) => ({ text: unbracketed(rich(obj(i).text).slice(0, FIELD_HTML_CHARS)).trim(), ...linkOf(obj(i).link) }))
         .filter((i) => i.text);
       if (!items.length) return [];
-      const li = items.map((i) => `<li>${i.href ? `<a href="${esc(i.href)}"${i.newTab ? ' target="_blank"' : ''}>${unlinked(i.text)}</a>` : i.text}</li>`).join('');
+      const li = items
+        .map((i) => `<li>${i.href ? `<a href="${esc(i.href)}"${i.newTab ? ' target="_blank"' : ''}>${unlinked(i.text)}</a>` : i.text}</li>`)
+        .join('');
       return [{ kind: 'text', title: '', html: `<ul>${li}</ul>`, autop: false }];
     }
     default:
@@ -214,18 +265,28 @@ function heroOf(el: Obj, read: Read[]): SoWidget | null {
   if (shown[0].type !== 'heading' || shown.filter((r) => r.type === 'heading').length !== 1) return null;
   const heading = shown[0].widgets[0];
   // A heading that links somewhere keeps its link in the page's text: a hero's heading holds words alone, in one heading.
-  if (heading.kind !== 'text' || heading.html.length > HERO_TEXT_CHARS * 8 || !/^<h[1-6]>/.test(heading.html) || /<a\b|<\/?h[1-6]\b/i.test(heading.html.slice(4, -5))) return null;
+  if (
+    heading.kind !== 'text' ||
+    heading.html.length > HERO_TEXT_CHARS * 8 ||
+    !/^<h[1-6]>/.test(heading.html) ||
+    /<a\b|<\/?h[1-6]\b/i.test(heading.html.slice(4, -5))
+  )
+    return null;
   const buttons = shown.flatMap((r) => r.widgets.flatMap((w) => (w.kind === 'button' ? [w.button] : [])));
   if (buttons.length > 2) return null;
   const texts = shown.filter((r) => r.type === 'text-editor').flatMap((r) => r.widgets.flatMap((w) => (w.kind === 'text' ? [w.html] : [])));
   // Its markup counted too, so nothing long is read further.
   if (texts.reduce((n, t) => n + t.length, 0) > HERO_TEXT_CHARS * 8 || texts.some((t) => !HERO_TEXT.test(t))) return null;
   if (wordsOf(texts.join('')).length > HERO_TEXT_CHARS) return null;
-  return { kind: 'hero', frames: [{ html: heading.html + texts.map((t) => (/<p\b/i.test(t) ? t : `<p>${t}</p>`)).join(''), buttons, picture }] };
+  return {
+    kind: 'hero',
+    frames: [{ html: heading.html + texts.map((t) => (/<p\b/i.test(t) ? t : `<p>${t}</p>`)).join(''), buttons, picture }]
+  };
 }
 
 /** A heading a section can take: words and their inline marks, never a link, a picture or anything left open. */
-const HEADING_WORDS = /^(?:[^<]|<\/?(?:strong|b|em|i|span|mark|sub|sup|small|u|s|del|ins|code|kbd|abbr|q|cite|time|br)\b(?:[^<>"']|"[^"<>]*"|'[^'<>]*')*>)*$/i;
+const HEADING_WORDS =
+  /^(?:[^<]|<\/?(?:strong|b|em|i|span|mark|sub|sup|small|u|s|del|ins|code|kbd|abbr|q|cite|time|br)\b(?:[^<>"']|"[^"<>]*"|'[^'<>]*')*>)*$/i;
 
 /** Widgets that a heading right above them heads (#3654): their section's heading, never a text section of its own. */
 const HEADED = new Set(['image-gallery', 'video', 'accordion', 'toggle', 'tabs']);
@@ -241,7 +302,10 @@ function headed(read: Read[]): Read[] {
     const r = read[i];
     const next = read[i + 1];
     const h = r.type === 'heading' && r.widgets.length === 1 ? r.widgets[0] : null;
-    const html = h?.kind === 'text' && /^<h[1-6]>[\s\S]*<\/h[1-6]>$/.test(h.html) && HEADING_WORDS.test(h.html.slice(4, -5)) && wordsOf(h.html) ? h.html : null;
+    const html =
+      h?.kind === 'text' && /^<h[1-6]>[\s\S]*<\/h[1-6]>$/.test(h.html) && HEADING_WORDS.test(h.html.slice(4, -5)) && wordsOf(h.html)
+        ? h.html
+        : null;
     const w = next?.widgets ?? [];
     if (!html || !next || next.parent !== r.parent || next.at !== r.at + 1 || !HEADED.has(next.type) || !w.length) out.push(r);
     else if (next.type === 'image-gallery') {
@@ -261,8 +325,21 @@ function merged(widgets: SoWidget[]): SoWidget[] {
   for (const w of widgets) {
     const last = out[out.length - 1];
     // A card with no title, or a testimonial with no words, can't share a section with those that have them.
-    if (last?.kind === 'features' && w.kind === 'features' && !!last.pictures === !!w.pictures && [...last.items, ...w.items].every((f) => f.title) && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
-    else if (last?.kind === 'testimonials' && w.kind === 'testimonials' && [...last.items, ...w.items].every((t) => wordsOf(t.html)) && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
+    if (
+      last?.kind === 'features' &&
+      w.kind === 'features' &&
+      !!last.pictures === !!w.pictures &&
+      [...last.items, ...w.items].every((f) => f.title) &&
+      last.items.length + w.items.length <= MAX_ITEMS
+    )
+      out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
+    else if (
+      last?.kind === 'testimonials' &&
+      w.kind === 'testimonials' &&
+      [...last.items, ...w.items].every((t) => wordsOf(t.html)) &&
+      last.items.length + w.items.length <= MAX_ITEMS
+    )
+      out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
     else out.push(w);
   }
   return out;
@@ -328,7 +405,9 @@ export function elementorParts(editMode: string | undefined, data: string | unde
     // A gallery counts as its heading and pictures, as they were read; one that doesn't fit is them again, as far as fits.
     for (const x of own) {
       const fits = x.kind !== 'gallery' || counted + x.pictures.length + 1 <= MAX_LAYOUT_WIDGETS;
-      for (const w of fits || x.kind !== 'gallery' ? [x] : [{ kind: 'text' as const, title: '', html: x.heading, autop: false }, ...x.pictures]) {
+      for (const w of fits || x.kind !== 'gallery'
+        ? [x]
+        : [{ kind: 'text' as const, title: '', html: x.heading, autop: false }, ...x.pictures]) {
         if (counted >= MAX_LAYOUT_WIDGETS) {
           cut = true;
           break;

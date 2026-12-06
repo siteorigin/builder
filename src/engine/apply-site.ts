@@ -1,5 +1,22 @@
 /** Token, site, brief, handover and task operations (`token.*`, `site.update`, `brief.*`, `handover.*`, `task.*`). */
-import { type ProjectState, type TokenGroup, type TokenDef, isAppearPreset, APPEAR_PRESETS, MOTION_SPEEDS, PAGE_TRANSITIONS, type SiteMotion, type TokenValue, SCHEMA_VERSION, type ProjectTask, type SiteSearchSettings, type NotFoundLink, type ScalarPropSchema, type SiteIntegrations, type SiteTextFields } from '@shared/types';
+import {
+  type ProjectState,
+  type TokenGroup,
+  type TokenDef,
+  isAppearPreset,
+  APPEAR_PRESETS,
+  MOTION_SPEEDS,
+  PAGE_TRANSITIONS,
+  type SiteMotion,
+  type TokenValue,
+  SCHEMA_VERSION,
+  type ProjectTask,
+  type SiteSearchSettings,
+  type NotFoundLink,
+  type ScalarPropSchema,
+  type SiteIntegrations,
+  type SiteTextFields
+} from '@shared/types';
 import { isSiteLanguage, siteTextLanguage, ownSiteTextFor, SITE_TEXT_KEYS, ownSiteText, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
@@ -32,7 +49,15 @@ import { briefText, briefFilled } from '@shared/brief';
 import { projectTasks, MAX_TASKS } from '@shared/tasks';
 import { clone } from './install';
 import { normalizeScalar } from './values';
-import { findTokenCycleIn, declaredTokens, tokenUsageCounts, literalTokenUses, tokenPropUsageCounts, darkBlocksKeep, forEachTokenRef } from './tokens';
+import {
+  findTokenCycleIn,
+  declaredTokens,
+  tokenUsageCounts,
+  literalTokenUses,
+  tokenPropUsageCounts,
+  darkBlocksKeep,
+  forEachTokenRef
+} from './tokens';
 import { hasDarkPalette, deriveDarkPalette } from '@shared/color-scheme';
 import type { OpResult } from './apply-types';
 import { own } from './apply-helpers';
@@ -44,11 +69,23 @@ import { own } from './apply-helpers';
 function assertNoTokenCycles(state: ProjectState) {
   if (findTokenCycleIn(state, 'light')) fail('That change would make site styles refer to each other in a loop.');
   const dark = findTokenCycleIn(state, 'dark');
-  if (dark) fail(`That change would make the dark palette's colors refer to each other in a loop, through "${declaredTokens(state).find((t) => t.id === dark)?.label ?? dark}". Give one of them a color of its own in the dark palette.`);
+  if (dark)
+    fail(
+      `That change would make the dark palette's colors refer to each other in a loop, through "${declaredTokens(state).find((t) => t.id === dark)?.label ?? dark}". Give one of them a color of its own in the dark palette.`
+    );
 }
 
 /** What each kind of site style is called in messages. */
-const TOKEN_KIND: Record<TokenGroup, string> = { color: 'color', font: 'font', text: 'text', space: 'spacing', container: 'page width', radius: 'corner', shadow: 'shadow', border: 'border' };
+const TOKEN_KIND: Record<TokenGroup, string> = {
+  color: 'color',
+  font: 'font',
+  text: 'text',
+  space: 'spacing',
+  container: 'page width',
+  radius: 'corner',
+  shadow: 'shadow',
+  border: 'border'
+};
 
 /** `carried` are font families a value may lead with though the project has no file for them (see resolveFontStack). */
 export function tokenSet(state: ProjectState, op: Op<'token.set'>, carried?: readonly string[]): OpResult {
@@ -56,14 +93,18 @@ export function tokenSet(state: ProjectState, op: Op<'token.set'>, carried?: rea
   const custom = state.tokens.custom.find((t) => t.id === op.tokenId);
   if (op.value === null) {
     // A custom style's value is its own: there is no theme default under it to go back to.
-    if (custom) fail(`"${custom.label}" is one of your own site styles, so it has no theme default to go back to. Give it a new value, or remove it.`);
+    if (custom)
+      fail(
+        `"${custom.label}" is one of your own site styles, so it has no theme default to go back to. Give it a new value, or remove it.`
+      );
     delete state.tokens.overrides[op.tokenId];
     // The theme's own value can link to a style that now links back.
     assertNoTokenCycles(state);
     return {};
   }
   const v = op.value as Record<string, unknown>;
-  if (v && typeof v === 'object' && !Array.isArray(v) && 'token' in v) state.tokens.overrides[op.tokenId] = { token: tokenLinkTarget(effectiveTokens(state), tdef, v) };
+  if (v && typeof v === 'object' && !Array.isArray(v) && 'token' in v)
+    state.tokens.overrides[op.tokenId] = { token: tokenLinkTarget(effectiveTokens(state), tdef, v) };
   else tokenSetLiteral(state, tdef, op.value, carried);
   // A custom style has no theme default to return to: its value is its own, not an override.
   if (custom && Object.hasOwn(state.tokens.overrides, op.tokenId)) {
@@ -79,14 +120,22 @@ function tokenLinkTarget(tokens: TokenDef[], tdef: TokenDef, v: Record<string, u
   // A reference is exactly { token } naming an existing style of the same kind.
   if (typeof v.token !== 'string' || Object.keys(v).length !== 1) fail('A site style reference must be { "token": "group.name" }.');
   // Text styles are written out metric by metric, so one cannot stand in for another as a whole.
-  if (tdef.group === 'text') fail(`"${tdef.label}" is a text style, and a text style cannot follow another text style. Change its font, size or spacing instead.`);
+  if (tdef.group === 'text')
+    fail(`"${tdef.label}" is a text style, and a text style cannot follow another text style. Change its font, size or spacing instead.`);
   const target = tokens.find((t) => t.id === v.token) ?? fail(`Token "${v.token}" does not exist.`);
-  if (target.group !== tdef.group) fail(`"${tdef.label}" can only follow another ${TOKEN_KIND[tdef.group]} style, and "${target.label}" is a ${TOKEN_KIND[target.group]} style.`);
+  if (target.group !== tdef.group)
+    fail(
+      `"${tdef.label}" can only follow another ${TOKEN_KIND[tdef.group]} style, and "${target.label}" is a ${TOKEN_KIND[target.group]} style.`
+    );
   // The style followed must lead to a value: every style further along it exists and is the same kind.
   const seen = new Set([target.id, tdef.id]);
-  for (let cur = linkOf(target.value, target.group); cur && !seen.has(cur); ) {
+  for (let cur = linkOf(target.value, target.group); cur && !seen.has(cur);) {
     seen.add(cur);
-    const next = tokens.find((t) => t.id === cur) ?? fail(`"${target.label}" follows "${cur}", which does not exist. Link to another style, or give "${target.label}" its own value first.`);
+    const next =
+      tokens.find((t) => t.id === cur) ??
+      fail(
+        `"${target.label}" follows "${cur}", which does not exist. Link to another style, or give "${target.label}" its own value first.`
+      );
     if (next.group !== tdef.group) fail(`"${target.label}" follows "${next.label}", which is a ${TOKEN_KIND[next.group]} style.`);
     cur = linkOf(next.value, next.group);
   }
@@ -105,7 +154,8 @@ export function tokenSetDark(state: ProjectState, op: Op<'token.set'>): OpResult
   if (op.value === null) delete dark[op.tokenId];
   else {
     const v = op.value as Record<string, unknown>;
-    if (v && typeof v === 'object' && !Array.isArray(v) && 'token' in v) dark[op.tokenId] = { token: tokenLinkTarget(effectiveTokens(state, 'dark'), tdef, v) };
+    if (v && typeof v === 'object' && !Array.isArray(v) && 'token' in v)
+      dark[op.tokenId] = { token: tokenLinkTarget(effectiveTokens(state, 'dark'), tdef, v) };
     else {
       const color = typeof op.value === 'string' ? normalizeColorText(op.value) : undefined;
       const err = color !== undefined ? validateStyleValue('color', color) : `"${String(op.value)}" is not a color.`;
@@ -170,17 +220,26 @@ export function tokenSetMotion(state: ProjectState, op: Op<'token.setMotion'>): 
     delete state.tokens.motion;
     return {};
   }
-  if (!m || typeof m !== 'object' || Array.isArray(m)) fail('Give the site\'s motion style an entrance and a speed, or null to remove it.');
+  if (!m || typeof m !== 'object' || Array.isArray(m)) fail("Give the site's motion style an entrance and a speed, or null to remove it.");
   const { entrance, speed, pageTransition, ...extra } = m as Record<string, unknown>;
-  if (Object.keys(extra).length) fail(`A motion style has an entrance, a speed and a page transition only, not ${Object.keys(extra).join(', ')}.`);
+  if (Object.keys(extra).length)
+    fail(`A motion style has an entrance, a speed and a page transition only, not ${Object.keys(extra).join(', ')}.`);
   if (!(entrance === 'none' || isAppearPreset(entrance))) fail(`A site's entrance is none, ${APPEAR_PRESETS.join(', ')}.`);
   if (!isMotionSpeed(speed)) fail(`A site's motion speed is ${MOTION_SPEEDS.join(', ')}.`);
-  if (pageTransition !== undefined && !isPageTransition(pageTransition)) fail(`A site's page transition is ${PAGE_TRANSITIONS.join(', ')}.`);
+  if (pageTransition !== undefined && !isPageTransition(pageTransition))
+    fail(`A site's page transition is ${PAGE_TRANSITIONS.join(', ')}.`);
   // Pages change at once unless the style says otherwise, so only a cross-fade is stored.
   const next: SiteMotion = { entrance, speed, ...(pageTransition === 'cross-fade' ? { pageTransition } : {}) };
   // The style it has already (stored in any key order) is no change, so it records no History step.
   const was = state.tokens.motion as Record<string, unknown> | undefined;
-  if (was && Object.keys(was).length === Object.keys(next).length && was.entrance === entrance && was.speed === speed && was.pageTransition === next.pageTransition) return {};
+  if (
+    was &&
+    Object.keys(was).length === Object.keys(next).length &&
+    was.entrance === entrance &&
+    was.speed === speed &&
+    was.pageTransition === next.pageTransition
+  )
+    return {};
   state.tokens.motion = next;
   return {};
 }
@@ -203,12 +262,15 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
     const declared = getTheme(state.site.themeId).tokens.find((t) => t.id === id)?.value;
     const cur = textStyleValue(effectiveTokens(state), id, declared) ?? undefined;
     // Only the text-style keys are kept, so nothing else can change how the style is written out.
-    const merged: Record<string, unknown> = Object.fromEntries(TEXT_KEYS.map((k) => [k, Object.hasOwn(v, k) ? (v as Record<string, unknown>)[k] : cur?.[k]]).filter(([, x]) => x !== undefined));
+    const merged: Record<string, unknown> = Object.fromEntries(
+      TEXT_KEYS.map((k) => [k, Object.hasOwn(v, k) ? (v as Record<string, unknown>)[k] : cur?.[k]]).filter(([, x]) => x !== undefined)
+    );
     if (merged.family === undefined || merged.family === null || merged.family === '') fail('Text styles need a font family.');
     for (const k of ['size', 'lineHeight', 'tracking'] as const) {
       const x = merged[k];
       const s = typeof x === 'number' && Number.isFinite(x) ? String(x) : typeof x === 'string' ? x : '';
-      if (!s.trim() || !/^[0-9a-z.,%+\-*/ ()]+$/i.test(s) || !isSafeCssValue(s)) fail(`Invalid ${k} "${x === undefined ? '' : String(x)}".`);
+      if (!s.trim() || !/^[0-9a-z.,%+\-*/ ()]+$/i.test(s) || !isSafeCssValue(s))
+        fail(`Invalid ${k} "${x === undefined ? '' : String(x)}".`);
     }
     const w = textWeight(merged.weight);
     if (!Number.isFinite(w) || w < 100 || w > 900) fail('Weight must be between 100 and 900.');
@@ -216,19 +278,23 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
     const fam = merged.family as unknown;
     if (fam && typeof fam === 'object') {
       const ref = (fam as { token?: unknown }).token;
-      if (typeof ref !== 'string' || !effectiveTokens(state).some((t) => t.id === ref && t.group === 'font')) fail('A text style font must reference an existing font token.');
+      if (typeof ref !== 'string' || !effectiveTokens(state).some((t) => t.id === ref && t.group === 'font'))
+        fail('A text style font must reference an existing font token.');
     } else if (Object.hasOwn(v, 'family')) {
       // Only a family being set now is checked, so an older value never blocks an unrelated change.
-      if (!/^[\p{L}\p{N}_\s'",.-]{1,200}$/u.test(String(fam)) || !isSafeCssValue(String(fam))) fail('Font names may contain letters, numbers, spaces, quotes, commas and hyphens only.');
+      if (!/^[\p{L}\p{N}_\s'",.-]{1,200}$/u.test(String(fam)) || !isSafeCssValue(String(fam)))
+        fail('Font names may contain letters, numbers, spaces, quotes, commas and hyphens only.');
       const font = resolveFontStack(state, String(fam), carried);
       if ('error' in font) fail(font.error);
       merged.family = font.stack;
     }
-    if (merged.transform !== undefined && !['none', 'uppercase', 'lowercase', 'capitalize'].includes(String(merged.transform))) fail('Text transform must be none, uppercase, lowercase or capitalize.');
+    if (merged.transform !== undefined && !['none', 'uppercase', 'lowercase', 'capitalize'].includes(String(merged.transform)))
+      fail('Text transform must be none, uppercase, lowercase or capitalize.');
     state.tokens.overrides[id] = merged as unknown as TokenValue;
   } else if (tdef.group === 'font') {
     const s = String(v);
-    if (!/^[\p{L}\p{N}_\s'",.-]+$/u.test(s) || s.length > 200 || !isSafeCssValue(s)) fail('Font stacks may contain names, quotes, commas and hyphens only.');
+    if (!/^[\p{L}\p{N}_\s'",.-]+$/u.test(s) || s.length > 200 || !isSafeCssValue(s))
+      fail('Font stacks may contain names, quotes, commas and hyphens only.');
     const font = resolveFontStack(state, s, carried);
     if ('error' in font) fail(font.error);
     state.tokens.overrides[id] = font.stack;
@@ -236,7 +302,9 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
     const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
     const negative = tdef.group === 'space';
     if (!isTokenLength(s, { negative }) || s.length > 200 || !isSafeCssValue(s))
-      fail(`"${(s || String(v)).slice(0, 60)}" is not a valid length for ${tdef.label}. Use a ${negative ? '' : 'positive '}value such as 24px, 1.5rem, 50% or clamp(1rem, 2vw, 2rem).`);
+      fail(
+        `"${(s || String(v)).slice(0, 60)}" is not a valid length for ${tdef.label}. Use a ${negative ? '' : 'positive '}value such as 24px, 1.5rem, 50% or clamp(1rem, 2vw, 2rem).`
+      );
     state.tokens.overrides[id] = s;
   } else {
     const s = String(v);
@@ -248,7 +316,8 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
 export function customToken(state: ProjectState, tokenId: string): TokenDef {
   const t = state.tokens.custom.find((x) => x.id === tokenId);
   if (t) return t;
-  if (getTheme(state.site.themeId).tokens.some((x) => x.id === tokenId)) fail(`"${tokenId}" belongs to the theme. Only your own site styles can be renamed or removed.`);
+  if (getTheme(state.site.themeId).tokens.some((x) => x.id === tokenId))
+    fail(`"${tokenId}" belongs to the theme. Only your own site styles can be renamed or removed.`);
   fail(`Token "${tokenId}" does not exist.`);
 }
 
@@ -257,11 +326,19 @@ export function tokenCreate(state: ProjectState, op: Op<'token.create'>): OpResu
   if (op.value === null || op.value === undefined || op.value === '') fail('A new site style needs a value.');
   if (op.group === 'text') {
     const v = op.value as Record<string, unknown>;
-    if (v && typeof v === 'object' && 'token' in v) fail('A text style cannot follow another text style. Start it from one instead, and change its font, size or spacing.');
-    const missing = ['family', 'size', 'lineHeight', 'weight', 'tracking'].filter((k) => !v || typeof v !== 'object' || v[k] === undefined || v[k] === '');
+    if (v && typeof v === 'object' && 'token' in v)
+      fail('A text style cannot follow another text style. Start it from one instead, and change its font, size or spacing.');
+    const missing = ['family', 'size', 'lineHeight', 'weight', 'tracking'].filter(
+      (k) => !v || typeof v !== 'object' || v[k] === undefined || v[k] === ''
+    );
     if (missing.length) fail(`A text style needs ${missing.join(', ')}.`);
     // Only the text-style keys are kept, so nothing else can change how the style is generated.
-    op = { ...op, value: Object.fromEntries(['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform'].filter((k) => v[k] !== undefined).map((k) => [k, v[k]])) };
+    op = {
+      ...op,
+      value: Object.fromEntries(
+        ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transform'].filter((k) => v[k] !== undefined).map((k) => [k, v[k]])
+      )
+    };
   }
   // Custom IDs carry a "custom-" step so a later theme token can never take the same name.
   const base = `${op.group}.custom-${slugify(op.label) || 'style'}`;
@@ -300,11 +377,18 @@ export function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResu
   if (op.replacementTokenId) tokenReplace(state, t.id, op.replacementTokenId);
   else if (uses) {
     if (!op.detach)
-      throw new EngineError('VALIDATION_FAILED', `"${t.label}" is used ${uses} time${uses === 1 ? '' : 's'}. Choose a replacement style, or keep its current value where it is used.`, { references: uses });
+      throw new EngineError(
+        'VALIDATION_FAILED',
+        `"${t.label}" is used ${uses} time${uses === 1 ? '' : 's'}. Choose a replacement style, or keep its current value where it is used.`,
+        { references: uses }
+      );
     if (t.group === 'text') fail('A text style cannot be kept as a plain value. Choose a replacement text style.');
     // A token property always holds a token, so its uses can only move to another one.
     const props = tokenPropUsageCounts(state)[t.id] ?? 0;
-    if (props) fail(`"${t.label}" is chosen by ${props} component propert${props === 1 ? 'y' : 'ies'}, which can only hold a site style. Choose a replacement style.`);
+    if (props)
+      fail(
+        `"${t.label}" is chosen by ${props} component propert${props === 1 ? 'y' : 'ies'}, which can only hold a site style. Choose a replacement style.`
+      );
     const literal = resolvedTokenValue(state, t.id);
     // A colour can look different in the dark palette. Where it is used directly, one value cannot keep both; a
     // colour that follows it keeps each palette's value in that palette.
@@ -312,14 +396,25 @@ export function tokenRemove(state: ProjectState, op: Op<'token.remove'>): OpResu
     const differs = JSON.stringify(dark) !== JSON.stringify(literal);
     // Kept while the dark palette is turned off too: turning it back on must find each use as it was.
     if (darkBlocksKeep(state, t))
-      fail(`"${t.label}" has a different color in the dark palette${hasDarkPalette(state.tokens) ? '' : ' (kept for when it is turned back on)'}, so the places that use it cannot keep one color for both. Choose a replacement color.`);
+      fail(
+        `"${t.label}" has a different color in the dark palette${hasDarkPalette(state.tokens) ? '' : ' (kept for when it is turned back on)'}, so the places that use it cannot keep one color for both. Choose a replacement color.`
+      );
     const darkMap = state.tokens.darkOverrides;
     // A dark palette never made yet makes the theme's own colours when it is first turned on: none is kept for them.
     const theme = state.tokens.darkPending ? new Set(getTheme(state.site.themeId).tokens.map((x) => x.id)) : null;
     forEachTokenRef(state, (id, site) => {
       if (id !== t.id) return;
       // A colour whose light value followed it, and has no dark value of its own, followed it in the dark palette too.
-      if (differs && darkMap && typeof dark === 'string' && site.kind === 'token' && site.scheme === 'light' && site.tokenId && !Object.hasOwn(darkMap, site.tokenId) && !theme?.has(site.tokenId))
+      if (
+        differs &&
+        darkMap &&
+        typeof dark === 'string' &&
+        site.kind === 'token' &&
+        site.scheme === 'light' &&
+        site.tokenId &&
+        !Object.hasOwn(darkMap, site.tokenId) &&
+        !theme?.has(site.tokenId)
+      )
         darkMap[site.tokenId] = dark;
       site.replace(clone(site.scheme === 'dark' ? dark : literal));
     });
@@ -335,12 +430,19 @@ export function tokenReplace(state: ProjectState, fromId: string, toId: string):
   const from = tokens.find((t) => t.id === fromId) ?? fail(`Token "${fromId}" does not exist.`);
   const to = tokens.find((t) => t.id === toId) ?? fail(`Token "${toId}" does not exist.`);
   if (from.id === to.id) fail('Choose a different site style to replace it with.');
-  if (from.group !== to.group) fail(`"${from.label}" is a ${from.group} style and "${to.label}" is a ${to.group} style; replace it with a ${from.group} style.`);
+  if (from.group !== to.group)
+    fail(`"${from.label}" is a ${from.group} style and "${to.label}" is a ${to.group} style; replace it with a ${from.group} style.`);
   let replaced = 0;
   forEachTokenRef(state, (id, site) => {
     if (id !== from.id) return;
-    const only = site.kind === 'style' && site.property && Object.hasOwn(STYLE_PROP_MAP, site.property) ? STYLE_PROP_MAP[site.property].containerTokens : undefined;
-    if (only && to.group === 'container' && !only.includes(to.id)) fail(`"${to.label}" is a page width, and ${STYLE_PROP_MAP[site.property!].label} uses "${from.label}" in ${site.label}: padding of that size would push the page sideways. Replace it with another spacing size or the page gutter.`);
+    const only =
+      site.kind === 'style' && site.property && Object.hasOwn(STYLE_PROP_MAP, site.property)
+        ? STYLE_PROP_MAP[site.property].containerTokens
+        : undefined;
+    if (only && to.group === 'container' && !only.includes(to.id))
+      fail(
+        `"${to.label}" is a page width, and ${STYLE_PROP_MAP[site.property!].label} uses "${from.label}" in ${site.label}: padding of that size would push the page sideways. Replace it with another spacing size or the page gutter.`
+      );
     site.replace({ token: to.id });
     replaced++;
   });
@@ -366,7 +468,12 @@ export function handoverUpdate(state: ProjectState, op: Op<'handover.update'>): 
   const published = handoverPublication(state.handover) ?? undefined;
   // The note cleared leaves no document, unless it still says where the site is published (#2655).
   if (!op.note.trim() && !published) delete state.handover;
-  else state.handover = { schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION, note: op.note.trim() ? op.note : '', ...(published ? { published } : {}) };
+  else
+    state.handover = {
+      schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION,
+      note: op.note.trim() ? op.note : '',
+      ...(published ? { published } : {})
+    };
   return {};
 }
 
@@ -374,7 +481,10 @@ export function handoverUpdate(state: ProjectState, op: Op<'handover.update'>): 
  * The project's private to-do list (#1927). Each operation names its task by ID; the list keeps the author's order, done
  * and to-do together, and is no document at all once it holds no task, as for a project that never had one.
  */
-export function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 'task.setDone' | 'task.move' | 'task.remove' | 'task.clearCompleted'>): OpResult {
+export function taskOp(
+  state: ProjectState,
+  op: Op<'task.add' | 'task.update' | 'task.setDone' | 'task.move' | 'task.remove' | 'task.clearCompleted'>
+): OpResult {
   const items = [...projectTasks(state)];
   const at = (id: string): number => {
     const i = items.findIndex((t) => t.id === id);
@@ -393,7 +503,8 @@ export function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 
       break;
     }
     case 'task.update': {
-      if (op.title === undefined && op.note === undefined && op.target === undefined && op.queued === undefined) fail('task.update needs a title, note, link or place in the AI queue to change.');
+      if (op.title === undefined && op.note === undefined && op.target === undefined && op.queued === undefined)
+        fail('task.update needs a title, note, link or place in the AI queue to change.');
       const i = at(op.taskId);
       const task = { ...items[i] };
       if (op.title !== undefined) task.title = op.title;
@@ -423,10 +534,14 @@ export function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 
       // keep theirs, so moving a task down and back up leaves the list as it was.
       if (op.anchorId === op.taskId) fail('A task cannot move beside itself.');
       const done = items[at(op.taskId)].done;
-      if (items[at(op.anchorId)].done !== done) fail('A task moves among the tasks to do, or among the completed ones, not from one to the other.');
+      if (items[at(op.anchorId)].done !== done)
+        fail('A task moves among the tasks to do, or among the completed ones, not from one to the other.');
       const slots = items.flatMap((t, i) => (t.done === done ? [i] : []));
       const group = slots.map((i) => items[i]);
-      const [task] = group.splice(group.findIndex((t) => t.id === op.taskId), 1);
+      const [task] = group.splice(
+        group.findIndex((t) => t.id === op.taskId),
+        1
+      );
       const anchor = group.findIndex((t) => t.id === op.anchorId);
       group.splice(op.side === 'before' ? anchor : anchor + 1, 0, task);
       slots.forEach((slot, k) => (items[slot] = group[k]));
@@ -520,7 +635,8 @@ function setNotFoundLinks(state: ProjectState, rows: NonNullable<Op<'site.update
     if (link.link.type === 'page') {
       const page = own(state.pages, link.link.target);
       if (!page) fail(`${at}: page "${link.link.target.slice(0, 60)}" does not exist.`);
-      if (isDraftPage(state, page)) fail(`${at}: "${page.title}" is a draft, so visitors can't open it. Publish it first, or choose another page.`);
+      if (isDraftPage(state, page))
+        fail(`${at}: "${page.title}" is a draft, so visitors can't open it. Publish it first, or choose another page.`);
     } else if (!Object.hasOwn(collectionIndexRoutes(state), link.link.target)) {
       fail(`${at}: the website has no index page for collection "${link.link.target.slice(0, 60)}".`);
     }
@@ -559,7 +675,15 @@ export function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult
     // The footer's tagline that showed the old description shows the new one; a tagline of the author's own stays.
     const problem = carrySiteDescription(state, s.description, op.description, (def, node, text) => {
       try {
-        return { value: normalizeScalar(def.properties[TAGLINE_PROP] as ScalarPropSchema, text, state, `${def.name} → ${def.properties[TAGLINE_PROP].label}`, node.props[TAGLINE_PROP]) as string };
+        return {
+          value: normalizeScalar(
+            def.properties[TAGLINE_PROP] as ScalarPropSchema,
+            text,
+            state,
+            `${def.name} → ${def.properties[TAGLINE_PROP].label}`,
+            node.props[TAGLINE_PROP]
+          ) as string
+        };
       } catch (e) {
         if (e instanceof EngineError) return { problem: e.message };
         throw e;
@@ -737,7 +861,8 @@ export function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult
  * can be corrected one at a time (the diagnostics say which). The integrations are stored only while one is added.
  */
 function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['integrations']>): void {
-  const next: Record<string, unknown> = site.integrations && typeof site.integrations === 'object' && !Array.isArray(site.integrations) ? { ...site.integrations } : {};
+  const next: Record<string, unknown> =
+    site.integrations && typeof site.integrations === 'object' && !Array.isArray(site.integrations) ? { ...site.integrations } : {};
   for (const [id, given] of Object.entries(patch)) {
     if (!isIntegrationId(id) || given === undefined) continue;
     if (given === null) {
@@ -749,7 +874,9 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
     const before = existing ? (next[id] as Record<string, unknown>) : {};
     // Its own settings as stored, broken ones too (each corrected on its own); any it does not have (a hand edit's
     // misspelling) go, so correcting it in Site settings leaves nothing behind that keeps it from running.
-    const settings: Record<string, unknown> = Object.fromEntries(fields.filter((f) => before[f.key] !== undefined).map((f) => [f.key, before[f.key]]));
+    const settings: Record<string, unknown> = Object.fromEntries(
+      fields.filter((f) => before[f.key] !== undefined).map((f) => [f.key, before[f.key]])
+    );
     for (const field of fields) {
       if (given[field.key] === undefined) {
         // Not given: kept as stored. A new one needs every setting it cannot work without; one already added (a hand
@@ -761,7 +888,8 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
       if (problem) fail(`${name}: ${problem}`);
       const kept = field.text(given[field.key]);
       // What belongs to the value it had goes with it, unless this change gives it too.
-      if (existing && kept !== field.text(before[field.key])) for (const key of field.resets ?? []) if (given[key] === undefined) delete settings[key];
+      if (existing && kept !== field.text(before[field.key]))
+        for (const key of field.resets ?? []) if (given[key] === undefined) delete settings[key];
       if (kept) settings[field.key] = kept;
       else delete settings[field.key];
     }
@@ -824,9 +952,11 @@ function setVisitorText(site: ProjectState['site'], language: string, text: Reco
 function setSiteText(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['siteText']>): void {
   const { language } = patch;
   if (!isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
-  if (isSiteLanguage(site, language)) fail(`${language} is the site's own language: set its name and description with name and description.`);
+  if (isSiteLanguage(site, language))
+    fail(`${language} is the site's own language: set its name and description with name and description.`);
   const code = siteTextLanguage(language);
-  const all: Record<string, SiteTextFields> = site.siteText && typeof site.siteText === 'object' && !Array.isArray(site.siteText) ? { ...site.siteText } : {};
+  const all: Record<string, SiteTextFields> =
+    site.siteText && typeof site.siteText === 'object' && !Array.isArray(site.siteText) ? { ...site.siteText } : {};
   // The language's wording as the site reads it, under its lower-case code: a key written by hand in another case is
   // folded in, and pieces that say nothing are dropped.
   const own = ownSiteTextFor({ siteText: all }, code);

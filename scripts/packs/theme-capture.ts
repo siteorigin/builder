@@ -54,7 +54,18 @@ async function starterState(themeId: string): Promise<{ state: ProjectState; pag
   for (const m of pack.media ?? []) {
     const id = sampleAssetId(pack.id, m.id);
     if (!Object.hasOwn(state.assets.assets, id)) continue;
-    state.assets.assets[id] = { id, name: m.name, file: `static/samples/${pack.id}/${m.id}.webp`, mime: 'image/webp', bytes: 1, width: m.width, height: m.height, hash: id, kind: 'image', createdAt };
+    state.assets.assets[id] = {
+      id,
+      name: m.name,
+      file: `static/samples/${pack.id}/${m.id}.webp`,
+      mime: 'image/webp',
+      bytes: 1,
+      width: m.width,
+      height: m.height,
+      hash: id,
+      kind: 'image',
+      createdAt
+    };
   }
   const pages: Array<{ name: string; pageId: string }> = [];
   for (const pageId of [...state.site.pageOrder]) {
@@ -64,7 +75,13 @@ async function starterState(themeId: string): Promise<{ state: ProjectState; pag
     copyNodes(page, nodes);
     copyNodes(state.site.shell.footer, nodes);
     const id = `${pageId}_whole`;
-    state.pages[id] = { ...page, id, route: `${page.route}whole/`, rootIds: [...state.site.shell.header.rootIds, ...page.rootIds, ...state.site.shell.footer.rootIds], nodes };
+    state.pages[id] = {
+      ...page,
+      id,
+      route: `${page.route}whole/`,
+      rootIds: [...state.site.shell.header.rootIds, ...page.rootIds, ...state.site.shell.footer.rootIds],
+      nodes
+    };
     state.site.pageOrder.push(id);
     pages.push({ name: page.title.toLowerCase(), pageId: id });
   }
@@ -83,7 +100,10 @@ interface Shot {
 async function render(state: ProjectState, pageIds: string[]): Promise<string[]> {
   const generated = generateProject(state);
   const css = ['tokens.css', 'theme.css', 'components.css', 'site.css'].map((f) => generated.get(`${STYLES_DIR}/${f}`) ?? '').join('\n');
-  const { module, dir } = await bundlePages(generated, pageIds.map((id) => pageFile(state.pages[id])));
+  const { module, dir } = await bundlePages(
+    generated,
+    pageIds.map((id) => pageFile(state.pages[id]))
+  );
   try {
     return pageIds.map((_, i) => {
       const { body, head } = module.render(module.pages[i], { props: {} });
@@ -105,46 +125,77 @@ try {
     // Only this theme, so the starter and every section on it are this theme's.
     registerPacks([pack]);
     const faces = pack.fonts.flatMap((f) => f.faces.map((face) => face.file));
-    const fonts = new Map(await Promise.all(faces.map(async (file) => [file.slice('fonts/'.length), await readPackFile(pack.id, file)] as const)));
+    const fonts = new Map(
+      await Promise.all(faces.map(async (file) => [file.slice('fonts/'.length), await readPackFile(pack.id, file)] as const))
+    );
 
     const shots: Shot[] = [];
     const starter = await starterState(themeId);
-    const pageHtml = await render(starter.state, starter.pages.map((p) => p.pageId));
+    const pageHtml = await render(
+      starter.state,
+      starter.pages.map((p) => p.pageId)
+    );
     starter.pages.forEach((p, i) => {
       shots.push({ file: `${themeId}--page-${p.name}--1280.png`, html: pageHtml[i], width: 1280 });
-      if (p.name === 'home') for (const width of [1024, 390]) shots.push({ file: `${themeId}--page-home--${width}.png`, html: pageHtml[i], width });
+      if (p.name === 'home')
+        for (const width of [1024, 390]) shots.push({ file: `${themeId}--page-home--${width}.png`, html: pageHtml[i], width });
     });
     const preview = previewProject(pack);
     // The Services grid with other numbers of cards, and with each card a link.
     const grid = Object.values(preview.state.components).find((d) => d.componentId === 'features.grid');
     if (!grid) throw new Error(`${themeId} has no Services grid installed for the stress states.`);
     const sample = (grid.properties.items as { default: Array<Record<string, unknown>> }).default;
-    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...sample[i % sample.length], id: `s${i}`, title: `${sample[i % sample.length].title} ${i + 1}` }));
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        ...sample[i % sample.length],
+        id: `s${i}`,
+        title: `${sample[i % sample.length].title} ${i + 1}`
+      }));
     const stress: Array<[string, Record<string, unknown>]> = [
       ['features-2', { items: many(2) }],
       ['features-4', { items: many(4) }],
       ['features-5', { items: many(5) }],
       ['features-6', { items: many(6) }],
-      ['features-linked', { items: many(3).map((it) => ({ ...it, linkLabel: 'Learn more', link: { type: 'url', target: 'https://example.com/' } })) }]
+      [
+        'features-linked',
+        { items: many(3).map((it) => ({ ...it, linkLabel: 'Learn more', link: { type: 'url', target: 'https://example.com/' } })) }
+      ]
     ];
     const stressPages = stress.map(([name, props]) => {
       const pageId = `pg_stress_${name.replace(/-/g, '_')}`;
       const node = makeInstance(grid, props);
       const home = preview.state.pages[preview.state.site.homePageId];
-      preview.state.pages[pageId] = { ...structuredClone(home), id: pageId, title: name, route: `/stress-${name}/`, rootIds: [node.id], nodes: { [node.id]: node } };
+      preview.state.pages[pageId] = {
+        ...structuredClone(home),
+        id: pageId,
+        title: name,
+        route: `/stress-${name}/`,
+        rootIds: [node.id],
+        nodes: { [node.id]: node }
+      };
       preview.state.site.pageOrder.push(pageId);
       return { name, pageId };
     });
     const caseHtml = await render(preview.state, [...preview.cases.map((c) => c.pageId), ...stressPages.map((p) => p.pageId)]);
-    stressPages.forEach((p, i) => shots.push({ file: `${themeId}--stress-${p.name}.png`, html: caseHtml[preview.cases.length + i], width: 1280 }));
+    stressPages.forEach((p, i) =>
+      shots.push({ file: `${themeId}--stress-${p.name}.png`, html: caseHtml[preview.cases.length + i], width: 1280 })
+    );
     preview.cases.forEach((c, i) => {
       const name = [themeId, c.componentId, ...(c.axis ? [`${c.axis}-${c.option}`] : [])].join('--');
       // A block is shown in a column of a three-up grid, as it is placed.
-      const html = c.block ? caseHtml[i].replace('<main id="main">', '<main id="main" style="max-width:420px;margin:40px auto;padding:0 16px">') : caseHtml[i];
+      const html = c.block
+        ? caseHtml[i].replace('<main id="main">', '<main id="main" style="max-width:420px;margin:40px auto;padding:0 16px">')
+        : caseHtml[i];
       shots.push({ file: `${name}.png`, html, width: 1280, mayBeEmpty: c.block });
     });
 
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, locale: 'en-US', colorScheme: 'light', reducedMotion: 'reduce' });
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+      locale: 'en-US',
+      colorScheme: 'light',
+      reducedMotion: 'reduce'
+    });
     let current = '';
     const failedFonts: string[] = [];
     await page.route('**/*', async (route) => {

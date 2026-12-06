@@ -14,7 +14,11 @@ import { contentFields, findContent, placeQualifiers, type ContentField } from '
 
 const SENTENCE = 'Bring your photo card to the desk.';
 /** Two deep addresses that differ only in the middle, and one whose last segment is not its title's. */
-const ROUTES = ['/regional-services-and-community-programmes/north-point/intake-checklist/', '/regional-services-and-community-programmes/south-point/intake-checklist/', '/east-quay/arrivals/'];
+const ROUTES = [
+  '/regional-services-and-community-programmes/north-point/intake-checklist/',
+  '/regional-services-and-community-programmes/south-point/intake-checklist/',
+  '/east-quay/arrivals/'
+];
 
 /** A page called "Intake checklist" under each region, with the same two sentences. */
 function handbook(): ProjectState {
@@ -31,7 +35,19 @@ function handbook(): ProjectState {
   return s;
 }
 
-const field = (owner: ContentField['owner'], where: string): ContentField => ({ key: `${owner.kind}:${owner.id}:${where}`, owner, nodeId: owner.id, kind: 'text', value: where, rich: false, richLinks: false, direct: false, where, section: where, label: 'Title' });
+const field = (owner: ContentField['owner'], where: string): ContentField => ({
+  key: `${owner.kind}:${owner.id}:${where}`,
+  owner,
+  nodeId: owner.id,
+  kind: 'text',
+  value: where,
+  rich: false,
+  richLinks: false,
+  direct: false,
+  where,
+  section: where,
+  label: 'Title'
+});
 
 describe('qualifying places that share a title', () => {
   it('gives each of the same-titled pages its full address, and a page with a title of its own none', () => {
@@ -44,14 +60,27 @@ describe('qualifying places that share a title', () => {
     const s = handbook();
     const one = findContent(s, 'photo card').filter((m) => m.field.owner.id === 'pg_intake0000');
     expect(one).toHaveLength(2);
-    expect(placeQualifiers(s, one.map((m) => m.field)).size).toBe(0);
+    expect(
+      placeQualifiers(
+        s,
+        one.map((m) => m.field)
+      ).size
+    ).toBe(0);
   });
 
   it('compares titles without their spacing or capitals', () => {
     const s = handbook();
-    const out = placeQualifiers(s, [field({ kind: 'page', id: 'pg_intake0000' }, 'Intake  checklist '), field({ kind: 'page', id: 'pg_intake0001' }, 'intake CHECKLIST')]);
+    const out = placeQualifiers(s, [
+      field({ kind: 'page', id: 'pg_intake0000' }, 'Intake  checklist '),
+      field({ kind: 'page', id: 'pg_intake0001' }, 'intake CHECKLIST')
+    ]);
     expect(out.size).toBe(2);
-    expect(placeQualifiers(s, [field({ kind: 'page', id: 'pg_intake0000' }, 'Intake checklist'), field({ kind: 'page', id: 'pg_intake0001' }, 'Intakechecklist')]).size).toBe(0);
+    expect(
+      placeQualifiers(s, [
+        field({ kind: 'page', id: 'pg_intake0000' }, 'Intake checklist'),
+        field({ kind: 'page', id: 'pg_intake0001' }, 'Intakechecklist')
+      ]).size
+    ).toBe(0);
   });
 
   it('says which is the shared part or the site’s details when a page takes their name', () => {
@@ -70,7 +99,13 @@ describe('qualifying places that share a title', () => {
 
   it('gives an entry its address, or without a page its collection and slug, and the collection’s ID where those read the same', () => {
     let s = createStarterState('business', 'Test Studio', false);
-    const entry = (collectionId: string, entryId: string) => ({ type: 'entry.create' as const, collectionId, entryId, title: 'Intake checklist', slug: 'first-visit' });
+    const entry = (collectionId: string, entryId: string) => ({
+      type: 'entry.create' as const,
+      collectionId,
+      entryId,
+      title: 'Intake checklist',
+      slug: 'first-visit'
+    });
     s = applyOperations(s, [
       { type: 'collection.create', collectionId: 'guides', name: 'Guides', route: '/help/' },
       { type: 'collection.create', collectionId: 'notes', name: 'Desk notes', pages: { detail: false, archive: false } },
@@ -79,7 +114,11 @@ describe('qualifying places that share a title', () => {
       entry('guides', 'en_guide0001'),
       entry('notes', 'en_note00001')
     ]).state;
-    const qualified = () => placeQualifiers(s, findContent(s, 'Intake checklist').map((m) => m.field));
+    const qualified = () =>
+      placeQualifiers(
+        s,
+        findContent(s, 'Intake checklist').map((m) => m.field)
+      );
     expect([...qualified().values()].sort()).toEqual(['/help/first-visit/', 'Desk notes · first-visit']);
     s = applyOperations(s, [entry('old-notes', 'en_note00002')]).state;
     expect(Object.fromEntries(qualified())).toEqual({
@@ -117,13 +156,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'find-places',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -137,7 +181,9 @@ async function bundle(): Promise<string> {
 /** The app's own styles, so a chip that clips its address shows it. */
 const STYLES = [
   '@layer tokens, reset, base, primitives, layout, components;',
-  ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/FindReplace.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/FindReplace.css'].map((f) =>
+    readFileSync(resolve('src/renderer/src', f), 'utf8')
+  )
 ].join('\n');
 
 /**
@@ -184,7 +230,10 @@ describe.skipIf(!browserInstalled)('Find and replace with same-titled pages (#15
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${STYLES}</style><body><div id="root"></div><script>${BRIDGE};window.project=${state}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${STYLES}</style><body><div id="root"></div><script>${BRIDGE};window.project=${state}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.getByRole('dialog').waitFor();
@@ -214,7 +263,14 @@ describe.skipIf(!browserInstalled)('Find and replace with same-titled pages (#15
       expect(await page.getByRole('checkbox', { name: `Choose all matches in Intake checklist, ${route}`, exact: true }).count()).toBe(1);
     }
     await page.getByRole('checkbox', { name: `Choose all matches in Intake checklist, ${ROUTES[1]}`, exact: true }).check();
-    await expect.poll(() => page.getByRole('region', { name: `Intake checklist, ${ROUTES[1]}, this page only` }).locator('li input:checked').count()).toBe(2);
+    await expect
+      .poll(() =>
+        page
+          .getByRole('region', { name: `Intake checklist, ${ROUTES[1]}, this page only` })
+          .locator('li input:checked')
+          .count()
+      )
+      .toBe(2);
     expect(await page.locator('li input:checked').count()).toBe(2);
   });
 });

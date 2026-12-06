@@ -17,7 +17,14 @@ const DESIGN = 'proj.price-card-abcde';
 function site(): ProjectState {
   const s = applyOperations(createStarterState('business', 'Test Studio', false), [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', draft: false }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2027-03-02',
+      draft: false
+    }
   ]).state;
   s.sources = { news: { id: 'news', name: 'News feed', adapter: 'rest', collectionId: 'posts' } as unknown as SourceDoc };
   s.components[DESIGN] = {
@@ -28,7 +35,13 @@ function site(): ProjectState {
     name: 'Price card',
     properties: { price: { type: 'string', label: 'Price', default: '' } },
     parts: { title: { nodeId: 'n_title', label: 'Plan name' } },
-    tree: { rootIds: ['n_root'], nodes: { n_root: { id: 'n_root', kind: 'box', name: 'Card', children: ['n_title'] }, n_title: { id: 'n_title', kind: 'text', tag: 'h3', name: 'Plan name', text: 'Basic' } } }
+    tree: {
+      rootIds: ['n_root'],
+      nodes: {
+        n_root: { id: 'n_root', kind: 'box', name: 'Card', children: ['n_title'] },
+        n_title: { id: 'n_title', kind: 'text', tag: 'h3', name: 'Plan name', text: 'Basic' }
+      }
+    }
   } as unknown as ComponentDefinition;
   return s;
 }
@@ -90,9 +103,13 @@ describe('activity labels', () => {
 
   it("names a website it inspects by its host alone, never the address's path or query (#3273)", () => {
     const state = site();
-    expect(label('inspect_website', { url: 'https://www.kloof.example.com/menu?ref=secret' }, { state })).toBe('Inspecting the design of kloof.example.com');
+    expect(label('inspect_website', { url: 'https://www.kloof.example.com/menu?ref=secret' }, { state })).toBe(
+      'Inspecting the design of kloof.example.com'
+    );
     expect(label('inspect_website', { url: 'shop.example.org/about' }, { state })).toBe('Inspecting the design of shop.example.org');
-    expect(label('inspect_website', { url: 'www.kloof.example.com:8080/menu' }, { state })).toBe('Inspecting the design of kloof.example.com');
+    expect(label('inspect_website', { url: 'www.kloof.example.com:8080/menu' }, { state })).toBe(
+      'Inspecting the design of kloof.example.com'
+    );
     expect(label('inspect_website', { url: 'not a url at all' }, { state })).toBe('Inspecting a website’s design');
     expect(label('inspect_website', {}, { state })).toBe('Inspecting a website’s design');
   });
@@ -126,7 +143,8 @@ describe('activity labels', () => {
   it('never shows the name of a tool the run does not have', () => {
     expect(label('made_up_tool', {}, { state: site() })).toBe(UNKNOWN_TOOL_LABEL);
     expect(UNKNOWN_TOOL_LABEL).toBe('Trying a step that is not available');
-    for (const name of ['made_up_tool', 'toString', 'constructor', '__proto__']) expect(label(name, {}, { state: site() }), name).toBe(UNKNOWN_TOOL_LABEL);
+    for (const name of ['made_up_tool', 'toString', 'constructor', '__proto__'])
+      expect(label(name, {}, { state: site() }), name).toBe(UNKNOWN_TOOL_LABEL);
     // Nor what an object inherits, from a value a view or a viewport does not have.
     const state = site();
     expect(label('open_in_editor', { view: 'constructor' }, { state })).toBe('Opening the editor view');
@@ -134,14 +152,30 @@ describe('activity labels', () => {
     expect(label('inspect_layout', { viewport: '__proto__' }, { state })).toBe('Checking the page at desktop width');
     expect(label('set_preview', { viewport: 'constructor', scheme: 'toString' }, { state })).toBe('Changing the preview');
     // Component Studio's bar, in its own words (#1980).
-    expect(label('set_preview', { studio: { sample: 'long', variants: [{ axis: 'tone', option: 'muted' }], states: [{ name: 'a', value: true }, { name: 'b', value: 1 }] } }, { state })).toBe('Switching the preview to Long copy, another variant, other UI states');
+    expect(
+      label(
+        'set_preview',
+        {
+          studio: {
+            sample: 'long',
+            variants: [{ axis: 'tone', option: 'muted' }],
+            states: [
+              { name: 'a', value: true },
+              { name: 'b', value: 1 }
+            ]
+          }
+        },
+        { state }
+      )
+    ).toBe('Switching the preview to Long copy, another variant, other UI states');
     expect(label('set_preview', { studio: { sample: 'toString' } }, { state })).toBe('Changing the preview');
   });
 
   it('names pages by title whether the call gives an ID, a route or a title', () => {
     const state = site();
     const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
-    for (const ref of [about.id, '/about/', 'about/', 'About']) expect(label('open_page', { page: ref }, { state }), ref).toBe('Opening About');
+    for (const ref of [about.id, '/about/', 'about/', 'About'])
+      expect(label('open_page', { page: ref }, { state }), ref).toBe('Opening About');
     for (const ref of [about.id, '/about/']) {
       expect(label('read_page', { pageId: ref }, { state }), ref).toBe('Reading About');
       expect(label('inspect_layout', { pageId: ref, viewport: 'phone' }, { state }), ref).toBe('Checking About at phone width');
@@ -151,15 +185,19 @@ describe('activity labels', () => {
     expect(label('set_preview', { page: '/about/' }, { state })).toBe('Opening About');
     expect(label('set_preview', { page: about.id, viewport: 'phone' }, { state })).toBe('Switching the preview to Phone, About');
     expect(label('set_preview', { page: 'pg_missing' }, { state })).toBe('Opening a page');
-    for (const route of [about.id, '/about/']) expect(label('audit_performance', { route }, { state }), route).toBe('Reading the performance of About');
+    for (const route of [about.id, '/about/'])
+      expect(label('audit_performance', { route }, { state }), route).toBe('Reading the performance of About');
     // A post's address by its title, the collection's index by its name, read whole and never a title taken for an address.
     const post = state.collections.posts.entries.en_spring;
     const prefix = pagesPrefix(state.collections.posts)!;
-    expect(label('audit_performance', { route: `${prefix}${post.slug}/` }, { state })).toBe('Reading the performance of "Spring open studio"');
+    expect(label('audit_performance', { route: `${prefix}${post.slug}/` }, { state })).toBe(
+      'Reading the performance of "Spring open studio"'
+    );
     expect(label('audit_performance', { route: prefix }, { state })).toBe('Reading the performance of the Posts index');
     expect(label('audit_performance', { route: '/Spring open studio/' }, { state })).toBe('Reading the performance of a page');
     expect(label('audit_performance', { route: `/about/${'x'.repeat(600)}/` }, { state })).toBe('Reading the performance of a page');
-    for (const route of ['pg_missing', '/pg_missing/']) expect(label('audit_performance', { route }, { state }), route).toBe('Reading the performance of a page');
+    for (const route of ['pg_missing', '/pg_missing/'])
+      expect(label('audit_performance', { route }, { state }), route).toBe('Reading the performance of a page');
     expect(label('upsert_page_with_sections', { slug: 'pg_missing' }, { state })).toBe('Building a page');
     expect(label('upsert_page_with_sections', { title: 'Pricing', slug: 'pricing' }, { state })).toBe('Building the Pricing page');
   });
@@ -167,7 +205,8 @@ describe('activity labels', () => {
   it('names entries, sections, collections and sources by what the author calls them', () => {
     const state = site();
     const ctx = { state };
-    for (const target of ['en_spring', 'Spring open studio']) expect(label('open_in_editor', { view: 'entry', target }, ctx)).toBe('Opening "Spring open studio" in Content');
+    for (const target of ['en_spring', 'Spring open studio'])
+      expect(label('open_in_editor', { view: 'entry', target }, ctx)).toBe('Opening "Spring open studio" in Content');
     expect(label('open_in_editor', { view: 'entry', target: 'en_gone' }, ctx)).toBe('Opening an entry in Content');
     const home = state.pages[state.site.homePageId];
     const hero = home.rootIds[0];
@@ -175,22 +214,34 @@ describe('activity labels', () => {
     expect(label('open_in_editor', { view: 'section', target: 'n_gone' }, ctx)).toBe('Showing a section');
     // Asked for on the page the author is on, it is looked for there alone, as the tool looks.
     const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
-    expect(label('open_in_editor', { view: 'section', target: hero, page: 'Home' }, { state, shownPageId: about.id, onlyShownPage: true })).toBe('Showing a section');
-    expect(label('open_in_editor', { view: 'section', target: about.rootIds[0] }, { state, shownPageId: about.id })).toBe(`Showing "${displayName(state, about.nodes[about.rootIds[0]])}"`);
+    expect(
+      label('open_in_editor', { view: 'section', target: hero, page: 'Home' }, { state, shownPageId: about.id, onlyShownPage: true })
+    ).toBe('Showing a section');
+    expect(label('open_in_editor', { view: 'section', target: about.rootIds[0] }, { state, shownPageId: about.id })).toBe(
+      `Showing "${displayName(state, about.nodes[about.rootIds[0]])}"`
+    );
     // A page named in the call is where the section is looked for; a page the tool cannot find opens nothing.
-    expect(label('open_in_editor', { view: 'section', target: hero, page: 'Home' }, { state, shownPageId: about.id })).toBe(`Showing "${displayName(state, home.nodes[hero])}"`);
-    for (const page of ['pg_missing', ' ']) expect(label('open_in_editor', { view: 'section', target: hero, page }, ctx), page).toBe('Showing a section');
+    expect(label('open_in_editor', { view: 'section', target: hero, page: 'Home' }, { state, shownPageId: about.id })).toBe(
+      `Showing "${displayName(state, home.nodes[hero])}"`
+    );
+    for (const page of ['pg_missing', ' '])
+      expect(label('open_in_editor', { view: 'section', target: hero, page }, ctx), page).toBe('Showing a section');
     // The places #1937 added, named as the tool finds them (#1929): never by an ID.
     expect(label('open_in_editor', { view: 'outline' }, ctx)).toBe('Showing the page outline');
     expect(label('open_in_editor', { view: 'outline', page: about.id }, ctx)).toBe('Showing the outline of About');
-    expect(label('open_in_editor', { view: 'component_studio', target: DESIGN }, ctx)).toBe('Opening the Price card component in Component Studio');
-    expect(label('open_in_editor', { view: 'component_studio', target: 'proj.gone-abcde' }, ctx)).toBe('Opening a component in Component Studio');
+    expect(label('open_in_editor', { view: 'component_studio', target: DESIGN }, ctx)).toBe(
+      'Opening the Price card component in Component Studio'
+    );
+    expect(label('open_in_editor', { view: 'component_studio', target: 'proj.gone-abcde' }, ctx)).toBe(
+      'Opening a component in Component Studio'
+    );
     expect(label('open_in_editor', { view: 'entry_layout', collection: 'posts' }, ctx)).toBe('Opening the Posts layout');
     // Posts' index shows the ready-made cards: the tool opens no index layout for it, so none is named.
     expect(label('open_in_editor', { view: 'archive_layout', collection: 'posts' }, ctx)).toBe("Opening a collection's index layout");
     expect(label('open_in_editor', { view: 'page_seo', page: '/about/' }, ctx)).toBe('Opening Search & sharing for About');
     expect(label('open_in_editor', { view: 'page_settings', page: 'pg_missing' }, ctx)).toBe('Opening the settings of a page');
-    for (const view of ['find_replace', 'insert', 'redirects', 'client_review', 'api_endpoints', 'code_workspace']) expect(label('open_in_editor', { view }, ctx), view).not.toMatch(RAW);
+    for (const view of ['find_replace', 'insert', 'redirects', 'client_review', 'api_endpoints', 'code_workspace'])
+      expect(label('open_in_editor', { view }, ctx), view).not.toMatch(RAW);
     expect(label('open_in_editor', { view: 'find_replace', query: 'Acme' }, ctx)).toBe('Opening Find and replace');
     expect(label('read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' }, ctx)).toBe('Reading "Spring open studio"');
     expect(label('upsert_collection_entry', { collectionId: 'posts', title: 'Summer fair' }, ctx)).toBe('Adding "Summer fair" to Posts');
@@ -198,14 +249,20 @@ describe('activity labels', () => {
     expect(label('inspect_source_sample', { sourceId: 'news' }, ctx)).toBe('Reading sample records from News feed');
     expect(label('define_collection', { action: 'update', collectionId: 'col_missing' }, ctx)).toBe('Changing a collection');
     expect(label('define_collection', { action: 'update', collectionId: 'posts' }, ctx)).toBe('Changing the Posts collection');
-    expect(label('upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', title: 'New name' }, ctx)).toBe('Updating "Spring open studio" in Posts');
-    expect(label('upsert_collection_entry', { collectionId: 'posts', entryId: 'en_gone', title: 'Made up' }, ctx)).toBe('Updating an entry');
+    expect(label('upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', title: 'New name' }, ctx)).toBe(
+      'Updating "Spring open studio" in Posts'
+    );
+    expect(label('upsert_collection_entry', { collectionId: 'posts', entryId: 'en_gone', title: 'Made up' }, ctx)).toBe(
+      'Updating an entry'
+    );
     expect(label('write_source_converter', { sourceId: 'news' }, ctx)).toBe('Setting how News feed fills its collection');
     expect(label('inspect_source_sample', { sourceId: 'gone' }, ctx)).toBe('Reading sample records from a source');
     expect(label('connect_collection_list', { query: { collectionId: 'posts' } }, ctx)).toBe('Showing Posts in a list');
     expect(label('connect_collection_list', { query: { collectionId: 'gone' } }, ctx)).toBe('Showing entries in a list');
     expect(label('update_archive_seo', { collectionId: 'posts' }, ctx)).toBe('Updating search settings for the Posts index');
-    expect(label('update_archive_seo', { collectionId: 'posts', taxonomy: 'categories', termId: 'cat_news' }, ctx)).toBe('Updating search settings for an archive of Posts');
+    expect(label('update_archive_seo', { collectionId: 'posts', taxonomy: 'categories', termId: 'cat_news' }, ctx)).toBe(
+      'Updating search settings for an archive of Posts'
+    );
     expect(label('update_archive_seo', { collectionId: 'col_missing' }, ctx)).toBe('Updating search settings for a collection index');
   });
 
@@ -213,16 +270,30 @@ describe('activity labels', () => {
     const ctx = { state: site(), definitionId: DESIGN };
     expect(label('edit_definition_node', { nodeId: 'n_title' }, ctx)).toBe('Editing "Plan name" in the Price card component');
     expect(label('remove_definition_node', { nodeId: 'n_gone' }, ctx)).toBe('Removing an element from the Price card component');
-    expect(label('manage_component_prop', { change: { action: 'set_default', prop: 'price', value: '$9' } }, ctx)).toBe('Setting the default "Price" in the Price card component');
+    expect(label('manage_component_prop', { change: { action: 'set_default', prop: 'price', value: '$9' } }, ctx)).toBe(
+      'Setting the default "Price" in the Price card component'
+    );
     expect(label('insert_definition_node', { parentId: 'n_root', primitive: 'button' }, ctx)).toBe('Adding a button to "Card"');
-    expect(label('manage_component_prop', { change: { action: 'remove', prop: 'price' } }, ctx)).toBe('Removing "Price" from the Price card component');
-    expect(label('manage_component_prop', { change: { action: 'remove', prop: 'gone' } }, ctx)).toBe('Removing a property from the Price card component');
+    expect(label('manage_component_prop', { change: { action: 'remove', prop: 'price' } }, ctx)).toBe(
+      'Removing "Price" from the Price card component'
+    );
+    expect(label('manage_component_prop', { change: { action: 'remove', prop: 'gone' } }, ctx)).toBe(
+      'Removing a property from the Price card component'
+    );
     // Reordering and the placement role (#1980).
-    expect(label('manage_component_prop', { change: { action: 'order', order: ['price'] } }, ctx)).toBe('Reordering the properties of the Price card component');
+    expect(label('manage_component_prop', { change: { action: 'order', order: ['price'] } }, ctx)).toBe(
+      'Reordering the properties of the Price card component'
+    );
     expect(label('set_component_placement', { insertAs: 'element' }, ctx)).toBe('Setting the Price card component to insert as an element');
-    expect(label('set_component_placement', { insertAs: null }, ctx)).toBe('Letting the editor choose where the Price card component inserts');
-    expect(label('style_definition_element', { partId: 'title', scope: 'base', styles: [] }, ctx)).toBe('Styling "Plan name" in the Price card component');
-    expect(label('manage_component_state', { change: { action: 'on_click', nodeId: 'n_root', op: 'toggle' } }, ctx)).toBe('Setting what "Card" does when clicked');
+    expect(label('set_component_placement', { insertAs: null }, ctx)).toBe(
+      'Letting the editor choose where the Price card component inserts'
+    );
+    expect(label('style_definition_element', { partId: 'title', scope: 'base', styles: [] }, ctx)).toBe(
+      'Styling "Plan name" in the Price card component'
+    );
+    expect(label('manage_component_state', { change: { action: 'on_click', nodeId: 'n_root', op: 'toggle' } }, ctx)).toBe(
+      'Setting what "Card" does when clicked'
+    );
     // Without the run's design, the same calls name nothing by ID.
     expect(label('edit_definition_node', { nodeId: 'n_title' }, { state: ctx.state })).toBe('Editing an element in the component');
   });

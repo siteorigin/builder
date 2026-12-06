@@ -27,7 +27,10 @@ export const partsShown = (page: PageDoc | null | undefined): ShellPart[] => SHE
  * in the language whose own version holds it, or in every language without one (shared/shell-languages.ts).
  */
 export function pagesShowing(state: ProjectState, part: ShellPart, nodeId?: string): PageDoc[] {
-  const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]).filter((p) => showsPart(p, part));
+  const pages = state.site.pageOrder
+    .filter((id) => Object.hasOwn(state.pages, id))
+    .map((id) => state.pages[id])
+    .filter((p) => showsPart(p, part));
   if (nodeId === undefined) return pages;
   const tree = state.site.shell[part];
   const mark = shellMarkOf(tree, nodeId);
@@ -49,4 +52,5 @@ export function pageShowing(state: ProjectState, part: string, preferred?: strin
 }
 
 /** "the shared header" or "the shared footer", for messages. */
-export const partName = (part: string): string => (part === 'footer' ? 'the shared footer' : part === 'header' ? 'the shared header' : 'the shared header and footer');
+export const partName = (part: string): string =>
+  part === 'footer' ? 'the shared footer' : part === 'header' ? 'the shared header' : 'the shared header and footer';

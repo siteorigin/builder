@@ -9,7 +9,24 @@
  * next one starts, so two never write at once. A request lost with a worker while it was moving a branch is
  * `outcome-unknown`, never retried: the branch may have moved.
  */
-import { GIT_LIMITS, GitError, inlineBytes, type CallOptions, type GitErrorCode, type GitOp, type GitReply, type GitRepository, type GitRequest, type HostCommit, type Oid, type PushReply, type RemoteComparison, type RemoteHead, type RemoteRepository, type RemoteTarget } from './protocol';
+import {
+  GIT_LIMITS,
+  GitError,
+  inlineBytes,
+  type CallOptions,
+  type GitErrorCode,
+  type GitOp,
+  type GitReply,
+  type GitRepository,
+  type GitRequest,
+  type HostCommit,
+  type Oid,
+  type PushReply,
+  type RemoteComparison,
+  type RemoteHead,
+  type RemoteRepository,
+  type RemoteTarget
+} from './protocol';
 
 /** The worker process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface GitWorkerHandle {
@@ -44,7 +61,13 @@ export interface GitClient {
    * (#1157): see remote.ts. `secrets` are the user's saved secrets and keys, none of which may be in what is sent.
    * Lost with the worker once it was sent to it, the push is `outcome-unknown`.
    */
-  push(root: string, target: RemoteTarget, commit: Oid, secrets: readonly string[], opts?: CallOptions & { over?: Oid }): Promise<PushReply>;
+  push(
+    root: string,
+    target: RemoteTarget,
+    commit: Oid,
+    secrets: readonly string[],
+    opts?: CallOptions & { over?: Oid }
+  ): Promise<PushReply>;
   /** The commit the host's branch is at, or null when it has none. */
   remoteTip(target: RemoteTarget, opts?: CallOptions): Promise<Oid | null>;
   /** Where the host's branch stands against the publication's history of the project at `root` (#2289): see remote.ts. */
@@ -98,7 +121,8 @@ interface Job {
 }
 
 /** A typed array that owns exactly its bytes: sending a view would copy the whole buffer it is a view of. */
-const owned = (b: Uint8Array): Uint8Array => (b instanceof Uint8Array && b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : new Uint8Array(b));
+const owned = (b: Uint8Array): Uint8Array =>
+  b instanceof Uint8Array && b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : new Uint8Array(b);
 function ownBytes(op: GitOp): GitOp {
   if (op.op === 'writeBlob' && 'bytes' in op.input) return { ...op, input: { bytes: owned(op.input.bytes) } };
   if (op.op === 'writeFiles')
@@ -136,7 +160,8 @@ export function createGitClient(spawn: () => GitWorkerHandle, opts: GitClientOpt
   let stopped = false;
 
   /** What a request lost with its worker says: a branch move, here or at a host, may have happened. */
-  const lost = (job: Job, code: GitErrorCode) => (job.op.op === 'advanceRef' || job.op.op === 'push' ? fail('outcome-unknown') : fail(code));
+  const lost = (job: Job, code: GitErrorCode) =>
+    job.op.op === 'advanceRef' || job.op.op === 'push' ? fail('outcome-unknown') : fail(code);
 
   const settle = (job: Job, outcome: { value: unknown } | { error: GitError }) => {
     if (job.done) return;
@@ -252,7 +277,15 @@ export function createGitClient(spawn: () => GitWorkerHandle, opts: GitClientOpt
       // A request that has to wait counts against the queue's bounds; one the worker takes at once does not.
       const waits = !!(active || exiting || queue.length);
       if (waits && (queue.length >= maxQueued || queuedBytes + bytes > maxQueuedBytes)) return reject(fail('busy'));
-      const job: Job = { op: ownBytes(op), bytes, resolve, reject, id: ++ids, done: false, timer: undefined as unknown as ReturnType<typeof setTimeout> };
+      const job: Job = {
+        op: ownBytes(op),
+        bytes,
+        resolve,
+        reject,
+        id: ++ids,
+        done: false,
+        timer: undefined as unknown as ReturnType<typeof setTimeout>
+      };
       job.timer = setTimeout(() => stop(job, 'timeout'), call.timeoutMs ?? timeoutMs);
       if (call.signal) {
         job.signal = call.signal;
@@ -284,7 +317,10 @@ export function createGitClient(spawn: () => GitWorkerHandle, opts: GitClientOpt
     version: (call) => submit({ op: 'version' }, call) as Promise<string>,
     push: (root, target, commit, secrets, call) => {
       const { over, ...rest } = call ?? {};
-      return submit({ op: 'push', root, target, commit, secrets: [...secrets], ...(over !== undefined ? { over } : {}) }, rest) as Promise<PushReply>;
+      return submit(
+        { op: 'push', root, target, commit, secrets: [...secrets], ...(over !== undefined ? { over } : {}) },
+        rest
+      ) as Promise<PushReply>;
     },
     remoteTip: (target, call) => submit({ op: 'remoteTip', target }, call) as Promise<Oid | null>,
     compareRemote: (root, target, call) => submit({ op: 'compareRemote', root, target }, call) as Promise<RemoteComparison>,

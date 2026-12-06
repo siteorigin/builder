@@ -44,17 +44,17 @@ const ENTRY = [
   "  return { ok: true, revision, entryId: 'h' + revision, results: r.results };",
   '};',
   'window.so = {',
-  "  draft: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.draft,",
+  '  draft: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.draft,',
   '  toasts: () => useStore.getState().toasts.map((t) => ({ text: t.text, kind: t.kind, action: t.action?.label ?? null })),',
   '  runAction: (label) => useStore.getState().toasts.find((t) => t.action?.label === label).action.run(),',
   '  publishOpen: () => useStore.getState().publishOpen,',
   '  modal: () => useStore.getState().modal,',
   '  run: () => { const r = useStore.getState().hostingRun; return r ? { busy: r.busy, source: r.source } : null; },',
-  "  hostState: (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, state } } } }); }),",
+  '  hostState: (state) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, state } } } }); }),',
   // What main says the host lacks of the entries, as it does once a change is saved (#3261 follow-up).
-  "  entries: (entries) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, entries } } } }); }),",
+  '  entries: (entries) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, entries } } } }); }),',
   '  publishes: () => window.publishes,',
-  "  rebind: (bindingId) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, bindingId } } } }); })",
+  '  rebind: (bindingId) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, publishStatus: { ...s.publishStatus, hostTarget: { ...s.publishStatus.hostTarget, bindingId } } } }); })',
   '};'
 ].join('\n');
 
@@ -86,13 +86,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'post-live-update',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -113,7 +118,16 @@ function site(patch: Partial<EntryDoc> = {}): ProjectState {
   const made = run(
     s,
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2001-06-01', draft: true, excerpt: 'Six weeks at the wheel.', featuredImage: 'img_cover' }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring classes',
+      publishedAt: '2001-06-01',
+      draft: true,
+      excerpt: 'Six weeks at the wheel.',
+      featuredImage: 'img_cover'
+    }
   );
   Object.assign(made.collections.posts.entries.en_spring, patch);
   return made;
@@ -121,7 +135,14 @@ function site(patch: Partial<EntryDoc> = {}): ProjectState {
 const SITE_NAME = 'bookshop.netlify.app';
 /** Bound to a host, its state there `state`; a Git repository published to last, as main can say alongside it. */
 const bound = (state: 'changes' | 'live' | 'never' = 'changes') => ({
-  publishStatus: { state: 'live', by: 'git', host: 'GitHub', site: 'me/site', address: 'https://github.com/me/site', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: SITE_NAME, provider: 'netlify', state } }
+  publishStatus: {
+    state: 'live',
+    by: 'git',
+    host: 'GitHub',
+    site: 'me/site',
+    address: 'https://github.com/me/site',
+    hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: SITE_NAME, provider: 'netlify', state }
+  }
 });
 const PUBLISHED = { draft: false };
 const GUEST = { phase: 'admitted', joinId: 'join-1', role: 'collaborator', projectName: 'Acme', participants: [] };
@@ -133,8 +154,18 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
   let page: Page;
   let errors: string[];
 
-  const mount = (state: ProjectState, extra: Record<string, unknown> = {}, remote?: unknown) => page.evaluate(([state, extra, remote]) => (globalThis as unknown as { mount(s: unknown, e: unknown, r: unknown): void }).mount(state, extra, remote), [state, extra, remote] as const);
-  const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
+  const mount = (state: ProjectState, extra: Record<string, unknown> = {}, remote?: unknown) =>
+    page.evaluate(
+      ([state, extra, remote]) =>
+        (globalThis as unknown as { mount(s: unknown, e: unknown, r: unknown): void }).mount(state, extra, remote),
+      [state, extra, remote] as const
+    );
+  const so = <T>(fn: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([fn, args]) =>
+        (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])),
+      [fn, args] as const
+    ) as Promise<T>;
   // The save state is the app header's; the bar's status says where the post stands, and when a change reaches the website.
   const liveWhen = () => page.getByTestId('post-live').textContent();
   // Move to drafts is behind the bar's More button.
@@ -163,7 +194,10 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -175,15 +209,25 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
   it('says the next time the site is published, and offers nothing to update, with no host bound', async () => {
     // Exported from this computer as it is: nothing changed since.
     await mount(site(PUBLISHED), { unexported: null });
-    expect(await liveWhen()).toBe('Published. In the website as last published, as it is here. Later changes go out the next time you publish the site.');
+    expect(await liveWhen()).toBe(
+      'Published. In the website as last published, as it is here. Later changes go out the next time you publish the site.'
+    );
     expect(await liveButton().count()).toBe(0);
     await (await moveToDrafts()).click();
     await page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === true);
     await addToNext().click();
     await published();
     expect(await toasts()).toEqual([
-      { text: 'Moved to drafts: it comes off the website the next time you publish the site, with every other saved change.', kind: 'success', action: null },
-      { text: 'Added to the next publish. It is included the next time you publish the site, with every other saved change.', kind: 'success', action: null }
+      {
+        text: 'Moved to drafts: it comes off the website the next time you publish the site, with every other saved change.',
+        kind: 'success',
+        action: null
+      },
+      {
+        text: 'Added to the next publish. It is included the next time you publish the site, with every other saved change.',
+        kind: 'success',
+        action: null
+      }
     ]);
   });
 
@@ -193,7 +237,13 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     expect(await liveButton().count()).toBe(0);
     await addToNext().click();
     await published();
-    expect(await toasts()).toEqual([{ text: `Added to the next publish. It goes live the next time you publish to ${SITE_NAME}, with every other saved change.`, kind: 'info', action: 'Publish changes' }]);
+    expect(await toasts()).toEqual([
+      {
+        text: `Added to the next publish. It goes live the next time you publish to ${SITE_NAME}, with every other saved change.`,
+        kind: 'info',
+        action: 'Publish changes'
+      }
+    ]);
     // Main says the host doesn't have it yet: the bar says it is in the next publish, and offers no site publish of its own.
     await so('entries', { en_spring: 'new' });
     expect(await liveWhen()).toBe(`In next publish. Added: it goes live the next time you publish to ${SITE_NAME}.`);
@@ -208,7 +258,9 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     expect(await so('publishOpen')).toBe('focus');
     await page.waitForFunction(() => (globalThis as unknown as { so: { publishes(): unknown[] } }).so.publishes().length === 1);
     expect(await so('modal')).toBeNull();
-    expect(await so<Array<{ bindingId: string }>>('publishes')).toEqual([expect.objectContaining({ bindingId: 'hb_0123456789abcdef01234567' })]);
+    expect(await so<Array<{ bindingId: string }>>('publishes')).toEqual([
+      expect.objectContaining({ bindingId: 'hb_0123456789abcdef01234567' })
+    ]);
     // While it is under way neither the bar nor the notice offers a second one: the toolbar shows it.
     expect(await so('run')).toMatchObject({ source: 'toolbar', busy: true });
     expect(await liveButton().count()).toBe(0);
@@ -225,9 +277,15 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     // Saved changes the host doesn't have, this entry's among them: live as it was, its changes waiting.
     await so('hostState', 'changes');
     await so('entries', { en_spring: 'changed' });
-    expect(await liveWhen()).toBe(`Live, changes waiting. Live on ${SITE_NAME}, as it was. Your changes since go live the next time you publish.`);
+    expect(await liveWhen()).toBe(
+      `Live, changes waiting. Live on ${SITE_NAME}, as it was. Your changes since go live the next time you publish.`
+    );
     await page.getByTestId('post-live').hover();
-    await page.getByText(`Live on ${SITE_NAME}, as it was. Your changes since go live the next time you publish.`, { exact: true }).and(page.locator(':not(.sr-only)')).first().waitFor();
+    await page
+      .getByText(`Live on ${SITE_NAME}, as it was. Your changes since go live the next time you publish.`, { exact: true })
+      .and(page.locator(':not(.sr-only)'))
+      .first()
+      .waitFor();
     expect(await liveButton().count()).toBe(0);
     // Others' changes waiting, not this entry's: it is live as it is.
     await so('entries', {});
@@ -241,7 +299,13 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     expect(await item.textContent()).toContain(`Takes the post off the website the next time you publish to ${SITE_NAME}`);
     await item.click();
     await page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === true);
-    expect(await toasts()).toEqual([{ text: `Moved to drafts: it comes off the website the next time you publish to ${SITE_NAME}, with every other saved change.`, kind: 'info', action: 'Publish changes' }]);
+    expect(await toasts()).toEqual([
+      {
+        text: `Moved to drafts: it comes off the website the next time you publish to ${SITE_NAME}, with every other saved change.`,
+        kind: 'info',
+        action: 'Publish changes'
+      }
+    ]);
     // A draft now: the bar offers no site publish of its own.
     expect(await liveButton().count()).toBe(0);
   });
@@ -262,12 +326,16 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
   it('says on Add to next publish’s tooltip when the post reaches the bound site', async () => {
     await mount(site(), bound('changes'));
     await addToNext().hover();
-    await page.getByText(`Takes the post out of drafts. It goes live the next time you publish to ${SITE_NAME}, with every other saved change`).waitFor();
+    await page
+      .getByText(`Takes the post out of drafts. It goes live the next time you publish to ${SITE_NAME}, with every other saved change`)
+      .waitFor();
   });
 
   it('says a published entry dated ahead is in the next publish to the bound site', async () => {
     await mount(site({ draft: false, publishedAt: '2099-01-01' }), bound('changes'));
-    expect(await page.locator('.post-bar [role="status"].sr-only:not([data-testid="post-live-said"])').innerText()).toBe(`This post isn’t a draft, so it is still in the next publish to ${SITE_NAME}, dated January 1, 2099. A future date doesn’t schedule publishing.`);
+    expect(await page.locator('.post-bar [role="status"].sr-only:not([data-testid="post-live-said"])').innerText()).toBe(
+      `This post isn’t a draft, so it is still in the next publish to ${SITE_NAME}, dated January 1, 2099. A future date doesn’t schedule publishing.`
+    );
   });
 
   it.each([

@@ -24,7 +24,11 @@ const KEPT = 20;
 
 /** The part of a source's settings that decides where and how its secrets are sent. */
 export function sendingFingerprint(source: SourceDoc): string {
-  return sourceFingerprint({ adapter: source.adapter, config: source.config, converter: source.converter?.code ?? null } as unknown as SourceDoc);
+  return sourceFingerprint({
+    adapter: source.adapter,
+    config: source.config,
+    converter: source.converter?.code ?? null
+  } as unknown as SourceDoc);
 }
 
 /** The approvals of the projects in one folder. */
@@ -48,8 +52,15 @@ export function createApprovalStore(file: () => string): ApprovalFileStore {
   const read = async (): Promise<ApprovalFile> => {
     try {
       const parsed = JSON.parse(await fs.readFile(file(), 'utf8')) as unknown;
-      const folder = (f: unknown) => isRecord(f) && Object.values(f).every((l) => Array.isArray(l) && l.every((fp) => typeof fp === 'string'));
-      if (isRecord(parsed) && Object.entries(parsed).every(([id, p]) => id !== '' && isRecord(p) && Object.entries(p).every(([dir, f]) => isAbsolute(dir) && folder(f)))) return parsed as ApprovalFile;
+      const folder = (f: unknown) =>
+        isRecord(f) && Object.values(f).every((l) => Array.isArray(l) && l.every((fp) => typeof fp === 'string'));
+      if (
+        isRecord(parsed) &&
+        Object.entries(parsed).every(
+          ([id, p]) => id !== '' && isRecord(p) && Object.entries(p).every(([dir, f]) => isAbsolute(dir) && folder(f))
+        )
+      )
+        return parsed as ApprovalFile;
     } catch {
       // None.
     }
@@ -69,7 +80,10 @@ export function createApprovalStore(file: () => string): ApprovalFileStore {
             const all = await read();
             const mine = of(all, projectId, dir);
             const had = Object.hasOwn(mine, source.id) ? mine[source.id] : [];
-            all[projectId] = { ...(Object.hasOwn(all, projectId) ? all[projectId] : {}), [dir]: { ...mine, [source.id]: [fp, ...had.filter((f) => f !== fp)].slice(0, KEPT) } };
+            all[projectId] = {
+              ...(Object.hasOwn(all, projectId) ? all[projectId] : {}),
+              [dir]: { ...mine, [source.id]: [fp, ...had.filter((f) => f !== fp)].slice(0, KEPT) }
+            };
             await atomicWrite(file(), JSON.stringify(all), { mode: 0o600 });
           });
           writes = write.catch(() => undefined);

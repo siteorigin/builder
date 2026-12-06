@@ -39,7 +39,12 @@ vi.mock('electron', () => ({
 }));
 
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+        .sort()
+    : [];
 
 // The website build without SvelteKit, as in export-page-check.test.ts: each page module becomes the HTML file a static
 // host serves at its address. A build called off ends at once, as the real worker is stopped (runtime.test.ts).
@@ -55,12 +60,20 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
       const html = dirname(f).endsWith('.html') ? join(out, dirname(f)) : join(out, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
-      writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><p>Built</p></main></body></html>`);
+      writeFileSync(
+        html,
+        `<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><p>Built</p></main></body></html>`
+      );
     }
     return { ok: true, logs: [], exited: true };
   }
 }));
-vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+vi.mock('../../src/main/runtime/stage', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/stage')>()),
+  KeptTools: class {
+    take = async () => ({ keep: async () => undefined });
+  }
+}));
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
@@ -73,7 +86,12 @@ const { cleanBuiltSite, publishFolder } = await import('../../src/main/export');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 type ExportProgress = import('@shared/api').ExportProgress;
 
-const CANCELLED = { ok: false, cancelled: true, message: 'Website export canceled. Nothing was saved, and earlier exports are unchanged.', warnings: [] };
+const CANCELLED = {
+  ok: false,
+  cancelled: true,
+  message: 'Website export canceled. Nothing was saved, and earlier exports are unchanged.',
+  warnings: []
+};
 
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
@@ -95,13 +113,17 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
-const stagingLeft = () => (existsSync(join(env.userData, 'build-staging')) ? readdirSync(join(env.userData, 'build-staging')).filter((n) => n.startsWith('export-')) : []);
+const stagingLeft = () =>
+  existsSync(join(env.userData, 'build-staging'))
+    ? readdirSync(join(env.userData, 'build-staging')).filter((n) => n.startsWith('export-'))
+    : [];
 
 /** A business site with a few more pages, open in a controller whose pages are checked by `check`; its stages are kept. */
 async function site(check: (url: string, signal: AbortSignal) => Promise<PageCheck> = async () => ({ status: 'working' })) {
   const dir = temp('project');
   let state = createStarterState('business', 'Harbour Lane', false);
-  for (const [i, title] of ['Services', 'Team', 'Prices'].entries()) state = applyOperations(state, [{ type: 'page.create', pageId: `pg_extra${i}`, title }]).state;
+  for (const [i, title] of ['Services', 'Team', 'Prices'].entries())
+    state = applyOperations(state, [{ type: 'page.create', pageId: `pg_extra${i}`, title }]).state;
   await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   const stages: ExportProgress[] = [];
@@ -161,9 +183,13 @@ describe('calling a website export off (#1891)', () => {
     let held = false;
     const { c, dir, stages, asked, pages } = await site((url, signal) => {
       // The first page opens; the rest are held until called off.
-      if (!held) return (held = true), Promise.resolve({ status: 'working' });
+      if (!held) return ((held = true), Promise.resolve({ status: 'working' }));
       first();
-      return new Promise<PageCheck>((resolve) => signal.addEventListener('abort', () => (ended.push(url), resolve({ status: 'unchecked', detail: 'The check was stopped.' })), { once: true }));
+      return new Promise<PageCheck>((resolve) =>
+        signal.addEventListener('abort', () => (ended.push(url), resolve({ status: 'unchecked', detail: 'The check was stopped.' })), {
+          once: true
+        })
+      );
     });
     const before = delivered(c, dir);
     const dest = join(temp('out'), 'site');
@@ -201,7 +227,15 @@ describe('calling a website export off (#1891)', () => {
     c.stopExport('run-2');
     expect(existsSync(join(dest, 'index.html'))).toBe(true);
     expect(c.snapshot()!.recentExports.map((e) => e.path)).toEqual([dest]);
-    expect(stages.map((s) => s.phase)).toEqual(['prepare', 'build', 'verify', 'browser', ...Array(pages).fill('browser'), 'package', 'save']);
+    expect(stages.map((s) => s.phase)).toEqual([
+      'prepare',
+      'build',
+      'verify',
+      'browser',
+      ...Array(pages).fill('browser'),
+      'package',
+      'save'
+    ]);
   });
 
   it('stops the build itself, ending its worker, rather than waiting for it to finish', async () => {
@@ -287,7 +321,9 @@ describe('calling a website export off (#1891)', () => {
         c.stopExport('late');
         // Nor does its project closing call it off from here on.
         c.cancelSiteExports();
-        calledOffWhenSaving = [...(c as unknown as { exports: { siteExports: Set<{ abort: AbortController }> } }).exports.siteExports].some((e) => e.abort.signal.aborted);
+        calledOffWhenSaving = [...(c as unknown as { exports: { siteExports: Set<{ abort: AbortController }> } }).exports.siteExports].some(
+          (e) => e.abort.signal.aborted
+        );
       }
     };
     const r = await c.buildStaticTo(dest, 'folder', undefined, 'late');
@@ -321,8 +357,13 @@ describe('calling a website export off (#1891)', () => {
   it('opens no chooser when called off before the folder is chosen', async () => {
     const { c } = await site();
     env.chosen = temp('out');
-    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready.bind(partOf(c, 'lifecycle'));
-    partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready = async (s) => (c.stopExport('early'), ready(s));
+    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready.bind(
+      partOf(c, 'lifecycle')
+    );
+    partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready = async (s) => (
+      c.stopExport('early'),
+      ready(s)
+    );
     expect(await c.exportStatic('folder', undefined, 'early')).toEqual(CANCELLED);
     expect(env.choosers).toBe(0);
     expect(env.signals).toEqual([]);
@@ -349,7 +390,9 @@ describe('calling a website export off (#1891)', () => {
   it('is called off when its editor goes away (cancelSiteExports), saying so as a closed project does', async () => {
     const { c } = await site();
     let buildStarted!: (signal: AbortSignal | undefined) => void;
-    const started = new Promise<AbortSignal | undefined>((resolve) => { buildStarted = resolve; });
+    const started = new Promise<AbortSignal | undefined>((resolve) => {
+      buildStarted = resolve;
+    });
     env.duringBuild = (signal) =>
       new Promise<void>((resolve) => {
         signal?.addEventListener('abort', () => resolve(), { once: true });

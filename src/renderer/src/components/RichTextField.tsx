@@ -4,7 +4,25 @@ import type { RichListType, RichPages } from '@shared/richtext';
 import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
 import { countable, countProblem, sameCount } from '@shared/link-count';
 import { linkFromTarget, parseRichText, sameRichText } from '@shared/richtext';
-import { addItem, applyTextEdit, blockState, linkAt, listState, moveItem, pasteEdit, removeItem, removeLink, setLink, toggleBlock, toggleList, typedLink, type LinkAt, type TextAt, type TextEdit, type BlockKind } from '../lib/richtext-commands';
+import {
+  addItem,
+  applyTextEdit,
+  blockState,
+  linkAt,
+  listState,
+  moveItem,
+  pasteEdit,
+  removeItem,
+  removeLink,
+  setLink,
+  toggleBlock,
+  toggleList,
+  typedLink,
+  type LinkAt,
+  type TextAt,
+  type TextEdit,
+  type BlockKind
+} from '../lib/richtext-commands';
 import { pastedRichText } from '../lib/post-dom';
 import { linkTokens, type LinkToken, type RichSpan } from '@shared/richtext';
 import { isImeComposing } from '../lib/ime';
@@ -100,7 +118,9 @@ const lineOf = (text: string, at: number) => {
 function markAt({ text, start, end }: TextAt, mark: Mark, pages: RichPages): Span | null {
   const { from, to } = lineOf(text, start);
   if (end > to) return null;
-  const inside = lineSpans(text, from, to, pages).filter((sp) => has(sp.run, mark) && ((start >= sp.open + sp.run && end <= sp.close) || (start === sp.open && end === sp.close + sp.run)));
+  const inside = lineSpans(text, from, to, pages).filter(
+    (sp) => has(sp.run, mark) && ((start >= sp.open + sp.run && end <= sp.close) || (start === sp.open && end === sp.close + sp.run))
+  );
   return inside.at(-1) ?? null;
 }
 
@@ -165,7 +185,9 @@ function toggleMark(at: TextAt, mark: Mark, pages: RichPages): TextEdit | null {
     if (!picked.trim() || picked.includes('\n')) return null;
     const { from, to } = lineOf(at.text, at.start);
     // The innermost span of the other mark the words sit in: it is split around them, never nested into a run of four.
-    const around = lineSpans(at.text, from, to, pages).filter((sp) => at.start >= sp.open + sp.run && at.end <= sp.close).at(-1);
+    const around = lineSpans(at.text, from, to, pages)
+      .filter((sp) => at.start >= sp.open + sp.run && at.end <= sp.close)
+      .at(-1);
     if (around && around.run + n <= 3) edit = splitSpan(at, around, around.run + n);
     else {
       // Markers go round the words, never round the spaces either side of them, or the parser would not read them.
@@ -209,7 +231,11 @@ function plainWords(text: string, pages: RichPages, plainAs?: RichListType): str
 function linkWords(text: string, start: number, tokens: LinkToken[]): string {
   const line = blockStart(text, start);
   const bare = (t: string) => t.replace(/\\(.)/g, '$1').replace(/\*+/g, '');
-  return tokens.map((t, i) => (i ? text.slice(line + tokens[i - 1].end, line + t.start) : '') + bare(text.slice(line + t.labelStart, line + t.labelEnd))).join('');
+  return tokens
+    .map(
+      (t, i) => (i ? text.slice(line + tokens[i - 1].end, line + t.start) : '') + bare(text.slice(line + t.labelStart, line + t.labelEnd))
+    )
+    .join('');
 }
 
 /** The selected words, as the link row names them: short enough for one line of the Inspector. */
@@ -219,7 +245,8 @@ const quoted = (t: string) => {
 };
 
 /** Which link (or which words) a link row is for: a row for the same one is reopened, never started again. */
-const linkKey = (f: NonNullable<LinkAt>, at: TextAt) => (f.kind === 'link' ? `link:${blockStart(at.text, at.start) + f.tokens[0].start}` : `words:${f.from}-${f.to}`);
+const linkKey = (f: NonNullable<LinkAt>, at: TextAt) =>
+  f.kind === 'link' ? `link:${blockStart(at.text, at.start) + f.tokens[0].start}` : `words:${f.from}-${f.to}`;
 
 interface LinkDraft {
   /** The field's text and selection when the link field opened: Apply works on exactly those words. */
@@ -250,20 +277,51 @@ interface LinkDraft {
 }
 
 /** Whether a link can open a new tab: one that takes a visitor to a page. Mail and phone links open their own apps. */
-const tabbed = (l: LinkValue | null): boolean => !!l && (l.type === 'page' || l.type === 'url' || l.type === 'collection' || l.type === 'entry' || l.type === 'feed' || l.type === 'storefront');
+const tabbed = (l: LinkValue | null): boolean =>
+  !!l &&
+  (l.type === 'page' || l.type === 'url' || l.type === 'collection' || l.type === 'entry' || l.type === 'feed' || l.type === 'storefront');
 
 /**
  * A rich text field: its text form in a textarea, with buttons for bold, italic, links, subheadings, quotes and lists, so none needs typed
  * syntax. Each button is one change: one step of the field's own Undo, and one project Undo step once applied.
  */
-export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy, invalid, ariaLabel, placeholder, rows = 4, copyOnly, paragraphs }: { value: string; onCommit: (v: string, edit?: PendingEdit) => unknown; pages: RichPages; plainAs?: RichListType; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string; placeholder?: string; rows?: number; /** A live session's copy editor's field (#1318): bold, italic and bulleted or numbered lists (#2191), never a link, heading or quote changed. */ copyOnly?: boolean; /** Code is handed this text as paragraphs (see asCodeTakes): no subheading or quote would show. */ paragraphs?: boolean }) {
+export function RichTextField({
+  value,
+  onCommit,
+  pages,
+  plainAs,
+  id,
+  describedBy,
+  invalid,
+  ariaLabel,
+  placeholder,
+  rows = 4,
+  copyOnly,
+  paragraphs
+}: {
+  value: string;
+  onCommit: (v: string, edit?: PendingEdit) => unknown;
+  pages: RichPages;
+  plainAs?: RichListType;
+  id?: string;
+  describedBy?: string;
+  invalid?: boolean;
+  ariaLabel?: string;
+  placeholder?: string;
+  rows?: number;
+  /** A live session's copy editor's field (#1318): bold, italic and bulleted or numbered lists (#2191), never a link, heading or quote changed. */ copyOnly?: boolean;
+  /** Code is handed this text as paragraphs (see asCodeTakes): no subheading or quote would show. */ paragraphs?: boolean;
+}) {
   // Locked (editing paused): the text is read-only, and no command changes it either.
   const locked = useLockedFields();
   // Its place (see FieldHome): what is typed and not saved yet is kept by it for a crash (lib/draft-copies.ts).
   const home = useFieldHome();
   // A copy editor rewords, and adds, drops and orders the items of bulleted and numbered lists (#2191), but never a
   // checklist's, which the host keeps as it is.
-  const shows = (cmd: Command) => (copyOnly ? cmd === 'bold' || cmd === 'italic' || (!plainAs && COPY_LIST_COMMANDS.includes(cmd)) : !paragraphs || (cmd !== 'h3' && cmd !== 'h4' && cmd !== 'blockquote'));
+  const shows = (cmd: Command) =>
+    copyOnly
+      ? cmd === 'bold' || cmd === 'italic' || (!plainAs && COPY_LIST_COMMANDS.includes(cmd))
+      : !paragraphs || (cmd !== 'h3' && cmd !== 'h4' && cmd !== 'blockquote');
   const offered = (cmd: Command) => !locked && shows(cmd);
   const field = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const handle = useRef<DraftHandle | null>(null);
@@ -280,7 +338,12 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   valueNow.current = value;
   // A destination typed but not applied is an edit still to be made: Save and Close say so, rather than drop it.
   const draftKey = useId();
-  const linkDirty = !!link && (link.target.trim() !== link.from || link.rel.join() !== link.fromRel.join() || link.newTab !== link.fromNewTab || !sameCount(link.count, link.fromCount));
+  const linkDirty =
+    !!link &&
+    (link.target.trim() !== link.from ||
+      link.rel.join() !== link.fromRel.join() ||
+      link.newTab !== link.fromNewTab ||
+      !sameCount(link.count, link.fromCount));
   useEffect(() => void markDraft(draftKey, linkDirty), [draftKey, linkDirty]);
   useEffect(() => () => markDraft(draftKey, false), [draftKey]);
 
@@ -324,7 +387,20 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   /** Which commands have nothing to work on where the selection is. */
   const offAt = (a: TextAt): Record<Command, boolean> => {
     const l = listState(a);
-    return { bold: !toggleMark(a, 'bold', pages), italic: !toggleMark(a, 'italic', pages), link: !linkAt(a, pages) && !link, h3: false, h4: false, blockquote: false, ul: false, ol: false, add: !l.item, remove: !l.item, up: !l.up, down: !l.down };
+    return {
+      bold: !toggleMark(a, 'bold', pages),
+      italic: !toggleMark(a, 'italic', pages),
+      link: !linkAt(a, pages) && !link,
+      h3: false,
+      h4: false,
+      blockquote: false,
+      ul: false,
+      ol: false,
+      add: !l.item,
+      remove: !l.item,
+      up: !l.up,
+      down: !l.down
+    };
   };
   const list = listState(at);
   const found = linkAt(at, pages);
@@ -333,14 +409,29 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   /** Why a command is off where the selection is: its tooltip, and what a press of it says. */
   const why = (cmd: Command, a: TextAt): string => {
     const l = listState(a);
-    if ((cmd === 'bold' || cmd === 'italic') && inLinkAddress(a, pages)) return 'A link’s address can’t be formatted: select its words instead.';
-    if ((cmd === 'bold' || cmd === 'italic') && markAt(a, cmd, pages)) return `${cmd === 'bold' ? 'Bold' : 'Italic'} can’t be taken off just these words. Put the caret in them to take it off the whole phrase.`;
-    if (cmd === 'bold' || cmd === 'italic') return a.start === a.end ? 'Select some words first.' : 'Select words on one line, outside the stars of other formatting.';
-    if (cmd === 'link') return a.text.slice(a.start, a.end).includes('\n') ? 'Select words within one paragraph or list item.' : 'Select some words, or put the caret in a link, first.';
+    if ((cmd === 'bold' || cmd === 'italic') && inLinkAddress(a, pages))
+      return 'A link’s address can’t be formatted: select its words instead.';
+    if ((cmd === 'bold' || cmd === 'italic') && markAt(a, cmd, pages))
+      return `${cmd === 'bold' ? 'Bold' : 'Italic'} can’t be taken off just these words. Put the caret in them to take it off the whole phrase.`;
+    if (cmd === 'bold' || cmd === 'italic')
+      return a.start === a.end ? 'Select some words first.' : 'Select words on one line, outside the stars of other formatting.';
+    if (cmd === 'link')
+      return a.text.slice(a.start, a.end).includes('\n')
+        ? 'Select words within one paragraph or list item.'
+        : 'Select some words, or put the caret in a link, first.';
     if (!l.item) return 'Put the caret in a list item first.';
     return cmd === 'up' ? 'This item is already first.' : 'This item is already last.';
   };
-  const pressed: Partial<Record<Command, boolean>> = { bold: !!markAt(at, 'bold', pages), italic: !!markAt(at, 'italic', pages), link: found?.kind === 'link' || !!link, h3: block === 'h3', h4: block === 'h4', blockquote: block === 'blockquote', ul: list.kind === 'ul', ol: list.kind === 'ol' };
+  const pressed: Partial<Record<Command, boolean>> = {
+    bold: !!markAt(at, 'bold', pages),
+    italic: !!markAt(at, 'italic', pages),
+    link: found?.kind === 'link' || !!link,
+    h3: block === 'h3',
+    h4: block === 'h4',
+    blockquote: block === 'blockquote',
+    ul: list.kind === 'ul',
+    ol: list.kind === 'ol'
+  };
 
   /** Apply one edit as typing would (so the field's Undo takes it back), then save it as its own step. */
   const apply = (edit: TextEdit | null, focusAfter: HTMLElement | null) => {
@@ -348,7 +439,9 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     if (!el || !edit) return;
     el.focus();
     el.setSelectionRange(edit.from, edit.to);
-    const typed = edit.insert ? document.execCommand('insertText', false, edit.insert) : edit.from === edit.to || document.execCommand('delete');
+    const typed = edit.insert
+      ? document.execCommand('insertText', false, edit.insert)
+      : edit.from === edit.to || document.execCommand('delete');
     if (!typed) {
       el.setRangeText(edit.insert, edit.from, edit.to, 'end');
       el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -372,7 +465,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
    */
   const settled = async (): Promise<TextAt | null> => {
     await appliesLanded();
-    for (const end = Date.now() + 1500; ; ) {
+    for (const end = Date.now() + 1500; ;) {
       const now = current();
       if (!now) return null;
       if (same(now.text, valueNow.current)) return now;
@@ -389,7 +482,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
    * once the project has saved it in its own layout, so the words a command is about to work on stay selected
    * (#2170). Left for somewhere else, the field shows the project's layout again.
    */
-  const keepsLayout = (shown: string, saved: string) => (pressing.current || !!root.current?.contains(document.activeElement)) && same(shown, saved);
+  const keepsLayout = (shown: string, saved: string) =>
+    (pressing.current || !!root.current?.contains(document.activeElement)) && same(shown, saved);
 
   /**
    * Run a command on the selection. `owner` is what the author ran it from: a toolbar button, or the text itself (a
@@ -428,7 +522,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     if (document.activeElement !== owner) return;
     if (!now) return setNote(NOT_SAVED);
     // Put back to the saved text, or the selection moved, meanwhile: it is no longer on the words it was on.
-    if (now.text !== before.text || now.start !== before.start || now.end !== before.end) return setNote('The selection changed. Select the words again.');
+    if (now.text !== before.text || now.start !== before.start || now.end !== before.end)
+      return setNote('The selection changed. Select the words again.');
     if (cmd === 'link') {
       const f = linkAt(before, pages);
       if (!f) return;
@@ -437,11 +532,35 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
       const newTab = f.kind === 'link' && f.tokens[0].newTab;
       const count = f.kind === 'link' ? f.tokens[0].count : undefined;
       const said = f.kind === 'link' ? linkWords(before.text, before.start, f.tokens) : before.text.slice(f.from, f.to);
-      setLinkDraft({ at: before, existing: f.kind === 'link', key: linkKey(f, before), words: quoted(said), label: said, from: target, target, fromRel: rel, rel, fromNewTab: newTab, newTab, fromCount: count, count });
+      setLinkDraft({
+        at: before,
+        existing: f.kind === 'link',
+        key: linkKey(f, before),
+        words: quoted(said),
+        label: said,
+        from: target,
+        target,
+        fromRel: rel,
+        rel,
+        fromNewTab: newTab,
+        newTab,
+        fromCount: count,
+        count
+      });
       return;
     }
     const edit =
-      cmd === 'bold' || cmd === 'italic' ? toggleMark(before, cmd, pages) : cmd === 'h3' || cmd === 'h4' || cmd === 'blockquote' ? toggleBlock(before, cmd) : cmd === 'ul' || cmd === 'ol' ? toggleList(before, cmd) : cmd === 'add' ? addItem(before) : cmd === 'remove' ? removeItem(before) : moveItem(before, cmd === 'up' ? -1 : 1);
+      cmd === 'bold' || cmd === 'italic'
+        ? toggleMark(before, cmd, pages)
+        : cmd === 'h3' || cmd === 'h4' || cmd === 'blockquote'
+          ? toggleBlock(before, cmd)
+          : cmd === 'ul' || cmd === 'ol'
+            ? toggleList(before, cmd)
+            : cmd === 'add'
+              ? addItem(before)
+              : cmd === 'remove'
+                ? removeItem(before)
+                : moveItem(before, cmd === 'up' ? -1 : 1);
     apply(edit, back);
   };
   const press = (cmd: Command, e: React.MouseEvent<HTMLButtonElement>) => {
@@ -500,14 +619,23 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   const destination = (target: string): LinkValue | null => {
     const live = getState().snapshot?.state;
     // An entry's page or a term's archive by its address too, as the page reads its links back (#2278).
-    const to = typedLink(target, pages) ?? (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live), linkRoutes(live)) : null);
+    const to =
+      typedLink(target, pages) ??
+      (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live), linkRoutes(live)) : null);
     // A download only of a file the library has now (#3876): a token for another is no destination.
-    return to?.type === 'document' && !(live && Object.hasOwn(live.assets.assets, to.target) && isLinkedFileKind(live.assets.assets[to.target].kind)) ? null : to;
+    return to?.type === 'document' &&
+      !(live && Object.hasOwn(live.assets.assets, to.target) && isLinkedFileKind(live.assets.assets[to.target].kind))
+      ? null
+      : to;
   };
   const applyLink = () => {
     if (!link || stale(link)) return;
     // An emptied destination is not a way to remove a link: that is Remove link's job, so Enter never takes one off.
-    if (!link.target.trim()) return setLinkDraft({ ...link, error: link.existing ? 'Type where the link goes, or press Remove link to take it off.' : 'Type where the link goes.' });
+    if (!link.target.trim())
+      return setLinkDraft({
+        ...link,
+        error: link.existing ? 'Type where the link goes, or press Remove link to take it off.' : 'Type where the link goes.'
+      });
     // A collection's index is stored, and written, by the collection.
     const to = destination(link.target);
     // An event name that cannot be used is said beside it, and applies nothing until it is fixed: while the link is one
@@ -516,14 +644,33 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     if (!to) {
       const t = link.target.trim();
       // A page address no page has: say so, and where the pages are, rather than ask for what was just typed.
-      if (t.startsWith('/')) return setLinkDraft({ ...link, notice: undefined, error: `No page has the address ${quoted(t)}.${listed ? ' Choose one from the list.' : ''}` });
+      if (t.startsWith('/'))
+        return setLinkDraft({
+          ...link,
+          notice: undefined,
+          error: `No page has the address ${quoted(t)}.${listed ? ' Choose one from the list.' : ''}`
+        });
       return setLinkDraft({ ...link, notice: undefined, error: 'Try /about/, a web address, an email address or a phone number.' });
     }
     // A link that can't open a new tab (an email or phone link) has none; a section on the page keeps what it had.
-    const edit = setLink(link.at, pages, to, link.rel, tabbed(to) ? link.newTab : to.type === 'anchor' ? undefined : false, link.count ?? null);
+    const edit = setLink(
+      link.at,
+      pages,
+      to,
+      link.rel,
+      tabbed(to) ? link.newTab : to.type === 'anchor' ? undefined : false,
+      link.count ?? null
+    );
     // Refused for the words, not the destination (it cuts through formatting): the address stays as typed, unmarked.
     // Refused for the words chosen (a recovery from the start: Cancel, choose again, Link), or for the link itself (as said).
-    if (typeof edit === 'string') return setLinkDraft({ ...link, error: undefined, notice: edit.startsWith('Select') ? 'Cancel, select words on one line that don’t cut through bold or italic, then press Link.' : edit });
+    if (typeof edit === 'string')
+      return setLinkDraft({
+        ...link,
+        error: undefined,
+        notice: edit.startsWith('Select')
+          ? 'Cancel, select words on one line that don’t cut through bold or italic, then press Link.'
+          : edit
+      });
     setLinkDraft(null);
     apply(edit, null);
   };
@@ -544,7 +691,9 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     const preview = snapshot.runtime.state === 'ready' ? snapshot.runtime.url : null;
     const read = pastedRichText(html, pages, preview, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {});
     // Where the field shows no subheadings or quotes, they are paragraphs.
-    const blocks = paragraphs ? read.blocks.map((b) => (b.type === 'h3' || b.type === 'h4' || b.type === 'blockquote' ? { type: 'p' as const, spans: b.spans } : b)) : read.blocks;
+    const blocks = paragraphs
+      ? read.blocks.map((b) => (b.type === 'h3' || b.type === 'h4' || b.type === 'blockquote' ? { type: 'p' as const, spans: b.spans } : b))
+      : read.blocks;
     const made = pasteEdit(now, blocks, pages);
     if (!made) return;
     const { edit } = made;
@@ -556,7 +705,9 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }
     el.setSelectionRange(edit.start, edit.end);
-    setNote(read.droppedLinks + made.droppedLinks ? 'A pasted link goes somewhere a link here can’t: its words were pasted without it.' : '');
+    setNote(
+      read.droppedLinks + made.droppedLinks ? 'A pasted link goes somewhere a link here can’t: its words were pasted without it.' : ''
+    );
     const after = current();
     if (after) setAt(after);
   };
@@ -565,7 +716,16 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   const roam = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
     const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const to = e.key === 'ArrowRight' ? from + 1 : e.key === 'ArrowLeft' ? from - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : null;
+    const to =
+      e.key === 'ArrowRight'
+        ? from + 1
+        : e.key === 'ArrowLeft'
+          ? from - 1
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? buttons.length - 1
+              : null;
     if (to === null || from < 0) return;
     e.preventDefault();
     const next = buttons[(to + buttons.length) % buttons.length];
@@ -596,31 +756,33 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           window.addEventListener('mouseup', () => (pressing.current = false), { once: true, capture: true });
         }}
       >
-        {GROUPS.map((g) => g.filter((t) => shows(t.cmd))).filter((g) => g.length).map((g, i) => (
-          <span key={i} className="rich-tools-group">
-            {g.map((t) => {
-              const label = t.cmd === 'link' && found?.kind === 'link' ? 'Edit link' : t.label;
-              return (
-                <Tooltip key={t.cmd} label={label} keys={t.keys} state={disabled[t.cmd] ? why(t.cmd, at) : undefined}>
-                <button
-                  type="button"
-                  className="icon-btn sm"
-                  data-cmd={t.cmd}
-                  aria-label={label}
-                  // The one Tab stop moves to Bold when the button that held it is no longer offered.
-                  tabIndex={t.cmd === (shows(stop) ? stop : 'bold') ? 0 : -1}
-                  aria-disabled={disabled[t.cmd] || undefined}
-                  aria-pressed={t.cmd in pressed ? !!pressed[t.cmd] : undefined}
-                  aria-expanded={t.cmd === 'link' ? !!link : undefined}
-                  onClick={(e) => press(t.cmd, e)}
-                >
-                  {t.icon}
-                </button>
-                </Tooltip>
-              );
-            })}
-          </span>
-        ))}
+        {GROUPS.map((g) => g.filter((t) => shows(t.cmd)))
+          .filter((g) => g.length)
+          .map((g, i) => (
+            <span key={i} className="rich-tools-group">
+              {g.map((t) => {
+                const label = t.cmd === 'link' && found?.kind === 'link' ? 'Edit link' : t.label;
+                return (
+                  <Tooltip key={t.cmd} label={label} keys={t.keys} state={disabled[t.cmd] ? why(t.cmd, at) : undefined}>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      data-cmd={t.cmd}
+                      aria-label={label}
+                      // The one Tab stop moves to Bold when the button that held it is no longer offered.
+                      tabIndex={t.cmd === (shows(stop) ? stop : 'bold') ? 0 : -1}
+                      aria-disabled={disabled[t.cmd] || undefined}
+                      aria-pressed={t.cmd in pressed ? !!pressed[t.cmd] : undefined}
+                      aria-expanded={t.cmd === 'link' ? !!link : undefined}
+                      onClick={(e) => press(t.cmd, e)}
+                    >
+                      {t.icon}
+                    </button>
+                  </Tooltip>
+                );
+              })}
+            </span>
+          ))}
       </div>
       {/* The live region stays mounted so a note is announced. A note says why a command did not run: guidance, not an error. */}
       <div className="field-hint rich-note" role="status">
@@ -634,7 +796,11 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
             // Enter applies from a tick or the new tab switch as it does from the destination; Space still ticks.
-            if (e.key === 'Enter' && e.target instanceof HTMLElement && ((e.target instanceof HTMLInputElement && e.target.type === 'checkbox') || e.target.getAttribute('role') === 'switch')) {
+            if (
+              e.key === 'Enter' &&
+              e.target instanceof HTMLElement &&
+              ((e.target instanceof HTMLInputElement && e.target.type === 'checkbox') || e.target.getAttribute('role') === 'switch')
+            ) {
               e.preventDefault();
               applyLink();
               return;
@@ -693,14 +859,33 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
             </div>
           ) : (
             <div className={`field-hint rich-link-feedback${link.notice ? ' rich-link-notice' : ''}`} id={`${uid}-link-hint`} role="status">
-              {link.notice ?? (listed ? 'A page from the list, a web address, an email address or a phone number.' : 'A page address, web address, email address or phone number.')}
+              {link.notice ??
+                (listed
+                  ? 'A page from the list, a web address, an email address or a phone number.'
+                  : 'A page address, web address, email address or phone number.')}
             </div>
           )}
           {/* Only a web address says anything about the site it goes to. */}
-          {opensTab && <SwitchRow checked={link.newTab} onChange={(newTab) => setLinkDraft({ ...link, newTab, error: undefined, notice: undefined })} label="Open in a new tab" />}
-          {typed?.type === 'url' && <LinkRelControls value={link.rel} onChange={(rel) => setLinkDraft({ ...link, rel, error: undefined, notice: undefined })} />}
+          {opensTab && (
+            <SwitchRow
+              checked={link.newTab}
+              onChange={(newTab) => setLinkDraft({ ...link, newTab, error: undefined, notice: undefined })}
+              label="Open in a new tab"
+            />
+          )}
+          {typed?.type === 'url' && (
+            <LinkRelControls value={link.rel} onChange={(rel) => setLinkDraft({ ...link, rel, error: undefined, notice: undefined })} />
+          )}
           {/* A web address's clicks can be counted in the site's analytics (text links to no document yet). */}
-          {typed && countable(typed.type) && site && <LinkCountControls value={link.count} live site={site} words={link.label} onChange={(count) => setLinkDraft({ ...link, count, error: undefined, notice: undefined })} />}
+          {typed && countable(typed.type) && site && (
+            <LinkCountControls
+              value={link.count}
+              live
+              site={site}
+              words={link.label}
+              onChange={(count) => setLinkDraft({ ...link, count, error: undefined, notice: undefined })}
+            />
+          )}
           <div className="rich-link-actions">
             {link.existing && (
               <button type="button" className="btn btn-sm btn-ghost btn-danger rich-link-remove" onClick={unlink}>
@@ -717,7 +902,25 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           </div>
         </div>
       )}
-      <DraftInput id={id} recover={home ? `${home.key}|text` : undefined} autosave aria-describedby={describedBy} aria-invalid={invalid} multiline rows={rows} value={value} onCommit={onCommit} onLive={read} onPaste={paste} handle={handle} inputRef={field} sameText={keepsLayout} ariaLabel={ariaLabel} placeholder={placeholder} prose />
+      <DraftInput
+        id={id}
+        recover={home ? `${home.key}|text` : undefined}
+        autosave
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
+        multiline
+        rows={rows}
+        value={value}
+        onCommit={onCommit}
+        onLive={read}
+        onPaste={paste}
+        handle={handle}
+        inputRef={field}
+        sameText={keepsLayout}
+        ariaLabel={ariaLabel}
+        placeholder={placeholder}
+        prose
+      />
     </div>
   );
 }

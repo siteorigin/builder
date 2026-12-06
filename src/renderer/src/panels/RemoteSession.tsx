@@ -104,7 +104,12 @@ export function RemoteSessionControl({ compact }: { compact?: boolean }) {
         {pill.announce}
       </span>
       <Tooltip label={compact ? 'Leave session' : undefined} state={`Leave the live session of ${remote.projectName}`}>
-        <button type="button" className={`btn btn-sm remote-leave${compact ? ' icon-only' : ''}`} aria-label={compact ? 'Leave session' : undefined} onClick={() => void confirmLeaveLive()}>
+        <button
+          type="button"
+          className={`btn btn-sm remote-leave${compact ? ' icon-only' : ''}`}
+          aria-label={compact ? 'Leave session' : undefined}
+          onClick={() => void confirmLeaveLive()}
+        >
           <LogOut aria-hidden="true" />
           {!compact && 'Leave session'}
         </button>

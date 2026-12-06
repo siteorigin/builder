@@ -33,7 +33,10 @@ const ADDRESS_END = '\\s"\'<>`\\\\|。，、；：！？）】」』”’';
 const SCHEMED = new RegExp(`<(https?://[^${ADDRESS_END}]+)>|\\bhttps?://[^${ADDRESS_END}]+`, 'gi');
 // Never the end of a longer word: "bücher.de" names no "cher.de" (a letter of another script, as in "参考acme.com", ends a word).
 // ASCII letters alone, case and all: under Unicode case folding [a-z] would take the Kelvin sign for a k.
-const BARE = new RegExp(`(?<![\\p{Script=Latin}\\p{M}\\p{N}_@./:-])((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.){1,6}[a-zA-Z]{2,24})(?![\\p{Script=Latin}\\p{M}\\p{N}_@-])([/?][^${ADDRESS_END}]*)?`, 'gu');
+const BARE = new RegExp(
+  `(?<![\\p{Script=Latin}\\p{M}\\p{N}_@./:-])((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.){1,6}[a-zA-Z]{2,24})(?![\\p{Script=Latin}\\p{M}\\p{N}_@-])([/?][^${ADDRESS_END}]*)?`,
+  'gu'
+);
 /** Endings that are also a kind of file: "notes.md" is no site, "www.notes.md" or "notes.md/about" is. */
 const FILE_ENDINGS = /\.(?:md|zip|mov|py|sh|rs|pl|ps|cc|so)$/i;
 
@@ -70,7 +73,10 @@ export function addressesIn(text: string): URL[] {
   return out;
 }
 
-export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptions, 'signal' | 'redirect' | 'kind'> & { mapMs?: number } = {}): WebPageHost {
+export function createWebPageHost(
+  signal: AbortSignal,
+  opts: Omit<FetchPageOptions, 'signal' | 'redirect' | 'kind'> & { mapMs?: number } = {}
+): WebPageHost {
   /** What may be asked, exactly as given, and which of them an address written a little differently means. */
   const allowed = new Set<string>();
   const alias = new Map<string, string>();
@@ -100,14 +106,26 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
     },
     named: () => allowed.size > 0,
     map(address): Promise<SiteMapRead> {
-      if (!URL.canParse(address)) return Promise.resolve({ ok: false, kind: 'failed', message: 'That is not a web address. Send the site’s home page, starting with https:// or http://.' });
+      if (!URL.canParse(address))
+        return Promise.resolve({
+          ok: false,
+          kind: 'failed',
+          message: 'That is not a web address. Send the site’s home page, starting with https:// or http://.'
+        });
       const asked = new URL(address);
-      if (asked.protocol !== 'http:' && asked.protocol !== 'https:') return Promise.resolve({ ok: false, kind: 'refused', message: 'Only http:// and https:// sites can be mapped.' });
-      if (asked.username || asked.password) return Promise.resolve({ ok: false, kind: 'refused', message: 'An address that signs in (user:password@) cannot be read.' });
+      if (asked.protocol !== 'http:' && asked.protocol !== 'https:')
+        return Promise.resolve({ ok: false, kind: 'refused', message: 'Only http:// and https:// sites can be mapped.' });
+      if (asked.username || asked.password)
+        return Promise.resolve({ ok: false, kind: 'refused', message: 'An address that signs in (user:password@) cannot be read.' });
       // Only a site the author named: its home page is allowed with any address on it they wrote.
       const home = new URL('/', asked);
       const href = allowed.has(exact(home)) ? exact(home) : alias.get(keyOf(home));
-      if (!href || new URL(href).pathname !== '/' || new URL(href).search) return Promise.resolve({ ok: false, kind: 'refused', message: 'Only a site the author named in their own messages can be mapped. Ask the author for its address.' });
+      if (!href || new URL(href).pathname !== '/' || new URL(href).search)
+        return Promise.resolve({
+          ok: false,
+          kind: 'refused',
+          message: 'Only a site the author named in their own messages can be mapped. Ask the author for its address.'
+        });
       const had = maps.get(href);
       if (had) return had;
       const work = mapSite(new URL(href), { ...opts, signal, take: () => discoveries < MAX_DISCOVERY && ++discoveries > 0 }).then(
@@ -130,25 +148,40 @@ export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptio
     },
     allows: (address) => (URL.canParse(address) && /^https?:$/.test(new URL(address).protocol) ? allows(new URL(address)) : null),
     async read(address): Promise<WebPageRead> {
-      if (!URL.canParse(address)) return { ok: false, kind: 'failed', message: 'That is not a web address. Send the whole address, starting with https:// or http://.' };
+      if (!URL.canParse(address))
+        return {
+          ok: false,
+          kind: 'failed',
+          message: 'That is not a web address. Send the whole address, starting with https:// or http://.'
+        };
       const asked = new URL(address);
-      if (asked.protocol !== 'http:' && asked.protocol !== 'https:') return { ok: false, kind: 'refused', message: 'Only http:// and https:// addresses can be read.' };
+      if (asked.protocol !== 'http:' && asked.protocol !== 'https:')
+        return { ok: false, kind: 'refused', message: 'Only http:// and https:// addresses can be read.' };
       const href = allows(asked);
       if (!href)
         return {
           ok: false,
           kind: 'refused',
-          message: 'Only an address the author wrote in their own messages can be read, or a same-site link of a page read in this request, exactly as given. Read the page that links to it first, or ask the author for the address.'
+          message:
+            'Only an address the author wrote in their own messages can be read, or a same-site link of a page read in this request, exactly as given. Read the page that links to it first, or ask the author for the address.'
         };
       const had = finals.get(href) ?? pages.get(href);
       if (had) return { ok: true, page: had };
-      if (fetches >= MAX_FETCHES) return { ok: false, kind: 'failed', message: `This request has read the ${MAX_FETCHES} pages it may. Finish with what you have, and tell the author which pages are left.` };
+      if (fetches >= MAX_FETCHES)
+        return {
+          ok: false,
+          kind: 'failed',
+          message: `This request has read the ${MAX_FETCHES} pages it may. Finish with what you have, and tell the author which pages are left.`
+        };
       fetches++;
       try {
         const fetched = await fetchPage(href, {
           ...opts,
           signal,
-          redirect: (from, to) => (sameSite(from, to) ? null : `The page redirects to another site or an unencrypted address, which was not read: ${to.origin.slice(0, 200)}. Ask the author for the address if that is the site they mean.`)
+          redirect: (from, to) =>
+            sameSite(from, to)
+              ? null
+              : `The page redirects to another site or an unencrypted address, which was not read: ${to.origin.slice(0, 200)}. Ask the author for the address if that is the site they mean.`
         });
         const at = new URL(fetched.url);
         const content = fetched.type === 'html' ? extractWebPage(fetched.body, fetched.url) : extractText(fetched.body);
@@ -177,5 +210,10 @@ const MAX_TEXT = 200_000;
 function extractText(body: string): Omit<WebPage, 'url' | 'status'> {
   // eslint-disable-next-line no-control-regex
   const text = body.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '');
-  return { ...extractWebPage('', 'https://x.invalid/'), text: text.slice(0, MAX_TEXT).replace(/[\uD800-\uDBFF]$/, ''), cutShort: text.length > MAX_TEXT, plain: true };
+  return {
+    ...extractWebPage('', 'https://x.invalid/'),
+    text: text.slice(0, MAX_TEXT).replace(/[\uD800-\uDBFF]$/, ''),
+    cutShort: text.length > MAX_TEXT,
+    plain: true
+  };
 }

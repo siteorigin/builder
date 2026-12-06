@@ -61,7 +61,8 @@ function rowLabel(state: ProjectState, node: GraphNode, path: ReadonlyArray<stri
  * design ("Background image, Card, phone", "Background image, Dark tone").
  */
 function backgroundLabel(state: ProjectState, node: GraphNode, path: ReadonlyArray<string | number>, owner: OwnerRef): string {
-  const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const def =
+    node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const partName = (id: unknown) => (typeof id === 'string' && id !== 'root' ? (def?.parts[id]?.label ?? id) : undefined);
   const size = (key: unknown) => {
     const at = typeof key === 'string' ? parseStyleScopeKey(key) : null;
@@ -73,7 +74,10 @@ function backgroundLabel(state: ProjectState, node: GraphNode, path: ReadonlyArr
   if (path[0] === 'variant') {
     // A design's own option: its label, as the design names it.
     const design = owner.kind === 'component' && Object.hasOwn(state.components, owner.id) ? state.components[owner.id] : undefined;
-    const axis = typeof path[1] === 'string' && design?.variantAxes && Object.hasOwn(design.variantAxes, path[1]) ? design.variantAxes[path[1]] : undefined;
+    const axis =
+      typeof path[1] === 'string' && design?.variantAxes && Object.hasOwn(design.variantAxes, path[1])
+        ? design.variantAxes[path[1]]
+        : undefined;
     const option = typeof path[2] === 'string' && axis && Object.hasOwn(axis.options, path[2]) ? axis.options[path[2]] : undefined;
     bits = [`${option?.label ?? String(path[2])} ${(axis?.label ?? String(path[1])).toLowerCase()}`, size(path[3])];
   } else if (path[0] === 'overrides') bits = [partName(path[1]), size(path[2])];
@@ -90,12 +94,17 @@ function backgroundLabel(state: ProjectState, node: GraphNode, path: ReadonlyArr
 function fieldOf(node: GraphNode, path: ReadonlyArray<string | number>): UseField | undefined {
   if (node.kind !== 'instance' || path[0] !== 'props' || typeof path[1] !== 'string') return undefined;
   if (path.length === 2) return { prop: path[1] };
-  if (path.length === 4 && typeof path[2] === 'string' && typeof path[3] === 'string') return { prop: path[1], itemId: path[2], field: path[3] };
+  if (path.length === 4 && typeof path[2] === 'string' && typeof path[3] === 'string')
+    return { prop: path[1], itemId: path[2], field: path[3] };
   return undefined;
 }
 
 /** A value's place named as the Assets panel names it, or null when its element or component has gone. */
-export function describePlace(state: ProjectState, place: ValuePlace, trees = new Map(allTrees(state).map((t) => [`${t.owner.kind}/${t.owner.id}`, t]))): PlaceLabel | null {
+export function describePlace(
+  state: ProjectState,
+  place: ValuePlace,
+  trees = new Map(allTrees(state).map((t) => [`${t.owner.kind}/${t.owner.id}`, t]))
+): PlaceLabel | null {
   if ('definitionId' in place) {
     const def = Object.hasOwn(state.components, place.definitionId) ? state.components[place.definitionId] : undefined;
     if (!def) return null;
@@ -103,14 +112,28 @@ export function describePlace(state: ProjectState, place: ValuePlace, trees = ne
     const schema = prop ? def.properties[prop] : undefined;
     const label = schema?.label;
     // One field of an object property: its value (['hero', 'default', 'image']) or that field's own ('fields', 'image').
-    const part = schema?.type === 'object' && (place.path[1] === 'default' || place.path[1] === 'fields') && typeof place.path[2] === 'string' ? place.path[2] : undefined;
-    return { icon: 'component', where: `${def.name} default`, what: label ? `${label}: starting image for new copies` : 'Starting image for new copies', definitionId: def.id, ...(prop ? { prop } : {}), ...(part ? { part } : {}) };
+    const part =
+      schema?.type === 'object' && (place.path[1] === 'default' || place.path[1] === 'fields') && typeof place.path[2] === 'string'
+        ? place.path[2]
+        : undefined;
+    return {
+      icon: 'component',
+      where: `${def.name} default`,
+      what: label ? `${label}: starting image for new copies` : 'Starting image for new copies',
+      definitionId: def.id,
+      ...(prop ? { prop } : {}),
+      ...(part ? { part } : {})
+    };
   }
   const t = trees.get(`${place.owner.kind}/${place.owner.id}`);
   const node = placeRoot(state, place) as GraphNode | undefined;
   if (!t || !node) return null;
   const row = rowLabel(state, node, place.path);
-  const what = isBackgroundPath(place.path) ? `${displayName(state, node)} · ${backgroundLabel(state, node, place.path, place.owner)}` : row ? `${displayName(state, node)} · ${row}` : displayName(state, node);
+  const what = isBackgroundPath(place.path)
+    ? `${displayName(state, node)} · ${backgroundLabel(state, node, place.path, place.owner)}`
+    : row
+      ? `${displayName(state, node)} · ${row}`
+      : displayName(state, node);
   const field = fieldOf(node, place.path);
   const at = { owner: t.owner, nodeId: node.id };
   if (t.owner.kind === 'component') {
@@ -118,7 +141,9 @@ export function describePlace(state: ProjectState, place: ValuePlace, trees = ne
     return state.components[t.owner.id]?.owner === 'project' ? { ...design, at, ...(field ? { field } : {}) } : design;
   }
   const shown = { what, at, ...(field ? { field } : {}) };
-  return t.owner.kind === 'page' ? { icon: 'page', where: t.label, ...shown } : { icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, ...shown };
+  return t.owner.kind === 'page'
+    ? { icon: 'page', where: t.label, ...shown }
+    : { icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, ...shown };
 }
 
 /**
@@ -132,7 +157,8 @@ export function describeEntryPlace(state: ProjectState, place: EntryPlace): Plac
   const where = typeof e.title === 'string' && e.title ? e.title : e.id;
   const at = { collectionId: place.collectionId, entryId: place.entryId };
   const [head, name, row, cell] = place.path;
-  if (head === 'featuredImage' && place.path.length === 1) return { icon: 'post', where, what: 'Featured image', post: { ...at, field: 'featuredImageAlt' } };
+  if (head === 'featuredImage' && place.path.length === 1)
+    return { icon: 'post', where, what: 'Featured image', post: { ...at, field: 'featuredImageAlt' } };
   if (head === 'values' && typeof name === 'string') {
     // A picture field opens at its control; a gallery's photo or a list's row opens the entry, since the field's
     // control would be another photo's or row's when that one is not the one open.
@@ -188,7 +214,14 @@ export function imageUseRows(state: ProjectState, assetId: string): ImageUseRow[
       const e = u.entry;
       // A gallery's photo by its field and its own ID, so the row stays the same while the gallery is reordered.
       // A list's row by its field, its own ID and the picture cell, for the same reason, and a list cell's default by its field and cell.
-      const key = JSON.stringify(['entry', e.collectionId, e.entryId, e.field, e.field === 'gallery' || e.cell !== undefined ? (e.name ?? '') : (e.label ?? ''), e.field === 'gallery' ? (e.photo ?? '') : e.cell !== undefined ? `${e.photo ?? ''}/${e.cell}` : (e.n ?? 0)]);
+      const key = JSON.stringify([
+        'entry',
+        e.collectionId,
+        e.entryId,
+        e.field,
+        e.field === 'gallery' || e.cell !== undefined ? (e.name ?? '') : (e.label ?? ''),
+        e.field === 'gallery' ? (e.photo ?? '') : e.cell !== undefined ? `${e.photo ?? ''}/${e.cell}` : (e.n ?? 0)
+      ]);
       const what =
         e.field === 'featured'
           ? 'Featured image'
@@ -206,18 +239,38 @@ export function imageUseRows(state: ProjectState, assetId: string): ImageUseRow[
       // A collection's default is in no one entry: there is no post to open for it.
       if (e.field === 'default') return { key, target: null, icon: 'post', where: e.title, what };
       // A gallery's photo or a list's row opens its entry; `n` names a picture in the text, which neither is.
-      if (e.field === 'gallery' || e.field === 'list') return { key, target: null, icon: 'post', where: e.title, what, post: { collectionId: e.collectionId, entryId: e.entryId } };
-      return { key, target: null, icon: 'post', where: e.title, what, post: { collectionId: e.collectionId, entryId: e.entryId, ...(e.n ? { n: e.n } : {}) } };
+      if (e.field === 'gallery' || e.field === 'list')
+        return { key, target: null, icon: 'post', where: e.title, what, post: { collectionId: e.collectionId, entryId: e.entryId } };
+      return {
+        key,
+        target: null,
+        icon: 'post',
+        where: e.title,
+        what,
+        post: { collectionId: e.collectionId, entryId: e.entryId, ...(e.n ? { n: e.n } : {}) }
+      };
     }
     if (!u.place) {
-      if (t?.kind === 'pageSharing') return { key, target: t, icon: 'page', where: state.pages[t.pageId].title, what: 'Sharing image', setting: { pageId: t.pageId } };
-      const what = t?.kind === 'site' && t.field === 'favicon' ? 'Browser tab icon' : t?.kind === 'site' && t.field === 'logo' ? 'Publisher logo' : 'Sharing image';
+      if (t?.kind === 'pageSharing')
+        return { key, target: t, icon: 'page', where: state.pages[t.pageId].title, what: 'Sharing image', setting: { pageId: t.pageId } };
+      const what =
+        t?.kind === 'site' && t.field === 'favicon'
+          ? 'Browser tab icon'
+          : t?.kind === 'site' && t.field === 'logo'
+            ? 'Publisher logo'
+            : 'Sharing image';
       return { key, target: t, icon: 'site', where: 'Site', what, setting: 'site' };
     }
     const label = describePlace(state, u.place, trees) ?? { icon: 'component' as const, where: 'Site', what: 'Image' };
     // A background image describes nothing, so it has no description to show or check; nor does an icon.
     if (u.background) return { ...label, key, target: t, background: true };
     if (u.icon) return { ...label, key, target: t, asIcon: true };
-    return { ...label, key, target: t, alt: typeof u.value.alt === 'string' ? u.value.alt : '', ...(u.value.decorative ? { decorative: true } : {}) };
+    return {
+      ...label,
+      key,
+      target: t,
+      alt: typeof u.value.alt === 'string' ? u.value.alt : '',
+      ...(u.value.decorative ? { decorative: true } : {})
+    };
   });
 }

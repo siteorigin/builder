@@ -43,7 +43,11 @@ async function shot(state, check, { themes = THEMES, window = false } = {}) {
     await setTheme(theme);
     await win.mouse.move(4, 4);
     await pause(200);
-    const visible = await dialog.locator(check).first().isVisible().catch(() => false);
+    const visible = await dialog
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
       throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (see debug-${state}--${theme}.png)`);
@@ -63,8 +67,23 @@ await app.evaluate(({ ipcMain }) => {
   ipcMain.handle('project:downloadImages', (_e, _batch, urls) => {
     const a = globalThis.__urlAnswer;
     if (a.mode === 'busy') return null;
-    if (a.mode === 'hang') return new Promise((done) => (globalThis.__urlFinish = () => done(urls.map((url) => ({ url, problem: 'Canceled.' })))));
-    return new Promise((done) => setTimeout(() => done(urls.map((url) => a.map[url] ?? { url, problem: `There is no image at this address (${new URL(url).host} answered 404). Check it was copied whole.` })), 300));
+    if (a.mode === 'hang')
+      return new Promise((done) => (globalThis.__urlFinish = () => done(urls.map((url) => ({ url, problem: 'Canceled.' })))));
+    return new Promise((done) =>
+      setTimeout(
+        () =>
+          done(
+            urls.map(
+              (url) =>
+                a.map[url] ?? {
+                  url,
+                  problem: `There is no image at this address (${new URL(url).host} answered 404). Check it was copied whole.`
+                }
+            )
+          ),
+        300
+      )
+    );
   });
 });
 const answer = (a) => app.evaluate((_, v) => void (globalThis.__urlAnswer = v), a);
@@ -80,7 +99,12 @@ const arrived = (name, src) => {
 
 // ---- Project ----
 // The dialog does not need the preview, so it is not waited for: only the editor and the Assets panel.
-const made = await win.evaluate((o) => window.builder.projects.create(o), { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const made = await win.evaluate((o) => window.builder.projects.create(o), {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 if (!made.ok) throw new Error(`project creation failed: ${made.message ?? JSON.stringify(made)}`);
 await win.waitForSelector('.editor', { timeout: 90000 });
 const rail = win.locator('.rail [aria-label="Assets"]');
@@ -100,8 +124,14 @@ async function closeDialog() {
 }
 const submit = () => dialog.locator('.modal-foot .btn-primary').click();
 
-const LONG = 'https://cdn.harbourlane.studio/wp-content/uploads/2024/03/rooftop-terrace-golden-hour-wide-final-v3.jpg?w=2400&fit=max&auto=format';
-const SEVERAL = ['https://harbourlane.studio/images/hero-kitchen.jpg', 'https://harbourlane.studio/images/team-portrait.png', LONG, 'https://images.example.org/studio/logo.svg'];
+const LONG =
+  'https://cdn.harbourlane.studio/wp-content/uploads/2024/03/rooftop-terrace-golden-hour-wide-final-v3.jpg?w=2400&fit=max&auto=format';
+const SEVERAL = [
+  'https://harbourlane.studio/images/hero-kitchen.jpg',
+  'https://harbourlane.studio/images/team-portrait.png',
+  LONG,
+  'https://images.example.org/studio/logo.svg'
+];
 
 // ---- Empty, and as it sits over Assets ----
 await openDialog();
@@ -115,11 +145,19 @@ await field.fill(SEVERAL.join('\n'));
 await shot('typed-several', 'textarea');
 
 // ---- Lines that are not web addresses, before anything is sent ----
-await field.fill(['harbourlane.studio/images/hero-kitchen.jpg', 'https://harbourlane.studio/images/team-portrait.png', 'ftp://files.harbourlane.studio/logo.png'].join('\n'));
+await field.fill(
+  [
+    'harbourlane.studio/images/hero-kitchen.jpg',
+    'https://harbourlane.studio/images/team-portrait.png',
+    'ftp://files.harbourlane.studio/logo.png'
+  ].join('\n')
+);
 await shot('typed-mistakes', 'textarea', { themes: ['light'] });
 
 // ---- Over the limit ----
-await field.fill(Array.from({ length: 23 }, (_, i) => `https://harbourlane.studio/gallery/photo-${String(i + 1).padStart(2, '0')}.jpg`).join('\n'));
+await field.fill(
+  Array.from({ length: 23 }, (_, i) => `https://harbourlane.studio/gallery/photo-${String(i + 1).padStart(2, '0')}.jpg`).join('\n')
+);
 await shot('over-limit', 'textarea');
 await closeDialog();
 
@@ -128,7 +166,10 @@ await answer({ mode: 'hang' });
 await openDialog();
 await field.fill(SEVERAL.join('\n'));
 await submit();
-await dialog.getByText(/Downloading/).first().waitFor();
+await dialog
+  .getByText(/Downloading/)
+  .first()
+  .waitFor();
 await shot('downloading', 'textarea');
 await closeDialog();
 await app.evaluate(() => globalThis.__urlFinish?.());
@@ -153,12 +194,24 @@ const FAILING = [
   'http://192.168.1.20/uploads/logo.png'
 ];
 const failingMap = {
-  [FAILING[0]]: { url: FAILING[0], problem: 'There is no image at this address (harbourlane.studio answered 404). Check it was copied whole.' },
+  [FAILING[0]]: {
+    url: FAILING[0],
+    problem: 'There is no image at this address (harbourlane.studio answered 404). Check it was copied whole.'
+  },
   // Written without its scheme, it is sent as https://, and that is the address the answer names.
-  ['https://' + FAILING[1]]: { url: 'https://' + FAILING[1], problem: 'harbourlane.studio did not send the image (it answered 403). Save it from your browser, then add the file.' },
+  ['https://' + FAILING[1]]: {
+    url: 'https://' + FAILING[1],
+    problem: 'harbourlane.studio did not send the image (it answered 403). Save it from your browser, then add the file.'
+  },
   [FAILING[2]]: { url: FAILING[2], problem: 'cdn.harbourlane.studio took too long to send the image. Try again.' },
-  [FAILING[3]]: { url: FAILING[3], problem: 'This address is a web page, not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image. Copy the address of the image itself.' },
-  [FAILING[4]]: { url: FAILING[4], problem: 'Images can’t be imported from this computer or the local network. Add the file with Add images, or use a public web address.' }
+  [FAILING[3]]: {
+    url: FAILING[3],
+    problem: 'This address is a web page, not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image. Copy the address of the image itself.'
+  },
+  [FAILING[4]]: {
+    url: FAILING[4],
+    problem: 'Images can’t be imported from this computer or the local network. Add the file with Add images, or use a public web address.'
+  }
 };
 await answer({ mode: 'answer', map: failingMap });
 await openDialog();
@@ -198,14 +251,25 @@ await shot('failed-outright', '.url-import-failed, [role="alert"]', { themes: ['
 await closeDialog();
 
 // ---- Some imported: the review adds them, and the dialog comes back with the rest ----
-const PARTIAL = ['https://harbourlane.studio/images/hero-kitchen.jpg', 'https://harbourlane.studio/images/reading-nook.jpg', 'https://harbourlane.studio/images/team-portrait.png', 'https://harbourlane.studio/about/'];
+const PARTIAL = [
+  'https://harbourlane.studio/images/hero-kitchen.jpg',
+  'https://harbourlane.studio/images/reading-nook.jpg',
+  'https://harbourlane.studio/images/team-portrait.png',
+  'https://harbourlane.studio/about/'
+];
 await answer({
   mode: 'answer',
   map: {
     [PARTIAL[0]]: { url: PARTIAL[0], ...arrived('hero-kitchen.jpg', 'kitchen.jpg') },
     [PARTIAL[1]]: { url: PARTIAL[1], ...arrived('reading-nook.jpg', 'reading.jpg') },
-    [PARTIAL[2]]: { url: PARTIAL[2], problem: 'harbourlane.studio did not send the image (it answered 403). Save it from your browser, then add the file.' },
-    [PARTIAL[3]]: { url: PARTIAL[3], problem: 'This address is a web page, not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image. Copy the address of the image itself.' }
+    [PARTIAL[2]]: {
+      url: PARTIAL[2],
+      problem: 'harbourlane.studio did not send the image (it answered 403). Save it from your browser, then add the file.'
+    },
+    [PARTIAL[3]]: {
+      url: PARTIAL[3],
+      problem: 'This address is a web page, not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image. Copy the address of the image itself.'
+    }
   }
 });
 await openDialog();

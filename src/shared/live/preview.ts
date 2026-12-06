@@ -1,4 +1,10 @@
-import { MAX_HEADER_NAME_LENGTH, MAX_HEADER_VALUE_LENGTH, MAX_PREVIEW_PATH_LENGTH, MAX_PREVIEW_RESPONSE_BYTES, PREVIEW_CHUNK_OVERHEAD_BYTES } from './limits';
+import {
+  MAX_HEADER_NAME_LENGTH,
+  MAX_HEADER_VALUE_LENGTH,
+  MAX_PREVIEW_PATH_LENGTH,
+  MAX_PREVIEW_RESPONSE_BYTES,
+  PREVIEW_CHUNK_OVERHEAD_BYTES
+} from './limits';
 
 /**
  * The rules for the preview tunnel: which requests a guest's browser may send through the relay to the host's
@@ -11,7 +17,15 @@ export const PREVIEW_METHODS = ['GET', 'HEAD'] as const;
 export type PreviewMethod = (typeof PREVIEW_METHODS)[number];
 
 /** The request headers passed on to the host's preview. Cookies, credentials and the relay's own headers never are. */
-export const PREVIEW_REQUEST_HEADERS = ['accept', 'accept-language', 'cache-control', 'if-modified-since', 'if-none-match', 'if-range', 'range'] as const;
+export const PREVIEW_REQUEST_HEADERS = [
+  'accept',
+  'accept-language',
+  'cache-control',
+  'if-modified-since',
+  'if-none-match',
+  'if-range',
+  'range'
+] as const;
 /**
  * The response headers passed back to the guest. Cookies, hop-by-hop headers and anything naming the host's machine
  * never are, and neither is the preview's own caching policy: the relay answers every preview request with
@@ -46,7 +60,9 @@ const HEADER_VALUE_RE = /^[\t\x20-\x7e\x80-\xff]*$/;
 /** Whether `name` is a lowercase HTTP header name that may travel in the given direction. */
 export function isPreviewHeaderName(name: string, direction: 'request' | 'response'): boolean {
   if (name.length > MAX_HEADER_NAME_LENGTH || !HEADER_NAME_RE.test(name)) return false;
-  return (direction === 'request' ? (PREVIEW_REQUEST_HEADERS as readonly string[]) : (PREVIEW_RESPONSE_HEADERS as readonly string[])).includes(name);
+  return (
+    direction === 'request' ? (PREVIEW_REQUEST_HEADERS as readonly string[]) : (PREVIEW_RESPONSE_HEADERS as readonly string[])
+  ).includes(name);
 }
 
 export function isPreviewHeaderValue(value: string): boolean {
@@ -175,11 +191,14 @@ export class PreviewStream {
       this.next++;
       this.bytes += base64UrlByteLength(frame.data);
       if (this.bytes > MAX_PREVIEW_RESPONSE_BYTES) return this.fail('TOO_LARGE', 'The response is too large to show.');
-      if (this.declared !== null && this.bytes > this.declared) return this.fail('INVALID_RESPONSE', 'The response is longer than its head said.');
+      if (this.declared !== null && this.bytes > this.declared)
+        return this.fail('INVALID_RESPONSE', 'The response is longer than its head said.');
       return { ok: true, done: false };
     }
-    if (frame.totalBytes !== this.bytes) return this.fail('INVALID_RESPONSE', `The response ended after ${this.bytes} bytes, not ${frame.totalBytes}.`);
-    if (this.declared !== null && this.declared !== this.bytes) return this.fail('INVALID_RESPONSE', 'The response is shorter than its head said.');
+    if (frame.totalBytes !== this.bytes)
+      return this.fail('INVALID_RESPONSE', `The response ended after ${this.bytes} bytes, not ${frame.totalBytes}.`);
+    if (this.declared !== null && this.declared !== this.bytes)
+      return this.fail('INVALID_RESPONSE', 'The response is shorter than its head said.');
     this.state = 'done';
     return { ok: true, done: true };
   }

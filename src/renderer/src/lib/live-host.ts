@@ -1,7 +1,18 @@
 import type { LiveCommandResult, LiveHostState, LiveJoinRequest, LiveRun } from '@shared/api';
 import type { SessionDuration } from '@shared/live/expiry';
 import { api, getState, setState, toast, useStore, type State } from '../store';
-import { hasRoom, hostPresence, joinNotice, liveFor, liveRun, presenceKey, readRelayClock, sameRun, sharedSelection, waitingGuests } from './live-session';
+import {
+  hasRoom,
+  hostPresence,
+  joinNotice,
+  liveFor,
+  liveRun,
+  presenceKey,
+  readRelayClock,
+  sameRun,
+  sharedSelection,
+  waitingGuests
+} from './live-session';
 import { shownView } from '@shared/template-view';
 import { postAt, postShown, postWorkspace } from './posts';
 import { entryRoute } from '@shared/collections';
@@ -25,8 +36,13 @@ export function applyLiveState(next: LiveHostState): void {
   const prev = s.live;
   // Who was where in a session that has ended (or been replaced) is shown no longer.
   const presence = s.livePresence && sameRun(liveRun(next), s.livePresence) ? s.livePresence : null;
-  setState({ live: next, liveClock: hasRoom(next) ? readRelayClock(next) : null, ...(presence !== s.livePresence ? { livePresence: presence } : {}) });
-  if (next.phase === 'idle' && next.lastError && hasRoom(prev) && prev.workspaceKey === s.snapshot?.workspaceKey) toast(next.lastError, 'info');
+  setState({
+    live: next,
+    liveClock: hasRoom(next) ? readRelayClock(next) : null,
+    ...(presence !== s.livePresence ? { livePresence: presence } : {})
+  });
+  if (next.phase === 'idle' && next.lastError && hasRoom(prev) && prev.workspaceKey === s.snapshot?.workspaceKey)
+    toast(next.lastError, 'info');
 }
 
 let noticeId = 0;
@@ -118,7 +134,8 @@ export async function startLive(duration: SessionDuration): Promise<boolean> {
   try {
     result = await api.live.start({ opening, duration });
   } catch (e) {
-    if (getState().snapshot?.workspaceKey === opening) toast(`The live session could not start: ${e instanceof Error ? e.message : String(e)}`, 'error');
+    if (getState().snapshot?.workspaceKey === opening)
+      toast(`The live session could not start: ${e instanceof Error ? e.message : String(e)}`, 'error');
     return false;
   }
   if (!result.ok) {
@@ -133,8 +150,7 @@ export async function startLive(duration: SessionDuration): Promise<boolean> {
     lastCopied = { inviteUrl: result.inviteUrl, at: Date.now() };
     for (const fn of startCopied) fn(lastCopied.inviteUrl, lastCopied.at);
     toast('Live session started. Invite link copied.', 'success');
-  }
-  else toast('Live session started. The invite link could not be copied: copy it from Share.', 'info');
+  } else toast('Live session started. The invite link could not be copied: copy it from Share.', 'info');
   return true;
 }
 
@@ -150,7 +166,8 @@ export function onStartCopied(fn: (inviteUrl: string, at: number) => void): () =
   return () => void startCopied.delete(fn);
 }
 /** When the start copied this link, if it was within `ms`. */
-export const copiedAtStart = (inviteUrl: string, ms: number): number => (lastCopied?.inviteUrl === inviteUrl && Date.now() - lastCopied.at < ms ? lastCopied.at : 0);
+export const copiedAtStart = (inviteUrl: string, ms: number): number =>
+  lastCopied?.inviteUrl === inviteUrl && Date.now() - lastCopied.at < ms ? lastCopied.at : 0;
 
 /** Call off a session still starting: its start then ends quietly. */
 export function cancelStart(run: LiveRun): Promise<boolean> {
@@ -182,7 +199,12 @@ export const PRESENCE_DELAY_MS = 150;
  * wherever its visitor went on to); under the post writer, or with a component edited everywhere, the canvas shows no
  * place of the site, so none is sent.
  */
-export function presenceOf(s: Pick<State, 'snapshot' | 'pageId' | 'templateMode' | 'definitionMode' | 'viewport' | 'workspace' | 'postView' | 'mode' | 'post' | 'postPreviewAt'>) {
+export function presenceOf(
+  s: Pick<
+    State,
+    'snapshot' | 'pageId' | 'templateMode' | 'definitionMode' | 'viewport' | 'workspace' | 'postView' | 'mode' | 'post' | 'postPreviewAt'
+  >
+) {
   const state = s.snapshot?.state;
   const none = hostPresence({ pageId: null, route: null }, s.viewport);
   if (!state || s.definitionMode) return none;
@@ -195,7 +217,8 @@ export function presenceOf(s: Pick<State, 'snapshot' | 'pageId' | 'templateMode'
       return hostPresence({ pageId: null, route: s.postPreviewAt }, s.viewport);
     }
     const entry = postAt(state, s.post);
-    const collection = s.post && Object.hasOwn(state.collections ?? {}, s.post.collectionId) ? state.collections[s.post.collectionId] : undefined;
+    const collection =
+      s.post && Object.hasOwn(state.collections ?? {}, s.post.collectionId) ? state.collections[s.post.collectionId] : undefined;
     return hostPresence({ pageId: null, route: entry && collection ? (entryRoute(collection, entry) ?? null) : null }, s.viewport);
   }
   const view = shownView(state, s.pageId, s.templateMode);

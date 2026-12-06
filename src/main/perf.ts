@@ -114,7 +114,15 @@ export function createPerf(sink: PerfSink): Perf {
         const dc: Record<string, number> = {};
         for (const [k, v] of counters) if (v !== (before.get(k) ?? 0)) dc[k] = v - (before.get(k) ?? 0);
         const all = attrs || more ? { ...attrs, ...more } : undefined;
-        emit({ t, kind: 'span', name, ms: t - started, ...base, ...(all ? { attrs: all } : {}), ...(Object.keys(dc).length ? { dc } : {}) });
+        emit({
+          t,
+          kind: 'span',
+          name,
+          ms: t - started,
+          ...base,
+          ...(all ? { attrs: all } : {}),
+          ...(Object.keys(dc).length ? { dc } : {})
+        });
       };
     },
     count(name, by = 1) {
@@ -137,7 +145,12 @@ export function createPerf(sink: PerfSink): Perf {
  * `fn` timed as the span `name`, with attributes from its result (undefined when it threw), while marks are on; `fn`
  * itself when they are off, so wrapping a hot path costs nothing then.
  */
-export function timed<T>(name: string, fn: () => Promise<T>, attrs?: (result: T | undefined) => PerfAttrs, on: Perf = perf): () => Promise<T> {
+export function timed<T>(
+  name: string,
+  fn: () => Promise<T>,
+  attrs?: (result: T | undefined) => PerfAttrs,
+  on: Perf = perf
+): () => Promise<T> {
   if (!on.on) return fn;
   return async () => {
     const end = on.span(name);
@@ -197,7 +210,13 @@ export const perf: Perf = sink
       write: sink,
       now: perfNow,
       pid: process.pid,
-      meta: { platform: process.platform, arch: process.arch, electron: process.versions.electron ?? null, node: process.versions.node, counters: PERF_COUNTERS_VERSION },
+      meta: {
+        platform: process.platform,
+        arch: process.arch,
+        electron: process.versions.electron ?? null,
+        node: process.versions.node,
+        counters: PERF_COUNTERS_VERSION
+      },
       stallMs: 50
     })
   : (process as { type?: string }).type === 'browser'

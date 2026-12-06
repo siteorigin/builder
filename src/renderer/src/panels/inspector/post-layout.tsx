@@ -58,10 +58,19 @@ export function PostOverview({ state }: { state: ProjectState }) {
     const other = !!post && (shown.ref.entryId !== post.entryId || shown.ref.collectionId !== post.collectionId);
     return (
       <div className="panel-body insp" key={key}>
-        <Header title={shown.title} kind={`${shown.draft ? 'Draft' : 'Published'} ${entryNounLower(collection)} · preview`} icon={isArticleCollection(collection) ? <Newspaper /> : <FileText />} actions={back} />
+        <Header
+          title={shown.title}
+          kind={`${shown.draft ? 'Draft' : 'Published'} ${entryNounLower(collection)} · preview`}
+          icon={isArticleCollection(collection) ? <Newspaper /> : <FileText />}
+          actions={back}
+        />
         <div className="insp-empty">
           {isArticleCollection(collection) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-          <p>{other ? `A visitor’s link went on from ${openedTitle}. Back to writing returns to it.` : `${previewShowingNote(collection, !!shown.draft)}${isReadOnlyCollection(collection) ? '' : ' Back to writing to change it.'}`}</p>
+          <p>
+            {other
+              ? `A visitor’s link went on from ${openedTitle}. Back to writing returns to it.`
+              : `${previewShowingNote(collection, !!shown.draft)}${isReadOnlyCollection(collection) ? '' : ' Back to writing to change it.'}`}
+          </p>
         </div>
       </div>
     );
@@ -70,7 +79,12 @@ export function PostOverview({ state }: { state: ProjectState }) {
   const home = !!page && page.id === state.site.homePageId;
   return (
     <div className="panel-body insp" key={key}>
-      <Header title={page ? page.title : shown.kind === 'address' ? shown.path : ''} kind={page ? (home ? 'Home page · preview' : 'Page · preview') : 'Preview'} icon={home ? <House /> : page ? <FileText /> : <Eye />} actions={back} />
+      <Header
+        title={page ? page.title : shown.kind === 'address' ? shown.path : ''}
+        kind={page ? (home ? 'Home page · preview' : 'Page · preview') : 'Preview'}
+        icon={home ? <House /> : page ? <FileText /> : <Eye />}
+        actions={back}
+      />
       <div className="insp-empty">
         <Eye aria-hidden="true" />
         <p>A visitor’s link went on from {openedTitle}. Back to writing returns to it; pages are changed once the preview ends.</p>
@@ -80,7 +94,17 @@ export function PostOverview({ state }: { state: ProjectState }) {
 }
 
 /** A collection's layout with nothing selected: whose layout it is, what it changes, the entry it is shown on, and Done. */
-export function LayoutOverview({ state, collectionId, entryId, archive }: { state: ProjectState; collectionId: string; entryId: string | null; archive?: boolean }) {
+export function LayoutOverview({
+  state,
+  collectionId,
+  entryId,
+  archive
+}: {
+  state: ProjectState;
+  collectionId: string;
+  entryId: string | null;
+  archive?: boolean;
+}) {
   const c = state.collections[collectionId];
   const samples = archive ? [] : sampleEntries(state, collectionId);
   if (archive)
@@ -101,7 +125,10 @@ export function LayoutOverview({ state, collectionId, entryId, archive }: { stat
         </Header>
         <div className="insp-empty">
           <MousePointerClick aria-hidden="true" />
-          <p>The {c.settings.name} index and its category and tag pages are shown with this layout, below their heading and above their page links. Its list repeats once for each entry a page lists. Click part of it on the page, or in Layers, to change it.</p>
+          <p>
+            The {c.settings.name} index and its category and tag pages are shown with this layout, below their heading and above their page
+            links. Its list repeats once for each entry a page lists. Click part of it on the page, or in Layers, to change it.
+          </p>
         </div>
       </>
     );
@@ -122,12 +149,24 @@ export function LayoutOverview({ state, collectionId, entryId, archive }: { stat
       </Header>
       <div className="insp-empty">
         <MousePointerClick aria-hidden="true" />
-        <p>Every entry of {c.settings.name} is shown with this layout, each with its own title, text, pictures and details. Click part of it on the page, or in Layers, to change it for all of them.</p>
+        <p>
+          Every entry of {c.settings.name} is shown with this layout, each with its own title, text, pictures and details. Click part of it
+          on the page, or in Layers, to change it for all of them.
+        </p>
       </div>
       {samples.length > 0 && (
         <Section title="Preview" id="layout-preview" level={LEVEL}>
-          <Field label="Shown on" hint="The layout with this entry’s words and pictures. Switch to see it with another." controlId="layout-sample">
-            <select id="layout-sample" className="select" value={entryId ?? ''} onChange={(e) => setState({ templateMode: { collectionId, entryId: e.target.value } })}>
+          <Field
+            label="Shown on"
+            hint="The layout with this entry’s words and pictures. Switch to see it with another."
+            controlId="layout-sample"
+          >
+            <select
+              id="layout-sample"
+              className="select"
+              value={entryId ?? ''}
+              onChange={(e) => setState({ templateMode: { collectionId, entryId: e.target.value } })}
+            >
               {samples.map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.title || e.slug}

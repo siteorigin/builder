@@ -33,7 +33,8 @@ import { ProjectSession } from '../../src/main/project/session';
 
 const starter = () => createStarterState('business', 'Type Studio', false);
 const themeTokens = (s: ProjectState) => getTheme(s.site.themeId).tokens;
-const opsFor = (s: ProjectState, choice: TypeScaleChoice) => typeScaleOps(effectiveTokens(s), themeTokens(s), s.tokens.overrides, choice).ops;
+const opsFor = (s: ProjectState, choice: TypeScaleChoice) =>
+  typeScaleOps(effectiveTokens(s), themeTokens(s), s.tokens.overrides, choice).ops;
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const metrics = (s: ProjectState, id: string) => textMetrics(effectiveTokens(s), id, themeTokens(s).find((t) => t.id === id)?.value)!;
 const set = (s: ProjectState, tokenId: string, value: unknown) => apply(s, [{ type: 'token.set', tokenId, value }]);
@@ -53,7 +54,14 @@ describe('fluid sizes', () => {
     expect(sizeAtWidth(steep, FLUID_MAX_WIDTH)).toBeCloseTo(40, 2);
     // A size that starts at zero at the narrowest width needs no intercept.
     expect(fluidSize(36, 128)).toBe('clamp(2.25rem, 10vw, 8rem)');
-    for (const bad of [[20, 10], [0, 10], [16, Infinity], [16, NaN], [16, 1e9]]) expect(() => fluidSize(bad[0], bad[1]), String(bad)).toThrow();
+    for (const bad of [
+      [20, 10],
+      [0, 10],
+      [16, Infinity],
+      [16, NaN],
+      [16, 1e9]
+    ])
+      expect(() => fluidSize(bad[0], bad[1]), String(bad)).toThrow();
     expect(() => fluidSize(16, 20, 800, 800)).toThrow();
   });
 
@@ -70,7 +78,15 @@ describe('fluid sizes', () => {
     expect(sizeAtWidth('clamp(16px, 2dvw, 32px)', 1280)).toBeCloseTo(25.6, 5);
     expect(sizeAtWidth('CLAMP(1REM, 1REM + 1SVW, 3REM)', 1000)).toBeCloseTo(26, 5);
     expect(sizeAtWidth('clamp(1rem, 1rem + 1lvw, 3rem)', 1000)).toBeCloseTo(26, 5);
-    for (const v of ['calc(1rem + 2vw)', 'min(2rem, 5vw)', 'clamp(1rem, var(--x), 2rem)', 'clamp(1rem, 1rem 2vw, 4rem)', 'clamp(1rem, 2vw +, 4rem)', 'large', ''])
+    for (const v of [
+      'calc(1rem + 2vw)',
+      'min(2rem, 5vw)',
+      'clamp(1rem, var(--x), 2rem)',
+      'clamp(1rem, 1rem 2vw, 4rem)',
+      'clamp(1rem, 2vw +, 4rem)',
+      'large',
+      ''
+    ])
       expect(sizeAtWidth(v, 375), v).toBeNull();
   });
 });
@@ -85,7 +101,9 @@ describe('type scale presets', () => {
         const { size } = m[role];
         const where = `${scale.id} ${role}`;
         expect(size, where).toMatch(min === max ? /^[\d.]+rem$/ : /^clamp\(/);
-        expect(Number.isInteger(min) && Number.isInteger(max), `${where}: whole pixels, so the size fields show both ends exactly`).toBe(true);
+        expect(Number.isInteger(min) && Number.isInteger(max), `${where}: whole pixels, so the size fields show both ends exactly`).toBe(
+          true
+        );
         expect(isTokenLength(size, { negative: false }), where).toBe(true);
         expect(size, where).not.toMatch(/e[+-]?\d/i);
         expect(sizeAtWidth(size, 320), where).toBeCloseTo(min, 2);
@@ -121,7 +139,14 @@ describe('type scale presets', () => {
 
 describe('applying a type scale', () => {
   it('sets the size, line height and spacing of every scaled style in one batch, keeping fonts, weights and case', () => {
-    let s0 = apply(starter(), [{ type: 'token.create', group: 'text', label: 'Callout', value: { family: { token: 'font.body' }, size: '1.4rem', lineHeight: '1.3', weight: 500, tracking: '0em' } }]);
+    let s0 = apply(starter(), [
+      {
+        type: 'token.create',
+        group: 'text',
+        label: 'Callout',
+        value: { family: { token: 'font.body' }, size: '1.4rem', lineHeight: '1.3', weight: 500, tracking: '0em' }
+      }
+    ]);
     s0 = set(s0, 'text.h2', { transform: 'uppercase' });
     const ops = opsFor(s0, 'editorial');
     expect(ops).toHaveLength(TYPE_SCALE_ROLES.length);
@@ -151,7 +176,14 @@ describe('applying a type scale', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, starter());
     // A font change first, so undo has something to go back to that is not the theme.
-    expect((await session.apply({ operations: [{ type: 'token.set', tokenId: 'text.h2', value: { weight: 600 } }] }, { label: 'Bolder headings' })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [{ type: 'token.set', tokenId: 'text.h2', value: { weight: 600 } }] },
+          { label: 'Bolder headings' }
+        )
+      ).ok
+    ).toBe(true);
     const before = structuredClone(session.state.tokens);
     const r = await session.apply({ operations: opsFor(session.state, 'bold-display') }, { label: 'Use the Bold display type scale' });
     expect(r.ok).toBe(true);
@@ -174,7 +206,11 @@ describe('applying a type scale', () => {
     s = set(s, 'text.h1', { lineHeight: theme.lineHeight });
     expect(metrics(s, 'text.h1')).toMatchObject({ lineHeight: theme.lineHeight, tracking: compact.tracking });
     s = set(s, 'text.h1', { tracking: theme.tracking });
-    expect(metrics(s, 'text.h1')).toMatchObject({ lineHeight: theme.lineHeight, tracking: theme.tracking, size: 'clamp(2rem, 1rem + 3vw, 4rem)' });
+    expect(metrics(s, 'text.h1')).toMatchObject({
+      lineHeight: theme.lineHeight,
+      tracking: theme.tracking,
+      size: 'clamp(2rem, 1rem + 3vw, 4rem)'
+    });
     s = set(s, 'text.h1', { size: theme.size });
     expect(metrics(s, 'text.h1')).toEqual(theme);
     s = set(s, 'text.body', null);
@@ -233,7 +269,9 @@ describe('applying a type scale', () => {
     expect(typeScaleOps(linked, linked, {}, 'theme')).toEqual({ ops: [], unscalable: [] });
     expect(activeTypeScale(linked, linked)).toBe('theme');
     // A preset has to give it its own sizes; the engine writes it out with the font and weight it showed.
-    const h3 = typeScaleOps(linked, linked, {}, 'editorial').ops.find((o) => (o as { tokenId: string }).tokenId === 'text.h3') as { value: TextStyleValue };
+    const h3 = typeScaleOps(linked, linked, {}, 'editorial').ops.find((o) => (o as { tokenId: string }).tokenId === 'text.h3') as {
+      value: TextStyleValue;
+    };
     expect(h3.value).toEqual(scaleMetrics('editorial')['text.h3']);
   });
 
@@ -248,10 +286,19 @@ describe('applying a type scale', () => {
     // Untouched, but following a style that was changed: the theme's scale writes the theme's sizes out.
     const followsBig = { 'text.eyebrow': { ...eyebrow, size: '3rem' } };
     const viaLink = linked.map((t) => (t.id === 'text.eyebrow' ? { ...t, value: followsBig['text.eyebrow'] } : t));
-    expect(typeScaleOps(viaLink, linked, followsBig, 'theme').ops).toEqual([{ type: 'token.set', tokenId: 'text.h3', value: { size: eyebrow.size, lineHeight: eyebrow.lineHeight, tracking: eyebrow.tracking } }]);
+    expect(typeScaleOps(viaLink, linked, followsBig, 'theme').ops).toEqual([
+      { type: 'token.set', tokenId: 'text.h3', value: { size: eyebrow.size, lineHeight: eyebrow.lineHeight, tracking: eyebrow.tracking } }
+    ]);
     const toBig = { ...overrides, 'text.h3': { ...eyebrow, size: '3rem' } };
-    const h3 = typeScaleOps(linked.map((t) => (t.id in toBig ? { ...t, value: toBig[t.id as keyof typeof toBig] } : t)), linked, toBig, 'theme').ops;
-    expect(h3).toEqual([{ type: 'token.set', tokenId: 'text.h3', value: { size: eyebrow.size, lineHeight: eyebrow.lineHeight, tracking: eyebrow.tracking } }]);
+    const h3 = typeScaleOps(
+      linked.map((t) => (t.id in toBig ? { ...t, value: toBig[t.id as keyof typeof toBig] } : t)),
+      linked,
+      toBig,
+      'theme'
+    ).ops;
+    expect(h3).toEqual([
+      { type: 'token.set', tokenId: 'text.h3', value: { size: eyebrow.size, lineHeight: eyebrow.lineHeight, tracking: eyebrow.tracking } }
+    ]);
   });
 
   it('keeps a font stack written into a style, not just a link to a font', () => {
@@ -313,7 +360,8 @@ describe('applying a type scale', () => {
     const ops = opsFor(s, 'editorial');
     expect((ops[0] as { tokenId: string }).tokenId).toBe('text.display');
     s = apply(s, ops);
-    for (const role of ['text.display', 'text.h1', 'text.h3'] as const) expect(metrics(s, role), role).toMatchObject(scaleMetrics('editorial')[role]);
+    for (const role of ['text.display', 'text.h1', 'text.h3'] as const)
+      expect(metrics(s, role), role).toMatchObject(scaleMetrics('editorial')[role]);
     // Heading 3 keeps the font and weight it showed, not those of Display, which it would follow once the loop is gone.
     expect(metrics(s, 'text.h3')).toMatchObject({ family: h3.family, weight: h3.weight });
   });
@@ -327,7 +375,10 @@ describe('applying a type scale', () => {
       s.tokens.overrides['text.small'] = saved as unknown as TextStyleValue;
       for (const choice of ['balanced', 'theme'] as const) {
         const ops = opsFor(s, choice);
-        expect(ops.find((o) => (o as { tokenId: string }).tokenId === 'text.small'), `${choice}`).toMatchObject({ value: { transform: 'none' } });
+        expect(
+          ops.find((o) => (o as { tokenId: string }).tokenId === 'text.small'),
+          `${choice}`
+        ).toMatchObject({ value: { transform: 'none' } });
         expect(metrics(apply(s, ops), 'text.small'), choice).toMatchObject({ family: 'Georgia, serif', weight: 700, transform: 'none' });
       }
     }
@@ -340,11 +391,24 @@ describe('applying a type scale', () => {
     const ops = typeScaleOps(effectiveTokens(s), fewer, {}, 'compact').ops;
     expect(ops.map((o) => (o as { tokenId: string }).tokenId)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.body']);
     expect(scaleRoles(themeTokens(s).filter((t) => t.group !== 'text'))).toEqual([]);
-    expect(activeTypeScale(effectiveTokens(s), themeTokens(s).filter((t) => t.group !== 'text'))).toBeNull();
+    expect(
+      activeTypeScale(
+        effectiveTokens(s),
+        themeTokens(s).filter((t) => t.group !== 'text')
+      )
+    ).toBeNull();
     // An ID used for another kind of style, or a text style the theme cannot write out, is not a style to scale.
-    const odd: TokenDef[] = themeTokens(s).map((t) => (t.id === 'text.h3' ? { ...t, group: 'space', value: '1rem' } : t.id === 'text.lead' ? { ...t, value: { token: 'text.gone' } } : t));
+    const odd: TokenDef[] = themeTokens(s).map((t) =>
+      t.id === 'text.h3' ? { ...t, group: 'space', value: '1rem' } : t.id === 'text.lead' ? { ...t, value: { token: 'text.gone' } } : t
+    );
     expect(scaleRoles(odd)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.body', 'text.small']);
-    expect(typeScaleOps(odd, odd, {}, 'compact').ops.map((o) => (o as { tokenId: string }).tokenId)).toEqual(['text.display', 'text.h1', 'text.h2', 'text.body', 'text.small']);
+    expect(typeScaleOps(odd, odd, {}, 'compact').ops.map((o) => (o as { tokenId: string }).tokenId)).toEqual([
+      'text.display',
+      'text.h1',
+      'text.h2',
+      'text.body',
+      'text.small'
+    ]);
     // The theme's own scale is named only when every style it has matches, not some of them.
     expect(activeTypeScale(odd, odd)).toBe('theme');
     const one = odd.map((t) => (t.id === 'text.body' ? { ...t, value: { ...(t.value as TextStyleValue), size: '1.1rem' } } : t));
@@ -353,7 +417,9 @@ describe('applying a type scale', () => {
     const lead = textMetrics(themeTokens(s), 'text.lead')!;
     const own = odd.map((t) => (t.id === 'text.lead' ? { ...t, value: lead } : t));
     expect(scaleRoles(odd, own)).toContain('text.lead');
-    expect(typeScaleOps(own, odd, { 'text.lead': lead }, 'compact').ops.map((o) => (o as { tokenId: string }).tokenId)).toContain('text.lead');
+    expect(typeScaleOps(own, odd, { 'text.lead': lead }, 'compact').ops.map((o) => (o as { tokenId: string }).tokenId)).toContain(
+      'text.lead'
+    );
     expect(activeTypeScale(own, odd)).toBeNull();
     // The theme has no sizes of its own to give it, so choosing the theme's reports it rather than quietly skipping it.
     expect(typeScaleOps(own, odd, { 'text.lead': lead }, 'theme').unscalable).toEqual(['text.lead']);
@@ -370,13 +436,22 @@ describe('applying a type scale', () => {
     expect(metrics(apply(s, ops), 'text.small')).toMatchObject({ family: georgia, weight: 700, ...scaleMetrics('balanced')['text.small'] });
     // The theme's own scale repairs it too, rather than taking the theme's sizes it shows for a match.
     const back = apply(s, opsFor(s, 'theme'));
-    expect(metrics(back, 'text.small')).toMatchObject({ family: georgia, weight: 700, size: textMetrics(themeTokens(s), 'text.small')!.size });
+    expect(metrics(back, 'text.small')).toMatchObject({
+      family: georgia,
+      weight: 700,
+      size: textMetrics(themeTokens(s), 'text.small')!.size
+    });
     // A saved style without a font takes the theme's.
     const fontless = starter();
     fontless.tokens.overrides['text.small'] = { size: '0.8rem', weight: 700 } as unknown as TextStyleValue;
-    const sent = (opsFor(fontless, 'balanced').find((o) => (o as { tokenId: string }).tokenId === 'text.small') as { value: Record<string, unknown> }).value;
+    const sent = (
+      opsFor(fontless, 'balanced').find((o) => (o as { tokenId: string }).tokenId === 'text.small') as { value: Record<string, unknown> }
+    ).value;
     expect(sent).toEqual({ family: { token: 'font.body' }, ...scaleMetrics('balanced')['text.small'] });
-    expect(metrics(apply(fontless, opsFor(fontless, 'balanced')), 'text.small')).toMatchObject({ family: { token: 'font.body' }, weight: 700 });
+    expect(metrics(apply(fontless, opsFor(fontless, 'balanced')), 'text.small')).toMatchObject({
+      family: { token: 'font.body' },
+      weight: 700
+    });
   });
 
   it('leaves out a style whose font or case would be refused, so the rest still applies', () => {
@@ -389,7 +464,11 @@ describe('applying a type scale', () => {
     expect(() => applyOperations(s, ops)).not.toThrow();
     // A style that already has the scale needs no change, whatever it holds.
     const done = starter();
-    done.tokens.overrides['text.h3'] = { ...textMetrics(themeTokens(done), 'text.h3')!, ...scaleMetrics('compact')['text.h3'], transform: 'full-width' };
+    done.tokens.overrides['text.h3'] = {
+      ...textMetrics(themeTokens(done), 'text.h3')!,
+      ...scaleMetrics('compact')['text.h3'],
+      transform: 'full-width'
+    };
     expect(typeScaleOps(effectiveTokens(done), themeTokens(done), done.tokens.overrides, 'compact').unscalable).toEqual([]);
   });
 });
@@ -398,7 +477,13 @@ describe('font pairings', () => {
   it('offers the pairings whose fonts the theme ships, with their stacks', () => {
     const fonts = installedFonts(starter());
     const pairings = availablePairings(fonts);
-    expect(pairings.map((p) => p.id)).toEqual(['fraunces-inter', 'playfair-lora', 'lora-dm-sans', 'space-grotesk-dm-sans', 'jakarta-inter']);
+    expect(pairings.map((p) => p.id)).toEqual([
+      'fraunces-inter',
+      'playfair-lora',
+      'lora-dm-sans',
+      'space-grotesk-dm-sans',
+      'jakarta-inter'
+    ]);
     expect(pairings.map(({ displayStack: _d, bodyStack: _b, ...p }) => p)).toEqual(FONT_PAIRINGS);
     expect(pairings[1].displayStack).toBe(fonts.find((f) => f.name === 'Playfair Display')!.stack);
     const only = (names: string[]) => fonts.filter((f) => names.includes(f.name));
@@ -439,14 +524,25 @@ describe('font pairings', () => {
   });
 
   it('names a font whose stack is longer than a font style takes', () => {
-    const long = { ...availablePairings(installedFonts(starter()))[1], displayStack: `'Playfair Display Variable', ${Array.from({ length: 30 }, (_, i) => `'Fallback ${i}'`).join(', ')}, serif` };
+    const long = {
+      ...availablePairings(installedFonts(starter()))[1],
+      displayStack: `'Playfair Display Variable', ${Array.from({ length: 30 }, (_, i) => `'Fallback ${i}'`).join(', ')}, serif`
+    };
     expect(long.displayStack.length).toBeGreaterThan(200);
-    expect(pairingOps(long, effectiveTokens(starter()))[0]).toEqual({ type: 'token.set', tokenId: 'font.display', value: 'Playfair Display' });
+    expect(pairingOps(long, effectiveTokens(starter()))[0]).toEqual({
+      type: 'token.set',
+      tokenId: 'font.display',
+      value: 'Playfair Display'
+    });
   });
 
   it('names a font whose stack has characters a font style does not take', () => {
     const odd = { ...availablePairings(installedFonts(starter()))[1], displayStack: "'Playfair Display Variable', 'A+B', serif" };
-    expect(pairingOps(odd, effectiveTokens(starter()))[0]).toEqual({ type: 'token.set', tokenId: 'font.display', value: 'Playfair Display' });
+    expect(pairingOps(odd, effectiveTokens(starter()))[0]).toEqual({
+      type: 'token.set',
+      tokenId: 'font.display',
+      value: 'Playfair Display'
+    });
   });
 
   it('tells a shipped font from a project font of the same name', () => {
@@ -454,8 +550,11 @@ describe('font pairings', () => {
     const fraunces = pairings[0];
     // A project's own font called Inter, as its stack starts.
     expect(activePairing(pairings, fraunces.displayStack, "'Inter', system-ui, sans-serif")).toBeNull();
-    expect(pairingOps(fraunces, [{ id: 'font.display', label: 'Display', group: 'font', value: fraunces.displayStack }, { id: 'font.body', label: 'Body', group: 'font', value: "'Inter', sans-serif" }])).toEqual([
-      { type: 'token.set', tokenId: 'font.body', value: fraunces.bodyStack }
-    ]);
+    expect(
+      pairingOps(fraunces, [
+        { id: 'font.display', label: 'Display', group: 'font', value: fraunces.displayStack },
+        { id: 'font.body', label: 'Body', group: 'font', value: "'Inter', sans-serif" }
+      ])
+    ).toEqual([{ type: 'token.set', tokenId: 'font.body', value: fraunces.bodyStack }]);
   });
 });

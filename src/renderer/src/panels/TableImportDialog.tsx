@@ -22,7 +22,8 @@ const alignClass = (align: string) => (align === 'start' ? undefined : `is-${ali
 /** The engine's reading of a cell, as far as it can be checked here: its words, within what a cell holds. */
 const previewCell: CellReader = (raw, what) => {
   const spans = cellSpans(raw);
-  if (spans.reduce((n, s) => n + s.text.length, 0) > TABLE_LIMITS.cell) fail(`${what}: text is longer than ${TABLE_LIMITS.cell} characters.`);
+  if (spans.reduce((n, s) => n + s.text.length, 0) > TABLE_LIMITS.cell)
+    fail(`${what}: text is longer than ${TABLE_LIMITS.cell} characters.`);
   return spans;
 };
 
@@ -101,16 +102,28 @@ export function TableImportDialog({
     if (body.length > TABLE_LIMITS.rows) return { problem: `That is more than ${TABLE_LIMITS.rows} rows, the most a table holds.` };
     // A header with a gap names no column for the cells under it.
     const gap = headers && first ? first.findIndex((n) => !n.trim()) : -1;
-    if (gap >= 0) return { problem: `Cell ${gap + 1} of the first row has no name. Give it the name of a column, or turn off “First row is column names” if that row holds values.` };
+    if (gap >= 0)
+      return {
+        problem: `Cell ${gap + 1} of the first row has no name. Give it the name of a column, or turn off “First row is column names” if that row holds values.`
+      };
     if (overNames && first) {
       // Columns the first row leaves out could take them, if there are enough of them; otherwise only new ones could.
-      const fix = overNames.cells <= table.columns.length ? 'name the columns they go under in the first row' : 'add their columns to the table and name them in the first row';
+      const fix =
+        overNames.cells <= table.columns.length
+          ? 'name the columns they go under in the first row'
+          : 'add their columns to the table and name them in the first row';
       return {
         problem: `Line ${lineOf(overNames.row)} has ${overNames.cells} cells, but the first row names ${first.length === 1 ? '1 column' : `${first.length} columns`}. Remove the extra cells, or ${fix}.`,
         row: overNames.row
       };
     }
-    const edit: TableEdit = { action: 'importRows', mode, rows: mapped?.rows ?? body, ...(headers ? { headers: mapped?.headers ?? first } : {}), seen: tableSeen(table, mode) };
+    const edit: TableEdit = {
+      action: 'importRows',
+      mode,
+      rows: mapped?.rows ?? body,
+      ...(headers ? { headers: mapped?.headers ?? first } : {}),
+      seen: tableSeen(table, mode)
+    };
     try {
       return { edit, result: editTable(table, edit, schema.label, previewCell).value };
     } catch (e) {
@@ -132,18 +145,33 @@ export function TableImportDialog({
   const ownNames = headers && !mapped && first;
   // Columns nothing goes into: those a header naming only some of them leaves out, or past every row's last cell.
   const widest = Math.max(0, ...readRows.map((r) => r.length));
-  const left = mapped && first ? table.columns.filter((c) => !first.some((n) => n.trim().toLowerCase() === String(c.label).trim().toLowerCase())) : ready ? ready.result.columns.slice(Math.max(1, widest)) : [];
+  const left =
+    mapped && first
+      ? table.columns.filter((c) => !first.some((n) => n.trim().toLowerCase() === String(c.label).trim().toLowerCase()))
+      : ready
+        ? ready.result.columns.slice(Math.max(1, widest))
+        : [];
   // A row shorter than the rest leaves its last columns empty, which may mean its values have moved left.
   const shortAt = ready && !mapped && widest > 1 ? readRows.findIndex((r) => r.length < widest) : -1;
   // Replacing under names keeps the columns it names, in the first row's order.
-  const keptOrder = ready && mode === 'replace' ? ready.result.columns.filter((c) => table.columns.some((x) => x.id === c.id)).map((c) => c.id) : [];
-  const reordered = keptOrder.join() !== table.columns.filter((c) => keptOrder.includes(c.id)).map((c) => c.id).join();
+  const keptOrder =
+    ready && mode === 'replace' ? ready.result.columns.filter((c) => table.columns.some((x) => x.id === c.id)).map((c) => c.id) : [];
+  const reordered =
+    keptOrder.join() !==
+    table.columns
+      .filter((c) => keptOrder.includes(c.id))
+      .map((c) => c.id)
+      .join();
 
   // Rows that can't go in as they are: what was read, around the row at fault and with it marked, so the fix is plain
   // to see.
   const failing = plan && 'problem' in plan && read?.ok && readRows.length > 0 ? plan : null;
   const faulty = failing?.row ?? 0;
-  const faultCols = failing ? (ownNames ? ownNames.map((n, i) => n.trim() || `Column ${i + 1}`) : table.columns.map((c, i) => columnTitle(c, i))) : [];
+  const faultCols = failing
+    ? ownNames
+      ? ownNames.map((n, i) => n.trim() || `Column ${i + 1}`)
+      : table.columns.map((c, i) => columnTitle(c, i))
+    : [];
   const faultWidth = failing ? Math.max(faultCols.length, widest) : 0;
   const faultStart = faulty ? Math.max(0, Math.min(faulty - 3, readRows.length - PREVIEW_ROWS)) : 0;
   const known = (name: string) => table.columns.find((c) => String(c.label).trim().toLowerCase() === name.trim().toLowerCase());
@@ -157,7 +185,9 @@ export function TableImportDialog({
 
   const choose = async () => {
     setFileProblem('');
-    const file = await api.dialogs.chooseTableFile().catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }));
+    const file = await api.dialogs
+      .chooseTableFile()
+      .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }));
     if (!file.ok) return void setFileProblem(file.message ?? '');
     setText(file.text);
     // A file's name says what parts its cells; a .csv may be parted by semicolons, which the text itself shows.
@@ -187,9 +217,13 @@ export function TableImportDialog({
   // What else the import does, said plainly beside its outcome: the columns it brings, how the first row was read.
   const also = [
     created.length > 0 && `Adds ${created.length === 1 ? 'the column' : 'the columns'} ${named(created, ready?.result.columns ?? [])}.`,
-    headers && (mapped ? 'The first row names the columns, so it isn’t added; each value goes under the column it names.' : 'The first row names the columns, so it isn’t added.'),
+    headers &&
+      (mapped
+        ? 'The first row names the columns, so it isn’t added; each value goes under the column it names.'
+        : 'The first row names the columns, so it isn’t added.'),
     reordered && 'Puts the columns in the first row’s order.',
-    left.length > 0 && `${named(left, mapped ? table.columns : (ready?.result.columns ?? []))} ${left.length === 1 ? 'is' : 'are'} left empty.`,
+    left.length > 0 &&
+      `${named(left, mapped ? table.columns : (ready?.result.columns ?? []))} ${left.length === 1 ? 'is' : 'are'} left empty.`,
     shortAt >= 0 &&
       ready &&
       `Line ${lineOf(shortAt + 1)} has ${readRows[shortAt].length === 1 ? '1 cell' : `${readRows[shortAt].length} cells`} where others have ${widest}, so ${named(ready.result.columns.slice(readRows[shortAt].length, widest), ready.result.columns)} ${widest - readRows[shortAt].length === 1 ? 'is' : 'are'} left empty in it: check its values sit in the right columns.`
@@ -245,7 +279,13 @@ export function TableImportDialog({
             data-testid="table-import-confirm"
             disabled={busy}
             aria-disabled={!ready || undefined}
-            aria-describedby={problem ? `${uid}-problem` : !ready ? `${uid}-source` : [destroys && `${uid}-replaces`, (outcome || also.length > 0) && `${uid}-outcome`].filter(Boolean).join(' ') || undefined}
+            aria-describedby={
+              problem
+                ? `${uid}-problem`
+                : !ready
+                  ? `${uid}-source`
+                  : [destroys && `${uid}-replaces`, (outcome || also.length > 0) && `${uid}-outcome`].filter(Boolean).join(' ') || undefined
+            }
             onClick={() => void run()}
           >
             {importButtonLabel(count, mode === 'replace')}
@@ -292,8 +332,16 @@ export function TableImportDialog({
         <div className="table-import-options">
           <label>
             Read as
-            <select className="select sm" data-testid="table-import-format" value={format ?? ''} disabled={busy} onChange={(e) => (setFormat((e.target.value || null) as PasteFormat | null), setFailed(false))}>
-              <option value="">{read && !format ? `Automatic: ${PASTE_FORMATS.find((f) => f.value === read.format)!.label}` : 'Automatic'}</option>
+            <select
+              className="select sm"
+              data-testid="table-import-format"
+              value={format ?? ''}
+              disabled={busy}
+              onChange={(e) => (setFormat((e.target.value || null) as PasteFormat | null), setFailed(false))}
+            >
+              <option value="">
+                {read && !format ? `Automatic: ${PASTE_FORMATS.find((f) => f.value === read.format)!.label}` : 'Automatic'}
+              </option>
               {PASTE_FORMATS.map((f) => (
                 <option key={f.value} value={f.value}>
                   {f.label}
@@ -302,20 +350,43 @@ export function TableImportDialog({
             </select>
           </label>
           <label className="table-import-check">
-            <input type="checkbox" data-testid="table-import-headers" checked={headers} disabled={busy} onChange={(e) => (setHeaders(e.target.checked), setFailed(false))} /> First row is column names
+            <input
+              type="checkbox"
+              data-testid="table-import-headers"
+              checked={headers}
+              disabled={busy}
+              onChange={(e) => (setHeaders(e.target.checked), setFailed(false))}
+            />{' '}
+            First row is column names
           </label>
           <span className="table-import-mode" role="radiogroup" aria-label="Where the rows go">
             <label>
-              <input type="radio" name={`${uid}-mode`} checked={mode === 'append'} disabled={busy} onChange={() => (setMode('append'), setFailed(false))} /> Add after the existing rows
+              <input
+                type="radio"
+                name={`${uid}-mode`}
+                checked={mode === 'append'}
+                disabled={busy}
+                onChange={() => (setMode('append'), setFailed(false))}
+              />{' '}
+              Add after the existing rows
             </label>
             <label>
-              <input type="radio" name={`${uid}-mode`} data-testid="table-import-replace" checked={mode === 'replace'} disabled={busy} onChange={() => (setMode('replace'), setFailed(false))} /> Replace all rows
+              <input
+                type="radio"
+                name={`${uid}-mode`}
+                data-testid="table-import-replace"
+                checked={mode === 'replace'}
+                disabled={busy}
+                onChange={() => (setMode('replace'), setFailed(false))}
+              />{' '}
+              Replace all rows
             </label>
           </span>
         </div>
         {guessed && (
           <p className="insp-note table-import-guess">
-            Read as {sep}-separated, though some lines have no {sep}. If each line is one value, choose “One column, a row per line” under Read as.
+            Read as {sep}-separated, though some lines have no {sep}. If each line is one value, choose “One column, a row per line” under
+            Read as.
           </p>
         )}
         {problem && (
@@ -336,7 +407,13 @@ export function TableImportDialog({
                 )}
               </span>
             </div>
-            <div ref={preview} className="table-import-scroll" role={previewScrolls ? 'region' : undefined} aria-label={previewScrolls ? 'Preview' : undefined} tabIndex={previewScrolls ? 0 : undefined}>
+            <div
+              ref={preview}
+              className="table-import-scroll"
+              role={previewScrolls ? 'region' : undefined}
+              aria-label={previewScrolls ? 'Preview' : undefined}
+              tabIndex={previewScrolls ? 0 : undefined}
+            >
               <table>
                 <thead>
                   <tr>
@@ -384,7 +461,11 @@ export function TableImportDialog({
               <span>Preview</span>
               <span className="table-import-head-end">
                 {wholeToggle}
-                {count > PREVIEW_ROWS && <span className="table-import-shown">First {PREVIEW_ROWS} of {count} rows</span>}
+                {count > PREVIEW_ROWS && (
+                  <span className="table-import-shown">
+                    First {PREVIEW_ROWS} of {count} rows
+                  </span>
+                )}
               </span>
             </div>
             {/* What the import does to the table, said before it is done: what replacing takes away in danger ink. */}
@@ -393,7 +474,8 @@ export function TableImportDialog({
                 <TriangleAlert aria-hidden="true" />
                 <span>
                   {[
-                    table.rows.length > 0 && `Replaces ${said(table.rows.length, 'row')} in the table with ${count === 1 ? 'this one' : `these ${count}`}.`,
+                    table.rows.length > 0 &&
+                      `Replaces ${said(table.rows.length, 'row')} in the table with ${count === 1 ? 'this one' : `these ${count}`}.`,
                     removed.length > 0 && `Removes ${removed.length === 1 ? 'the column' : 'the columns'} ${named(removed, table.columns)}.`
                   ]
                     .filter(Boolean)
@@ -406,7 +488,13 @@ export function TableImportDialog({
                 {[outcome, ...also].filter(Boolean).join(' ')}
               </p>
             )}
-            <div ref={preview} className="table-import-scroll" role={previewScrolls ? 'region' : undefined} aria-label={previewScrolls ? 'Preview' : undefined} tabIndex={previewScrolls ? 0 : undefined}>
+            <div
+              ref={preview}
+              className="table-import-scroll"
+              role={previewScrolls ? 'region' : undefined}
+              aria-label={previewScrolls ? 'Preview' : undefined}
+              tabIndex={previewScrolls ? 0 : undefined}
+            >
               <table>
                 <thead>
                   <tr>

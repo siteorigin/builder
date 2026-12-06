@@ -5,7 +5,19 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, choosersShown, createProject, desktopCursor, eventually, launch, openInspector, scratch, step, openAppSettings } from './harness.mjs';
+import {
+  MOD,
+  answerChoosers,
+  choosersShown,
+  createProject,
+  desktopCursor,
+  eventually,
+  launch,
+  openInspector,
+  scratch,
+  step,
+  openAppSettings
+} from './harness.mjs';
 
 const { WORK, cleanup } = scratch('saved-components');
 const { app, win, errors } = await launch(WORK);
@@ -13,11 +25,14 @@ const library = join(WORK, 'userdata', 'saved-components');
 
 const snapshot = () => win.evaluate(async () => await window.builder.project.snapshot());
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 /** Turn Developer mode on or off in Settings, as the author does, so the editor shows (or hides) code at once. */
 const setDeveloperMode = async (on) => {
   await openAppSettings(win);
@@ -35,7 +50,8 @@ const saved = panel.locator('.insert-group[data-kind="saved"]');
 const savedTile = (name) => saved.locator('.insert-tile.saved', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
 const menu = win.getByRole('menu');
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const openInsert = async () => {
   if (!(await yours.isVisible())) await win.getByRole('button', { name: 'Insert', exact: true }).click();
@@ -45,17 +61,33 @@ const openInsert = async () => {
 const components = async () => {
   const st = (await snapshot()).state;
   const uses = {};
-  const trees = [...Object.values(st.pages), ...Object.values(st.components).map((d) => d.tree).filter(Boolean)];
-  for (const t of trees) for (const n of Object.values(t.nodes)) if (n.kind === 'instance') uses[n.definitionId] = (uses[n.definitionId] ?? 0) + 1;
-  return Object.fromEntries(Object.values(st.components).filter((d) => d.owner === 'project').map((d) => [d.name, uses[d.id] ?? 0]));
+  const trees = [
+    ...Object.values(st.pages),
+    ...Object.values(st.components)
+      .map((d) => d.tree)
+      .filter(Boolean)
+  ];
+  for (const t of trees)
+    for (const n of Object.values(t.nodes)) if (n.kind === 'instance') uses[n.definitionId] = (uses[n.definitionId] ?? 0) + 1;
+  return Object.fromEntries(
+    Object.values(st.components)
+      .filter((d) => d.owner === 'project')
+      .map((d) => [d.name, uses[d.id] ?? 0])
+  );
 };
 const applied = async () => (await snapshot()).history.entries.filter((e) => e.applied).length;
 
 step('Project A: a component saved to the personal library from Your components');
 await createProject(win, { name: 'Studio A', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 const home = { kind: 'page', id: (await snapshot()).state.site.homePageId };
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }], 'Add section');
-await apply([{ type: 'node.insert', owner: home, parentId: section, slot: 'content', primitive: 'heading', text: 'Every feature, one band' }], 'Add heading');
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }],
+  'Add section'
+);
+await apply(
+  [{ type: 'node.insert', owner: home, parentId: section, slot: 'content', primitive: 'heading', text: 'Every feature, one band' }],
+  'Add heading'
+);
 await apply([{ type: 'component.createFromNode', owner: home, nodeId: section, name: 'Feature band' }], 'Create component');
 await setDeveloperMode(true);
 await apply([{ type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' }], 'Create code component');
@@ -71,7 +103,10 @@ const row = (name) => win.locator('.list-item', { hasText: name }).first();
 await row('Feature band').click();
 await openInspector(win);
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Feature band' }).waitFor();
-await win.locator('#dock-panel-inspect').getByRole('button', { name: /^More actions for / }).click();
+await win
+  .locator('#dock-panel-inspect')
+  .getByRole('button', { name: /^More actions for / })
+  .click();
 await menu.getByRole('menuitem', { name: /Save to personal library/ }).waitFor();
 await menu.getByRole('menuitem', { name: /Export component/ }).waitFor();
 await win.keyboard.press('Escape');
@@ -95,7 +130,10 @@ await panel.getByRole('button', { name: 'Manage Feature band', exact: true }).cl
 await menu.getByRole('menuitem', { name: /Export component/ }).click();
 await win.locator('.toast', { hasText: 'Exported Feature band.' }).waitFor();
 assert.ok(existsSync(file), 'the package file is written where the chooser said');
-assert.deepEqual((await choosersShown(app, before)).map((c) => [c.dialog, c.outcome]), [['save', 'chosen']]);
+assert.deepEqual(
+  (await choosersShown(app, before)).map((c) => [c.dialog, c.outcome]),
+  [['save', 'chosen']]
+);
 await setDeveloperMode(false);
 
 step('Project B: the saved component is offered under Saved across projects, without the code one');
@@ -109,7 +147,9 @@ assert.match(await savedTile('Feature band').innerText(), /From Studio A/);
 const search = win.getByRole('combobox', { name: 'Search items to add' });
 const savedResults = () => panel.locator('.insert-result[data-kind="saved"]');
 await search.fill('feature band');
-await eventually(async () => assert.match((await savedResults().allInnerTexts()).join('|'), /Feature band/, 'a saved component is found by search'));
+await eventually(async () =>
+  assert.match((await savedResults().allInnerTexts()).join('|'), /Feature band/, 'a saved component is found by search')
+);
 await search.fill('badge');
 await eventually(async () => assert.equal(await savedResults().count(), 0, 'saved code is not found by search either'));
 await search.fill('');
@@ -145,8 +185,14 @@ await savedTile('Feature band').click();
 await eventually(async () => assert.equal(await applied(), firstDone + 1, 'the second insert is its own change'));
 const twice = (await snapshot()).state;
 const own = Object.values(twice.components).filter((d) => d.owner === 'project');
-assert.deepEqual(own.map((d) => d.name), ['Feature band'], 'one definition after the second insert');
-const placed = twice.pages[twice.site.homePageId].rootIds.filter((id) => twice.pages[twice.site.homePageId].nodes[id].definitionId === own[0].id);
+assert.deepEqual(
+  own.map((d) => d.name),
+  ['Feature band'],
+  'one definition after the second insert'
+);
+const placed = twice.pages[twice.site.homePageId].rootIds.filter(
+  (id) => twice.pages[twice.site.homePageId].nodes[id].definitionId === own[0].id
+);
 assert.equal(placed.length, 2, 'placed twice on the page');
 // Both Undos leave the project as it was for the steps below.
 for (let i = 0; i < 2; i++) assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
@@ -159,7 +205,10 @@ await answerChoosers(app, [{ dialog: 'open', paths: [file] }]);
 await yours.locator('.insert-tile[data-kind="import"]').click();
 await win.locator('.toast', { hasText: 'Imported Feature band' }).waitFor();
 assert.deepEqual(await components(), { 'Feature band': 0 });
-assert.deepEqual((await choosersShown(app, opened)).map((c) => [c.dialog, c.outcome]), [['open', 'chosen']]);
+assert.deepEqual(
+  (await choosersShown(app, opened)).map((c) => [c.dialog, c.outcome]),
+  [['open', 'chosen']]
+);
 
 step('In Developer mode the saved code shows, and asks before its code comes in');
 await setDeveloperMode(true);
@@ -178,8 +227,15 @@ await answerChoosers(app, [{ dialog: 'message', button: 'Import code' }]);
 await savedTile('Badge').click();
 await eventually(async () => assert.deepEqual(await components(), { 'Feature band': 0, Badge: 1 }, 'Import code places it'));
 const shown = await choosersShown(app, asked);
-assert.deepEqual(shown.map((c) => c.dialog), ['message', 'message'], 'asked each time, never answered by itself');
-assert.ok(shown.every((c) => c.outcome !== 'unanswered' && c.outcome !== 'mismatched'), JSON.stringify(shown));
+assert.deepEqual(
+  shown.map((c) => c.dialog),
+  ['message', 'message'],
+  'asked each time, never answered by itself'
+);
+assert.ok(
+  shown.every((c) => c.outcome !== 'unanswered' && c.outcome !== 'mismatched'),
+  JSON.stringify(shown)
+);
 
 step('Remove from library takes it out of every project’s Insert, leaving the copies');
 await saved.getByRole('button', { name: 'Manage saved Feature band', exact: true }).click();

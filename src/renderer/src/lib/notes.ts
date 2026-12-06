@@ -42,7 +42,10 @@ function took(result: LiveNoteResult, opening: string): boolean {
   return true;
 }
 
-const failed = (e: unknown): LiveNoteResult => ({ ok: false, message: `The notes could not be changed: ${e instanceof Error ? e.message : String(e)}` });
+const failed = (e: unknown): LiveNoteResult => ({
+  ok: false,
+  message: `The notes could not be changed: ${e instanceof Error ? e.message : String(e)}`
+});
 
 /** Where a note left now is pinned: the page the canvas shows and, when one is selected there, the element. Null off any page. */
 export function notePlaceNow(s: Parameters<typeof hostPresenceOf>[0] = getState()): { pageId: string; target: ElementRef | null } | null {
@@ -110,7 +113,11 @@ export function showNoteWidth(note: Pick<LiveNote, 'viewportWidth'>): void {
   setViewport(width);
 }
 
-const WIDTH_NAMES: Record<number, string> = { [VIEWPORT_PRESETS.desktop]: 'Desktop', [VIEWPORT_PRESETS.tablet]: 'Tablet', [VIEWPORT_PRESETS.phone]: 'Phone' };
+const WIDTH_NAMES: Record<number, string> = {
+  [VIEWPORT_PRESETS.desktop]: 'Desktop',
+  [VIEWPORT_PRESETS.tablet]: 'Tablet',
+  [VIEWPORT_PRESETS.phone]: 'Phone'
+};
 
 /** The width a note was written at, in words: a preset's name and its pixels, or the pixels alone (#2188). */
 export function noteWidthLabel(width: number): string {

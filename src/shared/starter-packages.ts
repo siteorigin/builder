@@ -2,7 +2,15 @@
  * The packages a new project is made with (templates/sveltekit-brochure): the website's own tools for its preview and
  * for a static or Node.js build (#3823).
  */
-export const STARTER_PACKAGES: ReadonlySet<string> = new Set(['@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'rolldown', 'svelte', 'vite']);
+export const STARTER_PACKAGES: ReadonlySet<string> = new Set([
+  '@sveltejs/adapter-node',
+  '@sveltejs/adapter-static',
+  '@sveltejs/kit',
+  '@sveltejs/vite-plugin-svelte',
+  'rolldown',
+  'svelte',
+  'vite'
+]);
 
 /**
  * The packages a site with a server needs to be built for a host with its own adapter, each at the exact version

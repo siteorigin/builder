@@ -8,7 +8,18 @@
 import './PostTerms.css';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import type { Collection, CollectionFieldSchema, DateFieldSchema, EntryDoc, GalleryFieldSchema, ListFieldSchema, ListItem, ProjectState, ReferenceFieldSchema, ScalarPropSchema } from '@shared/types';
+import type {
+  Collection,
+  CollectionFieldSchema,
+  DateFieldSchema,
+  EntryDoc,
+  GalleryFieldSchema,
+  ListFieldSchema,
+  ListItem,
+  ProjectState,
+  ReferenceFieldSchema,
+  ScalarPropSchema
+} from '@shared/types';
 import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { isDraftEntry, orderedEntries } from '@shared/collections';
 import { formatCalendarDate, isCalendarDate } from '@shared/dates';
@@ -61,7 +72,10 @@ export function EntryValueFields({
   // the entry is gone.
   const readValue = (name: string): unknown => {
     const c = getState().snapshot?.state.collections;
-    const e = c && Object.hasOwn(c, collection.settings.id) && Object.hasOwn(c[collection.settings.id].entries, entry.id) ? c[collection.settings.id].entries[entry.id] : undefined;
+    const e =
+      c && Object.hasOwn(c, collection.settings.id) && Object.hasOwn(c[collection.settings.id].entries, entry.id)
+        ? c[collection.settings.id].entries[entry.id]
+        : undefined;
     return e ? (e.values && Object.hasOwn(e.values, name) ? e.values[name] : []) : undefined;
   };
   return (
@@ -72,7 +86,18 @@ export function EntryValueFields({
           <div key={name} data-entry-value={name} className="entry-value" data-short={shortField(schema) || undefined}>
             <fieldset disabled={locked} style={{ display: 'contents' }}>
               <LockedFields value={locked}>
-                <EntryValueField state={state} name={name} schema={schema} value={entryValue(entry, name, schema)} given={!!entry.values && Object.hasOwn(entry.values, name)} self={entry.id} readOnly={locked} set={set} refuse={refuse} readValue={readValue} />
+                <EntryValueField
+                  state={state}
+                  name={name}
+                  schema={schema}
+                  value={entryValue(entry, name, schema)}
+                  given={!!entry.values && Object.hasOwn(entry.values, name)}
+                  self={entry.id}
+                  readOnly={locked}
+                  set={set}
+                  refuse={refuse}
+                  readValue={readValue}
+                />
               </LockedFields>
             </fieldset>
           </div>
@@ -108,9 +133,33 @@ function EntryValueField({
 }) {
   const label = `Change ${schema.label.toLowerCase()}`;
   if (schema.type === 'date') return <DateValue schema={schema} value={value} onSet={(v) => set(name, v, label)} refuse={refuse} />;
-  if (schema.type === 'reference') return <ReferenceValue key={schema.collection} state={state} schema={schema} value={value} self={self} disabled={readOnly} onSet={(v) => set(name, v, label)} />;
-  if (schema.type === 'gallery') return <GalleryValue state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />;
-  if (schema.type === 'list') return <ListValue key={self} state={state} name={name} schema={schema} value={value} locked={!!readOnly} read={() => readValue(name)} set={set} />;
+  if (schema.type === 'reference')
+    return (
+      <ReferenceValue
+        key={schema.collection}
+        state={state}
+        schema={schema}
+        value={value}
+        self={self}
+        disabled={readOnly}
+        onSet={(v) => set(name, v, label)}
+      />
+    );
+  if (schema.type === 'gallery')
+    return <GalleryValue state={state} name={name} schema={schema} value={value} read={() => readValue(name)} set={set} />;
+  if (schema.type === 'list')
+    return (
+      <ListValue
+        key={self}
+        state={state}
+        name={name}
+        schema={schema}
+        value={value}
+        locked={!!readOnly}
+        read={() => readValue(name)}
+        set={set}
+      />
+    );
   // A link to a section can come with the change that gives the section its anchor (`edit`): sent together.
   // Text saves as the author pauses (see AutosaveFields): its commit never skips a value that looks like the one shown,
   // which can be behind a save still on its way.
@@ -120,7 +169,18 @@ function EntryValueField({
   // entry gave takes it back to its default.
   const blank = schema.type === 'number' && !given && (value === 0 || value === undefined || value === null);
   const shown = blank ? '' : value;
-  return <ScalarField schema={schema as ScalarPropSchema} value={shown} placeholder={blank ? '0' : undefined} clearable={given} state={state} onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(shown) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
+  return (
+    <ScalarField
+      schema={schema as ScalarPropSchema}
+      value={shown}
+      placeholder={blank ? '0' : undefined}
+      clearable={given}
+      state={state}
+      onChange={(v, edit) =>
+        !text && JSON.stringify(v) === JSON.stringify(shown) && !edit?.operations.length ? undefined : set(name, v, label, edit)
+      }
+    />
+  );
 }
 
 /**
@@ -128,7 +188,21 @@ function EntryValueField({
  * from Assets at once, in the order chosen, and each photo can be moved, removed, given a caption, or described. Each
  * of those is the gallery's whole new value, one undo step. A photo is only ever added with its picture.
  */
-function GalleryValue({ state, name, schema, value, read, set }: { state: ProjectState; name: string; schema: GalleryFieldSchema; value: unknown; /** The gallery as the project holds it now; undefined once the entry is gone. */ read: () => unknown; set: (name: string, value: unknown, label: string) => unknown }) {
+function GalleryValue({
+  state,
+  name,
+  schema,
+  value,
+  read,
+  set
+}: {
+  state: ProjectState;
+  name: string;
+  schema: GalleryFieldSchema;
+  value: unknown;
+  /** The gallery as the project holds it now; undefined once the entry is gone. */ read: () => unknown;
+  set: (name: string, value: unknown, label: string) => unknown;
+}) {
   const list = galleryListProp(schema);
   const rows = galleryRows(value);
   const field = schema.label.toLowerCase();
@@ -140,14 +214,29 @@ function GalleryValue({ state, name, schema, value, read, set }: { state: Projec
   const sent = useRef<GallerySending | null>(null);
   const onList = (op: ListOp) => {
     const edit: GalleryEdit | null =
-      op.kind === 'pick' ? { kind: 'pick', assetIds: op.assetIds } : op.kind === 'remove' ? { kind: 'remove', itemId: op.itemId } : op.kind === 'move' ? { kind: 'move', itemId: op.itemId, index: op.index } : op.kind === 'field' ? { kind: 'field', itemId: op.itemId, field: op.field, value: op.value } : null;
+      op.kind === 'pick'
+        ? { kind: 'pick', assetIds: op.assetIds }
+        : op.kind === 'remove'
+          ? { kind: 'remove', itemId: op.itemId }
+          : op.kind === 'move'
+            ? { kind: 'move', itemId: op.itemId, index: op.index }
+            : op.kind === 'field'
+              ? { kind: 'field', itemId: op.itemId, field: op.field, value: op.value }
+              : null;
     if (!edit) return undefined;
     const latest = read();
     const saved = latest === undefined ? rows : galleryRows(latest);
     const { base, send } = nextBase(sent.current, saved);
     const next = editGallery(base, edit, getState().snapshot?.state.assets.assets ?? state.assets.assets);
     if (!next) return op.kind === 'pick' ? Promise.resolve(null) : undefined;
-    const label = op.kind === 'pick' ? `Add ${next.added.length === 1 ? 'a photo' : `${next.added.length} photos`} to ${field}` : next.rows.length < base.length ? `Remove a photo from ${field}` : op.kind === 'move' ? `Move a photo in ${field}` : `Change a photo in ${field}`;
+    const label =
+      op.kind === 'pick'
+        ? `Add ${next.added.length === 1 ? 'a photo' : `${next.added.length} photos`} to ${field}`
+        : next.rows.length < base.length
+          ? `Remove a photo from ${field}`
+          : op.kind === 'move'
+            ? `Move a photo in ${field}`
+            : `Change a photo in ${field}`;
     const mine = send(next.rows);
     sent.current = mine;
     // Once it lands or is refused, the project's gallery is the one to build on again.
@@ -164,7 +253,19 @@ function GalleryValue({ state, name, schema, value, read, set }: { state: Projec
       {/* A photo's caption saves as it is left, not as the author pauses: each change is the whole gallery, sent in turn
           (see nextBase), and one sent part way would make another photo's edit look like a change made elsewhere. */}
       <AutosaveFields value={null}>
-        <PropField name={name} schema={list} value={rows as unknown as ListItem[]} label={schema.label} hint={schema.description} onChange={() => undefined} onList={onList} onTable={() => Promise.resolve(false)} state={state} pickImages="image" pickOnly />
+        <PropField
+          name={name}
+          schema={list}
+          value={rows as unknown as ListItem[]}
+          label={schema.label}
+          hint={schema.description}
+          onChange={() => undefined}
+          onList={onList}
+          onTable={() => Promise.resolve(false)}
+          state={state}
+          pickImages="image"
+          pickOnly
+        />
       </AutosaveFields>
     </div>
   );
@@ -175,7 +276,23 @@ function GalleryValue({ state, name, schema, value, read, set }: { state: Projec
  * be moved, removed, or filled in cell by cell (words, numbers, choices, pictures, links, rich text, recordings). Each
  * of those is the list's whole new value, one undo step named for what was done. Rows are found by their own IDs.
  */
-function ListValue({ state, name, schema, value, locked, read, set }: { state: ProjectState; name: string; schema: ListFieldSchema; value: unknown; /** The field is not the viewer's to change (read-only, or a copy editor's): no row is added, moved or removed. */ locked: boolean; /** The list as the project holds it now; undefined once the entry is gone. */ read: () => unknown; set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown }) {
+function ListValue({
+  state,
+  name,
+  schema,
+  value,
+  locked,
+  read,
+  set
+}: {
+  state: ProjectState;
+  name: string;
+  schema: ListFieldSchema;
+  value: unknown;
+  /** The field is not the viewer's to change (read-only, or a copy editor's): no row is added, moved or removed. */ locked: boolean;
+  /** The list as the project holds it now; undefined once the entry is gone. */ read: () => unknown;
+  set: (name: string, value: unknown, label: string, edit?: PendingEdit) => unknown;
+}) {
   // The most it holds: the list's own, never past what a field can hold (so Add is not offered at the hard cap).
   const list = { ...listFieldProp(schema), max: Math.min(schema.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS) };
   const saved = listFieldRows(schema, value);
@@ -195,7 +312,15 @@ function ListValue({ state, name, schema, value, locked, read, set }: { state: P
   const onList = (op: ListOp) => {
     if (locked) return undefined;
     const edit: ListEdit | null =
-      op.kind === 'insert' ? { kind: 'insert', item: op.item } : op.kind === 'remove' ? { kind: 'remove', itemId: op.itemId } : op.kind === 'move' ? { kind: 'move', itemId: op.itemId, index: op.index } : op.kind === 'field' ? { kind: 'field', itemId: op.itemId, field: op.field, value: op.value } : null;
+      op.kind === 'insert'
+        ? { kind: 'insert', item: op.item }
+        : op.kind === 'remove'
+          ? { kind: 'remove', itemId: op.itemId }
+          : op.kind === 'move'
+            ? { kind: 'move', itemId: op.itemId, index: op.index }
+            : op.kind === 'field'
+              ? { kind: 'field', itemId: op.itemId, field: op.field, value: op.value }
+              : null;
     if (!edit) return undefined;
     // A link to a section of this page names the canvas's page, not the entry's, so only the link is kept (as PostWriter does for a link field); a link to a section that is given an anchor by the change waits until its row is saved.
     const own = op.kind === 'field' && (op.value as { type?: unknown } | null)?.type !== 'anchor' ? op.edit : undefined;
@@ -208,7 +333,14 @@ function ListValue({ state, name, schema, value, locked, read, set }: { state: P
     hold(change.staged);
     if (!change.save) return undefined;
     const promoted = change.kind === 'insert';
-    const label = change.kind === 'insert' ? `Add a ${item} to ${field}` : change.kind === 'remove' ? `Remove a ${item} from ${field}` : change.kind === 'move' ? `Move a ${item} in ${field}` : `Change a ${item} in ${field}`;
+    const label =
+      change.kind === 'insert'
+        ? `Add a ${item} to ${field}`
+        : change.kind === 'remove'
+          ? `Remove a ${item} from ${field}`
+          : change.kind === 'move'
+            ? `Move a ${item} in ${field}`
+            : `Change a ${item} in ${field}`;
     // The rows this save brings out of waiting, to wait again if it is refused.
     const brought = change.save.filter((r) => !base.some((b) => b.id === r.id));
     const mine = send(change.save);
@@ -237,7 +369,18 @@ function ListValue({ state, name, schema, value, locked, read, set }: { state: P
       {/* A cell saves as it is left, not as the author pauses: each change is the whole list, sent in turn (see nextBase),
           and one sent part way would make another row's edit look like a change made elsewhere. */}
       <AutosaveFields value={null}>
-        <PropField name={name} schema={list} value={[...saved, ...staged]} label={schema.label} hint={schema.description} onChange={() => undefined} onList={onList} onTable={() => Promise.resolve(false)} state={state} order={locked ? { control: null, locked: 'This list is not yours to change.' } : undefined} />
+        <PropField
+          name={name}
+          schema={list}
+          value={[...saved, ...staged]}
+          label={schema.label}
+          hint={schema.description}
+          onChange={() => undefined}
+          onList={onList}
+          onTable={() => Promise.resolve(false)}
+          state={state}
+          order={locked ? { control: null, locked: 'This list is not yours to change.' } : undefined}
+        />
       </AutosaveFields>
     </div>
   );
@@ -247,7 +390,17 @@ function ListValue({ state, name, schema, value, locked, read, set }: { state: P
  * A calendar day, or none. The browser's date field gives '' for a day typed only in part, which would read as
  * clearing it: that is refused and said at the field, and the saved day stays, until the date is finished or cleared.
  */
-function DateValue({ schema, value, onSet, refuse }: { schema: DateFieldSchema; value: unknown; onSet: (v: string) => unknown; refuse: () => boolean }) {
+function DateValue({
+  schema,
+  value,
+  onSet,
+  refuse
+}: {
+  schema: DateFieldSchema;
+  value: unknown;
+  onSet: (v: string) => unknown;
+  refuse: () => boolean;
+}) {
   const shown = typeof value === 'string' ? value : '';
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [partial, setPartial] = useState(false);
@@ -272,7 +425,11 @@ function DateValue({ schema, value, onSet, refuse }: { schema: DateFieldSchema; 
   // The field putting its saved date back (after a refusal, or Escape) says so here: the error goes with it. Stable,
   // and returning nothing, since the field calls it from an effect.
   const redrawn = useCallback(() => void requestAnimationFrame(() => setPartial((p) => p && unfinished())), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const error = partial ? (shown ? `Finish the date or clear it. ${formatCalendarDate(shown, undefined)} is still saved.` : 'Finish the date or clear it.') : undefined;
+  const error = partial
+    ? shown
+      ? `Finish the date or clear it. ${formatCalendarDate(shown, undefined)} is still saved.`
+      : 'Finish the date or clear it.'
+    : undefined;
   return (
     <Field label={schema.label} hint={schema.description} error={error}>
       <DraftInput
@@ -335,7 +492,21 @@ const plain = (n: Named) => {
  * chosen. Several are shown, in that order, as removable chips above their checkboxes; past MANY_ENTRIES the
  * checkboxes are found by typing and scroll in a box. An entry that has gone is named as deleted, never by its ID.
  */
-function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state: ProjectState; schema: ReferenceFieldSchema; value: unknown; self: string; disabled?: boolean; onSet: (v: string | string[]) => unknown }) {
+function ReferenceValue({
+  state,
+  schema,
+  value,
+  self,
+  disabled,
+  onSet
+}: {
+  state: ProjectState;
+  schema: ReferenceFieldSchema;
+  value: unknown;
+  self: string;
+  disabled?: boolean;
+  onSet: (v: string | string[]) => unknown;
+}) {
   const uid = useId();
   const [find, setFind] = useState('');
   /** Said once when what was typed is cleared and every entry is back. */
@@ -350,12 +521,19 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
   const [pending, setPending] = useState<string[] | null>(null);
   const key = JSON.stringify(chosen);
   useEffect(() => {
-    if (sent.current && JSON.stringify(sent.current) === key) (sent.current = null), setPending(null);
+    if (sent.current && JSON.stringify(sent.current) === key) ((sent.current = null), setPending(null));
   }, [key]);
   const target = Object.hasOwn(state.collections, schema.collection) ? state.collections[schema.collection] : undefined;
   if (!target)
     return (
-      <Field label={schema.label} error={disabled ? 'The collection this field chooses from has been deleted.' : 'The collection this field chooses from has been deleted, so there is nothing to choose. Change the field in this collection’s settings.'}>
+      <Field
+        label={schema.label}
+        error={
+          disabled
+            ? 'The collection this field chooses from has been deleted.'
+            : 'The collection this field chooses from has been deleted, so there is nothing to choose. Change the field in this collection’s settings.'
+        }
+      >
         <span />
       </Field>
     );
@@ -370,7 +548,14 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
   const many = options.length > MANY_ENTRIES;
   const needle = find.trim().toLowerCase();
   // Found by the words each row shows (its title, and what tells it apart: a date, Draft), and by its address and author.
-  const shown = many && needle ? options.filter((o) => `${o.title} ${named(o.id).more} ${o.publishedAt} ${formatCalendarDate(o.publishedAt, state.site.language)} ${o.slug} ${o.author ?? ''}`.toLowerCase().includes(needle)) : options;
+  const shown =
+    many && needle
+      ? options.filter((o) =>
+          `${o.title} ${named(o.id).more} ${o.publishedAt} ${formatCalendarDate(o.publishedAt, state.site.language)} ${o.slug} ${o.author ?? ''}`
+            .toLowerCase()
+            .includes(needle)
+        )
+      : options;
   const findBox = many && (
     <div className="post-terms-add entry-ref-find">
       <Search className="post-terms-find" aria-hidden="true" />
@@ -400,7 +585,11 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
     if (many && !disabled) {
       const n = current ? named(current) : undefined;
       return (
-        <Field label={schema.label} hint={schema.description} error={gone ? 'The entry this named has been deleted. Choose another, or None.' : undefined}>
+        <Field
+          label={schema.label}
+          hint={schema.description}
+          error={gone ? 'The entry this named has been deleted. Choose another, or None.' : undefined}
+        >
           <div ref={picker} className="entry-ref-picker" role="radiogroup" aria-label={schema.label}>
             {n && (
               <ol className="post-term-chips entry-ref-chips" aria-label={`${schema.label}, chosen`}>
@@ -446,7 +635,13 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
       <Field
         label={schema.label}
         hint={options.length || disabled ? schema.description : none}
-        error={gone ? (disabled ? 'The entry this named has been deleted.' : 'The entry this named has been deleted. Choose another, or None.') : undefined}
+        error={
+          gone
+            ? disabled
+              ? 'The entry this named has been deleted.'
+              : 'The entry this named has been deleted. Choose another, or None.'
+            : undefined
+        }
         controlId={`${uid}-ref`}
       >
         <select id={`${uid}-ref`} className="select" value={current} onChange={(e) => onSet(e.target.value)}>
@@ -469,7 +664,7 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
     setPending(next);
     // Refused: the next change starts from what the project holds.
     void Promise.resolve(onSet(next)).then((r) => {
-      if (!r && sent.current === next) (sent.current = null), setPending(null);
+      if (!r && sent.current === next) ((sent.current = null), setPending(null));
     });
   };
   /** What a change starts from, read when it happens (not when the form last drew), so quick ticks all count. */
@@ -486,13 +681,22 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
     requestAnimationFrame(() => {
       if (document.activeElement && document.activeElement !== document.body) return;
       const left = picker.current?.querySelectorAll<HTMLButtonElement>('.entry-ref-chips button');
-      (left?.length ? left[Math.min(i, left.length - 1)] : picker.current?.querySelector<HTMLElement>('.entry-ref-find input, .entry-refs input'))?.focus();
+      (left?.length
+        ? left[Math.min(i, left.length - 1)]
+        : picker.current?.querySelector<HTMLElement>('.entry-ref-find input, .entry-refs input')
+      )?.focus();
     });
   const remove = (id: string, i: number) => (send(now().filter((x) => x !== id && names.has(x))), refocus(i));
   const clearGone = () => (send(now().filter((x) => names.has(x))), refocus(0));
   const kept = ticked.length - missing.length;
   const full = kept >= MAX_REFERENCES;
-  const count = options.length ? (full && !disabled ? `${kept} of ${options.length} chosen, the most` : kept ? `${kept} of ${options.length} chosen` : 'None chosen') : undefined;
+  const count = options.length
+    ? full && !disabled
+      ? `${kept} of ${options.length} chosen, the most`
+      : kept
+        ? `${kept} of ${options.length} chosen`
+        : 'None chosen'
+    : undefined;
   const gone = missing.length === 1 ? 'An entry this named has been deleted.' : `${missing.length} entries this named have been deleted.`;
   const error = missing.length ? (
     disabled ? (
@@ -506,7 +710,12 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
       </>
     )
   ) : undefined;
-  const hint = full && !disabled ? `${MAX_REFERENCES} chosen, the most a field can name. Remove one to choose another.` : options.length || disabled ? schema.description : none;
+  const hint =
+    full && !disabled
+      ? `${MAX_REFERENCES} chosen, the most a field can name. Remove one to choose another.`
+      : options.length || disabled
+        ? schema.description
+        : none;
   const chips = ticked.length > 0 && (
     <ol className="post-term-chips entry-ref-chips" aria-label={`${schema.label}, in order`}>
       {ticked.map((id, i) => {

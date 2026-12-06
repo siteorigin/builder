@@ -5,7 +5,8 @@ import { LINK_EVENT_MAX, eventText, linkEventProblem } from '@shared/link-count'
 import { SwitchRow } from './ui';
 
 /** Names joined as a sentence says them: "A", "A and B", "A, B and C". */
-const listed = (names: readonly string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+const listed = (names: readonly string[]) =>
+  names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 /**
  * Whether each click on a link is counted in the site's analytics, and under what name (#3614): a switch, and while it
@@ -18,25 +19,71 @@ const listed = (names: readonly string[]) => (names.length < 2 ? (names[0] ?? ''
  * could. Otherwise the name is passed on once it is finished (Enter, or leaving the field), as one edit, and only when
  * it can be used.
  */
-export function LinkCountControls({ value, onChange, site, words, live }: { value: LinkCount | undefined; onChange: (count: LinkCount | undefined) => void; site: Pick<SiteDoc, 'integrations'>; /** The link's own words, when known: what the event is named while the name is empty. */ words?: string; live?: boolean }) {
+export function LinkCountControls({
+  value,
+  onChange,
+  site,
+  words,
+  live
+}: {
+  value: LinkCount | undefined;
+  onChange: (count: LinkCount | undefined) => void;
+  site: Pick<SiteDoc, 'integrations'>;
+  /** The link's own words, when known: what the event is named while the name is empty. */ words?: string;
+  live?: boolean;
+}) {
   const id = useId();
   const services = eventServices(site);
   // Plausible lists an event only under a goal of its name (https://plausible.io/docs/custom-event-goals).
-  const goal = services.includes(integration('plausible').name) ? ' Plausible lists it once it has a custom event goal of the same name.' : '';
+  const goal = services.includes(integration('plausible').name)
+    ? ' Plausible lists it once it has a custom event goal of the same name.'
+    : '';
   // Enhanced measurement (https://support.google.com/analytics/answer/9216061) records every outbound click and download too.
-  const google = services.includes(integration('googleAnalytics').name) ? ' Google Analytics also records its own click or file_download event for it while Enhanced measurement has those on.' : '';
-  const hint = !value ? undefined : services.length ? `Recorded in ${listed(services)} on the published site, never from the editor’s preview.${goal}${google}` : `Recorded once the site has ${listed(EVENT_SERVICES).replace(/ and (?=[^,]*$)/, ' or ')}: add one in Site settings › Integrations.`;
+  const google = services.includes(integration('googleAnalytics').name)
+    ? ' Google Analytics also records its own click or file_download event for it while Enhanced measurement has those on.'
+    : '';
+  const hint = !value
+    ? undefined
+    : services.length
+      ? `Recorded in ${listed(services)} on the published site, never from the editor’s preview.${goal}${google}`
+      : `Recorded once the site has ${listed(EVENT_SERVICES).replace(/ and (?=[^,]*$)/, ' or ')}: add one in Site settings › Integrations.`;
   return (
     <div className="link-count">
-      <SwitchRow checked={!!value} onChange={(on) => onChange(on ? { ...(value ?? {}) } : undefined)} label="Count clicks in analytics" hint={hint} />
+      <SwitchRow
+        checked={!!value}
+        onChange={(on) => onChange(on ? { ...(value ?? {}) } : undefined)}
+        label="Count clicks in analytics"
+        hint={hint}
+      />
       {/* Typed as it goes (live), the name is the field's own; otherwise a new one (an undo) starts it afresh. */}
-      {value && <EventName key={live ? 'live' : (value.event ?? '')} id={`${id}-event`} value={value.event ?? ''} words={words} live={live} onChange={(event) => onChange(event ? { event } : {})} />}
+      {value && (
+        <EventName
+          key={live ? 'live' : (value.event ?? '')}
+          id={`${id}-event`}
+          value={value.event ?? ''}
+          words={words}
+          live={live}
+          onChange={(event) => onChange(event ? { event } : {})}
+        />
+      )}
     </div>
   );
 }
 
 /** The event's name: kept as typed while it is too long or holds control characters, said beside it, never cut short. */
-function EventName({ id, value, words, live, onChange }: { id: string; value: string; words?: string; live?: boolean; onChange: (event: string) => void }) {
+function EventName({
+  id,
+  value,
+  words,
+  live,
+  onChange
+}: {
+  id: string;
+  value: string;
+  words?: string;
+  live?: boolean;
+  onChange: (event: string) => void;
+}) {
   const [text, setText] = useState(value);
   const problem = linkEventProblem(eventText(text));
   const commit = () => {

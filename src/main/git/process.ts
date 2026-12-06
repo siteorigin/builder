@@ -35,7 +35,15 @@ function hostId(file = join(app.getPath('userData'), 'git-host-id')): string {
   return id;
 }
 
-const forkWorker = (serviceName: string, systemCA = false) => () => utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'git-worker.js'), [], { serviceName, execArgv: WORKER_EXEC_ARGV, env: workerEnv(systemCA), stdio: 'ignore' });
+const forkWorker =
+  (serviceName: string, systemCA = false) =>
+  () =>
+    utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'git-worker.js'), [], {
+      serviceName,
+      execArgv: WORKER_EXEC_ARGV,
+      env: workerEnv(systemCA),
+      stdio: 'ignore'
+    });
 
 export const gitClient = createGitClient(forkWorker('SiteOrigin versions'));
 

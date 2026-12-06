@@ -22,7 +22,10 @@ export { canCall, COLLABORATOR_METHODS, COPY_EDITOR_METHODS, LIVE_METHODS, VIEWE
 export { HOST_ONLY_PROPS, LIVE_BATCH_LABEL_MAX };
 
 // Every method a guest may call is one the app's API has.
-type ProjectMethod = `project.${keyof BuilderApi['project'] & string}` | `ai.${keyof BuilderApi['ai'] & string}` | `notes.${keyof BuilderApi['notes'] & string}`;
+type ProjectMethod =
+  | `project.${keyof BuilderApi['project'] & string}`
+  | `ai.${keyof BuilderApi['ai'] & string}`
+  | `notes.${keyof BuilderApi['notes'] & string}`;
 const _methodsExist: readonly ProjectMethod[] = LIVE_METHODS;
 void _methodsExist;
 
@@ -89,7 +92,11 @@ export const COLLABORATOR_OPERATIONS = [
 const _copyEditsCollaborate: readonly (typeof COLLABORATOR_OPERATIONS)[number][] = COPY_EDITOR_OPERATIONS;
 void _copyEditsCollaborate;
 
-const OPERATIONS: Record<GuestRole, readonly string[]> = { viewer: [], 'copy-editor': COPY_EDITOR_OPERATIONS, collaborator: COLLABORATOR_OPERATIONS };
+const OPERATIONS: Record<GuestRole, readonly string[]> = {
+  viewer: [],
+  'copy-editor': COPY_EDITOR_OPERATIONS,
+  collaborator: COLLABORATOR_OPERATIONS
+};
 
 /**
  * Where a guest's edits may land: pages, and the shared header and footer. Component definitions and collection
@@ -103,14 +110,39 @@ export const GUEST_OWNER_KINDS = ['page', 'shell'] as const;
  * prefers plain HTML (which never overrides what the page needs), and marking it up to date with its versions in
  * other languages. Whether and when a page is published or indexed stays with the host.
  */
-export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle', 'description', 'socialImage', 'showHeader', 'showFooter', 'preferStaticHtml', 'translationUpToDate'] as const;
+export const COLLABORATOR_PAGE_FIELDS = [
+  'title',
+  'navLabel',
+  'route',
+  'seoTitle',
+  'description',
+  'socialImage',
+  'showHeader',
+  'showFooter',
+  'preferStaticHtml',
+  'translationUpToDate'
+] as const;
 
 /**
  * The details of an entry a collaborator may write (#2187): its words, pictures, groupings, custom fields and search
  * text. Its address, its dates, whether it is published, and how search engines and the site's own search treat it
  * stay with the host, as a page's do; a new entry is always a draft, which only the host publishes.
  */
-export const COLLABORATOR_ENTRY_FIELDS = ['title', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'featuredImageDecorative', 'terms', 'values', 'body', 'bodyPicture', 'seoTitle', 'description', 'socialImage'] as const;
+export const COLLABORATOR_ENTRY_FIELDS = [
+  'title',
+  'author',
+  'excerpt',
+  'featuredImage',
+  'featuredImageAlt',
+  'featuredImageDecorative',
+  'terms',
+  'values',
+  'body',
+  'bodyPicture',
+  'seoTitle',
+  'description',
+  'socialImage'
+] as const;
 
 // A copy editor writes only what a collaborator may write too (#2187).
 const _copyPageFieldsCollaborate: readonly (typeof COLLABORATOR_PAGE_FIELDS)[number][] = COPY_EDITOR_PAGE_FIELDS;
@@ -124,21 +156,31 @@ const isHostOnlyProp = (prop: string) => (HOST_ONLY_PROPS as readonly string[]).
 function beyondGuestGrant(op: EditOperation): string | null {
   for (const key of ['owner', 'toOwner'] as const) {
     const owner = (op as Partial<Record<typeof key, { kind: string }>>)[key];
-    if (owner && !(GUEST_OWNER_KINDS as readonly string[]).includes(owner.kind)) return `Guests edit pages and the shared header and footer, not a ${owner.kind}.`;
+    if (owner && !(GUEST_OWNER_KINDS as readonly string[]).includes(owner.kind))
+      return `Guests edit pages and the shared header and footer, not a ${owner.kind}.`;
   }
-  if ((op.type === 'instance.setProp' || op.type === 'instance.resetProp') && isHostOnlyProp(op.prop)) return `Only the host can change "${op.prop}".`;
+  if ((op.type === 'instance.setProp' || op.type === 'instance.resetProp') && isHostOnlyProp(op.prop))
+    return `Only the host can change "${op.prop}".`;
   // Nor bind one to each entry of a collection loop it is repeated in, which sets it as surely.
-  if (op.type === 'node.setBinding' && op.field === 'prop' && op.prop !== undefined && isHostOnlyProp(op.prop)) return `Only the host can change "${op.prop}".`;
+  if (op.type === 'node.setBinding' && op.field === 'prop' && op.prop !== undefined && isHostOnlyProp(op.prop))
+    return `Only the host can change "${op.prop}".`;
   if (op.type === 'node.insert' && op.props) {
     const prop = Object.keys(op.props).find(isHostOnlyProp);
     if (prop) return `Only the host can set "${prop}".`;
   }
   if (op.type === 'page.update') {
-    const fields = Object.keys(op).filter((k) => k !== 'type' && k !== 'pageId' && !(COLLABORATOR_PAGE_FIELDS as readonly string[]).includes(k));
+    const fields = Object.keys(op).filter(
+      (k) => k !== 'type' && k !== 'pageId' && !(COLLABORATOR_PAGE_FIELDS as readonly string[]).includes(k)
+    );
     if (fields.length) return `Only the host can change a page’s ${fields.join(', ')}.`;
   }
   // Content from a theme other than the site's would install that theme's components, which is the host's to do.
-  if ((op.type === 'page.create' && op.layoutTheme !== undefined) || (op.type === 'pattern.insert' && op.packId !== undefined) || (op.type === 'node.insert' && op.packId !== undefined)) return 'Only the host can add content from another theme.';
+  if (
+    (op.type === 'page.create' && op.layoutTheme !== undefined) ||
+    (op.type === 'pattern.insert' && op.packId !== undefined) ||
+    (op.type === 'node.insert' && op.packId !== undefined)
+  )
+    return 'Only the host can add content from another theme.';
   // A new page is held to the same: keeping it out of the website is the host's.
   if (op.type === 'page.create' && op.draft !== undefined) return 'Only the host can set a new page’s draft.';
   // A draft copy keeps a page out of the website, which is the host's call as much as drafting it.
@@ -146,7 +188,14 @@ function beyondGuestGrant(op: EditOperation): string | null {
   if (op.type === 'entry.create' || op.type === 'entry.update') {
     const create = op.type === 'entry.create';
     // A new entry is a draft already: saying so changes nothing.
-    const fields = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && k !== 'entryId' && (op as Record<string, unknown>)[k] !== undefined && !(create && k === 'draft' && op.draft === true));
+    const fields = Object.keys(op).filter(
+      (k) =>
+        k !== 'type' &&
+        k !== 'collectionId' &&
+        k !== 'entryId' &&
+        (op as Record<string, unknown>)[k] !== undefined &&
+        !(create && k === 'draft' && op.draft === true)
+    );
     const other = fields.filter((k) => !(COLLABORATOR_ENTRY_FIELDS as readonly string[]).includes(k));
     if (other.includes('draft')) return 'Only the host can publish or unpublish an entry.';
     if (other.length) return `Only the host can change an entry’s ${other.join(', ').slice(0, 120)}.`;
@@ -182,7 +231,9 @@ void _liveBatchIsEditBatch;
 // Every refusal the engine gives can be passed on to a guest as it is. ONE_CHANGE_PER_TURN and UPDATE_HELD are an AI
 // run's own refusals of a tool call, never a change's, so no guest edit is refused with them. SAVE_FAILED is the
 // editor's own account of its change that could not be written (Controller.apply), never a guest's.
-const _everyEngineCode: Exclude<ToolErrorCode, RpcErrorCode | 'ONE_CHANGE_PER_TURN' | 'UPDATE_HELD' | 'SAVE_FAILED'> extends never ? true : never = true;
+const _everyEngineCode: Exclude<ToolErrorCode, RpcErrorCode | 'ONE_CHANGE_PER_TURN' | 'UPDATE_HELD' | 'SAVE_FAILED'> extends never
+  ? true
+  : never = true;
 void _everyEngineCode;
 // Presence selections are the editor's own element references. messages.ts keeps its own copy so the relay never
 // reads the app's types; this keeps the two the same.
@@ -200,8 +251,19 @@ const BATCH = z
 
 export type CapabilityResult<T> = { ok: true; value: T } | { ok: false; error: RpcError };
 
-const denied = (message: string, operationIndex?: number): { ok: false; error: RpcError } => ({ ok: false, error: { code: 'PERMISSION_DENIED', message, recoverable: false, ...(operationIndex !== undefined ? { operationIndex } : {}) } });
-const invalid = (message: string, operationIndex?: number): { ok: false; error: RpcError } => ({ ok: false, error: { code: 'INVALID_ARGUMENT', message: message.slice(0, 500), recoverable: false, ...(operationIndex !== undefined ? { operationIndex } : {}) } });
+const denied = (message: string, operationIndex?: number): { ok: false; error: RpcError } => ({
+  ok: false,
+  error: { code: 'PERMISSION_DENIED', message, recoverable: false, ...(operationIndex !== undefined ? { operationIndex } : {}) }
+});
+const invalid = (message: string, operationIndex?: number): { ok: false; error: RpcError } => ({
+  ok: false,
+  error: {
+    code: 'INVALID_ARGUMENT',
+    message: message.slice(0, 500),
+    recoverable: false,
+    ...(operationIndex !== undefined ? { operationIndex } : {})
+  }
+});
 
 /**
  * Check a guest's batch before any of it runs: its shape, then each operation's type against the role, then the
@@ -226,11 +288,15 @@ export function checkEditBatch(role: GuestRole, input: unknown): CapabilityResul
     if (!checked.ok) return invalid(checked.message, index);
     const beyond = beyondGuestGrant(checked.op) ?? (role === 'copy-editor' ? copyEditorOperationProblem(checked.op) : null);
     if (beyond) return denied(beyond, index);
-    if (COPYING.includes(checked.op.type) && operations.filter((o) => COPYING.includes(o.type)).length >= LIVE_BATCH_MAX_COPIES) return invalid(`A batch may copy at most ${LIVE_BATCH_MAX_COPIES} things.`, index);
+    if (COPYING.includes(checked.op.type) && operations.filter((o) => COPYING.includes(o.type)).length >= LIVE_BATCH_MAX_COPIES)
+      return invalid(`A batch may copy at most ${LIVE_BATCH_MAX_COPIES} things.`, index);
     operations.push(checked.op);
   }
   const { expectedRevision, label } = batch.data;
-  return { ok: true, value: { operations, ...(expectedRevision !== undefined ? { expectedRevision } : {}), ...(label !== undefined ? { label } : {}) } };
+  return {
+    ok: true,
+    value: { operations, ...(expectedRevision !== undefined ? { expectedRevision } : {}), ...(label !== undefined ? { label } : {}) }
+  };
 }
 
 /** A remote call that passed every check, with its arguments as they will be used. */
@@ -246,7 +312,11 @@ export type LiveCall =
   | { method: 'notes.delete'; args: [string] };
 
 /** Text a person wrote, with something in it. */
-const words = (max: number) => z.string().max(max).refine((t) => t.trim().length > 0, { message: 'Must not be blank.' });
+const words = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((t) => t.trim().length > 0, { message: 'Must not be blank.' });
 const runRef = z.string().min(1).max(128);
 
 /**
@@ -265,23 +335,49 @@ const AI_CONTEXT = z
     viewport: z.number().int().min(MIN_VIEWPORT_WIDTH).max(MAX_VIEWPORT_WIDTH)
   })
   .strict()
-  .refine((c) => (c.scope === 'selection') === (c.selection !== null), { message: 'A selection request names its selection, and a page or site request none.', path: ['selection'] })
-  .refine((c) => !(c.mode === 'ask' && c.scope === 'site'), { message: 'A question is about the page or the selection.', path: ['scope'] })
-  .refine((c) => !c.selection || c.selection.owner.kind === 'shell' || (c.selection.owner.kind === 'page' && c.selection.owner.id === c.pageId), {
-    message: 'The selection is on the page the request is about, or in the shared header or footer.',
+  .refine((c) => (c.scope === 'selection') === (c.selection !== null), {
+    message: 'A selection request names its selection, and a page or site request none.',
     path: ['selection']
   })
+  .refine((c) => !(c.mode === 'ask' && c.scope === 'site'), { message: 'A question is about the page or the selection.', path: ['scope'] })
+  .refine(
+    (c) => !c.selection || c.selection.owner.kind === 'shell' || (c.selection.owner.kind === 'page' && c.selection.owner.id === c.pageId),
+    {
+      message: 'The selection is on the page the request is about, or in the shared header or footer.',
+      path: ['selection']
+    }
+  )
   // Layers selected together (#2064) are whole layers of the page, with a whole layer of it selected: the host checks
   // that they are still beside it.
-  .refine((c) => !c.additionalSelections || (!!c.selection && c.selection.owner.kind === 'page' && !c.selection.instancePath.length && [c.selection, ...c.additionalSelections].every((r) => r.owner.kind === 'page' && r.owner.id === c.pageId && !r.instancePath.length && r.partId === undefined && r.itemPath === undefined && r.slot === undefined)), {
-    message: 'Layers selected together are whole layers of the page the request is about, with the selection.',
-    path: ['additionalSelections']
-  });
+  .refine(
+    (c) =>
+      !c.additionalSelections ||
+      (!!c.selection &&
+        c.selection.owner.kind === 'page' &&
+        !c.selection.instancePath.length &&
+        [c.selection, ...c.additionalSelections].every(
+          (r) =>
+            r.owner.kind === 'page' &&
+            r.owner.id === c.pageId &&
+            !r.instancePath.length &&
+            r.partId === undefined &&
+            r.itemPath === undefined &&
+            r.slot === undefined
+        )),
+    {
+      message: 'Layers selected together are whole layers of the page the request is about, with the selection.',
+      path: ['additionalSelections']
+    }
+  );
 
 const AI_SEND = z.tuple([words(LIVE_AI_TEXT_MAX), AI_CONTEXT]);
 const AI_STOP = z.tuple([runRef]);
 /** An answer in words, or one of the images the question offered, by its asset ID (the host checks it was offered). */
-const AI_ANSWER = z.tuple([runRef, runRef, z.union([words(LIVE_AI_TEXT_MAX), z.object({ assetId: z.string().min(1).max(MAX_ID_LENGTH) }).strict()])]);
+const AI_ANSWER = z.tuple([
+  runRef,
+  runRef,
+  z.union([words(LIVE_AI_TEXT_MAX), z.object({ assetId: z.string().min(1).max(MAX_ID_LENGTH) }).strict()])
+]);
 
 /** The first problem a parse found, as a guest is told it. */
 const issueOf = (method: string, error: z.ZodError) => {
@@ -293,7 +389,8 @@ const isNoteId = (id: unknown): id is string => typeof id === 'string' && NOTE_I
 
 /** A note call's arguments, checked: a draft, or the note named (and, to resolve it, whether it is done). */
 function checkNoteCall(method: string, args: readonly unknown[]): CapabilityResult<LiveCall> {
-  if (method === 'notes.list') return args.length === 0 ? { ok: true, value: { method, args: [] } } : invalid('notes.list takes no arguments.');
+  if (method === 'notes.list')
+    return args.length === 0 ? { ok: true, value: { method, args: [] } } : invalid('notes.list takes no arguments.');
   if (method === 'notes.add') {
     if (args.length !== 1) return invalid('notes.add takes one note.');
     const draft = NOTE_DRAFT_SCHEMA.safeParse(args[0]);
@@ -303,8 +400,14 @@ function checkNoteCall(method: string, args: readonly unknown[]): CapabilityResu
     }
     return { ok: true, value: { method, args: [draft.data] } };
   }
-  if (method === 'notes.resolve') return args.length === 2 && isNoteId(args[0]) && typeof args[1] === 'boolean' ? { ok: true, value: { method, args: [args[0], args[1]] } } : invalid('notes.resolve takes a note’s ID and whether it is resolved.');
-  if (method === 'notes.delete') return args.length === 1 && isNoteId(args[0]) ? { ok: true, value: { method, args: [args[0]] } } : invalid('notes.delete takes a note’s ID.');
+  if (method === 'notes.resolve')
+    return args.length === 2 && isNoteId(args[0]) && typeof args[1] === 'boolean'
+      ? { ok: true, value: { method, args: [args[0], args[1]] } }
+      : invalid('notes.resolve takes a note’s ID and whether it is resolved.');
+  if (method === 'notes.delete')
+    return args.length === 1 && isNoteId(args[0])
+      ? { ok: true, value: { method, args: [args[0]] } }
+      : invalid('notes.delete takes a note’s ID.');
   return denied(`${method.slice(0, 80)} is not a note call.`);
 }
 
@@ -328,7 +431,15 @@ export function checkRpcRequest(role: GuestRole, method: string, args: readonly 
       const parsed = AI_SEND.safeParse(args);
       if (!parsed.success) return issueOf(method, parsed.error);
       const [text, ctx] = parsed.data;
-      const context: LiveAiContext = { ...(ctx.mode === 'ask' ? { mode: 'ask' as const } : {}), scope: ctx.scope, pageId: ctx.pageId, selection: ctx.selection, viewport: ctx.viewport, ...(ctx.selectionLabel ? { selectionLabel: ctx.selectionLabel } : {}), ...(ctx.additionalSelections ? { additionalSelections: ctx.additionalSelections } : {}) };
+      const context: LiveAiContext = {
+        ...(ctx.mode === 'ask' ? { mode: 'ask' as const } : {}),
+        scope: ctx.scope,
+        pageId: ctx.pageId,
+        selection: ctx.selection,
+        viewport: ctx.viewport,
+        ...(ctx.selectionLabel ? { selectionLabel: ctx.selectionLabel } : {}),
+        ...(ctx.additionalSelections ? { additionalSelections: ctx.additionalSelections } : {})
+      };
       return { ok: true, value: { method, args: [text.trim(), context] } };
     }
     case 'ai.stop': {
@@ -339,7 +450,10 @@ export function checkRpcRequest(role: GuestRole, method: string, args: readonly 
       const parsed = AI_ANSWER.safeParse(args);
       if (!parsed.success) return issueOf(method, parsed.error);
       const [runId, questionId, given] = parsed.data;
-      return { ok: true, value: { method, args: [runId, questionId, typeof given === 'string' ? given.trim() : { assetId: given.assetId }] } };
+      return {
+        ok: true,
+        value: { method, args: [runId, questionId, typeof given === 'string' ? given.trim() : { assetId: given.assetId }] }
+      };
     }
     default:
       return denied('That is not something a guest can do.');

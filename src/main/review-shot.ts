@@ -7,7 +7,13 @@
  * It speaks to the page through the Chrome DevTools Protocol only (a session on one page), so the app's hidden window
  * (main/review-capture) and a test's headless Chromium run exactly the same steps.
  */
-import { MAX_REVIEW_COPY_BLOCKS, MAX_REVIEW_COPY_CHARS, isReviewCopy, type ReviewCaptureReason, type ReviewCopy } from '@shared/review-edition';
+import {
+  MAX_REVIEW_COPY_BLOCKS,
+  MAX_REVIEW_COPY_CHARS,
+  isReviewCopy,
+  type ReviewCaptureReason,
+  type ReviewCopy
+} from '@shared/review-edition';
 import { integrationRequest, posthogScript } from '@shared/integrations';
 
 /** A DevTools Protocol session attached to one page. */
@@ -17,7 +23,8 @@ export interface CdpPage {
   listen(listener: (method: string, params: Record<string, unknown>) => void): () => void;
 }
 
-export type ReviewShot = { ok: true; png: Buffer; height: number; copy: ReviewCopy | null } | { ok: false; reason: ReviewCaptureReason; detail: string };
+export type ReviewShot =
+  { ok: true; png: Buffer; height: number; copy: ReviewCopy | null } | { ok: false; reason: ReviewCaptureReason; detail: string };
 
 export interface ShotOptions {
   /** Ends the photograph under way (the project closed). */
@@ -46,7 +53,8 @@ const NEEDED = new Set(['Document', 'Stylesheet', 'Image', 'Media', 'Font', 'Scr
 const AWAITED = new Set(['Document', 'Stylesheet', 'Image', 'Font', 'Script']);
 
 /** Every animation and transition at its end at once, as Insert's thumbnails are taken (main/thumb-capture). */
-const STILL_CSS = 'html { scroll-behavior: auto !important; } *, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }';
+const STILL_CSS =
+  'html { scroll-behavior: auto !important; } *, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }';
 
 /**
  * Run in the page once it has loaded: freezes motion, loads lazy images now, walks down the page a screen at a time
@@ -420,7 +428,12 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
         if (!pending.delete(id) && !streams.delete(id)) return;
         // A request the page called off itself (a responsive image it chose another size of) took nothing away, nor did
         // an integration's the window left out itself (quietRequest in shared/integrations.ts).
-        if (p.canceled === true || (String(p.errorText ?? '').startsWith('net::ERR_BLOCKED_BY_CLIENT') && (integrationRequest(at ?? '') || (p.type === 'Script' && posthogScript(at ?? '', 'script'))))) break;
+        if (
+          p.canceled === true ||
+          (String(p.errorText ?? '').startsWith('net::ERR_BLOCKED_BY_CLIENT') &&
+            (integrationRequest(at ?? '') || (p.type === 'Script' && posthogScript(at ?? '', 'script'))))
+        )
+          break;
         const what = `${shortUrl(at ?? '', origin)} (${String(p.errorText ?? 'failed')})`;
         if (p.type === 'Document' && !document) documentFailed = what;
         else failed.push(what);
@@ -465,19 +478,33 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     }
   };
   const evaluate = async <T>(expression: string): Promise<T> => {
-    const r = (await race(page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))) as { result?: { value?: T }; exceptionDetails?: { text?: string } };
+    const r = (await race(page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))) as {
+      result?: { value?: T };
+      exceptionDetails?: { text?: string };
+    };
     if (r.exceptionDetails) throw new Stop('failed', `The page could not be measured: ${r.exceptionDetails.text ?? 'it threw an error'}.`);
     return r.result?.value as T;
   };
   /** Whether everything the page shows can be drawn and its fonts have settled (CHECK). */
   const shown = async () => {
     const check = await evaluate<{ broken: string[]; fontErrors: string[]; fonts: string }>(CHECK);
-    if (check.broken.length) throw new Stop('assets', `Some images could not be shown: ${check.broken.slice(0, 5).map((u) => shortUrl(u, origin)).join(', ')}.`);
+    if (check.broken.length)
+      throw new Stop(
+        'assets',
+        `Some images could not be shown: ${check.broken
+          .slice(0, 5)
+          .map((u) => shortUrl(u, origin))
+          .join(', ')}.`
+      );
     if (check.fontErrors.length) throw new Stop('fonts', `Some fonts failed to load: ${[...new Set(check.fontErrors)].join(', ')}.`);
     if (check.fonts !== 'loaded') throw new Stop('fonts', 'The page’s fonts had not finished loading.');
   };
   const assetsOk = () => {
-    if (failed.length) throw new Stop('assets', `Not everything on the page loaded: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}.`);
+    if (failed.length)
+      throw new Stop(
+        'assets',
+        `Not everything on the page loaded: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}.`
+      );
   };
 
   try {
@@ -493,7 +520,8 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     await until(() => loaded || !!documentFailed);
     if (documentFailed) throw new Stop('navigation', `The page could not be opened: ${documentFailed}.`);
     const doc = document as { status: number; url: string } | null;
-    if (!doc || doc.status < 200 || doc.status >= 300) throw new Stop('navigation', `The review server answered ${doc ? doc.status : 'nothing'} for this page.`);
+    if (!doc || doc.status < 200 || doc.status >= 300)
+      throw new Stop('navigation', `The review server answered ${doc ? doc.status : 'nothing'} for this page.`);
     // A redirect to another page would picture that page under this one's name.
     if (doc.url !== url) throw new Stop('navigation', `The page led to ${shortUrl(doc.url, origin)} instead.`);
     await evaluate<boolean>(SETTLE(opts.fontMs ?? FONT_MS));
@@ -501,22 +529,44 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     assetsOk();
     await shown();
     assetsOk();
-    const metrics = (await race(page.send('Page.getLayoutMetrics'))) as { cssContentSize?: { height: number }; contentSize: { height: number } };
+    const metrics = (await race(page.send('Page.getLayoutMetrics'))) as {
+      cssContentSize?: { height: number };
+      contentSize: { height: number };
+    };
     const height = Math.ceil((metrics.cssContentSize ?? metrics.contentSize).height);
-    if (height > MAX_SHOT_HEIGHT) throw new Stop('too-tall', `The page is ${height} px tall at this width, more than the ${MAX_SHOT_HEIGHT} px a capture can hold.`);
+    if (height > MAX_SHOT_HEIGHT)
+      throw new Stop('too-tall', `The page is ${height} px tall at this width, more than the ${MAX_SHOT_HEIGHT} px a capture can hold.`);
     if (height < 1) throw new Stop('failed', 'The page shows nothing to capture.');
     capturing = true;
-    const shot = (await race(page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width, height, scale: 1 } }))) as { data: string };
+    const shot = (await race(
+      page.send('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: true,
+        fromSurface: true,
+        clip: { x: 0, y: 0, width, height, scale: 1 }
+      })
+    )) as { data: string };
     const png = Buffer.from(shot.data, 'base64');
     const size = pngSize(png);
-    if (!size || size.width !== width || size.height !== height) throw new Stop('failed', `The picture came out ${size ? `${size.width} × ${size.height}` : 'unreadable'} instead of ${width} × ${height}.`);
+    if (!size || size.width !== width || size.height !== height)
+      throw new Stop(
+        'failed',
+        `The picture came out ${size ? `${size.width} × ${size.height}` : 'unreadable'} instead of ${width} × ${height}.`
+      );
     // A request of the page's own that failed while the picture was being taken is missing from it, and so is an
     // image the page put in place meanwhile (a timer of its own) that cannot be drawn.
     assetsOk();
     await shown();
     assetsOk();
     // Something the page asked for before the picture and is still waiting for may be missing from it.
-    if (pending.size) throw new Stop('assets', `The page was still loading: ${[...pending.values()].slice(0, 5).map((u) => shortUrl(u, origin)).join(', ')}.`);
+    if (pending.size)
+      throw new Stop(
+        'assets',
+        `The page was still loading: ${[...pending.values()]
+          .slice(0, 5)
+          .map((u) => shortUrl(u, origin))
+          .join(', ')}.`
+      );
     // The words the picture shows, as text, read once the picture is known to be whole (so a page whose text cannot
     // be read in the time left keeps its picture all the same, unless the capture was stopped).
     let copy: ReviewCopy | null = null;

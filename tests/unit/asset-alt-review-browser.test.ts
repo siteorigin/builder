@@ -27,10 +27,20 @@ interface Row {
 
 const ROWS: Row[] = [
   { where: 'Home', what: 'Content with image', alt: 'No alt text', go: true },
-  { where: 'Header and footer on every page', what: 'Gallery with captions · Photo 12 of the renovated kitchen', alt: 'Kept its own: “A bright kitchen with oak cupboards and a long stone worktop”', go: true },
+  {
+    where: 'Header and footer on every page',
+    what: 'Gallery with captions · Photo 12 of the renovated kitchen',
+    alt: 'Kept its own: “A bright kitchen with oak cupboards and a long stone worktop”',
+    go: true
+  },
   { where: 'Testimonial with portrait and quotation', what: 'Starting value of Photograph', alt: 'No alt text', go: false },
   { where: 'NorthumberlandRiversideRenovationGallery', what: 'Image', alt: 'No alt text', go: true },
-  { where: 'About', what: 'IMG_20260314_kitchen_renovation_final_export_v2', alt: 'Kept its own: “IMG_20260314_kitchen_renovation_final_export_v2”', go: true }
+  {
+    where: 'About',
+    what: 'IMG_20260314_kitchen_renovation_final_export_v2',
+    alt: 'Kept its own: “IMG_20260314_kitchen_renovation_final_export_v2”',
+    go: true
+  }
 ];
 
 /** The note as AssetsPanel draws it, in a right panel of the given width whose body scrolls. */
@@ -69,7 +79,10 @@ describe.skipIf(!browserInstalled)('the alt text check list in an image’s deta
         const box = (await page.evaluate(`(() => {
           const rect = (s) => document.querySelector(s).getBoundingClientRect().toJSON();
           return { note: rect('.asset-alt-review'), list: rect('.asset-alt-review ul'), words: rect('.note-words'), actions: rect('.asset-note-actions') };
-        })()`)) as Record<'note' | 'list' | 'words' | 'actions', { left: number; right: number; top: number; bottom: number; width: number }>;
+        })()`)) as Record<
+          'note' | 'list' | 'words' | 'actions',
+          { left: number; right: number; top: number; bottom: number; width: number }
+        >;
         // The note pads its content 10px a side; the list reaches 6px into that so its rows' icons line up.
         expect(box.list.width).toBeGreaterThanOrEqual(box.note.width - 20);
         expect(box.list.left).toBeGreaterThanOrEqual(box.note.left);
@@ -90,7 +103,8 @@ describe.skipIf(!browserInstalled)('the alt text check list in an image’s deta
       });
 
       it('reads a short row on one line each for the place, the element and the alt text', async () => {
-        const lines = await page.evaluate(`[...document.querySelector('.asset-alt-review li').querySelectorAll('.where, .what, .asset-alt-text')]
+        const lines =
+          await page.evaluate(`[...document.querySelector('.asset-alt-review li').querySelectorAll('.where, .what, .asset-alt-text')]
           .map((el) => {
             const range = document.createRange();
             range.selectNodeContents(el);

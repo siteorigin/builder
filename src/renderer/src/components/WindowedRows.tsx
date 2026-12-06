@@ -1,4 +1,14 @@
-import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+  type Ref
+} from 'react';
 import { flushSync } from 'react-dom';
 
 /*
@@ -23,7 +33,8 @@ export interface RowShape {
 }
 
 /** A group of rows (`props` for its element: its role, label, class), or anything else drawn between groups. */
-export type RowBlock<T extends RowShape> = { key: string; node: ReactNode } | { key: string; rows: readonly T[]; props: HTMLAttributes<HTMLDivElement> };
+export type RowBlock<T extends RowShape> =
+  { key: string; node: ReactNode } | { key: string; rows: readonly T[]; props: HTMLAttributes<HTMLDivElement> };
 
 export interface WindowedRowsApi {
   /**
@@ -57,7 +68,8 @@ const MAX_PASSES = 12;
 
 type Ranges = Array<[number, number]>;
 const isGroup = <T extends RowShape>(b: RowBlock<T>): b is Extract<RowBlock<T>, { rows: readonly T[] }> => 'rows' in b;
-const sameRanges = (a: Ranges, b: Ranges | undefined) => !!b && a.length === b.length && a.every((r, i) => r[0] === b[i][0] && r[1] === b[i][1]);
+const sameRanges = (a: Ranges, b: Ranges | undefined) =>
+  !!b && a.length === b.length && a.every((r, i) => r[0] === b[i][0] && r[1] === b[i][1]);
 
 /** `ranges` with the rows at `kept` added, sorted and merged. */
 function withKept(ranges: ReadonlyArray<[number, number]>, kept: readonly number[]): Ranges {
@@ -155,7 +167,8 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     }
     return out;
   };
-  const differs = (next: Map<string, Ranges>, ranges: Map<string, Ranges> | null) => !ranges || next.size !== ranges.size || [...next].some(([k, r]) => !sameRanges(r, ranges.get(k)));
+  const differs = (next: Map<string, Ranges>, ranges: Map<string, Ranges> | null) =>
+    !ranges || next.size !== ranges.size || [...next].some(([k, r]) => !sameRanges(r, ranges.get(k)));
   /** The scroller, while it is laid out (not while the list is hidden). */
   const shownBox = () => {
     const box = own.current?.parentElement;
@@ -190,7 +203,8 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
       }
     }
     // Rows long gone are forgotten.
-    if (heights.current.size > 2 * byKey.size + 200) for (const k of [...heights.current.keys()]) if (!byKey.has(k)) heights.current.delete(k);
+    if (heights.current.size > 2 * byKey.size + 200)
+      for (const k of [...heights.current.keys()]) if (!byKey.has(k)) heights.current.delete(k);
     return changed;
   };
 
@@ -308,13 +322,17 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     const out: ReactNode[] = [];
     const n = b.rows.length;
     const gap = gaps.current.get(b.key) ?? 0;
-    const base = withKept(win.ranges ? (win.ranges.get(b.key) ?? []) : n ? [[0, Math.min(n, FIRST_ROWS)]] : [], keptIn(b.key, keep, at)).filter((r) => r[0] < n);
+    const base = withKept(
+      win.ranges ? (win.ranges.get(b.key) ?? []) : n ? [[0, Math.min(n, FIRST_ROWS)]] : [],
+      keptIn(b.key, keep, at)
+    ).filter((r) => r[0] < n);
     // Each run's first row brings the rows it sits inside (every other row of the run sits inside those or the run's).
     const above: number[] = [];
-    for (const [a] of base) for (const k of b.rows[a].anc ?? []) {
-      const p = at.get(k);
-      if (p && p.group === b.key && p.index < a) above.push(p.index);
-    }
+    for (const [a] of base)
+      for (const k of b.rows[a].anc ?? []) {
+        const p = at.get(k);
+        if (p && p.group === b.key && p.index < a) above.push(p.index);
+      }
     const ranges = above.length ? withKept(base, above) : base;
     const tops = topsOf(b.rows, gap);
     let end = 0;

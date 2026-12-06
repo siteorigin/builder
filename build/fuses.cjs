@@ -62,8 +62,12 @@ function asarHeaderHash(archive) {
 
 /** The macOS app's embedded hashes, by archive path relative to Contents (Info.plist's ElectronAsarIntegrity). */
 function macIntegrity(app) {
-  const plist = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '--', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }));
-  return Object.fromEntries(Object.entries(plist.ElectronAsarIntegrity ?? {}).map(([file, { algorithm, hash }]) => [file, { algorithm, hash }]));
+  const plist = JSON.parse(
+    execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '--', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' })
+  );
+  return Object.fromEntries(
+    Object.entries(plist.ElectronAsarIntegrity ?? {}).map(([file, { algorithm, hash }]) => [file, { algorithm, hash }])
+  );
 }
 
 /** The Windows executable's embedded hashes, by archive path relative to it (its INTEGRITY/ELECTRONASAR resource). */
@@ -87,11 +91,13 @@ async function packagedProblems(binary, platform, { fuses = FUSES, integrity = t
   if (!existsSync(binary)) return [`${binary} does not exist`];
   const problems = fuseMismatches(await getCurrentFuseWire(binary), fuses).map((m) => `${binary}: ${m}`);
   if (integrity && fuses.EnableEmbeddedAsarIntegrityValidation && (platform === 'darwin' || platform === 'win32')) {
-    const [embedded, base] = platform === 'darwin' ? [macIntegrity(binary), join(binary, 'Contents')] : [winIntegrity(binary), join(binary, '..')];
+    const [embedded, base] =
+      platform === 'darwin' ? [macIntegrity(binary), join(binary, 'Contents')] : [winIntegrity(binary), join(binary, '..')];
     const key = platform === 'darwin' ? 'Resources/app.asar' : 'resources/app.asar';
     const want = embedded[key];
     if (!want) problems.push(`${binary}: no embedded integrity hash for ${key}`);
-    else if (want.algorithm !== 'SHA256' || want.hash !== asarHeaderHash(join(base, key))) problems.push(`${binary}: the embedded ${key} hash does not match the archive`);
+    else if (want.algorithm !== 'SHA256' || want.hash !== asarHeaderHash(join(base, key)))
+      problems.push(`${binary}: the embedded ${key} hash does not match the archive`);
   }
   return problems;
 }

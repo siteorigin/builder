@@ -54,7 +54,8 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const KIND = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** The name a project's drafts are kept under: no folder name reaches the file system. */
-export const keptDraftsKey = (p: KeptProject) => createHash('sha256').update(`kept-drafts\n${p.dir}\n${p.projectId}`).digest('hex').slice(0, 40);
+export const keptDraftsKey = (p: KeptProject) =>
+  createHash('sha256').update(`kept-drafts\n${p.dir}\n${p.projectId}`).digest('hex').slice(0, 40);
 
 /** A draft as the editor sends it, checked: null when it is not one the store keeps. */
 export function readDraft(v: unknown, limits: KeptDraftLimits = KEPT_DRAFT_LIMITS): KeptDraftRecord | null {
@@ -106,7 +107,15 @@ export class KeptDraftStore {
     const key = keptDraftsKey(project);
     let k = this.projects.get(key);
     if (!k) {
-      k = { project: { dir: project.dir, projectId: project.projectId }, drafts: new Map(), dropped: new Map(), loaded: null, dirty: false, writes: Promise.resolve(), pending: 0 };
+      k = {
+        project: { dir: project.dir, projectId: project.projectId },
+        drafts: new Map(),
+        dropped: new Map(),
+        loaded: null,
+        dirty: false,
+        writes: Promise.resolve(),
+        pending: 0
+      };
       this.projects.set(key, k);
     }
     if (!k.loaded) {
@@ -151,7 +160,11 @@ export class KeptDraftStore {
       const drafts = [...k.drafts.values()];
       try {
         if (!drafts.length) await fs.rm(this.file(key), { force: true });
-        else await atomicWrite(this.file(key), JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts }), { durable: false, mode: 0o600 });
+        else
+          await atomicWrite(this.file(key), JSON.stringify({ dir: k.project.dir, projectId: k.project.projectId, drafts }), {
+            durable: false,
+            mode: 0o600
+          });
       } catch (e) {
         // Tried again with the next change.
         k.dirty = true;
@@ -194,7 +207,8 @@ export class KeptDraftStore {
     k.drafts.delete(d.id);
     k.drafts.set(d.id, d);
     // The oldest go first, beyond what one project keeps.
-    for (const old of [...k.drafts.values()].sort((a, b) => a.at - b.at).slice(0, Math.max(0, k.drafts.size - this.limits.drafts))) k.drafts.delete(old.id);
+    for (const old of [...k.drafts.values()].sort((a, b) => a.at - b.at).slice(0, Math.max(0, k.drafts.size - this.limits.drafts)))
+      k.drafts.delete(old.id);
     try {
       await this.write(k);
     } catch {

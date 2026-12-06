@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { toBase64Url } from '../../src/shared/live/crypto';
-import { MAX_GUESTS, MAX_PREVIEW_REQUESTS_IN_FLIGHT, PREVIEW_CHUNK_BYTES, PREVIEW_CHUNK_OVERHEAD_BYTES, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
+import {
+  MAX_GUESTS,
+  MAX_PREVIEW_REQUESTS_IN_FLIGHT,
+  PREVIEW_CHUNK_BYTES,
+  PREVIEW_CHUNK_OVERHEAD_BYTES,
+  PREVIEW_RESPONSE_WINDOW
+} from '../../src/shared/live/limits';
 import type { Frame } from '../../src/shared/live/messages';
 import { PREVIEW_CACHE_CONTROL, previewChunkCost } from '../../src/shared/live/preview';
-import { GUARANTEED_CREDIT_BYTES, MAX_UNREAD_BYTES_PER_ROOM, PreviewTunnel, READ_SLICE_BYTES, SHARED_CREDIT_BYTES } from '../../relay/src/preview-tunnel';
+import {
+  GUARANTEED_CREDIT_BYTES,
+  MAX_UNREAD_BYTES_PER_ROOM,
+  PreviewTunnel,
+  READ_SLICE_BYTES,
+  SHARED_CREDIT_BYTES
+} from '../../relay/src/preview-tunnel';
 
 /**
  * The relay's preview tunnel on its own, with the host played directly: what each request holds, when it lets go, and
@@ -17,7 +29,11 @@ type ToHost = Frame<'relay-to-host', 'preview:request' | 'preview:credit' | 'pre
 function tunnelWithHost(options: { headMs?: number } = {}) {
   const sent: ToHost[] = [];
   let connected = true;
-  const tunnel = new PreviewTunnel({ sendToHost: (_connection, frame) => connected && (sent.push(frame), true), headTimeoutMs: options.headMs ?? IDLE_MS, idleTimeoutMs: IDLE_MS });
+  const tunnel = new PreviewTunnel({
+    sendToHost: (_connection, frame) => connected && (sent.push(frame), true),
+    headTimeoutMs: options.headMs ?? IDLE_MS,
+    idleTimeoutMs: IDLE_MS
+  });
   const open = (guestId = 'ann', method: 'GET' | 'HEAD' = 'GET', signal: AbortSignal | null = null) => {
     const before = sent.length;
     const response = tunnel.open({ roomId: ROOM, guestId, hostConnectionId: 'host-1', method, target: '/', headers: [], signal });
@@ -27,13 +43,22 @@ function tunnelWithHost(options: { headMs?: number } = {}) {
   /** The credit the relay has given a request since it was last asked, in the frames it sent. */
   let taken = 0;
   const credited = (requestId: string) => {
-    const grants = sent.slice(taken).filter((frame): frame is Frame<'relay-to-host', 'preview:credit'> => frame.type === 'preview:credit' && frame.requestId === requestId);
+    const grants = sent
+      .slice(taken)
+      .filter(
+        (frame): frame is Frame<'relay-to-host', 'preview:credit'> => frame.type === 'preview:credit' && frame.requestId === requestId
+      );
     taken = sent.length;
     return grants.map((frame) => frame.bytes);
   };
-  const host = (frame: Frame<'host-to-relay', 'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'>, connection = 'host-1') => tunnel.acceptHostFrame(connection, frame);
-  const head = (requestId: string, status = 200, headers: Array<[string, string]> = [['content-type', 'text/html']]) => host({ type: 'preview:response-head', requestId, status, headers });
-  const chunk = (requestId: string, seq: number, bytes: Uint8Array) => host({ type: 'preview:response-chunk', requestId, seq, data: toBase64Url(bytes) });
+  const host = (
+    frame: Frame<'host-to-relay', 'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'>,
+    connection = 'host-1'
+  ) => tunnel.acceptHostFrame(connection, frame);
+  const head = (requestId: string, status = 200, headers: Array<[string, string]> = [['content-type', 'text/html']]) =>
+    host({ type: 'preview:response-head', requestId, status, headers });
+  const chunk = (requestId: string, seq: number, bytes: Uint8Array) =>
+    host({ type: 'preview:response-chunk', requestId, seq, data: toBase64Url(bytes) });
   const end = (requestId: string, totalBytes: number) => host({ type: 'preview:response-end', requestId, totalBytes });
   const aborts = () => sent.filter((frame): frame is Frame<'relay-to-host', 'preview:abort'> => frame.type === 'preview:abort');
   /**
@@ -54,7 +79,8 @@ function tunnelWithHost(options: { headMs?: number } = {}) {
   };
   /** Spend `credit` in whole chunks and one last chunk, from `seq` on, leaving exactly `leave` of it. */
   const spendLeaving = (requestId: string, credit: number, leave: number, seq = 0) => {
-    for (; credit - leave > previewChunkCost(PREVIEW_CHUNK_BYTES); credit -= previewChunkCost(PREVIEW_CHUNK_BYTES)) chunk(requestId, seq++, bytes(PREVIEW_CHUNK_BYTES));
+    for (; credit - leave > previewChunkCost(PREVIEW_CHUNK_BYTES); credit -= previewChunkCost(PREVIEW_CHUNK_BYTES))
+      chunk(requestId, seq++, bytes(PREVIEW_CHUNK_BYTES));
     if (credit - leave > PREVIEW_CHUNK_OVERHEAD_BYTES) chunk(requestId, seq++, bytes(credit - leave - PREVIEW_CHUNK_OVERHEAD_BYTES));
     return seq;
   };
@@ -71,7 +97,12 @@ const pattern = (n: number) => new Uint8Array(n).map((_, i) => (i * 7919) % 251)
  * chunk the host sent, how many grants came after the host's end, and the most the room had committed at once. A grant
  * comes only with the read that finishes a chunk.
  */
-async function streamThrough(t: ReturnType<typeof tunnelWithHost>, req: ReturnType<ReturnType<typeof tunnelWithHost>['open']>, body: Uint8Array, pause = 0) {
+async function streamThrough(
+  t: ReturnType<typeof tunnelWithHost>,
+  req: ReturnType<ReturnType<typeof tunnelWithHost>['open']>,
+  body: Uint8Array,
+  pause = 0
+) {
   t.head(req.requestId);
   const reader = (await req.response).body!.getReader();
   let sending = { at: 0, seq: 0, credit: req.credit };
@@ -117,7 +148,11 @@ describe('bodies', () => {
   it('answers HEAD and bodyless statuses with no body, and passes on only the headers a guest may see', async () => {
     const t = tunnelWithHost();
     const headReq = t.open('ann', 'HEAD');
-    t.head(headReq.requestId, 200, [['content-type', 'text/html'], ['content-length', '5120'], ['etag', '"x"']]);
+    t.head(headReq.requestId, 200, [
+      ['content-type', 'text/html'],
+      ['content-length', '5120'],
+      ['etag', '"x"']
+    ]);
     const response = await headReq.response;
     expect(response.body).toBeNull();
     expect(response.headers.get('content-length')).toBeNull();
@@ -330,7 +365,8 @@ describe('flow control', () => {
   it('keeps the room within its budget with every request a room can have open, and turns away one more', async () => {
     const t = tunnelWithHost({ headMs: 60_000 });
     const opened = [];
-    for (let guest = 0; guest < MAX_GUESTS; guest++) for (let i = 0; i < MAX_PREVIEW_REQUESTS_IN_FLIGHT; i++) opened.push(t.open(`g${guest}`));
+    for (let guest = 0; guest < MAX_GUESTS; guest++)
+      for (let i = 0; i < MAX_PREVIEW_REQUESTS_IN_FLIGHT; i++) opened.push(t.open(`g${guest}`));
     for (const req of opened) expect(req.credit).toBeGreaterThanOrEqual(GUARANTEED_CREDIT_BYTES);
     expect(t.tunnel.committedBytes).toBe(MAX_UNREAD_BYTES_PER_ROOM);
     const extra = t.open('g9');

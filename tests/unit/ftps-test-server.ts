@@ -88,12 +88,25 @@ function certificate(dir: string): { key: string; cert: string } {
   const r = spawnSync(
     'openssl',
     [
-      'req', '-x509', '-newkey', 'ec',
-      '-pkeyopt', 'ec_paramgen_curve:prime256v1',
-      '-pkeyopt', 'ec_param_enc:named_curve',
-      '-nodes', '-keyout', key, '-out', cert,
-      '-days', '2', '-subj', '/CN=localhost',
-      '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:prime256v1',
+      '-pkeyopt',
+      'ec_param_enc:named_curve',
+      '-nodes',
+      '-keyout',
+      key,
+      '-out',
+      cert,
+      '-days',
+      '2',
+      '-subj',
+      '/CN=localhost',
+      '-addext',
+      'subjectAltName=DNS:localhost,IP:127.0.0.1'
     ],
     { encoding: 'utf8' }
   );
@@ -101,7 +114,8 @@ function certificate(dir: string): { key: string; cert: string } {
   return { key: readFileSync(key, 'utf8'), cert: readFileSync(cert, 'utf8') };
 }
 
-const fingerprintOf = (pem: string) => `SHA256:${createHash('sha256').update(new X509Certificate(pem).raw).digest('base64').replace(/=+$/, '')}`;
+const fingerprintOf = (pem: string) =>
+  `SHA256:${createHash('sha256').update(new X509Certificate(pem).raw).digest('base64').replace(/=+$/, '')}`;
 
 export async function startFtpsHost(opts: { username?: string; password?: string; welcome?: string } = {}): Promise<FtpsHost> {
   const dir = mkdtempSync(join(tmpdir(), 'so-ftps-host-'));

@@ -19,7 +19,17 @@ import { applyOperations } from '@pipeline/apply';
 import { GenerationCache } from '@generator/cache';
 import { SCRIPTS_CLASS, generateProject, pageFile } from '@generator/index';
 import { defFile } from '@shared/component-paths';
-import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
+import {
+  HEADER_MENU_SCRIPT,
+  HYDRATED_PAGE_JS,
+  STATIC_HTML_DATA,
+  STATIC_PAGE_JS,
+  staticHeaderPageIds,
+  staticHtmlReason,
+  staticHtmlVerdict,
+  staticPageIds,
+  staticPageModule
+} from '@generator/static-pages';
 import { sha256Hex } from '@shared/sha256';
 import { withoutCodeMarkers } from '../../src/main/codecheck';
 import { ownRouteFiles } from '../../src/main/project/page-module';
@@ -54,7 +64,11 @@ function withHeader(s: ProjectState, change: (n: InstanceNode) => void): Project
 }
 
 /** The state with one more link in the shared header, shown under the link above it. */
-const withSubmenu = (s: ProjectState) => withHeader(s, (n) => (n.props.links = [...(n.props.links as unknown[]), { id: 'i9', label: 'Team', link: { type: 'none', target: '' }, sub: true }]));
+const withSubmenu = (s: ProjectState) =>
+  withHeader(
+    s,
+    (n) => (n.props.links = [...(n.props.links as unknown[]), { id: 'i9', label: 'Team', link: { type: 'none', target: '' }, sub: true }])
+  );
 
 const blocked = (s: ProjectState, pageId = LANDING) => {
   const v = staticHtmlVerdict(s, pageId);
@@ -64,7 +78,10 @@ const blocked = (s: ProjectState, pageId = LANDING) => {
 /** Both kinds of generation through `cache`, each checked against a full run. */
 function generated(state: ProjectState, cache: GenerationCache) {
   const out = { clean: new Map<string, string>(), dev: new Map<string, string>() };
-  for (const [mode, opts] of [['clean', {}], ['dev', { instrument: true }]] as const) {
+  for (const [mode, opts] of [
+    ['clean', {}],
+    ['dev', { instrument: true }]
+  ] as const) {
     const incremental = generateProject(state, opts, cache);
     expect([...incremental]).toEqual([...generateProject(state, opts)]);
     out[mode] = incremental;
@@ -103,8 +120,10 @@ async function renderedHead(files: Map<string, string>, routeId: string, route: 
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state') return `export const page = { route: { id: ${JSON.stringify(routeId)} }, url: new URL('https://site.test${routeId}/'), data: {} };`;
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
+          if (id === '\0$app/state')
+            return `export const page = { route: { id: ${JSON.stringify(routeId)} }, url: new URL('https://site.test${routeId}/'), data: {} };`;
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           if (id === '\0$app/env') return 'export const dev = false; export const building = true;';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
@@ -115,7 +134,12 @@ async function renderedHead(files: Map<string, string>, routeId: string, route: 
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The route did not bundle');
@@ -124,7 +148,14 @@ async function renderedHead(files: Map<string, string>, routeId: string, route: 
   const file = join(dir, 'route.mjs');
   writeFileSync(file, chunk.code);
   type Rendered = { head: string; body: string };
-  const mod = (await import(pathToFileURL(file).href)) as { render: (c: unknown, o: { props: Record<string, unknown> }) => Rendered; createRawSnippet: (f: () => { render: () => string }) => unknown; page: { data: Record<string, unknown> }; routeModule: { load?: () => Record<string, unknown> }; Layout: unknown; Page: unknown };
+  const mod = (await import(pathToFileURL(file).href)) as {
+    render: (c: unknown, o: { props: Record<string, unknown> }) => Rendered;
+    createRawSnippet: (f: () => { render: () => string }) => unknown;
+    page: { data: Record<string, unknown> };
+    routeModule: { load?: () => Record<string, unknown> };
+    Layout: unknown;
+    Page: unknown;
+  };
   mod.page.data = mod.routeModule.load?.() ?? {};
   const own = mod.render(mod.Page, { props: { data: mod.page.data } });
   const children = mod.createRawSnippet(() => ({ render: () => `<div>${own.body}</div>` }));
@@ -170,7 +201,12 @@ describe('a page that asks for plain HTML', () => {
     const s0 = createStarterState('business', 'Plain Home', false);
     const home = s0.site.homePageId;
     let s = run(s0, ...s0.pages[home].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner: page(home), nodeId })));
-    s = run(s, { type: 'node.insert', owner: page(home), componentId: 'hero.split', index: 0 } as EditOperation, { type: 'page.update', pageId: home, showHeader: false, preferStaticHtml: true });
+    s = run(s, { type: 'node.insert', owner: page(home), componentId: 'hero.split', index: 0 } as EditOperation, {
+      type: 'page.update',
+      pageId: home,
+      showHeader: false,
+      preferStaticHtml: true
+    });
     expect(staticPageModule(s.pages[home])).toBe('src/routes/+page.js');
     const clean = generateProject(s);
     expect(clean.get('src/routes/+page.js')).toBe(STATIC_PAGE_JS);
@@ -239,19 +275,48 @@ describe('a page that asks for plain HTML', () => {
     // The header placed in the page's own content, the shared one hidden, gets it too: inside a component of the
     // page's as well.
     const inPage = structuredClone(hidden);
-    inPage.pages[LANDING] = { ...inPage.pages[LANDING], rootIds: [...inPage.pages[LANDING].rootIds, 'n_menu'], nodes: { ...inPage.pages[LANDING].nodes, n_menu: { ...structuredClone(headerNode(hidden)), id: 'n_menu' } } };
+    inPage.pages[LANDING] = {
+      ...inPage.pages[LANDING],
+      rootIds: [...inPage.pages[LANDING].rootIds, 'n_menu'],
+      nodes: { ...inPage.pages[LANDING].nodes, n_menu: { ...structuredClone(headerNode(hidden)), id: 'n_menu' } }
+    };
     expect(staticHeaderPageIds(inPage)).toEqual([LANDING]);
-    const wrapper = { id: 'c_menu_wrap', kind: 'managed', name: 'Menu wrap', properties: {}, tree: { rootIds: ['w_menu'], nodes: { w_menu: { ...structuredClone(headerNode(hidden)), id: 'w_menu' } } } } as unknown as ComponentDefinition;
+    const wrapper = {
+      id: 'c_menu_wrap',
+      kind: 'managed',
+      name: 'Menu wrap',
+      properties: {},
+      tree: { rootIds: ['w_menu'], nodes: { w_menu: { ...structuredClone(headerNode(hidden)), id: 'w_menu' } } }
+    } as unknown as ComponentDefinition;
     const wrapped = structuredClone(hidden);
     wrapped.components.c_menu_wrap = wrapper;
-    wrapped.pages[LANDING] = { ...wrapped.pages[LANDING], rootIds: [...wrapped.pages[LANDING].rootIds, 'n_wrap'], nodes: { ...wrapped.pages[LANDING].nodes, n_wrap: { id: 'n_wrap', kind: 'instance', definitionId: 'c_menu_wrap', props: {} } as InstanceNode } };
+    wrapped.pages[LANDING] = {
+      ...wrapped.pages[LANDING],
+      rootIds: [...wrapped.pages[LANDING].rootIds, 'n_wrap'],
+      nodes: {
+        ...wrapped.pages[LANDING].nodes,
+        n_wrap: { id: 'n_wrap', kind: 'instance', definitionId: 'c_menu_wrap', props: {} } as InstanceNode
+      }
+    };
     expect(blocked(wrapped)).toBeNull();
     // The component is looked at once; a second page placing it shows the header as well.
-    const twice = run(wrapped, { type: 'page.create', pageId: 'pg_two', title: 'Two', route: '/two/' }, { type: 'page.update', pageId: 'pg_two', showHeader: false, preferStaticHtml: true });
-    twice.pages.pg_two = { ...twice.pages.pg_two, rootIds: ['n_wrap2'], nodes: { n_wrap2: { id: 'n_wrap2', kind: 'instance', definitionId: 'c_menu_wrap', props: {} } as InstanceNode } };
+    const twice = run(
+      wrapped,
+      { type: 'page.create', pageId: 'pg_two', title: 'Two', route: '/two/' },
+      { type: 'page.update', pageId: 'pg_two', showHeader: false, preferStaticHtml: true }
+    );
+    twice.pages.pg_two = {
+      ...twice.pages.pg_two,
+      rootIds: ['n_wrap2'],
+      nodes: { n_wrap2: { id: 'n_wrap2', kind: 'instance', definitionId: 'c_menu_wrap', props: {} } as InstanceNode }
+    };
     expect(staticHeaderPageIds(twice)).toEqual([LANDING, 'pg_two']);
     // A page after them that shows no header has none, whatever the pages before it showed.
-    const after = run(twice, { type: 'page.create', pageId: 'pg_three', title: 'Three', route: '/three/' }, { type: 'page.update', pageId: 'pg_three', showHeader: false, preferStaticHtml: true });
+    const after = run(
+      twice,
+      { type: 'page.create', pageId: 'pg_three', title: 'Three', route: '/three/' },
+      { type: 'page.update', pageId: 'pg_three', showHeader: false, preferStaticHtml: true }
+    );
     expect(staticPageIds(after)).toEqual([LANDING, 'pg_two', 'pg_three']);
     expect(staticHeaderPageIds(after)).toEqual([LANDING, 'pg_two']);
   }, 60_000);
@@ -307,7 +372,8 @@ describe('a page that asks for plain HTML', () => {
     const s = run(landing(), { type: 'page.update', pageId: LANDING, draft: true });
     expect(blocked(s)).toMatchObject({ blocker: 'draft' });
     expect(generateProject(s).has('src/routes/landing/+page.js')).toBe(false);
-    for (const value of ['false', 'true', null, 0, 1]) expect(validateOperation({ type: 'page.update', pageId: LANDING, preferStaticHtml: value }).ok, String(value)).toBe(false);
+    for (const value of ['false', 'true', null, 0, 1])
+      expect(validateOperation({ type: 'page.update', pageId: LANDING, preferStaticHtml: value }).ok, String(value)).toBe(false);
     expect(validateOperation({ type: 'page.update', pageId: LANDING, preferStaticHtml: true }).ok).toBe(true);
     expect(validateOperation({ type: 'page.update', pageId: LANDING, preferStaticHtml: false }).ok).toBe(true);
   });
@@ -315,9 +381,18 @@ describe('a page that asks for plain HTML', () => {
 
 describe('a page that asks for plain HTML, on a site with a motion style (#3497)', () => {
   const motion = (entrance: 'lift' | 'none'): EditOperation => ({ type: 'token.setMotion', motion: { entrance, speed: 'standard' } });
-  const appear = (pageId: string, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner: page(pageId), nodeId, field: 'appear', value });
+  const appear = (pageId: string, nodeId: string, value: unknown): EditOperation => ({
+    type: 'node.setContent',
+    owner: page(pageId),
+    nodeId,
+    field: 'appear',
+    value
+  });
   const runtime = 'src/lib/siteorigin/runtime/appear.js';
-  const entrances = (files: Map<string, string>, s: ProjectState, pageId: string) => (files.get(pageFile(s.pages[pageId]))!.match(/\b(?:so_appear=\{"[^"]*"\}|data-appear="[^"]*")/g) ?? []).map((m) => m.replace(/=\{("[^"]*")\}$/, '=$1'));
+  const entrances = (files: Map<string, string>, s: ProjectState, pageId: string) =>
+    (files.get(pageFile(s.pages[pageId]))!.match(/\b(?:so_appear=\{"[^"]*"\}|data-appear="[^"]*")/g) ?? []).map((m) =>
+      m.replace(/=\{("[^"]*")\}$/, '=$1')
+    );
 
   it('stays plain HTML when its only motion is the site’s, its sections simply showing, while other pages play it', () => {
     const cache = new GenerationCache();
@@ -342,7 +417,8 @@ describe('a page that asks for plain HTML, on a site with a motion style (#3497)
     const withBanner = run(chosen, { type: 'node.insert', owner: page(LANDING), componentId: 'cta.banner' } as EditOperation);
     const both = generated(withBanner, cache);
     expect(both.clean.has(staticPageModule(withBanner.pages[LANDING]))).toBe(false);
-    for (const files of [both.clean, both.dev]) expect(entrances(files, withBanner, LANDING)).toEqual(['so_appear="fade"', 'so_appear="lift"']);
+    for (const files of [both.clean, both.dev])
+      expect(entrances(files, withBanner, LANDING)).toEqual(['so_appear="fade"', 'so_appear="lift"']);
     // Its own choice turned back off, the page is plain again and its sections show.
     const plain = run(withBanner, appear(LANDING, hero, null));
     expect(blocked(plain)).toBeNull();
@@ -357,7 +433,11 @@ describe('a page that asks for plain HTML, on a site with a motion style (#3497)
     const home = s0.site.homePageId;
     let s = run(s0, ...s0.pages[home].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner: page(home), nodeId })));
     s = run(s, { type: 'node.insert', owner: page(home), componentId: 'hero.split', index: 0 } as EditOperation);
-    s = run(s, ...s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, preferStaticHtml: true })), motion('lift'));
+    s = run(
+      s,
+      ...s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, preferStaticHtml: true })),
+      motion('lift')
+    );
     expect(staticPageIds(s)).toEqual(s.site.pageOrder);
     const { clean, dev } = generated(s, cache);
     for (const files of [clean, dev]) {
@@ -381,15 +461,43 @@ describe('a page that asks for plain HTML, on a site with a motion style (#3497)
 
 describe('what keeps a page’s scripts', () => {
   /** The landing page with one more section of the theme's. */
-  const withSection = (componentId: string, props: Record<string, unknown> = {}) => run(landing(), { type: 'node.insert', owner: page(LANDING), componentId, index: 1, props } as EditOperation);
+  const withSection = (componentId: string, props: Record<string, unknown> = {}) =>
+    run(landing(), { type: 'node.insert', owner: page(LANDING), componentId, index: 1, props } as EditOperation);
 
   it('passes the theme’s sections that show the same without scripts, by their code as it ships, and none that do not', () => {
-    const sections = ['hero.split', 'hero.screenshot', 'intro.page', 'content.text', 'content.media', 'content.steps', 'features.grid', 'features.bento', 'features.alternating', 'stats.row', 'testimonials.grid', 'team.grid', 'logos.strip', 'cta.banner', 'contact.details', 'pricing.plans', 'pricing.compare', 'pricing.menu', 'data.table', 'faq.list', 'blog.featured', 'blog.posts', 'layout.section', 'layout.split', 'media.audio'];
+    const sections = [
+      'hero.split',
+      'hero.screenshot',
+      'intro.page',
+      'content.text',
+      'content.media',
+      'content.steps',
+      'features.grid',
+      'features.bento',
+      'features.alternating',
+      'stats.row',
+      'testimonials.grid',
+      'team.grid',
+      'logos.strip',
+      'cta.banner',
+      'contact.details',
+      'pricing.plans',
+      'pricing.compare',
+      'pricing.menu',
+      'data.table',
+      'faq.list',
+      'blog.featured',
+      'blog.posts',
+      'layout.section',
+      'layout.split',
+      'media.audio'
+    ];
     for (const id of sections) expect(blocked(withSection(id)), id).toBeNull();
     expect(blocked(withSection('contact.form'))).toMatchObject({ blocker: 'form' });
     expect(blocked(withSection('site.search'))).toMatchObject({ blocker: 'search' });
     expect(blocked(withSection('media.video'))).toMatchObject({ blocker: 'video' });
-    for (const id of ['tabs.showcase', 'pricing.toggle', 'content.steps-media', 'content.pages', 'media.gallery', 'media.carousel']) expect(blocked(withSection(id)), id).toMatchObject({ blocker: 'code' });
+    for (const id of ['tabs.showcase', 'pricing.toggle', 'content.steps-media', 'content.pages', 'media.gallery', 'media.carousel'])
+      expect(blocked(withSection(id)), id).toMatchObject({ blocker: 'code' });
     // With the centred hero, the footer and the eight blocks below, every component Foundation's release declares
     // checked is listed here; the header and the Logo strip are checked by their placement alone.
     const checks = Object.entries(LOCKED_RELEASES.find((r) => r.id === 'foundation')!.staticHtml);
@@ -401,7 +509,10 @@ describe('what keeps a page’s scripts', () => {
 
   it('passes the Logo strip while it wraps, and keeps the scripts of a page with it as a ticker (#3496)', () => {
     const strip = withSection('logos.strip');
-    const nodeId = (s: ProjectState) => Object.values(s.pages[LANDING].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId].componentId === 'logos.strip')!.id;
+    const nodeId = (s: ProjectState) =>
+      Object.values(s.pages[LANDING].nodes).find(
+        (n) => n.kind === 'instance' && s.components[n.definitionId].componentId === 'logos.strip'
+      )!.id;
     const choose = (s: ProjectState, variants: unknown) => {
       const copy = structuredClone(s);
       (copy.pages[LANDING].nodes[nodeId(s)] as InstanceNode).variants = variants as InstanceNode['variants'];
@@ -409,10 +520,26 @@ describe('what keeps a page’s scripts', () => {
     };
     // Without a choice it takes the axis default, the wrapping row; so does a choice the axis no longer offers.
     expect(blocked(strip)).toBeNull();
-    expect(blocked(run(strip, { type: 'instance.setVariant', owner: page(LANDING), nodeId: nodeId(strip), axis: 'layout', variant: 'wrap' } as EditOperation))).toBeNull();
+    expect(
+      blocked(
+        run(strip, {
+          type: 'instance.setVariant',
+          owner: page(LANDING),
+          nodeId: nodeId(strip),
+          axis: 'layout',
+          variant: 'wrap'
+        } as EditOperation)
+      )
+    ).toBeNull();
     expect(blocked(choose(strip, { layout: 'marquee' }))).toBeNull();
     // The ticker, or a layout bound to data that could be it, keeps the page's scripts, with its own reason.
-    const ticker = run(strip, { type: 'instance.setVariant', owner: page(LANDING), nodeId: nodeId(strip), axis: 'layout', variant: 'ticker' } as EditOperation);
+    const ticker = run(strip, {
+      type: 'instance.setVariant',
+      owner: page(LANDING),
+      nodeId: nodeId(strip),
+      axis: 'layout',
+      variant: 'ticker'
+    } as EditOperation);
     const verdict = blocked(ticker);
     expect(verdict).toMatchObject({ blocker: 'ticker', name: 'Logo strip' });
     expect(staticHtmlReason(verdict!)).toBe('‘Logo strip’ needs JavaScript to move as a ticker.');
@@ -425,13 +552,25 @@ describe('what keeps a page’s scripts', () => {
       change(copy.components[def.id]);
       return copy;
     };
-    expect(blocked(manifest(choose(strip, { layout: 'marquee' }), (d) => (d.variantAxes!.layout.default = 'ticker')))).toMatchObject({ blocker: 'ticker' });
-    expect(blocked(manifest(choose(strip, { layout: 'compact' }), (d) => (d.variantAxes!.layout.options.compact = { label: 'Compact' })))).toBeNull();
+    expect(blocked(manifest(choose(strip, { layout: 'marquee' }), (d) => (d.variantAxes!.layout.default = 'ticker')))).toMatchObject({
+      blocker: 'ticker'
+    });
+    expect(
+      blocked(manifest(choose(strip, { layout: 'compact' }), (d) => (d.variantAxes!.layout.options.compact = { label: 'Compact' })))
+    ).toBeNull();
     expect(
       blocked(
         manifest(strip, (d) => {
           delete d.variantAxes!.layout;
-          d.properties.variant_layout = { type: 'enum', label: 'Layout', default: 'wrap', options: [{ value: 'wrap', label: 'Wrap' }, { value: 'ticker', label: 'Ticker' }] } as ComponentDefinition['properties'][string];
+          d.properties.variant_layout = {
+            type: 'enum',
+            label: 'Layout',
+            default: 'wrap',
+            options: [
+              { value: 'wrap', label: 'Wrap' },
+              { value: 'ticker', label: 'Ticker' }
+            ]
+          } as ComponentDefinition['properties'][string];
         })
       )
     ).toMatchObject({ blocker: 'ticker' });
@@ -440,12 +579,22 @@ describe('what keeps a page’s scripts', () => {
     // pages each get their own, in either order.
     const other = 'pg_other';
     const two = (first: 'wrap' | 'ticker') => {
-      let s = run(ticker, { type: 'page.create', pageId: other, title: 'Other', route: '/other/' }, { type: 'page.update', pageId: other, showHeader: false, preferStaticHtml: true });
+      let s = run(
+        ticker,
+        { type: 'page.create', pageId: other, title: 'Other', route: '/other/' },
+        { type: 'page.update', pageId: other, showHeader: false, preferStaticHtml: true }
+      );
       const def = s.pages[LANDING].nodes[nodeId(s)] as InstanceNode;
       s = run(s, { type: 'node.insert', owner: page(other), componentId: 'logos.strip', index: 0 } as EditOperation);
       const placed = Object.values(s.pages[other].nodes).find((n) => n.kind === 'instance') as InstanceNode;
       expect(placed.definitionId).toBe(def.definitionId);
-      s = run(s, { type: 'instance.setVariant', owner: page(LANDING), nodeId: def.id, axis: 'layout', variant: first }, { type: 'instance.setVariant', owner: page(other), nodeId: placed.id, axis: 'layout', variant: first === 'wrap' ? 'ticker' : 'wrap' } as EditOperation);
+      s = run(s, { type: 'instance.setVariant', owner: page(LANDING), nodeId: def.id, axis: 'layout', variant: first }, {
+        type: 'instance.setVariant',
+        owner: page(other),
+        nodeId: placed.id,
+        axis: 'layout',
+        variant: first === 'wrap' ? 'ticker' : 'wrap'
+      } as EditOperation);
       // The landing page is checked first: the wrapping strip before the ticker, then the ticker before the wrapping one.
       s = { ...s, site: { ...s.site, pageOrder: [LANDING, other, ...s.site.pageOrder.filter((id) => id !== LANDING && id !== other)] } };
       return staticPageIds(s);
@@ -456,29 +605,67 @@ describe('what keeps a page’s scripts', () => {
 
   it('holds the Logo strip’s ticker to its checked code: an edited copy is code it cannot vouch for, whatever its layout', () => {
     const strip = withSection('logos.strip');
-    const node = Object.values(strip.pages[LANDING].nodes).find((n) => n.kind === 'instance' && strip.components[n.definitionId].componentId === 'logos.strip') as InstanceNode;
+    const node = Object.values(strip.pages[LANDING].nodes).find(
+      (n) => n.kind === 'instance' && strip.components[n.definitionId].componentId === 'logos.strip'
+    ) as InstanceNode;
     const def = strip.components[node.definitionId];
-    const edited = { ...strip, components: { ...strip.components, [def.id]: { ...def, source: def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>') } } };
+    const edited = {
+      ...strip,
+      components: {
+        ...strip.components,
+        [def.id]: { ...def, source: def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>') }
+      }
+    };
     expect(blocked(edited)).toMatchObject({ blocker: 'code', name: def.name });
   });
 
   it('passes the Logo strip as both exports read it, without the editor’s markers, still by its layout', async () => {
     const strip = withSection('logos.strip');
-    const node = Object.values(strip.pages[LANDING].nodes).find((n) => n.kind === 'instance' && strip.components[n.definitionId].componentId === 'logos.strip') as InstanceNode;
+    const node = Object.values(strip.pages[LANDING].nodes).find(
+      (n) => n.kind === 'instance' && strip.components[n.definitionId].componentId === 'logos.strip'
+    ) as InstanceNode;
     const def = strip.components[node.definitionId];
     const unmarked = await withoutCodeMarkers(def.source!);
     expect(unmarked).not.toBe(def.source);
     const plain = { ...strip, components: { ...strip.components, [def.id]: { ...def, source: unmarked } } };
     expect(blocked(plain)).toBeNull();
-    expect(blocked(run(plain, { type: 'instance.setVariant', owner: page(LANDING), nodeId: node.id, axis: 'layout', variant: 'ticker' } as EditOperation))).toMatchObject({ blocker: 'ticker' });
+    expect(
+      blocked(
+        run(plain, {
+          type: 'instance.setVariant',
+          owner: page(LANDING),
+          nodeId: node.id,
+          axis: 'layout',
+          variant: 'ticker'
+        } as EditOperation)
+      )
+    ).toMatchObject({ blocker: 'ticker' });
   });
 
   it('passes the theme’s blocks in a layout’s slot, and finds one that needs scripts there', () => {
-    for (const block of ['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.audio', 'block.video']) {
+    for (const block of [
+      'block.feature',
+      'block.stat',
+      'block.testimonial',
+      'block.callout',
+      'block.download',
+      'block.facts',
+      'block.table',
+      'block.audio',
+      'block.video'
+    ]) {
       let s = landing();
-      const result = applyOperations(s, [{ type: 'node.insert', owner: page(LANDING), parentId: null, componentId: 'layout.section', index: 1 } as EditOperation]);
+      const result = applyOperations(s, [
+        { type: 'node.insert', owner: page(LANDING), parentId: null, componentId: 'layout.section', index: 1 } as EditOperation
+      ]);
       const section = result.results[0].nodeId as string;
-      s = run(result.state, { type: 'node.insert', owner: page(LANDING), parentId: section, slot: 'content', componentId: block } as EditOperation);
+      s = run(result.state, {
+        type: 'node.insert',
+        owner: page(LANDING),
+        parentId: section,
+        slot: 'content',
+        componentId: block
+      } as EditOperation);
       expect(Object.values(s.pages[LANDING].nodes).filter((n) => n.kind === 'instance')).toHaveLength(3);
       if (block === 'block.video') expect(blocked(s), block).toMatchObject({ blocker: 'video' });
       else expect(blocked(s), block).toBeNull();
@@ -498,10 +685,23 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked({ ...shown, components: { ...shown.components, [def.id]: subByDefault } })).toBeNull();
     // Links bound to the enclosing component's, or connected to a collection, render on the server like its own.
     expect(blocked(withHeader(shown, (n) => (n.props.links = { $prop: 'links' })))).toBeNull();
-    expect(blocked(withHeader(shown, (n) => (n.listSources = { links: { query: { collectionId: 'c_news' }, fields: { label: 'title' } } } as unknown as InstanceNode['listSources'])))).toBeNull();
+    expect(
+      blocked(
+        withHeader(
+          shown,
+          (n) =>
+            (n.listSources = {
+              links: { query: { collectionId: 'c_news' }, fields: { label: 'title' } }
+            } as unknown as InstanceNode['listSources'])
+        )
+      )
+    ).toBeNull();
     // Edited, it is code it cannot vouch for; as both exports read it, without the editor's markers, it is the theme's.
     const withSource = (source: string) => ({ ...shown, components: { ...shown.components, [def.id]: { ...def, source } } });
-    expect(blocked(withSource(def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>')))).toMatchObject({ blocker: 'code', part: 'header' });
+    expect(blocked(withSource(def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>')))).toMatchObject({
+      blocker: 'code',
+      part: 'header'
+    });
     const unmarked = await withoutCodeMarkers(def.source!);
     expect(unmarked).not.toBe(def.source);
     expect(blocked(withSource(unmarked))).toBeNull();
@@ -516,7 +716,9 @@ describe('what keeps a page’s scripts', () => {
     expect(headerNode(noticed).props.sticky ?? true).toBe(true);
     const v = blocked(noticed)!;
     expect(v).toMatchObject({ blocker: 'notice', part: 'header', name: 'Header' });
-    expect(staticHtmlReason(v)).toBe('‘Header’ in the shared header needs JavaScript to keep its notice from covering the page while it sticks.');
+    expect(staticHtmlReason(v)).toBe(
+      '‘Header’ in the shared header needs JavaScript to keep its notice from covering the page while it sticks.'
+    );
     expect(staticPageIds(noticed)).toEqual([]);
     expect(generateProject(noticed).has(staticPageModule(noticed.pages[LANDING]))).toBe(false);
     // A header that scrolls away with the page, or a notice of nothing but spaces, needs no measuring.
@@ -536,19 +738,45 @@ describe('what keeps a page’s scripts', () => {
       delete n.props.sticky;
     });
     expect(blocked(unset)).toBeNull();
-    expect(blocked(defaults(unset, (d) => ((d.properties.notice as { default: unknown }).default = notice)))).toMatchObject({ blocker: 'notice' });
-    expect(blocked(defaults(withHeader(noticed, (n) => delete n.props.sticky), (d) => ((d.properties.sticky as { default: unknown }).default = false)))).toBeNull();
+    expect(blocked(defaults(unset, (d) => ((d.properties.notice as { default: unknown }).default = notice)))).toMatchObject({
+      blocker: 'notice'
+    });
+    expect(
+      blocked(
+        defaults(
+          withHeader(noticed, (n) => delete n.props.sticky),
+          (d) => ((d.properties.sticky as { default: unknown }).default = false)
+        )
+      )
+    ).toBeNull();
     // An empty value takes the default, as the generator writes it; one of another kind sticks by default too.
     const noticeByDefault = (d: ComponentDefinition) => ((d.properties.notice as { default: unknown }).default = notice);
-    expect(blocked(defaults(withHeader(shown, (n) => (n.props.notice = null)), noticeByDefault))).toMatchObject({ blocker: 'notice' });
+    expect(
+      blocked(
+        defaults(
+          withHeader(shown, (n) => (n.props.notice = null)),
+          noticeByDefault
+        )
+      )
+    ).toMatchObject({ blocker: 'notice' });
     // A notice of its own of nothing but spaces is a cleared one, whatever the default says.
-    expect(blocked(defaults(withHeader(shown, (n) => (n.props.notice = '  ')), noticeByDefault))).toBeNull();
+    expect(
+      blocked(
+        defaults(
+          withHeader(shown, (n) => (n.props.notice = '  ')),
+          noticeByDefault
+        )
+      )
+    ).toBeNull();
     expect(blocked(withHeader(noticed, (n) => (n.props.sticky = null)))).toMatchObject({ blocker: 'notice' });
     expect(blocked(withHeader(noticed, (n) => (n.props.sticky = 'no')))).toMatchObject({ blocker: 'notice' });
     // Values it cannot read: bound, damaged.
     expect(blocked(withHeader(shown, (n) => (n.props.notice = { $prop: 'notice' })))).toMatchObject({ blocker: 'unknown', part: 'header' });
     expect(blocked(withHeader(shown, (n) => (n.props.notice = 42)))).toMatchObject({ blocker: 'unknown', part: 'header' });
-    expect(blocked(withHeader(noticed, (n) => (n.props.sticky = { $prop: 'sticky' })))).toMatchObject({ blocker: 'unknown', part: 'header' });
+    expect(blocked(withHeader(noticed, (n) => (n.props.sticky = { $prop: 'sticky' })))).toMatchObject({
+      blocker: 'unknown',
+      part: 'header'
+    });
     // Told not to stick, it still pins where its own style places it.
     const unstuck = (overrides: unknown) =>
       withHeader(noticed, (n) => {
@@ -559,8 +787,12 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(unstuck({ root: { desktop: { position: 'sticky' } } }))).toMatchObject({ blocker: 'notice' });
     // A position no control offers may pin it too; one that scrolls with the page, or another part's, does not.
     expect(blocked(unstuck({ root: { base: { position: 'fixed' } } }))).toMatchObject({ blocker: 'notice' });
-    expect(blocked(unstuck({ root: { base: { position: 'absolute', customCss: 'background-position: top' }, phone: { position: 'static' } } }))).toBeNull();
-    expect(blocked(unstuck({ root: { base: { position: 'relative', paddingBlock: '1rem' } }, brand: { base: { position: 'sticky' } } }))).toBeNull();
+    expect(
+      blocked(unstuck({ root: { base: { position: 'absolute', customCss: 'background-position: top' }, phone: { position: 'static' } } }))
+    ).toBeNull();
+    expect(
+      blocked(unstuck({ root: { base: { position: 'relative', paddingBlock: '1rem' } }, brand: { base: { position: 'sticky' } } }))
+    ).toBeNull();
     expect(blocked(unstuck({ root: 'sticky' }))).toMatchObject({ blocker: 'unknown' });
     // A submenu changes nothing: the notice is what keeps the scripts.
     expect(blocked(withSubmenu(noticed))).toMatchObject({ blocker: 'notice' });
@@ -569,7 +801,11 @@ describe('what keeps a page’s scripts', () => {
   it('judges each placement of the header by its own notice, whichever page is looked at first', () => {
     const s0 = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
     const def = headerNode(s0).definitionId;
-    const s = run(s0, { type: 'page.create', pageId: 'pg_menu', title: 'Menu', route: '/menu/' }, { type: 'page.update', pageId: 'pg_menu', showHeader: false, preferStaticHtml: true });
+    const s = run(
+      s0,
+      { type: 'page.create', pageId: 'pg_menu', title: 'Menu', route: '/menu/' },
+      { type: 'page.update', pageId: 'pg_menu', showHeader: false, preferStaticHtml: true }
+    );
     // The header placed in the page's own content (the editor never inserts one, but a document can hold it).
     const placed = structuredClone(headerNode(s));
     placed.id = 'n_menu';
@@ -584,23 +820,38 @@ describe('what keeps a page’s scripts', () => {
 
   it('keeps the scripts of a list visitors search, filter and sort, but not of one only connected to a collection', () => {
     const s = withSection('team.grid');
-    const team = Object.values(s.pages[LANDING].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId].id === 'foundation.team.grid') as InstanceNode;
+    const team = Object.values(s.pages[LANDING].nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId].id === 'foundation.team.grid'
+    ) as InstanceNode;
     const connect = (browse: boolean) => {
       const copy = structuredClone(s);
-      (copy.pages[LANDING].nodes[team.id] as InstanceNode).listSources = { people: { query: { collectionId: 'c_team' }, fields: { name: 'title' }, ...(browse ? { browse: true } : {}) } } as unknown as InstanceNode['listSources'];
+      (copy.pages[LANDING].nodes[team.id] as InstanceNode).listSources = {
+        people: { query: { collectionId: 'c_team' }, fields: { name: 'title' }, ...(browse ? { browse: true } : {}) }
+      } as unknown as InstanceNode['listSources'];
       return copy;
     };
     expect(blocked(connect(false))).toBeNull();
     expect(blocked(connect(true))).toMatchObject({ blocker: 'filter', name: 'Team' });
     // One whose query compares a date with today is kept to each visitor's date by its script (#2266).
     const upcoming = structuredClone(s);
-    (upcoming.pages[LANDING].nodes[team.id] as InstanceNode).listSources = { people: { query: { collectionId: 'c_team', where: [{ field: 'publishedAt', op: 'gte', value: 'today' }] }, fields: { name: 'title' } } } as unknown as InstanceNode['listSources'];
+    (upcoming.pages[LANDING].nodes[team.id] as InstanceNode).listSources = {
+      people: { query: { collectionId: 'c_team', where: [{ field: 'publishedAt', op: 'gte', value: 'today' }] }, fields: { name: 'title' } }
+    } as unknown as InstanceNode['listSources'];
     expect(blocked(upcoming)).toMatchObject({ blocker: 'today', name: 'Team' });
     // A text that reads "today" is that text: the list is fixed when the site is generated.
-    const events = run(s, { type: 'collection.create', collectionId: 'events', kind: 'structured', hasBody: false, pages: { detail: false, archive: false }, fields: { when: { type: 'date', label: 'Date' } } } as EditOperation);
+    const events = run(s, {
+      type: 'collection.create',
+      collectionId: 'events',
+      kind: 'structured',
+      hasBody: false,
+      pages: { detail: false, archive: false },
+      fields: { when: { type: 'date', label: 'Date' } }
+    } as EditOperation);
     const source = (field: string) => {
       const copy = structuredClone(events);
-      (copy.pages[LANDING].nodes[team.id] as InstanceNode).listSources = { people: { query: { collectionId: 'events', where: [{ field, op: 'eq', value: 'today' }] }, fields: { name: 'title' } } } as unknown as InstanceNode['listSources'];
+      (copy.pages[LANDING].nodes[team.id] as InstanceNode).listSources = {
+        people: { query: { collectionId: 'events', where: [{ field, op: 'eq', value: 'today' }] }, fields: { name: 'title' } }
+      } as unknown as InstanceNode['listSources'];
       return copy;
     };
     expect(blocked(source('title'))).toBeNull();
@@ -613,7 +864,10 @@ describe('what keeps a page’s scripts', () => {
     const hero = Object.values(s.pages[LANDING].nodes).find((n) => n.kind === 'instance') as InstanceNode;
     const def = s.components[hero.definitionId];
     const withSource = (source: string) => ({ ...s, components: { ...s.components, [def.id]: { ...def, source } } });
-    expect(blocked(withSource(def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>')))).toMatchObject({ blocker: 'code', name: def.name });
+    expect(blocked(withSource(def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>')))).toMatchObject({
+      blocker: 'code',
+      name: def.name
+    });
     // As both exports read it, without the editor's markers, the same code is still the theme's.
     const unmarked = await withoutCodeMarkers(def.source!);
     expect(unmarked).not.toBe(def.source);
@@ -628,7 +882,9 @@ describe('what keeps a page’s scripts', () => {
     const offered = run(searching, { type: 'node.insert', owner: page(home), componentId: 'site.search', index: 0 } as EditOperation);
     expect(blocked(offered)).toMatchObject({ blocker: 'search-tool' });
     // The site's own head code and integrations run on a page without SvelteKit's scripts as on any other.
-    expect(blocked(run(landing(), { type: 'site.update', headCode: '<script src="https://stats.example/a.js" defer></script>' }))).toBeNull();
+    expect(
+      blocked(run(landing(), { type: 'site.update', headCode: '<script src="https://stats.example/a.js" defer></script>' }))
+    ).toBeNull();
   });
 
   it('finds what needs scripts anywhere in a design: nested, in a slot or its fallback, on either side of a condition', () => {
@@ -655,18 +911,62 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(design((d) => (el(d, 'inner').action = 'link')))).toBeNull();
     expect(blocked(design((d) => (el(d, 'inner').appear = 'fade')))).toMatchObject({ blocker: 'appear' });
     expect(blocked(design((d) => (el(d, 'inner').overlay = 'dialog' as ElementNode['overlay'])))).toMatchObject({ blocker: 'state' });
-    expect(blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'link', link: { type: 'none' }, label: 'Open', appearance: 'primary', stateAction: { state: 'open', action: 'toggle' } } as unknown as ElementNode)))).toMatchObject({ blocker: 'state' });
+    expect(
+      blocked(
+        design(
+          (d) =>
+            (d.tree!.nodes.list = {
+              id: 'list',
+              kind: 'link',
+              link: { type: 'none' },
+              label: 'Open',
+              appearance: 'primary',
+              stateAction: { state: 'open', action: 'toggle' }
+            } as unknown as ElementNode)
+        )
+      )
+    ).toMatchObject({ blocker: 'state' });
     // A condition that hides it today still leaves it in the page's code.
-    expect(blocked(design((d) => Object.assign(el(d, 'inner'), { when: { $prop: 'never' }, appear: 'fade' })))).toMatchObject({ blocker: 'appear' });
-    expect(blocked(design((d) => Object.assign(el(d, 'list'), { unless: { $prop: 'always' }, carousel: true })))).toMatchObject({ blocker: 'carousel' });
-    expect(blocked(design((d) => (d.state = { open: { type: 'boolean', label: 'Open', initial: false } })))).toMatchObject({ blocker: 'state' });
-    expect(blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'repeat', list: { $prop: 'items' }, children: [], filter: { field: 'kind' } })))).toMatchObject({ blocker: 'filter' });
+    expect(blocked(design((d) => Object.assign(el(d, 'inner'), { when: { $prop: 'never' }, appear: 'fade' })))).toMatchObject({
+      blocker: 'appear'
+    });
+    expect(blocked(design((d) => Object.assign(el(d, 'list'), { unless: { $prop: 'always' }, carousel: true })))).toMatchObject({
+      blocker: 'carousel'
+    });
+    expect(blocked(design((d) => (d.state = { open: { type: 'boolean', label: 'Open', initial: false } })))).toMatchObject({
+      blocker: 'state'
+    });
+    expect(
+      blocked(
+        design(
+          (d) => (d.tree!.nodes.list = { id: 'list', kind: 'repeat', list: { $prop: 'items' }, children: [], filter: { field: 'kind' } })
+        )
+      )
+    ).toMatchObject({ blocker: 'filter' });
     // A collection's entries visitors search, filter and sort; the same entries only shown are plain.
-    const query = (browse: boolean) => design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'repeat', list: { $query: { collectionId: 'c_news' }, ...(browse ? { browse: true } : {}) }, children: [] } as unknown as ElementNode));
+    const query = (browse: boolean) =>
+      design(
+        (d) =>
+          (d.tree!.nodes.list = {
+            id: 'list',
+            kind: 'repeat',
+            list: { $query: { collectionId: 'c_news' }, ...(browse ? { browse: true } : {}) },
+            children: []
+          } as unknown as ElementNode)
+      );
     expect(blocked(query(true))).toMatchObject({ blocker: 'filter', name: 'Note' });
     expect(blocked(query(false))).toBeNull();
     // A loop over a query comparing a date with today, and one comparing with a fixed date (#2266).
-    const dated = (value: string) => design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'repeat', list: { $query: { collectionId: 'c_news', where: [{ field: 'publishedAt', op: 'lt', value }] } }, children: [] } as unknown as ElementNode));
+    const dated = (value: string) =>
+      design(
+        (d) =>
+          (d.tree!.nodes.list = {
+            id: 'list',
+            kind: 'repeat',
+            list: { $query: { collectionId: 'c_news', where: [{ field: 'publishedAt', op: 'lt', value }] } },
+            children: []
+          } as unknown as ElementNode)
+      );
     expect(blocked(dated('today'))).toMatchObject({ blocker: 'today', name: 'Note' });
     expect(blocked(dated('2026-05-01'))).toBeNull();
     // A slot's fallback, shown while a placement gives it nothing.
@@ -704,21 +1004,42 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(off(innerEntering))).toMatchObject({ blocker: 'appear', name: 'Note' });
 
     // A design inside another: the inner one's state keeps the page's scripts, named as the inner one.
-    const inner = projectDesign(s, { componentId: 'project.toggle', name: 'Toggle', properties: {}, parts: { root: { nodeId: 'root', label: 'Toggle' } }, build: (b) => b.el('root', 'div', {}, []) });
-    s = { ...s, components: { ...s.components, [inner.id]: { ...inner, state: { open: { type: 'boolean', label: 'Open', initial: false } } } } };
-    const nested = design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'instance', definitionId: inner.id, props: {} } as InstanceNode));
+    const inner = projectDesign(s, {
+      componentId: 'project.toggle',
+      name: 'Toggle',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Toggle' } },
+      build: (b) => b.el('root', 'div', {}, [])
+    });
+    s = {
+      ...s,
+      components: { ...s.components, [inner.id]: { ...inner, state: { open: { type: 'boolean', label: 'Open', initial: false } } } }
+    };
+    const nested = design(
+      (d) => (d.tree!.nodes.list = { id: 'list', kind: 'instance', definitionId: inner.id, props: {} } as InstanceNode)
+    );
     expect(blocked(nested)).toMatchObject({ blocker: 'state', name: 'Toggle' });
     // A design that places itself, and one that names a component or node the project does not have.
-    expect(blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'instance', definitionId: note.id, props: {} } as InstanceNode)))).toMatchObject({ blocker: 'cycle' });
-    expect(blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'instance', definitionId: 'gone', props: {} } as InstanceNode)))).toMatchObject({ blocker: 'missing' });
+    expect(
+      blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'instance', definitionId: note.id, props: {} } as InstanceNode)))
+    ).toMatchObject({ blocker: 'cycle' });
+    expect(
+      blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'instance', definitionId: 'gone', props: {} } as InstanceNode)))
+    ).toMatchObject({ blocker: 'missing' });
     expect(blocked(design((d) => el(d, 'inner').children.push('nowhere')))).toMatchObject({ blocker: 'missing' });
-    expect(blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'widget' } as unknown as ElementNode)))).toMatchObject({ blocker: 'unknown' });
+    expect(blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'widget' } as unknown as ElementNode)))).toMatchObject({
+      blocker: 'unknown'
+    });
   });
 
   it('says why in words, naming the component and the shared part it is in', () => {
     expect(staticHtmlReason({ static: false, blocker: 'form', name: 'Contact form' })).toBe('‘Contact form’ needs JavaScript to send.');
-    expect(staticHtmlReason({ static: false, blocker: 'code', part: 'header', name: 'Header' })).toBe('‘Header’ in the shared header may need JavaScript.');
-    expect(staticHtmlReason({ static: false, blocker: 'appear', part: 'footer' })).toBe('The shared footer needs JavaScript for its entrance.');
+    expect(staticHtmlReason({ static: false, blocker: 'code', part: 'header', name: 'Header' })).toBe(
+      '‘Header’ in the shared header may need JavaScript.'
+    );
+    expect(staticHtmlReason({ static: false, blocker: 'appear', part: 'footer' })).toBe(
+      'The shared footer needs JavaScript for its entrance.'
+    );
     expect(staticHtmlReason({ static: false, blocker: 'carousel' })).toBe('Something on this page needs JavaScript for its carousel.');
     expect(staticHtmlReason({ static: false, blocker: 'draft' })).toBe('Drafts are left out of the website.');
   });
@@ -730,7 +1051,14 @@ describe('a project’s own route files', () => {
     roots.push(dir);
     mkdirSync(join(dir, 'src/routes/services/design'), { recursive: true });
     const path = 'src/routes/services/design/+page.js';
-    const ours = new Set(['src/routes/+layout.svelte', 'src/routes/+layout.js', 'src/routes/+page.svelte', 'src/routes/services/+page.svelte', 'src/routes/services/+page.js', 'src/routes/services/design/+page.svelte']);
+    const ours = new Set([
+      'src/routes/+layout.svelte',
+      'src/routes/+layout.js',
+      'src/routes/+page.svelte',
+      'src/routes/services/+page.svelte',
+      'src/routes/services/+page.js',
+      'src/routes/services/design/+page.svelte'
+    ]);
     for (const p of ours) writeFileSync(join(dir, p), '\n');
     const claimed = (p: string) => ours.has(p);
     expect(ownRouteFiles(dir, path, claimed)).toBe(false);
@@ -790,7 +1118,12 @@ describe('a project’s own route files', () => {
     writeFileSync(join(outside, '+page.js'), STATIC_PAGE_JS);
     writeFileSync(join(outside, '+page.ts'), '\n');
     const escape = `src/routes/${posix.relative(join(dir, 'src/routes'), outside).split('\\').join('/')}/+page.js`;
-    writeFileSync(join(dir, 'siteorigin/generated-manifest.json'), JSON.stringify({ files: { ...files, 'src/routes/other/+page.js': sha256Hex('export const csr = true;\n'), [escape]: sha256Hex(STATIC_PAGE_JS) } }));
+    writeFileSync(
+      join(dir, 'siteorigin/generated-manifest.json'),
+      JSON.stringify({
+        files: { ...files, 'src/routes/other/+page.js': sha256Hex('export const csr = true;\n'), [escape]: sha256Hex(STATIC_PAGE_JS) }
+      })
+    );
     await settlePageModules(dir);
     expect(readFileSync(join(dir, 'src/routes/other/+page.js'), 'utf8')).toBe('export const csr = true;\n');
     expect(readFileSync(join(outside, '+page.js'), 'utf8')).toBe(STATIC_PAGE_JS);
@@ -799,7 +1132,9 @@ describe('a project’s own route files', () => {
     await settlePageModules(dir);
     expect(existsSync(join(dir, path))).toBe(false);
     expect(readFileSync(join(dir, 'src/routes/landing/+page.ts'), 'utf8')).toBe('export const prerender = true;\n');
-    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files).toEqual({ 'src/routes/landing/+page.svelte': 'abc' });
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files).toEqual({
+      'src/routes/landing/+page.svelte': 'abc'
+    });
   });
 
   it('keeps a page with one of its own on its own module, and serves no page as plain HTML while generated code is edited outside the app', async () => {
@@ -831,13 +1166,18 @@ describe('a project’s own route files', () => {
       const heroPath = defFile(s.state.components[hero.definitionId]);
       const heroFile = join(dir, heroPath);
       const generatedHero = readFileSync(heroFile, 'utf8');
-      writeFileSync(heroFile, generatedHero.replace('</script>', "\n\timport { onMount } from 'svelte';\n\tonMount(() => console.log('hi'));\n</script>"));
+      writeFileSync(
+        heroFile,
+        generatedHero.replace('</script>', "\n\timport { onMount } from 'svelte';\n\tonMount(() => console.log('hi'));\n</script>")
+      );
       await s.apply({ operations: [{ type: 'page.update', pageId: LANDING, title: 'Landing again' }] }, { label: 'Rename' });
       expect(s.conflicts.map((c) => c.path)).toContain(heroPath);
       expect(existsSync(module)).toBe(false);
       expect(s.keptPageModules).toEqual(['src/routes/landing/+page.js']);
       expect(existsSync(join(dir, '.siteorigin/cache/dev/src/routes/landing/+page.js'))).toBe(false);
-      expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files).not.toHaveProperty('src/routes/landing/+page.js');
+      expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files).not.toHaveProperty(
+        'src/routes/landing/+page.js'
+      );
       // Restored, the page is plain again.
       writeFileSync(heroFile, generatedHero);
       await s.apply({ operations: [{ type: 'page.update', pageId: LANDING, title: 'Landing' }] }, { label: 'Rename' });
@@ -850,7 +1190,9 @@ describe('a project’s own route files', () => {
       await s.apply({ operations: [{ type: 'page.update', pageId: LANDING, preferStaticHtml: false }] }, { label: 'Load scripts' });
       expect(readFileSync(module, 'utf8')).toContain('// mine');
       expect(s.conflicts.find((c) => c.path === 'src/routes/landing/+page.js')?.reason).toContain('route module');
-      expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files).toHaveProperty('src/routes/landing/+page.js');
+      expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files).toHaveProperty(
+        'src/routes/landing/+page.js'
+      );
     } finally {
       await s.close();
     }

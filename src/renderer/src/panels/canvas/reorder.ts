@@ -24,14 +24,31 @@ export interface ReorderContext {
   pageBehind: () => boolean;
   post: (type: string, payload?: unknown) => void;
   descFor: (ref: ElementRef | null, via?: ElementRef | null) => BridgeDesc | null;
-  shownFrame: () => { wrap: DOMRect; scroller: { left: number; top: number; right: number; bottom: number }; view: { left: number; top: number; right: number; bottom: number }; clip: { left: number; top: number; right: number; bottom: number } } | null;
+  shownFrame: () => {
+    wrap: DOMRect;
+    scroller: { left: number; top: number; right: number; bottom: number };
+    view: { left: number; top: number; right: number; bottom: number };
+    clip: { left: number; top: number; right: number; bottom: number };
+  } | null;
   currentZoom: () => number;
   announcedMove: (move: () => Promise<unknown>) => Promise<void>;
 }
 
 /** Drag a selected element to reorder it among its siblings, with a live insertion indicator. */
 export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerEvent) {
-  const { canvasRef, insertPoint, measureWaiters, setDragging, setReorder, pageBehind, post, descFor, shownFrame, currentZoom, announcedMove } = ctx;
+  const {
+    canvasRef,
+    insertPoint,
+    measureWaiters,
+    setDragging,
+    setReorder,
+    pageBehind,
+    post,
+    descFor,
+    shownFrame,
+    currentZoom,
+    announcedMove
+  } = ctx;
   e.preventDefault();
   const s = getState();
   const t = structuralTarget(s.selection);
@@ -60,7 +77,17 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     // A sibling the page cannot show (no placement) is asked for by a descriptor that matches nothing.
     // Siblings share the selection's repeated item, so every box comes from the same copy of the list.
     const itemPath = s.selection?.itemPath;
-    post('measure', { requestId, descs: info.list.map((id) => descFor({ owner: t.owner, instancePath: [], nodeId: id, ...(itemPath?.length ? { itemPath } : {}) }) ?? { ctx: '', node: '', items: '' }) });
+    post('measure', {
+      requestId,
+      descs: info.list.map(
+        (id) =>
+          descFor({ owner: t.owner, instancePath: [], nodeId: id, ...(itemPath?.length ? { itemPath } : {}) }) ?? {
+            ctx: '',
+            node: '',
+            items: ''
+          }
+      )
+    });
     setTimeout(() => resolve(null), 1500);
   });
   window.removeEventListener('pointerup', early);
@@ -119,15 +146,26 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     setReorder(null);
     document.documentElement.classList.remove('insert-dragging', 'drop-refused');
     if (commit && to !== null && !dropReaches(shown, from, to, order)) {
-      toast('Its Order style keeps it out of that spot at this size, so it stays where it was. Change Order in its styles to move it there.', 'info');
+      toast(
+        'Its Order style keeps it out of that spot at this size, so it stays where it was. Change Order in its styles to move it there.',
+        'info'
+      );
       return;
     }
     const index = commit && to !== null ? moveIndex(shown, from, to, order) : null;
     if (index === null) return;
     // The siblings were measured on the page before a save that has since reached the editor (#755): where it would
     // go was read from the page before the save.
-    if (getState().snapshot?.revision !== revision || pageBehind()) return void toast(`${name} wasn’t moved: the page was still updating. Drag it again.`, 'info');
-    void announcedMove(() => applyOps([{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }], editLabel(st, 'Move', t), undefined, revision));
+    if (getState().snapshot?.revision !== revision || pageBehind())
+      return void toast(`${name} wasn’t moved: the page was still updating. Drag it again.`, 'info');
+    void announcedMove(() =>
+      applyOps(
+        [{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }],
+        editLabel(st, 'Move', t),
+        undefined,
+        revision
+      )
+    );
   };
   const up = () => end(true);
   const cancel = () => end(false);

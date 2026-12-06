@@ -7,7 +7,18 @@
 import assert from 'node:assert/strict';
 import { cpSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, chooseMenu, desktopCursor, desktopIntents, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import {
+  MOD,
+  answerChoosers,
+  chooseMenu,
+  desktopCursor,
+  desktopIntents,
+  eventually,
+  launch,
+  openInspector,
+  scratch,
+  step
+} from './harness.mjs';
 
 const { WORK, cleanup } = scratch('lifecycle');
 const dirA = join(WORK, 'sites', 'quayside-studio');
@@ -56,14 +67,22 @@ async function typeDraft(field, text) {
 }
 
 step('create a Business site');
-const created = await win.evaluate((o) => window.builder.projects.create(o), { name: 'Quayside Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const created = await win.evaluate((o) => window.builder.projects.create(o), {
+  name: 'Quayside Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 assert.ok(created.ok, `project created: ${created.message ?? ''}`);
 await win.waitForSelector('.editor');
 await openInspector(win);
 
 step('Cmd+S in a focused Search title saves it (the explicit save the lifecycle actions now share)');
 // Search & sharing starts collapsed (#3764).
-if ((await await inspector().locator('button.section-head', { hasText: 'Search & sharing' }).first().getAttribute('aria-expanded')) !== 'true') await await inspector().locator('button.section-head', { hasText: 'Search & sharing' }).first().click();
+if (
+  (await await inspector().locator('button.section-head', { hasText: 'Search & sharing' }).first().getAttribute('aria-expanded')) !== 'true'
+)
+  await await inspector().locator('button.section-head', { hasText: 'Search & sharing' }).first().click();
 const browserTitle = inspector().getByRole('textbox', { name: 'Search title', exact: true });
 await browserTitle.fill('Quayside Studio | Home');
 await win.keyboard.press(`${MOD}+s`);
@@ -76,7 +95,9 @@ await heading.fill('Committed before the draft');
 await heading.evaluate((el) => el.blur());
 await eventually(async () => assert.equal((await announced().innerText()).trim(), 'All changes saved', 'a completed save is announced'));
 await typeDraft(heading, 'Kept through Close Project');
-await eventually(async () => assert.ok(!(await announced().innerText()).includes('All changes saved'), 'the status region stops claiming everything is saved'));
+await eventually(async () =>
+  assert.ok(!(await announced().innerText()).includes('All changes saved'), 'the status region stops claiming everything is saved')
+);
 
 step('File > Close Project saves the focused Inspector field');
 await menu('Close Project');
@@ -109,7 +130,9 @@ await dialog.waitFor();
 assert.match(await dialog.innerText(), /Title/, 'the question names the field');
 await win.waitForTimeout(800);
 await dialog.getByRole('button', { name: 'Keep editing' }).click();
-await eventually(async () => assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'focus is back in the title field'));
+await eventually(async () =>
+  assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'focus is back in the title field')
+);
 assert.equal(await titleField().inputValue(), '', 'what was typed is still there');
 assert.equal(await status().innerText(), 'Unsaved change', 'the toolbar says the returned text is not saved');
 assert.equal(await win.locator('.editor').count(), 1, 'the project stayed open');
@@ -119,23 +142,33 @@ step('closing the window or quitting with an invalid draft asks too, and Keep ed
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
 await dialog.waitFor();
 await dialog.getByRole('button', { name: 'Keep editing' }).click();
-await eventually(async () => assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'back in the title field'));
+await eventually(async () =>
+  assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'back in the title field')
+);
 assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1, 'the window stayed open');
 await app.evaluate(({ app: a }) => a.quit());
 await dialog.waitFor();
 await dialog.getByRole('button', { name: 'Keep editing' }).click();
-await eventually(async () => assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'back in the title field again'));
+await eventually(async () =>
+  assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'back in the title field again')
+);
 assert.equal(await titleField().inputValue(), '', 'the typed text survived both questions');
 assert.equal(await win.locator('.editor').count(), 1, 'the app is still running with the project open');
 
 step('the App menu’s All projects leaves by the same route: it asks, and Keep editing keeps the editor (#517, #2888)');
 const mark = win.locator('.toolbar').getByRole('button', { name: 'App', exact: true });
-assert.equal(await mark.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')), 'no-drag', 'the mark is a click target inside the drag region');
+assert.equal(
+  await mark.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
+  'no-drag',
+  'the mark is a click target inside the drag region'
+);
 await mark.click();
 await win.getByRole('menuitem', { name: 'All projects', exact: true }).click();
 await dialog.waitFor();
 await dialog.getByRole('button', { name: 'Keep editing' }).click();
-await eventually(async () => assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'focus is back in the title field'));
+await eventually(async () =>
+  assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'focus is back in the title field')
+);
 assert.equal(await titleField().inputValue(), '', 'what was typed is still there');
 assert.equal(await win.locator('.editor').count(), 1, 'the project stayed open');
 assert.equal(await win.locator('.welcome').count(), 0, 'Welcome never appeared');
@@ -151,7 +184,14 @@ assert.equal(homeDoc(dirB).title, homeTitle, 'the saved title is unchanged');
 const openDir = () => win.evaluate(() => window.builder.project.snapshot().then((s) => s?.dir ?? null));
 /** The next Open Project picker answers with the project in `dir`: macOS's picker takes the folder, the others its
  *  manifest. One picker each: every open that shows one answers it again. */
-const pickFolder = (dir) => answerChoosers(app, [{ dialog: 'open', title: 'Open a SiteOrigin Builder project', paths: [process.platform === 'darwin' ? dir : join(dir, 'siteorigin.project.json')] }]);
+const pickFolder = (dir) =>
+  answerChoosers(app, [
+    {
+      dialog: 'open',
+      title: 'Open a SiteOrigin Builder project',
+      paths: [process.platform === 'darwin' ? dir : join(dir, 'siteorigin.project.json')]
+    }
+  ]);
 /** The open project is still the one being edited: no Welcome, the same project, the hero still selected. */
 async function stillEditing(dir, text, what) {
   assert.equal(await win.locator('.welcome').count(), 0, `${what}: Welcome never appeared`);
@@ -196,7 +236,11 @@ const damaged = win.getByRole('dialog', { name: 'Couldn’t open project' });
 async function saidDamaged(dir) {
   await damaged.waitFor();
   assert.match(await damaged.innerText(), /Could not read siteorigin\.project\.json: it is incomplete or damaged \(not valid JSON\)\./);
-  assert.equal((await damaged.locator('.path-text').textContent())?.replace(/\u200b/g, ''), realpathSync(dir), 'the dialog shows the damaged project’s folder');
+  assert.equal(
+    (await damaged.locator('.path-text').textContent())?.replace(/\u200b/g, ''),
+    realpathSync(dir),
+    'the dialog shows the damaged project’s folder'
+  );
   await damaged.getByRole('button', { name: 'Close', exact: true }).last().click();
   await damaged.waitFor({ state: 'detached' });
 }
@@ -231,14 +275,20 @@ await win.waitForSelector('.welcome');
 const openRecent = (dir) =>
   eventually(async () => {
     const clicked = await win.evaluate((d) => {
-      const card = [...document.querySelectorAll('.recent-card')].find((b) => b.querySelector('.where .sr-only')?.textContent === d && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+      const card = [...document.querySelectorAll('.recent-card')].find(
+        (b) => b.querySelector('.where .sr-only')?.textContent === d && !b.disabled && b.getAttribute('aria-disabled') !== 'true'
+      );
       card?.click();
       return !!card;
     }, realpathSync(dir));
     assert.equal(clicked, true, 'the recent project can be chosen');
   });
 // A listed project can be taken off the list from the dialog, which leaves its folder as it was.
-const listed = (dir) => win.evaluate((d) => [...document.querySelectorAll('.recent-card')].filter((c) => c.querySelector('.where .sr-only')?.textContent === d).length, realpathSync(dir));
+const listed = (dir) =>
+  win.evaluate(
+    (d) => [...document.querySelectorAll('.recent-card')].filter((c) => c.querySelector('.where .sr-only')?.textContent === d).length,
+    realpathSync(dir)
+  );
 writeFileSync(manifestB, goodManifest.slice(0, 40));
 await openRecent(dirB);
 await damaged.waitFor();
@@ -246,7 +296,13 @@ assert.equal(await listed(dirB), 1, 'the damaged project is listed');
 await damaged.getByRole('button', { name: 'Remove from Recent projects' }).click();
 await damaged.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await listed(dirB), 0, 'Welcome no longer lists it'));
-await eventually(async () => assert.equal(await win.evaluate(() => !!document.activeElement?.classList.contains('recent-card')), true, 'focus moves on to another card'));
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => !!document.activeElement?.classList.contains('recent-card')),
+    true,
+    'focus moves on to another card'
+  )
+);
 assert.equal(readFileSync(manifestB, 'utf8'), goodManifest.slice(0, 40), 'its folder is untouched');
 // Already trusted (a recent project): the damage is explained the same way, and the card opens it once repaired.
 const manifestA = join(dirA, 'siteorigin.project.json');
@@ -279,7 +335,9 @@ assert.equal(await mark.evaluate((el) => el.tabIndex), 0, 'the mark is in the ta
 await mark.focus();
 await win.keyboard.press('Space');
 // The menu opens from the keyboard on its first item, All projects.
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'All projects', 'the keyboard is on All projects'));
+await eventually(async () =>
+  assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'All projects', 'the keyboard is on All projects')
+);
 await win.keyboard.press('Enter');
 await win.waitForSelector('.welcome');
 assert.equal(savedHeading(dirA), 'Kept through All projects', 'the typed heading is on disk');
@@ -299,12 +357,16 @@ await win.getByRole('button', { name: /^New project…/ }).click();
 const longForm = win.getByRole('dialog', { name: 'New project' });
 await longForm.waitFor();
 // The default folder arrives on its own: chosen only after it, the chosen one is not overwritten.
-await eventually(async () => assert.match((await longForm.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder'));
+await eventually(async () =>
+  assert.match((await longForm.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
+);
 await longForm.getByLabel('Project name').fill(longName);
 await longForm.getByRole('radio', { name: 'Blank site' }).click();
 await longForm.getByRole('button', { name: 'Choose…' }).click();
 const shownPath = (scope) => scope.locator('.path-text').first().textContent();
-await eventually(async () => assert.equal(await shownPath(longForm.locator('#new-project-path')), longDir, 'the form shows the folder cut at the end of a word'));
+await eventually(async () =>
+  assert.equal(await shownPath(longForm.locator('#new-project-path')), longDir, 'the form shows the folder cut at the end of a word')
+);
 // Every folder the progress screen shows is recorded from before Create is pressed, however quickly setup ends.
 await win.evaluate(() => {
   const seen = (window.__progressPaths = []);

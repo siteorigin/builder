@@ -42,7 +42,10 @@ const OWN_PAGES = new Set(['about:blank', 'about:srcdoc']);
  * is the proxy's to check), with no frames of other pages, no sockets, no visits to analytics, and no more than
  * MAX_REQUESTS. A page's own data: and blob: files are its own.
  */
-export function requestRefusal(details: { url: string; resourceType: string; method: string }, made: number): { cancel: boolean; why?: string } {
+export function requestRefusal(
+  details: { url: string; resourceType: string; method: string },
+  made: number
+): { cancel: boolean; why?: string } {
   const { url, resourceType } = details;
   if (resourceType === 'mainFrame' && OWN_PAGES.has(url)) return { cancel: false };
   // No frame opens, not even one of the page's own data: or blob: documents.
@@ -52,7 +55,8 @@ export function requestRefusal(details: { url: string; resourceType: string; met
   if (resourceType === 'webSocket' || resourceType === 'cspReport') return { cancel: true };
   const checked = checkRemoteUrl(url);
   if (!checked.ok) return { cancel: true, why: checked.message };
-  if (details.method !== 'GET' && details.method !== 'HEAD') return { cancel: true, why: 'Only reading is allowed: nothing is sent to the site.' };
+  if (details.method !== 'GET' && details.method !== 'HEAD')
+    return { cancel: true, why: 'Only reading is allowed: nothing is sent to the site.' };
   if (made > MAX_REQUESTS) return { cancel: true, why: `The page asked for more than ${MAX_REQUESTS} files.` };
   return { cancel: false };
 }
@@ -62,7 +66,9 @@ export function requestRefusal(details: { url: string; resourceType: string; met
  * analytics (a Plausible, Umami or Rybbit at the author's own address) are left out too, even before any build of it
  * has remembered them.
  */
-export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions; site?: () => Pick<SiteDoc, 'integrations' | 'baseUrl'> | undefined } = {}): WebsiteInspector {
+export function createWebsiteInspector(
+  opts: { proxy?: PublicProxyOptions; site?: () => Pick<SiteDoc, 'integrations' | 'baseUrl'> | undefined } = {}
+): WebsiteInspector {
   const open = new Set<BrowserWindow>();
   /**
    * The sessions free for an inspection, by number: each inspection takes one of its own and empties it first. One
@@ -160,7 +166,10 @@ export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions; site?
         (page, gone) => inspectWebsitePage(page, checked.url, { signal: gone, picture })
       );
       if (job.signal.aborted || generation !== disposals) return stopped();
-      if (!done.ok) return done.why === 'not-opened' ? failed('The window to inspect the page in did not open.') : failed(`The page could not be inspected: ${done.error instanceof Error ? done.error.message : String(done.error)}`);
+      if (!done.ok)
+        return done.why === 'not-opened'
+          ? failed('The window to inspect the page in did not open.')
+          : failed(`The page could not be inspected: ${done.error instanceof Error ? done.error.message : String(done.error)}`);
       const result = done.value;
       const refusals = proxy.refused();
       if (!result.ok) {
@@ -171,12 +180,24 @@ export function createWebsiteInspector(opts: { proxy?: PublicProxyOptions; site?
         if (why) return { ...result, message: why };
         // A connection through the proxy failed, and the proxy refused nothing of the page's own: its site could not be
         // found or would not answer. Any other refusal is the browser's own, and stays one.
-        if (/\(net::ERR_(?:SOCKS|PROXY|TUNNEL)\w*\)\.$/.test(result.message)) return { ok: false, reason: 'unreachable', message: `The site at ${pageHost} could not be reached.`, ...(result.url ? { url: result.url } : {}) };
+        if (/\(net::ERR_(?:SOCKS|PROXY|TUNNEL)\w*\)\.$/.test(result.message))
+          return {
+            ok: false,
+            reason: 'unreachable',
+            message: `The site at ${pageHost} could not be reached.`,
+            ...(result.url ? { url: result.url } : {})
+          };
         return result;
       }
       if (!refusals.length) return result;
       const hosts = refusals.map((r) => r.host);
-      return { ...result, notes: [...result.notes, `Files from ${hosts.slice(0, 5).join(', ')}${hosts.length > 5 ? ` and ${hosts.length - 5} more` : ''} were refused: on this computer or a private network.`] };
+      return {
+        ...result,
+        notes: [
+          ...result.notes,
+          `Files from ${hosts.slice(0, 5).join(', ')}${hosts.length > 5 ? ` and ${hosts.length - 5} more` : ''} were refused: on this computer or a private network.`
+        ]
+      };
     } catch (e) {
       return failed(`The page could not be inspected: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

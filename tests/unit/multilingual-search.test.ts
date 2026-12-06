@@ -17,7 +17,8 @@ import { documentGraph, searchPageRoute } from '@generator/structured-data';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, buildSearchIndex, type SearchEntry } from '@generator/search';
 
 const run = (s: ProjectState, ...ops: EditOperation[]): ProjectState => applyOperations(s, ops).state;
-const searchOn = (pageId: string): EditOperation => ({ type: 'node.insert', owner: { kind: 'page', id: pageId }, componentId: 'site.search', index: 0 }) as EditOperation;
+const searchOn = (pageId: string): EditOperation =>
+  ({ type: 'node.insert', owner: { kind: 'page', id: pageId }, componentId: 'site.search', index: 0 }) as EditOperation;
 
 /**
  * An Arabic site with Home in English (/en/) and French (/fr/): its search page (/search/, listed straight after Home,
@@ -48,7 +49,13 @@ function site(): ProjectState {
     { type: 'page.create', pageId: 'pg_en_search', title: 'Search', route: '/en/search/', afterPageId: 'pg_find' } as EditOperation,
     { type: 'page.update', pageId: 'pg_en_search', language: 'en', linkTranslationTo: 'pg_search' } as EditOperation,
     searchOn('pg_en_search'),
-    { type: 'page.create', pageId: 'pg_fr_search', title: 'Recherche', route: '/fr/recherche/', afterPageId: 'pg_en_search' } as EditOperation,
+    {
+      type: 'page.create',
+      pageId: 'pg_fr_search',
+      title: 'Recherche',
+      route: '/fr/recherche/',
+      afterPageId: 'pg_en_search'
+    } as EditOperation,
     { type: 'page.update', pageId: 'pg_fr_search', language: 'fr' } as EditOperation,
     searchOn('pg_fr_search'),
     { type: 'page.create', pageId: 'pg_visit', title: 'زورونا', route: '/visit/' } as EditOperation,
@@ -68,10 +75,14 @@ const scratch = () => {
 };
 
 /** The generated visitor-text.js, imported with a stand-in for Svelte's context that hands it `language`. */
-async function visitorText(s: ProjectState, name: string): Promise<{ visitorSearch: () => () => string | null; setLanguage: (code: string | undefined) => void }> {
+async function visitorText(
+  s: ProjectState,
+  name: string
+): Promise<{ visitorSearch: () => () => string | null; setLanguage: (code: string | undefined) => void }> {
   const dir = scratch();
   const source = generateProject(s).get(`${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`)!;
-  const stub = "let so_language;\nexport const setLanguage = (code) => (so_language = code);\nconst getContext = () => (so_language === undefined ? undefined : () => so_language);\nconst setContext = () => {};";
+  const stub =
+    'let so_language;\nexport const setLanguage = (code) => (so_language = code);\nconst getContext = () => (so_language === undefined ? undefined : () => so_language);\nconst setContext = () => {};';
   expect(source).toContain("import { getContext, setContext } from 'svelte';");
   writeFileSync(join(dir, `${name}.mjs`), source.replace("import { getContext, setContext } from 'svelte';", stub));
   return import(/* @vite-ignore */ pathToFileURL(join(dir, `${name}.mjs`)).href);
@@ -82,7 +93,13 @@ describe('the search page a visitor is sent to', () => {
     const s = site();
     expect(searchPageRoute(s)).toBe('/search/');
     // The site's search page's own version in English, ahead of an earlier English one; the first French one.
-    expect([searchPageRoute(s, 'ar'), searchPageRoute(s, 'en'), searchPageRoute(s, 'EN'), searchPageRoute(s, 'fr'), searchPageRoute(s, 'de')]).toEqual(['/search/', '/en/search/', '/en/search/', '/fr/recherche/', '/search/']);
+    expect([
+      searchPageRoute(s, 'ar'),
+      searchPageRoute(s, 'en'),
+      searchPageRoute(s, 'EN'),
+      searchPageRoute(s, 'fr'),
+      searchPageRoute(s, 'de')
+    ]).toEqual(['/search/', '/en/search/', '/en/search/', '/fr/recherche/', '/search/']);
     // The header's search link follows the visitor from page to page.
     const { visitorSearch, setLanguage } = await visitorText(s, 'site');
     setLanguage('en');
@@ -101,7 +118,11 @@ describe('the search page a visitor is sent to', () => {
     const s = site();
     const drafted = run(s, { type: 'page.update', pageId: 'pg_en_search', draft: true } as EditOperation);
     expect(searchPageRoute(drafted, 'en')).toBe('/en/find/');
-    const none = run(drafted, { type: 'page.update', pageId: 'pg_find', draft: true } as EditOperation, { type: 'page.update', pageId: 'pg_fr_search', draft: true } as EditOperation);
+    const none = run(
+      drafted,
+      { type: 'page.update', pageId: 'pg_find', draft: true } as EditOperation,
+      { type: 'page.update', pageId: 'pg_fr_search', draft: true } as EditOperation
+    );
     expect([searchPageRoute(none, 'en'), searchPageRoute(none, 'fr')]).toEqual(['/search/', '/search/']);
     const { visitorSearch, setLanguage } = await visitorText(none, 'none');
     setLanguage('en');
@@ -112,7 +133,10 @@ describe('the search page a visitor is sent to', () => {
     const s = site();
     const action = (pageId: string) => {
       const graph = documentGraph(s, { kind: 'page', pageId })!;
-      const website = graph['@graph'].find((n) => n['@type'] === 'WebSite') as { '@id': string; potentialAction?: { target: { urlTemplate: string } } };
+      const website = graph['@graph'].find((n) => n['@type'] === 'WebSite') as {
+        '@id': string;
+        potentialAction?: { target: { urlTemplate: string } };
+      };
       return [website['@id'], website.potentialAction?.target.urlTemplate];
     };
     const byRoute = (route: string) => Object.values(s.pages).find((p) => p.route === route)!.id;
@@ -125,16 +149,20 @@ describe('the search page a visitor is sent to', () => {
 
 describe('the not-found page’s ways on', () => {
   const withRecovery = (s: ProjectState) =>
-    run(s, { type: 'collection.create', collectionId: 'posts' } as EditOperation, {
-      type: 'site.update',
-      notFoundSearch: true,
-      notFoundLinks: [
-        { label: 'زورونا', link: { type: 'page', target: 'pg_visit' } },
-        { label: 'خطط لزيارتك', link: { type: 'page', target: 'pg_visit' } },
-        { label: 'المعارض', link: { type: 'page', target: 'pg_shows' } },
-        { label: 'المدونة', link: { type: 'collection', target: 'posts' } }
-      ]
-    } as EditOperation);
+    run(
+      s,
+      { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+      {
+        type: 'site.update',
+        notFoundSearch: true,
+        notFoundLinks: [
+          { label: 'زورونا', link: { type: 'page', target: 'pg_visit' } },
+          { label: 'خطط لزيارتك', link: { type: 'page', target: 'pg_visit' } },
+          { label: 'المعارض', link: { type: 'page', target: 'pg_shows' } },
+          { label: 'المدونة', link: { type: 'collection', target: 'posts' } }
+        ]
+      } as EditOperation
+    );
 
   it('lead to the versions in the language read, named by their titles, and mark the rest with their own language', () => {
     const s = withRecovery(site());
@@ -170,7 +198,12 @@ describe('the not-found page’s ways on', () => {
       { label: 'المدونة', route: journal, lang: 'ar', dir: 'rtl' }
     ]);
     // A drafted version is no way on: the published page is.
-    expect(notFoundRecovery(run(s, { type: 'page.update', pageId: 'pg_en_visit', draft: true } as EditOperation), 'en').links[0]).toEqual({ label: 'زورونا', route: '/visit/', lang: 'ar', dir: 'rtl' });
+    expect(notFoundRecovery(run(s, { type: 'page.update', pageId: 'pg_en_visit', draft: true } as EditOperation), 'en').links[0]).toEqual({
+      label: 'زورونا',
+      route: '/visit/',
+      lang: 'ar',
+      dir: 'rtl'
+    });
   });
 
   it('are written into the page for each language section, and its search box asks the search page for the language', () => {
@@ -182,7 +215,9 @@ describe('the not-found page’s ways on', () => {
     const LINKS_IN = JSON.parse(/const LINKS_IN = (.*);/.exec(page)![1]);
     expect(LINKS).toEqual(notFoundRecovery(s).links);
     expect(LINKS_IN).toEqual({ en: notFoundRecovery(s, 'en').links, fr: notFoundRecovery(s, 'fr').links });
-    expect(page).toContain('{#each recoveryLinks as link}<li><a href={resolve(link.route)}>{#if link.lang}<span lang={link.lang} dir={link.dir}>{link.label}</span>{:else}{link.label}{/if}</a></li>{/each}');
+    expect(page).toContain(
+      '{#each recoveryLinks as link}<li><a href={resolve(link.route)}>{#if link.lang}<span lang={link.lang} dir={link.dir}>{link.label}</span>{:else}{link.label}{/if}</a></li>{/each}'
+    );
   });
 });
 
@@ -194,7 +229,18 @@ describe('Site search on a site in several languages', () => {
     expect([at('/search/').language, at('/search/').dir]).toEqual(['ar', 'rtl']);
     expect([at('/en/search/').language, at('/en/search/').dir]).toEqual(['en', 'ltr']);
     expect([at('/fr/recherche/').language, at('/fr/recherche/').dir]).toEqual(['fr', 'ltr']);
-    const posts = run(s, { type: 'collection.create', collectionId: 'posts' } as EditOperation, { type: 'entry.create', collectionId: 'posts', entryId: 'en_a', title: 'معرض الربيع', publishedAt: '2026-03-02', draft: false } as EditOperation);
+    const posts = run(
+      s,
+      { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_a',
+        title: 'معرض الربيع',
+        publishedAt: '2026-03-02',
+        draft: false
+      } as EditOperation
+    );
     const entry = buildSearchIndex(posts).find((e) => e.title === 'معرض الربيع')!;
     expect([entry.language, entry.dir]).toEqual(['ar', 'rtl']);
   });
@@ -211,7 +257,12 @@ describe('Site search on a site in several languages', () => {
     writeFileSync(join(dir, SEARCH_HELPER_FILE), SEARCH_JS);
     writeFileSync(join(dir, SEARCH_INDEX_FILE), `export default ${JSON.stringify(pages)};\n`);
     const { searchPages } = (await import(/* @vite-ignore */ pathToFileURL(join(dir, SEARCH_HELPER_FILE)).href)) as {
-      searchPages: (pages: unknown, query: string, limit?: number, language?: string) => { total: number; results: Array<{ route: string; lang?: string; dir?: string }> };
+      searchPages: (
+        pages: unknown,
+        query: string,
+        limit?: number,
+        language?: string
+      ) => { total: number; results: Array<{ route: string; lang?: string; dir?: string }> };
     };
     expect(searchPages(pages, 'pottery').results[0].route).toBe('/exhibitions/');
     // From an Australian English page (as the layout names it, in lower case): its pages alone, though the Arabic one

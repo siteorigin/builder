@@ -5,12 +5,33 @@
  * ships it, and every placeholder (`@page:…`, `@media:…`, `@collection:…`, `{siteName}`, `{pageTitle}`) is resolved.
  * What is placed is the project's own from then on: nothing keeps it tied to the theme.
  */
-import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  ImageValue,
+  InstanceNode,
+  LinkValue,
+  ListItem,
+  NodeTree,
+  OwnerRef,
+  PageDoc,
+  ProjectState,
+  PropSchema
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import { newId, stableHash } from '@shared/ids';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
-import { CONTENT_REF_RE, type PackInstanceNode, type PackNode, type PackTree, type PageLayout, type Pattern, type SiteKit, type StyleVariation } from '@catalogue/content';
+import {
+  CONTENT_REF_RE,
+  type PackInstanceNode,
+  type PackNode,
+  type PackTree,
+  type PageLayout,
+  type Pattern,
+  type SiteKit,
+  type StyleVariation
+} from '@catalogue/content';
 import { installComponent, makeInstance, clone } from './install';
 import { normalizeProp } from './values';
 import { fillBusinessDetails } from './business-details';
@@ -49,7 +70,8 @@ function pageByKey(state: ProjectState, key: string): string | undefined {
 }
 
 /** The labels a link field pairs with, cleared when the link can't be made: `actionLink` → `actionLabel`, `link` → `label` / `linkLabel`. */
-const pairedLabels = (key: string): string[] => (key === 'link' ? ['label', 'linkLabel'] : key.endsWith('Link') ? [`${key.slice(0, -4)}Label`] : []);
+const pairedLabels = (key: string): string[] =>
+  key === 'link' ? ['label', 'linkLabel'] : key.endsWith('Link') ? [`${key.slice(0, -4)}Label`] : [];
 
 /**
  * A copy of `value` with its placeholders resolved: text placeholders in every string, page links to the page (or no
@@ -101,7 +123,12 @@ export function resolveRefs(state: ProjectState, pack: ThemePack, value: unknown
       const link = x as Partial<LinkValue> | null;
       if (link && typeof link === 'object' && !Array.isArray(link) && typeof link.target === 'string' && ref(link.target)) {
         const r = ref(link.target)!;
-        const target = r.kind === 'page' ? (ctx.pages?.get(r.key) ?? pageByKey(state, r.key)) : r.kind === 'collection' ? (ctx.collections?.get(r.key) ?? (own(state.collections ?? {}, r.key) ? r.key : undefined)) : undefined;
+        const target =
+          r.kind === 'page'
+            ? (ctx.pages?.get(r.key) ?? pageByKey(state, r.key))
+            : r.kind === 'collection'
+              ? (ctx.collections?.get(r.key) ?? (own(state.collections ?? {}, r.key) ? r.key : undefined))
+              : undefined;
         if (target) out[k] = { ...(walk(link) as object), target };
         else {
           out[k] = { type: 'none', target: '' };
@@ -143,7 +170,9 @@ export function packChildLists(n: PackNode): string[][] {
 /** Give a list's authored items IDs, so the value normalizer reads them as items. */
 function withItemIds(schema: PropSchema, v: unknown): unknown {
   if (schema.type !== 'list' || !Array.isArray(v)) return v;
-  return (v as Array<Record<string, unknown>>).map((it, i) => (it && typeof it === 'object' && typeof it.id !== 'string' ? { id: `item-${i + 1}`, ...it } : it));
+  return (v as Array<Record<string, unknown>>).map((it, i) =>
+    it && typeof it === 'object' && typeof it.id !== 'string' ? { id: `item-${i + 1}`, ...it } : it
+  );
 }
 
 /** Told of every placement's own values as placed, while a kit's sample copy is read (site-kits.ts kitStarterCopy). */
@@ -158,14 +187,23 @@ export function notePlacements<T>(note: (componentId: string, props: Record<stri
 }
 
 /** One placement as the project stores it: the component installed from `pack`, its authored values over its defaults. */
-function placeInstance(state: ProjectState, pack: ThemePack, n: PackInstanceNode, id: string, ctx: PlaceContext, where: string): InstanceNode {
+function placeInstance(
+  state: ProjectState,
+  pack: ThemePack,
+  n: PackInstanceNode,
+  id: string,
+  ctx: PlaceContext,
+  where: string
+): InstanceNode {
   if (!pack.components.some((c) => c.componentId === n.componentId)) fail(`${where}: ${pack.name} has no component "${n.componentId}".`);
   const def: ComponentDefinition = state.components[installComponent(state, n.componentId, pack.id)];
-  if (def.category === 'shell' && ctx.owner?.kind !== 'shell') fail(`${where}: the shared header and footer go only in a site kit's header and footer.`);
+  if (def.category === 'shell' && ctx.owner?.kind !== 'shell')
+    fail(`${where}: the shared header and footer go only in a site kit's header and footer.`);
   const variants: Record<string, string> = {};
   for (const [axis, option] of Object.entries(n.variants ?? {})) {
     const a = own(def.variantAxes ?? {}, axis);
-    if (!a || typeof option !== 'string' || !own(a.options, option)) fail(`${where}: ${def.name} has no option "${String(option)}" on "${axis}".`);
+    if (!a || typeof option !== 'string' || !own(a.options, option))
+      fail(`${where}: ${def.name} has no option "${String(option)}" on "${axis}".`);
     variants[axis] = option as string;
   }
   const inst = makeInstance(def, {}, variants);
@@ -201,7 +239,10 @@ function placeInstance(state: ProjectState, pack: ThemePack, n: PackInstanceNode
   }
   // Styles for one item follow it to its new ID.
   if (inst.itemOverrides)
-    for (const part of Object.values(inst.itemOverrides)) part.items = Object.fromEntries(Object.entries(part.items ?? {}).flatMap(([id, s]) => (itemIds.has(id) ? [[itemIds.get(id)!, s]] : [])));
+    for (const part of Object.values(inst.itemOverrides))
+      part.items = Object.fromEntries(
+        Object.entries(part.items ?? {}).flatMap(([id, s]) => (itemIds.has(id) ? [[itemIds.get(id)!, s]] : []))
+      );
   noting?.(def.componentId, Object.fromEntries(Object.keys(given).map((k) => [k, clone(inst.props[k])])));
   if (ctx.owner && ctx.owner.kind !== 'component') fillBusinessDetails(state, ctx.owner, inst, given);
   return inst;
@@ -216,7 +257,13 @@ export function placeTree(state: ProjectState, pack: ThemePack, tree: PackTree, 
 }
 
 /** placeTree, with the new ID each of the content's nodes was given. */
-export function placeTreeIds(state: ProjectState, pack: ThemePack, tree: PackTree, ctx: PlaceContext, where: string): { tree: NodeTree; ids: Map<string, string> } {
+export function placeTreeIds(
+  state: ProjectState,
+  pack: ThemePack,
+  tree: PackTree,
+  ctx: PlaceContext,
+  where: string
+): { tree: NodeTree; ids: Map<string, string> } {
   const order = reachable(tree, where);
   const ids = new Map(order.map((id) => [id, newId('n')]));
   const remap = (list: string[] | undefined) => (list ?? []).map((id) => ids.get(id)!);
@@ -257,9 +304,21 @@ export function findVariation(pack: ThemePack, id: string): StyleVariation {
 }
 
 /** Fill a new page from one of a theme's page layouts. */
-export function addPageLayout(state: ProjectState, page: PageDoc, pack: ThemePack, layoutId: string, ctx: Omit<PlaceContext, 'owner' | 'pageTitle'> = {}): void {
+export function addPageLayout(
+  state: ProjectState,
+  page: PageDoc,
+  pack: ThemePack,
+  layoutId: string,
+  ctx: Omit<PlaceContext, 'owner' | 'pageTitle'> = {}
+): void {
   const layout = findPageLayout(pack, layoutId);
-  const tree = placeTree(state, pack, layout.tree, { ...ctx, owner: { kind: 'page', id: page.id }, pageTitle: page.title, siteName: ctx.siteName ?? state.site.name }, `Page layout ${layout.name}`);
+  const tree = placeTree(
+    state,
+    pack,
+    layout.tree,
+    { ...ctx, owner: { kind: 'page', id: page.id }, pageTitle: page.title, siteName: ctx.siteName ?? state.site.name },
+    `Page layout ${layout.name}`
+  );
   page.rootIds.push(...tree.rootIds);
   Object.assign(page.nodes, tree.nodes);
   if (layout.showHeader === false) page.showHeader = false;
@@ -300,7 +359,9 @@ export function contentMedia(value: unknown): string[] {
 /** Every sample picture a kit shows (by ID in the theme): its pages, the layouts they use, its header, footer and collections. */
 export function kitMedia(pack: ThemePack, kit: SiteKit): string[] {
   const layouts = kit.pages.flatMap((p) => (p.layout ? [pack.pageLayouts?.find((l) => l.id === p.layout)] : []));
-  const collectionLayouts = (kit.collections ?? []).flatMap((c) => [c.entryLayout, c.archiveLayout].map((id) => pack.collectionLayouts?.find((l) => l.id === id)));
+  const collectionLayouts = (kit.collections ?? []).flatMap((c) =>
+    [c.entryLayout, c.archiveLayout].map((id) => pack.collectionLayouts?.find((l) => l.id === id))
+  );
   return contentMedia([kit.header, kit.footer, kit.pages, kit.collections, layouts, collectionLayouts]);
 }
 

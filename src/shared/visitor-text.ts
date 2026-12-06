@@ -271,11 +271,27 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'menu', label: 'Menu button', hint: 'The menu button on phones. Screen readers also say whether the menu is open.' },
       { key: 'mainNav', label: 'Main navigation', hint: 'The name screen readers give the header’s links.' },
       { key: 'submenu', label: 'Submenu button', hint: 'The button beside a header link that shows the links under it.', fills: ['link'] },
-      { key: 'home', label: 'Home link', hint: 'The name of the logo’s link on a header without a site name, whose logo has no alternative text.' },
+      {
+        key: 'home',
+        label: 'Home link',
+        hint: 'The name of the logo’s link on a header without a site name, whose logo has no alternative text.'
+      },
       { key: 'searchLink', label: 'Search link', hint: 'The name of the header’s search link, on a header set to show search.' },
-      { key: 'breadcrumb', label: 'Breadcrumb', hint: 'The name screen readers give the trail of links back to Home, on a page introduction set to show it.' },
-      { key: 'themeToggle', label: 'Light and dark switch', hint: 'The header’s button that switches between the light and dark colors, on a site whose visitors can switch (Site styles > Colors).' },
-      { key: 'languages', label: 'Language selector', hint: 'The name screen readers give the links to the page in other languages, on a site set to show them (Site details > Language and direction).' }
+      {
+        key: 'breadcrumb',
+        label: 'Breadcrumb',
+        hint: 'The name screen readers give the trail of links back to Home, on a page introduction set to show it.'
+      },
+      {
+        key: 'themeToggle',
+        label: 'Light and dark switch',
+        hint: 'The header’s button that switches between the light and dark colors, on a site whose visitors can switch (Site styles > Colors).'
+      },
+      {
+        key: 'languages',
+        label: 'Language selector',
+        hint: 'The name screen readers give the links to the page in other languages, on a site set to show them (Site details > Language and direction).'
+      }
     ]
   },
   {
@@ -284,19 +300,55 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'formSubmit', label: 'Send button', hint: 'The send button of a form whose own label is empty.' },
       { key: 'formSending', label: 'Sending button', hint: 'The send button while a message is on its way.' },
       { key: 'formSendingStatus', label: 'Sending message', hint: 'Announced while a message is on its way.' },
-      { key: 'formSent', label: 'Sent', hint: 'Announced once a message is sent, on a form without a message of its own, and on a form the visitor left while it was sending and came back to with Back once it had gone.' },
-      { key: 'formFailed', label: 'Not sent', hint: 'Announced when a message could not be sent, on a form without a message of its own, and on a form the visitor left while it was sending and came back to with Back: their answers are back in the form.' },
-      { key: 'formUnconfirmed', label: 'Not known to be sent', hint: 'Announced when a visitor comes back with Back to a form they left while it was sending, after the page has loaded again, so nothing can say how the message went: their answers are back in the form.' },
+      {
+        key: 'formSent',
+        label: 'Sent',
+        hint: 'Announced once a message is sent, on a form without a message of its own, and on a form the visitor left while it was sending and came back to with Back once it had gone.'
+      },
+      {
+        key: 'formFailed',
+        label: 'Not sent',
+        hint: 'Announced when a message could not be sent, on a form without a message of its own, and on a form the visitor left while it was sending and came back to with Back: their answers are back in the form.'
+      },
+      {
+        key: 'formUnconfirmed',
+        label: 'Not known to be sent',
+        hint: 'Announced when a visitor comes back with Back to a form they left while it was sending, after the page has loaded again, so nothing can say how the message went: their answers are back in the form.'
+      },
       { key: 'formNotConnected', label: 'Not connected', hint: 'Shown on a form that has no form service yet.' },
       { key: 'formDuplicateNames', label: 'Fields share a name', hint: 'Shown on a form with two fields of the same name.' },
       { key: 'formNoChoices', label: 'Question without answers', hint: 'Shown on a form with a choice question that has no answers.' },
-      { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' },
-      { key: 'formChooseSome', label: 'No answer ticked', hint: 'Shown under a required group of checkboxes when the visitor sends the form without ticking any.' },
-      { key: 'formHoneypot', label: 'Spam trap label', hint: 'The label of the hidden field that catches spam robots, on Contact and Signup forms. Visitors never see it, but software that fills in forms can read it, so it asks to leave the field empty.' },
-      { key: 'formCheck', label: 'Security check', hint: 'Where a form with a Cloudflare Turnstile site key shows its check, until it has loaded and for a visitor whose browser runs no scripts.' },
+      {
+        key: 'formChoose',
+        label: 'Dropdown prompt',
+        hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.'
+      },
+      {
+        key: 'formChooseSome',
+        label: 'No answer ticked',
+        hint: 'Shown under a required group of checkboxes when the visitor sends the form without ticking any.'
+      },
+      {
+        key: 'formHoneypot',
+        label: 'Spam trap label',
+        hint: 'The label of the hidden field that catches spam robots, on Contact and Signup forms. Visitors never see it, but software that fills in forms can read it, so it asks to leave the field empty.'
+      },
+      {
+        key: 'formCheck',
+        label: 'Security check',
+        hint: 'Where a form with a Cloudflare Turnstile site key shows its check, until it has loaded and for a visitor whose browser runs no scripts.'
+      },
       { key: 'formCheckNeeded', label: 'Security check not done', hint: 'Shown when the visitor sends before the security check is done.' },
-      { key: 'formCheckConsent', label: 'Security check needs consent', hint: 'Shown in place of the security check until the visitor accepts, on a site that asks for consent (Site settings > Integrations and code > Integrations). The Privacy settings button is under it.' },
-      { key: 'formCheckFailed', label: 'Security check failed', hint: 'Shown when Cloudflare Turnstile did not load, or could not check the visitor.' },
+      {
+        key: 'formCheckConsent',
+        label: 'Security check needs consent',
+        hint: 'Shown in place of the security check until the visitor accepts, on a site that asks for consent (Site settings > Integrations and code > Integrations). The Privacy settings button is under it.'
+      },
+      {
+        key: 'formCheckFailed',
+        label: 'Security check failed',
+        hint: 'Shown when Cloudflare Turnstile did not load, or could not check the visitor.'
+      },
       { key: 'formCheckRetry', label: 'Security check again', hint: 'The button under that message, which loads the security check again.' }
     ]
   },
@@ -306,16 +358,37 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'searchLandmark', label: 'Search area', hint: 'The name screen readers give a search box without a heading.' },
       { key: 'searchLabel', label: 'Search box', hint: 'The search box’s label when its own is empty.' },
       { key: 'searchButton', label: 'Search button', hint: 'The search button when its own label is empty.' },
-      { key: 'searchClear', label: 'Clear search button', hint: 'What screen readers call the button that empties the search box, when its own name is empty.' },
-      { key: 'searchEmpty', label: 'Empty search', hint: 'Shown when the visitor searches for nothing, on a search box without a message of its own.' },
+      {
+        key: 'searchClear',
+        label: 'Clear search button',
+        hint: 'What screen readers call the button that empties the search box, when its own name is empty.'
+      },
+      {
+        key: 'searchEmpty',
+        label: 'Empty search',
+        hint: 'Shown when the visitor searches for nothing, on a search box without a message of its own.'
+      },
       { key: 'searchSearching', label: 'Searching', hint: 'Announced while the search runs.' },
       { key: 'searchFailed', label: 'Search failed', hint: 'Shown when the search cannot load.' },
-      { key: 'searchUnavailable', label: 'Search needs JavaScript', hint: 'Shown in place of the search box where the browser runs no scripts, so the search cannot work.' },
+      {
+        key: 'searchUnavailable',
+        label: 'Search needs JavaScript',
+        hint: 'Shown in place of the search box where the browser runs no scripts, so the search cannot work.'
+      },
       { key: 'searchNone', label: 'No results', hint: 'Shown when nothing matches, before the advice.', fills: ['query'] },
-      { key: 'searchAdvice', label: 'No-results advice', hint: 'Shown after the no-results message, on a search box without advice of its own.' },
+      {
+        key: 'searchAdvice',
+        label: 'No-results advice',
+        hint: 'Shown after the no-results message, on a search box without advice of its own.'
+      },
       { key: 'searchOne', label: 'One result', hint: 'Shown when one page matches.', fills: ['query'] },
       { key: 'searchMany', label: 'Several results', hint: 'Shown when several pages match.', fills: ['count', 'query'] },
-      { key: 'searchLimited', label: 'Too many results', hint: 'Shown when more pages match than the list shows.', fills: ['count', 'query', 'shown'] },
+      {
+        key: 'searchLimited',
+        label: 'Too many results',
+        hint: 'Shown when more pages match than the list shows.',
+        fills: ['count', 'query', 'shown']
+      },
       { key: 'searchResults', label: 'Results list', hint: 'The name screen readers give the list of results.', fills: ['query'] }
     ]
   },
@@ -333,11 +406,25 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
   {
     label: 'Carousel',
     fields: [
-      { key: 'carouselLabel', label: 'Slides', hint: 'The name screen readers give a carousel’s slides when it has no heading or name of its own.' },
+      {
+        key: 'carouselLabel',
+        label: 'Slides',
+        hint: 'The name screen readers give a carousel’s slides when it has no heading or name of its own.'
+      },
       { key: 'carouselPrevious', label: 'Previous slide', hint: 'The carousel’s button for the slide before.' },
       { key: 'carouselNext', label: 'Next slide', hint: 'The carousel’s button for the slide after.' },
-      { key: 'carouselOne', label: 'One slide showing', hint: 'Beside the buttons, and announced, when one slide shows.', fills: ['index', 'count'] },
-      { key: 'carouselMany', label: 'Several slides showing', hint: 'Beside the buttons, and announced, when several slides show at once.', fills: ['first', 'last', 'count'] }
+      {
+        key: 'carouselOne',
+        label: 'One slide showing',
+        hint: 'Beside the buttons, and announced, when one slide shows.',
+        fills: ['index', 'count']
+      },
+      {
+        key: 'carouselMany',
+        label: 'Several slides showing',
+        hint: 'Beside the buttons, and announced, when several slides show at once.',
+        fills: ['first', 'last', 'count']
+      }
     ]
   },
   {
@@ -346,7 +433,12 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'filterLabel', label: 'Filters', hint: 'The name screen readers give a list’s row of category buttons.' },
       { key: 'filterAll', label: 'All', hint: 'The button that shows every item again.' },
       { key: 'filterOne', label: 'One item showing', hint: 'Announced when a category leaves one item showing.' },
-      { key: 'filterMany', label: 'Several items showing', hint: 'Announced when a category leaves several items showing.', fills: ['count'] }
+      {
+        key: 'filterMany',
+        label: 'Several items showing',
+        hint: 'Announced when a category leaves several items showing.',
+        fills: ['count']
+      }
     ]
   },
   {
@@ -371,8 +463,18 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'mapDirections', label: 'Get directions', hint: 'The link beside a map to directions on the map’s site.' },
       { key: 'embedShow', label: 'Show content', hint: 'The button that loads embedded content, such as a booking calendar.' },
       { key: 'embedFrom', label: 'Untitled content', hint: 'The name of embedded content without a title.', fills: ['host'] },
-      { key: 'embedLoads', label: 'Content note', hint: 'Under the Show content button, saying where the content comes from.', fills: ['host'] },
-      { key: 'embedOpen', label: 'Open on its site', hint: 'The link under embedded content to the same content on its own site.', fills: ['host'] }
+      {
+        key: 'embedLoads',
+        label: 'Content note',
+        hint: 'Under the Show content button, saying where the content comes from.',
+        fills: ['host']
+      },
+      {
+        key: 'embedOpen',
+        label: 'Open on its site',
+        hint: 'The link under embedded content to the same content on its own site.',
+        fills: ['host']
+      }
     ]
   },
   {
@@ -380,9 +482,25 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
     fields: [
       { key: 'readingTime', label: 'Reading time', hint: 'In a post’s layout, how long its text takes to read.', fills: ['count'] },
       { key: 'entryNav', label: 'Links between posts', hint: 'The name screen readers give a post’s links to the posts beside it.' },
-      { key: 'entryPrevious', label: 'Previous post', hint: 'A post’s link to the one listed before it.', fills: ['title'], optionalFills: ['title'] },
-      { key: 'entryNext', label: 'Next post', hint: 'A post’s link to the one listed after it.', fills: ['title'], optionalFills: ['title'] },
-      { key: 'archiveNav', label: 'Page links', hint: 'The name screen readers give the links between the pages of a blog’s index or of a category’s or tag’s archive.' },
+      {
+        key: 'entryPrevious',
+        label: 'Previous post',
+        hint: 'A post’s link to the one listed before it.',
+        fills: ['title'],
+        optionalFills: ['title']
+      },
+      {
+        key: 'entryNext',
+        label: 'Next post',
+        hint: 'A post’s link to the one listed after it.',
+        fills: ['title'],
+        optionalFills: ['title']
+      },
+      {
+        key: 'archiveNav',
+        label: 'Page links',
+        hint: 'The name screen readers give the links between the pages of a blog’s index or of a category’s or tag’s archive.'
+      },
       { key: 'archivePrevious', label: 'Previous page', hint: 'The link to the page of newer posts before it.' },
       { key: 'archiveNext', label: 'Next page', hint: 'The link to the page of older posts after it.' },
       { key: 'archivePage', label: 'Page link', hint: 'Read out on the link to one numbered page.', fills: ['page'] },
@@ -390,17 +508,46 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'archiveCategory', label: 'Category', hint: 'Above the category’s name on its archive page.' },
       { key: 'archiveTag', label: 'Tag', hint: 'Above the tag’s name on its archive page.' },
       { key: 'archiveEmpty', label: 'Nothing published', hint: 'On a blog’s index before anything is published.' },
-      { key: 'archiveReadMore', label: 'Read more', hint: 'Under each post on a blog’s index whose layout shows it. The post’s title is its link.' },
-      { key: 'archiveDescription', label: 'Index description', hint: 'What a blog’s index says of itself to search engines and link previews, when neither it nor the site has a description.', fills: ['collection', 'site'] },
-      { key: 'archiveCategoryDescription', label: 'Category description', hint: 'What a category’s archive says of itself to search engines and link previews, when the category has no description.', fills: ['collection', 'category', 'site'] },
-      { key: 'archiveTagDescription', label: 'Tag description', hint: 'What a tag’s archive says of itself to search engines and link previews, when the tag has no description.', fills: ['collection', 'tag', 'site'] },
-      { key: 'archiveTermDescription', label: 'Term description', hint: 'What the archive of a term of another grouping says of itself to search engines and link previews, when the term has no description.', fills: ['collection', 'term', 'grouping', 'site'] }
+      {
+        key: 'archiveReadMore',
+        label: 'Read more',
+        hint: 'Under each post on a blog’s index whose layout shows it. The post’s title is its link.'
+      },
+      {
+        key: 'archiveDescription',
+        label: 'Index description',
+        hint: 'What a blog’s index says of itself to search engines and link previews, when neither it nor the site has a description.',
+        fills: ['collection', 'site']
+      },
+      {
+        key: 'archiveCategoryDescription',
+        label: 'Category description',
+        hint: 'What a category’s archive says of itself to search engines and link previews, when the category has no description.',
+        fills: ['collection', 'category', 'site']
+      },
+      {
+        key: 'archiveTagDescription',
+        label: 'Tag description',
+        hint: 'What a tag’s archive says of itself to search engines and link previews, when the tag has no description.',
+        fills: ['collection', 'tag', 'site']
+      },
+      {
+        key: 'archiveTermDescription',
+        label: 'Term description',
+        hint: 'What the archive of a term of another grouping says of itself to search engines and link previews, when the term has no description.',
+        fills: ['collection', 'term', 'grouping', 'site']
+      }
     ]
   },
   {
     label: 'Collection browsing',
     fields: [
-      { key: 'browseLabel', label: 'Browse controls', hint: 'The name screen readers give the search, filters and sorting on a collection’s index.', fills: ['collection'] },
+      {
+        key: 'browseLabel',
+        label: 'Browse controls',
+        hint: 'The name screen readers give the search, filters and sorting on a collection’s index.',
+        fills: ['collection']
+      },
       { key: 'browseSearch', label: 'Search box', hint: 'The label of the box that searches a collection’s index.' },
       { key: 'browseSort', label: 'Sort', hint: 'The label of the list that sorts a collection’s index.' },
       { key: 'browseSortDefault', label: 'Default order', hint: 'The sort that lists entries as the index does.' },
@@ -410,7 +557,12 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseHighest', label: 'Highest first', hint: 'Sorting by a number field, largest first.' },
       { key: 'browseOldest', label: 'Oldest first', hint: 'Sorting by a date, earliest first.' },
       { key: 'browseNewest', label: 'Newest first', hint: 'Sorting by a date, latest first.' },
-      { key: 'browseSortOption', label: 'Sort choice', hint: 'One choice of the sort list: the field and its direction.', fills: ['field', 'order'] },
+      {
+        key: 'browseSortOption',
+        label: 'Sort choice',
+        hint: 'One choice of the sort list: the field and its direction.',
+        fills: ['field', 'order']
+      },
       { key: 'browseTitle', label: 'Title', hint: 'The entries’ titles, as the sort list names them.' },
       { key: 'browseDate', label: 'Date', hint: 'The entries’ publication dates, as the sort list names them.' },
       { key: 'browseAny', label: 'Any', hint: 'The choice of a yes/no filter that shows every entry.' },
@@ -420,7 +572,11 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseMax', label: 'Maximum', hint: 'The highest number a number filter lets through.' },
       { key: 'browseRange', label: 'Reversed range', hint: 'Shown on a number filter whose minimum is above its maximum.' },
       { key: 'browseClear', label: 'Clear all', hint: 'The button that clears the search, filters and sorting.' },
-      { key: 'browseLoading', label: 'Loading', hint: 'Announced while the entries load, the first time a visitor searches, filters or sorts.' },
+      {
+        key: 'browseLoading',
+        label: 'Loading',
+        hint: 'Announced while the entries load, the first time a visitor searches, filters or sorts.'
+      },
       { key: 'browseFailed', label: 'Could not load', hint: 'Shown when the entries could not load.' },
       { key: 'browseRetry', label: 'Try again', hint: 'The button that loads the entries again after they could not load.' },
       { key: 'browseNone', label: 'Nothing matches', hint: 'Shown when no entry matches.' },
@@ -442,19 +598,36 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'storeNone', label: 'No products found', hint: 'Shown when no product matches a search of the store.', fills: ['query'] },
       { key: 'storeFailed', label: 'Store not reached', hint: 'Shown when the store does not answer.' },
       { key: 'storeMore', label: 'Show more products', hint: 'The link to the next products.' },
-      { key: 'storeMarket', label: 'Country and language', hint: 'The name of the selector after the footer where a buyer chooses the country and language they shop in, on a store that sells in more than one.' },
+      {
+        key: 'storeMarket',
+        label: 'Country and language',
+        hint: 'The name of the selector after the footer where a buyer chooses the country and language they shop in, on a store that sells in more than one.'
+      },
       { key: 'storeMarketCountry', label: 'Country or region', hint: 'The label of the selector’s list of countries the store sells to.' },
       { key: 'storeMarketLanguage', label: 'Language', hint: 'The label of the selector’s list of languages the store sells in.' },
-      { key: 'storeMarketApply', label: 'Update country and language', hint: 'The selector’s button that moves the buyer to the country and language they chose.' },
+      {
+        key: 'storeMarketApply',
+        label: 'Update country and language',
+        hint: 'The selector’s button that moves the buyer to the country and language they chose.'
+      },
       { key: 'storeMarketFailed', label: 'Country not changed', hint: 'Shown when the buyer’s country or language could not be changed.' }
     ]
   },
   {
     label: 'Cart',
     fields: [
-      { key: 'cart', label: 'Cart', hint: 'The header’s Cart button, the cart’s heading in its drawer, and the cart page’s title, on a site that sells from a Shopify store.' },
+      {
+        key: 'cart',
+        label: 'Cart',
+        hint: 'The header’s Cart button, the cart’s heading in its drawer, and the cart page’s title, on a site that sells from a Shopify store.'
+      },
       { key: 'cartItemsOne', label: 'One item', hint: 'Said with the Cart button’s name when the cart holds one item.' },
-      { key: 'cartItemsMany', label: 'Several items', hint: 'Said with the Cart button’s name when the cart holds several items.', fills: ['count'] },
+      {
+        key: 'cartItemsMany',
+        label: 'Several items',
+        hint: 'Said with the Cart button’s name when the cart holds several items.',
+        fills: ['count']
+      },
       { key: 'cartClose', label: 'Close cart', hint: 'The button that closes the cart drawer.' },
       { key: 'cartViewCart', label: 'View cart', hint: 'The cart drawer’s link to the cart page.' },
       { key: 'cartLoading', label: 'Loading', hint: 'Shown while the cart loads.' },
@@ -462,48 +635,107 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'cartQuantity', label: 'Quantity', hint: 'The name screen readers give an item’s − and + buttons together.', fills: ['item'] },
       { key: 'cartIncrease', label: 'More of an item', hint: 'The name screen readers give an item’s + button.', fills: ['item'] },
       { key: 'cartDecrease', label: 'Fewer of an item', hint: 'The name screen readers give an item’s − button.', fills: ['item'] },
-      { key: 'cartRemove', label: 'Remove an item', hint: 'The name screen readers give the button that takes an item out of the cart.', fills: ['item'] },
+      {
+        key: 'cartRemove',
+        label: 'Remove an item',
+        hint: 'The name screen readers give the button that takes an item out of the cart.',
+        fills: ['item']
+      },
       { key: 'cartDiscountLabel', label: 'Discount code', hint: 'The label of the box buyers type a discount code in.' },
       { key: 'cartDiscountApply', label: 'Apply', hint: 'The button that applies the discount code typed.' },
-      { key: 'cartDiscountRemove', label: 'Remove a discount code', hint: 'The name screen readers give the button that takes a discount code off.', fills: ['code'] },
+      {
+        key: 'cartDiscountRemove',
+        label: 'Remove a discount code',
+        hint: 'The name screen readers give the button that takes a discount code off.',
+        fills: ['code']
+      },
       { key: 'cartDiscountApplied', label: 'Discount applied', hint: 'Said when the store takes a discount code.', fills: ['code'] },
-      { key: 'cartDiscountRefused', label: 'Discount not applied', hint: 'Said when the store does not take a discount code for the cart.', fills: ['code'] },
+      {
+        key: 'cartDiscountRefused',
+        label: 'Discount not applied',
+        hint: 'Said when the store does not take a discount code for the cart.',
+        fills: ['code']
+      },
       { key: 'cartSubtotal', label: 'Subtotal', hint: 'The cart’s total before discounts, as the store works it out.' },
       { key: 'cartTotal', label: 'Total', hint: 'The cart’s total, as the store works it out.' },
       { key: 'cartEstimated', label: 'Estimated', hint: 'Shown beside a total the store gives as an estimate.' },
       { key: 'cartTaxNote', label: 'Shipping and taxes', hint: 'Shown under the totals.' },
       { key: 'cartCheckout', label: 'Checkout', hint: 'The button that takes the buyer to the store’s checkout.' },
       { key: 'cartDemoCheckout', label: 'Demo checkout', hint: 'The checkout button of a Mock.shop demo store.' },
-      { key: 'cartDemoNote', label: 'Demo store', hint: 'Shown in the cart of a Mock.shop demo store, and when its checkout button is pressed.' },
-      { key: 'cartPreviewNote', label: 'Checkout in the preview', hint: 'Shown when the checkout button is pressed in the editor’s preview.' },
+      {
+        key: 'cartDemoNote',
+        label: 'Demo store',
+        hint: 'Shown in the cart of a Mock.shop demo store, and when its checkout button is pressed.'
+      },
+      {
+        key: 'cartPreviewNote',
+        label: 'Checkout in the preview',
+        hint: 'Shown when the checkout button is pressed in the editor’s preview.'
+      },
       { key: 'cartAdded', label: 'Added', hint: 'Announced when an item is added to the cart.' },
       { key: 'cartUpdated', label: 'Updated', hint: 'Announced when the cart changes.' },
       { key: 'cartRemoved', label: 'Removed', hint: 'Announced when an item is taken out of the cart.' },
       { key: 'cartExpired', label: 'New cart', hint: 'Said when the buyer’s last cart expired or was checked out.' },
       { key: 'cartFailed', label: 'Could not change', hint: 'Said when a change to the cart could not be made.' },
-      { key: 'cartUnconfirmed', label: 'Could not confirm', hint: 'Said when the store’s answer to a change never came, so the change may or may not have been made.' },
+      {
+        key: 'cartUnconfirmed',
+        label: 'Could not confirm',
+        hint: 'Said when the store’s answer to a change never came, so the change may or may not have been made.'
+      },
       { key: 'cartIncomplete', label: 'Some items missing', hint: 'Said when some items in a large cart could not be shown.' },
       { key: 'cartCheckoutFailed', label: 'Could not check out', hint: 'Said when the store’s checkout could not be opened.' },
       { key: 'cartRetry', label: 'Try again', hint: 'The button that loads the cart again after it could not load.' },
-      { key: 'cartMarketCurrency', label: 'Cart in a new currency', hint: 'Said when the buyer’s new country prices the cart in another currency.', fills: ['currency'] },
-      { key: 'cartMarketUnavailable', label: 'Not sold in the new country', hint: 'Said of each item in the cart that can’t be bought in the buyer’s new country.', fills: ['item'] },
-      { key: 'cartMarketRepriced', label: 'Price changed in the new country', hint: 'Said of each item in the cart whose price changed in the buyer’s new country.', fills: ['item'] },
-      { key: 'cartUnavailableNote', label: 'Items that can’t be bought', hint: 'Shown above the items in the cart the store can no longer sell (sold out, or not sold in the buyer’s country), while there are any. The buyer can remove them, and still check out the rest.' },
+      {
+        key: 'cartMarketCurrency',
+        label: 'Cart in a new currency',
+        hint: 'Said when the buyer’s new country prices the cart in another currency.',
+        fills: ['currency']
+      },
+      {
+        key: 'cartMarketUnavailable',
+        label: 'Not sold in the new country',
+        hint: 'Said of each item in the cart that can’t be bought in the buyer’s new country.',
+        fills: ['item']
+      },
+      {
+        key: 'cartMarketRepriced',
+        label: 'Price changed in the new country',
+        hint: 'Said of each item in the cart whose price changed in the buyer’s new country.',
+        fills: ['item']
+      },
+      {
+        key: 'cartUnavailableNote',
+        label: 'Items that can’t be bought',
+        hint: 'Shown above the items in the cart the store can no longer sell (sold out, or not sold in the buyer’s country), while there are any. The buyer can remove them, and still check out the rest.'
+      },
       { key: 'cartSoldOut', label: 'Sold out', hint: 'Said of an item in the cart the store has sold out of.' },
-      { key: 'cartNotSoldIn', label: 'Not sold in the buyer’s country', hint: 'Said of an item in the cart the store doesn’t sell in the country the buyer moved their cart to.', fills: ['country'] }
+      {
+        key: 'cartNotSoldIn',
+        label: 'Not sold in the buyer’s country',
+        hint: 'Said of an item in the cart the store doesn’t sell in the country the buyer moved their cart to.',
+        fills: ['country']
+      }
     ]
   },
   {
     label: 'Shop',
     fields: [
-      { key: 'shopAdd', label: 'Add to cart', hint: 'The button that adds a product to the cart, when its component has no words of its own.' },
+      {
+        key: 'shopAdd',
+        label: 'Add to cart',
+        hint: 'The button that adds a product to the cart, when its component has no words of its own.'
+      },
       { key: 'shopAdding', label: 'Adding', hint: 'Announced while a product is being added.' },
       { key: 'shopAdded', label: 'Added', hint: 'Announced when a product has been added.' },
       { key: 'shopAddFailed', label: 'Could not add', hint: 'Shown when a product could not be added.' },
       { key: 'shopNoCart', label: 'No cart', hint: 'Shown when a visitor adds a product on a site that has no cart.' },
       { key: 'shopInStock', label: 'In stock', hint: 'The stock of a choice that can be bought.' },
       { key: 'shopSoldOut', label: 'Sold out', hint: 'The badge, option and button of what is sold out.' },
-      { key: 'shopUnavailable', label: 'Unavailable option', hint: 'Beside an option the product does not come in with the others chosen.' },
+      {
+        key: 'shopUnavailable',
+        label: 'Unavailable option',
+        hint: 'Beside an option the product does not come in with the others chosen.'
+      },
       { key: 'shopNoChoice', label: 'Unavailable combination', hint: 'Shown when the product does not come in the options chosen.' },
       { key: 'shopSubscription', label: 'Subscription only', hint: 'Shown for a product Shopify sells only as a subscription.' },
       { key: 'shopSale', label: 'Sale', hint: 'The badge of a product whose price is reduced.' },
@@ -524,12 +756,28 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
   {
     label: 'Privacy',
     fields: [
-      { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics, marketing and other companies’ resources load, on a site that asks (Site settings > Integrations and code > Integrations).' },
-      { key: 'consentMessage', label: 'Consent question', hint: 'What the banner asks. Name the services and what they are for, and say where your privacy policy is.' },
+      {
+        key: 'consentTitle',
+        label: 'Consent heading',
+        hint: 'The heading of the banner that asks visitors before analytics, marketing and other companies’ resources load, on a site that asks (Site settings > Integrations and code > Integrations).'
+      },
+      {
+        key: 'consentMessage',
+        label: 'Consent question',
+        hint: 'What the banner asks. Name the services and what they are for, and say where your privacy policy is.'
+      },
       { key: 'consentAccept', label: 'Accept', hint: 'The banner’s button that lets what waits load.' },
       { key: 'consentReject', label: 'Reject', hint: 'The banner’s button that keeps them from loading. It looks the same as Accept.' },
-      { key: 'consentSettings', label: 'Privacy settings button', hint: 'The button after the footer that opens the banner again, to change the choice.' },
-      { key: 'consentClose', label: 'Close', hint: 'The banner’s button, shown when it is opened again from Privacy settings, that closes it and keeps the choice made.' }
+      {
+        key: 'consentSettings',
+        label: 'Privacy settings button',
+        hint: 'The button after the footer that opens the banner again, to change the choice.'
+      },
+      {
+        key: 'consentClose',
+        label: 'Close',
+        hint: 'The banner’s button, shown when it is opened again from Privacy settings, that closes it and keeps the choice made.'
+      }
     ]
   }
 ];
@@ -558,8 +806,10 @@ const EN: VisitorText = {
   formHoneypot: 'Leave this field empty',
   formCheck: 'A security check appears here before you can send. It needs JavaScript.',
   formCheckNeeded: 'Complete the security check, then send again.',
-  formCheckConsent: 'This form needs a security check from Cloudflare before it can send. To use it, accept optional services in the privacy settings.',
-  formCheckFailed: 'The security check did not load or finish, so this form cannot be sent yet. Check your connection or content blocker, then try again.',
+  formCheckConsent:
+    'This form needs a security check from Cloudflare before it can send. To use it, accept optional services in the privacy settings.',
+  formCheckFailed:
+    'The security check did not load or finish, so this form cannot be sent yet. Check your connection or content blocker, then try again.',
   formCheckRetry: 'Try again',
   searchLandmark: 'Site search',
   searchLabel: 'Search for',
@@ -677,7 +927,8 @@ const EN: VisitorText = {
   notFoundMessage: 'Sorry, there is no page at this address. It may have moved, or the address may be mistyped.',
   notFoundLinkLabel: 'Go to the home page',
   consentTitle: 'Privacy choices',
-  consentMessage: 'May we use optional services from other companies, such as analytics, marketing and fonts? Some may store cookies. You can change your choice at any time.',
+  consentMessage:
+    'May we use optional services from other companies, such as analytics, marketing and fonts? Some may store cookies. You can change your choice at any time.',
   consentAccept: 'Accept',
   consentReject: 'Reject',
   consentSettings: 'Privacy settings',
@@ -763,7 +1014,8 @@ const AR: VisitorText = {
   formCheck: 'يظهر هنا فحص أمان قبل أن تتمكن من الإرسال. يتطلب ذلك JavaScript.',
   formCheckNeeded: 'أكمل فحص الأمان، ثم أرسل مرة أخرى.',
   formCheckConsent: 'يحتاج هذا النموذج إلى فحص أمان من Cloudflare قبل إرساله. لاستخدامه، اقبل الخدمات الاختيارية في إعدادات الخصوصية.',
-  formCheckFailed: 'لم يُحمَّل فحص الأمان أو لم يكتمل، لذلك لا يمكن إرسال هذا النموذج بعد. تحقق من اتصالك أو من أداة حظر المحتوى، ثم حاول مرة أخرى.',
+  formCheckFailed:
+    'لم يُحمَّل فحص الأمان أو لم يكتمل، لذلك لا يمكن إرسال هذا النموذج بعد. تحقق من اتصالك أو من أداة حظر المحتوى، ثم حاول مرة أخرى.',
   formCheckRetry: 'حاول مرة أخرى',
   searchLandmark: 'البحث في الموقع',
   searchLabel: 'ابحث عن',
@@ -881,7 +1133,8 @@ const AR: VisitorText = {
   notFoundMessage: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
   notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية',
   consentTitle: 'خيارات الخصوصية',
-  consentMessage: 'هل تسمح لنا باستخدام خدمات اختيارية من شركات أخرى، مثل التحليلات والتسويق والخطوط؟ قد يحفظ بعضها ملفات تعريف الارتباط. يمكنك تغيير اختيارك في أي وقت.',
+  consentMessage:
+    'هل تسمح لنا باستخدام خدمات اختيارية من شركات أخرى، مثل التحليلات والتسويق والخطوط؟ قد يحفظ بعضها ملفات تعريف الارتباط. يمكنك تغيير اختيارك في أي وقت.',
   consentAccept: 'قبول',
   consentReject: 'رفض',
   consentSettings: 'إعدادات الخصوصية',
@@ -1085,7 +1338,8 @@ const HE: VisitorText = {
   notFoundMessage: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',
   notFoundLinkLabel: 'מעבר לדף הבית',
   consentTitle: 'אפשרויות פרטיות',
-  consentMessage: 'האם אפשר להשתמש בשירותים אופציונליים של חברות אחרות, כמו ניתוח, שיווק וגופנים? חלקם עשויים לשמור קובצי Cookie. אפשר לשנות את הבחירה בכל עת.',
+  consentMessage:
+    'האם אפשר להשתמש בשירותים אופציונליים של חברות אחרות, כמו ניתוח, שיווק וגופנים? חלקם עשויים לשמור קובצי Cookie. אפשר לשנות את הבחירה בכל עת.',
   consentAccept: 'אישור',
   consentReject: 'דחייה',
   consentSettings: 'הגדרות פרטיות',
@@ -1147,7 +1401,21 @@ const HE: VisitorText = {
 };
 
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */
-const BUILT_IN: Record<BuiltInLanguage, VisitorText> = { en: EN, ar: AR, he: HE, es: ES, fr: FR, de: DE, pt: PT, it: IT, nl: NL, ja: JA, zh: ZH, 'zh-Hant': ZH_HANT, ko: KO };
+const BUILT_IN: Record<BuiltInLanguage, VisitorText> = {
+  en: EN,
+  ar: AR,
+  he: HE,
+  es: ES,
+  fr: FR,
+  de: DE,
+  pt: PT,
+  it: IT,
+  nl: NL,
+  ja: JA,
+  zh: ZH,
+  'zh-Hant': ZH_HANT,
+  ko: KO
+};
 
 /** The languages with built-in wording, as Site settings names them. */
 export const VISITOR_TEXT_LANGUAGES: readonly string[] = BUILT_IN_LANGUAGES;
@@ -1183,7 +1451,8 @@ function ownFor(site: Pick<SiteDoc, 'visitorText'>, language: string): Partial<R
   for (const k of keys) {
     const own = all[k];
     if (!own || typeof own !== 'object' || Array.isArray(own)) continue;
-    for (const piece of VISITOR_TEXT_KEYS) if (Object.hasOwn(own, piece) && !ownVisitorText(out[piece], piece) && ownVisitorText(own[piece], piece)) out[piece] = own[piece];
+    for (const piece of VISITOR_TEXT_KEYS)
+      if (Object.hasOwn(own, piece) && !ownVisitorText(out[piece], piece) && ownVisitorText(own[piece], piece)) out[piece] = own[piece];
   }
   return out;
 }
@@ -1213,7 +1482,10 @@ export function visitorTextFor(site: Pick<SiteDoc, 'visitorText'>, language: str
  * aloud can say them as English (WCAG's Language of Parts). The author's own wording, and the built-in wording of a
  * language that has some ("ar" for "ar-MA"), are in the page's language and are not listed.
  */
-export function resolveVisitorText(site: Pick<SiteDoc, 'visitorText'>, language: string): { words: VisitorText; english: VisitorTextKey[] } {
+export function resolveVisitorText(
+  site: Pick<SiteDoc, 'visitorText'>,
+  language: string
+): { words: VisitorText; english: VisitorTextKey[] } {
   const code = visitorTextLanguage(language);
   const primary = code.split('-')[0];
   const exact = ownFor(site, code);
@@ -1234,4 +1506,5 @@ export function resolveVisitorText(site: Pick<SiteDoc, 'visitorText'>, language:
 export const siteVisitorText = (site: Pick<SiteDoc, 'language' | 'visitorText'>): VisitorText => visitorTextFor(site, siteLanguage(site));
 
 /** Whether a value names a piece of visitor text. */
-export const isVisitorTextKey = (key: unknown): key is VisitorTextKey => typeof key === 'string' && (VISITOR_TEXT_KEYS as readonly string[]).includes(key);
+export const isVisitorTextKey = (key: unknown): key is VisitorTextKey =>
+  typeof key === 'string' && (VISITOR_TEXT_KEYS as readonly string[]).includes(key);

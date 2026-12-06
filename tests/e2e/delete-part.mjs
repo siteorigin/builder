@@ -21,7 +21,13 @@ await win.evaluate(async (pageId) => {
   const owner = { kind: 'page', id: pageId };
   const r = await window.builder.project.apply({
     operations: [
-      { type: 'node.insert', newNodeId: 'n_hero', owner, componentId: 'hero.centered', props: { eyebrow: 'Kind words for rooms', heading: 'Rooms that work' } },
+      {
+        type: 'node.insert',
+        newNodeId: 'n_hero',
+        owner,
+        componentId: 'hero.centered',
+        props: { eyebrow: 'Kind words for rooms', heading: 'Rooms that work' }
+      },
       { type: 'node.insert', newNodeId: 'n_quotes', owner, componentId: 'testimonials.grid' }
     ],
     label: 'Fill the page'
@@ -51,7 +57,13 @@ await eventually(async () => assert.equal((await props('n_hero')).eyebrow, '', '
 await eventually(async () => assert.equal(await frame.locator('.hero__eyebrow').count(), 0, 'and its element is off the page'));
 await toastFor('Deleted Eyebrow').waitFor();
 // The section is selected, and its empty field is there to fill in again.
-await eventually(async () => assert.equal(await win.locator('.insp').getByRole('textbox', { name: 'Eyebrow', exact: true }).inputValue({ timeout: 2000 }), '', 'the Inspector offers the empty field'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator('.insp').getByRole('textbox', { name: 'Eyebrow', exact: true }).inputValue({ timeout: 2000 }),
+    '',
+    'the Inspector offers the empty field'
+  )
+);
 await win.screenshot({ path: join(SHOTS, 'delete-part-after.png') });
 await toastFor('Deleted Eyebrow').getByRole('button', { name: 'Undo' }).click();
 await eyebrow.waitFor();
@@ -76,7 +88,9 @@ const part = win.locator('.layers-tree .layer-part').filter({ hasText: 'Eyebrow'
 await part.click({ button: 'right' });
 await menu.getByRole('menuitem', { name: /^Delete/ }).click();
 await eventually(async () => assert.equal((await props('n_hero')).eyebrow, '', 'the eyebrow is empty'));
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('data-node')), 'n_hero', 'the section’s row has the focus'));
+await eventually(async () =>
+  assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('data-node')), 'n_hero', 'the section’s row has the focus')
+);
 await toastFor('Deleted Eyebrow').getByRole('button', { name: 'Undo' }).click();
 await eyebrow.waitFor();
 await eventually(async () => assert.equal(await win.locator('.toast').count(), 0, 'no notice is left to take the next Escape'));

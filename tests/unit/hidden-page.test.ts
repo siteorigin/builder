@@ -105,7 +105,11 @@ describe('a hidden window held between jobs', () => {
     await inHiddenPage(opts(), async () => Promise.reject(new Error('no')), keepIf(holder));
     const abort = new AbortController();
     await inHiddenPage(opts({ signal: abort.signal }), async () => (abort.abort(), { ok: true as const }), keepIf(holder));
-    await inHiddenPage(opts(), async () => (FakeWindow.made.at(-1)!.webContents.emit('render-process-gone'), { ok: true as const }), keepIf(holder));
+    await inHiddenPage(
+      opts(),
+      async () => (FakeWindow.made.at(-1)!.webContents.emit('render-process-gone'), { ok: true as const }),
+      keepIf(holder)
+    );
     expect(FakeWindow.made).toHaveLength(4);
     expect(FakeWindow.made.every((w) => w.destroyed)).toBe(true);
     // The next job has a new window.
@@ -144,7 +148,8 @@ describe('a hidden window held between jobs', () => {
   it('stays the job’s while its page goes: called off, closed or lost meanwhile, it is never held', async () => {
     const holder = new HiddenPageHolder();
     const settled = async (run: Promise<unknown>) => {
-      for (let i = 0; i < 20 && !(FakeWindow.stall && 'go' in FakeWindow.stall && FakeWindow.made.at(-1)!.loads.length > 1); i++) await Promise.resolve();
+      for (let i = 0; i < 20 && !(FakeWindow.stall && 'go' in FakeWindow.stall && FakeWindow.made.at(-1)!.loads.length > 1); i++)
+        await Promise.resolve();
       return run;
     };
     // Called off while its page goes.

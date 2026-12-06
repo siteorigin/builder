@@ -32,7 +32,10 @@ async function composedSection() {
   dirs.push(dir);
   const s = await ProjectSession.create(dir, createStarterState('blank', 'Expo', false));
   const owner = { kind: 'page' as const, id: s.state.site.homePageId };
-  const made = await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert section' });
+  const made = await s.apply(
+    { operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] },
+    { label: 'Insert section' }
+  );
   const section = made.results![0].nodeId as string;
   await s.apply(
     {
@@ -45,7 +48,15 @@ async function composedSection() {
     { label: 'Fill section' }
   );
   // Sections before and after it, so the component has to take the section's own place.
-  await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }, { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert sections' });
+  await s.apply(
+    {
+      operations: [
+        { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' },
+        { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }
+      ]
+    },
+    { label: 'Insert sections' }
+  );
   const other = await s.apply({ operations: [{ type: 'page.create', title: 'Visit' }] }, { label: 'Add page' });
   return { s, owner, section, otherPage: other.results![0].pageId as string };
 }
@@ -57,7 +68,10 @@ describe('Create component from a composed Section (#173)', () => {
     const slotted = (home(s.state).nodes[section] as InstanceNode).slots!.content;
     expect(slotted).toHaveLength(3);
 
-    const made = await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Welcome band' }] }, { label: 'Create component Welcome band' });
+    const made = await s.apply(
+      { operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Welcome band' }] },
+      { label: 'Create component Welcome band' }
+    );
     expect(made.ok).toBe(true);
     const defId = made.results![0].definitionId as string;
     const placed = made.results![0].nodeId as string;
@@ -82,7 +96,10 @@ describe('Create component from a composed Section (#173)', () => {
     expect(generateProject(s.state).get('src/routes/+page.svelte')).toContain('Welcome to Expo');
 
     // Placed on another page, the copy shows the same section with the same content.
-    const ins = await s.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: otherPage }, parentId: null, definitionId: defId }] }, { label: 'Insert Welcome band' });
+    const ins = await s.apply(
+      { operations: [{ type: 'node.insert', owner: { kind: 'page', id: otherPage }, parentId: null, definitionId: defId }] },
+      { label: 'Insert Welcome band' }
+    );
     expect(ins.ok).toBe(true);
     expect(instancesOf(s.state, defId)).toHaveLength(2);
     expect(validateState(s.state).filter((d) => d.severity === 'error')).toEqual([]);
@@ -94,7 +111,14 @@ describe('Create component from a composed Section (#173)', () => {
     expect(svelte).toContain('slot_content');
     // Each copy's copy is its own: a heading changed on the other page shows there, and only there.
     const copy = ins.results![0].nodeId as string;
-    await s.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: otherPage }, nodeId: copy, prop: 'heading', value: 'Hall opens at ten' }] }, { label: 'Edit heading' });
+    await s.apply(
+      {
+        operations: [
+          { type: 'instance.setProp', owner: { kind: 'page', id: otherPage }, nodeId: copy, prop: 'heading', value: 'Hall opens at ten' }
+        ]
+      },
+      { label: 'Edit heading' }
+    );
     const after = generateProject(s.state);
     expect(after.get(`src/routes${s.state.pages[otherPage].route}+page.svelte`)).toContain('Hall opens at ten');
     expect(after.get('src/routes/+page.svelte')).not.toContain('Hall opens at ten');
@@ -128,7 +152,10 @@ function library(designed = false) {
           properties: {},
           slots: { content: { label: 'Content' } },
           parts: { root: { nodeId: 'root', label: 'Section' }, container: { nodeId: 'inner', label: 'Container' } },
-          build: (b) => b.el('root', 'section', { name: 'Section' }, [b.el('inner', 'div', { name: 'Container' }, [b.slot('content-slot', 'content', { name: 'Content' })])])
+          build: (b) =>
+            b.el('root', 'section', { name: 'Section' }, [
+              b.el('inner', 'div', { name: 'Container' }, [b.slot('content-slot', 'content', { name: 'Content' })])
+            ])
         }).id
       }
     : { componentId: 'layout.section' };
@@ -137,8 +164,18 @@ function library(designed = false) {
   const into = (primitive: string, extra: Record<string, unknown> = {}) => ins({ parentId: section, slot: 'content', primitive, ...extra });
   const stack = into('stack');
   const heading = ins({ parentId: stack, primitive: 'heading', text: 'Title' });
-  const kinds = { stack, heading, text: into('paragraph', { text: 'Copy' }), image: into('image'), link: into('button', { text: 'Go' }), icon: into('icon'), divider: into('divider') };
-  const hero = s.pages[page.id].rootIds.find((id) => s.components[(s.pages[page.id].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split')!;
+  const kinds = {
+    stack,
+    heading,
+    text: into('paragraph', { text: 'Copy' }),
+    image: into('image'),
+    link: into('button', { text: 'Go' }),
+    icon: into('icon'),
+    divider: into('divider')
+  };
+  const hero = s.pages[page.id].rootIds.find(
+    (id) => s.components[(s.pages[page.id].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split'
+  )!;
   const cardStack = into('stack');
   ins({ parentId: cardStack, primitive: 'heading', text: 'Card title' });
   const card = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId: cardStack, name: 'Card' }]);
@@ -157,7 +194,9 @@ describe('where Create component… is offered (#173)', () => {
     expect(createComponentTarget(snap, { ...at(page, kinds.text), itemPath: ['i1'], partId: 'x' })).toEqual(at(page, kinds.text));
     // A section designed in the editor, holding content.
     const designed = library(true);
-    expect(createComponentTarget({ state: designed.s }, designed.at(designed.page, designed.section))).toEqual(designed.at(designed.page, designed.section));
+    expect(createComponentTarget({ state: designed.s }, designed.at(designed.page, designed.section))).toEqual(
+      designed.at(designed.page, designed.section)
+    );
   });
 
   it('offers the release’s Section holding content, which becomes a component with it', () => {
@@ -167,7 +206,9 @@ describe('where Create component… is offered (#173)', () => {
     // The empty one below has nothing of its own to package, nor content kept under a slot it does not declare.
     expect(createComponentTarget({ state: s }, at(page, empty))).toBeNull();
     const stray = structuredClone(s);
-    (stray.pages[page.id].nodes[empty] as InstanceNode).slots = { sidebar: [(stray.pages[page.id].nodes[section] as InstanceNode).slots!.content[0]] };
+    (stray.pages[page.id].nodes[empty] as InstanceNode).slots = {
+      sidebar: [(stray.pages[page.id].nodes[section] as InstanceNode).slots!.content[0]]
+    };
     expect(createComponentTarget({ state: stray }, at(page, empty))).toBeNull();
     const r = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Intro band' }]);
     const made = r.state.components[r.results[0].definitionId as string];
@@ -177,7 +218,11 @@ describe('where Create component… is offered (#173)', () => {
     expect(anchorCapable(r.state, made)).toBe(true);
     expect(entranceCapable(r.state, made)).toBe(true);
     const placed = r.results[0].nodeId as string;
-    expect(applyOperations(r.state, [{ type: 'node.setContent', owner: page, nodeId: placed, field: 'anchor', value: 'intro' }]).state.pages[page.id].nodes[placed].anchor).toBe('intro');
+    expect(
+      applyOperations(r.state, [{ type: 'node.setContent', owner: page, nodeId: placed, field: 'anchor', value: 'intro' }]).state.pages[
+        page.id
+      ].nodes[placed].anchor
+    ).toBe('intro');
   });
 
   it('leaves out a node that is not attached to the page', () => {
@@ -192,7 +237,9 @@ describe('where Create component… is offered (#173)', () => {
     const { s, page, section, empty, hero, card, at } = library(true);
     expect(createComponentTarget({ state: s }, at(page, empty))).toBeNull();
     // A section whose content was all removed keeps an empty slot list: still nothing to package.
-    const filled = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: empty, slot: 'content', primitive: 'paragraph', text: 'Brief' }]);
+    const filled = applyOperations(s, [
+      { type: 'node.insert', owner: page, parentId: empty, slot: 'content', primitive: 'paragraph', text: 'Brief' }
+    ]);
     const emptied = applyOperations(filled.state, [{ type: 'node.remove', owner: page, nodeId: filled.results[0].nodeId as string }]).state;
     expect((emptied.pages[page.id].nodes[empty] as InstanceNode).slots).toEqual({ content: [] });
     expect(createComponentTarget({ state: filled.state }, at(page, empty))).toEqual(at(page, empty));
@@ -260,16 +307,24 @@ describe('where Create component… is offered (#173)', () => {
       name: 'Services grid',
       properties: { items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [{ title: 'Planning' }]) },
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      build: (b) => b.el('root', 'section', {}, [b.el('grid', 'ul', {}, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('card-title', 'h3', item('title'))])])])])
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.el('grid', 'ul', {}, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('card-title', 'h3', item('title'))])])])
+        ])
     });
     s.components[designed.id] = designed;
     s.components[grid.id] = grid;
-    const forked = applyOperations(s, [{ type: 'component.fork', definitionId: designed.id }, { type: 'component.fork', definitionId: grid.id }]);
+    const forked = applyOperations(s, [
+      { type: 'component.fork', definitionId: designed.id },
+      { type: 'component.fork', definitionId: grid.id }
+    ]);
     const [sec, grd] = forked.results.map((r) => forked.state.components[r.definitionId as string]);
     const own = (d: typeof sec): OwnerRef => ({ kind: 'component', id: d.id });
     const slot = Object.values(sec.tree!.nodes).find((n) => n.kind === 'slot')!.id;
     const repeat = Object.values(grd.tree!.nodes).find((n) => n.kind === 'repeat')!.id;
-    expect(createComponentTarget({ state: forked.state }, at(own(sec), sec.parts.container.nodeId))).toEqual(at(own(sec), sec.parts.container.nodeId));
+    expect(createComponentTarget({ state: forked.state }, at(own(sec), sec.parts.container.nodeId))).toEqual(
+      at(own(sec), sec.parts.container.nodeId)
+    );
     expect(createComponentTarget({ state: forked.state }, at(own(sec), slot))).toBeNull();
     expect(createComponentTarget({ state: forked.state }, at(own(grd), repeat))).toBeNull();
   });
@@ -300,19 +355,35 @@ describe('a theme section set up on a page (#2148)', () => {
     const { s, placed, block, empty, at } = sections();
     const state = s();
     // The sections the issue names among them, each offered from the first moment it is placed.
-    expect(Object.keys(placed)).toEqual(expect.arrayContaining(['hero.split', 'cta.banner', 'features.grid', 'testimonials.grid', 'faq.list']));
-    for (const [componentId, nodeId] of Object.entries(placed)) expect(createComponentTarget({ state }, at(nodeId)), componentId).toEqual(at(nodeId));
+    expect(Object.keys(placed)).toEqual(
+      expect.arrayContaining(['hero.split', 'cta.banner', 'features.grid', 'testimonials.grid', 'faq.list'])
+    );
+    for (const [componentId, nodeId] of Object.entries(placed))
+      expect(createComponentTarget({ state }, at(nodeId)), componentId).toEqual(at(nodeId));
     const cta = (state.pages[state.site.homePageId].nodes[placed['cta.banner']] as InstanceNode).definitionId;
     expect(configuredThemeSection(state, state.components[cta])).toBe(true);
     // A block goes inside a layout, and a section with slots is offered only while they hold content.
     expect(createComponentTarget({ state }, at(block))).toBeNull();
     expect(createComponentTarget({ state }, at(empty))).toBeNull();
     // A project's own code section is a component already; the shared header never is.
-    const unique = applyOperations(state, [{ type: 'component.makeUnique', owner: at(placed['cta.banner']).owner, nodeId: placed['cta.banner'] }]).state;
+    const unique = applyOperations(state, [
+      { type: 'component.makeUnique', owner: at(placed['cta.banner']).owner, nodeId: placed['cta.banner'] }
+    ]).state;
     expect(createComponentTarget({ state: unique }, at(placed['cta.banner']))).toBeNull();
-    expect(configuredThemeSection(state, state.components['foundation.shell.header'] ?? getTheme(state.site.themeId).components.find((d) => d.componentId === 'shell.header'))).toBe(false);
+    expect(
+      configuredThemeSection(
+        state,
+        state.components['foundation.shell.header'] ?? getTheme(state.site.themeId).components.find((d) => d.componentId === 'shell.header')
+      )
+    ).toBe(false);
     // A theme's section designed in the editor is made unique instead, which needs no Developer mode.
-    const designed = foundationDesign({ componentId: 'designed.band', name: 'Band', properties: {}, parts: { root: { nodeId: 'root', label: 'Band' } }, build: (b) => b.el('root', 'section', {}, []) });
+    const designed = foundationDesign({
+      componentId: 'designed.band',
+      name: 'Band',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Band' } },
+      build: (b) => b.el('root', 'section', {}, [])
+    });
     expect(designed).toMatchObject({ owner: 'theme', kind: 'managed' });
     expect(configuredThemeSection(state, designed)).toBe(false);
     expect(createComponentTarget({ state, readOnly: true }, at(placed['cta.banner']))).toBeNull();
@@ -321,7 +392,9 @@ describe('a theme section set up on a page (#2148)', () => {
     const content = structuredClone(state);
     content.manifest.editingMode = 'content';
     expect(createComponentTarget({ state: content }, at(placed['cta.banner']))).toBeNull();
-    expect(createComponentTarget({ state: content, workspaceKey: 'remote:room' }, at(placed['cta.banner']))).toEqual(at(placed['cta.banner']));
+    expect(createComponentTarget({ state: content, workspaceKey: 'remote:room' }, at(placed['cta.banner']))).toEqual(
+      at(placed['cta.banner'])
+    );
   });
 
   it('packages its copy, design and phone styles, places it again with shared updates, and makes one unique, all without Developer mode', () => {
@@ -342,10 +415,22 @@ describe('a theme section set up on a page (#2148)', () => {
     const made = applyOperations(s, [create]);
     s = made.state;
     const def = s.components[made.results[0].definitionId as string];
-    expect(def).toMatchObject({ kind: 'managed', owner: 'project', name: 'Tour banner', insertAs: 'section', dependencies: [configured.definitionId] });
+    expect(def).toMatchObject({
+      kind: 'managed',
+      owner: 'project',
+      name: 'Tour banner',
+      insertAs: 'section',
+      dependencies: [configured.definitionId]
+    });
     // The design is the configured section, its theme code used as it is: no code of the project's own.
     const root = def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode;
-    expect(root).toMatchObject({ kind: 'instance', definitionId: configured.definitionId, props: configured.props, variants: configured.variants, overrides: configured.overrides });
+    expect(root).toMatchObject({
+      kind: 'instance',
+      definitionId: configured.definitionId,
+      props: configured.props,
+      variants: configured.variants,
+      overrides: configured.overrides
+    });
     expect(root.overrides!.panel!.phone!.paddingInline).toBe('1rem');
     expect(root.anchor).toBeUndefined();
     expect(Object.values(s.components).filter((d) => d.owner === 'project' && d.kind === 'code')).toEqual([]);
@@ -363,13 +448,23 @@ describe('a theme section set up on a page (#2148)', () => {
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const design = (files: Map<string, string>) => [...files].find(([p]) => p.includes(defKey(def.id)))?.[1] ?? '';
     expect(design(generateProject(s))).toContain('Book a studio tour');
-    s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'component', id: def.id }, nodeId: root.id, prop: 'heading', value: 'Tours every Saturday' }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'component', id: def.id },
+        nodeId: root.id,
+        prop: 'heading',
+        value: 'Tours every Saturday'
+      }
+    ]).state;
     const shared = design(generateProject(s));
     expect(shared).toContain('Tours every Saturday');
     expect(shared).not.toContain('Book a studio tour');
     expect(instancesOf(s, def.id)).toHaveLength(2);
     // Its design choices are changed everywhere too.
-    s = applyOperations(s, [{ type: 'instance.setVariant', owner: { kind: 'component', id: def.id }, nodeId: root.id, axis: 'tone', variant: 'muted' }]).state;
+    s = applyOperations(s, [
+      { type: 'instance.setVariant', owner: { kind: 'component', id: def.id }, nodeId: root.id, axis: 'tone', variant: 'muted' }
+    ]).state;
     expect((s.components[def.id].tree!.nodes[root.id] as InstanceNode).variants?.tone).toBe('muted');
 
     // Make unique detaches one placement into a design of its own, still on the theme's code.
@@ -378,27 +473,55 @@ describe('a theme section set up on a page (#2148)', () => {
     const unique = applyOperations(s, [detach]);
     const copy = unique.state.components[unique.results[0].definitionId as string];
     expect(copy).toMatchObject({ kind: 'managed', owner: 'project' });
-    expect(copy.tree!.nodes[copy.tree!.rootIds[0]]).toMatchObject({ definitionId: configured.definitionId, props: { heading: 'Tours every Saturday' }, variants: { tone: 'muted' }, overrides: configured.overrides });
+    expect(copy.tree!.nodes[copy.tree!.rootIds[0]]).toMatchObject({
+      definitionId: configured.definitionId,
+      props: { heading: 'Tours every Saturday' },
+      variants: { tone: 'muted' },
+      overrides: configured.overrides
+    });
     expect(instancesOf(unique.state, def.id)).toHaveLength(1);
   });
 
   it('keeps a list’s items, in order, and refuses one item styled on its own', () => {
     const { s: get, page, placed } = sections();
     const nodeId = placed['faq.list'];
-    const s = applyOperations(get(), [{ type: 'instance.setProp', owner: page, nodeId, prop: 'items', value: [{ id: 'q1', question: 'Do you open on Sundays?', answer: 'From **ten**.' }, { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }] }]).state;
+    const s = applyOperations(get(), [
+      {
+        type: 'instance.setProp',
+        owner: page,
+        nodeId,
+        prop: 'items',
+        value: [
+          { id: 'q1', question: 'Do you open on Sundays?', answer: 'From **ten**.' },
+          { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }
+        ]
+      }
+    ]).state;
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }]);
     const def = made.state.components[made.results[0].definitionId as string];
-    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: unknown }>;
+    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{
+      id: string;
+      question: string;
+      answer: unknown;
+    }>;
     expect(new Set(items.map((i) => i.id)).size).toBe(2);
     // An answer is rich text: the words given are kept as its paragraph, with their formatting.
     expect(items.map((i) => [i.question, i.answer])).toEqual([
       ['Do you open on Sundays?', [{ type: 'p', spans: [{ text: 'From ' }, { text: 'ten', strong: true }, { text: '.' }] }]],
       ['Is there parking?', [{ type: 'p', spans: [{ text: 'Behind the hall.' }] }]]
     ]);
-    const part = Object.keys(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId].parts).find((p) => p !== 'root' && repeatedPartList(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId], p) === 'items');
+    const part = Object.keys(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId].parts).find(
+      (p) =>
+        p !== 'root' &&
+        repeatedPartList(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId], p) === 'items'
+    );
     expect(part).toBeDefined();
-    const styled = applyOperations(s, [{ type: 'node.setStyle', owner: page, nodeId, partId: part!, itemId: 'q2', scope: 'phone', property: 'paddingBlock', value: '2rem' }]).state;
-    expect(() => applyOperations(styled, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }])).toThrow(/on its own/);
+    const styled = applyOperations(s, [
+      { type: 'node.setStyle', owner: page, nodeId, partId: part!, itemId: 'q2', scope: 'phone', property: 'paddingBlock', value: '2rem' }
+    ]).state;
+    expect(() => applyOperations(styled, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }])).toThrow(
+      /on its own/
+    );
   });
 });
 
@@ -470,14 +593,18 @@ describe('a component made from a section (#173)', () => {
 
   it('takes an anchor on the release’s Section', () => {
     const { s, page, section } = library();
-    expect(() => applyOperations(s, [{ type: 'node.setContent', owner: page, nodeId: section, field: 'anchor', value: 'intro' }])).not.toThrow();
+    expect(() =>
+      applyOperations(s, [{ type: 'node.setContent', owner: page, nodeId: section, field: 'anchor', value: 'intro' }])
+    ).not.toThrow();
   });
 
   it('carries a code component’s styles into the design, and refuses root styles its code would drop there', () => {
     let s: ProjectState = createStarterState('business', 'Test Studio', false);
     const page: OwnerRef = { kind: 'page', id: s.site.homePageId };
     // A unique copy of Foundation's Call to action, which is code: the project's own, so its source is read.
-    const cta = s.pages[page.id].rootIds.find((id) => s.components[(s.pages[page.id].nodes[id] as InstanceNode).definitionId]?.componentId === 'cta.banner')!;
+    const cta = s.pages[page.id].rootIds.find(
+      (id) => s.components[(s.pages[page.id].nodes[id] as InstanceNode).definitionId]?.componentId === 'cta.banner'
+    )!;
     s = applyOperations(s, [{ type: 'component.makeUnique', owner: page, nodeId: cta }]).state;
     expect(s.components[(s.pages[page.id].nodes[cta] as InstanceNode).definitionId]).toMatchObject({ kind: 'code', owner: 'project' });
     const sec = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: null, index: 0, componentId: 'layout.section' }]);
@@ -497,28 +624,43 @@ describe('a component made from a section (#173)', () => {
     // Code that reads only its part classes, not the class it is given, keeps its root styles only on a page.
     const partsOnly = structuredClone(styled);
     const code = partsOnly.components[(partsOnly.pages[page.id].nodes[cta] as InstanceNode).definitionId];
-    code.source = "<script>\n\tlet { heading = '', so_o = undefined } = $props();\n</script>\n\n<section class={so_o?.root}>{heading}</section>\n";
-    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }])).toThrow(/own styles on its root/);
-    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: cta, name: 'Band' }])).toThrow(/own styles on its root/);
+    code.source =
+      "<script>\n\tlet { heading = '', so_o = undefined } = $props();\n</script>\n\n<section class={so_o?.root}>{heading}</section>\n";
+    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }])).toThrow(
+      /own styles on its root/
+    );
+    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: cta, name: 'Band' }])).toThrow(
+      /own styles on its root/
+    );
     // A root record with nothing in it styles nothing; one with a style at any size does.
     const node = partsOnly.pages[page.id].nodes[cta] as InstanceNode;
     node.overrides = { root: { base: {} } };
-    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }])).not.toThrow();
+    expect(() =>
+      applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }])
+    ).not.toThrow();
     node.overrides = { root: { base: {}, phone: { background: '#123456' } } };
-    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }])).toThrow(/own styles on its root/);
+    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }])).toThrow(
+      /own styles on its root/
+    );
     // Code that reads the class from its props object, or passes its other props on, places it: nothing is lost.
     const allowed = [
       '<script>\n\tlet p = $props();\n</script>\n\n<section class={p.class ?? p.so_o?.root}>{p.heading}</section>\n',
       "<script>\n\tlet p = $props();\n</script>\n\n<section class={p['class']}>{p.heading}</section>\n",
-      '<script>\n\tlet { heading = \'\', so_o = undefined, ...rest } = $props();\n</script>\n\n<section {...rest}>{heading}</section>\n'
+      "<script>\n\tlet { heading = '', so_o = undefined, ...rest } = $props();\n</script>\n\n<section {...rest}>{heading}</section>\n"
     ];
     for (const source of allowed) {
       code.source = source;
-      expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }]), source).not.toThrow();
+      expect(
+        () => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }]),
+        source
+      ).not.toThrow();
     }
     // A spread of something else does not pass the class on.
-    code.source = "<script>\n\tlet { heading = '', so_o = undefined } = $props();\n\tconst attrs = { role: 'note' };\n</script>\n\n<section {...attrs} class={so_o?.root}>{heading}</section>\n";
-    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }])).toThrow(/own styles on its root/);
+    code.source =
+      "<script>\n\tlet { heading = '', so_o = undefined } = $props();\n\tconst attrs = { role: 'note' };\n</script>\n\n<section {...attrs} class={so_o?.root}>{heading}</section>\n";
+    expect(() => applyOperations(partsOnly, [{ type: 'component.createFromNode', owner: page, nodeId: section, name: 'Band' }])).toThrow(
+      /own styles on its root/
+    );
   });
 
   it('keeps a code component’s part shown in the new design when its placement showed it', () => {
@@ -529,7 +671,10 @@ describe('a component made from a section (#173)', () => {
       componentId: 'project.banner',
       name: 'Call to action',
       properties: { heading: P.str('Heading', 'Let’s talk') },
-      parts: { root: { nodeId: 'root', label: 'Section' }, panel: { nodeId: 'panel', label: 'Panel', styleControls: ['background', 'hidden'] } },
+      parts: {
+        root: { nodeId: 'root', label: 'Section' },
+        panel: { nodeId: 'panel', label: 'Panel', styleControls: ['background', 'hidden'] }
+      },
       build: (b) => b.el('root', 'section', {}, [b.el('panel', 'div', { name: 'Panel' }, [b.text('heading', 'h2', prop('heading'))])])
     });
     const placedBanner = makeInstance(theme, {});
@@ -545,8 +690,12 @@ describe('a component made from a section (#173)', () => {
     const mark = `so-shown--${defKey(code.id)}`;
     expect(code.source).toContain(mark);
     const sec = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: null, index: 0, componentId: 'layout.section' }]);
-    s = applyOperations(sec.state, [{ type: 'node.move', owner: page, nodeId: cta, parentId: sec.results[0].nodeId as string, slot: 'content', index: 0 }]).state;
-    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId: sec.results[0].nodeId as string, name: 'Band' }]);
+    s = applyOperations(sec.state, [
+      { type: 'node.move', owner: page, nodeId: cta, parentId: sec.results[0].nodeId as string, slot: 'content', index: 0 }
+    ]).state;
+    const made = applyOperations(s, [
+      { type: 'component.createFromNode', owner: page, nodeId: sec.results[0].nodeId as string, name: 'Band' }
+    ]);
     const def = made.state.components[made.results[0].definitionId as string];
     const svelte = [...generateProject(made.state)].find(([p]) => p.includes(defKey(def.id)))![1];
     expect(svelte).toMatch(new RegExp(`"panel":"[^"]*${mark}"`));
@@ -593,5 +742,4 @@ describe('the canvas finds a component made from a section (#173)', () => {
     def.parts.root.nodeId = card;
     expect(descOf(s, { owner: page, instancePath: [], nodeId: card })).toEqual({ ctx: `page:${page.id}|${card}`, node: card, items: '' });
   });
-
 });

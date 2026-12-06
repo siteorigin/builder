@@ -30,7 +30,10 @@ const H = 900;
 // Tall enough for the dialog (89vh at most) to hold the whole of the part captured, unscrolled.
 const TALL = 2200;
 
-const app = await electron.launch({ args: ['.'], env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' } });
+const app = await electron.launch({
+  args: ['.'],
+  env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
+});
 const win = await app.firstWindow();
 win.setDefaultTimeout(60000);
 const errors = [];
@@ -57,7 +60,8 @@ async function shot(state, check, { themes = BOTH, area = 'modal', text = null, 
     if (!keepPointer) await win.mouse.move(4, 4);
     await pause(200);
     const target = text ? win.locator(check, { hasText: text }).first() : win.locator(check).first();
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"${text ? ` with "${text}"` : ''}; refusing to write`);
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"${text ? ` with "${text}"` : ''}; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     if (area === 'window') await win.screenshot({ path });
     else if (area === 'modal') {
@@ -65,14 +69,20 @@ async function shot(state, check, { themes = BOTH, area = 'modal', text = null, 
       const b = await win.locator('.modal').first().boundingBox();
       const x = Math.max(0, Math.floor(b.x - 20));
       const y = Math.max(0, Math.floor(b.y - 20));
-      await win.screenshot({ path, clip: { x, y, width: Math.min(vp.width - x, Math.ceil(b.width + 40)), height: Math.min(vp.height - y, Math.ceil(b.height + 40)) } });
+      await win.screenshot({
+        path,
+        clip: { x, y, width: Math.min(vp.width - x, Math.ceil(b.width + 40)), height: Math.min(vp.height - y, Math.ceil(b.height + 40)) }
+      });
     } else {
       const el = win.locator(area).first();
       await el.scrollIntoViewIfNeeded();
       await pause(100);
       const b = await el.boundingBox();
       const pad = 12;
-      await win.screenshot({ path, clip: { x: Math.max(0, b.x - pad), y: Math.max(0, b.y - pad), width: b.width + 2 * pad, height: b.height + 2 * pad } });
+      await win.screenshot({
+        path,
+        clip: { x: Math.max(0, b.x - pad), y: Math.max(0, b.y - pad), width: b.width + 2 * pad, height: b.height + 2 * pad }
+      });
     }
     written.push(path);
     console.log('wrote', path);
@@ -123,14 +133,17 @@ async function reopen(dir) {
 }
 /** Hold one of the main process's handlers for `ms` before it answers, or for ever (`ms` null) until released. */
 const holdHandler = (channel, ms) =>
-  app.evaluate(({ ipcMain }, [channel, ms]) => {
-    const handlers = ipcMain._invokeHandlers;
-    const original = handlers?.get(channel);
-    if (!original) throw new Error(`no handler for ${channel}`);
-    globalThis.__held ??= {};
-    globalThis.__held[channel] = original;
-    handlers.set(channel, (...args) => new Promise((resolve) => setTimeout(() => resolve(original(...args)), ms ?? 2 ** 30)));
-  }, [channel, ms]);
+  app.evaluate(
+    ({ ipcMain }, [channel, ms]) => {
+      const handlers = ipcMain._invokeHandlers;
+      const original = handlers?.get(channel);
+      if (!original) throw new Error(`no handler for ${channel}`);
+      globalThis.__held ??= {};
+      globalThis.__held[channel] = original;
+      handlers.set(channel, (...args) => new Promise((resolve) => setTimeout(() => resolve(original(...args)), ms ?? 2 ** 30)));
+    },
+    [channel, ms]
+  );
 const releaseHandler = (channel) =>
   app.evaluate(({ ipcMain }, channel) => {
     ipcMain._invokeHandlers.set(channel, globalThis.__held[channel]);
@@ -138,7 +151,10 @@ const releaseHandler = (channel) =>
 
 // ---- A business site, then conflicts made on disk as an interrupted save and an AI rollback leave them ----
 const sites = join(WORK, 'sites');
-const created = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+const created = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 if (!created?.ok) throw new Error(`project creation failed: ${created?.message}`);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ timeout: 240000 });
@@ -153,7 +169,10 @@ if (!HERO) throw new Error('the business starter has no generated hero file');
 const HERO_FILE = `src/lib/siteorigin/generated/${HERO}`;
 // Generated files edited by hand, found by the next save.
 writeFileSync(join(dir, ABOUT_PAGE), `${readFileSync(join(dir, ABOUT_PAGE), 'utf8')}\n<!-- edited by hand -->\n`);
-writeFileSync(join(dir, HERO_FILE), readFileSync(join(dir, HERO_FILE), 'utf8').replace(/(<section [^>]*>)/, '$1\n\t<p class="hand-badge">Made by hand</p>'));
+writeFileSync(
+  join(dir, HERO_FILE),
+  readFileSync(join(dir, HERO_FILE), 'utf8').replace(/(<section [^>]*>)/, '$1\n\t<p class="hand-badge">Made by hand</p>')
+);
 await apply([{ type: 'site.update', name: 'Harbour Lane Studio Ltd' }], 'Rename');
 await eventually(async () => (await snapshot()).conflicts.length === 2, 'two generated files in conflict');
 await win.evaluate(() => window.builder.projects.close());
@@ -178,7 +197,13 @@ await win.waitForSelector('.welcome');
     JSON.stringify({
       conflicts: [
         { path: ABOUT_DOC, reason: 'Changed outside SiteOrigin Builder while a save was interrupted.', builder: builderAbout },
-        { path: CONTACT_DOC, reason: 'Changed outside SiteOrigin Builder during an AI run.', builder: builderContact, aiRun: true, attempted }
+        {
+          path: CONTACT_DOC,
+          reason: 'Changed outside SiteOrigin Builder during an AI run.',
+          builder: builderContact,
+          aiRun: true,
+          attempted
+        }
       ]
     })
   );
@@ -186,11 +211,36 @@ await win.waitForSelector('.welcome');
   mkdirSync(local('recovery'), { recursive: true });
   const day = 86400000;
   const older = [
-    { id: '0a1b2c3d4e5f6071', path: 'src/routes/services/+page.svelte', kind: 'generated', side: 'external', savedAt: Date.now() - day - 3 * 3600000, file: '.siteorigin/recovery/older-1.svelte' },
-    { id: '1a2b3c4d5e6f7082', path: 'siteorigin/site.json', kind: 'canonical', side: 'builder', savedAt: Date.now() - 34 * day, file: '.siteorigin/recovery/older-2.json' },
-    { id: '2a3b4c5d6e7f8093', path: 'siteorigin/components/custom.testimonial-quote/component.json', kind: 'canonical', side: 'attempted', removed: true, savedAt: Date.now() - 36 * day, file: '.siteorigin/recovery/older-3.json' }
+    {
+      id: '0a1b2c3d4e5f6071',
+      path: 'src/routes/services/+page.svelte',
+      kind: 'generated',
+      side: 'external',
+      savedAt: Date.now() - day - 3 * 3600000,
+      file: '.siteorigin/recovery/older-1.svelte'
+    },
+    {
+      id: '1a2b3c4d5e6f7082',
+      path: 'siteorigin/site.json',
+      kind: 'canonical',
+      side: 'builder',
+      savedAt: Date.now() - 34 * day,
+      file: '.siteorigin/recovery/older-2.json'
+    },
+    {
+      id: '2a3b4c5d6e7f8093',
+      path: 'siteorigin/components/custom.testimonial-quote/component.json',
+      kind: 'canonical',
+      side: 'attempted',
+      removed: true,
+      savedAt: Date.now() - 36 * day,
+      file: '.siteorigin/recovery/older-3.json'
+    }
   ];
-  writeFileSync(join(dir, older[0].file), '<script>\n\timport Hero from "#lib/siteorigin/generated/hero.svelte";\n</script>\n\n<Hero heading="Our services" />\n<!-- tweaked by hand -->\n');
+  writeFileSync(
+    join(dir, older[0].file),
+    '<script>\n\timport Hero from "#lib/siteorigin/generated/hero.svelte";\n</script>\n\n<Hero heading="Our services" />\n<!-- tweaked by hand -->\n'
+  );
   writeFileSync(join(dir, older[1].file), JSON.stringify({ name: 'Harbour Lane Studio', language: 'en' }, null, 2));
   writeFileSync(local('recovery', 'copies.json'), JSON.stringify({ copies: older }));
 }
@@ -209,19 +259,27 @@ await shot('saved-list', '.modal [data-group="saved"]', { area: '.modal [data-gr
 await row('About page').getByRole('button', { name: 'Compare versions' }).click();
 await dialog().locator('.version-pane').first().waitFor();
 await pause(300);
-await shot('conflict-compare', '.modal .version-pane', { area: '.modal [data-group="problems"] .health-place .health-row:has(.version-pane)' });
+await shot('conflict-compare', '.modal .version-pane', {
+  area: '.modal [data-group="problems"] .health-place .health-row:has(.version-pane)'
+});
 await row('About page').getByRole('button', { name: 'Hide versions' }).click();
 await row('Contact page').getByRole('button', { name: 'Compare versions' }).click();
 await dialog().locator('.version-pane').first().waitFor();
 await pause(300);
-await shot('conflict-compare-ai', '.modal .version-pane', { area: '.modal [data-group="problems"] .health-place .health-row:has(.version-pane)', themes: LIGHT });
+await shot('conflict-compare-ai', '.modal .version-pane', {
+  area: '.modal [data-group="problems"] .health-place .health-row:has(.version-pane)',
+  themes: LIGHT
+});
 await row('Contact page').getByRole('button', { name: 'Hide versions' }).click();
 await pause(200);
 // A page's generated file: one way back, with the edit shown beside it.
 await row('website file').getByRole('button', { name: 'Compare versions' }).click();
 await dialog().locator('.version-pane').first().waitFor();
 await pause(300);
-await shot('conflict-compare-generated', '.modal .version-pane', { area: '.modal [data-group="problems"] .health-place .health-row:has(.version-pane)', themes: LIGHT });
+await shot('conflict-compare-generated', '.modal .version-pane', {
+  area: '.modal [data-group="problems"] .health-place .health-row:has(.version-pane)',
+  themes: LIGHT
+});
 await row('website file').getByRole('button', { name: 'Hide versions' }).click();
 await pause(200);
 
@@ -230,18 +288,28 @@ await row('About page').getByRole('button', { name: 'Compare versions' }).focus(
 await win.keyboard.press('Tab');
 await win.keyboard.press('Tab');
 await pause(200);
-await shot('conflict-focus', '.modal .health-choice button:focus-visible', { area: '.modal [data-group="problems"] .health-place .health-row', themes: LIGHT, keepPointer: true });
+await shot('conflict-focus', '.modal .health-choice button:focus-visible', {
+  area: '.modal [data-group="problems"] .health-place .health-row',
+  themes: LIGHT,
+  keepPointer: true
+});
 
 // ---- A choice being made: the dialog held while it runs ----
 await holdHandler('project:resolveConflict', 4000);
 await row('About page').getByRole('button', { name: 'Keep the file on disk' }).click();
 await pause(300);
-await shot('conflict-busy', '.modal .health-choice button[aria-disabled="true"]', { area: '.modal [data-group="problems"] .health-place', themes: LIGHT, keepPointer: true });
+await shot('conflict-busy', '.modal .health-choice button[aria-disabled="true"]', {
+  area: '.modal [data-group="problems"] .health-place',
+  themes: LIGHT,
+  keepPointer: true
+});
 await eventually(async () => (await snapshot()).conflicts.length === 3, 'the About document settled');
 await releaseHandler('project:resolveConflict');
 await pause(500);
 // One more settled, so the list has today's copies above the older ones.
-await row('website file').getByRole('button', { name: /Use SiteOrigin Builder/ }).click();
+await row('website file')
+  .getByRole('button', { name: /Use SiteOrigin Builder/ })
+  .click();
 await eventually(async () => (await snapshot()).conflicts.length === 2, 'the About file restored');
 await pause(600);
 await normal();
@@ -295,7 +363,10 @@ await closeHealth();
 
 // ---- Read-only: another copy of the app holds the project ----
 await normal();
-writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+writeFileSync(
+  join(dir, '.siteorigin/lock.json'),
+  JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+);
 await reopen(dir);
 await win.locator('.status-bar .read-only').waitFor();
 // A read-only opening reads no conflicts of its own; one shown read-only (a live session's viewer, say) is pushed
@@ -306,13 +377,25 @@ await win.locator('.status-bar .read-only').waitFor();
     { path: CONTACT_DOC, reason: 'Changed outside SiteOrigin Builder during an AI run.', kind: 'canonical', aiRun: true },
     { path: HERO_FILE, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' }
   ];
-  snap.diagnostics = [...snap.diagnostics, ...snap.conflicts.map((c) => ({ severity: 'error', code: 'CONFLICT', message: `${c.path}: ${c.reason}` }))];
-  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows().find((x) => !x.isDestroyed()).webContents.send('project:changed', s), snap);
+  snap.diagnostics = [
+    ...snap.diagnostics,
+    ...snap.conflicts.map((c) => ({ severity: 'error', code: 'CONFLICT', message: `${c.path}: ${c.reason}` }))
+  ];
+  await app.evaluate(
+    ({ BrowserWindow }, s) =>
+      BrowserWindow.getAllWindows()
+        .find((x) => !x.isDestroyed())
+        .webContents.send('project:changed', s),
+    snap
+  );
   await pause(400);
 }
 await tall();
 await openHealth();
-await shot('read-only-conflicts', '.modal [data-group="problems"] .health-place', { area: '.modal [data-group="problems"] .health-place', themes: LIGHT });
+await shot('read-only-conflicts', '.modal [data-group="problems"] .health-place', {
+  area: '.modal [data-group="problems"] .health-place',
+  themes: LIGHT
+});
 await shot('read-only-saved', '.modal [data-group="saved"]', { area: '.modal [data-group="saved"]', themes: LIGHT });
 await closeHealth();
 rmSync(join(dir, '.siteorigin/lock.json'), { force: true });

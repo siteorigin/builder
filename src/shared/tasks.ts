@@ -52,7 +52,8 @@ export const TASK_TARGET = z.discriminatedUnion('kind', [
 ]);
 
 /** Text up to `limit`, refused over it with its length and the limit. */
-const limited = (limit: number) => z.string().max(limit, { error: (iss) => tooLongMessage(typeof iss.input === 'string' ? iss.input.length : limit + 1, limit) });
+const limited = (limit: number) =>
+  z.string().max(limit, { error: (iss) => tooLongMessage(typeof iss.input === 'string' ? iss.input.length : limit + 1, limit) });
 
 export const TASK_ID = z.string().regex(TASK_ID_RE, 'A task ID is task_ followed by lowercase letters and numbers.');
 /** A task's title: one line with something in it, kept as typed. */
@@ -149,7 +150,8 @@ const GRANTABLE = new Set<string>(['task.add', 'task.update', 'task.setDone', 't
 /** Why a batch asks for more than its task grant allows, or null. */
 export function taskWriteRefusal(ops: readonly { type: string }[], grant: TaskWriteGrant): string | null {
   if (!ops.length || !ops.every(isTaskOp)) return 'The task tool changes the project’s to-do list alone.';
-  if (ops.length !== grant.ops.length || ops.some((o, i) => !GRANTABLE.has(o.type) || JSON.stringify(o) !== JSON.stringify(grant.ops[i]))) return 'The task tool writes only the changes it composed.';
+  if (ops.length !== grant.ops.length || ops.some((o, i) => !GRANTABLE.has(o.type) || JSON.stringify(o) !== JSON.stringify(grant.ops[i])))
+    return 'The task tool writes only the changes it composed.';
   return null;
 }
 

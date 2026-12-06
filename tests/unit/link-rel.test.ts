@@ -37,10 +37,15 @@ describe('a link’s relationships in a project', () => {
     const nodeId = header.rootIds[0];
     const cta = () => (s.state.site.shell.header.nodes[nodeId] as InstanceNode).props.ctaLink;
     const before = cta();
-    const set = (value: unknown) => s.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId, prop: 'ctaLink', value }] }, { label: 'Edit link' });
+    const set = (value: unknown) =>
+      s.apply(
+        { operations: [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId, prop: 'ctaLink', value }] },
+        { label: 'Edit link' }
+      );
     expect((await set({ type: 'url', target: SHOP, newTab: true, rel: ['sponsored'] })).ok).toBe(true);
     expect((await set({ type: 'url', target: SHOP, newTab: true, rel: ['ugc', 'sponsored'] })).ok).toBe(true);
-    const stored = () => (JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).shell.header.nodes[nodeId] as InstanceNode).props.ctaLink;
+    const stored = () =>
+      (JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).shell.header.nodes[nodeId] as InstanceNode).props.ctaLink;
     expect(stored()).toEqual({ type: 'url', target: SHOP, newTab: true, rel: ['sponsored', 'ugc'] });
     await s.undo();
     expect(cta()).toEqual({ type: 'url', target: SHOP, newTab: true, rel: ['sponsored'] });
@@ -51,7 +56,12 @@ describe('a link’s relationships in a project', () => {
     expect(cta()).toEqual({ type: 'url', target: SHOP, newTab: true, rel: ['sponsored', 'ugc'] });
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
-    expect((again.state.site.shell.header.nodes[nodeId] as InstanceNode).props.ctaLink).toEqual({ type: 'url', target: SHOP, newTab: true, rel: ['sponsored', 'ugc'] });
+    expect((again.state.site.shell.header.nodes[nodeId] as InstanceNode).props.ctaLink).toEqual({
+      type: 'url',
+      target: SHOP,
+      newTab: true,
+      rel: ['sponsored', 'ugc']
+    });
     await again.undo();
     await again.undo();
     await again.undo();
@@ -82,7 +92,10 @@ describe('the stored relationships', () => {
     expect(linkRels({ type: 'page', target: 'pg_x', rel: ['sponsored'] })).toEqual([]);
     expect(withRels({ type: 'url', target: SHOP }, ['ugc', 'nofollow'])).toEqual({ type: 'url', target: SHOP, rel: ['nofollow', 'ugc'] });
     expect(withRels({ type: 'url', target: SHOP, rel: ['ugc'] }, [])).toEqual({ type: 'url', target: SHOP });
-    expect(withRels({ type: 'email', target: 'a@b.example', rel: ['ugc'] } as LinkValue, ['ugc'])).toEqual({ type: 'email', target: 'a@b.example' });
+    expect(withRels({ type: 'email', target: 'a@b.example', rel: ['ugc'] } as LinkValue, ['ugc'])).toEqual({
+      type: 'email',
+      target: 'a@b.example'
+    });
     expect(withRels({ type: 'page', target: 'pg_x', anchor: 'team' }, ['ugc'])).toEqual({ type: 'page', target: 'pg_x', anchor: 'team' });
   });
 
@@ -103,8 +116,17 @@ describe('a link’s relationships as an edit sends them', () => {
   const s = fresh();
 
   it('are kept on a web address, each once and in order, and left out when there are none', () => {
-    expect(normalizeLink({ type: 'url', target: SHOP, rel: ['ugc', 'sponsored', 'ugc'] }, s, 'Link')).toEqual({ type: 'url', target: SHOP, rel: ['sponsored', 'ugc'] });
-    expect(normalizeLink({ type: 'url', target: SHOP, newTab: true, rel: ['nofollow'] }, s, 'Link')).toEqual({ type: 'url', target: SHOP, newTab: true, rel: ['nofollow'] });
+    expect(normalizeLink({ type: 'url', target: SHOP, rel: ['ugc', 'sponsored', 'ugc'] }, s, 'Link')).toEqual({
+      type: 'url',
+      target: SHOP,
+      rel: ['sponsored', 'ugc']
+    });
+    expect(normalizeLink({ type: 'url', target: SHOP, newTab: true, rel: ['nofollow'] }, s, 'Link')).toEqual({
+      type: 'url',
+      target: SHOP,
+      newTab: true,
+      rel: ['nofollow']
+    });
     expect(normalizeLink({ type: 'url', target: SHOP, rel: [] }, s, 'Link')).toEqual({ type: 'url', target: SHOP });
     expect(normalizeLink(`${SHOP}#deals`, s, 'Link')).toEqual({ type: 'url', target: `${SHOP}#deals` });
   });
@@ -115,21 +137,35 @@ describe('a link’s relationships as an edit sends them', () => {
     const cases: Array<[unknown, string[] | undefined]> = [
       ['sponsored nofollow', ['nofollow', 'sponsored']],
       [['noopener', 'noreferrer'], undefined],
-      [['Nofollow', 'bogus', 'ugc'], ['nofollow', 'ugc']],
+      [
+        ['Nofollow', 'bogus', 'ugc'],
+        ['nofollow', 'ugc']
+      ],
       [[null, 7], undefined],
       [{ nofollow: true }, undefined],
       [null, undefined]
     ];
-    for (const [rel, want] of cases) expect(normalizeLink({ type: 'url', target: SHOP, rel }, s, 'Link'), JSON.stringify(rel)).toEqual(want ? { type: 'url', target: SHOP, rel: want } : { type: 'url', target: SHOP });
+    for (const [rel, want] of cases)
+      expect(normalizeLink({ type: 'url', target: SHOP, rel }, s, 'Link'), JSON.stringify(rel)).toEqual(
+        want ? { type: 'url', target: SHOP, rel: want } : { type: 'url', target: SHOP }
+      );
   });
 
   it('go when the link no longer goes to another site', () => {
     const about = aboutOf(s);
     expect(normalizeLink({ type: 'page', target: about.id, rel: ['sponsored'] }, s, 'Link')).toEqual({ type: 'page', target: about.id });
-    expect(normalizeLink({ type: 'email', target: 'hi@example.com', rel: ['ugc'] }, s, 'Link')).toEqual({ type: 'email', target: 'hi@example.com' });
+    expect(normalizeLink({ type: 'email', target: 'hi@example.com', rel: ['ugc'] }, s, 'Link')).toEqual({
+      type: 'email',
+      target: 'hi@example.com'
+    });
     expect(normalizeLink({ type: 'none', target: '', rel: ['ugc'] }, s, 'Link')).toEqual({ type: 'none', target: '' });
     expect(normalizeLink({ type: 'tel', target: '+1 555 0100', rel: ['ugc'] }, s, 'Link')).toEqual({ type: 'tel', target: '+1 555 0100' });
-    expect(normalizeLink({ type: 'page', target: about.id, anchor: 'team', newTab: true, rel: ['ugc'] }, s, 'Link')).toEqual({ type: 'page', target: about.id, anchor: 'team', newTab: true });
+    expect(normalizeLink({ type: 'page', target: about.id, anchor: 'team', newTab: true, rel: ['ugc'] }, s, 'Link')).toEqual({
+      type: 'page',
+      target: about.id,
+      anchor: 'team',
+      newTab: true
+    });
   });
 
   it('survive an operation’s own validation, which keeps only the fields it declares', () => {
@@ -148,7 +184,9 @@ describe('a link’s relationships as an edit sends them', () => {
     expect(checked.ok).toBe(true);
     const nodes = (checked as { op: { nodes: Array<{ id: string; link?: unknown }> } }).op.nodes;
     expect(nodes.find((n) => n.id === 'buy')!.link).toEqual({ type: 'url', target: SHOP, newTab: true, rel: ['sponsored'] });
-    expect(validateOperation({ ...op, nodes: [op.nodes[0], { ...op.nodes[1], link: { type: 'url', target: SHOP, rel: ['noopener'] } }] }).ok).toBe(false);
+    expect(
+      validateOperation({ ...op, nodes: [op.nodes[0], { ...op.nodes[1], link: { type: 'url', target: SHOP, rel: ['noopener'] } }] }).ok
+    ).toBe(false);
   });
 });
 
@@ -159,18 +197,34 @@ describe('relationships in the text form', () => {
   const p = (...spans: unknown[]) => ({ type: 'p', spans });
 
   it('are read after the destination, alone or after "new tab", in any order', () => {
-    expect(norm(`[shop](${SHOP} "rel=sponsored,nofollow")`)).toEqual([p({ text: 'shop', link: { type: 'url', target: SHOP, rel: ['nofollow', 'sponsored'] } })]);
-    expect(norm(`[shop](${SHOP} "new tab rel=ugc,ugc")`)).toEqual([p({ text: 'shop', link: { type: 'url', target: SHOP, newTab: true, rel: ['ugc'] } })]);
-    expect(norm(`[shop](<${SHOP}a_(b)> "rel=nofollow")`)).toEqual([p({ text: 'shop', link: { type: 'url', target: `${SHOP}a_(b)`, rel: ['nofollow'] } })]);
+    expect(norm(`[shop](${SHOP} "rel=sponsored,nofollow")`)).toEqual([
+      p({ text: 'shop', link: { type: 'url', target: SHOP, rel: ['nofollow', 'sponsored'] } })
+    ]);
+    expect(norm(`[shop](${SHOP} "new tab rel=ugc,ugc")`)).toEqual([
+      p({ text: 'shop', link: { type: 'url', target: SHOP, newTab: true, rel: ['ugc'] } })
+    ]);
+    expect(norm(`[shop](<${SHOP}a_(b)> "rel=nofollow")`)).toEqual([
+      p({ text: 'shop', link: { type: 'url', target: `${SHOP}a_(b)`, rel: ['nofollow'] } })
+    ]);
     // Only a web address has any: written on a page link they say nothing.
     expect(norm(`[about](${about.route} "rel=nofollow")`)).toEqual([p({ text: 'about', link: { type: 'page', target: about.id } })]);
   });
 
   it('leave anything else written there as text, as before', () => {
-    for (const v of [`[shop](${SHOP} "rel=noopener")`, `[shop](${SHOP} "sponsored")`, `[shop](${SHOP} "rel=")`, `[shop](${SHOP} "rel=nofollow,")`, `[shop](${SHOP} "rel=nofollow ugc")`, `[shop](${SHOP} "rel=nofollow new tab")`, `[shop](${SHOP} "")`])
+    for (const v of [
+      `[shop](${SHOP} "rel=noopener")`,
+      `[shop](${SHOP} "sponsored")`,
+      `[shop](${SHOP} "rel=")`,
+      `[shop](${SHOP} "rel=nofollow,")`,
+      `[shop](${SHOP} "rel=nofollow ugc")`,
+      `[shop](${SHOP} "rel=nofollow new tab")`,
+      `[shop](${SHOP} "")`
+    ])
       expect(norm(v), v).toEqual([p({ text: v })]);
     // All three, in any order.
-    expect(norm(`[shop](${SHOP} "new tab rel=ugc,sponsored,nofollow")`)).toEqual([p({ text: 'shop', link: { type: 'url', target: SHOP, newTab: true, rel: ['nofollow', 'sponsored', 'ugc'] } })]);
+    expect(norm(`[shop](${SHOP} "new tab rel=ugc,sponsored,nofollow")`)).toEqual([
+      p({ text: 'shop', link: { type: 'url', target: SHOP, newTab: true, rel: ['nofollow', 'sponsored', 'ugc'] } })
+    ]);
     // Links without any read exactly as they always did.
     expect(norm(`[shop](${SHOP})`)).toEqual([p({ text: 'shop', link: { type: 'url', target: SHOP } })]);
     expect(norm(`[shop](${SHOP} "new tab")`)).toEqual([p({ text: 'shop', link: { type: 'url', target: SHOP, newTab: true } })]);
@@ -179,17 +233,34 @@ describe('relationships in the text form', () => {
   it('come back as they were written, in their canonical order', () => {
     const text = `[**Paid**](${SHOP} "new tab rel=sponsored")[*review*](${SHOP} "new tab rel=ugc") and [cited](https://cite.example/ "rel=nofollow") or [plain](https://plain.example/ "new tab")`;
     const blocks = norm(text);
-    expect(blocks[0]).toMatchObject({ spans: [{ link: { rel: ['sponsored'] } }, { link: { rel: ['ugc'] } }, {}, { link: { rel: ['nofollow'] } }, {}, { link: { newTab: true } }] });
+    expect(blocks[0]).toMatchObject({
+      spans: [
+        { link: { rel: ['sponsored'] } },
+        { link: { rel: ['ugc'] } },
+        {},
+        { link: { rel: ['nofollow'] } },
+        {},
+        { link: { newTab: true } }
+      ]
+    });
     expect(richTextToMarkdown(blocks, s.pages)).toBe(text);
     expect(normalizeRichText(richTextToMarkdown(blocks, s.pages), s, 'Body')).toEqual(blocks);
     // A stored value with tokens out of order, or a hand-edited string, writes only what it means.
-    expect(richTextToMarkdown([p({ text: 'x', link: { type: 'url', target: SHOP, rel: ['ugc', 'nofollow', 'bogus'] } })] as never, s.pages)).toBe(`[x](${SHOP} "rel=nofollow,ugc")`);
-    expect(richTextToMarkdown([p({ text: 'x', link: { type: 'url', target: SHOP, rel: 'nofollow' } })] as never, s.pages)).toBe(`[x](${SHOP} "rel=nofollow")`);
-    expect(richTextToMarkdown([p({ text: 'x', link: { type: 'url', target: SHOP, rel: { nofollow: true } } })] as never, s.pages)).toBe(`[x](${SHOP})`);
+    expect(
+      richTextToMarkdown([p({ text: 'x', link: { type: 'url', target: SHOP, rel: ['ugc', 'nofollow', 'bogus'] } })] as never, s.pages)
+    ).toBe(`[x](${SHOP} "rel=nofollow,ugc")`);
+    expect(richTextToMarkdown([p({ text: 'x', link: { type: 'url', target: SHOP, rel: 'nofollow' } })] as never, s.pages)).toBe(
+      `[x](${SHOP} "rel=nofollow")`
+    );
+    expect(richTextToMarkdown([p({ text: 'x', link: { type: 'url', target: SHOP, rel: { nofollow: true } } })] as never, s.pages)).toBe(
+      `[x](${SHOP})`
+    );
   });
 
   it('are found in a line as the parser reads them', () => {
-    const tokens = linkTokens(`a [b](${SHOP} "rel=ugc") [c](${SHOP} "rel=bad") [d](${SHOP} "new tab rel=nofollow")`, (t, n, r) => linkFromTarget(t, s.pages, n, r));
+    const tokens = linkTokens(`a [b](${SHOP} "rel=ugc") [c](${SHOP} "rel=bad") [d](${SHOP} "new tab rel=nofollow")`, (t, n, r) =>
+      linkFromTarget(t, s.pages, n, r)
+    );
     expect(tokens).toHaveLength(2);
     expect(tokens[0]).toMatchObject({ target: SHOP, newTab: false, rel: ['ugc'] });
     expect(tokens[1]).toMatchObject({ target: SHOP, newTab: true, rel: ['nofollow'] });
@@ -215,12 +286,16 @@ describe('the rich text link field', () => {
     expect(found).toMatchObject({ kind: 'link' });
     expect((found as { tokens: unknown[] }).tokens).toHaveLength(1);
     // Re-pointed without saying, a link keeps its own, and its new tab; its neighbour is left alone.
-    expect(after(a, setLink(a, s.pages, typedLink('shop.example/b', s.pages)!))).toBe(`[**Paid**](${SHOP}b "new tab rel=sponsored")[*review*](${SHOP} "new tab rel=ugc")`);
+    expect(after(a, setLink(a, s.pages, typedLink('shop.example/b', s.pages)!))).toBe(
+      `[**Paid**](${SHOP}b "new tab rel=sponsored")[*review*](${SHOP} "new tab rel=ugc")`
+    );
   });
 
   it('writes the relationships it is given, and clears them all when given none', () => {
     const a = at(`See [th|e shop](${SHOP} "rel=sponsored") now`);
-    expect(after(a, setLink(a, s.pages, typedLink(SHOP, s.pages)!, ['nofollow', 'sponsored']))).toBe(`See [the shop](${SHOP} "rel=nofollow,sponsored") now`);
+    expect(after(a, setLink(a, s.pages, typedLink(SHOP, s.pages)!, ['nofollow', 'sponsored']))).toBe(
+      `See [the shop](${SHOP} "rel=nofollow,sponsored") now`
+    );
     expect(after(a, setLink(a, s.pages, typedLink(SHOP, s.pages)!, []))).toBe(`See [the shop](${SHOP}) now`);
     // A page has none to keep.
     expect(after(a, setLink(a, s.pages, typedLink('/about/', s.pages)!, ['sponsored']))).toBe('See [the shop](/about/) now');
@@ -237,8 +312,29 @@ describe('relationships read back from a page', () => {
     expect(richDom([{ tag: 'p', children: [{ tag: 'a', href: SHOP, rel: ['sponsored'], children: ['x'] }] }])).not.toBeNull();
     expect(richDom([{ tag: 'a', href: SHOP, rel: 'sponsored', children: ['x'] }])).toBeNull();
     expect(richDom([{ tag: 'a', href: SHOP, rel: ['a', 'b', 'c', 'd'], children: ['x'] }])).toBeNull();
-    const { blocks } = blocksFromDom([{ tag: 'p', children: [{ tag: 'a', href: SHOP, newTab: true, rel: ['ugc', 'bogus'], children: ['x'] }, ' ', { tag: 'a', href: '/about/', rel: ['ugc'], children: ['y'] }] }], s.pages);
-    expect(blocks).toEqual([{ type: 'p', spans: [{ text: 'x', link: { type: 'url', target: SHOP, newTab: true, rel: ['ugc'] } }, { text: ' ' }, { text: 'y', link: { type: 'page', target: aboutOf(s).id } }] }]);
+    const { blocks } = blocksFromDom(
+      [
+        {
+          tag: 'p',
+          children: [
+            { tag: 'a', href: SHOP, newTab: true, rel: ['ugc', 'bogus'], children: ['x'] },
+            ' ',
+            { tag: 'a', href: '/about/', rel: ['ugc'], children: ['y'] }
+          ]
+        }
+      ],
+      s.pages
+    );
+    expect(blocks).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'x', link: { type: 'url', target: SHOP, newTab: true, rel: ['ugc'] } },
+          { text: ' ' },
+          { text: 'y', link: { type: 'page', target: aboutOf(s).id } }
+        ]
+      }
+    ]);
   });
 
   it('come from the Posts writer’s anchor, which the link dialog changes, never from the link it kept for the anchor', () => {
@@ -247,20 +343,39 @@ describe('relationships read back from a page', () => {
     const kept = (l: LinkValue) => `so-link:${JSON.stringify(l)}`;
     const links = articleLinks(s);
     expect(links.link(kept({ type: 'url', target: SHOP, rel: ['sponsored'] }), false, [])).toEqual({ type: 'url', target: SHOP });
-    expect(links.link(kept({ type: 'url', target: SHOP, newTab: true }), true, ['ugc', 'nofollow'])).toEqual({ type: 'url', target: SHOP, newTab: true, rel: ['nofollow', 'ugc'] });
+    expect(links.link(kept({ type: 'url', target: SHOP, newTab: true }), true, ['ugc', 'nofollow'])).toEqual({
+      type: 'url',
+      target: SHOP,
+      newTab: true,
+      rel: ['nofollow', 'ugc']
+    });
     expect(links.link(kept({ type: 'page', target: aboutOf(s).id }), false, ['ugc'])).toEqual({ type: 'page', target: aboutOf(s).id });
     // A link typed in the writer since: read from its address.
     expect(links.link(SHOP, false, ['sponsored'])).toEqual({ type: 'url', target: SHOP, rel: ['sponsored'] });
     // The whole text, as the writer reads its anchors.
-    const { blocks } = blocksFromDom([{ tag: 'p', children: [{ tag: 'a', href: kept({ type: 'url', target: SHOP, rel: ['sponsored'] }), children: ['deal'] }] }], s.pages, links);
+    const { blocks } = blocksFromDom(
+      [{ tag: 'p', children: [{ tag: 'a', href: kept({ type: 'url', target: SHOP, rel: ['sponsored'] }), children: ['deal'] }] }],
+      s.pages,
+      links
+    );
     expect(blocks).toEqual([{ type: 'p', spans: [{ text: 'deal', link: { type: 'url', target: SHOP } }] }]);
   });
 
   it('come with an imported post’s links to other sites', () => {
     const report = emptyReport();
-    const read = (html: string) => htmlToRichText(html, { link: (href, newTab, rel) => linkFromTarget(href, {}, newTab, rel), image: () => null }, report);
-    expect(read(`<p><a href="${SHOP}" target="_blank" rel="Sponsored noopener nofollow">deal</a> <a href="${SHOP}" rel="noopener">plain</a></p>`)).toEqual([
-      { type: 'p', spans: [{ text: 'deal', link: { type: 'url', target: SHOP, newTab: true, rel: ['nofollow', 'sponsored'] } }, { text: ' ' }, { text: 'plain', link: { type: 'url', target: SHOP } }] }
+    const read = (html: string) =>
+      htmlToRichText(html, { link: (href, newTab, rel) => linkFromTarget(href, {}, newTab, rel), image: () => null }, report);
+    expect(
+      read(`<p><a href="${SHOP}" target="_blank" rel="Sponsored noopener nofollow">deal</a> <a href="${SHOP}" rel="noopener">plain</a></p>`)
+    ).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'deal', link: { type: 'url', target: SHOP, newTab: true, rel: ['nofollow', 'sponsored'] } },
+          { text: ' ' },
+          { text: 'plain', link: { type: 'url', target: SHOP } }
+        ]
+      }
     ]);
   });
 });
@@ -271,10 +386,20 @@ describe('a link as the site renders it', () => {
   it('has the whole rel attribute only when the author said something, and is the object it was otherwise', () => {
     expect(resolveLink({ type: 'url', target: SHOP }, { state: s })).toEqual({ href: SHOP });
     expect(resolveLink({ type: 'url', target: SHOP, newTab: true }, { state: s })).toEqual({ href: SHOP, newTab: true });
-    expect(resolveLink({ type: 'url', target: SHOP, rel: ['ugc', 'nofollow', 'ugc'] }, { state: s })).toEqual({ href: SHOP, rel: 'nofollow ugc' });
-    expect(resolveLink({ type: 'url', target: SHOP, newTab: true, rel: ['ugc', 'sponsored'] }, { state: s })).toEqual({ href: SHOP, newTab: true, rel: 'noopener noreferrer sponsored ugc' });
+    expect(resolveLink({ type: 'url', target: SHOP, rel: ['ugc', 'nofollow', 'ugc'] }, { state: s })).toEqual({
+      href: SHOP,
+      rel: 'nofollow ugc'
+    });
+    expect(resolveLink({ type: 'url', target: SHOP, newTab: true, rel: ['ugc', 'sponsored'] }, { state: s })).toEqual({
+      href: SHOP,
+      newTab: true,
+      rel: 'noopener noreferrer sponsored ugc'
+    });
     // A hand edit is read for what it can say; a link to this site says nothing.
-    expect(resolveLink({ type: 'url', target: SHOP, rel: 'nofollow external' } as never, { state: s })).toEqual({ href: SHOP, rel: 'nofollow' });
+    expect(resolveLink({ type: 'url', target: SHOP, rel: 'nofollow external' } as never, { state: s })).toEqual({
+      href: SHOP,
+      rel: 'nofollow'
+    });
     expect(resolveLink({ type: 'url', target: SHOP, rel: ['noopener'] } as never, { state: s })).toEqual({ href: SHOP });
     expect(resolveLink({ type: 'page', target: aboutOf(s).id, rel: ['nofollow'] } as LinkValue, { state: s })).toEqual({ href: '/about/' });
   });

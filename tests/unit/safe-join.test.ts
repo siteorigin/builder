@@ -95,7 +95,8 @@ describe('safeJoin (#959)', () => {
       const pass = new FolderPass();
       expect(cases.map((rel) => [rel, outcome(() => safeJoinLooking(root, rel, pass).abs)])).toEqual(decided);
       // And the ones that matter most, said plainly.
-      for (const rel of ['src/out/secret.txt', 'src/out/missing/new.txt', 'src/secret.txt', 'chain/secret.txt']) expect(() => safeJoin(root, rel)).toThrow(/through a link/);
+      for (const rel of ['src/out/secret.txt', 'src/out/missing/new.txt', 'src/secret.txt', 'chain/secret.txt'])
+        expect(() => safeJoin(root, rel)).toThrow(/through a link/);
       expect(safeJoin(root, 'inside/+page.svelte')).toBe(join(root, 'inside/+page.svelte'));
       expect(safeJoin(root, 'missing/deeper/file.json')).toBe(join(root, 'missing/deeper/file.json'));
     });
@@ -126,7 +127,8 @@ describe('safeJoin (#959)', () => {
     expect(looked('src/routes/blog/new/+page.svelte')).toBeNull();
     expect(looked('src/routes/missing.svelte')).toBeNull();
     // Anything it cannot vouch for is left to the caller: a link on the way or at the end, a folder, a file in the way.
-    for (const rel of ['inside/+page.svelte', 'src/linked.txt', 'src/routes', 'missing/deeper/file.json']) expect(looked(rel), rel).toBeUndefined();
+    for (const rel of ['inside/+page.svelte', 'src/linked.txt', 'src/routes', 'missing/deeper/file.json'])
+      expect(looked(rel), rel).toBeUndefined();
     // A file in the way: macOS and Linux say ENOTDIR, which it leaves to the caller. Windows says plainly that nothing
     // is there (ENOENT), and nothing can be.
     expect(looked('file.txt/under-a-file')).toBe(process.platform === 'win32' ? null : undefined);
@@ -166,7 +168,9 @@ describe('safeJoin (#959)', () => {
       return st ? stampOf(st) : st;
     };
     // Including through the pass that has read the folder whole by now.
-    for (const rel of all) if (!rel.includes('linked-out')) expect(((st) => (st ? stampOf(st) : st))(safeJoinLooking(root, rel, pass).st), rel).toEqual(own(rel));
+    for (const rel of all)
+      if (!rel.includes('linked-out'))
+        expect(((st) => (st ? stampOf(st) : st))(safeJoinLooking(root, rel, pass).st), rel).toEqual(own(rel));
   });
 
   it('refuses every path of a project folder that is not there, as before', () => {

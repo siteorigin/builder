@@ -33,7 +33,7 @@ const ENTRY = [
   '  setState: sync((patch) => useStore.setState(patch)),',
   '  draft: sync((on) => markDraft("field", on)),',
   '  ask: sync(() => void confirmDialog({ title: "Delete it?", body: "It goes.", confirmLabel: "Delete" })),',
-  "  history: (action) => projectHistory(action),",
+  '  history: (action) => projectHistory(action),',
   '  stored: () => useStore.getState().toasts.length,',
   '  edit: () => applyOps([{ type: "page.remove", pageId: "p" }], "Delete page")',
   '};'
@@ -61,14 +61,19 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'notices',
         enforce: 'pre',
         // Stylesheets are left out (the page loads the shared ones); a module merely named *.css.ts is code.
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -103,7 +108,10 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -112,13 +120,16 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     expect(errors).toEqual([]);
   });
 
-  const say = (text: string, kind = 'error', label?: string, more: Record<string, string> = {}) => page.evaluate(`so.toast(${[text, kind, label ?? null, more].map((a) => JSON.stringify(a)).join(', ')})`);
+  const say = (text: string, kind = 'error', label?: string, more: Record<string, string> = {}) =>
+    page.evaluate(`so.toast(${[text, kind, label ?? null, more].map((a) => JSON.stringify(a)).join(', ')})`);
   const shown = () => page.locator('.toast .toast-text').allTextContents();
   const notice = (text: string) => page.locator('.toast', { hasText: text });
   const dismiss = (text: string) => notice(text).getByRole('button', { name: 'Dismiss notice' });
   /** The text of the notice focus is in, else the focused element's ID or name. */
   const focus = () =>
-    page.evaluate<string>(`(() => { const a = document.activeElement; return a.closest('.toast')?.querySelector('.toast-text').textContent ?? (a.id || a.getAttribute('aria-label') || a.textContent || a.tagName); })()`);
+    page.evaluate<string>(
+      `(() => { const a = document.activeElement; return a.closest('.toast')?.querySelector('.toast-text').textContent ?? (a.id || a.getAttribute('aria-label') || a.textContent || a.tagName); })()`
+    );
   const wait = (ms: number) => page.clock.runFor(ms);
   const awayFromNotices = () => page.mouse.move(2, 2);
 
@@ -136,7 +147,10 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await page.evaluate(`openModal(true)`);
     await awayFromNotices();
     await say('Raised by the dialog');
-    const filter = (text: string) => page.evaluate<string>(`getComputedStyle([...document.querySelectorAll('.toast')].find((n) => n.textContent.includes(${JSON.stringify(text)}))).filter`);
+    const filter = (text: string) =>
+      page.evaluate<string>(
+        `getComputedStyle([...document.querySelectorAll('.toast')].find((n) => n.textContent.includes(${JSON.stringify(text)}))).filter`
+      );
     expect(await notice('Not a project folder').getAttribute('data-stale')).toBe('');
     await expect.poll(() => filter('Not a project folder')).not.toBe('none');
     expect(await notice('Raised by the dialog').getAttribute('data-stale')).toBeNull();
@@ -385,7 +399,9 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
   });
 
   const snapshot = (workspaceKey: string, aiRunId: string | null) =>
-    page.evaluate(`so.setState({ snapshot: { dir: 'd', workspaceKey: ${JSON.stringify(workspaceKey)}, revision: 1, aiBusy: ${aiRunId !== null}, aiRunId: ${JSON.stringify(aiRunId)}, conflicts: [], state: { site: { pageOrder: [] }, pages: {}, components: {}, collections: {} } } })`);
+    page.evaluate(
+      `so.setState({ snapshot: { dir: 'd', workspaceKey: ${JSON.stringify(workspaceKey)}, revision: 1, aiBusy: ${aiRunId !== null}, aiRunId: ${JSON.stringify(aiRunId)}, conflicts: [], state: { site: { pageOrder: [] }, pages: {}, components: {}, collections: {} } } })`
+    );
 
   it('withdraws an action into another project once that one opens, keeping its notice', async () => {
     await snapshot('one', null);
@@ -414,7 +430,9 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
   });
 
   const onHome = async () => {
-    await page.evaluate(`so.setState({ pageId: 'home', leftTab: 'pages', definitionMode: null, templateMode: null, snapshot: { dir: 'd', workspaceKey: 'k', revision: 1, conflicts: [], history: { entries: [] }, state: { site: { pageOrder: [] }, pages: { contact: { title: 'Contact' } }, components: {}, collections: {} } } })`);
+    await page.evaluate(
+      `so.setState({ pageId: 'home', leftTab: 'pages', definitionMode: null, templateMode: null, snapshot: { dir: 'd', workspaceKey: 'k', revision: 1, conflicts: [], history: { entries: [] }, state: { site: { pageOrder: [] }, pages: { contact: { title: 'Contact' } }, components: {}, collections: {} } } })`
+    );
   };
   const step = (action: 'undo' | 'redo') => page.evaluate(`so.history(${JSON.stringify(action)})`);
   const UNDID = 'Undid “Add Gallery” on Contact.';

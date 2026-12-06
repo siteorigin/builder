@@ -3,7 +3,60 @@ import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-p
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
-import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportChoices, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, LocalWorkspaceState, ProjectSnapshot, RecheckExportResult, RestoreVersionResult, RetrySaveResult, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages, AppSettings, ComponentCopy, DamagedProject, RepairProjectResult, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, WordPressStart } from '@shared/api';
+import type {
+  AiTurnCaptures,
+  AiTurnReview,
+  CollectionCsvResult,
+  ContentImportResult,
+  ContentImportSource,
+  ContentImportTarget,
+  RecordFileResult,
+  ComponentExportResult,
+  ConflictChoice,
+  ComponentImportResult,
+  SavedComponent,
+  SavedInsertPlace,
+  SavedInsertResult,
+  SavedRenameResult,
+  SaveToLibraryResult,
+  PostImportChoices,
+  PostImportExisting,
+  PostImportKind,
+  PostImportResult,
+  PostImportReviewResult,
+  CreateProjectOptions,
+  DuplicateProjectOptions,
+  DuplicateProjectResult,
+  ExportFormat,
+  ExportNotesChoice,
+  ExportNotesConsent,
+  ExportResult,
+  StaticExportOptions,
+  FileText,
+  FontFileData,
+  ImportChoices,
+  ImportReview,
+  LocalWorkspaceState,
+  ProjectSnapshot,
+  RecheckExportResult,
+  RestoreVersionResult,
+  RetrySaveResult,
+  StorageInfo,
+  VersionReview,
+  WebCopyPlan,
+  WebsiteTools,
+  ProjectPackages,
+  AppSettings,
+  ComponentCopy,
+  DamagedProject,
+  RepairProjectResult,
+  SavedCopy,
+  ShopifyCatalogueCount,
+  ShopifyCatalogueResult,
+  SourceReply,
+  SourceSettingsDraft,
+  WordPressStart
+} from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ElementRef } from '@shared/types';
 import type { ComponentCapture } from './app-clipboard';
@@ -18,8 +71,46 @@ import { MANIFEST_FILE } from './project/documents';
 import type { ImageEdit } from '@shared/image-edit';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
-import type { GitPublicationAuthorResult, GitRemoteCheckResult, GitRemotePublishResult, GitRemotePullResult, GitRemoteResult, GitSetPublicationAuthorResult } from '@shared/git-publish';
-import type { HostingEnvResult, HostingSetEnvResult, HostingRemoveEnvResult, HostingBinding, HostingBindingResult, HostingProductionUrlResult, HostingVisitorAccessResult, AdoptPublishingResult, FormerPublishingResult, HostingCancelResult, HostingCheckLiveResult, HostingDeploymentsResult, HostingConnectResult, DnsManager, HostingDomainDnsResult, HostingDomainResult, HostingDomainsResult, HostingRemoveDomainResult, HostingFailure, HostingDiscardPreviewResult, HostingPublishOutcome, HostingPublishRequest, HostingPublishResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, WebServerBindingResult, WebServerBrowseResult, HostingProviderId } from '@shared/hosting';
+import type {
+  GitPublicationAuthorResult,
+  GitRemoteCheckResult,
+  GitRemotePublishResult,
+  GitRemotePullResult,
+  GitRemoteResult,
+  GitSetPublicationAuthorResult
+} from '@shared/git-publish';
+import type {
+  HostingEnvResult,
+  HostingSetEnvResult,
+  HostingRemoveEnvResult,
+  HostingBinding,
+  HostingBindingResult,
+  HostingProductionUrlResult,
+  HostingVisitorAccessResult,
+  AdoptPublishingResult,
+  FormerPublishingResult,
+  HostingCancelResult,
+  HostingCheckLiveResult,
+  HostingDeploymentsResult,
+  HostingConnectResult,
+  DnsManager,
+  HostingDomainDnsResult,
+  HostingDomainResult,
+  HostingDomainsResult,
+  HostingRemoveDomainResult,
+  HostingFailure,
+  HostingDiscardPreviewResult,
+  HostingPublishOutcome,
+  HostingPublishRequest,
+  HostingPublishResult,
+  HostingSignInResult,
+  HostingSiteResult,
+  HostingSitesResult,
+  HostingStatusResult,
+  WebServerBindingResult,
+  WebServerBrowseResult,
+  HostingProviderId
+} from '@shared/hosting';
 import type { PreparedPublication, PublicationStatus } from './publication';
 import type { SourceSampleResult, SourceSyncResult } from './sources/sync';
 import type { SourceToolHost } from '@agent/source-tools';
@@ -33,7 +124,15 @@ import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library'
 import { DevServer } from './runtime/manager';
 import { runProjectTests } from './runtime/project-tests';
 import type { CompiledBatch } from './compile-client';
-import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, PreviewLogLine, ProjectCheckRun } from '@shared/code-workspace';
+import type {
+  CodeFileChange,
+  CodeFileList,
+  CodeFileRead,
+  CodeFileSave,
+  EditorOpenResult,
+  PreviewLogLine,
+  ProjectCheckRun
+} from '@shared/code-workspace';
 import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureFrame, type CaptureResult } from './runtime/component-thumbs';
 import { TurnCaptures, writeTurnCapture } from './runtime/ai-turn-captures';
 import type { ComponentThumb } from '@shared/component-thumbs';
@@ -68,7 +167,15 @@ import { DomainSetup } from './controller/domains';
 import { ShopifyCoordinator } from './controller/shopify';
 import { EndpointCoordinator } from './controller/endpoints';
 import { CodeWorkspace } from './controller/code-workspace';
-import { defaultProjectsFolder, type CreateResult, type LibraryImport, type LibraryFontResult, type OpenResult, type LandingRun, type LandingFailure } from './controller/support';
+import {
+  defaultProjectsFolder,
+  type CreateResult,
+  type LibraryImport,
+  type LibraryFontResult,
+  type OpenResult,
+  type LandingRun,
+  type LandingFailure
+} from './controller/support';
 import { SnapshotFeed } from './controller/snapshots';
 import { PinnedNotes } from './controller/notes';
 import { ProjectLifecycle, type HostToolsOptions } from './controller/lifecycle';
@@ -91,12 +198,10 @@ export { readManifestSummary } from './controller/lifecycle';
 export { friendlyError, plainSetupLine } from './controller/lifecycle';
 export type { HostToolsOptions } from './controller/lifecycle';
 
-
 /** Where New project starts: the folder the last project was created in, or the default projects folder when that is gone. */
 export async function suggestedProjectsFolder(): Promise<string> {
   return (await usableProjectParent().catch(() => undefined)) ?? defaultProjectsFolder();
 }
-
 
 /** What the editor is sent, for the trace (trace.ts): each message's channel, and for the open project's, what moved. */
 function traceSent(channel: string, payload: unknown) {
@@ -110,21 +215,26 @@ function traceSentNow(channel: string, payload: unknown) {
   // The assistant's events stream as it answers: far too many, and none of them the opening's.
   if (channel === 'ai:event') return;
   const p = (payload ?? {}) as Record<string, unknown>;
-  if (channel === 'runtime:status') return trace('send', `runtime:status ${String(p.state)}${typeof p.message === 'string' ? `: ${p.message.slice(0, 200)}` : ''}${typeof p.url === 'string' ? ` at ${p.url}` : ''}`);
+  if (channel === 'runtime:status')
+    return trace(
+      'send',
+      `runtime:status ${String(p.state)}${typeof p.message === 'string' ? `: ${p.message.slice(0, 200)}` : ''}${typeof p.url === 'string' ? ` at ${p.url}` : ''}`
+    );
   if (channel === 'project:changed') {
     const snap = (p.snapshot ?? p.fields ?? {}) as Record<string, unknown>;
     const runtime = snap.runtime as { state?: unknown } | undefined;
-    return trace('send', `project:changed #${String(p.seq)} revision ${String(p.revision)}${p.base === null ? ' whole' : ` on #${String(p.base)}`}${typeof snap.workspaceKey === 'string' ? ` for ${snap.workspaceKey}` : ''}${runtime ? `, runtime ${String(runtime.state)}` : ''}`);
+    return trace(
+      'send',
+      `project:changed #${String(p.seq)} revision ${String(p.revision)}${p.base === null ? ' whole' : ` on #${String(p.base)}`}${typeof snap.workspaceKey === 'string' ? ` for ${snap.workspaceKey}` : ''}${runtime ? `, runtime ${String(runtime.state)}` : ''}`
+    );
   }
   trace('send', channel);
 }
-
 
 /** How long the preview server gets to notice files just written before a component is photographed. */
 const THUMB_SETTLE_MS = 400;
 /** How long the pictures of an AI turn's components wait for a preview that is not ready (starting, or starting again). */
 const TURN_CAPTURE_SERVER_MS = 30_000;
-
 
 export class Controller {
   session: ProjectSession | null = null;
@@ -141,7 +251,9 @@ export class Controller {
     current: () => {
       const s = this.session;
       // A project this app may not write to is read from, never written to: its new thumbnails stay in memory.
-      return s && this.lifecycle.workspaceKey ? { opening: this.lifecycle.workspaceKey, state: s.state, cacheRoot: s.readOnly ? null : s.dir, readRoot: s.dir } : null;
+      return s && this.lifecycle.workspaceKey
+        ? { opening: this.lifecycle.workspaceKey, state: s.state, cacheRoot: s.readOnly ? null : s.dir, readRoot: s.dir }
+        : null;
     },
     previewServer: () => (this.dev?.status.state === 'ready' ? (this.dev.status as { url: string }).url : null),
     settle: async () => {
@@ -155,9 +267,13 @@ export class Controller {
       const wait = this.lifecycle.filesChangedAt + THUMB_SETTLE_MS - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     },
-    prepare: (definitionId, variants) => this.lifecycle.prepareComponentPreview(Object.keys(variants).length ? { definitionId, variants } : { definitionId }),
+    prepare: (definitionId, variants) =>
+      this.lifecycle.prepareComponentPreview(Object.keys(variants).length ? { definitionId, variants } : { definitionId }),
     release: (key) => void this.lifecycle.releaseComponentPreview(key),
-    capture: (server, path) => (this.thumbCapture ? this.thumbCapture(server, path) : Promise.resolve({ ok: false, message: 'Thumbnails cannot be drawn here.', transient: true })),
+    capture: (server, path) =>
+      this.thumbCapture
+        ? this.thumbCapture(server, path)
+        : Promise.resolve({ ok: false, message: 'Thumbnails cannot be drawn here.', transient: true }),
     persist: async (root, key, png, spare) => {
       const s = this.session;
       if (!s || s.readOnly || s.dir !== root) return;
@@ -179,9 +295,15 @@ export class Controller {
       const s = this.session;
       if (!s || s.readOnly || this.lifecycle.stage) return false;
       // The preview server shows the project's file, or the editor's copy of it in the dev cache: both must be these.
-      for (const [rel, want] of [[PREVIEW_PROJECT_STYLES[0], tokens], [PREVIEW_PROJECT_STYLES[1], baseCss], [PREVIEW_SITE_STYLES, globalCss]] as const) {
+      for (const [rel, want] of [
+        [PREVIEW_PROJECT_STYLES[0], tokens],
+        [PREVIEW_PROJECT_STYLES[1], baseCss],
+        [PREVIEW_SITE_STYLES, globalCss]
+      ] as const) {
         for (const root of [s.dir, join(s.dir, '.siteorigin', 'cache', 'dev')]) {
-          const got = await fs.readFile(safeJoin(root, rel), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' && root !== s.dir ? undefined : null));
+          const got = await fs
+            .readFile(safeJoin(root, rel), 'utf8')
+            .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' && root !== s.dir ? undefined : null));
           if (got !== undefined && got !== want) return false;
         }
       }
@@ -201,7 +323,7 @@ export class Controller {
     },
     server: async (wanted) => {
       // A preview that is starting (or starting again) is waited for a while, while the pictures are still wanted.
-      for (const end = Date.now() + TURN_CAPTURE_SERVER_MS; ; ) {
+      for (const end = Date.now() + TURN_CAPTURE_SERVER_MS; ;) {
         if (!wanted()) return null;
         const status = this.dev?.status;
         if (status?.state === 'ready') return (status as { url: string }).url;
@@ -211,7 +333,10 @@ export class Controller {
     },
     prepare: (state, spec) => this.lifecycle.preparedComponentPreview(spec, state),
     release: (key) => void this.lifecycle.releaseComponentPreview(key),
-    capture: (server, path, frame) => (this.thumbCapture ? this.thumbCapture(server, path, frame) : Promise.resolve({ ok: false, message: 'Components cannot be pictured here.', transient: true })),
+    capture: (server, path, frame) =>
+      this.thumbCapture
+        ? this.thumbCapture(server, path, frame)
+        : Promise.resolve({ ok: false, message: 'Components cannot be pictured here.', transient: true }),
     persist: async (root, record) => {
       const s = this.session;
       if (!s || s.readOnly || s.dir !== root) return;
@@ -223,7 +348,10 @@ export class Controller {
    * with it; its guests see the preview this project's own server shows.
    */
   readonly live = new LiveHostManager({
-    opening: () => (this.session && this.lifecycle.workspaceKey ? { workspaceKey: this.lifecycle.workspaceKey, projectName: projectDisplayName(this.session.state) } : null),
+    opening: () =>
+      this.session && this.lifecycle.workspaceKey
+        ? { workspaceKey: this.lifecycle.workspaceKey, projectName: projectDisplayName(this.session.state) }
+        : null,
     preview: () => (this.session && this.lifecycle.workspaceKey ? loopbackPreview(this.dev?.url) : null),
     publishing: () => !!this.dev?.holding,
     publishedRevision: () => (this.dev ? this.lifecycle.publishedRevision : null),
@@ -234,10 +362,14 @@ export class Controller {
     notes: {
       list: async (opening) => {
         const notes = await this.notes.guestNotes(opening);
-        return notes ? { ok: true, notes } : { ok: false, error: { code: 'UNAVAILABLE', message: 'The host’s project is not open.', recoverable: true } };
+        return notes
+          ? { ok: true, notes }
+          : { ok: false, error: { code: 'UNAVAILABLE', message: 'The host’s project is not open.', recoverable: true } };
       },
-      add: (opening, author, draft, check) => this.notes.guestNoteChange(opening, check, (s, store, authorize) => this.notes.addNoteTo(s, store, draft, author, authorize)),
-      resolve: (opening, id, resolved, check) => this.notes.guestNoteChange(opening, check, (_s, store, authorize) => store.resolve(id, resolved, authorize)),
+      add: (opening, author, draft, check) =>
+        this.notes.guestNoteChange(opening, check, (s, store, authorize) => this.notes.addNoteTo(s, store, draft, author, authorize)),
+      resolve: (opening, id, resolved, check) =>
+        this.notes.guestNoteChange(opening, check, (_s, store, authorize) => store.resolve(id, resolved, authorize)),
       delete: (opening, id, check) => this.notes.guestNoteChange(opening, check, (_s, store, authorize) => store.delete(id, authorize))
     },
     // The copy of the project its guests were given goes with the session.
@@ -613,7 +745,11 @@ export class Controller {
     return this.lifecycle.compareCloudCopy(path);
   }
 
-  resolveCloudCopy(path: unknown, choice: unknown, opts?: { expect?: unknown; opening?: unknown }): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
+  resolveCloudCopy(
+    path: unknown,
+    choice: unknown,
+    opts?: { expect?: unknown; opening?: unknown }
+  ): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
     return this.lifecycle.resolveCloudCopy(path, choice, opts);
   }
 
@@ -637,7 +773,11 @@ export class Controller {
     return this.lifecycle.reloadFromDisk();
   }
 
-  resolveConflict(path: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }> {
+  resolveConflict(
+    path: string,
+    choice: ConflictChoice,
+    opts?: { expect?: unknown; opening?: unknown }
+  ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }> {
     return this.lifecycle.resolveConflict(path, choice, opts);
   }
 
@@ -672,7 +812,11 @@ export class Controller {
     return this.lifecycle.previewRevision();
   }
 
-  keepPages(setup: { store: KeptPageStore; shoot: (server: string, route: string, frame: KeptFrame, signal: AbortSignal, headers?: Record<string, string>) => Promise<KeptShot>; build: () => string }) {
+  keepPages(setup: {
+    store: KeptPageStore;
+    shoot: (server: string, route: string, frame: KeptFrame, signal: AbortSignal, headers?: Record<string, string>) => Promise<KeptShot>;
+    build: () => string;
+  }) {
     return this.lifecycle.keepPages(setup);
   }
 
@@ -749,7 +893,9 @@ export class Controller {
     return this.lifecycle.settlePreview();
   }
 
-  prepareComponentPreview(request: unknown): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
+  prepareComponentPreview(
+    request: unknown
+  ): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
     return this.lifecycle.prepareComponentPreview(request);
   }
 
@@ -833,7 +979,10 @@ export class Controller {
     return this.editing.apply(batch, opts);
   }
 
-  saveWhileAsking(batch: EditBatch, opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}): Promise<ApplyResult> {
+  saveWhileAsking(
+    batch: EditBatch,
+    opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}
+  ): Promise<ApplyResult> {
     return this.editing.saveWhileAsking(batch, opts);
   }
 
@@ -857,7 +1006,12 @@ export class Controller {
     return this.editing.revertAiTurn(entryId, expected, key);
   }
 
-  stepHistory(entryId: string, direction: 'undo' | 'redo', expected: { revision?: number; count?: number }, key: string): Promise<ApplyResult> {
+  stepHistory(
+    entryId: string,
+    direction: 'undo' | 'redo',
+    expected: { revision?: number; count?: number },
+    key: string
+  ): Promise<ApplyResult> {
     return this.editing.stepHistory(entryId, direction, expected, key);
   }
 
@@ -869,7 +1023,12 @@ export class Controller {
     return this.editing.reclaimStorage(plan, key);
   }
 
-  copy(pageId: string, nodeId: string | readonly string[], expectedRevision: number, key: string): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
+  copy(
+    pageId: string,
+    nodeId: string | readonly string[],
+    expectedRevision: number,
+    key: string
+  ): Promise<{ ok: boolean; clipboardId?: string; message?: string }> {
     return this.editing.copy(pageId, nodeId, expectedRevision, key);
   }
 
@@ -881,11 +1040,20 @@ export class Controller {
     return this.editing.draftCopyProject(opening);
   }
 
-  copyComponent(definitionId: string, key: string): Promise<{ ok: true; copy: ComponentCopy; capture?: ComponentCapture } | { ok: false; message: string }> {
+  copyComponent(
+    definitionId: string,
+    key: string
+  ): Promise<{ ok: true; copy: ComponentCopy; capture?: ComponentCapture } | { ok: false; message: string }> {
     return this.editing.copyComponent(definitionId, key);
   }
 
-  pasteComponent(held: { copy: ComponentCopy; capture?: ComponentCapture }, place: SavedInsertPlace, opening: string, revision: number, again?: { definitionId: string; place: SavedInsertPlace }): Promise<SavedInsertResult & LandingFailure> {
+  pasteComponent(
+    held: { copy: ComponentCopy; capture?: ComponentCapture },
+    place: SavedInsertPlace,
+    opening: string,
+    revision: number,
+    again?: { definitionId: string; place: SavedInsertPlace }
+  ): Promise<SavedInsertResult & LandingFailure> {
     return this.editing.pasteComponent(held, place, opening, revision, again);
   }
 
@@ -897,7 +1065,12 @@ export class Controller {
     return this.editing.reviewVersion(id, key);
   }
 
-  restoreVersion(id: string, revision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, key: string): Promise<RestoreVersionResult> {
+  restoreVersion(
+    id: string,
+    revision: number,
+    reviewed: { files: string[]; replaced: string[]; others?: string[] },
+    key: string
+  ): Promise<RestoreVersionResult> {
     return this.editing.restoreVersion(id, revision, reviewed, key);
   }
 
@@ -936,7 +1109,12 @@ export class Controller {
     return this.assets.reviewImport(paths, only, single);
   }
 
-  importAssets(paths?: string[], only?: AssetRecord['kind'], choices?: ImportChoices, library?: LibraryImport): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
+  importAssets(
+    paths?: string[],
+    only?: AssetRecord['kind'],
+    choices?: ImportChoices,
+    library?: LibraryImport
+  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
     return this.assets.importAssets(paths, only, choices, library);
   }
 
@@ -979,11 +1157,27 @@ export class Controller {
     return this.library.themesReloaded();
   }
 
-  importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }> {
+  importThemeSamples(
+    packId: string,
+    mediaIds: string[]
+  ): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }> {
     return this.library.importThemeSamples(packId, mediaIds);
   }
 
-  fontLibraryPreview(ref: LibraryFontRef, text = ''): Promise<{ ok: true; files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; weight: string }>; sample: string; facts: { weights: string; steps?: number[]; italic: boolean; license: string }; missing: string; partial: boolean } | { ok: false; message: string }> {
+  fontLibraryPreview(
+    ref: LibraryFontRef,
+    text = ''
+  ): Promise<
+    | {
+        ok: true;
+        files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; weight: string }>;
+        sample: string;
+        facts: { weights: string; steps?: number[]; italic: boolean; license: string };
+        missing: string;
+        partial: boolean;
+      }
+    | { ok: false; message: string }
+  > {
     return this.library.fontLibraryPreview(ref, text);
   }
 
@@ -1003,7 +1197,12 @@ export class Controller {
     return this.library.savedComponents(opening);
   }
 
-  saveComponentToLibrary(definitionId: string, opening: string, stillWanted?: () => boolean, replaces?: string): Promise<SaveToLibraryResult> {
+  saveComponentToLibrary(
+    definitionId: string,
+    opening: string,
+    stillWanted?: () => boolean,
+    replaces?: string
+  ): Promise<SaveToLibraryResult> {
     return this.library.saveComponentToLibrary(definitionId, opening, stillWanted, replaces);
   }
 
@@ -1023,7 +1222,14 @@ export class Controller {
     return this.library.removeSavedComponent(id, digest);
   }
 
-  insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number, run?: LandingRun): Promise<SavedInsertResult & LandingFailure & { ops?: EditOperation[]; results?: unknown[] }> {
+  insertSavedComponent(
+    id: string,
+    digest: string,
+    place: SavedInsertPlace,
+    opening: string,
+    revision: number,
+    run?: LandingRun
+  ): Promise<SavedInsertResult & LandingFailure & { ops?: EditOperation[]; results?: unknown[] }> {
     return this.library.insertSavedComponent(id, digest, place, opening, revision, run);
   }
 
@@ -1046,7 +1252,12 @@ export class Controller {
     return this.posts.chooseWordPress();
   }
 
-  reviewContentImport(opening: string, target: ContentImportTarget, source: ContentImportSource, requestId?: string): Promise<ContentImportResult> {
+  reviewContentImport(
+    opening: string,
+    target: ContentImportTarget,
+    source: ContentImportSource,
+    requestId?: string
+  ): Promise<ContentImportResult> {
     return this.posts.reviewContentImport(opening, target, source, requestId);
   }
 
@@ -1066,11 +1277,29 @@ export class Controller {
     return this.posts.dropBackupPasswords();
   }
 
-  reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult> {
+  reviewPostImport(
+    kind: PostImportKind,
+    opening: string,
+    collectionId: string | null,
+    path: string,
+    requestId?: string,
+    zip?: ZipExport,
+    dump = false,
+    backup?: WordPressBackup
+  ): Promise<PostImportReviewResult> {
     return this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip, dump, backup);
   }
 
-  refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[], choices: PostImportChoices = {}): Promise<PostImportReviewResult> {
+  refreshPostImport(
+    id: string,
+    opening: string,
+    postTypes: string[],
+    download?: PostImportExisting,
+    intoHome = false,
+    replaceStarter: string[] = [],
+    customFields?: string[],
+    choices: PostImportChoices = {}
+  ): Promise<PostImportReviewResult> {
     return this.posts.refreshPostImport(id, opening, postTypes, download, intoHome, replaceStarter, customFields, choices);
   }
 
@@ -1082,7 +1311,13 @@ export class Controller {
     return this.posts.cancelPostImport(id);
   }
 
-  commitPostImport(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting = 'skip', choices: PostImportChoices = {}): Promise<PostImportResult> {
+  commitPostImport(
+    id: string,
+    opening: string,
+    addToNavigation: boolean,
+    existing: PostImportExisting = 'skip',
+    choices: PostImportChoices = {}
+  ): Promise<PostImportResult> {
     return this.posts.commitPostImport(id, opening, addToNavigation, existing, choices);
   }
 
@@ -1106,7 +1341,11 @@ export class Controller {
     return this.sources.testSource(draft, opening);
   }
 
-  saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
+  saveSource(
+    draft: SourceSettingsDraft,
+    opening: string,
+    base: string | null = null
+  ): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
     return this.sources.saveSource(draft, opening, base);
   }
 
@@ -1186,7 +1425,9 @@ export class Controller {
     return this.endpoints.setSourceSecret(name, value, opening);
   }
 
-  sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }> {
+  sourceSecretLinks(
+    opening: string
+  ): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }> {
     return this.endpoints.sourceSecretLinks(opening);
   }
 
@@ -1194,7 +1435,9 @@ export class Controller {
     return this.endpoints.linkSourceSecret(name, env, opening);
   }
 
-  staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
+  staticExportEndpoints(
+    opening: unknown
+  ): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
     return this.endpoints.staticExportEndpoints(opening);
   }
 
@@ -1234,7 +1477,10 @@ export class Controller {
     return this.endpoints.endpointEnvironment(opening);
   }
 
-  changeEndpointVariable(change: unknown, opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+  changeEndpointVariable(
+    change: unknown,
+    opening: unknown
+  ): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
     return this.endpoints.changeEndpointVariable(change, opening);
   }
 
@@ -1250,11 +1496,17 @@ export class Controller {
     return this.assets.webCopyPlan(assetId);
   }
 
-  makeWebCopy(assetId: string, opts: { replace: boolean; opening: string }): Promise<{ ok: boolean; assetId?: string; entryId?: string; revision?: number; message?: string }> {
+  makeWebCopy(
+    assetId: string,
+    opts: { replace: boolean; opening: string }
+  ): Promise<{ ok: boolean; assetId?: string; entryId?: string; revision?: number; message?: string }> {
     return this.assets.makeWebCopy(assetId, opts);
   }
 
-  editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
+  editImage(
+    assetId: string,
+    opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }
+  ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
     return this.assets.editImage(assetId, opts);
   }
 
@@ -1262,7 +1514,10 @@ export class Controller {
     return this.assets.locateEditSource(assetId, expected, path);
   }
 
-  locateAsset(assetId: string, path?: string): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[]; hash?: string }> {
+  locateAsset(
+    assetId: string,
+    path?: string
+  ): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[]; hash?: string }> {
     return this.assets.locateAsset(assetId, path);
   }
 
@@ -1274,9 +1529,11 @@ export class Controller {
   readSource(definitionId: unknown) {
     const s = this.session;
     if (!s) throw new Error('No project is open.');
-    const def = typeof definitionId === 'string' && Object.hasOwn(s.state.components, definitionId) ? s.state.components[definitionId] : undefined;
+    const def =
+      typeof definitionId === 'string' && Object.hasOwn(s.state.components, definitionId) ? s.state.components[definitionId] : undefined;
     if (!def) throw new Error('Unknown component.');
-    if (def.kind === 'code') return { source: def.source ?? '', hash: sourceHash(def.source ?? ''), path: defFile(def), editable: def.owner === 'project' };
+    if (def.kind === 'code')
+      return { source: def.source ?? '', hash: sourceHash(def.source ?? ''), path: defFile(def), editable: def.owner === 'project' };
     const src = generateManagedComponent(s.state, def, {});
     return { source: src, hash: sourceHash(src), path: defFile(def), editable: false };
   }
@@ -1366,7 +1623,12 @@ export class Controller {
     return this.exports.exportSource(format, notes, options);
   }
 
-  exportStatic(format: ExportFormat = 'folder', published?: string[], id?: string, options: StaticExportOptions = {}): Promise<ExportResult> {
+  exportStatic(
+    format: ExportFormat = 'folder',
+    published?: string[],
+    id?: string,
+    options: StaticExportOptions = {}
+  ): Promise<ExportResult> {
     return this.exports.exportStatic(format, published, id, options);
   }
 
@@ -1378,11 +1640,22 @@ export class Controller {
     return this.exports.cancelSiteExports();
   }
 
-  exportSourceTo(dest: string, format: ExportFormat = 'folder', privateNotes?: ExportNotesChoice, options: SourceExportOptions = {}): Promise<ExportResult> {
+  exportSourceTo(
+    dest: string,
+    format: ExportFormat = 'folder',
+    privateNotes?: ExportNotesChoice,
+    options: SourceExportOptions = {}
+  ): Promise<ExportResult> {
     return this.exports.exportSourceTo(dest, format, privateNotes, options);
   }
 
-  buildStaticTo(dest: string, format: ExportFormat = 'folder', published?: string[], id?: string, options: StaticExportOptions = {}): Promise<ExportResult> {
+  buildStaticTo(
+    dest: string,
+    format: ExportFormat = 'folder',
+    published?: string[],
+    id?: string,
+    options: StaticExportOptions = {}
+  ): Promise<ExportResult> {
     return this.exports.buildStaticTo(dest, format, published, id, options);
   }
 
@@ -1411,7 +1684,10 @@ export class Controller {
     this.exports.pageChecksMs = value;
   }
 
-  captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
+  captureReviewEdition(
+    request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown },
+    run?: { runId: string; signal: AbortSignal }
+  ): Promise<ReviewEditionResult> {
     return this.exports.captureReviewEdition(request, run);
   }
 
@@ -1669,7 +1945,13 @@ export class Controller {
     return this.hosting.hostingListSites(provider, connectionId);
   }
 
-  hostingCreateSite(provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown): Promise<HostingSiteResult> {
+  hostingCreateSite(
+    provider: unknown,
+    accountId: unknown,
+    name: unknown,
+    kind?: unknown,
+    connectionId?: unknown
+  ): Promise<HostingSiteResult> {
     return this.hosting.hostingCreateSite(provider, accountId, name, kind, connectionId);
   }
 
@@ -1806,9 +2088,21 @@ export class Controller {
     };
     if (!((dir && inside(dir)) || this.lifecycle.exportPaths.has(p))) return;
     // Resolve links: a path inside the project must not point elsewhere.
-    void fs.realpath(p).then((real) => {
-      if (this.lifecycle.exportPaths.has(p) || (dir && inside(dir) && (() => { const r = relative(dir, real); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); })())) shell.showItemInFolder(real);
-    }, () => undefined);
+    void fs.realpath(p).then(
+      (real) => {
+        if (
+          this.lifecycle.exportPaths.has(p) ||
+          (dir &&
+            inside(dir) &&
+            (() => {
+              const r = relative(dir, real);
+              return r === '' || (!r.startsWith('..') && !isAbsolute(r));
+            })())
+        )
+          shell.showItemInFolder(real);
+      },
+      () => undefined
+    );
   }
 }
 
@@ -1825,5 +2119,3 @@ async function revealDamaged(file: string, root: string) {
   }
   if (existsSync(root)) shell.showItemInFolder(root);
 }
-
-

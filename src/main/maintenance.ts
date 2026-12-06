@@ -35,7 +35,8 @@ export const MAINTENANCE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /** MAINTENANCE_HEADERS, with `X-Robots-Tag: noindex` while the holding page is hidden from search engines (holdingNoindex). */
-export const maintenanceHeaders = (noindex: boolean): Readonly<Record<string, string>> => (noindex ? { ...MAINTENANCE_HEADERS, 'x-robots-tag': 'noindex' } : MAINTENANCE_HEADERS);
+export const maintenanceHeaders = (noindex: boolean): Readonly<Record<string, string>> =>
+  noindex ? { ...MAINTENANCE_HEADERS, 'x-robots-tag': 'noindex' } : MAINTENANCE_HEADERS;
 
 /** What the adapter's own module is kept as, beside the one that takes its place. */
 export const NODE_SITE_MODULE = 'adapter-node-site.js';
@@ -43,7 +44,8 @@ export const NODE_SITE_MODULE = 'adapter-node-site.js';
 const MAINTENANCE_NOTE = '// Written by SiteOrigin Builder: Maintenance is on, so every address answers HTTP 503 with the holding page.\n';
 
 /** Whether the holding page is in `html`: an element with its class among its classes. */
-export const isHoldingHtml = (html: string | null | undefined): boolean => !!html && new RegExp(`<[a-z][^>]*\\sclass=(["'])(?:[^"']*\\s)?${HOLDING_PAGE_CLASS}(?:\\s[^"']*)?\\1`, 'i').test(html);
+export const isHoldingHtml = (html: string | null | undefined): boolean =>
+  !!html && new RegExp(`<[a-z][^>]*\\sclass=(["'])(?:[^"']*\\s)?${HOLDING_PAGE_CLASS}(?:\\s[^"']*)?\\1`, 'i').test(html);
 
 /** A Retry-After value as HTTP writes it: a delay in seconds, or a date (IMF-fixdate). */
 const RETRY_AFTER = /^(\d+|[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT)$/;
@@ -54,7 +56,10 @@ const PROBE_MS = 10_000;
  * What is wrong with an answer that should be Maintenance's (null when it is one): HTTP 503, a Retry-After, and the
  * holding page. `body` is read only when the rest holds; null skips it (a HEAD request's answer).
  */
-export async function maintenanceAnswerProblem(res: { status: number; headers: { get(name: string): string | null } }, body: (() => Promise<string>) | null): Promise<string | null> {
+export async function maintenanceAnswerProblem(
+  res: { status: number; headers: { get(name: string): string | null } },
+  body: (() => Promise<string>) | null
+): Promise<string | null> {
   if (res.status !== 503) return `HTTP ${res.status}`;
   if (!RETRY_AFTER.test(res.headers.get('retry-after')?.trim() ?? '')) return 'HTTP 503 without Retry-After';
   if ((res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'text/html') return 'HTTP 503 without a page';
@@ -66,12 +71,20 @@ export async function maintenanceAnswerProblem(res: { status: number; headers: {
  * The first of the website's home page and an address it does not have, served at `siteRoot` (its origin and base
  * path), that does not answer as Maintenance does, with what it answered instead; null when both do.
  */
-export async function unansweredMaintenance(siteRoot: string, signal?: AbortSignal, get: typeof fetch = fetch): Promise<{ path: string; answer: string } | null> {
+export async function unansweredMaintenance(
+  siteRoot: string,
+  signal?: AbortSignal,
+  get: typeof fetch = fetch
+): Promise<{ path: string; answer: string } | null> {
   for (const path of ['/', `/siteorigin-check-${randomBytes(6).toString('hex')}/`]) {
     const url = siteRoot + path;
     let problem: string | null;
     try {
-      const res = await get(url, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(PROBE_MS)]) : AbortSignal.timeout(PROBE_MS) });
+      const res = await get(url, {
+        redirect: 'manual',
+        headers: { 'cache-control': 'no-cache' },
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(PROBE_MS)]) : AbortSignal.timeout(PROBE_MS)
+      });
       try {
         problem = await maintenanceAnswerProblem(res, () => res.text());
       } finally {
@@ -93,8 +106,19 @@ const ATTRIBUTE = /\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
  */
 const LOADING_TAG = /<(link|img|script|source|video|audio|input)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
 /** The kinds of `<link>` a page loads for itself: never a link to another page (canonical, alternate). */
-const LOADED_LINKS = new Set(['stylesheet', 'icon', 'shortcut', 'apple-touch-icon', 'apple-touch-icon-precomposed', 'mask-icon', 'manifest', 'preload', 'modulepreload']);
-const decodeEntities = (s: string) => s.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (_, e: string) => ({ amp: '&', quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>' })[e] ?? _);
+const LOADED_LINKS = new Set([
+  'stylesheet',
+  'icon',
+  'shortcut',
+  'apple-touch-icon',
+  'apple-touch-icon-precomposed',
+  'mask-icon',
+  'manifest',
+  'preload',
+  'modulepreload'
+]);
+const decodeEntities = (s: string) =>
+  s.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (_, e: string) => ({ amp: '&', quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>' })[e] ?? _);
 
 /** A srcset's addresses, read as a browser reads them: an address runs to whitespace, and may hold commas. */
 function srcsetUrls(v: string): string[] {
@@ -155,7 +179,8 @@ const HOST = 'http://site.invalid';
 export async function holdingPageFiles(roots: readonly string[], base: string, html: string): Promise<string[]> {
   const found = new Set<string>();
   const fileAt = async (rel: string) => {
-    for (const root of roots) if ((await fs.lstat(join(root, ...rel.split('/'))).catch(() => null))?.isFile()) return join(root, ...rel.split('/'));
+    for (const root of roots)
+      if ((await fs.lstat(join(root, ...rel.split('/'))).catch(() => null))?.isFile()) return join(root, ...rel.split('/'));
     return null;
   };
   /** The file `address` names, read against `from` (an address under the base path), relative to the base path. */
@@ -187,11 +212,14 @@ export async function holdingPageFiles(roots: readonly string[], base: string, h
     if (!file) continue;
     found.add(rel);
     const at = `${base}/${rel}`;
-    if (/\.css$/i.test(rel)) queue.push(...cssAddresses(await fs.readFile(file, 'utf8').catch(() => '')).map((a) => ({ address: a, from: at })));
+    if (/\.css$/i.test(rel))
+      queue.push(...cssAddresses(await fs.readFile(file, 'utf8').catch(() => '')).map((a) => ({ address: a, from: at })));
     else if (/\.(webmanifest|json)$/i.test(rel) && /manifest/i.test(rel)) {
       try {
         const icons = (JSON.parse(await fs.readFile(file, 'utf8')) as { icons?: unknown }).icons;
-        if (Array.isArray(icons)) for (const i of icons) if (i && typeof (i as { src?: unknown }).src === 'string') queue.push({ address: (i as { src: string }).src, from: at });
+        if (Array.isArray(icons))
+          for (const i of icons)
+            if (i && typeof (i as { src?: unknown }).src === 'string') queue.push({ address: (i as { src: string }).src, from: at });
       } catch {
         // A manifest that cannot be read loads nothing.
       }
@@ -203,7 +231,10 @@ export async function holdingPageFiles(roots: readonly string[], base: string, h
 /** Why Maintenance could not be set up in a build: said to the author as the export's or the publish's stop. */
 export class MaintenanceBuildError extends Error {}
 
-const unexpected = (what: string) => new MaintenanceBuildError(`Maintenance is on, but the website’s ${what} is not built as SiteOrigin Builder expects, so it could not be set to answer HTTP 503, and nothing was delivered. Try again.`);
+const unexpected = (what: string) =>
+  new MaintenanceBuildError(
+    `Maintenance is on, but the website’s ${what} is not built as SiteOrigin Builder expects, so it could not be set to answer HTTP 503, and nothing was delivered. Try again.`
+  );
 
 async function readText(file: string): Promise<string | null> {
   return fs.readFile(file, 'utf8').catch(() => null);
@@ -226,7 +257,13 @@ export async function answerMaintenanceOnNode(out: string, base: string, noindex
   const own = join(out, 'adapter-node.js');
   const text = await readText(own);
   // The settings module adapter-node writes once it is built: its server, its base and app paths, and its file tables.
-  const named = ['export { server }', 'export const base', 'export const app_path', 'export const assets', 'export const prerendered_assets'];
+  const named = [
+    'export { server }',
+    'export const base',
+    'export const app_path',
+    'export const assets',
+    'export const prerendered_assets'
+  ];
   if (text === null || !named.every((n) => text.includes(n)) || text.startsWith(MAINTENANCE_NOTE)) throw unexpected('Node.js server');
   if (await fs.lstat(join(out, NODE_SITE_MODULE)).catch(() => null)) throw unexpected('Node.js server');
   const mount = base.split('/').filter(Boolean);
@@ -295,7 +332,13 @@ export async function builtAppDir(project: string): Promise<string> {
  * runs the Worker before its assets. `appDir` is SvelteKit's app folder (`_app`, builtAppDir). With `noindex`, its
  * answers say so (maintenanceHeaders). Throws MaintenanceBuildError when the build is not adapter-cloudflare's as expected.
  */
-export async function answerMaintenanceOnWorker(worker: string, assetsRoot: string, base: string, appDir: string, noindex = false): Promise<void> {
+export async function answerMaintenanceOnWorker(
+  worker: string,
+  assetsRoot: string,
+  base: string,
+  appDir: string,
+  noindex = false
+): Promise<void> {
   const entry = join(worker, 'index.js');
   const settingsFile = join(worker, 'wrangler.json');
   const text = await readText(entry);
@@ -307,15 +350,22 @@ export async function answerMaintenanceOnWorker(worker: string, assetsRoot: stri
   } catch {
     // Said below.
   }
-  if (text === null || text.startsWith(MAINTENANCE_NOTE) || !settings || settings.main !== 'index.js') throw unexpected('Cloudflare Worker');
-  const assets = settings.assets && typeof settings.assets === 'object' && !Array.isArray(settings.assets) ? (settings.assets as Record<string, unknown>) : {};
+  if (text === null || text.startsWith(MAINTENANCE_NOTE) || !settings || settings.main !== 'index.js')
+    throw unexpected('Cloudflare Worker');
+  const assets =
+    settings.assets && typeof settings.assets === 'object' && !Array.isArray(settings.assets)
+      ? (settings.assets as Record<string, unknown>)
+      : {};
   const binding = typeof assets.binding === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(assets.binding) ? assets.binding : 'ASSETS';
   const mount = base.split('/').filter(Boolean);
   const pages = join(assetsRoot, ...mount);
   const html = await notFoundHolding(pages, 'Cloudflare Worker');
   // The holding page's files, and SvelteKit's own as this build has them: no other address reaches the assets, so one
   // this version lacks is never answered by the assets' own not-found handling.
-  const files = [...(await holdingPageFiles([pages], base, html)), ...(await filesBelow(join(pages, ...appDir.split('/'), 'immutable'))).map((f) => `${appDir}/immutable/${f}`)];
+  const files = [
+    ...(await holdingPageFiles([pages], base, html)),
+    ...(await filesBelow(join(pages, ...appDir.split('/'), 'immutable'))).map((f) => `${appDir}/immutable/${f}`)
+  ];
   await fs.writeFile(entry, workerMaintenanceModule(html, [...new Set(files)].sort(), base, binding, noindex));
   const written = `${settingsFile}.siteorigin-${process.pid}`;
   await fs.writeFile(written, `${JSON.stringify({ ...settings, assets: { ...assets, binding, run_worker_first: true } }, null, '\t')}\n`);

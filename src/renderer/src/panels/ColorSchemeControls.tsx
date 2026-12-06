@@ -12,7 +12,8 @@ type DualMode = Exclude<ColorSchemeMode, 'single'>;
 const MODE_HINTS: Record<ColorSchemeMode, string> = {
   single: 'Every visitor sees these colors.',
   system: 'Visitors whose device is set to dark see the dark colors. Printing uses the light ones.',
-  toggle: 'Visitors start with their device’s choice and can change it with the Light/Dark switch in the header. Printing uses the light ones.'
+  toggle:
+    'Visitors start with their device’s choice and can change it with the Light/Dark switch in the header. Printing uses the light ones.'
 };
 
 /** How a palette's contrast reads in a line: what is hard to read, and what cannot be checked. */
@@ -21,7 +22,11 @@ function verdict(model: ContrastModel): { icon: 'pass' | 'fail' | 'unknown'; tex
   const unknown = model.results.filter((r) => r.status === 'unknown').length;
   // Both counts when both apply, so a pair that can't be checked is not found only after the others are fixed.
   // Counted in places, as the rows below count them.
-  if (failing) return { icon: 'fail', text: `Hard to read in ${failing} ${failing === 1 ? 'place' : 'places'}${unknown ? `; ${unknown} can’t be checked` : ''}` };
+  if (failing)
+    return {
+      icon: 'fail',
+      text: `Hard to read in ${failing} ${failing === 1 ? 'place' : 'places'}${unknown ? `; ${unknown} can’t be checked` : ''}`
+    };
   if (unknown) return { icon: 'unknown', text: `${unknown} ${unknown === 1 ? 'pair' : 'pairs'} can’t be checked` };
   return model.results.length ? { icon: 'pass', text: 'Readable' } : { icon: 'unknown', text: 'Nothing to check' };
 }
@@ -30,7 +35,17 @@ function verdict(model: ContrastModel): { icon: 'pass' | 'fail' | 'unknown'; tex
  * One palette's verdict. A problem in the palette not shown offers to show it; a pair hard to read in the palette
  * shown offers to go to its row, so either is one click away.
  */
-function Verdict({ model, name, onShow, onJump }: { model: ContrastModel; name: string; onShow?: () => void; onJump?: (tokenId: string, fix?: boolean) => void }) {
+function Verdict({
+  model,
+  name,
+  onShow,
+  onJump
+}: {
+  model: ContrastModel;
+  name: string;
+  onShow?: () => void;
+  onJump?: (tokenId: string, fix?: boolean) => void;
+}) {
   const v = verdict(model);
   const first = model.results.find(isFailing);
   // To the row with the fix when one colour's shade makes it readable (Brand, not the text on it), else the text colour's.
@@ -96,7 +111,14 @@ export function ColorSchemeControls({
   const choose = (next: ColorSchemeMode) => {
     if (next === mode) return;
     const first = next !== 'single' && (!state.tokens.darkOverrides || !!state.tokens.darkPending);
-    const label = next === 'single' ? 'Use one palette' : mode === 'single' ? 'Add dark colors' : next === 'toggle' ? 'Add a Light/Dark switch' : 'Follow the visitor’s device';
+    const label =
+      next === 'single'
+        ? 'Use one palette'
+        : mode === 'single'
+          ? 'Add dark colors'
+          : next === 'toggle'
+            ? 'Add a Light/Dark switch'
+            : 'Follow the visitor’s device';
     void commitOps([{ type: 'token.setColorScheme', mode: next }], label).then((r) => {
       if (!r?.ok) return;
       if (next === 'single') onPalette('light');
@@ -115,7 +137,9 @@ export function ColorSchemeControls({
     });
   };
   const remake = () =>
-    void commitOps([{ type: 'token.setColorScheme', mode, regenerate: true }], 'Remake dark colors').then((r) => r?.ok && toast('Dark colors remade from the light ones.', 'info', undoAction(r)));
+    void commitOps([{ type: 'token.setColorScheme', mode, regenerate: true }], 'Remake dark colors').then(
+      (r) => r?.ok && toast('Dark colors remade from the light ones.', 'info', undoAction(r))
+    );
   // Showing the other palette from its verdict removes the button that did it: focus goes to the switch, on the choice made.
   const editing = useRef<HTMLDivElement>(null);
   const show = (p: PaletteScheme) => {
@@ -166,11 +190,29 @@ export function ColorSchemeControls({
                 { value: 'dark', label: 'Dark colors', icon: <Moon aria-hidden="true" /> }
               ]}
               onChange={onPalette}
-              hint={palette === 'dark' ? 'The color rows and the canvas show this palette. A color without a dark color of its own shows its light one.' : 'The color rows and the canvas show this palette.'}
+              hint={
+                palette === 'dark'
+                  ? 'The color rows and the canvas show this palette. A color without a dark color of its own shows its light one.'
+                  : 'The color rows and the canvas show this palette.'
+              }
             />
             <ul className="ss-palette-contrast" aria-label="Contrast in each palette">
-              {light && <Verdict model={light} name="Light" onShow={palette === 'light' ? undefined : () => show('light')} onJump={palette === 'light' ? onJump : undefined} />}
-              {dark && <Verdict model={dark} name="Dark" onShow={palette === 'dark' ? undefined : () => show('dark')} onJump={palette === 'dark' ? onJump : undefined} />}
+              {light && (
+                <Verdict
+                  model={light}
+                  name="Light"
+                  onShow={palette === 'light' ? undefined : () => show('light')}
+                  onJump={palette === 'light' ? onJump : undefined}
+                />
+              )}
+              {dark && (
+                <Verdict
+                  model={dark}
+                  name="Dark"
+                  onShow={palette === 'dark' ? undefined : () => show('dark')}
+                  onJump={palette === 'dark' ? onJump : undefined}
+                />
+              )}
             </ul>
           </div>
           {palette === 'dark' && (

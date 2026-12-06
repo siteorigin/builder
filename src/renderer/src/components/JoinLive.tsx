@@ -45,8 +45,12 @@ const safeInviteLink = (relayUrl: string, roomId: string) => {
 /** What is wrong with the form as typed, field by field. */
 export function joinProblems(inviteLink: string, displayName: string): { link?: string; name?: string } {
   const problems: { link?: string; name?: string } = {};
-  if (!parseInviteLink(inviteLink)) problems.link = inviteLink.trim() ? 'That is not a live session invite link. Paste the whole link the host shared, such as https://siteorigin.link/s/…' : 'Paste the invite link the host shared.';
-  if (!normalizeDisplayName(displayName)) problems.name = displayName.trim() ? `Use up to ${DISPLAY_NAME_MAX} letters, numbers or symbols.` : 'Enter the name the host will see.';
+  if (!parseInviteLink(inviteLink))
+    problems.link = inviteLink.trim()
+      ? 'That is not a live session invite link. Paste the whole link the host shared, such as https://siteorigin.link/s/…'
+      : 'Paste the invite link the host shared.';
+  if (!normalizeDisplayName(displayName))
+    problems.name = displayName.trim() ? `Use up to ${DISPLAY_NAME_MAX} letters, numbers or symbols.` : 'Enter the name the host will see.';
   return problems;
 }
 
@@ -151,7 +155,7 @@ function JoinLiveForm() {
   const tooLarge = remote.phase === 'admitted' && remote.tooLarge;
   // From Ask to join until the host's answer, the dialog is the waiting room: the form gives way to what is happening.
   const waiting = !tooLarge && (inRoom || submitting);
-  const asker = remote.phase !== 'idle' ? remote.displayName : normalizeDisplayName(displayName) ?? displayName.trim();
+  const asker = remote.phase !== 'idle' ? remote.displayName : (normalizeDisplayName(displayName) ?? displayName.trim());
   const status = tooLarge
     ? ''
     : remote.phase === 'joining'
@@ -218,7 +222,8 @@ function JoinLiveForm() {
           {asker &&
             (remote.phase === 'waiting' && !hostAway ? (
               <p>
-                Asking as <span className="join-asker">{asker}</span>. The host sees your request and decides whether you can edit or only watch.
+                Asking as <span className="join-asker">{asker}</span>. The host sees your request and decides whether you can edit or only
+                watch.
               </p>
             ) : (
               <p>
@@ -236,18 +241,25 @@ function JoinLiveForm() {
         <div className="join-live">
           <div className="scope-note danger" role="alert">
             <CircleAlert aria-hidden="true" />
-            <span>The host’s project is too large to share in a live session, so it cannot be opened here. Ask the host to share it again once it is smaller, or to send you its preview link to watch it.</span>
+            <span>
+              The host’s project is too large to share in a live session, so it cannot be opened here. Ask the host to share it again once
+              it is smaller, or to send you its preview link to watch it.
+            </span>
           </div>
         </div>
       ) : (
         <form id="join-live-form" className="join-live" noValidate onSubmit={(e) => void submit(e)}>
           <p className="muted">
-            Edit a website with its host, live, from this computer. The project stays on the host’s computer: you see it here while the session lasts, and the host decides whether you can edit or only watch.
+            Edit a website with its host, live, from this computer. The project stays on the host’s computer: you see it here while the
+            session lasts, and the host decides whether you can edit or only watch.
           </p>
           {failure && (
             <div className="scope-note danger" role="alert">
               <CircleAlert aria-hidden="true" />
-              <span>{failure}{declined && ' You can ask again, or check with the host first.'}</span>
+              <span>
+                {failure}
+                {declined && ' You can ask again, or check with the host first.'}
+              </span>
             </div>
           )}
           <Field label="Invite link" error={shown.link}>
@@ -286,7 +298,8 @@ function JoinLiveForm() {
             <div className="scope-note info">
               <Info aria-hidden="true" />
               <span>
-                Joining closes <strong>{localProject}</strong> before your request is sent. Its changes are saved first, or you are asked what to do with them.
+                Joining closes <strong>{localProject}</strong> before your request is sent. Its changes are saved first, or you are asked
+                what to do with them.
               </span>
             </div>
           )}

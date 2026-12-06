@@ -3,7 +3,17 @@ import { History } from 'lucide-react';
 import type { DraftCopy } from '@shared/draft-copies';
 import { useStore } from '../store';
 import { CopiedStatus, useCopyText } from './ui';
-import { dropDraftCopy, keepDraftCopy, liveDraftCopy, onDraftCopiesChange, recoveredDraftCopy, releaseDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy } from '../lib/draft-copies';
+import {
+  dropDraftCopy,
+  keepDraftCopy,
+  liveDraftCopy,
+  onDraftCopiesChange,
+  recoveredDraftCopy,
+  releaseDraftCopy,
+  reviewDraftCopy,
+  settleDraftCopy,
+  takeDraftCopy
+} from '../lib/draft-copies';
 
 export interface CodeCopyOptions {
   /** Where the code belongs, lasting across a reload and a reopen (`code:file:<path>`); null until the code is read. */
@@ -27,7 +37,8 @@ export interface CodeCopyOptions {
 }
 
 /** Where a copy kept for this editor began, when it began from the code as it is now. */
-const sameStart = (c: DraftCopy | undefined, saved: string): { base: string; revision: number } | undefined => (c && c.base === saved ? { base: c.base, revision: c.revision } : undefined);
+const sameStart = (c: DraftCopy | undefined, saved: string): { base: string; revision: number } | undefined =>
+  c && c.base === saved ? { base: c.base, revision: c.revision } : undefined;
 
 /**
  * A code editor's unsaved text, kept for a crash (#3838, lib/draft-copies.ts), and taken back when the editor shows the
@@ -35,7 +46,11 @@ const sameStart = (c: DraftCopy | undefined, saved: string): { base: string; rev
  * project revision; already saved, it is let go; otherwise it is offered (`offer`) for the author to use, copy or
  * discard, never put back on its own. Nothing is ever saved from here: the editor's own Save does that.
  */
-export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnClose, shown = true }: CodeCopyOptions): { offer: DraftCopy | null; use: () => void; discard: () => void } {
+export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnClose, shown = true }: CodeCopyOptions): {
+  offer: DraftCopy | null;
+  use: () => void;
+  discard: () => void;
+} {
   const snap = useStore((s) => s.snapshot);
   const opening = snap?.workspaceKey;
   // What editing began from: the code as it was then, and the project's revision.
@@ -120,13 +135,24 @@ export function useCodeCopy({ key, label, saved, edit, restore, revert, keepOnCl
 }
 
 /** The offer of code kept from before the editor stopped that was not put back, because the code changed since. */
-export function RecoveredCodeOffer({ offer, onUse, onDiscard, busy }: { offer: DraftCopy; onUse: () => void; onDiscard: () => void; busy?: boolean }) {
+export function RecoveredCodeOffer({
+  offer,
+  onUse,
+  onDiscard,
+  busy
+}: {
+  offer: DraftCopy;
+  onUse: () => void;
+  onDiscard: () => void;
+  busy?: boolean;
+}) {
   const [copied, copy] = useCopyText();
   return (
     <div className="scope-note site code-recovered" role="group" aria-label="Changes kept from before the editor stopped">
       <History aria-hidden="true" />
       <span className="grow">
-        <strong>Changes you made here before the editor stopped were kept.</strong> This code, or the project, has changed since, so they were not put back. Using them replaces what the editor shows with them, unsaved.
+        <strong>Changes you made here before the editor stopped were kept.</strong> This code, or the project, has changed since, so they
+        were not put back. Using them replaces what the editor shows with them, unsaved.
       </span>
       <button className="btn btn-sm" disabled={busy} onClick={onUse}>
         Use my changes

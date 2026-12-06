@@ -60,13 +60,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'post-unlink',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -80,12 +85,33 @@ async function bundle(): Promise<string> {
 const HARBOUR = 'https://example.com/harbour';
 const ARCHIVE = 'https://example.com/archive';
 const BODY: RichText = [
-  { type: 'p', spans: [{ text: 'Ask at ' }, { text: 'the harbour desk', link: { type: 'url', target: HARBOUR } }, { text: ' or read ' }, { text: 'the archive', link: { type: 'url', target: ARCHIVE } }, { text: '.' }] },
+  {
+    type: 'p',
+    spans: [
+      { text: 'Ask at ' },
+      { text: 'the harbour desk', link: { type: 'url', target: HARBOUR } },
+      { text: ' or read ' },
+      { text: 'the archive', link: { type: 'url', target: ARCHIVE } },
+      { text: '.' }
+    ]
+  },
   { type: 'ul', items: [[{ text: 'Tides' }], [{ text: 'Harbour office', strong: true, em: true, link: { type: 'url', target: HARBOUR } }]] }
 ];
 
 function site(): ProjectState {
-  return run(createStarterState('blank', 'Port Guide', false), { type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_guide', title: 'Visiting the port', publishedAt: '2027-03-02', draft: false, body: BODY });
+  return run(
+    createStarterState('blank', 'Port Guide', false),
+    { type: 'collection.create', collectionId: 'posts' },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_guide',
+      title: 'Visiting the port',
+      publishedAt: '2027-03-02',
+      draft: false,
+      body: BODY
+    }
+  );
 }
 
 describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (#1510)', { timeout: 30_000 }, () => {
@@ -100,7 +126,11 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
   const html = () => page.locator('#writer .post-body').innerHTML();
   const links = () => page.locator('#writer .post-body a').allTextContents();
   /** Runs `name` of the page's side of the test (BRIDGE's `t`). */
-  const t = <R = void>(name: string, ...args: unknown[]): Promise<R> => page.evaluate(([name, args]) => (globalThis as unknown as { t: Record<string, (...a: unknown[]) => unknown> }).t[name](...args), [name, args] as const) as Promise<R>;
+  const t = <R = void>(name: string, ...args: unknown[]): Promise<R> =>
+    page.evaluate(([name, args]) => (globalThis as unknown as { t: Record<string, (...a: unknown[]) => unknown> }).t[name](...args), [
+      name,
+      args
+    ] as const) as Promise<R>;
   const select = (words: string, at: number, to = at) => t('select', words, at, to);
   const caret = () => t<{ collapsed: boolean; text: string | null; offset: number }>('caret');
   /** The edits the writer last sent to be saved. */
@@ -129,7 +159,10 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await mount();

@@ -89,7 +89,10 @@ export function shippedHashes(state: Pick<ProjectState, 'components'>): Record<s
  * one whose whole hash is the host's, so a host on another release, or one whose copy differs, gains nothing. The same
  * object when none is put back.
  */
-export function withShippedCode(components: Readonly<Record<string, ComponentDefinition>>, hashes: Readonly<Record<string, string>> | undefined): Readonly<Record<string, ComponentDefinition>> {
+export function withShippedCode(
+  components: Readonly<Record<string, ComponentDefinition>>,
+  hashes: Readonly<Record<string, string>> | undefined
+): Readonly<Record<string, ComponentDefinition>> {
   let out: Record<string, ComponentDefinition> | null = null;
   for (const [id, hash] of Object.entries(hashes ?? {})) {
     const sent = Object.hasOwn(components, id) ? components[id] : undefined;

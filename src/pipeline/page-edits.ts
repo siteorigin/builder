@@ -20,7 +20,14 @@ export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): Op
   const title = op.title?.trim() || `${src.title} copy`;
   const id = newId('pg');
   // A copy sits beside its original, in the same folder.
-  const page: PageDoc = { ...clone(src), id, title, route: autoRoute(state, title, 'page', undefined, routeFolder(src.route) ?? '/'), rootIds: [], nodes: {} };
+  const page: PageDoc = {
+    ...clone(src),
+    id,
+    title,
+    route: autoRoute(state, title, 'page', undefined, routeFolder(src.route) ?? '/'),
+    rootIds: [],
+    nodes: {}
+  };
   // A copy is in the same language until it is translated: it is nobody's translation yet.
   delete page.translationGroup;
   // Nor is it the page a WordPress import filled: a later import updates the original.
@@ -70,7 +77,13 @@ function keepSectionLinksOnCopy(state: ProjectState, sourceId: string, copy: Pag
  * one with that ID, else the section chosen for it, else the top of the replacement page. A link is never left
  * pointing at a section its new page does not have, and never moved off a section its new page does have.
  */
-function sectionsOnReplacement(state: ProjectState, page: PageDoc, replacementId: string, uses: PageLinkUse[], choices: Op<'page.remove'>['sectionReplacements']): (anchor: string) => string {
+function sectionsOnReplacement(
+  state: ProjectState,
+  page: PageDoc,
+  replacementId: string,
+  uses: PageLinkUse[],
+  choices: Op<'page.remove'>['sectionReplacements']
+): (anchor: string) => string {
   const ids = pageIds(state, replacementId);
   const title = state.pages[replacementId].title;
   const incoming = new Set(uses.map((u) => u.link.anchor).filter(Boolean));
@@ -80,7 +93,8 @@ function sectionsOnReplacement(state: ProjectState, page: PageDoc, replacementId
     const to = c.to.replace(/^#/, '');
     if (!incoming.has(from)) fail(`No link to "${page.title}" goes to #${from}.`);
     if (chosen.has(from)) fail(`Links to #${from} were given more than one section.`);
-    if (to && !ids.has(to)) fail(`"${title}" has no section with the ID "${to}". Choose one of its sections, or "" for the top of the page.`);
+    if (to && !ids.has(to))
+      fail(`"${title}" has no section with the ID "${to}". Choose one of its sections, or "" for the top of the page.`);
     chosen.set(from, to);
   }
   return (anchor) => (ids.has(anchor) ? anchor : (chosen.get(anchor) ?? ''));
@@ -91,7 +105,8 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
   if (op.newHome) {
     if (!isHome) fail('Only the Home page leaves a new blank Home page behind.');
     if (op.replacementPageId !== undefined) fail('Choose a replacement page or a new blank Home page, not both.');
-    if (op.sectionReplacements !== undefined) fail('Links to the Home page open the top of the new blank Home page: no sections can be chosen.');
+    if (op.sectionReplacements !== undefined)
+      fail('Links to the Home page open the top of the new blank Home page: no sections can be chosen.');
   }
   // A blank Home takes the removed Home's place, so even the only page can go.
   if (state.site.pageOrder.length <= 1 && !op.newHome) fail('A site needs at least one page.');
@@ -105,7 +120,8 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
   else if (followsPageOrder(state) && !op.newHome) dropHeaderLinks(state, page.id);
   // Removing Home: a menu with its own order that already links to the page taking its place drops Home's plain link
   // instead of pointing it at the same page a second time.
-  else if (isHome && op.replacementPageId && op.replacementPageId !== page.id && own(state.pages, op.replacementPageId)) dropHeaderLinks(state, page.id, op.replacementPageId);
+  else if (isHome && op.replacementPageId && op.replacementPageId !== page.id && own(state.pages, op.replacementPageId))
+    dropHeaderLinks(state, page.id, op.replacementPageId);
   const all = pageLinkUses(state, page.id);
   // Page lists' cards for this page go with it; every other link is pointed at the replacement.
   const cards = all.filter((u) => u.card);
@@ -114,7 +130,11 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
   if (op.replacementPageId && !own(state.pages, op.replacementPageId)) fail('The replacement page does not exist.');
   if (op.replacementPageId === page.id) fail('The replacement must be a different page.');
   if (refs && !op.replacementPageId && !op.newHome)
-    throw new EngineError('VALIDATION_FAILED', `${refs} link${refs === 1 ? '' : 's'} point to "${page.title}". Choose a replacement page for them.`, { references: refs });
+    throw new EngineError(
+      'VALIDATION_FAILED',
+      `${refs} link${refs === 1 ? '' : 's'} point to "${page.title}". Choose a replacement page for them.`,
+      { references: refs }
+    );
   // A synced entry's links are its source's: pointed elsewhere here, the next sync would bring back one going nowhere.
   refuseSyncedHolders(state, uses, `"${page.title}"`);
   if (op.sectionReplacements?.length && !op.replacementPageId) fail('Sections for links can only be chosen on a replacement page.');
@@ -138,7 +158,8 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
     // Home is never a draft, so the first published page takes over unless another is chosen.
     const next = op.replacementPageId ?? state.site.pageOrder.find((id) => id !== page.id && state.pages[id]?.draft !== true);
     if (!next) fail('Every other page is a draft. Publish one before removing the Home page, or leave a new blank Home page.');
-    if (state.pages[next].draft === true) fail(`"${state.pages[next].title}" is a draft and cannot become the Home page. Publish it first, or choose a published page.`);
+    if (state.pages[next].draft === true)
+      fail(`"${state.pages[next].title}" is a draft and cannot become the Home page. Publish it first, or choose a published page.`);
     dropAddress(state, state.pages[next].route, { pageId: next });
     state.pages[next].route = '/';
     state.site.homePageId = next;
@@ -178,7 +199,17 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
  */
 function blankHome(state: ProjectState): PageDoc {
   const id = newId('pg');
-  const page: PageDoc = { schemaVersion: SCHEMA_VERSION, id, title: 'Home', route: '/', seo: {}, showHeader: true, showFooter: true, rootIds: [], nodes: {} };
+  const page: PageDoc = {
+    schemaVersion: SCHEMA_VERSION,
+    id,
+    title: 'Home',
+    route: '/',
+    seo: {},
+    showHeader: true,
+    showFooter: true,
+    rootIds: [],
+    nodes: {}
+  };
   state.pages[id] = page;
   state.site.homePageId = id;
   return page;

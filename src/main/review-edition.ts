@@ -8,7 +8,24 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { routeUrl } from '@shared/routes';
-import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, REVIEW_MANIFEST, REVIEWS_DIR, isReviewCopy, isReviewEditionId, reviewDigestInput, reviewEditionId, reviewRoundWords, type ReviewCapture, type ReviewCaptureReason, type ReviewCopy, type ReviewEditionManifest, type ReviewPage, type ReviewRoundWords, type ReviewWidth } from '@shared/review-edition';
+import {
+  MAX_REVIEW_WIDTH,
+  MIN_REVIEW_WIDTH,
+  REVIEW_MANIFEST,
+  REVIEWS_DIR,
+  isReviewCopy,
+  isReviewEditionId,
+  reviewDigestInput,
+  reviewEditionId,
+  reviewRoundWords,
+  type ReviewCapture,
+  type ReviewCaptureReason,
+  type ReviewCopy,
+  type ReviewEditionManifest,
+  type ReviewPage,
+  type ReviewRoundWords,
+  type ReviewWidth
+} from '@shared/review-edition';
 import { openRegularFile, readAtMost } from './regular-file';
 import { replaceEmptyFolder } from './export';
 import { renameReplacing } from './project/fsutil';
@@ -69,7 +86,8 @@ export interface ReviewEditionInput {
 }
 
 /** Where picturing an edition has got to: the picture about to be taken, or every picture taken and the edition being kept. */
-export type ReviewShotProgress = { step: 'shot'; done: number; total: number; page: ReviewPage; width: ReviewWidth } | { step: 'saving'; done: number; total: number };
+export type ReviewShotProgress =
+  { step: 'shot'; done: number; total: number; page: ReviewPage; width: ReviewWidth } | { step: 'saving'; done: number; total: number };
 
 /** Picture every page at every width and put the edition in place; returns its manifest and folder. */
 export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ manifest: ReviewEditionManifest; dir: string }> {
@@ -88,7 +106,11 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
       signal?.throwIfAborted();
       input.onProgress?.({ step: 'shot', done: captures.length, total, page, width: w });
       const url = new URL(routeUrl(page.route).slice(1), input.server).href;
-      const shot: ReviewShot = await input.shoot(url, width).catch((e: unknown) => ({ ok: false as const, reason: 'failed' as const, detail: `The page could not be captured: ${e instanceof Error ? e.message : String(e)}` }));
+      const shot: ReviewShot = await input.shoot(url, width).catch((e: unknown) => ({
+        ok: false as const,
+        reason: 'failed' as const,
+        detail: `The page could not be captured: ${e instanceof Error ? e.message : String(e)}`
+      }));
       signal?.throwIfAborted();
       if (!shot.ok) {
         captures.push({ route: page.route, width, status: 'unavailable', reason: shot.reason, detail: shot.detail });
@@ -109,8 +131,22 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
   }
   signal?.throwIfAborted();
   input.onProgress?.({ step: 'saving', done: captures.length, total });
-  const body = { siteName: input.siteName, ...input.words, siteDigest, basePath: input.basePath, routes: input.pages.map((p) => ({ ...p })), widths: input.widths.map((w) => ({ ...w })), captures };
-  const manifest: ReviewEditionManifest = { editionId, createdAt: createdAt.toISOString(), revision: input.revision, ...body, contentDigest: sha256(reviewDigestInput(body)) };
+  const body = {
+    siteName: input.siteName,
+    ...input.words,
+    siteDigest,
+    basePath: input.basePath,
+    routes: input.pages.map((p) => ({ ...p })),
+    widths: input.widths.map((w) => ({ ...w })),
+    captures
+  };
+  const manifest: ReviewEditionManifest = {
+    editionId,
+    createdAt: createdAt.toISOString(),
+    revision: input.revision,
+    ...body,
+    contentDigest: sha256(reviewDigestInput(body))
+  };
   await fs.writeFile(join(assembled, REVIEW_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
   const reviews = await reviewsFolder(input.projectDir, true);
   const dir = join(reviews, editionId);
@@ -196,7 +232,14 @@ export async function listReviewEditions(projectDir: string): Promise<ReviewEdit
   return out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.editionId < b.editionId ? 1 : -1));
 }
 
-const REASONS: readonly string[] = ['navigation', 'fonts', 'assets', 'too-tall', 'timeout', 'failed'] satisfies readonly ReviewCaptureReason[];
+const REASONS: readonly string[] = [
+  'navigation',
+  'fonts',
+  'assets',
+  'too-tall',
+  'timeout',
+  'failed'
+] satisfies readonly ReviewCaptureReason[];
 
 /** Whether a manifest's round name and note are as an edition records them: checked and tidied, or absent. */
 function isRoundWords(round: unknown, note: unknown): boolean {
@@ -228,11 +271,31 @@ function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
     o.widths.every((w) => text(w?.label) && Number.isInteger(w?.width) && w.width >= MIN_REVIEW_WIDTH && w.width <= MAX_REVIEW_WIDTH) &&
     Array.isArray(o.captures) &&
     o.captures.length === o.routes.length * o.widths.length &&
-    o.captures.every((c, i) => c?.route === o.routes![Math.floor(i / o.widths!.length)].route && c?.width === o.widths![i % o.widths!.length].width) &&
+    o.captures.every(
+      (c, i) => c?.route === o.routes![Math.floor(i / o.widths!.length)].route && c?.width === o.widths![i % o.widths!.length].width
+    ) &&
     // Each picture its own file, as the writer names them: one file shown as two pictures would be checked once.
-    new Set(o.captures.flatMap((c) => (c?.status === 'captured' ? [c.file] : []))).size === o.captures.filter((c) => c?.status === 'captured').length &&
+    new Set(o.captures.flatMap((c) => (c?.status === 'captured' ? [c.file] : []))).size ===
+      o.captures.filter((c) => c?.status === 'captured').length &&
     // A picture's text is in the file named as the picture is, so it is as much its own as the picture.
-    o.captures.every((c) => text(c?.route) && typeof c?.width === 'number' && (c.status === 'captured' ? text(c.file) && /^images\/\d{3,}-\d+\.png$/.test(c.file) && hex(c.sha256) && Number.isInteger(c.height) && c.height > 0 && (c.copy === null || (!!c.copy && typeof c.copy === 'object' && Object.keys(c.copy).length === 2 && c.copy.file === c.file.replace(/^images\/(.*)\.png$/, 'text/$1.json') && hex(c.copy.sha256))) : c?.status === 'unavailable' && REASONS.includes(c.reason) && text(c.detail)))
+    o.captures.every(
+      (c) =>
+        text(c?.route) &&
+        typeof c?.width === 'number' &&
+        (c.status === 'captured'
+          ? text(c.file) &&
+            /^images\/\d{3,}-\d+\.png$/.test(c.file) &&
+            hex(c.sha256) &&
+            Number.isInteger(c.height) &&
+            c.height > 0 &&
+            (c.copy === null ||
+              (!!c.copy &&
+                typeof c.copy === 'object' &&
+                Object.keys(c.copy).length === 2 &&
+                c.copy.file === c.file.replace(/^images\/(.*)\.png$/, 'text/$1.json') &&
+                hex(c.copy.sha256)))
+          : c?.status === 'unavailable' && REASONS.includes(c.reason) && text(c.detail))
+    )
   );
 }
 
@@ -255,7 +318,14 @@ export class ReviewEditionChanged extends Error {
 type Captured = Extract<ReviewCapture, { status: 'captured' }>;
 
 /** An edition opened for its sheet: its manifest, and each captured picture, and its text, read when it is needed. */
-export type OpenEdition = { ok: true; manifest: ReviewEditionManifest; picture: (c: Captured) => Promise<Buffer>; copy: (c: Captured) => Promise<ReviewCopy | null> } | { ok: false; message: string };
+export type OpenEdition =
+  | {
+      ok: true;
+      manifest: ReviewEditionManifest;
+      picture: (c: Captured) => Promise<Buffer>;
+      copy: (c: Captured) => Promise<ReviewCopy | null>;
+    }
+  | { ok: false; message: string };
 
 /** The manifest of the project's edition `id`, if it is whole: read without its pictures. */
 export async function readReviewEdition(projectDir: string, id: string): Promise<ReviewEditionManifest | null> {
@@ -309,7 +379,11 @@ async function removeDeleted(projectDir: string): Promise<boolean> {
  * said (`held`), and tried again with the next edition deleted. A link in an edition's place is not an edition, and
  * is never followed.
  */
-export async function removeReviewEdition(projectDir: string, id: string, stillOpen: () => boolean = () => true): Promise<{ held: boolean } | null> {
+export async function removeReviewEdition(
+  projectDir: string,
+  id: string,
+  stillOpen: () => boolean = () => true
+): Promise<{ held: boolean } | null> {
   let reviews: string;
   try {
     reviews = await reviewsFolder(projectDir, false);

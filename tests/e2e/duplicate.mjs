@@ -63,7 +63,9 @@ await eventually(async () => assert.equal(await toolbarName(), 'Fall Campaign', 
 assert.equal(await dialog().count(), 0, 'no trust prompt: the copy was trusted when it was made');
 
 step('a change made in the copy lands in the copy, and its name stays through a rename of the site');
-const r = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', name: 'Fall Storefront' }] }, { label: 'Rename site' }));
+const r = await win.evaluate(() =>
+  window.builder.project.apply({ operations: [{ type: 'site.update', name: 'Fall Storefront' }] }, { label: 'Rename site' })
+);
 assert.equal(r.ok, true, 'the rename is made');
 await eventually(() => assert.equal(JSON.parse(read(copy, 'siteorigin/site.json')).name, 'Fall Storefront', 'in the copy’s folder'));
 assert.equal(await toolbarName(), 'Fall Campaign', 'the toolbar keeps the copy’s own name');

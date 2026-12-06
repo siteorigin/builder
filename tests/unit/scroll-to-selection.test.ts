@@ -67,7 +67,8 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
   });
 
   /** Waits two frames in the page, so a command's effects and the next outline report have landed. */
-  const settle = () => page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
+  const settle = () =>
+    page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
   const send = async (type: string, payload: unknown) => {
     await page.evaluate(`window.post(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
     await settle();
@@ -88,7 +89,9 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
 
   beforeEach(async () => {
     // Ends any hold from the test before, as the author scrolling would.
-    await inFrame(`win.dispatchEvent(new win.WheelEvent('wheel', { deltaY: 1 })); win.unmount(); win.scrollTo({ top: 0, behavior: 'instant' });`);
+    await inFrame(
+      `win.dispatchEvent(new win.WheelEvent('wheel', { deltaY: 1 })); win.unmount(); win.scrollTo({ top: 0, behavior: 'instant' });`
+    );
     await send('mode', { mode: 'edit' });
     await send('track', { selected: null, hovered: null });
     await settle();
@@ -171,7 +174,9 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
   });
 
   it('gives up on a selection fixed in the frame, without scrolling the page to its top', async () => {
-    await inFrame(`const el = doc.getElementById('team'); el.style.position = 'fixed'; el.style.top = '0'; el.style.left = '0'; el.style.right = '0'; el.style.height = '80px';`);
+    await inFrame(
+      `const el = doc.getElementById('team'); el.style.position = 'fixed'; el.style.top = '0'; el.style.left = '0'; el.style.right = '0'; el.style.height = '80px';`
+    );
     await inFrame(`win.scrollTo({ top: 1200, behavior: 'instant' });`);
     await settle();
     await send('track', { selected: sel('team'), hovered: null });

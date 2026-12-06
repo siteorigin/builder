@@ -31,7 +31,7 @@ const ENTRY = [
   'let revision = 0;',
   "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // A change to the site alone, the pages kept as they are, as the project's own updates arrive.
-  "window.site = (patch) => { const { state } = useStore.getState().snapshot; window.show({ ...state, site: { ...state.site, ...patch } }); };",
+  'window.site = (patch) => { const { state } = useStore.getState().snapshot; window.show({ ...state, site: { ...state.site, ...patch } }); };',
   "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body ss', style: { height: '860px', overflow: 'auto' } }, h(SiteSettingsSections, { group: 'text', say: () => {} })))); };"
 ].join('\n');
 
@@ -54,10 +54,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'site-not-found', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'site-not-found',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -68,7 +84,8 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 
 const run = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
 const blank = () => createStarterState('blank', 'Test Studio', false);
-const addPage = (s: ProjectState, pageId: string, title: string, route: string, extra: { language?: string; draft?: boolean } = {}) => run(s, { type: 'page.create', pageId, title, route, ...extra });
+const addPage = (s: ProjectState, pageId: string, title: string, route: string, extra: { language?: string; draft?: boolean } = {}) =>
+  run(s, { type: 'page.create', pageId, title, route, ...extra });
 
 /** Home, then Home in Arabic: the two pages the not-found page's own Home link already leads to. */
 function withTranslatedHome(language = 'ar'): ProjectState {
@@ -105,7 +122,10 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
   });
@@ -117,7 +137,9 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
   const call = (fn: 'mount' | 'show', state: ProjectState) => page.evaluate(`window.${fn}(${JSON.stringify(state)})`);
   async function open(state: ProjectState) {
     await call('mount', state);
-    await page.evaluate("window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'site-not-found', scroll: false } }))");
+    await page.evaluate(
+      "window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'site-not-found', scroll: false } }))"
+    );
   }
   const card = () => page.locator('figure.nf-preview .nf-page');
   const cardLinks = () => card().locator('.nf-links-shown li').allTextContents();
@@ -128,17 +150,26 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
     await open(createStarterState('blank', 'Test Studio', false));
     await page.getByRole('textbox', { name: 'Heading' }).fill('Lost?');
     await page.keyboard.press('Tab');
-    await expect.poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)')).toEqual([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } } }]);
+    await expect
+      .poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)'))
+      .toEqual([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } } }]);
   });
 
   it('starts a new link at the first published page that is not Home or Home in another language', async () => {
-    const s = addPage(addPage(addPage(withTranslatedHome(), 'pg_old', 'Old', '/old/', { draft: true }), 'pg_services', 'Services', '/services/'), 'pg_about', 'About', '/about/');
+    const s = addPage(
+      addPage(addPage(withTranslatedHome(), 'pg_old', 'Old', '/old/', { draft: true }), 'pg_services', 'Services', '/services/'),
+      'pg_about',
+      'About',
+      '/about/'
+    );
     await open(s);
     await addLink().click();
     await expect.poll(saved).toEqual([[link('pg_services', 'Services')]]);
     // Home stays a choice for a link already there, and the next new link passes over the one saved.
     await call('show', run(s, { type: 'site.update', notFoundLinks: [link('pg_services', 'Services')] }));
-    await expect.poll(() => page.getByLabel('Link 1: where it goes').locator('option').allTextContents()).toEqual(['Home', 'Arabic home', 'Services', 'About']);
+    await expect
+      .poll(() => page.getByLabel('Link 1: where it goes').locator('option').allTextContents())
+      .toEqual(['Home', 'Arabic home', 'Services', 'About']);
     await addLink().click();
     await expect.poll(saved).toEqual([[link('pg_services', 'Services')], [link('pg_services', 'Services'), link('pg_about', 'About')]]);
   });
@@ -146,11 +177,11 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
   it('starts at a collection index before a Home in another language, and at that Home once there is nowhere else', async () => {
     await open(run(withTranslatedHome(), { type: 'collection.create', collectionId: 'posts' }));
     await addLink().click();
-    await expect.poll(async () => (await saved() as NotFoundLink[][])[0]?.[0]?.link).toEqual({ type: 'collection', target: 'posts' });
+    await expect.poll(async () => ((await saved()) as NotFoundLink[][])[0]?.[0]?.link).toEqual({ type: 'collection', target: 'posts' });
     await call('show', withTranslatedHome());
     await expect.poll(() => page.getByText('such as your courses', { exact: false }).isVisible()).toBe(true);
     await addLink().click();
-    await expect.poll(async () => (await saved() as NotFoundLink[][])[1]).toEqual([link('pg_arhome', 'Arabic home')]);
+    await expect.poll(async () => ((await saved()) as NotFoundLink[][])[1]).toEqual([link('pg_arhome', 'Arabic home')]);
   });
 
   it('offers no new link while Home is the only place to go, and says what would add one', async () => {
@@ -164,9 +195,18 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
   });
 
   it('shows the search box and the links the built page shows, in their order', async () => {
-    let s = addPage(addPage(addPage(blank(), 'pg_services', 'Services', '/services/'), 'pg_find', 'Find', '/find/'), 'pg_old', 'Old', '/old/');
+    let s = addPage(
+      addPage(addPage(blank(), 'pg_services', 'Services', '/services/'), 'pg_find', 'Find', '/find/'),
+      'pg_old',
+      'Old',
+      '/old/'
+    );
     s = run(s, { type: 'node.insert', owner: { kind: 'page', id: 'pg_find' }, parentId: null, index: 0, componentId: 'site.search' });
-    const links = [link('pg_services', 'What we do'), link('pg_old', 'Old news'), { label: 'Journal', link: { type: 'collection' as const, target: 'posts' } }];
+    const links = [
+      link('pg_services', 'What we do'),
+      link('pg_old', 'Old news'),
+      { label: 'Journal', link: { type: 'collection' as const, target: 'posts' } }
+    ];
     s = run(s, { type: 'collection.create', collectionId: 'posts' }, { type: 'site.update', notFoundSearch: true, notFoundLinks: links });
     await open(s);
     await expect.poll(cardLinks).toEqual(['What we do', 'Old news', 'Journal']);
@@ -189,7 +229,9 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
   });
 
   it('#2211: shows the links as the page reads them in the language chosen', async () => {
-    let s = addPage(addPage(withTranslatedHome('ar'), 'pg_visit', 'Visit', '/visit/'), 'pg_arvisit', 'زورونا', '/ar/visit/', { language: 'ar' });
+    let s = addPage(addPage(withTranslatedHome('ar'), 'pg_visit', 'Visit', '/visit/'), 'pg_arvisit', 'زورونا', '/ar/visit/', {
+      language: 'ar'
+    });
     s.pages.pg_visit.translationGroup = 'tg_visit';
     s.pages.pg_arvisit.translationGroup = 'tg_visit';
     s = run(s, { type: 'site.update', notFoundLinks: [link('pg_visit', 'Visit'), link('pg_visit', 'Plan a visit')] });
@@ -209,7 +251,13 @@ describe.skipIf(!browserInstalled)('Site settings’ Not-found page (#2174)', { 
   it('words the card’s search box in the language chosen, marking built-in English', async () => {
     let s = addPage(withTranslatedHome('ar'), 'pg_eohome', 'Hejmo', '/eo/', { language: 'eo' });
     s.pages.pg_eohome.translationGroup = 'tg_home';
-    s = run(s, { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, index: 0, componentId: 'site.search' });
+    s = run(s, {
+      type: 'node.insert',
+      owner: { kind: 'page', id: s.site.homePageId },
+      parentId: null,
+      index: 0,
+      componentId: 'site.search'
+    });
     s = run(s, { type: 'site.update', notFoundSearch: true });
     await open(s);
     const label = card().locator('.nf-search-label');

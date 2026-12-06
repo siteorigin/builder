@@ -38,9 +38,16 @@ let frame: Frame;
 
 type Message = { type: string; payload: Record<string, unknown> & { desc?: Record<string, unknown> } };
 const messages = () => page.evaluate<Message[]>(`window.seen`);
-const post = (type: string, payload: object) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
-const boxOf = (id: string) => frame.evaluate<{ x: number; y: number; width: number; height: number }>(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
-const editable = (id: string) => frame.evaluate<string | null>(`document.getElementById(${JSON.stringify(id)}).getAttribute('contenteditable')`);
+const post = (type: string, payload: object) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
+const boxOf = (id: string) =>
+  frame.evaluate<{ x: number; y: number; width: number; height: number }>(
+    `(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`
+  );
+const editable = (id: string) =>
+  frame.evaluate<string | null>(`document.getElementById(${JSON.stringify(id)}).getAttribute('contenteditable')`);
 const dblclick = async (id: string) => {
   const b = await boxOf(id);
   await page.mouse.dblclick(b.x + 4, b.y + b.height / 2);
@@ -56,10 +63,16 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
@@ -126,7 +139,11 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
   });
 
   it('refuses marked text that holds the editor’s own content or other marked text, or is not HTML', async () => {
-    for (const [bind, id] of [['lead', 'lead'], ['outer', 'outer'], ['caption', 'svgt']]) {
+    for (const [bind, id] of [
+      ['lead', 'lead'],
+      ['outer', 'outer'],
+      ['caption', 'svgt']
+    ]) {
       await post('beginTextEdit', { desc: desc(bind), editId: `c-${bind}`, rich: false });
       await expect.poll(() => lastOf('textCancel'), { message: bind }).toEqual({ desc: desc(bind), editId: `c-${bind}` });
       expect(await editable(id), bind).toBeNull();
@@ -138,9 +155,13 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await expect.poll(() => editable('t1')).toBe('plaintext-only');
     await page.keyboard.type(' ahead now');
     // A list shown without keys gives the row to the next item: its marker and words change in place.
-    await frame.evaluate(`(() => { const el = document.getElementById('t1'); el.setAttribute('data-so-text', 'features.title#c'); el.firstChild.nodeValue = 'Launch'; })()`);
+    await frame.evaluate(
+      `(() => { const el = document.getElementById('t1'); el.setAttribute('data-so-text', 'features.title#c'); el.firstChild.nodeValue = 'Launch'; })()`
+    );
     // What was typed goes back, never the other item's words the page wrote over it, and nothing is put back there.
-    await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('features.title#a'), editId: 'u1', text: 'Planning ahead now', detached: true, before: 'Planning' });
+    await expect
+      .poll(() => lastOf('textCommit'))
+      .toEqual({ desc: desc('features.title#a'), editId: 'u1', text: 'Planning ahead now', detached: true, before: 'Planning' });
     expect(await editable('t1')).toBeNull();
     const shown = await frame.evaluate<string>(`document.getElementById('t1').textContent`);
     expect(shown.startsWith('Launch') && !shown.includes('Planning'), shown).toBe(true);
@@ -154,7 +175,9 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await page.keyboard.press('End');
     await page.keyboard.type(' more');
     await frame.evaluate(`document.getElementById('t2').setAttribute('data-so-text', 'features.title#d')`);
-    await expect.poll(() => lastOf('textCommit')).toMatchObject({ desc: desc('features.title#b'), editId: 'u2', detached: true, before: 'Building' });
+    await expect
+      .poll(() => lastOf('textCommit'))
+      .toMatchObject({ desc: desc('features.title#b'), editId: 'u2', detached: true, before: 'Building' });
     expect((await lastOf('textCommit'))?.text).toMatch(/ more$/);
     expect(await editable('t2')).toBeNull();
     // The page wrote nothing over the typing (the other item's words are the ones shown): the row shows them again.
@@ -165,7 +188,9 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     const texts = async () => (await lastOf('rects'))?.selectedTexts;
     const at = (bind: string, rich = false) => ({ ...desc(bind), rich });
     // The rows as the page first showed them, whatever an earlier test gave them.
-    await frame.evaluate(`['a', 'b'].forEach((id, i) => document.getElementById('t' + (i + 1)).setAttribute('data-so-text', 'features.title#' + id))`);
+    await frame.evaluate(
+      `['a', 'b'].forEach((id, i) => document.getElementById('t' + (i + 1)).setAttribute('data-so-text', 'features.title#' + id))`
+    );
     // The section: its own marked text in the page's order, one per property or list field (a list's first item), and
     // none that holds other marked text or the editor's own elements, none that is not HTML, none that is hidden, and
     // none in content placed in its slot.
@@ -186,7 +211,12 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     expect(await editable('h0')).toBeNull();
     await page.keyboard.press('Escape');
     // And of the copy inside the selection it was begun from, where the editor found it, not an earlier one outside it.
-    await post('beginTextEdit', { desc: desc('tagline'), editId: 'k2', rich: false, within: { ctx: 'page:p', node: 'svc', items: '', part: 'extra' } });
+    await post('beginTextEdit', {
+      desc: desc('tagline'),
+      editId: 'k2',
+      rich: false,
+      within: { ctx: 'page:p', node: 'svc', items: '', part: 'extra' }
+    });
     await expect.poll(() => editable('dup2')).toBe('plaintext-only');
     expect(await editable('dup1')).toBeNull();
     await page.keyboard.press('Escape');

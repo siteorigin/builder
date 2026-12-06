@@ -50,8 +50,14 @@ describe('the import reader process (#3701)', () => {
       expect(source.pages?.map((p) => p.title)).toEqual(['About us']);
     }
     // Asked to read an export as a dump, or a dump as an export, it says so rather than guessing.
-    expect(await ask({ kind: 'wordpress', path: join(dir, 'export.xml'), dump: true })).toMatchObject({ ok: false, error: expect.stringMatching(/^export\.xml is (?:a database dump, but )?not/) });
-    expect(await ask({ kind: 'wordpress', path: join(dir, 'site.sql') })).toMatchObject({ ok: false, error: expect.stringMatching(/^site\.sql is not a WordPress export/) });
+    expect(await ask({ kind: 'wordpress', path: join(dir, 'export.xml'), dump: true })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/^export\.xml is (?:a database dump, but )?not/)
+    });
+    expect(await ask({ kind: 'wordpress', path: join(dir, 'site.sql') })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/^site\.sql is not a WordPress export/)
+    });
   });
 
   it('reads a Duplicator backup with the backup reader, only as Import recognised it (#3704)', async () => {

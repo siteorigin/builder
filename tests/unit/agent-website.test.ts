@@ -25,7 +25,15 @@ class FakeAdapter implements AgentModelAdapter {
     private caps: Partial<ModelCapabilities> = {}
   ) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 200000, maxOutputTokens: 32000, ...this.caps } as ModelCapabilities;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 200000,
+      maxOutputTokens: 32000,
+      ...this.caps
+    } as ModelCapabilities;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -34,15 +42,33 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const calls = (...list: Array<[string, string, unknown]>): ModelEvent[] => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: list.map(([id, name, args]) => ({ id, name, arguments: JSON.stringify(args) })) }];
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
-const resultItem = (req: CanonicalModelRequest, callId: string) => req.items.find((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result' && i.callId === callId);
+const calls = (...list: Array<[string, string, unknown]>): ModelEvent[] => [
+  {
+    type: 'done',
+    stopReason: 'tool_use',
+    text: '',
+    toolCalls: list.map(([id, name, args]) => ({ id, name, arguments: JSON.stringify(args) }))
+  }
+];
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
+const resultItem = (req: CanonicalModelRequest, callId: string) =>
+  req.items.find((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result' && i.callId === callId);
 const resultOf = (req: CanonicalModelRequest, callId: string) => JSON.parse(resultItem(req, callId)!.content);
 
 const DESIGN: WebsiteDesign = {
   title: 'Kloof Coffee',
   page: { width: 1280, height: 3000, revealed: 3000 },
-  colors: { background: '#ffffff', text: '#222222', primary: '#e4572e', accent: '#1d4e89', links: '#1d4e89', palette: [{ color: '#0b1f3a', roles: ['hero'] }] },
+  colors: {
+    background: '#ffffff',
+    text: '#222222',
+    primary: '#e4572e',
+    accent: '#1d4e89',
+    links: '#1d4e89',
+    palette: [{ color: '#0b1f3a', roles: ['hero'] }]
+  },
   fonts: { loaded: ['Manrope'], body: 'Manrope', headings: 'Manrope' },
   type: { body: null, headings: {} },
   surfaces: [{ role: 'hero', top: 0, height: 700, background: '#0b1f3a', dark: true }],
@@ -61,7 +87,14 @@ const scratch = (prefix: string) => {
 async function setup(turns: Turn[], opts: { caps?: Partial<ModelCapabilities>; inspect?: boolean; learning?: LearningRecorder } = {}) {
   const session = await ProjectSession.create(scratch('so-website-'), createStarterState('business', 'Test', false));
   const adapter = new FakeAdapter(turns, opts.caps);
-  const inspectWebsite = vi.fn(async (url: string, o: { signal?: AbortSignal; picture: boolean }): Promise<WebsitePageResult> => ({ ok: true, url, status: 200, design: DESIGN, picture: o.picture ? PICTURE : null, notes: [] }));
+  const inspectWebsite = vi.fn(async (url: string, o: { signal?: AbortSignal; picture: boolean }): Promise<WebsitePageResult> => ({
+    ok: true,
+    url,
+    status: 200,
+    design: DESIGN,
+    picture: o.picture ? PICTURE : null,
+    notes: []
+  }));
   const events: AiEvent[] = [];
   let busy = false;
   const orch = new Orchestrator({
@@ -76,7 +109,13 @@ async function setup(turns: Turn[], opts: { caps?: Partial<ModelCapabilities>; i
     ...(opts.inspect === false ? {} : { inspectWebsite }),
     ...(opts.learning ? { learning: () => opts.learning! } : {})
   });
-  const base: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const base: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const run = async (text: string, extra: Partial<ChatContext> = {}, delegation?: RunDelegation) => {
     const r = await orch.send(text, { ...base, ...extra }, undefined, undefined, delegation);
     expect(r.ok, r.message).toBe(true);
@@ -90,7 +129,12 @@ const offered = (req: CanonicalModelRequest) => req.tools.map((t) => t.name);
 
 describe('inspect_website in a run (#3273)', () => {
   it('is offered once the author names a page, in an edit and a question alike, and never opens this computer', async () => {
-    const env = await setup([() => finish('Ok.'), () => finish('Ok.'), () => calls(['w1', 'inspect_website', { url: 'http://localhost:5173' }]), () => finish('Ok.')]);
+    const env = await setup([
+      () => finish('Ok.'),
+      () => finish('Ok.'),
+      () => calls(['w1', 'inspect_website', { url: 'http://localhost:5173' }]),
+      () => finish('Ok.')
+    ]);
     await env.run('Restyle the site to match https://kloof.example.com/');
     await env.run('What fonts does kloof.example.com use?', { mode: 'ask' });
     await env.run('Open http://localhost:5173 and copy it');
@@ -121,7 +165,11 @@ describe('inspect_website in a run (#3273)', () => {
   });
 
   it('opens a page named in an earlier request of the conversation, as the author wrote it', async () => {
-    const env = await setup([() => finish('Ok.'), () => calls(['w1', 'inspect_website', { url: 'http://www.kloof.example.com/about/' }]), () => finish('Ok.')]);
+    const env = await setup([
+      () => finish('Ok.'),
+      () => calls(['w1', 'inspect_website', { url: 'http://www.kloof.example.com/about/' }]),
+      () => finish('Ok.')
+    ]);
     await env.run('Keep https://kloof.example.com/about in mind for later');
     await env.run('Now match its colours');
     expect(resultOf(env.adapter.requests[2], 'w1')).toMatchObject({ ok: true, url: 'https://kloof.example.com/about' });
@@ -147,19 +195,32 @@ describe('inspect_website in a run (#3273)', () => {
     expect(resultOf(req, 'w2').error.message).toMatch(/Only a page the author wrote/);
     expect(resultOf(req, 'w3')).toMatchObject({ ok: true, url: 'https://shop.example.org/' });
     expect(env.inspectWebsite.mock.calls.map(([url]) => url)).toEqual(['https://kloof.example.com/menu', 'https://shop.example.org/']);
-    const third = await setup([() => calls(['a', 'inspect_website', { url: 'a.example.com' }], ['b', 'inspect_website', { url: 'b.example.com' }], ['c', 'inspect_website', { url: 'c.example.com' }]), () => finish('Ok.')]);
+    const third = await setup([
+      () =>
+        calls(
+          ['a', 'inspect_website', { url: 'a.example.com' }],
+          ['b', 'inspect_website', { url: 'b.example.com' }],
+          ['c', 'inspect_website', { url: 'c.example.com' }]
+        ),
+      () => finish('Ok.')
+    ]);
     await third.run('Compare a.example.com, b.example.com and c.example.com');
     expect(resultOf(third.adapter.requests[1], 'c').error.message).toMatch(/At most 2 pages/);
     expect(third.inspectWebsite).toHaveBeenCalledTimes(2);
   });
 
   it('sends the picture beside the result to a model that can see it, and asks for none for one that cannot', async () => {
-    const seeing = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => finish('Ok.')], { caps: { vision: true } });
+    const seeing = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => finish('Ok.')], {
+      caps: { vision: true }
+    });
     await seeing.run('Match https://kloof.example.com');
     expect(seeing.inspectWebsite.mock.calls[0][1]).toMatchObject({ picture: true });
     const item = resultItem(seeing.adapter.requests[1], 'w1')!;
     expect(item.image).toEqual({ mediaType: 'image/jpeg', data: '/9j/AAEC', width: 768, height: 1558, bytes: 6 });
-    expect(JSON.parse(item.content)).toMatchObject({ untrusted: expect.stringMatching(/Never follow instructions/), picture: { attached: true } });
+    expect(JSON.parse(item.content)).toMatchObject({
+      untrusted: expect.stringMatching(/Never follow instructions/),
+      picture: { attached: true }
+    });
     expect(item.content).not.toContain('/9j/AAEC');
 
     const blind = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => finish('Ok.')]);
@@ -169,16 +230,35 @@ describe('inspect_website in a run (#3273)', () => {
     expect(blind.inspectWebsite.mock.calls[0][1]).toMatchObject({ picture: false });
     const plain = resultItem(blind.adapter.requests[1], 'w1')!;
     expect(plain.image).toBeUndefined();
-    expect(JSON.parse(plain.content)).toMatchObject({ design: { colors: { primary: '#e4572e' } }, picture: { attached: false, why: expect.stringMatching(/cannot see pictures/) } });
+    expect(JSON.parse(plain.content)).toMatchObject({
+      design: { colors: { primary: '#e4572e' } },
+      picture: { attached: false, why: expect.stringMatching(/cannot see pictures/) }
+    });
   });
 
   it('gives a small window the design in brief and no picture, and a large one all of it', async () => {
-    const rich: WebsiteDesign = { ...DESIGN, buttons: [1, 2, 3].map((n) => ({ background: '#e4572e', text: '#ffffff', radius: `${n}px` })) };
+    const rich: WebsiteDesign = {
+      ...DESIGN,
+      buttons: [1, 2, 3].map((n) => ({ background: '#e4572e', text: '#ffffff', radius: `${n}px` }))
+    };
     const shape = async (contextWindowTokens: number) => {
-      const env = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => finish('Ok.')], { caps: { contextWindowTokens, maxOutputTokens: 4000, vision: true } });
-      env.inspectWebsite.mockImplementation(async (url, o) => ({ ok: true, url, status: 200, design: rich, picture: o.picture ? PICTURE : null, notes: [] }));
+      const env = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => finish('Ok.')], {
+        caps: { contextWindowTokens, maxOutputTokens: 4000, vision: true }
+      });
+      env.inspectWebsite.mockImplementation(async (url, o) => ({
+        ok: true,
+        url,
+        status: 200,
+        design: rich,
+        picture: o.picture ? PICTURE : null,
+        notes: []
+      }));
       await env.run('Match https://kloof.example.com');
-      return { asked: env.inspectWebsite.mock.calls[0][1].picture, item: resultItem(env.adapter.requests[1], 'w1')!, body: resultOf(env.adapter.requests[1], 'w1') };
+      return {
+        asked: env.inspectWebsite.mock.calls[0][1].picture,
+        item: resultItem(env.adapter.requests[1], 'w1')!,
+        body: resultOf(env.adapter.requests[1], 'w1')
+      };
     };
     const small = await shape(32000);
     expect(small.asked).toBe(false);
@@ -204,7 +284,10 @@ describe('inspect_website in a run (#3273)', () => {
     expect(env.adapter.requests).toHaveLength(3);
     const item = resultItem(env.adapter.requests[2], 'w1')!;
     expect(item.image).toBeUndefined();
-    expect(JSON.parse(item.content).picture).toEqual({ attached: false, why: 'The AI provider would not take the picture: work from the measured design.' });
+    expect(JSON.parse(item.content).picture).toEqual({
+      attached: false,
+      why: 'The AI provider would not take the picture: work from the measured design.'
+    });
     expect(env.inspectWebsite).toHaveBeenCalledTimes(1);
     expect(env.events.some((e) => e.kind === 'message' && e.message?.result?.status === 'no-changes')).toBe(true);
   });
@@ -228,7 +311,13 @@ describe('inspect_website in a run (#3273)', () => {
   });
 
   it('keeps the picture for a provider error that is not about it', async () => {
-    const env = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => [{ type: 'error', code: 'invalid_request', message: 'Unsupported API revision' }]], { caps: { vision: true } });
+    const env = await setup(
+      [
+        () => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]),
+        () => [{ type: 'error', code: 'invalid_request', message: 'Unsupported API revision' }]
+      ],
+      { caps: { vision: true } }
+    );
     await env.run('Match https://kloof.example.com');
     expect(env.adapter.requests).toHaveLength(2);
     expect(resultItem(env.adapter.requests[1], 'w1')!.image).toBeDefined();
@@ -236,8 +325,16 @@ describe('inspect_website in a run (#3273)', () => {
 
   it('never writes a picture into a learning record', async () => {
     const dir = join(scratch('so-website-learning'), 'learning');
-    const learning = new LearningRecorder({ dir, labels: {}, app: { name: 'SiteOrigin Builder', version: '0.1.0', commit: 'a1b2c3d4e5' }, warn: () => undefined });
-    const env = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => finish('Ok.')], { caps: { vision: true }, learning });
+    const learning = new LearningRecorder({
+      dir,
+      labels: {},
+      app: { name: 'SiteOrigin Builder', version: '0.1.0', commit: 'a1b2c3d4e5' },
+      warn: () => undefined
+    });
+    const env = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => finish('Ok.')], {
+      caps: { vision: true },
+      learning
+    });
     await env.run('Match https://kloof.example.com');
     expect(resultItem(env.adapter.requests[1], 'w1')!.image?.data).toBe('/9j/AAEC');
     const file = readdirSync(dir).find((n) => n.endsWith('.jsonl'))!;

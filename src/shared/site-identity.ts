@@ -9,7 +9,11 @@ import { dialString } from './contact-links';
 import { readPastedPlace } from './map';
 
 export const ENTITY_KINDS: readonly EntityKind[] = ['Organization', 'LocalBusiness', 'Person'];
-export const ENTITY_KIND_LABELS: Record<EntityKind, string> = { Organization: 'Organization', LocalBusiness: 'Local business', Person: 'Person' };
+export const ENTITY_KIND_LABELS: Record<EntityKind, string> = {
+  Organization: 'Organization',
+  LocalBusiness: 'Local business',
+  Person: 'Person'
+};
 export const isEntityKind = (v: unknown): v is EntityKind => typeof v === 'string' && (ENTITY_KINDS as readonly string[]).includes(v);
 
 /**
@@ -57,10 +61,46 @@ export const isBusinessType = (v: unknown): v is BusinessType => typeof v === 's
 export const isFoodBusiness = (v: unknown): boolean => BUSINESS_TYPES.some(([t, , food]) => t === v && food);
 
 /** The most each identity field holds. */
-export const IDENTITY_LIMITS = { cuisines: 10, cuisineLine: 60, name: 120, url: 300, profiles: 20, twitterSite: 16, address: 300, telephone: 40, email: 254, hours: 14, hoursLine: 60, hoursTyped: 160, hoursNote: 120, areas: 20, areaLine: 100, priceRange: 40 } as const;
+export const IDENTITY_LIMITS = {
+  cuisines: 10,
+  cuisineLine: 60,
+  name: 120,
+  url: 300,
+  profiles: 20,
+  twitterSite: 16,
+  address: 300,
+  telephone: 40,
+  email: 254,
+  hours: 14,
+  hoursLine: 60,
+  hoursTyped: 160,
+  hoursNote: 120,
+  areas: 20,
+  areaLine: 100,
+  priceRange: 40
+} as const;
 
 /** The identity fields, in the order Site details shows them. */
-export const IDENTITY_FIELDS = ['kind', 'name', 'url', 'logo', 'sameAs', 'twitterSite', 'address', 'telephone', 'email', 'areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo', 'businessType', 'servesCuisine', 'hasMenu', 'acceptsReservations'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+export const IDENTITY_FIELDS = [
+  'kind',
+  'name',
+  'url',
+  'logo',
+  'sameAs',
+  'twitterSite',
+  'address',
+  'telephone',
+  'email',
+  'areaServed',
+  'openingHours',
+  'hoursNote',
+  'priceRange',
+  'geo',
+  'businessType',
+  'servesCuisine',
+  'hasMenu',
+  'acceptsReservations'
+] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
 /** A change to the identity: a field given a value takes it; one given null, "" or an empty list is cleared. */
 export type IdentityPatch = { [K in keyof SiteIdentity]?: (K extends 'businessType' ? string : SiteIdentity[K]) | null };
@@ -81,7 +121,8 @@ export function checkProfileUrl(input: string, what = 'The address'): Checked<st
   if (!text) return ok('');
   if (text.length > IDENTITY_LIMITS.url) return no(`${what} can be at most ${IDENTITY_LIMITS.url} characters.`);
   if (/[\s\u0000-\u001f\u007f\\]/.test(text)) return no(`${what} can’t contain spaces or backslashes.`);
-  if (!/^[a-z][a-z\d+.-]*:/i.test(text) || /^[^/:]+:\d/.test(text)) return no(`${what} needs https:// before it, such as https://${text.replace(/^\/+/, '')}.`);
+  if (!/^[a-z][a-z\d+.-]*:/i.test(text) || /^[^/:]+:\d/.test(text))
+    return no(`${what} needs https:// before it, such as https://${text.replace(/^\/+/, '')}.`);
   if (!/^https?:\/\/[^/?#]/i.test(text)) return no(`${what} must start with https:// and a host name.`);
   let url: URL;
   try {
@@ -92,7 +133,8 @@ export function checkProfileUrl(input: string, what = 'The address'): Checked<st
   if (!url.hostname) return no(`${what} needs a host name after https://.`);
   if (url.username || url.password) return no(`Leave the user name and password out of ${what[0].toLowerCase()}${what.slice(1)}.`);
   // The limit is on the address as it is kept, so one saved is never refused when the website reads it again.
-  if (url.href.length > IDENTITY_LIMITS.url) return no(`${what} can be at most ${IDENTITY_LIMITS.url} characters, written as browsers send it.`);
+  if (url.href.length > IDENTITY_LIMITS.url)
+    return no(`${what} can be at most ${IDENTITY_LIMITS.url} characters, written as browsers send it.`);
   return ok(url.href);
 }
 
@@ -112,7 +154,8 @@ export function checkTwitterHandle(input: string): Checked<string> {
 export function checkEmail(input: string): Checked<string> {
   const text = input.trim();
   if (!text) return ok('');
-  if (text.length > IDENTITY_LIMITS.email || !/^[^\s@<>()",;:\\?]+@(?:[^\s@<>()",;:/\\?#.]+\.)+[^\s@<>()",;:/\\?#.]+$/.test(text)) return no(`“${text}” is not an email address, such as hello@example.com.`);
+  if (text.length > IDENTITY_LIMITS.email || !/^[^\s@<>()",;:\\?]+@(?:[^\s@<>()",;:/\\?#.]+\.)+[^\s@<>()",;:/\\?#.]+$/.test(text))
+    return no(`“${text}” is not an email address, such as hello@example.com.`);
   return ok(text);
 }
 
@@ -123,7 +166,8 @@ export function checkEmail(input: string): Checked<string> {
 export function checkTelephone(input: string): Checked<string> {
   const text = oneLine(input);
   if (!text) return ok('');
-  if (text.length > IDENTITY_LIMITS.telephone || !/^\+?[\d\s().\-/]+$/.test(text) || (dialString(text).match(/\d/g) ?? []).length < 3) return no(`“${text}” is not a telephone number, such as +27 21 555 0134.`);
+  if (text.length > IDENTITY_LIMITS.telephone || !/^\+?[\d\s().\-/]+$/.test(text) || (dialString(text).match(/\d/g) ?? []).length < 3)
+    return no(`“${text}” is not a telephone number, such as +27 21 555 0134.`);
   return ok(text);
 }
 
@@ -134,7 +178,12 @@ const ENGLISH_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'S
 const DAY_WORDS = new Map<string, string>(
   ENGLISH_DAYS.flatMap((name, i) => {
     const code = DAY_CODES[i];
-    const forms = [code, name.slice(0, 3).toLowerCase(), name.toLowerCase(), ...(code === 'tu' ? ['tues'] : code === 'th' ? ['thu', 'thur', 'thurs'] : [])];
+    const forms = [
+      code,
+      name.slice(0, 3).toLowerCase(),
+      name.toLowerCase(),
+      ...(code === 'tu' ? ['tues'] : code === 'th' ? ['thu', 'thur', 'thurs'] : [])
+    ];
     return forms.map((f) => [f, `${code[0].toUpperCase()}${code[1]}`] as [string, string]);
   })
 );
@@ -200,7 +249,15 @@ function periodHours(text: string): string | null {
   const m = TIMES.exec(text);
   if (!m) return null;
   const read = (h?: string, min?: string, half?: string, word?: string): ClockTime =>
-    word ? { h: 0, min: 0, word: word as ClockTime['word'], minutes: false, padded: false } : { h: Number(h), min: Number(min ?? 0), half: half as ClockTime['half'], minutes: min !== undefined, padded: h!.length > 1 && h![0] === '0' };
+    word
+      ? { h: 0, min: 0, word: word as ClockTime['word'], minutes: false, padded: false }
+      : {
+          h: Number(h),
+          min: Number(min ?? 0),
+          half: half as ClockTime['half'],
+          minutes: min !== undefined,
+          padded: h!.length > 1 && h![0] === '0'
+        };
   const from = read(m[1], m[2], m[3], m[4]);
   const to = read(m[5], m[6], m[7], m[8]);
   // The half of the day an end says: its am or pm, or noon's afternoon. Midnight says none: "10:00-midnight" is a
@@ -245,7 +302,8 @@ function periodHours(text: string): string | null {
 export function checkOpeningHours(input: string): Checked<string> {
   const shown = oneLine(input);
   if (!shown) return ok('');
-  if (shown.length > IDENTITY_LIMITS.hoursTyped) return no(`An opening period can be at most ${IDENTITY_LIMITS.hoursTyped} characters, such as Mon-Fri 9am-5pm.`);
+  if (shown.length > IDENTITY_LIMITS.hoursTyped)
+    return no(`An opening period can be at most ${IDENTITY_LIMITS.hoursTyped} characters, such as Mon-Fri 9am-5pm.`);
   const refused = no<string>(`“${shown}” is not a period such as Mon-Fri 9am-5pm or Mo-Fr 09:00-17:00: the days, then the hours.`);
   const text = shown
     .toLowerCase()
@@ -281,7 +339,8 @@ function englishTime(h: number, min: number): string {
 }
 
 /** "Monday, Wednesday and Friday": the last two joined by "and". */
-const englishList = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+const englishList = (parts: string[]) =>
+  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 
 /** How one language names the days and the hours, from the platform's own names for them. */
 interface LocalWords {
@@ -374,11 +433,15 @@ export function checkCoordinates(input: string): Checked<{ latitude: number; lon
   if (pasted.status === 'refused') return no(pasted.message);
   if (pasted.status === 'place') {
     const { latitude, longitude } = pasted.place;
-    if (latitude === undefined || longitude === undefined) return no('This map link names the place but not its position. Copy the link while the map shows the place, or enter the latitude and longitude, such as -33.92, 18.42.');
+    if (latitude === undefined || longitude === undefined)
+      return no(
+        'This map link names the place but not its position. Copy the link while the map shows the place, or enter the latitude and longitude, such as -33.92, 18.42.'
+      );
     return checkGeo({ latitude, longitude });
   }
   const parts = text.split(/\s*[,;]\s*|\s+/).filter(Boolean);
-  if (parts.length !== 2 || parts.some((p) => !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(p))) return no('Enter the latitude and the longitude as two numbers, such as -33.92, 18.42.');
+  if (parts.length !== 2 || parts.some((p) => !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(p)))
+    return no('Enter the latitude and the longitude as two numbers, such as -33.92, 18.42.');
   return checkGeo({ latitude: Number(parts[0]), longitude: Number(parts[1]) });
 }
 
@@ -386,18 +449,21 @@ export function checkCoordinates(input: string): Checked<{ latitude: number; lon
 export function checkGeo(geo: unknown): Checked<{ latitude: number; longitude: number } | null> {
   const g = (geo && typeof geo === 'object' ? geo : {}) as { latitude?: unknown; longitude?: unknown };
   const { latitude, longitude } = g;
-  if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return no('A map position needs both a latitude and a longitude.');
+  if (typeof latitude !== 'number' || typeof longitude !== 'number' || !Number.isFinite(latitude) || !Number.isFinite(longitude))
+    return no('A map position needs both a latitude and a longitude.');
   if (latitude < -90 || latitude > 90) return no(`The latitude ${latitude} is not on the map: it runs from -90 to 90.`);
   if (longitude < -180 || longitude > 180) return no(`The longitude ${longitude} is not on the map: it runs from -180 to 180.`);
   return ok({ latitude, longitude });
 }
 
 /** Map positions as Site details shows them: “latitude, longitude”. */
-export const coordinatesText = (geo: SiteIdentity['geo']): string => (geo && typeof geo.latitude === 'number' && typeof geo.longitude === 'number' ? `${geo.latitude}, ${geo.longitude}` : '');
+export const coordinatesText = (geo: SiteIdentity['geo']): string =>
+  geo && typeof geo.latitude === 'number' && typeof geo.longitude === 'number' ? `${geo.latitude}, ${geo.longitude}` : '';
 
 /** Profile addresses, one per line or a list, checked and each kept once, in order. A refusal names the line. */
 export function checkProfiles(input: string | readonly unknown[]): Checked<string[]> {
-  if (typeof input !== 'string' && input.some((v) => typeof v !== 'string')) return no('Each profile address is text, such as https://www.wikidata.org/wiki/Q42.');
+  if (typeof input !== 'string' && input.some((v) => typeof v !== 'string'))
+    return no('Each profile address is text, such as https://www.wikidata.org/wiki/Q42.');
   const lines = typeof input === 'string' ? input.split(/\r?\n/) : (input as string[]);
   const out: string[] = [];
   for (const [i, line] of lines.entries()) {
@@ -411,13 +477,15 @@ export function checkProfiles(input: string | readonly unknown[]): Checked<strin
 
 /** Opening hours, one period per line or a list, each checked and kept once, in order. */
 export function checkHoursList(input: string | readonly unknown[]): Checked<string[]> {
-  if (typeof input !== 'string' && input.some((v) => typeof v !== 'string')) return no('Each opening period is text, such as Mo-Fr 09:00-17:00.');
+  if (typeof input !== 'string' && input.some((v) => typeof v !== 'string'))
+    return no('Each opening period is text, such as Mo-Fr 09:00-17:00.');
   // Periods written on one line are parted by semicolons, as the website writes them out; one left out between them
   // ("Mon-Fri;") is refused rather than read as the line without it.
   const lines: string[] = [];
   for (const line of typeof input === 'string' ? input.split(/\r?\n/) : (input as string[])) {
     const parts = typeof input === 'string' ? line.split(';') : [line];
-    if (parts.length > 1 && parts.some((p) => !p.trim())) return no(`“${oneLine(line)}” has a semicolon with no period after it, such as Mon-Fri 9am-5pm; Sat 10am-2pm.`);
+    if (parts.length > 1 && parts.some((p) => !p.trim()))
+      return no(`“${oneLine(line)}” has a semicolon with no period after it, such as Mon-Fri 9am-5pm; Sat 10am-2pm.`);
     lines.push(...parts);
   }
   const out: string[] = [];
@@ -435,7 +503,8 @@ export function checkHoursList(input: string | readonly unknown[]): Checked<stri
  * kept once, in order. A refusal names the line.
  */
 export function checkAreaList(input: string | readonly unknown[]): Checked<string[]> {
-  if (typeof input !== 'string' && input.some((v) => typeof v !== 'string')) return no('Each service area is text, such as Cape Town Southern Suburbs.');
+  if (typeof input !== 'string' && input.some((v) => typeof v !== 'string'))
+    return no('Each service area is text, such as Cape Town Southern Suburbs.');
   const lines = typeof input === 'string' ? input.split(/\r?\n/) : (input as string[]);
   const out: string[] = [];
   for (const [i, line] of lines.entries()) {
@@ -516,7 +585,17 @@ function checkField(key: keyof SiteIdentity, value: unknown, isImage: (id: strin
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
 /** What only a local business has: kept only while the identity is one, so nothing hidden comes back with a later switch. */
-export const BUSINESS_FIELDS = ['areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo', 'businessType', 'servesCuisine', 'hasMenu', 'acceptsReservations'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+export const BUSINESS_FIELDS = [
+  'areaServed',
+  'openingHours',
+  'hoursNote',
+  'priceRange',
+  'geo',
+  'businessType',
+  'servesCuisine',
+  'hasMenu',
+  'acceptsReservations'
+] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 /** What only a food or drink business has: kept only while the business type serves food or drink. */
 export const FOOD_FIELDS = ['servesCuisine', 'hasMenu', 'acceptsReservations'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
@@ -526,9 +605,14 @@ export const FOOD_FIELDS = ['servesCuisine', 'hasMenu', 'acceptsReservations'] a
  * cleared. A patch of null clears the whole identity. Undefined when nothing is left. Service areas, opening hours,
  * price range and map position belong to a local business: another kind clears them, and refuses them in the same patch.
  */
-export function patchIdentity(current: unknown, patch: IdentityPatch | null, isImage: (id: string) => boolean): Checked<SiteIdentity | undefined> {
+export function patchIdentity(
+  current: unknown,
+  patch: IdentityPatch | null,
+  isImage: (id: string) => boolean
+): Checked<SiteIdentity | undefined> {
   if (patch === null) return ok(undefined);
-  const next: Record<string, unknown> = current && typeof current === 'object' && !Array.isArray(current) ? { ...(current as Record<string, unknown>) } : {};
+  const next: Record<string, unknown> =
+    current && typeof current === 'object' && !Array.isArray(current) ? { ...(current as Record<string, unknown>) } : {};
   const was = next.kind;
   for (const key of IDENTITY_FIELDS) {
     if (!Object.hasOwn(patch, key) || patch[key] === undefined) continue;
@@ -544,13 +628,17 @@ export function patchIdentity(current: unknown, patch: IdentityPatch | null, isI
   }
   if (next.kind !== 'LocalBusiness') {
     const given = BUSINESS_FIELDS.filter((key) => Object.hasOwn(patch, key) && patch[key] !== undefined && !isEmpty(next[key]));
-    if (given.length) return no('Service areas, opening hours and their note, a price range and a map position are said of a local business: choose Local business as who publishes the site first.');
+    if (given.length)
+      return no(
+        'Service areas, opening hours and their note, a price range and a map position are said of a local business: choose Local business as who publishes the site first.'
+      );
     // Choosing another kind clears them; an edit of another field, or the same kind again, leaves whatever is stored alone.
     if (next.kind !== was) for (const key of BUSINESS_FIELDS) delete next[key];
   }
   if (next.kind === 'LocalBusiness' && !isFoodBusiness(next.businessType)) {
     const given = FOOD_FIELDS.filter((key) => Object.hasOwn(patch, key) && patch[key] !== undefined && !isEmpty(next[key]));
-    if (given.length) return no('A cuisine, a menu and reservations are said of a food or drink business: choose a type such as Restaurant or Cafe first.');
+    if (given.length)
+      return no('A cuisine, a menu and reservations are said of a food or drink business: choose a type such as Restaurant or Cafe first.');
     // Choosing a type that serves no food clears them; a patch of something else leaves what is stored alone.
     if (Object.hasOwn(patch, 'businessType') || next.kind !== was) for (const key of FOOD_FIELDS) delete next[key];
   }
@@ -628,7 +716,8 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
   const local = kind === 'LocalBusiness';
   const businessType = local ? usable<BusinessType>('businessType', stored, isImage) : undefined;
   const food = local && isFoodBusiness(businessType);
-  const opt = <K extends keyof Publisher>(k: K, v: Publisher[K] | undefined): Partial<Publisher> => (v === undefined ? {} : ({ [k]: v } as Partial<Publisher>));
+  const opt = <K extends keyof Publisher>(k: K, v: Publisher[K] | undefined): Partial<Publisher> =>
+    v === undefined ? {} : ({ [k]: v } as Partial<Publisher>);
   return {
     kind: kind ?? 'Organization',
     chosen: !!kind,
@@ -646,7 +735,9 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
     ...opt('priceRange', local ? usable<string>('priceRange', stored, isImage) : undefined),
     ...opt('geo', local ? usable<{ latitude: number; longitude: number }>('geo', stored, isImage) : undefined),
     ...opt('businessType', businessType),
-    servesCuisine: food ? usableList(stored.servesCuisine, (v) => checkLine(v, IDENTITY_LIMITS.cuisineLine, 'The cuisine')).slice(0, IDENTITY_LIMITS.cuisines) : [],
+    servesCuisine: food
+      ? usableList(stored.servesCuisine, (v) => checkLine(v, IDENTITY_LIMITS.cuisineLine, 'The cuisine')).slice(0, IDENTITY_LIMITS.cuisines)
+      : [],
     ...opt('hasMenu', food ? usable<string>('hasMenu', stored, isImage) : undefined),
     ...opt('acceptsReservations', food ? usable<boolean>('acceptsReservations', stored, isImage) : undefined)
   };

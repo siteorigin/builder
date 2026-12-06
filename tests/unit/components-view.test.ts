@@ -11,7 +11,17 @@ import { createStarterState } from '@catalogue/starters';
 import { findTheme, getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
-import { badgeOf, cardCopy, componentsFilters, componentsView, editedNote, inUse, reachLine, searchText, type ComponentsQuery } from '../../src/renderer/src/lib/components-view';
+import {
+  badgeOf,
+  cardCopy,
+  componentsFilters,
+  componentsView,
+  editedNote,
+  inUse,
+  reachLine,
+  searchText,
+  type ComponentsQuery
+} from '../../src/renderer/src/lib/components-view';
 import { isVersionOf, versionIndex } from '@shared/component-lineage';
 import { rebuiltProject } from './fixtures/rebuilt-switch';
 
@@ -33,27 +43,64 @@ function site() {
   r = run(r.state, { type: 'node.insert', owner: about, parentId: null, definitionId: promo });
   // A Callout of the theme's, in a Section on About.
   r = run(r.state, { type: 'node.insert', owner: about, parentId: null, componentId: 'layout.section' });
-  r = run(r.state, { type: 'node.insert', owner: about, parentId: r.results[0].nodeId as string, slot: 'content', componentId: 'block.callout' });
+  r = run(r.state, {
+    type: 'node.insert',
+    owner: about,
+    parentId: r.results[0].nodeId as string,
+    slot: 'content',
+    componentId: 'block.callout'
+  });
   r = run(r.state, { type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' });
   r = run(r.state, { type: 'component.createFromNode', owner: home, nodeId: r.results[0].nodeId as string, name: 'Spare' });
   const spare = r.results[0].definitionId as string;
   const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === spare)!.id;
-  r = run(r.state, { type: 'node.remove', owner: home, nodeId: onHome }, { type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' });
+  r = run(
+    r.state,
+    { type: 'node.remove', owner: home, nodeId: onHome },
+    { type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' }
+  );
   const badge = r.results[1].definitionId as string;
   s = structuredClone(r.state);
   // A copy of Promo (Make unique), an AI-made design, and a copy of one of the theme's designs (Edit everywhere).
-  s.components.pc_copy = { ...structuredClone(s.components[promo]), id: 'pc_copy', name: 'Promo copy', provenance: { forkedFrom: promo, createdBy: 'user' } };
-  s.components.pc_ai = { ...structuredClone(s.components[spare]), id: 'pc_ai', name: 'Hero band', description: 'A tall opening band', tags: ['banner'], provenance: { createdBy: 'ai' } };
+  s.components.pc_copy = {
+    ...structuredClone(s.components[promo]),
+    id: 'pc_copy',
+    name: 'Promo copy',
+    provenance: { forkedFrom: promo, createdBy: 'user' }
+  };
+  s.components.pc_ai = {
+    ...structuredClone(s.components[spare]),
+    id: 'pc_ai',
+    name: 'Hero band',
+    description: 'A tall opening band',
+    tags: ['banner'],
+    provenance: { createdBy: 'ai' }
+  };
   const callout = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'block.callout')!;
-  s.components.pc_mine = { ...structuredClone(s.components[spare]), id: 'pc_mine', name: 'My band', provenance: { forkedFrom: callout.id, createdBy: 'user' } };
+  s.components.pc_mine = {
+    ...structuredClone(s.components[spare]),
+    id: 'pc_mine',
+    name: 'My band',
+    provenance: { forkedFrom: callout.id, createdBy: 'user' }
+  };
   // One of the theme's components installed and placed nowhere (an Undo leaves one so).
   const idle = getTheme(s.site.themeId).components.find((c) => c.category !== 'shell' && !Object.hasOwn(s.components, c.id))!;
   s.components[idle.id] = structuredClone(idle);
   return { s, home, about, promo, spare, badge, callout, idle };
 }
 
-const saved = (over: Partial<SavedComponent> & Pick<SavedComponent, 'id' | 'name'>): SavedComponent => ({ digest: 'a'.repeat(24), role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', ...over });
-const SAVED = [saved({ id: 'sc_zebra0001', name: 'Zebra band', from: 'Old site', category: 'commerce', tags: ['pricing'] }), saved({ id: 'sc_alpha0001', name: 'Alpha card' })];
+const saved = (over: Partial<SavedComponent> & Pick<SavedComponent, 'id' | 'name'>): SavedComponent => ({
+  digest: 'a'.repeat(24),
+  role: 'section',
+  kind: 'managed',
+  code: false,
+  savedAt: '2026-11-01T00:00:00.000Z',
+  ...over
+});
+const SAVED = [
+  saved({ id: 'sc_zebra0001', name: 'Zebra band', from: 'Old site', category: 'commerce', tags: ['pricing'] }),
+  saved({ id: 'sc_alpha0001', name: 'Alpha card' })
+];
 
 const Q = (over: Partial<ComponentsQuery> = {}): ComponentsQuery => ({ query: '', filter: 'all', developerMode: false, ...over });
 const rowsOf = (groups: ReturnType<typeof componentsView>, id: string) => groups.find((g) => g.id === id)!.rows;
@@ -130,7 +177,10 @@ describe('the Components tab’s search and filters', () => {
     expect(searchText(entry(odd, 'Hero band'))).not.toContain('b a n n e r');
     // Nor does a category or a tag that can't be read as words (a hand edit).
     const hostile = { toString: 1, valueOf: 1 };
-    const worse = componentLibrary({ ...s, components: { ...s.components, pc_ai: { ...s.components.pc_ai, category: hostile as never, tags: [hostile, 'banner'] as never } } });
+    const worse = componentLibrary({
+      ...s,
+      components: { ...s.components, pc_ai: { ...s.components.pc_ai, category: hostile as never, tags: [hostile, 'banner'] as never } }
+    });
     expect(searchText(entry(worse, 'Hero band'))).toContain('banner');
     const shell = componentsView(lib, s, Q({ query: 'shell' }));
     expect(rowsOf(shell, 'shell').length).toBeGreaterThan(0);
@@ -140,7 +190,9 @@ describe('the Components tab’s search and filters', () => {
     expect(rowsOf(byTheme, 'theme').length).toBe(rowsOf(componentsView(lib, s, Q()), 'theme').length);
     expect(rowsOf(byTheme, 'own')).toEqual([]);
     // A searched name's part comes first, ahead of what the site uses, found only by its words.
-    const offered = componentsView(lib, s, Q()).find((g) => g.id === 'theme')!.sections!.find((sec) => sec.id !== 'site')!.rows[0].entry;
+    const offered = componentsView(lib, s, Q())
+      .find((g) => g.id === 'theme')!
+      .sections!.find((sec) => sec.id !== 'site')!.rows[0].entry;
     const byName = componentsView(lib, s, Q({ query: offered.name })).find((g) => g.id === 'theme')!.sections!;
     expect(byName[0].rows.some((r) => r.entry.name === offered.name)).toBe(true);
     // A search that finds nothing leaves every group empty.
@@ -149,7 +201,13 @@ describe('the Components tab’s search and filters', () => {
 
   it('offers All, In use and Unused on this site, and Made with AI, and Code only in Developer mode', () => {
     expect(componentsFilters(false).map((f) => f.label)).toEqual(['All', 'In use on this site', 'Unused on this site', 'Made with AI']);
-    expect(componentsFilters(true).map((f) => f.label)).toEqual(['All', 'In use on this site', 'Unused on this site', 'Made with AI', 'Code']);
+    expect(componentsFilters(true).map((f) => f.label)).toEqual([
+      'All',
+      'In use on this site',
+      'Unused on this site',
+      'Made with AI',
+      'Code'
+    ]);
   });
 
   it('filters by usage, by the AI, and by code', () => {
@@ -202,11 +260,19 @@ describe('a Components card', () => {
     // A copy of the project's own component has no badge of its own for it: it sits under its original.
     expect(badge('Promo copy')).toBeNull();
     // The theme's components say nothing but an update, and the personal library isn't called unused: it isn't the site's yet.
-    expect(lib.filter((e) => e.source === 'theme' || e.source === 'catalog' || e.source === 'saved').every((e) => badgeOf(e) === null)).toBe(true);
+    expect(
+      lib.filter((e) => e.source === 'theme' || e.source === 'catalog' || e.source === 'saved').every((e) => badgeOf(e) === null)
+    ).toBe(true);
     expect(lib.some((e) => (e.source === 'theme' || e.source === 'catalog') && e.kind === 'code')).toBe(true);
     // Made with AI comes before Code, and both before a copy of the theme's.
     const both = structuredClone(s);
-    both.components.pc_ai = { ...both.components.pc_ai, kind: 'code', source: '<div />\n', tree: undefined, provenance: { createdBy: 'ai', forkedFrom: callout.id } };
+    both.components.pc_ai = {
+      ...both.components.pc_ai,
+      kind: 'code',
+      source: '<div />\n',
+      tree: undefined,
+      provenance: { createdBy: 'ai', forkedFrom: callout.id }
+    };
     both.components.pc_mine = { ...both.components.pc_mine, kind: 'code', source: '<div />\n', tree: undefined };
     const overlap = componentLibrary(both);
     expect(badgeOf(entry(overlap, 'Hero band'))?.label).toBe('Made with AI');
@@ -240,7 +306,9 @@ describe('a Components card', () => {
     expect(reachLine({ ...offered, description: '' } as LibraryEntry)).toBe('Not on this site yet');
     // A component only code needs says so.
     const needed = structuredClone(s);
-    needed.components[Object.keys(needed.components).find((id) => needed.components[id].name === 'Badge')!].dependencies = [Object.keys(needed.components).find((id) => needed.components[id].name === 'Spare')!];
+    needed.components[Object.keys(needed.components).find((id) => needed.components[id].name === 'Badge')!].dependencies = [
+      Object.keys(needed.components).find((id) => needed.components[id].name === 'Spare')!
+    ];
     expect(reachLine(entry(componentLibrary(needed), 'Spare'))).toBe('Needed by code');
   });
 });
@@ -252,21 +320,35 @@ describe('a Components card’s Copy (#3473)', () => {
     const versions = versionIndex(s.components);
     expect(cardCopy(entry(lib, 'Promo'), versions)).toEqual({ kind: 'copy', target: { definitionId: promo, name: 'Promo' } });
     // My band is the author's copy of the theme's Callout: Callout's card says so and offers both.
-    expect(cardCopy(entry(lib, callout.name), versions)).toEqual({ kind: 'choose', original: { definitionId: callout.id, name: callout.name }, versions: [{ definitionId: 'pc_mine', name: 'My band' }] });
+    expect(cardCopy(entry(lib, callout.name), versions)).toEqual({
+      kind: 'choose',
+      original: { definitionId: callout.id, name: callout.name },
+      versions: [{ definitionId: 'pc_mine', name: 'My band' }]
+    });
     expect(editedNote(entry(lib, callout.name), versions)).toBe('Your edited copy: My band');
     // The author's own copy of their own is no theme version: Promo copies itself, and says nothing of Promo copy.
     expect(editedNote(entry(lib, 'Promo'), versions)).toBeNull();
     // A theme component with no version of the author's copies at once, installed or only in the catalogue.
     const catalog = lib.find((e) => e.source === 'catalog')!;
-    expect(cardCopy(catalog, versions)).toEqual({ kind: 'copy', target: { definitionId: (catalog as { def: { id: string } }).def.id, name: catalog.name } });
+    expect(cardCopy(catalog, versions)).toEqual({
+      kind: 'copy',
+      target: { definitionId: (catalog as { def: { id: string } }).def.id, name: catalog.name }
+    });
   });
 
   it('finds a version through a copy of a copy, and of an original the project no longer has installed', () => {
     const { s, callout } = site();
     const t = structuredClone(s);
-    t.components.pc_again = { ...structuredClone(t.components.pc_mine), id: 'pc_again', name: 'My band again', provenance: { forkedFrom: 'pc_mine', createdBy: 'user' } };
+    t.components.pc_again = {
+      ...structuredClone(t.components.pc_mine),
+      id: 'pc_again',
+      name: 'My band again',
+      provenance: { forkedFrom: 'pc_mine', createdBy: 'user' }
+    };
     // The original goes from the project (its placements switched to the author's copy): its card is the catalogue's.
-    for (const page of Object.values(t.pages)) for (const [id, n] of Object.entries(page.nodes)) if (n.kind === 'instance' && n.definitionId === callout.id) (page.nodes[id] as { definitionId: string }).definitionId = 'pc_mine';
+    for (const page of Object.values(t.pages))
+      for (const [id, n] of Object.entries(page.nodes))
+        if (n.kind === 'instance' && n.definitionId === callout.id) (page.nodes[id] as { definitionId: string }).definitionId = 'pc_mine';
     delete t.components[callout.id];
     expect(isVersionOf(t.components, t.components.pc_again, callout.id)).toBe(true);
     const lib = componentLibrary(t);
@@ -292,19 +374,34 @@ describe('a Components card’s Copy (#3473)', () => {
     const lib = componentLibrary(state);
     const card = lib.find((e) => e.key === `def:${cta}`)!;
     const versions = versionIndex(state.components);
-    expect(cardCopy(card, versions)).toEqual({ kind: 'choose', original: { definitionId: cta, name: card.name }, versions: [{ definitionId: mine, name: 'My call to action' }] });
+    expect(cardCopy(card, versions)).toEqual({
+      kind: 'choose',
+      original: { definitionId: cta, name: card.name },
+      versions: [{ definitionId: mine, name: 'My call to action' }]
+    });
     expect(editedNote(card, versions)).toBe('Your edited copy: My call to action');
     // Its placements switched to it, the original still lists it, and still copies either.
     const switched = structuredClone(state);
-    for (const page of Object.values(switched.pages)) for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === cta) n.definitionId = mine;
-    expect(cardCopy(componentLibrary(switched).find((e) => e.key === `def:${cta}`)!, versionIndex(switched.components))).toMatchObject({ kind: 'choose', versions: [{ definitionId: mine }] });
+    for (const page of Object.values(switched.pages))
+      for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === cta) n.definitionId = mine;
+    expect(
+      cardCopy(
+        componentLibrary(switched).find((e) => e.key === `def:${cta}`)!,
+        versionIndex(switched.components)
+      )
+    ).toMatchObject({ kind: 'choose', versions: [{ definitionId: mine }] });
   });
 
   it('copies nothing from the header and footer, or the personal library, and says why', () => {
     const { s } = site();
     const lib = componentLibrary(s, { saved: SAVED });
     const versions = versionIndex(s.components);
-    expect(cardCopy(lib.find((e) => e.source === 'shell')!, versions)).toEqual({ kind: 'refused', reason: 'The header and footer are shared by every page that shows them, so they aren’t copied.' });
+    expect(
+      cardCopy(
+        lib.find((e) => e.source === 'shell')!,
+        versions
+      )
+    ).toEqual({ kind: 'refused', reason: 'The header and footer are shared by every page that shows them, so they aren’t copied.' });
     expect(cardCopy(entry(lib, 'Zebra band'), versions)).toMatchObject({ kind: 'refused', reason: expect.stringMatching(/Insert it/) });
   });
 });

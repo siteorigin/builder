@@ -3,7 +3,19 @@
  * fixture builds show: Vercel's links from each route to its function, settled into plain files, and the builds the
  * locator refuses.
  */
-import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { Agent, request, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,9 +25,28 @@ import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
 import { NODE_APP_RELEASE_FILE, NODE_APP_RELEASE_HEADER, WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
 import { newRelease, newReleaseKey, releaseAsk, releaseFileText, type AppRelease } from '../../src/main/hosting/web-server-release';
 import { serverArtifact } from '../../src/main/hosting/publish';
-import { locateServerBuild, ServerBuildError, unservedBuiltFile, vercelAliases, WEB_SERVER_MANIFEST, WEB_SERVER_STARTUP, windowsHandler, type LocatedServerBuild } from '../../src/main/hosting/server-build';
+import {
+  locateServerBuild,
+  ServerBuildError,
+  unservedBuiltFile,
+  vercelAliases,
+  WEB_SERVER_MANIFEST,
+  WEB_SERVER_STARTUP,
+  windowsHandler,
+  type LocatedServerBuild
+} from '../../src/main/hosting/server-build';
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
-import { askSocket, freePort, hostEnv, listeningPort, loaderSocket, PASSENGER_LOADER, startNode, whenReady, type StartedNode } from './fixtures/passenger-loader';
+import {
+  askSocket,
+  freePort,
+  hostEnv,
+  listeningPort,
+  loaderSocket,
+  PASSENGER_LOADER,
+  startNode,
+  whenReady,
+  type StartedNode
+} from './fixtures/passenger-loader';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -42,7 +73,16 @@ function vercelOutput(functions: string[], links: Record<string, string>, routes
     const at = join(out, 'functions', `${link}.func`);
     mkdirSync(dirname(at), { recursive: true });
     // Relative, as the adapter makes them: from the link's folder back up to functions/.
-    symlinkSync(join(...link.split('/').slice(1).map(() => '..'), `${to}.func`), at);
+    symlinkSync(
+      join(
+        ...link
+          .split('/')
+          .slice(1)
+          .map(() => '..'),
+        `${to}.func`
+      ),
+      at
+    );
   }
   write(out, 'config.json', JSON.stringify({ version: 3, routes }));
   return { project, out };
@@ -59,21 +99,47 @@ describe('Vercel’s links from each route to its function', () => {
       { src: '/.*', dest: '/![-]/catchall' }
     ]);
     const located = await locateServerBuild(project, 'vercel');
-    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual(['/api/hello', undefined, '/![-]/catchall', '/![-]/catchall?from=route', '/![-]/catchall']);
+    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual([
+      '/api/hello',
+      undefined,
+      '/![-]/catchall',
+      '/![-]/catchall?from=route',
+      '/![-]/catchall'
+    ]);
     expect(existsSync(join(out, 'functions/api/hello.func'))).toBe(false);
     expect(existsSync(join(out, 'functions/index.func'))).toBe(false);
-    expect(located.build.server).toEqual({ dir: 'functions', entries: ['![-]/catchall.func/index.js'], files: ['![-]/catchall.func/index.js'] });
+    expect(located.build.server).toEqual({
+      dir: 'functions',
+      entries: ['![-]/catchall.func/index.js'],
+      files: ['![-]/catchall.func/index.js']
+    });
   });
 
   it('makes each link a copy of its function when routes lead to functions of their own', async () => {
-    const { project, out } = vercelOutput(['![-]/0', '![-]/1', '![-]/catchall'], { docs: '![-]/0', 'api/hello': '![-]/1' }, [{ handle: 'filesystem' }, { src: '^/docs/?$', dest: '/docs' }, { src: '^/api/hello/?$', dest: '/api/hello' }, { src: '/.*', dest: '/![-]/catchall' }]);
+    const { project, out } = vercelOutput(['![-]/0', '![-]/1', '![-]/catchall'], { docs: '![-]/0', 'api/hello': '![-]/1' }, [
+      { handle: 'filesystem' },
+      { src: '^/docs/?$', dest: '/docs' },
+      { src: '^/api/hello/?$', dest: '/api/hello' },
+      { src: '/.*', dest: '/![-]/catchall' }
+    ]);
     const located = await locateServerBuild(project, 'vercel');
     expect(lstatSync(join(out, 'functions/docs.func')).isDirectory()).toBe(true);
     expect(readFileSync(join(out, 'functions/docs.func/index.js'), 'utf8')).toContain("'![-]/0'");
     expect(readFileSync(join(out, 'functions/api/hello.func/index.js'), 'utf8')).toContain("'![-]/1'");
     // Its routes still name each route's own function, which is now a plain one.
-    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual([undefined, '/docs', '/api/hello', '/![-]/catchall']);
-    expect(located.build.server.entries).toEqual(['![-]/0.func/index.js', '![-]/1.func/index.js', '![-]/catchall.func/index.js', 'api/hello.func/index.js', 'docs.func/index.js']);
+    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual([
+      undefined,
+      '/docs',
+      '/api/hello',
+      '/![-]/catchall'
+    ]);
+    expect(located.build.server.entries).toEqual([
+      '![-]/0.func/index.js',
+      '![-]/1.func/index.js',
+      '![-]/catchall.func/index.js',
+      'api/hello.func/index.js',
+      'docs.func/index.js'
+    ]);
   });
 
   it('refuses incremental static regeneration, and a link to no function', async () => {
@@ -82,7 +148,10 @@ describe('Vercel’s links from each route to its function', () => {
     await expect(vercelAliases(isr.out)).rejects.toThrow('incremental static regeneration');
 
     // Its routes kept in a file linked to one elsewhere (a hard link): that one is left as it was.
-    const hard = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/catchall' }, [{ handle: 'filesystem' }, { src: '^/api/hello$', dest: '/api/hello' }]);
+    const hard = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/catchall' }, [
+      { handle: 'filesystem' },
+      { src: '^/api/hello$', dest: '/api/hello' }
+    ]);
     const kept = join(temp(), 'config.json');
     linkSync(join(hard.out, 'config.json'), kept);
     const before = readFileSync(kept, 'utf8');
@@ -91,14 +160,21 @@ describe('Vercel’s links from each route to its function', () => {
     expect(readFileSync(join(hard.out, 'config.json'), 'utf8')).toContain('/![-]/catchall');
 
     // Its output reached through a link: nothing in it is touched.
-    const elsewhere = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/catchall' }, [{ handle: 'filesystem' }, { src: '^/api/hello$', dest: '/api/hello' }]);
+    const elsewhere = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/catchall' }, [
+      { handle: 'filesystem' },
+      { src: '^/api/hello$', dest: '/api/hello' }
+    ]);
     const linked = temp();
     symlinkSync(join(elsewhere.project, '.vercel'), join(linked, '.vercel'));
     await expect(locateServerBuild(linked, 'vercel')).rejects.toThrow('has .vercel, which is not a plain folder');
     expect(lstatSync(join(elsewhere.out, 'functions/api/hello.func')).isSymbolicLink()).toBe(true);
 
     const nowhere = vercelOutput(['![-]/catchall'], { 'api/hello': '![-]/missing' }, []);
-    await expect(locateServerBuild(nowhere.project, 'vercel')).rejects.toThrow(new ServerBuildError('The website’s server build has functions/api/hello.func, which does not lead to one of its functions, so it was not published.'));
+    await expect(locateServerBuild(nowhere.project, 'vercel')).rejects.toThrow(
+      new ServerBuildError(
+        'The website’s server build has functions/api/hello.func, which does not lead to one of its functions, so it was not published.'
+      )
+    );
   });
 });
 
@@ -129,7 +205,11 @@ describe('a function adapter-vercel built on Windows', () => {
     const located = await locateServerBuild(project, 'vercel');
     expect(readFileSync(elsewhere, 'utf8')).toBe(original);
     expect(located.build.server.entries).toEqual(['![-]/catchall.func/.svelte-kit/vercel-tmp/fn/index.js']);
-    expect(JSON.parse(readFileSync(join(fn, '.vc-config.json'), 'utf8'))).toEqual({ handler: '.svelte-kit/vercel-tmp/fn/index.js', launcherType: 'Nodejs', runtime: 'nodejs22.x' });
+    expect(JSON.parse(readFileSync(join(fn, '.vc-config.json'), 'utf8'))).toEqual({
+      handler: '.svelte-kit/vercel-tmp/fn/index.js',
+      launcherType: 'Nodejs',
+      runtime: 'nodejs22.x'
+    });
   });
 });
 
@@ -143,7 +223,15 @@ describe('a host’s build as the locator finds it', () => {
 
   it('finds every file SvelteKit built for visitors among those the host serves, but Vite’s own and a Worker’s stand-ins', async () => {
     const project = temp();
-    const built = ['client/_app/immutable/app.js', 'client/_app/immutable/assets/m.wasm', 'client/_app/immutable/assets/m.wasm.js', 'client/.vite/manifest.json', 'prerendered/pages/index.html', 'prerendered/dependencies/feed.xml', 'prerendered/data/remote.json'];
+    const built = [
+      'client/_app/immutable/app.js',
+      'client/_app/immutable/assets/m.wasm',
+      'client/_app/immutable/assets/m.wasm.js',
+      'client/.vite/manifest.json',
+      'prerendered/pages/index.html',
+      'prerendered/dependencies/feed.xml',
+      'prerendered/data/remote.json'
+    ];
     for (const f of built) write(project, `.svelte-kit/output/${f}`, 'x');
     const served = join(project, 'served/venue');
     const all = ['_app/immutable/app.js', '_app/immutable/assets/m.wasm', 'index.html', 'feed.xml', 'remote.json'];
@@ -164,11 +252,23 @@ describe('a host’s build as the locator finds it', () => {
   it('looks for client files and prerendered pages each in the folder a Node.js server serves them from, never the other', async () => {
     const project = temp();
     // A client file and a page's dependency at the same address: each copy is its own folder's.
-    for (const f of ['client/feed.xml', 'client/_app/app.js', 'prerendered/pages/index.html', 'prerendered/dependencies/feed.xml']) write(project, `.svelte-kit/output/${f}`, 'x');
+    for (const f of ['client/feed.xml', 'client/_app/app.js', 'prerendered/pages/index.html', 'prerendered/dependencies/feed.xml'])
+      write(project, `.svelte-kit/output/${f}`, 'x');
     const served = { client: join(project, 'build/client/venue'), prerendered: join(project, 'build/prerendered/venue') };
-    for (const [root, f] of [[served.client, 'feed.xml'], [served.client, '_app/app.js'], [served.prerendered, 'index.html'], [served.prerendered, 'feed.xml']]) write(root, f, 'x');
+    for (const [root, f] of [
+      [served.client, 'feed.xml'],
+      [served.client, '_app/app.js'],
+      [served.prerendered, 'index.html'],
+      [served.prerendered, 'feed.xml']
+    ])
+      write(root, f, 'x');
     expect(await unservedBuiltFile(project, served, 'web-server')).toBeNull();
-    for (const [root, f] of [[served.client, 'feed.xml'], [served.prerendered, 'feed.xml'], [served.client, '_app/app.js'], [served.prerendered, 'index.html']]) {
+    for (const [root, f] of [
+      [served.client, 'feed.xml'],
+      [served.prerendered, 'feed.xml'],
+      [served.client, '_app/app.js'],
+      [served.prerendered, 'index.html']
+    ]) {
       rmSync(join(root, f));
       expect(await unservedBuiltFile(project, served, 'web-server'), `${root} ${f}`).toBe(f);
       // Nor is a folder of that name the file.
@@ -215,13 +315,23 @@ function openRequest(socket: string, path: string) {
   let finish: (body: string) => void = () => undefined;
   let accepted: Promise<void> = Promise.resolve();
   const response = new Promise<{ status: number; body: string; headers: IncomingHttpHeaders }>((resolve, reject) => {
-    const req = request({ socketPath: socket, path, method: 'POST', agent: keptOpen(), headers: { host: 'books.example', 'content-type': 'text/plain', expect: '100-continue' }, signal: AbortSignal.timeout(30_000) }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (d) => (body += d));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
-      res.on('error', reject);
-    });
+    const req = request(
+      {
+        socketPath: socket,
+        path,
+        method: 'POST',
+        agent: keptOpen(),
+        headers: { host: 'books.example', 'content-type': 'text/plain', expect: '100-continue' },
+        signal: AbortSignal.timeout(30_000)
+      },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (d) => (body += d));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
+        res.on('error', reject);
+      }
+    );
     accepted = new Promise((ok) => req.once('continue', () => ok()));
     req.on('error', reject);
     req.flushHeaders();
@@ -243,14 +353,24 @@ function unreadAnswer(socket: string, path: string, body: string) {
   let ended = false;
   let closed: Promise<void> = Promise.resolve();
   const answered = new Promise<void>((resolve, reject) => {
-    const req = request({ socketPath: socket, path, method: 'POST', agent: keptOpen(), headers: { host: 'books.example', 'content-type': 'text/plain' }, signal: AbortSignal.timeout(30_000) }, (res) => {
-      res.pause();
-      answer = res;
-      res.once('end', () => (ended = true));
-      res.on('error', () => undefined);
-      closed = new Promise((done) => res.once('close', () => done()));
-      resolve();
-    });
+    const req = request(
+      {
+        socketPath: socket,
+        path,
+        method: 'POST',
+        agent: keptOpen(),
+        headers: { host: 'books.example', 'content-type': 'text/plain' },
+        signal: AbortSignal.timeout(30_000)
+      },
+      (res) => {
+        res.pause();
+        answer = res;
+        res.once('end', () => (ended = true));
+        res.on('error', () => undefined);
+        closed = new Promise((done) => res.once('close', () => done()));
+        resolve();
+      }
+    );
     req.on('error', reject);
     req.end(body);
   });
@@ -295,7 +415,8 @@ const refused = (socket: string) =>
   });
 
 /** Settles within `ms` with whether `p` did. */
-const within = (p: Promise<unknown>, ms: number) => Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
+const within = (p: Promise<unknown>, ms: number) =>
+  Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
 
 /** What `ask` gets from the server `started`, which is stopped once it has, whatever it got. */
 async function answering<T>(started: StartedNode, ask: () => Promise<T>): Promise<T> {
@@ -313,15 +434,35 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     expect(located.build).toEqual({
       provider: 'web-server',
       root: out,
-      assets: { dir: '', files: ['client/venue/_app/immutable/entry/start.js', 'client/venue/favicon.svg', 'prerendered/venue/index.html'] },
-      server: { dir: '', entries: [WEB_SERVER_STARTUP_FILE], files: ['adapter-node.js', 'handler.js', 'index.js', 'server/adapter-index.js', 'server/handler.js', 'server/server.js', WEB_SERVER_STARTUP_FILE] },
+      assets: {
+        dir: '',
+        files: ['client/venue/_app/immutable/entry/start.js', 'client/venue/favicon.svg', 'prerendered/venue/index.html']
+      },
+      server: {
+        dir: '',
+        entries: [WEB_SERVER_STARTUP_FILE],
+        files: [
+          'adapter-node.js',
+          'handler.js',
+          'index.js',
+          'server/adapter-index.js',
+          'server/handler.js',
+          'server/server.js',
+          WEB_SERVER_STARTUP_FILE
+        ]
+      },
       config: { dir: '', files: ['package.json'] }
     });
     expect(located.assetsRoot).toBe(out);
     expect(located.served).toEqual({ client: join(out, 'client'), prerendered: join(out, 'prerendered') });
     expect(located.code).toEqual([...located.build.server.files, 'package.json'].map((f) => join(out, ...f.split('/'))));
     expect(readFileSync(join(out, WEB_SERVER_STARTUP_FILE), 'utf8')).toBe(WEB_SERVER_STARTUP);
-    expect(JSON.parse(readFileSync(join(out, 'package.json'), 'utf8'))).toEqual({ private: true, type: 'module', scripts: { start: `node ${WEB_SERVER_STARTUP_FILE}` }, engines: { node: `>=${NODE_SERVER_MIN_VERSION}` } });
+    expect(JSON.parse(readFileSync(join(out, 'package.json'), 'utf8'))).toEqual({
+      private: true,
+      type: 'module',
+      scripts: { start: `node ${WEB_SERVER_STARTUP_FILE}` },
+      engines: { node: `>=${NODE_SERVER_MIN_VERSION}` }
+    });
     // As publishing takes it over: every file listed, the layout a web server's app has.
     const artifact = await serverArtifact(located.build, { within: project });
     expect(artifact.server.entries).toEqual([WEB_SERVER_STARTUP_FILE]);
@@ -340,7 +481,12 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     const passenger = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
     const got = await answering(passenger, async () => {
       const page = await whenReady(passenger, () => askSocket(socket, '/venue/'));
-      return { page, file: await askSocket(socket, '/venue/favicon.svg'), endpoint: await askSocket(socket, '/venue/api/echo'), said: passenger.said() };
+      return {
+        page,
+        file: await askSocket(socket, '/venue/favicon.svg'),
+        endpoint: await askSocket(socket, '/venue/api/echo'),
+        said: passenger.said()
+      };
     });
     expect(got.page).toMatchObject({ status: 200, body: '<!doctype html><title>Books</title>\n' });
     expect(got.file).toMatchObject({ status: 200, body: '<svg xmlns="http://www.w3.org/2000/svg"/>\n' });
@@ -358,7 +504,11 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       };
       return { page: await ask('/venue/'), file: await ask('/venue/favicon.svg'), endpoint: await ask('/venue/api/echo') };
     });
-    expect(tcp).toEqual({ page: { status: 200, body: got.page.body }, file: { status: 200, body: got.file.body }, endpoint: { status: 200, body: got.endpoint.body } });
+    expect(tcp).toEqual({
+      page: { status: 200, body: got.page.body },
+      file: { status: 200, body: got.file.body },
+      endpoint: { status: 200, body: got.endpoint.body }
+    });
   }, 60_000);
 
   it('answers a release check for the release named in its folder as it started, and nothing else of the site changes (#3340)', async () => {
@@ -393,7 +543,18 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       const plain = await askSocket(socket, '/venue/', { method: 'OPTIONS' });
       // Asked with a GET: the page, as ever, with no answer.
       const getAsked = await askSocket(socket, '/venue/', { headers: { [NODE_APP_RELEASE_HEADER]: releaseAsk(first).header } });
-      return { page, same, different, stillFirst, unproven, otherKey, plain, getAsked, answered: passenger.said(), running: passenger.exitCode() === undefined };
+      return {
+        page,
+        same,
+        different,
+        stillFirst,
+        unproven,
+        otherKey,
+        plain,
+        getAsked,
+        answered: passenger.said(),
+        running: passenger.exitCode() === undefined
+      };
     });
     expect(got.page).toMatchObject({ status: 200, body: '<!doctype html><title>Books</title>\n' });
     expect(got.page.headers[NODE_APP_RELEASE_HEADER]).toBeUndefined();
@@ -430,7 +591,10 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       if (named !== null) write(app, NODE_APP_RELEASE_FILE, named);
       const bare = loaderSocket(host, `bare-${named === null ? 'none' : named.length}`);
       const started = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), bare], host, hostEnv());
-      const seen = await answering(started, async () => ({ page: await whenReady(started, () => askSocket(bare, '/venue/')), check: await askRelease(bare, second) }));
+      const seen = await answering(started, async () => ({
+        page: await whenReady(started, () => askSocket(bare, '/venue/')),
+        check: await askRelease(bare, second)
+      }));
       expect(seen.page).toMatchObject({ status: 200, body: got.page.body });
       expect(seen.check.said).toBeNull();
     }
@@ -460,7 +624,12 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       // Each check here isn't for the release the folder names, so it stays: one while the folder names this server's
       // own, one while the next publish's release file is part-way written, one for a release a publish since has
       // replaced, and one about the folder's release by a key it no longer names.
-      for (const named of [null, `{"key":"${key}","rel`, { key, release: newRelease() }, { key: newReleaseKey(), release: second.release }]) {
+      for (const named of [
+        null,
+        `{"key":"${key}","rel`,
+        { key, release: newRelease() },
+        { key: newReleaseKey(), release: second.release }
+      ]) {
         if (typeof named === 'string') write(app, NODE_APP_RELEASE_FILE, named);
         else if (named) name(named);
         const asked = await askRelease(socket, second);
@@ -488,9 +657,13 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       expect({ status: checked.res.status, body: checked.res.body }).toEqual({ status: plain.status, body: plain.body });
       expect(checked.res.headers.connection).toBe('close');
       // Then the server takes no new connection, and closes the one kept open between requests.
-      await whenReady(stale, async () => {
-        if (!(await refused(socket))) throw new Error('still taking connections');
-      }, 5_000);
+      await whenReady(
+        stale,
+        async () => {
+          if (!(await refused(socket))) throw new Error('still taking connections');
+        },
+        5_000
+      );
       expect(await within(kept.closed, 3_000)).toBe(true);
       // The requests it had open are finished all the same: the large answer whole, after a wait, and the open
       // request once its body comes, on a connection then closed.
@@ -528,7 +701,8 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     const host = temp();
     writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
     const key = newReleaseKey();
-    const named = (release: string) => write(app, NODE_APP_RELEASE_FILE, releaseFileText({ key, release, deployId: 'ws_0123456789abcdef' }));
+    const named = (release: string) =>
+      write(app, NODE_APP_RELEASE_FILE, releaseFileText({ key, release, deployId: 'ws_0123456789abcdef' }));
     named(newRelease());
     const socket = loaderSocket(host, 'held');
     const held = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
@@ -564,15 +738,23 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     const { project } = adapterNodeOutput();
     const located = await locateServerBuild(project, 'web-server');
     // A timer the server set going before it failed, which would keep it running.
-    writeFileSync(join(located.build.root, 'server/adapter-index.js'), `setInterval(() => {}, 1000);\nawait Promise.resolve();\nthrow new Error('The server has no settings.');\n`);
+    writeFileSync(
+      join(located.build.root, 'server/adapter-index.js'),
+      `setInterval(() => {}, 1000);\nawait Promise.resolve();\nthrow new Error('The server has no settings.');\n`
+    );
     const app = publishedApart(located);
     const host = temp();
     writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
-    for (const args of [[join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), loaderSocket(host, 'broken')], [join(app, WEB_SERVER_STARTUP_FILE)]]) {
+    for (const args of [
+      [join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), loaderSocket(host, 'broken')],
+      [join(app, WEB_SERVER_STARTUP_FILE)]
+    ]) {
       // A failed import only warned about, as a host may have Node.js do: the startup file ends it all the same.
       const started = startNode(['--unhandled-rejections=warn', ...args], host, hostEnv());
       try {
-        await expect(whenReady(started, () => askSocket('nowhere', '/'), 20_000)).rejects.toThrow(/exited \(1\)[\s\S]*The server has no settings\./);
+        await expect(whenReady(started, () => askSocket('nowhere', '/'), 20_000)).rejects.toThrow(
+          /exited \(1\)[\s\S]*The server has no settings\./
+        );
       } finally {
         await started.stop();
       }
@@ -607,7 +789,9 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       const { project, out } = adapterNodeOutput();
       if (rel.endsWith('/')) mkdirSync(join(out, rel));
       else write(out, rel, '{"type":"module","imports":{"#site":"./site.js"}}');
-      await expect(locateServerBuild(project, 'web-server'), rel).rejects.toThrow(`already has build/${named}, which a build for a web server writes itself`);
+      await expect(locateServerBuild(project, 'web-server'), rel).rejects.toThrow(
+        `already has build/${named}, which a build for a web server writes itself`
+      );
       if (!rel.endsWith('/')) expect(readFileSync(join(out, rel), 'utf8')).toBe('{"type":"module","imports":{"#site":"./site.js"}}');
       expect(existsSync(join(out, 'app.cjs')) && readFileSync(join(out, 'app.cjs'), 'utf8') === WEB_SERVER_STARTUP, rel).toBe(false);
     }
@@ -615,7 +799,9 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     for (const rel of ['.env.local', 'server/id_rsa', 'client/venue/.auth/state.json']) {
       const { project, out } = adapterNodeOutput();
       write(out, rel, 'SECRET=1');
-      await expect(locateServerBuild(project, 'web-server'), rel).rejects.toThrow(`build/${rel}, a private file (a credential or key) that never leaves this computer`);
+      await expect(locateServerBuild(project, 'web-server'), rel).rejects.toThrow(
+        `build/${rel}, a private file (a credential or key) that never leaves this computer`
+      );
       expect(existsSync(join(out, WEB_SERVER_STARTUP_FILE))).toBe(false);
     }
     const linked = adapterNodeOutput();

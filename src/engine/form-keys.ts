@@ -25,7 +25,12 @@ export function formDefaults(def: ComponentDefinition): { name?: unknown; label?
  * The fields after an edit, with keys settled. `before` is the list as it was, `after` the list the edit made,
  * and `cleared` the fields whose name the edit itself emptied, which get a fresh key from their label.
  */
-export function settleFormKeys(before: readonly FormField[], after: ListItem[], cleared: ReadonlySet<string> = new Set(), defaults: FormDefaults = {}): ListItem[] {
+export function settleFormKeys(
+  before: readonly FormField[],
+  after: ListItem[],
+  cleared: ReadonlySet<string> = new Set(),
+  defaults: FormDefaults = {}
+): ListItem[] {
   // Each field as the export sends it: a missing name or label is its default.
   const sent = (f: FormField): FormField => ({ name: f?.name ?? defaults.name, label: f?.label ?? defaults.label });
   const was = new Map<string, string>();
@@ -41,7 +46,9 @@ export function settleFormKeys(before: readonly FormField[], after: ListItem[], 
     else fresh.push(i);
   });
   for (const i of fresh) {
-    const taken = new Set(out.flatMap((f, j) => (j === i || (fresh.includes(j) && !formNameDecides(sent(f))) ? [] : [formFieldKey(sent(f), j)])));
+    const taken = new Set(
+      out.flatMap((f, j) => (j === i || (fresh.includes(j) && !formNameDecides(sent(f))) ? [] : [formFieldKey(sent(f), j)]))
+    );
     // A long label makes a key of its first words, short enough to stay a valid name once numbered: cut between
     // characters, composed first so an accent typed as a separate mark stays on its letter.
     const base = formKeyFrom([...String(sent(out[i]).label ?? '').normalize('NFC')].slice(0, KEY_LENGTH).join('')) || 'field';

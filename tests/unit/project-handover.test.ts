@@ -101,7 +101,8 @@ describe('the handover note in a project session', () => {
     const s = await ProjectSession.create(dir, fresh());
     return { dir, s };
   }
-  const onDisk = (dir: string) => (existsSync(join(dir, HANDOVER_FILE)) ? JSON.parse(readFileSync(join(dir, HANDOVER_FILE), 'utf8')) : null);
+  const onDisk = (dir: string) =>
+    existsSync(join(dir, HANDOVER_FILE)) ? JSON.parse(readFileSync(join(dir, HANDOVER_FILE), 'utf8')) : null;
 
   it('saves each edit, survives reopening, and undoes and redoes back to no note at all', async () => {
     const { dir, s } = await session();
@@ -160,14 +161,23 @@ describe('copies of the project', () => {
     await copyProjectSource(src, build);
     expect(existsSync(join(build, HANDOVER_FILE))).toBe(false);
     expect(existsSync(join(build, 'siteorigin/site.json'))).toBe(true);
-    for (const p of ['siteorigin/handover.json', 'siteorigin/Handover.JSON', 'siteorigin/handover.json~', 'siteorigin/.handover.json.swp', 'siteorigin/Copy of handover.json', 'siteorigin/handover (1).json']) expect(isHandoverNote(src, join(src, p)), p).toBe(true);
+    for (const p of [
+      'siteorigin/handover.json',
+      'siteorigin/Handover.JSON',
+      'siteorigin/handover.json~',
+      'siteorigin/.handover.json.swp',
+      'siteorigin/Copy of handover.json',
+      'siteorigin/handover (1).json'
+    ])
+      expect(isHandoverNote(src, join(src, p)), p).toBe(true);
     // A stale copy beside the note goes nowhere but the project's own copy.
     writeFileSync(join(src, 'siteorigin', 'Copy of handover.json'), '{"note":"Older"}');
     const again = join(temp('export2'), 'site');
     await copyProjectSource(src, again, { handover: true });
     expect(existsSync(join(again, HANDOVER_FILE))).toBe(true);
     expect(existsSync(join(again, 'siteorigin', 'Copy of handover.json'))).toBe(false);
-    for (const p of ['siteorigin/site.json', 'handover.json', 'siteorigin/pages/handover.json']) expect(isHandoverNote(src, join(src, p)), p).toBe(false);
+    for (const p of ['siteorigin/site.json', 'handover.json', 'siteorigin/pages/handover.json'])
+      expect(isHandoverNote(src, join(src, p)), p).toBe(false);
   });
 
   it('keep the note out of the preview’s copy, what the preview server serves, and a publication', async () => {
@@ -193,10 +203,14 @@ describe('copies of the project', () => {
 
   it('keep the note from the guests of a live session', () => {
     const state = apply(fresh(), [{ type: 'handover.update', note: NOTE }]);
-    const snap = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [] }, []);
+    const snap = liveSnapshot(
+      { state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [] },
+      []
+    );
     expect('handover' in snap.state).toBe(false);
     // Nor can a guest write it.
-    for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) expect(canEditOperation(role, 'handover.update'), role).toBe(false);
+    for (const role of ['collaborator', 'copy-editor', 'viewer'] as const)
+      expect(canEditOperation(role, 'handover.update'), role).toBe(false);
     expect(JSON.stringify(snap)).not.toContain('Change the class times');
   });
 });
@@ -204,9 +218,15 @@ describe('copies of the project', () => {
 describe('History and held edits', () => {
   it('name the note as changed, added or removed', () => {
     const state = fresh();
-    expect(docChanges({ path: HANDOVER_FILE, before: null, after: { note: NOTE } }, state)).toEqual([{ owner: 'Project', property: 'Handover note', change: 'added' }]);
-    expect(docChanges({ path: HANDOVER_FILE, before: { note: 'Hi' }, after: { note: NOTE } }, state)).toEqual([{ owner: 'Project', property: 'Handover note', change: 'changed' }]);
-    expect(docChanges({ path: HANDOVER_FILE, before: { note: NOTE }, after: null }, state)).toEqual([{ owner: 'Project', property: 'Handover note', change: 'removed' }]);
+    expect(docChanges({ path: HANDOVER_FILE, before: null, after: { note: NOTE } }, state)).toEqual([
+      { owner: 'Project', property: 'Handover note', change: 'added' }
+    ]);
+    expect(docChanges({ path: HANDOVER_FILE, before: { note: 'Hi' }, after: { note: NOTE } }, state)).toEqual([
+      { owner: 'Project', property: 'Handover note', change: 'changed' }
+    ]);
+    expect(docChanges({ path: HANDOVER_FILE, before: { note: NOTE }, after: null }, state)).toEqual([
+      { owner: 'Project', property: 'Handover note', change: 'removed' }
+    ]);
   });
 
   it('hold typing in the note as an edit of its own field, applied unless the note changed meanwhile', () => {
@@ -225,7 +245,11 @@ describe('the welcome card on this computer', () => {
   const store = new Map<string, string>();
   beforeEach(() => {
     store.clear();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k)
+    });
   });
   afterEach(() => vi.unstubAllGlobals());
   const doc = (note: string) => ({ schemaVersion: SCHEMA_VERSION, note });
@@ -269,7 +293,9 @@ describe('the welcome card on this computer', () => {
     expect(handoverNoteKey('a')).not.toBe(handoverNoteKey('b'));
     // Two notes that differ early and share a long ending, which an earlier key took for one.
     const tail = '\nUse the Project panel to read these instructions again.';
-    expect(handoverNoteKey(`Your reference number is 2795235770.${tail}`)).not.toBe(handoverNoteKey(`Your reference number is 2206905225.${tail}`));
+    expect(handoverNoteKey(`Your reference number is 2795235770.${tail}`)).not.toBe(
+      handoverNoteKey(`Your reference number is 2206905225.${tail}`)
+    );
     // Both halves of the key depend on the text.
     const [a, b] = [handoverNoteKey('first note'), handoverNoteKey('second note')];
     expect(a.slice(0, 14)).not.toBe(b.slice(0, 14));

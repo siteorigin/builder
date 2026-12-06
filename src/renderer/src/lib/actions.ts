@@ -13,7 +13,31 @@ import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@pipeline/apply';
 import { missingSectionLinks } from '@generator/checks';
-import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import {
+  canvasTarget,
+  api,
+  applyOps,
+  claimRefusals,
+  commitOps,
+  confirmDialog,
+  copyTextAction,
+  SAID_ELSEWHERE,
+  setEditorOpener,
+  setPageOpener,
+  getState,
+  inspectorFocusRequest,
+  leaveSeoView,
+  saveLocal,
+  setState,
+  toast,
+  undoAction,
+  useStore,
+  type ConfirmDetail,
+  type Modal,
+  type PostTextAt,
+  type RemoteAiPin,
+  type State
+} from '../store';
 import { prepareSamples } from './theme-content';
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
@@ -36,15 +60,59 @@ import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
 import type { InsertSpec } from '@shared/insert-search';
-import { elementWhere, insertAt, insertOps, insertRole, insertSelection, listPlace, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
+import {
+  elementWhere,
+  insertAt,
+  insertOps,
+  insertRole,
+  insertSelection,
+  listPlace,
+  nodeBefore,
+  nodeLabel,
+  slotInsertAt,
+  whereFor,
+  whereText,
+  type InsertAt,
+  type InsertRole,
+  type Where
+} from '@shared/insert-at';
 import { SLOT_NO_PLACE } from './slot-contract';
 import { clearSlotOps, moveOutOps, slotTitle } from './slot-overview';
-import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type BridgeDesc, type CodeTextTarget } from '@shared/model';
+import {
+  boundaryOf,
+  codeTextFollowsPage,
+  codeTextShown,
+  codeTextTarget,
+  codeTextDesc,
+  computedAt,
+  followsPageAt,
+  inDefinition,
+  keepPagesValid,
+  listPropFor,
+  refExists,
+  refLabel,
+  resolveRef,
+  shownOrDefault,
+  treeFor,
+  type BridgeDesc,
+  type CodeTextTarget
+} from '@shared/model';
 import { NEW_STUDIO, type StudioView } from '@shared/studio';
 import { forgetPlace, placeOn, selectionBack } from './page-place';
 import { sampleEntries, templateOwner } from '@shared/template-view';
 import { entryAt } from './entry-source';
-import { duplicateOps, groupOf, layerRef, liveSet, moveIntoOps, moveStepOps, moveToPageOps, removeOps, type Group, type LayerSet } from './layer-set';
+import {
+  duplicateOps,
+  groupOf,
+  layerRef,
+  liveSet,
+  moveIntoOps,
+  moveStepOps,
+  moveToPageOps,
+  removeOps,
+  type Group,
+  type LayerSet
+} from './layer-set';
 import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
 import { listEditLabel } from './list-editor';
 import { heldContent, removalKey, type HeldContent } from './delete-content';
@@ -54,7 +122,16 @@ import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from '@shared/seoHandoff';
 import { aiFeaturesOn } from './ai-features';
-import { admittedRemote, aiChatOffered, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
+import {
+  admittedRemote,
+  aiChatOffered,
+  aiChatUnavailable,
+  aiHandoffOffered,
+  guestAiWaits,
+  isRemoteShell,
+  seoViewOffered,
+  shellRole
+} from './remote-session';
 import { openProjectSettings, openSiteSettings } from './site-settings';
 import type { SlotTarget } from '@shared/slot-target';
 import { aiRunning, projectBlock } from './blocked';
@@ -91,7 +168,11 @@ export function structuralTarget(ref: ElementRef | null, { state }: { state?: Pr
 function holds(state: ProjectState, target: ElementRef, ref: ElementRef | null): boolean {
   const tree = ref && ref.owner.kind === target.owner.kind && ref.owner.id === target.owner.id ? treeFor(state, ref.owner) : undefined;
   const seen = new Set<string>();
-  for (let id = tree && ref ? (ref.instancePath[0] ?? ref.nodeId) : null; tree && id && !seen.has(id); id = findParent(tree, id)?.parentId ?? null) {
+  for (
+    let id = tree && ref ? (ref.instancePath[0] ?? ref.nodeId) : null;
+    tree && id && !seen.has(id);
+    id = findParent(tree, id)?.parentId ?? null
+  ) {
     if (id === target.nodeId) return true;
     seen.add(id);
   }
@@ -112,7 +193,6 @@ function keepRefusal(st: ProjectState, t: ElementRef): string | null {
   }
 }
 
-
 /**
  * Ask what deleting `t` does with what it holds (#662): 'all' deletes it with everything inside it, 'keep' removes only
  * it and leaves what it held in its place, null does neither. When what it holds can't be kept without it, the
@@ -122,17 +202,38 @@ async function askDelete(st: ProjectState, t: ElementRef, label: string, held: H
   const n = held.items.length;
   const why = keepRefusal(st, t);
   const p = held.placements;
-  const placed = p ? `, including ${p === 1 ? 'a placed component with its own content' : `${p} placed components with their own content`}` : '';
+  const placed = p
+    ? `, including ${p === 1 ? 'a placed component with its own content' : `${p} placed components with their own content`}`
+    : '';
   const details: ConfirmDetail[] = [
     { kind: 'lose', text: `Delete all removes it and everything inside it${placed}.` },
-    why ? { kind: 'note', text: `What it holds can’t be kept: ${why}` } : { kind: 'keep', text: `Remove wrapper & keep content puts ${n === 1 ? 'that item' : `those ${n} items`} in its place.` },
+    why
+      ? { kind: 'note', text: `What it holds can’t be kept: ${why}` }
+      : { kind: 'keep', text: `Remove wrapper & keep content puts ${n === 1 ? 'that item' : `those ${n} items`} in its place.` },
     { kind: 'note', text: 'Reusable component definitions stay in the library.' },
     { kind: 'undo', text: why ? 'One Undo puts it all back.' : 'Either way, one Undo puts it all back.' }
   ];
   const ask = { title: `Delete “${label}”?`, icon: 'delete' as const, details };
-  if (why) return (await confirmDialog({ ...ask, body: `It holds ${itemCount(n)}, which ${n === 1 ? 'goes' : 'go'} with it.`, confirmLabel: 'Delete all', tone: 'caution' })) ? 'all' : null;
+  if (why)
+    return (await confirmDialog({
+      ...ask,
+      body: `It holds ${itemCount(n)}, which ${n === 1 ? 'goes' : 'go'} with it.`,
+      confirmLabel: 'Delete all',
+      tone: 'caution'
+    }))
+      ? 'all'
+      : null;
   // Keeping is the main choice and Delete all the one that loses work; Cancel, the safe one, takes the first focus.
-  const ok = await confirmDialog({ ...ask, body: n === 1 ? 'It holds 1 item. Delete that with it, or keep it where it is?' : `It holds ${n} items. Delete them with it, or keep them where they are?`, confirmLabel: 'Remove wrapper & keep content', cancelLabel: 'Delete all', stayLabel: 'Cancel' });
+  const ok = await confirmDialog({
+    ...ask,
+    body:
+      n === 1
+        ? 'It holds 1 item. Delete that with it, or keep it where it is?'
+        : `It holds ${n} items. Delete them with it, or keep them where they are?`,
+    confirmLabel: 'Remove wrapper & keep content',
+    cancelLabel: 'Delete all',
+    stayLabel: 'Cancel'
+  });
   return ok === null ? null : ok ? 'keep' : 'all';
 }
 
@@ -179,7 +280,8 @@ export async function deletePart(ref: ElementRef | null = getState().selection, 
       if (r && !r.ok) {
         const again = tries < 2 ? await api.project.snapshot().catch(() => null) : null;
         if (!here(opening)) return;
-        if (!again || !here(again.workspaceKey)) return giveUp(`${name} was not deleted: the project changed while it was. Delete it again.`);
+        if (!again || !here(again.workspaceKey))
+          return giveUp(`${name} was not deleted: the project changed while it was. Delete it again.`);
         snap = again;
         continue;
       }
@@ -212,7 +314,8 @@ export async function deleteSelection() {
   if (!t || !snap) return;
   // Locked content (#2404), what sits in it and what holds it are never deleted: say why.
   if (saidLocked(t)) return;
-  if (t.owner.kind === 'shell') return toast('The shared header and footer cannot be deleted. Hide either one on a page in its page settings instead.', 'error');
+  if (t.owner.kind === 'shell')
+    return toast('The shared header and footer cannot be deleted. Hide either one on a page in its page settings instead.', 'error');
   const opening = snap.workspaceKey;
   const key = [opening, t.owner.kind, t.owner.id, t.nodeId].join('\n');
   if (deleting.has(key)) return;
@@ -223,7 +326,9 @@ export async function deleteSelection() {
   /** Lets go of a selection that went with the change: in `st`, `t` or inside it (`within`), or `t` alone. */
   const letGo = (st: ProjectState, within: boolean) => {
     const sel = getState().selection;
-    const gone = within ? holds(st, t, sel) : !!sel && sel.owner.kind === t.owner.kind && sel.owner.id === t.owner.id && (sel.instancePath[0] ?? sel.nodeId) === t.nodeId;
+    const gone = within
+      ? holds(st, t, sel)
+      : !!sel && sel.owner.kind === t.owner.kind && sel.owner.id === t.owner.id && (sel.instancePath[0] ?? sel.nodeId) === t.nodeId;
     if (gone) setState({ selection: null });
   };
   const follow = focusInLayers();
@@ -264,7 +369,8 @@ export async function deleteSelection() {
         if (r && !r.ok) {
           const again = tries < 2 ? await api.project.snapshot().catch(() => null) : null;
           if (!here(opening)) return;
-          if (!again || !here(again.workspaceKey)) return giveUp(`${label} was not deleted: the project changed while it was. Delete it again.`);
+          if (!again || !here(again.workspaceKey))
+            return giveUp(`${label} was not deleted: the project changed while it was. Delete it again.`);
           snap = again;
           continue;
         }
@@ -285,7 +391,12 @@ export async function deleteSelection() {
         letGo(st, true);
         return toast(`Deleted ${label} and ${n} nested ${n === 1 ? 'item' : 'items'}`, 'info', undoAction(r));
       }
-      const r = await commitOps([{ type: 'node.removeKeepContent', owner: t.owner, nodeId: t.nodeId }], `${editLabel(st, 'Remove', t)}, keeping its content`, undefined, snap.revision);
+      const r = await commitOps(
+        [{ type: 'node.removeKeepContent', owner: t.owner, nodeId: t.nodeId }],
+        `${editLabel(st, 'Remove', t)}, keeping its content`,
+        undefined,
+        snap.revision
+      );
       if (!landed(r)) return;
       // What took its place first is selected, unless the author has moved on meanwhile. One alone: several picked
       // together would delete at once, without asking about any placement among them.
@@ -349,7 +460,10 @@ export async function moveSelection(dir: -1 | 1) {
   if (!info) return;
   const index = info.index + dir;
   if (index < 0 || index >= info.list.length) return;
-  const r = await commitOps([{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }], editLabel(s.snapshot.state, 'Move', t, dir < 0 ? 'up' : 'down'));
+  const r = await commitOps(
+    [{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }],
+    editLabel(s.snapshot.state, 'Move', t, dir < 0 ? 'up' : 'down')
+  );
   showMovedSelection(s.selection, r);
 }
 
@@ -383,7 +497,9 @@ export interface LayersPlan {
   anchor?: string;
 }
 
-type EditorPlace = Pick<ReturnType<typeof getState>, 'snapshot' | 'selection' | 'layerSet' | 'pageId' | 'definitionMode'> & { templateMode?: ReturnType<typeof getState>['templateMode'] };
+type EditorPlace = Pick<ReturnType<typeof getState>, 'snapshot' | 'selection' | 'layerSet' | 'pageId' | 'definitionMode'> & {
+  templateMode?: ReturnType<typeof getState>['templateMode'];
+};
 
 /**
  * The layers selected together, while they apply: the selection is one of them, they still sit side by side, and
@@ -406,7 +522,15 @@ export function planLayers(s: EditorPlace = getState()): LayersPlan | null {
   if (!snap) return null;
   const live = liveGroup(s);
   // The range starts at its anchor while that is still one of them, else at the selection.
-  if (live) return { snap, group: live, several: true, selection: s.selection, layerSet: s.layerSet, anchor: live.ids.includes(s.layerSet?.anchor ?? '') ? s.layerSet!.anchor : s.selection!.nodeId };
+  if (live)
+    return {
+      snap,
+      group: live,
+      several: true,
+      selection: s.selection,
+      layerSet: s.layerSet,
+      anchor: live.ids.includes(s.layerSet?.anchor ?? '') ? s.layerSet!.anchor : s.selection!.nodeId
+    };
   const t = structuralTarget(s.selection, { state: snap.state });
   const tree = t ? treeFor(snap.state, t.owner) : undefined;
   const group = t && tree ? groupOf(tree, t.owner, [t.nodeId]) : null;
@@ -435,8 +559,10 @@ function groupLabel(st: ProjectState, verb: string, g: Group, detail?: string): 
  * deleted, which a locked layer (#2404) never is; a copy of one is the author's (the project refuses one into a locked layer).
  */
 function lockedGroup(st: ProjectState, g: Group, moving = true): string | null {
-  if (g.owner.kind === 'shell') return 'The shared header and footer cannot be moved, duplicated or deleted here. Hide either one on a page in its page settings instead.';
-  if (g.owner.kind === 'component' && g.ids.includes(treeFor(st, g.owner)?.rootIds[0] ?? '')) return 'This is the component itself. Select layers inside it.';
+  if (g.owner.kind === 'shell')
+    return 'The shared header and footer cannot be moved, duplicated or deleted here. Hide either one on a page in its page settings instead.';
+  if (g.owner.kind === 'component' && g.ids.includes(treeFor(st, g.owner)?.rootIds[0] ?? ''))
+    return 'This is the component itself. Select layers inside it.';
   // A locked layer (#2404), one inside one, or one holding one.
   for (const id of moving ? g.ids : []) {
     const why = structuralLockWhy(st, layerRef(g.owner, id));
@@ -455,7 +581,10 @@ export function heldByLock(st: ProjectState, ref: ElementRef | null, group: Grou
 
 /** Whether the author is still where `plan` was made: the same selection (and the same layers with it: an Escape
  *  meanwhile kept just one), in the same opening of the project. */
-const stillOn = (plan: LayersPlan) => getState().selection === plan.selection && getState().layerSet === plan.layerSet && getState().snapshot?.workspaceKey === plan.snap.workspaceKey;
+const stillOn = (plan: LayersPlan) =>
+  getState().selection === plan.selection &&
+  getState().layerSet === plan.layerSet &&
+  getState().snapshot?.workspaceKey === plan.snap.workspaceKey;
 
 /**
  * Once the rows have caught up with a change made from Layers (copies made, a page opened), move keyboard focus to
@@ -477,7 +606,10 @@ export const focusInLayers = () => typeof document !== 'undefined' && !!document
 /** The selection that stands for `plan`'s layers once a change has made `ids` of them (in order): the same one selected, and the same anchor. */
 function resultSelection(plan: LayersPlan, ids: string[], owner: OwnerRef = plan.group.owner) {
   const at = (id: string | undefined) => Math.max(0, plan.group.ids.indexOf(id ?? ''));
-  return { selection: layerRef(owner, ids[at(plan.selection?.nodeId)]), layerSet: ids.length > 1 ? { owner, ids, anchor: ids[at(plan.anchor)] } : null };
+  return {
+    selection: layerRef(owner, ids[at(plan.selection?.nodeId)]),
+    layerSet: ids.length > 1 ? { owner, ids, anchor: ids[at(plan.anchor)] } : null
+  };
 }
 
 /**
@@ -487,7 +619,11 @@ function resultSelection(plan: LayersPlan, ids: string[], owner: OwnerRef = plan
 export const asPlanned = (shown: LayersPlan | null, act: (plan: LayersPlan | null) => Promise<void>) => (): Promise<void> | void => {
   if (!shown?.several) return act(shown);
   const now = planLayers();
-  const same = !!now?.several && now.snap.workspaceKey === shown.snap.workspaceKey && now.group.owner.id === shown.group.owner.id && now.group.ids.join() === shown.group.ids.join();
+  const same =
+    !!now?.several &&
+    now.snap.workspaceKey === shown.snap.workspaceKey &&
+    now.group.owner.id === shown.group.owner.id &&
+    now.group.ids.join() === shown.group.ids.join();
   if (!same) return toast('The layers selected changed while the menu was open. Choose again.', 'error');
   return act(now);
 };
@@ -549,12 +685,21 @@ export const WRAP_NAMES: Record<WrapKind, string> = { stack: 'Stack', row: 'Row'
  */
 export function planFor(ref: ElementRef | null, s: EditorPlace = getState()): LayersPlan | null {
   const live = planLayers(s);
-  if (live?.several && ref && !ref.instancePath.length && ref.owner.kind === live.group.owner.kind && ref.owner.id === live.group.owner.id && live.group.ids.includes(ref.nodeId)) return live;
+  if (
+    live?.several &&
+    ref &&
+    !ref.instancePath.length &&
+    ref.owner.kind === live.group.owner.kind &&
+    ref.owner.id === live.group.owner.id &&
+    live.group.ids.includes(ref.nodeId)
+  )
+    return live;
   return planOne(ref, s);
 }
 
 /** What a menu naming `ref` alone acts on (the canvas's: it lets go of the layers selected with it). */
-export const planOne = (ref: ElementRef | null, s: EditorPlace = getState()): LayersPlan | null => planLayers({ ...s, selection: ref, layerSet: null });
+export const planOne = (ref: ElementRef | null, s: EditorPlace = getState()): LayersPlan | null =>
+  planLayers({ ...s, selection: ref, layerSet: null });
 
 /**
  * Which of Wrap and Ungroup a menu offers for `plan`'s layers: Wrap for anything but a page's (or layout's) sections and
@@ -577,7 +722,8 @@ function nothingPlanned(verb: string) {
   const s = getState();
   const st = s.snapshot?.state;
   const sel = s.selection;
-  if (st && sel && !sel.instancePath.length && sel.owner.kind === 'component' && treeFor(st, sel.owner)?.rootIds[0] === sel.nodeId) toast(`This is the component itself, so it can’t be ${verb}. Select layers inside it.`, 'error');
+  if (st && sel && !sel.instancePath.length && sel.owner.kind === 'component' && treeFor(st, sel.owner)?.rootIds[0] === sel.nodeId)
+    toast(`This is the component itself, so it can’t be ${verb}. Select layers inside it.`, 'error');
 }
 
 /**
@@ -589,14 +735,27 @@ function nothingPlanned(verb: string) {
  */
 export function followChange(workspaceKey: string): { still: () => boolean; stop: () => void } {
   const start = getState();
-  const view = (s: State) => [s.pageId, s.definitionMode?.definitionId ?? null, s.templateMode?.collectionId ?? null, s.mode, activeWorkspace(s), s.snapshot?.workspaceKey].join('\n');
+  const view = (s: State) =>
+    [
+      s.pageId,
+      s.definitionMode?.definitionId ?? null,
+      s.templateMode?.collectionId ?? null,
+      s.mode,
+      activeWorkspace(s),
+      s.snapshot?.workspaceKey
+    ].join('\n');
   let follow = start.snapshot?.workspaceKey === workspaceKey;
   const stop = useStore.subscribe((now, prev) => {
     if (!follow) return;
     // A slot picked for Insert leaves the selection empty, and is moving on all the same.
     if (view(now) !== view(start) || (now.slotTarget && now.slotTarget !== prev.slotTarget)) follow = false;
     else if (now.selection !== prev.selection || now.layerSet !== prev.layerSet)
-      follow = now.snapshot !== prev.snapshot && prev.selection === start.selection && prev.layerSet === start.layerSet && !now.selection && !now.layerSet;
+      follow =
+        now.snapshot !== prev.snapshot &&
+        prev.selection === start.selection &&
+        prev.layerSet === start.layerSet &&
+        !now.selection &&
+        !now.layerSet;
   });
   return { still: () => follow, stop };
 }
@@ -615,7 +774,9 @@ export async function wrapLayers(kind: WrapKind, plan = planLayers(), follow = f
   const op: EditOperation = { type: 'node.wrap', owner: g.owner, nodeIds: g.ids, primitive: kind };
   const name = groupName(st, g);
   const watch = followChange(plan.snap.workspaceKey);
-  const r = await commitOps([op], `Wrap ${name} in ${WRAP_NAMES[kind]} ${placeWords(st, g.owner)}`, undefined, plan.snap.revision).finally(watch.stop);
+  const r = await commitOps([op], `Wrap ${name} in ${WRAP_NAMES[kind]} ${placeWords(st, g.owner)}`, undefined, plan.snap.revision).finally(
+    watch.stop
+  );
   if (!r?.ok || getState().snapshot?.workspaceKey !== r.workspaceKey) return false;
   const id = r.results?.[0]?.nodeId;
   if (typeof id === 'string' && watch.still()) {
@@ -708,16 +869,31 @@ export async function moveToPage(pageId: string, plan = planLayers(), follow = f
   const stopWatching = useStore.subscribe((now, prev) => {
     if (!followMove) return;
     // The post writer or the SEO view opened meanwhile is where the author went (#578, #700).
-    if (now.pageId !== start.pageId || now.definitionMode || now.mode !== start.mode || activeWorkspace(now) || now.snapshot?.workspaceKey !== plan.snap.workspaceKey) {
+    if (
+      now.pageId !== start.pageId ||
+      now.definitionMode ||
+      now.mode !== start.mode ||
+      activeWorkspace(now) ||
+      now.snapshot?.workspaceKey !== plan.snap.workspaceKey
+    ) {
       followMove = false;
     } else if (now.selection !== prev.selection || now.layerSet !== prev.layerSet) {
       // The move's snapshot clears the old selection before the apply reply supplies the new IDs.
       followMove =
-        now.snapshot !== prev.snapshot && now.snapshot?.revision === plan.snap.revision + 1 &&
-        prev.selection === plan.selection && prev.layerSet === plan.layerSet && !now.selection && !now.layerSet;
+        now.snapshot !== prev.snapshot &&
+        now.snapshot?.revision === plan.snap.revision + 1 &&
+        prev.selection === plan.selection &&
+        prev.layerSet === plan.layerSet &&
+        !now.selection &&
+        !now.layerSet;
     }
   });
-  const r = await commitOps(ops, `Move ${plan.several ? groupCount(g) : name} from ${from} to ${dest.title}`, undefined, plan.snap.revision).finally(stopWatching);
+  const r = await commitOps(
+    ops,
+    `Move ${plan.several ? groupCount(g) : name} from ${from} to ${dest.title}`,
+    undefined,
+    plan.snap.revision
+  ).finally(stopWatching);
   if (!r?.ok) return null;
   const ids = (r.results ?? []).slice(0, g.ids.length).map((x) => x.nodeId);
   if (ids.length !== g.ids.length || !ids.every((id): id is string => typeof id === 'string')) return null;
@@ -729,7 +905,9 @@ export async function moveToPage(pageId: string, plan = planLayers(), follow = f
     setState({ layerSet });
     if (follow) focusSelectedRow();
   }
-  const note = broken ? ` ${broken === 1 ? 'A link now goes' : `${broken} links now go`} to a section that isn’t there (moved from ${from}): Project health lists ${broken === 1 ? 'it' : 'them'}.` : '';
+  const note = broken
+    ? ` ${broken === 1 ? 'A link now goes' : `${broken} links now go`} to a section that isn’t there (moved from ${from}): Project health lists ${broken === 1 ? 'it' : 'them'}.`
+    : '';
   toast(`Moved ${name} to the end of ${dest.title}.${note}`, broken ? 'error' : 'info', undoAction(r));
   return ids;
 }
@@ -741,7 +919,13 @@ export { elementWhere, nodeBefore, nodeLabel } from '@shared/insert-at';
  *  placed component counts as the placement, see insertAt), in the project as this window has it (or as `snapshot`
  *  has it). `definitionId`: the component being inserted (see placeFor). `target`: a slot picked for Insert to fill,
  *  which takes everything (see insertAt). */
-export function insertionPoint(kind: InsertRole, from: ElementRef | null = getState().selection, snapshot: ProjectSnapshot | null = getState().snapshot, definitionId?: string, target: SlotTarget | null = null): InsertAt | null {
+export function insertionPoint(
+  kind: InsertRole,
+  from: ElementRef | null = getState().selection,
+  snapshot: ProjectSnapshot | null = getState().snapshot,
+  definitionId?: string,
+  target: SlotTarget | null = null
+): InsertAt | null {
   const owner = currentOwner();
   if (!snapshot || !owner) return null;
   return insertAt(snapshot.state, owner, kind, from, definitionId, target);
@@ -752,10 +936,16 @@ export function insertionPoint(kind: InsertRole, from: ElementRef | null = getSt
  * is). A slot's placeholder goes where the Slots section puts a new one (see slotInsertAt), in the design being edited
  * only.
  */
-export function insertPlan(spec: InsertSpec, snapshot: ProjectSnapshot | null = getState().snapshot): { role: InsertRole; at: InsertAt | null } {
+export function insertPlan(
+  spec: InsertSpec,
+  snapshot: ProjectSnapshot | null = getState().snapshot
+): { role: InsertRole; at: InsertAt | null } {
   if (spec.primitive === 'slot') {
     const owner = currentOwner();
-    return { role: 'element', at: snapshot && owner?.kind === 'component' ? slotInsertAt(snapshot.state, owner.id, getState().selection) : null };
+    return {
+      role: 'element',
+      at: snapshot && owner?.kind === 'component' ? slotInsertAt(snapshot.state, owner.id, getState().selection) : null
+    };
   }
   const role = snapshot ? insertRole(snapshot.state, spec) : spec.primitive ? 'element' : 'section';
   const at = insertionPoint(role, getState().selection, snapshot, spec.definitionId, getState().slotTarget);
@@ -790,11 +980,21 @@ export async function insert(spec: InsertSpec, label: string, tile?: unknown, ch
   // something else: what they chose stays chosen.
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, id) };
   const now = getState();
-  const view = (v: typeof now) => [v.snapshot?.workspaceKey, v.pageId, v.templateMode?.collectionId, v.templateMode?.entryId, v.templateMode?.archive, v.definitionMode?.definitionId, activeWorkspace(v)].join('\u0000');
+  const view = (v: typeof now) =>
+    [
+      v.snapshot?.workspaceKey,
+      v.pageId,
+      v.templateMode?.collectionId,
+      v.templateMode?.entryId,
+      v.templateMode?.archive,
+      v.definitionMode?.definitionId,
+      activeWorkspace(v)
+    ].join('\u0000');
   if (checked && (view(now) !== view(from) || !sameRef(now.selection, from.selection))) return done?.entryId;
   if (now.mode === 'edit') markArrival(ref);
   setState({ selection: ref, ...placedPanel(getState()) });
-  if (now.pageId === from.pageId && now.templateMode === from.templateMode && now.definitionMode === from.definitionMode) claimForInsert(tile, ref);
+  if (now.pageId === from.pageId && now.templateMode === from.templateMode && now.definitionMode === from.definitionMode)
+    claimForInsert(tile, ref);
   return done?.entryId;
 }
 
@@ -814,7 +1014,15 @@ export async function insertPattern(packId: string, patternId: string, label: st
   const { problem } = await prepareSamples(api.project, pack, pattern.tree);
   if (problem) toast(`The pattern’s sample pictures couldn’t be added: ${problem}`, 'info');
   const from = getState();
-  const op: EditOperation = { type: 'pattern.insert', owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), ...(at.index !== undefined ? { index: at.index } : {}), patternId, ...(packId === snap.state.site.themeId ? {} : { packId }) };
+  const op: EditOperation = {
+    type: 'pattern.insert',
+    owner: at.owner,
+    parentId: at.parentId,
+    ...(at.slot !== undefined ? { slot: at.slot } : {}),
+    ...(at.index !== undefined ? { index: at.index } : {}),
+    patternId,
+    ...(packId === snap.state.site.themeId ? {} : { packId })
+  };
   const done = await commitOps([op], `Insert ${label} ${placeWords(snap.state, at.owner)}`);
   const first = done?.ok ? (done.results?.[0]?.nodeId as string | undefined) : undefined;
   if (!first) return;
@@ -832,7 +1040,14 @@ export async function insertPattern(packId: string, patternId: string, label: st
  * cue once the page shows it, and said where it went, with an Undo. Returns whether it was inserted. `tile`: the Insert
  * tile dragged from, if any (see claimForInsert).
  */
-export async function insertHere(spec: InsertSpec, name: string, role: InsertRole, at: InsertAt, snap: ProjectSnapshot, tile?: unknown): Promise<boolean> {
+export async function insertHere(
+  spec: InsertSpec,
+  name: string,
+  role: InsertRole,
+  at: InsertAt,
+  snap: ProjectSnapshot,
+  tile?: unknown
+): Promise<boolean> {
   if (getState().snapshot?.workspaceKey !== snap.workspaceKey) return false;
   const w = whereFor(snap.state, at, role);
   const from = getState();
@@ -876,7 +1091,12 @@ export async function emptySlot(ref: ElementRef, slot: string, how: 'move' | 'cl
   const def = node?.kind === 'instance' ? snap.state.components[node.definitionId] : undefined;
   const label = slotTitle(def, slot);
   const what = subjectWords(snap.state, ref);
-  const r = await commitOps(ops, how === 'move' ? `Move ${label} content out of ${what}` : `Clear ${label} of ${what}`, undefined, snap.revision);
+  const r = await commitOps(
+    ops,
+    how === 'move' ? `Move ${label} content out of ${what}` : `Clear ${label} of ${what}`,
+    undefined,
+    snap.revision
+  );
   if (!r?.ok || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
   toast(how === 'move' ? `Moved what “${label}” held to just after ${what}.` : `Cleared “${label}” of ${what}.`, 'info', undoAction(r));
 }
@@ -932,18 +1152,45 @@ export async function dropAsset(assetId: string, target: ImageTarget, revision: 
   if (!field) return false;
   const name = snap.state.assets.assets[assetId].name.trim() || 'the image';
   const owner = target.owner;
-  const r = await commitOps(imageDropOps(owner, field, assetId), target.unfilled ? `Place ${name}` : `Replace with ${name}`, undefined, revision);
+  const r = await commitOps(
+    imageDropOps(owner, field, assetId),
+    target.unfilled ? `Place ${name}` : `Replace with ${name}`,
+    undefined,
+    revision
+  );
   // Refused, and said why (the project changed meanwhile, the AI started): that change's own record reports it.
   if (!r) return false;
   const now = getState();
-  if (now.snapshot?.workspaceKey === r.workspaceKey && now.pageId === start.pageId && now.mode === 'edit' && !now.definitionMode && !now.templateMode && now.selection === start.selection) {
+  if (
+    now.snapshot?.workspaceKey === r.workspaceKey &&
+    now.pageId === start.pageId &&
+    now.mode === 'edit' &&
+    !now.definitionMode &&
+    !now.templateMode &&
+    now.selection === start.selection
+  ) {
     const ref: ElementRef = { owner, instancePath: [], nodeId: field.nodeId };
     markArrival(ref);
     // Its inspector opens, at the field (in a gallery or team, the changed item's row), only if the author has not
     // moved the dock meanwhile (to another view, or the AI column in its place, say).
     const dock = now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen;
-    const focus = dock && field.prop !== undefined ? inspectorFocusRequest({ opening: r.workspaceKey, owner, nodeId: field.nodeId, prop: field.prop, ...(field.itemId !== undefined ? { itemId: field.itemId } : {}), ...(field.field !== undefined ? { field: field.field } : {}), label: target.label }) : undefined;
-    setState({ selection: ref, ...(dock ? { rightTab: 'inspect' as const, dockOpen: true } : {}), ...(focus ? { inspectorFocus: focus } : {}) });
+    const focus =
+      dock && field.prop !== undefined
+        ? inspectorFocusRequest({
+            opening: r.workspaceKey,
+            owner,
+            nodeId: field.nodeId,
+            prop: field.prop,
+            ...(field.itemId !== undefined ? { itemId: field.itemId } : {}),
+            ...(field.field !== undefined ? { field: field.field } : {}),
+            label: target.label
+          })
+        : undefined;
+    setState({
+      selection: ref,
+      ...(dock ? { rightTab: 'inspect' as const, dockOpen: true } : {}),
+      ...(focus ? { inspectorFocus: focus } : {})
+    });
   }
   toast(target.unfilled ? `Placed “${name}” as ${target.label}.` : `Replaced ${target.label} with “${name}”.`, 'info', undoAction(r));
   return true;
@@ -974,7 +1221,15 @@ export async function dropAssetAt(assetId: string, at: InsertAt, revision: numbe
   // Refused, and said why (the project changed meanwhile, the AI started): that change's own record reports it.
   if (!r) return false;
   const now = getState();
-  if (r.results?.some((x) => x?.nodeId === nodeId) && now.snapshot?.workspaceKey === r.workspaceKey && now.pageId === owner.id && now.mode === 'edit' && !now.definitionMode && !now.templateMode && now.selection === start.selection) {
+  if (
+    r.results?.some((x) => x?.nodeId === nodeId) &&
+    now.snapshot?.workspaceKey === r.workspaceKey &&
+    now.pageId === owner.id &&
+    now.mode === 'edit' &&
+    !now.definitionMode &&
+    !now.templateMode &&
+    now.selection === start.selection
+  ) {
     const ref: ElementRef = { owner, instancePath: [], nodeId };
     markArrival(ref);
     // Its inspector opens only if the author has not moved the dock meanwhile (to the AI, say), and not over the AI
@@ -1006,7 +1261,12 @@ export function imagePlacement(snap: ProjectSnapshot | null = getState().snapsho
   // The node it goes after is named by ID: two Galleries side by side share a label, and can trade places.
   const before = nodeBefore(snap.state, at.owner, at.parentId, at.slot, at.index);
   // The words Assets shows; the container's name is the Insert panel's, and renaming it moves nothing.
-  return { at, where, page: page.title, key: JSON.stringify([snap.workspaceKey, at, before, { lead: where.lead, target: where.target, node: where.node }]) };
+  return {
+    at,
+    where,
+    page: page.title,
+    key: JSON.stringify([snap.workspaceKey, at, before, { lead: where.lead, target: where.target, node: where.node }])
+  };
 }
 
 /**
@@ -1047,19 +1307,32 @@ export async function placeAsset(assetId: string, shown: string): Promise<boolea
       const name = asset.name.trim() || 'the image';
       const nodeId = newId('n');
       const owner = p.at.owner;
-      const r = await commitOps(imageInsertOps(p.at, asset.id, nodeId), `Place ${name} ${placeWords(snap.state, owner)}`, undefined, snap.revision, { replanStale: tries < 2 });
+      const r = await commitOps(
+        imageInsertOps(p.at, asset.id, nodeId),
+        `Place ${name} ${placeWords(snap.state, owner)}`,
+        undefined,
+        snap.revision,
+        { replanStale: tries < 2 }
+      );
       // Refused, and said why (the AI started, the project changed again): that change's own record reports it.
       if (!r) return false;
       if (!r.ok) {
         snap = await api.project.snapshot().catch(() => null);
-        if (!snap && getState().snapshot?.workspaceKey === opening) return refuse('The image was not placed: the project could not be checked again. Try placing it again.');
+        if (!snap && getState().snapshot?.workspaceKey === opening)
+          return refuse('The image was not placed: the project could not be checked again. Try placing it again.');
         continue;
       }
       const now = getState();
       // Selected only while the author is still where it was placed and has not selected something else; its
       // inspector opens only if the author has not moved the dock meanwhile (to the AI, say), and not over the AI column
       // showing: the new image is then what the AI's next message is about (#3357).
-      if (now.snapshot?.workspaceKey === r.workspaceKey && now.pageId === owner.id && now.mode === 'edit' && !now.definitionMode && now.selection === start.selection) {
+      if (
+        now.snapshot?.workspaceKey === r.workspaceKey &&
+        now.pageId === owner.id &&
+        now.mode === 'edit' &&
+        !now.definitionMode &&
+        now.selection === start.selection
+      ) {
         const ref: ElementRef = { owner, instancePath: [], nodeId };
         markArrival(ref);
         setState({ selection: ref, ...(rightSideKey(now) === rightSideKey(start) ? inspectUnlessAi(now) : {}) });
@@ -1092,11 +1365,19 @@ function inlineField(node: GraphNode | undefined): { field: 'text' | 'label'; va
 function applyTyped(operations: EditOperation[], label: string, text: string | RichText, state: ProjectState) {
   // `text` is what the author typed, before it is put in its stored form (a copyright line's `{year}`).
   const typed = typeof text === 'string' ? text : richTextToMarkdown(text, state.pages);
-  return claimRefusals((e) => {
-    if ((e.code !== 'INVALID_ARGUMENT' && e.code !== 'CANCELLED') || (e.details as { said?: string } | undefined)?.said === SAID_ELSEWHERE.said || !typed.trim()) return false;
-    toast(e.message, 'error', copyTextAction(typed, label));
-    return true;
-  }, () => applyOps(operations, label));
+  return claimRefusals(
+    (e) => {
+      if (
+        (e.code !== 'INVALID_ARGUMENT' && e.code !== 'CANCELLED') ||
+        (e.details as { said?: string } | undefined)?.said === SAID_ELSEWHERE.said ||
+        !typed.trim()
+      )
+        return false;
+      toast(e.message, 'error', copyTextAction(typed, label));
+      return true;
+    },
+    () => applyOps(operations, label)
+  );
 }
 
 /** The most characters a field takes: a plain text property's limit, rich text's, or null when nothing limits it. */
@@ -1114,9 +1395,13 @@ export function canvasTextLimit(snapshot: ProjectSnapshot, edit: { ref: ElementR
   if (edit.code) {
     const t = edit.code;
     const placement = treeFor(state, t.owner)?.nodes[t.nodeId];
-    const def = placement?.kind === 'instance' && Object.hasOwn(state.components, placement.definitionId) ? state.components[placement.definitionId] : undefined;
+    const def =
+      placement?.kind === 'instance' && Object.hasOwn(state.components, placement.definitionId)
+        ? state.components[placement.definitionId]
+        : undefined;
     const prop = def && Object.hasOwn(def.properties, t.prop) ? def.properties[t.prop] : undefined;
-    const schema = t.field === undefined ? prop : prop?.type === 'list' && Object.hasOwn(prop.fields, t.field) ? prop.fields[t.field] : undefined;
+    const schema =
+      t.field === undefined ? prop : prop?.type === 'list' && Object.hasOwn(prop.fields, t.field) ? prop.fields[t.field] : undefined;
     return schema ? schemaTextLimit(schema, t.rich) : t.rich ? MAX_RICH_CHARS : null;
   }
   const ref = edit.ref;
@@ -1127,7 +1412,11 @@ export function canvasTextLimit(snapshot: ProjectSnapshot, edit: { ref: ElementR
   const rich = node?.kind === 'text' && !!node.rich;
   if (!isBinding(target.value)) return schemaTextLimit(undefined, rich);
   // A placement's text shows its property; a component's own design, edited everywhere, its property's default.
-  const def = ref.instancePath.length ? r.def : ref.owner.kind === 'component' && Object.hasOwn(state.components, ref.owner.id) ? state.components[ref.owner.id] : undefined;
+  const def = ref.instancePath.length
+    ? r.def
+    : ref.owner.kind === 'component' && Object.hasOwn(state.components, ref.owner.id)
+      ? state.components[ref.owner.id]
+      : undefined;
   if (!def) return null;
   const binding = target.value;
   if ('$prop' in binding) return schemaTextLimit(propBindingSchema(def.properties, binding), rich);
@@ -1142,14 +1431,16 @@ export function canvasTextLimit(snapshot: ProjectSnapshot, edit: { ref: ElementR
  * (`limit`, when the field has one), too long to send at all, or formatted too intricately to copy (`structure`).
  */
 export function canvasTooLargeReport(cancel: { length?: unknown; structure?: unknown }, limit: number | null): string {
-  if (cancel.structure === true) return 'That text has too much formatting to keep, so it was not kept. Paste it in smaller parts, or with Paste and Match Style.';
+  if (cancel.structure === true)
+    return 'That text has too much formatting to keep, so it was not kept. Paste it in smaller parts, or with Paste and Match Style.';
   const length = typeof cancel.length === 'number' && Number.isInteger(cancel.length) && cancel.length > 0 ? cancel.length : null;
   if (length !== null && limit !== null && length > limit) return `That text was not kept: ${tooLongMessage(length, limit)}`;
   return `That text is too long to send from the page${length !== null ? ` (${length} characters)` : ''}, so it was not kept.`;
 }
 
 /** Whether a text shows a placement's copyright line, which the page shows with its `{year}` as the year. */
-const showsCopyright = (value: unknown): boolean => isBinding(value) && '$prop' in value && value.$prop === COPYRIGHT_PROP && value.field === undefined;
+const showsCopyright = (value: unknown): boolean =>
+  isBinding(value) && '$prop' in value && value.$prop === COPYRIGHT_PROP && value.field === undefined;
 
 /** Whether an edit leaves the field as it was. Rich text compares as canonical blocks, plain text as a string. */
 function sameValue(current: unknown, next: string | RichText): boolean {
@@ -1185,7 +1476,12 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   // A repeated item without the field shows the field's default, which is what the edit started from.
   const current = shownOrDefault(snapshot.state, ref, target.value);
   // The links the page showed as words alone come back on them: the edit could not carry them (#2278).
-  if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state, () => !siteFeedGap(snapshot.state)));
+  if (Array.isArray(text))
+    text = keepUnshownLinks(
+      current,
+      text,
+      linkShown(snapshot.state, () => !siteFeedGap(snapshot.state))
+    );
   // A copyright line showing the current year keeps its `{year}` where the edit left the year it showed.
   if (showsCopyright(target.value)) text = keptCopyrightYear(current, text);
   // Nothing to store (an empty line added at the end, say): the page shows the text as stored again.
@@ -1203,7 +1499,15 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   }
   // The element as the page shows it ("Edit Heading on About"), in a component's design when edited everywhere.
   const label = editLabel(snapshot.state, 'Edit', ref);
-  if (!ref.instancePath.length) return (await applyTyped([{ type: 'node.setContent', owner: ref.owner, nodeId: ref.nodeId, field: target.field, value: text }], label, typed, snapshot.state)) ? undefined : 'restore';
+  if (!ref.instancePath.length)
+    return (await applyTyped(
+      [{ type: 'node.setContent', owner: ref.owner, nodeId: ref.nodeId, field: target.field, value: text }],
+      label,
+      typed,
+      snapshot.state
+    ))
+      ? undefined
+      : 'restore';
   if (ref.instancePath.length > 1) {
     toast('Edit nested component text from the inspector.', 'error');
     return 'restore';
@@ -1216,14 +1520,39 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   }
   if ('$prop' in binding) {
     // Text bound to one field of an object property changes that field alone.
-    if (!(await applyTyped([{ type: 'instance.setProp', owner: ref.owner, nodeId: instId, prop: binding.$prop, ...(binding.field !== undefined ? { field: binding.field } : {}), value: text }], label, typed, snapshot.state))) return 'restore';
+    if (
+      !(await applyTyped(
+        [
+          {
+            type: 'instance.setProp',
+            owner: ref.owner,
+            nodeId: instId,
+            prop: binding.$prop,
+            ...(binding.field !== undefined ? { field: binding.field } : {}),
+            value: text
+          }
+        ],
+        label,
+        typed,
+        snapshot.state
+      ))
+    )
+      return 'restore';
   } else {
     // The list the repeated item belongs to: the one the enclosing repeat shows (matching field names alone
     // cannot tell a footer's links from its contact links).
     const listProp = listPropFor(r.def!, ref.nodeId);
     const itemId = ref.itemPath?.[ref.itemPath.length - 1];
     if (!listProp || !itemId) return 'restore';
-    if (!(await applyTyped([{ type: 'instance.setProp', owner: ref.owner, nodeId: instId, prop: listProp, itemId, field: binding.$item, value: text }], label, typed, snapshot.state))) return 'restore';
+    if (
+      !(await applyTyped(
+        [{ type: 'instance.setProp', owner: ref.owner, nodeId: instId, prop: listProp, itemId, field: binding.$item, value: text }],
+        label,
+        typed,
+        snapshot.state
+      ))
+    )
+      return 'restore';
   }
 }
 
@@ -1255,7 +1584,11 @@ export function showsCodeText(snapshot: ProjectSnapshot, t: CodeTextTarget, show
  * in `snapshot` (see commitText): the inspector's own operation, one change. 'restore' asks the page to put back the
  * text it showed.
  */
-export async function commitCodeText(t: CodeTextTarget, text: string | RichText, snapshot = getState().snapshot): Promise<'restore' | void> {
+export async function commitCodeText(
+  t: CodeTextTarget,
+  text: string | RichText,
+  snapshot = getState().snapshot
+): Promise<'restore' | void> {
   if (!snapshot) return;
   if (!codeTextIn(snapshot, t)) return 'restore';
   // A list connected to a collection since the edit began keeps its stored items, which the engine would still
@@ -1266,7 +1599,12 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
   }
   const current = codeTextShown(snapshot.state, t);
   // The links the page showed as words alone come back on them, as in any other text (#2278).
-  if (Array.isArray(text)) text = keepUnshownLinks(current, text, linkShown(snapshot.state, () => !siteFeedGap(snapshot.state)));
+  if (Array.isArray(text))
+    text = keepUnshownLinks(
+      current,
+      text,
+      linkShown(snapshot.state, () => !siteFeedGap(snapshot.state))
+    );
   if (sameValue(current, text)) return 'restore';
   if (typeof text === 'string' && !text.trim() && codeTextFollowsPage(snapshot.state, t)) {
     toast('This card shows its page’s text while it has none of its own. Type different text to show it here instead.', 'info');
@@ -1275,11 +1613,29 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
   // Named as the inspector names the same change: a list item's field by its item and list. An object's field is set
   // alone, the object's other fields kept as they are.
   const placement = { owner: t.owner, instancePath: [], nodeId: t.nodeId };
-  const label = t.itemId === undefined ? fieldLabel(snapshot.state, t.label, placement) : listEditLabel(snapshot.state, t.owner, t.nodeId, t.prop, { kind: 'field', itemId: t.itemId, field: t.field! }, fieldLabel(snapshot.state, t.label, placement));
+  const label =
+    t.itemId === undefined
+      ? fieldLabel(snapshot.state, t.label, placement)
+      : listEditLabel(
+          snapshot.state,
+          t.owner,
+          t.nodeId,
+          t.prop,
+          { kind: 'field', itemId: t.itemId, field: t.field! },
+          fieldLabel(snapshot.state, t.label, placement)
+        );
   const op: EditOperation =
     t.field === undefined
       ? { type: 'instance.setProp', owner: t.owner, nodeId: t.nodeId, prop: t.prop, value: text }
-      : { type: 'instance.setProp', owner: t.owner, nodeId: t.nodeId, prop: t.prop, ...(t.itemId !== undefined ? { itemId: t.itemId } : {}), field: t.field, value: text };
+      : {
+          type: 'instance.setProp',
+          owner: t.owner,
+          nodeId: t.nodeId,
+          prop: t.prop,
+          ...(t.itemId !== undefined ? { itemId: t.itemId } : {}),
+          field: t.field,
+          value: text
+        };
   if (!(await applyTyped([op], label, text, snapshot.state))) return 'restore';
 }
 
@@ -1289,10 +1645,18 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
  * item or object field a placement's text shows), so text kept through a crash (#3839) can tell its element still
  * writes where it did. Null when the element no longer has text to write.
  */
-export function canvasTextAt(snapshot: ProjectSnapshot, edit: { ref: ElementRef; code?: CodeTextTarget }): { key: string; value: unknown } | null {
+export function canvasTextAt(
+  snapshot: ProjectSnapshot,
+  edit: { ref: ElementRef; code?: CodeTextTarget }
+): { key: string; value: unknown } | null {
   if (edit.code) {
     const t = codeTextIn(snapshot, edit.code);
-    return t ? { key: JSON.stringify(['code', t.owner, t.nodeId, t.prop, t.itemId ?? null, t.field ?? null, t.rich]), value: codeTextShown(snapshot.state, t) } : null;
+    return t
+      ? {
+          key: JSON.stringify(['code', t.owner, t.nodeId, t.prop, t.itemId ?? null, t.field ?? null, t.rich]),
+          value: codeTextShown(snapshot.state, t)
+        }
+      : null;
   }
   const ref = edit.ref;
   const r = resolveRef(snapshot.state, ref);
@@ -1301,11 +1665,28 @@ export function canvasTextAt(snapshot: ProjectSnapshot, edit: { ref: ElementRef;
   if (!target) return null;
   const value = shownOrDefault(snapshot.state, ref, target.value);
   const rich = node?.kind === 'text' && !!node.rich;
-  if (!ref.instancePath.length) return { key: JSON.stringify(['node', ref.owner, ref.nodeId, target.field, rich, isBinding(target.value) ? target.value : null]), value };
+  if (!ref.instancePath.length)
+    return {
+      key: JSON.stringify(['node', ref.owner, ref.nodeId, target.field, rich, isBinding(target.value) ? target.value : null]),
+      value
+    };
   const binding = target.value;
-  if (!isBinding(binding) || '$entry' in binding) return { key: JSON.stringify(['design', ref.owner, ref.instancePath, ref.nodeId, rich]), value };
-  if ('$prop' in binding) return { key: JSON.stringify(['prop', ref.owner, ref.instancePath, binding.$prop, binding.field ?? null, rich]), value };
-  return { key: JSON.stringify(['item', ref.owner, ref.instancePath, r.def ? (listPropFor(r.def, ref.nodeId) ?? null) : null, ref.itemPath ?? null, binding.$item, rich]), value };
+  if (!isBinding(binding) || '$entry' in binding)
+    return { key: JSON.stringify(['design', ref.owner, ref.instancePath, ref.nodeId, rich]), value };
+  if ('$prop' in binding)
+    return { key: JSON.stringify(['prop', ref.owner, ref.instancePath, binding.$prop, binding.field ?? null, rich]), value };
+  return {
+    key: JSON.stringify([
+      'item',
+      ref.owner,
+      ref.instancePath,
+      r.def ? (listPropFor(r.def, ref.nodeId) ?? null) : null,
+      ref.itemPath ?? null,
+      binding.$item,
+      rich
+    ]),
+    value
+  };
 }
 
 /** Whether `next`, text typed on the canvas, is what a field showing `current` holds (see sameValue). */
@@ -1314,7 +1695,13 @@ export const sameCanvasText = (current: unknown, next: string | RichText): boole
 /** Whether a code placement's marked text can be typed over on the canvas now. */
 export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is CodeTextTarget {
   const s = getState();
-  if (!t || !s.snapshot || !codeTextIn(s.snapshot, t) || selectionLock(s.snapshot.state, { owner: t.owner, instancePath: [], nodeId: t.nodeId })) return false;
+  if (
+    !t ||
+    !s.snapshot ||
+    !codeTextIn(s.snapshot, t) ||
+    selectionLock(s.snapshot.state, { owner: t.owner, instancePath: [], nodeId: t.nodeId })
+  )
+    return false;
   // A live session's viewer types nothing on the host's page (#2778).
   if (shellRole(s) === 'viewer') return false;
   // A live session's copy editor types on the page only into the copy the host lets it change (#1318, #2191), and
@@ -1329,7 +1716,9 @@ export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is Co
  * editor's Edit text begins on when the selection is a code placement or one of its parts (#2263). Null when none is,
  * and while a component is edited everywhere, where a double-click types over none either.
  */
-export function chromeCodeText(texts: readonly (BridgeDesc & { bind: string; rich: boolean })[]): { desc: BridgeDesc; code: CodeTextTarget } | null {
+export function chromeCodeText(
+  texts: readonly (BridgeDesc & { bind: string; rich: boolean })[]
+): { desc: BridgeDesc; code: CodeTextTarget } | null {
   const s = getState();
   if (!s.snapshot || s.definitionMode) return null;
   for (const { rich, ...desc } of texts) {
@@ -1361,7 +1750,8 @@ export function canInlineEdit(ref: ElementRef): boolean {
   if (!ref.instancePath.length) return !isBinding(target.value);
   if (ref.instancePath.length !== 1 || !isBinding(target.value)) return false;
   // A card of a list showing a collection shows its entry's words, changed only in that entry (#3018).
-  if ('$item' in target.value && entryAt(s.snapshot.state, ref, s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null)) return false;
+  if ('$item' in target.value && entryAt(s.snapshot.state, ref, s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null))
+    return false;
   const inst = resolveRef(s.snapshot.state, { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] }).node;
   const placed = '$prop' in target.value && inst?.kind === 'instance' ? inst.props[target.value.$prop] : undefined;
   return !(placed && typeof placed === 'object' && '$entry' in placed);
@@ -1387,7 +1777,14 @@ export function openLayout(collectionId: string, entryId?: string) {
   if (!st || !Object.hasOwn(st.collections ?? {}, collectionId)) return;
   const samples = sampleEntries(st, collectionId);
   const entry = entryId && samples.some((e) => e.id === entryId) ? entryId : (samples[0]?.id ?? null);
-  setState({ templateMode: { collectionId, entryId: entry }, definitionMode: null, selection: null, mode: 'edit', previewReturn: null, leftTab: 'layers' });
+  setState({
+    templateMode: { collectionId, entryId: entry },
+    definitionMode: null,
+    selection: null,
+    mode: 'edit',
+    previewReturn: null,
+    leftTab: 'layers'
+  });
 }
 
 /**
@@ -1409,7 +1806,14 @@ export async function openArchiveLayout(collectionId: string) {
   if (designHeld('A collection’s layout is part of the site’s design.')) return;
   const st = getState().snapshot?.state;
   if (!st || !Object.hasOwn(st.collections ?? {}, collectionId)) return;
-  if (!st.collections[collectionId].settings.archiveTemplate && !(await applyOps([{ type: 'collection.update', collectionId, archiveTemplate: 'start' }], `Design the ${st.collections[collectionId].settings.name} index`))) return;
+  if (
+    !st.collections[collectionId].settings.archiveTemplate &&
+    !(await applyOps(
+      [{ type: 'collection.update', collectionId, archiveTemplate: 'start' }],
+      `Design the ${st.collections[collectionId].settings.name} index`
+    ))
+  )
+    return;
   enterArchiveLayout(collectionId);
 }
 
@@ -1428,7 +1832,14 @@ export function showArchiveLayout(collectionId: string): boolean {
 }
 
 function enterArchiveLayout(collectionId: string) {
-  setState({ templateMode: { collectionId, entryId: null, archive: true }, definitionMode: null, selection: null, mode: 'edit', previewReturn: null, leftTab: 'layers' });
+  setState({
+    templateMode: { collectionId, entryId: null, archive: true },
+    definitionMode: null,
+    selection: null,
+    mode: 'edit',
+    previewReturn: null,
+    leftTab: 'layers'
+  });
 }
 
 /**
@@ -1436,7 +1847,10 @@ function enterArchiveLayout(collectionId: string) {
  * workspace or the SEO view is in front of the page (#578, #700). A jump to something on the page (a match, a broken
  * link) opens it first.
  */
-export function pageOutOfSight(s: Pick<State, 'pageId' | 'definitionMode' | 'templateMode' | 'workspace' | 'postView' | 'mode' | 'post'>, pageId: string): boolean {
+export function pageOutOfSight(
+  s: Pick<State, 'pageId' | 'definitionMode' | 'templateMode' | 'workspace' | 'postView' | 'mode' | 'post'>,
+  pageId: string
+): boolean {
   // A collection's layout open on the canvas covers its page too (#679).
   return s.pageId !== pageId || !!s.definitionMode || !!s.templateMode || !!activeWorkspace(s);
 }
@@ -1474,11 +1888,21 @@ function choosePage(pageId: string, target?: ElementRef | null) {
   else if (covered) setState({ leftTab: 'pages' });
   const s = getState();
   const st = s.snapshot?.state;
-  const itself = target === null || (target === undefined && !covered && pageId === s.pageId && !s.definitionMode && !s.templateMode && s.mode === 'edit');
+  const itself =
+    target === null ||
+    (target === undefined && !covered && pageId === s.pageId && !s.definitionMode && !s.templateMode && s.mode === 'edit');
   const selection = target !== undefined ? target : s.mode === 'edit' && !itself && st ? placeOn(st, s.pagePlaces, pageId) : null;
   // A page opened while previewing is where Edit opens: what was selected before Preview is not selected again.
   const pageReveal = s.snapshot ? { opening: s.snapshot.workspaceKey, pageId } : null;
-  setState({ pageId, pageReveal, selection, definitionMode: null, templateMode: null, previewReturn: null, ...(itself ? { pagePlaces: forgetPlace(s.pagePlaces, pageId) } : {}) });
+  setState({
+    pageId,
+    pageReveal,
+    selection,
+    definitionMode: null,
+    templateMode: null,
+    previewReturn: null,
+    ...(itself ? { pagePlaces: forgetPlace(s.pagePlaces, pageId) } : {})
+  });
   saveLocal({ pageId });
   // The page shown, chosen again while previewing: the frame goes back to it from wherever it went or is on its way to
   // (a collection's index a visitor's link or View index opened, #3102), as choosing it names it. A page already there
@@ -1519,11 +1943,28 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
     return;
   }
   const keep = together && !!ref && sameRef(s.selection, ref) && !!liveGroup(s);
-  setState({ aiOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
+  setState({
+    aiOpen: true,
+    ...(ref
+      ? {
+          selection: ref,
+          ...(keep ? { layerSet: s.layerSet } : {}),
+          chatMode: 'edit',
+          chatContextEnabled: { page: true, scope: 'selection' }
+        }
+      : {})
+  });
   if (ref) saveLocal({ chatMode: 'edit' });
   // Into the column, so the key pressed again hides it: its message box, or its heading where there is none yet (no
   // provider connected).
-  setTimeout(() => (document.querySelector<HTMLElement>('#editor-ai .composer textarea') ?? document.querySelector<HTMLElement>('#editor-ai .ai-column-title'))?.focus(), 50);
+  setTimeout(
+    () =>
+      (
+        document.querySelector<HTMLElement>('#editor-ai .composer textarea') ??
+        document.querySelector<HTMLElement>('#editor-ai .ai-column-title')
+      )?.focus(),
+    50
+  );
 }
 
 /**
@@ -1553,7 +1994,13 @@ export function inspectElement(ref: ElementRef) {
 export function writePageWithAi(pageId: string) {
   const s = getState();
   if (!s.snapshot || s.pageId !== pageId || !aiChatOffered(s)) return;
-  setState({ selection: null, aiOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' }, chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId, at: Date.now() } });
+  setState({
+    selection: null,
+    aiOpen: true,
+    chatMode: 'edit',
+    chatContextEnabled: { page: true, scope: 'page' },
+    chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId, at: Date.now() }
+  });
   saveLocal({ chatMode: 'edit' });
 }
 
@@ -1571,11 +2018,18 @@ export function aiChatMode(mode: 'ask' | 'site') {
   if (mode === 'ask') setState({ chatMode: 'ask' });
   else {
     // A component edited everywhere, a layout or a workspace would make the request about that, as in openSeoChat.
-    if (s.snapshot && (s.definitionMode || s.templateMode || activeWorkspace(s))) selectPage(keepPagesValid(s.snapshot.state, s.definitionMode?.returnPageId ?? s.pageId, null).pageId ?? s.snapshot.state.site.homePageId, null);
+    if (s.snapshot && (s.definitionMode || s.templateMode || activeWorkspace(s)))
+      selectPage(
+        keepPagesValid(s.snapshot.state, s.definitionMode?.returnPageId ?? s.pageId, null).pageId ?? s.snapshot.state.site.homePageId,
+        null
+      );
     setState({ chatMode: 'edit', selection: null, chatContextEnabled: { page: true, scope: 'site' } });
   }
   saveLocal({ chatMode: mode === 'ask' ? 'ask' : 'edit' });
-  setState({ aiOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
+  setState({
+    aiOpen: true,
+    ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {})
+  });
 }
 
 /** A Fix with AI already opening its conversation: a second click waits for it rather than opening another. */
@@ -1601,12 +2055,17 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
   // The run's status says so: its ID stays on the last run once that has ended.
   if (s.runStatus) return (toast(aiRunning(s.runStatus, 'try again'), 'info'), false);
   if (!s.conversation) return (toast('The AI conversation is still loading. Try again in a moment.', 'info'), false);
-  const pageGone = (st: ProjectState) => h.mode === 'edit' && (h.scope === 'page' || h.scope === 'selection') && !Object.hasOwn(st.pages, h.pageId);
+  const pageGone = (st: ProjectState) =>
+    h.mode === 'edit' && (h.scope === 'page' || h.scope === 'selection') && !Object.hasOwn(st.pages, h.pageId);
   if (pageGone(snap.state)) return (toast('That page is no longer on the site.', 'info'), false);
   if (h.mode === 'edit' && h.scope === 'entry') {
     if (!postAt(snap.state, h)) return (toast('That entry is no longer on the site.', 'info'), false);
     // The chat is about the entry on screen, and a window with room for one panel would put it away to show the chat.
-    if (typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) return (toast('There isn’t room to show the entry beside the AI panel. Zoom out or widen the window, then try again.', 'info'), false);
+    if (typeof window !== 'undefined' && compactSidePanels(window.innerWidth))
+      return (
+        toast('There isn’t room to show the entry beside the AI panel. Zoom out or widen the window, then try again.', 'info'),
+        false
+      );
   }
   const opening = snap.workspaceKey;
   // Another entry open in the writer saves what it holds first, as leaving it does. Nothing moves until it has, and
@@ -1626,7 +2085,13 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
   }
   let conversation = s.conversation;
   // Files still being added to it make it the author's message too: the request never joins them.
-  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length || textFilesFor(s.chatTextFiles, conversation.id).length || attachedCopyFor(s.chatCopiedComponent, conversation.id) || draftPending(conversation.id)) {
+  if (
+    draftFor(s.chatDrafts, conversation.id).trim() ||
+    imagesFor(s.chatImages, conversation.id).length ||
+    textFilesFor(s.chatTextFiles, conversation.id).length ||
+    attachedCopyFor(s.chatCopiedComponent, conversation.id) ||
+    draftPending(conversation.id)
+  ) {
     seoOpening = true;
     try {
       conversation = await api.ai.newConversation();
@@ -1651,7 +2116,8 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
   if (h.mode === 'edit' && h.scope === 'entry') {
     // Removed while the conversation opened.
     if (!postAt(st, h)) return (toast('That entry is no longer on the site.', 'info'), false);
-    if (!showsEntry(now, h)) setState({ leftTab: 'posts', postView: 'write', post: { collectionId: h.collectionId, entryId: h.entryId }, postReveal: null });
+    if (!showsEntry(now, h))
+      setState({ leftTab: 'posts', postView: 'write', post: { collectionId: h.collectionId, entryId: h.entryId }, postReveal: null });
   } else if (h.mode === 'edit' && (h.scope === 'page' || h.scope === 'selection')) {
     // Removed while the conversation opened.
     if (pageGone(st)) return (toast('That page is no longer on the site.', 'info'), false);
@@ -1698,10 +2164,18 @@ function showsEntry(s: State, h: { collectionId: string; entryId: string }): boo
  * post or document, the previews put away, a dialog, another project) or the post has gone. `intent`: Write or Improve,
  * as the action said when pressed.
  */
-export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'entry' }>, field: SeoTextField, typed: TypedSeo, from: 'writer' | 'view', intent?: 'write' | 'improve'): Promise<SeoHandoff | null> {
+export async function postPreviewHandoff(
+  subject: Extract<SeoSubject, { kind: 'entry' }>,
+  field: SeoTextField,
+  typed: TypedSeo,
+  from: 'writer' | 'view',
+  intent?: 'write' | 'improve'
+): Promise<SeoHandoff | null> {
   const post = { collectionId: subject.collectionId, entryId: subject.entryId };
   const here = (s: State) =>
-    from === 'view' ? activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject) : postWorkspace(s) === 'write' && s.post?.collectionId === post.collectionId && s.post.entryId === post.entryId;
+    from === 'view'
+      ? activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject)
+      : postWorkspace(s) === 'write' && s.post?.collectionId === post.collectionId && s.post.entryId === post.entryId;
   const start = getState();
   if (!start.snapshot || !postAt(start.snapshot.state, post) || !here(start)) return null;
   const opening = start.snapshot.workspaceKey;
@@ -1740,7 +2214,8 @@ export function leaveStudioToEdit() {
  * choice of the author's, so each stays set aside, `left` under the name it came back by (layers once selected together
  * come back as one). One set aside for anything else keeps its name: selecting what was put back anew still narrows it.
  */
-const putBack = (setAside: Record<string, string>, left: string, restored: string) => Object.fromEntries(Object.entries(setAside).map(([id, target]) => [id, target === left ? restored : target]));
+const putBack = (setAside: Record<string, string>, left: string, restored: string) =>
+  Object.fromEntries(Object.entries(setAside).map(([id, target]) => [id, target === left ? restored : target]));
 
 /**
  * The one way to switch Edit and Preview, so every entry point leaves the same selection and inspector state. Preview
@@ -1759,7 +2234,18 @@ export function setMode(mode: 'edit' | 'preview') {
     if (s.definitionMode?.studio?.board) setStudioView({ board: undefined });
     // What is selected is what Edit returns to: also one made while previewing (in Layers, a change shown from the
     // chat), which choosing Preview again lets go of on the page, as entering it does.
-    const back = s.selection && s.pageId && s.snapshot ? { pageId: s.pageId, ref: s.selection, revision: s.snapshot.revision, definitionId: editing, ...(s.layerSet ? { layers: s.layerSet } : {}) } : s.mode === 'preview' ? s.previewReturn : null;
+    const back =
+      s.selection && s.pageId && s.snapshot
+        ? {
+            pageId: s.pageId,
+            ref: s.selection,
+            revision: s.snapshot.revision,
+            definitionId: editing,
+            ...(s.layerSet ? { layers: s.layerSet } : {})
+          }
+        : s.mode === 'preview'
+          ? s.previewReturn
+          : null;
     endArrival();
     setState({ mode, selection: null, previewReturn: back });
     return;
@@ -1770,7 +2256,11 @@ export function setMode(mode: 'edit' | 'preview') {
   // A selection (or a slot picked for Insert) made while previewing is the author's latest choice and stays. Otherwise the one Preview was entered
   // with, on the same page and in the same component edited everywhere (or none), while it is still there.
   // A layout's element comes back while that layout is still open and has it.
-  const layoutBack = !!back && !!s.templateMode && back.ref.owner.kind === templateOwner(s.templateMode).kind && s.templateMode.collectionId === back.ref.owner.id;
+  const layoutBack =
+    !!back &&
+    !!s.templateMode &&
+    back.ref.owner.kind === templateOwner(s.templateMode).kind &&
+    s.templateMode.collectionId === back.ref.owner.id;
   const ref =
     !s.selection && !s.slotTarget && back && st && back.pageId === s.pageId && back.definitionId === editing
       ? layoutBack
@@ -1780,7 +2270,13 @@ export function setMode(mode: 'edit' | 'preview') {
         : selectionBack(st, back.pageId, back.ref, back.revision === s.snapshot?.revision)
       : null;
   unscrolled = ref;
-  setState({ mode, previewReturn: null, ...(ref && back ? { selection: ref, chatSetAside: putBack(s.chatSetAside, canvasTarget(back.ref, back.layers ?? null), canvasTarget(ref, null)) } : {}) });
+  setState({
+    mode,
+    previewReturn: null,
+    ...(ref && back
+      ? { selection: ref, chatSetAside: putBack(s.chatSetAside, canvasTarget(back.ref, back.layers ?? null), canvasTarget(ref, null)) }
+      : {})
+  });
   // The page Edit returns on (one a visitor's link opened, say) is the page being worked on, and reopens.
   if (s.pageId) saveLocal({ pageId: s.pageId });
 }
@@ -1938,7 +2434,11 @@ export function openOutline(of?: string | { kind: 'template' | 'archive'; id: st
   }
   setState({ modal: null, leftTab: 'layers', layersView: 'outline' });
   // The first heading's row, or the outline itself when the page has none.
-  requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector<HTMLElement>('.outline-view .outline-row') ?? document.querySelector<HTMLElement>('.outline-view'))?.focus()));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      (document.querySelector<HTMLElement>('.outline-view .outline-row') ?? document.querySelector<HTMLElement>('.outline-view'))?.focus()
+    )
+  );
   return true;
 }
 
@@ -1953,7 +2453,12 @@ export function openSiteStyles() {
   const s = getState();
   const dm = s.definitionMode;
   const uncover = canvasCovered(activeWorkspace(s)) ? { leftTab: panelShowingCanvas(s) } : {};
-  setState({ ...(dm ? { definitionMode: null, pageId: dm.returnPageId, selection: null } : {}), ...uncover, rightTab: 'styles', dockOpen: true });
+  setState({
+    ...(dm ? { definitionMode: null, pageId: dm.returnPageId, selection: null } : {}),
+    ...uncover,
+    rightTab: 'styles',
+    dockOpen: true
+  });
 }
 
 /** The sidebar panel that leaves a covering workspace: the one the SEO view or Site settings replaced, else Pages. */
@@ -1969,7 +2474,8 @@ function panelShowingCanvas(s: State): State['leftTab'] {
 function seoIndexLayout(s: State, subject: SeoViewSubject): boolean {
   if (subject.kind !== 'archive' || subject.term || contentMode(s.snapshot)) return false;
   const st = s.snapshot?.state;
-  const settings = st && Object.hasOwn(st.collections ?? {}, subject.collectionId) ? st.collections[subject.collectionId].settings : undefined;
+  const settings =
+    st && Object.hasOwn(st.collections ?? {}, subject.collectionId) ? st.collections[subject.collectionId].settings : undefined;
   return !!settings?.archiveTemplate && hasArchivePages(settings);
 }
 
@@ -1991,7 +2497,8 @@ export function seoOpenLabel(s: State, subject: SeoViewSubject): 'Open in editor
 export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement | null): Promise<void> {
   const start = getState();
   const workspaceKey = start.snapshot?.workspaceKey;
-  const here = (s: State) => s.snapshot?.workspaceKey === workspaceKey && activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject);
+  const here = (s: State) =>
+    s.snapshot?.workspaceKey === workspaceKey && activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject);
   if (!here(start)) return;
   // Away and back again is a change of mind too, and so is typing on in the view while the save runs.
   let moved = false;
@@ -2005,7 +2512,10 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
     // Text too long to save is held by its field alone, never sent.
     const long = kept ? null : root?.querySelector<HTMLElement>('[data-too-long]');
     if (!kept && !long) return false;
-    toast(`${kept ? `${kept.message} Correct it` : 'Something you typed is too long to save. Shorten it'} or press Escape in it, then open this again.`, 'error');
+    toast(
+      `${kept ? `${kept.message} Correct it` : 'Something you typed is too long to save. Shorten it'} or press Escape in it, then open this again.`,
+      'error'
+    );
     (kept ? kept.field : long!).focus();
     return true;
   };
@@ -2022,7 +2532,8 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
       // The post the writer holds is saved whole before another takes its place, as the command menu does.
       const saved = (await saveOpenPost()) && (await flushOpenPost());
       if (!still()) return;
-      if (!saved) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+      if (!saved)
+        return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
     }
     const now = getState();
     if (!now.snapshot || !seoDocument(now.snapshot.state, subject)) return;
@@ -2030,7 +2541,13 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
       setMode('edit');
       selectPage(subject.pageId);
     } else if (subject.kind === 'entry') {
-      setState({ leftTab: 'posts', post: { collectionId: subject.collectionId, entryId: subject.entryId }, postView: 'write', postReveal: null, mode: 'edit' });
+      setState({
+        leftTab: 'posts',
+        post: { collectionId: subject.collectionId, entryId: subject.entryId },
+        postView: 'write',
+        postReveal: null,
+        mode: 'edit'
+      });
     } else if (seoIndexLayout(now, subject)) {
       showArchiveLayout(subject.collectionId);
     } else {
@@ -2046,7 +2563,8 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
   requestAnimationFrame(() => {
     const s = getState();
     const tab = s.leftTab;
-    if (s.snapshot?.workspaceKey === workspaceKey && tab && s.workspace !== 'seo') document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
+    if (s.snapshot?.workspaceKey === workspaceKey && tab && s.workspace !== 'seo')
+      document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
   });
 }
 
@@ -2078,7 +2596,8 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   const waits = guestAiWaits(s);
   if (waits) return (toast(waits, 'info'), false);
   const draft = s.remoteAiDraft?.joinId === remote.joinId ? s.remoteAiDraft : null;
-  if (draft?.sending || draft?.text.trim()) return (toast('Send or clear the request you are writing to the host’s AI first.', 'info'), false);
+  if (draft?.sending || draft?.text.trim())
+    return (toast('Send or clear the request you are writing to the host’s AI first.', 'info'), false);
   if (!guestCanSend(h)) return (toast('Only the host can ask the AI for that change.', 'info'), false);
   const st = s.snapshot!.state;
   if (h.mode === 'edit' && h.scope === 'page') {
@@ -2091,7 +2610,15 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   // Pinned to the page it is about, as RemoteChat pins a request once written: never about an element selected later,
   // nor taken for another page the guest moves to. A question is never about the whole site.
   const scope = h.mode === 'edit' && h.scope === 'site' ? 'site' : 'page';
-  const pinned: RemoteAiPin = { scope, pageId, selection: null, label: null, pageTitle: pageId ? st.pages[pageId].title : null, where: null, shell: false };
+  const pinned: RemoteAiPin = {
+    scope,
+    pageId,
+    selection: null,
+    label: null,
+    pageTitle: pageId ? st.pages[pageId].title : null,
+    where: null,
+    shell: false
+  };
   setState({ modal: null, aiOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
   // An empty request is the author's to write: the message box takes focus, as it does for the host.
   if (!h.text) setTimeout(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus(), 50);
@@ -2117,7 +2644,10 @@ export function openSeoViewFrom(subject: SeoSubject, place: SeoSettingsPlace): b
   const held = subject.kind === 'entry' ? place.refused() : null;
   if (held) {
     held.focus();
-    toast(`What is typed in ${held.name} is not saved yet. Correct it, or press Escape to put the saved text back, then open the SEO view.`, 'error');
+    toast(
+      `What is typed in ${held.name} is not saved yet. Correct it, or press Escape to put the saved text back, then open the SEO view.`,
+      'error'
+    );
     return false;
   }
   return openSeoView(subject);
@@ -2135,7 +2665,16 @@ export async function openPost(collectionId: string, entryId: string, picture?: 
     toast('The post you are writing has text that is not saved yet. See the note above its text.', 'error');
     return false;
   }
-  setState({ modal: null, leftTab: 'posts', post: { collectionId, entryId }, postView: 'write', postReveal: picture || text ? { entryId, ...(picture ? { picture } : {}), ...(text ? { text } : {}), seq: (getState().postReveal?.seq ?? 0) + 1 } : null });
+  setState({
+    modal: null,
+    leftTab: 'posts',
+    post: { collectionId, entryId },
+    postView: 'write',
+    postReveal:
+      picture || text
+        ? { entryId, ...(picture ? { picture } : {}), ...(text ? { text } : {}), seq: (getState().postReveal?.seq ?? 0) + 1 }
+        : null
+  });
   return true;
 }
 
@@ -2166,12 +2705,24 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
   if (opening.kind === 'section') return revealSection(opening.pageId, opening.ref);
   if (opening.kind === 'outline') return void openOutline(opening.pageId);
   if (opening.kind === 'find') return chatDialog({ kind: 'find', ...(opening.query ? { query: opening.query } : {}) });
-  if (opening.kind === 'component') return void (openComponentStudio(opening.definitionId) || toast('That component can no longer be opened in Component Studio.', 'info'));
+  if (opening.kind === 'component')
+    return void (openComponentStudio(opening.definitionId) || toast('That component can no longer be opened in Component Studio.', 'info'));
   if (opening.kind === 'layout') return void openLayoutFromChat(opening, still);
-  if (opening.kind === 'pageSettings') return void opensLater(still, (m) => m.openEditorDestination({ kind: 'pageSeo', pageId: opening.pageId, field: opening.section === 'seo' ? 'title' : 'pageTitle' }));
+  if (opening.kind === 'pageSettings')
+    return void opensLater(still, (m) =>
+      m.openEditorDestination({ kind: 'pageSeo', pageId: opening.pageId, field: opening.section === 'seo' ? 'title' : 'pageTitle' })
+    );
   if (opening.kind === 'sourceSettings') {
     const workspaceKey = getState().snapshot?.workspaceKey;
-    return void (workspaceKey && chatDialog({ kind: 'source-settings', collectionId: opening.collectionId, opening: workspaceKey, ...(opening.draft ? { draft: opening.draft } : {}) }));
+    return void (
+      workspaceKey &&
+      chatDialog({
+        kind: 'source-settings',
+        collectionId: opening.collectionId,
+        opening: workspaceKey,
+        ...(opening.draft ? { draft: opening.draft } : {})
+      })
+    );
   }
   if (opening.kind === 'import') return void importFromChat(opening, still);
   switch (opening.view) {
@@ -2233,14 +2784,20 @@ function chatUnavailable(o: EditorOpening): string | null {
   const s = getState();
   const guest = s.remote.phase !== 'idle';
   const developer = !!s.settings?.developerMode;
-  if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest) return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
-  if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in App settings > General.';
+  if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest)
+    return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
+  if (o.kind === 'view' && o.view === 'code_workspace' && !developer)
+    return 'The code workspace opens with Developer mode on, in App settings > General.';
   // The site's own server code and the values it reads are the host's, and show with Developer mode on (#3062).
-  if (o.kind === 'view' && o.view === 'api_endpoints' && guest) return "API endpoints belong to the project's own computer, not a live session.";
-  if (o.kind === 'view' && o.view === 'api_endpoints' && !developer) return 'API endpoints show with Developer mode on, in App settings > General.';
-  if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in App settings > General.';
+  if (o.kind === 'view' && o.view === 'api_endpoints' && guest)
+    return "API endpoints belong to the project's own computer, not a live session.";
+  if (o.kind === 'view' && o.view === 'api_endpoints' && !developer)
+    return 'API endpoints show with Developer mode on, in App settings > General.';
+  if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer)
+    return 'A code component opens in Component Studio with Developer mode on, in App settings > General.';
   // The secrets a source signs in with, and the files posts are imported from, are the project's own computer's (#1964).
-  if ((o.kind === 'sourceSettings' || o.kind === 'import') && guest) return `${o.kind === 'sourceSettings' ? 'External sources' : 'Imports'} belong to the project's own computer, not a live session.`;
+  if ((o.kind === 'sourceSettings' || o.kind === 'import') && guest)
+    return `${o.kind === 'sourceSettings' ? 'External sources' : 'Imports'} belong to the project's own computer, not a live session.`;
   return null;
 }
 
@@ -2269,7 +2826,8 @@ export async function importIntoSite() {
   const opener = (document.activeElement as HTMLElement | null) ?? null;
   siteImporting = true;
   try {
-    if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+    if (!(await saveOpenPost()))
+      return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
     // Loaded once asked for, so this module never loads the dialog's components.
     const { openImport } = await import('../panels/ImportDialog');
     openImport({ collectionId: null }, opening, opener);
@@ -2295,7 +2853,11 @@ async function importFromChat(o: Extract<EditorOpening, { kind: 'import' }>, sti
       setTimeout(() => r(undefined), 50);
     });
   if (!still() || (open && dialogInTheWay())) return;
-  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open Import. See the note beside it.', 'error');
+  if (!saved)
+    return toast(
+      'The entry you are writing has a change that is not saved yet, so Chat could not open Import. See the note beside it.',
+      'error'
+    );
   // Loaded once asked for, so this module never loads the dialog's components. A dialog opened meanwhile is the store's.
   const { openImport } = await import('../panels/ImportDialog');
   const opening = getState().snapshot?.workspaceKey;
@@ -2312,7 +2874,11 @@ async function openLayoutFromChat(o: Extract<EditorOpening, { kind: 'layout' }>,
   // Asked again only after the save: before it, a dialog Chat itself just closed may still be on its way out.
   const saved = !open || (await saveOpenPost());
   if (!still() || (open && dialogInTheWay())) return;
-  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the layout. See the note beside it.', 'error');
+  if (!saved)
+    return toast(
+      'The entry you are writing has a change that is not saved yet, so Chat could not open the layout. See the note beside it.',
+      'error'
+    );
   if (!o.archive) return openLayout(o.collectionId, open?.collectionId === o.collectionId ? open.entryId : undefined);
   if (!showArchiveLayout(o.collectionId)) toast('That collection no longer has an index layout of its own.', 'info');
 }
@@ -2349,7 +2915,13 @@ function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
   if (o.kind === 'sourceSettings') return 'Connect external source';
   if (o.kind === 'import') return 'Import';
-  const named: Partial<Record<typeof o.view, string>> = { export: 'Publish', share: 'Share', client_review: 'Client review pages', api_endpoints: 'API endpoints', code_workspace: 'the code workspace' };
+  const named: Partial<Record<typeof o.view, string>> = {
+    export: 'Publish',
+    share: 'Share',
+    client_review: 'Client review pages',
+    api_endpoints: 'API endpoints',
+    code_workspace: 'the code workspace'
+  };
   return named[o.view] ?? 'what Chat opened';
 }
 
@@ -2403,12 +2975,18 @@ export async function showContentIndex(close: boolean) {
   const choice = contentChoiceCount();
   const open = getState().post;
   if (close && open) {
-    if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+    if (!(await saveOpenPost()))
+      return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
     if (choice !== contentChoiceCount() || getState().post !== open) return;
   }
   const s = getState();
   const shown = s.snapshot ? listedCollection(s.snapshot.state, s.contentCollection, s.post)?.settings.id : undefined;
-  setState({ leftTab: 'posts', contentIndex: true, ...(shown ? { contentCollection: shown } : {}), ...(close ? { post: null, postView: 'write' as const, postReveal: null } : {}) });
+  setState({
+    leftTab: 'posts',
+    contentIndex: true,
+    ...(shown ? { contentCollection: shown } : {}),
+    ...(close ? { post: null, postView: 'write' as const, postReveal: null } : {})
+  });
   focusContent(shown ? `.posts-panel [data-collection="${CSS.escape(shown)}"]` : '.posts-panel [data-collection]', from);
 }
 
@@ -2422,11 +3000,24 @@ export async function closeOpenEntry() {
   const from = document.activeElement;
   noteContentChoice();
   const choice = contentChoiceCount();
-  if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+  if (!(await saveOpenPost()))
+    return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
   if (choice !== contentChoiceCount() || getState().post !== open) return;
-  setState({ leftTab: 'posts', post: null, postView: 'write', postReveal: null, contentCollection: open.collectionId, contentIndex: false });
+  setState({
+    leftTab: 'posts',
+    post: null,
+    postView: 'write',
+    postReveal: null,
+    contentCollection: open.collectionId,
+    contentIndex: false
+  });
   // Its row, or where the list is entered when a find or filter hides it.
-  focusContent(`.posts-panel [data-post="${CSS.escape(open.entryId)}"]`, from, ['.posts-panel [role="option"][tabindex="0"]', '.posts-panel .posts-none .btn', '.posts-panel .posts-empty .btn', '.posts-panel .posts-back']);
+  focusContent(`.posts-panel [data-post="${CSS.escape(open.entryId)}"]`, from, [
+    '.posts-panel [role="option"][tabindex="0"]',
+    '.posts-panel .posts-none .btn',
+    '.posts-panel .posts-empty .btn',
+    '.posts-panel .posts-back'
+  ]);
 }
 
 /**
@@ -2439,7 +3030,8 @@ export async function openFromMenu(collectionId: string, entryId?: string) {
 }
 
 /** What the command menu says when the entry open in the writer could not save everything it holds. */
-export const OPEN_ENTRY_NOT_SAVED = 'The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.';
+export const OPEN_ENTRY_NOT_SAVED =
+  'The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.';
 
 /**
  * A collection's list or one of its entries, opened in Content as openFromMenu opens them, guarded the same way for
@@ -2456,12 +3048,28 @@ export async function openInContent(collectionId: string, entryId?: string, then
   const choice = contentChoiceCount();
   const start = getState();
   // The held workspace, whether or not its list shows; outside one, the sidebar's list; a layout, and the entry it is shown on.
-  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId, s.templateMode?.entryId, !!s.templateMode?.archive]);
+  const view = (s: typeof start) =>
+    JSON.stringify([
+      s.snapshot?.workspaceKey,
+      s.workspace ?? s.leftTab,
+      s.mode,
+      s.postView,
+      s.post?.entryId,
+      s.definitionMode?.definitionId,
+      s.templateMode?.collectionId,
+      s.templateMode?.entryId,
+      !!s.templateMode?.archive
+    ]);
   const from = view(start);
   // Another page chosen, not one that stands in for a page removed meanwhile.
   const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
   // The menu itself may still be on screen, closing; any other dialog (the writer's own picture dialog) is in the way.
-  const still = () => view(getState()) === from && !moved() && contentChoiceCount() === choice && !getState().modal && !document.querySelector('[role="dialog"][aria-modal="true"]:not(.cmdk)');
+  const still = () =>
+    view(getState()) === from &&
+    !moved() &&
+    contentChoiceCount() === choice &&
+    !getState().modal &&
+    !document.querySelector('[role="dialog"][aria-modal="true"]:not(.cmdk)');
   // Everything held, then the text once more: what was typed while a field saved is not covered by the first.
   const saved = (entryId !== undefined && start.post?.entryId === entryId) || ((await saveOpenPost()) && (await flushOpenPost()));
   if (!still()) return false;
@@ -2497,7 +3105,11 @@ async function openEntryFromChat(o: Extract<EditorOpening, { kind: 'entry' }>, s
   // Already the article being written in focus writing mode (#3028): it is open, and the panels stay out of sight.
   const shownNow = getState();
   if (focusWritingShown(shownNow) && shownNow.post?.collectionId === o.collectionId && shownNow.post.entryId === o.entryId) return;
-  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open another. See the note beside it.', 'error');
+  if (!saved)
+    return toast(
+      'The entry you are writing has a change that is not saved yet, so Chat could not open another. See the note beside it.',
+      'error'
+    );
   // Removed while the open one saved: nothing else is opened in its place.
   const now = getState().snapshot?.state;
   if (!now || !postAt(now, o)) return toast('That entry is no longer in the site.', 'info');

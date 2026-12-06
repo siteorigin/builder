@@ -21,10 +21,27 @@ import { STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds } from '@generato
 
 const ORIGIN = 'https://site.test';
 const BRAND = 'North Harbor Architecture and Conservation';
-const LABELS = ['Home', 'About', 'Contact', 'Our studio', 'Heritage projects', 'Conservation services', 'Residential work', 'Commercial work', 'Journal', 'Visit us'];
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const LABELS = [
+  'Home',
+  'About',
+  'Contact',
+  'Our studio',
+  'Heritage projects',
+  'Conservation services',
+  'Residential work',
+  'Commercial work',
+  'Journal',
+  'Visit us'
+];
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 /** A wide wordmark: 136px at the header's 34px logo height. */
-const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100"><rect width="400" height="100" fill="#2a6"/></svg>';
+const LOGO_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100"><rect width="400" height="100" fill="#2a6"/></svg>';
 const PHONES = [320, 360, 390];
 /** The issue's case: a 33-character name beside the ten links the menu allows and the Book a call action. */
 const WIDE_BRAND = 'Harbourside Interior Design Group';
@@ -43,10 +60,28 @@ function exportedSite(logo: boolean, brand = BRAND, themeId?: string, labels = L
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
   let image: ImageValue | null = null;
   if (logo) {
-    s.assets.assets.wordmark = { id: 'wordmark', name: 'wordmark', file: 'static/assets/wordmark.svg', mime: 'image/svg+xml', bytes: LOGO_SVG.length, width: 400, height: 100, hash: 'wordmark', kind: 'image', createdAt: '' };
+    s.assets.assets.wordmark = {
+      id: 'wordmark',
+      name: 'wordmark',
+      file: 'static/assets/wordmark.svg',
+      mime: 'image/svg+xml',
+      bytes: LOGO_SVG.length,
+      width: 400,
+      height: 100,
+      hash: 'wordmark',
+      kind: 'image',
+      createdAt: ''
+    };
     image = { assetId: 'wordmark', alt: 'North Harbor wordmark' };
   }
-  header.props = { ...header.props, siteName: brand, logo: image, showSiteName: true, sticky: true, links: labels.map((label, i) => ({ id: `i${i + 1}`, label, link: page(targets[i % targets.length]) })) };
+  header.props = {
+    ...header.props,
+    siteName: brand,
+    logo: image,
+    showSiteName: true,
+    sticky: true,
+    links: labels.map((label, i) => ({ id: `i${i + 1}`, label, link: page(targets[i % targets.length]) }))
+  };
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   return { files, css };
@@ -62,7 +97,12 @@ function staticSite() {
   const owner = { kind: 'page' as const, id: home };
   const ops = [
     ...s0.pages[home].rootIds.map((nodeId) => ({ type: 'node.remove', owner, nodeId })),
-    ...['hero.centered', 'features.grid', 'stats.row', 'cta.banner'].map((componentId, index) => ({ type: 'node.insert', owner, componentId, index })),
+    ...['hero.centered', 'features.grid', 'stats.row', 'cta.banner'].map((componentId, index) => ({
+      type: 'node.insert',
+      owner,
+      componentId,
+      index
+    })),
     { type: 'page.update', pageId: home, preferStaticHtml: true }
   ] as EditOperation[];
   const s = structuredClone(applyOperations(s0, ops).state);
@@ -71,7 +111,17 @@ function staticSite() {
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
   const [, about, contact] = s.site.pageOrder;
   const page = (target: string): LinkValue => ({ type: 'page', target });
-  header.props = { ...header.props, siteName: 'Studio North', sticky: true, notice: '', links: [{ id: 'i1', label: 'About', link: page(about) }, { id: 'i2', label: 'Contact', link: page(contact) }, { id: 'i3', label: 'Visit us', link: { type: 'anchor', target: 'visit' } }] };
+  header.props = {
+    ...header.props,
+    siteName: 'Studio North',
+    sticky: true,
+    notice: '',
+    links: [
+      { id: 'i1', label: 'About', link: page(about) },
+      { id: 'i2', label: 'Contact', link: page(contact) },
+      { id: 'i3', label: 'Visit us', link: { type: 'anchor', target: 'visit' } }
+    ]
+  };
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   return { files, css, plain: staticHeaderPageIds(s).includes(home) };
@@ -92,7 +142,18 @@ function submenuSite() {
   const s = createStarterState('business', 'Studio North', false);
   const targets = s.site.pageOrder;
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-  header.props = { ...header.props, siteName: 'Studio North', sticky: true, notice: '', links: SUBMENU_LINKS.map(([label, sub], i) => ({ id: `i${i + 1}`, label, link: label === 'Contact' ? { type: 'none', target: '' } : { type: 'page', target: targets[i % targets.length] }, sub })) };
+  header.props = {
+    ...header.props,
+    siteName: 'Studio North',
+    sticky: true,
+    notice: '',
+    links: SUBMENU_LINKS.map(([label, sub], i) => ({
+      id: `i${i + 1}`,
+      label,
+      link: label === 'Contact' ? { type: 'none', target: '' } : { type: 'page', target: targets[i % targets.length] },
+      sub
+    }))
+  };
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   return { files, css };
@@ -101,7 +162,8 @@ function submenuSite() {
 const STUBS: Record<string, string> = {
   '\0$app/paths': 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;',
   // What the route's module loaded, as the server rendered it: a page served as plain HTML says so.
-  '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://site.test/"), get data() { return globalThis.soPageData ?? {}; } };',
+  '\0$app/state':
+    'export const page = { route: { id: "/" }, url: new URL("https://site.test/"), get data() { return globalThis.soPageData ?? {}; } };',
   // afterNavigate callbacks hear the visit's `enter` once the site has started, as they do when SvelteKit hydrates.
   '\0$app/navigation':
     "import { onMount } from 'svelte'; const callbacks = new Set(); export function afterNavigate(fn) { onMount(() => { callbacks.add(fn); return () => callbacks.delete(fn); }); } export function navigated(type) { for (const fn of callbacks) fn({ type }); } export function beforeNavigate() {} export function onNavigate() {} export function snapshot() {}"
@@ -112,20 +174,28 @@ async function bundleSites(sites: Record<string, Map<string, string>>, generate:
   const src = new Map<string, string>();
   for (const [name, files] of Object.entries(sites)) {
     for (const [path, text] of files) src.set(`\0site/${name}/${path}`, text);
-    src.set(`\0site/${name}/Entry.svelte`, `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`);
+    src.set(
+      `\0site/${name}/Entry.svelte`,
+      `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`
+    );
   }
   const names = Object.keys(sites);
   const imports = names.map((n, i) => `import E${i} from '\0site/${n}/Entry.svelte';`);
   const all = `const all = { ${names.map((n, i) => `${JSON.stringify(n)}: E${i}`).join(', ')} };`;
   const entry =
     generate === 'server'
-      ? ["import { render } from 'svelte/server';", ...imports, all, 'export const renderCase = (name, data) => { globalThis.soPageData = data; try { const { head, body } = render(all[name]); return { head, body }; } finally { delete globalThis.soPageData; } };'].join('\n')
+      ? [
+          "import { render } from 'svelte/server';",
+          ...imports,
+          all,
+          'export const renderCase = (name, data) => { globalThis.soPageData = data; try { const { head, body } = render(all[name]); return { head, body }; } finally { delete globalThis.soPageData; } };'
+        ].join('\n')
       : [
           "import { flushSync, hydrate } from 'svelte';",
           "import { navigated } from '$app/navigation';",
           ...imports,
           all,
-          "window.navigated = navigated;",
+          'window.navigated = navigated;',
           // No recovery: a mismatch fails the start instead of quietly replacing the served markup.
           "window.startSite = (name) => { hydrate(all[name], { target: document.getElementById('app'), recover: false }); flushSync(); navigated('enter'); window.started = true; };"
         ].join('\n');
@@ -274,7 +344,10 @@ function untidy(a: Arrangement): string[] {
   const mid = (b: Box) => (b.top + b.bottom) / 2;
   const centre = mid(a.brand);
   // Every link and the action on one row, level with the brand and beside it.
-  if (row.some((b) => Math.abs(mid(b) - centre) > 2)) out.push(`the links sit on rows at ${[...new Set(row.map((b) => Math.round(mid(b))))].join(', ')}px, the brand at ${Math.round(centre)}px`);
+  if (row.some((b) => Math.abs(mid(b) - centre) > 2))
+    out.push(
+      `the links sit on rows at ${[...new Set(row.map((b) => Math.round(mid(b))))].join(', ')}px, the brand at ${Math.round(centre)}px`
+    );
   if (row.some((b) => b.left < a.brand.right)) out.push('a link starts before the brand ends');
   if (row.some((b) => b.right > a.inner.right + 0.5)) out.push('a link runs past the header');
   return out;
@@ -311,7 +384,10 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
   const sites = {
     name: exportedSite(false),
     logo: exportedSite(true),
-    ...(Object.fromEntries(THEMES.map((theme) => [theme, exportedSite(false, WIDE_BRAND, theme)])) as Record<(typeof THEMES)[number], ReturnType<typeof exportedSite>>),
+    ...(Object.fromEntries(THEMES.map((theme) => [theme, exportedSite(false, WIDE_BRAND, theme)])) as Record<
+      (typeof THEMES)[number],
+      ReturnType<typeof exportedSite>
+    >),
     short: exportedSite(false, 'Studio North', 'foundation', SHORT_LABELS),
     medium: exportedSite(false, 'Studio North', 'foundation', MEDIUM_LABELS),
     plain: staticSite(),
@@ -333,7 +409,9 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     dir = mkdtempSync(join(tmpdir(), 'so-header-menu-'));
     const file = join(dir, 'server.mjs');
     writeFileSync(file, server.value);
-    const { renderCase } = (await import(pathToFileURL(file).href)) as { renderCase: (name: string, data: Record<string, unknown>) => { head: string; body: string } };
+    const { renderCase } = (await import(pathToFileURL(file).href)) as {
+      renderCase: (name: string, data: Record<string, unknown>) => { head: string; body: string };
+    };
     for (const name of Object.keys(sites)) markup[name] = renderCase(name, name === 'plain' ? { [STATIC_HTML_DATA]: true } : {});
   }, 90_000);
 
@@ -354,7 +432,12 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     touch = true
   ) {
     // Reduced motion turns off the theme's smooth scrolling, so a scroll has finished when it is measured.
-    const context = await browser.newContext({ viewport: size, reducedMotion: 'reduce', hasTouch: touch, javaScriptEnabled: scripts !== 'off' });
+    const context = await browser.newContext({
+      viewport: size,
+      reducedMotion: 'reduce',
+      hasTouch: touch,
+      javaScriptEnabled: scripts !== 'off'
+    });
     context.setDefaultTimeout(10_000);
     try {
       const page = await context.newPage();
@@ -405,7 +488,11 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.so-header__toggle' });
       const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
       const node = nodes[0];
-      return { name: node.name?.value, expanded: node.properties?.find((p) => p.name === 'expanded')?.value.value, focusable: node.properties?.find((p) => p.name === 'focusable')?.value.value };
+      return {
+        name: node.name?.value,
+        expanded: node.properties?.find((p) => p.name === 'expanded')?.value.value,
+        focusable: node.properties?.find((p) => p.name === 'focusable')?.value.value
+      };
     } finally {
       await cdp.detach();
     }
@@ -423,14 +510,22 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       for (const width of PHONES)
         await withSite(name, { width, height: 700 }, 'now', async (page) => {
           if (name === 'logo') await page.waitForFunction("document.querySelector('.so-header__brand img')?.complete");
-          const { toggle, brand, logo, viewport } = (await page.evaluate(BOXES)) as { toggle: Box; brand: Box; logo: Box | null; viewport: number };
+          const { toggle, brand, logo, viewport } = (await page.evaluate(BOXES)) as {
+            toggle: Box;
+            brand: Box;
+            logo: Box | null;
+            viewport: number;
+          };
           const at = `${name} at ${width}px`;
           // The wordmark shows at the header's 34px logo height beside the name.
-          if (name === 'logo' && (!logo || Math.round(logo.height) !== 34 || Math.round(logo.width) !== 136)) problems.push(`${at}: the logo shows as ${JSON.stringify(logo)}`);
+          if (name === 'logo' && (!logo || Math.round(logo.height) !== 34 || Math.round(logo.width) !== 136))
+            problems.push(`${at}: the logo shows as ${JSON.stringify(logo)}`);
           if (name === 'name' && logo) problems.push(`${at}: a logo shows`);
-          if (Math.round(toggle.width) < 44 || Math.round(toggle.height) < 44) problems.push(`${at}: the button is ${toggle.width}×${toggle.height}`);
+          if (Math.round(toggle.width) < 44 || Math.round(toggle.height) < 44)
+            problems.push(`${at}: the button is ${toggle.width}×${toggle.height}`);
           if (toggle.right > viewport + 0.5) problems.push(`${at}: the button reaches ${toggle.right}px`);
-          if (brand.right > toggle.left + 0.5) problems.push(`${at}: the brand (to ${brand.right}px) runs under the button (from ${toggle.left}px)`);
+          if (brand.right > toggle.left + 0.5)
+            problems.push(`${at}: the brand (to ${brand.right}px) runs under the button (from ${toggle.left}px)`);
         });
     expect(problems).toEqual([]);
   }, 60_000);
@@ -468,9 +563,16 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
           const b = a.getBoundingClientRect();
           return { text: a.textContent.trim(), top: b.top, left: b.left, visible: b.width > 0 && b.height > 0 };
         })`)) as Array<{ text: string; top: number; left: number; visible: boolean }>;
-        expect(shown.map((l) => l.text), theme).toEqual(MENU_LINKS);
-        expect(shown.every((l) => l.visible), theme).toBe(true);
-        for (let i = 1; i < shown.length; i++) expect(shown[i].top, `${theme}: ${shown[i].text} below ${shown[i - 1].text}`).toBeGreaterThan(shown[i - 1].top);
+        expect(
+          shown.map((l) => l.text),
+          theme
+        ).toEqual(MENU_LINKS);
+        expect(
+          shown.every((l) => l.visible),
+          theme
+        ).toBe(true);
+        for (let i = 1; i < shown.length; i++)
+          expect(shown[i].top, `${theme}: ${shown[i].text} below ${shown[i - 1].text}`).toBeGreaterThan(shown[i - 1].top);
         expect(new Set(shown.slice(0, LABELS.length).map((l) => Math.round(l.left))).size, `${theme}: links in one column`).toBe(1);
       });
   }, 150_000);
@@ -538,7 +640,9 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       expect(await compact()).toBe(false);
       // The editor's preview swaps the site's stylesheet in place: the window keeps its width, and no text changes.
       const restyle = (css: string) =>
-        page.evaluate(`(() => { let el = document.getElementById('so-edit'); if (!el) { el = document.createElement('style'); el.id = 'so-edit'; document.head.append(el); } el.textContent = ${JSON.stringify(css)}; })()`);
+        page.evaluate(
+          `(() => { let el = document.getElementById('so-edit'); if (!el) { el = document.createElement('style'); el.id = 'so-edit'; document.head.append(el); } el.textContent = ${JSON.stringify(css)}; })()`
+        );
       await restyle('.so-header__link { letter-spacing: 0.4em !important; }');
       await expect.poll(compact).toBe(true);
       expect(await page.evaluate(ROW_FITS)).toBe(false);
@@ -554,7 +658,9 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
         await held;
         await route.fulfill({ contentType: 'text/css', body: '.so-header__link { letter-spacing: normal !important; }' });
       });
-      await page.evaluate(`(() => { const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/late.css'; document.head.append(link); })()`);
+      await page.evaluate(
+        `(() => { const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/late.css'; document.head.append(link); })()`
+      );
       await page.evaluate(SETTLED);
       expect(await compact()).toBe(true);
       release();
@@ -564,27 +670,33 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
 
   // Chromium only: a headless WebKit lays type sized to the window out at the new width a while after a resize, later
   // than anything a test can wait on, though the header settles there in the end.
-  it.skipIf(engineName === 'webkit')('folds the menu as links sized to the window grow and shrink, while the row stays at its widest (#1492)', async () => {
-    await withSite('medium', { width: 1920, height: 800 }, 'now', async (page) => {
-      await page.evaluate(`(() => { const el = document.createElement('style'); el.textContent = '.so-header__link { font-size: 1.15vw !important; }'; document.head.append(el); })()`);
-      const seen: Array<[number, boolean]> = [];
-      const rows = new Set<number>();
-      for (const width of [1920, 1600, 2400, 1600, 1920]) {
-        await page.setViewportSize({ width, height: 800 });
-        await page.evaluate(SETTLED);
-        // Folded exactly where the row cannot hold the menu on one line.
-        const crowded = !(await page.evaluate(ROW_FITS));
-        await page.waitForFunction(`document.querySelector('header.so-header').classList.contains('so-header--compact') === ${crowded}`);
-        const arrangement = (await page.evaluate(ARRANGEMENT)) as Arrangement;
-        rows.add(Math.round(arrangement.inner.width));
-        expect(arrangement.compact, `${width}px`).toBe(crowded);
-        seen.push([width, arrangement.compact]);
-      }
-      // The row is as wide at every one of these widths, so only the links' own size decides.
-      expect(rows.size).toBe(1);
-      expect(new Set(seen.map(([, compact]) => compact))).toEqual(new Set([true, false]));
-    });
-  }, 60_000);
+  it.skipIf(engineName === 'webkit')(
+    'folds the menu as links sized to the window grow and shrink, while the row stays at its widest (#1492)',
+    async () => {
+      await withSite('medium', { width: 1920, height: 800 }, 'now', async (page) => {
+        await page.evaluate(
+          `(() => { const el = document.createElement('style'); el.textContent = '.so-header__link { font-size: 1.15vw !important; }'; document.head.append(el); })()`
+        );
+        const seen: Array<[number, boolean]> = [];
+        const rows = new Set<number>();
+        for (const width of [1920, 1600, 2400, 1600, 1920]) {
+          await page.setViewportSize({ width, height: 800 });
+          await page.evaluate(SETTLED);
+          // Folded exactly where the row cannot hold the menu on one line.
+          const crowded = !(await page.evaluate(ROW_FITS));
+          await page.waitForFunction(`document.querySelector('header.so-header').classList.contains('so-header--compact') === ${crowded}`);
+          const arrangement = (await page.evaluate(ARRANGEMENT)) as Arrangement;
+          rows.add(Math.round(arrangement.inner.width));
+          expect(arrangement.compact, `${width}px`).toBe(crowded);
+          seen.push([width, arrangement.compact]);
+        }
+        // The row is as wide at every one of these widths, so only the links' own size decides.
+        expect(rows.size).toBe(1);
+        expect(new Set(seen.map(([, compact]) => compact))).toEqual(new Set([true, false]));
+      });
+    },
+    60_000
+  );
 
   it('shows a short menu in the row beside the name at every width above a phone, from the first paint', async () => {
     for (const scripts of ['now', 'off'] as const)
@@ -628,27 +740,38 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
 
   /** Whether each submenu link shows on screen, by its words. */
   const subShown = (page: Page) =>
-    page.evaluate<Record<string, boolean>>(`Object.fromEntries([...document.querySelectorAll('.so-header__sub a')].map((a) => [a.textContent.trim(), a.checkVisibility() && a.getBoundingClientRect().height > 0]))`);
+    page.evaluate<Record<string, boolean>>(
+      `Object.fromEntries([...document.querySelectorAll('.so-header__sub a')].map((a) => [a.textContent.trim(), a.checkVisibility() && a.getBoundingClientRect().height > 0]))`
+    );
   const SUB_LABELS = SUBMENU_LINKS.filter(([, sub]) => sub).map(([label]) => label);
 
   it('opens a submenu under the pointer on a desktop when the browser runs no scripts, and follows its links (#2256)', async () => {
-    await withSite('subs', { width: 1280, height: 800 }, 'off', async (page) => {
-      expect((await page.evaluate(ARRANGEMENT)) as Arrangement).toMatchObject({ compact: false });
-      expect(Object.values(await subShown(page))).toEqual([false, false, false, false]);
-      // Over About, its pages show; on the way down to them, across the gap above the panel, they stay.
-      const about = page.locator('.so-header__group > .so-header__link', { hasText: 'About' });
-      await about.hover();
-      expect(await subShown(page)).toEqual({ 'Our team': true, History: true, 'Visit us': false, 'Write to us': false });
-      const box = (await about.boundingBox())!;
-      const team = (await page.locator('.so-header__sub a', { hasText: 'Our team' }).boundingBox())!;
-      for (let y = box.y + box.height / 2; y < team.y + team.height / 2; y += 2) await page.mouse.move(box.x + 12, y);
-      expect((await subShown(page))['Our team']).toBe(true);
-      expect(await page.evaluate(tappable('.so-header__sub a[href]'))).toBe(true);
-      const href = await page.locator('.so-header__sub a', { hasText: 'Our team' }).getAttribute('href');
-      const [followed] = await Promise.all([page.waitForRequest((r) => r.isNavigationRequest()), page.mouse.click(team.x + 12, team.y + team.height / 2)]);
-      expect(followed.url()).toBe(`${ORIGIN}${href}`);
-      // A desktop with a mouse and no touch screen: the bridge across the gap serves a pointer that can hover.
-    }, false);
+    await withSite(
+      'subs',
+      { width: 1280, height: 800 },
+      'off',
+      async (page) => {
+        expect((await page.evaluate(ARRANGEMENT)) as Arrangement).toMatchObject({ compact: false });
+        expect(Object.values(await subShown(page))).toEqual([false, false, false, false]);
+        // Over About, its pages show; on the way down to them, across the gap above the panel, they stay.
+        const about = page.locator('.so-header__group > .so-header__link', { hasText: 'About' });
+        await about.hover();
+        expect(await subShown(page)).toEqual({ 'Our team': true, History: true, 'Visit us': false, 'Write to us': false });
+        const box = (await about.boundingBox())!;
+        const team = (await page.locator('.so-header__sub a', { hasText: 'Our team' }).boundingBox())!;
+        for (let y = box.y + box.height / 2; y < team.y + team.height / 2; y += 2) await page.mouse.move(box.x + 12, y);
+        expect((await subShown(page))['Our team']).toBe(true);
+        expect(await page.evaluate(tappable('.so-header__sub a[href]'))).toBe(true);
+        const href = await page.locator('.so-header__sub a', { hasText: 'Our team' }).getAttribute('href');
+        const [followed] = await Promise.all([
+          page.waitForRequest((r) => r.isNavigationRequest()),
+          page.mouse.click(team.x + 12, team.y + team.height / 2)
+        ]);
+        expect(followed.url()).toBe(`${ORIGIN}${href}`);
+        // A desktop with a mouse and no touch screen: the bridge across the gap serves a pointer that can hover.
+      },
+      false
+    );
   }, 60_000);
 
   it('lists every submenu open in the phone menu when the browser runs no scripts (#2256)', async () => {
@@ -657,7 +780,11 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       await expect.poll(() => menuOpen(page)).toBe(true);
       expect(Object.values(await subShown(page))).toEqual(SUB_LABELS.map(() => true));
       // The buttons that would fold them away do nothing without scripts, so they are left out.
-      expect(await page.locator('.so-header__sub-toggle').evaluateAll((all) => all.map((b) => (b as unknown as { checkVisibility(): boolean }).checkVisibility()))).toEqual([false, false]);
+      expect(
+        await page
+          .locator('.so-header__sub-toggle')
+          .evaluateAll((all) => all.map((b) => (b as unknown as { checkVisibility(): boolean }).checkVisibility()))
+      ).toEqual([false, false]);
     });
   }, 60_000);
 
@@ -667,7 +794,17 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       const reached: string[] = [];
       for (let i = 0; i < 14 && reached.at(-1) !== 'Write to us'; i++) reached.push((await tab(page))?.text ?? '');
       // Focus on a link or its button opens its pages; Contact goes nowhere, so its button is the way in.
-      expect(reached.slice(reached.indexOf('Home'))).toEqual(['Home', 'About', 'About submenu', 'Our team', 'History', 'Services', 'Contact submenu', 'Visit us', 'Write to us']);
+      expect(reached.slice(reached.indexOf('Home'))).toEqual([
+        'Home',
+        'About',
+        'About submenu',
+        'Our team',
+        'History',
+        'Services',
+        'Contact submenu',
+        'Visit us',
+        'Write to us'
+      ]);
       expect(await subShown(page)).toEqual({ 'Our team': false, History: false, 'Visit us': true, 'Write to us': true });
     });
     await withSite('subs', { width: 1280, height: 800 }, 'late', async (page, start) => {
@@ -711,7 +848,10 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       await page.evaluate("window.servedMenu = document.querySelector('.so-header__menu')");
       await start();
       await page.evaluate(SETTLED);
-      expect(await page.evaluate("window.servedMenu === document.querySelector('.so-header__menu')"), 'the script takes over the served menu').toBe(true);
+      expect(
+        await page.evaluate("window.servedMenu === document.querySelector('.so-header__menu')"),
+        'the script takes over the served menu'
+      ).toBe(true);
       expect(await expanded(page), 'still open once the script runs').toBe(true);
       expect(await page.evaluate(tappable('#so-site-nav .so-header__cta'))).toBe(true);
       expect((await focus(page))?.text, 'focus stays on the link it was on').toBe('Home');
@@ -793,7 +933,9 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       // The brand, which the header's script leaves alone, keeps it open (a click held back from navigating).
       await page.locator('.so-header__toggle').tap();
       await expect.poll(() => expanded(page)).toBe(true);
-      await page.evaluate("document.querySelector('.so-header__brand').addEventListener('click', (e) => e.preventDefault(), { once: true }); document.querySelector('.so-header__brand').click()");
+      await page.evaluate(
+        "document.querySelector('.so-header__brand').addEventListener('click', (e) => e.preventDefault(), { once: true }); document.querySelector('.so-header__brand').click()"
+      );
       expect(await expanded(page), 'a click on the brand').toBe(true);
       // Focus leaving the header for the page closes it and stays where it went.
       await page.evaluate("document.querySelector('main a[href]').focus()");
@@ -833,54 +975,58 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
   }, 60_000);
 
   // Tab follows links in Chromium; Safari's engine moves through links only when the visitor turns that on.
-  it.runIf(engineName === 'chromium')('closes when focus leaves the header, leaving it on the control it reached', async () => {
-    await withSite('name', { width: 375, height: 490 }, 'now', async (page) => {
-      await tabToToggle(page);
-      await page.keyboard.press('Enter');
-      await expect.poll(() => menuOpen(page)).toBe(true);
-      // Between menu links, and back across to the button, it stays open.
-      const reached: string[] = [];
-      for (let i = 0; i < MENU_LINKS.length; i++) {
-        reached.push((await tab(page))?.text ?? '');
-        expect(await menuOpen(page), `open at ${reached.at(-1)}`).toBe(true);
-      }
-      expect(reached).toEqual(MENU_LINKS);
-      for (let i = 0; i < MENU_LINKS.length; i++) await tab(page, true);
-      expect((await focus(page))?.toggle).toBe(true);
-      expect(await menuOpen(page), 'open on the button').toBe(true);
-      for (let i = 0; i < MENU_LINKS.length; i++) await tab(page);
+  it.runIf(engineName === 'chromium')(
+    'closes when focus leaves the header, leaving it on the control it reached',
+    async () => {
+      await withSite('name', { width: 375, height: 490 }, 'now', async (page) => {
+        await tabToToggle(page);
+        await page.keyboard.press('Enter');
+        await expect.poll(() => menuOpen(page)).toBe(true);
+        // Between menu links, and back across to the button, it stays open.
+        const reached: string[] = [];
+        for (let i = 0; i < MENU_LINKS.length; i++) {
+          reached.push((await tab(page))?.text ?? '');
+          expect(await menuOpen(page), `open at ${reached.at(-1)}`).toBe(true);
+        }
+        expect(reached).toEqual(MENU_LINKS);
+        for (let i = 0; i < MENU_LINKS.length; i++) await tab(page, true);
+        expect((await focus(page))?.toggle).toBe(true);
+        expect(await menuOpen(page), 'open on the button').toBe(true);
+        for (let i = 0; i < MENU_LINKS.length; i++) await tab(page);
 
-      // Past Book a call, focus lands on the page and the menu folds away without taking it back.
-      const after = await tab(page);
-      expect(after?.inHeader, `focus moved to ${after?.text}`).toBe(false);
-      await expect.poll(() => menuOpen(page)).toBe(false);
-      expect(await focus(page)).toEqual(after);
+        // Past Book a call, focus lands on the page and the menu folds away without taking it back.
+        const after = await tab(page);
+        expect(after?.inHeader, `focus moved to ${after?.text}`).toBe(false);
+        await expect.poll(() => menuOpen(page)).toBe(false);
+        expect(await focus(page)).toEqual(after);
 
-      // Shift+Tab out of the top of the header (the brand, then the skip link) closes it the same way.
-      await tab(page, true);
-      expect((await focus(page))?.toggle).toBe(true);
-      await page.keyboard.press('Enter');
-      await expect.poll(() => menuOpen(page)).toBe(true);
-      expect((await tab(page, true))?.text).toBe(BRAND);
-      expect(await menuOpen(page), 'open on the brand').toBe(true);
-      const skip = await tab(page, true);
-      expect(skip?.inHeader).toBe(false);
-      await expect.poll(() => menuOpen(page)).toBe(false);
-      expect(await focus(page)).toEqual(skip);
+        // Shift+Tab out of the top of the header (the brand, then the skip link) closes it the same way.
+        await tab(page, true);
+        expect((await focus(page))?.toggle).toBe(true);
+        await page.keyboard.press('Enter');
+        await expect.poll(() => menuOpen(page)).toBe(true);
+        expect((await tab(page, true))?.text).toBe(BRAND);
+        expect(await menuOpen(page), 'open on the brand').toBe(true);
+        const skip = await tab(page, true);
+        expect(skip?.inHeader).toBe(false);
+        await expect.poll(() => menuOpen(page)).toBe(false);
+        expect(await focus(page)).toEqual(skip);
 
-      // Opening it and moving focus out in the same task, before the browser reports the toggle, closes it at once.
-      const sameTask = await page.evaluate(`(() => {
+        // Opening it and moving focus out in the same task, before the browser reports the toggle, closes it at once.
+        const sameTask = await page.evaluate(`(() => {
         document.querySelector('.so-header__toggle').click();
         const opened = document.querySelector('.so-header__menu').open;
         document.querySelector('main a[href]').focus();
         return { opened, closed: !document.querySelector('.so-header__menu').open };
       })()`);
-      expect(sameTask).toEqual({ opened: true, closed: true });
-      await page.evaluate(SETTLED);
-      expect(await menuOpen(page), 'still closed once the toggle is reported').toBe(false);
-      expect((await focus(page))?.inHeader).toBe(false);
-    });
-  }, 60_000);
+        expect(sameTask).toEqual({ opened: true, closed: true });
+        await page.evaluate(SETTLED);
+        expect(await menuOpen(page), 'still closed once the toggle is reported').toBe(false);
+        expect((await focus(page))?.inHeader).toBe(false);
+      });
+    },
+    60_000
+  );
 
   /**
    * Each menu link's mark as drawn: its fill's opacity (an 8% or 6% mix of its own colour), whether its menu item
@@ -896,71 +1042,79 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
   type Mark = { current: boolean; fill: number; underline: boolean; border: string | null };
   const marks = (page: Page) => page.evaluate(MARKS) as Promise<Record<string, Mark>>;
 
-  it.runIf(engineName === 'chromium')('marks the current page with one fill in the row, its submenu and the phone menu, kept under the pointer (#2881)', async () => {
-    await withSite(
-      'subs',
-      { width: 1280, height: 800 },
-      'now',
-      async (page) => {
-        expect((await page.evaluate(ARRANGEMENT)) as Arrangement).toMatchObject({ compact: false });
-        expect(await page.evaluate("matchMedia('(hover: hover)').matches")).toBe(true);
-        const row = await marks(page);
-        // Home and History (under About) are both this page; About holds it, and its submenu is folded away.
-        expect(row.Home).toEqual({ current: true, fill: 8, underline: false, border: null });
-        expect(row.History).toMatchObject({ current: true, fill: 8 });
-        expect(row.About).toEqual({ current: false, fill: 8, underline: false, border: null });
-        expect(row.Services).toEqual({ current: false, fill: 0, underline: false, border: null });
-        // Under the pointer, another link takes a lighter fill and the current one keeps its own.
-        await page.locator('.so-header__item > .so-header__link', { hasText: 'Services' }).hover();
-        await page.evaluate(SETTLED);
-        expect((await marks(page)).Services.fill).toBe(6);
-        await page.locator('.so-header__item > .so-header__link', { hasText: 'Home' }).hover();
-        await page.evaluate(SETTLED);
-        expect((await marks(page)).Home.fill).toBe(8);
-        // In the open submenu, the current page is marked the same way, under the pointer too.
-        await page.locator('.so-header__sub-toggle').first().click();
-        const history = page.locator('.so-header__sub a', { hasText: 'History' });
-        await expect.poll(() => history.isVisible()).toBe(true);
-        await history.hover();
-        await page.evaluate(SETTLED);
-        expect((await marks(page)).History).toEqual({ current: true, fill: 8, underline: false, border: null });
-      },
-      false
-    );
-    await withSite('subs', { width: 390, height: 844 }, 'now', async (page) => {
-      await page.locator('.so-header__toggle').tap();
-      await expect.poll(() => menuOpen(page)).toBe(true);
-      await page.locator('.so-header__sub-toggle').first().tap();
-      await expect.poll(() => page.locator('.so-header__sub a', { hasText: 'History' }).isVisible()).toBe(true);
-      const phone = await marks(page);
-      expect(phone.Home).toEqual({ current: true, fill: 8, underline: false, border: null });
-      expect(phone.History).toEqual({ current: true, fill: 8, underline: false, border: null });
-      // The phone menu shows the page itself under its section, so the section is not filled as well.
-      expect(phone.About).toMatchObject({ current: false, fill: 0 });
-    });
-  }, 60_000);
-
-  it.runIf(engineName === 'chromium')('outlines the current page in forced colours, in the row and the phone menu (#2881)', async () => {
-    for (const width of [1280, 390]) {
-      await withSite('subs', { width, height: 844 }, 'now', async (page) => {
-        await page.emulateMedia({ forcedColors: 'active' });
-        await page.evaluate(SETTLED);
-        if (width < 768) {
-          await page.locator('.so-header__toggle').tap();
-          await expect.poll(() => menuOpen(page)).toBe(true);
-        }
-        // History is measured where it shows: in About's open submenu.
+  it.runIf(engineName === 'chromium')(
+    'marks the current page with one fill in the row, its submenu and the phone menu, kept under the pointer (#2881)',
+    async () => {
+      await withSite(
+        'subs',
+        { width: 1280, height: 800 },
+        'now',
+        async (page) => {
+          expect((await page.evaluate(ARRANGEMENT)) as Arrangement).toMatchObject({ compact: false });
+          expect(await page.evaluate("matchMedia('(hover: hover)').matches")).toBe(true);
+          const row = await marks(page);
+          // Home and History (under About) are both this page; About holds it, and its submenu is folded away.
+          expect(row.Home).toEqual({ current: true, fill: 8, underline: false, border: null });
+          expect(row.History).toMatchObject({ current: true, fill: 8 });
+          expect(row.About).toEqual({ current: false, fill: 8, underline: false, border: null });
+          expect(row.Services).toEqual({ current: false, fill: 0, underline: false, border: null });
+          // Under the pointer, another link takes a lighter fill and the current one keeps its own.
+          await page.locator('.so-header__item > .so-header__link', { hasText: 'Services' }).hover();
+          await page.evaluate(SETTLED);
+          expect((await marks(page)).Services.fill).toBe(6);
+          await page.locator('.so-header__item > .so-header__link', { hasText: 'Home' }).hover();
+          await page.evaluate(SETTLED);
+          expect((await marks(page)).Home.fill).toBe(8);
+          // In the open submenu, the current page is marked the same way, under the pointer too.
+          await page.locator('.so-header__sub-toggle').first().click();
+          const history = page.locator('.so-header__sub a', { hasText: 'History' });
+          await expect.poll(() => history.isVisible()).toBe(true);
+          await history.hover();
+          await page.evaluate(SETTLED);
+          expect((await marks(page)).History).toEqual({ current: true, fill: 8, underline: false, border: null });
+        },
+        false
+      );
+      await withSite('subs', { width: 390, height: 844 }, 'now', async (page) => {
+        await page.locator('.so-header__toggle').tap();
+        await expect.poll(() => menuOpen(page)).toBe(true);
         await page.locator('.so-header__sub-toggle').first().tap();
         await expect.poll(() => page.locator('.so-header__sub a', { hasText: 'History' }).isVisible()).toBe(true);
-        const forced = await marks(page);
-        expect(forced.Home.border, `${width}px`).toBe('1px');
-        expect(forced.History.border, `${width}px`).toBe('1px');
-        expect(forced.Services.border, `${width}px`).toBeNull();
-        // The section holding the page is outlined only where its submenu folds away.
-        expect(forced.About.border, `${width}px`).toBe(width < 768 ? null : '1px');
+        const phone = await marks(page);
+        expect(phone.Home).toEqual({ current: true, fill: 8, underline: false, border: null });
+        expect(phone.History).toEqual({ current: true, fill: 8, underline: false, border: null });
+        // The phone menu shows the page itself under its section, so the section is not filled as well.
+        expect(phone.About).toMatchObject({ current: false, fill: 0 });
       });
-    }
-  }, 60_000);
+    },
+    60_000
+  );
+
+  it.runIf(engineName === 'chromium')(
+    'outlines the current page in forced colours, in the row and the phone menu (#2881)',
+    async () => {
+      for (const width of [1280, 390]) {
+        await withSite('subs', { width, height: 844 }, 'now', async (page) => {
+          await page.emulateMedia({ forcedColors: 'active' });
+          await page.evaluate(SETTLED);
+          if (width < 768) {
+            await page.locator('.so-header__toggle').tap();
+            await expect.poll(() => menuOpen(page)).toBe(true);
+          }
+          // History is measured where it shows: in About's open submenu.
+          await page.locator('.so-header__sub-toggle').first().tap();
+          await expect.poll(() => page.locator('.so-header__sub a', { hasText: 'History' }).isVisible()).toBe(true);
+          const forced = await marks(page);
+          expect(forced.Home.border, `${width}px`).toBe('1px');
+          expect(forced.History.border, `${width}px`).toBe('1px');
+          expect(forced.Services.border, `${width}px`).toBeNull();
+          // The section holding the page is outlined only where its submenu folds away.
+          expect(forced.About.border, `${width}px`).toBe(width < 768 ? null : '1px');
+        });
+      }
+    },
+    60_000
+  );
 
   it('scrolls a long menu on its own on a short landscape screen, and closing it leaves the page where it was', async () => {
     await withSite('name', { width: 667, height: 375 }, 'now', async (page) => {
@@ -976,7 +1130,10 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
 
       // A wheel over the menu scrolls the menu, not the page, until Book a call can be tapped. Each turn stays
       // within the menu's own scroll range, so none of it carries on to the page.
-      const room = () => page.evaluate<number>("(() => { const n = document.getElementById('so-site-nav'); return n.scrollHeight - n.clientHeight - n.scrollTop; })()");
+      const room = () =>
+        page.evaluate<number>(
+          "(() => { const n = document.getElementById('so-site-nav'); return n.scrollHeight - n.clientHeight - n.scrollTop; })()"
+        );
       await page.mouse.move(nav.x + nav.width / 2, nav.y + nav.height / 2);
       for (let i = 0; i < 30 && !(await page.evaluate(tappable(last))); i++) {
         const left = await room();
@@ -994,19 +1151,25 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     });
   }, 60_000);
 
-  it.runIf(engineName === 'chromium')('reaches the last link of a long menu by keyboard with doubled text on a short landscape screen', async () => {
-    await withSite('name', { width: 667, height: 375 }, 'now', async (page, _start, context) => {
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
-      await page.evaluate(SETTLED);
-      await tabToToggle(page);
-      await page.keyboard.press('Enter');
-      await expect.poll(() => menuOpen(page)).toBe(true);
-      const nav = (await page.locator('#so-site-nav').boundingBox())!;
-      expect(nav.y + nav.height).toBeLessThanOrEqual(375.5);
-      for (let i = 0; i < MENU_LINKS.length; i++) await tab(page);
-      expect((await focus(page))?.text).toBe('Book a call');
-      await expect.poll(() => page.evaluate(tappable('#so-site-nav .so-header__cta')), { message: 'focused Book a call is on screen' }).toBe(true);
-    });
-  }, 60_000);
+  it.runIf(engineName === 'chromium')(
+    'reaches the last link of a long menu by keyboard with doubled text on a short landscape screen',
+    async () => {
+      await withSite('name', { width: 667, height: 375 }, 'now', async (page, _start, context) => {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
+        await page.evaluate(SETTLED);
+        await tabToToggle(page);
+        await page.keyboard.press('Enter');
+        await expect.poll(() => menuOpen(page)).toBe(true);
+        const nav = (await page.locator('#so-site-nav').boundingBox())!;
+        expect(nav.y + nav.height).toBeLessThanOrEqual(375.5);
+        for (let i = 0; i < MENU_LINKS.length; i++) await tab(page);
+        expect((await focus(page))?.text).toBe('Book a call');
+        await expect
+          .poll(() => page.evaluate(tappable('#so-site-nav .so-header__cta')), { message: 'focused Book a call is on screen' })
+          .toBe(true);
+      });
+    },
+    60_000
+  );
 });

@@ -29,7 +29,9 @@ async function counted<T>(fn: () => Promise<T>): Promise<[T, number]> {
   return [out, calls() - before];
 }
 
-const made = applyOperations(createStarterState('business', 'Test', false), [{ type: 'component.createCode', name: 'Card', source: '<div></div>\n' }]);
+const made = applyOperations(createStarterState('business', 'Test', false), [
+  { type: 'component.createCode', name: 'Card', source: '<div></div>\n' }
+]);
 const cardId = (made.results[0] as { definitionId: string }).definitionId;
 const withCard = (source: string, from: ProjectState = made.state): ProjectState => {
   const state = structuredClone(from);
@@ -37,7 +39,8 @@ const withCard = (source: string, from: ProjectState = made.state): ProjectState
   return state;
 };
 const apply = (state: ProjectState, ops: EditOperation[]) => applyOperations(state, ops).state;
-const svelteFiles = (state: ProjectState) => [...generateProject(state, { instrument: false }).keys()].filter((p) => p.endsWith('.svelte')).length;
+const svelteFiles = (state: ProjectState) =>
+  [...generateProject(state, { instrument: false }).keys()].filter((p) => p.endsWith('.svelte')).length;
 const BROKEN = '<div id="a" id="a"></div>\n';
 
 describe('build checks with a compile cache (#975)', () => {
@@ -96,18 +99,36 @@ describe('build checks with a compile cache (#975)', () => {
   });
 
   it('keep only what a check reads of the compiler’s error, and stop at the first build that fails', () => {
-    const error = Object.assign(new Error('Attributes need to be unique\nhttps://svelte.dev/e/attribute_duplicate'), { name: 'CompileError', code: 'attribute_duplicate', start: { line: 3, column: 9, character: 40 }, end: { line: 4, column: 2, character: 50 }, frame: 'a frame', ast: { huge: true } });
+    const error = Object.assign(new Error('Attributes need to be unique\nhttps://svelte.dev/e/attribute_duplicate'), {
+      name: 'CompileError',
+      code: 'attribute_duplicate',
+      start: { line: 3, column: 9, character: 40 },
+      end: { line: 4, column: 2, character: 50 },
+      frame: 'a frame',
+      ast: { huge: true }
+    });
     const builds: string[] = [];
-    const failing = (which: string) => ((_: string, o: { generate?: unknown }) => {
-      builds.push(String(o.generate));
-      if (o.generate === which) throw error;
-      return {};
-    }) as unknown as typeof compile;
-    expect(compileFile(failing('client'), 'src/a.svelte', 'x')).toEqual({ message: error.message, code: 'attribute_duplicate', start: { line: 3 }, end: { line: 4 } });
+    const failing = (which: string) =>
+      ((_: string, o: { generate?: unknown }) => {
+        builds.push(String(o.generate));
+        if (o.generate === which) throw error;
+        return {};
+      }) as unknown as typeof compile;
+    expect(compileFile(failing('client'), 'src/a.svelte', 'x')).toEqual({
+      message: error.message,
+      code: 'attribute_duplicate',
+      start: { line: 3 },
+      end: { line: 4 }
+    });
     expect(builds).toEqual(['client']);
     builds.length = 0;
     // A file that only the server build refuses is still refused.
-    expect(compileFile(failing('server'), 'src/a.svelte', 'x')).toEqual({ message: error.message, code: 'attribute_duplicate', start: { line: 3 }, end: { line: 4 } });
+    expect(compileFile(failing('server'), 'src/a.svelte', 'x')).toEqual({
+      message: error.message,
+      code: 'attribute_duplicate',
+      start: { line: 3 },
+      end: { line: 4 }
+    });
     expect(builds).toEqual(['client', 'server']);
     builds.length = 0;
     expect(compileFile(failing('neither'), 'src/a.svelte', 'x')).toBeNull();
@@ -130,10 +151,28 @@ describe('the website files a session gives a build check (#975)', () => {
       same();
       const home = session.state.site.homePageId;
       const hero = session.state.pages[home].rootIds[0];
-      expect((await session.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'heading', value: 'Checked heading' }] }, { label: 'Edit', source: 'user' })).ok).toBe(true);
+      expect(
+        (
+          await session.apply(
+            {
+              operations: [
+                { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'heading', value: 'Checked heading' }
+              ]
+            },
+            { label: 'Edit', source: 'user' }
+          )
+        ).ok
+      ).toBe(true);
       same();
       expect(session.websiteFiles().get('src/routes/+page.svelte')).toContain('Checked heading');
-      expect((await session.apply({ operations: [{ type: 'component.createCode', name: 'Card', source: '<div></div>\n' }] }, { label: 'Add', source: 'user', codeAllowed: true })).ok).toBe(true);
+      expect(
+        (
+          await session.apply(
+            { operations: [{ type: 'component.createCode', name: 'Card', source: '<div></div>\n' }] },
+            { label: 'Add', source: 'user', codeAllowed: true }
+          )
+        ).ok
+      ).toBe(true);
       same();
     } finally {
       await session.close();
@@ -183,11 +222,14 @@ class FakeWorker {
 describe('build checks compiled in workers (#975)', () => {
   const pool = (how: ConstructorParameters<typeof FakeWorker>[0] = 'answer', size = 3, extra: { timeoutMs?: number } = {}) => {
     const workers: FakeWorker[] = [];
-    const p = createCompilePool(() => {
-      const w = new FakeWorker(how);
-      workers.push(w);
-      return w;
-    }, { size, idleMs: 60_000, ...extra });
+    const p = createCompilePool(
+      () => {
+        const w = new FakeWorker(how);
+        workers.push(w);
+        return w;
+      },
+      { size, idleMs: 60_000, ...extra }
+    );
     return { p, workers };
   };
 
@@ -201,7 +243,9 @@ describe('build checks compiled in workers (#975)', () => {
     expect(got.map((d) => d.code)).toEqual(['COMPILE']);
     expect(workers).toHaveLength(3);
     const sent = workers.flatMap((w) => w.batches.flat().map(([path]) => path));
-    expect(sent.sort()).toEqual([...generateProject(broken, { instrument: false }).keys()].filter((path) => path.endsWith('.svelte')).sort());
+    expect(sent.sort()).toEqual(
+      [...generateProject(broken, { instrument: false }).keys()].filter((path) => path.endsWith('.svelte')).sort()
+    );
     p.stop();
   });
 
@@ -226,7 +270,11 @@ describe('build checks compiled in workers (#975)', () => {
     // The whole site is shared out between the workers.
     const files = svelteFiles(made.state);
     expect(files).toBeGreaterThan(3 * FILES_PER_WORKER);
-    expect(workers.map((w) => w.batches.map((b) => b.length))).toEqual([[Math.ceil(files / 3)], [Math.ceil((files - 1) / 3)], [Math.floor(files / 3)]]);
+    expect(workers.map((w) => w.batches.map((b) => b.length))).toEqual([
+      [Math.ceil(files / 3)],
+      [Math.ceil((files - 1) / 3)],
+      [Math.floor(files / 3)]
+    ]);
     const [, again] = await counted(() => compileProject(withCard('<section></section>\n'), undefined, { cache, offload }));
     expect(again).toBe(0);
     // The one file changed went to the first worker, already running, and nothing else did.
@@ -247,11 +295,14 @@ describe('build checks compiled in workers (#975)', () => {
   it('start a worker again after one crashed, and give nothing once stopped', async () => {
     let crash = true;
     const spawned: FakeWorker[] = [];
-    const p = createCompilePool(() => {
-      const w = new FakeWorker(crash ? 'crash' : 'answer');
-      spawned.push(w);
-      return w;
-    }, { size: 1, idleMs: 60_000 });
+    const p = createCompilePool(
+      () => {
+        const w = new FakeWorker(crash ? 'crash' : 'answer');
+        spawned.push(w);
+        return w;
+      },
+      { size: 1, idleMs: 60_000 }
+    );
     const files: Array<[string, string]> = [['src/a.svelte', '<div></div>\n']];
     expect(await p.compile(files)).toEqual({ outcomes: [undefined], runs: 0 });
     crash = false;
@@ -266,11 +317,14 @@ describe('build checks compiled in workers (#975)', () => {
     const broken = withCard(BROKEN);
     const kinds = ['answer', 'crash', 'answer'] as const;
     const workers: FakeWorker[] = [];
-    const p = createCompilePool(() => {
-      const w = new FakeWorker(kinds[workers.length % kinds.length]);
-      workers.push(w);
-      return w;
-    }, { size: 3, idleMs: 60_000 });
+    const p = createCompilePool(
+      () => {
+        const w = new FakeWorker(kinds[workers.length % kinds.length]);
+        workers.push(w);
+        return w;
+      },
+      { size: 3, idleMs: 60_000 }
+    );
     const [got, here] = await counted(() => compileProject(broken, undefined, { offload: (files) => p.compile(files) }));
     expect(got).toEqual(await compileProject(broken));
     // Only the crashed worker's files were compiled here: two builds each, one for the broken card if it was among them.
@@ -319,13 +373,16 @@ describe('build checks compiled in workers (#975)', () => {
 describe('the build-check workers a large check starts (#1040)', () => {
   it('let one it ended report its exit late without touching the check its slot has gone on to', async () => {
     const workers: FakeWorker[] = [];
-    const p = createCompilePool(() => {
-      const w = new FakeWorker('answer');
-      // Exits come in before the next batch's answers (1 ms).
-      w.exitDelay = 0;
-      workers.push(w);
-      return w;
-    }, { size: 3, idleMs: 60_000 });
+    const p = createCompilePool(
+      () => {
+        const w = new FakeWorker('answer');
+        // Exits come in before the next batch's answers (1 ms).
+        w.exitDelay = 0;
+        workers.push(w);
+        return w;
+      },
+      { size: 3, idleMs: 60_000 }
+    );
     const many = Array.from({ length: 3 * FILES_PER_WORKER }, (_, i): [string, string] => [`src/f${i}.svelte`, `<p>${i}</p>\n`]);
     expect((await p.compile(many)).outcomes).toEqual(many.map(() => null));
     expect(workers.map((w) => w.killed)).toEqual([false, true, true]);
@@ -350,7 +407,8 @@ describe('a build-check worker giving back its memory (#1040)', () => {
     const own = process as unknown as { parentPort?: Port };
     own.parentPort = port;
     const builtin = process.getBuiltinModule.bind(process);
-    vi.spyOn(process, 'getBuiltinModule').mockImplementation(((id: string) => (id === 'node:inspector' ? inspector() : builtin(id))) as typeof process.getBuiltinModule);
+    vi.spyOn(process, 'getBuiltinModule').mockImplementation(((id: string) =>
+      id === 'node:inspector' ? inspector() : builtin(id)) as typeof process.getBuiltinModule);
     vi.resetModules();
     await import('../../src/main/compile-worker');
     const send = async (id: number, files: Array<[string, string]>) => {
@@ -366,7 +424,12 @@ describe('a build-check worker giving back its memory (#1040)', () => {
     ['src/a.svelte', '<div></div>\n'],
     ['src/b.svelte', BROKEN]
   ];
-  const expected = (id: number) => ({ id, ok: true, outcomes: files.map(([path, source]) => compileFile(elsewhere, path, source)), runs: 3 });
+  const expected = (id: number) => ({
+    id,
+    ok: true,
+    outcomes: files.map(([path, source]) => compileFile(elsewhere, path, source)),
+    runs: 3
+  });
 
   afterEach(() => vi.restoreAllMocks());
 
@@ -443,7 +506,11 @@ describe('a failure of the compiler itself (#975)', () => {
     const cache = new CompileCache();
     let failOnce = true;
     const offload = async (files: Array<[string, string]>) => {
-      const outcomes = files.map(([path, source]) => (failOnce && path === 'src/routes/+page.svelte' ? { message: 'Maximum call stack size exceeded', unexpected: true as const } : compileFile(elsewhere, path, source)));
+      const outcomes = files.map(([path, source]) =>
+        failOnce && path === 'src/routes/+page.svelte'
+          ? { message: 'Maximum call stack size exceeded', unexpected: true as const }
+          : compileFile(elsewhere, path, source)
+      );
       failOnce = false;
       return { outcomes, runs: 0 };
     };

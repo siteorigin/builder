@@ -31,7 +31,8 @@ const closeDialog = async () => {
   await modal.waitFor({ state: 'detached' });
 };
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const pageShown = () => win.locator('.toolbar .toolbar-page').innerText();
 const openPage = async (title) => {
@@ -46,13 +47,18 @@ const watchPictures = () =>
     window.__pictureWatch?.disconnect();
     window.__pictureWatch = new MutationObserver((changes) => {
       for (const c of changes)
-        if (c.target.matches?.('figure.post-figure') && c.target.classList.contains('flash')) window.__shownPictures.push([...document.querySelectorAll('.post-writer-holder:not([hidden]) figure.post-figure')].indexOf(c.target) + 1);
+        if (c.target.matches?.('figure.post-figure') && c.target.classList.contains('flash'))
+          window.__shownPictures.push(
+            [...document.querySelectorAll('.post-writer-holder:not([hidden]) figure.post-figure')].indexOf(c.target) + 1
+          );
     });
     window.__pictureWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
   });
 const picturesShown = () => win.evaluate(() => window.__shownPictures);
 
-step('a site with things left undone: no public URL, Home hidden from search, an unlinked page without a description, a post with an undescribed picture, a “Click here!” link');
+step(
+  'a site with things left undone: no public URL, Home hidden from search, an unlinked page without a description, a post with an undescribed picture, a “Click here!” link'
+);
 const png = await win.evaluate(() => {
   const c = document.createElement('canvas');
   c.width = 900;
@@ -74,7 +80,12 @@ const aboutItem = s0.site.shell.header.nodes[header].props.links.find((l) => l.l
 await apply(
   [
     // Who publishes the site is said (#586), so the Entity pillar has nothing to report here.
-    { type: 'site.update', baseUrl: '', description: '', identity: { kind: 'Organization', sameAs: ['https://www.wikidata.org/wiki/Q123456'] } },
+    {
+      type: 'site.update',
+      baseUrl: '',
+      description: '',
+      identity: { kind: 'Organization', sameAs: ['https://www.wikidata.org/wiki/Q123456'] }
+    },
     { type: 'page.update', pageId: homeId, noindex: true },
     { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/', addToNavigation: false },
     { type: 'page.update', pageId: 'pg_kilns', seoTitle: 'Kiln hire by the hour · Riverside Studio', description: '' },
@@ -95,8 +106,25 @@ await apply(
       ]
     },
     // The posts are linked from the header, so their index is reached from the rest of the site (#1635).
-    { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'links', value: [...s0.site.shell.header.nodes[header].props.links, { id: 'i_journal', label: 'Journal', link: { type: 'collection', target: 'posts' } }] },
-    { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'links', itemId: aboutItem, field: 'label', value: 'Click here!' }
+    {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: header,
+      prop: 'links',
+      value: [
+        ...s0.site.shell.header.nodes[header].props.links,
+        { id: 'i_journal', label: 'Journal', link: { type: 'collection', target: 'posts' } }
+      ]
+    },
+    {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: header,
+      prop: 'links',
+      itemId: aboutItem,
+      field: 'label',
+      value: 'Click here!'
+    }
   ],
   'Set up the site'
 );
@@ -116,8 +144,13 @@ const pillarRows = (places) =>
       pillar: el.dataset.pillar,
       name: el.querySelector('h4').textContent.trim(),
       rows: [...el.querySelectorAll('.health-row')].map((r) => {
-        const said = [...r.querySelector('.health-text').childNodes].filter((n) => !n.classList?.contains('sr-only') && !n.classList?.contains('health-hint'));
-        return `${r.classList.contains('warn') ? 'warning' : 'note'}: ${said.map((n) => n.textContent).join('').trim()}`;
+        const said = [...r.querySelector('.health-text').childNodes].filter(
+          (n) => !n.classList?.contains('sr-only') && !n.classList?.contains('health-hint')
+        );
+        return `${r.classList.contains('warn') ? 'warning' : 'note'}: ${said
+          .map((n) => n.textContent)
+          .join('')
+          .trim()}`;
       })
     }))
   );
@@ -129,11 +162,19 @@ assert.equal(await rows.count(), total, 'every finding has its row');
 const expected = {
   technical: [/^warning: No public site URL is set\.$/, /^warning: The Home page asks search engines not to list it\.$/],
   agentic: [/^warning: Posts: “Spring pottery classes”: picture 2 in its text has no description\.$/],
-  content: [/^warning: “Kiln hire” has no description\.$/, /^warning: “Spring pottery classes” \(Posts\) has no description\.$/, /^warning: No link on the rest of the site leads to “Kiln hire”\.$/],
+  content: [
+    /^warning: “Kiln hire” has no description\.$/,
+    /^warning: “Spring pottery classes” \(Posts\) has no description\.$/,
+    /^warning: No link on the rest of the site leads to “Kiln hire”\.$/
+  ],
   social: [/^warning: The site has no sharing image\.$/]
 };
 const expectedNotes = {
-  content: [/^note: “About” has a description of \d+ characters/, /^note: “Contact” has a description of \d+ characters/, /^note: A link says only “Click here!” in the shared header\.$/],
+  content: [
+    /^note: “About” has a description of \d+ characters/,
+    /^note: “Contact” has a description of \d+ characters/,
+    /^note: A link says only “Click here!” in the shared header\.$/
+  ],
   social: [/^note: The site has no icon of its own/]
 };
 for (const [places, want, what] of [
@@ -141,7 +182,11 @@ for (const [places, want, what] of [
   [seo.locator('.seo-notes .health-place'), expectedNotes, 'the notes']
 ]) {
   const found = await pillarRows(places);
-  assert.deepEqual(found.map((p) => p.pillar), Object.keys(want), `${what}: the areas with findings, in order`);
+  assert.deepEqual(
+    found.map((p) => p.pillar),
+    Object.keys(want),
+    `${what}: the areas with findings, in order`
+  );
   for (const p of found) {
     assert.equal(p.rows.length, want[p.pillar].length, `${p.name}: ${p.rows.join(' | ')}`);
     p.rows.forEach((text, i) => assert.match(text, want[p.pillar][i], `${p.name} row ${i + 1}`));
@@ -152,7 +197,10 @@ assert.match(await notesFold.locator('> summary').innerText(), /^4 notes, option
 assert.equal(await notesFold.getAttribute('open'), null, 'folded until asked for');
 assert.equal(await seo.locator('.seo-readiness-summary').innerText(), '7 warnings and 4 notes. 4 of 5 areas need attention.');
 assert.equal(await row('No public site URL is set.').getByRole('button', { name: 'Go to Public URL' }).count(), 1);
-assert.equal(await row('The Home page asks search engines not to list it.').getByRole('button', { name: 'Go to Search & sharing' }).count(), 1);
+assert.equal(
+  await row('The Home page asks search engines not to list it.').getByRole('button', { name: 'Go to Search & sharing' }).count(),
+  1
+);
 assert.equal(await row('“Kiln hire” has no description.').getByRole('button', { name: 'Go to Search & sharing' }).count(), 1);
 assert.equal(await row('“Spring pottery classes” (Posts) has no description.').getByRole('button', { name: 'Open post' }).count(), 1);
 assert.equal(await row('picture 2 in its text has no description').getByRole('button', { name: 'Go to picture' }).count(), 1);
@@ -170,23 +218,43 @@ const samples = await health.locator('[data-group="warnings"] .health-row', { ha
 assert.equal(samples, 3, 'the sample email, phone and street address are each a warning');
 // Sample content findings have their own section; the three starter contact details remain ordinary warnings.
 const ownWarnings = (await snapshot()).diagnostics.filter((d) => d.severity === 'warning' && !d.code.startsWith('SAMPLE_')).length;
-assert.equal(Number(await health.locator('[data-group="warnings"] h3 .health-count').innerText()), ownWarnings + samples, 'Warnings counts the project’s own warnings and the sample details, and no readiness finding');
+assert.equal(
+  Number(await health.locator('[data-group="warnings"] h3 .health-count').innerText()),
+  ownWarnings + samples,
+  'Warnings counts the project’s own warnings and the sample details, and no readiness finding'
+);
 // The entry's picture is also one of the project's own warnings, and leads to the same place there.
 const generalAlt = health.locator('[data-group="warnings"] .health-row', { hasText: 'picture 2 in its text has no description' });
-assert.equal(await generalAlt.getByRole('button', { name: 'Go to picture' }).count(), 1, 'the project’s own warning leads to the picture too');
+assert.equal(
+  await generalAlt.getByRole('button', { name: 'Go to picture' }).count(),
+  1,
+  'the project’s own warning leads to the picture too'
+);
 await health.screenshot({ path: join(SHOTS, 'seo-health.png') });
-await health.locator('.health-jumps').getByRole('button', { name: /Search & AI/ }).click();
+await health
+  .locator('.health-jumps')
+  .getByRole('button', { name: /Search & AI/ })
+  .click();
 await eventually(async () => assert.equal(await isFocused(seoHeading), true, 'the summary’s jump goes to the section'));
 
 step('the filters show one area, one severity, or both; every count is what the choice lists');
 const pillarSelect = seo.getByLabel('Area', { exact: true });
 const severitySelect = seo.getByLabel('Severity', { exact: true });
 const options = (select) => select.locator('option').allInnerTexts();
-assert.deepEqual(await options(pillarSelect), ['All areas (11)', 'Technical (2)', 'Entity & structured data (0)', 'Agentic readiness (1)', 'Content & links (6)', 'Social & performance (2)']);
+assert.deepEqual(await options(pillarSelect), [
+  'All areas (11)',
+  'Technical (2)',
+  'Entity & structured data (0)',
+  'Agentic readiness (1)',
+  'Content & links (6)',
+  'Social & performance (2)'
+]);
 assert.deepEqual(await options(severitySelect), ['All (11)', 'Warnings (7)', 'Notes (4)']);
 await pillarSelect.selectOption('content');
 // The area's warnings, then its notes, folded below them.
-await eventually(async () => assert.deepEqual(await seo.locator('.health-place').evaluateAll((els) => els.map((el) => el.dataset.pillar)), ['content', 'content']));
+await eventually(async () =>
+  assert.deepEqual(await seo.locator('.health-place').evaluateAll((els) => els.map((el) => el.dataset.pillar)), ['content', 'content'])
+);
 assert.equal(await rows.count(), 6, 'Content & links lists what its option counted');
 assert.equal(await seo.locator('.seo-showing').innerText(), `6 of ${total} match, including 3 optional notes`);
 // The severities, counted in Content & links.
@@ -196,7 +264,14 @@ await eventually(async () => assert.equal(await rows.count(), 3));
 assert.equal(await seo.locator('.health-row.warn').count(), 0, 'no warning is shown');
 assert.equal(await row('A link says only “Click here!”').count(), 1, 'the link’s note is shown');
 // The pillars, counted among the notes.
-assert.deepEqual(await options(pillarSelect), ['All areas (4)', 'Technical (0)', 'Entity & structured data (0)', 'Agentic readiness (0)', 'Content & links (3)', 'Social & performance (1)']);
+assert.deepEqual(await options(pillarSelect), [
+  'All areas (4)',
+  'Technical (0)',
+  'Entity & structured data (0)',
+  'Agentic readiness (0)',
+  'Content & links (3)',
+  'Social & performance (1)'
+]);
 await pillarSelect.selectOption('social');
 await eventually(async () => assert.equal(await rows.count(), 1));
 assert.match(await rows.first().innerText(), /The site has no icon of its own/, 'Social & performance’s one note is the site icon');
@@ -210,7 +285,16 @@ assert.equal(await isFocused(pillarSelect), true, 'focus moves to the pillar fil
 step('a finding fixed while the dialog is open takes its row with it; focus elsewhere stays where it is');
 const footerClose = health.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true });
 await footerClose.focus();
-await apply([{ type: 'page.update', pageId: Object.values(s0.pages).find((p) => p.title === 'Contact').id, description: 'Call in, write or visit the studio by the river: we answer every message within a day.' }], 'Describe Contact');
+await apply(
+  [
+    {
+      type: 'page.update',
+      pageId: Object.values(s0.pages).find((p) => p.title === 'Contact').id,
+      description: 'Call in, write or visit the studio by the river: we answer every message within a day.'
+    }
+  ],
+  'Describe Contact'
+);
 await eventually(async () => assert.equal(await rows.count(), total - 1, 'the fixed note is gone'));
 assert.equal(await seoCount(), 7, 'the warnings are still counted');
 assert.equal(await isFocused(footerClose), true, 'focus outside the section is left alone');
@@ -222,7 +306,9 @@ await eventually(async () => assert.equal(await row('“Kiln hire” has no desc
 assert.equal(await row('“Kiln hire” has a description of 13 characters').count(), 1, 'its note took its place');
 assert.equal(await rows.count(), total - 1, 'as many findings as before');
 assert.equal(await seoCount(), 6, 'one warning fewer to fix');
-await eventually(async () => assert.equal(await isFocused(seoHeading), true, 'focus is on the section’s heading, not another finding’s action'));
+await eventually(async () =>
+  assert.equal(await isFocused(seoHeading), true, 'focus is on the section’s heading, not another finding’s action')
+);
 
 step('site: Go to Public URL opens Site details at the field');
 await row('No public site URL is set.').getByRole('button', { name: 'Go to Public URL' }).click();
@@ -237,7 +323,9 @@ health = await openHealth();
 await row('The Home page asks search engines not to list it.').getByRole('button', { name: 'Go to Search & sharing' }).click();
 await modal.waitFor({ state: 'detached' });
 await eventually(async () => assert.match(await pageShown(), new RegExp(homeTitle), 'Home is open'));
-await eventually(async () => assert.equal(await isFocused(win.locator('#page-seo-noindex')), true, 'the Home page’s search setting has focus'));
+await eventually(async () =>
+  assert.equal(await isFocused(win.locator('#page-seo-noindex')), true, 'the Home page’s search setting has focus')
+);
 
 step('entry: from a page, Open post opens the post with its excerpt focused');
 const writer = win.locator('.post-writer-holder:not([hidden])');
@@ -247,7 +335,9 @@ await row('“Spring pottery classes” (Posts) has no description.').getByRole(
 await modal.waitFor({ state: 'detached' });
 await writer.waitFor();
 assert.equal(await writer.locator('.post-title-input').inputValue(), 'Spring pottery classes');
-await eventually(async () => assert.equal(await isFocused(writer.locator('[data-entry-field="excerpt"] textarea')), true, 'the excerpt has focus'));
+await eventually(async () =>
+  assert.equal(await isFocused(writer.locator('[data-entry-field="excerpt"] textarea')), true, 'the excerpt has focus')
+);
 
 step('entry: Go to picture, from a page, opens the post at its second picture; the project’s own warning does too');
 // A page chosen puts the writer away: the jump has to open the post itself.
@@ -257,7 +347,10 @@ for (const where of ['seo', 'warnings']) {
   health = await openHealth();
   await watchPictures();
   const list = where === 'warnings' ? health.locator('[data-group="warnings"]') : health.getByTestId('health-seo');
-  await list.locator('.health-row', { hasText: 'picture 2 in its text has no description' }).getByRole('button', { name: 'Go to picture' }).click();
+  await list
+    .locator('.health-row', { hasText: 'picture 2 in its text has no description' })
+    .getByRole('button', { name: 'Go to picture' })
+    .click();
   await modal.waitFor({ state: 'detached' });
   await writer.waitFor();
   assert.equal(await writer.locator('.post-title-input').inputValue(), 'Spring pottery classes', `${where}: the post is open`);
@@ -273,7 +366,13 @@ await modal.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await writer.count(), 0, 'the post writer gives way to the page'));
 // Opening Layers shows the selection; it never makes one.
 await openRail('Layers');
-await eventually(async () => assert.equal(await win.locator(`[role="treeitem"][data-owner="shell:header"][data-node="${header}"]`).getAttribute('aria-selected'), 'true', 'the header’s menu is selected'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator(`[role="treeitem"][data-owner="shell:header"][data-node="${header}"]`).getAttribute('aria-selected'),
+    'true',
+    'the header’s menu is selected'
+  )
+);
 
 step('the export dialog counts what to fix before the website goes out, without stopping it, and leads to Project health (#1288)');
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
@@ -291,7 +390,13 @@ await modal.screenshot({ path: join(SHOTS, 'seo-preflight.png') });
 await preflight.getByRole('button', { name: 'Review in Project health' }).click();
 health = win.getByRole('dialog', { name: 'Project health' });
 await health.waitFor();
-await eventually(async () => assert.equal(await isFocused(health.locator('.health-summary')), true, 'Project health opens at its summary when project warnings also need review'));
+await eventually(async () =>
+  assert.equal(
+    await isFocused(health.locator('.health-summary')),
+    true,
+    'Project health opens at its summary when project warnings also need review'
+  )
+);
 await closeDialog();
 
 step('a real website export runs with every warning still there, the missing public URL among them');

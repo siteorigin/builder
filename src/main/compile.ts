@@ -51,7 +51,11 @@ export interface CompileOptions {
  * website's files for `state` (an open project's session has them cached: `ProjectSession.websiteFiles`). Files that
  * must be compiled go to `offload`, and are compiled here when it cannot take them.
  */
-export async function compileProject(state: ProjectState, files: Map<string, string> = generateProject(state, { instrument: false }), opts: CompileOptions = {}): Promise<Diagnostic[]> {
+export async function compileProject(
+  state: ProjectState,
+  files: Map<string, string> = generateProject(state, { instrument: false }),
+  opts: CompileOptions = {}
+): Promise<Diagnostic[]> {
   const { cache, offload } = opts;
   const out: Diagnostic[] = [];
   // Which page or component each file is, so a result can be narrowed to them (validate_project).
@@ -76,7 +80,8 @@ export async function compileProject(state: ProjectState, files: Map<string, str
   if (misses.length) {
     const batch = offload ? await offload(misses) : null;
     if (batch) perf.count('compile.svelte', batch.runs);
-    const compiled: Array<CompileFailure | null | undefined> = batch?.outcomes.length === misses.length ? batch.outcomes : misses.map(() => undefined);
+    const compiled: Array<CompileFailure | null | undefined> =
+      batch?.outcomes.length === misses.length ? batch.outcomes : misses.map(() => undefined);
     // What no worker answered for is compiled here.
     if (compiled.includes(undefined)) {
       const { compile } = svelteCompiler();
@@ -100,7 +105,13 @@ export async function compileProject(state: ProjectState, files: Map<string, str
     const def = Object.values(state.components).find((d) => d.sourcePath === path || path === defFile(d) || path === webMcpFormFile(d));
     const reason = err.message.split('\n')[0];
     const owner = owners.get(path);
-    out.push({ severity: 'error', code: 'COMPILE', message: `${def ? def.name : path}${err.start ? ` (line ${err.start.line})` : ''}: ${reason}`, ...(owner ? { owner } : {}), site: compileSite(path, source, err, reason) });
+    out.push({
+      severity: 'error',
+      code: 'COMPILE',
+      message: `${def ? def.name : path}${err.start ? ` (line ${err.start.line})` : ''}: ${reason}`,
+      ...(owner ? { owner } : {}),
+      site: compileSite(path, source, err, reason)
+    });
   }
   cache?.keepOnly(new Set(checked.map(([path]) => path)));
   return out;
@@ -113,6 +124,8 @@ export async function compileProject(state: ProjectState, files: Map<string, str
  * where the construct's own line reads the same (a closing tag in another row).
  */
 function compileSite(path: string, source: string, err: CompileFailure, reason: string): string {
-  const lines = err.start ? source.split('\n').slice(Math.max(0, err.start.line - 2), Math.max(err.start.line, err.end?.line ?? err.start.line) + 1) : [];
+  const lines = err.start
+    ? source.split('\n').slice(Math.max(0, err.start.line - 2), Math.max(err.start.line, err.end?.line ?? err.start.line) + 1)
+    : [];
   return JSON.stringify([path, err.code ?? reason, lines.join(' ').replace(/\s+/g, ' ').trim().slice(0, 300)]);
 }

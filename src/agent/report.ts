@@ -35,8 +35,59 @@ import { MOTION_ENTRANCE_WORDS, siteMotion } from '@shared/motion';
 // ---------------------------------------------------------------------------
 
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
-const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', carousel: 'carousel', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
-const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', siteText: 'name and description in another language', noindex: 'search engine visibility', visibility: 'who can see the site', holdingTitle: 'holding page title', holdingMessage: 'holding page message', password: 'site password', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', languageSelector: 'language selector', search: 'search service', crawlerPolicy: 'crawler policy', deployTarget: 'deployment target', storefront: 'storefront settings', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
+const CONTENT_FIELDS: Record<string, string> = {
+  text: 'text',
+  link: 'link',
+  label: 'button text',
+  appearance: 'button style',
+  icon: 'icon',
+  tag: 'heading level',
+  anchor: 'anchor',
+  collapseEmpty: 'hiding when empty',
+  interactionGroup: 'interaction group',
+  carousel: 'carousel',
+  appear: 'entrance',
+  appearStagger: 'staggered entrances',
+  webmcpToolName: 'agent tool name',
+  webmcpToolDescription: 'agent tool description'
+};
+const SITE_FIELDS: Record<string, string> = {
+  name: 'name',
+  language: 'language',
+  direction: 'text direction',
+  description: 'description',
+  siteText: 'name and description in another language',
+  noindex: 'search engine visibility',
+  visibility: 'who can see the site',
+  holdingTitle: 'holding page title',
+  holdingMessage: 'holding page message',
+  password: 'site password',
+  baseUrl: 'web address',
+  favicon: 'favicon',
+  socialImage: 'sharing image',
+  notFoundSearch: 'not-found page search box',
+  notFoundLinks: 'not-found page recovery links',
+  notFoundLinkText: 'not-found page recovery link label',
+  visitorText: 'visitor text',
+  identity: 'publisher details',
+  llmsTxt: 'llms.txt',
+  llmsFull: 'llms-full.txt',
+  markdownMirrors: 'Markdown copies',
+  llmsSummary: 'llms.txt summary',
+  webmcp: 'WebMCP tools',
+  languageSelector: 'language selector',
+  search: 'search service',
+  crawlerPolicy: 'crawler policy',
+  deployTarget: 'deployment target',
+  storefront: 'storefront settings',
+  headerMenuOrder: 'header menu order',
+  languageSwitcher: 'language switcher',
+  headCode: 'head code',
+  globalCss: 'custom CSS',
+  integrations: 'integrations',
+  privacyConsent: 'consent banner',
+  verification: 'search engine verification'
+};
 /**
  * The section of Site settings each site field other than Site details' is edited in (#2896); Site details' fields are in
  * its Site details group (#2894). The header menu order is set on the shared header, so it has none.
@@ -66,7 +117,25 @@ const SITE_SECTIONS: Partial<Record<string, SiteSettingsSection>> = {
   privacyConsent: 'site-integrations',
   verification: 'site-verification'
 };
-const PAGE_FIELDS = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', structuredData: 'structured data' } as const;
+const PAGE_FIELDS = {
+  title: 'title',
+  route: 'address',
+  navLabel: 'menu label',
+  seoTitle: 'search title',
+  description: 'description',
+  noindex: 'search visibility',
+  searchHidden: 'site search visibility',
+  draft: 'draft status',
+  showHeader: 'shared header',
+  showFooter: 'shared footer',
+  preferStaticHtml: 'static HTML preference',
+  socialImage: 'sharing image',
+  canonical: 'canonical URL',
+  updatedAt: 'revision date',
+  language: 'language',
+  linkTranslationTo: 'translations',
+  structuredData: 'structured data'
+} as const;
 type PageField = keyof typeof PAGE_FIELDS;
 
 /** The normalized value a page holds for one `page.update` field, for comparing before and after a run. */
@@ -104,7 +173,9 @@ function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): u
     case 'language':
       return page.language || undefined;
     case 'linkTranslationTo':
-      return translationPeers(state, page).map((p) => p.id).sort();
+      return translationPeers(state, page)
+        .map((p) => p.id)
+        .sort();
     case 'structuredData':
       return seo?.structuredData;
   }
@@ -169,7 +240,13 @@ function onlyMessageChanged(was: unknown, now: unknown): boolean {
   return a !== null && a === rest(now) && message(was) !== message(now);
 }
 /** A task's title as a change names it: its first words, when it is long. */
-const cutTitle = (t: string) => (t.length > 80 ? `${t.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : t);
+const cutTitle = (t: string) =>
+  t.length > 80
+    ? `${t
+        .slice(0, 79)
+        .replace(/[\uD800-\uDBFF]$/, '')
+        .trimEnd()}…`
+    : t;
 /** Where a change to the to-do list opens: Notes & tasks (#2890). */
 const TASKS_LINK = { view: { kind: 'tasks' } } as const;
 /** "a", "a and b", "a, b and c". */
@@ -202,7 +279,9 @@ function fontScript(originalName: string | undefined): string | undefined {
   const name = originalName?.toLowerCase();
   if (!name) return undefined;
   // The longest token first, so "latin-ext" is never read as "latin".
-  return [...FONT_SCRIPTS].sort((a, b) => b[0].length - a[0].length).find(([token]) => new RegExp(`(^|[-_.])${token}([-_.]|$)`).test(name))?.[1];
+  return [...FONT_SCRIPTS]
+    .sort((a, b) => b[0].length - a[0].length)
+    .find(([token]) => new RegExp(`(^|[-_.])${token}([-_.]|$)`).test(name))?.[1];
 }
 
 interface Draft {
@@ -236,7 +315,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       return null;
     }
   };
-  const nodeIn = (state: ProjectState, o: OwnerRef, id: string | undefined): GraphNode | undefined => (id ? tree(state, o)?.nodes[id] : undefined);
+  const nodeIn = (state: ProjectState, o: OwnerRef, id: string | undefined): GraphNode | undefined =>
+    id ? tree(state, o)?.nodes[id] : undefined;
   const componentName = (id: string) => after.components[id]?.name ?? before.components[id]?.name ?? 'component';
   const collectionName = (id: string) => after.collections[id]?.settings.name ?? before.collections[id]?.settings.name ?? id;
   const where = (o: OwnerRef) => {
@@ -266,7 +346,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     const exists = !!nodeIn(after, o, id);
     if (o.kind === 'page') return after.pages[o.id] ? { owner: o, pageId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
     if (o.kind === 'shell') return exists ? { owner: o, nodeId: id } : {};
-    if (o.kind === 'template' || o.kind === 'archive') return layoutShown(o) ? { owner: o, collectionId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
+    if (o.kind === 'template' || o.kind === 'archive')
+      return layoutShown(o) ? { owner: o, collectionId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
     return designLink(o.id, exists ? id : undefined);
   };
   /** A layout can be opened while its collection has pages to show it on: entry pages, or an index (see lib/result changeTarget). */
@@ -277,12 +358,16 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   };
   /** A project component, opened in Component Studio while it is still in the site. */
   const designLink = (definitionId: unknown, nodeId?: string): Draft['link'] =>
-    typeof definitionId === 'string' && after.components[definitionId]?.owner === 'project' ? { owner: { kind: 'component', id: definitionId }, definitionId, ...(nodeId ? { nodeId } : {}) } : {};
+    typeof definitionId === 'string' && after.components[definitionId]?.owner === 'project'
+      ? { owner: { kind: 'component', id: definitionId }, definitionId, ...(nodeId ? { nodeId } : {}) }
+      : {};
   /** A collection's entries, while it is still in the site. */
   const collectionLink = (collectionId: string): Draft['link'] => (after.collections[collectionId] ? { collectionId } : {});
   /** One entry, while it is still in the site: never its collection in its place. */
   const entryLink = (collectionId: string, entryId: unknown): Draft['link'] =>
-    typeof entryId === 'string' && after.collections[collectionId] && Object.hasOwn(after.collections[collectionId].entries, entryId) ? { collectionId, entryId } : {};
+    typeof entryId === 'string' && after.collections[collectionId] && Object.hasOwn(after.collections[collectionId].entries, entryId)
+      ? { collectionId, entryId }
+      : {};
   const ownerKey = (o: OwnerRef) => `${o.kind}:${o.id}`;
   const propSchema = (o: OwnerRef, nodeId: string, prop: string): PropSchema | undefined => {
     const n = nodeIn(after, o, nodeId) ?? nodeIn(before, o, nodeId);
@@ -297,12 +382,27 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     return o.kind === 'shell' && n.trim().toLowerCase() === o.id ? where(o) : `${n} on ${where(o)}`;
   };
   const contentEdit = (op: EditOperation & { owner: OwnerRef; nodeId: string }, detail: string) =>
-    add(op, `content:${ownerKey(op.owner)}:${op.nodeId}`, (d) => `${verb(op.owner, op.nodeId)} the ${joinWords(d)} of ${nameOn(op.owner, op.nodeId)}`, linkTo(op.owner, op.nodeId), detail);
+    add(
+      op,
+      `content:${ownerKey(op.owner)}:${op.nodeId}`,
+      (d) => `${verb(op.owner, op.nodeId)} the ${joinWords(d)} of ${nameOn(op.owner, op.nodeId)}`,
+      linkTo(op.owner, op.nodeId),
+      detail
+    );
   const styleEdit = (op: EditOperation & { owner: OwnerRef; nodeId: string }, detail: string) =>
-    add(op, `style:${ownerKey(op.owner)}:${op.nodeId}`, (d) => `Changed the ${joinWords(d)} of ${nameOn(op.owner, op.nodeId)}`, linkTo(op.owner, op.nodeId), detail);
+    add(
+      op,
+      `style:${ownerKey(op.owner)}:${op.nodeId}`,
+      (d) => `Changed the ${joinWords(d)} of ${nameOn(op.owner, op.nodeId)}`,
+      linkTo(op.owner, op.nodeId),
+      detail
+    );
   /** An image value as shown: one bound to a component property shows that property's default. */
   const shownImage = (state: ProjectState, o: OwnerRef, value: unknown): Partial<ImageValue> => {
-    const v = isBinding(value) && '$prop' in value && o.kind === 'component' ? propBindingValue(state.components[o.id]?.properties[value.$prop]?.default, value) : value;
+    const v =
+      isBinding(value) && '$prop' in value && o.kind === 'component'
+        ? propBindingValue(state.components[o.id]?.properties[value.$prop]?.default, value)
+        : value;
     return (v && typeof v === 'object' && !isBinding(v) ? v : {}) as Partial<ImageValue>;
   };
   /** What an image edit changed: the picture, its alt text, or whether it is decorative. */
@@ -318,10 +418,17 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   const view = (v: ChatChangeView): Draft['link'] => ({ view: v });
   /** Site styles at a style, in the section it is edited in after the run (or before it, for one gone since). */
   const styleView = (tokenId: string, scheme?: 'light' | 'dark'): Draft['link'] =>
-    view({ kind: 'siteStyles', section: styleSection(after, tokenId) ?? styleSection(before, tokenId) ?? 'tok-custom', tokenId, ...(scheme === 'dark' ? { scheme } : {}) });
+    view({
+      kind: 'siteStyles',
+      section: styleSection(after, tokenId) ?? styleSection(before, tokenId) ?? 'tok-custom',
+      tokenId,
+      ...(scheme === 'dark' ? { scheme } : {})
+    });
   const redirects = view({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' });
-  const assetName = (id: string | null | undefined) => (id ? (after.assets.assets[id]?.name ?? before.assets.assets[id]?.name ?? 'an image') : 'an image');
-  const entryTitle = (cid: string, id: string) => after.collections[cid]?.entries[id]?.title ?? before.collections[cid]?.entries[id]?.title ?? id;
+  const assetName = (id: string | null | undefined) =>
+    id ? (after.assets.assets[id]?.name ?? before.assets.assets[id]?.name ?? 'an image') : 'an image';
+  const entryTitle = (cid: string, id: string) =>
+    after.collections[cid]?.entries[id]?.title ?? before.collections[cid]?.entries[id]?.title ?? id;
   /** "Posts categories": a collection's grouping, by the names they had before the change. */
   const termGrouping = (cid: string, tax: string) => {
     const c = before.collections[cid] ?? after.collections[cid];
@@ -345,10 +452,15 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   };
   /** A task's title, wherever the run's changes left it: as it is now, as it was, or as the run added it. */
   const taskTitle = (id: string): string =>
-    projectTasks(after).find((t) => t.id === id)?.title ?? projectTasks(before).find((t) => t.id === id)?.title ?? ops.find((o): o is Extract<EditOperation, { type: 'task.add' }> => o.type === 'task.add' && o.taskId === id)?.title ?? 'a task';
+    projectTasks(after).find((t) => t.id === id)?.title ??
+    projectTasks(before).find((t) => t.id === id)?.title ??
+    ops.find((o): o is Extract<EditOperation, { type: 'task.add' }> => o.type === 'task.add' && o.taskId === id)?.title ??
+    'a task';
   /** The run's last operation of a type on a task. */
-  const lastOp = <T extends 'task.setDone' | 'task.update'>(type: T, id: string) => ops.findLast((o): o is Extract<EditOperation, { type: T }> => o.type === type && (o as { taskId?: string }).taskId === id);
-  const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) => add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
+  const lastOp = <T extends 'task.setDone' | 'task.update'>(type: T, id: string) =>
+    ops.findLast((o): o is Extract<EditOperation, { type: T }> => o.type === type && (o as { taskId?: string }).taskId === id);
+  const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) =>
+    add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
   /** Initial settings of pages created or duplicated in this run, so later `page.update` ops compare against them. */
   const createdPages = new Map<string, PageDoc>();
@@ -375,7 +487,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             schemaVersion: 1,
             id: createdId,
             title: op.title.trim(),
-            route: res.route ?? (op.route ? normalizeRoute(op.route) : finalPage?.route ?? '/'),
+            route: res.route ?? (op.route ? normalizeRoute(op.route) : (finalPage?.route ?? '/')),
             seo: {},
             showHeader: true,
             showFooter: true,
@@ -385,7 +497,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             ...(language ? { language } : {})
           });
         }
-        return plain(op, `Added page ${quoted(op.title)}${res.route ? ` (${res.route})` : ''}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
+        return plain(
+          op,
+          `Added page ${quoted(op.title)}${res.route ? ` (${res.route})` : ''}`,
+          res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {}
+        );
       }
       case 'page.update': {
         if (trackLive) {
@@ -418,7 +534,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             const movedBefore = baselinePage(m.pageId);
             return !movedBefore || movedBefore.route !== movedAfter.route;
           }) ?? [];
-        if (moved.length) plain(op, `Moved ${joinWords(moved.map((m) => `${where({ kind: 'page', id: m.pageId })} (now ${after.pages[m.pageId].route})`))} with it`);
+        if (moved.length)
+          plain(
+            op,
+            `Moved ${joinWords(moved.map((m) => `${where({ kind: 'page', id: m.pageId })} (now ${after.pages[m.pageId].route})`))} with it`
+          );
         return;
       }
       case 'page.duplicate': {
@@ -446,7 +566,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           if (title !== src.title) delete copy.navLabel;
           createdPages.set(copyId, copy);
         }
-        return plain(op, `Duplicated page ${where({ kind: 'page', id: op.pageId })}`, res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {});
+        return plain(
+          op,
+          `Duplicated page ${where({ kind: 'page', id: op.pageId })}`,
+          res.pageId && after.pages[res.pageId] ? { owner: { kind: 'page', id: res.pageId }, pageId: res.pageId } : {}
+        );
       }
       case 'page.reorder':
         return plain(op, 'Reordered the pages');
@@ -473,18 +597,28 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Removed page ${quoted(before.pages[op.pageId]?.title ?? 'page')}${also}${blank}`);
       }
       case 'page.setHeaderMenu':
-        return plain(op, `${op.inMenu ? 'Added' : 'Removed'} page ${quoted(after.pages[op.pageId]?.title ?? before.pages[op.pageId]?.title ?? 'page')} ${op.inMenu ? 'to' : 'from'} the header menu`);
+        return plain(
+          op,
+          `${op.inMenu ? 'Added' : 'Removed'} page ${quoted(after.pages[op.pageId]?.title ?? before.pages[op.pageId]?.title ?? 'page')} ${op.inMenu ? 'to' : 'from'} the header menu`
+        );
       case 'page.setHome': {
         // The addresses this promotion moved, from its own result: a later edit in the run may move them again.
         const change = (results[i] ?? {}) as Partial<HomeChange>;
         const title = (id: string) => quoted(after.pages[id]?.title ?? before.pages[id]?.title ?? 'page');
         const moved = (change.moved ?? []).map((m) => `${title(m.pageId)} moved from ${m.from} to ${m.to}`);
         // Only while it is still true at the end of the run: a later edit may have given the address to a page.
-        const stillKept = (Array.isArray(after.site.redirects) ? after.site.redirects : []).some((r) => r.from.toLowerCase() === change.kept?.toLowerCase() && r.pageId === op.pageId);
+        const stillKept = (Array.isArray(after.site.redirects) ? after.site.redirects : []).some(
+          (r) => r.from.toLowerCase() === change.kept?.toLowerCase() && r.pageId === op.pageId
+        );
         const kept = change.kept && stillKept ? ` ${change.kept} still works and sends visitors to ${title(op.pageId)}.` : '';
         // Header and footer links keep their words but now lead to the new addresses: name them for review.
-        const links = shellPageLinks(after, (change.moved ?? []).map((m) => m.pageId)).map((l) => (l.label ? quoted(l.label) : 'a link without text'));
-        const review = links.length ? ` Check the header and footer links ${joinWords([...new Set(links)])}: they keep their words and go to the new addresses.` : '';
+        const links = shellPageLinks(
+          after,
+          (change.moved ?? []).map((m) => m.pageId)
+        ).map((l) => (l.label ? quoted(l.label) : 'a link without text'));
+        const review = links.length
+          ? ` Check the header and footer links ${joinWords([...new Set(links)])}: they keep their words and go to the new addresses.`
+          : '';
         const label = `Made ${where({ kind: 'page', id: op.pageId })} the home page${moved.length ? `: ${joinWords(moved)}.` : ''}${kept}${review}`;
         return plain(op, label, linkTo({ kind: 'page', id: op.pageId }));
       }
@@ -509,11 +643,18 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Moved ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       case 'node.wrap': {
         const what = op.nodeIds.length > 2 ? `${op.nodeIds.length} elements` : joinWords(op.nodeIds.map((id) => name(op.owner, id)));
-        return plain(op, `Wrapped ${what} in a ${op.primitive === 'grid' ? 'Grid' : op.primitive === 'row' ? 'Row' : 'Stack'} on ${where(op.owner)}`, linkTo(op.owner, res.nodeId));
+        return plain(
+          op,
+          `Wrapped ${what} in a ${op.primitive === 'grid' ? 'Grid' : op.primitive === 'row' ? 'Row' : 'Stack'} on ${where(op.owner)}`,
+          linkTo(op.owner, res.nodeId)
+        );
       }
       case 'node.unwrap': {
         const was = op.nodeIds.map((id) => nodeIn(before, op.owner, id));
-        const what = op.nodeIds.length > 2 ? `${op.nodeIds.length} containers` : joinWords(was.map((n) => (n ? displayName(before, n) : 'a container')));
+        const what =
+          op.nodeIds.length > 2
+            ? `${op.nodeIds.length} containers`
+            : joinWords(was.map((n) => (n ? displayName(before, n) : 'a container')));
         return plain(op, `Ungrouped ${what} on ${where(op.owner)}`, linkTo(op.owner, res.nodeId));
       }
       case 'node.duplicate':
@@ -524,7 +665,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'node.paste': {
         const pasted = nodeIn(after, op.toOwner, res.nodeId);
-        return plain(op, `Pasted ${pasted ? displayName(after, pasted) : 'an element'} into ${where(op.toOwner)}`, linkTo(op.toOwner, res.nodeId));
+        return plain(
+          op,
+          `Pasted ${pasted ? displayName(after, pasted) : 'an element'} into ${where(op.toOwner)}`,
+          linkTo(op.toOwner, res.nodeId)
+        );
       }
       case 'node.rename': {
         const was = nodeIn(before, op.owner, op.nodeId);
@@ -534,14 +679,23 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'node.setLocked': {
         // Never sent by a run: the author's own (#2404).
         const n = nodeIn(after, op.owner, op.nodeId);
-        return plain(op, `${op.locked ? 'Locked' : 'Unlocked'} ${n ? displayName(after, n) : 'an element'} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        return plain(
+          op,
+          `${op.locked ? 'Locked' : 'Unlocked'} ${n ? displayName(after, n) : 'an element'} on ${where(op.owner)}`,
+          linkTo(op.owner, op.nodeId)
+        );
       }
       case 'node.setStyle': {
         const prop = inSentence(STYLE_PROPS.find((p) => p.id === op.property)?.label ?? op.property);
         const scope = op.scope && op.scope !== 'base' ? ` (${op.scope})` : '';
         // A part of a component ("Heading") is named, so two parts' paddings are two details.
         const n = op.partId && op.partId !== 'root' ? nodeIn(after, op.owner, op.nodeId) : undefined;
-        const part = n?.kind === 'instance' ? after.components[n.definitionId]?.parts[op.partId!]?.label : op.partId && op.partId !== 'root' ? op.partId : undefined;
+        const part =
+          n?.kind === 'instance'
+            ? after.components[n.definitionId]?.parts[op.partId!]?.label
+            : op.partId && op.partId !== 'root'
+              ? op.partId
+              : undefined;
         return styleEdit(op, `${part ? `${inSentence(part)} ` : ''}${prop}${scope}`);
       }
       case 'node.resetStyles':
@@ -569,7 +723,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'node.setBinding': {
         if (op.field === 'when' || op.field === 'unless') {
           const rule = op.field === 'when' ? 'when it shows' : 'when it hides';
-          return plain(op, `${op.binding ? 'Set' : 'Cleared'} ${rule} for ${name(op.owner, op.nodeId)} in ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+          return plain(
+            op,
+            `${op.binding ? 'Set' : 'Cleared'} ${rule} for ${name(op.owner, op.nodeId)} in ${where(op.owner)}`,
+            linkTo(op.owner, op.nodeId)
+          );
         }
         const field = op.field === 'prop' ? (op.prop ?? 'property') : (CONTENT_FIELDS[op.field] ?? op.field);
         const cleared = (results[i] as { cleared?: unknown } | undefined)?.cleared;
@@ -608,18 +766,45 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           return wasNode?.kind === 'instance' ? wasNode.listSources?.[op.prop] : undefined;
         });
         sources.set(key, op.source ?? undefined);
-        if (op.source && wasSource && onlyMessageChanged(wasSource, op.source)) return plain(op, `${listEmptyMessage(op.source.empty) ? 'Changed' : 'Removed'} what the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
+        if (op.source && wasSource && onlyMessageChanged(wasSource, op.source))
+          return plain(
+            op,
+            `${listEmptyMessage(op.source.empty) ? 'Changed' : 'Removed'} what the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`,
+            linkTo(op.owner, op.nodeId)
+          );
         const collection = op.source ? String((op.source.query as { collectionId?: unknown }).collectionId ?? '') : '';
-        return plain(op, op.source ? `Showed ${quoted(collection)} in the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}` : `Showed the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} from its own items again`, linkTo(op.owner, op.nodeId));
+        return plain(
+          op,
+          op.source
+            ? `Showed ${quoted(collection)} in the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`
+            : `Showed the ${label} of ${name(op.owner, op.nodeId)} on ${where(op.owner)} from its own items again`,
+          linkTo(op.owner, op.nodeId)
+        );
       }
       case 'instance.setChoiceSource': {
         // The question by its label, as it was asked before or after the change (a placement copying its questions first gives them new IDs).
-        const rows = [nodeIn(after, op.owner, op.nodeId), nodeIn(before, op.owner, op.nodeId)].flatMap((n) => (n?.kind === 'instance' && Array.isArray(n.props.fields) ? (n.props.fields as Array<{ id?: unknown; label?: unknown }>) : []));
+        const rows = [nodeIn(after, op.owner, op.nodeId), nodeIn(before, op.owner, op.nodeId)].flatMap((n) =>
+          n?.kind === 'instance' && Array.isArray(n.props.fields) ? (n.props.fields as Array<{ id?: unknown; label?: unknown }>) : []
+        );
         const label = rows.find((r) => r?.id === op.itemId && typeof r.label === 'string' && r.label.trim())?.label as string | undefined;
         const question = label ? `the ${quoted(label.trim())} question` : 'a question';
-        if (!op.source) return plain(op, `Gave ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)} its own choices again`, linkTo(op.owner, op.nodeId));
-        if (!op.source.query) return plain(op, `Changed the choices of ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
-        return plain(op, `Offered the entries of ${quoted(collectionName(op.source.query.collectionId))} as the choices of ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        if (!op.source)
+          return plain(
+            op,
+            `Gave ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)} its own choices again`,
+            linkTo(op.owner, op.nodeId)
+          );
+        if (!op.source.query)
+          return plain(
+            op,
+            `Changed the choices of ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)}`,
+            linkTo(op.owner, op.nodeId)
+          );
+        return plain(
+          op,
+          `Offered the entries of ${quoted(collectionName(op.source.query.collectionId))} as the choices of ${question} in ${name(op.owner, op.nodeId)} on ${where(op.owner)}`,
+          linkTo(op.owner, op.nodeId)
+        );
       }
       case 'node.setRepeatSource': {
         const key = `loop:${ownerKey(op.owner)}:${op.nodeId}`;
@@ -628,16 +813,32 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           return wasNode?.kind === 'repeat' ? wasNode.list : undefined;
         });
         sources.set(key, op.source);
-        if (onlyMessageChanged(wasList, op.source)) return plain(op, `${listEmptyMessage((op.source as { empty?: unknown }).empty) ? 'Changed' : 'Removed'} what ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`, linkTo(op.owner, op.nodeId));
-        if ('$entry' in op.source) return plain(op, `Changed which list ${name(op.owner, op.nodeId)} repeats on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        if (onlyMessageChanged(wasList, op.source))
+          return plain(
+            op,
+            `${listEmptyMessage((op.source as { empty?: unknown }).empty) ? 'Changed' : 'Removed'} what ${name(op.owner, op.nodeId)} on ${where(op.owner)} says when nothing matches`,
+            linkTo(op.owner, op.nodeId)
+          );
+        if ('$entry' in op.source)
+          return plain(op, `Changed which list ${name(op.owner, op.nodeId)} repeats on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
         return plain(op, `Changed which entries ${name(op.owner, op.nodeId)} shows on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
       case 'instance.listInsert':
       case 'instance.listRemove':
       case 'instance.listMove': {
         const label = inSentence(propSchema(op.owner, op.nodeId, op.prop)?.label ?? op.prop);
-        const what = (n: number) => (op.type === 'instance.listInsert' ? `Added ${items(n)} to the ${label}` : op.type === 'instance.listRemove' ? `Removed ${items(n)} from the ${label}` : `Reordered the ${label}`);
-        return add(op, `${op.type}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        const what = (n: number) =>
+          op.type === 'instance.listInsert'
+            ? `Added ${items(n)} to the ${label}`
+            : op.type === 'instance.listRemove'
+              ? `Removed ${items(n)} from the ${label}`
+              : `Reordered the ${label}`;
+        return add(
+          op,
+          `${op.type}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`,
+          (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`,
+          linkTo(op.owner, op.nodeId)
+        );
       }
       case 'instance.editTable': {
         const label = inSentence(propSchema(op.owner, op.nodeId, op.prop)?.label ?? op.prop);
@@ -670,16 +871,32 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           }
         };
         // Adding rows and replacing them are told apart.
-        return add(op, `${op.type}:${op.action}:${op.action === 'importRows' ? (op.mode ?? '') : ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        return add(
+          op,
+          `${op.type}:${op.action}:${op.action === 'importRows' ? (op.mode ?? '') : ''}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`,
+          (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`,
+          linkTo(op.owner, op.nodeId)
+        );
       }
       case 'token.set':
-        if (op.scheme === 'dark') return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the dark palette's ${quoted(tokenLabel(op.tokenId))}`, styleView(op.tokenId, 'dark'));
-        return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the site style ${quoted(tokenLabel(op.tokenId))}`, styleView(op.tokenId));
+        if (op.scheme === 'dark')
+          return plain(
+            op,
+            `${op.value === null ? 'Reset' : 'Changed'} the dark palette's ${quoted(tokenLabel(op.tokenId))}`,
+            styleView(op.tokenId, 'dark')
+          );
+        return plain(
+          op,
+          `${op.value === null ? 'Reset' : 'Changed'} the site style ${quoted(tokenLabel(op.tokenId))}`,
+          styleView(op.tokenId)
+        );
       case 'token.setColorScheme':
         // Colors, in the dark palette the site now has.
         return plain(
           op,
-          op.mode === 'single' ? 'Gave the site one color palette' : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : ' that follows the visitor\'s device'}${op.regenerate ? ', made afresh' : ''}`,
+          op.mode === 'single'
+            ? 'Gave the site one color palette'
+            : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : " that follows the visitor's device"}${op.regenerate ? ', made afresh' : ''}`,
           view({ kind: 'siteStyles', section: 'tok-color', ...(op.mode === 'single' ? {} : { scheme: 'dark' as const }) })
         );
       case 'token.setMotion': {
@@ -691,8 +908,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         motionSoFar = op.motion ? siteMotion({ motion: op.motion }) : theme;
         const sentence = !op.motion
           ? theme
-            ? 'Put the site\'s motion style back to its theme\'s default'
-            : 'Removed the site\'s motion style'
+            ? "Put the site's motion style back to its theme's default"
+            : "Removed the site's motion style"
           : turned && op.motion.entrance === was.entrance && op.motion.speed === was.speed
             ? `Made the site's pages ${fades ? 'cross-fade into one another' : 'change at once'}`
             : `Set the site's default section entrance to ${op.motion.entrance === 'none' ? 'none' : MOTION_ENTRANCE_WORDS[op.motion.entrance]}, at a ${op.motion.speed} speed${fades ? ', with pages that cross-fade' : turned ? ', with pages that change at once' : ''}`;
@@ -701,22 +918,43 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'token.resetAll':
         return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.create':
-        return plain(op, `Added the site style ${quoted(op.label)}`, typeof res.tokenId === 'string' ? styleView(res.tokenId) : view({ kind: 'siteStyles', section: 'tok-custom' }));
+        return plain(
+          op,
+          `Added the site style ${quoted(op.label)}`,
+          typeof res.tokenId === 'string' ? styleView(res.tokenId) : view({ kind: 'siteStyles', section: 'tok-custom' })
+        );
       case 'token.rename':
         // A name is edited in the author's own styles, where only they are renamed.
-        return plain(op, `Renamed the site style ${quoted(declaredTokens(before).find((t) => t.id === op.tokenId)?.label ?? op.tokenId)} to ${quoted(op.label)}`, view({ kind: 'siteStyles', section: 'tok-custom', tokenId: op.tokenId }));
+        return plain(
+          op,
+          `Renamed the site style ${quoted(declaredTokens(before).find((t) => t.id === op.tokenId)?.label ?? op.tokenId)} to ${quoted(op.label)}`,
+          view({ kind: 'siteStyles', section: 'tok-custom', tokenId: op.tokenId })
+        );
       case 'token.remove':
         // Only the author's own styles are removed: their list is where it went.
         return plain(op, `Removed the site style ${quoted(tokenLabel(op.tokenId))}`, view({ kind: 'siteStyles', section: 'tok-custom' }));
       case 'token.replace':
-        return plain(op, `Replaced the site style ${quoted(tokenLabel(op.tokenId))} with ${quoted(tokenLabel(op.withTokenId))}`, styleView(op.withTokenId));
+        return plain(
+          op,
+          `Replaced the site style ${quoted(tokenLabel(op.tokenId))} with ${quoted(tokenLabel(op.withTokenId))}`,
+          styleView(op.withTokenId)
+        );
       case 'redirect.add':
       case 'redirect.update': {
         const from = typeof res.from === 'string' ? res.from : op.from;
         // Said as it was kept: the address as routes spell it, and nothing about whether anything is there yet.
-        const target = op.pageId !== undefined ? quoted(after.pages[op.pageId]?.title ?? op.pageId) : op.entryId !== undefined ? quoted(findEntry(after, op.entryId)?.entry.title ?? findEntry(before, op.entryId)?.entry.title ?? op.entryId) : (res.to ?? op.to ?? '');
+        const target =
+          op.pageId !== undefined
+            ? quoted(after.pages[op.pageId]?.title ?? op.pageId)
+            : op.entryId !== undefined
+              ? quoted(findEntry(after, op.entryId)?.entry.title ?? findEntry(before, op.entryId)?.entry.title ?? op.entryId)
+              : (res.to ?? op.to ?? '');
         const kind = res.temporary ? ' (temporary, 302)' : op.temporary === false ? ' (permanent, 301)' : '';
-        return plain(op, `${op.type === 'redirect.add' ? 'Added a redirect from' : 'Changed the redirect from'} ${from} to ${target}${kind}`, redirects);
+        return plain(
+          op,
+          `${op.type === 'redirect.add' ? 'Added a redirect from' : 'Changed the redirect from'} ${from} to ${target}${kind}`,
+          redirects
+        );
       }
       case 'redirect.remove':
         return plain(op, `Removed the redirect from ${typeof res.from === 'string' ? res.from : op.from}`, redirects);
@@ -731,40 +969,93 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const fields = Object.keys(SITE_FIELDS).filter((f) => (op as Record<string, unknown>)[f] !== undefined);
         if (!fields.length) return add(op, 'site', render);
         return fields.forEach((f) => {
-          if (isSiteDetailsField(f)) return add(op, 'site:details', render, view({ kind: 'siteSettings', group: 'details', field: f }), SITE_FIELDS[f]);
+          if (isSiteDetailsField(f))
+            return add(op, 'site:details', render, view({ kind: 'siteSettings', group: 'details', field: f }), SITE_FIELDS[f]);
           // Not-found wording is edited in the Not-found page section, the rest of the visitor text in Visitor text.
           const text = f === 'visitorText' ? (op as { visitorText?: { text?: Record<string, unknown> } }).visitorText?.text : undefined;
-          const section = f === 'visitorText' && text && Object.keys(text).length && Object.keys(text).every(isNotFoundTextKey) ? 'site-not-found' : SITE_SECTIONS[f];
-          add(op, `site:${section ?? ''}`, render, section ? view({ kind: 'siteSettings', group: siteSettingsGroupOf(section), section }) : {}, SITE_FIELDS[f]);
+          const section =
+            f === 'visitorText' && text && Object.keys(text).length && Object.keys(text).every(isNotFoundTextKey)
+              ? 'site-not-found'
+              : SITE_SECTIONS[f];
+          add(
+            op,
+            `site:${section ?? ''}`,
+            render,
+            section ? view({ kind: 'siteSettings', group: siteSettingsGroupOf(section), section }) : {},
+            SITE_FIELDS[f]
+          );
         });
       }
       case 'storefront.customize':
-        return plain(op, `Made the ${op.kind === 'product' ? 'Product' : 'Collection'} template the site’s own`, designLink(res.definitionId));
+        return plain(
+          op,
+          `Made the ${op.kind === 'product' ? 'Product' : 'Collection'} template the site’s own`,
+          designLink(res.definitionId)
+        );
       case 'component.create':
         return plain(op, `Created the component ${quoted(op.name.trim())}`, designLink(res.definitionId));
       case 'component.upsert':
-        return plain(op, `${op.definitionId === undefined ? 'Built' : 'Rebuilt'} the component ${quoted(op.name.trim())}`, designLink(res.definitionId ?? op.definitionId));
+        return plain(
+          op,
+          `${op.definitionId === undefined ? 'Built' : 'Rebuilt'} the component ${quoted(op.name.trim())}`,
+          designLink(res.definitionId ?? op.definitionId)
+        );
       case 'component.createFromNode':
-        return plain(op, `Made ${name(op.owner, op.nodeId)} on ${where(op.owner)} into the reusable component ${quoted(op.name)}`, linkTo(op.owner, res.nodeId ?? op.nodeId));
+        return plain(
+          op,
+          `Made ${name(op.owner, op.nodeId)} on ${where(op.owner)} into the reusable component ${quoted(op.name)}`,
+          linkTo(op.owner, res.nodeId ?? op.nodeId)
+        );
       case 'component.makeUnique':
-        return plain(op, `Made ${name(op.owner, op.nodeId)} on ${where(op.owner)} a separate copy`, linkTo(op.owner, res.nodeId ?? op.nodeId));
+        return plain(
+          op,
+          `Made ${name(op.owner, op.nodeId)} on ${where(op.owner)} a separate copy`,
+          linkTo(op.owner, res.nodeId ?? op.nodeId)
+        );
       case 'instance.swapComponent': {
         // The design it showed just before this change, which an earlier swap in the run may have chosen.
         const was = nodeIn(before, op.owner, op.nodeId);
         const from = typeof res.from === 'string' ? res.from : was ? displayName(before, was) : name(op.owner, op.nodeId);
-        const to = typeof res.definitionId === 'string' ? componentName(res.definitionId) : (op.definitionId ? componentName(op.definitionId) : (catalogueComponent(after.site.themeId, op.componentId ?? '')?.name ?? 'another design'));
+        const to =
+          typeof res.definitionId === 'string'
+            ? componentName(res.definitionId)
+            : op.definitionId
+              ? componentName(op.definitionId)
+              : (catalogueComponent(after.site.themeId, op.componentId ?? '')?.name ?? 'another design');
         const lost = Array.isArray(res.dropped) ? res.dropped.filter((d): d is string => typeof d === 'string') : [];
-        return plain(op, `Changed ${from} on ${where(op.owner)} to ${quoted(to)}${lost.length ? `, dropping ${joinWords(lost.map(quoted))}` : ''}`, linkTo(op.owner, op.nodeId));
+        return plain(
+          op,
+          `Changed ${from} on ${where(op.owner)} to ${quoted(to)}${lost.length ? `, dropping ${joinWords(lost.map(quoted))}` : ''}`,
+          linkTo(op.owner, op.nodeId)
+        );
       }
       case 'component.detachInstance':
-        return plain(op, `Detached ${typeof res.label === 'string' ? res.label : name(op.owner, op.nodeId)} on ${where(op.owner)} into its own elements`, linkTo(op.owner, res.nodeId ?? op.nodeId));
+        return plain(
+          op,
+          `Detached ${typeof res.label === 'string' ? res.label : name(op.owner, op.nodeId)} on ${where(op.owner)} into its own elements`,
+          linkTo(op.owner, res.nodeId ?? op.nodeId)
+        );
       case 'component.duplicate':
-        return plain(op, `Copied the ${quoted(componentName(op.definitionId))} component as ${quoted(op.name)}`, designLink(res.definitionId));
+        return plain(
+          op,
+          `Copied the ${quoted(componentName(op.definitionId))} component as ${quoted(op.name)}`,
+          designLink(res.definitionId)
+        );
       case 'component.rename':
-        return plain(op, `Renamed the ${quoted(before.components[op.definitionId]?.name ?? 'component')} component to ${quoted(op.name)}`, designLink(op.definitionId));
+        return plain(
+          op,
+          `Renamed the ${quoted(before.components[op.definitionId]?.name ?? 'component')} component to ${quoted(op.name)}`,
+          designLink(op.definitionId)
+        );
       case 'component.setInsertAs': {
         const name = quoted(before.components[op.definitionId]?.name ?? 'component');
-        return plain(op, op.insertAs === null ? `Let the editor choose where the ${name} component is inserted` : `Set the ${name} component to insert as ${op.insertAs === 'section' ? 'a page section' : 'a subcomponent'}`, designLink(op.definitionId));
+        return plain(
+          op,
+          op.insertAs === null
+            ? `Let the editor choose where the ${name} component is inserted`
+            : `Set the ${name} component to insert as ${op.insertAs === 'section' ? 'a page section' : 'a subcomponent'}`,
+          designLink(op.definitionId)
+        );
       }
       case 'component.fork': {
         const copy = typeof res.definitionId === 'string' ? res.definitionId : op.definitionId;
@@ -776,16 +1067,35 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const counts = (results[i] ?? {}) as { moved?: unknown; of?: unknown };
         const took = typeof counts.moved === 'number' ? counts.moved : instancesOf(after, copy).length;
         const had = typeof counts.of === 'number' ? counts.of : instancesOf(before, op.definitionId).length;
-        const share = took >= had ? (took === 1 ? 'its one placement' : `all ${took} of its placements`) : `${took === 1 ? 'one' : took} of its ${had} placements`;
-        return plain(op, `Copied the ${original} component into the project as ${quoted(componentName(copy))}, for ${share}`, after.components[copy] ? { owner: { kind: 'component', id: copy }, definitionId: copy } : {});
+        const share =
+          took >= had
+            ? took === 1
+              ? 'its one placement'
+              : `all ${took} of its placements`
+            : `${took === 1 ? 'one' : took} of its ${had} placements`;
+        return plain(
+          op,
+          `Copied the ${original} component into the project as ${quoted(componentName(copy))}, for ${share}`,
+          after.components[copy] ? { owner: { kind: 'component', id: copy }, definitionId: copy } : {}
+        );
       }
       case 'component.convertToCode':
-        return plain(op, `Converted ${name(op.owner, op.nodeId)} on ${where(op.owner)} to a code component`, linkTo(op.owner, res.nodeId ?? op.nodeId));
+        return plain(
+          op,
+          `Converted ${name(op.owner, op.nodeId)} on ${where(op.owner)} to a code component`,
+          linkTo(op.owner, res.nodeId ?? op.nodeId)
+        );
       case 'component.createCode':
         return plain(op, `Created the code component ${quoted(op.name)}`, designLink(res.definitionId));
       case 'component.updateSource': {
-        const renamed = op.renames?.length ? ` and renamed ${joinWords(op.renames.map((r) => `${quoted(r.from)} to ${quoted(r.to)}`))}` : '';
-        return plain(op, `Updated the code of the ${quoted(componentName(op.definitionId))} component${renamed}`, designLink(op.definitionId));
+        const renamed = op.renames?.length
+          ? ` and renamed ${joinWords(op.renames.map((r) => `${quoted(r.from)} to ${quoted(r.to)}`))}`
+          : '';
+        return plain(
+          op,
+          `Updated the code of the ${quoted(componentName(op.definitionId))} component${renamed}`,
+          designLink(op.definitionId)
+        );
       }
       case 'component.remove':
         return plain(op, `Removed the ${quoted(before.components[op.definitionId]?.name ?? 'component')} component`);
@@ -794,28 +1104,50 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         // A saved component an AI run inserted (#1970) is said where it went, linked to the placement.
         const nodeId = typeof res.nodeId === 'string' ? res.nodeId : undefined;
         const page = nodeId ? Object.values(after.pages).find((p) => Object.hasOwn(p.nodes, nodeId)) : undefined;
-        if (page && nodeId) return plain(op, `Inserted the ${what} component from your library on ${where({ kind: 'page', id: page.id })}`, linkTo({ kind: 'page', id: page.id }, nodeId));
+        if (page && nodeId)
+          return plain(
+            op,
+            `Inserted the ${what} component from your library on ${where({ kind: 'page', id: page.id })}`,
+            linkTo({ kind: 'page', id: page.id }, nodeId)
+          );
         return plain(op, `Imported the ${what} component`, designLink(res.definitionId));
       }
       case 'component.setPropSchema':
       case 'component.removePropSchema': {
         const had = before.components[op.definitionId]?.properties[op.prop];
-        const label = (op.type === 'component.setPropSchema' ? (op.schema.label as string | undefined) : undefined) ?? had?.label ?? op.prop;
+        const label =
+          (op.type === 'component.setPropSchema' ? (op.schema.label as string | undefined) : undefined) ?? had?.label ?? op.prop;
         const how = op.type === 'component.removePropSchema' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the property ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
+        return plain(
+          op,
+          `${how} the property ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`,
+          designLink(op.definitionId)
+        );
       }
       case 'component.orderProperties':
-        return plain(op, `Reordered the properties of the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
+        return plain(
+          op,
+          `Reordered the properties of the ${quoted(componentName(op.definitionId))} component`,
+          designLink(op.definitionId)
+        );
       case 'component.setPropDefault': {
         const label = before.components[op.definitionId]?.properties[op.prop]?.label ?? op.prop;
-        return plain(op, `Changed the default ${quoted(label)} of the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
+        return plain(
+          op,
+          `Changed the default ${quoted(label)} of the ${quoted(componentName(op.definitionId))} component`,
+          designLink(op.definitionId)
+        );
       }
       case 'component.setPart':
       case 'component.removePart': {
         const had = before.components[op.definitionId]?.parts[op.partId];
         const label = op.type === 'component.setPart' ? op.label : (had?.label ?? op.partId);
         const how = op.type === 'component.removePart' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the part ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, linkTo({ kind: 'component', id: op.definitionId }, op.type === 'component.setPart' ? op.nodeId : undefined));
+        return plain(
+          op,
+          `${how} the part ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`,
+          linkTo({ kind: 'component', id: op.definitionId }, op.type === 'component.setPart' ? op.nodeId : undefined)
+        );
       }
       case 'component.setVariant':
       case 'component.removeVariant': {
@@ -823,27 +1155,52 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const had = Object.values(axes).find((a) => Object.hasOwn(a.options, op.variant))?.options[op.variant];
         const label = op.type === 'component.setVariant' ? op.label : (had?.label ?? op.variant);
         const how = op.type === 'component.removeVariant' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the option ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
+        return plain(
+          op,
+          `${how} the option ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`,
+          designLink(op.definitionId)
+        );
       }
       case 'component.setState':
       case 'component.removeState': {
         const had = before.components[op.definitionId]?.state?.[op.state];
         const label = (op.type === 'component.setState' ? op.schema.label : undefined) || had?.label || op.state;
         const how = op.type === 'component.removeState' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the UI state ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
+        return plain(
+          op,
+          `${how} the UI state ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`,
+          designLink(op.definitionId)
+        );
       }
       case 'node.setStateAction':
-        return plain(op, `${op.action ? 'Set' : 'Cleared'} what ${name(op.owner, op.nodeId)} does to UI state in ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
+        return plain(
+          op,
+          `${op.action ? 'Set' : 'Cleared'} what ${name(op.owner, op.nodeId)} does to UI state in ${where(op.owner)}`,
+          linkTo(op.owner, op.nodeId)
+        );
       case 'component.setSlot':
       case 'component.removeSlot': {
         const had = before.components[op.definitionId]?.slots?.[op.slot];
         const label = op.type === 'component.setSlot' ? op.label : (had?.label ?? op.slot);
         const how = op.type === 'component.removeSlot' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the content area ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
+        return plain(
+          op,
+          `${how} the content area ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`,
+          designLink(op.definitionId)
+        );
       }
       case 'component.containerToSlot': {
-        const kept = op.keep === 'placements' ? ', moving what it held into each placement' : op.keep === 'fallback' ? ', keeping what it held as what the slot shows while it is empty' : '';
-        return plain(op, `Turned ${name({ kind: 'component', id: op.definitionId }, op.nodeId)} into the content area ${quoted(op.label)} of the ${quoted(componentName(op.definitionId))} component${kept}`, linkTo({ kind: 'component', id: op.definitionId }, res.nodeId));
+        const kept =
+          op.keep === 'placements'
+            ? ', moving what it held into each placement'
+            : op.keep === 'fallback'
+              ? ', keeping what it held as what the slot shows while it is empty'
+              : '';
+        return plain(
+          op,
+          `Turned ${name({ kind: 'component', id: op.definitionId }, op.nodeId)} into the content area ${quoted(op.label)} of the ${quoted(componentName(op.definitionId))} component${kept}`,
+          linkTo({ kind: 'component', id: op.definitionId }, res.nodeId)
+        );
       }
       case 'theme.applyVariation': {
         const v = findTheme(after.site.themeId)?.styleVariations?.find((x) => x.id === op.variationId);
@@ -865,7 +1222,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'theme.refresh': {
         // The components it updated, by name: one the request needed, or every one Project health could.
         const updated = (results[i] as { updated?: unknown } | undefined)?.updated;
-        const names = Array.isArray(updated) ? updated.filter((id): id is string => typeof id === 'string').map((id) => quoted(componentName(id))) : [];
+        const names = Array.isArray(updated)
+          ? updated.filter((id): id is string => typeof id === 'string').map((id) => quoted(componentName(id)))
+          : [];
         if (!names.length) return plain(op, 'Updated components to the latest theme version');
         if (names.length > 3) return plain(op, `Updated ${names.length} components to the theme's newer version`);
         const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
@@ -882,7 +1241,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           return add(
             op,
             `font:${face}`,
-            (scripts) => `Added the font ${name} to the library${scripts.length > 1 ? ` (${joinWords([...scripts].sort((a, b) => order(a) - order(b)))})` : ''}`,
+            (scripts) =>
+              `Added the font ${name} to the library${scripts.length > 1 ? ` (${joinWords([...scripts].sort((a, b) => order(a) - order(b)))})` : ''}`,
             view({ kind: 'assets', assetId: op.asset.id }),
             script
           );
@@ -890,7 +1250,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Added the image ${quoted(op.asset.name)} to the library`, view({ kind: 'assets', assetId: op.asset.id }));
       }
       case 'asset.update':
-        return plain(op, `Changed the details of ${quoted(assetName(op.assetId))} in the library`, view({ kind: 'assets', assetId: op.assetId }));
+        return plain(
+          op,
+          `Changed the details of ${quoted(assetName(op.assetId))} in the library`,
+          view({ kind: 'assets', assetId: op.assetId })
+        );
       case 'asset.remove':
         return plain(op, `Removed ${quoted(assetName(op.assetId))} from the library`, view({ kind: 'assets' }));
       case 'asset.replace': {
@@ -899,47 +1263,117 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const review = (results[i] as { altReview?: unknown } | undefined)?.altReview;
         const n = Array.isArray(review) ? altStillToCheck(after, op.withAssetId, review as AltReview[]).length : 0;
         const check = n ? `; check the alt text in ${n === 1 ? 'one place' : `${n} places`}` : '';
-        const where = op.uses ? `in ${op.uses.length === 1 ? 'one chosen place' : `${op.uses.length} chosen places`}` : 'wherever it was used';
-        return plain(op, `Replaced ${quoted(assetName(op.assetId))} with ${quoted(assetName(op.withAssetId))} ${where}${check}`, view({ kind: 'assets', assetId: op.withAssetId }));
+        const where = op.uses
+          ? `in ${op.uses.length === 1 ? 'one chosen place' : `${op.uses.length} chosen places`}`
+          : 'wherever it was used';
+        return plain(
+          op,
+          `Replaced ${quoted(assetName(op.assetId))} with ${quoted(assetName(op.withAssetId))} ${where}${check}`,
+          view({ kind: 'assets', assetId: op.withAssetId })
+        );
       }
       case 'asset.relink':
         return plain(op, `Gave ${quoted(assetName(op.assetId))} a new image file`, view({ kind: 'assets', assetId: op.assetId }));
       case 'asset.edit':
-        return plain(op, op.edit ? `Cropped or turned ${quoted(assetName(op.assetId))}` : `Showed ${quoted(assetName(op.assetId))} as it was before it was cropped or turned`, view({ kind: 'assets', assetId: op.assetId }));
+        return plain(
+          op,
+          op.edit
+            ? `Cropped or turned ${quoted(assetName(op.assetId))}`
+            : `Showed ${quoted(assetName(op.assetId))} as it was before it was cropped or turned`,
+          view({ kind: 'assets', assetId: op.assetId })
+        );
       case 'collection.create':
-        return plain(op, `Added the ${quoted(after.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection`, collectionLink(op.collectionId));
+        return plain(
+          op,
+          `Added the ${quoted(after.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection`,
+          collectionLink(op.collectionId)
+        );
       case 'collection.update':
         // Starting the index layout is the first step of editing it, and goes to it.
-        if (op.archiveTemplate === 'start') return plain(op, `Started the ${quoted(collectionName(op.collectionId))} index layout`, linkTo({ kind: 'archive', id: op.collectionId }));
+        if (op.archiveTemplate === 'start')
+          return plain(
+            op,
+            `Started the ${quoted(collectionName(op.collectionId))} index layout`,
+            linkTo({ kind: 'archive', id: op.collectionId })
+          );
         // A change of the index's ready-made layout alone says which one the index now shows, while it shows one.
-        if (op.archivePreset !== undefined && Object.entries(op).every(([key, value]) => value === undefined || key === 'type' || key === 'collectionId' || key === 'archivePreset')) {
+        if (
+          op.archivePreset !== undefined &&
+          Object.entries(op).every(
+            ([key, value]) => value === undefined || key === 'type' || key === 'collectionId' || key === 'archivePreset'
+          )
+        ) {
           const now = after.collections[op.collectionId]?.settings;
-          if (now && !now.archiveTemplate) return plain(op, `Laid out the ${quoted(collectionName(op.collectionId))} index as ${ARCHIVE_LAYOUT_OPTIONS[resolveArchivePreset(now).layout].label}`, collectionLink(op.collectionId));
+          if (now && !now.archiveTemplate)
+            return plain(
+              op,
+              `Laid out the ${quoted(collectionName(op.collectionId))} index as ${ARCHIVE_LAYOUT_OPTIONS[resolveArchivePreset(now).layout].label}`,
+              collectionLink(op.collectionId)
+            );
         }
-        return plain(op, `Changed the settings of the ${quoted(collectionName(op.collectionId))} collection`, collectionLink(op.collectionId));
+        return plain(
+          op,
+          `Changed the settings of the ${quoted(collectionName(op.collectionId))} collection`,
+          collectionLink(op.collectionId)
+        );
       case 'collection.remove':
-        return plain(op, `Deleted the ${quoted(before.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection and its entries`);
+        return plain(
+          op,
+          `Deleted the ${quoted(before.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection and its entries`
+        );
       case 'collection.createTerm':
-        return plain(op, `Added ${quoted(op.label.trim())} to the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
+        return plain(
+          op,
+          `Added ${quoted(op.label.trim())} to the ${termGrouping(op.collectionId, op.taxonomyId)}`,
+          collectionLink(op.collectionId)
+        );
       case 'collection.renameTerm':
         // Its name kept, only its ID (and so its archive's address) changed (#2820).
-        if (op.label.trim() === termLabel(op.collectionId, op.taxonomyId, op.termId) && op.newTermId !== undefined && op.newTermId !== op.termId)
-          return plain(op, `Changed the ID of ${quoted(op.label.trim())} in the ${termGrouping(op.collectionId, op.taxonomyId)} to ${quoted(op.newTermId)}, which its archive's address ends in`, collectionLink(op.collectionId));
-        return plain(op, `Renamed ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} to ${quoted(op.label.trim())} in the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
+        if (
+          op.label.trim() === termLabel(op.collectionId, op.taxonomyId, op.termId) &&
+          op.newTermId !== undefined &&
+          op.newTermId !== op.termId
+        )
+          return plain(
+            op,
+            `Changed the ID of ${quoted(op.label.trim())} in the ${termGrouping(op.collectionId, op.taxonomyId)} to ${quoted(op.newTermId)}, which its archive's address ends in`,
+            collectionLink(op.collectionId)
+          );
+        return plain(
+          op,
+          `Renamed ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} to ${quoted(op.label.trim())} in the ${termGrouping(op.collectionId, op.taxonomyId)}`,
+          collectionLink(op.collectionId)
+        );
       case 'collection.removeTerm':
-        return plain(op, `Deleted ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} from the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
+        return plain(
+          op,
+          `Deleted ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} from the ${termGrouping(op.collectionId, op.taxonomyId)}`,
+          collectionLink(op.collectionId)
+        );
       case 'entry.create':
-        return plain(op, `Added the entry ${quoted(op.title)} to ${quoted(collectionName(op.collectionId))}`, entryLink(op.collectionId, res.entryId ?? op.entryId));
+        return plain(
+          op,
+          `Added the entry ${quoted(op.title)} to ${quoted(collectionName(op.collectionId))}`,
+          entryLink(op.collectionId, res.entryId ?? op.entryId)
+        );
       case 'entry.update':
         return plain(op, `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`, entryLink(op.collectionId, op.entryId));
       case 'entry.reorder':
         return plain(op, `Reordered the entries of ${quoted(collectionName(op.collectionId))}`, collectionLink(op.collectionId));
       case 'entry.remove':
-        return plain(op, `Deleted the entry ${quoted(before.collections[op.collectionId]?.entries[op.entryId]?.title ?? op.entryId)}`, collectionLink(op.collectionId));
+        return plain(
+          op,
+          `Deleted the entry ${quoted(before.collections[op.collectionId]?.entries[op.entryId]?.title ?? op.entryId)}`,
+          collectionLink(op.collectionId)
+        );
       case 'brief.update':
         // Never what it says: the brief is the author's own.
         // Linked to the field it changed, in Site settings' Project group (#2897): the notes, else the summary.
-        return plain(op, 'Changed the project brief', view({ kind: 'brief', field: op.notes !== undefined && op.description === undefined ? 'notes' : 'description' }));
+        return plain(
+          op,
+          'Changed the project brief',
+          view({ kind: 'brief', field: op.notes !== undefined && op.description === undefined ? 'notes' : 'description' })
+        );
       case 'handover.update':
         // Never sent by a run: the session refuses it from one.
         return plain(op, 'Changed the handover note', view({ kind: 'brief', field: 'handover' }));
@@ -948,12 +1382,22 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return add(op, `task:add:${op.taskId}`, () => `Added task ${quoted(cutTitle(op.title))}`, TASKS_LINK);
       // Ticked off and opened again, or a note cleared and rewritten, in one run: the card says where the task ended up.
       case 'task.setDone':
-        return add(op, `task:done:${op.taskId}`, () => `${lastOp('task.setDone', op.taskId)?.done ? 'Ticked off' : 'Reopened'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`, TASKS_LINK);
+        return add(
+          op,
+          `task:done:${op.taskId}`,
+          () => `${lastOp('task.setDone', op.taskId)?.done ? 'Ticked off' : 'Reopened'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`,
+          TASKS_LINK
+        );
       case 'task.update':
-        return add(op, `task:update:${op.taskId}`, () => {
-          const last = lastOp('task.update', op.taskId)!;
-          return `${last.title === undefined && last.target === undefined ? (last.note ? 'Changed the note on' : 'Removed the note from') : 'Changed'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`;
-        }, TASKS_LINK);
+        return add(
+          op,
+          `task:update:${op.taskId}`,
+          () => {
+            const last = lastOp('task.update', op.taskId)!;
+            return `${last.title === undefined && last.target === undefined ? (last.note ? 'Changed the note on' : 'Removed the note from') : 'Changed'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`;
+          },
+          TASKS_LINK
+        );
       case 'task.remove':
         return add(op, `task:remove:${op.taskId}`, () => `Removed task ${quoted(cutTitle(taskTitle(op.taskId)))}`, TASKS_LINK);
       case 'task.move':
@@ -1001,7 +1445,14 @@ interface InspectionContent {
   viewport?: string;
   /** On a site with a dark palette, the palette measured (#2001). */
   scheme?: unknown;
-  report?: { issues?: Array<{ kind: string; message?: string }>; images?: ImageSummary; documentWidth?: number; viewportWidth?: number; checks?: Partial<InspectionChecks>; runtimeErrors?: unknown[] };
+  report?: {
+    issues?: Array<{ kind: string; message?: string }>;
+    images?: ImageSummary;
+    documentWidth?: number;
+    viewportWidth?: number;
+    checks?: Partial<InspectionChecks>;
+    runtimeErrors?: unknown[];
+  };
 }
 
 /** How each readability check's failures read on the result card, one and many. */
@@ -1028,11 +1479,18 @@ function readabilityChecks(checks: Partial<InspectionChecks> | undefined, at: st
   const out: ChatCheck[] = [];
   if (failed.length) out.push({ status: 'issue', text: `Found ${joinWords(failed)} ${at}.` });
   const unverified = count(checks.contrast, 'unverified');
-  if (unverified) out.push({ status: 'unverified', text: `Couldn't confirm the contrast of ${unverified === 1 ? 'text' : `${unverified} text elements`} over images or mixed backgrounds ${at}.` });
+  if (unverified)
+    out.push({
+      status: 'unverified',
+      text: `Couldn't confirm the contrast of ${unverified === 1 ? 'text' : `${unverified} text elements`} over images or mixed backgrounds ${at}.`
+    });
   // A page too large (or odd) to measure in full is never vouched for.
-  if (READABILITY_ROWS.some(([key]) => checks[key]?.incomplete)) out.push({ status: 'unverified', text: `Couldn't check all of the page's readability ${at}.` });
+  if (READABILITY_ROWS.some(([key]) => checks[key]?.incomplete))
+    out.push({ status: 'unverified', text: `Couldn't check all of the page's readability ${at}.` });
   if (!out.length && READABILITY_ROWS.some(([key]) => count(checks[key], 'checked') > 0)) {
-    const applied = READABILITY_ROWS.filter(([key]) => checks[key] && !checks[key]!.skipped).map(([key]) => ({ contrast: 'text contrast', overlaps: 'overlaps', clippedText: 'cut-off text', tapTargets: 'tap targets' })[key]);
+    const applied = READABILITY_ROWS.filter(([key]) => checks[key] && !checks[key]!.skipped).map(
+      ([key]) => ({ contrast: 'text contrast', overlaps: 'overlaps', clippedText: 'cut-off text', tapTargets: 'tap targets' })[key]
+    );
     out.push({ status: 'pass', text: `No problems with ${joinWords(applied)} ${at}.` });
   }
   return out;
@@ -1064,13 +1522,24 @@ export function inspectionChecks(ok: boolean, content: unknown, onPage = ''): Ch
         : { status: 'pass', text: `Fits the screen ${at}.` }
   ];
   // Older bridges report only broken images, as issues; newer ones count every image.
-  const images: ImageSummary = c.report.images ?? { total: 0, loaded: 0, failed: issues.filter((i) => i.kind === 'broken-image').length, unverified: 0 };
+  const images: ImageSummary = c.report.images ?? {
+    total: 0,
+    loaded: 0,
+    failed: issues.filter((i) => i.kind === 'broken-image').length,
+    unverified: 0
+  };
   const files = (images.failedFiles ?? []).slice(0, 3);
   if (images.failed > 0) {
     const more = images.unverified ? ` ${plural(images.unverified, 'other')} could not be checked.` : '';
-    out.push({ status: 'issue', text: `${images.failed === 1 ? 'An image' : `${images.failed} images`} failed to load ${at}${files.length ? ` (${files.join(', ')})` : ''}.${more}` });
+    out.push({
+      status: 'issue',
+      text: `${images.failed === 1 ? 'An image' : `${images.failed} images`} failed to load ${at}${files.length ? ` (${files.join(', ')})` : ''}.${more}`
+    });
   } else if (images.unverified > 0) {
-    out.push({ status: 'unverified', text: `Couldn't confirm that ${images.unverified === 1 ? 'an image' : `${images.unverified} images`} loaded ${at}.` });
+    out.push({
+      status: 'unverified',
+      text: `Couldn't confirm that ${images.unverified === 1 ? 'an image' : `${images.unverified} images`} loaded ${at}.`
+    });
   } else if (images.total > 0) {
     out.push({ status: 'pass', text: images.total === 1 ? `The image loads ${at}.` : `All ${images.total} images load ${at}.` });
   }
@@ -1078,7 +1547,10 @@ export function inspectionChecks(ok: boolean, content: unknown, onPage = ''): Ch
   const errors = Array.isArray(c.report.runtimeErrors) ? c.report.runtimeErrors.map(String).filter((e) => e.trim()) : [];
   if (errors.length) {
     const first = errors[0].trim().replace(/\.$/, '');
-    out.push({ status: 'issue', text: `Found ${errors.length === 1 ? 'a script error' : `${errors.length} script errors`} ${at} (${first.length > 120 ? `${first.slice(0, 119)}…` : first}).` });
+    out.push({
+      status: 'issue',
+      text: `Found ${errors.length === 1 ? 'a script error' : `${errors.length} script errors`} ${at} (${first.length > 120 ? `${first.slice(0, 119)}…` : first}).`
+    });
   }
   out.push(...readabilityChecks(c.report.checks, at));
   return out;
@@ -1110,7 +1582,10 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
     } else if (op.type === 'page.update' && op.route !== undefined) {
       // A new address moves the pages inside the page too, and changes where links to them lead on every page.
       return 'all';
-    } else if (op.type === 'page.remove' || (op.type === 'page.update' && (op.title !== undefined || op.description !== undefined || op.socialImage !== undefined))) {
+    } else if (
+      op.type === 'page.remove' ||
+      (op.type === 'page.update' && (op.title !== undefined || op.description !== undefined || op.socialImage !== undefined))
+    ) {
       // Page lists elsewhere show a page's title, description and sharing image, and drop its card when it goes.
       return 'all';
     } else if (op.type === 'page.duplicate') {
@@ -1151,7 +1626,10 @@ function askedAddress(key: string, content: unknown): string | undefined {
 export class InspectionLog {
   /** `report`: the measurement as the preview gave it, before it was cut to fit a tool result. */
   /** `good`: the last measurement that ran, kept while a later check of the unchanged page could not run. */
-  private latest = new Map<string, { pageId: string; ok: boolean; content: unknown; report?: unknown; stale: boolean; good?: { report?: unknown } }>();
+  private latest = new Map<
+    string,
+    { pageId: string; ok: boolean; content: unknown; report?: unknown; stale: boolean; good?: { report?: unknown } }
+  >();
   /**
    * Component checks (inspect_component), by component and sample, each window of cases kept by its offset;
    * `pageId`: the page of the placement whose content was the sample.
@@ -1188,7 +1666,11 @@ export class InspectionLog {
   recordComponent(key: string, offset: number, ok: boolean, content: unknown) {
     const owner = (content as { placement?: { owner?: { kind?: unknown; id?: unknown } } } | null)?.placement?.owner;
     let e = this.components.get(key);
-    if (!e) this.components.set(key, (e = { windows: new Map(), ...(owner?.kind === 'page' && typeof owner.id === 'string' ? { pageId: owner.id } : {}) }));
+    if (!e)
+      this.components.set(
+        key,
+        (e = { windows: new Map(), ...(owner?.kind === 'page' && typeof owner.id === 'string' ? { pageId: owner.id } : {}) })
+      );
     e.windows.set(offset, { ok, content, stale: false });
     // A sweep that now has fewer cases (a variant removed) leaves no window past its end.
     const total = ok ? sweepTotal(offset, content) : undefined;
@@ -1203,7 +1685,8 @@ export class InspectionLog {
     for (const e of this.latest.values()) if (pages === 'all' || pages.has(e.pageId)) e.stale = true;
     // A component's design, the site's styles and the theme reach every page; an edit of one page's content reaches
     // only a check whose sample was a placement on it.
-    for (const e of this.components.values()) if (samples === 'all' || (e.pageId && samples.has(e.pageId))) for (const w of e.windows.values()) w.stale = true;
+    for (const e of this.components.values())
+      if (samples === 'all' || (e.pageId && samples.has(e.pageId))) for (const w of e.windows.values()) w.stale = true;
   }
 
   /**
@@ -1211,7 +1694,8 @@ export class InspectionLog {
    * page names the address asked for, and rows that then read the same are said once.
    */
   checks(state: ProjectState): ChatCheck[] {
-    const stale = (rows: ChatCheck[]) => rows.map((r): ChatCheck => ({ status: 'unverified', text: `${r.text.replace(/\.$/, '')}, before later changes.` }));
+    const stale = (rows: ChatCheck[]) =>
+      rows.map((r): ChatCheck => ({ status: 'unverified', text: `${r.text.replace(/\.$/, '')}, before later changes.` }));
     const unknownRows = new Set<string>();
     const pages = [...this.latest.values()].flatMap((e) => {
       const page = Object.hasOwn(state.pages, e.pageId) ? state.pages[e.pageId] : undefined;
@@ -1224,7 +1708,11 @@ export class InspectionLog {
       // The card reads the measurement whole; the copy cut to fit the model's result may have dropped some of it.
       const address = page || entry || index ? undefined : askedAddress(e.pageId, e.content);
       const on = page ? page.title : entry ? entry.title : (index ?? address);
-      const rows = inspectionChecks(e.ok, e.ok && e.report && typeof e.content === 'object' ? { ...(e.content as object), report: e.report } : e.content, on ? ` on ${on}` : '');
+      const rows = inspectionChecks(
+        e.ok,
+        e.ok && e.report && typeof e.content === 'object' ? { ...(e.content as object), report: e.report } : e.content,
+        on ? ` on ${on}` : ''
+      );
       const said = e.stale ? stale(rows) : rows;
       // Refused targets are keyed by their raw arguments, so several can come to the same words.
       return page || entry || index ? said : said.filter((r) => !unknownRows.has(r.text) && !!unknownRows.add(r.text));
@@ -1239,13 +1727,26 @@ export class InspectionLog {
 }
 
 /** Where a component check's window of cases ends, and how many cases its sweep has, from what it reported. */
-const sweepEnd = (offset: number, c: ComponentContent) => (c.next ? Number(c.next.offset) || 0 : offset + (Array.isArray(c.cases) ? c.cases.length : 0));
+const sweepEnd = (offset: number, c: ComponentContent) =>
+  c.next ? Number(c.next.offset) || 0 : offset + (Array.isArray(c.cases) ? c.cases.length : 0);
 const sweepTotal = (offset: number, content: unknown) => {
   const c = (content ?? {}) as ComponentContent;
   return c.incomplete ? undefined : sweepEnd(offset, c) + (Number(c.next?.remaining) || 0);
 };
 
-type ComponentContent = { scheme?: unknown; offset?: unknown; cases?: unknown[]; next?: { offset?: unknown; remaining?: unknown }; name?: unknown; findings?: unknown[]; omittedFindings?: unknown; runtimeErrors?: unknown[]; omittedRuntimeErrors?: unknown; incomplete?: unknown; unverifiedContrast?: unknown };
+type ComponentContent = {
+  scheme?: unknown;
+  offset?: unknown;
+  cases?: unknown[];
+  next?: { offset?: unknown; remaining?: unknown };
+  name?: unknown;
+  findings?: unknown[];
+  omittedFindings?: unknown;
+  runtimeErrors?: unknown[];
+  omittedRuntimeErrors?: unknown;
+  incomplete?: unknown;
+  unverifiedContrast?: unknown;
+};
 
 /**
  * One component's checks as the result card lists them, over every window of its cases (in order): problems found
@@ -1258,14 +1759,32 @@ export function componentCheck(windows: Array<{ ok: boolean; content: unknown }>
   const scheme = inScheme(contents.map((c) => c.scheme).find((x) => x === 'light' || x === 'dark'));
   const named = found ? `${found}${scheme}` : undefined;
   const name = named ?? `the component${scheme}`;
-  const problems = contents.reduce((n, c, i) => n + (windows[i].ok ? (c.findings?.length ?? 0) + (Number(c.omittedFindings) || 0) + (c.runtimeErrors?.length ?? 0) + (Number(c.omittedRuntimeErrors) || 0) : 0), 0);
-  if (problems) return { status: 'issue', text: `${name} has ${plural(problems, 'problem')} in its variants or with long or empty content.` };
-  if (!windows.some((w) => w.ok)) return { status: 'unverified', text: `Couldn't check ${named ?? 'a component'} in its variants and with long and empty content.` };
+  const problems = contents.reduce(
+    (n, c, i) =>
+      n +
+      (windows[i].ok
+        ? (c.findings?.length ?? 0) +
+          (Number(c.omittedFindings) || 0) +
+          (c.runtimeErrors?.length ?? 0) +
+          (Number(c.omittedRuntimeErrors) || 0)
+        : 0),
+    0
+  );
+  if (problems)
+    return { status: 'issue', text: `${name} has ${plural(problems, 'problem')} in its variants or with long or empty content.` };
+  if (!windows.some((w) => w.ok))
+    return { status: 'unverified', text: `Couldn't check ${named ?? 'a component'} in its variants and with long and empty content.` };
   // Every case from the first to the last measured: no window failed or stopped short, none missing between them.
   let covered = 0;
-  for (const [i, c] of contents.entries()) covered = windows[i].ok && (Number(c.offset) || 0) <= covered ? Math.max(covered, sweepEnd(Number(c.offset) || 0, c)) : -1;
-  if (covered < 0 || windows.some((w) => !w.ok) || contents.some((c) => c.incomplete) || contents.at(-1)?.next) return { status: 'unverified', text: `Only part of ${name} could be checked in its variants and with long and empty content.` };
+  for (const [i, c] of contents.entries())
+    covered = windows[i].ok && (Number(c.offset) || 0) <= covered ? Math.max(covered, sweepEnd(Number(c.offset) || 0, c)) : -1;
+  if (covered < 0 || windows.some((w) => !w.ok) || contents.some((c) => c.incomplete) || contents.at(-1)?.next)
+    return { status: 'unverified', text: `Only part of ${name} could be checked in its variants and with long and empty content.` };
   const unverified = contents.reduce((n, c) => n + (Number(c.unverifiedContrast) || 0), 0);
-  if (unverified) return { status: 'unverified', text: `${name} has no layout problems in its variants or with long and empty content, but the contrast of ${plural(unverified, 'text')} over pictures or effects could not be measured.` };
+  if (unverified)
+    return {
+      status: 'unverified',
+      text: `${name} has no layout problems in its variants or with long and empty content, but the contrast of ${plural(unverified, 'text')} over pictures or effects could not be measured.`
+    };
   return { status: 'pass', text: `${name} has no layout or readability problems in its variants or with long and empty content.` };
 }

@@ -45,7 +45,14 @@ export interface LibraryFontResult {
 
 /** What creating a project answers: once made and open, the opening it made (`workspaceKey`). */
 export type CreateResult = { ok: boolean; message?: string; workspaceKey?: string };
-export type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject; wordpress?: WordPressStart };
+export type OpenResult = {
+  ok: boolean;
+  message?: string;
+  needsTrust?: TrustRequest;
+  nearby?: NearbyProject;
+  damaged?: DamagedProject;
+  wordpress?: WordPressStart;
+};
 
 /** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */
 export interface LandingRun {

@@ -57,12 +57,21 @@ async function shot(state, check, { themes = THEMES, whole = false, before } = {
     if (before) await before();
     await win.mouse.move(2, 450);
     await pause(150);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     // Captured through CDP so the 2x device scale holds (Playwright's own screenshot renders at 1x here).
-    const b = whole ? { x: 0, y: 0, ...(await win.evaluate(() => ({ width: innerWidth, height: innerHeight }))) } : await win.locator('.dock').boundingBox();
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const b = whole
+      ? { x: 0, y: 0, ...(await win.evaluate(() => ({ width: innerWidth, height: innerHeight }))) }
+      : await win.locator('.dock').boundingBox();
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -82,7 +91,8 @@ async function scrollShots(state, themes = THEMES) {
   const stops = [];
   for (let t = 0; t < h - c + step; t += step) stops.push(Math.min(t, Math.max(0, h - c)));
   const unique = [...new Set(stops)];
-  for (const [i, top] of unique.entries()) await shot(`${state}-${String(i + 1).padStart(2, '0')}`, PANEL, { themes, before: () => scrollTo(top) });
+  for (const [i, top] of unique.entries())
+    await shot(`${state}-${String(i + 1).padStart(2, '0')}`, PANEL, { themes, before: () => scrollTo(top) });
   await scrollTo(0);
   return unique.length;
 }
@@ -97,10 +107,14 @@ async function expandAll() {
   }
 }
 
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 
 // ---- A populated business site, open in the editor ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -145,11 +159,14 @@ const h1 = win.locator(`${PANEL} .ss-text-toggle`, { hasText: 'Heading 1' }).fir
 if (await h1.count()) {
   await h1.click();
   await pause(300);
-  const top = await win.evaluate(([sel, scr]) => {
-    const el = document.querySelector(sel);
-    const s = document.querySelector(scr);
-    return el.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - 120;
-  }, [`${PANEL} .ss-text.open`, SCROLLER]);
+  const top = await win.evaluate(
+    ([sel, scr]) => {
+      const el = document.querySelector(sel);
+      const s = document.querySelector(scr);
+      return el.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - 120;
+    },
+    [`${PANEL} .ss-text.open`, SCROLLER]
+  );
   await shot('text-open', `${PANEL} .ss-text.open`, { before: () => scrollTo(top) });
   await h1.click();
 }
@@ -157,11 +174,14 @@ const linked = win.locator(`${PANEL} .ss-disclose[aria-label^="Keyboard focus ou
 if (await linked.count()) {
   await linked.click();
   await pause(300);
-  const top = await win.evaluate(([sel, scr]) => {
-    const el = document.querySelector(sel);
-    const s = document.querySelector(scr);
-    return el.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - 200;
-  }, [`${PANEL} .ss-color.open`, SCROLLER]);
+  const top = await win.evaluate(
+    ([sel, scr]) => {
+      const el = document.querySelector(sel);
+      const s = document.querySelector(scr);
+      return el.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - 200;
+    },
+    [`${PANEL} .ss-color.open`, SCROLLER]
+  );
   await shot('color-detail', `${PANEL} .ss-detail:not([hidden])`, { themes: ['light'], before: () => scrollTo(top) });
   await linked.click();
 }
@@ -176,12 +196,15 @@ await shot('focus', `${PANEL} :focus-visible`, { themes: ['light'] });
 
 /** Scroll the panel so `sel` sits `offset` pixels below its top edge, clear of the sticky header. */
 const scrollToEl = async (sel, offset = 120) => {
-  const top = await win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, SCROLLER, offset]);
+  const top = await win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, SCROLLER, offset]
+  );
   await scrollTo(top);
 };
 const mustApply = async (operations, label) => {
@@ -197,12 +220,17 @@ await shot('changed-context', PANEL, { whole: true, themes: ['light'], before: (
 // ---- A brand colour the button text cannot be read on: where it is set, and on the colour's own row ----
 await mustApply([{ type: 'token.set', tokenId: 'color.brand', value: '#f4d35e' }], 'Design capture: low contrast brand');
 await shot('contrast-fail', `${PANEL} .ss-contrast .ss-pair.fail`, { before: () => scrollToEl(`${PANEL} .ss-contrast`, 220) });
-await shot('contrast-flag', `${PANEL} .ss-color .ss-flag`, { themes: ['light'], before: () => scrollToEl(`${PANEL} .ss-color:has(.ss-flag)`, 160) });
+await shot('contrast-flag', `${PANEL} .ss-color .ss-flag`, {
+  themes: ['light'],
+  before: () => scrollToEl(`${PANEL} .ss-color:has(.ss-flag)`, 160)
+});
 await mustApply([{ type: 'token.set', tokenId: 'color.brand', value: '#2b5d8a' }], 'Design capture: readable brand');
 
 // ---- Colour rows side by side: a see-through colour, and one that follows another ----
 await mustApply([{ type: 'token.set', tokenId: 'color.border', value: 'rgb(25 26 24 / 0.14)' }], 'Design capture: see-through border');
-await shot('color-rows', `${PANEL} .ss-color[data-token-id="color.border"]`, { before: () => scrollToEl(`${PANEL} .ss-color[data-token-id="color.border"]`, 160) });
+await shot('color-rows', `${PANEL} .ss-color[data-token-id="color.border"]`, {
+  before: () => scrollToEl(`${PANEL} .ss-color[data-token-id="color.border"]`, 160)
+});
 await mustApply([{ type: 'token.set', tokenId: 'color.border', value: null }], 'Design capture: plain border');
 
 // ---- Palette from brand, opened from its fold at the top of Colors ----
@@ -214,12 +242,24 @@ await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
 // ---- Type scale: the comparison and presets, opened from their fold ----
 {
   const fold = `${PANEL} [data-testid="ss-scale-fold"]`;
-  const setOpen = (open) => win.evaluate(([sel, o]) => { const d = document.querySelector(sel); if (d) d.open = o; return !!d; }, [fold, open]);
+  const setOpen = (open) =>
+    win.evaluate(
+      ([sel, o]) => {
+        const d = document.querySelector(sel);
+        if (d) d.open = o;
+        return !!d;
+      },
+      [fold, open]
+    );
   if (await setOpen(true)) {
     await pause(300);
     await shot('scale-open', `${PANEL} .ss-scale-choices`, { before: () => scrollToEl(`${PANEL} .ss-scale`, 110) });
     await setOpen(false);
-  } else console.log('scale fold missing:', await win.evaluate((s) => document.querySelector(s)?.outerHTML.slice(0, 200) ?? 'none', `${PANEL} .ss-scale`));
+  } else
+    console.log(
+      'scale fold missing:',
+      await win.evaluate((s) => document.querySelector(s)?.outerHTML.slice(0, 200) ?? 'none', `${PANEL} .ss-scale`)
+    );
 }
 
 // ---- Shadows as CSS, switched from their group's heading ----
@@ -228,7 +268,10 @@ await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
   if (await shadows.count()) {
     await shadows.click();
     await pause(200);
-    await shot('shadows-css', `${PANEL} .ss-group[aria-label="Shadows"] .ss-css-area`, { themes: ['light'], before: () => scrollToEl(`${PANEL} .ss-group[aria-label="Shadows"]`, 110) });
+    await shot('shadows-css', `${PANEL} .ss-group[aria-label="Shadows"] .ss-css-area`, {
+      themes: ['light'],
+      before: () => scrollToEl(`${PANEL} .ss-group[aria-label="Shadows"]`, 110)
+    });
     await shadows.click();
   }
 }
@@ -240,11 +283,19 @@ await mustApply(
     { type: 'token.create', group: 'color', label: 'A considerably longer name for a seasonal promotion colour', value: '#c2410c' },
     { type: 'token.create', group: 'space', label: 'Card gap', value: '28px' },
     { type: 'token.create', group: 'font', label: 'Quote font', value: "Georgia, 'Times New Roman', serif" },
-    { type: 'token.create', group: 'text', label: 'Callout', value: { family: { token: 'font.body' }, size: '1.25rem', weight: 500, lineHeight: '1.5', tracking: '0em' } }
+    {
+      type: 'token.create',
+      group: 'text',
+      label: 'Callout',
+      value: { family: { token: 'font.body' }, size: '1.25rem', weight: 500, lineHeight: '1.5', tracking: '0em' }
+    }
   ],
   'Design capture: add your own styles'
 );
-await mustApply([{ type: 'token.set', tokenId: 'color.accent', value: { token: 'color.custom-sea-glass' } }], 'Design capture: use your own colour');
+await mustApply(
+  [{ type: 'token.set', tokenId: 'color.accent', value: { token: 'color.custom-sea-glass' } }],
+  'Design capture: use your own colour'
+);
 await win.locator(`${PANEL} .insp-jump button`, { hasText: 'Yours' }).click();
 await pause(500);
 await shot('yours', `${PANEL} .ss-custom-row`, { before: () => scrollToEl(`${PANEL} .ss-custom`, 110) });
@@ -252,7 +303,10 @@ const seaRow = win.locator(`${PANEL} .ss-custom-row[data-token-id="color.custom-
 if (/Not used/.test(await seaRow.innerText())) throw new Error('the colour meant to be in use reports no uses');
 await seaRow.getByRole('button', { name: 'Remove Sea glass' }).click();
 await pause(250);
-await shot('yours-remove', `${PANEL} .ss-custom-row [role="group"]`, { themes: ['light'], before: () => scrollToEl(`${PANEL} .ss-custom-row[data-token-id="color.custom-sea-glass"]`, 110) });
+await shot('yours-remove', `${PANEL} .ss-custom-row [role="group"]`, {
+  themes: ['light'],
+  before: () => scrollToEl(`${PANEL} .ss-custom-row[data-token-id="color.custom-sea-glass"]`, 110)
+});
 await seaRow.getByRole('button', { name: 'Cancel' }).click();
 await mustApply([{ type: 'token.set', tokenId: 'color.accent', value: null }], 'Design capture: stop using your own colour');
 
@@ -278,7 +332,10 @@ if (box) {
 await shot('narrow', PANEL, { before: () => scrollTo(0) });
 
 // Put the theme's values back so a rerun starts clean.
-await apply(['color.brand', 'color.focus', 'text.h1', 'font.display', 'radius.md'].map((tokenId) => ({ type: 'token.set', tokenId, value: null })), 'Design capture: reset');
+await apply(
+  ['color.brand', 'color.focus', 'text.h1', 'font.display', 'radius.md'].map((tokenId) => ({ type: 'token.set', tokenId, value: null })),
+  'Design capture: reset'
+);
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

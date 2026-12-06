@@ -22,7 +22,8 @@ let session: ProjectSession;
 const opening = 'opening#too-long';
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) => session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
+      session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh),
     undo: () => session.undo().then(refresh),
     saveLocalState: async () => {}
   },
@@ -43,10 +44,22 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   canvasTextLimit: (snapshot: ProjectSnapshot, edit: { ref: ElementRef; code?: CodeTextTarget }) => number | null;
   canvasTooLargeReport: (cancel: { length?: unknown; structure?: unknown }, limit: number | null) => string;
 };
-const store = (await load('../../src/renderer/src/store')) as { setState: (p: Record<string, unknown>) => void; getState: () => { toasts: Toast[]; snapshot: ProjectSnapshot } };
+const store = (await load('../../src/renderer/src/store')) as {
+  setState: (p: Record<string, unknown>) => void;
+  getState: () => { toasts: Toast[]; snapshot: ProjectSnapshot };
+};
 
 function refresh<T>(r: T): T {
-  store.setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+  store.setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -57,7 +70,12 @@ function withBand(state: ProjectState): ProjectState {
     name: 'Band',
     properties: { eyebrow: P.str('Eyebrow', 'Welcome'), note: P.str('Note', 'Short', { maxLength: 300 }), body: P.rich('Body', ['Hello']) },
     parts: { root: { nodeId: 'root', label: 'Section', styleControls: [] } },
-    build: (b) => b.el('root', 'section', { name: 'Section' }, [b.text('eyebrow', 'p', { $prop: 'eyebrow' }, { name: 'Eyebrow' }), b.text('note', 'p', { $prop: 'note' }, { name: 'Note' }), b.rich('body', { $prop: 'body' }, { name: 'Body' })])
+    build: (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.text('eyebrow', 'p', { $prop: 'eyebrow' }, { name: 'Eyebrow' }),
+        b.text('note', 'p', { $prop: 'note' }, { name: 'Note' }),
+        b.rich('body', { $prop: 'body' }, { name: 'Body' })
+      ])
   });
   return state;
 }
@@ -67,7 +85,14 @@ beforeEach(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'so-too-long-'));
   dirs.push(dir);
   session = await ProjectSession.create(dir, withBand(createStarterState('business', 'Studio', false)));
-  store.setState({ toasts: [], selection: null, layerSet: null, pageId: session.state.site.homePageId, definitionMode: null, mode: 'edit' });
+  store.setState({
+    toasts: [],
+    selection: null,
+    layerSet: null,
+    pageId: session.state.site.homePageId,
+    definitionMode: null,
+    mode: 'edit'
+  });
   refresh(null);
 });
 afterEach(async () => {
@@ -86,7 +111,14 @@ function heroHeading(): CodeTextTarget {
 /** The band, placed on the home page the first time it is asked for, and its text bound to `prop`. */
 async function bandText(prop: 'eyebrow' | 'note' | 'body'): Promise<ElementRef> {
   if (!Object.hasOwn(session.state.pages[homeId()].nodes, 'n_band')) {
-    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', newNodeId: 'n_band', owner: home(), parentId: null, index: 0, definitionId: 'foundation.test.band' }] }, { label: 'Add Band' });
+    const placed = await bridge.project.apply(
+      {
+        operations: [
+          { type: 'node.insert', newNodeId: 'n_band', owner: home(), parentId: null, index: 0, definitionId: 'foundation.test.band' }
+        ]
+      },
+      { label: 'Add Band' }
+    );
     expect(placed.ok).toBe(true);
   }
   return { owner: home(), instancePath: ['n_band'], nodeId: prop };
@@ -94,18 +126,21 @@ async function bandText(prop: 'eyebrow' | 'note' | 'body'): Promise<ElementRef> 
 const lastToast = () => store.getState().toasts.at(-1);
 
 describe('text on the canvas longer than its field takes (#1447)', () => {
-  it.each([3000, 25000])('refuses %i characters for the hero heading by its own 2,000-character limit, and offers them back to copy', async (n) => {
-    const text = 'x'.repeat(n);
-    const revision = session.revision;
-    expect(await actions.commitCodeText(heroHeading(), text)).toBe('restore');
-    expect(session.revision, 'nothing was stored').toBe(revision);
-    const t = lastToast()!;
-    expect(t.kind).toBe('error');
-    expect(t.text).toMatch(/longer than 2000 characters/);
-    expect(t.text).not.toMatch(/Inspector/);
-    expect(t.action?.label).toBe('Copy text');
-    expect(t.action?.copies?.text).toBe(text);
-  });
+  it.each([3000, 25000])(
+    'refuses %i characters for the hero heading by its own 2,000-character limit, and offers them back to copy',
+    async (n) => {
+      const text = 'x'.repeat(n);
+      const revision = session.revision;
+      expect(await actions.commitCodeText(heroHeading(), text)).toBe('restore');
+      expect(session.revision, 'nothing was stored').toBe(revision);
+      const t = lastToast()!;
+      expect(t.kind).toBe('error');
+      expect(t.text).toMatch(/longer than 2000 characters/);
+      expect(t.text).not.toMatch(/Inspector/);
+      expect(t.action?.label).toBe('Copy text');
+      expect(t.action?.copies?.text).toBe(text);
+    }
+  );
 
   it('still saves a heading at its limit', async () => {
     const text = 'y'.repeat(2000);
@@ -145,7 +180,15 @@ describe('text on the canvas longer than its field takes (#1447)', () => {
       {
         operations: [
           { type: 'node.insert', newNodeId: 'n_holder', owner: home(), parentId: null, index: 0, componentId: 'layout.section' },
-          { type: 'node.insert', newNodeId: 'n_heading', owner: home(), parentId: 'n_holder', slot: 'content', primitive: 'heading', text: 'Welcome' }
+          {
+            type: 'node.insert',
+            newNodeId: 'n_heading',
+            owner: home(),
+            parentId: 'n_holder',
+            slot: 'content',
+            primitive: 'heading',
+            text: 'Welcome'
+          }
         ]
       },
       { label: 'Add heading' }
@@ -163,7 +206,9 @@ describe('what the canvas says of text its page could not send', () => {
   });
 
   it('says the text is too long to send when its field has no limit of its own', () => {
-    expect(actions.canvasTooLargeReport({ length: 200000 }, null)).toBe('That text is too long to send from the page (200000 characters), so it was not kept.');
+    expect(actions.canvasTooLargeReport({ length: 200000 }, null)).toBe(
+      'That text is too long to send from the page (200000 characters), so it was not kept.'
+    );
     expect(actions.canvasTooLargeReport({}, null)).toBe('That text is too long to send from the page, so it was not kept.');
   });
 

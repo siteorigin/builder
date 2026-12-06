@@ -57,7 +57,13 @@ export function StripParts({ text, lead }: { text: string; lead?: ReactNode }) {
  */
 export function TokenCount({ usage }: { usage: NonNullable<NonNullable<ChatMessage['result']>['usage']> }) {
   const turns = usage.turns?.length
-    ? usage.turns.map((t, i) => (t ? `Step ${i + 1}: ${t.inputTokens.toLocaleString()} in${t.cachedInputTokens !== undefined ? ` (${t.cachedInputTokens.toLocaleString()} from cache)` : ''}, ${t.outputTokens.toLocaleString()} out` : `Step ${i + 1}: not reported`)).join('\n')
+    ? usage.turns
+        .map((t, i) =>
+          t
+            ? `Step ${i + 1}: ${t.inputTokens.toLocaleString()} in${t.cachedInputTokens !== undefined ? ` (${t.cachedInputTokens.toLocaleString()} from cache)` : ''}, ${t.outputTokens.toLocaleString()} out`
+            : `Step ${i + 1}: not reported`
+        )
+        .join('\n')
     : undefined;
   return (
     <Tooltip label={turns ? 'Tokens by step' : undefined} state={turns}>
@@ -96,8 +102,10 @@ export function outcome(r: Pick<NonNullable<ChatMessage['result']>, 'status' | '
 
 /** A summary that only repeats its outcome ("Stopped.") says what happened to the site instead. */
 export function summaryOf(r: NonNullable<ChatMessage['result']>) {
-  if (r.ask && r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim())) return 'You stopped this question. It could not change anything.';
-  if (r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim())) return r.changes.length ? 'You stopped this request. Its changes were undone.' : 'You stopped this request before it changed anything.';
+  if (r.ask && r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim()))
+    return 'You stopped this question. It could not change anything.';
+  if (r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim()))
+    return r.changes.length ? 'You stopped this request. Its changes were undone.' : 'You stopped this request before it changed anything.';
   // A failed edit that changed nothing says so, unless its own words already do.
   if (r.status === 'failed' && !r.ask && !r.changes.length && !saysUnchanged(r.summary)) {
     const words = r.summary.trim();
@@ -118,7 +126,10 @@ export function previousUser(msgs: ChatMessage[], i: number): ChatMessage | unde
 /** What a finished turn's final checks found, as its header and its announcement both say it. */
 export function checkCounts(r: NonNullable<ChatMessage['result']>): string[] {
   const { issues, unverified } = checksOf(r);
-  return [issues.length ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'}` : '', unverified.length ? `${unverified.length} not checked` : ''].filter(Boolean);
+  return [
+    issues.length ? `${issues.length} ${issues.length === 1 ? 'issue' : 'issues'}` : '',
+    unverified.length ? `${unverified.length} not checked` : ''
+  ].filter(Boolean);
 }
 
 /** The step a live run is on, which the run strip names; the transcript keeps the steps already taken. */

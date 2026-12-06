@@ -37,7 +37,8 @@ export const SEARCH_ENDPOINT_MAX = 400;
 export const SEARCH_PATH_PREFIX_MAX = 200;
 
 /** The site's search settings as stored, or none. A hand-edited value that is not an object is none. */
-const stored = (site: SiteDoc): SiteSearchSettings => (site.search && typeof site.search === 'object' && !Array.isArray(site.search) ? site.search : {});
+const stored = (site: SiteDoc): SiteSearchSettings =>
+  site.search && typeof site.search === 'object' && !Array.isArray(site.search) ? site.search : {};
 
 /** Which search the site runs. Anything but SearchSocket is the site's own index. */
 export function searchProvider(site: SiteDoc): SearchProvider {
@@ -59,7 +60,11 @@ export function searchSocketSettings(site: SiteDoc): SearchSocketSettings {
   const s = stored(site);
   const endpoint = typeof s.endpoint === 'string' ? checkSearchEndpoint(s.endpoint) : null;
   const prefix = typeof s.pathPrefix === 'string' ? checkSearchPathPrefix(s.pathPrefix) : null;
-  return { endpoint: endpoint?.ok && endpoint.value ? endpoint.value : null, pathPrefix: prefix?.ok ? prefix.value : '', scrollToText: s.scrollToText !== false };
+  return {
+    endpoint: endpoint?.ok && endpoint.value ? endpoint.value : null,
+    pathPrefix: prefix?.ok ? prefix.value : '',
+    scrollToText: s.scrollToText !== false
+  };
 }
 
 /** The SearchSocket service the website asks, or null while it searches its own index. */
@@ -78,7 +83,8 @@ export type SearchSettingCheck = { ok: true; value: string } | { ok: false; mess
 export function checkSearchEndpoint(input: string): SearchSettingCheck {
   const text = input.trim();
   if (!text) return { ok: true, value: '' };
-  if (text.length > SEARCH_ENDPOINT_MAX) return { ok: false, message: `The search address can be at most ${SEARCH_ENDPOINT_MAX} characters.` };
+  if (text.length > SEARCH_ENDPOINT_MAX)
+    return { ok: false, message: `The search address can be at most ${SEARCH_ENDPOINT_MAX} characters.` };
   if (/[\s\u0000-\u001f\u007f]/.test(text)) return { ok: false, message: 'The search address can’t contain spaces or control characters.' };
   let url: URL;
   try {
@@ -86,11 +92,14 @@ export function checkSearchEndpoint(input: string): SearchSettingCheck {
   } catch {
     return { ok: false, message: 'Type the full search address, such as https://search.example.com/api/search.' };
   }
-  if (url.protocol !== 'https:') return { ok: false, message: 'The search address must start with https://, as browsers ask it from a published site.' };
+  if (url.protocol !== 'https:')
+    return { ok: false, message: 'The search address must start with https://, as browsers ask it from a published site.' };
   // "https:search.example.com" is repaired by the parser here, but read as a path on the site by a page that asks it.
-  if (!/^https:\/\/[^/?#\\]/i.test(text) || !url.hostname) return { ok: false, message: 'Write the search address with https:// and a host name, such as https://search.example.com/api/search.' };
+  if (!/^https:\/\/[^/?#\\]/i.test(text) || !url.hostname)
+    return { ok: false, message: 'Write the search address with https:// and a host name, such as https://search.example.com/api/search.' };
   if (url.username || url.password) return { ok: false, message: 'Leave the user name and password out of the search address.' };
-  if (url.href.length > SEARCH_ENDPOINT_MAX) return { ok: false, message: `The search address can be at most ${SEARCH_ENDPOINT_MAX} characters.` };
+  if (url.href.length > SEARCH_ENDPOINT_MAX)
+    return { ok: false, message: `The search address can be at most ${SEARCH_ENDPOINT_MAX} characters.` };
   return { ok: true, value: url.href };
 }
 
@@ -102,8 +111,10 @@ export function checkSearchPathPrefix(input: string): SearchSettingCheck {
   const text = input.trim();
   if (!text || text === '/') return { ok: true, value: '' };
   // Counted as stored, with its leading slash.
-  if ((text.startsWith('/') ? text : `/${text}`).length > SEARCH_PATH_PREFIX_MAX) return { ok: false, message: `The section can be at most ${SEARCH_PATH_PREFIX_MAX} characters.` };
+  if ((text.startsWith('/') ? text : `/${text}`).length > SEARCH_PATH_PREFIX_MAX)
+    return { ok: false, message: `The section can be at most ${SEARCH_PATH_PREFIX_MAX} characters.` };
   if (/[\s\u0000-\u001f\u007f]/.test(text)) return { ok: false, message: 'The section can’t contain spaces or control characters.' };
-  if (/[?#\\]/.test(text) || text.includes('://') || text.startsWith('//')) return { ok: false, message: 'Type an address on this site, from its root, such as /docs/.' };
+  if (/[?#\\]/.test(text) || text.includes('://') || text.startsWith('//'))
+    return { ok: false, message: 'Type an address on this site, from its root, such as /docs/.' };
   return { ok: true, value: text.startsWith('/') ? text : `/${text}` };
 }

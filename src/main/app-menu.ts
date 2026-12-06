@@ -83,7 +83,15 @@ export function viewMenuAiAvailable(guestRole: GuestRole | null | undefined): bo
 
 /** Whether the menu offers Reload and the developer tools: in a development build run by a person (an automated run
  *  gets the menu an author has, so a test sees it), or with Developer mode on. */
-export function offersDeveloperItems({ packaged, automated, developerMode }: { packaged: boolean; automated: boolean; developerMode: boolean }): boolean {
+export function offersDeveloperItems({
+  packaged,
+  automated,
+  developerMode
+}: {
+  packaged: boolean;
+  automated: boolean;
+  developerMode: boolean;
+}): boolean {
   return (!packaged && !automated) || developerMode;
 }
 
@@ -99,13 +107,34 @@ export const WEBSITE_URL = 'https://siteorigin.com';
  * tools only to developers. No Electron import, so the menu can be listed for every platform in a test
  * (tests/coverage/surfaces.ts).
  */
-export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remoteActive = false, developer, askAiShortcut, aiFeatures = true, guestRole = null, view, updates = null }: AppMenuOptions, actions: AppMenuActions): MenuItemConstructorOptions[] {
+export function appMenuTemplate(
+  platform: NodeJS.Platform,
+  {
+    projectOpen,
+    remoteActive = false,
+    developer,
+    askAiShortcut,
+    aiFeatures = true,
+    guestRole = null,
+    view,
+    updates = null
+  }: AppMenuOptions,
+  actions: AppMenuActions
+): MenuItemConstructorOptions[] {
   const isMac = platform === 'darwin';
   // After About in the macOS app menu, before About in Help elsewhere; none in a launch that never updates.
-  const updateItems: MenuItemConstructorOptions[] = updates ? [{ id: 'check-for-updates', label: updateMenuLabel(updates), click: () => actions.updates?.() }] : [];
-  const settings: MenuItemConstructorOptions = { id: 'settings', label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => actions.command('settings') };
+  const updateItems: MenuItemConstructorOptions[] = updates
+    ? [{ id: 'check-for-updates', label: updateMenuLabel(updates), click: () => actions.updates?.() }]
+    : [];
+  const settings: MenuItemConstructorOptions = {
+    id: 'settings',
+    label: 'Settings…',
+    accelerator: 'CmdOrCtrl+,',
+    click: () => actions.command('settings')
+  };
   const send = (cmd: MenuCommand) => () => actions.command(cmd);
-  const editorView = view !== undefined ? view : projectOpen ? { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const } : null;
+  const editorView =
+    view !== undefined ? view : projectOpen ? { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const } : null;
   const viewActive = editorView !== null;
   const modeAvailable = viewActive && editorView.mode !== 'other';
   // With AI features off (#3385), View has no AI Assistant at all.
@@ -117,7 +146,12 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
     label: 'Edit',
     submenu: [
       { id: 'edit-undo', label: 'Undo', accelerator: 'CommandOrControl+Z', click: actions.history('undo') },
-      { id: 'edit-redo', label: 'Redo', accelerator: platform === 'win32' ? 'Control+Y' : 'Shift+CommandOrControl+Z', click: actions.history('redo') },
+      {
+        id: 'edit-redo',
+        label: 'Redo',
+        accelerator: platform === 'win32' ? 'Control+Y' : 'Shift+CommandOrControl+Z',
+        click: actions.history('redo')
+      },
       { type: 'separator' },
       { role: 'cut' },
       { role: 'copy' },
@@ -128,7 +162,16 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
             { role: 'delete' },
             { role: 'selectAll' },
             { type: 'separator' },
-            { label: 'Substitutions', submenu: [{ role: 'showSubstitutions' }, { type: 'separator' }, { role: 'toggleSmartQuotes' }, { role: 'toggleSmartDashes' }, { role: 'toggleTextReplacement' }] },
+            {
+              label: 'Substitutions',
+              submenu: [
+                { role: 'showSubstitutions' },
+                { type: 'separator' },
+                { role: 'toggleSmartQuotes' },
+                { role: 'toggleSmartDashes' },
+                { role: 'toggleTextReplacement' }
+              ]
+            },
             { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] }
           ] satisfies MenuItemConstructorOptions[])
         : ([{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }] satisfies MenuItemConstructorOptions[]))
@@ -138,17 +181,74 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
   const viewMenu: MenuItemConstructorOptions = {
     label: 'View',
     submenu: [
-      { id: 'view-sidebar', label: 'Sidebar', type: 'checkbox', checked: viewActive && editorView.sidebar, enabled: viewActive, accelerator: 'CmdOrCtrl+\\', registerAccelerator: false, click: actions.view('sidebar') },
-      { id: 'view-right-panel', label: 'Right Panel', type: 'checkbox', checked: viewActive && editorView.rightPanel, enabled: viewActive, accelerator: 'Shift+CmdOrCtrl+\\', registerAccelerator: false, click: actions.view('right-panel') },
+      {
+        id: 'view-sidebar',
+        label: 'Sidebar',
+        type: 'checkbox',
+        checked: viewActive && editorView.sidebar,
+        enabled: viewActive,
+        accelerator: 'CmdOrCtrl+\\',
+        registerAccelerator: false,
+        click: actions.view('sidebar')
+      },
+      {
+        id: 'view-right-panel',
+        label: 'Right Panel',
+        type: 'checkbox',
+        checked: viewActive && editorView.rightPanel,
+        enabled: viewActive,
+        accelerator: 'Shift+CmdOrCtrl+\\',
+        registerAccelerator: false,
+        click: actions.view('right-panel')
+      },
       // Left out altogether while AI features are off (#3385): a hidden item would still answer its key on macOS.
-      ...(aiShown ? ([{ id: 'view-ai', label: 'AI Assistant', type: 'checkbox', checked: aiAvailable && editorView.ai, enabled: aiAvailable, accelerator: aiAccelerator, registerAccelerator: false, click: actions.view('ai') }] satisfies MenuItemConstructorOptions[]) : []),
+      ...(aiShown
+        ? ([
+            {
+              id: 'view-ai',
+              label: 'AI Assistant',
+              type: 'checkbox',
+              checked: aiAvailable && editorView.ai,
+              enabled: aiAvailable,
+              accelerator: aiAccelerator,
+              registerAccelerator: false,
+              click: actions.view('ai')
+            }
+          ] satisfies MenuItemConstructorOptions[])
+        : []),
       { type: 'separator' },
-      { id: 'view-edit', label: 'Edit', type: 'checkbox', checked: modeAvailable && editorView.mode === 'edit', enabled: modeAvailable, click: actions.view('edit') },
-      { id: 'view-preview', label: 'Preview', type: 'checkbox', checked: modeAvailable && editorView.mode === 'preview', enabled: modeAvailable, click: actions.view('preview') },
+      {
+        id: 'view-edit',
+        label: 'Edit',
+        type: 'checkbox',
+        checked: modeAvailable && editorView.mode === 'edit',
+        enabled: modeAvailable,
+        click: actions.view('edit')
+      },
+      {
+        id: 'view-preview',
+        label: 'Preview',
+        type: 'checkbox',
+        checked: modeAvailable && editorView.mode === 'preview',
+        enabled: modeAvailable,
+        click: actions.view('preview')
+      },
       // The live local preview in the default browser, with no export first (#3775).
-      { id: 'view-open-in-browser', label: 'Open in Browser', enabled: modeAvailable && !guestRole, click: actions.view('open-in-browser') },
+      {
+        id: 'view-open-in-browser',
+        label: 'Open in Browser',
+        enabled: modeAvailable && !guestRole,
+        click: actions.view('open-in-browser')
+      },
       { type: 'separator' },
-      ...(developer ? ([{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }] satisfies MenuItemConstructorOptions[]) : []),
+      ...(developer
+        ? ([
+            { role: 'reload' },
+            { role: 'forceReload' },
+            { role: 'toggleDevTools' },
+            { type: 'separator' }
+          ] satisfies MenuItemConstructorOptions[])
+        : []),
       { role: 'resetZoom', label: 'Reset App Zoom' },
       { role: 'zoomIn', label: 'Increase App Zoom' },
       { role: 'zoomOut', label: 'Decrease App Zoom' },
@@ -185,21 +285,35 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
         { id: 'new-project', label: 'New Project…', accelerator: 'CmdOrCtrl+Shift+N', enabled: !remoteActive, click: send('new-project') },
         { id: 'open-project', label: 'Open Project…', accelerator: 'CmdOrCtrl+O', enabled: !remoteActive, click: send('open-project') },
         // Open Project's picker takes a file or ZIP file here; a project folder has its own.
-        ...(isMac ? [] : [{ id: 'open-project-folder', label: 'Open Project Folder…', enabled: !remoteActive, click: send('open-project-folder') }]),
+        ...(isMac
+          ? []
+          : [{ id: 'open-project-folder', label: 'Open Project Folder…', enabled: !remoteActive, click: send('open-project-folder') }]),
         { type: 'separator' },
         { id: 'join-live', label: 'Join Live Session…', enabled: !remoteActive, click: send('join-live') },
         { type: 'separator' },
         // Publish opens the Publish dialog as the toolbar's Publish does, on its shortcut; Export opens it on Export files (#2497).
         { id: 'publish', label: 'Publish…', accelerator: 'CmdOrCtrl+E', enabled: projectOpen, click: send('publish') },
         // Publish Changes publishes to the project's host in one click, as the toolbar's Publish changes does (#2650).
-        { id: 'publish-changes', label: 'Publish Changes', accelerator: 'CmdOrCtrl+Shift+E', enabled: projectOpen, click: send('publish-changes') },
+        {
+          id: 'publish-changes',
+          label: 'Publish Changes',
+          accelerator: 'CmdOrCtrl+Shift+E',
+          enabled: projectOpen,
+          click: send('publish-changes')
+        },
         { id: 'export', label: 'Export…', enabled: projectOpen, click: send('export') },
         // Opens the one Import dialog (#3695, #3697) with no destination chosen: a WordPress export, a folder of Markdown posts or a file of records.
         { id: 'import', label: 'Import…', enabled: projectOpen && !remoteActive, click: send('import') },
         // A copy is of this computer's own project, never of the host's in another's live session.
         { id: 'duplicate-project', label: 'Duplicate Project…', enabled: projectOpen && !remoteActive, click: send('duplicate-project') },
         { type: 'separator' },
-        { id: 'close-project', label: 'Close Project', accelerator: 'CmdOrCtrl+Shift+W', enabled: projectOpen, click: send('close-project') },
+        {
+          id: 'close-project',
+          label: 'Close Project',
+          accelerator: 'CmdOrCtrl+Shift+W',
+          enabled: projectOpen,
+          click: send('close-project')
+        },
         // macOS keeps Settings in the app menu; Windows and Linux have none.
         ...(isMac ? [] : [{ type: 'separator' as const }, settings, { type: 'separator' as const }]),
         isMac ? { role: 'close' as const } : { role: 'quit' as const }

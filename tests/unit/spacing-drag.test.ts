@@ -186,17 +186,42 @@ const placed = (s: ProjectState, componentId: string) => {
   const p = s.pages[homeId(s)];
   return p.rootIds.map((id) => p.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
 };
-const section = (s: ProjectState, componentId: string): ElementRef => ({ owner: owner(s), instancePath: [], nodeId: placed(s, componentId).id });
+const section = (s: ProjectState, componentId: string): ElementRef => ({
+  owner: owner(s),
+  instancePath: [],
+  nodeId: placed(s, componentId).id
+});
 const part = (s: ProjectState, componentId: string, partId: string, itemId?: string): ElementRef => {
   const n = placed(s, componentId);
-  return { owner: owner(s), instancePath: [n.id], nodeId: s.components[n.definitionId].parts[partId].nodeId, partId, ...(itemId ? { itemPath: [itemId] } : {}) };
+  return {
+    owner: owner(s),
+    instancePath: [n.id],
+    nodeId: s.components[n.definitionId].parts[partId].nodeId,
+    partId,
+    ...(itemId ? { itemPath: [itemId] } : {})
+  };
 };
 const handle = (box: SpacingHandle['box'], side: SpacingHandle['side']) => SPACING_HANDLES.find((h) => h.box === box && h.side === side)!;
 const apply = (s: ProjectState, ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
 /** A Split hero built in the editor, placed last on Home: a design whose root element and unnamed wrappers a pick can land on. */
 const builtHero = (s: ProjectState) => placeOnHome(s, projectDesign(s, splitHero()));
-const element = (offered: string[], styles: SpacingTarget['styles'] = {}): SpacingTarget => ({ owner: { kind: 'page', id: 'p' }, nodeId: 'n', styles, offered, everyItem: false });
-const EDGES = ['paddingBlockStart', 'paddingBlockEnd', 'paddingInlineStart', 'paddingInlineEnd', 'marginBlockStart', 'marginBlockEnd', 'paddingBlock', 'paddingInline'];
+const element = (offered: string[], styles: SpacingTarget['styles'] = {}): SpacingTarget => ({
+  owner: { kind: 'page', id: 'p' },
+  nodeId: 'n',
+  styles,
+  offered,
+  everyItem: false
+});
+const EDGES = [
+  'paddingBlockStart',
+  'paddingBlockEnd',
+  'paddingInlineStart',
+  'paddingInlineEnd',
+  'marginBlockStart',
+  'marginBlockEnd',
+  'paddingBlock',
+  'paddingInline'
+];
 
 describe('spacingTarget: the styles a drag writes', () => {
   it('writes a section to its own styles, as the inspector does', () => {
@@ -210,7 +235,10 @@ describe('spacingTarget: the styles a drag writes', () => {
     const s = fresh();
     const n = builtHero(s);
     const root = s.components[n.definitionId].tree!.rootIds[0];
-    expect(spacingTarget(s, { owner: owner(s), instancePath: [n.id], nodeId: root, partId: 'root' })).toMatchObject({ nodeId: n.id, partId: 'root' });
+    expect(spacingTarget(s, { owner: owner(s), instancePath: [n.id], nodeId: root, partId: 'root' })).toMatchObject({
+      nodeId: n.id,
+      partId: 'root'
+    });
   });
 
   it('writes a part to the placement\u2019s styles for it, and every card of a list by default', () => {
@@ -225,18 +253,47 @@ describe('spacingTarget: the styles a drag writes', () => {
     let s = fresh();
     const g = placed(s, 'features.grid');
     const [first, second] = (g.props.items as ListItem[]).map((i) => i.id);
-    const chosen = spacingTarget(s, part(s, 'features.grid', 'card', first), (k) => (k === itemReachKey(owner(s), g.id, first) ? 'item' : undefined))!;
+    const chosen = spacingTarget(s, part(s, 'features.grid', 'card', first), (k) =>
+      k === itemReachKey(owner(s), g.id, first) ? 'item' : undefined
+    )!;
     expect(chosen).toMatchObject({ partId: 'card', itemId: first, everyItem: false });
-    expect(spacingOp(chosen, 'base', 'paddingBlock', { token: 'space.lg' })).toEqual({ type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: first, scope: 'base', property: 'paddingBlock', value: { token: 'space.lg' } });
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: second, scope: 'base', property: 'background', value: '#dbeeff' }]);
-    expect(spacingTarget(s, part(s, 'features.grid', 'card', second))).toMatchObject({ itemId: second, styles: { base: { background: '#dbeeff' } } });
+    expect(spacingOp(chosen, 'base', 'paddingBlock', { token: 'space.lg' })).toEqual({
+      type: 'node.setStyle',
+      owner: owner(s),
+      nodeId: g.id,
+      partId: 'card',
+      itemId: first,
+      scope: 'base',
+      property: 'paddingBlock',
+      value: { token: 'space.lg' }
+    });
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: g.id,
+        partId: 'card',
+        itemId: second,
+        scope: 'base',
+        property: 'background',
+        value: '#dbeeff'
+      }
+    ]);
+    expect(spacingTarget(s, part(s, 'features.grid', 'card', second))).toMatchObject({
+      itemId: second,
+      styles: { base: { background: '#dbeeff' } }
+    });
     expect(spacingTarget(s, part(s, 'features.grid', 'card', second), () => 'all')).toMatchObject({ everyItem: true });
   });
 
   it('writes a part shown once to its placement alone, and a card picked from Layers to every card', () => {
     const s = fresh();
     const g = placed(s, 'features.grid');
-    expect(spacingTarget(s, part(s, 'hero.split', 'container'))).toMatchObject({ nodeId: placed(s, 'hero.split').id, partId: 'container', everyItem: false });
+    expect(spacingTarget(s, part(s, 'hero.split', 'container'))).toMatchObject({
+      nodeId: placed(s, 'hero.split').id,
+      partId: 'container',
+      everyItem: false
+    });
     const fromLayers = spacingTarget(s, part(s, 'features.grid', 'card'))!;
     expect(fromLayers).toMatchObject({ nodeId: g.id, partId: 'card', everyItem: true });
     expect(fromLayers.itemId).toBeUndefined();
@@ -291,7 +348,9 @@ describe('spacingTarget: the styles a drag writes', () => {
     const op = spacingOp(t, 'phone', 'paddingBlock', { token: 'space.lg' });
     expect(validateOperation(op).ok).toBe(true);
     const after = apply(s, [op]);
-    expect((after.pages[homeId(s)].nodes[t.nodeId] as InstanceNode).overrides?.root?.phone).toEqual({ paddingBlock: { token: 'space.lg' } });
+    expect((after.pages[homeId(s)].nodes[t.nodeId] as InstanceNode).overrides?.root?.phone).toEqual({
+      paddingBlock: { token: 'space.lg' }
+    });
     expect(storedSpacing(spacingTarget(after, section(after, 'hero.split'))!, 'phone', 'paddingBlock')).toEqual({ token: 'space.lg' });
   });
 
@@ -310,8 +369,14 @@ describe('spacingTarget: the styles a drag writes', () => {
 });
 
 describe('planHandle: what each handle writes', () => {
-  const plan = (box: SpacingHandle['box'], side: SpacingHandle['side'], t: SpacingTarget, scope: ResponsiveScope = 'base', shown: Exclude<ResponsiveScope, 'base'> = 'desktop', rtl = false) =>
-    planHandle(handle(box, side), t, scope, shown, rtl);
+  const plan = (
+    box: SpacingHandle['box'],
+    side: SpacingHandle['side'],
+    t: SpacingTarget,
+    scope: ResponsiveScope = 'base',
+    shown: Exclude<ResponsiveScope, 'base'> = 'desktop',
+    rtl = false
+  ) => planHandle(handle(box, side), t, scope, shown, rtl);
 
   it('writes the dragged side alone when that is offered', () => {
     expect(plan('padding', 'top', element(EDGES))).toMatchObject({ property: 'paddingBlockStart', label: 'Padding top', sides: ['top'] });
@@ -364,12 +429,18 @@ describe('planHandle: what each handle writes', () => {
     expect(plan('padding', 'top', element(EDGES, { base: { customCss: 'padding: 60px' } }))).toBeNull();
     expect(plan('padding', 'top', element(EDGES, { base: { customCss: 'padding-block: 60px' } }))).toBeNull();
     expect(plan('padding', 'top', element(EDGES, { phone: { customCss: 'padding-block-start: 60px' } }), 'base', 'phone')).toBeNull();
-    expect(plan('padding', 'bottom', element(EDGES, { base: { customCss: 'padding-block-start: 60px' } }))).toMatchObject({ property: 'paddingBlockEnd' });
-    expect(plan('margin', 'top', element(EDGES, { base: { customCss: 'padding-block-start: 60px' } }))).toMatchObject({ property: 'marginBlockStart' });
+    expect(plan('padding', 'bottom', element(EDGES, { base: { customCss: 'padding-block-start: 60px' } }))).toMatchObject({
+      property: 'paddingBlockEnd'
+    });
+    expect(plan('margin', 'top', element(EDGES, { base: { customCss: 'padding-block-start: 60px' } }))).toMatchObject({
+      property: 'marginBlockStart'
+    });
     expect(plan('margin', 'top', element(EDGES, { base: { customCss: 'margin-block-start: 0' } }))).toBeNull();
     expect(plan('padding', 'left', element(EDGES, { base: { customCss: 'padding-inline-end: 4px' } }), 'base', 'desktop', true)).toBeNull();
     // Custom CSS never writes physical names, so one there leaves the handle.
-    expect(plan('padding', 'top', element(EDGES, { base: { customCss: 'padding-top: 60px' } }))).toMatchObject({ property: 'paddingBlockStart' });
+    expect(plan('padding', 'top', element(EDGES, { base: { customCss: 'padding-top: 60px' } }))).toMatchObject({
+      property: 'paddingBlockStart'
+    });
   });
 
   it('leaves a change to every card to the inspector when some card keeps a moving side of its own', () => {
@@ -381,11 +452,18 @@ describe('planHandle: what each handle writes', () => {
     expect(plan('padding', 'top', shared({ a: { base: { customCss: 'padding-block-end: 2px' } } }))).toBeNull();
     expect(plan('padding', 'top', shared({ a: { base: { background: '#fff' } }, b: { base: { paddingBlockStart: '2px' } } }))).toBeNull();
     // Nothing of its own on these sides at the size shown, or nothing to do with spacing: the handle stays.
-    expect(plan('padding', 'top', shared({ a: { tablet: { paddingBlock: '9px' } } }), 'base', 'phone')).toMatchObject({ property: 'paddingBlock', sides: ['top', 'bottom'] });
+    expect(plan('padding', 'top', shared({ a: { tablet: { paddingBlock: '9px' } } }), 'base', 'phone')).toMatchObject({
+      property: 'paddingBlock',
+      sides: ['top', 'bottom']
+    });
     expect(plan('padding', 'top', shared({ a: { base: { background: '#fff' } } }))).toMatchObject({ property: 'paddingBlock' });
-    expect(plan('margin', 'top', { ...element(EDGES), everyItem: true, items: { a: { base: { paddingBlock: '4px' } } } })).toMatchObject({ property: 'marginBlockStart' });
+    expect(plan('margin', 'top', { ...element(EDGES), everyItem: true, items: { a: { base: { paddingBlock: '4px' } } } })).toMatchObject({
+      property: 'marginBlockStart'
+    });
     // A card styled on its own writes its own styles: other cards' values don't matter.
-    expect(plan('padding', 'top', { ...shared({ a: { base: { paddingBlock: '48px' } } }), everyItem: false })).toMatchObject({ property: 'paddingBlock' });
+    expect(plan('padding', 'top', { ...shared({ a: { base: { paddingBlock: '48px' } } }), everyItem: false })).toMatchObject({
+      property: 'paddingBlock'
+    });
   });
 
   it('moves only the side a pair reaches past a side\u2019s own value', () => {
@@ -395,8 +473,14 @@ describe('planHandle: what each handle writes', () => {
   });
 
   it('writes the side where a line starts on a right-to-left page', () => {
-    expect(plan('padding', 'left', element(EDGES), 'base', 'desktop', true)).toMatchObject({ property: 'paddingInlineEnd', sides: ['left'] });
-    expect(plan('padding', 'right', element(EDGES), 'base', 'desktop', true)).toMatchObject({ property: 'paddingInlineStart', sides: ['right'] });
+    expect(plan('padding', 'left', element(EDGES), 'base', 'desktop', true)).toMatchObject({
+      property: 'paddingInlineEnd',
+      sides: ['left']
+    });
+    expect(plan('padding', 'right', element(EDGES), 'base', 'desktop', true)).toMatchObject({
+      property: 'paddingInlineStart',
+      sides: ['right']
+    });
   });
 });
 
@@ -434,7 +518,14 @@ describe('the frame\u2019s spacing report', () => {
   const sides = { top: 1, right: 2, bottom: 3, left: 4 };
   const desc = { ctx: 'page:p', node: 'n', items: '' };
   it('reads padding, border and margin with what it measured, and drops anything malformed', () => {
-    expect(spacingOf({ padding: sides, border: sides, margin: { ...sides, top: -8 }, rtl: true, ...desc })).toEqual({ padding: sides, border: sides, margin: { ...sides, top: -8 }, rtl: true, desc, layout: null });
+    expect(spacingOf({ padding: sides, border: sides, margin: { ...sides, top: -8 }, rtl: true, ...desc })).toEqual({
+      padding: sides,
+      border: sides,
+      margin: { ...sides, top: -8 },
+      rtl: true,
+      desc,
+      layout: null
+    });
     expect(spacingOf({ padding: sides, border: sides, margin: sides, ...desc })?.rtl).toBe(false);
     expect(spacingOf({ padding: { ...sides, top: 0 }, border: sides, margin: sides, ...desc })?.padding.top).toBe(0);
     expect(spacingOf({ padding: { ...sides, top: -1 }, border: sides, margin: sides, ...desc })).toBeNull();
@@ -457,8 +548,18 @@ describe('where a padding handle is drawn (#905)', () => {
   const sides = (top: number, right: number, bottom: number, left: number) => ({ top, right, bottom, left });
   const none = sides(0, 0, 0, 0);
   /** How far the grip reaches into the content box along its axis, in screen pixels (0: it covers none of it). */
-  const intoContent = (box: { left: number; top: number; width: number; height: number }, border: ReturnType<typeof sides>, padding: ReturnType<typeof sides>, z: number) => {
-    const content = { top: box.top + (border.top + padding.top) * z, bottom: box.top + box.height - (border.bottom + padding.bottom) * z, left: box.left + (border.left + padding.left) * z, right: box.left + box.width - (border.right + padding.right) * z };
+  const intoContent = (
+    box: { left: number; top: number; width: number; height: number },
+    border: ReturnType<typeof sides>,
+    padding: ReturnType<typeof sides>,
+    z: number
+  ) => {
+    const content = {
+      top: box.top + (border.top + padding.top) * z,
+      bottom: box.top + box.height - (border.bottom + padding.bottom) * z,
+      left: box.left + (border.left + padding.left) * z,
+      right: box.left + box.width - (border.right + padding.right) * z
+    };
     const at = (side: 'top' | 'bottom' | 'left' | 'right') => paddingGripAt(box, border, padding, side, z);
     return {
       top: Math.max(0, at('top').y + GRIP_HALF - content.top),
@@ -517,7 +618,8 @@ describe('where a padding handle is drawn (#905)', () => {
 
   it('keeps a dragged grip by its content edge, never on the content, as the box grows under it', () => {
     // An auto-height section 100px down: 16px of vertical padding around 68px of content, at 100%.
-    const at = (pad: number, from?: number) => paddingGripAt({ left: 0, top: 100, width: 400, height: 68 + pad * 2 }, none, sides(pad, 0, pad, 0), 'bottom', 1, from);
+    const at = (pad: number, from?: number) =>
+      paddingGripAt({ left: 0, top: 100, width: 400, height: 68 + pad * 2 }, none, sides(pad, 0, pad, 0), 'bottom', 1, from);
     // The band is thinner than a grip: its inner edge meets the content's, which ends at 184.
     const start = at(16);
     expect(start.y).toBe(184 + GRIP_HALF);

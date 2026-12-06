@@ -15,7 +15,9 @@ function sharedHero() {
   const homeId = base.site.homePageId;
   const home: OwnerRef = { kind: 'page', id: homeId };
   // A project component placed on the home page and on a second page.
-  const made = applyOperations(base, [{ type: 'component.makeUnique', owner: home, nodeId: base.pages[homeId].rootIds[0], name: 'Shared hero' }]);
+  const made = applyOperations(base, [
+    { type: 'component.makeUnique', owner: home, nodeId: base.pages[homeId].rootIds[0], name: 'Shared hero' }
+  ]);
   const shared = (made.results[0] as { definitionId: string }).definitionId;
   const otherId = Object.keys(made.state.pages).find((id) => id !== homeId)!;
   const other: OwnerRef = { kind: 'page', id: otherId };
@@ -29,7 +31,9 @@ function sharedHero() {
 
 /** The definition component.makeUnique makes for the selected placement, and a leaf and container inside its design. */
 function uniqueCopy(state: ProjectState, home: OwnerRef, selected: string) {
-  const { state: after, results } = applyOperations(state, [{ type: 'component.makeUnique', owner: home, nodeId: selected, name: 'Beta hero' }]);
+  const { state: after, results } = applyOperations(state, [
+    { type: 'component.makeUnique', owner: home, nodeId: selected, name: 'Beta hero' }
+  ]);
   const id = (results[0] as { definitionId: string }).definitionId;
   const def = after.components[id];
   const root = def.tree!.rootIds[0];
@@ -53,18 +57,42 @@ describe('a selection editing the component made unique for it (#2833)', () => {
     allow({ type: 'node.copy', owner: { kind: 'page', id: elsewhere.id }, nodeId: elsewhere.rootIds[0], toOwner: owner, parentId: root });
     // The design's root stays first, as in a run on the component itself.
     expect(checkAuthority(after, [{ type: 'node.remove', owner, nodeId: root } as EditOperation], authority)).toMatch(/keep it first/);
-    expect(checkAuthority(after, [{ type: 'node.removeKeepContent', owner, nodeId: root } as EditOperation], authority)).toMatch(/keep it first/);
+    expect(checkAuthority(after, [{ type: 'node.removeKeepContent', owner, nodeId: root } as EditOperation], authority)).toMatch(
+      /keep it first/
+    );
     // Its contract is still more than the selection: the copy's ID is new, but a run limited to a selection never
     // changes a component's properties, and nothing outside its design is reached either.
-    expect(checkAuthority(after, [{ type: 'component.setPropSchema', definitionId: owner.id, prop: 'x', schema: { type: 'string', label: 'X', default: '' } } as EditOperation], authority)).toMatch(/changes more than/);
-    expect(checkAuthority(after, [{ type: 'node.setStyle', owner, nodeId: 'n_nothere', scope: 'base', property: 'paddingBlock', value: null } as EditOperation], authority)).toMatch(/outside/);
+    expect(
+      checkAuthority(
+        after,
+        [
+          {
+            type: 'component.setPropSchema',
+            definitionId: owner.id,
+            prop: 'x',
+            schema: { type: 'string', label: 'X', default: '' }
+          } as EditOperation
+        ],
+        authority
+      )
+    ).toMatch(/changes more than/);
+    expect(
+      checkAuthority(
+        after,
+        [{ type: 'node.setStyle', owner, nodeId: 'n_nothere', scope: 'base', property: 'paddingBlock', value: null } as EditOperation],
+        authority
+      )
+    ).toMatch(/outside/);
   });
 
   it('stops once the placement leaves the selection in the same batch', () => {
     const { state, home, selected, authority } = sharedHero();
     const { after, leaf, owner } = uniqueCopy(state, home, selected);
     // The selected placement removed, then the design edited: nothing shows it inside the selection any more.
-    const batch = [{ type: 'node.remove', owner: home, nodeId: selected }, { type: 'node.setStyle', owner, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: null }] as EditOperation[];
+    const batch = [
+      { type: 'node.remove', owner: home, nodeId: selected },
+      { type: 'node.setStyle', owner, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: null }
+    ] as EditOperation[];
     expect(checkAuthority(after, batch, authority)).not.toBeNull();
   });
 
@@ -78,8 +106,17 @@ describe('a selection editing the component made unique for it (#2833)', () => {
     const loaded = structuredClone(after);
     const otherId = Object.keys(loaded.pages).find((id) => id !== home.id)!;
     const loaderId = 'proj.loader';
-    loaded.components[loaderId] = { ...structuredClone(loaded.components[owner.id]), id: loaderId, name: 'Loader', kind: 'code', tree: undefined, source: "const all = import.meta.glob('./*.svelte');" } as ProjectState['components'][string];
-    const placed = applyOperations(loaded, [{ type: 'node.insert', owner: { kind: 'page', id: otherId }, parentId: null, definitionId: loaderId }]);
+    loaded.components[loaderId] = {
+      ...structuredClone(loaded.components[owner.id]),
+      id: loaderId,
+      name: 'Loader',
+      kind: 'code',
+      tree: undefined,
+      source: "const all = import.meta.glob('./*.svelte');"
+    } as ProjectState['components'][string];
+    const placed = applyOperations(loaded, [
+      { type: 'node.insert', owner: { kind: 'page', id: otherId }, parentId: null, definitionId: loaderId }
+    ]);
     expect(placed.results[0]).toBeTruthy();
     const reason = checkAuthority(placed.state, [op], authority);
     expect(reason).toMatch(/outside/);
@@ -94,12 +131,40 @@ describe('a selection editing the component made unique for it (#2833)', () => {
     const { state, shared, authority } = sharedHero();
     const def = state.components[shared];
     const leaf = subtreeIds(def.tree!, def.tree!.rootIds[0]).at(-1)!;
-    const reason = checkAuthority(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: shared }, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: null } as EditOperation], authority);
-    expect(reason).toMatch(/placed outside the hero too\. Give the selected placement a component of its own first \(component\.makeUnique\)/);
+    const reason = checkAuthority(
+      state,
+      [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'component', id: shared },
+          nodeId: leaf,
+          scope: 'base',
+          property: 'paddingBlock',
+          value: null
+        } as EditOperation
+      ],
+      authority
+    );
+    expect(reason).toMatch(
+      /placed outside the hero too\. Give the selected placement a component of its own first \(component\.makeUnique\)/
+    );
     // Selecting a section that holds no placement of it: nothing here to make unique.
     const page = state.pages[authority.kind === 'selection' ? authority.owner.id : ''];
     const unrelated = page.rootIds.find((id) => id !== (authority as { nodeId: string }).nodeId)!;
-    const other = checkAuthority(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: shared }, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: null } as EditOperation], { ...authority, nodeId: unrelated } as Authority);
+    const other = checkAuthority(
+      state,
+      [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'component', id: shared },
+          nodeId: leaf,
+          scope: 'base',
+          property: 'paddingBlock',
+          value: null
+        } as EditOperation
+      ],
+      { ...authority, nodeId: unrelated } as Authority
+    );
     expect(other).toMatch(/outside/);
     expect(other).not.toMatch(/makeUnique/);
   });
@@ -110,7 +175,24 @@ describe('a selection editing the component made unique for it (#2833)', () => {
     const root = def.tree!.rootIds[0];
     const owner: OwnerRef = { kind: 'component', id: shared };
     const leaf = subtreeIds(def.tree!, root).at(-1)!;
-    expect(checkAuthority(state, [{ type: 'node.setStyle', owner, nodeId: leaf, scope: 'base', property: 'paddingBlock', value: { token: 'space.lg' } } as EditOperation], authority)).toMatch(/outside/);
-    expect(checkAuthority(state, [{ type: 'node.insert', owner, parentId: root, primitive: 'paragraph' } as EditOperation], authority)).toMatch(/outside/);
+    expect(
+      checkAuthority(
+        state,
+        [
+          {
+            type: 'node.setStyle',
+            owner,
+            nodeId: leaf,
+            scope: 'base',
+            property: 'paddingBlock',
+            value: { token: 'space.lg' }
+          } as EditOperation
+        ],
+        authority
+      )
+    ).toMatch(/outside/);
+    expect(
+      checkAuthority(state, [{ type: 'node.insert', owner, parentId: root, primitive: 'paragraph' } as EditOperation], authority)
+    ).toMatch(/outside/);
   });
 });

@@ -1,5 +1,17 @@
 import { designLayers } from '@shared/variants';
-import type { StyleScope, StyleState, ComponentDefinition, ResponsiveStyles, ProjectState, OwnerRef, ImageValue, InstanceNode, ElementRef, GraphNode, NodeTree } from '@shared/types';
+import type {
+  StyleScope,
+  StyleState,
+  ComponentDefinition,
+  ResponsiveStyles,
+  ProjectState,
+  OwnerRef,
+  ImageValue,
+  InstanceNode,
+  ElementRef,
+  GraphNode,
+  NodeTree
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import { cascadeStyles } from '@shared/styles';
 import type { EditOperation } from '@shared/ops';
@@ -25,7 +37,8 @@ export const styleAt = (scope: StyleScope, inState?: StyleState) => (inState ? {
  * A design's rules on one of its nodes as its stylesheet writes them: without the group states no group of the design
  * around that node shows (see interaction-groups), so a dormant one never reads as what a placement starts from.
  */
-export const shownDesign = (def: ComponentDefinition, nodeId: string, styles: ResponsiveStyles | undefined) => (enclosingGroup(def.tree, nodeId) !== null ? styles : withoutGroupStates(styles));
+export const shownDesign = (def: ComponentDefinition, nodeId: string, styles: ResponsiveStyles | undefined) =>
+  enclosingGroup(def.tree, nodeId) !== null ? styles : withoutGroupStates(styles);
 
 export const shownLayers = <L extends { styles?: ResponsiveStyles }>(def: ComponentDefinition, nodeId: string, layers: L[]): L[] =>
   enclosingGroup(def.tree, nodeId) !== null ? layers : layers.map((l) => ({ ...l, styles: withoutGroupStates(l.styles) }));
@@ -37,16 +50,29 @@ export const inGroupAt = (state: ProjectState, owner: OwnerRef, nodeId: string) 
  * The resets a Style section asks for, as one step: every change at a size (or at every size), or only the changes
  * of some interactive states there.
  */
-export function styleResets(op: Omit<Extract<EditOperation, { type: 'node.resetStyles' }>, 'scope' | 'state'>, scope?: StyleScope, states?: StyleState[]): EditOperation[] {
+export function styleResets(
+  op: Omit<Extract<EditOperation, { type: 'node.resetStyles' }>, 'scope' | 'state'>,
+  scope?: StyleScope,
+  states?: StyleState[]
+): EditOperation[] {
   return states?.length ? states.map((st) => ({ ...op, scope, state: st })) : [{ ...op, scope }];
 }
 
 /** A reset's name: `words`, or with only some states reset, which ones ("Reset hover and focus styles"). */
-const RESET_STATE_WORDS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', selected: 'selected', focus: 'focus', active: 'active' };
+const RESET_STATE_WORDS: Record<StyleState, string> = {
+  groupHover: 'group hover',
+  groupFocus: 'group focus',
+  hover: 'hover',
+  selected: 'selected',
+  focus: 'focus',
+  active: 'active'
+};
 
 export const resetWords = (words: string, states?: StyleState[]) => {
   const names = (states ?? []).map((st) => RESET_STATE_WORDS[st]);
-  return names.length ? `Reset ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} styles` : words;
+  return names.length
+    ? `Reset ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} styles`
+    : words;
 };
 
 /** Where the preview serves pictures from, once it is running. */
@@ -59,7 +85,14 @@ export const shownImage = shownOrDefault;
  * The picture an image shows, for choosing its focal point, with the style rules under its own. `value` is the
  * image as the page shows it (`shownValue`), undefined when that can't be told; `unknown` then says why.
  */
-export function focusImage(state: ProjectState, devUrl: string | null, value: unknown, below: FocusImage['below'], unknown: string, own?: ResponsiveStyles): FocusImage {
+export function focusImage(
+  state: ProjectState,
+  devUrl: string | null,
+  value: unknown,
+  below: FocusImage['below'],
+  unknown: string,
+  own?: ResponsiveStyles
+): FocusImage {
   if (value === undefined || isBinding(value)) return { src: null, below, own, missing: unknown };
   const assetId = (value as ImageValue | null)?.assetId;
   const asset = assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
@@ -75,7 +108,10 @@ export function focusImage(state: ProjectState, devUrl: string | null, value: un
 export function sharedPartStyles(def: ComponentDefinition, nodeId: string, inst: InstanceNode, partId: string): ResponsiveStyles {
   const design = designLayers(def, nodeId, inst.variants);
   // The shared rule shows again what the node's own styles or its selected options hide, as the stylesheet writes it.
-  return cascadeStyles([...design, { styles: inst.overrides?.[partId], strength: 3, wideColumns: true, unhides: design.map((l) => l.styles) }]);
+  return cascadeStyles([
+    ...design,
+    { styles: inst.overrides?.[partId], strength: 3, wideColumns: true, unhides: design.map((l) => l.styles) }
+  ]);
 }
 
 /** The selection one level up: the component a part belongs to (what Escape selects). */
@@ -95,7 +131,7 @@ export const enclosingRepeat = enclosingRepeatProp;
 
 /** The code component a placement renders: its own, or the one at the root of the designs it places. */
 export function renderedCode(state: ProjectState, node: GraphNode): ComponentDefinition | undefined {
-  for (let n: GraphNode | undefined = node, seen = new Set<string>(); n?.kind === 'instance' && !seen.has(n.definitionId); ) {
+  for (let n: GraphNode | undefined = node, seen = new Set<string>(); n?.kind === 'instance' && !seen.has(n.definitionId);) {
     seen.add(n.definitionId);
     const def: ComponentDefinition | undefined = state.components[n.definitionId];
     if (def?.kind === 'code') return def;
@@ -113,16 +149,34 @@ export function renderedCode(state: ProjectState, node: GraphNode): ComponentDef
  * layout or a slot, or is made to go inside layouts; otherwise one of the page's sections.
  */
 export function placementNoun(state: ProjectState, sel: ElementRef): 'section' | 'component' {
-  return sel.instancePath.length > 1 || placementRole(state, sel.owner, sel.instancePath[0] ?? sel.nodeId) === 'element' ? 'component' : 'section';
+  return sel.instancePath.length > 1 || placementRole(state, sel.owner, sel.instancePath[0] ?? sel.nodeId) === 'element'
+    ? 'component'
+    : 'section';
 }
 
 /** Where the Inspector's hover presets go for `node` (or its part, or one item of it), or nowhere when its tree is gone. */
-export function presetsAt(state: ProjectState, owner: OwnerRef, node: GraphNode, styles: ResponsiveStyles | undefined, partId?: string, itemId?: string, subject?: string): HoverPresetsAt | undefined {
+export function presetsAt(
+  state: ProjectState,
+  owner: OwnerRef,
+  node: GraphNode,
+  styles: ResponsiveStyles | undefined,
+  partId?: string,
+  itemId?: string,
+  subject?: string
+): HoverPresetsAt | undefined {
   let tree: NodeTree;
   try {
     tree = getTree(state, owner);
   } catch {
     return undefined;
   }
-  return { owner, nodeId: node.id, ...(partId !== undefined ? { partId } : {}), ...(itemId !== undefined ? { itemId } : {}), target: hoverPresetTarget(state.components, tree, node, partId), styles, ...(subject ? { subject } : {}) };
+  return {
+    owner,
+    nodeId: node.id,
+    ...(partId !== undefined ? { partId } : {}),
+    ...(itemId !== undefined ? { itemId } : {}),
+    target: hoverPresetTarget(state.components, tree, node, partId),
+    styles,
+    ...(subject ? { subject } : {})
+  };
 }

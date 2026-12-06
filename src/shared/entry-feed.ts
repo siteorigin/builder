@@ -10,7 +10,15 @@
  * site.
  */
 import type { Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListProp, PropSchema, ProjectState } from './types';
-import { POSTS_COLLECTION_ID, collectionKind, compareSameDayEntries, entryTitleKey, findEntry, isDraftEntry, siteEntries } from './collections';
+import {
+  POSTS_COLLECTION_ID,
+  collectionKind,
+  compareSameDayEntries,
+  entryTitleKey,
+  findEntry,
+  isDraftEntry,
+  siteEntries
+} from './collections';
 import { entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
 
 /** The properties a placement of an entry feed chooses its entries with. */
@@ -62,9 +70,19 @@ export interface EntryRow {
 }
 
 /** The field names an entry feed's rows fill, and the property type each needs. */
-export const ENTRY_ROW_FIELDS = { pageLink: 'link', title: 'string', date: 'string', dateLabel: 'string', byline: 'string', excerpt: 'string', image: 'image', category: 'string' } as const;
+export const ENTRY_ROW_FIELDS = {
+  pageLink: 'link',
+  title: 'string',
+  date: 'string',
+  dateLabel: 'string',
+  byline: 'string',
+  excerpt: 'string',
+  image: 'image',
+  category: 'string'
+} as const;
 
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
+  rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
 
 /**
  * What a placement of an entry feed shows: each query property's own value where it holds one of the right kind (a
@@ -84,7 +102,13 @@ export function entryQuery(properties: Record<string, PropSchema>, props: Record
   const count = typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
   // Only a feed that offers a pin reads one: another's `entry` (a stray value) leaves its automatic choice alone.
   const entry = own(properties, 'entry')?.type === 'string' ? text('entry') : '';
-  return { collection: text('collection'), category: text('category'), tag: text('tag'), ...(entry ? { entry } : {}), ...(count !== undefined ? { count } : {}) };
+  return {
+    collection: text('collection'),
+    category: text('category'),
+    tag: text('tag'),
+    ...(entry ? { entry } : {}),
+    ...(count !== undefined ? { count } : {})
+  };
 }
 
 /** A stable key for a query and a limit, for handing rows to a design and for caching them. */
@@ -105,7 +129,11 @@ export function codeEntryQueries(source: string): Array<{ key: string; query: En
       const parts: unknown = typeof key === 'string' ? JSON.parse(key) : null;
       if (!Array.isArray(parts) || parts.length !== 6) continue;
       const [collection, category, tag, entry, count, max] = parts;
-      if (![collection, category, tag, entry].every((v) => typeof v === 'string') || ![count, max].every((v) => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0))) continue;
+      if (
+        ![collection, category, tag, entry].every((v) => typeof v === 'string') ||
+        ![count, max].every((v) => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0))
+      )
+        continue;
       const query: EntryQuery = { collection, category, tag, ...(entry ? { entry } : {}), ...(typeof count === 'number' ? { count } : {}) };
       // Read back under the key it was written with, so the rows land where the code looks.
       if (entryQueryKey(query, max ?? undefined) === key) out.push({ key, query, ...(typeof max === 'number' ? { max } : {}), raw: m[0] });
@@ -117,7 +145,11 @@ export function codeEntryQueries(source: string): Array<{ key: string; query: En
 }
 
 /** The collection an entry feed reads: the one it names (none when it names one the project lacks), else the one whose entry's page it is on, else the blog, else the first by ID. */
-export function feedCollection(state: ProjectState, query: Pick<EntryQuery, 'collection'>, place: Pick<FeedPlace, 'entry'> = {}): Collection | undefined {
+export function feedCollection(
+  state: ProjectState,
+  query: Pick<EntryQuery, 'collection'>,
+  place: Pick<FeedPlace, 'entry'> = {}
+): Collection | undefined {
   const collections = state.collections ?? {};
   if (query.collection) return own(collections, query.collection);
   const here = place.entry ? own(collections, place.entry.collectionId) : undefined;
@@ -131,7 +163,9 @@ export function termNamed(collection: Collection, taxonomy: string, wanted: stri
   if (!terms || typeof terms !== 'object') return undefined;
   if (own(terms, wanted)) return wanted;
   const key = wanted.toLowerCase();
-  return Object.keys(terms).find((id) => id.toLowerCase() === key || (typeof terms[id]?.label === 'string' && terms[id].label.trim().toLowerCase() === key));
+  return Object.keys(terms).find(
+    (id) => id.toLowerCase() === key || (typeof terms[id]?.label === 'string' && terms[id].label.trim().toLowerCase() === key)
+  );
 }
 
 /**
@@ -164,7 +198,7 @@ export function termsNamed(collection: Collection, taxonomy: string, wanted: str
   // A label may hold a comma itself ("Arts, Culture"): the longest run of pieces that names a term is taken first.
   const pieces = wanted.split(',').map((w) => w.trim());
   const found = new Set<string>();
-  for (let i = 0; i < pieces.length; ) {
+  for (let i = 0; i < pieces.length;) {
     let term: string | undefined;
     let j = Math.min(pieces.length, i + longest);
     for (; j > i; j--) if ((term = named(pieces.slice(i, j).join(',')))) break;
@@ -208,7 +242,11 @@ export function publishedEntries(state: ProjectState, collection: Collection): E
  */
 export type PinState = 'none' | 'shown' | 'missing' | 'elsewhere' | 'draft' | 'unlisted' | 'here';
 
-export function pinState(state: ProjectState, query: Pick<EntryQuery, 'collection' | 'entry'>, place: Pick<FeedPlace, 'entry'> = {}): PinState {
+export function pinState(
+  state: ProjectState,
+  query: Pick<EntryQuery, 'collection' | 'entry'>,
+  place: Pick<FeedPlace, 'entry'> = {}
+): PinState {
   if (!query.entry) return 'none';
   const found = findEntry(state, query.entry);
   if (!found) return 'missing';
@@ -220,7 +258,12 @@ export function pinState(state: ProjectState, query: Pick<EntryQuery, 'collectio
 }
 
 /** The entries an entry feed lists, in the collection's order, at most `max` (the list's own limit) and the query's `count`. */
-export function listedEntries(state: ProjectState, query: EntryQuery, place: Pick<FeedPlace, 'entry'> = {}, max?: number): { collection?: Collection; entries: EntryDoc[] } {
+export function listedEntries(
+  state: ProjectState,
+  query: EntryQuery,
+  place: Pick<FeedPlace, 'entry'> = {},
+  max?: number
+): { collection?: Collection; entries: EntryDoc[] } {
   const limit = Math.min(max ?? Infinity, query.count ?? Infinity);
   const collection = feedCollection(state, query, place);
   if (!collection || limit <= 0) return { collection, entries: [] };
@@ -235,7 +278,10 @@ export function listedEntries(state: ProjectState, query: EntryQuery, place: Pic
   if ((query.category && !categories.length) || (query.tag && !tags.length)) return { collection, entries: [] };
   const except = place.entry?.entryId;
   const entries = publishedEntries(state, collection).filter(
-    (e) => e.id !== except && (!categories.length || categories.some((t) => hasTerm(e, 'categories', t))) && (!tags.length || tags.some((t) => hasTerm(e, 'tags', t)))
+    (e) =>
+      e.id !== except &&
+      (!categories.length || categories.some((t) => hasTerm(e, 'categories', t))) &&
+      (!tags.length || tags.some((t) => hasTerm(e, 'tags', t)))
   );
   return { collection, entries: Number.isFinite(limit) ? entries.slice(0, limit) : entries };
 }
@@ -303,7 +349,12 @@ export function recordFacts(state: ProjectState, collection: Collection, entry: 
   const chosen = cardFields === undefined ? undefined : new Set(chosenCardFields(fields, cardFields).slice(0, RECORD_CARD_FACTS));
   for (const [name, f] of Object.entries(fields ?? {})) {
     if (out.length >= max) break;
-    if ((chosen && !chosen.has(name)) || !isFactField(f) || !entryFieldPresent(ctx, `field.${name}`, entryFieldValue(ctx, `field.${name}`, 'raw'))) continue;
+    if (
+      (chosen && !chosen.has(name)) ||
+      !isFactField(f) ||
+      !entryFieldPresent(ctx, `field.${name}`, entryFieldValue(ctx, `field.${name}`, 'raw'))
+    )
+      continue;
     const shown = entryFieldValue(ctx, `field.${name}`);
     const value = (typeof shown === 'number' ? String(shown) : typeof shown === 'string' ? shown : '').trim();
     if (!value) continue;
@@ -343,7 +394,9 @@ export function feedLimit(schema: { max?: unknown }): number {
 export function feedRows(state: ProjectState, schema: Pick<ListProp, 'feed' | 'max'>, place: FeedPlace): Array<Record<string, unknown>> {
   if (schema.feed !== 'entries') return [];
   const limit = feedLimit(schema);
-  return entryRows(state, place.query ?? NO_QUERY, place, Number.isFinite(limit) ? limit : undefined) as unknown as Array<Record<string, unknown>>;
+  return entryRows(state, place.query ?? NO_QUERY, place, Number.isFinite(limit) ? limit : undefined) as unknown as Array<
+    Record<string, unknown>
+  >;
 }
 
 /** The field names a computed list's rows fill, with the property type each needs, by feed. */

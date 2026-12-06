@@ -12,7 +12,16 @@ import type { ProjectState } from '@shared/types';
 import { hashSitePassword, type SitePassword } from '@shared/site-visibility';
 import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { isLockHtml, lockAnswerProblem, PasswordBuildError, SESSION_COOKIE, sessionValue, UNLOCK_PATH } from '../../src/main/password-gate';
-import { isWorkerGate, PAGES_GATE_FILE, protectPagesSite, protectWorkerSite, rewriteRule, WORKER_GATE_NOTE, WORKER_SITE_MODULE, workerPasswordModule } from '../../src/main/password-gate-worker';
+import {
+  isWorkerGate,
+  PAGES_GATE_FILE,
+  protectPagesSite,
+  protectWorkerSite,
+  rewriteRule,
+  WORKER_GATE_NOTE,
+  WORKER_SITE_MODULE,
+  workerPasswordModule
+} from '../../src/main/password-gate-worker';
 
 const dirs: string[] = [];
 type Globals = { __siteWorkerAnswered?: string[] };
@@ -47,7 +56,10 @@ const NOT_FOUND = `<!doctype html>
 
 /** The site's files, relative to its base path: a stylesheet and its font, a script, a brochure, the logo, a private picture. */
 function siteFiles(root: string) {
-  put(join(root, '_app/immutable/assets/0.abc.css'), '@font-face{src:url(./inter.abc.woff2)} .s-private{background:url(/shop/uploads/private-plan.jpg)}');
+  put(
+    join(root, '_app/immutable/assets/0.abc.css'),
+    '@font-face{src:url(./inter.abc.woff2)} .s-private{background:url(/shop/uploads/private-plan.jpg)}'
+  );
   put(join(root, '_app/immutable/assets/inter.abc.woff2'), 'font');
   put(join(root, '_app/immutable/entry/start.abc.js'), 'export const secret = "About us";');
   put(join(root, 'uploads/private-plan.jpg'), 'jpg');
@@ -62,14 +74,26 @@ function siteFiles(root: string) {
 
 const state = (): ProjectState =>
   ({
-    site: { name: 'Shop', language: 'en', pageOrder: [], identity: { logo: 'logo' }, shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } }, visibility: 'password' },
+    site: {
+      name: 'Shop',
+      language: 'en',
+      pageOrder: [],
+      identity: { logo: 'logo' },
+      shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } },
+      visibility: 'password'
+    },
     pages: {},
     components: {},
     collections: {},
     assets: { assets: { logo: { id: 'logo', kind: 'image', file: 'static/uploads/logo.png', width: 200, height: 80 } } }
   }) as unknown as ProjectState;
 
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.pdf': 'application/pdf' };
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.pdf': 'application/pdf'
+};
 /** A stand-in for the static files' binding: the files under `root` at `base`, cacheable as Cloudflare would send them. */
 function assetsOf(root: string, base: string) {
   const asked: string[] = [];
@@ -83,7 +107,13 @@ function assetsOf(root: string, base: string) {
       if (rel === '' || rel.endsWith('/')) rel += 'index.html';
       const file = join(root, ...rel.split('/'));
       if (rel === PAGES_GATE_FILE || !existsSync(file)) return new Response('nope', { status: 404 });
-      return new Response(request.method === 'HEAD' ? null : readFileSync(file), { headers: { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'public, max-age=31536000', 'cdn-cache-control': 'max-age=600' } });
+      return new Response(request.method === 'HEAD' ? null : readFileSync(file), {
+        headers: {
+          'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+          'cache-control': 'public, max-age=31536000',
+          'cdn-cache-control': 'max-age=600'
+        }
+      });
     }
   };
 }
@@ -93,9 +123,17 @@ const load = async (file: string) => ((await import(pathToFileURL(file).href + `
 
 const SITE = 'https://shop.pages.dev';
 const unlock = (worker: Entry['default'], env: unknown, password: string, next = '/shop/about/') =>
-  worker.fetch(new Request(`${SITE}/shop${UNLOCK_PATH}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ next, password }).toString() }), env);
+  worker.fetch(
+    new Request(`${SITE}/shop${UNLOCK_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ next, password }).toString()
+    }),
+    env
+  );
 const cookieOf = (res: Response) => res.headers.get('set-cookie')?.split(';')[0] ?? '';
-const withCookie = (path: string, cookie: string, init: RequestInit = {}) => new Request(`${SITE}${path}`, { ...init, headers: { cookie } });
+const withCookie = (path: string, cookie: string, init: RequestInit = {}) =>
+  new Request(`${SITE}${path}`, { ...init, headers: { cookie } });
 
 /** A static website under /shop, built at the root of `out`, with the check beside it. */
 async function pagesSite() {
@@ -121,7 +159,19 @@ describe('the check a static website runs on Cloudflare Pages', () => {
 
   it('answers every page and file with the lock page before the password, but the lock page’s own files', async () => {
     const { worker, env, assets } = await pagesSite();
-    for (const path of ['/shop/', '/shop/about/', '/shop/nowhere/', '/', '/_worker.js', '/shop/_worker.js', '/shop/files/brochure.pdf', '/shop/robots.txt', '/shop/uploads/private-plan.jpg', '/shop/_app/immutable/entry/start.abc.js', '/shop/%61bout/']) {
+    for (const path of [
+      '/shop/',
+      '/shop/about/',
+      '/shop/nowhere/',
+      '/',
+      '/_worker.js',
+      '/shop/_worker.js',
+      '/shop/files/brochure.pdf',
+      '/shop/robots.txt',
+      '/shop/uploads/private-plan.jpg',
+      '/shop/_app/immutable/entry/start.abc.js',
+      '/shop/%61bout/'
+    ]) {
       const res = await worker.fetch(new Request(`${SITE}${path}`), env);
       expect([path, await lockAnswerProblem(res, () => res.text())]).toEqual([path, null]);
     }
@@ -130,7 +180,13 @@ describe('the check a static website runs on Cloudflare Pages', () => {
     const head = await worker.fetch(new Request(`${SITE}/shop/about/`, { method: 'HEAD' }), env);
     expect(head.status).toBe(401);
     expect(await head.text()).toBe('');
-    for (const path of ['/shop/_app/immutable/assets/0.abc.css', '/shop/_app/immutable/assets/inter.abc.woff2', '/shop/favicon.svg', '/shop/uploads/logo.png']) expect([path, (await worker.fetch(new Request(`${SITE}${path}`), env)).status]).toEqual([path, 200]);
+    for (const path of [
+      '/shop/_app/immutable/assets/0.abc.css',
+      '/shop/_app/immutable/assets/inter.abc.woff2',
+      '/shop/favicon.svg',
+      '/shop/uploads/logo.png'
+    ])
+      expect([path, (await worker.fetch(new Request(`${SITE}${path}`), env)).status]).toEqual([path, 200]);
     // Only to read: anything else asked of them is the lock page.
     expect((await worker.fetch(new Request(`${SITE}/shop/favicon.svg`, { method: 'POST' }), env)).status).toBe(401);
   });
@@ -154,8 +210,30 @@ describe('the check a static website runs on Cloudflare Pages', () => {
     expect(html).toContain('name="next" value="/shop/about/"');
     // Neither an empty password, a form of another kind, an oversized form nor a GET lets anyone in.
     expect((await unlock(worker, env, '')).status).toBe(401);
-    expect((await worker.fetch(new Request(`${SITE}/shop${UNLOCK_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) }), env)).status).toBe(401);
-    expect((await worker.fetch(new Request(`${SITE}/shop${UNLOCK_PATH}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ password: PASSWORD, pad: 'x'.repeat(9000) }).toString() }), env)).status).toBe(401);
+    expect(
+      (
+        await worker.fetch(
+          new Request(`${SITE}/shop${UNLOCK_PATH}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ password: PASSWORD })
+          }),
+          env
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await worker.fetch(
+          new Request(`${SITE}/shop${UNLOCK_PATH}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ password: PASSWORD, pad: 'x'.repeat(9000) }).toString()
+          }),
+          env
+        )
+      ).status
+    ).toBe(401);
     expect((await worker.fetch(new Request(`${SITE}/shop${UNLOCK_PATH}`), env)).status).toBe(401);
     expect((await worker.fetch(new Request(`${SITE}/shop${UNLOCK_PATH}`, { method: 'PUT' }), env)).status).toBe(405);
   });
@@ -167,7 +245,9 @@ describe('the check a static website runs on Cloudflare Pages', () => {
     expect(res.headers.get('location')).toBe('/shop/about/');
     expect(res.headers.get('cache-control')).toBe('no-store');
     const set = res.headers.get('set-cookie')!;
-    expect(set).toMatch(new RegExp(`^${SESSION_COOKIE}=v1\\.\\d+\\.[A-Za-z0-9_-]{43}; Path=/shop; Max-Age=604800; HttpOnly; SameSite=Lax; Secure$`));
+    expect(set).toMatch(
+      new RegExp(`^${SESSION_COOKIE}=v1\\.\\d+\\.[A-Za-z0-9_-]{43}; Path=/shop; Max-Age=604800; HttpOnly; SameSite=Lax; Secure$`)
+    );
     const cookie = cookieOf(res);
     const page = await worker.fetch(withCookie('/shop/about/', cookie), env);
     expect(page.status).toBe(200);
@@ -194,7 +274,8 @@ describe('the check a static website runs on Cloudflare Pages', () => {
     const expired = sessionValue(key, '/shop', Math.floor(Date.now() / 1000) - 1);
     const otherBase = sessionValue(key, '/', later);
     const otherKey = sessionValue(Buffer.alloc(32, 1).toString('base64url'), '/shop', later);
-    for (const value of [tampered, expired, otherBase, otherKey, 'v1.x.y', `${good}x`]) expect([value, (await worker.fetch(withCookie('/shop/', `${SESSION_COOKIE}=${value}`), env)).status]).toEqual([value, 401]);
+    for (const value of [tampered, expired, otherBase, otherKey, 'v1.x.y', `${good}x`])
+      expect([value, (await worker.fetch(withCookie('/shop/', `${SESSION_COOKIE}=${value}`), env)).status]).toEqual([value, 401]);
     // One good cookie among several is enough, as a browser sends one for each path it was set for.
     expect((await worker.fetch(withCookie('/shop/', `${SESSION_COOKIE}=${expired}; ${SESSION_COOKIE}=${good}`), env)).status).toBe(200);
   });
@@ -219,7 +300,10 @@ describe('the check a static website runs on Cloudflare Pages', () => {
     expect(res.status).toBe(401);
     expect(isLockHtml(await res.text())).toBe(true);
     // Nor does a lock page file the files answer with anything but itself (a redirect, a missing file) lead anywhere.
-    for (const answer of [new Response(null, { status: 302, headers: { location: '/shop/about/' } }), new Response('nope', { status: 404 })]) {
+    for (const answer of [
+      new Response(null, { status: 302, headers: { location: '/shop/about/' } }),
+      new Response('nope', { status: 404 })
+    ]) {
       const sent = await worker.fetch(new Request(`${SITE}/shop/favicon.svg`), { ASSETS: { fetch: async () => answer } });
       expect(sent.status).toBe(401);
     }
@@ -236,7 +320,9 @@ describe('the check a static website runs on Cloudflare Pages', () => {
     const proxied = join(temp(), 'build');
     siteFiles(proxied);
     put(join(proxied, '_redirects'), '/shop/old/ /shop/about/ 301\n# /x /y 200\n/shop/favicon.svg /shop/files/brochure.pdf 0200\n');
-    await expect(protectPagesSite(proxied, '/shop', state(), await record())).rejects.toThrow('/shop/favicon.svg /shop/files/brochure.pdf 0200');
+    await expect(protectPagesSite(proxied, '/shop', state(), await record())).rejects.toThrow(
+      '/shop/favicon.svg /shop/files/brochure.pdf 0200'
+    );
     expect(rewriteRule('/a /b 301\n/c /d 302')).toBeUndefined();
     for (const status of ['200', '200!', '0200', '200.0']) expect(rewriteRule(`/a /b 301\n/c /d ${status}`)).toBe(`/c /d ${status}`);
     expect(existsSync(join(proxied, PAGES_GATE_FILE))).toBe(false);
@@ -251,7 +337,17 @@ describe('the check a static website runs on Cloudflare Pages', () => {
 
   it('is never written for a password Cloudflare can’t check', async () => {
     const password = { ...(await record()), iterations: 200_000 };
-    expect(() => workerPasswordModule({ lock: '', files: [], base: '', password, key: Buffer.alloc(32).toString('base64url'), binding: 'ASSETS', site: null })).toThrow(PasswordBuildError);
+    expect(() =>
+      workerPasswordModule({
+        lock: '',
+        files: [],
+        base: '',
+        password,
+        key: Buffer.alloc(32).toString('base64url'),
+        binding: 'ASSETS',
+        site: null
+      })
+    ).toThrow(PasswordBuildError);
   });
 });
 
@@ -267,8 +363,19 @@ async function workerSite() {
 export default { async fetch(request, env, ctx) { (globalThis.__siteWorkerAnswered ??= []).push(new URL(request.url).pathname); return answer(request, env); } };`
   );
   put(join(worker, 'index.js.map'), '{"version":3,"sources":["../src/worker.js"]}');
-  put(join(worker, 'server/index.js'), `export const answer = (request) => new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, s-maxage=3600', 'cloudflare-cdn-cache-control': 'max-age=60' } });`);
-  put(join(worker, 'wrangler.json'), JSON.stringify({ name: 'shop', main: 'index.js', compatibility_date: '2026-08-04', assets: { directory: '../client', binding: 'STATIC' } }));
+  put(
+    join(worker, 'server/index.js'),
+    `export const answer = (request) => new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json', 'cache-control': 'public, s-maxage=3600', 'cloudflare-cdn-cache-control': 'max-age=60' } });`
+  );
+  put(
+    join(worker, 'wrangler.json'),
+    JSON.stringify({
+      name: 'shop',
+      main: 'index.js',
+      compatibility_date: '2026-08-04',
+      assets: { directory: '../client', binding: 'STATIC' }
+    })
+  );
   put(join(worker, 'package.json'), '{"type":"module"}');
   const { key } = await protectWorkerSite(worker, client, '/shop', state(), await record());
   const assets = assetsOf(join(client, 'shop'), '/shop');
@@ -279,10 +386,19 @@ describe('the check a full site’s Cloudflare Worker runs first', () => {
   it('keeps the site’s own Worker beside it, and runs before the static assets', async () => {
     const { worker } = await workerSite();
     // Its source map goes with it, under its new name.
-    expect(readdirSync(worker).sort()).toEqual(['index.js', 'package.json', 'server', WORKER_SITE_MODULE, `${WORKER_SITE_MODULE}.map`, 'wrangler.json'].sort());
-    expect(readFileSync(join(worker, 'index.js'), 'utf8')).toMatch(new RegExp(`^${WORKER_GATE_NOTE.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\nimport site from "\\./${WORKER_SITE_MODULE}";`));
+    expect(readdirSync(worker).sort()).toEqual(
+      ['index.js', 'package.json', 'server', WORKER_SITE_MODULE, `${WORKER_SITE_MODULE}.map`, 'wrangler.json'].sort()
+    );
+    expect(readFileSync(join(worker, 'index.js'), 'utf8')).toMatch(
+      new RegExp(`^${WORKER_GATE_NOTE.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\nimport site from "\\./${WORKER_SITE_MODULE}";`)
+    );
     expect(readFileSync(join(worker, WORKER_SITE_MODULE), 'utf8')).toContain('__siteWorkerAnswered');
-    expect(JSON.parse(readFileSync(join(worker, 'wrangler.json'), 'utf8'))).toEqual({ name: 'shop', main: 'index.js', compatibility_date: '2026-08-04', assets: { directory: '../client', binding: 'STATIC', run_worker_first: true } });
+    expect(JSON.parse(readFileSync(join(worker, 'wrangler.json'), 'utf8'))).toEqual({
+      name: 'shop',
+      main: 'index.js',
+      compatibility_date: '2026-08-04',
+      assets: { directory: '../client', binding: 'STATIC', run_worker_first: true }
+    });
   });
 
   it('never runs the site’s own Worker for a visitor without the password', async () => {
@@ -301,9 +417,21 @@ describe('the check a full site’s Cloudflare Worker runs first', () => {
 
   it('hands a visitor with a session to the site’s own Worker, and keeps its answer private', async () => {
     const { entry, env } = await workerSite();
-    const res = await entry.fetch(new Request(`https://shop.workers.dev/shop${UNLOCK_PATH}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ next: '/shop/api/orders', password: PASSWORD }).toString() }), env, {});
+    const res = await entry.fetch(
+      new Request(`https://shop.workers.dev/shop${UNLOCK_PATH}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ next: '/shop/api/orders', password: PASSWORD }).toString()
+      }),
+      env,
+      {}
+    );
     expect(res.status).toBe(303);
-    const answer = await entry.fetch(new Request('https://shop.workers.dev/shop/api/orders', { headers: { cookie: cookieOf(res) } }), env, {});
+    const answer = await entry.fetch(
+      new Request('https://shop.workers.dev/shop/api/orders', { headers: { cookie: cookieOf(res) } }),
+      env,
+      {}
+    );
     expect(answer.status).toBe(200);
     expect(await answer.json()).toEqual({ ok: true });
     expect(answer.headers.get('cache-control')).toBe('private, no-cache');
@@ -314,7 +442,9 @@ describe('the check a full site’s Cloudflare Worker runs first', () => {
   it('is added once, to a Worker built as adapter-cloudflare builds one', async () => {
     const { worker, key } = await workerSite();
     expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    await expect(protectWorkerSite(worker, join(worker, '../client'), '/shop', state(), await record())).rejects.toBeInstanceOf(PasswordBuildError);
+    await expect(protectWorkerSite(worker, join(worker, '../client'), '/shop', state(), await record())).rejects.toBeInstanceOf(
+      PasswordBuildError
+    );
     // Nor to one whose static assets would show another address's content at a lock page file's.
     const project = temp();
     const rewritten = join(project, 'worker');
@@ -322,12 +452,16 @@ describe('the check a full site’s Cloudflare Worker runs first', () => {
     put(join(rewritten, 'wrangler.json'), JSON.stringify({ main: 'index.js', assets: { directory: '../client' } }));
     siteFiles(join(project, 'client', 'shop'));
     put(join(project, 'client', '_redirects'), '/shop/favicon.svg /shop/files/brochure.pdf 200\n');
-    await expect(protectWorkerSite(rewritten, join(project, 'client'), '/shop', state(), await record())).rejects.toThrow('on Cloudflare Workers');
+    await expect(protectWorkerSite(rewritten, join(project, 'client'), '/shop', state(), await record())).rejects.toThrow(
+      'on Cloudflare Workers'
+    );
     expect(existsSync(join(rewritten, WORKER_SITE_MODULE))).toBe(false);
     const other = join(temp(), 'worker');
     put(join(other, 'index.js'), 'export default {}');
     put(join(other, 'wrangler.json'), JSON.stringify({ main: 'other.js' }));
-    await expect(protectWorkerSite(other, join(other, '../client'), '', state(), await record())).rejects.toBeInstanceOf(PasswordBuildError);
+    await expect(protectWorkerSite(other, join(other, '../client'), '', state(), await record())).rejects.toBeInstanceOf(
+      PasswordBuildError
+    );
     expect(existsSync(join(other, WORKER_SITE_MODULE))).toBe(false);
   });
 });

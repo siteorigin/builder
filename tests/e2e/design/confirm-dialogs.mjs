@@ -22,7 +22,8 @@ mkdirSync(OUT, { recursive: true });
 const BOTH = ['light', 'dark'];
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const LONG_VERSION = 'Approved by Marama before the spring launch, new menu photos';
-const LONG_URL = 'https://bookings.harbourlane.example/reservations/spring-menu/private-dining-room?party=8&sitting=early&utm_source=website&utm_campaign=spring-launch';
+const LONG_URL =
+  'https://bookings.harbourlane.example/reservations/spring-menu/private-dining-room?party=8&sitting=early&utm_source=website&utm_campaign=spring-launch';
 
 const SOURCE = `<script>
 	let { heading = 'Book a table at Harbour Lane', text = 'Tell us when you would like to visit.' } = $props();
@@ -54,7 +55,12 @@ async function clip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 24));
   const y = Math.max(0, Math.floor(box.y - 24));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 48)), height: Math.min(size.height - y, Math.ceil(box.height + 48)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 48)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 48))
+  };
 }
 
 /** Capture one prompt in each theme. `safe` is the button that must hold focus, unless `focus` names another. */
@@ -66,7 +72,9 @@ async function shot(state, title, safe, { themes = BOTH, full = false, focus = s
     await win.mouse.move(4, 4);
     await pause(260);
     if (!(await dialog.isVisible())) throw new Error(`"${state}" (${theme}): the dialog is not on screen; refusing to write`);
-    const focused = await win.evaluate(() => (document.activeElement === document.body ? '(page body)' : document.activeElement?.textContent?.trim().slice(0, 60)));
+    const focused = await win.evaluate(() =>
+      document.activeElement === document.body ? '(page body)' : document.activeElement?.textContent?.trim().slice(0, 60)
+    );
     if (focused !== focus) throw new Error(`"${state}" (${theme}): focus is on "${focused}", expected "${focus}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await clip() }) });
@@ -143,7 +151,13 @@ writeFileSync(
         text: '',
         time: at(11),
         runId: 'r_seed1',
-        result: { status: 'failed', summary: 'The changes introduced errors that could not be repaired. The project was restored to how it was before this request.', changes: [], validation: [], canUndo: false }
+        result: {
+          status: 'failed',
+          summary: 'The changes introduced errors that could not be repaired. The project was restored to how it was before this request.',
+          changes: [],
+          validation: [],
+          canUndo: false
+        }
       }
     ]
   })
@@ -159,7 +173,8 @@ await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeou
 await pause(1200);
 
 // ---- The AI panel: replacing a draft, and clearing history ----
-if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
 await win.getByRole('button', { name: 'Edit and try again' }).waitFor({ timeout: 30000 });
 await win.getByRole('textbox', { name: 'Message' }).fill('Actually, make the questions about bookings and parking');
 await win.getByRole('button', { name: 'Edit and try again' }).click();
@@ -180,7 +195,8 @@ await win.keyboard.press('Enter');
 await win.keyboard.press('Enter');
 await question(CLEAR).waitFor({ state: 'detached' });
 await pause(300);
-if (!(await win.getByRole('button', { name: 'Edit and try again' }).isVisible())) throw new Error('an immediate Enter on Clear history cleared the history');
+if (!(await win.getByRole('button', { name: 'Edit and try again' }).isVisible()))
+  throw new Error('an immediate Enter on Clear history cleared the history');
 const returned = await win.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 if (returned !== 'Earlier conversations') throw new Error(`focus returned to "${returned}", not Earlier conversations`);
 await win.getByRole('button', { name: 'Earlier conversations' }).click();
@@ -205,7 +221,10 @@ for (const name of ['Approved by client', LONG_VERSION]) {
   await field.waitFor();
   await field.fill(name);
   await field.press('Enter');
-  await history.locator('.versions-list li', { hasText: name.slice(0, 40) }).first().waitFor({ timeout: 30000 });
+  await history
+    .locator('.versions-list li', { hasText: name.slice(0, 40) })
+    .first()
+    .waitFor({ timeout: 30000 });
   await closeTopDialog();
   await history.waitFor({ state: 'detached' });
 }
@@ -260,7 +279,10 @@ await apply(
       name: 'Booking card',
       description: 'A short booking prompt.',
       source: SOURCE,
-      properties: { heading: { type: 'string', label: 'Heading', default: 'Book a table at Harbour Lane' }, text: { type: 'string', label: 'Text', default: 'Tell us when you would like to visit.' } }
+      properties: {
+        heading: { type: 'string', label: 'Heading', default: 'Book a table at Harbour Lane' },
+        text: { type: 'string', label: 'Text', default: 'Tell us when you would like to visit.' }
+      }
     }
   ],
   'Create the component'
@@ -270,7 +292,10 @@ if (!definitionId) throw new Error('the code component was not created');
 await apply([{ type: 'node.insert', owner: { kind: 'page', id: home.id }, definitionId }], 'Place it');
 await frame.getByText('Tell us when you would like to visit.').first().waitFor({ timeout: 60000 });
 await railPanel('Layers');
-await win.getByRole('treeitem', { name: /Booking card/ }).first().click();
+await win
+  .getByRole('treeitem', { name: /Booking card/ })
+  .first()
+  .click();
 await showRightPanel(win, 'inspect');
 await win.evaluate(() => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: 'component' })));
 await win.locator('#dock-panel-inspect').getByRole('button', { name: 'Edit code' }).first().click();
@@ -358,7 +383,10 @@ for (const [state, href, title, safe] of [
 // ---- A project another app holds: Unlock, asked over the Project health dialog ----
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
-writeFileSync(join(dir, '.siteorigin', 'lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+writeFileSync(
+  join(dir, '.siteorigin', 'lock.json'),
+  JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+);
 const reopened = await win.evaluate((d) => window.builder.projects.open(d), dir);
 if (!reopened?.ok) throw new Error(`the locked project did not open: ${JSON.stringify(reopened)}`);
 await win.waitForSelector('.editor');

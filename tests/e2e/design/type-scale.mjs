@@ -50,19 +50,27 @@ const setTheme = async (theme) => {
 
 /** Scroll the panel so `sel` sits `offset` pixels below its top edge, clear of the sticky header. */
 const scrollToEl = async (sel, offset = 110) => {
-  const top = await win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, SCROLLER, offset]);
+  const top = await win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, SCROLLER, offset]
+  );
   await win.evaluate(([scr, t]) => (document.querySelector(scr).scrollTop = t), [SCROLLER, top]);
 };
 
 const write = async (state, theme, whole) => {
   const path = join(OUT, `${state}--${theme}.png`);
-  const b = whole ? { x: 0, y: 0, ...(await win.evaluate(() => ({ width: innerWidth, height: innerHeight }))) } : await win.locator('.dock').boundingBox();
-  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+  const b = whole
+    ? { x: 0, y: 0, ...(await win.evaluate(() => ({ width: innerWidth, height: innerHeight }))) }
+    : await win.locator('.dock').boundingBox();
+  const { data } = await cdp.send('Page.captureScreenshot', {
+    format: 'png',
+    clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+  });
   writeFileSync(path, Buffer.from(data, 'base64'));
   written.push(path);
   console.log('wrote', path);
@@ -75,7 +83,11 @@ async function shot(state, check, { themes = THEMES, at = SCALE, offset, whole =
     if (at) await scrollToEl(at, offset);
     if (!keepMouse) await win.mouse.move(2, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     await write(state, theme, whole);
   }
@@ -91,7 +103,10 @@ const apply = async (operations, label) => {
 const option = (name) => win.locator(`${SCALE} :is([role="radio"], button)`, { hasText: new RegExp(`^\\s*${name}\\b`) }).first();
 
 // ---- A populated business site, open in the editor, at Site styles → Text ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -149,7 +164,14 @@ await win.evaluate(() => document.activeElement?.blur());
 
 // ---- A text style of the owner's own with a long name, changed, in the list ----
 await apply(
-  [{ type: 'token.create', group: 'text', label: 'Pull quote for the seasonal landscaping feature', value: { family: { token: 'font.display' }, size: '1.6rem', weight: 400, lineHeight: '1.3', tracking: '0em' } }],
+  [
+    {
+      type: 'token.create',
+      group: 'text',
+      label: 'Pull quote for the seasonal landscaping feature',
+      value: { family: { token: 'font.display' }, size: '1.6rem', weight: 400, lineHeight: '1.3', tracking: '0em' }
+    }
+  ],
   'Design capture: a long text style name'
 );
 await shot('long-name', `${PANEL} .ss-text-list`, { themes: ['light'], at: `${PANEL} .ss-text:last-child`, offset: 420 });

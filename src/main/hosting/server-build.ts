@@ -29,7 +29,12 @@ import { MAX_DEPLOY_FILES } from './publish';
 import type { StagedServerBuild } from './provider';
 
 /** Each host as a build's messages name it: Cloudflare's full site is a Worker, never a Pages project. */
-export const SERVER_HOST_NAMES: Record<HostingProviderId, string> = { vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare Workers', 'web-server': 'your web server' };
+export const SERVER_HOST_NAMES: Record<HostingProviderId, string> = {
+  vercel: 'Vercel',
+  netlify: 'Netlify',
+  cloudflare: 'Cloudflare Workers',
+  'web-server': 'your web server'
+};
 
 /** A full site's build, found where its adapter left it in the staged project. */
 export interface LocatedServerBuild {
@@ -53,7 +58,8 @@ const POSIX = (rel: string) => rel.split(sep).join('/');
  */
 async function plainFiles(dir: string, shown: string, skip: (rel: string, folder: boolean) => boolean = () => false): Promise<string[]> {
   const st = await fs.lstat(dir).catch(() => null);
-  if (!st?.isDirectory()) throw new ServerBuildError(`The website’s server build has no ${shown} folder, so it was not published. Publish again.`);
+  if (!st?.isDirectory())
+    throw new ServerBuildError(`The website’s server build has no ${shown} folder, so it was not published. Publish again.`);
   const out: string[] = [];
   const walk = async (rel: string) => {
     for (const e of await fs.readdir(rel ? join(dir, rel) : dir, { withFileTypes: true })) {
@@ -62,7 +68,8 @@ async function plainFiles(dir: string, shown: string, skip: (rel: string, folder
       if (e.isDirectory()) await walk(r);
       else if (e.isFile()) out.push(r);
       else throw new ServerBuildError(`The website’s server build has ${shown}/${r}, which is not a plain file, so it was not published.`);
-      if (out.length > MAX_DEPLOY_FILES) throw new ServerBuildError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
+      if (out.length > MAX_DEPLOY_FILES)
+        throw new ServerBuildError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
     }
   };
   await walk('');
@@ -101,17 +108,33 @@ export async function vercelAliases(output: string): Promise<void> {
     for (const e of await fs.readdir(rel ? join(functions, rel) : functions, { withFileTypes: true }).catch(() => [])) {
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isSymbolicLink()) {
-        if (!r.endsWith('.func')) throw new ServerBuildError(`The website’s server build has functions/${r}, a link where Vercel needs a plain file, so it was not published.`);
-        const to = POSIX(posix.relative(functions.split(sep).join('/'), resolve(join(functions, rel), await fs.readlink(join(functions, r))).split(sep).join('/')));
+        if (!r.endsWith('.func'))
+          throw new ServerBuildError(
+            `The website’s server build has functions/${r}, a link where Vercel needs a plain file, so it was not published.`
+          );
+        const to = POSIX(
+          posix.relative(
+            functions.split(sep).join('/'),
+            resolve(join(functions, rel), await fs.readlink(join(functions, r)))
+              .split(sep)
+              .join('/')
+          )
+        );
         const target = await fs.lstat(join(functions, ...to.split('/'))).catch(() => null);
-        if (!inside(to) || !to.endsWith('.func') || !target?.isDirectory()) throw new ServerBuildError(`The website’s server build has functions/${r}, which does not lead to one of its functions, so it was not published.`);
+        if (!inside(to) || !to.endsWith('.func') || !target?.isDirectory())
+          throw new ServerBuildError(
+            `The website’s server build has functions/${r}, which does not lead to one of its functions, so it was not published.`
+          );
         links.set(r.slice(0, -'.func'.length), to.slice(0, -'.func'.length));
       } else if (e.isDirectory() && !e.name.endsWith('.func')) await walk(r);
       else if (e.isFile() && r.endsWith('.prerender-config.json')) isr.push(r);
     }
   };
   await walk('');
-  if (isr.length) throw new ServerBuildError('The website uses incremental static regeneration (a route’s isr setting), which publishing to Vercel from the app does not support yet. Remove the setting, then publish again.');
+  if (isr.length)
+    throw new ServerBuildError(
+      'The website uses incremental static regeneration (a route’s isr setting), which publishing to Vercel from the app does not support yet. Remove the setting, then publish again.'
+    );
   if (!links.size) return;
   if (new Set(links.values()).size > 1) {
     for (const [link, to] of links) {
@@ -123,7 +146,8 @@ export async function vercelAliases(output: string): Promise<void> {
   }
   const configFile = join(output, 'config.json');
   const config = await readJson(configFile, 'config.json');
-  if (!Array.isArray(config.routes)) throw new ServerBuildError('The website’s server build has no readable config.json, so it was not published. Publish again.');
+  if (!Array.isArray(config.routes))
+    throw new ServerBuildError('The website’s server build has no readable config.json, so it was not published. Publish again.');
   // Only the routes to functions, which come after Vercel's own files are looked for (`handle: filesystem`): a rule
   // before it that rewrites a page's address to its other spelling is no route to a function, whatever it names.
   const routes = config.routes as unknown[];
@@ -144,8 +168,11 @@ export async function vercelAliases(output: string): Promise<void> {
   await fs.rename(written, configFile);
   for (const link of links.keys()) await fs.unlink(join(functions, ...`${link}.func`.split('/')));
   // The folders the links were made in (a route's own, for its data link), when nothing else is left in them.
-  const dirs = [...links.keys()].flatMap((l) => l.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))).filter((d) => !d.endsWith('.func'));
-  for (const d of [...new Set(dirs)].sort((a, b) => b.length - a.length)) await fs.rmdir(join(functions, ...d.split('/'))).catch(() => undefined);
+  const dirs = [...links.keys()]
+    .flatMap((l) => l.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/')))
+    .filter((d) => !d.endsWith('.func'));
+  for (const d of [...new Set(dirs)].sort((a, b) => b.length - a.length))
+    await fs.rmdir(join(functions, ...d.split('/'))).catch(() => undefined);
 }
 
 /**
@@ -176,10 +203,16 @@ async function vercelBuild(project: string): Promise<LocatedServerBuild> {
     [join(root, 'config.json'), '.vercel/output/config.json', true]
   ] as const) {
     const st = await fs.lstat(at).catch(() => null);
-    if (st && (file ? !st.isFile() : !st.isDirectory())) throw new ServerBuildError(`The website’s server build has ${shown}, which is not a plain ${file ? 'file' : 'folder'}, so it was not published.`);
+    if (st && (file ? !st.isFile() : !st.isDirectory()))
+      throw new ServerBuildError(
+        `The website’s server build has ${shown}, which is not a plain ${file ? 'file' : 'folder'}, so it was not published.`
+      );
   }
   const config = await readJson(join(root, 'config.json'), '.vercel/output/config.json');
-  if (config.version !== 3) throw new ServerBuildError('The website’s server build is not one Vercel’s Build Output API reads (version 3), so it was not published. Publish again.');
+  if (config.version !== 3)
+    throw new ServerBuildError(
+      'The website’s server build is not one Vercel’s Build Output API reads (version 3), so it was not published. Publish again.'
+    );
   await vercelAliases(root);
   const assets = await plainFiles(join(root, 'static'), '.vercel/output/static');
   const functions = await plainFiles(join(root, 'functions'), '.vercel/output/functions');
@@ -193,7 +226,13 @@ async function vercelBuild(project: string): Promise<LocatedServerBuild> {
     let { handler } = vc;
     const fn = posix.dirname(s);
     // Built on Windows: the handler as the function holds it, written back as Vercel reads it.
-    const recovered = typeof handler === 'string' ? windowsHandler(handler, server.filter((f) => f.startsWith(`${fn}/`)).map((f) => f.slice(fn.length + 1))) : null;
+    const recovered =
+      typeof handler === 'string'
+        ? windowsHandler(
+            handler,
+            server.filter((f) => f.startsWith(`${fn}/`)).map((f) => f.slice(fn.length + 1))
+          )
+        : null;
     if (recovered) {
       handler = recovered;
       // Beside it and moved into its place, as the routes are: never written through a hard link.
@@ -202,12 +241,21 @@ async function vercelBuild(project: string): Promise<LocatedServerBuild> {
       await fs.rename(written, file);
     }
     const entry = typeof handler === 'string' && inside(handler) ? posix.join(fn, handler) : '';
-    if (!server.includes(entry)) throw new ServerBuildError(`The website’s server build has a function (${posix.dirname(s)}) without the module it starts from, so it was not published. Publish again.`);
+    if (!server.includes(entry))
+      throw new ServerBuildError(
+        `The website’s server build has a function (${posix.dirname(s)}) without the module it starts from, so it was not published. Publish again.`
+      );
     entries.push(entry);
   }
   if (!entries.length) throw new ServerBuildError('The website’s server build has no function, so it was not published. Publish again.');
   return {
-    build: { provider: 'vercel', root, assets: { dir: 'static', files: assets }, server: { dir: 'functions', entries, files: server }, config: { dir: '', files: ['config.json', ...settings.map((s) => `functions/${s}`)] } },
+    build: {
+      provider: 'vercel',
+      root,
+      assets: { dir: 'static', files: assets },
+      server: { dir: 'functions', entries, files: server },
+      config: { dir: '', files: ['config.json', ...settings.map((s) => `functions/${s}`)] }
+    },
     assetsRoot: join(root, 'static'),
     served: { client: join(root, 'static'), prerendered: join(root, 'static') },
     code: [...server, ...settings].map((f) => join(root, 'functions', ...f.split('/')))
@@ -218,13 +266,20 @@ async function netlifyBuild(project: string): Promise<LocatedServerBuild> {
   const v1 = join(project, '.netlify', 'v1');
   const assets = await plainFiles(join(project, 'build'), 'build');
   const files = await plainFiles(v1, '.netlify/v1');
-  if (!files.includes('config.json')) throw new ServerBuildError('The website’s server build has no .netlify/v1/config.json, so it was not published. Publish again.');
+  if (!files.includes('config.json'))
+    throw new ServerBuildError('The website’s server build has no .netlify/v1/config.json, so it was not published. Publish again.');
   const server = files.filter((f) => f !== 'config.json');
   // Netlify starts a function from each module in functions/ (and edge-functions/), which import the rest.
   const entries = server.filter((f) => /^(edge-)?functions\/[^/]+\.m?js$/.test(f));
   if (!entries.length) throw new ServerBuildError('The website’s server build has no function, so it was not published. Publish again.');
   return {
-    build: { provider: 'netlify', root: project, assets: { dir: 'build', files: assets }, server: { dir: '.netlify/v1', entries, files: server }, config: { dir: '.netlify/v1', files: ['config.json'] } },
+    build: {
+      provider: 'netlify',
+      root: project,
+      assets: { dir: 'build', files: assets },
+      server: { dir: '.netlify/v1', entries, files: server },
+      config: { dir: '.netlify/v1', files: ['config.json'] }
+    },
     assetsRoot: join(project, 'build'),
     served: { client: join(project, 'build'), prerendered: join(project, 'build') },
     code: files.map((f) => join(v1, ...f.split('/')))
@@ -239,20 +294,40 @@ async function cloudflareBuild(project: string): Promise<LocatedServerBuild> {
   const worker = join(out, 'worker');
   const assets = await plainFiles(join(out, 'client'), '.svelte-kit/cloudflare/client');
   const files = await plainFiles(worker, '.svelte-kit/cloudflare/worker', (rel) => DEV_VARS.test(posix.basename(rel)));
-  if (!files.includes('index.js')) throw new ServerBuildError('The website’s server build has no Worker (.svelte-kit/cloudflare/worker/index.js), so it was not published. Publish again.');
-  if (!files.includes('wrangler.json')) throw new ServerBuildError('The website’s server build has no .svelte-kit/cloudflare/worker/wrangler.json, so it was not published. Publish again.');
+  if (!files.includes('index.js'))
+    throw new ServerBuildError(
+      'The website’s server build has no Worker (.svelte-kit/cloudflare/worker/index.js), so it was not published. Publish again.'
+    );
+  if (!files.includes('wrangler.json'))
+    throw new ServerBuildError(
+      'The website’s server build has no .svelte-kit/cloudflare/worker/wrangler.json, so it was not published. Publish again.'
+    );
   const settings = await readJson(join(worker, 'wrangler.json'), '.svelte-kit/cloudflare/worker/wrangler.json');
-  const assetsDir = settings.assets && typeof settings.assets === 'object' ? (settings.assets as { directory?: unknown }).directory : undefined;
+  const assetsDir =
+    settings.assets && typeof settings.assets === 'object' ? (settings.assets as { directory?: unknown }).directory : undefined;
   // The Worker and its assets are where the configuration says, which is where they are listed from here.
   if (settings.main !== 'index.js' || typeof assetsDir !== 'string' || resolve(worker, assetsDir) !== join(out, 'client'))
-    throw new ServerBuildError('The website’s Worker configuration does not name the Worker and its assets the build made, so it was not published. Publish again.');
+    throw new ServerBuildError(
+      'The website’s Worker configuration does not name the Worker and its assets the build made, so it was not published. Publish again.'
+    );
   // Wrangler finds that configuration through the deploy file the build leaves at the project's top.
   const pointer = await readJson(join(project, '.wrangler', 'deploy', 'config.json'), '.wrangler/deploy/config.json');
-  if (typeof pointer.configPath !== 'string' || resolve(project, '.wrangler', 'deploy', pointer.configPath) !== join(worker, 'wrangler.json'))
-    throw new ServerBuildError('The website’s .wrangler/deploy/config.json does not lead to the Worker the build made, so it was not published. Publish again.');
+  if (
+    typeof pointer.configPath !== 'string' ||
+    resolve(project, '.wrangler', 'deploy', pointer.configPath) !== join(worker, 'wrangler.json')
+  )
+    throw new ServerBuildError(
+      'The website’s .wrangler/deploy/config.json does not lead to the Worker the build made, so it was not published. Publish again.'
+    );
   const server = files.filter((f) => f !== 'wrangler.json');
   return {
-    build: { provider: 'cloudflare', root: project, assets: { dir: '.svelte-kit/cloudflare/client', files: assets }, server: { dir: '.svelte-kit/cloudflare/worker', entries: ['index.js'], files: server }, config: { dir: '', files: ['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json'] } },
+    build: {
+      provider: 'cloudflare',
+      root: project,
+      assets: { dir: '.svelte-kit/cloudflare/client', files: assets },
+      server: { dir: '.svelte-kit/cloudflare/worker', entries: ['index.js'], files: server },
+      config: { dir: '', files: ['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json'] }
+    },
     assetsRoot: join(out, 'client'),
     served: { client: join(out, 'client'), prerendered: join(out, 'client') },
     code: files.map((f) => join(worker, ...f.split('/')))
@@ -439,7 +514,10 @@ async function webServerBuild(project: string): Promise<LocatedServerBuild> {
   const listed = await plainFiles(root, 'build');
   // A credential or key the project's own build setup left there would go to the host with the server's code.
   const secret = listed.find((f) => f.split('/').some(isPrivateFileName));
-  if (secret !== undefined) throw new ServerBuildError(`The website’s server build has build/${secret}, a private file (a credential or key) that never leaves this computer, so it was not published. Remove what puts it there, then publish again.`);
+  if (secret !== undefined)
+    throw new ServerBuildError(
+      `The website’s server build has build/${secret}, a private file (a credential or key) that never leaves this computer, so it was not published. Remove what puts it there, then publish again.`
+    );
   const top = await fs.readdir(root, { withFileTypes: true });
   const fresh: Array<[string, string]> = [];
   for (const [name, text] of written) {
@@ -447,10 +525,15 @@ async function webServerBuild(project: string): Promise<LocatedServerBuild> {
     const there = top.find((e) => e.name.toLowerCase() === name);
     if (there === undefined) fresh.push([name, text]);
     else if (there.name !== name || !there.isFile() || (await fs.readFile(join(root, name), 'utf8')) !== text)
-      throw new ServerBuildError(`The website’s server build already has build/${there.name}, which a build for a web server writes itself, so it was not published. Remove what puts it there, then publish again.`);
+      throw new ServerBuildError(
+        `The website’s server build already has build/${there.name}, which a build for a web server writes itself, so it was not published. Remove what puts it there, then publish again.`
+      );
   }
   const built = listed.filter((f) => !written.some(([name]) => name === f));
-  if (!built.includes('index.js')) throw new ServerBuildError('The website’s server build has no build/index.js, the server adapter-node starts, so it was not published. Publish again.');
+  if (!built.includes('index.js'))
+    throw new ServerBuildError(
+      'The website’s server build has no build/index.js, the server adapter-node starts, so it was not published. Publish again.'
+    );
   const served = (f: string) => NODE_SERVER_SERVED_DIRS.includes(f.split('/')[0]);
   const build: StagedServerBuild = {
     provider: 'web-server',
@@ -483,16 +566,27 @@ export function locateServerBuild(project: string, provider: HostingProviderId):
  * LocatedServerBuild.served, at the site's base path), as each adapter copies them. A Cloudflare Worker's build swaps
  * the stand-in modules it compiled WebAssembly through for the files themselves, so those are not looked for.
  */
-export async function unservedBuiltFile(project: string, served: { client: string; prerendered: string }, provider: HostingProviderId): Promise<string | null> {
+export async function unservedBuiltFile(
+  project: string,
+  served: { client: string; prerendered: string },
+  provider: HostingProviderId
+): Promise<string | null> {
   const output = join(project, '.svelte-kit', 'output');
-  const client = await plainFiles(join(output, 'client'), '.svelte-kit/output/client', (rel, folder) => folder && posix.basename(rel) === '.vite');
+  const client = await plainFiles(
+    join(output, 'client'),
+    '.svelte-kit/output/client',
+    (rel, folder) => folder && posix.basename(rel) === '.vite'
+  );
   const prerendered = async (part: string) => {
     const dir = join(output, 'prerendered', part);
     return (await fs.lstat(dir).catch(() => null))?.isDirectory() ? plainFiles(dir, `.svelte-kit/output/prerendered/${part}`) : [];
   };
   const standIn = (f: string) => provider === 'cloudflare' && f.endsWith('.wasm.js') && client.includes(f.slice(0, -3));
   const pages = [...(await prerendered('pages')), ...(await prerendered('dependencies')), ...(await prerendered('data'))];
-  const wanted = [...client.filter((f) => !standIn(f)).map((rel) => [served.client, rel]), ...pages.map((rel) => [served.prerendered, rel])];
+  const wanted = [
+    ...client.filter((f) => !standIn(f)).map((rel) => [served.client, rel]),
+    ...pages.map((rel) => [served.prerendered, rel])
+  ];
   for (const [root, rel] of wanted) {
     const st = await fs.lstat(join(root, ...rel.split('/'))).catch(() => null);
     if (!st?.isFile()) return rel;

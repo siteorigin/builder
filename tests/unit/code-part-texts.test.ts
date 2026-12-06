@@ -15,7 +15,8 @@ import { codeContractNames, codePartTexts } from '../../src/main/codecheck';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const script = (props: string, imports = '') => `<script>\n${imports}\tlet { ${props}, so_text, so_o = undefined, so_oi = undefined, class: className = '' } = $props();\n</script>\n`;
+const script = (props: string, imports = '') =>
+  `<script>\n${imports}\tlet { ${props}, so_text, so_o = undefined, so_oi = undefined, class: className = '' } = $props();\n</script>\n`;
 const HAS = `\timport { has } from '../runtime/util.js';\n`;
 
 /** The paths each part's code shows, by part. */
@@ -40,7 +41,11 @@ describe('the text the code marks in each part', () => {
   });
 
   it('reads a text under an aliased hook', async () => {
-    expect(await paths(`<script>let { heading = '', so_text: mark, so_o } = $props();</script>\n<h2 class={so_o?.heading} data-so-text={mark?.('heading')}>{heading}</h2>\n`)).toEqual({ heading: ['heading'] });
+    expect(
+      await paths(
+        `<script>let { heading = '', so_text: mark, so_o } = $props();</script>\n<h2 class={so_o?.heading} data-so-text={mark?.('heading')}>{heading}</h2>\n`
+      )
+    ).toEqual({ heading: ['heading'] });
   });
 
   it('leaves out text the markup also shows or reads outside the part', async () => {
@@ -119,7 +124,9 @@ describe('the text the code marks in each part', () => {
 
   it('lets whether a list has items decide an {#if} elsewhere, which no change to an item’s field changes', async () => {
     expect(
-      await paths(`${script(`items = []`, HAS)}{#if has(items)}<h2>Our services</h2><ul class={so_o?.grid}>{#each items as row (row.id)}<li data-so-text={so_text?.('items.title', row.id)}>{row.title}</li>{/each}</ul>{/if}\n`)
+      await paths(
+        `${script(`items = []`, HAS)}{#if has(items)}<h2>Our services</h2><ul class={so_o?.grid}>{#each items as row (row.id)}<li data-so-text={so_text?.('items.title', row.id)}>{row.title}</li>{/each}</ul>{/if}\n`
+      )
     ).toMatchObject({ grid: ['items.title'] });
   });
 
@@ -294,10 +301,22 @@ ${HAS}	let { label = '', check, so_text, so_o = undefined } = $props();
 `)
     ).toMatchObject({ a: [], b: [], c: [], d: [] });
     // State of the code's own that nothing the placement gives reaches leaves the rest as it is.
-    expect(await paths(`${script(`heading = ''`)}<h2 class={so_o?.heading} data-so-text={so_text?.('heading')}>{heading}</h2>\n<button onclick={() => (open = !open)}>Toggle</button>\n`)).toMatchObject({ heading: ['heading'] });
+    expect(
+      await paths(
+        `${script(`heading = ''`)}<h2 class={so_o?.heading} data-so-text={so_text?.('heading')}>{heading}</h2>\n<button onclick={() => (open = !open)}>Toggle</button>\n`
+      )
+    ).toMatchObject({ heading: ['heading'] });
     // Code that reads its properties as one object, or keeps code in a module script, is not followed.
-    expect(await paths(`<script>let props = $props(); let { so_text } = props;</script>\n<p class={props.so_o?.label} data-so-text={so_text?.('label')}>{props.label}</p>\n`)).toEqual({});
-    expect(await paths(`<script module>export const shared = new Map();</script>\n${script(`label = ''`)}<p class={so_o?.label} data-so-text={so_text?.('label')}>{label}</p>\n`)).toEqual({});
+    expect(
+      await paths(
+        `<script>let props = $props(); let { so_text } = props;</script>\n<p class={props.so_o?.label} data-so-text={so_text?.('label')}>{props.label}</p>\n`
+      )
+    ).toEqual({});
+    expect(
+      await paths(
+        `<script module>export const shared = new Map();</script>\n${script(`label = ''`)}<p class={so_o?.label} data-so-text={so_text?.('label')}>{label}</p>\n`
+      )
+    ).toEqual({});
   });
 
   it('gives nothing to a part that is itself in a component other than the Builder’s own, or in a snippet', async () => {
@@ -315,24 +334,32 @@ ${HAS}	let { label = '', check, so_text, so_o = undefined } = $props();
 
   it('names no item by a name given again on the way to the marker', async () => {
     expect(
-      await paths(`${script(`plans = []`)}{#each plans as row (row.id)}<li class={[so_o?.card, so_oi?.[row.id]?.card]}>{#if true}{@const row = plans[0]}<h3 data-so-text={so_text?.('plans.name', row.id)}>{row.name}</h3>{/if}</li>{/each}\n`)
+      await paths(
+        `${script(`plans = []`)}{#each plans as row (row.id)}<li class={[so_o?.card, so_oi?.[row.id]?.card]}>{#if true}{@const row = plans[0]}<h3 data-so-text={so_text?.('plans.name', row.id)}>{row.name}</h3>{/if}</li>{/each}\n`
+      )
     ).toMatchObject({ card: [] });
     // An {#await}'s own name is its name only in the branch it names: elsewhere in the block, the loop's item is read.
     expect(
-      await paths(`${script(`plans = [], details`)}{#each plans as row (row.id)}<li class={[so_o?.card, so_oi?.[row.id]?.card]}><h3 data-so-text={so_text?.('plans.name', row.id)}>{row.name}</h3></li>{#await details}<small>{row.name}</small>{:then row}<i>{row}</i>{/await}{/each}\n`)
+      await paths(
+        `${script(`plans = [], details`)}{#each plans as row (row.id)}<li class={[so_o?.card, so_oi?.[row.id]?.card]}><h3 data-so-text={so_text?.('plans.name', row.id)}>{row.name}</h3></li>{#await details}<small>{row.name}</small>{:then row}<i>{row}</i>{/await}{/each}\n`
+      )
     ).toMatchObject({ card: [] });
   });
 
   it('reads code with many writes in one effect quickly', async () => {
     const writes = Array.from({ length: 2000 }, (_, i) => `\t\tcopy = 'v${i}';`).join('\n');
     const started = performance.now();
-    const texts = await paths(`<script>\n\tlet { label = '', so_text, so_o = undefined } = $props();\n\tlet copy = $state('');\n\t$effect(() => {\n${writes}\n\t});\n</script>\n<p class={so_o?.label} data-so-text={so_text?.('label')}>{label}</p>\n<footer>{copy}</footer>\n`);
+    const texts = await paths(
+      `<script>\n\tlet { label = '', so_text, so_o = undefined } = $props();\n\tlet copy = $state('');\n\t$effect(() => {\n${writes}\n\t});\n</script>\n<p class={so_o?.label} data-so-text={so_text?.('label')}>{label}</p>\n<footer>{copy}</footer>\n`
+    );
     expect(texts).toMatchObject({ label: ['label'] });
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it('reads nothing from code without the text hook, and nothing from code that does not parse', async () => {
-    expect(await codePartTexts(`<script>let { heading = '', so_o } = $props();</script>\n<h2 class={so_o?.heading}>{heading}</h2>\n`)).toEqual({});
+    expect(
+      await codePartTexts(`<script>let { heading = '', so_o } = $props();</script>\n<h2 class={so_o?.heading}>{heading}</h2>\n`)
+    ).toEqual({});
     expect(await codePartTexts('<div class={')).toBeNull();
   });
 });
@@ -361,7 +388,14 @@ const PLANS: ListItem[] = [
 const PROPERTIES = {
   heading: { type: 'string', label: 'Heading', default: 'Plans' },
   label: { type: 'string', label: 'Button label', default: 'Compare' },
-  plans: { type: 'list', label: 'Plans', itemLabel: 'Plan', titleField: 'name', fields: { name: { type: 'string', label: 'Name', default: '' }, price: { type: 'string', label: 'Price', default: '' } }, default: PLANS }
+  plans: {
+    type: 'list',
+    label: 'Plans',
+    itemLabel: 'Plan',
+    titleField: 'name',
+    fields: { name: { type: 'string', label: 'Name', default: '' }, price: { type: 'string', label: 'Price', default: '' } },
+    default: PLANS
+  }
 };
 
 /** A page with a placed code component, declared as saving its code declares it. */
@@ -369,18 +403,46 @@ async function placed() {
   let s: ProjectState = createStarterState('business', 'Code Texts', false);
   const owner = { kind: 'page' as const, id: s.site.homePageId };
   const names = (await codeContractNames(SOURCE))!;
-  const made = applyOperations(s, [{ type: 'component.createCode', name: 'Price list', source: SOURCE, properties: PROPERTIES } as EditOperation], { codeNames: () => names });
+  const made = applyOperations(
+    s,
+    [{ type: 'component.createCode', name: 'Price list', source: SOURCE, properties: PROPERTIES } as EditOperation],
+    { codeNames: () => names }
+  );
   const defId = made.results[0].definitionId as string;
   s = made.state;
   const ins = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId } as EditOperation]);
   const nodeId = ins.results[0].nodeId as string;
-  const state = applyOperations(ins.state, [{ type: 'instance.setProp', owner, nodeId, prop: 'plans', value: structuredClone(PLANS) } as EditOperation]).state;
+  const state = applyOperations(ins.state, [
+    { type: 'instance.setProp', owner, nodeId, prop: 'plans', value: structuredClone(PLANS) } as EditOperation
+  ]).state;
   const texts = (await codePartTexts(SOURCE))!;
   /** A selection of one part, with the text its code shows there as a request reads it (`paths` in place of what it read). */
   const part = (partId: string, itemId?: string, paths?: string[]): Extract<Authority, { kind: 'selection' }> => {
-    const a = authorityFor({ owner, instancePath: [nodeId], nodeId: state.components[defId].parts[partId].nodeId, partId, ...(itemId ? { itemPath: [itemId] } : {}) }, 'Price list', null, state);
+    const a = authorityFor(
+      {
+        owner,
+        instancePath: [nodeId],
+        nodeId: state.components[defId].parts[partId].nodeId,
+        partId,
+        ...(itemId ? { itemPath: [itemId] } : {})
+      },
+      'Price list',
+      null,
+      state
+    );
     if (a.kind !== 'selection' || !a.part) throw new Error('not a part');
-    return { ...a, part: { ...a.part, texts: { sourceHash: sourceHash(SOURCE), paths: paths ?? texts[partId]?.paths ?? [], keep: texts[partId]?.keep ?? [], perItem: texts[partId]?.perItem ?? [] } } };
+    return {
+      ...a,
+      part: {
+        ...a.part,
+        texts: {
+          sourceHash: sourceHash(SOURCE),
+          paths: paths ?? texts[partId]?.paths ?? [],
+          keep: texts[partId]?.keep ?? [],
+          perItem: texts[partId]?.perItem ?? []
+        }
+      }
+    };
   };
   return { state, owner, nodeId, defId, part };
 }
@@ -399,7 +461,12 @@ describe('a selected part of a code component', () => {
     const unread = authorityFor({ owner, instancePath: [nodeId], nodeId: 'actions', partId: 'actions' }, 'Price list', null, state);
     expect(checkAuthority(state, [set('label', 'See plans')], unread)).toMatch(/selected part/);
     const stale = part('actions');
-    expect(checkAuthority(state, [set('label', 'See plans')], { ...stale, part: { ...stale.part!, texts: { ...stale.part!.texts!, sourceHash: 'deadbeef' } } })).toMatch(/selected part/);
+    expect(
+      checkAuthority(state, [set('label', 'See plans')], {
+        ...stale,
+        part: { ...stale.part!, texts: { ...stale.part!.texts!, sourceHash: 'deadbeef' } }
+      })
+    ).toMatch(/selected part/);
   });
 
   it('may change the words of a text whose presence decides more, but not empty it', async () => {
@@ -419,39 +486,77 @@ describe('a selected part of a code component', () => {
 
   it('may change the selected card’s marked field, never another card’s or an unmarked field', async () => {
     const { state, owner, nodeId, part } = await placed();
-    const field = (itemId: string, f: string, value: string): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop: 'plans', itemId, field: f, value });
+    const field = (itemId: string, f: string, value: string): EditOperation => ({
+      type: 'instance.setProp',
+      owner,
+      nodeId,
+      prop: 'plans',
+      itemId,
+      field: f,
+      value
+    });
     const card = part('card', 'p_pro');
     expect(checkAuthority(state, [field('p_pro', 'name', 'Premium')], card)).toBeNull();
     expect(checkAuthority(state, [field('p_basic', 'name', 'Starter')], card)).toMatch(/other than the selected one/);
     expect(checkAuthority(state, [field('p_pro', 'price', '$10')], card)).toMatch(/does not show/);
     // An item sent whole must hold only fields the part shows.
-    expect(checkAuthority(state, [{ type: 'instance.setProp', owner, nodeId, prop: 'plans', itemId: 'p_pro', value: { name: 'Premium', price: '$10' } }], card)).toMatch(/does not show/);
-    expect(checkAuthority(state, [{ type: 'instance.listRemove', owner, nodeId, prop: 'plans', itemId: 'p_pro' }], card)).toMatch(/selected part/);
+    expect(
+      checkAuthority(
+        state,
+        [{ type: 'instance.setProp', owner, nodeId, prop: 'plans', itemId: 'p_pro', value: { name: 'Premium', price: '$10' } }],
+        card
+      )
+    ).toMatch(/does not show/);
+    expect(checkAuthority(state, [{ type: 'instance.listRemove', owner, nodeId, prop: 'plans', itemId: 'p_pro' }], card)).toMatch(
+      /selected part/
+    );
   });
 
   it('reaches no item of a part shown once per item, picked with no item to say which', async () => {
     const { state, owner, nodeId, part } = await placed();
     expect(part('card').part?.texts?.perItem).toEqual(['plans']);
-    expect(checkAuthority(state, [{ type: 'instance.setProp', owner, nodeId, prop: 'plans', itemId: 'p_basic', field: 'name', value: 'Starter' }], part('card'))).toMatch(/selected part/);
+    expect(
+      checkAuthority(
+        state,
+        [{ type: 'instance.setProp', owner, nodeId, prop: 'plans', itemId: 'p_basic', field: 'name', value: 'Starter' }],
+        part('card')
+      )
+    ).toMatch(/selected part/);
   });
 
   it('never reaches the items of a list the placement fills from a collection', async () => {
     const { state, owner, nodeId, part } = await placed();
     const connected = structuredClone(state);
     (connected.pages[owner.id].nodes[nodeId] as InstanceNode).listSources = { plans: { collectionId: 'posts' } } as never;
-    expect(checkAuthority(connected, [{ type: 'instance.setProp', owner, nodeId, prop: 'plans', itemId: 'p_pro', field: 'name', value: 'Premium' }], part('card', 'p_pro'))).toMatch(/selected part/);
+    expect(
+      checkAuthority(
+        connected,
+        [{ type: 'instance.setProp', owner, nodeId, prop: 'plans', itemId: 'p_pro', field: 'name', value: 'Premium' }],
+        part('card', 'p_pro')
+      )
+    ).toMatch(/selected part/);
   });
 
   it('offers the selection tools for the text the part shows', async () => {
     const { state, owner, nodeId, part } = await placed();
     const a = part('actions');
     const tools = selectionTools(state, { owner, nodeId, partId: 'actions', texts: a.part!.texts });
-    const props = (tools?.find((t) => t.name === 'update_selected_props')?.parameters as { properties: { props: { properties: Record<string, unknown> } } }).properties.props.properties;
+    const props = (
+      tools?.find((t) => t.name === 'update_selected_props')?.parameters as {
+        properties: { props: { properties: Record<string, unknown> } };
+      }
+    ).properties.props.properties;
     expect(Object.keys(props)).toEqual(['label']);
     // A card offers its list, for the field it shows.
-    expect(selectionTools(state, { owner, nodeId, partId: 'card', itemId: 'p_pro', texts: part('card', 'p_pro').part!.texts })?.some((t) => t.name === 'edit_selected_list')).toBe(true);
+    expect(
+      selectionTools(state, { owner, nodeId, partId: 'card', itemId: 'p_pro', texts: part('card', 'p_pro').part!.texts })?.some(
+        (t) => t.name === 'edit_selected_list'
+      )
+    ).toBe(true);
     // Unread, the part offers no content to change.
-    expect(selectionTools(state, { owner, nodeId, partId: 'actions' })?.some((t) => t.name === 'update_selected_props') ?? false).toBe(false);
+    expect(selectionTools(state, { owner, nodeId, partId: 'actions' })?.some((t) => t.name === 'update_selected_props') ?? false).toBe(
+      false
+    );
   });
 });
 
@@ -471,7 +576,21 @@ describe('a selected container part of a code component (#2739)', () => {
     let s: ProjectState = createStarterState('business', 'Nested Parts', false);
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const names = (await codeContractNames(NESTED))!;
-    const made = applyOperations(s, [{ type: 'component.createCode', name: 'Hero', source: NESTED, properties: { heading: { type: 'string', label: 'Heading', default: 'Rooms' }, note: { type: 'string', label: 'Note', default: '' } } } as EditOperation], { codeNames: () => names });
+    const made = applyOperations(
+      s,
+      [
+        {
+          type: 'component.createCode',
+          name: 'Hero',
+          source: NESTED,
+          properties: {
+            heading: { type: 'string', label: 'Heading', default: 'Rooms' },
+            note: { type: 'string', label: 'Note', default: '' }
+          }
+        } as EditOperation
+      ],
+      { codeNames: () => names }
+    );
     const defId = made.results[0].definitionId as string;
     s = made.state;
     const ins = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId } as EditOperation]);
@@ -479,13 +598,32 @@ describe('a selected container part of a code component (#2739)', () => {
     const state = ins.state;
     const read = (await codePartTexts(NESTED))!;
     const part = (partId: string): Extract<Authority, { kind: 'selection' }> => {
-      const a = authorityFor({ owner, instancePath: [nodeId], nodeId: state.components[defId].parts[partId].nodeId, partId }, 'Hero', null, state);
+      const a = authorityFor(
+        { owner, instancePath: [nodeId], nodeId: state.components[defId].parts[partId].nodeId, partId },
+        'Hero',
+        null,
+        state
+      );
       if (a.kind !== 'selection' || !a.part) throw new Error('not a part');
       const own = read[partId];
-      return { ...a, part: { ...a.part, texts: { sourceHash: sourceHash(NESTED), paths: own?.paths ?? [], keep: own?.keep ?? [], perItem: own?.perItem ?? [], parts: own?.parts ?? [] } } };
+      return {
+        ...a,
+        part: {
+          ...a.part,
+          texts: {
+            sourceHash: sourceHash(NESTED),
+            paths: own?.paths ?? [],
+            keep: own?.keep ?? [],
+            perItem: own?.perItem ?? [],
+            parts: own?.parts ?? []
+          }
+        }
+      };
     };
     const style = (partId: string, type: 'node.setStyle' | 'node.resetStyles' = 'node.setStyle'): EditOperation =>
-      (type === 'node.setStyle' ? { type, owner, nodeId, partId, scope: 'base', property: 'objectFit', value: 'contain' } : { type, owner, nodeId, partId }) as EditOperation;
+      (type === 'node.setStyle'
+        ? { type, owner, nodeId, partId, scope: 'base', property: 'objectFit', value: 'contain' }
+        : { type, owner, nodeId, partId }) as EditOperation;
     return { state, part, style, read };
   }
 
@@ -503,7 +641,8 @@ describe('a selected container part of a code component (#2739)', () => {
     const renamed = `<script>\n\tlet { so_o: styles = undefined } = $props();\n</script>\n<div class={styles?.container}><img class={styles?.media} alt="" /></div>\n`;
     expect(await codePartTexts(renamed)).toEqual({ container: { paths: [], keep: [], perItem: [], parts: ['media'] } });
     // Every name the hooks are taken by is read: one used outside the container keeps the part out.
-    const twice = (outside: string, inside: string) => `<script>\n\tlet { so_o: a, so_o: b } = $props();\n</script>\n<img class={${outside}?.media} alt="" />\n<div class={${inside}?.container}><img class={${inside}?.media} alt="" /></div>\n`;
+    const twice = (outside: string, inside: string) =>
+      `<script>\n\tlet { so_o: a, so_o: b } = $props();\n</script>\n<img class={${outside}?.media} alt="" />\n<div class={${inside}?.container}><img class={${inside}?.media} alt="" /></div>\n`;
     expect((await codePartTexts(twice('a', 'b')))?.container?.parts ?? []).toEqual([]);
     expect((await codePartTexts(twice('b', 'a')))?.container?.parts ?? []).toEqual([]);
     const split = `<script>\n\tlet { so_o: a } = $props();\n\tlet { so_o: b } = $props();\n</script>\n<img class={b?.media} alt="" />\n<div class={a?.container}><img class={a?.media} alt="" /></div>\n`;
@@ -516,24 +655,44 @@ describe('a selected container part of a code component (#2739)', () => {
     // A key of an object pattern binds nothing by its name.
     const keyed = `<script>\n\timport SoImage from '../runtime/Image.svelte';\n\tlet { so_o, image } = $props();\n\tconst { SoImage: label } = { SoImage: 'x' };\n</script>\n<div class={so_o?.container} aria-label={label}><SoImage {image} class={so_o?.media} /></div>\n`;
     expect((await codePartTexts(keyed))?.container?.parts).toEqual(['media']);
-    const pack = JSON.parse(readFileSync(resolve(__dirname, '../../resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ name: string; source?: string }> };
+    const pack = JSON.parse(readFileSync(resolve(__dirname, '../../resources/packs/foundation/pack.json'), 'utf8')) as {
+      components: Array<{ name: string; source?: string }>;
+    };
     const hero = pack.components.find((c) => c.name === 'Split hero')!.source!;
-    expect((await codePartTexts(hero))!.container.parts).toEqual(['action', 'actions', 'eyebrow', 'heading', 'lead', 'media', 'secondaryAction']);
+    expect((await codePartTexts(hero))!.container.parts).toEqual([
+      'action',
+      'actions',
+      'eyebrow',
+      'heading',
+      'lead',
+      'media',
+      'secondaryAction'
+    ]);
     // The snippet that sets a clock range apart in the callout's words reads its own parameter, never the property (#3184).
     const callout = pack.components.find((c) => c.name === 'Callout box')!.source!;
     expect((await paths(callout))?.text).toEqual(['text']);
   });
 
   it('leaves out a part any of whose hooks may land outside, and every part when the hooks are read as a whole', async () => {
-    const at = async (body: string, props = 'flag = false, kind = \'\'') => {
-      const read = await codePartTexts(`<script>\n\timport Split from './Split.svelte';\n\timport SoImage from '../runtime/Image.svelte';\n\tlet { ${props}, so_o = undefined, so_oi = undefined, rows = [] } = $props();\n</script>\n${body}`);
+    const at = async (body: string, props = "flag = false, kind = ''") => {
+      const read = await codePartTexts(
+        `<script>\n\timport Split from './Split.svelte';\n\timport SoImage from '../runtime/Image.svelte';\n\tlet { ${props}, so_o = undefined, so_oi = undefined, rows = [] } = $props();\n</script>\n${body}`
+      );
       return read?.container?.parts ?? [];
     };
     // Given on a condition outside the container too, or to an item outside it.
-    expect(await at(`<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n<img class={flag && so_o?.media} alt="" />`)).toEqual([]);
-    expect(await at(`<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n{#each rows as row (row.id)}<img class={so_oi?.[row.id]?.media} alt="" />{/each}`)).toEqual([]);
+    expect(
+      await at(`<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n<img class={flag && so_o?.media} alt="" />`)
+    ).toEqual([]);
+    expect(
+      await at(
+        `<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n{#each rows as row (row.id)}<img class={so_oi?.[row.id]?.media} alt="" />{/each}`
+      )
+    ).toEqual([]);
     // In a snippet, which may render anywhere, or in or on a component that may show its content or class anywhere.
-    expect(await at(`<div class={so_o?.container}>{#snippet pic()}<img class={so_o?.media} alt="" />{/snippet}{@render pic()}</div>`)).toEqual([]);
+    expect(
+      await at(`<div class={so_o?.container}>{#snippet pic()}<img class={so_o?.media} alt="" />{/snippet}{@render pic()}</div>`)
+    ).toEqual([]);
     expect(await at(`<div class={so_o?.container}><Split><img class={so_o?.media} alt="" /></Split></div>`)).toEqual([]);
     expect(await at(`<div class={so_o?.container}><Split class={so_o?.media} /></div>`)).toEqual([]);
     // Read anywhere but in an element's class.
@@ -542,7 +701,11 @@ describe('a selected container part of a code component (#2739)', () => {
     // Read as a whole: any part may be anywhere.
     expect(await at(`<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n<p class={so_o?.[kind]}>x</p>`)).toEqual([]);
     // Worked into another class, inside another lookup, or on an element its code may move.
-    expect(await at(`<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n<aside class={'x-' + so_o?.container}><img class={so_o?.media} alt="" /></aside>`)).toEqual([]);
+    expect(
+      await at(
+        `<div class={so_o?.container}><img class={so_o?.media} alt="" /></div>\n<aside class={'x-' + so_o?.container}><img class={so_o?.media} alt="" /></aside>`
+      )
+    ).toEqual([]);
     expect(await at(`<div class={so_o?.container}><img class={kind[so_o?.media]} alt="" /></div>`)).toEqual([]);
     expect(await at(`<div class={so_o?.container}><img use:kind class={so_o?.media} alt="" /></div>`)).toEqual([]);
     expect(await at(`<div class={so_o?.container}><p bind:this={kind}><img class={so_o?.media} alt="" /></p></div>`)).toEqual([]);
@@ -550,14 +713,20 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(`<div class={so_o?.container}><img {...kind} class={so_o?.media} alt="" /></div>`)).toEqual([]);
     expect(await at(`<main use:kind><div class={so_o?.container}><img class={so_o?.media} alt="" /></div></main>`)).toEqual([]);
     expect(await at(`<p class={so_o?.container}><svelte:element this={kind} class={so_o?.media} /></p>`)).toEqual([]);
-    expect(await at(`<svelte:element this={kind}><div class={so_o?.container}><img class={so_o?.media} alt="" /></div></svelte:element>`)).toEqual([]);
+    expect(
+      await at(`<svelte:element this={kind}><div class={so_o?.container}><img class={so_o?.media} alt="" /></div></svelte:element>`)
+    ).toEqual([]);
     // An event handler of its own, or of an element between, may move it.
     expect(await at(`<div class={so_o?.container}><button class={so_o?.media} onclick={kind}>x</button></div>`)).toEqual([]);
     expect(await at(`<div class={so_o?.container}><p onclick={kind}><img class={so_o?.media} alt="" /></p></div>`)).toEqual([]);
     expect(await at(`<div class={so_o?.container} onclick={kind}><img class={so_o?.media} alt="" /></div>`)).toEqual(['media']);
-    expect(await at(`<div class={so_o?.container}><svelte:element this={kind}><img class={so_o?.media} alt="" /></svelte:element></div>`)).toEqual([]);
+    expect(
+      await at(`<div class={so_o?.container}><svelte:element this={kind}><img class={so_o?.media} alt="" /></svelte:element></div>`)
+    ).toEqual([]);
     // A tag chosen as it runs is the inner part's own element within plain containers.
-    expect(await at(`<div class={so_o?.container}><section><svelte:element this={kind} class={so_o?.media} /></section></div>`)).toEqual(['media']);
+    expect(await at(`<div class={so_o?.container}><section><svelte:element this={kind} class={so_o?.media} /></section></div>`)).toEqual([
+      'media'
+    ]);
     // A container whose spread may replace its class, or whose tag is chosen as it runs.
     expect(await at(`<div class={so_o?.container} {...{ class: 'x' }}><img class={so_o?.media} alt="" /></div>`)).toEqual([]);
     expect(await at(`<svelte:element this={kind} class={so_o?.container}><img class={so_o?.media} alt="" /></svelte:element>`)).toEqual([]);
@@ -565,9 +734,15 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(`<div class={flag ? so_o?.container : ''}><img class={so_o?.media} alt="" /></div>`)).toEqual([]);
     // The Builder's own picture keeps its class in place, an item's hook inside the container is inside it, and so is
     // a part that shares the container's element.
-    expect(await at(`<div class={so_o?.container}>{#each rows as row (row.id)}<SoImage image={row} class={[so_o?.media, so_oi?.[row.id]?.media]} />{/each}<p class={[so_o?.container, so_o?.note]}>x</p></div>`)).toEqual(['media', 'note']);
+    expect(
+      await at(
+        `<div class={so_o?.container}>{#each rows as row (row.id)}<SoImage image={row} class={[so_o?.media, so_oi?.[row.id]?.media]} />{/each}<p class={[so_o?.container, so_o?.note]}>x</p></div>`
+      )
+    ).toEqual(['media', 'note']);
     expect(await at(`<div class={[so_o?.container, so_o?.badge]}>x</div>`)).toEqual(['badge']);
-    expect(await at(`<div class={so_o?.container}>{#each rows as row (row.id)}<img class={so_oi?.[row.id]?.media} alt="" />{/each}</div>`)).toEqual(['media']);
+    expect(
+      await at(`<div class={so_o?.container}>{#each rows as row (row.id)}<img class={so_oi?.[row.id]?.media} alt="" />{/each}</div>`)
+    ).toEqual(['media']);
     // The root, which the placement also styles through its class, is never inside another part.
     expect(await at(`<div class={so_o?.container}><section class={so_o?.root}>x</section></div>`)).toEqual([]);
   });
@@ -575,10 +750,13 @@ describe('a selected container part of a code component (#2739)', () => {
   it('keeps an item’s heading inside its list’s parts where its tag is derived as one, and no other tag chosen as it runs (#2884)', async () => {
     const DERIVED = 'const itemHeading = $derived(`h${Math.min(Number(/^h([1-6])$/.exec(headingLevel)?.[1] ?? 2) + 1, 6)}`);';
     const at = async (body: string, extra = DERIVED) => {
-      const read = await codePartTexts(`<script>\n\tlet { headingLevel = 'h2', kind = '', so_o = undefined, so_oi = undefined, rows = [] } = $props();\n\t${extra}\n</script>\n${body}`);
+      const read = await codePartTexts(
+        `<script>\n\tlet { headingLevel = 'h2', kind = '', so_o = undefined, so_oi = undefined, rows = [] } = $props();\n\t${extra}\n</script>\n${body}`
+      );
       return read?.grid?.parts ?? [];
     };
-    const card = (tag: string) => `<ul class={so_o?.grid}>{#each rows as row (row.id)}<li class={so_o?.card}><svelte:element this={${tag}} class={so_o?.cardTitle}>{row.title}</svelte:element></li>{/each}</ul>`;
+    const card = (tag: string) =>
+      `<ul class={so_o?.grid}>{#each rows as row (row.id)}<li class={so_o?.card}><svelte:element this={${tag}} class={so_o?.cardTitle}>{row.title}</svelte:element></li>{/each}</ul>`;
     expect(await at(card('itemHeading'))).toEqual(['card', 'cardTitle']);
     // Any other tag chosen as it runs may be one the browser moves out of a list item (another item, say).
     expect(await at(card('kind'))).toEqual(['card']);
@@ -587,12 +765,28 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(card('itemHeading'), `${DERIVED}\n\t({ a: Math.min } = { a: () => 'li' });`)).toEqual(['card']);
     expect(await at(card('itemHeading'), `${DERIVED}\n\tconst Number = () => 'li';`)).toEqual(['card']);
     // The name taken again by the template: a list's index, or a bare let:.
-    expect(await at(`<ul class={so_o?.grid}>{#each rows as row, itemHeading (row.id)}<li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li>{/each}</ul>`)).toEqual(['card']);
-    expect(await at(`<ul class={so_o?.grid}><li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li></ul><Slot let:itemHeading />`)).toEqual(['card']);
+    expect(
+      await at(
+        `<ul class={so_o?.grid}>{#each rows as row, itemHeading (row.id)}<li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li>{/each}</ul>`
+      )
+    ).toEqual(['card']);
+    expect(
+      await at(
+        `<ul class={so_o?.grid}><li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li></ul><Slot let:itemHeading />`
+      )
+    ).toEqual(['card']);
     // Within an ordered list too.
-    expect(await at(`<ol class={so_o?.grid}><li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li></ol>`)).toEqual(['card', 'cardTitle']);
+    expect(
+      await at(
+        `<ol class={so_o?.grid}><li class={so_o?.card}><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></li></ol>`
+      )
+    ).toEqual(['card', 'cardTitle']);
     // A heading still never sits in a paragraph.
-    expect(await at(`<ul class={so_o?.grid}><li class={so_o?.card}><p><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></p></li></ul>`)).toEqual(['card']);
+    expect(
+      await at(
+        `<ul class={so_o?.grid}><li class={so_o?.card}><p><svelte:element this={itemHeading} class={so_o?.cardTitle}>x</svelte:element></p></li></ul>`
+      )
+    ).toEqual(['card']);
   });
 
   it('keeps the release’s card, row, step and name titles inside their lists’ parts', async () => {
@@ -627,8 +821,12 @@ describe('a selected container part of a code component (#2739)', () => {
   it('reaches no inner part without the reading, once the code changes, or with one item selected', async () => {
     const { state, part, style } = await nested();
     const read = part('container');
-    expect(checkAuthority(state, [style('media')], { ...read, part: { ...read.part!, texts: undefined } })).toMatch(/other than the selected one/);
-    expect(checkAuthority(state, [style('media')], { ...read, part: { ...read.part!, texts: { ...read.part!.texts!, sourceHash: 'deadbeef' } } })).toMatch(/other than the selected one/);
+    expect(checkAuthority(state, [style('media')], { ...read, part: { ...read.part!, texts: undefined } })).toMatch(
+      /other than the selected one/
+    );
+    expect(
+      checkAuthority(state, [style('media')], { ...read, part: { ...read.part!, texts: { ...read.part!.texts!, sourceHash: 'deadbeef' } } })
+    ).toMatch(/other than the selected one/);
     expect(checkAuthority(state, [style('media')], { ...read, part: { ...read.part!, itemId: 'i_one' } })).toMatch(/selected/);
     // A reading that names the root, or a part the component no longer declares, gives neither.
     const wide = { ...read, part: { ...read.part!, texts: { ...read.part!.texts!, parts: ['root', 'gone', 'media'] } } };
@@ -648,11 +846,21 @@ describe('a selected container part of a code component (#2739)', () => {
     const tools = selectionTools(state, { owner, nodeId, partId: 'container', texts: a.part!.texts });
     const style = tools?.find((t) => t.name === 'style_selected_element')?.parameters as { properties: { partId: { enum: string[] } } };
     expect(style.properties.partId.enum.sort()).toEqual(['container', 'heading', 'media']);
-    const described = describeSelection(state, { owner, instancePath: [nodeId], nodeId: 'container', partId: 'container' }, { texts: a.part!.texts });
+    const described = describeSelection(
+      state,
+      { owner, instancePath: [nodeId], nodeId: 'container', partId: 'container' },
+      { texts: a.part!.texts }
+    );
     expect(described?.scope).toMatch(/and those of the parts inside it \(heading, media\)/);
     // With no text of its own, the part is told it may style them too.
-    const styleOnly = describeSelection(state, { owner, instancePath: [nodeId], nodeId: 'container', partId: 'container' }, { texts: { ...a.part!.texts!, paths: [] } });
+    const styleOnly = describeSelection(
+      state,
+      { owner, instancePath: [nodeId], nodeId: 'container', partId: 'container' },
+      { texts: { ...a.part!.texts!, paths: [] } }
+    );
     expect(described?.scope).not.toEqual(styleOnly?.scope);
-    expect(styleOnly?.scope).toBe("Only this part's own styles and those of the parts inside it (heading, media): its code marks no text inside it that only it shows. Anything else needs the user to approve a wider change first.");
+    expect(styleOnly?.scope).toBe(
+      "Only this part's own styles and those of the parts inside it (heading, media): its code marks no text inside it that only it shows. Anything else needs the user to approve a wider change first."
+    );
   });
 });

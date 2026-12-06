@@ -38,7 +38,8 @@ function sections(packageJson: string | null): Partial<Record<Section, Record<st
 /** Where npm counts a package named in several sections: an optional one is also listed as a dependency (npm's own order). */
 const SECTION_ORDER: readonly Section[] = ['devDependencies', 'optionalDependencies', 'dependencies', 'peerDependencies'];
 /** The section of package.json that declares `name`, as npm counts it, or null when none does. */
-const sectionOf = (deps: ReturnType<typeof sections>, name: string): Section | null => SECTION_ORDER.find((s) => !!deps[s] && Object.hasOwn(deps[s]!, name)) ?? null;
+const sectionOf = (deps: ReturnType<typeof sections>, name: string): Section | null =>
+  SECTION_ORDER.find((s) => !!deps[s] && Object.hasOwn(deps[s]!, name)) ?? null;
 
 /**
  * The packages `packageJson` (the project's in `dir`) declares, each with the version set up in its website tools, or
@@ -56,7 +57,13 @@ export async function listPackages(dir: string, packageJson: string | null): Pro
         .readFile(join(modules, name, 'package.json'), 'utf8')
         .then((t) => (JSON.parse(t) as { version?: unknown }).version)
         .catch(() => null);
-      list.push({ name, wanted: typeof wanted === 'string' ? wanted : '', section, installed: typeof installed === 'string' ? installed : null, tool: WEBSITE_TOOL_PACKAGES.has(name) });
+      list.push({
+        name,
+        wanted: typeof wanted === 'string' ? wanted : '',
+        section,
+        installed: typeof installed === 'string' ? installed : null,
+        tool: WEBSITE_TOOL_PACKAGES.has(name)
+      });
     }
   return list.sort((a, b) => Number(a.tool) - Number(b.tool) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
@@ -78,8 +85,10 @@ export function placeOf(packageJson: string | null, name: string): string | null
   if (!section) return null;
   let optional = false;
   try {
-    const meta = (JSON.parse(packageJson ?? '') as { peerDependenciesMeta?: Record<string, { optional?: unknown } | undefined> }).peerDependenciesMeta;
-    optional = section === 'peerDependencies' && !!meta && typeof meta === 'object' && Object.hasOwn(meta, name) && meta[name]?.optional === true;
+    const meta = (JSON.parse(packageJson ?? '') as { peerDependenciesMeta?: Record<string, { optional?: unknown } | undefined> })
+      .peerDependenciesMeta;
+    optional =
+      section === 'peerDependencies' && !!meta && typeof meta === 'object' && Object.hasOwn(meta, name) && meta[name]?.optional === true;
   } catch {
     /* unread, as sections() has it */
   }
@@ -113,7 +122,6 @@ function registrySpec(spec: string): ParsedSpec | null {
   return npmModule<(n: string) => { validForOldPackages: boolean }>('validate-npm-package-name')(name).validForOldPackages ? parsed : null;
 }
 
-
 /**
  * What npm is asked to do for `change` (from the editor, so checked as it comes) to the packages `packageJson`
  * declares: install a registry package, by name with an optional version, range or tag, keeping one the project has
@@ -136,20 +144,29 @@ export function packageRequest(change: unknown, packageJson: string | null): Pac
     const spec = parsed?.name ? (version && version !== '*' ? `${parsed.name}@${version}` : parsed.name) : '';
     // What npm is given is checked as npm will read it, not only as it was typed (`demo@ .` would be `demo@.`, a folder).
     const given = spec ? registrySpec(spec) : null;
-    if (!parsed?.name || given?.name !== parsed.name) return { ok: false, message: `“${raw}” isn’t a package from npm. Type a package’s name, with a version if you like, ${EXAMPLE}.` };
+    if (!parsed?.name || given?.name !== parsed.name)
+      return { ok: false, message: `“${raw}” isn’t a package from npm. Type a package’s name, with a version if you like, ${EXAMPLE}.` };
     const name = parsed.name;
     const refused = own(name);
     if (refused) return { ok: false, message: refused };
     const section = sectionOf(deps, name);
     // A new package is a dependency. One the project has stays where package.json keeps it (an optional peer stays an
     // optional peer), as npm keeps it when told no section; its save options can't be combined.
-    return { ok: true, verb: section ? 'update' : 'add', name, command: 'install', options: ['--save-exact', ...(section ? [] : ['--save-prod'])], spec };
+    return {
+      ok: true,
+      verb: section ? 'update' : 'add',
+      name,
+      command: 'install',
+      options: ['--save-exact', ...(section ? [] : ['--save-prod'])],
+      spec
+    };
   }
   if (typeof c.remove === 'string') {
     const name = c.remove;
     const refused = own(name);
     if (refused) return { ok: false, message: refused };
-    if (packageOf(name) !== name || !sectionOf(deps, name)) return { ok: false, message: `The project doesn’t have the package “${name}”.` };
+    if (packageOf(name) !== name || !sectionOf(deps, name))
+      return { ok: false, message: `The project doesn’t have the package “${name}”.` };
     return { ok: true, verb: 'remove', name, command: 'uninstall', options: [], spec: name };
   }
   return { ok: false, message: `Type the name of a package, ${EXAMPLE}.` };
@@ -160,9 +177,12 @@ export function packageFailure(req: Extract<PackageRequest, { ok: true }>, e: un
   const code = (e as { code?: unknown } | null)?.code;
   const detail = ((e as Error | null)?.message ?? String(e)).replace(/^Installing dependencies failed \(exit [^)]*\)\.\s*/, '').trim();
   if (code === 'E404') return `npm has no package called “${req.name}”. Check its name, then try again.`;
-  if (code === 'ETARGET') return `“${req.name}” has no version that matches “${req.spec.slice(req.name.length + 1)}”. Check the version, or leave it out to get the latest.`;
-  if (code === NPM_STALLED) return `npm stopped making progress while it worked out the change, so it was stopped. Check the internet connection, then try again.`;
-  if (typeof code === 'string' && NETWORK_CODES.includes(code)) return `The npm registry couldn’t be reached (${code}). Check the internet connection, then try again.`;
+  if (code === 'ETARGET')
+    return `“${req.name}” has no version that matches “${req.spec.slice(req.name.length + 1)}”. Check the version, or leave it out to get the latest.`;
+  if (code === NPM_STALLED)
+    return `npm stopped making progress while it worked out the change, so it was stopped. Check the internet connection, then try again.`;
+  if (typeof code === 'string' && NETWORK_CODES.includes(code))
+    return `The npm registry couldn’t be reached (${code}). Check the internet connection, then try again.`;
   if (code === 'ERESOLVE') return `“${req.name}” doesn’t fit with the project’s other packages: ${detail}`;
   return `npm couldn’t ${req.verb} “${req.name}”${detail ? `: ${detail}` : '.'}`;
 }

@@ -12,7 +12,11 @@ function checkEnv(): Record<string, string> {
 }
 
 export const toolsChecker = createToolsChecker(() =>
-  utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'tools-worker.js'), [], { serviceName: 'SiteOrigin tools check', env: checkEnv(), stdio: 'ignore' })
+  utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'tools-worker.js'), [], {
+    serviceName: 'SiteOrigin tools check',
+    env: checkEnv(),
+    stdio: 'ignore'
+  })
 );
 
 /** End the check's process (the app is quitting). */

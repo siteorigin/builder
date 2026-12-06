@@ -23,7 +23,9 @@ vi.mock('../../src/main/settings', () => ({
 }));
 // A preview server that says it is ready when started, and publishes a revision only when the test says so: with the
 // ticket of the last notification it was given, unless the test names an earlier one.
-const servers = vi.hoisted(() => [] as Array<{ publish(revision: number, ticket?: number): void; notices: Array<[number, number]>; stopped: boolean }>);
+const servers = vi.hoisted(
+  () => [] as Array<{ publish(revision: number, ticket?: number): void; notices: Array<[number, number]>; stopped: boolean }>
+);
 vi.mock('../../src/main/runtime/manager', () => ({
   nativeCheckStuck: () => false,
   dependenciesReady: async () => true,
@@ -85,7 +87,10 @@ async function opened() {
   dirs.push(parent);
   const c = new Controller(() => null);
   controllers.push(c);
-  expect(await c.create({ name: 'Kloof Light Studio', parentDir: parent, starter: 'blank', sampleImages: false })).toEqual({ ok: true, workspaceKey: expect.any(String) });
+  expect(await c.create({ name: 'Kloof Light Studio', parentDir: parent, starter: 'blank', sampleImages: false })).toEqual({
+    ok: true,
+    workspaceKey: expect.any(String)
+  });
   // The preview comes up serving the project as it is.
   for (let i = 0; i < 200 && !servers.length; i++) await new Promise((r) => setTimeout(r, 10));
   expect(servers).toHaveLength(1);

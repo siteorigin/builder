@@ -59,7 +59,11 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -69,19 +73,30 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         load: (id) => (id === '\0entry' ? ENTRY : null)
       }
     ],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The panels did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 /** A posts collection (with its Categories grouping) and a component with a property, a choice and two UI states. */
 function project(): { state: ProjectState; definition: string } {
   let state = createStarterState('blank', 'Rows', false);
   const owner = { kind: 'page' as const, id: state.site.homePageId };
-  let r = applyOperations(state, [{ type: 'collection.create', collectionId: 'posts' }, { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
+  let r = applyOperations(state, [
+    { type: 'collection.create', collectionId: 'posts' },
+    { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }
+  ]);
   r = applyOperations(r.state, [{ type: 'component.createFromNode', owner, nodeId: r.results[1].nodeId as string, name: 'Promo' }]);
   const definition = r.results[0].definitionId as string;
   state = structuredClone(r.state);
@@ -89,7 +104,15 @@ function project(): { state: ProjectState; definition: string } {
   def.properties = { heading: { type: 'string', label: 'Heading', default: 'Hello' } };
   def.variantAxes = { tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark' } } } };
   def.state = {
-    plan: { type: 'enum', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly' }], initial: 'monthly' },
+    plan: {
+      type: 'enum',
+      label: 'Plan',
+      options: [
+        { value: 'monthly', label: 'Monthly' },
+        { value: 'yearly', label: 'Yearly' }
+      ],
+      initial: 'monthly'
+    },
     open: { type: 'boolean', label: 'Open', initial: false }
   } as typeof def.state;
   return { state, definition };
@@ -102,7 +125,9 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
   let errors: string[];
   const { state, definition } = project();
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
-  const versions = { list: [{ id: 'v1', name: 'Before launch', time: '2026-11-20T09:00:00.000Z', auto: false, pages: 1, bytes: 1000, missing: [] }] };
+  const versions = {
+    list: [{ id: 'v1', name: 'Before launch', time: '2026-11-20T09:00:00.000Z', auto: false, pages: 1, bytes: 1000, missing: [] }]
+  };
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);

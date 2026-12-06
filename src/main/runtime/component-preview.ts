@@ -7,7 +7,14 @@
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { COMPONENT_PREVIEW_ROUTE, ISOLATED_DIR, PREVIEW_KEY, PREVIEW_OWNER_KINDS, type ComponentPreviewSpec, type PreviewPlacement } from '@shared/component-preview';
+import {
+  COMPONENT_PREVIEW_ROUTE,
+  ISOLATED_DIR,
+  PREVIEW_KEY,
+  PREVIEW_OWNER_KINDS,
+  type ComponentPreviewSpec,
+  type PreviewPlacement
+} from '@shared/component-preview';
 import type { FileMap } from '@generator/index';
 import { renameReplacing, safeJoin } from '../project/fsutil';
 
@@ -24,9 +31,17 @@ export function previewSpec(v: unknown): ComponentPreviewSpec | null {
   if (variants && !Object.values(variants).every((o) => typeof o === 'string')) return null;
   if (dir !== undefined && dir !== 'rtl') return null;
   // A placement's content is shown as it is saved, in place of sample values, for one of the project's own definitions.
-  if (placement !== undefined && (!wellFormedPlacement(placement, id) || props !== undefined || definitionId === undefined || componentId !== undefined)) return null;
+  if (
+    placement !== undefined &&
+    (!wellFormedPlacement(placement, id) || props !== undefined || definitionId === undefined || componentId !== undefined)
+  )
+    return null;
   // An item state is previewed at the position of an item.
-  if (states && !Object.values(states).every((o) => typeof o === 'string' || typeof o === 'boolean' || (Number.isSafeInteger(o) && (o as number) >= 0))) return null;
+  if (
+    states &&
+    !Object.values(states).every((o) => typeof o === 'string' || typeof o === 'boolean' || (Number.isSafeInteger(o) && (o as number) >= 0))
+  )
+    return null;
   try {
     if (JSON.stringify(v).length > MAX_SPEC_CHARS) return null;
   } catch {
@@ -52,7 +67,8 @@ function wellFormedPlacement(v: unknown, id: (x: unknown) => boolean): v is Prev
   const { owner, nodeId } = v as Record<string, unknown>;
   if (!owner || typeof owner !== 'object' || Array.isArray(owner)) return false;
   const { kind, id: ownerId } = owner as Record<string, unknown>;
-  if (!PREVIEW_OWNER_KINDS.includes(kind as never) || ownerId === undefined || !id(ownerId) || nodeId === undefined || !id(nodeId)) return false;
+  if (!PREVIEW_OWNER_KINDS.includes(kind as never) || ownerId === undefined || !id(ownerId) || nodeId === undefined || !id(nodeId))
+    return false;
   // The shared header and footer are the only trees of their kind.
   return kind !== 'shell' || ownerId === 'header' || ownerId === 'footer';
 }

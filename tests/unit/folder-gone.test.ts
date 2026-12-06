@@ -42,7 +42,12 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
-type Watching = { watchers: FolderWatch[]; stageWatchers: FolderWatch[]; watchStageSources(s: unknown): void; attach(s: unknown, workspace: object, runtime: object): Promise<void> };
+type Watching = {
+  watchers: FolderWatch[];
+  stageWatchers: FolderWatch[];
+  watchStageSources(s: unknown): void;
+  attach(s: unknown, workspace: object, runtime: object): Promise<void>;
+};
 
 /** The watches of `c`: the document watches (controller/external-changes.ts) and the preview's copy's (the lifecycle's). */
 function watching(c: InstanceType<typeof Controller>): Watching {
@@ -61,7 +66,8 @@ function watching(c: InstanceType<typeof Controller>): Watching {
 }
 
 /** The look a watch asks for when it reports anything (the app's own timed look is not one). */
-const watchLook = (c: InstanceType<typeof Controller>) => vi.spyOn(partOf<{ checkFolderSoon(s: unknown): void }>(c, 'external'), 'checkFolderSoon');
+const watchLook = (c: InstanceType<typeof Controller>) =>
+  vi.spyOn(partOf<{ checkFolderSoon(s: unknown): void }>(c, 'external'), 'checkFolderSoon');
 
 /** A project open for editing, its watches running. No preview is started. */
 async function openProject() {
@@ -115,7 +121,10 @@ describe('an open project whose folder goes away', { timeout: 30_000 }, () => {
     // The watches usually report it; a busy Mac sometimes never does, and then the app's slow look finds it.
     vi.advanceTimersByTime(LOCK_HEARTBEAT_MS);
     await expectReportedGone(c);
-    expect(sent).toContainEqual(['project:changed', expect.objectContaining({ readOnly: expect.objectContaining({ reason: expect.stringMatching(/project folder is gone/i) }) })]);
+    expect(sent).toContainEqual([
+      'project:changed',
+      expect.objectContaining({ readOnly: expect.objectContaining({ reason: expect.stringMatching(/project folder is gone/i) }) })
+    ]);
     expect((await c.closeProject()).ok).toBe(true);
     expect(c.session).toBeNull();
     expect(sent.map(([channel]) => channel)).toContain('project:closed');

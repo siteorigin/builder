@@ -6,7 +6,12 @@
 export type CopyMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/avif';
 
 /** The extension a copy in each format is stored under. */
-export const COPY_EXTENSIONS: Record<CopyMime, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' };
+export const COPY_EXTENSIONS: Record<CopyMime, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/avif': 'avif'
+};
 
 /** Whether a picture of this type can have responsive copies at all. */
 export const isCopyMime = (mime: unknown): mime is CopyMime => typeof mime === 'string' && Object.hasOwn(COPY_EXTENSIONS, mime);

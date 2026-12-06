@@ -152,7 +152,10 @@ function shapeProblem(v: unknown, depth = 0): string | null {
 }
 
 const ID = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/);
-const TOKEN_ID = z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/).max(120);
+const TOKEN_ID = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/)
+  .max(120);
 
 /**
  * The parts of a definition reading a package relies on. What else they hold is checked when they are imported.
@@ -164,11 +167,17 @@ const definition = z
     componentId: z.string().max(160),
     kind: z.enum(['managed', 'code']),
     owner: z.enum(['theme', 'project']),
-    name: z.string().min(1).max(80).refine((n) => n.trim().length > 0, 'a component needs a name'),
+    name: z
+      .string()
+      .min(1)
+      .max(80)
+      .refine((n) => n.trim().length > 0, 'a component needs a name'),
     description: z.string().max(1000).optional(),
     properties: z.record(z.string(), z.object({ type: z.string() }).loose()),
     parts: z.record(z.string(), z.object({ nodeId: z.string() }).loose()).optional(),
-    tree: z.object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.object({ id: z.string(), kind: z.string() }).loose()) }).optional(),
+    tree: z
+      .object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.object({ id: z.string(), kind: z.string() }).loose()) })
+      .optional(),
     source: z.string().max(MAX_COMPONENT_SOURCE).optional(),
     sourcePath: z.string().max(200).optional(),
     dependencies: z.array(z.string()).max(MAX_PACKAGE_DEFINITIONS).optional()
@@ -188,7 +197,11 @@ const packageSchema = z.object({
       z.object({
         id: TOKEN_ID,
         group: z.enum(['color', 'font', 'text', 'space', 'container', 'radius', 'shadow', 'border']),
-        label: z.string().min(1).max(80).refine((n) => n.trim().length > 0, 'a style needs a name'),
+        label: z
+          .string()
+          .min(1)
+          .max(80)
+          .refine((n) => n.trim().length > 0, 'a style needs a name'),
         description: z.string().max(200).optional(),
         custom: z.boolean(),
         value: z.unknown(),
@@ -245,14 +258,18 @@ export function decodeComponentPackage(text: string): ComponentPackage {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw as { format?: unknown }).format !== COMPONENT_PACKAGE_FORMAT)
     refuse('it is not a SiteOrigin Builder component package.');
   const version = (raw as { version?: unknown }).version;
-  if (typeof version === 'number' && version > COMPONENT_PACKAGE_VERSION) refuse('it was made by a newer version of SiteOrigin Builder. Update the app to import it.');
+  if (typeof version === 'number' && version > COMPONENT_PACKAGE_VERSION)
+    refuse('it was made by a newer version of SiteOrigin Builder. Update the app to import it.');
   const shape = shapeProblem(raw);
   if (shape) refuse(`${shape}.`);
   // Judged before the rest of its shape, which another format may not share: the refusal says which format it is.
   const definitions = (raw as { definitions?: unknown }).definitions;
   for (const d of Array.isArray(definitions) ? (definitions as Array<{ schemaVersion?: unknown; name?: unknown } | null>) : []) {
     const found = d?.schemaVersion;
-    if (isOtherFormat(found)) refuse(formatRefusal(typeof d!.name === 'string' && d!.name ? `its component “${d!.name.slice(0, 80)}”` : 'one of its components', found));
+    if (isOtherFormat(found))
+      refuse(
+        formatRefusal(typeof d!.name === 'string' && d!.name ? `its component “${d!.name.slice(0, 80)}”` : 'one of its components', found)
+      );
   }
   const parsed = packageSchema.safeParse(raw);
   if (!parsed.success) {
@@ -269,13 +286,28 @@ export function decodeComponentPackage(text: string): ComponentPackage {
       seen.add(id);
     }
   };
-  unique(pkg.definitions.map((d) => d.id), 'component');
-  unique(pkg.tokens.map((t) => t.id), 'site style');
-  unique(pkg.images.map((i) => i.id), 'image');
-  unique((pkg.fonts ?? []).map((f) => f.toLowerCase()), 'font');
+  unique(
+    pkg.definitions.map((d) => d.id),
+    'component'
+  );
+  unique(
+    pkg.tokens.map((t) => t.id),
+    'site style'
+  );
+  unique(
+    pkg.images.map((i) => i.id),
+    'image'
+  );
+  unique(
+    (pkg.fonts ?? []).map((f) => f.toLowerCase()),
+    'font'
+  );
   // Compared as a disk that ignores case and Unicode composition compares names.
   const fold = (path: string) => path.normalize('NFC').toLowerCase();
-  unique((pkg.files ?? []).map((f) => fold(f.path)), 'file');
+  unique(
+    (pkg.files ?? []).map((f) => fold(f.path)),
+    'file'
+  );
   if (!pkg.definitions.some((d) => d.id === pkg.rootId)) refuse('the component it is for is missing from it.');
   let codeBytes = 0;
   const folded = new Set((pkg.files ?? []).map((f) => fold(f.path)));
@@ -287,17 +319,24 @@ export function decodeComponentPackage(text: string): ComponentPackage {
     codeBytes += bytes;
     // A file and a folder of the same name can't both land.
     const parts = fold(f.path).split('/');
-    for (let i = 3; i < parts.length; i++) if (folded.has(parts.slice(0, i).join('/'))) refuse(`it carries ${parts.slice(0, i).join('/')} both as a file and as a folder.`);
+    for (let i = 3; i < parts.length; i++)
+      if (folded.has(parts.slice(0, i).join('/'))) refuse(`it carries ${parts.slice(0, i).join('/')} both as a file and as a folder.`);
   }
   if (codeBytes > MAX_PACKAGE_FILES_BYTES) refuse(`its code files add up to more than ${MAX_PACKAGE_FILES_BYTES / 1024 / 1024} MB.`);
   let bytes = 0;
-  for (const img of pkg.images) bytes += Math.floor((img.data.length * 3) / 4) - (img.data.endsWith('==') ? 2 : img.data.endsWith('=') ? 1 : 0);
+  for (const img of pkg.images)
+    bytes += Math.floor((img.data.length * 3) / 4) - (img.data.endsWith('==') ? 2 : img.data.endsWith('=') ? 1 : 0);
   if (bytes > MAX_PACKAGE_IMAGES_BYTES) refuse(`its images add up to more than ${MAX_PACKAGE_IMAGES_BYTES / 1024 / 1024} MB.`);
   return pkg;
 }
 
 /** The file name a package of a component is offered under: "Pricing table.socomponent.json". */
 export function packageFileName(name: string): string {
-  const base = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Component';
+  const base =
+    name
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80) || 'Component';
   return `${base}${COMPONENT_PACKAGE_SUFFIX}`;
 }

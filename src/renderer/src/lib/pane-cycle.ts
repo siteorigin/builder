@@ -48,7 +48,13 @@ export function notePaneFocus(el: Element | null): void {
   const pane = paneOf(el);
   // The page itself is remembered as the canvas around it: its own controls are the site's.
   // Nor a view's holder, focused only for want of a control: once it has one, F6 lands there instead.
-  if (!pane || !(el instanceof HTMLElement) || el instanceof HTMLIFrameElement || el.matches('.post-writer-holder, .seo-view-holder, .site-settings-holder')) return;
+  if (
+    !pane ||
+    !(el instanceof HTMLElement) ||
+    el instanceof HTMLIFrameElement ||
+    el.matches('.post-writer-holder, .seo-view-holder, .site-settings-holder')
+  )
+    return;
   const doc = el.ownerDocument;
   last.set(doc, { ...last.get(doc), [pane]: el });
 }
@@ -92,7 +98,9 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
     const box = column?.querySelector<HTMLElement>('.composer textarea');
     // Else its heading: a column with nothing to press (a collaborator's AI turned off) is still visited.
     const title = column?.querySelector<HTMLElement>('.ai-column-title');
-    return canFocus(box) ? box : (firstStop(column?.querySelector('.ai-column-body')) ?? firstStop(column) ?? (canFocus(title) ? title : null));
+    return canFocus(box)
+      ? box
+      : (firstStop(column?.querySelector('.ai-column-body')) ?? firstStop(column) ?? (canFocus(title) ? title : null));
   }
   if (pane === 'rightRail') {
     // The right rail's one Tab stop: the button last used, or the shown view's.
@@ -101,7 +109,9 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
   }
   // The view the right panel shows: its first control, else its heading, else its line saying there is nothing to inspect.
   const view = editor.querySelector<HTMLElement>('#editor-dock > .dock-panel:not([hidden])');
-  const fallback = [...(view?.querySelectorAll<HTMLElement>('h3[tabindex="-1"], .insp-workspace-note[tabindex="-1"]') ?? [])].find(canFocus);
+  const fallback = [...(view?.querySelectorAll<HTMLElement>('h3[tabindex="-1"], .insp-workspace-note[tabindex="-1"]') ?? [])].find(
+    canFocus
+  );
   return firstStop(view) ?? fallback ?? null;
 }
 

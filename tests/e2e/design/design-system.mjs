@@ -35,7 +35,12 @@ async function clipOf(selector, pad = 20) {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - pad));
   const y = Math.max(0, Math.floor(box.y - pad));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + pad * 2)), height: Math.min(size.height - y, Math.ceil(box.height + pad * 2)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + pad * 2)),
+    height: Math.min(size.height - y, Math.ceil(box.height + pad * 2))
+  };
 }
 
 /** Capture a state; `check` must be visible at the moment of capture, in each theme. */
@@ -44,7 +49,11 @@ async function shot(state, check, { themes = BOTH, clip = '.modal', pad = 20, ke
     await win.emulateMedia({ colorScheme: theme });
     if (!keepPointer) await win.mouse.move(4, 4);
     await pause(280);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const area = clip === null ? {} : { clip: typeof clip === 'string' ? await clipOf(clip, pad) : clip };
@@ -57,7 +66,8 @@ async function shot(state, check, { themes = BOTH, clip = '.modal', pad = 20, ke
 
 // ---- The specimen: every shared treatment side by side, on the app's own stylesheet ----
 await win.evaluate(() => {
-  const icon = (d) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const icon = (d) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const plus = icon('<path d="M5 12h14M12 5v14"/>');
   const trash = icon('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>');
   const gear = icon('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>');
@@ -67,32 +77,52 @@ await win.evaluate(() => {
   const check = icon('<path d="M20 6L9 17l-5-5"/>');
   const info = icon('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>');
   const x = icon('<path d="M18 6L6 18M6 6l12 12"/>');
-  const group = (title, body, span = 1) => `<section style="grid-column:span ${span};display:flex;flex-direction:column;gap:10px;min-width:0"><h3 style="margin:0;font-size:11px;font-weight:600;color:var(--text-3)">${title}</h3>${body}</section>`;
+  const group = (title, body, span = 1) =>
+    `<section style="grid-column:span ${span};display:flex;flex-direction:column;gap:10px;min-width:0"><h3 style="margin:0;font-size:11px;font-weight:600;color:var(--text-3)">${title}</h3>${body}</section>`;
   const row = (body) => `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">${body}</div>`;
   const btn = (cls, label, attrs = '') => `<button class="btn ${cls}" ${attrs}>${label}</button>`;
-  const variants = [['', 'Secondary'], ['btn-primary', 'Primary'], ['btn-ghost', 'Ghost'], ['btn-danger', 'Danger'], ['btn-danger-fill', 'Delete']];
+  const variants = [
+    ['', 'Secondary'],
+    ['btn-primary', 'Primary'],
+    ['btn-ghost', 'Ghost'],
+    ['btn-danger', 'Danger'],
+    ['btn-danger-fill', 'Delete']
+  ];
   const seg = (mode, opts, picked, full = false) =>
     `<div class="segmented${full ? ' full' : ''}" role="${mode === 'radio' ? 'radiogroup' : 'group'}" aria-label="${mode}">${opts
-      .map((o, i) => (mode === 'radio' ? `<button role="radio" aria-checked="${i === picked}" tabindex="${i === picked ? 0 : -1}">${o}</button>` : `<button aria-pressed="${i === picked}">${o}</button>`))
+      .map((o, i) =>
+        mode === 'radio'
+          ? `<button role="radio" aria-checked="${i === picked}" tabindex="${i === picked ? 0 : -1}">${o}</button>`
+          : `<button aria-pressed="${i === picked}">${o}</button>`
+      )
       .join('')}</div>`;
-  const field = (label, control, note = '') => `<div class="field"><label><span class="grow">${label}</span></label>${control}${note}</div>`;
-  const head = (ico, title) => `<div class="modal" style="animation:none;width:100%;max-height:none;box-shadow:none"><div class="modal-head">${ico}<h2 class="grow">${title}</h2><button class="icon-btn" aria-label="Close">${x}</button></div></div>`;
+  const field = (label, control, note = '') =>
+    `<div class="field"><label><span class="grow">${label}</span></label>${control}${note}</div>`;
+  const head = (ico, title) =>
+    `<div class="modal" style="animation:none;width:100%;max-height:none;box-shadow:none"><div class="modal-head">${ico}<h2 class="grow">${title}</h2><button class="icon-btn" aria-label="Close">${x}</button></div></div>`;
   const el = document.createElement('div');
   el.id = 'ds-specimen';
-  el.style.cssText = 'position:fixed;inset:0;z-index:2000;overflow:hidden;padding:22px 26px;background:var(--bg);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px 26px;align-content:start';
+  el.style.cssText =
+    'position:fixed;inset:0;z-index:2000;overflow:hidden;padding:22px 26px;background:var(--bg);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px 26px;align-content:start';
   el.innerHTML = [
     group('Buttons, rest', variants.map(([c, l]) => row(btn(c, l) + btn(`${c} btn-sm`, l))).join('')),
     group('Buttons, disabled', variants.map(([c, l]) => row(btn(c, l, 'disabled') + btn(`${c} btn-sm`, l, 'disabled'))).join('')),
     group(
       'Icon buttons',
-      row(`<button class="icon-btn" aria-label="Rest">${gear}</button><button class="icon-btn" aria-pressed="true" aria-label="Pressed">${gear}</button><button class="icon-btn" disabled aria-label="Disabled">${gear}</button><button class="icon-btn sm" aria-label="Small">${x}</button><button class="icon-btn sm" disabled aria-label="Small disabled">${x}</button>`) +
+      row(
+        `<button class="icon-btn" aria-label="Rest">${gear}</button><button class="icon-btn" aria-pressed="true" aria-label="Pressed">${gear}</button><button class="icon-btn" disabled aria-label="Disabled">${gear}</button><button class="icon-btn sm" aria-label="Small">${x}</button><button class="icon-btn sm" disabled aria-label="Small disabled">${x}</button>`
+      ) +
         row(btn('', `${plus} Add`) + btn('btn-primary', `${plus} Add`) + btn('', `${trash} Remove`, 'disabled')) +
         row('<span class="kbd">⌘K</span><span class="kbd">Esc</span><span class="spinner"></span>')
     ),
     group(
       'Badges',
-      row(`<span class="badge">Undone</span><span class="badge accent">Selected</span><span class="badge green">${check} Shared</span><span class="badge amber">Site-wide</span><span class="badge">Draft</span><span class="badge plum">${box} Component</span><span class="badge red">${alert} Broken</span>`) +
-        row('<span class="switch" role="switch" aria-checked="false" style="display:inline-block"></span><span class="switch" role="switch" aria-checked="true" style="display:inline-block"></span>')
+      row(
+        `<span class="badge">Undone</span><span class="badge accent">Selected</span><span class="badge green">${check} Shared</span><span class="badge amber">Site-wide</span><span class="badge">Draft</span><span class="badge plum">${box} Component</span><span class="badge red">${alert} Broken</span>`
+      ) +
+        row(
+          '<span class="switch" role="switch" aria-checked="false" style="display:inline-block"></span><span class="switch" role="switch" aria-checked="true" style="display:inline-block"></span>'
+        )
     ),
     group(
       'Inputs',
@@ -103,8 +133,16 @@ await win.evaluate(() => {
     ),
     group(
       'Errors and hints',
-      field('Address', '<input class="input" value="not a server address" aria-invalid="true">', '<div class="field-error">Enter a full address, like http://localhost:1234/v1.</div>') +
-        field('Page title', '<input class="input" value="">', '<div class="field-hint">Shown in the browser tab and in search results.</div>') +
+      field(
+        'Address',
+        '<input class="input" value="not a server address" aria-invalid="true">',
+        '<div class="field-error">Enter a full address, like http://localhost:1234/v1.</div>'
+      ) +
+        field(
+          'Page title',
+          '<input class="input" value="">',
+          '<div class="field-hint">Shown in the browser tab and in search results.</div>'
+        ) +
         field('Layout', '<select class="select"><option>Two columns</option></select>') +
         field('Summary', '<textarea class="textarea" rows="2">A short description.</textarea>')
     ),
@@ -113,13 +151,20 @@ await win.evaluate(() => {
       row(seg('toggle', ['Folder', 'ZIP file'], 0)) +
         row(seg('radio', ['System', 'Light', 'Dark'], 1)) +
         seg('toggle', ['All 12', 'Unused 3'], 1, true) +
-        row(`<div class="segmented" role="group" aria-label="focus"><button id="ds-focus-seg" aria-pressed="true">Edit</button><button aria-pressed="false">Ask</button></div>` + `<button class="btn" id="ds-focus-btn">Focus</button>`)
+        row(
+          `<div class="segmented" role="group" aria-label="focus"><button id="ds-focus-seg" aria-pressed="true">Edit</button><button aria-pressed="false">Ask</button></div>` +
+            `<button class="btn" id="ds-focus-btn">Focus</button>`
+        )
     ),
     group(
       'Menu',
       `<div class="menu has-lead" role="menu" style="position:static;max-width:none"><div class="menu-label">Page</div><div class="menu-item"><span class="menu-lead">${gear}</span><span class="grow">Page settings</span><span class="kbd">⌘,</span></div><div class="menu-item" data-highlighted><span class="menu-lead">${plus}</span><span class="grow">Duplicate</span></div><div class="menu-item" data-disabled aria-disabled="true"><span class="menu-lead">${box}</span><span class="grow">Move up</span></div><div class="menu-sep"></div><div class="menu-item danger"><span class="menu-lead">${trash}</span><span class="grow">Delete page…</span></div></div>`
     ),
-    group('Dialog titles', `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${head(gear, 'Settings') + head(trash.replace('<svg ', '<svg style="color:var(--red)" '), 'Delete page') + head(shield.replace('<svg ', '<svg style="color:var(--amber)" '), 'Trust this project?') + head(box.replace('<svg ', '<svg style="color:var(--plum)" '), 'Edit component')}</div>`, 2),
+    group(
+      'Dialog titles',
+      `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${head(gear, 'Settings') + head(trash.replace('<svg ', '<svg style="color:var(--red)" '), 'Delete page') + head(shield.replace('<svg ', '<svg style="color:var(--amber)" '), 'Trust this project?') + head(box.replace('<svg ', '<svg style="color:var(--plum)" '), 'Edit component')}</div>`,
+      2
+    ),
     group(
       'Toasts',
       `<div class="toast" style="animation:none;align-self:flex-start">${info}<span class="grow">Removed hero-interior.jpg.</span><button class="btn btn-sm btn-ghost">Undo</button></div><div class="toast success" style="animation:none;align-self:flex-start">${check}<span class="grow">Your site was exported.</span></div><div class="toast error" style="animation:none;align-self:flex-start">${alert}<span class="grow">The preview stopped. Restart it to keep editing.</span><button class="btn btn-sm btn-ghost">Restart</button></div>`,
@@ -129,7 +174,11 @@ await win.evaluate(() => {
   document.body.appendChild(el);
 });
 await shot('specimen', '#ds-specimen', { clip: null });
-for (const [state, id] of [['focus-input', 'ds-focus-input'], ['focus-button', 'ds-focus-btn'], ['focus-segmented', 'ds-focus-seg']]) {
+for (const [state, id] of [
+  ['focus-input', 'ds-focus-input'],
+  ['focus-button', 'ds-focus-btn'],
+  ['focus-segmented', 'ds-focus-seg']
+]) {
   await win.keyboard.press('Shift');
   await win.locator(`#${id}`).focus();
   await shot(state, `#${id}:focus-visible`, { clip: `#${id}`, pad: 14 });
@@ -164,7 +213,8 @@ await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 
 // ---- Unpacking a ZIP file, shown through the event the main process sends ----
-const sendUnpacking = (value) => app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0].webContents.send('projects:unpacking', v), value);
+const sendUnpacking = (value) =>
+  app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0].webContents.send('projects:unpacking', v), value);
 await sendUnpacking({ name: 'harbour-lane-studio.zip', dir: join(WORK, 'sites', 'harbour-lane-studio') });
 const unpacking = win.getByRole('dialog', { name: /^Unpacking/ });
 await unpacking.waitFor();
@@ -172,7 +222,8 @@ await shot('unpacking', '.modal .trust-path');
 // A press on the backdrop must leave the work running.
 await win.mouse.click(8, 8);
 await pause(350);
-behaviour.backdropCancelsUnpacking = (await unpacking.count()) === 0 || (await unpacking.getByRole('button', { name: /Canceling/ }).count()) > 0;
+behaviour.backdropCancelsUnpacking =
+  (await unpacking.count()) === 0 || (await unpacking.getByRole('button', { name: /Canceling/ }).count()) > 0;
 await sendUnpacking(null);
 await unpacking.waitFor({ state: 'detached' });
 
@@ -208,7 +259,10 @@ await win.locator('.modal').waitFor({ state: 'detached' });
 
 // ---- A real Undo toast, from removing an image nothing uses ----
 const fixture = join(WORK, 'design-system-fixture.svg');
-writeFileSync(fixture, '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#1b5e7a"/></svg>');
+writeFileSync(
+  fixture,
+  '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#1b5e7a"/></svg>'
+);
 const imported = await win.evaluate((p) => window.builder.project.importAssets(p), [fixture]);
 if (imported?.ok === false) throw new Error(`fixture import failed: ${JSON.stringify(imported)}`);
 const assetsButton = win.locator('.rail [aria-label="Assets"]');

@@ -5,14 +5,20 @@ const svg = (s: string) => Buffer.from(s, 'utf8');
 
 describe('SVG sanitizer', () => {
   it('keeps ordinary drawing content', () => {
-    const out = sanitizeSvg(svg('<svg viewBox="0 0 10 10"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/></linearGradient></defs><path d="M0 0h10" fill="url(#g)"/></svg>'));
+    const out = sanitizeSvg(
+      svg(
+        '<svg viewBox="0 0 10 10"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/></linearGradient></defs><path d="M0 0h10" fill="url(#g)"/></svg>'
+      )
+    );
     expect(out).toContain('viewBox="0 0 10 10"');
     expect(out).toContain('<linearGradient id="g">');
     expect(out).toContain('fill="url(#g)"');
   });
   it('removes scripts, handlers, foreign content and external references', () => {
     const out = sanitizeSvg(
-      svg('<svg onload="alert(1)"><script>alert(2)</script><foreignObject><div>x</div></foreignObject><a href="javascript:alert(3)"><rect/></a><use href="https://evil.example/x.svg#a"/><image href="x.png"/><rect style="x" fill="url(https://evil.example/a)"/></svg>')
+      svg(
+        '<svg onload="alert(1)"><script>alert(2)</script><foreignObject><div>x</div></foreignObject><a href="javascript:alert(3)"><rect/></a><use href="https://evil.example/x.svg#a"/><image href="x.png"/><rect style="x" fill="url(https://evil.example/a)"/></svg>'
+      )
     );
     expect(out).not.toMatch(/script|onload|foreignObject|javascript|evil|<image|style=/i);
   });
@@ -31,8 +37,14 @@ describe('SVG sanitizer', () => {
 
   it('matches closing tags to their elements', () => {
     // A stray </g> must not close the <svg>, and an unclosed <foreignObject> must not swallow later content.
-    const out = sanitizeSvg(svg('<svg viewBox="0 0 4 4"><g></g></g><rect width="1" height="1"/><foreignObject><div><p>x</div></foreignObject><circle r="1"/></svg>'));
-    expect(out).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><g></g><rect width="1" height="1" /><circle r="1" /></svg>\n');
+    const out = sanitizeSvg(
+      svg(
+        '<svg viewBox="0 0 4 4"><g></g></g><rect width="1" height="1"/><foreignObject><div><p>x</div></foreignObject><circle r="1"/></svg>'
+      )
+    );
+    expect(out).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><g></g><rect width="1" height="1" /><circle r="1" /></svg>\n'
+    );
   });
 
   it('blocks CSS that spells a load another way', () => {
@@ -50,7 +62,9 @@ describe('SVG sanitizer', () => {
 
   it('keeps styles inside one drawing', () => {
     const out = sanitizeSvg(
-      svg('<style>.outside{fill:red}</style><svg viewBox="0 0 4 4"><style>body{fill:red}*{fill:red}svg{fill:red}.ok,rect.st0>.x{fill:#333}.bad,body{fill:red}<g><path d="M0 0"/></g></style></svg><svg><rect width="9"/></svg>')
+      svg(
+        '<style>.outside{fill:red}</style><svg viewBox="0 0 4 4"><style>body{fill:red}*{fill:red}svg{fill:red}.ok,rect.st0>.x{fill:#333}.bad,body{fill:red}<g><path d="M0 0"/></g></style></svg><svg><rect width="9"/></svg>'
+      )
     );
     expect(out).not.toMatch(/outside|body|\*\{|svg\{|\.bad|<path|width="9"/);
     expect(out).toContain('.ok,rect.st0&gt;.x{fill:#333}');
@@ -58,7 +72,9 @@ describe('SVG sanitizer', () => {
 
   it('keeps ordinary design-tool output and checks the real URL target', () => {
     const out = sanitizeSvg(
-      svg(`<svg viewBox="0 0 9 9"><title>Logo (dark)</title><defs><clipPath id="_c"><rect width="1"/></clipPath><linearGradient id="_paint0"/></defs><g clip-path="url(#_c)" transform="translate(1 2) rotate(3)"><path fill="url(#_paint0)" d="M0 0"/><text font-family="'Inter', sans-serif">a</text></g><rect fill="url(' #x')" width="7"/></svg>`)
+      svg(
+        `<svg viewBox="0 0 9 9"><title>Logo (dark)</title><defs><clipPath id="_c"><rect width="1"/></clipPath><linearGradient id="_paint0"/></defs><g clip-path="url(#_c)" transform="translate(1 2) rotate(3)"><path fill="url(#_paint0)" d="M0 0"/><text font-family="'Inter', sans-serif">a</text></g><rect fill="url(' #x')" width="7"/></svg>`
+      )
     );
     expect(out).toContain('<title>Logo (dark)</title>');
     expect(out).toContain('clip-path="url(#_c)" transform="translate(1 2) rotate(3)"');
@@ -97,11 +113,17 @@ describe('a hostile SVG (#3272)', () => {
       }
       return performance.now() - started;
     };
-    for (const hostile of ['<!DOCTYPE ', '<a ', '<a b ', '<a b="c" ']) expect(read(`<svg>${hostile.repeat(40_000)}`), hostile).toBeLessThan(2000);
+    for (const hostile of ['<!DOCTYPE ', '<a ', '<a b ', '<a b="c" '])
+      expect(read(`<svg>${hostile.repeat(40_000)}`), hostile).toBeLessThan(2000);
     expect(read(`<svg>${'<!DOCTYPE '.repeat(40_000)}></svg>`)).toBeLessThan(2000);
   });
 
   it('is still refused for the entities it declares', () => {
-    for (const bad of ['<!DOCTYPE svg [<!ENTITY a "b">]><svg/>', '<!DOCTYPE svg><!doctype x [ ]><svg/>', '<!DOCTYPE <!DOCTYPE svg [ ]><svg/>']) expect(() => sanitizeSvg(Buffer.from(bad)), bad).toThrow(/XML entities/);
+    for (const bad of [
+      '<!DOCTYPE svg [<!ENTITY a "b">]><svg/>',
+      '<!DOCTYPE svg><!doctype x [ ]><svg/>',
+      '<!DOCTYPE <!DOCTYPE svg [ ]><svg/>'
+    ])
+      expect(() => sanitizeSvg(Buffer.from(bad)), bad).toThrow(/XML entities/);
   });
 });

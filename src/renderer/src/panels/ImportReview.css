@@ -2,200 +2,739 @@
   /* The import reviews (Assets files, posts): facts first, then each group of items under a counted heading. */
 
   /* ---------- Summary: one row per question, label beside value; label above value when the dialog is narrow ---------- */
-  .import-summary { container-type: inline-size; margin: 0 0 4px; }
+  .import-summary {
+    container-type: inline-size;
+    margin: 0 0 4px;
+  }
   /* Where a review opens for reading (its facts, its blocker, its result): a place to start, not a control, so it
      takes no ring, as the dialog itself does when it holds focus. A ring around a whole panel reads as a selection,
      and around the red blocker as a second, clashing edge. The next Tab goes to the first control. */
-  .import-summary:focus, .post-import-problems:focus, .import-result-lead:focus { outline: none; }
+  .import-summary:focus,
+  .post-import-problems:focus,
+  .import-result-lead:focus {
+    outline: none;
+  }
   /* A heading reached from a count in the summary is where reading goes on, not a control: no box around it. */
-  .import-review-heading:focus { outline: none; }
+  .import-review-heading:focus {
+    outline: none;
+  }
   /* The label column holds still: choosing another way to import adds and drops rows, never moves the values. */
-  .import-summary dl { display: grid; grid-template-columns: 152px 1fr; gap: 6px 16px; margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
-  .import-summary dl > div { display: contents; }
-  .import-summary dt { font-size: 12px; line-height: 19px; color: var(--text-2); }
+  .import-summary dl {
+    display: grid;
+    grid-template-columns: 152px 1fr;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
+  .import-summary dl > div {
+    display: contents;
+  }
+  .import-summary dt {
+    font-size: 12px;
+    line-height: 19px;
+    color: var(--text-2);
+  }
   /* A group of rows (what comes in, what changes here, what is lost, where from) opens with a little more space. */
-  .import-summary .import-summary-gap > dt, .import-summary .import-summary-gap > dd { margin-top: 8px; }
+  .import-summary .import-summary-gap > dt,
+  .import-summary .import-summary-gap > dd {
+    margin-top: 8px;
+  }
   /* A count that leads to its list: the summary's own ink and weight, marked as a way there by its underline. */
-  .link-btn.import-summary-jump { color: inherit; font: inherit; font-weight: inherit; text-align: left; text-decoration-color: color-mix(in srgb, currentColor 65%, transparent); }
-  .link-btn.import-summary-jump:hover { text-decoration-color: currentColor; }
+  .link-btn.import-summary-jump {
+    color: inherit;
+    font: inherit;
+    font-weight: inherit;
+    text-align: left;
+    text-decoration-color: color-mix(in srgb, currentColor 65%, transparent);
+  }
+  .link-btn.import-summary-jump:hover {
+    text-decoration-color: currentColor;
+  }
   /* While ticked post types wait, the note that the counts are old reads in full ink. */
-  .import-summary-stale { color: var(--text); }
-  .import-summary dd { min-width: 0; margin: 0; font-size: 13px; line-height: 19px; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .import-summary-stale {
+    color: var(--text);
+  }
+  .import-summary dd {
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
   /* What is lost on the way in reads as such in words; the weight only makes it findable. */
-  .import-summary-loss { font-weight: 600; white-space: nowrap; }
+  .import-summary-loss {
+    font-weight: 600;
+    white-space: nowrap;
+  }
   /* What a choice puts the export over: weighted as the loss it is, and free to wrap. */
-  .import-summary-replaced { font-weight: 600; }
-  .import-summary-note { margin: 8px 0 0; font-size: 12px; color: var(--text-2); }
+  .import-summary-replaced {
+    font-weight: 600;
+  }
+  .import-summary-note {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* Several values under one label (the reasons something is not imported): one per line. */
-  .import-summary-list { margin: 0; padding: 0; list-style: none; }
-  .import-summary-list li + li { margin-top: 2px; }
+  .import-summary-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .import-summary-list li + li {
+    margin-top: 2px;
+  }
   /* Narrower, the labels give the values room, so what changes and what is lost stay on few lines. */
   @container (max-width: 600px) {
-    .import-summary dl { grid-template-columns: 112px 1fr; gap: 6px 12px; }
+    .import-summary dl {
+      grid-template-columns: 112px 1fr;
+      gap: 6px 12px;
+    }
   }
   @container (max-width: 440px) {
-    .import-summary dl { grid-template-columns: 1fr; gap: 0; }
-    .import-summary dd + dt, .import-summary div + div dt { margin-top: 6px; }
-    .import-summary .import-summary-gap > dt { margin-top: 14px; }
-    .import-summary .import-summary-gap > dd { margin-top: 0; }
+    .import-summary dl {
+      grid-template-columns: 1fr;
+      gap: 0;
+    }
+    .import-summary dd + dt,
+    .import-summary div + div dt {
+      margin-top: 6px;
+    }
+    .import-summary .import-summary-gap > dt {
+      margin-top: 14px;
+    }
+    .import-summary .import-summary-gap > dd {
+      margin-top: 0;
+    }
   }
 
   /* ---------- Groups and their headings ---------- */
-  .import-review-group { margin-top: 20px; }
+  .import-review-group {
+    margin-top: 20px;
+  }
   /* A group's heading heads it: a step above the 13px titles of the rows under it, in reading ink. A group folded for
      its length speaks at the same level as one short enough to show open. */
-  .import-review-heading, .import-review-group.import-disclosure > summary { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); }
-  .import-review-group.import-disclosure > summary { display: inline-flex; margin: 0 0 0 -4px; }
-  .import-review-heading svg { flex: none; width: 14px; height: 14px; }
+  .import-review-heading,
+  .import-review-group.import-disclosure > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .import-review-group.import-disclosure > summary {
+    display: inline-flex;
+    margin: 0 0 0 -4px;
+  }
+  .import-review-heading svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
   /* Reached from the summary, a heading lands clear of the dialog's edge. */
-  .import-review-heading { scroll-margin-top: 12px; }
-  .import-review-group.import-disclosure > summary { align-items: flex-start; }
-  .import-review-group.import-disclosure > summary > svg.disclosure-mark { margin-top: 3px; }
-  .import-review-group.import-disclosure[open] > summary { margin-bottom: 6px; }
-  .import-review { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .import-review-heading {
+    scroll-margin-top: 12px;
+  }
+  .import-review-group.import-disclosure > summary {
+    align-items: flex-start;
+  }
+  .import-review-group.import-disclosure > summary > svg.disclosure-mark {
+    margin-top: 3px;
+  }
+  .import-review-group.import-disclosure[open] > summary {
+    margin-bottom: 6px;
+  }
+  .import-review {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
 
   /* ---------- A row: name and its facts, then what happens to it ---------- */
-  .import-review-row { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel-2); }
+  .import-review-row {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
   /* A file left out is not a card to act on: no fill, a dashed outline. */
-  .import-review-row.refuse { background: transparent; border-style: dashed; border-color: var(--border-control); }
-  .import-review-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; }
-  .import-review-name b { overflow-wrap: anywhere; font-weight: 600; color: var(--text); }
-  .import-review-name .muted { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .import-review-row.refuse {
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--border-control);
+  }
+  .import-review-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    font-size: 13px;
+  }
+  .import-review-name b {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .import-review-name .muted {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
   /* Draft reads at the reviews' 12px meta size, not the badge's default 11px. */
-  .import-review-name .import-review-from { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .import-review-name .badge, .post-import-line .badge { align-self: center; height: 18px; font-size: 12px; }
-  .import-review-what { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: var(--text); }
-  .import-review-what .muted { font-size: 12px; }
-  .import-review-what > span { min-width: 0; overflow-wrap: anywhere; }
-  .import-review-what svg { flex: none; width: 13px; height: 13px; margin-top: 3px; color: var(--text-2); }
+  .import-review-name .import-review-from {
+    flex-basis: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .import-review-name .badge,
+  .post-import-line .badge {
+    align-self: center;
+    height: 18px;
+    font-size: 12px;
+  }
+  .import-review-what {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .import-review-what .muted {
+    font-size: 12px;
+  }
+  .import-review-what > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .import-review-what svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 3px;
+    color: var(--text-2);
+  }
   /* The one choice in a row: the app's checkbox, the whole line its target. */
-  .import-review-choice { cursor: default; gap: 8px; }
-  .import-review-refused svg { color: var(--red); }
-  .import-review-rest { margin: 12px 0 0; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
-  .import-review-meta { display: block; margin-top: 2px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .import-review-filed { margin: 4px 0 0; font-size: 12px; color: var(--text-2); }
-  .import-review-warn, .import-review-what svg.import-review-warn, .import-review-heading svg.import-review-warn { color: var(--amber); }
-  .modal-head > svg.import-review-icon-blocked { color: var(--red); }
+  .import-review-choice {
+    cursor: default;
+    gap: 8px;
+  }
+  .import-review-refused svg {
+    color: var(--red);
+  }
+  .import-review-rest {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .import-review-meta {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .import-review-filed {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .import-review-warn,
+  .import-review-what svg.import-review-warn,
+  .import-review-heading svg.import-review-warn {
+    color: var(--amber);
+  }
+  .modal-head > svg.import-review-icon-blocked {
+    color: var(--red);
+  }
 
   /* ---------- Disclosure: the house fold (ui.tsx Disclosure), an optional glyph after its mark ---------- */
-  .import-disclosure > summary > svg:not(.disclosure-mark) { flex: none; width: 14px; height: 14px; }
-  .import-review-rest.import-disclosure { margin-top: 10px; }
+  .import-disclosure > summary > svg:not(.disclosure-mark) {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .import-review-rest.import-disclosure {
+    margin-top: 10px;
+  }
 
   /* ---------- Name lists: two columns while names fit, one when they don't ---------- */
-  .import-names { margin: 0; padding: 0 0 0 20px; list-style: none; columns: 2 220px; column-gap: 24px; font-size: 12px; line-height: 1.6; color: var(--text); }
-  .import-names li { break-inside: avoid; overflow-wrap: anywhere; }
-  .import-names b { font-weight: 600; }
-  .import-names.single { columns: auto; }
-  .import-names.single li + li { margin-top: 4px; }
-  .import-review-ref { display: block; color: var(--text-2); }
+  .import-names {
+    margin: 0;
+    padding: 0 0 0 20px;
+    list-style: none;
+    columns: 2 220px;
+    column-gap: 24px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text);
+  }
+  .import-names li {
+    break-inside: avoid;
+    overflow-wrap: anywhere;
+  }
+  .import-names b {
+    font-weight: 600;
+  }
+  .import-names.single {
+    columns: auto;
+  }
+  .import-names.single li + li {
+    margin-top: 4px;
+  }
+  .import-review-ref {
+    display: block;
+    color: var(--text-2);
+  }
 
   /* ---------- Posts ---------- */
-  .post-import-problems { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
-  .post-import-problems .scope-note { margin: 0; }
-  .post-import-notes { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
-  .post-import-notes:empty { display: none; }
-  .post-import-notes { list-style: disc; }
-  .post-import-notes li::marker { color: var(--text-3); }
+  .post-import-problems {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 12px;
+  }
+  .post-import-problems .scope-note {
+    margin: 0;
+  }
+  .post-import-notes {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .post-import-notes:empty {
+    display: none;
+  }
+  .post-import-notes {
+    list-style: disc;
+  }
+  .post-import-notes li::marker {
+    color: var(--text-3);
+  }
   /* Posts and pages with something to read: ruled rows, as every list in the app is, never cards (tokens.css). */
-  .post-import-checks { gap: 0; border-top: 1px solid var(--border); }
-  .import-review-row.post-import-row { padding: 8px 0 9px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; }
+  .post-import-checks {
+    gap: 0;
+    border-top: 1px solid var(--border);
+  }
+  .import-review-row.post-import-row {
+    padding: 8px 0 9px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
+  }
   /* Posts that come in as they are: one line each, title then date and address, ruled like a list rather than carded. */
-  .post-import-lines { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
-  .post-import-line { display: flex; align-items: baseline; gap: 2px 16px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-  .post-import-line-title { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-  .post-import-line-title b { font-weight: 500; overflow-wrap: anywhere; }
-  .post-import-line .badge { height: 18px; }
-  .post-import-line .import-review-meta { flex: 0 1 auto; max-width: 60%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+  .post-import-lines {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--border);
+  }
+  .post-import-line {
+    display: flex;
+    align-items: baseline;
+    gap: 2px 16px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .post-import-line-title {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+  }
+  .post-import-line-title b {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .post-import-line .badge {
+    height: 18px;
+  }
+  .post-import-line .import-review-meta {
+    flex: 0 1 auto;
+    max-width: 60%;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: right;
+  }
   /* With no details switch to show it whole, an address wraps rather than being cut. */
-  .post-import-lines.wrap .import-review-meta { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
-  .post-import-missing ul { padding-left: 20px; }
+  .post-import-lines.wrap .import-review-meta {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .post-import-missing ul {
+    padding-left: 20px;
+  }
   /* ---------- Before you import: every choice, each option with what it does said before it is chosen ---------- */
-  .post-import-choices { display: flex; flex-direction: column; gap: 12px; }
-  .post-import-choices > .import-review-heading { margin-bottom: -2px; }
-  .post-import-starters { display: flex; flex-direction: column; gap: 12px; }
-  .post-import-choice { display: flex; flex-direction: column; gap: 6px; }
+  .post-import-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .post-import-choices > .import-review-heading {
+    margin-bottom: -2px;
+  }
+  .post-import-starters {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .post-import-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
   /* The question a choice answers, in reading ink: never quieter than the options under it. */
-  .post-import-choice-title { margin: 0; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--text); overflow-wrap: anywhere; }
-  .post-import-options { display: flex; flex-direction: column; gap: 6px; }
-  .post-import-option { display: grid; grid-template-columns: 1fr; gap: 1px; }
+  .post-import-choice-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .post-import-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .post-import-option {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1px;
+  }
   /* A label is as wide as its words: the blank space beside it chooses nothing. */
-  .post-import-option label { display: inline-flex; justify-self: start; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--text); }
+  .post-import-option label {
+    display: inline-flex;
+    justify-self: start;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
   /* What an option does, under its label and in line with its words, not its control. */
-  .post-import-option-note { display: flex; align-items: flex-start; gap: 6px; padding-left: 24px; font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
-  .post-import-option-note svg { flex: none; width: 13px; height: 13px; margin-top: 2px; }
-  .post-import-wpmenu { display: flex; flex-direction: column; gap: 6px; }
-  .post-import-wpmenu + .post-import-wpmenu { margin-top: 8px; }
-  .post-import-wpmenu-name { font-size: 12px; font-weight: 600; line-height: 18px; color: var(--text); overflow-wrap: anywhere; }
-  .post-import-wpmenu-name .muted { font-weight: 400; }
-  .post-import-wpmenu-items { margin: 0; padding: 0 0 0 24px; list-style: none; font-size: 12px; line-height: 1.6; color: var(--text); }
-  .post-import-wpmenu-items li { overflow-wrap: anywhere; }
-  .post-import-wpmenu-items li.left { color: var(--text-2); }
-  .post-import-wpmenu-left { color: var(--text-2); }
+  .post-import-option-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding-left: 24px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .post-import-option-note svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+  }
+  .post-import-wpmenu {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .post-import-wpmenu + .post-import-wpmenu {
+    margin-top: 8px;
+  }
+  .post-import-wpmenu-name {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .post-import-wpmenu-name .muted {
+    font-weight: 400;
+  }
+  .post-import-wpmenu-items {
+    margin: 0;
+    padding: 0 0 0 24px;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text);
+  }
+  .post-import-wpmenu-items li {
+    overflow-wrap: anywhere;
+  }
+  .post-import-wpmenu-items li.left {
+    color: var(--text-2);
+  }
+  .post-import-wpmenu-left {
+    color: var(--text-2);
+  }
   /* Chosen, an option that puts the export over what is here says so in reading ink, beside the warning mark, which
      hangs in the indent so the words do not move. */
-  .post-import-option.warn .post-import-option-note { padding-left: 2px; gap: 9px; color: var(--text); }
-  .post-import-menu { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--text); }
+  .post-import-option.warn .post-import-option-note {
+    padding-left: 2px;
+    gap: 9px;
+    color: var(--text);
+  }
+  .post-import-menu {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
   /* A choice that can't be made now is drawn as one, its words in the disabled ink. */
   /* The chosen ones keep their ink: while importing, they are the record of what was chosen. */
-  :is(.post-import-option label, .post-import-menu, .post-import-types label):has(input:disabled:not(:checked)), .post-import-types label:has(input:disabled:not(:checked)) .muted, .post-import-option:has(input:disabled:not(:checked)) .post-import-option-note { color: var(--disabled-ink); }
-  .post-import-types { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
-  .post-import-types-where { font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .post-import-types label { display: inline-flex; align-items: center; gap: 8px; line-height: 20px; }
+  :is(.post-import-option label, .post-import-menu, .post-import-types label):has(input:disabled:not(:checked)),
+  .post-import-types label:has(input:disabled:not(:checked)) .muted,
+  .post-import-option:has(input:disabled:not(:checked)) .post-import-option-note {
+    color: var(--disabled-ink);
+  }
+  .post-import-types {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: 13px;
+  }
+  .post-import-types-where {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .post-import-types label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 20px;
+  }
   /* ---------- Missing pictures: the list, then the one way to get them back ---------- */
-  .post-import-download-result { margin: 0 0 6px; font-size: 13px; color: var(--text); }
-  .post-import-download-result:focus { outline: none; }
-  .post-import-missing-all { margin: 0; }
-  .post-import-missing .import-names { padding-left: 18px; list-style: disc; }
-  .post-import-missing .import-names li::marker { color: var(--text-3); }
-  .post-import-download-apply { display: flex; align-items: flex-start; gap: 10px; margin-top: 10px; }
-  .post-import-download-apply .btn { flex: none; }
-  .post-import-download-apply .btn svg { width: 13px; height: 13px; }
-  .post-import-download-what { font-size: 12px; line-height: 1.45; color: var(--text-2); padding-top: 4px; }
+  .post-import-download-result {
+    margin: 0 0 6px;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .post-import-download-result:focus {
+    outline: none;
+  }
+  .post-import-missing-all {
+    margin: 0;
+  }
+  .post-import-missing .import-names {
+    padding-left: 18px;
+    list-style: disc;
+  }
+  .post-import-missing .import-names li::marker {
+    color: var(--text-3);
+  }
+  .post-import-download-apply {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .post-import-download-apply .btn {
+    flex: none;
+  }
+  .post-import-download-apply .btn svg {
+    width: 13px;
+    height: 13px;
+  }
+  .post-import-download-what {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    padding-top: 4px;
+  }
   /* ---------- The footer's one status: importing, reading again, or why Import waits ---------- */
-  .post-import-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .post-import-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
   /* Copy list keeps its width whichever it says, so nothing moves under the pointer. */
-  .post-import-copy { min-width: 84px; }
-  .post-import-copy-failed { font-size: 12px; color: var(--text); }
-  .post-import-status { display: inline-flex; flex: 1 1 220px; align-items: center; gap: 8px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }
-  .post-import-status > .spinner { flex: none; }
+  .post-import-copy {
+    min-width: 84px;
+  }
+  .post-import-copy-failed {
+    font-size: 12px;
+    color: var(--text);
+  }
+  .post-import-status {
+    display: inline-flex;
+    flex: 1 1 220px;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .post-import-status > .spinner {
+    flex: none;
+  }
   /* With little room beside long button labels, the status takes a line of its own above them. */
-  .modal-foot:has(> .post-import-status:not(:empty)) { flex-wrap: wrap; row-gap: 8px; }
-  .post-import-details { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12px; color: var(--text-2); }
-  .post-import-line.full { flex-direction: column; gap: 2px; }
-  .post-import-line-more { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .post-import-line-more .import-review-meta, .post-import-line-more .import-review-filed { max-width: none; margin: 0; overflow: visible; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+  .modal-foot:has(> .post-import-status:not(:empty)) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .post-import-details {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .post-import-line.full {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .post-import-line-more {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .post-import-line-more .import-review-meta,
+  .post-import-line-more .import-review-filed {
+    max-width: none;
+    margin: 0;
+    overflow: visible;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
   @container (max-width: 520px) {
-    .post-import-line { flex-direction: column; }
-    .post-import-line .import-review-meta { max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+    .post-import-line {
+      flex-direction: column;
+    }
+    .post-import-line .import-review-meta {
+      max-width: 100%;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
 
   /* ---------- Records from a file: each column, what it holds, and the select choosing where it goes ---------- */
-  .record-import-columns { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
-  .record-import-column { display: flex; align-items: center; gap: 4px 16px; padding: 6px 2px; border-bottom: 1px solid var(--border); }
-  .record-import-column-name { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; font-size: 13px; }
-  .record-import-column-name b { font-weight: 500; overflow-wrap: anywhere; }
-  .record-import-column-name .import-review-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .record-import-column .select { flex: 0 0 200px; max-width: 50%; }
+  .record-import-columns {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--border);
+  }
+  .record-import-column {
+    display: flex;
+    align-items: center;
+    gap: 4px 16px;
+    padding: 6px 2px;
+    border-bottom: 1px solid var(--border);
+  }
+  .record-import-column-name {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .record-import-column-name b {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .record-import-column-name .import-review-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .record-import-column .select {
+    flex: 0 0 200px;
+    max-width: 50%;
+  }
   @container (max-width: 440px) {
-    .record-import-column { flex-direction: column; align-items: stretch; }
-    .record-import-column .select { flex-basis: auto; max-width: none; }
+    .record-import-column {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .record-import-column .select {
+      flex-basis: auto;
+      max-width: none;
+    }
   }
 
   /* ---------- After importing, when pictures could not be added ---------- */
-  .import-result-lead { margin: 0; font-size: 13px; color: var(--text); }
-  .import-result-steps { margin: 6px 0 0; font-size: 12px; color: var(--text-2); }
-  .import-review-group > .import-result-steps { margin: 0 0 8px; }
-  .import-result-menu { margin-top: 16px; }
+  .import-result-lead {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .import-result-steps {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .import-review-group > .import-result-steps {
+    margin: 0 0 8px;
+  }
+  .import-result-menu {
+    margin-top: 16px;
+  }
   /* Where to go next (#3779): a title, what is wrong with it if anything, and Open at the row's end. Long lists scroll. */
-  .import-result-done { color: var(--green); }
-  .post-import-places { max-height: 240px; overflow-y: auto; }
-  .post-import-place { display: flex; align-items: center; gap: 4px 12px; font-size: 13px; }
-  .import-review-row.post-import-row.post-import-place { padding: 6px 0; }
-  .post-import-place > b { flex: 1 1 auto; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
-  .post-import-place > span:first-child { flex: 1 1 auto; min-width: 0; }
-  .post-import-place > b + .muted { flex: 0 1 auto; font-size: 12px; }
-  .post-import-place > .btn { flex: 0 0 auto; }
+  .import-result-done {
+    color: var(--green);
+  }
+  .post-import-places {
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .post-import-place {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+    font-size: 13px;
+  }
+  .import-review-row.post-import-row.post-import-place {
+    padding: 6px 0;
+  }
+  .post-import-place > b {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .post-import-place > span:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .post-import-place > b + .muted {
+    flex: 0 1 auto;
+    font-size: 12px;
+  }
+  .post-import-place > .btn {
+    flex: 0 0 auto;
+  }
   /* The dialog body is the container the post lines and name lists answer to. */
-  .modal-body:has(> .import-summary) { container-type: inline-size; }
-
+  .modal-body:has(> .import-summary) {
+    container-type: inline-size;
+  }
 }

@@ -304,28 +304,51 @@ export function selectionOf(properties: unknown): Selection {
 export function checkAnswer(a: unknown): Answer {
   if (!a || typeof a !== 'object' || Array.isArray(a)) throw new Error('An answer is an object.');
   const x = a as Record<string, unknown>;
-  const known = new Set(['dialog', 'title', 'message', 'selection', 'cancel', 'paths', 'path', 'overwrite', 'button', 'checkbox', 'within']);
+  const known = new Set([
+    'dialog',
+    'title',
+    'message',
+    'selection',
+    'cancel',
+    'paths',
+    'path',
+    'overwrite',
+    'button',
+    'checkbox',
+    'within'
+  ]);
   for (const k of Object.keys(x)) if (!known.has(k)) throw new Error(`An answer does not take ${JSON.stringify(k).slice(0, 60)}.`);
   if (!DIALOGS.includes(x.dialog as DialogKind)) throw new Error('"dialog" is open, save or message.');
-  for (const k of ['title', 'message'] as const) if (x[k] !== undefined && (typeof x[k] !== 'string' || !x[k])) throw new Error(`"${k}" is the chooser's own ${k}, a non-empty string.`);
-  if (x.selection !== undefined && (x.dialog !== 'open' || !SELECTIONS.includes(x.selection as Selection))) throw new Error(`"selection" is one of ${SELECTIONS.join(', ')}, for an open chooser.`);
+  for (const k of ['title', 'message'] as const)
+    if (x[k] !== undefined && (typeof x[k] !== 'string' || !x[k])) throw new Error(`"${k}" is the chooser's own ${k}, a non-empty string.`);
+  if (x.selection !== undefined && (x.dialog !== 'open' || !SELECTIONS.includes(x.selection as Selection)))
+    throw new Error(`"selection" is one of ${SELECTIONS.join(', ')}, for an open chooser.`);
   const given = (['cancel', 'paths', 'path', 'button'] as const).filter((k) => x[k] !== undefined);
   if (given.length !== 1) throw new Error('An answer has exactly one of cancel, paths, path or button.');
   if (x.cancel !== undefined && x.cancel !== true) throw new Error('"cancel" is true when given.');
   if (x.paths !== undefined) {
     if (x.dialog !== 'open') throw new Error('"paths" answers an open chooser.');
-    if (!Array.isArray(x.paths) || !x.paths.length || !x.paths.every((p) => typeof p === 'string' && isAbsolute(p))) throw new Error('"paths" is a non-empty list of absolute paths.');
+    if (!Array.isArray(x.paths) || !x.paths.length || !x.paths.every((p) => typeof p === 'string' && isAbsolute(p)))
+      throw new Error('"paths" is a non-empty list of absolute paths.');
   }
   if (x.path !== undefined) {
     if (x.dialog !== 'save') throw new Error('"path" answers a save chooser.');
     if (typeof x.path !== 'string' || !isAbsolute(x.path)) throw new Error('"path" is an absolute path.');
   }
-  if (x.overwrite !== undefined && (x.path === undefined || (x.overwrite !== 'replace' && x.overwrite !== 'decline'))) throw new Error('"overwrite" is replace or decline, beside a save chooser\'s "path".');
-  if (x.button !== undefined && (x.dialog !== 'message' || typeof x.button !== 'string' || !x.button)) throw new Error('"button" is the label of a button, for a message chooser.');
-  if (x.checkbox !== undefined && (x.button === undefined || typeof x.checkbox !== 'boolean')) throw new Error('"checkbox" is true or false, beside a message chooser\'s "button".');
-  if (x.within !== undefined && (!Array.isArray(x.within) || !x.within.length || !x.within.every((p) => typeof p === 'string' && isAbsolute(p)))) throw new Error('"within" is a non-empty list of absolute folders.');
+  if (x.overwrite !== undefined && (x.path === undefined || (x.overwrite !== 'replace' && x.overwrite !== 'decline')))
+    throw new Error('"overwrite" is replace or decline, beside a save chooser\'s "path".');
+  if (x.button !== undefined && (x.dialog !== 'message' || typeof x.button !== 'string' || !x.button))
+    throw new Error('"button" is the label of a button, for a message chooser.');
+  if (x.checkbox !== undefined && (x.button === undefined || typeof x.checkbox !== 'boolean'))
+    throw new Error('"checkbox" is true or false, beside a message chooser\'s "button".');
+  if (
+    x.within !== undefined &&
+    (!Array.isArray(x.within) || !x.within.length || !x.within.every((p) => typeof p === 'string' && isAbsolute(p)))
+  )
+    throw new Error('"within" is a non-empty list of absolute folders.');
   const out: Answer = { dialog: x.dialog as DialogKind };
-  for (const k of ['title', 'message', 'selection', 'cancel', 'paths', 'path', 'overwrite', 'button', 'checkbox', 'within'] as const) if (x[k] !== undefined) (out as any)[k] = Array.isArray(x[k]) ? [...(x[k] as string[])] : x[k];
+  for (const k of ['title', 'message', 'selection', 'cancel', 'paths', 'path', 'overwrite', 'button', 'checkbox', 'within'] as const)
+    if (x[k] !== undefined) (out as any)[k] = Array.isArray(x[k]) ? [...(x[k] as string[])] : x[k];
   return out;
 }
 
@@ -403,7 +426,13 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
       queue = queue.filter((a) => a.window !== head.window);
       e.outcome = 'mismatched';
       e.reason = `The next answer, ${describeAnswer(head)}, is not for this chooser: ${differs.join(', ')}. It was closed without a choice, and the answers left for this window (${withdrawn.map((a) => a.id).join(', ')}) were withdrawn: set them again for what comes next.`;
-      record<AnswersEvent>({ type: 'answers', change: 'withdrawn', answers: withdrawn.map((a) => a.id), window: head.window, request: null });
+      record<AnswersEvent>({
+        type: 'answers',
+        change: 'withdrawn',
+        answers: withdrawn.map((a) => a.id),
+        window: head.window,
+        request: null
+      });
       return null;
     }
     queue.shift();
@@ -419,14 +448,28 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
   };
 
   const filtersOf = (o: Record<string, any>): FileFilter[] | undefined =>
-    Array.isArray(o.filters) ? o.filters.map((f: FileFilter) => ({ name: String(f?.name ?? ''), extensions: Array.isArray(f?.extensions) ? f.extensions.map(String) : [] })) : undefined;
+    Array.isArray(o.filters)
+      ? o.filters.map((f: FileFilter) => ({
+          name: String(f?.name ?? ''),
+          extensions: Array.isArray(f?.extensions) ? f.extensions.map(String) : []
+        }))
+      : undefined;
 
   function open(args: unknown[], sync: boolean): string[] | null {
     const { window, options } = splitArgs(args);
     const selection = selectionOf(options.properties);
     const filters = filtersOf(options);
-    const appBundlesAreFiles = platform === 'darwin' && !(Array.isArray(options.properties) && options.properties.includes('treatPackageAsDirectory'));
-    const e = { ...chooser('open', sync, window, options), selection, ...(filters ? { filters } : {}), outcome: 'unanswered', answer: null, request: null, result: null } as Omit<ChooserEvent, 'seq' | 'at'>;
+    const appBundlesAreFiles =
+      platform === 'darwin' && !(Array.isArray(options.properties) && options.properties.includes('treatPackageAsDirectory'));
+    const e = {
+      ...chooser('open', sync, window, options),
+      selection,
+      ...(filters ? { filters } : {}),
+      outcome: 'unanswered',
+      answer: null,
+      request: null,
+      result: null
+    } as Omit<ChooserEvent, 'seq' | 'at'>;
     const a = take(e);
     let chosen: string[] | null = null;
     if (a?.cancel) e.outcome = 'cancelled';
@@ -466,7 +509,14 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
   function save(args: unknown[], sync: boolean): string | null {
     const { window, options } = splitArgs(args);
     const filters = filtersOf(options);
-    const e = { ...chooser('save', sync, window, options), ...(filters ? { filters } : {}), outcome: 'unanswered', answer: null, request: null, result: null } as Omit<ChooserEvent, 'seq' | 'at'>;
+    const e = {
+      ...chooser('save', sync, window, options),
+      ...(filters ? { filters } : {}),
+      outcome: 'unanswered',
+      answer: null,
+      request: null,
+      result: null
+    } as Omit<ChooserEvent, 'seq' | 'at'>;
     const a = take(e);
     let chosen: string | null = null;
     if (a?.cancel) e.outcome = 'cancelled';
@@ -501,7 +551,15 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
     const { window, options } = splitArgs(args);
     const buttons: string[] = Array.isArray(options.buttons) && options.buttons.length ? options.buttons.map(String) : ['OK'];
     const cancelId = cancelButton(buttons, options.cancelId);
-    const e = { ...chooser('message', sync, window, options), buttons, cancelId, outcome: 'unanswered', answer: null, request: null, result: null } as Omit<ChooserEvent, 'seq' | 'at'>;
+    const e = {
+      ...chooser('message', sync, window, options),
+      buttons,
+      cancelId,
+      outcome: 'unanswered',
+      answer: null,
+      request: null,
+      result: null
+    } as Omit<ChooserEvent, 'seq' | 'at'>;
     let response = cancelId;
     let checkbox = options.checkboxChecked === true;
     if ((options.signal as AbortSignal | undefined)?.aborted) {
@@ -529,10 +587,17 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
   }
 
   function errorBox(title: unknown, content: unknown) {
-    record<ChooserEvent>({ ...chooser('error', true, null, { title, detail: content }), outcome: 'closed', answer: null, request: null, result: null });
+    record<ChooserEvent>({
+      ...chooser('error', true, null, { title, detail: content }),
+      outcome: 'closed',
+      answer: null,
+      request: null,
+      result: null
+    });
   }
 
-  const intent = (k: IntentEvent['kind'], target: unknown, program?: string) => void record<IntentEvent>({ type: 'intent', kind: k, target: String(target), ...(program !== undefined ? { program } : {}) });
+  const intent = (k: IntentEvent['kind'], target: unknown, program?: string) =>
+    void record<IntentEvent>({ type: 'intent', kind: k, target: String(target), ...(program !== undefined ? { program } : {}) });
 
   /** Whatever is left of the batch for `window` expires. */
   const expire = (window: number) => {
@@ -560,7 +625,12 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
     events(after = 0, max = 200) {
       const entries = log.filter((e) => e.seq > after).slice(0, Math.max(1, max));
       // With nothing after it, the cursor stays (but never runs ahead of what has happened).
-      return { entries: structuredClone(entries), next: entries.length ? entries[entries.length - 1].seq : Math.min(after, seq), dropped, pending: structuredClone(queue) };
+      return {
+        entries: structuredClone(entries),
+        next: entries.length ? entries[entries.length - 1].seq : Math.min(after, seq),
+        dropped,
+        pending: structuredClone(queue)
+      };
     },
     noteMenu(path, window, request = null) {
       return record<MenuEvent>({ type: 'menu', path: [...path], window, request }).seq;
@@ -641,6 +711,10 @@ export function installHeadlessDesktop(electron: { dialog: DialogLike; shell: Sh
 }
 
 /** The fixtures for this launch: installed when a test drives it, and nothing at all for a normal launch. */
-export function desktopForLaunch(env: Record<string, string | undefined>, global: object, electron: { dialog: DialogLike; shell: ShellLike }): HeadlessDesktop | null {
+export function desktopForLaunch(
+  env: Record<string, string | undefined>,
+  global: object,
+  electron: { dialog: DialogLike; shell: ShellLike }
+): HeadlessDesktop | null {
   return launchMode(env, global).automated ? installHeadlessDesktop(electron) : null;
 }

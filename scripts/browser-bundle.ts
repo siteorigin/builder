@@ -33,7 +33,8 @@ export async function bundleBrowserScript(entry: string): Promise<{ code: string
   const inputs = Object.keys(out.metafile.inputs).map((p) => resolve(root, p));
   // A package bundled here would ship with none of its notices (build/notices.cjs counts only what the app imports).
   const packages = inputs.filter((p) => /[\\/]node_modules[\\/]/.test(p));
-  if (packages.length) throw new Error(`${entry} would bundle ${packages.join(', ')}; a browser script imports only the app's own modules.`);
+  if (packages.length)
+    throw new Error(`${entry} would bundle ${packages.join(', ')}; a browser script imports only the app's own modules.`);
   return { code: out.outputFiles[0].text, inputs };
 }
 

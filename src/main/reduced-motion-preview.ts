@@ -85,7 +85,11 @@ export function reducedMotionPreview(dbg: MotionDebugger, { onLost }: { onLost?:
   // closing, the next one's first frame) is ever held behind a slow start.
   let queue: Promise<void> = Promise.resolve();
 
-  const quiet = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
+  const quiet = (p: Promise<unknown>) =>
+    p.then(
+      () => undefined,
+      () => undefined
+    );
 
   const onMessage = (_e: unknown, method: string, params: unknown) => {
     const mine = attachment;
@@ -93,10 +97,21 @@ export function reducedMotionPreview(dbg: MotionDebugger, { onLost }: { onLost?:
     const { sessionId, targetInfo, waitingForDebugger } = params;
     // A frame: told before it runs anything, and followed into the frames it holds. Anything else (a worker) only goes
     // on. Every frame the session follows is told: while it lasts, the author wants it on (an off ends it at once).
-    const told = targetInfo.type === 'iframe' ? within(Promise.all([quiet(dbg.sendCommand('Emulation.setEmulatedMedia', REDUCE, sessionId)), quiet(dbg.sendCommand('Target.setAutoAttach', FOLLOW, sessionId))]), ANSWER_MS) : Promise.resolve();
+    const told =
+      targetInfo.type === 'iframe'
+        ? within(
+            Promise.all([
+              quiet(dbg.sendCommand('Emulation.setEmulatedMedia', REDUCE, sessionId)),
+              quiet(dbg.sendCommand('Target.setAutoAttach', FOLLOW, sessionId))
+            ]),
+            ANSWER_MS
+          )
+        : Promise.resolve();
     // Always let it go on, told or not, answered or not: a frame left waiting would never load. A session that has
     // ended let it go itself. Nothing waits on this: each frame is its own.
-    void told.then(() => (waitingForDebugger && attachment === mine ? quiet(dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId)) : undefined));
+    void told.then(() =>
+      waitingForDebugger && attachment === mine ? quiet(dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId)) : undefined
+    );
   };
   const lost = () => {
     if (!wanted) return;

@@ -42,7 +42,11 @@ async function shot(state, check, { themes = THEMES, window = false } = {}) {
     await setTheme(theme);
     await win.mouse.move(4, 4);
     await pause(200);
-    const visible = await modal.locator(check).first().isVisible().catch(() => false);
+    const visible = await modal
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
       throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (see debug-${state}--${theme}.png)`);
@@ -68,7 +72,11 @@ const noisy = (file, width, height, format = 'png') => {
   const img = sharp({ create: { width, height, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 50 } } });
   return (format === 'png' ? img.png({ compressionLevel: 1 }) : img.jpeg({ quality: 95 })).toFile(file);
 };
-const photo = async (file, src, width) => sharp(join(STARTER, `${src}.jpg`)).resize({ width }).jpeg({ quality: 82 }).toFile(file);
+const photo = async (file, src, width) =>
+  sharp(join(STARTER, `${src}.jpg`))
+    .resize({ width })
+    .jpeg({ quality: 82 })
+    .toFile(file);
 const heic = join(FIX, 'IMG_0042.heic');
 copyFileSync(resolve('tests/unit/fixtures/portrait-rotated.heic'), heic);
 const scan = join(FIX, 'field-scan-from-the-archive.png');
@@ -89,7 +97,17 @@ const empty = join(FIX, 'empty-export.jpg');
 writeFileSync(empty, '');
 const plainMany = [];
 const names = ['hero', 'studio', 'kitchen', 'bedroom', 'reading', 'dining', 'person-1', 'person-2', 'person-3'];
-const labels = ['team-offsite-2026', 'IMG_4821', 'kitchen-renovation-before-after-stone-benchtop', 'portrait-hannah-wells-crop', 'DSC00912', 'dining-room-tall-window-winter', 'brand-photo-shoot-selects-03', 'screenshot-2026-10-14-at-09.41.22', 'reading-nook'];
+const labels = [
+  'team-offsite-2026',
+  'IMG_4821',
+  'kitchen-renovation-before-after-stone-benchtop',
+  'portrait-hannah-wells-crop',
+  'DSC00912',
+  'dining-room-tall-window-winter',
+  'brand-photo-shoot-selects-03',
+  'screenshot-2026-10-14-at-09.41.22',
+  'reading-nook'
+];
 for (let i = 0; i < names.length; i++) {
   const p = join(FIX, `${labels[i]}.jpg`);
   await photo(p, names[i], 600 + i * 10);
@@ -114,11 +132,15 @@ async function reviewFiles(files) {
   await openTab('Assets');
   await answerChoosers(app, [{ dialog: 'open', paths: files }]);
   await win.locator('.asset-add, .asset-drop').first().click();
-  await modal.locator('[data-testid="import-review-row"]').first().waitFor({ timeout: 60000 }).catch(async (e) => {
-    await win.screenshot({ path: join(OUT, 'debug-review-files.png') }).catch(() => {});
-    console.log(JSON.stringify(await choosersShown(app), null, 1));
-    throw e;
-  });
+  await modal
+    .locator('[data-testid="import-review-row"]')
+    .first()
+    .waitFor({ timeout: 60000 })
+    .catch(async (e) => {
+      await win.screenshot({ path: join(OUT, 'debug-review-files.png') }).catch(() => {});
+      console.log(JSON.stringify(await choosersShown(app), null, 1));
+      throw e;
+    });
   await pause(400);
 }
 
@@ -175,11 +197,41 @@ const big = join(WORK, 'big-export');
 mkdirSync(big, { recursive: true });
 const base = readFileSync(join(wp, 'export.xml'), 'utf8');
 const head = base.slice(0, base.indexOf('<item>'));
-const titles = ['Sourdough starter: a beginner’s guide to keeping it alive through winter', 'Our new rye loaf', 'Market day at the riverside', 'Closed for the public holiday', 'Meet Aroha, our new pastry chef', 'Why we stopped using palm oil', 'Croissant lamination, step by step', 'The bakery turns ten', 'Gluten-free trials', 'Autumn menu', 'Spring menu', 'Coffee pairing evening', 'Kids’ baking class', 'Supplier spotlight: Kōwhai Mill', 'Behind the counter', 'Wholesale orders now open', 'Christmas cake pre-orders', 'Hot cross buns are back', 'Our compost programme', 'New opening hours', 'Pie week', 'A visit from the food critic', 'Bread for the food bank', 'How we shape baguettes', 'Summer berry tarts', 'Thank you, Riverside'];
+const titles = [
+  'Sourdough starter: a beginner’s guide to keeping it alive through winter',
+  'Our new rye loaf',
+  'Market day at the riverside',
+  'Closed for the public holiday',
+  'Meet Aroha, our new pastry chef',
+  'Why we stopped using palm oil',
+  'Croissant lamination, step by step',
+  'The bakery turns ten',
+  'Gluten-free trials',
+  'Autumn menu',
+  'Spring menu',
+  'Coffee pairing evening',
+  'Kids’ baking class',
+  'Supplier spotlight: Kōwhai Mill',
+  'Behind the counter',
+  'Wholesale orders now open',
+  'Christmas cake pre-orders',
+  'Hot cross buns are back',
+  'Our compost programme',
+  'New opening hours',
+  'Pie week',
+  'A visit from the food critic',
+  'Bread for the food bank',
+  'How we shape baguettes',
+  'Summer berry tarts',
+  'Thank you, Riverside'
+];
 const items = titles
   .map((t, i) => {
     const d = new Date(Date.UTC(2023, 0, 1 + i * 13));
-    const slug = t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const slug = t
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
     const draft = i % 7 === 3;
     const cats = i % 3 === 0 ? ['News'] : i % 3 === 1 ? ['Workshops', 'Events'] : ['Menu'];
     const tags = i % 4 === 0 ? ['bread', 'sourdough', 'winter'] : i % 4 === 1 ? ['pastry'] : [];
@@ -210,7 +262,10 @@ async function reviewPosts(answer) {
   const headBtn = panel.getByTestId('posts-import');
   if (await headBtn.isVisible().catch(() => false)) await headBtn.click();
   else {
-    await panel.getByRole('button', { name: / options$/ }).first().click();
+    await panel
+      .getByRole('button', { name: / options$/ })
+      .first()
+      .click();
     await win.getByRole('menuitem', { name: /^Import…/ }).click();
   }
   await importDialog.getByRole('button', { name: answer.selection === 'folder' ? 'Choose a folder…' : 'Choose a file…' }).click();
@@ -220,11 +275,16 @@ async function reviewPosts(answer) {
 }
 
 // Blocked: a page already holds /blog/, where a new Posts collection would go.
-const blocker = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Blog', route: '/blog/' }] }, { label: 'Add Blog page' }));
+const blocker = await win.evaluate(() =>
+  window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Blog', route: '/blog/' }] }, { label: 'Add Blog page' })
+);
 if (!blocker.ok) throw new Error(`could not add the blocking page: ${blocker.error?.message}`);
 await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await shot('posts-blocked', '[data-testid="post-import-problems"]');
-await modal.getByRole('button', { name: /Cancel|Close/ }).last().click();
+await modal
+  .getByRole('button', { name: /Cancel|Close/ })
+  .last()
+  .click();
 await modal.waitFor({ state: 'detached' });
 await win.evaluate(() => window.builder.project.undo());
 await pause(800);

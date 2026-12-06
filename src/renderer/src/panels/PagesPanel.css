@@ -14,192 +14,646 @@
      row's width and text never shifts.
      Type: text is 12px or larger, row text on whole-pixel lines (secondary lines 12/16, names 13px); the one exception is a
      chip (a short semibold word or number in a filled chip), at the badge's 11px (primitives.css). */
-  .pages-panel { --pages-pad: 6px; --pages-indent: 24px; display: flex; flex-direction: column; flex: 1; min-height: 0; container: pages / inline-size; }
-  .pages-head-add, .pages-head-options { flex: none; color: var(--text-2); }
+  .pages-panel {
+    --pages-pad: 6px;
+    --pages-indent: 24px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    container: pages / inline-size;
+  }
+  .pages-head-add,
+  .pages-head-options {
+    flex: none;
+    color: var(--text-2);
+  }
   /* Add page keeps its name at every width (the rail's own + is right beside it); the shared narrow head would drop it.
      The head's gaps and its buttons' padding are tight, so it fits down to the sidebar's minimum. */
-  .pages-panel .panel-head { gap: 2px; }
-  .pages-panel .panel-head > .btn, .side-panel.narrow .pages-panel .panel-head > .btn { font-size: 12px; gap: 6px; padding: 0 6px; }
-  .pages-head-add:hover:not(:disabled) { color: var(--text); }
-  .pages-head-add[aria-expanded='true'] { color: var(--accent-text); }
+  .pages-panel .panel-head {
+    gap: 2px;
+  }
+  .pages-panel .panel-head > .btn,
+  .side-panel.narrow .pages-panel .panel-head > .btn {
+    font-size: 12px;
+    gap: 6px;
+    padding: 0 6px;
+  }
+  .pages-head-add:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .pages-head-add[aria-expanded='true'] {
+    color: var(--accent-text);
+  }
   /* The header's buttons sit against the panel edge, so their focus ring is drawn inside them. */
-  .pages-panel .panel-head :is(.btn, .icon-btn):focus-visible { outline-offset: -2px; }
-  .pages-find.has-query .input { padding-right: 30px; }
-  .pages-find .pages-find-clear { position: absolute; right: 3px; top: 3px; color: var(--text-3); }
-  .pages-find .pages-find-clear svg { position: static; width: 14px; height: 14px; color: inherit; }
+  .pages-panel .panel-head :is(.btn, .icon-btn):focus-visible {
+    outline-offset: -2px;
+  }
+  .pages-find.has-query .input {
+    padding-right: 30px;
+  }
+  .pages-find .pages-find-clear {
+    position: absolute;
+    right: 3px;
+    top: 3px;
+    color: var(--text-3);
+  }
+  .pages-find .pages-find-clear svg {
+    position: static;
+    width: 14px;
+    height: 14px;
+    color: inherit;
+  }
   /* While finding, how much of the site is showing (the live region says it too). */
-  .pages-find-count { margin: 5px 12px 2px; font-size: 12px; line-height: 16px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .pages-list-wrap { position: relative; }
+  .pages-find-count {
+    margin: 5px 12px 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .pages-list-wrap {
+    position: relative;
+  }
   /* Once the list is scrolled under Find, a hairline at the top of the body says rows run on under it (as a scrolled
      modal's header does); its edge is always there, transparent at rest, so nothing shifts. Without Find the header's
      own divider says it. */
-  .pages-panel:has(> .pages-find) > .panel-body { border-top: 1px solid transparent; }
-  .pages-panel:has(> .pages-find) > .panel-body.scrolled { border-top-color: var(--border); }
-  .pages-list.list { gap: 2px; }
-  .pages-list.list[hidden] { display: none; }
+  .pages-panel:has(> .pages-find) > .panel-body {
+    border-top: 1px solid transparent;
+  }
+  .pages-panel:has(> .pages-find) > .panel-body.scrolled {
+    border-top-color: var(--border);
+  }
+  .pages-list.list {
+    gap: 2px;
+  }
+  .pages-list.list[hidden] {
+    display: none;
+  }
   /* Two lines on 42px: a 20px title line over a 16px address line, 3px above and below, so the open page's tile keeps
      a clear 2px inside its ring. The indent is the row's own margin, so a subpage's fills and rings are inset under its
      section rather than reaching the panel edge. */
-  .pages-list .page-row { align-items: flex-start; gap: 6px; width: auto; min-height: 42px; margin-left: calc(var(--lane, 0px) + var(--depth, 0) * var(--pages-indent)); padding: 3px 4px 3px var(--pages-pad); }
+  .pages-list .page-row {
+    align-items: flex-start;
+    gap: 6px;
+    width: auto;
+    min-height: 42px;
+    margin-left: calc(var(--lane, 0px) + var(--depth, 0) * var(--pages-indent));
+    padding: 3px 4px 3px var(--pages-pad);
+  }
   /* The chevron lane, while any page shown has subpages. */
-  .pages-list.lane { --lane: 20px; }
-  .pages-list .page-row.selected { font-weight: 400; }
+  .pages-list.lane {
+    --lane: 20px;
+  }
+  .pages-list .page-row.selected {
+    font-weight: 400;
+  }
   /* A row with one line (Home, a find's context rows) is 32px, its line centred. */
-  .pages-list .page-row.solo { min-height: 32px; align-items: center; }
-  .pages-list .page-row.solo .page-fold { top: 4px; }
+  .pages-list .page-row.solo {
+    min-height: 32px;
+    align-items: center;
+  }
+  .pages-list .page-row.solo .page-fold {
+    top: 4px;
+  }
   /* A section, and a top-level page that follows a section's last page, start a new block, so the outline reads in
      groups. */
-  .pages-list .page-row.after-section { margin-top: 6px; }
+  .pages-list .page-row.after-section {
+    margin-top: 6px;
+  }
   /* A section's title is a step heavier than its pages', so the groups read from their heads. */
-  .pages-list .page-row.branch .page-title { font-weight: 500; }
+  .pages-list .page-row.branch .page-title {
+    font-weight: 500;
+  }
   /* The glyph says what the page is (home, draft, page); on the current page it sits in a filled tile. */
   /* A page with subpages: its 24px toggle hangs in the lane before the row's box, centred 12px in (8px left of the
      box), level with the title, where the guide to its subpages runs. */
-  .page-fold { position: absolute; top: 1px; left: -20px; width: 24px; height: 24px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); cursor: pointer; }
-  .page-fold:hover { background: var(--panel-2); color: var(--text); }
-  .pages-list .page-fold svg { width: 12px; height: 12px; color: inherit; transform: rotate(90deg); transition: transform 120ms; }
-  .pages-list .page-fold[aria-expanded='false'] svg { transform: none; }
-  .pages-list .page-row.selected .page-fold { color: var(--text-2); }
+  .page-fold {
+    position: absolute;
+    top: 1px;
+    left: -20px;
+    width: 24px;
+    height: 24px;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .page-fold:hover {
+    background: var(--panel-2);
+    color: var(--text);
+  }
+  .pages-list .page-fold svg {
+    width: 12px;
+    height: 12px;
+    color: inherit;
+    transform: rotate(90deg);
+    transition: transform 120ms;
+  }
+  .pages-list .page-fold[aria-expanded='false'] svg {
+    transform: none;
+  }
+  .pages-list .page-row.selected .page-fold {
+    color: var(--text-2);
+  }
   /* How many pages are folded away, after the title: a chip (the badge's 11px semibold), so it never reads as part
      of the title. With the open page among them it takes the accent fill, the open page's own tile colour. */
-  .page-fold-count { flex: none; min-width: 18px; padding: 0 5px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .pages-list .page-fold.holds-current { color: var(--accent-text); }
-  .pages-list .page-fold-count.holds-current { background: var(--accent-fill); box-shadow: none; color: var(--on-accent); }
-  @media (prefers-reduced-motion: reduce) { .pages-list .page-fold svg { transition: none; } }
-  .page-glyph { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-xs); color: var(--text-3); }
-  .pages-list .page-glyph svg { width: 15px; height: 15px; color: inherit; }
-  .pages-list .page-row.selected .page-glyph { background: var(--accent-fill); color: var(--on-accent); }
-  .pages-list .page-row.selected .page-glyph svg { width: 14px; height: 14px; }
-  .pages-list .page-row[draggable='true'] .page-glyph { cursor: grab; }
-  .page-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .page-fold-count {
+    flex: none;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .pages-list .page-fold.holds-current {
+    color: var(--accent-text);
+  }
+  .pages-list .page-fold-count.holds-current {
+    background: var(--accent-fill);
+    box-shadow: none;
+    color: var(--on-accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pages-list .page-fold svg {
+      transition: none;
+    }
+  }
+  .page-glyph {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--r-xs);
+    color: var(--text-3);
+  }
+  .pages-list .page-glyph svg {
+    width: 15px;
+    height: 15px;
+    color: inherit;
+  }
+  .pages-list .page-row.selected .page-glyph {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+  .pages-list .page-row.selected .page-glyph svg {
+    width: 14px;
+    height: 14px;
+  }
+  .pages-list .page-row[draggable='true'] .page-glyph {
+    cursor: grab;
+  }
+  .page-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
   /* The title's one line, cut with an ellipsis. The whole title is the row's name and tooltip, and keyboard focus on a
      row cut short shows it in the peek card. */
-  .page-head { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px; padding-right: 26px; }
-  .page-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
-  .pages-list .page-row.selected .page-title { font-weight: 600; }
+  .page-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 20px;
+    padding-right: 26px;
+  }
+  .page-title {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: 20px;
+  }
+  .pages-list .page-row.selected .page-title {
+    font-weight: 600;
+  }
   /* The … sits at the end of the title line, in room the line keeps for it. Its 24px box is lowered 1px off the line's
      centre, so it stays inside the ring a menu-open or current row draws; on a one-line row it is centred. */
-  .page-head > .actions { position: absolute; top: 50%; right: -2px; transform: translateY(calc(-50% + 1px)); }
-  .pages-list .page-row.solo .page-head > .actions { transform: translateY(-50%); }
+  .page-head > .actions {
+    position: absolute;
+    top: 50%;
+    right: -2px;
+    transform: translateY(calc(-50% + 1px));
+  }
+  .pages-list .page-row.solo .page-head > .actions {
+    transform: translateY(-50%);
+  }
   /* The second line: Draft and Needs review, then the address. It never wraps: the address gives way, down to a few
      characters of its own. */
-  .page-meta { display: flex; align-items: center; gap: 5px; min-width: 0; height: 16px; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .pages-list .page-row.selected .page-meta { color: var(--text-2); }
-  .page-route { display: flex; flex: 0 10000 auto; min-width: min(32px, calc(var(--route-ch, 4) * 1ch)); overflow: hidden; white-space: nowrap; }
+  .page-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    height: 16px;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .pages-list .page-row.selected .page-meta {
+    color: var(--text-2);
+  }
+  .page-route {
+    display: flex;
+    flex: 0 10000 auto;
+    min-width: min(32px, calc(var(--route-ch, 4) * 1ch));
+    overflow: hidden;
+    white-space: nowrap;
+  }
   /* Right-to-left so the folders shorten from their start. They take only the room the page's own segment leaves, up
      to their whole text, so they give way first, down to a few characters of their own (the width here, which as a
      clipped flex item's automatic minimum never exceeds their text, so a short "/fr" keeps no gap after it); only then
      does the page's own segment. */
-  .page-route-dir { flex: 1 1 0; width: min(2.4em, 40%); max-width: max-content; overflow: clip; text-overflow: ellipsis; direction: rtl; }
+  .page-route-dir {
+    flex: 1 1 0;
+    width: min(2.4em, 40%);
+    max-width: max-content;
+    overflow: clip;
+    text-overflow: ellipsis;
+    direction: rtl;
+  }
   /* The page's own segment ends in an ellipsis when it is too long: its start is the words it was made from. */
-  .page-route-leaf { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .page-route-leaf {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* Found pages are few, so they show their whole title and address, wrapped: what matched is always in view. */
-  .pages-list.finding .page-head { height: auto; align-items: flex-start; }
-  .pages-list.finding .page-title { white-space: normal; overflow-wrap: anywhere; }
-  .pages-list.finding .page-head > .actions { top: 10px; }
-  .pages-list.finding .page-meta { flex-wrap: wrap; align-items: flex-start; height: auto; }
-  .pages-list.finding .page-route { display: block; white-space: normal; overflow-wrap: anywhere; }
-  .pages-list.finding :is(.page-route-dir, .page-route-leaf) { display: inline; overflow: visible; max-width: none; direction: ltr; }
+  .pages-list.finding .page-head {
+    height: auto;
+    align-items: flex-start;
+  }
+  .pages-list.finding .page-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .pages-list.finding .page-head > .actions {
+    top: 10px;
+  }
+  .pages-list.finding .page-meta {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    height: auto;
+  }
+  .pages-list.finding .page-route {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .pages-list.finding :is(.page-route-dir, .page-route-leaf) {
+    display: inline;
+    overflow: visible;
+    max-width: none;
+    direction: ltr;
+  }
   /* The badge size (11px, 600) on the meta line's 16px. Draft is the neutral badge, on the ink tint, so it sits on any
      row's ground; Needs review's amber sits on an opaque ground, so a hovered row's tint cannot thin it. */
-  .page-draft.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; }
-  .page-review.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
-  .pages-list .page-review.compact svg { width: 11px; height: 11px; color: inherit; }
+  .page-draft.badge {
+    flex: none;
+    height: auto;
+    min-height: 16px;
+    padding: 0 5px;
+  }
+  .page-review.badge {
+    flex: none;
+    height: auto;
+    min-height: 16px;
+    padding: 0 5px;
+    border-radius: var(--r-sm);
+    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
+  }
+  .pages-list .page-review.compact svg {
+    width: 11px;
+    height: 11px;
+    color: inherit;
+  }
   /* What matched is set semibold, as the command menu marks it: no underline, so a match never reads as a link. In the
      quieter address line it also takes the next text colour up. */
-  .pages-list mark { background: none; color: inherit; font-weight: 600; }
-  .pages-list .page-meta mark { color: var(--text-2); }
-  .pages-list .page-row.selected .page-meta mark { color: var(--text); }
+  .pages-list mark {
+    background: none;
+    color: inherit;
+    font-weight: 600;
+  }
+  .pages-list .page-meta mark {
+    color: var(--text-2);
+  }
+  .pages-list .page-row.selected .page-meta mark {
+    color: var(--text);
+  }
   /* A title already set heavier (the open page, a section) drops to regular around what matched, so the match shows. */
-  .pages-list.finding .page-row:is(.selected, .branch) .page-title:has(mark) { font-weight: 400; }
+  .pages-list.finding .page-row:is(.selected, .branch) .page-title:has(mark) {
+    font-weight: 400;
+  }
   /* While finding, the sections the matches sit in show as one quiet line each, so a match keeps its place. The open
      page keeps its own look even then. */
-  .pages-list .page-row.context:not(.selected) .page-title { color: var(--text-3); font-weight: 400; }
-  .pages-list .page-row.context:not(.selected):hover .page-title { color: var(--text-2); }
+  .pages-list .page-row.context:not(.selected) .page-title {
+    color: var(--text-3);
+    font-weight: 400;
+  }
+  .pages-list .page-row.context:not(.selected):hover .page-title {
+    color: var(--text-2);
+  }
   /* A row draws one guide per level it sits under, from --from to --to, each under that level's chevron (12px into the
      section's lane): the levels that go on past it run its full height and meet the next row's across the 2px gap; a
      section's guide stops level with its last page's title. The row is indented, so its guides sit in the gutter to
      its left, outside its fill, ring and focus outline. Only the dragged rows drop them. */
   /* The guides are quiet hairlines: depth is carried by the indent, the chevrons and the tree's levels, so a guide only
      ties a section's pages together and never competes with their text. */
-  .pages-list { --guide: color-mix(in srgb, var(--text-3) 40%, transparent); }
-  :where(:root[data-appearance='dark']) .pages-list { --guide: color-mix(in srgb, var(--text-3) 34%, transparent); }
-  .page-guides { position: absolute; top: -1px; bottom: -1px; left: calc(12px - var(--lane, 0px) + (var(--from, 0) - var(--depth, 0)) * var(--pages-indent)); width: calc((var(--to, 1) - var(--from, 0) - 1) * var(--pages-indent) + 1px); background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px var(--pages-indent)); pointer-events: none; }
-  .page-guides.end { bottom: calc(100% - 14px); }
-  .pages-list .page-row.solo .page-guides.end { bottom: 50%; }
-  .pages-list .page-row.dragging .page-guides { display: none; }
+  .pages-list {
+    --guide: color-mix(in srgb, var(--text-3) 40%, transparent);
+  }
+  :where(:root[data-appearance='dark']) .pages-list {
+    --guide: color-mix(in srgb, var(--text-3) 34%, transparent);
+  }
+  .page-guides {
+    position: absolute;
+    top: -1px;
+    bottom: -1px;
+    left: calc(12px - var(--lane, 0px) + (var(--from, 0) - var(--depth, 0)) * var(--pages-indent));
+    width: calc((var(--to, 1) - var(--from, 0) - 1) * var(--pages-indent) + 1px);
+    background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px var(--pages-indent));
+    pointer-events: none;
+  }
+  .page-guides.end {
+    bottom: calc(100% - 14px);
+  }
+  .pages-list .page-row.solo .page-guides.end {
+    bottom: 50%;
+  }
+  .pages-list .page-row.dragging .page-guides {
+    display: none;
+  }
   .pages-list .page-row.selected .actions .icon-btn.hover-only,
-  .pages-list .page-row.menu-open .actions .icon-btn.hover-only { opacity: 1; }
+  .pages-list .page-row.menu-open .actions .icon-btn.hover-only {
+    opacity: 1;
+  }
   /* While the page itself is not selected (something on its canvas is), the current page drops the ring and keeps
      its tile, fill and weight. */
-  .editor.page-quiet .pages-list .page-row.selected:not(:focus-visible) { box-shadow: none; }
+  .editor.page-quiet .pages-list .page-row.selected:not(:focus-visible) {
+    box-shadow: none;
+  }
   /* Forced colours drop the fill, so the open page keeps an outline in the system's selected colour (as in Layers). */
   @media (forced-colors: active) {
-    .pages-list .page-row.selected { outline: 2px solid SelectedItem; outline-offset: -2px; }
+    .pages-list .page-row.selected {
+      outline: 2px solid SelectedItem;
+      outline-offset: -2px;
+    }
   }
   /* Focus on the current row: the 2px focus outline, a 1px gap of panel, then the fill (as in Layers). */
-  .pages-list .page-row.selected:focus-visible { box-shadow: inset 0 0 0 3px var(--panel); }
+  .pages-list .page-row.selected:focus-visible {
+    box-shadow: inset 0 0 0 3px var(--panel);
+  }
   /* The dragged row keeps its text readable; a quiet dashed ring marks it as the one moving. A drop between rows is
      Layers' line with a leading dot, at the depth the page will sit in the outline once it lands. */
-  .pages-list .page-row.dragging { box-shadow: none; background: var(--panel-2); outline: 1px dashed var(--border-control); outline-offset: -1px; }
-  .pages-list .page-row.drop-before::before, .pages-list .page-row.drop-after::after {
-    left: calc(8px - var(--lane, 0px) + (var(--drop-depth, 0) - var(--depth, 0)) * var(--pages-indent)); right: 6px; height: 8px; border-radius: 0;
-    background: radial-gradient(circle at 4px 4px, var(--accent) 0 3px, transparent 3.5px) no-repeat, linear-gradient(var(--accent), var(--accent)) 6px 3px / calc(100% - 6px) 2px no-repeat;
+  .pages-list .page-row.dragging {
+    box-shadow: none;
+    background: var(--panel-2);
+    outline: 1px dashed var(--border-control);
+    outline-offset: -1px;
   }
-  .pages-list .page-row.drop-before::before { top: -5px; }
-  .pages-list .page-row.drop-after::after { bottom: -5px; }
-  .pages-list .page-row:is(.drop-before, .drop-after) { z-index: 2; }
+  .pages-list .page-row.drop-before::before,
+  .pages-list .page-row.drop-after::after {
+    left: calc(8px - var(--lane, 0px) + (var(--drop-depth, 0) - var(--depth, 0)) * var(--pages-indent));
+    right: 6px;
+    height: 8px;
+    border-radius: 0;
+    background:
+      radial-gradient(circle at 4px 4px, var(--accent) 0 3px, transparent 3.5px) no-repeat,
+      linear-gradient(var(--accent), var(--accent)) 6px 3px / calc(100% - 6px) 2px no-repeat;
+  }
+  .pages-list .page-row.drop-before::before {
+    top: -5px;
+  }
+  .pages-list .page-row.drop-after::after {
+    bottom: -5px;
+  }
+  .pages-list .page-row:is(.drop-before, .drop-after) {
+    z-index: 2;
+  }
   /* The dragged rows go quiet, except the current page, which keeps its tile and colour. */
-  .pages-list .page-row.dragging:not(.selected) { color: var(--text-2); }
+  .pages-list .page-row.dragging:not(.selected) {
+    color: var(--text-2);
+  }
   /* A page just added (or duplicated) is ringed for a moment, so the eye finds where it landed. */
   /* It settles into the row's own ring (or none): the last keyframe is left to the row. */
-  @keyframes pages-added { 0%, 55% { box-shadow: inset 0 0 0 2px var(--accent); } }
-  .pages-list .page-row.just-added { animation: pages-added 1.6s ease-out; }
-  @media (prefers-reduced-motion: reduce) { .pages-list .page-row.just-added { animation: none; } }
-  .pages-list .page-row.renaming { box-shadow: none; }
+  @keyframes pages-added {
+    0%,
+    55% {
+      box-shadow: inset 0 0 0 2px var(--accent);
+    }
+  }
+  .pages-list .page-row.just-added {
+    animation: pages-added 1.6s ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pages-list .page-row.just-added {
+      animation: none;
+    }
+  }
+  .pages-list .page-row.renaming {
+    box-shadow: none;
+  }
   /* The rename field is 24px over the 20px title line: the address line steps down so the field's focus ring clears it. */
-  .pages-list .page-row.renaming .page-meta { margin-top: 4px; }
-  .pages-list .page-row.renaming .page-title, .pages-list .page-row.renaming .page-fold-count, .pages-list .page-row.renaming .actions, .pages-list .page-row.dragging .actions, .pages-list .page-row.renaming .page-fold { visibility: hidden; }
-  .pages-rename.inline-edit { position: absolute; z-index: 1; height: 24px; }
+  .pages-list .page-row.renaming .page-meta {
+    margin-top: 4px;
+  }
+  .pages-list .page-row.renaming .page-title,
+  .pages-list .page-row.renaming .page-fold-count,
+  .pages-list .page-row.renaming .actions,
+  .pages-list .page-row.dragging .actions,
+  .pages-list .page-row.renaming .page-fold {
+    visibility: hidden;
+  }
+  .pages-rename.inline-edit {
+    position: absolute;
+    z-index: 1;
+    height: 24px;
+  }
   /* Its focus outline sits on the field rather than 2px out, so it stays inside the row and clear of the glyph tile
      (which on the current row is the same blue). */
-  .pages-rename.inline-edit:focus-visible { outline-offset: 0; }
+  .pages-rename.inline-edit:focus-visible {
+    outline-offset: 0;
+  }
   /* While a component definition is edited the page row keeps its own blue, without the ring. */
-  .editor.defining .pages-list .page-row.selected { background: var(--accent-soft); color: var(--accent-text); }
-  .editor.defining .pages-list .page-row.selected:not(:focus-visible) { box-shadow: none; }
-  .pages-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px 14px 12px; }
-  .pages-empty p { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
-  .pages-empty .btn { max-width: 100%; min-width: 0; }
-  .pages-empty .btn .ellipsis { min-width: 0; }
-  .pages-empty .btn svg { width: 14px; height: 14px; flex: none; }
+  .editor.defining .pages-list .page-row.selected {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .editor.defining .pages-list .page-row.selected:not(:focus-visible) {
+    box-shadow: none;
+  }
+  .pages-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 14px 12px;
+  }
+  .pages-empty p {
+    margin: 0;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .pages-empty .btn {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .pages-empty .btn .ellipsis {
+    min-width: 0;
+  }
+  .pages-empty .btn svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
   /* The Add page form opens at the top, under the button that opened it, and says where the page will go. */
-  .pages-add-form { display: flex; flex-direction: column; gap: 7px; margin: 2px 6px 8px; padding: 8px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); scroll-margin: 8px; }
-  .pages-add-heading { padding: 0 2px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .pages-add-form .input.inline-edit { height: 30px; padding: 0 9px; }
-  .pages-add-route { font-size: 12px; line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; padding: 0 2px; }
-  .pages-add-route .value { color: var(--text); font-weight: 500; }
-  .pages-add-route .value.empty { color: var(--text-3); font-weight: 400; }
-  .pages-add-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 8px; font-size: 12px; color: var(--text-2); padding: 0 2px; }
-  .pages-add-field :is(.input, .select) { min-width: 0; height: 28px; }
-  .pages-add-field.stack { grid-template-columns: minmax(0, 1fr); gap: 3px; }
-  .pages-add-field .note { grid-column: 1 / -1; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .pages-add-field .note.error { color: var(--red); }
-  .pages-add-check { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; padding: 4px 2px 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .pages-add-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pages-order-note { display: flex; flex-direction: column; gap: 6px; margin: 0 6px 12px; padding: 8px 10px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .pages-order-note p { margin: 0; overflow-wrap: anywhere; }
-  .pages-order-note strong { color: var(--text); font-weight: 600; }
-  .pages-order-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pages-add-form {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 2px 6px 8px;
+    padding: 8px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    scroll-margin: 8px;
+  }
+  .pages-add-heading {
+    padding: 0 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .pages-add-form .input.inline-edit {
+    height: 30px;
+    padding: 0 9px;
+  }
+  .pages-add-route {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+    padding: 0 2px;
+  }
+  .pages-add-route .value {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .pages-add-route .value.empty {
+    color: var(--text-3);
+    font-weight: 400;
+  }
+  .pages-add-field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 12px;
+    color: var(--text-2);
+    padding: 0 2px;
+  }
+  .pages-add-field :is(.input, .select) {
+    min-width: 0;
+    height: 28px;
+  }
+  .pages-add-field.stack {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .pages-add-field .note {
+    grid-column: 1 / -1;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .pages-add-field .note.error {
+    color: var(--red);
+  }
+  .pages-add-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 24px;
+    padding: 4px 2px 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .pages-add-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pages-order-note {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 6px 12px;
+    padding: 8px 10px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .pages-order-note p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .pages-order-note strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .pages-order-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
   /* Below 232px the titles get more room: a tighter indent and a stacked add form. The … keeps its reserved slot, so
      a title never changes length as the pointer reaches it. */
   @container pages (max-width: 232px) {
-    .pages-panel .pages-list { --pages-indent: 16px; padding-inline: 4px; }
+    .pages-panel .pages-list {
+      --pages-indent: 16px;
+      padding-inline: 4px;
+    }
     /* A title takes up to two lines here rather than ending in an ellipsis after a few letters; the … stays on the
        first. Past two lines it is cut, and the row's card has the rest. */
-    .pages-panel .pages-list:not(.finding) .page-head { height: auto; align-items: flex-start; }
-    .pages-panel .pages-list:not(.finding) .page-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-    .pages-panel .pages-list .page-head > .actions { top: 10px; }
-    .pages-add-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+    .pages-panel .pages-list:not(.finding) .page-head {
+      height: auto;
+      align-items: flex-start;
+    }
+    .pages-panel .pages-list:not(.finding) .page-title {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .pages-panel .pages-list .page-head > .actions {
+      top: 10px;
+    }
+    .pages-add-field {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 3px;
+    }
   }
 
   /* Collections under the pages, by name. Each is a row in the page list's own anatomy: a glyph, the name over a
@@ -207,48 +661,201 @@
      its entries share; Index settings discloses the index's settings in the panel's card (the Add page form's). The
      collection open on the canvas takes the current page's filled glyph tile and says which layout is open. A
      collection whose entries have no pages says so in place of buttons it could not use. */
-  .pages-collections { margin: 8px 6px 12px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .pages-collections h4 { margin: 0 8px 4px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--text-2); }
-  .pages-collections-note { margin: 0 8px 4px; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .pages-collections ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .pages-collection { display: flex; align-items: flex-start; gap: 8px; padding: 6px 4px 6px 8px; border-radius: var(--r-sm); }
-  .pages-collection-glyph { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-xs); color: var(--text-3); }
-  .pages-collection-glyph svg { width: 15px; height: 15px; color: inherit; }
-  .pages-collection.open .pages-collection-glyph { background: var(--accent-fill); color: var(--on-accent); }
-  .pages-collection.open .pages-collection-glyph svg { width: 14px; height: 14px; }
-  .pages-collection-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .pages-collection-name { line-height: 20px; color: var(--text); overflow-wrap: anywhere; }
-  .pages-collection.open .pages-collection-name { font-weight: 600; }
+  .pages-collections {
+    margin: 8px 6px 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .pages-collections h4 {
+    margin: 0 8px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .pages-collections-note {
+    margin: 0 8px 4px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .pages-collections ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .pages-collection {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 4px 6px 8px;
+    border-radius: var(--r-sm);
+  }
+  .pages-collection-glyph {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--r-xs);
+    color: var(--text-3);
+  }
+  .pages-collection-glyph svg {
+    width: 15px;
+    height: 15px;
+    color: inherit;
+  }
+  .pages-collection.open .pages-collection-glyph {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+  .pages-collection.open .pages-collection-glyph svg {
+    width: 14px;
+    height: 14px;
+  }
+  .pages-collection-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pages-collection-name {
+    line-height: 20px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .pages-collection.open .pages-collection-name {
+    font-weight: 600;
+  }
   /* The count and the address wrap as parts; an address that starts a line drops its "·" (the clipped band at the start). */
-  .pages-collection-meta { display: flex; flex-wrap: wrap; margin-left: -11px; clip-path: inset(0 0 0 11px); font-size: 12px; line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; }
-  .pages-collection-meta > span { position: relative; min-width: 0; margin-left: 11px; }
-  .pages-collection-route::before { content: '·'; position: absolute; left: -7px; }
+  .pages-collection-meta {
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: -11px;
+    clip-path: inset(0 0 0 11px);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+  .pages-collection-meta > span {
+    position: relative;
+    min-width: 0;
+    margin-left: 11px;
+  }
+  .pages-collection-route::before {
+    content: '·';
+    position: absolute;
+    left: -7px;
+  }
   /* A short address moves to a line of its own whole rather than breaking at a hyphen; a long one still wraps. */
-  .pages-collection-path { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
-  .pages-collection-open { margin-top: 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent-text); }
-  .pages-collection-note { margin: 4px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+  .pages-collection-path {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .pages-collection-open {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--accent-text);
+  }
+  .pages-collection-note {
+    margin: 4px 0 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   /* Ghost buttons start 5px left, so their glyph sits on the text column whether they share a line or wrap under one. */
   /* One per line, so a button never changes line under the pointer (the Index settings toggle shortens when open). */
-  .pages-collection-buttons { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 5px 0 0 -5px; }
-  .pages-collection-buttons > .btn:not(.btn-ghost) { margin-left: 5px; }
-  .pages-collection-toggle, .pages-collection-settings { padding-left: 5px; color: var(--text-2); }
-  :is(.pages-collection-toggle, .pages-collection-settings):hover:not(:disabled) { color: var(--text); }
-  .pages-collection-settings svg { width: 14px; height: 14px; }
-  .pages-collection-buttons.flush { margin-top: 3px; }
-  .pages-collection-toggle svg { width: 14px; height: 14px; transition: transform 120ms; }
+  .pages-collection-buttons {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin: 5px 0 0 -5px;
+  }
+  .pages-collection-buttons > .btn:not(.btn-ghost) {
+    margin-left: 5px;
+  }
+  .pages-collection-toggle,
+  .pages-collection-settings {
+    padding-left: 5px;
+    color: var(--text-2);
+  }
+  :is(.pages-collection-toggle, .pages-collection-settings):hover:not(:disabled) {
+    color: var(--text);
+  }
+  .pages-collection-settings svg {
+    width: 14px;
+    height: 14px;
+  }
+  .pages-collection-buttons.flush {
+    margin-top: 3px;
+  }
+  .pages-collection-toggle svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 120ms;
+  }
   /* What a closed index shows, after its name, in the row's quieter ink. */
   /* Too long for the line, the value wraps under the name whole, and its dot is clipped as the row's meta line does. */
-  .pages-collection-toggle:has(.pages-collection-toggle-value) { height: auto; min-height: 26px; padding-block: 5px; white-space: normal; text-align: left; }
-  .pages-collection-toggle:has(.pages-collection-toggle-value) svg { align-self: flex-start; margin-top: 1px; }
-  .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) { display: flex; flex-wrap: wrap; margin-left: -11px; clip-path: inset(0 0 0 11px); overflow: visible; white-space: normal; line-height: 16px; }
-  .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) > span { margin-left: 11px; }
-  .pages-collection-toggle-value { position: relative; font-weight: 400; color: var(--text-3); white-space: nowrap; }
-  .pages-collection-toggle-value::before { content: '·'; position: absolute; left: -7px; }
-  .pages-collection-buttons { min-width: 0; }
-  .pages-collection-buttons > .btn { max-width: 100%; }
-  .pages-collection-buttons > .btn:not(.btn-ghost) { max-width: calc(100% - 5px); }
-  .pages-collection-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
-  @media (prefers-reduced-motion: reduce) { .pages-collection-toggle svg { transition: none; } }
+  .pages-collection-toggle:has(.pages-collection-toggle-value) {
+    height: auto;
+    min-height: 26px;
+    padding-block: 5px;
+    white-space: normal;
+    text-align: left;
+  }
+  .pages-collection-toggle:has(.pages-collection-toggle-value) svg {
+    align-self: flex-start;
+    margin-top: 1px;
+  }
+  .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) {
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: -11px;
+    clip-path: inset(0 0 0 11px);
+    overflow: visible;
+    white-space: normal;
+    line-height: 16px;
+  }
+  .pages-collection-toggle > .label:has(> .pages-collection-toggle-value) > span {
+    margin-left: 11px;
+  }
+  .pages-collection-toggle-value {
+    position: relative;
+    font-weight: 400;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .pages-collection-toggle-value::before {
+    content: '·';
+    position: absolute;
+    left: -7px;
+  }
+  .pages-collection-buttons {
+    min-width: 0;
+  }
+  .pages-collection-buttons > .btn {
+    max-width: 100%;
+  }
+  .pages-collection-buttons > .btn:not(.btn-ghost) {
+    max-width: calc(100% - 5px);
+  }
+  .pages-collection-toggle[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pages-collection-toggle svg {
+      transition: none;
+    }
+  }
   /* The index's settings: one card under the row, reaching back to the glyph's column so its fields keep the sidebar's
      width. Four groups, each under a heading in the panel's own 12px/600 (the Inspector's sections, quieter), set off by
      a hairline: Look (the Layout choice, which says what the index shows, with View index and Design index under it,
@@ -256,77 +863,275 @@
      settings; a short choice sits beside its label, every such control the same width so the column lines up, and the
      one that says what the index shows (Layout) takes the card's width. */
   /* Clipped (not a scroll container, so the held name below still sticks to the list), so that name never leaves it. */
-  .pages-collection-index { --index-pad: 12px; overflow: clip; display: flex; flex-direction: column; min-width: 0; margin: 8px 0 2px -28px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); }
-  .pages-index-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px var(--index-pad); }
-  .pages-index-group + :is(.pages-index-group, .pages-index-foot) { border-top: 1px solid var(--border); }
+  .pages-collection-index {
+    --index-pad: 12px;
+    overflow: clip;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 8px 0 2px -28px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .pages-index-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px var(--index-pad);
+  }
+  .pages-index-group + :is(.pages-index-group, .pages-index-foot) {
+    border-top: 1px solid var(--border);
+  }
   /* The house heading (12/600 --text-2): a weight over the 500 labels under it, and opening its group's hairline. */
-  .pages-index-head { margin: 0; padding: 0; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--text-2); }
-  .pages-index-group > .pages-collection-browse > legend { margin: 0; padding: 0; }
+  .pages-index-head {
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .pages-index-group > .pages-collection-browse > legend {
+    margin: 0;
+    padding: 0;
+  }
   /* The collection's own settings, at the card's foot: its fields, groupings and address, which the index draws on. */
-  .pages-index-foot { padding: 4px calc(var(--index-pad) - 5px); }
-  .pages-index-foot .pages-collection-settings { max-width: 100%; padding-left: 5px; }
+  .pages-index-foot {
+    padding: 4px calc(var(--index-pad) - 5px);
+  }
+  .pages-index-foot .pages-collection-settings {
+    max-width: 100%;
+    padding-left: 5px;
+  }
   /* The card's name, held at the top of the list while the card runs on under it (scroll-state), so settings deep in a
      long card still say whose they are. It takes no room: hidden until the card's top has scrolled away. */
   /* Room under the held name, so a field brought into view by focus is not left beneath it. */
-  .pages-panel > .panel-body:has(.pages-collection-index) { scroll-padding: 52px 0 8px; }
-  .pages-index-context { position: sticky; top: 0; z-index: 1; height: 0; container-type: scroll-state; }
-  /* Read as one phrase, "{name} index", which a long name lets run to two lines before it is cut. */
-  .pages-index-context > span { position: absolute; inset: 0 0 auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding: 6px var(--index-pad); border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; visibility: hidden; }
-  .pages-index-context-name { font-weight: 600; color: var(--text); }
-  .pages-index-context-what { margin-left: 0.3em; color: var(--text-3); }
-  @container scroll-state(stuck: top) {
-    .pages-index-context > span { visibility: visible; box-shadow: var(--shadow-sm); }
+  .pages-panel > .panel-body:has(.pages-collection-index) {
+    scroll-padding: 52px 0 8px;
   }
-  .pages-collection-layout { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .pages-index-context {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 0;
+    container-type: scroll-state;
+  }
+  /* Read as one phrase, "{name} index", which a long name lets run to two lines before it is cut. */
+  .pages-index-context > span {
+    position: absolute;
+    inset: 0 0 auto;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    padding: 6px var(--index-pad);
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-2);
+    font-size: 12px;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+    visibility: hidden;
+  }
+  .pages-index-context-name {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .pages-index-context-what {
+    margin-left: 0.3em;
+    color: var(--text-3);
+  }
+  @container scroll-state(stuck: top) {
+    .pages-index-context > span {
+      visibility: visible;
+      box-shadow: var(--shadow-sm);
+    }
+  }
+  .pages-collection-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
   /* The lead: the Layout choice, the actions under it and its note, closer to each other than to the rest. */
-  .pages-collection-lead { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .pages-collection-lead .select { width: 100%; }
-  .pages-collection-lead > .field-hint { margin: 0; }
+  .pages-collection-lead {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .pages-collection-lead .select {
+    width: 100%;
+  }
+  .pages-collection-lead > .field-hint {
+    margin: 0;
+  }
   /* The index's two actions share a row in equal halves, so neither wraps under the other. */
-  .pages-collection-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .pages-collection-actions > .btn { min-width: 0; }
-  .pages-collection-size .field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, 56%); align-items: center; gap: 4px 8px; }
-  .pages-collection-size .field > :nth-child(n + 3) { grid-column: 1 / -1; }
-  .pages-collection-size .select { width: 100%; min-width: 0; }
-  .pages-collection-index :is(.field-hint, .pages-collection-note) { line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; }
+  .pages-collection-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pages-collection-actions > .btn {
+    min-width: 0;
+  }
+  .pages-collection-size .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(112px, 56%);
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .pages-collection-size .field > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+  .pages-collection-size .select {
+    width: 100%;
+    min-width: 0;
+  }
+  .pages-collection-index :is(.field-hint, .pages-collection-note) {
+    line-height: 16px;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
   /* The switch row's hint keeps most of the card's width: the switch needs a gap from it, not the shared 24px. */
-  .pages-collection-index .switch-row { gap: 12px; }
+  .pages-collection-index .switch-row {
+    gap: 12px;
+  }
   /* The empty description opens two lines tall, not the four a long field's box takes; it grows as it is written. */
-  .pages-collection-index .field-frame { --field-rows: 2; }
+  .pages-collection-index .field-frame {
+    --field-rows: 2;
+  }
   /* What visitors can do on the index: a switch, then a list of fields to tick for each of filters and sorting. */
-  .pages-collection-browse, .pages-collection-checks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .pages-collection-browse > legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--text); }
-  .pages-index-group > .pages-collection-browse { gap: 10px; }
+  .pages-collection-browse,
+  .pages-collection-checks {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .pages-collection-browse > legend {
+    padding: 0;
+    margin-bottom: 4px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .pages-index-group > .pages-collection-browse {
+    gap: 10px;
+  }
   /* Floated, the legend is one of the group's rows, under the same gap as the rest. */
-  .pages-index-group > .pages-collection-browse > legend { float: left; width: 100%; }
-  .pages-collection-browse > .pages-collection-note { margin-top: -4px; }
-  .pages-collection-checks > legend { padding: 0; margin-bottom: 2px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-2); }
-  .pages-collection-checks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .pages-index-group > .pages-collection-browse > legend {
+    float: left;
+    width: 100%;
+  }
+  .pages-collection-browse > .pages-collection-note {
+    margin-top: -4px;
+  }
+  .pages-collection-checks > legend {
+    padding: 0;
+    margin-bottom: 2px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .pages-collection-checks ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   /* A short list of one-word parts (what each entry shows) takes two columns. */
-  .pages-collection-checks.paired ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 8px; }
+  .pages-collection-checks.paired ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 8px;
+  }
   /* Top-aligned, so the box keeps to the first line of a name that wraps (its own margin centres it on that line). */
-  .pages-collection-checks label { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; padding-block: 2px; box-sizing: border-box; min-width: 0; cursor: pointer; }
-  .pages-collection-checks label > .grow { min-width: 0; overflow-wrap: anywhere; }
-  .pages-collection-checks.paired label > .grow { overflow-wrap: break-word; }
-  .pages-collection-checks > ul + .pages-collection-note { margin-top: -4px; }
+  .pages-collection-checks label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 24px;
+    padding-block: 2px;
+    box-sizing: border-box;
+    min-width: 0;
+    cursor: pointer;
+  }
+  .pages-collection-checks label > .grow {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .pages-collection-checks.paired label > .grow {
+    overflow-wrap: break-word;
+  }
+  .pages-collection-checks > ul + .pages-collection-note {
+    margin-top: -4px;
+  }
   /* A field held back (the most a list takes is chosen) is drawn unavailable, not left looking live. */
-  .pages-collection-checks label:has(> input:disabled) { color: var(--disabled-ink); cursor: default; }
-  .pages-collection-checks label:has(> input:disabled) .pages-collection-kind { color: var(--disabled-ink); }
-  .pages-collection-browse:disabled label { cursor: default; }
-  .pages-collection-kind { flex: none; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .pages-collection-checks label:has(> input:disabled) {
+    color: var(--disabled-ink);
+    cursor: default;
+  }
+  .pages-collection-checks label:has(> input:disabled) .pages-collection-kind {
+    color: var(--disabled-ink);
+  }
+  .pages-collection-browse:disabled label {
+    cursor: default;
+  }
+  .pages-collection-kind {
+    flex: none;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
   /* The kind shares the name's baseline (the box keeps to the first line by its own margin). */
-  .pages-collection-checks label:has(> .pages-collection-kind) > :is(.grow, .pages-collection-kind) { align-self: baseline; }
+  .pages-collection-checks label:has(> .pages-collection-kind) > :is(.grow, .pages-collection-kind) {
+    align-self: baseline;
+  }
   /* In a narrow sidebar the card's controls stack under their labels, and the actions under each other. */
   @container pages (max-width: 246px) {
-    .pages-collection-index { --index-pad: 10px; }
+    .pages-collection-index {
+      --index-pad: 10px;
+    }
     /* A ghost button wraps at a word rather than lose letters. */
-    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost { height: auto; min-height: 26px; padding-block: 5px; white-space: normal; text-align: left; }
-    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost > .label { white-space: normal; line-height: 16px; }
-    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost > svg { align-self: flex-start; margin-top: 1px; }
+    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost {
+      height: auto;
+      min-height: 26px;
+      padding-block: 5px;
+      white-space: normal;
+      text-align: left;
+    }
+    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost > .label {
+      white-space: normal;
+      line-height: 16px;
+    }
+    :is(.pages-collection-buttons, .pages-index-foot) > .btn-ghost > svg {
+      align-self: flex-start;
+      margin-top: 1px;
+    }
     /* A filter's kind goes under its name, so the name keeps the width. */
-    .pages-collection-checks label:has(> .pages-collection-kind) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; padding-block: 2px; }
-    .pages-collection-checks label > .pages-collection-kind { grid-column: 2; align-self: start; }
-    .pages-collection-actions, .pages-collection-checks.paired ul { grid-template-columns: minmax(0, 1fr); }
-    .pages-collection-size .field { grid-template-columns: minmax(0, 1fr); }
+    .pages-collection-checks label:has(> .pages-collection-kind) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0 8px;
+      padding-block: 2px;
+    }
+    .pages-collection-checks label > .pages-collection-kind {
+      grid-column: 2;
+      align-self: start;
+    }
+    .pages-collection-actions,
+    .pages-collection-checks.paired ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .pages-collection-size .field {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }

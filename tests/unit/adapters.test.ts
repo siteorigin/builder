@@ -47,7 +47,11 @@ const doneOf = (events: ModelEvent[]) => events.find((e) => e.type === 'done') a
 const errorOf = (events: ModelEvent[]) => events.find((e) => e.type === 'error') as Extract<ModelEvent, { type: 'error' }> | undefined;
 
 const TOOLS: ToolDefinition[] = [
-  { name: 'read_page', description: 'Read a page', parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] } },
+  {
+    name: 'read_page',
+    description: 'Read a page',
+    parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] }
+  },
   { name: 'read_project', description: 'Read the project', parameters: { type: 'object', properties: {} } }
 ];
 
@@ -65,22 +69,55 @@ const request = (over: Partial<CanonicalModelRequest> = {}): CanonicalModelReque
 // ---------------------------------------------------------------------------
 
 const reasoning = { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'enc-abc' };
-const fnCall = (callId: string, name: string, args: string, status = 'completed') => ({ type: 'function_call', id: `fc_${callId}`, call_id: callId, name, arguments: args, status });
-const message = (text: string) => ({ type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] });
+const fnCall = (callId: string, name: string, args: string, status = 'completed') => ({
+  type: 'function_call',
+  id: `fc_${callId}`,
+  call_id: callId,
+  name,
+  arguments: args,
+  status
+});
+const message = (text: string) => ({
+  type: 'message',
+  id: 'msg_1',
+  role: 'assistant',
+  status: 'completed',
+  content: [{ type: 'output_text', text, annotations: [] }]
+});
 const usage = { input_tokens: 120, output_tokens: 30, total_tokens: 150 };
 
 function openaiTurn(output: unknown[], opts: { text?: string; incomplete?: string } = {}): Response {
-  const events: Sse[] = [{ event: 'response.created', data: { type: 'response.created', response: { id: 'resp_1', status: 'in_progress', output: [] } } }];
-  if (opts.text) for (const delta of opts.text.match(/[\s\S]{1,6}/g) ?? []) events.push({ event: 'response.output_text.delta', data: { type: 'response.output_text.delta', delta, item_id: 'msg_1', output_index: 0, content_index: 0 } });
+  const events: Sse[] = [
+    { event: 'response.created', data: { type: 'response.created', response: { id: 'resp_1', status: 'in_progress', output: [] } } }
+  ];
+  if (opts.text)
+    for (const delta of opts.text.match(/[\s\S]{1,6}/g) ?? [])
+      events.push({
+        event: 'response.output_text.delta',
+        data: { type: 'response.output_text.delta', delta, item_id: 'msg_1', output_index: 0, content_index: 0 }
+      });
   if (opts.incomplete)
-    events.push({ event: 'response.incomplete', data: { type: 'response.incomplete', response: { id: 'resp_1', status: 'incomplete', incomplete_details: { reason: opts.incomplete }, output, usage } } });
-  else events.push({ event: 'response.completed', data: { type: 'response.completed', response: { id: 'resp_1', status: 'completed', output, usage } } });
+    events.push({
+      event: 'response.incomplete',
+      data: {
+        type: 'response.incomplete',
+        response: { id: 'resp_1', status: 'incomplete', incomplete_details: { reason: opts.incomplete }, output, usage }
+      }
+    });
+  else
+    events.push({
+      event: 'response.completed',
+      data: { type: 'response.completed', response: { id: 'resp_1', status: 'completed', output, usage } }
+    });
   return sse(events);
 }
 
 describe('OpenAI adapter (Responses API wire format)', () => {
   it('runs a multi-turn tool loop, replaying encrypted reasoning and tool results', async () => {
-    const { fetch, bodies, urls } = scripted([openaiTurn([reasoning, fnCall('call_1', 'read_project', '{}')]), openaiTurn([message('Added the page.')], { text: 'Added the page.' })]);
+    const { fetch, bodies, urls } = scripted([
+      openaiTurn([reasoning, fnCall('call_1', 'read_project', '{}')]),
+      openaiTurn([message('Added the page.')], { text: 'Added the page.' })
+    ]);
     const adapter = new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch });
 
     const first = await collect(adapter.streamTurn(request(), new AbortController().signal));
@@ -89,7 +126,14 @@ describe('OpenAI adapter (Responses API wire format)', () => {
     expect(d1.toolCalls).toEqual([{ id: 'call_1', name: 'read_project', arguments: '{}' }]);
     expect(d1.usage).toEqual({ inputTokens: 120, outputTokens: 30 });
     expect(urls[0]).toMatch(/\/responses$/);
-    expect(bodies[0]).toMatchObject({ model: 'gpt-6.2-sol', store: false, stream: true, parallel_tool_calls: true, include: ['reasoning.encrypted_content'], max_output_tokens: 32000 });
+    expect(bodies[0]).toMatchObject({
+      model: 'gpt-6.2-sol',
+      store: false,
+      stream: true,
+      parallel_tool_calls: true,
+      include: ['reasoning.encrypted_content'],
+      max_output_tokens: 32000
+    });
     // The instructions lead the input, where a cached prefix holds them (#2072): never top-level, which GPT-6.2 takes
     // after the input.
     expect(bodies[0]).not.toHaveProperty('instructions');
@@ -108,7 +152,12 @@ describe('OpenAI adapter (Responses API wire format)', () => {
         new AbortController().signal
       )
     );
-    expect(second.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('')).toBe('Added the page.');
+    expect(
+      second
+        .filter((e) => e.type === 'text')
+        .map((e) => (e as { delta: string }).delta)
+        .join('')
+    ).toBe('Added the page.');
     expect(doneOf(second)).toMatchObject({ stopReason: 'end', text: 'Added the page.', toolCalls: [] });
     const input = bodies[1].input as Array<Record<string, unknown>>;
     expect(input.map((i) => i.type ?? i.role)).toEqual(['developer', 'user', 'reasoning', 'function_call', 'function_call_output']);
@@ -117,25 +166,69 @@ describe('OpenAI adapter (Responses API wire format)', () => {
   });
 
   it('sends the instructions as developer messages, their own part apart from what they say about the project now (#2072)', async () => {
-    const { fetch, bodies } = scripted([openaiTurn([message('Done.')], { text: 'Done.' }), openaiTurn([message('Done.')], { text: 'Done.' })]);
+    const { fetch, bodies } = scripted([
+      openaiTurn([message('Done.')], { text: 'Done.' }),
+      openaiTurn([message('Done.')], { text: 'Done.' })
+    ]);
     const adapter = new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch });
-    const send = (fonts: string) => collect(adapter.streamTurn(request({ system: `You edit websites.\n\nFonts: ${fonts}.`, stableSystem: 'You edit websites.'.length }), new AbortController().signal));
+    const send = (fonts: string) =>
+      collect(
+        adapter.streamTurn(
+          request({ system: `You edit websites.\n\nFonts: ${fonts}.`, stableSystem: 'You edit websites.'.length }),
+          new AbortController().signal
+        )
+      );
     await send('Inter');
     await send('Inter, Work Sans');
     for (const body of bodies) expect(body).not.toHaveProperty('instructions');
     const lead = (i: number) => (bodies[i].input as unknown[]).slice(0, 3);
-    expect(lead(0)).toEqual([{ role: 'developer', content: 'You edit websites.' }, { role: 'developer', content: '\n\nFonts: Inter.' }, { role: 'user', content: 'Add a page' }]);
-    expect(lead(1)).toEqual([{ role: 'developer', content: 'You edit websites.' }, { role: 'developer', content: '\n\nFonts: Inter, Work Sans.' }, { role: 'user', content: 'Add a page' }]);
+    expect(lead(0)).toEqual([
+      { role: 'developer', content: 'You edit websites.' },
+      { role: 'developer', content: '\n\nFonts: Inter.' },
+      { role: 'user', content: 'Add a page' }
+    ]);
+    expect(lead(1)).toEqual([
+      { role: 'developer', content: 'You edit websites.' },
+      { role: 'developer', content: '\n\nFonts: Inter, Work Sans.' },
+      { role: 'user', content: 'Add a page' }
+    ]);
   });
 
   it('reports the input tokens OpenAI served from its cache (#977)', async () => {
-    const { fetch } = scripted([sse([{ event: 'response.completed', data: { type: 'response.completed', response: { id: 'resp_1', status: 'completed', output: [message('Done.')], usage: { input_tokens: 52_000, input_tokens_details: { cached_tokens: 49_152 }, output_tokens: 12, total_tokens: 52_012 } } } }])]);
-    expect(doneOf(await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal)))?.usage).toEqual({ inputTokens: 52_000, outputTokens: 12, cachedInputTokens: 49_152 });
+    const { fetch } = scripted([
+      sse([
+        {
+          event: 'response.completed',
+          data: {
+            type: 'response.completed',
+            response: {
+              id: 'resp_1',
+              status: 'completed',
+              output: [message('Done.')],
+              usage: { input_tokens: 52_000, input_tokens_details: { cached_tokens: 49_152 }, output_tokens: 12, total_tokens: 52_012 }
+            }
+          }
+        }
+      ])
+    ]);
+    expect(
+      doneOf(await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal)))
+        ?.usage
+    ).toEqual({ inputTokens: 52_000, outputTokens: 12, cachedInputTokens: 49_152 });
   });
 
   it('returns every call of a parallel tool turn, in order', async () => {
-    const { fetch } = scripted([openaiTurn([reasoning, fnCall('a', 'read_page', '{"pageId":"pg_1"}'), fnCall('b', 'read_page', '{"pageId":"pg_2"}'), fnCall('c', 'read_project', '{}')])]);
-    const events = await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal));
+    const { fetch } = scripted([
+      openaiTurn([
+        reasoning,
+        fnCall('a', 'read_page', '{"pageId":"pg_1"}'),
+        fnCall('b', 'read_page', '{"pageId":"pg_2"}'),
+        fnCall('c', 'read_project', '{}')
+      ])
+    ]);
+    const events = await collect(
+      new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal)
+    );
     const expected = [
       { id: 'a', name: 'read_page', arguments: '{"pageId":"pg_1"}' },
       { id: 'b', name: 'read_page', arguments: '{"pageId":"pg_2"}' },
@@ -147,9 +240,19 @@ describe('OpenAI adapter (Responses API wire format)', () => {
 
   it('drops a half-written function call and its provider data when the output budget runs out', async () => {
     const { fetch } = scripted([
-      openaiTurn([reasoning, message('Working on it.'), fnCall('ok', 'read_project', '{}'), fnCall('big', 'apply_operations', '{"expectedRevision":3,"operations":[{"type":"node.ins', 'incomplete')], { text: 'Working on it.', incomplete: 'max_output_tokens' })
+      openaiTurn(
+        [
+          reasoning,
+          message('Working on it.'),
+          fnCall('ok', 'read_project', '{}'),
+          fnCall('big', 'apply_operations', '{"expectedRevision":3,"operations":[{"type":"node.ins', 'incomplete')
+        ],
+        { text: 'Working on it.', incomplete: 'max_output_tokens' }
+      )
     ]);
-    const events = await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal));
+    const events = await collect(
+      new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal)
+    );
     const done = doneOf(events)!;
     expect(done.stopReason).toBe('max_tokens');
     // Even the finished sibling call is held back: the whole turn is retried in smaller steps.
@@ -161,13 +264,52 @@ describe('OpenAI adapter (Responses API wire format)', () => {
   });
 
   it('classifies failures reported inside a 200 stream so the caller can retry them', async () => {
-    const failed = sse([{ event: 'response.failed', data: { type: 'response.failed', response: { id: 'r', status: 'failed', output: [], error: { code: 'rate_limit_exceeded', message: 'Rate limit reached' } } } }]);
-    const serverError = sse([{ event: 'response.failed', data: { type: 'response.failed', response: { id: 'r', status: 'failed', output: [], error: { code: 'server_error', message: 'Something went wrong' } } } }]);
-    const errorEvent = sse([{ event: 'error', data: { type: 'error', code: 'rate_limit_exceeded', message: 'Too many tokens per minute', param: null } }]);
+    const failed = sse([
+      {
+        event: 'response.failed',
+        data: {
+          type: 'response.failed',
+          response: { id: 'r', status: 'failed', output: [], error: { code: 'rate_limit_exceeded', message: 'Rate limit reached' } }
+        }
+      }
+    ]);
+    const serverError = sse([
+      {
+        event: 'response.failed',
+        data: {
+          type: 'response.failed',
+          response: { id: 'r', status: 'failed', output: [], error: { code: 'server_error', message: 'Something went wrong' } }
+        }
+      }
+    ]);
+    const errorEvent = sse([
+      { event: 'error', data: { type: 'error', code: 'rate_limit_exceeded', message: 'Too many tokens per minute', param: null } }
+    ]);
     // An unnamed frame reaches the adapter's own error arm rather than the SDK's.
     const unnamed = sse([{ data: { type: 'error', code: 'server_error', message: 'Upstream failed', param: null, sequence_number: 1 } }]);
-    const quota = sse([{ event: 'response.failed', data: { type: 'response.failed', response: { id: 'r', status: 'failed', output: [], error: { code: null, type: 'insufficient_quota', message: 'You exceeded your current quota' } } } }]);
-    const permanent = sse([{ event: 'response.failed', data: { type: 'response.failed', response: { id: 'r', status: 'failed', output: [], error: { code: 'invalid_prompt', message: 'Your prompt was flagged.' } } } }]);
+    const quota = sse([
+      {
+        event: 'response.failed',
+        data: {
+          type: 'response.failed',
+          response: {
+            id: 'r',
+            status: 'failed',
+            output: [],
+            error: { code: null, type: 'insufficient_quota', message: 'You exceeded your current quota' }
+          }
+        }
+      }
+    ]);
+    const permanent = sse([
+      {
+        event: 'response.failed',
+        data: {
+          type: 'response.failed',
+          response: { id: 'r', status: 'failed', output: [], error: { code: 'invalid_prompt', message: 'Your prompt was flagged.' } }
+        }
+      }
+    ]);
     const { fetch } = scripted([failed, serverError, errorEvent, unnamed, quota, permanent]);
     const adapter = new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch });
     const next = async () => errorOf(await collect(adapter.streamTurn(request(), new AbortController().signal)));
@@ -186,8 +328,14 @@ describe('OpenAI adapter (Responses API wire format)', () => {
       json(401, { error: { message: 'Incorrect API key provided: sk-abcdefghijkl', code: 'invalid_api_key' } })
     ]);
     const adapter = new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch });
-    expect(errorOf(await collect(adapter.streamTurn(request(), new AbortController().signal)))).toMatchObject({ code: 'rate_limit', retryAfterMs: 2000 });
-    expect(errorOf(await collect(adapter.streamTurn(request(), new AbortController().signal)))).toMatchObject({ code: 'invalid_request', message: expect.stringMatching(/quota/) });
+    expect(errorOf(await collect(adapter.streamTurn(request(), new AbortController().signal)))).toMatchObject({
+      code: 'rate_limit',
+      retryAfterMs: 2000
+    });
+    expect(errorOf(await collect(adapter.streamTurn(request(), new AbortController().signal)))).toMatchObject({
+      code: 'invalid_request',
+      message: expect.stringMatching(/quota/)
+    });
     const auth = errorOf(await collect(adapter.streamTurn(request(), new AbortController().signal)))!;
     expect(auth.code).toBe('auth');
     expect(auth.message).not.toContain('sk-abcdefghijkl');
@@ -195,7 +343,9 @@ describe('OpenAI adapter (Responses API wire format)', () => {
 
   it('sends no tool options when there are no tools (the code fixer)', async () => {
     const { fetch, bodies } = scripted([openaiTurn([message('Fixed it.')], { text: 'Fixed it.' })]);
-    const events = await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request({ tools: [] }), new AbortController().signal));
+    const events = await collect(
+      new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request({ tools: [] }), new AbortController().signal)
+    );
     expect(doneOf(events)?.stopReason).toBe('end');
     expect(bodies[0]).not.toHaveProperty('tools');
     expect(bodies[0]).not.toHaveProperty('parallel_tool_calls');
@@ -204,14 +354,40 @@ describe('OpenAI adapter (Responses API wire format)', () => {
   it('retries without encrypted reasoning when a custom model rejects it, and stops replaying reasoning items', async () => {
     const { fetch, bodies } = scripted([
       openaiTurn([message('Hi.')], { text: 'Hi.' }),
-      json(400, { error: { message: "Encrypted content is not supported with this model. Remove 'reasoning.encrypted_content' from include.", type: 'invalid_request_error', param: 'include', code: null } }),
+      json(400, {
+        error: {
+          message: "Encrypted content is not supported with this model. Remove 'reasoning.encrypted_content' from include.",
+          type: 'invalid_request_error',
+          param: 'include',
+          code: null
+        }
+      }),
       openaiTurn([fnCall('x', 'read_project', '{}')]),
       openaiTurn([message('Done.')], { text: 'Done.' })
     ]);
     const adapter = new OpenAIAdapter('sk-test', 'gpt-4.1', { fetch });
     // While encrypted reasoning is on, a reasoning item without its encrypted content still cannot be replayed.
-    await collect(adapter.streamTurn(request({ model: 'gpt-4.1', items: [{ kind: 'user', text: 'Hi' }, { kind: 'assistant', text: '', toolCalls: [], providerData: [{ type: 'reasoning', id: 'rs_plain', summary: [] }, reasoning, message('Hello')] }, { kind: 'user', text: 'Again' }] }), new AbortController().signal));
-    const replayed = (bodies.shift()!.input as Array<{ type?: string; id?: string }>).filter((i) => i.type === 'reasoning').map((i) => i.id);
+    await collect(
+      adapter.streamTurn(
+        request({
+          model: 'gpt-4.1',
+          items: [
+            { kind: 'user', text: 'Hi' },
+            {
+              kind: 'assistant',
+              text: '',
+              toolCalls: [],
+              providerData: [{ type: 'reasoning', id: 'rs_plain', summary: [] }, reasoning, message('Hello')]
+            },
+            { kind: 'user', text: 'Again' }
+          ]
+        }),
+        new AbortController().signal
+      )
+    );
+    const replayed = (bodies.shift()!.input as Array<{ type?: string; id?: string }>)
+      .filter((i) => i.type === 'reasoning')
+      .map((i) => i.id);
     expect(replayed).toEqual(['rs_1']);
     const d1 = doneOf(await collect(adapter.streamTurn(request({ model: 'gpt-4.1' }), new AbortController().signal)))!;
     expect(d1.toolCalls).toHaveLength(1);
@@ -219,7 +395,14 @@ describe('OpenAI adapter (Responses API wire format)', () => {
     expect(bodies[1]).not.toHaveProperty('include');
     await collect(
       adapter.streamTurn(
-        request({ model: 'gpt-4.1', items: [{ kind: 'user', text: 'Hi' }, { kind: 'assistant', text: '', toolCalls: d1.toolCalls, providerData: [reasoning, ...(d1.providerData as unknown[])] }, { kind: 'tool_result', callId: 'x', name: 'read_project', content: '{}' }] }),
+        request({
+          model: 'gpt-4.1',
+          items: [
+            { kind: 'user', text: 'Hi' },
+            { kind: 'assistant', text: '', toolCalls: d1.toolCalls, providerData: [reasoning, ...(d1.providerData as unknown[])] },
+            { kind: 'tool_result', callId: 'x', name: 'read_project', content: '{}' }
+          ]
+        }),
         new AbortController().signal
       )
     );
@@ -228,7 +411,16 @@ describe('OpenAI adapter (Responses API wire format)', () => {
   });
 
   it('lowers the output budget when a custom model rejects it', async () => {
-    const { fetch, bodies } = scripted([json(400, { error: { message: 'max_output_tokens is too large: 32000. This model supports at most 16384 completion tokens.', type: 'invalid_request_error', param: 'max_output_tokens' } }), openaiTurn([message('Hi')], { text: 'Hi' })]);
+    const { fetch, bodies } = scripted([
+      json(400, {
+        error: {
+          message: 'max_output_tokens is too large: 32000. This model supports at most 16384 completion tokens.',
+          type: 'invalid_request_error',
+          param: 'max_output_tokens'
+        }
+      }),
+      openaiTurn([message('Hi')], { text: 'Hi' })
+    ]);
     const adapter = new OpenAIAdapter('sk-test', 'gpt-4o', { fetch });
     expect(adapter.capabilities().maxOutputTokens).toBe(32000);
     const events = await collect(adapter.streamTurn(request({ model: 'gpt-4o' }), new AbortController().signal));
@@ -239,7 +431,16 @@ describe('OpenAI adapter (Responses API wire format)', () => {
   });
 
   it('retries without parallel_tool_calls when a model rejects it, keeping the tools', async () => {
-    const { fetch, bodies } = scripted([json(400, { error: { message: "Unsupported parameter: 'parallel_tool_calls' is not supported with this model.", type: 'invalid_request_error', param: 'parallel_tool_calls' } }), openaiTurn([fnCall('x', 'read_project', '{}')])]);
+    const { fetch, bodies } = scripted([
+      json(400, {
+        error: {
+          message: "Unsupported parameter: 'parallel_tool_calls' is not supported with this model.",
+          type: 'invalid_request_error',
+          param: 'parallel_tool_calls'
+        }
+      }),
+      openaiTurn([fnCall('x', 'read_project', '{}')])
+    ]);
     const adapter = new OpenAIAdapter('sk-test', 'o-old', { fetch });
     const events = await collect(adapter.streamTurn(request({ model: 'o-old' }), new AbortController().signal));
     expect(doneOf(events)?.toolCalls).toHaveLength(1);
@@ -249,8 +450,18 @@ describe('OpenAI adapter (Responses API wire format)', () => {
   });
 
   it('does not treat an unrelated 400 as a feature to drop', async () => {
-    const { fetch, bodies } = scripted([json(400, { error: { message: 'input[4]: reasoning item is missing its required following item.', type: 'invalid_request_error', param: 'input' } })]);
-    const events = await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal));
+    const { fetch, bodies } = scripted([
+      json(400, {
+        error: {
+          message: 'input[4]: reasoning item is missing its required following item.',
+          type: 'invalid_request_error',
+          param: 'input'
+        }
+      })
+    ]);
+    const events = await collect(
+      new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }).streamTurn(request(), new AbortController().signal)
+    );
     expect(errorOf(events)?.code).toBe('invalid_request');
     expect(bodies).toHaveLength(1);
   });
@@ -277,10 +488,25 @@ describe('OpenAI adapter (Responses API wire format)', () => {
   });
 
   it('reports a failed test request, and a model the key cannot use, without asking again', async () => {
-    const failed = scripted([json(200, { id: 'r', object: 'response', status: 'failed', output: [], error: { code: 'server_error', message: 'The model failed.' } })]);
-    expect(await testOpenAI('sk-proj-test', 'gpt-6.2-sol', { fetch: failed.fetch })).toMatchObject({ ok: false, message: expect.stringMatching(/failed/) });
+    const failed = scripted([
+      json(200, {
+        id: 'r',
+        object: 'response',
+        status: 'failed',
+        output: [],
+        error: { code: 'server_error', message: 'The model failed.' }
+      })
+    ]);
+    expect(await testOpenAI('sk-proj-test', 'gpt-6.2-sol', { fetch: failed.fetch })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/failed/)
+    });
     const missing = scripted([json(404, { error: { message: 'The model does not exist', code: 'model_not_found' } })]);
-    expect(await testOpenAI('sk-test', 'gpt-nope', { fetch: missing.fetch })).toMatchObject({ ok: false, reason: 'model', message: expect.stringMatching(/gpt-nope isn’t available/) });
+    expect(await testOpenAI('sk-test', 'gpt-nope', { fetch: missing.fetch })).toMatchObject({
+      ok: false,
+      reason: 'model',
+      message: expect.stringMatching(/gpt-nope isn’t available/)
+    });
     expect(missing.bodies).toHaveLength(1);
   });
 
@@ -288,8 +514,15 @@ describe('OpenAI adapter (Responses API wire format)', () => {
     const fixed = '<script>\n  let { heading = "Hi" } = $props();\n</script>\n\n<h2>{heading}</h2>\n';
     const reply = `Replaced export let with $props.\n\n\`\`\`svelte\n${fixed}\`\`\``;
     const { fetch, bodies } = scripted([openaiTurn([message(reply)], { text: reply })]);
-    const check = async (src: string) => (src.includes('export let') ? [{ severity: 'error', message: 'Use $props instead of export let.' }] : []);
-    const r = await fixComponentSource(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }), 'gpt-6.2-sol', '<script>\n  export let heading = "Hi";\n</script>\n\n<h2>{heading}</h2>\n', check, new AbortController().signal);
+    const check = async (src: string) =>
+      src.includes('export let') ? [{ severity: 'error', message: 'Use $props instead of export let.' }] : [];
+    const r = await fixComponentSource(
+      new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch }),
+      'gpt-6.2-sol',
+      '<script>\n  export let heading = "Hi";\n</script>\n\n<h2>{heading}</h2>\n',
+      check,
+      new AbortController().signal
+    );
     expect(r).toMatchObject({ ok: true, source: fixed, attempts: 1 });
     expect(bodies[0]).not.toHaveProperty('tools');
     expect(bodies[0]).not.toHaveProperty('parallel_tool_calls');
@@ -298,8 +531,17 @@ describe('OpenAI adapter (Responses API wire format)', () => {
   it('asks Anthropic to keep only the instructions of the code fixer in its cache (#977)', async () => {
     const fixed = '<script>\n  let { heading = "Hi" } = $props();\n</script>\n\n<h2>{heading}</h2>\n';
     const { fetch, bodies } = scripted([anthropicTurn([{ type: 'text', text: `Fixed.\n\n\`\`\`svelte\n${fixed}\`\`\`` }], 'end_turn')]);
-    const check = async (src: string) => (src.includes('export let') ? [{ severity: 'error', message: 'Use $props instead of export let.' }] : []);
-    expect(await fixComponentSource(new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch }), 'claude-sonnet-5-5', '<script>\n  export let heading = "Hi";\n</script>\n', check, new AbortController().signal)).toMatchObject({ ok: true, attempts: 1 });
+    const check = async (src: string) =>
+      src.includes('export let') ? [{ severity: 'error', message: 'Use $props instead of export let.' }] : [];
+    expect(
+      await fixComponentSource(
+        new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch }),
+        'claude-sonnet-5-5',
+        '<script>\n  export let heading = "Hi";\n</script>\n',
+        check,
+        new AbortController().signal
+      )
+    ).toMatchObject({ ok: true, attempts: 1 });
     expect(bodies[0]).not.toHaveProperty('cache_control');
     expect((bodies[0].system as Array<Record<string, unknown>>)[0].cache_control).toEqual({ type: 'ephemeral' });
   });
@@ -309,21 +551,56 @@ describe('OpenAI adapter (Responses API wire format)', () => {
 // Anthropic Messages API
 // ---------------------------------------------------------------------------
 
-function anthropicTurn(blocks: Array<{ type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; json: string }>, stopReason: string, usage: Record<string, number> = { input_tokens: 90, output_tokens: 1 }): Response {
+function anthropicTurn(
+  blocks: Array<{ type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; json: string }>,
+  stopReason: string,
+  usage: Record<string, number> = { input_tokens: 90, output_tokens: 1 }
+): Response {
   const events: Sse[] = [
-    { event: 'message_start', data: { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [], stop_reason: null, stop_sequence: null, usage } } }
+    {
+      event: 'message_start',
+      data: {
+        type: 'message_start',
+        message: {
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-sonnet-5-5',
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage
+        }
+      }
+    }
   ];
   blocks.forEach((b, index) => {
     if (b.type === 'text') {
-      events.push({ event: 'content_block_start', data: { type: 'content_block_start', index, content_block: { type: 'text', text: '' } } });
-      events.push({ event: 'content_block_delta', data: { type: 'content_block_delta', index, delta: { type: 'text_delta', text: b.text } } });
+      events.push({
+        event: 'content_block_start',
+        data: { type: 'content_block_start', index, content_block: { type: 'text', text: '' } }
+      });
+      events.push({
+        event: 'content_block_delta',
+        data: { type: 'content_block_delta', index, delta: { type: 'text_delta', text: b.text } }
+      });
     } else {
-      events.push({ event: 'content_block_start', data: { type: 'content_block_start', index, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } } });
-      if (b.json) events.push({ event: 'content_block_delta', data: { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: b.json } } });
+      events.push({
+        event: 'content_block_start',
+        data: { type: 'content_block_start', index, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } }
+      });
+      if (b.json)
+        events.push({
+          event: 'content_block_delta',
+          data: { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: b.json } }
+        });
     }
     events.push({ event: 'content_block_stop', data: { type: 'content_block_stop', index } });
   });
-  events.push({ event: 'message_delta', data: { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 42 } } });
+  events.push({
+    event: 'message_delta',
+    data: { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 42 } }
+  });
   events.push({ event: 'message_stop', data: { type: 'message_stop' } });
   return sse(events);
 }
@@ -354,7 +631,12 @@ describe('Anthropic adapter (Messages API wire format)', () => {
     ]);
     expect(d1.usage).toEqual({ inputTokens: 90, outputTokens: 42 });
     expect(urls[0]).toMatch(/\/v1\/messages$/);
-    expect(bodies[0]).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 32000, system: [{ type: 'text', text: 'You edit websites.', cache_control: { type: 'ephemeral' } }], stream: true });
+    expect(bodies[0]).toMatchObject({
+      model: 'claude-sonnet-5-5',
+      max_tokens: 32000,
+      system: [{ type: 'text', text: 'You edit websites.', cache_control: { type: 'ephemeral' } }],
+      stream: true
+    });
     expect((bodies[0].tools as unknown[]).length).toBe(2);
 
     const second = await collect(
@@ -382,13 +664,22 @@ describe('Anthropic adapter (Messages API wire format)', () => {
 
   it('marks the cache at the end of the instructions and of the conversation, and nowhere a later turn changes (#977)', async () => {
     const { fetch, bodies } = scripted([
-      anthropicTurn([{ type: 'text', text: 'Reading.' }, { type: 'tool_use', id: 'toolu_1', name: 'read_page', json: '{"pageId":"pg_1"}' }], 'tool_use'),
+      anthropicTurn(
+        [
+          { type: 'text', text: 'Reading.' },
+          { type: 'tool_use', id: 'toolu_1', name: 'read_page', json: '{"pageId":"pg_1"}' }
+        ],
+        'tool_use'
+      ),
       anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')
     ]);
     const adapter = new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch });
     const items: CanonicalModelRequest['items'] = [{ kind: 'user', text: 'Check the home page' }];
     const d1 = doneOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', items }), new AbortController().signal)))!;
-    items.push({ kind: 'assistant', text: d1.text, toolCalls: d1.toolCalls, providerData: d1.providerData }, { kind: 'tool_result', callId: 'toolu_1', name: 'read_page', content: '{"ok":true}' });
+    items.push(
+      { kind: 'assistant', text: d1.text, toolCalls: d1.toolCalls, providerData: d1.providerData },
+      { kind: 'tool_result', callId: 'toolu_1', name: 'read_page', content: '{"ok":true}' }
+    );
     await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', items }), new AbortController().signal));
     for (const body of bodies) {
       // Three breakpoints: the last tool (the tools before it), the system prompt's one block (tools and instructions),
@@ -409,16 +700,39 @@ describe('Anthropic adapter (Messages API wire format)', () => {
   });
 
   it('keeps the tools and instructions a run never changes cached apart from those made from the project now (#2072)', async () => {
-    const { fetch, bodies } = scripted([anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'), anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')]);
+    const { fetch, bodies } = scripted([
+      anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'),
+      anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')
+    ]);
     const adapter = new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch });
-    const page = (components: string[]): ToolDefinition => ({ name: 'upsert_page_with_sections', description: 'Build a page', parameters: { type: 'object', properties: { componentId: { type: 'string', enum: components } } } });
-    const send = (components: string[], fonts: string) => collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', system: `You edit websites.\n\nFonts: ${fonts}.`, stableSystem: 'You edit websites.'.length, tools: [...TOOLS, page(components)], stableTools: TOOLS.length }), new AbortController().signal));
+    const page = (components: string[]): ToolDefinition => ({
+      name: 'upsert_page_with_sections',
+      description: 'Build a page',
+      parameters: { type: 'object', properties: { componentId: { type: 'string', enum: components } } }
+    });
+    const send = (components: string[], fonts: string) =>
+      collect(
+        adapter.streamTurn(
+          request({
+            model: 'claude-sonnet-5-5',
+            system: `You edit websites.\n\nFonts: ${fonts}.`,
+            stableSystem: 'You edit websites.'.length,
+            tools: [...TOOLS, page(components)],
+            stableTools: TOOLS.length
+          }),
+          new AbortController().signal
+        )
+      );
     await send(['hero'], 'Inter');
     await send(['hero', 'promo'], 'Inter, Work Sans');
     for (const body of bodies) {
       // Four breakpoints, the most Anthropic takes: the last tool that stays as it is, the last tool, the instructions'
       // own part, and the conversation (top-level).
-      expect((body.tools as Array<Record<string, unknown>>).map((t) => t.cache_control)).toEqual([undefined, { type: 'ephemeral' }, { type: 'ephemeral' }]);
+      expect((body.tools as Array<Record<string, unknown>>).map((t) => t.cache_control)).toEqual([
+        undefined,
+        { type: 'ephemeral' },
+        { type: 'ephemeral' }
+      ]);
       expect((body.system as Array<Record<string, unknown>>).map((b) => b.cache_control)).toEqual([{ type: 'ephemeral' }, undefined]);
       expect(body.cache_control).toEqual({ type: 'ephemeral' });
       expect(JSON.stringify(body).match(/cache_control/g)).toHaveLength(4);
@@ -427,19 +741,60 @@ describe('Anthropic adapter (Messages API wire format)', () => {
     expect(JSON.stringify((bodies[1].tools as unknown[]).slice(0, 2))).toBe(JSON.stringify((bodies[0].tools as unknown[]).slice(0, 2)));
     expect((bodies[1].system as unknown[])[0]).toEqual((bodies[0].system as unknown[])[0]);
     expect((bodies[0].system as Array<{ text: string }>).map((b) => b.text)).toEqual(['You edit websites.', '\n\nFonts: Inter.']);
-    expect((bodies[1].system as Array<{ text: string }>).map((b) => b.text)).toEqual(['You edit websites.', '\n\nFonts: Inter, Work Sans.']);
-    const enumOf = (body: Record<string, unknown>) => ((body.tools as Array<{ input_schema: { properties: { componentId: { enum: string[] } } } }>)[2].input_schema.properties.componentId.enum);
+    expect((bodies[1].system as Array<{ text: string }>).map((b) => b.text)).toEqual([
+      'You edit websites.',
+      '\n\nFonts: Inter, Work Sans.'
+    ]);
+    const enumOf = (body: Record<string, unknown>) =>
+      (body.tools as Array<{ input_schema: { properties: { componentId: { enum: string[] } } } }>)[2].input_schema.properties.componentId
+        .enum;
     expect([enumOf(bodies[0]), enumOf(bodies[1])]).toEqual([['hero'], ['hero', 'promo']]);
   });
 
   it('sends a tool’s repeated shapes once, under $defs, to both cloud providers (#2072)', async () => {
-    const owner = { type: 'object', properties: { kind: { type: 'string', enum: ['page', 'shell', 'component'], description: 'A page, the shared shell, or a component design.' }, id: { type: 'string', description: 'Its ID.' } }, required: ['kind', 'id'], additionalProperties: false };
-    const ops: ToolDefinition = { name: 'apply_operations', description: 'Apply operations', parameters: { type: 'object', properties: { operations: { type: 'array', items: { oneOf: ['a', 'b', 'c'].map((t) => ({ type: 'object', properties: { type: { type: 'string', const: t }, owner }, required: ['type', 'owner'] })) } } } } };
+    const owner = {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['page', 'shell', 'component'], description: 'A page, the shared shell, or a component design.' },
+        id: { type: 'string', description: 'Its ID.' }
+      },
+      required: ['kind', 'id'],
+      additionalProperties: false
+    };
+    const ops: ToolDefinition = {
+      name: 'apply_operations',
+      description: 'Apply operations',
+      parameters: {
+        type: 'object',
+        properties: {
+          operations: {
+            type: 'array',
+            items: {
+              oneOf: ['a', 'b', 'c'].map((t) => ({
+                type: 'object',
+                properties: { type: { type: 'string', const: t }, owner },
+                required: ['type', 'owner']
+              }))
+            }
+          }
+        }
+      }
+    };
     const a = scripted([anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')]);
-    await collect(new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch: a.fetch }).streamTurn(request({ model: 'claude-sonnet-5-5', tools: [ops] }), new AbortController().signal));
+    await collect(
+      new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch: a.fetch }).streamTurn(
+        request({ model: 'claude-sonnet-5-5', tools: [ops] }),
+        new AbortController().signal
+      )
+    );
     const o = scripted([openaiTurn([message('Done.')], { text: 'Done.' })]);
-    await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch: o.fetch }).streamTurn(request({ tools: [ops] }), new AbortController().signal));
-    for (const sent of [(a.bodies[0].tools as Array<{ input_schema: Record<string, unknown> }>)[0].input_schema, (o.bodies[0].tools as Array<{ parameters: Record<string, unknown> }>)[0].parameters]) {
+    await collect(
+      new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch: o.fetch }).streamTurn(request({ tools: [ops] }), new AbortController().signal)
+    );
+    for (const sent of [
+      (a.bodies[0].tools as Array<{ input_schema: Record<string, unknown> }>)[0].input_schema,
+      (o.bodies[0].tools as Array<{ parameters: Record<string, unknown> }>)[0].parameters
+    ]) {
       expect(JSON.stringify(sent).length).toBeLessThan(JSON.stringify(ops.parameters).length);
       expect(JSON.stringify(sent).match(/A page, the shared shell/g)).toHaveLength(1);
       expect(expandRepeats(sent)).toEqual(ops.parameters);
@@ -447,7 +802,10 @@ describe('Anthropic adapter (Messages API wire format)', () => {
   });
 
   it('sends no system prompt when there is none to cache, and keeps no conversation no later request sends again', async () => {
-    const { fetch, bodies } = scripted([anthropicTurn([{ type: 'text', text: 'Fixed.' }], 'end_turn'), anthropicTurn([{ type: 'text', text: 'Fixed.' }], 'end_turn')]);
+    const { fetch, bodies } = scripted([
+      anthropicTurn([{ type: 'text', text: 'Fixed.' }], 'end_turn'),
+      anthropicTurn([{ type: 'text', text: 'Fixed.' }], 'end_turn')
+    ]);
     const adapter = new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch });
     await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', system: '', tools: [] }), new AbortController().signal));
     expect(bodies[0]).not.toHaveProperty('system');
@@ -460,18 +818,37 @@ describe('Anthropic adapter (Messages API wire format)', () => {
 
   it('counts the whole prompt as input, with what the cache served and kept beside it (#977)', async () => {
     const { fetch } = scripted([
-      anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn', { input_tokens: 40, cache_creation_input_tokens: 600, cache_read_input_tokens: 51_000, output_tokens: 1 }),
+      anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn', {
+        input_tokens: 40,
+        cache_creation_input_tokens: 600,
+        cache_read_input_tokens: 51_000,
+        output_tokens: 1
+      }),
       anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')
     ]);
     const adapter = new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch });
-    expect(doneOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.usage).toEqual({ inputTokens: 51_640, outputTokens: 42, cachedInputTokens: 51_000, cacheWriteTokens: 600 });
+    expect(doneOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.usage).toEqual(
+      { inputTokens: 51_640, outputTokens: 42, cachedInputTokens: 51_000, cacheWriteTokens: 600 }
+    );
     // A response that says nothing about the cache leaves its figures unknown, not zero.
-    expect(doneOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.usage).toEqual({ inputTokens: 90, outputTokens: 42 });
+    expect(doneOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.usage).toEqual(
+      { inputTokens: 90, outputTokens: 42 }
+    );
   });
 
   it('drops a tool call cut off by the output budget', async () => {
-    const { fetch } = scripted([anthropicTurn([{ type: 'tool_use', id: 'toolu_big', name: 'apply_operations', json: '{"expectedRevision": 2, "operations": [{"type": "node' }], 'max_tokens')]);
-    const events = await collect(new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch }).streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal));
+    const { fetch } = scripted([
+      anthropicTurn(
+        [{ type: 'tool_use', id: 'toolu_big', name: 'apply_operations', json: '{"expectedRevision": 2, "operations": [{"type": "node' }],
+        'max_tokens'
+      )
+    ]);
+    const events = await collect(
+      new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch }).streamTurn(
+        request({ model: 'claude-sonnet-5-5' }),
+        new AbortController().signal
+      )
+    );
     const done = doneOf(events)!;
     expect(done.stopReason).toBe('max_tokens');
     expect(done.toolCalls).toEqual([]);
@@ -481,22 +858,55 @@ describe('Anthropic adapter (Messages API wire format)', () => {
 
   it('classifies overload and rate-limit errors, in the stream and over HTTP', async () => {
     const overloaded = sse([
-      { event: 'message_start', data: { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } } },
+      {
+        event: 'message_start',
+        data: {
+          type: 'message_start',
+          message: {
+            id: 'm',
+            type: 'message',
+            role: 'assistant',
+            model: 'x',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 1 }
+          }
+        }
+      },
       { event: 'error', data: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } } }
     ]);
-    const invalid = sse([{ event: 'error', data: { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens: bad request' } } }]);
-    const { fetch, bodies } = scripted([overloaded, json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'Rate limited' } }, { 'retry-after': '3' }), invalid]);
+    const invalid = sse([
+      { event: 'error', data: { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens: bad request' } } }
+    ]);
+    const { fetch, bodies } = scripted([
+      overloaded,
+      json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'Rate limited' } }, { 'retry-after': '3' }),
+      invalid
+    ]);
     const adapter = new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch });
-    expect(errorOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.code).toBe('overloaded');
-    expect(errorOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))).toMatchObject({ code: 'rate_limit', retryAfterMs: 3000 });
+    expect(errorOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.code).toBe(
+      'overloaded'
+    );
+    expect(errorOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))).toMatchObject(
+      { code: 'rate_limit', retryAfterMs: 3000 }
+    );
     // A permanent error inside the stream is reported once, not retried or mistaken for an overload.
-    expect(errorOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.code).toBe('invalid_request');
+    expect(errorOf(await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.code).toBe(
+      'invalid_request'
+    );
     expect(bodies).toHaveLength(3);
   });
 
   it('sends no tools when there are none, and lowers a rejected output budget', async () => {
     const { fetch, bodies } = scripted([
-      json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens: 32000 > 8192, which is the maximum allowed number of output tokens for claude-old' } }),
+      json(400, {
+        type: 'error',
+        error: {
+          type: 'invalid_request_error',
+          message: 'max_tokens: 32000 > 8192, which is the maximum allowed number of output tokens for claude-old'
+        }
+      }),
       anthropicTurn([{ type: 'text', text: 'Fixed.' }], 'end_turn')
     ]);
     const adapter = new AnthropicAdapter('sk-ant-test', 'claude-old', { fetch });
@@ -545,12 +955,43 @@ describe('cloud adapters and the environment', () => {
     vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Gateway-Key: gateway-secret\nAuthorization: Bearer gateway-token');
     vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', 'X-Gateway-Key: gateway-secret\nAuthorization: Bearer gateway-token');
 
-    const openai = official('https://api.openai.com/v1/', [() => openaiTurn([message('Done.')], { text: 'Done.' }), () => json(200, { id: 'resp_t', object: 'response', status: 'incomplete', output: [], usage })]);
-    expect(doneOf(await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch: openai.fetch }).streamTurn(request(), new AbortController().signal)))?.text).toBe('Done.');
+    const openai = official('https://api.openai.com/v1/', [
+      () => openaiTurn([message('Done.')], { text: 'Done.' }),
+      () => json(200, { id: 'resp_t', object: 'response', status: 'incomplete', output: [], usage })
+    ]);
+    expect(
+      doneOf(
+        await collect(
+          new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch: openai.fetch }).streamTurn(request(), new AbortController().signal)
+        )
+      )?.text
+    ).toBe('Done.');
     expect((await testOpenAI('sk-test', 'gpt-6.2-sol', { fetch: openai.fetch })).ok).toBe(true);
 
-    const anthropic = official('https://api.anthropic.com/v1/', [() => anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'), () => json(200, { id: 'msg_t', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'OK' }], stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } })]);
-    expect(doneOf(await collect(new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch: anthropic.fetch }).streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.text).toBe('Done.');
+    const anthropic = official('https://api.anthropic.com/v1/', [
+      () => anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'),
+      () =>
+        json(200, {
+          id: 'msg_t',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-sonnet-5-5',
+          content: [{ type: 'text', text: 'OK' }],
+          stop_reason: 'max_tokens',
+          stop_sequence: null,
+          usage: { input_tokens: 5, output_tokens: 1 }
+        })
+    ]);
+    expect(
+      doneOf(
+        await collect(
+          new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch: anthropic.fetch }).streamTurn(
+            request({ model: 'claude-sonnet-5-5' }),
+            new AbortController().signal
+          )
+        )
+      )?.text
+    ).toBe('Done.');
     expect((await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', { fetch: anthropic.fetch })).ok).toBe(true);
 
     expect(mock.requests).toEqual([]);
@@ -584,11 +1025,15 @@ describe('a picture beside a tool result (#3273)', () => {
   ];
 
   it('goes to OpenAI as an input image in the call output, after its text, and not at all without one', async () => {
-    const { fetch, bodies } = scripted([openaiTurn([message('Done.')], { text: 'Done.' }), openaiTurn([message('Done.')], { text: 'Done.' })]);
+    const { fetch, bodies } = scripted([
+      openaiTurn([message('Done.')], { text: 'Done.' }),
+      openaiTurn([message('Done.')], { text: 'Done.' })
+    ]);
     const adapter = new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch });
     await collect(adapter.streamTurn(request({ items: items(true) }), new AbortController().signal));
     await collect(adapter.streamTurn(request({ items: items(false) }), new AbortController().signal));
-    const output = (body: Record<string, unknown>) => (body.input as Array<Record<string, unknown>>).find((i) => i.type === 'function_call_output');
+    const output = (body: Record<string, unknown>) =>
+      (body.input as Array<Record<string, unknown>>).find((i) => i.type === 'function_call_output');
     expect(output(bodies[0])).toEqual({
       type: 'function_call_output',
       call_id: 'call_1',
@@ -601,11 +1046,15 @@ describe('a picture beside a tool result (#3273)', () => {
   });
 
   it('goes to Anthropic as a base64 image block in the tool result, after its text, and not at all without one', async () => {
-    const { fetch, bodies } = scripted([anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'), anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')]);
+    const { fetch, bodies } = scripted([
+      anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'),
+      anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')
+    ]);
     const adapter = new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch });
     await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', items: items(true) }), new AbortController().signal));
     await collect(adapter.streamTurn(request({ model: 'claude-sonnet-5-5', items: items(false) }), new AbortController().signal));
-    const result = (body: Record<string, unknown>) => (body.messages as Array<{ content: Array<Record<string, unknown>> }>).at(-1)!.content[0];
+    const result = (body: Record<string, unknown>) =>
+      (body.messages as Array<{ content: Array<Record<string, unknown>> }>).at(-1)!.content[0];
     expect(result(bodies[0])).toEqual({
       type: 'tool_result',
       tool_use_id: 'call_1',
@@ -619,11 +1068,29 @@ describe('a picture beside a tool result (#3273)', () => {
 
   it('never goes to a model the app does not list, whoever put it in the request', async () => {
     const openai = scripted([openaiTurn([message('Done.')], { text: 'Done.' })]);
-    await collect(new OpenAIAdapter('sk-test', 'my-fine-tune', { fetch: openai.fetch }).streamTurn(request({ model: 'my-fine-tune', items: items(true) }), new AbortController().signal));
-    expect((openai.bodies[0].input as Array<Record<string, unknown>>).find((i) => i.type === 'function_call_output')).toEqual({ type: 'function_call_output', call_id: 'call_1', output: '{"ok":true}' });
+    await collect(
+      new OpenAIAdapter('sk-test', 'my-fine-tune', { fetch: openai.fetch }).streamTurn(
+        request({ model: 'my-fine-tune', items: items(true) }),
+        new AbortController().signal
+      )
+    );
+    expect((openai.bodies[0].input as Array<Record<string, unknown>>).find((i) => i.type === 'function_call_output')).toEqual({
+      type: 'function_call_output',
+      call_id: 'call_1',
+      output: '{"ok":true}'
+    });
     const anthropic = scripted([anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn')]);
-    await collect(new AnthropicAdapter('sk-ant-test', 'claude-custom', { fetch: anthropic.fetch }).streamTurn(request({ model: 'claude-custom', items: items(true) }), new AbortController().signal));
-    expect((anthropic.bodies[0].messages as Array<{ content: Array<Record<string, unknown>> }>).at(-1)!.content[0]).toEqual({ type: 'tool_result', tool_use_id: 'call_1', content: '{"ok":true}' });
+    await collect(
+      new AnthropicAdapter('sk-ant-test', 'claude-custom', { fetch: anthropic.fetch }).streamTurn(
+        request({ model: 'claude-custom', items: items(true) }),
+        new AbortController().signal
+      )
+    );
+    expect((anthropic.bodies[0].messages as Array<{ content: Array<Record<string, unknown>> }>).at(-1)!.content[0]).toEqual({
+      type: 'tool_result',
+      tool_use_id: 'call_1',
+      content: '{"ok":true}'
+    });
   });
 
   it('is asked for only by a model the app lists, which can see one: a custom model ID is taken not to', () => {

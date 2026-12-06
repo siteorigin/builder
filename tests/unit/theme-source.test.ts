@@ -14,7 +14,8 @@ const base = () => {
   s.components[def.id] = def;
   return s;
 };
-const themeDef = (s: ProjectState): ComponentDefinition => structuredClone(Object.values(s.components).find((d) => d.owner === 'theme' && d.category !== 'shell')!);
+const themeDef = (s: ProjectState): ComponentDefinition =>
+  structuredClone(Object.values(s.components).find((d) => d.owner === 'theme' && d.category !== 'shell')!);
 /** A state whose site theme owns one definition and which also holds a same-named one from another pack. */
 function mixed(pack: string) {
   const s = base();
@@ -22,7 +23,7 @@ function mixed(pack: string) {
   const other: ComponentDefinition = {
     ...structuredClone(own),
     id: `${own.id}-other`,
-    provenance: { ...own.provenance, pack },
+    provenance: { ...own.provenance, pack }
   };
   s.components[other.id] = other;
   return { s, own, other };
@@ -75,7 +76,7 @@ describe('Components tab', () => {
     const q = {
       query: 'gone-theme',
       filter: 'all' as const,
-      developerMode: false,
+      developerMode: false
     };
     const rows = componentsView(lib, s, q).find((g) => g.id === 'theme')!.rows;
     expect(rows.map((r) => r.entry.key)).toEqual([entry.key]);

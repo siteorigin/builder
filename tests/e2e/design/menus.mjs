@@ -71,7 +71,10 @@ async function shot(state, trigger, { themes = BOTH, keepPointer = false } = {})
     await setTheme(theme);
     if (!keepPointer) await win.mouse.move(W - 6, H - 6);
     await pause(200);
-    const visible = await menuEl.first().isVisible().catch(() => false);
+    const visible = await menuEl
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) await win.screenshot({ path: join(OUT, `${state}--${theme}.failed.jpg`), type: 'jpeg' });
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render its menu; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
@@ -83,7 +86,7 @@ async function shot(state, trigger, { themes = BOTH, keepPointer = false } = {})
 }
 
 const escape = async (n = 1) => {
-  for (let i = 0; i < n; i++) await win.keyboard.press('Escape'), await pause(150);
+  for (let i = 0; i < n; i++) (await win.keyboard.press('Escape'), await pause(150));
 };
 const waitMenu = async () => {
   await menuEl.first().waitFor();
@@ -111,7 +114,10 @@ const panel = win.locator('.side-panel-view:not([hidden])');
 
 // ---- A project with components that are used inside other components ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -126,8 +132,14 @@ const pageIds = st.site.pageOrder;
 const home = { kind: 'page', id: st.site.homePageId ?? pageIds[0] };
 const about = { kind: 'page', id: pageIds[1] ?? pageIds[0] };
 // A card, placed on Home and inside a Team row component's design.
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }], 'Insert Section');
-const [{ nodeId: stack }] = await apply([{ type: 'node.insert', owner: home, parentId: section, slot: 'content', primitive: 'stack' }], 'Insert Stack');
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }],
+  'Insert Section'
+);
+const [{ nodeId: stack }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: section, slot: 'content', primitive: 'stack' }],
+  'Insert Stack'
+);
 await apply(
   [
     { type: 'node.insert', owner: home, parentId: stack, primitive: 'heading', text: 'Mara Ellison' },
@@ -139,8 +151,14 @@ await apply([{ type: 'component.createFromNode', owner: home, nodeId: stack, nam
 st = await snapshot();
 const card = Object.values(st.components).find((d) => d.owner === 'project' && d.name === 'Team member card');
 if (!card) throw new Error('the card component was not created');
-const [{ nodeId: section2 }] = await apply([{ type: 'node.insert', owner: about, parentId: null, componentId: 'layout.section' }], 'Insert Section');
-const [{ nodeId: rowNode }] = await apply([{ type: 'node.insert', owner: about, parentId: section2, slot: 'content', primitive: 'row' }], 'Insert Row');
+const [{ nodeId: section2 }] = await apply(
+  [{ type: 'node.insert', owner: about, parentId: null, componentId: 'layout.section' }],
+  'Insert Section'
+);
+const [{ nodeId: rowNode }] = await apply(
+  [{ type: 'node.insert', owner: about, parentId: section2, slot: 'content', primitive: 'row' }],
+  'Insert Row'
+);
 await apply(
   [
     { type: 'node.insert', owner: about, parentId: rowNode, definitionId: card.id },
@@ -150,12 +168,32 @@ await apply(
 );
 await apply([{ type: 'component.createFromNode', owner: about, nodeId: rowNode, name: 'Team row' }], 'Create component');
 // A code component that another code component imports.
-await apply([{ type: 'component.createCode', name: 'Newsletter signup', description: 'Collects an email address.', source: '<section><h2>The monthly letter</h2><form><input placeholder="Email" /><button>Sign up</button></form></section>\n' }], 'Create Newsletter signup');
+await apply(
+  [
+    {
+      type: 'component.createCode',
+      name: 'Newsletter signup',
+      description: 'Collects an email address.',
+      source: '<section><h2>The monthly letter</h2><form><input placeholder="Email" /><button>Sign up</button></form></section>\n'
+    }
+  ],
+  'Create Newsletter signup'
+);
 st = await snapshot();
 const letter = Object.values(st.components).find((d) => d.owner === 'project' && d.name === 'Newsletter signup');
 const file = letter.sourcePath.split('/').pop();
 try {
-  await apply([{ type: 'component.createCode', name: 'Footer signup band', description: 'The letter in a band.', source: `<script>\n  import Signup from './${file}';\n</script>\n<div class="band"><Signup /></div>\n` }], 'Create Footer signup band');
+  await apply(
+    [
+      {
+        type: 'component.createCode',
+        name: 'Footer signup band',
+        description: 'The letter in a band.',
+        source: `<script>\n  import Signup from './${file}';\n</script>\n<div class="band"><Signup /></div>\n`
+      }
+    ],
+    'Create Footer signup band'
+  );
 } catch (e) {
   console.log('dependent code component not made:', String(e).slice(0, 200));
 }
@@ -186,7 +224,7 @@ await escape();
 await manage('Team member card').focus();
 await win.keyboard.press('Enter');
 await waitMenu();
-for (let i = 0; i < 7; i++) await win.keyboard.press('ArrowDown'), await pause(60);
+for (let i = 0; i < 7; i++) (await win.keyboard.press('ArrowDown'), await pause(60));
 await pause(200);
 console.log('arrowed to:', await win.evaluate(() => document.activeElement?.textContent));
 await shot('manage-keys', '[aria-label="Manage Team member card"]', { themes: ['light'], keepPointer: true });
@@ -203,7 +241,12 @@ await win.locator('.toolbar .toolbar-project').click();
 await waitMenu();
 await shot('toolbar-project', '.toolbar .toolbar-project');
 await escape();
-if (await win.locator('.toolbar .zoom-btn').isEnabled().catch(() => false)) {
+if (
+  await win
+    .locator('.toolbar .zoom-btn')
+    .isEnabled()
+    .catch(() => false)
+) {
   await win.locator('.toolbar .zoom-btn').click();
   await waitMenu();
   await shot('toolbar-zoom', '.toolbar .zoom-btn', { themes: ['light'] });
@@ -211,7 +254,13 @@ if (await win.locator('.toolbar .zoom-btn').isEnabled().catch(() => false)) {
 }
 
 // The sidebar's split grip opens a width menu: it keeps its own open mark, not a button's.
-if (await win.locator('.split-grip').first().isVisible().catch(() => false)) {
+if (
+  await win
+    .locator('.split-grip')
+    .first()
+    .isVisible()
+    .catch(() => false)
+) {
   await win.locator('.split-grip').first().click();
   await waitMenu();
   await shot('split-grip', '.split-grip', { themes: ['light'] });
@@ -229,10 +278,19 @@ await app.evaluate(({ ipcMain, BrowserWindow }) => {
   globalThis.__joinState = { phase: 'idle', ended: null };
   globalThis.__joinHost = null;
   globalThis.__joinSend = send;
-  for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply']) ipcMain.removeHandler(ch);
+  for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply'])
+    ipcMain.removeHandler(ch);
   ipcMain.handle('remote:state', () => globalThis.__joinState);
   ipcMain.handle('remote:join', (_e, opts) => {
-    globalThis.__joinState = { phase: 'joining', joinId: `join-${Date.now()}`, relayUrl: 'https://siteorigin.link', roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe', displayName: opts.displayName, hostConnected: false, reconnecting: false };
+    globalThis.__joinState = {
+      phase: 'joining',
+      joinId: `join-${Date.now()}`,
+      relayUrl: 'https://siteorigin.link',
+      roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe',
+      displayName: opts.displayName,
+      hostConnected: false,
+      reconnecting: false
+    };
     send('remote:state', globalThis.__joinState);
     return { ok: true, state: globalThis.__joinState };
   });
@@ -252,7 +310,8 @@ async function remote(patch) {
   }, patch);
   await pause(300);
 }
-const presence = (p) => app.evaluate((_m, v) => globalThis.__joinSend('remote:presence', { ...v, joinId: globalThis.__joinState.joinId }), p);
+const presence = (p) =>
+  app.evaluate((_m, v) => globalThis.__joinSend('remote:presence', { ...v, joinId: globalThis.__joinState.joinId }), p);
 const MIN = 60_000;
 const now = Date.now();
 await app.evaluate((_m, state) => {
@@ -287,9 +346,14 @@ await remote({
 });
 await win.waitForSelector('.editor .toolbar .remote-pill');
 await pause(800);
-const mine = await win.evaluate(() => document.querySelector('.side-panel .list [aria-current="page"], .side-panel .list .selected')?.textContent ?? null);
+const mine = await win.evaluate(
+  () => document.querySelector('.side-panel .list [aria-current="page"], .side-panel .list .selected')?.textContent ?? null
+);
 console.log('guest page row:', mine);
-const where = (g2Page) => ({ host: { pageId: hostState.site.homePageId ?? pageIds[0], viewportWidth: 1280, selection: null, previewPath: '/' }, guests: { g2: { pageId: g2Page, viewportWidth: 1280, selection: null, previewPath: '/' } } });
+const where = (g2Page) => ({
+  host: { pageId: hostState.site.homePageId ?? pageIds[0], viewportWidth: 1280, selection: null, previewPath: '/' },
+  guests: { g2: { pageId: g2Page, viewportWidth: 1280, selection: null, previewPath: '/' } }
+});
 await presence(where(pageIds[2] ?? pageIds[1]));
 await pause(400);
 const pill = '.toolbar .remote-pill';
@@ -315,7 +379,14 @@ await shot('live-keys', pill, { themes: ['light'], keepPointer: true });
 // Someone joins while focus is on Leave session: focus stays on it.
 await win.keyboard.press('End');
 await pause(150);
-await remote({ participants: [{ guestId: 'g1', displayName: 'Ann Whitaker', role: 'collaborator' }, { guestId: 'g2', displayName: 'Mo Haddad', role: 'collaborator' }, { guestId: 'g3', displayName: 'Quill', role: 'viewer' }, { guestId: 'g4', displayName: 'Rua Tane', role: 'viewer' }] });
+await remote({
+  participants: [
+    { guestId: 'g1', displayName: 'Ann Whitaker', role: 'collaborator' },
+    { guestId: 'g2', displayName: 'Mo Haddad', role: 'collaborator' },
+    { guestId: 'g3', displayName: 'Quill', role: 'viewer' },
+    { guestId: 'g4', displayName: 'Rua Tane', role: 'viewer' }
+  ]
+});
 await pause(400);
 const after = await win.evaluate(() => document.activeElement?.textContent ?? '');
 console.log('focus after a join:', after);

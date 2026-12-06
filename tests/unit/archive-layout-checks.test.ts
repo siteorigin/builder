@@ -44,7 +44,11 @@ const withBanner = (s: ProjectState, owner: OwnerRef = ARCHIVE) =>
 
 /** A contact form at the end of a tree, as inserted (its service setting left blank), with these settings. */
 const withForm = (s: ProjectState, owner: OwnerRef, nodeId: string, props: Record<string, unknown> = {}) =>
-  run(s, { type: 'node.insert', newNodeId: nodeId, owner, parentId: null, componentId: 'contact.form' }, ...Object.entries(props).map(([prop, value]): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop, value })));
+  run(
+    s,
+    { type: 'node.insert', newNodeId: nodeId, owner, parentId: null, componentId: 'contact.form' },
+    ...Object.entries(props).map(([prop, value]): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop, value }))
+  );
 
 const at = (o: { owner?: { kind: string; id: string }; nodeId?: string }) => `${o.owner?.kind}:${o.owner?.id}:${o.nodeId}`;
 
@@ -57,7 +61,9 @@ describe('a link to a draft in a collection’s archive layout', () => {
     expect(links).toEqual([expect.objectContaining({ owner: ARCHIVE, nodeId: 'n_soonbanner', pageId: 'pg_soon', label: 'Coming soon' })]);
     expect(describeDraftLink(s, links[0])).toMatch(/^Notes archive layout · .+: “Coming soon” goes to Soon \(\/soon\/\)$/);
     const stop = draftLinksStop(s)!;
-    expect(stop.message).toBe('A collection layout links to Soon, which is a draft and is left out of the website. Change the link or publish the page, then export again.');
+    expect(stop.message).toBe(
+      'A collection layout links to Soon, which is a draft and is left out of the website. Change the link or publish the page, then export again.'
+    );
     expect(stop.warnings).toEqual([describeDraftLink(s, links[0])]);
     // Publishing the page clears it.
     expect(draftLinksStop(run(s, { type: 'page.update', pageId: 'pg_soon', draft: false }))).toBeNull();
@@ -66,32 +72,65 @@ describe('a link to a draft in a collection’s archive layout', () => {
   it('follows the address the index answers at: a published page holding it shows no layout, a draft one gives it back', () => {
     // Made by hand, as a project from before archive pages may have it: the edits refuse the clash.
     const held = structuredClone(withBanner(notes()));
-    held.pages.pg_notes = { ...structuredClone(held.pages.pg_soon), id: 'pg_notes', title: 'Notes page', route: '/notes/', rootIds: [], nodes: {} };
+    held.pages.pg_notes = {
+      ...structuredClone(held.pages.pg_soon),
+      id: 'pg_notes',
+      title: 'Notes page',
+      route: '/notes/',
+      rootIds: [],
+      nodes: {}
+    };
     delete held.pages.pg_notes.draft;
     held.site.pageOrder.push('pg_notes');
     expect(generateProject(held).get('src/routes/notes/+page.svelte')).not.toContain('/soon/');
     expect(publicationPlan(held).draftLinks.filter((l) => l.owner.kind === 'archive')).toEqual([]);
     held.pages.pg_notes.draft = true;
-    expect(publicationPlan(held).draftLinks.filter((l) => l.owner.kind === 'archive')).toEqual([expect.objectContaining({ owner: ARCHIVE, nodeId: 'n_soonbanner', pageId: 'pg_soon' })]);
+    expect(publicationPlan(held).draftLinks.filter((l) => l.owner.kind === 'archive')).toEqual([
+      expect.objectContaining({ owner: ARCHIVE, nodeId: 'n_soonbanner', pageId: 'pg_soon' })
+    ]);
   });
 
   it('reads a list there connected to the current collection as the index lists it: an entry’s link to the draft', () => {
-    let s = run(notes(), { type: 'collection.update', collectionId: 'notes', fields: { more: { type: 'link', label: 'Read more' } } } as EditOperation);
+    let s = run(notes(), {
+      type: 'collection.update',
+      collectionId: 'notes',
+      fields: { more: { type: 'link', label: 'Read more' } }
+    } as EditOperation);
     s = structuredClone(s);
     const def = projectDesign(s, {
       componentId: 'project.notecards',
       name: 'Note cards',
       properties: { cards: P.list('Cards', 'Card', { title: P.str('Title', 'Card'), link: P.link('Link') }, [{ title: 'Sample' }]) },
       parts: { root: { nodeId: 'root', label: 'Note cards' } },
-      build: (b) => b.el('root', 'section', { name: 'Note cards' }, [b.repeat('cards', 'cards', [b.link('card', item('link'), item('title'), 'secondary', { name: 'Card' })])])
+      build: (b) =>
+        b.el('root', 'section', { name: 'Note cards' }, [
+          b.repeat('cards', 'cards', [b.link('card', item('link'), item('title'), 'secondary', { name: 'Card' })])
+        ])
     });
     s = run(
       s,
       { type: 'node.insert', newNodeId: 'n_notecards', owner: ARCHIVE, parentId: null, definitionId: def.id },
-      { type: 'instance.setListSource', owner: ARCHIVE, nodeId: 'n_notecards', prop: 'cards', source: { query: { collectionId: '$current' }, fields: { title: 'title', link: 'field.more' } } },
-      { type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'First note', publishedAt: '2026-01-01', draft: false, body: ['First.'], values: { more: { type: 'page', target: 'pg_soon' } } } as EditOperation
+      {
+        type: 'instance.setListSource',
+        owner: ARCHIVE,
+        nodeId: 'n_notecards',
+        prop: 'cards',
+        source: { query: { collectionId: '$current' }, fields: { title: 'title', link: 'field.more' } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'notes',
+        entryId: 'en_first',
+        title: 'First note',
+        publishedAt: '2026-01-01',
+        draft: false,
+        body: ['First.'],
+        values: { more: { type: 'page', target: 'pg_soon' } }
+      } as EditOperation
     );
-    expect(publicationPlan(s).draftLinks.filter((l) => l.owner.kind === 'archive')).toEqual([expect.objectContaining({ owner: ARCHIVE, nodeId: 'n_notecards', pageId: 'pg_soon', label: 'First note' })]);
+    expect(publicationPlan(s).draftLinks.filter((l) => l.owner.kind === 'archive')).toEqual([
+      expect.objectContaining({ owner: ARCHIVE, nodeId: 'n_notecards', pageId: 'pg_soon', label: 'First note' })
+    ]);
   });
 
   it('says nothing for a layout damaged by hand, which the index shows as the ready-made cards', () => {
@@ -99,7 +138,9 @@ describe('a link to a draft in a collection’s archive layout', () => {
     delete (s.collections.notes.settings.archiveTemplate as { rootIds?: unknown }).rootIds;
     expect(publicationPlan(s).draftLinks.filter((l) => l.owner.kind === 'archive')).toEqual([]);
     expect(websiteFormProblems(s).filter((d) => d.owner?.kind === 'archive')).toEqual([]);
-    expect(netlifyFormClashes(s)).toEqual(netlifyFormClashes(run(withBanner(notes()), { type: 'collection.update', collectionId: 'notes', archiveTemplate: null })));
+    expect(netlifyFormClashes(s)).toEqual(
+      netlifyFormClashes(run(withBanner(notes()), { type: 'collection.update', collectionId: 'notes', archiveTemplate: null }))
+    );
   });
 
   it('says nothing while the collection shows no archive pages, or shows the ready-made cards', () => {
@@ -115,8 +156,18 @@ describe('a link to a draft in a collection’s archive layout', () => {
 
   it('is still counted beside the entry layout’s own link once an entry is published', () => {
     let s = withBanner(withBanner(notes()), LAYOUT);
-    s = run(s, { type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'First note', publishedAt: '2026-01-01', draft: false, body: ['First.'] } as EditOperation);
-    const owners = publicationPlan(s).draftLinks.filter((l) => l.nodeId === 'n_soonbanner').map((l) => l.owner);
+    s = run(s, {
+      type: 'entry.create',
+      collectionId: 'notes',
+      entryId: 'en_first',
+      title: 'First note',
+      publishedAt: '2026-01-01',
+      draft: false,
+      body: ['First.']
+    } as EditOperation);
+    const owners = publicationPlan(s)
+      .draftLinks.filter((l) => l.nodeId === 'n_soonbanner')
+      .map((l) => l.owner);
     expect(owners).toEqual(expect.arrayContaining([ARCHIVE, LAYOUT]));
     expect(owners.filter((o) => o.kind === 'archive')).toHaveLength(1);
   });
@@ -140,7 +191,13 @@ describe('a contact form visitors cannot send, in a collection’s archive layou
     expect(destinationForDiagnostic(s, health)).toEqual({ kind: 'form', owner: ARCHIVE, nodeId: 'n_noteform', setting: 'connection' });
     const note = websiteFormNotes(s).find((n) => n.destination?.kind === 'form' && n.destination.nodeId === 'n_noteform')!;
     expect(noteState(s, note, websiteFormNotes(s))).toBe('open');
-    const connected = run(s, { type: 'instance.setProp', owner: ARCHIVE, nodeId: 'n_noteform', prop: 'endpoint', value: 'https://formspree.io/f/abcd1234' });
+    const connected = run(s, {
+      type: 'instance.setProp',
+      owner: ARCHIVE,
+      nodeId: 'n_noteform',
+      prop: 'endpoint',
+      value: 'https://formspree.io/f/abcd1234'
+    });
     expect(noteState(connected, note, websiteFormNotes(connected))).toBe('fixed');
     const cards = run(s, { type: 'collection.update', collectionId: 'notes', archiveTemplate: null });
     expect(noteState(cards, note, websiteFormNotes(cards))).toBe('gone');
@@ -153,17 +210,44 @@ describe('a contact form visitors cannot send, in a collection’s archive layou
     for (const id of s.site.pageOrder) s.pages[id].showFooter = false;
     expect(websiteFormProblems(s).filter((d) => d.nodeId === 'n_footerform')).toEqual([]);
     // A collection with no entry yet: its index shows the footer.
-    s = run(s, { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } } as EditOperation);
-    expect(websiteFormProblems(s).filter((d) => d.nodeId === 'n_footerform').map(at)).toEqual(['shell:footer:n_footerform']);
+    s = run(s, {
+      type: 'collection.create',
+      collectionId: 'notes',
+      name: 'Notes',
+      kind: 'editorial',
+      route: '/notes/',
+      pages: { detail: true, archive: true }
+    } as EditOperation);
+    expect(
+      websiteFormProblems(s)
+        .filter((d) => d.nodeId === 'n_footerform')
+        .map(at)
+    ).toEqual(['shell:footer:n_footerform']);
     // Sent to Netlify, it clashes with a form of the index's own layout under the same Netlify form name.
-    s = run(s, { type: 'instance.setProp', owner: footer, nodeId: 'n_footerform', prop: 'provider', value: 'netlify' }, { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' });
+    s = run(
+      s,
+      { type: 'instance.setProp', owner: footer, nodeId: 'n_footerform', prop: 'provider', value: 'netlify' },
+      { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }
+    );
     s = withForm(s, ARCHIVE, 'n_noteform', { provider: 'netlify' });
     expect(formNameDiagnostics(s).map(at).sort()).toEqual(['archive:notes:n_noteform', 'shell:footer:n_footerform']);
     const clash = formNameDiagnostics(s).find((d) => d.nodeId === 'n_noteform')!;
-    expect(clash.message).toMatch(/^Notes archive layout: 2 contact forms send to the Netlify form “contact” \(the shared footer and the Notes archive layout\)/);
+    expect(clash.message).toMatch(
+      /^Notes archive layout: 2 contact forms send to the Netlify form “contact” \(the shared footer and the Notes archive layout\)/
+    );
     expect(destinationForDiagnostic(s, clash)).toEqual({ kind: 'form', owner: ARCHIVE, nodeId: 'n_noteform', setting: 'formName' });
     // With no index, a published entry's page shows the footer just the same.
-    const entryOnly = structuredClone(run(s, { type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'First note', publishedAt: '2026-01-01', draft: false, body: ['First.'] } as EditOperation));
+    const entryOnly = structuredClone(
+      run(s, {
+        type: 'entry.create',
+        collectionId: 'notes',
+        entryId: 'en_first',
+        title: 'First note',
+        publishedAt: '2026-01-01',
+        draft: false,
+        body: ['First.']
+      } as EditOperation)
+    );
     entryOnly.collections.notes.settings.pages = { detail: true, archive: false };
     for (const id of entryOnly.site.pageOrder) expect(entryOnly.pages[id].showFooter).toBe(false);
     expect(formNameDiagnostics(entryOnly).map(at)).toEqual([]);
@@ -189,7 +273,9 @@ describe('contact forms in collection layouts that send to Netlify under one nam
     expect(clash.forms.map(at)).toEqual(expect.arrayContaining([`page:${s.site.homePageId}:n_homeform`, 'archive:notes:n_noteform']));
     // The layout's form counts once, however many archive pages show it.
     expect(clash.forms.filter((f) => f.owner.kind === 'archive')).toHaveLength(1);
-    expect(formNameDiagnostics(s).map(at)).toEqual(expect.arrayContaining([`page:${s.site.homePageId}:n_homeform`, 'archive:notes:n_noteform']));
+    expect(formNameDiagnostics(s).map(at)).toEqual(
+      expect.arrayContaining([`page:${s.site.homePageId}:n_homeform`, 'archive:notes:n_noteform'])
+    );
     const warning = formNameWarnings(s).find((w) => w.includes('“contact”'))!;
     expect(warning).toContain('the Notes archive layout');
     expect(warning).not.toContain('a page');
@@ -200,7 +286,15 @@ describe('contact forms in collection layouts that send to Netlify under one nam
     s = withForm(s, ARCHIVE, 'n_noteform', { provider: 'netlify', formName: 'notes' });
     // No entry: only the index shows a form, once.
     expect(netlifyFormClashes(s).filter((c) => c.name === 'notes')).toEqual([]);
-    s = run(s, { type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'First note', publishedAt: '2026-01-01', draft: false, body: ['First.'] } as EditOperation);
+    s = run(s, {
+      type: 'entry.create',
+      collectionId: 'notes',
+      entryId: 'en_first',
+      title: 'First note',
+      publishedAt: '2026-01-01',
+      draft: false,
+      body: ['First.']
+    } as EditOperation);
     const clash = netlifyFormClashes(s).find((c) => c.name === 'notes')!;
     expect(clash.forms.map(at).sort()).toEqual(['archive:notes:n_noteform', 'template:notes:n_layoutform']);
     expect(formNameWarnings(s).find((w) => w.includes('“notes”'))).toContain('the Notes layout');
@@ -208,10 +302,23 @@ describe('contact forms in collection layouts that send to Netlify under one nam
     s = run(
       s,
       { type: 'collection.update', collectionId: 'notes', pageSize: 1 } as EditOperation,
-      { type: 'entry.create', collectionId: 'notes', entryId: 'en_second', title: 'Second note', publishedAt: '2026-02-01', draft: false, body: ['Second.'] } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'notes',
+        entryId: 'en_second',
+        title: 'Second note',
+        publishedAt: '2026-02-01',
+        draft: false,
+        body: ['Second.']
+      } as EditOperation
     );
     expect(generateProject(s).has('src/routes/notes/page/2/+page.svelte')).toBe(true);
-    expect(netlifyFormClashes(s).find((c) => c.name === 'notes')!.forms.map(at).sort()).toEqual(['archive:notes:n_noteform', 'template:notes:n_layoutform']);
+    expect(
+      netlifyFormClashes(s)
+        .find((c) => c.name === 'notes')!
+        .forms.map(at)
+        .sort()
+    ).toEqual(['archive:notes:n_noteform', 'template:notes:n_layoutform']);
   });
 });
 

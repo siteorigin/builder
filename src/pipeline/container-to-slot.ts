@@ -77,7 +77,8 @@ function namedByHeading(def: RenderedDesign, node: ElementNode): boolean {
  * on what it holds now: an image it opens, the heading that names it, hiding while everything in it is hidden.
  */
 export function containerToSlotProblem(state: ProjectState, def: ComponentDefinition, nodeId: string): string | null {
-  if (def.owner !== 'project' || def.kind !== 'managed' || !def.tree) return `“${def.name}” isn’t built in the editor, so its elements can’t become a slot.`;
+  if (def.owner !== 'project' || def.kind !== 'managed' || !def.tree)
+    return `“${def.name}” isn’t built in the editor, so its elements can’t become a slot.`;
   const tree = def.tree;
   if (!settledRoot(tree)) return `“${def.name}” has no single top element yet.`;
   const node = own(tree.nodes, nodeId);
@@ -87,19 +88,27 @@ export function containerToSlotProblem(state: ProjectState, def: ComponentDefini
   const outer = around(tree, nodeId);
   if (outer.some((a) => a.kind === 'repeat')) return `${name} is repeated by a list, so a slot there would show once for every item.`;
   const fallbackOf = outer.find((a): a is SlotNode => a.kind === 'slot');
-  if (fallbackOf) return `${name} is what the “${own(def.slots, fallbackOf.slot)?.label ?? fallbackOf.slot}” slot shows while it is empty, so a slot there would show only then.`;
-  if (!shownOnceIn(state, tree, nodeId)) return `${name} is in a slot of a component placed in the design that doesn’t show it exactly once.`;
-  if (insertsInline(state, { kind: 'component', id: def.id }, nodeId)) return `${name} holds only words in a line (a paragraph or span container), so it can’t hold a slot.`;
+  if (fallbackOf)
+    return `${name} is what the “${own(def.slots, fallbackOf.slot)?.label ?? fallbackOf.slot}” slot shows while it is empty, so a slot there would show only then.`;
+  if (!shownOnceIn(state, tree, nodeId))
+    return `${name} is in a slot of a component placed in the design that doesn’t show it exactly once.`;
+  if (insertsInline(state, { kind: 'component', id: def.id }, nodeId))
+    return `${name} holds only words in a line (a paragraph or span container), so it can’t hold a slot.`;
   for (const id of heldIds(tree, node)) {
     const n = own(tree.nodes, id);
     if (n?.kind === 'repeat') return `${name} holds a list, which can’t become part of a slot. Pick a container that holds no list.`;
-    if (n?.kind === 'slot') return `${name} already holds the “${own(def.slots, n.slot)?.label ?? n.slot}” slot. Pick a container that holds no slot.`;
+    if (n?.kind === 'slot')
+      return `${name} already holds the “${own(def.slots, n.slot)?.label ?? n.slot}” slot. Pick a container that holds no slot.`;
   }
-  if (node.collapseEmpty) return `${name} hides while everything in it is hidden, which it can’t tell of a slot’s content. Turn off Hide when empty first.`;
+  if (node.collapseEmpty)
+    return `${name} hides while everything in it is hidden, which it can’t tell of a slot’s content. Turn off Hide when empty first.`;
   // A container that opens its image full size finds it among its own elements, up to the first component around it.
   const edge = outer.findIndex((a) => a.kind !== 'element');
-  const viewer = [node, ...(edge < 0 ? outer : outer.slice(0, edge))].find((a) => a.kind === 'element' && (a.action === 'image' || isBinding(a.action)));
-  if (viewer && holdsImage(tree, node.children)) return `“${displayName(state, viewer, def)}” opens the image in ${name} full size, which it can’t find in a slot. Turn that action off first.`;
+  const viewer = [node, ...(edge < 0 ? outer : outer.slice(0, edge))].find(
+    (a) => a.kind === 'element' && (a.action === 'image' || isBinding(a.action))
+  );
+  if (viewer && holdsImage(tree, node.children))
+    return `“${displayName(state, viewer, def)}” opens the image in ${name} full size, which it can’t find in a slot. Turn that action off first.`;
   if (namedByHeading(def as RenderedDesign, node))
     return `${name} takes its accessible name from the heading it starts with, which a slot can’t give it. Give it an accessible name of its own first.`;
   return null;
@@ -116,7 +125,8 @@ function moveProblem(state: ProjectState, def: RenderedDesign, node: ElementNode
   const name = `“${displayName(state, node, def)}”`;
   const held = heldIds(tree, node);
   const nodes = held.flatMap((id) => (own(tree.nodes, id) ? [tree.nodes[id]] : []));
-  if (usesState(nodes)) return `${name} holds content that reads or changes the UI state of “${def.name}”, which a placement’s own content can’t. Choose an empty slot, or remove those conditions and button actions first.`;
+  if (usesState(nodes))
+    return `${name} holds content that reads or changes the UI state of “${def.name}”, which a placement’s own content can’t. Choose an empty slot, or remove those conditions and button actions first.`;
   // A list the site fills in where the component is placed (its pages, its posts, or a list whose cards follow the
   // pages they link to) would be frozen as it is today: it would stop following the site.
   for (const n of nodes)
@@ -135,14 +145,25 @@ function moveProblem(state: ProjectState, def: RenderedDesign, node: ElementNode
   for (const n of nodes) {
     const group = nearest(n.id);
     const crossed = group !== null && !inside.has(group);
-    const parts = Object.entries(def.parts).filter(([pid, p]) => pid !== 'root' && p.nodeId === n.id).map(([pid]) => pid);
+    const parts = Object.entries(def.parts)
+      .filter(([pid, p]) => pid !== 'root' && p.nodeId === n.id)
+      .map(([pid]) => pid);
     // The design's rules on it, through the look each placement shows, and each placement's own style changes to it.
-    const styled = placements.some(({ node: p }) => designLayers(def, n.id, p.variants).some((l) => hasGroupStyles(l.styles)) || parts.some((pid) => hasGroupStyles(own(p.overrides, pid))));
+    const styled = placements.some(
+      ({ node: p }) =>
+        designLayers(def, n.id, p.variants).some((l) => hasGroupStyles(l.styles)) ||
+        parts.some((pid) => hasGroupStyles(own(p.overrides, pid)))
+    );
     const inner = n.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
     const lost =
       (crossed && styled) ||
       (n.kind === 'instance' &&
-        Object.entries(n.overrides ?? {}).some(([pid, o]) => hasGroupStyles(o) && partInInteractionGroup(inner, pid, group !== null, lookups) && !partInInteractionGroup(inner, pid, group !== null && inside.has(group), lookups)));
+        Object.entries(n.overrides ?? {}).some(
+          ([pid, o]) =>
+            hasGroupStyles(o) &&
+            partInInteractionGroup(inner, pid, group !== null, lookups) &&
+            !partInInteractionGroup(inner, pid, group !== null && inside.has(group), lookups)
+        ));
     if (lost)
       return `“${displayName(state, n, def)}” has styles for while its card is hovered or has focus, from an interaction group around ${name}, which its content in each placement would no longer follow. Keep it as the slot’s default content, or reset those styles first.`;
   }
@@ -150,10 +171,12 @@ function moveProblem(state: ProjectState, def: RenderedDesign, node: ElementNode
     if (owner.kind === 'component')
       return `“${label}” places “${def.name}” in its design, where one copy of the content would show for every placement of “${label}”. Keep it as the slot’s default content, or move that placement first.`;
     const bound = Object.values(p.props).some((v) => isBinding(v)) || Object.values(p.variants ?? {}).some((v) => isBindingRef(v));
-    if (bound) return `${label} fills “${def.name}” from each entry it shows, so one copy of the content can’t stand for all of them. Keep it as the slot’s default content instead.`;
+    if (bound)
+      return `${label} fills “${def.name}” from each entry it shows, so one copy of the content can’t stand for all of them. Keep it as the slot’s default content instead.`;
   }
   const code = dependentsOf(state, def.id)[0];
-  if (code) return `“${code.name}” places “${def.name}” in its code, which can’t be given the content. Keep it as the slot’s default content instead.`;
+  if (code)
+    return `“${code.name}” places “${def.name}” in its code, which can’t be given the content. Keep it as the slot’s default content instead.`;
   return null;
 }
 
@@ -189,7 +212,11 @@ function slotNameProblem(state: ProjectState, def: RenderedDesign, slot: string)
  * copy carries them already). The component's properties stay, though nothing in the design may show some of them
  * any more: placements keep their values.
  */
-export function containerToSlot(state: ProjectState, op: Op<'component.containerToSlot'>, copy: (tree: NodeTree, nodeId: string) => string): { definitionId: string; nodeId: string; slot: string; filled: number } {
+export function containerToSlot(
+  state: ProjectState,
+  op: Op<'component.containerToSlot'>,
+  copy: (tree: NodeTree, nodeId: string) => string
+): { definitionId: string; nodeId: string; slot: string; filled: number } {
   const def = own(state.components, op.definitionId) ?? fail(`Component "${op.definitionId}" does not exist.`);
   if (def.owner !== 'project') fail(`"${def.name}" belongs to the theme. Use component.fork or component.duplicate first.`);
   const structural = containerToSlotProblem(state, def, op.nodeId);
@@ -222,7 +249,9 @@ export function containerToSlot(state: ProjectState, op: Op<'component.container
           label: inst.name ?? def.name,
           anchors,
           anchorTaken: (anchor, src) =>
-            fail(`${where} already uses the anchor “${anchor}”, which “${displayName(state, src, def)}” would take there. Rename one of them first, or choose an empty slot.`)
+            fail(
+              `${where} already uses the anchor “${anchor}”, which “${displayName(state, src, def)}” would take there. Rename one of them first, or choose an empty slot.`
+            )
         },
         copy
       );
@@ -249,7 +278,8 @@ export function containerToSlot(state: ProjectState, op: Op<'component.container
         delete def.parts[pid];
         dropPartOverrides(state, def.id, pid);
       }
-    for (const { option } of variantOptions(def)) for (const nid of Object.keys(option.styles ?? {})) if (removed.has(nid)) delete option.styles![nid];
+    for (const { option } of variantOptions(def))
+      for (const nid of Object.keys(option.styles ?? {})) if (removed.has(nid)) delete option.styles![nid];
   }
   tree.nodes[outlet.id] = outlet;
   node.children = [outlet.id];

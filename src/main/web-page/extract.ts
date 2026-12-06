@@ -52,14 +52,54 @@ const RAW = new Set(['script', 'style', 'noscript', 'noembed', 'noframes', 'ifra
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 /** Elements that hold no part of what the page says, nor of where it leads: never shown, or a drawing's own parts. */
 const SILENT = new Set(['template', 'svg', 'math', 'select', 'datalist', 'object', 'canvas', 'audio', 'video']);
-const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'body', 'button', 'dd', 'details', 'dialog', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'header', 'hr', 'label', 'legend', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'tr', 'ul', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+const BLOCK = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'body',
+  'button',
+  'dd',
+  'details',
+  'dialog',
+  'div',
+  'dl',
+  'dt',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'header',
+  'hr',
+  'label',
+  'legend',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'summary',
+  'table',
+  'tr',
+  'ul',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6'
+]);
 
 /** Control characters no text holds: each would take six characters in a result. */
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/g;
 const squash = (s: string): string => s.replace(CONTROL, '').replace(/\s+/g, ' ').trim();
 /** Text cut to `max` characters, never splitting one in two. */
-const cut = (s: string, max: number): string => (s.length <= max ? s : max < 1 ? '' : `${s.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`);
+const cut = (s: string, max: number): string =>
+  s.length <= max ? s : max < 1 ? '' : `${s.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
 
 interface Open {
   tag: string;
@@ -76,7 +116,21 @@ interface Open {
 const firstOfSet = (set: string | undefined): string => set?.trim().split(/\s+/, 1)[0].replace(/,$/, '') ?? '';
 
 export function extractWebPage(html: string, address: string): WebPageContent {
-  const out: WebPageContent = { title: '', description: '', language: '', canonical: '', openGraph: {}, headings: [], navigation: [], links: [], images: [], stylesheets: [], fonts: [], text: '', cutShort: false };
+  const out: WebPageContent = {
+    title: '',
+    description: '',
+    language: '',
+    canonical: '',
+    openGraph: {},
+    headings: [],
+    navigation: [],
+    links: [],
+    images: [],
+    stylesheets: [],
+    fonts: [],
+    text: '',
+    cutShort: false
+  };
   let base = address;
   let baseSet = false;
   /** How many SILENT elements are open. */
@@ -91,7 +145,13 @@ export function extractWebPage(html: string, address: string): WebPageContent {
       return '';
     }
   };
-  const seen = { nav: new Set<string>(), link: new Set<string>(), image: new Set<string>(), sheet: new Set<string>(), font: new Set<string>() };
+  const seen = {
+    nav: new Set<string>(),
+    link: new Set<string>(),
+    image: new Set<string>(),
+    sheet: new Set<string>(),
+    font: new Set<string>()
+  };
   let kept = 0;
   const once = (set: Set<string>, value: string): boolean => {
     if (silent || !value || set.has(value) || set.size >= MAX_LIST || kept + value.length > MAX_ADDRESSES) return false;
@@ -121,7 +181,11 @@ export function extractWebPage(html: string, address: string): WebPageContent {
   let worded = false;
   let prefix = '';
   const flush = () => {
-    const words = line.replace(CONTROL, '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
+    const words = line
+      .replace(CONTROL, '')
+      .replace(/[^\S\n]+/g, ' ')
+      .replace(/ ?\n ?/g, '\n')
+      .trim();
     line = '';
     worded = false;
     if (!words) return;
@@ -276,18 +340,32 @@ export function extractWebPage(html: string, address: string): WebPageContent {
       const key = (attr('property') || attr('name')).trim().toLowerCase();
       const content = cut(squash(attr('content')), 1000);
       if (key === 'description') out.description ||= content;
-      else if (/^(og|article|twitter):[a-z0-9:_-]{1,40}$/.test(key) && content && !Object.hasOwn(out.openGraph, key) && Object.keys(out.openGraph).length < 30) out.openGraph[key] = /(?:image|url|video|audio)$/.test(key) ? resolve(content) || content : content;
+      else if (
+        /^(og|article|twitter):[a-z0-9:_-]{1,40}$/.test(key) &&
+        content &&
+        !Object.hasOwn(out.openGraph, key) &&
+        Object.keys(out.openGraph).length < 30
+      )
+        out.openGraph[key] = /(?:image|url|video|audio)$/.test(key) ? resolve(content) || content : content;
     } else if (tag === 'link') {
       const rel = attr('rel').toLowerCase().split(/\s+/);
       const href = resolve(attr('href'));
       if (rel.includes('canonical')) out.canonical ||= href;
       else if (rel.includes('stylesheet')) {
         if (once(seen.sheet, href)) out.stylesheets.push(href);
-        if (/\/\/(fonts\.googleapis\.com|fonts\.bunny\.net|use\.typekit\.net|p\.typekit\.net|api\.fontshare\.com)\//i.test(href)) font(href);
+        if (/\/\/(fonts\.googleapis\.com|fonts\.bunny\.net|use\.typekit\.net|p\.typekit\.net|api\.fontshare\.com)\//i.test(href))
+          font(href);
       } else if (rel.includes('preload') && attr('as').toLowerCase() === 'font') font(href);
     } else if (tag === 'img') {
       // A picture that loads as it is scrolled to keeps its own address aside, with a placeholder in src.
-      const candidates = [attr('data-src'), attr('data-lazy-src'), attr('data-original'), attr('src'), firstOfSet(attr('srcset')), firstOfSet(attr('data-srcset'))];
+      const candidates = [
+        attr('data-src'),
+        attr('data-lazy-src'),
+        attr('data-original'),
+        attr('src'),
+        firstOfSet(attr('srcset')),
+        firstOfSet(attr('data-srcset'))
+      ];
       const src = candidates.map((c) => resolve(c)).find(Boolean) ?? '';
       const alt = cut(squash(attr('alt')), 300);
       if (once(seen.image, src)) out.images.push({ src, alt });

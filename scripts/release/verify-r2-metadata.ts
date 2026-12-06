@@ -31,7 +31,10 @@ class TransientError extends Error {
 export function validateMetadataSuffix(suffix: string): { ok: true } | { ok: false; error: string } {
   const valid = Object.values(METADATA_SUFFIXES);
   if (valid.includes(suffix)) return { ok: true };
-  return { ok: false, error: `Invalid METADATA_SUFFIX "${suffix}". Expected one of: ${valid.map((s) => (s ? `"${s}"` : '""')).join(', ')}.` };
+  return {
+    ok: false,
+    error: `Invalid METADATA_SUFFIX "${suffix}". Expected one of: ${valid.map((s) => (s ? `"${s}"` : '""')).join(', ')}.`
+  };
 }
 
 /** The local metadata file, which must carry a version, path, sha512 and files. */
@@ -59,7 +62,11 @@ export function loadLocalMetadata(releaseDir: string, filename: string): Metadat
 }
 
 /** The metadata the download domain serves now. A network error or a non-200 is transient; anything else is not. */
-export async function fetchRemoteMetadata(url: string, fetchImpl: Fetch = fetch, timeoutMs = FETCH_TIMEOUT_MS): Promise<Record<string, unknown>> {
+export async function fetchRemoteMetadata(
+  url: string,
+  fetchImpl: Fetch = fetch,
+  timeoutMs = FETCH_TIMEOUT_MS
+): Promise<Record<string, unknown>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -95,7 +102,8 @@ export function compareMetadata(local: Metadata, remote: Record<string, unknown>
   if (local.path !== remote.path) return `path mismatch: local=${local.path}, remote=${String(remote.path)}`;
   if (local.sha512 !== remote.sha512) return `sha512 mismatch for primary artifact (path=${local.path})`;
   if (!Array.isArray(remote.files)) return 'remote files[] is not an array';
-  if (local.files.length !== remote.files.length) return `files[] length mismatch: local=${local.files.length}, remote=${remote.files.length}`;
+  if (local.files.length !== remote.files.length)
+    return `files[] length mismatch: local=${local.files.length}, remote=${remote.files.length}`;
   for (let i = 0; i < local.files.length; i++) {
     const l = local.files[i];
     const r = remote.files[i] as { url?: unknown; sha512?: unknown; size?: unknown; blockMapSize?: unknown } | null;
@@ -103,7 +111,8 @@ export function compareMetadata(local: Metadata, remote: Record<string, unknown>
     if (l.url !== r.url) return `files[${i}].url mismatch: local=${l.url}, remote=${String(r.url)}`;
     if (l.sha512 !== r.sha512) return `files[${i}].sha512 mismatch for ${l.url}`;
     if (l.size !== r.size) return `files[${i}].size mismatch for ${l.url}: local=${l.size}, remote=${String(r.size)}`;
-    if (l.blockMapSize !== r.blockMapSize) return `files[${i}].blockMapSize mismatch for ${l.url}: local=${l.blockMapSize}, remote=${String(r.blockMapSize)}`;
+    if (l.blockMapSize !== r.blockMapSize)
+      return `files[${i}].blockMapSize mismatch for ${l.url}: local=${l.blockMapSize}, remote=${String(r.blockMapSize)}`;
   }
   return null;
 }
@@ -143,7 +152,16 @@ export async function verifyMetadataWithRetries(options: {
   baseDelayMs?: number;
   log?: (line: string) => void;
 }): Promise<string | null> {
-  const { filename, publishUrl, releaseDir, fetch: fetchImpl = fetch, sleep = defaultSleep, maxAttempts = 3, baseDelayMs = 5000, log = console.log } = options;
+  const {
+    filename,
+    publishUrl,
+    releaseDir,
+    fetch: fetchImpl = fetch,
+    sleep = defaultSleep,
+    maxAttempts = 3,
+    baseDelayMs = 5000,
+    log = console.log
+  } = options;
   if (!Number.isFinite(maxAttempts) || maxAttempts < 1) return `maxAttempts must be >= 1, got ${maxAttempts}`;
   let lastError: string | null = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {

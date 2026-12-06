@@ -22,7 +22,12 @@ import { withoutThemeMotion } from './fixtures/packs';
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
 
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 const ORIGIN = 'http://site.test';
 
 /** A PNG `width` by `height`, its left half red and its right half blue. */
@@ -41,12 +46,29 @@ function png(width: number, height: number): Buffer {
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
 }
 // Wider than the Gallery's 4:3, so its crop shows.
 const PNG = png(900, 500);
 
-const picture = (id: string): AssetRecord => ({ id, name: id, file: `static/assets/${id}.png`, mime: 'image/png', bytes: PNG.length, width: 900, height: 500, hash: id, kind: 'image', variants: [], createdAt: '2026-01-01T00:00:00.000Z' });
+const picture = (id: string): AssetRecord => ({
+  id,
+  name: id,
+  file: `static/assets/${id}.png`,
+  mime: 'image/png',
+  bytes: PNG.length,
+  width: 900,
+  height: 500,
+  hash: id,
+  kind: 'image',
+  variants: [],
+  createdAt: '2026-01-01T00:00:00.000Z'
+});
 
 const TOP = ['top-a', 'top-b'];
 const BELOW = ['row1-a', 'row1-b', 'row2-a', 'row2-b'];
@@ -62,13 +84,24 @@ function site(entrance: 'settle' | 'none'): ProjectState {
   const home = () => s.pages[s.site.homePageId];
   s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'media.gallery' }]).state;
   const def = Object.values(s.components).find((d) => d.componentId === 'media.gallery')!;
-  const item = (asset: string, action: string) => ({ image: { assetId: asset, alt: `${asset} photo` }, caption: `${asset} caption`, action, link: action === 'link' ? { type: 'url', target: 'https://example.com/work' } : { type: 'none', target: '' } });
+  const item = (asset: string, action: string) => ({
+    image: { assetId: asset, alt: `${asset} photo` },
+    caption: `${asset} caption`,
+    action,
+    link: action === 'link' ? { type: 'url', target: 'https://example.com/work' } : { type: 'none', target: '' }
+  });
   const top = makeInstance(def, { imageEntrance: entrance, images: TOP.map((a) => item(a, 'none')) });
   const below = makeInstance(def, {
     imageEntrance: entrance,
     eyebrow: '',
     heading: 'More work',
-    images: [item('row1-a', 'image'), item('row1-b', 'link'), item('row2-a', 'none'), item('row2-b', 'image'), { image: { assetId: null, alt: '' }, caption: 'Coming soon', action: 'none' }]
+    images: [
+      item('row1-a', 'image'),
+      item('row1-b', 'link'),
+      item('row2-a', 'none'),
+      item('row2-b', 'image'),
+      { image: { assetId: null, alt: '' }, caption: 'Coming soon', action: 'none' }
+    ]
   });
   // The lower Gallery's pictures take corners of its own, from the placement's Image part.
   (below as InstanceNode).overrides = { image: { base: { radius: '3px' } } };
@@ -86,9 +119,15 @@ function site(entrance: 'settle' | 'none'): ProjectState {
 async function page(entrance: 'settle' | 'none'): Promise<{ body: string; css: string; observer?: string }> {
   const s = site(entrance);
   const files = generateProject(s);
-  const own = [...files].filter(([path]) => path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', css: 'external' }).css?.code ?? '');
+  const own = [...files]
+    .filter(([path]) => path.endsWith('.svelte'))
+    .map(([path, source]) => compile(source, { filename: path, generate: 'client', css: 'external' }).css?.code ?? '');
   const css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...own].join('\n');
-  return { body: await renderRoute(files, pageFile(s.pages[s.site.homePageId])), css, observer: files.get(`${RUNTIME_DIR}/${APPEAR_FILE}`) };
+  return {
+    body: await renderRoute(files, pageFile(s.pages[s.site.homePageId])),
+    css,
+    observer: files.get(`${RUNTIME_DIR}/${APPEAR_FILE}`)
+  };
 }
 
 let settled: Awaited<ReturnType<typeof page>> = { body: '', css: '' };
@@ -100,7 +139,10 @@ beforeAll(async () => {
 
 describe('a settling Gallery, prerendered', () => {
   it('frames each chosen picture with the preset and its place in its own Gallery’s list', () => {
-    const frames = settled.body.match(/<span class="so-img so-img-frame gallery__image[^"]*"[^>]*>\s*<picture class="so-img-mask[^"]*"[^>]*>\s*<img [^>]*>/g) ?? [];
+    const frames =
+      settled.body.match(
+        /<span class="so-img so-img-frame gallery__image[^"]*"[^>]*>\s*<picture class="so-img-mask[^"]*"[^>]*>\s*<img [^>]*>/g
+      ) ?? [];
     expect(frames).toHaveLength(TOP.length + BELOW.length);
     const keys = frames.map((f) => /data-appear-stagger="([^"]+)"/.exec(f)?.[1] ?? '');
     for (const f of frames) expect(f).toMatch(/<img [^>]*data-appear="settle"/);
@@ -124,7 +166,19 @@ describe('a settling Gallery, prerendered', () => {
 
 if (!ENGINES.length) describe.skip('a settling Gallery in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
 
-type Read = { state: string | null; step: string | null; opacity: string; frameOpacity: string; delay: string; animation: string; frame: number[]; image: number[]; radius: string; overflow: string; fit: string };
+type Read = {
+  state: string | null;
+  step: string | null;
+  opacity: string;
+  frameOpacity: string;
+  delay: string;
+  animation: string;
+  frame: number[];
+  image: number[];
+  radius: string;
+  overflow: string;
+  fit: string;
+};
 const img = (asset: string) => `document.querySelector('img[alt="${asset} photo"]')`;
 const READ = (asset: string) =>
   `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); const outer = el.closest('.so-img-frame') ?? el; return { state: el.getAttribute('data-appear-state'), step: el.getAttribute('data-appear-step'), opacity: cs.opacity, frameOpacity: getComputedStyle(outer).opacity, delay: cs.animationDelay, animation: cs.animationName, frame: box(outer.getBoundingClientRect()), image: box(el.getBoundingClientRect()), radius: getComputedStyle(outer).borderTopLeftRadius, overflow: getComputedStyle(outer).overflow, fit: cs.objectFit }; })()`;
@@ -144,7 +198,10 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
   async function open(options: BrowserContextOptions & { which?: typeof settled; script?: boolean; extraCss?: string } = {}) {
     const { which = settled, script: run = true, extraCss = '', ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1000, height: 720 }, ...contextOptions });
-    const script = run && which.observer ? `<script type="module">${which.observer}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
+    const script =
+      run && which.observer
+        ? `<script type="module">${which.observer}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>`
+        : '';
     const html = `<!doctype html><html><head><meta charset="utf-8"><style>${which.css}\n${extraCss}</style></head><body><main id="main">${which.body}</main>${script}</body></html>`;
     await context.route(`${ORIGIN}/**`, async (route: Route) => {
       const path = new URL(route.request().url()).pathname;
@@ -184,7 +241,8 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
   it('shows every picture without JavaScript', async () => {
     const { page, close } = await open({ script: false });
     try {
-      for (const asset of [...TOP, ...BELOW]) expect(await read(page, asset)).toMatchObject({ state: null, opacity: '1', frameOpacity: '1', animation: 'none' });
+      for (const asset of [...TOP, ...BELOW])
+        expect(await read(page, asset)).toMatchObject({ state: null, opacity: '1', frameOpacity: '1', animation: 'none' });
     } finally {
       await close();
     }
@@ -198,9 +256,13 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
       for (const asset of BELOW) expect(await read(page, asset), asset).toMatchObject({ state: 'waiting', opacity: '0' });
       // Both pictures of the first row loaded before they come into view, so they come in together, by their steps.
       await page.evaluate(`for (const a of ['row1-a', 'row1-b']) document.querySelector('img[alt="' + a + ' photo"]').loading = 'eager'`);
-      await page.waitForFunction(`['row1-a', 'row1-b'].every((a) => { const el = document.querySelector('img[alt="' + a + ' photo"]'); return el.complete && el.naturalWidth > 0; })`);
+      await page.waitForFunction(
+        `['row1-a', 'row1-b'].every((a) => { const el = document.querySelector('img[alt="' + a + ' photo"]'); return el.complete && el.naturalWidth > 0; })`
+      );
       // The first row's bottom at the foot of the screen, so the second row stays below it.
-      await page.evaluate(`window.scrollTo(0, ${img('row1-a')}.closest('.so-img-frame').getBoundingClientRect().bottom + scrollY - innerHeight + 8)`);
+      await page.evaluate(
+        `window.scrollTo(0, ${img('row1-a')}.closest('.so-img-frame').getBoundingClientRect().bottom + scrollY - innerHeight + 8)`
+      );
       await page.waitForFunction(`${stateOf('row1-a')} === 'running' && ${stateOf('row1-b')} === 'running'`);
       const [a, b] = [await read(page, 'row1-a'), await read(page, 'row1-b')];
       // The second of the row waits one step behind the first.
@@ -230,7 +292,9 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
       await page.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })");
       await page.waitForFunction(`${img('row2-a')}.getBoundingClientRect().top >= innerHeight`);
       await page.evaluate(`${img('row2-a')}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
-      await page.waitForFunction(`(() => { const r = ${img('row2-a')}.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })()`);
+      await page.waitForFunction(
+        `(() => { const r = ${img('row2-a')}.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; })()`
+      );
       await page.waitForTimeout(100);
       expect(await read(page, 'row2-a')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
     } finally {
@@ -255,7 +319,8 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
   it('shows every picture in print and for a visitor who asks for reduced motion', async () => {
     const reduced = await open({ reducedMotion: 'reduce' });
     try {
-      for (const asset of BELOW) expect(await read(reduced.page, asset), asset).toMatchObject({ state: null, opacity: '1', frameOpacity: '1', animation: 'none' });
+      for (const asset of BELOW)
+        expect(await read(reduced.page, asset), asset).toMatchObject({ state: null, opacity: '1', frameOpacity: '1', animation: 'none' });
     } finally {
       await reduced.close();
     }
@@ -263,7 +328,8 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
     try {
       expect((await read(page, 'row2-b')).state).toBe('waiting');
       await page.emulateMedia({ media: 'print' });
-      for (const asset of BELOW) expect(await read(page, asset), asset).toMatchObject({ opacity: '1', frameOpacity: '1', animation: 'none' });
+      for (const asset of BELOW)
+        expect(await read(page, asset), asset).toMatchObject({ opacity: '1', frameOpacity: '1', animation: 'none' });
     } finally {
       await close();
     }

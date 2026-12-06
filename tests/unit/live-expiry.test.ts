@@ -38,28 +38,45 @@ describe('session durations', () => {
 describe('session expiry', () => {
   it('allows any end up to 24 hours from the start, including after extending', () => {
     expect(checkSessionExpiry(start + 2 * HOUR, { startedAt: start }, start)).toEqual({ ok: true, expiresAt: start + 2 * HOUR });
-    expect(checkSessionExpiry(sessionDeadline(start), { startedAt: start, currentExpiresAt: start + 21 * HOUR }, start + 20 * HOUR)).toEqual({ ok: true, expiresAt: start + 24 * HOUR });
+    expect(
+      checkSessionExpiry(sessionDeadline(start), { startedAt: start, currentExpiresAt: start + 21 * HOUR }, start + 20 * HOUR)
+    ).toEqual({ ok: true, expiresAt: start + 24 * HOUR });
     // Shortening a running session is allowed too.
-    expect(checkSessionExpiry(start + HOUR, { startedAt: start, currentExpiresAt: start + 8 * HOUR }, start + 30 * MIN)).toEqual({ ok: true, expiresAt: start + HOUR });
+    expect(checkSessionExpiry(start + HOUR, { startedAt: start, currentExpiresAt: start + 8 * HOUR }, start + 30 * MIN)).toEqual({
+      ok: true,
+      expiresAt: start + HOUR
+    });
   });
 
   it('enforces the 24-hour cap from the start, not from now', () => {
     expect(checkSessionExpiry(start + 24 * HOUR + 1, { startedAt: start }, start)).toMatchObject({ ok: false, code: 'TOO_LONG' });
     // At hour 23, another 8 hours would make a 31-hour session.
-    expect(checkSessionExpiry(start + 31 * HOUR, { startedAt: start, currentExpiresAt: start + 24 * HOUR }, start + 23 * HOUR)).toMatchObject({ ok: false, code: 'TOO_LONG' });
+    expect(
+      checkSessionExpiry(start + 31 * HOUR, { startedAt: start, currentExpiresAt: start + 24 * HOUR }, start + 23 * HOUR)
+    ).toMatchObject({ ok: false, code: 'TOO_LONG' });
   });
 
   it('never renews a session that has already ended', () => {
-    expect(checkSessionExpiry(start + 3 * HOUR, { startedAt: start, currentExpiresAt: start + 2 * HOUR }, start + 2 * HOUR)).toMatchObject({ ok: false, code: 'ENDED' });
+    expect(checkSessionExpiry(start + 3 * HOUR, { startedAt: start, currentExpiresAt: start + 2 * HOUR }, start + 2 * HOUR)).toMatchObject({
+      ok: false,
+      code: 'ENDED'
+    });
   });
 
   it('refuses an end already passed and anything that is not a time', () => {
     expect(checkSessionExpiry(start, { startedAt: start }, start)).toMatchObject({ ok: false, code: 'PAST' });
-    expect(checkSessionExpiry(start + HOUR, { startedAt: start, currentExpiresAt: start + 8 * HOUR }, start + 2 * HOUR)).toMatchObject({ ok: false, code: 'PAST' });
-    for (const bad of [NaN, Infinity, 1.5 + start, 2 ** 60, '1', null, undefined]) expect(checkSessionExpiry(bad, { startedAt: start }, start)).toMatchObject({ ok: false, code: 'INVALID' });
+    expect(checkSessionExpiry(start + HOUR, { startedAt: start, currentExpiresAt: start + 8 * HOUR }, start + 2 * HOUR)).toMatchObject({
+      ok: false,
+      code: 'PAST'
+    });
+    for (const bad of [NaN, Infinity, 1.5 + start, 2 ** 60, '1', null, undefined])
+      expect(checkSessionExpiry(bad, { startedAt: start }, start)).toMatchObject({ ok: false, code: 'INVALID' });
     // Nor from session times that are not times: the cap is never skipped.
     expect(checkSessionExpiry(start + 30 * HOUR, { startedAt: NaN }, start)).toMatchObject({ ok: false, code: 'INVALID' });
-    expect(checkSessionExpiry(start + HOUR, { startedAt: start, currentExpiresAt: NaN }, start)).toMatchObject({ ok: false, code: 'INVALID' });
+    expect(checkSessionExpiry(start + HOUR, { startedAt: start, currentExpiresAt: NaN }, start)).toMatchObject({
+      ok: false,
+      code: 'INVALID'
+    });
     expect(checkSessionExpiry(start + HOUR, { startedAt: start }, NaN)).toMatchObject({ ok: false, code: 'INVALID' });
     expect(checkSessionExpiry(start + HOUR, { startedAt: start }, start + 0.5)).toMatchObject({ ok: false, code: 'INVALID' });
     expect(checkGuestExpiry(null, start + HOUR, start + 0.5)).toMatchObject({ ok: false, code: 'INVALID' });

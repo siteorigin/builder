@@ -128,7 +128,13 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
   // a line of text otherwise. An element holding the editor's own (content placed in a slot) or other marked text,
   // or one that is not HTML (an SVG's text), would store more, or other, than the property's words.
-  if (desc.bind && (!(el instanceof HTMLElement) || Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || (typeof wantRich === 'boolean' && el.classList.contains('so-rich') !== wantRich))) return send('textCancel', { desc, editId });
+  if (
+    desc.bind &&
+    (!(el instanceof HTMLElement) ||
+      Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) ||
+      (typeof wantRich === 'boolean' && el.classList.contains('so-rich') !== wantRich))
+  )
+    return send('textCancel', { desc, editId });
   if (bridge.editing) commitEdit();
   // Typed text shown there from the inspector gives way to the page's own text, which the edit then works on.
   restoreDraft(el);
@@ -140,7 +146,18 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
-  bridge.editing = { el, desc, editId, original: el.innerHTML, rich, copyOnly: !!copyOnly, before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim(), base: editedForm(el, rich), keep: !!keep, composing: false };
+  bridge.editing = {
+    el,
+    desc,
+    editId,
+    original: el.innerHTML,
+    rich,
+    copyOnly: !!copyOnly,
+    before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim(),
+    base: editedForm(el, rich),
+    keep: !!keep,
+    composing: false
+  };
   // Kept text put back is the element's text from here, typed over the element's own as before. Kept text the element
   // cannot take (rich text where it now shows a line of text, say) begins no edit: the editor keeps offering it.
   const seeded = seedEdit(el, rich, seed);
@@ -213,7 +230,32 @@ function seedEdit(el, rich, seed) {
   return false;
 }
 /** Elements rich text is rebuilt with: any other is rebuilt as a span holding its words. */
-const RICH_TAGS = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'a', 'span', 'blockquote', 'code', 'sub', 'sup']);
+const RICH_TAGS = new Set([
+  'p',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'li',
+  'br',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'a',
+  'span',
+  'blockquote',
+  'code',
+  'sub',
+  'sup'
+]);
 /** Rich text rebuilt from what richCopy made of it, as elements of this page: null when it is not such a copy. */
 function richBuild(copy) {
   let budget = 4000;
@@ -339,7 +381,8 @@ function caretBox() {
   const after = [...node.childNodes].slice(s.focusOffset).find(shows);
   const forward = !!after;
   let near = after || [...node.childNodes].slice(0, s.focusOffset).reverse().find(shows) || node;
-  for (let kids = [...near.childNodes].filter(shows); kids.length; kids = [...near.childNodes].filter(shows)) near = kids[forward ? 0 : kids.length - 1];
+  for (let kids = [...near.childNodes].filter(shows); kids.length; kids = [...near.childNodes].filter(shows))
+    near = kids[forward ? 0 : kids.length - 1];
   if (near.nodeType === 1) return near.getBoundingClientRect();
   const from = forward ? 0 : near.length - 1;
   at.setStart(near, from);
@@ -506,7 +549,9 @@ export function commitEdit(detached = false) {
   }
   // Rich text goes back as a small copy of its structure (blocks, lists, breaks, marks, links) for the editor
   // to turn into its stored form; plain text as its words.
-  const payload = rich ? { desc, editId, rich: richCopy(left) } : { desc, editId, text: (moved ? bridge.editing.typed.text : el.innerText).replace(/\s+/g, ' ').trim() };
+  const payload = rich
+    ? { desc, editId, rich: richCopy(left) }
+    : { desc, editId, text: (moved ? bridge.editing.typed.text : el.innerText).replace(/\s+/g, ' ').trim() };
   if (detached) Object.assign(payload, { detached: true }, typeof before === 'string' ? { before } : {});
   // Too much to send: put the text back and say why, rather than lose the edit on the way. Anything less goes to the
   // editor, which holds it to its field's own limit and offers back text the field refuses (#1447).

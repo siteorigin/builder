@@ -39,8 +39,12 @@ export function audioValuesIn(schema: PropSchema | undefined, v: unknown, out: S
   else if (schema.type === 'list' && Array.isArray(v)) {
     // A hand-edited schema may lack its fields: it holds no recording.
     const fields = Object.entries(schema.fields ?? {}).filter(([, f]) => f?.type === 'audio');
-    if (fields.length) for (const item of v) if (item && typeof item === 'object') for (const [k, f] of fields) audioValuesIn(f, (item as Record<string, unknown>)[k], out);
-  } else if (schema.type === 'object' && !Array.isArray(v)) for (const [k, f] of Object.entries(schema.fields ?? {})) if (f?.type === 'audio') audioValuesIn(f, (v as Record<string, unknown>)[k], out);
+    if (fields.length)
+      for (const item of v)
+        if (item && typeof item === 'object') for (const [k, f] of fields) audioValuesIn(f, (item as Record<string, unknown>)[k], out);
+  } else if (schema.type === 'object' && !Array.isArray(v))
+    for (const [k, f] of Object.entries(schema.fields ?? {}))
+      if (f?.type === 'audio') audioValuesIn(f, (v as Record<string, unknown>)[k], out);
   return out;
 }
 

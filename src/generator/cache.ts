@@ -29,7 +29,12 @@ import { packsGeneration } from '@catalogue/index';
 interface Shape {
   [key: string]: Shape;
 }
-const SHAPE: Shape = { pages: { '*': { nodes: { '*': {} } } }, components: { '*': {} }, site: {}, collections: { '*': { settings: {}, entries: { '*': {} } } } };
+const SHAPE: Shape = {
+  pages: { '*': { nodes: { '*': {} } } },
+  components: { '*': {} },
+  site: {},
+  collections: { '*': { settings: {}, entries: { '*': {} } } }
+};
 
 /**
  * A thing read: `=` a value, `?` what kind of entry sits at a key (its fields are recorded one by one), `h` whether a
@@ -179,7 +184,8 @@ export function isTracked(state: ProjectState): boolean {
   return deriving.has(state);
 }
 
-const childShape = (shape: Shape, key: string): Shape | undefined => (Object.hasOwn(shape, key) ? shape[key] : Object.hasOwn(shape, '*') ? shape['*'] : undefined);
+const childShape = (shape: Shape, key: string): Shape | undefined =>
+  Object.hasOwn(shape, key) ? shape[key] : Object.hasOwn(shape, '*') ? shape['*'] : undefined;
 
 /** A read-only view of `target`, found at `holder`'s path in the state, that records each read. */
 function view<T extends object>(target: T, holder: Holder, shape: Shape, rec: Recorder): T {
@@ -251,7 +257,9 @@ function view<T extends object>(target: T, holder: Holder, shape: Shape, rec: Re
   /** A frozen object's field as its stand-in can say it is: configurable (its stand-in has no such field), but an array's length as the stand-in's own. */
   const held = (d: PropertyDescriptor | undefined, key: string | symbol): PropertyDescriptor | undefined => {
     if (!d || !standIn) return d;
-    return Array.isArray(target) && key === 'length' ? { value: d.value, writable: true, enumerable: false, configurable: false } : { ...d, configurable: true };
+    return Array.isArray(target) && key === 'length'
+      ? { value: d.value, writable: true, enumerable: false, configurable: false }
+      : { ...d, configurable: true };
   };
   const proxy = new Proxy(standIn ? ((Array.isArray(target) ? [] : Object.create(Object.getPrototypeOf(target))) as T) : target, handler);
   rec.views.set(holder, proxy);
@@ -323,11 +331,33 @@ export class GenerationCache {
   derived = 0;
 
   private newDep(kind: Kind, key: string, holder: Holder | null): Dep {
-    return { id: ++this.lastDep, kind, key, compute: undefined, opaque: undefined, reads: undefined, value: undefined, v: undefined, state: undefined, stateV: undefined, holder };
+    return {
+      id: ++this.lastDep,
+      kind,
+      key,
+      compute: undefined,
+      opaque: undefined,
+      reads: undefined,
+      value: undefined,
+      v: undefined,
+      state: undefined,
+      stateV: undefined,
+      holder
+    };
   }
 
   private newHolder(parent: Holder | null, key: string): Holder {
-    return { id: ++this.lastHolder, parent, key, children: undefined, reads: undefined, keys: undefined, state: undefined, at: undefined, atId: undefined };
+    return {
+      id: ++this.lastHolder,
+      parent,
+      key,
+      children: undefined,
+      reads: undefined,
+      keys: undefined,
+      state: undefined,
+      at: undefined,
+      atId: undefined
+    };
   }
 
   /** The holder of the state itself. */

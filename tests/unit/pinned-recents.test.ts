@@ -41,7 +41,12 @@ function moveSite(from: string, to: string): string {
   return dir;
 }
 const listed = async () => (await settings.recents()).map((r) => [r.name, r.pinned === true]);
-const saved = () => (JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')) as { recents: Array<{ dir: string; name: string; openedAt: string; pinned?: unknown }> }).recents;
+const saved = () =>
+  (
+    JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')) as {
+      recents: Array<{ dir: string; name: string; openedAt: string; pinned?: unknown }>;
+    }
+  ).recents;
 /** Twenty more client sites opened after the first, newest last. */
 async function twentyMore() {
   for (let i = 1; i <= 20; i++) await settings.addRecent(site(`client-${i}`), `Client ${i}`, `client-${i}`);
@@ -63,9 +68,16 @@ describe('a pinned project on the Recent projects list (#259)', () => {
     // Twenty-one projects opened after it, and it is still listed, pinned, with the newest twenty of the rest.
     expect(list).toHaveLength(21);
     expect(list.filter((r) => r.pinned).map((r) => [r.dir, r.missing])).toEqual([[longstanding, false]]);
-    expect(list.filter((r) => !r.pinned).map((r) => r.name)).toEqual(['Client 21', ...Array.from({ length: 19 }, (_, i) => `Client ${20 - i}`)]);
+    expect(list.filter((r) => !r.pinned).map((r) => r.name)).toEqual([
+      'Client 21',
+      ...Array.from({ length: 19 }, (_, i) => `Client ${20 - i}`)
+    ]);
     // The list itself stays newest first: the pin keeps the project, not a new place in the order.
-    expect(list.map((r) => r.name)).toEqual(['Client 21', ...Array.from({ length: 19 }, (_, i) => `Client ${20 - i}`), 'Longstanding client']);
+    expect(list.map((r) => r.name)).toEqual([
+      'Client 21',
+      ...Array.from({ length: 19 }, (_, i) => `Client ${20 - i}`),
+      'Longstanding client'
+    ]);
   });
 
   it('pushes no other project off when a pinned one is opened again, and keeps it pinned', async () => {
@@ -118,13 +130,24 @@ describe('a pinned project on the Recent projects list (#259)', () => {
   });
 
   it('never lets a pinned entry use up a place the #217 rule keeps for a missing one', async () => {
-    const at = (dir: string, name: string, pinned = false) => ({ dir, name, openedAt: '2026-01-01T00:00:00.000Z', projectId: name, ...(pinned ? { pinned: true } : {}) });
+    const at = (dir: string, name: string, pinned = false) => ({
+      dir,
+      name,
+      openedAt: '2026-01-01T00:00:00.000Z',
+      projectId: name,
+      ...(pinned ? { pinned: true } : {})
+    });
     const s = await settings.loadSettings();
     const gone = join(root, 'gone', 'mill-road');
     const pinnedDir = site('pinned');
     const others = Array.from({ length: 19 }, (_, i) => site(`u${i + 1}`));
     // A pinned project among the newest, and Mill Road, missing, the last of twenty unpinned.
-    s.recents = [at(others[0], 'U1'), at(pinnedDir, 'Pinned', true), ...others.slice(1).map((d, i) => at(d, `U${i + 2}`)), at(gone, 'Mill Road')];
+    s.recents = [
+      at(others[0], 'U1'),
+      at(pinnedDir, 'Pinned', true),
+      ...others.slice(1).map((d, i) => at(d, `U${i + 2}`)),
+      at(gone, 'Mill Road')
+    ];
     // Another project opened for Mill Road takes the place of the oldest other one only.
     const other = site('other/mill-road');
     await settings.addRecent(other, 'Mill Road', 'pother', gone);
@@ -133,7 +156,10 @@ describe('a pinned project on the Recent projects list (#259)', () => {
 
   it('takes no project off when a pinned one is opened while an unpin has left more than twenty', async () => {
     const [older, newer] = [site('older-client'), site('newer-client')];
-    for (const [dir, name] of [[older, 'Older client'], [newer, 'Newer client']]) {
+    for (const [dir, name] of [
+      [older, 'Older client'],
+      [newer, 'Newer client']
+    ]) {
       await settings.addRecent(dir, name, name);
       await settings.pinRecent(dir, true);
     }
@@ -171,7 +197,13 @@ describe('a pinned project on the Recent projects list (#259)', () => {
 
   it('gives no pin to another project put in a pinned project’s old folder', async () => {
     const folder = join(root, 'clients', 'site');
-    const at = (projectId?: string) => ({ dir: folder, name: 'Site', openedAt: '2026-01-01T00:00:00.000Z', pinned: true, ...(projectId ? { projectId } : {}) });
+    const at = (projectId?: string) => ({
+      dir: folder,
+      name: 'Site',
+      openedAt: '2026-01-01T00:00:00.000Z',
+      pinned: true,
+      ...(projectId ? { projectId } : {})
+    });
     const s = await settings.loadSettings();
     s.recents = [at('pold')];
     site('clients/site');
@@ -236,7 +268,10 @@ describe('a pinned project on the Recent projects list (#259)', () => {
     expect(await listed()).toEqual([['Other client', false]]);
 
     const odd = site('odd');
-    writeFileSync(join(env.userData, 'settings.json'), JSON.stringify({ recents: [{ dir: odd, name: 'Odd', openedAt: '2026-01-01T00:00:00.000Z', pinned: 'yes' }] }));
+    writeFileSync(
+      join(env.userData, 'settings.json'),
+      JSON.stringify({ recents: [{ dir: odd, name: 'Odd', openedAt: '2026-01-01T00:00:00.000Z', pinned: 'yes' }] })
+    );
     vi.resetModules();
     settings = await import('../../src/main/settings');
     expect(await listed()).toEqual([['Odd', false]]);

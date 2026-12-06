@@ -35,7 +35,20 @@
  *
  * A collection whose entries have no text of their own (`hasBody: false`) has no `body` or `readingTime`.
  */
-import type { AudioValue, Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListFieldSchema, ListItem, PropSchema, ProjectState, ReferenceFieldSchema, RichText } from './types';
+import type {
+  AudioValue,
+  Collection,
+  CollectionFieldSchema,
+  EntryDoc,
+  ImageValue,
+  LinkValue,
+  ListFieldSchema,
+  ListItem,
+  PropSchema,
+  ProjectState,
+  ReferenceFieldSchema,
+  RichText
+} from './types';
 import { collectionHasBody, hasDetailPages, isSyncedCollection } from './collections';
 import { libraryAlt } from './asset-alt';
 import { formatCalendarDate, isCalendarDate } from './dates';
@@ -75,7 +88,18 @@ export const ENTRY_FIELD_NAMES = [
  * icon and what clicking does are the layout's own, the same on every entry, so the page's structure never depends on
  * one entry's value. A placed section's properties (`prop`) and the conditions (`when`, `unless`) can read fields too.
  */
-export const ENTRY_CONTENT_FIELDS: ReadonlySet<string> = new Set(['text', 'datetime', 'image', 'fallbackAlt', 'link', 'label', 'ariaLabel', 'prop', 'when', 'unless']);
+export const ENTRY_CONTENT_FIELDS: ReadonlySet<string> = new Set([
+  'text',
+  'datetime',
+  'image',
+  'fallbackAlt',
+  'link',
+  'label',
+  'ariaLabel',
+  'prop',
+  'when',
+  'unless'
+]);
 
 /** The built-in fields whose value is a date (YYYY-MM-DD). A collection's date fields are too (see isEntryDateField). */
 export const ENTRY_DATE_FIELDS: ReadonlySet<string> = new Set(['publishedAt', 'updatedAt']);
@@ -89,15 +113,20 @@ const SYNCED_FIELDS: ReadonlySet<string> = new Set(['externalId']);
 /** The taxonomy `categories` reads. */
 const CATEGORIES = 'categories';
 
-const text = (label: string, description?: string): PropSchema => ({ type: 'string', label, default: '', ...(description ? { description } : {}) });
+const text = (label: string, description?: string): PropSchema => ({
+  type: 'string',
+  label,
+  default: '',
+  ...(description ? { description } : {})
+});
 
 const BUILT_IN: Record<(typeof ENTRY_FIELD_NAMES)[number], PropSchema> = {
   // Every entry has a title: a layout can pass it on to a property that requires one.
   title: { ...text('Title'), required: true },
   // Every entry has a slug: a layout can pass it on to a property that requires one.
-  slug: { ...text('Slug', 'The last segment of the entry\'s address.'), required: true },
+  slug: { ...text('Slug', "The last segment of the entry's address."), required: true },
   // Empty for an entry no source wrote, so never one a required property can count on.
-  externalId: text('External ID', "The ID of the record this entry was synced from, in its external source."),
+  externalId: text('External ID', 'The ID of the record this entry was synced from, in its external source.'),
   publishedAt: text('Publication date'),
   updatedAt: text('Last updated'),
   author: text('Author'),
@@ -107,7 +136,13 @@ const BUILT_IN: Record<(typeof ENTRY_FIELD_NAMES)[number], PropSchema> = {
   'categories.links': { type: 'richtext', label: 'Categories (links)', default: [] },
   'tags.links': { type: 'richtext', label: 'Tags (links)', default: [] },
   body: { type: 'richtext', label: 'Text', default: [] },
-  readingTime: { type: 'number', label: 'Reading time', default: 0, min: 0, description: 'Minutes the text takes to read, shown as "4 min read".' },
+  readingTime: {
+    type: 'number',
+    label: 'Reading time',
+    default: 0,
+    min: 0,
+    description: 'Minutes the text takes to read, shown as "4 min read".'
+  },
   prevEntry: { type: 'link', label: 'Previous entry', default: { type: 'none', target: '' } },
   'prevEntry.title': text("Previous entry's title"),
   'prevEntry.label': text("Previous entry's link text"),
@@ -134,7 +169,12 @@ function fieldAsProp(f: CollectionFieldSchema): PropSchema {
 const LINKS = '.links';
 
 /** The linked form of a reference field, as rich text. */
-const linksOf = (f: ReferenceFieldSchema): PropSchema => ({ type: 'richtext', label: `${typeof f.label === 'string' ? f.label : ''} (links)`, default: [], ...(f.description ? { description: f.description } : {}) });
+const linksOf = (f: ReferenceFieldSchema): PropSchema => ({
+  type: 'richtext',
+  label: `${typeof f.label === 'string' ? f.label : ''} (links)`,
+  default: [],
+  ...(f.description ? { description: f.description } : {})
+});
 
 /**
  * The name of the custom field a binding reads, its linked form included (`field.crew.links` reads `crew`), or
@@ -160,7 +200,8 @@ export function linkedTermsGrouping(field: string): string | undefined {
 const termLinksOf = (label: string): PropSchema => ({ type: 'richtext', label: `${label} (links)`, default: [] });
 
 /** Whether a binding reads a linked form (a reference field's, or an entry's terms'): rich text to show, never a value to filter or sort by. */
-export const isLinkedForm = (field: string): boolean => typeof field === 'string' && ((field.startsWith('field.') && field.endsWith(LINKS)) || linkedTermsGrouping(field) !== undefined);
+export const isLinkedForm = (field: string): boolean =>
+  typeof field === 'string' && ((field.startsWith('field.') && field.endsWith(LINKS)) || linkedTermsGrouping(field) !== undefined);
 
 /** The reference field whose linked form a `field.<name>.links` binding reads, as the collection declares it. */
 function linkedReference(collection: Pick<Collection, 'settings'>, field: string): ReferenceFieldSchema | undefined {
@@ -170,7 +211,8 @@ function linkedReference(collection: Pick<Collection, 'settings'>, field: string
 }
 
 /** Whether a built-in field is one the collection's entries have: all of them, but the text's for entries without text. */
-const hasBuiltIn = (collection: Pick<Collection, 'settings'>, field: string) => Object.hasOwn(BUILT_IN, field) && (!BODY_FIELDS.has(field) || collectionHasBody(collection.settings));
+const hasBuiltIn = (collection: Pick<Collection, 'settings'>, field: string) =>
+  Object.hasOwn(BUILT_IN, field) && (!BODY_FIELDS.has(field) || collectionHasBody(collection.settings));
 
 /**
  * Every field a collection's template offers, by the name a binding gives it, with the property schema it
@@ -179,7 +221,8 @@ const hasBuiltIn = (collection: Pick<Collection, 'settings'>, field: string) => 
  */
 export function entryFieldSchemas(collection: Pick<Collection, 'settings'>): Record<string, PropSchema> {
   const out: Record<string, PropSchema> = {};
-  for (const name of ENTRY_FIELD_NAMES) if (hasBuiltIn(collection, name) && (!SYNCED_FIELDS.has(name) || isSyncedCollection(collection.settings))) out[name] = BUILT_IN[name];
+  for (const name of ENTRY_FIELD_NAMES)
+    if (hasBuiltIn(collection, name) && (!SYNCED_FIELDS.has(name) || isSyncedCollection(collection.settings))) out[name] = BUILT_IN[name];
   for (const [id, t] of Object.entries(collection.settings.taxonomies ?? {})) {
     const label = typeof t?.label === 'string' ? t.label : id;
     out[`terms.${id}`] = text(label);
@@ -234,7 +277,9 @@ export function entryComparisonProblem(collection: Pick<Collection, 'settings'>,
   if (f?.type === 'gallery') return `"${f.label}" is a list of photos, so it equals no single value: test whether it has any instead.`;
   if (f?.type === 'list') return `"${f.label}" is a list of rows, so it equals no single value: test whether it has any instead.`;
   if (f?.type === 'audio') return `"${f.label}" is a recording, so it equals no single value: test whether it has one instead.`;
-  return f?.type === 'reference' && f.multiple ? `"${f.label}" names several entries, so it equals no single value: test whether it names any instead.` : null;
+  return f?.type === 'reference' && f.multiple
+    ? `"${f.label}" names several entries, so it equals no single value: test whether it names any instead.`
+    : null;
 }
 
 /**
@@ -244,7 +289,9 @@ export function entryComparisonProblem(collection: Pick<Collection, 'settings'>,
  */
 export function entryRowsBindingProblem(collection: Pick<Collection, 'settings'>, field: string): string | null {
   const f = typeof field === 'string' ? customField(collection, field) : undefined;
-  return f?.type === 'list' ? `“${f.label}” is a list of rows, which a section shows only in the collection's entry layout, not in a list of entries.` : null;
+  return f?.type === 'list'
+    ? `“${f.label}” is a list of rows, which a section shows only in the collection's entry layout, not in a list of entries.`
+    : null;
 }
 
 /** How a binding is named to authors: the field's label ("Title", "Price"). */
@@ -310,14 +357,22 @@ function storedPicture(state: Pick<ProjectState, 'assets'>, value: unknown): Ima
  * alt text for the file, so two entries showing one picture each say their own; no description at all when the entry
  * marks it decorative. Nothing for a picture the library no longer has.
  */
-export function featuredPicture(state: Pick<ProjectState, 'assets'>, entry: Pick<EntryDoc, 'featuredImage' | 'featuredImageAlt' | 'featuredImageDecorative'>): ImageValue {
-  return storedPicture(state, { assetId: entry.featuredImage, alt: typeof entry.featuredImageAlt === 'string' ? entry.featuredImageAlt.trim() : '', ...(entry.featuredImageDecorative === true ? { decorative: true } : {}) });
+export function featuredPicture(
+  state: Pick<ProjectState, 'assets'>,
+  entry: Pick<EntryDoc, 'featuredImage' | 'featuredImageAlt' | 'featuredImageDecorative'>
+): ImageValue {
+  return storedPicture(state, {
+    assetId: entry.featuredImage,
+    alt: typeof entry.featuredImageAlt === 'string' ? entry.featuredImageAlt.trim() : '',
+    ...(entry.featuredImageDecorative === true ? { decorative: true } : {})
+  });
 }
 
 const entryLink = (e: EntryDoc | undefined): LinkValue => (e ? { type: 'entry', target: e.id } : { type: 'none', target: '' });
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 /** What the site says on its own, in the language of the collection an entry is in. */
-const entryWords = (state: Pick<ProjectState, 'site' | 'pages'>, collection: Collection) => visitorTextFor(state.site, collectionLanguage(state, collection.settings));
+const entryWords = (state: Pick<ProjectState, 'site' | 'pages'>, collection: Collection) =>
+  visitorTextFor(state.site, collectionLanguage(state, collection.settings));
 
 /** A neighbour's title in the site's wording for its link; wording that leaves the title out has it after. */
 function neighbourLabel(wording: string, neighbour: EntryDoc | undefined): string {
@@ -332,7 +387,12 @@ function neighbourLabel(wording: string, neighbour: EntryDoc | undefined): strin
  * entries of its collection it names, in its order, separated by commas. An ID the collection has no entry for is
  * neither.
  */
-function referenceValue(state: Pick<ProjectState, 'collections'>, schema: ReferenceFieldSchema, value: unknown, form: EntryValueForm): unknown {
+function referenceValue(
+  state: Pick<ProjectState, 'collections'>,
+  schema: ReferenceFieldSchema,
+  value: unknown,
+  form: EntryValueForm
+): unknown {
   const ids = namedIds(state, schema, value);
   if (form === 'raw') return schema.multiple ? ids : (ids[0] ?? '');
   return named(state, schema, ids)
@@ -346,11 +406,17 @@ function referenceValue(state: Pick<ProjectState, 'collections'>, schema: Refere
  */
 function namedIds(state: Pick<ProjectState, 'collections'>, schema: ReferenceFieldSchema, value: unknown): string[] {
   const target = own(state.collections, schema.collection);
-  return (Array.isArray(value) ? value : [value]).filter((id): id is string => typeof id === 'string' && id !== '' && !!own(target?.entries, id));
+  return (Array.isArray(value) ? value : [value]).filter(
+    (id): id is string => typeof id === 'string' && id !== '' && !!own(target?.entries, id)
+  );
 }
 
 /** The entries `ids` name in a reference field's collection, in its order, each with its title; one without a title is left out. */
-function named(state: Pick<ProjectState, 'collections'>, schema: ReferenceFieldSchema, ids: string[]): Array<{ entry: EntryDoc; title: string }> {
+function named(
+  state: Pick<ProjectState, 'collections'>,
+  schema: ReferenceFieldSchema,
+  ids: string[]
+): Array<{ entry: EntryDoc; title: string }> {
   const target = own(state.collections, schema.collection);
   return ids.flatMap((id) => {
     const entry = own(target?.entries, id);
@@ -380,7 +446,12 @@ function linkedReferenceValue(state: Pick<ProjectState, 'collections'>, schema: 
 export function entryFieldValue(ctx: EntryReadContext, field: string, form: EntryValueForm = 'shown'): unknown {
   const { state, collection, entry, neighbours } = ctx;
   if (typeof field !== 'string') return undefined;
-  const date = (d: unknown) => (typeof d === 'string' && isCalendarDate(d) ? (form === 'raw' ? d : formatCalendarDate(d, collectionLanguage(state, collection.settings))) : '');
+  const date = (d: unknown) =>
+    typeof d === 'string' && isCalendarDate(d)
+      ? form === 'raw'
+        ? d
+        : formatCalendarDate(d, collectionLanguage(state, collection.settings))
+      : '';
   switch (field) {
     case 'title':
       return str(entry.title);
@@ -456,7 +527,10 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     if (schema.type === 'reference') return referenceValue(state, schema, v, form);
     // A number reads as the site's language writes it, every decimal kept, grouped from five digits up so a year stays
     // a year ("1785", "4,200,000"); its value only raw.
-    if (schema.type === 'number' && form === 'shown') return typeof value === 'number' && Number.isFinite(value) ? shownNumber(value, collectionLanguage(state, collection.settings)) : value;
+    if (schema.type === 'number' && form === 'shown')
+      return typeof value === 'number' && Number.isFinite(value)
+        ? shownNumber(value, collectionLanguage(state, collection.settings))
+        : value;
     // A choice reads as its option's label, as the author named it; its stored value (a condition's, a placed
     // section's choice) only raw.
     if (schema.type === 'enum' && form === 'shown') {
@@ -464,7 +538,10 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
       return typeof option?.label === 'string' && option.label.trim() ? option.label : value;
     }
     // A rich text field's text is no article: a section heading or a picture a hand edit put there is left out.
-    if (schema.type === 'richtext') return Array.isArray(value) ? (value as RichText).filter((b) => b && typeof b === 'object' && b.type !== 'h2' && b.type !== 'image') : [];
+    if (schema.type === 'richtext')
+      return Array.isArray(value)
+        ? (value as RichText).filter((b) => b && typeof b === 'object' && b.type !== 'h2' && b.type !== 'image')
+        : [];
     return value;
   }
   return undefined;
@@ -506,7 +583,8 @@ function listRows(state: Pick<ProjectState, 'assets'>, schema: ListFieldSchema, 
     for (const [k, f] of cells) {
       if (f?.type === 'image') out[k] = storedPicture(state, row[k]);
       else if (f?.type === 'audio') out[k] = playableAudio(state, row[k]);
-      else if (f?.type === 'richtext') out[k] = (row[k] as RichText).filter((b) => b && typeof b === 'object' && b.type !== 'h2' && b.type !== 'image');
+      else if (f?.type === 'richtext')
+        out[k] = (row[k] as RichText).filter((b) => b && typeof b === 'object' && b.type !== 'h2' && b.type !== 'image');
     }
     return out;
   });
@@ -532,7 +610,9 @@ function linkedTermsValue(collection: Collection, entry: EntryDoc, taxonomy: str
   if (!t || !Array.isArray(ids)) return [];
   const spans = [...new Set(ids)].flatMap((id) => {
     const label = typeof id === 'string' ? own(t.terms, id)?.label : undefined;
-    return typeof label === 'string' && label.trim() ? [{ text: label, link: { type: 'collection', target: collection.settings.id, term: { taxonomy, id } } as LinkValue }] : [];
+    return typeof label === 'string' && label.trim()
+      ? [{ text: label, link: { type: 'collection', target: collection.settings.id, term: { taxonomy, id } } as LinkValue }]
+      : [];
   });
   const out = spans.flatMap((s, i) => (i ? [{ text: ', ' }, s] : [s]));
   return out.length ? [{ type: 'p', spans: out }] : [];
@@ -583,9 +663,9 @@ export function entryFieldPresent(ctx: Pick<EntryReadContext, 'collection' | 'en
 export function entryChoiceProblem(field: PropSchema, target: PropSchema | undefined): string | null {
   if (field.type !== 'enum' || target?.type !== 'enum') return null;
   // A choice damaged by a hand edit (no options) is reported with the collection's settings, not here.
-  const values = (s: PropSchema) => (Array.isArray((s as { options?: unknown }).options) ? (s as { options: Array<{ value?: unknown }> }).options.map((o) => o?.value) : []);
+  const values = (s: PropSchema) =>
+    Array.isArray((s as { options?: unknown }).options) ? (s as { options: Array<{ value?: unknown }> }).options.map((o) => o?.value) : [];
   const offered = new Set(values(target));
   const missing = values(field).filter((v): v is string => typeof v === 'string' && !offered.has(v));
   return missing.length ? `offers ${missing.map((v) => `"${v}"`).join(', ')}, which "${target.label}" does not have.` : null;
 }
-

@@ -24,8 +24,19 @@ describe('the editor’s minified scripts', () => {
     const out = (await build({
       configFile: false,
       logLevel: 'silent',
-      plugins: [{ name: 'entry', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-      build: { write: false, minify: renderer.minify as 'oxc', rolldownOptions: { input: '\0entry', output: { format: 'iife', keepNames: renderer.rollupOptions?.output?.keepNames } } }
+      plugins: [
+        {
+          name: 'entry',
+          enforce: 'pre',
+          resolveId: (id) => (id === '\0entry' ? id : null),
+          load: (id) => (id === '\0entry' ? ENTRY : null)
+        }
+      ],
+      build: {
+        write: false,
+        minify: renderer.minify as 'oxc',
+        rolldownOptions: { input: '\0entry', output: { format: 'iife', keepNames: renderer.rollupOptions?.output?.keepNames } }
+      }
     })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
     const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
     if (!chunk || chunk.type !== 'chunk') throw new Error('Nothing was built');

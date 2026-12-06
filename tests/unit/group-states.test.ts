@@ -6,7 +6,17 @@
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
-import type { ComponentDefinition, ElementNode, IconNode, InstanceNode, LinkNode, NodeTree, ProjectState, ResponsiveStyles, TextNode } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementNode,
+  IconNode,
+  InstanceNode,
+  LinkNode,
+  NodeTree,
+  ProjectState,
+  ResponsiveStyles,
+  TextNode
+} from '@shared/types';
 import { STYLE_STATES, parseStyleScopeKey } from '@shared/types';
 import { STATE_STYLE_PROPS, flattenStates, isStateStyleProp, stateStyleError } from '@shared/styles';
 import { enclosingGroup, partInInteractionGroup } from '@shared/interaction-groups';
@@ -43,7 +53,13 @@ const rejects = (fn: () => unknown, msg: RegExp) => {
   throw new Error('expected the operation to be rejected');
 };
 
-const el = (id: string, children: string[] = [], extra: Partial<ElementNode> = {}): ElementNode => ({ id, kind: 'element', tag: 'div', children, ...extra });
+const el = (id: string, children: string[] = [], extra: Partial<ElementNode> = {}): ElementNode => ({
+  id,
+  kind: 'element',
+  tag: 'div',
+  children,
+  ...extra
+});
 /**
  * Home with an outer card (`n_card`, not yet a group) holding an arrow (`n_arrow`), a heading and an inner card
  * (`n_inner`) with its own arrow (`n_inner_arrow`), and a loose arrow (`n_loose`) outside every card.
@@ -62,7 +78,8 @@ function cards(): ProjectState {
   return s;
 }
 const node = (s: ProjectState, id: string) => home(s).nodes[id];
-const group = (s: ProjectState, nodeId: string, value: unknown = true) => apply(s, [{ type: 'node.setContent', owner: owner(s), nodeId, field: 'interactionGroup', value }]);
+const group = (s: ProjectState, nodeId: string, value: unknown = true) =>
+  apply(s, [{ type: 'node.setContent', owner: owner(s), nodeId, field: 'interactionGroup', value }]);
 const style = (s: ProjectState, nodeId: string, scope: string, state: string | undefined, property: string, value: unknown) =>
   apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId, scope, ...(state ? { state } : {}), property, value }]);
 const warnings = (s: ProjectState, code: string) => validateState(s).filter((d) => d.code === code);
@@ -85,7 +102,8 @@ describe('group states in the style map', () => {
       expect(isStateStyleProp(p, 'active'), p).toBe(false);
     }
     for (const p of STATE_STYLE_PROPS) expect(isStateStyleProp(p, 'groupHover'), p).toBe(true);
-    for (const p of ['paddingBlock', 'transition', 'transformOrigin', 'hidden', 'customCss']) expect(isStateStyleProp(p, 'groupHover'), p).toBe(false);
+    for (const p of ['paddingBlock', 'transition', 'transformOrigin', 'hidden', 'customCss'])
+      expect(isStateStyleProp(p, 'groupHover'), p).toBe(false);
     expect(stateStyleError('translateX', 'hover')).toBeNull();
     expect(stateStyleError('rotate', 'hover')).toMatch(/cannot change on hover, focus, press or selection.*group state .* can change it/);
     expect(stateStyleError('translateX', 'active')).toMatch(/cannot change while pressed.*group state .* can change it/);
@@ -115,7 +133,9 @@ describe('marking a group and styling what is inside it', () => {
       'base:groupFocus': { color: '#0000ff' },
       'base:hover': { color: '#ff0000' }
     });
-    expect(style(s, 'n_arrow', 'phone', 'groupHover', 'opacity', null).pages[s.site.homePageId].nodes.n_arrow.styles).not.toHaveProperty('phone:groupHover');
+    expect(style(s, 'n_arrow', 'phone', 'groupHover', 'opacity', null).pages[s.site.homePageId].nodes.n_arrow.styles).not.toHaveProperty(
+      'phone:groupHover'
+    );
     // A reset of one state clears it at every size, and leaves the others.
     s = apply(s, [{ type: 'node.resetStyles', owner: owner(s), nodeId: 'n_arrow', state: 'groupHover' }]);
     expect(node(s, 'n_arrow').styles).toEqual({ 'base:groupFocus': { color: '#0000ff' }, 'base:hover': { color: '#ff0000' } });
@@ -144,14 +164,20 @@ describe('marking a group and styling what is inside it', () => {
         description: '',
         properties: { items: P.list('Items', 'Item', { label: P.str('Label', 'Item') }, [{ label: 'One' }]) },
         parts: { root: { nodeId: 'root', label: 'List' } },
-        build: (b) => b.el('root', 'ul', { name: 'List', interactionGroup: true }, [b.repeat('rows', 'items', [b.el('row', 'li', { name: 'Row' }, [b.text('label', 'span', item('label'))])])])
+        build: (b) =>
+          b.el('root', 'ul', { name: 'List', interactionGroup: true }, [
+            b.repeat('rows', 'items', [b.el('row', 'li', { name: 'Row' }, [b.text('label', 'span', item('label'))])])
+          ])
       }),
       owner: 'project' as const
     } as ComponentDefinition;
     s.components[def.id] = def;
     const list = def.tree!.nodes.rows;
     const at = { owner: { kind: 'component' as const, id: def.id }, nodeId: list.id, scope: 'base' };
-    rejects(() => apply(s, [{ type: 'node.setStyle', ...at, state: 'groupHover', property: 'opacity', value: 0.5 }]), /render no element of their own/);
+    rejects(
+      () => apply(s, [{ type: 'node.setStyle', ...at, state: 'groupHover', property: 'opacity', value: 0.5 }]),
+      /render no element of their own/
+    );
     // Clearing one a hand edit left there is still allowed.
     list.styles = { 'base:groupHover': { opacity: 0.5 } };
     const cleared = apply(s, [{ type: 'node.setStyle', ...at, state: 'groupHover', property: 'opacity', value: null }]);
@@ -198,7 +224,11 @@ describe('which group an element follows', () => {
     // A group's own group styles need a group around it.
     s = group(s, 'n_inner');
     s = style(s, 'n_inner', 'base', 'groupFocus', 'border', '1px solid #000000');
-    expect(warnings(s, 'STYLE_GROUP_MISSING').map((d) => d.nodeId).sort()).toEqual(['n_arrow', 'n_inner']);
+    expect(
+      warnings(s, 'STYLE_GROUP_MISSING')
+        .map((d) => d.nodeId)
+        .sort()
+    ).toEqual(['n_arrow', 'n_inner']);
     // A hand edit: a group flag on text, or one that is not true.
     (node(s, 'n_title') as unknown as Record<string, unknown>).interactionGroup = true;
     (node(s, 'n_card') as unknown as Record<string, unknown>).interactionGroup = 'yes';
@@ -225,14 +255,27 @@ describe('which group an element follows', () => {
     const placed = makeInstance(def, {}) as InstanceNode;
     home(s).nodes[placed.id] = placed;
     home(s).rootIds.push(placed.id);
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: placed.id, partId: 'arrow', scope: 'base', state: 'groupFocus', property: 'color', value: '#00aa00' }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: placed.id,
+        partId: 'arrow',
+        scope: 'base',
+        state: 'groupFocus',
+        property: 'color',
+        value: '#00aa00'
+      }
+    ]);
     const cls = overrideClass(placed.id, 'arrow');
     expect(generateSiteCss(s)).toContain(`:where(${FOCUS_ON}) .${cls}.${cls}:not(`);
     const r = applyOperations(s, [{ type: 'component.convertToCode', owner: owner(s), nodeId: placed.id, name: 'Card code' }]);
     const code = r.state.components[r.results[0].definitionId as string];
     expect(code.kind).toBe('code');
     expect(code.source).toContain('"so-group"');
-    expect(generateSiteCss(r.state)).toMatch(new RegExp(`:where\\(${FOCUS_ON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\) \\.${cls}\\.${cls}\\.${cls}:not\\(`));
+    expect(generateSiteCss(r.state)).toMatch(
+      new RegExp(`:where\\(${FOCUS_ON.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\) \\.${cls}\\.${cls}\\.${cls}:not\\(`)
+    );
     expect(warnings(r.state, 'STYLE_GROUP_MISSING')).toEqual([]);
     // Code with no group of its own reaches nothing through its own markup.
     expect(partInInteractionGroup({ ...code, source: code.source!.replaceAll('so-group', 'so-card') }, 'arrow', false)).toBe(false);
@@ -243,7 +286,10 @@ describe('moving elements between documents', () => {
   it('refuses to make a component of an element whose group effect comes from a card outside it', () => {
     let s = group(cards(), 'n_card');
     s = style(s, 'n_arrow', 'base', 'groupHover', 'translateX', '4px');
-    rejects(() => apply(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: 'n_arrow', name: 'Arrow' }]), /“[^”]+” has styles for while its card is hovered/);
+    rejects(
+      () => apply(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: 'n_arrow', name: 'Arrow' }]),
+      /“[^”]+” has styles for while its card is hovered/
+    );
     // Made from the card itself, the group goes with it and keeps working.
     const t = apply(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: 'n_card', name: 'Card' }]);
     const made = Object.values(t.components).find((d) => d.name === 'Card')!;
@@ -292,7 +338,12 @@ describe('moving elements between documents', () => {
       { styles: { base: { translateY: '8px' } } as ResponsiveStyles, strength: 3 }
     ];
     expect(flattenStates(layers)).toEqual({ 'base:groupHover': { translateX: '4px' } });
-    expect(flattenStates([{ styles: { 'base:groupFocus': { translateY: '-2px' } } as ResponsiveStyles, strength: 1 }, { styles: { base: { translateX: '6px' } } as ResponsiveStyles, strength: 3 }])).toEqual({
+    expect(
+      flattenStates([
+        { styles: { 'base:groupFocus': { translateY: '-2px' } } as ResponsiveStyles, strength: 1 },
+        { styles: { base: { translateX: '6px' } } as ResponsiveStyles, strength: 3 }
+      ])
+    ).toEqual({
       'base:groupFocus': { translateY: '-2px' }
     });
     // Custom CSS that writes translate itself still conflicts.
@@ -314,7 +365,10 @@ describe('detaching around nested placements and slots', () => {
         properties: {},
         parts: { root: { nodeId: 'root', label: 'Host' } },
         slots: { content: { label: 'Content' } },
-        build: (b) => b.el('root', 'div', { name: 'Host', ...(grouped ? { interactionGroup: true as const } : {}) }, [b.slot('content-slot', 'content')])
+        build: (b) =>
+          b.el('root', 'div', { name: 'Host', ...(grouped ? { interactionGroup: true as const } : {}) }, [
+            b.slot('content-slot', 'content')
+          ])
       }),
       owner: 'project' as const
     } as ComponentDefinition;
@@ -367,7 +421,12 @@ describe('detaching around nested placements and slots', () => {
     const plain = cardDef(s, false);
     const grouped = host(s, plain, true).def;
     const q = placeIn(s, grouped, false);
-    home(s).nodes.n_slotted = { id: 'n_slotted', kind: 'icon', icon: 'star', styles: { base: { opacity: 0.5 }, 'base:groupHover': { opacity: 1 } } } as IconNode;
+    home(s).nodes.n_slotted = {
+      id: 'n_slotted',
+      kind: 'icon',
+      icon: 'star',
+      styles: { base: { opacity: 0.5 }, 'base:groupHover': { opacity: 1 } }
+    } as IconNode;
     q.slots = { content: ['n_slotted'] };
     t = detach(apply(s, []), q.id);
     expect(home(t).nodes.n_slotted.styles).toEqual({ base: { opacity: 0.5 } });
@@ -379,10 +438,20 @@ describe('a code component’s own markup', () => {
   const code = (source: string) => ({ id: 'cd_x', kind: 'code', source, parts: {} }) as unknown as ComponentDefinition;
   it('counts a group it renders, not one its stylesheet or a comment names', () => {
     expect(partInInteractionGroup(code('<div class="card so-group"><span class={so_o?.arrow}></span></div>'), 'arrow', false)).toBe(true);
-    expect(partInInteractionGroup(code('<div class="card"></div><style>:global(.so-group:hover) .card { color: red }</style>'), 'arrow', false)).toBe(false);
+    expect(
+      partInInteractionGroup(code('<div class="card"></div><style>:global(.so-group:hover) .card { color: red }</style>'), 'arrow', false)
+    ).toBe(false);
     expect(partInInteractionGroup(code('<!-- so-group --><div class="card"></div>'), 'arrow', false)).toBe(false);
     // A comment that mentions a stylesheet's tag hides nothing after it.
-    expect(partInInteractionGroup(code('<!-- The <style> block comes below. --><div class="so-group"><b class={so_o?.arrow}></b></div><style>.x { color: red }</style>'), 'arrow', false)).toBe(true);
+    expect(
+      partInInteractionGroup(
+        code(
+          '<!-- The <style> block comes below. --><div class="so-group"><b class={so_o?.arrow}></b></div><style>.x { color: red }</style>'
+        ),
+        'arrow',
+        false
+      )
+    ).toBe(true);
     // Its root is reached only by a group around the placement, as a design's root is.
     expect(partInInteractionGroup(code('<div class="so-group"></div>'), 'root', false)).toBe(false);
     expect(partInInteractionGroup(code('<div class="so-group"></div>'), 'root', true)).toBe(true);
@@ -404,7 +473,12 @@ function cardDef(s: ProjectState, grouped = true): ComponentDefinition {
       build: (b) =>
         b.el('root', 'article', { name: 'Card', ...(grouped ? { interactionGroup: true as const } : {}) }, [
           b.text('title', 'h3', 'Card'),
-          b.el('arrow', 'span', { name: 'Arrow', styles: { 'base:groupHover': { translateX: '4px' }, 'base:groupFocus': { color: '#0000ff' } } }, [])
+          b.el(
+            'arrow',
+            'span',
+            { name: 'Arrow', styles: { 'base:groupHover': { translateX: '4px' }, 'base:groupFocus': { color: '#0000ff' } } },
+            []
+          )
         ])
     }),
     owner: 'project' as const
@@ -473,25 +547,49 @@ describe('the stylesheet', () => {
     const css = generateComponentsCss(s);
     const arrow = `.${nodeClass(def, 'arrow')}`;
     // The nudge moves the arrow only for visitors who have not asked for reduced motion (#3492).
-    expect(css).toContain(`@media (hover: hover) {\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t:where(${HOVER_ON}) ${arrow}:not(:where(${HOVER_ON} ${HOVER_OFF} *)) {\n\t\t\t--_so-translate-x: 4px;`);
+    expect(css).toContain(
+      `@media (hover: hover) {\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t:where(${HOVER_ON}) ${arrow}:not(:where(${HOVER_ON} ${HOVER_OFF} *)) {\n\t\t\t--_so-translate-x: 4px;`
+    );
     expect(css).toContain(`:where(${FOCUS_ON}) ${arrow}:not(:where(${FOCUS_ON} ${FOCUS_OFF} *)) {\n\tcolor: #0000ff;`);
     // A placement restyles the arrow on hover of its card; its root is in no group, so a group state there is dormant.
     const placed = makeInstance(def, {}) as InstanceNode;
     home(s).nodes[placed.id] = placed;
     home(s).rootIds.push(placed.id);
     let t = apply(s, [
-      { type: 'node.setStyle', owner: owner(s), nodeId: placed.id, partId: 'arrow', scope: 'base', state: 'groupHover', property: 'scale', value: 1.1 },
-      { type: 'node.setStyle', owner: owner(s), nodeId: placed.id, partId: 'root', scope: 'base', state: 'groupHover', property: 'opacity', value: 0.9 }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: placed.id,
+        partId: 'arrow',
+        scope: 'base',
+        state: 'groupHover',
+        property: 'scale',
+        value: 1.1
+      },
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: placed.id,
+        partId: 'root',
+        scope: 'base',
+        state: 'groupHover',
+        property: 'opacity',
+        value: 0.9
+      }
     ]);
     const cls = overrideClass(placed.id, 'arrow');
     const site = generateSiteCss(t);
-    expect(site).toContain(`@media (prefers-reduced-motion: no-preference) {\n\t\t:where(${HOVER_ON}) .${cls}.${cls}:not(:where(${HOVER_ON} ${HOVER_OFF} *)) {\n\t\t\tscale: 1.1;`);
+    expect(site).toContain(
+      `@media (prefers-reduced-motion: no-preference) {\n\t\t:where(${HOVER_ON}) .${cls}.${cls}:not(:where(${HOVER_ON} ${HOVER_OFF} *)) {\n\t\t\tscale: 1.1;`
+    );
     expect(site).not.toContain('opacity: 0.9');
     expect(warnings(t, 'STYLE_GROUP_MISSING')).toMatchObject([{ nodeId: placed.id, site: `${placed.id}|part:root|group` }]);
     // Inside a page card, the placement's root can follow it.
     const wrap = el('n_wrap', [placed.id], { interactionGroup: true });
     home(t).nodes[wrap.id] = wrap;
-    home(t).rootIds = home(t).rootIds.filter((id) => id !== placed.id).concat(wrap.id);
+    home(t).rootIds = home(t)
+      .rootIds.filter((id) => id !== placed.id)
+      .concat(wrap.id);
     t = apply(t, []);
     expect(generateSiteCss(t)).toContain('opacity: 0.9');
     expect(warnings(t, 'STYLE_GROUP_MISSING')).toEqual([]);
@@ -499,17 +597,27 @@ describe('the stylesheet', () => {
 
   it('matches a subject reached through another whole', () => {
     expect(groupStateSelector('.a.a .b', 'groupFocus')).toBe(`:where(${FOCUS_ON}) :is(.a.a .b):not(:where(${FOCUS_ON} ${FOCUS_OFF} *))`);
-    expect(groupStateSelector(':is(.a, .b).c', 'groupHover')).toBe(`:where(${HOVER_ON}) :is(.a, .b).c:not(:where(${HOVER_ON} ${HOVER_OFF} *))`);
+    expect(groupStateSelector(':is(.a, .b).c', 'groupHover')).toBe(
+      `:where(${HOVER_ON}) :is(.a, .b).c:not(:where(${HOVER_ON} ${HOVER_OFF} *))`
+    );
   });
 });
 
 describe('a button inside a group', () => {
   it('keeps its own link variables in group states', () => {
     let s = group(cards(), 'n_card');
-    home(s).nodes.n_btn = { id: 'n_btn', kind: 'link', link: { type: 'url', target: 'https://example.com/' }, label: 'More', appearance: 'primary' } as LinkNode;
+    home(s).nodes.n_btn = {
+      id: 'n_btn',
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com/' },
+      label: 'More',
+      appearance: 'primary'
+    } as LinkNode;
     (home(s).nodes.n_card as ElementNode).children.push('n_btn');
     s = style(s, 'n_btn', 'base', 'groupHover', 'background', '#123456');
-    expect(generateSiteCss(s)).toMatch(/so-n-n_btn:not\([^{]+\) \{\n\t\t--so-btn-bg: #123456;\n\t\t--so-btn-bg-hover: #123456;\n\t\tbackground: var\(--so-btn-bg\);/);
+    expect(generateSiteCss(s)).toMatch(
+      /so-n-n_btn:not\([^{]+\) \{\n\t\t--so-btn-bg: #123456;\n\t\t--so-btn-bg-hover: #123456;\n\t\tbackground: var\(--so-btn-bg\);/
+    );
   });
 });
 
@@ -523,7 +631,12 @@ describe('the assistant', () => {
   /** The states, and whether the description names the group ones, that style_selected_element offers a selection. */
   async function offered(s: ProjectState, nodeId: string, partId?: string) {
     const { selectionTools } = await import('@agent/selection');
-    const tools = selectionTools(s, { owner: owner(s), instancePath: partId ? [nodeId] : [], nodeId, ...(partId ? { partId } : {}) } as Parameters<typeof selectionTools>[1]);
+    const tools = selectionTools(s, {
+      owner: owner(s),
+      instancePath: partId ? [nodeId] : [],
+      nodeId,
+      ...(partId ? { partId } : {})
+    } as Parameters<typeof selectionTools>[1]);
     const tool = tools?.find((t) => t.name === 'style_selected_element');
     const state = (tool?.parameters as { properties: { state: { enum: string[]; description: string } } }).properties.state;
     return { states: state.enum, named: tool!.description.includes('groupHover') || state.description.includes('groupHover') };

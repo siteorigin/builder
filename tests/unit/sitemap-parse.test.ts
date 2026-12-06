@@ -4,7 +4,8 @@ import { parseSitemap, sitemapsInRobots } from '../../src/main/web-page/sitemap-
 
 describe('robots.txt', () => {
   it('names the sitemaps in its Sitemap lines, each once, whatever their case and spacing', () => {
-    const robots = 'User-agent: *\r\nDisallow: /wp-admin/\nSitemap: https://acme.com/sitemap_index.xml\n  sitemap:https://acme.com/news.xml  \n# Sitemap: https://acme.com/commented.xml\nSITEMAP: https://acme.com/sitemap_index.xml';
+    const robots =
+      'User-agent: *\r\nDisallow: /wp-admin/\nSitemap: https://acme.com/sitemap_index.xml\n  sitemap:https://acme.com/news.xml  \n# Sitemap: https://acme.com/commented.xml\nSITEMAP: https://acme.com/sitemap_index.xml';
     expect(sitemapsInRobots(robots)).toEqual(['https://acme.com/sitemap_index.xml', 'https://acme.com/news.xml']);
     expect(sitemapsInRobots('')).toEqual([]);
   });
@@ -22,34 +23,67 @@ describe('a sitemap', () => {
         <url><loc><![CDATA[https://acme.com/news/a&amp;b]]></loc></url>
         <url><location>https://acme.com/not-a-loc</location></url>
       </urlset>`;
-    expect(parseSitemap(xml)).toEqual({ kind: 'pages', locs: ['https://acme.com/', 'https://acme.com/about?a=1&b=2', 'https://acme.com/news/a&amp;b'], cutShort: false });
+    expect(parseSitemap(xml)).toEqual({
+      kind: 'pages',
+      locs: ['https://acme.com/', 'https://acme.com/about?a=1&b=2', 'https://acme.com/news/a&amp;b'],
+      cutShort: false
+    });
   });
 
   it('takes markup that is no sitemap, such as a page saying it was not found, for none', () => {
-    expect(parseSitemap('<!doctype html><html><body><loc>https://acme.com/x</loc>Not found</body></html>')).toEqual({ kind: 'none', locs: [], cutShort: false });
+    expect(parseSitemap('<!doctype html><html><body><loc>https://acme.com/x</loc>Not found</body></html>')).toEqual({
+      kind: 'none',
+      locs: [],
+      cutShort: false
+    });
     // Even when the page shows a sitemap as an example, and a text file without a single address.
-    expect(parseSitemap('<html><body><pre><urlset><url><loc>https://acme.com/x</loc></url></urlset></pre></body></html>').kind).toBe('none');
+    expect(parseSitemap('<html><body><pre><urlset><url><loc>https://acme.com/x</loc></url></urlset></pre></body></html>').kind).toBe(
+      'none'
+    );
     expect(parseSitemap('Temporarily unavailable').kind).toBe('none');
     expect(parseSitemap('<urlset-error><loc>https://acme.com/x</loc></urlset-error>').kind).toBe('none');
     // A document type, with an internal subset, before a real one, a quoted "]" in it included.
-    expect(parseSitemap('<?xml version="1.0"?><!DOCTYPE urlset [<!ELEMENT urlset ANY>]><urlset><url><loc>https://acme.com/a</loc></url></urlset>').locs).toEqual(['https://acme.com/a']);
-    expect(parseSitemap('<!DOCTYPE urlset [<!ENTITY note "x]y"><!ELEMENT urlset ANY>]><urlset><loc>https://acme.com/b</loc></urlset>').locs).toEqual(['https://acme.com/b']);
-    expect(parseSitemap('<!DOCTYPE urlset [<!ENTITY example "<urlset>">]><urlset><loc>https://acme.com/d</loc></urlset>').locs).toEqual(['https://acme.com/d']);
+    expect(
+      parseSitemap(
+        '<?xml version="1.0"?><!DOCTYPE urlset [<!ELEMENT urlset ANY>]><urlset><url><loc>https://acme.com/a</loc></url></urlset>'
+      ).locs
+    ).toEqual(['https://acme.com/a']);
+    expect(
+      parseSitemap('<!DOCTYPE urlset [<!ENTITY note "x]y"><!ELEMENT urlset ANY>]><urlset><loc>https://acme.com/b</loc></urlset>').locs
+    ).toEqual(['https://acme.com/b']);
+    expect(parseSitemap('<!DOCTYPE urlset [<!ENTITY example "<urlset>">]><urlset><loc>https://acme.com/d</loc></urlset>').locs).toEqual([
+      'https://acme.com/d'
+    ]);
     expect(parseSitemap('<!DOCTYPE html [ ]><html data-x="]"><urlset><loc>https://acme.com/e</loc></urlset></html>').kind).toBe('none');
     // A text file that only starts an address, and a root with a prefix no sitemap has.
     expect(parseSitemap('https://\nhttps://').kind).toBe('none');
-    expect(parseSitemap(`<${'p'.repeat(100_000)}:urlset><${'p'.repeat(100_000)}:loc>https://acme.com/x</${'p'.repeat(100_000)}:loc></${'p'.repeat(100_000)}:urlset>`).kind).toBe('none');
+    expect(
+      parseSitemap(
+        `<${'p'.repeat(100_000)}:urlset><${'p'.repeat(100_000)}:loc>https://acme.com/x</${'p'.repeat(100_000)}:loc></${'p'.repeat(100_000)}:urlset>`
+      ).kind
+    ).toBe('none');
     // A <loc> with long attributes of its own is still read.
-    expect(parseSitemap(`<urlset><url><loc xmlns="${'n'.repeat(2000)}">https://acme.com/c</loc></url></urlset>`).locs).toEqual(['https://acme.com/c']);
+    expect(parseSitemap(`<urlset><url><loc xmlns="${'n'.repeat(2000)}">https://acme.com/c</loc></url></urlset>`).locs).toEqual([
+      'https://acme.com/c'
+    ]);
   });
 
   it('tells an index from a list of pages, with the sitemap namespace under a prefix of its own', () => {
-    const index = '<sm:sitemapindex xmlns:sm="http://www.sitemaps.org/schemas/sitemap/0.9"><sm:sitemap><sm:loc>https://acme.com/posts.xml</sm:loc></sm:sitemap><sm:sitemap><sm:loc>https://acme.com/pages.xml.gz</sm:loc></sm:sitemap></sm:sitemapindex>';
-    expect(parseSitemap(index)).toEqual({ kind: 'index', locs: ['https://acme.com/posts.xml', 'https://acme.com/pages.xml.gz'], cutShort: false });
+    const index =
+      '<sm:sitemapindex xmlns:sm="http://www.sitemaps.org/schemas/sitemap/0.9"><sm:sitemap><sm:loc>https://acme.com/posts.xml</sm:loc></sm:sitemap><sm:sitemap><sm:loc>https://acme.com/pages.xml.gz</sm:loc></sm:sitemap></sm:sitemapindex>';
+    expect(parseSitemap(index)).toEqual({
+      kind: 'index',
+      locs: ['https://acme.com/posts.xml', 'https://acme.com/pages.xml.gz'],
+      cutShort: false
+    });
   });
 
   it('reads a sitemap written as plain text, one address a line', () => {
-    expect(parseSitemap('https://acme.com/\r\nnot an address\nhttps://acme.com/contact\n')).toEqual({ kind: 'pages', locs: ['https://acme.com/', 'https://acme.com/contact'], cutShort: false });
+    expect(parseSitemap('https://acme.com/\r\nnot an address\nhttps://acme.com/contact\n')).toEqual({
+      kind: 'pages',
+      locs: ['https://acme.com/', 'https://acme.com/contact'],
+      cutShort: false
+    });
   });
 
   it('stops at the most it may list, and says so', () => {

@@ -36,7 +36,8 @@ describe('the Git snapshots setting', () => {
   });
 
   it('reads anything but true as off, and refuses a value that is not on or off, keeping the one in use', async () => {
-    for (const odd of ['yes', 1, null, {}]) expect((await (await freshSettings({ settings: { gitSnapshots: odd } })).loadSettings()).settings.gitSnapshots).toBe(false);
+    for (const odd of ['yes', 1, null, {}])
+      expect((await (await freshSettings({ settings: { gitSnapshots: odd } })).loadSettings()).settings.gitSnapshots).toBe(false);
     const { updateSettings } = await freshSettings({ settings: { gitSnapshots: true } });
     const s = await updateSettings({ gitSnapshots: 'no' as unknown as boolean, appearance: 'light' });
     expect(s).toMatchObject({ gitSnapshots: true, appearance: 'light' });

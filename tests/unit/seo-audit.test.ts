@@ -45,7 +45,18 @@ function expectValidDestination(s: ProjectState, f: SeoFinding) {
       expect(Object.hasOwn(treeFor(s, d.owner)?.nodes ?? {}, d.nodeId), f.code).toBe(true);
       break;
     case 'site':
-      expect(['baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'crawlerPolicy', 'noindex']).toContain(d.field);
+      expect([
+        'baseUrl',
+        'favicon',
+        'socialImage',
+        'identity',
+        'publisherUrl',
+        'logo',
+        'sameAs',
+        'llmsTxt',
+        'crawlerPolicy',
+        'noindex'
+      ]).toContain(d.field);
       break;
     default:
       throw new Error(`Unexpected destination ${d.kind}`);
@@ -72,12 +83,37 @@ describe('runSeoAudit on a well set-up site', () => {
       state,
       { type: 'page.create', pageId: 'pg_secret', title: 'Secret', route: '/secret/' },
       { type: 'page.update', pageId: 'pg_secret', draft: true },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Draft', body: [{ type: 'h4', spans: [{ text: 'Deep' }] }, { type: 'image', assetId: 'img_bowls', alt: '' }] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_draft',
+        title: 'Draft',
+        body: [
+          { type: 'h4', spans: [{ text: 'Deep' }] },
+          { type: 'image', assetId: 'img_bowls', alt: '' }
+        ]
+      }
     );
     expect(runSeoAudit(s)).toEqual([]);
     // Published, the same documents are judged.
-    const live = run(s, { type: 'page.update', pageId: 'pg_secret', draft: false }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft', draft: false, body: [{ type: 'h2', spans: [{ text: 'Top' }] }, { type: 'h4', spans: [{ text: 'Deep' }] }, { type: 'image', assetId: 'img_bowls', alt: '' }] });
-    expect(new Set(codes(live))).toEqual(new Set(['SEO_PAGE_UNLINKED', 'SEO_DESCRIPTION_DUPLICATE', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING']));
+    const live = run(
+      s,
+      { type: 'page.update', pageId: 'pg_secret', draft: false },
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_draft',
+        draft: false,
+        body: [
+          { type: 'h2', spans: [{ text: 'Top' }] },
+          { type: 'h4', spans: [{ text: 'Deep' }] },
+          { type: 'image', assetId: 'img_bowls', alt: '' }
+        ]
+      }
+    );
+    expect(new Set(codes(live))).toEqual(
+      new Set(['SEO_PAGE_UNLINKED', 'SEO_DESCRIPTION_DUPLICATE', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING'])
+    );
   });
 });
 
@@ -85,11 +121,24 @@ describe('baseline rules', () => {
   it('says when the public URL is missing or cannot be used, leading to the Public URL field', () => {
     const { state } = auditSite();
     const missing = only(run(state, { type: 'site.update', baseUrl: '' }), 'SEO_BASE_URL_MISSING');
-    expect(missing).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'technical', site: 'baseUrl', aiFixable: false, destination: { kind: 'site', field: 'baseUrl' } })]);
+    expect(missing).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        pillar: 'technical',
+        site: 'baseUrl',
+        aiFixable: false,
+        destination: { kind: 'site', field: 'baseUrl' }
+      })
+    ]);
     expect(missing[0].owner).toBeUndefined();
     const bad = copy(state);
     bad.site.baseUrl = 'ftp://example.com';
-    expect(only(bad, 'SEO_BASE_URL_INVALID')).toEqual([expect.objectContaining({ message: expect.stringContaining('“ftp://example.com” can’t be used'), destination: { kind: 'site', field: 'baseUrl' } })]);
+    expect(only(bad, 'SEO_BASE_URL_INVALID')).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining('“ftp://example.com” can’t be used'),
+        destination: { kind: 'site', field: 'baseUrl' }
+      })
+    ]);
     expect(codes(run(state, { type: 'site.update', baseUrl: '' }))).toContain('SEO_BASE_URL_MISSING');
     const query = copy(state);
     query.site.baseUrl = 'https://example.com/?ref=1';
@@ -105,7 +154,15 @@ describe('baseline rules', () => {
     const { state, home } = auditSite();
     const s = run(state, { type: 'page.update', pageId: home, noindex: true });
     expect(runSeoAudit(s)).toEqual([
-      expect.objectContaining({ code: 'SEO_HOME_NOINDEX', severity: 'warning', pillar: 'technical', owner: { kind: 'page', id: home }, site: 'noindex', aiFixable: true, destination: { kind: 'pageSeo', pageId: home, field: 'noindex' } })
+      expect.objectContaining({
+        code: 'SEO_HOME_NOINDEX',
+        severity: 'warning',
+        pillar: 'technical',
+        owner: { kind: 'page', id: home },
+        site: 'noindex',
+        aiFixable: true,
+        destination: { kind: 'pageSeo', pageId: home, field: 'noindex' }
+      })
     ]);
   });
 
@@ -114,7 +171,14 @@ describe('baseline rules', () => {
     // A Home page without a title of its own is named by the site, and a site saved without a name (by hand) has none.
     const missing = copy(run(state, { type: 'page.update', pageId: home, seoTitle: '' }));
     missing.site.name = ' ';
-    expect(only(missing, 'SEO_TITLE_MISSING')).toEqual([expect.objectContaining({ owner: { kind: 'page', id: home }, site: 'title', destination: { kind: 'pageSeo', pageId: home, field: 'title' }, aiFixable: true })]);
+    expect(only(missing, 'SEO_TITLE_MISSING')).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'page', id: home },
+        site: 'title',
+        destination: { kind: 'pageSeo', pageId: home, field: 'title' },
+        aiFixable: true
+      })
+    ]);
     // Told apart from case and spacing; both pages are named.
     const dup = run(state, { type: 'page.update', pageId: services, seoTitle: 'riverside  STUDIO · Pottery classes and handmade work' });
     expect(only(dup, 'SEO_TITLE_DUPLICATE').map((f) => f.owner)).toEqual([
@@ -129,9 +193,24 @@ describe('baseline rules', () => {
     expect(SEO_TITLE_RANGE).toEqual({ min: 15, max: 60 });
     expect([14, 15, 60, 61].map((n) => lengths(n).length)).toEqual([1, 0, 0, 1]);
     // An entry's is changed in its title.
-    const longPost = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', title: 'Spring pottery classes for complete beginners, every week' });
-    expect(only(longPost, 'SEO_TITLE_LENGTH')).toEqual([expect.objectContaining({ owner: { kind: 'entry', id: 'en_spring' }, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'title' } })]);
-    expect(lengths(61)[0]).toMatchObject({ severity: 'info', pillar: 'content', message: expect.stringContaining('61 characters'), destination: { kind: 'pageSeo', pageId: services, field: 'title' } });
+    const longPost = run(state, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring pottery classes for complete beginners, every week'
+    });
+    expect(only(longPost, 'SEO_TITLE_LENGTH')).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'entry', id: 'en_spring' },
+        destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'title' }
+      })
+    ]);
+    expect(lengths(61)[0]).toMatchObject({
+      severity: 'info',
+      pillar: 'content',
+      message: expect.stringContaining('61 characters'),
+      destination: { kind: 'pageSeo', pageId: services, field: 'title' }
+    });
   });
 
   it('judges a Chinese, Japanese or Korean title or description on the room it takes, and says its range in its own characters (#2214)', () => {
@@ -140,7 +219,8 @@ describe('baseline rules', () => {
     // A results line fits 30 full-width letters: 31 is cut, and 52 nearly in half.
     expect([7, 8, 30, 31].map((n) => title('陶'.repeat(n)).length)).toEqual([1, 0, 0, 1]);
     expect(title('陶'.repeat(52))[0].message).toMatch(/ has a browser title of 52 characters; 8 to 30 reads best\.$/);
-    const description = (n: number) => only(run(state, { type: 'page.update', pageId: services, description: 'あ'.repeat(n) }), 'SEO_DESCRIPTION_LENGTH');
+    const description = (n: number) =>
+      only(run(state, { type: 'page.update', pageId: services, description: 'あ'.repeat(n) }), 'SEO_DESCRIPTION_LENGTH');
     // 48 fill a phone's description whole and say enough; 24 say as little as 48 Latin letters.
     expect([24, 25, 48, 80, 81].map((n) => description(n).length)).toEqual([1, 0, 0, 0, 1]);
     expect(description(24)[0].message).toMatch(/ has a description of 24 characters; 25 to 80 reads best\.$/);
@@ -148,63 +228,131 @@ describe('baseline rules', () => {
     expect(description(81)[0].explanation).toMatch(/cut a description this long short/);
     // An entry's title, with the site's name after it, is judged the same way: 20 full-width letters and 40 others are
     // 60 characters but 80 units.
-    const mixed = only(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', title: '陶'.repeat(20) + 'a'.repeat(21) }), 'SEO_TITLE_LENGTH');
-    expect(mixed).toEqual([expect.objectContaining({ owner: { kind: 'entry', id: 'en_spring' }, message: expect.stringMatching(/ has a browser title of 60 characters; 12 to 45 reads best\.$/) })]);
+    const mixed = only(
+      run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', title: '陶'.repeat(20) + 'a'.repeat(21) }),
+      'SEO_TITLE_LENGTH'
+    );
+    expect(mixed).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'entry', id: 'en_spring' },
+        message: expect.stringMatching(/ has a browser title of 60 characters; 12 to 45 reads best\.$/)
+      })
+    ]);
   });
 
   it('says when a description is missing, shared, or outside the range search results show', () => {
     const { state, home, services } = auditSite();
     const none = run(state, { type: 'site.update', description: '' }, { type: 'page.update', pageId: services, description: '' });
-    expect(only(none, 'SEO_DESCRIPTION_MISSING')).toEqual([expect.objectContaining({ owner: { kind: 'page', id: services }, severity: 'warning', destination: { kind: 'pageSeo', pageId: services, field: 'description' } })]);
+    expect(only(none, 'SEO_DESCRIPTION_MISSING')).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'page', id: services },
+        severity: 'warning',
+        destination: { kind: 'pageSeo', pageId: services, field: 'description' }
+      })
+    ]);
     // Told apart from case and spacing.
-    const cased = run(state, { type: 'page.update', pageId: services, description: state.pages[home].seo.description!.toUpperCase().replace(/ /g, '  ') });
+    const cased = run(state, {
+      type: 'page.update',
+      pageId: services,
+      description: state.pages[home].seo.description!.toUpperCase().replace(/ /g, '  ')
+    });
     expect(only(cased, 'SEO_DESCRIPTION_DUPLICATE').map((f) => f.owner?.id)).toEqual([home, services]);
     // Two pages left to the site's description share it.
-    const inherited = run(state, { type: 'page.update', pageId: home, description: '' }, { type: 'page.update', pageId: services, description: '' });
+    const inherited = run(
+      state,
+      { type: 'page.update', pageId: home, description: '' },
+      { type: 'page.update', pageId: services, description: '' }
+    );
     expect(only(inherited, 'SEO_DESCRIPTION_DUPLICATE').map((f) => f.owner?.id)).toEqual([home, services]);
     // Quoted, the shared words end the sentence: one full stop, never a second after the closing quote.
     const sentence = 'We make pots by hand in a small riverside studio.';
-    const stopped = only(run(state, { type: 'page.update', pageId: home, description: sentence }, { type: 'page.update', pageId: services, description: sentence }), 'SEO_DESCRIPTION_DUPLICATE');
+    const stopped = only(
+      run(
+        state,
+        { type: 'page.update', pageId: home, description: sentence },
+        { type: 'page.update', pageId: services, description: sentence }
+      ),
+      'SEO_DESCRIPTION_DUPLICATE'
+    );
     expect(stopped.map((f) => f.message.endsWith(`“${sentence}”`))).toEqual([true, true]);
-    const open = only(run(state, { type: 'page.update', pageId: home, description: 'Pots by hand' }, { type: 'page.update', pageId: services, description: 'Pots by hand' }), 'SEO_DESCRIPTION_DUPLICATE');
+    const open = only(
+      run(
+        state,
+        { type: 'page.update', pageId: home, description: 'Pots by hand' },
+        { type: 'page.update', pageId: services, description: 'Pots by hand' }
+      ),
+      'SEO_DESCRIPTION_DUPLICATE'
+    );
     expect(open.map((f) => f.message.endsWith('“Pots by hand”.'))).toEqual([true, true]);
-    const lengths = (n: number) => only(run(state, { type: 'page.update', pageId: services, description: x(n) }), 'SEO_DESCRIPTION_LENGTH').length;
+    const lengths = (n: number) =>
+      only(run(state, { type: 'page.update', pageId: services, description: x(n) }), 'SEO_DESCRIPTION_LENGTH').length;
     expect(SEO_DESCRIPTION_RANGE).toEqual({ min: 50, max: 160 });
     expect([49, 50, 160, 161].map(lengths)).toEqual([1, 0, 0, 1]);
     // An entry's is changed in its excerpt, in the editor: the AI changes no collection entry yet (#599).
     const entryless = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Short.' });
-    expect(only(entryless, 'SEO_DESCRIPTION_LENGTH')).toEqual([expect.objectContaining({ owner: { kind: 'entry', id: 'en_spring' }, aiFixable: true, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'excerpt' } })]);
+    expect(only(entryless, 'SEO_DESCRIPTION_LENGTH')).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'entry', id: 'en_spring' },
+        aiFixable: true,
+        destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'excerpt' }
+      })
+    ]);
     // A page's the AI can set.
-    expect(only(run(state, { type: 'page.update', pageId: services, description: x(10) }), 'SEO_DESCRIPTION_LENGTH')).toEqual([expect.objectContaining({ owner: { kind: 'page', id: services }, aiFixable: true })]);
+    expect(only(run(state, { type: 'page.update', pageId: services, description: x(10) }), 'SEO_DESCRIPTION_LENGTH')).toEqual([
+      expect.objectContaining({ owner: { kind: 'page', id: services }, aiFixable: true })
+    ]);
   });
 
   it('says once when pages are shared without a picture, and on its own for a page whose picture has gone', () => {
     const { state, services } = auditSite();
     const none = run(state, { type: 'site.update', socialImage: null });
-    expect(only(none, 'SEO_SOCIAL_IMAGE_MISSING')).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'social', message: 'The site has no sharing image.', destination: { kind: 'site', field: 'socialImage' } })]);
+    expect(only(none, 'SEO_SOCIAL_IMAGE_MISSING')).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        pillar: 'social',
+        message: 'The site has no sharing image.',
+        destination: { kind: 'site', field: 'socialImage' }
+      })
+    ]);
     // A page with its own picture needs none from the site.
     const some = run(none, { type: 'page.update', pageId: services, socialImage: 'img_bowls' });
     expect(only(some, 'SEO_SOCIAL_IMAGE_MISSING').map((f) => f.message)).toEqual(['3 of the site’s 4 pages have no sharing image.']);
     const gone = copy(some);
     delete gone.assets.assets.img_bowls;
     expect(only(gone, 'SEO_SOCIAL_IMAGE_MISSING')).toEqual([
-      expect.objectContaining({ owner: { kind: 'page', id: services }, destination: { kind: 'pageSeo', pageId: services, field: 'socialImage' } }),
+      expect.objectContaining({
+        owner: { kind: 'page', id: services },
+        destination: { kind: 'pageSeo', pageId: services, field: 'socialImage' }
+      }),
       expect.objectContaining({ message: '3 of the site’s 4 pages have no sharing image.' })
     ]);
     expect(only(gone, 'SEO_SOCIAL_IMAGE_MISSING')[1].owner).toBeUndefined();
     // A page search engines are not to list is still shared.
     const hidden = copy(run(state, { type: 'page.update', pageId: services, noindex: true }));
     hidden.pages[services].seo.socialImage = 'img_gone';
-    expect(only(hidden, 'SEO_SOCIAL_IMAGE_MISSING')).toEqual([expect.objectContaining({ owner: { kind: 'page', id: services }, destination: { kind: 'pageSeo', pageId: services, field: 'socialImage' } })]);
+    expect(only(hidden, 'SEO_SOCIAL_IMAGE_MISSING')).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'page', id: services },
+        destination: { kind: 'pageSeo', pageId: services, field: 'socialImage' }
+      })
+    ]);
     const siteGone = copy(state);
     delete siteGone.assets.assets.img_share;
-    expect(only(siteGone, 'SEO_SOCIAL_IMAGE_MISSING').map((f) => f.message)).toEqual(['The site’s sharing image is no longer in the library, so the site is shared without one.']);
+    expect(only(siteGone, 'SEO_SOCIAL_IMAGE_MISSING').map((f) => f.message)).toEqual([
+      'The site’s sharing image is no longer in the library, so the site is shared without one.'
+    ]);
   });
 
   it('says when the site has no icon of its own', () => {
     const { state } = auditSite();
     expect(runSeoAudit(run(state, { type: 'site.update', favicon: null }))).toEqual([
-      expect.objectContaining({ code: 'SEO_FAVICON_MISSING', severity: 'info', pillar: 'social', site: 'favicon', destination: { kind: 'site', field: 'favicon' } })
+      expect.objectContaining({
+        code: 'SEO_FAVICON_MISSING',
+        severity: 'info',
+        pillar: 'social',
+        site: 'favicon',
+        destination: { kind: 'site', field: 'favicon' }
+      })
     ]);
     const notPicture = copy(state);
     notPicture.assets.assets.img_icon.kind = 'document';
@@ -217,21 +365,40 @@ describe('baseline rules', () => {
   it('says when the site doesn’t say who publishes it, or links to no profile that confirms who that is', () => {
     const plain = unidentifiedSite().state;
     expect(runSeoAudit(plain)).toEqual([
-      expect.objectContaining({ code: 'SEO_ENTITY_IDENTITY_MISSING', severity: 'warning', pillar: 'entity', site: 'identity', aiFixable: false, destination: { kind: 'site', field: 'identity' } })
+      expect.objectContaining({
+        code: 'SEO_ENTITY_IDENTITY_MISSING',
+        severity: 'warning',
+        pillar: 'entity',
+        site: 'identity',
+        aiFixable: false,
+        destination: { kind: 'site', field: 'identity' }
+      })
     ]);
     // A kind, named by the site, with no profile: who it is can't be confirmed.
     const person = run(plain, { type: 'site.update', identity: { kind: 'Person' } });
     expect(runSeoAudit(person)).toEqual([
-      expect.objectContaining({ code: 'SEO_ENTITY_SAME_AS_MISSING', severity: 'info', pillar: 'entity', site: 'sameAs', aiFixable: false, message: expect.stringContaining('its author'), destination: { kind: 'site', field: 'sameAs' } })
+      expect.objectContaining({
+        code: 'SEO_ENTITY_SAME_AS_MISSING',
+        severity: 'info',
+        pillar: 'entity',
+        site: 'sameAs',
+        aiFixable: false,
+        message: expect.stringContaining('its author'),
+        destination: { kind: 'site', field: 'sameAs' }
+      })
     ]);
     // Plenty of publishers keep no profiles on purpose, so it is a note: nothing is counted as needing to be fixed.
     expect(runSeoAudit(person).filter(needsFixing)).toEqual([]);
     for (const kind of ['Organization', 'LocalBusiness'] as const)
-      expect(runSeoAudit(run(plain, { type: 'site.update', identity: { kind } })), kind).toContainEqual(expect.objectContaining({ code: 'SEO_ENTITY_SAME_AS_MISSING', severity: 'info' }));
+      expect(runSeoAudit(run(plain, { type: 'site.update', identity: { kind } })), kind).toContainEqual(
+        expect.objectContaining({ code: 'SEO_ENTITY_SAME_AS_MISSING', severity: 'info' })
+      );
     // A kind chosen with no name at all, its own or the site's, says no one.
     const nameless = copy(run(person, { type: 'site.update', identity: { sameAs: ['https://github.com/riverside'] } }));
     nameless.site.name = '  ';
-    expect(runSeoAudit(nameless)).toEqual([expect.objectContaining({ code: 'SEO_ENTITY_IDENTITY_MISSING', message: 'The site’s publisher has no name.', site: 'identity' })]);
+    expect(runSeoAudit(nameless)).toEqual([
+      expect.objectContaining({ code: 'SEO_ENTITY_IDENTITY_MISSING', message: 'The site’s publisher has no name.', site: 'identity' })
+    ]);
     expect(runSeoAudit(run(person, { type: 'site.update', identity: { sameAs: ['https://github.com/riverside'] } }))).toEqual([]);
     // Values edited into the file by hand that Site details would refuse count as none.
     const damaged = copy(auditSite().state);
@@ -247,21 +414,98 @@ describe('baseline rules', () => {
 
   it('says when nothing on the rest of the site links to a page', () => {
     const { state, home } = auditSite();
-    const s = run(state, { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/' }, { type: 'page.update', pageId: 'pg_kilns', seoTitle: 'Kiln hire by the hour · Riverside Studio', description: 'Hire our electric and gas kilns by the hour, with firing help from the studio team.' });
-    expect(runSeoAudit(s)).toEqual([expect.objectContaining({ code: 'SEO_PAGE_UNLINKED', severity: 'warning', pillar: 'content', owner: { kind: 'page', id: 'pg_kilns' }, site: 'incoming-links', aiFixable: false })]);
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/' },
+      {
+        type: 'page.update',
+        pageId: 'pg_kilns',
+        seoTitle: 'Kiln hire by the hour · Riverside Studio',
+        description: 'Hire our electric and gas kilns by the hour, with firing help from the studio team.'
+      }
+    );
+    expect(runSeoAudit(s)).toEqual([
+      expect.objectContaining({
+        code: 'SEO_PAGE_UNLINKED',
+        severity: 'warning',
+        pillar: 'content',
+        owner: { kind: 'page', id: 'pg_kilns' },
+        site: 'incoming-links',
+        aiFixable: false
+      })
+    ]);
     // A link in a published post's text counts; one in a draft's does not.
     const linkTo = (target: unknown): RichText => [...POST_BODY, { type: 'p', spans: [{ text: 'Book the kilns', link: target as never }] }];
-    expect(codes(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: linkTo({ type: 'page', target: 'pg_kilns' }) }))).toEqual([]);
-    expect(codes(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true, body: linkTo({ type: 'page', target: 'pg_kilns' }) }))).toContain('SEO_PAGE_UNLINKED');
+    expect(
+      codes(
+        run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: linkTo({ type: 'page', target: 'pg_kilns' }) })
+      )
+    ).toEqual([]);
+    expect(
+      codes(
+        run(s, {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          draft: true,
+          body: linkTo({ type: 'page', target: 'pg_kilns' })
+        })
+      )
+    ).toContain('SEO_PAGE_UNLINKED');
     // So does a typed address of the page on the site's public URL, or of an old address kept for it.
-    expect(codes(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: linkTo({ type: 'url', target: 'https://riverside-pottery.co.za/studio/kiln-hire/' }) }))).toEqual([]);
-    expect(codes(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: linkTo({ type: 'url', target: 'https://riverside-pottery.co.za/studio/kiln-hire/index.html' }) }))).toEqual([]);
+    expect(
+      codes(
+        run(s, {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          body: linkTo({ type: 'url', target: 'https://riverside-pottery.co.za/studio/kiln-hire/' })
+        })
+      )
+    ).toEqual([]);
+    expect(
+      codes(
+        run(s, {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          body: linkTo({ type: 'url', target: 'https://riverside-pottery.co.za/studio/kiln-hire/index.html' })
+        })
+      )
+    ).toEqual([]);
     const moved = run(exported(s), { type: 'page.update', pageId: 'pg_kilns', route: '/kilns/' });
     expect(moved.site.redirects).toContainEqual({ from: '/kiln-hire/', pageId: 'pg_kilns' });
-    expect(codes(run(moved, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: linkTo({ type: 'url', target: 'https://riverside-pottery.co.za/studio/kiln-hire/' }) }))).toEqual([]);
+    expect(
+      codes(
+        run(moved, {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          body: linkTo({ type: 'url', target: 'https://riverside-pottery.co.za/studio/kiln-hire/' })
+        })
+      )
+    ).toEqual([]);
     // An address elsewhere, or outside the site's sub-path, is no link to it; nor is a link to it from a draft page.
-    expect(codes(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: linkTo({ type: 'url', target: 'https://other.example/studio/kiln-hire/' }) }))).toContain('SEO_PAGE_UNLINKED');
-    expect(codes(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: linkTo({ type: 'url', target: 'https://riverside-pottery.co.za/kiln-hire/' }) }))).toContain('SEO_PAGE_UNLINKED');
+    expect(
+      codes(
+        run(s, {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          body: linkTo({ type: 'url', target: 'https://other.example/studio/kiln-hire/' })
+        })
+      )
+    ).toContain('SEO_PAGE_UNLINKED');
+    expect(
+      codes(
+        run(s, {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          body: linkTo({ type: 'url', target: 'https://riverside-pottery.co.za/kiln-hire/' })
+        })
+      )
+    ).toContain('SEO_PAGE_UNLINKED');
     // The header shown on other pages counts; the Home page and pages search engines are not to list are not judged.
     expect(codes(run(s, { type: 'page.update', pageId: 'pg_kilns', noindex: true }))).toEqual([]);
     const menu = copy(s);
@@ -282,7 +526,13 @@ describe('baseline rules', () => {
     // A page's own link to itself leads nowhere new either.
     const self = run(state, { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/', layoutId: 'intro' });
     const own = copy(self);
-    own.pages.pg_kilns.nodes.self_link = { id: 'self_link', kind: 'link', label: 'Kiln hire prices', link: { type: 'page', target: 'pg_kilns' }, appearance: 'primary' } as never;
+    own.pages.pg_kilns.nodes.self_link = {
+      id: 'self_link',
+      kind: 'link',
+      label: 'Kiln hire prices',
+      link: { type: 'page', target: 'pg_kilns' },
+      appearance: 'primary'
+    } as never;
     own.pages.pg_kilns.rootIds.push('self_link');
     expect(only(own, 'SEO_PAGE_UNLINKED').map((f) => f.owner?.id)).toEqual(['pg_kilns']);
     // The same link on another page is one.
@@ -307,11 +557,32 @@ describe('baseline rules', () => {
         destination: { kind: 'element', owner: { kind: 'shell', id: 'header' }, nodeId }
       })
     ]);
-    const text = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [...POST_BODY, { type: 'p', spans: [{ text: 'For dates, ' }, { text: 'read more', link: { type: 'page', target: 'pg_services' } }] }] });
+    const text = run(state, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      body: [
+        ...POST_BODY,
+        { type: 'p', spans: [{ text: 'For dates, ' }, { text: 'read more', link: { type: 'page', target: 'pg_services' } }] }
+      ]
+    });
     // A post's text is changed in the editor: the AI changes no collection entry yet (#599).
-    expect(runSeoAudit(text)).toEqual([expect.objectContaining({ code: 'SEO_LINK_TEXT_GENERIC', owner: { kind: 'entry', id: 'en_spring' }, site: 'link|body:0', aiFixable: true, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' } })]);
+    expect(runSeoAudit(text)).toEqual([
+      expect.objectContaining({
+        code: 'SEO_LINK_TEXT_GENERIC',
+        owner: { kind: 'entry', id: 'en_spring' },
+        site: 'link|body:0',
+        aiFixable: true,
+        destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' }
+      })
+    ]);
     // Words that name the destination are fine, however they start.
-    const named = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [...POST_BODY, { type: 'p', spans: [{ text: 'Read more about our classes', link: { type: 'page', target: 'pg_services' } }] }] });
+    const named = run(state, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      body: [...POST_BODY, { type: 'p', spans: [{ text: 'Read more about our classes', link: { type: 'page', target: 'pg_services' } }] }]
+    });
     expect(runSeoAudit(named)).toEqual([]);
     expect(['Read more →', ' LEARN  more. ', 'Here…'].map(linkWords)).toEqual(['read more', 'learn more', 'here']);
     // Words on a link that goes nowhere show on no link.
@@ -330,7 +601,18 @@ describe('baseline rules', () => {
     const { state } = auditSite();
     // The fixture's public URL is https://riverside-pottery.co.za/studio: only addresses under it are the site's own.
     const linking = (s: ProjectState, entryId: string, ...targets: string[]) =>
-      run(s, { type: 'entry.update', collectionId: 'posts', entryId, body: [...POST_BODY, ...targets.map((target, i) => ({ type: 'p' as const, spans: [{ text: `See ${i}: ` }, { text: `the place numbered ${i}`, link: { type: 'url' as const, target } }] }))] });
+      run(s, {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId,
+        body: [
+          ...POST_BODY,
+          ...targets.map((target, i) => ({
+            type: 'p' as const,
+            spans: [{ text: `See ${i}: ` }, { text: `the place numbered ${i}`, link: { type: 'url' as const, target } }]
+          }))
+        ]
+      });
     const fine = linking(
       state,
       'en_spring',
@@ -343,13 +625,32 @@ describe('baseline rules', () => {
       'https://other.example/studio/about/team/'
     );
     expect(only(fine, 'SEO_LINK_OWN_MISSING')).toEqual([]);
-    const broken = linking(state, 'en_spring', 'https://riverside-pottery.co.za/studio/about/team/', 'https://riverside-pottery.co.za/studio/?p=88', 'https://riverside-pottery.co.za/studio/about/team/');
+    const broken = linking(
+      state,
+      'en_spring',
+      'https://riverside-pottery.co.za/studio/about/team/',
+      'https://riverside-pottery.co.za/studio/?p=88',
+      'https://riverside-pottery.co.za/studio/about/team/'
+    );
     // The same address over plain http, an old site's page file, and one read by its query whatever its file, are too.
-    const older = linking(state, 'en_spring', 'http://riverside-pottery.co.za/studio/about/team/', 'https://riverside-pottery.co.za/studio/contact.html', 'https://riverside-pottery.co.za/studio/index.php?p=12', 'http://other.example/studio/about/team/');
-    expect(only(older, 'SEO_LINK_OWN_MISSING').map((f) => f.site)).toEqual(['own-link|http://riverside-pottery.co.za/studio/about/team/', 'own-link|https://riverside-pottery.co.za/studio/contact.html', 'own-link|https://riverside-pottery.co.za/studio/index.php?p=12']);
+    const older = linking(
+      state,
+      'en_spring',
+      'http://riverside-pottery.co.za/studio/about/team/',
+      'https://riverside-pottery.co.za/studio/contact.html',
+      'https://riverside-pottery.co.za/studio/index.php?p=12',
+      'http://other.example/studio/about/team/'
+    );
+    expect(only(older, 'SEO_LINK_OWN_MISSING').map((f) => f.site)).toEqual([
+      'own-link|http://riverside-pottery.co.za/studio/about/team/',
+      'own-link|https://riverside-pottery.co.za/studio/contact.html',
+      'own-link|https://riverside-pottery.co.za/studio/index.php?p=12'
+    ]);
     expect(only(broken, 'SEO_LINK_OWN_MISSING')).toEqual([
       // WordPress read a post by its number; the website has no page for it, whatever is at the address before it.
-      expect.objectContaining({ message: '“Spring pottery classes” links to https://riverside-pottery.co.za/studio/?p=88, where the website has no page.' }),
+      expect.objectContaining({
+        message: '“Spring pottery classes” links to https://riverside-pottery.co.za/studio/?p=88, where the website has no page.'
+      }),
       expect.objectContaining({
         severity: 'warning',
         pillar: 'content',
@@ -363,7 +664,16 @@ describe('baseline rules', () => {
     for (const f of only(broken, 'SEO_LINK_OWN_MISSING')) expectValidDestination(broken, f);
     // Two posts linking to it are one finding, naming the first and counting the rest, before an address one links to:
     // two posts of the same title are two places.
-    const second = run(broken, { type: 'entry.create', collectionId: 'posts', entryId: 'en_autumn', title: 'Spring pottery classes', publishedAt: '2027-03-01', draft: false, excerpt: 'Glazes for autumn.', body: POST_BODY });
+    const second = run(broken, {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_autumn',
+      title: 'Spring pottery classes',
+      publishedAt: '2027-03-01',
+      draft: false,
+      excerpt: 'Glazes for autumn.',
+      body: POST_BODY
+    });
     const both = linking(second, 'en_autumn', 'https://riverside-pottery.co.za/studio/about/team/');
     expect(only(both, 'SEO_LINK_OWN_MISSING').map((f) => f.message)).toEqual([
       '“Spring pottery classes” and 1 other place link to https://riverside-pottery.co.za/studio/about/team/, where the website has no page.',
@@ -371,10 +681,18 @@ describe('baseline rules', () => {
     ]);
     // An old address that leads nowhere answers nothing; one kept working answers it, and so does a page made there.
     expect(only(run(broken, { type: 'redirect.add', from: '/about/team/', to: '/nowhere/' }), 'SEO_LINK_OWN_MISSING')).toHaveLength(2);
-    expect(only(run(broken, { type: 'redirect.add', from: '/about/team/', pageId: 'pg_services' }), 'SEO_LINK_OWN_MISSING').map((f) => f.site)).toEqual(['own-link|https://riverside-pottery.co.za/studio/?p=88']);
-    expect(only(run(broken, { type: 'page.create', title: 'Team', route: '/about/team/' }), 'SEO_LINK_OWN_MISSING').map((f) => f.site)).toEqual(['own-link|https://riverside-pottery.co.za/studio/?p=88']);
+    expect(
+      only(run(broken, { type: 'redirect.add', from: '/about/team/', pageId: 'pg_services' }), 'SEO_LINK_OWN_MISSING').map((f) => f.site)
+    ).toEqual(['own-link|https://riverside-pottery.co.za/studio/?p=88']);
+    expect(
+      only(run(broken, { type: 'page.create', title: 'Team', route: '/about/team/' }), 'SEO_LINK_OWN_MISSING').map((f) => f.site)
+    ).toEqual(['own-link|https://riverside-pottery.co.za/studio/?p=88']);
     // A draft there is left to the export, which already stops at links to a draft.
-    expect(only(run(broken, { type: 'page.create', title: 'Team', route: '/about/team/', draft: true }), 'SEO_LINK_OWN_MISSING').map((f) => f.site)).toEqual(['own-link|https://riverside-pottery.co.za/studio/?p=88']);
+    expect(
+      only(run(broken, { type: 'page.create', title: 'Team', route: '/about/team/', draft: true }), 'SEO_LINK_OWN_MISSING').map(
+        (f) => f.site
+      )
+    ).toEqual(['own-link|https://riverside-pottery.co.za/studio/?p=88']);
     // Without a public URL, no address is the site's own.
     expect(only(run(broken, { type: 'site.update', baseUrl: '' }), 'SEO_LINK_OWN_MISSING')).toEqual([]);
   });
@@ -384,28 +702,88 @@ describe('baseline rules', () => {
     const body: RichText = POST_BODY.map((b) => (b.type === 'image' && b.assetId === 'img_bowls' ? { ...b, alt: '  ' } : b));
     const s = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body });
     const [f] = runSeoAudit(s);
-    expect(f).toMatchObject({ code: 'ALT_MISSING', severity: 'warning', pillar: 'agentic', owner: { kind: 'entry', id: 'en_spring' }, site: 'body|alt|1', aiFixable: false, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body', picture: 1 } });
+    expect(f).toMatchObject({
+      code: 'ALT_MISSING',
+      severity: 'warning',
+      pillar: 'agentic',
+      owner: { kind: 'entry', id: 'en_spring' },
+      site: 'body|alt|1',
+      aiFixable: false,
+      destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body', picture: 1 }
+    });
     // The same finding as Project health's, told apart the same way.
-    expect(validateState(s).filter((d) => d.code === 'ALT_MISSING').map(diagnosticKey)).toEqual([diagnosticKey(f)]);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'ALT_MISSING')
+        .map(diagnosticKey)
+    ).toEqual([diagnosticKey(f)]);
     // A decorative picture needs none.
-    expect(runSeoAudit(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: body.map((b) => (b.type === 'image' ? { ...b, decorative: true } : b)) }))).toEqual([]);
+    expect(
+      runSeoAudit(
+        run(state, {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          body: body.map((b) => (b.type === 'image' ? { ...b, decorative: true } : b))
+        })
+      )
+    ).toEqual([]);
     // Each picture is numbered as the writer shows it.
     const second = POST_BODY.map((b) => (b.type === 'image' && b.assetId === 'img_texture' ? { ...b, decorative: false } : b)) as RichText;
-    expect(runSeoAudit(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: second })).map((f) => [f.code, f.site, f.destination])).toEqual([
-      ['ALT_MISSING', 'body|alt|2', { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body', picture: 2 }]
-    ]);
+    expect(
+      runSeoAudit(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: second })).map((f) => [
+        f.code,
+        f.site,
+        f.destination
+      ])
+    ).toEqual([['ALT_MISSING', 'body|alt|2', { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body', picture: 2 }]]);
   });
 
   it('says when a post’s headings skip a level below its title', () => {
     const { state } = auditSite();
-    const skipped = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [{ type: 'h2', spans: [{ text: 'Classes' }] }, { type: 'h4', spans: [{ text: 'Fees' }] }, { type: 'h2', spans: [{ text: 'Dates' }] }] });
+    const skipped = run(state, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      body: [
+        { type: 'h2', spans: [{ text: 'Classes' }] },
+        { type: 'h4', spans: [{ text: 'Fees' }] },
+        { type: 'h2', spans: [{ text: 'Dates' }] }
+      ]
+    });
     expect(runSeoAudit(skipped)).toEqual([
-      expect.objectContaining({ code: 'SEO_ENTRY_HEADING_SKIP', severity: 'warning', pillar: 'agentic', message: expect.stringContaining('“Fees” is a Heading 4 after a Heading 2'), site: 'body|heading|1', aiFixable: true, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' } })
+      expect.objectContaining({
+        code: 'SEO_ENTRY_HEADING_SKIP',
+        severity: 'warning',
+        pillar: 'agentic',
+        message: expect.stringContaining('“Fees” is a Heading 4 after a Heading 2'),
+        site: 'body|heading|1',
+        aiFixable: true,
+        destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' }
+      })
     ]);
-    const deeper = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [{ type: 'h2', spans: [{ text: 'Classes' }] }, { type: 'h3', spans: [{ text: 'Fees' }] }, { type: 'h2', spans: [{ text: 'Dates' }] }, { type: 'h4', spans: [{ text: 'Spring' }] }] });
+    const deeper = run(state, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      body: [
+        { type: 'h2', spans: [{ text: 'Classes' }] },
+        { type: 'h3', spans: [{ text: 'Fees' }] },
+        { type: 'h2', spans: [{ text: 'Dates' }] },
+        { type: 'h4', spans: [{ text: 'Spring' }] }
+      ]
+    });
     expect(only(deeper, 'SEO_ENTRY_HEADING_SKIP').map((f) => [f.site, f.aiFixable])).toEqual([['body|heading|3', true]]);
     // Its first heading follows whatever its layout shows above the text, so it is not judged.
-    const first = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [{ type: 'h4', spans: [{ text: 'Fees' }] }, { type: 'p', spans: [{ text: 'Twenty a class.' }] }] });
+    const first = run(state, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      body: [
+        { type: 'h4', spans: [{ text: 'Fees' }] },
+        { type: 'p', spans: [{ text: 'Twenty a class.' }] }
+      ]
+    });
     expect(only(first, 'SEO_ENTRY_HEADING_SKIP')).toEqual([]);
   });
 
@@ -413,11 +791,29 @@ describe('baseline rules', () => {
     const { state, services } = auditSite();
     let s = run(
       state,
-      { type: 'site.update', socialImage: null, favicon: null, identity: { sameAs: null }, llmsTxt: false, noindex: true, crawlerPolicy: { preset: 'custom', overrides: { 'OAI-SearchBot': 'disallow' } } },
+      {
+        type: 'site.update',
+        socialImage: null,
+        favicon: null,
+        identity: { sameAs: null },
+        llmsTxt: false,
+        noindex: true,
+        crawlerPolicy: { preset: 'custom', overrides: { 'OAI-SearchBot': 'disallow' } }
+      },
       { type: 'page.update', pageId: state.site.homePageId, noindex: true },
       { type: 'page.update', pageId: services, seoTitle: 'Short', description: '' },
       { type: 'page.create', pageId: 'pg_lost', title: 'Lost', route: '/lost/' },
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [{ type: 'h2', spans: [{ text: 'Fees', link: { type: 'page', target: services } }] }, { type: 'h4', spans: [{ text: 'Spring' }] }, { type: 'image', assetId: 'img_bowls', alt: '' }, { type: 'p', spans: [{ text: 'here', link: { type: 'page', target: services } }] }] }
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_spring',
+        body: [
+          { type: 'h2', spans: [{ text: 'Fees', link: { type: 'page', target: services } }] },
+          { type: 'h4', spans: [{ text: 'Spring' }] },
+          { type: 'image', assetId: 'img_bowls', alt: '' },
+          { type: 'p', spans: [{ text: 'here', link: { type: 'page', target: services } }] }
+        ]
+      }
     );
     s = copy(s);
     addMenuItem(s, 'More', { type: 'page', target: services });
@@ -429,7 +825,20 @@ describe('baseline rules', () => {
     const ranks = found.map((f) => order.indexOf(f.pillar) * 3 + ['error', 'warning', 'info'].indexOf(f.severity));
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
     expect(new Set(found.map((f) => f.code))).toEqual(
-      new Set(['SEO_SITE_NOINDEX', 'SEO_HOME_NOINDEX', 'SEO_ENTITY_SAME_AS_MISSING', 'SEO_ENTRY_HEADING_SKIP', 'ALT_MISSING', 'SEO_AI_SEARCH_CRAWLERS_BLOCKED', 'SEO_TITLE_LENGTH', 'SEO_DESCRIPTION_DUPLICATE', 'SEO_PAGE_UNLINKED', 'SEO_LINK_TEXT_GENERIC', 'SEO_SOCIAL_IMAGE_MISSING', 'SEO_FAVICON_MISSING'])
+      new Set([
+        'SEO_SITE_NOINDEX',
+        'SEO_HOME_NOINDEX',
+        'SEO_ENTITY_SAME_AS_MISSING',
+        'SEO_ENTRY_HEADING_SKIP',
+        'ALT_MISSING',
+        'SEO_AI_SEARCH_CRAWLERS_BLOCKED',
+        'SEO_TITLE_LENGTH',
+        'SEO_DESCRIPTION_DUPLICATE',
+        'SEO_PAGE_UNLINKED',
+        'SEO_LINK_TEXT_GENERIC',
+        'SEO_SOCIAL_IMAGE_MISSING',
+        'SEO_FAVICON_MISSING'
+      ])
     );
     for (const f of found) expect(f.explanation.length, f.code).toBeGreaterThan(20);
     expect(JSON.stringify(runSeoAudit(structuredClone(s)))).toBe(JSON.stringify(found));
@@ -441,17 +850,39 @@ describe('baseline rules', () => {
 });
 
 /** The codes of the rules #1635 added. */
-const ISSUE_1635 = ['SEO_BASE_URL_PLACEHOLDER', 'SEO_LINK_PLACEHOLDER', 'SEO_PUBLISHER_URL_PLACEHOLDER', 'SEO_PUBLISHER_PROFILE_PLACEHOLDER', 'SEO_CANONICAL_INVALID', 'SEO_CANONICAL_INSECURE', 'SEO_CANONICAL_TARGET_MISSING', 'SEO_CANONICAL_TARGET_DRAFT', 'SEO_CANONICAL_TARGET_NOINDEX', 'SEO_ARCHIVE_EMPTY', 'SEO_ARCHIVE_UNLINKED', 'SEO_LOCAL_BUSINESS_DETAILS_MISSING'];
+const ISSUE_1635 = [
+  'SEO_BASE_URL_PLACEHOLDER',
+  'SEO_LINK_PLACEHOLDER',
+  'SEO_PUBLISHER_URL_PLACEHOLDER',
+  'SEO_PUBLISHER_PROFILE_PLACEHOLDER',
+  'SEO_CANONICAL_INVALID',
+  'SEO_CANONICAL_INSECURE',
+  'SEO_CANONICAL_TARGET_MISSING',
+  'SEO_CANONICAL_TARGET_DRAFT',
+  'SEO_CANONICAL_TARGET_NOINDEX',
+  'SEO_ARCHIVE_EMPTY',
+  'SEO_ARCHIVE_UNLINKED',
+  'SEO_LOCAL_BUSINESS_DETAILS_MISSING'
+];
 
 describe('issue 1635: placeholder addresses, canonical URLs, collection indexes and local businesses', () => {
   const SITE = 'https://riverside-pottery.co.za/studio';
-  const withLink = (s: ProjectState, link: unknown, entryId = 'en_spring') => run(s, { type: 'entry.update', collectionId: 'posts', entryId, body: [...POST_BODY, { type: 'p', spans: [{ text: 'Book the kilns', link: link as never }] }] });
+  const withLink = (s: ProjectState, link: unknown, entryId = 'en_spring') =>
+    run(s, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId,
+      body: [...POST_BODY, { type: 'p', spans: [{ text: 'Book the kilns', link: link as never }] }]
+    });
 
   it('finds none of them on the starters or on a configured site', () => {
     expect(runSeoAudit(auditSite().state)).toEqual([]);
     for (const starter of ['blank', 'business', 'showcase'] as const) {
       const s = run(createStarterState(starter, 'Riverside Studio', false), { type: 'site.update', baseUrl: SITE });
-      expect(codes(s).filter((c) => ISSUE_1635.includes(c)), starter).toEqual([]);
+      expect(
+        codes(s).filter((c) => ISSUE_1635.includes(c)),
+        starter
+      ).toEqual([]);
     }
   });
 
@@ -468,7 +899,16 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
       ['https://[::1]', '[::1]']
     ]) {
       const found = only(run(state, { type: 'site.update', baseUrl: url }), 'SEO_BASE_URL_PLACEHOLDER');
-      expect(found, url).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'technical', site: 'baseUrl', aiFixable: false, destination: { kind: 'site', field: 'baseUrl' }, message: expect.stringContaining(`is on ${host}`) })]);
+      expect(found, url).toEqual([
+        expect.objectContaining({
+          severity: 'warning',
+          pillar: 'technical',
+          site: 'baseUrl',
+          aiFixable: false,
+          destination: { kind: 'site', field: 'baseUrl' },
+          message: expect.stringContaining(`is on ${host}`)
+        })
+      ]);
     }
     // A host that only has the words in it is a real one; one that can't be used is said as that alone.
     expect(codes(run(state, { type: 'site.update', baseUrl: 'https://notexample.com' }))).toEqual([]);
@@ -484,8 +924,18 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
   it('says a folder set alone gives the site no address to link to (#2916)', () => {
     const { state } = auditSite();
     const found = only(run(state, { type: 'site.update', baseUrl: '/handbook/' }), 'SEO_BASE_URL_MISSING');
-    expect(found).toEqual([expect.objectContaining({ severity: 'warning', site: 'baseUrl', aiFixable: false, message: 'The public site URL names only the folder /handbook, with no address.', destination: { kind: 'site', field: 'baseUrl' } })]);
-    expect(codes(run(state, { type: 'site.update', baseUrl: 'http://intranet.local/handbook' })).filter((c) => c.startsWith('SEO_BASE_URL'))).toEqual([]);
+    expect(found).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        site: 'baseUrl',
+        aiFixable: false,
+        message: 'The public site URL names only the folder /handbook, with no address.',
+        destination: { kind: 'site', field: 'baseUrl' }
+      })
+    ]);
+    expect(
+      codes(run(state, { type: 'site.update', baseUrl: 'http://intranet.local/handbook' })).filter((c) => c.startsWith('SEO_BASE_URL'))
+    ).toEqual([]);
   });
 
   it('says when a link the website shows leads to a placeholder or local address, leading to the link', () => {
@@ -496,26 +946,75 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
         severity: 'warning',
         pillar: 'content',
         owner: { kind: 'entry', id: 'en_spring' },
-        message: '“Spring pottery classes” links to http://127.0.0.1:5173/kilns/, which is on 127.0.0.1, which each visitor’s own computer answers.',
+        message:
+          '“Spring pottery classes” links to http://127.0.0.1:5173/kilns/, which is on 127.0.0.1, which each visitor’s own computer answers.',
         destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' }
       })
     ]);
-    for (const target of ['https://example.com/', 'https://www.example.net/a', 'https://kilns.test/', 'https://x.invalid', 'http://localhost:3000/', 'https://dev.localhost/', 'https://[::1]:8080/']) expect(codes(withLink(state, { type: 'url', target })), target).toContain('SEO_LINK_PLACEHOLDER');
+    for (const target of [
+      'https://example.com/',
+      'https://www.example.net/a',
+      'https://kilns.test/',
+      'https://x.invalid',
+      'http://localhost:3000/',
+      'https://dev.localhost/',
+      'https://[::1]:8080/'
+    ])
+      expect(codes(withLink(state, { type: 'url', target })), target).toContain('SEO_LINK_PLACEHOLDER');
     // A real host, one that only names an example in its query, an email address and a draft's link are not judged.
     expect(local[0].explanation).toMatch(/^An address on this computer works only while/);
-    expect(only(withLink(state, { type: 'url', target: 'https://kilns.test/' }), 'SEO_LINK_PLACEHOLDER')[0].explanation).toMatch(/^Example and test addresses are reserved/);
-    for (const link of [{ type: 'url', target: 'https://notexample.com/?next=https://example.org' }, { type: 'email', target: 'hello@example.com' }, { type: 'tel', target: '+27215550134' }]) expect(codes(withLink(state, link)), link.target).toEqual([]);
-    expect(codes(run(withLink(state, { type: 'url', target: 'https://example.com/' }), { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }))).not.toContain('SEO_LINK_PLACEHOLDER');
+    expect(only(withLink(state, { type: 'url', target: 'https://kilns.test/' }), 'SEO_LINK_PLACEHOLDER')[0].explanation).toMatch(
+      /^Example and test addresses are reserved/
+    );
+    for (const link of [
+      { type: 'url', target: 'https://notexample.com/?next=https://example.org' },
+      { type: 'email', target: 'hello@example.com' },
+      { type: 'tel', target: '+27215550134' }
+    ])
+      expect(codes(withLink(state, link)), link.target).toEqual([]);
+    expect(
+      codes(
+        run(withLink(state, { type: 'url', target: 'https://example.com/' }), {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          draft: true
+        })
+      )
+    ).not.toContain('SEO_LINK_PLACEHOLDER');
     // The shared header's link leads to its element.
     const menu = copy(state);
     const nodeId = addMenuItem(menu, 'Shop', { type: 'url', target: 'https://shop.example/' });
-    expect(only(menu, 'SEO_LINK_PLACEHOLDER')).toEqual([expect.objectContaining({ owner: { kind: 'shell', id: 'header' }, nodeId, message: 'The shared header links to https://shop.example/, which is on shop.example, a placeholder address that is nobody’s website.', destination: { kind: 'element', owner: { kind: 'shell', id: 'header' }, nodeId } })]);
+    expect(only(menu, 'SEO_LINK_PLACEHOLDER')).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'shell', id: 'header' },
+        nodeId,
+        message:
+          'The shared header links to https://shop.example/, which is on shop.example, a placeholder address that is nobody’s website.',
+        destination: { kind: 'element', owner: { kind: 'shell', id: 'header' }, nodeId }
+      })
+    ]);
   });
 
   it('says when the publisher’s web address or a profile is a placeholder, leading to its field', () => {
     const { state } = auditSite();
-    const s = run(state, { type: 'site.update', identity: { url: 'https://riverside.example/', sameAs: ['https://www.wikidata.org/wiki/Q123456', 'https://localhost/me', 'https://profiles.example.com/riverside'] } });
-    expect(only(s, 'SEO_PUBLISHER_URL_PLACEHOLDER')).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'entity', site: 'identity.url', destination: { kind: 'site', field: 'publisherUrl' }, message: 'The publisher’s web address https://riverside.example/ is on riverside.example, a placeholder address that is nobody’s website.' })]);
+    const s = run(state, {
+      type: 'site.update',
+      identity: {
+        url: 'https://riverside.example/',
+        sameAs: ['https://www.wikidata.org/wiki/Q123456', 'https://localhost/me', 'https://profiles.example.com/riverside']
+      }
+    });
+    expect(only(s, 'SEO_PUBLISHER_URL_PLACEHOLDER')).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        pillar: 'entity',
+        site: 'identity.url',
+        destination: { kind: 'site', field: 'publisherUrl' },
+        message:
+          'The publisher’s web address https://riverside.example/ is on riverside.example, a placeholder address that is nobody’s website.'
+      })
+    ]);
     expect(only(s, 'SEO_PUBLISHER_PROFILE_PLACEHOLDER').map((f) => [f.site, f.destination])).toEqual([
       ['sameAs|https://localhost/me', { kind: 'site', field: 'sameAs' }],
       ['sameAs|https://profiles.example.com/riverside', { kind: 'site', field: 'sameAs' }]
@@ -535,30 +1034,77 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     const on = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code.startsWith('SEO_CANONICAL'));
     const dest = { kind: 'pageSeo', pageId: services, field: 'canonical' };
     // Its own address, another listed page, the collection's index, another site's page and a file of the site are fine.
-    for (const url of [`${SITE}/services/`, `${SITE}/`, `${SITE}/blog/`, `${SITE}/blog/spring-pottery-classes/`, 'https://magazine.co.za/classes/', `${SITE}/files/brochure.pdf`]) expect(on(canonical(state, url)), url).toEqual([]);
-    expect(on(canonical(state, 'not a url'))).toEqual([expect.objectContaining({ code: 'SEO_CANONICAL_INVALID', severity: 'warning', pillar: 'technical', owner: { kind: 'page', id: services }, site: 'canonical', destination: dest, message: expect.stringContaining('“Services” has a canonical URL that can’t be used: ') })]);
+    for (const url of [
+      `${SITE}/services/`,
+      `${SITE}/`,
+      `${SITE}/blog/`,
+      `${SITE}/blog/spring-pottery-classes/`,
+      'https://magazine.co.za/classes/',
+      `${SITE}/files/brochure.pdf`
+    ])
+      expect(on(canonical(state, url)), url).toEqual([]);
+    expect(on(canonical(state, 'not a url'))).toEqual([
+      expect.objectContaining({
+        code: 'SEO_CANONICAL_INVALID',
+        severity: 'warning',
+        pillar: 'technical',
+        owner: { kind: 'page', id: services },
+        site: 'canonical',
+        destination: dest,
+        message: expect.stringContaining('“Services” has a canonical URL that can’t be used: ')
+      })
+    ]);
     expect(on(canonical(state, 42)).map((f) => f.code)).toEqual(['SEO_CANONICAL_INVALID']);
-    expect(on(canonical(state, 'http://magazine.co.za/classes/'))).toEqual([expect.objectContaining({ code: 'SEO_CANONICAL_INSECURE', destination: dest })]);
-    expect(on(canonical(state, `${SITE}/nowhere/`))).toEqual([expect.objectContaining({ code: 'SEO_CANONICAL_TARGET_MISSING', message: `“Services” names ${SITE}/nowhere/ as its canonical URL: an address where the website has no page.`, destination: dest })]);
-    const drafted = run(state, { type: 'page.create', pageId: 'pg_winter', title: 'Winter', route: '/winter/' }, { type: 'page.update', pageId: 'pg_winter', draft: true });
+    expect(on(canonical(state, 'http://magazine.co.za/classes/'))).toEqual([
+      expect.objectContaining({ code: 'SEO_CANONICAL_INSECURE', destination: dest })
+    ]);
+    expect(on(canonical(state, `${SITE}/nowhere/`))).toEqual([
+      expect.objectContaining({
+        code: 'SEO_CANONICAL_TARGET_MISSING',
+        message: `“Services” names ${SITE}/nowhere/ as its canonical URL: an address where the website has no page.`,
+        destination: dest
+      })
+    ]);
+    const drafted = run(
+      state,
+      { type: 'page.create', pageId: 'pg_winter', title: 'Winter', route: '/winter/' },
+      { type: 'page.update', pageId: 'pg_winter', draft: true }
+    );
     expect(on(canonical(drafted, `${SITE}/winter/`)).map((f) => f.code)).toEqual(['SEO_CANONICAL_TARGET_DRAFT']);
-    expect(on(canonical(run(state, { type: 'page.update', pageId: home, noindex: true }), `${SITE}/`)).map((f) => f.code)).toEqual(['SEO_CANONICAL_TARGET_NOINDEX']);
+    expect(on(canonical(run(state, { type: 'page.update', pageId: home, noindex: true }), `${SITE}/`)).map((f) => f.code)).toEqual([
+      'SEO_CANONICAL_TARGET_NOINDEX'
+    ]);
     // A page search engines are not to list, or a draft, is not judged.
     expect(on(run(canonical(state, 'not a url'), { type: 'page.update', pageId: services, noindex: true }))).toEqual([]);
     expect(on(run(canonical(state, `${SITE}/nowhere/`), { type: 'page.update', pageId: services, draft: true }))).toEqual([]);
     // A folder is judged whatever its name; a file is not.
     expect(on(canonical(state, `${SITE}/release-1.2/`)).map((f) => f.code)).toEqual(['SEO_CANONICAL_TARGET_MISSING']);
     // A post's leads to its own canonical URL field, for each kind of problem.
-    for (const [url, code] of [['not a url', 'SEO_CANONICAL_INVALID'], ['http://magazine.co.za/classes/', 'SEO_CANONICAL_INSECURE'], [`${SITE}/`, null]] as const) {
+    for (const [url, code] of [
+      ['not a url', 'SEO_CANONICAL_INVALID'],
+      ['http://magazine.co.za/classes/', 'SEO_CANONICAL_INSECURE'],
+      [`${SITE}/`, null]
+    ] as const) {
       const p = copy(state);
       p.collections.posts.entries.en_spring.seo = { canonical: url };
-      expect(on(p).map((f) => f.code), url).toEqual(code ? [code] : []);
+      expect(
+        on(p).map((f) => f.code),
+        url
+      ).toEqual(code ? [code] : []);
     }
     const post = copy(state);
     post.collections.posts.entries.en_spring.seo = { canonical: `${SITE}/gone/` };
-    expect(on(post)).toEqual([expect.objectContaining({ code: 'SEO_CANONICAL_TARGET_MISSING', owner: { kind: 'entry', id: 'en_spring' }, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'canonical' } })]);
+    expect(on(post)).toEqual([
+      expect.objectContaining({
+        code: 'SEO_CANONICAL_TARGET_MISSING',
+        owner: { kind: 'entry', id: 'en_spring' },
+        destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'canonical' }
+      })
+    ]);
     expect(destinationLabel({ kind: 'pageSeo', pageId: services, field: 'canonical' })).toBe('Go to canonical URL');
-    expect(destinationLabel({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'canonical' })).toBe('Go to canonical URL');
+    expect(destinationLabel({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'canonical' })).toBe(
+      'Go to canonical URL'
+    );
   });
 
   it('follows an old address kept working to the page it leads to', () => {
@@ -576,16 +1122,40 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     const { state } = auditSite();
     // Its only entry a draft, the index lists nothing.
     const empty = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true });
-    expect(only(empty, 'SEO_ARCHIVE_EMPTY')).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'content', owner: { kind: 'collection', id: 'posts' }, site: 'archive', aiFixable: false, message: expect.stringMatching(/publishes an index at \/blog\/ with no published entries to list\.$/) })]);
+    expect(only(empty, 'SEO_ARCHIVE_EMPTY')).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        pillar: 'content',
+        owner: { kind: 'collection', id: 'posts' },
+        site: 'archive',
+        aiFixable: false,
+        message: expect.stringMatching(/publishes an index at \/blog\/ with no published entries to list\.$/)
+      })
+    ]);
     expect(codes(empty)).not.toContain('SEO_ARCHIVE_UNLINKED');
     // With the header's Journal link gone, nothing leads to it: its own entry's text does not count.
     const unlinked = copy(state);
     const header = headerOf(unlinked);
     header.props.links = (header.props.links as Array<{ id: string }>).filter((i) => i.id !== 'i_journal');
-    expect(only(unlinked, 'SEO_ARCHIVE_UNLINKED')).toEqual([expect.objectContaining({ severity: 'warning', owner: { kind: 'collection', id: 'posts' }, site: 'incoming-links', aiFixable: true, message: expect.stringMatching(/^No link on the rest of the site leads to “.+”: neither its index at \/blog\/ nor any of its entries\.$/) })]);
+    expect(only(unlinked, 'SEO_ARCHIVE_UNLINKED')).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        owner: { kind: 'collection', id: 'posts' },
+        site: 'incoming-links',
+        aiFixable: true,
+        message: expect.stringMatching(
+          /^No link on the rest of the site leads to “.+”: neither its index at \/blog\/ nor any of its entries\.$/
+        )
+      })
+    ]);
     expect(codes(withLink(unlinked, { type: 'collection', target: 'posts' }))).toContain('SEO_ARCHIVE_UNLINKED');
     // A link from a page to one of its entries, to its index, or to its index's address does.
-    for (const link of [{ type: 'entry', target: 'en_spring' }, { type: 'collection', target: 'posts' }, { type: 'url', target: `${SITE}/blog/` }, { type: 'url', target: `${SITE}/blog/spring-pottery-classes/` }]) {
+    for (const link of [
+      { type: 'entry', target: 'en_spring' },
+      { type: 'collection', target: 'posts' },
+      { type: 'url', target: `${SITE}/blog/` },
+      { type: 'url', target: `${SITE}/blog/spring-pottery-classes/` }
+    ]) {
       const linked = copy(unlinked);
       addMenuItem(linked, 'Journal', link);
       expect(codes(linked), JSON.stringify(link)).not.toContain('SEO_ARCHIVE_UNLINKED');
@@ -597,10 +1167,30 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
       expect(codes(noIndex).filter((c) => c.startsWith('SEO_ARCHIVE'))).toEqual([]);
     }
     // A link in a page's own content counts; one in the collection's own entry layout does not.
-    const fromPage = run(unlinked, { type: 'node.insert', newNodeId: 'n_journal', owner: { kind: 'page', id: unlinked.site.homePageId }, parentId: null, componentId: 'cta.banner' }, { type: 'instance.setProp', owner: { kind: 'page', id: unlinked.site.homePageId }, nodeId: 'n_journal', prop: 'primaryLink', value: { type: 'collection', target: 'posts' } });
+    const fromPage = run(
+      unlinked,
+      {
+        type: 'node.insert',
+        newNodeId: 'n_journal',
+        owner: { kind: 'page', id: unlinked.site.homePageId },
+        parentId: null,
+        componentId: 'cta.banner'
+      },
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: unlinked.site.homePageId },
+        nodeId: 'n_journal',
+        prop: 'primaryLink',
+        value: { type: 'collection', target: 'posts' }
+      }
+    );
     expect(codes(fromPage)).not.toContain('SEO_ARCHIVE_UNLINKED');
     const layout = { kind: 'template', id: 'posts' } as const;
-    const fromLayout = run(unlinked, { type: 'node.insert', newNodeId: 'n_journal', owner: layout, parentId: null, componentId: 'cta.banner' }, { type: 'instance.setProp', owner: layout, nodeId: 'n_journal', prop: 'primaryLink', value: { type: 'collection', target: 'posts' } });
+    const fromLayout = run(
+      unlinked,
+      { type: 'node.insert', newNodeId: 'n_journal', owner: layout, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: layout, nodeId: 'n_journal', prop: 'primaryLink', value: { type: 'collection', target: 'posts' } }
+    );
     expect(codes(fromLayout)).toContain('SEO_ARCHIVE_UNLINKED');
     // A header only the collection's own pages show (every page hides it) brings no one in.
     const hidden = copy(unlinked);
@@ -616,7 +1206,13 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     header.props.links = (header.props.links as Array<{ id: string }>).filter((i) => i.id !== 'i_journal');
     const owner = { kind: 'page', id: unlinked.site.homePageId } as const;
     const looped = (field: 'link' | 'when' | null) => {
-      let s = run(unlinked, { type: 'node.insert', newNodeId: 'n_box', owner, parentId: null, primitive: 'container' }, { type: 'node.insert', newNodeId: 'n_loop', owner, parentId: 'n_box', primitive: 'repeat', query: { collectionId: 'posts' } }, { type: 'node.insert', newNodeId: 'n_card', owner, parentId: 'n_loop', primitive: 'container' }, { type: 'node.insert', newNodeId: 'n_view', owner, parentId: 'n_card', primitive: 'button', text: 'Read the post' });
+      let s = run(
+        unlinked,
+        { type: 'node.insert', newNodeId: 'n_box', owner, parentId: null, primitive: 'container' },
+        { type: 'node.insert', newNodeId: 'n_loop', owner, parentId: 'n_box', primitive: 'repeat', query: { collectionId: 'posts' } },
+        { type: 'node.insert', newNodeId: 'n_card', owner, parentId: 'n_loop', primitive: 'container' },
+        { type: 'node.insert', newNodeId: 'n_view', owner, parentId: 'n_card', primitive: 'button', text: 'Read the post' }
+      );
       if (field) s = run(s, { type: 'node.setBinding', owner, nodeId: 'n_view', field, binding: { $item: 'entryLink' } });
       return s;
     };
@@ -630,41 +1226,98 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     const s = run(
       state,
       { type: 'collection.create', collectionId: 'work', name: 'Work' },
-      { type: 'entry.create', collectionId: 'work', entryId: 'en_mill', title: 'The old mill', publishedAt: '2027-01-02', draft: false, excerpt: 'Restoring the old mill by the river, one beam at a time.' },
+      {
+        type: 'entry.create',
+        collectionId: 'work',
+        entryId: 'en_mill',
+        title: 'The old mill',
+        publishedAt: '2027-01-02',
+        draft: false,
+        excerpt: 'Restoring the old mill by the river, one beam at a time.'
+      },
       { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' },
       { type: 'node.insert', newNodeId: 'n_shop', owner: archive, parentId: null, componentId: 'cta.banner' },
-      { type: 'instance.setProp', owner: archive, nodeId: 'n_shop', prop: 'primaryLink', value: { type: 'url', target: 'https://shop.example/' } },
+      {
+        type: 'instance.setProp',
+        owner: archive,
+        nodeId: 'n_shop',
+        prop: 'primaryLink',
+        value: { type: 'url', target: 'https://shop.example/' }
+      },
       { type: 'node.insert', newNodeId: 'n_work', owner: archive, parentId: null, componentId: 'cta.banner' },
       { type: 'instance.setProp', owner: archive, nodeId: 'n_work', prop: 'primaryLink', value: { type: 'collection', target: 'work' } }
     );
-    expect(only(s, 'SEO_LINK_PLACEHOLDER')).toEqual([expect.objectContaining({ owner: archive, nodeId: 'n_shop', message: expect.stringMatching(/^The .+ index layout links to https:\/\/shop\.example\/, /), destination: { kind: 'element', owner: archive, nodeId: 'n_shop' } })]);
+    expect(only(s, 'SEO_LINK_PLACEHOLDER')).toEqual([
+      expect.objectContaining({
+        owner: archive,
+        nodeId: 'n_shop',
+        message: expect.stringMatching(/^The .+ index layout links to https:\/\/shop\.example\/, /),
+        destination: { kind: 'element', owner: archive, nodeId: 'n_shop' }
+      })
+    ]);
     expect(only(s, 'SEO_ARCHIVE_UNLINKED')).toEqual([]);
     for (const f of runSeoAudit(s)) expectValidDestination(s, f);
   });
 
   it('says when a local business has no address or service area, or no telephone number or opening hours, leading to Site details', () => {
     const { state } = auditSite();
-    const local = (identity: Record<string, unknown>) => only(run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', name: 'Riverside Studio', ...identity } as never }), 'SEO_LOCAL_BUSINESS_DETAILS_MISSING');
-    expect(local({})).toEqual([expect.objectContaining({ severity: 'warning', pillar: 'entity', site: 'identity.local', aiFixable: false, destination: { kind: 'site', field: 'identity' }, message: 'The site is published by a local business with no address or service area, and no telephone number or opening hours.' })]);
-    expect(local({ address: '12 River Road, Riverside' }).map((f) => f.message)).toEqual(['The site is published by a local business with no telephone number or opening hours.']);
-    expect(local({ telephone: '+27 21 555 0134', openingHours: ['Mo-Fr 09:00-17:00'] }).map((f) => f.message)).toEqual(['The site is published by a local business with no address or service area.']);
+    const local = (identity: Record<string, unknown>) =>
+      only(
+        run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', name: 'Riverside Studio', ...identity } as never }),
+        'SEO_LOCAL_BUSINESS_DETAILS_MISSING'
+      );
+    expect(local({})).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        pillar: 'entity',
+        site: 'identity.local',
+        aiFixable: false,
+        destination: { kind: 'site', field: 'identity' },
+        message: 'The site is published by a local business with no address or service area, and no telephone number or opening hours.'
+      })
+    ]);
+    expect(local({ address: '12 River Road, Riverside' }).map((f) => f.message)).toEqual([
+      'The site is published by a local business with no telephone number or opening hours.'
+    ]);
+    expect(local({ telephone: '+27 21 555 0134', openingHours: ['Mo-Fr 09:00-17:00'] }).map((f) => f.message)).toEqual([
+      'The site is published by a local business with no address or service area.'
+    ]);
     // A business that works where its customers are names the areas it serves instead of a street address (#2161).
     expect(local({ telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] })).toEqual([]);
     expect(local({ areaServed: ['Cape Town Southern Suburbs'], openingHours: ['Mo-Fr 08:00-17:00'] })).toEqual([]);
     expect(local({ address: '12 River Road, Riverside', areaServed: ['Riverside'], telephone: '+27 21 555 0134' })).toEqual([]);
-    expect(local({ areaServed: ['Cape Town Southern Suburbs'] }).map((f) => f.message)).toEqual(['The site is published by a local business with no telephone number or opening hours.']);
+    expect(local({ areaServed: ['Cape Town Southern Suburbs'] }).map((f) => f.message)).toEqual([
+      'The site is published by a local business with no telephone number or opening hours.'
+    ]);
     // A service area edited into the file in a shape the website can't use says nothing of where the business works.
     const unusableArea = copy(state);
-    unusableArea.site.identity = { kind: 'LocalBusiness', name: 'Riverside Studio', telephone: '+27 21 555 0134', areaServed: [42, 'x'.repeat(101)] } as never;
-    expect(only(unusableArea, 'SEO_LOCAL_BUSINESS_DETAILS_MISSING').map((f) => f.message)).toEqual(['The site is published by a local business with no address or service area.']);
-    expect(local({ address: '12 River Road, Riverside', email: 'hello@riverside-pottery.co.za' }).map((f) => f.message)).toEqual(['The site is published by a local business with no telephone number or opening hours.']);
+    unusableArea.site.identity = {
+      kind: 'LocalBusiness',
+      name: 'Riverside Studio',
+      telephone: '+27 21 555 0134',
+      areaServed: [42, 'x'.repeat(101)]
+    } as never;
+    expect(only(unusableArea, 'SEO_LOCAL_BUSINESS_DETAILS_MISSING').map((f) => f.message)).toEqual([
+      'The site is published by a local business with no address or service area.'
+    ]);
+    expect(local({ address: '12 River Road, Riverside', email: 'hello@riverside-pottery.co.za' }).map((f) => f.message)).toEqual([
+      'The site is published by a local business with no telephone number or opening hours.'
+    ]);
     const malformed = copy(state);
-    malformed.site.identity = { kind: 'LocalBusiness', name: 'Riverside Studio', address: '12 River Road, Riverside', telephone: 'call us', openingHours: ['whenever'] } as never;
+    malformed.site.identity = {
+      kind: 'LocalBusiness',
+      name: 'Riverside Studio',
+      address: '12 River Road, Riverside',
+      telephone: 'call us',
+      openingHours: ['whenever']
+    } as never;
     expect(codes(malformed)).toContain('SEO_LOCAL_BUSINESS_DETAILS_MISSING');
     expect(local({ address: '12 River Road, Riverside', telephone: '+27 21 555 0134' })).toEqual([]);
     expect(local({ address: '12 River Road, Riverside', openingHours: ['Mo-Fr 09:00-17:00'] })).toEqual([]);
     // An organization or a person needs neither.
-    expect(codes(run(state, { type: 'site.update', identity: { kind: 'Person', name: 'Ann Potter' } }))).not.toContain('SEO_LOCAL_BUSINESS_DETAILS_MISSING');
+    expect(codes(run(state, { type: 'site.update', identity: { kind: 'Person', name: 'Ann Potter' } }))).not.toContain(
+      'SEO_LOCAL_BUSINESS_DETAILS_MISSING'
+    );
   });
 });
 
@@ -673,11 +1326,24 @@ describe('the audit runner', () => {
     const { state } = auditSite();
     const entity: SeoAuditRule = {
       id: 'entity-identity',
-      check: () => [{ severity: 'warning', code: 'SEO_ENTITY_MISSING', message: 'The site does not say who runs it.', pillar: 'entity', explanation: 'Answer engines check a site’s identity before citing it.', aiFixable: false }]
+      check: () => [
+        {
+          severity: 'warning',
+          code: 'SEO_ENTITY_MISSING',
+          message: 'The site does not say who runs it.',
+          pillar: 'entity',
+          explanation: 'Answer engines check a site’s identity before citing it.',
+          aiFixable: false
+        }
+      ]
     };
     expect(runSeoAudit(state, [entity]).map((f) => f.code)).toEqual(['SEO_ENTITY_MISSING']);
     // Its findings take their place among the baseline's by pillar.
-    expect(runSeoAudit(run(state, { type: 'site.update', favicon: null, baseUrl: '' }), [entity]).map((f) => f.code)).toEqual(['SEO_BASE_URL_MISSING', 'SEO_ENTITY_MISSING', 'SEO_FAVICON_MISSING']);
+    expect(runSeoAudit(run(state, { type: 'site.update', favicon: null, baseUrl: '' }), [entity]).map((f) => f.code)).toEqual([
+      'SEO_BASE_URL_MISSING',
+      'SEO_ENTITY_MISSING',
+      'SEO_FAVICON_MISSING'
+    ]);
     expect(() => runSeoAudit(state, [entity, entity])).toThrow(/both called entity-identity/);
     expect(() => runSeoAudit(state, [{ id: BASELINE_SEO_RULES[0].id, check: () => [] }])).toThrow(/both called/);
     // The same finding from two rules is listed once.
@@ -706,7 +1372,9 @@ describe('editor destinations for SEO findings', () => {
     const { state, services } = auditSite();
     expect(destinationLabel({ kind: 'pageSeo', pageId: services, field: 'title' })).toBe('Go to Search & sharing');
     expect(destinationLabel({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'excerpt' })).toBe('Open post');
-    expect(destinationLabel({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body', picture: 2 })).toBe('Go to picture');
+    expect(destinationLabel({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body', picture: 2 })).toBe(
+      'Go to picture'
+    );
     expect(destinationLabel({ kind: 'element', owner: { kind: 'shell', id: 'header' }, nodeId: 'n1' })).toBe('Show on page');
     for (const destination of [
       { kind: 'pageSeo', pageId: services, field: 'title' },
@@ -723,7 +1391,12 @@ describe('the header’s search link counts as a link to the Search page (#3279)
     const s = run(
       state,
       { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' },
-      { type: 'page.update', pageId: 'pg_search', seoTitle: 'Search the studio · Riverside Studio', description: 'Search every page and post of the Riverside Studio website by the words you are looking for.' },
+      {
+        type: 'page.update',
+        pageId: 'pg_search',
+        seoTitle: 'Search the studio · Riverside Studio',
+        description: 'Search every page and post of the Riverside Studio website by the words you are looking for.'
+      },
       { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 }
     );
     const header = headerOf(s);

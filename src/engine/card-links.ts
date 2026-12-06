@@ -113,7 +113,14 @@ interface Pass {
   cycles: number;
 }
 
-const newPass = (state: ProjectState): Pass => ({ state, intrinsic: new Map(), rendered: new Map(), cardSlots: new Map(), open: new Set(), cycles: 0 });
+const newPass = (state: ProjectState): Pass => ({
+  state,
+  intrinsic: new Map(),
+  rendered: new Map(),
+  cardSlots: new Map(),
+  open: new Set(),
+  cycles: 0
+});
 
 /** Memoized per definition, with a definition that contains itself given `empty`. */
 function once<T>(pass: Pass, memo: Map<string, T>, key: string, empty: T, work: () => T): T {
@@ -179,7 +186,13 @@ function interactiveTag(def: ComponentDefinition | undefined, n: ElementNode): b
  * control). A managed component counts by its own content, and by the content its placement gives the slots it
  * renders. A slot of the definition being read is judged where that definition is placed.
  */
-function firstInteractive(pass: Pass, def: ComponentDefinition | undefined, tree: NodeTree, ids: string[], path = new Set<string>()): string | null {
+function firstInteractive(
+  pass: Pass,
+  def: ComponentDefinition | undefined,
+  tree: NodeTree,
+  ids: string[],
+  path = new Set<string>()
+): string | null {
   for (const id of ids) {
     const n = tree.nodes[id];
     // A hand-edited tree can list a node under itself: a node already being read further up is skipped.
@@ -203,7 +216,8 @@ function firstInteractive(pass: Pass, def: ComponentDefinition | undefined, tree
           break;
         case 'text':
           // Bound rich text takes whatever its placement writes, links included.
-          if (n.rich && (isBinding(n.text) || richHasLink(n.text))) return n.name ? describe(n) : isBinding(n.text) ? 'rich text, which can hold links' : 'rich text with links';
+          if (n.rich && (isBinding(n.text) || richHasLink(n.text)))
+            return n.name ? describe(n) : isBinding(n.text) ? 'rich text, which can hold links' : 'rich text with links';
           break;
         case 'instance': {
           const placed = pass.state.components[n.definitionId];
@@ -249,13 +263,15 @@ function cardSlots(pass: Pass, def: ComponentDefinition): Map<string, CardRef[]>
         seen.add(id);
         if (n.kind === 'slot' && cards.length) add(n.slot, cards);
         if (n.kind === 'slot') walk(slotFallback(n), cards);
-        if (n.kind === 'element' || n.kind === 'repeat') walk(n.children, isCardLink(n) ? mergeCards(cards, [{ owner: { kind: 'component', id: def.id }, cardId: n.id }]) : cards);
+        if (n.kind === 'element' || n.kind === 'repeat')
+          walk(n.children, isCardLink(n) ? mergeCards(cards, [{ owner: { kind: 'component', id: def.id }, cardId: n.id }]) : cards);
         if (n.kind === 'instance') {
           const nested = pass.state.components[n.definitionId];
           if (!nested) continue;
           const shown = renderedSlots(pass, nested);
           const inner = cardSlots(pass, nested);
-          for (const slot of Object.keys(n.slots ?? {})) if (shown.has(slot)) walk(slotChildren(n, slot), mergeCards(cards, inner.get(slot) ?? []));
+          for (const slot of Object.keys(n.slots ?? {}))
+            if (shown.has(slot)) walk(slotChildren(n, slot), mergeCards(cards, inner.get(slot) ?? []));
         }
       }
     };
@@ -275,7 +291,10 @@ export function cardLinkProblems(state: ProjectState): CardProblem[] {
  * components. `cycles` says whether the pass so far met a definition that contains itself, after which each tree's
  * problems depend on the trees read before it.
  */
-export function cardLinkChecker(state: ProjectState): { check: (t: { owner: OwnerRef; tree: NodeTree; label: string }) => CardProblem[]; cycles: () => boolean } {
+export function cardLinkChecker(state: ProjectState): {
+  check: (t: { owner: OwnerRef; tree: NodeTree; label: string }) => CardProblem[];
+  cycles: () => boolean;
+} {
   const pass = newPass(state);
   return {
     check: ({ owner, tree, label }) => {

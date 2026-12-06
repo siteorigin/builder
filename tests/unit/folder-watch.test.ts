@@ -142,51 +142,60 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     expect(errors).toEqual([]);
   });
 
-  it.runIf(process.platform === 'darwin' || process.platform === 'win32')('reports changes in nested folders through the native watch', async () => {
-    const dir = temp();
-    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
-    const { events, errors } = start(dir, {});
-    await untilWatching(dir, events);
-    await reported(events, dir, join('a', 'b', 'page.json'));
-    expect(errors).toEqual([]);
-  });
-
-  it.runIf(process.platform === 'darwin' || process.platform === 'win32')('leaves a folder with folders in it free to be moved under the native watch', async () => {
-    // Windows will not rename a folder while anything inside it is held open: the native watch holds only the folder
-    // watched, so the folders of an open project can still be moved there.
-    const dir = temp();
-    const outside = temp();
-    mkdirSync(join(dir, 'sub', 'deep'), { recursive: true });
-    mkdirSync(join(outside, 'other', 'deep'), { recursive: true });
-    const { events, errors } = start(dir, {});
-    await untilWatching(dir, events);
-    await reported(events, dir, join('sub', 'deep', 'seen.txt'));
-    renameSync(join(dir, 'sub'), join(outside, 'aside'));
-    renameSync(join(outside, 'other'), join(dir, 'sub'));
-    await reported(events, dir, join('sub', 'deep', 'later.txt'));
-    expect(errors).toEqual([]);
-  });
-
-  it.runIf(process.platform === 'darwin' || process.platform === 'win32')('tells of the folder itself removed through the native watch a few times, not without end', async () => {
-    const dir = join(temp(), 'watched');
-    mkdirSync(join(dir, 'a'), { recursive: true });
-    const { w, events, errors } = start(dir, {});
-    const closed = vi.fn();
-    w.on('close', closed);
-    await untilWatching(dir, events);
-    const seen = events.length;
-    rmSync(dir, { recursive: true });
-    await settle(1000);
-    // Windows tells of it by its full path, and again many thousands of times a second until the watch is closed.
-    expect(events.length - seen).toBeLessThan(20);
-    expect(events.filter((e) => e && isAbsolute(e))).toEqual([]);
-    if (process.platform === 'win32') {
-      // As the tree tells of it: once, under an empty name, ending the watch.
-      expect(events.slice(seen).filter((e) => e === '')).toHaveLength(1);
-      expect(closed).toHaveBeenCalledTimes(1);
+  it.runIf(process.platform === 'darwin' || process.platform === 'win32')(
+    'reports changes in nested folders through the native watch',
+    async () => {
+      const dir = temp();
+      mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+      const { events, errors } = start(dir, {});
+      await untilWatching(dir, events);
+      await reported(events, dir, join('a', 'b', 'page.json'));
+      expect(errors).toEqual([]);
     }
-    expect(errors).toEqual([]);
-  });
+  );
+
+  it.runIf(process.platform === 'darwin' || process.platform === 'win32')(
+    'leaves a folder with folders in it free to be moved under the native watch',
+    async () => {
+      // Windows will not rename a folder while anything inside it is held open: the native watch holds only the folder
+      // watched, so the folders of an open project can still be moved there.
+      const dir = temp();
+      const outside = temp();
+      mkdirSync(join(dir, 'sub', 'deep'), { recursive: true });
+      mkdirSync(join(outside, 'other', 'deep'), { recursive: true });
+      const { events, errors } = start(dir, {});
+      await untilWatching(dir, events);
+      await reported(events, dir, join('sub', 'deep', 'seen.txt'));
+      renameSync(join(dir, 'sub'), join(outside, 'aside'));
+      renameSync(join(outside, 'other'), join(dir, 'sub'));
+      await reported(events, dir, join('sub', 'deep', 'later.txt'));
+      expect(errors).toEqual([]);
+    }
+  );
+
+  it.runIf(process.platform === 'darwin' || process.platform === 'win32')(
+    'tells of the folder itself removed through the native watch a few times, not without end',
+    async () => {
+      const dir = join(temp(), 'watched');
+      mkdirSync(join(dir, 'a'), { recursive: true });
+      const { w, events, errors } = start(dir, {});
+      const closed = vi.fn();
+      w.on('close', closed);
+      await untilWatching(dir, events);
+      const seen = events.length;
+      rmSync(dir, { recursive: true });
+      await settle(1000);
+      // Windows tells of it by its full path, and again many thousands of times a second until the watch is closed.
+      expect(events.length - seen).toBeLessThan(20);
+      expect(events.filter((e) => e && isAbsolute(e))).toEqual([]);
+      if (process.platform === 'win32') {
+        // As the tree tells of it: once, under an empty name, ending the watch.
+        expect(events.slice(seen).filter((e) => e === '')).toHaveLength(1);
+        expect(closed).toHaveBeenCalledTimes(1);
+      }
+      expect(errors).toEqual([]);
+    }
+  );
 
   it('watches a folder made after it started, and reports what the folder already held', async () => {
     const dir = temp();
@@ -196,7 +205,9 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     mkdirSync(join(dir, 'new', 'deep'), { recursive: true });
     writeFileSync(join(dir, 'new', 'early.txt'), '');
     writeFileSync(join(dir, 'new', 'deep', 'early.txt'), '');
-    await vi.waitFor(() => expect(events).toEqual(expect.arrayContaining([join('new', 'early.txt'), join('new', 'deep', 'early.txt')])), { timeout: 15_000 });
+    await vi.waitFor(() => expect(events).toEqual(expect.arrayContaining([join('new', 'early.txt'), join('new', 'deep', 'early.txt')])), {
+      timeout: 15_000
+    });
     await reported(events, dir, join('new', 'deep', 'later.txt'));
     expect(errors).toEqual([]);
   });
@@ -310,7 +321,8 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     let failed = 0;
     vi.spyOn(fs, 'readdirSync').mockImplementation(((path: fs.PathLike, options?: unknown) => {
       // As Node fails a typed listing where the file system does not say what an entry is and one just went.
-      if (String(path) === dir && (options as { withFileTypes?: boolean } | undefined)?.withFileTypes && !failed++) throw Object.assign(new Error('ENOENT: no such file or directory, lstat'), { code: 'ENOENT' });
+      if (String(path) === dir && (options as { withFileTypes?: boolean } | undefined)?.withFileTypes && !failed++)
+        throw Object.assign(new Error('ENOENT: no such file or directory, lstat'), { code: 'ENOENT' });
       return (readdir as (...args: unknown[]) => unknown)(path, options);
     }) as typeof fs.readdirSync);
     const { events, errors } = start(dir);
@@ -326,7 +338,11 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     const watch = fs.watch;
     const closes: Array<ReturnType<typeof vi.spyOn>> = [];
     vi.spyOn(fs, 'watch').mockImplementation(((path: fs.PathLike, ...rest: unknown[]) => {
-      if (String(path) === join(dir, 'full')) throw Object.assign(new Error(`ENOSPC: System limit for number of file watchers reached, watch '${String(path)}'`), { code: 'ENOSPC', syscall: 'watch' });
+      if (String(path) === join(dir, 'full'))
+        throw Object.assign(new Error(`ENOSPC: System limit for number of file watchers reached, watch '${String(path)}'`), {
+          code: 'ENOSPC',
+          syscall: 'watch'
+        });
       const w = (watch as (...args: unknown[]) => fs.FSWatcher)(path, ...rest);
       closes.push(vi.spyOn(w, 'close'));
       return w;
@@ -353,7 +369,8 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     mkdirSync(join(dir, 'old', 'full'), { recursive: true });
     const watch = fs.watch;
     vi.spyOn(fs, 'watch').mockImplementation(((path: fs.PathLike, ...rest: unknown[]) => {
-      if (String(path) === join(dir, 'old', 'full')) throw Object.assign(new Error('ENOSPC: System limit for number of file watchers reached'), { code: 'ENOSPC' });
+      if (String(path) === join(dir, 'old', 'full'))
+        throw Object.assign(new Error('ENOSPC: System limit for number of file watchers reached'), { code: 'ENOSPC' });
       return (watch as (...args: unknown[]) => fs.FSWatcher)(path, ...rest);
     }) as typeof fs.watch);
     const { errors } = start(dir);
@@ -361,36 +378,45 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     await vi.waitFor(() => expect(errors.map((e) => e.code)).toEqual(['ENOSPC']));
   });
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('ends with an error when a folder in it cannot be read (EACCES)', async () => {
-    const dir = temp();
-    const { events, errors } = start(dir);
-    await untilWatching(dir, events);
-    mkdirSync(join(dir, 'locked'), { mode: 0 });
-    await vi.waitFor(() => expect(errors).toHaveLength(1), { timeout: 15_000 });
-    expect(errors[0].code).toBe('EACCES');
-  });
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'ends with an error when a folder in it cannot be read (EACCES)',
+    async () => {
+      const dir = temp();
+      const { events, errors } = start(dir);
+      await untilWatching(dir, events);
+      mkdirSync(join(dir, 'locked'), { mode: 0 });
+      await vi.waitFor(() => expect(errors).toHaveLength(1), { timeout: 15_000 });
+      expect(errors[0].code).toBe('EACCES');
+    }
+  );
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('ends with an error when a watched folder becomes unreadable (EACCES)', async () => {
-    const dir = temp();
-    mkdirSync(join(dir, 'locked'));
-    const { events, errors } = start(dir);
-    await untilWatching(dir, events);
-    fs.chmodSync(join(dir, 'locked'), 0);
-    // A folder made beside it makes the tree be read again, wherever a permission change is not told.
-    mkdirSync(join(dir, 'nudge'));
-    await vi.waitFor(() => expect(errors).toHaveLength(1), { timeout: 15_000 });
-    expect(errors[0].code).toBe('EACCES');
-  });
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'ends with an error when a watched folder becomes unreadable (EACCES)',
+    async () => {
+      const dir = temp();
+      mkdirSync(join(dir, 'locked'));
+      const { events, errors } = start(dir);
+      await untilWatching(dir, events);
+      fs.chmodSync(join(dir, 'locked'), 0);
+      // A folder made beside it makes the tree be read again, wherever a permission change is not told.
+      mkdirSync(join(dir, 'nudge'));
+      await vi.waitFor(() => expect(errors).toHaveLength(1), { timeout: 15_000 });
+      expect(errors[0].code).toBe('EACCES');
+    }
+  );
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('ends with an error when the watched folder itself becomes unreadable (EACCES)', async () => {
-    const dir = temp();
-    mkdirSync(join(dir, 'a'));
-    const { events, errors } = start(dir);
-    await untilWatching(dir, events);
-    // Still searchable and writable, but its list of files cannot be read.
-    fs.chmodSync(dir, 0o300);
-    await vi.waitFor(() => expect(errors.map((e) => e.code)).toEqual(['EACCES']), { timeout: 15_000 });
-  });
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'ends with an error when the watched folder itself becomes unreadable (EACCES)',
+    async () => {
+      const dir = temp();
+      mkdirSync(join(dir, 'a'));
+      const { events, errors } = start(dir);
+      await untilWatching(dir, events);
+      // Still searchable and writable, but its list of files cannot be read.
+      fs.chmodSync(dir, 0o300);
+      await vi.waitFor(() => expect(errors.map((e) => e.code)).toEqual(['EACCES']), { timeout: 15_000 });
+    }
+  );
 
   it('opens no watch once a listener closed it while being told of a new folder', async () => {
     const dir = temp();
@@ -402,10 +428,14 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
       return w;
     }) as typeof fs.watch);
     const events: Array<string | null> = [];
-    const w = watchTree(dir, (_e, file) => {
-      events.push(file);
-      if (file === 'new') w.close();
-    }, TREE);
+    const w = watchTree(
+      dir,
+      (_e, file) => {
+        events.push(file);
+        if (file === 'new') w.close();
+      },
+      TREE
+    );
     watches.push(w);
     await untilWatching(dir, events);
     mkdirSync(join(dir, 'new', 'deep'), { recursive: true });

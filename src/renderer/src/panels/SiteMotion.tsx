@@ -1,4 +1,12 @@
-import { APPEAR_PRESETS, MOTION_SPEEDS, PAGE_TRANSITIONS, type MotionSpeed, type PageTransition, type ProjectState, type SiteMotion } from '@shared/types';
+import {
+  APPEAR_PRESETS,
+  MOTION_SPEEDS,
+  PAGE_TRANSITIONS,
+  type MotionSpeed,
+  type PageTransition,
+  type ProjectState,
+  type SiteMotion
+} from '@shared/types';
 import { findTheme } from '@catalogue/index';
 import { resolveSiteMotion, themeMotion } from '@catalogue/motion';
 import type { ReactNode } from 'react';
@@ -91,7 +99,11 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
         </p>
       )}
       <Field label="Entrance style" hint="How each page’s sections come in, unless a section or its design chooses its own.">
-        <select className="select sm" value={motion.entrance} onChange={(e) => choose({ entrance: e.target.value as SiteMotion['entrance'] }, 'Change entrance style')}>
+        <select
+          className="select sm"
+          value={motion.entrance}
+          onChange={(e) => choose({ entrance: e.target.value as SiteMotion['entrance'] }, 'Change entrance style')}
+        >
           <option value="none">None</option>
           {APPEAR_PRESETS.map((p) => (
             <option key={p} value={p}>
@@ -101,7 +113,11 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
         </select>
       </Field>
       <Field label="Speed" hint="How quickly sections and containers come in.">
-        <select className="select sm" value={motion.speed} onChange={(e) => choose({ speed: e.target.value as MotionSpeed }, 'Change motion speed')}>
+        <select
+          className="select sm"
+          value={motion.speed}
+          onChange={(e) => choose({ speed: e.target.value as MotionSpeed }, 'Change motion speed')}
+        >
           {MOTION_SPEEDS.map((s) => (
             <option key={s} value={s}>
               {SPEED_LABELS[s]}
@@ -109,8 +125,15 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
           ))}
         </select>
       </Field>
-      <Field label="Page transition" hint="How one page gives way to the next as a visitor follows a link, on the published site. Back and Forward, and the editor’s preview, change at once.">
-        <select className="select sm" value={motion.pageTransition ?? 'none'} onChange={(e) => choose({ pageTransition: e.target.value as PageTransition }, 'Change page transition')}>
+      <Field
+        label="Page transition"
+        hint="How one page gives way to the next as a visitor follows a link, on the published site. Back and Forward, and the editor’s preview, change at once."
+      >
+        <select
+          className="select sm"
+          value={motion.pageTransition ?? 'none'}
+          onChange={(e) => choose({ pageTransition: e.target.value as PageTransition }, 'Change page transition')}
+        >
           {PAGE_TRANSITIONS.map((t) => (
             <option key={t} value={t}>
               {TRANSITION_LABELS[t]}
@@ -118,7 +141,10 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
           ))}
         </select>
       </Field>
-      <p className="field-hint">Visitors who ask for reduced motion see everything in place, without animation. The entrance style never animates the header, footer or navigation.</p>
+      <p className="field-hint">
+        Visitors who ask for reduced motion see everything in place, without animation. The entrance style never animates the header, footer
+        or navigation.
+      </p>
     </div>
   );
 }

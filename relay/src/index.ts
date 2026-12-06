@@ -2,7 +2,14 @@ import { newRoomId, PREVIEW_HOST_LABEL_RE, previewHostLabel } from '../../src/sh
 import { DISPLAY_NAME_MAX, LIVE_PROTOCOL_VERSION, MAX_PREVIEW_HEADERS, ROOM_ID_RE } from '../../src/shared/live/limits';
 import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewTarget } from '../../src/shared/live/preview';
 import { NOTE_TEXT_MAX } from '../../src/shared/live/notes';
-import { formatInviteLink, HOST_SOCKET_PATH, PREVIEW_ADMISSION_PATH, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '../../src/shared/live/relay-url';
+import {
+  formatInviteLink,
+  HOST_SOCKET_PATH,
+  PREVIEW_ADMISSION_PATH,
+  relaySocketUrl,
+  roomPreviewOrigin,
+  roomSocketPath
+} from '../../src/shared/live/relay-url';
 import { MAX_ADMISSION_BODY_BYTES, previewCookieName, previewCookieValues } from './admission';
 import { hasSigningKey, relayOrigin, type Env } from './config';
 import { escapeHtml } from '../../src/shared/status-page';
@@ -59,7 +66,13 @@ async function answer(request: Request, env: Env): Promise<Response> {
   if (wantsFramedPage(request)) return framedRefusalPage(request, response, kind, null);
   if (!wantsPage(request)) return response;
   const room = !preview && kind === 'room-address' ? `/s/${url.pathname.split('/')[2]}` : null;
-  return refusalPage(request, response, kind, markFor(url, origin, preview), room ? { label: 'Open the invite link', href: room } : undefined);
+  return refusalPage(
+    request,
+    response,
+    kind,
+    markFor(url, origin, preview),
+    room ? { label: 'Open the invite link', href: room } : undefined
+  );
 }
 
 /**
@@ -88,7 +101,8 @@ function toHttps(request: Request, url: URL, origin: string): Response | null {
  * relay serves, the preview's styles, scripts and images among it, is left as it was, and compressed.
  */
 function untransformed(response: Response): Response {
-  if (response.webSocket || !/^(text\/html|application\/xhtml\+xml)\s*(;|$)/i.test(response.headers.get('content-type') ?? '')) return response;
+  if (response.webSocket || !/^(text\/html|application\/xhtml\+xml)\s*(;|$)/i.test(response.headers.get('content-type') ?? ''))
+    return response;
   const cache = response.headers.get('cache-control');
   if (cache?.split(',').some((directive) => directive.trim().toLowerCase() === 'no-transform')) return response;
   // A copy, as a response from a Durable Object or a rewriter may not be changed; it keeps the body, status and reason.
@@ -122,7 +136,8 @@ function negotiable(request: Request): boolean {
 function refusalKind(url: URL, preview: PreviewHost | null, status: number, onRelay: boolean): RefusalKind {
   if (status >= 500) return 'unavailable';
   if (preview && status === 401) return 'preview-private';
-  if (!preview && url.pathname.startsWith('/s/')) return status === 404 && !onRelay ? 'not-found' : ROOM_ID_RE.test(url.pathname.split('/')[2]) ? 'room-address' : 'invite-not-found';
+  if (!preview && url.pathname.startsWith('/s/'))
+    return status === 404 && !onRelay ? 'not-found' : ROOM_ID_RE.test(url.pathname.split('/')[2]) ? 'room-address' : 'invite-not-found';
   return 'not-found';
 }
 
@@ -172,7 +187,8 @@ async function previewRoute(request: Request, env: Env, url: URL, host: PreviewH
 /** Whether a request is a WebSocket upgrade, or the answer to give one that is not. */
 function upgradeProblem(request: Request): Response | null {
   if (request.method !== 'GET') return textResponse(405, 'Open this address as a WebSocket.', { allow: 'GET' });
-  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return textResponse(426, 'Open this address as a WebSocket.', { upgrade: 'websocket' });
+  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket')
+    return textResponse(426, 'Open this address as a WebSocket.', { upgrade: 'websocket' });
   return null;
 }
 
@@ -192,7 +208,10 @@ async function connect(request: Request, env: Env, roomId: string): Promise<Resp
   if (problem) return problem;
   // Per address and room, so one invitee opening socket after socket cannot crowd out the rest of the room.
   const { success } = await env.ROOM_CONNECT_LIMITER.limit({ key: `${roomId}:${request.headers.get('cf-connecting-ip') || 'unknown'}` });
-  if (!success) return textResponse(429, 'Too many connections to this live session from this address. Try again in a minute.', { 'retry-after': '60' });
+  if (!success)
+    return textResponse(429, 'Too many connections to this live session from this address. Try again in a minute.', {
+      'retry-after': '60'
+    });
   return (await roomObject(env, roomId)).fetch(roomRequest('/connect', roomId, { headers: { upgrade: 'websocket' } }));
 }
 
@@ -212,10 +231,17 @@ function admissionCors(host: PreviewHost): Record<string, string> {
 /** The viewer's redemption is a JSON POST from its own origin to the preview's, so the browser asks first. */
 function admissionPreflight(request: Request, host: PreviewHost): Response {
   const asked = request.headers.get('access-control-request-method');
-  if (request.headers.get('origin') !== host.viewerOrigin || asked !== 'POST') return textResponse(403, 'Only this live session’s viewer can redeem its preview tickets.', { vary: 'Origin' });
+  if (request.headers.get('origin') !== host.viewerOrigin || asked !== 'POST')
+    return textResponse(403, 'Only this live session’s viewer can redeem its preview tickets.', { vary: 'Origin' });
   return new Response(null, {
     status: 204,
-    headers: { ...admissionCors(host), 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '600', 'cache-control': 'no-store' }
+    headers: {
+      ...admissionCors(host),
+      'access-control-allow-methods': 'POST',
+      'access-control-allow-headers': 'content-type',
+      'access-control-max-age': '600',
+      'cache-control': 'no-store'
+    }
   });
 }
 
@@ -223,13 +249,19 @@ async function admission(request: Request, env: Env, url: URL, host: PreviewHost
   // A browser always names the page asking; any page but the room's viewer is refused. A client with no Origin (the
   // app's own main process, the tests) holds the ticket itself, and the ticket is what is checked.
   const origin = request.headers.get('origin');
-  if (origin !== null && origin !== host.viewerOrigin) return textResponse(403, 'Only this live session’s viewer can redeem its preview tickets.', { vary: 'Origin' });
+  if (origin !== null && origin !== host.viewerOrigin)
+    return textResponse(403, 'Only this live session’s viewer can redeem its preview tickets.', { vary: 'Origin' });
   const cors = origin === null ? {} : admissionCors(host);
-  if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? '')) return textResponse(415, 'Send the ticket as JSON.', cors);
+  if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? ''))
+    return textResponse(415, 'Send the ticket as JSON.', cors);
   const body = await readBoundedText(request, MAX_ADMISSION_BODY_BYTES);
   if (body === null) return textResponse(413, 'That request is too large.', cors);
   const response = await env.ROOMS.get(env.ROOMS.idFromName(host.label)).fetch(
-    roomRequest('/admission', null, { method: 'POST', headers: { 'content-type': 'application/json', [INTERNAL_HEADERS.secure]: isHttps(request, url) ? '1' : '0' }, body })
+    roomRequest('/admission', null, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', [INTERNAL_HEADERS.secure]: isHttps(request, url) ? '1' : '0' },
+      body
+    })
   );
   if (origin === null) return response;
   const headers = new Headers(response.headers);
@@ -272,9 +304,17 @@ async function preview(request: Request, env: Env, url: URL, host: PreviewHost):
   // A page for the viewer's frame is always asked for whole, so what comes back is a page the bridge can be added to:
   // never a 304 that would bring back a copy the browser kept without it, nor part of one.
   const framed = request.headers.get('sec-fetch-dest') === 'iframe';
-  if (values.length === 0) return framed ? framedRefusalPage(request, { status: 401, headers: new Headers() }, 'preview-private', bridgeUrl(url)) : textResponse(401, 'Join this live session to see its preview.');
+  if (values.length === 0)
+    return framed
+      ? framedRefusalPage(request, { status: 401, headers: new Headers() }, 'preview-private', bridgeUrl(url))
+      : textResponse(401, 'Join this live session to see its preview.');
   const name = previewCookieName(secure);
-  const headers: Record<string, string> = { cookie: values.map((value) => `${name}=${value}`).join('; '), [INTERNAL_HEADERS.method]: request.method, [INTERNAL_HEADERS.target]: target, [INTERNAL_HEADERS.secure]: secure ? '1' : '0' };
+  const headers: Record<string, string> = {
+    cookie: values.map((value) => `${name}=${value}`).join('; '),
+    [INTERNAL_HEADERS.method]: request.method,
+    [INTERNAL_HEADERS.target]: target,
+    [INTERNAL_HEADERS.secure]: secure ? '1' : '0'
+  };
   let passed = 0;
   for (const [headerName, value] of request.headers) {
     if (framed && FRAMED_DROPPED_HEADERS.has(headerName)) continue;
@@ -283,7 +323,9 @@ async function preview(request: Request, env: Env, url: URL, host: PreviewHost):
       passed++;
     }
   }
-  const response = await env.ROOMS.get(env.ROOMS.idFromName(host.label)).fetch(roomRequest('/preview', null, { headers, signal: request.signal }));
+  const response = await env.ROOMS.get(env.ROOMS.idFromName(host.label)).fetch(
+    roomRequest('/preview', null, { headers, signal: request.signal })
+  );
   // The room names the page each of its own answers is shown as, so a host's own 401 or 404 page is never taken for
   // one, and marks the refusals among them (a cookie it no longer honours, access that ended), which the viewer's frame
   // reports as such. The marks are the relay's own and never leave it.
@@ -329,8 +371,15 @@ const PREVIEW_BRIDGE_PATH = '/__siteorigin/live.js';
 function withReloadBridge(request: Request, url: URL, response: Response): Response {
   const type = response.headers.get('content-type') ?? '';
   const charset = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(type)?.[1].toLowerCase();
-  const bodyless = response.status < 200 || response.status === 204 || response.status === 206 || (response.status >= 300 && response.status < 400);
-  if (request.method !== 'GET' || bodyless || !/^text\/html\s*(;|$)/i.test(type) || (charset !== undefined && charset !== 'utf-8' && charset !== 'utf8')) return response;
+  const bodyless =
+    response.status < 200 || response.status === 204 || response.status === 206 || (response.status >= 300 && response.status < 400);
+  if (
+    request.method !== 'GET' ||
+    bodyless ||
+    !/^text\/html\s*(;|$)/i.test(type) ||
+    (charset !== undefined && charset !== 'utf-8' && charset !== 'utf8')
+  )
+    return response;
   const headers = new Headers(response.headers);
   for (const name of ['content-length', 'etag', 'last-modified', 'accept-ranges']) headers.delete(name);
   const tag = `<script src="${url.origin}${PREVIEW_BRIDGE_PATH}"></script>`;
@@ -362,7 +411,8 @@ function homePage(request: Request, relay: string): Response {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'public, max-age=300',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'content-security-policy':
+        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff'
     }
@@ -407,7 +457,10 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
   try {
     previewOrigin = await roomPreviewOrigin(relay, roomId);
   } catch (error) {
-    return textResponse(503, `This relay cannot serve live sessions at this address: ${error instanceof Error ? error.message : String(error)}`);
+    return textResponse(
+      503,
+      `This relay cannot serve live sessions at this address: ${error instanceof Error ? error.message : String(error)}`
+    );
   }
   const socketUrl = relaySocketUrl(relay, roomSocketPath(roomId));
   const attrs = {

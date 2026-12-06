@@ -11,7 +11,15 @@ import { fileURLToPath } from 'node:url';
 import type { WebsiteTools } from '@shared/api';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { envNameProblem, isPublicEnvName } from '@shared/endpoint-env';
-import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, PREVIEW_STEP_LIMIT_MS, formatStepTime, previewStepPhrase, type PreviewStartMark, type PreviewStartStep } from '@shared/preview-start';
+import {
+  PREVIEW_START_LABELS,
+  PREVIEW_START_STEPS,
+  PREVIEW_STEP_LIMIT_MS,
+  formatStepTime,
+  previewStepPhrase,
+  type PreviewStartMark,
+  type PreviewStartStep
+} from '@shared/preview-start';
 import { safeJoin, sha } from '../project/fsutil';
 import { trace } from '../trace';
 import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
@@ -19,11 +27,33 @@ import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../
 import { canonicalDir } from '../../runtime/policy';
 import { LineTail } from './line-tail';
 import { NPM_STALLED, runNpmProcess, type NpmError } from './npm-run';
-import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockAsAsked, lockedPackages, nativeNotInstalled, npmLibc, samePackage, type LockEntry, type LockedPackage, type ToolsAvailability } from './availability';
+import {
+  NETWORK_CODES,
+  ToolsDownloadError,
+  cacheCoverage,
+  installedForLock,
+  lockAsAsked,
+  lockedPackages,
+  nativeNotInstalled,
+  npmLibc,
+  samePackage,
+  type LockEntry,
+  type LockedPackage,
+  type ToolsAvailability
+} from './availability';
 import { perf } from '../perf';
 import { cloudFiles, makeLocalFolder, markMadeFolder } from './cloud-files';
 import { nativeStore, shareNatives } from './native-store';
-import { placeTools, privateInstall, projectTools, toolsIdentity, toolsLocation, toolsRun, toolsUses, type ToolsLocation } from './project-tools';
+import {
+  placeTools,
+  privateInstall,
+  projectTools,
+  toolsIdentity,
+  toolsLocation,
+  toolsRun,
+  toolsUses,
+  type ToolsLocation
+} from './project-tools';
 import { isToolsView, linkTools, toolsViewCurrent } from './tools-view';
 import { ToolsStore, type EntryFiles } from './tools-store';
 
@@ -62,7 +92,7 @@ const LOWERCASE_PROXY_VARS = ['http_proxy', 'https_proxy', 'all_proxy', 'no_prox
 /** Minimal environment for project processes. Credentials and unrelated secrets are never passed through. */
 export function projectEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {
-    PATH: process.platform === 'win32' ? process.env.PATH ?? '' : '/usr/bin:/bin:/usr/sbin:/sbin',
+    PATH: process.platform === 'win32' ? (process.env.PATH ?? '') : '/usr/bin:/bin:/usr/sbin:/sbin',
     HOME: process.env.HOME ?? app.getPath('home'),
     TMPDIR: process.env.TMPDIR ?? app.getPath('temp'),
     LANG: process.env.LANG ?? 'en_US.UTF-8',
@@ -74,7 +104,8 @@ export function projectEnv(extra: Record<string, string> = {}): Record<string, s
   for (const k of networkVars) if (process.env[k] !== undefined) env[k] = process.env[k]!;
   Object.assign(env, extra);
   if (process.platform === 'win32') {
-    for (const k of ['SystemRoot', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'ComSpec']) if (process.env[k]) env[k] = process.env[k]!;
+    for (const k of ['SystemRoot', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'ComSpec'])
+      if (process.env[k]) env[k] = process.env[k]!;
   }
   return env;
 }
@@ -147,7 +178,12 @@ export async function dependenciesReady(dir: string, opts: { copy?: boolean } = 
   // on a run that writes only a lock, and once a repair in place ends, which the app may not have seen through.
   const installed = (await notedRecord(tools.root)) !== null && (await installedForLock(npmDir(), tools.root).catch(() => false));
   looking({ installed });
-  trace('preview', installed ? 'website tools found set up by npm\'s own record, with no marker for their package files' : 'website tools have no marker for their package files, and npm\'s record does not show them set up');
+  trace(
+    'preview',
+    installed
+      ? "website tools found set up by npm's own record, with no marker for their package files"
+      : "website tools have no marker for their package files, and npm's record does not show them set up"
+  );
   return installed;
 }
 
@@ -163,7 +199,11 @@ export const EXTERNAL_TOOLS_UNSET = 'The website tools kept for this project out
 async function externalToolsServe(dir: string, tools: ToolsLocation): Promise<boolean> {
   const project = await projectTools(dir, {}, thisMachine());
   if (project.private || !project.identity) return false;
-  const read = (name: string) => fs.readFile(join(dir, name), 'utf8').then((t) => object(parsed(t)), () => null);
+  const read = (name: string) =>
+    fs.readFile(join(dir, name), 'utf8').then(
+      (t) => object(parsed(t)),
+      () => null
+    );
   const [pkg, shrinkwrap, lock] = await Promise.all([read('package.json'), read('npm-shrinkwrap.json'), read('package-lock.json')]);
   if (!lockAsAsked(pkg, shrinkwrap ?? lock)) return false;
   return installServes(tools.root, project.identity.key);
@@ -260,7 +300,12 @@ export function setToolsStore(root: string | null, open: () => readonly string[]
         install: async (dir, onLine, signal, key) => {
           const shipped = await installShipped(dir, key, onLine, signal);
           if (shipped) return shipped;
-          const natives = await installTools(dir, onLine, signal, ownership(signal, async () => true));
+          const natives = await installTools(
+            dir,
+            onLine,
+            signal,
+            ownership(signal, async () => true)
+          );
           await noteRecord(dir, await readRecord(dir));
           return natives;
         },
@@ -293,7 +338,8 @@ function shippedTools(): Promise<{ root: string; key: string } | null> {
     const key = toolsIdentity(lock, thisMachine())?.key;
     if (!key || !(await installedForLock(npmDir(), root).catch(() => false))) return null;
     const installed = lockEntries(parsed(await readRecord(root))) ?? {};
-    for (const [at, entry] of Object.entries(installed)) if (at && entry && (entry.os || entry.cpu || entry.libc) && !(await holdsNative(join(root, ...at.split('/'))))) return null;
+    for (const [at, entry] of Object.entries(installed))
+      if (at && entry && (entry.os || entry.cpu || entry.libc) && !(await holdsNative(join(root, ...at.split('/'))))) return null;
     return { root, key };
   })().catch(() => null));
   void looking.then((found) => {
@@ -336,7 +382,13 @@ async function installShipped(dir: string, key: string, onLine: (line: string) =
   try {
     stopped();
     // A stop part way ends the copy at the next file, and the store publishes nothing.
-    await fs.cp(join(shipped.root, 'node_modules'), modules, { recursive: true, errorOnExist: true, force: false, mode: fsConstants.COPYFILE_FICLONE, filter: () => (stopped(), true) });
+    await fs.cp(join(shipped.root, 'node_modules'), modules, {
+      recursive: true,
+      errorOnExist: true,
+      force: false,
+      mode: fsConstants.COPYFILE_FICLONE,
+      filter: () => (stopped(), true)
+    });
     stopped();
     await linkCommands(dir);
     stopped();
@@ -362,7 +414,9 @@ async function installShipped(dir: string, key: string, onLine: (line: string) =
 }
 
 /** npm's module that links a package's commands (`bin-links`), as far as it is used here. */
-type BinLinks = ((opts: { path: string; pkg: unknown; top: boolean; global: boolean; force: boolean }) => Promise<unknown>) & { resetSeen(): void };
+type BinLinks = ((opts: { path: string; pkg: unknown; top: boolean; global: boolean; force: boolean }) => Promise<unknown>) & {
+  resetSeen(): void;
+};
 
 /**
  * Link the commands of every package installed in `root` (`root`/node_modules/.bin, and a nested package's beside it)
@@ -417,7 +471,8 @@ function choiceFor(pkg: string | null, lock: string | null): StoreChoice | null 
   const identity = toolsIdentity(lock, thisMachine());
   const manifest = object(parsed(pkg));
   const locked = object(parsed(lock));
-  if (!identity || !lockAsAsked(manifest, locked) || manifest?.patchedDependencies !== undefined || manifest?.overrides !== undefined) return null;
+  if (!identity || !lockAsAsked(manifest, locked) || manifest?.patchedDependencies !== undefined || manifest?.overrides !== undefined)
+    return null;
   if (Object.values(lockEntries(locked) ?? {}).some((entry) => entry?.patched !== undefined)) return null;
   return { key: identity.key, files: { 'package.json': pkg, 'package-lock.json': lock } };
 }
@@ -442,7 +497,8 @@ async function appInstallOnly(dir: string): Promise<boolean> {
       continue;
     }
     if (!entry.isDirectory()) return false;
-    for (const child of await fs.readdir(join(modules, entry.name))) if (!own(child) && !listed[`node_modules/${entry.name}/${child}`]) return false;
+    for (const child of await fs.readdir(join(modules, entry.name)))
+      if (!own(child) && !listed[`node_modules/${entry.name}/${child}`]) return false;
   }
   return true;
 }
@@ -464,7 +520,13 @@ async function storeChoice(dir: string): Promise<StoreChoice | null> {
   };
   const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(missing);
   const look = (name: string) => fs.lstat(join(dir, name)).catch(missing);
-  const [pkg, lock, shrinkwrap, npmrc, modules] = await Promise.all([read('package.json'), read('package-lock.json'), look('npm-shrinkwrap.json'), look('.npmrc'), look('node_modules')]);
+  const [pkg, lock, shrinkwrap, npmrc, modules] = await Promise.all([
+    read('package.json'),
+    read('package-lock.json'),
+    look('npm-shrinkwrap.json'),
+    look('.npmrc'),
+    look('node_modules')
+  ]);
   if (npmrc || shrinkwrap) return null;
   const choice = choiceFor(pkg, lock);
   if (!choice || !modules) return choice;
@@ -526,7 +588,8 @@ export function retireStoreTools(dir: string): Promise<boolean> {
 }
 
 /** Said when a project's package files change while the store's install for them is set up. */
-export const PACKAGES_MOVED = 'The project’s package files changed while its website tools were being set up. Try again to set them up for the files as they are now.';
+export const PACKAGES_MOVED =
+  'The project’s package files changed while its website tools were being set up. Try again to set them up for the files as they are now.';
 
 /**
  * Make ready the store's entry for `dir`'s package files, installed there once when it is not, for a private copy of
@@ -550,7 +613,12 @@ async function replaceOwnInstall(dir: string, stillMine: () => Promise<void>): P
   await stillMine();
   await fs.rm(toolsMarker(dir), { force: true });
   const modules = join(dir, 'node_modules');
-  if (!(await fs.lstat(modules).catch(() => null))?.isDirectory() || (await isToolsView(modules, await storeRoots())) || !(await appInstallOnly(dir))) return;
+  if (
+    !(await fs.lstat(modules).catch(() => null))?.isDirectory() ||
+    (await isToolsView(modules, await storeRoots())) ||
+    !(await appInstallOnly(dir))
+  )
+    return;
   await stillMine();
   trace('preview', 'removing the website tools the app installed in the project: it uses the shared ones now');
   await fs.rm(modules, { recursive: true, force: true });
@@ -591,7 +659,10 @@ export function npmCliPath(): string {
  */
 const userCache = () => join(app.getPath('userData'), 'npm-cache');
 
-type ToolsCheck = (req: { npmDir: string; dir: string; cache: string; caches: string[] }, signal?: AbortSignal) => Promise<ToolsAvailability & { packages: LockedPackage[] }>;
+type ToolsCheck = (
+  req: { npmDir: string; dir: string; cache: string; caches: string[] },
+  signal?: AbortSignal
+) => Promise<ToolsAvailability & { packages: LockedPackage[] }>;
 
 /** The check here, in this process: what tests and tools use, and the app until it sets its own. */
 const checkHere: ToolsCheck = async ({ npmDir, dir, cache, caches }) => {
@@ -613,7 +684,11 @@ export function setToolsCheck(check: ToolsCheck | null): void {
  * which packages it installs: `null` when that cannot be told, such as without a lock. The caches are the ones npm
  * will read.
  */
-async function checkTools(dir: string, caches: string[], signal?: AbortSignal): Promise<(ToolsAvailability & { packages: LockedPackage[] }) | null> {
+async function checkTools(
+  dir: string,
+  caches: string[],
+  signal?: AbortSignal
+): Promise<(ToolsAvailability & { packages: LockedPackage[] }) | null> {
   if (!existsSync(join(dir, 'package-lock.json'))) return null;
   const checking = perf.span('tools.check');
   let tools: (ToolsAvailability & { packages: LockedPackage[] }) | null = null;
@@ -661,7 +736,13 @@ const CACHE_PROBLEMS = new Set(['ENOTCACHED', 'EINTEGRITY']);
  * for the package files they were installed from: whether those are the ones the user trusted, so the native modules
  * may be loaded once in the background now (startWarmer), which runs their code. By default they are not.
  */
-export async function prepareDependencies(dir: string, onLine: (line: string) => void, signal?: AbortSignal, mayWrite: () => Promise<boolean> = async () => true, mayLoad: () => Promise<boolean> = async () => false): Promise<void> {
+export async function prepareDependencies(
+  dir: string,
+  onLine: (line: string) => void,
+  signal?: AbortSignal,
+  mayWrite: () => Promise<boolean> = async () => true,
+  mayLoad: () => Promise<boolean> = async () => false
+): Promise<void> {
   const stillMine = ownership(signal, mayWrite);
   const choice = await placeFromStore(dir);
   const placed = toolsLocation(dir);
@@ -701,7 +782,10 @@ export async function prepareDependencies(dir: string, onLine: (line: string) =>
   const tools = await projectTools(dir, {}, { platform: process.platform, arch: process.arch, libc: npmLibc(npmDir()) });
   // Placed outside the project meanwhile: npm never runs in an install the project does not own.
   if (tools.owner !== 'project' || tools.root !== placed.root) throw new Error('Canceled');
-  trace('preview', `setting up the website tools in the project${tools.private ? ` (kept there: ${tools.private})` : ''}, for install ${tools.identity?.key.slice(0, 12) ?? 'of no lock'}`);
+  trace(
+    'preview',
+    `setting up the website tools in the project${tools.private ? ` (kept there: ${tools.private})` : ''}, for install ${tools.identity?.key.slice(0, 12) ?? 'of no lock'}`
+  );
   const keep = await keepable(tools.root);
   // Tools npm leaves part done (it failed, the app quit) must never pass for set up, nor be kept by the next setup, so
   // they are unmarked first, and marked again only once they are set up (#1395).
@@ -799,8 +883,10 @@ const parsed = (text: string | null): unknown => {
     return null;
   }
 };
-const object = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
-const field = (value: unknown, key: string): unknown => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined);
+const object = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+const field = (value: unknown, key: string): unknown =>
+  value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
 const lockEntries = (lock: unknown): LockEntries | null => {
   const packages = field(lock, 'packages');
   return packages && typeof packages === 'object' && !Array.isArray(packages) ? (packages as LockEntries) : null;
@@ -830,7 +916,11 @@ async function keepable(root: string): Promise<boolean> {
   if (!(await ownModules(root)) || !(await there(npmRecord(root))) || !(await there(recordNote(root)))) return false;
   if (await cloudFiles().cloudOnly(modules)) return false;
   const read = (path: string) => fs.readFile(path, 'utf8').catch(() => null);
-  const [record, pkg, lock] = await Promise.all([notedRecord(root), read(join(root, 'package.json')), read(join(root, 'package-lock.json'))]);
+  const [record, pkg, lock] = await Promise.all([
+    notedRecord(root),
+    read(join(root, 'package.json')),
+    read(join(root, 'package-lock.json'))
+  ]);
   if (record === null || field(parsed(pkg), 'workspaces') !== undefined) return false;
   const installed = lockEntries(parsed(record));
   if (!installed) return false;
@@ -848,7 +938,9 @@ async function keepable(root: string): Promise<boolean> {
   };
   // Linked by a package npm removes, replaces or adds: npm unlinks a command it removes and links again only those of
   // the packages it installs, and refuses to link one over another package's.
-  const changing = new Set([...Object.entries(installed), ...Object.entries(wanted)].flatMap(([at, entry]) => (kept.has(at) || at === '' ? [] : commands(entry))));
+  const changing = new Set(
+    [...Object.entries(installed), ...Object.entries(wanted)].flatMap(([at, entry]) => (kept.has(at) || at === '' ? [] : commands(entry)))
+  );
   if ([...kept].some((at) => commands(wanted[at]).some((name) => changing.has(name)))) return false;
   const entries = await fs.readdir(modules, { withFileTypes: true }).catch(() => null);
   if (entries === null || entries.some((e) => e.isSymbolicLink())) return false;
@@ -914,7 +1006,13 @@ function npmArgs(command: 'ci' | 'install' | 'uninstall', cache: string, dryRun 
  * to the same outcome, once npm's own check says `npm ci` would install this lock. Gives back the native modules to
  * load once (startWarmer), relative to `dir`: on other platforms, none.
  */
-async function installTools(dir: string, onLine: (line: string) => void, signal: AbortSignal | undefined, stillMine: () => Promise<void>, keep = false): Promise<string[]> {
+async function installTools(
+  dir: string,
+  onLine: (line: string) => void,
+  signal: AbortSignal | undefined,
+  stillMine: () => Promise<void>,
+  keep = false
+): Promise<string[]> {
   const cache = userCache();
   const tools = await checkTools(dir, [cache], signal);
   const locked = existsSync(join(dir, 'package-lock.json'));
@@ -937,11 +1035,16 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
     } catch (e) {
       const code = (e as NpmError).code;
       // A download that stalled (behind a proxy or a network's sign-in page, say) is one that could not be made.
-      if (!signal?.aborted && code && (NETWORK_CODES.includes(code) || code === NPM_STALLED)) throw new ToolsDownloadError(`Downloading the website tools failed (${code}). ${(e as Error).message}`, code);
+      if (!signal?.aborted && code && (NETWORK_CODES.includes(code) || code === NPM_STALLED))
+        throw new ToolsDownloadError(`Downloading the website tools failed (${code}). ${(e as Error).message}`, code);
       throw e;
     }
     const missing = left();
-    if (missing.length) throw new ToolsDownloadError(`Downloading the website tools failed: ${missing.map((p) => p.location.replace(/^.*node_modules\//, '')).join(', ')} could not be downloaded.`, 'EMISSING');
+    if (missing.length)
+      throw new ToolsDownloadError(
+        `Downloading the website tools failed: ${missing.map((p) => p.location.replace(/^.*node_modules\//, '')).join(', ')} could not be downloaded.`,
+        'EMISSING'
+      );
   };
   await stillMine();
   await toolsFolder(dir, stillMine, locked && !inPlace);
@@ -968,11 +1071,20 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
     } else onLine('Installed the website tools from this computer. Nothing was downloaded.');
   } else {
     // Repaired in place, what the cache lacks may be installed already.
-    onLine(tools && !inPlace ? 'Downloading the website tools that are not included for this computer…' : 'Setting up the website tools. Some may need to be downloaded…');
+    onLine(
+      tools && !inPlace
+        ? 'Downloading the website tools that are not included for this computer…'
+        : 'Setting up the website tools. Some may need to be downloaded…'
+    );
     await download();
   }
   await stillMine();
-  return shareToolNatives(dir, () => stillMine().then(() => true, () => false));
+  return shareToolNatives(dir, () =>
+    stillMine().then(
+      () => true,
+      () => false
+    )
+  );
 }
 
 /**
@@ -1016,7 +1128,8 @@ async function installsLock(dir: string, cache: string, signal: AbortSignal | un
 async function toolsFolder(dir: string, stillMine: () => Promise<void>, ci: boolean): Promise<void> {
   const path = join(dir, 'node_modules');
   const found = await fs.lstat(path).catch(() => null);
-  if (found && (!ci || !found.isDirectory() || (await cloudFiles().marked(path)) !== false || !(await cloudFiles().cloudOnly(path)))) return;
+  if (found && (!ci || !found.isDirectory() || (await cloudFiles().marked(path)) !== false || !(await cloudFiles().cloudOnly(path))))
+    return;
   // Called off, or taken over, while it was looked at: nothing of the project is removed.
   await stillMine();
   try {
@@ -1061,7 +1174,10 @@ async function writeMarker(dir: string, hash: string, record: string | null): Pr
   const local = (await cloudFiles().marked(tools.modules)) === true ? await folderId(tools.modules) : null;
   await noteRecord(tools.root, record);
   await makeLocalFolder(dir, '.siteorigin/cache');
-  await fs.writeFile(toolsMarker(dir), JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString(), ...(local ? { local } : {}) }));
+  await fs.writeFile(
+    toolsMarker(dir),
+    JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString(), ...(local ? { local } : {}) })
+  );
 }
 
 /** One of the bundled npm's own modules (`npm-package-arg`), as the npm that runs the installs has it. */
@@ -1070,9 +1186,26 @@ export function npmModule<T>(name: string): T {
 }
 
 /** npm settings of the author's that reach the network or settle peers, never a registry or a credential. */
-const NETWORK_SETTINGS = new Set(['proxy', 'https-proxy', 'http-proxy', 'noproxy', 'no-proxy', 'cafile', 'ca', 'ca[]', 'strict-ssl', 'local-address', 'maxsockets', 'fetch-retries', 'fetch-timeout', 'legacy-peer-deps', 'strict-peer-deps']);
+const NETWORK_SETTINGS = new Set([
+  'proxy',
+  'https-proxy',
+  'http-proxy',
+  'noproxy',
+  'no-proxy',
+  'cafile',
+  'ca',
+  'ca[]',
+  'strict-ssl',
+  'local-address',
+  'maxsockets',
+  'fetch-retries',
+  'fetch-timeout',
+  'legacy-peer-deps',
+  'strict-peer-deps'
+]);
 /** The lines of `.npmrc` texts that set NETWORK_SETTINGS, later texts winning. */
-const networkSettings = (...texts: Array<string | null | undefined>) => texts.flatMap((t) => (t ?? '').split(/\r?\n/).filter((l) => NETWORK_SETTINGS.has(l.split('=')[0].trim().toLowerCase()))).join('\n');
+const networkSettings = (...texts: Array<string | null | undefined>) =>
+  texts.flatMap((t) => (t ?? '').split(/\r?\n/).filter((l) => NETWORK_SETTINGS.has(l.split('=')[0].trim().toLowerCase()))).join('\n');
 
 /** A project's package files, with its own npm settings (`.npmrc`) when it has them. */
 export type ProjectPackageFiles = PackageFiles & { '.npmrc'?: string | null };
@@ -1086,7 +1219,14 @@ export type ProjectPackageFiles = PackageFiles & { '.npmrc'?: string | null };
  * and every package is worked out from the public npm registry, so the lock records the checksums it publishes, which
  * any later install verifies what it downloads against, from whatever mirror the author's settings name (#3820).
  */
-export async function resolvePackageFiles(files: ProjectPackageFiles, command: 'install' | 'uninstall', options: string[], spec: string | readonly string[], signal?: AbortSignal, opts: { publicRegistry?: boolean } = {}): Promise<PackageFiles> {
+export async function resolvePackageFiles(
+  files: ProjectPackageFiles,
+  command: 'install' | 'uninstall',
+  options: string[],
+  spec: string | readonly string[],
+  signal?: AbortSignal,
+  opts: { publicRegistry?: boolean } = {}
+): Promise<PackageFiles> {
   const dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-packages-'));
   try {
     for (const name of ['package.json', 'package-lock.json', ...(opts.publicRegistry ? [] : ['.npmrc' as const])] as const) {
@@ -1097,7 +1237,13 @@ export async function resolvePackageFiles(files: ProjectPackageFiles, command: '
     if (opts.publicRegistry) {
       // Two files: npm refuses one loaded as both. The user's keeps only the author's network settings.
       const [user, global] = [join(dir, '.siteorigin-user-npmrc'), join(dir, '.siteorigin-global-npmrc')];
-      await fs.writeFile(user, networkSettings(await fs.readFile(join(process.env.HOME ?? app.getPath('home'), '.npmrc'), 'utf8').catch(() => null), files['.npmrc']));
+      await fs.writeFile(
+        user,
+        networkSettings(
+          await fs.readFile(join(process.env.HOME ?? app.getPath('home'), '.npmrc'), 'utf8').catch(() => null),
+          files['.npmrc']
+        )
+      );
       await fs.writeFile(global, '');
       settings = [`--userconfig=${user}`, `--globalconfig=${global}`, `--registry=${PUBLIC_NPM_REGISTRY}`];
     }
@@ -1105,7 +1251,21 @@ export async function resolvePackageFiles(files: ProjectPackageFiles, command: '
     // An install asks the registry what is there now (`zod@latest` is the latest), where a removal needs nothing new.
     // Whatever the author's own npm settings say, the change is saved and made for real.
     const fresh = command === 'install' ? ['--prefer-online', '--prefer-offline=false'] : ['--prefer-offline'];
-    await runNpm([...npmArgs(command, cache), ...settings, '--package-lock-only', ...fresh, '--save=true', ...options, '--', ...(typeof spec === 'string' ? [spec] : spec)], dir, () => undefined, signal);
+    await runNpm(
+      [
+        ...npmArgs(command, cache),
+        ...settings,
+        '--package-lock-only',
+        ...fresh,
+        '--save=true',
+        ...options,
+        '--',
+        ...(typeof spec === 'string' ? [spec] : spec)
+      ],
+      dir,
+      () => undefined,
+      signal
+    );
     const [pkg, lock] = await Promise.all(['package.json', 'package-lock.json'].map((f) => fs.readFile(join(dir, f), 'utf8')));
     return { 'package.json': pkg, 'package-lock.json': lock };
   } finally {
@@ -1208,11 +1368,19 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
     warmer = startWarmer(abort.signal);
     try {
       // The stage is in the app's data folder, beside the shared native modules, and the links move in with the rest.
-      const natives = await installTools(cwd, onLine, abort.signal, ownership(abort.signal, async () => true));
+      const natives = await installTools(
+        cwd,
+        onLine,
+        abort.signal,
+        ownership(abort.signal, async () => true)
+      );
       // A mark that did not take as the folder was made (a look that stalled) is made now: no drive holds the stage, so
       // marking it full forks nothing, and the tools never move into the project unmarked (#3437).
       const staged = join(cwd, 'node_modules');
-      if ((await cloudFiles().marked(staged)) !== true) await cloudFiles().keepLocal(staged).catch(() => false);
+      if ((await cloudFiles().marked(staged)) !== true)
+        await cloudFiles()
+          .keepLocal(staged)
+          .catch(() => false);
       // Noted as the install ended, so the record moves in with the tools as one the app saw finish (#3434).
       await noteRecord(cwd, await readRecord(cwd));
       // What there is to load is read while it is all still here; the tools move in once installed, loaded or not.
@@ -1338,7 +1506,13 @@ function acquireTimed(shared: ToolsStore, choice: StoreChoice, onLine: (line: st
   return acquiring;
 }
 
-function storeDependencies(shared: ToolsStore, dir: string, files: PackageFiles, choice: StoreChoice, signal?: AbortSignal): StagedDependencies {
+function storeDependencies(
+  shared: ToolsStore,
+  dir: string,
+  files: PackageFiles,
+  choice: StoreChoice,
+  signal?: AbortSignal
+): StagedDependencies {
   const abort = new AbortController();
   const stop = () => abort.abort();
   if (signal?.aborted) stop();
@@ -1361,7 +1535,8 @@ function storeDependencies(shared: ToolsStore, dir: string, files: PackageFiles,
         const got = await acquiring;
         await prepareDependencies(dir, lines, signal, () => owner.mayWrite());
         // Installed just now from the package files the app wrote, the ones the new project is trusted with.
-        if (got.natives.length && toolsLocation(dir).root === got.root && (await lockHash(dir)) === hash) warmInPlace(got.root, got.natives, signal);
+        if (got.natives.length && toolsLocation(dir).root === got.root && (await lockHash(dir)) === hash)
+          warmInPlace(got.root, got.natives, signal);
       } finally {
         done();
       }
@@ -1425,7 +1600,10 @@ function startWarmer(signal: AbortSignal): Warmer | null {
   if (process.platform !== 'darwin' || signal.aborted) return null;
   let child: ReturnType<typeof spawn>;
   try {
-    child = spawn(process.execPath, ['-e', WARM_NATIVES, String(process.pid)], { env: projectEnv({ ELECTRON_RUN_AS_NODE: '1' }), stdio: ['pipe', 'ignore', 'ignore'] });
+    child = spawn(process.execPath, ['-e', WARM_NATIVES, String(process.pid)], {
+      env: projectEnv({ ELECTRON_RUN_AS_NODE: '1' }),
+      stdio: ['pipe', 'ignore', 'ignore']
+    });
   } catch {
     return null;
   }
@@ -1570,7 +1748,11 @@ async function clearLeftStages(): Promise<void> {
     const pid = Number(TOOLS_STAGE_RE.exec(name)?.[1]);
     const path = join(root, name);
     if (!pid || activeStages.has(path) || (pid !== process.pid && running(pid))) continue;
-    if (!(await fs.lstat(path).catch(() => null))?.isDirectory() || !(await fs.lstat(join(path, TOOLS_STAGE_MARK)).catch(() => null))?.isFile()) continue;
+    if (
+      !(await fs.lstat(path).catch(() => null))?.isDirectory() ||
+      !(await fs.lstat(join(path, TOOLS_STAGE_MARK)).catch(() => null))?.isFile()
+    )
+      continue;
     await fs.rm(path, { recursive: true, force: true }).catch(() => undefined);
   }
 }
@@ -1587,7 +1769,14 @@ function running(pid: number): boolean {
 function runNpm(args: string[], dir: string, onLine: (line: string) => void, signal?: AbortSignal): Promise<void> {
   const running = perf.span('tools.npm', { command: args[1] ?? null, offline: args.includes('--offline') });
   perf.count('tools.npmRuns');
-  return runNpmProcess({ execPath: process.execPath, args, cwd: dir, env: projectEnv({ ELECTRON_RUN_AS_NODE: '1', npm_config_update_notifier: 'false' }), onLine, signal }).finally(() => running());
+  return runNpmProcess({
+    execPath: process.execPath,
+    args,
+    cwd: dir,
+    env: projectEnv({ ELECTRON_RUN_AS_NODE: '1', npm_config_update_notifier: 'false' }),
+    onLine,
+    signal
+  }).finally(() => running());
 }
 
 /** Numbers each preview process forked, so the benchmark's marks can tell one from the next. */
@@ -1618,8 +1807,10 @@ export const START_LIMITS = { stepMs: PREVIEW_STEP_LIMIT_MS, pipeWaitMs: 500, st
  * What a start held up by macOS's security check of a native binary says (#3439): the check, never the project, and
  * what clears it. Said again, sooner, by a start held up on a binary the check was stuck on before.
  */
-export const CHECK_STUCK = 'macOS’s security check of the website tools appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.';
-export const CHECK_STILL_STUCK = 'macOS’s security check of the website tools still appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.';
+export const CHECK_STUCK =
+  'macOS’s security check of the website tools appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.';
+export const CHECK_STILL_STUCK =
+  'macOS’s security check of the website tools still appears to be stuck. Nothing is wrong with the project: restarting your Mac clears a stuck check.';
 
 /**
  * A native binary a preview start was held up loading on macOS (#3439): the project whose start it was (a read-only
@@ -1743,7 +1934,8 @@ function checkLines(file: string, waitedMs: number, again: boolean, sample: Chec
           ? ['syspolicyd was not running.']
           : [sample >= CHECK_BUSY_CPU ? `syspolicyd was busy, at ${cpu(sample)}.` : `syspolicyd was at ${cpu(sample)}.`];
   // Not busy, or not there: the check may not be what holds the load (a binary's own start that never ends).
-  if (sample !== 'pending' && sample !== undefined && (sample === null || sample < CHECK_BUSY_CPU)) seen.push('With syspolicyd not busy, something other than the check may be holding the load.');
+  if (sample !== 'pending' && sample !== undefined && (sample === null || sample < CHECK_BUSY_CPU))
+    seen.push('With syspolicyd not busy, something other than the check may be holding the load.');
   return [
     '',
     `Waited ${formatStepTime(waitedMs)} for macOS’s security check (syspolicyd) of ${file}${again ? ', which it was stuck on in an earlier start too' : ''}.`,
@@ -1814,7 +2006,15 @@ function createParts(value: unknown): CreatePartTime[] | null {
   if (!Array.isArray(value) || value.length > 20) return null;
   const parts: CreatePartTime[] = [];
   for (const p of value as Array<{ part?: unknown; ms?: unknown } | null>) {
-    if (!p || typeof p.part !== 'string' || !Object.hasOwn(CREATE_PARTS, p.part) || typeof p.ms !== 'number' || !Number.isFinite(p.ms) || p.ms < 0) return null;
+    if (
+      !p ||
+      typeof p.part !== 'string' ||
+      !Object.hasOwn(CREATE_PARTS, p.part) ||
+      typeof p.ms !== 'number' ||
+      !Number.isFinite(p.ms) ||
+      p.ms < 0
+    )
+      return null;
     parts.push({ part: p.part as CreatePartTime['part'], ms: p.ms });
   }
   return parts;
@@ -1842,13 +2042,22 @@ const VITE_DEBUG_ALL = 'vite:*,-vite:env,-vite:config';
 
 /** How long each step of a start took, the last one up to `now`, marked as where the start stopped. */
 function stepTimes(steps: PreviewStartMark[], now: number): string[] {
-  return ['Steps:', ...steps.map((s, i) => `  ${PREVIEW_START_LABELS[s.step]}: ${formatStepTime((steps[i + 1]?.at ?? now) - s.at)}${i === steps.length - 1 ? ' (stopped here)' : ''}`)];
+  return [
+    'Steps:',
+    ...steps.map(
+      (s, i) =>
+        `  ${PREVIEW_START_LABELS[s.step]}: ${formatStepTime((steps[i + 1]?.at ?? now) - s.at)}${i === steps.length - 1 ? ' (stopped here)' : ''}`
+    )
+  ];
 }
 
 /** After a process exits its pipes may still hold what it printed last: wait for them to end, but not for long. */
 function pipesEnded(proc: UtilityProcess, limitMs: number): Promise<void> {
   return new Promise<void>((resume) => {
-    const open = [proc.stdout, proc.stderr].filter((s): s is NonNullable<typeof s> => !!s && (s as { readable?: boolean }).readable === true && !(s as { readableEnded?: boolean }).readableEnded);
+    const open = [proc.stdout, proc.stderr].filter(
+      (s): s is NonNullable<typeof s> =>
+        !!s && (s as { readable?: boolean }).readable === true && !(s as { readableEnded?: boolean }).readableEnded
+    );
     if (!open.length) return resume();
     let left = open.length;
     const cleanups: Array<() => void> = [];
@@ -1951,7 +2160,10 @@ export class DevServer {
 
   private set(s: RuntimeStatus) {
     this.status = s;
-    trace('preview', `server in ${this.dir}: ${s.state}${'message' in s && s.message ? `: ${s.message}` : ''}${'url' in s && s.url ? ` at ${s.url}` : ''}`);
+    trace(
+      'preview',
+      `server in ${this.dir}: ${s.state}${'message' in s && s.message ? `: ${s.message}` : ''}${'url' in s && s.url ? ` at ${s.url}` : ''}`
+    );
     for (const l of this.listeners) l(s);
   }
 
@@ -1970,7 +2182,9 @@ export class DevServer {
    */
   private tail(since: number, skip = -1): string[] {
     // Masked whole, before it is split, so a credential written over two lines is still found.
-    const lines = causeLines(this.logs.filter((l) => l.seq > since && l.seq !== skip).map((l) => maskSecrets(l.message))).slice(-TAIL_LINES);
+    const lines = causeLines(this.logs.filter((l) => l.seq > since && l.seq !== skip).map((l) => maskSecrets(l.message))).slice(
+      -TAIL_LINES
+    );
     return lines.length ? ['', 'Last output:', ...lines.map((l) => l.slice(0, 2000))] : [];
   }
 
@@ -2040,7 +2254,14 @@ export class DevServer {
      * it printed last.
      */
     const details = (head: string, at: number, skip = reported?.seq, seen: string[] = []) =>
-      [head, ...seen, ...(reported ? ['', 'It reported an error first:', reported.stack] : []), '', ...stepTimes(steps, at), ...this.tail(since, skip)].join('\n');
+      [
+        head,
+        ...seen,
+        ...(reported ? ['', 'It reported an error first:', reported.stack] : []),
+        '',
+        ...stepTimes(steps, at),
+        ...this.tail(since, skip)
+      ].join('\n');
     /**
      * The native binary being loaded (macOS, #3439): its path in the project, which file it is, when its load began,
      * and whether macOS's check was known stuck on it (or on the project's copy of it before) then.
@@ -2078,7 +2299,10 @@ export class DevServer {
        */
       const checkStuck = (held: NonNullable<typeof native>, at: number) => {
         const message = held.stuck ? CHECK_STILL_STUCK : CHECK_STUCK;
-        trace('preview', `worker ${worker} stalled loading ${held.file}: macOS’s security check of it ${held.stuck ? 'is still' : 'appears'} stuck`);
+        trace(
+          'preview',
+          `worker ${worker} stalled loading ${held.file}: macOS’s security check of it ${held.stuck ? 'is still' : 'appears'} stuck`
+        );
         // One record per file in each project; a private copy's file goes with the copy, so its record is the
         // project's copies'.
         const id = this.dir === this.project ? held.id : null;
@@ -2088,108 +2312,149 @@ export class DevServer {
         }
         stuckChecks.push({ project, id, binary: held.binary, file: held.file });
         if (stuckChecks.length > STUCK_KEPT) stuckChecks.shift();
-        const said: RuntimeStatus = { state: 'error', message, detail: details(message, at, undefined, checkLines(held.file, at - held.at, held.stuck, 'pending')) };
+        const said: RuntimeStatus = {
+          state: 'error',
+          message,
+          detail: details(message, at, undefined, checkLines(held.file, at - held.at, held.stuck, 'pending'))
+        };
         const sampled = Promise.resolve()
           .then(() => checkSampler(START_LIMITS.sampleMs))
           .catch((): CheckSample => undefined);
-        this.diagnosed = sampled.then((sample) => {
-          if (this.status !== said || this.stopped || this.proc) return;
-          this.set({ state: 'error', message, detail: details(message, at, undefined, checkLines(held.file, at - held.at, held.stuck, sample)) });
-        }).catch(() => undefined);
+        this.diagnosed = sampled
+          .then((sample) => {
+            if (this.status !== said || this.stopped || this.proc) return;
+            this.set({
+              state: 'error',
+              message,
+              detail: details(message, at, undefined, checkLines(held.file, at - held.at, held.stuck, sample))
+            });
+          })
+          .catch(() => undefined);
         this.abandon(proc, said);
         settle();
       };
       watch();
       this.settleStart = settle;
-      proc.on('message', (m: { type: string; url?: string; message?: unknown; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; by?: unknown; step?: unknown; parts?: unknown; file?: unknown; ok?: unknown }) => {
-        // What it says in words is text, whatever arrives.
-        const said = typeof m.message === 'string' ? m.message : '';
-        // The worker's own timing marks, taken at the time it gives (src/runtime/worker.ts; sent only while marks are on).
-        if (m.type === 'perf') {
-          if (typeof m.name === 'string' && m.name.startsWith('runtime.') && typeof m.at === 'number' && Number.isFinite(m.at)) perf.mark(m.name, { worker }, m.at);
-          return;
-        }
-        // Its counters (`preview.…`), added to this process's.
-        if (m.type === 'perf-count') {
-          if (typeof m.name === 'string' && m.name.startsWith('preview.') && typeof m.by === 'number' && Number.isFinite(m.by)) perf.count(m.name, m.by);
-          return;
-        }
-        // A process that has been stopped or replaced no longer speaks for this server.
-        if (this.proc !== proc) return;
-        if (m.type === 'step') {
-          // Only a step after the one under way is progress: a repeat, or one out of order, renews nothing.
-          const next = PREVIEW_START_STEPS.indexOf(m.step as PreviewStartStep);
-          if (ready || this.status.state !== 'starting' || next <= PREVIEW_START_STEPS.indexOf(steps[steps.length - 1].step)) return;
-          // Past the native binaries: whatever one was being loaded is no longer.
-          native = null;
-          steps.push({ step: m.step as PreviewStartStep, at: Date.now() });
-          watch();
-          starting();
-        } else if (m.type === 'native') {
-          // A native binary's load begins (macOS, #3439), once the one before has ended: progress. Each is given a
-          // step's limit, or a short while when macOS's check was stuck on that file, or on the project's copy of it.
-          if (ready || native || this.status.state !== 'starting' || steps[steps.length - 1].step !== 'natives' || typeof m.file !== 'string' || !m.file) return;
-          const id = typeof m.id === 'string' && m.id ? m.id.slice(0, 100) : null;
-          const binary = binaryName(m.file);
-          const stuck = stuckChecks.some((c) => sameCheck(c, { project, id, binary }));
-          native = { file: m.file.slice(0, 1000), id, binary, at: Date.now(), stuck };
-          trace('preview', `worker ${worker} loading native binary ${native.file}${stuck ? ', which macOS’s check was stuck on before' : ''}`);
-          watch(stuck ? START_LIMITS.stuckCheckMs : START_LIMITS.stepMs);
-        } else if (m.type === 'native-loaded') {
-          // Its load ended. Loaded, macOS's check of it, stuck before, is stuck no longer; failed, it says nothing of that.
-          if (!native || typeof m.file !== 'string' || m.file.slice(0, 1000) !== native.file) return;
-          const done = native;
-          native = null;
-          // Ended: progress, whatever its limit was. The next binary, or the next step, is given its own.
-          watch();
-          if (m.ok !== true) return;
-          for (let i = stuckChecks.length - 1; i >= 0; i--) {
-            if (!sameCheck(stuckChecks[i], { project, id: done.id, binary: done.binary })) continue;
-            trace('preview', `macOS’s check of ${stuckChecks[i].file} is no longer stuck`);
-            stuckChecks.splice(i, 1);
+      proc.on(
+        'message',
+        (m: {
+          type: string;
+          url?: string;
+          message?: unknown;
+          level?: string;
+          id?: string;
+          revision?: number;
+          ticket?: unknown;
+          name?: unknown;
+          at?: unknown;
+          by?: unknown;
+          step?: unknown;
+          parts?: unknown;
+          file?: unknown;
+          ok?: unknown;
+        }) => {
+          // What it says in words is text, whatever arrives.
+          const said = typeof m.message === 'string' ? m.message : '';
+          // The worker's own timing marks, taken at the time it gives (src/runtime/worker.ts; sent only while marks are on).
+          if (m.type === 'perf') {
+            if (typeof m.name === 'string' && m.name.startsWith('runtime.') && typeof m.at === 'number' && Number.isFinite(m.at))
+              perf.mark(m.name, { worker }, m.at);
+            return;
           }
-        } else if (m.type === 'create-parts') {
-          if (!ready) parts = createParts(m.parts);
-        } else if (m.type === 'held') this.holdAcks.get(String(m.id))?.();
-        else if (m.type === 'published') {
-          perf.mark('runtime.published', { revision: Number(m.revision) });
-          for (const fn of this.publishedListeners) fn(Number(m.revision), Number.isSafeInteger(m.ticket) ? (m.ticket as number) : 0);
-        } else if (m.type === 'ready') {
-          perf.mark('runtime.ready', { worker });
-          // Its first word that it is ready is the start's end: one said again is no second start.
-          const first = !ready;
-          ready = true;
-          settle();
-          const at = Date.now();
-          if (first) readyAt = performance.now();
-          // A slow start that worked leaves its timings where a person reporting it later will find them (#3416).
-          if (first && at - steps[0].at >= SLOW_START_MS) {
-            const line = slowStartLine(steps, at, parts);
-            trace('preview', line);
-            slowStartLog?.(line);
+          // Its counters (`preview.…`), added to this process's.
+          if (m.type === 'perf-count') {
+            if (typeof m.name === 'string' && m.name.startsWith('preview.') && typeof m.by === 'number' && Number.isFinite(m.by))
+              perf.count(m.name, m.by);
+            return;
           }
-          this.set({ state: 'ready', url: m.url! });
-        } else if (m.type === 'log') this.log(m.level ?? 'info', said);
-        else if (m.type === 'trace' && said) trace('preview worker', said.slice(0, 600));
-        else if (m.type === 'vite-debug' && said) trace('vite debug', maskSecrets(said).slice(0, 1800));
-        else if (m.type === 'start-failed') {
-          this.log('error', said);
-          if (ready) return;
-          // What it threw is the cause: said on the card, and first in the details, before how far the start got. The
-          // process, its start over with nothing to serve, is stopped.
-          const thrown = logSeq;
-          const stack = said.trim();
-          const message = `The preview hit an error while ${phrase()}${stack ? `: ${causeLine(stack)}` : '.'}`;
-          reported = null;
-          this.abandon(proc, { state: 'error', message, detail: details(stack || message, Date.now(), thrown) });
-          settle();
-        } else if (m.type === 'error') {
-          // Reported while the start goes on (an error nothing caught), which it may well survive: kept, and given
-          // first in the details should the start then stall or the process exit; the start is still waited for.
-          this.log('error', said);
-          if (!ready && !reported && said.trim()) reported = { stack: said.trim(), seq: logSeq };
+          // A process that has been stopped or replaced no longer speaks for this server.
+          if (this.proc !== proc) return;
+          if (m.type === 'step') {
+            // Only a step after the one under way is progress: a repeat, or one out of order, renews nothing.
+            const next = PREVIEW_START_STEPS.indexOf(m.step as PreviewStartStep);
+            if (ready || this.status.state !== 'starting' || next <= PREVIEW_START_STEPS.indexOf(steps[steps.length - 1].step)) return;
+            // Past the native binaries: whatever one was being loaded is no longer.
+            native = null;
+            steps.push({ step: m.step as PreviewStartStep, at: Date.now() });
+            watch();
+            starting();
+          } else if (m.type === 'native') {
+            // A native binary's load begins (macOS, #3439), once the one before has ended: progress. Each is given a
+            // step's limit, or a short while when macOS's check was stuck on that file, or on the project's copy of it.
+            if (
+              ready ||
+              native ||
+              this.status.state !== 'starting' ||
+              steps[steps.length - 1].step !== 'natives' ||
+              typeof m.file !== 'string' ||
+              !m.file
+            )
+              return;
+            const id = typeof m.id === 'string' && m.id ? m.id.slice(0, 100) : null;
+            const binary = binaryName(m.file);
+            const stuck = stuckChecks.some((c) => sameCheck(c, { project, id, binary }));
+            native = { file: m.file.slice(0, 1000), id, binary, at: Date.now(), stuck };
+            trace(
+              'preview',
+              `worker ${worker} loading native binary ${native.file}${stuck ? ', which macOS’s check was stuck on before' : ''}`
+            );
+            watch(stuck ? START_LIMITS.stuckCheckMs : START_LIMITS.stepMs);
+          } else if (m.type === 'native-loaded') {
+            // Its load ended. Loaded, macOS's check of it, stuck before, is stuck no longer; failed, it says nothing of that.
+            if (!native || typeof m.file !== 'string' || m.file.slice(0, 1000) !== native.file) return;
+            const done = native;
+            native = null;
+            // Ended: progress, whatever its limit was. The next binary, or the next step, is given its own.
+            watch();
+            if (m.ok !== true) return;
+            for (let i = stuckChecks.length - 1; i >= 0; i--) {
+              if (!sameCheck(stuckChecks[i], { project, id: done.id, binary: done.binary })) continue;
+              trace('preview', `macOS’s check of ${stuckChecks[i].file} is no longer stuck`);
+              stuckChecks.splice(i, 1);
+            }
+          } else if (m.type === 'create-parts') {
+            if (!ready) parts = createParts(m.parts);
+          } else if (m.type === 'held') this.holdAcks.get(String(m.id))?.();
+          else if (m.type === 'published') {
+            perf.mark('runtime.published', { revision: Number(m.revision) });
+            for (const fn of this.publishedListeners) fn(Number(m.revision), Number.isSafeInteger(m.ticket) ? (m.ticket as number) : 0);
+          } else if (m.type === 'ready') {
+            perf.mark('runtime.ready', { worker });
+            // Its first word that it is ready is the start's end: one said again is no second start.
+            const first = !ready;
+            ready = true;
+            settle();
+            const at = Date.now();
+            if (first) readyAt = performance.now();
+            // A slow start that worked leaves its timings where a person reporting it later will find them (#3416).
+            if (first && at - steps[0].at >= SLOW_START_MS) {
+              const line = slowStartLine(steps, at, parts);
+              trace('preview', line);
+              slowStartLog?.(line);
+            }
+            this.set({ state: 'ready', url: m.url! });
+          } else if (m.type === 'log') this.log(m.level ?? 'info', said);
+          else if (m.type === 'trace' && said) trace('preview worker', said.slice(0, 600));
+          else if (m.type === 'vite-debug' && said) trace('vite debug', maskSecrets(said).slice(0, 1800));
+          else if (m.type === 'start-failed') {
+            this.log('error', said);
+            if (ready) return;
+            // What it threw is the cause: said on the card, and first in the details, before how far the start got. The
+            // process, its start over with nothing to serve, is stopped.
+            const thrown = logSeq;
+            const stack = said.trim();
+            const message = `The preview hit an error while ${phrase()}${stack ? `: ${causeLine(stack)}` : '.'}`;
+            reported = null;
+            this.abandon(proc, { state: 'error', message, detail: details(stack || message, Date.now(), thrown) });
+            settle();
+          } else if (m.type === 'error') {
+            // Reported while the start goes on (an error nothing caught), which it may well survive: kept, and given
+            // first in the details should the start then stall or the process exit; the start is still waited for.
+            this.log('error', said);
+            if (!ready && !reported && said.trim()) reported = { stack: said.trim(), seq: logSeq };
+          }
         }
-      });
+      );
       proc.on('exit', (code) => {
         perf.mark('runtime.exited', { worker });
         trace('preview', `worker ${worker} exited (${code})${this.stopped ? ', stopped' : ''}`);
@@ -2210,7 +2475,8 @@ export class DevServer {
         // (#3834): one that serves its first page and then dies would otherwise be started again without end.
         if (performance.now() - readyAt >= PREVIEW_HEALTHY_MS) this.restarts = 0;
         const head = `The preview process ${exited}.`;
-        const failed = () => this.reportExit(proc, 'The preview process stopped unexpectedly.', () => [head, ...this.tail(since)].join('\n'));
+        const failed = () =>
+          this.reportExit(proc, 'The preview process stopped unexpectedly.', () => [head, ...this.tail(since)].join('\n'));
         if (this.restarts < 1) {
           this.restarts++;
           this.log('warn', `Preview process exited (${code}); restarting once.`);
@@ -2224,7 +2490,13 @@ export class DevServer {
         } else failed();
       });
       // No port: the worker binds port 0 and reports the one it got.
-      proc.postMessage({ type: 'start', dir: this.dir, tools: toolsRun(this.dir), packaged: app.isPackaged, ...(perf.on ? { perf: true } : {}) });
+      proc.postMessage({
+        type: 'start',
+        dir: this.dir,
+        tools: toolsRun(this.dir),
+        packaged: app.isPackaged,
+        ...(perf.on ? { perf: true } : {})
+      });
     });
   }
 
@@ -2395,7 +2667,12 @@ export interface BuiltServer {
 export function serveBuiltServer(dir: string, opts: { cwd?: string; signal?: AbortSignal } = {}): Promise<BuiltServer> {
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) return reject(new Error('The check was called off.'));
-    const proc = utilityProcess.fork(workerPath(), [], { cwd: opts.cwd ?? dir, env: projectEnv({ NODE_ENV: 'production' }), serviceName: 'SiteOrigin website check', stdio: 'ignore' });
+    const proc = utilityProcess.fork(workerPath(), [], {
+      cwd: opts.cwd ?? dir,
+      env: projectEnv({ NODE_ENV: 'production' }),
+      serviceName: 'SiteOrigin website check',
+      stdio: 'ignore'
+    });
     let exited = false;
     let settled = false;
     const exits: Array<() => void> = [];
@@ -2456,7 +2733,8 @@ export function serveBuiltServer(dir: string, opts: { cwd?: string; signal?: Abo
  */
 export function publicBuildEnv(values: Readonly<Record<string, unknown>> | undefined): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(values ?? {})) if (isPublicEnvName(name) && !envNameProblem(name) && typeof value === 'string') out[name] = value;
+  for (const [name, value] of Object.entries(values ?? {}))
+    if (isPublicEnvName(name) && !envNameProblem(name) && typeof value === 'string') out[name] = value;
   return out;
 }
 
@@ -2469,11 +2747,31 @@ export function publicBuildEnv(values: Readonly<Record<string, unknown>> | undef
  * `bundlePackages`: a Node.js server holds the packages its server code imports, so nothing is installed where it runs,
  * and one that can't be bundled fails the build (runtime/bundle-packages.ts).
  */
-export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost; publicEnv?: Readonly<Record<string, string>>; bundlePackages?: boolean; /** The day (YYYY-MM-DD) a static website is built for, in place of today: a preview's (#3882). */ buildDay?: string } = {}): Promise<BuildOutcome> {
+export function buildProject(
+  dir: string,
+  signal?: AbortSignal,
+  options: {
+    host?: ServerHost;
+    publicEnv?: Readonly<Record<string, string>>;
+    bundlePackages?: boolean;
+    /** The day (YYYY-MM-DD) a static website is built for, in place of today: a preview's (#3882). */ buildDay?: string;
+  } = {}
+): Promise<BuildOutcome> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true });
-    const env = projectEnv({ ...publicBuildEnv(options.publicEnv), ...BUILD_ENV, ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}), ...(options.buildDay ? { SITEORIGIN_BUILD_DAY: options.buildDay } : {}) });
-    const proc = utilityProcess.fork(workerPath(), [], { cwd: dir, env, execArgv: [`--js-flags=${BUILD_V8_FLAGS.join(' ')}`], serviceName: 'SiteOrigin project build', stdio: 'pipe' });
+    const env = projectEnv({
+      ...publicBuildEnv(options.publicEnv),
+      ...BUILD_ENV,
+      ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}),
+      ...(options.buildDay ? { SITEORIGIN_BUILD_DAY: options.buildDay } : {})
+    });
+    const proc = utilityProcess.fork(workerPath(), [], {
+      cwd: dir,
+      env,
+      execArgv: [`--js-flags=${BUILD_V8_FLAGS.join(' ')}`],
+      serviceName: 'SiteOrigin project build',
+      stdio: 'pipe'
+    });
     let done = false;
     let exited = false;
     const onExit: Array<() => void> = [];
@@ -2496,7 +2794,8 @@ export function buildProject(dir: string, signal?: AbortSignal, options: { host?
       for (const t of timers) clearTimeout(t);
       signal?.removeEventListener('abort', calledOff);
       // The streams can still be delivering when the worker reports, so they are read only once the worker has gone.
-      const result = (): BuildOutcome => (outcome.ok ? outcome : { ...outcome, logs: [...outcome.logs, ...later, ...stdout.read(), ...stderr.read()] });
+      const result = (): BuildOutcome =>
+        outcome.ok ? outcome : { ...outcome, logs: [...outcome.logs, ...later, ...stdout.read(), ...stderr.read()] };
       let settled = false;
       const settle = (wait: boolean) => {
         if (settled) return;
@@ -2532,13 +2831,20 @@ export function buildProject(dir: string, signal?: AbortSignal, options: { host?
       // A failed build often explains itself only on its streams (the static build lists links to missing sections there).
       if (m.type === 'built') {
         // An exception the worker reported earlier is the cause when the result only says the build failed.
-        const failure = !m.ok && reported?.failure ? (m.failure ? { ...m.failure, cause: m.failure.cause ?? reported.failure } : reported.failure) : m.failure;
+        const failure =
+          !m.ok && reported?.failure
+            ? m.failure
+              ? { ...m.failure, cause: m.failure.cause ?? reported.failure }
+              : reported.failure
+            : m.failure;
         finish({ ok: !!m.ok, error: m.error, failure, logs: m.logs ?? [] });
-      }
-      else if (m.type === 'error') {
+      } else if (m.type === 'error') {
         // The worker hit an error it could not hand back as a result (an uncaught exception, a failed plugin).
         // Give the build a moment in case it still completes, then stop waiting for it.
-        const detail = String(m.message ?? '').split('\n').slice(0, 6).join('\n');
+        const detail = String(m.message ?? '')
+          .split('\n')
+          .slice(0, 6)
+          .join('\n');
         if (reported) later.push(detail);
         else {
           reported = { error: `The build stopped with an error: ${detail}`, failure: m.failure };
@@ -2549,10 +2855,16 @@ export function buildProject(dir: string, signal?: AbortSignal, options: { host?
     proc.on('exit', (code) => {
       exited = true;
       // An error the worker reported just before it went is the cause; the exit code only adds to it.
-      finish(reported ? { ok: false, ...reported, logs: [`Build process exited (${code}).`] } : { ok: false, error: `Build process exited (${code}).`, logs: [] });
+      finish(
+        reported
+          ? { ok: false, ...reported, logs: [`Build process exited (${code}).`] }
+          : { ok: false, error: `Build process exited (${code}).`, logs: [] }
+      );
       for (const fn of onExit.splice(0)) fn();
     });
-    timers.push(setTimeout(() => finish({ ok: false, error: 'The build took too long and was stopped.', logs: [] }), BUILD_LIMITS.timeoutMs));
+    timers.push(
+      setTimeout(() => finish({ ok: false, error: 'The build took too long and was stopped.', logs: [] }), BUILD_LIMITS.timeoutMs)
+    );
     // Called off: the worker is stopped as a build out of time is, and settles once it has gone.
     function calledOff() {
       finish({ ok: false, cancelled: true, error: 'The build was called off.', logs: [] });

@@ -81,7 +81,9 @@ try {
   step('the keeper: a brief whose run renames the site');
   // An edit starts on the open page; renaming the site needs the whole site.
   await page().locator('.composer .scope-chip').click();
-  await page().getByRole('menuitemradio', { name: /^Whole site/ }).click();
+  await page()
+    .getByRole('menuitemradio', { name: /^Whole site/ })
+    .click();
   await eventually(async () => assert.match(await page().locator('.composer .scope-chip').getAttribute('aria-label'), /Whole site/));
   await script({
     steps: [
@@ -115,7 +117,13 @@ try {
   await ok('assistant.release', { gate: 'interview-held' });
   const experimentId = experiment.conversationId;
   // Saved when its run ended, as every conversation is.
-  await eventually(async () => assert.deepEqual((await listed()).map((c) => c.id), [experimentId, secondId, keeperId], 'newest activity first'));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await listed()).map((c) => c.id),
+      [experimentId, secondId, keeperId],
+      'newest activity first'
+    )
+  );
 
   step('the two briefs read apart: titles cut at a word, the manager shows each opening request in full');
   const titles = Object.fromEntries((await listed()).map((c) => [c.id, c.title]));
@@ -150,7 +158,13 @@ try {
   const continued = await send(CONTINUED);
   assert.equal(continued.conversationId, keeperId);
   await wait(continued.runId);
-  await eventually(async () => assert.deepEqual((await listed()).map((c) => c.id), [keeperId, experimentId, secondId], 'the keeper, continued last, comes first'));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await listed()).map((c) => c.id),
+      [keeperId, experimentId, secondId],
+      'the keeper, continued last, comes first'
+    )
+  );
   await page().getByRole('button', { name: 'Earlier conversations' }).click();
   const menuItems = page().locator('.menu [role="menuitemradio"]');
   await menuItems.first().waitFor();
@@ -160,7 +174,9 @@ try {
 
   step('the keeper renamed in the manager; the chat shows its name');
   await openManager();
-  await row(keeperId).getByRole('button', { name: /^Rename/ }).click();
+  await row(keeperId)
+    .getByRole('button', { name: /^Rename/ })
+    .click();
   const nameField = row(keeperId).getByRole('textbox');
   await nameField.fill(NAME);
   await nameField.press('Enter');
@@ -195,7 +211,9 @@ try {
   step('deleting it: cancelled once, then confirmed; its draft goes with it, nothing else does');
   await openManager();
   const confirm = page().getByRole('dialog', { name: 'Delete this conversation?' });
-  await row(experimentId).getByRole('button', { name: /^Delete/ }).click();
+  await row(experimentId)
+    .getByRole('button', { name: /^Delete/ })
+    .click();
   await confirm.waitFor();
   const asked = await confirm.innerText();
   assert.match(asked, /Changes the AI made to your site stay/);
@@ -203,10 +221,15 @@ try {
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await confirm.waitFor({ state: 'detached' });
   assert.equal(await manager().locator('li').count(), 3, 'a cancelled delete deletes nothing');
-  await row(experimentId).getByRole('button', { name: /^Delete/ }).click();
+  await row(experimentId)
+    .getByRole('button', { name: /^Delete/ })
+    .click();
   await confirm.getByRole('button', { name: 'Delete conversation' }).click();
   await eventually(async () => assert.equal(await manager().locator('li').count(), 2));
-  assert.deepEqual((await listed()).map((c) => c.id), [keeperId, secondId]);
+  assert.deepEqual(
+    (await listed()).map((c) => c.id),
+    [keeperId, secondId]
+  );
   await manager().getByRole('button', { name: 'Close', exact: true }).last().click();
   await manager().waitFor({ state: 'detached' });
   // The open one gave way to a new conversation, with an empty composer.
@@ -219,10 +242,24 @@ try {
   assert.equal(await applied(), historyAfter, 'History is as it was');
 
   step('a rename or delete from another opening of the project, or naming none, changes nothing');
-  const refusedBy = (args) => page().evaluate(([fn, a]) => window.builder.ai[fn](...a).then(() => 'done', (e) => e.message), args);
+  const refusedBy = (args) =>
+    page().evaluate(
+      ([fn, a]) =>
+        window.builder.ai[fn](...a).then(
+          () => 'done',
+          (e) => e.message
+        ),
+      args
+    );
   assert.match(await refusedBy(['renameConversation', [secondId, 'Not this', 'an-earlier-opening']]), /project changed/);
   assert.match(await refusedBy(['deleteConversation', [secondId]]), /project changed/);
-  assert.deepEqual((await listed()).map((c) => [c.id, c.title]), [[keeperId, NAME], [secondId, titles[secondId]]]);
+  assert.deepEqual(
+    (await listed()).map((c) => [c.id, c.title]),
+    [
+      [keeperId, NAME],
+      [secondId, titles[secondId]]
+    ]
+  );
 
   step('the project closed and opened again: the kept threads, their messages and the site edit are there');
   const dir = (await saved()).dir;
@@ -230,7 +267,10 @@ try {
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.screen, 'welcome'), 30000);
   // The Welcome screen's cards settle in as it appears: a click on one still moving is tried again once it stops.
   await eventually(() => click('button', 'Last opened just now', { exact: false, region: 'Recent projects' }), 15000, 300);
-  await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'), 60000);
+  await eventually(
+    async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'),
+    60000
+  );
   // The AI column as it was left: shown by the author, and saved with the project (#2964).
   // The new conversation left open was never sent to, so the one continued most recently opens: the keeper.
   const again = await eventually(async () => {

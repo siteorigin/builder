@@ -27,7 +27,12 @@ const SPACED = '09:00 - 10:15';
 const EVENING = '٤:٣٠–٥:٣٠';
 const RANGES = [WESTERN, ARABIC_INDIC, SPACED, EVENING];
 /** Each range inside Arabic prose, in a card description and in rich text alike. */
-const PROSE = [`ورشة الخزف من ${WESTERN} في القاعة الكبرى`, `ورشة الخزف من ${ARABIC_INDIC} في القاعة الكبرى`, `ورشة الخزف من ${SPACED} في القاعة الكبرى`, `ورشة الخزف من ${EVENING}م في القاعة الكبرى`];
+const PROSE = [
+  `ورشة الخزف من ${WESTERN} في القاعة الكبرى`,
+  `ورشة الخزف من ${ARABIC_INDIC} في القاعة الكبرى`,
+  `ورشة الخزف من ${SPACED} في القاعة الكبرى`,
+  `ورشة الخزف من ${EVENING}م في القاعة الكبرى`
+];
 const EMAIL = 'reservations@studio.commonground.example';
 const PARTS = ['reservations@', 'studio', '.commonground', '.example'];
 
@@ -165,7 +170,12 @@ describe.each(ENGINES)('Foundation prose in %s (#3184)', (_name, engine) => {
         expect(value.text).toBe(EMAIL);
         expect(await page.locator('.contact__value').getAttribute('href')).toBe(`mailto:${EMAIL}`);
         const tops = [...new Set(value.chars.map((c) => c.top))].sort((a, b) => a - b);
-        const lines = tops.map((top) => value.chars.filter((c) => c.top === top).map((c) => c.ch).join(''));
+        const lines = tops.map((top) =>
+          value.chars
+            .filter((c) => c.top === top)
+            .map((c) => c.ch)
+            .join('')
+        );
         // The address is too long for the card's line, so it does break.
         expect(lines.length).toBeGreaterThan(1);
         // Each line is whole parts of the address: none ends inside the name, the domain or ".example".

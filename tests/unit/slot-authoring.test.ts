@@ -47,9 +47,17 @@ function withSection(s: ProjectState): ProjectState {
     name: 'Section',
     category: 'layout',
     properties: {},
-    parts: { root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] }, container: { nodeId: 'inner', label: 'Container', styleControls: ['maxWidth', 'gap'] } },
+    parts: {
+      root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] },
+      container: { nodeId: 'inner', label: 'Container', styleControls: ['maxWidth', 'gap'] }
+    },
     slots: { content: { label: 'Content', description: 'Headings, text, images, buttons and components placed inside the section.' } },
-    build: (b) => b.el('root', 'section', { name: 'Section', styles: { paddingBlock: tok('space.section') } }, [b.el('inner', 'div', { name: 'Container', styles: { layout: 'stack', gap: tok('space.lg') } }, [b.slot('content-slot', 'content', { name: 'Content' })])])
+    build: (b) =>
+      b.el('root', 'section', { name: 'Section', styles: { paddingBlock: tok('space.section') } }, [
+        b.el('inner', 'div', { name: 'Container', styles: { layout: 'stack', gap: tok('space.lg') } }, [
+          b.slot('content-slot', 'content', { name: 'Content' })
+        ])
+      ])
   });
   return s;
 }
@@ -84,7 +92,14 @@ function card() {
   const section = placed.results[0].nodeId as string;
   const inst = run(placed.state, [{ type: 'node.insert', owner: page, parentId: section, slot: 'content', definitionId: id }]);
   const owner: OwnerRef = { kind: 'component', id };
-  return { s: inst.state, id, owner, page, instance: inst.results[0].nodeId as string, def: (st: ProjectState): ComponentDefinition => st.components[id] };
+  return {
+    s: inst.state,
+    id,
+    owner,
+    page,
+    instance: inst.results[0].nodeId as string,
+    def: (st: ProjectState): ComponentDefinition => st.components[id]
+  };
 }
 
 /** The card with a Buttons slot, placed inside its Body. */
@@ -94,7 +109,10 @@ function withButtons() {
   return { ...c, s: run(c.s, plan.operations).state, slot: plan.slot };
 }
 
-const draft = (s: ProjectState, def: ComponentDefinition, slot: string, patch: Partial<SlotDraft>): SlotDraft => ({ ...slotDraft(def.slots![slot]), ...patch });
+const draft = (s: ProjectState, def: ComponentDefinition, slot: string, patch: Partial<SlotDraft>): SlotDraft => ({
+  ...slotDraft(def.slots![slot]),
+  ...patch
+});
 
 describe('a new slot (#655)', () => {
   it('is declared and placed inside the selected container in one change, taking anything', () => {
@@ -186,8 +204,12 @@ describe('a new slot (#655)', () => {
   it('never goes into a placed component’s slot that limits what it takes, nor somewhere the design does not hold', () => {
     const c = withButtons();
     // The card's Buttons slot takes only text, at most two: a new slot, which takes anything, cannot be passed on there.
-    let s = run(c.s, [{ type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', primitives: ['text'], max: 2 }]).state;
-    const shelf = run(s, [{ type: 'component.upsert', name: 'Shelf', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }]);
+    let s = run(c.s, [
+      { type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', primitives: ['text'], max: 2 }
+    ]).state;
+    const shelf = run(s, [
+      { type: 'component.upsert', name: 'Shelf', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }
+    ]);
     const shelfId = shelf.results[0].definitionId as string;
     const shelfOwner: OwnerRef = { kind: 'component', id: shelfId };
     const inner = run(shelf.state, [{ type: 'node.insert', owner: shelfOwner, parentId: 'root', definitionId: c.id }]);
@@ -221,7 +243,7 @@ describe('a new slot (#655)', () => {
     expect((c.def(s).tree!.nodes[section] as InstanceNode).slots!.content).toContain(placedSlots(c.def(s)).get('extras'));
     expect(errors(s)).toEqual([]);
     // A design that is a placed Section (made from one on a page) has only that Section's slot to hold one.
-    const band = run(c.s, [{ type: 'component.createFromNode', owner: c.page, nodeId: (c.s.pages[c.page.id].rootIds[0]), name: 'Band' }]);
+    const band = run(c.s, [{ type: 'component.createFromNode', owner: c.page, nodeId: c.s.pages[c.page.id].rootIds[0], name: 'Band' }]);
     const bandId = band.results[0].definitionId as string;
     const bandRoot = band.state.components[bandId].tree!.rootIds[0];
     expect(band.state.components[bandId].tree!.nodes[bandRoot].kind).toBe('instance');
@@ -250,8 +272,27 @@ describe('changing a slot’s contract (#655)', () => {
     // The placeholder is named by the new label wherever the design's own nodes are named (Inspector, Insert's line).
     expect(nodeLabel(s, c.owner, placedSlots(c.def(s)).get('buttons')!)).toBe('Slot: Actions');
     // Text and buttons, two at most, described.
-    const op = editSlotOp(c.def(s), c.slot, draft(s, c.def(s), c.slot, { description: 'Calls to action', restricted: true, primitives: ['link', 'text', 'link'], categories: [], max: ' 2 ' }));
-    expect(op).toEqual({ type: 'component.setSlot', definitionId: c.id, slot: 'buttons', label: 'Actions', description: 'Calls to action', categories: [], primitives: ['text', 'link'], max: 2 });
+    const op = editSlotOp(
+      c.def(s),
+      c.slot,
+      draft(s, c.def(s), c.slot, {
+        description: 'Calls to action',
+        restricted: true,
+        primitives: ['link', 'text', 'link'],
+        categories: [],
+        max: ' 2 '
+      })
+    );
+    expect(op).toEqual({
+      type: 'component.setSlot',
+      definitionId: c.id,
+      slot: 'buttons',
+      label: 'Actions',
+      description: 'Calls to action',
+      categories: [],
+      primitives: ['text', 'link'],
+      max: 2
+    });
     s = run(s, [op!]).state;
     expect(slotAccepts(c.def(s).slots!.buttons)).toBe('text and buttons');
     // The same choices in another order change nothing.
@@ -276,19 +317,31 @@ describe('changing a slot’s contract (#655)', () => {
 
   it('Anything alone clears the lists and keeps the rest; a change to one list sends only that list', () => {
     const c = withButtons();
-    const s = run(c.s, [{ type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', description: 'Calls', primitives: ['link'], max: 2 }]).state;
+    const s = run(c.s, [
+      { type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', description: 'Calls', primitives: ['link'], max: 2 }
+    ]).state;
     const anything = editSlotOp(c.def(s), c.slot, draft(s, c.def(s), c.slot, { restricted: false }))!;
     expect(anything).toEqual({ type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', primitives: null });
     expect(run(s, [anything]).state.components[c.id].slots!.buttons).toEqual({ label: 'Buttons', description: 'Calls', max: 2 });
     const media = editSlotOp(c.def(s), c.slot, draft(s, c.def(s), c.slot, { categories: ['media'] }))!;
     expect(media).toEqual({ type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', categories: ['media'] });
-    expect(run(s, [media]).state.components[c.id].slots!.buttons).toEqual({ label: 'Buttons', description: 'Calls', primitives: ['link'], categories: ['media'], max: 2 });
+    expect(run(s, [media]).state.components[c.id].slots!.buttons).toEqual({
+      label: 'Buttons',
+      description: 'Calls',
+      primitives: ['link'],
+      categories: ['media'],
+      max: 2
+    });
   });
 
   it('words a slot by category labels and component names, and Anything clears component IDs too (#2312)', () => {
     const c = withButtons();
-    expect(slotAccepts({ label: 'x', categories: ['social-proof', 'custom'], primitives: ['text'] })).toBe('social proof or your own components and text');
-    const s = run(c.s, [{ type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', componentIds: ['layout.section'] }]).state;
+    expect(slotAccepts({ label: 'x', categories: ['social-proof', 'custom'], primitives: ['text'] })).toBe(
+      'social proof or your own components and text'
+    );
+    const s = run(c.s, [
+      { type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', componentIds: ['layout.section'] }
+    ]).state;
     expect(slotDraft(s.components[c.id].slots!.buttons).componentIds).toEqual(['layout.section']);
     const anything = editSlotOp(c.def(s), c.slot, draft(s, c.def(s), c.slot, { restricted: false }))!;
     expect(anything).toMatchObject({ componentIds: null });
@@ -300,7 +353,11 @@ describe('changing a slot’s contract (#655)', () => {
     const op = editSlotOp(c.def(c.s), c.slot, draft(c.s, c.def(c.s), c.slot, { restricted: true }));
     expect(op).toMatchObject({ categories: [], primitives: [] });
     expect(slotAccepts(run(c.s, [op!]).state.components[c.id].slots!.buttons)).toBe('nothing');
-    const media = editSlotOp(c.def(c.s), c.slot, draft(c.s, c.def(c.s), c.slot, { restricted: true, categories: ['media', 'hero', 'media'] }));
+    const media = editSlotOp(
+      c.def(c.s),
+      c.slot,
+      draft(c.s, c.def(c.s), c.slot, { restricted: true, categories: ['media', 'hero', 'media'] })
+    );
     expect(media).toMatchObject({ categories: ['hero', 'media'], primitives: [] });
   });
 
@@ -330,7 +387,13 @@ describe('a slot changed elsewhere while its form is open (#655)', () => {
     expect(moved.draft).toEqual({ ...slotDraft(now), description: 'A call to action' });
     const c = withButtons();
     const s = run(c.s, [{ type: 'component.setSlot', definitionId: c.id, slot: c.slot, ...now }]).state;
-    expect(editSlotOp(c.def(s), c.slot, moved.draft)).toEqual({ type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Actions', description: 'A call to action' });
+    expect(editSlotOp(c.def(s), c.slot, moved.draft)).toEqual({
+      type: 'component.setSlot',
+      definitionId: c.id,
+      slot: c.slot,
+      label: 'Actions',
+      description: 'A call to action'
+    });
   });
 
   it('says when both changed the same thing differently, showing the current value only where the author left it', () => {
@@ -341,8 +404,15 @@ describe('a slot changed elsewhere while its form is open (#655)', () => {
     // The same change on both sides is no clash.
     expect(rebaseSlotDraft(typed, was, { ...was, label: 'Book now' }).clash).toBe(false);
     // What it takes changes as one: lists the author left alone follow the slot, even from Anything.
-    expect(rebaseSlotDraft({ ...slotDraft(was), restricted: true }, was, { label: 'Buttons', componentIds: ['layout.section'] }).draft.componentIds).toEqual(['layout.section']);
-    expect(rebaseSlotDraft(slotDraft(was), was, { label: 'Buttons' }).draft).toMatchObject({ restricted: false, categories: [], primitives: [] });
+    expect(
+      rebaseSlotDraft({ ...slotDraft(was), restricted: true }, was, { label: 'Buttons', componentIds: ['layout.section'] }).draft
+        .componentIds
+    ).toEqual(['layout.section']);
+    expect(rebaseSlotDraft(slotDraft(was), was, { label: 'Buttons' }).draft).toMatchObject({
+      restricted: false,
+      categories: [],
+      primitives: []
+    });
     // A limit typed differently but the same number is no change of the author's: the newer limit stands.
     const padded = rebaseSlotDraft({ ...slotDraft(was), max: '02' }, was, { ...was, max: 3 });
     expect(padded).toEqual({ draft: { ...slotDraft(was), max: '3' }, clash: false });
@@ -354,7 +424,13 @@ describe('a slot changed elsewhere while its form is open (#655)', () => {
     const s = structuredClone(c.s);
     s.components[c.id].slots!.buttons.description = `  ${'Calls to action. '.repeat(20)}  `;
     expect(editSlotOp(c.def(s), c.slot, slotDraft(c.def(s).slots!.buttons))).toBeNull();
-    expect(editSlotOp(c.def(s), c.slot, { ...slotDraft(c.def(s).slots!.buttons), max: '1' })).toEqual({ type: 'component.setSlot', definitionId: c.id, slot: c.slot, label: 'Buttons', max: 1 });
+    expect(editSlotOp(c.def(s), c.slot, { ...slotDraft(c.def(s).slots!.buttons), max: '1' })).toEqual({
+      type: 'component.setSlot',
+      definitionId: c.id,
+      slot: c.slot,
+      label: 'Buttons',
+      max: 1
+    });
   });
 });
 
@@ -362,7 +438,9 @@ describe('a slot placements fill (#655)', () => {
   /** The card's Buttons slot on Home, holding one paragraph. */
   function filled() {
     const c = withButtons();
-    const r = run(c.s, [{ type: 'node.insert', owner: c.page, parentId: c.instance, slot: 'buttons', primitive: 'paragraph', text: 'Book a class' }]);
+    const r = run(c.s, [
+      { type: 'node.insert', owner: c.page, parentId: c.instance, slot: 'buttons', primitive: 'paragraph', text: 'Book a class' }
+    ]);
     return { ...c, s: r.state, text: r.results[0].nodeId as string };
   }
   const held = (s: ProjectState, page: OwnerRef, instance: string) => (s.pages[page.id].nodes[instance] as InstanceNode).slots?.buttons;
@@ -371,7 +449,9 @@ describe('a slot placements fill (#655)', () => {
     const c = filled();
     expect(slotFilledIn(c.s, c.def(c.s), c.slot)).toEqual([c.s.pages[c.page.id].title]);
     const images = editSlotOp(c.def(c.s), c.slot, draft(c.s, c.def(c.s), c.slot, { restricted: true, primitives: ['image'] }))!;
-    expect(() => run(c.s, [images])).toThrow(/^Home: the “Buttons” slot already holds text, which it would no longer take\. Move it out first\./);
+    expect(() => run(c.s, [images])).toThrow(
+      /^Home: the “Buttons” slot already holds text, which it would no longer take\. Move it out first\./
+    );
     const closed = editSlotOp(c.def(c.s), c.slot, draft(c.s, c.def(c.s), c.slot, { max: '0' }))!;
     expect(() => run(c.s, [closed])).toThrow(/^Home: the “Buttons” slot already holds more than 0/);
     expect(c.def(c.s).slots!.buttons).toEqual({ label: 'Buttons' });
@@ -382,13 +462,19 @@ describe('a slot placements fill (#655)', () => {
     expect(c.def(s).slots!.buttons).toEqual({ label: 'Buttons', categories: [], primitives: ['text'], max: 1 });
     expect(held(s, c.page, c.instance)).toEqual([c.text]);
     expect(s.pages[c.page.id].nodes[c.text]).toEqual(c.s.pages[c.page.id].nodes[c.text]);
-    expect(() => run(s, [{ type: 'node.insert', owner: c.page, parentId: c.instance, slot: 'buttons', primitive: 'image' }])).toThrow(/takes text, not an image/);
-    expect(() => run(s, [{ type: 'node.insert', owner: c.page, parentId: c.instance, slot: 'buttons', primitive: 'paragraph' }])).toThrow(/holds at most one item/);
+    expect(() => run(s, [{ type: 'node.insert', owner: c.page, parentId: c.instance, slot: 'buttons', primitive: 'image' }])).toThrow(
+      /takes text, not an image/
+    );
+    expect(() => run(s, [{ type: 'node.insert', owner: c.page, parentId: c.instance, slot: 'buttons', primitive: 'paragraph' }])).toThrow(
+      /holds at most one item/
+    );
   });
 
   it('is removed only once no placement holds content in it, with its placeholder', () => {
     const c = filled();
-    expect(() => run(c.s, [removeSlotOp(c.def(c.s), c.slot)])).toThrow(/The "Buttons" slot has content in 1 place \(Home\)\. Move or remove it first\./);
+    expect(() => run(c.s, [removeSlotOp(c.def(c.s), c.slot)])).toThrow(
+      /The "Buttons" slot has content in 1 place \(Home\)\. Move or remove it first\./
+    );
     expect(held(c.s, c.page, c.instance)).toEqual([c.text]);
     const emptied = run(c.s, [{ type: 'node.remove', owner: c.page, nodeId: c.text }]).state;
     expect(slotFilledIn(emptied, c.def(emptied), c.slot)).toEqual([]);
@@ -423,7 +509,9 @@ describe('slots the design does not show yet (#655)', () => {
     const passed = structuredClone(placed);
     passed.components[c.id].tree!.nodes.handed = { id: 'handed', kind: 'slot', slot: 'aside' };
     expect(unplacedSlots(c.def(passed))).toEqual([]);
-    expect(() => run(placed, [{ type: 'node.insert', owner: c.owner, parentId: 'root', primitive: 'slot', bind: 'footer' }])).toThrow(/already placed/);
+    expect(() => run(placed, [{ type: 'node.insert', owner: c.owner, parentId: 'root', primitive: 'slot', bind: 'footer' }])).toThrow(
+      /already placed/
+    );
   });
 });
 
@@ -467,8 +555,12 @@ describe('a slot passed on to a component placed in the design (#655)', () => {
     expect(plan.slot).toBe('content');
     expect(plan.operations[1]).toMatchObject({ slot: 'content', bind: 'content' });
     let s = run(band.state, plan.operations).state;
-    const placed = s.pages[c.page.id].rootIds.map((id) => s.pages[c.page.id].nodes[id]).find((n) => n.kind === 'instance' && n.definitionId === bandId)!;
-    s = run(s, [{ type: 'node.insert', owner: c.page, parentId: placed.id, slot: 'content', primitive: 'paragraph', text: 'Book a class' }]).state;
+    const placed = s.pages[c.page.id].rootIds
+      .map((id) => s.pages[c.page.id].nodes[id])
+      .find((n) => n.kind === 'instance' && n.definitionId === bandId)!;
+    s = run(s, [
+      { type: 'node.insert', owner: c.page, parentId: placed.id, slot: 'content', primitive: 'paragraph', text: 'Book a class' }
+    ]).state;
     expect(errors(s)).toEqual([]);
     const html = await renderHome(s);
     expect(html.split('Book a class')).toHaveLength(2);
@@ -485,7 +577,9 @@ describe('a slot passed on to a component placed in the design (#655)', () => {
       { type: 'component.setSlot', definitionId: cardId, slot: 'content', label: 'Content' },
       { type: 'node.insert', owner: cardOwner, parentId: 'root', primitive: 'slot', bind: 'content' }
     ]).state;
-    const shelf = run(s, [{ type: 'component.upsert', name: 'Shelf', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }]);
+    const shelf = run(s, [
+      { type: 'component.upsert', name: 'Shelf', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }
+    ]);
     const shelfId = shelf.results[0].definitionId as string;
     const shelfOwner: OwnerRef = { kind: 'component', id: shelfId };
     const inner = run(shelf.state, [{ type: 'node.insert', owner: shelfOwner, parentId: 'root', definitionId: cardId }]);
@@ -495,10 +589,23 @@ describe('a slot passed on to a component placed in the design (#655)', () => {
     s = run(s, createSlotOps(s, s.components[shelfId], 'Content', at!)!.operations).state;
     const page: OwnerRef = { kind: 'page', id: s.site.homePageId };
     const placed = run(s, [{ type: 'node.insert', owner: page, parentId: null, index: 0, definitionId: shelfId }]);
-    s = run(placed.state, [{ type: 'node.insert', owner: page, parentId: placed.results[0].nodeId as string, slot: 'content', primitive: 'paragraph', text: 'Book a class' }]).state;
+    s = run(placed.state, [
+      {
+        type: 'node.insert',
+        owner: page,
+        parentId: placed.results[0].nodeId as string,
+        slot: 'content',
+        primitive: 'paragraph',
+        text: 'Book a class'
+      }
+    ]).state;
     expect(errors(s)).toEqual([]);
     // The editor's preview gives the card an empty Content snippet beside Body: the Shelf's own Content must not read it.
-    const file = (instrument: boolean) => [...generateProject(s, { instrument })].find(([path, src]) => path.endsWith('.svelte') && src.includes('Code component') === false && src.includes(`slot_content: so_given_content = undefined`))?.[1] ?? '';
+    const file = (instrument: boolean) =>
+      [...generateProject(s, { instrument })].find(
+        ([path, src]) =>
+          path.endsWith('.svelte') && src.includes('Code component') === false && src.includes(`slot_content: so_given_content = undefined`)
+      )?.[1] ?? '';
     for (const instrument of [false, true]) {
       const shelfFile = file(instrument);
       // Handed straight on to the card's Body, so the card shows its own fallback while the Shelf's Content is empty.
@@ -511,10 +618,14 @@ describe('a slot passed on to a component placed in the design (#655)', () => {
     const odd = structuredClone(s);
     odd.components[cardId].slots = { 'detail-pane': { label: 'Detail' } };
     odd.components[shelfId].slots = { _detail_pane: { label: 'Detail' } };
-    const oddFile = [...generateProject(odd)].map(([, src]) => src).find((src) => src.includes('slot__detail_pane: so_given__detail_pane = undefined'));
+    const oddFile = [...generateProject(odd)]
+      .map(([, src]) => src)
+      .find((src) => src.includes('slot__detail_pane: so_given__detail_pane = undefined'));
     expect(oddFile).toBeDefined();
     // A design with no component placed in it keeps the slot's own name.
-    const plain = [...generateProject(s)].map(([, src]) => src).find((src) => src.includes('slot_body = undefined') && src.includes('slot_content = undefined'));
+    const plain = [...generateProject(s)]
+      .map(([, src]) => src)
+      .find((src) => src.includes('slot_body = undefined') && src.includes('slot_content = undefined'));
     expect(plain).toContain('{@render slot_content?.()}');
   });
 });

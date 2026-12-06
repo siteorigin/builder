@@ -42,17 +42,25 @@ function walk(n: unknown, visit: (n: AnyNode) => void) {
 function literalName(n: AnyNode | undefined): string | null {
   if (!n) return null;
   if (n.type === 'Literal' && typeof n.value === 'string') return n.value;
-  if (n.type === 'TemplateLiteral' && Array.isArray(n.quasis) && n.quasis.length === 1) return (n.quasis[0] as { value: { cooked: string } }).value.cooked;
+  if (n.type === 'TemplateLiteral' && Array.isArray(n.quasis) && n.quasis.length === 1)
+    return (n.quasis[0] as { value: { cooked: string } }).value.cooked;
   return null;
 }
 
 /** A parsed module, or why it cannot be one. */
 function parsed(code: string): { ast: AnyNode } | { problem: ConverterProblem } {
   try {
-    return { ast: parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: false }) as unknown as AnyNode };
+    return {
+      ast: parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: false }) as unknown as AnyNode
+    };
   } catch (e) {
     const loc = (e as { loc?: { line: number; column: number } }).loc;
-    return { problem: { message: `It cannot be read as JavaScript: ${(e as Error).message.replace(/\s*\(\d+:\d+\)$/, '')}.`, ...(loc ? { line: loc.line, column: loc.column + 1 } : {}) } };
+    return {
+      problem: {
+        message: `It cannot be read as JavaScript: ${(e as Error).message.replace(/\s*\(\d+:\d+\)$/, '')}.`,
+        ...(loc ? { line: loc.line, column: loc.column + 1 } : {})
+      }
+    };
   }
 }
 
@@ -70,15 +78,30 @@ export function converterProblems(code: string): ConverterProblem[] {
   };
   const exported = new Set<string>();
   for (const s of p.ast.body as AnyNode[]) {
-    if (s.type === 'ImportDeclaration') at(s, 'It imports a module. A converter uses only its helpers: everything it needs comes through them.');
-    else if (s.type === 'ExportAllDeclaration' || s.type === 'ExportDefaultDeclaration' || (s.type === 'ExportNamedDeclaration' && (!s.declaration || s.source)))
+    if (s.type === 'ImportDeclaration')
+      at(s, 'It imports a module. A converter uses only its helpers: everything it needs comes through them.');
+    else if (
+      s.type === 'ExportAllDeclaration' ||
+      s.type === 'ExportDefaultDeclaration' ||
+      (s.type === 'ExportNamedDeclaration' && (!s.declaration || s.source))
+    )
       at(s, 'It exports in a way a converter cannot: write export function convert(items, helpers) { … }.');
     else if (s.type === 'ExportNamedDeclaration') {
       const d = s.declaration as AnyNode;
-      const names = d.type === 'FunctionDeclaration' ? [(d.id as AnyNode).name as string] : d.type === 'VariableDeclaration' ? (d.declarations as AnyNode[]).map((x) => ((x.id as AnyNode).type === 'Identifier' ? ((x.id as AnyNode).name as string) : '')) : [];
-      if (d.type === 'VariableDeclaration' && d.kind !== 'const') at(s, 'It exports a variable that can change. Export convert as a function, or as a const.');
+      const names =
+        d.type === 'FunctionDeclaration'
+          ? [(d.id as AnyNode).name as string]
+          : d.type === 'VariableDeclaration'
+            ? (d.declarations as AnyNode[]).map((x) => ((x.id as AnyNode).type === 'Identifier' ? ((x.id as AnyNode).name as string) : ''))
+            : [];
+      if (d.type === 'VariableDeclaration' && d.kind !== 'const')
+        at(s, 'It exports a variable that can change. Export convert as a function, or as a const.');
       for (const n of names) {
-        if (!EXPORTS.has(n)) at(s, `It exports ${n || 'a pattern'}, which nothing reads. A converter exports convert and, to read the source itself, fetchAll.`);
+        if (!EXPORTS.has(n))
+          at(
+            s,
+            `It exports ${n || 'a pattern'}, which nothing reads. A converter exports convert and, to read the source itself, fetchAll.`
+          );
         else exported.add(n);
       }
     } else if (s.type === 'FunctionDeclaration' || (s.type === 'VariableDeclaration' && s.kind !== 'var')) continue;
@@ -90,15 +113,23 @@ export function converterProblems(code: string): ConverterProblem[] {
     if (n.type === 'ImportExpression') at(n, 'It loads a module with import(). A converter uses only its helpers.');
     else if (n.type === 'MetaProperty') at(n, 'It reads import.meta or new.target, which a converter has no use for.');
     else if (n.type === 'WithStatement') at(n, 'It uses with, which a converter cannot.');
-    else if (n.type === 'ClassDeclaration' || n.type === 'ClassExpression') at(n, 'It declares a class. Use functions and plain objects instead.');
-    else if (n.type === 'Identifier' && FORBIDDEN.has(n.name as string)) at(n, `It uses ${n.name as string}, which a converter may not reach.`);
+    else if (n.type === 'ClassDeclaration' || n.type === 'ClassExpression')
+      at(n, 'It declares a class. Use functions and plain objects instead.');
+    else if (n.type === 'Identifier' && FORBIDDEN.has(n.name as string))
+      at(n, `It uses ${n.name as string}, which a converter may not reach.`);
     else if (n.type === 'MemberExpression' && n.computed) {
       const name = literalName(n.property as AnyNode);
       if (name !== null && FORBIDDEN.has(name)) at(n, `It uses ${name}, which a converter may not reach.`);
     } else if ((n.type === 'Property' || n.type === 'MethodDefinition' || n.type === 'PropertyDefinition') && n.computed) {
       const name = literalName(n.key as AnyNode);
       if (name !== null && FORBIDDEN.has(name)) at(n, `It uses ${name}, which a converter may not reach.`);
-    } else if ((n.type === 'Property' || n.type === 'MethodDefinition') && !n.computed && (n.key as AnyNode)?.type === 'Literal' && FORBIDDEN.has(String((n.key as AnyNode).value))) at(n, `It uses ${String((n.key as AnyNode).value)}, which a converter may not reach.`);
+    } else if (
+      (n.type === 'Property' || n.type === 'MethodDefinition') &&
+      !n.computed &&
+      (n.key as AnyNode)?.type === 'Literal' &&
+      FORBIDDEN.has(String((n.key as AnyNode).value))
+    )
+      at(n, `It uses ${String((n.key as AnyNode).value)}, which a converter may not reach.`);
   });
   return out;
 }
@@ -120,7 +151,8 @@ export function readsItsOwnWay(code: string): boolean {
 }
 
 /** The problems, one per line, as an author reads them. */
-export const converterProblemText = (problems: readonly ConverterProblem[]): string => problems.map((p) => (p.line ? `Line ${p.line}: ${p.message}` : p.message)).join('\n');
+export const converterProblemText = (problems: readonly ConverterProblem[]): string =>
+  problems.map((p) => (p.line ? `Line ${p.line}: ${p.message}` : p.message)).join('\n');
 
 /** The names a module exports, as its declarations write them. */
 function exportedNames(ast: AnyNode): Set<string> {
@@ -129,7 +161,8 @@ function exportedNames(ast: AnyNode): Set<string> {
     if (s.type !== 'ExportNamedDeclaration' || !s.declaration) continue;
     const d = s.declaration as AnyNode;
     if (d.type === 'FunctionDeclaration') out.add((d.id as AnyNode).name as string);
-    else if (d.type === 'VariableDeclaration') for (const x of d.declarations as AnyNode[]) if ((x.id as AnyNode).type === 'Identifier') out.add((x.id as AnyNode).name as string);
+    else if (d.type === 'VariableDeclaration')
+      for (const x of d.declarations as AnyNode[]) if ((x.id as AnyNode).type === 'Identifier') out.add((x.id as AnyNode).name as string);
   }
   return out;
 }
@@ -306,7 +339,8 @@ function ownText(v: unknown, key: string, nativeStack: unknown): string | undefi
 function thrown(e: unknown, what: string, timeout: number, nativeStack: unknown): ConverterError {
   // The worker's own error when the converter ran out of time.
   const text = e instanceof Error ? e.message : typeof e === 'string' ? e : (ownText(e, 'message', nativeStack) ?? '');
-  if (/^Script execution timed out/.test(text)) return new ConverterError(`${what} took longer than ${Math.round(timeout / 100) / 10} seconds`);
+  if (/^Script execution timed out/.test(text))
+    return new ConverterError(`${what} took longer than ${Math.round(timeout / 100) / 10} seconds`);
   // Cut past the longest secret kept, so the secrets are taken out (see run.ts) before the cut that is shown.
   const message = text.slice(0, 200_000) || 'it stopped with an error';
   const at = /converter\.mjs:(\d+):(\d+)/.exec(ownText(e, 'stack', nativeStack) ?? '');
@@ -318,7 +352,12 @@ function thrown(e: unknown, what: string, timeout: number, nativeStack: unknown)
  * `convert` puts them in shape. Resolves with what convert gave, as plain data, or rejects with a ConverterError the
  * author can act on.
  */
-export async function runConverter(code: string, host: ConverterHost, items: () => Promise<unknown[]>, limits: { timeoutMs?: number; onInput?: (input: unknown[]) => void } = {}): Promise<{ items: unknown[]; records: unknown }> {
+export async function runConverter(
+  code: string,
+  host: ConverterHost,
+  items: () => Promise<unknown[]>,
+  limits: { timeoutMs?: number; onInput?: (input: unknown[]) => void } = {}
+): Promise<{ items: unknown[]; records: unknown }> {
   const timeout = limits.timeoutMs ?? RUN_MS;
   const problems = converterProblems(code);
   if (problems.length) throw new ConverterError(converterProblemText(problems));
@@ -402,7 +441,8 @@ export async function runConverter(code: string, host: ConverterHost, items: () 
   let input: unknown[];
   if (typeof exports.fetchAll === 'function') {
     const text = await new Promise<string>((resolve, reject) => {
-      const done = (ok: unknown, v: unknown) => (ok === true && typeof v === 'string' ? resolve(v) : reject(thrown(v, 'Its fetchAll', timeout, nativeStack)));
+      const done = (ok: unknown, v: unknown) =>
+        ok === true && typeof v === 'string' ? resolve(v) : reject(thrown(v, 'Its fetchAll', timeout, nativeStack));
       try {
         run([api.runFetchAll, exports.fetchAll, wrap(done)], 'Its fetchAll');
       } catch (e) {

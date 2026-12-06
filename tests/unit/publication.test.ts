@@ -14,7 +14,15 @@ import { openRepo } from '../../src/main/git/repo';
 import { createGitClient, type GitWorkerHandle } from '../../src/main/git/client';
 import { createGitService } from '../../src/main/git/service';
 import { BUILDS_ON, buildsOn, GitError, type GitRepository } from '../../src/main/git/protocol';
-import { blobOid, commitPublication, credentialProblem, PUBLISH_BRANCH, publicationState, treeOid, type PublicationFile } from '../../src/main/publication';
+import {
+  blobOid,
+  commitPublication,
+  credentialProblem,
+  PUBLISH_BRANCH,
+  publicationState,
+  treeOid,
+  type PublicationFile
+} from '../../src/main/publication';
 import { unusedComponents } from '../../src/main/export';
 
 let root: string;
@@ -28,7 +36,13 @@ afterEach(() => {
 });
 
 const text = (s: string) => Buffer.from(s);
-const file = (path: string, s: string, executable = false): PublicationFile => ({ path, size: text(s).length, oid: blobOid(text(s)), executable, read: async () => text(s) });
+const file = (path: string, s: string, executable = false): PublicationFile => ({
+  path,
+  size: text(s).length,
+  oid: blobOid(text(s)),
+  executable,
+  read: async () => text(s)
+});
 /** The repository of the project at `root` through the real client and the worker's service, in this process. */
 function viaClient(dir: string): GitRepository {
   const client = createGitClient(() => {
@@ -57,9 +71,21 @@ describe("Git's names, worked out without writing", () => {
     await repo.init();
     // `a.b` sorts before the folder `a` (as `a/`), `a-b` before both; names outside ASCII by their bytes, which puts
     // `！` (U+FF01) before an emoji, where JavaScript's own order of UTF-16 units puts it after.
-    const files = [file('a/x.txt', 'x'), file('a.b', 'ab'), file('a-b', 'a-b'), file('z/é.txt', 'é'), file('z/ü/deep.json', '{}'), file('z/\u{1F600}.txt', 'smile'), file('z/\uFF01.txt', 'bang'), file('scripts/check.sh', '#!/bin/sh\n', true), file('README.md', 'Hello')];
+    const files = [
+      file('a/x.txt', 'x'),
+      file('a.b', 'ab'),
+      file('a-b', 'a-b'),
+      file('z/é.txt', 'é'),
+      file('z/ü/deep.json', '{}'),
+      file('z/\u{1F600}.txt', 'smile'),
+      file('z/\uFF01.txt', 'bang'),
+      file('scripts/check.sh', '#!/bin/sh\n', true),
+      file('README.md', 'Hello')
+    ];
     for (const f of files) expect(await repo.writeBlob({ bytes: await f.read() })).toBe(f.oid);
-    const tree = await repo.writeFiles(files.map((f) => ({ path: f.path, oid: f.oid, ...(f.executable ? { mode: '100755' as const } : {}) })));
+    const tree = await repo.writeFiles(
+      files.map((f) => ({ path: f.path, oid: f.oid, ...(f.executable ? { mode: '100755' as const } : {}) }))
+    );
     expect(treeOid(files)).toBe(tree);
     const scripts = (await repo.readTree(tree)).find((e) => e.path === 'scripts')!;
     expect(await repo.readTree(scripts.oid)).toEqual([{ mode: '100755', path: 'check.sh', oid: files[7].oid, type: 'blob' }]);
@@ -79,10 +105,22 @@ describe("Git's names, worked out without writing", () => {
     await expect(repo.writeFiles([{ path: 'nested', oid: tree }])).rejects.toMatchObject({ code: 'invalid' });
     await expect(repo.writeFiles([{ path: 'c.txt', oid: 'not an oid' }])).rejects.toMatchObject({ code: 'invalid' });
     // A blob counts toward a file's limit and the tree's as its own size does.
-    await expect(openRepo(root, { limits: { maxBlobBytes: 0 } }).writeFiles([{ path: 'a.txt', oid: a }])).rejects.toMatchObject({ code: 'too-large' });
+    await expect(openRepo(root, { limits: { maxBlobBytes: 0 } }).writeFiles([{ path: 'a.txt', oid: a }])).rejects.toMatchObject({
+      code: 'too-large'
+    });
     const bb = await repo.writeBlob({ bytes: text('bb') });
-    await expect(openRepo(root, { limits: { maxTotalBytes: 2 } }).writeFiles([{ path: 'a.txt', oid: a }, { path: 'b.txt', oid: bb }])).rejects.toMatchObject({ code: 'too-large' });
-    expect(await openRepo(root, { limits: { maxTotalBytes: 3 } }).writeFiles([{ path: 'a.txt', oid: a }, { path: 'b.txt', oid: bb }])).toMatch(/^[0-9a-f]{40}$/);
+    await expect(
+      openRepo(root, { limits: { maxTotalBytes: 2 } }).writeFiles([
+        { path: 'a.txt', oid: a },
+        { path: 'b.txt', oid: bb }
+      ])
+    ).rejects.toMatchObject({ code: 'too-large' });
+    expect(
+      await openRepo(root, { limits: { maxTotalBytes: 3 } }).writeFiles([
+        { path: 'a.txt', oid: a },
+        { path: 'b.txt', oid: bb }
+      ])
+    ).toMatch(/^[0-9a-f]{40}$/);
   });
 });
 
@@ -110,7 +148,9 @@ describe('the publication history', () => {
     await expect(commitPublication(repo, [file('index.html', 'one')], last)).rejects.toMatchObject({ code: 'conflict' });
     // A file changed between being listed and being written is not committed as either.
     const drifted = { ...file('index.html', 'four'), read: async () => text('five') };
-    await expect(commitPublication(repo, [drifted], { commit: second.commit, tree: second.tree })).rejects.toMatchObject({ code: 'changed' });
+    await expect(commitPublication(repo, [drifted], { commit: second.commit, tree: second.tree })).rejects.toMatchObject({
+      code: 'changed'
+    });
     expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(second.commit);
   });
 
@@ -120,10 +160,18 @@ describe('the publication history', () => {
     const first = await commitPublication(repo, [file('index.html', 'one')], null, { now: 1_790_000_000_000, author: jane });
     const c = await repo.readCommit(first.commit);
     expect(c.author).toEqual({ name: 'Jane Citizen', email: 'jane@example.com', timestamp: 1_790_000_000, timezoneOffset: 0 });
-    expect(c.committer).toEqual({ name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 });
+    expect(c.committer).toEqual({
+      name: 'SiteOrigin Builder',
+      email: 'publish@siteorigin.invalid',
+      timestamp: 1_790_000_000,
+      timezoneOffset: 0
+    });
     const last = { commit: first.commit, tree: first.tree };
     const sam = { name: 'Sam Doe', email: 'sam@example.com' };
-    expect(await commitPublication(repo, [file('index.html', 'one')], last, { author: sam }), 'the same website is no new publication').toEqual({ ...last, changed: false });
+    expect(
+      await commitPublication(repo, [file('index.html', 'one')], last, { author: sam }),
+      'the same website is no new publication'
+    ).toEqual({ ...last, changed: false });
     const second = await commitPublication(repo, [file('index.html', 'two')], last, { author: sam });
     const c2 = await repo.readCommit(second.commit);
     expect(c2.author).toMatchObject(sam);
@@ -134,9 +182,17 @@ describe('the publication history', () => {
     const repo = viaClient(root);
     const first = await commitPublication(repo, [file('index.html', 'one')], null, { now: 1_790_000_000_000 });
     // The host's own commit, with the very same files: not a publication, so never pointed at as one.
-    const theirs = await repo.writeCommit({ tree: first.tree, parents: [], author: { name: 'Someone', email: 'someone@example.com', timestamp: 1_790_000_100, timezoneOffset: 0 }, committer: { name: 'Someone', email: 'someone@example.com', timestamp: 1_790_000_100, timezoneOffset: 0 }, message: 'Edit on the host\n' });
+    const theirs = await repo.writeCommit({
+      tree: first.tree,
+      parents: [],
+      author: { name: 'Someone', email: 'someone@example.com', timestamp: 1_790_000_100, timezoneOffset: 0 },
+      committer: { name: 'Someone', email: 'someone@example.com', timestamp: 1_790_000_100, timezoneOffset: 0 },
+      message: 'Edit on the host\n'
+    });
     const last = { commit: first.commit, tree: first.tree };
-    const over = await commitPublication(repo, [file('index.html', 'one')], last, { after: { commit: theirs, tree: first.tree, adopted: true } });
+    const over = await commitPublication(repo, [file('index.html', 'one')], last, {
+      after: { commit: theirs, tree: first.tree, adopted: true }
+    });
     expect(over.changed).toBe(true);
     expect(over.commit).not.toBe(theirs);
     const c = await repo.readCommit(over.commit);
@@ -166,7 +222,9 @@ describe('the publication history', () => {
     expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(moved.commit);
     const last = { commit: moved.commit, tree: moved.tree };
     await expect(commitPublication(lost(false), [file('index.html', 'two')], last)).rejects.toMatchObject({ code: 'outcome-unknown' });
-    await expect(commitPublication(lost(true, false), [file('index.html', 'three')], last)).rejects.toMatchObject({ code: 'outcome-unknown' });
+    await expect(commitPublication(lost(true, false), [file('index.html', 'three')], last)).rejects.toMatchObject({
+      code: 'outcome-unknown'
+    });
   });
 });
 
@@ -176,7 +234,12 @@ describe('what keeps a credential out', () => {
   const at = (path: string, s: string | Buffer) => [{ path, read: async () => (typeof s === 'string' ? text(s) : s) }];
 
   it('stops for a secret as written, escaped as JSON writes it, or encoded in an address, naming the file and never the secret', async () => {
-    const forms = [`const key = ${"`"}${KEY}${"`"};`, JSON.stringify({ k: KEY }), `https://api.example/?key=${encodeURIComponent(KEY)}`, `token=${new URLSearchParams({ v: KEY }).toString().slice(2)}`];
+    const forms = [
+      `const key = ${'`'}${KEY}${'`'};`,
+      JSON.stringify({ k: KEY }),
+      `https://api.example/?key=${encodeURIComponent(KEY)}`,
+      `token=${new URLSearchParams({ v: KEY }).toString().slice(2)}`
+    ];
     for (const [i, s] of forms.entries()) {
       if (i > 0) expect(s, 'the form differs from the secret as saved').not.toContain(KEY);
       const problem = await credentialProblem(at('src/routes/+page.svelte', s), [KEY]);
@@ -184,12 +247,31 @@ describe('what keeps a credential out', () => {
       expect(problem).not.toContain(KEY);
     }
     // In a text file saved as UTF-16, either way round, as some editors save one.
-    expect(await credentialProblem(at('static/notes.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`key: ${KEY}`, 'utf16le')])), [KEY])).toMatch(/^static\/notes\.txt holds one of your secrets/);
-    expect(await credentialProblem(at('static/notes.txt', Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(`key: ${KEY}`, 'utf16le').swap16()])), [KEY])).toMatch(/^static\/notes\.txt holds one of your secrets/);
+    expect(
+      await credentialProblem(at('static/notes.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`key: ${KEY}`, 'utf16le')])), [
+        KEY
+      ])
+    ).toMatch(/^static\/notes\.txt holds one of your secrets/);
+    expect(
+      await credentialProblem(
+        at('static/notes.txt', Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(`key: ${KEY}`, 'utf16le').swap16()])),
+        [KEY]
+      )
+    ).toMatch(/^static\/notes\.txt holds one of your secrets/);
     // One cut short by a byte is read as far as it goes.
-    expect(await credentialProblem(at('static/cut.txt', Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(`key: ${KEY}`, 'utf16le').swap16(), Buffer.from([0x00])])), [KEY])).toMatch(/^static\/cut\.txt holds one of your secrets/);
+    expect(
+      await credentialProblem(
+        at(
+          'static/cut.txt',
+          Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(`key: ${KEY}`, 'utf16le').swap16(), Buffer.from([0x00])])
+        ),
+        [KEY]
+      )
+    ).toMatch(/^static\/cut\.txt holds one of your secrets/);
     // What is searched is what is committed: a file whose bytes are not the ones listed stops.
-    expect(await credentialProblem([{ path: 'a.txt', oid: blobOid(text('listed')), read: async () => text('other') }], [])).toBe('a.txt changed while the publication was being prepared. Prepare the publication again.');
+    expect(await credentialProblem([{ path: 'a.txt', oid: blobOid(text('listed')), read: async () => text('other') }], [])).toBe(
+      'a.txt changed while the publication was being prepared. Prepare the publication again.'
+    );
     // A file named with a secret is not named.
     const named = await credentialProblem(at(`static/${encodeURIComponent(KEY)}.txt`, 'nothing'), [KEY]);
     expect(named).toMatch(/^A file of the website is named with one of your secrets\./);
@@ -210,10 +292,16 @@ describe('what keeps a credential out', () => {
       ['src/lib/config.js', 'export default { _password: "hunter2hunter2" };'],
       ['src/escaped.json', '{"url":"https:\\/\\/user:pass@host.example"}'],
       // A signed storage link pasted into a page: its credential is in its query, its name sometimes encoded.
-      ['src/routes/+page.svelte', '<a href="https://bucket.s3.example.com/report.pdf?X-Amz-Credential=AKIAEXAMPLE%2F20260101&X-Amz-Signature=abc123">Report</a>'],
+      [
+        'src/routes/+page.svelte',
+        '<a href="https://bucket.s3.example.com/report.pdf?X-Amz-Credential=AKIAEXAMPLE%2F20260101&X-Amz-Signature=abc123">Report</a>'
+      ],
       ['src/routes/+page.svelte', '<a href="https://files.example.com/a.pdf?client%5Fsecret=abcdef123456">Report</a>'],
       // In HTML, its parts joined as HTML writes an ampersand.
-      ['static/report.html', '<a href="https://bucket.s3.example.com/r.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&amp;X-Amz-Credential=AKIAEXAMPLE%2F2026">Report</a>'],
+      [
+        'static/report.html',
+        '<a href="https://bucket.s3.example.com/r.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&amp;X-Amz-Credential=AKIAEXAMPLE%2F2026">Report</a>'
+      ],
       // A lockfile's token named as code names one.
       ['package-lock.json', lock('https://npm.example.com/x/-/x-1.0.0.tgz?accessToken=abcdef123456')],
       ['src/a.html', '<a href="//downloads.example.com/archive?private_token=abcd1234efgh5678">x</a>'],
@@ -222,7 +310,9 @@ describe('what keeps a credential out', () => {
       ['package.json', JSON.stringify({ config: { '//registry.example.com/:_authToken': 'process.env-build-7d9ba421c12a' } })]
     ]) {
       const problem = await credentialProblem(at(path, s), []);
-      expect(problem, s).toBe(`${path} holds a web address or setting with a password or access token in it. Take the credential out, then prepare the publication again.`);
+      expect(problem, s).toBe(
+        `${path} holds a web address or setting with a password or access token in it. Take the credential out, then prepare the publication again.`
+      );
       expect(problem).not.toMatch(/s3cr3t|hunter|ghp_|abcdef/);
     }
     // Addresses with no credential in them, a username alone in another scheme, a public token in a page's own
@@ -245,7 +335,9 @@ describe('what keeps a credential out', () => {
     ])
       expect(await credentialProblem(at('src/a.js', s), []), s).toBeNull();
     // A lockfile's public cache key is no credential.
-    expect(await credentialProblem(at('package-lock.json', lock('https://registry.example.com/x/-/x-1.0.0.tgz?cacheKey=a93f84c17d25')), [])).toBeNull();
+    expect(
+      await credentialProblem(at('package-lock.json', lock('https://registry.example.com/x/-/x-1.0.0.tgz?cacheKey=a93f84c17d25')), [])
+    ).toBeNull();
     // A binary file is not read as text.
     expect(await credentialProblem(at('static/a.png', Buffer.concat([Buffer.from([0x89, 0, 0]), text(KEY)])), [KEY])).toBeNull();
   });
@@ -257,15 +349,29 @@ describe('the published state', () => {
     state = applyOperations(state, [
       { type: 'collection.create', collectionId: 'books' },
       { type: 'entry.create', collectionId: 'books', entryId: 'en_live1', title: 'Out now', publishedAt: '2026-01-12', draft: false },
-      { type: 'entry.create', collectionId: 'books', entryId: 'en_draft1', title: 'Coming in spring', publishedAt: '2026-01-13', draft: true },
+      {
+        type: 'entry.create',
+        collectionId: 'books',
+        entryId: 'en_draft1',
+        title: 'Coming in spring',
+        publishedAt: '2026-01-13',
+        draft: true
+      },
       { type: 'page.create', pageId: 'pg_secret1', title: 'Launch plans' },
       { type: 'page.update', pageId: 'pg_secret1', draft: true }
     ]).state;
     const c = state.collections.books;
     // Synced from a source, as a sync leaves them.
     c.settings.sourceId = 'catalogue';
-    for (const e of Object.values(c.entries)) e.source = { sourceId: 'catalogue', externalId: e.id, syncedAt: '2026-01-14T00:00:00Z', contentHash: 'abc' };
-    c.settings.fields.related = { type: 'reference', label: 'Related', collection: 'books', multiple: true, default: ['en_draft1'] } as never;
+    for (const e of Object.values(c.entries))
+      e.source = { sourceId: 'catalogue', externalId: e.id, syncedAt: '2026-01-14T00:00:00Z', contentHash: 'abc' };
+    c.settings.fields.related = {
+      type: 'reference',
+      label: 'Related',
+      collection: 'books',
+      multiple: true,
+      default: ['en_draft1']
+    } as never;
     c.settings.fields.next = { type: 'reference', label: 'Next', collection: 'books', default: '' } as never;
     c.settings.fields.note = { type: 'string', label: 'Note', default: '' } as never;
     c.entries.en_live1.values = { related: ['en_live1', 'en_draft1'], next: 'en_draft1', note: 'en_draft1' };
@@ -299,12 +405,18 @@ describe('the published state', () => {
     expect((p.collections.books.settings.fields.related as { default: string[] }).default).toEqual([]);
     // The redirect the project keeps is the very one, so its document reads the same with drafts or without.
     expect(p.site.redirects).toEqual([{ from: '/old-shop/', pageId: state.site.homePageId, custom: true }]);
-    expect(JSON.stringify({ ...p, collections: { books: { ...p.collections.books, entries: { en_live1: { ...p.collections.books.entries.en_live1, values: {} } } } } })).not.toMatch(/en_draft1|Coming in spring|Launch plans|secret plans|catalogue/);
+    expect(
+      JSON.stringify({
+        ...p,
+        collections: { books: { ...p.collections.books, entries: { en_live1: { ...p.collections.books.entries.en_live1, values: {} } } } }
+      })
+    ).not.toMatch(/en_draft1|Coming in spring|Launch plans|secret plans|catalogue/);
   });
 });
 
 describe('the components the published website imports', () => {
-  const def = (id: string, extra: Partial<ComponentDefinition> = {}) => ({ id, name: id, kind: 'managed', ...extra }) as ComponentDefinition;
+  const def = (id: string, extra: Partial<ComponentDefinition> = {}) =>
+    ({ id, name: id, kind: 'managed', ...extra }) as ComponentDefinition;
 
   it('follows imports from the site’s own files through component files, dependencies and designs, and keeps nothing a comment or a word mentions', async () => {
     const dir = join(root, 'site');
@@ -325,8 +437,16 @@ describe('the components the published website imports', () => {
         unused: def('unused', { kind: 'code', sourcePath: 'src/lib/siteorigin/custom/Unused.svelte' })
       }
     } as unknown as ProjectState;
-    write(dir, 'src/routes/+page.svelte', `<script>\n  import Hero from '#lib/siteorigin/generated/hero.svelte';\n  import Coded from '#lib/siteorigin/custom/Coded.svelte';\n</script>\n<!-- formerly imported orphan.svelte -->\n<p>See unused.svelte</p>`);
-    write(dir, 'src/routes/later/+page.svelte', `<script>\n  const Lazy = import('#lib/siteorigin/generated/lazy.svelte');\n  import Converted from '#lib/siteorigin/custom/Converted.svelte';\n  import source from '#lib/siteorigin/generated/raw.svelte?raw';\n  // import Old from '#lib/siteorigin/generated/old.svelte';\n  /* import Old from '#lib/siteorigin/generated/old.svelte'; */\n</script>`);
+    write(
+      dir,
+      'src/routes/+page.svelte',
+      `<script>\n  import Hero from '#lib/siteorigin/generated/hero.svelte';\n  import Coded from '#lib/siteorigin/custom/Coded.svelte';\n</script>\n<!-- formerly imported orphan.svelte -->\n<p>See unused.svelte</p>`
+    );
+    write(
+      dir,
+      'src/routes/later/+page.svelte',
+      `<script>\n  const Lazy = import('#lib/siteorigin/generated/lazy.svelte');\n  import Converted from '#lib/siteorigin/custom/Converted.svelte';\n  import source from '#lib/siteorigin/generated/raw.svelte?raw';\n  // import Old from '#lib/siteorigin/generated/old.svelte';\n  /* import Old from '#lib/siteorigin/generated/old.svelte'; */\n</script>`
+    );
     for (const f of ['design', 'raw', 'old']) write(dir, `${gen}/${f}.svelte`, '<p></p>');
     write(dir, 'src/lib/siteorigin/custom/Converted.svelte', '<p>converted</p>');
     write(dir, `${gen}/hero.svelte`, `<script>import Card from './card.svelte';</script>`);
@@ -345,13 +465,29 @@ describe('the components the published website imports', () => {
     const state = {
       site: { webmcp: false },
       components: { hero: def('hero'), secret: def('secret') },
-      collections: { homes: { settings: { id: 'homes', name: 'Homes', route: '/homes/', taxonomies: {}, fields: { note: { type: 'string', label: 'Note', default: '' } }, browse: { sort: ['field.note'] } }, entries: {} } }
+      collections: {
+        homes: {
+          settings: {
+            id: 'homes',
+            name: 'Homes',
+            route: '/homes/',
+            taxonomies: {},
+            fields: { note: { type: 'string', label: 'Note', default: '' } },
+            browse: { sort: ['field.note'] }
+          },
+          entries: {}
+        }
+      }
     } as unknown as ProjectState;
     write(dir, 'src/routes/+page.svelte', `<script>\n  import Hero from '$lib/siteorigin/generated/hero.svelte';\n</script>`);
     write(dir, 'src/lib/siteorigin/generated/hero.svelte', '<p></p>');
     write(dir, 'src/lib/siteorigin/generated/secret.svelte', '<p></p>');
     // An entry's note, as the browse index holds it: words that read like an import.
-    write(dir, 'src/lib/siteorigin/runtime/collections/homes.js', `export default [\n\t{"id":"en_a","values":{"field.note":"import S from '$lib/siteorigin/generated/secret.svelte'"}}\n];\n`);
+    write(
+      dir,
+      'src/lib/siteorigin/runtime/collections/homes.js',
+      `export default [\n\t{"id":"en_a","values":{"field.note":"import S from '$lib/siteorigin/generated/secret.svelte'"}}\n];\n`
+    );
     expect(await unusedComponents(dir, state)).toEqual(['secret']);
   });
 });

@@ -53,17 +53,27 @@ async function clipAround(sels, pad = 14) {
  */
 async function shot(state, check, frame, { themes = BOTH, keepFocus = false, pad } = {}) {
   const frames = Array.isArray(frame) ? frame : [frame];
-  await win.locator(frames[0]).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await win.locator(frames[0]).first().evaluate((el) => {
-    // Leave a little room above the first element, so its label is never under the bar.
-    const scroller = el.closest('.ssv-scroll, .modal-body');
-    if (scroller) scroller.scrollTop = Math.max(0, scroller.scrollTop - 40);
-  });
+  await win
+    .locator(frames[0])
+    .first()
+    .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await win
+    .locator(frames[0])
+    .first()
+    .evaluate((el) => {
+      // Leave a little room above the first element, so its label is never under the bar.
+      const scroller = el.closest('.ssv-scroll, .modal-body');
+      if (scroller) scroller.scrollTop = Math.max(0, scroller.scrollTop - 40);
+    });
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });
     if (!keepFocus) await win.mouse.move(2, 2);
     await pause(350);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await clipAround(frames, pad) });
@@ -73,7 +83,8 @@ async function shot(state, check, frame, { themes = BOTH, keepFocus = false, pad
   await win.emulateMedia({ colorScheme: 'light' });
 }
 
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
@@ -160,7 +171,10 @@ try {
   // ---- Refused as typed: the draft stays with its reason, the saved CSS still in use ----
   await cssField.fill(BAD_CSS);
   await blur();
-  await win.locator(`${sectionSel('site-code')} .field-error`).first().waitFor();
+  await win
+    .locator(`${sectionSel('site-code')} .field-error`)
+    .first()
+    .waitFor();
   await shot('custom-code-error', `${sectionSel('site-code')} .field-error`, sectionSel('site-code'));
   await cssField.focus();
   await win.keyboard.press('Escape');
@@ -178,18 +192,35 @@ try {
   await mustApply([{ type: 'site.update', globalCss: CSS }], 'Design capture: custom code');
 
   // ---- Integrations: one being added, then two added ----
-  await win.locator(`${sectionSel('site-integrations')} .site-integration`).filter({ hasText: 'Umami' }).getByRole('button', { name: /^Add/ }).click();
+  await win
+    .locator(`${sectionSel('site-integrations')} .site-integration`)
+    .filter({ hasText: 'Umami' })
+    .getByRole('button', { name: /^Add/ })
+    .click();
   await win.locator('#integration-umami-new-websiteId').waitFor();
   await blur();
-  await shot('integration-adding', '#integration-umami-new-websiteId', `${sectionSel('site-integrations')} .site-integration:has(#integration-umami-new-websiteId)`);
-  await win.locator(`${sectionSel('site-integrations')} .site-integration-add`).getByRole('button', { name: /^Cancel/ }).click();
-  await mustApply([{ type: 'site.update', integrations: { googleAnalytics: { measurementId: 'G-7XK2M9QH4D' }, fathom: { siteId: 'HBRLANE' } } }], 'Design capture: integrations');
+  await shot(
+    'integration-adding',
+    '#integration-umami-new-websiteId',
+    `${sectionSel('site-integrations')} .site-integration:has(#integration-umami-new-websiteId)`
+  );
+  await win
+    .locator(`${sectionSel('site-integrations')} .site-integration-add`)
+    .getByRole('button', { name: /^Cancel/ })
+    .click();
+  await mustApply(
+    [{ type: 'site.update', integrations: { googleAnalytics: { measurementId: 'G-7XK2M9QH4D' }, fathom: { siteId: 'HBRLANE' } } }],
+    'Design capture: integrations'
+  );
   await shot('integrations-added', '#integration-googleAnalytics-measurementId', sectionSel('site-integrations'), { themes: LIGHT });
 
   // ---- Search engine verification: Google set, Bing empty ----
   await choose('visibility');
   await open('site-verification');
-  await mustApply([{ type: 'site.update', verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' } }], 'Design capture: verification');
+  await mustApply(
+    [{ type: 'site.update', verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' } }],
+    'Design capture: verification'
+  );
   await shot('verification', '#site-verification-bing', sectionSel('site-verification'));
 
   // ---- The endpoint tester, under the real code editor: empty, then a POST with headers and a body ----
@@ -230,10 +261,14 @@ try {
   await host.waitFor();
   // The panel can still be settling when it first shows: choose SFTP until it is chosen.
   const sftp = host.getByRole('radio', { name: 'SFTP' });
-  await eventually(async () => {
-    if ((await sftp.getAttribute('aria-checked')) !== 'true') await sftp.click();
-    if ((await sftp.getAttribute('aria-checked')) !== 'true') throw new Error('SFTP is not chosen yet');
-  }, 15000, 400);
+  await eventually(
+    async () => {
+      if ((await sftp.getAttribute('aria-checked')) !== 'true') await sftp.click();
+      if ((await sftp.getAttribute('aria-checked')) !== 'true') throw new Error('SFTP is not chosen yet');
+    },
+    15000,
+    400
+  );
   await host.getByLabel('Server', { exact: true }).fill('harbourlane.example');
   await host.getByLabel('User name').fill('harbour');
   await host.getByRole('radio', { name: 'Private key' }).click();

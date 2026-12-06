@@ -55,7 +55,9 @@ vi.mock('@agent/tools', async (importOriginal) => {
     ...mod,
     toolsForRun: (opts: Parameters<typeof mod.toolsForRun>[0]) => {
       const r = mod.toolsForRun(opts);
-      const extra = mod.toolDefinitions({ codeEnabled: true, definitionOps: true }).filter((t) => hooks.offer.includes(t.name) && !r.tools.some((x) => x.name === t.name));
+      const extra = mod
+        .toolDefinitions({ codeEnabled: true, definitionOps: true })
+        .filter((t) => hooks.offer.includes(t.name) && !r.tools.some((x) => x.name === t.name));
       return { ...r, tools: [...r.tools, ...extra] };
     },
     executeTool: async (...args: Parameters<typeof mod.executeTool>) => {
@@ -76,7 +78,18 @@ afterEach(() => {
 const HEADER = catalogueComponent('foundation', 'shell.header')!.id;
 /** The theme's table, installed in the project (project()): the copied component a message attaches (#3476). */
 const ATTACHED = { definitionId: catalogueComponent('foundation', 'data.table')!.id, label: 'Table' };
-const PHOTO: AssetRecord = { id: 'a_kiln', name: 'Kiln', file: 'static/assets/kiln-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 1200, height: 800, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
+const PHOTO: AssetRecord = {
+  id: 'a_kiln',
+  name: 'Kiln',
+  file: 'static/assets/kiln-1a2b3c4d.jpg',
+  mime: 'image/jpeg',
+  bytes: 10,
+  width: 1200,
+  height: 800,
+  hash: 'h',
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z'
+};
 
 /**
  * The business starter with something for every tool: a library image, a code component, a blog, a table on Home, a
@@ -105,8 +118,21 @@ function project(): { state: ProjectState; note: string; design: string } {
       secondaryLabel: P.str('Secondary button label', 'See our work'),
       secondaryLink: P.link('Secondary button link')
     },
-    parts: { root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] }, heading: { nodeId: 'heading', label: 'Heading' }, lead: { nodeId: 'lead', label: 'Supporting text' } },
-    variantAxes: { tone: { label: 'Tone', default: 'default', options: { default: { label: 'Default' }, muted: { label: 'Soft background', styles: { root: { base: { background: { token: 'color.surface-alt' } } } } } } } },
+    parts: {
+      root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] },
+      heading: { nodeId: 'heading', label: 'Heading' },
+      lead: { nodeId: 'lead', label: 'Supporting text' }
+    },
+    variantAxes: {
+      tone: {
+        label: 'Tone',
+        default: 'default',
+        options: {
+          default: { label: 'Default' },
+          muted: { label: 'Soft background', styles: { root: { base: { background: { token: 'color.surface-alt' } } } } }
+        }
+      }
+    },
     build: (b) =>
       b.el('root', 'section', { name: 'Section' }, [
         b.el('content', 'div', { name: 'Content' }, [
@@ -114,7 +140,10 @@ function project(): { state: ProjectState; note: string; design: string } {
           b.text('lead', 'p', prop('lead'), { name: 'Supporting text', when: prop('lead') }),
           b.el('actions', 'div', { name: 'Actions', collapseEmpty: true }, [
             b.link('primary', prop('primaryLink'), prop('primaryLabel'), 'primary', { name: 'Primary button', when: prop('primaryLabel') }),
-            b.link('secondary', prop('secondaryLink'), prop('secondaryLabel'), 'secondary', { name: 'Secondary button', when: prop('secondaryLabel') })
+            b.link('secondary', prop('secondaryLink'), prop('secondaryLabel'), 'secondary', {
+              name: 'Secondary button',
+              when: prop('secondaryLabel')
+            })
           ])
         ])
       ])
@@ -122,9 +151,30 @@ function project(): { state: ProjectState; note: string; design: string } {
   const made = applyOperations(s, [
     { type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: {} },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', draft: false, body: ['Twenty makers open their doors.'] },
-    { type: 'collection.create', collectionId: 'staff', name: 'Staff', kind: 'structured', fields: { role: { type: 'string', label: 'Role' } } },
-    { type: 'source.upsert', sourceId: 'team-api', name: 'Team API', adapter: 'rest', collectionId: 'staff', config: { url: 'https://api.example.test/team' } }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2027-03-02',
+      draft: false,
+      body: ['Twenty makers open their doors.']
+    },
+    {
+      type: 'collection.create',
+      collectionId: 'staff',
+      name: 'Staff',
+      kind: 'structured',
+      fields: { role: { type: 'string', label: 'Role' } }
+    },
+    {
+      type: 'source.upsert',
+      sourceId: 'team-api',
+      name: 'Team API',
+      adapter: 'rest',
+      collectionId: 'staff',
+      config: { url: 'https://api.example.test/team' }
+    }
   ] as EditOperation[]);
   s = made.state;
   const note = (made.results[0] as { definitionId: string }).definitionId;
@@ -175,18 +225,56 @@ const webPagesOf = (): WebPageHost => {
 /** A site the author named (#3282), as the main process maps it: any other is not found. */
 const siteMapOf = async (url: string): Promise<SiteMapRead> =>
   url === 'https://acme.com/'
-    ? { ok: true, site: { origin: 'https://acme.com', title: 'Acme', pages: [{ url: 'https://acme.com/', path: '/', title: 'Acme', source: 'nav' }], sitemaps: [], failed: [], offSite: 0, partial: null } }
+    ? {
+        ok: true,
+        site: {
+          origin: 'https://acme.com',
+          title: 'Acme',
+          pages: [{ url: 'https://acme.com/', path: '/', title: 'Acme', source: 'nav' }],
+          sitemaps: [],
+          failed: [],
+          offSite: 0,
+          partial: null
+        }
+      }
     : { ok: false, kind: 'failed', message: 'The site could not be found.' };
 const webPageOf = async (url: string): Promise<WebPageRead> =>
   url === 'https://acme.com/'
-    ? { ok: true, page: { url, status: 200, title: 'Acme', description: '', language: 'en', canonical: '', openGraph: {}, headings: [], navigation: [], links: [], images: [], stylesheets: [], fonts: [], text: 'Anvils.', cutShort: false } }
+    ? {
+        ok: true,
+        page: {
+          url,
+          status: 200,
+          title: 'Acme',
+          description: '',
+          language: 'en',
+          canonical: '',
+          openGraph: {},
+          headings: [],
+          navigation: [],
+          links: [],
+          images: [],
+          stylesheets: [],
+          fonts: [],
+          text: 'Anvils.',
+          cutShort: false
+        }
+      }
     : { ok: false, kind: 'failed', message: 'The site could not be found.' };
 /** A public page as inspect_website reads it (#3273), for the author's https://kloof.example.com. */
 const inspectedPage = (url: string): WebsitePageResult => ({
   ok: true,
   url,
   status: 200,
-  design: { title: 'Kloof', page: { width: 1280, height: 2000, revealed: 2000 }, colors: { background: '#ffffff', text: '#222222', primary: '#e4572e', accent: null, links: null, palette: [] }, fonts: { loaded: [], body: 'Arial', headings: 'Arial' }, type: { body: null, headings: {} }, surfaces: [], buttons: [] },
+  design: {
+    title: 'Kloof',
+    page: { width: 1280, height: 2000, revealed: 2000 },
+    colors: { background: '#ffffff', text: '#222222', primary: '#e4572e', accent: null, links: null, palette: [] },
+    fonts: { loaded: [], body: 'Arial', headings: 'Arial' },
+    type: { body: null, headings: {} },
+    surfaces: [],
+    buttons: []
+  },
   picture: null,
   notes: []
 });
@@ -196,7 +284,18 @@ const NOTES_FILE = { id: 'tf_notes1', name: 'notes.md', text: '# Notes\n\nOpenin
 
 /** A note pinned on Home (#2000), for the note tools to read and resolve. */
 const ENVELOPE_NOTE_ID = 'n-envelope1';
-const envelopeNotes = (s: ProjectState): LiveNote[] => [{ id: ENVELOPE_NOTE_ID, text: 'Swap the photo', authorName: 'Ann', authorRole: 'viewer', createdAt: 1, pageId: s.site.homePageId, target: null, resolved: false }];
+const envelopeNotes = (s: ProjectState): LiveNote[] => [
+  {
+    id: ENVELOPE_NOTE_ID,
+    text: 'Swap the photo',
+    authorName: 'Ann',
+    authorRole: 'viewer',
+    createdAt: 1,
+    pageId: s.site.homePageId,
+    target: null,
+    resolved: false
+  }
+];
 /** The main process's side of the note tools, as an open project with that note answers them. */
 const notesOf = (session: ProjectSession) => ({
   list: async () => envelopeNotes(session.state),
@@ -207,10 +306,18 @@ const notesOf = (session: ProjectSession) => ({
 });
 
 /** The author's own change, for step_history to undo. */
-const authorEdit = (session: ProjectSession) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] }, { label: 'Rename Home', source: 'user' });
+const authorEdit = (session: ProjectSession) =>
+  session.apply(
+    { operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] },
+    { label: 'Rename Home', source: 'user' }
+  );
 
 /** A category the author adds to the blog, for the term tool to rename. */
-const addNewsCategory = (session: ProjectSession) => session.apply({ operations: [{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' }] }, { label: 'Add News', source: 'user' });
+const addNewsCategory = (session: ProjectSession) =>
+  session.apply(
+    { operations: [{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' }] },
+    { label: 'Add News', source: 'user' }
+  );
 
 /** A saved version, then the author's own change after it, for review_version and restore_version (#1947) to find a difference. */
 const savedThenEdited = async (session: ProjectSession) => {
@@ -219,7 +326,11 @@ const savedThenEdited = async (session: ProjectSession) => {
 };
 
 /** The editor's answer to set_preview, as its toolbar would give it at phone width. */
-const previewAnswer = async (): Promise<PreviewControlResult> => ({ now: { width: 390, preset: 'phone', scheme: 'system', mode: 'edit', darkPalette: false }, changed: ['viewport'], refused: [] });
+const previewAnswer = async (): Promise<PreviewControlResult> => ({
+  now: { width: 390, preset: 'phone', scheme: 'system', mode: 'edit', darkPalette: false },
+  changed: ['viewport'],
+  refused: []
+});
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const rootAt = (s: ProjectState, i: number) => home(s).rootIds.at(i)!;
@@ -228,67 +339,218 @@ const firstItem = (s: ProjectState) => ((home(s).nodes[rootAt(s, 2)] as Instance
 
 const CASES = {
   read_project: { where: 'site', ok: () => ({}), fail: () => ({ sections: ['nope'] }), code: 'INVALID_ARGUMENT' },
-  read_page: { where: 'site', ok: (s) => ({ pageId: s.site.homePageId }), fail: () => ({ pageId: 'pg_missing' }), code: 'INVALID_ARGUMENT' },
-  inspect_element: { where: 'site', ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0) }), fail: (s) => ({ owner: onHome(s), nodeId: 'n_missing' }), code: 'INVALID_ARGUMENT' },
-  search_components: { where: 'site', ok: () => ({ query: 'pricing' }), fail: () => ({ query: 'pricing', limit: 99 }), code: 'INVALID_ARGUMENT' },
-  read_component: { where: 'site', ok: () => ({ componentId: 'features.grid' }), fail: () => ({ componentId: 'nothing.here' }), code: 'INVALID_ARGUMENT' },
-  import_remote_image: { where: 'site', request: 'Put https://kiln.example/logo.png in the library', ok: () => ({ url: 'https://kiln.example/logo.png', alt: 'The kiln logo' }), fail: () => ({ url: 'file:///etc/logo.png' }), code: 'VALIDATION_FAILED' },
+  read_page: {
+    where: 'site',
+    ok: (s) => ({ pageId: s.site.homePageId }),
+    fail: () => ({ pageId: 'pg_missing' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  inspect_element: {
+    where: 'site',
+    ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0) }),
+    fail: (s) => ({ owner: onHome(s), nodeId: 'n_missing' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  search_components: {
+    where: 'site',
+    ok: () => ({ query: 'pricing' }),
+    fail: () => ({ query: 'pricing', limit: 99 }),
+    code: 'INVALID_ARGUMENT'
+  },
+  read_component: {
+    where: 'site',
+    ok: () => ({ componentId: 'features.grid' }),
+    fail: () => ({ componentId: 'nothing.here' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  import_remote_image: {
+    where: 'site',
+    request: 'Put https://kiln.example/logo.png in the library',
+    ok: () => ({ url: 'https://kiln.example/logo.png', alt: 'The kiln logo' }),
+    fail: () => ({ url: 'file:///etc/logo.png' }),
+    code: 'VALIDATION_FAILED'
+  },
   search_assets: { where: 'site', ok: () => ({ query: 'kiln' }), fail: () => ({ limit: 0 }), code: 'INVALID_ARGUMENT' },
   // Words across the whole site (#1948): the site's name is found wherever it shows, and replaced in one batch.
-  search_site_content: { where: 'site', request: 'Find Envelope everywhere', ok: () => ({ query: 'Envelope' }), fail: () => ({ query: '' }), code: 'INVALID_ARGUMENT' },
-  replace_site_text: { where: 'site', request: 'Replace Envelope with Parcel everywhere', ok: () => ({ query: 'Envelope', replacement: 'Parcel' }), fail: () => ({ query: 'Envelope', replacement: 'Parcel', matchIds: ['not-a-match'] }), code: 'INVALID_ARGUMENT' },
+  search_site_content: {
+    where: 'site',
+    request: 'Find Envelope everywhere',
+    ok: () => ({ query: 'Envelope' }),
+    fail: () => ({ query: '' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  replace_site_text: {
+    where: 'site',
+    request: 'Replace Envelope with Parcel everywhere',
+    ok: () => ({ query: 'Envelope', replacement: 'Parcel' }),
+    fail: () => ({ query: 'Envelope', replacement: 'Parcel', matchIds: ['not-a-match'] }),
+    code: 'INVALID_ARGUMENT'
+  },
   apply_operations: {
     where: 'site',
-    ok: (s, revision) => ({ expectedRevision: revision, operations: [{ type: 'page.update', pageId: s.site.homePageId, title: 'Start here' }] }),
-    fail: (s, revision) => ({ expectedRevision: revision + 5, operations: [{ type: 'page.update', pageId: s.site.homePageId, title: 'Too late' }] }),
+    ok: (s, revision) => ({
+      expectedRevision: revision,
+      operations: [{ type: 'page.update', pageId: s.site.homePageId, title: 'Start here' }]
+    }),
+    fail: (s, revision) => ({
+      expectedRevision: revision + 5,
+      operations: [{ type: 'page.update', pageId: s.site.homePageId, title: 'Too late' }]
+    }),
     code: 'STALE_REVISION'
   },
-  read_source: { where: 'site', ok: (_s, _r, ids) => ({ definitionId: ids.note }), fail: () => ({ definitionId: 'def_missing' }), code: 'INVALID_ARGUMENT' },
+  read_source: {
+    where: 'site',
+    ok: (_s, _r, ids) => ({ definitionId: ids.note }),
+    fail: () => ({ definitionId: 'def_missing' }),
+    code: 'INVALID_ARGUMENT'
+  },
   apply_source_patch: {
     where: 'site',
-    ok: (s, revision, ids) => ({ definitionId: ids.note, scope: { kind: 'site' }, expectedRevision: revision, expectedHash: sourceHash(s.components[ids.note].source ?? ''), edits: [{ find: '<p>', replace: '<p class="note">' }] }),
-    fail: (_s, revision, ids) => ({ definitionId: ids.note, scope: { kind: 'site' }, expectedRevision: revision, expectedHash: 'sha_stale', edits: [{ find: '<p', replace: '<div' }] }),
+    ok: (s, revision, ids) => ({
+      definitionId: ids.note,
+      scope: { kind: 'site' },
+      expectedRevision: revision,
+      expectedHash: sourceHash(s.components[ids.note].source ?? ''),
+      edits: [{ find: '<p>', replace: '<p class="note">' }]
+    }),
+    fail: (_s, revision, ids) => ({
+      definitionId: ids.note,
+      scope: { kind: 'site' },
+      expectedRevision: revision,
+      expectedHash: 'sha_stale',
+      edits: [{ find: '<p', replace: '<div' }]
+    }),
     code: 'STALE_REVISION'
   },
-  inspect_layout: { where: 'site', ok: (s) => ({ pageId: s.site.homePageId, viewport: 'phone' }), fail: () => ({ pageId: 'pg_missing', viewport: 'phone' }), code: 'INVALID_ARGUMENT' },
-  inspect_component: { where: 'site', ok: () => ({ componentId: 'features.grid' }), fail: () => ({ componentId: 'features.grid', offset: 999 }), code: 'INVALID_ARGUMENT' },
+  inspect_layout: {
+    where: 'site',
+    ok: (s) => ({ pageId: s.site.homePageId, viewport: 'phone' }),
+    fail: () => ({ pageId: 'pg_missing', viewport: 'phone' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  inspect_component: {
+    where: 'site',
+    ok: () => ({ componentId: 'features.grid' }),
+    fail: () => ({ componentId: 'features.grid', offset: 999 }),
+    code: 'INVALID_ARGUMENT'
+  },
   validate_project: { where: 'site', ok: () => ({}), fail: () => ({ profile: 'everything' }), code: 'INVALID_ARGUMENT' },
   audit_seo: { where: 'site', ok: () => ({}), fail: () => ({ pageId: 'pg_missing' }), code: 'INVALID_ARGUMENT' },
   audit_performance: { where: 'site', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
-  request_clarification: { where: 'site', ok: () => ({ question: 'Which one?', choices: ['This', 'That'] }), fail: () => ({ question: 'Which picture, and may I change more?', widenScope: true, assetIds: [PHOTO.id] }), code: 'INVALID_ARGUMENT' },
-  open_page: { where: 'ask', request: 'Take me to the Home page', ok: (s) => ({ page: s.site.homePageId }), fail: () => ({ page: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
-  locate_field: { where: 'ask', ok: (s) => ({ target: { kind: 'prop', owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading' } }), fail: (s) => ({ target: { kind: 'prop', owner: onHome(s), nodeId: rootAt(s, 0), prop: 'nothing' } }), code: 'INVALID_ARGUMENT' },
+  request_clarification: {
+    where: 'site',
+    ok: () => ({ question: 'Which one?', choices: ['This', 'That'] }),
+    fail: () => ({ question: 'Which picture, and may I change more?', widenScope: true, assetIds: [PHOTO.id] }),
+    code: 'INVALID_ARGUMENT'
+  },
+  open_page: {
+    where: 'ask',
+    request: 'Take me to the Home page',
+    ok: (s) => ({ page: s.site.homePageId }),
+    fail: () => ({ page: 'Nowhere' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  locate_field: {
+    where: 'ask',
+    ok: (s) => ({ target: { kind: 'prop', owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading' } }),
+    fail: (s) => ({ target: { kind: 'prop', owner: onHome(s), nodeId: rootAt(s, 0), prop: 'nothing' } }),
+    code: 'INVALID_ARGUMENT'
+  },
   upsert_page_with_sections: {
     where: 'site',
-    ok: () => ({ slug: 'services', title: 'Services', sections: [{ componentId: 'intro.page', props: { heading: 'What we do', lead: 'Three clear services.' } }] }),
-    fail: () => ({ slug: 'workshops', title: 'Workshops', sections: [{ componentId: 'features.grid', props: { heading: 'Workshops', items: [{ icon: 'not-an-icon', title: 'Raku' }] } }] }),
+    ok: () => ({
+      slug: 'services',
+      title: 'Services',
+      sections: [{ componentId: 'intro.page', props: { heading: 'What we do', lead: 'Three clear services.' } }]
+    }),
+    fail: () => ({
+      slug: 'workshops',
+      title: 'Workshops',
+      sections: [{ componentId: 'features.grid', props: { heading: 'Workshops', items: [{ icon: 'not-an-icon', title: 'Raku' }] } }]
+    }),
     code: 'VALIDATION_FAILED'
   },
-  update_site_brand: { where: 'site', ok: () => ({ siteName: 'Riverside Studio' }), fail: () => ({ headingFont: 'Comic Sans' }), code: 'VALIDATION_FAILED' },
-  update_page_seo: { where: 'site', ok: (s) => ({ pageId: s.site.homePageId, description: 'Handmade pots from the river.' }), fail: (s) => ({ pageId: s.site.homePageId, socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
-  update_site_seo: { where: 'site', ok: () => ({ language: 'en-NZ' }), fail: () => ({ socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
-  update_archive_seo: { where: 'site', ok: () => ({ collectionId: 'posts', description: 'Notes from the studio.' }), fail: () => ({ collectionId: 'nothing', description: 'Notes.' }), code: 'VALIDATION_FAILED' },
+  update_site_brand: {
+    where: 'site',
+    ok: () => ({ siteName: 'Riverside Studio' }),
+    fail: () => ({ headingFont: 'Comic Sans' }),
+    code: 'VALIDATION_FAILED'
+  },
+  update_page_seo: {
+    where: 'site',
+    ok: (s) => ({ pageId: s.site.homePageId, description: 'Handmade pots from the river.' }),
+    fail: (s) => ({ pageId: s.site.homePageId, socialImage: 'a_missing0' }),
+    code: 'VALIDATION_FAILED'
+  },
+  update_site_seo: {
+    where: 'site',
+    ok: () => ({ language: 'en-NZ' }),
+    fail: () => ({ socialImage: 'a_missing0' }),
+    code: 'VALIDATION_FAILED'
+  },
+  update_archive_seo: {
+    where: 'site',
+    ok: () => ({ collectionId: 'posts', description: 'Notes from the studio.' }),
+    fail: () => ({ collectionId: 'nothing', description: 'Notes.' }),
+    code: 'VALIDATION_FAILED'
+  },
   // A small model's page and redirect tools (#1909, #1950): a large one sends page.* and redirect.* as operations.
   delete_page: {
     where: 'site',
     small: true,
-    seed: (session) => session.apply({ operations: [{ type: 'page.create', title: 'Old offer', route: '/old-offer/' }], expectedRevision: session.revision }, { label: 'Add page' }),
+    seed: (session) =>
+      session.apply(
+        { operations: [{ type: 'page.create', title: 'Old offer', route: '/old-offer/' }], expectedRevision: session.revision },
+        { label: 'Add page' }
+      ),
     ok: () => ({ pageId: '/old-offer/' }),
     fail: () => ({ pageId: '/nothing-here/' }),
     code: 'VALIDATION_FAILED'
   },
-  manage_pages: { where: 'site', small: true, ok: () => ({ action: 'duplicate', pageId: '/' }), fail: () => ({ action: 'duplicate', pageId: '/nothing-here/' }), code: 'VALIDATION_FAILED' },
-  manage_redirects: { where: 'site', small: true, ok: () => ({ action: 'add', from: '/old-home/', to: '/' }), fail: () => ({ action: 'remove', from: '/never-kept/' }), code: 'INVALID_ARGUMENT' },
+  manage_pages: {
+    where: 'site',
+    small: true,
+    ok: () => ({ action: 'duplicate', pageId: '/' }),
+    fail: () => ({ action: 'duplicate', pageId: '/nothing-here/' }),
+    code: 'VALIDATION_FAILED'
+  },
+  manage_redirects: {
+    where: 'site',
+    small: true,
+    ok: () => ({ action: 'add', from: '/old-home/', to: '/' }),
+    fail: () => ({ action: 'remove', from: '/never-kept/' }),
+    code: 'INVALID_ARGUMENT'
+  },
   upsert_managed_component: {
     where: 'site',
     ok: () => ({ name: 'Card', nodes: [{ kind: 'element', id: 'root', tag: 'div' }] }),
     fail: () => ({ name: 'Banner', nodes: [{ kind: 'element', id: 'root', children: ['gone'] }] }),
     code: 'VALIDATION_FAILED'
   },
-  list_collection_entries: { where: 'site', ok: () => ({ collectionId: 'posts' }), fail: () => ({ collectionId: 'nothing' }), code: 'VALIDATION_FAILED' },
-  read_collection_entry: { where: 'site', ok: () => ({ collectionId: 'posts', entryId: 'en_spring' }), fail: () => ({ collectionId: 'posts', entryId: 'en_gone' }), code: 'VALIDATION_FAILED' },
-  upsert_collection_entry: { where: 'site', ok: () => ({ collectionId: 'posts', entryId: 'en_spring', excerpt: 'Twenty makers open their doors.' }), fail: () => ({ collectionId: 'posts', entryId: 'en_spring', publishedAt: 'April 1st' }), code: 'VALIDATION_FAILED' },
-  reorder_collection_entries: { where: 'site', ok: () => ({ collectionId: 'posts', entryIds: ['en_spring'] }), fail: () => ({ collectionId: 'posts', entryIds: ['en_gone'] }), code: 'VALIDATION_FAILED' },
+  list_collection_entries: {
+    where: 'site',
+    ok: () => ({ collectionId: 'posts' }),
+    fail: () => ({ collectionId: 'nothing' }),
+    code: 'VALIDATION_FAILED'
+  },
+  read_collection_entry: {
+    where: 'site',
+    ok: () => ({ collectionId: 'posts', entryId: 'en_spring' }),
+    fail: () => ({ collectionId: 'posts', entryId: 'en_gone' }),
+    code: 'VALIDATION_FAILED'
+  },
+  upsert_collection_entry: {
+    where: 'site',
+    ok: () => ({ collectionId: 'posts', entryId: 'en_spring', excerpt: 'Twenty makers open their doors.' }),
+    fail: () => ({ collectionId: 'posts', entryId: 'en_spring', publishedAt: 'April 1st' }),
+    code: 'VALIDATION_FAILED'
+  },
+  reorder_collection_entries: {
+    where: 'site',
+    ok: () => ({ collectionId: 'posts', entryIds: ['en_spring'] }),
+    fail: () => ({ collectionId: 'posts', entryIds: ['en_gone'] }),
+    code: 'VALIDATION_FAILED'
+  },
   update_collection_term: {
     where: 'site',
     seed: addNewsCategory,
@@ -298,17 +560,37 @@ const CASES = {
   },
   define_collection: {
     where: 'site',
-    ok: () => ({ action: 'create', collectionId: 'team', name: 'Team', kind: 'structured', fields: [{ name: 'role', type: 'string', label: 'Role' }] }),
+    ok: () => ({
+      action: 'create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      fields: [{ name: 'role', type: 'string', label: 'Role' }]
+    }),
     fail: () => ({ action: 'update', collectionId: 'posts', fields: [{ name: 'level', type: 'enum' }] }),
     code: 'VALIDATION_FAILED'
   },
   connect_collection_list: {
     where: 'site',
-    ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 2), prop: 'items', query: { collectionId: 'posts', limit: 3 }, fields: [{ itemField: 'title', entryField: 'title' }, { itemField: 'description', entryField: 'excerpt' }] }),
+    ok: (s) => ({
+      owner: onHome(s),
+      nodeId: rootAt(s, 2),
+      prop: 'items',
+      query: { collectionId: 'posts', limit: 3 },
+      fields: [
+        { itemField: 'title', entryField: 'title' },
+        { itemField: 'description', entryField: 'excerpt' }
+      ]
+    }),
     fail: (s) => ({ owner: onHome(s), nodeId: 'n_missing', prop: 'items', query: { collectionId: 'posts' } }),
     code: 'VALIDATION_FAILED'
   },
-  inspect_source_sample: { where: 'site', ok: () => ({ sourceId: 'team-api' }), fail: () => ({ sourceId: 'nothing' }), code: 'INVALID_ARGUMENT' },
+  inspect_source_sample: {
+    where: 'site',
+    ok: () => ({ sourceId: 'team-api' }),
+    fail: () => ({ sourceId: 'nothing' }),
+    code: 'INVALID_ARGUMENT'
+  },
   write_source_converter: {
     where: 'site',
     ok: () => ({ sourceId: 'team-api', mapping: { externalId: 'uuid', title: 'headline', values: [{ field: 'role', path: 'job' }] } }),
@@ -322,61 +604,316 @@ const CASES = {
     fail: () => ({ collectionId: 'nothing', adapter: 'rest', settings: { url: 'https://feed.example.test/posts.json' } }),
     code: 'INVALID_ARGUMENT'
   },
-  sync_external_source: { where: 'site', request: 'Sync the Team API source now', ok: () => ({ sourceId: 'team-api' }), fail: () => ({ sourceId: 'nothing' }), code: 'INVALID_ARGUMENT' },
+  sync_external_source: {
+    where: 'site',
+    request: 'Sync the Team API source now',
+    ok: () => ({ sourceId: 'team-api' }),
+    fail: () => ({ sourceId: 'nothing' }),
+    code: 'INVALID_ARGUMENT'
+  },
   // Removed, the project has no source left to offer it for: the failure goes in the same step.
-  remove_external_source: { where: 'site', request: 'Remove the Team API source', ok: () => ({ sourceId: 'team-api' }), fail: () => ({ sourceId: 'nothing' }), code: 'INVALID_ARGUMENT', sameStep: {} },
-  update_project_brief: { where: 'site', request: 'Add to my project brief notes that we specialise in historic limestone estates.', ok: () => ({ action: 'add_note', text: 'We specialise in historic limestone estates.' }), fail: () => ({ action: 'add_note', text: ' ' }), code: 'INVALID_ARGUMENT' },
-  update_project_tasks: { where: 'site', request: 'Add a task to the project to-do list to replace the placeholder quotes.', ok: () => ({ changes: [{ action: 'add', title: 'Replace the placeholder quotes' }] }), fail: () => ({ changes: [{ action: 'add', title: '   ' }] }), code: 'INVALID_ARGUMENT' },
+  remove_external_source: {
+    where: 'site',
+    request: 'Remove the Team API source',
+    ok: () => ({ sourceId: 'team-api' }),
+    fail: () => ({ sourceId: 'nothing' }),
+    code: 'INVALID_ARGUMENT',
+    sameStep: {}
+  },
+  update_project_brief: {
+    where: 'site',
+    request: 'Add to my project brief notes that we specialise in historic limestone estates.',
+    ok: () => ({ action: 'add_note', text: 'We specialise in historic limestone estates.' }),
+    fail: () => ({ action: 'add_note', text: ' ' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  update_project_tasks: {
+    where: 'site',
+    request: 'Add a task to the project to-do list to replace the placeholder quotes.',
+    ok: () => ({ changes: [{ action: 'add', title: 'Replace the placeholder quotes' }] }),
+    fail: () => ({ changes: [{ action: 'add', title: '   ' }] }),
+    code: 'INVALID_ARGUMENT'
+  },
   read_layout: { where: 'layout', ok: () => ({}), fail: () => ({ nodeId: 'n_missing' }), code: 'INVALID_ARGUMENT' },
   edit_collection_layout: {
     where: 'site',
-    ok: (_s, revision) => ({ owner: { kind: 'template', id: 'posts' }, expectedRevision: revision, action: 'edit', operations: [{ type: 'node.insert', primitive: 'paragraph', text: 'Written by the studio' }] }),
-    fail: (_s, revision) => ({ owner: { kind: 'template', id: 'posts' }, expectedRevision: revision + 5, action: 'edit', operations: [{ type: 'node.insert', primitive: 'paragraph', text: 'Too late' }] }),
+    ok: (_s, revision) => ({
+      owner: { kind: 'template', id: 'posts' },
+      expectedRevision: revision,
+      action: 'edit',
+      operations: [{ type: 'node.insert', primitive: 'paragraph', text: 'Written by the studio' }]
+    }),
+    fail: (_s, revision) => ({
+      owner: { kind: 'template', id: 'posts' },
+      expectedRevision: revision + 5,
+      action: 'edit',
+      operations: [{ type: 'node.insert', primitive: 'paragraph', text: 'Too late' }]
+    }),
     code: 'STALE_REVISION'
   },
-  update_theme_component: { where: 'site', ok: () => ({ definitionId: HEADER }), fail: () => ({ definitionId: 'proj.nothing-abcde' }), code: 'INVALID_ARGUMENT', sameStep: { fail: () => ({ definitionId: HEADER }) } },
-  update_selected_props: { where: 'hero', ok: () => ({ props: { heading: 'Thoughtful spaces' } }), fail: () => ({ props: { nothing: 'here' } }), code: 'VALIDATION_FAILED' },
-  edit_selected_list: { where: 'grid', ok: (s) => ({ prop: 'items', action: 'update', itemId: firstItem(s), fields: { title: 'Renamed' } }), fail: () => ({ prop: 'items', action: 'update', itemId: 'item_gone', fields: { title: 'Nowhere' } }), code: 'VALIDATION_FAILED' },
-  edit_selected_table: { where: 'table', ok: () => ({ prop: 'table', action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '19:00' }), fail: () => ({ prop: 'table', action: 'removeRow', rowId: 'row_gone' }), code: 'INVALID_ARGUMENT' },
-  style_selected_element: { where: 'hero', ok: () => ({ partId: 'root', scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }] }), fail: () => ({ partId: 'root', scope: 'base', styles: [{ property: 'nothing', value: 1 }] }), code: 'VALIDATION_FAILED' },
-  request_wider_scope: { where: 'hero', ok: () => ({ question: 'May I change the rest of the page too?' }), fail: () => ({ question: '' }), code: 'INVALID_ARGUMENT', sameStep: {} },
-  edit_definition_node: { where: 'design', ok: () => ({ nodeId: 'lead', content: { tag: 'h3' } }), fail: () => ({ nodeId: 'node_gone', content: { tag: 'h3' } }), code: 'VALIDATION_FAILED' },
-  bind_definition_field: { where: 'design', ok: () => ({ nodeId: 'actions', field: 'when', binding: null }), fail: () => ({ nodeId: 'heading', field: 'text', binding: { $prop: 'nothing' } }), code: 'INVALID_ARGUMENT' },
-  manage_component_prop: { where: 'design', ok: () => ({ change: { action: 'add', prop: 'badge', label: 'Badge', type: 'string', default: 'New' } }), fail: () => ({ change: { action: 'remove', prop: 'nothing' } }), code: 'VALIDATION_FAILED' },
-  manage_component_state: { where: 'design', ok: () => ({ change: { action: 'add', state: 'plan', label: 'Plan', type: 'enum', options: ['monthly', 'annual'] } }), fail: () => ({ change: { action: 'remove', state: 'nothing' } }), code: 'VALIDATION_FAILED' },
-  set_component_placement: { where: 'design', ok: () => ({ insertAs: 'element' }), fail: () => ({ insertAs: 'sidebar' }), code: 'INVALID_ARGUMENT' },
-  style_definition_element: { where: 'design', ok: () => ({ partId: 'root', scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }] }), fail: () => ({ partId: 'nothing', scope: 'base', styles: [{ property: 'gap', value: { token: 'space.lg' } }] }), code: 'VALIDATION_FAILED' },
-  add_definition_variant: { where: 'design', ok: () => ({ axis: 'tone', option: 'bold', label: 'Bold' }), fail: () => ({ axis: 'tone', option: 'muted', label: 'Muted again' }), code: 'VALIDATION_FAILED' },
-  insert_definition_node: { where: 'design', ok: () => ({ parentId: 'content', primitive: 'paragraph', text: 'Made by hand' }), fail: () => ({ parentId: 'heading', primitive: 'icon' }), code: 'VALIDATION_FAILED' },
-  remove_definition_node: { where: 'design', ok: () => ({ nodeId: 'secondary' }), fail: () => ({ nodeId: 'node_gone' }), code: 'VALIDATION_FAILED' },
+  update_theme_component: {
+    where: 'site',
+    ok: () => ({ definitionId: HEADER }),
+    fail: () => ({ definitionId: 'proj.nothing-abcde' }),
+    code: 'INVALID_ARGUMENT',
+    sameStep: { fail: () => ({ definitionId: HEADER }) }
+  },
+  update_selected_props: {
+    where: 'hero',
+    ok: () => ({ props: { heading: 'Thoughtful spaces' } }),
+    fail: () => ({ props: { nothing: 'here' } }),
+    code: 'VALIDATION_FAILED'
+  },
+  edit_selected_list: {
+    where: 'grid',
+    ok: (s) => ({ prop: 'items', action: 'update', itemId: firstItem(s), fields: { title: 'Renamed' } }),
+    fail: () => ({ prop: 'items', action: 'update', itemId: 'item_gone', fields: { title: 'Nowhere' } }),
+    code: 'VALIDATION_FAILED'
+  },
+  edit_selected_table: {
+    where: 'table',
+    ok: () => ({ prop: 'table', action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '19:00' }),
+    fail: () => ({ prop: 'table', action: 'removeRow', rowId: 'row_gone' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  style_selected_element: {
+    where: 'hero',
+    ok: () => ({ partId: 'root', scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }] }),
+    fail: () => ({ partId: 'root', scope: 'base', styles: [{ property: 'nothing', value: 1 }] }),
+    code: 'VALIDATION_FAILED'
+  },
+  request_wider_scope: {
+    where: 'hero',
+    ok: () => ({ question: 'May I change the rest of the page too?' }),
+    fail: () => ({ question: '' }),
+    code: 'INVALID_ARGUMENT',
+    sameStep: {}
+  },
+  edit_definition_node: {
+    where: 'design',
+    ok: () => ({ nodeId: 'lead', content: { tag: 'h3' } }),
+    fail: () => ({ nodeId: 'node_gone', content: { tag: 'h3' } }),
+    code: 'VALIDATION_FAILED'
+  },
+  bind_definition_field: {
+    where: 'design',
+    ok: () => ({ nodeId: 'actions', field: 'when', binding: null }),
+    fail: () => ({ nodeId: 'heading', field: 'text', binding: { $prop: 'nothing' } }),
+    code: 'INVALID_ARGUMENT'
+  },
+  manage_component_prop: {
+    where: 'design',
+    ok: () => ({ change: { action: 'add', prop: 'badge', label: 'Badge', type: 'string', default: 'New' } }),
+    fail: () => ({ change: { action: 'remove', prop: 'nothing' } }),
+    code: 'VALIDATION_FAILED'
+  },
+  manage_component_state: {
+    where: 'design',
+    ok: () => ({ change: { action: 'add', state: 'plan', label: 'Plan', type: 'enum', options: ['monthly', 'annual'] } }),
+    fail: () => ({ change: { action: 'remove', state: 'nothing' } }),
+    code: 'VALIDATION_FAILED'
+  },
+  set_component_placement: {
+    where: 'design',
+    ok: () => ({ insertAs: 'element' }),
+    fail: () => ({ insertAs: 'sidebar' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  style_definition_element: {
+    where: 'design',
+    ok: () => ({ partId: 'root', scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }] }),
+    fail: () => ({ partId: 'nothing', scope: 'base', styles: [{ property: 'gap', value: { token: 'space.lg' } }] }),
+    code: 'VALIDATION_FAILED'
+  },
+  add_definition_variant: {
+    where: 'design',
+    ok: () => ({ axis: 'tone', option: 'bold', label: 'Bold' }),
+    fail: () => ({ axis: 'tone', option: 'muted', label: 'Muted again' }),
+    code: 'VALIDATION_FAILED'
+  },
+  insert_definition_node: {
+    where: 'design',
+    ok: () => ({ parentId: 'content', primitive: 'paragraph', text: 'Made by hand' }),
+    fail: () => ({ parentId: 'heading', primitive: 'icon' }),
+    code: 'VALIDATION_FAILED'
+  },
+  remove_definition_node: {
+    where: 'design',
+    ok: () => ({ nodeId: 'secondary' }),
+    fail: () => ({ nodeId: 'node_gone' }),
+    code: 'VALIDATION_FAILED'
+  },
   set_preview: { where: 'ask', ok: () => ({ viewport: 'phone' }), fail: () => ({}), code: 'INVALID_ARGUMENT' },
   // Asked in so many words: a "go on" carries on a request, and never steps History again (#2012).
-  step_history: { where: 'site', seed: authorEdit, request: 'Undo my last change', ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
+  step_history: {
+    where: 'site',
+    seed: authorEdit,
+    request: 'Undo my last change',
+    ok: () => ({ direction: 'undo' }),
+    fail: () => ({ direction: 'sideways' }),
+    code: 'INVALID_ARGUMENT'
+  },
   // More tools for a request (#2342): only a group the step offered opens.
-  request_tools: { where: 'ask', request: 'What is on the home page?', ok: () => ({ groups: ['download'] }), fail: () => ({ groups: ['nothing'] }), code: 'INVALID_ARGUMENT' },
-  open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
-  fetch_web_page: { where: 'ask', request: 'What do https://acme.com/ and https://acme.com/gone say?', ok: () => ({ url: 'https://acme.com/' }), fail: () => ({ url: 'https://acme.com/gone' }), code: 'VALIDATION_FAILED' },
-  map_website: { where: 'ask', request: 'Which pages do https://acme.com/ and https://gone.com/ have?', ok: () => ({ url: 'https://acme.com/', exclude: ['/forums/'] }), fail: () => ({ url: 'https://gone.com/' }), code: 'VALIDATION_FAILED' },
-  read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
+  request_tools: {
+    where: 'ask',
+    request: 'What is on the home page?',
+    ok: () => ({ groups: ['download'] }),
+    fail: () => ({ groups: ['nothing'] }),
+    code: 'INVALID_ARGUMENT'
+  },
+  open_in_editor: {
+    where: 'ask',
+    request: 'Open Site Styles',
+    ok: () => ({ view: 'site_styles' }),
+    fail: () => ({ view: 'entry', target: 'Nowhere at all' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  fetch_web_page: {
+    where: 'ask',
+    request: 'What do https://acme.com/ and https://acme.com/gone say?',
+    ok: () => ({ url: 'https://acme.com/' }),
+    fail: () => ({ url: 'https://acme.com/gone' }),
+    code: 'VALIDATION_FAILED'
+  },
+  map_website: {
+    where: 'ask',
+    request: 'Which pages do https://acme.com/ and https://gone.com/ have?',
+    ok: () => ({ url: 'https://acme.com/', exclude: ['/forums/'] }),
+    fail: () => ({ url: 'https://gone.com/' }),
+    code: 'VALIDATION_FAILED'
+  },
+  read_attached_file: {
+    where: 'ask',
+    context: { textFiles: [NOTES_FILE] },
+    ok: () => ({ fileId: NOTES_FILE.id }),
+    fail: () => ({ fileId: 'tf_missing' }),
+    code: 'INVALID_ARGUMENT'
+  },
   // A file the author asked to save (#1926), made from a question as from an edit: JSON that does not parse is refused.
-  inspect_website: { where: 'ask', request: 'What colours does https://kloof.example.com use?', ok: () => ({ url: 'https://kloof.example.com' }), fail: () => ({ url: 'https://elsewhere.example.org' }), code: 'SCOPE_MISMATCH' },
-  create_download: { where: 'ask', request: 'Export the pages as a JSON file I can download', ok: () => ({ filename: 'pages', format: 'json', content: '[{"title":"Home"}]' }), fail: () => ({ filename: 'pages', format: 'json', content: '[{"title":' }), code: 'INVALID_ARGUMENT' },
-  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch', when: 'now' }), fail: () => ({ name: '   ', when: 'now' }), code: 'INVALID_ARGUMENT' },
-  list_versions: { where: 'ask', seed: (session) => session.saveVersion('Launch'), request: 'Which saved versions do I have?', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
-  review_version: { where: 'ask', seed: savedThenEdited, request: 'What changed since Launch?', ok: () => ({ version: 'Launch' }), fail: () => ({ version: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
-  restore_version: { where: 'site', seed: savedThenEdited, request: 'Restore the version Launch', ok: () => ({ version: 'Launch' }), fail: () => ({ version: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
-  list_review_editions: { where: 'site', request: 'Which client review editions do I have?', ok: () => ({}), fail: () => 'all of them', code: 'INVALID_ARGUMENT' },
-  capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' },
-  save_component_to_library: { where: 'site', request: 'Save the Split hero to my component library', ok: (_s, _r, ids) => ({ definitionId: ids.design }), fail: () => ({ definitionId: 'def_gone' }), code: 'INVALID_ARGUMENT' },
-  place_attached_component: { where: 'site', context: { copiedComponent: ATTACHED }, ok: (s, revision) => ({ expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' },
-  insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' },
-  list_notes: { where: 'site', request: 'Which pinned notes are open?', ok: () => ({}), fail: () => ({ page: 'pg_missing' }), code: 'INVALID_ARGUMENT' },
-  pin_note: { where: 'site', request: 'Pin a note on Home: check the prices', ok: (s) => ({ page: s.site.homePageId, text: 'Check the prices' }), fail: () => ({ page: 'pg_missing', text: 'Check the prices' }), code: 'INVALID_ARGUMENT' },
-  resolve_notes: { where: 'site', request: 'Resolve the pinned feedback notes', ok: () => ({ ids: [ENVELOPE_NOTE_ID] }), fail: () => ({ ids: ['n-missing01'] }), code: 'INVALID_ARGUMENT' },
+  inspect_website: {
+    where: 'ask',
+    request: 'What colours does https://kloof.example.com use?',
+    ok: () => ({ url: 'https://kloof.example.com' }),
+    fail: () => ({ url: 'https://elsewhere.example.org' }),
+    code: 'SCOPE_MISMATCH'
+  },
+  create_download: {
+    where: 'ask',
+    request: 'Export the pages as a JSON file I can download',
+    ok: () => ({ filename: 'pages', format: 'json', content: '[{"title":"Home"}]' }),
+    fail: () => ({ filename: 'pages', format: 'json', content: '[{"title":' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  save_version: {
+    where: 'site',
+    request: 'Save a version called Before launch',
+    ok: () => ({ name: 'Before launch', when: 'now' }),
+    fail: () => ({ name: '   ', when: 'now' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  list_versions: {
+    where: 'ask',
+    seed: (session) => session.saveVersion('Launch'),
+    request: 'Which saved versions do I have?',
+    ok: () => ({}),
+    fail: () => ({ offset: -1 }),
+    code: 'INVALID_ARGUMENT'
+  },
+  review_version: {
+    where: 'ask',
+    seed: savedThenEdited,
+    request: 'What changed since Launch?',
+    ok: () => ({ version: 'Launch' }),
+    fail: () => ({ version: 'Nowhere' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  restore_version: {
+    where: 'site',
+    seed: savedThenEdited,
+    request: 'Restore the version Launch',
+    ok: () => ({ version: 'Launch' }),
+    fail: () => ({ version: 'Nowhere' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  list_review_editions: {
+    where: 'site',
+    request: 'Which client review editions do I have?',
+    ok: () => ({}),
+    fail: () => 'all of them',
+    code: 'INVALID_ARGUMENT'
+  },
+  capture_review_edition: {
+    where: 'site',
+    request: 'Capture a client review edition of Home',
+    ok: () => ({ routes: ['/'] }),
+    fail: () => ({ routes: ['/nowhere/'] }),
+    code: 'INVALID_ARGUMENT'
+  },
+  save_component_to_library: {
+    where: 'site',
+    request: 'Save the Split hero to my component library',
+    ok: (_s, _r, ids) => ({ definitionId: ids.design }),
+    fail: () => ({ definitionId: 'def_gone' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  place_attached_component: {
+    where: 'site',
+    context: { copiedComponent: ATTACHED },
+    ok: (s, revision) => ({ expectedRevision: revision, pageId: s.site.homePageId }),
+    fail: (_s, revision) => ({ expectedRevision: revision, pageId: 'page_gone' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  insert_saved_component: {
+    where: 'site',
+    request: 'Insert the saved hero from my library on the home page',
+    ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }),
+    fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  list_notes: {
+    where: 'site',
+    request: 'Which pinned notes are open?',
+    ok: () => ({}),
+    fail: () => ({ page: 'pg_missing' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  pin_note: {
+    where: 'site',
+    request: 'Pin a note on Home: check the prices',
+    ok: (s) => ({ page: s.site.homePageId, text: 'Check the prices' }),
+    fail: () => ({ page: 'pg_missing', text: 'Check the prices' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  resolve_notes: {
+    where: 'site',
+    request: 'Resolve the pinned feedback notes',
+    ok: () => ({ ids: [ENVELOPE_NOTE_ID] }),
+    fail: () => ({ ids: ['n-missing01'] }),
+    code: 'INVALID_ARGUMENT'
+  },
   // The site's own API endpoints (#1974), as a project with one answers them, offered to a request about them.
-  list_endpoints: { where: 'site', request: 'Which API endpoints does the site have?', ok: () => ({}), fail: () => ({ file: SEARCH_ENDPOINT }), code: 'INVALID_ARGUMENT' },
-  read_endpoint: { where: 'site', request: 'Show me the /api/search endpoint', ok: () => ({ file: SEARCH_ENDPOINT }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts' }), code: 'INVALID_ARGUMENT' },
-  create_endpoint: { where: 'site', seed: siteRenamed, request: 'Add a /api/quote endpoint', ok: () => ({ route: '/api/quote', language: 'ts' }), fail: () => ({ route: '/api/Not A Route', language: 'ts' }), code: 'INVALID_ARGUMENT' },
+  list_endpoints: {
+    where: 'site',
+    request: 'Which API endpoints does the site have?',
+    ok: () => ({}),
+    fail: () => ({ file: SEARCH_ENDPOINT }),
+    code: 'INVALID_ARGUMENT'
+  },
+  read_endpoint: {
+    where: 'site',
+    request: 'Show me the /api/search endpoint',
+    ok: () => ({ file: SEARCH_ENDPOINT }),
+    fail: () => ({ file: 'src/routes/api/nothing/+server.ts' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  create_endpoint: {
+    where: 'site',
+    seed: siteRenamed,
+    request: 'Add a /api/quote endpoint',
+    ok: () => ({ route: '/api/quote', language: 'ts' }),
+    fail: () => ({ route: '/api/Not A Route', language: 'ts' }),
+    code: 'INVALID_ARGUMENT'
+  },
   update_endpoint: {
     where: 'site',
     seed: siteRenamed,
@@ -385,44 +922,134 @@ const CASES = {
     fail: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), text: 'export const GET = () => new Response("late");' }),
     code: 'STALE_REVISION'
   },
-  delete_endpoint: { where: 'site', seed: siteRenamed, request: 'Delete the /api/search endpoint', ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE) }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts', expectedHash: hashOf(SEARCH_CODE) }), code: 'INVALID_ARGUMENT' },
-  declare_endpoint_variables: { where: 'site', seed: siteRenamed, request: 'Declare SEARCH_KEY for the /api/search endpoint', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['VITE_KEY'] }), code: 'INVALID_ARGUMENT' },
-  test_endpoint: { where: 'site', request: 'Test the /api/search endpoint', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' },
+  delete_endpoint: {
+    where: 'site',
+    seed: siteRenamed,
+    request: 'Delete the /api/search endpoint',
+    ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE) }),
+    fail: () => ({ file: 'src/routes/api/nothing/+server.ts', expectedHash: hashOf(SEARCH_CODE) }),
+    code: 'INVALID_ARGUMENT'
+  },
+  declare_endpoint_variables: {
+    where: 'site',
+    seed: siteRenamed,
+    request: 'Declare SEARCH_KEY for the /api/search endpoint',
+    ok: () => ({ names: ['SEARCH_KEY'] }),
+    fail: () => ({ names: ['VITE_KEY'] }),
+    code: 'INVALID_ARGUMENT'
+  },
+  test_endpoint: {
+    where: 'site',
+    request: 'Test the /api/search endpoint',
+    ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }),
+    fail: () => ({ method: 'GET', path: '/api/nothing' }),
+    code: 'VALIDATION_FAILED'
+  },
   // The site's Shopify store (#3222), offered to a request about it: only a Mock.shop demo, once the author allows it.
-  connect_shopify_demo: { where: 'site', request: 'Connect a Shopify demo store', ok: () => ({ store: 'candles.mock.shop' }), fail: () => ({ store: 'harbour-lane.myshopify.com' }), code: 'INVALID_ARGUMENT' },
-  list_shopify_catalogue: { where: 'ask', seed: (session) => shopConnected(session), request: 'Which Shopify products does the store have?', ok: () => ({ kind: 'product' }), fail: () => ({ kind: 'variant' }), code: 'INVALID_ARGUMENT' },
+  connect_shopify_demo: {
+    where: 'site',
+    request: 'Connect a Shopify demo store',
+    ok: () => ({ store: 'candles.mock.shop' }),
+    fail: () => ({ store: 'harbour-lane.myshopify.com' }),
+    code: 'INVALID_ARGUMENT'
+  },
+  list_shopify_catalogue: {
+    where: 'ask',
+    seed: (session) => shopConnected(session),
+    request: 'Which Shopify products does the store have?',
+    ok: () => ({ kind: 'product' }),
+    fail: () => ({ kind: 'variant' }),
+    code: 'INVALID_ARGUMENT'
+  },
   bind_shopify_product: {
     where: 'site',
     seed: (session) => shopConnected(session, true),
     request: 'Show the Shopify candle in the hero',
-    ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'featured', connectionId: SHOP.connectionId, handle: 'deep-orange-soy-candle' }),
-    fail: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'featured', connectionId: 'shop-gone1', handle: 'deep-orange-soy-candle' }),
+    ok: (s) => ({
+      owner: onHome(s),
+      nodeId: rootAt(s, 0),
+      prop: 'featured',
+      connectionId: SHOP.connectionId,
+      handle: 'deep-orange-soy-candle'
+    }),
+    fail: (s) => ({
+      owner: onHome(s),
+      nodeId: rootAt(s, 0),
+      prop: 'featured',
+      connectionId: 'shop-gone1',
+      handle: 'deep-orange-soy-candle'
+    }),
     code: 'STALE_REVISION'
   },
   bind_shopify_collection: {
     where: 'site',
     seed: (session) => shopConnected(session, true),
     request: 'Show the Shopify vessels collection in the hero',
-    ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'shelf', connectionId: SHOP.connectionId, id: 'gid://shopify/Collection/616' }),
-    fail: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading', connectionId: SHOP.connectionId, id: 'gid://shopify/Collection/616' }),
+    ok: (s) => ({
+      owner: onHome(s),
+      nodeId: rootAt(s, 0),
+      prop: 'shelf',
+      connectionId: SHOP.connectionId,
+      id: 'gid://shopify/Collection/616'
+    }),
+    fail: (s) => ({
+      owner: onHome(s),
+      nodeId: rootAt(s, 0),
+      prop: 'heading',
+      connectionId: SHOP.connectionId,
+      id: 'gid://shopify/Collection/616'
+    }),
     code: 'INVALID_ARGUMENT'
   },
-  inspect_unresolved_shopify_bindings: { where: 'ask', seed: (session) => shopConnected(session, true), request: 'Which Shopify products on the site can the store not show?', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
-  install_shopify_endpoints: { where: 'site', seed: (session) => shopConnected(session, false, true), request: 'Install the Shopify endpoints', ok: () => ({}), fail: () => ({ store: 'candles.mock.shop' }), code: 'INVALID_ARGUMENT' }
+  inspect_unresolved_shopify_bindings: {
+    where: 'ask',
+    seed: (session) => shopConnected(session, true),
+    request: 'Which Shopify products on the site can the store not show?',
+    ok: () => ({}),
+    fail: () => ({ offset: -1 }),
+    code: 'INVALID_ARGUMENT'
+  },
+  install_shopify_endpoints: {
+    where: 'site',
+    seed: (session) => shopConnected(session, false, true),
+    request: 'Install the Shopify endpoints',
+    ok: () => ({}),
+    fail: () => ({ store: 'candles.mock.shop' }),
+    code: 'INVALID_ARGUMENT'
+  }
 } satisfies Record<ToolName, Case>;
 
 /** The Candles demo store, as the site is connected to it. */
-const SHOP: ShopifyConnection = { connectionId: 'shop-env01', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+const SHOP: ShopifyConnection = {
+  connectionId: 'shop-env01',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
 /** What the hero showed from a demo the site was switched from. */
-const OLD_PRODUCT: ShopifyBinding = { kind: 'product', connectionId: 'shop-old01', id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle' };
-const OLD_COLLECTION: ShopifyBinding = { kind: 'collection', connectionId: 'shop-old01', id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels' };
+const OLD_PRODUCT: ShopifyBinding = {
+  kind: 'product',
+  connectionId: 'shop-old01',
+  id: 'gid://shopify/Product/4444',
+  handle: 'deep-orange-soy-candle'
+};
+const OLD_COLLECTION: ShopifyBinding = {
+  kind: 'collection',
+  connectionId: 'shop-old01',
+  id: 'gid://shopify/Collection/616',
+  handle: 'earthen-glow-vessels'
+};
 
 /**
  * The site connected to the Candles demo, as the author connects it in Site settings; with `placed`, the hero showing a
  * product and a collection from the demo it was switched from, as a component that shows them keeps them.
  */
 async function shopConnected(session: ProjectSession, placed = false, server = false) {
-  await session.apply({ operations: [{ type: 'shopify.connect', connection: SHOP } as unknown as EditOperation], expectedRevision: session.revision }, { label: 'Connect the Candles demo' });
+  await session.apply(
+    { operations: [{ type: 'shopify.connect', connection: SHOP } as unknown as EditOperation], expectedRevision: session.revision },
+    { label: 'Connect the Candles demo' }
+  );
   // The endpoints run only on a site with a server.
   if (server) session.state = { ...session.state, site: { ...session.state.site, deployTarget: 'node' } };
   if (!placed) return;
@@ -434,15 +1061,23 @@ async function shopConnected(session: ProjectSession, placed = false, server = f
 
 /** The main process's side of the Shopify tools (#3222), as the Candles demo store answers them. */
 function shopifyOf(): ShopifyToolHost {
-  const items = { product: [{ id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle', title: 'Deep orange soy candle' }], collection: [{ id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels', title: 'Earthen glow vessels' }] };
+  const items = {
+    product: [{ id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle', title: 'Deep orange soy candle' }],
+    collection: [{ id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels', title: 'Earthen glow vessels' }]
+  };
   let installed = false;
-  const plan = { files: [{ file: 'src/routes/api/shopify/products/+server.ts', text: 'export const GET = () => new Response("[]");\n' }], variables: ['SHOPIFY_STORE_DOMAIN'] };
+  const plan = {
+    files: [{ file: 'src/routes/api/shopify/products/+server.ts', text: 'export const GET = () => new Response("[]");\n' }],
+    variables: ['SHOPIFY_STORE_DOMAIN']
+  };
   return {
     testDemo: async (domain) => ({ ok: true, connection: { ...SHOP, shopDomain: domain } }),
     catalogue: async ({ kind }) => ({ ok: true, connectionId: SHOP.connectionId, items: items[kind], after: null }),
     lookup: async ({ kind, connectionId, id, handle }) => {
       const found = items[kind].find((i) => i.id === id || i.handle === handle);
-      return found ? { ok: true, binding: { kind, connectionId, id: found.id, handle: found.handle }, title: found.title } : { ok: false, message: `The store has no ${kind} like that.` };
+      return found
+        ? { ok: true, binding: { kind, connectionId, id: found.id, handle: found.handle }, title: found.title }
+        : { ok: false, message: `The store has no ${kind} like that.` };
     },
     endpointsPlan: async () => ({ ok: true, ...(installed ? { files: [], variables: [] } : plan) }),
     installEndpoints: async (asked) => {
@@ -455,16 +1090,39 @@ function shopifyOf(): ShopifyToolHost {
 
 /** A document change first, so a file write that reports a revision of its own (none moves it) is told apart. */
 function siteRenamed(session: ProjectSession) {
-  return session.apply({ operations: [{ type: 'site.update', name: 'Riverside Studio' }], expectedRevision: session.revision }, { label: 'Rename the site' });
+  return session.apply(
+    { operations: [{ type: 'site.update', name: 'Riverside Studio' }], expectedRevision: session.revision },
+    { label: 'Rename the site' }
+  );
 }
 
 /** Endpoint tools change project files, never a document: the revision stays as it was. */
-const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'install_shopify_endpoints']);
+const FILE_WRITES = new Set<ToolName>([
+  'create_endpoint',
+  'update_endpoint',
+  'delete_endpoint',
+  'declare_endpoint_variables',
+  'install_shopify_endpoints'
+]);
 /** Changes to the pinned notes (#2270): kept with the run's step once it is, so they move no revision and say what they staged. */
 const STAGED_WRITES = new Set<ToolName>(['pin_note', 'resolve_notes']);
 
 /** A measured case, as the component preview reports one with nothing wrong. */
-const measured = (step: ComponentPreviewStep): ComponentPreviewResult => ({ state: 'ready', width: step.width, definitionId: 'x', bounds: null, text: '', report: { viewportWidth: step.width, issues: [], runtimeErrors: [], checks: { contrast: { checked: 3, failed: 0, unverified: 0 } }, gaps: [] } } as ComponentPreviewResult);
+const measured = (step: ComponentPreviewStep): ComponentPreviewResult =>
+  ({
+    state: 'ready',
+    width: step.width,
+    definitionId: 'x',
+    bounds: null,
+    text: '',
+    report: {
+      viewportWidth: step.width,
+      issues: [],
+      runtimeErrors: [],
+      checks: { contrast: { checked: 3, failed: 0, unverified: 0 } },
+      gaps: []
+    }
+  }) as ComponentPreviewResult;
 
 /** The selection each place stands for, as the editor sends it. */
 function selectionAt(s: ProjectState, where: Where): ElementRef | null {
@@ -488,11 +1146,19 @@ function hashOf(text: string) {
 /** The main process's side of the endpoint tools, as a project with one endpoint answers them (#1974). */
 function endpointsOf(): EndpointToolHost {
   const files = new Map([[SEARCH_ENDPOINT, SEARCH_CODE]]);
-  const ep = (file: string): EndpointFile => ({ file, route: file.slice('src/routes'.length, file.lastIndexOf('/')), language: 'ts', methods: ['GET'] });
+  const ep = (file: string): EndpointFile => ({
+    file,
+    route: file.slice('src/routes'.length, file.lastIndexOf('/')),
+    language: 'ts',
+    methods: ['GET']
+  });
   const environment = { variables: [{ name: 'SEARCH_KEY', local: false, declared: true }], declarations: 'managed' as const };
   return {
     list: async () => ({ ok: true, endpoints: [...files.keys()].map(ep), environment }),
-    read: async (file) => (files.has(file) ? { ok: true, text: files.get(file)!, hash: hashOf(files.get(file)!) } : { ok: false, message: `${file} is not an endpoint of the site.` }),
+    read: async (file) =>
+      files.has(file)
+        ? { ok: true, text: files.get(file)!, hash: hashOf(files.get(file)!) }
+        : { ok: false, message: `${file} is not an endpoint of the site.` },
     check: () => ({ ok: true, reads: { names: [], unnamed: false } }),
     create: async (route, language, text) => {
       const file = `src/routes${route}/+server.${language}`;
@@ -511,7 +1177,10 @@ function endpointsOf(): EndpointToolHost {
       return { ok: true, file, route: ep(file).route };
     },
     declare: async (names) => ({ ok: true, declared: names, environment }),
-    test: async (req) => (req.path.startsWith('/api/search') ? { ok: true, status: 200, ms: 3, contentType: 'json', bytes: 2, truncated: false, json: true, checks: [] } : { ok: false, message: `No endpoint of the site answers at ${req.path}.` }),
+    test: async (req) =>
+      req.path.startsWith('/api/search')
+        ? { ok: true, status: 200, ms: 3, contentType: 'json', bytes: 2, truncated: false, json: true, checks: [] }
+        : { ok: false, message: `No endpoint of the site answers at ${req.path}.` },
     changes: () => []
   };
 }
@@ -524,25 +1193,92 @@ const sourcesOf = (session: ProjectSession, runId?: string): SourceToolHost => (
   inspect: async () => ({ ok: true, raw: [{ uuid: 'u1', headline: 'Ana Ruiz', job: 'Potter' }], total: 1 }),
   verify: async (sourceId, change) => {
     const saved = session.state.sources![sourceId];
-    const operation = { type: 'source.upsert', sourceId, name: saved.name, adapter: saved.adapter, collectionId: saved.collectionId, config: saved.config, ...change } as EditOperation;
-    return { ok: true, operation, grant: { sourceId, base: sourceFingerprint(saved), change: sourceConversionKey(change) }, ticket: 't1', records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
+    const operation = {
+      type: 'source.upsert',
+      sourceId,
+      name: saved.name,
+      adapter: saved.adapter,
+      collectionId: saved.collectionId,
+      config: saved.config,
+      ...change
+    } as EditOperation;
+    return {
+      ok: true,
+      operation,
+      grant: { sourceId, base: sourceFingerprint(saved), change: sourceConversionKey(change) },
+      ticket: 't1',
+      records: [],
+      total: 1,
+      created: 1,
+      updated: 0,
+      unchanged: 0,
+      unpublished: 0,
+      removed: 0,
+      kept: 0
+    };
   },
   approve: async () => true,
   connect: async (change, confirm) => {
-    const draft = { sourceId: change.collectionId, name: change.name ?? 'Feed', adapter: change.adapter ?? 'rest', collectionId: change.collectionId, config: change.config ?? {} };
-    if (!(await confirm({ collection: change.collectionId, kind: 'REST / JSON API', created: true, after: { host: 'feed.example.test', where: String(draft.config.url) }, secrets: [], missing: [], changes: [] }))) return { ok: false, code: 'declined', message: 'Declined.', recoverable: false };
+    const draft = {
+      sourceId: change.collectionId,
+      name: change.name ?? 'Feed',
+      adapter: change.adapter ?? 'rest',
+      collectionId: change.collectionId,
+      config: change.config ?? {}
+    };
+    if (
+      !(await confirm({
+        collection: change.collectionId,
+        kind: 'REST / JSON API',
+        created: true,
+        after: { host: 'feed.example.test', where: String(draft.config.url) },
+        secrets: [],
+        missing: [],
+        changes: []
+      }))
+    )
+      return { ok: false, code: 'declined', message: 'Declined.', recoverable: false };
     const operation = { ...draft, type: 'source.upsert' } as EditOperation;
-    return { ok: true, operation, grant: { sourceId: draft.sourceId, base: sourceFingerprint(null), candidate: sourceFingerprint(draft as never) }, ticket: 'c1', sourceId: draft.sourceId, isNew: true, asked: true, records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
+    return {
+      ok: true,
+      operation,
+      grant: { sourceId: draft.sourceId, base: sourceFingerprint(null), candidate: sourceFingerprint(draft as never) },
+      ticket: 'c1',
+      sourceId: draft.sourceId,
+      isNew: true,
+      asked: true,
+      records: [],
+      total: 1,
+      created: 1,
+      updated: 0,
+      unchanged: 0,
+      unpublished: 0,
+      removed: 0,
+      kept: 0
+    };
   },
   approveConnect: async () => true,
   sync: async (sourceId) => {
     const saved = session.state.sources![sourceId];
     const provenance = { en_synced1: { sourceId, externalId: 'u1', syncedAt: '2026-11-01T00:00:00.000Z', contentHash: 'h1' } };
     const r = await session.apply(
-      { operations: [{ type: 'entry.create', collectionId: saved.collectionId, entryId: 'en_synced1', title: 'Ana Ruiz' }] as EditOperation[] },
-      { label: `Sync ${saved.name}`, source: 'system', history: false, sourceSync: { sourceId, collectionId: saved.collectionId, provenance }, stillWanted: () => true, ...(runId && session.activeRun?.id === runId ? { runId } : {}) }
+      {
+        operations: [
+          { type: 'entry.create', collectionId: saved.collectionId, entryId: 'en_synced1', title: 'Ana Ruiz' }
+        ] as EditOperation[]
+      },
+      {
+        label: `Sync ${saved.name}`,
+        source: 'system',
+        history: false,
+        sourceSync: { sourceId, collectionId: saved.collectionId, provenance },
+        stillWanted: () => true,
+        ...(runId && session.activeRun?.id === runId ? { runId } : {})
+      }
     );
-    return r.ok ? { ok: true, revision: r.revision, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 } : { ok: false, message: r.error?.message ?? 'Not synced.' };
+    return r.ok
+      ? { ok: true, revision: r.revision, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 }
+      : { ok: false, message: r.error?.message ?? 'Not synced.' };
   }
 });
 
@@ -553,7 +1289,18 @@ const SAVED_DIGEST = 'a'.repeat(24);
  * the project.
  */
 const libraryOf = (session: ProjectSession, design: string): AgentLibrary => ({
-  list: async () => [{ id: 'saved_hero', digest: SAVED_DIGEST, name: 'Saved hero', role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Studio' }],
+  list: async () => [
+    {
+      id: 'saved_hero',
+      digest: SAVED_DIGEST,
+      name: 'Saved hero',
+      role: 'section',
+      kind: 'managed',
+      code: false,
+      savedAt: '2026-11-01T00:00:00.000Z',
+      from: 'Studio'
+    }
+  ],
   save: async (definitionId) => ({ ok: true, id: 'saved_hero', name: session.state.components[definitionId].name, replaced: false }),
   insert: async (runId, _id, _digest, place, revision) => {
     const { pkg } = await buildComponentPackage(session.dir, session.state, design, 'SiteOrigin Builder test');
@@ -561,10 +1308,21 @@ const libraryOf = (session: ProjectSession, design: string): AgentLibrary => ({
     prepared.input.place = { ...place, role: 'section', nodeId: 'n_saved01' };
     const ops: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
     const run = session.activeRun?.id === runId ? { runId, history: false } : {};
-    const r = await session.apply({ operations: ops, expectedRevision: revision }, { label: 'Insert Split hero', source: 'ai', ...run, componentImport: prepared.input });
+    const r = await session.apply(
+      { operations: ops, expectedRevision: revision },
+      { label: 'Insert Split hero', source: 'ai', ...run, componentImport: prepared.input }
+    );
     if (!r.ok) return { ok: false, message: r.error?.message };
     const last = r.results!.at(-1) as { definitionId?: string; nodeId?: string };
-    return { ok: true, name: 'Split hero', definitionId: last.definitionId, nodeId: last.nodeId, revision: r.revision, ops, results: r.results };
+    return {
+      ok: true,
+      name: 'Split hero',
+      definitionId: last.definitionId,
+      nodeId: last.nodeId,
+      revision: r.revision,
+      ops,
+      results: r.results
+    };
   }
 });
 
@@ -572,9 +1330,20 @@ const libraryOf = (session: ProjectSession, design: string): AgentLibrary => ({
 const imagesOf = (session: ProjectSession): AgentImages => ({
   problem: (url) => (url.startsWith('https://') ? null : 'its address is not an http:// or https:// one'),
   add: async (runId, image) => {
-    const asset: AssetRecord = { ...PHOTO, id: 'a_logo', name: 'Logo', file: 'static/assets/logo-5e6f7a8b.png', mime: 'image/png', hash: 'logo', ...(image.alt ? { altSuggestion: image.alt } : {}) };
+    const asset: AssetRecord = {
+      ...PHOTO,
+      id: 'a_logo',
+      name: 'Logo',
+      file: 'static/assets/logo-5e6f7a8b.png',
+      mime: 'image/png',
+      hash: 'logo',
+      ...(image.alt ? { altSuggestion: image.alt } : {})
+    };
     const ops: EditOperation[] = [{ type: 'asset.add', asset }];
-    const r = await session.apply({ operations: ops }, { label: 'Import image', source: 'ai', ...(session.activeRun?.id === runId ? { runId, history: false } : {}) });
+    const r = await session.apply(
+      { operations: ops },
+      { label: 'Import image', source: 'ai', ...(session.activeRun?.id === runId ? { runId, history: false } : {}) }
+    );
     return r.ok ? { ok: true, asset, existing: false, ops } : { ok: false, message: r.error!.message };
   }
 });
@@ -590,13 +1359,27 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     webPages: { read: webPageOf, room: () => 8000, took: () => undefined },
     siteMaps: { map: siteMapOf, grant: () => undefined, room: () => 8000, took: () => undefined },
     // As a run whose author named https://kloof.example.com opens it, and refuses any other page.
-    inspectWebsite: async (url) => (new URL(url).hostname === 'kloof.example.com' ? { result: inspectedPage(url), seesPictures: false, compact: false } : { refused: `${url} is not a page the author named.` }),
+    inspectWebsite: async (url) =>
+      new URL(url).hostname === 'kloof.example.com'
+        ? { result: inspectedPage(url), seesPictures: false, compact: false }
+        : { refused: `${url} is not a page the author named.` },
     makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
     diagnostics: () => session.diagnostics(),
     apply: (operations, expectedRevision, label, key, grants) =>
       session.apply(
         { operations, expectedRevision },
-        { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {}) }
+        {
+          label,
+          source: 'ai',
+          idempotencyKey: key,
+          ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}),
+          ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}),
+          ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}),
+          ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}),
+          ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}),
+          ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}),
+          ...(grants?.shopifyWrite ? { shopifyWrite: grants.shopifyWrite } : {})
+        }
       ),
     briefWrite: () => ({ actions: BRIEF_ACTIONS }),
     taskWrite: () => ({ actions: TASK_ACTIONS }),
@@ -624,21 +1407,31 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     reviewVersion: (id) => session.reviewVersion(id),
     restoreVersion: async (id, _name, review) => {
       if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
-      return session.restoreVersionForRun('run_envelope', id, review.revision, { files: review.files, replaced: review.replaced, others: review.others });
+      return session.restoreVersionForRun('run_envelope', id, review.revision, {
+        files: review.files,
+        replaced: review.replaced,
+        others: review.others
+      });
     },
     // As a run the author asked for a client review edition lists and queues one (#1984).
     reviewEditions: async () => [],
     queueReviewEdition: async (pages, widths) => ({ ok: true, pages, widths }),
     // As the orchestrator opens a group of tools the step offered (#2342): here, a file to download.
-    requestTools: (groups) => (groups.every((g) => g === 'download') ? { ok: true, opened: groups, tools: ['create_download'] } : { ok: false, message: `${groups.join(', ')} is not offered to this request.` }),
+    requestTools: (groups) =>
+      groups.every((g) => g === 'download')
+        ? { ok: true, opened: groups, tools: ['create_download'] }
+        : { ok: false, message: `${groups.join(', ')} is not offered to this request.` },
     savedComponents: () => libraryOf(session, design).list(session.state),
     saveToLibrary: (definitionId) => libraryOf(session, design).save(definitionId, () => true),
     importImage: async (image) => {
       const problem = imagesOf(session).problem(image.url);
       const got = problem ? { ok: false as const, message: problem } : await imagesOf(session).add('', image, new AbortController().signal);
-      return got.ok ? { ...got, revision: session.revision } : { ok: false, revision: session.revision, error: { code: 'VALIDATION_FAILED', message: got.message, recoverable: true } };
+      return got.ok
+        ? { ...got, revision: session.revision }
+        : { ok: false, revision: session.revision, error: { code: 'VALIDATION_FAILED', message: got.message, recoverable: true } };
     },
-    insertSaved: (saved, place, revision) => libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, new AbortController().signal),
+    insertSaved: (saved, place, revision) =>
+      libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, new AbortController().signal),
     // As a run the author asked to work through pinned notes reads, pins and resolves them (#2000).
     notes: noteToolHost({ read: notesOf(session).list, make: notesOf(session).make, stage: new NoteStage(), pin: true, resolve: true }),
     macros: newMacroMemory(),
@@ -667,7 +1460,10 @@ function expectEnvelope(result: unknown, ok: boolean, where: string) {
   expect(TOOL_ERROR_CODES, `${where}: code ${String(e.code)}`).toContain(e.code);
   expect(typeof e.message === 'string' && e.message.length > 0, where).toBe(true);
   expect(typeof e.recoverable, where).toBe('boolean');
-  expect(Object.keys(e).every((k) => ['code', 'message', 'recoverable', 'details'].includes(k)), where).toBe(true);
+  expect(
+    Object.keys(e).every((k) => ['code', 'message', 'recoverable', 'details'].includes(k)),
+    where
+  ).toBe(true);
 }
 
 describe('one result envelope for every tool (#744)', () => {
@@ -713,7 +1509,9 @@ describe('one result envelope for every tool (#744)', () => {
       (req) => {
         offered.push(req.tools.map((t) => t.name));
         const good: [string, string, unknown] = ['call_ok', name, c.ok(session.state, session.revision, ids)];
-        return [c.sameStep ? calls(good, ['call_bad', name, (c.sameStep.fail ?? c.fail)(session.state, session.revision, ids)]) : call(...good)];
+        return [
+          c.sameStep ? calls(good, ['call_bad', name, (c.sameStep.fail ?? c.fail)(session.state, session.revision, ids)]) : call(...good)
+        ];
       },
       (req) => {
         seen(req);
@@ -729,9 +1527,17 @@ describe('one result envelope for every tool (#744)', () => {
     const caps: Partial<ModelCapabilities> = c.where === 'design' || c.small ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
     const { run } = runner(session, turns, caps, { library: () => libraryOf(session, ids.design), images: () => imagesOf(session) });
     const sel = selectionAt(session.state, c.where);
-    await run(c.request ?? 'Go on', { selection: sel, selectionLabel: sel ? 'the selection' : null, ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}), ...(c.where === 'ask' ? { mode: 'ask' as const } : {}), ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}), ...c.context });
+    await run(c.request ?? 'Go on', {
+      selection: sel,
+      selectionLabel: sel ? 'the selection' : null,
+      ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}),
+      ...(c.where === 'ask' ? { mode: 'ask' as const } : {}),
+      ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}),
+      ...c.context
+    });
     // Offered at each call, so each result is the tool's own, never a refusal of a tool the step did not offer.
-    for (const tools of offered) expect(tools, `${name} is offered ${c.where === 'site' ? 'to a site run' : `with ${c.where}`}`).toContain(name);
+    for (const tools of offered)
+      expect(tools, `${name} is offered ${c.where === 'site' ? 'to a site run' : `with ${c.where}`}`).toContain(name);
     const ok = results.get('call_ok')!;
     const bad = results.get('call_bad')!;
     expect(ok, 'the first result reached the model').toBeDefined();
@@ -739,8 +1545,10 @@ describe('one result envelope for every tool (#744)', () => {
     const okBody = JSON.parse(ok.content);
     expectEnvelope(okBody, true, `${name} ok`);
     // A change's receipt may be its revision alone; a read, check or question says what it found.
-    if (!MUTATING_TOOLS.has(name as never) || STAGED_WRITES.has(name)) expect(Object.keys(okBody).length, `${name} says what it found`).toBeGreaterThan(2);
-    if (FILE_WRITES.has(name) || STAGED_WRITES.has(name)) expect(okBody.revision, `${name} leaves the revision as it was`).toBe(session.revision);
+    if (!MUTATING_TOOLS.has(name as never) || STAGED_WRITES.has(name))
+      expect(Object.keys(okBody).length, `${name} says what it found`).toBeGreaterThan(2);
+    if (FILE_WRITES.has(name) || STAGED_WRITES.has(name))
+      expect(okBody.revision, `${name} leaves the revision as it was`).toBe(session.revision);
     else if (MUTATING_TOOLS.has(name as never)) expect(okBody.revision, `${name} reports the revision it made`).toBeGreaterThan(0);
     expect(ok.isError).toBeFalsy();
     const badBody = JSON.parse(bad.content);
@@ -758,7 +1566,15 @@ class FakeAdapter implements AgentModelAdapter {
     private onTurn?: (n: number) => void
   ) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 200000, maxOutputTokens: 32000, ...this.caps } as ModelCapabilities;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 200000,
+      maxOutputTokens: 32000,
+      ...this.caps
+    } as ModelCapabilities;
   }
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -774,12 +1590,30 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
-const calls = (...list: Array<[string, string, unknown]>): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: list.map(([id, name, args]) => ({ id, name, arguments: JSON.stringify(args) })) });
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
+const calls = (...list: Array<[string, string, unknown]>): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: list.map(([id, name, args]) => ({ id, name, arguments: JSON.stringify(args) }))
+});
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 
 /** A run over `session` with scripted turns; every question is answered with its first choice. */
-function runner(session: ProjectSession, turns: Array<(req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>>, caps: Partial<ModelCapabilities> = {}, extra: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}) {
+function runner(
+  session: ProjectSession,
+  turns: Array<(req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>>,
+  caps: Partial<ModelCapabilities> = {},
+  extra: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}
+) {
   const adapter = new FakeAdapter(turns, caps);
   const events: AiEvent[] = [];
   const orch: Orchestrator = new Orchestrator({
@@ -788,7 +1622,8 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     emit: (e) => {
       events.push(e);
       const waiting = e.kind === 'message' ? e.message?.questions?.at(-1) : undefined;
-      if (waiting?.id && waiting.answered === undefined) queueMicrotask(() => orch.answer(e.runId, waiting.id!, waiting.choices?.[0] ?? 'Yes'));
+      if (waiting?.id && waiting.answered === undefined)
+        queueMicrotask(() => orch.answer(e.runId, waiting.id!, waiting.choices?.[0] ?? 'Yes'));
     },
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
@@ -807,7 +1642,14 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     ...extra
   });
   const run = async (text: string, ctx: Partial<ChatContext> = {}) => {
-    const r = await orch.send(text, { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, ...ctx });
+    const r = await orch.send(text, {
+      pageId: session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280,
+      ...ctx
+    });
     expect(r.ok).toBe(true);
     while (orch.busy) await new Promise((res) => setTimeout(res, 5));
     return { runId: r.runId!, result: [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result };
@@ -818,7 +1660,8 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
 /** The result of one call, as the model received it in a later request. */
 const resultOf = (adapter: FakeAdapter, callId: string) => {
   for (const req of adapter.requests) {
-    const item = req.items.find((i) => i.kind === 'tool_result' && i.callId === callId) as Extract<CanonicalItem, { kind: 'tool_result' }> | undefined;
+    const item = req.items.find((i) => i.kind === 'tool_result' && i.callId === callId) as
+      Extract<CanonicalItem, { kind: 'tool_result' }> | undefined;
     if (item) return { item, body: JSON.parse(item.content) as ToolResult };
   }
   throw new Error(`no result for ${callId}`);
@@ -829,35 +1672,70 @@ describe("the orchestrator's own refusals in the envelope (#744)", () => {
     const { session } = await sessionFor();
     const page = session.state.site.homePageId;
     const { adapter, run } = runner(session, [
-      () => [calls(['c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.update', pageId: page, title: 'One' }] }], ['c2', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.update', pageId: page, title: 'Two' }] }])],
+      () => [
+        calls(
+          ['c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.update', pageId: page, title: 'One' }] }],
+          ['c2', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.update', pageId: page, title: 'Two' }] }]
+        )
+      ],
       () => finish('Renamed it.')
     ]);
     await run('Rename Home');
     const first = resultOf(adapter, 'c1').body;
     const skipped = resultOf(adapter, 'c2');
     expect(first).toMatchObject({ ok: true, revision: 1 });
-    expect(skipped.body).toEqual({ ok: false, revision: 1, error: { code: 'ONE_CHANGE_PER_TURN', message: expect.stringMatching(/^Skipped, not applied: .*send this change again in your next step, against the current revision \(1\)/), recoverable: true } });
+    expect(skipped.body).toEqual({
+      ok: false,
+      revision: 1,
+      error: {
+        code: 'ONE_CHANGE_PER_TURN',
+        message: expect.stringMatching(
+          /^Skipped, not applied: .*send this change again in your next step, against the current revision \(1\)/
+        ),
+        recoverable: true
+      }
+    });
     expect(skipped.item.isError).toBe(true);
     expect(home(session.state).title).toBe('One');
   });
 
   it('refuses a tool the step did not offer, and one that does not exist, at the revision the run reads', async () => {
     const { session } = await sessionFor();
-    await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Before the run' }] }, { label: 'Rename', source: 'user' });
-    const { adapter, run } = runner(session, [() => [calls(['c1', 'nothing_here', {}], ['c2', 'edit_selected_list', { prop: 'items', action: 'remove', itemId: 'x' }])], () => finish('Could not.')]);
+    await session.apply(
+      { operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Before the run' }] },
+      { label: 'Rename', source: 'user' }
+    );
+    const { adapter, run } = runner(session, [
+      () => [calls(['c1', 'nothing_here', {}], ['c2', 'edit_selected_list', { prop: 'items', action: 'remove', itemId: 'x' }])],
+      () => finish('Could not.')
+    ]);
     await run('Do something');
-    for (const [id, tool] of [['c1', 'nothing_here'], ['c2', 'edit_selected_list']]) {
+    for (const [id, tool] of [
+      ['c1', 'nothing_here'],
+      ['c2', 'edit_selected_list']
+    ]) {
       const { item, body } = resultOf(adapter, id);
-      expect(body).toEqual({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: `Unknown tool "${tool}".`, recoverable: true } });
+      expect(body).toEqual({
+        ok: false,
+        revision: 1,
+        error: { code: 'INVALID_ARGUMENT', message: `Unknown tool "${tool}".`, recoverable: true }
+      });
       expect(item.isError).toBe(true);
     }
   });
 
   it('tells a question that a change it was never offered cannot be made in it', async () => {
     const { session } = await sessionFor();
-    const { adapter, run } = runner(session, [() => [call('w1', 'update_site_brand', { siteName: 'From a question' })], () => finish('Nothing changed.')]);
+    const { adapter, run } = runner(session, [
+      () => [call('w1', 'update_site_brand', { siteName: 'From a question' })],
+      () => finish('Nothing changed.')
+    ]);
     await run('Could the site be called something else?', { mode: 'ask' });
-    expect(resultOf(adapter, 'w1').body).toEqual({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'Unknown tool "update_site_brand".', recoverable: false } });
+    expect(resultOf(adapter, 'w1').body).toEqual({
+      ok: false,
+      revision: 0,
+      error: { code: 'INVALID_ARGUMENT', message: 'Unknown tool "update_site_brand".', recoverable: false }
+    });
     expect(session.state.site.name).not.toBe('From a question');
   });
 
@@ -865,17 +1743,32 @@ describe("the orchestrator's own refusals in the envelope (#744)", () => {
     const { session } = await sessionFor();
     const page = session.state.site.homePageId;
     const write = (title: string) => ({ expectedRevision: 0, operations: [{ type: 'page.update', pageId: page, title }] });
-    const { adapter, run } = runner(session, [() => [calls(['w1', 'apply_operations', write('One')], ['w2', 'apply_operations', write('Two')])], () => finish('Nothing changed.')]);
+    const { adapter, run } = runner(session, [
+      () => [calls(['w1', 'apply_operations', write('One')], ['w2', 'apply_operations', write('Two')])],
+      () => finish('Nothing changed.')
+    ]);
     await run('Could Home be called something else?', { mode: 'ask' });
-    for (const id of ['w1', 'w2']) expect(resultOf(adapter, id).body).toEqual({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'Unknown tool "apply_operations".', recoverable: false } });
+    for (const id of ['w1', 'w2'])
+      expect(resultOf(adapter, id).body).toEqual({
+        ok: false,
+        revision: 0,
+        error: { code: 'INVALID_ARGUMENT', message: 'Unknown tool "apply_operations".', recoverable: false }
+      });
     expect(session.revision).toBe(0);
   });
 
   it('refuses arguments that cannot even be named in a result, and carries on', async () => {
     const { session } = await sessionFor();
-    const { adapter, run } = runner(session, [() => [call('r1', 'read_page', { pageId: { toString: 5 } })], () => finish('Could not read it.')]);
+    const { adapter, run } = runner(session, [
+      () => [call('r1', 'read_page', { pageId: { toString: 5 } })],
+      () => finish('Could not read it.')
+    ]);
     const { result } = await run('Read the page');
-    expect(resultOf(adapter, 'r1').body).toMatchObject({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('pageId'), recoverable: true } });
+    expect(resultOf(adapter, 'r1').body).toMatchObject({
+      ok: false,
+      revision: 0,
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('pageId'), recoverable: true }
+    });
     expect(result?.status).toBe('no-changes');
   });
 
@@ -888,9 +1781,21 @@ describe("the orchestrator's own refusals in the envelope (#744)", () => {
     const { adapter, run } = runner(session, [
       async () => {
         // The author edits while the question runs: the question still reads the project as it was.
-        await session.apply({ operations: [{ type: 'page.update', pageId: page, title: 'Edited meanwhile' }] }, { label: 'Rename', source: 'user' });
+        await session.apply(
+          { operations: [{ type: 'page.update', pageId: page, title: 'Edited meanwhile' }] },
+          { label: 'Rename', source: 'user' }
+        );
         moved = true;
-        return [calls(['r1', 'read_component', { componentId: 'features.grid' }], ['w1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.update', pageId: page, title: 'From a question' }] }])];
+        return [
+          calls(
+            ['r1', 'read_component', { componentId: 'features.grid' }],
+            [
+              'w1',
+              'apply_operations',
+              { expectedRevision: 0, operations: [{ type: 'page.update', pageId: page, title: 'From a question' }] }
+            ]
+          )
+        ];
       },
       () => finish('That is a question, so nothing changed.')
     ]);
@@ -901,7 +1806,15 @@ describe("the orchestrator's own refusals in the envelope (#744)", () => {
     // A read the question made, which had no revision before, reports the one it read.
     expect(resultOf(adapter, 'r1').body).toMatchObject({ ok: true, revision: 0, definitionId: expect.any(String) });
     const refused = resultOf(adapter, 'w1');
-    expect(refused.body).toEqual({ ok: false, revision: 0, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/^This is a read-only question: nothing on the site can be changed\./), recoverable: false } });
+    expect(refused.body).toEqual({
+      ok: false,
+      revision: 0,
+      error: {
+        code: 'SCOPE_MISMATCH',
+        message: expect.stringMatching(/^This is a read-only question: nothing on the site can be changed\./),
+        recoverable: false
+      }
+    });
     expect(refused.item.isError).toBe(true);
     expect(home(session.state).title).toBe('Edited meanwhile');
   });
@@ -909,12 +1822,17 @@ describe("the orchestrator's own refusals in the envelope (#744)", () => {
   it('refuses a change a stopped run had already sent, for good, and asks the model nothing more', async () => {
     const { session } = await sessionFor();
     const page = session.state.site.homePageId;
-    await session.apply({ operations: [{ type: 'page.update', pageId: page, title: 'Before the run' }] }, { label: 'Rename', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'page.update', pageId: page, title: 'Before the run' }] },
+      { label: 'Rename', source: 'user' }
+    );
     let armed = false;
     const { adapter, run, orch } = runner(session, [
       () => {
         armed = true;
-        return [call('w1', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'page.update', pageId: page, title: 'Never' }] })];
+        return [
+          call('w1', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'page.update', pageId: page, title: 'Never' }] })
+        ];
       },
       () => finish('Unreachable.')
     ]);
@@ -929,7 +1847,11 @@ describe("the orchestrator's own refusals in the envelope (#744)", () => {
     };
     const { result } = await run('Rename Home');
     expect(result?.status).toBe('cancelled');
-    expect(hooks.outcomes.find((o) => o.name === 'apply_operations')?.content).toEqual({ ok: false, revision: 1, error: { code: 'CANCELLED', message: 'Canceled', recoverable: false } });
+    expect(hooks.outcomes.find((o) => o.name === 'apply_operations')?.content).toEqual({
+      ok: false,
+      revision: 1,
+      error: { code: 'CANCELLED', message: 'Canceled', recoverable: false }
+    });
     expect(adapter.requests).toHaveLength(1);
     expect(home(session.state).title).toBe('Before the run');
     expect(session.revision).toBe(1);
@@ -944,16 +1866,26 @@ describe('the result card (#744)', () => {
       const last = req.items.at(-1);
       const body = last?.kind === 'tool_result' ? (JSON.parse(last.content) as { ok: boolean; next?: { offset: number } }) : null;
       if (!body) return [call('c0', 'inspect_component', { componentId: 'features.grid' })];
-      if (body.ok && body.next) return [call(`c${body.next.offset}`, 'inspect_component', { componentId: 'features.grid', offset: body.next.offset })];
+      if (body.ok && body.next)
+        return [call(`c${body.next.offset}`, 'inspect_component', { componentId: 'features.grid', offset: body.next.offset })];
       if (body.ok) return [call('past', 'inspect_component', { componentId: 'features.grid', offset: 999 })];
       finished = true;
       return finish('Checked.');
     };
-    const { adapter, run } = runner(session, Array.from({ length: 30 }, () => step));
+    const { adapter, run } = runner(
+      session,
+      Array.from({ length: 30 }, () => step)
+    );
     const { result } = await run('Check the features grid in every case');
     expect(finished).toBe(true);
-    expect(resultOf(adapter, 'past').body).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('past the last') } });
-    expect(result?.checks).toContainEqual({ status: 'pass', text: expect.stringMatching(/has no layout or readability problems in its variants/) });
+    expect(resultOf(adapter, 'past').body).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('past the last') }
+    });
+    expect(result?.checks).toContainEqual({
+      status: 'pass',
+      text: expect.stringMatching(/has no layout or readability problems in its variants/)
+    });
     expect(result?.checks?.filter((c) => /Only part of/.test(c.text))).toEqual([]);
   });
 });
@@ -968,7 +1900,15 @@ describe('a result cut to the size limit (#744)', () => {
   it('keeps ok, revision and every small field as fields, names what it cut, and fits whatever the text escapes to', () => {
     const result: ToolResult = { ok: true, revision: 7, owner: { kind: 'page', id: 'pg_a' }, sections: big(600), slotInfo: { a: 1 } };
     const body = fits(serializeResult(result, 'read_page'));
-    expect(body).toMatchObject({ ok: true, revision: 7, owner: { kind: 'page', id: 'pg_a' }, slotInfo: { a: 1 }, truncated: true, leftOut: ['sections'], note: expect.stringContaining('read_page and its nodeId') });
+    expect(body).toMatchObject({
+      ok: true,
+      revision: 7,
+      owner: { kind: 'page', id: 'pg_a' },
+      slotInfo: { a: 1 },
+      truncated: true,
+      leftOut: ['sections'],
+      note: expect.stringContaining('read_page and its nodeId')
+    });
     expect(body.partial.startsWith('{"sections":[{"id":"n_0"')).toBe(true);
     expect(body.partial.length).toBeGreaterThan(MAX_RESULT_CHARS / 3);
     // A change that landed is never sent again for the rest of its report.
@@ -977,7 +1917,22 @@ describe('a result cut to the size limit (#744)', () => {
 
   it('keeps the hash of a source too long to show, so a patch can still be made', () => {
     const line = `<p>${'x'.repeat(30000)}</p>`;
-    const body = fits(serializeResult({ ok: true, revision: 2, definitionId: 'proj.note', editable: true, hash: 'sha_abc', totalLines: 1, startLine: 1, endLine: 1, source: line }, 'read_source'));
+    const body = fits(
+      serializeResult(
+        {
+          ok: true,
+          revision: 2,
+          definitionId: 'proj.note',
+          editable: true,
+          hash: 'sha_abc',
+          totalLines: 1,
+          startLine: 1,
+          endLine: 1,
+          source: line
+        },
+        'read_source'
+      )
+    );
     expect(body).toMatchObject({ definitionId: 'proj.note', hash: 'sha_abc', startLine: 1, endLine: 1, leftOut: ['source'] });
   });
 
@@ -985,21 +1940,33 @@ describe('a result cut to the size limit (#744)', () => {
     const body = fits(serializeResult({ ok: true, revision: 1, ['k'.repeat(16000)]: 'v'.repeat(16000) }, 'read_project'));
     expect(body).toMatchObject({ ok: true, revision: 1, truncated: true, leftOut: [`${'k'.repeat(60)}…`] });
     // A whole message that happens to end the way a cut one does is never called cut.
-    const failure = stamp(toolError('VALIDATION_FAILED', 'nodes[0]: odd… (cut)', { details: { fields: big(400) } }), 1).content as ToolResult;
+    const failure = stamp(toolError('VALIDATION_FAILED', 'nodes[0]: odd… (cut)', { details: { fields: big(400) } }), 1)
+      .content as ToolResult;
     expect(fits(serializeResult(failure)).leftOut).toEqual(['error.details']);
   });
 
   it("keeps a failure's code, recoverable and the start of its message, and drops details first", () => {
-    const failure = stamp(toolError('VALIDATION_FAILED', `sections[0]: ${'too long '.repeat(4000)}`, { details: { fields: big(400) } }), 3).content as ToolResult;
+    const failure = stamp(toolError('VALIDATION_FAILED', `sections[0]: ${'too long '.repeat(4000)}`, { details: { fields: big(400) } }), 3)
+      .content as ToolResult;
     const body = fits(serializeResult(failure, 'upsert_page_with_sections'));
-    expect(body).toMatchObject({ ok: false, revision: 3, error: { code: 'VALIDATION_FAILED', recoverable: true, message: expect.stringMatching(/^sections\[0\]: too long .*… \(cut\)$/) }, truncated: true });
+    expect(body).toMatchObject({
+      ok: false,
+      revision: 3,
+      error: { code: 'VALIDATION_FAILED', recoverable: true, message: expect.stringMatching(/^sections\[0\]: too long .*… \(cut\)$/) },
+      truncated: true
+    });
     expect(body.leftOut).toEqual(['error.message', 'error.details']);
     expect(body.error.details).toBeUndefined();
     expect(body.note).toMatch(/try again/);
     // One no call can get past is never sent back with advice to try again.
-    const held = stamp(toolError('UPDATE_HELD', 'The header cannot be updated.', { details: { newVersionAdds: big(400) } }), 3).content as ToolResult;
+    const held = stamp(toolError('UPDATE_HELD', 'The header cannot be updated.', { details: { newVersionAdds: big(400) } }), 3)
+      .content as ToolResult;
     const said = fits(serializeResult(held, 'update_theme_component'));
-    expect(said).toMatchObject({ ok: false, error: { code: 'UPDATE_HELD', recoverable: false, message: 'The header cannot be updated.' }, leftOut: ['error.details'] });
+    expect(said).toMatchObject({
+      ok: false,
+      error: { code: 'UPDATE_HELD', recoverable: false, message: 'The header cannot be updated.' },
+      leftOut: ['error.details']
+    });
     expect(said.note).toMatch(/do not try it again/);
     expect(said.note).not.toMatch(/and try again/);
   });
@@ -1009,18 +1976,33 @@ describe('a repeated call (#744)', () => {
   it('gives back its first result, at the revision it was made, after the project moved on', async () => {
     const { session, ids } = await sessionFor();
     const host = hostFor(session, 'site', ids.design);
-    const page = { slug: 'services', title: 'Services', sections: [{ componentId: 'intro.page', props: { heading: 'What we do', lead: 'Three clear services.' } }] };
+    const page = {
+      slug: 'services',
+      title: 'Services',
+      sections: [{ componentId: 'intro.page', props: { heading: 'What we do', lead: 'Three clear services.' } }]
+    };
     const first = await executeTool('upsert_page_with_sections', JSON.stringify(page), host, 'same');
     const rejected = await executeTool('upsert_page_with_sections', JSON.stringify(CASES.upsert_page_with_sections.fail()), host, 'other');
-    await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Later' }] }, { label: 'Rename', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Later' }] },
+      { label: 'Rename', source: 'user' }
+    );
     const pages = Object.keys(session.state.pages).length;
-    expect(await executeTool('upsert_page_with_sections', JSON.stringify(page), host, 'same')).toEqual({ ok: true, content: first.content });
-    expect(await executeTool('upsert_page_with_sections', JSON.stringify(CASES.upsert_page_with_sections.fail()), host, 'other')).toEqual({ ok: false, content: rejected.content });
+    expect(await executeTool('upsert_page_with_sections', JSON.stringify(page), host, 'same')).toEqual({
+      ok: true,
+      content: first.content
+    });
+    expect(await executeTool('upsert_page_with_sections', JSON.stringify(CASES.upsert_page_with_sections.fail()), host, 'other')).toEqual({
+      ok: false,
+      content: rejected.content
+    });
     expect(Object.keys(session.state.pages)).toHaveLength(pages);
     expect(first.content.revision).toBe(1);
     expect(rejected.content.revision).toBe(1);
     // The same call ID sent with something else is refused at the revision now.
-    expect((await executeTool('upsert_page_with_sections', JSON.stringify({ ...page, title: 'Other' }), host, 'same')).content).toMatchObject({ ok: false, revision: 2, error: { code: 'INVALID_ARGUMENT' } });
+    expect(
+      (await executeTool('upsert_page_with_sections', JSON.stringify({ ...page, title: 'Other' }), host, 'same')).content
+    ).toMatchObject({ ok: false, revision: 2, error: { code: 'INVALID_ARGUMENT' } });
   });
 
   it('gives back a rejected component build as it was, at the revision it was rejected at', async () => {
@@ -1029,26 +2011,59 @@ describe('a repeated call (#744)', () => {
     const bad = CASES.upsert_managed_component.fail();
     const first = await executeTool('upsert_managed_component', JSON.stringify(bad), host, 'm1');
     expect(first.content).toMatchObject({ ok: false, revision: 0, error: { code: 'VALIDATION_FAILED' } });
-    await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Later' }] }, { label: 'Rename', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Later' }] },
+      { label: 'Rename', source: 'user' }
+    );
     expect(await executeTool('upsert_managed_component', JSON.stringify(bad), host, 'm1')).toEqual({ ok: false, content: first.content });
   });
 });
 
 describe('a collapsed read (#744)', () => {
   it('stays a result, with ok and the revision it was read at', () => {
-    const page = (rev: number) => JSON.stringify({ ok: true, revision: rev, id: 'pg_a', title: 'Home', sections: Array.from({ length: 40 }, (_, i) => ({ id: `n_${i}`, componentId: 'hero.split', props: { heading: 'x'.repeat(200) } })) });
+    const page = (rev: number) =>
+      JSON.stringify({
+        ok: true,
+        revision: rev,
+        id: 'pg_a',
+        title: 'Home',
+        sections: Array.from({ length: 40 }, (_, i) => ({ id: `n_${i}`, componentId: 'hero.split', props: { heading: 'x'.repeat(200) } }))
+      });
     const read = (id: string, rev: number): CanonicalItem[] => [
       { kind: 'assistant', text: '', toolCalls: [{ id, name: 'read_page', arguments: JSON.stringify({ pageId: 'pg_a' }) }] },
       { kind: 'tool_result', callId: id, name: 'read_page', content: page(rev) }
     ];
-    const items: CanonicalItem[] = [{ kind: 'user', text: 'go' }, ...read('a', 4), ...read('b', 5), { kind: 'assistant', text: 'x', toolCalls: [] }, { kind: 'user', text: 'more' }, { kind: 'assistant', text: 'y', toolCalls: [] }];
-    const r = applyContextBudget(items, { system: 'sys', tools: [], capabilities: { contextWindowTokens: 7000, maxOutputTokens: 500 }, isMutation: () => false });
+    const items: CanonicalItem[] = [
+      { kind: 'user', text: 'go' },
+      ...read('a', 4),
+      ...read('b', 5),
+      { kind: 'assistant', text: 'x', toolCalls: [] },
+      { kind: 'user', text: 'more' },
+      { kind: 'assistant', text: 'y', toolCalls: [] }
+    ];
+    const r = applyContextBudget(items, {
+      system: 'sys',
+      tools: [],
+      capabilities: { contextWindowTokens: 7000, maxOutputTokens: 500 },
+      isMutation: () => false
+    });
     expect(r.tombstoned).toBe(1);
     const collapsed = JSON.parse((items[2] as { content: string }).content);
-    expect(collapsed).toEqual({ ok: true, revision: 4, superseded: expect.stringMatching(/^read_page pg_a "Home" at rev 4\. Sections: n_0 hero\.split/) });
+    expect(collapsed).toEqual({
+      ok: true,
+      revision: 4,
+      superseded: expect.stringMatching(/^read_page pg_a "Home" at rev 4\. Sections: n_0 hero\.split/)
+    });
     // Collapsed once, it is never collapsed again, however tight the window gets.
     const once = (items[2] as { content: string }).content;
-    expect(applyContextBudget(items, { system: 'sys', tools: [], capabilities: { contextWindowTokens: 3000, maxOutputTokens: 500 }, isMutation: () => false }).tombstoned).toBe(0);
+    expect(
+      applyContextBudget(items, {
+        system: 'sys',
+        tools: [],
+        capabilities: { contextWindowTokens: 3000, maxOutputTokens: 500 },
+        isMutation: () => false
+      }).tombstoned
+    ).toBe(0);
     expect((items[2] as { content: string }).content).toBe(once);
   });
 });
@@ -1056,34 +2071,110 @@ describe('a collapsed read (#744)', () => {
 describe('failures every tool shares (#744)', () => {
   it('refuses an unknown tool, malformed arguments and a reserved ID in the envelope, at the revision the call read', async () => {
     const { session, ids } = await sessionFor();
-    await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Moved on' }] }, { label: 'Rename', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Moved on' }] },
+      { label: 'Rename', source: 'user' }
+    );
     const host = hostFor(session, 'site', ids.design);
     const refused = async (name: string, args: string) => (await executeTool(name, args, host, 'c')).content;
-    expect(await refused('nothing_here', '{}')).toEqual({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'Unknown tool "nothing_here".', recoverable: true } });
+    expect(await refused('nothing_here', '{}')).toEqual({
+      ok: false,
+      revision: 1,
+      error: { code: 'INVALID_ARGUMENT', message: 'Unknown tool "nothing_here".', recoverable: true }
+    });
     // An inherited name is no tool, and no component either: refused, never a crash that ends the run.
-    expect(await refused('constructor', '{}')).toMatchObject({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'Unknown tool "constructor".' } });
-    expect(await refused('read_component', JSON.stringify({ definitionId: 'constructor' }))).toMatchObject({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'Component not found. Use search_components.' } });
-    expect(await refused('read_source', JSON.stringify({ definitionId: 'constructor' }))).toMatchObject({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'Unknown component.' } });
-    expect(await refused('read_page', '{"pageId": ')).toEqual({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'Arguments were not valid JSON.', recoverable: true } });
-    expect(await refused('apply_operations', JSON.stringify({ expectedRevision: 1, operations: [{ type: 'page.create', title: 'Shop', pageId: 'pg_mine' }] }))).toEqual({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT', message: 'page.create does not take a pageId.', recoverable: true } });
+    expect(await refused('constructor', '{}')).toMatchObject({
+      ok: false,
+      revision: 1,
+      error: { code: 'INVALID_ARGUMENT', message: 'Unknown tool "constructor".' }
+    });
+    expect(await refused('read_component', JSON.stringify({ definitionId: 'constructor' }))).toMatchObject({
+      ok: false,
+      revision: 1,
+      error: { code: 'INVALID_ARGUMENT', message: 'Component not found. Use search_components.' }
+    });
+    expect(await refused('read_source', JSON.stringify({ definitionId: 'constructor' }))).toMatchObject({
+      ok: false,
+      revision: 1,
+      error: { code: 'INVALID_ARGUMENT', message: 'Unknown component.' }
+    });
+    expect(await refused('read_page', '{"pageId": ')).toEqual({
+      ok: false,
+      revision: 1,
+      error: { code: 'INVALID_ARGUMENT', message: 'Arguments were not valid JSON.', recoverable: true }
+    });
+    expect(
+      await refused(
+        'apply_operations',
+        JSON.stringify({ expectedRevision: 1, operations: [{ type: 'page.create', title: 'Shop', pageId: 'pg_mine' }] })
+      )
+    ).toEqual({
+      ok: false,
+      revision: 1,
+      error: { code: 'INVALID_ARGUMENT', message: 'page.create does not take a pageId.', recoverable: true }
+    });
     // Only a posts import knows a page was live at its address on another website (#3097).
-    expect(await refused('apply_operations', JSON.stringify({ expectedRevision: 1, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, liveAddress: true }] }))).toMatchObject({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT' } });
+    expect(
+      await refused(
+        'apply_operations',
+        JSON.stringify({
+          expectedRevision: 1,
+          operations: [{ type: 'page.update', pageId: session.state.site.homePageId, liveAddress: true }]
+        })
+      )
+    ).toMatchObject({ ok: false, revision: 1, error: { code: 'INVALID_ARGUMENT' } });
     expect(session.revision).toBe(1);
   });
 
   it("reports a refused change at the revision the session says, with the session's own error", async () => {
     const { session, ids } = await sessionFor();
-    const host: ToolHost = { ...hostFor(session, 'site', ids.design), revision: () => 5, apply: async () => ({ ok: false, revision: 9, error: { code: 'CONFLICT', message: 'Resolve the file conflicts first.', recoverable: false, details: { files: ['a.svelte'] } } }) };
+    const host: ToolHost = {
+      ...hostFor(session, 'site', ids.design),
+      revision: () => 5,
+      apply: async () => ({
+        ok: false,
+        revision: 9,
+        error: { code: 'CONFLICT', message: 'Resolve the file conflicts first.', recoverable: false, details: { files: ['a.svelte'] } }
+      })
+    };
     const out = await executeTool('apply_source_patch', JSON.stringify(CASES.apply_source_patch.ok(session.state, 5, ids)), host, 'p1');
-    expect(out.content).toEqual({ ok: false, revision: 9, error: { code: 'CONFLICT', message: 'Resolve the file conflicts first.', recoverable: false, details: { files: ['a.svelte'] } } });
+    expect(out.content).toEqual({
+      ok: false,
+      revision: 9,
+      error: { code: 'CONFLICT', message: 'Resolve the file conflicts first.', recoverable: false, details: { files: ['a.svelte'] } }
+    });
     // What a tool adds goes after the session's words, which it keeps.
-    expect(applyFailure({ revision: 4, error: { code: 'INVALID_ARGUMENT', message: 'Page "/a/" does not exist.', recoverable: true } }, 'Create it first.').content).toEqual({ revision: 4, error: { code: 'INVALID_ARGUMENT', message: 'Page "/a/" does not exist. Create it first.', recoverable: true } });
+    expect(
+      applyFailure(
+        { revision: 4, error: { code: 'INVALID_ARGUMENT', message: 'Page "/a/" does not exist.', recoverable: true } },
+        'Create it first.'
+      ).content
+    ).toEqual({
+      revision: 4,
+      error: { code: 'INVALID_ARGUMENT', message: 'Page "/a/" does not exist. Create it first.', recoverable: true }
+    });
   });
 
   it('says a call can be corrected or sent later only where one can', () => {
-    const recoverable = Object.fromEntries(TOOL_ERROR_CODES.map((code) => [code, (toolError(code, 'x').content as { error: { recoverable: boolean } }).error.recoverable]));
-    expect(recoverable).toEqual({ INVALID_ARGUMENT: true, STALE_REVISION: true, SCOPE_MISMATCH: true, PATH_DENIED: false, VALIDATION_FAILED: true, CONFLICT: false, CANCELLED: false, BUSY: true, ONE_CHANGE_PER_TURN: true, UPDATE_HELD: false, SAVE_FAILED: false });
+    const recoverable = Object.fromEntries(
+      TOOL_ERROR_CODES.map((code) => [code, (toolError(code, 'x').content as { error: { recoverable: boolean } }).error.recoverable])
+    );
+    expect(recoverable).toEqual({
+      INVALID_ARGUMENT: true,
+      STALE_REVISION: true,
+      SCOPE_MISMATCH: true,
+      PATH_DENIED: false,
+      VALIDATION_FAILED: true,
+      CONFLICT: false,
+      CANCELLED: false,
+      BUSY: true,
+      ONE_CHANGE_PER_TURN: true,
+      UPDATE_HELD: false,
+      SAVE_FAILED: false
+    });
     // The place that refuses can say otherwise.
-    expect((toolError('SCOPE_MISMATCH', 'x', { recoverable: false }).content as { error: { recoverable: boolean } }).error.recoverable).toBe(false);
+    expect(
+      (toolError('SCOPE_MISMATCH', 'x', { recoverable: false }).content as { error: { recoverable: boolean } }).error.recoverable
+    ).toBe(false);
   });
 });

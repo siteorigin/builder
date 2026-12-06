@@ -1,5 +1,22 @@
 /** Helpers the operation handlers share: targets, asset usage and route allocation. A leaf: it imports no other apply-* module but the types. */
-import { type ProjectState, type OwnerRef, type NodeTree, type ComponentDefinition, type InstanceNode, type PropSchema, isBinding, type CollectionFieldSchema, type EntryDoc, type Collection, type EntryPlace, type ImageValue, type LinkValue, type AssetRecord, type SiteRedirect, type StyleScopeKey } from '@shared/types';
+import {
+  type ProjectState,
+  type OwnerRef,
+  type NodeTree,
+  type ComponentDefinition,
+  type InstanceNode,
+  type PropSchema,
+  isBinding,
+  type CollectionFieldSchema,
+  type EntryDoc,
+  type Collection,
+  type EntryPlace,
+  type ImageValue,
+  type LinkValue,
+  type AssetRecord,
+  type SiteRedirect,
+  type StyleScopeKey
+} from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { isSafeCssValue } from '@shared/styles';
 import { slugify, suggestRoute } from '@shared/routes';
@@ -66,7 +83,11 @@ export function projectDef(state: ProjectState, id: string): ComponentDefinition
   return def;
 }
 
-export function instanceTarget(state: ProjectState, owner: OwnerRef, nodeId: string): { node: InstanceNode; def: ComponentDefinition; tree: NodeTree } {
+export function instanceTarget(
+  state: ProjectState,
+  owner: OwnerRef,
+  nodeId: string
+): { node: InstanceNode; def: ComponentDefinition; tree: NodeTree } {
   const tree = editableTree(state, owner);
   const node = getNode(tree, nodeId);
   if (node.kind !== 'instance') fail(`Node "${nodeId}" is not a component instance.`);
@@ -77,7 +98,9 @@ export function instanceTarget(state: ProjectState, owner: OwnerRef, nodeId: str
 /** A computed list's items are a collection's entries: they change with those entries, never one at a time here. */
 export function refuseFeed(schema: PropSchema) {
   if (schema.type !== 'list' || !schema.feed) return;
-  fail(`${schema.label} shows a collection’s published entries (in collection order when set, otherwise newest first) and changes with them. Edit a post in Posts, or choose which posts show with the section’s Collection, Category, Tag and Number of entries.`);
+  fail(
+    `${schema.label} shows a collection’s published entries (in collection order when set, otherwise newest first) and changes with them. Edit a post in Posts, or choose which posts show with the section’s Collection, Category, Tag and Number of entries.`
+  );
 }
 
 /**
@@ -86,7 +109,8 @@ export function refuseFeed(schema: PropSchema) {
  */
 export function refuseBound(state: ProjectState, owner: OwnerRef, value: unknown, label: string) {
   if (!isBinding(value)) return;
-  if ('$item' in value) fail(`${label} is filled in from each item of the list the design repeats. Edit those items, or unbind it in the design first.`);
+  if ('$item' in value)
+    fail(`${label} is filled in from each item of the list the design repeats. Edit those items, or unbind it in the design first.`);
   if ('$entry' in value) fail(`${label} shows each entry's own ${value.$entry}. Edit it in the entry, or unbind it in the layout first.`);
   const parent = owner.kind === 'component' ? state.components[owner.id] : undefined;
   const from = parent && Object.hasOwn(parent.properties, value.$prop) ? parent.properties[value.$prop].label : value.$prop;
@@ -138,11 +162,29 @@ export type CollectionAssetValue = { value: unknown } & (
  * cells are plain values, whatever they are named.
  */
 export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[] = Object.values(c.entries)): CollectionAssetValue[] {
-  const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext' || f?.type === 'audio' || f?.type === 'list');
-  const out: CollectionAssetValue[] = holding.map(([name, field]) => ({ name, field, value: field.type === 'list' ? listCellDefaults(field).map(([, cell]) => cell.default) : field.default }));
+  const holding = Object.entries(c.settings.fields ?? {}).filter(
+    ([, f]) =>
+      f?.type === 'image' ||
+      f?.type === 'gallery' ||
+      f?.type === 'link' ||
+      f?.type === 'richtext' ||
+      f?.type === 'audio' ||
+      f?.type === 'list'
+  );
+  const out: CollectionAssetValue[] = holding.map(([name, field]) => ({
+    name,
+    field,
+    value: field.type === 'list' ? listCellDefaults(field).map(([, cell]) => cell.default) : field.default
+  }));
   for (const entry of entries) {
     for (const [name, field] of holding)
-      if (Object.hasOwn(entry.values ?? {}, name)) out.push({ entry, name, field, value: field.type === 'list' ? listFieldCells(field, entry.values[name]).map((cell) => cell.value) : entry.values[name] });
+      if (Object.hasOwn(entry.values ?? {}, name))
+        out.push({
+          entry,
+          name,
+          field,
+          value: field.type === 'list' ? listFieldCells(field, entry.values[name]).map((cell) => cell.value) : entry.values[name]
+        });
     out.push({ entry, value: entry.body });
   }
   return out;
@@ -221,12 +263,16 @@ export const entrySharingImage = (e: EntryDoc): string | undefined => {
 };
 
 /** The pictures in entries' text showing `assetId`, as the values a replacement changes, each with its place. */
-export function entryBodyImages(state: ProjectState, assetId: string): Array<{ value: { assetId: string | null; alt: string; decorative?: boolean }; place: EntryPlace }> {
+export function entryBodyImages(
+  state: ProjectState,
+  assetId: string
+): Array<{ value: { assetId: string | null; alt: string; decorative?: boolean }; place: EntryPlace }> {
   const out: Array<{ value: { assetId: string | null; alt: string; decorative?: boolean }; place: EntryPlace }> = [];
   for (const [collectionId, c] of Object.entries(state.collections ?? {}))
     for (const [entryId, e] of Object.entries(c.entries))
       (Array.isArray(e.body) ? e.body : []).forEach((b, i) => {
-        if (b && typeof b === 'object' && b.type === 'image' && b.assetId === assetId) out.push({ value: b, place: { collectionId, entryId, path: ['body', i] } });
+        if (b && typeof b === 'object' && b.type === 'image' && b.assetId === assetId)
+          out.push({ value: b, place: { collectionId, entryId, path: ['body', i] } });
       });
   return out;
 }
@@ -240,11 +286,16 @@ export function entryBodyImages(state: ProjectState, assetId: string): Array<{ v
 export function collectionImageValues(state: ProjectState, assetId: string): Array<{ value: ImageValue; place?: EntryPlace }> {
   const out: Array<{ value: ImageValue; place?: EntryPlace }> = [];
   const pick = (v: unknown, place?: EntryPlace) => {
-    if (v && typeof v === 'object' && (v as ImageValue).assetId === assetId) out.push({ value: v as ImageValue, ...(place ? { place } : {}) });
+    if (v && typeof v === 'object' && (v as ImageValue).assetId === assetId)
+      out.push({ value: v as ImageValue, ...(place ? { place } : {}) });
   };
   for (const [collectionId, c] of Object.entries(state.collections ?? {}))
     for (const [name, f] of Object.entries(c.settings.fields ?? {})) {
-      const at = (entryId: string, path: Array<string | number>): EntryPlace => ({ collectionId, entryId, path: ['values', name, ...path] });
+      const at = (entryId: string, path: Array<string | number>): EntryPlace => ({
+        collectionId,
+        entryId,
+        path: ['values', name, ...path]
+      });
       if (f?.type === 'gallery') {
         // The photo's own picture value, so its ID, place, caption and description stay as they are.
         for (const [entryId, e] of Object.entries(c.entries))
@@ -252,7 +303,10 @@ export function collectionImageValues(state: ProjectState, assetId: string): Arr
             (e.values[name] as unknown[]).forEach((row, i, rows) => {
               // Found again by its ID, which finds the first photo holding it: only that one, with a valid ID, has a place.
               const id = (row as { id?: unknown } | null)?.id;
-              const first = typeof id === 'string' && GALLERY_ITEM_ID.test(id) && rows.findIndex((r) => (r as { id?: unknown } | null)?.id === id) === i;
+              const first =
+                typeof id === 'string' &&
+                GALLERY_ITEM_ID.test(id) &&
+                rows.findIndex((r) => (r as { id?: unknown } | null)?.id === id) === i;
               pick((row as { image?: unknown } | null)?.image, first ? at(entryId, [id, 'image']) : undefined);
             });
         continue;
@@ -260,7 +314,9 @@ export function collectionImageValues(state: ProjectState, assetId: string): Arr
       if (f?.type === 'list') {
         // The row's own picture value, so its row, the row's other cells and its description stay as they are.
         for (const [, cell] of listCellDefaults(f, ['image'])) pick(cell.default);
-        for (const [entryId, e] of Object.entries(c.entries)) if (Object.hasOwn(e.values ?? {}, name)) for (const cell of listFieldCells(f, e.values[name], ['image'])) pick(cell.value, at(entryId, [cell.rowId, cell.key]));
+        for (const [entryId, e] of Object.entries(c.entries))
+          if (Object.hasOwn(e.values ?? {}, name))
+            for (const cell of listFieldCells(f, e.values[name], ['image'])) pick(cell.value, at(entryId, [cell.rowId, cell.key]));
         continue;
       }
       if (f?.type !== 'image') continue;
@@ -274,13 +330,17 @@ export function collectionImageValues(state: ProjectState, assetId: string): Arr
 export function entryFeaturedImages(state: ProjectState, assetId: string): Array<{ entry: EntryDoc; place: EntryPlace }> {
   const out: Array<{ entry: EntryDoc; place: EntryPlace }> = [];
   for (const [collectionId, c] of Object.entries(state.collections ?? {}))
-    for (const [entryId, e] of Object.entries(c.entries)) if (e && typeof e === 'object' && e.featuredImage === assetId) out.push({ entry: e, place: { collectionId, entryId, path: ['featuredImage'] } });
+    for (const [entryId, e] of Object.entries(c.entries))
+      if (e && typeof e === 'object' && e.featuredImage === assetId)
+        out.push({ entry: e, place: { collectionId, entryId, path: ['featuredImage'] } });
   return out;
 }
 
 /** A stored link to a library document (see LinkValue). */
 export function isDocumentLink(v: unknown): v is LinkValue & { type: 'document' } {
-  return !!v && typeof v === 'object' && (v as { type?: unknown }).type === 'document' && typeof (v as { target?: unknown }).target === 'string';
+  return (
+    !!v && typeof v === 'object' && (v as { type?: unknown }).type === 'document' && typeof (v as { target?: unknown }).target === 'string'
+  );
 }
 
 /** Whether a file is one of the document formats, its name and MIME type agreeing. */
@@ -304,9 +364,15 @@ export function assetUsages(state: ProjectState, parts?: CheckParts): Record<str
   const shared = (key: string, compute: () => Map<string, number>) => (parts ? parts.shared(key, compute) : compute());
   // The uses walkValues finds, part by part in its order: each tree, the components, each page's sharing settings,
   // then the collections.
-  for (const t of allTrees(state)) add(parts ? parts.tree(t, 'assetUses', () => treeUses(state, t.tree.nodes)) : treeUses(state, t.tree.nodes));
+  for (const t of allTrees(state))
+    add(parts ? parts.tree(t, 'assetUses', () => treeUses(state, t.tree.nodes)) : treeUses(state, t.tree.nodes));
   add(shared('componentAssetUses', () => componentUses(state)));
-  for (const [id, p] of Object.entries(state.pages)) add(parts ? parts.tree({ owner: { kind: 'page', id }, tree: p, label: p.title }, 'seoAssetUses', () => valueUses(p.seo)) : valueUses(p.seo));
+  for (const [id, p] of Object.entries(state.pages))
+    add(
+      parts
+        ? parts.tree({ owner: { kind: 'page', id }, tree: p, label: p.title }, 'seoAssetUses', () => valueUses(p.seo))
+        : valueUses(p.seo)
+    );
   add(shared('collectionAssetUses', () => collectionUses(state)));
   add(shared('pictureAssetUses', () => pictureUses(state)));
   // An imported font is in use while a token or style names its family.
@@ -320,7 +386,12 @@ export function assetUsages(state: ProjectState, parts?: CheckParts): Record<str
  * goes with the author's choice for those uses, made after seeing what changes: keep the family on its other
  * files, fall back (the family leaves every style), or put another font in its place.
  */
-export function removeUsedFontFace(state: ProjectState, assetId: string, removing: AssetRecord, choice: Extract<EditOperation, { type: 'asset.remove' }>['fontUses']) {
+export function removeUsedFontFace(
+  state: ProjectState,
+  assetId: string,
+  removing: AssetRecord,
+  choice: Extract<EditOperation, { type: 'asset.remove' }>['fontUses']
+) {
   const family = removing.font!.family;
   const fontTokens = themeFontTokens(state);
   const uses = familyUses(state, family, fontTokens).length;
@@ -332,12 +403,14 @@ export function removeUsedFontFace(state: ProjectState, assetId: string, removin
       `This font is used ${times}. ${others ? `Text drawn with this file of ${family} would be drawn with another of its files, or a fallback font. ` : ''}Replace or remove those uses first, or remove the file in Assets, which shows what changes.`
     );
   if (choice === 'keep') {
-    if (!others) fail(`This font is used ${times}, and it is the last file of ${family}. Choose another font for its uses, or let them fall back.`);
+    if (!others)
+      fail(`This font is used ${times}, and it is the last file of ${family}. Choose another font for its uses, or let them fall back.`);
     return;
   }
   if (choice === 'fallback') return dropFontFamily(state, family, null, fontTokens);
   const stack = choice!.replaceWith;
-  if (!/^[\p{L}\p{N}_\s'",.-]+$/u.test(stack) || !isSafeCssValue(stack) || stack.split(',').some((part) => !part.trim())) fail('Font stacks may contain names, quotes, commas and hyphens only.');
+  if (!/^[\p{L}\p{N}_\s'",.-]+$/u.test(stack) || !isSafeCssValue(stack) || stack.split(',').some((part) => !part.trim()))
+    fail('Font stacks may contain names, quotes, commas and hyphens only.');
   const font = resolveFontStack(state, stack);
   if ('error' in font) fail(font.error);
   if (stackLeadsWith(font.stack, family)) fail(`Choose a font other than ${family} to put in its place.`);
@@ -348,7 +421,12 @@ export function removeUsedFontFace(state: ProjectState, assetId: string, removin
 }
 
 /** The theme's font tokens, which may be named other than font.*: a site's choice in one is a use of its family. */
-const themeFontTokens = (state: ProjectState) => new Set(getTheme(state.site.themeId).tokens.filter((t) => t.group === 'font').map((t) => t.id));
+const themeFontTokens = (state: ProjectState) =>
+  new Set(
+    getTheme(state.site.themeId)
+      .tokens.filter((t) => t.group === 'font')
+      .map((t) => t.id)
+  );
 
 /** assetUsages, kept for the rest of a run of removals when the batch holds the counts (ApplyContext.assetUses). */
 export function batchAssetUsages(state: ProjectState, ctx: ApplyContext): Record<string, number> {
@@ -415,7 +493,8 @@ export function autoRoute(state: ProjectState, title: string, fallback: string, 
   if (archive) fail(`Pages inside ${folder} would use addresses kept for ${archive.label}. Move the page there to another address first.`);
   const route = suggestRoute(title, (r) => routeReserved(state, r, forPageId), fallback, folder).route;
   // The search is bounded: where every numbered address is taken, none is given out twice.
-  if (routeReserved(state, route, forPageId)) fail(`Every address for “${title.slice(0, 80)}” in ${folder} is taken. Give the page an address of its own.`);
+  if (routeReserved(state, route, forPageId))
+    fail(`Every address for “${title.slice(0, 80)}” in ${folder} is taken. Give the page an address of its own.`);
   return route;
 }
 
@@ -451,7 +530,9 @@ export function pruneEmptyItemStyles(node: InstanceNode) {
   for (const [partId, entry] of Object.entries(node.itemOverrides ?? {})) {
     if (!isObject(entry) || !isObject(entry.items)) continue;
     for (const [itemId, rs] of Object.entries(entry.items)) {
-      if (isObject(rs)) for (const scope of Object.keys(rs) as StyleScopeKey[]) if (!isObject(rs[scope]) || !Object.keys(rs[scope]!).length) delete rs[scope];
+      if (isObject(rs))
+        for (const scope of Object.keys(rs) as StyleScopeKey[])
+          if (!isObject(rs[scope]) || !Object.keys(rs[scope]!).length) delete rs[scope];
       if (!isObject(rs) || !Object.keys(rs).length) delete entry.items[itemId];
     }
     if (!Object.keys(entry.items).length) delete node.itemOverrides![partId];

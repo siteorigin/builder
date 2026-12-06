@@ -83,7 +83,10 @@ export async function firstScreenShown(deadline) {
       if (pseudo && (style.content === 'none' || style.content === 'normal')) continue;
       const bg = style.backgroundImage;
       if (!bg || bg === 'none') continue;
-      const urls = [...bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*(?:([\d.]+)x)?/g)].map((m) => ({ src: new URL(m[2], document.baseURI).href, x: Number(m[3] || 1) }));
+      const urls = [...bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*(?:([\d.]+)x)?/g)].map((m) => ({
+        src: new URL(m[2], document.baseURI).href,
+        x: Number(m[3] || 1)
+      }));
       if (!bg.includes('image-set(')) for (const u of urls) backgrounds.add(u.src);
       else {
         // The one fetched, or, still on its way, the one this screen's ratio picks: the smallest at least as sharp,
@@ -137,7 +140,10 @@ export async function settled(deadline, animations = false) {
   for (let round = 0; round < 4; round++) {
     await frames();
     if (!animations) break;
-    const ending = typeof document.getAnimations === 'function' ? document.getAnimations().filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming?.().endTime)) : [];
+    const ending =
+      typeof document.getAnimations === 'function'
+        ? document.getAnimations().filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming?.().endTime))
+        : [];
     if (!ending.length || Date.now() >= deadline) break;
     await until(deadline, Promise.all(ending.map((a) => a.finished.catch(() => undefined))));
   }
@@ -157,7 +163,8 @@ export function picturesHeld() {
     if (!img.complete || !img.naturalWidth || !img.naturalHeight) continue;
     let width = img.naturalWidth;
     const sets = [img.getAttribute('srcset')];
-    if (img.parentElement && img.parentElement.tagName === 'PICTURE') for (const s of img.parentElement.querySelectorAll('source')) sets.push(s.getAttribute('srcset'));
+    if (img.parentElement && img.parentElement.tagName === 'PICTURE')
+      for (const s of img.parentElement.querySelectorAll('source')) sets.push(s.getAttribute('srcset'));
     for (const set of sets)
       for (const candidate of String(set || '').split(',')) {
         const [url, descriptor] = candidate.trim().split(/\s+/);
@@ -250,7 +257,10 @@ export async function imageReport(deadline, within = null) {
           issues.push({ kind: 'broken-image', ...(d ? { desc: d } : {}), ...tag, message: `Image ${path} failed to load.` });
         } else {
           summary.unverified++;
-          issues.push({ kind: 'image-unverified', message: `Image ${path} was still loading when the check ran out of time, so it could not be checked. This is not a problem with the site.` });
+          issues.push({
+            kind: 'image-unverified',
+            message: `Image ${path} was still loading when the check ran out of time, so it could not be checked. This is not a problem with the site.`
+          });
         }
       })
     );
@@ -308,7 +318,11 @@ export function previewState() {
   // What it says, as a reader would read it: evidence of the sample values without a picture of them.
   let text = '';
   try {
-    text = main ? String(main.innerText || '').trim().replace(/\s+/g, ' ') : '';
+    text = main
+      ? String(main.innerText || '')
+          .trim()
+          .replace(/\s+/g, ' ')
+      : '';
   } catch {
     text = '';
   }

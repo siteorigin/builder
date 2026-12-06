@@ -57,7 +57,8 @@ export interface WebServerCredentialStore {
 export class WebServerCredentialError extends Error {}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const text = (v: unknown, opts: { oneLine: boolean }) => typeof v === 'string' && v.length > 0 && v.length <= WEB_SERVER_SECRET_MAX && !v.includes('\0') && (!opts.oneLine || !/[\r\n]/.test(v));
+const text = (v: unknown, opts: { oneLine: boolean }) =>
+  typeof v === 'string' && v.length > 0 && v.length <= WEB_SERVER_SECRET_MAX && !v.includes('\0') && (!opts.oneLine || !/[\r\n]/.test(v));
 
 /** Whether `c` is a credential as the app keeps one: a password (one line, as FTP sends it in a command), or a private key with an optional passphrase. */
 export function webServerCredentialOk(c: unknown): c is WebServerCredential {
@@ -71,12 +72,29 @@ export function webServerCredentialOk(c: unknown): c is WebServerCredential {
 
 const ownerOk = (o: unknown): o is WebServerCredentialOwner => {
   const v = o as WebServerCredentialOwner;
-  return isRecord(v) && typeof v.projectId === 'string' && !!v.projectId && typeof v.dir === 'string' && isAbsolute(v.dir) && typeof v.account === 'string' && !!v.account && typeof v.folder === 'string' && !!v.folder;
+  return (
+    isRecord(v) &&
+    typeof v.projectId === 'string' &&
+    !!v.projectId &&
+    typeof v.dir === 'string' &&
+    isAbsolute(v.dir) &&
+    typeof v.account === 'string' &&
+    !!v.account &&
+    typeof v.folder === 'string' &&
+    !!v.folder
+  );
 };
-const sameOwner = (a: WebServerCredentialOwner, b: WebServerCredentialOwner) => a.projectId === b.projectId && a.dir === b.dir && a.account === b.account && a.folder === b.folder;
-const entryOk = (e: unknown): e is Entry => ownerOk(e) && webServerCredentialOk({ password: (e as Entry).password, privateKey: (e as Entry).privateKey, passphrase: (e as Entry).passphrase });
+const sameOwner = (a: WebServerCredentialOwner, b: WebServerCredentialOwner) =>
+  a.projectId === b.projectId && a.dir === b.dir && a.account === b.account && a.folder === b.folder;
+const entryOk = (e: unknown): e is Entry =>
+  ownerOk(e) &&
+  webServerCredentialOk({ password: (e as Entry).password, privateKey: (e as Entry).privateKey, passphrase: (e as Entry).passphrase });
 /** Only a credential's own fields, each when given. */
-const plain = (c: WebServerCredential): WebServerCredential => ({ ...(c.password !== undefined ? { password: c.password } : {}), ...(c.privateKey !== undefined ? { privateKey: c.privateKey } : {}), ...(c.passphrase !== undefined ? { passphrase: c.passphrase } : {}) });
+const plain = (c: WebServerCredential): WebServerCredential => ({
+  ...(c.password !== undefined ? { password: c.password } : {}),
+  ...(c.privateKey !== undefined ? { privateKey: c.privateKey } : {}),
+  ...(c.passphrase !== undefined ? { passphrase: c.passphrase } : {})
+});
 
 export function createWebServerCredentialStore(file: () => string): WebServerCredentialStore {
   // Writes go one after another, so two changes at once never lose one of them.
@@ -86,7 +104,9 @@ export function createWebServerCredentialStore(file: () => string): WebServerCre
    * the read, so the next change never writes over every other credential.
    */
   const read = async (): Promise<CredentialFile> => {
-    const raw = await readCredentialFile(file()).catch((e: unknown) => Promise.reject(new WebServerCredentialError(unreadableCredentials('Your saved web server passwords', e))));
+    const raw = await readCredentialFile(file()).catch((e: unknown) =>
+      Promise.reject(new WebServerCredentialError(unreadableCredentials('Your saved web server passwords', e)))
+    );
     if (raw === null) return {};
     let parsed: unknown;
     try {
@@ -95,7 +115,9 @@ export function createWebServerCredentialStore(file: () => string): WebServerCre
       parsed = null;
     }
     if (!isRecord(parsed) || !Object.entries(parsed).every(([k, v]) => DEPLOY_BINDING_ID_RE.test(k) && entryOk(v)))
-      throw new WebServerCredentialError(`Your saved web server passwords are damaged, so they were left as they are. Remove ${WEB_SERVER_CREDENTIALS_FILE} from the app’s data folder to start again.`);
+      throw new WebServerCredentialError(
+        `Your saved web server passwords are damaged, so they were left as they are. Remove ${WEB_SERVER_CREDENTIALS_FILE} from the app’s data folder to start again.`
+      );
     return parsed as CredentialFile;
   };
   const change = (f: (all: CredentialFile) => void): Promise<void> => {
@@ -111,10 +133,18 @@ export function createWebServerCredentialStore(file: () => string): WebServerCre
   return {
     set(binding, owner, credential) {
       // Checked before anything is read or written, so a refused credential leaves the saved one as it was.
-      if (!DEPLOY_BINDING_ID_RE.test(binding)) return Promise.reject(new WebServerCredentialError('A password belongs to a deployment target.'));
+      if (!DEPLOY_BINDING_ID_RE.test(binding))
+        return Promise.reject(new WebServerCredentialError('A password belongs to a deployment target.'));
       if (!ownerOk(owner)) return Promise.reject(new WebServerCredentialError('A password belongs to a project, a server and a folder.'));
-      if (!webServerCredentialOk(credential)) return Promise.reject(new WebServerCredentialError('Enter a password of one line, or a private key.'));
-      const entry: Entry = { projectId: owner.projectId, dir: owner.dir, account: owner.account, folder: owner.folder, ...plain(credential) };
+      if (!webServerCredentialOk(credential))
+        return Promise.reject(new WebServerCredentialError('Enter a password of one line, or a private key.'));
+      const entry: Entry = {
+        projectId: owner.projectId,
+        dir: owner.dir,
+        account: owner.account,
+        folder: owner.folder,
+        ...plain(credential)
+      };
       return change((all) => {
         all[binding] = entry;
       });
@@ -136,7 +166,10 @@ export function createWebServerCredentialStore(file: () => string): WebServerCre
     async values() {
       await settled();
       // A private key's lines too: a page may hold one line of it without the rest.
-      return Object.values(await read()).flatMap((e) => [...[e.password, e.privateKey, e.passphrase].filter((v): v is string => typeof v === 'string'), ...(e.privateKey ? privateKeyLines(e.privateKey) : [])]);
+      return Object.values(await read()).flatMap((e) => [
+        ...[e.password, e.privateKey, e.passphrase].filter((v): v is string => typeof v === 'string'),
+        ...(e.privateKey ? privateKeyLines(e.privateKey) : [])
+      ]);
     }
   };
 }

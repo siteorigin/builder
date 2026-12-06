@@ -51,22 +51,43 @@ async function served(starter: string, variation?: string, name = 'Harbour Lane'
 const raw = (server: StarterPageServer, path: string) =>
   new Promise<number>((resolve, reject) => {
     const u = new URL(server.origin);
-    get({ host: u.hostname, port: u.port, path, headers: server.headers }, (res) => (res.resume(), resolve(res.statusCode ?? 0))).on('error', reject);
+    get({ host: u.hostname, port: u.port, path, headers: server.headers }, (res) => (res.resume(), resolve(res.statusCode ?? 0))).on(
+      'error',
+      reject
+    );
   });
 
 /** The page opened as the hidden window opens it: the server's secret on every request, through a DevTools session. */
 async function open(server: StarterPageServer, frame: Partial<KeptFrame> = {}) {
   // As the app's hidden window is: Electron's, so the editor's variant of the page loads its bridge.
-  const context = await browser.newContext({ viewport: null, extraHTTPHeaders: server.headers, userAgent: `Mozilla/5.0 Chrome/140.0.0.0 Electron/45.4.1 Safari/537.36` });
+  const context = await browser.newContext({
+    viewport: null,
+    extraHTTPHeaders: server.headers,
+    userAgent: `Mozilla/5.0 Chrome/140.0.0.0 Electron/45.4.1 Safari/537.36`
+  });
   const p = await context.newPage();
   const errors: string[] = [];
   p.on('pageerror', (e) => errors.push(e.message));
   const s: CDPSession = await context.newCDPSession(p);
   const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
-  for (const name of ['Network.requestWillBeSent', 'Network.responseReceived', 'Network.loadingFinished', 'Network.loadingFailed', 'Page.loadEventFired'] as const)
+  for (const name of [
+    'Network.requestWillBeSent',
+    'Network.responseReceived',
+    'Network.loadingFinished',
+    'Network.loadingFailed',
+    'Page.loadEventFired'
+  ] as const)
     s.on(name, (params: unknown) => listeners.forEach((l) => l(name, params as Record<string, unknown>)));
-  const cdp: CdpPage = { send: (method, params) => s.send(method as 'Page.enable', params as never), listen: (l) => (listeners.add(l), () => void listeners.delete(l)) };
-  const shot = await shootKeptPage(cdp, new URL('/', server.origin).href, { pageId: 'home', route: '/', width: 1200, height: 800, scale: 1, dpr: 1, scheme: 'light', ...frame }, { name: 'so-measure-kept-page' });
+  const cdp: CdpPage = {
+    send: (method, params) => s.send(method as 'Page.enable', params as never),
+    listen: (l) => (listeners.add(l), () => void listeners.delete(l))
+  };
+  const shot = await shootKeptPage(
+    cdp,
+    new URL('/', server.origin).href,
+    { pageId: 'home', route: '/', width: 1200, height: 800, scale: 1, dpr: 1, scheme: 'light', ...frame },
+    { name: 'so-measure-kept-page' }
+  );
   return { shot, page: p, errors, close: () => context.close() };
 }
 
@@ -99,13 +120,17 @@ describe.skipIf(!browserInstalled)('a new project’s home page before its previ
   it('is in the style variation the project was made in', async () => {
     const plain = await served('business');
     const varied = createStarterState('business', 'Harbour Lane', false);
-    const variation = (await import('@catalogue/index')).findTheme(varied.site.themeId)!.styleVariations!.find((v) => v.tokens && Object.keys(v.tokens).length)!;
+    const variation = (await import('@catalogue/index'))
+      .findTheme(varied.site.themeId)!
+      .styleVariations!.find((v) => v.tokens && Object.keys(v.tokens).length)!;
     const styled = await served('business', variation.id);
     const tokenOf = async (server: StarterPageServer) => {
       const { shot, page, close } = await open(server);
       try {
         expect(shot.ok).toBe(true);
-        return (await page.evaluate(`getComputedStyle(document.body).backgroundColor + ' ' + getComputedStyle(document.body).fontFamily`)) as string;
+        return (await page.evaluate(
+          `getComputedStyle(document.body).backgroundColor + ' ' + getComputedStyle(document.body).fontFamily`
+        )) as string;
       } finally {
         await close();
       }
@@ -143,7 +168,9 @@ describe.skipIf(!browserInstalled)('a new project’s home page before its previ
 
   it('is pictured whatever the site is called, a name that reads as code included', async () => {
     const { server } = await served('business', undefined, "import { class, default as x } from '$app/navigation'");
-    const nav = await fetch(new URL('/@siteorigin-starter/app/navigation.js', server.origin), { headers: server.headers }).then((r) => r.text());
+    const nav = await fetch(new URL('/@siteorigin-starter/app/navigation.js', server.origin), { headers: server.headers }).then((r) =>
+      r.text()
+    );
     expect(nav).not.toMatch(/export const (class|default)\b/);
     const { shot, errors, close } = await open(server);
     try {

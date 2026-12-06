@@ -48,9 +48,14 @@ export function checkRelayUrl(raw: unknown): RelayUrlCheck {
   if (!text) return { ok: false, message: 'Enter the relay’s address, such as https://siteorigin.link.' };
   if (UNSAFE.test(text)) return { ok: false, message: 'The relay’s address cannot contain spaces, line breaks or backslashes.' };
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(text)?.[1].toLowerCase();
-  if (scheme && scheme !== 'http' && scheme !== 'https') return { ok: false, message: 'The relay’s address must start with http:// or https://.' };
+  if (scheme && scheme !== 'http' && scheme !== 'https')
+    return { ok: false, message: 'The relay’s address must start with http:// or https://.' };
   const match = ORIGIN_SYNTAX.exec(text);
-  if (!match) return { ok: false, message: 'Enter only the relay’s address, such as https://siteorigin.link, with no path, query, fragment, username or password.' };
+  if (!match)
+    return {
+      ok: false,
+      message: 'Enter only the relay’s address, such as https://siteorigin.link, with no path, query, fragment, username or password.'
+    };
   let u: URL;
   try {
     u = new URL(match[1]);
@@ -62,7 +67,8 @@ export function checkRelayUrl(raw: unknown): RelayUrlCheck {
 }
 
 export type RelayUrlSource = 'env' | 'setting' | 'default';
-export type ResolvedRelayUrl = { ok: true; url: string; source: RelayUrlSource } | { ok: false; source: Exclude<RelayUrlSource, 'default'>; message: string };
+export type ResolvedRelayUrl =
+  { ok: true; url: string; source: RelayUrlSource } | { ok: false; source: Exclude<RelayUrlSource, 'default'>; message: string };
 
 /**
  * The relay the app uses: the environment variable (`SITEORIGIN_LIVE_RELAY_URL`) when it is set, then the advanced
@@ -126,8 +132,10 @@ export async function roomPreviewOrigin(relayUrl: string, roomId: string): Promi
   const relay = checkRelayUrl(relayUrl);
   if (!relay.ok) throw new Error(relay.message);
   const url = new URL(relay.url);
-  if (/^\[|^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)) throw new Error('A relay on an IP address cannot give rooms their own preview origins. Use a host name, such as relay.localhost.');
-  if (!url.hostname.includes('.')) throw new Error('A relay needs a host name with a dot, such as relay.localhost, for its previews to share its site.');
+  if (/^\[|^\d+\.\d+\.\d+\.\d+$/.test(url.hostname))
+    throw new Error('A relay on an IP address cannot give rooms their own preview origins. Use a host name, such as relay.localhost.');
+  if (!url.hostname.includes('.'))
+    throw new Error('A relay needs a host name with a dot, such as relay.localhost, for its previews to share its site.');
   url.hostname = `${await previewHostLabel(roomId)}.${url.hostname}`;
   return url.origin;
 }

@@ -4,7 +4,18 @@
  * Vite here is the app's own, linked into a tools folder of its own with a package only that folder has, so nothing
  * the project or its config imports can be found anywhere but there.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -50,9 +61,19 @@ beforeAll(async () => {
   tools = folder('so website tools ', {
     'package.json': { name: 'tools', private: true, type: 'module' },
     // Only here: the project's config imports it (a scoped package), and so does its page.
-    'node_modules/@so-test/config-tag/package.json': { name: '@so-test/config-tag', version: '1.0.0', type: 'module', exports: './index.js' },
+    'node_modules/@so-test/config-tag/package.json': {
+      name: '@so-test/config-tag',
+      version: '1.0.0',
+      type: 'module',
+      exports: './index.js'
+    },
     'node_modules/@so-test/config-tag/index.js': "export const tag = 'from the tools';\n",
-    'node_modules/greeting/package.json': { name: 'greeting', version: '1.0.0', type: 'module', exports: { '.': './index.js', './extra.js': './extra.js' } },
+    'node_modules/greeting/package.json': {
+      name: 'greeting',
+      version: '1.0.0',
+      type: 'module',
+      exports: { '.': './index.js', './extra.js': './extra.js' }
+    },
     'node_modules/greeting/index.js': "export const greeting = 'hello from the tools';\n",
     'node_modules/greeting/extra.js': "export const extra = 'served from the tools';\n",
     'node_modules/greeting/.env': 'SECRET=never served\n',
@@ -62,11 +83,14 @@ beforeAll(async () => {
   symlinkSync(join(__dirname, '../../node_modules/vite'), join(tools, 'node_modules/vite'), 'junction');
   project = folder('so my site ', {
     'package.json': { name: 'site', private: true, type: 'module' },
-    'vite.config.js': "import { defineConfig } from 'vite';\nimport { tag } from '@so-test/config-tag';\n\nexport default defineConfig({ define: { __TAG__: JSON.stringify(tag) }, optimizeDeps: { include: ['greeting'] } });\n",
+    'vite.config.js':
+      "import { defineConfig } from 'vite';\nimport { tag } from '@so-test/config-tag';\n\nexport default defineConfig({ define: { __TAG__: JSON.stringify(tag) }, optimizeDeps: { include: ['greeting'] } });\n",
     'siteorigin/site.json': { homePageId: 'home' },
     'siteorigin/pages/home.json': { route: '/' },
-    'index.html': '<!doctype html><html><head><title>Site</title></head><body><script type="module" src="/src/main.js"></script></body></html>\n',
-    'src/main.js': "import { greeting } from 'greeting';\nimport { value } from './value.js';\nexport const shown = [greeting, value, __TAG__];\n",
+    'index.html':
+      '<!doctype html><html><head><title>Site</title></head><body><script type="module" src="/src/main.js"></script></body></html>\n',
+    'src/main.js':
+      "import { greeting } from 'greeting';\nimport { value } from './value.js';\nexport const shown = [greeting, value, __TAG__];\n",
     'src/value.js': "export const value = 'first';\nif (import.meta.hot) import.meta.hot.accept();\n"
   });
   release = placeTools(project, tools);
@@ -89,7 +113,10 @@ afterAll(() => {
 });
 
 /** The next message the HMR socket gets that `match` takes. */
-function nextMessage(socket: WebSocket, match: (m: { type: string; [k: string]: unknown }) => boolean): Promise<{ type: string; [k: string]: unknown }> {
+function nextMessage(
+  socket: WebSocket,
+  match: (m: { type: string; [k: string]: unknown }) => boolean
+): Promise<{ type: string; [k: string]: unknown }> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('no such message')), 15_000);
     const on = (ev: MessageEvent) => {

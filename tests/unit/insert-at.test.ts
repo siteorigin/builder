@@ -9,7 +9,24 @@ import { findParent } from '@engine/tree';
 import { quickItems } from '../../src/renderer/src/lib/inline-insert';
 import { generateProject, STYLES_DIR } from '@generator/index';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
-import { definitionRole, elementWhere, heldSlot, insertAt, insertOps, insertRole, insertSelection, LAYOUT_STARTERS, listPlace, nodeBefore, nodeLabel, placeFor, placementOf, sectionWhere, whereFor, type InsertAt } from '@shared/insert-at';
+import {
+  definitionRole,
+  elementWhere,
+  heldSlot,
+  insertAt,
+  insertOps,
+  insertRole,
+  insertSelection,
+  LAYOUT_STARTERS,
+  listPlace,
+  nodeBefore,
+  nodeLabel,
+  placeFor,
+  placementOf,
+  sectionWhere,
+  whereFor,
+  type InsertAt
+} from '@shared/insert-at';
 import { BASICS, basicSpec, type LayoutStarter } from '@shared/insert-search';
 import { getTheme } from '@catalogue/index';
 import { projectDesign } from './fixtures/packs';
@@ -42,7 +59,9 @@ function exhibitors() {
     { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' },
     { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }
   ]).map((r) => r.nodeId as string);
-  const [grid] = step([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'grid' }]).map((r) => r.nodeId as string);
+  const [grid] = step([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'grid' }]).map(
+    (r) => r.nodeId as string
+  );
   const [stack] = step([{ type: 'node.insert', owner, parentId: grid, primitive: 'stack' }]).map((r) => r.nodeId as string);
   step([
     { type: 'node.insert', owner, parentId: stack, primitive: 'paragraph', text: 'Hall A, stand 12' },
@@ -50,7 +69,17 @@ function exhibitors() {
   ]);
   const [made] = step([{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Exhibitor card' }]);
   const [band] = step([{ type: 'component.createFromNode', owner, nodeId: closing, name: 'Closing band' }]);
-  return { state, owner, intro, section, grid, card: made.nodeId as string, cardDef: made.definitionId as string, band: band.nodeId as string, bandDef: band.definitionId as string };
+  return {
+    state,
+    owner,
+    intro,
+    section,
+    grid,
+    card: made.nodeId as string,
+    cardDef: made.definitionId as string,
+    band: band.nodeId as string,
+    bandDef: band.definitionId as string
+  };
 }
 
 describe('Create component records where its source sat (#52)', () => {
@@ -91,7 +120,10 @@ describe('Create component records where its source sat (#52)', () => {
     // Two unplaced copies made from each other.
     const a = structuredClone(p.state.components[p.cardDef]);
     const b = structuredClone(a);
-    for (const [d, id, from] of [[a, 'proj.a', 'proj.b'], [b, 'proj.b', 'proj.a']] as const) {
+    for (const [d, id, from] of [
+      [a, 'proj.a', 'proj.b'],
+      [b, 'proj.b', 'proj.a']
+    ] as const) {
       Object.assign(d, { id, insertAs: undefined, provenance: { forkedFrom: from } });
       d.tree!.nodes[d.tree!.rootIds[0]] = { ...(d.tree!.nodes[d.tree!.rootIds[0]] as ElementNode), tag: 'section' };
       p.state.components[id] = d;
@@ -103,7 +135,9 @@ describe('Create component records where its source sat (#52)', () => {
     const p = exhibitors();
     const nested = apply(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.grid, componentId: 'layout.section' }]);
     const inner = nested.results[0].nodeId as string;
-    const filled = apply(nested.state, [{ type: 'node.insert', owner: p.owner, parentId: inner, slot: 'content', primitive: 'heading', text: 'Hall B' }]);
+    const filled = apply(nested.state, [
+      { type: 'node.insert', owner: p.owner, parentId: inner, slot: 'content', primitive: 'heading', text: 'Hall B' }
+    ]);
     const made = apply(filled.state, [{ type: 'component.createFromNode', owner: p.owner, nodeId: inner, name: 'Hall band' }]);
     expect(made.state.components[made.results[0].definitionId as string].insertAs).toBe('element');
     const copy = apply(p.state, [{ type: 'component.makeUnique', owner: p.owner, nodeId: p.card, name: 'Sponsor card' }]);
@@ -165,7 +199,12 @@ describe('a reusable card inserts inside the selected layout (#52)', () => {
     def.slots = { extra: { label: 'Extra' } };
     def.tree!.nodes.slotNode = { id: 'slotNode', kind: 'slot', slot: 'extra' };
     (def.tree!.nodes[def.tree!.rootIds[0]] as ElementNode).children.push('slotNode');
-    expect(placeFor(p.state, p.owner, 'element', ref(p.owner, p.card), p.cardDef)).toEqual({ owner: p.owner, parentId: p.grid, slot: undefined, index: 1 });
+    expect(placeFor(p.state, p.owner, 'element', ref(p.owner, p.card), p.cardDef)).toEqual({
+      owner: p.owner,
+      parentId: p.grid,
+      slot: undefined,
+      index: 1
+    });
     // A basic element (or another component) goes into the card's slot.
     expect(placeFor(p.state, p.owner, 'element', ref(p.owner, p.card))).toEqual({ owner: p.owner, parentId: p.card, slot: 'extra' });
   });
@@ -176,7 +215,11 @@ describe('a reusable card inserts inside the selected layout (#52)', () => {
     // Nothing selected: the last section that holds content (the closing band is a component with no slot).
     expect(placeFor(p.state, p.owner, 'element', null, p.cardDef)).toEqual({ owner: p.owner, parentId: p.section, slot: 'content' });
     // A selected section takes it inside, at the end of its content.
-    expect(placeFor(p.state, p.owner, 'element', ref(p.owner, p.intro), p.cardDef)).toEqual({ owner: p.owner, parentId: p.intro, slot: 'content' });
+    expect(placeFor(p.state, p.owner, 'element', ref(p.owner, p.intro), p.cardDef)).toEqual({
+      owner: p.owner,
+      parentId: p.intro,
+      slot: 'content'
+    });
   });
 
   it('beside a section that takes no content, it goes into a new section after it, in one change', () => {
@@ -213,14 +256,33 @@ describe('a full-page section component still inserts beside the page’s sectio
 
   it('carries a chosen variant into the inserted placement', () => {
     const p = exhibitors();
-    const ops = insertOps({ owner: p.owner, parentId: null, index: 0 }, { componentId: 'layout.section', variants: { tone: 'inverse' }, text: undefined }, 'section');
-    expect(ops).toEqual([{ type: 'node.insert', owner: p.owner, parentId: null, slot: undefined, index: 0, componentId: 'layout.section', variants: { tone: 'inverse' } }]);
+    const ops = insertOps(
+      { owner: p.owner, parentId: null, index: 0 },
+      { componentId: 'layout.section', variants: { tone: 'inverse' }, text: undefined },
+      'section'
+    );
+    expect(ops).toEqual([
+      {
+        type: 'node.insert',
+        owner: p.owner,
+        parentId: null,
+        slot: undefined,
+        index: 0,
+        componentId: 'layout.section',
+        variants: { tone: 'inverse' }
+      }
+    ]);
   });
 });
 
 describe('a part picked inside a placement counts as the placement, in the slot it holds (#185)', () => {
   /** A part of a placement, as Layers picks it (Section › Parts › Container). */
-  const partOf = (owner: OwnerRef, placement: string, nodeId: string, partId?: string): ElementRef => ({ owner, instancePath: [placement], nodeId, ...(partId ? { partId } : {}) });
+  const partOf = (owner: OwnerRef, placement: string, nodeId: string, partId?: string): ElementRef => ({
+    owner,
+    instancePath: [placement],
+    nodeId,
+    ...(partId ? { partId } : {})
+  });
 
   it('a Section’s Container takes a card, an element and a section as the Section itself would, not the page’s last Section', () => {
     const p = exhibitors();
@@ -231,7 +293,12 @@ describe('a part picked inside a placement counts as the placement, in the slot 
     expect(heldSlot(p.state, container)).toBe('content');
     expect(insertAt(p.state, p.owner, 'element', container, p.cardDef)).toEqual({ owner: p.owner, parentId: p.intro, slot: 'content' });
     expect(insertAt(p.state, p.owner, 'element', container)).toEqual({ owner: p.owner, parentId: p.intro, slot: 'content' });
-    expect(insertAt(p.state, p.owner, 'section', container, p.bandDef)).toEqual({ owner: p.owner, parentId: null, slot: undefined, index: 1 });
+    expect(insertAt(p.state, p.owner, 'section', container, p.bandDef)).toEqual({
+      owner: p.owner,
+      parentId: null,
+      slot: undefined,
+      index: 1
+    });
     // Nothing selected still goes into the last Section that holds content.
     expect(insertAt(p.state, p.owner, 'element', null, p.cardDef)).toEqual({ owner: p.owner, parentId: p.section, slot: 'content' });
   });
@@ -243,7 +310,11 @@ describe('a part picked inside a placement counts as the placement, in the slot 
     expect(placementOf(null)).toBeNull();
     // Inside a component placed in the Section's design, nothing the page fills is picked: the Section's own first slot.
     expect(heldSlot(p.state, { owner: p.owner, instancePath: [p.intro, 'nested'], nodeId: 'deep' })).toBeUndefined();
-    expect(insertAt(p.state, p.owner, 'element', { owner: p.owner, instancePath: [p.intro, 'nested'], nodeId: 'deep' })).toEqual({ owner: p.owner, parentId: p.intro, slot: 'content' });
+    expect(insertAt(p.state, p.owner, 'element', { owner: p.owner, instancePath: [p.intro, 'nested'], nodeId: 'deep' })).toEqual({
+      owner: p.owner,
+      parentId: p.intro,
+      slot: 'content'
+    });
   });
 
   it('a part that holds the second of two slots picks it; the placement, its root or another part, the first', () => {
@@ -263,20 +334,41 @@ describe('a part picked inside a placement counts as the placement, in the slot 
     (def.tree!.nodes[root] as ElementNode).children.push('wrap', 'rowsBox');
     const para = (def.tree!.nodes[root] as ElementNode).children[0];
     expect(heldSlot(p.state, partOf(p.owner, p.card, 'bodyBox'))).toBe('body');
-    expect(insertAt(p.state, p.owner, 'element', partOf(p.owner, p.card, 'bodyBox'))).toEqual({ owner: p.owner, parentId: p.card, slot: 'body' });
+    expect(insertAt(p.state, p.owner, 'element', partOf(p.owner, p.card, 'bodyBox'))).toEqual({
+      owner: p.owner,
+      parentId: p.card,
+      slot: 'body'
+    });
     // Another component goes there too.
-    expect(insertAt(p.state, p.owner, 'element', partOf(p.owner, p.card, 'bodyBox'), p.bandDef)).toEqual({ owner: p.owner, parentId: p.card, slot: 'body' });
+    expect(insertAt(p.state, p.owner, 'element', partOf(p.owner, p.card, 'bodyBox'), p.bandDef)).toEqual({
+      owner: p.owner,
+      parentId: p.card,
+      slot: 'body'
+    });
     // Holding both, the Wrap picks the one declared first, as the card itself does.
     expect(heldSlot(p.state, partOf(p.owner, p.card, 'wrap'))).toBe('media');
     // A slot shown once per item of a list is not where one insert goes.
     expect(heldSlot(p.state, partOf(p.owner, p.card, 'rowsBox'))).toBeUndefined();
-    for (const from of [ref(p.owner, p.card), partOf(p.owner, p.card, root, 'root'), partOf(p.owner, p.card, para), partOf(p.owner, p.card, 'rowsBox')]) {
+    for (const from of [
+      ref(p.owner, p.card),
+      partOf(p.owner, p.card, root, 'root'),
+      partOf(p.owner, p.card, para),
+      partOf(p.owner, p.card, 'rowsBox')
+    ]) {
       expect(insertAt(p.state, p.owner, 'element', from)).toEqual({ owner: p.owner, parentId: p.card, slot: 'media' });
     }
     // A card inserted beside its own placement stays beside it, whichever part is picked.
-    expect(insertAt(p.state, p.owner, 'element', partOf(p.owner, p.card, 'bodyBox'), p.cardDef)).toEqual({ owner: p.owner, parentId: p.grid, slot: undefined, index: 1 });
+    expect(insertAt(p.state, p.owner, 'element', partOf(p.owner, p.card, 'bodyBox'), p.cardDef)).toEqual({
+      owner: p.owner,
+      parentId: p.grid,
+      slot: undefined,
+      index: 1
+    });
     // And what the Body takes lands there.
-    const out = apply(p.state, insertOps(insertAt(p.state, p.owner, 'element', partOf(p.owner, p.card, 'bodyBox'))!, { definitionId: p.bandDef }, 'element'));
+    const out = apply(
+      p.state,
+      insertOps(insertAt(p.state, p.owner, 'element', partOf(p.owner, p.card, 'bodyBox'))!, { definitionId: p.bandDef }, 'element')
+    );
     expect((home(out.state).nodes[p.card] as InstanceNode).slots?.body).toEqual([out.results.at(-1)!.nodeId]);
   });
 });
@@ -293,12 +385,22 @@ describe('a part or repeated item inside a placed section inserts beside that se
   type Page = ReturnType<typeof page>;
   const placement = (p: Page, id: string) => p.state.components[(home(p.state).nodes[id] as InstanceNode).definitionId];
   /** A part of a placement, as Layers or the canvas picks it, from inside the placement's own design. */
-  const part = (p: Page, id: string, nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({ owner: p.owner, instancePath: [id], nodeId, ...extra });
+  const part = (p: Page, id: string, nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({
+    owner: p.owner,
+    instancePath: [id],
+    nodeId,
+    ...extra
+  });
   const container = (p: Page, id: string) => part(p, id, placement(p, id).parts.container.nodeId, { partId: 'container' });
   /** Something inside the Closing band's design that is not its root. */
   const inBand = (p: Page, extra: Partial<ElementRef> = {}) => {
     const def = placement(p, p.band);
-    return part(p, p.band, Object.keys(def.tree!.nodes).find((id) => id !== def.tree!.rootIds[0] && def.tree!.nodes[id].kind !== 'slot')!, extra);
+    return part(
+      p,
+      p.band,
+      Object.keys(def.tree!.nodes).find((id) => id !== def.tree!.rootIds[0] && def.tree!.nodes[id].kind !== 'slot')!,
+      extra
+    );
   };
   const after = (p: Page, at: NonNullable<ReturnType<typeof insertAt>>) => nodeBefore(p.state, p.owner, at.parentId, at.slot, at.index);
 
@@ -336,7 +438,11 @@ describe('a part or repeated item inside a placed section inserts beside that se
           const out = apply(p.state, insertOps(at, { primitive: 'heading' }, 'element'));
           expect((home(out.state).nodes[p.intro] as InstanceNode).slots?.content).toEqual([out.results.at(-1)!.nodeId]);
           expect(home(out.state).rootIds).toEqual(home(p.state).rootIds);
-          for (const other of [p.section, p.tail]) if (other) expect((home(out.state).nodes[other] as InstanceNode).slots?.content ?? []).toEqual((home(p.state).nodes[other] as InstanceNode).slots?.content ?? []);
+          for (const other of [p.section, p.tail])
+            if (other)
+              expect((home(out.state).nodes[other] as InstanceNode).slots?.content ?? []).toEqual(
+                (home(p.state).nodes[other] as InstanceNode).slots?.content ?? []
+              );
         }
         // Beside a card inside a grid, an element goes next to the card, in its grid.
         const card = insertAt(p.state, p.owner, 'element', part(p, p.card, placement(p, p.card).tree!.rootIds[0]))!;
@@ -369,9 +475,15 @@ describe('a part or repeated item inside a placed section inserts beside that se
         const item = ['row-1'];
         for (const role of ['section', 'element'] as const) {
           expect(insertAt(p.state, p.owner, role, inBand(p, { itemPath: item }))).toEqual(insertAt(p.state, p.owner, role, inBand(p)));
-          expect(insertAt(p.state, p.owner, role, container(p, p.intro))).toEqual(insertAt(p.state, p.owner, role, { ...container(p, p.intro), itemPath: item }));
+          expect(insertAt(p.state, p.owner, role, container(p, p.intro))).toEqual(
+            insertAt(p.state, p.owner, role, { ...container(p, p.intro), itemPath: item })
+          );
         }
-        expect(insertAt(p.state, p.owner, 'section', inBand(p, { itemPath: item }))).toEqual({ owner: p.owner, parentId: null, index: home(p.state).rootIds.indexOf(p.band) + 1 });
+        expect(insertAt(p.state, p.owner, 'section', inBand(p, { itemPath: item }))).toEqual({
+          owner: p.owner,
+          parentId: null,
+          index: home(p.state).rootIds.indexOf(p.band) + 1
+        });
         // Two levels deep (a repeated item of a component placed in a section's design) is still the outer placement.
         const deep: ElementRef = { owner: p.owner, instancePath: [p.intro, 'nested'], nodeId: 'deep', itemPath: item };
         expect(insertAt(p.state, p.owner, 'section', deep)).toEqual({ owner: p.owner, parentId: null, index: 1 });
@@ -396,7 +508,8 @@ describe('a part or repeated item inside a placed section inserts beside that se
     expect(insertAt(state, owner, 'section', from)).toEqual(insertAt(state, owner, 'section', ref(owner, first)));
     expect(insertAt(state, owner, 'element', from)).toEqual(insertAt(state, owner, 'element', ref(owner, first)));
     // A repeated item of it too.
-    for (const role of ['section', 'element'] as const) expect(insertAt(state, owner, role, { ...from, itemPath: ['row-1'] })).toEqual(insertAt(state, owner, role, from));
+    for (const role of ['section', 'element'] as const)
+      expect(insertAt(state, owner, role, { ...from, itemPath: ['row-1'] })).toEqual(insertAt(state, owner, role, from));
   });
 });
 
@@ -414,12 +527,24 @@ describe('a column layout comes with its empty columns, in one change (#514)', (
       const at = insertAt(p.state, p.owner, 'element', ref(p.owner, p.intro))!;
       expect(at).toEqual({ owner: p.owner, parentId: p.intro, slot: 'content' });
       const ops = insertOps(at, { primitive: 'grid', columns: n }, 'element', 'n_columns');
-      expect(ops[0]).toEqual({ type: 'node.insert', newNodeId: 'n_columns', owner: p.owner, parentId: p.intro, slot: 'content', index: undefined, primitive: 'grid' });
+      expect(ops[0]).toEqual({
+        type: 'node.insert',
+        newNodeId: 'n_columns',
+        owner: p.owner,
+        parentId: p.intro,
+        slot: 'content',
+        index: undefined,
+        primitive: 'grid'
+      });
       const { state } = apply(p.state, ops);
       expect((home(state).nodes[p.intro] as InstanceNode).slots?.content).toEqual(['n_columns']);
       const { grid, columns } = made(state, 'n_columns');
       // One column above the other on phones and tablets, as any Grid starts; side by side on desktop.
-      expect(grid).toMatchObject({ kind: 'element', name: 'Columns', styles: { base: { layout: 'grid', columns: 1 }, desktop: { columns: n } } });
+      expect(grid).toMatchObject({
+        kind: 'element',
+        name: 'Columns',
+        styles: { base: { layout: 'grid', columns: 1 }, desktop: { columns: n } }
+      });
       expect(new Set(grid.children).size).toBe(n);
       expect(columns.map((c) => c.name)).toEqual(Array.from({ length: n }, (_, i) => `Column ${i + 1}`));
       for (const c of columns) expect(c).toMatchObject({ kind: 'element', children: [], styles: { base: { layout: 'stack' } } });
@@ -449,11 +574,18 @@ describe('a column layout comes with its empty columns, in one change (#514)', (
   it('a count that is not a column layout, or a spec that is no Grid, inserts as it did', () => {
     const p = exhibitors();
     const at: InsertAt = { owner: p.owner, parentId: p.grid };
-    for (const columns of [1, 2.5, 9]) expect(insertOps(at, { primitive: 'grid', columns }, 'element')).toEqual([{ type: 'node.insert', owner: p.owner, parentId: p.grid, slot: undefined, index: undefined, primitive: 'grid' }]);
+    for (const columns of [1, 2.5, 9])
+      expect(insertOps(at, { primitive: 'grid', columns }, 'element')).toEqual([
+        { type: 'node.insert', owner: p.owner, parentId: p.grid, slot: undefined, index: undefined, primitive: 'grid' }
+      ]);
     // Anything else inserted is itself what is selected, a new section around it or not.
     expect(insertSelection(insertOps(at, { primitive: 'grid' }, 'element', 'n_plain'), 'n_plain')).toBe('n_plain');
-    expect(insertSelection(insertOps({ owner: p.owner, parentId: null }, { primitive: 'heading' }, 'element', 'n_title'), 'n_title')).toBe('n_title');
-    expect(insertOps(at, { primitive: 'stack', columns: 2 }, 'element')).toEqual([{ type: 'node.insert', owner: p.owner, parentId: p.grid, slot: undefined, index: undefined, primitive: 'stack' }]);
+    expect(insertSelection(insertOps({ owner: p.owner, parentId: null }, { primitive: 'heading' }, 'element', 'n_title'), 'n_title')).toBe(
+      'n_title'
+    );
+    expect(insertOps(at, { primitive: 'stack', columns: 2 }, 'element')).toEqual([
+      { type: 'node.insert', owner: p.owner, parentId: p.grid, slot: undefined, index: undefined, primitive: 'stack' }
+    ]);
   });
 });
 
@@ -506,7 +638,9 @@ describe('A component’s placement role, chosen in Component Studio (#661)', ()
   it('is the project’s own components only', () => {
     const p = exhibitors();
     const themeDef = home(p.state).nodes[p.intro] as InstanceNode;
-    expect(() => apply(p.state, [{ type: 'component.setInsertAs', definitionId: themeDef.definitionId, insertAs: 'element' }])).toThrow(/belongs to the theme/);
+    expect(() => apply(p.state, [{ type: 'component.setInsertAs', definitionId: themeDef.definitionId, insertAs: 'element' }])).toThrow(
+      /belongs to the theme/
+    );
     expect(() => apply(p.state, [{ type: 'component.setInsertAs', definitionId: 'nope', insertAs: 'element' }])).toThrow(/does not exist/);
   });
 });
@@ -522,7 +656,9 @@ describe('What the Inspector calls a placement (#661)', () => {
   it('reads where each placement sits: one definition can be a section on the page and a component in a slot', () => {
     const p = exhibitors();
     // The band, a section by choice, placed again inside the middle section's slot.
-    const { state, results } = apply(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: p.bandDef }]);
+    const { state, results } = apply(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: p.bandDef }
+    ]);
     const nested = results[0];
     expect(definitionRole(state, p.bandDef)).toBe('section');
     expect(placementRole(state, p.owner, nested.nodeId as string)).toBe('element');
@@ -573,7 +709,10 @@ describe('the uneven layout starters come with their empty cells, in one change 
     const css = generateProject(state).get(`${STYLES_DIR}/site.css`)!;
     /** The declarations a class gets inside one media block, or outside any. */
     const rule = (id: string, media: string | null) => {
-      const scope = media === null ? css.slice(0, css.indexOf('@media')) : css.slice(css.indexOf(`@media ${media} {`), css.indexOf('\n}', css.indexOf(`@media ${media} {`)));
+      const scope =
+        media === null
+          ? css.slice(0, css.indexOf('@media'))
+          : css.slice(css.indexOf(`@media ${media} {`), css.indexOf('\n}', css.indexOf(`@media ${media} {`)));
       const at = scope.indexOf(`.so-n-${id} {`);
       return at < 0 ? '' : scope.slice(at, scope.indexOf('}', at));
     };
@@ -604,9 +743,17 @@ describe('the uneven layout starters come with their empty cells, in one change 
       expect(ops[1]).not.toHaveProperty('starter');
       expect((page.nodes[page.rootIds[0]] as InstanceNode).slots?.content).toEqual(['n_starter']);
       expect(grid.name).toBe(layout.name);
-      expect(cells.map((c) => c.name)).toEqual({ bento: ['Featured tile', 'Tall tile', 'Tile 3', 'Tile 4'], sidebar: ['Main', 'Sidebar'], split: ['Wide column', 'Narrow column'] }[starter]);
+      expect(cells.map((c) => c.name)).toEqual(
+        {
+          bento: ['Featured tile', 'Tall tile', 'Tile 3', 'Tile 4'],
+          sidebar: ['Main', 'Sidebar'],
+          split: ['Wide column', 'Narrow column']
+        }[starter]
+      );
       // Each cell is a Stack inserted into the Grid.
-      expect(ops.filter((op) => op.type === 'node.insert' && op.parentId === 'n_starter').map((op) => op.type === 'node.insert' && op.primitive)).toEqual(cells.map(() => 'stack'));
+      expect(
+        ops.filter((op) => op.type === 'node.insert' && op.parentId === 'n_starter').map((op) => op.type === 'node.insert' && op.primitive)
+      ).toEqual(cells.map(() => 'stack'));
       for (const c of cells) expect(c).toMatchObject({ kind: 'element', children: [], styles: { base: { layout: 'stack' } } });
       expect(validateState(state).filter((d) => d.severity === 'error')).toEqual([]);
       expect(insertSelection(ops, 'n_starter')).toBe(grid.children[0]);
@@ -616,14 +763,20 @@ describe('the uneven layout starters come with their empty cells, in one change 
     const { grid, cells, rule } = inserted('bento');
     expect(grid.styles).toMatchObject({ base: { layout: 'grid', columns: 1 }, desktop: { columns: 3 } });
     const [featured, tall, third, fourth] = cells;
-    expect([featured.styles?.desktop, tall.styles?.desktop, third.styles?.desktop, fourth.styles?.desktop]).toEqual([{ columnSpan: '2' }, { rowSpan: '2' }, undefined, undefined]);
+    expect([featured.styles?.desktop, tall.styles?.desktop, third.styles?.desktop, fourth.styles?.desktop]).toEqual([
+      { columnSpan: '2' },
+      { rowSpan: '2' },
+      undefined,
+      undefined
+    ]);
     // Spans only on desktop: a phone or tablet keeps one column, with no tracks grown to fit a span.
     expect(rule(grid.id, null)).toContain('grid-template-columns: repeat(1, minmax(0, 1fr))');
     expect(rule(grid.id, DESKTOP)).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
     expect(rule(featured.id, DESKTOP)).toContain('grid-column-start: var(--_so-full-start, var(--_so-column-line, auto));');
     expect(rule(featured.id, DESKTOP)).toContain('grid-column-end: span 2;');
     expect(rule(tall.id, DESKTOP)).toContain('grid-row: span 2 / span 2');
-    for (const media of [null, PHONE, TABLET_UP, TABLET]) for (const c of cells) expect(rule(c.id, media)).not.toMatch(/grid-(column(-start|-end)?|row):/);
+    for (const media of [null, PHONE, TABLET_UP, TABLET])
+      for (const c of cells) expect(rule(c.id, media)).not.toMatch(/grid-(column(-start|-end)?|row):/);
     // Tablets keep the one column: nothing for the grid between phone and desktop.
     for (const media of [TABLET_UP, TABLET]) expect(rule(grid.id, media)).toBe('');
   });
@@ -659,15 +812,32 @@ describe('the uneven layout starters come with their empty cells, in one change 
     const p = exhibitors();
     const at = insertAt(p.state, p.owner, 'element', ref(p.owner, p.intro))!;
     const ops = insertOps(at, { primitive: 'grid', starter: 'bento' }, 'element', 'n_bento');
-    expect(ops[0]).toEqual({ type: 'node.insert', newNodeId: 'n_bento', owner: p.owner, parentId: p.intro, slot: 'content', index: undefined, primitive: 'grid' });
+    expect(ops[0]).toEqual({
+      type: 'node.insert',
+      newNodeId: 'n_bento',
+      owner: p.owner,
+      parentId: p.intro,
+      slot: 'content',
+      index: undefined,
+      primitive: 'grid'
+    });
     const page = home(apply(p.state, ops).state);
     const bento = page.nodes.n_bento as ElementNode;
     expect(bento.name).toBe('Bento grid');
-    expect(bento.children.map((id) => page.nodes[id].kind === 'element' && page.nodes[id].name)).toEqual(['Featured tile', 'Tall tile', 'Tile 3', 'Tile 4']);
+    expect(bento.children.map((id) => page.nodes[id].kind === 'element' && page.nodes[id].name)).toEqual([
+      'Featured tile',
+      'Tall tile',
+      'Tile 3',
+      'Tile 4'
+    ]);
     expect(insertSelection(ops, 'n_bento')).toBe(bento.children[0]);
-    expect(insertOps(at, { primitive: 'grid', starter: 'toString' as LayoutStarter }, 'element')).toEqual([{ type: 'node.insert', owner: p.owner, parentId: p.intro, slot: 'content', index: undefined, primitive: 'grid' }]);
+    expect(insertOps(at, { primitive: 'grid', starter: 'toString' as LayoutStarter }, 'element')).toEqual([
+      { type: 'node.insert', owner: p.owner, parentId: p.intro, slot: 'content', index: undefined, primitive: 'grid' }
+    ]);
     // A starter on something that is no Grid is no layout.
-    expect(insertOps(at, { primitive: 'stack', starter: 'bento' }, 'element')).toEqual([{ type: 'node.insert', owner: p.owner, parentId: p.intro, slot: 'content', index: undefined, primitive: 'stack' }]);
+    expect(insertOps(at, { primitive: 'stack', starter: 'bento' }, 'element')).toEqual([
+      { type: 'node.insert', owner: p.owner, parentId: p.intro, slot: 'content', index: undefined, primitive: 'stack' }
+    ]);
   });
 });
 
@@ -694,7 +864,9 @@ describe('the theme’s blocks go inside a layout (#664)', () => {
     expect(insertRole(p.state, { componentId: 'contact.form' })).toBe('section');
     // A component the theme does not have has nothing to go on.
     expect(insertRole(p.state, { componentId: 'no.such' })).toBe('section');
-    const { state } = apply(p.state, [{ type: 'node.insert', owner: p.owner, parentId: p.intro, slot: 'content', componentId: 'block.stat' }]);
+    const { state } = apply(p.state, [
+      { type: 'node.insert', owner: p.owner, parentId: p.intro, slot: 'content', componentId: 'block.stat' }
+    ]);
     expect(state.components['foundation.block.stat'].insertAs).toBe('element');
     expect(insertRole(state, { componentId: 'block.stat' })).toBe('element');
     expect(definitionRole(state, 'foundation.block.stat')).toBe('element');
@@ -707,20 +879,40 @@ describe('the theme’s blocks go inside a layout (#664)', () => {
     const at = insertAt(c.state, c.owner, role, ref(c.owner, c.column))!;
     expect(at).toEqual({ owner: c.owner, parentId: c.column });
     const ops = insertOps(at, spec, role, 'n_feature');
-    expect(ops).toEqual([{ type: 'node.insert', newNodeId: 'n_feature', owner: c.owner, parentId: c.column, slot: undefined, index: undefined, componentId: 'block.feature' }]);
+    expect(ops).toEqual([
+      {
+        type: 'node.insert',
+        newNodeId: 'n_feature',
+        owner: c.owner,
+        parentId: c.column,
+        slot: undefined,
+        index: undefined,
+        componentId: 'block.feature'
+      }
+    ]);
     const before = [...home(c.state).rootIds];
     const { state } = apply(c.state, ops);
     expect(home(state).rootIds).toEqual(before);
     expect((home(state).nodes[c.column] as ElementNode).children).toEqual(['n_feature']);
     expect(home(state).nodes.n_feature).toMatchObject({ kind: 'instance', definitionId: 'foundation.block.feature' });
-    expect(elementWhere(state, insertAt(state, c.owner, role, ref(c.owner, 'n_feature')))).toMatchObject({ lead: 'after', within: 'Column 1' });
+    expect(elementWhere(state, insertAt(state, c.owner, role, ref(c.owner, 'n_feature')))).toMatchObject({
+      lead: 'after',
+      within: 'Column 1'
+    });
     expect(validateState(state).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
   it('beside a selected block goes after it in its column, never inside it', () => {
     const c = columns();
-    const state = apply(c.state, [{ type: 'node.insert', newNodeId: 'n_stat', owner: c.owner, parentId: c.column, componentId: 'block.stat' }]).state;
-    expect(insertAt(state, c.owner, 'element', ref(c.owner, 'n_stat'))).toEqual({ owner: c.owner, parentId: c.column, slot: undefined, index: 1 });
+    const state = apply(c.state, [
+      { type: 'node.insert', newNodeId: 'n_stat', owner: c.owner, parentId: c.column, componentId: 'block.stat' }
+    ]).state;
+    expect(insertAt(state, c.owner, 'element', ref(c.owner, 'n_stat'))).toEqual({
+      owner: c.owner,
+      parentId: c.column,
+      slot: undefined,
+      index: 1
+    });
   });
 
   it('goes into a Section’s content slot, and on a page with no section into a new Section of its own', () => {
@@ -747,7 +939,10 @@ describe('the theme’s blocks go inside a layout (#664)', () => {
 
   it('exports as plain Svelte styled from the site’s tokens, with no section shell around it', () => {
     const c = columns();
-    const state = apply(c.state, BLOCKS.map((componentId): EditOperation => ({ type: 'node.insert', owner: c.owner, parentId: c.column, componentId }))).state;
+    const state = apply(
+      c.state,
+      BLOCKS.map((componentId): EditOperation => ({ type: 'node.insert', owner: c.owner, parentId: c.column, componentId }))
+    ).state;
     const files = generateProject(state);
     // Each block is the theme's own Svelte, exported as it ships.
     for (const componentId of BLOCKS) {
@@ -762,7 +957,9 @@ describe('the theme’s blocks go inside a layout (#664)', () => {
     expect(root).toContain('var(--so-radius-lg)');
     expect(style).not.toMatch(/padding-block: var\(--so-space-section\)|max-width: var\(--so-container/);
     // The code blocks keep their own markup and styles: the compact video's player, and the signup card's form.
-    expect(files.get('src/lib/siteorigin/generated/foundation-block-video.svelte')).toContain("import VideoPlayer from '../runtime/VideoPlayer.svelte';");
+    expect(files.get('src/lib/siteorigin/generated/foundation-block-video.svelte')).toContain(
+      "import VideoPlayer from '../runtime/VideoPlayer.svelte';"
+    );
     const signup = files.get('src/lib/siteorigin/generated/foundation-block-signup.svelte')!;
     expect(signup).toContain("<div class={['so-form', `so-form--tone-${variant_tone}`");
     expect(signup).toContain('padding: var(--so-space-lg);');
@@ -773,7 +970,14 @@ describe('an element inserted with a repeat selected goes inside the loop (#3117
   /** A page whose Container holds a heading and a loop over a collection's entries, made as the editor makes them. */
   function looped() {
     let state = apply(createStarterState('blank', 'Homes', false), [
-      { type: 'collection.create', collectionId: 'homes', name: 'Homes', kind: 'structured', route: '/homes/', fields: { price: { type: 'number', label: 'Price' } } } as EditOperation
+      {
+        type: 'collection.create',
+        collectionId: 'homes',
+        name: 'Homes',
+        kind: 'structured',
+        route: '/homes/',
+        fields: { price: { type: 'number', label: 'Price' } }
+      } as EditOperation
     ]).state;
     const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
     let out = apply(state, [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }]);
@@ -800,7 +1004,12 @@ describe('an element inserted with a repeat selected goes inside the loop (#3117
     expect(home(out.state).nodes[p.loop]).toMatchObject({ kind: 'repeat', children: [p.item, out.results.at(-1)!.nodeId] });
     expect(errors(out.state)).toEqual([]);
     // A repeated item selected still takes the new element beside it, inside the loop.
-    expect(insertAt(p.state, p.owner, 'element', ref(p.owner, p.item))).toEqual({ owner: p.owner, parentId: p.loop, slot: undefined, index: 1 });
+    expect(insertAt(p.state, p.owner, 'element', ref(p.owner, p.item))).toEqual({
+      owner: p.owner,
+      parentId: p.loop,
+      slot: undefined,
+      index: 1
+    });
     // A section still goes among the page's sections.
     expect(insertAt(p.state, p.owner, 'section', ref(p.owner, p.loop))).toEqual({ owner: p.owner, parentId: null, index: 1 });
   });

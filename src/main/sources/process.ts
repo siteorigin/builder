@@ -19,7 +19,11 @@ function workerEnv(): Record<string, string> {
 }
 
 export const sourceSyncRunner = createSyncRunner(() =>
-  utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'source-sync-worker.js'), [], { serviceName: 'SiteOrigin source sync', env: workerEnv(), stdio: 'ignore' })
+  utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'source-sync-worker.js'), [], {
+    serviceName: 'SiteOrigin source sync',
+    env: workerEnv(),
+    stdio: 'ignore'
+  })
 );
 
 /** Where syncs' pictures wait between the worker fetching them and the library taking them (spool.ts). */

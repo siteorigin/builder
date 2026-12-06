@@ -38,18 +38,31 @@ async function modalClip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 16));
   const y = Math.max(0, Math.floor(box.y - 16));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 32)), height: Math.min(size.height - y, Math.ceil(box.height + 32)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 32)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 32))
+  };
 }
 
 /** Capture a state; `check` must be visible at the moment of capture, in each theme. */
 async function shot(state, check, themes = BOTH, { full = false, keepPointer = false, reveal = false } = {}) {
   // `reveal` scrolls the checked element to the top of the dialog body, for a state below the dialog's first screen.
-  if (reveal) await win.locator(check).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  if (reveal)
+    await win
+      .locator(check)
+      .first()
+      .evaluate((el) => el.scrollIntoView({ block: 'start' }));
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });
     if (!keepPointer) await win.mouse.move(4, 4);
     await pause(260);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await modalClip() }) });
@@ -128,8 +141,22 @@ await closeDialog();
 await apply(
   [
     { type: 'page.create', pageId: 'pg_offers', title: 'Spring offers', route: '/spring-offers/' },
-    { type: 'node.insert', owner: { kind: 'page', id: 'pg_offers' }, componentId: 'cta.banner', props: { heading: 'See this winter', primaryLabel: 'Preview the winter range', primaryLink: { type: 'page', target: 'pg_winterstock' } } },
-    { type: 'node.insert', owner: { kind: 'page', id: 'pg_offers' }, componentId: 'cta.banner', props: { heading: 'What it costs', primaryLabel: 'See our pricing', primaryLink: { type: 'page', target: 'pg_pricing' } } }
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: 'pg_offers' },
+      componentId: 'cta.banner',
+      props: {
+        heading: 'See this winter',
+        primaryLabel: 'Preview the winter range',
+        primaryLink: { type: 'page', target: 'pg_winterstock' }
+      }
+    },
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: 'pg_offers' },
+      componentId: 'cta.banner',
+      props: { heading: 'What it costs', primaryLabel: 'See our pricing', primaryLink: { type: 'page', target: 'pg_pricing' } }
+    }
   ],
   'Add offers'
 );
@@ -144,7 +171,12 @@ await win.setViewportSize({ width: 1440, height: 900 });
 await pause(300);
 // More links than the note lists outright: they fold behind a disclosure.
 await apply(
-  ['Winter hours', 'Winter gift cards'].map((heading) => ({ type: 'node.insert', owner: { kind: 'page', id: 'pg_offers' }, componentId: 'cta.banner', props: { heading, primaryLabel: heading, primaryLink: { type: 'page', target: 'pg_winterstock' } } })),
+  ['Winter hours', 'Winter gift cards'].map((heading) => ({
+    type: 'node.insert',
+    owner: { kind: 'page', id: 'pg_offers' },
+    componentId: 'cta.banner',
+    props: { heading, primaryLabel: heading, primaryLink: { type: 'page', target: 'pg_winterstock' } }
+  })),
   'Add more links'
 );
 await modal.getByRole('button', { name: 'Review links to drafts' }).waitFor();
@@ -169,7 +201,10 @@ await pause(500);
   const changed = JSON.parse(builder);
   changed.title = `${changed.title} (edited in another app)`;
   writeFileSync(join(dir, rel), `${JSON.stringify(changed, null, 2)}\n`);
-  writeFileSync(join(dir, '.siteorigin', 'conflicts.json'), JSON.stringify({ conflicts: [{ path: rel, reason: 'Changed outside SiteOrigin Builder.', builder: hash }] }));
+  writeFileSync(
+    join(dir, '.siteorigin', 'conflicts.json'),
+    JSON.stringify({ conflicts: [{ path: rel, reason: 'Changed outside SiteOrigin Builder.', builder: hash }] })
+  );
   const reopened = await win.evaluate((d) => window.builder.projects.open(d), dir);
   if (!reopened?.ok) throw new Error(`the project did not reopen: ${JSON.stringify(reopened)}`);
   await win.waitForSelector('.editor');
@@ -191,7 +226,10 @@ await pause(500);
 // ---- A real failed build, with the build in progress on the way ----
 const BROKEN = `<script>\n  import { building } from '$app/environment';\n  if (building) throw new Error('The opening hours widget could not read its hours');\n</script>\n<section class="hours"><p>Open every day</p></section>\n`;
 const FIXED = `<section class="hours"><p>Open every day</p></section>\n`;
-await apply([{ type: 'component.createCode', name: 'Opening hours', description: 'Shows when the studio is open.', source: BROKEN }], 'Create the component');
+await apply(
+  [{ type: 'component.createCode', name: 'Opening hours', description: 'Shows when the studio is open.', source: BROKEN }],
+  'Create the component'
+);
 const built = (await snapshot()).state;
 const definitionId = Object.entries(built.components).find(([, c]) => c.name === 'Opening hours')?.[0];
 const contactId = Object.values(built.pages).find((p) => p.route === '/contact/')?.id;
@@ -201,9 +239,14 @@ await pause(800);
 
 await openDialog();
 // The headless window is not focused, so the page's clipboard would refuse.
-await win.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } }));
+await win.evaluate(() =>
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } })
+);
 await websiteButton.click();
-await modal.getByText(/Building your website/).first().waitFor({ timeout: 30000 });
+await modal
+  .getByText(/Building your website/)
+  .first()
+  .waitFor({ timeout: 30000 });
 await shot('building', '.modal [role="status"]:has-text("Building")');
 await withTimeout(modal.getByRole('alert').waitFor({ timeout: BUILD_MS }), BUILD_MS + 5000, 'The failed export');
 await pause(400);
@@ -242,7 +285,20 @@ await closeDialog();
 
 // ---- Stress: many pages and drafts with long titles, and a small window ----
 {
-  const titles = ['Our team', 'Careers', 'Residential interior design & renovation', 'Commercial fit-outs', 'Colour consultations', 'Portfolio', 'Kōwhai Street apartment', 'Harbourside café refit', 'Journal', 'Frequently asked questions', 'Privacy policy', 'Terms of service'];
+  const titles = [
+    'Our team',
+    'Careers',
+    'Residential interior design & renovation',
+    'Commercial fit-outs',
+    'Colour consultations',
+    'Portfolio',
+    'Kōwhai Street apartment',
+    'Harbourside café refit',
+    'Journal',
+    'Frequently asked questions',
+    'Privacy policy',
+    'Terms of service'
+  ];
   const operations = titles.map((title, i) => ({ type: 'page.create', pageId: `pg_extra${i}`, title, route: `/extra-${i}/` }));
   for (const i of [2, 7, 9]) operations.push({ type: 'page.update', pageId: `pg_extra${i}`, draft: true });
   await apply(operations, 'Add many pages');
@@ -254,16 +310,23 @@ await shot('context', '.modal', LIGHT, { full: true });
 await closeDialog();
 
 // A success with more notes than it lists in place. Real exports rarely reach three, so this one result is stubbed.
-await app.evaluate(({ ipcMain }, result) => {
-  ipcMain.removeHandler('project:exportStatic');
-  ipcMain.handle('project:exportStatic', () => result);
-}, {
-  ok: true,
-  path: (await snapshot()).recentExports[0].path,
-  message: 'Exported 12 pages as a ZIP file.',
-  // Notes the website export really gives (main/controller.ts), worded as it words them.
-  warnings: ['No public site URL is set, so canonical links, social image URLs and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site styles › Site details.', 'One image has not been chosen yet and shows a placeholder.', 'kitchen.jpg is 2.4 MB. Consider a smaller image for faster pages.']
-});
+await app.evaluate(
+  ({ ipcMain }, result) => {
+    ipcMain.removeHandler('project:exportStatic');
+    ipcMain.handle('project:exportStatic', () => result);
+  },
+  {
+    ok: true,
+    path: (await snapshot()).recentExports[0].path,
+    message: 'Exported 12 pages as a ZIP file.',
+    // Notes the website export really gives (main/controller.ts), worded as it words them.
+    warnings: [
+      'No public site URL is set, so canonical links, social image URLs and the sitemap were omitted. If the site will have its own address, add it as the Public URL in Site styles › Site details.',
+      'One image has not been chosen yet and shows a placeholder.',
+      'kitchen.jpg is 2.4 MB. Consider a smaller image for faster pages.'
+    ]
+  }
+);
 await openDialog();
 await websiteButton.click();
 await modal.getByRole('button', { name: 'Review 3 export notes' }).click();

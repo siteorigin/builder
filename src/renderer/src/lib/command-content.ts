@@ -61,13 +61,28 @@ export function contentTargets(state: ProjectState): ContentTarget[] {
   const named = Object.values(state.collections ?? {})
     .map((collection) => ({ collection, name: text(collection.settings.name) || collection.settings.id }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-  const lists = named.map(({ collection: { settings }, name }) => target({ collectionId: settings.id, name, collectionName: name, address: hasArchivePages(settings) ? pagesPrefix({ settings, entries: {} }) : undefined }));
+  const lists = named.map(({ collection: { settings }, name }) =>
+    target({
+      collectionId: settings.id,
+      name,
+      collectionName: name,
+      address: hasArchivePages(settings) ? pagesPrefix({ settings, entries: {} }) : undefined
+    })
+  );
   const entries = named.flatMap(({ collection, name: collectionName }) =>
     orderedEntries(collection)
       .filter((entry) => !!entry && typeof entry === 'object')
       .map((entry) => {
         const slug = text(entry.slug) || undefined;
-        const found = { collectionId: collection.settings.id, entryId: entry.id, name: text(entry.title) || slug || entry.id, collectionName, address: slug ? entryRoute(collection, entry) : undefined, slug, draft: isDraftEntry(entry) };
+        const found = {
+          collectionId: collection.settings.id,
+          entryId: entry.id,
+          name: text(entry.title) || slug || entry.id,
+          collectionName,
+          address: slug ? entryRoute(collection, entry) : undefined,
+          slug,
+          draft: isDraftEntry(entry)
+        };
         return target(found, collectionName);
       })
   );

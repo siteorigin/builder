@@ -47,7 +47,9 @@ const press = (key) => ok('ui.press', { key });
 /** The last of several same-named controls in the editor (in document order): the one on the latest card. */
 async function clickLatest(role, name) {
   const r = await call('ui.locate', { role, name, scope: 'editor' });
-  const ref = r.ok ? r.result.node.ref : (assert.equal(r.error.code, 'AMBIGUOUS_TARGET', explain(r)), r.error.details.candidates.at(-1).ref);
+  const ref = r.ok
+    ? r.result.node.ref
+    : (assert.equal(r.error.code, 'AMBIGUOUS_TARGET', explain(r)), r.error.details.candidates.at(-1).ref);
   return ok('ui.click', { target: { ref } });
 }
 
@@ -114,7 +116,9 @@ try {
   await click('button', 'Assets');
   await session.page.locator('.asset-add, .asset-drop').first().click();
   const { id: assetId, name: assetName } = await eventually(async () => {
-    const images = Object.values((await session.page.evaluate(() => window.builder.project.snapshot())).state.assets.assets).filter((a) => a.kind === 'image');
+    const images = Object.values((await session.page.evaluate(() => window.builder.project.snapshot())).state.assets.assets).filter(
+      (a) => a.kind === 'image'
+    );
     assert.equal(images.length, 1, 'the image is in the library');
     return images[0];
   }, 60000);
@@ -146,22 +150,37 @@ try {
   assert.deepEqual([ask.request.mode, ask.request.images], ['ask', [assetId]], 'a question, with its image');
   const asked = await wait(ask.runId);
   assert.equal(asked.reason, 'terminal');
-  assert.deepEqual([asked.run.status, asked.run.result.ask, asked.run.text], ['no-changes', true, HERO], 'the answer is what the read returned');
-  assert.match(asked.run.steps.find((st) => st.status === 'error')?.detail ?? '', /This step did not work\./, 'a question reports the rejected change without exposing tool internals');
+  assert.deepEqual(
+    [asked.run.status, asked.run.result.ask, asked.run.text],
+    ['no-changes', true, HERO],
+    'the answer is what the read returned'
+  );
+  assert.match(
+    asked.run.steps.find((st) => st.status === 'error')?.detail ?? '',
+    /This step did not work\./,
+    'a question reports the rejected change without exposing tool internals'
+  );
   assert.equal(await siteName(), nameBefore);
   assert.equal(asked.shown.reply.result.heading, 'Answered · site unchanged', 'the reply says nothing changed');
   assert.equal(asked.shown.reply.result.reply, true, 'an answer reads as a reply, with no card');
   assert.match(asked.shown.request.caption, /Question · read only/);
   assert.deepEqual(asked.shown.request.images, [assetId], 'the request shows its image');
   // The model is the one the composer names for the next message, so it is in the turn's details, not repeated under it.
-  assert.equal(asked.shown.reply.model, undefined, 'the composer\'s own model is not repeated under the turn');
+  assert.equal(asked.shown.reply.model, undefined, "the composer's own model is not repeated under the turn");
   // Every step of the run in the order the app sent it, all under the run's own IDs.
   const askEntries = (await observe({ runId: ask.runId })).entries;
   assert.ok(askEntries.every((e) => e.runId === ask.runId && e.conversationId === threadA && e.messageId === ask.messageId));
   const order = askEntries.map((e) => e.type);
   assert.equal(order[0], 'run.started');
-  assert.ok(order.indexOf('step') > 0 && order.indexOf('step') < order.indexOf('result'), `steps come before the result (${order.join(', ')})`);
-  assert.deepEqual(askEntries.map((e) => e.seq), [...askEntries.map((e) => e.seq)].sort((a, b) => a - b), 'in order');
+  assert.ok(
+    order.indexOf('step') > 0 && order.indexOf('step') < order.indexOf('result'),
+    `steps come before the result (${order.join(', ')})`
+  );
+  assert.deepEqual(
+    askEntries.map((e) => e.seq),
+    [...askEntries.map((e) => e.seq)].sort((a, b) => a - b),
+    'in order'
+  );
   assert.equal(await applied(), historyBefore, 'a question adds nothing to History');
   await previewHas('heading', HERO);
 
@@ -173,7 +192,12 @@ try {
   await eventually(async () => assert.match((await shown()).composer.scopeLabel, /Split hero/, 'the composer is about the hero'));
   await script({
     steps: [
-      { tool: 'update_selected_props', args: { props: { heading: 'Rooms that work' } }, status: 'Shortening the heading', gate: 'edit-held' },
+      {
+        tool: 'update_selected_props',
+        args: { props: { heading: 'Rooms that work' } },
+        status: 'Shortening the heading',
+        gate: 'edit-held'
+      },
       { tool: 'update_selected_props', args: { props: { lead: 'Plans, materials and light, done well.' } }, status: 'Tightening the lead' },
       { tool: 'finish', args: { message: 'Shortened the heading and the lead.' } }
     ]
@@ -190,7 +214,11 @@ try {
   assert.deepEqual([edited.reason, edited.run.status], ['terminal', 'completed']);
   await previewHas('heading', 'Rooms that work');
   await previewHas('heading', CTA);
-  assert.deepEqual([await homeProp('hero', 'heading'), await homeProp('hero', 'lead')], ['Rooms that work', 'Plans, materials and light, done well.'], 'both changes landed on the hero');
+  assert.deepEqual(
+    [await homeProp('hero', 'heading'), await homeProp('hero', 'lead')],
+    ['Rooms that work', 'Plans, materials and light, done well.'],
+    'both changes landed on the hero'
+  );
   assert.equal(await homeProp('cta', 'heading'), CTA, 'and none on what was selected meanwhile');
   assert.equal(await applied(), historyBeforeEdit + 1, 'both changes are one step in History');
   assert.ok(edited.shown.reply.result.buttons.includes('Undo turn'));
@@ -211,14 +239,21 @@ try {
     steps: [
       { tool: 'request_wider_scope', args: { question: 'May I also rename the site?' }, status: 'Asking' },
       { tool: 'update_site_brand', args: { siteName: 'Harbour Light Studio' }, status: 'Renaming the site' },
-      { tool: 'update_selected_props', args: { props: { lead: 'A free first conversation, whenever suits you.' } }, status: 'Editing the call to action' },
+      {
+        tool: 'update_selected_props',
+        args: { props: { lead: 'A free first conversation, whenever suits you.' } },
+        status: 'Editing the call to action'
+      },
       { tool: 'finish', args: { message: 'Kept to the call to action.' } }
     ]
   });
   const decline = await send('Match the site name to the call to action');
   const widen1 = await wait(decline.runId);
   assert.equal(widen1.reason, 'input', 'the wait ends where the author must answer');
-  assert.deepEqual([widen1.run.question.widen, widen1.run.question.choices], [true, ['Yes, allow changes across the whole site', 'Just Home', 'No, only change the selection']]);
+  assert.deepEqual(
+    [widen1.run.question.widen, widen1.run.question.choices],
+    [true, ['Yes, allow changes across the whole site', 'Just Home', 'No, only change the selection']]
+  );
   assert.equal(widen1.question.questionId, widen1.run.question.questionId, 'the card shows that question');
   assert.match(widen1.question.scopeNote, /change the whole site/);
   let at = await mark();
@@ -226,7 +261,11 @@ try {
   const declined = await wait(decline.runId, at);
   assert.deepEqual([declined.reason, declined.run.questions[0].answer], ['terminal', 'No, only change the selection']);
   assert.deepEqual(declined.shown.reply.answers, [{ question: 'May I also rename the site?', answer: 'No, only change the selection' }]);
-  assert.match(declined.run.steps.find((st) => st.status === 'error')?.detail ?? '', /This step did not work\./, `the change outside the selection was refused (${JSON.stringify(declined.run.steps)})`);
+  assert.match(
+    declined.run.steps.find((st) => st.status === 'error')?.detail ?? '',
+    /This step did not work\./,
+    `the change outside the selection was refused (${JSON.stringify(declined.run.steps)})`
+  );
   assert.equal(await siteName(), nameBefore, 'the site keeps its name');
   assert.equal(await homeProp('cta', 'lead'), 'A free first conversation, whenever suits you.', 'the change inside it landed');
 
@@ -271,7 +310,10 @@ try {
   const interview = await send('Interview me about the Contact page, then suggest a headline');
   assert.equal(interview.conversationId, threadB);
   const q1 = await wait(interview.runId);
-  assert.deepEqual([q1.reason, q1.run.question.text, q1.question.choices], ['input', 'Who is the Contact page mainly for?', ['New clients', 'Existing clients', 'Both equally']]);
+  assert.deepEqual(
+    [q1.reason, q1.run.question.text, q1.question.choices],
+    ['input', 'Who is the Contact page mainly for?', ['New clients', 'Existing clients', 'Both equally']]
+  );
   at = await mark();
   await click('button', 'Both equally');
   const q2 = await wait(interview.runId, at);
@@ -300,7 +342,9 @@ try {
     'both answers are on the turn'
   );
 
-  step('mid-run: another thread opens while the run goes on in its own, the dock switches away and back, and the held run’s wait is its own');
+  step(
+    'mid-run: another thread opens while the run goes on in its own, the dock switches away and back, and the held run’s wait is its own'
+  );
   await click('button', 'What the AI may change', { exact: false });
   await click('menuitemradio', 'Call to action', { exact: false });
   await eventually(async () => assert.match((await shown()).composer.scopeLabel, /Call to action/));
@@ -321,7 +365,11 @@ try {
   await click('button', 'New conversation');
   await eventually(async () => assert.notEqual((await shown()).conversationId, threadB, 'a new conversation is on screen'));
   const elsewhere = (await shown()).run;
-  assert.deepEqual([elsewhere?.runId, elsewhere?.phase], [null, 'Working in another conversation'], 'with no run of its own, only a note of the one elsewhere');
+  assert.deepEqual(
+    [elsewhere?.runId, elsewhere?.phase],
+    [null, 'Working in another conversation'],
+    'with no run of its own, only a note of the one elsewhere'
+  );
   const meanwhile = await observe({ runId: held.runId });
   assert.deepEqual([meanwhile.runs[0].state, meanwhile.runs[0].conversationId], ['working', threadB], 'the run goes on in its own thread');
   await click('button', 'Go to conversation');
@@ -357,7 +405,9 @@ try {
   assert.ok(failed.shown.reply.result.buttons.includes('Edit and try again'));
   await script({ steps: [{ tool: 'finish', args: { message: 'Tagline: Rooms that work.' }, gate: 'retry-held' }] });
   await clickLatest('button', 'Edit and try again');
-  await eventually(async () => assert.equal((await shown()).composer.value, 'Suggest a tagline for the studio', 'the request is back in the composer'));
+  await eventually(async () =>
+    assert.equal((await shown()).composer.value, 'Suggest a tagline for the studio', 'the request is back in the composer')
+  );
   at = await mark();
   await press('Enter');
   const retry = await startedBy(at, 'Suggest a tagline for the studio');
@@ -381,7 +431,10 @@ try {
     return s;
   });
   assert.ok(reopened.messages.length >= 8, 'every turn of A');
-  assert.ok(reopened.messages.every((m) => !bIds.has(m.messageId)), 'no message of B');
+  assert.ok(
+    reopened.messages.every((m) => !bIds.has(m.messageId)),
+    'no message of B'
+  );
   assert.deepEqual(
     reopened.messages.filter((m) => m.role === 'assistant').map((m) => m.runId),
     [ask.runId, edit.runId, decline.runId, approve.runId]
@@ -392,7 +445,10 @@ try {
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.screen, 'welcome'), 30000);
   // The one recent project (under the name the approved run gave the site), opened from its card.
   await eventually(() => click('button', 'Last opened', { exact: false, region: 'Last opened project' }), 15000, 300);
-  await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'), 60000);
+  await eventually(
+    async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'),
+    60000
+  );
   // The AI column as it was left, shown by the author before closing (#2964).
   const again = await eventually(async () => {
     const s = await shown();
@@ -402,11 +458,19 @@ try {
   }, 30000);
   const headings = Object.fromEntries(again.messages.filter((m) => m.role === 'assistant').map((m) => [m.runId, m.result?.heading]));
   assert.deepEqual(Object.keys(headings), [ask.runId, edit.runId, decline.runId, approve.runId]);
-  assert.deepEqual([headings[ask.runId], headings[decline.runId], headings[approve.runId]], ['Answered · site unchanged', 'Completed', 'Completed']);
+  assert.deepEqual(
+    [headings[ask.runId], headings[decline.runId], headings[approve.runId]],
+    ['Answered · site unchanged', 'Completed', 'Completed']
+  );
   assert.match(headings[edit.runId], /^Undone/, 'the undone turn still reads undone');
   assert.deepEqual(
     again.messages.filter((m) => m.role === 'user').map((m) => m.text),
-    ['What does the hero heading say?', 'Make the hero shorter', 'Match the site name to the call to action', 'Match the site name to the call to action, please'],
+    [
+      'What does the hero heading say?',
+      'Make the hero shorter',
+      'Match the site name to the call to action',
+      'Match the site name to the call to action, please'
+    ],
     'every request, word for word'
   );
   await previewHas('link', 'Harbour Light Studio');
@@ -427,7 +491,11 @@ try {
   current = live;
   latest = 0;
   const LIMITS = { maxTurns: 3, timeoutMs: 30000 };
-  const started = await ok('session.start', { fixture: 'business-v1', provider: 'configured', live: { provider: 'local', baseURL: provider.baseURL, model: 'test-model', ...LIMITS } });
+  const started = await ok('session.start', {
+    fixture: 'business-v1',
+    provider: 'configured',
+    live: { provider: 'local', baseURL: provider.baseURL, model: 'test-model', ...LIMITS }
+  });
   assert.deepEqual(started.session.provider, { kind: 'configured', provider: 'local', model: 'test-model', ...LIMITS });
   await refused('assistant.script', { scenario: 'answer', params: { text: 'x' } }, 'OP_FAILED');
   // A project opens with the AI closed (#2964): the toolbar's toggle shows it.
@@ -460,7 +528,12 @@ try {
   await ok('ui.fill', { target: { ref: box.ref }, text: 'One more, please' });
   const refusedAt = await mark();
   await press('Enter');
-  await eventually(async () => assert.ok((await shown()).notices.some((x) => /allows no more AI requests/.test(x.text)), 'the editor says why nothing was sent'));
+  await eventually(async () =>
+    assert.ok(
+      (await shown()).notices.some((x) => /allows no more AI requests/.test(x.text)),
+      'the editor says why nothing was sent'
+    )
+  );
   assert.equal((await observe({ after: refusedAt })).entries.filter((e) => e.type === 'run.started').length, 0, 'no run started');
   assert.equal(posts(), 3, 'nothing more reached the server');
   assert.equal((await ok('session.close')).ended, 'quit');

@@ -26,7 +26,10 @@ function hoursDesign(s: ProjectState) {
     name: 'Opening hours',
     properties: { heading: P.str('Heading', 'Opening hours') },
     parts: { root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock'] } },
-    build: (b) => b.el('root', 'section', { name: 'Section', styles: { paddingBlock: tok('space.3xl') } }, [b.text('heading', 'h2', prop('heading'), { name: 'Heading' })])
+    build: (b) =>
+      b.el('root', 'section', { name: 'Section', styles: { paddingBlock: tok('space.3xl') } }, [
+        b.text('heading', 'h2', prop('heading'), { name: 'Heading' })
+      ])
   });
 }
 
@@ -48,7 +51,9 @@ const pageAt = (s: ProjectState, route: string) => s.site.pageOrder.map((id) => 
 const headerOf = (s: ProjectState) => s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
 const footerOf = (s: ProjectState) => s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
 const instanceOf = (s: ProjectState, componentId: string, pageId: string) =>
-  Object.values(s.pages[pageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId) as InstanceNode;
+  Object.values(s.pages[pageId].nodes).find(
+    (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId
+  ) as InstanceNode;
 const missing = (s: ProjectState) => validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING');
 const cta = (s: ProjectState) => headerOf(s).props.ctaLink as LinkValue;
 const header = { kind: 'shell' as const, id: 'header' };
@@ -61,7 +66,13 @@ function linkedToSection(link: Partial<LinkValue> = {}) {
   const details = instanceOf(s, 'test.hours', contact.id);
   s = applyOperations(s, [
     { type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: details.id, field: 'anchor', value: 'studio-hours' },
-    { type: 'instance.setProp', owner: header, nodeId: headerOf(s).id, prop: 'ctaLink', value: { type: 'page', target: contact.id, anchor: 'studio-hours', ...link } }
+    {
+      type: 'instance.setProp',
+      owner: header,
+      nodeId: headerOf(s).id,
+      prop: 'ctaLink',
+      value: { type: 'page', target: contact.id, anchor: 'studio-hours', ...link }
+    }
   ]).state;
   expect(missing(s)).toEqual([]);
   return { s, contact, about };
@@ -82,7 +93,11 @@ function twoHours(s: ProjectState, pageId: string) {
     page.rootIds.push(section.id);
     ids.push(section.id);
   }
-  expect(pageSections(s, pageId).filter((x) => ids.includes(x.nodeId)).map((x) => [x.label, x.anchor])).toEqual([
+  expect(
+    pageSections(s, pageId)
+      .filter((x) => ids.includes(x.nodeId))
+      .map((x) => [x.label, x.anchor])
+  ).toEqual([
     ['Hours', undefined],
     ['Hours', undefined]
   ]);
@@ -92,10 +107,21 @@ function twoHours(s: ProjectState, pageId: string) {
 /** Points the footer's Contact link at a section of Contact. */
 function footerToSection(s: ProjectState, contactId: string, anchor: string) {
   const item = (footerOf(s).props.links as Array<{ id: string; link: LinkValue }>).find((i) => i.link.target === contactId)!;
-  const next = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footerOf(s).id, prop: 'links', itemId: item.id, field: 'link', value: { type: 'page', target: contactId, anchor } }]).state;
+  const next = applyOperations(s, [
+    {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'footer' },
+      nodeId: footerOf(s).id,
+      prop: 'links',
+      itemId: item.id,
+      field: 'link',
+      value: { type: 'page', target: contactId, anchor }
+    }
+  ]).state;
   return { s: next, itemId: item.id };
 }
-const footerLink = (s: ProjectState, itemId: string) => (footerOf(s).props.links as Array<{ id: string; link: LinkValue }>).find((i) => i.id === itemId)!.link;
+const footerLink = (s: ProjectState, itemId: string) =>
+  (footerOf(s).props.links as Array<{ id: string; link: LinkValue }>).find((i) => i.id === itemId)!.link;
 
 describe('deleting a page with a replacement', () => {
   it('never leaves a link at a section the replacement page does not have', () => {
@@ -110,12 +136,21 @@ describe('deleting a page with a replacement', () => {
   it('keeps a section the replacement page also has, whatever was chosen for it', () => {
     const { s, contact, about } = linkedToSection();
     const section = unanchored(s, about.id)[0];
-    const give = { type: 'node.setContent' as const, owner: { kind: 'page' as const, id: about.id }, nodeId: section.nodeId, field: 'anchor' as const, value: 'studio-hours' };
+    const give = {
+      type: 'node.setContent' as const,
+      owner: { kind: 'page' as const, id: about.id },
+      nodeId: section.nodeId,
+      field: 'anchor' as const,
+      value: 'studio-hours'
+    };
     const kept = applyOperations(s, [give, { type: 'page.remove', pageId: contact.id, replacementPageId: about.id }]).state;
     expect(cta(kept)).toEqual({ type: 'page', target: about.id, anchor: 'studio-hours' });
     expect(missing(kept)).toEqual([]);
     for (const to of ['', 'main']) {
-      const chosen = applyOperations(s, [give, { type: 'page.remove', pageId: contact.id, replacementPageId: about.id, sectionReplacements: [{ from: 'studio-hours', to }] }]).state;
+      const chosen = applyOperations(s, [
+        give,
+        { type: 'page.remove', pageId: contact.id, replacementPageId: about.id, sectionReplacements: [{ from: 'studio-hours', to }] }
+      ]).state;
       expect(cta(chosen)).toEqual({ type: 'page', target: about.id, anchor: 'studio-hours' });
     }
   });
@@ -140,14 +175,17 @@ describe('deleting a page with a replacement', () => {
     expect(cta(next)).toEqual({ type: 'page', target: about.id, anchor: 'our-hours' });
     expect(footerLink(next, itemId)).toEqual({ type: 'page', target: about.id, anchor: 'main' });
     // Without a choice, the missing section goes to the top.
-    const top = applyOperations(s, [{ type: 'page.remove', pageId: contact.id, replacementPageId: about.id, sectionReplacements: [{ from: 'visit', to: 'main' }] }]).state;
+    const top = applyOperations(s, [
+      { type: 'page.remove', pageId: contact.id, replacementPageId: about.id, sectionReplacements: [{ from: 'visit', to: 'main' }] }
+    ]).state;
     expect(cta(top)).toEqual({ type: 'page', target: about.id });
     expect(missing(next)).toEqual([]);
   });
 
   it('refuses a choice the replacement page cannot honour, changing nothing', () => {
     const { s, contact, about } = linkedToSection();
-    const remove = (sectionReplacements: Array<{ from: string; to: string }>) => () => applyOperations(s, [{ type: 'page.remove', pageId: contact.id, replacementPageId: about.id, sectionReplacements }]);
+    const remove = (sectionReplacements: Array<{ from: string; to: string }>) => () =>
+      applyOperations(s, [{ type: 'page.remove', pageId: contact.id, replacementPageId: about.id, sectionReplacements }]);
     expect(remove([{ from: 'studio-hours', to: 'nowhere' }])).toThrow(/has no section with the ID "nowhere"/);
     expect(
       remove([
@@ -162,7 +200,9 @@ describe('deleting a page with a replacement', () => {
     const unlinked = fresh();
     const extra = applyOperations(unlinked, [{ type: 'page.create', title: 'Extra' }]);
     const extraId = extra.results[0].pageId as string;
-    expect(() => applyOperations(extra.state, [{ type: 'page.remove', pageId: extraId, sectionReplacements: [{ from: 'x', to: '' }] }])).toThrow(/only be chosen on a replacement page/);
+    expect(() =>
+      applyOperations(extra.state, [{ type: 'page.remove', pageId: extraId, sectionReplacements: [{ from: 'x', to: '' }] }])
+    ).toThrow(/only be chosen on a replacement page/);
   });
 
   it('keeps every other part of the link, and leaves links to other pages alone', () => {
@@ -193,7 +233,9 @@ describe('deleting a page with a replacement', () => {
     added.site.redirects = [{ from: '/old-extra/', pageId: 'pg_extra' }];
     expect(reviewPageRemoval(added, 'pg_extra', home).uses).toEqual([]);
     expect(reviewPageRemoval(added, 'pg_extra', home).menu).toEqual(['Extra']);
-    expect(planPageRemoval(added, 'pg_extra', home, new Map()).operations).toEqual([{ type: 'page.remove', pageId: 'pg_extra', replacementPageId: home }]);
+    expect(planPageRemoval(added, 'pg_extra', home, new Map()).operations).toEqual([
+      { type: 'page.remove', pageId: 'pg_extra', replacementPageId: home }
+    ]);
     expect(pageLinkReferences(s, about.id)).toBe(reviewPageRemoval(s, about.id, home).uses.length);
   });
 
@@ -202,10 +244,19 @@ describe('deleting a page with a replacement', () => {
     const contact = pageAt(s, '/contact/');
     const about = pageAt(s, '/about/');
     // The footer's own hours section, after the footer itself.
-    const hours = place(s.site.shell.footer, Object.values(s.components).find((d) => d.componentId === 'test.hours')!);
+    const hours = place(
+      s.site.shell.footer,
+      Object.values(s.components).find((d) => d.componentId === 'test.hours')!
+    );
     s = applyOperations(s, [
       { type: 'node.setContent', owner: { kind: 'shell', id: 'footer' }, nodeId: hours.id, field: 'anchor', value: 'studio-hours' },
-      { type: 'instance.setProp', owner: header, nodeId: headerOf(s).id, prop: 'ctaLink', value: { type: 'page', target: contact.id, anchor: 'studio-hours' } }
+      {
+        type: 'instance.setProp',
+        owner: header,
+        nodeId: headerOf(s).id,
+        prop: 'ctaLink',
+        value: { type: 'page', target: contact.id, anchor: 'studio-hours' }
+      }
     ]).state;
     expect(missing(s)).toEqual([]);
     const shown = applyOperations(s, [{ type: 'page.remove', pageId: contact.id, replacementPageId: about.id }]).state;
@@ -227,7 +278,13 @@ describe('deleting a page with a replacement', () => {
     let s = fresh();
     const contact = pageAt(s, '/contact/');
     const home = s.pages[s.site.homePageId];
-    const text: GraphNode = { id: 'n_note', kind: 'text', tag: 'div', rich: true, text: normalizeRichText(`Ask about [our hours](${contact.route}#hours).`, s, 'Text') };
+    const text: GraphNode = {
+      id: 'n_note',
+      kind: 'text',
+      tag: 'div',
+      rich: true,
+      text: normalizeRichText(`Ask about [our hours](${contact.route}#hours).`, s, 'Text')
+    };
     home.nodes[text.id] = text;
     home.rootIds.push(text.id);
     const def = Object.values(s.components).find((d) => d.properties.primaryLink?.type === 'link')!;
@@ -236,7 +293,9 @@ describe('deleting a page with a replacement', () => {
     expect(uses.find((u) => u.label === 'our hours')).toMatchObject({ where: home.title, link: { anchor: 'hours' } });
     expect(uses.find((u) => u.owner.kind === 'component' && u.owner.id === def.id)?.where).toBe(`${def.name} (default)`);
     const next = applyOperations(s, [{ type: 'page.remove', pageId: contact.id, replacementPageId: home.id }]).state;
-    const span = (next.pages[home.id].nodes[text.id] as GraphNode & { text: Array<{ spans: Array<{ link?: LinkValue }> }> }).text[0].spans.find((sp) => sp.link)!;
+    const span = (
+      next.pages[home.id].nodes[text.id] as GraphNode & { text: Array<{ spans: Array<{ link?: LinkValue }> }> }
+    ).text[0].spans.find((sp) => sp.link)!;
     expect(span.link).toEqual({ type: 'page', target: home.id });
     expect(next.components[def.id].properties.primaryLink.default).toEqual({ type: 'page', target: home.id });
     expect(JSON.stringify(next)).not.toContain(contact.id);
@@ -247,7 +306,13 @@ describe('deleting a page with a replacement', () => {
     const about = pageAt(s, '/about/');
     for (const u of pageLinkUses(s, about.id)) u.link.target = s.site.homePageId;
     expect(pageLinkReferences(s, about.id)).toBe(0);
-    const self: GraphNode = { id: 'n_self', kind: 'link', label: 'Back to top', link: { type: 'page', target: about.id }, appearance: 'text' };
+    const self: GraphNode = {
+      id: 'n_self',
+      kind: 'link',
+      label: 'Back to top',
+      link: { type: 'page', target: about.id },
+      appearance: 'text'
+    };
     about.nodes[self.id] = self;
     about.rootIds.push(self.id);
     expect(pageLinkReferences(s, about.id)).toBe(0);
@@ -285,8 +350,16 @@ describe('the delete dialog’s review', () => {
   it('names an object’s link by the label beside it in the object, else by the object’s name (#1776)', () => {
     const s = fresh();
     const contact = pageAt(s, '/contact/');
-    const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'features.bento' }]).state;
-    const bento = placed.pages[s.site.homePageId].nodes[Object.keys(placed.pages[s.site.homePageId].nodes).find((id) => placed.pages[s.site.homePageId].nodes[id].kind === 'instance' && placed.components[(placed.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId]?.componentId === 'features.bento')!] as InstanceNode;
+    const placed = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'features.bento' }
+    ]).state;
+    const bento = placed.pages[s.site.homePageId].nodes[
+      Object.keys(placed.pages[s.site.homePageId].nodes).find(
+        (id) =>
+          placed.pages[s.site.homePageId].nodes[id].kind === 'instance' &&
+          placed.components[(placed.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId]?.componentId === 'features.bento'
+      )!
+    ] as InstanceNode;
     const link = { type: 'page' as const, target: contact.id };
     bento.props.featured = { ...(bento.props.featured as object), linkLabel: 'Book a visit', link };
     expect(pageLinkUses(placed, contact.id).find((u) => u.link === link)?.label).toBe('Book a visit');
@@ -300,7 +373,9 @@ describe('the delete dialog’s review', () => {
     const { contact, about } = linked;
     const { s } = footerToSection(linked.s, contact.id, 'studio-hours');
     const review = reviewPageRemoval(s, contact.id, about.id);
-    expect(review.missing.map((m) => [m.fragment, m.uses.map((u) => u.label).sort()])).toEqual([['studio-hours', ['Book a call', 'Contact']]]);
+    expect(review.missing.map((m) => [m.fragment, m.uses.map((u) => u.label).sort()])).toEqual([
+      ['studio-hours', ['Book a call', 'Contact']]
+    ]);
     expect(planPageRemoval(s, contact.id, about.id, new Map()).operations).toBeNull();
     expect(planPageRemoval(s, contact.id, about.id, new Map([['studio-hours', '']])).operations).toEqual([
       { type: 'page.remove', pageId: contact.id, replacementPageId: about.id, sectionReplacements: [{ from: 'studio-hours', to: '' }] }
@@ -309,10 +384,14 @@ describe('the delete dialog’s review', () => {
     expect(planPageRemoval(s, contact.id, about.id, new Map([['studio-hours', '#gone']])).operations).toBeNull();
     // A replacement that has the section asks nothing.
     const section = unanchored(s, about.id)[0];
-    const withId = applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'page', id: about.id }, nodeId: section.nodeId, field: 'anchor', value: 'studio-hours' }]).state;
+    const withId = applyOperations(s, [
+      { type: 'node.setContent', owner: { kind: 'page', id: about.id }, nodeId: section.nodeId, field: 'anchor', value: 'studio-hours' }
+    ]).state;
     expect(reviewPageRemoval(withId, contact.id, about.id).missing).toEqual([]);
     expect(reviewPageRemoval(withId, contact.id, withId.site.homePageId).missing).toHaveLength(1);
-    expect(planPageRemoval(withId, contact.id, about.id, new Map()).operations).toEqual([{ type: 'page.remove', pageId: contact.id, replacementPageId: about.id }]);
+    expect(planPageRemoval(withId, contact.id, about.id, new Map()).operations).toEqual([
+      { type: 'page.remove', pageId: contact.id, replacementPageId: about.id }
+    ]);
   });
 
   it('gives each chosen section its own ID in the same batch, never one another missing section still means', () => {

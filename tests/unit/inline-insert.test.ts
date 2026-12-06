@@ -48,7 +48,20 @@ function page() {
   state = made.state;
   const band = applyOperations(state, [{ type: 'component.createFromNode', owner, nodeId: closing, name: 'Closing band' }]);
   state = band.state;
-  return { state, owner, sectionDef, intro, section, closing: band.results[0].nodeId as string, row, empty, para, card: made.results[0].nodeId as string, cardDef: made.results[0].definitionId as string, bandDef: band.results[0].definitionId as string };
+  return {
+    state,
+    owner,
+    sectionDef,
+    intro,
+    section,
+    closing: band.results[0].nodeId as string,
+    row,
+    empty,
+    para,
+    card: made.results[0].nodeId as string,
+    cardDef: made.results[0].definitionId as string,
+    bandDef: band.results[0].definitionId as string
+  };
 }
 
 describe('Add buttons above and below a section of the page', () => {
@@ -121,13 +134,19 @@ describe('Add buttons above and below a section of the page', () => {
     const gone = applyOperations(p.state, [{ type: 'node.remove', owner: p.owner, nodeId: p.intro }]).state;
     expect(resolvePoint(gone, below)).toBeNull();
     // Moved inside another section, it is no longer one of the page's sections.
-    const nested = applyOperations(p.state, [{ type: 'node.move', owner: p.owner, nodeId: p.intro, parentId: p.section, slot: 'content', index: 0 }]).state;
+    const nested = applyOperations(p.state, [
+      { type: 'node.move', owner: p.owner, nodeId: p.intro, parentId: p.section, slot: 'content', index: 0 }
+    ]).state;
     expect(resolvePoint(nested, below)).toBeNull();
   });
 
   it('a placed section component gets the same, and an element inside a section gets no section buttons', () => {
     const p = page();
-    expect(addPoints(p.state, p.owner, ref(p.owner, p.closing)).filter((x) => x.role === 'section').map((x) => resolvePoint(p.state, x)?.index)).toEqual([2, 3]);
+    expect(
+      addPoints(p.state, p.owner, ref(p.owner, p.closing))
+        .filter((x) => x.role === 'section')
+        .map((x) => resolvePoint(p.state, x)?.index)
+    ).toEqual([2, 3]);
     expect(addPoints(p.state, p.owner, ref(p.owner, p.para))).toEqual([]);
   });
 });
@@ -162,7 +181,11 @@ describe('Add buttons inside a container or a slot', () => {
     expect(addPoints(p.state, p.owner, ref(p.owner, p.empty), true).map((x) => x.side)).toEqual(['inside']);
     expect(addPoints(p.state, p.owner, ref(p.owner, p.section), true).map((x) => x.side)).toEqual(['before', 'after']);
     const bare = applyOperations(p.state, [{ type: 'node.insert', owner: p.owner, parentId: null, definitionId: p.sectionDef }]);
-    expect(addPoints(bare.state, p.owner, ref(p.owner, bare.results[0].nodeId as string), true).map((x) => x.side)).toEqual(['before', 'after', 'inside']);
+    expect(addPoints(bare.state, p.owner, ref(p.owner, bare.results[0].nodeId as string), true).map((x) => x.side)).toEqual([
+      'before',
+      'after',
+      'inside'
+    ]);
   });
 
   it('a container that is gone, or a slot the component no longer declares, has no place', () => {
@@ -172,9 +195,19 @@ describe('Add buttons inside a container or a slot', () => {
     const [, , slot] = addPoints(p.state, p.owner, ref(p.owner, p.section));
     expect(resolvePoint(p.state, slot)).toEqual({ owner: p.owner, parentId: p.section, slot: 'content' });
     const defId = (home(p.state).nodes[p.section] as InstanceNode).definitionId;
-    expect(resolvePoint({ ...p.state, components: { ...p.state.components, [defId]: { ...p.state.components[defId], slots: {} } } }, slot)).toBeNull();
+    expect(
+      resolvePoint({ ...p.state, components: { ...p.state.components, [defId]: { ...p.state.components[defId], slots: {} } } }, slot)
+    ).toBeNull();
     // Another slot declared in its place is not that one.
-    expect(resolvePoint({ ...p.state, components: { ...p.state.components, [defId]: { ...p.state.components[defId], slots: { body: { label: 'Body' } } } } }, slot)).toBeNull();
+    expect(
+      resolvePoint(
+        {
+          ...p.state,
+          components: { ...p.state.components, [defId]: { ...p.state.components[defId], slots: { body: { label: 'Body' } } } }
+        },
+        slot
+      )
+    ).toBeNull();
   });
 });
 
@@ -271,13 +304,20 @@ describe('an Add button goes only where the slot it fills is plain', () => {
     const [lRoot] = listing.tree!.rootIds;
     const contentSlot = Object.values(listing.tree!.nodes).find((n) => n.kind === 'slot' && n.slot === 'content')!;
     listing.tree!.nodes.lRows = { id: 'lRows', kind: 'repeat', list: { $prop: 'rows' }, children: [contentSlot.id] };
-    for (const n of Object.values(listing.tree!.nodes)) if (n.kind === 'element') n.children = n.children.filter((c) => c !== contentSlot.id);
+    for (const n of Object.values(listing.tree!.nodes))
+      if (n.kind === 'element') n.children = n.children.filter((c) => c !== contentSlot.id);
     (listing.tree!.nodes[lRoot] as ElementNode).children.push('lRows');
     p.state.components.listing = listing;
     def.tree!.nodes.inner = { id: 'inner', kind: 'instance', definitionId: 'listing', props: {}, slots: { content: ['bodySlot'] } };
     expect(addPoints(p.state, p.owner, ref(p.owner, p.card))).toEqual([]);
     // Handed to a code component, how often it shows is up to its code.
-    p.state.components.coded = { ...structuredClone(p.state.components[sectionDef]), id: 'coded', kind: 'code', tree: undefined, source: '<section>{@render content?.()}</section>' };
+    p.state.components.coded = {
+      ...structuredClone(p.state.components[sectionDef]),
+      id: 'coded',
+      kind: 'code',
+      tree: undefined,
+      source: '<section>{@render content?.()}</section>'
+    };
     def.tree!.nodes.inner = { id: 'inner', kind: 'instance', definitionId: 'coded', props: {}, slots: { content: ['bodySlot'] } };
     expect(addPoints(p.state, p.owner, ref(p.owner, p.card))).toEqual([]);
   });
@@ -285,7 +325,12 @@ describe('an Add button goes only where the slot it fills is plain', () => {
   it('a code component placed on the page gets none inside: its code decides how often a slot shows', () => {
     const p = page();
     const sectionDef = (home(p.state).nodes[p.section] as InstanceNode).definitionId;
-    p.state.components[sectionDef] = { ...p.state.components[sectionDef], kind: 'code', tree: undefined, source: '<section>{@render content?.()}</section>' };
+    p.state.components[sectionDef] = {
+      ...p.state.components[sectionDef],
+      kind: 'code',
+      tree: undefined,
+      source: '<section>{@render content?.()}</section>'
+    };
     expect(addPoints(p.state, p.owner, ref(p.owner, p.section)).map((x) => x.side)).toEqual(['before', 'after']);
   });
 
@@ -356,9 +401,20 @@ describe('Add buttons inside the slots of a component that shows several (#657)'
         slots: { main: { label: 'Main' }, sidebar: { label: 'Sidebar', primitives: ['text'] } }
       }
     ]);
-    const [{ nodeId: placed }] = step([{ type: 'node.insert', owner, parentId: section as string, slot: 'content', definitionId: definitionId as string }]);
+    const [{ nodeId: placed }] = step([
+      { type: 'node.insert', owner, parentId: section as string, slot: 'content', definitionId: definitionId as string }
+    ]);
     const id = placed as string;
-    return { state: () => state, step, owner, section: section as string, definitionId: definitionId as string, id, placement: ref(owner, id), slot: (name: string): ElementRef => ({ ...ref(owner, id), slot: name }) };
+    return {
+      state: () => state,
+      step,
+      owner,
+      section: section as string,
+      definitionId: definitionId as string,
+      id,
+      placement: ref(owner, id),
+      slot: (name: string): ElementRef => ({ ...ref(owner, id), slot: name })
+    };
   }
   const slotList = (s: ProjectState, id: string, slot: string) => (home(s).nodes[id] as InstanceNode).slots?.[slot] ?? [];
 
@@ -393,7 +449,9 @@ describe('Add buttons inside the slots of a component that shows several (#657)'
 
   it('each slot’s list offers what that slot’s contract takes', () => {
     const p = split();
-    const [main, sidebar] = addPoints(p.state(), p.owner, p.placement).map((x) => offeredAt(p.state(), resolvePoint(p.state(), x)!, 'element').map((it) => it.name));
+    const [main, sidebar] = addPoints(p.state(), p.owner, p.placement).map((x) =>
+      offeredAt(p.state(), resolvePoint(p.state(), x)!, 'element').map((it) => it.name)
+    );
     expect(main).toEqual(expect.arrayContaining(['Paragraph', 'Image']));
     expect(sidebar).toContain('Paragraph');
     // Text only: nothing that is not text.
@@ -503,7 +561,25 @@ describe('what each Add button offers', () => {
     expect(items.some((it) => it.kind === 'section')).toBe(false);
     // The blocks (#664), in a group of their own between the basic elements and the project's components.
     const blocks = items.filter((it) => it.kind === 'block');
-    expect(blocks.map((it) => it.spec.componentId)).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed', 'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase']);
+    expect(blocks.map((it) => it.spec.componentId)).toEqual([
+      'block.feature',
+      'block.stat',
+      'block.testimonial',
+      'block.callout',
+      'block.download',
+      'block.facts',
+      'block.table',
+      'block.signup',
+      'block.video',
+      'block.audio',
+      'block.map',
+      'block.embed',
+      'shop.collection-filters',
+      'shop.product-gallery',
+      'shop.variant-selector',
+      'shop.price',
+      'shop.purchase'
+    ]);
     expect(new Set(blocks.map((it) => it.group))).toEqual(new Set(['Blocks']));
     expect(items.findIndex((it) => it.kind === 'block')).toBeGreaterThan(items.findLastIndex((it) => it.kind === 'element'));
     expect(items.findIndex((it) => it.kind === 'component')).toBeGreaterThan(items.findLastIndex((it) => it.kind === 'block'));
@@ -535,7 +611,9 @@ describe('what each Add button offers', () => {
     expect(items.some((it) => it.name === 'Paragraph')).toBe(true);
     // Unlinked, it takes a Button again.
     delete (home(p.state).nodes[p.row] as ElementNode).link;
-    expect(fitting(p.state, resolvePoint(p.state, inside)!, 'element', quickItems(p.state, 'element')).some((it) => it.name === 'Button')).toBe(true);
+    expect(
+      fitting(p.state, resolvePoint(p.state, inside)!, 'element', quickItems(p.state, 'element')).some((it) => it.name === 'Button')
+    ).toBe(true);
   });
 
   it('between sections, leaves out a section component that cannot stand at the page’s top level, and keeps the theme’s', () => {
@@ -554,12 +632,21 @@ describe('what each Add button offers', () => {
     expect(offered.some((it) => it.spec.definitionId === p.bandDef)).toBe(true);
     // Inside a container, every item is tried.
     const [inside] = addPoints(p.state, p.owner, ref(p.owner, p.row));
-    expect(offeredAt(p.state, resolvePoint(p.state, inside)!, 'element').map((it) => it.key)).toEqual(fitting(p.state, resolvePoint(p.state, inside)!, 'element', quickItems(p.state, 'element')).map((it) => it.key));
+    expect(offeredAt(p.state, resolvePoint(p.state, inside)!, 'element').map((it) => it.key)).toEqual(
+      fitting(p.state, resolvePoint(p.state, inside)!, 'element', quickItems(p.state, 'element')).map((it) => it.key)
+    );
   });
 
   it('leaves out the shared header and footer, and code components outside Developer mode', () => {
     const p = page();
-    const code = { ...p.state.components[p.cardDef], id: 'code-card', name: 'Code card', kind: 'code' as const, tree: undefined, source: '<div></div>' };
+    const code = {
+      ...p.state.components[p.cardDef],
+      id: 'code-card',
+      name: 'Code card',
+      kind: 'code' as const,
+      tree: undefined,
+      source: '<div></div>'
+    };
     const state: ProjectState = { ...p.state, components: { ...p.state.components, [code.id]: code } };
     expect(quickItems(state, 'element').some((it) => it.spec.definitionId === code.id)).toBe(false);
     expect(quickItems(state, 'element', true).some((it) => it.spec.definitionId === code.id)).toBe(true);

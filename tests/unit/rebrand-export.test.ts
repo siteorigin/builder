@@ -17,7 +17,8 @@ vi.mock('electron', () => ({
   shell: { showItemInFolder: () => undefined },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {
-    showOpenDialog: async () => (env.chosen.length ? { canceled: false, filePaths: [env.chosen.shift()!] } : { canceled: true, filePaths: [] }),
+    showOpenDialog: async () =>
+      env.chosen.length ? { canceled: false, filePaths: [env.chosen.shift()!] } : { canceled: true, filePaths: [] },
     showSaveDialog: async () => ({ canceled: true })
   },
   utilityProcess: { fork: () => undefined }
@@ -87,11 +88,18 @@ describe('exporting a renamed project (#2755)', () => {
     const dir = await amberJoinery();
     // The author's own label for this copy, which names the first client too.
     const manifest = json(dir, 'siteorigin.project.json');
-    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ ...manifest, workingCopyName: 'Amber Joinery for Blue Finch' }, null, 2) + '\n');
+    writeFileSync(
+      join(dir, 'siteorigin.project.json'),
+      JSON.stringify({ ...manifest, workingCopyName: 'Amber Joinery for Blue Finch' }, null, 2) + '\n'
+    );
     const c = await open(dir);
-    for (const name of ['Blue Finch Pottery', 'Blue Finch Ceramics']) expect((await c.apply({ operations: [{ type: 'site.update', name }] })).ok).toBe(true);
+    for (const name of ['Blue Finch Pottery', 'Blue Finch Ceramics'])
+      expect((await c.apply({ operations: [{ type: 'site.update', name }] })).ok).toBe(true);
     // The project's own file follows the rename at once; its package keeps its name until a copy is handed on.
-    expect(json(dir, 'siteorigin.project.json')).toMatchObject({ name: 'Blue Finch Ceramics', workingCopyName: 'Amber Joinery for Blue Finch' });
+    expect(json(dir, 'siteorigin.project.json')).toMatchObject({
+      name: 'Blue Finch Ceramics',
+      workingCopyName: 'Amber Joinery for Blue Finch'
+    });
     expect(json(dir, 'package.json').name).toBe('amber-joinery');
     const zip = join(temp('out'), 'blue-finch-source.zip');
     const r = await c.exportSourceTo(zip, 'zip');
@@ -107,7 +115,10 @@ describe('exporting a renamed project (#2755)', () => {
     const [folder] = readdirSync(parent);
     const unpacked = join(parent, folder);
     for (const file of META) expect(readFileSync(join(unpacked, file), 'utf8'), file).not.toMatch(/amber/i);
-    expect(json(unpacked, 'siteorigin.project.json')).toMatchObject({ name: 'Blue Finch Ceramics', generatedPackageName: 'blue-finch-ceramics' });
+    expect(json(unpacked, 'siteorigin.project.json')).toMatchObject({
+      name: 'Blue Finch Ceramics',
+      generatedPackageName: 'blue-finch-ceramics'
+    });
     expect(json(unpacked, 'siteorigin.project.json')).not.toHaveProperty('workingCopyName');
     // The sender's copy keeps its label and its package as they were.
     expect(json(dir, 'siteorigin.project.json').workingCopyName).toBe('Amber Joinery for Blue Finch');
@@ -118,7 +129,11 @@ describe('exporting a renamed project (#2755)', () => {
     // Nothing else of either file changes: the lockfile still locks exactly what package.json asks for.
     const template = { pkg: json(TEMPLATE, 'package.json'), lock: json(TEMPLATE, 'package-lock.json') };
     expect({ ...pkg, name: template.pkg.name }).toEqual(template.pkg);
-    expect({ ...lock, name: template.lock.name, packages: { ...lock.packages, '': { ...lock.packages[''], name: template.lock.name } } }).toEqual(template.lock);
+    expect({
+      ...lock,
+      name: template.lock.name,
+      packages: { ...lock.packages, '': { ...lock.packages[''], name: template.lock.name } }
+    }).toEqual(template.lock);
     expect(readFileSync(join(unpacked, 'package.json'), 'utf8')).toMatch(/^\{\n\t"name": "blue-finch-ceramics",\n/);
 
     // Opened and renamed again, it hands on its own next name the same way.
@@ -126,7 +141,11 @@ describe('exporting a renamed project (#2755)', () => {
     expect((await reopened.apply({ operations: [{ type: 'site.update', name: 'Wren & Kiln' }] })).ok).toBe(true);
     const again = join(temp('out'), 'wren');
     expect((await reopened.exportSourceTo(again)).ok).toBe(true);
-    expect([json(again, 'siteorigin.project.json').name, json(again, 'package.json').name, json(again, 'package-lock.json').name]).toEqual(['Wren & Kiln', 'wren-and-kiln', 'wren-and-kiln']);
+    expect([json(again, 'siteorigin.project.json').name, json(again, 'package.json').name, json(again, 'package-lock.json').name]).toEqual([
+      'Wren & Kiln',
+      'wren-and-kiln',
+      'wren-and-kiln'
+    ]);
   });
 
   it('keeps a package name of the developer’s own, its lockfile following it, and drops the record of the one the app gave it', async () => {
@@ -138,7 +157,11 @@ describe('exporting a renamed project (#2755)', () => {
     const out = join(temp('out'), 'source');
     expect((await c.exportSourceTo(out)).ok).toBe(true);
     const lock = json(out, 'package-lock.json');
-    expect([json(out, 'package.json').name, lock.name, lock.packages[''].name]).toEqual(['@blue-finch/site', '@blue-finch/site', '@blue-finch/site']);
+    expect([json(out, 'package.json').name, lock.name, lock.packages[''].name]).toEqual([
+      '@blue-finch/site',
+      '@blue-finch/site',
+      '@blue-finch/site'
+    ]);
     expect(json(out, 'siteorigin.project.json')).not.toHaveProperty('generatedPackageName');
     for (const file of META) expect(readFileSync(join(out, file), 'utf8'), file).not.toMatch(/amber/i);
   });
@@ -176,23 +199,28 @@ describe('nameExportedProject (#2755)', () => {
     expect(json(same, 'siteorigin.project.json').name).toBe('amber joinery');
   });
 
-  it.skipIf(process.platform === 'win32')('renames a read-only or private package file with its permissions, and leaves a lockfile with a name of its own byte for byte', async () => {
-    const amber = createStarterState('blank', 'Amber Joinery', false);
-    amber.manifest.generatedPackageName = 'amber-joinery';
-    const blue = renamed(amber, 'Blue Finch');
-    const dest = staged(amber, 'amber-joinery');
-    chmodSync(join(dest, 'package.json'), 0o444);
-    chmodSync(join(dest, 'package-lock.json'), 0o600);
-    await nameExportedProject(dest, blue);
-    expect([json(dest, 'package.json').name, json(dest, 'package-lock.json').name]).toEqual(['blue-finch', 'blue-finch']);
-    expect([statSync(join(dest, 'package.json')).mode & 0o777, statSync(join(dest, 'package-lock.json')).mode & 0o777]).toEqual([0o444, 0o600]);
-    // A developer's package whose lockfile already names it (written compactly, as no rewrite would) is left alone.
-    const own = staged(amber, '@blue-finch/site');
-    const compact = JSON.stringify({ ...json(own, 'package-lock.json'), name: '@blue-finch/site' });
-    writeFileSync(join(own, 'package-lock.json'), compact);
-    await nameExportedProject(own, blue);
-    expect(readFileSync(join(own, 'package-lock.json'), 'utf8')).toBe(compact);
-  });
+  it.skipIf(process.platform === 'win32')(
+    'renames a read-only or private package file with its permissions, and leaves a lockfile with a name of its own byte for byte',
+    async () => {
+      const amber = createStarterState('blank', 'Amber Joinery', false);
+      amber.manifest.generatedPackageName = 'amber-joinery';
+      const blue = renamed(amber, 'Blue Finch');
+      const dest = staged(amber, 'amber-joinery');
+      chmodSync(join(dest, 'package.json'), 0o444);
+      chmodSync(join(dest, 'package-lock.json'), 0o600);
+      await nameExportedProject(dest, blue);
+      expect([json(dest, 'package.json').name, json(dest, 'package-lock.json').name]).toEqual(['blue-finch', 'blue-finch']);
+      expect([statSync(join(dest, 'package.json')).mode & 0o777, statSync(join(dest, 'package-lock.json')).mode & 0o777]).toEqual([
+        0o444, 0o600
+      ]);
+      // A developer's package whose lockfile already names it (written compactly, as no rewrite would) is left alone.
+      const own = staged(amber, '@blue-finch/site');
+      const compact = JSON.stringify({ ...json(own, 'package-lock.json'), name: '@blue-finch/site' });
+      writeFileSync(join(own, 'package-lock.json'), compact);
+      await nameExportedProject(own, blue);
+      expect(readFileSync(join(own, 'package-lock.json'), 'utf8')).toBe(compact);
+    }
+  );
 
   it('keeps the name the Business starter wrote its sample text with only while that text is still there', async () => {
     const amber = createStarterState('business', 'Amber Joinery', false);

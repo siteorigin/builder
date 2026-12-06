@@ -5,9 +5,16 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
 import type { AssetRecord, EntryDoc, ProjectState } from '@shared/types';
 
-vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' }, addEventListener: () => undefined, removeEventListener: () => undefined });
+vi.stubGlobal('window', {
+  builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' },
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined
+});
 const opened: unknown[][] = [];
-vi.mock('../../src/renderer/src/lib/actions', async (original) => ({ ...(await original<object>()), openPost: async (...args: unknown[]) => (opened.push(args), true) }));
+vi.mock('../../src/renderer/src/lib/actions', async (original) => ({
+  ...(await original<object>()),
+  openPost: async (...args: unknown[]) => (opened.push(args), true)
+}));
 
 interface Place {
   icon: string;
@@ -25,13 +32,33 @@ beforeAll(async () => {
   ({ placesOf, linkChanges } = await load('../../src/renderer/src/panels/AssetsPanel'));
 });
 
-const pdf: AssetRecord = { id: 'a_menu', name: 'Menu', file: 'static/assets/menu-1a2b3c4d.pdf', mime: 'application/pdf', bytes: 10, hash: 'hash-menu', kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' };
+const pdf: AssetRecord = {
+  id: 'a_menu',
+  name: 'Menu',
+  file: 'static/assets/menu-1a2b3c4d.pdf',
+  mime: 'application/pdf',
+  bytes: 10,
+  hash: 'hash-menu',
+  kind: 'document',
+  createdAt: '2026-01-01T00:00:00.000Z'
+};
 const link = { type: 'document' as const, target: pdf.id };
 const linked = (words: string) => ({ text: words, link: { ...link } });
 
 function journal() {
   const state = applyOperations(createStarterState('blank', 'Studio', false), [{ type: 'asset.add', asset: pdf }]).state;
-  const entry = (id: string, title: string, rest: Partial<EntryDoc>): EntryDoc => ({ schemaVersion: 1, id, slug: id, title, publishedAt: '2026-01-01', draft: false, terms: {}, values: {}, body: [], ...rest });
+  const entry = (id: string, title: string, rest: Partial<EntryDoc>): EntryDoc => ({
+    schemaVersion: 1,
+    id,
+    slug: id,
+    title,
+    publishedAt: '2026-01-01',
+    draft: false,
+    terms: {},
+    values: {},
+    body: [],
+    ...rest
+  });
   // Written straight into the state: the counting and the listing both read it as it is.
   state.collections = {
     posts: {
@@ -39,7 +66,10 @@ function journal() {
         schemaVersion: 1,
         id: 'posts',
         name: 'Journal',
-        fields: { download: { type: 'link', label: 'Download', default: { ...link } }, note: { type: 'richtext', label: 'Note', default: [] } }
+        fields: {
+          download: { type: 'link', label: 'Download', default: { ...link } },
+          note: { type: 'richtext', label: 'Note', default: [] }
+        }
       },
       entries: {
         en_text: entry('en_text', 'Spring menu', {
@@ -104,9 +134,16 @@ describe('where a document is linked from', () => {
     state.assets.assets[next.id] = next;
     state.collections.posts.settings.sourceId = 'src_journal';
     const places = placesOf(state, pdf.id);
-    expect(places.filter((p) => p.synced).map((p) => p.where).sort()).toEqual(['Autumn menu', 'Spring menu']);
+    expect(
+      places
+        .filter((p) => p.synced)
+        .map((p) => p.where)
+        .sort()
+    ).toEqual(['Autumn menu', 'Spring menu']);
     expect(linkChanges(places)).toEqual({ editable: false, synced: true });
-    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: pdf.id, withAssetId: next.id }])).toThrow(/synced from an external source/);
+    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: pdf.id, withAssetId: next.id }])).toThrow(
+      /synced from an external source/
+    );
   });
 
   it('moves the links the rows list, in defaults, fields and text', () => {

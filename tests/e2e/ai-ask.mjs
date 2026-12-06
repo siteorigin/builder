@@ -17,7 +17,13 @@ try {
   const launched = await launch(WORK);
   app = launched.app;
   const { win, errors } = launched;
-  await win.evaluate((baseURL) => window.builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } } }), server.baseURL);
+  await win.evaluate(
+    (baseURL) =>
+      window.builder.app.setSettings({
+        ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } }
+      }),
+    server.baseURL
+  );
   await win.reload();
   await win.waitForSelector('.welcome');
 
@@ -25,16 +31,29 @@ try {
   const log = () => win.locator('.chat-log');
   const posts = () => server.requests.filter((r) => r.method === 'POST');
   const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-  const apply = (operations) => win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Author edit' }), operations);
+  const apply = (operations) =>
+    win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Author edit' }), operations);
   const HOURS = 'Tuesday to Saturday, 10am – 4pm';
   const PATH = 'Contact → Contact details → Content → Contact methods → Hours → Value';
   // Ordinary Markdown a model may answer with (#813), none of which may be read as typed.
-  const CODE = '<script>\n\tlet { hours } = $props();\n</script>\n\n<p class="a-line-long-enough-to-run-past-the-edge-of-the-panel">{hours}</p>';
+  const CODE =
+    '<script>\n\tlet { hours } = $props();\n</script>\n\n<p class="a-line-long-enough-to-run-past-the-edge-of-the-panel">{hours}</p>';
   const MARKDOWN = [
-    '```svelte', CODE, '```', '',
-    '| Page | Sections |', '| --- | --- |', '| Contact | *two* |', '',
-    '> quoted _words_ and ~~struck~~ ones', '', '---', '',
-    '7. **`Header`**', '   - logo', '8. Footer'
+    '```svelte',
+    CODE,
+    '```',
+    '',
+    '| Page | Sections |',
+    '| --- | --- |',
+    '| Contact | *two* |',
+    '',
+    '> quoted _words_ and ~~struck~~ ones',
+    '',
+    '---',
+    '',
+    '7. **`Header`**',
+    '   - logo',
+    '8. Footer'
   ].join('\n');
 
   step('a business site with its own studio hours, viewed on Home');
@@ -44,13 +63,21 @@ try {
   const nodeId = contact.rootIds.find((id) => snap.state.components[contact.nodes[id].definitionId]?.componentId === 'contact.details');
   const hours = contact.nodes[nodeId].props.items.find((i) => i.label === 'Hours');
   const owner = { kind: 'page', id: contact.id };
-  assert.equal((await apply([{ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: hours.id, value: { value: HOURS } }])).ok, true);
+  assert.equal(
+    (await apply([{ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: hours.id, value: { value: HOURS } }])).ok,
+    true
+  );
   await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Home/));
 
   step('the composer asks a read-only question');
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
-  assert.equal(await message().getAttribute('placeholder'), 'What would you like to change?', 'a new message is an edit unless the author chooses Ask');
+  assert.equal(
+    await message().getAttribute('placeholder'),
+    'What would you like to change?',
+    'a new message is an edit unless the author chooses Ask'
+  );
   await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
   await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
   assert.equal(await message().getAttribute('placeholder'), 'What would you like to know?');
@@ -60,10 +87,16 @@ try {
   // The first reply takes a moment, as a real model would, so the question is still running.
   server.script(
     { ...envelopeReply('read_page', { pageId: contact.id }, 'Reading the Contact page'), delayMs: 3000 },
-    envelopeReply('locate_field', { target: { kind: 'prop', owner, nodeId, prop: 'items', itemId: hours.id, field: 'value' } }, 'Finding the field'),
+    envelopeReply(
+      'locate_field',
+      { target: { kind: 'prop', owner, nodeId, prop: 'items', itemId: hours.id, field: 'value' } },
+      'Finding the field'
+    ),
     envelopeReply('finish', { message: `The hours read “${HOURS}”. Change them at ${PATH}.\n\n${MARKDOWN}` })
   );
-  await message().fill('Read the actual Contact page and tell me the current studio hours exactly as written. Tell me where in the editor I can change those hours myself. Please leave the site unchanged.');
+  await message().fill(
+    'Read the actual Contact page and tell me the current studio hours exactly as written. Tell me where in the editor I can change those hours myself. Please leave the site unchanged.'
+  );
   await message().press('Enter');
   await win.locator('.canvas-notice.ai-run', { hasText: 'reading the site' }).waitFor({ timeout: 15000 });
   assert.doesNotMatch(await win.locator('.canvas-notice.ai-run').innerText(), /editing this site/);
@@ -109,12 +142,25 @@ try {
   const fits = await log().evaluate((el) => el.scrollWidth <= el.clientWidth);
   assert.ok(fits, 'long code scrolls in its own block, not the whole panel');
   // The model heard the exact path and value from the app, and was never offered a way to change the site.
-  assert.ok(JSON.stringify(posts()[2].body.messages).includes(PATH.replaceAll('→', '\\u2192')) || JSON.stringify(posts()[2].body.messages).includes(PATH), 'locate_field gave the model the path');
-  for (const p of posts()) assert.doesNotMatch(JSON.stringify(p.body), /apply_operations|apply_source_patch|upsert_page_with_sections|update_site_brand|update_selected_props|edit_selected_list|style_selected_element|request_wider_scope/);
+  assert.ok(
+    JSON.stringify(posts()[2].body.messages).includes(PATH.replaceAll('→', '\\u2192')) ||
+      JSON.stringify(posts()[2].body.messages).includes(PATH),
+    'locate_field gave the model the path'
+  );
+  for (const p of posts())
+    assert.doesNotMatch(
+      JSON.stringify(p.body),
+      /apply_operations|apply_source_patch|upsert_page_with_sections|update_site_brand|update_selected_props|edit_selected_list|style_selected_element|request_wider_scope/
+    );
   // It can still check the site without changing it (#1409).
-  for (const name of ['validate_project', 'inspect_layout']) assert.ok(JSON.stringify(posts()[0].body.response_format).includes(`"${name}"`), `a question is offered ${name}`);
+  for (const name of ['validate_project', 'inspect_layout'])
+    assert.ok(JSON.stringify(posts()[0].body.response_format).includes(`"${name}"`), `a question is offered ${name}`);
   snap = await snapshot();
-  assert.equal(snap.state.pages[contact.id].nodes[nodeId].props.heading, 'Visit the studio', 'the author’s edit made during the question is kept');
+  assert.equal(
+    snap.state.pages[contact.id].nodes[nodeId].props.heading,
+    'Visit the studio',
+    'the author’s edit made during the question is kept'
+  );
   await win.locator('.chat').screenshot({ path: join(SHOTS, 'ai-ask-answer.png') });
 
   step('Open in inspector opens Contact, selects Contact details, opens Content and Hours, and focuses Value');
@@ -128,7 +174,11 @@ try {
   await eventually(async () => {
     const focused = await win.evaluate(() => {
       const el = document.activeElement;
-      return { field: el?.closest('[data-field]')?.getAttribute('data-field'), item: el?.closest('.list-editor-body')?.id, value: el?.value };
+      return {
+        field: el?.closest('[data-field]')?.getAttribute('data-field'),
+        item: el?.closest('.list-editor-body')?.id,
+        value: el?.value
+      };
     });
     assert.deepEqual(focused, { field: 'value', item: `list-item-${hours.id}`, value: HOURS });
   });
@@ -139,11 +189,16 @@ try {
 
   step('once the row is gone, the same button says so and nothing moves');
   assert.equal((await apply([{ type: 'instance.listRemove', owner, nodeId, prop: 'items', itemId: hours.id }])).ok, true);
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await log().getByRole('button', { name: 'Open in inspector' }).click();
   await win.locator('.toast', { hasText: 'Value can no longer be opened' }).waitFor();
   assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/);
-  assert.equal(await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed'), 'true', 'the AI column stays open; nothing moves');
+  assert.equal(
+    await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed'),
+    'true',
+    'the AI column stays open; nothing moves'
+  );
 
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;

@@ -2,7 +2,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /** A README without its handover section (#2134), which is written from the project itself. */
 const withoutHandoverSection = (text: string): string => text.replace(/\n## Handover: services and accounts\n[\s\S]*?(?=\n## )/, '');
-import { chmodSync, linkSync, mkdtempSync, mkdirSync, promises as fsPromises, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync, existsSync, symlinkSync } from 'node:fs';
+import {
+  chmodSync,
+  linkSync,
+  mkdtempSync,
+  mkdirSync,
+  promises as fsPromises,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+  existsSync,
+  symlinkSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -39,7 +53,8 @@ import {
   locationKeptNote,
   locationRemovedNote,
   namesFile,
-  NameMatcher, namesIn,
+  NameMatcher,
+  namesIn,
   namesWholeFile,
   omittedAssetsWarning,
   readLibraryImage,
@@ -61,7 +76,25 @@ import {
 } from '../../src/main/export';
 import { sha } from '../../src/main/project/fsutil';
 import { cleanPhoto } from '../../src/main/project/photo-metadata';
-import { EOI, IMAGE_DATA, JFIF, PNG_SIG, IHDR, IDAT, IEND, SOI, app, ascii, cameraExif, chunk, exifSeg, geotaggedJpeg, readTiff, seg, tiff } from './fixtures/photos';
+import {
+  EOI,
+  IMAGE_DATA,
+  JFIF,
+  PNG_SIG,
+  IHDR,
+  IDAT,
+  IEND,
+  SOI,
+  app,
+  ascii,
+  cameraExif,
+  chunk,
+  exifSeg,
+  geotaggedJpeg,
+  readTiff,
+  seg,
+  tiff
+} from './fixtures/photos';
 
 /**
  * The ZIP writer's compressor runs as normal, but a test can see every input it was given and hold one: `hold`
@@ -121,7 +154,12 @@ function readZip(buf: Buffer, methods = new Map<string, number>()): Map<string, 
     const body = method === 8 ? inflateRawSync(data) : Buffer.from(data);
     expect(crc32(body) >>> 0).toBe(crc);
     expect(body.length).toBe(size);
-    const local = [buf.readUInt16LE(offset + 8), buf.readUInt32LE(offset + 14), buf.readUInt32LE(offset + 18), buf.readUInt32LE(offset + 22)];
+    const local = [
+      buf.readUInt16LE(offset + 8),
+      buf.readUInt32LE(offset + 14),
+      buf.readUInt32LE(offset + 18),
+      buf.readUInt32LE(offset + 22)
+    ];
     expect(local, `${name}: the local header agrees with the central one`).toEqual([method, crc, csize, size]);
     out.set(name, body);
     methods.set(name, method);
@@ -207,7 +245,8 @@ describe('ZIP export', () => {
     const out = temp();
     const zip = join(out, 'site.zip');
     writeFileSync(zip, 'previous export');
-    compressor.hold = (input, finish) => input.toString() === 'second entry' && (setImmediate(() => finish(new Error('compressor failed'))), true);
+    compressor.hold = (input, finish) =>
+      input.toString() === 'second entry' && (setImmediate(() => finish(new Error('compressor failed'))), true);
     await expect(zipDirectory(src, zip)).rejects.toThrow('compressor failed');
     expect(compressor.inputs.map(String)).toEqual(['first entry, written before the failure', 'second entry']);
     expect(readFileSync(zip, 'utf8')).toBe('previous export');
@@ -218,7 +257,21 @@ describe('ZIP export', () => {
     const src = temp();
     // Deliberately compressible content, so only the file type decides. Each file starts with its own name.
     const body = (f: string) => `${f}\n${'x'.repeat(20000)}`;
-    const media = ['photo.png', 'PHOTO.JPG', 'img/hero.jpeg', 'img/hero-480.webp', 'img/hero.avif', 'anim.gif', 'fonts/inter.woff2', 'fonts/old.woff', 'clip.mp4', 'clip.webm', 'audio.mp3', 'data.json.gz', 'app.js.br'];
+    const media = [
+      'photo.png',
+      'PHOTO.JPG',
+      'img/hero.jpeg',
+      'img/hero-480.webp',
+      'img/hero.avif',
+      'anim.gif',
+      'fonts/inter.woff2',
+      'fonts/old.woff',
+      'clip.mp4',
+      'clip.webm',
+      'audio.mp3',
+      'data.json.gz',
+      'app.js.br'
+    ];
     // A ZIP may hold stored entries, so it is compressed like any other file.
     const text = ['index.html', 'logo.svg', 'app.css', 'data.json', 'bundle.zip'];
     for (const f of [...media, ...text]) write(src, f, body(f));
@@ -256,7 +309,19 @@ describe('ZIP export', () => {
 });
 
 describe('website export assets', () => {
-  const image = (id: string, file: string, variants: string[] = []): AssetRecord => ({ id, name: `${id}.${file.split('.').pop()}`, file, mime: file.endsWith('.jpg') ? 'image/jpeg' : 'image/svg+xml', bytes: 1, width: 1000, height: 500, hash: 'x', kind: 'image', variants: variants.map((f, i) => ({ width: Number(/-(\d+)w\./.exec(f)?.[1] ?? 480 * (i + 1)), file: f })), createdAt: '' });
+  const image = (id: string, file: string, variants: string[] = []): AssetRecord => ({
+    id,
+    name: `${id}.${file.split('.').pop()}`,
+    file,
+    mime: file.endsWith('.jpg') ? 'image/jpeg' : 'image/svg+xml',
+    bytes: 1,
+    width: 1000,
+    height: 500,
+    hash: 'x',
+    kind: 'image',
+    variants: variants.map((f, i) => ({ width: Number(/-(\d+)w\./.exec(f)?.[1] ?? 480 * (i + 1)), file: f })),
+    createdAt: ''
+  });
   /** Put an asset into the first image slot of the home page. */
   const place = (state: ProjectState, assetId: string) => {
     const home = state.pages[state.site.homePageId];
@@ -276,9 +341,16 @@ describe('website export assets', () => {
     state.site.baseUrl = 'https://example.com';
     const assets: AssetRecord[] = [
       // Its WebP set, which the page offers before the JPEG copies, ships with it.
-      image('placed', 'static/assets/big-sketch-12345678.jpg', ['static/assets/big-sketch-12345678-480w.jpg', 'static/assets/big-sketch-12345678-480w.webp', 'static/assets/big-sketch-12345678-1000w.webp']),
+      image('placed', 'static/assets/big-sketch-12345678.jpg', [
+        'static/assets/big-sketch-12345678-480w.jpg',
+        'static/assets/big-sketch-12345678-480w.webp',
+        'static/assets/big-sketch-12345678-1000w.webp'
+      ]),
       // Never placed: its name is part of the placed file's name, which must not count as a use.
-      image('draft', 'static/assets/sketch-12345678.jpg', ['static/assets/sketch-12345678-480w.jpg', 'static/assets/sketch-12345678-1000w.webp']),
+      image('draft', 'static/assets/sketch-12345678.jpg', [
+        'static/assets/sketch-12345678-480w.jpg',
+        'static/assets/sketch-12345678-1000w.webp'
+      ]),
       image('favicon', 'static/assets/mark-aaaaaaaa.svg'),
       image('social', 'static/assets/share-bbbbbbbb.svg'),
       image('coded', 'static/assets/gallery-cccccccc.svg'),
@@ -287,20 +359,38 @@ describe('website export assets', () => {
       image('partial', 'static/assets/banner-77777777.svg', ['static/assets/banner-77777777-480w.svg']),
       // A library file named before the importer added hashes: still the library's, so still left out when unused.
       image('legacy', 'static/assets/old-draft.svg'),
-      { id: 'font', name: 'Brand Sans', file: 'static/assets/brand-sans-eeeeeeee.woff2', mime: 'font/woff2', bytes: 1, hash: 'x', kind: 'font', createdAt: '', font: { family: 'Brand Sans', weight: '400', style: 'normal' } }
+      {
+        id: 'font',
+        name: 'Brand Sans',
+        file: 'static/assets/brand-sans-eeeeeeee.woff2',
+        mime: 'font/woff2',
+        bytes: 1,
+        hash: 'x',
+        kind: 'font',
+        createdAt: '',
+        font: { family: 'Brand Sans', weight: '400', style: 'normal' }
+      }
     ];
     for (const a of assets) state.assets.assets[a.id] = a;
     place(state, 'placed');
     state.tokens.overrides['font.display'] = "'Brand Sans', sans-serif";
     state.site.favicon = 'favicon';
     state.site.socialImage = 'social';
-    state.components['code.x'] = { ...Object.values(state.components)[0], id: 'code.x', kind: 'code', sourcePath: 'src/lib/siteorigin/custom/Gallery.svelte', source: '<img src="/assets/gallery-cccccccc.svg" alt="" /><img src="/assets/no-record-ffffffff.svg" alt="" /><img src="/assets/banner-77777777-480w.svg" alt="" />' };
+    state.components['code.x'] = {
+      ...Object.values(state.components)[0],
+      id: 'code.x',
+      kind: 'code',
+      sourcePath: 'src/lib/siteorigin/custom/Gallery.svelte',
+      source:
+        '<img src="/assets/gallery-cccccccc.svg" alt="" /><img src="/assets/no-record-ffffffff.svg" alt="" /><img src="/assets/banner-77777777-480w.svg" alt="" />'
+    };
     expect(assetUsages(state).draft, 'the panel shows the draft as not used').toBeUndefined();
 
     const dir = temp();
     for (const [path, text] of generateProject(state)) write(dir, path, text);
     for (const a of assets) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) write(dir, f, '<svg/>');
-    for (const f of ['static/assets/no-record-ffffffff.svg', 'static/assets/deleted-99999999.svg', 'static/assets/my-own-file.pdf']) write(dir, f, 'x');
+    for (const f of ['static/assets/no-record-ffffffff.svg', 'static/assets/deleted-99999999.svg', 'static/assets/my-own-file.pdf'])
+      write(dir, f, 'x');
     write(dir, 'static/site.webmanifest', JSON.stringify({ icons: [{ src: '/assets/app-icon-dddddddd.svg' }] }));
     // The authoring documents list every asset, and the README is not part of the site: neither is a use.
     write(dir, 'siteorigin/assets.json', JSON.stringify(state.assets));
@@ -310,7 +400,14 @@ describe('website export assets', () => {
     const omitted = await pruneWebsiteAssets(dir, state);
     const left = (f: string) => existsSync(join(dir, f));
     expect(omitted.map((a) => a.id).sort()).toEqual(['draft', 'legacy']);
-    for (const f of ['static/assets/sketch-12345678.jpg', 'static/assets/sketch-12345678-480w.jpg', 'static/assets/sketch-12345678-1000w.webp', 'static/assets/old-draft.svg', 'static/assets/deleted-99999999.svg', 'static/assets/banner-77777777.svg'])
+    for (const f of [
+      'static/assets/sketch-12345678.jpg',
+      'static/assets/sketch-12345678-480w.jpg',
+      'static/assets/sketch-12345678-1000w.webp',
+      'static/assets/old-draft.svg',
+      'static/assets/deleted-99999999.svg',
+      'static/assets/banner-77777777.svg'
+    ])
       expect(left(f), f).toBe(false);
     for (const f of [
       'static/assets/big-sketch-12345678.jpg',
@@ -328,19 +425,48 @@ describe('website export assets', () => {
       'siteorigin/assets.json'
     ])
       expect(left(f), f).toBe(true);
-    expect(omittedAssetsWarning(omitted)).toBe("Left out of the website because no page or code refers to them: draft.jpg, legacy.svg. They stay in the project's assets.");
+    expect(omittedAssetsWarning(omitted)).toBe(
+      "Left out of the website because no page or code refers to them: draft.jpg, legacy.svg. They stay in the project's assets."
+    );
   });
 
   it('#1402: ships the pictures a collection index browses, never a file its entries only name in a field', async () => {
     let state = createStarterState('business', 'Test', false);
-    const photo = image('photo', 'static/assets/house-22222222.jpg', ['static/assets/house-22222222-480w.jpg', 'static/assets/house-22222222-480w.webp', 'static/assets/house-22222222-1000w.webp']);
-    const offer: AssetRecord = { id: 'offer', name: 'offer.pdf', file: 'static/assets/offer-33333333.pdf', mime: 'application/pdf', bytes: 1, hash: 'x', kind: 'document', createdAt: '' };
+    const photo = image('photo', 'static/assets/house-22222222.jpg', [
+      'static/assets/house-22222222-480w.jpg',
+      'static/assets/house-22222222-480w.webp',
+      'static/assets/house-22222222-1000w.webp'
+    ]);
+    const offer: AssetRecord = {
+      id: 'offer',
+      name: 'offer.pdf',
+      file: 'static/assets/offer-33333333.pdf',
+      mime: 'application/pdf',
+      bytes: 1,
+      hash: 'x',
+      kind: 'document',
+      createdAt: ''
+    };
     state.assets.assets.photo = photo;
     state.assets.assets.offer = offer;
     state = applyOperations(state, [
       // Its entries' pages show no custom field: the note is only sorted by.
-      { type: 'collection.create', collectionId: 'homes', route: '/homes/', fields: { note: { type: 'string', label: 'Note' } }, browse: { sort: ['field.note'] } },
-      { type: 'entry.create', collectionId: 'homes', entryId: 'en_house', title: 'House', draft: false, featuredImage: 'photo', values: { note: 'See offer-33333333.pdf' } }
+      {
+        type: 'collection.create',
+        collectionId: 'homes',
+        route: '/homes/',
+        fields: { note: { type: 'string', label: 'Note' } },
+        browse: { sort: ['field.note'] }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'homes',
+        entryId: 'en_house',
+        title: 'House',
+        draft: false,
+        featuredImage: 'photo',
+        values: { note: 'See offer-33333333.pdf' }
+      }
     ] as EditOperation[]).state;
     const files = generateProject(state);
     const index = 'src/lib/siteorigin/runtime/collections/homes.js';
@@ -380,28 +506,87 @@ describe('website export assets', () => {
 
   it("#1730: ships the pictures an index's own design browses, never a file a browsed listing's entries only name in a field", async () => {
     let state = createStarterState('business', 'Test', false);
-    const photo = image('photo', 'static/assets/house-22222222.jpg', ['static/assets/house-22222222-480w.jpg', 'static/assets/house-22222222-480w.webp', 'static/assets/house-22222222-1000w.webp']);
-    const offer: AssetRecord = { id: 'offer', name: 'offer.pdf', file: 'static/assets/offer-33333333.pdf', mime: 'application/pdf', bytes: 1, hash: 'x', kind: 'document', createdAt: '' };
+    const photo = image('photo', 'static/assets/house-22222222.jpg', [
+      'static/assets/house-22222222-480w.jpg',
+      'static/assets/house-22222222-480w.webp',
+      'static/assets/house-22222222-1000w.webp'
+    ]);
+    const offer: AssetRecord = {
+      id: 'offer',
+      name: 'offer.pdf',
+      file: 'static/assets/offer-33333333.pdf',
+      mime: 'application/pdf',
+      bytes: 1,
+      hash: 'x',
+      kind: 'document',
+      createdAt: ''
+    };
     state.assets.assets.photo = photo;
     state.assets.assets.offer = offer;
     const homeOwner = { kind: 'page' as const, id: state.site.homePageId };
     state = applyOperations(state, [
       // One to a page of the index: the house with the picture is on its second page. Its note is only sorted by.
-      { type: 'collection.create', collectionId: 'homes', route: '/homes/', pageSize: 1, fields: { note: { type: 'string', label: 'Note' } }, browse: { sort: ['field.note'] } },
-      { type: 'entry.create', collectionId: 'homes', entryId: 'en_house', title: 'House', draft: false, publishedAt: '2026-01-01', featuredImage: 'photo', values: { note: 'See offer-33333333.pdf' } },
-      { type: 'entry.create', collectionId: 'homes', entryId: 'en_flat', title: 'Flat', draft: false, publishedAt: '2026-02-01', values: { note: 'Ask us' } },
+      {
+        type: 'collection.create',
+        collectionId: 'homes',
+        route: '/homes/',
+        pageSize: 1,
+        fields: { note: { type: 'string', label: 'Note' } },
+        browse: { sort: ['field.note'] }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'homes',
+        entryId: 'en_house',
+        title: 'House',
+        draft: false,
+        publishedAt: '2026-01-01',
+        featuredImage: 'photo',
+        values: { note: 'See offer-33333333.pdf' }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'homes',
+        entryId: 'en_flat',
+        title: 'Flat',
+        draft: false,
+        publishedAt: '2026-02-01',
+        values: { note: 'Ask us' }
+      },
       { type: 'collection.update', collectionId: 'homes', archiveTemplate: 'start' }
     ] as EditOperation[]).state;
     // The design's loop shows each entry's picture.
     const layout = state.collections.homes.settings.archiveTemplate!;
     const card = Object.values(layout.nodes).find((n) => n.kind === 'repeat')!.children[0];
-    const placed = applyOperations(state, [{ type: 'node.insert', owner: { kind: 'archive', id: 'homes' }, parentId: card, primitive: 'image' }] as EditOperation[]);
-    state = applyOperations(placed.state, [{ type: 'node.setBinding', owner: { kind: 'archive', id: 'homes' }, nodeId: placed.results[0].nodeId as string, field: 'image', binding: { $item: 'featuredImage' } }] as EditOperation[]).state;
+    const placed = applyOperations(state, [
+      { type: 'node.insert', owner: { kind: 'archive', id: 'homes' }, parentId: card, primitive: 'image' }
+    ] as EditOperation[]);
+    state = applyOperations(placed.state, [
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'archive', id: 'homes' },
+        nodeId: placed.results[0].nodeId as string,
+        field: 'image',
+        binding: { $item: 'featuredImage' }
+      }
+    ] as EditOperation[]).state;
     // Home lists the houses' titles, which visitors sort by the note.
-    const box = applyOperations(state, [{ type: 'node.insert', owner: homeOwner, parentId: null, primitive: 'container' }] as EditOperation[]);
-    const loop = applyOperations(box.state, [{ type: 'node.insert', owner: homeOwner, parentId: box.results[0].nodeId as string, primitive: 'repeat', query: { collectionId: 'homes' } }] as EditOperation[]);
+    const box = applyOperations(state, [
+      { type: 'node.insert', owner: homeOwner, parentId: null, primitive: 'container' }
+    ] as EditOperation[]);
+    const loop = applyOperations(box.state, [
+      {
+        type: 'node.insert',
+        owner: homeOwner,
+        parentId: box.results[0].nodeId as string,
+        primitive: 'repeat',
+        query: { collectionId: 'homes' }
+      }
+    ] as EditOperation[]);
     const loopId = loop.results[0].nodeId as string;
-    const title = applyOperations(loop.state, [{ type: 'node.insert', owner: homeOwner, parentId: loopId, primitive: 'heading', text: 'x' }] as EditOperation[]);
+    const title = applyOperations(loop.state, [
+      { type: 'node.insert', owner: homeOwner, parentId: loopId, primitive: 'heading', text: 'x' }
+    ] as EditOperation[]);
     state = applyOperations(title.state, [
       { type: 'node.setBinding', owner: homeOwner, nodeId: title.results[0].nodeId as string, field: 'text', binding: { $item: 'title' } },
       { type: 'node.setRepeatSource', owner: homeOwner, nodeId: loopId, source: { $query: { collectionId: 'homes' }, browse: true } }
@@ -437,15 +622,29 @@ describe('website export assets', () => {
     expect(existsSync(join(sepDir, offer.file))).toBe(false);
     // A declaration of that name in code of the author's is code, and the file it names ships.
     const authored = temp();
-    write(authored, 'src/lib/menu.js', `export function menu() {\n\tconst so_browse_0 = '/assets/offer-33333333.pdf';\n\treturn so_browse_0;\n}\n`);
+    write(
+      authored,
+      'src/lib/menu.js',
+      `export function menu() {\n\tconst so_browse_0 = '/assets/offer-33333333.pdf';\n\treturn so_browse_0;\n}\n`
+    );
     write(authored, offer.file, 'x');
     await pruneWebsiteAssets(authored, state);
     expect(existsSync(join(authored, offer.file))).toBe(true);
     // Nor in a code component, even one converted from a design's file that keeps its note and reads such rows.
     const converted = structuredClone(state);
-    converted.components.cmp_rows = { id: 'cmp_rows', kind: 'code', name: 'Rows', properties: {}, source: '' } as unknown as ComponentDefinition;
+    converted.components.cmp_rows = {
+      id: 'cmp_rows',
+      kind: 'code',
+      name: 'Rows',
+      properties: {},
+      source: ''
+    } as unknown as ComponentDefinition;
     const rows = temp();
-    write(rows, defFile(converted.components.cmp_rows), `<!-- Generated by SiteOrigin Builder from siteorigin/components/cmp_rows/component.json. -->\n<script>\n\tconst so_browse_0 = [{"id":"a","i":0,"values":{"file":"offer-33333333.pdf"}}];\n</script>\n<a href={so_browse_0[0].values.file}>Offer</a>\n`);
+    write(
+      rows,
+      defFile(converted.components.cmp_rows),
+      `<!-- Generated by SiteOrigin Builder from siteorigin/components/cmp_rows/component.json. -->\n<script>\n\tconst so_browse_0 = [{"id":"a","i":0,"values":{"file":"offer-33333333.pdf"}}];\n</script>\n<a href={so_browse_0[0].values.file}>Offer</a>\n`
+    );
     write(rows, offer.file, 'x');
     await pruneWebsiteAssets(rows, converted);
     expect(existsSync(join(rows, offer.file))).toBe(true);
@@ -453,9 +652,13 @@ describe('website export assets', () => {
 
   it('lists every asset it left out, and says nothing when it left none out', () => {
     expect(omittedAssetsWarning([])).toBeUndefined();
-    expect(omittedAssetsWarning([image('a', 'static/assets/a-aaaaaaaa.svg')])).toBe("Left out of the website because no page or code refers to it: a.svg. It stays in the project's assets.");
+    expect(omittedAssetsWarning([image('a', 'static/assets/a-aaaaaaaa.svg')])).toBe(
+      "Left out of the website because no page or code refers to it: a.svg. It stays in the project's assets."
+    );
     const many = ['g', 'b', 'f', 'a', 'e', 'c', 'd'].map((n) => image(n, `static/assets/${n}-aaaaaaaa.svg`));
-    expect(omittedAssetsWarning(many)).toBe("Left out of the website because no page or code refers to them: a.svg, b.svg, c.svg, d.svg, e.svg, f.svg, g.svg. They stay in the project's assets.");
+    expect(omittedAssetsWarning(many)).toBe(
+      "Left out of the website because no page or code refers to them: a.svg, b.svg, c.svg, d.svg, e.svg, f.svg, g.svg. They stay in the project's assets."
+    );
   });
 
   it('reads nothing and removes nothing when the library is empty', async () => {
@@ -468,12 +671,29 @@ describe('website export assets', () => {
   it('#1450: names the files only drafts use, a draft photo whole, and never one the website or nothing uses', async () => {
     let state = createStarterState('business', 'Test', false);
     state.site.baseUrl = 'https://example.com';
-    const doc = (id: string, file: string, mime: string): AssetRecord => ({ id, name: `${id} file`, file, mime, bytes: 1, hash: 'x', kind: 'document', createdAt: '' });
+    const doc = (id: string, file: string, mime: string): AssetRecord => ({
+      id,
+      name: `${id} file`,
+      file,
+      mime,
+      bytes: 1,
+      hash: 'x',
+      kind: 'document',
+      createdAt: ''
+    });
     const assets: AssetRecord[] = [
       // On the draft only: held whole, with the AVIF copy its page never names (there is no full-width AVIF to offer).
-      image('sketch', 'static/assets/sketch-12345678.jpg', ['static/assets/sketch-12345678-480w.jpg', 'static/assets/sketch-12345678-480w.webp', 'static/assets/sketch-12345678-1000w.webp', 'static/assets/sketch-12345678-480w.avif']),
+      image('sketch', 'static/assets/sketch-12345678.jpg', [
+        'static/assets/sketch-12345678-480w.jpg',
+        'static/assets/sketch-12345678-480w.webp',
+        'static/assets/sketch-12345678-1000w.webp',
+        'static/assets/sketch-12345678-480w.avif'
+      ]),
       // On the draft, and public code shows its narrow copy: that copy stays for the website, the rest is held.
-      image('banner', 'static/assets/banner-77777777.jpg', ['static/assets/banner-77777777-480w.webp', 'static/assets/banner-77777777-1000w.webp']),
+      image('banner', 'static/assets/banner-77777777.jpg', [
+        'static/assets/banner-77777777-480w.webp',
+        'static/assets/banner-77777777-1000w.webp'
+      ]),
       // Nothing uses it: it stays, as the editable project keeps its library.
       image('spare', 'static/assets/spare-aaaaaaaa.svg'),
       // Linked from the draft; the older format beside it, with the same name before its extension, is used by nothing.
@@ -482,7 +702,10 @@ describe('website export assets', () => {
       // Shown only by a component of the project's own that the draft alone places.
       image('boxed', 'static/assets/gallery-cccccccc.svg'),
       // Used by nothing by its ID; only one of its copies is named below, by the drafts' text alone.
-      image('leaflet', 'static/assets/leaflet-dddddddd.jpg', ['static/assets/leaflet-dddddddd-480w.webp', 'static/assets/leaflet-dddddddd-1000w.webp'])
+      image('leaflet', 'static/assets/leaflet-dddddddd.jpg', [
+        'static/assets/leaflet-dddddddd-480w.webp',
+        'static/assets/leaflet-dddddddd-1000w.webp'
+      ])
     ];
     const draft = { kind: 'page' as const, id: 'pg_draft01' };
     state = applyOperations(state, [
@@ -501,21 +724,35 @@ describe('website export assets', () => {
       { type: 'component.createFromNode', owner: draft, nodeId: 'n_box', name: 'Gallery box' }
     ] as EditOperation[]).state;
     const base = { ...Object.values(state.components)[0], kind: 'code', tree: undefined };
-    state.components['code.public'] = { ...base, id: 'code.public', name: 'Strip', sourcePath: 'src/lib/siteorigin/custom/Strip.svelte', source: '<img src="/assets/banner-77777777-480w.webp" alt="" />' } as ComponentDefinition;
-    state = applyOperations(state, [{ type: 'node.insert', owner: { kind: 'page', id: state.site.homePageId }, definitionId: 'code.public', newNodeId: 'n_strip' }] as EditOperation[]).state;
+    state.components['code.public'] = {
+      ...base,
+      id: 'code.public',
+      name: 'Strip',
+      sourcePath: 'src/lib/siteorigin/custom/Strip.svelte',
+      source: '<img src="/assets/banner-77777777-480w.webp" alt="" />'
+    } as ComponentDefinition;
+    state = applyOperations(state, [
+      { type: 'node.insert', owner: { kind: 'page', id: state.site.homePageId }, definitionId: 'code.public', newNodeId: 'n_strip' }
+    ] as EditOperation[]).state;
 
     // The project's generated files, with the drafts, left out as an export leaves them: what the drafts add to them
     // is what leaveOutDrafts gives back.
     const dir = temp();
     const full = generateProject(state, { instrument: false });
     for (const [path, text] of full) write(dir, path, text);
-    write(dir, 'siteorigin/generated-manifest.json', JSON.stringify({ files: Object.fromEntries([...full].map(([path, text]) => [path, sha(text)])) }));
+    write(
+      dir,
+      'siteorigin/generated-manifest.json',
+      JSON.stringify({ files: Object.fromEntries([...full].map(([path, text]) => [path, sha(text)])) })
+    );
     for (const a of assets) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) write(dir, f, 'x');
     write(dir, 'siteorigin/assets.json', JSON.stringify(state.assets));
     const drafts = new Map<string, string>();
     await leaveOutDrafts(dir, state, undefined, drafts);
     expect(existsSync(join(dir, 'src/routes/soon/+page.svelte')), 'the copy has no page for the draft').toBe(false);
-    expect(drafts.get('src/routes/soon/+page.svelte'), 'the draft’s page is among what the drafts add').toBe(full.get('src/routes/soon/+page.svelte'));
+    expect(drafts.get('src/routes/soon/+page.svelte'), 'the draft’s page is among what the drafts add').toBe(
+      full.get('src/routes/soon/+page.svelte')
+    );
 
     const held = [
       'static/assets/banner-77777777-1000w.webp',
@@ -537,15 +774,28 @@ describe('website export assets', () => {
     // index's words are no use, and a file no record lists is never held, since an opening would never put it back.
     write(dir, 'static/assets/stray-eeeeeeee.svg', 'x');
     const named = new Map([
-      ['src/routes/soon/+page.svelte', '<a href="/assets/spare-aaaaaaaa.svg">Spare</a><img src="/assets/leaflet-dddddddd-480w.webp" alt="" /><img src="/assets/stray-eeeeeeee.svg" alt="" />'],
+      [
+        'src/routes/soon/+page.svelte',
+        '<a href="/assets/spare-aaaaaaaa.svg">Spare</a><img src="/assets/leaflet-dddddddd-480w.webp" alt="" /><img src="/assets/stray-eeeeeeee.svg" alt="" />'
+      ],
       [`${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`, 'export default ["offer-1a2b3c4d.doc"];']
     ]);
     expect(await draftOnlyAssetFiles(dir, state, named)).toEqual(
-      [...held, 'static/assets/leaflet-dddddddd-1000w.webp', 'static/assets/leaflet-dddddddd-480w.webp', 'static/assets/leaflet-dddddddd.jpg', 'static/assets/spare-aaaaaaaa.svg'].sort()
+      [
+        ...held,
+        'static/assets/leaflet-dddddddd-1000w.webp',
+        'static/assets/leaflet-dddddddd-480w.webp',
+        'static/assets/leaflet-dddddddd.jpg',
+        'static/assets/spare-aaaaaaaa.svg'
+      ].sort()
     );
     // Code of the published site's that imports the component only the draft places makes it the website's, and its picture too.
     const box = Object.values(state.components).find((d) => d.name === 'Gallery box')!;
-    write(dir, 'src/lib/Showcase.svelte', `<script>\n\timport Box from '#lib/${defFile(box).replace(/^src\/lib\//, '')}';\n</script>\n\n<Box />\n`);
+    write(
+      dir,
+      'src/lib/Showcase.svelte',
+      `<script>\n\timport Box from '#lib/${defFile(box).replace(/^src\/lib\//, '')}';\n</script>\n\n<Box />\n`
+    );
     expect(await draftOnlyAssetFiles(dir, state, drafts)).toEqual(held.filter((f) => f !== 'static/assets/gallery-cccccccc.svg'));
     rmSync(join(dir, 'src/lib/Showcase.svelte'));
     // On a disk that ignores case, the copy may spell a record's file otherwise: it is still that record's.
@@ -568,12 +818,19 @@ describe('website export assets', () => {
     // Cropped from its source, and shown only on the draft: a build of the handoff must not serve the uncropped picture.
     const cropped: AssetRecord = {
       ...image('cropped', 'static/assets/team-5e6f7a8b.jpg', ['static/assets/team-5e6f7a8b-480w.webp']),
-      edit: { rotate: 0, crop: { x: 0, y: 0, width: 500, height: 250 }, source: { file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1, hash: 'y', width: 1000, height: 500 } }
+      edit: {
+        rotate: 0,
+        crop: { x: 0, y: 0, width: 500, height: 250 },
+        source: { file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1, hash: 'y', width: 1000, height: 500 }
+      }
     };
     // Cropped too, and on the published home page: its source stays where it is, for the project to go back to.
     const shown: AssetRecord = {
       ...image('shown', 'static/assets/hall-9a9a9a9a.jpg'),
-      edit: { rotate: 90, source: { file: 'static/assets/hall-0b0b0b0b.jpg', mime: 'image/jpeg', bytes: 1, hash: 'z', width: 500, height: 1000 } }
+      edit: {
+        rotate: 90,
+        source: { file: 'static/assets/hall-0b0b0b0b.jpg', mime: 'image/jpeg', bytes: 1, hash: 'z', width: 500, height: 1000 }
+      }
     };
     const draft = { kind: 'page' as const, id: 'pg_draft01' };
     const home = { kind: 'page' as const, id: state.site.homePageId };
@@ -589,17 +846,38 @@ describe('website export assets', () => {
     const dir = temp();
     const full = generateProject(state, { instrument: false });
     for (const [path, text] of full) write(dir, path, text);
-    write(dir, 'siteorigin/generated-manifest.json', JSON.stringify({ files: Object.fromEntries([...full].map(([path, text]) => [path, sha(text)])) }));
-    for (const a of [cropped, shown]) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file), a.edit!.source.file]) write(dir, f, 'x');
+    write(
+      dir,
+      'siteorigin/generated-manifest.json',
+      JSON.stringify({ files: Object.fromEntries([...full].map(([path, text]) => [path, sha(text)])) })
+    );
+    for (const a of [cropped, shown])
+      for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file), a.edit!.source.file]) write(dir, f, 'x');
     write(dir, 'siteorigin/assets.json', JSON.stringify(state.assets));
     const drafts = new Map<string, string>();
     await leaveOutDrafts(dir, state, undefined, drafts);
-    expect(await draftOnlyAssetFiles(dir, state, drafts)).toEqual(['static/assets/team-1a2b3c4d.jpg', 'static/assets/team-5e6f7a8b-480w.webp', 'static/assets/team-5e6f7a8b.jpg']);
+    expect(await draftOnlyAssetFiles(dir, state, drafts)).toEqual([
+      'static/assets/team-1a2b3c4d.jpg',
+      'static/assets/team-5e6f7a8b-480w.webp',
+      'static/assets/team-5e6f7a8b.jpg'
+    ]);
   });
 });
 
 describe('website photo privacy', () => {
-  const photo = (id: string, name: string, file: string, variants: string[] = []): AssetRecord => ({ id, name, file, mime: 'image/jpeg', bytes: 1, width: 2000, height: 1200, hash: 'x', kind: 'image', variants: variants.map((f, i) => ({ width: Number(/-(\d+)w\./.exec(f)?.[1] ?? 480 * (i + 1)), file: f })), createdAt: '' });
+  const photo = (id: string, name: string, file: string, variants: string[] = []): AssetRecord => ({
+    id,
+    name,
+    file,
+    mime: 'image/jpeg',
+    bytes: 1,
+    width: 2000,
+    height: 1200,
+    hash: 'x',
+    kind: 'image',
+    variants: variants.map((f, i) => ({ width: Number(/-(\d+)w\./.exec(f)?.[1] ?? 480 * (i + 1)), file: f })),
+    createdAt: ''
+  });
   const plainJpeg = () => Buffer.concat([SOI, JFIF, IMAGE_DATA, EOI]);
   const writeBytes = (root: string, rel: string, data: Buffer) => {
     mkdirSync(join(root, rel, '..'), { recursive: true });
@@ -608,7 +886,10 @@ describe('website photo privacy', () => {
 
   it('cleans every image visitors can download, gives copies their credits, and leaves the rest alone', async () => {
     const state = createStarterState('blank', 'Test', false);
-    const hero = photo('hero', 'Client house', 'static/assets/house-11111111.jpg', ['static/assets/house-11111111-480w.jpg', 'static/assets/house-11111111-960w.jpg']);
+    const hero = photo('hero', 'Client house', 'static/assets/house-11111111.jpg', [
+      'static/assets/house-11111111-480w.jpg',
+      'static/assets/house-11111111-960w.jpg'
+    ]);
     const plain = photo('plain', 'Logo photo', 'static/assets/logo-22222222.jpg');
     state.assets.assets = { hero, plain };
     const dir = temp();
@@ -624,7 +905,11 @@ describe('website photo privacy', () => {
     state.assets.assets.banner = banner;
     writeBytes(dir, banner.file, geotaggedJpeg());
     writeBytes(dir, banner.variants![0].file, plainJpeg());
-    write(dir, 'src/routes/+page.svelte', '<img src="/assets/house-11111111.jpg" srcset="/assets/house-11111111-480w.jpg 480w, /assets/house-11111111-960w.jpg 960w" alt="" /><img src="/assets/logo-22222222.jpg" alt="" />');
+    write(
+      dir,
+      'src/routes/+page.svelte',
+      '<img src="/assets/house-11111111.jpg" srcset="/assets/house-11111111-480w.jpg 480w, /assets/house-11111111-960w.jpg 960w" alt="" /><img src="/assets/logo-22222222.jpg" alt="" />'
+    );
     write(dir, 'src/lib/siteorigin/custom/Banner.svelte', '<img src="/assets/garden-33333333-480w.jpg" alt="" />');
 
     // The order the website export uses: credits first, then pruning, which removes the garden original.
@@ -633,7 +918,10 @@ describe('website photo privacy', () => {
     expect(existsSync(join(dir, banner.file))).toBe(false);
     const before = readFileSync(join(dir, plain.file));
     const result = await cleanWebsitePhotos(dir, state, credits);
-    expect(result).toEqual({ located: ['Client house', 'src/lib/siteorigin/custom/team.jpeg', 'static/downloads/photo', 'static/og.png'], failed: [] });
+    expect(result).toEqual({
+      located: ['Client house', 'src/lib/siteorigin/custom/team.jpeg', 'static/downloads/photo', 'static/og.png'],
+      failed: []
+    });
 
     for (const f of [hero.file, 'static/og.png', 'src/lib/siteorigin/custom/team.jpeg', 'static/downloads/photo']) {
       const bytes = readFileSync(join(dir, f));
@@ -651,7 +939,9 @@ describe('website photo privacy', () => {
     }
     // Nothing private and no credits to give: left byte for byte.
     expect(readFileSync(join(dir, plain.file)).equals(before)).toBe(true);
-    expect(readFileSync(join(dir, 'src/lib/siteorigin/custom/Banner.svelte'), 'utf8')).toBe('<img src="/assets/garden-33333333-480w.jpg" alt="" />');
+    expect(readFileSync(join(dir, 'src/lib/siteorigin/custom/Banner.svelte'), 'utf8')).toBe(
+      '<img src="/assets/garden-33333333-480w.jpg" alt="" />'
+    );
   });
 
   it('names every image it could not clean, by asset name or path', async () => {
@@ -664,14 +954,20 @@ describe('website photo privacy', () => {
     write(dir, 'static/readme.txt', 'plain text');
     const result = await cleanWebsitePhotos(dir, state, new Map());
     expect(result.failed).toEqual(['Broken scan', 'static/notes.jpg']);
-    expect(uncleanablePhotosMessage(result.failed)).toBe('Photo location and camera details couldn’t be removed from Broken scan and static/notes.jpg, so the website was not exported. Replace them with a JPEG, PNG or WebP copy and export again.');
+    expect(uncleanablePhotosMessage(result.failed)).toBe(
+      'Photo location and camera details couldn’t be removed from Broken scan and static/notes.jpg, so the website was not exported. Replace them with a JPEG, PNG or WebP copy and export again.'
+    );
   });
 
   it('cleans every image in a finished build, and names what it cannot clean or rewrite', async () => {
     const dir = temp();
     const clean = cleanPhoto(geotaggedJpeg())!.data;
     // From a package: a comment holding an address, which no flag would report, still goes.
-    writeBytes(dir, '_app/immutable/assets/pkg.abc123.jpg', Buffer.concat([SOI, seg(0xfe, Buffer.from('12 Main St')), JFIF, IMAGE_DATA, EOI]));
+    writeBytes(
+      dir,
+      '_app/immutable/assets/pkg.abc123.jpg',
+      Buffer.concat([SOI, seg(0xfe, Buffer.from('12 Main St')), JFIF, IMAGE_DATA, EOI])
+    );
     writeBytes(dir, 'assets/already-clean.jpg', clean);
     writeBytes(dir, 'downloads/photo', geotaggedJpeg());
     write(dir, 'assets/broken.png', 'not a png');
@@ -707,7 +1003,11 @@ describe('website photo privacy', () => {
 
   it('rewrites a page’s precompressed copies with it, and keeps its other bytes exactly', async () => {
     const dir = temp();
-    const page = Buffer.concat([Buffer.from('<meta charset="windows-1252"><p>Caf\xe9</p><img src="data:image/jpeg;base64,', 'latin1'), Buffer.from(geotaggedJpeg().toString('base64')), Buffer.from('">')]);
+    const page = Buffer.concat([
+      Buffer.from('<meta charset="windows-1252"><p>Caf\xe9</p><img src="data:image/jpeg;base64,', 'latin1'),
+      Buffer.from(geotaggedJpeg().toString('base64')),
+      Buffer.from('">')
+    ]);
     writeBytes(dir, 'index.html', page);
     writeBytes(dir, 'index.html.br', brotliCompressSync(page));
     writeBytes(dir, 'index.html.gz', gzipSync(page));
@@ -737,18 +1037,21 @@ describe('website photo privacy', () => {
     expect(readFileSync(join(dir, 'disguised.html')).toString('latin1')).not.toContain('SERIAL');
   });
 
-  it.skipIf(process.platform === 'win32')('names a built file it cannot read as an image first, then as a file that can hold one', async () => {
-    const dir = temp();
-    write(dir, 'a.png', 'not a png');
-    write(dir, 'b.css', `.x{background:url(data:image/png;base64,${Buffer.from('not a png').toString('base64')})}`);
-    write(dir, 'c.html', '<html></html>');
-    chmodSync(join(dir, 'c.html'), 0o000);
-    try {
-      expect(await cleanBuiltSite(dir)).toEqual(process.getuid?.() === 0 ? ['a.png', 'b.css'] : ['a.png', 'c.html', 'b.css', 'c.html']);
-    } finally {
-      chmodSync(join(dir, 'c.html'), 0o644);
+  it.skipIf(process.platform === 'win32')(
+    'names a built file it cannot read as an image first, then as a file that can hold one',
+    async () => {
+      const dir = temp();
+      write(dir, 'a.png', 'not a png');
+      write(dir, 'b.css', `.x{background:url(data:image/png;base64,${Buffer.from('not a png').toString('base64')})}`);
+      write(dir, 'c.html', '<html></html>');
+      chmodSync(join(dir, 'c.html'), 0o000);
+      try {
+        expect(await cleanBuiltSite(dir)).toEqual(process.getuid?.() === 0 ? ['a.png', 'b.css'] : ['a.png', 'c.html', 'b.css', 'c.html']);
+      } finally {
+        chmodSync(join(dir, 'c.html'), 0o644);
+      }
     }
-  });
+  );
 
   it('replaces a built file linked from elsewhere instead of writing through the link', async () => {
     const dir = temp();
@@ -759,7 +1062,9 @@ describe('website photo privacy', () => {
     expect(await cleanBuiltSite(dir)).toEqual([]);
     expect(readFileSync(outside).equals(geotaggedJpeg())).toBe(true);
     expect(readFileSync(join(dir, 'assets/linked.jpg')).toString('latin1')).not.toContain('SERIAL');
-    expect(builtPhotosMessage(['a.png'])).toBe('a.png in the built website couldn’t be checked for location and device details, so the website was not exported.');
+    expect(builtPhotosMessage(['a.png'])).toBe(
+      'a.png in the built website couldn’t be checked for location and device details, so the website was not exported.'
+    );
   });
 
   it('reads a library image only from a regular file directly in static/assets', async () => {
@@ -777,7 +1082,10 @@ describe('website photo privacy', () => {
 
   it('names the library photos an editable project keeps with their location', async () => {
     const state = createStarterState('blank', 'Test', false);
-    state.assets.assets = { a: photo('a', 'Kitchen', 'static/assets/kitchen-44444444.jpg'), b: photo('b', 'Logo', 'static/assets/logo-55555555.jpg') };
+    state.assets.assets = {
+      a: photo('a', 'Kitchen', 'static/assets/kitchen-44444444.jpg'),
+      b: photo('b', 'Logo', 'static/assets/logo-55555555.jpg')
+    };
     const dir = temp();
     writeBytes(dir, 'static/assets/kitchen-44444444.jpg', geotaggedJpeg());
     writeBytes(dir, 'static/assets/logo-55555555.jpg', plainJpeg());
@@ -786,20 +1094,54 @@ describe('website photo privacy', () => {
 
   it('words the export notes for one photo and for several', () => {
     expect(locationRemovedNote([])).toBeUndefined();
-    expect(locationRemovedNote(['Kitchen'])).toBe('The website leaves out where Kitchen was taken. The original in your project keeps its location.');
-    expect(locationRemovedNote(['Hall', 'Kitchen', 'Patio'])).toBe('The website leaves out where these photos were taken: Hall, Kitchen and Patio. The originals in your project keep their locations.');
+    expect(locationRemovedNote(['Kitchen'])).toBe(
+      'The website leaves out where Kitchen was taken. The original in your project keeps its location.'
+    );
+    expect(locationRemovedNote(['Hall', 'Kitchen', 'Patio'])).toBe(
+      'The website leaves out where these photos were taken: Hall, Kitchen and Patio. The originals in your project keep their locations.'
+    );
     expect(locationKeptNote([])).toBeUndefined();
-    expect(locationKeptNote(['Kitchen'])).toBe('Kitchen still records where it was taken. The editable project keeps photos exactly as imported; export Website files to leave locations out.');
-    expect(locationKeptNote(['Hall', 'Kitchen'])).toBe('Hall and Kitchen still record where they were taken. The editable project keeps photos exactly as imported; export Website files to leave locations out.');
+    expect(locationKeptNote(['Kitchen'])).toBe(
+      'Kitchen still records where it was taken. The editable project keeps photos exactly as imported; export Website files to leave locations out.'
+    );
+    expect(locationKeptNote(['Hall', 'Kitchen'])).toBe(
+      'Hall and Kitchen still record where they were taken. The editable project keeps photos exactly as imported; export Website files to leave locations out.'
+    );
   });
 });
 
 describe('source export helpers', () => {
   it('keeps every library image, used or not, but no deleted image, private file or link', async () => {
     const state = createStarterState('business', 'Test', false);
-    state.assets.assets['a1'] = { id: 'a1', name: 'Kept', file: 'static/assets/kept-aaaaaaaa.jpg', mime: 'image/jpeg', bytes: 1, width: 1000, height: 500, hash: 'x', kind: 'image', variants: [{ width: 480, file: 'static/assets/kept-aaaaaaaa-480w.jpg' }], createdAt: '' };
+    state.assets.assets['a1'] = {
+      id: 'a1',
+      name: 'Kept',
+      file: 'static/assets/kept-aaaaaaaa.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 1000,
+      height: 500,
+      hash: 'x',
+      kind: 'image',
+      variants: [{ width: 480, file: 'static/assets/kept-aaaaaaaa-480w.jpg' }],
+      createdAt: ''
+    };
     const src = temp();
-    for (const f of ['static/assets/kept-aaaaaaaa.jpg', 'static/assets/kept-aaaaaaaa-480w.jpg', 'static/assets/deleted-bbbbbbbb.jpg', 'static/assets/deleted-bbbbbbbb-480w.jpg', 'static/assets/used-by-code-cccccccc.png', 'static/assets/drafted-eeeeeeee.png', 'static/assets/fed-ffffffff.png', 'static/assets/my-own-file.pdf', 'static/assets/docs/guide-dddddddd.pdf', 'static/favicon.svg', 'src/routes/+page.svelte', '.env', 'package.json'])
+    for (const f of [
+      'static/assets/kept-aaaaaaaa.jpg',
+      'static/assets/kept-aaaaaaaa-480w.jpg',
+      'static/assets/deleted-bbbbbbbb.jpg',
+      'static/assets/deleted-bbbbbbbb-480w.jpg',
+      'static/assets/used-by-code-cccccccc.png',
+      'static/assets/drafted-eeeeeeee.png',
+      'static/assets/fed-ffffffff.png',
+      'static/assets/my-own-file.pdf',
+      'static/assets/docs/guide-dddddddd.pdf',
+      'static/favicon.svg',
+      'src/routes/+page.svelte',
+      '.env',
+      'package.json'
+    ])
       write(src, f, f);
     write(src, 'src/lib/components/X.svelte', '<img src="/assets/used-by-code-cccccccc.png" alt="" />');
     // A draft's authoring document names one deleted image, a source's converter another (#1391).
@@ -808,7 +1150,11 @@ describe('source export helpers', () => {
     const dest = join(temp(), 'out');
     await copyProjectSource(src, dest);
     write(dest, 'siteorigin/sources/feed/converter.mjs', "export default (item) => ({ ...item, image: '/assets/fed-ffffffff.png' });");
-    expect((await leaveOutRetiredAssets(dest, state, { authoring: false })).sort()).toEqual(['static/assets/deleted-bbbbbbbb-480w.jpg', 'static/assets/deleted-bbbbbbbb.jpg', 'static/assets/drafted-eeeeeeee.png']);
+    expect((await leaveOutRetiredAssets(dest, state, { authoring: false })).sort()).toEqual([
+      'static/assets/deleted-bbbbbbbb-480w.jpg',
+      'static/assets/deleted-bbbbbbbb.jpg',
+      'static/assets/drafted-eeeeeeee.png'
+    ]);
     expect(existsSync(join(dest, 'static/assets/kept-aaaaaaaa.jpg'))).toBe(true);
     expect(existsSync(join(dest, 'static/assets/kept-aaaaaaaa-480w.jpg'))).toBe(true);
     expect(existsSync(join(dest, 'static/assets/deleted-bbbbbbbb.jpg'))).toBe(false);
@@ -843,16 +1189,65 @@ describe('source export helpers', () => {
     const catalogue = doc('catalogue-feed', `title,file\nListed,/assets/${basename(listing.rel)}\n`, 'csv');
     const unlisted = doc('unlisted', 'Unlisted download.');
     const stale = doc('stale-feed', `title,file\nUnlisted,/assets/${basename(unlisted.rel)}\n`, 'csv');
-    const record = (id: string, file: string, variants?: string[]) => ({ id, name: id, file, mime: 'application/pdf', bytes: 1, hash: 'x', kind: 'document' as const, createdAt: '', ...(variants ? { variants: variants.map((f) => ({ width: 480, file: f })) } : {}) });
+    const record = (id: string, file: string, variants?: string[]) => ({
+      id,
+      name: id,
+      file,
+      mime: 'application/pdf',
+      bytes: 1,
+      hash: 'x',
+      kind: 'document' as const,
+      createdAt: '',
+      ...(variants ? { variants: variants.map((f) => ({ width: 480, file: f })) } : {})
+    });
     // The project holds the guide, the price list, a picture (without the copy it has on disk) and one recorded under
     // another spelling of the folder; the folder's asset document (the one the copy carries) the guide, the briefing
     // and a picture with its copies, one of them by other hash characters. Its original name is a file on the
     // author's computer, which happens to share a retired picture's name.
-    state.assets.assets = { g: record('g', current.rel), p: record('p', prices.rel), l: record('l', 'static/assets/lib-8192a3b4.jpg'), u: record('u', 'static/Assets/upper-c5d6e7f8.jpg') };
+    state.assets.assets = {
+      g: record('g', current.rel),
+      p: record('p', prices.rel),
+      l: record('l', 'static/assets/lib-8192a3b4.jpg'),
+      u: record('u', 'static/Assets/upper-c5d6e7f8.jpg')
+    };
     const src = temp();
-    write(src, 'siteorigin/assets.json', JSON.stringify({ assets: { g: { ...record('g', current.rel), originalName: 'old-5e6f7081.png' }, b: record('b', briefing.rel), h: record('h', 'static/assets/hall2-92a3b4c5.jpg', ['static/assets/hall2-92a3b4c5-480w.webp', 'static/assets/hall2-small-b4c5d6e7-480w.webp']) } }));
-    for (const d of [current, retired, briefing, prices, offer, card, catalogued, redirected, listing, catalogue, unlisted, stale]) write(src, d.rel, d.text);
-    const media = ['icon-1a2b3c4d.png', 'hall-2b3c4d5e.jpg', 'map-3c4d5e6f.svg', 'sketch-4d5e6f70.png', 'old-5e6f7081.png', 'deleted-6f708192.jpg', 'deleted-6f708192-480w.webp', 'linked-708192a3.png', 'lib-8192a3b4.jpg', 'lib-8192a3b4-960w.webp', 'hall2-92a3b4c5.jpg', 'hall2-92a3b4c5-480w.webp', 'photo-9a8b7c6d.jpg', 'photo-9a8b7c6d-480w.webp', 'binary-a3b4c5d6.png', 'hall2-small-b4c5d6e7-480w.webp', 'upper-c5d6e7f8.jpg', 'feed-d6e7f809.png', 'texture-e7f8091a.png'];
+    write(
+      src,
+      'siteorigin/assets.json',
+      JSON.stringify({
+        assets: {
+          g: { ...record('g', current.rel), originalName: 'old-5e6f7081.png' },
+          b: record('b', briefing.rel),
+          h: record('h', 'static/assets/hall2-92a3b4c5.jpg', [
+            'static/assets/hall2-92a3b4c5-480w.webp',
+            'static/assets/hall2-small-b4c5d6e7-480w.webp'
+          ])
+        }
+      })
+    );
+    for (const d of [current, retired, briefing, prices, offer, card, catalogued, redirected, listing, catalogue, unlisted, stale])
+      write(src, d.rel, d.text);
+    const media = [
+      'icon-1a2b3c4d.png',
+      'hall-2b3c4d5e.jpg',
+      'map-3c4d5e6f.svg',
+      'sketch-4d5e6f70.png',
+      'old-5e6f7081.png',
+      'deleted-6f708192.jpg',
+      'deleted-6f708192-480w.webp',
+      'linked-708192a3.png',
+      'lib-8192a3b4.jpg',
+      'lib-8192a3b4-960w.webp',
+      'hall2-92a3b4c5.jpg',
+      'hall2-92a3b4c5-480w.webp',
+      'photo-9a8b7c6d.jpg',
+      'photo-9a8b7c6d-480w.webp',
+      'binary-a3b4c5d6.png',
+      'hall2-small-b4c5d6e7-480w.webp',
+      'upper-c5d6e7f8.jpg',
+      'feed-d6e7f809.png',
+      'texture-e7f8091a.png'
+    ];
     for (const f of media) write(src, `static/assets/${f}`, f);
     // An owner's dated file that only looks imported (a catalogue a page fetches), one named otherwise, and one in a
     // folder of its own that has the hash its name gives.
@@ -864,7 +1259,11 @@ describe('source export helpers', () => {
     // the parts of its address), and a rule with no extension.
     write(src, 'static/site.webmanifest', '{"icons":[{"src":"/assets/icon-1a2b3c4d.png"}]}');
     write(src, 'siteorigin/pages/home.json', '{"background":"/assets/hall-2b3c4d5e.jpg"}');
-    write(src, 'src/routes/visit/+page.svelte', `<img src="/assets/map-3c4d5e6f.svg" alt="" /><a href="/assets/${basename(offer.rel)}x">Offer</a><a href="/assets/${basename(card.rel)}">Rates</a>\n<script>const base = '/assets/photo-' + '9a8b7c6d'; fetch('/assets/${basename(catalogue.rel)}');</script>`);
+    write(
+      src,
+      'src/routes/visit/+page.svelte',
+      `<img src="/assets/map-3c4d5e6f.svg" alt="" /><a href="/assets/${basename(offer.rel)}x">Offer</a><a href="/assets/${basename(card.rel)}">Rates</a>\n<script>const base = '/assets/photo-' + '9a8b7c6d'; fetch('/assets/${basename(catalogue.rel)}');</script>`
+    );
     write(src, 'static/_redirects', `/terms /assets/${basename(redirected.rel)} 301\n`);
     write(src, 'src/styles/site.scss', 'body { background: url(/assets/texture-e7f8091a.png); }');
     // Named only by the brief, by a file through a link (which no copy takes), by a file that isn't text, and by the
@@ -887,10 +1286,47 @@ describe('source export helpers', () => {
     const has = (rel: string) => existsSync(join(dest, rel));
     const at = (f: string) => `static/assets/${f}`;
     const kept = [current, briefing, prices, card, catalogued, redirected, catalogue, listing].map((d) => d.rel);
-    kept.push(...['icon-1a2b3c4d.png', 'hall-2b3c4d5e.jpg', 'map-3c4d5e6f.svg', 'lib-8192a3b4.jpg', 'lib-8192a3b4-960w.webp', 'hall2-92a3b4c5.jpg', 'hall2-92a3b4c5-480w.webp', 'hall2-small-b4c5d6e7-480w.webp', 'upper-c5d6e7f8.jpg', 'photo-9a8b7c6d.jpg', 'photo-9a8b7c6d-480w.webp', 'feed-d6e7f809.png', 'texture-e7f8091a.png'].map(at));
-    kept.push('static/assets/downloads-20240131.csv', 'static/assets/rates-20240131.pdf', 'static/assets/my-own-file.pdf', nested, 'static/site.webmanifest', 'static/_redirects', 'siteorigin/brief.json');
+    kept.push(
+      ...[
+        'icon-1a2b3c4d.png',
+        'hall-2b3c4d5e.jpg',
+        'map-3c4d5e6f.svg',
+        'lib-8192a3b4.jpg',
+        'lib-8192a3b4-960w.webp',
+        'hall2-92a3b4c5.jpg',
+        'hall2-92a3b4c5-480w.webp',
+        'hall2-small-b4c5d6e7-480w.webp',
+        'upper-c5d6e7f8.jpg',
+        'photo-9a8b7c6d.jpg',
+        'photo-9a8b7c6d-480w.webp',
+        'feed-d6e7f809.png',
+        'texture-e7f8091a.png'
+      ].map(at)
+    );
+    kept.push(
+      'static/assets/downloads-20240131.csv',
+      'static/assets/rates-20240131.pdf',
+      'static/assets/my-own-file.pdf',
+      nested,
+      'static/site.webmanifest',
+      'static/_redirects',
+      'siteorigin/brief.json'
+    );
     for (const rel of kept) expect(has(rel), rel).toBe(true);
-    const gone = [retired.rel, offer.rel, stale.rel, unlisted.rel, ...['sketch-4d5e6f70.png', 'old-5e6f7081.png', 'deleted-6f708192.jpg', 'deleted-6f708192-480w.webp', 'linked-708192a3.png', 'binary-a3b4c5d6.png'].map(at)];
+    const gone = [
+      retired.rel,
+      offer.rel,
+      stale.rel,
+      unlisted.rel,
+      ...[
+        'sketch-4d5e6f70.png',
+        'old-5e6f7081.png',
+        'deleted-6f708192.jpg',
+        'deleted-6f708192-480w.webp',
+        'linked-708192a3.png',
+        'binary-a3b4c5d6.png'
+      ].map(at)
+    ];
     for (const rel of gone) expect(has(rel), rel).toBe(false);
     expect(removed.sort()).toEqual([...gone].sort());
     // The original keeps them all.
@@ -971,31 +1407,41 @@ describe('source export helpers', () => {
     expect(await projectFingerprint(dir)).not.toBe(before);
   });
 
-  it.skipIf(process.platform === 'win32')('copies the source with its files’ and folders’ modes, into a folder already there, as fs.cp does', async () => {
-    const src = temp();
-    write(src, 'static/run.sh', '#!/bin/sh');
-    chmodSync(join(src, 'static/run.sh'), 0o755);
-    write(src, 'src/private/x.js', 'x');
-    chmodSync(join(src, 'src/private'), 0o700);
-    write(src, 'src/routes/+page.svelte', 'page');
-    write(src, '.env', 'SECRET=1');
-    symlinkSync(join(src, 'src/routes/+page.svelte'), join(src, 'src/linked.svelte'));
-    const dest = temp();
-    write(dest, '.siteorigin/preview-copy.json', '{}');
-    await copyProjectSource(src, dest);
-    expect(readFileSync(join(dest, 'src/routes/+page.svelte'), 'utf8')).toBe('page');
-    expect(statSync(join(dest, 'static/run.sh')).mode & 0o777).toBe(0o755);
-    expect(statSync(join(dest, 'src/private')).mode & 0o777).toBe(0o700);
-    expect(readFileSync(join(dest, 'src/private/x.js'), 'utf8')).toBe('x');
-    expect(existsSync(join(dest, '.env'))).toBe(false);
-    expect(existsSync(join(dest, 'src/linked.svelte'))).toBe(false);
-    expect(readFileSync(join(dest, '.siteorigin/preview-copy.json'), 'utf8')).toBe('{}');
-  });
+  it.skipIf(process.platform === 'win32')(
+    'copies the source with its files’ and folders’ modes, into a folder already there, as fs.cp does',
+    async () => {
+      const src = temp();
+      write(src, 'static/run.sh', '#!/bin/sh');
+      chmodSync(join(src, 'static/run.sh'), 0o755);
+      write(src, 'src/private/x.js', 'x');
+      chmodSync(join(src, 'src/private'), 0o700);
+      write(src, 'src/routes/+page.svelte', 'page');
+      write(src, '.env', 'SECRET=1');
+      symlinkSync(join(src, 'src/routes/+page.svelte'), join(src, 'src/linked.svelte'));
+      const dest = temp();
+      write(dest, '.siteorigin/preview-copy.json', '{}');
+      await copyProjectSource(src, dest);
+      expect(readFileSync(join(dest, 'src/routes/+page.svelte'), 'utf8')).toBe('page');
+      expect(statSync(join(dest, 'static/run.sh')).mode & 0o777).toBe(0o755);
+      expect(statSync(join(dest, 'src/private')).mode & 0o777).toBe(0o700);
+      expect(readFileSync(join(dest, 'src/private/x.js'), 'utf8')).toBe('x');
+      expect(existsSync(join(dest, '.env'))).toBe(false);
+      expect(existsSync(join(dest, 'src/linked.svelte'))).toBe(false);
+      expect(readFileSync(join(dest, '.siteorigin/preview-copy.json'), 'utf8')).toBe('{}');
+    }
+  );
 
   it('leaves a server’s builds for a host out of the source, as it does the Node.js server’s (#2523)', async () => {
     const src = temp();
     // Each can hold the server code, with the values of the variables its endpoints read built in.
-    for (const f of ['build/index.js', '.vercel/output/functions/api.func/index.js', '.netlify/v1/functions/sveltekit-render.mjs', '.svelte-kit/cloudflare/worker/index.js', '.wrangler/deploy/config.json']) write(src, f, 'SENTINEL_2523');
+    for (const f of [
+      'build/index.js',
+      '.vercel/output/functions/api.func/index.js',
+      '.netlify/v1/functions/sveltekit-render.mjs',
+      '.svelte-kit/cloudflare/worker/index.js',
+      '.wrangler/deploy/config.json'
+    ])
+      write(src, f, 'SENTINEL_2523');
     write(src, 'src/routes/+page.svelte', 'page');
     const dest = join(temp(), 'out');
     await copyProjectSource(src, dest);
@@ -1005,16 +1451,36 @@ describe('source export helpers', () => {
 
   it('leaves Wrangler’s local secrets and state out of the source, folder and ZIP alike, and keeps the function and its settings (#1126)', async () => {
     const src = temp();
-    for (const f of ['functions/api/hello.ts', 'wrangler.toml', 'wrangler.jsonc', 'worker/wrangler.json', 'worker/src/index.ts']) write(src, f, f);
+    for (const f of ['functions/api/hello.ts', 'wrangler.toml', 'wrangler.jsonc', 'worker/wrangler.json', 'worker/src/index.ts'])
+      write(src, f, f);
     // Harmless sentinels standing in for local secrets and Wrangler's own state, at the top and beside a worker.
-    const secret = ['.dev.vars', '.dev.vars.production', '.DEV.VARS.staging', 'worker/.dev.vars', 'functions/.dev.vars.preview', '.wrangler/state/v3/d1/db.sqlite', '.wrangler/tmp/bundle.js', 'worker/.wrangler/state/kv.bin', 'site/.Wrangler/cache/x.json'];
+    const secret = [
+      '.dev.vars',
+      '.dev.vars.production',
+      '.DEV.VARS.staging',
+      'worker/.dev.vars',
+      'functions/.dev.vars.preview',
+      '.wrangler/state/v3/d1/db.sqlite',
+      '.wrangler/tmp/bundle.js',
+      'worker/.wrangler/state/kv.bin',
+      'site/.Wrangler/cache/x.json'
+    ];
     for (const f of secret) write(src, f, 'SENTINEL_1126');
     for (const f of ['static/dev.vars.txt', 'static/my.wrangler']) write(src, f, f);
     const dest = join(temp(), 'out');
     await copyProjectSource(src, dest);
     for (const f of secret) expect(existsSync(join(dest, f)), f).toBe(false);
     for (const f of ['.wrangler', 'worker/.wrangler']) expect(existsSync(join(dest, f)), f).toBe(false);
-    for (const f of ['functions/api/hello.ts', 'wrangler.toml', 'wrangler.jsonc', 'worker/wrangler.json', 'worker/src/index.ts', 'static/dev.vars.txt', 'static/my.wrangler']) expect(readFileSync(join(dest, f), 'utf8'), f).toBe(f);
+    for (const f of [
+      'functions/api/hello.ts',
+      'wrangler.toml',
+      'wrangler.jsonc',
+      'worker/wrangler.json',
+      'worker/src/index.ts',
+      'static/dev.vars.txt',
+      'static/my.wrangler'
+    ])
+      expect(readFileSync(join(dest, f), 'utf8'), f).toBe(f);
     const zip = join(temp(), 'site.zip');
     await zipDirectory(dest, zip);
     const entries = readZip(readFileSync(zip));
@@ -1034,12 +1500,20 @@ describe('source export helpers', () => {
   it('leaves direnv’s files and a test tool’s signed-in browser state out of the source, and keeps the tests (#1484)', async () => {
     const src = temp();
     for (const f of ['tests/api.test.js', 'tests/e2e/home.spec.ts', 'playwright.config.ts', 'static/authors.json']) write(src, f, f);
-    const secret = ['.envrc', '.envrc.local', 'tests/.envrc', 'tests/.auth/user.json', 'playwright/.auth/admin.json', 'tests/.Auth/state.json'];
+    const secret = [
+      '.envrc',
+      '.envrc.local',
+      'tests/.envrc',
+      'tests/.auth/user.json',
+      'playwright/.auth/admin.json',
+      'tests/.Auth/state.json'
+    ];
     for (const f of secret) write(src, f, 'SENTINEL_1484');
     const dest = join(temp(), 'out');
     await copyProjectSource(src, dest);
     for (const f of secret) expect(existsSync(join(dest, f)), f).toBe(false);
-    for (const f of ['tests/api.test.js', 'tests/e2e/home.spec.ts', 'playwright.config.ts', 'static/authors.json']) expect(readFileSync(join(dest, f), 'utf8'), f).toBe(f);
+    for (const f of ['tests/api.test.js', 'tests/e2e/home.spec.ts', 'playwright.config.ts', 'static/authors.json'])
+      expect(readFileSync(join(dest, f), 'utf8'), f).toBe(f);
     for (const name of ['.envrc', '.envrc.local', '.auth', '.AUTH']) expect(isPrivateFileName(name), name).toBe(true);
     for (const name of ['envrc', '.envrcs', 'auth.js', '.authors', 'oauth']) expect(isPrivateFileName(name), name).toBe(false);
   });
@@ -1049,9 +1523,18 @@ describe('source export helpers', () => {
     write(dir, 'src/routes/+page.svelte', 'page');
     write(dir, 'src/lib/x.js', 'x');
     write(dir, 'vercel.json', '{}');
-    write(dir, 'siteorigin/generated-manifest.json', JSON.stringify({ files: { 'src/routes/+page.svelte': sha('page'), 'src/lib/x.js': sha('x'), 'vercel.json': sha('{}') } }));
+    write(
+      dir,
+      'siteorigin/generated-manifest.json',
+      JSON.stringify({ files: { 'src/routes/+page.svelte': sha('page'), 'src/lib/x.js': sha('x'), 'vercel.json': sha('{}') } })
+    );
     const { hashes } = await projectInventory(dir);
-    expect([...hashes.keys()].sort()).toEqual(['siteorigin/generated-manifest.json', 'src/lib/x.js', 'src/routes/+page.svelte', 'vercel.json']);
+    expect([...hashes.keys()].sort()).toEqual([
+      'siteorigin/generated-manifest.json',
+      'src/lib/x.js',
+      'src/routes/+page.svelte',
+      'vercel.json'
+    ]);
     expect(await editedGeneratedFile(dir, hashes)).toBeNull();
     // A hash the fingerprint took is what is compared with the manifest's.
     expect(await editedGeneratedFile(dir, new Map([...hashes, ['src/routes/+page.svelte', sha('other')]]))).toBe('src/routes/+page.svelte');
@@ -1065,7 +1548,16 @@ describe('source export helpers', () => {
   it('refreshes an untouched README and adds the sample pictures notice', async () => {
     const state = createStarterState('business', 'New Name', true);
     const hero = sampleAssetId('foundation', 'hero');
-    state.assets.assets[hero] = { id: hero, name: 'Hero', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, hash: 'x', kind: 'image', createdAt: '' };
+    state.assets.assets[hero] = {
+      id: hero,
+      name: 'Hero',
+      file: 'static/assets/hero.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      hash: 'x',
+      kind: 'image',
+      createdAt: ''
+    };
     const dest = temp();
     write(dest, 'README.md', projectReadme('Old Name'));
     write(dest, 'src/lib/siteorigin/fonts/NOTICE.txt', 'theme fonts');
@@ -1073,14 +1565,19 @@ describe('source export helpers', () => {
     write(dest, 'static/assets/hero.jpg', 'picture');
     await finishExportedSource(dest, state);
     const readme = withoutHandoverSection(readFileSync(join(dest, 'README.md'), 'utf8'));
-    expect(readme).toBe(projectReadme('New Name', false, themeNotice(findTheme('foundation')!, { theme: true, served: true, samples: true })));
-    expect(readme).toContain("The sample pictures that came with SiteOrigin Builder's themes are in the public domain (CC0-1.0), as SAMPLE-PICTURES-NOTICE.md says.");
+    expect(readme).toBe(
+      projectReadme('New Name', false, themeNotice(findTheme('foundation')!, { theme: true, served: true, samples: true }))
+    );
+    expect(readme).toContain(
+      "The sample pictures that came with SiteOrigin Builder's themes are in the public domain (CC0-1.0), as SAMPLE-PICTURES-NOTICE.md says."
+    );
     expect(isGeneratedReadme(readme)).toBe(true);
     expect(readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8')).toBe(SAMPLE_PICTURES_NOTICE);
   });
 
   it('#3803: gives one public-domain notice for any bundled theme’s sample pictures, and none without them', async () => {
-    const notice = (dest: string) => (existsSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE)) ? readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8') : null);
+    const notice = (dest: string) =>
+      existsSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE)) ? readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8') : null;
     // What it says holds for every theme's pictures, not one starter's.
     expect(SAMPLE_PICTURES_NOTICE).toMatch(/original, fictional, AI-generated images\. They do not depict real people or real places\./);
     expect(SAMPLE_PICTURES_NOTICE).toMatch(/public domain under CC0 1\.0 Universal \(CC0-1\.0\)/);
@@ -1088,7 +1585,17 @@ describe('source export helpers', () => {
     // A picture from another bundled theme than the site's own (the development fixture's) still counts.
     const state = createStarterState('blank', 'Mixed', false);
     const alt = sampleAssetId('foundation-alt', 'kitchen');
-    state.assets.assets[alt] = { id: alt, name: 'Kitchen', file: 'static/assets/kitchen.webp', mime: 'image/webp', bytes: 1, hash: 'k', kind: 'image', createdAt: '', variants: [{ width: 640, file: 'static/assets/kitchen-640.webp' }] };
+    state.assets.assets[alt] = {
+      id: alt,
+      name: 'Kitchen',
+      file: 'static/assets/kitchen.webp',
+      mime: 'image/webp',
+      bytes: 1,
+      hash: 'k',
+      kind: 'image',
+      createdAt: '',
+      variants: [{ width: 640, file: 'static/assets/kitchen-640.webp' }]
+    };
     const dest = temp();
     // A record whose files the copy lacks ships no picture.
     expect(shipsSamplePictures(dest, state)).toBe(false);
@@ -1118,8 +1625,22 @@ describe('source export helpers', () => {
   it('#3803: counts a cropped sample by its original, replaces a read-only notice, and leaves a folder of that name alone', async () => {
     const state = createStarterState('blank', 'Cropped', false);
     const hero = sampleAssetId('foundation', 'hero');
-    const edit = { crop: { x: 0, y: 0, width: 1, height: 1 }, rotate: 0, source: { file: 'static/assets/hero-original.webp', mime: 'image/webp', bytes: 1, hash: 'o', width: 10, height: 10 } };
-    state.assets.assets[hero] = { id: hero, name: 'Hero', file: 'static/assets/hero-cropped.webp', mime: 'image/webp', bytes: 1, hash: 'c', kind: 'image', createdAt: '', edit } as unknown as AssetRecord;
+    const edit = {
+      crop: { x: 0, y: 0, width: 1, height: 1 },
+      rotate: 0,
+      source: { file: 'static/assets/hero-original.webp', mime: 'image/webp', bytes: 1, hash: 'o', width: 10, height: 10 }
+    };
+    state.assets.assets[hero] = {
+      id: hero,
+      name: 'Hero',
+      file: 'static/assets/hero-cropped.webp',
+      mime: 'image/webp',
+      bytes: 1,
+      hash: 'c',
+      kind: 'image',
+      createdAt: '',
+      edit
+    } as unknown as AssetRecord;
     const dest = temp();
     // A folder where the picture would be is no picture.
     mkdirSync(join(dest, 'static/assets/hero-cropped.webp'), { recursive: true });
@@ -1150,15 +1671,37 @@ describe('source export helpers', () => {
     // attributed one: neither is the app's to describe, since the app never made them.
     const base = findTheme('foundation-alt')!;
     const [cc0, attributed] = base.media!;
-    const harbour = { ...base, id: 'harbour', name: 'Harbour', devOnly: undefined, source: 'user' as const, digest: 'd1', media: [{ ...cc0, license: 'CC0-1.0' }, { ...attributed, license: 'CC-BY-4.0', attribution: 'Photo by A. Painter' }] };
+    const harbour = {
+      ...base,
+      id: 'harbour',
+      name: 'Harbour',
+      devOnly: undefined,
+      source: 'user' as const,
+      digest: 'd1',
+      media: [
+        { ...cc0, license: 'CC0-1.0' },
+        { ...attributed, license: 'CC-BY-4.0', attribution: 'Photo by A. Painter' }
+      ]
+    };
     registerPacks([...packs, harbour]);
     try {
-      const state = applyOperations(createStarterState('blank', 'Harbour Site', false), [{ type: 'theme.apply', themeId: 'harbour' }]).state;
+      const state = applyOperations(createStarterState('blank', 'Harbour Site', false), [
+        { type: 'theme.apply', themeId: 'harbour' }
+      ]).state;
       expect(state.site.themeId).toBe('harbour');
       const dest = temp();
       for (const m of harbour.media) {
         const id = sampleAssetId('harbour', m.id);
-        state.assets.assets[id] = { id, name: m.name, file: `static/assets/${m.id}.webp`, mime: 'image/webp', bytes: 1, hash: m.id, kind: 'image', createdAt: '' };
+        state.assets.assets[id] = {
+          id,
+          name: m.name,
+          file: `static/assets/${m.id}.webp`,
+          mime: 'image/webp',
+          bytes: 1,
+          hash: m.id,
+          kind: 'image',
+          createdAt: ''
+        };
         write(dest, `static/assets/${m.id}.webp`, 'picture');
       }
       expect(shipsSamplePictures(dest, state)).toBe(false);
@@ -1202,7 +1745,7 @@ describe('source export helpers', () => {
     expect(both).toContain('`static/font-licenses.txt`');
   });
 
-  it("keeps a README the owner has edited", async () => {
+  it('keeps a README the owner has edited', async () => {
     const dest = temp();
     expect(isGeneratedReadme(projectReadme('Old').replace(/\n/g, '\r\n'))).toBe(true);
     const own = projectReadme('Old') + '\nOur deployment notes.\n';
@@ -1219,12 +1762,16 @@ describe('source export helpers', () => {
     const harbour = { ...findTheme('foundation-alt')!, name: 'Harbour', version: '1.2.0', source: 'user' as const, digest: 'd1' };
     registerPacks([...packs.filter((p) => p.id !== 'foundation-alt'), harbour]);
     try {
-      const state = applyOperations(createStarterState('blank', 'Harbour Site', false), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
+      const state = applyOperations(createStarterState('blank', 'Harbour Site', false), [
+        { type: 'theme.apply', themeId: 'foundation-alt' }
+      ]).state;
       expect(installedThemeRequirement(state)).toEqual({ id: 'foundation-alt', name: 'Harbour', version: '1.2.0' });
       const dest = temp();
       await finishExportedSource(dest, state);
       const readme = readFileSync(join(dest, 'README.md'), 'utf8');
-      expect(readme).toContain('## Editing in SiteOrigin Builder\n\nThis project uses the installed theme Harbour (`foundation-alt`) 1.2.0, which does not come with SiteOrigin Builder.');
+      expect(readme).toContain(
+        '## Editing in SiteOrigin Builder\n\nThis project uses the installed theme Harbour (`foundation-alt`) 1.2.0, which does not come with SiteOrigin Builder.'
+      );
       expect(readme).toContain('the same copy of 1.2.0 the project was made with, or a newer release, and restart SiteOrigin Builder.');
       expect(readme).toContain('Without it, SiteOrigin Builder opens the project read-only.');
       expect(readme.indexOf('## Editing in SiteOrigin Builder')).toBeLessThan(readme.indexOf('## Notices'));
@@ -1234,7 +1781,9 @@ describe('source export helpers', () => {
       expect(installedThemeRequirement(locked)?.version).toBe('1.1.0');
       // Without a lock for it, the installed copy's own release.
       expect(installedThemeRequirement({ site: state.site })?.version).toBe('1.2.0');
-      expect(installedThemeRequirement({ ...state, themeLock: { ...state.themeLock, theme: { id: 'other', version: '1.1.0' } } })?.version).toBe('1.2.0');
+      expect(
+        installedThemeRequirement({ ...state, themeLock: { ...state.themeLock, theme: { id: 'other', version: '1.1.0' } } })?.version
+      ).toBe('1.2.0');
       // A later export rewrites it for the release then recorded, and after a switch back to a built-in theme, without it.
       await finishExportedSource(dest, locked);
       expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('Harbour (`foundation-alt`) 1.1.0,');
@@ -1243,7 +1792,9 @@ describe('source export helpers', () => {
       await finishExportedSource(dest, builtIn);
       expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain('## Editing in SiteOrigin Builder');
       // An owner's change to the section makes the README theirs.
-      expect(isGeneratedReadme(readme.replace('Ask whoever sent you the project for the theme pack.', 'The pack is in our shared drive.'))).toBe(false);
+      expect(
+        isGeneratedReadme(readme.replace('Ask whoever sent you the project for the theme pack.', 'The pack is in our shared drive.'))
+      ).toBe(false);
       expect(isGeneratedReadme(readme.replace('1.2.0, which', '1.3.0, which'))).toBe(false);
     } finally {
       registerPacks(packs);
@@ -1265,7 +1816,8 @@ describe('source export helpers', () => {
     expect(readme).toContain('if the host has a 404 error document setting, set it to `/404.html`');
     expect(readme).toContain('`/my-site/404.html`');
     expect(readme).toContain('`src/lib/siteorigin/paths.json`');
-    for (const entry of ['`src/`', '`static/`', '`siteorigin/`', '`robots.txt`', '`sitemap.xml`', '`rss.xml`', '`llms.txt`']) expect(readme).toContain(entry);
+    for (const entry of ['`src/`', '`static/`', '`siteorigin/`', '`robots.txt`', '`sitemap.xml`', '`rss.xml`', '`llms.txt`'])
+      expect(readme).toContain(entry);
   });
 
   it('writes the redirect rules of every host into the README, and still knows it as its own (#3101)', () => {
@@ -1280,15 +1832,38 @@ describe('source export helpers', () => {
     expect(readme).not.toContain('Site settings, under Redirects');
     expect(isGeneratedReadme(readme)).toBe(true);
     // Each host that builds from the repository, with what it asks for (#2661).
-    for (const step of ['**Vercel**', 'publish directory `build`', 'deploy command, `npx wrangler deploy`', 'build output directory `.svelte-kit/cloudflare`', 'written for each of those hosts']) expect(readme).toContain(step);
+    for (const step of [
+      '**Vercel**',
+      'publish directory `build`',
+      'deploy command, `npx wrangler deploy`',
+      'build output directory `.svelte-kit/cloudflare`',
+      'written for each of those hosts'
+    ])
+      expect(readme).toContain(step);
     const server = projectReadme('Old', false, undefined, false, false, null, true);
-    for (const step of ['**Vercel**', 'publish directory `build`', '`npx wrangler deploy --keep-vars`, which keeps', 'cannot run this website’s server code']) expect(server).toContain(step);
+    for (const step of [
+      '**Vercel**',
+      'publish directory `build`',
+      '`npx wrangler deploy --keep-vars`, which keeps',
+      'cannot run this website’s server code'
+    ])
+      expect(server).toContain(step);
     // A new project has no host's adapter (#3823): the commands that add each, at the versions SiteOrigin Builder adds.
-    for (const command of ['`npm install --save-dev --save-exact @sveltejs/adapter-vercel@7.0.5` for Vercel', '`npm install --save-dev --save-exact @sveltejs/adapter-netlify@7.1.1` for Netlify', '`npm install --save-dev --save-exact @sveltejs/adapter-cloudflare@9.0.1 wrangler@4.171.0` for Cloudflare']) expect(server).toContain(command);
+    for (const command of [
+      '`npm install --save-dev --save-exact @sveltejs/adapter-vercel@7.0.5` for Vercel',
+      '`npm install --save-dev --save-exact @sveltejs/adapter-netlify@7.1.1` for Netlify',
+      '`npm install --save-dev --save-exact @sveltejs/adapter-cloudflare@9.0.1 wrangler@4.171.0` for Cloudflare'
+    ])
+      expect(server).toContain(command);
     expect(readme).not.toContain('npm install --save-dev');
     expect(isGeneratedReadme(server)).toBe(true);
     // The README is the app's with its drafts too.
-    for (const [drafts, entries] of [[true, false], [false, true], [true, true]]) expect(isGeneratedReadme(projectReadme('Old', drafts, undefined, entries))).toBe(true);
+    for (const [drafts, entries] of [
+      [true, false],
+      [false, true],
+      [true, true]
+    ])
+      expect(isGeneratedReadme(projectReadme('Old', drafts, undefined, entries))).toBe(true);
   });
 
   it('gives a new project a .gitignore without the library packaging folder it never makes', () => {
@@ -1296,7 +1871,8 @@ describe('source export helpers', () => {
     expect(ignored).toContain('/build');
     expect(ignored).not.toContain('/package');
     // A server's builds for a host, Wrangler's state and its local values (#2523).
-    for (const rule of ['/.vercel', '/.netlify', '.wrangler', '.[dD][eE][vV].[vV][aA][rR][sS]', '.[dD][eE][vV].[vV][aA][rR][sS].*']) expect(ignored).toContain(rule);
+    for (const rule of ['/.vercel', '/.netlify', '.wrangler', '.[dD][eE][vV].[vV][aA][rR][sS]', '.[dD][eE][vV].[vV][aA][rR][sS].*'])
+      expect(ignored).toContain(rule);
   });
 
   it('picks a new folder name instead of replacing an existing one', () => {
@@ -1318,7 +1894,8 @@ describe('links to missing sections', () => {
   };
   /** A failed build as the worker reports it: the message it ended with, then what it printed. */
   const build = (error: string, ...logs: string[]) => ({ error, logs });
-  const prerender = 'Error: The following pages contain links to /contact/#get-in-touch-with-us, but no element with id="get-in-touch-with-us" exists on /contact/ - see the `handleMissingId` option';
+  const prerender =
+    'Error: The following pages contain links to /contact/#get-in-touch-with-us, but no element with id="get-in-touch-with-us" exists on /contact/ - see the `handleMissingId` option';
 
   it('names the links when the build refuses a missing section', () => {
     const r = explainBuildFailure(broken(), build(prerender, 'at prerender'));
@@ -1335,22 +1912,36 @@ describe('links to missing sections', () => {
   });
 
   it('puts the missing ID first, however long the build log', () => {
-    const log = [...Array.from({ length: 12 }, (_, i) => `vite warning ${i}`), 'Error: [prerender_missing_id] no element with id="gone" exists on /contact/'].join('\n');
+    const log = [
+      ...Array.from({ length: 12 }, (_, i) => `vite warning ${i}`),
+      'Error: [prerender_missing_id] no element with id="gone" exists on /contact/'
+    ].join('\n');
     const r = explainBuildFailure(createStarterState('business', 'Studio', false), build('Prerendering failed', log));
     expect(r.warnings[0]).toBe('Error: [prerender_missing_id] no element with id="gone" exists on /contact/');
   });
 
   it('keeps the build line in view when Project health lists many links', () => {
     const s = broken();
-    const banner = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid') as { props: Record<string, unknown> };
-    banner.props.items = Array.from({ length: 9 }, (_, i) => ({ id: `i${i}`, icon: 'star', title: `T${i}`, description: '', linkLabel: 'More', link: { type: 'anchor', target: `gone${i}` } }));
+    const banner = Object.values(s.pages[s.site.homePageId].nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid'
+    ) as { props: Record<string, unknown> };
+    banner.props.items = Array.from({ length: 9 }, (_, i) => ({
+      id: `i${i}`,
+      icon: 'star',
+      title: `T${i}`,
+      description: '',
+      linkLabel: 'More',
+      link: { type: 'anchor', target: `gone${i}` }
+    }));
     const r = explainBuildFailure(s, build('Prerendering failed', prerender));
     expect(r.warnings).toHaveLength(8);
     expect(r.warnings).toContain(prerender);
   });
 
   it('does not take an unrelated build error for a missing section', () => {
-    expect(explainBuildFailure(broken(), build("Error: Cannot find module './missing_id.js'")).message).toBe('The production build failed.');
+    expect(explainBuildFailure(broken(), build("Error: Cannot find module './missing_id.js'")).message).toBe(
+      'The production build failed.'
+    );
   });
 
   it('leaves other build failures as they are', () => {
@@ -1456,7 +2047,9 @@ describe('an export called off just before it is put in place', () => {
     const from = temp();
     write(from, 'index.html', '<h1>Site</h1>');
     const parent = temp();
-    await expect(publishFolder(from, join(parent, 'site'), async () => Promise.reject(new Error('taken over')), { move: true })).rejects.toThrow('taken over');
+    await expect(
+      publishFolder(from, join(parent, 'site'), async () => Promise.reject(new Error('taken over')), { move: true })
+    ).rejects.toThrow('taken over');
     expect(readdirSync(parent)).toEqual([]);
   });
 
@@ -1482,7 +2075,9 @@ describe('an export called off just before it is put in place', () => {
     chmodSync(join(from, 'locked'), 0o555);
     const parent = temp();
     try {
-      await expect(publishFolder(from, join(parent, 'site'), async () => Promise.reject(new Error('taken over')))).rejects.toThrow('taken over');
+      await expect(publishFolder(from, join(parent, 'site'), async () => Promise.reject(new Error('taken over')))).rejects.toThrow(
+        'taken over'
+      );
       expect(readdirSync(parent).filter((f) => !f.endsWith('.tmp'))).toEqual([]);
     } finally {
       chmodSync(join(from, 'locked'), 0o755);
@@ -1599,7 +2194,13 @@ describe('finding the library files a website names', () => {
     const NAME = 'ab1-_.';
     const AROUND = 'ab1-_./ "\'<>=(),é\n';
     for (let round = 0; round < 3000; round++) {
-      const names = Array.from({ length: 1 + rand(5) }, () => (rand(8) === 0 ? `${pick(NAME, 1 + rand(3))} ${pick(NAME, 1 + rand(3))}` : rand(10) === 0 ? `caf\u00e9-${pick(NAME, 2)}` : pick(NAME, 1 + rand(6))));
+      const names = Array.from({ length: 1 + rand(5) }, () =>
+        rand(8) === 0
+          ? `${pick(NAME, 1 + rand(3))} ${pick(NAME, 1 + rand(3))}`
+          : rand(10) === 0
+            ? `caf\u00e9-${pick(NAME, 2)}`
+            : pick(NAME, 1 + rand(6))
+      );
       let text = pick(AROUND, rand(12));
       for (let k = rand(6); k > 0; k--) text += pick(AROUND, rand(3)) + names[rand(names.length)] + pick(AROUND, rand(3));
       const found = namesIn(text, names);
@@ -1624,7 +2225,13 @@ describe('finding the library files a website names, a file at a time', () => {
     const NAME = 'ab1-_.';
     const AROUND = 'ab1-_./ "\'<>=(),é\n';
     for (let round = 0; round < 3000; round++) {
-      const names = Array.from({ length: 1 + rand(5) }, () => (rand(8) === 0 ? `${pick(NAME, 1 + rand(3))} ${pick(NAME, 1 + rand(3))}` : rand(10) === 0 ? `caf\u00e9-${pick(NAME, 2)}` : pick(NAME, 1 + rand(6))));
+      const names = Array.from({ length: 1 + rand(5) }, () =>
+        rand(8) === 0
+          ? `${pick(NAME, 1 + rand(3))} ${pick(NAME, 1 + rand(3))}`
+          : rand(10) === 0
+            ? `caf\u00e9-${pick(NAME, 2)}`
+            : pick(NAME, 1 + rand(6))
+      );
       const texts = Array.from({ length: 1 + rand(4) }, () => {
         let text = pick(AROUND, rand(8));
         for (let k = rand(4); k > 0; k--) text += pick(AROUND, rand(3)) + names[rand(names.length)] + pick(AROUND, rand(3));
@@ -1689,7 +2296,9 @@ describe('addresses outside the site’s mount (#1867)', () => {
   const kit = (path: string, referrer?: string, how = 'linked') => ({
     error: 'Prerendering failed',
     failure: { message: 'Prerendering failed' },
-    logs: [`\nprerender_path_outside_base\n\`${path}\`${referrer ? ` (${how} from \`${referrer}\`)` : ''} does not begin with \`base\`. You can fix this by using \`resolve('${path}')\` from \`$app/paths\`. The base path is configurable from \`paths.base\`\nhttps://svelte.dev/e/kit/prerender_path_outside_base\n`]
+    logs: [
+      `\nprerender_path_outside_base\n\`${path}\`${referrer ? ` (${how} from \`${referrer}\`)` : ''} does not begin with \`base\`. You can fix this by using \`resolve('${path}')\` from \`$app/paths\`. The base path is configurable from \`paths.base\`\nhttps://svelte.dev/e/kit/prerender_path_outside_base\n`
+    ]
   });
   const mounted = (headCode?: string) => {
     const s = createStarterState('business', 'Studio', false);
@@ -1701,12 +2310,16 @@ describe('addresses outside the site’s mount (#1867)', () => {
   it('names the Head code link and the mount, and leads to both places to fix it', () => {
     const s = mounted('<link rel="preload" as="image" href="/assets/audit-local-pattern.svg">');
     const r = explainBuildFailure(s, kit('/assets/audit-local-pattern.svg', '/walk/'));
-    expect(r.message).toBe('Head code links to /assets/audit-local-pattern.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/assets/audit-local-pattern.svg in Head code, or change the Public URL, then export again.');
+    expect(r.message).toBe(
+      'Head code links to /assets/audit-local-pattern.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/assets/audit-local-pattern.svg in Head code, or change the Public URL, then export again.'
+    );
     expect(r.fixes).toEqual([
       { kind: 'site', field: 'headCode' },
       { kind: 'site', field: 'baseUrl' }
     ]);
-    expect(r.warnings).toEqual(['Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.']);
+    expect(r.warnings).toEqual([
+      'Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.'
+    ]);
     expect(r.details).toContain('prerender_path_outside_base');
     expect(r.details).toContain('/assets/audit-local-pattern.svg');
   });
@@ -1719,10 +2332,16 @@ describe('addresses outside the site’s mount (#1867)', () => {
   });
 
   it('reads a social image named by name as well as by property, and an address resolved through ..', () => {
-    expect(explainBuildFailure(mounted('<meta name="twitter:image" content="/img/card.png">'), kit('/img/card.png')).message).toContain('Head code links to /img/card.png,');
-    expect(explainBuildFailure(mounted('<link rel="icon" href=" /assets/../icon.svg ">'), kit('/icon.svg')).message).toContain('Head code links to /icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/icon.svg in Head code');
+    expect(explainBuildFailure(mounted('<meta name="twitter:image" content="/img/card.png">'), kit('/img/card.png')).message).toContain(
+      'Head code links to /img/card.png,'
+    );
+    expect(explainBuildFailure(mounted('<link rel="icon" href=" /assets/../icon.svg ">'), kit('/icon.svg')).message).toContain(
+      'Head code links to /icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/icon.svg in Head code'
+    );
     // Suggested as it resolves: /walk/../icon.svg would be outside the website again.
-    expect(explainBuildFailure(mounted('<link rel="icon" href="/../icon.svg">'), kit('/icon.svg')).message).toContain('Change it to /walk/icon.svg in Head code');
+    expect(explainBuildFailure(mounted('<link rel="icon" href="/../icon.svg">'), kit('/icon.svg')).message).toContain(
+      'Change it to /walk/icon.svg in Head code'
+    );
   });
 
   it('splits a srcset only where the crawler does, keeping a comma inside an address', () => {
@@ -1732,7 +2351,9 @@ describe('addresses outside the site’s mount (#1867)', () => {
   });
 
   it('names a property when a <meta> has no name, and a name ahead of a property', () => {
-    expect(explainBuildFailure(mounted('<meta name="description" property="og:image" content="/img/x.png">'), kit('/img/x.png')).fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
+    expect(
+      explainBuildFailure(mounted('<meta name="description" property="og:image" content="/img/x.png">'), kit('/img/x.png')).fixes
+    ).toEqual([{ kind: 'site', field: 'baseUrl' }]);
   });
 
   it('leaves out a credential in the address’s query, in the alert and in the report', () => {
@@ -1748,7 +2369,9 @@ describe('addresses outside the site’s mount (#1867)', () => {
     expect(traversed.message + traversed.details).not.toContain('fakeSecret');
     // A redirect's location reaches the refusal whole, query and fragment too.
     const redirected = explainBuildFailure(mounted(), kit('/icon.svg?token=?fakeSecret#access_token=fakeSecret', '/walk/'));
-    expect(redirected.message).toBe('A link on /walk/ goes to /icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/icon.svg, or change the Public URL, then export again.');
+    expect(redirected.message).toBe(
+      'A link on /walk/ goes to /icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/icon.svg, or change the Public URL, then export again.'
+    );
   });
 
   it('suggests an address that stays inside the website, escaped dot segments and all', () => {
@@ -1756,31 +2379,45 @@ describe('addresses outside the site’s mount (#1867)', () => {
     expect(explainBuildFailure(mounted(), kit('/%2E%2E/icon.svg')).message).toContain('Change it to /walk/%252E%252E/icon.svg,');
     expect(explainBuildFailure(mounted(), kit('/a/../../icon.svg')).message).toContain('Change it to /walk/icon.svg,');
     expect(explainBuildFailure(mounted(), kit('/files/a%2Fb.pdf')).message).toContain('Change it to /walk/files/a%2Fb.pdf,');
-    expect(explainBuildFailure(mounted(), kit('/img/a%20b.svg')).message).toContain('goes to /img/a%20b.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/img/a%2520b.svg,');
-    expect(explainBuildFailure(mounted(), kit('//cdn/icon.svg')).message).toContain('goes to //cdn/icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk//cdn/icon.svg,');
+    expect(explainBuildFailure(mounted(), kit('/img/a%20b.svg')).message).toContain(
+      'goes to /img/a%20b.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/img/a%2520b.svg,'
+    );
+    expect(explainBuildFailure(mounted(), kit('//cdn/icon.svg')).message).toContain(
+      'goes to //cdn/icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk//cdn/icon.svg,'
+    );
   });
 
   it('finds an address among a srcset’s candidates, spelled with escapes', () => {
-    const s = mounted('<link rel="preload" as="image" imagesrcset="/a.png 1x" href="/x.png" srcset="/small.png 480w, /big%20one.png 1200w">');
+    const s = mounted(
+      '<link rel="preload" as="image" imagesrcset="/a.png 1x" href="/x.png" srcset="/small.png 480w, /big%20one.png 1200w">'
+    );
     expect(explainBuildFailure(s, kit('/big one.png')).message).toContain('Head code links to /big one.png, which');
     expect(explainBuildFailure(s, kit('/big one.png')).message).toContain('Change it to /walk/big%20one.png in Head code');
   });
 
   it('does not blame Head code for an address its crawler does not follow there', () => {
-    const s = mounted('<link rel="external" href="/assets/a.svg"><meta name="description" content="/assets/a.svg"><!-- <link href="/assets/a.svg"> -->');
+    const s = mounted(
+      '<link rel="external" href="/assets/a.svg"><meta name="description" content="/assets/a.svg"><!-- <link href="/assets/a.svg"> -->'
+    );
     const r = explainBuildFailure(s, kit('/assets/a.svg', '/walk/about/'));
-    expect(r.message).toBe('A link on /walk/about/ goes to /assets/a.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/assets/a.svg, or change the Public URL, then export again.');
+    expect(r.message).toBe(
+      'A link on /walk/about/ goes to /assets/a.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/assets/a.svg, or change the Public URL, then export again.'
+    );
     expect(r.fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
   });
 
   it('does not take a script’s contents or a style’s for links of the page', () => {
-    const s = mounted('<style>/* <link href="/assets/a.svg"> */</style><script>const tag = \'<link rel="preload" href="/assets/a.svg">\';</script>');
+    const s = mounted(
+      '<style>/* <link href="/assets/a.svg"> */</style><script>const tag = \'<link rel="preload" href="/assets/a.svg">\';</script>'
+    );
     expect(explainBuildFailure(s, kit('/assets/a.svg', '/walk/')).fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
   });
 
   it('spells an address SvelteKit decoded as an address again, a backtick in it and all', () => {
     const r = explainBuildFailure(mounted(), kit('/files/a`b c.pdf', '/walk/', 'fetched'));
-    expect(r.message).toBe('A request from /walk/ goes to /files/a`b c.pdf, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/files/a%60b%20c.pdf, or change the Public URL, then export again.');
+    expect(r.message).toBe(
+      'A request from /walk/ goes to /files/a`b c.pdf, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/files/a%60b%20c.pdf, or change the Public URL, then export again.'
+    );
   });
 
   it('reads SvelteKit’s skipping of scripts as it does, to the first closing tag that starts the same', () => {
@@ -1805,7 +2442,9 @@ describe('addresses outside the site’s mount (#1867)', () => {
 
   it('names the address and the mount when nothing says which page linked it', () => {
     const r = explainBuildFailure(mounted(), kit('/files/brochure.pdf'));
-    expect(r.message).toBe('A link goes to /files/brochure.pdf, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/files/brochure.pdf, or change the Public URL, then export again.');
+    expect(r.message).toBe(
+      'A link goes to /files/brochure.pdf, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/files/brochure.pdf, or change the Public URL, then export again.'
+    );
     expect(r.fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
   });
 

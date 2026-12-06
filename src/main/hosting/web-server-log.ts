@@ -12,7 +12,15 @@
  */
 import { REDACTED } from '../sources/redact';
 import { MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
-import { ConnectionLost, credentialSecrets, normalizeFolder, privateKeyLines, WebServerError, type RemoteFolder, type WebServerTarget } from './web-server';
+import {
+  ConnectionLost,
+  credentialSecrets,
+  normalizeFolder,
+  privateKeyLines,
+  WebServerError,
+  type RemoteFolder,
+  type WebServerTarget
+} from './web-server';
 
 /** Takes one entry for the log file. */
 export type WebServerLogWrite = (entry: string) => void;
@@ -42,7 +50,19 @@ const MAX_OUTPUT = 6000;
 /** How many replies of one kind are written before the rest are only counted: a publish of thousands of files stays short. */
 const MAX_REPLIES = 5;
 
-const CONNECTION_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EHOSTDOWN', 'ENETDOWN', 'EPIPE', 'EADDRNOTAVAIL']);
+const CONNECTION_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EHOSTDOWN',
+  'ENETDOWN',
+  'EPIPE',
+  'EADDRNOTAVAIL'
+]);
 /** SFTP's status for a request the account may not make. */
 const SFTP_PERMISSION_DENIED = 3;
 
@@ -50,7 +70,11 @@ const messageOf = (e: unknown): string => {
   const message = e instanceof Error ? e.message : String(e);
   // A server tried at several addresses fails with no message of its own, only each address's.
   const each = (e as { errors?: unknown } | null)?.errors;
-  return message || (Array.isArray(each) ? each.map((x) => (x instanceof Error ? x.message : String(x))).join('; ') : '') || 'no reason was given';
+  return (
+    message ||
+    (Array.isArray(each) ? each.map((x) => (x instanceof Error ? x.message : String(x))).join('; ') : '') ||
+    'no reason was given'
+  );
 };
 
 /** The same without the code an FTP reply begins with, which is written beside it. */
@@ -69,7 +93,16 @@ export function failureKind(e: unknown): 'timeout' | 'connection failed' | 'sign
   if (code === SFTP_PERMISSION_DENIED && level === undefined) return 'permission denied';
   if (code === 'ETIMEDOUT' || level === 'client-timeout' || /\btime(d )?-?out\b|\bETIMEDOUT\b/i.test(message)) return 'timeout';
   if (level === 'client-authentication' || code === 530 || code === 430) return 'sign-in refused';
-  if (e instanceof ConnectionLost || level === 'client-socket' || level === 'client-dns' || code === 421 || code === 425 || code === 426 || (typeof code === 'string' && CONNECTION_CODES.has(code))) return 'connection failed';
+  if (
+    e instanceof ConnectionLost ||
+    level === 'client-socket' ||
+    level === 'client-dns' ||
+    code === 421 ||
+    code === 425 ||
+    code === 426 ||
+    (typeof code === 'string' && CONNECTION_CODES.has(code))
+  )
+    return 'connection failed';
   if (/permission denied|access (is )?denied|not permitted|\bEACCES\b|\bEPERM\b/i.test(message)) return 'permission denied';
   return null;
 }
@@ -84,7 +117,9 @@ const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)
 /** A secret as a page of HTML may write it. */
 const inHtml = (v: string) => {
   const escaped = v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return ['&#39;', '&#x27;', '&apos;', "'"].flatMap((quote) => ['&quot;', '&#34;', '"'].map((double) => escaped.replace(/'/g, quote).replace(/"/g, double)));
+  return ['&#39;', '&#x27;', '&apos;', "'"].flatMap((quote) =>
+    ['&quot;', '&#34;', '"'].map((double) => escaped.replace(/'/g, quote).replace(/"/g, double))
+  );
 };
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The least shift that lays `f` over itself (abab: 2): finds of it that overlap are each a whole number of these on. */
@@ -114,16 +149,27 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
   const add = (v: string) => {
     if (v.length >= MIN_SECRET_LENGTH) values.add(v);
     // A secret this short is in half the words there are: only where it stands alone.
-    else if (v) for (const s of new Set([v, upperEscapes(v)])) short.push(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(s)}(?![\\p{L}\\p{N}])`, 'gu'));
+    else if (v)
+      for (const s of new Set([v, upperEscapes(v)])) short.push(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(s)}(?![\\p{L}\\p{N}])`, 'gu'));
   };
   for (const v of credentialSecrets(credential)) {
     add(v);
-    for (const form of [v.replace(/\r\n/g, '\n'), v.replace(/\s+/g, ' ').trim(), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url'), ...inHtml(v)]) if (form !== v) add(form);
+    for (const form of [
+      v.replace(/\r\n/g, '\n'),
+      v.replace(/\s+/g, ' ').trim(),
+      Buffer.from(v).toString('base64').replace(/=+$/, ''),
+      Buffer.from(v).toString('base64url'),
+      ...inHtml(v)
+    ])
+      if (form !== v) add(form);
   }
   if (credential.privateKey) add(privateKeyLines(credential.privateKey).join(''));
   // As an address or a JSON body would carry each, its escapes in either case, so escaped again it is found either way (%252b).
-  for (const v of [...values]) for (const form of secretForms(v)) values.add(form).add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
-  const forms = [...new Set([...values].flatMap((v) => secretForms(v)).flatMap((v) => [v, upperEscapes(v)]))].map((f) => [f, period(f)] as const);
+  for (const v of [...values])
+    for (const form of secretForms(v)) values.add(form).add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
+  const forms = [...new Set([...values].flatMap((v) => secretForms(v)).flatMap((v) => [v, upperEscapes(v)]))].map(
+    (f) => [f, period(f)] as const
+  );
   const redact = (input: string) => {
     const text = input.replace(PRIVATE_KEY, '[private key]');
     const upper = upperEscapes(text);
@@ -134,7 +180,7 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
         for (let at = within.indexOf(f); at !== -1; at = within.indexOf(f, at + 1)) {
           // A run of finds each `p` on from the last is followed in one pass, to the last whole find in it.
           const first = at;
-          for (let end = at + f.length; end < within.length && within[end] === within[end - p]; ) if (++end - at - p >= f.length) at += p;
+          for (let end = at + f.length; end < within.length && within[end] === within[end - p];) if (++end - at - p >= f.length) at += p;
           reach ??= new Int32Array(text.length + 1);
           reach[first] = Math.max(reach[first], at + f.length);
         }
@@ -165,7 +211,9 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
         if (i === parts.length - 1) return part;
         const up = escapesUp(part);
         let cut = 0;
-        for (const [v, vUp] of starts) for (let n = Math.min(v.length, part.length); n > cut && n >= MIN_SECRET_LENGTH; n--) if (part.endsWith(v.slice(0, n)) || up.endsWith(vUp.slice(0, n))) cut = n;
+        for (const [v, vUp] of starts)
+          for (let n = Math.min(v.length, part.length); n > cut && n >= MIN_SECRET_LENGTH; n--)
+            if (part.endsWith(v.slice(0, n)) || up.endsWith(vUp.slice(0, n))) cut = n;
         return cut ? `${part.slice(0, -cut)}[secret]` : part;
       })
       .join('…');
@@ -175,14 +223,18 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
     redact: (text: string) => redact(redact(text)),
     /** Secrets go before the text is folded or cut, so none is left in part, and once more as folding may join one. */
     clean(text: string, max: number, lines = false): string {
-      const folded = redactCut(redact(redact(text.replace(ANSI, '').replace(/\r\n?/g, '\n')).replace(lines ? CONTROL_BUT_NEWLINE : CONTROL, ' ')));
+      const folded = redactCut(
+        redact(redact(text.replace(ANSI, '').replace(/\r\n?/g, '\n')).replace(lines ? CONTROL_BUT_NEWLINE : CONTROL, ' '))
+      );
       return folded.length > max ? `${folded.slice(0, max)}… (${folded.length - max} more characters)` : folded;
     }
   };
 }
 
 /** Takes `credential` out of text in every form the log takes it out of: for text that goes elsewhere (a host report, #3336). */
-export const credentialRedactor = (credential: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>): ((text: string) => string) => cleaner(credential).redact;
+export const credentialRedactor = (
+  credential: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>
+): ((text: string) => string) => cleaner(credential).redact;
 
 let operations = 0;
 
@@ -216,7 +268,8 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
 
   /** The replies only counted so far, and the last of each kind, which may be what stopped the operation. */
   const flush = () => {
-    for (const [kind, { count, last }] of replies) if (last) line(`${kind}: ${count - MAX_REPLIES} more refused or failed, the last ${last}`);
+    for (const [kind, { count, last }] of replies)
+      if (last) line(`${kind}: ${count - MAX_REPLIES} more refused or failed, the last ${last}`);
     replies.clear();
   };
 
@@ -282,7 +335,9 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
         rename: (from, to) => request('rename', `${from} to ${to}`, remote.rename(from, to)),
         remove: (path) => request('delete', path, remote.remove(path)),
         // A command's output is never written here: what it prints may be the account's secrets (#3336).
-        ...(remote.run ? { run: (command: string, opts: { timeoutMs: number; maxBytes: number }) => request('run', command, remote.run!(command, opts)) } : {}),
+        ...(remote.run
+          ? { run: (command: string, opts: { timeoutMs: number; maxBytes: number }) => request('run', command, remote.run!(command, opts)) }
+          : {}),
         ...(remote.realpath ? { realpath: (path: string) => request('realpath', path, remote.realpath!(path)) } : {}),
         software: remote.software,
         close() {
@@ -292,7 +347,9 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
           remote.close();
           if (first) {
             safely(flush);
-            log.note(`connection closed, requests answered: ${[...took].map(([kind, t]) => `${kind} ${t.count}${t.bytes ? ` (${t.bytes} bytes)` : ''}`).join(', ') || 'none'}`);
+            log.note(
+              `connection closed, requests answered: ${[...took].map(([kind, t]) => `${kind} ${t.count}${t.bytes ? ` (${t.bytes} bytes)` : ''}`).join(', ') || 'none'}`
+            );
           }
         }
       };

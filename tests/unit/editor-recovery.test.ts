@@ -145,10 +145,14 @@ describe('editor recovery (#886)', () => {
     const open = crashQuestion(true);
     // The same name and the same words for what is safe as the in-window failure screen (RenderFailure.tsx).
     expect(open.message).toBe('The editor stopped working');
-    expect(open.detail).toBe('Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.\n\nReload the editor to go back to your project. If this keeps happening, choose Help > Report a Problem.');
+    expect(open.detail).toBe(
+      'Your work is safe. Text you were still typing in the Inspector or a code editor is offered back when the editor reloads.\n\nReload the editor to go back to your project. If this keeps happening, choose Help > Report a Problem.'
+    );
     expect(open.buttons).toEqual(['Reload Editor', 'Close Window']);
     expect(open.buttons[open.defaultId]).toBe('Reload Editor');
     expect(open.buttons[open.cancelId]).toBe('Reload Editor');
-    expect(crashQuestion(false).detail).toBe('Your projects are safe. Reload the editor to carry on. If this keeps happening, choose Help > Report a Problem.');
+    expect(crashQuestion(false).detail).toBe(
+      'Your projects are safe. Reload the editor to carry on. If this keeps happening, choose Help > Report a Problem.'
+    );
   });
 });

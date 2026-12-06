@@ -20,7 +20,8 @@ export function canonicalRels(v: unknown): LinkRel[] {
 export const relsFromAttribute = (attr: string | null | undefined): LinkRel[] => canonicalRels((attr ?? '').split(/[ \t\n\f\r]+/));
 
 /** The relationships a link carries: only a web address has any. */
-export const linkRels = (link: unknown): LinkRel[] => (link && typeof link === 'object' && (link as LinkValue).type === 'url' ? canonicalRels((link as LinkValue).rel) : []);
+export const linkRels = (link: unknown): LinkRel[] =>
+  link && typeof link === 'object' && (link as LinkValue).type === 'url' ? canonicalRels((link as LinkValue).rel) : [];
 
 /** The link with these relationships, or none: `rel` is kept only on a web address, and only when it holds a token. */
 export function withRels<T extends LinkValue>(link: T, rels: readonly string[] | undefined): T {

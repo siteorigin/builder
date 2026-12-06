@@ -40,11 +40,14 @@ const frame = win.frameLocator('.frame-box iframe');
 const written = [];
 
 await win.waitForSelector('.welcome');
-await app.evaluate(({ BrowserWindow }, [w, h]) => {
-  const bw = BrowserWindow.getAllWindows()[0];
-  bw.unmaximize();
-  bw.setContentSize(w, h);
-}, [W, H]);
+await app.evaluate(
+  ({ BrowserWindow }, [w, h]) => {
+    const bw = BrowserWindow.getAllWindows()[0];
+    bw.unmaximize();
+    bw.setContentSize(w, h);
+  },
+  [W, H]
+);
 await pause(700);
 const got = await win.evaluate(() => [innerWidth, innerHeight]);
 if (got[0] !== W || got[1] !== H) throw new Error(`window is ${got.join('x')}, expected ${W}x${H}`);
@@ -70,7 +73,11 @@ async function shot(state, check, { crop, pad = 0, themes = ['light', 'dark'], b
     await setTheme(theme);
     if (before) await before(theme);
     await pause(400);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path });
@@ -115,7 +122,10 @@ const apply = async (operations, label) => {
 await shot('welcome-first', '.welcome');
 
 // ---- Ember & Clay ----
-await win.evaluate(([dir, name]) => window.builder.projects.create({ name, parentDir: dir, starter: 'business', sampleImages: true }), [join(WORK, 'sites'), SITE_NAME]);
+await win.evaluate(
+  ([dir, name]) => window.builder.projects.create({ name, parentDir: dir, starter: 'business', sampleImages: true }),
+  [join(WORK, 'sites'), SITE_NAME]
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 180000 });
 const site = await buildSite(win, { pause });
@@ -182,7 +192,9 @@ const rightPanel = async (open) => {
   else if (!pressed && open) await win.locator('.rail-right [data-rail="inspect"]').click();
   await pause(500);
 };
-await win.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } }));
+await win.evaluate(() =>
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } })
+);
 
 // ---- 2. The editor: the hero selected, in Layers and the Inspector ----
 await openRail('Layers');
@@ -204,7 +216,8 @@ await escape();
 
 // ---- 4. The AI at work: a real new section on the canvas, the run's log in the dock ----
 await openRail('Pages');
-if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(400);
 await win.waitForSelector('.chat-empty');
 const convId = (await win.evaluate(() => window.builder.ai.conversations())).active.id;
@@ -217,11 +230,21 @@ const gallery = home.rootIds.findIndex((id) => home.nodes[id].definitionId === '
 const owner = { kind: 'page', id: home.id };
 await apply(
   [
-    { type: 'node.insert', owner, parentId: null, index: gallery + 1, definitionId: 'foundation.content.media', newNodeId: 'n_salesection' },
+    {
+      type: 'node.insert',
+      owner,
+      parentId: null,
+      index: gallery + 1,
+      definitionId: 'foundation.content.media',
+      newNodeId: 'n_salesection'
+    },
     ...Object.entries({
       eyebrow: 'Saturday 13 December',
       heading: 'The winter studio sale',
-      body: ['Seconds, glaze tests and one-off pieces from the year’s firings, at half price or less.', 'Mulled cider by the kiln from ten, and the wheels are free to try all day.'],
+      body: [
+        'Seconds, glaze tests and one-off pieces from the year’s firings, at half price or less.',
+        'Mulled cider by the kiln from ten, and the wheels are free to try all day.'
+      ],
       image: { assetId: site.img.glazes, alt: 'Glaze test tiles and jars beside a notebook of recipes' },
       actionLabel: 'Plan your visit',
       actionLink: { type: 'page', target: site.contact.id },
@@ -237,23 +260,67 @@ const ctx = { pageId: home.id, pageTitle: home.title, selection: null, selection
 const done = (id, label) => ({ id, label, status: 'done' });
 // An earlier, finished request above the one in progress.
 await emit({ runId: 'r_readme1', conversationId: convId, kind: 'status', status: 'preparing' });
-await emit({ runId: 'r_readme1', conversationId: convId, kind: 'message', message: { id: 'm_u1', role: 'user', text: 'Make the statistics read less like a brochure', time: t(1), context: ctx, runId: 'r_readme1' } });
 await emit({
-  runId: 'r_readme1', conversationId: convId, kind: 'message',
+  runId: 'r_readme1',
+  conversationId: convId,
+  kind: 'message',
+  message: { id: 'm_u1', role: 'user', text: 'Make the statistics read less like a brochure', time: t(1), context: ctx, runId: 'r_readme1' }
+});
+await emit({
+  runId: 'r_readme1',
+  conversationId: convId,
+  kind: 'message',
   message: {
-    id: 'm_a1', role: 'assistant', time: t(2), runId: 'r_readme1', model: MODEL, text: 'Rewrote the four statistic labels so they read like someone showing you round. The numbers are unchanged.',
+    id: 'm_a1',
+    role: 'assistant',
+    time: t(2),
+    runId: 'r_readme1',
+    model: MODEL,
+    text: 'Rewrote the four statistic labels so they read like someone showing you round. The numbers are unchanged.',
     activities: [done('a1', 'Reading Home'), done('a2', 'Updating content'), done('a3', 'Checking Home at phone width')],
-    result: { status: 'completed', summary: 'Rewrote the four statistic labels so they read like someone showing you round. The numbers are unchanged.', changes: [], validation: [], canUndo: false }
+    result: {
+      status: 'completed',
+      summary: 'Rewrote the four statistic labels so they read like someone showing you round. The numbers are unchanged.',
+      changes: [],
+      validation: [],
+      canUndo: false
+    }
   }
 });
 await emit({ runId: 'r_readme1', conversationId: convId, kind: 'status', status: 'completed' });
 // The request in progress.
 const run = 'r_readme2';
 await emit({ runId: run, conversationId: convId, kind: 'status', status: 'preparing' });
-await emit({ runId: run, conversationId: convId, kind: 'message', message: { id: 'm_u2', role: 'user', text: 'Add a section about the winter studio sale after the gallery, with the glaze tests photo. Keep it short.', time: t(5), context: ctx, runId: run } });
 await emit({
-  runId: run, conversationId: convId, kind: 'message',
-  message: { id: 'm_a2', role: 'assistant', time: t(5), runId: run, model: MODEL, text: '', activities: [done('b1', 'Reading Home'), done('b2', 'Adding a section'), { id: 'b3', label: 'Checking Home at phone width', status: 'running' }] }
+  runId: run,
+  conversationId: convId,
+  kind: 'message',
+  message: {
+    id: 'm_u2',
+    role: 'user',
+    text: 'Add a section about the winter studio sale after the gallery, with the glaze tests photo. Keep it short.',
+    time: t(5),
+    context: ctx,
+    runId: run
+  }
+});
+await emit({
+  runId: run,
+  conversationId: convId,
+  kind: 'message',
+  message: {
+    id: 'm_a2',
+    role: 'assistant',
+    time: t(5),
+    runId: run,
+    model: MODEL,
+    text: '',
+    activities: [
+      done('b1', 'Reading Home'),
+      done('b2', 'Adding a section'),
+      { id: 'b3', label: 'Checking Home at phone width', status: 'running' }
+    ]
+  }
 });
 await emit({ runId: run, conversationId: convId, kind: 'status', status: 'validating' });
 await pause(800);
@@ -265,7 +332,21 @@ await setDockWidth(460);
 await pause(600);
 await shot('ai', '.run-strip', { crop: below('.canvas'), before: () => win.mouse.move(W / 2, H - 4) });
 await setDockWidth(aiDock);
-await emit({ runId: run, conversationId: convId, kind: 'message', message: { id: 'm_a2', role: 'assistant', time: t(6), runId: run, model: MODEL, text: 'Stopped.', activities: [done('b1', 'Reading Home'), done('b2', 'Adding a section')], result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false } } });
+await emit({
+  runId: run,
+  conversationId: convId,
+  kind: 'message',
+  message: {
+    id: 'm_a2',
+    role: 'assistant',
+    time: t(6),
+    runId: run,
+    model: MODEL,
+    text: 'Stopped.',
+    activities: [done('b1', 'Reading Home'), done('b2', 'Adding a section')],
+    result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false }
+  }
+});
 await emit({ runId: run, conversationId: convId, kind: 'status', status: 'cancelled' });
 await frame.locator('html').evaluate(() => window.scrollTo(0, 0));
 await pause(500);
@@ -280,7 +361,9 @@ if (await jump.isVisible().catch(() => false)) await jump.click();
 await pause(600);
 // Down to the palette's contrast verdict, so the dock is the subject and the canvas the proof.
 const verdict = await win.evaluate(() => {
-  const el = [...document.querySelectorAll('#dock-panel-styles *')].find((e) => e.children.length === 0 && /Every color pair in this preview is readable/.test(e.textContent));
+  const el = [...document.querySelectorAll('#dock-panel-styles *')].find(
+    (e) => e.children.length === 0 && /Every color pair in this preview is readable/.test(e.textContent)
+  );
   el?.setAttribute('data-readme-verdict', '');
   return !!el;
 });
@@ -376,12 +459,36 @@ await escape();
 const workspaceKey = await win.evaluate(async () => (await window.builder.project.snapshot()).workspaceKey);
 const now = Date.now();
 const MIN = 60_000;
-const guest = (guestId, displayName, role, colorSlot) => ({ guestId, displayName, status: 'admitted', role, guestExpiresAt: null, colorSlot, connected: true });
+const guest = (guestId, displayName, role, colorSlot) => ({
+  guestId,
+  displayName,
+  status: 'admitted',
+  role,
+  guestExpiresAt: null,
+  colorSlot,
+  connected: true
+});
 await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('live:state', s), {
-  workspaceKey, runId: 'run-readme', phase: 'active', roomId: 'r7Kq2mXa9PzL', inviteUrl: 'https://siteorigin.link/s/r7Kq2mXa9PzL#k=Qm4vT8nB2xYw',
-  projectName: SITE_NAME, duration: '2h', startedAt: now - 18 * MIN, expiresAt: now + 102 * MIN, relayClockOffsetMs: 0, locked: false, guestNotes: true,
-  participants: [{ guestId: 'g3', displayName: 'Martha Lund', status: 'pending' }, guest('g1', 'Nell Ashby', 'copy-editor', 0), guest('g2', 'Tom Ellery', 'viewer', 1)],
-  previewReady: true, lastError: null, ai: {}
+  workspaceKey,
+  runId: 'run-readme',
+  phase: 'active',
+  roomId: 'r7Kq2mXa9PzL',
+  inviteUrl: 'https://siteorigin.link/s/r7Kq2mXa9PzL#k=Qm4vT8nB2xYw',
+  projectName: SITE_NAME,
+  duration: '2h',
+  startedAt: now - 18 * MIN,
+  expiresAt: now + 102 * MIN,
+  relayClockOffsetMs: 0,
+  locked: false,
+  guestNotes: true,
+  participants: [
+    { guestId: 'g3', displayName: 'Martha Lund', status: 'pending' },
+    guest('g1', 'Nell Ashby', 'copy-editor', 0),
+    guest('g2', 'Tom Ellery', 'viewer', 1)
+  ],
+  previewReady: true,
+  lastError: null,
+  ai: {}
 });
 await pause(400);
 await rightPanel(false);
@@ -393,7 +500,11 @@ await escape();
 await rightPanel(true);
 
 // ---- 10. Developer mode: the Code workspace, with a code component of the site's own ----
-await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('live:state', s), { workspaceKey, runId: 'run-readme', phase: 'idle' });
+await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('live:state', s), {
+  workspaceKey,
+  runId: 'run-readme',
+  phase: 'idle'
+});
 await dismissToasts();
 await openAppSettings(win);
 await win.locator('.modal').waitFor();
@@ -463,10 +574,34 @@ const KILN = `<script>
   const s = (await win.evaluate(() => window.builder.project.snapshot())).state;
   const h = s.pages[s.site.homePageId];
   const stats = h.rootIds.findIndex((id) => h.nodes[id].definitionId === 'foundation.stats.row');
-  const r = await win.evaluate(([src]) => window.builder.project.apply({ operations: [{ type: 'component.createCode', name: 'Kiln countdown', description: 'Counts down to the next kiln opening.', source: src, properties: { heading: { type: 'string', label: 'Heading', default: 'The next kiln opening' }, opensAt: { type: 'string', label: 'Opens at', default: '2026-12-12T10:00' }, note: { type: 'string', label: 'Note', default: 'Come and watch us unload: the first pick of the firing is yours.' } } }] }, { label: 'Kiln countdown' }), [KILN]);
+  const r = await win.evaluate(
+    ([src]) =>
+      window.builder.project.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Kiln countdown',
+              description: 'Counts down to the next kiln opening.',
+              source: src,
+              properties: {
+                heading: { type: 'string', label: 'Heading', default: 'The next kiln opening' },
+                opensAt: { type: 'string', label: 'Opens at', default: '2026-12-12T10:00' },
+                note: { type: 'string', label: 'Note', default: 'Come and watch us unload: the first pick of the firing is yours.' }
+              }
+            }
+          ]
+        },
+        { label: 'Kiln countdown' }
+      ),
+    [KILN]
+  );
   if (!r?.ok) throw new Error(`could not create the code component: ${JSON.stringify(r)}`);
   const def = r.results?.[0]?.definitionId;
-  await apply([{ type: 'node.insert', owner: { kind: 'page', id: h.id }, parentId: null, index: stats + 1, definitionId: def }], 'Place the countdown');
+  await apply(
+    [{ type: 'node.insert', owner: { kind: 'page', id: h.id }, parentId: null, index: stats + 1, definitionId: def }],
+    'Place the countdown'
+  );
 }
 await win.mouse.move(4, 4);
 await win.keyboard.press(`${MOD}+K`);
@@ -504,8 +639,25 @@ await escape();
   const gal = Object.values(h.nodes).find((n) => n.definitionId === 'foundation.media.gallery');
   await apply(
     [
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_glaze', body: ['A new glaze starts life on a test tile, and most never leave it.', 'We fire each recipe twice, on two shelves of the kiln, because the top and bottom of the kiln never quite agree.', 'The winners go on sale at the [December studio sale](entry:en_winter).'] },
-      { type: 'instance.setProp', owner: { kind: 'page', id: h.id }, nodeId: gal.id, prop: 'images', itemId: gal.props.images[2].id, field: 'image', value: { assetId: site.img.kiln, alt: '' } }
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_glaze',
+        body: [
+          'A new glaze starts life on a test tile, and most never leave it.',
+          'We fire each recipe twice, on two shelves of the kiln, because the top and bottom of the kiln never quite agree.',
+          'The winners go on sale at the [December studio sale](entry:en_winter).'
+        ]
+      },
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: h.id },
+        nodeId: gal.id,
+        prop: 'images',
+        itemId: gal.props.images[2].id,
+        field: 'image',
+        value: { assetId: site.img.kiln, alt: '' }
+      }
     ],
     'Seed health findings'
   );

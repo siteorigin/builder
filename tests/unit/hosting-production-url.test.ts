@@ -43,7 +43,13 @@ describe('Cloudflare Pages', () => {
     const p = fakeProbe();
     return { cf, adapter: createCloudflareAdapter({ fetch: cf.fetch, probe: p.probe }) };
   }
-  const domain = (name: string, status = 'active', extra: Record<string, unknown> = {}) => ({ name, status, verification_data: { status: 'active' }, validation_data: { status: 'active', method: 'http' }, ...extra });
+  const domain = (name: string, status = 'active', extra: Record<string, unknown> = {}) => ({
+    name,
+    status,
+    verification_data: { status: 'active' },
+    validation_data: { status: 'active', method: 'http' },
+    ...extra
+  });
   const read = (adapter: ReturnType<typeof createCloudflareAdapter>) => adapter.readProductionUrl!(TOKEN, target);
 
   it('answers with its pages.dev subdomain when it has no custom domain', async () => {
@@ -81,12 +87,20 @@ describe('Cloudflare Pages', () => {
 
 describe('Cloudflare Workers', () => {
   const target: EnvTarget = { accountId: ACCOUNT, kind: 'worker', siteId: 'bookshop' };
-  const domain = (hostname: string, extra: Record<string, unknown> = {}) => ({ hostname, service: 'bookshop', environment: 'production', ...extra });
+  const domain = (hostname: string, extra: Record<string, unknown> = {}) => ({
+    hostname,
+    service: 'bookshop',
+    environment: 'production',
+    ...extra
+  });
   function setup(serving: string[] = [], route = true) {
     const cf = fakeCloudflare({ token: TOKEN });
     cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
     cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
-    cf.workers.set(ACCOUNT, new Map([['bookshop', { versions: [], deployments: [], route: { enabled: route, previews_enabled: false }, secrets: new Map() }]]));
+    cf.workers.set(
+      ACCOUNT,
+      new Map([['bookshop', { versions: [], deployments: [], route: { enabled: route, previews_enabled: false }, secrets: new Map() }]])
+    );
     const p = fakeProbe(serving);
     const adapter = createCloudflareAdapter({ fetch: cf.fetch, probe: p.probe });
     return { cf, probed: p.asked, read: () => adapter.readProductionUrl!(TOKEN, target) };
@@ -113,7 +127,11 @@ describe('Cloudflare Workers', () => {
 
   it('asks nothing of a domain that is disabled, another environment’s or another Worker’s', async () => {
     const { cf, probed, read } = setup(['a.example', 'b.example', 'c.example']);
-    cf.workerDomains.set(ACCOUNT, [domain('a.example', { enabled: false }), domain('b.example', { environment: 'staging' }), domain('c.example', { service: 'other' })]);
+    cf.workerDomains.set(ACCOUNT, [
+      domain('a.example', { enabled: false }),
+      domain('b.example', { environment: 'staging' }),
+      domain('c.example', { service: 'other' })
+    ]);
     expect(await read()).toBe('https://bookshop.bookshop-team.workers.dev/');
     expect(probed).toEqual([]);
   });
@@ -156,11 +174,19 @@ describe('Cloudflare Workers', () => {
 describe('Netlify', () => {
   const API = 'https://api.netlify.com/api/v1';
   const target: EnvTarget = { accountId: 'acc_books', kind: 'site', siteId: 'site_1' };
-  const site = (custom: string | null) => ({ id: 'site_1', name: 'bookshop', custom_domain: custom, ssl_url: `https://${custom ?? 'bookshop.netlify.app'}` });
+  const site = (custom: string | null) => ({
+    id: 'site_1',
+    name: 'bookshop',
+    custom_domain: custom,
+    ssl_url: `https://${custom ?? 'bookshop.netlify.app'}`
+  });
   const certificate = (domains: string[], expires = '2999-01-01T00:00:00Z') => ({ state: 'issued', domains, expires_at: expires });
   function read(routes: Record<string, unknown>, serving = ['books.example', 'www.books.example']) {
     const api = fakeApi(API, routes);
-    return createNetlifyAdapter({ fetch: api.fetch, sleep: async () => undefined, probe: fakeProbe(serving).probe }).readProductionUrl!(TOKEN, target);
+    return createNetlifyAdapter({ fetch: api.fetch, sleep: async () => undefined, probe: fakeProbe(serving).probe }).readProductionUrl!(
+      TOKEN,
+      target
+    );
   }
 
   it('answers with its netlify.app address when it has no custom domain', async () => {
@@ -169,8 +195,12 @@ describe('Netlify', () => {
 
   it('answers with the custom domain its certificate names, itself or by a wildcard', async () => {
     for (const names of [['books.example'], ['*.books.example', 'books.example']])
-      expect(await read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': certificate(names) })).toBe('https://books.example/');
-    expect(await read({ '/sites/site_1': site('www.books.example'), '/sites/site_1/ssl': certificate(['*.books.example']) })).toBe('https://www.books.example/');
+      expect(await read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': certificate(names) })).toBe(
+        'https://books.example/'
+      );
+    expect(await read({ '/sites/site_1': site('www.books.example'), '/sites/site_1/ssl': certificate(['*.books.example']) })).toBe(
+      'https://www.books.example/'
+    );
   });
 
   it.each([
@@ -183,20 +213,29 @@ describe('Netlify', () => {
   });
 
   it('passes over a certified domain that no longer answers', async () => {
-    expect(await read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': certificate(['books.example']) }, [])).toBe('https://bookshop.netlify.app/');
+    expect(await read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': certificate(['books.example']) }, [])).toBe(
+      'https://bookshop.netlify.app/'
+    );
   });
 
   it('reports no alias in place of a primary domain that does not serve, since an alias may only redirect', async () => {
-    const routes = { '/sites/site_1': { ...site('books.example'), domain_aliases: ['shop.example'] }, '/sites/site_1/ssl': certificate(['books.example', 'shop.example']) };
+    const routes = {
+      '/sites/site_1': { ...site('books.example'), domain_aliases: ['shop.example'] },
+      '/sites/site_1/ssl': certificate(['books.example', 'shop.example'])
+    };
     expect(await read(routes, ['shop.example'])).toBe('https://bookshop.netlify.app/');
   });
 
   it('takes the site’s own address as Netlify names it', async () => {
-    expect(await read({ '/sites/site_1': { ...site(null), default_domain: 'bookshop--books-team.netlify.app' } })).toBe('https://bookshop--books-team.netlify.app/');
+    expect(await read({ '/sites/site_1': { ...site(null), default_domain: 'bookshop--books-team.netlify.app' } })).toBe(
+      'https://bookshop--books-team.netlify.app/'
+    );
   });
 
   it('fails when the certificate cannot be read, saying the site’s own address', async () => {
-    await expect(read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': new Response('{}', { status: 403 }) })).rejects.toMatchObject({ code: 'auth-rejected', hostUrl: 'https://bookshop.netlify.app/' });
+    await expect(
+      read({ '/sites/site_1': site('books.example'), '/sites/site_1/ssl': new Response('{}', { status: 403 }) })
+    ).rejects.toMatchObject({ code: 'auth-rejected', hostUrl: 'https://bookshop.netlify.app/' });
   });
 });
 
@@ -204,7 +243,13 @@ describe('Vercel', () => {
   const API = 'https://api.vercel.com';
   const target: EnvTarget = { accountId: 'team_books', kind: 'site', siteId: 'prj_books' };
   const project = (alias: string[]) => ({ id: 'prj_books', name: 'bookshop', targets: { production: { alias } } });
-  const domain = (name: string, extra: Record<string, unknown> = {}) => ({ name, verified: true, redirect: null, gitBranch: null, ...extra });
+  const domain = (name: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    verified: true,
+    redirect: null,
+    gitBranch: null,
+    ...extra
+  });
   function setup(domains: unknown[], opts: { serving?: string[]; misconfigured?: boolean; alias?: string[] } = {}) {
     const api = fakeApi(API, {
       '/v9/projects/prj_books': project(opts.alias ?? ['bookshop.vercel.app', 'books.example']),
@@ -292,16 +337,24 @@ describe('the HTTPS check', () => {
 
   it('takes any answer as serving, following no redirect and sending nothing of the author’s', async () => {
     const asked: [string, RequestInit][] = [];
-    const probe = httpsProbe((async (url: string, init: RequestInit) => (asked.push([url, init]), new Response(null, { status: 404 }))) as typeof fetch);
+    const probe = httpsProbe(
+      (async (url: string, init: RequestInit) => (asked.push([url, init]), new Response(null, { status: 404 }))) as typeof fetch
+    );
     expect(await probe('books.example')).toBe(true);
-    expect(asked).toEqual([['https://books.example/', expect.objectContaining({ method: 'HEAD', redirect: 'manual', credentials: 'omit' })]]);
+    expect(asked).toEqual([
+      ['https://books.example/', expect.objectContaining({ method: 'HEAD', redirect: 'manual', credentials: 'omit' })]
+    ]);
     expect(asked[0][1].headers).toBeUndefined();
   });
 
   it('takes a refused certificate as not serving, says no answer in time settles nothing, and stops when called off', async () => {
     expect(await httpsProbe((async () => Promise.reject(new TypeError('fetch failed'))) as typeof fetch)('books.example')).toBe(false);
-    const hang = ((_: string, init: RequestInit) => new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))) as typeof fetch;
-    await expect(httpsProbe(hang, 5)('books.example')).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('did not answer in time') });
+    const hang = ((_: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))) as typeof fetch;
+    await expect(httpsProbe(hang, 5)('books.example')).rejects.toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('did not answer in time')
+    });
     const stop = new AbortController();
     const asked = httpsProbe(hang)('books.example', stop.signal);
     stop.abort(new Error('closed'));

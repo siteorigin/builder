@@ -12,7 +12,12 @@ import { STARTER_COLLECTIONS, customCollectionOps, starterCollectionOps } from '
 import { Briefcase, Library, Newspaper, Plus, Quote, Users, type LucideIcon } from 'lucide-react';
 
 /** Each starter's glyph, so the four read apart before their words do. */
-const STARTER_GLYPHS: Record<string, LucideIcon> = { [POSTS_COLLECTION_ID]: Newspaper, team: Users, projects: Briefcase, testimonials: Quote };
+const STARTER_GLYPHS: Record<string, LucideIcon> = {
+  [POSTS_COLLECTION_ID]: Newspaper,
+  team: Users,
+  projects: Briefcase,
+  testimonials: Quote
+};
 
 export interface CollectionMadeContext {
   workspaceKey: string | undefined;
@@ -74,12 +79,15 @@ export function AddCollection({
     const asked = plan.ops.some((o) => o.type === 'collection.create' && o.addToNavigation);
     const made = r.results?.find((x, i) => plan.ops[i]?.type === 'collection.create');
     // Said only when a menu offered didn't take it: otherwise the link is where the offer said.
-    if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false))) toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
+    if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false)))
+      toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
     const postChanged = after.post?.collectionId !== initialPost?.collectionId || after.post?.entryId !== initialPost?.entryId;
     const collectionChanged = after.contentCollection !== initialCollection;
     onMade(plan.collectionId, { workspaceKey: opening, staleChoice: contentChoiceCount() !== choice || postChanged || collectionChanged });
   };
-  const starters = STARTER_COLLECTIONS.filter((c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID));
+  const starters = STARTER_COLLECTIONS.filter(
+    (c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID)
+  );
   // The header menu and the footer's links take the blog's link while they can (#1882).
   const menus = blogMenuOffer(state);
   const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && (menus.header || menus.footer);
@@ -104,7 +112,11 @@ export function AddCollection({
         onSubmit={(e) => {
           e.preventDefault();
           const now = getState().snapshot?.state;
-          if (now && name.trim()) void make(customCollectionOps(now, { name, singularName: singular, kind, pages: withPages }), `Add the ${name.trim()} collection`);
+          if (now && name.trim())
+            void make(
+              customCollectionOps(now, { name, singularName: singular, kind, pages: withPages }),
+              `Add the ${name.trim()} collection`
+            );
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), setCustom(false));
@@ -116,10 +128,27 @@ export function AddCollection({
         </div>
         <div className="content-custom-names">
           <Field label="Name" controlId={`${uid}-name`}>
-            <input id={`${uid}-name`} className="input" autoFocus maxLength={80} placeholder="Events" value={name} readOnly={busy} onChange={(e) => setName(e.target.value)} />
+            <input
+              id={`${uid}-name`}
+              className="input"
+              autoFocus
+              maxLength={80}
+              placeholder="Events"
+              value={name}
+              readOnly={busy}
+              onChange={(e) => setName(e.target.value)}
+            />
           </Field>
           <Field label="One entry is called" controlId={`${uid}-one`}>
-            <input id={`${uid}-one`} className="input" maxLength={80} placeholder="Event" value={singular} readOnly={busy} onChange={(e) => setSingular(e.target.value)} />
+            <input
+              id={`${uid}-one`}
+              className="input"
+              maxLength={80}
+              placeholder="Event"
+              value={singular}
+              readOnly={busy}
+              onChange={(e) => setSingular(e.target.value)}
+            />
           </Field>
         </div>
         <div className="field">
@@ -133,14 +162,22 @@ export function AddCollection({
             value={kind}
             onChange={setKind}
             options={[
-              { value: 'structured', label: 'A set of fields', detail: 'Fields you add once it’s made, such as a name, a date and a photo.' },
+              {
+                value: 'structured',
+                label: 'A set of fields',
+                detail: 'Fields you add once it’s made, such as a name, a date and a photo.'
+              },
               { value: 'editorial', label: 'An article', detail: 'Dated text, written in the distraction-free editor.' }
             ]}
           />
         </div>
         <label className="content-check">
           <input type="checkbox" checked={withPages} disabled={kind === 'editorial' || busy} onChange={(e) => setPages(e.target.checked)} />
-          <span>{kind === 'editorial' ? 'Each article has a page of its own, and one lists them all. Articles always have these.' : 'Give each entry a page of its own, and one listing them all'}</span>
+          <span>
+            {kind === 'editorial'
+              ? 'Each article has a page of its own, and one lists them all. Articles always have these.'
+              : 'Give each entry a page of its own, and one listing them all'}
+          </span>
         </label>
         <div className="posts-add-actions">
           <button type="submit" className={`btn${btnSize} btn-primary`} disabled={!name.trim() || busy}>
@@ -183,7 +220,8 @@ export function AddCollection({
                 <span className="content-starter-text">
                   <strong id={`${uid}-${c.id}`}>{c.label}</strong>
                   <span id={`${uid}-${c.id}-about`} className="content-starter-about">
-                    <span className="content-starter-desc">{c.description}</span> <span className="content-starter-includes">{c.includes}</span>
+                    <span className="content-starter-desc">{c.description}</span>{' '}
+                    <span className="content-starter-includes">{c.includes}</span>
                   </span>
                   {option && toMenu && (
                     <span id={`${uid}-${c.id}-menu`} className="sr-only">
@@ -194,7 +232,8 @@ export function AddCollection({
               </button>
               {option && (
                 <label className="content-check content-starter-option">
-                  <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> <span>{blogMenuLabel(menus)}</span>
+                  <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} />{' '}
+                  <span>{blogMenuLabel(menus)}</span>
                 </label>
               )}
             </li>

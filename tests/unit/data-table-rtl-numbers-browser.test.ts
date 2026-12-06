@@ -149,7 +149,7 @@ describe.each(ENGINES)('a Data table on a right-to-left page in %s', (_name, eng
   });
 
   it.runIf(installed)(
-    'reads a phone number typed into a cell left to right, and keeps the column on the page\'s edge (#2209)',
+    "reads a phone number typed into a cell left to right, and keeps the column on the page's edge (#2209)",
     async () => {
       const page: Page = await browser.newPage({ viewport: { width: 1280, height: 1200 } });
       try {
@@ -177,7 +177,8 @@ describe.each(ENGINES)('a Data table on a right-to-left page in %s', (_name, eng
         // A column named by figures reads as written too.
         expect(years.visual).toBe('2025-2026');
         // The cell keeps the page's direction: a start-aligned cell sits on the right, an end-aligned one on the left.
-        for (const cell of [phone, split, branch, mixed, price, marks, links, years]) expect(Math.abs(cell.right), cell.visual).toBeLessThanOrEqual(1);
+        for (const cell of [phone, split, branch, mixed, price, marks, links, years])
+          expect(Math.abs(cell.right), cell.visual).toBeLessThanOrEqual(1);
         expect(Math.abs(end.left)).toBeLessThanOrEqual(1);
       } finally {
         await page.close();

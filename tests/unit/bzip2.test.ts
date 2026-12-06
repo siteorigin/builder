@@ -13,7 +13,7 @@ const MAX = 1024 * 1024;
 function mixed(length: number): Buffer {
   const out = Buffer.alloc(length);
   let seed = 7;
-  for (let i = 0; i < length; ) {
+  for (let i = 0; i < length;) {
     seed = (seed * 1103515245 + 12345) >>> 0;
     const kind = seed % 4;
     const n = Math.min(length - i, 1 + ((seed >>> 8) % 300));
@@ -27,7 +27,15 @@ function mixed(length: number): Buffer {
 
 describe('bunzip2 (#3708)', () => {
   it('decodes what bzip2 writes, from one byte to a whole chunk of the plugin’s, at the smallest block size (a random chunk then takes six blocks) and the largest', () => {
-    const inputs = [Buffer.from('a'), Buffer.from('aaaaa'), Buffer.from('aaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbc'), Buffer.alloc(512000, 7), randomBytes(512000), mixed(512000), Buffer.from(Array.from({ length: 256 }, (_, i) => i))];
+    const inputs = [
+      Buffer.from('a'),
+      Buffer.from('aaaaa'),
+      Buffer.from('aaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbc'),
+      Buffer.alloc(512000, 7),
+      randomBytes(512000),
+      mixed(512000),
+      Buffer.from(Array.from({ length: 256 }, (_, i) => i))
+    ];
     for (const l of [1, 9])
       for (const input of inputs) {
         const out = bunzip2(bzcompress(input, l), MAX);

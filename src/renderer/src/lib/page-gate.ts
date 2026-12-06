@@ -69,7 +69,11 @@ export function failedWithRevision(seen: SeenFailure, now: SeenFailure): boolean
  * behind is waited for before picks go ahead on it, read each time it is asked: Infinity waits until the page says it
  * shows the revision, or that its update failed.
  */
-export function createPageGate(revision: () => number, clock: GateClock = realClock, waitMs: number | (() => number) = PAGE_CATCH_UP_MS): PageGate {
+export function createPageGate(
+  revision: () => number,
+  clock: GateClock = realClock,
+  waitMs: number | (() => number) = PAGE_CATCH_UP_MS
+): PageGate {
   const wait = typeof waitMs === 'function' ? waitMs : () => waitMs;
   let shownRevision = 0;
   /** The revision a failure was reported for: the gate is open for it, and shut again for the next one. */

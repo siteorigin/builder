@@ -5,7 +5,8 @@
 import type { ComponentDefinition, LinkValue, RichSpan, TableAlign } from './types';
 import { cleanSpans, spansText } from './richtext';
 
-const isLink = (v: unknown): v is LinkValue => !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
+const isLink = (v: unknown): v is LinkValue =>
+  !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
 
 /** A cell's spans as saved: text or a number reads as its words, and anything that is not a span is left out. */
 export function cellSpans(v: unknown): RichSpan[] {
@@ -15,7 +16,14 @@ export function cellSpans(v: unknown): RichSpan[] {
     v.flatMap((x): RichSpan[] => {
       if (!x || typeof x !== 'object' || typeof (x as RichSpan).text !== 'string') return [];
       const s = x as RichSpan;
-      return [{ text: s.text.replace(/\n/g, ' '), ...(s.strong === true ? { strong: true } : {}), ...(s.em === true ? { em: true } : {}), ...(isLink(s.link) ? { link: s.link } : {}) }];
+      return [
+        {
+          text: s.text.replace(/\n/g, ' '),
+          ...(s.strong === true ? { strong: true } : {}),
+          ...(s.em === true ? { em: true } : {}),
+          ...(isLink(s.link) ? { link: s.link } : {})
+        }
+      ];
     })
   );
 }

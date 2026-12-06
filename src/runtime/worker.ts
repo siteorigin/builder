@@ -17,10 +17,26 @@ import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
 import { viteNativeBinaries } from './native-binaries';
-import { canonicalDir, crossDrivePlugin, externalTools, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
+import {
+  canonicalDir,
+  crossDrivePlugin,
+  externalTools,
+  frameAncestorsCsp,
+  framePolicyPlugin,
+  liveGuestPlugin,
+  previewFsPolicy,
+  unwatched
+} from './policy';
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
-import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage, warmRouteModules, type WarmServer } from './preview-ready';
+import {
+  homeClientModules,
+  PREVIEW_CLIENT_DIRECTORY,
+  previewClientAlias,
+  waitForPreviewPage,
+  warmRouteModules,
+  type WarmServer
+} from './preview-ready';
 import { PREVIEW_FIRST_PAGE, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
 import { allowLinksWithoutPrivilege } from './windows-links';
@@ -41,7 +57,9 @@ type Msg =
   | { type: 'serve-built'; dir: string }
   | { type: 'stop' };
 
-const port = (process as unknown as { parentPort: { on: (e: string, cb: (ev: { data: Msg }) => void) => void; postMessage: (m: unknown) => void } }).parentPort;
+const port = (
+  process as unknown as { parentPort: { on: (e: string, cb: (ev: { data: Msg }) => void) => void; postMessage: (m: unknown) => void } }
+).parentPort;
 const post = (m: unknown) => port.postMessage(m);
 /** Say which step of the start begins now (#3264): the editor shows it, and takes a step ending as the start's progress. */
 const step = (name: PreviewStartStep) => post({ type: 'step', step: name });
@@ -135,7 +153,8 @@ function loadNativeBinaries(root: string) {
  * its real path, as the project's own did. Never assumed to be in the project's folder.
  */
 function toolsRoot(tools: ToolsRun | undefined): string {
-  if (!tools || typeof tools.root !== 'string' || typeof tools.viteCache !== 'string') throw new Error('The editor did not say where the website tools are.');
+  if (!tools || typeof tools.root !== 'string' || typeof tools.viteCache !== 'string')
+    throw new Error('The editor did not say where the website tools are.');
   return canonicalDir(tools.root);
 }
 
@@ -262,7 +281,12 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
   const held = createPublicationGate({ root: dir, ignored, ...(marks ? { count, mark } : {}) });
   // Never while a request is being answered or a save is on its way to the pages, and only once the heap has grown.
   const growth = heapGrowth(IDLE_COLLECT.growthBytes);
-  const quiet = createIdleCollector({ quietMs: IDLE_COLLECT.quietMs, collect: () => collectGarbage().then(growth.reset), blocked: () => !held.idle(), worth: growth.grown });
+  const quiet = createIdleCollector({
+    quietMs: IDLE_COLLECT.quietMs,
+    collect: () => collectGarbage().then(growth.reset),
+    blocked: () => !held.idle(),
+    worth: growth.grown
+  });
   idle = quiet;
   // Starting is work too: nothing is collected before the server listens, and nothing at all if it never does.
   const starting = quiet.begin();
@@ -271,56 +295,72 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
   try {
     // Resolved first, then created from what was resolved, as createServer does: so the config's resolution, which
     // ends with its configResolved hooks all waited for at once, is timed apart from the server's setup.
-    const resolved = await vite.resolveConfig({
-      root: dir,
-      configFile: join(dir, 'vite.config.js'),
-      // The project's own, wherever its tools are (project-tools.ts): relative, so Vite resolves it from this root.
-      cacheDir: tools.viteCache,
-      logLevel: 'warn',
-      clearScreen: false,
-      plugins: [
-        ...timer.plugins,
-        devPlugin(dir, marks ? count : undefined, marks ? { pageAsked: () => mark('runtime.previewPageAsked'), pageAnswered: () => mark('runtime.previewPageAnswered'), moduleLoaded: () => mark('runtime.previewModuleLoaded') } : undefined),
-        clientManifestPlugin(dir),
-        framePolicyPlugin(frameAncestorsCsp(packaged)),
-        liveGuestPlugin(),
-        // There whether marks are on or not: the plugins' names key Vite's dependency cache (first-page.ts).
-        firstPagePlugin(marks, (asked, answered) => {
-          post({ type: 'perf', name: 'runtime.firstRequest', at: asked });
-          post({ type: 'perf', name: 'runtime.firstResponse', at: answered });
-        }),
-        idleCollectPlugin(quiet),
-        crossDrivePlugin(dir, vite.isFileLoadingAllowed)
-      ],
-      server: {
-        host: '127.0.0.1',
-        // Port 0: the operating system picks a free port when the server binds, so nothing can take it in between.
-        port: wantedPort,
-        strictPort: true,
-        cors: false,
-        open: false,
-        watch: { ignored },
-        // A batch of files the editor publishes reaches the page as one update.
-        hotUpdateEnvironments: held.hotUpdateEnvironments,
-        fs: previewFsPolicy(dir, external ?? undefined)
-      },
-      customLogger: {
-        info: (m: string) => post({ type: 'log', level: 'info', message: m }),
-        warn: (m: string) => post({ type: 'log', level: 'warn', message: m }),
-        warnOnce: (m: string) => post({ type: 'log', level: 'warn', message: m }),
-        error: (m: string) => post({ type: 'log', level: 'error', message: m }),
-        clearScreen: () => {},
-        hasErrorLogged: () => false,
-        hasWarned: false
-      }
-    } as never, 'serve');
+    const resolved = await vite.resolveConfig(
+      {
+        root: dir,
+        configFile: join(dir, 'vite.config.js'),
+        // The project's own, wherever its tools are (project-tools.ts): relative, so Vite resolves it from this root.
+        cacheDir: tools.viteCache,
+        logLevel: 'warn',
+        clearScreen: false,
+        plugins: [
+          ...timer.plugins,
+          devPlugin(
+            dir,
+            marks ? count : undefined,
+            marks
+              ? {
+                  pageAsked: () => mark('runtime.previewPageAsked'),
+                  pageAnswered: () => mark('runtime.previewPageAnswered'),
+                  moduleLoaded: () => mark('runtime.previewModuleLoaded')
+                }
+              : undefined
+          ),
+          clientManifestPlugin(dir),
+          framePolicyPlugin(frameAncestorsCsp(packaged)),
+          liveGuestPlugin(),
+          // There whether marks are on or not: the plugins' names key Vite's dependency cache (first-page.ts).
+          firstPagePlugin(marks, (asked, answered) => {
+            post({ type: 'perf', name: 'runtime.firstRequest', at: asked });
+            post({ type: 'perf', name: 'runtime.firstResponse', at: answered });
+          }),
+          idleCollectPlugin(quiet),
+          crossDrivePlugin(dir, vite.isFileLoadingAllowed)
+        ],
+        server: {
+          host: '127.0.0.1',
+          // Port 0: the operating system picks a free port when the server binds, so nothing can take it in between.
+          port: wantedPort,
+          strictPort: true,
+          cors: false,
+          open: false,
+          watch: { ignored },
+          // A batch of files the editor publishes reaches the page as one update.
+          hotUpdateEnvironments: held.hotUpdateEnvironments,
+          fs: previewFsPolicy(dir, external ?? undefined)
+        },
+        customLogger: {
+          info: (m: string) => post({ type: 'log', level: 'info', message: m }),
+          warn: (m: string) => post({ type: 'log', level: 'warn', message: m }),
+          warnOnce: (m: string) => post({ type: 'log', level: 'warn', message: m }),
+          error: (m: string) => post({ type: 'log', level: 'error', message: m }),
+          clearScreen: () => {},
+          hasErrorLogged: () => false,
+          hasWarned: false
+        }
+      } as never,
+      'serve'
+    );
     timer.resolved();
     const s = await vite.createServer(resolved);
     mark('runtime.serverCreated');
     const parts = timer.done();
     post({ type: 'create-parts', parts });
     step('listening');
-    post({ type: 'trace', message: `server created in ${formatMs(parts.reduce((all, p) => all + p.ms, 0))} (${formatParts(parts)}); listening` });
+    post({
+      type: 'trace',
+      message: `server created in ${formatMs(parts.reduce((all, p) => all + p.ms, 0))} (${formatParts(parts)}); listening`
+    });
     held.attach(s as unknown as GateServer);
     gate = held;
     const ws = (s as unknown as { ws: Ws }).ws;
@@ -483,8 +523,7 @@ port.on('message', async (ev) => {
     } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);
     else if (m.type === 'warmRoute') {
       if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
-    }
-    else if (m.type === 'build') {
+    } else if (m.type === 'build') {
       await build(m.dir, m.tools, m.bundlePackages);
       // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
       // is still being written when the process goes, and the build read as one that exited without a word. Only a

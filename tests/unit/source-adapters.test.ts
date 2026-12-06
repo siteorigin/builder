@@ -56,14 +56,27 @@ const send = (res: ServerResponse, body: unknown, headers: Record<string, string
 };
 
 /** Run one sync (or sample) the way the worker does, with pictures fetched by the test. */
-async function run(req: Partial<SyncRequest> & Pick<SyncRequest, 'adapter' | 'config'>, env: { contentful?: string; sanity?: string } = {}): Promise<SyncReply> {
+async function run(
+  req: Partial<SyncRequest> & Pick<SyncRequest, 'adapter' | 'config'>,
+  env: { contentful?: string; sanity?: string } = {}
+): Promise<SyncReply> {
   const fetched: string[] = [];
-  const reply = await runSync({ id: 1, secrets: {}, known: {}, ...req }, { adapters: ADAPTERS, env: { endpoints: env }, fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' }) });
+  const reply = await runSync(
+    { id: 1, secrets: {}, known: {}, ...req },
+    {
+      adapters: ADAPTERS,
+      env: { endpoints: env },
+      fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' })
+    }
+  );
   return Object.assign(reply, { fetched });
 }
 
 const people = (n: number, from = 1) =>
-  Array.from({ length: n }, (_, i) => ({ id: from + i, fields: { fullName: `Person ${from + i}`, jobTitle: 'Maker', avatar: { url: `https://cdn.example/p${from + i}.png` } } }));
+  Array.from({ length: n }, (_, i) => ({
+    id: from + i,
+    fields: { fullName: `Person ${from + i}`, jobTitle: 'Maker', avatar: { url: `https://cdn.example/p${from + i}.png` } }
+  }));
 
 describe('a REST source', () => {
   const mapping = { title: 'fields.fullName', featuredImageUrl: 'fields.avatar.url', values: { role: 'fields.jobTitle' } };
@@ -75,7 +88,13 @@ describe('a REST source', () => {
     });
     const reply = await run({
       adapter: 'rest',
-      config: { url: `${api.origin}/team`, headers: { Authorization: 'Bearer ${secret:team-token}' }, query: { status: 'published' }, itemsPath: 'data.items', pagination: { type: 'page', param: 'page', sizeParam: 'per_page', size: 2 } },
+      config: {
+        url: `${api.origin}/team`,
+        headers: { Authorization: 'Bearer ${secret:team-token}' },
+        query: { status: 'published' },
+        itemsPath: 'data.items',
+        pagination: { type: 'page', param: 'page', sizeParam: 'per_page', size: 2 }
+      },
       mapping,
       fields: { role: 'string' },
       secrets: { 'team-token': SECRET }
@@ -83,9 +102,18 @@ describe('a REST source', () => {
     expect(reply).toMatchObject({ ok: true });
     if (!reply.ok) return;
     expect(reply.records.map((r) => r.title)).toEqual(['Person 1', 'Person 2', 'Person 3']);
-    expect(reply.records[0]).toEqual({ externalId: '1', title: 'Person 1', featuredImage: { $image: { url: 'https://cdn.example/p1.png' } }, values: { role: 'Maker' } });
+    expect(reply.records[0]).toEqual({
+      externalId: '1',
+      title: 'Person 1',
+      featuredImage: { $image: { url: 'https://cdn.example/p1.png' } },
+      values: { role: 'Maker' }
+    });
     // Read until a page brings nothing (a short page may not be the last); each asked with the secret, the query kept.
-    expect(api.seen.map((r) => r.url.search)).toEqual(['?status=published&page=1&per_page=2', '?status=published&page=2&per_page=2', '?status=published&page=3&per_page=2']);
+    expect(api.seen.map((r) => r.url.search)).toEqual([
+      '?status=published&page=1&per_page=2',
+      '?status=published&page=2&per_page=2',
+      '?status=published&page=3&per_page=2'
+    ]);
     expect(api.seen.every((r) => r.headers.authorization === `Bearer ${SECRET}`)).toBe(true);
     expect(reply.images).toHaveLength(3);
   });
@@ -96,7 +124,12 @@ describe('a REST source', () => {
       const at = Number(req.url.searchParams.get('offset'));
       send(res, all.slice(at, at + 2));
     });
-    const offset = await run({ adapter: 'rest', config: { url: byOffset.origin, pagination: { type: 'offset', param: 'offset', limitParam: 'limit', limit: 2 } }, mapping, fields: { role: 'string' } });
+    const offset = await run({
+      adapter: 'rest',
+      config: { url: byOffset.origin, pagination: { type: 'offset', param: 'offset', limitParam: 'limit', limit: 2 } },
+      mapping,
+      fields: { role: 'string' }
+    });
     expect(offset.ok && offset.records.map((r) => r.externalId)).toEqual(['1', '2', '3', '4', '5']);
     expect(byOffset.seen.map((r) => [r.url.searchParams.get('offset'), r.url.searchParams.get('limit')])).toEqual([
       ['0', '2'],
@@ -110,7 +143,12 @@ describe('a REST source', () => {
       const at = c ? Number(c) : 0;
       send(res, { items: all.slice(at, at + 2), next: at + 2 < all.length ? String(at + 2) : null });
     });
-    const cursor = await run({ adapter: 'rest', config: { url: byCursor.origin, itemsPath: 'items', pagination: { type: 'cursor', param: 'after', cursorPath: 'next' } }, mapping, fields: { role: 'string' } });
+    const cursor = await run({
+      adapter: 'rest',
+      config: { url: byCursor.origin, itemsPath: 'items', pagination: { type: 'cursor', param: 'after', cursorPath: 'next' } },
+      mapping,
+      fields: { role: 'string' }
+    });
     expect(cursor.ok && cursor.records.map((r) => r.externalId)).toEqual(['1', '2', '3', '4', '5']);
     expect(byCursor.seen.map((r) => r.url.searchParams.get('after'))).toEqual([null, '2', '4']);
 
@@ -118,11 +156,27 @@ describe('a REST source', () => {
       const at = Number(req.url.searchParams.get('at') ?? 0);
       const next = at + 2 < all.length ? `${origin}/?at=${at + 2}` : null;
       // A previous page listed first, and an address with a comma in it.
-      send(res, { results: all.slice(at, at + 2), links: { next } }, next && req.url.searchParams.has('header') ? { link: `<${origin}/?at=0&header=1>; rel="prev", <${next}&header=1&tags=a,b>; rel="next"` } : {});
+      send(
+        res,
+        { results: all.slice(at, at + 2), links: { next } },
+        next && req.url.searchParams.has('header')
+          ? { link: `<${origin}/?at=0&header=1>; rel="prev", <${next}&header=1&tags=a,b>; rel="next"` }
+          : {}
+      );
     });
-    const link = await run({ adapter: 'rest', config: { url: byLink.origin, itemsPath: 'results', pagination: { type: 'nextLink', path: 'links.next' } }, mapping, fields: { role: 'string' } });
+    const link = await run({
+      adapter: 'rest',
+      config: { url: byLink.origin, itemsPath: 'results', pagination: { type: 'nextLink', path: 'links.next' } },
+      mapping,
+      fields: { role: 'string' }
+    });
     expect(link.ok && link.records.map((r) => r.externalId)).toEqual(['1', '2', '3', '4', '5']);
-    const header = await run({ adapter: 'rest', config: { url: byLink.origin, query: { header: '1' }, itemsPath: 'results', pagination: { type: 'nextLink' } }, mapping, fields: { role: 'string' } });
+    const header = await run({
+      adapter: 'rest',
+      config: { url: byLink.origin, query: { header: '1' }, itemsPath: 'results', pagination: { type: 'nextLink' } },
+      mapping,
+      fields: { role: 'string' }
+    });
     expect(header.ok && header.records.map((r) => r.externalId)).toEqual(['1', '2', '3', '4', '5']);
     expect(byLink.seen.at(-1)?.url.searchParams.get('tags')).toBe('a,b');
   });
@@ -136,10 +190,21 @@ describe('a REST source', () => {
       }
       send(res, { items: people(2), next: `${elsewhere.origin}/team?page=2` });
     });
-    const config = { url: `${api.origin}/team`, headers: { Authorization: 'Bearer ${secret:t}' }, itemsPath: 'items', pagination: { type: 'nextLink' as const, path: 'next' } };
+    const config = {
+      url: `${api.origin}/team`,
+      headers: { Authorization: 'Bearer ${secret:t}' },
+      itemsPath: 'items',
+      pagination: { type: 'nextLink' as const, path: 'next' }
+    };
     const next = await run({ adapter: 'rest', config, mapping, fields: { role: 'string' }, secrets: { t: SECRET } });
     expect(next).toMatchObject({ ok: false, code: 'failed', detail: 'it was sent to another server, which a sync never asks' });
-    const moved = await run({ adapter: 'rest', config: { url: `${api.origin}/moved`, headers: { Authorization: 'Bearer ${secret:t}' } }, mapping, fields: { role: 'string' }, secrets: { t: SECRET } });
+    const moved = await run({
+      adapter: 'rest',
+      config: { url: `${api.origin}/moved`, headers: { Authorization: 'Bearer ${secret:t}' } },
+      mapping,
+      fields: { role: 'string' },
+      secrets: { t: SECRET }
+    });
     expect(moved).toMatchObject({ ok: false, code: 'failed' });
     expect(elsewhere.seen).toHaveLength(0);
   });
@@ -151,12 +216,35 @@ describe('a REST source', () => {
       if (req.url.pathname === '/untitled') return send(res, [{ id: 1, fields: {} }]);
       send(res, { nothing: true });
     });
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/locked` }, mapping, fields: { role: 'string' } })).toMatchObject({ ok: false, code: 'auth' });
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/empty`, itemsPath: 'data.items' }, mapping, fields: { role: 'string' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at data.items' });
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/circle`, itemsPath: 'items', pagination: { type: 'cursor', param: 'c', cursorPath: 'next' } }, mapping, fields: { role: 'string' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'its pages go round in a circle' });
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/untitled` }, mapping, fields: { role: 'string' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'record 1 has no title at fields.fullName' });
+    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/locked` }, mapping, fields: { role: 'string' } })).toMatchObject({
+      ok: false,
+      code: 'auth'
+    });
+    expect(
+      await run({ adapter: 'rest', config: { url: `${api.origin}/empty`, itemsPath: 'data.items' }, mapping, fields: { role: 'string' } })
+    ).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at data.items' });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: `${api.origin}/circle`, itemsPath: 'items', pagination: { type: 'cursor', param: 'c', cursorPath: 'next' } },
+        mapping,
+        fields: { role: 'string' }
+      })
+    ).toMatchObject({ ok: false, code: 'invalid', detail: 'its pages go round in a circle' });
+    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/untitled` }, mapping, fields: { role: 'string' } })).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'record 1 has no title at fields.fullName'
+    });
     // A field the collection does not have is said, not dropped.
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/circle`, itemsPath: 'items' }, mapping: { ...mapping, values: { rank: 'fields.jobTitle' } }, fields: { role: 'string' } })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: `${api.origin}/circle`, itemsPath: 'items' },
+        mapping: { ...mapping, values: { rank: 'fields.jobTitle' } },
+        fields: { role: 'string' }
+      })
+    ).toMatchObject({ ok: false, code: 'invalid' });
   });
 
   it('reads past a server that sends fewer than it was asked for on every page, and ends at a page that is not there', async () => {
@@ -166,47 +254,114 @@ describe('a REST source', () => {
       if (page > 3) return send(res, { detail: 'Invalid page.' }, {}, 404);
       send(res, people(2, page * 2 - 1));
     });
-    const reply = await run({ adapter: 'rest', config: { url: capped.origin, pagination: { type: 'page', param: 'page', sizeParam: 'size', size: 100 } }, mapping, fields: { role: 'string' } });
+    const reply = await run({
+      adapter: 'rest',
+      config: { url: capped.origin, pagination: { type: 'page', param: 'page', sizeParam: 'size', size: 100 } },
+      mapping,
+      fields: { role: 'string' }
+    });
     expect(reply.ok && reply.records.map((r) => r.externalId)).toEqual(['1', '2', '3', '4', '5', '6']);
     // A page that is not there on the first request is a failure, not an empty source.
     const gone = await server((_req, res) => send(res, {}, {}, 404));
-    expect(await run({ adapter: 'rest', config: { url: gone.origin, pagination: { type: 'page', param: 'page', size: 10 } }, mapping, fields: { role: 'string' } })).toMatchObject({ ok: false, code: 'failed' });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: gone.origin, pagination: { type: 'page', param: 'page', size: 10 } },
+        mapping,
+        fields: { role: 'string' }
+      })
+    ).toMatchObject({ ok: false, code: 'failed' });
     // A server that sends a page again (its last, for any page past it, or one that ignores the page asked) cannot say
     // where its records end: the read fails rather than guess.
     const clamped = await server((req, res) => send(res, people(2, Math.min(Number(req.url.searchParams.get('page')), 2) * 2 - 1)));
-    expect(await run({ adapter: 'rest', config: { url: clamped.origin, pagination: { type: 'page', param: 'page', size: 2 } }, mapping, fields: { role: 'string' } })).toMatchObject({ ok: false, code: 'invalid', detail: expect.stringContaining('its pages repeat') });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: clamped.origin, pagination: { type: 'page', param: 'page', size: 2 } },
+        mapping,
+        fields: { role: 'string' }
+      })
+    ).toMatchObject({ ok: false, code: 'invalid', detail: expect.stringContaining('its pages repeat') });
     // Part of a reply is never the whole of one.
     const partial = await server((_req, res) => send(res, people(1), {}, 206));
-    expect(await run({ adapter: 'rest', config: { url: partial.origin }, mapping, fields: { role: 'string' } })).toMatchObject({ ok: false, code: 'failed', detail: 'the server sent only part of a reply' });
+    expect(await run({ adapter: 'rest', config: { url: partial.origin }, mapping, fields: { role: 'string' } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'the server sent only part of a reply'
+    });
   });
 
   it('says what cannot be read as its field, rather than clearing it, and keeps drafts drafts however they are written', async () => {
     const api = await server((req, res) =>
-      send(res, req.url.pathname === '/bad' ? [{ id: 1, name: 'A', age: 'N/A' }] : [{ id: 1, name: 'A', age: '41', hidden: 1 }, { id: 2, name: 'B', age: 7, hidden: '1' }, { id: 3, name: 'C', hidden: 0 }])
+      send(
+        res,
+        req.url.pathname === '/bad'
+          ? [{ id: 1, name: 'A', age: 'N/A' }]
+          : [
+              { id: 1, name: 'A', age: '41', hidden: 1 },
+              { id: 2, name: 'B', age: 7, hidden: '1' },
+              { id: 3, name: 'C', hidden: 0 }
+            ]
+      )
     );
-    const ok = await run({ adapter: 'rest', config: { url: `${api.origin}/good` }, mapping: { title: 'name', draft: 'hidden', values: { age: 'age' } }, fields: { age: 'number' } });
+    const ok = await run({
+      adapter: 'rest',
+      config: { url: `${api.origin}/good` },
+      mapping: { title: 'name', draft: 'hidden', values: { age: 'age' } },
+      fields: { age: 'number' }
+    });
     expect(ok.ok && ok.records.map((r) => [r.draft, r.values?.age])).toEqual([
       [true, 41],
       [true, 7],
       [false, undefined]
     ]);
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/bad` }, mapping: { title: 'name', values: { age: 'age' } }, fields: { age: 'number' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'record 1’s age at age is not a number' });
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/good` }, mapping: { title: 'name', values: { lead: 'id' } }, fields: { lead: 'reference' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'the lead field names other entries, which a sync does not fill in' });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: `${api.origin}/bad` },
+        mapping: { title: 'name', values: { age: 'age' } },
+        fields: { age: 'number' }
+      })
+    ).toMatchObject({ ok: false, code: 'invalid', detail: 'record 1’s age at age is not a number' });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: `${api.origin}/good` },
+        mapping: { title: 'name', values: { lead: 'id' } },
+        fields: { lead: 'reference' }
+      })
+    ).toMatchObject({ ok: false, code: 'invalid', detail: 'the lead field names other entries, which a sync does not fill in' });
   });
 
   it('samples: the first records as sent and as entries, with no picture fetched', async () => {
     const api = await server((_req, res) => send(res, people(5)));
-    const reply = (await run({ adapter: 'rest', config: { url: api.origin }, mapping, fields: { role: 'string' }, mode: 'sample' })) as SyncReply & { fetched: string[] };
+    const reply = (await run({
+      adapter: 'rest',
+      config: { url: api.origin },
+      mapping,
+      fields: { role: 'string' },
+      mode: 'sample'
+    })) as SyncReply & { fetched: string[] };
     expect(reply.ok && reply.raw).toEqual(people(3));
     expect(reply.ok && reply.records.map((r) => [r.externalId, r.title])).toEqual(people(5).map((p) => [String(p.id), p.fields.fullName]));
     expect(reply.ok && reply.images).toEqual([]);
     expect(reply.fetched).toEqual([]);
     // A picture a sync would refuse to fetch is said at once: one on this computer but not at the source's own origin.
-    const local = await server((_req, res, origin) => send(res, [{ id: 1, fields: { fullName: 'Ana', avatar: { url: `${origin.replace('127.0.0.1', 'localhost')}/me.png` } } }]));
-    expect(await run({ adapter: 'rest', config: { url: local.origin }, mapping, fields: { role: 'string' }, mode: 'sample' })).toMatchObject({ ok: false, code: 'image', detail: 'a picture is on this computer or the local network, which a sync never reads' });
+    const local = await server((_req, res, origin) =>
+      send(res, [{ id: 1, fields: { fullName: 'Ana', avatar: { url: `${origin.replace('127.0.0.1', 'localhost')}/me.png` } } }])
+    );
+    expect(
+      await run({ adapter: 'rest', config: { url: local.origin }, mapping, fields: { role: 'string' }, mode: 'sample' })
+    ).toMatchObject({ ok: false, code: 'image', detail: 'a picture is on this computer or the local network, which a sync never reads' });
     // One at the source's own origin, on this computer, is its own server's (#3059).
-    const own = await server((_req, res, origin) => send(res, [{ id: 1, fields: { fullName: 'Ana', avatar: { url: `${origin}/me.png` } } }]));
-    expect(await run({ adapter: 'rest', config: { url: own.origin }, mapping, fields: { role: 'string' }, mode: 'sample' })).toMatchObject({ ok: true, images: [], fetched: [] });
+    const own = await server((_req, res, origin) =>
+      send(res, [{ id: 1, fields: { fullName: 'Ana', avatar: { url: `${origin}/me.png` } } }])
+    );
+    expect(await run({ adapter: 'rest', config: { url: own.origin }, mapping, fields: { role: 'string' }, mode: 'sample' })).toMatchObject({
+      ok: true,
+      images: [],
+      fetched: []
+    });
   });
 });
 
@@ -217,11 +372,24 @@ describe('a GraphQL source', () => {
       if (query.includes('broken')) return send(res, { data: { people: [] }, errors: [{ message: 'Cannot query field broken' }] });
       send(res, { data: { team: { nodes: [{ id: 'a', name: `First of ${String(variables.first)}` }] } } });
     });
-    const ok = await run({ adapter: 'graphql', config: { url: api.origin, graphql: 'query People($first: Int) { team { nodes { id name } } }', variables: { first: 10 }, itemsPath: 'data.team.nodes' }, mapping: { title: 'name' } });
+    const ok = await run({
+      adapter: 'graphql',
+      config: {
+        url: api.origin,
+        graphql: 'query People($first: Int) { team { nodes { id name } } }',
+        variables: { first: 10 },
+        itemsPath: 'data.team.nodes'
+      },
+      mapping: { title: 'name' }
+    });
     expect(ok.ok && ok.records).toEqual([{ externalId: 'a', title: 'First of 10' }]);
     expect(api.seen[0].method).toBe('POST');
     const failed = await run({ adapter: 'graphql', config: { url: api.origin, graphql: '{ broken }' } });
-    expect(failed).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Cannot query field broken' });
+    expect(failed).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'the GraphQL server answered with an error: Cannot query field broken'
+    });
   });
 
   it('names the operation it runs in a document with several, and sends no operationName without one', async () => {
@@ -232,7 +400,10 @@ describe('a GraphQL source', () => {
       send(res, { data: { people: [{ id: 'a', title: String(body.operationName ?? 'none') }] } });
     });
     const graphql = 'query Drafts { drafts { id } }\nquery People { people { id title } }';
-    const named = await run({ adapter: 'graphql', config: { url: api.origin, graphql, operationName: 'People', itemsPath: 'data.people' } });
+    const named = await run({
+      adapter: 'graphql',
+      config: { url: api.origin, graphql, operationName: 'People', itemsPath: 'data.people' }
+    });
     expect(named.ok && named.records).toEqual([{ externalId: 'a', title: 'People' }]);
     expect(bodies[0]).toEqual({ query: graphql, variables: {}, operationName: 'People' });
     await run({ adapter: 'graphql', config: { url: api.origin, graphql: '{ people { id title } }' } });
@@ -242,7 +413,13 @@ describe('a GraphQL source', () => {
   it('reports errors[0].message from an HTTP 400 JSON reply, and keeps a bare 400 or a non-JSON one as the status', async () => {
     const api = await server((req, res) => {
       const { query } = JSON.parse(req.body) as { query: string };
-      if (query.includes('invalid')) return send(res, { errors: [{ message: 'Syntax Error: Expected Name' }] }, { 'content-type': 'application/graphql-response+json; charset=utf-8' }, 400);
+      if (query.includes('invalid'))
+        return send(
+          res,
+          { errors: [{ message: 'Syntax Error: Expected Name' }] },
+          { 'content-type': 'application/graphql-response+json; charset=utf-8' },
+          400
+        );
       if (query.includes('empty')) return send(res, { data: null }, {}, 400);
       if (query.includes('seq')) return send(res, { errors: [{ message: 'nope' }] }, { 'content-type': 'application/json-seq' }, 400);
       if (query.includes('html')) {
@@ -252,7 +429,11 @@ describe('a GraphQL source', () => {
       send(res, { errors: [{ message: 'Not allowed' }] }, {}, 403);
     });
     const ask = (graphql: string) => run({ adapter: 'graphql', config: { url: api.origin, graphql } });
-    expect(await ask('{ invalid }')).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Syntax Error: Expected Name' });
+    expect(await ask('{ invalid }')).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'the GraphQL server answered with an error: Syntax Error: Expected Name'
+    });
     expect(await ask('{ empty }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
     expect(await ask('{ html }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
     expect(await ask('{ seq }')).toMatchObject({ ok: false, code: 'failed', detail: 'the server answered 400' });
@@ -262,30 +443,52 @@ describe('a GraphQL source', () => {
   it('reads the first list under data when it is not told where, and never takes one page of a connection for all of it', async () => {
     const api = await server((req, res) => {
       const { query } = JSON.parse(req.body) as { query: string };
-      if (query.includes('paged')) return send(res, { data: { posts: { nodes: [{ id: 'p1', title: 'One' }], pageInfo: { hasNextPage: true, endCursor: 'x' } } } });
+      if (query.includes('paged'))
+        return send(res, { data: { posts: { nodes: [{ id: 'p1', title: 'One' }], pageInfo: { hasNextPage: true, endCursor: 'x' } } } });
       send(res, { data: { people: [{ id: 'a', title: 'Ana' }] } });
     });
     const plain = await run({ adapter: 'graphql', config: { url: api.origin, graphql: '{ people { id title } }' } });
     expect(plain.ok && plain.records).toEqual([{ externalId: 'a', title: 'Ana' }]);
-    expect(await run({ adapter: 'graphql', config: { url: api.origin, graphql: '{ paged: posts { nodes { id title } pageInfo { hasNextPage } } }', itemsPath: 'data.posts.nodes' } })).toMatchObject({ ok: false, code: 'too-large' });
+    expect(
+      await run({
+        adapter: 'graphql',
+        config: {
+          url: api.origin,
+          graphql: '{ paged: posts { nodes { id title } pageInfo { hasNextPage } } }',
+          itemsPath: 'data.posts.nodes'
+        }
+      })
+    ).toMatchObject({ ok: false, code: 'too-large' });
   });
 
   describe('paged by cursor (#2168)', () => {
-    const query = 'query Posts($first: Int, $after: String) { posts(first: $first, after: $after) { nodes { id title } pageInfo { hasNextPage endCursor } } }';
+    const query =
+      'query Posts($first: Int, $after: String) { posts(first: $first, after: $after) { nodes { id title } pageInfo { hasNextPage endCursor } } }';
     const paged = { type: 'cursor' as const, param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' };
     /** A Relay connection of `pages`, each page's end cursor `c<n>`, and `edit` to change a reply before it is sent. */
     const relay = (pages: string[][], edit: (reply: Record<string, any>, n: number) => unknown = (x) => x, param = 'after') =>
       server((req, res) => {
         const { variables } = JSON.parse(req.body) as { variables: Record<string, unknown> };
         const n = variables[param] === undefined || variables[param] === null ? 0 : Number(String(variables[param]).slice(1));
-        const reply = { data: { posts: { nodes: (pages[n] ?? []).map((id) => ({ id, title: id.toUpperCase() })), pageInfo: { hasNextPage: n < pages.length - 1, endCursor: `c${n + 1}` } } } };
+        const reply = {
+          data: {
+            posts: {
+              nodes: (pages[n] ?? []).map((id) => ({ id, title: id.toUpperCase() })),
+              pageInfo: { hasNextPage: n < pages.length - 1, endCursor: `c${n + 1}` }
+            }
+          }
+        };
         send(res, edit(reply, n));
       });
-    const sent = (api: { seen: { body: string }[] }) => api.seen.map((r) => (JSON.parse(r.body) as { variables: Record<string, unknown> }).variables);
+    const sent = (api: { seen: { body: string }[] }) =>
+      api.seen.map((r) => (JSON.parse(r.body) as { variables: Record<string, unknown> }).variables);
 
     it('reads every page, sending each end cursor in its variable, until hasNextPage is false', async () => {
       const api = await relay([['p1', 'p2'], ['p3'], ['p4']]);
-      const reply = await run({ adapter: 'graphql', config: { url: api.origin, graphql: query, variables: { first: 2, after: null }, itemsPath: 'data.posts.nodes', pagination: paged } });
+      const reply = await run({
+        adapter: 'graphql',
+        config: { url: api.origin, graphql: query, variables: { first: 2, after: null }, itemsPath: 'data.posts.nodes', pagination: paged }
+      });
       expect(reply.ok && reply.records.map((r) => r.externalId)).toEqual(['p1', 'p2', 'p3', 'p4']);
       // The last page still names its end cursor (c3); its hasNextPage ends the read.
       expect(sent(api)).toEqual([
@@ -295,112 +498,284 @@ describe('a GraphQL source', () => {
       ]);
       // Any variable, and a connection further down, read the same way.
       const site = await relay([['q1'], ['q2']], (reply) => ({ data: { site: { posts: reply.data.posts } } }), 'from');
-      const deep = await run({ adapter: 'graphql', config: { url: site.origin, graphql: 'query($from: String) { site { posts(after: $from) { nodes { id } pageInfo { hasNextPage endCursor } } } }', itemsPath: 'data.site.posts.nodes', pagination: { type: 'cursor', param: 'from', cursorPath: 'data.site.posts.pageInfo.endCursor' } } });
+      const deep = await run({
+        adapter: 'graphql',
+        config: {
+          url: site.origin,
+          graphql: 'query($from: String) { site { posts(after: $from) { nodes { id } pageInfo { hasNextPage endCursor } } } }',
+          itemsPath: 'data.site.posts.nodes',
+          pagination: { type: 'cursor', param: 'from', cursorPath: 'data.site.posts.pageInfo.endCursor' }
+        }
+      });
       expect(deep.ok && deep.records.map((r) => r.externalId)).toEqual(['q1', 'q2']);
       expect(sent(site)).toEqual([{}, { from: 'c1' }]);
     });
 
     it('reads only forwards: a connection read backwards, or one around it with pages before, is no whole read', async () => {
       // Newest first (last, before): its first page has no next page, only pages before it.
-      const back = await relay([['p3'], ['p2'], ['p1']], (reply, n) => ({ data: { posts: { nodes: reply.data.posts.nodes, pageInfo: { hasNextPage: false, hasPreviousPage: n < 2, startCursor: `c${n + 1}` } } } }), 'before');
-      expect(await run({ adapter: 'graphql', config: { url: back.origin, graphql: 'query($before: String) { posts(last: 1, before: $before) { nodes { id } pageInfo { hasPreviousPage startCursor } } }', itemsPath: 'data.posts.nodes', pagination: { type: 'cursor', param: 'before', cursorPath: 'data.posts.pageInfo.startCursor' } } })).toMatchObject({ ok: false, code: 'too-large' });
+      const back = await relay(
+        [['p3'], ['p2'], ['p1']],
+        (reply, n) => ({
+          data: {
+            posts: { nodes: reply.data.posts.nodes, pageInfo: { hasNextPage: false, hasPreviousPage: n < 2, startCursor: `c${n + 1}` } }
+          }
+        }),
+        'before'
+      );
+      expect(
+        await run({
+          adapter: 'graphql',
+          config: {
+            url: back.origin,
+            graphql: 'query($before: String) { posts(last: 1, before: $before) { nodes { id } pageInfo { hasPreviousPage startCursor } } }',
+            itemsPath: 'data.posts.nodes',
+            pagination: { type: 'cursor', param: 'before', cursorPath: 'data.posts.pageInfo.startCursor' }
+          }
+        })
+      ).toMatchObject({ ok: false, code: 'too-large' });
       expect(back.seen).toHaveLength(1);
       // A page after the first may say it has pages before it, as a forward read's do.
       const forward = await relay([['p1'], ['p2']], (reply, n) => ((reply.data.posts.pageInfo.hasPreviousPage = n > 0), reply));
-      const read = await run({ adapter: 'graphql', config: { url: forward.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged } });
+      const read = await run({
+        adapter: 'graphql',
+        config: { url: forward.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged }
+      });
       expect(read.ok && read.records.map((r) => r.externalId)).toEqual(['p1', 'p2']);
       // The last group's posts are not all the posts.
-      const groups = await relay([['p1']], (reply) => ({ data: { group: { pageInfo: { hasNextPage: false, hasPreviousPage: true }, posts: reply.data.posts } } }));
-      expect(await run({ adapter: 'graphql', config: { url: groups.origin, graphql: query, itemsPath: 'data.group.posts.nodes', pagination: { ...paged, cursorPath: 'data.group.posts.pageInfo.endCursor' } } })).toMatchObject({ ok: false, code: 'too-large' });
+      const groups = await relay([['p1']], (reply) => ({
+        data: { group: { pageInfo: { hasNextPage: false, hasPreviousPage: true }, posts: reply.data.posts } }
+      }));
+      expect(
+        await run({
+          adapter: 'graphql',
+          config: {
+            url: groups.origin,
+            graphql: query,
+            itemsPath: 'data.group.posts.nodes',
+            pagination: { ...paged, cursorPath: 'data.group.posts.pageInfo.endCursor' }
+          }
+        })
+      ).toMatchObject({ ok: false, code: 'too-large' });
       // Read from a cursor the settings give, the records before it are not read either.
       const from = await relay([['p1'], ['p2']], (reply) => ((reply.data.posts.pageInfo.hasPreviousPage = true), reply));
-      expect(await run({ adapter: 'graphql', config: { url: from.origin, graphql: query, variables: { after: 'c0' }, itemsPath: 'data.posts.nodes', pagination: paged } })).toMatchObject({ ok: false, code: 'too-large' });
+      expect(
+        await run({
+          adapter: 'graphql',
+          config: { url: from.origin, graphql: query, variables: { after: 'c0' }, itemsPath: 'data.posts.nodes', pagination: paged }
+        })
+      ).toMatchObject({ ok: false, code: 'too-large' });
     });
 
     it('ends when the cursor does, for a server that gives no hasNextPage', async () => {
       for (const last of ['', null]) {
-        const api = await relay([['p1'], ['p2']], (reply, n) => ({ data: { posts: { nodes: reply.data.posts.nodes, pageInfo: { endCursor: n === 0 ? 'c1' : last } } } }));
-        const reply = await run({ adapter: 'graphql', config: { url: api.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged } });
+        const api = await relay([['p1'], ['p2']], (reply, n) => ({
+          data: { posts: { nodes: reply.data.posts.nodes, pageInfo: { endCursor: n === 0 ? 'c1' : last } } }
+        }));
+        const reply = await run({
+          adapter: 'graphql',
+          config: { url: api.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged }
+        });
         expect(reply.ok && reply.records.map((r) => r.externalId)).toEqual(['p1', 'p2']);
         expect(api.seen).toHaveLength(2);
       }
     });
 
     it('reads a cursor wherever its connection gives it: beside the records, in a list, on the last edge', async () => {
-      const custom = await relay([['p1'], ['p2']], (reply, n) => ({ data: { posts: { items: reply.data.posts.nodes, meta: { pagination: { next: n === 0 ? 'c1' : null } }, ends: [n === 0 ? 'c1' : null] } } }));
-      const meta = await run({ adapter: 'graphql', config: { url: custom.origin, graphql: query, itemsPath: 'data.posts.items', pagination: { ...paged, cursorPath: 'data.posts.meta.pagination.next' } } });
+      const custom = await relay([['p1'], ['p2']], (reply, n) => ({
+        data: {
+          posts: { items: reply.data.posts.nodes, meta: { pagination: { next: n === 0 ? 'c1' : null } }, ends: [n === 0 ? 'c1' : null] }
+        }
+      }));
+      const meta = await run({
+        adapter: 'graphql',
+        config: {
+          url: custom.origin,
+          graphql: query,
+          itemsPath: 'data.posts.items',
+          pagination: { ...paged, cursorPath: 'data.posts.meta.pagination.next' }
+        }
+      });
       expect(meta.ok && meta.records.map((r) => r.externalId)).toEqual(['p1', 'p2']);
-      const listed = await run({ adapter: 'graphql', config: { url: custom.origin, graphql: query, itemsPath: 'data.posts.items', pagination: { ...paged, cursorPath: 'data.posts.ends[0]' } } });
+      const listed = await run({
+        adapter: 'graphql',
+        config: {
+          url: custom.origin,
+          graphql: query,
+          itemsPath: 'data.posts.items',
+          pagination: { ...paged, cursorPath: 'data.posts.ends[0]' }
+        }
+      });
       expect(listed.ok && listed.records.map((r) => r.externalId)).toEqual(['p1', 'p2']);
       // An edge's own cursor, until a page has no edges to give one.
-      const edges = await relay([['p1'], ['p2']], (reply, n) => ({ data: { tx: { edges: reply.data.posts.nodes.map((node: unknown) => ({ cursor: `c${n + 1}`, node })) } } }));
-      const edged = await run({ adapter: 'graphql', config: { url: edges.origin, graphql: query, itemsPath: 'data.tx.edges', pagination: { ...paged, cursorPath: 'data.tx.edges[0].cursor' } }, mapping: { externalId: 'node.id', title: 'node.title' } });
+      const edges = await relay([['p1'], ['p2']], (reply, n) => ({
+        data: { tx: { edges: reply.data.posts.nodes.map((node: unknown) => ({ cursor: `c${n + 1}`, node })) } }
+      }));
+      const edged = await run({
+        adapter: 'graphql',
+        config: {
+          url: edges.origin,
+          graphql: query,
+          itemsPath: 'data.tx.edges',
+          pagination: { ...paged, cursorPath: 'data.tx.edges[0].cursor' }
+        },
+        mapping: { externalId: 'node.id', title: 'node.title' }
+      });
       expect(edged.ok && edged.records.map((r) => r.externalId)).toEqual(['p1', 'p2']);
       expect(edges.seen).toHaveLength(3);
     });
     it('never takes part of a read for all of it', async () => {
       const config = { graphql: query, itemsPath: 'data.posts.nodes', pagination: paged };
-      const failure = async (api: { origin: string }, more: Record<string, unknown> = {}) => run({ adapter: 'graphql', config: { ...config, url: api.origin, ...more } });
+      const failure = async (api: { origin: string }, more: Record<string, unknown> = {}) =>
+        run({ adapter: 'graphql', config: { ...config, url: api.origin, ...more } });
       // A next page with no cursor to ask for it by.
       const noCursor = await relay([['p1'], ['p2']], (reply) => ((reply.data.posts.pageInfo.endCursor = null), reply));
-      expect(await failure(noCursor)).toMatchObject({ ok: false, code: 'invalid', detail: 'the GraphQL reply says it has more pages but gives no cursor at data.posts.pageInfo.endCursor' });
+      expect(await failure(noCursor)).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'the GraphQL reply says it has more pages but gives no cursor at data.posts.pageInfo.endCursor'
+      });
       // A cursor and a hasNextPage asked for by other names (aliases) are not there at all.
-      const aliased = await relay([['p1'], ['p2']], (reply) => ({ data: { posts: { nodes: reply.data.posts.nodes, pageInfo: { more: true, cursor: 'c1' } } } }));
-      expect(await failure(aliased)).toMatchObject({ ok: false, code: 'invalid', detail: 'the GraphQL reply has no cursor at data.posts.pageInfo.endCursor' });
+      const aliased = await relay([['p1'], ['p2']], (reply) => ({
+        data: { posts: { nodes: reply.data.posts.nodes, pageInfo: { more: true, cursor: 'c1' } } }
+      }));
+      expect(await failure(aliased)).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'the GraphQL reply has no cursor at data.posts.pageInfo.endCursor'
+      });
       const circle = await relay([['p1'], ['p2'], ['p3']], (reply) => ((reply.data.posts.pageInfo.endCursor = 'c1'), reply));
       expect(await failure(circle)).toMatchObject({ ok: false, code: 'invalid', detail: 'its pages go round in a circle' });
       // A cursor the settings start from that the server gives back is a circle at once.
       const back = await relay([['p1'], ['p2']], (reply) => ((reply.data.posts.pageInfo.endCursor = 'c0'), reply));
-      expect(await failure(back, { variables: { after: 'c0' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'its pages go round in a circle' });
+      expect(await failure(back, { variables: { after: 'c0' } })).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'its pages go round in a circle'
+      });
       expect(back.seen).toHaveLength(1);
       // A circle back to any cursor read before, not only the last.
-      const loop = await relay([['p1'], ['p2'], ['p3']], (reply, n) => ((reply.data.posts.pageInfo = { hasNextPage: true, endCursor: n === 2 ? 'c1' : `c${n + 1}` }), reply));
+      const loop = await relay(
+        [['p1'], ['p2'], ['p3']],
+        (reply, n) => ((reply.data.posts.pageInfo = { hasNextPage: true, endCursor: n === 2 ? 'c1' : `c${n + 1}` }), reply)
+      );
       expect(await failure(loop)).toMatchObject({ ok: false, code: 'invalid', detail: 'its pages go round in a circle' });
       expect(loop.seen).toHaveLength(3);
       // An error on a later page, whatever data comes with it.
       const broken = await relay([['p1'], ['p2']], (reply, n) => (n === 1 ? { ...reply, errors: [{ message: 'Rate limited' }] } : reply));
-      expect(await failure(broken)).toMatchObject({ ok: false, code: 'failed', detail: 'the GraphQL server answered with an error: Rate limited' });
+      expect(await failure(broken)).toMatchObject({
+        ok: false,
+        code: 'failed',
+        detail: 'the GraphQL server answered with an error: Rate limited'
+      });
       // A connection around the paged one that has more is still a part left unread.
       const nested = await relay([['p1']], (reply) => ({ data: { feed: { pageInfo: { hasNextPage: true }, posts: reply.data.posts } } }));
-      expect(await failure(nested, { itemsPath: 'data.feed.posts.nodes', pagination: { ...paged, cursorPath: 'data.feed.posts.pageInfo.endCursor' } })).toMatchObject({ ok: false, code: 'too-large' });
+      expect(
+        await failure(nested, {
+          itemsPath: 'data.feed.posts.nodes',
+          pagination: { ...paged, cursorPath: 'data.feed.posts.pageInfo.endCursor' }
+        })
+      ).toMatchObject({ ok: false, code: 'too-large' });
       // A page with no records and no cursor, whose pageInfo says there is more.
-      const emptied = await relay([['p1'], ['p2']], (reply, n) => (n === 1 ? { data: { posts: { nodes: [], pageInfo: { hasNextPage: true } } } } : reply));
-      expect(await failure(emptied)).toMatchObject({ ok: false, code: 'invalid', detail: 'the GraphQL reply has no cursor at data.posts.pageInfo.endCursor' });
+      const emptied = await relay([['p1'], ['p2']], (reply, n) =>
+        n === 1 ? { data: { posts: { nodes: [], pageInfo: { hasNextPage: true } } } } : reply
+      );
+      expect(await failure(emptied)).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'the GraphQL reply has no cursor at data.posts.pageInfo.endCursor'
+      });
       // A sibling connection's cursor ends with that connection, not the records' (GitHub's issues beside its pull requests).
-      const sibling = await relay([['p1'], ['p2']], (reply) => ({ data: { repo: { issues: { nodes: reply.data.posts.nodes, pageInfo: { more: true } }, pulls: { paging: { hasNextPage: false, endCursor: 'x' } } } } }));
-      expect(await failure(sibling, { itemsPath: 'data.repo.issues.nodes', pagination: { ...paged, cursorPath: 'data.repo.pulls.paging.endCursor' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'the cursor at data.repo.pulls.paging.endCursor pages a connection the records at data.repo.issues.nodes are not in' });
+      const sibling = await relay([['p1'], ['p2']], (reply) => ({
+        data: {
+          repo: {
+            issues: { nodes: reply.data.posts.nodes, pageInfo: { more: true } },
+            pulls: { paging: { hasNextPage: false, endCursor: 'x' } }
+          }
+        }
+      }));
+      expect(
+        await failure(sibling, {
+          itemsPath: 'data.repo.issues.nodes',
+          pagination: { ...paged, cursorPath: 'data.repo.pulls.paging.endCursor' }
+        })
+      ).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'the cursor at data.repo.pulls.paging.endCursor pages a connection the records at data.repo.issues.nodes are not in'
+      });
       // A cursor of a connection the records are not in, its pageInfo by any name, would read the same records again.
-      const other = await relay([['p1'], ['p2']], (reply) => ({ data: { ...reply.data, tags: { paging: { hasNextPage: false, endCursor: 't1' } } } }));
-      expect(await failure(other, { pagination: { ...paged, cursorPath: 'data.tags.paging.endCursor' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'the cursor at data.tags.paging.endCursor pages a connection the records at data.posts.nodes are not in' });
+      const other = await relay([['p1'], ['p2']], (reply) => ({
+        data: { ...reply.data, tags: { paging: { hasNextPage: false, endCursor: 't1' } } }
+      }));
+      expect(await failure(other, { pagination: { ...paged, cursorPath: 'data.tags.paging.endCursor' } })).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'the cursor at data.tags.paging.endCursor pages a connection the records at data.posts.nodes are not in'
+      });
       // With no itemsPath, every page is read from the list the first had first.
       const shifting = await server((req, res) => {
         const { variables } = JSON.parse(req.body) as { variables: Record<string, unknown> };
-        send(res, variables.after ? { data: { posts: null, tags: [{ id: 't1' }], next: null } } : { data: { posts: [{ id: 'p1' }], tags: [{ id: 't1' }], next: 'c1' } });
+        send(
+          res,
+          variables.after
+            ? { data: { posts: null, tags: [{ id: 't1' }], next: null } }
+            : { data: { posts: [{ id: 'p1' }], tags: [{ id: 't1' }], next: 'c1' } }
+        );
       });
-      expect(await run({ adapter: 'graphql', config: { url: shifting.origin, graphql: query, pagination: { ...paged, cursorPath: 'data.next' } } })).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at data.posts' });
+      expect(
+        await run({
+          adapter: 'graphql',
+          config: { url: shifting.origin, graphql: query, pagination: { ...paged, cursorPath: 'data.next' } }
+        })
+      ).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at data.posts' });
     });
 
     it('stops at the most records a sync reads, as soon as it has more', async () => {
       const big = (n: number) => Array.from({ length: 1000 }, (_, i) => `p${n}-${i}`);
       const api = await relay(Array.from({ length: 7 }, (_, n) => big(n)));
-      expect(await run({ adapter: 'graphql', config: { url: api.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged } })).toMatchObject({ ok: false, code: 'too-large' });
+      expect(
+        await run({ adapter: 'graphql', config: { url: api.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged } })
+      ).toMatchObject({ ok: false, code: 'too-large' });
       expect(api.seen).toHaveLength(6);
       const all = await relay(Array.from({ length: 5 }, (_, n) => big(n)));
-      const most = await run({ adapter: 'graphql', config: { url: all.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged } });
+      const most = await run({
+        adapter: 'graphql',
+        config: { url: all.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: paged }
+      });
       expect(most.ok && most.records).toHaveLength(5000);
     });
 
     it('is taken only by cursor, in a variable its query declares', () => {
-      const doc = (config: Record<string, unknown>) => ({ schemaVersion: 1, id: 's', name: 'S', adapter: 'graphql', collectionId: 'posts', config: { url: 'https://api.example/graphql', graphql: query, ...config } });
+      const doc = (config: Record<string, unknown>) => ({
+        schemaVersion: 1,
+        id: 's',
+        name: 'S',
+        adapter: 'graphql',
+        collectionId: 'posts',
+        config: { url: 'https://api.example/graphql', graphql: query, ...config }
+      });
       expect(sourceDocProblem(doc({ pagination: paged }))).toBeNull();
       expect(sourceDocProblem(doc({ pagination: { type: 'none' } }))).toBeNull();
-      expect(sourceDocProblem(doc({ graphql: 'query($ , from , : String) { posts(after: $from) { nodes { id } } }', pagination: { ...paged, param: 'from' } }))).toBeNull();
+      expect(
+        sourceDocProblem(
+          doc({ graphql: 'query($ , from , : String) { posts(after: $from) { nodes { id } } }', pagination: { ...paged, param: 'from' } })
+        )
+      ).toBeNull();
       expect(sourceDocProblem(doc({ pagination: { type: 'page', param: 'page', size: 10 } }))).toMatch(/not none or cursor/);
       expect(sourceDocProblem(doc({ pagination: { ...paged, param: '$after' } }))).toMatch(/not a GraphQL name/);
       expect(sourceDocProblem(doc({ pagination: { ...paged, param: 'cursor' } }))).toMatch(/never declares the cursor variable \$cursor/);
       // A longer name that starts with it, a comment or a string declares nothing.
-      expect(sourceDocProblem(doc({ graphql: 'query($afterAll: String) { posts { nodes { id } } }', pagination: paged }))).toMatch(/never declares the cursor variable \$after/);
-      expect(sourceDocProblem(doc({ graphql: '# $cursor: String\nquery { posts(where: "$cursor: x") { nodes { id } } }', pagination: { ...paged, param: 'cursor' } }))).toMatch(/never declares/);
+      expect(sourceDocProblem(doc({ graphql: 'query($afterAll: String) { posts { nodes { id } } }', pagination: paged }))).toMatch(
+        /never declares the cursor variable \$after/
+      );
+      expect(
+        sourceDocProblem(
+          doc({
+            graphql: '# $cursor: String\nquery { posts(where: "$cursor: x") { nodes { id } } }',
+            pagination: { ...paged, param: 'cursor' }
+          })
+        )
+      ).toMatch(/never declares/);
     });
   });
 });
@@ -432,18 +807,46 @@ const cda = {
                 { nodeType: 'text', value: 'Designs ', marks: [], data: {} },
                 { nodeType: 'text', value: 'libraries', marks: [{ type: 'bold' }], data: {} },
                 { nodeType: 'text', value: ' — see ', marks: [], data: {} },
-                { nodeType: 'hyperlink', data: { uri: 'https://example.com/work' }, content: [{ nodeType: 'text', value: 'her work', marks: [], data: {} }] }
+                {
+                  nodeType: 'hyperlink',
+                  data: { uri: 'https://example.com/work' },
+                  content: [{ nodeType: 'text', value: 'her work', marks: [], data: {} }]
+                }
               ]
             },
-            { nodeType: 'unordered-list', data: {}, content: [{ nodeType: 'list-item', data: {}, content: [{ nodeType: 'paragraph', data: {}, content: [{ nodeType: 'text', value: 'Leeds', marks: [], data: {} }] }] }] },
-            { nodeType: 'embedded-asset-block', data: { target: { sys: { type: 'Link', linkType: 'Asset', id: 'photo-ana' } } }, content: [] }
+            {
+              nodeType: 'unordered-list',
+              data: {},
+              content: [
+                {
+                  nodeType: 'list-item',
+                  data: {},
+                  content: [{ nodeType: 'paragraph', data: {}, content: [{ nodeType: 'text', value: 'Leeds', marks: [], data: {} }] }]
+                }
+              ]
+            },
+            {
+              nodeType: 'embedded-asset-block',
+              data: { target: { sys: { type: 'Link', linkType: 'Asset', id: 'photo-ana' } } },
+              content: []
+            }
           ]
         }
       }
     },
-    { sys: { id: 'ben', type: 'Entry', createdAt: '2026-03-01T10:00:00.000Z' }, fields: { title: 'Ben Okafor', role: 'Engineer', mentor: { sys: { type: 'Link', linkType: 'Entry', id: 'ana' } } } }
+    {
+      sys: { id: 'ben', type: 'Entry', createdAt: '2026-03-01T10:00:00.000Z' },
+      fields: { title: 'Ben Okafor', role: 'Engineer', mentor: { sys: { type: 'Link', linkType: 'Entry', id: 'ana' } } }
+    }
   ],
-  includes: { Asset: [{ sys: { id: 'photo-ana', type: 'Asset' }, fields: { title: 'Ana at the studio', file: { url: '//images.ctfassets.net/space/photo-ana/ana.png', contentType: 'image/png' } } }] }
+  includes: {
+    Asset: [
+      {
+        sys: { id: 'photo-ana', type: 'Asset' },
+        fields: { title: 'Ana at the studio', file: { url: '//images.ctfassets.net/space/photo-ana/ana.png', contentType: 'image/png' } }
+      }
+    ]
+  }
 };
 
 describe('a reply with no list of records where the settings say (#3048)', () => {
@@ -453,9 +856,16 @@ describe('a reply with no list of records where the settings say (#3048)', () =>
 
   it('is shown to a REST sample, shortened, with where its lists are, whether the path is empty or wrong', async () => {
     const departments = people(40);
-    const api = await server((_req, res) => send(res, { clinic: { name: 'North', wards: { open: people(2) } }, departments, note: 'x'.repeat(2000) }));
+    const api = await server((_req, res) =>
+      send(res, { clinic: { name: 'North', wards: { open: people(2) } }, departments, note: 'x'.repeat(2000) })
+    );
     for (const itemsPath of [undefined, 'clinic.departments']) {
-      const sample = await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, ...(itemsPath ? { itemsPath } : {}) }, mapping });
+      const sample = await run({
+        adapter: 'rest',
+        mode: 'sample',
+        config: { url: api.origin, ...(itemsPath ? { itemsPath } : {}) },
+        mapping
+      });
       expect(sample).toMatchObject({ ok: false, code: 'invalid', detail: `there is no list of records at ${itemsPath ?? 'the reply'}` });
       const { reply } = sample as Shown;
       expect(reply?.paths).toEqual(['departments', 'clinic.wards.open']);
@@ -467,14 +877,24 @@ describe('a reply with no list of records where the settings say (#3048)', () =>
     }
     // A sync is never sent it, and records read are shown as records, not as a reply.
     expect(await run({ adapter: 'rest', config: { url: api.origin }, mapping })).not.toHaveProperty('reply');
-    const unmapped = await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, itemsPath: 'departments' }, mapping: { title: 'missing' } });
+    const unmapped = await run({
+      adapter: 'rest',
+      mode: 'sample',
+      config: { url: api.origin, itemsPath: 'departments' },
+      mapping: { title: 'missing' }
+    });
     expect(unmapped).toMatchObject({ ok: false, code: 'invalid', raw: departments.slice(0, 3) });
     expect(unmapped).not.toHaveProperty('reply');
   });
 
   it('is not shown for a later page, whose path the first already read records at', async () => {
-    const api = await server((req, res) => send(res, ['0', '1'].includes(req.url.searchParams.get('page') ?? '') ? { items: people(2) } : { error: 'gone', other: [{ id: 9 }] }));
-    for (const pagination of [{ type: 'page' as const, param: 'page', size: 2 }, { type: 'offset' as const, param: 'page', limit: 2 }]) {
+    const api = await server((req, res) =>
+      send(res, ['0', '1'].includes(req.url.searchParams.get('page') ?? '') ? { items: people(2) } : { error: 'gone', other: [{ id: 9 }] })
+    );
+    for (const pagination of [
+      { type: 'page' as const, param: 'page', size: 2 },
+      { type: 'offset' as const, param: 'page', limit: 2 }
+    ]) {
       const later = await run({ adapter: 'rest', mode: 'sample', config: { url: api.origin, itemsPath: 'items', pagination }, mapping });
       expect(later).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at items' });
       expect(later).not.toHaveProperty('reply');
@@ -482,17 +902,35 @@ describe('a reply with no list of records where the settings say (#3048)', () =>
   });
 
   it('is shown to a GraphQL sample, its data read for lists with no path, and before its cursor is checked', async () => {
-    const api = await server((_req, res) => send(res, { data: { clinic: { team: { nodes: [{ id: 'n1' }], pageInfo: { endCursor: null } } } } }));
+    const api = await server((_req, res) =>
+      send(res, { data: { clinic: { team: { nodes: [{ id: 'n1' }], pageInfo: { endCursor: null } } } } })
+    );
     const inferred = await run({ adapter: 'graphql', mode: 'sample', config: { url: api.origin, graphql: query }, mapping });
-    expect(inferred).toMatchObject({ ok: false, code: 'invalid', detail: 'the reply’s data holds no list of records; say where it is (itemsPath)' });
+    expect(inferred).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'the reply’s data holds no list of records; say where it is (itemsPath)'
+    });
     expect((inferred as Shown).reply?.paths).toEqual(['data.clinic.team.nodes']);
     // A wrong path with the cursor of the connection the records are really in says the path is wrong, with the reply.
-    const wrong = await run({ adapter: 'graphql', mode: 'sample', config: { url: api.origin, graphql: query, itemsPath: 'data.posts.nodes', pagination: { type: 'cursor', param: 'after', cursorPath: 'data.clinic.team.pageInfo.endCursor' } }, mapping });
+    const wrong = await run({
+      adapter: 'graphql',
+      mode: 'sample',
+      config: {
+        url: api.origin,
+        graphql: query,
+        itemsPath: 'data.posts.nodes',
+        pagination: { type: 'cursor', param: 'after', cursorPath: 'data.clinic.team.pageInfo.endCursor' }
+      },
+      mapping
+    });
     expect(wrong).toMatchObject({ ok: false, code: 'invalid', detail: 'there is no list of records at data.posts.nodes' });
     expect((wrong as Shown).reply?.paths).toEqual(['data.clinic.team.nodes']);
     // An answer with errors is no reply to read records from.
     const errored = await server((_req, res) => send(res, { errors: [{ message: 'Nope' }], data: { clinic: {} } }));
-    expect(await run({ adapter: 'graphql', mode: 'sample', config: { url: errored.origin, graphql: query }, mapping })).not.toHaveProperty('reply');
+    expect(await run({ adapter: 'graphql', mode: 'sample', config: { url: errored.origin, graphql: query }, mapping })).not.toHaveProperty(
+      'reply'
+    );
   });
 
   it('is not shown for a kind of source whose records are always in the same place', async () => {
@@ -505,12 +943,23 @@ describe('a reply with no list of records where the settings say (#3048)', () =>
 
 describe('a Contentful source', () => {
   it('reads every entry of its content type with its token, resolves linked assets and entries, and turns Rich Text into entry text', async () => {
-    const api = await server((req, res) => send(res, req.headers.authorization === `Bearer ${SECRET}` ? cda : { sys: { type: 'Error', id: 'AccessTokenInvalid' } }, {}, req.headers.authorization === `Bearer ${SECRET}` ? 200 : 401));
+    const api = await server((req, res) =>
+      send(
+        res,
+        req.headers.authorization === `Bearer ${SECRET}` ? cda : { sys: { type: 'Error', id: 'AccessTokenInvalid' } },
+        {},
+        req.headers.authorization === `Bearer ${SECRET}` ? 200 : 401
+      )
+    );
     const reply = await run(
       {
         adapter: 'contentful',
         config: { spaceId: 'space1', contentType: 'teamMember', credentials: { token: { $secret: 'cda' } } },
-        mapping: { featuredImageUrl: 'fields.photo.fields.file.url', featuredImageAlt: 'fields.photo.fields.title', values: { role: 'fields.role', mentor: 'fields.mentor.fields.title' } },
+        mapping: {
+          featuredImageUrl: 'fields.photo.fields.file.url',
+          featuredImageAlt: 'fields.photo.fields.title',
+          values: { role: 'fields.role', mentor: 'fields.mentor.fields.title' }
+        },
         fields: { role: 'string', mentor: 'string' },
         secrets: { cda: SECRET }
       },
@@ -532,7 +981,15 @@ describe('a Contentful source', () => {
     });
     expect(ana.body).toEqual([
       { type: 'h2', spans: [{ text: 'About' }] },
-      { type: 'p', spans: [{ text: 'Designs ' }, { text: 'libraries', strong: true }, { text: ' — see ' }, { text: 'her work', link: { type: 'url', target: 'https://example.com/work' } }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Designs ' },
+          { text: 'libraries', strong: true },
+          { text: ' — see ' },
+          { text: 'her work', link: { type: 'url', target: 'https://example.com/work' } }
+        ]
+      },
       { type: 'ul', items: [[{ text: 'Leeds' }]] },
       // The picture in its text, at its place, brought into the library as the sync goes.
       { type: 'image', assetId: '$image:https://images.ctfassets.net/space/photo-ana/ana.png', alt: 'Ana at the studio' }
@@ -543,7 +1000,14 @@ describe('a Contentful source', () => {
     // Every entry read, a page at a time, each from where the last ended.
     expect(api.seen.map((r) => r.url.searchParams.get('skip'))).toEqual(['0']);
     // Its token, refused: the author is told to check it.
-    const refused = await run({ adapter: 'contentful', config: { spaceId: 'space1', contentType: 'teamMember', credentials: { token: { $secret: 'cda' } } }, secrets: { cda: 'wrong-token' } }, { contentful: api.origin });
+    const refused = await run(
+      {
+        adapter: 'contentful',
+        config: { spaceId: 'space1', contentType: 'teamMember', credentials: { token: { $secret: 'cda' } } },
+        secrets: { cda: 'wrong-token' }
+      },
+      { contentful: api.origin }
+    );
     expect(refused).toMatchObject({ ok: false, code: 'auth' });
   });
 
@@ -552,8 +1016,28 @@ describe('a Contentful source', () => {
     const doc = {
       nodeType: 'document',
       content: [
-        { nodeType: 'paragraph', content: [{ nodeType: 'hyperlink', data: { uri: '/about/' }, content: [text('our '), text('studio', ['bold'])] }, text(' and '), { nodeType: 'entry-hyperlink', data: { target: { sys: { id: 'x' } } }, content: [text('Ben')] }] },
-        { nodeType: 'unordered-list', content: [{ nodeType: 'list-item', content: [{ nodeType: 'paragraph', content: [{ nodeType: 'hyperlink', data: { uri: 'https://example.com/' }, content: [text('kept')] }] }] }] }
+        {
+          nodeType: 'paragraph',
+          content: [
+            { nodeType: 'hyperlink', data: { uri: '/about/' }, content: [text('our '), text('studio', ['bold'])] },
+            text(' and '),
+            { nodeType: 'entry-hyperlink', data: { target: { sys: { id: 'x' } } }, content: [text('Ben')] }
+          ]
+        },
+        {
+          nodeType: 'unordered-list',
+          content: [
+            {
+              nodeType: 'list-item',
+              content: [
+                {
+                  nodeType: 'paragraph',
+                  content: [{ nodeType: 'hyperlink', data: { uri: 'https://example.com/' }, content: [text('kept')] }]
+                }
+              ]
+            }
+          ]
+        }
       ]
     };
     const read: LinkRead = { dropped: 0 };
@@ -567,7 +1051,9 @@ describe('a Contentful source', () => {
     expect(based.dropped).toBe(1);
     // Markdown's links are read as HTML's are.
     const md: LinkRead = { dropped: 0 };
-    expect(markdownRichText('[home](/) and [mail](mailto:a@example.org)', md)).toEqual([{ type: 'p', spans: [{ text: 'home and ' }, { text: 'mail', link: { type: 'email', target: 'a@example.org' } }] }]);
+    expect(markdownRichText('[home](/) and [mail](mailto:a@example.org)', md)).toEqual([
+      { type: 'p', spans: [{ text: 'home and ' }, { text: 'mail', link: { type: 'email', target: 'a@example.org' } }] }
+    ]);
     expect(md.dropped).toBe(1);
   });
 });
@@ -585,22 +1071,49 @@ describe('a Contentful source read page by page', () => {
     const config = (space: string) => ({ spaceId: space, contentType: 't', credentials: { token: { $secret: 'c' } } });
     const paged = await run({ adapter: 'contentful', config: config('s'), secrets: { c: SECRET } }, env);
     expect(paged.ok && paged.records.map((r) => r.externalId)).toEqual(['e0', 'e1']);
-    expect(await run({ adapter: 'contentful', config: config('broken'), secrets: { c: SECRET } }, env)).toMatchObject({ ok: false, code: 'invalid' });
-    expect(await run({ adapter: 'contentful', config: config('short'), secrets: { c: SECRET } }, env)).toMatchObject({ ok: false, code: 'failed', detail: 'Contentful stopped before its last entry' });
+    expect(await run({ adapter: 'contentful', config: config('broken'), secrets: { c: SECRET } }, env)).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
+    expect(await run({ adapter: 'contentful', config: config('short'), secrets: { c: SECRET } }, env)).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'Contentful stopped before its last entry'
+    });
   });
 });
 
 describe('Sanity, Strapi and WordPress sources', () => {
   it('Sanity: runs its GROQ query, with its token when it has one', async () => {
-    const api = await server((req, res) => send(res, { result: [{ _id: 'p1', _createdAt: '2026-01-02T00:00:00Z', title: 'First', slug: { current: 'first' } }] }));
-    const reply = await run({ adapter: 'sanity', config: { projectId: 'abc123', dataset: 'production', groq: '*[_type == "post"]', credentials: { token: { $secret: 's' } } }, secrets: { s: SECRET } }, { sanity: api.origin });
+    const api = await server((req, res) =>
+      send(res, { result: [{ _id: 'p1', _createdAt: '2026-01-02T00:00:00Z', title: 'First', slug: { current: 'first' } }] })
+    );
+    const reply = await run(
+      {
+        adapter: 'sanity',
+        config: { projectId: 'abc123', dataset: 'production', groq: '*[_type == "post"]', credentials: { token: { $secret: 's' } } },
+        secrets: { s: SECRET }
+      },
+      { sanity: api.origin }
+    );
     expect(reply.ok && reply.records).toEqual([{ externalId: 'p1', title: 'First', slug: 'first', publishedAt: '2026-01-02' }]);
     expect(api.seen[0].url.pathname).toBe('/v2021-10-21/data/query/production');
     expect(api.seen[0].url.searchParams.get('query')).toBe('*[_type == "post"]');
     expect(api.seen[0].headers.authorization).toBe(`Bearer ${SECRET}`);
     // Without a token, none is sent; a draft (or a release's version) a token could read is never a record.
-    const open = await server((_req, res) => send(res, { result: [{ _id: 'p1', title: 'Live' }, { _id: 'drafts.p1', title: 'Unpublished' }, { _id: 'versions.r1.p1', title: 'Planned' }] }));
-    const unsigned = await run({ adapter: 'sanity', config: { projectId: 'abc123', dataset: 'production', groq: '*' } }, { sanity: open.origin });
+    const open = await server((_req, res) =>
+      send(res, {
+        result: [
+          { _id: 'p1', title: 'Live' },
+          { _id: 'drafts.p1', title: 'Unpublished' },
+          { _id: 'versions.r1.p1', title: 'Planned' }
+        ]
+      })
+    );
+    const unsigned = await run(
+      { adapter: 'sanity', config: { projectId: 'abc123', dataset: 'production', groq: '*' } },
+      { sanity: open.origin }
+    );
     expect(unsigned.ok && unsigned.records.map((r) => r.title)).toEqual(['Live']);
     expect(open.seen[0].headers.authorization).toBeUndefined();
   });
@@ -609,7 +1122,17 @@ describe('Sanity, Strapi and WordPress sources', () => {
     const v4 = await server((req, res) => {
       const page = Number(req.url.searchParams.get('pagination[page]'));
       send(res, {
-        data: [{ id: page, attributes: { title: `Post ${page}`, slug: `post-${page}`, publishedAt: '2026-02-0' + page + 'T00:00:00.000Z', cover: { data: { id: 9, attributes: { url: `/uploads/p${page}.png` } } } } }],
+        data: [
+          {
+            id: page,
+            attributes: {
+              title: `Post ${page}`,
+              slug: `post-${page}`,
+              publishedAt: '2026-02-0' + page + 'T00:00:00.000Z',
+              cover: { data: { id: 9, attributes: { url: `/uploads/p${page}.png` } } }
+            }
+          }
+        ],
         meta: { pagination: { page, pageCount: 2 } }
       });
     });
@@ -619,12 +1142,28 @@ describe('Sanity, Strapi and WordPress sources', () => {
       ['2', 'Post 2', '2026-02-02']
     ]);
     // A picture on the CMS's own server is read at its whole address, and fetched there when the CMS is on this computer (#3059).
-    expect(four.ok && (four.raw as Array<{ cover: { url: string } }>).map((r) => r.cover.url)).toEqual([`${v4.origin}/uploads/p1.png`, `${v4.origin}/uploads/p2.png`]);
-    expect(await run({ adapter: 'strapi', config: { url: v4.origin, resource: 'articles' }, mapping: { featuredImageUrl: 'cover.url' } })).toMatchObject({ ok: true, fetched: [`${v4.origin}/uploads/p1.png`, `${v4.origin}/uploads/p2.png`] });
+    expect(four.ok && (four.raw as Array<{ cover: { url: string } }>).map((r) => r.cover.url)).toEqual([
+      `${v4.origin}/uploads/p1.png`,
+      `${v4.origin}/uploads/p2.png`
+    ]);
+    expect(
+      await run({ adapter: 'strapi', config: { url: v4.origin, resource: 'articles' }, mapping: { featuredImageUrl: 'cover.url' } })
+    ).toMatchObject({ ok: true, fetched: [`${v4.origin}/uploads/p1.png`, `${v4.origin}/uploads/p2.png`] });
     // A field of its own called key never stands in for who a record is.
-    const v5 = await server((_req, res) => send(res, { data: [{ id: 4, documentId: 'doc-abc', key: 'its-own', title: 'Hello', cover: { url: 'https://cdn.example/hello.png' } }], meta: { pagination: { page: 1, pageCount: 1 } } }));
-    const five = await run({ adapter: 'strapi', config: { url: `${v5.origin}/`, resource: 'articles' }, mapping: { featuredImageUrl: 'cover.url' } });
-    expect(five.ok && five.records).toEqual([{ externalId: 'doc-abc', title: 'Hello', featuredImage: { $image: { url: 'https://cdn.example/hello.png' } } }]);
+    const v5 = await server((_req, res) =>
+      send(res, {
+        data: [{ id: 4, documentId: 'doc-abc', key: 'its-own', title: 'Hello', cover: { url: 'https://cdn.example/hello.png' } }],
+        meta: { pagination: { page: 1, pageCount: 1 } }
+      })
+    );
+    const five = await run({
+      adapter: 'strapi',
+      config: { url: `${v5.origin}/`, resource: 'articles' },
+      mapping: { featuredImageUrl: 'cover.url' }
+    });
+    expect(five.ok && five.records).toEqual([
+      { externalId: 'doc-abc', title: 'Hello', featuredImage: { $image: { url: 'https://cdn.example/hello.png' } } }
+    ]);
     expect(v5.seen[0].url.pathname).toBe('/api/articles');
   });
 
@@ -633,16 +1172,30 @@ describe('Sanity, Strapi and WordPress sources', () => {
     const counting = await server((req, res) => {
       const page = Number(req.url.searchParams.get('pagination[page]'));
       const counted = req.url.searchParams.get('pagination[withCount]') === 'true';
-      send(res, { data: page <= 2 ? [{ id: page, documentId: `doc-${page}`, title: `Post ${page}` }] : [], meta: { pagination: { page, pageSize: 100, ...(counted ? { pageCount: 2, total: 150 } : {}) } } });
+      send(res, {
+        data: page <= 2 ? [{ id: page, documentId: `doc-${page}`, title: `Post ${page}` }] : [],
+        meta: { pagination: { page, pageSize: 100, ...(counted ? { pageCount: 2, total: 150 } : {}) } }
+      });
     });
     // A Site address that turns the count off is overruled: without it no read can be known whole.
-    const read = await run({ adapter: 'strapi', config: { url: `${counting.origin}/?pagination[withCount]=false&locale=en`, resource: 'articles' } });
+    const read = await run({
+      adapter: 'strapi',
+      config: { url: `${counting.origin}/?pagination[withCount]=false&locale=en`, resource: 'articles' }
+    });
     expect(read.ok && read.records.map((r) => r.externalId)).toEqual(['doc-1', 'doc-2']);
     expect(counting.seen.map((r) => r.url.searchParams.getAll('pagination[withCount]'))).toEqual([['true'], ['true']]);
     expect(counting.seen[0].url.searchParams.get('locale')).toBe('en');
     // A server that still gives no count is refused rather than read in part.
-    const silent = await server((req, res) => send(res, { data: [{ id: 1, title: 'One' }], meta: { pagination: { page: Number(req.url.searchParams.get('pagination[page]')), pageSize: 100 } } }));
-    expect(await run({ adapter: 'strapi', config: { url: silent.origin, resource: 'articles' } })).toMatchObject({ ok: false, code: 'invalid' });
+    const silent = await server((req, res) =>
+      send(res, {
+        data: [{ id: 1, title: 'One' }],
+        meta: { pagination: { page: Number(req.url.searchParams.get('pagination[page]')), pageSize: 100 } }
+      })
+    );
+    expect(await run({ adapter: 'strapi', config: { url: silent.origin, resource: 'articles' } })).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
   });
 
   it('WordPress: reads every page its headers count, with each post’s featured image, author and words as text', async () => {
@@ -659,7 +1212,10 @@ describe('Sanity, Strapi and WordPress sources', () => {
             title: { rendered: `Caf&eacute; &#8217;${page}&#8217;` },
             excerpt: { rendered: '<p>A short <em>excerpt</em>.</p>' },
             content: { rendered: '<h2>Hello</h2><p>The <strong>first</strong> words.</p>' },
-            _embedded: { author: [{ name: 'Ana' }], 'wp:featuredmedia': [{ source_url: `https://cdn.example/wp${page}.jpg`, alt_text: 'A café' }] }
+            _embedded: {
+              author: [{ name: 'Ana' }],
+              'wp:featuredmedia': [{ source_url: `https://cdn.example/wp${page}.jpg`, alt_text: 'A café' }]
+            }
           }
         ],
         { 'x-wp-totalpages': '2' }
@@ -669,31 +1225,72 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(reply.ok).toBe(true);
     if (!reply.ok) return;
     expect(api.seen.map((r) => r.url.pathname)).toEqual(['/blog/wp-json/wp/v2/posts', '/blog/wp-json/wp/v2/posts']);
-    expect(reply.records[0]).toMatchObject({ externalId: '10', slug: 'post-1', publishedAt: '2026-04-01', draft: false, author: 'Ana', excerpt: 'A short excerpt .', featuredImage: { $image: { url: 'https://cdn.example/wp1.jpg', alt: 'A café' } } });
+    expect(reply.records[0]).toMatchObject({
+      externalId: '10',
+      slug: 'post-1',
+      publishedAt: '2026-04-01',
+      draft: false,
+      author: 'Ana',
+      excerpt: 'A short excerpt .',
+      featuredImage: { $image: { url: 'https://cdn.example/wp1.jpg', alt: 'A café' } }
+    });
     expect(reply.records[0].title).toBe('Café ’1’');
     expect(reply.records[0].body).toEqual([
       { type: 'h2', spans: [{ text: 'Hello' }] },
       { type: 'p', spans: [{ text: 'The ' }, { text: 'first', strong: true }, { text: ' words.' }] }
     ]);
-    expect(reply.records[1]).toMatchObject({ externalId: '20', draft: true, author: 'Ana', featuredImage: { $image: { url: 'https://cdn.example/wp2.jpg' } } });
+    expect(reply.records[1]).toMatchObject({
+      externalId: '20',
+      draft: true,
+      author: 'Ana',
+      featuredImage: { $image: { url: 'https://cdn.example/wp2.jpg' } }
+    });
     expect(api.seen.every((r) => r.url.searchParams.get('_embed') === '1')).toBe(true);
     // Its words read as text once: markup the post shows as words stays words.
-    const shown = await server((_req, res) => send(res, [{ id: 1, title: { rendered: 'Using &lt;em&gt; well' } }], { 'x-wp-totalpages': '1' }));
+    const shown = await server((_req, res) =>
+      send(res, [{ id: 1, title: { rendered: 'Using &lt;em&gt; well' } }], { 'x-wp-totalpages': '1' })
+    );
     const once = await run({ adapter: 'wordpress', config: { url: shown.origin } });
     expect(once.ok && once.records[0].title).toBe('Using <em> well');
     // A full page with no count of pages beside it may not be the last.
-    const uncounted = await server((_req, res) => send(res, Array.from({ length: 100 }, (_, i) => ({ id: i + 1, title: { rendered: `P${i}` } }))));
+    const uncounted = await server((_req, res) =>
+      send(
+        res,
+        Array.from({ length: 100 }, (_, i) => ({ id: i + 1, title: { rendered: `P${i}` } }))
+      )
+    );
     expect(await run({ adapter: 'wordpress', config: { url: uncounted.origin } })).toMatchObject({ ok: false, code: 'invalid' });
   });
 
   it('WordPress: a post is dated by its site’s own day, never moved across midnight by GMT (#1428)', async () => {
     const posts = [
       // UTC+2: just after local midnight is the evening before in GMT.
-      { id: 1, title: { rendered: 'East' }, date: '2026-11-25T00:15:00', date_gmt: '2026-11-24T22:15:00', modified: '2026-11-26T00:30:00', modified_gmt: '2026-11-25T22:30:00' },
+      {
+        id: 1,
+        title: { rendered: 'East' },
+        date: '2026-11-25T00:15:00',
+        date_gmt: '2026-11-24T22:15:00',
+        modified: '2026-11-26T00:30:00',
+        modified_gmt: '2026-11-25T22:30:00'
+      },
       // UTC−8: a local evening is the next morning in GMT.
-      { id: 2, title: { rendered: 'West' }, date: '2026-11-25T21:30:00', date_gmt: '2026-11-26T05:30:00', modified: '2026-11-25T22:00:00', modified_gmt: '2026-11-26T06:00:00' },
+      {
+        id: 2,
+        title: { rendered: 'West' },
+        date: '2026-11-25T21:30:00',
+        date_gmt: '2026-11-26T05:30:00',
+        modified: '2026-11-25T22:00:00',
+        modified_gmt: '2026-11-26T06:00:00'
+      },
       // A post whose local times are null is still dated by its GMT ones.
-      { id: 3, title: { rendered: 'Only GMT' }, date: null, date_gmt: '2026-11-20T09:00:00', modified: null, modified_gmt: '2026-11-21T09:00:00' }
+      {
+        id: 3,
+        title: { rendered: 'Only GMT' },
+        date: null,
+        date_gmt: '2026-11-20T09:00:00',
+        modified: null,
+        modified_gmt: '2026-11-21T09:00:00'
+      }
     ];
     const api = await server((_req, res) => send(res, posts, { 'x-wp-totalpages': '1' }));
     const reply = await run({ adapter: 'wordpress', config: { url: api.origin } });
@@ -706,9 +1303,22 @@ describe('Sanity, Strapi and WordPress sources', () => {
     ]);
     // The sample shows what WordPress sent under its own names, so a mapping can choose the GMT time instead.
     const sample = await run({ adapter: 'wordpress', config: { url: api.origin }, mode: 'sample' });
-    expect(sample.ok && sample.raw?.[0]).toMatchObject({ date: '2026-11-25T00:15:00', date_gmt: '2026-11-24T22:15:00', modified: '2026-11-26T00:30:00', modified_gmt: '2026-11-25T22:30:00' });
-    expect(sample.ok && sample.raw?.[2]).toMatchObject({ date: '2026-11-20T09:00:00', date_gmt: '2026-11-20T09:00:00', modified: '2026-11-21T09:00:00' });
-    const gmt = await run({ adapter: 'wordpress', config: { url: api.origin }, mapping: { publishedAt: 'date_gmt', updatedAt: 'modified_gmt' } });
+    expect(sample.ok && sample.raw?.[0]).toMatchObject({
+      date: '2026-11-25T00:15:00',
+      date_gmt: '2026-11-24T22:15:00',
+      modified: '2026-11-26T00:30:00',
+      modified_gmt: '2026-11-25T22:30:00'
+    });
+    expect(sample.ok && sample.raw?.[2]).toMatchObject({
+      date: '2026-11-20T09:00:00',
+      date_gmt: '2026-11-20T09:00:00',
+      modified: '2026-11-21T09:00:00'
+    });
+    const gmt = await run({
+      adapter: 'wordpress',
+      config: { url: api.origin },
+      mapping: { publishedAt: 'date_gmt', updatedAt: 'modified_gmt' }
+    });
     expect(gmt.ok && gmt.records.map((r) => [r.publishedAt, r.updatedAt])).toEqual([
       ['2026-11-24', '2026-11-25'],
       ['2026-11-26', '2026-11-26'],
@@ -718,10 +1328,16 @@ describe('Sanity, Strapi and WordPress sources', () => {
 
   it('WordPress: a post’s relative links go where they went on its own page (#1426)', async () => {
     const linksOf = (body: unknown) =>
-      (body as Array<{ spans?: Array<{ text: string; link?: { type: string; target: string } }> }>).flatMap((b) => (b.spans ?? []).filter((s) => s.link).map((s) => [s.text, s.link!.type, s.link!.target]));
+      (body as Array<{ spans?: Array<{ text: string; link?: { type: string; target: string } }> }>).flatMap((b) =>
+        (b.spans ?? []).filter((s) => s.link).map((s) => [s.text, s.link!.type, s.link!.target])
+      );
     const content =
       '<p><a href="/visit/access/?from=notice">Access</a>, <a href="../calendar/">the calendar</a>, <a href="#quiet-hours">quiet hours</a> and <a href="https://example.org/map">the map</a>.</p>';
-    const api = await server((_req, res) => send(res, [{ id: 7, title: { rendered: 'Visiting' }, link: 'https://old.example/news/visiting/', content: { rendered: content } }], { 'x-wp-totalpages': '1' }));
+    const api = await server((_req, res) =>
+      send(res, [{ id: 7, title: { rendered: 'Visiting' }, link: 'https://old.example/news/visiting/', content: { rendered: content } }], {
+        'x-wp-totalpages': '1'
+      })
+    );
     const reply = await run({ adapter: 'wordpress', config: { url: api.origin } });
     expect(reply.ok).toBe(true);
     if (!reply.ok) return;
@@ -745,14 +1361,34 @@ describe('Sanity, Strapi and WordPress sources', () => {
             '<p><a href="../calendar/">a</a> <a href="?p=12">b</a> <a href="#quiet-hours">c</a> <a href="//media.example/x">d</a> <a href=" /a?x=1&amp;y=2 ">e</a> <a href="javascript:alert(1)">f</a> <a href="data:text/html,hi">g</a> <a href="https://[">h</a> <a href="">i</a> <a href="mailto:hi@example.org">j</a></p>'
         }
       },
-      { id: 2, title: { rendered: 'No page' }, link: 'file:///etc/passwd', content: { rendered: '<p><a href="/visit/">k</a> <a href="https://example.org/ok">l</a></p>' } },
+      {
+        id: 2,
+        title: { rendered: 'No page' },
+        link: 'file:///etc/passwd',
+        content: { rendered: '<p><a href="/visit/">k</a> <a href="https://example.org/ok">l</a></p>' }
+      },
       { id: 3, title: { rendered: 'Missing' }, content: { rendered: '<p><a href="../x/">m</a></p>' } },
       // Another site's post, deeper: never read from the first post's page. Its name and password are never passed on.
-      { id: 4, title: { rendered: 'Clean' }, link: 'https://editor:pw@other.example/deep/clean/', content: { rendered: '<p><a href="../ok/">n</a> <a href="tel:+44 20 7946 0000">o</a></p>' } },
+      {
+        id: 4,
+        title: { rendered: 'Clean' },
+        link: 'https://editor:pw@other.example/deep/clean/',
+        content: { rendered: '<p><a href="../ok/">n</a> <a href="tel:+44 20 7946 0000">o</a></p>' }
+      },
       // Addresses a link cannot hold as they are, which would stop the whole sync: a quote in a host, mail and a number that are neither.
-      { id: 5, title: { rendered: 'Odd' }, link: 'https://old.example/odd/', content: { rendered: '<p><a href="//a%22b.example/p">p</a> <a href="mailto:nobody">q</a> <a href="tel:abc">r</a></p>' } },
+      {
+        id: 5,
+        title: { rendered: 'Odd' },
+        link: 'https://old.example/odd/',
+        content: { rendered: '<p><a href="//a%22b.example/p">p</a> <a href="mailto:nobody">q</a> <a href="tel:abc">r</a></p>' }
+      },
       // A page address so long that its sections are not read from it, though its site's other pages are.
-      { id: 6, title: { rendered: 'Long' }, link: `https://old.example/${'a'.repeat(3000)}/`, content: { rendered: '<p><a href="#x">s</a> <a href="/short/">t</a></p>' } }
+      {
+        id: 6,
+        title: { rendered: 'Long' },
+        link: `https://old.example/${'a'.repeat(3000)}/`,
+        content: { rendered: '<p><a href="#x">s</a> <a href="/short/">t</a></p>' }
+      }
     ];
     const many = await server((_req, res) => send(res, posts, { 'x-wp-totalpages': '1' }));
     const two = await run({ adapter: 'wordpress', config: { url: many.origin } });
@@ -776,7 +1412,8 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(linksOf(two.records[4].body)).toEqual([]);
     expect(linksOf(two.records[5].body)).toEqual([['t', 'url', 'https://old.example/short/']]);
     // Every link it could not keep keeps its words.
-    const words = (body: unknown) => (body as Array<{ spans: Array<{ text: string }> }>).map((b) => b.spans.map((x) => x.text).join('')).join('|');
+    const words = (body: unknown) =>
+      (body as Array<{ spans: Array<{ text: string }> }>).map((b) => b.spans.map((x) => x.text).join('')).join('|');
     expect(words(two.records[0].body)).toBe('a b c d e f g h i j');
     expect(words(two.records[4].body)).toBe('p q r');
     expect(words(two.records[5].body)).toBe('s t');
@@ -787,23 +1424,43 @@ describe('Sanity, Strapi and WordPress sources', () => {
   it('WordPress: never reads links from a post address that holds a secret the source was sent, however it is spelled (#1426)', async () => {
     const encoded = SECRET.replace(/^t/, '%74');
     const api = await server((_req, res) =>
-      send(res, [{ id: 1, title: { rendered: 'Shared' }, link: `https://old.example/post/?share=${encoded}`, content: { rendered: '<p><a href="#part">part</a> <a href="https://example.org/">kept</a></p>' } }], { 'x-wp-totalpages': '1' })
+      send(
+        res,
+        [
+          {
+            id: 1,
+            title: { rendered: 'Shared' },
+            link: `https://old.example/post/?share=${encoded}`,
+            content: { rendered: '<p><a href="#part">part</a> <a href="https://example.org/">kept</a></p>' }
+          }
+        ],
+        { 'x-wp-totalpages': '1' }
+      )
     );
     const reply = await run({ adapter: 'wordpress', config: { url: api.origin }, secrets: { wp: SECRET } });
     expect(reply.ok).toBe(true);
     if (!reply.ok) return;
     expect(JSON.stringify(reply.records)).not.toContain(encoded);
-    expect(reply.records[0].body).toEqual([{ type: 'p', spans: [{ text: 'part ' }, { text: 'kept', link: { type: 'url', target: 'https://example.org/' } }] }]);
+    expect(reply.records[0].body).toEqual([
+      { type: 'p', spans: [{ text: 'part ' }, { text: 'kept', link: { type: 'url', target: 'https://example.org/' } }] }
+    ]);
     expect(reply.droppedLinks).toEqual({ count: 1, records: 1, first: [0] });
   });
 
   it('A source with no page to read its text from says the relative links it could not keep (#1426)', async () => {
-    const rest = await server((_req, res) => send(res, [{ id: 'a', title: 'A', body: '<p><a href="/about/">About</a> and <a href="https://example.org/">us</a></p>' }, { id: 'b', title: 'B', body: '<p>None</p>' }]));
+    const rest = await server((_req, res) =>
+      send(res, [
+        { id: 'a', title: 'A', body: '<p><a href="/about/">About</a> and <a href="https://example.org/">us</a></p>' },
+        { id: 'b', title: 'B', body: '<p>None</p>' }
+      ])
+    );
     const reply = await run({ adapter: 'rest', config: { url: rest.origin }, mapping: { body: 'body', bodyFormat: 'html' } });
     expect(reply.ok).toBe(true);
     if (!reply.ok) return;
     // Its API's address is not where its text was shown, so it is never read from.
-    expect(reply.records[0].body).toEqual([{ type: 'p', spans: [{ text: 'About and ' }, { text: 'us', link: { type: 'url', target: 'https://example.org/' } }] }]);
+    expect(reply.records[0].body).toEqual([
+      { type: 'p', spans: [{ text: 'About and ' }, { text: 'us', link: { type: 'url', target: 'https://example.org/' } }] }
+    ]);
     expect(reply.droppedLinks).toEqual({ count: 1, records: 1, first: [0] });
   });
 });
@@ -815,42 +1472,129 @@ describe('what a source sends, checked as hard as what it is sent', () => {
       const p = req.url.pathname;
       if (p.includes('/noskip/')) return send(res, { items: [one('a')], total: 1 });
       if (p === '/api/articles') return send(res, { data: [{ id: 1, documentId: 'd1', title: 'One' }] });
-      if (p === '/wp-json/wp/v2/posts') return send(res, Number(req.url.searchParams.get('page')) === 1 ? [{ id: 1, title: { rendered: 'One' } }] : [], { 'x-wp-totalpages': '3' });
+      if (p === '/wp-json/wp/v2/posts')
+        return send(res, Number(req.url.searchParams.get('page')) === 1 ? [{ id: 1, title: { rendered: 'One' } }] : [], {
+          'x-wp-totalpages': '3'
+        });
       if (p === '/gql') return send(res, { data: { nodes: [{ id: 'x', title: 'X' }], pageInfo: { hasNextPage: true } } });
       // A Link header whose quoted title holds a comma before its rel.
       const at = Number(req.url.searchParams.get('at') ?? 0);
-      send(res, people(1, at + 1), at < 2 ? { link: `<${'http://' + req.headers.host}/?at=${at + 1}>; title="Page ${at + 2}, continued"; rel=next` } : {});
+      send(
+        res,
+        people(1, at + 1),
+        at < 2 ? { link: `<${'http://' + req.headers.host}/?at=${at + 1}>; title="Page ${at + 2}, continued"; rel=next` } : {}
+      );
     });
-    expect(await run({ adapter: 'contentful', config: { spaceId: 'noskip', contentType: 't', credentials: { token: { $secret: 'c' } } }, secrets: { c: SECRET } }, { contentful: api.origin })).toMatchObject({ ok: false, code: 'invalid' });
-    expect(await run({ adapter: 'strapi', config: { url: api.origin, resource: 'articles' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'Strapi did not say how many pages there are' });
-    expect(await run({ adapter: 'wordpress', config: { url: api.origin } })).toMatchObject({ ok: false, code: 'failed', detail: 'the site stopped before its last page of posts' });
-    expect(await run({ adapter: 'graphql', config: { url: `${api.origin}/gql`, graphql: '{ nodes { id title } pageInfo { hasNextPage } }' } })).toMatchObject({ ok: false, code: 'too-large' });
-    const linked = await run({ adapter: 'rest', config: { url: api.origin, pagination: { type: 'nextLink' } }, mapping: { title: 'fields.fullName' } });
+    expect(
+      await run(
+        {
+          adapter: 'contentful',
+          config: { spaceId: 'noskip', contentType: 't', credentials: { token: { $secret: 'c' } } },
+          secrets: { c: SECRET }
+        },
+        { contentful: api.origin }
+      )
+    ).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await run({ adapter: 'strapi', config: { url: api.origin, resource: 'articles' } })).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'Strapi did not say how many pages there are'
+    });
+    expect(await run({ adapter: 'wordpress', config: { url: api.origin } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'the site stopped before its last page of posts'
+    });
+    expect(
+      await run({ adapter: 'graphql', config: { url: `${api.origin}/gql`, graphql: '{ nodes { id title } pageInfo { hasNextPage } }' } })
+    ).toMatchObject({ ok: false, code: 'too-large' });
+    const linked = await run({
+      adapter: 'rest',
+      config: { url: api.origin, pagination: { type: 'nextLink' } },
+      mapping: { title: 'fields.fullName' }
+    });
     expect(linked.ok && linked.records.map((r) => r.externalId)).toEqual(['1', '2', '3']);
   });
 
   it('fills a secret into JSON as JSON writes it, and reads what its mapping names before anything else', async () => {
-    const api = await server((req, res) => send(res, req.url.pathname === '/empty' ? [] : req.url.pathname === '/pics' ? [{ id: 1, title: 'A', img: 'file:///etc/photo.png', bio: '<p>Hi</p><img src="https://cdn.example/a.png">' }] : [{ id: 1, title: JSON.parse(req.body).token }]));
+    const api = await server((req, res) =>
+      send(
+        res,
+        req.url.pathname === '/empty'
+          ? []
+          : req.url.pathname === '/pics'
+            ? [{ id: 1, title: 'A', img: 'file:///etc/photo.png', bio: '<p>Hi</p><img src="https://cdn.example/a.png">' }]
+            : [{ id: 1, title: JSON.parse(req.body).token }]
+      )
+    );
     const quoted = 'tok"with\\quote-123';
-    const posted = await run({ adapter: 'rest', config: { url: `${api.origin}/echo`, method: 'POST', body: '{"token":"${secret:t}"}' }, secrets: { t: quoted }, mode: 'sample' });
+    const posted = await run({
+      adapter: 'rest',
+      config: { url: `${api.origin}/echo`, method: 'POST', body: '{"token":"${secret:t}"}' },
+      secrets: { t: quoted },
+      mode: 'sample'
+    });
     expect(posted.ok && posted.records[0].title).toBe(quoted);
     // A mapping to a field it cannot fill is said with no record to read, so an empty source never looks right.
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/empty` }, mapping: { values: { lead: 'id' } }, fields: { lead: 'reference' } })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: `${api.origin}/empty` },
+        mapping: { values: { lead: 'id' } },
+        fields: { lead: 'reference' }
+      })
+    ).toMatchObject({ ok: false, code: 'invalid' });
     expect(api.seen.filter((r) => r.url.pathname === '/empty')).toHaveLength(0);
     // A picture address that is not on the web is said; a rich text field keeps words, not pictures.
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/pics` }, mapping: { featuredImageUrl: 'img' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'record 1’s featured image at img is not a picture’s web address' });
-    const words = await run({ adapter: 'rest', config: { url: `${api.origin}/pics` }, mapping: { values: { bio: 'bio' } }, fields: { bio: 'richtext' }, mode: 'sample' });
+    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/pics` }, mapping: { featuredImageUrl: 'img' } })).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'record 1’s featured image at img is not a picture’s web address'
+    });
+    const words = await run({
+      adapter: 'rest',
+      config: { url: `${api.origin}/pics` },
+      mapping: { values: { bio: 'bio' } },
+      fields: { bio: 'richtext' },
+      mode: 'sample'
+    });
     expect(words.ok && words.records[0].values).toEqual({ bio: [{ type: 'p', spans: [{ text: 'Hi' }] }] });
   });
 
   // A date there that cannot be read is said, by record and the format it takes, never published as the sync's day (#1498).
   it('refuses a source date it cannot read, where a missing one is left to the fallback', async () => {
-    const dates: Record<string, unknown> = { slashed: '18/11/2026', http: 'Wed, 18 Nov 2026 13:30:00 GMT', rolled: '2026-02-30', listed: ['2026-11-18'], trailing: '2026-11-18garbage', iso: '2026-11-18T13:30:00Z', local: '2026-11-18 13:30:00', lower: '2026-11-18t13:30:00z', day: '2026-11-18', blank: '  ', none: null };
-    const api = await server((req, res) => send(res, [{ id: 1, title: 'A' }, { id: 2, title: 'B', timestamp: dates[req.url.pathname.slice(1)] }]));
-    const at = (name: string, mapping: Partial<SyncRequest['mapping']> = { publishedAt: 'timestamp' }) => run({ adapter: 'rest', config: { url: `${api.origin}/${name}` }, mapping });
+    const dates: Record<string, unknown> = {
+      slashed: '18/11/2026',
+      http: 'Wed, 18 Nov 2026 13:30:00 GMT',
+      rolled: '2026-02-30',
+      listed: ['2026-11-18'],
+      trailing: '2026-11-18garbage',
+      iso: '2026-11-18T13:30:00Z',
+      local: '2026-11-18 13:30:00',
+      lower: '2026-11-18t13:30:00z',
+      day: '2026-11-18',
+      blank: '  ',
+      none: null
+    };
+    const api = await server((req, res) =>
+      send(res, [
+        { id: 1, title: 'A' },
+        { id: 2, title: 'B', timestamp: dates[req.url.pathname.slice(1)] }
+      ])
+    );
+    const at = (name: string, mapping: Partial<SyncRequest['mapping']> = { publishedAt: 'timestamp' }) =>
+      run({ adapter: 'rest', config: { url: `${api.origin}/${name}` }, mapping });
     for (const name of ['slashed', 'http', 'rolled', 'listed', 'trailing'])
-      expect(await at(name), name).toMatchObject({ ok: false, code: 'invalid', detail: 'record 2’s published date at timestamp is not a date written YYYY-MM-DD, such as 2026-11-18' });
-    expect(await at('slashed', { updatedAt: 'timestamp' })).toMatchObject({ ok: false, code: 'invalid', detail: 'record 2’s updated date at timestamp is not a date written YYYY-MM-DD, such as 2026-11-18' });
+      expect(await at(name), name).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: 'record 2’s published date at timestamp is not a date written YYYY-MM-DD, such as 2026-11-18'
+      });
+    expect(await at('slashed', { updatedAt: 'timestamp' })).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'record 2’s updated date at timestamp is not a date written YYYY-MM-DD, such as 2026-11-18'
+    });
     // The value itself is never repeated: what a source sends may hold what it was sent.
     const shown = await at('slashed');
     expect(!shown.ok && shown.detail).not.toContain('18/11');
@@ -865,7 +1609,18 @@ describe('what a source sends, checked as hard as what it is sent', () => {
       expect(empty.ok && empty.records.map((r) => r.publishedAt), name).toEqual([undefined, undefined]);
     }
     // A date field names the format it takes too.
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/slashed` }, mapping: { values: { when: 'timestamp' } }, fields: { when: 'date' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'record 2’s when at timestamp is not a date written YYYY-MM-DD, such as 2026-11-18' });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: `${api.origin}/slashed` },
+        mapping: { values: { when: 'timestamp' } },
+        fields: { when: 'date' }
+      })
+    ).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'record 2’s when at timestamp is not a date written YYYY-MM-DD, such as 2026-11-18'
+    });
   });
 
   // A literal backslash is two on the wire (a quoted pair), so the quote after them closes the title (#1530).
@@ -878,11 +1633,23 @@ describe('what a source sends, checked as hard as what it is sent', () => {
     const api = await server((req, res) => {
       const at = Number({ second: 1, third: 2 }[req.url.searchParams.get('page') ?? ''] ?? 0);
       const next = ['second', 'third'][at];
-      send(res, { reply: { entries: people(2, at * 2 + 1) } }, next ? { link: `</api/timetable>; rel="first"; ${title}, <?page=${next}>; rel="next"; title="More, winter programmes"` } : {});
+      send(
+        res,
+        { reply: { entries: people(2, at * 2 + 1) } },
+        next ? { link: `</api/timetable>; rel="first"; ${title}, <?page=${next}>; rel="next"; title="More, winter programmes"` } : {}
+      );
     });
-    const linked = await run({ adapter: 'rest', config: { url: `${api.origin}/api/timetable`, itemsPath: 'reply.entries', pagination: { type: 'nextLink' } }, mapping: { title: 'fields.fullName' } });
+    const linked = await run({
+      adapter: 'rest',
+      config: { url: `${api.origin}/api/timetable`, itemsPath: 'reply.entries', pagination: { type: 'nextLink' } },
+      mapping: { title: 'fields.fullName' }
+    });
     expect(linked.ok && linked.records.map((r) => r.externalId)).toEqual(['1', '2', '3', '4', '5', '6']);
-    expect(api.seen.map((r) => r.url.pathname + r.url.search)).toEqual(['/api/timetable', '/api/timetable?page=second', '/api/timetable?page=third']);
+    expect(api.seen.map((r) => r.url.pathname + r.url.search)).toEqual([
+      '/api/timetable',
+      '/api/timetable?page=second',
+      '/api/timetable?page=third'
+    ]);
   });
 
   /** Two pages: the first sends `link` as its Link header (one field each, if several), and `?page=second` ends the list. */
@@ -892,21 +1659,34 @@ describe('what a source sends, checked as hard as what it is sent', () => {
       res.setHeader('link', link);
       send(res, people(1));
     });
-    const reply = await run({ adapter: 'rest', config: { url: `${api.origin}/list`, pagination: { type: 'nextLink' } }, mapping: { title: 'fields.fullName' } });
+    const reply = await run({
+      adapter: 'rest',
+      config: { url: `${api.origin}/list`, pagination: { type: 'nextLink' } },
+      mapping: { title: 'fields.fullName' }
+    });
     return { reply, asked: api.seen.map((r) => r.url.pathname + r.url.search) };
   };
 
   it.each([
     ['a parameter whose name begins with rel', '<?page=second>; rel_1=ignored; rel=next'],
-    ['a quoted value that mentions a next link, under any parameter name', '</wrong>; x_meta="see; rel=next"; rel=prev, <?page=second>; rel=next'],
+    [
+      'a quoted value that mentions a next link, under any parameter name',
+      '</wrong>; x_meta="see; rel=next"; rel=prev, <?page=second>; rel=next'
+    ],
     ['a quoted pair in the relation itself', String.raw`<?page=second>; rel="ne\xt"`],
     ['an escaped quote inside a title', String.raw`</wrong>; rel=prev; title="a \", </wrong>; rel=next", <?page=second>; rel=next`],
-    ['a title ending in a backslash in an earlier field', [String.raw`</wrong>; rel=first; title="Archive \\"`, '<?page=second>; rel=next']],
+    [
+      'a title ending in a backslash in an earlier field',
+      [String.raw`</wrong>; rel=first; title="Archive \\"`, '<?page=second>; rel=next']
+    ],
     ['a relation given twice, the first counting', '</wrong>; rel=prev; rel=next, <?page=second>; rel=next; rel=prev; rel=next/'],
     ['a link with no relation, before the next', '</wrong>, <?page=second>; rel=next'],
     ['a relation that only starts like next', '</wrong>; rel=next-archive, <?page=second>; rel=next'],
     ['an unquoted value outside the token grammar', '</wrong>; rel=alternate; type=text/html, <?page=second>; rel=next'],
-    ['empty list elements, empty parameters and one with no value', ' , </wrong>; crossorigin; rel=preload;, , <?page=second> ; ; REL = "last NEXT" ;']
+    [
+      'empty list elements, empty parameters and one with no value',
+      ' , </wrong>; crossorigin; rel=preload;, , <?page=second> ; ; REL = "last NEXT" ;'
+    ]
   ])('follows a Link header past %s', async (_name, link) => {
     const { reply, asked } = await readLinked(link);
     expect(reply.ok && reply.records.map((r) => r.externalId)).toEqual(['1', '2']);
@@ -928,7 +1708,11 @@ describe('what a source sends, checked as hard as what it is sent', () => {
     ['an unquoted relation that is no token', '<?page=second>; rel=next/']
   ])('fails the read, never taking its first page for all of it, on a Link header with %s', async (_name, link) => {
     const { reply, asked } = await readLinked(link);
-    expect(reply).toMatchObject({ ok: false, code: 'invalid', detail: 'the server sent a Link header that cannot be read, so its next page cannot be told' });
+    expect(reply).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      detail: 'the server sent a Link header that cannot be read, so its next page cannot be told'
+    });
     expect(asked).toEqual(['/list']);
   });
 
@@ -948,7 +1732,11 @@ describe('what a source sends, checked as hard as what it is sent', () => {
       if (req.url.searchParams.get('page') === 'second') return send(res, people(1, 2));
       send(res, people(1), { link: '<?page=second>; rel=next; anchor="/list?tag=~news"' });
     });
-    const reply = await run({ adapter: 'rest', config: { url: `${api.origin}/list`, query: { tag: '~news' }, pagination: { type: 'nextLink' } }, mapping: { title: 'fields.fullName' } });
+    const reply = await run({
+      adapter: 'rest',
+      config: { url: `${api.origin}/list`, query: { tag: '~news' }, pagination: { type: 'nextLink' } },
+      mapping: { title: 'fields.fullName' }
+    });
     expect(reply.ok && reply.records.map((r) => r.externalId)).toEqual(['1', '2']);
     expect(api.seen[0].url.search).toBe('?tag=%7Enews');
   });
@@ -956,16 +1744,26 @@ describe('what a source sends, checked as hard as what it is sent', () => {
   it('fails the whole read when a later page’s Link header cannot be read', async () => {
     const cut = await server((req, res) => {
       const second = req.url.searchParams.get('page') === 'second';
-      send(res, people(1, second ? 2 : 1), { link: second ? '</old>; rel=prev; title="cut, <?page=third>; rel=next' : '<?page=second>; rel=next' });
+      send(res, people(1, second ? 2 : 1), {
+        link: second ? '</old>; rel=prev; title="cut, <?page=third>; rel=next' : '<?page=second>; rel=next'
+      });
     });
-    const reply = await run({ adapter: 'rest', config: { url: `${cut.origin}/list`, pagination: { type: 'nextLink' } }, mapping: { title: 'fields.fullName' } });
+    const reply = await run({
+      adapter: 'rest',
+      config: { url: `${cut.origin}/list`, pagination: { type: 'nextLink' } },
+      mapping: { title: 'fields.fullName' }
+    });
     expect(reply).toMatchObject({ ok: false, code: 'invalid' });
     expect(cut.seen).toHaveLength(2);
   });
 
   it('ends the list at an empty next address in the body', async () => {
     const api = await server((_req, res) => send(res, { items: people(1), next: '' }));
-    const reply = await run({ adapter: 'rest', config: { url: api.origin, itemsPath: 'items', pagination: { type: 'nextLink', path: 'next' } }, mapping: { title: 'fields.fullName' } });
+    const reply = await run({
+      adapter: 'rest',
+      config: { url: api.origin, itemsPath: 'items', pagination: { type: 'nextLink', path: 'next' } },
+      mapping: { title: 'fields.fullName' }
+    });
     expect(reply.ok && reply.records.map((r) => r.externalId)).toEqual(['1']);
     expect(api.seen).toHaveLength(1);
   });
@@ -1009,12 +1807,34 @@ describe('what a source sends, checked as hard as what it is sent', () => {
       // A previous page whose quoted title mentions rel=next.
       send(res, people(1), { link: `<${origin}/prev>; title="see; rel=next page"; rel=prev, <${origin}/next>; rel="next"` });
     });
-    expect(await run({ adapter: 'contentful', config: { spaceId: 'shrinking', contentType: 't', credentials: { token: { $secret: 'c' } } }, secrets: { c: SECRET } }, { contentful: api.origin })).toMatchObject({ ok: false, code: 'failed' });
-    expect(await run({ adapter: 'strapi', config: { url: api.origin, resource: 'articles' } })).toMatchObject({ ok: false, code: 'failed' });
-    const linked = await run({ adapter: 'rest', config: { url: `${api.origin}/start`, pagination: { type: 'nextLink' } }, mapping: { title: 'fields.fullName' } });
+    expect(
+      await run(
+        {
+          adapter: 'contentful',
+          config: { spaceId: 'shrinking', contentType: 't', credentials: { token: { $secret: 'c' } } },
+          secrets: { c: SECRET }
+        },
+        { contentful: api.origin }
+      )
+    ).toMatchObject({ ok: false, code: 'failed' });
+    expect(await run({ adapter: 'strapi', config: { url: api.origin, resource: 'articles' } })).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
+    const linked = await run({
+      adapter: 'rest',
+      config: { url: `${api.origin}/start`, pagination: { type: 'nextLink' } },
+      mapping: { title: 'fields.fullName' }
+    });
     expect(linked.ok && linked.records.map((r) => r.externalId)).toEqual(['1', '9']);
     expect(api.seen.some((r) => r.url.pathname === '/prev')).toBe(false);
-    expect(await run({ adapter: 'rest', config: { url: `${api.origin}/moved`, method: 'POST', body: '{"q":1}' }, mapping: { title: 'fields.fullName' } })).toMatchObject({ ok: false, code: 'failed', detail: 'the server redirected what was posted to it, which a sync never follows' });
+    expect(
+      await run({
+        adapter: 'rest',
+        config: { url: `${api.origin}/moved`, method: 'POST', body: '{"q":1}' },
+        mapping: { title: 'fields.fullName' }
+      })
+    ).toMatchObject({ ok: false, code: 'failed', detail: 'the server redirected what was posted to it, which a sync never follows' });
     expect(api.seen.some((r) => r.url.pathname === '/other')).toBe(false);
   });
 
@@ -1022,77 +1842,171 @@ describe('what a source sends, checked as hard as what it is sent', () => {
     const api = await server((_req, res) => send(res, [{ id: 1, title: 'A', img: 'https://looks-public.example/a.png' }]));
     const reply = await runSync(
       { id: 1, adapter: 'rest', config: { url: api.origin }, mapping: { featuredImageUrl: 'img' }, mode: 'sample', secrets: {}, known: {} },
-      { adapters: ADAPTERS, fetchImage: async () => ({ bytes: new Uint8Array(), mime: 'image/png' }), checkHost: async () => 'a picture is on this computer or the local network, which a sync never reads' }
+      {
+        adapters: ADAPTERS,
+        fetchImage: async () => ({ bytes: new Uint8Array(), mime: 'image/png' }),
+        checkHost: async () => 'a picture is on this computer or the local network, which a sync never reads'
+      }
     );
     expect(reply).toMatchObject({ ok: false, code: 'image' });
   });
 });
 
 describe('a source’s settings', () => {
-  const doc = (adapter: string, config: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ schemaVersion: 1, id: 'team-api', name: 'Team API', adapter, collectionId: 'team', config, ...extra });
+  const doc = (adapter: string, config: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    schemaVersion: 1,
+    id: 'team-api',
+    name: 'Team API',
+    adapter,
+    collectionId: 'team',
+    config,
+    ...extra
+  });
 
   it('name every credential, never hold one, in any header, query value or address', () => {
-    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { Authorization: 'Bearer ${secret:team-token}', 'X-Client': 'site' }, query: { api_key: '${secret:key}' } }))).toBeNull();
-    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { Authorization: `Bearer ${SECRET}` } }))).toMatch(/must name a secret/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { Authorization: `Bearer ${SECRET} \${secret:x}` } }))).toMatch(/must name a secret/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', query: { access_token: SECRET } }))).toMatch(/must name a secret/);
+    expect(
+      sourceDocProblem(
+        doc('rest', {
+          url: 'https://api.example/team',
+          headers: { Authorization: 'Bearer ${secret:team-token}', 'X-Client': 'site' },
+          query: { api_key: '${secret:key}' }
+        })
+      )
+    ).toBeNull();
+    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { Authorization: `Bearer ${SECRET}` } }))).toMatch(
+      /must name a secret/
+    );
+    expect(
+      sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { Authorization: `Bearer ${SECRET} \${secret:x}` } }))
+    ).toMatch(/must name a secret/);
+    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', query: { access_token: SECRET } }))).toMatch(
+      /must name a secret/
+    );
     expect(sourceDocProblem(doc('rest', { url: `https://api.example/team?token=${SECRET}` }))).toMatch(/carries a credential/);
     expect(sourceDocProblem(doc('rest', { url: 'https://user:pass@api.example/team' }))).toMatch(/signs in/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { 'X-Thing': '${secret:}' } }))).toMatch(/cannot be read/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { Authorization: 'Bearer ' } }))).toMatch(/must name a secret/);
+    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { 'X-Thing': '${secret:}' } }))).toMatch(
+      /cannot be read/
+    );
+    expect(sourceDocProblem(doc('rest', { url: 'https://api.example/team', headers: { Authorization: 'Bearer ' } }))).toMatch(
+      /must name a secret/
+    );
     // In what it sends as JSON too, at any depth.
-    expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"auth":{"password":"hunter22"}}' }))).toMatch(/must name a secret/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"auth":{"password":"${secret:pw}"}}' }))).toBeNull();
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { accessToken: 'abc123def' } }))).toMatch(/must name a secret/);
+    expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"auth":{"password":"hunter22"}}' }))).toMatch(
+      /must name a secret/
+    );
+    expect(
+      sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"auth":{"password":"${secret:pw}"}}' }))
+    ).toBeNull();
+    expect(
+      sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { accessToken: 'abc123def' } }))
+    ).toMatch(/must name a secret/);
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'mutation { a }' }))).toMatch(/only ask a query/);
     // An operation name is a GraphQL name the document defines as a query, never one a comment or string mentions.
     const two = 'query Drafts { drafts { id } } query People { people { id } }';
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'People' }))).toBeNull();
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query People($first: Int) { people { id } }', operationName: 'People' }))).toBeNull();
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'Peop' }))).toMatch(/no operation named Peop/);
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '# query Ghost\n{ a(note: "query Ghost") }', operationName: 'Ghost' }))).toMatch(/no operation named Ghost/);
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'two words' }))).toMatch(/not a GraphQL name/);
+    expect(
+      sourceDocProblem(
+        doc('graphql', { url: 'https://a.example', graphql: 'query People($first: Int) { people { id } }', operationName: 'People' })
+      )
+    ).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'Peop' }))).toMatch(
+      /no operation named Peop/
+    );
+    expect(
+      sourceDocProblem(
+        doc('graphql', { url: 'https://a.example', graphql: '# query Ghost\n{ a(note: "query Ghost") }', operationName: 'Ghost' })
+      )
+    ).toMatch(/no operation named Ghost/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'two words' }))).toMatch(
+      /not a GraphQL name/
+    );
     expect(sourceDocProblem(doc('rest', { url: 'https://a.example', operationName: 'People' }))).toMatch(/does not take \(operationName\)/);
     // Fields named query are no operation, and fragments are none to choose between.
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query Real { query Ghost }', operationName: 'Ghost' }))).toMatch(/no operation named Ghost/);
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ people { ...P } } fragment P on Person { id }' }))).toBeNull();
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query($f: In = { a: [1] }) { people(f: $f) { ...P } }\nfragment P on Person { id }' }))).toBeNull();
+    expect(
+      sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query Real { query Ghost }', operationName: 'Ghost' }))
+    ).toMatch(/no operation named Ghost/);
+    expect(
+      sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ people { ...P } } fragment P on Person { id }' }))
+    ).toBeNull();
+    expect(
+      sourceDocProblem(
+        doc('graphql', {
+          url: 'https://a.example',
+          graphql: 'query($f: In = { a: [1] }) { people(f: $f) { ...P } }\nfragment P on Person { id }'
+        })
+      )
+    ).toBeNull();
     // Several operations need the one run named: the server would refuse to choose.
     expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two }))).toMatch(/several operations/);
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a } query B { b }', operationName: 'B' }))).toMatch(/nameless operation beside others/);
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a } query B { b }', operationName: 'B' }))).toMatch(
+      /nameless operation beside others/
+    );
     // A description is no operation of its own; names are matched as written.
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ people { ...P } } "The fields" fragment P on Person { id }' }))).toBeNull();
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: 'query Drafts { drafts { id } } """People""" query People { people { id } }', operationName: 'People' }))).toBeNull();
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'people' }))).toMatch(/no operation named people/);
+    expect(
+      sourceDocProblem(
+        doc('graphql', { url: 'https://a.example', graphql: '{ people { ...P } } "The fields" fragment P on Person { id }' })
+      )
+    ).toBeNull();
+    expect(
+      sourceDocProblem(
+        doc('graphql', {
+          url: 'https://a.example',
+          graphql: 'query Drafts { drafts { id } } """People""" query People { people { id } }',
+          operationName: 'People'
+        })
+      )
+    ).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: two, operationName: 'people' }))).toMatch(
+      /no operation named people/
+    );
     // The operation run declares the cursor, whatever another declares.
     const paged = { type: 'cursor', param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' };
     const mixed = 'query A($after: String) { posts(after: $after) { nodes { id } } }\nquery B { posts { nodes { id } } }';
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: mixed, operationName: 'A', pagination: paged }))).toBeNull();
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: mixed, operationName: 'B', pagination: paged }))).toMatch(/never declares the cursor variable \$after/);
+    expect(
+      sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: mixed, operationName: 'A', pagination: paged }))
+    ).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: mixed, operationName: 'B', pagination: paged }))).toMatch(
+      /never declares the cursor variable \$after/
+    );
     // Credentials by the words a name is made of, in lists and as numbers too; an ordinary word that holds one is none.
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { keyword: 'garden', monkey: 'x' } }))).toBeNull();
-    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { password: ['hunter22'] } }))).toMatch(/must name a secret/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"token":123456}' }))).toMatch(/must name a secret/);
+    expect(
+      sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { keyword: 'garden', monkey: 'x' } }))
+    ).toBeNull();
+    expect(sourceDocProblem(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: { password: ['hunter22'] } }))).toMatch(
+      /must name a secret/
+    );
+    expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"token":123456}' }))).toMatch(
+      /must name a secret/
+    );
     expect(sourceDocProblem(doc('rest', { url: 'https://a.example', headers: { 'X-Api-Key': 'abc123' } }))).toMatch(/must name a secret/);
     // Only an Authorization header takes a scheme word, so only it is told to write one: an API key header takes the bare key.
     for (const name of ['Authorization', 'authorization', 'Proxy-Authorization', 'Proxy-AuthoriZation']) {
-      expect(sourceDocProblem(doc('rest', { url: 'https://a.example', headers: { [name]: 'abc123' } }))).toContain('"Bearer ${secret:NAME}" or "${secret:NAME}"');
+      expect(sourceDocProblem(doc('rest', { url: 'https://a.example', headers: { [name]: 'abc123' } }))).toContain(
+        '"Bearer ${secret:NAME}" or "${secret:NAME}"'
+      );
     }
     const bare = (problem: string | null) => {
       expect(problem).toContain('must name a secret: "${secret:NAME}"');
       expect(problem).not.toContain('Bearer');
     };
-    for (const name of ['X-API-Key', 'X-Auth-Token', 'API-Key', 'X-Authorization', 'X-aPi-kEy']) bare(sourceDocProblem(doc('rest', { url: 'https://a.example', headers: { [name]: 'abc123' } })));
+    for (const name of ['X-API-Key', 'X-Auth-Token', 'API-Key', 'X-Authorization', 'X-aPi-kEy'])
+      bare(sourceDocProblem(doc('rest', { url: 'https://a.example', headers: { [name]: 'abc123' } })));
     // A query value takes no scheme word, whatever its name.
     bare(sourceDocProblem(doc('rest', { url: 'https://a.example', query: { Authorization: 'abc123' } })));
     // Everything under a name that carries one does, however deep.
-    expect(sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"credentials":{"value":"unsaved-example-token"}}' }))).toMatch(/must name a secret/);
+    expect(
+      sourceDocProblem(doc('rest', { url: 'https://a.example', method: 'POST', body: '{"credentials":{"value":"unsaved-example-token"}}' }))
+    ).toMatch(/must name a secret/);
     // And a secret named deep in what it sends is one it sends.
     const deep = { a: { b: { c: { d: { e: { f: { g: { h: { i: '${secret:deep}' } } } } } } } } };
     expect(sourceSecretNames(doc('graphql', { url: 'https://a.example', graphql: '{ a }', variables: deep }) as never)).toEqual(['deep']);
     expect(sourceDocProblem(doc('contentful', { spaceId: 's', contentType: 't' }))).toMatch(/needs a secret/);
     expect(sourceDocProblem(doc('wordpress', { url: 'https://blog.example', spaceId: 'x' }))).toMatch(/does not take/);
-    expect(sourceSecretNames(doc('rest', { url: 'https://a.example', headers: { Authorization: 'Bearer ${secret:b}' }, query: { key: '${secret:a}' } }) as never)).toEqual(['a', 'b']);
+    expect(
+      sourceSecretNames(
+        doc('rest', { url: 'https://a.example', headers: { Authorization: 'Bearer ${secret:b}' }, query: { key: '${secret:a}' } }) as never
+      )
+    ).toEqual(['a', 'b']);
   });
 
   it('only read: a GraphQL mutation or subscription, a converter beside a mapping, a mapping to no detail are refused', () => {
@@ -1105,9 +2019,15 @@ describe('a source’s settings', () => {
     expect(graphqlReadProblem('# """\nmutation { wipe }\n# """\n{ a }')).toMatch(/only ask a query/);
     expect(graphqlReadProblem('{ a(note: """mutation""") }')).toBeNull();
     expect(graphqlReadProblem('{ a(note: "never ends) }')).toMatch(/never ends/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://a.example' }, { mapping: { title: 'name' }, converter: { file: 'converter.mjs' } }))).toMatch(/both a converter and a mapping/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://a.example' }, { mapping: { headline: 'name' } }))).toMatch(/names one no entry has/);
-    expect(sourceDocProblem(doc('rest', { url: 'https://a.example' }, { converter: { file: '../../evil.mjs' } }))).toMatch(/converter is not converter.mjs/);
+    expect(
+      sourceDocProblem(doc('rest', { url: 'https://a.example' }, { mapping: { title: 'name' }, converter: { file: 'converter.mjs' } }))
+    ).toMatch(/both a converter and a mapping/);
+    expect(sourceDocProblem(doc('rest', { url: 'https://a.example' }, { mapping: { headline: 'name' } }))).toMatch(
+      /names one no entry has/
+    );
+    expect(sourceDocProblem(doc('rest', { url: 'https://a.example' }, { converter: { file: '../../evil.mjs' } }))).toMatch(
+      /converter is not converter.mjs/
+    );
   });
 
   it('read paths only through a record’s own details', () => {

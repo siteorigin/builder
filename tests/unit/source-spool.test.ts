@@ -1,7 +1,18 @@
 // Where a sync's pictures wait (#1045, src/main/sources/spool.ts): a private folder per sync, read back only as regular
 // files of the size the worker gave in that very folder, removed when the sync ends, and swept when an earlier one
 // never ended. Nothing is read or removed through a link.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';

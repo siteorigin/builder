@@ -59,7 +59,12 @@ vi.mock('electron', () => {
               return { frameTree: { frame: { id: 'main' } } };
             case 'Page.navigate':
               emit('Network.requestWillBeSent', { requestId: 'doc', type: 'Document', frameId: 'main', request: { url: params.url } });
-              emit('Network.responseReceived', { requestId: 'doc', type: 'Document', frameId: 'main', response: { status: 200, url: params.url, mimeType: 'text/html', headers: { 'Content-Length': '96' } } });
+              emit('Network.responseReceived', {
+                requestId: 'doc',
+                type: 'Document',
+                frameId: 'main',
+                response: { status: 200, url: params.url, mimeType: 'text/html', headers: { 'Content-Length': '96' } }
+              });
               emit('Network.loadingFinished', { requestId: 'doc' });
               emit('Page.loadEventFired', {});
               return { frameId: 'main' };
@@ -68,7 +73,13 @@ vi.mock('electron', () => {
             case 'Runtime.evaluate':
               // The measurement's read of the page's pictures: it shows none.
               if (String(params.expression).includes('probe')) return { result: { value: { images: [], lcp: null, used: [] } } };
-              return { result: { value: String(params.expression).includes('DOMParser') ? { error: '', content: true } : { error: '', empty: false, started: true } } };
+              return {
+                result: {
+                  value: String(params.expression).includes('DOMParser')
+                    ? { error: '', content: true }
+                    : { error: '', empty: false, started: true }
+                }
+              };
             default:
               return {};
           }
@@ -93,7 +104,10 @@ vi.mock('electron', () => {
         setPermissionCheckHandler: () => undefined,
         on: () => undefined,
         webRequest: { onBeforeRequest: (l: (typeof env.requests)[number]) => void env.requests.push(l) },
-        clearStorageData: () => (env.cleared.push(name), env.clearFails ? Promise.reject(new Error('locked')) : new Promise<void>((r) => setTimeout(r, env.clearMs)))
+        clearStorageData: () => (
+          env.cleared.push(name),
+          env.clearFails ? Promise.reject(new Error('locked')) : new Promise<void>((r) => setTimeout(r, env.clearMs))
+        )
       });
     return sessions.get(name);
   };
@@ -114,7 +128,16 @@ describe('the export’s page check windows', () => {
   it('opens each page in a hidden, unfocusable window of its own that prints nothing, and destroys it after', async () => {
     const checker = createPageChecker();
     // Measured as a first visit (#1488): the page alone, as the stand-in serves nothing else.
-    expect(await checker.check('http://127.0.0.1:1/', undefined, Date.now() + 10_000)).toEqual({ status: 'working', sample: { complete: true, resources: [{ url: '/', kind: 'html', bytes: 96, preloaded: false, own: true }], images: [], lcp: null, used: [] } });
+    expect(await checker.check('http://127.0.0.1:1/', undefined, Date.now() + 10_000)).toEqual({
+      status: 'working',
+      sample: {
+        complete: true,
+        resources: [{ url: '/', kind: 'html', bytes: 96, preloaded: false, own: true }],
+        images: [],
+        lcp: null,
+        used: []
+      }
+    });
     expect(env.windows).toHaveLength(1);
     const [w] = env.windows;
     // At the report's window, nothing cached, before the page is opened.
@@ -123,13 +146,20 @@ describe('the export’s page check windows', () => {
       expect(w.steps.indexOf(step), step).toBeLessThan(w.steps.indexOf('Page.navigate'));
     }
     expect(w.options).toMatchObject({ show: false, focusable: false, skipTaskbar: true, paintWhenInitiallyHidden: true });
-    expect(w.options.webPreferences).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false, disableDialogs: true, backgroundThrottling: false });
+    expect(w.options.webPreferences).toMatchObject({
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      disableDialogs: true,
+      backgroundThrottling: false
+    });
     expect(w.openHandler?.()).toEqual({ action: 'deny' });
     expect(w.steps.slice(0, 2)).toEqual(['load about:blank', 'attach']);
     expect(w.steps.indexOf('Page.addScriptToEvaluateOnNewDocument')).toBeLessThan(w.steps.indexOf('Page.navigate'));
     expect(w.steps.slice(-2)).toEqual(['detach', 'destroy']);
     // Another site's frames are never loaded; the site's own, and everything else the page asks for, are.
-    const answer = (resourceType: string, url: string) => new Promise<boolean>((r) => env.requests.at(-1)!({ resourceType, url }, ({ cancel }) => r(cancel)));
+    const answer = (resourceType: string, url: string) =>
+      new Promise<boolean>((r) => env.requests.at(-1)!({ resourceType, url }, ({ cancel }) => r(cancel)));
     expect(await answer('subFrame', 'https://maps.example/embed')).toBe(true);
     expect(await answer('subFrame', 'http://127.0.0.1:1/menu/')).toBe(false);
     expect(await answer('script', 'https://cdn.example/widget.js')).toBe(false);
@@ -160,11 +190,17 @@ describe('the export’s page check windows', () => {
 
   it('opens no window for a page whose session could not be emptied, nor for a check called off', async () => {
     env.clearFails = true;
-    expect(await createPageChecker().check('http://127.0.0.1:1/')).toMatchObject({ status: 'unchecked', detail: expect.stringContaining('could not be cleared') });
+    expect(await createPageChecker().check('http://127.0.0.1:1/')).toMatchObject({
+      status: 'unchecked',
+      detail: expect.stringContaining('could not be cleared')
+    });
     env.clearFails = false;
     const stop = new AbortController();
     stop.abort();
-    expect(await createPageChecker().check('http://127.0.0.1:1/', stop.signal)).toEqual({ status: 'unchecked', detail: 'The check was stopped.' });
+    expect(await createPageChecker().check('http://127.0.0.1:1/', stop.signal)).toEqual({
+      status: 'unchecked',
+      detail: 'The check was stopped.'
+    });
     expect(env.windows).toHaveLength(0);
   });
 });

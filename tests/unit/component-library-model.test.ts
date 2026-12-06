@@ -12,7 +12,16 @@ import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
-import { componentLibrary, filterLibrary, forkFamilies, insertableOwn, insertableSaved, LIBRARY_SOURCES, type InstalledEntry, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
+import {
+  componentLibrary,
+  filterLibrary,
+  forkFamilies,
+  insertableOwn,
+  insertableSaved,
+  LIBRARY_SOURCES,
+  type InstalledEntry,
+  type LibraryEntry
+} from '../../src/renderer/src/lib/component-library';
 import { projectInsertDefinitions } from '@shared/insert-search';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
@@ -37,22 +46,46 @@ function site() {
   r = run(r.state, { type: 'component.createFromNode', owner: home, nodeId: r.results[0].nodeId as string, name: 'Spare' });
   const spare = r.results[0].definitionId as string;
   const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === spare)!.id;
-  r = run(r.state, { type: 'node.remove', owner: home, nodeId: onHome }, { type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' });
+  r = run(
+    r.state,
+    { type: 'node.remove', owner: home, nodeId: onHome },
+    { type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' }
+  );
   const badge = r.results[1].definitionId as string;
   s = structuredClone(r.state);
   s.components[badge].dependencies = [spare];
   return { s, home, about, promo, spare, badge };
 }
 
-const saved = (over: Partial<SavedComponent> & Pick<SavedComponent, 'id' | 'name'>): SavedComponent => ({ digest: 'a'.repeat(24), role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', ...over });
-const SAVED = [saved({ id: 'sc_zebra0001', name: 'Zebra band' }), saved({ id: 'sc_alpha0001', name: 'Alpha card', kind: 'managed', code: true }), saved({ id: 'sc_coded0001', name: 'Coded badge', kind: 'code', code: true })];
+const saved = (over: Partial<SavedComponent> & Pick<SavedComponent, 'id' | 'name'>): SavedComponent => ({
+  digest: 'a'.repeat(24),
+  role: 'section',
+  kind: 'managed',
+  code: false,
+  savedAt: '2026-11-01T00:00:00.000Z',
+  ...over
+});
+const SAVED = [
+  saved({ id: 'sc_zebra0001', name: 'Zebra band' }),
+  saved({ id: 'sc_alpha0001', name: 'Alpha card', kind: 'managed', code: true }),
+  saved({ id: 'sc_coded0001', name: 'Coded badge', kind: 'code', code: true })
+];
 
 const names = (entries: readonly LibraryEntry[]) => entries.map((e) => e.name);
-const installedIn = (entries: readonly LibraryEntry[], id: string) => entries.find((e): e is InstalledEntry => e.source !== 'catalog' && e.source !== 'saved' && e.def.id === id)!;
+const installedIn = (entries: readonly LibraryEntry[], id: string) =>
+  entries.find((e): e is InstalledEntry => e.source !== 'catalog' && e.source !== 'saved' && e.def.id === id)!;
 
 /** A copy of `from` the way Make unique or Duplicate leaves one: a definition of the project's, made from it. */
 function copyOf(s: ProjectState, from: string, id: string, name: string, over: Partial<ComponentDefinition> = {}) {
-  s.components[id] = { ...structuredClone(s.components[from]), id, name, owner: 'project', category: 'custom', provenance: { forkedFrom: from, createdBy: 'user' }, ...over };
+  s.components[id] = {
+    ...structuredClone(s.components[from]),
+    id,
+    name,
+    owner: 'project',
+    category: 'custom',
+    provenance: { forkedFrom: from, createdBy: 'user' },
+    ...over
+  };
 }
 
 describe('componentLibrary groups (#3460)', () => {
@@ -66,12 +99,15 @@ describe('componentLibrary groups (#3460)', () => {
     expect(of('shell').length).toBeGreaterThan(0);
     for (const e of of('shell')) expect((e as InstalledEntry).def.category).toBe('shell');
     // The Section and Callout Promo is made of are installed theme components.
-    expect(of('theme').map((e) => (e as InstalledEntry).def.componentId)).toEqual(expect.arrayContaining(['layout.section', 'block.callout']));
+    expect(of('theme').map((e) => (e as InstalledEntry).def.componentId)).toEqual(
+      expect.arrayContaining(['layout.section', 'block.callout'])
+    );
     for (const e of of('theme')) expect((e as InstalledEntry).def.owner).toBe('theme');
     // The rest of the active theme: everything it ships that is not installed, its header and footer aside.
     const rest = getTheme(s.site.themeId).components.filter((c) => c.category !== 'shell' && !Object.hasOwn(s.components, c.id));
     expect(rest.length).toBeGreaterThan(0);
-    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    const byName = (a: { name: string }, b: { name: string }) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     expect(of('catalog').map((e) => e.key)).toEqual(rest.sort(byName).map((c) => `theme:${c.id}`));
     // The personal library keeps the order it was listed in, each with its own kind.
     expect(of('saved').map((e) => [e.name, e.kind])).toEqual([
@@ -124,7 +160,9 @@ describe('lineage (#3460)', () => {
     expect(installedIn(componentLibrary(st), 'promo_copy').lineage).toEqual({ copyOf: { id: promo } });
     // A saved component's is as it was in the project it was saved from.
     const kept = { copyOf: { id: 'cHero', name: 'Hero', owner: 'theme' as const }, ai: true as const };
-    expect(componentLibrary(st, { sources: ['saved'], saved: [saved({ id: 'sc_kept00001', name: 'Kept', lineage: kept })] })[0].lineage).toEqual(kept);
+    expect(
+      componentLibrary(st, { sources: ['saved'], saved: [saved({ id: 'sc_kept00001', name: 'Kept', lineage: kept })] })[0].lineage
+    ).toEqual(kept);
   });
 });
 
@@ -133,7 +171,11 @@ describe('forkFamilies (#3460)', () => {
   function family() {
     const { s, promo } = site();
     copyOf(s, promo, 'promo_code', 'Promo code', { kind: 'code', tree: undefined, source: '<p>Promo</p>\n' });
-    copyOf(s, 'promo_code', 'promo_late', 'Late promo', { kind: 'managed', tree: structuredClone(s.components[promo].tree), source: undefined });
+    copyOf(s, 'promo_code', 'promo_late', 'Late promo', {
+      kind: 'managed',
+      tree: structuredClone(s.components[promo].tree),
+      source: undefined
+    });
     copyOf(s, promo, 'promo_alt', 'Alt promo');
     return { s, promo };
   }
@@ -187,8 +229,15 @@ describe('forkFamilies (#3460)', () => {
     // A project copy of a theme design is the author’s own: it starts a family among them, not under the theme’s.
     expect(all.find((r) => r.entry.name === 'My section')).toMatchObject({ depth: 0, entry: { source: 'own' } });
     expect(all.filter((r) => r.entry.source === 'saved').map((r) => r.entry.name)).toEqual(['Zebra band', 'Alpha card', 'Coded badge']);
-    expect(all.map((r) => r.entry.source)).toEqual([...all.map((r) => r.entry.source)].sort((a, b) => LIBRARY_SOURCES.indexOf(a) - LIBRARY_SOURCES.indexOf(b)));
-    expect(installedIn(all.map((r) => r.entry), promo)).toBeDefined();
+    expect(all.map((r) => r.entry.source)).toEqual(
+      [...all.map((r) => r.entry.source)].sort((a, b) => LIBRARY_SOURCES.indexOf(a) - LIBRARY_SOURCES.indexOf(b))
+    );
+    expect(
+      installedIn(
+        all.map((r) => r.entry),
+        promo
+      )
+    ).toBeDefined();
   });
 });
 
@@ -203,7 +252,11 @@ describe('usage and reach (#3460)', () => {
     expect(entry.reach).toMatchObject({ placements: 1, appears: 2, pages: 2, everyPage: false });
     expect(entry.reach.titles).toEqual(expect.arrayContaining([placed.pages[home.id].title, 'About']));
     const inFooter = run(placed, { type: 'node.insert', owner: FOOTER, parentId: null, definitionId: callout }).state;
-    expect(installedIn(componentLibrary(inFooter), callout).reach).toMatchObject({ placements: 2, everyPage: true, text: '2 placements shown on every page' });
+    expect(installedIn(componentLibrary(inFooter), callout).reach).toMatchObject({
+      placements: 2,
+      everyPage: true,
+      text: '2 placements shown on every page'
+    });
   });
 
   it('says what an unplaced component is: needed by code, or not used', () => {
@@ -244,9 +297,11 @@ describe('theme updates (#3460)', () => {
     expect(updates.kept.map((k) => k.id).sort()).toEqual([header.id, callout.id].sort());
     const lib = componentLibrary(st, { updates });
     expect(installedIn(lib, hero.id).update).toEqual({ status: 'available' });
-    for (const d of [header, callout]) expect(installedIn(lib, d.id).update).toEqual({ status: 'kept', reason: updates.kept.find((k) => k.id === d.id)!.reason });
+    for (const d of [header, callout])
+      expect(installedIn(lib, d.id).update).toEqual({ status: 'kept', reason: updates.kept.find((k) => k.id === d.id)!.reason });
     expect(installedIn(lib, callout.id).update).toMatchObject({ reason: expect.stringContaining('Promo') });
-    for (const d of theme.filter((d) => ![hero.id, header.id, callout.id].includes(d.id))) expect(installedIn(lib, d.id).update).toEqual({ status: 'current' });
+    for (const d of theme.filter((d) => ![hero.id, header.id, callout.id].includes(d.id)))
+      expect(installedIn(lib, d.id).update).toEqual({ status: 'current' });
     // The project's own components have no theme update, and none is said without the project's updates (read-only).
     for (const e of lib.filter((e) => e.source === 'own')) expect(e).not.toHaveProperty('update');
     for (const e of componentLibrary(st)) expect(e).not.toHaveProperty('update');
@@ -262,13 +317,21 @@ describe('filterLibrary (#3460)', () => {
     expect(filterLibrary(lib, { sources: ['own'], usage: ['used'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([promo]);
     expect(filterLibrary(lib, { usage: ['needed'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([spare]);
     expect(filterLibrary(lib, { sources: ['own'], usage: ['unused'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([badge]);
-    expect(filterLibrary(lib, { sources: ['own'], kinds: ['managed'], usage: ['unused', 'needed'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([spare]);
-    expect(filterLibrary(lib, { sources: ['own'], kinds: ['code'], usage: ['used', 'unused'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([badge]);
+    expect(
+      filterLibrary(lib, { sources: ['own'], kinds: ['managed'], usage: ['unused', 'needed'] }).map((e) => (e as InstalledEntry).def.id)
+    ).toEqual([spare]);
+    expect(
+      filterLibrary(lib, { sources: ['own'], kinds: ['code'], usage: ['used', 'unused'] }).map((e) => (e as InstalledEntry).def.id)
+    ).toEqual([badge]);
     // Nothing of the theme's catalogue or the personal library is placed here.
-    expect(filterLibrary(lib, { sources: ['catalog', 'saved'], usage: ['unused'] })).toHaveLength(lib.filter((e) => e.source === 'catalog' || e.source === 'saved').length);
+    expect(filterLibrary(lib, { sources: ['catalog', 'saved'], usage: ['unused'] })).toHaveLength(
+      lib.filter((e) => e.source === 'catalog' || e.source === 'saved').length
+    );
     expect(filterLibrary(lib, { sources: ['catalog', 'saved'], usage: ['used', 'needed'] })).toEqual([]);
     // A kind of the theme's: the Section is placed, inside Promo.
-    expect(filterLibrary(lib, { sources: ['theme'], usage: ['used'] }).map((e) => (e as InstalledEntry).def.componentId)).toContain('layout.section');
+    expect(filterLibrary(lib, { sources: ['theme'], usage: ['used'] }).map((e) => (e as InstalledEntry).def.componentId)).toContain(
+      'layout.section'
+    );
     // An empty choice matches nothing; a filter left out narrows nothing.
     expect(filterLibrary(lib, { kinds: [] })).toEqual([]);
     expect(filterLibrary(lib, {})).toEqual(lib);

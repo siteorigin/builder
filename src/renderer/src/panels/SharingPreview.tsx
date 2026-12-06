@@ -41,14 +41,27 @@ function jumpTo(from: HTMLElement, id: string) {
 const px = (n: number) => `calc(var(--u) * ${n})`;
 
 /** The picture in its slot, cropped or whole as the platform shows it; an icon where it can't be shown (yet). */
-function CardPicture({ picture, alt, box, devUrl }: { picture: LinkCard['image']; alt: string; box: ShareImageBox; devUrl: string | null }) {
+function CardPicture({
+  picture,
+  alt,
+  box,
+  devUrl
+}: {
+  picture: LinkCard['image'];
+  alt: string;
+  box: ShareImageBox;
+  devUrl: string | null;
+}) {
   const [failed, setFailed] = useState(false);
   // The size of a picture the library hasn't measured, once it loads, so it shrinks with its card like any other.
   const [loadedWidth, setLoadedWidth] = useState<number | null>(null);
   const show = picture && devUrl && !failed;
   // A picture whose own height isn't known takes its own shape, up to the platform's bounds.
   const natural = !!show && box.height === null;
-  const style: CSSProperties = box.height === null ? { width: px(box.width), ...(show ? {} : { aspectRatio: '1.91' }) } : { width: px(box.width), aspectRatio: `${box.width} / ${box.height}` };
+  const style: CSSProperties =
+    box.height === null
+      ? { width: px(box.width), ...(show ? {} : { aspectRatio: '1.91' }) }
+      : { width: px(box.width), aspectRatio: `${box.width} / ${box.height}` };
   return (
     <span className={`share-card-image ${box.at} ${box.fit}${natural ? ' natural' : ''}${picture ? '' : ' empty'}`} style={style}>
       {show ? (
@@ -60,7 +73,8 @@ function CardPicture({ picture, alt, box, devUrl }: { picture: LinkCard['image']
           style={natural ? { maxHeight: px(box.maxHeight), width: loadedWidth === null ? undefined : px(loadedWidth) } : undefined}
           onLoad={(e) => {
             const { naturalWidth, naturalHeight } = e.currentTarget;
-            if (natural && naturalWidth > 0 && naturalHeight > 0) setLoadedWidth(fitWithin(naturalWidth, naturalHeight, box.width, box.maxHeight).width);
+            if (natural && naturalWidth > 0 && naturalHeight > 0)
+              setLoadedWidth(fitWithin(naturalWidth, naturalHeight, box.width, box.maxHeight).width);
           }}
           onError={() => setFailed(true)}
         />
@@ -83,7 +97,13 @@ function PlatformCard({ platform, card, gone }: { platform: (typeof SHARE_PLATFO
   const box = layout.image;
   const image = box && (
     // A repaired or replaced file, or a restarted preview, gets another try.
-    <CardPicture key={picture ? `${picture.id}\n${picture.file}\n${devUrl}\n${missingKey(snapshot, picture.id)}` : 'none'} picture={picture} alt={card.imageAlt} box={box} devUrl={gone ? null : devUrl} />
+    <CardPicture
+      key={picture ? `${picture.id}\n${picture.file}\n${devUrl}\n${missingKey(snapshot, picture.id)}` : 'none'}
+      picture={picture}
+      alt={card.imageAlt}
+      box={box}
+      devUrl={gone ? null : devUrl}
+    />
   );
   const lang = card.language || undefined;
   const host = <span className="share-card-host">{card.host ?? 'No public URL'}</span>;
@@ -99,12 +119,22 @@ function PlatformCard({ platform, card, gone }: { platform: (typeof SHARE_PLATFO
   );
   const style = { '--w': layout.width, '--title-lines': layout.titleLines, '--desc-lines': layout.descriptionLines } as CSSProperties;
   return (
-    <div className="share-sample" role="group" aria-label={`${platform.name} link preview`} data-share-sample={platform.id} style={{ width: layout.width }}>
+    <div
+      className="share-sample"
+      role="group"
+      aria-label={`${platform.name} link preview`}
+      data-share-sample={platform.id}
+      style={{ width: layout.width }}
+    >
       <p className="share-sample-name">
         {platform.place} · {platform.name}
       </p>
       <div className="share-card-fit">
-        <div className={`share-card share-card-${platform.id}${layout.overlay ? ' overlay' : ''}`} data-platform={platform.id} style={style}>
+        <div
+          className={`share-card share-card-${platform.id}${layout.overlay ? ' overlay' : ''}`}
+          data-platform={platform.id}
+          style={style}
+        >
           {layout.overlay ? (
             <>
               <span className="share-card-frame">
@@ -158,14 +188,19 @@ export function SharingPreview({ card }: { card: LinkCard }) {
       {/* A way straight to each platform's card, for a view too short to show them all at once: it stays at the top of
           the preview as the cards scroll under it. Without a picture the cards are short, so there is nothing to jump. */}
       {card.image && (
-      <nav className="share-jumps field-hint" aria-label="Link previews">
-        <span aria-hidden="true">Jump to</span>
-        {SHARE_PLATFORMS.map((p) => (
-          <button key={p.id} type="button" className="link-btn" onClick={(e) => (jumpTo(e.currentTarget, p.id), setJumped(`Showing the ${p.name} link preview.`))}>
-            {p.name}
-          </button>
-        ))}
-      </nav>
+        <nav className="share-jumps field-hint" aria-label="Link previews">
+          <span aria-hidden="true">Jump to</span>
+          {SHARE_PLATFORMS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="link-btn"
+              onClick={(e) => (jumpTo(e.currentTarget, p.id), setJumped(`Showing the ${p.name} link preview.`))}
+            >
+              {p.name}
+            </button>
+          ))}
+        </nav>
       )}
       <span className="sr-only" role="status">
         {jumped}
@@ -187,8 +222,10 @@ export function SharingPreview({ card }: { card: LinkCard }) {
         ))}
       </div>
       <p className="field-hint share-preview-note">
-        {card.image ? 'How each platform likely crops the picture and cuts the text short.' : 'How each platform likely cuts the text short. Without a picture, most show the text alone, and X keeps an empty space for one.'} Their apps
-        change, and differ between devices.
+        {card.image
+          ? 'How each platform likely crops the picture and cuts the text short.'
+          : 'How each platform likely cuts the text short. Without a picture, most show the text alone, and X keeps an empty space for one.'}{' '}
+        Their apps change, and differ between devices.
       </p>
     </div>
   );

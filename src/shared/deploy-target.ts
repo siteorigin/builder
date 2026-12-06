@@ -57,7 +57,8 @@ export const pickedDeployTarget = (code: ServerCode): DeployTarget => (code.rout
  * Whether the author chooses how the site is published: in Developer mode, and on a site connected to a Shopify store
  * (#3219), whose product pages a server makes on each visit and a static website builds ahead.
  */
-export const choosesDeployTarget = (site: Pick<SiteDoc, 'shopify'>, developer: boolean): boolean => developer || isShopifyConnection(site.shopify);
+export const choosesDeployTarget = (site: Pick<SiteDoc, 'shopify'>, developer: boolean): boolean =>
+  developer || isShopifyConnection(site.shopify);
 
 /**
  * How Publish to web publishes the site (#2798): always with a server while an API endpoint needs one; else, where the
@@ -75,14 +76,19 @@ export function publishDeployTarget(site: Pick<SiteDoc, 'deployTarget' | 'shopif
  * look everywhere settles it either way; one that couldn't only when what it did find already needs a server, since
  * anything more it missed could only add server code. Null while it isn't settled.
  */
-export function settledDeployTarget(site: Pick<SiteDoc, 'deployTarget' | 'shopify'>, code: ServerCode & { complete: boolean }, developer: boolean): DeployTarget | null {
+export function settledDeployTarget(
+  site: Pick<SiteDoc, 'deployTarget' | 'shopify'>,
+  code: ServerCode & { complete: boolean },
+  developer: boolean
+): DeployTarget | null {
   const target = publishDeployTarget(site, code, developer);
   return code.complete || target === 'node' ? target : null;
 }
 
 /** What each target delivers, as Site settings explains it. */
 export const DEPLOY_TARGET_HINTS: Record<DeployTarget, string> = {
-  static: 'Every page is built into plain files that any host serves. API endpoints that need a server stop the build: choose Site with server to publish them.',
+  static:
+    'Every page is built into plain files that any host serves. API endpoints that need a server stop the build: choose Site with server to publish them.',
   node: 'Your site’s own server code (API endpoints, server hooks) goes with its pages, which are still prerendered. Publish it to Vercel, Netlify or Cloudflare under Publish › Publish to web, or export it as a Node.js server (SvelteKit adapter-node) under Export files and start it with node index.js on any host that runs Node.js 22 or later.'
 };
 

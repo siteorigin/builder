@@ -67,7 +67,8 @@ export type ZipContents<E = ZipEntry> =
 
 const DAMAGED = 'That ZIP file is damaged or incomplete, so it was not opened. Download or copy it again, then try again.';
 const EXTRACT_ELSEWHERE = 'Extract it with your computer’s own tools, then open the project folder.';
-const damagedFile = (name: string) => new ZipError(`${name} in that ZIP file is damaged, so it was not opened. Download or copy the ZIP file again, then try again.`);
+const damagedFile = (name: string) =>
+  new ZipError(`${name} in that ZIP file is damaged, so it was not opened. Download or copy the ZIP file again, then try again.`);
 
 export const WEBSITE_ZIP =
   'That ZIP file holds the finished website for visitors, which SiteOrigin Builder cannot edit. Ask whoever sent it for the editable version: in SiteOrigin Builder they open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project.';
@@ -92,8 +93,10 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)
  */
 export function safeEntryPath(raw: string, dosSeparators = false, windows = process.platform === 'win32'): string {
   const quoted = JSON.stringify(raw.slice(0, 120));
-  const outside = () => new ZipError(`That ZIP file contains a file that would be saved outside its folder (${quoted}), so it was not opened.`);
-  const unusable = () => new ZipError(`That ZIP file contains a file name that cannot be used safely on this computer (${quoted}), so it was not opened.`);
+  const outside = () =>
+    new ZipError(`That ZIP file contains a file that would be saved outside its folder (${quoted}), so it was not opened.`);
+  const unusable = () =>
+    new ZipError(`That ZIP file contains a file name that cannot be used safely on this computer (${quoted}), so it was not opened.`);
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(raw) || raw.length > MAX_PATH_LENGTH) throw unusable();
   if (raw.includes('\\') && !dosSeparators && windows) throw unusable();
@@ -126,13 +129,14 @@ export function decodeName(raw: Buffer, utf8: boolean, extra: Buffer = Buffer.al
   if (utf8) return raw.toString('utf8');
   // The Unicode name wins over the legacy one, even a plain ASCII stand-in such as "cafe.png" for "café.png". Only
   // the first such field counts, so a name is checked against at most one.
-  for (let i = 0; i + 4 <= extra.length; ) {
+  for (let i = 0; i + 4 <= extra.length;) {
     const id = extra.readUInt16LE(i);
     const length = extra.readUInt16LE(i + 2);
     if (i + 4 + length > extra.length) break;
     if (id === UNICODE_PATH) {
       // Version 1, then the CRC-32 of the legacy name it stands for, then the name in UTF-8.
-      if (length >= 5 && extra[i + 4] === 1 && extra.readUInt32LE(i + 5) === crc32(raw) >>> 0) return extra.toString('utf8', i + 9, i + 4 + length);
+      if (length >= 5 && extra[i + 4] === 1 && extra.readUInt32LE(i + 5) === crc32(raw) >>> 0)
+        return extra.toString('utf8', i + 9, i + 4 + length);
       break;
     }
     i += 4 + length;
@@ -174,9 +178,19 @@ export class NameTree {
       const kind = i < parts.length - 1 || directory ? 'dir' : 'file';
       const key = parts[i].normalize('NFC').toLowerCase();
       const before = node.children!.get(key);
-      const where = () => JSON.stringify(parts.slice(0, i + 1).join('/').slice(0, 120));
-      if (before && before.kind !== kind) throw new ZipError(`That ZIP file contains ${where()} both as a file and as a folder, so it was not opened.`);
-      if (before?.kind === 'file') throw new ZipError(`That ZIP file contains two files named ${where()} (perhaps with different capital letters or accents), so it was not opened.`);
+      const where = () =>
+        JSON.stringify(
+          parts
+            .slice(0, i + 1)
+            .join('/')
+            .slice(0, 120)
+        );
+      if (before && before.kind !== kind)
+        throw new ZipError(`That ZIP file contains ${where()} both as a file and as a folder, so it was not opened.`);
+      if (before?.kind === 'file')
+        throw new ZipError(
+          `That ZIP file contains two files named ${where()} (perhaps with different capital letters or accents), so it was not opened.`
+        );
       if (before) {
         node = before;
         continue;
@@ -194,7 +208,11 @@ export class NameTree {
  * attributes and its decoded name: its checked path, whether it is a folder, a link or other special file (listed, never
  * extracted or read), and executable.
  */
-export function entryShape(versionMadeBy: number, external: number, raw: string): { path: string; directory: boolean; special: boolean; executable: boolean } {
+export function entryShape(
+  versionMadeBy: number,
+  external: number,
+  raw: string
+): { path: string; directory: boolean; special: boolean; executable: boolean } {
   const madeBy = versionMadeBy >> 8;
   // Unix (3) and macOS (19) archives keep file types in the top 16 bits of the external attributes; MS-DOS (0),
   // NTFS (10) and VFAT (14) archives use backslashes as folder separators.
@@ -228,9 +246,11 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
     const count = tail.readUInt16LE(end + 10);
     const cdSize = tail.readUInt32LE(end + 12);
     const cdOffset = tail.readUInt32LE(end + 16);
-    if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) throw new ZipError(`That ZIP file is too large to open here. ${EXTRACT_ELSEWHERE}`);
+    if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff)
+      throw new ZipError(`That ZIP file is too large to open here. ${EXTRACT_ELSEWHERE}`);
     if (disk !== 0 || cdDisk !== 0) throw new ZipError(`That ZIP file is split into several parts. ${EXTRACT_ELSEWHERE}`);
-    if (count > MAX_ENTRIES || cdSize > MAX_DIRECTORY_BYTES) throw new ZipError('That ZIP file holds more files than a project can, so it was not opened.');
+    if (count > MAX_ENTRIES || cdSize > MAX_DIRECTORY_BYTES)
+      throw new ZipError('That ZIP file holds more files than a project can, so it was not opened.');
     if (cdOffset + cdSize > size) throw new ZipError(DAMAGED);
     const cd = await readAt(fh, cdOffset, cdSize);
     const entries: ZipEntry[] = [];
@@ -258,13 +278,18 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
       p += 46 + nameLength + extraLength + commentLength;
       const { path, directory, special, executable } = entryShape(versionMadeBy, external, raw);
       if (flags & 0x41) throw new ZipError(`That ZIP file is password-protected. ${EXTRACT_ELSEWHERE}`);
-      if (!directory && !special && method !== 0 && method !== 8) throw new ZipError(`That ZIP file uses a kind of compression SiteOrigin Builder cannot read. ${EXTRACT_ELSEWHERE}`);
-      if (compressedSize === 0xffffffff || entrySize === 0xffffffff || localOffset === 0xffffffff) throw new ZipError(`That ZIP file is too large to open here. ${EXTRACT_ELSEWHERE}`);
+      if (!directory && !special && method !== 0 && method !== 8)
+        throw new ZipError(`That ZIP file uses a kind of compression SiteOrigin Builder cannot read. ${EXTRACT_ELSEWHERE}`);
+      if (compressedSize === 0xffffffff || entrySize === 0xffffffff || localOffset === 0xffffffff)
+        throw new ZipError(`That ZIP file is too large to open here. ${EXTRACT_ELSEWHERE}`);
       if (method === 0 && compressedSize !== entrySize) throw new ZipError(DAMAGED);
       if (localOffset + 30 + compressedSize > cdOffset) throw new ZipError(DAMAGED);
       if (!directory) {
         total += entrySize;
-        if (total > MAX_TOTAL_BYTES) throw new ZipError(`That ZIP file would take more than ${MAX_TOTAL_BYTES / 1024 ** 3} GB once extracted, so it was not opened. ${EXTRACT_ELSEWHERE}`);
+        if (total > MAX_TOTAL_BYTES)
+          throw new ZipError(
+            `That ZIP file would take more than ${MAX_TOTAL_BYTES / 1024 ** 3} GB once extracted, so it was not opened. ${EXTRACT_ELSEWHERE}`
+          );
       }
       const parts = path.split('/');
       // Every folder a path implies counts, as spelled, so empty folders cannot multiply unseen on any disk.
@@ -278,7 +303,18 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
         at = next;
       }
       tree.add(parts, directory);
-      entries.push({ path, directory, special, executable, method, crc, compressedSize, size: entrySize, localOffset, dataLimit: cdOffset });
+      entries.push({
+        path,
+        directory,
+        special,
+        executable,
+        method,
+        crc,
+        compressedSize,
+        size: entrySize,
+        localOffset,
+        dataLimit: cdOffset
+      });
     }
     // Each entry's data must end before the next entry starts: entries that share their bytes are refused when read.
     const byOffset = [...entries].sort((a, b) => a.localOffset - b.localOffset);
@@ -336,7 +372,7 @@ function checked(e: ZipEntry, name: string) {
 
 /** The bytes from `start`, read from the archive's own handle (never reopened by name) in pieces. */
 async function* readRange(fh: fs.FileHandle, start: number, length: number) {
-  for (let position = start, left = length; left > 0; ) {
+  for (let position = start, left = length; left > 0;) {
     const buf = Buffer.alloc(Math.min(left, 256 * 1024));
     const { bytesRead } = await fh.read(buf, 0, buf.length, position);
     if (!bytesRead) throw new ZipError(DAMAGED);
@@ -427,7 +463,14 @@ export const filesToWrite = (entries: ZipEntry[], root: string) => entries.filte
  * that fails, or a signal that aborts, stops the extraction with what was written left for the caller to remove.
  * `onFile` hears the count of files written after each one.
  */
-export async function extractEntries(file: string, entries: ZipEntry[], root: string, dest: string, signal?: AbortSignal, onFile?: (written: number) => void): Promise<number> {
+export async function extractEntries(
+  file: string,
+  entries: ZipEntry[],
+  root: string,
+  dest: string,
+  signal?: AbortSignal,
+  onFile?: (written: number) => void
+): Promise<number> {
   const fh = await fs.open(file, 'r');
   let written = 0;
   try {
@@ -453,7 +496,9 @@ export async function extractEntries(file: string, entries: ZipEntry[], root: st
 }
 
 /** A project ZIP file's contents and the project's name, read without extracting anything. */
-export async function readProjectZip(file: string): Promise<{ kind: 'project'; name: string; root: string; entries: ZipEntry[] } | { kind: 'website' | 'other' }> {
+export async function readProjectZip(
+  file: string
+): Promise<{ kind: 'project'; name: string; root: string; entries: ZipEntry[] } | { kind: 'website' | 'other' }> {
   const contents = classifyZip(await readZipEntries(file));
   if (contents.kind !== 'project') return contents;
   const manifest = contents.entries.find((e) => e.path === `${contents.root}${MANIFEST}`)!;
@@ -464,7 +509,8 @@ export async function readProjectZip(file: string): Promise<{ kind: 'project'; n
     if (e instanceof ZipError) throw e;
     parsed = null;
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new ZipError(`${MANIFEST} in that ZIP file is incomplete or damaged, so it was not opened. Ask for the ZIP file again.`);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new ZipError(`${MANIFEST} in that ZIP file is incomplete or damaged, so it was not opened. Ask for the ZIP file again.`);
   const name = (parsed as { name?: unknown }).name;
   return { ...contents, name: typeof name === 'string' && name.trim() ? name.trim() : '' };
 }
@@ -525,7 +571,12 @@ export async function unpackProject(
   project: { root: string; entries: ZipEntry[] },
   parent: string,
   name: string,
-  opts: { signal?: AbortSignal; beforePublish?: (dir: string) => Promise<void>; onProgress?: (done: number, total: number) => void; handover?: boolean } = {}
+  opts: {
+    signal?: AbortSignal;
+    beforePublish?: (dir: string) => Promise<void>;
+    onProgress?: (done: number, total: number) => void;
+    handover?: boolean;
+  } = {}
 ): Promise<string> {
   const { signal, beforePublish, onProgress, handover } = opts;
   const total = filesToWrite(project.entries, project.root);

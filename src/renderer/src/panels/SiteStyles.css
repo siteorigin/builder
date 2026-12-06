@@ -8,671 +8,3155 @@
      the value. Changed values follow the inspector's rule: the reset beside the name is the mark. */
   /* The column's head names the panel, so this sticky row carries only the jump links: one 36px sub-row, the seven links
      spread across it. Sized to stay on one line down to the narrowest dock (300px); it wraps when zoomed. */
-  .insp-head.ss-head { padding: 5px 6px 6px; container-type: inline-size; }
-  .ss-head .insp-jump { flex-wrap: wrap; justify-content: space-between; gap: 2px 0; margin: 0; }
-  .ss-head .insp-jump button { position: relative; height: 24px; padding: 0 3px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
-  .ss-head .insp-jump button:focus-visible { outline-offset: 1px; }
+  .insp-head.ss-head {
+    padding: 5px 6px 6px;
+    container-type: inline-size;
+  }
+  .ss-head .insp-jump {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 0;
+    margin: 0;
+  }
+  .ss-head .insp-jump button {
+    position: relative;
+    height: 24px;
+    padding: 0 3px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .ss-head .insp-jump button:focus-visible {
+    outline-offset: 1px;
+  }
   /* The section under the header is marked by more than colour: a fill, weight and an underline in the accent, as a
      current location; the underline holds where fills are dropped (forced colours). */
-  .ss-head .insp-jump button[aria-current='location'] { color: var(--accent-text); background: var(--accent-soft); font-weight: 600; }
-  .ss-head .insp-jump button[aria-current='location']::after { content: ''; position: absolute; left: 3px; right: 3px; bottom: 2px; height: 2px; border-radius: 1px; background: currentColor; }
-  @container (max-width: 300px) { .ss-head .insp-jump button { padding: 0 1px; font-size: 11px; } .ss-head .insp-jump button[aria-current='location']::after { left: 1px; right: 1px; } }
-  @media (forced-colors: active) { .ss-head .insp-jump button[aria-current='location']::after { background: Highlight; } }
+  .ss-head .insp-jump button[aria-current='location'] {
+    color: var(--accent-text);
+    background: var(--accent-soft);
+    font-weight: 600;
+  }
+  .ss-head .insp-jump button[aria-current='location']::after {
+    content: '';
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    bottom: 2px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+  }
+  @container (max-width: 300px) {
+    .ss-head .insp-jump button {
+      padding: 0 1px;
+      font-size: 11px;
+    }
+    .ss-head .insp-jump button[aria-current='location']::after {
+      left: 1px;
+      right: 1px;
+    }
+  }
+  @media (forced-colors: active) {
+    .ss-head .insp-jump button[aria-current='location']::after {
+      background: Highlight;
+    }
+  }
   /* A pointer over another link is only a quiet fill, never the accent, so one link at a time reads as the current one. */
-  .ss-head .insp-jump button:not([aria-current='location']):hover { background: var(--hover); color: var(--text); }
-  .ss-intro { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--border); }
+  .ss-head .insp-jump button:not([aria-current='location']):hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .ss-intro {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
   /* Who the panel's changes reach: its ordinary scope, so a quiet line with the site scope's hue on its icon only. */
-  .ss-scope { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 0 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .ss-scope {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 0 2px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
   /* The theme's style variations: a row of small tiles, each its thumbnail (or its colours) and name. */
-  .ss-variations { display: grid; gap: 6px; }
-  .ss-redesign { display: grid; gap: 4px; margin: 0; justify-items: start; }
-  .ss-redesign .note { font-size: 12px; color: var(--text-2); }
-  .ss-variation-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
-  .ss-variation { display: grid; gap: 4px; padding: 4px; border: 0; border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--card-ring); color: var(--text); font-size: 12px; text-align: start; cursor: pointer; }
-  .ss-variation:hover:not(:disabled) { box-shadow: var(--card-ring-hover); }
-  .ss-variation:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .ss-variation:disabled { cursor: default; opacity: 0.6; }
-  .ss-variation img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: calc(var(--r-md) - 2px); }
-  .ss-variation-dots { display: flex; height: 28px; border-radius: calc(var(--r-md) - 2px); overflow: hidden; }
-  .ss-variation-dots > span { flex: 1; }
-  .ss-variation-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
-  .ss-scope svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--amber); }
+  .ss-variations {
+    display: grid;
+    gap: 6px;
+  }
+  .ss-redesign {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    justify-items: start;
+  }
+  .ss-redesign .note {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .ss-variation-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    gap: 6px;
+  }
+  .ss-variation {
+    display: grid;
+    gap: 4px;
+    padding: 4px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    box-shadow: var(--card-ring);
+    color: var(--text);
+    font-size: 12px;
+    text-align: start;
+    cursor: pointer;
+  }
+  .ss-variation:hover:not(:disabled) {
+    box-shadow: var(--card-ring-hover);
+  }
+  .ss-variation:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .ss-variation:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .ss-variation img {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    border-radius: calc(var(--r-md) - 2px);
+  }
+  .ss-variation-dots {
+    display: flex;
+    height: 28px;
+    border-radius: calc(var(--r-md) - 2px);
+    overflow: hidden;
+  }
+  .ss-variation-dots > span {
+    flex: 1;
+  }
+  .ss-variation-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 2px;
+  }
+  .ss-scope svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--amber);
+  }
   /* The theme card: what the site is built on, a deliberate way to move to another theme, and how far it has moved. */
-  .ss-theme { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border), var(--shadow-sm); }
-  .ss-theme-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .ss-theme {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow:
+      0 0 0 1px var(--border),
+      var(--shadow-sm);
+  }
+  .ss-theme-id {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
   /* A tiny page in the site's own colours and display font: a heading, a button and the palette. Its edges are drawn
      in the site's text colour, so they hold on any background the site has. */
-  .ss-look { display: flex; flex-direction: column; justify-content: center; gap: 5px; width: 56px; height: 56px; flex: none; padding: 0 8px; overflow: hidden; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent), 0 0 0 1px var(--border-control); }
-  .ss-look-type { font-size: 20px; line-height: 1; }
-  .ss-look-button { width: 30px; height: 7px; border-radius: 99px; }
-  .ss-look-dots { display: flex; gap: 3px; }
-  .ss-look-dots i { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 50%, transparent); }
-  .ss-theme-text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
-  .ss-theme-text > .ss-theme-change { margin-top: 5px; }
-  .ss-eyebrow { font-size: 12px; font-weight: 500; color: var(--text-3); }
+  .ss-look {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    width: 56px;
+    height: 56px;
+    flex: none;
+    padding: 0 8px;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent),
+      0 0 0 1px var(--border-control);
+  }
+  .ss-look-type {
+    font-size: 20px;
+    line-height: 1;
+  }
+  .ss-look-button {
+    width: 30px;
+    height: 7px;
+    border-radius: 99px;
+  }
+  .ss-look-dots {
+    display: flex;
+    gap: 3px;
+  }
+  .ss-look-dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 50%, transparent);
+  }
+  .ss-theme-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+  }
+  .ss-theme-text > .ss-theme-change {
+    margin-top: 5px;
+  }
+  .ss-eyebrow {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
   /* The name, then its release, quieter, on the same line. */
-  .ss-theme-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
-  .ss-theme-name strong { font-weight: 600; }
-  .ss-theme-version { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .ss-theme-desc { margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
-  .ss-theme .scope-note { font-size: 12px; line-height: 1.45; }
+  .ss-theme-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
+    font-size: 15px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .ss-theme-name strong {
+    font-weight: 600;
+  }
+  .ss-theme-version {
+    font-size: 12px;
+    color: var(--text-3);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .ss-theme-desc {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .ss-theme .scope-note {
+    font-size: 12px;
+    line-height: 1.45;
+  }
   /* Change theme: a disclosure in the card's own look (the same as Review), under the name beside the picture; on a row
      of its own only when the theme is missing and the card says so instead. */
-  .ss-theme-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .ss-theme-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
   /* The chooser: every installed theme as its picture, name and line, the one in use marked. Picking only picks. */
-  .ss-theme-chooser { display: flex; flex-direction: column; gap: 10px; }
-  .ss-theme-chooser[hidden] { display: none; }
-  .ss-theme-options { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
-  .ss-theme-legend { margin-bottom: 4px; padding: 0; font-size: 12px; font-weight: 600; color: var(--text); }
-  .ss-theme-option { position: relative; display: grid; grid-template-columns: 16px 96px minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); cursor: pointer; }
-  .ss-theme-options:disabled .ss-theme-option { cursor: default; }
-  .ss-theme-option:hover:where(:has(input:enabled)) { background: var(--hover); }
+  .ss-theme-chooser {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ss-theme-chooser[hidden] {
+    display: none;
+  }
+  .ss-theme-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .ss-theme-legend {
+    margin-bottom: 4px;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ss-theme-option {
+    position: relative;
+    display: grid;
+    grid-template-columns: 16px 96px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 8px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: 0 0 0 1px var(--border);
+    cursor: pointer;
+  }
+  .ss-theme-options:disabled .ss-theme-option {
+    cursor: default;
+  }
+  .ss-theme-option:hover:where(:has(input:enabled)) {
+    background: var(--hover);
+  }
   /* The radio is the shared one; focus is drawn round the whole row instead. */
-  .ss-theme-option input:focus-visible { outline: none; }
+  .ss-theme-option input:focus-visible {
+    outline: none;
+  }
   /* The picked theme takes the raised face and a full accent ring; focus is the house ring around the whole row. */
-  .ss-theme-option:has(input:checked) { background: var(--raised); box-shadow: 0 0 0 1.5px var(--accent); }
-  .ss-theme-option:has(input:checked:disabled) { box-shadow: 0 0 0 1.5px var(--disabled-ink); }
-  .ss-theme-option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .ss-theme-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .ss-theme-option-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 13px; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
-  .ss-theme-option-name strong { font-weight: 600; }
-  .ss-theme-option-desc { font-size: 12px; line-height: 1.35; color: var(--text-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .ss-theme-option:has(input:checked) {
+    background: var(--raised);
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  .ss-theme-option:has(input:checked:disabled) {
+    box-shadow: 0 0 0 1.5px var(--disabled-ink);
+  }
+  .ss-theme-option:has(input:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .ss-theme-option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .ss-theme-option-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    font-size: 13px;
+    line-height: 1.3;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .ss-theme-option-name strong {
+    font-weight: 600;
+  }
+  .ss-theme-option-desc {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-2);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
   /* A word about the theme beside its name (Current, Not installed): neutral, never a hue. */
-  .ss-theme-chip { align-self: center; padding: 0 5px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: 0 0 0 1px var(--border-strong); font-size: 11px; font-weight: 500; line-height: 16px; color: var(--text-2); white-space: nowrap; }
+  .ss-theme-chip {
+    align-self: center;
+    padding: 0 5px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
   /* The theme's own split hero, as drawn when the pack was built: the top of it, in a small wide frame. */
-  .ss-theme-shot { display: block; width: 96px; aspect-ratio: 2 / 1; object-fit: cover; object-position: top left; border-radius: var(--r-xs); background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); }
-  .ss-theme-sketch { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0 10px; overflow: hidden; font-size: 18px; line-height: 1; }
-  .ss-theme-sketch i { width: 24px; height: 6px; border-radius: 99px; }
-  .ss-theme-option:has(input:checked) .ss-theme-option-desc { display: block; overflow: visible; }
+  .ss-theme-shot {
+    display: block;
+    width: 96px;
+    aspect-ratio: 2 / 1;
+    object-fit: cover;
+    object-position: top left;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .ss-theme-sketch {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 10px;
+    overflow: hidden;
+    font-size: 18px;
+    line-height: 1;
+  }
+  .ss-theme-sketch i {
+    width: 24px;
+    height: 6px;
+    border-radius: 99px;
+  }
+  .ss-theme-option:has(input:checked) .ss-theme-option-desc {
+    display: block;
+    overflow: visible;
+  }
   /* The picked theme, before the switch: as its pack draws it, and in the site's own colours and font. */
-  .ss-theme-preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
-  .ss-theme-preview[data-single] { grid-template-columns: minmax(0, 1fr); }
-  .ss-theme-preview[data-single] .ss-theme-sample { aspect-ratio: 3 / 1; }
-  .ss-theme-preview figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; }
-  .ss-theme-preview .ss-theme-shot { width: 100%; }
+  .ss-theme-preview {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+  }
+  .ss-theme-preview[data-single] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ss-theme-preview[data-single] .ss-theme-sample {
+    aspect-ratio: 3 / 1;
+  }
+  .ss-theme-preview figure {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+  }
+  .ss-theme-preview .ss-theme-shot {
+    width: 100%;
+  }
   /* The site's name in the theme's display font, its button and palette, framed like the pack's picture beside it. */
-  .ss-theme-sample { display: flex; flex-direction: column; justify-content: center; gap: 6px; aspect-ratio: 2 / 1; min-width: 0; padding: 0 10px; overflow: hidden; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent), 0 0 0 1px var(--border); }
-  .ss-theme-sample-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
-  .ss-theme-sample-row { display: flex; align-items: center; gap: 8px; }
-  .ss-theme-sample-button { padding: 2px 8px; border-radius: 99px; font-size: 10px; font-weight: 600; line-height: 1.4; }
-  .ss-theme-preview figcaption { font-size: 11px; line-height: 1.3; color: var(--text-3); }
-  .ss-theme-what { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .ss-theme-confirm { display: flex; flex-wrap: wrap; gap: 6px; scroll-margin-bottom: 14px; }
+  .ss-theme-sample {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    aspect-ratio: 2 / 1;
+    min-width: 0;
+    padding: 0 10px;
+    overflow: hidden;
+    border-radius: var(--r-xs);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent),
+      0 0 0 1px var(--border);
+  }
+  .ss-theme-sample-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 1.15;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .ss-theme-sample-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ss-theme-sample-button {
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .ss-theme-preview figcaption {
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--text-3);
+  }
+  .ss-theme-what {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .ss-theme-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    scroll-margin-bottom: 14px;
+  }
   /* What the switch just did, with its own Undo, until the site moves to another theme. */
-  .ss-theme-receipt { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .ss-theme-receipt > svg { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--text-2); }
-  .ss-theme-receipt > span { flex: 1; min-width: 0; }
+  .ss-theme-receipt {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .ss-theme-receipt > svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .ss-theme-receipt > span {
+    flex: 1;
+    min-width: 0;
+  }
   /* Why the site's theme blocks editing: the reason, what to do, and where installed themes go. */
-  .ss-theme-blocked { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .ss-theme-reason { display: block; color: var(--text-2); overflow-wrap: anywhere; }
-  .ss-theme-folder { margin: 0; color: var(--text-2); }
-  .ss-theme-folder code { display: block; margin-top: 2px; font-family: var(--mono); font-size: 11px; line-height: 1.4; color: var(--text); overflow-wrap: break-word; }
+  .ss-theme-blocked {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .ss-theme-reason {
+    display: block;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .ss-theme-folder {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .ss-theme-folder code {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text);
+    overflow-wrap: break-word;
+  }
   /* Installed themes that could not be loaded: a quiet note, its reasons behind Show why. */
-  .ss-packs-refused > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .ss-packs-refused ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
-  .ss-packs-refused li { display: flex; flex-direction: column; overflow-wrap: anywhere; }
-  .ss-packs-refused li strong { color: var(--text); font-weight: 600; }
+  .ss-packs-refused > div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .ss-packs-refused ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ss-packs-refused li {
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+  }
+  .ss-packs-refused li strong {
+    color: var(--text);
+    font-weight: 600;
+  }
   /* The loader's own words, for whoever made the theme: set apart from the owner's instruction above them. */
-  .ss-packs-detail { font-family: var(--mono); font-size: 11px; line-height: 1.4; color: var(--text-2); }
+  .ss-packs-detail {
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
   /* Why a theme couldn't be loaded or used: the house fold (ui.tsx Disclosure), its body under the label's words. */
-  .ss-packs-fold > :not(summary) { margin-left: 20px; }
-  .ss-packs-why { display: flex; flex-direction: column; gap: 6px; }
-  .ss-packs-refused .ss-packs-fix { margin: 0; color: var(--text); }
+  .ss-packs-fold > :not(summary) {
+    margin-left: 20px;
+  }
+  .ss-packs-why {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ss-packs-refused .ss-packs-fix {
+    margin: 0;
+    color: var(--text);
+  }
   /* Changes from the theme, at the foot of its card: a count, a review list and one undoable reset. */
-  .ss-changes { display: flex; flex-direction: column; gap: 4px; margin: 0 -12px -4px; padding: 8px 12px 0; border-top: 1px solid var(--border); }
-  .ss-changes-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; font-size: 13px; color: var(--text-2); }
-  .ss-changes-row strong { color: var(--text); font-weight: 600; }
-  .ss-review { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-  .ss-review li { display: grid; grid-template-columns: minmax(0, 1fr) 24px; column-gap: 6px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.4; }
-  .ss-review-what { color: var(--text-3); }
-  .ss-review .ss-review-name { grid-column: 1; justify-self: start; min-height: 24px; margin: -3px 0; color: var(--text); font-size: 12px; font-weight: 500; text-align: left; text-decoration-color: color-mix(in srgb, currentColor 30%, transparent); }
-  .ss-review .ss-review-name:hover { color: var(--accent-text); text-decoration-color: currentColor; }
-  .ss-review li.ss-review-all { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 0 2px; }
-  .ss-review-all .btn svg { width: 13px; height: 13px; }
-  .ss-review-undo { color: var(--text-3); }
-  .ss-review-vals { grid-column: 1; color: var(--text-2); overflow-wrap: anywhere; }
-  .ss-review-was { color: var(--text-3); }
-  .ss-review-vals .ss-chip { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; }
-  .ss-review .reset-dot { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
+  .ss-changes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 -12px -4px;
+    padding: 8px 12px 0;
+    border-top: 1px solid var(--border);
+  }
+  .ss-changes-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 30px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .ss-changes-row strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .ss-review {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ss-review li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24px;
+    column-gap: 6px;
+    padding: 6px 0;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .ss-review-what {
+    color: var(--text-3);
+  }
+  .ss-review .ss-review-name {
+    grid-column: 1;
+    justify-self: start;
+    min-height: 24px;
+    margin: -3px 0;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
+  }
+  .ss-review .ss-review-name:hover {
+    color: var(--accent-text);
+    text-decoration-color: currentColor;
+  }
+  .ss-review li.ss-review-all {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    padding: 6px 0 2px;
+  }
+  .ss-review-all .btn svg {
+    width: 13px;
+    height: 13px;
+  }
+  .ss-review-undo {
+    color: var(--text-3);
+  }
+  .ss-review-vals {
+    grid-column: 1;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .ss-review-was {
+    color: var(--text-3);
+  }
+  .ss-review-vals .ss-chip {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    vertical-align: -1px;
+  }
+  .ss-review .reset-dot {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    margin: 0;
+  }
   /* Section scopes line up with the values' right edge, as in the inspector. */
-  .ss .section > .row { padding-right: 0; }
-  .ss .section-head { padding-right: 14px; }
-  .ss .section-body { gap: 12px; }
-  .ss-group { display: flex; flex-direction: column; gap: 2px; }
-  .ss-group + .ss-group { padding-top: 10px; border-top: 1px solid var(--border); }
-  .ss-group-label { min-height: 24px; display: flex; align-items: center; padding: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .ss .section > .row {
+    padding-right: 0;
+  }
+  .ss .section-head {
+    padding-right: 14px;
+  }
+  .ss .section-body {
+    gap: 12px;
+  }
+  .ss-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ss-group + .ss-group {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .ss-group-label {
+    min-height: 24px;
+    display: flex;
+    align-items: center;
+    padding: 0 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
   /* Crawlers: one row per listed crawler, its name and who runs it beside what the policy does with it. */
-  .crawler-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; column-gap: 8px; padding: 3px 0; }
-  .crawler-outcome { font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .crawler-outcome.blocked { color: var(--text); }
-  .crawler-row .ss-name { display: block; font-weight: 500; }
-  .code-view.crawler-preview { height: auto; max-height: 320px; }
-  .ss-name { min-width: 0; min-height: 20px; font-size: 13px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+  .crawler-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px;
+    align-items: center;
+    column-gap: 8px;
+    padding: 3px 0;
+  }
+  .crawler-outcome {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .crawler-outcome.blocked {
+    color: var(--text);
+  }
+  .crawler-row .ss-name {
+    display: block;
+    font-weight: 500;
+  }
+  .code-view.crawler-preview {
+    height: auto;
+    max-height: 320px;
+  }
+  .ss-name {
+    min-width: 0;
+    min-height: 20px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
   /* The reset sits inline right after the name, so it stays beside the last word when a long name wraps. */
-  .ss-name .reset-dot { vertical-align: middle; margin: -4px 0 -3px; }
-  .ss-nowrap { white-space: nowrap; }
-  .ss-name > label { font-weight: inherit; color: inherit; }
-  .set > * > .ss-name, .ss-token.set .ss-token-text > .ss-name { font-weight: 500; }
+  .ss-name .reset-dot {
+    vertical-align: middle;
+    margin: -4px 0 -3px;
+  }
+  .ss-nowrap {
+    white-space: nowrap;
+  }
+  .ss-name > label {
+    font-weight: inherit;
+    color: inherit;
+  }
+  .set > * > .ss-name,
+  .ss-token.set .ss-token-text > .ss-name {
+    font-weight: 500;
+  }
   /* Colours: one row per role. Details (linking, contrast, where it is used) · swatch (the picker) · name and what it colours · value. */
-  .ss-color { display: grid; grid-template-columns: 24px 28px minmax(0, 1fr) 76px; align-items: center; column-gap: 9px; row-gap: 4px; min-height: 44px; padding: 5px 0; margin-left: -6px; }
-  .ss-color.compact { grid-template-columns: 44px minmax(0, 1fr) 76px; column-gap: 10px; margin-left: 0; }
-  .ss-color.compact .color-pick { width: 44px; height: 44px; }
-  .ss-color > .ss-color-extra { grid-column: 3 / -1; min-width: 0; }
-  .ss-color.compact > .ss-color-extra { grid-column: 2 / -1; }
-  .ss-flags-slot:empty { display: none; }
-  .ss-hex-linked { display: block; height: 26px; line-height: 24px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--r-sm); border: 1px dashed var(--border-control); font-size: 12px; color: var(--text-2); outline-offset: 1px; }
-  .ss-detail[hidden], .ss-text-body[hidden], .ss-review[hidden] { display: none; }
-  .ss-disclose { display: grid; place-items: center; width: 24px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); }
+  .ss-color {
+    display: grid;
+    grid-template-columns: 24px 28px minmax(0, 1fr) 76px;
+    align-items: center;
+    column-gap: 9px;
+    row-gap: 4px;
+    min-height: 44px;
+    padding: 5px 0;
+    margin-left: -6px;
+  }
+  .ss-color.compact {
+    grid-template-columns: 44px minmax(0, 1fr) 76px;
+    column-gap: 10px;
+    margin-left: 0;
+  }
+  .ss-color.compact .color-pick {
+    width: 44px;
+    height: 44px;
+  }
+  .ss-color > .ss-color-extra {
+    grid-column: 3 / -1;
+    min-width: 0;
+  }
+  .ss-color.compact > .ss-color-extra {
+    grid-column: 2 / -1;
+  }
+  .ss-flags-slot:empty {
+    display: none;
+  }
+  .ss-hex-linked {
+    display: block;
+    height: 26px;
+    line-height: 24px;
+    padding: 0 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: var(--r-sm);
+    border: 1px dashed var(--border-control);
+    font-size: 12px;
+    color: var(--text-2);
+    outline-offset: 1px;
+  }
+  .ss-detail[hidden],
+  .ss-text-body[hidden],
+  .ss-review[hidden] {
+    display: none;
+  }
+  .ss-disclose {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-3);
+  }
   /* :has() can't nest, so Reset is left out of the name's hover from outside. */
-  .ss-disclose:hover, .ss-color:not(.compact):has(> .ss-color-text:hover):not(:has(.reset-dot:hover)) > .ss-disclose { background: var(--hover); color: var(--text); }
-  .ss-detail { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 10px; margin: 4px 0 4px; padding: 10px 12px; border-radius: var(--r-md); background: var(--panel-2); }
-  .ss-detail-label { font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .ss-none { margin: 0; font-size: 12px; color: var(--text-3); }
-  .ss-uses-block { display: flex; flex-direction: column; gap: 6px; }
-  .ss-color-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .ss-desc { font-size: 12px; line-height: 1.35; color: var(--text-3); }
-  .ss-follows { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; font-size: 12px; line-height: 1.35; color: var(--text-2); }
-  .ss-follows .link-btn { font-size: 12px; min-height: 24px; }
-  .ss-follows svg { width: 12px; height: 12px; flex: none; }
-  .ss-jump { font-size: inherit; font-weight: 500; }
-  .ss-hex { text-transform: lowercase; }
+  .ss-disclose:hover,
+  .ss-color:not(.compact):has(> .ss-color-text:hover):not(:has(.reset-dot:hover)) > .ss-disclose {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .ss-detail {
+    grid-column: 2 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 4px 0 4px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .ss-detail-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .ss-none {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .ss-uses-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ss-color-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .ss-desc {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-3);
+  }
+  .ss-follows {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 4px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .ss-follows .link-btn {
+    font-size: 12px;
+    min-height: 24px;
+  }
+  .ss-follows svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
+  .ss-jump {
+    font-size: inherit;
+    font-weight: 500;
+  }
+  .ss-hex {
+    text-transform: lowercase;
+  }
   /* A long value (a see-through rgb()) ends in an ellipsis at rest, never cut mid-number; focused, it scrolls. */
-  input.ss-hex:not(:focus) { text-overflow: ellipsis; }
+  input.ss-hex:not(:focus) {
+    text-overflow: ellipsis;
+  }
   /* Contrast: a sample in the pair's own colours beside what it colours and how readable it is, and the offer to fix it. */
-  .ss-contrast { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 6px; padding: 10px 12px; border-radius: var(--r-md); background: var(--panel-2); }
-  .ss-contrast-flags { display: flex; flex-direction: column; gap: 6px; margin: 0 0 2px; }
+  .ss-contrast {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 2px 0 6px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .ss-contrast-flags {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 2px;
+  }
   /* Room inside its focus ring, taken back outside, so the ring does not touch the label it frames. */
-  .ss-contrast-block { display: flex; flex-direction: column; gap: 8px; margin: -4px; padding: 4px; }
+  .ss-contrast-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: -4px;
+    padding: 4px;
+  }
   /* All clear: the samples in a row and one verdict; the ratios fold away under it. */
-  .ss-contrast.compact { gap: 2px; padding: 8px 10px 4px; }
-  .ss-contrast-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-  .ss-contrast-samples { display: flex; gap: 4px; }
-  .ss-contrast-samples .ss-sample { width: 52px; height: 24px; }
-  .ss-contrast-sum .ss-verdict { font-size: 12px; }
-  .ss-contrast-more .ss-pairs { margin: 4px 0 6px; }
-  .ss-pairs { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .ss-pair { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; column-gap: 10px; font-size: 12px; }
-  .ss-pair-use { grid-column: 2; grid-row: 1; color: var(--text); line-height: 1.35; }
+  .ss-contrast.compact {
+    gap: 2px;
+    padding: 8px 10px 4px;
+  }
+  .ss-contrast-sum {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .ss-contrast-samples {
+    display: flex;
+    gap: 4px;
+  }
+  .ss-contrast-samples .ss-sample {
+    width: 52px;
+    height: 24px;
+  }
+  .ss-contrast-sum .ss-verdict {
+    font-size: 12px;
+  }
+  .ss-contrast-more .ss-pairs {
+    margin: 4px 0 6px;
+  }
+  .ss-pairs {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ss-pair {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 10px;
+    font-size: 12px;
+  }
+  .ss-pair-use {
+    grid-column: 2;
+    grid-row: 1;
+    color: var(--text);
+    line-height: 1.35;
+  }
   /* The pair's own two colours, the word in the shape it takes on the site (a link underlined), as tall as a row swatch. */
-  .ss-sample { grid-column: 1; grid-row: 1 / span 2; display: flex; align-items: center; justify-content: center; width: 64px; height: 28px; padding: 0 4px; overflow: hidden; white-space: nowrap; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--border-control); font: 600 12px/1 var(--font); }
-  .ss-sample.link { text-decoration: underline; text-underline-offset: 2px; }
-  .ss-sample.none { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--border-control) 5px 6px), var(--raised); }
+  .ss-sample {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 28px;
+    padding: 0 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    border-radius: var(--r-sm);
+    box-shadow: 0 0 0 1px var(--border-control);
+    font: 600 12px/1 var(--font);
+  }
+  .ss-sample.link {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .ss-sample.none {
+    background: repeating-linear-gradient(135deg, transparent 0 5px, var(--border-control) 5px 6px), var(--raised);
+  }
   /* Verdicts and flags keep the panel's text colours; the hue is on the failing icon alone, so a pass stays quiet. */
-  .ss-verdict { grid-column: 2; grid-row: 2; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; min-width: 0; font-size: 12px; line-height: 1.35; color: var(--text-2); }
-  .ss-ratio { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
-  .ss-verdict svg, .ss-flag svg { width: 13px; height: 13px; flex: none; color: var(--text-3); }
-  .ss-verdict.fail svg, .ss-flag svg { color: var(--red); }
-  .ss-flag { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.4; color: var(--text); }
-  .ss-flag svg { margin-top: 2px; }
-  .ss-flag-more { color: var(--text-2); }
+  .ss-verdict {
+    grid-column: 2;
+    grid-row: 2;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 5px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .ss-ratio {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .ss-verdict svg,
+  .ss-flag svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .ss-verdict.fail svg,
+  .ss-flag svg {
+    color: var(--red);
+  }
+  .ss-flag {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  .ss-flag svg {
+    margin-top: 2px;
+  }
+  .ss-flag-more {
+    color: var(--text-2);
+  }
   /* A row whose fix is on another row: its words are quieter, so the row that owns the fix reads as the one to act on. */
-  .ss-flag.elsewhere { color: var(--text-2); }
-  .ss-flag.unknown { margin: 0; color: var(--text-2); }
-  .ss-flag.unknown svg { color: var(--text-3); }
-  .ss-contrast-fix { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .ss-contrast-trade { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+  .ss-flag.elsewhere {
+    color: var(--text-2);
+  }
+  .ss-flag.unknown {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .ss-flag.unknown svg {
+    color: var(--text-3);
+  }
+  .ss-contrast-fix {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .ss-contrast-trade {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* The offer: its result, a short label and the value it sets. In a narrow dock it wraps rather than clips. */
-  .ss-contrast-fix .btn { height: auto; min-height: 28px; max-width: 100%; padding-block: 4px; white-space: normal; text-align: left; line-height: 1.3; }
-  .ss-offer-value { font: 11px/1.3 var(--mono); color: var(--text-3); text-transform: lowercase; }
-  .ss-contrast-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .ss-contrast-fix .btn {
+    height: auto;
+    min-height: 28px;
+    max-width: 100%;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: left;
+    line-height: 1.3;
+  }
+  .ss-offer-value {
+    font: 11px/1.3 var(--mono);
+    color: var(--text-3);
+    text-transform: lowercase;
+  }
+  .ss-contrast-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
   /* The fix this colour owns, read before any offer or pointer. */
-  .ss-contrast-note.ss-contrast-lead { color: var(--text); }
+  .ss-contrast-note.ss-contrast-lead {
+    color: var(--text);
+  }
   /* In Basics, what to do sits under the previews, apart from them. */
-  .ss-contrast-advice { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .ss-contrast-advice {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
   /* The offer after the brand colour's own fix is the other route, not the next step: more room between them. */
-  .ss-contrast-advice > .ss-contrast-lead + .ss-contrast-fix { margin-top: 6px; }
+  .ss-contrast-advice > .ss-contrast-lead + .ss-contrast-fix {
+    margin-top: 6px;
+  }
   /* The offer's own result, the suggested text colour on the ground it fixes. */
-  .ss-ink { display: inline-grid; place-items: center; width: 26px; height: 20px; flex: none; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--border-control); font: 600 11px/1 var(--font); }
-  .ss-hover-note > span:not(.ss-chip) { flex: 1 1 calc(100% - 22px); min-width: 0; }
-  .ss-hover-match { margin-left: 22px; }
-  .ss-hover-note { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 8px; margin: -2px 0 2px; padding: 0 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .ss-hover-note .ss-chip { margin-top: 2px; }
-  .ss-chip { width: 12px; height: 12px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px var(--border-control); }
-  .ss-uses { display: flex; flex-direction: column; gap: 4px; margin: -4px 0 0; font-size: 12px; }
-  .ss-uses > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; }
-  .ss-uses dt { color: var(--text-3); }
-  .ss-uses dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+  .ss-ink {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 20px;
+    flex: none;
+    border-radius: var(--r-sm);
+    box-shadow: 0 0 0 1px var(--border-control);
+    font: 600 11px/1 var(--font);
+  }
+  .ss-hover-note > span:not(.ss-chip) {
+    flex: 1 1 calc(100% - 22px);
+    min-width: 0;
+  }
+  .ss-hover-match {
+    margin-left: 22px;
+  }
+  .ss-hover-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 8px;
+    margin: -2px 0 2px;
+    padding: 0 2px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .ss-hover-note .ss-chip {
+    margin-top: 2px;
+  }
+  .ss-chip {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--border-control);
+  }
+  .ss-uses {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: -4px 0 0;
+    font-size: 12px;
+  }
+  .ss-uses > div {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .ss-uses dt {
+    color: var(--text-3);
+  }
+  .ss-uses dd {
+    margin: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
   /* Fonts: a specimen tile in the font itself, then the choice. */
-  .ss-font { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 10px; padding: 4px 0; }
-  .ss-font-sample { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong); font-size: 22px; line-height: 1; color: var(--text); }
-  .ss-font-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .ss-font {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+  }
+  .ss-font-sample {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    font-size: 22px;
+    line-height: 1;
+    color: var(--text);
+  }
+  .ss-font-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
   /* Font pairings: each pair named in its own two fonts, with the character it gives. */
-  .ss-pairings { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
-  .ss-pairing-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-  .ss-pairing { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 7px 30px 7px 9px; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); color: var(--text); text-align: left; }
-  .ss-pairing:hover { background: var(--hover); }
-  .ss-pairing[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--accent); }
-  .ss-pairing-mark { position: absolute; top: 50%; right: 9px; display: grid; place-items: center; width: 16px; height: 16px; margin-top: -8px; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); }
-  .ss-pairing-mark svg { width: 11px; height: 11px; stroke-width: 3; }
-  @media (forced-colors: active) { .ss-pairing[aria-pressed='true'] { outline: 2px solid Highlight; outline-offset: -2px; } }
-  .ss-pairing-fonts { max-width: 100%; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
-  .ss-pairing-note { font-size: 12px; line-height: 1.3; color: var(--text-3); }
-  .ss-pairing[aria-pressed='true'] .ss-pairing-note { color: var(--text-2); }
+  .ss-pairings {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 6px;
+  }
+  .ss-pairing-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 6px;
+  }
+  .ss-pairing {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    padding: 7px 30px 7px 9px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+    color: var(--text);
+    text-align: left;
+  }
+  .ss-pairing:hover {
+    background: var(--hover);
+  }
+  .ss-pairing[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  .ss-pairing-mark {
+    position: absolute;
+    top: 50%;
+    right: 9px;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin-top: -8px;
+    border-radius: 50%;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+  .ss-pairing-mark svg {
+    width: 11px;
+    height: 11px;
+    stroke-width: 3;
+  }
+  @media (forced-colors: active) {
+    .ss-pairing[aria-pressed='true'] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+  .ss-pairing-fonts {
+    max-width: 100%;
+    font-size: 14px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+  .ss-pairing-note {
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--text-3);
+  }
+  .ss-pairing[aria-pressed='true'] .ss-pairing-note {
+    color: var(--text-2);
+  }
   /* Type scale: what the sizes are now (a scale's name, or "Your own sizes", beside the label), every scaled style at a
      phone's and a desktop's width, then the scales as a radio group, each saying what it is before it is chosen. */
-  .ss-scale { display: flex; flex-direction: column; gap: 4px; }
-  .ss-scale-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .ss-scale-title { display: flex; align-items: center; gap: 2px; }
-  .ss-scale-now { min-width: 0; padding: 0; border-radius: var(--r-sm); background: none; font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ss-scale {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ss-scale-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ss-scale-title {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .ss-scale-now {
+    min-width: 0;
+    padding: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* The scales as a list, one column so no dock width wraps them into uneven rows. Each is a tile: name over what it does.
      The chosen one takes the raised face, with the accent's ring and a check as its mark, so it never rests on hue alone. */
   /* The scales are the shared radio cards, two to a row in the dock; the detail line carries the largest heading's
      size and what the scale is for. */
-  .ss-scale-choices .segmented.cards { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 6px; }
-  .ss-scale-choices .segmented.cards button { min-height: 0; padding: 7px 9px 8px; }
-  .ss-scale-choices .seg-card-detail { display: flex; flex-direction: column; gap: 1px; }
-  .ss-scale-caption { margin: 2px 0 -2px; font-size: 12px; color: var(--text-2); }
-  .ss-scale-body { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 10px 12px 12px; border-radius: var(--r-md); background: var(--panel-2); }
-  .ss-scale-range { white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .ss-scale-desc { font-size: 12px; line-height: 1.3; color: var(--text-2); text-wrap: pretty; }
-  .ss-scale-warn { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.4; color: var(--text); }
-  .ss-scale-warn li { display: flex; align-items: flex-start; gap: 6px; text-wrap: pretty; }
-  .ss-scale-warn svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--red); }
+  .ss-scale-choices .segmented.cards {
+    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+    gap: 6px;
+  }
+  .ss-scale-choices .segmented.cards button {
+    min-height: 0;
+    padding: 7px 9px 8px;
+  }
+  .ss-scale-choices .seg-card-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .ss-scale-caption {
+    margin: 2px 0 -2px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .ss-scale-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 10px 12px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .ss-scale-range {
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .ss-scale-desc {
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .ss-scale-warn {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  .ss-scale-warn li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    text-wrap: pretty;
+  }
+  .ss-scale-warn svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--red);
+  }
   /* Which palettes visitors get, and which one Colors shows and edits. */
-  .ss-schemes { gap: 12px; }
-  .ss-schemes .field-hint, .ss-harmony .field-hint { line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+  .ss-schemes {
+    gap: 12px;
+  }
+  .ss-schemes .field-hint,
+  .ss-harmony .field-hint {
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* The view switch is the panel's, not the site's: its own block under a rule, apart from the two site settings. */
-  .ss-palette-editing { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .ss-palette-contrast { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; padding: 0; list-style: none; }
-  .ss-palette-contrast .ss-verdict { grid-column: auto; grid-row: auto; flex-wrap: nowrap; align-items: flex-start; }
-  .ss-palette-contrast .ss-verdict > svg { margin-top: 2px; }
-  .ss-palette-contrast .link-btn { min-height: 24px; font-size: 12px; }
-  .ss-palette-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
-  .ss-palette-remake { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-  .ss-palette-remake .btn svg { width: 13px; height: 13px; }
+  .ss-palette-editing {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .ss-palette-contrast {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ss-palette-contrast .ss-verdict {
+    grid-column: auto;
+    grid-row: auto;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .ss-palette-contrast .ss-verdict > svg {
+    margin-top: 2px;
+  }
+  .ss-palette-contrast .link-btn {
+    min-height: 24px;
+    font-size: 12px;
+  }
+  .ss-palette-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .ss-palette-remake {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .ss-palette-remake .btn svg {
+    width: 13px;
+    height: 13px;
+  }
   /* The palette a colour group's rows edit, beside its name, on a site with two palettes. */
-  .ss-group-scheme { margin-left: 8px; padding: 1px 6px; border-radius: var(--r-xs); background: var(--track); font-size: 11px; font-weight: 500; color: var(--text-2); }
+  .ss-group-scheme {
+    margin-left: 8px;
+    padding: 1px 6px;
+    border-radius: var(--r-xs);
+    background: var(--track);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
   /* Who can see the site: four choices too long for one row of the dock, so two columns, each option growing with its
      label rather than clipping it. */
-  #site-visibility-mode .segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #site-visibility-mode .segmented button { height: auto; min-width: 0; min-height: 26px; padding: 4px 6px; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
-  #site-visibility-mode .segmented .seg-label { min-width: 0; max-width: 100%; }
+  #site-visibility-mode .segmented {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #site-visibility-mode .segmented button {
+    height: auto;
+    min-width: 0;
+    min-height: 26px;
+    padding: 4px 6px;
+    line-height: 1.3;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  #site-visibility-mode .segmented .seg-label {
+    min-width: 0;
+    max-width: 100%;
+  }
   /* The focus ring starts at the option's edge, so it stays inside the tray and off the options beside it. */
-  #site-visibility-mode .segmented button:focus-visible { outline-offset: 0; }
+  #site-visibility-mode .segmented button:focus-visible {
+    outline-offset: 0;
+  }
   /* A palette made from the brand: a mood, a small page drawn in the proposed colors with their names, what to know, one button. */
-  .ss-harmony { gap: 10px; }
+  .ss-harmony {
+    gap: 10px;
+  }
   /* Four moods in a narrow dock: each label on one line, the row wrapping before a label does. */
-  .ss-harmony .segmented { flex-wrap: wrap; }
-  .ss-harmony .segmented button { flex: 1 0 auto; padding: 0 7px; white-space: nowrap; }
-  .ss-harmony-sample { display: flex; flex-direction: column; gap: 6px; }
-  .ss-harmony-caption { font-size: 11px; font-weight: 500; color: var(--text-3); }
-  .ss-harmony-preview { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--border-strong); font-size: 12px; line-height: 1.3; }
-  .ss-harmony-card { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: var(--r-sm); }
-  .ss-harmony-heading { font-size: 13px; font-weight: 600; }
-  .ss-harmony-actions { display: flex; align-items: center; gap: 10px; margin-top: 3px; }
-  .ss-harmony-btn { padding: 2px 8px; border-radius: var(--r-sm); font-weight: 600; }
-  .ss-harmony-band { padding: 6px 10px; border-radius: var(--r-sm); font-weight: 600; }
-  .ss-harmony-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 3px 10px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.35; color: var(--text-2); }
-  .ss-harmony-chips li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ss-harmony .segmented {
+    flex-wrap: wrap;
+  }
+  .ss-harmony .segmented button {
+    flex: 1 0 auto;
+    padding: 0 7px;
+    white-space: nowrap;
+  }
+  .ss-harmony-sample {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ss-harmony-caption {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .ss-harmony-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: var(--r-sm);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .ss-harmony-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+  }
+  .ss-harmony-heading {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .ss-harmony-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 3px;
+  }
+  .ss-harmony-btn {
+    padding: 2px 8px;
+    border-radius: var(--r-sm);
+    font-weight: 600;
+  }
+  .ss-harmony-band {
+    padding: 6px 10px;
+    border-radius: var(--r-sm);
+    font-weight: 600;
+  }
+  .ss-harmony-chips {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 3px 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .ss-harmony-chips li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
   /* A wide swatch, not a ringed circle or a square: in a two-column list those read as radio buttons and checkboxes. */
-  .ss-harmony-chips .ss-chip { width: 22px; height: 12px; border-radius: 3px; }
-  .ss-harmony-facts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .ss-harmony-facts li { display: flex; align-items: flex-start; gap: 6px; text-wrap: pretty; }
-  .ss-harmony-facts svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }
-  .ss-harmony-facts .fail { color: var(--text); }
-  .ss-harmony-facts .fail svg { color: var(--red); }
+  .ss-harmony-chips .ss-chip {
+    width: 22px;
+    height: 12px;
+    border-radius: 3px;
+  }
+  .ss-harmony-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .ss-harmony-facts li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    text-wrap: pretty;
+  }
+  .ss-harmony-facts svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .ss-harmony-facts .fail {
+    color: var(--text);
+  }
+  .ss-harmony-facts .fail svg {
+    color: var(--red);
+  }
   /* The fold the generator sits in, at the top of Colors: one line until it is opened. */
   /* An open fold is a well, so what it proposes never reads as the values below it. */
-  .ss-harmony-fold > .ss-harmony { margin-top: 8px; padding: 10px 12px 12px; border-radius: var(--r-md); background: var(--panel-2); }
-  .ss-harmony-pairs { display: flex; flex-direction: column; margin-top: 2px; font-weight: 500; }
-  .ss-harmony-hex { font-family: var(--mono); font-size: 11px; }
-  .ss-harmony-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .ss-harmony-fold > .ss-harmony {
+    margin-top: 8px;
+    padding: 10px 12px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .ss-harmony-pairs {
+    display: flex;
+    flex-direction: column;
+    margin-top: 2px;
+    font-weight: 500;
+  }
+  .ss-harmony-hex {
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .ss-harmony-apply {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
   /* The specimen: a table, one row per style, so a style's phone and desktop sizes sit on one line. Each cell draws "Aa"
      in the style (smaller than life, in order) beside its real size. */
-  .ss-type-specimen { width: 100%; border-collapse: collapse; table-layout: fixed; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong); color: var(--text); font-size: 12px; }
-  .ss-type-specimen th, .ss-type-specimen td { padding: 3px 7px; text-align: left; vertical-align: middle; }
-  .ss-type-specimen thead th { padding-top: 6px; padding-bottom: 5px; border-bottom: 1px solid var(--border); font-weight: 600; line-height: 1.3; color: var(--text-2); vertical-align: bottom; }
-  .ss-type-specimen thead th:first-child { width: 78px; }
-  .ss-type-specimen tbody tr:first-child > * { padding-top: 6px; }
-  .ss-type-specimen tbody tr:last-child > * { padding-bottom: 7px; }
+  .ss-type-specimen {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .ss-type-specimen th,
+  .ss-type-specimen td {
+    padding: 3px 7px;
+    text-align: left;
+    vertical-align: middle;
+  }
+  .ss-type-specimen thead th {
+    padding-top: 6px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text-2);
+    vertical-align: bottom;
+  }
+  .ss-type-specimen thead th:first-child {
+    width: 78px;
+  }
+  .ss-type-specimen tbody tr:first-child > * {
+    padding-top: 6px;
+  }
+  .ss-type-specimen tbody tr:last-child > * {
+    padding-bottom: 7px;
+  }
   /* Row name, samples and sizes on one baseline, so a row reads straight across. */
-  .ss-type-specimen tbody :is(th, td) { vertical-align: baseline; }
-  .ss-type-specimen tbody th { font-weight: 500; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ss-type-specimen td + td, .ss-type-specimen thead th:nth-child(n + 3) { border-left: 1px solid var(--border); }
+  .ss-type-specimen tbody :is(th, td) {
+    vertical-align: baseline;
+  }
+  .ss-type-specimen tbody th {
+    font-weight: 500;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ss-type-specimen td + td,
+  .ss-type-specimen thead th:nth-child(n + 3) {
+    border-left: 1px solid var(--border);
+  }
   /* The width under its device's name, so the header never runs past a narrow dock's edge. */
-  .ss-type-width { display: block; font-weight: 400; color: var(--text-3); }
+  .ss-type-width {
+    display: block;
+    font-weight: 400;
+    color: var(--text-3);
+  }
   /* The sample on the left, its size on a common right edge, so the sizes read down a column. */
-  .ss-type-cell { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px; }
-  .ss-type-sample { overflow: hidden; line-height: 1.1; white-space: nowrap; }
-  .ss-type-px { color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .ss-type-cell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 4px;
+  }
+  .ss-type-sample {
+    overflow: hidden;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .ss-type-px {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-align: right;
+  }
   /* Text styles: each one previewed in its own font, weight and (capped) size; the numbers open below. */
-  .ss-text-list { display: flex; flex-direction: column; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--border-strong); background: var(--raised); overflow: hidden; }
-  .ss-text + .ss-text { border-top: 1px solid var(--border); }
+  .ss-text-list {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-md);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .ss-text + .ss-text {
+    border-top: 1px solid var(--border);
+  }
   /* A row's head: the name in its own style with the reset beside it, then size, weight and font under it. The toggle's hit
      area covers the head (its ::after), so the whole row opens it; the reset sits above that area and stays its own button. */
-  .ss-text-head { position: relative; display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); grid-template-rows: auto auto; align-items: center; column-gap: 4px; row-gap: 2px; min-height: 48px; padding: 6px 10px 6px 30px; }
+  .ss-text-head {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 4px;
+    row-gap: 2px;
+    min-height: 48px;
+    padding: 6px 10px 6px 30px;
+  }
   /* The toggle's area is the whole head; its reset sits above it and keeps its own hover. */
-  .ss-text-head:has(> .ss-text-toggle:hover) { background: var(--hover); }
-  .ss-text-toggle { grid-column: 1; grid-row: 1; display: flex; min-width: 0; padding: 0; border: 0; background: none; text-align: left; color: var(--text); }
-  .ss-text-toggle::after { content: ''; position: absolute; inset: 0; }
-  .ss-text-toggle:focus-visible { outline: none; }
-  .ss-text-head:has(> .ss-text-toggle:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .ss-text-toggle > .disclosure-mark { position: absolute; left: 10px; top: 50%; margin-top: -7px; }
-  .ss-text-head > .reset-dot { grid-column: 2; grid-row: 1; position: relative; z-index: 1; }
+  .ss-text-head:has(> .ss-text-toggle:hover) {
+    background: var(--hover);
+  }
+  .ss-text-toggle {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    color: var(--text);
+  }
+  .ss-text-toggle::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .ss-text-toggle:focus-visible {
+    outline: none;
+  }
+  .ss-text-head:has(> .ss-text-toggle:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .ss-text-toggle > .disclosure-mark {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    margin-top: -7px;
+  }
+  .ss-text-head > .reset-dot {
+    grid-column: 2;
+    grid-row: 1;
+    position: relative;
+    z-index: 1;
+  }
   /* A long name of the owner's own wraps rather than losing the words that tell it apart. */
-  .ss-specimen { min-width: 0; line-height: 1.15; overflow-wrap: anywhere; }
-  .ss-text-meta { grid-column: 1 / -1; grid-row: 2; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .ss-field-name { font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .ss-field-name label { color: inherit; }
-  .ss-text-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--border); background: var(--panel-2); }
+  .ss-specimen {
+    min-width: 0;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .ss-text-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 12px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .ss-field-name {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .ss-field-name label {
+    color: inherit;
+  }
+  .ss-text-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--panel-2);
+  }
   /* Layout: preview · name · value, values flush with the right edge. Long values take their own line, under the name. */
-  .ss-token { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; }
-  .ss-token.wide { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 5px 0 8px; }
-  .ss-token:has(.ss-desc):not(.wide) { padding: 5px 0; align-items: flex-start; }
-  .ss-token.wide > :not(.ss-token-label) { margin-left: 48px; min-width: 0; }
-  .ss-token:not(.wide) .ss-size { align-items: flex-end; }
+  .ss-token {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+  }
+  .ss-token.wide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 5px 0 8px;
+  }
+  .ss-token:has(.ss-desc):not(.wide) {
+    padding: 5px 0;
+    align-items: flex-start;
+  }
+  .ss-token.wide > :not(.ss-token-label) {
+    margin-left: 48px;
+    min-width: 0;
+  }
+  .ss-token:not(.wide) .ss-size {
+    align-items: flex-end;
+  }
   /* A shadow's CSS, once opened, takes the full width under the row to be read whole; its fold's trigger stays put. */
-  .ss-token:has(.ss-css-area) .ss-size { display: contents; }
-  .ss-token .ss-size > .ss-css-area { grid-column: 1 / -1; width: auto; min-width: 0; margin-left: 48px; }
-  .ss-token.wide .ss-size > .input { width: 100%; }
-  .ss-text-body .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
+  .ss-token:has(.ss-css-area) .ss-size {
+    display: contents;
+  }
+  .ss-token .ss-size > .ss-css-area {
+    grid-column: 1 / -1;
+    width: auto;
+    min-width: 0;
+    margin-left: 48px;
+  }
+  .ss-token.wide .ss-size > .input {
+    width: 100%;
+  }
+  .ss-text-body .grid-2 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+  }
   /* Buttons: two samples on the site's own background, drawn as the theme draws a button, then the fields under them. */
-  .ss-btn-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px; border: 1px solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
-  .ss-btn-sample-btn { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 46px; padding: 0.7em 1.35em; border: 1px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ss-btn-sample-btn.secondary { border-color: color-mix(in srgb, currentColor 52%, transparent); }
-  .ss-btn-note { margin: -4px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
-  .ss-motion { gap: 10px; }
-  .ss-motion-source { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .ss-motion-source .reset-dot { vertical-align: middle; margin: -4px 0 -3px 2px; }
-  .ss-motion-source > span { color: var(--text); }
-  .ss-btn-fields { display: flex; flex-direction: column; gap: 10px; }
-  .ss-btn-fields .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
+  .ss-btn-sample {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 16px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  .ss-btn-sample-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    min-height: 46px;
+    padding: 0.7em 1.35em;
+    border: 1px solid transparent;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ss-btn-sample-btn.secondary {
+    border-color: color-mix(in srgb, currentColor 52%, transparent);
+  }
+  .ss-btn-note {
+    margin: -4px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .ss-motion {
+    gap: 10px;
+  }
+  .ss-motion-source {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .ss-motion-source .reset-dot {
+    vertical-align: middle;
+    margin: -4px 0 -3px 2px;
+  }
+  .ss-motion-source > span {
+    color: var(--text);
+  }
+  .ss-btn-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ss-btn-fields .grid-2 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+  }
   /* Fonts start their own part of Basics, after the brand colour and what it says. */
-  .ss-group > :not(.ss-font) + .ss-font { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .ss-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .ss-group-head .ss-css-toggle { font-weight: 500; }
+  .ss-group > :not(.ss-font) + .ss-font {
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .ss-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ss-group-head .ss-css-toggle {
+    font-weight: 500;
+  }
   /* Clear of the sticky head, as layout.css keeps the panel's controls. */
-  .ss-contrast-block { scroll-margin-top: 150px; }
+  .ss-contrast-block {
+    scroll-margin-top: 150px;
+  }
   /* No word left alone on a line in the panel's running text. */
-  .ss :is(.ss-desc, .ss-contrast-note, .ss-flag > span, .ss-theme-desc, .ss-size-note, .ss-custom-intro, .ss-custom-where, .ss-hover-note, .field-hint) { text-wrap: pretty; }
-  .ss-contrast-block:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-sm); }
-  .ss-size > .ss-border { align-self: stretch; }
-  .ss-token-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ss
+    :is(
+      .ss-desc,
+      .ss-contrast-note,
+      .ss-flag > span,
+      .ss-theme-desc,
+      .ss-size-note,
+      .ss-custom-intro,
+      .ss-custom-where,
+      .ss-hover-note,
+      .field-hint
+    ) {
+    text-wrap: pretty;
+  }
+  .ss-contrast-block:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+  }
+  .ss-size > .ss-border {
+    align-self: stretch;
+  }
+  .ss-token-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
   /* A described row keeps its measure beside the name, not floating by the second line. */
-  .ss-token:has(.ss-desc) .ss-token-label { align-items: flex-start; }
-  .ss-token:has(.ss-desc) .ss-preview:has(.ss-bar) { height: 20px; }
-  .ss-token-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .ss-preview { display: grid; place-items: center start; width: 40px; height: 32px; flex: none; }
+  .ss-token:has(.ss-desc) .ss-token-label {
+    align-items: flex-start;
+  }
+  .ss-token:has(.ss-desc) .ss-preview:has(.ss-bar) {
+    height: 20px;
+  }
+  .ss-token-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .ss-preview {
+    display: grid;
+    place-items: center start;
+    width: 40px;
+    height: 32px;
+    flex: none;
+  }
   /* A distance, drawn as a measure (|—|) as Your styles draws one, so a small step never reads as a stray bullet. */
-  .ss-bar { display: block; height: 8px; border: solid var(--text-3); border-width: 0 1.5px; background: linear-gradient(var(--border-control), var(--border-control)) center / 100% 2px no-repeat; }
-  .ss-corner { position: relative; display: block; width: 40px; height: 32px; overflow: hidden; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: 0 0 0 1px var(--border-strong); }
-  .ss-corner i { position: absolute; top: 8px; left: 10px; width: 60px; height: 60px; border: 2px solid var(--text-2); background: var(--raised); }
-  .ss-corner.pill { display: grid; place-items: center; }
-  .ss-corner.pill i { position: static; width: 24px; height: 13px; border-radius: 99px; }
-  .ss-well { position: relative; display: grid; place-items: center; width: 40px; height: 32px; overflow: hidden; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--border-strong); }
+  .ss-bar {
+    display: block;
+    height: 8px;
+    border: solid var(--text-3);
+    border-width: 0 1.5px;
+    background: linear-gradient(var(--border-control), var(--border-control)) center / 100% 2px no-repeat;
+  }
+  .ss-corner {
+    position: relative;
+    display: block;
+    width: 40px;
+    height: 32px;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .ss-corner i {
+    position: absolute;
+    top: 8px;
+    left: 10px;
+    width: 60px;
+    height: 60px;
+    border: 2px solid var(--text-2);
+    background: var(--raised);
+  }
+  .ss-corner.pill {
+    display: grid;
+    place-items: center;
+  }
+  .ss-corner.pill i {
+    position: static;
+    width: 24px;
+    height: 13px;
+    border-radius: 99px;
+  }
+  .ss-well {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 32px;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
   /* Drawn larger and scaled down, so a shadow's real offsets and spread survive the small sample. */
-  .ss-well i { position: absolute; top: 42%; left: 50%; display: block; width: 64px; height: 40px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08); transform: translate(-50%, -50%) scale(0.4); }
+  .ss-well i {
+    position: absolute;
+    top: 42%;
+    left: 50%;
+    display: block;
+    width: 64px;
+    height: 40px;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+    transform: translate(-50%, -50%) scale(0.4);
+  }
   /* Shadows at half size rather than two-fifths, on a card high in its well, so their offsets and blur tell them apart. */
-  .ss-well.shadow i { top: 42%; width: 100px; height: 56px; border-radius: 10px; transform: translate(-50%, -50%) scale(0.28); }
-  .ss-well i[style*='border'] { top: 50%; width: 24px; height: 15px; border-radius: 3px; transform: translate(-50%, -50%); }
+  .ss-well.shadow i {
+    top: 42%;
+    width: 100px;
+    height: 56px;
+    border-radius: 10px;
+    transform: translate(-50%, -50%) scale(0.28);
+  }
+  .ss-well i[style*='border'] {
+    top: 50%;
+    width: 24px;
+    height: 15px;
+    border-radius: 3px;
+    transform: translate(-50%, -50%);
+  }
   /* Size fields: pixels for an owner, with the CSS itself one step away. */
-  .ss-size { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-  .ss-size-pair { display: flex; align-items: flex-end; gap: 8px; }
-  .ss-num { display: inline-grid; grid-template-columns: 58px auto; align-items: center; column-gap: 5px; }
-  .ss-num .input { text-align: right; font-variant-numeric: tabular-nums; }
-  .ss-num-label { grid-column: 1 / -1; padding-bottom: 3px; font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .ss-unit { font-size: 12px; color: var(--text-3); }
-  .ss-size-to { padding-bottom: 5px; font-size: 12px; color: var(--text-3); }
-  .ss-size > .input { width: 100%; }
-  .ss-size-note { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; font-size: 12px; color: var(--text-3); }
-  .ss-css-toggle { min-height: 24px; font-size: 12px; white-space: nowrap; }
+  .ss-size {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+  }
+  .ss-size-pair {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .ss-num {
+    display: inline-grid;
+    grid-template-columns: 58px auto;
+    align-items: center;
+    column-gap: 5px;
+  }
+  .ss-num .input {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .ss-num-label {
+    grid-column: 1 / -1;
+    padding-bottom: 3px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .ss-unit {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .ss-size-to {
+    padding-bottom: 5px;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .ss-size > .input {
+    width: 100%;
+  }
+  .ss-size-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .ss-css-toggle {
+    min-height: 24px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
   /* CSS is the way out, not the way in: the escape hatch stays quiet until pointed at. */
-  .ss .ss-css-toggle { color: var(--text-2); text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
-  .ss .ss-css-toggle:hover { color: var(--accent-text); text-decoration-color: currentColor; }
-  .ss-size-error { color: var(--red); }
-  .ss-css-area { min-height: 52px; font-size: 12px; }
-  .ss-theme-use { margin: 0; font-size: 12px; color: var(--text-2); }
-  .ss-border { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: center; }
-  .ss-border > select:last-child { grid-column: 1 / -1; }
-  .ss-border .ss-num { grid-template-columns: 44px auto; }
+  .ss .ss-css-toggle {
+    color: var(--text-2);
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  }
+  .ss .ss-css-toggle:hover {
+    color: var(--accent-text);
+    text-decoration-color: currentColor;
+  }
+  .ss-size-error {
+    color: var(--red);
+  }
+  .ss-css-area {
+    min-height: 52px;
+    font-size: 12px;
+  }
+  .ss-theme-use {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .ss-border {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px;
+    align-items: center;
+  }
+  .ss-border > select:last-child {
+    grid-column: 1 / -1;
+  }
+  .ss-border .ss-num {
+    grid-template-columns: 44px auto;
+  }
   /* ---------- The Not-found page ---------- */
   /* The page as it reads with the wording above: a small page, centred like the built one, in the site's language. */
-  .nf-preview { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 0; }
-  .nf-preview > .ss-group-label { min-height: 0; padding: 0; }
+  .nf-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 2px 0 0;
+  }
+  .nf-preview > .ss-group-label {
+    min-height: 0;
+    padding: 0;
+  }
   /* Site visibility's password field and its button, on one line (#2618). */
-  .ss-password-row { display: flex; align-items: center; gap: 8px; }
-  .ss-password-row > .input { flex: 1; min-width: 0; }
-  .nf-page { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 16px 16px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); text-align: center; }
-  .nf-heading { font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
-  .nf-message { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
-  .nf-link { margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-  .nf-search { display: flex; flex-direction: column; align-self: stretch; gap: 3px; margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .nf-search-label { overflow-wrap: anywhere; }
-  .nf-search-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
-  .nf-search-input { flex: 1 1 8rem; min-width: 0; min-height: 24px; border: 1px solid var(--border-control); border-radius: var(--r-sm); }
-  .nf-search-button { max-width: 100%; padding: 2px 8px; border: 1px solid var(--border-control); border-radius: var(--r-sm); color: var(--text); overflow-wrap: anywhere; }
-  .nf-links-shown { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; max-width: 100%; margin: 0; padding: 0; list-style: none; }
-  .nf-links-shown .nf-link { min-width: 0; overflow-wrap: anywhere; }
+  .ss-password-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ss-password-row > .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .nf-page {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 18px 16px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    text-align: center;
+  }
+  .nf-heading {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .nf-message {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .nf-link {
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .nf-search {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    gap: 3px;
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .nf-search-label {
+    overflow-wrap: anywhere;
+  }
+  .nf-search-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+  }
+  .nf-search-input {
+    flex: 1 1 8rem;
+    min-width: 0;
+    min-height: 24px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+  }
+  .nf-search-button {
+    max-width: 100%;
+    padding: 2px 8px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .nf-links-shown {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 12px;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .nf-links-shown .nf-link {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* Its ways on: the preview button, the search switch, and its other links, each a row of destination, label and actions. */
-  .nf-recovery { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-top: 4px; }
-  .nf-recovery > .btn { align-self: flex-start; }
-  .nf-links { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-  .nf-links:empty { display: none; }
-  .nf-link-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); }
-  .nf-link-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-  .nf-add-link { align-self: flex-start; margin-top: 6px; }
+  .nf-recovery {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin-top: 4px;
+  }
+  .nf-recovery > .btn {
+    align-self: flex-start;
+  }
+  .nf-links {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .nf-links:empty {
+    display: none;
+  }
+  .nf-link-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+  }
+  .nf-link-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .nf-add-link {
+    align-self: flex-start;
+    margin-top: 6px;
+  }
   /* A closed site setting's summary (a public address can be long) stays on its line, cut short, beside a whole title. */
-  .ss .section-head { white-space: nowrap; }
-  .ss .section-head svg.chev { flex: none; }
-  .ss .section-head .scope { min-width: 0; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; }
+  .ss .section-head {
+    white-space: nowrap;
+  }
+  .ss .section-head svg.chev {
+    flex: none;
+  }
+  .ss .section-head .scope {
+    min-width: 0;
+    padding-left: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* Your styles: a card of summary rows, as Text styles is. Each row is its sample, name, kind and value, then whether it
      is used and its remove; it opens to edit, its fields on --panel-2 below. */
-  .ss-custom { display: flex; flex-direction: column; gap: 12px; }
-  .ss-custom-intro { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .ss-custom-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--border-strong); background: var(--raised); overflow: hidden; }
-  .ss-custom-row + .ss-custom-row { border-top: 1px solid var(--border); }
-  .ss-custom-head { display: flex; align-items: flex-start; gap: 2px; padding-right: 8px; }
-  .ss-custom-head:has(.ss-custom-toggle:hover) { background: var(--hover); }
+  .ss-custom {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ss-custom-intro {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .ss-custom-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-radius: var(--r-md);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .ss-custom-row + .ss-custom-row {
+    border-top: 1px solid var(--border);
+  }
+  .ss-custom-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+    padding-right: 8px;
+  }
+  .ss-custom-head:has(.ss-custom-toggle:hover) {
+    background: var(--hover);
+  }
   /* Just added: brought into view and marked for a moment, since it lands among its own kind. */
-  .ss-custom-row.fresh .ss-custom-head { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-  @media (prefers-reduced-motion: no-preference) { .ss-custom-head { transition: background 600ms, box-shadow 600ms; } }
-  .ss-custom-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 4px 6px 8px; border: 0; background: none; text-align: left; color: var(--text); outline-offset: -2px; }
-  .ss-custom-spec { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .ss-custom-row.fresh .ss-custom-head {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ss-custom-head {
+      transition:
+        background 600ms,
+        box-shadow 600ms;
+    }
+  }
+  .ss-custom-toggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 6px 4px 6px 8px;
+    border: 0;
+    background: none;
+    text-align: left;
+    color: var(--text);
+    outline-offset: -2px;
+  }
+  .ss-custom-spec {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
   /* The name and whether it is used share the first line; the details take the full width under both. */
-  .ss-custom-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-  .ss-custom-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-  .ss-custom-uses { flex: none; }
+  .ss-custom-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ss-custom-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .ss-custom-uses {
+    flex: none;
+  }
   /* Each detail breaks whole; the dot trails the one before it, so a line never starts with one. */
-  .ss-custom-meta { display: flex; flex-wrap: wrap; column-gap: 4px; font-size: 12px; line-height: 1.4; color: var(--text-3); }
-  .ss-custom-meta > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ss-custom-meta > span:not(:last-child)::after { content: ' ·'; }
-  .ss-custom-meta .mono { font-size: 11.5px; color: var(--text-2); }
+  .ss-custom-meta {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 4px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-3);
+  }
+  .ss-custom-meta > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ss-custom-meta > span:not(:last-child)::after {
+    content: ' ·';
+  }
+  .ss-custom-meta .mono {
+    font-size: 11.5px;
+    color: var(--text-2);
+  }
   /* On the name's first line, beside the badge, however many lines the row takes. */
-  .ss-custom-remove-toggle { flex: none; margin-top: 5px; }
-  .ss-custom-remove-toggle[aria-expanded='true'] { background: var(--red-soft); color: var(--red-ink); }
-  .ss-custom-mark { display: grid; place-items: center; width: 26px; height: 26px; flex: none; overflow: hidden; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong); font-size: 14px; line-height: 1; color: var(--text); }
-  .ss-custom-mark.color i { width: 100%; height: 100%; }
+  .ss-custom-remove-toggle {
+    flex: none;
+    margin-top: 5px;
+  }
+  .ss-custom-remove-toggle[aria-expanded='true'] {
+    background: var(--red-soft);
+    color: var(--red-ink);
+  }
+  .ss-custom-mark {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    flex: none;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    font-size: 14px;
+    line-height: 1;
+    color: var(--text);
+  }
+  .ss-custom-mark.color i {
+    width: 100%;
+    height: 100%;
+  }
   /* A measure, |—|, so a size reads as a distance rather than a minus sign. */
-  .ss-custom-mark.space i, .ss-custom-mark.container i { width: 14px; height: 8px; border: solid var(--text-2); border-width: 0 2px; background: linear-gradient(var(--text-2), var(--text-2)) center / 100% 2px no-repeat; }
-  .ss-custom-mark.radius { place-items: start; }
-  .ss-custom-mark.radius i { width: 40px; height: 40px; margin: 7px 0 0 7px; border: 2px solid var(--text-2); }
-  .ss-custom-mark.shadow i { width: 14px; height: 10px; border-radius: 3px; background: var(--raised); }
-  .ss-custom-mark.border i { width: 16px; height: 12px; border-radius: 3px; color: var(--text-2); }
-  .ss-custom-body:not([hidden]) { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px 30px; border-top: 1px solid var(--border); background: var(--panel-2); }
-  .ss-custom-text { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .ss-custom-linked { display: block; padding: 5px 0; line-height: 1.4; overflow-wrap: anywhere; font-size: 12px; color: var(--text-2); }
-  .ss-custom-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .ss-custom-stack .link-btn { min-height: 24px; font-size: 12px; }
-  .ss-custom-stack .input { width: 100%; }
-  .ss-custom-value { display: flex; align-items: center; gap: 6px; }
-  .ss-custom-value .input { flex: 1; min-width: 0; }
+  .ss-custom-mark.space i,
+  .ss-custom-mark.container i {
+    width: 14px;
+    height: 8px;
+    border: solid var(--text-2);
+    border-width: 0 2px;
+    background: linear-gradient(var(--text-2), var(--text-2)) center / 100% 2px no-repeat;
+  }
+  .ss-custom-mark.radius {
+    place-items: start;
+  }
+  .ss-custom-mark.radius i {
+    width: 40px;
+    height: 40px;
+    margin: 7px 0 0 7px;
+    border: 2px solid var(--text-2);
+  }
+  .ss-custom-mark.shadow i {
+    width: 14px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--raised);
+  }
+  .ss-custom-mark.border i {
+    width: 16px;
+    height: 12px;
+    border-radius: 3px;
+    color: var(--text-2);
+  }
+  .ss-custom-body:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px 12px 30px;
+    border-top: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .ss-custom-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .ss-custom-linked {
+    display: block;
+    padding: 5px 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .ss-custom-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .ss-custom-stack .link-btn {
+    min-height: 24px;
+    font-size: 12px;
+  }
+  .ss-custom-stack .input {
+    width: 100%;
+  }
+  .ss-custom-value {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ss-custom-value .input {
+    flex: 1;
+    min-width: 0;
+  }
   /* Removing a style that is in use: what happens where it is used, then the destructive action, in a card ringed in red. */
-  .ss-custom-remove { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--red); }
-  .ss-custom-remove-actions { display: flex; gap: 6px; }
-  .ss-custom-where { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text); }
-  .ss-custom-where strong { font-weight: 600; }
-  .ss-new-style { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--panel-2); }
-  .ss-new-title { font-size: 12px; font-weight: 600; color: var(--text); }
-  .ss-new-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-  .ss-new-needs, .ss-new-added { font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .ss-new-added { flex-basis: 100%; }
-  .ss-custom-used-in { margin: 0; }
-  .ss-custom-used-in strong { font-weight: 600; color: var(--text); }
+  .ss-custom-remove {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--red);
+  }
+  .ss-custom-remove-actions {
+    display: flex;
+    gap: 6px;
+  }
+  .ss-custom-where {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .ss-custom-where strong {
+    font-weight: 600;
+  }
+  .ss-new-style {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .ss-new-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ss-new-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .ss-new-needs,
+  .ss-new-added {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .ss-new-added {
+    flex-basis: 100%;
+  }
+  .ss-custom-used-in {
+    margin: 0;
+  }
+  .ss-custom-used-in strong {
+    font-weight: 600;
+    color: var(--text);
+  }
 
   /* ---------- Redirects (RedirectsManager.tsx), in Site settings' Redirects card ---------- */
-  .so-redirects-fields { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .so-redirects-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
   /* The head (how many, what needs attention, Add redirect, the find box) stays in view as a long list scrolls, over the
      card's own fill, from edge to edge of the card. */
-  .so-redirects-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; margin: -14px -16px 0; padding: 14px 16px 0; background: var(--raised); }
+  .so-redirects-bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: -14px -16px 0;
+    padding: 14px 16px 0;
+    background: var(--raised);
+  }
   /* The card rounds the head's corners, so a ringed row passing behind it once it is stuck shows through no corner. */
-  .ssv-card:has(> .so-redirects-fields) { overflow: clip; }
-  .so-redirects-fields:has(> :is(.so-redirects, .so-redirects-none, .so-redirect-form)) .so-redirects-bar { padding-bottom: 11px; border-bottom: 1px solid var(--border); }
-  .so-redirects-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
-  .so-redirects-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
-  .so-redirects-count { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .ssv-card:has(> .so-redirects-fields) {
+    overflow: clip;
+  }
+  .so-redirects-fields:has(> :is(.so-redirects, .so-redirects-none, .so-redirect-form)) .so-redirects-bar {
+    padding-bottom: 11px;
+    border-bottom: 1px solid var(--border);
+  }
+  .so-redirects-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 28px;
+  }
+  .so-redirects-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    min-width: 0;
+  }
+  .so-redirects-count {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
   /* What needs attention, each with its glyph in its tone, in words as well. */
-  .so-redirects-tally { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-  .so-redirects-n { margin-left: 2px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .so-redirects-sep { color: var(--text-3); }
-  .so-redirects-held { margin: -4px 0 0; }
-  .so-redirects-tally svg { width: 13px; height: 13px; flex: none; }
-  .so-redirects-tally.is-error { color: var(--red-ink); }
-  .so-redirects-tally.is-warning { color: var(--amber); }
-  .so-redirect-find { display: flex; align-items: center; gap: 8px; }
-  .so-redirect-search.search { flex: 1; min-width: 0; margin: 0; }
+  .so-redirects-tally {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .so-redirects-n {
+    margin-left: 2px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .so-redirects-sep {
+    color: var(--text-3);
+  }
+  .so-redirects-held {
+    margin: -4px 0 0;
+  }
+  .so-redirects-tally svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  .so-redirects-tally.is-error {
+    color: var(--red-ink);
+  }
+  .so-redirects-tally.is-warning {
+    color: var(--amber);
+  }
+  .so-redirect-find {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .so-redirect-search.search {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
   /* One clear control: the app's own (.search-clear), not the field's native one beside it. */
-  .so-redirect-search input::-webkit-search-cancel-button { display: none; }
-  .so-redirects-empty { margin: -4px 0 0; max-width: 54ch; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
-  .so-redirects-none { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 0; font-size: 12px; color: var(--text-2); }
-  .so-redirects-none .link-btn { min-height: 24px; font-size: 12px; }
-  .so-redirect-form .field-error .link-btn { font: inherit; }
+  .so-redirect-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .so-redirects-empty {
+    margin: -4px 0 0;
+    max-width: 54ch;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .so-redirects-none {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 2px 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .so-redirects-none .link-btn {
+    min-height: 24px;
+    font-size: 12px;
+  }
+  .so-redirect-form .field-error .link-btn {
+    font: inherit;
+  }
 
   /* Rows, not boxes: an even rule above each but the first. A row with a problem takes a full ring in its tone (never an
      edge bar, which bends on the rounded card), drawn out into the card's margin so its words keep the list's edges. */
-  .so-redirects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .so-redirects {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
   /* Straight under the head, the first row's own padding is its space: the card's gap would double it. */
-  .so-redirects-bar + .so-redirects { margin-top: -12px; }
-  .so-redirect { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
-  .so-redirect:first-child { border-top: 0; }
-  .so-redirect:is(.has-warning, .has-error, .is-editing) { margin: 4px -10px; padding: 10px; border-top: 0; border-radius: var(--r-sm); }
-  .so-redirect:is(.has-warning, .has-error, .is-editing) + .so-redirect { border-top: 0; }
-  .so-redirect:last-child { margin-bottom: 0; }
+  .so-redirects-bar + .so-redirects {
+    margin-top: -12px;
+  }
+  .so-redirect {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+  .so-redirect:first-child {
+    border-top: 0;
+  }
+  .so-redirect:is(.has-warning, .has-error, .is-editing) {
+    margin: 4px -10px;
+    padding: 10px;
+    border-top: 0;
+    border-radius: var(--r-sm);
+  }
+  .so-redirect:is(.has-warning, .has-error, .is-editing) + .so-redirect {
+    border-top: 0;
+  }
+  .so-redirect:last-child {
+    margin-bottom: 0;
+  }
   /* A ringed first row stands clear of the head's rule, as the rows below stand clear of each other. */
-  .so-redirects-bar + .so-redirects > .so-redirect:first-child:is(.has-warning, .has-error, .is-editing) { margin-top: 8px; }
+  .so-redirects-bar + .so-redirects > .so-redirect:first-child:is(.has-warning, .has-error, .is-editing) {
+    margin-top: 8px;
+  }
   /* A control focused in the list (after a save, a removal, or from Project health) is never left under the head. */
-  .so-redirects-fields :is(.so-redirects, .so-redirect-form) :is(button, input, select, [tabindex]) { scroll-margin: 120px 0 64px; }
-  .so-redirect.has-warning { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 75%, transparent); }
-  .so-redirect.has-error { box-shadow: inset 0 0 0 1px var(--red); }
+  .so-redirects-fields :is(.so-redirects, .so-redirect-form) :is(button, input, select, [tabindex]) {
+    scroll-margin: 120px 0 64px;
+  }
+  .so-redirect.has-warning {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 75%, transparent);
+  }
+  .so-redirect.has-error {
+    box-shadow: inset 0 0 0 1px var(--red);
+  }
   /* The row being changed: a fill, not a ring, so it never reads as a problem. */
-  .so-redirect.is-editing { background: var(--panel-2); scroll-margin: 104px 0 56px; }
-  .so-redirect-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .so-redirect.is-editing {
+    background: var(--panel-2);
+    scroll-margin: 104px 0 56px;
+  }
+  .so-redirect-main {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   /* Old address → where it goes: the old address in the addresses' type, the destination as one piece after the arrow,
      so a long one wraps as a whole, arrow first, rather than continuing under the old address. */
-  .so-redirect-route { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 13px; line-height: 20px; color: var(--text); }
-  .so-redirect-route code, .so-redirect-problem code { font-family: var(--mono); }
-  .so-redirect-from { font-size: 12.5px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; min-width: 0; }
-  .so-redirect-to { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
-  .so-redirect-arrow { width: 13px; height: 13px; flex: none; align-self: flex-start; margin-top: 4px; color: var(--text-2); }
-  .so-redirect-dest { min-width: 0; overflow-wrap: anywhere; }
+  .so-redirect-route {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .so-redirect-route code,
+  .so-redirect-problem code {
+    font-family: var(--mono);
+  }
+  .so-redirect-from {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .so-redirect-to {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  .so-redirect-arrow {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    align-self: flex-start;
+    margin-top: 4px;
+    color: var(--text-2);
+  }
+  .so-redirect-dest {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* A page's address after its title moves to the next line whole rather than splitting there. */
-  .so-redirect-dest:not(.is-path) > code { display: inline-block; max-width: 100%; }
-  .so-redirect-root { color: var(--text-2); }
-  .so-redirect-match { margin: 0 -1px; padding: 0 1px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; }
-  .so-redirect-dest code { font-size: 12px; color: var(--text-2); }
-  .so-redirect-dest.is-path code { font-size: 12.5px; color: var(--text); }
-  .so-redirect-gone { color: var(--text-2); font-style: italic; }
-  .so-redirect-meta { font-size: 12px; line-height: 20px; color: var(--text-3); }
-  .so-redirect-meta .badge { height: 18px; margin-left: 2px; padding: 0 6px; }
+  .so-redirect-dest:not(.is-path) > code {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .so-redirect-root {
+    color: var(--text-2);
+  }
+  .so-redirect-match {
+    margin: 0 -1px;
+    padding: 0 1px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: inherit;
+  }
+  .so-redirect-dest code {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .so-redirect-dest.is-path code {
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .so-redirect-gone {
+    color: var(--text-2);
+    font-style: italic;
+  }
+  .so-redirect-meta {
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--text-3);
+  }
+  .so-redirect-meta .badge {
+    height: 18px;
+    margin-left: 2px;
+    padding: 0 6px;
+  }
   /* A problem leads with its glyph in its tone; its words are the row's quieter text, so the old address stays first. */
   /* Under the route and the buttons, across the whole row: a lead wraps at the row's width, editing or not. */
-  .so-redirect-problems { order: 2; flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; margin-top: -2px; min-width: 0; }
-  .so-redirect-problem .link-btn { font: inherit; }
-  .so-redirect-problem { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; text-wrap: pretty; }
-  .so-redirect-problem svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
-  .so-redirect-problem.is-error svg { color: var(--red-ink); }
-  .so-redirect-problem.is-warning svg { color: var(--amber); }
-  .so-redirect-problem code { font-size: 11.5px; color: var(--text); }
+  .so-redirect-problems {
+    order: 2;
+    flex-basis: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: -2px;
+    min-width: 0;
+  }
+  .so-redirect-problem .link-btn {
+    font: inherit;
+  }
+  .so-redirect-problem {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .so-redirect-problem svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+  }
+  .so-redirect-problem.is-error svg {
+    color: var(--red-ink);
+  }
+  .so-redirect-problem.is-warning svg {
+    color: var(--amber);
+  }
+  .so-redirect-problem code {
+    font-size: 11.5px;
+    color: var(--text);
+  }
   /* Edit and Remove on the old address's line; Remove the quieter of the two. */
-  .so-redirect-buttons { order: 1; display: flex; gap: 4px; margin: -3px 0 -3px auto; }
+  .so-redirect-buttons {
+    order: 1;
+    display: flex;
+    gap: 4px;
+    margin: -3px 0 -3px auto;
+  }
 
-  .so-redirect-form { flex-basis: 100%; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .so-redirect-form.is-new { padding: 12px 14px 14px; border-radius: var(--r-md); background: var(--panel-2); }
-  .so-redirect .so-redirect-form { order: 3; padding-top: 10px; border-top: 1px solid var(--border); }
-  .so-redirect-form-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 20px; color: var(--text); }
-  .so-redirect-form-note { margin: 0; }
-  .so-redirect-path-input { font-family: var(--mono); font-size: 12.5px; }
-  .so-redirect-kinds { display: flex; flex-direction: column; gap: 5px; }
-  .so-redirect-type-hint { margin: 1px 0 0; }
-  .so-redirect-actions { display: flex; justify-content: flex-end; gap: 6px; }
-  .so-redirect-form-remove { margin: 0 auto 0 -9px; }
+  .so-redirect-form {
+    flex-basis: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .so-redirect-form.is-new {
+    padding: 12px 14px 14px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .so-redirect .so-redirect-form {
+    order: 3;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .so-redirect-form-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .so-redirect-form-note {
+    margin: 0;
+  }
+  .so-redirect-path-input {
+    font-family: var(--mono);
+    font-size: 12.5px;
+  }
+  .so-redirect-kinds {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .so-redirect-type-hint {
+    margin: 1px 0 0;
+  }
+  .so-redirect-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .so-redirect-form-remove {
+    margin: 0 auto 0 -9px;
+  }
   /* A typed destination the website would leave out, said before saving: glyph in its tone, words in the hint's. */
-  .so-redirect-left-out { display: inline-flex; align-items: flex-start; gap: 6px; }
-  .so-redirect-left-out svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--amber); }
-  .so-redirect-left-out.is-error svg { color: var(--red-ink); }
-  .so-redirect-left-out code { font-family: var(--mono); font-size: 11.5px; color: var(--text); }
+  .so-redirect-left-out {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .so-redirect-left-out svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--amber);
+  }
+  .so-redirect-left-out.is-error svg {
+    color: var(--red-ink);
+  }
+  .so-redirect-left-out code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+  }
   /* Under the list: how a Node.js server answers them. */
-  .so-redirects-node { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.45; color: var(--text-3); text-wrap: pretty; }
-  .so-redirects:not(:has(> .so-redirect:last-child:is(.has-warning, .has-error, .is-editing))) + .so-redirects-node { margin-top: -10px; }
+  .so-redirects-node {
+    margin: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-3);
+    text-wrap: pretty;
+  }
+  .so-redirects:not(:has(> .so-redirect:last-child:is(.has-warning, .has-error, .is-editing))) + .so-redirects-node {
+    margin-top: -10px;
+  }
 
   /* ---------- Integrations and Custom code (SiteCode.tsx) ---------- */
   /* The fields themselves are the app's code fields (primitives.css, Code fields). */
-  .site-code-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
+  .site-code-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
   /* What the website does meanwhile, on a line of its own under the reason. */
-  .site-code-saved { display: block; margin-top: 2px; }
-  .site-integration { display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: var(--r-md); background: var(--panel-2); }
-  .site-integration-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-  .site-integration-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--text); }
-  .site-integration-summary { font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--text-2); }
-  .site-integration-links { display: flex; flex-direction: column; gap: 4px; }
-  .site-integration-setup { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .site-integration-link-row { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-  .site-integration-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
-  .site-integration-link > svg { flex: none; }
-  .site-integration-add { display: flex; flex-direction: column; gap: 8px; }
-  .site-integration-actions { display: flex; justify-content: flex-end; gap: 6px; }
-  .site-integration[hidden], .site-integration-group[hidden] { display: none; }
-  .site-integration-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .site-integration-search { position: relative; display: flex; flex: 1 1 200px; align-items: center; min-width: 0; }
-  .site-integration-search > svg { position: absolute; left: 10px; width: 14px; height: 14px; color: var(--text-3); pointer-events: none; }
-  .site-integration-search .input { flex: 1; min-width: 0; padding-left: 30px; }
-  .site-integration-group { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
-  .site-integration-group h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
-  .site-integration-group p { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
-  .site-integration-none { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-2); }
-  .site-integration-none p { margin: 0; }
+  .site-code-saved {
+    display: block;
+    margin-top: 2px;
+  }
+  .site-integration {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .site-integration-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .site-integration-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .site-integration-summary {
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .site-integration-links {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .site-integration-setup {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .site-integration-link-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .site-integration-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .site-integration-link > svg {
+    flex: none;
+  }
+  .site-integration-add {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .site-integration-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .site-integration[hidden],
+  .site-integration-group[hidden] {
+    display: none;
+  }
+  .site-integration-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .site-integration-search {
+    position: relative;
+    display: flex;
+    flex: 1 1 200px;
+    align-items: center;
+    min-width: 0;
+  }
+  .site-integration-search > svg {
+    position: absolute;
+    left: 10px;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .site-integration-search .input {
+    flex: 1;
+    min-width: 0;
+    padding-left: 30px;
+  }
+  .site-integration-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-top: 6px;
+  }
+  .site-integration-group h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .site-integration-group p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .site-integration-none {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .site-integration-none p {
+    margin: 0;
+  }
 
   /* ---------- AI agents (AgentDiscovery.tsx) ---------- */
   /* Plain names first; the file or standard each writes follows as secondary text. The index's summary and preview
      sit under its switch, indented on a rule, because nothing else in the section uses them. */
-  .agents-intro { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .agents-tech { font-family: var(--mono); font-size: 11px; color: var(--text-2); white-space: nowrap; }
-  .agents-feature { display: flex; flex-direction: column; }
-  .agents-sub { display: flex; flex-direction: column; gap: 11px; margin: 10px 0 2px 1px; padding-left: 12px; border-left: 2px solid var(--border); }
-  .agents-copy { height: 22px; margin: -3px -6px -3px 0; padding: 0 6px; gap: 4px; font-weight: 500; color: var(--text-2); }
-  .agents-copy svg { width: 13px; height: 13px; }
-  .agents-file { display: flex; flex-direction: column; gap: 6px; }
-  .agents-file-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
-  .agents-file-body:not([hidden]) { display: flex; flex-direction: column; gap: 6px; }
+  .agents-intro {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .agents-tech {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .agents-feature {
+    display: flex;
+    flex-direction: column;
+  }
+  .agents-sub {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    margin: 10px 0 2px 1px;
+    padding-left: 12px;
+    border-left: 2px solid var(--border);
+  }
+  .agents-copy {
+    height: 22px;
+    margin: -3px -6px -3px 0;
+    padding: 0 6px;
+    gap: 4px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .agents-copy svg {
+    width: 13px;
+    height: 13px;
+  }
+  .agents-file {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .agents-file-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 22px;
+  }
+  .agents-file-body:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
   /* A short file sized to its lines (the shared code view is a tall pane), its long lines wrapped. */
-  .code-view.agents-preview { height: auto; max-height: 280px; padding: 10px 12px; font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .code-view.agents-preview {
+    height: auto;
+    max-height: 280px;
+    padding: 10px 12px;
+    font-size: 11.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 
   /* ---------- Site search (SiteSearchFields.tsx) ---------- */
   /* What Upstash search needs, then the two places it is set up, as links out. */
-  .site-search-setup { display: flex; flex-direction: column; gap: 6px; }
-  .site-search-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-  .site-search-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
-  .site-search-link > svg { flex: none; }
+  .site-search-setup {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .site-search-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .site-search-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .site-search-link > svg {
+    flex: none;
+  }
 
   /* ---------- Visitor text (VisitorText.tsx) ---------- */
   /* Each wording is a row of its own: name (with its reset while changed), field, then what it is. Rows stand apart so
      a note never reads as the next row's. */
-  .vt-find { display: flex; flex-direction: column; gap: 5px; }
-  .vt-tools { display: flex; align-items: center; gap: 8px; }
-  .vt-search.search { flex: 1; min-width: 0; margin: 0; }
-  .vt-group.ss-group { gap: 14px; }
-  .vt-group > .ss-group-label { padding-bottom: 0; }
-  .vt-label { display: flex; align-items: center; gap: 2px; min-height: 22px; }
-  .vt-label .reset-dot { margin: -2px 0; }
-  .vt-field .field-hint > span { display: block; margin-top: 3px; }
-  .vt-fills code { margin-left: 4px; font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+  .vt-find {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .vt-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .vt-search.search {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .vt-group.ss-group {
+    gap: 14px;
+  }
+  .vt-group > .ss-group-label {
+    padding-bottom: 0;
+  }
+  .vt-label {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 22px;
+  }
+  .vt-label .reset-dot {
+    margin: -2px 0;
+  }
+  .vt-field .field-hint > span {
+    display: block;
+    margin-top: 3px;
+  }
+  .vt-fills code {
+    margin-left: 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
+  }
   /* A single line that wraps: as tall as an input, growing with its text or its built-in wording, never dragged. */
-  .textarea.vt-input { min-height: 30px; padding: 5px 9px; line-height: 18px; resize: none; }
-  .vt-field .field-counted > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) { padding-right: calc(var(--count-ch) * 1ch + 18px); }
-  .vt-fallback-text { color: var(--text-2); overflow-wrap: anywhere; }
-  .vt-results { display: flex; flex-direction: column; gap: 11px; }
+  .textarea.vt-input {
+    min-height: 30px;
+    padding: 5px 9px;
+    line-height: 18px;
+    resize: none;
+  }
+  .vt-field .field-counted > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
+    padding-right: calc(var(--count-ch) * 1ch + 18px);
+  }
+  .vt-fallback-text {
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .vt-results {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
   /* While filtering, the list keeps a screen's height, so the find box stays where it was as results shrink. */
-  .vt-results.filtering { min-height: 70vh; }
-  .vt-empty { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 4px 0; font-size: 12px; color: var(--text-2); }
+  .vt-results.filtering {
+    min-height: 70vh;
+  }
+  .vt-empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    padding: 4px 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* The colour rows' "Show all" for a flag, said once below the flags rather than on each. */
-  .ss-flag-all { margin: 0; }
+  .ss-flag-all {
+    margin: 0;
+  }
 }

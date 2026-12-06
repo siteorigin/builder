@@ -34,13 +34,19 @@ async function broken() {
   let s: ProjectState = createStarterState('business', 'Render Errors', false);
   const owner = { kind: 'page' as const, id: s.site.homePageId };
   const names = (await codeContractNames(BROKEN))!;
-  const made = applyOperations(s, [{ type: 'component.createCode', name: 'Nested value', source: BROKEN, properties: {} } as EditOperation], { codeNames: () => names });
+  const made = applyOperations(
+    s,
+    [{ type: 'component.createCode', name: 'Nested value', source: BROKEN, properties: {} } as EditOperation],
+    { codeNames: () => names }
+  );
   const defId = made.results[0].definitionId as string;
   s = made.state;
   const placed = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 1, definitionId: defId } as EditOperation]);
   // Placed again at the end: each placement's note is a snippet of its own in the page's file.
   const end = placed.state.pages[s.site.homePageId].rootIds.length;
-  const again = applyOperations(placed.state, [{ type: 'node.insert', owner, parentId: null, index: end, definitionId: defId } as EditOperation]);
+  const again = applyOperations(placed.state, [
+    { type: 'node.insert', owner, parentId: null, index: end, definitionId: defId } as EditOperation
+  ]);
   return { s: again.state, defId, nodeId: placed.results[0].nodeId as string, againId: again.results[0].nodeId as string };
 }
 
@@ -62,7 +68,9 @@ async function serverSite(s: ProjectState, instrument: boolean) {
     if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
-    const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true, css: 'external' }).js.code : source;
+    const code = path.endsWith('.svelte')
+      ? compile(source, { filename: path, generate: 'server', runes: true, css: 'external' }).js.code
+      : source;
     writeFileSync(
       out,
       code
@@ -108,7 +116,9 @@ describe('a code component that throws while the page renders', () => {
 
   it('keeps the message the server hook gives the preview, and defers any other kind of error to SvelteKit', async () => {
     const { s } = await broken();
-    const hooks = await (await serverSite(s, true)).load<{ handleError: (input: { error: unknown; kind: string; event?: object }) => object | undefined }>(SERVER_HOOK_FILE);
+    const hooks = await (
+      await serverSite(s, true)
+    ).load<{ handleError: (input: { error: unknown; kind: string; event?: object }) => object | undefined }>(SERVER_HOOK_FILE);
     const host = { request: new Request('http://127.0.0.1/') };
     expect(hooks.handleError({ error: new Error('Nope'), kind: 'unknown', event: host })).toEqual({ soRenderError: 'Nope' });
     expect(hooks.handleError({ error: 'thrown text', kind: 'unknown' })).toEqual({ soRenderError: 'thrown text' });
@@ -136,7 +146,9 @@ describe('a code component that throws while the page renders', () => {
     const { s, nodeId } = await broken();
     const page = generateProject(s, { instrument: true }).get(pageFile(s.pages[s.site.homePageId]))!;
     const wrapper = page.slice(page.indexOf(`data-so-node="${nodeId}"`));
-    expect(wrapper).toMatch(/^[^\n]*\n\t*\{#snippet (so_render_failed_\d+)\(so_failure, so_retry\)\}\n[^\n]*data-so-render-error[^\n]*\n\t*\{\/snippet\}\n\t*<svelte:boundary failed=\{\1\}>/);
+    expect(wrapper).toMatch(
+      /^[^\n]*\n\t*\{#snippet (so_render_failed_\d+)\(so_failure, so_retry\)\}\n[^\n]*data-so-render-error[^\n]*\n\t*\{\/snippet\}\n\t*<svelte:boundary failed=\{\1\}>/
+    );
     expect(page).not.toMatch(/\{#snippet failed\b/);
   });
 
@@ -162,15 +174,24 @@ describe('the preview’s client error hook', () => {
 	reroute: (() => {})
 };
 `;
-  const load = async (code: string) => (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`)) as { hooks: { handleError: (input: object) => unknown } };
+  const load = async (code: string) =>
+    (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`)) as {
+      hooks: { handleError: (input: object) => unknown };
+    };
 
   it('keeps an error’s own message beside what the site’s hook or SvelteKit returns', async () => {
     const { hooks } = await load(withRenderErrors(app(null)));
-    expect(await hooks.handleError({ kind: 'unknown', error: new TypeError('Cannot read nested') })).toEqual({ soRenderError: 'Cannot read nested' });
+    expect(await hooks.handleError({ kind: 'unknown', error: new TypeError('Cannot read nested') })).toEqual({
+      soRenderError: 'Cannot read nested'
+    });
     expect(await hooks.handleError({ kind: 'framework', error: { status: 404, message: 'Not Found' } })).toBeUndefined();
     expect(await hooks.handleError({ kind: 'unknown', error: 'thrown text' })).toEqual({ soRenderError: 'thrown text' });
     const mine = await load(withRenderErrors(app(`async ({ error }) => ({ message: 'Ours', code: 7 })`)));
-    expect(await mine.hooks.handleError({ kind: 'unknown', error: new Error('Broken') })).toEqual({ message: 'Ours', code: 7, soRenderError: 'Broken' });
+    expect(await mine.hooks.handleError({ kind: 'unknown', error: new Error('Broken') })).toEqual({
+      message: 'Ours',
+      code: 7,
+      soRenderError: 'Broken'
+    });
     // The site's own hook answers at once, and is handed what SvelteKit gives it.
     const sync = await load(withRenderErrors(app(`(input) => ((globalThis.__soHookInput = input), { message: 'Sync' })`)));
     const input = { kind: 'unknown', error: new Error('Now'), event: { url: 'x' } };

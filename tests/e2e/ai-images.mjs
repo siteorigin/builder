@@ -26,14 +26,22 @@ try {
     const dir = join(WORK, `import-${i}`);
     mkdirSync(dir, { recursive: true });
     const file = join(dir, 'hero.jpg');
-    await sharp({ create: { width: 900, height: 600, channels: 3, background: colour } }).jpeg({ quality: 80 }).toFile(file);
+    await sharp({ create: { width: 900, height: 600, channels: 3, background: colour } })
+      .jpeg({ quality: 80 })
+      .toFile(file);
     photos.push(file);
   }
 
   const launched = await launch(WORK);
   app = launched.app;
   const { win, errors } = launched;
-  await win.evaluate((baseURL) => window.builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } } }), server.baseURL);
+  await win.evaluate(
+    (baseURL) =>
+      window.builder.app.setSettings({
+        ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } }
+      }),
+    server.baseURL
+  );
   await win.reload();
   await win.waitForSelector('.welcome');
 
@@ -45,10 +53,19 @@ try {
   /** Whether a picture in the chat has loaded from the local preview. */
   const loaded = (locator) => locator.evaluate((img) => img.complete && img.naturalWidth > 0);
   /** Every string a request sent the model, wherever it sits in the message format. */
-  const strings = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : []);
+  const strings = (v) =>
+    typeof v === 'string'
+      ? [v]
+      : Array.isArray(v)
+        ? v.flatMap(strings)
+        : v && typeof v === 'object'
+          ? Object.values(v).flatMap(strings)
+          : [];
   /** The editor context the latest request of a POST carried. */
   const editorContext = (post) => {
-    const said = strings(post.body.messages).filter((t) => t.includes('<editor_context>')).at(-1);
+    const said = strings(post.body.messages)
+      .filter((t) => t.includes('<editor_context>'))
+      .at(-1);
     return JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(said)[1]);
   };
 
@@ -85,7 +102,11 @@ try {
   await win.getByRole('button', { name: 'Pages', exact: true }).click();
   await win.locator('.pages-list [data-page]', { hasText: 'About' }).first().click();
   await eventually(async () => assert.equal(await win.locator('.composer .chip', { hasText: 'About' }).count(), 1));
-  assert.deepEqual(await composerImages().evaluateAll((els) => els.map((e) => e.dataset.assetId)), [second], 'the image stays with the message');
+  assert.deepEqual(
+    await composerImages().evaluateAll((els) => els.map((e) => e.dataset.assetId)),
+    [second],
+    'the image stays with the message'
+  );
   // Another image in the library has its name, so the chip names it by ID too.
   await win.locator('.composer .image-chip').getByText(second, { exact: true }).waitFor();
   const removedAt = posts().length;
@@ -104,15 +125,32 @@ try {
   await win.getByRole('button', { name: 'Assets', exact: true }).click();
   await win.getByRole('button', { name: 'Use in AI chat' }).click();
   await eventually(async () => assert.equal(await composerImages().count(), 1));
-  server.script(envelopeReply('request_clarification', { question: 'Which photo should the hero use?', assetIds: [first, second], choices: ['Keep it as it is'] }, 'Asking which photo'), envelopeReply('finish', { message: 'Using the photo you chose.' }));
+  server.script(
+    envelopeReply(
+      'request_clarification',
+      { question: 'Which photo should the hero use?', assetIds: [first, second], choices: ['Keep it as it is'] },
+      'Asking which photo'
+    ),
+    envelopeReply('finish', { message: 'Using the photo you chose.' })
+  );
   await message().fill('Use this photo for the About hero, and ask me to confirm between the two hero photos');
   await message().press('Enter');
   await card().waitFor({ timeout: 30000 });
-  assert.deepEqual(editorContext(posts()[before]).attachedImages, [{ assetId: second, name }], 'the attached image reaches the model by ID and name alone');
+  assert.deepEqual(
+    editorContext(posts()[before]).attachedImages,
+    [{ assetId: second, name }],
+    'the attached image reaches the model by ID and name alone'
+  );
   const body = JSON.stringify(posts()[before].body);
   assert.doesNotMatch(body, /static\/assets|\.jpg|data:image|base64|image_url/, 'no file path or picture data is sent');
   await log().locator('.msg-user .image-chip').first().waitFor();
-  assert.deepEqual(await log().locator('.msg-user .image-chip').evaluateAll((els) => els.map((e) => e.dataset.assetId)), [second], 'the request shows its image');
+  assert.deepEqual(
+    await log()
+      .locator('.msg-user .image-chip')
+      .evaluateAll((els) => els.map((e) => e.dataset.assetId)),
+    [second],
+    'the request shows its image'
+  );
 
   step('the question shows both photos as pictures, told apart by their IDs');
   const choices = card().locator('.image-choice');
@@ -123,22 +161,39 @@ try {
   }
   const srcs = await choices.locator('img').evaluateAll((els) => els.map((e) => e.currentSrc || e.src));
   // A tile shows a generated smaller copy of its photo (#223); each still shows its own, never the other's.
-  const filesOf = (id) => [snap.state.assets.assets[id].file, ...(snap.state.assets.assets[id].variants ?? []).map((v) => v.file)].map((f) => `/${f.replace(/^static\//, '')}`);
-  srcs.forEach((s, i) => assert.ok(filesOf([first, second][i]).includes(new URL(s).pathname), `choice ${i + 1} shows its own photo or a smaller copy of it (${new URL(s).pathname})`));
+  const filesOf = (id) =>
+    [snap.state.assets.assets[id].file, ...(snap.state.assets.assets[id].variants ?? []).map((v) => v.file)].map(
+      (f) => `/${f.replace(/^static\//, '')}`
+    );
+  srcs.forEach((s, i) =>
+    assert.ok(
+      filesOf([first, second][i]).includes(new URL(s).pathname),
+      `choice ${i + 1} shows its own photo or a smaller copy of it (${new URL(s).pathname})`
+    )
+  );
   assert.notEqual(servedAt(first), servedAt(second), 'two different files');
-  assert.ok(srcs.every((s) => /^http:\/\/(127\.0\.0\.1|localhost)/.test(s)), 'the pictures load from the local preview');
+  assert.ok(
+    srcs.every((s) => /^http:\/\/(127\.0\.0\.1|localhost)/.test(s)),
+    'the pictures load from the local preview'
+  );
   assert.equal(await card().getByRole('button', { name: 'Keep it as it is' }).count(), 1, 'the text choice stays');
   await win.locator('.chat').screenshot({ path: join(SHOTS, 'ai-images-question.png') });
 
   step('a keyboard preview, closed with Escape, answers nothing');
   const asked = posts().length;
-  await card().getByRole('button', { name: `Preview ${name} (${second})` }).focus();
+  await card()
+    .getByRole('button', { name: `Preview ${name} (${second})` })
+    .focus();
   await win.keyboard.press('Enter');
   const dialog = win.getByRole('dialog');
   await dialog.waitFor();
   await dialog.getByRole('heading', { name: `${name} (${second})` }).waitFor();
   await eventually(async () => assert.equal(await loaded(dialog.locator('img')), true, 'the larger picture shows'));
-  assert.equal(new URL(await dialog.locator('img').evaluate((e) => e.currentSrc || e.src)).pathname, servedAt(second), 'the preview shows that photo');
+  assert.equal(
+    new URL(await dialog.locator('img').evaluate((e) => e.currentSrc || e.src)).pathname,
+    servedAt(second),
+    'the preview shows that photo'
+  );
   // Focus starts on Close, so an Enter still held from opening it never chooses.
   assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Close');
   await dialog.screenshot({ path: join(SHOTS, 'ai-images-preview.png') });
@@ -149,12 +204,16 @@ try {
   assert.equal(await card().count(), 1, 'the question still waits');
 
   step('choosing the other photo from its preview answers with that exact photo');
-  await card().getByRole('button', { name: `Preview ${name} (${first})` }).click();
+  await card()
+    .getByRole('button', { name: `Preview ${name} (${first})` })
+    .click();
   await dialog.getByRole('heading', { name: `${name} (${first})` }).waitFor();
   await dialog.getByRole('button', { name: 'Choose this picture' }).click();
   await log().getByText('Using the photo you chose.').waitFor({ timeout: 15000 });
   // The answer reaches the model inside its tool result, so its quotes may arrive escaped.
-  const chosen = strings(posts().at(-1).body.messages).flatMap((t) => [...t.matchAll(/I chose the image \\?"([^"\\]*)\\?" \(assetId: ([\w-]+)\)/g)].map((m) => [m[1], m[2]]));
+  const chosen = strings(posts().at(-1).body.messages).flatMap((t) =>
+    [...t.matchAll(/I chose the image \\?"([^"\\]*)\\?" \(assetId: ([\w-]+)\)/g)].map((m) => [m[1], m[2]])
+  );
   assert.deepEqual(chosen, [[name, first]], 'the model heard the chosen asset ID, and only that one');
   const answered = log().locator('.answered');
   assert.match(await answered.innerText(), /You chose:/);

@@ -77,9 +77,14 @@ async function setProp(componentId, prop, value) {
     async ({ componentId, prop, value }) => {
       const s = await window.builder.project.snapshot();
       const page = s.state.pages[s.state.site.homePageId];
-      const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === componentId);
+      const node = Object.values(page.nodes).find(
+        (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === componentId
+      );
       if (!node) throw new Error(`no ${componentId} on the home page`);
-      const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop, value }] }, { label: 'Seed link' });
+      const r = await window.builder.project.apply(
+        { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop, value }] },
+        { label: 'Seed link' }
+      );
       if (!r.ok) throw new Error(JSON.stringify(r.error));
     },
     { componentId, prop, value }
@@ -103,7 +108,10 @@ async function select(name) {
 async function insert(search, name) {
   await openRail('Insert');
   await win.getByLabel('Search items to add').fill(search);
-  await until(async () => new RegExp(`^${name}`).test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()), `the ${name} result`);
+  await until(
+    async () => new RegExp(`^${name}`).test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()),
+    `the ${name} result`
+  );
   await win.getByLabel('Search items to add').press('Enter');
   await insp.locator('.insp-name h3', { hasText: name }).waitFor({ timeout: 45000 });
   await pause(400);
@@ -112,7 +120,10 @@ async function insert(search, name) {
 const group = (title) => insp.locator('fieldset.insp-group', { has: win.locator('legend', { hasText: title }) }).first();
 
 // ---- Project: a business site with many pages, two of them with one title, and a document ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 180000 });
 await pause(1500);
@@ -144,7 +155,10 @@ await win.evaluate(async () => {
     ['Book a site visit', '/book/'],
     ['Thank you', '/thank-you/']
   ];
-  const r = await window.builder.project.apply({ operations: pages.map(([title, route]) => ({ type: 'page.create', title, route })) }, { label: 'Seed pages' });
+  const r = await window.builder.project.apply(
+    { operations: pages.map(([title, route]) => ({ type: 'page.create', title, route })) },
+    { label: 'Seed pages' }
+  );
   if (!r.ok) throw new Error(JSON.stringify(r.error));
 });
 const ids = await win.evaluate(async () => {
@@ -155,10 +169,16 @@ const ids = await win.evaluate(async () => {
 if (!ids.about || !ids.kitchens) throw new Error('the seeded pages are missing');
 
 const pdfPath = join(WORK, 'Harbour-Lane-Studio-renovation-price-guide-and-terms-2026.pdf');
-writeFileSync(pdfPath, '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n');
+writeFileSync(
+  pdfPath,
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n'
+);
 const docId = await win.evaluate(async (p) => (await window.builder.project.importAssets([p], 'document')).assetIds[0], pdfPath);
 if (!docId) throw new Error('the document did not import');
-await until(() => win.evaluate(async (id) => !!(await window.builder.project.snapshot()).state.assets.assets[id], docId), 'the document to arrive');
+await until(
+  () => win.evaluate(async (id) => !!(await window.builder.project.snapshot()).state.assets.assets[id], docId),
+  'the document to arrive'
+);
 
 // ---- The link editor, on the hero's primary button ----
 await select('Split hero');
@@ -171,12 +191,17 @@ const saved = () =>
   win.evaluate(async () => {
     const s = await window.builder.project.snapshot();
     const page = s.state.pages[s.state.site.homePageId];
-    const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'hero.split');
+    const node = Object.values(page.nodes).find(
+      (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'hero.split'
+    );
     return node.props.primaryLink;
   });
 const savedIs = (t) => async () => (await saved())?.type === t;
 const text = async () => primary.innerText();
-const kind = primary.getByRole('combobox', { name: /link type$/i }).or(primary.getByRole('button', { name: /link type/i })).first();
+const kind = primary
+  .getByRole('combobox', { name: /link type$/i })
+  .or(primary.getByRole('button', { name: /link type/i }))
+  .first();
 
 await setProp(HERO, 'primaryLink', { type: 'none', target: '' });
 await until(savedIs('none'), 'No link');
@@ -191,7 +216,12 @@ await setProp(HERO, 'primaryLink', { type: 'page', target: ids.kitchens });
 await until(async () => (await saved())?.target === ids.kitchens, 'the Kitchens page link');
 await shot('page-duplicate-title', primary, async () => (await text()).includes('Kitchens'));
 
-await setProp(HERO, 'primaryLink', { type: 'url', target: 'https://www.harbourlanestudio.example/projects/renovation-guide?utm_source=brochure&utm_campaign=spring', newTab: true, rel: ['sponsored'] });
+await setProp(HERO, 'primaryLink', {
+  type: 'url',
+  target: 'https://www.harbourlanestudio.example/projects/renovation-guide?utm_source=brochure&utm_campaign=spring',
+  newTab: true,
+  rel: ['sponsored']
+});
 await until(savedIs('url'), 'a web address');
 await shot('url-rels', primary, async () => (await primary.locator('.link-rels').count()) === 1, BOTH);
 // Folded search engine settings open, when they fold.
@@ -213,7 +243,6 @@ await shot('phone', primary, async () => (await link.locator('input, textarea').
 await setProp(HERO, 'primaryLink', { type: 'document', target: docId });
 await until(savedIs('document'), 'a document link');
 await shot('document', primary, async () => (await text()).includes('download'), BOTH);
-
 
 await setProp(HERO, 'primaryLink', { type: 'anchor', target: 'renovation-guide' });
 await until(savedIs('anchor'), 'an anchor link');
@@ -297,7 +326,13 @@ if (await pageBtn.count()) {
   await search.fill('kitch');
   await search.press('ArrowDown');
   await pause(300);
-  await shot('page-search', primary, async () => (await primary.getByRole('listbox').getByRole('option').count()) === 2 && (await search.evaluate((el) => el === document.activeElement)));
+  await shot(
+    'page-search',
+    primary,
+    async () =>
+      (await primary.getByRole('listbox').getByRole('option').count()) === 2 &&
+      (await search.evaluate((el) => el === document.activeElement))
+  );
   await search.fill('zzz');
   await pause(200);
   await shot('page-no-match', primary, async () => (await primary.innerText()).includes('No pages match'));
@@ -316,15 +351,33 @@ await until(async () => (await saved())?.target === ids.kitchens, 'the page chan
 await shot('page-change-dropped-section', primary, async () => (await text()).includes('has no “#spring-offer” section'), BOTH);
 
 // The whole Content section: the link editor among its neighbours.
-await shot('in-context', insp.locator('.section', { hasText: 'Primary button' }).first(), async () => await group('Secondary button').isVisible());
+await shot(
+  'in-context',
+  insp.locator('.section', { hasText: 'Primary button' }).first(),
+  async () => await group('Secondary button').isVisible()
+);
 
 // ---- A link inside a list item ----
 await select('Services grid');
 const cards = insp.locator('[data-list="items"]');
 await cards.waitFor({ timeout: 15000 });
 await setProp('features.grid', 'items', [
-  { id: 'c1', icon: 'compass', title: 'Planning', description: 'Clear priorities and a realistic budget.', linkLabel: 'How we plan', link: { type: 'page', target: ids.about } },
-  { id: 'c2', icon: 'hammer', title: 'Delivery', description: 'On site from first fix to handover.', linkLabel: 'See a project', link: { type: 'url', target: 'https://example.com/work' } }
+  {
+    id: 'c1',
+    icon: 'compass',
+    title: 'Planning',
+    description: 'Clear priorities and a realistic budget.',
+    linkLabel: 'How we plan',
+    link: { type: 'page', target: ids.about }
+  },
+  {
+    id: 'c2',
+    icon: 'hammer',
+    title: 'Delivery',
+    description: 'On site from first fix to handover.',
+    linkLabel: 'See a project',
+    link: { type: 'url', target: 'https://example.com/work' }
+  }
 ]);
 const card = insp.locator('.list-editor-item', { has: win.locator('button.title', { hasText: 'Planning' }) }).first();
 await card.locator('button.title').click();
@@ -341,8 +394,18 @@ await win.keyboard.press('Home');
 await pause(400);
 await setProp(HERO, 'primaryLink', { type: 'page', target: ids.about, anchor: 'spring-offer', newTab: true });
 await until(async () => (await saved())?.anchor === 'spring-offer', 'the narrow page link');
-await shot('narrow-page-missing-section', primary, async () => (await win.locator('.dock').boundingBox()).width <= 320 && (await text()).includes('isn’t on About'), BOTH);
-await setProp(HERO, 'primaryLink', { type: 'url', target: 'https://www.harbourlanestudio.example/projects/renovation-guide', newTab: true, rel: ['nofollow', 'ugc'] });
+await shot(
+  'narrow-page-missing-section',
+  primary,
+  async () => (await win.locator('.dock').boundingBox()).width <= 320 && (await text()).includes('isn’t on About'),
+  BOTH
+);
+await setProp(HERO, 'primaryLink', {
+  type: 'url',
+  target: 'https://www.harbourlanestudio.example/projects/renovation-guide',
+  newTab: true,
+  rel: ['nofollow', 'ugc']
+});
 await until(savedIs('url'), 'the narrow web address');
 await shot('narrow-url-rels', primary, async () => (await primary.locator('.link-rels').count()) === 1, BOTH);
 await setProp(HERO, 'primaryLink', { type: 'document', target: docId });

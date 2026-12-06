@@ -54,12 +54,19 @@ async function shot(state, check, { themes = ['light'], before } = {}) {
     if (before) await before();
     await win.mouse.move(2, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     // Through CDP so the 2x device scale holds (Playwright's own screenshot renders at 1x here).
     const b = await win.locator('.dock').boundingBox();
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -71,23 +78,34 @@ const scrollTo = (top) => win.evaluate(([sel, t]) => (document.querySelector(sel
 /** Scroll the panel so `sel` sits `offset` pixels below its top edge. */
 const scrollToEl = async (sel, offset = 8) => {
   await tag();
-  const top = await win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, SCROLLER, offset]);
+  const top = await win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, SCROLLER, offset]
+  );
   await scrollTo(top);
   await pause(150);
 };
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
   await pause(900);
 };
 
-const SECTIONS = { details: 'Site details', agents: 'AI agents', crawlers: 'Crawlers', redirects: 'Redirects', visitor: 'Visitor text', notFound: 'Not-found page' };
+const SECTIONS = {
+  details: 'Site details',
+  agents: 'AI agents',
+  crawlers: 'Crawlers',
+  redirects: 'Redirects',
+  visitor: 'Visitor text',
+  notFound: 'Not-found page'
+};
 const slug = (title) => title.toLowerCase().replace(/[^a-z]+/g, '-');
 /** Marks each section with its title's slug, so a capture can find it whatever its heading's summary says. */
 const tag = () =>
@@ -119,13 +137,16 @@ const notFound = () => sectionSel('Not-found page');
 /** Site details, screen by screen, from its heading to its end. */
 async function detailsScreens(prefix, themes = ['light']) {
   await tag();
-  const { top0, bottom } = await win.evaluate(([s, scr]) => {
-    const el = document.querySelector(s);
-    const box = document.querySelector(scr);
-    const r = el.getBoundingClientRect();
-    const b = box.getBoundingClientRect();
-    return { top0: r.top - b.top + box.scrollTop - 8, bottom: r.bottom - b.top + box.scrollTop };
-  }, [details(), SCROLLER]);
+  const { top0, bottom } = await win.evaluate(
+    ([s, scr]) => {
+      const el = document.querySelector(s);
+      const box = document.querySelector(scr);
+      const r = el.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      return { top0: r.top - b.top + box.scrollTop - 8, bottom: r.bottom - b.top + box.scrollTop };
+    },
+    [details(), SCROLLER]
+  );
   const client = await win.evaluate((scr) => document.querySelector(scr).clientHeight, SCROLLER);
   let i = 0;
   for (let t = top0; t < bottom - 120 && i < 4; t += client - 80) {
@@ -136,7 +157,10 @@ async function detailsScreens(prefix, themes = ['light']) {
 }
 
 // ---- A populated business site, open in the editor, on the Site styles tab ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -158,7 +182,16 @@ const snap = await win.evaluate(() => window.builder.project.snapshot());
 const images = Object.values(snap?.state?.assets?.assets ?? {}).filter((a) => a.kind === 'image' && a.file);
 if (images.length < 2) throw new Error(`the business starter has ${images.length} images; need two`);
 await mustApply(
-  [{ type: 'site.update', baseUrl: 'https://harbourlane.studio', language: 'fr-CA', favicon: images[0].id, socialImage: images[1].id, identity: { kind: 'LocalBusiness', telephone: '+1 514 555 0134' } }],
+  [
+    {
+      type: 'site.update',
+      baseUrl: 'https://harbourlane.studio',
+      language: 'fr-CA',
+      favicon: images[0].id,
+      socialImage: images[1].id,
+      identity: { kind: 'LocalBusiness', telephone: '+1 514 555 0134' }
+    }
+  ],
   'Design capture: details filled'
 );
 await detailsScreens('details-filled');
@@ -193,16 +226,47 @@ await pause(300);
 
 // ---- Both closed with settings of the author's own ----
 await setOpen('Site details', false);
-await mustApply([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'We can’t find that page', notFoundMessage: 'It may have moved when we rebuilt the site. Try the menu, or start again from the home page.' } } }], 'Design capture: own not-found wording');
+await mustApply(
+  [
+    {
+      type: 'site.update',
+      visitorText: {
+        language: 'en',
+        text: {
+          notFoundHeading: 'We can’t find that page',
+          notFoundMessage: 'It may have moved when we rebuilt the site. Try the menu, or start again from the home page.'
+        }
+      }
+    }
+  ],
+  'Design capture: own not-found wording'
+);
 await shot('closed-set', headSel('Not-found page'), { themes: ['light', 'dark'], before: () => scrollToEl(details(), 40) });
-await mustApply([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: '', notFoundMessage: '' } } }], 'Design capture: not-found wording back');
+await mustApply(
+  [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: '', notFoundMessage: '' } } }],
+  'Design capture: not-found wording back'
+);
 
 // ---- The Not-found page open, built-in wording ----
 await setOpen('Not-found page', true);
 await shot('notfound-default', `${notFound()} .section-body`, { themes: ['light', 'dark'], before: () => scrollToEl(notFound()) });
 
 // ---- Wording of the author's own in two of its three fields ----
-await mustApply([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'We can’t find that page', notFoundMessage: 'It may have moved when we rebuilt the site. Try the menu, or start again from the home page.' } } }], 'Design capture: own not-found wording');
+await mustApply(
+  [
+    {
+      type: 'site.update',
+      visitorText: {
+        language: 'en',
+        text: {
+          notFoundHeading: 'We can’t find that page',
+          notFoundMessage: 'It may have moved when we rebuilt the site. Try the menu, or start again from the home page.'
+        }
+      }
+    }
+  ],
+  'Design capture: own not-found wording'
+);
 await shot('notfound-changed', `${notFound()} .section-body`, { themes: ['light', 'dark'], before: () => scrollToEl(notFound()) });
 
 // ---- The narrowest dock, Site details open at its top ----
@@ -224,7 +288,10 @@ await shot('notfound-narrow', `${notFound()} .section-body`, { before: () => scr
 
 // ---- A long public address, closed, at the narrowest dock: the summary gives way before the title ----
 await setOpen('Not-found page', false);
-await mustApply([{ type: 'site.update', baseUrl: 'https://www.harbourlane-interiors-and-design-studio.co.za' }], 'Design capture: long address');
+await mustApply(
+  [{ type: 'site.update', baseUrl: 'https://www.harbourlane-interiors-and-design-studio.co.za' }],
+  'Design capture: long address'
+);
 await shot('closed-long-host-narrow', headSel('Site details'), { before: () => scrollToEl(details(), 40) });
 
 await app.close();

@@ -8,7 +8,14 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, wr
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildIdentity, heldAsFiles, heldAsInputs, inputsSame, inputsUnchanged, takeInputs as takeOrNull } from '../../src/main/kept-page-inputs';
+import {
+  buildIdentity,
+  heldAsFiles,
+  heldAsInputs,
+  inputsSame,
+  inputsUnchanged,
+  takeInputs as takeOrNull
+} from '../../src/main/kept-page-inputs';
 import { KeptPageStore, keptKey, KEPT_MAX_RECORD, type KeptRecord } from '../../src/main/kept-page-store';
 import { keptPageFits, readKeptFrame, type KeptPageInfo } from '../../src/shared/kept-page';
 
@@ -53,7 +60,15 @@ describe('what a kept page was rendered from', () => {
   it('is the same project while nothing in it changes', async () => {
     const dir = project();
     const { inputs } = await takeInputs(dir, SETTLE);
-    expect(Object.keys(inputs)).toEqual(expect.arrayContaining(['siteorigin/site.json', 'src/routes/+page.svelte', 'static/hero.jpg', 'package.json', 'siteorigin.project.json']));
+    expect(Object.keys(inputs)).toEqual(
+      expect.arrayContaining([
+        'siteorigin/site.json',
+        'src/routes/+page.svelte',
+        'static/hero.jpg',
+        'package.json',
+        'siteorigin.project.json'
+      ])
+    );
     expect(await inputsUnchanged(dir, inputs, SETTLE)).toBe(true);
   });
 
@@ -61,7 +76,11 @@ describe('what a kept page was rendered from', () => {
     const dir = project();
     await new Promise((r) => setTimeout(r, 5));
     const { inputs } = await takeInputs(dir, { settleMs: 0 });
-    expect(Object.values(inputs).filter((i) => i.hash !== '-').every((i) => i.trusted)).toBe(true);
+    expect(
+      Object.values(inputs)
+        .filter((i) => i.hash !== '-')
+        .every((i) => i.trusted)
+    ).toBe(true);
     expect(await inputsUnchanged(dir, inputs, { settleMs: 0, rereadBytes: 0 })).toBe(true);
     // Written again since, with the same bytes: its stat no longer stands for them, so it is read.
     const bytes = await fs.readFile(join(dir, 'static/hero.jpg'));
@@ -184,13 +203,25 @@ describe('what a kept page was rendered from', () => {
   it('is the documents the project holds only while their files are those documents, byte for byte', async () => {
     const dir = project();
     const { inputs } = await takeInputs(dir, SETTLE);
-    const held = new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{"name":"Harbour"}'], ['siteorigin/pages/home.json', '{"title":"Home"}']]);
+    const held = new Map([
+      ['siteorigin.project.json', '{"schemaVersion":1}'],
+      ['siteorigin/site.json', '{"name":"Harbour"}'],
+      ['siteorigin/pages/home.json', '{"title":"Home"}']
+    ]);
     expect(heldAsInputs(inputs, held)).toBe(true);
     // Changed outside the app and not read in yet, or one it holds that the folder does not have.
     expect(heldAsInputs(inputs, new Map([...held, ['siteorigin/pages/home.json', '{"title":"Home, edited"}']]))).toBe(false);
     expect(heldAsInputs(inputs, new Map([...held, ['siteorigin/pages/about.json', '{}']]))).toBe(false);
     // A document file the project does not hold (added outside the app, not read in yet).
-    expect(heldAsInputs(inputs, new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{"name":"Harbour"}']]))).toBe(false);
+    expect(
+      heldAsInputs(
+        inputs,
+        new Map([
+          ['siteorigin.project.json', '{"schemaVersion":1}'],
+          ['siteorigin/site.json', '{"name":"Harbour"}']
+        ])
+      )
+    ).toBe(false);
     // A file the folder has that is no document is the project's own business.
     expect(heldAsInputs({ ...inputs, 'siteorigin/draft-assets/a.jpg': { stamp: 's', hash: 'h', trusted: true } }, held)).toBe(true);
   });
@@ -199,7 +230,11 @@ describe('what a kept page was rendered from', () => {
     const dir = project();
     writeFileSync(join(dir, 'siteorigin/site.json'), '{  "name" :\n"Harbour" }');
     const { inputs } = await takeInputs(dir, SETTLE);
-    const held = new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{\n  "name": "Harbour"\n}\n'], ['siteorigin/pages/home.json', '{"title":"Home"}']]);
+    const held = new Map([
+      ['siteorigin.project.json', '{"schemaVersion":1}'],
+      ['siteorigin/site.json', '{\n  "name": "Harbour"\n}\n'],
+      ['siteorigin/pages/home.json', '{"title":"Home"}']
+    ]);
     expect(heldAsInputs(inputs, held)).toBe(false);
     expect(await heldAsFiles(dir, inputs, held)).toBe(true);
     // Saying something else, or changed since it was recorded, it is not.
@@ -227,7 +262,11 @@ describe('what a kept page was rendered from', () => {
     const dir = project();
     writeFileSync(join(dir, 'siteorigin/site.json'), '{\r\n  "name": "Harbour"\r\n}\r\n');
     const { inputs } = await takeInputs(dir, SETTLE);
-    const held = new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{\n  "name": "Harbour"\n}\n'], ['siteorigin/pages/home.json', '{"title":"Home"}']]);
+    const held = new Map([
+      ['siteorigin.project.json', '{"schemaVersion":1}'],
+      ['siteorigin/site.json', '{\n  "name": "Harbour"\n}\n'],
+      ['siteorigin/pages/home.json', '{"title":"Home"}']
+    ]);
     expect(heldAsInputs(inputs, held)).toBe(true);
   });
 
@@ -238,12 +277,16 @@ describe('what a kept page was rendered from', () => {
     expect(buildIdentity('0.1.1', 'abc', '2026-11-28T00:00:00Z', packs)).not.toBe(build);
     expect(buildIdentity('0.1.0', 'abd', '2026-11-28T00:00:00Z', packs)).not.toBe(build);
     expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [{ ...packs[0], digest: 'b' }])).not.toBe(build);
-    expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [...packs, { id: 'harbour', version: '2.0.0', digest: 'c' }])).not.toBe(build);
+    expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [...packs, { id: 'harbour', version: '2.0.0', digest: 'c' }])).not.toBe(
+      build
+    );
     expect(buildIdentity('0.1.0', 'abc', '2026-11-29T00:00:00Z', packs)).not.toBe(build);
     expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [{ ...packs[0], version: '1.0.1' }])).not.toBe(build);
     // The order packs are listed in is not another build.
     const two = [packs[0], { id: 'harbour', version: '2.0.0', digest: 'c' }];
-    expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [...two].reverse())).toBe(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', two));
+    expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [...two].reverse())).toBe(
+      buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', two)
+    );
   });
 });
 
@@ -251,7 +294,15 @@ const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const frame = { pageId: 'home', route: '/', width: 1280, height: 760, scale: 1, dpr: 1, scheme: 'light' as const };
 function record(dir: string, picture: Buffer, over: Partial<KeptRecord> = {}): KeptRecord {
   const page: KeptPageInfo = { ...frame, token: sha(picture), pixelWidth: 1280, pixelHeight: 760 };
-  return { dir, page, format: 'png', build: 'build', fingerprint: 'f', inputs: { 'package.json': { stamp: 's', hash: 'h', trusted: true } }, ...over };
+  return {
+    dir,
+    page,
+    format: 'png',
+    build: 'build',
+    fingerprint: 'f',
+    inputs: { 'package.json': { stamp: 's', hash: 'h', trusted: true } },
+    ...over
+  };
 }
 
 describe('where kept pages are kept', () => {
@@ -280,7 +331,13 @@ describe('where kept pages are kept', () => {
 
     await store.write(record('/p/b', picture), picture);
     // Each field of the wrong shape on its own.
-    for (const over of [{ page: { ...record('/p/b', picture).page, token: 'x' } }, { format: 'gif' }, { build: 1 }, { fingerprint: null }, { inputs: { a: { stamp: 1, hash: 'h', trusted: true } } }]) {
+    for (const over of [
+      { page: { ...record('/p/b', picture).page, token: 'x' } },
+      { format: 'gif' },
+      { build: 1 },
+      { fingerprint: null },
+      { inputs: { a: { stamp: 1, hash: 'h', trusted: true } } }
+    ]) {
       await store.write(record('/p/b', picture), picture);
       await fs.writeFile(join(root, `${keptKey('/p/b')}.json`), JSON.stringify({ ...record('/p/b', picture), ...over }));
       expect(await store.record('/p/b'), JSON.stringify(over)).toBeNull();
@@ -322,7 +379,9 @@ describe('where kept pages are kept', () => {
     const root = made('so-kept-store-');
     const store = new KeptPageStore(root);
     const picture = Buffer.from('a picture');
-    const inputs = Object.fromEntries(Array.from({ length: 60_000 }, (_, i) => [`static/${'x'.repeat(40)}-${i}.jpg`, { stamp: 's', hash: 'h'.repeat(64), trusted: true }]));
+    const inputs = Object.fromEntries(
+      Array.from({ length: 60_000 }, (_, i) => [`static/${'x'.repeat(40)}-${i}.jpg`, { stamp: 's', hash: 'h'.repeat(64), trusted: true }])
+    );
     await expect(store.write(record('/p/a', picture, { inputs }), picture)).rejects.toThrow(/too many files/);
     expect(await store.record('/p/a')).toBeNull();
     writeFileSync(join(root, `${keptKey('/p/b')}.json`), 'x'.repeat(KEPT_MAX_RECORD + 1));
@@ -358,7 +417,8 @@ describe('where kept pages are kept', () => {
       const at = new Date(Date.now() - 10_000 + i * 1000);
       utimesSync(join(root, `${keptKey(`/p/${name}`)}.json`), at, at);
     }
-    const kept = async () => (await Promise.all(['a', 'b', 'c', 'd', 'e'].map(async (n) => ((await store.record(`/p/${n}`)) ? n : null)))).filter(Boolean);
+    const kept = async () =>
+      (await Promise.all(['a', 'b', 'c', 'd', 'e'].map(async (n) => ((await store.record(`/p/${n}`)) ? n : null)))).filter(Boolean);
     expect(await kept()).toEqual(['c', 'd', 'e']);
     // Opening one counts as using it.
     await store.touch('/p/c');
@@ -400,7 +460,21 @@ describe('a kept page and the frame it is shown in', () => {
 
   it('reads only a frame the canvas can have: a page, a whole layout size, a pixel ratio and a scheme', () => {
     expect(readKeptFrame(frame)).toEqual(frame);
-    for (const bad of [null, 'x', { ...frame, pageId: '' }, { ...frame, route: '//evil' }, { ...frame, route: 'home' }, { ...frame, width: 1280.5 }, { ...frame, height: 760.5 }, { ...frame, height: 20 }, { ...frame, scale: 0 }, { ...frame, dpr: 0 }, { ...frame, scale: 8, dpr: 1 }, { ...frame, scheme: 'blue' }, { ...frame, width: 4000, height: 8000, scale: 8, dpr: 8 }])
+    for (const bad of [
+      null,
+      'x',
+      { ...frame, pageId: '' },
+      { ...frame, route: '//evil' },
+      { ...frame, route: 'home' },
+      { ...frame, width: 1280.5 },
+      { ...frame, height: 760.5 },
+      { ...frame, height: 20 },
+      { ...frame, scale: 0 },
+      { ...frame, dpr: 0 },
+      { ...frame, scale: 8, dpr: 1 },
+      { ...frame, scheme: 'blue' },
+      { ...frame, width: 4000, height: 8000, scale: 8, dpr: 8 }
+    ])
       expect(readKeptFrame(bad), JSON.stringify(bad)).toBeNull();
   });
 });

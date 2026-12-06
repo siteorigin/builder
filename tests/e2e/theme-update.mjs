@@ -39,7 +39,13 @@ step('reopen: Project health offers the update');
 const reopened = await win.evaluate((d) => window.builder.projects.open(d), dir);
 assert.ok(reopened.ok, `the project reopens: ${JSON.stringify(reopened)}`);
 await win.waitForSelector('.editor');
-await eventually(async () => assert.deepEqual((await snapshot()).themeUpdates?.available.map((u) => u.id), [HERO], 'the older hero is offered an update'));
+await eventually(async () =>
+  assert.deepEqual(
+    (await snapshot()).themeUpdates?.available.map((u) => u.id),
+    [HERO],
+    'the older hero is offered an update'
+  )
+);
 const pageFile = await homeFile();
 const page = readFileSync(pageFile, 'utf8');
 await win.locator('.status-bar button.problems').click();
@@ -66,7 +72,13 @@ await eventually(() => {
   assert.deepEqual(json(DEF), older, 'the older hero is back');
   assert.deepEqual(json(LOCK).components[HERO], olderEntry, 'and its lock entry');
 });
-await eventually(async () => assert.deepEqual((await snapshot()).themeUpdates?.available.map((u) => u.id), [HERO], 'the update is offered again'));
+await eventually(async () =>
+  assert.deepEqual(
+    (await snapshot()).themeUpdates?.available.map((u) => u.id),
+    [HERO],
+    'the update is offered again'
+  )
+);
 assert.equal(readFileSync(pageFile, 'utf8'), page, 'the page is still untouched');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

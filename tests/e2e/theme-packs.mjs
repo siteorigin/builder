@@ -31,20 +31,31 @@ display.value = m.fonts.find((f) => f.name === 'Space Grotesk').stack;
 // It ships two fonts: the body font and its own display font. The other fonts go; its media stays, because its
 // layouts, patterns and kits place it.
 m.fonts = m.fonts.filter((f) => ['Inter', 'Space Grotesk'].includes(f.name));
-const kept = new Set([...m.fonts.flatMap((f) => f.faces.map((x) => x.file)), ...m.media.map((x) => x.file), ...Object.values(m.previews).flatMap((p) => [p.default, ...Object.values(p.variants ?? {}).flatMap(Object.values)])]);
-for (const f of Object.keys(m.files)) if (!kept.has(f)) {
-  delete m.files[f];
-  rmSync(join(atelier, f));
-}
+const kept = new Set([
+  ...m.fonts.flatMap((f) => f.faces.map((x) => x.file)),
+  ...m.media.map((x) => x.file),
+  ...Object.values(m.previews).flatMap((p) => [p.default, ...Object.values(p.variants ?? {}).flatMap(Object.values)])
+]);
+for (const f of Object.keys(m.files))
+  if (!kept.has(f)) {
+    delete m.files[f];
+    rmSync(join(atelier, f));
+  }
 writeFileSync(join(atelier, 'pack.json'), JSON.stringify(m, null, '\t'));
-const digest = createHash('sha256').update(readFileSync(join(atelier, 'pack.json'))).digest('hex');
+const digest = createHash('sha256')
+  .update(readFileSync(join(atelier, 'pack.json')))
+  .digest('hex');
 mkdirSync(join(packs, 'broken'));
 writeFileSync(join(packs, 'broken', 'pack.json'), '{ "id": "broken", ');
 
 const { app, win, errors } = await launch(WORK);
 const refusedOnWelcome = win.locator('.welcome-packs');
 await refusedOnWelcome.locator('summary').click();
-assert.match(await refusedOnWelcome.innerText(), /1 theme pack could not be loaded[^]*broken[^]*pack\.json is not valid JSON/, 'Welcome says which pack was refused and why');
+assert.match(
+  await refusedOnWelcome.innerText(),
+  /1 theme pack could not be loaded[^]*broken[^]*pack\.json is not valid JSON/,
+  'Welcome says which pack was refused and why'
+);
 
 const site = join(WORK, 'sites', 'pack-studio');
 const frame = await createProject(win, { name: 'Pack Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
@@ -62,9 +73,21 @@ await eventually(async () => {
   assert.deepEqual((await sketches.locator('strong').allTextContents()).sort(), empty, 'sections that start empty use sketches');
   assert.equal(await shots.count(), (await tiles.count()) - empty.length, 'every other section, including Featured post, has a thumbnail');
 }, 15000);
-await eventually(async () => assert.ok((await shots.evaluateAll((imgs) => imgs.every((i) => i.complete && i.naturalWidth === 320 && i.src.startsWith('data:image/webp')))), 'each thumbnail is a decoded WebP image'));
-assert.equal(new Set(await shots.evaluateAll((imgs) => imgs.map((i) => i.src))).size, await shots.count(), 'each section has its own thumbnail');
-await panel.locator('.insert-group[data-kind="section"]').first().screenshot({ path: join(SHOTS, 'theme-packs-insert.png') });
+await eventually(async () =>
+  assert.ok(
+    await shots.evaluateAll((imgs) => imgs.every((i) => i.complete && i.naturalWidth === 320 && i.src.startsWith('data:image/webp'))),
+    'each thumbnail is a decoded WebP image'
+  )
+);
+assert.equal(
+  new Set(await shots.evaluateAll((imgs) => imgs.map((i) => i.src))).size,
+  await shots.count(),
+  'each section has its own thumbnail'
+);
+await panel
+  .locator('.insert-group[data-kind="section"]')
+  .first()
+  .screenshot({ path: join(SHOTS, 'theme-packs-insert.png') });
 
 step('Variants lists each option with its own thumbnail, and inserts the option shown');
 const variants = panel.getByRole('button', { name: 'Variants' });
@@ -73,7 +96,10 @@ assert.equal(await variants.getAttribute('aria-pressed'), 'true');
 const darkHero = panel.getByRole('button', { name: /^Split hero, Dark(?:,|$)/ });
 await darkHero.waitFor();
 const [plain, dark] = await Promise.all([
-  panel.getByRole('button', { name: /^Split hero, Theme default(?:,|$)/ }).locator('img').getAttribute('src'),
+  panel
+    .getByRole('button', { name: /^Split hero, Theme default(?:,|$)/ })
+    .locator('img')
+    .getAttribute('src'),
   darkHero.locator('img').getAttribute('src')
 ]);
 assert.ok(dark && dark !== plain, 'the variant has its own thumbnail');
@@ -82,7 +108,11 @@ await darkHero.click();
 await eventually(async () => {
   const st = await snapshot();
   const added = Object.values(st.pages[st.site.homePageId].nodes).filter((n) => !before.has(n.id) && n.kind === 'instance');
-  assert.deepEqual(added.map((n) => [st.components[n.definitionId].componentId, n.variants]), [['hero.split', { tone: 'inverse' }]], 'the dark split hero is inserted');
+  assert.deepEqual(
+    added.map((n) => [st.components[n.definitionId].componentId, n.variants]),
+    [['hero.split', { tone: 'inverse' }]],
+    'the dark split hero is inserted'
+  );
 });
 await variants.click();
 
@@ -94,30 +124,60 @@ await showRightPanel(win, 'styles');
 const styles = win.locator('#dock-panel-styles .ss-theme');
 await styles.waitFor();
 await styles.locator('.ss-packs-refused summary', { hasText: 'Why it couldn’t be loaded' }).click();
-assert.match(await styles.locator('.ss-packs-refused').innerText(), /couldn’t be loaded[^]*broken[^]*not valid JSON[^]*packs/, 'Site styles lists the refused pack, why, and where packs are read from');
+assert.match(
+  await styles.locator('.ss-packs-refused').innerText(),
+  /couldn’t be loaded[^]*broken[^]*not valid JSON[^]*packs/,
+  'Site styles lists the refused pack, why, and where packs are read from'
+);
 await styles.getByRole('button', { name: 'Change theme' }).click();
 await styles.locator('[data-theme-option="atelier"]').click();
 await styles.getByRole('button', { name: 'Use Atelier' }).click();
-await eventually(async () => assert.deepEqual((await snapshot()).themeLock.theme, { id: 'atelier', version: '1.0.0', digest }, 'the installed pack is pinned to its exact release'));
+await eventually(async () =>
+  assert.deepEqual(
+    (await snapshot()).themeLock.theme,
+    { id: 'atelier', version: '1.0.0', digest },
+    'the installed pack is pinned to its exact release'
+  )
+);
 const fonts = join(site, 'src', 'lib', 'siteorigin', 'fonts');
 await eventually(async () => {
-  assert.ok(readdirSync(fonts).some((f) => f.startsWith('space-grotesk-')), 'the pack’s display font is copied into the project');
+  assert.ok(
+    readdirSync(fonts).some((f) => f.startsWith('space-grotesk-')),
+    'the pack’s display font is copied into the project'
+  );
   assert.ok(!readdirSync(fonts).some((f) => f.startsWith('fraunces-')), 'Foundation’s display font is no longer shipped');
 });
 for (const f of readdirSync(fonts).filter((f) => f.endsWith('.woff2'))) {
   const file = `fonts/${f}`;
-  assert.equal(createHash('sha256').update(readFileSync(join(fonts, f))).digest('hex'), m.files[file]?.sha256, `${f} is the pack’s own file`);
+  assert.equal(
+    createHash('sha256')
+      .update(readFileSync(join(fonts, f)))
+      .digest('hex'),
+    m.files[file]?.sha256,
+    `${f} is the pack’s own file`
+  );
 }
 assert.ok(readFileSync(join(fonts, 'NOTICE.txt'), 'utf8').includes('Space Grotesk (OFL-1.1)'), 'the font licence travels with it');
-assert.ok(pkgBefore.equals(readFileSync(join(site, 'package.json'))) && lockBefore.equals(readFileSync(join(site, 'package-lock.json'))), 'nothing needed installing');
+assert.ok(
+  pkgBefore.equals(readFileSync(join(site, 'package.json'))) && lockBefore.equals(readFileSync(join(site, 'package-lock.json'))),
+  'nothing needed installing'
+);
 
 step('the preview loads the new font from the project');
 await eventually(
   async () => {
-    const loaded = await frame.locator('h1').first().evaluate(async (h) => {
-      await document.fonts.ready;
-      return { family: getComputedStyle(h).fontFamily, ok: document.fonts.check(`600 32px "Space Grotesk Variable"`) && [...document.fonts].some((f) => f.family.includes('Space Grotesk') && f.status === 'loaded') };
-    });
+    const loaded = await frame
+      .locator('h1')
+      .first()
+      .evaluate(async (h) => {
+        await document.fonts.ready;
+        return {
+          family: getComputedStyle(h).fontFamily,
+          ok:
+            document.fonts.check(`600 32px "Space Grotesk Variable"`) &&
+            [...document.fonts].some((f) => f.family.includes('Space Grotesk') && f.status === 'loaded')
+        };
+      });
     assert.match(loaded.family, /Space Grotesk Variable/);
     assert.ok(loaded.ok, 'the heading font has loaded');
   },

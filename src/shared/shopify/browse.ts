@@ -43,13 +43,22 @@ const words = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && 
 const texts =
   (...keys: string[]) =>
   (v: unknown): boolean =>
-    !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k) && words((v as Record<string, unknown>)[k]));
+    !!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.keys(v).length === keys.length &&
+    keys.every((k) => Object.hasOwn(v, k) && words((v as Record<string, unknown>)[k]));
 const amount = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 /** What a filter can be (Shopify's ProductFilter input), by its one key: an address holding anything else is ignored, not sent. */
 const FILTERS: Readonly<Record<string, (v: unknown) => boolean>> = {
   available: (v) => typeof v === 'boolean',
   category: texts('id'),
-  price: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0 && Object.entries(v).every(([k, n]) => (k === 'min' || k === 'max') && amount(n)),
+  price: (v) =>
+    !!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.keys(v).length > 0 &&
+    Object.entries(v).every(([k, n]) => (k === 'min' || k === 'max') && amount(n)),
   productMetafield: texts('namespace', 'key', 'value'),
   productType: words,
   productVendor: words,
@@ -66,7 +75,9 @@ export function readFilter(text: unknown): ProductFilter | null {
     const v: unknown = JSON.parse(text);
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
     const [key, ...others] = Object.keys(v);
-    return key !== undefined && !others.length && Object.hasOwn(FILTERS, key) && FILTERS[key]((v as Record<string, unknown>)[key]) ? (v as ProductFilter) : null;
+    return key !== undefined && !others.length && Object.hasOwn(FILTERS, key) && FILTERS[key]((v as Record<string, unknown>)[key])
+      ? (v as ProductFilter)
+      : null;
   } catch {
     return null;
   }
@@ -76,7 +87,8 @@ export function readFilter(text: unknown): ProductFilter | null {
 export function priceFilter(min: string, max: string): string | null {
   const read = (s: string) => (/^\d{1,9}(?:\.\d{1,2})?$/.test(s.trim()) ? Number(s.trim()) : s.trim() === '' ? undefined : NaN);
   const [a, b] = [read(min), read(max)];
-  if (Number.isNaN(a) || Number.isNaN(b) || (a === undefined && b === undefined) || (a !== undefined && b !== undefined && a > b)) return null;
+  if (Number.isNaN(a) || Number.isNaN(b) || (a === undefined && b === undefined) || (a !== undefined && b !== undefined && a > b))
+    return null;
   return JSON.stringify({ price: { ...(a === undefined ? {} : { min: a }), ...(b === undefined ? {} : { max: b }) } });
 }
 

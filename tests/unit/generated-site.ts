@@ -22,7 +22,13 @@ export function removeRendered() {
  * ships it. With `styles`, the components' own (scoped) styles come with it, in `<style>` elements before the markup.
  * `props` go to the route's component: a layout's `children`, say.
  */
-export async function serverHtml(files: Map<string, string>, prefix = 'generated-site-', route = 'src/routes/+page.svelte', styles = false, props: Record<string, unknown> = {}): Promise<string> {
+export async function serverHtml(
+  files: Map<string, string>,
+  prefix = 'generated-site-',
+  route = 'src/routes/+page.svelte',
+  styles = false,
+  props: Record<string, unknown> = {}
+): Promise<string> {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const dir = mkdtempSync(join(resolve('.tmp'), prefix));
   roots.push(dir);
@@ -40,7 +46,9 @@ export async function serverHtml(files: Map<string, string>, prefix = 'generated
     mkdirSync(dirname(out), { recursive: true });
     const code = path.endsWith('.svelte')
       ? compile(source, { filename: path, generate: 'server', runes: true, css: styles ? 'injected' : 'external' }).js.code
-      : path.endsWith('.svelte.js') ? compileModule(source, { filename: path, generate: 'server' }).js.code : source;
+      : path.endsWith('.svelte.js')
+        ? compileModule(source, { filename: path, generate: 'server' }).js.code
+        : source;
     writeFileSync(
       out,
       code
@@ -62,10 +70,12 @@ export async function serverHtml(files: Map<string, string>, prefix = 'generated
  * `$app/state`: the page the router is on, the site's home unless a test names another page with
  * `globalThis.soTestPagePath` (set in the page, for a browser bundle).
  */
-const PAGE_STATE = "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/', 'https://site.test/'); }, get route() { return { id: '/' }; } }; export const navigating = { from: null, to: null };";
+const PAGE_STATE =
+  "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/', 'https://site.test/'); }, get route() { return { id: '/' }; } }; export const navigating = { from: null, to: null };";
 
 /** SvelteKit's navigation hooks and snapshots in a page that never navigates: they are never called. */
-const NO_NAVIGATION = 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const snapshot = () => {}; export const replaceState = () => {};';
+const NO_NAVIGATION =
+  'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const snapshot = () => {}; export const replaceState = () => {};';
 
 /**
  * The site's page and the editor's variant of it, compiled for the browser into one script. `navigation` is the
@@ -114,8 +124,10 @@ export async function bundle(clean: Map<string, string>, dev: Map<string, string
           // Compiled under the file's own name, as the server render is, so Svelte's scoped class names match the
           // markup the page hydrates; with the component's styles injected, as the exported site's stylesheets carry them.
           const filename = path.replace(/^(clean|dev)\//, '');
-          if (path.endsWith('.svelte')) return { code: compile(source, { filename, generate: 'client', runes: true, css: 'injected' }).js.code, moduleType: 'js' };
-          if (path.endsWith('.svelte.js')) return { code: compileModule(source, { filename, generate: 'client' }).js.code, moduleType: 'js' };
+          if (path.endsWith('.svelte'))
+            return { code: compile(source, { filename, generate: 'client', runes: true, css: 'injected' }).js.code, moduleType: 'js' };
+          if (path.endsWith('.svelte.js'))
+            return { code: compileModule(source, { filename, generate: 'client' }).js.code, moduleType: 'js' };
           return { code: source, moduleType: path.endsWith('.ts') ? 'ts' : 'js' };
         }
       }

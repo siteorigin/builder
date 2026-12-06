@@ -51,7 +51,12 @@ describe('the app trace (logs/trace-<launch>.log)', () => {
     vi.setSystemTime(new Date('2026-11-28T15:44:13.007Z'));
     expect(startTrace(dir, { resumed: true })).toBe(file);
     trace('open', 'after');
-    expect(lines(file).map((l) => l.slice(25))).toEqual(['[trace] +0ms trace: started', '[trace] +0ms open: before', '[trace] +5000ms trace: resumed', '[trace] +5000ms open: after']);
+    expect(lines(file).map((l) => l.slice(25))).toEqual([
+      '[trace] +0ms trace: started',
+      '[trace] +0ms open: before',
+      '[trace] +5000ms trace: resumed',
+      '[trace] +5000ms open: after'
+    ]);
   });
 
   it('never throws on what it is given to say', () => {
@@ -73,7 +78,9 @@ describe('the app trace (logs/trace-<launch>.log)', () => {
     expect(said(`${first}.1`).at(-1)).toContain('first launch');
     expect(said(first).at(-1)).toContain('first launch 9');
     const fourth = startTrace(dir, { now: on('13:00:00.000') });
-    expect(readdirSync(dir).sort()).toEqual(['main.log', ...[second, `${second}.1`, third, fourth].map((f) => f.slice(dir.length + 1))].sort());
+    expect(readdirSync(dir).sort()).toEqual(
+      ['main.log', ...[second, `${second}.1`, third, fourth].map((f) => f.slice(dir.length + 1))].sort()
+    );
     expect(said(second).at(-1)).toContain('second launch 9');
     expect(said(third)).toEqual(['trace: started', 'open: third launch']);
   });
@@ -115,10 +122,10 @@ describe('the app trace (logs/trace-<launch>.log)', () => {
     tick(299);
     expect(said(file)).toEqual(['trace: started']);
     tick(300);
-    expect(said(file).at(-1)).toBe('stall: the main process\'s event loop ran 250ms late');
+    expect(said(file).at(-1)).toBe("stall: the main process's event loop ran 250ms late");
     tick(1050);
     tick(50);
-    expect(said(file).slice(2)).toEqual(['stall: the main process\'s event loop ran 1000ms late']);
+    expect(said(file).slice(2)).toEqual(["stall: the main process's event loop ran 1000ms late"]);
   });
 
   it('notices a real block of the event loop', async () => {

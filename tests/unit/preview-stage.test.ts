@@ -3,7 +3,20 @@
  * there must never reach the project, and the copy must follow the project as another app edits it.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -59,7 +72,17 @@ describe('a preview copy', () => {
     expect(read(stage, 'node_modules/.bin/vite')).toBe('vite');
     expect(read(stage, 'functions/api/hello.ts')).toContain('onRequest');
     expect(read(stage, 'wrangler.toml')).toContain('site');
-    for (const gone of ['.env', '.dev.vars', '.dev.vars.production', '.wrangler', '.siteorigin/lock.json', '.svelte-kit', 'node_modules/.vite', 'node_modules/.vite-temp']) expect(existsSync(join(stage, gone)), gone).toBe(false);
+    for (const gone of [
+      '.env',
+      '.dev.vars',
+      '.dev.vars.production',
+      '.wrangler',
+      '.siteorigin/lock.json',
+      '.svelte-kit',
+      'node_modules/.vite',
+      'node_modules/.vite-temp'
+    ])
+      expect(existsSync(join(stage, gone)), gone).toBe(false);
   });
 
   it('links to tools kept outside the project instead of copying them, and is served by them until it is removed (#3824)', async () => {
@@ -220,7 +243,9 @@ describe('keeping a preview copy up to date', () => {
     // The rest of the dev cache still follows the project.
     expect(read(stage, '.siteorigin/cache/dev/src/routes/+page.svelte')).toBe('<h1 data-so-node="n1">Changed</h1>');
     // The copy's own preview is not in the project, and is still there after the copy follows the project.
-    expect(read(stage, '.siteorigin/cache/dev/isolated/bbbbbbbbbbbbbbbb/src/lib/siteorigin/preview/Preview.svelte')).toBe('the copy’s preview');
+    expect(read(stage, '.siteorigin/cache/dev/isolated/bbbbbbbbbbbbbbbb/src/lib/siteorigin/preview/Preview.svelte')).toBe(
+      'the copy’s preview'
+    );
     expect(existsSync(join(stage, '.siteorigin/cache/dev/isolated/aaaaaaaaaaaaaaaa'))).toBe(false);
   });
 
@@ -306,7 +331,9 @@ describe('clearing copies', () => {
       copy(`preview-${exited.pid}-opened`);
       write(root, `preview-${exited.pid}-opened/.siteorigin/lock.json`, '{}');
       await sweepPreviewStages(root);
-      expect(readdirSync(root).sort()).toEqual([`preview-${running.pid}-abc`, `preview-${exited.pid}-saved`, `preview-${exited.pid}-opened`, 'unrelated'].sort());
+      expect(readdirSync(root).sort()).toEqual(
+        [`preview-${running.pid}-abc`, `preview-${exited.pid}-saved`, `preview-${exited.pid}-opened`, 'unrelated'].sort()
+      );
     } finally {
       running.kill();
     }

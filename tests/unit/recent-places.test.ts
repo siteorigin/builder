@@ -6,18 +6,32 @@ import { describe, expect, it } from 'vitest';
 import type { RecentProject } from '@shared/api';
 import { recentGroups, whereLabels } from '../../src/renderer/src/lib/recent-places';
 
-const recent = (dir: string, name: string, missing = false, pinned = false): RecentProject => ({ dir, name, openedAt: '2026-01-01T00:00:00.000Z', missing, ...(pinned ? { pinned } : {}) });
+const recent = (dir: string, name: string, missing = false, pinned = false): RecentProject => ({
+  dir,
+  name,
+  openedAt: '2026-01-01T00:00:00.000Z',
+  missing,
+  ...(pinned ? { pinned } : {})
+});
 
 describe('where a recent project lives', () => {
   it('names each project’s own folder, so projects in the same folder are told apart', () => {
-    const labels = whereLabels([recent('/Users/ana/Websites/kloof-light-studio', 'New Kloof Studio'), recent('/Users/ana/Websites/new-site', 'Orchid Garden'), recent('C:\\Users\\ana\\Sites\\cafe', 'Cafe', true)]);
+    const labels = whereLabels([
+      recent('/Users/ana/Websites/kloof-light-studio', 'New Kloof Studio'),
+      recent('/Users/ana/Websites/new-site', 'Orchid Garden'),
+      recent('C:\\Users\\ana\\Sites\\cafe', 'Cafe', true)
+    ]);
     expect(labels.get('/Users/ana/Websites/kloof-light-studio')).toBe('~/Websites/kloof-light-studio');
     expect(labels.get('/Users/ana/Websites/new-site')).toBe('~/Websites/new-site');
     expect(labels.get('C:\\Users\\ana\\Sites\\cafe')).toBe('~\\Sites\\cafe');
   });
 
   it('shows the whole path when "~" would make two same-named projects look alike', () => {
-    const labels = whereLabels([recent('/Users/ana/Websites/studio', 'Studio'), recent('/Users/ben/Websites/studio', 'Studio'), recent('/Users/ana/Sites/studio', 'Studio')]);
+    const labels = whereLabels([
+      recent('/Users/ana/Websites/studio', 'Studio'),
+      recent('/Users/ben/Websites/studio', 'Studio'),
+      recent('/Users/ana/Sites/studio', 'Studio')
+    ]);
     expect(labels.get('/Users/ana/Websites/studio')).toBe('/Users/ana/Websites/studio');
     expect(labels.get('/Users/ben/Websites/studio')).toBe('/Users/ben/Websites/studio');
     expect(labels.get('/Users/ana/Sites/studio')).toBe('~/Sites/studio');
@@ -55,13 +69,26 @@ describe('the pinned and recent groups on Welcome (#259)', () => {
     expect(dirs(recentGroups(all, 'studio').pinned)).toEqual(['/Users/ana/Websites/studio']);
     expect(dirs(recentGroups(all, 'studio').recent)).toEqual(['/Users/ben/Websites/studio']);
     // Both Mill Roads match their name; each one's folder finds it alone, missing or not.
-    expect(dirs(recentGroups(all, 'mill road').recent)).toEqual(['/Users/ana/Websites/clients/harbour/mill-road', '/Volumes/Work/delivered/mill-road']);
+    expect(dirs(recentGroups(all, 'mill road').recent)).toEqual([
+      '/Users/ana/Websites/clients/harbour/mill-road',
+      '/Volumes/Work/delivered/mill-road'
+    ]);
     expect(dirs(recentGroups(all, 'harbour').recent)).toEqual(['/Users/ana/Websites/clients/harbour/mill-road']);
     expect(dirs(recentGroups(all, '/volumes/work').recent)).toEqual(['/Volumes/Work/delivered/mill-road']);
     // The whole path finds a project too, though its card shows "~" for the home folder.
     expect(recentGroups(all, '/users/ana/websites/acme')).toEqual({ pinned: [all[21]], recent: [] });
     // "~" is a way to find what lives in the home folder.
-    expect(recentGroups(all, '~/websites/client-1').recent.map((r) => r.name)).toEqual(['Client 1', 'Client 10', 'Client 11', 'Client 12', 'Client 13', 'Client 14', 'Client 15', 'Client 16', 'Client 17']);
+    expect(recentGroups(all, '~/websites/client-1').recent.map((r) => r.name)).toEqual([
+      'Client 1',
+      'Client 10',
+      'Client 11',
+      'Client 12',
+      'Client 13',
+      'Client 14',
+      'Client 15',
+      'Client 16',
+      'Client 17'
+    ]);
     const labels = whereLabels(all);
     expect(labels.get('/Users/ana/Websites/clients/harbour/mill-road')).toBe('~/Websites/clients/harbour/mill-road');
     expect(labels.get('/Volumes/Work/delivered/mill-road')).toBe('/Volumes/Work/delivered/mill-road');

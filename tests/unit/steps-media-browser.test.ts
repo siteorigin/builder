@@ -48,14 +48,30 @@ function project(): ProjectState {
     home.nodes[node.id] = node;
     return node.id;
   };
-  const cards = Array.from({ length: 8 }, (_, i) => ({ id: `card-${i + 1}`, icon: 'sparkles', title: `Service ${i + 1}`, description: 'A considered service, described in a sentence or two so the card has some height.', linkLabel: '', link: { type: 'none', target: '' } }));
+  const cards = Array.from({ length: 8 }, (_, i) => ({
+    id: `card-${i + 1}`,
+    icon: 'sparkles',
+    title: `Service ${i + 1}`,
+    description: 'A considered service, described in a sentence or two so the card has some height.',
+    linkLabel: '',
+    link: { type: 'none', target: '' }
+  }));
   const tour = getTheme('foundation').components.find((d) => d.componentId === 'content.steps-media')!;
-  const stepsWithPictures = (tour.properties.steps.default as Array<Record<string, unknown>>).map((step, i) => ({ ...step, image: { assetId: null, alt: PICTURES[i] } }));
+  const stepsWithPictures = (tour.properties.steps.default as Array<Record<string, unknown>>).map((step, i) => ({
+    ...step,
+    image: { assetId: null, alt: PICTURES[i] }
+  }));
   const after = home.rootIds.slice(-1);
   // A second pinned grid whose heading group was cleared, which then has nothing to pin.
   const cleared = add('features.grid', { items: cards.slice(0, 3), eyebrow: '', heading: '', lead: '' }, { layout: 'sticky-split' });
   // The second Steps placement shows its picture first on wide screens; print puts its steps first again.
-  home.rootIds = [add('content.steps-media', { steps: stepsWithPictures }), add('content.steps-media', { steps: stepsWithPictures }, { layout: 'media-first' }), add('features.grid', { items: cards }, { layout: 'sticky-split' }), cleared, ...after];
+  home.rootIds = [
+    add('content.steps-media', { steps: stepsWithPictures }),
+    add('content.steps-media', { steps: stepsWithPictures }, { layout: 'media-first' }),
+    add('features.grid', { items: cards }, { layout: 'sticky-split' }),
+    cleared,
+    ...after
+  ];
   return s;
 }
 
@@ -73,7 +89,9 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
     // Foundation's sections are code components: their scoped styles go in the page beside the site's stylesheets.
     const scoped = scopedStyles(clean, dev, await serverHtml(clean, 'steps-media-browser-'));
     ssr = scoped.ssr;
-    css = [...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), scoped.css].join('\n');
+    css = [...['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), scoped.css].join(
+      '\n'
+    );
     script = await bundle(clean, dev);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);
@@ -174,11 +192,29 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
     const { page, site, problems } = await open('clean');
     try {
       expect(await site.evaluate(`document.querySelector('ol').fromServer === true`)).toBe(true);
-      const start = { buttons: [['Plan together', 'true'], ['Design the details', 'false'], ['Build and hand over', 'false']], shown: ['We walk the site wit'], pictures: ['Planning a project at a table'] };
+      const start = {
+        buttons: [
+          ['Plan together', 'true'],
+          ['Design the details', 'false'],
+          ['Build and hand over', 'false']
+        ],
+        shown: ['We walk the site wit'],
+        pictures: ['Planning a project at a table']
+      };
       expect(await steps(site)).toEqual([start, start]);
       const first = site.locator('[class*="tour__layout"]').first();
       await first.getByRole('button', { name: 'Design the details' }).click();
-      await expect.poll(async () => (await steps(site))[0]).toEqual({ buttons: [['Plan together', 'false'], ['Design the details', 'true'], ['Build and hand over', 'false']], shown: ['Layouts, materials a'], pictures: ['Material samples laid out for review'] });
+      await expect
+        .poll(async () => (await steps(site))[0])
+        .toEqual({
+          buttons: [
+            ['Plan together', 'false'],
+            ['Design the details', 'true'],
+            ['Build and hand over', 'false']
+          ],
+          shown: ['Layouts, materials a'],
+          pictures: ['Material samples laid out for review']
+        });
       expect((await steps(site))[1]).toEqual(start);
       // From the keyboard: Enter and Space on a step's button choose it, as a click does.
       await first.getByRole('button', { name: 'Build and hand over' }).focus();
@@ -189,7 +225,8 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
       await page.keyboard.press('Space');
       await expect.poll(async () => expanded((await steps(site))[0].buttons)).toEqual(['Plan together']);
       // Every step names its own description and picture, once each, in its own placement.
-      const named = (await site.evaluate(`[...document.querySelectorAll('[class*="tour__layout"] button')].map((b) => b.getAttribute('aria-controls').split(' ').map((id) => {
+      const named =
+        (await site.evaluate(`[...document.querySelectorAll('[class*="tour__layout"] button')].map((b) => b.getAttribute('aria-controls').split(' ').map((id) => {
         const found = [...document.querySelectorAll('[id]')].filter((e) => e.id === id);
         return found.length === 1 && b.closest('section').contains(found[0]) ? found[0].tagName : 'missing';
       }))`)) as string[][];
@@ -214,8 +251,21 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
       const box = (sel) => root.querySelector(sel).getBoundingClientRect();
       const intro = box('[class*="features__intro"]');
       return { introTop: intro.top, introBottom: intro.bottom, cardTop: box('li').top, innerBottom: box('[class*="features__inner"]').bottom, header: document.getElementById('stand-in-header')?.getBoundingClientRect().bottom ?? 0, position: getComputedStyle(root.querySelector('[class*="features__intro"]')).position, columns: getComputedStyle(root.querySelector('[class*="features__inner"]')).gridTemplateColumns, sectionTop: root.getBoundingClientRect().top + scrollY, sectionHeight: root.offsetHeight };
-    })()`) as Promise<{ introTop: number; introBottom: number; cardTop: number; innerBottom: number; header: number; position: string; columns: string; sectionTop: number; sectionHeight: number }>;
-  const scrollTo = (site: Frame, y: number) => site.evaluate(`new Promise((done) => { scrollTo({ top: ${y}, behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(done)); })`);
+    })()`) as Promise<{
+      introTop: number;
+      introBottom: number;
+      cardTop: number;
+      innerBottom: number;
+      header: number;
+      position: string;
+      columns: string;
+      sectionTop: number;
+      sectionHeight: number;
+    }>;
+  const scrollTo = (site: Frame, y: number) =>
+    site.evaluate(
+      `new Promise((done) => { scrollTo({ top: ${y}, behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(done)); })`
+    );
 
   it('pins the Services heading below whatever height the sticky header publishes while the cards scroll past, and lets go at the section’s end', async () => {
     const { page, site } = await open('clean', 1280);
@@ -253,7 +303,11 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
   });
 
   it('shows one plain column below 768px, each step’s picture after its own words, and pins from 768px, the picture too', async () => {
-    for (const [width, sticky] of [[390, false], [767, false], [768, true]] as const) {
+    for (const [width, sticky] of [
+      [390, false],
+      [767, false],
+      [768, true]
+    ] as const) {
       const { page, site } = await open('clean', width);
       try {
         const at = await pinned(site);
@@ -333,8 +387,25 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
           })),
           intro: [getComputedStyle(intro).position, getComputedStyle(root.querySelector('[class*="features__inner"]')).gridTemplateColumns.split(' ').length, root.querySelector('li').getBoundingClientRect().top >= intro.getBoundingClientRect().bottom - 1]
         };
-      })()`)) as { details: number; pictures: number; figures: number; stage: Array<[string, number, boolean]>; order: boolean[]; intro: [string, number, boolean] };
-      expect(printed).toEqual({ details: 6, pictures: 6, figures: 0, stage: [['none', 0, true], ['none', 0, true]], order: [true, true], intro: ['static', 1, true] });
+      })()`)) as {
+        details: number;
+        pictures: number;
+        figures: number;
+        stage: Array<[string, number, boolean]>;
+        order: boolean[];
+        intro: [string, number, boolean];
+      };
+      expect(printed).toEqual({
+        details: 6,
+        pictures: 6,
+        figures: 0,
+        stage: [
+          ['none', 0, true],
+          ['none', 0, true]
+        ],
+        order: [true, true],
+        intro: ['static', 1, true]
+      });
       // Back on screen, the step chosen before printing is still the one showing.
       await page.emulateMedia({ media: 'screen' });
       expect((await steps(site))[0].shown).toEqual(['Layouts, materials a']);
@@ -347,9 +418,15 @@ describe.skipIf(!browserInstalled)('Steps with pictures and the pinned heading i
     for (const width of [390, 834, 1280]) {
       const { page, site, problems } = await open('dev', width);
       try {
-        await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'inspect', payload: { requestId: 'r' } })}, '*')`);
+        await page.evaluate(
+          `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'inspect', payload: { requestId: 'r' } })}, '*')`
+        );
         await page.waitForFunction(`window.sent.some((m) => m?.type === 'inspectResult')`, undefined, { timeout: 30_000 });
-        const report = (await page.evaluate(`window.sent.find((m) => m?.type === 'inspectResult').payload.report`)) as { viewportWidth: number; checks: { overlaps: { checked: number; failed: number; incomplete?: boolean } }; issues: Array<{ kind: string }> };
+        const report = (await page.evaluate(`window.sent.find((m) => m?.type === 'inspectResult').payload.report`)) as {
+          viewportWidth: number;
+          checks: { overlaps: { checked: number; failed: number; incomplete?: boolean } };
+          issues: Array<{ kind: string }>;
+        };
         expect(report.viewportWidth).toBe(width);
         expect(report.checks.overlaps.checked).toBeGreaterThan(0);
         expect(report.checks.overlaps.incomplete).toBeFalsy();

@@ -62,7 +62,11 @@ export function namesColumns(cells: string[], t: TableValue): boolean {
  * header names comes back as that row (from 1) and its count, since its extra values have no column to go to. Null
  * when the header already names the columns in order, or doesn't name them: the import says why itself.
  */
-export function rowsByName(headers: string[], rows: string[][], t: TableValue): { headers: string[]; rows: string[][] } | { row: number; cells: number } | null {
+export function rowsByName(
+  headers: string[],
+  rows: string[][],
+  t: TableValue
+): { headers: string[]; rows: string[][] } | { row: number; cells: number } | null {
   const own = t.columns.map((c) => nameKey(c.label));
   const at = headers.map((h) => own.indexOf(nameKey(h)));
   if (own.some((n) => !n) || at.some((i) => i < 0) || new Set(at).size !== at.length) return null;
@@ -77,7 +81,12 @@ export function rowsByName(headers: string[], rows: string[][], t: TableValue): 
  * pasted named by its line (`line` gives an imported row's line in the pasted text), with what to do about a row too
  * wide for the table, or for the columns the first row names when they become the table's.
  */
-export function importProblem(message: string, label: string, line: (row: number) => number, names: 'none' | 'append' | 'replace' = 'none'): string {
+export function importProblem(
+  message: string,
+  label: string,
+  line: (row: number) => number,
+  names: 'none' | 'append' | 'replace' = 'none'
+): string {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const row = new RegExp(`^${escaped} → imported row (\\d+)(?: → ([^:]+))?: (.*)$`, 's').exec(message);
   if (row) {
@@ -113,7 +122,9 @@ export function importButtonLabel(count: number, replace: boolean): string {
 
 /** Why Add column does nothing, or null while there is room. */
 export function addColumnNote(columns: number): string | null {
-  return columns >= TABLE_LIMITS.columns ? `Limit reached: a table holds at most ${TABLE_LIMITS.columns} columns. Remove one to add another.` : null;
+  return columns >= TABLE_LIMITS.columns
+    ? `Limit reached: a table holds at most ${TABLE_LIMITS.columns} columns. Remove one to add another.`
+    : null;
 }
 
 /** Why Remove column does nothing, or null while there is more than one. */
@@ -127,7 +138,14 @@ export function removeColumnNote(columns: number): string | null {
  */
 export function focusAfterRemove(order: string[], id: string, present: ReadonlySet<string>): string | null {
   const i = order.indexOf(id);
-  return order.slice(i + 1).find((x) => present.has(x)) ?? order.slice(0, Math.max(i, 0)).reverse().find((x) => present.has(x)) ?? null;
+  return (
+    order.slice(i + 1).find((x) => present.has(x)) ??
+    order
+      .slice(0, Math.max(i, 0))
+      .reverse()
+      .find((x) => present.has(x)) ??
+    null
+  );
 }
 
 export type TableMove = 'up' | 'down' | 'left' | 'right';

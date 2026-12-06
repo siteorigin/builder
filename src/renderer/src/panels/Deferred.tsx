@@ -28,18 +28,47 @@ function SourceSettingsSkeleton({ collectionId, onClose, load }: { collectionId:
     const state = s.snapshot?.state;
     if (!state || !Object.hasOwn(state.collections, collectionId)) return 'Source settings';
     const existing = sourceOfCollection(state, collectionId);
-    return existing ? `${existing.name}: source settings` : `Connect ${state.collections[collectionId].settings.name} to an external source`;
+    return existing
+      ? `${existing.name}: source settings`
+      : `Connect ${state.collections[collectionId].settings.name} to an external source`;
   });
   return <DialogSkeleton wide title={title} icon={<Plug aria-hidden="true" />} onClose={onClose} load={load} />;
 }
 
 const dialog = { dialog: true };
 
-export const SourceModal = deferred(() => import('./SourceModal').then((m) => m.SourceModal), (p, load) => <ComponentSourceSkeleton definitionId={p.definitionId} load={load} />, dialog);
-export const PageSourceModal = deferred(() => import('./SourceModal').then((m) => m.PageSourceModal), (p, load) => <PageSourceSkeleton pageId={p.pageId} load={load} />, dialog);
-export const NewCodeComponentModal = deferred(() => import('./SourceModal').then((m) => m.NewCodeComponentModal), (_p, load) => <DialogSkeleton wide title="New code component" load={load} onClose={closeModal} />, dialog);
-export const CodeWorkspace = deferred(() => import('./CodeWorkspace').then((m) => m.CodeWorkspace), (p, load) => <DialogSkeleton wide title={p.start?.kind === 'file' ? p.start.path : 'Code'} load={load} onClose={closeModal} />, dialog);
-export const SourceDialog = deferred(() => import('./SourceDialog').then((m) => m.SourceDialog), (p, load) => <SourceSettingsSkeleton collectionId={p.collectionId} onClose={p.onClose} load={load} />, dialog);
-export const ExportModal = deferred(() => import('./ExportModal').then((m) => m.ExportModal), (_p, load) => <DialogSkeleton title="Publish your website" icon={<Upload />} load={load} onClose={closeModal} />, dialog);
+export const SourceModal = deferred(
+  () => import('./SourceModal').then((m) => m.SourceModal),
+  (p, load) => <ComponentSourceSkeleton definitionId={p.definitionId} load={load} />,
+  dialog
+);
+export const PageSourceModal = deferred(
+  () => import('./SourceModal').then((m) => m.PageSourceModal),
+  (p, load) => <PageSourceSkeleton pageId={p.pageId} load={load} />,
+  dialog
+);
+export const NewCodeComponentModal = deferred(
+  () => import('./SourceModal').then((m) => m.NewCodeComponentModal),
+  (_p, load) => <DialogSkeleton wide title="New code component" load={load} onClose={closeModal} />,
+  dialog
+);
+export const CodeWorkspace = deferred(
+  () => import('./CodeWorkspace').then((m) => m.CodeWorkspace),
+  (p, load) => <DialogSkeleton wide title={p.start?.kind === 'file' ? p.start.path : 'Code'} load={load} onClose={closeModal} />,
+  dialog
+);
+export const SourceDialog = deferred(
+  () => import('./SourceDialog').then((m) => m.SourceDialog),
+  (p, load) => <SourceSettingsSkeleton collectionId={p.collectionId} onClose={p.onClose} load={load} />,
+  dialog
+);
+export const ExportModal = deferred(
+  () => import('./ExportModal').then((m) => m.ExportModal),
+  (_p, load) => <DialogSkeleton title="Publish your website" icon={<Upload />} load={load} onClose={closeModal} />,
+  dialog
+);
 /** A section of Site settings, not a dialog: its place in the section shows it loading. */
-export const EndpointsPanel = deferred(() => import('./EndpointsPanel').then((m) => m.EndpointsPanel), (_p, load) => <Loading load={load} />);
+export const EndpointsPanel = deferred(
+  () => import('./EndpointsPanel').then((m) => m.EndpointsPanel),
+  (_p, load) => <Loading load={load} />
+);

@@ -29,7 +29,13 @@ export const MARKET_ENDPOINT = '/api/siteorigin/market';
 export const MARKET_DEPENDENCY = 'siteorigin:market';
 
 /** The visitor text the selector says, among the storefront's own. */
-export const MARKET_TEXT_KEYS: readonly string[] = ['storeMarket', 'storeMarketCountry', 'storeMarketLanguage', 'storeMarketApply', 'storeMarketFailed'];
+export const MARKET_TEXT_KEYS: readonly string[] = [
+  'storeMarket',
+  'storeMarketCountry',
+  'storeMarketLanguage',
+  'storeMarketApply',
+  'storeMarketFailed'
+];
 
 /**
  * What the layout gives the market (provideShopifyMarket), as JavaScript source: the cookie, the site's own market,

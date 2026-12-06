@@ -70,13 +70,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'menu',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -110,7 +115,10 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -123,7 +131,9 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
   const focused = () => page.evaluate<string>(`document.activeElement?.textContent ?? ''`);
   /** The menu's description as its ids name it, in order. */
   const description = () =>
-    page.evaluate<string[]>(`(document.querySelector('[role="menu"]')?.getAttribute('aria-describedby')?.split(' ') ?? []).map((id) => document.getElementById(id)?.textContent ?? 'missing ' + id)`);
+    page.evaluate<string[]>(
+      `(document.querySelector('[role="menu"]')?.getAttribute('aria-describedby')?.split(' ') ?? []).map((id) => document.getElementById(id)?.textContent ?? 'missing ' + id)`
+    );
   const openByKeys = async (id: string) => {
     await page.locator(`#${id}`).focus();
     await page.keyboard.press('Enter');
@@ -138,14 +148,22 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
     expect(await fact.getAttribute('role')).toBeNull();
     expect(await page.locator('#fact-icon').count()).toBe(0);
     // It is not one of the menu's items, and the arrows go from Home straight past it.
-    expect(await menu().getByRole('menuitem', { name: /Team row/ }).count()).toBe(0);
+    expect(
+      await menu()
+        .getByRole('menuitem', { name: /Team row/ })
+        .count()
+    ).toBe(0);
     expect(await focused()).toBe('Home');
     await page.keyboard.press('ArrowDown');
     await page.waitForFunction(`document.activeElement?.textContent === 'Fit'`);
     expect(await focused()).toBe('Fit');
     // Read as the menu's description: the heading of its group, then the fact, by ids an id list can hold.
     expect(await description()).toEqual(['Used 2 times.', 'In Team row, 2 times.']);
-    expect(await page.evaluate<boolean>(`document.querySelector('[role="menu"]').getAttribute('aria-describedby').split(' ').every((id) => /^\\S+$/.test(id) && !!document.getElementById(id))`)).toBe(true);
+    expect(
+      await page.evaluate<boolean>(
+        `document.querySelector('[role="menu"]').getAttribute('aria-describedby').split(' ').every((id) => /^\\S+$/.test(id) && !!document.getElementById(id))`
+      )
+    ).toBe(true);
   });
 
   it('marks only the button whose menu is up as expanded, from its own render', async () => {
@@ -187,26 +205,37 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
   });
 
   // #1313: the menu is wider than the room between the rail and its button, and was right-aligned over the rail.
-  it.each([200, 260, 420])('keeps a menu opened in a %ipx sidebar clear of the rail beside it, with its descriptions whole', async (width) => {
-    const css = ['tokens', 'reset', 'primitives'].map((name) => readFileSync(resolve('src/renderer/src/styles', `${name}.css`), 'utf8')).join('\n');
-    await page.addStyleTag({ content: css });
-    await page.locator('.side-panel').evaluate((el, [left, w]) => Object.assign((el as unknown as { style: object }).style, { left: `${left}px`, width: `${w}px` }), [RAIL, width]);
-    await page.locator('#side').click();
-    await menu().waitFor();
-    // Placed, and past its opening animation.
-    await page.waitForFunction(`document.querySelector('[role="menu"]').getAnimations().length === 0 && document.querySelector('[role="menu"]').getBoundingClientRect().top > 0`);
-    const box = (await menu().boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(RAIL + 8);
-    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width - 8);
-    // Still under its button: shifted along it, not detached.
-    const button = (await page.locator('#side').boundingBox())!;
-    expect(box.x).toBeLessThan(button.x + button.width);
-    expect(box.x + box.width).toBeGreaterThan(button.x);
-    expect(box.y).toBeGreaterThanOrEqual(button.y + button.height);
-    // Where there is room, it keeps its right edge on the button's.
-    if (width === 420) expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThan(1);
-    // No row runs out sideways, and each description shows every one of its lines, the long one on more than one.
-    const text = await page.evaluate<{ sideways: number; cut: number; lines: number }>(`(() => {
+  it.each([200, 260, 420])(
+    'keeps a menu opened in a %ipx sidebar clear of the rail beside it, with its descriptions whole',
+    async (width) => {
+      const css = ['tokens', 'reset', 'primitives']
+        .map((name) => readFileSync(resolve('src/renderer/src/styles', `${name}.css`), 'utf8'))
+        .join('\n');
+      await page.addStyleTag({ content: css });
+      await page
+        .locator('.side-panel')
+        .evaluate(
+          (el, [left, w]) => Object.assign((el as unknown as { style: object }).style, { left: `${left}px`, width: `${w}px` }),
+          [RAIL, width]
+        );
+      await page.locator('#side').click();
+      await menu().waitFor();
+      // Placed, and past its opening animation.
+      await page.waitForFunction(
+        `document.querySelector('[role="menu"]').getAnimations().length === 0 && document.querySelector('[role="menu"]').getBoundingClientRect().top > 0`
+      );
+      const box = (await menu().boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(RAIL + 8);
+      expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width - 8);
+      // Still under its button: shifted along it, not detached.
+      const button = (await page.locator('#side').boundingBox())!;
+      expect(box.x).toBeLessThan(button.x + button.width);
+      expect(box.x + box.width).toBeGreaterThan(button.x);
+      expect(box.y).toBeGreaterThanOrEqual(button.y + button.height);
+      // Where there is room, it keeps its right edge on the button's.
+      if (width === 420) expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThan(1);
+      // No row runs out sideways, and each description shows every one of its lines, the long one on more than one.
+      const text = await page.evaluate<{ sideways: number; cut: number; lines: number }>(`(() => {
       const all = [document.querySelector('[role="menu"]'), ...document.querySelectorAll('.menu-desc')];
       const desc = all.slice(1);
       return {
@@ -215,7 +244,8 @@ describe.skipIf(!browserInstalled)('the shared popup menu', { timeout: 30_000 },
         lines: Math.round(desc[0].getBoundingClientRect().height / parseFloat(getComputedStyle(desc[0]).lineHeight))
       };
     })()`);
-    expect(text).toMatchObject({ sideways: 0, cut: 0 });
-    expect(text.lines).toBeGreaterThan(1);
-  });
+      expect(text).toMatchObject({ sideways: 0, cut: 0 });
+      expect(text.lines).toBeGreaterThan(1);
+    }
+  );
 });

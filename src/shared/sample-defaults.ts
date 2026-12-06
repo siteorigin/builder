@@ -29,20 +29,26 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * or there is none. Only `true` is a mark: leaving it out is how a default says it is ready to publish. A computed
  * list's items, and the fields named like a row's value, come from a collection's entries, so none of those can be marked.
  */
-export function sampleDefaultProblem(schema: { type?: unknown; sampleDefault?: unknown; feed?: unknown; fields?: unknown }, field = false): string | null {
+export function sampleDefaultProblem(
+  schema: { type?: unknown; sampleDefault?: unknown; feed?: unknown; fields?: unknown },
+  field = false
+): string | null {
   const type = String(schema.type);
   const computed = !field && type === 'list' && schema.feed !== undefined;
   if (schema.sampleDefault !== undefined) {
     if (schema.sampleDefault !== true) return 'sampleDefault must be true, or left out';
     if (field && !SAMPLE_DEFAULT_FIELD_TYPES.includes(type)) return 'only a text or rich text field can have a sample default';
     if (!field && !SAMPLE_DEFAULT_TYPES.includes(type))
-      return type === 'object' ? 'an object cannot have a sample default; mark its text fields instead' : 'only a text, rich text, list or table property can have a sample default';
+      return type === 'object'
+        ? 'an object cannot have a sample default; mark its text fields instead'
+        : 'only a text, rich text, list or table property can have a sample default';
     if (computed) return 'a computed list has no items of its own, so they cannot be sample content';
   }
   if (computed && isRecord(schema.fields)) {
     const filled = feedRowFields(schema.feed);
     const marked = Object.entries(schema.fields).find(([k, f]) => Object.hasOwn(filled, k) && isRecord(f) && f.sampleDefault !== undefined);
-    if (marked) return `the field "${marked[0]}" of a computed list is filled from a collection's entries, so it cannot have a sample default`;
+    if (marked)
+      return `the field "${marked[0]}" of a computed list is filled from a collection's entries, so it cannot have a sample default`;
   }
   return null;
 }

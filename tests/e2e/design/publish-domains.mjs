@@ -47,9 +47,23 @@ await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 's
 await app.evaluate(() => {
   const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
   if (!hook) throw new Error('an automated run has the hosting test hook');
-  const host = (globalThis.__fakeHost = { domains: [], held: null, hold: false, failList: null, refuseAdd: null, refuseRemove: null, deploys: 0 });
+  const host = (globalThis.__fakeHost = {
+    domains: [],
+    held: null,
+    hold: false,
+    failList: null,
+    refuseAdd: null,
+    refuseRemove: null,
+    deploys: 0
+  });
   const account = { id: 'acc-1', name: 'Harbour Lane' };
-  hook.smokeFetch(async () => new Response('<!doctype html><title>Harbour Lane</title><h1>Harbour Lane</h1>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }));
+  hook.smokeFetch(
+    async () =>
+      new Response('<!doctype html><title>Harbour Lane</title><h1>Harbour Lane</h1>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' }
+      })
+  );
   const adapter = (kind, url) => {
     const sites = [{ id: 'harbour-lane', name: 'harbour-lane', accountId: 'acc-1', kind, url }];
     return {
@@ -87,8 +101,16 @@ await app.evaluate(() => {
       }
     };
   };
-  hook.use('cloudflare', { capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } } }, ...adapter('pages', 'https://harbour-lane.pages.dev/') });
-  hook.use('netlify', { capabilities: { targets: { site: { modes: ['static', 'full'], env: false, domains: true } } }, ...adapter('site', 'https://harbour-lane.netlify.app/') });
+  hook.use('cloudflare', {
+    capabilities: {
+      targets: { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }
+    },
+    ...adapter('pages', 'https://harbour-lane.pages.dev/')
+  });
+  hook.use('netlify', {
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: false, domains: true } } },
+    ...adapter('site', 'https://harbour-lane.netlify.app/')
+  });
 });
 
 const openDialog = async () => {
@@ -117,12 +139,18 @@ async function shot(state, check, themes = BOTH, { region, full = false, view = 
     if (!region) await win.mouse.move(4, 4);
     await pause(300);
     const target = typeof check === 'string' ? win.locator(check).first() : check.first();
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render ${check}; refusing to write`);
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`state "${state}" (${theme}) did not render ${check}; refusing to write`);
     const size = win.viewportSize();
     let clip;
     if (full) {
       const b = await win.locator('.modal').first().boundingBox();
-      clip = { x: Math.max(0, b.x - 16), y: Math.max(0, b.y - 16), width: Math.min(size.width, b.width + 32), height: Math.min(size.height, b.height + 32) };
+      clip = {
+        x: Math.max(0, b.x - 16),
+        y: Math.max(0, b.y - 16),
+        width: Math.min(size.width, b.width + 32),
+        height: Math.min(size.height, b.height + 32)
+      };
     } else {
       const boxes = [await section.boundingBox()];
       if (region) boxes.push(await win.locator(region).first().boundingBox());
@@ -154,7 +182,10 @@ const D = (name, status, extra = {}) => ({ name, status, records: [], needsManag
 /** Give the host these domains and open the dialog on them, the fold open. Every named domain must be listed. */
 async function at(domains, names = domains.map((d) => d.name)) {
   if (await dialog.count()) await closeDialog();
-  await fake('(h, d) => { h.domains = d; h.hold = false; h.held = null; h.failList = null; h.refuseAdd = null; h.refuseRemove = null; }', domains);
+  await fake(
+    '(h, d) => { h.domains = d; h.hold = false; h.held = null; h.failList = null; h.refuseAdd = null; h.refuseRemove = null; }',
+    domains
+  );
   await openDialog();
   await section.waitFor({ timeout: 30000 });
   await openFold();
@@ -167,14 +198,31 @@ const checkNow = () => section.getByRole('button', { name: /^Check now/ }).first
 // ---- Cloudflare Pages, connected and chosen, published once so the receipt is there ----
 const connected = await hosting('hostingConnect', 'cloudflare', 'cloudflare-design-token-0123456789');
 if (!connected.ok) throw new Error(`connect: ${JSON.stringify(connected)}`);
-const bound = await hosting('hostingSetBinding', { provider: 'cloudflare', accountId: 'acc-1', kind: 'pages', siteId: 'harbour-lane', siteName: 'harbour-lane', mode: 'static' });
+const bound = await hosting('hostingSetBinding', {
+  provider: 'cloudflare',
+  accountId: 'acc-1',
+  kind: 'pages',
+  siteId: 'harbour-lane',
+  siteName: 'harbour-lane',
+  mode: 'static'
+});
 if (!bound.ok) throw new Error(`bind: ${JSON.stringify(bound)}`);
 await openDialog();
 await dialog.getByTestId('publish-target').getByRole('button', { name: 'Publish', exact: true }).click();
 await withTimeout(
-  eventually(async () => {
-    if ((await dialog.getByTestId('publish-outcome').getAttribute('data-outcome').catch(() => null)) !== 'live') throw new Error('not live yet');
-  }, 600000, 500),
+  eventually(
+    async () => {
+      if (
+        (await dialog
+          .getByTestId('publish-outcome')
+          .getAttribute('data-outcome')
+          .catch(() => null)) !== 'live'
+      )
+        throw new Error('not live yet');
+    },
+    600000,
+    500
+  ),
   605000,
   'The publish'
 );
@@ -183,7 +231,9 @@ await withTimeout(
 await at([], []);
 await section.getByRole('textbox', { name: 'Your domain' }).waitFor();
 await shot('empty', section.getByTestId('publish-domain-form'));
-await fake("(h) => { h.refuseAdd = { code: 'managed-dns-required', message: 'Cloudflare can only serve harbourlane.co once it manages its DNS.' }; }");
+await fake(
+  "(h) => { h.refuseAdd = { code: 'managed-dns-required', message: 'Cloudflare can only serve harbourlane.co once it manages its DNS.' }; }"
+);
 await section.getByRole('textbox', { name: 'Your domain' }).fill(APEX);
 await section.getByRole('button', { name: 'Add domain' }).click();
 await section.getByTestId('publish-domain-failure').waitFor();
@@ -210,7 +260,10 @@ await pause(300);
 await at([D(APEX, 'waiting-dns', { needsManagedDns: true }), D(SHOP, 'issuing-certificate')]);
 await shot('apex-choice', section.getByTestId('publish-domain-managed'));
 const choices = section.getByTestId('publish-domain-managed');
-for (const [state, name] of [['apex-choice-www', /^Use www/], ['apex-choice-move', /^Move/]]) {
+for (const [state, name] of [
+  ['apex-choice-www', /^Use www/],
+  ['apex-choice-move', /^Move/]
+]) {
   const radio = choices.getByRole('radio', { name });
   if (await radio.count()) {
     await radio.click();
@@ -297,11 +350,32 @@ await shot('add-another', section.getByTestId('publish-domain-form'), LIGHT);
 if (await dialog.count()) await closeDialog();
 const netlify = await hosting('hostingConnect', 'netlify', 'netlify-design-token-0123456789');
 if (!netlify.ok) throw new Error(`connect netlify: ${JSON.stringify(netlify)}`);
-const boundNetlify = await hosting('hostingSetBinding', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'harbour-lane', siteName: 'harbour-lane', mode: 'static' });
+const boundNetlify = await hosting('hostingSetBinding', {
+  provider: 'netlify',
+  accountId: 'acc-1',
+  kind: 'site',
+  siteId: 'harbour-lane',
+  siteName: 'harbour-lane',
+  mode: 'static'
+});
 if (!boundNetlify.ok) throw new Error(`bind netlify: ${JSON.stringify(boundNetlify)}`);
 await at([
-  D(SHOP, 'waiting-dns', { records: [{ type: 'TXT', name: `_netlify-challenge.${SHOP}`, value: 'b1946ac92492d2347c6235b4d2611184' }, CNAME(SHOP, 'harbour-lane.netlify.app')] }),
-  D('harbourlane.studio', 'waiting-dns', { records: [{ type: 'ALIAS', name: 'harbourlane.studio', value: 'apex-loadbalancer.netlify.com', or: [{ type: 'A', name: 'harbourlane.studio', value: '75.2.60.5' }] }] })
+  D(SHOP, 'waiting-dns', {
+    records: [
+      { type: 'TXT', name: `_netlify-challenge.${SHOP}`, value: 'b1946ac92492d2347c6235b4d2611184' },
+      CNAME(SHOP, 'harbour-lane.netlify.app')
+    ]
+  }),
+  D('harbourlane.studio', 'waiting-dns', {
+    records: [
+      {
+        type: 'ALIAS',
+        name: 'harbourlane.studio',
+        value: 'apex-loadbalancer.netlify.com',
+        or: [{ type: 'A', name: 'harbourlane.studio', value: '75.2.60.5' }]
+      }
+    ]
+  })
 ]);
 await shot('netlify-records', row(SHOP));
 

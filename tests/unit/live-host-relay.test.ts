@@ -64,8 +64,18 @@ afterEach(async () => {
 });
 
 /** A host manager for an open project, with what it tells the editor collected and its sockets kept. */
-function host(opts: { relayUrl?: string; timings?: Partial<LiveHostTimings>; onSocket?: (socket: WebSocket) => void; snapshot?: () => LiveProjectSnapshot } = {}) {
-  const env = { opening: { workspaceKey: '/sites/acme#1', projectName: 'Acme Bakery' } as { workspaceKey: string; projectName: string } | null, preview: { port: vitePort } as { port: number } | null };
+function host(
+  opts: {
+    relayUrl?: string;
+    timings?: Partial<LiveHostTimings>;
+    onSocket?: (socket: WebSocket) => void;
+    snapshot?: () => LiveProjectSnapshot;
+  } = {}
+) {
+  const env = {
+    opening: { workspaceKey: '/sites/acme#1', projectName: 'Acme Bakery' } as { workspaceKey: string; projectName: string } | null,
+    preview: { port: vitePort } as { port: number } | null
+  };
   const states: LiveHostState[] = [];
   const requests: LiveJoinRequest[] = [];
   const sockets: Array<{ url: string; socket: WebSocket }> = [];
@@ -75,8 +85,17 @@ function host(opts: { relayUrl?: string; timings?: Partial<LiveHostTimings>; onS
       opening: () => env.opening,
       preview: () => env.preview,
       relay: async () => resolveRelayUrl({ env: opts.relayUrl ?? relayOrigin }),
-      ...(opts.snapshot ? { guestSnapshot: opts.snapshot, applyGuest: async () => ({ ok: false as const, error: { code: 'READ_ONLY' as const, message: 'Not here.', recoverable: false } }) } : {}),
-      emit: (channel, payload) => (channel === 'live:state' ? states.push(payload as LiveHostState) : requests.push(payload as LiveJoinRequest))
+      ...(opts.snapshot
+        ? {
+            guestSnapshot: opts.snapshot,
+            applyGuest: async () => ({
+              ok: false as const,
+              error: { code: 'READ_ONLY' as const, message: 'Not here.', recoverable: false }
+            })
+          }
+        : {}),
+      emit: (channel, payload) =>
+        channel === 'live:state' ? states.push(payload as LiveHostState) : requests.push(payload as LiveJoinRequest)
     },
     {
       // Each manager comes from its own address, so the relay's limit on new rooms per address never bites here.
@@ -115,7 +134,13 @@ async function started(h: ReturnType<typeof host>, duration: '30m' | '2h' | 'pro
 }
 
 /** A guest the host has let in, holding a working preview cookie. */
-async function admitted(h: ReturnType<typeof host>, run: LiveRun, roomId: string, name = 'Ann', role: 'viewer' | 'collaborator' = 'viewer') {
+async function admitted(
+  h: ReturnType<typeof host>,
+  run: LiveRun,
+  roomId: string,
+  name = 'Ann',
+  role: 'viewer' | 'collaborator' = 'viewer'
+) {
   const joined = await joinGuest(relay, roomId, name);
   await until(() => h.requests.find((r) => r.guestId === joined.guestId), `${name}'s join request`);
   expect(h.manager.admit(run, joined.guestId, role)).toEqual({ ok: true });
@@ -137,7 +162,15 @@ describe('starting a live session', () => {
     const { result, state } = await started(h, '30m');
     if (!result.ok) throw new Error('not started');
     expect(parseInviteLink(result.inviteUrl)).toEqual({ relayUrl: relayOrigin, roomId: state.roomId });
-    expect(state).toMatchObject({ phase: 'active', inviteUrl: result.inviteUrl, projectName: 'Acme Bakery', duration: '30m', locked: false, participants: [], previewReady: true });
+    expect(state).toMatchObject({
+      phase: 'active',
+      inviteUrl: result.inviteUrl,
+      projectName: 'Acme Bakery',
+      duration: '30m',
+      locked: false,
+      participants: [],
+      previewReady: true
+    });
     expect(state.expiresAt - state.startedAt).toBe(30 * 60_000);
     // The room was made on the relay's host socket, and the editor heard it start.
     expect(h.sockets.map((s) => new URL(s.url).pathname)).toEqual(['/ws/host']);
@@ -151,9 +184,15 @@ describe('starting a live session', () => {
     expect(bad.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('http://') });
     expect(bad.sockets).toEqual([]);
     const h = host();
-    expect(await h.manager.start({ opening: '/sites/other#4', duration: '2h' })).toEqual({ ok: false, message: 'That project is no longer open.' });
+    expect(await h.manager.start({ opening: '/sites/other#4', duration: '2h' })).toEqual({
+      ok: false,
+      message: 'That project is no longer open.'
+    });
     h.env.opening = null;
-    expect(await h.manager.start({ opening: '/sites/acme#1', duration: '2h' })).toEqual({ ok: false, message: 'That project is no longer open.' });
+    expect(await h.manager.start({ opening: '/sites/acme#1', duration: '2h' })).toEqual({
+      ok: false,
+      message: 'That project is no longer open.'
+    });
     h.env.opening = { workspaceKey: '/sites/acme#1', projectName: 'Acme Bakery' };
     expect(await h.manager.start({ opening: '/sites/acme#1', duration: '3 weeks' })).toMatchObject({ ok: false });
     expect(h.sockets).toEqual([]);
@@ -163,7 +202,14 @@ describe('starting a live session', () => {
 describe('a project too large for one frame (#3888)', () => {
   it('reaches the guests let in through the relay in parts, each within a frame, and put back exactly', async () => {
     // About 1.8 MB of JSON, two bytes a character: four parts.
-    const big: LiveProjectSnapshot = { revision: 7, state: { pad: 'é'.repeat(900 * 1024) } as never, readOnly: false, aiBusy: false, runtime: { state: 'ready' }, copyEditable: {} };
+    const big: LiveProjectSnapshot = {
+      revision: 7,
+      state: { pad: 'é'.repeat(900 * 1024) } as never,
+      readOnly: false,
+      aiBusy: false,
+      runtime: { state: 'ready' },
+      copyEditable: {}
+    };
     let shared = big;
     // A fresh copy each time, as the editor makes one for every change.
     const h = host({ snapshot: () => ({ ...shared }), timings: { eventsMs: 5 } });
@@ -217,7 +263,10 @@ describe('the waiting room and guests', () => {
     const { state, run } = await started(h);
     const ann = await admitted(h, run, state.roomId, 'Ann');
     expect(ann.status).toMatchObject({ role: 'viewer', guestExpiresAt: null, projectName: 'Acme Bakery' });
-    await until(() => active(h.manager)?.participants.find((p) => p.guestId === ann.guestId && p.status === 'admitted'), 'Ann admitted in the roster');
+    await until(
+      () => active(h.manager)?.participants.find((p) => p.guestId === ann.guestId && p.status === 'admitted'),
+      'Ann admitted in the roster'
+    );
 
     // Promoted, then given an end of access of her own.
     expect(h.manager.setRole(run, ann.guestId, 'collaborator')).toEqual({ ok: true });
@@ -294,12 +343,21 @@ describe('the host’s presence', () => {
   it('reaches a guest let in later, and every admitted guest as the host moves', async () => {
     const h = host();
     const { state, run } = await started(h);
-    expect(h.manager.setPresence(run, { pageId: 'about', viewportWidth: 834, selection: null, previewPath: '/about/' })).toEqual({ ok: true });
+    expect(h.manager.setPresence(run, { pageId: 'about', viewportWidth: 834, selection: null, previewPath: '/about/' })).toEqual({
+      ok: true
+    });
     // Ann joins after the host has settled on a page: she is shown it as she is let in.
     const ann = await admitted(h, run, state.roomId);
-    expect(await ann.guest.next('presence:changed')).toEqual({ type: 'presence:changed', participant: { kind: 'host' }, presence: { pageId: 'about', viewportWidth: 834, selection: null, previewPath: '/about/' } });
+    expect(await ann.guest.next('presence:changed')).toEqual({
+      type: 'presence:changed',
+      participant: { kind: 'host' },
+      presence: { pageId: 'about', viewportWidth: 834, selection: null, previewPath: '/about/' }
+    });
     expect(h.manager.setPresence(run, { pageId: 'home', viewportWidth: 390, selection: null, previewPath: '/' })).toEqual({ ok: true });
-    expect(await ann.guest.next('presence:changed')).toMatchObject({ participant: { kind: 'host' }, presence: { pageId: 'home', viewportWidth: 390, previewPath: '/' } });
+    expect(await ann.guest.next('presence:changed')).toMatchObject({
+      participant: { kind: 'host' },
+      presence: { pageId: 'home', viewportWidth: 390, previewPath: '/' }
+    });
   });
 });
 
@@ -324,7 +382,9 @@ describe('the preview tunnel', () => {
     const h = host();
     const { state, run } = await started(h);
     const ann = await admitted(h, run, state.roomId);
-    expect((await preview(state.roomId, ann.cookie, '/echo?x=1', { authorization: 'Bearer secret', 'accept-language': 'fr' })).status).toBe(200);
+    expect((await preview(state.roomId, ann.cookie, '/echo?x=1', { authorization: 'Bearer secret', 'accept-language': 'fr' })).status).toBe(
+      200
+    );
     const asked = seen.find((s) => s.url === '/echo?x=1')!;
     expect(asked.headers.cookie).toBeUndefined();
     expect(asked.headers.authorization).toBeUndefined();
@@ -334,7 +394,8 @@ describe('the preview tunnel', () => {
     // dot segment never gets this far: the guest's URL parser resolves it first. The host's own check of the raw
     // target is in live-preview-proxy.test.ts.)
     seen.length = 0;
-    for (const path of ['/a/%2F/b', '/__open-in-editor?file=/etc/passwd', '/x/__inspect/']) expect((await preview(state.roomId, ann.cookie, path)).status).toBeGreaterThanOrEqual(400);
+    for (const path of ['/a/%2F/b', '/__open-in-editor?file=/etc/passwd', '/x/__inspect/'])
+      expect((await preview(state.roomId, ann.cookie, path)).status).toBeGreaterThanOrEqual(400);
     expect(seen).toEqual([]);
     const redirect = await relay.http(`${await previewOrigin(state.roomId)}/contact/`, { headers: { cookie: ann.cookie } });
     await redirect.arrayBuffer();

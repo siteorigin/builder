@@ -10,7 +10,25 @@ import { randomBytes } from 'node:crypto';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
-import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, envValueProblem, isPublicEnvName, LOCAL_ENV_FILE, managedDeclarations, MAX_DOTENV_BYTES, MAX_ENV_NAMES, OTHER_DECLARATION_FILES, readEnvNames, setDotenv, type EndpointEnvironment, type EnvChange } from '@shared/endpoint-env';
+import {
+  dotenvNames,
+  ENV_DECLARATIONS,
+  ENV_DECLARATIONS_FILE,
+  ENV_NAMES_FILE,
+  envNameProblem,
+  envNamesJson,
+  envValueProblem,
+  isPublicEnvName,
+  LOCAL_ENV_FILE,
+  managedDeclarations,
+  MAX_DOTENV_BYTES,
+  MAX_ENV_NAMES,
+  OTHER_DECLARATION_FILES,
+  readEnvNames,
+  setDotenv,
+  type EndpointEnvironment,
+  type EnvChange
+} from '@shared/endpoint-env';
 import { atomicWrite } from './fsutil';
 import { lookPlain } from './endpoints';
 
@@ -27,7 +45,8 @@ async function readPlain(dir: string, rel: string, max: number): Promise<string 
 /** `rel` below `dir` when it is a plain file or nothing; anything else (a link, a folder) is refused. */
 function plainAt(dir: string, rel: string): { abs: string; kind: 'file' | 'missing' } {
   const at = lookPlain(dir, rel);
-  if (at.kind === 'other') throw new Error(`${rel} is not a plain file in the project (it is a folder, or reached through a link), so it is left as it is.`);
+  if (at.kind === 'other')
+    throw new Error(`${rel} is not a plain file in the project (it is a folder, or reached through a link), so it is left as it is.`);
   return { abs: at.abs, kind: at.kind };
 }
 
@@ -42,13 +61,20 @@ export async function declarationsManaged(dir: string, declarations: string | nu
 
 /** The project's environment, as the Endpoints panel shows it: names, and whether each has a local value. */
 export async function readEndpointEnvironment(dir: string): Promise<EndpointEnvironment> {
-  const [names, dotenv, declarations] = await Promise.all([readPlain(dir, ENV_NAMES_FILE, 64 * 1024).then(readEnvNames), readPlain(dir, LOCAL_ENV_FILE, MAX_DOTENV_BYTES).then((t) => t ?? ''), readPlain(dir, ENV_DECLARATIONS_FILE, 256 * 1024)]);
+  const [names, dotenv, declarations] = await Promise.all([
+    readPlain(dir, ENV_NAMES_FILE, 64 * 1024).then(readEnvNames),
+    readPlain(dir, LOCAL_ENV_FILE, MAX_DOTENV_BYTES).then((t) => t ?? ''),
+    readPlain(dir, ENV_DECLARATIONS_FILE, 256 * 1024)
+  ]);
   const managed = await declarationsManaged(dir, declarations);
   const local = new Set(dotenvNames(dotenv));
   // A variable .env sets that no declaration names is listed too, so it can be declared: undeclared, no endpoint can read it.
   const undeclared = [...local].filter((n) => !names.includes(n) && !envNameProblem(n));
   return {
-    variables: [...names.map((name) => ({ name, local: local.has(name), declared: true })), ...undeclared.map((name) => ({ name, local: true, declared: false }))],
+    variables: [
+      ...names.map((name) => ({ name, local: local.has(name), declared: true })),
+      ...undeclared.map((name) => ({ name, local: true, declared: false }))
+    ],
     declarations: managed ? 'managed' : 'own'
   };
 }
@@ -65,13 +91,16 @@ export async function readDeclaredEnvNames(dir: string): Promise<string[]> {
 async function readLocalDotenv(dir: string): Promise<string | null> {
   const { abs, kind } = plainAt(dir, LOCAL_ENV_FILE);
   if (kind === 'missing') return null;
-  const handle = await fs.open(abs, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  const handle = await fs
+    .open(abs, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0))
+    .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
   if (!handle) return null;
   try {
     const st = await handle.stat();
     // Where a link cannot be refused as it is opened (Windows), the file opened must still be the plain file there.
     const at = await fs.lstat(abs).catch(() => null);
-    if (!st.isFile() || !at?.isFile() || at.ino !== st.ino || at.dev !== st.dev) throw new Error(`${LOCAL_ENV_FILE} is not a plain file in the project, so it is left as it is.`);
+    if (!st.isFile() || !at?.isFile() || at.ino !== st.ino || at.dev !== st.dev)
+      throw new Error(`${LOCAL_ENV_FILE} is not a plain file in the project, so it is left as it is.`);
     if (st.size > MAX_DOTENV_BYTES) throw new Error(`${LOCAL_ENV_FILE} is too large to read here.`);
     const bytes = await handle.readFile();
     // Grown since it was looked at: no more is read than a .env may hold.
@@ -128,19 +157,22 @@ export async function localEnvOverride(dir: string, name: string): Promise<strin
 export async function publicEnvAlias(dir: string, name: string): Promise<string | null> {
   const usedBy = new Map<string, Set<string>>();
   const uses = (key: string, value: string) => {
-    const refs = [...value.matchAll(/\$\{?([^${}+\-]*)/g)].flatMap(([, ref]) => [ref, ref.replace(/:$/, '')]).concat(value.match(/[A-Za-z_]\w*/g) ?? []);
+    const refs = [...value.matchAll(/\$\{?([^${}+\-]*)/g)]
+      .flatMap(([, ref]) => [ref, ref.replace(/:$/, '')])
+      .concat(value.match(/[A-Za-z_]\w*/g) ?? []);
     for (const n of refs) usedBy.set(n, (usedBy.get(n) ?? new Set()).add(key));
   };
   for (const f of [LOCAL_ENV_FILE, ...LOCAL_ENV_OVERRIDES]) {
     const at = lookPlain(dir, f);
     if (at.kind === 'missing') continue;
-    if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES) throw new Error(`${f} is not a plain file in the project, or is too large to read here.`);
+    if (at.kind === 'other' || (await fs.stat(at.abs)).size > MAX_DOTENV_BYTES)
+      throw new Error(`${f} is not a plain file in the project, or is too large to read here.`);
     const text = await fs.readFile(at.abs, 'utf8');
     for (const [k, v] of Object.entries(parseEnv(text))) if (typeof v === 'string') uses(k, v);
     for (const [, k, v] of text.matchAll(/^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*[=:](.*)$/gm)) uses(k, v);
   }
   const from = new Set([name]);
-  for (const next = [name]; next.length; )
+  for (const next = [name]; next.length;)
     for (const k of usedBy.get(next.pop()!) ?? [])
       if (!from.has(k)) {
         from.add(k);
@@ -172,7 +204,10 @@ export async function readLocalEnvValues<N extends string>(dir: string, names: r
  * in as it is, and what it is made from may be private. No private variable's value is ever read here, and none is
  * taken from this process's own environment. With no public names, .env is not read at all.
  */
-export async function readPublicEnvValues(dir: string, names: readonly string[]): Promise<{ values: Record<string, string>; missing: string[] }> {
+export async function readPublicEnvValues(
+  dir: string,
+  names: readonly string[]
+): Promise<{ values: Record<string, string>; missing: string[] }> {
   const wanted = [...new Set(names)].filter((n) => isPublicEnvName(n) && !envNameProblem(n));
   const values: Record<string, string> = {};
   const missing: string[] = [];
@@ -252,7 +287,10 @@ export async function changeEndpointVariable(
   let refused: string | null = null;
   try {
     const wrote = await fence(async () => {
-      const [namesText, declarations] = await Promise.all([readPlain(dir, ENV_NAMES_FILE, 64 * 1024), readPlain(dir, ENV_DECLARATIONS_FILE, 256 * 1024)]);
+      const [namesText, declarations] = await Promise.all([
+        readPlain(dir, ENV_NAMES_FILE, 64 * 1024),
+        readPlain(dir, ENV_DECLARATIONS_FILE, 256 * 1024)
+      ]);
       const names = readEnvNames(namesText);
       // Refused whole before anything is written: a .env that cannot be read, or has no room for the value, changes
       // no declaration either.

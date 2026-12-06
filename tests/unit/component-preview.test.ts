@@ -1,4 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,9 +19,21 @@ import { catalogueComponent, listThemes } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent } from '@engine/install';
 import { compile } from 'svelte/compiler';
-import { COMPONENT_PREVIEW_ROUTE, PREVIEW_COMPONENT_STYLES, PREVIEW_KEY, PREVIEW_META, PREVIEW_MODULE, previewKeyOf } from '@shared/component-preview';
+import {
+  COMPONENT_PREVIEW_ROUTE,
+  PREVIEW_COMPONENT_STYLES,
+  PREVIEW_KEY,
+  PREVIEW_META,
+  PREVIEW_MODULE,
+  previewKeyOf
+} from '@shared/component-preview';
 import { devPlugin } from '@runtime/dev-plugin';
-import { clearComponentPreviews, previewSpec, removeComponentPreview, writeComponentPreview } from '../../src/main/runtime/component-preview';
+import {
+  clearComponentPreviews,
+  previewSpec,
+  removeComponentPreview,
+  writeComponentPreview
+} from '../../src/main/runtime/component-preview';
 import { generateComponentPreview, PREVIEW_NODE_ID, relativeImports } from '@generator/preview';
 import { FONTS_DIR, RUNTIME_DIR, STYLES_DIR, generateLibrary, generateProject } from '@generator/index';
 import { effectiveTokens } from '@engine/effective-tokens';
@@ -23,17 +46,34 @@ const starter = () => createStarterState('blank', 'Preview Studio', false);
 
 /** Managed designs of the project's own, each drawing different things: text, an image, a link, icons, rich text. */
 function managedDesigns(state: ProjectState) {
-  const design = (componentId: string, name: string, build: DesignSpec['build'], properties: DesignSpec['properties'] = {}) => projectDesign(state, { componentId, name, properties, parts: {}, build });
+  const design = (componentId: string, name: string, build: DesignSpec['build'], properties: DesignSpec['properties'] = {}) =>
+    projectDesign(state, { componentId, name, properties, parts: {}, build });
   design('project.note', 'Note', (b) => b.el('root', 'article', {}, [b.text('title', 'h3', 'A note')]));
   design('project.picture', 'Picture', (b) => b.el('root', 'figure', {}, [b.image('media', { assetId: null, alt: 'A view' })]));
-  design('project.more', 'More', (b) => b.el('root', 'div', {}, [b.link('more', { type: 'url', target: 'https://example.com' }, 'Read more', 'primary')]));
+  design('project.more', 'More', (b) =>
+    b.el('root', 'div', {}, [b.link('more', { type: 'url', target: 'https://example.com' }, 'Read more', 'primary')])
+  );
   design('project.mark', 'Mark', (b) => b.el('root', 'div', {}, [b.icon('mark', 'star'), b.text('label', 'p', 'Starred')]));
   design('project.story', 'Story', (b) => b.el('root', 'section', {}, [b.rich('body', ['A first paragraph.', 'A second one.'])]));
   design(
     'project.points',
     'Points',
-    (b) => b.el('root', 'ul', {}, [b.repeat('each', 'points', [b.el('point', 'li', {}, [b.icon('check', 'check'), b.text('text', 'span', item('text'))])])]),
-    { points: { type: 'list', label: 'Points', itemLabel: 'Point', fields: { text: { type: 'string', label: 'Point', default: 'A point' } }, default: [{ id: 'p1', text: 'One' }, { id: 'p2', text: 'Two' }] } }
+    (b) =>
+      b.el('root', 'ul', {}, [
+        b.repeat('each', 'points', [b.el('point', 'li', {}, [b.icon('check', 'check'), b.text('text', 'span', item('text'))])])
+      ]),
+    {
+      points: {
+        type: 'list',
+        label: 'Points',
+        itemLabel: 'Point',
+        fields: { text: { type: 'string', label: 'Point', default: 'A point' } },
+        default: [
+          { id: 'p1', text: 'One' },
+          { id: 'p2', text: 'Two' }
+        ]
+      }
+    }
   );
   design('project.rule', 'Rule', (b) => b.el('root', 'div', {}, [b.text('title', 'h2', 'Above'), b.divider('rule')]));
 }
@@ -48,13 +88,37 @@ function preview(state: ProjectState, spec: Parameters<typeof generateComponentP
 /** A code component with a variant axis, made through the same operations the editor uses. */
 function withCodeComponent(state: ProjectState) {
   const source = `<script>\n\tlet { title = 'Hello', variant = 'plain', size: scale = 'small', so_o, class: className = '' } = $props();\n</script>\n\n<p class="sample {className} sample--{variant} sample--{scale}">{title}</p>\n`;
-  const made = applyOperations(state, [{ type: 'component.createCode', name: 'Sample note', source, properties: { title: { type: 'string', label: 'Title', default: 'Hello' } } }]);
+  const made = applyOperations(state, [
+    {
+      type: 'component.createCode',
+      name: 'Sample note',
+      source,
+      properties: { title: { type: 'string', label: 'Title', default: 'Hello' } }
+    }
+  ]);
   const id = made.results[0].definitionId as string;
   const withAxis = applyOperations(made.state, [
     // The tone arrives in `variant`; the size in a prop named as its axis, which the code reads as `scale`.
-    { type: 'component.setVariant', definitionId: id, axis: 'tone', axisLabel: 'Tone', prop: 'variant', variant: 'plain', label: 'Plain', makeDefault: true },
+    {
+      type: 'component.setVariant',
+      definitionId: id,
+      axis: 'tone',
+      axisLabel: 'Tone',
+      prop: 'variant',
+      variant: 'plain',
+      label: 'Plain',
+      makeDefault: true
+    },
     { type: 'component.setVariant', definitionId: id, axis: 'tone', variant: 'loud', label: 'Loud' },
-    { type: 'component.setVariant', definitionId: id, axis: 'size', axisLabel: 'Size', variant: 'small', label: 'Small', makeDefault: true },
+    {
+      type: 'component.setVariant',
+      definitionId: id,
+      axis: 'size',
+      axisLabel: 'Size',
+      variant: 'small',
+      label: 'Small',
+      makeDefault: true
+    },
     { type: 'component.setVariant', definitionId: id, axis: 'size', variant: 'big', label: 'Big' }
   ]);
   return { state: withAxis.state, id };
@@ -111,7 +175,13 @@ describe('isolated component preview files', () => {
     const shown = [...first.matchAll(/\{"id":"([^"]+)",/g)].map((m) => m[1]);
     expect(shown).toEqual(['preview-item-0', a.id, 'preview-item-2', b.id]);
     // An ID of the preview's own never takes one a later row really has.
-    def.properties[name] = { ...schema, default: [{ ...a, id: undefined }, { ...b, id: 'preview-item-0' }] } as typeof schema;
+    def.properties[name] = {
+      ...schema,
+      default: [
+        { ...a, id: undefined },
+        { ...b, id: 'preview-item-0' }
+      ]
+    } as typeof schema;
     const again = preview(state, { definitionId: id }).files.get(PREVIEW_MODULE)!;
     expect([...again.matchAll(/\{"id":"([^"]+)",/g)].map((m) => m[1])).toEqual(['preview-item-1', 'preview-item-0']);
   });
@@ -137,12 +207,27 @@ describe('isolated component preview files', () => {
     const state = starter();
     const id = installComponent(state, 'content.media');
     const home = state.site.homePageId;
-    const placed = applyOperations(state, [{ type: 'node.insert', owner: { kind: 'page', id: home }, definitionId: id, props: { heading: 'Same words' }, variants: { layout: 'media-end' } } as never]);
+    const placed = applyOperations(state, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: home },
+        definitionId: id,
+        props: { heading: 'Same words' },
+        variants: { layout: 'media-end' }
+      } as never
+    ]);
     // The page holds this placement alone, so its attributes are the only ones there.
     placed.state.pages[home].rootIds = [placed.results[0].nodeId as string];
-    const page = [...generateProject(placed.state, { instrument: true }).entries()].find(([path]) => path === 'src/routes/+page.svelte')![1];
-    const module = preview(placed.state, { definitionId: id, variants: { layout: 'media-end' }, props: { heading: 'Same words' } }).files.get(PREVIEW_MODULE)!;
-    const attrs = (text: string) => [...text.matchAll(/^\s*((?:heading|eyebrow|variant_\w+|image|body|so_eager)=.*)$/gm)].map((m) => m[1]).sort();
+    const page = [...generateProject(placed.state, { instrument: true }).entries()].find(
+      ([path]) => path === 'src/routes/+page.svelte'
+    )![1];
+    const module = preview(placed.state, {
+      definitionId: id,
+      variants: { layout: 'media-end' },
+      props: { heading: 'Same words' }
+    }).files.get(PREVIEW_MODULE)!;
+    const attrs = (text: string) =>
+      [...text.matchAll(/^\s*((?:heading|eyebrow|variant_\w+|image|body|so_eager)=.*)$/gm)].map((m) => m[1]).sort();
     // The first thing on a page loads its images at once, and so does a preview's one component.
     expect(attrs(module)).toContain('so_eager={true}');
     expect(attrs(module).length).toBeGreaterThan(3);
@@ -166,13 +251,15 @@ describe('isolated component preview files', () => {
   it('carries an icon that only the sample values name', () => {
     const state = starter();
     const id = installComponent(state, 'features.grid');
-    const items = (state.components[id].properties.items as { default: Array<Record<string, unknown>> }).default.map((it, i) => (i === 0 ? { ...it, icon: 'stethoscope' } : it));
+    const items = (state.components[id].properties.items as { default: Array<Record<string, unknown>> }).default.map((it, i) =>
+      i === 0 ? { ...it, icon: 'stethoscope' } : it
+    );
     const projectIcons = generateProject(state, { instrument: true }).get(`${RUNTIME_DIR}/icons.js`)!;
     expect(projectIcons).not.toContain('"stethoscope"');
     const icons = preview(state, { definitionId: id, props: { items } }).files.get(`${RUNTIME_DIR}/icons.js`)!;
     expect(icons).toContain('"stethoscope"');
     // The icons the project uses are all still there.
-    for (const used of ['"compass"', '"pen-tool"', '"hammer"']) expect(projectIcons).toContain(used), expect(icons).toContain(used);
+    for (const used of ['"compass"', '"pen-tool"', '"hammer"']) (expect(projectIcons).toContain(used), expect(icons).toContain(used));
   });
 
   it('refuses what a placement could not hold', () => {
@@ -222,7 +309,11 @@ describe('isolated component preview files', () => {
     const state = starter();
     const id = installComponent(state, 'content.media');
     const def = state.components[id];
-    state.components[id] = { ...def, name: 'Our media', properties: { ...def.properties, heading: { ...def.properties.heading, default: 'Our own heading' } as never } };
+    state.components[id] = {
+      ...def,
+      name: 'Our media',
+      properties: { ...def.properties, heading: { ...def.properties.heading, default: 'Our own heading' } as never }
+    };
     const out = preview(state, { componentId: 'content.media' });
     expect(out).toMatchObject({ definitionId: id, name: 'Our media' });
     expect(out.files.get(PREVIEW_MODULE)).toContain('heading={"Our own heading"}');
@@ -232,10 +323,21 @@ describe('isolated component preview files', () => {
 describe('what a preview is made of', () => {
   /** The library as every preview was given it before: the whole of it, less the project's own styles and fonts. */
   const wholeLibrary = (state: ProjectState, definitionId: string) =>
-    new Map([...generateLibrary(state, { instrument: true, previewOpen: definitionId })].filter(([path]) => path !== `${RUNTIME_DIR}/icons.js` && !path.startsWith(`${FONTS_DIR}/`) && !(path.startsWith(`${STYLES_DIR}/`) && path !== PREVIEW_COMPONENT_STYLES)));
+    new Map(
+      [...generateLibrary(state, { instrument: true, previewOpen: definitionId })].filter(
+        ([path]) =>
+          path !== `${RUNTIME_DIR}/icons.js` &&
+          !path.startsWith(`${FONTS_DIR}/`) &&
+          !(path.startsWith(`${STYLES_DIR}/`) && path !== PREVIEW_COMPONENT_STYLES)
+      )
+    );
   /** Every library file a preview's files import is in the preview. */
   const missingImports = (files: Map<string, string>, library: Map<string, string>) =>
-    [...files].flatMap(([path, content]) => relativeImports(path, content).filter((dep) => library.has(dep) && !files.has(dep)).map((dep) => `${path} -> ${dep}`));
+    [...files].flatMap(([path, content]) =>
+      relativeImports(path, content)
+        .filter((dep) => library.has(dep) && !files.has(dep))
+        .map((dep) => `${path} -> ${dep}`)
+    );
 
   it('makes only the library files the preview imports, each as the whole library has it', () => {
     const state = createStarterState('business', 'Preview Studio', false);
@@ -249,10 +351,16 @@ describe('what a preview is made of', () => {
       const out = generateComponentPreview(state, { definitionId: def.id });
       if ('error' in out) continue;
       const whole = wholeLibrary(state, def.id);
-      const reached = new Set(Object.values(state.components).filter((d) => d.kind === 'code').map(defFile));
+      const reached = new Set(
+        Object.values(state.components)
+          .filter((d) => d.kind === 'code')
+          .map(defFile)
+      );
       if ([...out.files.keys()].some((p) => reached.has(p))) continue;
       // The same bytes for every file both have, and nothing the whole library lacks.
-      for (const [path, content] of out.files) if (path !== PREVIEW_MODULE && path !== PREVIEW_META && path !== `${RUNTIME_DIR}/icons.js`) expect(whole.get(path), `${def.name}: ${path}`).toBe(content);
+      for (const [path, content] of out.files)
+        if (path !== PREVIEW_MODULE && path !== PREVIEW_META && path !== `${RUNTIME_DIR}/icons.js`)
+          expect(whole.get(path), `${def.name}: ${path}`).toBe(content);
       expect(missingImports(out.files, whole), def.name).toEqual([]);
       expect(out.files.has(PREVIEW_COMPONENT_STYLES)).toBe(true);
       expect(out.files.has(defFile(def))).toBe(true);
@@ -265,12 +373,22 @@ describe('what a preview is made of', () => {
 
   it('makes no other component’s file for a card that places none', () => {
     const made = applyOperations(createStarterState('business', 'Preview Studio', false), [
-      { type: 'component.upsert', name: 'Plain card', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'article', children: ['title'] }, { kind: 'text', id: 'title', tag: 'h3', text: 'Card' }] }
+      {
+        type: 'component.upsert',
+        name: 'Plain card',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'article', children: ['title'] },
+          { kind: 'text', id: 'title', tag: 'h3', text: 'Card' }
+        ]
+      }
     ] as never);
     const id = made.results[0].definitionId as string;
     const out = preview(made.state, { definitionId: id });
     // Exactly the card's own file, the component styles, the icons and the preview's own two.
-    expect([...out.files.keys()].sort()).toEqual([defFile(made.state.components[id]), PREVIEW_COMPONENT_STYLES, `${RUNTIME_DIR}/icons.js`, PREVIEW_MODULE, PREVIEW_META].sort());
+    expect([...out.files.keys()].sort()).toEqual(
+      [defFile(made.state.components[id]), PREVIEW_COMPONENT_STYLES, `${RUNTIME_DIR}/icons.js`, PREVIEW_MODULE, PREVIEW_META].sort()
+    );
     expect(missingImports(out.files, wholeLibrary(made.state, id))).toEqual([]);
     // A card that shows an image, rich text and a link takes the helpers that draw them, and the ones those import.
     const blank = createStarterState('blank', 'Preview Studio', false);
@@ -279,19 +397,32 @@ describe('what a preview is made of', () => {
       name: 'Media card',
       properties: {},
       parts: {},
-      build: (b) => b.el('root', 'article', {}, [b.image('media', { assetId: null, alt: 'A view' }), b.rich('body', ['Some words.']), b.link('more', { type: 'url', target: 'https://example.com' }, 'Read more', 'link')])
+      build: (b) =>
+        b.el('root', 'article', {}, [
+          b.image('media', { assetId: null, alt: 'A view' }),
+          b.rich('body', ['Some words.']),
+          b.link('more', { type: 'url', target: 'https://example.com' }, 'Read more', 'link')
+        ])
     });
     const media = preview(blank, { definitionId: mediaCard.id });
-    expect([...media.files.keys()].filter((p) => p.startsWith(`${RUNTIME_DIR}/`)).sort()).toEqual(['Image.svelte', 'Link.svelte', 'RichText.svelte', 'icons.js'].map((f) => `${RUNTIME_DIR}/${f}`));
+    expect([...media.files.keys()].filter((p) => p.startsWith(`${RUNTIME_DIR}/`)).sort()).toEqual(
+      ['Image.svelte', 'Link.svelte', 'RichText.svelte', 'icons.js'].map((f) => `${RUNTIME_DIR}/${f}`)
+    );
   });
 
   it('has the whole library when it reaches a code component, which can import any of it', () => {
     const { state, id: codeId } = withCodeComponent(starter());
-    const card = applyOperations(state, [{ type: 'component.upsert', name: 'Wrapper', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }] as never);
+    const card = applyOperations(state, [
+      { type: 'component.upsert', name: 'Wrapper', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }
+    ] as never);
     const wrapper = card.results[0].definitionId as string;
     const root = card.state.components[wrapper].tree!.rootIds[0];
-    const made = applyOperations(card.state, [{ type: 'node.insert', owner: { kind: 'component', id: wrapper }, parentId: root, definitionId: codeId } as never]);
-    expect(Object.values(made.state.components[wrapper].tree!.nodes).some((n) => n.kind === 'instance' && n.definitionId === codeId)).toBe(true);
+    const made = applyOperations(card.state, [
+      { type: 'node.insert', owner: { kind: 'component', id: wrapper }, parentId: root, definitionId: codeId } as never
+    ]);
+    expect(Object.values(made.state.components[wrapper].tree!.nodes).some((n) => n.kind === 'instance' && n.definitionId === codeId)).toBe(
+      true
+    );
     const whole = wholeLibrary(made.state, wrapper);
     for (const definitionId of [codeId, wrapper]) {
       const out = preview(made.state, { definitionId });
@@ -302,13 +433,36 @@ describe('what a preview is made of', () => {
   it('finds the library files a generated file imports, from its own folder', () => {
     const file = 'src/lib/siteorigin/generated/Card.svelte';
     const content = `<script>\n\timport SoLink from '../runtime/Link.svelte';\n\timport {\n\t\thas,\n\t\titemKey\n\t} from "../runtime/util.js";\n\timport Other from './Other.svelte';\n\timport { mount } from 'svelte';\n\timport '../styles/side.css';\n\texport { thing } from './thing.js';\n\tconst later = () => import('../runtime/carousel.js');\n</script>\n`;
-    expect(relativeImports(file, content)).toEqual(['src/lib/siteorigin/runtime/Link.svelte', 'src/lib/siteorigin/runtime/util.js', 'src/lib/siteorigin/generated/Other.svelte', 'src/lib/siteorigin/styles/side.css', 'src/lib/siteorigin/generated/thing.js', 'src/lib/siteorigin/runtime/carousel.js']);
+    expect(relativeImports(file, content)).toEqual([
+      'src/lib/siteorigin/runtime/Link.svelte',
+      'src/lib/siteorigin/runtime/util.js',
+      'src/lib/siteorigin/generated/Other.svelte',
+      'src/lib/siteorigin/styles/side.css',
+      'src/lib/siteorigin/generated/thing.js',
+      'src/lib/siteorigin/runtime/carousel.js'
+    ]);
   });
 
   it('makes the component styles once for each project state and theme', () => {
     const made = applyOperations(createStarterState('business', 'Preview Studio', false), [
-      { type: 'component.upsert', name: 'Card A', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'article', children: ['title'] }, { kind: 'text', id: 'title', tag: 'h3', text: 'A' }] },
-      { type: 'component.upsert', name: 'Card B', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'article', children: ['title'] }, { kind: 'text', id: 'title', tag: 'h3', text: 'B' }] }
+      {
+        type: 'component.upsert',
+        name: 'Card A',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'article', children: ['title'] },
+          { kind: 'text', id: 'title', tag: 'h3', text: 'A' }
+        ]
+      },
+      {
+        type: 'component.upsert',
+        name: 'Card B',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'article', children: ['title'] },
+          { kind: 'text', id: 'title', tag: 'h3', text: 'B' }
+        ]
+      }
     ] as never);
     const state = made.state;
     const [a, b] = made.results.map((r) => state.components[r.definitionId as string]);
@@ -316,7 +470,16 @@ describe('what a preview is made of', () => {
     const second = preview(state, { definitionId: b.id }).files.get(PREVIEW_COMPONENT_STYLES)!;
     expect(second).toBe(first);
     // A changed project is a new state: its styles are its own.
-    const changed = applyOperations(state, [{ type: 'node.setStyle', owner: { kind: 'component', id: a.id }, nodeId: a.tree!.rootIds[0], scope: 'base', property: 'background', value: { token: 'color.brand' } }] as never).state;
+    const changed = applyOperations(state, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'component', id: a.id },
+        nodeId: a.tree!.rootIds[0],
+        scope: 'base',
+        property: 'background',
+        value: { token: 'color.brand' }
+      }
+    ] as never).state;
     const after = preview(changed, { definitionId: b.id }).files.get(PREVIEW_COMPONENT_STYLES)!;
     expect(after).not.toBe(first);
     expect(after).toBe(wholeLibrary(changed, b.id).get(PREVIEW_COMPONENT_STYLES));
@@ -333,19 +496,44 @@ describe('a preview and the site’s colours', () => {
     for (const theme of themes) {
       const started = applyOperations(createStarterState('business', 'Preview Studio', false, theme.id), [
         { type: 'token.setColorScheme', mode: 'toggle' },
-        { type: 'component.upsert', name: 'Brand card', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'article', children: ['title'] }, { kind: 'text', id: 'title', tag: 'h3', text: 'On the brand' }] }
+        {
+          type: 'component.upsert',
+          name: 'Brand card',
+          properties: {},
+          nodes: [
+            { kind: 'element', id: 'root', tag: 'article', children: ['title'] },
+            { kind: 'text', id: 'title', tag: 'h3', text: 'On the brand' }
+          ]
+        }
       ] as never);
       const card = started.results[1].definitionId as string;
-      const base = applyOperations(started.state, [{ type: 'node.setStyle', owner: { kind: 'component', id: card }, nodeId: started.state.components[card].tree!.rootIds[0], scope: 'base', property: 'background', value: { token: 'color.brand' } }] as never).state;
+      const base = applyOperations(started.state, [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'component', id: card },
+          nodeId: started.state.components[card].tree!.rootIds[0],
+          scope: 'base',
+          property: 'background',
+          value: { token: 'color.brand' }
+        }
+      ] as never).state;
       // Every colour of the site given another value, in both palettes.
       const recoloured = structuredClone(base);
       effectiveTokens(base)
         .filter((t) => t.group === 'color')
         .forEach((t, i) => {
           recoloured.tokens.overrides[t.id] = `#${(0x102030 + i * 0x010203).toString(16).padStart(6, '0')}`;
-          recoloured.tokens.darkOverrides = { ...(recoloured.tokens.darkOverrides ?? {}), [t.id]: `#${(0x302010 + i * 0x030201).toString(16).padStart(6, '0')}` };
+          recoloured.tokens.darkOverrides = {
+            ...(recoloured.tokens.darkOverrides ?? {}),
+            [t.id]: `#${(0x302010 + i * 0x030201).toString(16).padStart(6, '0')}`
+          };
         });
-      const specs = [...Object.values(base.components).filter((d) => d.owner === 'project').map((d) => ({ definitionId: d.id })), ...theme.components.map((c) => ({ componentId: c.componentId }))];
+      const specs = [
+        ...Object.values(base.components)
+          .filter((d) => d.owner === 'project')
+          .map((d) => ({ definitionId: d.id })),
+        ...theme.components.map((c) => ({ componentId: c.componentId }))
+      ];
       // The brand card and every component the theme ships.
       expect(specs.length).toBe(1 + theme.components.length);
       expect(new Set(specs.map((s) => JSON.stringify(s))).size, theme.id).toBe(specs.length);
@@ -392,7 +580,16 @@ describe('isolated previews stay out of the website', () => {
     expect(previewKeyOf(`${COMPONENT_PREVIEW_ROUTE}${key}/`)).toBe(key);
     expect(previewKeyOf(`${COMPONENT_PREVIEW_ROUTE}${key}/?x=1`)).toBe(key);
     expect(previewKeyOf(`${COMPONENT_PREVIEW_ROUTE}${key}`)).toBe(key);
-    for (const bad of [`${COMPONENT_PREVIEW_ROUTE}../${key}/`, `${COMPONENT_PREVIEW_ROUTE}${key}/x`, `${COMPONENT_PREVIEW_ROUTE}${key.toUpperCase()}/`, `${COMPONENT_PREVIEW_ROUTE}abc/`, `${COMPONENT_PREVIEW_ROUTE}${'a'.repeat(65)}/`, '/about/', undefined]) expect(previewKeyOf(bad)).toBeNull();
+    for (const bad of [
+      `${COMPONENT_PREVIEW_ROUTE}../${key}/`,
+      `${COMPONENT_PREVIEW_ROUTE}${key}/x`,
+      `${COMPONENT_PREVIEW_ROUTE}${key.toUpperCase()}/`,
+      `${COMPONENT_PREVIEW_ROUTE}abc/`,
+      `${COMPONENT_PREVIEW_ROUTE}${'a'.repeat(65)}/`,
+      '/about/',
+      undefined
+    ])
+      expect(previewKeyOf(bad)).toBeNull();
   });
 });
 
@@ -411,8 +608,12 @@ describe('serving an isolated preview', () => {
     const made = preview(state, { componentId: 'content.media', variants: { layout: 'media-end' } });
     const { key, path } = await writeComponentPreview(dir, made.files);
     const plugin = devPlugin(dir);
-    let middleware: ((req: { url?: string; method?: string }, res: ReturnType<typeof response>, next: (e?: unknown) => void) => void) | null = null;
-    plugin.configureServer({ middlewares: { use: (fn) => (middleware = fn as never) }, transformIndexHtml: async (_url, html) => html.replace('<head>', '<head><!--transformed-->') });
+    let middleware:
+      ((req: { url?: string; method?: string }, res: ReturnType<typeof response>, next: (e?: unknown) => void) => void) | null = null;
+    plugin.configureServer({
+      middlewares: { use: (fn) => (middleware = fn as never) },
+      transformIndexHtml: async (_url, html) => html.replace('<head>', '<head><!--transformed-->')
+    });
     /** Ask the middleware for `url`: what it answered, or 'next' when it passed the request on. */
     const request = (url: string, method = 'GET') =>
       new Promise<ReturnType<typeof response> | 'next'>((resolve) => {
@@ -492,7 +693,14 @@ describe('serving an isolated preview', () => {
     const entry = plugin.load(id) as string;
     const base = `/.siteorigin/cache/dev/isolated/${key}`;
     // The Custom CSS comes from the project, after every other stylesheet, as the site's layout loads it (#2612).
-    const order = ['"/src/lib/siteorigin/styles/tokens.css"', '"/src/lib/siteorigin/styles/theme.css"', `"${base}/${PREVIEW_COMPONENT_STYLES}"`, '"/src/lib/siteorigin/styles/global.css"', `import("${base}/${PREVIEW_MODULE}")`, "import('virtual:siteorigin-bridge')"].map((s) => entry.indexOf(s));
+    const order = [
+      '"/src/lib/siteorigin/styles/tokens.css"',
+      '"/src/lib/siteorigin/styles/theme.css"',
+      `"${base}/${PREVIEW_COMPONENT_STYLES}"`,
+      '"/src/lib/siteorigin/styles/global.css"',
+      `import("${base}/${PREVIEW_MODULE}")`,
+      "import('virtual:siteorigin-bridge')"
+    ].map((s) => entry.indexOf(s));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // Form sends are held before anything of the component runs.
@@ -504,9 +712,11 @@ describe('serving an isolated preview', () => {
     const at = (rel: string) => `${dir}/.siteorigin/cache/dev/isolated/${key}/${rel}`;
     expect(plugin.load(at(PREVIEW_MODULE))).toBe(made.files.get(PREVIEW_MODULE));
     // A reload stamp names the same, unchanging file; a stylesheet derived from it goes to the Svelte plugin.
-    for (const stamp of ['t=1700000000000', 'import', 'v=3f9a1c2e', 'import&t=1']) expect(plugin.load(`${at(PREVIEW_MODULE)}?${stamp}`), stamp).toBe(made.files.get(PREVIEW_MODULE));
+    for (const stamp of ['t=1700000000000', 'import', 'v=3f9a1c2e', 'import&t=1'])
+      expect(plugin.load(`${at(PREVIEW_MODULE)}?${stamp}`), stamp).toBe(made.files.get(PREVIEW_MODULE));
     expect(plugin.load(`${at(PREVIEW_MODULE)}?svelte&type=style&lang.css`)).toBeNull();
-    for (const derived of ['raw', 'url', 'inline', 'worker', 'import&raw']) expect(plugin.load(`${at(PREVIEW_MODULE)}?${derived}`), derived).toBeNull();
+    for (const derived of ['raw', 'url', 'inline', 'worker', 'import&raw'])
+      expect(plugin.load(`${at(PREVIEW_MODULE)}?${derived}`), derived).toBeNull();
     expect(plugin.load(`${dir}/.siteorigin/cache/dev/isolated/${key}/../${key}/${PREVIEW_MODULE}`)).toBeNull();
     // A link planted in a preview's folder never serves what it leads to.
     writeFileSync(join(dir, 'secret.txt'), 'secret');
@@ -575,11 +785,22 @@ describe('serving an isolated preview', () => {
     const at = (k: string, rel: string) => `${viteId(dir)}/.siteorigin/cache/dev/isolated/${k}/${rel}`;
     const invalidated: string[] = [];
     const graph = {
-      idToModuleMap: new Map<string, { id: string }>([at(key, PREVIEW_MODULE), at(other.key, PREVIEW_MODULE), `\0virtual:siteorigin-component-preview/${key}.js`, `${viteId(dir)}/src/routes/+page.svelte`].map((id) => [id, { id }])),
+      idToModuleMap: new Map<string, { id: string }>(
+        [
+          at(key, PREVIEW_MODULE),
+          at(other.key, PREVIEW_MODULE),
+          `\0virtual:siteorigin-component-preview/${key}.js`,
+          `${viteId(dir)}/src/routes/+page.svelte`
+        ].map((id) => [id, { id }])
+      ),
       invalidateModule: (mod: unknown) => void invalidated.push((mod as { id: string }).id)
     };
     let middleware: ((req: { url?: string; method?: string }, res: ReturnType<typeof response>, next: () => void) => void) | null = null;
-    plugin.configureServer({ middlewares: { use: (fn) => (middleware = fn as never) }, transformIndexHtml: async (_url, html) => html, environments: { client: { moduleGraph: graph } } });
+    plugin.configureServer({
+      middlewares: { use: (fn) => (middleware = fn as never) },
+      transformIndexHtml: async (_url, html) => html,
+      environments: { client: { moduleGraph: graph } }
+    });
     const ask = (url: string) =>
       new Promise<number | 'next'>((resolve) => {
         const res = response(() => resolve(res.statusCode));
@@ -594,7 +815,14 @@ describe('serving an isolated preview', () => {
     expect(await ask(`/@fs/elsewhere/.siteorigin/cache/dev/isolated/${key}/x.js`)).toBe('next');
     expect(await ask(`/docs/.siteorigin/cache/dev/isolated/${key}/x`)).toBe('next');
     // However the address is spelled.
-    for (const spelling of [`/.siteorigin/cache/dev/isolated/%${key.charCodeAt(0).toString(16)}${key.slice(1)}/x.js`, `//.siteorigin//cache/dev/isolated/${key}/x.js`, `/.siteorigin/cache/dev/./isolated/${key}/x.js`, `/src/../.siteorigin/cache/dev/isolated/${key}/x.js`, `/@id/${at(key, PREVIEW_MODULE)}`, `${fsUrl(at(key, PREVIEW_MODULE))}?import`])
+    for (const spelling of [
+      `/.siteorigin/cache/dev/isolated/%${key.charCodeAt(0).toString(16)}${key.slice(1)}/x.js`,
+      `//.siteorigin//cache/dev/isolated/${key}/x.js`,
+      `/.siteorigin/cache/dev/./isolated/${key}/x.js`,
+      `/src/../.siteorigin/cache/dev/isolated/${key}/x.js`,
+      `/@id/${at(key, PREVIEW_MODULE)}`,
+      `${fsUrl(at(key, PREVIEW_MODULE))}?import`
+    ])
       expect(await ask(spelling), spelling).toBe(404);
     expect(invalidated).toEqual([]);
     // Showing the next preview drops the released one's modules, and only those.
@@ -616,9 +844,14 @@ describe('serving an isolated preview', () => {
         asked.push([id, from]);
         const [bare, query = ''] = id.split('?');
         // The site's package.json maps #lib to src/lib.
-        const base = bare.startsWith('.') ? posix.join(posix.dirname(from!), bare) : bare.startsWith('#lib/') ? `${dir}/src/lib/${bare.slice(5)}` : bare;
+        const base = bare.startsWith('.')
+          ? posix.join(posix.dirname(from!), bare)
+          : bare.startsWith('#lib/')
+            ? `${dir}/src/lib/${bare.slice(5)}`
+            : bare;
         if (!absolute(base)) return { id: `/node_modules/${id}/index.js` };
-        for (const ext of ['', '.js', '.svelte']) if (existsSync(base + ext) && statSync(base + ext).isFile()) return { id: base + ext + (query && `?${query}`) };
+        for (const ext of ['', '.js', '.svelte'])
+          if (existsSync(base + ext) && statSync(base + ext).isFile()) return { id: base + ext + (query && `?${query}`) };
         return null;
       }
     };
@@ -627,7 +860,9 @@ describe('serving an isolated preview', () => {
     // the component imports, as only those are in it).
     expect(await resolve('../runtime/Image.svelte', importer)).toBe(at('src/lib/siteorigin/runtime/Image.svelte'));
     expect(await resolve(`${dir}/src/lib/siteorigin/runtime/icons.js`, note)).toBe(at('src/lib/siteorigin/runtime/icons.js'));
-    expect(await resolve('../runtime/Image.svelte?svelte&type=style&lang.css', importer)).toBe(`${at('src/lib/siteorigin/runtime/Image.svelte')}?svelte&type=style&lang.css`);
+    expect(await resolve('../runtime/Image.svelte?svelte&type=style&lang.css', importer)).toBe(
+      `${at('src/lib/siteorigin/runtime/Image.svelte')}?svelte&type=style&lang.css`
+    );
     // Without its extension too, whether the project has the file as well or not: the preview's copy carries what only
     // its sample values need.
     mkdirSync(join(dir, 'src/lib/siteorigin/runtime'), { recursive: true });
@@ -654,25 +889,65 @@ describe('serving an isolated preview', () => {
   });
 
   it('keeps only well-formed preview requests', () => {
-    expect(previewSpec({ definitionId: 'c1', variants: { tone: 'dark' }, props: { heading: 'Hi' } })).toEqual({ definitionId: 'c1', variants: { tone: 'dark' }, props: { heading: 'Hi' } });
+    expect(previewSpec({ definitionId: 'c1', variants: { tone: 'dark' }, props: { heading: 'Hi' } })).toEqual({
+      definitionId: 'c1',
+      variants: { tone: 'dark' },
+      props: { heading: 'Hi' }
+    });
     expect(previewSpec({ componentId: 'content.media' })).toEqual({ componentId: 'content.media' });
     // UI state previewed at another value goes through (#377): a choice's option, or on and off.
-    expect(previewSpec({ definitionId: 'c1', states: { plan: 'annual', open: false } })).toEqual({ definitionId: 'c1', states: { plan: 'annual', open: false } });
+    expect(previewSpec({ definitionId: 'c1', states: { plan: 'annual', open: false } })).toEqual({
+      definitionId: 'c1',
+      states: { plan: 'annual', open: false }
+    });
     expect(previewSpec({ definitionId: 'c1', states: { open: true } })).toEqual({ definitionId: 'c1', states: { open: true } });
     expect(previewSpec({ definitionId: 'd'.repeat(200) })).not.toBeNull();
     expect(previewSpec({ componentId: 'c'.repeat(200) })).not.toBeNull();
     // A placement's content, named by its tree and node, for one of the project's own definitions and never with sample values.
     const placement = { owner: { kind: 'page', id: 'pg1' }, nodeId: 'n1' };
     expect(previewSpec({ definitionId: 'c1', placement: { ...placement, extra: 1 } })).toEqual({ definitionId: 'c1', placement });
-    for (const p of [null, 'n1', { owner: { kind: 'site', id: 'pg1' }, nodeId: 'n1' }, { owner: { kind: 'page' }, nodeId: 'n1' }, { owner: { kind: 'page', id: 'pg1' } }, { owner: { kind: 'page', id: 'pg1' }, nodeId: 'n'.repeat(201) }])
+    for (const p of [
+      null,
+      'n1',
+      { owner: { kind: 'site', id: 'pg1' }, nodeId: 'n1' },
+      { owner: { kind: 'page' }, nodeId: 'n1' },
+      { owner: { kind: 'page', id: 'pg1' } },
+      { owner: { kind: 'page', id: 'pg1' }, nodeId: 'n'.repeat(201) }
+    ])
       expect(previewSpec({ definitionId: 'c1', placement: p })).toBeNull();
     expect(previewSpec({ definitionId: 'c1', placement, props: { heading: 'Hi' } })).toBeNull();
     expect(previewSpec({ componentId: 'content.media', placement })).toBeNull();
     expect(previewSpec({ definitionId: 'c1', componentId: 'content.media', placement })).toBeNull();
     // Every kind of tree a placement can be in; of the shared trees only the header and footer.
-    for (const owner of [{ kind: 'shell', id: 'header' }, { kind: 'shell', id: 'footer' }, { kind: 'component', id: 'c2' }, { kind: 'template', id: 'col' }, { kind: 'archive', id: 'col' }])
-      expect(previewSpec({ definitionId: 'c1', placement: { owner, nodeId: 'n1' } })).toEqual({ definitionId: 'c1', placement: { owner, nodeId: 'n1' } });
+    for (const owner of [
+      { kind: 'shell', id: 'header' },
+      { kind: 'shell', id: 'footer' },
+      { kind: 'component', id: 'c2' },
+      { kind: 'template', id: 'col' },
+      { kind: 'archive', id: 'col' }
+    ])
+      expect(previewSpec({ definitionId: 'c1', placement: { owner, nodeId: 'n1' } })).toEqual({
+        definitionId: 'c1',
+        placement: { owner, nodeId: 'n1' }
+      });
     expect(previewSpec({ definitionId: 'c1', placement: { owner: { kind: 'shell', id: 'sidebar' }, nodeId: 'n1' } })).toBeNull();
-    for (const bad of [null, 'c1', [], { definitionId: 3 }, { definitionId: '' }, { definitionId: 'd'.repeat(201) }, { componentId: 'c'.repeat(201) }, { variants: { tone: 2 } }, { props: [] }, { states: [] }, { states: { open: -1 } }, { states: { open: 1.5 } }, { states: { open: Number.MAX_SAFE_INTEGER + 1 } }, { states: { plan: { value: 'annual' } } }, { props: { big: 'x'.repeat(300_000) } }]) expect(previewSpec(bad)).toBeNull();
+    for (const bad of [
+      null,
+      'c1',
+      [],
+      { definitionId: 3 },
+      { definitionId: '' },
+      { definitionId: 'd'.repeat(201) },
+      { componentId: 'c'.repeat(201) },
+      { variants: { tone: 2 } },
+      { props: [] },
+      { states: [] },
+      { states: { open: -1 } },
+      { states: { open: 1.5 } },
+      { states: { open: Number.MAX_SAFE_INTEGER + 1 } },
+      { states: { plan: { value: 'annual' } } },
+      { props: { big: 'x'.repeat(300_000) } }
+    ])
+      expect(previewSpec(bad)).toBeNull();
   });
 });

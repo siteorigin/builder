@@ -26,7 +26,6 @@ const SUPERSEDED = 'superseded';
 /** The smallest reply worth asking for: a request that leaves less room than this cannot be answered usefully. */
 export const MIN_OUTPUT_TOKENS = 1024;
 
-
 /** A picture's tokens, as the providers count them, the larger of the two: Anthropic by area, OpenAI by 512-pixel tile. */
 export function imageTokens(img: { width: number; height: number }): number {
   const anthropic = Math.ceil((img.width * img.height) / 750);
@@ -56,8 +55,19 @@ function itemTokens(item: CanonicalItem): number {
  * (see constrained.ts), not as their JSON schemas, which only the grammar reads. `shared`: their schemas go out with
  * each repeated shape written once, as the cloud adapters send them (wire-schema.ts).
  */
-export function estimateRequestTokens(system: string, tools: ToolDefinition[], items: CanonicalItem[], constrained = false, shared = false): number {
-  const toolTokens = constrained ? estimateTokens(envelopeInstructions(tools)) : tools.reduce((n, t) => n + estimateTokens(t.name + t.description + JSON.stringify(shared ? wireSchema(t.parameters) : t.parameters)), 0);
+export function estimateRequestTokens(
+  system: string,
+  tools: ToolDefinition[],
+  items: CanonicalItem[],
+  constrained = false,
+  shared = false
+): number {
+  const toolTokens = constrained
+    ? estimateTokens(envelopeInstructions(tools))
+    : tools.reduce(
+        (n, t) => n + estimateTokens(t.name + t.description + JSON.stringify(shared ? wireSchema(t.parameters) : t.parameters)),
+        0
+      );
   return estimateTokens(system) + toolTokens + items.reduce((n, i) => n + itemTokens(i), 0);
 }
 
@@ -104,9 +114,18 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.isError || body?.[SUPERSEDED] !== undefined) return null;
   // A result cut short still has its revision, beside what it left out.
   // A visitor-wording read that names what it left out is cut short too, as a result cut by the size limit is.
-  const partial = body?.truncated === true || (Array.isArray(body?.visitorText?.notShown) && body.visitorText.notShown.length > 0) || (Array.isArray(body?.visitorText?.languages) && body.visitorText.languages.some((l: Record<string, unknown>) => Array.isArray(l?.moreKeys) && l.moreKeys.length > 0));
+  const partial =
+    body?.truncated === true ||
+    (Array.isArray(body?.visitorText?.notShown) && body.visitorText.notShown.length > 0) ||
+    (Array.isArray(body?.visitorText?.languages) &&
+      body.visitorText.languages.some((l: Record<string, unknown>) => Array.isArray(l?.moreKeys) && l.moreKeys.length > 0));
   const revision = body?.revision;
-  const base = { index, name: item.name, ...(partial ? { partial } : {}), ...(typeof revision === 'number' && Number.isFinite(revision) ? { revision } : {}) };
+  const base = {
+    index,
+    name: item.name,
+    ...(partial ? { partial } : {}),
+    ...(typeof revision === 'number' && Number.isFinite(revision) ? { revision } : {})
+  };
   if (item.name === 'read_page') {
     const pageId = String(body?.owner?.id ?? body?.id ?? args.pageId ?? '');
     if (!pageId) return null;
@@ -126,7 +145,9 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     // A design read part by part: each part is its own read, and a contract alone never stands in for the design. A theme
     // code section's markup, CSS and tokens go on separately (#3447), and a placement's choices come with its first part.
     const placement = typeof args.placement === 'string' ? `:placement:${args.placement}` : '';
-    const design = args.structure ? `:structure:${typeof args.section === 'string' ? `${args.section}:` : ''}${Number(args.offset ?? 0)}${placement}` : '';
+    const design = args.structure
+      ? `:structure:${typeof args.section === 'string' ? `${args.section}:` : ''}${Number(args.offset ?? 0)}${placement}`
+      : '';
     return id ? { ...base, target: `component:${id}${design}` } : null;
   }
   if (item.name === 'read_project') {
@@ -135,12 +156,23 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     // The icon names are read alone as well: they stand in only for another read of them.
     if (Array.isArray(args.sections) && args.sections.includes('icons')) return { ...base, target: 'project:icons', extras: [] };
     // The site's visitor wording is read alone too, by language: a read of one language never stands in for another's.
-    if (Array.isArray(args.sections) && args.sections.includes('visitorText')) return { ...base, target: `project:visitorText:${typeof args.language === 'string' ? args.language.toLowerCase() : ''}:${Array.isArray(args.keys) ? [...new Set(args.keys)].sort().join(',') : ''}`, extras: [] };
+    if (Array.isArray(args.sections) && args.sections.includes('visitorText'))
+      return {
+        ...base,
+        target: `project:visitorText:${typeof args.language === 'string' ? args.language.toLowerCase() : ''}:${Array.isArray(args.keys) ? [...new Set(args.keys)].sort().join(',') : ''}`,
+        extras: []
+      };
     // The old addresses are read alone, a part at a time: a part stands in only for a read of the same part.
-    if (Array.isArray(args.sections) && args.sections.includes('redirects')) return { ...base, target: `project:redirects:${Number(args.offset ?? 0)}`, extras: [] };
+    if (Array.isArray(args.sections) && args.sections.includes('redirects'))
+      return { ...base, target: `project:redirects:${Number(args.offset ?? 0)}`, extras: [] };
     // The to-do list is read alone, a page at a time: a read stands in only for another of the same page.
     // The tasks it returned, from its offset to where the next read would start: a read of fewer never stands in for it.
-    if (Array.isArray(args.sections) && args.sections.includes('tasks')) return { ...base, target: `project:tasks:${Number(args.offset ?? 0)}:${Array.isArray(body?.tasks?.items) ? body.tasks.items.length : 0}:${body?.tasks?.nextOffset ?? 'end'}`, extras: [] };
+    if (Array.isArray(args.sections) && args.sections.includes('tasks'))
+      return {
+        ...base,
+        target: `project:tasks:${Number(args.offset ?? 0)}:${Array.isArray(body?.tasks?.items) ? body.tasks.items.length : 0}:${body?.tasks?.nextOffset ?? 'end'}`,
+        extras: []
+      };
     const extras = PROJECT_EXTRAS.filter((s) => Array.isArray(args.sections) && args.sections.includes(s));
     return { ...base, target: 'project', extras };
   }
@@ -154,13 +186,22 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const asked = Number(args.endLine ?? start + 399);
     const shown = body?.source === '' ? 0 : String(body?.source).split('\n').length;
     const end = partial ? (asked < 1 ? Infinity : asked) : start + shown - 1;
-    return { ...base, target: `source:${definitionId}`, definitionId, lines: [start, end], ...(partial ? {} : { hash: String(body!.hash) }) };
+    return {
+      ...base,
+      target: `source:${definitionId}`,
+      definitionId,
+      lines: [start, end],
+      ...(partial ? {} : { hash: String(body!.hash) })
+    };
   }
   if (item.name === 'inspect_element') {
     const owner = args.owner ?? body?.owner;
     if (!owner?.id || !args.nodeId) return null;
     // One field read a part at a time: each part is its own read, never made out of date by the next part or another field.
-    const field = args.prop !== undefined ? `:field:${JSON.stringify([args.prop, args.itemId ?? null, args.field ?? null, Number(args.offset ?? 0)])}` : '';
+    const field =
+      args.prop !== undefined
+        ? `:field:${JSON.stringify([args.prop, args.itemId ?? null, args.field ?? null, Number(args.offset ?? 0)])}`
+        : '';
     return { ...base, target: `element:${owner.kind}:${owner.id}:${args.nodeId}${field}` };
   }
   if (item.name === 'inspect_layout') {
@@ -169,7 +210,14 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     // A check of chosen elements stays its own read: only a whole-page check, or one of the same elements, replaces it.
     const scope = layoutScope(args.refs);
     // A check in one palette never stands in for one in the other (#2001).
-    return pageId && viewport ? { ...base, target: `layout:${pageId}:${viewport}${darkSuffix(body, args)}`, pageId: String(pageId), ...(scope !== undefined ? { scope } : {}) } : null;
+    return pageId && viewport
+      ? {
+          ...base,
+          target: `layout:${pageId}:${viewport}${darkSuffix(body, args)}`,
+          pageId: String(pageId),
+          ...(scope !== undefined ? { scope } : {})
+        }
+      : null;
   }
   if (item.name === 'inspect_component') {
     // A component measured with its default content or a placement's, and which window of its cases: a theme
@@ -177,22 +225,38 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const id = body?.definitionId ?? args.definitionId ?? args.componentId;
     if (!id) return null;
     // A check that left some of its cases unmeasured never stands in for one that measured them.
-    return { ...base, ...(body?.incomplete === true ? { partial: true } : {}), target: `component-check:${componentSample(body, args)}:${id}:${Number(body?.offset ?? args.offset ?? 0)}${darkSuffix(body, args)}` };
+    return {
+      ...base,
+      ...(body?.incomplete === true ? { partial: true } : {}),
+      target: `component-check:${componentSample(body, args)}:${id}:${Number(body?.offset ?? args.offset ?? 0)}${darkSuffix(body, args)}`
+    };
   }
   if (item.name === 'read_collection_entry' || item.name === 'list_collection_entries') {
     // Each part of a long post, and each page of a list, is its own read: a later part never stands in for an earlier one.
     const collectionId = String(body?.collectionId ?? args.collectionId ?? '');
     const offset = Number(body?.offset ?? args.offset ?? 0);
     if (!collectionId) return null;
-    if (item.name === 'list_collection_entries') return { ...base, target: `entries:${JSON.stringify([collectionId, offset])}`, collectionId };
+    if (item.name === 'list_collection_entries')
+      return { ...base, target: `entries:${JSON.stringify([collectionId, offset])}`, collectionId };
     const entryId = String(body?.entryId ?? args.entryId ?? '');
     // One custom field read a part at a time is its own read too, never one of the text.
     const field = body?.field ?? args.field;
-    return entryId ? { ...base, target: `entry:${JSON.stringify([collectionId, entryId, offset, ...(typeof field === 'string' ? [field, Number(body?.limit ?? args.limit ?? 0)] : [])])}`, collectionId, entryId } : null;
+    return entryId
+      ? {
+          ...base,
+          target: `entry:${JSON.stringify([collectionId, entryId, offset, ...(typeof field === 'string' ? [field, Number(body?.limit ?? args.limit ?? 0)] : [])])}`,
+          collectionId,
+          entryId
+        }
+      : null;
   }
   if (readsBriefNotes(item.name, args)) {
     // Each page of the notes is its own read; a later read of the same page, or a change to the notes, replaces it.
-    return { ...base, target: `brief-notes:${Number(body?.offset ?? args.offset ?? 0)}`, ...(typeof body?.version === 'string' ? { hash: body.version } : {}) };
+    return {
+      ...base,
+      target: `brief-notes:${Number(body?.offset ?? args.offset ?? 0)}`,
+      ...(typeof body?.version === 'string' ? { hash: body.version } : {})
+    };
   }
   if (item.name === 'audit_seo') {
     // The page it was narrowed to as the result names it (a route and its page's ID are one page), the pillar, and
@@ -227,7 +291,11 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const from = Number(body?.offset ?? args.offset ?? 0);
     const rows = Array.isArray(body?.pages) ? body.pages.length : 0;
     // The pages it showed: only a later result that shows at least those stands in for it.
-    return { ...base, target: `map:${JSON.stringify([String(body?.origin ?? args.url ?? ''), exclude, Number(args.limit ?? 0), from])}`, range: [from, from + rows] };
+    return {
+      ...base,
+      target: `map:${JSON.stringify([String(body?.origin ?? args.url ?? ''), exclude, Number(args.limit ?? 0), from])}`,
+      range: [from, from + rows]
+    };
   }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
@@ -238,7 +306,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
 }
 
 /** A check measured in a dark palette, as the result names it or, for one that could not run, as it was asked (#2001). */
-const darkSuffix = (body: Record<string, any> | null, args: Record<string, any>) => ((body?.scheme ?? args.scheme) === 'dark' ? ':dark' : '');
+const darkSuffix = (body: Record<string, any> | null, args: Record<string, any>) =>
+  (body?.scheme ?? args.scheme) === 'dark' ? ':dark' : '';
 
 /** Whose content an inspect_component result was measured with: the defaults, or one placement's. */
 function componentSample(body: Record<string, any> | null, args: Record<string, any>): string {
@@ -253,8 +322,10 @@ function replaces(newer: ReadInfo, older: ReadInfo): boolean {
   // A check of some elements never stands in for one of the page, nor of other elements.
   if (newer.name === 'inspect_layout' && newer.scope !== undefined) return newer.scope === older.scope;
   // A part of an attached file is replaced only by one that returned all of its characters.
-  if (newer.name === 'read_attached_file') return !newer.partial && newer.range![0] <= older.range![0] && newer.range![1] >= older.range![1];
-  if ((newer.name === 'fetch_web_page' || newer.name === 'map_website') && newer.range && older.range) return !newer.partial && newer.range[0] <= older.range[0] && newer.range[1] >= older.range[1];
+  if (newer.name === 'read_attached_file')
+    return !newer.partial && newer.range![0] <= older.range![0] && newer.range![1] >= older.range![1];
+  if ((newer.name === 'fetch_web_page' || newer.name === 'map_website') && newer.range && older.range)
+    return !newer.partial && newer.range[0] <= older.range[0] && newer.range[1] >= older.range[1];
   // Only a complete read is known to show every line it covers.
   if (newer.name === 'read_source') return !newer.partial && newer.lines![0] <= older.lines![0] && newer.lines![1] >= older.lines![1];
   return true;
@@ -271,16 +342,23 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const id = body?.owner?.id ?? body?.id ?? args.pageId;
     const title = body?.title ? ` "${String(body.title).slice(0, 40)}"` : '';
     const list = Array.isArray(body?.sections) ? body!.sections : body?.node ? [body.node] : [];
-    const sections = list.slice(0, 12).map((s: Record<string, unknown>) => `${s.id} ${s.componentId ?? s.kind ?? ''}`.trim()).join(', ');
+    const sections = list
+      .slice(0, 12)
+      .map((s: Record<string, unknown>) => `${s.id} ${s.componentId ?? s.kind ?? ''}`.trim())
+      .join(', ');
     const more = list.length > 12 ? `, and ${list.length - 12} more` : '';
     return `read_page ${id}${title}${rev}.${sections ? ` Sections: ${sections}${more}.` : ''} Read it again before relying on its content.`;
   }
-  if (readsBriefNotes(read.name, args)) return `update_project_brief read_notes from offset ${Number(body?.offset ?? args.offset ?? 0)}${rev}. Read the notes again before copying find from them.`;
+  if (readsBriefNotes(read.name, args))
+    return `update_project_brief read_notes from offset ${Number(body?.offset ?? args.offset ?? 0)}${rev}. Read the notes again before copying find from them.`;
   if (read.name === 'read_component') {
     const part = typeof args.section === 'string' ? ` (${args.section} from ${Number(args.offset ?? 0)})` : '';
     const placement = typeof args.placement === 'string' ? ` and placement ${args.placement.slice(0, 80)}` : '';
     // Named as the read named it: a catalogue component not yet installed is read by its componentId alone.
-    const named = typeof args.componentId === 'string' ? `componentId ${args.componentId}${typeof args.packId === 'string' ? ` packId ${args.packId.slice(0, 40)}` : ''}` : `definitionId ${args.definitionId ?? body?.definitionId}`;
+    const named =
+      typeof args.componentId === 'string'
+        ? `componentId ${args.componentId}${typeof args.packId === 'string' ? ` packId ${args.packId.slice(0, 40)}` : ''}`
+        : `definitionId ${args.definitionId ?? body?.definitionId}`;
     return `read_component ${named}${args.structure ? ` with structure${part}${placement}` : ''}. Read it again if you need it.`;
   }
   // The hash is left out: only a fresh read gives one a patch can use.
@@ -294,7 +372,10 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
   }
   if (read.name === 'read_layout') {
     const list = Array.isArray(body?.sections) ? body!.sections : body?.node ? [body.node] : [];
-    const ids = list.slice(0, 12).map((n: Record<string, unknown>) => `${n.id} ${n.componentId ?? n.kind ?? ''}`.trim()).join(', ');
+    const ids = list
+      .slice(0, 12)
+      .map((n: Record<string, unknown>) => `${n.id} ${n.componentId ?? n.kind ?? ''}`.trim())
+      .join(', ');
     return `read_layout ${body?.owner?.kind ?? ''} ${body?.owner?.id ?? ''}${args.nodeId ? ` node ${args.nodeId}` : ''}${rev}${ids ? `: ${ids}${list.length > 12 ? `, and ${list.length - 12} more` : ''}` : ''}. Read it again before relying on it.`;
   }
   if (read.name === 'inspect_layout') {
@@ -324,19 +405,25 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const name = typeof body?.name === 'string' ? ` "${body.name.slice(0, 60)}"` : '';
     return `read_attached_file${name} (fileId ${String(body?.fileId ?? args.fileId).slice(0, 40)}), characters ${at}–${end}${of}. Read this part again (offset ${at}) before relying on its text.`;
   }
-  if (read.name === 'map_website') return `map_website ${String(args.url).slice(0, 2048)} from offset ${Number(body?.offset ?? args.offset ?? 0)}. Map it again the same way before relying on it.`;
+  if (read.name === 'map_website')
+    return `map_website ${String(args.url).slice(0, 2048)} from offset ${Number(body?.offset ?? args.offset ?? 0)}. Map it again the same way before relying on it.`;
   if (read.name === 'fetch_web_page') {
     const part = args.part ? `, ${String(args.part)} from offset ${Number(body?.offset ?? args.offset ?? 0)}` : '';
     return `fetch_web_page ${String(body?.url ?? args.url).slice(0, 2048)}${part}. Fetch it again the same way before relying on it.`;
   }
   if (read.name === 'audit_seo') {
     // A page the model named that no result confirmed is shown as far as a line allows.
-    const scope = [String(body?.scope?.pageId ?? args.pageId ?? 'site').slice(0, 80), body?.scope?.pillar ?? args.pillar].filter(Boolean).join(' ');
+    const scope = [String(body?.scope?.pageId ?? args.pageId ?? 'site').slice(0, 80), body?.scope?.pillar ?? args.pillar]
+      .filter(Boolean)
+      .join(' ');
     const offset = Number(args.offset ?? 0);
     const linkOffset = Number(args.linkOffset ?? 0);
     // What it found, so the model knows what it saw without the findings themselves.
     const n = (v: unknown, one: string, many = `${one}s`) => `${Number(v ?? 0)} ${Number(v ?? 0) === 1 ? one : many}`;
-    const counts = body?.counts && typeof body.counts === 'object' ? ` ${n(body.total, 'finding')} (${n(body.counts.error, 'error')}, ${n(body.counts.warning, 'warning')}, ${n(body.counts.info, 'info', 'info')})` : '';
+    const counts =
+      body?.counts && typeof body.counts === 'object'
+        ? ` ${n(body.total, 'finding')} (${n(body.counts.error, 'error')}, ${n(body.counts.warning, 'warning')}, ${n(body.counts.info, 'info', 'info')})`
+        : '';
     const orphans = Number(body?.links?.orphans ?? (body?.links?.orphan ? 1 : 0));
     return `audit_seo ${scope}${offset ? ` from offset ${offset}` : ''}${linkOffset ? ` from linkOffset ${linkOffset}` : ''}${rev}.${counts}${counts && orphans ? `, ${n(orphans, 'orphan page')}` : ''}${counts ? '.' : ''} Audit again for details.`;
   }
@@ -344,8 +431,14 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const scope = String(body?.scope?.route ?? args.route ?? 'site').slice(0, 80);
     const offset = Number(args.offset ?? 0);
     const n = (v: unknown, one: string, many = `${one}s`) => `${Number(v ?? 0)} ${Number(v ?? 0) === 1 ? one : many}`;
-    if (body?.status === 'not_measured') return `audit_performance ${scope}${rev}: nothing measured yet; the user has to export the website first.`;
-    const counts = body?.counts && typeof body.counts === 'object' ? ` ${n(body.counts.warning, 'warning')}, ${n(body.counts.info, 'note')}.` : typeof body?.total === 'number' ? ` ${n(body.total, 'finding')}.` : '';
+    if (body?.status === 'not_measured')
+      return `audit_performance ${scope}${rev}: nothing measured yet; the user has to export the website first.`;
+    const counts =
+      body?.counts && typeof body.counts === 'object'
+        ? ` ${n(body.counts.warning, 'warning')}, ${n(body.counts.info, 'note')}.`
+        : typeof body?.total === 'number'
+          ? ` ${n(body.total, 'finding')}.`
+          : '';
     return `audit_performance ${scope}${offset ? ` from offset ${offset}` : ''}${rev}, measured at revision ${String(body?.measuredRevision ?? '?')}${body?.stale ? ' (changed since)' : ''}.${counts} Audit again for details.`;
   }
   if (read.name === 'read_project' && body?.tasks && typeof body.tasks === 'object') {
@@ -356,7 +449,10 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     return `read_project (tasks)${rev}: tasks ${shown ? `${at + 1}–${at + shown}` : 'none'} of ${Number(t.total ?? 0)}, ${Number(t.open ?? 0)} open.${t.nextOffset !== undefined ? ` The next read starts at offset ${Number(t.nextOffset)}.` : ''} Read it again (offset ${at}) for their details.`;
   }
   const pages = Array.isArray(body?.pages) ? body!.pages : [];
-  const list = pages.slice(0, 12).map((p: Record<string, unknown>) => `${p.id} ${p.route ?? ''}`.trim()).join(', ');
+  const list = pages
+    .slice(0, 12)
+    .map((p: Record<string, unknown>) => `${p.id} ${p.route ?? ''}`.trim())
+    .join(', ');
   const more = pages.length > 12 ? `, and ${pages.length - 12} more` : '';
   return `read_project${rev}${args.sections?.length ? ` (${args.sections.join(', ')})` : ''}.${list ? ` Pages: ${list}${more}.` : ''} Read it again if you need it.`;
 }
@@ -381,7 +477,8 @@ export function dropPicture(item: CanonicalItem, why: string): number {
   const before = itemTokens(item);
   delete item.image;
   const body = parse(item.content);
-  if (body && body.picture && typeof body.picture === 'object') item.content = JSON.stringify({ ...body, picture: { attached: false, why } });
+  if (body && body.picture && typeof body.picture === 'object')
+    item.content = JSON.stringify({ ...body, picture: { attached: false, why } });
   return before - itemTokens(item);
 }
 
@@ -408,7 +505,8 @@ export function applyContextBudget(
   opts: {
     system: string;
     tools: ToolDefinition[];
-    capabilities: Pick<ModelCapabilities, 'contextWindowTokens' | 'maxOutputTokens'> & Partial<Pick<ModelCapabilities, 'toolCalling' | 'sharedSchemas'>>;
+    capabilities: Pick<ModelCapabilities, 'contextWindowTokens' | 'maxOutputTokens'> &
+      Partial<Pick<ModelCapabilities, 'toolCalling' | 'sharedSchemas'>>;
     isMutation: (toolName: string) => boolean;
     /** A call's arguments as its tool read them, where that differs from the text the model sent. */
     argumentsOf?: (call: { name: string; arguments: string }) => string;
@@ -423,7 +521,13 @@ export function applyContextBudget(
 ): BudgetResult {
   const { contextWindowTokens: window, maxOutputTokens } = opts.capabilities;
   const available = window - Math.min(maxOutputTokens, Math.floor(window / 4));
-  let estimate = estimateRequestTokens(opts.system, opts.tools, items, opts.capabilities.toolCalling === 'constrained-json', !!opts.capabilities.sharedSchemas);
+  let estimate = estimateRequestTokens(
+    opts.system,
+    opts.tools,
+    items,
+    opts.capabilities.toolCalling === 'constrained-json',
+    !!opts.capabilities.sharedSchemas
+  );
   let tombstoned = 0;
   // Only the latest picture goes with the request (#3273): an earlier one is left out, its result saying so.
   const pictured = items.filter((it) => it.kind === 'tool_result' && !!it.image);
@@ -454,10 +558,12 @@ export function applyContextBudget(
         lastMutation = i;
         changes.push({ index: i, text: `${JSON.stringify(argsByCall.get(it.callId) ?? {})} ${it.content}` });
         const written = it.name === 'upsert_collection_entry' ? parse(it.content) : null;
-        if (written?.ok === true && typeof written.collectionId === 'string' && typeof written.entryId === 'string') entryWrites.push({ index: i, collectionId: written.collectionId, entryId: written.entryId });
+        if (written?.ok === true && typeof written.collectionId === 'string' && typeof written.entryId === 'string')
+          entryWrites.push({ index: i, collectionId: written.collectionId, entryId: written.entryId });
         const kind = it.name === 'reorder_collection_entries' ? 'order' : it.name === 'update_collection_term' ? 'term' : null;
         const changed = kind ? parse(it.content) : null;
-        if (kind && changed?.ok === true && typeof changed.collectionId === 'string') collectionWrites.push({ index: i, collectionId: changed.collectionId, kind });
+        if (kind && changed?.ok === true && typeof changed.collectionId === 'string')
+          collectionWrites.push({ index: i, collectionId: changed.collectionId, kind });
       }
       if (!it.isError && it.name === 'update_project_brief') {
         const version = parse(it.content)?.version;
@@ -493,14 +599,33 @@ export function applyContextBudget(
       // A post goes out of date when a later write lands on it, and a list of a collection when one lands on any of its posts.
       // So does a post's read when one of its collection's terms is renamed or removed (it names its terms), and a list
       // when its collection is reordered.
-      const collectionChanged = (kind: 'order' | 'term') => collectionWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.kind === kind);
-      if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId) || collectionChanged('term');
-      if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId) || collectionChanged('order');
+      const collectionChanged = (kind: 'order' | 'term') =>
+        collectionWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.kind === kind);
+      if (r.name === 'read_collection_entry')
+        return (
+          entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId) ||
+          collectionChanged('term')
+        );
+      if (r.name === 'list_collection_entries')
+        return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId) || collectionChanged('order');
       // A patch names its component; a later read with another hash shows a change made some other way.
-      if (r.name === 'read_source') return changedAfter(r.definitionId!) || (!!r.hash && reads.some((n) => n.index > r.index && n.target === r.target && !!n.hash && n.hash !== r.hash));
+      if (r.name === 'read_source')
+        return (
+          changedAfter(r.definitionId!) ||
+          (!!r.hash && reads.some((n) => n.index > r.index && n.target === r.target && !!n.hash && n.hash !== r.hash))
+        );
       // A measurement, an element's props, an audit and the project summary all describe the revision they were read at:
       // only a change that moved it (whether or not a tool made it) makes them stale.
-      if (r.name !== 'inspect_element' && r.name !== 'inspect_layout' && r.name !== 'inspect_component' && r.name !== 'read_project' && r.name !== 'audit_seo' && r.name !== 'audit_performance' && r.name !== 'read_layout') return false;
+      if (
+        r.name !== 'inspect_element' &&
+        r.name !== 'inspect_layout' &&
+        r.name !== 'inspect_component' &&
+        r.name !== 'read_project' &&
+        r.name !== 'audit_seo' &&
+        r.name !== 'audit_performance' &&
+        r.name !== 'read_layout'
+      )
+        return false;
       return r.revision !== undefined && opts.revision !== undefined ? r.revision < opts.revision : r.index < lastMutation;
     };
     if (estimate > available * HARD_LIMIT) {
@@ -521,7 +646,13 @@ export function applyContextBudget(
       // last, oldest first, and only while the request would otherwise not fit: a small window can then still read a
       // long file through, and parts that fit together are never given up (#1925).
       for (const r of reads) {
-        if (opts.evictAttached === false || collapsed.has(r) || r.index >= protectedFrom || window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) continue;
+        if (
+          opts.evictAttached === false ||
+          collapsed.has(r) ||
+          r.index >= protectedFrom ||
+          window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)
+        )
+          continue;
         if (r.name === 'read_attached_file' || r.name === 'fetch_web_page' || r.name === 'map_website') {
           collapse(r);
           collapsed.add(r);
@@ -534,7 +665,13 @@ export function applyContextBudget(
   if (latest && window - estimate < Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) estimate -= dropPicture(latest, PICTURE_TOO_LARGE);
   // The compaction target leaves generous room; the hard limit is whether a useful answer still fits at all.
   const room = window - estimate;
-  return { estimate, available, tombstoned, overflow: room < Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens), maxOutputTokens: Math.max(1, Math.min(maxOutputTokens, room)) };
+  return {
+    estimate,
+    available,
+    tombstoned,
+    overflow: room < Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens),
+    maxOutputTokens: Math.max(1, Math.min(maxOutputTokens, room))
+  };
 }
 
 /**
@@ -553,7 +690,8 @@ export function collapseOldestAttached(items: CanonicalItem[], revision?: number
   const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;
   for (let i = 0; i < protectedFrom; i++) {
     const it = items[i];
-    if (it.kind !== 'tool_result' || (it.name !== 'read_attached_file' && it.name !== 'fetch_web_page' && it.name !== 'map_website')) continue;
+    if (it.kind !== 'tool_result' || (it.name !== 'read_attached_file' && it.name !== 'fetch_web_page' && it.name !== 'map_website'))
+      continue;
     const args = argsByCall.get(it.callId) ?? {};
     const read = describeRead(it, i, args);
     if (!read) continue;
@@ -591,13 +729,25 @@ export interface ContextVerdict {
  * own work. The server's count of the whole request, when its error gave one, scales the estimate of each part; how
  * the count splits between them is still an estimate.
  */
-export function contextVerdict(o: { system: string; tools: ToolDefinition[]; items: CanonicalItem[]; current: CanonicalItem; windowTokens?: number; maxOutputTokens: number; reported?: ContextOverflow; rejected: boolean; constrained?: boolean; shared?: boolean }): ContextVerdict {
+export function contextVerdict(o: {
+  system: string;
+  tools: ToolDefinition[];
+  items: CanonicalItem[];
+  current: CanonicalItem;
+  windowTokens?: number;
+  maxOutputTokens: number;
+  reported?: ContextOverflow;
+  rejected: boolean;
+  constrained?: boolean;
+  shared?: boolean;
+}): ContextVerdict {
   const at = Math.max(0, o.items.indexOf(o.current));
   const whole = estimateRequestTokens(o.system, o.tools, o.items, o.constrained, o.shared);
   const counted = o.reported?.promptTokens;
   const scale = counted && whole > 0 ? counted / whole : 1;
   const reply = Math.min(MIN_OUTPUT_TOKENS, o.maxOutputTokens);
-  const size = (items: CanonicalItem[]) => Math.ceil(estimateRequestTokens(o.system, o.tools, items, o.constrained, o.shared) * scale) + reply;
+  const size = (items: CanonicalItem[]) =>
+    Math.ceil(estimateRequestTokens(o.system, o.tools, items, o.constrained, o.shared) * scale) + reply;
   const history = at > 0;
   // The request that was measured or refused held nothing but this message.
   const onlyThisMessage = !history && o.items.length === 1;
@@ -616,5 +766,10 @@ export function contextVerdict(o: { system: string; tools: ToolDefinition[]; ite
         ? 'run'
         : 'conversation';
   const minimumTokens = Math.ceil(fresh / 1024) * 1024;
-  return { kind, minimumTokens, recommendedTokens: Math.max(WORKING_WINDOW_TOKENS, 2 ** Math.ceil(Math.log2(minimumTokens))), estimated: !(counted && onlyThisMessage) };
+  return {
+    kind,
+    minimumTokens,
+    recommendedTokens: Math.max(WORKING_WINDOW_TOKENS, 2 ** Math.ceil(Math.log2(minimumTokens))),
+    estimated: !(counted && onlyThisMessage)
+  };
 }

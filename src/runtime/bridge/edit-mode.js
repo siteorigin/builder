@@ -101,7 +101,12 @@ export function installEditMode() {
       // `pointer`: a press of the mouse, a pen or a finger, which hands the keyboard back to the editor. Not Enter or Space
       // on a control reached with Tab (a click with no pointer type) or a click the page's own code made: those keep the
       // keyboard where it is on the page.
-      send('select', { chain: chainFrom(e.target, true), alt: e.altKey, meta: e.metaKey || e.ctrlKey, pointer: e.isTrusted && !!e.pointerType });
+      send('select', {
+        chain: chainFrom(e.target, true),
+        alt: e.altKey,
+        meta: e.metaKey || e.ctrlKey,
+        pointer: e.isTrusted && !!e.pointerType
+      });
     },
     true
   );
@@ -137,7 +142,12 @@ export function installEditMode() {
     if (!isolatedLeave() || e.defaultPrevented || !(e.target instanceof Element)) return;
     const a = e.target.closest('a[href]');
     // Another site's links and downloads are answered above; a #section of the preview stays in it.
-    if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin || (a.href.includes('#') && a.pathname === location.pathname && a.search === location.search)) return;
+    if (
+      !(a instanceof HTMLAnchorElement) ||
+      a.origin !== location.origin ||
+      (a.href.includes('#') && a.pathname === location.pathname && a.search === location.search)
+    )
+      return;
     e.preventDefault();
     send('componentLeave', { to: a.pathname.slice(0, 300) });
   });
@@ -189,35 +199,56 @@ export function installEditMode() {
     window.__siteoriginHold = undefined;
   }
   for (const t of ['pointerdown', 'mousedown', 'touchstart']) {
-    document.addEventListener(t, (e) => {
-      // The link field takes focus from a press. A press on the toolbar keeps it in the text, where its command acts.
-      if (bridge.linkEditor && e.target === bridge.linkEditor.host) return;
-      if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
-    }, { capture: true, passive: false });
+    document.addEventListener(
+      t,
+      (e) => {
+        // The link field takes focus from a press. A press on the toolbar keeps it in the text, where its command acts.
+        if (bridge.linkEditor && e.target === bridge.linkEditor.host) return;
+        if (bridge.mode === 'edit' && !(bridge.editing && bridge.editing.el.contains(e.target))) e.preventDefault();
+      },
+      { capture: true, passive: false }
+    );
   }
-  document.addEventListener('keydown', (e) => {
-    if (bridge.editing) return;
-    // Cmd+K and Ctrl+K open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
-    // field (the header's search link) never acts on the same press. Text being edited, and a field the page's own code
-    // handles them in, keep them (Cmd+K adds a link there).
-    const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
-    if (bridge.mode !== 'edit') return;
-    // A component's tabs choose their panel from the keyboard in Preview only. In Edit a click on one selects it, and the
-    // arrows, Home and End would otherwise change what the canvas shows behind the author's back.
-    const plain = !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
-    if (plain && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && e.target instanceof Element && e.target.closest('[role="tab"]')) {
-      e.stopPropagation();
-      return;
-    }
-    // Forward editor shortcuts so they work while the preview has focus. Delete and Backspace are left to the page: they
-    // are never the editor's from here (#1361), and a field the page's own code made (in a shadow root, whose key reaches
-    // this listener from its host) keeps deleting what was typed in it.
-    if (e.metaKey || e.ctrlKey || e.key === 'Escape') {
-      if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable))) {
-        e.preventDefault();
-        send('key', { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (bridge.editing) return;
+      // Cmd+K and Ctrl+K open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
+      // field (the header's search link) never acts on the same press. Text being edited, and a field the page's own code
+      // handles them in, keep them (Cmd+K adds a link there).
+      const field =
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
+      if (bridge.mode !== 'edit') return;
+      // A component's tabs choose their panel from the keyboard in Preview only. In Edit a click on one selects it, and the
+      // arrows, Home and End would otherwise change what the canvas shows behind the author's back.
+      const plain = !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
+      if (
+        plain &&
+        ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) &&
+        e.target instanceof Element &&
+        e.target.closest('[role="tab"]')
+      ) {
+        e.stopPropagation();
+        return;
       }
-    }
-  }, true);
+      // Forward editor shortcuts so they work while the preview has focus. Delete and Backspace are left to the page: they
+      // are never the editor's from here (#1361), and a field the page's own code made (in a shadow root, whose key reaches
+      // this listener from its host) keeps deleting what was typed in it.
+      if (e.metaKey || e.ctrlKey || e.key === 'Escape') {
+        if (!(
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement ||
+          (e.target instanceof HTMLElement && e.target.isContentEditable)
+        )) {
+          e.preventDefault();
+          send('key', { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
+        }
+      }
+    },
+    true
+  );
 }

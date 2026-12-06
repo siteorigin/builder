@@ -24,18 +24,34 @@ import { run, seoSite } from './fixtures/seo-site';
 import { assertWellFormed } from './fixtures/xml';
 
 const SITE = 'https://example.com/studio';
-const EPISODE: AssetRecord = { id: 'a_ep1', name: 'Episode one', file: 'static/assets/episode-one-1a2b3c4d.mp3', mime: 'audio/mpeg', bytes: 48213, hash: 'h1', kind: 'audio', duration: 61, originalName: 'Episode one.mp3', createdAt: '' };
+const EPISODE: AssetRecord = {
+  id: 'a_ep1',
+  name: 'Episode one',
+  file: 'static/assets/episode-one-1a2b3c4d.mp3',
+  mime: 'audio/mpeg',
+  bytes: 48213,
+  hash: 'h1',
+  kind: 'audio',
+  duration: 61,
+  originalName: 'Episode one.mp3',
+  createdAt: ''
+};
 const PHOTO = 'img_bowls';
 
 /** The seo site with a recording in its library and an audio field (and a second one) on its posts. */
 function podcastSite(): ProjectState {
   const { state } = seoSite();
   state.assets.assets[EPISODE.id] = structuredClone(EPISODE);
-  const fields = { ...state.collections.posts.settings.fields, episode: { type: 'audio', label: 'Episode' }, bonus: { type: 'audio', label: 'Bonus' } };
+  const fields = {
+    ...state.collections.posts.settings.fields,
+    episode: { type: 'audio', label: 'Episode' },
+    bonus: { type: 'audio', label: 'Bonus' }
+  };
   return run(state, { type: 'collection.update', collectionId: 'posts', fields } as EditOperation);
 }
 
-const update = (values: Record<string, unknown>): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', values }) as EditOperation;
+const update = (values: Record<string, unknown>): EditOperation =>
+  ({ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', values }) as EditOperation;
 
 /** The enclosure lines of the feed, which is checked well-formed first. */
 function enclosures(s: ProjectState): string[] {
@@ -49,13 +65,23 @@ describe('an audio field', () => {
     const s = podcastSite();
     expect(s.collections.posts.settings.fields.episode).toEqual({ type: 'audio', label: 'Episode', default: { url: '' } });
     const { state } = seoSite();
-    expect(() => run(state, { type: 'collection.update', collectionId: 'posts', fields: { episode: { type: 'audio', label: 'Episode', default: { url: 'https://cdn.example.com/a.mp3' } } } } as EditOperation)).toThrow(/plays nothing until an entry chooses one/);
+    expect(() =>
+      run(state, {
+        type: 'collection.update',
+        collectionId: 'posts',
+        fields: { episode: { type: 'audio', label: 'Episode', default: { url: 'https://cdn.example.com/a.mp3' } } }
+      } as EditOperation)
+    ).toThrow(/plays nothing until an entry chooses one/);
   });
 
   it('takes a library recording or an https:// address, and refuses a picture or another kind of address', () => {
     const s = podcastSite();
-    expect(run(s, update({ episode: { assetId: EPISODE.id } })).collections.posts.entries.en_spring.values.episode).toEqual({ assetId: EPISODE.id });
-    expect(run(s, update({ episode: { url: 'https://cdn.example.com/ep1.mp3' } })).collections.posts.entries.en_spring.values.episode).toEqual({ url: 'https://cdn.example.com/ep1.mp3' });
+    expect(run(s, update({ episode: { assetId: EPISODE.id } })).collections.posts.entries.en_spring.values.episode).toEqual({
+      assetId: EPISODE.id
+    });
+    expect(
+      run(s, update({ episode: { url: 'https://cdn.example.com/ep1.mp3' } })).collections.posts.entries.en_spring.values.episode
+    ).toEqual({ url: 'https://cdn.example.com/ep1.mp3' });
     expect(() => run(s, update({ episode: { assetId: PHOTO } }))).toThrow(/is not a recording/);
     expect(() => run(s, update({ episode: { url: 'http://cdn.example.com/ep1.mp3' } }))).toThrow(/https/);
   });
@@ -79,7 +105,11 @@ describe('an audio field', () => {
 
   it('reads as the recording it plays, and as none when it can’t play one', () => {
     const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }));
-    const read = (state: ProjectState) => entryFieldValue({ state, collection: state.collections.posts, entry: state.collections.posts.entries.en_spring, neighbours: {} }, 'field.episode');
+    const read = (state: ProjectState) =>
+      entryFieldValue(
+        { state, collection: state.collections.posts, entry: state.collections.posts.entries.en_spring, neighbours: {} },
+        'field.episode'
+      );
     expect(read(s)).toEqual({ assetId: EPISODE.id });
     expect(entryValuePresent(read(s))).toBe(true);
     // Not set, or a recording gone from the library: the player is left out.
@@ -89,14 +119,20 @@ describe('an audio field', () => {
     expect(read(gone)).toEqual({ url: '' });
     expect(entryValuePresent(read(gone))).toBe(false);
     // Project health says why.
-    expect(validateState(gone).some((d) => d.code === 'ASSET_MISSING' && d.message.includes('Episode plays a recording that is not in the library'))).toBe(true);
+    expect(
+      validateState(gone).some(
+        (d) => d.code === 'ASSET_MISSING' && d.message.includes('Episode plays a recording that is not in the library')
+      )
+    ).toBe(true);
   });
 
   it('is played by the theme’s audio player in a record’s layout, while the entry has a recording', () => {
     const s = podcastSite();
     const tree = recordTemplate(s, { fields: s.collections.posts.settings.fields, hasBody: true, taxonomies: {} });
     const players = Object.values(tree.nodes).flatMap((n) => (n.kind === 'instance' && n.props.audio !== undefined ? [n] : []));
-    expect(players.every((n) => s.components[n.definitionId]?.componentId === 'block.audio' || n.definitionId.endsWith('block.audio'))).toBe(true);
+    expect(
+      players.every((n) => s.components[n.definitionId]?.componentId === 'block.audio' || n.definitionId.endsWith('block.audio'))
+    ).toBe(true);
     expect(players.map((n) => [n.name, n.props.audio, n.when])).toEqual([
       ['Episode', { $entry: 'field.episode' }, { $entry: 'field.episode' }],
       ['Bonus', { $entry: 'field.bonus' }, { $entry: 'field.bonus' }]
@@ -111,9 +147,34 @@ describe('a structured collection of episodes', () => {
     s = run(
       s,
       { type: 'site.update', baseUrl: SITE },
-      { type: 'collection.create', collectionId: 'episodes', name: 'Episodes', kind: 'structured', hasBody: true, rss: true, pages: { detail: true, archive: true }, route: '/episodes/', fields: { recording: { type: 'audio', label: 'Recording' } } },
-      { type: 'entry.create', collectionId: 'episodes', entryId: 'en_episode', title: 'Building with light', draft: false, publishedAt: '2026-10-20', values: { recording: { assetId: EPISODE.id } } },
-      { type: 'entry.create', collectionId: 'episodes', entryId: 'en_soonish', title: 'Coming soon', draft: false, publishedAt: '2026-10-27' }
+      {
+        type: 'collection.create',
+        collectionId: 'episodes',
+        name: 'Episodes',
+        kind: 'structured',
+        hasBody: true,
+        rss: true,
+        pages: { detail: true, archive: true },
+        route: '/episodes/',
+        fields: { recording: { type: 'audio', label: 'Recording' } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'episodes',
+        entryId: 'en_episode',
+        title: 'Building with light',
+        draft: false,
+        publishedAt: '2026-10-20',
+        values: { recording: { assetId: EPISODE.id } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'episodes',
+        entryId: 'en_soonish',
+        title: 'Coming soon',
+        draft: false,
+        publishedAt: '2026-10-27'
+      }
     );
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const files = generateProject(publishedState(s));
@@ -140,8 +201,12 @@ describe('the RSS feed’s enclosures', () => {
     // An address whose file name says no audio type is no episode a podcast app can tell is audio.
     expect(enclosures(run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/stream?id=1' } })))).toEqual([]);
     // An Opus file is Ogg audio, and an escaped dot still names the file's type.
-    expect(enclosures(run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/talk.opus' } })))).toEqual(['<enclosure url="https://cdn.example.com/talk.opus" length="0" type="audio/ogg"/>']);
-    expect(enclosures(run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/episode%2Ewav' } })))).toEqual(['<enclosure url="https://cdn.example.com/episode%2Ewav" length="0" type="audio/wav"/>']);
+    expect(enclosures(run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/talk.opus' } })))).toEqual([
+      '<enclosure url="https://cdn.example.com/talk.opus" length="0" type="audio/ogg"/>'
+    ]);
+    expect(enclosures(run(podcastSite(), update({ episode: { url: 'https://cdn.example.com/episode%2Ewav' } })))).toEqual([
+      '<enclosure url="https://cdn.example.com/episode%2Ewav" length="0" type="audio/wav"/>'
+    ]);
   });
 
   it('takes the first audio field, in the collection’s order, that plays a recording', () => {
@@ -157,7 +222,12 @@ describe('the RSS feed’s enclosures', () => {
 
   it('has none for a post without a recording, and none for a draft', () => {
     expect(enclosures(podcastSite())).toEqual([]);
-    const draft = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }), { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true } as EditOperation);
+    const draft = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      draft: true
+    } as EditOperation);
     expect(generateRssFeed(draft) ?? '').not.toContain('<enclosure');
   });
 
@@ -165,7 +235,14 @@ describe('the RSS feed’s enclosures', () => {
     const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }));
     const cache = new GenerationCache();
     expect(generateProject(publishedState(s), {}, cache).get(RSS_PATH)).toContain('length="48213"');
-    const relinked = run(s, { type: 'asset.relink', assetId: EPISODE.id, file: 'static/assets/episode-one-9f8e7d6c.mp3', mime: 'audio/mpeg', bytes: 50000, hash: 'h9' } as EditOperation);
+    const relinked = run(s, {
+      type: 'asset.relink',
+      assetId: EPISODE.id,
+      file: 'static/assets/episode-one-9f8e7d6c.mp3',
+      mime: 'audio/mpeg',
+      bytes: 50000,
+      hash: 'h9'
+    } as EditOperation);
     const cached = generateProject(publishedState(relinked), {}, cache).get(RSS_PATH);
     expect(cached).toContain(`<enclosure url="${SITE}/assets/episode-one-9f8e7d6c.mp3" length="50000" type="audio/mpeg"/>`);
     expect(cached).toBe(generateProject(publishedState(relinked)).get(RSS_PATH));
@@ -200,23 +277,30 @@ describe('the feed an export ships', () => {
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files[RSS_PATH]).toBe(sha(now));
   });
 
-  it.each([true, false])('keeps a published entry’s recording whether or not the feed names it (in the feed: %s), and leaves out one nothing uses', async (inFeed) => {
-    // A post's layout that plays no recording: the feed, or the entry itself, is what keeps it.
-    const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }), { type: 'collection.update', collectionId: 'posts', rss: inFeed } as EditOperation);
-    expect(generateRssFeed(s) === null).toBe(!inFeed);
-    const unused = { ...structuredClone(EPISODE), id: 'a_unused', file: 'static/assets/unused-5e6f7a8b.mp3', hash: 'h3' };
-    s.assets.assets[unused.id] = unused;
-    dir = mkdtempSync(join(tmpdir(), 'so-feed-'));
-    for (const [path, text] of generateProject(publishedState(s))) {
-      mkdirSync(join(dir, path, '..'), { recursive: true });
-      writeFileSync(join(dir, path), text);
+  it.each([true, false])(
+    'keeps a published entry’s recording whether or not the feed names it (in the feed: %s), and leaves out one nothing uses',
+    async (inFeed) => {
+      // A post's layout that plays no recording: the feed, or the entry itself, is what keeps it.
+      const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }), {
+        type: 'collection.update',
+        collectionId: 'posts',
+        rss: inFeed
+      } as EditOperation);
+      expect(generateRssFeed(s) === null).toBe(!inFeed);
+      const unused = { ...structuredClone(EPISODE), id: 'a_unused', file: 'static/assets/unused-5e6f7a8b.mp3', hash: 'h3' };
+      s.assets.assets[unused.id] = unused;
+      dir = mkdtempSync(join(tmpdir(), 'so-feed-'));
+      for (const [path, text] of generateProject(publishedState(s))) {
+        mkdirSync(join(dir, path, '..'), { recursive: true });
+        writeFileSync(join(dir, path), text);
+      }
+      mkdirSync(join(dir, 'static/assets'), { recursive: true });
+      for (const a of [EPISODE, unused]) writeFileSync(join(dir, a.file), Buffer.alloc(16));
+      const omitted = await pruneWebsiteAssets(dir, s);
+      expect(omitted.map((a) => a.id)).toContain('a_unused');
+      expect(omitted.map((a) => a.id)).not.toContain(EPISODE.id);
     }
-    mkdirSync(join(dir, 'static/assets'), { recursive: true });
-    for (const a of [EPISODE, unused]) writeFileSync(join(dir, a.file), Buffer.alloc(16));
-    const omitted = await pruneWebsiteAssets(dir, s);
-    expect(omitted.map((a) => a.id)).toContain('a_unused');
-    expect(omitted.map((a) => a.id)).not.toContain(EPISODE.id);
-  });
+  );
 
   it('leaves a feed of the author’s own as it is', async () => {
     const s = run(podcastSite(), update({ episode: { assetId: EPISODE.id } }));

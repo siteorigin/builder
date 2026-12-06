@@ -13,7 +13,9 @@ import { cacheCoverage, contentPaths, lockedPackages, npmErrorCode } from '../..
 const require = createRequire(import.meta.url);
 const npmDir = dirname(require.resolve('npm/package.json'));
 /** npm's own cache layout, from the npm the app installs with. */
-const cacachePath: (cache: string, integrity: string) => string = require(join(npmDir, 'node_modules', 'cacache', 'lib', 'content', 'path.js'));
+const cacachePath: (cache: string, integrity: string) => string = require(
+  join(npmDir, 'node_modules', 'cacache', 'lib', 'content', 'path.js')
+);
 const starter = join(__dirname, '../../templates/sveltekit-brochure/files');
 
 const dirs: string[] = [];
@@ -41,7 +43,9 @@ describe('the website tools setup installs', () => {
     expect(mac).not.toContain('');
     expect(mac).toContain('node_modules/@sveltejs/kit');
     const lock = JSON.parse(readFileSync(join(starter, 'package-lock.json'), 'utf8'));
-    expect(packages.find((p) => p.location === 'node_modules/@sveltejs/kit')?.integrity).toBe(lock.packages['node_modules/@sveltejs/kit'].integrity);
+    expect(packages.find((p) => p.location === 'node_modules/@sveltejs/kit')?.integrity).toBe(
+      lock.packages['node_modules/@sveltejs/kit'].integrity
+    );
     // Native tools are told apart: npm skips one it could not fetch without failing.
     expect(packages.find((p) => p.location === 'node_modules/@rolldown/binding-darwin-arm64')?.native).toBe(true);
     expect(packages.find((p) => p.location === 'node_modules/@sveltejs/kit')?.native).toBe(false);
@@ -75,7 +79,10 @@ describe('the website tools setup installs', () => {
     const dir = tempDir();
     for (const f of ['package.json', 'package-lock.json']) writeFileSync(join(dir, f), readFileSync(join(starter, f)));
     const ran = join(dir, 'ran');
-    writeFileSync(join(dir, '.npm-extension.cjs'), `require('fs').writeFileSync(${JSON.stringify(ran)}, 'ran'); module.exports = { transformManifest: (p) => p };`);
+    writeFileSync(
+      join(dir, '.npm-extension.cjs'),
+      `require('fs').writeFileSync(${JSON.stringify(ran)}, 'ran'); module.exports = { transformManifest: (p) => p };`
+    );
     expect((await lockedPackages(npmDir, dir, macArm)).length).toBeGreaterThan(40);
     expect(existsSync(ran)).toBe(false);
   });
@@ -84,7 +91,10 @@ describe('the website tools setup installs', () => {
     const dir = tempDir();
     const deps = { y: 'git+https://example.invalid/y.git' };
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x', dependencies: deps }));
-    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ name: 'x', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', dependencies: deps } } }));
+    writeFileSync(
+      join(dir, 'package-lock.json'),
+      JSON.stringify({ name: 'x', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', dependencies: deps } } })
+    );
     await expect(lockedPackages(npmDir, dir, macArm, tempDir())).rejects.toMatchObject({ code: 'EALLOWGIT' });
   });
 
@@ -92,14 +102,25 @@ describe('the website tools setup installs', () => {
     const dir = tempDir();
     const deps = { z: 'https://example.invalid/z-1.0.0.tgz' };
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x', dependencies: deps }));
-    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ name: 'x', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', dependencies: deps } } }));
+    writeFileSync(
+      join(dir, 'package-lock.json'),
+      JSON.stringify({ name: 'x', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', dependencies: deps } } })
+    );
     await expect(lockedPackages(npmDir, dir, macArm, tempDir())).rejects.toMatchObject({ code: 'EALLOWREMOTE' });
   });
 
   it('cannot be told from a project whose lock does not settle them, without asking the registry', async () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x', dependencies: { 'left-pad': '1.3.0' } }));
-    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ name: 'x', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', dependencies: { 'left-pad': '1.3.0' } } } }));
+    writeFileSync(
+      join(dir, 'package-lock.json'),
+      JSON.stringify({
+        name: 'x',
+        lockfileVersion: 3,
+        requires: true,
+        packages: { '': { name: 'x', dependencies: { 'left-pad': '1.3.0' } } }
+      })
+    );
     await expect(lockedPackages(npmDir, dir, macArm, tempDir())).rejects.toMatchObject({ code: 'ENOTCACHED' });
   });
 });
@@ -112,10 +133,15 @@ describe('website tools availability', () => {
     expect(contentPaths('/c', `${sri('svelte', 'sha1')} ${integrity}`)).toEqual([cacachePath('/c/_cacache', integrity)]);
     expect(contentPaths('/c', `${integrity} ${sri('svelte', 'sha1')}`)).toEqual([cacachePath('/c/_cacache', integrity)]);
     // Two of the strongest: npm takes either copy.
-    expect(contentPaths('/c', `${integrity} ${sri('kit')}`)).toEqual([cacachePath('/c/_cacache', integrity), cacachePath('/c/_cacache', sri('kit'))]);
+    expect(contentPaths('/c', `${integrity} ${sri('kit')}`)).toEqual([
+      cacachePath('/c/_cacache', integrity),
+      cacachePath('/c/_cacache', sri('kit'))
+    ]);
     // An algorithm this Node cannot compute is passed over, as npm passes it over; one it can but npm does not rank
     // is still used when it is the only one.
-    expect(contentPaths('/c', `whirlpool-${Buffer.from('x').toString('base64')} ${sri('svelte', 'md5')}`)).toEqual([cacachePath('/c/_cacache', sri('svelte', 'md5'))]);
+    expect(contentPaths('/c', `whirlpool-${Buffer.from('x').toString('base64')} ${sri('svelte', 'md5')}`)).toEqual([
+      cacachePath('/c/_cacache', sri('svelte', 'md5'))
+    ]);
     expect(contentPaths('/c', sri('svelte', 'blake2b512'))).toEqual([cacachePath('/c/_cacache', sri('svelte', 'blake2b512'))]);
   });
 
@@ -141,7 +167,11 @@ describe('website tools availability', () => {
     expect(cacheCoverage(packages, [shipped, user])).toEqual({ offline: false, missing: 1, needed: 2 });
     store(user, sri('b'));
     expect(cacheCoverage(packages, [shipped, user])).toEqual({ offline: true, missing: 0, needed: 2 });
-    expect(cacheCoverage([...packages, { location: 'node_modules/from-git' }], [shipped, user])).toEqual({ offline: false, missing: 1, needed: 3 });
+    expect(cacheCoverage([...packages, { location: 'node_modules/from-git' }], [shipped, user])).toEqual({
+      offline: false,
+      missing: 1,
+      needed: 3
+    });
   });
 
   it('reads the code npm reports a failure with', () => {

@@ -3,7 +3,18 @@ import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { breadcrumb, clickTargetIn, createComponentTarget, definitionPick, descOf, placedSlot, refExists, refLabel, selectionFromChain, type BridgeDesc } from '@shared/model';
+import {
+  breadcrumb,
+  clickTargetIn,
+  createComponentTarget,
+  definitionPick,
+  descOf,
+  placedSlot,
+  refExists,
+  refLabel,
+  selectionFromChain,
+  type BridgeDesc
+} from '@shared/model';
 import { insertAt } from '@shared/insert-at';
 import { addPoints } from '../../src/renderer/src/lib/inline-insert';
 import { placeToKeep, readPlaces } from '../../src/renderer/src/lib/page-place';
@@ -50,7 +61,9 @@ function split() {
       slots: { main: { label: 'Main' }, sidebar: { label: 'Sidebar' } }
     }
   ]);
-  const [{ nodeId: placed }] = step([{ type: 'node.insert', owner, parentId: section as string, slot: 'content', definitionId: definitionId as string }]);
+  const [{ nodeId: placed }] = step([
+    { type: 'node.insert', owner, parentId: section as string, slot: 'content', definitionId: definitionId as string }
+  ]);
   const id = placed as string;
   const placement: ElementRef = { owner, instancePath: [], nodeId: id };
   const slot = (name: string): ElementRef => ({ ...placement, slot: name });
@@ -61,7 +74,17 @@ function split() {
     descOf(state, placement),
     descOf(state, { owner, instancePath: [], nodeId: section as string })
   ];
-  return { state: () => state, step, owner, section: section as string, definitionId: definitionId as string, id, placement, slot, chainTo };
+  return {
+    state: () => state,
+    step,
+    owner,
+    section: section as string,
+    definitionId: definitionId as string,
+    id,
+    placement,
+    slot,
+    chainTo
+  };
 }
 
 describe('a slot picked by its empty box (#652)', () => {
@@ -72,7 +95,11 @@ describe('a slot picked by its empty box (#652)', () => {
     // The page finds it by its box, which names the placement where it is placed, never through the design's root.
     expect(descOf(p.state(), p.slot('sidebar'))).toEqual({ ctx: `page:${p.owner.id}`, node: p.id, items: '', slot: 'sidebar' });
     expect(refLabel(p.state(), p.slot('sidebar'))).toBe('Sidebar');
-    expect(breadcrumb(p.state(), p.slot('sidebar')).slice(-2).map((c) => c.label)).toEqual(['Split', 'Sidebar']);
+    expect(
+      breadcrumb(p.state(), p.slot('sidebar'))
+        .slice(-2)
+        .map((c) => c.label)
+    ).toEqual(['Split', 'Sidebar']);
   });
 
   it('is taken again after a save reached the page while its click waited (#755)', () => {
@@ -102,11 +129,17 @@ describe('a slot picked by its empty box (#652)', () => {
     expect(insertAt(st, p.owner, 'element', p.slot('main'))).toEqual({ owner: p.owner, parentId: p.id, slot: 'main' });
     expect(insertAt(st, p.owner, 'element', p.placement)).toEqual({ owner: p.owner, parentId: p.id, slot: 'main' });
     // Another Split, or any other component, goes into the slot picked, not beside the placement or in its first slot.
-    expect(insertAt(st, p.owner, 'element', p.slot('sidebar'), p.definitionId)).toEqual({ owner: p.owner, parentId: p.id, slot: 'sidebar' });
+    expect(insertAt(st, p.owner, 'element', p.slot('sidebar'), p.definitionId)).toEqual({
+      owner: p.owner,
+      parentId: p.id,
+      slot: 'sidebar'
+    });
     const sectionDef = (st.pages[p.owner.id].nodes[p.section] as { definitionId: string }).definitionId;
     expect(insertAt(st, p.owner, 'element', p.slot('sidebar'), sectionDef)).toEqual({ owner: p.owner, parentId: p.id, slot: 'sidebar' });
     // A slot picked in the shared header is not on this page: nothing goes anywhere.
-    expect(insertAt(st, p.owner, 'element', { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: p.id, slot: 'sidebar' })).toBeNull();
+    expect(
+      insertAt(st, p.owner, 'element', { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: p.id, slot: 'sidebar' })
+    ).toBeNull();
     // A section still goes after the section holding it.
     expect(insertAt(st, p.owner, 'section', p.slot('sidebar'))).toEqual({ owner: p.owner, parentId: null, index: 1 });
   });
@@ -115,7 +148,9 @@ describe('a slot picked by its empty box (#652)', () => {
     const p = split();
     // Filled from elsewhere (Place on page, the AI, an Undo), it stays the place things go, so what was put there is
     // still selected by the change that put it there.
-    const [{ nodeId: para }] = p.step([{ type: 'node.insert', owner: p.owner, parentId: p.id, slot: 'sidebar', primitive: 'paragraph', text: 'Open daily' }]);
+    const [{ nodeId: para }] = p.step([
+      { type: 'node.insert', owner: p.owner, parentId: p.id, slot: 'sidebar', primitive: 'paragraph', text: 'Open daily' }
+    ]);
     expect(refExists(p.state(), p.slot('sidebar'))).toBe(true);
     expect(placeToKeep(p.state(), p.owner.id, p.slot('sidebar'))).toEqual(p.slot('sidebar'));
     p.step([{ type: 'node.remove', owner: p.owner, nodeId: para as string }]);
@@ -152,7 +187,9 @@ describe('a slot picked by its empty box (#652)', () => {
 
   it('is never taken into a range of layers with its placement', () => {
     const p = split();
-    const [{ nodeId: note }] = p.step([{ type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', primitive: 'paragraph', text: 'Note' }]);
+    const [{ nodeId: note }] = p.step([
+      { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', primitive: 'paragraph', text: 'Note' }
+    ]);
     const sibling: ElementRef = { owner: p.owner, instancePath: [], nodeId: note as string };
     // With the placement selected, a Cmd-click on its sibling selects both; with its slot selected, the sibling alone.
     const both = toggle(p.state().pages[p.owner.id], p.placement, null, sibling);
@@ -177,7 +214,11 @@ describe('a slot picked by its empty box (#652)', () => {
 
   it('is filled on its page, not in the design edited everywhere', () => {
     const p = split();
-    expect(definitionPick(p.state(), p.definitionId, p.chainTo('sidebar'))?.ref).toEqual({ owner: { kind: 'component', id: p.definitionId }, instancePath: [], nodeId: 'sideCol' });
+    expect(definitionPick(p.state(), p.definitionId, p.chainTo('sidebar'))?.ref).toEqual({
+      owner: { kind: 'component', id: p.definitionId },
+      instancePath: [],
+      nodeId: 'sideCol'
+    });
   });
 });
 
@@ -187,7 +228,13 @@ describe('the empty slots’ boxes a page reports (#657)', () => {
     const box = { x: 1, y: 2, width: 30, height: 40 };
     expect(slotBoxes([{ desc: { ...desc, tag: 'span' }, box: { ...box, extra: 1 } }])).toEqual([{ desc, box }]);
     expect(slotBoxes([{ desc: { ...desc, slot: undefined }, box }, { desc, box: { ...box, width: -1 } }, { desc }, null, 'x'])).toEqual([]);
-    expect(slotBoxes([{ desc: { ...desc, ctx: 7 }, box }, { desc: { ...desc, node: null }, box }, { desc: { ...desc, items: undefined }, box }])).toEqual([]);
+    expect(
+      slotBoxes([
+        { desc: { ...desc, ctx: 7 }, box },
+        { desc: { ...desc, node: null }, box },
+        { desc: { ...desc, items: undefined }, box }
+      ])
+    ).toEqual([]);
     expect(slotBoxes('nope')).toEqual([]);
     // An array carrying a `slice` of its own (a page's own payload) is read all the same.
     expect(slotBoxes(Object.assign([{ desc, box }], { slice: 1 }))).toEqual([{ desc, box }]);

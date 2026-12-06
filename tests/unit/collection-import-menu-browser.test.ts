@@ -100,13 +100,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'collection-import',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -122,7 +127,15 @@ function site(): ProjectState {
   return run(
     createStarterState('business', 'Riverside College', false),
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/notices/' },
+    {
+      type: 'collection.create',
+      collectionId: 'notices',
+      name: 'Notices',
+      kind: 'editorial',
+      hasBody: true,
+      pages: { detail: true, archive: true },
+      route: '/notices/'
+    },
     {
       type: 'collection.create',
       collectionId: 'courses',
@@ -134,7 +147,15 @@ function site(): ProjectState {
       route: '/courses/',
       fields: { code: { type: 'string', label: 'Course code', default: '' }, tuition: { type: 'number', label: 'Tuition', default: 0 } }
     },
-    { type: 'entry.create', collectionId: 'courses', entryId: 'en_summer01', title: 'Summer', slug: 'summer', draft: false, values: { tuition: 900 } }
+    {
+      type: 'entry.create',
+      collectionId: 'courses',
+      entryId: 'en_summer01',
+      title: 'Summer',
+      slug: 'summer',
+      draft: false,
+      values: { tuition: 900 }
+    }
   );
 }
 
@@ -147,10 +168,18 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
   let page: Page;
   let errors: string[];
 
-  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> => page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [name, arg] as const) as Promise<R>;
+  const so = <R = unknown>(name: string, arg?: unknown): Promise<R> =>
+    page.evaluate(([name, arg]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[name](arg), [
+      name,
+      arg
+    ] as const) as Promise<R>;
   const project = async () => (await so<{ state: ProjectState }>('snapshot')).state;
   async function mount(state: ProjectState, collection: string) {
-    await page.evaluate(([state, usage, collection]) => (globalThis as unknown as { mount(s: unknown, u: unknown, c: string): void }).mount(state, usage, collection), [state as unknown, assetUsages(state), collection] as const);
+    await page.evaluate(
+      ([state, usage, collection]) =>
+        (globalThis as unknown as { mount(s: unknown, u: unknown, c: string): void }).mount(state, usage, collection),
+      [state as unknown, assetUsages(state), collection] as const
+    );
   }
   const options = async (collection: string) => {
     await page.getByTestId(`collection-options-${collection}`).click();
@@ -184,7 +213,10 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -197,25 +229,36 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await mount(site(), 'notices');
     const names = await items('notices');
     // One Import, whatever the file: never one item for each format.
-    expect(names.filter((t) => /^Import/.test(t))).toEqual(['Import…A WordPress export, database dump or backup, or a folder of Markdown posts']);
+    expect(names.filter((t) => /^Import/.test(t))).toEqual([
+      'Import…A WordPress export, database dump or backup, or a folder of Markdown posts'
+    ]);
     // Articles are not records: no spreadsheet export.
     expect(names.some((t) => /spreadsheet/i.test(t))).toBe(false);
     await (await options('notices')).getByRole('menuitem', { name: /^Import…/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
     await dialog.waitFor();
     expect(await dialog.getByText('Into Notices').count()).toBe(1);
-    expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A WordPress export, database dump or backup', 'A folder of Markdown posts']);
+    expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual([
+      'A WordPress export, database dump or backup',
+      'A folder of Markdown posts'
+    ]);
     // A WordPress site's database dump is offered beside its export (#3701).
-    expect(await dialog.locator('.import-dialog-formats').textContent()).toContain('or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin');
+    expect(await dialog.locator('.import-dialog-formats').textContent()).toContain(
+      'or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin'
+    );
     // A backup is chosen as an export is, and needs no uploads folder beside it: Duplicator's (#3704, #3707) or All-in-One WP
     // Migration's (#3703).
-    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain('or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip or .daf) or All-in-One WP Migration’s (.wpress).');
+    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain(
+      'or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip or .daf) or All-in-One WP Migration’s (.wpress).'
+    );
     // Nothing is read until a file or folder is chosen or dropped.
     expect(await so('asked')).toEqual([]);
     await dialog.getByRole('button', { name: 'Choose a file…' }).click();
     await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: 'notices' }, { choose: 'file' }, READ]]);
     await dialog.getByRole('button', { name: 'Choose a folder…' }).click();
-    await expect.poll(() => so<unknown[][]>('asked').then((a) => a[1])).toEqual(['reviewContentImport', 'w', { collectionId: 'notices' }, { choose: 'folder' }, READ]);
+    await expect
+      .poll(() => so<unknown[][]>('asked').then((a) => a[1]))
+      .toEqual(['reviewContentImport', 'w', { collectionId: 'notices' }, { choose: 'folder' }, READ]);
     // The chooser was closed: the dialog stays, saying nothing.
     expect(await dialog.getByTestId('import-message').count()).toBe(0);
   });
@@ -247,23 +290,41 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await (await options('notices')).getByRole('menuitem', { name: /^Import…/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
     await dialog.waitFor();
-    await so('answer', { reviewContentImport: { ok: false, message: '“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.' } });
+    await so('answer', {
+      reviewContentImport: {
+        ok: false,
+        message: '“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.'
+      }
+    });
     await so('drop', ['menu.pdf']);
-    await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: 'notices' }, { path: '/drops/menu.pdf' }, READ]]);
+    await expect
+      .poll(() => so('asked'))
+      .toEqual([['reviewContentImport', 'w', { collectionId: 'notices' }, { path: '/drops/menu.pdf' }, READ]]);
     // Said in the dialog, which stays for another try.
-    await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe('“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.');
+    await expect
+      .poll(() => dialog.getByTestId('import-message').textContent())
+      .toBe('“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.');
     expect(await dialog.getByRole('alert').count()).toBe(1);
     await so('drop', ['a.xml', 'b.xml']);
     await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe('Drop one file or folder at a time.');
     await so('drop', ['nowhere']);
-    await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe('That can’t be imported from here. Drop a file or folder from this computer, or choose one.');
+    await expect
+      .poll(() => dialog.getByTestId('import-message').textContent())
+      .toBe('That can’t be imported from here. Drop a file or folder from this computer, or choose one.');
     expect((await so<unknown[]>('asked')).length).toBe(1);
     // A Duplicator backup it can't take says why, and what to do instead (#3704).
-    const network = '“site_archive.zip” is a Duplicator backup of a WordPress multisite network. Import can’t choose one site from a network yet. In WordPress, choose Tools → Export on the site to import, then import the file it saves.';
+    const network =
+      '“site_archive.zip” is a Duplicator backup of a WordPress multisite network. Import can’t choose one site from a network yet. In WordPress, choose Tools → Export on the site to import, then import the file it saves.';
     await so('answer', { reviewContentImport: { ok: false, message: network } });
     await so('drop', ['site_archive.zip']);
     await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe(network);
-    expect((await so<unknown[][]>('asked')).at(-1)).toEqual(['reviewContentImport', 'w', { collectionId: 'notices' }, { path: '/drops/site_archive.zip' }, READ]);
+    expect((await so<unknown[][]>('asked')).at(-1)).toEqual([
+      'reviewContentImport',
+      'w',
+      { collectionId: 'notices' },
+      { path: '/drops/site_archive.zip' },
+      READ
+    ]);
     // A WordPress export, or a backup it takes: its review takes the dialog's place, knowing where Import was opened.
     await so('answer', { reviewContentImport: { ok: true, kind: 'posts', preview: { id: 'review-1' } } });
     await so('drop', ['export.xml']);
@@ -324,7 +385,12 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
     await dialog.waitFor();
     expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A spreadsheet (.csv) or JSON file']);
-    await so('answer', { reviewContentImport: { ok: false, message: '“export.xml” is a WordPress export. The Courses collection holds records rather than articles.' } });
+    await so('answer', {
+      reviewContentImport: {
+        ok: false,
+        message: '“export.xml” is a WordPress export. The Courses collection holds records rather than articles.'
+      }
+    });
     await dialog.getByRole('button', { name: 'Choose a file…' }).click();
     await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: 'courses' }, { choose: 'file' }, READ]]);
     // The file can't go there (the bridge said so): no review opens, and the dialog says why.
@@ -339,7 +405,9 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     const menu = await options('notices');
     const item = menu.getByRole('menuitem', { name: /^Import…/ });
     expect(await item.getAttribute('aria-disabled')).toBe('true');
-    expect(await item.textContent()).toContain('The Notices collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.');
+    expect(await item.textContent()).toContain(
+      'The Notices collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.'
+    );
     // Chosen anyway, it opens nothing and reads nothing.
     await item.click({ force: true });
     expect(await so('modal')).toBeNull();
@@ -357,7 +425,16 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
   it('reviews a spreadsheet column by column, and imports it as one change of drafts and updates', async () => {
     await mount(site(), 'courses');
     await so('answer', {
-      reviewContentImport: { ok: true, kind: 'records', collectionId: 'courses', table: table([['Name', 'slug', 'Course code', 'Fee'], ['Soil science', '', 'SOIL-101', '1200'], ['Summer school', 'summer', 'SUM-1', '1.234,5']]) }
+      reviewContentImport: {
+        ok: true,
+        kind: 'records',
+        collectionId: 'courses',
+        table: table([
+          ['Name', 'slug', 'Course code', 'Fee'],
+          ['Soil science', '', 'SOIL-101', '1200'],
+          ['Summer school', 'summer', 'SUM-1', '1.234,5']
+        ])
+      }
     });
     await chooseFile('courses');
     await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: 'courses' }, { choose: 'file' }, READ]]);
@@ -381,7 +458,9 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await dialog.getByTestId('record-import-column-3').selectOption('');
     await expect.poll(() => dialog.getByTestId('record-import-confirm').textContent()).toBe('Import 1 course and update 1');
     // The project changes just before the import lands: refused, said, and the review stays, planned again as it is now.
-    await so('changeFirst', [{ type: 'entry.create', collectionId: 'courses', entryId: 'en_soils99', title: 'Soils', slug: 'soil-science' }]);
+    await so('changeFirst', [
+      { type: 'entry.create', collectionId: 'courses', entryId: 'en_soils99', title: 'Soils', slug: 'soil-science' }
+    ]);
     await dialog.getByTestId('record-import-confirm').click();
     await expect.poll(() => so('toasts')).toContain('The project changed while you were choosing. Choose again.');
     expect(await dialog.getByTestId('record-import-column-0').inputValue()).toBe('title');
@@ -396,15 +475,31 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     const after = await project();
     const soil = Object.values(after.collections.courses.entries).find((e) => e.slug === 'soil-science-2');
     expect(soil).toMatchObject({ title: 'Soil science', draft: true, values: { code: 'SOIL-101' } });
-    expect(after.collections.courses.entries.en_summer01).toMatchObject({ title: 'Summer school', draft: false, values: { tuition: 900, code: 'SUM-1' } });
+    expect(after.collections.courses.entries.en_summer01).toMatchObject({
+      title: 'Summer school',
+      draft: false,
+      values: { tuition: 900, code: 'SUM-1' }
+    });
     await expect.poll(() => so('toasts')).toContain('Imported 1 course as a draft and updated 1 course in Courses.');
   });
 
   it('imports new records published when chosen, keeping a draft its status names, and files them under new terms (#2129)', async () => {
     // Courses filed under categories, with none yet but Earth.
-    await mount(run(site(), { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Earth' }), 'courses');
+    await mount(
+      run(site(), { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Earth' }),
+      'courses'
+    );
     await so('answer', {
-      reviewContentImport: { ok: true, kind: 'records', collectionId: 'courses', table: table([['title', 'Status', 'Category', 'Author'], ['Soil science', '', 'Earth, Lab work', 'Ana'], ['Botany', 'draft', 'Earth', '']]) }
+      reviewContentImport: {
+        ok: true,
+        kind: 'records',
+        collectionId: 'courses',
+        table: table([
+          ['title', 'Status', 'Category', 'Author'],
+          ['Soil science', '', 'Earth, Lab work', 'Ana'],
+          ['Botany', 'draft', 'Earth', '']
+        ])
+      }
     });
     await chooseFile('courses');
     const dialog = page.getByRole('dialog', { name: 'Import into Courses' });

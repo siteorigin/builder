@@ -1,6 +1,23 @@
 import { promises as fs, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AssetsDoc, Collection, CollectionDoc, ComponentDefinition, EntryDoc, PageDoc, ProjectBriefDoc, ProjectHandoverDoc, ProjectManifest, ProjectTasksDoc, ProjectState, PublishedDoc, SiteDoc, SourceDoc, ThemeLock, TokensDoc } from '@shared/types';
+import type {
+  AssetsDoc,
+  Collection,
+  CollectionDoc,
+  ComponentDefinition,
+  EntryDoc,
+  PageDoc,
+  ProjectBriefDoc,
+  ProjectHandoverDoc,
+  ProjectManifest,
+  ProjectTasksDoc,
+  ProjectState,
+  PublishedDoc,
+  SiteDoc,
+  SourceDoc,
+  ThemeLock,
+  TokensDoc
+} from '@shared/types';
 import { BRIEF_FILE, BRIEF_FIELDS } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
@@ -117,7 +134,11 @@ export function collectionPathOf(p: string): { collectionId: string; entryId?: s
  * in, so an entry always finds its collection. An entry whose collection has no settings document is returned in
  * `orphans` instead.
  */
-export function collectionsFromDocs(docs: Iterable<[string, unknown]>): { collections: Record<string, Collection>; orphans: string[]; duplicates: string[] } {
+export function collectionsFromDocs(docs: Iterable<[string, unknown]>): {
+  collections: Record<string, Collection>;
+  orphans: string[];
+  duplicates: string[];
+} {
   const settings: Array<[string, CollectionDoc]> = [];
   const entries: Array<[string, string, EntryDoc]> = [];
   for (const [path, doc] of docs) {
@@ -200,7 +221,10 @@ export function stateToDocs(state: ProjectState): Map<string, string> {
   }
   for (const id of Object.keys(state.sources ?? {}).sort()) {
     const doc = state.sources![id];
-    docs.set(sourceDocPath(id), textOf(doc, sourceTexts, () => storedSourceDoc(doc)));
+    docs.set(
+      sourceDocPath(id),
+      textOf(doc, sourceTexts, () => storedSourceDoc(doc))
+    );
     // A converter is the author's code, canonical as a component's is: journaled, and part of undo history.
     if (typeof doc.converter?.code === 'string') docs.set(converterDocPath(id), doc.converter.code);
   }
@@ -216,7 +240,12 @@ export function stateToDocs(state: ProjectState): Map<string, string> {
  * undefined from none), so the state is exactly the one rebuilt. A source is the same when its settings and, with a
  * converter, the converter's own file read the same.
  */
-export function shareUnchanged(prev: ProjectState, prevDocs: Map<string, string>, next: ProjectState, nextDocs: Map<string, string>): ProjectState {
+export function shareUnchanged(
+  prev: ProjectState,
+  prevDocs: Map<string, string>,
+  next: ProjectState,
+  nextDocs: Map<string, string>
+): ProjectState {
   const same = (...paths: string[]) => paths.every((p) => nextDocs.has(p) && nextDocs.get(p) === prevDocs.get(p));
   const has = <T>(rec: Record<string, T> | undefined, k: string): rec is Record<string, T> => !!rec && Object.hasOwn(rec, k);
   /** A record of documents, each kept where it is the same, and the record itself when all are, in the same order. */
@@ -235,7 +264,10 @@ export function shareUnchanged(prev: ProjectState, prevDocs: Map<string, string>
   /** `a` where it is `b`'s very value and its files read the same, else `b`. */
   const keep = <T>(a: T, b: T, ...paths: string[]): T => (same(...paths) && sameValue(a, b) ? a : b);
   const out: ProjectState = { ...next };
-  const single = <K extends 'manifest' | 'site' | 'tokens' | 'assets' | 'themeLock' | 'brief' | 'tasks' | 'handover' | 'published'>(k: K, path: string) => {
+  const single = <K extends 'manifest' | 'site' | 'tokens' | 'assets' | 'themeLock' | 'brief' | 'tasks' | 'handover' | 'published'>(
+    k: K,
+    path: string
+  ) => {
     if (next[k] !== undefined && prev[k] !== undefined) out[k] = keep(prev[k], next[k], path);
   };
   single('manifest', MANIFEST_FILE);
@@ -248,14 +280,19 @@ export function shareUnchanged(prev: ProjectState, prevDocs: Map<string, string>
   single('handover', HANDOVER_FILE);
   single('published', PUBLISHED_FILE);
   out.pages = record(prev.pages, next.pages, (id, a, b) => keep(a, b, `${DOC_DIR}/pages/${id}.json`));
-  out.components = record(prev.components, next.components, (id, a, b) => keep(a, b, componentDocPath(id), ...(b.sourcePath && b.source !== undefined ? [b.sourcePath] : [])));
+  out.components = record(prev.components, next.components, (id, a, b) =>
+    keep(a, b, componentDocPath(id), ...(b.sourcePath && b.source !== undefined ? [b.sourcePath] : []))
+  );
   out.collections = record(prev.collections, next.collections ?? {}, (id, a, b) => {
     const settings = keep(a.settings, b.settings, collectionDocPath(id));
     const entries = record(a.entries, b.entries, (eid, x, y) => keep(x, y, entryDocPath(id, eid)));
     if (settings === a.settings && entries === a.entries && Object.keys(a).length === Object.keys(b).length) return a;
     return { ...b, settings, entries };
   });
-  if (next.sources) out.sources = record(prev.sources, next.sources, (id, a, b) => keep(a, b, sourceDocPath(id), ...(typeof b.converter?.code === 'string' ? [converterDocPath(id)] : [])));
+  if (next.sources)
+    out.sources = record(prev.sources, next.sources, (id, a, b) =>
+      keep(a, b, sourceDocPath(id), ...(typeof b.converter?.code === 'string' ? [converterDocPath(id)] : []))
+    );
   return out;
 }
 
@@ -273,7 +310,10 @@ export interface DamagedFile {
 }
 
 export class ProjectFormatError extends Error {
-  constructor(message: string, public readonly damaged?: DamagedFile) {
+  constructor(
+    message: string,
+    public readonly damaged?: DamagedFile
+  ) {
     super(message);
   }
 }
@@ -306,14 +346,18 @@ export type DocReader = (abs: string, rel: string) => Promise<string | null>;
  * this to be seen at all. `read` reads each document (the session keeps what it reads for the open that follows).
  */
 export async function foreignDocument(dir: string, read: DocReader = readDoc): Promise<{ path: string; version: number } | null> {
-  const paths = [MANIFEST_FILE, ...['site', 'tokens', 'assets', 'theme-lock', 'brief', 'tasks', 'handover'].map((d) => `${DOC_DIR}/${d}.json`)];
+  const paths = [
+    MANIFEST_FILE,
+    ...['site', 'tokens', 'assets', 'theme-lock', 'brief', 'tasks', 'handover'].map((d) => `${DOC_DIR}/${d}.json`)
+  ];
   const names = async (rel: string) => (existsSync(join(dir, rel)) ? (await fs.readdir(join(dir, rel)).catch(() => [])).sort() : []);
   for (const f of await names(`${DOC_DIR}/pages`)) if (f.endsWith('.json')) paths.push(`${DOC_DIR}/pages/${f}`);
   for (const d of await names(`${DOC_DIR}/components`)) if (!d.startsWith('.')) paths.push(componentDocPath(d));
   for (const c of await names(`${DOC_DIR}/collections`)) {
     if (!isCollectionId(c)) continue;
     paths.push(collectionDocPath(c));
-    for (const f of await names(`${DOC_DIR}/collections/${c}/entries`)) if (f.endsWith('.json') && isEntryId(f.slice(0, -5))) paths.push(entryDocPath(c, f.slice(0, -5)));
+    for (const f of await names(`${DOC_DIR}/collections/${c}/entries`))
+      if (f.endsWith('.json') && isEntryId(f.slice(0, -5))) paths.push(entryDocPath(c, f.slice(0, -5)));
   }
   for (const d of await names(`${DOC_DIR}/sources`)) if (isSourceId(d)) paths.push(sourceDocPath(d));
   // Each document is judged on its own, so they are read a few at a time.
@@ -396,14 +440,18 @@ const CLOUD_COPY_SUFFIX = /^(?: (?:[2-9]|[1-9][0-9]+)| \([1-9][0-9]*\)| \([^()]*
  * (`home-LAPTOP.json` storing `home`), or the settings or an entry of a copied collection folder.
  */
 export async function isCloudCopyDocument(path: string, read: (path: string) => Promise<string | null>): Promise<boolean> {
-  const at = /^siteorigin\/(?:pages\/([^/]+)\.json|components\/([^/]+)\/component\.json|collections\/([^/]+)\/(?:collection\.json|entries\/[^/]+\.json))$/.exec(path);
+  const at =
+    /^siteorigin\/(?:pages\/([^/]+)\.json|components\/([^/]+)\/component\.json|collections\/([^/]+)\/(?:collection\.json|entries\/[^/]+\.json))$/.exec(
+      path
+    );
   if (!at) return false;
   const name = at[1] ?? at[2] ?? at[3];
   const text = await read(at[3] === undefined ? path : collectionDocPath(at[3]));
   if (text === null) return false;
   try {
     const doc = JSON.parse(text) as { id?: unknown; schemaVersion?: unknown } | null;
-    const valid = at[1] !== undefined ? PAGE_ID_RE.test(String(doc?.id)) : at[2] !== undefined ? isSafeId(doc?.id) : isCollectionId(doc?.id);
+    const valid =
+      at[1] !== undefined ? PAGE_ID_RE.test(String(doc?.id)) : at[2] !== undefined ? isSafeId(doc?.id) : isCollectionId(doc?.id);
     return doc?.schemaVersion === SCHEMA_VERSION && valid && doc.id !== name && isCloudCopyName(name, doc.id);
   } catch {
     return false;
@@ -412,7 +460,13 @@ export async function isCloudCopyDocument(path: string, read: (path: string) => 
 
 /** Whether `name` (a file's without `.json`, or a folder's) is a cloud drive's conflict copy of the document `id`. */
 export function isCloudCopyName(name: string, id: unknown): boolean {
-  return typeof id === 'string' && id.length > 0 && name.length > id.length && name.startsWith(id) && CLOUD_COPY_SUFFIX.test(name.slice(id.length));
+  return (
+    typeof id === 'string' &&
+    id.length > 0 &&
+    name.length > id.length &&
+    name.startsWith(id) &&
+    CLOUD_COPY_SUFFIX.test(name.slice(id.length))
+  );
 }
 
 /** The project's documents. A document of any other format stops the read: none is converted. */
@@ -429,7 +483,13 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
   const text = async (rel: string): Promise<string | null> => {
     // A known text is used only where its file could be read: inside the project, no link leading out of it.
     const known = opts.known?.get(rel);
-    const t = overlay.has(rel) ? overlay.get(rel)! : only ? null : known !== undefined && safeJoin(dir, rel) ? known : await readDoc(safeJoin(dir, rel));
+    const t = overlay.has(rel)
+      ? overlay.get(rel)!
+      : only
+        ? null
+        : known !== undefined && safeJoin(dir, rel)
+          ? known
+          : await readDoc(safeJoin(dir, rel));
     if (t !== null) raw.set(rel, t);
     return t;
   };
@@ -444,12 +504,17 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     return [...names].sort();
   };
   const manifestText = await text(MANIFEST_FILE);
-  if (manifestText === null) throw new ProjectFormatError('This folder is not a SiteOrigin Builder project (siteorigin.project.json is missing).');
+  if (manifestText === null)
+    throw new ProjectFormatError('This folder is not a SiteOrigin Builder project (siteorigin.project.json is missing).');
   let manifest: ProjectManifest;
   try {
     manifest = JSON.parse(manifestText);
   } catch {
-    throw damagedFile(MANIFEST_FILE, 'siteorigin.project.json is not valid JSON, so the project was not opened. If it was copied or downloaded, it may be incomplete: replace it with a complete copy, or choose another project. The folder was not changed.', couldNotRead(MANIFEST_FILE, NOT_JSON));
+    throw damagedFile(
+      MANIFEST_FILE,
+      'siteorigin.project.json is not valid JSON, so the project was not opened. If it was copied or downloaded, it may be incomplete: replace it with a complete copy, or choose another project. The folder was not changed.',
+      couldNotRead(MANIFEST_FILE, NOT_JSON)
+    );
   }
   if (!isDocument(manifest)) throw unreadable(MANIFEST_FILE, NOT_A_DOCUMENT);
   checkFormat(MANIFEST_FILE, manifest);
@@ -511,13 +576,18 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
       cloudCopy(`${DOC_DIR}/pages/${f}`, `${DOC_DIR}/pages/${p.id}.json`, 'page', [`${DOC_DIR}/pages/${f}`], pageThere);
       continue;
     }
-    if (!isDocument(p.nodes) || !Array.isArray(p.rootIds)) throw unreadable(`${DOC_DIR}/pages/${f}`, 'its page content is missing or damaged');
-    if (!PAGE_ID_RE.test(String(p.id)) || p.id !== f.slice(0, -5)) throw damagedFile(`${DOC_DIR}/pages/${f}`, `${DOC_DIR}/pages/${f} has a mismatched id "${p.id}".`);
+    if (!isDocument(p.nodes) || !Array.isArray(p.rootIds))
+      throw unreadable(`${DOC_DIR}/pages/${f}`, 'its page content is missing or damaged');
+    if (!PAGE_ID_RE.test(String(p.id)) || p.id !== f.slice(0, -5))
+      throw damagedFile(`${DOC_DIR}/pages/${f}`, `${DOC_DIR}/pages/${f} has a mismatched id "${p.id}".`);
     pages[p.id] = p;
   }
   const components: Record<string, ComponentDefinition> = {};
   const sourcePaths = new Set<string>();
-  const componentFolders = await list(`${DOC_DIR}/components`, (p) => p.match(/^siteorigin\/components\/([^/]+)\/component\.json$/)?.[1] ?? null);
+  const componentFolders = await list(
+    `${DOC_DIR}/components`,
+    (p) => p.match(/^siteorigin\/components\/([^/]+)\/component\.json$/)?.[1] ?? null
+  );
   for (const d of componentFolders) {
     if (d.startsWith('.')) continue;
     // A folder left behind by an interrupted delete is not a component.
@@ -525,13 +595,22 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     const def = await load<ComponentDefinition>(`${DOC_DIR}/components/${d}/component.json`);
     const componentThere = isSafeId(def.id) && componentFolders.includes(def.id) && exists(componentDocPath(def.id));
     if (def.id !== d && isSafeId(def.id) && isCloudCopyName(d, def.id)) {
-      cloudCopy(`${DOC_DIR}/components/${d}`, `${DOC_DIR}/components/${def.id}`, 'component', [`${DOC_DIR}/components/${d}/component.json`], componentThere);
+      cloudCopy(
+        `${DOC_DIR}/components/${d}`,
+        `${DOC_DIR}/components/${def.id}`,
+        'component',
+        [`${DOC_DIR}/components/${d}/component.json`],
+        componentThere
+      );
       continue;
     }
-    if (!isSafeId(def.id) || def.id !== d) throw damagedFile(`${DOC_DIR}/components/${d}/component.json`, `${DOC_DIR}/components/${d} has a mismatched id "${def.id}".`);
+    if (!isSafeId(def.id) || def.id !== d)
+      throw damagedFile(`${DOC_DIR}/components/${d}/component.json`, `${DOC_DIR}/components/${d} has a mismatched id "${def.id}".`);
     if (def.sourcePath !== undefined) {
       if (def.kind !== 'code' || def.owner !== 'project' || !CUSTOM_SOURCE_RE.test(def.sourcePath) || sourcePaths.has(def.sourcePath))
-        throw new ProjectFormatError(`Component "${def.name}" points to a source file outside src/lib/siteorigin/custom/ or shared with another component.`);
+        throw new ProjectFormatError(
+          `Component "${def.name}" points to a source file outside src/lib/siteorigin/custom/ or shared with another component.`
+        );
       sourcePaths.add(def.sourcePath);
       // A file that is not there reads as empty code: the session tells it from an empty file by `raw` (#1540).
       def.source = (await text(def.sourcePath)) ?? '';
@@ -545,7 +624,8 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     if (c.startsWith('.')) continue;
     const dir = `${DOC_DIR}/collections/${c}`;
     // A copy of a whole collection's folder, settings and entries together, is judged by its settings before its entries.
-    const collectionThere = (id: unknown) => isCollectionId(id) && folders.includes(id as string) && exists(collectionDocPath(id as string));
+    const collectionThere = (id: unknown) =>
+      isCollectionId(id) && folders.includes(id as string) && exists(collectionDocPath(id as string));
     const copyOf = (id: unknown) => id !== c && isCollectionId(id) && isCloudCopyName(c, id);
     if (!isCollectionId(c)) {
       if (exists(`${dir}/collection.json`)) {
@@ -558,7 +638,8 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
       }
       // Anything else in the folder (a note, a stray file) is not the project's; settings under a name no collection
       // can have would be lost without a word, so they stop the read instead.
-      if (exists(`${dir}/collection.json`)) throw new ProjectFormatError(`${dir} is not a valid collection folder name (use lowercase letters, numbers and single hyphens).`);
+      if (exists(`${dir}/collection.json`))
+        throw new ProjectFormatError(`${dir} is not a valid collection folder name (use lowercase letters, numbers and single hyphens).`);
       continue;
     }
     // A folder left behind by an interrupted delete holds neither. Its settings are read before its entries are looked
@@ -584,7 +665,13 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
         const id = await storedId(path);
         // No entry can have a name a drive gives a copy (`en_…` with letters and numbers only), so one whose original has gone is a copy still.
         if (isEntryId(id) && isCloudCopyName(eid, id)) {
-          cloudCopy(path, entryDocPath(c, id as string), 'entry', [path], entryFiles.includes(`${id}.json`) && exists(entryDocPath(c, id as string)));
+          cloudCopy(
+            path,
+            entryDocPath(c, id as string),
+            'entry',
+            [path],
+            entryFiles.includes(`${id}.json`) && exists(entryDocPath(c, id as string))
+          );
           continue;
         }
         raw.delete(path);
@@ -597,8 +684,16 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     }
   }
   const { collections, orphans, duplicates } = collectionsFromDocs(collectionDocs);
-  if (orphans.length) throw damagedFile(orphans[0], `${orphans[0]} belongs to a collection that has no collection.json. Restore that file, or move the entry out of the project.`);
-  if (duplicates.length) throw damagedFile(duplicates[0], `${duplicates[0]} has the same entry ID as an entry of another collection. Entry IDs must be unique across the project.`);
+  if (orphans.length)
+    throw damagedFile(
+      orphans[0],
+      `${orphans[0]} belongs to a collection that has no collection.json. Restore that file, or move the entry out of the project.`
+    );
+  if (duplicates.length)
+    throw damagedFile(
+      duplicates[0],
+      `${duplicates[0]} has the same entry ID as an entry of another collection. Entry IDs must be unique across the project.`
+    );
   const state: ProjectState = { manifest, site, tokens, assets, themeLock, pages, components, collections };
   if (exists(BRIEF_FILE)) state.brief = briefDoc(await load<unknown>(BRIEF_FILE, true));
   if (exists(TASKS_FILE)) state.tasks = tasksDoc(await load<unknown>(TASKS_FILE, true));
@@ -611,16 +706,21 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     const path = `${DOC_DIR}/sources/${d}/source.json`;
     // A folder left behind by an interrupted delete holds no settings.
     if (!exists(path)) continue;
-    if (!isSourceId(d)) throw new ProjectFormatError(`${DOC_DIR}/sources/${d} is not a valid source folder name (use lowercase letters, numbers and single hyphens).`);
+    if (!isSourceId(d))
+      throw new ProjectFormatError(
+        `${DOC_DIR}/sources/${d} is not a valid source folder name (use lowercase letters, numbers and single hyphens).`
+      );
     const stored = await loadQuiet(text, path);
     refuseOtherFormat(path, stored);
     const doc = sourceDoc(stored, path, d);
-    if (doc.converter?.code !== undefined) throw damagedFile(path, `${path} cannot be used: its converter's code is kept in ${converterDocPath(d)}, not in its settings.`);
+    if (doc.converter?.code !== undefined)
+      throw damagedFile(path, `${path} cannot be used: its converter's code is kept in ${converterDocPath(d)}, not in its settings.`);
     if (doc.converter) {
       const code = await text(converterDocPath(d)).catch(() => {
         throw damagedFile(converterDocPath(d), `Could not read ${converterDocPath(d)}.`);
       });
-      if (code !== null && code.length > MAX_CONVERTER) throw damagedFile(converterDocPath(d), `${converterDocPath(d)} is longer than ${MAX_CONVERTER} characters.`);
+      if (code !== null && code.length > MAX_CONVERTER)
+        throw damagedFile(converterDocPath(d), `${converterDocPath(d)} is longer than ${MAX_CONVERTER} characters.`);
       // One that is missing is said by the source's diagnostics, and its syncs fail until it is back.
       sources[d] = code !== null ? { ...doc, converter: { file: doc.converter.file, code } } : doc;
     } else sources[d] = doc;
@@ -660,8 +760,10 @@ function tasksDoc(doc: unknown): ProjectTasksDoc {
 
 /** A stored handover note (#2406), checked: its note is text, or the project is not read. Kept as stored. */
 function handoverDoc(doc: unknown): ProjectHandoverDoc {
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || typeof (doc as { note?: unknown }).note !== 'string') throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} is not a handover note. Restore it from a copy, or remove it.`);
-  if (typeof (doc as { schemaVersion?: unknown }).schemaVersion !== 'number') throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} has no schema version. Restore it from a copy, or remove it.`);
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || typeof (doc as { note?: unknown }).note !== 'string')
+    throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} is not a handover note. Restore it from a copy, or remove it.`);
+  if (typeof (doc as { schemaVersion?: unknown }).schemaVersion !== 'number')
+    throw damagedFile(HANDOVER_FILE, `${HANDOVER_FILE} has no schema version. Restore it from a copy, or remove it.`);
   // Kept as stored: where the site is published is a record the note can do without, so one that is not as the app
   // writes it never stops the project (handoverPublication leaves it out where it is used, and an export re-emits only its own fields).
   return doc as ProjectHandoverDoc;
@@ -670,7 +772,11 @@ function handoverDoc(doc: unknown): ProjectHandoverDoc {
 /** A stored record of exported addresses, checked: anything else stops the read. */
 function publishedDoc(doc: unknown): PublishedDoc {
   const problem = publishedDocProblem(doc);
-  if (problem) throw damagedFile(PUBLISHED_FILE, `${PUBLISHED_FILE} ${problem}. Restore it from a copy, or remove it: the pages’ old addresses are then kept working only from the next export.`);
+  if (problem)
+    throw damagedFile(
+      PUBLISHED_FILE,
+      `${PUBLISHED_FILE} ${problem}. Restore it from a copy, or remove it: the pages’ old addresses are then kept working only from the next export.`
+    );
   return doc as PublishedDoc;
 }
 
@@ -682,7 +788,11 @@ function publishedDoc(doc: unknown): PublishedDoc {
 function siteDoc(site: SiteDoc): SiteDoc {
   const problem = site.shopify === undefined ? null : shopifyConnectionProblem(site.shopify);
   const file = `${DOC_DIR}/site.json`;
-  if (problem) throw damagedFile(file, `${file} cannot be used: its Shopify connection is not one the website can use, as ${problem} Correct the connection, or remove it.`);
+  if (problem)
+    throw damagedFile(
+      file,
+      `${file} cannot be used: its Shopify connection is not one the website can use, as ${problem} Correct the connection, or remove it.`
+    );
   return site;
 }
 
@@ -698,9 +808,13 @@ function sourceDoc(doc: unknown, path: string, folder: string): SourceDoc {
  * left out and all (read as empty), so the session's copy of the file is the file, and an edit finds it unchanged.
  */
 function briefDoc(doc: unknown): ProjectBriefDoc {
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} is not a project brief. Restore it from a copy, or remove it to start the brief afresh.`);
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc))
+    throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} is not a project brief. Restore it from a copy, or remove it to start the brief afresh.`);
   const d = doc as Record<string, unknown>;
-  if (typeof d.schemaVersion !== 'number') throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} has no schema version. Restore it from a copy, or remove it to start the brief afresh.`);
-  for (const f of BRIEF_FIELDS) if (d[f] !== undefined && typeof d[f] !== 'string') throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} has a ${f} that is not text. Restore it from a copy, or correct it.`);
+  if (typeof d.schemaVersion !== 'number')
+    throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} has no schema version. Restore it from a copy, or remove it to start the brief afresh.`);
+  for (const f of BRIEF_FIELDS)
+    if (d[f] !== undefined && typeof d[f] !== 'string')
+      throw damagedFile(BRIEF_FILE, `${BRIEF_FILE} has a ${f} that is not text. Restore it from a copy, or correct it.`);
   return d as unknown as ProjectBriefDoc;
 }

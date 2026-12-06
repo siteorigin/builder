@@ -4,7 +4,25 @@
  * Covers a development build (no shipped tools) and a packaged one (the starter's tools shipped installed, #3828).
  */
 import { createRequire } from 'node:module';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
@@ -36,14 +54,21 @@ vi.mock('electron', () => ({
 type WarmMode = 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails' | 'spawnThrows';
 const warmProcess = vi.hoisted(() => (mode: WarmMode) => {
   const { EventEmitter } = require('node:events') as typeof import('node:events');
-  const record = { args: [] as string[], messages: [] as Array<{ root: string; files?: string[] }>, signals: [] as string[], killed: false, exited: false };
+  const record = {
+    args: [] as string[],
+    messages: [] as Array<{ root: string; files?: string[] }>,
+    signals: [] as string[],
+    killed: false,
+    exited: false
+  };
   const child = new EventEmitter() as InstanceType<typeof EventEmitter> & { pid?: number; kill(signal?: string): boolean; stdin: unknown };
   if (mode !== 'spawnFails') child.pid = 1_000_000 + Math.floor(Math.random() * 1000);
-  const exit = () => setTimeout(() => {
-    if (record.exited) return;
-    record.exited = true;
-    child.emit('exit', 0);
-  }, 20);
+  const exit = () =>
+    setTimeout(() => {
+      if (record.exited) return;
+      record.exited = true;
+      child.emit('exit', 0);
+    }, 20);
   if (mode === 'spawnFails') setTimeout(() => child.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })), 0);
   // Every signal asked for is recorded, even to one that has gone (where a real kill would do nothing): none should be.
   child.kill = (signal = 'SIGTERM') => {
@@ -73,7 +98,13 @@ const npm = vi.hoisted(() => ({
   runs: [] as string[][],
   cwds: [] as string[],
   envs: [] as Array<Record<string, string> | undefined>,
-  warmers: [] as Array<{ args: string[]; messages: Array<{ root: string; files?: string[] }>; signals: string[]; killed: boolean; exited: boolean }>,
+  warmers: [] as Array<{
+    args: string[];
+    messages: Array<{ root: string; files?: string[] }>;
+    signals: string[];
+    killed: boolean;
+    exited: boolean;
+  }>,
   /** How the next warming processes end (warmProcess). */
   warmMode: 'normal' as 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails' | 'spawnThrows',
   trace: [] as string[],
@@ -135,16 +166,35 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-const { EXTERNAL_TOOLS_UNSET, PACKAGES_MOVED, WARMER_LIMITS, copyServed, dependenciesReady, prepareDependencies, prepareSharedTools, retireStoreTools, setToolsCheck, setToolsStore, stageDependencies, starterTools, stopWarmers, sweepToolsStore, unmarkTools } = await import('../../src/main/runtime/manager');
+const {
+  EXTERNAL_TOOLS_UNSET,
+  PACKAGES_MOVED,
+  WARMER_LIMITS,
+  copyServed,
+  dependenciesReady,
+  prepareDependencies,
+  prepareSharedTools,
+  retireStoreTools,
+  setToolsCheck,
+  setToolsStore,
+  stageDependencies,
+  starterTools,
+  stopWarmers,
+  sweepToolsStore,
+  unmarkTools
+} = await import('../../src/main/runtime/manager');
 const { placeTools, toolsLocation } = await import('../../src/main/runtime/project-tools');
 const { ToolsDownloadError, cacheCoverage, lockedPackages } = await import('../../src/main/runtime/availability');
 const { NPM_LIMITS, NPM_STALLED } = await import('../../src/main/runtime/npm-run');
-const { darwinCloudFiles, makeLocalFolder, markMadeFolder, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } = await import('../../src/main/runtime/cloud-files');
+const { darwinCloudFiles, makeLocalFolder, markMadeFolder, setCloudFiles, SYNC_IGNORE_ATTRIBUTE } =
+  await import('../../src/main/runtime/cloud-files');
 
 const require = createRequire(import.meta.url);
 const npmDir = dirname(require.resolve('npm/package.json'));
 /** npm's own cache layout, so the fixtures do not lean on the code under test. */
-const cacachePath: (cache: string, integrity: string) => string = require(join(npmDir, 'node_modules', 'cacache', 'lib', 'content', 'path.js'));
+const cacachePath: (cache: string, integrity: string) => string = require(
+  join(npmDir, 'node_modules', 'cacache', 'lib', 'content', 'path.js')
+);
 const starter = join(__dirname, '../../templates/sveltekit-brochure/files');
 /** The native build tool this computer needs: optional in the lock, and what a skipped fetch leaves out. */
 const binding = `node_modules/@rolldown/binding-${process.platform}-${process.arch}${process.platform === 'linux' ? '-gnu' : process.platform === 'win32' ? '-msvc' : ''}`;
@@ -170,25 +220,34 @@ beforeEach(() => {
  * npm installing `packages` into a folder, as far as setup can tell. Done (`whole`), it writes its record of what it
  * installed last, from the folder's lock, as npm does (`node_modules/.package-lock.json`).
  */
-const installer = (packages: typeof needed, whole = true) => (dir: string) => {
-  const installed: string[] = [];
-  const lock = existsSync(join(dir, 'package-lock.json')) ? JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8')) : null;
-  for (const p of packages) if (!npm.skip.includes(p.location)) {
-    mkdirSync(join(dir, p.location), { recursive: true });
-    writeFileSync(join(dir, p.location, 'package.json'), JSON.stringify({ version: lock?.packages[p.location]?.version }));
-    installed.push(p.location);
-    if (p.native) writeFileSync(join(dir, p.location, 'binding.node'), 'native code');
-    if (p.location === 'node_modules/svelte') {
-      // A native module in a package npm does not count as a native tool (as fsevents, made only for macOS, is not).
-      mkdirSync(join(dir, p.location, 'build', 'Release'), { recursive: true });
-      writeFileSync(join(dir, p.location, 'build', 'Release', 'watcher.node'), 'native code');
-    }
-  }
-  if (!whole || !lock) return;
-  const record = { name: lock.name, version: lock.version, lockfileVersion: 3, requires: true, packages: Object.fromEntries(installed.map((l) => [l, lock.packages[l]])) };
-  mkdirSync(join(dir, 'node_modules'), { recursive: true });
-  writeFileSync(join(dir, 'node_modules', '.package-lock.json'), JSON.stringify(record, null, 2));
-};
+const installer =
+  (packages: typeof needed, whole = true) =>
+  (dir: string) => {
+    const installed: string[] = [];
+    const lock = existsSync(join(dir, 'package-lock.json')) ? JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8')) : null;
+    for (const p of packages)
+      if (!npm.skip.includes(p.location)) {
+        mkdirSync(join(dir, p.location), { recursive: true });
+        writeFileSync(join(dir, p.location, 'package.json'), JSON.stringify({ version: lock?.packages[p.location]?.version }));
+        installed.push(p.location);
+        if (p.native) writeFileSync(join(dir, p.location, 'binding.node'), 'native code');
+        if (p.location === 'node_modules/svelte') {
+          // A native module in a package npm does not count as a native tool (as fsevents, made only for macOS, is not).
+          mkdirSync(join(dir, p.location, 'build', 'Release'), { recursive: true });
+          writeFileSync(join(dir, p.location, 'build', 'Release', 'watcher.node'), 'native code');
+        }
+      }
+    if (!whole || !lock) return;
+    const record = {
+      name: lock.name,
+      version: lock.version,
+      lockfileVersion: 3,
+      requires: true,
+      packages: Object.fromEntries(installed.map((l) => [l, lock.packages[l]]))
+    };
+    mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', '.package-lock.json'), JSON.stringify(record, null, 2));
+  };
 afterEach(() => {
   vi.restoreAllMocks();
   npm.runs.splice(0);
@@ -289,7 +348,20 @@ describe('a development build, with no tools shipped', () => {
     expect(npm.trace[1]).toBe('npm --prefer-offline');
     // The platform and packages npm installs are the ones the check counted, whatever the author's npm settings say.
     expect(npm.runs[0]).toEqual(
-      expect.arrayContaining(['ci', `--cache=${userCache()}`, `--os=${process.platform}`, `--cpu=${process.arch}`, '--include=dev', '--include=optional', '--include=peer', '--install-strategy=hoisted', '--color=false', '--heading=npm', '--dry-run=false', '--package-lock-only=false'])
+      expect.arrayContaining([
+        'ci',
+        `--cache=${userCache()}`,
+        `--os=${process.platform}`,
+        `--cpu=${process.arch}`,
+        '--include=dev',
+        '--include=optional',
+        '--include=peer',
+        '--install-strategy=hoisted',
+        '--color=false',
+        '--heading=npm',
+        '--dry-run=false',
+        '--package-lock-only=false'
+      ])
     );
     // The C library too, on Linux, where the author's npm settings could name another.
     if (process.platform !== 'linux') expect(npm.runs[0].some((a) => a.startsWith('--libc'))).toBe(false);
@@ -331,7 +403,10 @@ describe('a development build, with no tools shipped', () => {
     const install0 = npm.install!;
     npm.install = (dir) => {
       install0(dir);
-      writeFileSync(join(dir, 'package.json'), readFileSync(join(dir, 'package.json'), 'utf8').replace('"private": true', '"private": true, "dependencies": { "zod": "4.1.0" }'));
+      writeFileSync(
+        join(dir, 'package.json'),
+        readFileSync(join(dir, 'package.json'), 'utf8').replace('"private": true', '"private": true, "dependencies": { "zod": "4.1.0" }')
+      );
     };
     await install();
     expect(existsSync(marker())).toBe(false);
@@ -420,11 +495,14 @@ describe('a development build, with no tools shipped', () => {
     expect(existsSync(marker())).toBe(true);
   });
 
-  it.runIf(process.platform === 'darwin')('does not hold the tools up for macOS’s optional file watcher, which they work without', async () => {
-    npm.skip.push('node_modules/fsevents');
-    await install();
-    expect(existsSync(marker())).toBe(true);
-  });
+  it.runIf(process.platform === 'darwin')(
+    'does not hold the tools up for macOS’s optional file watcher, which they work without',
+    async () => {
+      npm.skip.push('node_modules/fsevents');
+      await install();
+      expect(existsSync(marker())).toBe(true);
+    }
+  );
 
   it('leaves tools an install stopped part way through never marked as set up, even ones that were set up before (#1395)', async () => {
     await install();
@@ -468,14 +546,28 @@ describe('a development build, with no tools shipped', () => {
     it('are repaired in place when found without their marker: npm ci checks the lock, writing nothing, then npm install, never saving, changes what differs', async () => {
       // A cloud drive renamed the folder the marker was in (#3433).
       rmSync(marker());
-      npm.atSpawn = () => npm.trace.push(`record ${existsSync(record()) ? 'kept' : 'gone'}`, `svelte ${existsSync(join(project, 'node_modules', 'svelte')) ? 'kept' : 'gone'}`);
+      npm.atSpawn = () =>
+        npm.trace.push(
+          `record ${existsSync(record()) ? 'kept' : 'gone'}`,
+          `svelte ${existsSync(join(project, 'node_modules', 'svelte')) ? 'kept' : 'gone'}`
+        );
       await install();
       expect(commands()).toEqual(inPlace);
       // Installed as the lock says, it is left to npm, which keeps it.
       expect(npm.trace.filter((l) => l.startsWith('svelte'))).toEqual(['svelte kept', 'svelte kept']);
       const [check, repair] = npm.runs;
       expect(check).toEqual(expect.arrayContaining(['--offline', `--cache=${userCache()}`]));
-      expect(repair).toEqual(expect.arrayContaining(['--save=false', '--package-lock=true', '--package-lock-only=false', '--offline', '--install-strategy=hoisted', `--os=${process.platform}`, `--cache=${userCache()}`]));
+      expect(repair).toEqual(
+        expect.arrayContaining([
+          '--save=false',
+          '--package-lock=true',
+          '--package-lock-only=false',
+          '--offline',
+          '--install-strategy=hoisted',
+          `--os=${process.platform}`,
+          `--cache=${userCache()}`
+        ])
+      );
       // Offline, as an install from nothing would be: the cache holds everything, so nothing is downloaded.
       expect(npm.trace.at(-1)).toMatch(/Nothing was downloaded/);
       // npm compares the packages themselves with the lock, not its record of them, which it writes again once done.
@@ -510,7 +602,9 @@ describe('a development build, with no tools shipped', () => {
       expect(modes()).toEqual([['--offline'], ['--prefer-offline']]);
       // Said before the download, never that what is missing is being downloaded.
       expect(npm.trace).toContain('Setting up the website tools. Some may need to be downloaded…');
-      expect(npm.trace.indexOf('Setting up the website tools. Some may need to be downloaded…')).toBeLessThan(npm.trace.indexOf('npm --prefer-offline'));
+      expect(npm.trace.indexOf('Setting up the website tools. Some may need to be downloaded…')).toBeLessThan(
+        npm.trace.indexOf('npm --prefer-offline')
+      );
       expect(npm.trace.join('\n')).not.toMatch(/Downloading the website tools/);
     });
 
@@ -525,7 +619,13 @@ describe('a development build, with no tools shipped', () => {
       rmSync(marker());
       rmSync(join(project, 'node_modules', '.siteorigin-tools.json'));
       let looked = 0;
-      setCloudFiles({ cloudOnly: async () => (looked++, false), keepLocal: async () => false, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
+      setCloudFiles({
+        cloudOnly: async () => (looked++, false),
+        keepLocal: async () => false,
+        marked: async () => null,
+        cloudOnlyFiles: async () => [],
+        download: async () => true
+      });
       try {
         await install();
       } finally {
@@ -553,7 +653,11 @@ describe('a development build, with no tools shipped', () => {
 
     it('are left to npm ci, as before, when npm ci would not install the lock as it is', async () => {
       rmSync(marker());
-      const refused = { code: 1, stderr: 'npm error code EUSAGE\nnpm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.\n' };
+      const refused = {
+        code: 1,
+        stderr:
+          'npm error code EUSAGE\nnpm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.\n'
+      };
       npm.dryRuns.push(refused);
       npm.results.push(refused);
       const error = await install().catch((e) => e);
@@ -594,7 +698,13 @@ describe('a development build, with no tools shipped', () => {
     it('are installed from nothing when a cloud drive left files of theirs in the cloud only', async () => {
       rmSync(marker());
       const asked: string[] = [];
-      setCloudFiles({ cloudOnly: async (dir) => (asked.push(dir), true), keepLocal: async () => false, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
+      setCloudFiles({
+        cloudOnly: async (dir) => (asked.push(dir), true),
+        keepLocal: async () => false,
+        marked: async () => null,
+        cloudOnlyFiles: async () => [],
+        download: async () => true
+      });
       try {
         await install();
       } finally {
@@ -623,7 +733,12 @@ describe('a development build, with no tools shipped', () => {
       let asked = 0;
       // Asked before each of the marker, the note and npm's record is removed, then again before npm installs (first as
       // the tools' folder is made ready).
-      const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked <= 3);
+      const done = prepareDependencies(
+        project,
+        () => undefined,
+        undefined,
+        async () => ++asked <= 3
+      );
       await expect(done).rejects.toThrow('Canceled');
       expect(asked).toBe(4);
       expect(commands()).toEqual([['ci', '--dry-run=true']]);
@@ -634,7 +749,12 @@ describe('a development build, with no tools shipped', () => {
       let asked = 0;
       // Asked before each of three removals, before and after the tools' folder is made ready, right before npm installs,
       // then before the tools are marked: taken over there.
-      const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked <= 5);
+      const done = prepareDependencies(
+        project,
+        () => undefined,
+        undefined,
+        async () => ++asked <= 5
+      );
       await expect(done).rejects.toThrow('Canceled');
       expect(commands()).toEqual(inPlace);
       // npm wrote its record as it ended, but the app never noted it: what an install in place leaves is not trusted.
@@ -647,7 +767,12 @@ describe('a development build, with no tools shipped', () => {
       const note = join(project, 'node_modules', '.siteorigin-tools.json');
       let asked = 0;
       // Taken over once the marker has gone: the note and npm's record are the new owner's to change.
-      const done = prepareDependencies(project, () => undefined, undefined, async () => ++asked === 1);
+      const done = prepareDependencies(
+        project,
+        () => undefined,
+        undefined,
+        async () => ++asked === 1
+      );
       await expect(done).rejects.toThrow('Canceled');
       expect([existsSync(marker()), existsSync(note), existsSync(record())]).toEqual([false, true, true]);
       expect(npm.runs).toEqual([]);
@@ -711,7 +836,14 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
     ['missing', () => rmSync(cache(), { recursive: true, force: true })],
     ['renamed by iCloud', () => renameSync(cache(), `${cache()} 2`)],
     ['emptied', () => rmSync(marker())],
-    ['recreated', () => (rmSync(cache(), { recursive: true, force: true }), mkdirSync(cache(), { recursive: true }), writeFileSync(join(cache(), 'routes.json'), '{}'))]
+    [
+      'recreated',
+      () => (
+        rmSync(cache(), { recursive: true, force: true }),
+        mkdirSync(cache(), { recursive: true }),
+        writeFileSync(join(cache(), 'routes.json'), '{}')
+      )
+    ]
   ] as const) {
     it(`finds tools installed for the current lock set up, with nothing installed, when the cache is ${what}`, async () => {
       await install();
@@ -728,7 +860,12 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
     rmSync(cache(), { recursive: true, force: true });
     editLock((lock) => {
       const svelte = lock.packages['node_modules/svelte'];
-      lock.packages['node_modules/svelte'] = { ...svelte, version: '5.59.2', resolved: String(svelte.resolved).replace('5.59.1', '5.59.2'), integrity: 'sha512-changed' };
+      lock.packages['node_modules/svelte'] = {
+        ...svelte,
+        version: '5.59.2',
+        resolved: String(svelte.resolved).replace('5.59.1', '5.59.2'),
+        integrity: 'sha512-changed'
+      };
     });
     expect(await dependenciesReady(project)).toBe(false);
   });
@@ -746,7 +883,9 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
     await install();
     rmSync(cache(), { recursive: true, force: true });
     editLock((lock) => {
-      for (const entry of Object.values(lock.packages)) if (typeof entry.resolved === 'string') entry.resolved = entry.resolved.replace('https://registry.npmjs.org/', 'https://mirror.example/npm/');
+      for (const entry of Object.values(lock.packages))
+        if (typeof entry.resolved === 'string')
+          entry.resolved = entry.resolved.replace('https://registry.npmjs.org/', 'https://mirror.example/npm/');
     });
     expect(await dependenciesReady(project)).toBe(true);
   });
@@ -762,7 +901,13 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
     await install();
     rmSync(cache(), { recursive: true, force: true });
     editLock((lock) => {
-      lock.packages['node_modules/zod'] = { version: '4.1.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.1.0.tgz', integrity: 'sha512-zod', dev: true, license: 'MIT' };
+      lock.packages['node_modules/zod'] = {
+        version: '4.1.0',
+        resolved: 'https://registry.npmjs.org/zod/-/zod-4.1.0.tgz',
+        integrity: 'sha512-zod',
+        dev: true,
+        license: 'MIT'
+      };
     });
     expect(await dependenciesReady(project)).toBe(false);
   });
@@ -770,7 +915,10 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
   it('sets up again tools whose package.json names packages the lock does not', async () => {
     await install();
     rmSync(cache(), { recursive: true, force: true });
-    writeFileSync(join(project, 'package.json'), readFileSync(join(project, 'package.json'), 'utf8').replace('"private": true', '"private": true, "dependencies": { "zod": "4.1.0" }'));
+    writeFileSync(
+      join(project, 'package.json'),
+      readFileSync(join(project, 'package.json'), 'utf8').replace('"private": true', '"private": true, "dependencies": { "zod": "4.1.0" }')
+    );
     expect(await dependenciesReady(project)).toBe(false);
   });
 
@@ -815,7 +963,8 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
       // npm's check of the lock, before tools found installed are repaired in place, writes nothing.
       if (args.includes('--dry-run=true')) return;
       atSpawn.push({ marker: existsSync(marker()), record: existsSync(join(project, 'node_modules', '.package-lock.json')) });
-      for (const entry of readdirSync(join(project, 'node_modules'))) rmSync(join(project, 'node_modules', entry), { recursive: true, force: true });
+      for (const entry of readdirSync(join(project, 'node_modules')))
+        rmSync(join(project, 'node_modules', entry), { recursive: true, force: true });
       installer([...needed.slice(0, 5), needed.find((p) => p.location === 'node_modules/@sveltejs/kit')!], false)(project);
     };
     npm.results.push({ code: 1, stderr: 'npm error code ENOSPC\nnpm error nospc no space left on device\n' });
@@ -937,7 +1086,7 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     expect(drive.looks).toBe(0);
   });
 
-  it('still looks for files in the cloud only in tools found set up by npm\'s record, with the marker lost (#3434)', async () => {
+  it("still looks for files in the cloud only in tools found set up by npm's record, with the marker lost (#3434)", async () => {
     await install();
     expect(readMarker().local).toBe(inode(modules()));
     rmSync(join(project, '.siteorigin', 'cache'), { recursive: true, force: true });
@@ -1001,25 +1150,28 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     expect(drive.marks).toEqual([]);
   });
 
-  it.runIf(process.platform === 'darwin')('marks a folder with the attribute macOS leaves unsynced, reads it back, and finds no file in the cloud only in a local one', async () => {
-    const dir = join(root, 'node_modules');
-    mkdirSync(join(dir, 'vite'), { recursive: true });
-    writeFileSync(join(dir, 'vite', 'package.json'), '{}');
-    expect(await darwinCloudFiles.cloudOnly(dir)).toBe(false);
-    const other = join(root, '.svelte-kit');
-    mkdirSync(other);
-    expect(await darwinCloudFiles.marked(dir)).toBe(false);
-    expect(await darwinCloudFiles.keepLocal(dir, other)).toBe(true);
-    const { execFileSync } = await import('node:child_process');
-    for (const d of [dir, other]) {
-      expect(execFileSync('/usr/bin/xattr', ['-p', SYNC_IGNORE_ATTRIBUTE, d], { encoding: 'utf8' }).trim()).toBe('1');
-      expect(await darwinCloudFiles.marked(d)).toBe(true);
+  it.runIf(process.platform === 'darwin')(
+    'marks a folder with the attribute macOS leaves unsynced, reads it back, and finds no file in the cloud only in a local one',
+    async () => {
+      const dir = join(root, 'node_modules');
+      mkdirSync(join(dir, 'vite'), { recursive: true });
+      writeFileSync(join(dir, 'vite', 'package.json'), '{}');
+      expect(await darwinCloudFiles.cloudOnly(dir)).toBe(false);
+      const other = join(root, '.svelte-kit');
+      mkdirSync(other);
+      expect(await darwinCloudFiles.marked(dir)).toBe(false);
+      expect(await darwinCloudFiles.keepLocal(dir, other)).toBe(true);
+      const { execFileSync } = await import('node:child_process');
+      for (const d of [dir, other]) {
+        expect(execFileSync('/usr/bin/xattr', ['-p', SYNC_IGNORE_ATTRIBUTE, d], { encoding: 'utf8' }).trim()).toBe('1');
+        expect(await darwinCloudFiles.marked(d)).toBe(true);
+      }
+      // A link is read as itself, never as what it points at; what is not there cannot be told.
+      symlinkSync(dir, join(root, 'linked'));
+      expect(await darwinCloudFiles.marked(join(root, 'linked'))).toBe(false);
+      expect(await darwinCloudFiles.marked(join(root, 'missing'))).toBeNull();
     }
-    // A link is read as itself, never as what it points at; what is not there cannot be told.
-    symlinkSync(dir, join(root, 'linked'));
-    expect(await darwinCloudFiles.marked(join(root, 'linked'))).toBe(false);
-    expect(await darwinCloudFiles.marked(join(root, 'missing'))).toBeNull();
-  });
+  );
 });
 
 describe('a packaged build, with the starter’s tools shipped installed (#3828)', () => {
@@ -1028,11 +1180,17 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
   const entries = () => (existsSync(join(store(), 'entries')) ? readdirSync(join(store(), 'entries')) : []);
   const shippedTree = () => join(resources, 'starter-toolchain');
   const kit = (dir: string) => realpathSync(join(dir, 'node_modules', '@sveltejs', 'kit'));
-  const read = (dir: string) => ({ 'package.json': readFileSync(join(dir, 'package.json'), 'utf8'), 'package-lock.json': readFileSync(join(dir, 'package-lock.json'), 'utf8') });
+  const read = (dir: string) => ({
+    'package.json': readFileSync(join(dir, 'package.json'), 'utf8'),
+    'package-lock.json': readFileSync(join(dir, 'package-lock.json'), 'utf8')
+  });
   const owner = { mayWrite: async () => true, whileOwner: async (fn: () => Promise<unknown>) => (await fn(), true) };
   const note = (entry: string) => JSON.parse(readFileSync(join(entry, 'node_modules', '.siteorigin-tools.json'), 'utf8'));
   const version = (dir: string, name: string) => JSON.parse(readFileSync(join(dir, 'node_modules', name, 'package.json'), 'utf8')).version;
-  const edit = (dir: string, change: (pkg: Record<string, Record<string, string>>, lock: { packages: Record<string, Record<string, unknown>> }) => void) => {
+  const edit = (
+    dir: string,
+    change: (pkg: Record<string, Record<string, string>>, lock: { packages: Record<string, Record<string, unknown>> }) => void
+  ) => {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
     change(pkg, lock);
@@ -1045,7 +1203,11 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
     edit(dir, (pkg, lock) => {
       pkg.dependencies = { ...pkg.dependencies, zod: '4.0.0' };
       lock.packages[''].dependencies = { ...(lock.packages[''].dependencies as Record<string, string>), zod: '4.0.0' };
-      lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: zod.integrity };
+      lock.packages['node_modules/zod'] = {
+        version: '4.0.0',
+        resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz',
+        integrity: zod.integrity
+      };
     });
   /** A later starter: another Vite. */
   const nextVite = '99.0.0';
@@ -1053,7 +1215,12 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
     edit(dir, (pkg, lock) => {
       pkg.devDependencies.vite = nextVite;
       (lock.packages[''].devDependencies as Record<string, string>).vite = nextVite;
-      lock.packages['node_modules/vite'] = { ...lock.packages['node_modules/vite'], version: nextVite, resolved: `https://registry.npmjs.org/vite/-/vite-${nextVite}.tgz`, integrity: 'sha512-next-vite' };
+      lock.packages['node_modules/vite'] = {
+        ...lock.packages['node_modules/vite'],
+        version: nextVite,
+        resolved: `https://registry.npmjs.org/vite/-/vite-${nextVite}.tgz`,
+        integrity: 'sha512-next-vite'
+      };
     });
   /** A project made from the starter as Create makes one: its package files named after it, written with tabs. */
   const made = (name: string, change?: (dir: string) => void) => {
@@ -1087,10 +1254,18 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
     installer(packages)(tree);
     const record = JSON.parse(readFileSync(join(tree, 'node_modules', '.package-lock.json'), 'utf8'));
     for (const [at, entry] of Object.entries(record.packages as Record<string, { os?: unknown; cpu?: unknown; libc?: unknown }>))
-      if ((entry.os || entry.cpu || entry.libc) && !readdirSync(join(tree, at)).some((n) => n.endsWith('.node'))) writeFileSync(join(tree, at, 'binding.node'), 'native code');
+      if ((entry.os || entry.cpu || entry.libc) && !readdirSync(join(tree, at)).some((n) => n.endsWith('.node')))
+        writeFileSync(join(tree, at, 'binding.node'), 'native code');
     for (const c of commands) {
       const at = join(tree, c.location);
-      writeFileSync(join(at, 'package.json'), JSON.stringify({ name: c.location.slice('node_modules/'.length), version: record.packages[c.location].version, bin: { [c.name]: c.file.split(sep).join('/') } }));
+      writeFileSync(
+        join(at, 'package.json'),
+        JSON.stringify({
+          name: c.location.slice('node_modules/'.length),
+          version: record.packages[c.location].version,
+          bin: { [c.name]: c.file.split(sep).join('/') }
+        })
+      );
       mkdirSync(dirname(join(at, c.file)), { recursive: true });
       writeFileSync(join(at, c.file), '#!/usr/bin/env node\n', { mode: 0o644 });
     }
@@ -1152,7 +1327,8 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
     // Each command linked as npm links it, for the project's own scripts; the app's own files left as they were.
     const bin = join(entry, 'node_modules', '.bin');
     for (const c of commands) {
-      if (process.platform === 'win32') expect(readFileSync(join(bin, `${c.name}.cmd`), 'utf8')).toContain(join(c.location.slice('node_modules/'.length), c.file));
+      if (process.platform === 'win32')
+        expect(readFileSync(join(bin, `${c.name}.cmd`), 'utf8')).toContain(join(c.location.slice('node_modules/'.length), c.file));
       else {
         expect(readlinkSync(join(bin, c.name))).toBe(join('..', c.location.slice('node_modules/'.length), c.file));
         expect(statSync(join(entry, c.location, c.file)).mode & 0o111).not.toBe(0);
@@ -1258,7 +1434,8 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
     });
     // What npm finds in the folder it installs into: nothing the copy left (setup makes it, empty, before npm runs).
     const atSpawn: string[][] = [];
-    npm.atSpawn = () => atSpawn.push(existsSync(join(npm.cwds.at(-1)!, 'node_modules')) ? readdirSync(join(npm.cwds.at(-1)!, 'node_modules')) : []);
+    npm.atSpawn = () =>
+      atSpawn.push(existsSync(join(npm.cwds.at(-1)!, 'node_modules')) ? readdirSync(join(npm.cwds.at(-1)!, 'node_modules')) : []);
     const dir = made('harbour-cafe');
     await prepareDependencies(dir, () => undefined);
     expect(atSpawn).toEqual([[]]);
@@ -1275,7 +1452,8 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
     });
     // What npm finds in the folder it installs into: nothing the copy left (setup makes it, empty, before npm runs).
     const atSpawn: string[][] = [];
-    npm.atSpawn = () => atSpawn.push(existsSync(join(npm.cwds.at(-1)!, 'node_modules')) ? readdirSync(join(npm.cwds.at(-1)!, 'node_modules')) : []);
+    npm.atSpawn = () =>
+      atSpawn.push(existsSync(join(npm.cwds.at(-1)!, 'node_modules')) ? readdirSync(join(npm.cwds.at(-1)!, 'node_modules')) : []);
     const dir = made('harbour-cafe');
     await prepareDependencies(dir, () => undefined);
     expect(atSpawn).toEqual([[]]);
@@ -1352,8 +1530,12 @@ describe('a packaged build, with the starter’s tools shipped installed (#3828)
     expect(version(before, 'vite')).toBe(oldVite);
     expect(version(after, 'vite')).toBe(nextVite);
     const { listPackages } = await import('../../src/main/runtime/packages');
-    expect((await listPackages(before, readFileSync(join(before, 'package.json'), 'utf8'))).find((p) => p.name === 'vite')?.installed).toBe(oldVite);
-    expect((await listPackages(after, readFileSync(join(after, 'package.json'), 'utf8'))).find((p) => p.name === 'vite')?.installed).toBe(nextVite);
+    expect((await listPackages(before, readFileSync(join(before, 'package.json'), 'utf8'))).find((p) => p.name === 'vite')?.installed).toBe(
+      oldVite
+    );
+    expect((await listPackages(after, readFileSync(join(after, 'package.json'), 'utf8'))).find((p) => p.name === 'vite')?.installed).toBe(
+      nextVite
+    );
   });
 });
 
@@ -1376,11 +1558,18 @@ describe('a new project’s tools, installed beside it while it is made', () => 
     return o;
   };
   /** The package files as the app wrote them into the project. */
-  const written = () => ({ 'package.json': readFileSync(join(project, 'package.json'), 'utf8'), 'package-lock.json': readFileSync(join(project, 'package-lock.json'), 'utf8') });
+  const written = () => ({
+    'package.json': readFileSync(join(project, 'package.json'), 'utf8'),
+    'package-lock.json': readFileSync(join(project, 'package-lock.json'), 'utf8')
+  });
   const stage = (signal?: AbortSignal) => stageDependencies(project, written(), signal);
-  const lockHash = () => createHash('sha256').update(readFileSync(join(project, 'package-lock.json'), 'utf8') + readFileSync(join(project, 'package.json'), 'utf8')).digest('hex');
+  const lockHash = () =>
+    createHash('sha256')
+      .update(readFileSync(join(project, 'package-lock.json'), 'utf8') + readFileSync(join(project, 'package.json'), 'utf8'))
+      .digest('hex');
   /** Until npm has run in the stage, and the stage holds what it installed. */
-  const installed = () => vi.waitFor(() => expect(npm.runs.length > 0 && existsSync(join(npm.cwds[0], needed[0].location, 'package.json'))).toBe(true));
+  const installed = () =>
+    vi.waitFor(() => expect(npm.runs.length > 0 && existsSync(join(npm.cwds[0], needed[0].location, 'package.json'))).toBe(true));
   beforeEach(() => fill(userCache()));
 
   it('runs npm outside the project, in a folder of its name, and moves what it installed in, marked set up, once adopted', async () => {
@@ -1405,7 +1594,10 @@ describe('a new project’s tools, installed beside it while it is made', () => 
     // Moved in under one claim on the lock; npm ran once, and what it said before the dialog reached this step is told then.
     expect(mine.claims).toBe(1);
     expect(npm.runs).toHaveLength(1);
-    expect(lines).toEqual(['Setting up the website tools from copies on this computer…', 'Installed the website tools from this computer. Nothing was downloaded.']);
+    expect(lines).toEqual([
+      'Setting up the website tools from copies on this computer…',
+      'Installed the website tools from this computer. Nothing was downloaded.'
+    ]);
     expect(left()).toEqual([]);
   });
 
@@ -1445,7 +1637,12 @@ describe('a new project’s tools, installed beside it while it is made', () => 
   it('moves nothing in, and leaves nothing beside it, when the project is no longer this app’s', async () => {
     const staged = stage();
     await installed();
-    await expect(staged.adopt(() => undefined, owner(() => false))).rejects.toThrow('Canceled');
+    await expect(
+      staged.adopt(
+        () => undefined,
+        owner(() => false)
+      )
+    ).rejects.toThrow('Canceled');
     expect(existsSync(join(project, 'node_modules'))).toBe(false);
     expect(existsSync(marker())).toBe(false);
     expect(left()).toEqual([]);
@@ -1519,7 +1716,8 @@ describe('a new project’s tools, installed beside it while it is made', () => 
     const rename = fsp.rename.bind(fsp);
     let refusals = 0;
     vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      if (String(to).endsWith('node_modules') && refusals++ < 2) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      if (String(to).endsWith('node_modules') && refusals++ < 2)
+        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
       return rename(from, to);
     });
     const mine = owner();
@@ -1544,7 +1742,8 @@ describe('a new project’s tools, installed beside it while it is made', () => 
   it('installs in the project when it cannot be moved in at all', async () => {
     const rename = fsp.rename.bind(fsp);
     vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      if (String(to).endsWith('node_modules')) throw Object.assign(new Error('EXDEV: cross-device link not permitted, rename'), { code: 'EXDEV' });
+      if (String(to).endsWith('node_modules'))
+        throw Object.assign(new Error('EXDEV: cross-device link not permitted, rename'), { code: 'EXDEV' });
       return rename(from, to);
     });
     await stage().adopt(() => undefined, owner());
@@ -1572,7 +1771,9 @@ describe('a new project’s tools, installed beside it while it is made', () => 
   it('reports a download that failed as it would in the project, and leaves the project without tools to try again', async () => {
     rmSync(userCache(), { recursive: true, force: true });
     npm.results.push({ code: 1, stderr: 'npm error code ENOTFOUND\nnpm error network request failed\n' });
-    const error = await stage().adopt(() => undefined, owner()).catch((e) => e);
+    const error = await stage()
+      .adopt(() => undefined, owner())
+      .catch((e) => e);
     expect(error).toBeInstanceOf(ToolsDownloadError);
     expect(existsSync(join(project, 'node_modules'))).toBe(false);
     expect(existsSync(marker())).toBe(false);
@@ -1634,7 +1835,11 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       npm.install = installer(mac);
     });
     afterEach(() => Object.defineProperty(process, 'platform', { value: platform, configurable: true }));
-    const natives = () => [...mac.filter((p) => p.native).map((p) => join(p.location, 'binding.node')), join('node_modules', 'svelte', 'build', 'Release', 'watcher.node')].sort();
+    const natives = () =>
+      [
+        ...mac.filter((p) => p.native).map((p) => join(p.location, 'binding.node')),
+        join('node_modules', 'svelte', 'build', 'Release', 'watcher.node')
+      ].sort();
 
     it('loads the native modules npm installed once in a process of their own, from the project only once it moved them there', async () => {
       await stage().adopt(() => undefined, owner());
@@ -1665,7 +1870,9 @@ describe('a new project’s tools, installed beside it while it is made', () => 
     it('ends it, and waits for it to go, when the install fails as the project is set up', async () => {
       rmSync(userCache(), { recursive: true, force: true });
       npm.results.push({ code: 1, stderr: 'npm error code ENOTFOUND\nnpm error network request failed\n' });
-      const error = await stage().adopt(() => undefined, owner()).catch((e) => e);
+      const error = await stage()
+        .adopt(() => undefined, owner())
+        .catch((e) => e);
       expect(error).toBeInstanceOf(ToolsDownloadError);
       expect(npm.warmers[0].killed).toBe(true);
       expect(npm.warmers[0].exited).toBe(true);
@@ -1835,16 +2042,22 @@ describe('a new project’s tools, installed beside it while it is made', () => 
 
     describe('sharing each native module with every project on this Mac (#3436)', () => {
       /** npm installing the Mac's packages, each named and versioned, as `npm ci` does: what was there goes first. */
-      const named = (version: (name: string) => string = () => '1.0.0') => (dir: string) => {
-        rmSync(join(dir, 'node_modules'), { recursive: true, force: true });
-        for (const p of mac) {
-          const name = p.location.replace(/^.*node_modules\//, '');
-          mkdirSync(join(dir, p.location), { recursive: true });
-          writeFileSync(join(dir, p.location, 'package.json'), JSON.stringify({ name, version: version(name) }));
-          if (p.native) writeFileSync(join(dir, p.location, 'binding.node'), `${name}@${version(name)} native code`);
-        }
-      };
-      const bindings = () => mac.filter((p) => p.native).map((p) => join(p.location, 'binding.node')).sort();
+      const named =
+        (version: (name: string) => string = () => '1.0.0') =>
+        (dir: string) => {
+          rmSync(join(dir, 'node_modules'), { recursive: true, force: true });
+          for (const p of mac) {
+            const name = p.location.replace(/^.*node_modules\//, '');
+            mkdirSync(join(dir, p.location), { recursive: true });
+            writeFileSync(join(dir, p.location, 'package.json'), JSON.stringify({ name, version: version(name) }));
+            if (p.native) writeFileSync(join(dir, p.location, 'binding.node'), `${name}@${version(name)} native code`);
+          }
+        };
+      const bindings = () =>
+        mac
+          .filter((p) => p.native)
+          .map((p) => join(p.location, 'binding.node'))
+          .sort();
       const store = () => join(env.userData, 'native-binaries');
       const ino = (dir: string, file: string) => statSync(join(dir, file)).ino;
       /** Set up in place at open, its package files the ones the user trusted unless `trusted` says otherwise. */
@@ -1907,7 +2120,15 @@ describe('a new project’s tools, installed beside it while it is made', () => 
           if (f.includes(bumped)) expect(ino(other, f)).not.toBe(ino(project, f));
           else expect(ino(other, f)).toBe(ino(project, f));
         }
-        expect(readFileSync(join(other, bindings().find((f) => f.includes(bumped))!), 'utf8')).toBe(`${bumped}@1.0.1 native code`);
+        expect(
+          readFileSync(
+            join(
+              other,
+              bindings().find((f) => f.includes(bumped))!
+            ),
+            'utf8'
+          )
+        ).toBe(`${bumped}@1.0.1 native code`);
         expect(readdirSync(store())).toHaveLength(bindings().length + 1);
       });
 
@@ -1958,7 +2179,10 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         const install0 = npm.install!;
         npm.install = (dir) => {
           install0(dir);
-          writeFileSync(join(dir, 'package-lock.json'), readFileSync(join(dir, 'package-lock.json'), 'utf8').replace('"lockfileVersion"', '"name2": "x",\n  "lockfileVersion"'));
+          writeFileSync(
+            join(dir, 'package-lock.json'),
+            readFileSync(join(dir, 'package-lock.json'), 'utf8').replace('"lockfileVersion"', '"name2": "x",\n  "lockfileVersion"')
+          );
         };
         let asked = false;
         await setUp(project, async () => (asked = true));
@@ -1971,7 +2195,10 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         const staged = stage();
         await installed();
         // The package files the app wrote are changed before the install moves in: it is made in place, from them.
-        writeFileSync(join(project, 'package.json'), readFileSync(join(project, 'package.json'), 'utf8').replace('"private": true', '"private": true, "description": "changed"'));
+        writeFileSync(
+          join(project, 'package.json'),
+          readFileSync(join(project, 'package.json'), 'utf8').replace('"private": true', '"private": true, "description": "changed"')
+        );
         await staged.adopt(() => undefined, owner());
         expect(npm.cwds.at(-1)).toBe(project);
         expect(npm.warmers).toHaveLength(1);
@@ -1990,7 +2217,15 @@ describe('a new project’s tools, installed beside it while it is made', () => 
           install0(dir);
           mine = false;
         };
-        await expect(prepareDependencies(other, () => undefined, undefined, async () => mine, async () => true)).rejects.toThrow('Canceled');
+        await expect(
+          prepareDependencies(
+            other,
+            () => undefined,
+            undefined,
+            async () => mine,
+            async () => true
+          )
+        ).rejects.toThrow('Canceled');
         for (const f of bindings()) expect(statSync(join(other, f)).nlink).toBe(1);
       });
     });
@@ -2012,7 +2247,11 @@ describe('a new project’s tools, installed beside it while it is made', () => 
     writeFileSync(join(elsewhere, '.siteorigin-tools-stage'), '{}');
     symlinkSync(elsewhere, join(stages(), 'tools-999997-0123456789ab'), 'dir');
     await stage().adopt(() => undefined, owner());
-    await vi.waitFor(() => expect(left().sort()).toEqual([`tools-${process.ppid}-0123456789ab`, 'a-project-saved-here', 'tools-999997-0123456789ab', 'tools-999998-0123456789ab'].sort()));
+    await vi.waitFor(() =>
+      expect(left().sort()).toEqual(
+        [`tools-${process.ppid}-0123456789ab`, 'a-project-saved-here', 'tools-999997-0123456789ab', 'tools-999998-0123456789ab'].sort()
+      )
+    );
     expect(existsSync(join(elsewhere, '.siteorigin-tools-stage'))).toBe(true);
   });
 
@@ -2062,7 +2301,10 @@ describe('website tools kept outside the project (#3824)', () => {
     walk(dir);
     return out;
   };
-  const editPackages = (dir: string, edit: (pkg: Record<string, Record<string, string>>, lock: { packages: Record<string, Record<string, unknown>> }) => void) => {
+  const editPackages = (
+    dir: string,
+    edit: (pkg: Record<string, Record<string, string>>, lock: { packages: Record<string, Record<string, unknown>> }) => void
+  ) => {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
     edit(pkg, lock);
@@ -2086,7 +2328,14 @@ describe('website tools kept outside the project (#3824)', () => {
   afterEach(() => release());
 
   it('is named by the contract as outside the project, never the project’s to change', () => {
-    expect(toolsLocation(project)).toMatchObject({ root: tools, modules: join(tools, 'node_modules'), bin: join(tools, 'node_modules', '.bin'), placement: 'external', owner: 'external', view: join(project, 'node_modules') });
+    expect(toolsLocation(project)).toMatchObject({
+      root: tools,
+      modules: join(tools, 'node_modules'),
+      bin: join(tools, 'node_modules', '.bin'),
+      placement: 'external',
+      owner: 'external',
+      view: join(project, 'node_modules')
+    });
     release();
     expect(toolsLocation(project)).toMatchObject({ root: project, placement: 'project', owner: 'project' });
   });
@@ -2098,7 +2347,9 @@ describe('website tools kept outside the project (#3824)', () => {
     expect(npm.runs).toHaveLength(0);
     expect(lstatSync(join(project, 'node_modules')).isSymbolicLink()).toBe(false);
     expect(lstatSync(join(project, 'node_modules', '@sveltejs', 'kit')).isSymbolicLink()).toBe(true);
-    expect(realpathSync(join(project, 'node_modules', '@sveltejs', 'kit'))).toBe(realpathSync(join(tools, 'node_modules', '@sveltejs', 'kit')));
+    expect(realpathSync(join(project, 'node_modules', '@sveltejs', 'kit'))).toBe(
+      realpathSync(join(tools, 'node_modules', '@sveltejs', 'kit'))
+    );
     expect(existsSync(join(project, 'node_modules', '.package-lock.json'))).toBe(false);
     expect(await dependenciesReady(project)).toBe(true);
     // Unmarked as a project's tools are before a change: the install's record and the app's note of it stay.
@@ -2127,7 +2378,11 @@ describe('website tools kept outside the project (#3824)', () => {
     editPackages(project, (pkg, lock) => {
       pkg.dependencies = { ...pkg.dependencies, zod: '4.0.0' };
       lock.packages[''].dependencies = { zod: '4.0.0' };
-      lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: 'sha512-zod' };
+      lock.packages['node_modules/zod'] = {
+        version: '4.0.0',
+        resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz',
+        integrity: 'sha512-zod'
+      };
     });
     expect(await dependenciesReady(project, { copy: true })).toBe(false);
     await expect(install()).rejects.toThrow(EXTERNAL_TOOLS_UNSET);
@@ -2140,7 +2395,11 @@ describe('website tools kept outside the project (#3824)', () => {
     // Both locks gain a package the install never had: the same lock for both, the install's record and note unchanged.
     for (const dir of [project, tools])
       editPackages(dir, (_pkg, lock) => {
-        lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: 'sha512-zod' };
+        lock.packages['node_modules/zod'] = {
+          version: '4.0.0',
+          resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz',
+          integrity: 'sha512-zod'
+        };
       });
     expect(await dependenciesReady(project, { copy: true })).toBe(false);
     await expect(install()).rejects.toThrow(EXTERNAL_TOOLS_UNSET);
@@ -2151,7 +2410,11 @@ describe('website tools kept outside the project (#3824)', () => {
     // The same shrinkwrap for both, asking for a package the install never had; their package locks still match it.
     for (const dir of [project, tools]) {
       const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
-      lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: 'sha512-zod' };
+      lock.packages['node_modules/zod'] = {
+        version: '4.0.0',
+        resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz',
+        integrity: 'sha512-zod'
+      };
       writeFileSync(join(dir, 'npm-shrinkwrap.json'), JSON.stringify(lock, null, 2));
     }
     expect(await dependenciesReady(project, { copy: true })).toBe(false);
@@ -2224,8 +2487,14 @@ describe('one store of website tools shared by every project (#3826)', () => {
   const store = () => join(env.userData, 'website-tools');
   const entries = () => (existsSync(join(store(), 'entries')) ? readdirSync(join(store(), 'entries')) : []);
   const kit = (dir: string) => realpathSync(join(dir, 'node_modules', '@sveltejs', 'kit'));
-  const read = (dir: string) => ({ 'package.json': readFileSync(join(dir, 'package.json'), 'utf8'), 'package-lock.json': readFileSync(join(dir, 'package-lock.json'), 'utf8') });
-  const editPackages = (dir: string, edit: (pkg: Record<string, Record<string, string>>, lock: { packages: Record<string, Record<string, unknown>> }) => void) => {
+  const read = (dir: string) => ({
+    'package.json': readFileSync(join(dir, 'package.json'), 'utf8'),
+    'package-lock.json': readFileSync(join(dir, 'package-lock.json'), 'utf8')
+  });
+  const editPackages = (
+    dir: string,
+    edit: (pkg: Record<string, Record<string, string>>, lock: { packages: Record<string, Record<string, unknown>> }) => void
+  ) => {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
     edit(pkg, lock);
@@ -2250,7 +2519,11 @@ describe('one store of website tools shared by every project (#3826)', () => {
     editPackages(dir, (pkg, lock) => {
       pkg.dependencies = { ...pkg.dependencies, zod: '4.0.0' };
       lock.packages[''].dependencies = { ...(lock.packages[''].dependencies as Record<string, string>), zod: '4.0.0' };
-      lock.packages['node_modules/zod'] = { version: '4.0.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz', integrity: zod.integrity };
+      lock.packages['node_modules/zod'] = {
+        version: '4.0.0',
+        resolved: 'https://registry.npmjs.org/zod/-/zod-4.0.0.tgz',
+        integrity: zod.integrity
+      };
     });
   const owner = { mayWrite: async () => true, whileOwner: async (fn: () => Promise<unknown>) => (await fn(), true) };
   /** The projects open now: their entries are never removed from under them. */
@@ -2385,7 +2658,10 @@ describe('one store of website tools shared by every project (#3826)', () => {
     expect(toolsLocation(shrinkwrapped).placement).toBe('project');
     expect(entries()).toEqual([]);
     // Nor one that patches a package from a file of its own (npm reads it from the project), or overrides one.
-    for (const [name, field] of [['patched', 'patchedDependencies'], ['overridden', 'overrides']]) {
+    for (const [name, field] of [
+      ['patched', 'patchedDependencies'],
+      ['overridden', 'overrides']
+    ]) {
       const dir = another(name);
       editPackages(dir, (pkg) => (pkg[field] = { svelte: field === 'overrides' ? '5.0.0' : 'patches/svelte.patch' }));
       await dependenciesReady(dir);
@@ -2393,7 +2669,14 @@ describe('one store of website tools shared by every project (#3826)', () => {
     }
     // A lock that records a patch applied to a package, whatever the manifest says.
     const lockPatched = another('lock-patched');
-    editPackages(lockPatched, (_pkg, lock) => (lock.packages['node_modules/svelte'] = { ...lock.packages['node_modules/svelte'], patched: { path: 'patches/svelte.patch', integrity: 'sha512-patch' } }));
+    editPackages(
+      lockPatched,
+      (_pkg, lock) =>
+        (lock.packages['node_modules/svelte'] = {
+          ...lock.packages['node_modules/svelte'],
+          patched: { path: 'patches/svelte.patch', integrity: 'sha512-patch' }
+        })
+    );
     await dependenciesReady(lockPatched);
     expect(toolsLocation(lockPatched).placement).toBe('project');
     const linked = another('harbour-cafe');

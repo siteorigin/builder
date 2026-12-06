@@ -14,9 +14,23 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { assetKey, createCloudflareAdapter, DEPLOY_WAIT_MS } from '../../src/main/hosting/cloudflare';
-import { assetsIgnore, DEFAULT_COMPATIBILITY_DATE, importGraph, ownImport, serverPartOf, unavailableModule, workerName } from '../../src/main/hosting/cloudflare-workers';
+import {
+  assetsIgnore,
+  DEFAULT_COMPATIBILITY_DATE,
+  importGraph,
+  ownImport,
+  serverPartOf,
+  unavailableModule,
+  workerName
+} from '../../src/main/hosting/cloudflare-workers';
 import { deployBuilt } from '../../src/main/hosting/publish';
-import { HostingError, HostingUnreachable, type DeployFile, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
+import {
+  HostingError,
+  HostingUnreachable,
+  type DeployFile,
+  type ServerBuildArtifact,
+  type ServerDeployRequest
+} from '../../src/main/hosting/provider';
 import { HOSTING_CANCELLED } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
 import { WORKER_GATE_NOTE, WORKER_SITE_MODULE } from '../../src/main/password-gate-worker';
@@ -60,7 +74,11 @@ async function withWorker() {
 }
 
 /** A file of a build, held in memory as serverArtifact lists one. */
-function file(path: string, content: string | Buffer, opts: { read?: () => Promise<Buffer>; size?: number } = {}): DeployFile & { reads: number } {
+function file(
+  path: string,
+  content: string | Buffer,
+  opts: { read?: () => Promise<Buffer>; size?: number } = {}
+): DeployFile & { reads: number } {
   const bytes = Buffer.isBuffer(content) ? content : Buffer.from(content);
   const f = {
     path,
@@ -89,7 +107,17 @@ interface BuildOptions {
 
 /** adapter-cloudflare's build of a site under /venue, as #2524 hands it over: client/, worker/ and its wrangler.json. */
 function build(o: BuildOptions = {}): ServerBuildArtifact {
-  const wrangler = o.wrangler === undefined ? { name: 'siteorigin-site', main: 'index.js', compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_als'], no_bundle: true, assets: { binding: 'ASSETS', directory: '../client' } } : o.wrangler;
+  const wrangler =
+    o.wrangler === undefined
+      ? {
+          name: 'siteorigin-site',
+          main: 'index.js',
+          compatibility_date: '2026-11-23',
+          compatibility_flags: ['nodejs_als'],
+          no_bundle: true,
+          assets: { binding: 'ASSETS', directory: '../client' }
+        }
+      : o.wrangler;
   return {
     provider: 'cloudflare',
     assets: {
@@ -115,12 +143,21 @@ function build(o: BuildOptions = {}): ServerBuildArtifact {
       dir: '.svelte-kit/cloudflare/worker',
       entries: ['index.js'],
       files: [
-        file('index.js', "import { server } from './server.js';\nimport { env } from 'cloudflare:workers';\nexport default { fetch: (r) => server.respond(r, env) };\n"),
+        file(
+          'index.js',
+          "import { server } from './server.js';\nimport { env } from 'cloudflare:workers';\nexport default { fetch: (r) => server.respond(r, env) };\n"
+        ),
         file('server.js', "export { server } from './server/index.js';\n"),
         file('server/index.js', "import 'node:async_hooks';\nexport const server = { respond: () => import('./manifest.js') };\n"),
         file('server/index.js.map', '{"version":3}'),
-        file('server/manifest.js', "export const nodes = [() => import('./entries/endpoints/api/run/_server.ts.js'), () => import('./entries/pages/about/_page.server.js')];\n"),
-        file('server/entries/endpoints/api/run/_server.ts.js', "import { run } from '../../../../chunks/run.js';\nexport const GET = () => new Response(run());\n"),
+        file(
+          'server/manifest.js',
+          "export const nodes = [() => import('./entries/endpoints/api/run/_server.ts.js'), () => import('./entries/pages/about/_page.server.js')];\n"
+        ),
+        file(
+          'server/entries/endpoints/api/run/_server.ts.js',
+          "import { run } from '../../../../chunks/run.js';\nexport const GET = () => new Response(run());\n"
+        ),
         file('server/entries/pages/about/_page.server.js', 'export const load = () => ({});\n'),
         file('server/chunks/run.js', o.chunk ?? "import { randomUUID } from 'node:crypto';\nexport const run = () => randomUUID();\n"),
         file('server/.vite/manifest.json', '{}')
@@ -132,7 +169,15 @@ function build(o: BuildOptions = {}): ServerBuildArtifact {
 
 const deploy = (adapter: ReturnType<typeof setup>['adapter'], artifact = build(), opts: Partial<ServerDeployRequest> = {}) => {
   const progress: [number, number][] = [];
-  const run = adapter.deployServer!(TOKEN, { accountId: ACCOUNT, siteId: 'bookshop', kind: 'worker', artifact, signal: new AbortController().signal, onProgress: (d, t) => progress.push([d, t]), ...opts });
+  const run = adapter.deployServer!(TOKEN, {
+    accountId: ACCOUNT,
+    siteId: 'bookshop',
+    kind: 'worker',
+    artifact,
+    signal: new AbortController().signal,
+    onProgress: (d, t) => progress.push([d, t]),
+    ...opts
+  });
   return { run, progress };
 };
 
@@ -142,7 +187,13 @@ const deploy = (adapter: ReturnType<typeof setup>['adapter'], artifact = build()
  * the clock moved past it, so the fake's next deployment is newer still.
  */
 function deployElsewhereAt(time: ReturnType<typeof clock>, w: { deployments: unknown[] }, id: string, versionId: string) {
-  w.deployments.unshift({ id, created_on: new Date(time.c.t + 1000).toISOString(), source: 'dash', strategy: 'percentage', versions: [{ version_id: versionId, percentage: 100 }] });
+  w.deployments.unshift({
+    id,
+    created_on: new Date(time.c.t + 1000).toISOString(),
+    source: 'dash',
+    strategy: 'percentage',
+    versions: [{ version_id: versionId, percentage: 100 }]
+  });
   time.c.t += 2000;
 }
 
@@ -155,7 +206,12 @@ async function failure(p: Promise<unknown>): Promise<{ code: string; message: st
   );
   expect(e).toBeInstanceOf(HostingError);
   const h = e as HostingError;
-  return { code: h.code, message: h.message, remedy: h.remedy, serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) }) };
+  return {
+    code: h.code,
+    message: h.message,
+    remedy: h.remedy,
+    serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) })
+  };
 }
 
 const dirs: string[] = [];
@@ -170,7 +226,10 @@ describe('Cloudflare Workers', () => {
     const { cf, adapter } = setup();
     cf.accounts.push({ id: OTHER, name: 'Agency' });
     cf.denied.add(OTHER);
-    cf.workers.set(OTHER, new Map([['agency-api', { versions: [], deployments: [], route: { enabled: true, previews_enabled: false }, secrets: new Map() }]]));
+    cf.workers.set(
+      OTHER,
+      new Map([['agency-api', { versions: [], deployments: [], route: { enabled: true, previews_enabled: false }, secrets: new Map() }]])
+    );
     cf.workersDenied.add(ACCOUNT);
     expect((await adapter.verifyToken(TOKEN)).accounts.map((a) => a.id)).toEqual([ACCOUNT, OTHER]);
     // Workers are asked about only where Pages is refused, so connecting a Pages token costs nothing more.
@@ -193,11 +252,27 @@ describe('Cloudflare Workers', () => {
 
   it('are listed with the Pages projects of the same account, a name workers.dev cannot serve left out', async () => {
     const { cf, adapter } = setup();
-    const worker = () => ({ versions: [], deployments: [], route: { enabled: false, previews_enabled: false }, secrets: new Map<string, string>() });
+    const worker = () => ({
+      versions: [],
+      deployments: [],
+      route: { enabled: false, previews_enabled: false },
+      secrets: new Map<string, string>()
+    });
     // No Worker yet is no refusal: the account says nothing is denied there.
     expect((await adapter.listSites(TOKEN)).accounts.map((a) => a.denied)).toEqual([undefined]);
-    cf.workers.set(ACCOUNT, new Map([['bookshop', worker()], ['bookshop_old', worker()], ['api', worker()]]));
-    expect((await adapter.listSites(TOKEN)).sites.map((s) => `${s.kind}:${s.id}`)).toEqual(['pages:bookshop-static', 'worker:api', 'worker:bookshop']);
+    cf.workers.set(
+      ACCOUNT,
+      new Map([
+        ['bookshop', worker()],
+        ['bookshop_old', worker()],
+        ['api', worker()]
+      ])
+    );
+    expect((await adapter.listSites(TOKEN)).sites.map((s) => `${s.kind}:${s.id}`)).toEqual([
+      'pages:bookshop-static',
+      'worker:api',
+      'worker:bookshop'
+    ]);
   });
 
   it('come with the account’s workers.dev subdomain in the account list, for a new Worker’s address (#4007)', async () => {
@@ -218,26 +293,41 @@ describe('Cloudflare Workers', () => {
     expect(cf.requests.map(at)).toEqual(['GET /workers/scripts', 'PUT /workers/scripts/cafe-bookshop']);
     const w = cf.workers.get(ACCOUNT)!.get('cafe-bookshop')!;
     expect(w.versions[0].metadata).toMatchObject({ main_module: 'placeholder.js', compatibility_date: DEFAULT_COMPATIBILITY_DATE });
-    expect(w.versions[0].modules['placeholder.js']).toMatchObject({ type: 'application/javascript+module', text: expect.stringContaining('status: 503') });
+    expect(w.versions[0].modules['placeholder.js']).toMatchObject({
+      type: 'application/javascript+module',
+      text: expect.stringContaining('status: 503')
+    });
     // Not on workers.dev until a site goes to it.
     expect(w.route.enabled).toBe(false);
 
     cf.requests.splice(0);
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'cafe bookshop', kind: 'worker' }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('already has a Worker named cafe-bookshop') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'cafe bookshop', kind: 'worker' }))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringContaining('already has a Worker named cafe-bookshop')
+    });
     expect(cf.requests.map(at)).toEqual(['GET /workers/scripts']);
 
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: '—', kind: 'worker' }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('Give the Cloudflare Worker a name') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: '—', kind: 'worker' }))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringContaining('Give the Cloudflare Worker a name')
+    });
   });
 
   it('say the token may not make them, naming the Workers permission, or that Cloudflare may have made one without saying', async () => {
     const { cf, adapter } = setup();
     cf.workersDenied.add(ACCOUNT);
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'api', kind: 'worker' }))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Account › Workers Scripts › Edit') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'api', kind: 'worker' }))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Account › Workers Scripts › Edit')
+    });
 
     cf.workersDenied.clear();
     cf.hook = (r) => (isScriptPut(r) ? refusal(502, 10013, 'Bad gateway') : undefined);
     const unknown = await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'api', kind: 'worker' }));
-    expect(unknown).toMatchObject({ code: 'failed', message: expect.stringContaining('Refresh the list of Workers before making it again') });
+    expect(unknown).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('Refresh the list of Workers before making it again')
+    });
     // Sent once: the upload replaces a Worker by its name, so one that may have been made is not made again.
     expect(cf.requests.filter(isScriptPut)).toHaveLength(1);
   });
@@ -269,10 +359,19 @@ describe('checking a Worker before a publish builds (#2652)', () => {
     };
     expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toBeInstanceOf(HostingUnreachable);
     cf.hook = null;
-    expect(await rejected(adapter.checkTarget!('cfut_revoked0000000000000000000000000', target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('connect again') });
-    expect(await rejected(adapter.checkTarget!(TOKEN, { ...target, siteId: 'gone' }, signal()))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named gone') });
+    expect(await rejected(adapter.checkTarget!('cfut_revoked0000000000000000000000000', target, signal()))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('connect again')
+    });
+    expect(await rejected(adapter.checkTarget!(TOKEN, { ...target, siteId: 'gone' }, signal()))).toMatchObject({
+      code: 'not-found',
+      message: expect.stringContaining('no Worker named gone')
+    });
     cf.workersDenied.add(ACCOUNT);
-    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Workers Scripts') });
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Workers Scripts')
+    });
     cf.workersDenied.clear();
     // Cloudflare's own code for a missing Worker, whatever the status it comes with.
     cf.hook = () => refusal(400, 10007, 'This Worker does not exist on your account.');
@@ -300,11 +399,24 @@ describe('publishing a password-protected full site to a Worker (#2619)', () => 
   const GATE = `${WORKER_GATE_NOTE}import site from "./${WORKER_SITE_MODULE}";\nexport default { fetch: (r, env, ctx) => site.fetch(r, env, ctx) };\n`;
   /** The build as protectWorkerSite leaves it: the check as its entry, the site's own Worker beside it, run before the assets. */
   function gated(o: { entry?: string; site?: boolean; first?: unknown } = {}): ServerBuildArtifact {
-    const b = build({ wrangler: { name: 'siteorigin-site', main: 'index.js', compatibility_date: '2026-11-23', assets: { binding: 'ASSETS', directory: '../client', ...(o.first === undefined ? {} : { run_worker_first: o.first }) } } });
+    const b = build({
+      wrangler: {
+        name: 'siteorigin-site',
+        main: 'index.js',
+        compatibility_date: '2026-11-23',
+        assets: { binding: 'ASSETS', directory: '../client', ...(o.first === undefined ? {} : { run_worker_first: o.first }) }
+      }
+    });
     const own = b.server.files.find((f) => f.path === 'index.js')!;
     const files = b.server.files.filter((f) => f.path !== 'index.js');
     files.push(file('index.js', o.entry ?? GATE));
-    if (o.site !== false) files.push(file(WORKER_SITE_MODULE, own.path === 'index.js' ? "import { server } from './server.js';\nexport default { fetch: (r) => server.respond(r) };\n" : ''));
+    if (o.site !== false)
+      files.push(
+        file(
+          WORKER_SITE_MODULE,
+          own.path === 'index.js' ? "import { server } from './server.js';\nexport default { fetch: (r) => server.respond(r) };\n" : ''
+        )
+      );
     return { ...b, server: { ...b.server, files } };
   }
 
@@ -321,8 +433,18 @@ describe('publishing a password-protected full site to a Worker (#2619)', () => 
 
   it('refuses a protected build whose check is missing or would run after the assets, before anything is uploaded', async () => {
     const { cf, adapter } = await withWorker();
-    for (const artifact of [build(), gated({ first: false }), gated({ first: ['/api/*'] }), gated({}), gated({ first: true, site: false }), gated({ first: true, entry: 'export default {}' })])
-      expect(await failure(deploy(adapter, artifact, { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('built without its password check in front of its files') });
+    for (const artifact of [
+      build(),
+      gated({ first: false }),
+      gated({ first: ['/api/*'] }),
+      gated({}),
+      gated({ first: true, site: false }),
+      gated({ first: true, entry: 'export default {}' })
+    ])
+      expect(await failure(deploy(adapter, artifact, { passwordGate: true }).run)).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining('built without its password check in front of its files')
+      });
     expect(cf.requests.some((r) => r.path.includes('assets-upload-session') || isScriptPut(r))).toBe(false);
   });
 });
@@ -355,13 +477,31 @@ describe('publishing a full site to a Worker', () => {
     expect(w.route).toEqual({ enabled: true, previews_enabled: false });
 
     // The whole manifest, at the addresses each file is served at: never the ignore file, the rules or Pages' server files.
-    const session = cf.requests.find((r) => r.path.endsWith('/assets-upload-session'))!.json as { manifest: Record<string, { hash: string; size: number }> };
-    expect(Object.keys(session.manifest).sort()).toEqual(['/venue/_app/immutable/app.4f2a.js', '/venue/_app/version.json', '/venue/copy/logo.png', '/venue/index.html', '/venue/logo.png', '/venue/robots.txt']);
-    expect(session.manifest['/venue/index.html']).toEqual({ hash: assetKey(Buffer.from('<!doctype html><h1>Harbour fixture page</h1>'), 'venue/index.html'), size: 44 });
+    const session = cf.requests.find((r) => r.path.endsWith('/assets-upload-session'))!.json as {
+      manifest: Record<string, { hash: string; size: number }>;
+    };
+    expect(Object.keys(session.manifest).sort()).toEqual([
+      '/venue/_app/immutable/app.4f2a.js',
+      '/venue/_app/version.json',
+      '/venue/copy/logo.png',
+      '/venue/index.html',
+      '/venue/logo.png',
+      '/venue/robots.txt'
+    ]);
+    expect(session.manifest['/venue/index.html']).toEqual({
+      hash: assetKey(Buffer.from('<!doctype html><h1>Harbour fixture page</h1>'), 'venue/index.html'),
+      size: 44
+    });
     // Only what Cloudflare was missing went up, with the session's token, each as the type it is served as.
     const uploads = cf.requests.filter(isUpload);
     expect(uploads.every((r) => r.auth !== TOKEN && r.auth?.startsWith('eyJ'))).toBe(true);
-    expect([...cf.workerAssets.values()].map((a) => a.contentType).sort()).toEqual(['application/javascript', 'application/json', 'image/png', 'text/html; charset=utf-8', 'text/plain; charset=utf-8']);
+    expect([...cf.workerAssets.values()].map((a) => a.contentType).sort()).toEqual([
+      'application/javascript',
+      'application/json',
+      'image/png',
+      'text/html; charset=utf-8',
+      'text/plain; charset=utf-8'
+    ]);
     expect(cf.workerAssets.get(assetKey(Buffer.from('User-agent: *\n'), 'venue/robots.txt'))?.bytes.toString()).toBe('User-agent: *\n');
 
     // The Worker: its modules as wrangler types them (no source maps or Vite's manifest), how it runs, and its assets.
@@ -383,7 +523,8 @@ describe('publishing a full site to a Worker', () => {
       keep_bindings: ['secret_text', 'secret_key']
     });
     expect(Object.keys(version.assets ?? {}).sort()).toEqual(Object.keys(session.manifest).sort());
-    for (const left of ['drafts/plan.html', 'drafts/keep.html', 'report-1.pdf']) expect(JSON.stringify(cf.requests.map((r) => [r.path, r.json ?? null]))).not.toContain(left);
+    for (const left of ['drafts/plan.html', 'drafts/keep.html', 'report-1.pdf'])
+      expect(JSON.stringify(cf.requests.map((r) => [r.path, r.json ?? null]))).not.toContain(left);
     expect([...cf.workerAssets.values()].some((a) => a.bytes.toString().includes('draft'))).toBe(false);
     expect(progress[0]).toEqual([8, 12]);
     expect(progress[progress.length - 1]).toEqual([12, 12]);
@@ -412,7 +553,16 @@ describe('publishing a full site to a Worker', () => {
 
   it('runs with the build’s date and flags, or with nodejs_compat and a fixed date when the build says none', async () => {
     const { cf, adapter } = await withWorker();
-    await deploy(adapter, build({ wrangler: { compatibility_date: '2027-03-01', compatibility_flags: ['nodejs_compat', 'streams_enable_constructors', 'bad flag'], assets: { binding: 'STATIC', not_found_handling: '404-page', html_handling: 'nope' } } })).run;
+    await deploy(
+      adapter,
+      build({
+        wrangler: {
+          compatibility_date: '2027-03-01',
+          compatibility_flags: ['nodejs_compat', 'streams_enable_constructors', 'bad flag'],
+          assets: { binding: 'STATIC', not_found_handling: '404-page', html_handling: 'nope' }
+        }
+      })
+    ).run;
     const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
     // A date ahead of the clock (Cloudflare refuses one) is the fixed one.
     expect(w.versions[w.versions.length - 1].metadata).toMatchObject({
@@ -422,7 +572,11 @@ describe('publishing a full site to a Worker', () => {
       assets: { config: { not_found_handling: '404-page', _headers: HEADERS } }
     });
     await deploy(adapter, build({ wrangler: null })).run;
-    expect(w.versions[w.versions.length - 1].metadata).toMatchObject({ compatibility_date: DEFAULT_COMPATIBILITY_DATE, compatibility_flags: ['nodejs_compat'], bindings: [{ type: 'assets', name: 'ASSETS' }] });
+    expect(w.versions[w.versions.length - 1].metadata).toMatchObject({
+      compatibility_date: DEFAULT_COMPATIBILITY_DATE,
+      compatibility_flags: ['nodejs_compat'],
+      bindings: [{ type: 'assets', name: 'ASSETS' }]
+    });
 
     const broken = build();
     broken.config.files = [file('wrangler.json', '{ not json')];
@@ -434,15 +588,24 @@ describe('publishing a full site to a Worker', () => {
     const vercel = { ...build(), provider: 'vercel' as const };
     expect(await failure(deploy(adapter, vercel).run)).toMatchObject({ code: 'unsupported-target' });
     expect(await failure(deploy(adapter, build(), { kind: 'pages' }).run)).toMatchObject({ code: 'unsupported-target' });
-    expect(await failure(deploy(adapter, build({ assets: [file('venue/film.mp4', 'x', { size: 26 * 1024 * 1024 })] })).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('larger than 25 MB') });
-    expect(await failure(deploy(adapter, build({ assets: [file('abc', 'abc'), file('x.YWJj', '')] })).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('cannot be told apart') });
+    expect(await failure(deploy(adapter, build({ assets: [file('venue/film.mp4', 'x', { size: 26 * 1024 * 1024 })] })).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('larger than 25 MB')
+    });
+    expect(await failure(deploy(adapter, build({ assets: [file('abc', 'abc'), file('x.YWJj', '')] })).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('cannot be told apart')
+    });
     expect(cf.requests).toHaveLength(0);
   });
 
   it('says a Worker that is gone, an account with no workers.dev subdomain, and a token without the Workers permission, uploading nothing', async () => {
     const { cf, adapter } = await withWorker();
     cf.workers.get(ACCOUNT)!.delete('bookshop');
-    expect(await failure(deploy(adapter).run)).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named bookshop') });
+    expect(await failure(deploy(adapter).run)).toMatchObject({
+      code: 'not-found',
+      message: expect.stringContaining('no Worker named bookshop')
+    });
 
     const { cf: cf2, adapter: a2 } = await withWorker();
     cf2.workerSubdomains.clear();
@@ -450,8 +613,12 @@ describe('publishing a full site to a Worker', () => {
 
     const { cf: cf3, adapter: a3 } = await withWorker();
     cf3.workersDenied.add(ACCOUNT);
-    expect(await failure(deploy(a3).run)).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Account › Workers Scripts › Edit') });
-    for (const c of [cf, cf2, cf3]) expect(c.requests.filter((r) => isUpload(r) || r.path.endsWith('/assets-upload-session') || isScriptPut(r))).toHaveLength(0);
+    expect(await failure(deploy(a3).run)).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Account › Workers Scripts › Edit')
+    });
+    for (const c of [cf, cf2, cf3])
+      expect(c.requests.filter((r) => isUpload(r) || r.path.endsWith('/assets-upload-session') || isScriptPut(r))).toHaveLength(0);
   });
 
   it('follows the deployments until the new version takes all the traffic, through a busy moment', async () => {
@@ -463,11 +630,27 @@ describe('publishing a full site to a Worker', () => {
       if (polls === 1) return refusal(503, 10013, 'Service unavailable');
       const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
       // Not yet: the version before still takes all the traffic.
-      if (polls === 2) return envelope({ deployments: [{ id: 'd-before', created_on: '2026-11-30T11:00:00Z', versions: [{ version_id: w.versions[0].id, percentage: 100 }] }] });
+      if (polls === 2)
+        return envelope({
+          deployments: [
+            { id: 'd-before', created_on: '2026-11-30T11:00:00Z', versions: [{ version_id: w.versions[0].id, percentage: 100 }] }
+          ]
+        });
       // Still rolling out: the version before keeps part of the traffic.
       if (polls === 3) {
         const [now, was] = [w.versions[w.versions.length - 1].id, w.versions[0].id];
-        return envelope({ deployments: [{ id: 'd-rolling', created_on: '2026-11-30T12:00:00Z', versions: [{ version_id: now.replace(/-/g, ''), percentage: 50 }, { version_id: was, percentage: 50 }] }] });
+        return envelope({
+          deployments: [
+            {
+              id: 'd-rolling',
+              created_on: '2026-11-30T12:00:00Z',
+              versions: [
+                { version_id: now.replace(/-/g, ''), percentage: 50 },
+                { version_id: was, percentage: 50 }
+              ]
+            }
+          ]
+        });
       }
       return undefined;
     };
@@ -481,7 +664,10 @@ describe('publishing a full site to a Worker', () => {
   it('cannot tell whether it went live when the new version never takes the traffic, or its answer is lost', async () => {
     const { cf, adapter } = await withWorker();
     cf.hook = (r) => (r.path.endsWith('/deployments') ? envelope({ deployments: [] }) : undefined);
-    expect(await failure(deploy(adapter).run)).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('took too long') });
+    expect(await failure(deploy(adapter).run)).toMatchObject({
+      code: 'outcome-unknown',
+      message: expect.stringContaining('took too long')
+    });
     expect(cf.requests.filter((r) => r.path.endsWith('/deployments')).length).toBeGreaterThan(DEPLOY_WAIT_MS / 1500 - 2);
 
     const { cf: cf2, adapter: a2 } = await withWorker();
@@ -530,10 +716,20 @@ describe('what a Worker serves (#2656)', () => {
     const placeholder = await adapter.liveDeployment(TOKEN, target);
     expect(placeholder).toMatchObject({ deployId: expect.any(String), url: null });
     const outcome = await deploy(adapter).run;
-    expect(await adapter.liveDeployment(TOKEN, target)).toEqual({ deployId: outcome.deployId, deployedAt: expect.any(String), url: outcome.url });
+    expect(await adapter.liveDeployment(TOKEN, target)).toEqual({
+      deployId: outcome.deployId,
+      deployedAt: expect.any(String),
+      url: outcome.url
+    });
     // A rollback at Cloudflare: an earlier version, in a new deployment.
     const worker = cf.workers.get(ACCOUNT)!.get('bookshop')!;
-    worker.deployments.unshift({ id: 'rollback-1', created_on: '2099-01-01T00:00:00.000Z', source: 'dash', strategy: 'percentage', versions: [{ version_id: worker.versions[0].id, percentage: 100 }] });
+    worker.deployments.unshift({
+      id: 'rollback-1',
+      created_on: '2099-01-01T00:00:00.000Z',
+      source: 'dash',
+      strategy: 'percentage',
+      versions: [{ version_id: worker.versions[0].id, percentage: 100 }]
+    });
     expect(await adapter.liveDeployment(TOKEN, target)).toMatchObject({ deployId: 'rollback-1', deployedAt: '2099-01-01T00:00:00.000Z' });
     expect((await failure(adapter.liveDeployment(TOKEN, { ...target, siteId: 'gone' }))).code).toBe('not-found');
   });
@@ -541,7 +737,10 @@ describe('what a Worker serves (#2656)', () => {
   it('asks before the new version is uploaded whether the Worker is still what it was, and uploads none when it is not', async () => {
     const { cf, adapter } = await withWorker();
     const stop = new HostingError('failed', 'The Worker changed.');
-    expect(await failure(deploy(adapter, build(), { beforeLive: () => Promise.reject(stop) }).run)).toMatchObject({ code: 'failed', message: 'The Worker changed.' });
+    expect(await failure(deploy(adapter, build(), { beforeLive: () => Promise.reject(stop) }).run)).toMatchObject({
+      code: 'failed',
+      message: 'The Worker changed.'
+    });
     expect(cf.requests.filter(isScriptPut)).toEqual([]);
   });
 });
@@ -569,7 +768,10 @@ describe('a Worker’s workers.dev address', () => {
   it('says the new version is live without its address when Cloudflare will not turn it on', async () => {
     const { cf, adapter } = await withWorker();
     cf.hook = (r) => (r.method === 'POST' && r.path.endsWith('/subdomain') ? refusal(400, 10000, 'Cannot enable workers.dev') : undefined);
-    expect(await failure(deploy(adapter).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address') });
+    expect(await failure(deploy(adapter).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address')
+    });
     const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
     expect(w.deployments[0].versions[0].version_id).toBe(w.versions[w.versions.length - 1].id);
   });
@@ -579,7 +781,17 @@ describe('a Worker’s workers.dev address', () => {
 function attach(cf: ReturnType<typeof setup>['cf'], hostname: string, o: { service?: string; enabled?: boolean } = {}) {
   const list = cf.workerDomains.get(ACCOUNT) ?? [];
   cf.workerDomains.set(ACCOUNT, list);
-  list.push({ id: `dom-${list.length + 1}`, hostname, service: o.service ?? 'bookshop', environment: 'production', zone_id: 'z1', zone_name: 'example.com', cert_id: 'c1', enabled: o.enabled ?? true, previews_enabled: false });
+  list.push({
+    id: `dom-${list.length + 1}`,
+    hostname,
+    service: o.service ?? 'bookshop',
+    environment: 'production',
+    zone_id: 'z1',
+    zone_name: 'example.com',
+    cert_id: 'c1',
+    enabled: o.enabled ?? true,
+    previews_enabled: false
+  });
 }
 
 const routePosts = (cf: ReturnType<typeof setup>['cf']) => cf.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/subdomain'));
@@ -662,7 +874,10 @@ describe('a Worker served at its own domain (#2647)', () => {
     attach(cf, 'www.example.com');
     cf.serving.add('www.example.com');
     cf.hook = (r) => (r.path.includes('/workers/domains') ? refusal(400, 10000, 'Cannot list domains') : undefined);
-    expect(await failure(deploy(adapter).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('The new version is live on Cloudflare') });
+    expect(await failure(deploy(adapter).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('The new version is live on Cloudflare')
+    });
     expect(w.route.enabled).toBe(false);
     expect(routePosts(cf)).toHaveLength(0);
     expect(w.deployments[0].versions[0].version_id).toBe(w.versions[w.versions.length - 1].id);
@@ -751,7 +966,9 @@ describe('server code Workers cannot run', () => {
     const chunk = "import { spawn } from 'node:child_process';\nexport const run = () => spawn('ls');\n";
     const refused = await failure(deploy(adapter, build({ chunk })).run);
     expect(refused.code).toBe('failed');
-    expect(refused.message).toBe('The endpoint /api/run cannot run on Cloudflare Workers, which do not provide node:child_process (imported in server/chunks/run.js). Change the code not to use node:child_process, or publish the site to a host that runs Node.js.');
+    expect(refused.message).toBe(
+      'The endpoint /api/run cannot run on Cloudflare Workers, which do not provide node:child_process (imported in server/chunks/run.js). Change the code not to use node:child_process, or publish the site to a host that runs Node.js.'
+    );
     expect(cf.requests).toHaveLength(0);
   });
 
@@ -759,14 +976,21 @@ describe('server code Workers cannot run', () => {
     const { cf, adapter } = await withWorker();
     cf.missingModules.add('sharp');
     const refused = await failure(deploy(adapter, build({ chunk: "import sharp from 'sharp';\nexport const run = () => sharp;\n" })).run);
-    expect(refused).toMatchObject({ code: 'failed', message: 'The endpoint /api/run cannot run on Cloudflare Workers, which do not provide sharp (imported in server/chunks/run.js). Change the code not to use sharp, or publish the site to a host that runs Node.js.' });
+    expect(refused).toMatchObject({
+      code: 'failed',
+      message:
+        'The endpoint /api/run cannot run on Cloudflare Workers, which do not provide sharp (imported in server/chunks/run.js). Change the code not to use sharp, or publish the site to a host that runs Node.js.'
+    });
     // Refused before it was deployed, and sent once: the Worker still runs what it ran.
     expect(cf.requests.filter(isScriptPut)).toHaveLength(1);
     expect(cf.workers.get(ACCOUNT)!.get('bookshop')!.versions).toHaveLength(1);
 
     // Cloudflare names the importer from the top, as wrangler's uploads see it.
-    cf.hook = (r) => (isScriptPut(r) ? refusal(400, 10021, 'Uncaught Error: No such module "sharp".\n  imported from "./server/chunks/run.js"') : undefined);
-    expect(await failure(deploy(adapter, build({ chunk: "import sharp from 'sharp';\nexport const run = () => sharp;\n" })).run)).toMatchObject({ message: expect.stringContaining('The endpoint /api/run cannot run') });
+    cf.hook = (r) =>
+      isScriptPut(r) ? refusal(400, 10021, 'Uncaught Error: No such module "sharp".\n  imported from "./server/chunks/run.js"') : undefined;
+    expect(
+      await failure(deploy(adapter, build({ chunk: "import sharp from 'sharp';\nexport const run = () => sharp;\n" })).run)
+    ).toMatchObject({ message: expect.stringContaining('The endpoint /api/run cannot run') });
 
     // Anything else Cloudflare says of starting the code is not repeated: it can hold what the code read from a secret.
     cf.hook = (r) => (isScriptPut(r) ? refusal(400, 10021, `Uncaught Error: bad key ${SECRET} at startup`) : undefined);
@@ -779,7 +1003,13 @@ describe('server code Workers cannot run', () => {
     const { cf, adapter } = await withWorker();
     const artifact = build({ chunk: "import { spawn } from 'node:child_process';\nexport const run = () => typeof spawn;\n" });
     // The chunk is a mail library's sendmail transport, as its source map says.
-    artifact.server.files = [...artifact.server.files, file('server/chunks/run.js.map', JSON.stringify({ version: 3, sources: ['../../../../node_modules/nodemailer/lib/sendmail-transport/index.js'] }))];
+    artifact.server.files = [
+      ...artifact.server.files,
+      file(
+        'server/chunks/run.js.map',
+        JSON.stringify({ version: 3, sources: ['../../../../node_modules/nodemailer/lib/sendmail-transport/index.js'] })
+      )
+    ];
     await deploy(adapter, artifact).run;
     const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
     expect(w.versions).toHaveLength(2);
@@ -788,28 +1018,56 @@ describe('server code Workers cannot run', () => {
     expect(ownImport(JSON.stringify({ sources: ['../../src/lib/server/run.ts'] }), 'node:vm')).toBe(true);
     expect(ownImport(null, 'node:vm')).toBe(true);
     // A chunk mixing the site's code and a library's: the site's when its own source names the module.
-    const mixed = (own: string) => JSON.stringify({ sources: ['../../src/routes/api/run/+server.ts', '../../node_modules/x/index.js'], sourcesContent: [own, "import 'node:child_process';"] });
-    expect(ownImport(mixed("import { spawn } from 'child_process';\nexport const GET = () => spawn('ls');"), 'node:child_process')).toBe(true);
+    const mixed = (own: string) =>
+      JSON.stringify({
+        sources: ['../../src/routes/api/run/+server.ts', '../../node_modules/x/index.js'],
+        sourcesContent: [own, "import 'node:child_process';"]
+      });
+    expect(ownImport(mixed("import { spawn } from 'child_process';\nexport const GET = () => spawn('ls');"), 'node:child_process')).toBe(
+      true
+    );
     expect(ownImport(mixed('export const GET = () => new Response("ok");'), 'node:child_process')).toBe(false);
-    expect(ownImport(mixed("import type { ChildProcess } from 'node:child_process';\nexport const GET = () => new Response('ok');"), 'node:child_process')).toBe(false);
+    expect(
+      ownImport(
+        mixed("import type { ChildProcess } from 'node:child_process';\nexport const GET = () => new Response('ok');"),
+        'node:child_process'
+      )
+    ).toBe(false);
     expect(ownImport(JSON.stringify({ sources: ['../../src/a.ts', '../../node_modules/x/index.js'] }), 'node:child_process')).toBe(true);
 
     // The site's own code importing it, with its map saying so, is refused.
     const own = build({ chunk: "import { spawn } from 'node:child_process';\nexport const run = () => spawn('ls');\n" });
-    own.server.files = [...own.server.files, file('server/chunks/run.js.map', JSON.stringify({ version: 3, sources: ['../../../../src/lib/server/run.ts'] }))];
-    expect(await failure(deploy(adapter, own).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('The endpoint /api/run cannot run on Cloudflare Workers, which do not provide node:child_process') });
+    own.server.files = [
+      ...own.server.files,
+      file('server/chunks/run.js.map', JSON.stringify({ version: 3, sources: ['../../../../src/lib/server/run.ts'] }))
+    ];
+    expect(await failure(deploy(adapter, own).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('The endpoint /api/run cannot run on Cloudflare Workers, which do not provide node:child_process')
+    });
   });
 
   it('refuses a stub Workers load but cannot run, such as node:sqlite, before anything is sent', async () => {
     const { cf, adapter } = await withWorker();
-    const refused = await failure(deploy(adapter, build({ chunk: "import { DatabaseSync } from 'node:sqlite';\nexport const run = () => new DatabaseSync(':memory:');\n" })).run);
-    expect(refused).toMatchObject({ code: 'failed', message: expect.stringContaining('The endpoint /api/run cannot run on Cloudflare Workers, which do not provide node:sqlite') });
+    const refused = await failure(
+      deploy(
+        adapter,
+        build({ chunk: "import { DatabaseSync } from 'node:sqlite';\nexport const run = () => new DatabaseSync(':memory:');\n" })
+      ).run
+    );
+    expect(refused).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('The endpoint /api/run cannot run on Cloudflare Workers, which do not provide node:sqlite')
+    });
     expect(cf.requests).toHaveLength(0);
   });
 
   it('is traced through re-exports and dynamic imports to every endpoint, page and hook that reaches it', () => {
     const graph = importGraph([
-      { path: 'server/manifest.js', text: "export const n = [() => import('./entries/endpoints/(admin)/api/[id]/_server.js'), () => import(`./entries/pages/_page.server.ts.js`)];" },
+      {
+        path: 'server/manifest.js',
+        text: "export const n = [() => import('./entries/endpoints/(admin)/api/[id]/_server.js'), () => import(`./entries/pages/_page.server.ts.js`)];"
+      },
       { path: 'server/entries/endpoints/(admin)/api/[id]/_server.js', text: "export * from '../../../../../chunks/shared.js';" },
       { path: 'server/entries/pages/_page.server.ts.js', text: "export { load } from '../../chunks/shared.js';" },
       { path: 'server/entries/hooks.server.js', text: "import '../chunks/shared.js';" },
@@ -818,9 +1076,20 @@ describe('server code Workers cannot run', () => {
     ]);
     expect(serverPartOf('server/entries/endpoints/(admin)/api/[id]/_server.js')).toBe('the endpoint /api/[id]');
     expect(serverPartOf('server/chunks/shared.js')).toBeNull();
-    expect(unavailableModule(graph)).toBe('The endpoint /api/[id], the page /, and the site’s server hooks cannot run on Cloudflare Workers, which do not provide vm (imported in server/chunks/shared.js). Change the code not to use vm, or publish the site to a host that runs Node.js.');
+    expect(unavailableModule(graph)).toBe(
+      'The endpoint /api/[id], the page /, and the site’s server hooks cannot run on Cloudflare Workers, which do not provide vm (imported in server/chunks/shared.js). Change the code not to use vm, or publish the site to a host that runs Node.js.'
+    );
     // What Workers do run is no problem, nor a stub a library imports as it loads and may never call.
-    expect(unavailableModule(importGraph([{ path: 'a.js', text: "import 'node:crypto'; import 'node:async_hooks'; import 'cloudflare:workers'; import 'tty'; import 'node:readline';" }]))).toBeNull();
+    expect(
+      unavailableModule(
+        importGraph([
+          {
+            path: 'a.js',
+            text: "import 'node:crypto'; import 'node:async_hooks'; import 'cloudflare:workers'; import 'tty'; import 'node:readline';"
+          }
+        ])
+      )
+    ).toBeNull();
     // A route that reaches the module only through a dynamic import, of a fixed name or a template, and a subpath.
     const dynamic = importGraph([
       { path: 'server/entries/endpoints/api/a/_server.js', text: "export const GET = () => import('../../../../chunks/a.js');" },
@@ -828,17 +1097,37 @@ describe('server code Workers cannot run', () => {
       { path: 'server/chunks/a.js', text: "export { Session } from 'node:inspector/promises';" },
       { path: 'server/chunks/b.js', text: "import '../chunks/a.js';" }
     ]);
-    expect(unavailableModule(dynamic)).toMatch(/^The endpoint \/api\/a and the endpoint \/api\/b cannot run on Cloudflare Workers, which do not provide node:inspector\/promises \(imported in server\/chunks\/a\.js\)/);
+    expect(unavailableModule(dynamic)).toMatch(
+      /^The endpoint \/api\/a and the endpoint \/api\/b cannot run on Cloudflare Workers, which do not provide node:inspector\/promises \(imported in server\/chunks\/a\.js\)/
+    );
   });
 });
 
 describe('a Worker’s assets ignore file', () => {
   it('leaves out what it names as wrangler reads it, at any depth or from the top, with globs and exceptions', () => {
-    const ignored = assetsIgnore('# comment\n_worker.js\n/_routes.json\n*.map\ndrafts/\n!drafts/keep.html\nsecret/**\n!secret/keep.txt\nreport-[0-9].pdf\nv?.txt\nnot-[!a]*.css\n\n');
-    expect(['_worker.js', 'nested/_worker.js', '_routes.json', 'a/b.js.map', 'drafts/x.html', 'blog/drafts/y.html', 'secret/a/b.txt', 'report-1.pdf', 'x/report-7.pdf', 'v1.txt', 'not-b.css'].filter((p) => !ignored(p))).toEqual([]);
+    const ignored = assetsIgnore(
+      '# comment\n_worker.js\n/_routes.json\n*.map\ndrafts/\n!drafts/keep.html\nsecret/**\n!secret/keep.txt\nreport-[0-9].pdf\nv?.txt\nnot-[!a]*.css\n\n'
+    );
+    expect(
+      [
+        '_worker.js',
+        'nested/_worker.js',
+        '_routes.json',
+        'a/b.js.map',
+        'drafts/x.html',
+        'blog/drafts/y.html',
+        'secret/a/b.txt',
+        'report-1.pdf',
+        'x/report-7.pdf',
+        'v1.txt',
+        'not-b.css'
+      ].filter((p) => !ignored(p))
+    ).toEqual([]);
     // A file a rule takes back in stays out when its folder is left out, as git has it.
     expect(ignored('drafts/keep.html')).toBe(true);
-    expect(['nested/_routes.json', 'drafts', 'index.html', 'secret/keep.txt', 'report-x.pdf', 'v10.txt', 'not-a.css'].filter(ignored)).toEqual([]);
+    expect(
+      ['nested/_routes.json', 'drafts', 'index.html', 'secret/keep.txt', 'report-x.pdf', 'v10.txt', 'not-a.css'].filter(ignored)
+    ).toEqual([]);
 
     // A class never matches the slash between folders, negated with ! or ^, so an exception takes back no file below.
     const classes = assetsIgnore('*.json\n!report[!a]*.json\n!log[^a]*.json\nx[/]y.txt\n');
@@ -859,7 +1148,11 @@ describe('a Worker’s assets ignore file', () => {
     // A range out of order holds nothing, as git's wildmatch reads it, and the rest of the rule still matches.
     const empty = assetsIgnore('private[!-z-a].json\nprivate[!z-a]*.json\n');
     // As `git check-ignore` answers for these three names.
-    expect(['private+.json', 'private-.json', 'privatebackup.json'].filter(empty)).toEqual(['private+.json', 'private-.json', 'privatebackup.json']);
+    expect(['private+.json', 'private-.json', 'privatebackup.json'].filter(empty)).toEqual([
+      'private+.json',
+      'private-.json',
+      'privatebackup.json'
+    ]);
     expect(assetsIgnore('private[!-z-a].json\n')('private-.json')).toBe(false);
   });
 });
@@ -975,7 +1268,8 @@ describe('a Worker’s secrets', () => {
     const { cf, adapter } = await withWorker();
     const target = { accountId: ACCOUNT, kind: 'worker' as const, siteId: 'bookshop' };
     const short = 'pw1';
-    cf.hook = (r) => (r.path.endsWith('/secrets') && r.method === 'PUT' ? refusal(400, 10056, `Invalid secret value "${short}" for ${SECRET}`) : undefined);
+    cf.hook = (r) =>
+      r.path.endsWith('/secrets') && r.method === 'PUT' ? refusal(400, 10056, `Invalid secret value "${short}" for ${SECRET}`) : undefined;
     for (const value of [short, SECRET]) {
       const refused = await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', value));
       expect(refused).toMatchObject({ code: 'failed', message: 'Cloudflare refused to set API_KEY on the Worker.' });
@@ -985,8 +1279,19 @@ describe('a Worker’s secrets', () => {
     // A latest version uploaded elsewhere and never deployed: Cloudflare will not put the secret on it. Said as the
     // remedy the Publish dialog shows as it is (#2526), each code once; the same refusal while listing is no write to remedy.
     for (const code of [10214, 10215]) {
-      cf.hook = (r) => (r.path.endsWith('/secrets') ? refusal(400, code, "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed.") : undefined);
-      expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'failed', remedy: true, message: expect.stringContaining('API_KEY: the Worker’s latest version was uploaded but never deployed') });
+      cf.hook = (r) =>
+        r.path.endsWith('/secrets')
+          ? refusal(
+              400,
+              code,
+              "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed."
+            )
+          : undefined;
+      expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({
+        code: 'failed',
+        remedy: true,
+        message: expect.stringContaining('API_KEY: the Worker’s latest version was uploaded but never deployed')
+      });
       expect(await failure(adapter.listEnv!(TOKEN, target, ['API_KEY']))).toMatchObject({ remedy: false });
     }
 
@@ -1009,9 +1314,15 @@ describe('a Worker’s secrets', () => {
 
     cf.hook = null;
     cf.workers.get(ACCOUNT)!.delete('bookshop');
-    expect(await failure(adapter.listEnv!(TOKEN, target, ['API_KEY']))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named bookshop') });
+    expect(await failure(adapter.listEnv!(TOKEN, target, ['API_KEY']))).toMatchObject({
+      code: 'not-found',
+      message: expect.stringContaining('no Worker named bookshop')
+    });
     cf.workersDenied.add(ACCOUNT);
-    expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Account › Workers Scripts › Edit') });
+    expect(await failure(adapter.setEnv!(TOKEN, target, 'API_KEY', SECRET))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Account › Workers Scripts › Edit')
+    });
   });
 
   it('are removed one at a time, the live version deployed again without it, and one already gone is removed already (#3202)', async () => {
@@ -1033,24 +1344,43 @@ describe('a Worker’s secrets', () => {
     // Gone already: the Worker's own list says so, and nothing is deployed for it.
     cf.requests.splice(0);
     expect(await adapter.removeEnv!(TOKEN, target, 'API_KEY')).toBeUndefined();
-    expect(cf.requests.map((r) => `${r.method} ${r.path.replace(/^.*\/scripts\/bookshop/, '')}`)).toEqual(['DELETE /secrets/API_KEY', 'GET /secrets']);
+    expect(cf.requests.map((r) => `${r.method} ${r.path.replace(/^.*\/scripts\/bookshop/, '')}`)).toEqual([
+      'DELETE /secrets/API_KEY',
+      'GET /secrets'
+    ]);
     expect(w.versions).toHaveLength(versions + 1);
     // A 404 while the list still has it is no removal.
     cf.hook = (r) => (r.method === 'DELETE' ? refusal(404, 10056, 'Secret not found.') : undefined);
-    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({ code: 'failed', message: expect.stringContaining('did not remove MAIL_TOKEN') });
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('did not remove MAIL_TOKEN')
+    });
     // Nor is a list that does not name its entries.
-    cf.hook = (r) => (r.method === 'DELETE' ? refusal(404, 10056, 'Secret not found.') : r.method === 'GET' && r.path.endsWith('/secrets') ? envelope([{}]) : undefined);
-    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({ code: 'failed', message: expect.stringContaining('could not be read') });
+    cf.hook = (r) =>
+      r.method === 'DELETE'
+        ? refusal(404, 10056, 'Secret not found.')
+        : r.method === 'GET' && r.path.endsWith('/secrets')
+          ? envelope([{}])
+          : undefined;
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('could not be read')
+    });
     cf.hook = null;
     expect(w.secrets.has('MAIL_TOKEN')).toBe(true);
 
     // The Worker itself gone is not a secret removed.
     cf.workers.get(ACCOUNT)!.delete('bookshop');
     cf.requests.splice(0);
-    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named bookshop') });
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'MAIL_TOKEN'))).toMatchObject({
+      code: 'not-found',
+      message: expect.stringContaining('no Worker named bookshop')
+    });
     // Told by Cloudflare's own code: its secrets are not listed to find out.
     expect(cf.requests.map((r) => r.method)).toEqual(['DELETE']);
-    expect(await failure(adapter.removeEnv!(TOKEN, { ...target, kind: 'pages' }, 'MAIL_TOKEN'))).toMatchObject({ code: 'unsupported-target' });
+    expect(await failure(adapter.removeEnv!(TOKEN, { ...target, kind: 'pages' }, 'MAIL_TOKEN'))).toMatchObject({
+      code: 'unsupported-target'
+    });
   });
 
   it('name the deployment removing one made as the project’s own just as setting one does (#2868, #3202)', async () => {
@@ -1083,13 +1413,20 @@ describe('a Worker’s secrets', () => {
       if (r.method === 'DELETE') throw new TypeError('socket hang up');
       return undefined;
     };
-    expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('may or may not still have it') });
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({
+      code: 'outcome-unknown',
+      message: expect.stringContaining('may or may not still have it')
+    });
     for (const status of [500, 502]) {
       cf.hook = (r) => (r.method === 'DELETE' ? new Response('Refused', { status }) : undefined);
       expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY')), String(status)).toMatchObject({ code: 'outcome-unknown' });
     }
     cf.hook = (r) => (r.method === 'DELETE' ? refusal(400, 10215, 'Secret edit failed.') : undefined);
-    expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({ code: 'failed', remedy: true, message: expect.stringContaining('could not remove API_KEY: the Worker’s latest version was uploaded but never deployed') });
+    expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({
+      code: 'failed',
+      remedy: true,
+      message: expect.stringContaining('could not remove API_KEY: the Worker’s latest version was uploaded but never deployed')
+    });
     cf.hook = (r) => (r.method === 'DELETE' ? new Response('', { status: 401 }) : undefined);
     expect(await failure(adapter.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({ code: 'auth-rejected' });
     // Sent once each time: never again on its own.
@@ -1138,7 +1475,12 @@ describe('calling off a full site’s publish', () => {
         );
       }
       cf.hook = (r) => {
-        if ((stopAt === 'subdomain' && r.path.endsWith('/workers/subdomain')) || (stopAt === 'session' && r.path.endsWith('/assets-upload-session')) || (stopAt === 'upload' && isUpload(r))) ctrl.abort();
+        if (
+          (stopAt === 'subdomain' && r.path.endsWith('/workers/subdomain')) ||
+          (stopAt === 'session' && r.path.endsWith('/assets-upload-session')) ||
+          (stopAt === 'upload' && isUpload(r))
+        )
+          ctrl.abort();
         return undefined;
       };
       const refused = await failure(deploy(adapter, artifact, { signal: ctrl.signal }).run);
@@ -1163,7 +1505,10 @@ describe('calling off a full site’s publish', () => {
         }
       })
     ];
-    expect(await failure(deploy(adapter, artifact, { signal: ctrl.signal }).run)).toMatchObject({ code: 'cancelled', message: HOSTING_CANCELLED });
+    expect(await failure(deploy(adapter, artifact, { signal: ctrl.signal }).run)).toMatchObject({
+      code: 'cancelled',
+      message: HOSTING_CANCELLED
+    });
     expect(cf.requests).toHaveLength(0);
   });
 
@@ -1190,7 +1535,9 @@ describe('calling off a full site’s publish', () => {
       if (r.path.endsWith('/deployments')) setTimeout(() => ctrl.abort(), 0);
       return undefined;
     };
-    expect(await deploy(adapter, build(), { signal: ctrl.signal }).run).toMatchObject({ url: 'https://bookshop.bookshop-team.workers.dev/' });
+    expect(await deploy(adapter, build(), { signal: ctrl.signal }).run).toMatchObject({
+      url: 'https://bookshop.bookshop-team.workers.dev/'
+    });
     expect(cf.workers.get(ACCOUNT)!.get('bookshop')!.route.enabled).toBe(true);
   });
 });
@@ -1201,10 +1548,22 @@ async function builtOnDisk(adapter: ReturnType<typeof setup>['adapter']): Promis
   dirs.push(project);
   const root = join(project, '.svelte-kit/cloudflare');
   const kit = '.svelte-kit/cloudflare';
-  const built = build({ wrangler: { compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_als'], assets: { binding: 'STATIC', directory: '../client' } } });
+  const built = build({
+    wrangler: {
+      compatibility_date: '2026-11-23',
+      compatibility_flags: ['nodejs_als'],
+      assets: { binding: 'STATIC', directory: '../client' }
+    }
+  });
   mkdirSync(join(project, '.wrangler/deploy'), { recursive: true });
-  writeFileSync(join(project, '.wrangler/deploy/config.json'), JSON.stringify({ configPath: '../../.svelte-kit/cloudflare/worker/wrangler.json' }));
-  for (const [dir, files] of [['client', built.assets.files], ['worker', [...built.server.files, ...built.config.files]]] as const)
+  writeFileSync(
+    join(project, '.wrangler/deploy/config.json'),
+    JSON.stringify({ configPath: '../../.svelte-kit/cloudflare/worker/wrangler.json' })
+  );
+  for (const [dir, files] of [
+    ['client', built.assets.files],
+    ['worker', [...built.server.files, ...built.config.files]]
+  ] as const)
     for (const f of files) {
       const at = join(root, dir, f.path);
       mkdirSync(dirname(at), { recursive: true });
@@ -1241,7 +1600,12 @@ describe('a full site built on disk', () => {
     expect(result).toMatchObject({ ok: true, outcome: { url: 'https://bookshop.bookshop-team.workers.dev/' } });
     const w = cf.workers.get(ACCOUNT)!.get('bookshop')!;
     const version = w.versions[w.versions.length - 1];
-    expect(version.metadata).toMatchObject({ main_module: 'index.js', compatibility_date: '2026-11-23', compatibility_flags: ['nodejs_compat'], bindings: [{ type: 'assets', name: 'STATIC' }] });
+    expect(version.metadata).toMatchObject({
+      main_module: 'index.js',
+      compatibility_date: '2026-11-23',
+      compatibility_flags: ['nodejs_compat'],
+      bindings: [{ type: 'assets', name: 'STATIC' }]
+    });
     expect(Object.keys(version.modules)).not.toContain('wrangler.json');
     expect(Object.keys(version.assets ?? {})).toContain('/venue/index.html');
   });

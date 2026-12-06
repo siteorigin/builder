@@ -27,7 +27,11 @@ export function conflictPanes(kind: 'canonical' | 'generated', v: ConflictVersio
       { key: 'attempted', label: 'The version the AI request tried to save (shown only, not a choice)', version: v.attempted }
     ];
   return [
-    { key: 'builder', label: kind === 'generated' ? 'SiteOrigin Builder’s version, made from your pages' : 'SiteOrigin Builder’s version', version: v.builder },
+    {
+      key: 'builder',
+      label: kind === 'generated' ? 'SiteOrigin Builder’s version, made from your pages' : 'SiteOrigin Builder’s version',
+      version: v.builder
+    },
     { key: 'disk', label: 'The file on disk, edited outside SiteOrigin Builder', version: v.disk }
   ];
 }
@@ -44,7 +48,8 @@ export function sameVersions(shown: ConflictVersions, now: ConflictVersions): bo
 
 /** What a saved copy is a copy of. */
 export function savedCopyLabel(copy: Pick<SavedCopy, 'side' | 'removed'>): string {
-  if (copy.side === 'attempted') return copy.removed ? 'The AI request’s attempted version, which removed the file' : 'The AI request’s attempted version';
+  if (copy.side === 'attempted')
+    return copy.removed ? 'The AI request’s attempted version, which removed the file' : 'The AI request’s attempted version';
   return copy.side === 'external' ? 'The file as edited outside SiteOrigin Builder' : 'SiteOrigin Builder’s version';
 }
 
@@ -92,7 +97,8 @@ export function lineDiff(text: string, against: string): LineDiff {
   const w = m + 1;
   const lcs = new Uint32Array((n + 1) * w);
   for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--) lcs[i * w + j] = a[start + i] === b[start + j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+    for (let j = m - 1; j >= 0; j--)
+      lcs[i * w + j] = a[start + i] === b[start + j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
   // Walked as hunks between matching lines: one with lines on both sides is a change (its lines here are marked);
   // one with lines only in the other version is a gap here, before the line that follows it.
   let i = 0;
@@ -146,5 +152,10 @@ export function savedCopyDay(savedAt: number, now = Date.now()): string {
   yesterday.setDate(yesterday.getDate() - 1);
   if (day(savedAt) === day(yesterday.getTime())) return 'Yesterday';
   const sameYear = new Date(savedAt).getFullYear() === new Date(now).getFullYear();
-  return new Date(savedAt).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+  return new Date(savedAt).toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' })
+  });
 }

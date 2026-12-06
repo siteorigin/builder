@@ -5,7 +5,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { checkRpcRequest } from '@shared/live/capabilities';
 import { encodeFrame } from '@shared/live/messages';
-import { fitNotePlace, isGuestNotes, isLiveNotes, MAX_NOTES, MAX_NOTES_BYTES, NOTE_PLACE_MAX, NOTE_TEXT_MAX, normalizeNoteText, NOTES_CHANGED, type LiveNote } from '@shared/live/notes';
+import {
+  fitNotePlace,
+  isGuestNotes,
+  isLiveNotes,
+  MAX_NOTES,
+  MAX_NOTES_BYTES,
+  NOTE_PLACE_MAX,
+  NOTE_TEXT_MAX,
+  normalizeNoteText,
+  NOTES_CHANGED,
+  type LiveNote
+} from '@shared/live/notes';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@pipeline/apply';
@@ -26,7 +37,17 @@ function tempDir() {
 }
 
 const owner = async (fn: () => Promise<unknown>) => (await fn(), true);
-const note = (id: string, extra: Partial<LiveNote> = {}): LiveNote => ({ id, text: `Note ${id}`, authorName: 'Ann', authorRole: 'viewer', createdAt: 1, pageId: 'p1', target: null, resolved: false, ...extra });
+const note = (id: string, extra: Partial<LiveNote> = {}): LiveNote => ({
+  id,
+  text: `Note ${id}`,
+  authorName: 'Ann',
+  authorRole: 'viewer',
+  createdAt: 1,
+  pageId: 'p1',
+  target: null,
+  resolved: false,
+  ...extra
+});
 
 function project(): { state: ProjectState; home: string; about: string } {
   const state = createStarterState('blank', 'Acme', false);
@@ -47,12 +68,28 @@ describe('the notes contract', () => {
   });
 
   it('takes a note’s text, and one of a page or an address, and nothing a guest may not choose', () => {
-    expect(checkRpcRequest('viewer', 'notes.add', [{ text: 'Hi', previewPath: '/about-us/' }])).toEqual({ ok: true, value: { method: 'notes.add', args: [{ text: 'Hi', previewPath: '/about-us/' }] } });
+    expect(checkRpcRequest('viewer', 'notes.add', [{ text: 'Hi', previewPath: '/about-us/' }])).toEqual({
+      ok: true,
+      value: { method: 'notes.add', args: [{ text: 'Hi', previewPath: '/about-us/' }] }
+    });
     expect(checkRpcRequest('viewer', 'notes.list', [])).toEqual({ ok: true, value: { method: 'notes.list', args: [] } });
-    expect(checkRpcRequest('collaborator', 'notes.resolve', ['n1', true])).toEqual({ ok: true, value: { method: 'notes.resolve', args: ['n1', true] } });
+    expect(checkRpcRequest('collaborator', 'notes.resolve', ['n1', true])).toEqual({
+      ok: true,
+      value: { method: 'notes.resolve', args: ['n1', true] }
+    });
     expect(checkRpcRequest('collaborator', 'notes.delete', ['n1'])).toEqual({ ok: true, value: { method: 'notes.delete', args: ['n1'] } });
-    for (const args of [[{ text: 'Hi' }], [{ text: 'Hi', pageId: 'p1', previewPath: '/' }], [{ text: 'Hi', pageId: 'p1', createdAt: 1 }], [{ text: 'Hi', pageId: 'p1', authorName: 'Host' }], [{ text: 'Hi', previewPath: '//evil.example/' }], [{ text: 'Hi', pageId: 'p1', target: { owner: { kind: 'page', id: 'p1' } } }]])
-      expect(checkRpcRequest('viewer', 'notes.add', args), JSON.stringify(args)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    for (const args of [
+      [{ text: 'Hi' }],
+      [{ text: 'Hi', pageId: 'p1', previewPath: '/' }],
+      [{ text: 'Hi', pageId: 'p1', createdAt: 1 }],
+      [{ text: 'Hi', pageId: 'p1', authorName: 'Host' }],
+      [{ text: 'Hi', previewPath: '//evil.example/' }],
+      [{ text: 'Hi', pageId: 'p1', target: { owner: { kind: 'page', id: 'p1' } } }]
+    ])
+      expect(checkRpcRequest('viewer', 'notes.add', args), JSON.stringify(args)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
     expect(checkRpcRequest('viewer', 'notes.list', ['x'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(checkRpcRequest('collaborator', 'notes.resolve', ['n1'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(checkRpcRequest('collaborator', 'notes.delete', ['../x'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
@@ -61,7 +98,10 @@ describe('the notes contract', () => {
 
   it('carries the change of notes, and the notes themselves, in frames each side reads', () => {
     expect(encodeFrame('host-to-relay', { type: 'rpc:event', event: 'notes:changed', payload: NOTES_CHANGED }).ok).toBe(true);
-    expect(encodeFrame('guest-to-relay', { type: 'rpc:request', requestId: 'r1', method: 'notes.add', args: [{ text: 'Hi', previewPath: '/' }] }).ok).toBe(true);
+    expect(
+      encodeFrame('guest-to-relay', { type: 'rpc:request', requestId: 'r1', method: 'notes.add', args: [{ text: 'Hi', previewPath: '/' }] })
+        .ok
+    ).toBe(true);
     expect(isLiveNotes({ notes: [note('n1')], guestNotes: true })).toBe(true);
     expect(isLiveNotes({ notes: [{ ...note('n1'), extra: 1 }], guestNotes: true })).toBe(false);
   });
@@ -69,10 +109,21 @@ describe('the notes contract', () => {
 
 describe('a note’s place and width for guests (#2188)', () => {
   it('takes the width a note was written at, a whole number of pixels a view can be', () => {
-    expect(checkRpcRequest('viewer', 'notes.add', [{ text: 'Hi', previewPath: '/', viewportWidth: 390 }])).toMatchObject({ ok: true, value: { args: [{ viewportWidth: 390 }] } });
-    for (const viewportWidth of [199, 8193, 390.5, '390', null]) expect(checkRpcRequest('viewer', 'notes.add', [{ text: 'Hi', previewPath: '/', viewportWidth }]), String(viewportWidth)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    expect(makeNote({ text: 'Hi', pageId: 'p1', viewportWidth: 390 }, { pageId: 'p1', target: null }, { name: 'Ann', role: 'viewer' })).toMatchObject({ viewportWidth: 390 });
-    expect(makeNote({ text: 'Hi', pageId: 'p1' }, { pageId: 'p1', target: null }, { name: 'AI', role: 'host' })).not.toHaveProperty('viewportWidth');
+    expect(checkRpcRequest('viewer', 'notes.add', [{ text: 'Hi', previewPath: '/', viewportWidth: 390 }])).toMatchObject({
+      ok: true,
+      value: { args: [{ viewportWidth: 390 }] }
+    });
+    for (const viewportWidth of [199, 8193, 390.5, '390', null])
+      expect(
+        checkRpcRequest('viewer', 'notes.add', [{ text: 'Hi', previewPath: '/', viewportWidth }]),
+        String(viewportWidth)
+      ).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(
+      makeNote({ text: 'Hi', pageId: 'p1', viewportWidth: 390 }, { pageId: 'p1', target: null }, { name: 'Ann', role: 'viewer' })
+    ).toMatchObject({ viewportWidth: 390 });
+    expect(makeNote({ text: 'Hi', pageId: 'p1' }, { pageId: 'p1', target: null }, { name: 'AI', role: 'host' })).not.toHaveProperty(
+      'viewportWidth'
+    );
     expect(isLiveNotes({ notes: [note('n1', { viewportWidth: 834 })], guestNotes: true })).toBe(true);
     expect(isLiveNotes({ notes: [note('n1', { viewportWidth: 10 })], guestNotes: true })).toBe(false);
   });
@@ -91,13 +142,19 @@ describe('a note’s place and width for guests (#2188)', () => {
     const target = { owner: { kind: 'page' as const, id: 'p1' }, instancePath: deep, nodeId: 'n', itemPath: deep };
     const id = (i: number) => `${i}`.padStart(64, 'n');
     const notes: LiveNote[] = [];
-    while (notes.length < MAX_NOTES && Buffer.byteLength(JSON.stringify([...notes, note(id(notes.length), { target, viewportWidth: 8192 })])) <= MAX_NOTES_BYTES) notes.push(note(id(notes.length), { target, viewportWidth: 8192 }));
+    while (
+      notes.length < MAX_NOTES &&
+      Buffer.byteLength(JSON.stringify([...notes, note(id(notes.length), { target, viewportWidth: 8192 })])) <= MAX_NOTES_BYTES
+    )
+      notes.push(note(id(notes.length), { target, viewportWidth: 8192 }));
     const places = Object.fromEntries(notes.map((n) => [n.id, fitNotePlace('"€'.repeat(NOTE_PLACE_MAX))]));
     const result = { notes, guestNotes: true, places };
     expect(isGuestNotes(result)).toBe(true);
     expect(isGuestNotes({ ...result, places: { ...places, [notes[0].id]: 'x'.repeat(NOTE_PLACE_MAX + 1) } })).toBe(false);
     expect(isGuestNotes({ notes, guestNotes: true })).toBe(false);
-    expect(encodeFrame('host-to-relay', { type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'notes.list', ok: true, result }).ok).toBe(true);
+    expect(
+      encodeFrame('host-to-relay', { type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'notes.list', ok: true, result }).ok
+    ).toBe(true);
   });
 });
 
@@ -115,28 +172,69 @@ describe('where a note is', () => {
   // was then told it was on none of the site's pages.
   it('finds a collection’s entry, or its index and the index’s later pages and archives, by its address', () => {
     const run = (st: ProjectState, ...ops: EditOperation[]) => applyOperations(st, ops).state;
-    const post = (entryId: string, title: string, extra: Record<string, unknown> = {}) => ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt: '2026-04-01', draft: false, body: [`${title}.`], ...extra }) as EditOperation;
+    const post = (entryId: string, title: string, extra: Record<string, unknown> = {}) =>
+      ({
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId,
+        title,
+        publishedAt: '2026-04-01',
+        draft: false,
+        body: [`${title}.`],
+        ...extra
+      }) as EditOperation;
     const state = run(
       project().state,
-      { type: 'collection.create', collectionId: 'posts', pageSize: 1, taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' } } } } } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'posts',
+        pageSize: 1,
+        taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' } } } }
+      } as EditOperation,
       post('en_kiln', 'New kiln', { terms: { categories: ['news'] } }),
       post('en_glaze', 'Glaze night'),
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Secret plans', publishedAt: '2026-05-01' } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_draft',
+        title: 'Secret plans',
+        publishedAt: '2026-05-01'
+      } as EditOperation,
       { type: 'collection.create', collectionId: 'work', name: 'Case studies' } as EditOperation,
-      { type: 'entry.create', collectionId: 'work', entryId: 'en_grid', title: 'Nordic grid', publishedAt: '2026-04-01', draft: false, body: ['Grid.'] } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'work',
+        entryId: 'en_grid',
+        title: 'Nordic grid',
+        publishedAt: '2026-04-01',
+        draft: false,
+        body: ['Grid.']
+      } as EditOperation
     );
     const blog = state.collections.posts;
     const kiln = entryRoute(blog, blog.entries.en_kiln)!;
     const index = blog.settings.route!;
     expect(notePlace(state, { text: 'x', previewPath: kiln })).toEqual({ collectionId: 'posts', entryId: 'en_kiln', target: null });
-    expect(notePlace(state, { text: 'x', previewPath: `${kiln.slice(0, -1)}?ref=1` })).toEqual({ collectionId: 'posts', entryId: 'en_kiln', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: `${kiln.slice(0, -1)}?ref=1` })).toEqual({
+      collectionId: 'posts',
+      entryId: 'en_kiln',
+      target: null
+    });
     // Another spelling of its address is no page of the website's (its routes are matched as they are spelled).
     expect(typeof notePlace(state, { text: 'x', previewPath: kiln.toUpperCase() })).toBe('string');
     const work = state.collections.work;
-    expect(notePlace(state, { text: 'x', previewPath: entryRoute(work, work.entries.en_grid)! })).toEqual({ collectionId: 'work', entryId: 'en_grid', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: entryRoute(work, work.entries.en_grid)! })).toEqual({
+      collectionId: 'work',
+      entryId: 'en_grid',
+      target: null
+    });
     expect(notePlace(state, { text: 'x', previewPath: work.settings.route! })).toEqual({ collectionId: 'work', target: null });
     // A draft shows in the preview the guests see, as a draft page does.
-    expect(notePlace(state, { text: 'x', previewPath: entryRoute(blog, blog.entries.en_draft)! })).toEqual({ collectionId: 'posts', entryId: 'en_draft', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: entryRoute(blog, blog.entries.en_draft)! })).toEqual({
+      collectionId: 'posts',
+      entryId: 'en_draft',
+      target: null
+    });
     expect(notePlace(state, { text: 'x', previewPath: index })).toEqual({ collectionId: 'posts', target: null });
     expect(notePlace(state, { text: 'x', previewPath: `${index}page/2/` })).toEqual({ collectionId: 'posts', target: null });
     expect(notePlace(state, { text: 'x', previewPath: `${index}category/news/` })).toEqual({ collectionId: 'posts', target: null });
@@ -147,13 +245,28 @@ describe('where a note is', () => {
     expect(typeof notePlace(state, { text: 'x', previewPath: `${index}category/craft/` })).toBe('string');
     expect(typeof notePlace(state, { text: 'x', previewPath: `${index}no-such-post/` })).toBe('string');
     // Nothing on a collection's page is one of the project's elements to pin a note to.
-    expect(notePlace(state, { text: 'x', previewPath: kiln, target: { owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: 'n1' } })).toMatch(/cannot be pinned/);
+    expect(
+      notePlace(state, {
+        text: 'x',
+        previewPath: kiln,
+        target: { owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: 'n1' }
+      })
+    ).toMatch(/cannot be pinned/);
 
-    const made = makeNote({ text: 'Swap the photo', previewPath: kiln }, { collectionId: 'posts', entryId: 'en_kiln', target: null }, { name: 'Ann', role: 'viewer' }, 42);
+    const made = makeNote(
+      { text: 'Swap the photo', previewPath: kiln },
+      { collectionId: 'posts', entryId: 'en_kiln', target: null },
+      { name: 'Ann', role: 'viewer' },
+      42
+    );
     expect(made).toMatchObject({ collectionId: 'posts', entryId: 'en_kiln', target: null });
     expect(made).not.toHaveProperty('pageId');
     expect(isLiveNotes({ notes: [made], guestNotes: true })).toBe(true);
-    const onIndex = makeNote({ text: 'Tidy the list', previewPath: index }, { collectionId: 'posts', target: null }, { name: 'Ann', role: 'viewer' });
+    const onIndex = makeNote(
+      { text: 'Tidy the list', previewPath: index },
+      { collectionId: 'posts', target: null },
+      { name: 'Ann', role: 'viewer' }
+    );
     expect(onIndex).toMatchObject({ collectionId: 'posts', target: null });
     expect(onIndex).not.toHaveProperty('entryId');
     expect(onIndex).not.toHaveProperty('pageId');
@@ -167,7 +280,13 @@ describe('where a note is', () => {
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_b', title: 'B', publishedAt: '2026-03-01', draft: false, body: ['B.'] }
     ] as EditOperation[]).state;
     const second = `${state.collections.posts.settings.route}page/2/`;
-    state.pages.p_draft = { ...structuredClone(state.pages[state.site.homePageId]), id: 'p_draft', title: 'Old page two', route: second, draft: true };
+    state.pages.p_draft = {
+      ...structuredClone(state.pages[state.site.homePageId]),
+      id: 'p_draft',
+      title: 'Old page two',
+      route: second,
+      draft: true
+    };
     expect(notePlace(state, { text: 'x', previewPath: second })).toEqual({ collectionId: 'posts', target: null });
     // A published page there holds the address, and the index's series stops before it.
     state.pages.p_draft.draft = false;
@@ -193,34 +312,70 @@ describe('where a note is', () => {
     const about = 'p_about';
     state.pages[about] = { ...structuredClone(state.pages[home]), id: about, title: 'About', route: '/about-us/' };
     const onAbout = { owner: { kind: 'page' as const, id: about }, instancePath: [], nodeId: Object.keys(state.pages[about].nodes)[0] };
-    const header = { owner: { kind: 'shell' as const, id: 'header' }, instancePath: [], nodeId: Object.keys(state.site.shell.header!.nodes)[0] };
+    const header = {
+      owner: { kind: 'shell' as const, id: 'header' },
+      instancePath: [],
+      nodeId: Object.keys(state.site.shell.header!.nodes)[0]
+    };
     expect(notePlace(state, { text: 'x', pageId: about, target: onAbout })).toEqual({ pageId: about, target: onAbout });
     expect(notePlace(state, { text: 'x', pageId: home, target: header })).toEqual({ pageId: home, target: header });
     expect(notePlace(state, { text: 'x', previewPath: '/about-us/', target: onAbout })).toEqual({ pageId: about, target: onAbout });
     expect(typeof notePlace(state, { text: 'x', pageId: home, target: onAbout })).toBe('string');
-    expect(typeof notePlace(state, { text: 'x', pageId: home, target: { owner: { kind: 'component', id: 'c1' }, instancePath: [], nodeId: 'n' } })).toBe('string');
+    expect(
+      typeof notePlace(state, {
+        text: 'x',
+        pageId: home,
+        target: { owner: { kind: 'component', id: 'c1' }, instancePath: [], nodeId: 'n' }
+      })
+    ).toBe('string');
     // Only what the page shows now (#2188): an element since removed, or a header the page no longer shows, is no pin.
     expect(notePlace(state, { text: 'x', pageId: about, target: { ...onAbout, nodeId: 'n_gone' } })).toMatch(/no longer on that page/);
     state.pages[about].showHeader = false;
     expect(notePlace(state, { text: 'x', previewPath: '/about-us/', target: header })).toMatch(/no longer on that page/);
     expect(notePlace(state, { text: 'x', pageId: home, target: header })).toEqual({ pageId: home, target: header });
     // An item the page makes as it shows (a language switcher's link) is no reason to refuse the element it is in.
-    expect(notePlace(state, { text: 'x', pageId: home, target: { ...header, itemPath: ['lang-fr'] } })).toEqual({ pageId: home, target: { ...header, itemPath: ['lang-fr'] } });
+    expect(notePlace(state, { text: 'x', pageId: home, target: { ...header, itemPath: ['lang-fr'] } })).toEqual({
+      pageId: home,
+      target: { ...header, itemPath: ['lang-fr'] }
+    });
     // The footer as the header, and another language's own header is none of this page's.
-    const footer = { owner: { kind: 'shell' as const, id: 'footer' }, instancePath: [], nodeId: Object.keys(state.site.shell.footer!.nodes)[0] };
+    const footer = {
+      owner: { kind: 'shell' as const, id: 'footer' },
+      instancePath: [],
+      nodeId: Object.keys(state.site.shell.footer!.nodes)[0]
+    };
     state.pages[home].showFooter = false;
     expect(notePlace(state, { text: 'x', pageId: home, target: footer })).toMatch(/no longer on that page/);
     const root = state.site.shell.header!.rootIds[0];
-    expect(notePlace(state, { text: 'x', pageId: home, target: { ...header, nodeId: root } })).toEqual({ pageId: home, target: { ...header, nodeId: root } });
+    expect(notePlace(state, { text: 'x', pageId: home, target: { ...header, nodeId: root } })).toEqual({
+      pageId: home,
+      target: { ...header, nodeId: root }
+    });
     state.site.shell.header!.nodes[root] = { ...state.site.shell.header!.nodes[root], language: 'fr' } as never;
     expect(notePlace(state, { text: 'x', pageId: home, target: { ...header, nodeId: root } })).toMatch(/no longer on that page/);
   });
 
   it('makes a note of normalized text, stamped by its keeper', () => {
-    const made = makeNote({ text: '  Fix   the price ', pageId: 'p1' }, { pageId: 'p1', target: null }, { name: 'Ann', role: 'viewer' }, 42);
-    expect(made).toMatchObject({ text: 'Fix the price', authorName: 'Ann', authorRole: 'viewer', createdAt: 42, pageId: 'p1', resolved: false });
-    expect(makeNote({ text: 'x'.repeat(NOTE_TEXT_MAX + 1), pageId: 'p1' }, { pageId: 'p1', target: null }, { name: 'Ann', role: 'viewer' })).toMatch(/at most/);
-    expect(makeNote({ text: '   ', pageId: 'p1' }, { pageId: 'p1', target: null }, { name: 'Ann', role: 'viewer' })).toMatch(/Write something/);
+    const made = makeNote(
+      { text: '  Fix   the price ', pageId: 'p1' },
+      { pageId: 'p1', target: null },
+      { name: 'Ann', role: 'viewer' },
+      42
+    );
+    expect(made).toMatchObject({
+      text: 'Fix the price',
+      authorName: 'Ann',
+      authorRole: 'viewer',
+      createdAt: 42,
+      pageId: 'p1',
+      resolved: false
+    });
+    expect(
+      makeNote({ text: 'x'.repeat(NOTE_TEXT_MAX + 1), pageId: 'p1' }, { pageId: 'p1', target: null }, { name: 'Ann', role: 'viewer' })
+    ).toMatch(/at most/);
+    expect(makeNote({ text: '   ', pageId: 'p1' }, { pageId: 'p1', target: null }, { name: 'Ann', role: 'viewer' })).toMatch(
+      /Write something/
+    );
   });
 });
 
@@ -336,7 +491,8 @@ describe('keeping notes', () => {
     const bytes = (list: LiveNote[]) => Buffer.byteLength(JSON.stringify(list));
     // Resolved notes up to the cap, the last filled to it exactly.
     const notes: LiveNote[] = [];
-    while (notes.length < MAX_NOTES - 1 && bytes([...notes, note(`n${notes.length}`, { target, resolved: true })]) <= MAX_NOTES_BYTES - 400) notes.push(note(`n${notes.length}`, { target, resolved: true }));
+    while (notes.length < MAX_NOTES - 1 && bytes([...notes, note(`n${notes.length}`, { target, resolved: true })]) <= MAX_NOTES_BYTES - 400)
+      notes.push(note(`n${notes.length}`, { target, resolved: true }));
     // Then short notes, the last of them as long as it must be to reach the cap exactly.
     for (let i = 0; ; i++) {
       const fill = note(`f${i}`, { text: 'x', resolved: true });
@@ -358,7 +514,10 @@ describe('keeping notes', () => {
     const file = join(dir, 'notes.json');
     const deep = Array.from({ length: 16 }, (_, i) => `${i}`.padEnd(128, 'x'));
     const target = { owner: { kind: 'page' as const, id: 'p1' }, instancePath: deep, nodeId: 'n', itemPath: deep };
-    writeFileSync(file, JSON.stringify({ notes: Array.from({ length: MAX_NOTES }, (_, i) => note(`n${i}`, { text: 'é'.repeat(NOTE_TEXT_MAX), target })) }));
+    writeFileSync(
+      file,
+      JSON.stringify({ notes: Array.from({ length: MAX_NOTES }, (_, i) => note(`n${i}`, { text: 'é'.repeat(NOTE_TEXT_MAX), target })) })
+    );
     expect(await new NotesStore(file, owner).list()).toEqual([]);
     expect(readdirSync(dir).some((n) => n.startsWith('notes-unreadable-'))).toBe(true);
   });

@@ -80,10 +80,12 @@ export function decodeVariants(encoded: string | null | undefined, sizes: readon
   }
 }
 
-const sameTuple = (a: readonly SelectedOption[], b: readonly SelectedOption[]) => a.length === b.length && a.every((x) => b.some((y) => y.name === x.name && y.value === x.value));
+const sameTuple = (a: readonly SelectedOption[], b: readonly SelectedOption[]) =>
+  a.length === b.length && a.every((x) => b.some((y) => y.name === x.name && y.value === x.value));
 
 /** The variant with exactly these options among those given, or undefined. */
-export const variantOf = (variants: readonly ProductVariant[], selected: readonly SelectedOption[]): ProductVariant | undefined => variants.find((v) => sameTuple(v.selectedOptions, selected));
+export const variantOf = (variants: readonly ProductVariant[], selected: readonly SelectedOption[]): ProductVariant | undefined =>
+  variants.find((v) => sameTuple(v.selectedOptions, selected));
 
 /**
  * What a product says of a combination of its options, as a function of it, its strings read once. It asks the variants
@@ -108,13 +110,17 @@ export function combinationStates(product: VariantChoices): (selected: readonly 
 }
 
 /** `selected` with one option's value changed: a value for every option of the product, in its order. */
-export const withChoice = (selected: readonly SelectedOption[], name: string, value: string): SelectedOption[] => selected.map((s) => (s.name === name ? { name, value } : s));
+export const withChoice = (selected: readonly SelectedOption[], name: string, value: string): SelectedOption[] =>
+  selected.map((s) => (s.name === name ? { name, value } : s));
 
 /**
  * The options a product page starts with: the visitor's choices where the product still has them, then the variant
  * Shopify offers first, then each option's first value. One for every option, in the product's order.
  */
-export function startingOptions(product: Pick<Product, 'options' | 'selectedOrFirstAvailableVariant'>, chosen: Readonly<Record<string, string>> = {}): SelectedOption[] {
+export function startingOptions(
+  product: Pick<Product, 'options' | 'selectedOrFirstAvailableVariant'>,
+  chosen: Readonly<Record<string, string>> = {}
+): SelectedOption[] {
   const first = product.selectedOrFirstAvailableVariant?.selectedOptions ?? [];
   return product.options.flatMap((o) => {
     const has = (v: string | undefined) => v !== undefined && o.optionValues.some((x) => x.name === v);
@@ -126,4 +132,11 @@ export function startingOptions(product: Pick<Product, 'options' | 'selectedOrFi
 }
 
 /** Whether a product has a choice to make: not the single "Title / Default Title" option of a product without variants. */
-export const hasChoices = (product: Pick<Product, 'options'>): boolean => !(product.options.length === 0 || (product.options.length === 1 && product.options[0].name === 'Title' && product.options[0].optionValues.length === 1 && product.options[0].optionValues[0].name === 'Default Title'));
+export const hasChoices = (product: Pick<Product, 'options'>): boolean =>
+  !(
+    product.options.length === 0 ||
+    (product.options.length === 1 &&
+      product.options[0].name === 'Title' &&
+      product.options[0].optionValues.length === 1 &&
+      product.options[0].optionValues[0].name === 'Default Title')
+  );

@@ -18,25 +18,57 @@ import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { pdfPages, pdfSheets, squash, type PdfSheet } from './pdf-text';
 
 const ORIGIN = 'https://site.test';
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 const CAN_PRINT = ENGINES.some(([name]) => name === 'chromium');
 
 /** The FAQ's questions, which are the page's disclosures apart from the header's menu button. */
 const QUESTION = 'section.faq details';
 const QUESTIONS = [
-  ['How long does a typical project take?', 'Most design projects take six to ten weeks from the first meeting to final drawings. We agree a schedule with you at the start.'],
-  ['Do you work outside the local area?', 'Yes. We regularly work across the region and can arrange remote consultations for early planning.'],
+  [
+    'How long does a typical project take?',
+    'Most design projects take six to ten weeks from the first meeting to final drawings. We agree a schedule with you at the start.'
+  ],
+  [
+    'Do you work outside the local area?',
+    'Yes. We regularly work across the region and can arrange remote consultations for early planning.'
+  ],
   // Several lines long, so a page break could fall inside it.
   [
     'How are your fees calculated?',
     'We quote a fixed fee for each stage once we understand the scope, so you always know the cost before work begins. Concept design, detailed design and tender drawings are priced separately, and you can stop after any stage. Site visits during construction are charged at an hourly rate that we confirm in writing before the first visit.'
   ],
-  ['Can you recommend builders?', 'We work with a small group of trusted contractors and are happy to introduce them, or to work with your own builder.']
+  [
+    'Can you recommend builders?',
+    'We work with a small group of trusted contractors and are happy to introduce them, or to work with your own builder.'
+  ]
 ] as const;
 const PLANS = [
-  { name: 'Discovery visit', price: '$350', description: 'Two hours in your home to explore ideas and priorities.', features: ['Two-hour site visit', 'Written summary', 'Budget guidance'], action: 'Book a visit' },
-  { name: 'Studio design', price: '$4,800', description: 'A complete design package, ready for builders to quote.', features: ['Concept and detailed design', 'Materials and finishes', 'Drawings for tender', 'Three review meetings'], action: 'Start a project' },
-  { name: 'Full service', price: '$9,500', description: 'Design plus coordination through to handover.', features: ['Everything in Design', 'Contractor coordination', 'Weekly site reports'], action: 'Talk to us' }
+  {
+    name: 'Discovery visit',
+    price: '$350',
+    description: 'Two hours in your home to explore ideas and priorities.',
+    features: ['Two-hour site visit', 'Written summary', 'Budget guidance'],
+    action: 'Book a visit'
+  },
+  {
+    name: 'Studio design',
+    price: '$4,800',
+    description: 'A complete design package, ready for builders to quote.',
+    features: ['Concept and detailed design', 'Materials and finishes', 'Drawings for tender', 'Three review meetings'],
+    action: 'Start a project'
+  },
+  {
+    name: 'Full service',
+    price: '$9,500',
+    description: 'Design plus coordination through to handover.',
+    features: ['Everything in Design', 'Contractor coordination', 'Weekly site reports'],
+    action: 'Talk to us'
+  }
 ];
 const FORM_HEADING = 'Send us a message';
 const FIELDS = ['Your full name', 'Your email address', 'Best phone number', 'How can we help?'];
@@ -53,7 +85,9 @@ const FOOTER_LINKS = [
   { id: 'fl_work', label: 'Selected projects', link: { type: 'url', target: '/projects/' } },
   { id: 'fl_journal', label: 'Studio journal', link: { type: 'url', target: '/journal/' } }
 ];
-const FOOTER_SOCIAL = [{ id: 'fs_insta', icon: 'instagram', label: 'Test Studio on Instagram', link: { type: 'url', target: 'https://www.instagram.com/' } }];
+const FOOTER_SOCIAL = [
+  { id: 'fs_insta', icon: 'instagram', label: 'Test Studio on Instagram', link: { type: 'url', target: 'https://www.instagram.com/' } }
+];
 const FOOTER_LEGAL = [{ id: 'fg_privacy', label: 'Privacy notice', link: { type: 'url', target: '/privacy/' } }];
 /** The footer's contact details, which a handout keeps. */
 const FOOTER_CONTACT = [
@@ -102,44 +136,77 @@ function exportedSite() {
     return node;
   };
   const placed = (componentId: string) => {
-    const node = contact.rootIds.map((id) => contact.nodes[id]).find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId);
+    const node = contact.rootIds
+      .map((id) => contact.nodes[id])
+      .find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId);
     if (!node) throw new Error(`Expected the starter's contact page to hold ${componentId}`);
     return node;
   };
   const faq = placed('faq.list');
   // Each answer is rich text, as the FAQ takes it: one paragraph.
-  faq.props.items = QUESTIONS.map(([question, answer], i) => ({ id: `q${i}`, question, answer: [{ type: 'p', spans: [{ text: answer }] }] }));
+  faq.props.items = QUESTIONS.map(([question, answer], i) => ({
+    id: `q${i}`,
+    question,
+    answer: [{ type: 'p', spans: [{ text: answer }] }]
+  }));
   const details = placed('contact.details');
   const methods = details.props.items as ListItem[];
   if (methods.length !== CONTACT_VALUES.length) throw new Error('The default contact methods have changed');
-  const links = [{ type: 'email', target: CONTACT_VALUES[0] }, { type: 'tel', target: '+15550199' }];
+  const links = [
+    { type: 'email', target: CONTACT_VALUES[0] },
+    { type: 'tel', target: '+15550199' }
+  ];
   details.props.items = methods.map((item, i) => ({ ...item, value: CONTACT_VALUES[i], link: links[i] ?? item.link }));
   const pricing = add('pricing.plans', {});
   // Each plan's action goes somewhere, so it is shown (a button without a destination is left out).
-  pricing.props.plans = (pricing.props.plans as ListItem[]).map((plan, i) => ({ ...plan, name: PLANS[i].name, price: PLANS[i].price, actionLink: { type: 'email', target: 'hello@example.com' } }));
+  pricing.props.plans = (pricing.props.plans as ListItem[]).map((plan, i) => ({
+    ...plan,
+    name: PLANS[i].name,
+    price: PLANS[i].price,
+    actionLink: { type: 'email', target: 'hello@example.com' }
+  }));
   for (const [i, plan] of PLANS.entries()) {
     const stored = (pricing.props.plans as ListItem[])[i];
-    if (stored.description !== plan.description || stored.actionLabel !== plan.action) throw new Error(`The default plan ${i + 1} has changed`);
+    if (stored.description !== plan.description || stored.actionLabel !== plan.action)
+      throw new Error(`The default plan ${i + 1} has changed`);
   }
   // Not connected to a form service, so on screen it says so (a message a handout leaves out).
   add('contact.form', {
     provider: 'endpoint',
     endpoint: '',
     submitLabel: SUBMIT,
-    fields: FIELDS.map((label, i) => ({ id: `f${i}`, label, name: '', type: i === 3 ? 'textarea' : 'text', required: i < 2, placeholder: '' }))
+    fields: FIELDS.map((label, i) => ({
+      id: `f${i}`,
+      label,
+      name: '',
+      type: i === 3 ? 'textarea' : 'text',
+      required: i < 2,
+      placeholder: ''
+    }))
   });
   const plain = add('layout.section', {});
   const text = (id: string, tag: 'h2' | 'p', value: string): GraphNode => ({ id, kind: 'text', tag, text: value });
   // A heading and its text. (Chromium can still part a heading from a lone last line when the section's bottom
   // padding no longer fits on the sheet: it does not move the padded section on to the next sheet instead.)
-  const children = [text('n-plain-heading', 'h2', PLAIN_HEADING), text('n-plain-text', 'p', PLAIN_TEXT), text('n-plain-more', 'p', PLAIN_MORE)];
+  const children = [
+    text('n-plain-heading', 'h2', PLAIN_HEADING),
+    text('n-plain-text', 'p', PLAIN_TEXT),
+    text('n-plain-more', 'p', PLAIN_MORE)
+  ];
   plain.slots = { content: children.map((c) => c.id) };
   for (const child of children) contact.nodes[child.id] = child;
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
   header.props = { ...header.props, ctaLabel: HEADER_ACTION, ctaLink: { type: 'email', target: 'hello@example.com' }, showSearch: true };
   // The starter dates its copyright from the clock; the test needs the same text every year.
   const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
-  footer.props = { ...footer.props, copyright: COPYRIGHT, links: FOOTER_LINKS, social: FOOTER_SOCIAL, legal: FOOTER_LEGAL, contact: FOOTER_CONTACT };
+  footer.props = {
+    ...footer.props,
+    copyright: COPYRIGHT,
+    links: FOOTER_LINKS,
+    social: FOOTER_SOCIAL,
+    legal: FOOTER_LEGAL,
+    contact: FOOTER_CONTACT
+  };
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   return { files, css, pageFile: pageFile(contact) };
@@ -149,7 +216,10 @@ function exportedSite() {
 async function bundleSite(files: Map<string, string>, page: string): Promise<string> {
   const src = new Map<string, string>();
   for (const [path, text] of files) src.set(`\0site/${path}`, text);
-  src.set('\0site/Entry.svelte', `<script>import Layout from './src/routes/+layout.svelte'; import Page from './${page}';</script><Layout><Page /></Layout>`);
+  src.set(
+    '\0site/Entry.svelte',
+    `<script>import Layout from './src/routes/+layout.svelte'; import Page from './${page}';</script><Layout><Page /></Layout>`
+  );
   const entry = [
     "import { flushSync, mount } from 'svelte';",
     "import Entry from '\0site/Entry.svelte';",
@@ -176,8 +246,10 @@ async function bundleSite(files: Map<string, string>, page: string): Promise<str
           if (id === '\0entry') return entry;
           if (id === '\0empty') return '';
           if (id === '\0$app/paths') return 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;';
-          if (id === '\0$app/state') return 'export const page = { route: { id: "/contact" }, url: new URL("https://site.test/contact/") };';
-          if (id === '\0$app/navigation') return 'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}';
+          if (id === '\0$app/state')
+            return 'export const page = { route: { id: "/contact" }, url: new URL("https://site.test/contact/") };';
+          if (id === '\0$app/navigation')
+            return 'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}';
           const text = src.get(id);
           if (text === undefined) return null;
           return id.endsWith('.svelte') ? compile(text, { filename: id.slice(1), generate: 'client', css: 'injected' }).js.code : text;
@@ -202,7 +274,8 @@ async function openSite(browser: Browser, open: number[], width = 1280): Promise
   context.setDefaultTimeout(15_000);
   const page = await context.newPage();
   await page.route(`${ORIGIN}/**`, (route) => {
-    if (new URL(route.request().url()).pathname === '/site.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: code });
+    if (new URL(route.request().url()).pathname === '/site.js')
+      return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: code });
     return route.fulfill({
       contentType: 'text/html; charset=utf-8',
       body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${site.css}</style></head><body><div id="app" style="display: contents"></div><script src="/site.js"></script><script>mountSite()</script></body></html>`
@@ -218,7 +291,8 @@ const openStates = (page: Page) => page.evaluate<boolean[]>(`[...document.queryS
 const expected = (open: number[]) => QUESTIONS.map((_, i) => open.includes(i));
 
 /** Prints the page as Chrome's A4 print does by default (0.4 inch margins, no background graphics). */
-const printPdf = (page: Page) => page.pdf({ format: 'A4', margin: { top: '0.4in', right: '0.4in', bottom: '0.4in', left: '0.4in' }, printBackground: false });
+const printPdf = (page: Page) =>
+  page.pdf({ format: 'A4', margin: { top: '0.4in', right: '0.4in', bottom: '0.4in', left: '0.4in' }, printBackground: false });
 /** Each printed sheet's text. */
 const print = async (page: Page) => pdfPages(await printPdf(page));
 
@@ -231,7 +305,10 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
   let browser: Browser;
 
   beforeAll(async () => {
-    const [code, launched] = await Promise.allSettled([bundled(), chromium.launch({ headless: true, executablePath: chromium.executablePath(), timeout: 30_000 })]);
+    const [code, launched] = await Promise.allSettled([
+      bundled(),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath(), timeout: 30_000 })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (code.status === 'rejected') throw code.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -245,32 +322,36 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
     ['every question closed', []],
     ['only the first question open', [0]],
     ['every question open', [0, 1, 2, 3]]
-  ] as Array<[string, number[]]>)('prints every FAQ answer with %s, and leaves the questions as the visitor left them', async (_label, open) => {
-    const page = await openSite(browser, open);
-    try {
-      expect(await openStates(page)).toEqual(expected(open));
-      // Records every change to a question's open state from here on, including any made only while printing.
-      await page.evaluate(`(() => {
+  ] as Array<[string, number[]]>)(
+    'prints every FAQ answer with %s, and leaves the questions as the visitor left them',
+    async (_label, open) => {
+      const page = await openSite(browser, open);
+      try {
+        expect(await openStates(page)).toEqual(expected(open));
+        // Records every change to a question's open state from here on, including any made only while printing.
+        await page.evaluate(`(() => {
         window.openWrites = [];
         new MutationObserver((records) => window.openWrites.push(...records.map((r) => r.target.open))).observe(document.body, { subtree: true, attributeFilter: ['open'] });
       })()`);
-      const sheets = await print(page);
-      for (const [question, answer] of QUESTIONS) {
-        expect(sheetsWith(sheets, question), question).toHaveLength(1);
-        expect(sheetsWith(sheets, answer), answer).toEqual(sheetsWith(sheets, question));
+        const sheets = await print(page);
+        for (const [question, answer] of QUESTIONS) {
+          expect(sheetsWith(sheets, question), question).toHaveLength(1);
+          expect(sheetsWith(sheets, answer), answer).toEqual(sheetsWith(sheets, question));
+        }
+        // Printing (and so closing the print dialog, printed or cancelled) changes no question's open state.
+        expect(await openStates(page)).toEqual(expected(open));
+        // Nor does the print preview switching to print media and back.
+        await page.emulateMedia({ media: 'print' });
+        expect(await openStates(page)).toEqual(expected(open));
+        await page.emulateMedia({ media: null });
+        expect(await openStates(page)).toEqual(expected(open));
+        expect(await page.evaluate('window.openWrites')).toEqual([]);
+      } finally {
+        await page.context().close();
       }
-      // Printing (and so closing the print dialog, printed or cancelled) changes no question's open state.
-      expect(await openStates(page)).toEqual(expected(open));
-      // Nor does the print preview switching to print media and back.
-      await page.emulateMedia({ media: 'print' });
-      expect(await openStates(page)).toEqual(expected(open));
-      await page.emulateMedia({ media: null });
-      expect(await openStates(page)).toEqual(expected(open));
-      expect(await page.evaluate('window.openWrites')).toEqual([]);
-    } finally {
-      await page.context().close();
-    }
-  }, 60_000);
+    },
+    60_000
+  );
 
   it('keeps the contact details and leaves out controls that only work on screen', async () => {
     const page = await openSite(browser, []);
@@ -290,9 +371,18 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
       for (const value of [...CONTACT_VALUES, 'studio@example.com']) expect(text, value).toContain(squash(value));
       for (const field of FIELDS) expect(text, field).toContain(squash(field));
       for (const plan of PLANS) expect(text, plan.action).toContain(squash(plan.action));
-      const controls = [SUBMIT, HEADER_ACTION, 'Send the request', 'Submit the request', 'Clear the request', 'Reset the request', 'Request a callback', 'Menu', NOT_CONNECTED];
-      for (const control of controls)
-        expect(text, control).not.toContain(squash(control));
+      const controls = [
+        SUBMIT,
+        HEADER_ACTION,
+        'Send the request',
+        'Submit the request',
+        'Clear the request',
+        'Reset the request',
+        'Request a callback',
+        'Menu',
+        NOT_CONNECTED
+      ];
+      for (const control of controls) expect(text, control).not.toContain(squash(control));
     } finally {
       await page.context().close();
     }
@@ -320,7 +410,8 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
       await page.emulateMedia({ media: null });
       const text = squash((await print(page)).join('\n'));
       for (const kept of [...FOOTER_CONTACT.map((c) => c.label), COPYRIGHT]) expect(text, kept).toContain(squash(kept));
-      for (const left of [...FOOTER_LINKS.map((l) => l.label), ...FOOTER_LEGAL.map((l) => l.label)]) expect(text, left).not.toContain(squash(left));
+      for (const left of [...FOOTER_LINKS.map((l) => l.label), ...FOOTER_LEGAL.map((l) => l.label)])
+        expect(text, left).not.toContain(squash(left));
     } finally {
       await page.context().close();
     }
@@ -397,17 +488,22 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
   }, 60_000);
 
   // Release gap: the release's FAQ draws its open/close icon as faq__icon, inside faq__mark, which the base CSS print rule for a FAQ's toggle icon (details > summary [class$='__toggle-icon']) does not match, so the icons print.
-  it.fails('hides the FAQ’s toggle icons in print', async () => {
-    const page = await openSite(browser, []);
-    try {
-      const icons = () => page.evaluate<string[]>(`[...document.querySelectorAll('section.faq .faq__icon')].map((el) => getComputedStyle(el).display)`);
-      expect(await icons()).toHaveLength(QUESTIONS.length);
-      await page.emulateMedia({ media: 'print' });
-      expect(await icons()).toEqual(QUESTIONS.map(() => 'none'));
-    } finally {
-      await page.context().close();
-    }
-  }, 60_000);
+  it.fails(
+    'hides the FAQ’s toggle icons in print',
+    async () => {
+      const page = await openSite(browser, []);
+      try {
+        const icons = () =>
+          page.evaluate<string[]>(`[...document.querySelectorAll('section.faq .faq__icon')].map((el) => getComputedStyle(el).display)`);
+        expect(await icons()).toHaveLength(QUESTIONS.length);
+        await page.emulateMedia({ media: 'print' });
+        expect(await icons()).toEqual(QUESTIONS.map(() => 'none'));
+      } finally {
+        await page.context().close();
+      }
+    },
+    60_000
+  );
 
   it('prints the whole of a closed answer longer than a sheet', async () => {
     const page = await openSite(browser, []);
@@ -466,7 +562,10 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
         const sheet = sheets.find((s) => s.runs.some(shows));
         expect(sheet, text).toBeDefined();
         const runs = sheet!.runs.filter(shows);
-        expect(runs.map((run) => run.fill), text).toEqual([color]);
+        expect(
+          runs.map((run) => run.fill),
+          text
+        ).toEqual([color]);
         expect([...sheet!.fills], text).toContain(background);
       }
     } finally {
@@ -478,7 +577,10 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
    * Moves a page break through the section at `root`, checking at each step that plans, the form, questions and the
    * `headings` given are each whole on a sheet (all of them but the headings, `rest`, unless left out).
    */
-  const keepsWhole = async (root: string, { headings = HEADINGS, rest = true }: { headings?: Array<[string, string]>; rest?: boolean } = {}) => {
+  const keepsWhole = async (
+    root: string,
+    { headings = HEADINGS, rest = true }: { headings?: Array<[string, string]>; rest?: boolean } = {}
+  ) => {
     // One question open and the rest closed, as a visitor might leave them.
     const page = await openSite(browser, [1]);
     try {
@@ -517,17 +619,28 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
     }
   };
   for (const [name, root] of SECTIONS)
-    it(`keeps plans, the form, questions and headings whole on a sheet as a page break moves through ${name}`, () => keepsWhole(root, name === 'the FAQ' ? { headings: HEADINGS.filter(([h]) => h !== FAQ_HEADING) } : {}), 120_000);
+    it(
+      `keeps plans, the form, questions and headings whole on a sheet as a page break moves through ${name}`,
+      () => keepsWhole(root, name === 'the FAQ' ? { headings: HEADINGS.filter(([h]) => h !== FAQ_HEADING) } : {}),
+      120_000
+    );
 
   // Release gap: the release's FAQ does not keep its heading with its first question when printed: a page break moving through the FAQ falls between them.
-  it.fails('keeps the FAQ’s heading on a sheet with its first question as a page break moves through the FAQ', () => keepsWhole('section.faq', { headings: HEADINGS.filter(([h]) => h === FAQ_HEADING), rest: false }), 120_000);
+  it.fails(
+    'keeps the FAQ’s heading on a sheet with its first question as a page break moves through the FAQ',
+    () => keepsWhole('section.faq', { headings: HEADINGS.filter(([h]) => h === FAQ_HEADING), rest: false }),
+    120_000
+  );
 });
 
 describe.each(ENGINES.filter(([name]) => name === 'webkit'))('printing a Foundation page in %s', (_name, engine) => {
   let browser: Browser;
 
   beforeAll(async () => {
-    const [code, launched] = await Promise.allSettled([bundled(), engine.launch({ headless: true, executablePath: engine.executablePath(), timeout: 30_000 })]);
+    const [code, launched] = await Promise.allSettled([
+      bundled(),
+      engine.launch({ headless: true, executablePath: engine.executablePath(), timeout: 30_000 })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (code.status === 'rejected') throw code.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -540,7 +653,10 @@ describe.each(ENGINES.filter(([name]) => name === 'webkit'))('printing a Foundat
   it('shows every FAQ answer under print media with only the first question open, and keeps that state', async () => {
     const page = await openSite(browser, [0]);
     try {
-      const visible = () => page.evaluate<boolean[]>("[...document.querySelectorAll('details > .faq__answer')].map((p) => p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && p.getBoundingClientRect().height > 0)");
+      const visible = () =>
+        page.evaluate<boolean[]>(
+          "[...document.querySelectorAll('details > .faq__answer')].map((p) => p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && p.getBoundingClientRect().height > 0)"
+        );
       expect(await visible()).toEqual(expected([0]));
       await page.emulateMedia({ media: 'print' });
       expect(await visible()).toEqual(QUESTIONS.map(() => true));

@@ -21,7 +21,11 @@ const zip = join(exportsDir, 'harbour-lane-studio-source.zip');
 
 /** The next native pickers answer with these paths, in order: the ZIP file, then where its copy goes. A picker nobody
  *  answered is closed and recorded, which the end of the script checks for. */
-const answerPickers = (paths) => answerChoosers(app, paths.map((p) => ({ dialog: 'open', paths: [p] })));
+const answerPickers = (paths) =>
+  answerChoosers(
+    app,
+    paths.map((p) => ({ dialog: 'open', paths: [p] }))
+  );
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 /** Every library file of a project, with its hash. */
@@ -36,7 +40,11 @@ const sentPages = sent.state.site.pageOrder.map((id) => sent.state.pages[id].rou
 const sentLibrary = library(sent.dir, sent);
 assert.ok(Object.keys(sentLibrary).length >= 3, `the Business starter brings its sample images (${Object.keys(sentLibrary).length})`);
 await answerChoosers(app, [{ dialog: 'save', path: zip }]);
-const exported = await withTimeout(win.evaluate(() => window.builder.project.exportSource('zip')), 120000, 'Source ZIP export');
+const exported = await withTimeout(
+  win.evaluate(() => window.builder.project.exportSource('zip')),
+  120000,
+  'Source ZIP export'
+);
 assert.equal(exported.ok, true, `source ZIP export succeeds: ${exported.message}`);
 const zipHash = sha(zip);
 await win.evaluate(() => window.builder.projects.close());
@@ -44,7 +52,10 @@ await win.waitForSelector('.welcome');
 
 step('the recipient opens the ZIP file from Welcome, chooses where it goes, and trusts it');
 await answerPickers([zip, recipient]);
-await win.getByRole('button', { name: /Open project/ }).first().click();
+await win
+  .getByRole('button', { name: /Open project/ })
+  .first()
+  .click();
 const trust = win.getByRole('dialog', { name: 'Trust this project?' });
 await trust.waitFor({ timeout: 30000 });
 assert.match(await trust.innerText(), new RegExp(name), 'the trust prompt names the project');
@@ -67,7 +78,11 @@ await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ time
 step('the working copy can be edited');
 const homeId = opened.state.site.homePageId;
 const renamed = await win.evaluate(
-  ({ pageId, rev }) => window.builder.project.apply({ operations: [{ type: 'page.update', pageId, description: 'Edited by the recipient' }], expectedRevision: rev }, { label: 'Describe home' }),
+  ({ pageId, rev }) =>
+    window.builder.project.apply(
+      { operations: [{ type: 'page.update', pageId, description: 'Edited by the recipient' }], expectedRevision: rev },
+      { label: 'Describe home' }
+    ),
   { pageId: homeId, rev: opened.revision }
 );
 assert.equal(renamed.ok, true, `the edit applies: ${JSON.stringify(renamed)}`);
@@ -85,8 +100,16 @@ await trust.getByRole('button', { name: 'Cancel' }).click();
 await trust.waitFor({ state: 'detached' });
 assert.equal((await snapshot()).dir, first, 'the first copy is still the project open');
 assert.equal(readFileSync(homeFile, 'utf8'), firstHome, 'the first copy keeps its edit');
-assert.doesNotMatch(readFileSync(join(second, 'siteorigin', 'pages', `${homeId}.json`), 'utf8'), /Edited by the recipient/, 'the second copy is the project as sent');
-assert.deepEqual(Object.fromEntries(Object.keys(sentLibrary).map((f) => [f, sha(join(second, f))])), sentLibrary, 'the second copy has every image too');
+assert.doesNotMatch(
+  readFileSync(join(second, 'siteorigin', 'pages', `${homeId}.json`), 'utf8'),
+  /Edited by the recipient/,
+  'the second copy is the project as sent'
+);
+assert.deepEqual(
+  Object.fromEntries(Object.keys(sentLibrary).map((f) => [f, sha(join(second, f))])),
+  sentLibrary,
+  'the second copy has every image too'
+);
 assert.deepEqual(library(first, opened), sentLibrary, 'the first copy keeps its images');
 
 step('cancelling while it unpacks leaves nothing behind');
@@ -112,7 +135,9 @@ await win.evaluate(() => window.builder.projects.recents());
 await app.evaluate(() => globalThis.__unpackGate.release());
 await unpacking.waitFor({ state: 'detached', timeout: 30000 });
 await app.evaluate(() => globalThis.__unpackGate.restore());
-await eventually(() => assert.deepEqual(readdirSync(recipient).sort(), ['harbour-lane-studio', 'harbour-lane-studio-2'], 'no third copy and no partial files'));
+await eventually(() =>
+  assert.deepEqual(readdirSync(recipient).sort(), ['harbour-lane-studio', 'harbour-lane-studio-2'], 'no third copy and no partial files')
+);
 assert.equal(await win.locator('.toast.error').count(), 0, 'a cancelled unpacking is no error');
 assert.equal(await trust.count(), 0, 'nothing is offered to trust');
 assert.equal((await snapshot()).dir, first, 'the first copy is still the project open');
@@ -131,7 +156,10 @@ if (zipTool.status === 0) {
   // It says to ask for the editable version, the way the sender's Export dialog names it.
   const explanation = win.locator('.toast.error', { hasText: 'holds the finished website for visitors' });
   await explanation.waitFor({ timeout: 30000 });
-  assert.match(await explanation.innerText(), /open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project/);
+  assert.match(
+    await explanation.innerText(),
+    /open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project/
+  );
   assert.deepEqual(readdirSync(recipient).sort(), ['harbour-lane-studio', 'harbour-lane-studio-2'], 'nothing is unpacked');
 } else console.log('(no zip command here: skipping the website ZIP)');
 

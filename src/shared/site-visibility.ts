@@ -19,7 +19,12 @@ export type SiteVisibilityMode = 'public' | HoldingMode | 'password';
 export const SITE_VISIBILITY_MODES: readonly SiteVisibilityMode[] = ['public', ...HOLDING_MODES, 'password'];
 
 /** Each mode's name, as the section, its closed heading and the export's status line say it. */
-export const SITE_VISIBILITY_LABELS: Record<SiteVisibilityMode, string> = { public: 'Public', 'coming-soon': 'Coming soon', maintenance: 'Maintenance', password: 'Password protected' };
+export const SITE_VISIBILITY_LABELS: Record<SiteVisibilityMode, string> = {
+  public: 'Public',
+  'coming-soon': 'Coming soon',
+  maintenance: 'Maintenance',
+  password: 'Password protected'
+};
 
 /** The longest holding page title and message the section and the operation take. */
 export const HOLDING_TITLE_MAX = 120;
@@ -64,7 +69,10 @@ export function ownHoldingText(site: Partial<VisibilityFields> | undefined): { t
  * What the holding page says in `mode` (the site's own mode by default; the lock page's in Password protected): the
  * author's words, or the mode's defaults.
  */
-export function holdingText(site: Partial<VisibilityFields> | undefined, mode: ShownPageMode = shownPageMode(site) ?? 'coming-soon'): { title: string; message: string } {
+export function holdingText(
+  site: Partial<VisibilityFields> | undefined,
+  mode: ShownPageMode = shownPageMode(site) ?? 'coming-soon'
+): { title: string; message: string } {
   const own = ownHoldingText(site);
   const fallback = HOLDING_DEFAULTS[mode];
   return { title: own.title.trim() || fallback.title, message: own.message.trim() || fallback.message };
@@ -110,7 +118,8 @@ export type HoldingServer = 'static' | 'node' | 'vercel' | 'netlify' | 'cloudfla
  * Where a site published straight to `provider` the `mode` way is answered: the author's own web server serves a static
  * site's plain files (#2659), and runs a full site as a Node.js server in an app (#3339).
  */
-export const holdingServerOf = (provider: 'vercel' | 'netlify' | 'cloudflare' | 'web-server', mode: 'static' | 'full'): HoldingServer => (provider !== 'web-server' ? provider : mode === 'full' ? 'node' : 'static');
+export const holdingServerOf = (provider: 'vercel' | 'netlify' | 'cloudflare' | 'web-server', mode: 'static' | 'full'): HoldingServer =>
+  provider !== 'web-server' ? provider : mode === 'full' ? 'node' : 'static';
 
 /** How long a site in Maintenance asks search engines to wait before they come back (Retry-After, in seconds). */
 export const MAINTENANCE_RETRY_AFTER = 3600;
@@ -199,9 +208,16 @@ const toB64Url = (bytes: Uint8Array) => {
  * Hash `password` as the project keeps it, with WebCrypto (the editor and the main process alike). The password itself
  * goes nowhere else.
  */
-export async function hashSitePassword(password: string, salt: Uint8Array = crypto.getRandomValues(new Uint8Array(PASSWORD_SALT_BYTES))): Promise<SitePassword> {
+export async function hashSitePassword(
+  password: string,
+  salt: Uint8Array = crypto.getRandomValues(new Uint8Array(PASSWORD_SALT_BYTES))
+): Promise<SitePassword> {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(salt), iterations: PASSWORD_ITERATIONS }, key, PASSWORD_HASH_BYTES * 8);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(salt), iterations: PASSWORD_ITERATIONS },
+    key,
+    PASSWORD_HASH_BYTES * 8
+  );
   return { iterations: PASSWORD_ITERATIONS, salt: toB64Url(salt), hash: toB64Url(new Uint8Array(bits)) };
 }
 
@@ -215,12 +231,14 @@ export type PasswordHost = 'vercel' | 'netlify';
 export const PASSWORD_HOST_GUIDES: Record<PasswordHost, { label: string; steps: string; url: string }> = {
   vercel: {
     label: 'Vercel',
-    steps: 'In the project’s Settings, open Deployment Protection. Turn on Password Protection (one password for visitors) or Vercel Authentication (only people with access through Vercel), and set it to cover All Deployments: Standard Protection leaves the production address open. What it costs depends on your plan.',
+    steps:
+      'In the project’s Settings, open Deployment Protection. Turn on Password Protection (one password for visitors) or Vercel Authentication (only people with access through Vercel), and set it to cover All Deployments: Standard Protection leaves the production address open. What it costs depends on your plan.',
     url: 'https://vercel.com/docs/deployment-protection'
   },
   netlify: {
     label: 'Netlify',
-    steps: 'In the project’s configuration, under General › Visitor access, turn on password protection for production as well as previews: protecting previews alone leaves the live site open. It needs a paid plan.',
+    steps:
+      'In the project’s configuration, under General › Visitor access, turn on password protection for production as well as previews: protecting previews alone leaves the live site open. It needs a paid plan.',
     url: 'https://docs.netlify.com/manage/security/secure-access-to-sites/password-protection/'
   }
 };
@@ -238,10 +256,12 @@ export function passwordLeftToHost(site: Partial<Pick<SiteDoc, 'visibility' | 'd
 }
 
 /** That a static website checks no password, and what does, as Export says it. */
-export const STATIC_PASSWORD_NOTE = 'A static website is plain files, so it can’t check a password. Turn on password protection at your host, export the website for Cloudflare Pages, or build the site as a Node.js server.';
+export const STATIC_PASSWORD_NOTE =
+  'A static website is plain files, so it can’t check a password. Turn on password protection at your host, export the website for Cloudflare Pages, or build the site as a Node.js server.';
 
 /** What it costs to check the password on Cloudflare (#2619), said wherever it is offered there. */
-export const CLOUDFLARE_PASSWORD_COST = 'Every visit to a page or file runs the password check, which counts against Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers. Past that, visitors get an error page until the next day, unless the account is on Workers Paid.';
+export const CLOUDFLARE_PASSWORD_COST =
+  'Every visit to a page or file runs the password check, which counts against Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers. Past that, visitors get an error page until the next day, unless the account is on Workers Paid.';
 
 /**
  * Why the website can't be delivered as asked while it is Password protected (#2618, #2619), or null when it can: where
@@ -250,13 +270,20 @@ export const CLOUDFLARE_PASSWORD_COST = 'Every visit to a page or file runs the 
  * carries (#3101; one exported for any host leaves it to the host, passwordLeftToHost), a Node.js server export, a
  * publish to `host`, or a publication to a Git repository a host builds from.
  */
-export function passwordDeliveryStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password' | 'deployTarget'>> | undefined, how: 'static' | 'node' | 'host' | 'git', host?: HostingProviderId): string | null {
+export function passwordDeliveryStop(
+  site: Partial<Pick<SiteDoc, 'visibility' | 'password' | 'deployTarget'>> | undefined,
+  how: 'static' | 'node' | 'host' | 'git',
+  host?: HostingProviderId
+): string | null {
   if (!passwordProtected(site)) return null;
   if (how === 'host' && host !== 'cloudflare')
     return `Password protected is on, but SiteOrigin Builder can’t check a password on ${host ? HOSTING_PROVIDER_LABELS[host] : 'this host'} yet, so nothing was published. Publish to Cloudflare, export the site as a Node.js server, or make the site Public under Site visibility.`;
-  if (how === 'git') return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Publish it to Cloudflare from SiteOrigin Builder, export it as a Node.js server, or make the site Public under Site visibility.';
+  if (how === 'git')
+    return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Publish it to Cloudflare from SiteOrigin Builder, export it as a Node.js server, or make the site Public under Site visibility.';
   if (sitePassword(site)) return null;
-  return how === 'host' ? 'Password protected is on, but no password is set, so nothing was published. Set one under Site visibility, then publish again.' : 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
+  return how === 'host'
+    ? 'Password protected is on, but no password is set, so nothing was published. Set one under Site visibility, then publish again.'
+    : 'Password protected is on, but no password is set, so the site wasn’t exported. Set one under Site visibility, then export again.';
 }
 
 /**
@@ -264,10 +291,17 @@ export function passwordDeliveryStop(site: Partial<Pick<SiteDoc, 'visibility' | 
  * SiteOrigin Builder builds into the website (#2619), once one is set; Vercel and Netlify check it with their own
  * protection (#2620), so only once the author has confirmed it is on (`confirmed`). Any other host would put it live open.
  */
-export function passwordPublishStop(site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined, provider: HostingProviderId, label: string, confirmed: boolean): string | null {
+export function passwordPublishStop(
+  site: Partial<Pick<SiteDoc, 'visibility' | 'password'>> | undefined,
+  provider: HostingProviderId,
+  label: string,
+  confirmed: boolean
+): string | null {
   if (!passwordProtected(site)) return null;
   if (!isPasswordHost(provider)) return passwordDeliveryStop(site, 'host', provider);
-  return confirmed ? null : `Password protected is on, and only ${label}’s own protection can check a password for this website, so nothing was published. Turn it on at ${label}, confirm that under Publish to web, then publish again.`;
+  return confirmed
+    ? null
+    : `Password protected is on, and only ${label}’s own protection can check a password for this website, so nothing was published. Turn it on at ${label}, confirm that under Publish to web, then publish again.`;
 }
 
 /** What an export of a Password protected static website says with its files (#2620). */

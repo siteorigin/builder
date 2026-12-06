@@ -9,7 +9,20 @@
  * stopped one's process is gone (the stopped write ran in this test's own process, which is still running).
  */
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -48,16 +61,29 @@ const appLock = (pid: number, content: string, host = HOST) => {
 const text = (s: string) => new TextEncoder().encode(s);
 const decode = (b: Uint8Array) => new TextDecoder().decode(b);
 /** Every file under the project's own .git, with its bytes: it must be the same after everything. */
-const userGit = () => readdirSync(join(root, '.git'), { recursive: true }).map(String).sort().map((p) => [p, lstatSync(join(root, '.git', p)).isFile() ? readFileSync(join(root, '.git', p), 'utf8') : '/']);
+const userGit = () =>
+  readdirSync(join(root, '.git'), { recursive: true })
+    .map(String)
+    .sort()
+    .map((p) => [p, lstatSync(join(root, '.git', p)).isFile() ? readFileSync(join(root, '.git', p), 'utf8') : '/']);
 /** The objects the repository holds by name (not Git's temporary files). */
 const objects = () =>
   existsSync(join(gitdir(), 'objects'))
     ? readdirSync(join(gitdir(), 'objects'))
         .filter((d) => /^[0-9a-f]{2}$/.test(d))
-        .flatMap((d) => readdirSync(join(gitdir(), 'objects', d)).filter((f) => /^[0-9a-f]{38}$/.test(f)).map((f) => d + f))
+        .flatMap((d) =>
+          readdirSync(join(gitdir(), 'objects', d))
+            .filter((f) => /^[0-9a-f]{38}$/.test(f))
+            .map((f) => d + f)
+        )
         .sort()
     : [];
-const temporaries = () => (existsSync(join(gitdir(), 'objects')) ? readdirSync(join(gitdir(), 'objects'), { recursive: true }).map(String).filter((f) => f.includes('tmp_obj_')) : []);
+const temporaries = () =>
+  existsSync(join(gitdir(), 'objects'))
+    ? readdirSync(join(gitdir(), 'objects'), { recursive: true })
+        .map(String)
+        .filter((f) => f.includes('tmp_obj_'))
+    : [];
 /** A Git object's name, computed here rather than by the code under test. */
 const blobOid = (bytes: Uint8Array) => createHash('sha1').update(`blob ${bytes.byteLength}\0`).update(bytes).digest('hex');
 
@@ -69,7 +95,11 @@ function crashAt(point: FaultPoint) {
   return { fault, at };
 }
 
-async function snapshot(repo = openRepo(root), files: FileInput[] = [{ path: 'siteorigin/site.json', bytes: text('{"name":"Site"}\n') }], parents: string[] = []) {
+async function snapshot(
+  repo = openRepo(root),
+  files: FileInput[] = [{ path: 'siteorigin/site.json', bytes: text('{"name":"Site"}\n') }],
+  parents: string[] = []
+) {
   const tree = await repo.writeFiles(files);
   return repo.writeCommit({ tree, parents, author: APP, committer: APP, message: 'Saved version\n' });
 }
@@ -176,7 +206,13 @@ describe('writing and reading versions', () => {
     ]);
     const photoOid = blobOid(photo);
     expect(objects()).toContain(photoOid);
-    const commit = await repo.writeCommit({ tree, parents: [], author: APP, committer: { ...APP, timestamp: APP.timestamp + 1, timezoneOffset: -600 }, message: 'Saved version\n' });
+    const commit = await repo.writeCommit({
+      tree,
+      parents: [],
+      author: APP,
+      committer: { ...APP, timestamp: APP.timestamp + 1, timezoneOffset: -600 },
+      message: 'Saved version\n'
+    });
     // A fresh repository object is a restarted worker: everything is read back from the disk, through the commit.
     const again = openRepo(root);
     for (const f of files) {
@@ -209,10 +245,14 @@ describe('writing and reading versions', () => {
     expect(after.length).toBe(before.length);
     writeFileSync(join(root, 'static', 'assets', 'photo.jpg'), after);
     const held = objects();
-    await expect(repo.writeFiles([{ path: 'static/assets/photo.jpg', source: 'static/assets/photo.jpg', sha256 }])).rejects.toMatchObject({ code: 'changed' });
+    await expect(repo.writeFiles([{ path: 'static/assets/photo.jpg', source: 'static/assets/photo.jpg', sha256 }])).rejects.toMatchObject({
+      code: 'changed'
+    });
     expect(objects()).toEqual(held);
     expect(objects()).not.toContain(blobOid(after));
-    await expect(repo.writeFiles([{ path: 'x', source: 'static/assets/photo.jpg', sha256: 'not-a-hash' }])).rejects.toMatchObject({ code: 'invalid' });
+    await expect(repo.writeFiles([{ path: 'x', source: 'static/assets/photo.jpg', sha256: 'not-a-hash' }])).rejects.toMatchObject({
+      code: 'invalid'
+    });
   });
 
   it('writes again an object it would reuse when the copy there is damaged, and keeps a file’s executable mode (#1153)', async () => {
@@ -228,13 +268,18 @@ describe('writing and reading versions', () => {
     const again = openRepo(root);
     expect(await again.writeFiles([{ path: 'static/photo.jpg', bytes }])).toBe(tree);
     expect(Buffer.from(await again.readBlob(tree, 'static/photo.jpg')).equals(Buffer.from(bytes))).toBe(true);
-    const run = await again.writeFiles([{ path: 'scripts/run.sh', bytes: text('#!/bin/sh'), mode: '100755' }, { path: 'scripts/notes.txt', bytes: text('notes') }]);
+    const run = await again.writeFiles([
+      { path: 'scripts/run.sh', bytes: text('#!/bin/sh'), mode: '100755' },
+      { path: 'scripts/notes.txt', bytes: text('notes') }
+    ]);
     const [scripts] = await again.readTree(run);
     expect((await again.readTree(scripts.oid)).map((e) => [e.path, e.mode])).toEqual([
       ['notes.txt', '100644'],
       ['run.sh', '100755']
     ]);
-    await expect(again.writeFiles([{ path: 'x', bytes: text('x'), mode: '120000' as '100644' }])).rejects.toMatchObject({ code: 'invalid' });
+    await expect(again.writeFiles([{ path: 'x', bytes: text('x'), mode: '120000' as '100644' }])).rejects.toMatchObject({
+      code: 'invalid'
+    });
     // Whole, but other content under its name (it inflates, and is still not this object): written again too, by the
     // same worker that found it whole before, since the file is not the one it read back then.
     writeFileSync(path, deflateSync(Buffer.from('blob 5\0other')));
@@ -279,7 +324,9 @@ describe('writing and reading versions', () => {
     expect(await reopened.resolveRef(VERSIONS_BRANCH)).toBe(commits[0]);
     // At most the limit asked for, and never more than the repository's own.
     expect((await reopened.listCommits(VERSIONS_BRANCH, 10)).map((c) => c.oid)).toEqual(commits.slice(0, 3));
-    expect((await reopened.listCommits(VERSIONS_BRANCH, 1)).map((c) => [c.oid, c.parents, c.message])).toEqual([[commits[0], [commits[1]], 'Fourth\n']]);
+    expect((await reopened.listCommits(VERSIONS_BRANCH, 1)).map((c) => [c.oid, c.parents, c.message])).toEqual([
+      [commits[0], [commits[1]], 'Fourth\n']
+    ]);
     expect((await reopened.listCommits(PUBLISH, 10)).map((c) => [c.oid, c.parents])).toEqual([[publish, []]]);
     expect(readFileSync(join(gitdir(), 'refs', 'heads', 'siteorigin-versions'), 'utf8')).toBe(`${commits[0]}\n`);
   });
@@ -312,18 +359,29 @@ describe('writing and reading versions', () => {
     const tree = await repo.writeFiles([{ path: 'a.txt', bytes: text('a') }]);
     const blob = blobOid(text('a'));
     const missing = 'a'.repeat(40);
-    const commit = (c: Partial<Parameters<typeof repo.writeCommit>[0]>) => repo.writeCommit({ tree, parents: [], author: APP, committer: APP, message: 'x', ...c });
+    const commit = (c: Partial<Parameters<typeof repo.writeCommit>[0]>) =>
+      repo.writeCommit({ tree, parents: [], author: APP, committer: APP, message: 'x', ...c });
     await expect(commit({ tree: missing })).rejects.toMatchObject({ code: 'not-found' });
     await expect(commit({ tree: blob })).rejects.toMatchObject({ code: 'not-found' });
     await expect(commit({ parents: [missing] })).rejects.toMatchObject({ code: 'not-found' });
     await expect(commit({ parents: [tree] })).rejects.toMatchObject({ code: 'not-found' });
     await expect(commit({ parents: Array.from({ length: 9 }, () => missing) })).rejects.toMatchObject({ code: 'invalid' });
-    for (const bad of [{ email: 'a>b' }, { name: 'A\rB' }, { name: 'A B' }, { name: 'A B' }, { name: '  ' }, { timestamp: 1.5 }, { timezoneOffset: 24 * 60 + 1 }]) {
+    for (const bad of [
+      { email: 'a>b' },
+      { name: 'A\rB' },
+      { name: 'A B' },
+      { name: 'A B' },
+      { name: '  ' },
+      { timestamp: 1.5 },
+      { timezoneOffset: 24 * 60 + 1 }
+    ]) {
       await expect(commit({ author: { ...APP, ...bad } }), JSON.stringify(bad)).rejects.toMatchObject({ code: 'invalid' });
       await expect(commit({ committer: { ...APP, ...bad } }), JSON.stringify(bad)).rejects.toMatchObject({ code: 'invalid' });
     }
     await expect(commit({ message: 'a\0b' })).rejects.toMatchObject({ code: 'invalid' });
-    await expect(openRepo(root, { limits: { maxMessageBytes: 10 } }).writeCommit({ tree, parents: [], author: APP, committer: APP, message: 'éééééé' })).rejects.toMatchObject({ code: 'too-large' });
+    await expect(
+      openRepo(root, { limits: { maxMessageBytes: 10 } }).writeCommit({ tree, parents: [], author: APP, committer: APP, message: 'éééééé' })
+    ).rejects.toMatchObject({ code: 'too-large' });
     await expect(commit({ tree: 'HEAD' })).rejects.toMatchObject({ code: 'invalid' });
     await expect(repo.advanceRef(VERSIONS_BRANCH, tree, null)).rejects.toMatchObject({ code: 'not-found' });
     await expect(repo.advanceRef(VERSIONS_BRANCH, missing, null)).rejects.toMatchObject({ code: 'not-found' });
@@ -356,21 +414,92 @@ describe('refusing what a version cannot hold, before writing anything', () => {
     ['a NUL', [{ path: 'a\0b', bytes: text('x') }], 'invalid'],
     ['a broken character', [{ path: '\ud800.txt', bytes: text('x') }], 'invalid'],
     ['an empty part', [{ path: 'static//a.txt', bytes: text('x') }], 'invalid'],
-    ['the same file twice', [{ path: 'a.txt', bytes: text('x') }, { path: 'a.txt', bytes: text('y') }], 'invalid'],
-    ['two spellings a Mac would make one file', [{ path: 'static/Logo.png', bytes: text('x') }, { path: 'static/logo.png', bytes: text('y') }], 'invalid'],
-    ['two spellings a Mac would make one folder', [{ path: 'Logo/x', bytes: text('x') }, { path: 'logo/y', bytes: text('y') }], 'invalid'],
-    ['two Unicode spellings of one name', [{ path: 'café.txt', bytes: text('x') }, { path: 'café.txt', bytes: text('y') }], 'invalid'],
-    ['two Unicode spellings of one folder', [{ path: 'café/x', bytes: text('x') }, { path: 'café/y', bytes: text('y') }], 'invalid'],
-    ['two Greek sigmas', [{ path: 'σ.txt', bytes: text('x') }, { path: 'ς.txt', bytes: text('y') }], 'invalid'],
-    ['a name and the same with a trailing dot', [{ path: 'logo', bytes: text('x') }, { path: 'logo.', bytes: text('y') }], 'invalid'],
-    ['a file where a folder is', [{ path: 'static', bytes: text('x') }, { path: 'static/a.txt', bytes: text('y') }], 'invalid'],
-    ['a folder where a file is', [{ path: 'static/a.txt', bytes: text('y') }, { path: 'static', bytes: text('x') }], 'invalid'],
+    [
+      'the same file twice',
+      [
+        { path: 'a.txt', bytes: text('x') },
+        { path: 'a.txt', bytes: text('y') }
+      ],
+      'invalid'
+    ],
+    [
+      'two spellings a Mac would make one file',
+      [
+        { path: 'static/Logo.png', bytes: text('x') },
+        { path: 'static/logo.png', bytes: text('y') }
+      ],
+      'invalid'
+    ],
+    [
+      'two spellings a Mac would make one folder',
+      [
+        { path: 'Logo/x', bytes: text('x') },
+        { path: 'logo/y', bytes: text('y') }
+      ],
+      'invalid'
+    ],
+    [
+      'two Unicode spellings of one name',
+      [
+        { path: 'café.txt', bytes: text('x') },
+        { path: 'café.txt', bytes: text('y') }
+      ],
+      'invalid'
+    ],
+    [
+      'two Unicode spellings of one folder',
+      [
+        { path: 'café/x', bytes: text('x') },
+        { path: 'café/y', bytes: text('y') }
+      ],
+      'invalid'
+    ],
+    [
+      'two Greek sigmas',
+      [
+        { path: 'σ.txt', bytes: text('x') },
+        { path: 'ς.txt', bytes: text('y') }
+      ],
+      'invalid'
+    ],
+    [
+      'a name and the same with a trailing dot',
+      [
+        { path: 'logo', bytes: text('x') },
+        { path: 'logo.', bytes: text('y') }
+      ],
+      'invalid'
+    ],
+    [
+      'a file where a folder is',
+      [
+        { path: 'static', bytes: text('x') },
+        { path: 'static/a.txt', bytes: text('y') }
+      ],
+      'invalid'
+    ],
+    [
+      'a folder where a file is',
+      [
+        { path: 'static/a.txt', bytes: text('y') },
+        { path: 'static', bytes: text('x') }
+      ],
+      'invalid'
+    ],
     ['a file outside the project', [{ path: 'x', source: '../x' }], 'invalid'],
     ['a project file through a parent folder', [{ path: 'x', source: 'static/../present.txt' }], 'invalid'],
     ['the project’s .git as a file', [{ path: 'x', source: '.git/config' }], 'invalid'],
     ['a missing file', [{ path: 'x', source: 'static/missing.png' }], 'not-found'],
     ['a file over the limit', [{ path: 'big.bin', bytes: new Uint8Array(2049) }], 'too-large'],
-    ['files over the limit together', [{ path: 'a.bin', bytes: new Uint8Array(1500) }, { path: 'b.bin', bytes: new Uint8Array(1500) }, { path: 'c.bin', bytes: new Uint8Array(1500) }], 'too-large'],
+    [
+      'files over the limit together',
+      [
+        { path: 'a.bin', bytes: new Uint8Array(1500) },
+        { path: 'b.bin', bytes: new Uint8Array(1500) },
+        { path: 'c.bin', bytes: new Uint8Array(1500) }
+      ],
+      'too-large'
+    ],
     ['too many files', Array.from({ length: 5 }, (_, i) => ({ path: `f${i}`, bytes: text('x') })), 'too-large'],
     ['too long a path', [{ path: 'é'.repeat(51), bytes: text('x') }], 'too-large'],
     ['too deep a path', [{ path: Array.from({ length: 9 }, () => 'd').join('/'), bytes: text('x') }], 'too-large']
@@ -379,7 +508,10 @@ describe('refusing what a version cannot hold, before writing anything', () => {
     await openRepo(root).init();
     // A good file first: it is not written either, nor is anything read or staged.
     let reached = false;
-    const watched = openRepo(root, { limits: { maxBlobBytes: 2048, maxTotalBytes: 4000, maxEntries: 5, maxPathBytes: 101, maxDepth: 8 }, fault: () => void (reached = true) });
+    const watched = openRepo(root, {
+      limits: { maxBlobBytes: 2048, maxTotalBytes: 4000, maxEntries: 5, maxPathBytes: 101, maxDepth: 8 },
+      fault: () => void (reached = true)
+    });
     const held = objects();
     await expect(watched.writeFiles([{ path: 'first.txt', bytes: text('written first?') }, ...files])).rejects.toMatchObject({ code });
     expect(reached).toBe(false);
@@ -412,7 +544,12 @@ describe('refusing what a version cannot hold, before writing anything', () => {
     let checked = false;
     const watched = openRepo(root, { limits: { maxBlobBytes: 1024 }, fault: (p) => void (p === 'files-checked' && (checked = true)) });
     const held = objects();
-    await expect(watched.writeFiles([{ path: 'first.txt', bytes: text('first') }, { path: 'static/huge.mp4', source: 'static/huge.mp4' }])).rejects.toMatchObject({ code: 'too-large' });
+    await expect(
+      watched.writeFiles([
+        { path: 'first.txt', bytes: text('first') },
+        { path: 'static/huge.mp4', source: 'static/huge.mp4' }
+      ])
+    ).rejects.toMatchObject({ code: 'too-large' });
     expect(checked).toBe(false);
     await expect(repo.writeBlob({ source: 'static/huge.mp4' })).rejects.toMatchObject({ code: 'too-large' });
     expect(objects()).toEqual(held);
@@ -504,10 +641,16 @@ describe('moving a branch', () => {
       await one.advanceRef(VERSIONS_BRANCH, base, null);
       const x = await snapshot(one, [{ path: 'x', bytes: text('x') }], [base]);
       const y = await snapshot(one, [{ path: 'y', bytes: text('y') }], [base]);
-      const results = await Promise.allSettled([one.advanceRef(VERSIONS_BRANCH, x, base), second(one).advanceRef(VERSIONS_BRANCH, y, base)]);
+      const results = await Promise.allSettled([
+        one.advanceRef(VERSIONS_BRANCH, x, base),
+        second(one).advanceRef(VERSIONS_BRANCH, y, base)
+      ]);
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       const winner = results[0].status === 'fulfilled' ? x : y;
-      expect((results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ code: 'conflict', actual: winner });
+      expect((results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({
+        code: 'conflict',
+        actual: winner
+      });
       expect(await openRepo(root).resolveRef(VERSIONS_BRANCH)).toBe(winner);
     }
   });
@@ -587,7 +730,9 @@ describe('moving a branch', () => {
       [999_999, 'ffffffff', RESTARTED]
     ] as const) {
       const held = appLock(pid, `${'c'.repeat(40)}\n`, host);
-      await expect(openRepo(root, { ...options, lockWaitMs: 100 }).advanceRef(VERSIONS_BRANCH, b, a)).rejects.toMatchObject({ code: 'locked' });
+      await expect(openRepo(root, { ...options, lockWaitMs: 100 }).advanceRef(VERSIONS_BRANCH, b, a)).rejects.toMatchObject({
+        code: 'locked'
+      });
       expect(existsSync(held)).toBe(true);
       expect(existsSync(refLock())).toBe(true);
       rmSync(refLock());
@@ -600,7 +745,10 @@ describe('moving a branch', () => {
     await repo.init();
     const a = await snapshot(repo);
     const b = await snapshot(repo, [{ path: 'b', bytes: text('b') }]);
-    writeFileSync(join(gitdir(), 'packed-refs'), `# pack-refs with: peeled fully-peeled sorted\n${b} refs/heads/siteorigin-other\n${a} ${VERSIONS_BRANCH}\n^${b}\n`);
+    writeFileSync(
+      join(gitdir(), 'packed-refs'),
+      `# pack-refs with: peeled fully-peeled sorted\n${b} refs/heads/siteorigin-other\n${a} ${VERSIONS_BRANCH}\n^${b}\n`
+    );
     expect(await repo.resolveRef(VERSIONS_BRANCH)).toBe(a);
     expect(await repo.resolveRef('refs/heads/siteorigin-other')).toBe(b);
     await expect(repo.advanceRef(VERSIONS_BRANCH, b, null)).rejects.toMatchObject({ code: 'conflict', actual: a });
@@ -621,7 +769,9 @@ describe('a write stopped part way', () => {
     const token = { cancelled: false };
     const files: FileInput[] = Array.from({ length: 5 }, (_, i) => ({ path: `f${i}.txt`, bytes: text(`file ${i}`) }));
     const written: string[] = [];
-    const cancelling = openRepo(root, { fault: (p, path) => void (p === 'file-written' && (written.push(path), (token.cancelled = true))) });
+    const cancelling = openRepo(root, {
+      fault: (p, path) => void (p === 'file-written' && (written.push(path), (token.cancelled = true)))
+    });
     await expect(cancelling.writeFiles(files, token)).rejects.toMatchObject({ code: 'cancelled' });
     // It stopped at the next file, and kept not even the one written before it, under any name.
     expect(written).toEqual(['f0.txt']);
@@ -638,7 +788,9 @@ describe('a write stopped part way', () => {
     const a = await snapshot(repo);
     const token = { cancelled: false };
     let lockHeld = '';
-    const cancelling = openRepo(root, { fault: (p, path) => void (p === 'lock-written' && ((lockHeld = readFileSync(path, 'utf8')), (token.cancelled = true))) });
+    const cancelling = openRepo(root, {
+      fault: (p, path) => void (p === 'lock-written' && ((lockHeld = readFileSync(path, 'utf8')), (token.cancelled = true)))
+    });
     await expect(cancelling.advanceRef(VERSIONS_BRANCH, a, null, token)).rejects.toMatchObject({ code: 'cancelled' });
     expect(lockHeld).toBe(`${a}\n`);
     await expect(repo.resolveRef(VERSIONS_BRANCH)).resolves.toBeNull();
@@ -715,14 +867,22 @@ describe('a write stopped part way', () => {
         if (p === 'object-written' && named++ === 1) throw new Error('the disk refused');
       }
     });
-    await expect(failing.writeFiles([{ path: 'a', bytes: text('a') }, { path: 'b', bytes: text('b') }])).rejects.toMatchObject({ code: 'failed' });
+    await expect(
+      failing.writeFiles([
+        { path: 'a', bytes: text('a') },
+        { path: 'b', bytes: text('b') }
+      ])
+    ).rejects.toMatchObject({ code: 'failed' });
     const left = objects();
     expect(left).toHaveLength(1);
     const path = join(gitdir(), 'objects', left[0].slice(0, 2), left[0].slice(2));
     const old = Date.now() / 1000 - 2 * 86_400;
     utimesSync(path, old, old);
     const started = Date.now();
-    await openRepo(root).writeFiles([{ path: 'a', bytes: text('a') }, { path: 'b', bytes: text('b') }]);
+    await openRepo(root).writeFiles([
+      { path: 'a', bytes: text('a') },
+      { path: 'b', bytes: text('b') }
+    ]);
     expect(statSync(path).mtimeMs).toBeGreaterThanOrEqual(started - 1000);
     expect(temporaries()).toEqual([]);
   });

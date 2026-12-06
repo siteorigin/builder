@@ -23,7 +23,10 @@ const write = (dir: string, rel: string, text: string) => {
 describe('whether an endpoint is always prerendered', () => {
   it('is only by its own top-level `export const prerender = true`, in either language', () => {
     for (const language of ['js', 'ts'] as const) {
-      expect(endpointPrerenders(language, 'export const prerender = true;\nexport function GET() { return new Response("x"); }'), language).toBe(true);
+      expect(
+        endpointPrerenders(language, 'export const prerender = true;\nexport function GET() { return new Response("x"); }'),
+        language
+      ).toBe(true);
       expect(endpointPrerenders(language, 'export const prerender = false;'), language).toBe(false);
       expect(endpointPrerenders(language, "export const prerender = 'auto';"), language).toBe(false);
       expect(endpointPrerenders(language, 'export function GET() {}'), language).toBe(false);
@@ -35,7 +38,9 @@ describe('whether an endpoint is always prerendered', () => {
       // Text that does not parse can't be shown to prerender.
       expect(endpointPrerenders(language, 'export const prerender = true;\nexport function GET( {'), language).toBe(false);
     }
-    expect(endpointPrerenders('ts', 'export const prerender = true as const;\nexport const GET = (): Response => new Response("x");')).toBe(true);
+    expect(endpointPrerenders('ts', 'export const prerender = true as const;\nexport const GET = (): Response => new Response("x");')).toBe(
+      true
+    );
     expect(endpointPrerenders('ts', 'export const prerender: boolean = true;')).toBe(true);
     expect(endpointPrerenders('ts', 'export const prerender = true satisfies boolean;')).toBe(true);
     expect(endpointPrerenders('ts', 'export const prerender = false as boolean;')).toBe(false);

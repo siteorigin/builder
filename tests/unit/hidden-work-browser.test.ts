@@ -16,7 +16,16 @@ import { run, seoSite } from './fixtures/seo-site';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://hidden-work.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const PROVIDERS = JSON.stringify([{ id: 'local', label: 'Local model', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'test-model', label: 'Test model' }] }]);
+const PROVIDERS = JSON.stringify([
+  {
+    id: 'local',
+    label: 'Local model',
+    configured: true,
+    source: 'stored',
+    storage: 'local-file',
+    models: [{ id: 'test-model', label: 'Test model' }]
+  }
+]);
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -43,7 +52,9 @@ const ENTRY = [
   'window.mount = (state, post, assetUsage) => {',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
-  "    settings, providers: " + PROVIDERS + ", conversation: { id: 'c_h', title: 'New', createdAt: '2026-11-27T00:00:00.000Z', messages: [] }, chatMode: 'edit',",
+  '    settings, providers: ' +
+    PROVIDERS +
+    ", conversation: { id: 'c_h', title: 'New', createdAt: '2026-11-27T00:00:00.000Z', messages: [] }, chatMode: 'edit',",
   "    dockOpen: true, aiOpen: true, rightTab: 'inspect', leftTab: 'seo', seoSubject: { kind: 'entry', collectionId: 'posts', entryId: post }, post: { collectionId: 'posts', entryId: post }, postView: 'write'",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Editor)));",
@@ -83,13 +94,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'hidden-work',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -129,10 +145,16 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([state, post, usage]) => (globalThis as unknown as { mount(s: unknown, p: unknown, u: unknown): void }).mount(state, post, usage), [start as unknown, POST, assetUsages(start)] as const);
+    await page.evaluate(
+      ([state, post, usage]) => (globalThis as unknown as { mount(s: unknown, p: unknown, u: unknown): void }).mount(state, post, usage),
+      [start as unknown, POST, assetUsages(start)] as const
+    );
     await page.locator(`#seo [data-seo-doc="entry:posts:${POST}"]`).waitFor();
     // Under the SEO view, the writer is put away holding the post.
     await page.locator('#writer .post-title-input').waitFor({ state: 'attached' });
@@ -142,8 +164,16 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     expect(errors).toEqual([]);
   });
 
-  const work = () => page.evaluate(() => ({ ...(globalThis as unknown as { work: { overviews: number; starters: number } }).work, routes: (globalThis as unknown as { so: { routes(): number } }).so.routes() }));
-  const so = <T>(fn: string, ...args: unknown[]) => page.evaluate(([f, a]) => (globalThis as unknown as { so: Record<string, (...x: unknown[]) => T> }).so[f as string](...(a as unknown[])), [fn, args] as const);
+  const work = () =>
+    page.evaluate(() => ({
+      ...(globalThis as unknown as { work: { overviews: number; starters: number } }).work,
+      routes: (globalThis as unknown as { so: { routes(): number } }).so.routes()
+    }));
+  const so = <T>(fn: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([f, a]) => (globalThis as unknown as { so: Record<string, (...x: unknown[]) => T> }).so[f as string](...(a as unknown[])),
+      [fn, args] as const
+    );
   /** The project as main sends it after an edit: a new copy, changed or not. */
   const sent = (s: ProjectState) => structuredClone(s);
 
@@ -157,7 +187,10 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     await so('change', sent(short));
     expect(await work()).toEqual(before);
     // Shown again: in the commit that shows it, the SEO view finds the short title and its meter says so.
-    const [finding, viewMeter] = await so<Array<string | null>>('showing', { leftTab: 'seo' }, ['#seo .seo-findings', '#seo [data-meter="title"]']);
+    const [finding, viewMeter] = await so<Array<string | null>>('showing', { leftTab: 'seo' }, [
+      '#seo .seo-findings',
+      '#seo [data-meter="title"]'
+    ]);
     expect(finding).toContain('Its search title is short at 6 characters.');
     expect(viewMeter).toBe('short');
     // And the writer, shown in its place, measures the same title.

@@ -102,7 +102,9 @@ export function sendsToProjectEndpoints(def: Pick<ComponentDefinition, 'source'>
  */
 export function projectEndpointPath(value: unknown): string | undefined {
   const address = text(value ?? '').trim();
-  return /^\/api(?:\/[A-Za-z0-9._~-]+)+\/?$/.test(address) && !address.split('/').some((part) => part === '.' || part === '..') ? address : undefined;
+  return /^\/api(?:\/[A-Za-z0-9._~-]+)+\/?$/.test(address) && !address.split('/').some((part) => part === '.' || part === '..')
+    ? address
+    : undefined;
 }
 
 /**
@@ -110,7 +112,9 @@ export function projectEndpointPath(value: unknown): string | undefined {
  * name (projectEndpointPath, so not one with a parameter), whose file appears to answer a POST, once each, in order.
  */
 export function formEndpointRoutes(endpoints: readonly Pick<EndpointFile, 'route' | 'methods'>[]): string[] {
-  const routes = endpoints.filter((e) => e.methods.includes('POST') || e.methods.includes('fallback')).flatMap((e) => projectEndpointPath(e.route) ?? []);
+  const routes = endpoints
+    .filter((e) => e.methods.includes('POST') || e.methods.includes('fallback'))
+    .flatMap((e) => projectEndpointPath(e.route) ?? []);
   return [...new Set(routes)].sort();
 }
 
@@ -152,18 +156,21 @@ function isHttpsEndpoint(value: unknown): boolean {
 export const FORM_SERVICES: Record<string, { prop: string; setup: string; missing: string; invalid?: string }> = {
   endpoint: {
     prop: 'endpoint',
-    setup: 'Create a form with Formspree, Basin, Getform or a similar service and paste the HTTPS endpoint it gives you, such as https://formspree.io/f/abc123.',
+    setup:
+      'Create a form with Formspree, Basin, Getform or a similar service and paste the HTTPS endpoint it gives you, such as https://formspree.io/f/abc123.',
     missing: 'Add the HTTPS endpoint your form service gives you.',
     invalid: 'Use the full HTTPS endpoint your form service gives you, starting with https://.'
   },
   web3forms: {
     prop: 'accessKey',
-    setup: 'Enter the email address messages should go to at web3forms.com, and Web3Forms emails you an access key. The key is public by design: it can only send messages to that address.',
+    setup:
+      'Enter the email address messages should go to at web3forms.com, and Web3Forms emails you an access key. The key is public by design: it can only send messages to that address.',
     missing: 'Add your Web3Forms access key.'
   },
   netlify: {
     prop: 'formName',
-    setup: 'Works when the site is hosted on Netlify with form detection on: publishing to Netlify from SiteOrigin Builder turns it on, and for a site deployed another way, turn on form detection under Forms in the site’s Netlify settings, then deploy. Messages are listed there under this name, so give each form on the site its own.',
+    setup:
+      'Works when the site is hosted on Netlify with form detection on: publishing to Netlify from SiteOrigin Builder turns it on, and for a site deployed another way, turn on form detection under Forms in the site’s Netlify settings, then deploy. Messages are listed there under this name, so give each form on the site its own.',
     missing: 'Add a form name for Netlify Forms.'
   }
 };
@@ -173,17 +180,23 @@ export const FORM_SERVICES: Record<string, { prop: string; setup: string; missin
  * set to Full site, which runs them (#1879).
  */
 export const PROJECT_ENDPOINT_WORDS = {
-  setup: 'Paste the HTTPS endpoint a form service such as Formspree, Basin or Getform gives you, or enter one of the site’s own API endpoints, such as /api/contact. Its POST handler reads the answers with request.formData().',
+  setup:
+    'Paste the HTTPS endpoint a form service such as Formspree, Basin or Getform gives you, or enter one of the site’s own API endpoints, such as /api/contact. Its POST handler reads the answers with request.formData().',
   missing: 'Add the HTTPS endpoint your form service gives you, or one of the site’s own API endpoints, such as /api/contact.',
-  invalid: 'Use the full HTTPS endpoint your form service gives you, starting with https://, or one of the site’s own API endpoints, starting with /api/.'
+  invalid:
+    'Use the full HTTPS endpoint your form service gives you, starting with https://, or one of the site’s own API endpoints, starting with /api/.'
 };
 /** Why a form sending to one of the site's own API endpoints cannot send: the site is not built to run them. */
-export const PROJECT_ENDPOINT_STATIC = 'Only a site with a server runs the site’s own API endpoints, such as /api/contact: Publish to web publishes the site with one by itself, and an export as a Node.js server needs Site with server under Deployment in Site settings. Or use the HTTPS endpoint your form service gives you.';
+export const PROJECT_ENDPOINT_STATIC =
+  'Only a site with a server runs the site’s own API endpoints, such as /api/contact: Publish to web publishes the site with one by itself, and an export as a Node.js server needs Site with server under Deployment in Site settings. Or use the HTTPS endpoint your form service gives you.';
 
 /** The site a form is placed in, as far as its sending goes: how the site is deployed, and its Public URL. */
 export type FormSite = Pick<SiteDoc, 'deployTarget' | 'baseUrl'>;
 
-const reachOf = (def: ComponentDefinition, site: FormSite): EndpointReach => ({ project: sendsToProjectEndpoints(def), node: runsOnNode(site) });
+const reachOf = (def: ComponentDefinition, site: FormSite): EndpointReach => ({
+  project: sendsToProjectEndpoints(def),
+  node: runsOnNode(site)
+});
 
 /** A service's words for this form on this site: the endpoint's mention the site's own API endpoints where they work. */
 function serviceWords(provider: string, reach: EndpointReach): (typeof FORM_SERVICES)[string] {
@@ -207,14 +220,17 @@ export function readsFormServices(def: ComponentDefinition | undefined): def is 
   // A copy made unique takes a project component ID; its provenance still names the form it came from.
   if (!isFormContract(def.componentId) && !isFormContract(def.provenance?.componentId)) return false;
   if (SERVICE_SETTINGS.some((p) => def.properties[p]?.type !== 'string')) return false;
-  return (!!def.source?.includes(SERVICE_SOURCE) || !!def.source?.includes(PROJECT_SERVICE_SOURCE)) && def.source.includes(CONNECTED_SOURCE);
+  return (
+    (!!def.source?.includes(SERVICE_SOURCE) || !!def.source?.includes(PROJECT_SERVICE_SOURCE)) && def.source.includes(CONNECTED_SOURCE)
+  );
 }
 
 /**
  * Whether a definition is the theme's contact form, or a copy of it, going by the code it runs rather than the name it
  * gives itself: whatever a package calls it, form code that reads the service settings sends visitors' messages.
  */
-export const sendsFormMessages = (def: ComponentDefinition | undefined): boolean => !!def && def.kind === 'code' && readsFormServices({ ...def, componentId: 'contact.form' });
+export const sendsFormMessages = (def: ComponentDefinition | undefined): boolean =>
+  !!def && def.kind === 'code' && readsFormServices({ ...def, componentId: 'contact.form' });
 
 /**
  * The value a placed form is exported with: its own, else the schema default (a stored null included). A value the
@@ -309,7 +325,9 @@ export function turnstileOn(def: ComponentDefinition, props: Record<string, unkn
   };
   if (!set(TURNSTILE_PROP, (v) => !!text(v ?? '').trim()) || !takesTurnstile(def, props)) return false;
   const provider = exported(def, props, 'provider');
-  return isBinding(provider) || (provider === 'web3forms' ? set('accessKey', (v) => !!text(v ?? '').trim()) : set('endpoint', isHttpsEndpoint));
+  return (
+    isBinding(provider) || (provider === 'web3forms' ? set('accessKey', (v) => !!text(v ?? '').trim()) : set('endpoint', isHttpsEndpoint))
+  );
 }
 
 /**
@@ -338,14 +356,21 @@ export function siteKeyTooLong(def: ComponentDefinition | undefined, prop: strin
 
 /** Where a form service takes Turnstile's secret key, by the endpoint's host. */
 const TURNSTILE_SECRET: Array<[RegExp, string]> = [
-  [/(?:^|\.)formspree\.io$/, 'At Formspree, open the form’s CAPTCHA section, choose Cloudflare Turnstile under Adjust settings, then paste the secret key.'],
-  [/(?:^|\.)usebasin\.com$/, 'At Basin, open the form’s Settings, then Spam: paste the site key and the secret key, and turn on Require valid a Turnstile response.'],
+  [
+    /(?:^|\.)formspree\.io$/,
+    'At Formspree, open the form’s CAPTCHA section, choose Cloudflare Turnstile under Adjust settings, then paste the secret key.'
+  ],
+  [
+    /(?:^|\.)usebasin\.com$/,
+    'At Basin, open the form’s Settings, then Spam: paste the site key and the secret key, and turn on Require valid a Turnstile response.'
+  ],
   [/(?:^|\.)(?:forminit|getform)\.(?:com|io)$/, 'The secret key goes in the form’s settings at Forminit (formerly Getform), under CAPTCHA.']
 ];
 
 /** What the inspector says under the site key: what it is for, and where its secret key goes for this form's service. */
 function turnstileSetup(provider: string, endpoint: unknown): string {
-  const start = 'Optional: visitors pass Cloudflare Turnstile’s check before this form sends. Paste the widget’s site key from the Cloudflare dashboard. ';
+  const start =
+    'Optional: visitors pass Cloudflare Turnstile’s check before this form sends. Paste the widget’s site key from the Cloudflare dashboard. ';
   if (provider === 'web3forms') return `${start}The secret key goes in the form’s settings at Web3Forms, which needs a paid plan for it.`;
   let host = '';
   try {
@@ -353,7 +378,11 @@ function turnstileSetup(provider: string, endpoint: unknown): string {
   } catch {
     // No address yet: the words for any service.
   }
-  return start + (TURNSTILE_SECRET.find(([at]) => at.test(host))?.[1] ?? 'The secret key goes in your form service’s settings, never here. Check that the service verifies Turnstile: without that, the check stops nothing.');
+  return (
+    start +
+    (TURNSTILE_SECRET.find(([at]) => at.test(host))?.[1] ??
+      'The secret key goes in your form service’s settings, never here. Check that the service verifies Turnstile: without that, the check stops nothing.')
+  );
 }
 
 /** What the inspector shows for a contact form's service: the selected service's setting, and the others to hide. */
@@ -383,7 +412,8 @@ export interface FormServiceSetup {
  * address on a private network.
  */
 export const WEB3FORMS_REDIRECT_NOTES = {
-  unset: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to a full https:// address, and this site has no full https:// address yet. Set its Public URL in Site settings to send them here too.',
+  unset:
+    'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to a full https:// address, and this site has no full https:// address yet. Set its Public URL in Site settings to send them here too.',
   http: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to an https:// address, and the site’s Public URL starts with http://.',
   insecure: 'Visitors without JavaScript stay on Web3Forms’ own page after sending: Web3Forms goes on only to an https:// address.'
 };
@@ -416,12 +446,19 @@ function redirectNote(def: ComponentDefinition, props: Record<string, unknown>, 
  * files on every plan, and the site's own API endpoints take whatever their code does.
  */
 export const FORM_FILE_PLANS: Record<'endpoint' | 'web3forms', string> = {
-  endpoint: 'This form asks for a file. Many form services, Formspree among them, take files only on a paid plan and refuse a message with one attached on a free plan: check that yours takes them.',
-  web3forms: 'This form asks for a file. Web3Forms takes files only on its Pro plan or above, and refuses a message with one attached on the others.'
+  endpoint:
+    'This form asks for a file. Many form services, Formspree among them, take files only on a paid plan and refuse a message with one attached on a free plan: check that yours takes them.',
+  web3forms:
+    'This form asks for a file. Web3Forms takes files only on its Pro plan or above, and refuses a message with one attached on the others.'
 };
 
 /** The plan note for a form that sends files to a third-party service, or undefined. */
-function filePlanNote(def: ComponentDefinition, props: Record<string, unknown>, provider: string, reach: EndpointReach): string | undefined {
+function filePlanNote(
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  provider: string,
+  reach: EndpointReach
+): string | undefined {
   if (provider !== 'endpoint' && provider !== 'web3forms') return undefined;
   const fields = exported(def, props, 'fields');
   try {
@@ -441,7 +478,11 @@ function filePlanNote(def: ComponentDefinition, props: Record<string, unknown>, 
  * can choose differently) or one the form does not know. Every setting shows then, as before.
  * `props` are the instance's own values; `site` is the site it is in.
  */
-export function formServiceSetup(def: ComponentDefinition | undefined, props: Record<string, unknown>, site: FormSite): FormServiceSetup | undefined {
+export function formServiceSetup(
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  site: FormSite
+): FormServiceSetup | undefined {
   if (!readsFormServices(def)) return undefined;
   const provider = exported(def, props, 'provider');
   if (typeof provider !== 'string' || !Object.hasOwn(FORM_SERVICES, provider)) return undefined;
@@ -455,12 +496,17 @@ export function formServiceSetup(def: ComponentDefinition | undefined, props: Re
     prop: service.prop,
     // The form's name stays for every service: besides naming a Netlify form, it names the form's submissions in the
     // site's analytics (generator/form-events.ts).
-    hidden: [...SERVICE_SETTINGS.filter((p) => p !== service.prop && p !== 'formName'), ...(asksTurnstile(def) && !turnstile ? [TURNSTILE_PROP] : [])],
+    hidden: [
+      ...SERVICE_SETTINGS.filter((p) => p !== service.prop && p !== 'formName'),
+      ...(asksTurnstile(def) && !turnstile ? [TURNSTILE_PROP] : [])
+    ],
     setup: service.setup,
     problem: formConnectionProblem(def, props, site),
     ...(projectEndpoints ? { projectEndpoints } : {}),
     ...(files ? { files } : {}),
-    ...(turnstile ? { turnstile: { setup: turnstileSetup(provider, exported(def, props, 'endpoint')), problem: turnstileProblem(def, props) } } : {}),
+    ...(turnstile
+      ? { turnstile: { setup: turnstileSetup(provider, exported(def, props, 'endpoint')), problem: turnstileProblem(def, props) } }
+      : {}),
     ...(redirect ? { redirect } : {})
   };
 }
@@ -473,7 +519,17 @@ export function turnstileProblem(def: ComponentDefinition, props: Record<string,
 }
 
 /** Names a field may not be sent under: the component's `RESERVED`. */
-const RESERVED_KEYS = ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect', 'cf-turnstile-response'];
+const RESERVED_KEYS = [
+  '_gotcha',
+  'botcheck',
+  'bot-field',
+  'form-name',
+  'access_key',
+  'subject',
+  'from_name',
+  'redirect',
+  'cf-turnstile-response'
+];
 
 /** A contact form field as the component reads it. */
 export interface FormField {
@@ -555,7 +611,13 @@ export function formKeyNote(fields: readonly FormField[], index: number): { hint
   const others = clash?.indexes.filter((j) => j !== index) ?? [];
   return {
     hint: `Sent as “${key}”. Changing the label keeps it; clear it to make a new one from the label.`,
-    error: others.length ? `${formFieldTitles(fields, others, fields.map((_, j) => j))} ${others.length === 1 ? 'is' : 'are'} also sent as “${key}”. Give each field its own name.` : undefined
+    error: others.length
+      ? `${formFieldTitles(
+          fields,
+          others,
+          fields.map((_, j) => j)
+        )} ${others.length === 1 ? 'is' : 'are'} also sent as “${key}”. Give each field its own name.`
+      : undefined
   };
 }
 
@@ -568,7 +630,13 @@ export function formFieldsAsSent(def: ComponentDefinition, value: unknown): Form
   if (schema?.type !== 'list') return [];
   const items = (Array.isArray(value) ? value : schema.default) as Array<Record<string, unknown> | null | undefined>;
   const f = schema.fields;
-  return items.map((it) => ({ id: it?.id, name: it?.name ?? f.name?.default, label: it?.label ?? f.label?.default, type: it?.type ?? f.type?.default, options: it?.options ?? f.options?.default }));
+  return items.map((it) => ({
+    id: it?.id,
+    name: it?.name ?? f.name?.default,
+    label: it?.label ?? f.label?.default,
+    type: it?.type ?? f.type?.default,
+    options: it?.options ?? f.options?.default
+  }));
 }
 
 /**
@@ -576,7 +644,14 @@ export function formFieldsAsSent(def: ComponentDefinition, value: unknown): Form
  * code may name them differently, so the editor shows and keeps keys only for a definition this says yes to.
  */
 export function namesFormFields(def: ComponentDefinition | undefined): boolean {
-  return !!def && def.kind === 'code' && isFormContract(def.componentId) && def.properties.fields?.type === 'list' && !!def.source?.includes(RESERVED_SOURCE) && def.source.includes(FIELD_NAME_SOURCE);
+  return (
+    !!def &&
+    def.kind === 'code' &&
+    isFormContract(def.componentId) &&
+    def.properties.fields?.type === 'list' &&
+    !!def.source?.includes(RESERVED_SOURCE) &&
+    def.source.includes(FIELD_NAME_SOURCE)
+  );
 }
 
 /** Whether the form refuses to send while two fields share a key. Older versions send both answers. */
@@ -620,7 +695,8 @@ export function formFieldSettingsHidden(field: FormField): string[] {
  * the component's `unchoosable`.
  */
 export function formUnchoosable(fields: readonly FormField[]): number[] {
-  const offered = (options: unknown) => Array.isArray(options) && options.some((o) => !!o && !!text((o as { label?: unknown }).label ?? '').trim());
+  const offered = (options: unknown) =>
+    Array.isArray(options) && options.some((o) => !!o && !!text((o as { label?: unknown }).label ?? '').trim());
   return fields.flatMap((f, i) => (CHOOSING_TYPES.includes(f?.type as string) && !offered(f.options) ? [i] : []));
 }
 

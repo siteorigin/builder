@@ -72,8 +72,15 @@ export interface HeadroomWarning {
  */
 export function messageRoom(windowTokens: number, toolMode: LocalToolMode, pageTools = true, pageOnly = false): number {
   const half = Math.floor(windowTokens / 2);
-  const small = pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
-  const overhead = !pageTools ? SMALL_OVERHEAD_TOKENS : toolMode !== 'native' ? LOCAL_OVERHEAD_TOKENS.constrained : windowTokens < FOCUSED_WINDOW_TOKENS ? small : 0;
+  const small =
+    pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
+  const overhead = !pageTools
+    ? SMALL_OVERHEAD_TOKENS
+    : toolMode !== 'native'
+      ? LOCAL_OVERHEAD_TOKENS.constrained
+      : windowTokens < FOCUSED_WINDOW_TOKENS
+        ? small
+        : 0;
   return Math.max(0, Math.min(half, windowTokens - overhead - REPLY_TOKENS));
 }
 
@@ -104,15 +111,20 @@ export function smallToolsCover(state: ProjectState, ref: ElementRef): boolean {
  */
 export function replayedWords(messages: readonly ChatMessage[]): string[] {
   const { summary, recent } = planReplay(messages);
-  return [...(summary ? [summaryText(summary)] : []), ...recent.flatMap((m) => {
-    const said = typeof m.text === 'string' ? m.text : '';
-    if (m.role === 'user') return [said];
-    // A transcript is read back from disk: anything malformed is left out, as the assistant leaves it out.
-    const asked = turnQuestions(m).flatMap((q) =>
-      typeof q?.text === 'string' ? [q.text, ...replayedChoices(q), typeof q.answered === 'string' ? q.answered.slice(0, MAX_REPLAYED_ANSWER) : ''] : []
-    );
-    return [...asked, said];
-  })];
+  return [
+    ...(summary ? [summaryText(summary)] : []),
+    ...recent.flatMap((m) => {
+      const said = typeof m.text === 'string' ? m.text : '';
+      if (m.role === 'user') return [said];
+      // A transcript is read back from disk: anything malformed is left out, as the assistant leaves it out.
+      const asked = turnQuestions(m).flatMap((q) =>
+        typeof q?.text === 'string'
+          ? [q.text, ...replayedChoices(q), typeof q.answered === 'string' ? q.answered.slice(0, MAX_REPLAYED_ANSWER) : '']
+          : []
+      );
+      return [...asked, said];
+    })
+  ];
 }
 
 const n = (t: number) => t.toLocaleString('en-US');
@@ -125,7 +137,12 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
   // The window the run will plan against, and the tools it will get.
   const { tokens: windowTokens, known } = localWindow(set, input.reportedWindow, profile);
   const assumed = !known;
-  const roomTokens = messageRoom(windowTokens, input.toolMode === 'auto' ? profile.toolCalling : input.toolMode, input.pageTools, input.pageOnly);
+  const roomTokens = messageRoom(
+    windowTokens,
+    input.toolMode === 'auto' ? profile.toolCalling : input.toolMode,
+    input.pageTools,
+    input.pageOnly
+  );
   const draftTokens = estimateTokens(input.draft);
   const historyTokens = input.history.reduce((sum, m) => sum + estimateTokens(m), 0);
   if (draftTokens + historyTokens <= roomTokens) return null;

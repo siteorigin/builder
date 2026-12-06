@@ -51,13 +51,23 @@ describe('the language selector setting', () => {
     s = apply(s, { type: 'site.update', languageSelector: false });
     expect('languageSelector' in s.site).toBe(false);
     expect(validateOperation({ type: 'site.update', languageSelector: true }).ok).toBe(true);
-    for (const value of ['yes', null, 1]) expect(validateOperation({ type: 'site.update', languageSelector: value }).ok, String(value)).toBe(false);
+    for (const value of ['yes', null, 1])
+      expect(validateOperation({ type: 'site.update', languageSelector: value }).ok, String(value)).toBe(false);
   });
 });
 
 describe('what the selector calls each language', () => {
   it('names each in its own language, as a choice in a list is capitalized', () => {
-    expect(['en', 'ar', 'ur', 'fr', 'es', 'de', 'ja', 'ru'].map(ownLanguageName)).toEqual(['English', 'العربية', 'اردو', 'Français', 'Español', 'Deutsch', '日本語', 'Русский']);
+    expect(['en', 'ar', 'ur', 'fr', 'es', 'de', 'ja', 'ru'].map(ownLanguageName)).toEqual([
+      'English',
+      'العربية',
+      'اردو',
+      'Français',
+      'Español',
+      'Deutsch',
+      '日本語',
+      'Русский'
+    ]);
     // A code the platform knows by the one that replaced it is named as that one.
     expect([ownLanguageName('iw'), ownLanguageName('zh-yue')]).toEqual([ownLanguageName('he'), ownLanguageName('yue')]);
     expect(ownLanguageName('zh-yue')).not.toBe('zh-yue');
@@ -93,7 +103,13 @@ describe('the versions the selector lists', () => {
     const { s: made, about } = sessions();
     const res = applyOperations(made, [{ type: 'page.duplicate', pageId: byTitle(made, 'Contact').id, title: 'Kontakt' }]);
     const de = (res.results[0] as { pageId: string }).pageId;
-    let s = apply(res.state, { type: 'page.update', pageId: de, route: '/de/kontakt/', language: 'de', linkTranslationTo: byTitle(made, 'Contact').id });
+    let s = apply(res.state, {
+      type: 'page.update',
+      pageId: de,
+      route: '/de/kontakt/',
+      language: 'de',
+      linkTranslationTo: byTitle(made, 'Contact').id
+    });
     const contact = byTitle(s, 'Contact').id;
     const order = (first: string, second: string) => [first, second, ...s.site.pageOrder.filter((id) => id !== first && id !== second)];
     s = apply(s, { type: 'page.reorder', pageIds: order(contact, about) });
@@ -135,7 +151,11 @@ describe('the versions the selector lists', () => {
     clash.pages[ar].language = 'he';
     clash.pages[ur].language = 'iw';
     expect(languages(clash)).toEqual([]);
-    const alone = apply(made, { type: 'page.update', pageId: ar, linkTranslationTo: null }, { type: 'page.update', pageId: ur, linkTranslationTo: null });
+    const alone = apply(
+      made,
+      { type: 'page.update', pageId: ar, linkTranslationTo: null },
+      { type: 'page.update', pageId: ur, linkTranslationTo: null }
+    );
     expect(languages(alone)).toEqual([]);
     // Two regions of one language are two versions.
     const regional = structuredClone(made);
@@ -158,7 +178,10 @@ describe('the layout and stylesheet the export writes', () => {
     expect(on.get(LAYOUT)).toContain('class="so-language-selector"');
     expect(on.get(LAYOUT)).toContain("import { asset, resolve } from '$app/paths';");
     expect(on.get(`${STYLES_DIR}/site.css`)).toContain(':where(.so-language-selector)');
-    for (const off of [apply(s, { type: 'site.update', languageSelector: false }), apply(fresh(), { type: 'site.update', languageSelector: true })]) {
+    for (const off of [
+      apply(s, { type: 'site.update', languageSelector: false }),
+      apply(fresh(), { type: 'site.update', languageSelector: true })
+    ]) {
       const files = generateProject(off);
       expect(files.get(LAYOUT)).not.toContain('so-language-selector');
       expect(files.get(LAYOUT)).toContain("import { asset } from '$app/paths';");
@@ -184,7 +207,16 @@ describe('the layout and stylesheet the export writes', () => {
       const body = match![1];
       expect(ruleBody(body, '.so-language-selector :where(.so-language-selector__list > li)')).toContain('max-inline-size: 100%');
       const choice = ruleBody(body, '.so-language-selector :where(a, .so-language-selector__current)');
-      for (const decl of ['box-sizing: border-box', 'min-width: 44px', 'min-height: 44px', 'max-inline-size: 100%', 'justify-content: center', 'text-align: center', 'white-space: normal', 'overflow-wrap: anywhere']) {
+      for (const decl of [
+        'box-sizing: border-box',
+        'min-width: 44px',
+        'min-height: 44px',
+        'max-inline-size: 100%',
+        'justify-content: center',
+        'text-align: center',
+        'white-space: normal',
+        'overflow-wrap: anywhere'
+      ]) {
         expect(choice, `instrument=${instrument} ${decl}`).toContain(decl);
       }
     }
@@ -249,6 +281,11 @@ describe('what the AI is told the selector changed', () => {
     const { s } = sessions();
     const op = { type: 'site.update', languageSelector: false } as const;
     const after = applyOperations(s, [op]);
-    expect(describeOps([op], s, after.state, after.results)).toEqual([expect.objectContaining({ label: 'Changed the site language selector', view: { kind: 'siteSettings', group: 'details', field: 'languageSelector' } })]);
+    expect(describeOps([op], s, after.state, after.results)).toEqual([
+      expect.objectContaining({
+        label: 'Changed the site language selector',
+        view: { kind: 'siteSettings', group: 'details', field: 'languageSelector' }
+      })
+    ]);
   });
 });

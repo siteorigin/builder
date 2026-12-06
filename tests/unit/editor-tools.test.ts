@@ -28,14 +28,25 @@ async function sessionFor(change?: (state: ProjectState) => void) {
 }
 
 /** The author renames Home, as the editor would: their own History step. */
-const rename = (session: ProjectSession, title: string) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] }, { label: `Rename Home to ${title}`, source: 'user' });
+const rename = (session: ProjectSession, title: string) =>
+  session.apply(
+    { operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] },
+    { label: `Rename Home to ${title}`, source: 'user' }
+  );
 const homeTitle = (session: ProjectSession) => session.state.pages[session.state.site.homePageId].title;
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   constructor(private turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 200000, maxOutputTokens: 32000 } as ModelCapabilities;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 200000,
+      maxOutputTokens: 32000
+    } as ModelCapabilities;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -43,11 +54,20 @@ class FakeAdapter implements AgentModelAdapter {
     for (const ev of turn ? turn(req) : finish('Done.')) yield ev;
   }
 }
-const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 const resultOf = (adapter: FakeAdapter, callId: string) => {
   for (const req of adapter.requests) {
-    const item = req.items.find((i) => i.kind === 'tool_result' && i.callId === callId) as Extract<CanonicalItem, { kind: 'tool_result' }> | undefined;
+    const item = req.items.find((i) => i.kind === 'tool_result' && i.callId === callId) as
+      Extract<CanonicalItem, { kind: 'tool_result' }> | undefined;
     if (item) return JSON.parse(item.content) as Record<string, any>;
   }
   throw new Error(`no result for ${callId}`);
@@ -59,12 +79,27 @@ function fakeEditor() {
   const controlPreview = async (s: PreviewControlSettings): Promise<PreviewControlResult> => {
     asked.push(s);
     const changed = Object.keys(s).map((k) => (k === 'pageId' ? 'page' : k)) as Array<'viewport'>;
-    return { now: { width: s.viewport === 'phone' ? 390 : 1280, preset: s.viewport ?? 'desktop', scheme: s.scheme ?? 'system', mode: s.mode ?? 'edit', darkPalette: true, ...(s.pageId ? { page: { id: s.pageId, title: 'Page', route: '/' } } : {}) }, changed, refused: [] };
+    return {
+      now: {
+        width: s.viewport === 'phone' ? 390 : 1280,
+        preset: s.viewport ?? 'desktop',
+        scheme: s.scheme ?? 'system',
+        mode: s.mode ?? 'edit',
+        darkPalette: true,
+        ...(s.pageId ? { page: { id: s.pageId, title: 'Page', route: '/' } } : {})
+      },
+      changed,
+      refused: []
+    };
   };
   return { asked, controlPreview };
 }
 
-function runner(session: ProjectSession, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, extra: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}) {
+function runner(
+  session: ProjectSession,
+  turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>,
+  extra: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}
+) {
   const adapter = new FakeAdapter(turns);
   const events: AiEvent[] = [];
   const editor = fakeEditor();
@@ -139,7 +174,11 @@ describe('ProjectSession.stepHistoryForRun', () => {
     const session = await sessionFor();
     await rename(session, 'Welcome');
     const entries = session.historyInfo().entries.length;
-    const aiRename = (title: string) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] }, { label: 'AI', source: 'ai', runId: 'run_f', history: false });
+    const aiRename = (title: string) =>
+      session.apply(
+        { operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] },
+        { label: 'AI', source: 'ai', runId: 'run_f', history: false }
+      );
     await session.beginRun('run_f');
     expect((await session.stepHistoryForRun('run_f', 'undo', 1)).ok).toBe(true);
     // One step per run, though it changed nothing since.
@@ -205,7 +244,10 @@ describe('ProjectSession.stepHistoryForRun', () => {
     expect((await session.stepHistoryForRun('run_c', 'undo', 1)).error?.code).toBe('INVALID_ARGUMENT');
     expect(session.activeRun?.id).toBe('run_c');
     expect((await session.stepHistoryForRun('run_other', 'undo', 1)).error?.code).toBe('CONFLICT');
-    await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'By the AI' }] }, { label: 'AI', source: 'ai', runId: 'run_c', history: false });
+    await session.apply(
+      { operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'By the AI' }] },
+      { label: 'AI', source: 'ai', runId: 'run_c', history: false }
+    );
     const r = await session.stepHistoryForRun('run_c', 'undo', 1);
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('CONFLICT');
@@ -221,7 +263,7 @@ describe('Chat explains how to stop a request and recover (#2751)', () => {
     ['a question', 'ask', native, {}],
     ['a question to a constrained local model', 'ask', constrained, {}],
     ['an edit', 'edit', native, {}],
-    ['a small local model\'s edit, offered neither editor tool', 'edit', constrained, { controlPreview: undefined }]
+    ["a small local model's edit, offered neither editor tool", 'edit', constrained, { controlPreview: undefined }]
   ] as const)('tells %s that Stop and undo reverts an edit, apart from recovery afterwards', async (_name, mode, capabilities, extra) => {
     const session = await sessionFor();
     const { adapter, run } = runner(session, [() => finish('Click Stop and undo while it runs.')], extra);
@@ -239,8 +281,8 @@ describe('Chat explains how to stop a request and recover (#2751)', () => {
   it.each([
     ['a focused edit that does not ask', 'edit', constrained, false],
     ['a focused question that does not ask', 'ask', constrained, false],
-    ['a larger model\'s edit that does not ask', 'edit', native, true],
-    ['a larger model\'s question that does not ask', 'ask', native, true]
+    ["a larger model's edit that does not ask", 'edit', native, true],
+    ["a larger model's question that does not ask", 'ask', native, true]
   ] as const)('keeps a small window for the request: %s', async (_name, mode, capabilities, told) => {
     const session = await sessionFor();
     const { adapter, run } = runner(session, [() => finish('Hello.')]);
@@ -258,8 +300,28 @@ describe('Chat explains how to stop a request and recover (#2751)', () => {
   });
 
   it('knows a question about stopping or recovering from a request that only uses the words', () => {
-    for (const text of ['Explain how I can stop a running request and recover changes', 'What happens if I cancel this?', 'Can I undo what you did?', 'How do I roll back your edits?', 'How do I recover my old page?', 'How do I restore a saved version?', 'Can you abort halfway?', 'What if it is interrupted?', 'Will that be reverted?']) expect(asksAboutStopping(text), text).toBe(true);
-    for (const text of ['Add a section about our non-stop support', 'Undo my last change', 'Add a Cancel button to the booking form', 'How much should the plans cost?', 'Rename this heading to “How to stop spam”.', 'Rename this heading to "What we restore"', 'Can you shorten @[Cancel](page:pg_cancel)?']) expect(asksAboutStopping(text), text).toBe(false);
+    for (const text of [
+      'Explain how I can stop a running request and recover changes',
+      'What happens if I cancel this?',
+      'Can I undo what you did?',
+      'How do I roll back your edits?',
+      'How do I recover my old page?',
+      'How do I restore a saved version?',
+      'Can you abort halfway?',
+      'What if it is interrupted?',
+      'Will that be reverted?'
+    ])
+      expect(asksAboutStopping(text), text).toBe(true);
+    for (const text of [
+      'Add a section about our non-stop support',
+      'Undo my last change',
+      'Add a Cancel button to the booking form',
+      'How much should the plans cost?',
+      'Rename this heading to “How to stop spam”.',
+      'Rename this heading to "What we restore"',
+      'Can you shorten @[Cancel](page:pg_cancel)?'
+    ])
+      expect(asksAboutStopping(text), text).toBe(false);
   });
 });
 
@@ -278,49 +340,86 @@ describe('A question about reviewing with others is grounded in what Builder off
   it.each([
     ['a question', native],
     ['a question to a constrained local model', constrained]
-  ] as const)('tells %s that the offline review sheet is read-only pictures with no annotation or feedback import', async (_name, capabilities) => {
-    const system = await systemFor('Explain which review work is available while the host is closed, and how an offline Client Review file differs. Do not restart or publish.', 'ask', capabilities);
-    expect(system).toMatch(/static, read-only set of (page )?pictures/);
-    expect(system).toMatch(/text( where it was captured,)? and the edition('s)? ID/);
-    expect(system).toMatch(/has no (way to comment, mark up or )?annotat/);
-    expect(system).toMatch(/Builder imports no feedback file and nothing syncs back|nothing syncs back and Builder imports no feedback file/);
-    expect(system).toMatch(/reply outside Builder \(email or a message\), quoting the edition ID|send their feedback outside Builder \(an email or a message\), quoting the edition ID/);
-    expect(system).toMatch(/live session(, started from Share,| \(Share\)) runs only while the host has the project open (in Builder )?(with|and) the session running/);
-  });
+  ] as const)(
+    'tells %s that the offline review sheet is read-only pictures with no annotation or feedback import',
+    async (_name, capabilities) => {
+      const system = await systemFor(
+        'Explain which review work is available while the host is closed, and how an offline Client Review file differs. Do not restart or publish.',
+        'ask',
+        capabilities
+      );
+      expect(system).toMatch(/static, read-only set of (page )?pictures/);
+      expect(system).toMatch(/text( where it was captured,)? and the edition('s)? ID/);
+      expect(system).toMatch(/has no (way to comment, mark up or )?annotat/);
+      expect(system).toMatch(
+        /Builder imports no feedback file and nothing syncs back|nothing syncs back and Builder imports no feedback file/
+      );
+      expect(system).toMatch(
+        /reply outside Builder \(email or a message\), quoting the edition ID|send their feedback outside Builder \(an email or a message\), quoting the edition ID/
+      );
+      expect(system).toMatch(
+        /live session(, started from Share,| \(Share\)) runs only while the host has the project open (in Builder )?(with|and) the session running/
+      );
+    }
+  );
 
   it('tells a larger model when a live session ends, and that capturing an edition is not saving its sheet', async () => {
     const system = await systemFor('Explain which review work is available while the host is closed.', 'ask', native);
     expect(system).toContain("it ends when the host ends it, closes the project or the session's time runs out");
-    expect(system).toContain('kept in the project; saving it as an HTML review sheet is a separate step: the Save as one file button on the edition in Client review');
+    expect(system).toContain(
+      'kept in the project; saving it as an HTML review sheet is a separate step: the Save as one file button on the edition in Client review'
+    );
     expect(system).toContain("The pictured site's links, menus and forms do not work in it, it never changes after it is captured");
   });
 
   it.each([
     ['a question', native],
     ['a question to a constrained local model', constrained]
-  ] as const)('tells %s that copy editors have no AI and guest AI is a collaborator\'s, when the host allows it', async (_name, capabilities) => {
-    const system = await systemFor("Explain this guest's (Copy editor) editing and AI permissions in our live session, and what remains host-only. Do not edit.", 'ask', capabilities);
-    expect(system).toMatch(/Viewers watch [^.]*browser[^.]*leave their (own|notes) while the host allows guest notes/);
-    expect(system).toMatch(/Copy editors (join from their own copy of Builder|change words and pictures in their own Builder)/);
-    expect(system).toMatch(/(They never change layout, what is on a page, styles|never layout or styles)/);
-    expect(system).toMatch(/they have no AI at all: no AI chat, no questions and no edits|and have no AI at all\./);
-    expect(system).not.toMatch(/Copy editors[^.]*(can|may) (use|ask)[^.]*AI/);
-    expect(system).toMatch(/Collaborators (can )?also change [^.]*layout[^.]*styles[^.]*host's AI[^.]*only when the host turns on Allow AI editing for (that collaborator|them) in Share/);
-    for (const hostOnly of [/Admitting guests|admitting and removing guests/, /AI access/, /exporting/, /publishing/, /[Vv]ersions/, /History/, /shared project's site settings/]) expect(system).toMatch(hostOnly);
-  });
+  ] as const)(
+    "tells %s that copy editors have no AI and guest AI is a collaborator's, when the host allows it",
+    async (_name, capabilities) => {
+      const system = await systemFor(
+        "Explain this guest's (Copy editor) editing and AI permissions in our live session, and what remains host-only. Do not edit.",
+        'ask',
+        capabilities
+      );
+      expect(system).toMatch(/Viewers watch [^.]*browser[^.]*leave their (own|notes) while the host allows guest notes/);
+      expect(system).toMatch(/Copy editors (join from their own copy of Builder|change words and pictures in their own Builder)/);
+      expect(system).toMatch(/(They never change layout, what is on a page, styles|never layout or styles)/);
+      expect(system).toMatch(/they have no AI at all: no AI chat, no questions and no edits|and have no AI at all\./);
+      expect(system).not.toMatch(/Copy editors[^.]*(can|may) (use|ask)[^.]*AI/);
+      expect(system).toMatch(
+        /Collaborators (can )?also change [^.]*layout[^.]*styles[^.]*host's AI[^.]*only when the host turns on Allow AI editing for (that collaborator|them) in Share/
+      );
+      for (const hostOnly of [
+        /Admitting guests|admitting and removing guests/,
+        /AI access/,
+        /exporting/,
+        /publishing/,
+        /[Vv]ersions/,
+        /History/,
+        /shared project's site settings/
+      ])
+        expect(system).toMatch(hostOnly);
+    }
+  );
 
   it('lists every part of what stays with the host, for a larger model', async () => {
     const system = await systemFor('What can guests not do in a live session?', 'ask', native);
     expect(system).toContain('Viewers and Copy editors never use AI in the session');
-    expect(system).toContain('which is off by default, can be limited to a number of requests, and runs on the host\'s computer and AI provider');
-    expect(system).toContain("Host-only: admitting and removing guests and changing their roles, guests' AI access, exporting and publishing, Versions and History, the code, the project brief, the shared project's site settings, adding fonts, and capturing client review editions.");
+    expect(system).toContain(
+      "which is off by default, can be limited to a number of requests, and runs on the host's computer and AI provider"
+    );
+    expect(system).toContain(
+      "Host-only: admitting and removing guests and changing their roles, guests' AI access, exporting and publishing, Versions and History, the code, the project brief, the shared project's site settings, adding fonts, and capturing client review editions."
+    );
     expect(system).toContain('and resolve or delete notes');
-    expect(system).toContain('including an entry\'s body with its links and pictures, and new entries as drafts');
+    expect(system).toContain("including an entry's body with its links and pictures, and new entries as drafts");
   });
 
   it.each([
     ['an edit', native],
-    ['a constrained local model\'s edit', constrained]
+    ["a constrained local model's edit", constrained]
   ] as const)('keeps %s free of it', async (_name, capabilities) => {
     const system = await systemFor('Add a heading', 'edit', capabilities);
     expect(system).not.toContain('Reviewing the site with others');
@@ -352,7 +451,7 @@ describe('A question about leaving Builder hears that a published website keeps 
 
   it.each([
     ['an edit', native],
-    ['a constrained local model\'s edit', constrained]
+    ["a constrained local model's edit", constrained]
   ] as const)('keeps %s free of it', async (_name, capabilities) => {
     expect(await systemFor('edit', capabilities)).not.toContain('stop using or uninstall SiteOrigin Builder');
   });
@@ -367,9 +466,18 @@ describe('A question about the AI or exports hears where the request goes and wh
   const routed = async (where: { to: To }, turns: number, capabilities: Partial<ModelCapabilities>) => {
     const session = await sessionFor();
     let fake: FakeAdapter | undefined;
-    const r = runner(session, Array.from({ length: turns }, () => () => finish('Here is how it works.')), {
-      adapter: async () => ({ adapter: fake!, model: 'same-model', provider: where.to.provider, ...(where.to.localServer ? { localServer: where.to.localServer } : {}) })
-    });
+    const r = runner(
+      session,
+      Array.from({ length: turns }, () => () => finish('Here is how it works.')),
+      {
+        adapter: async () => ({
+          adapter: fake!,
+          model: 'same-model',
+          provider: where.to.provider,
+          ...(where.to.localServer ? { localServer: where.to.localServer } : {})
+        })
+      }
+    );
     fake = r.adapter;
     const base = r.adapter.capabilities.bind(r.adapter);
     r.adapter.capabilities = () => ({ ...base(), ...capabilities });
@@ -386,12 +494,18 @@ describe('A question about the AI or exports hears where the request goes and wh
   const exportFacts = (system: string, short: boolean) => {
     expect(system).toMatch(short ? SHORT : FULL);
     expect(system).not.toMatch(short ? FULL : SHORT);
-    expect(system).toMatch(/Website files, ready to upload(?: \(Node\.js server[^)]*\))? is the public website: (it leaves out draft pages and draft entries|no drafts)/);
-    expect(system).toMatch(/(the library files only drafts use, and the author's private project brief and to-do list|no library files only drafts use, no brief or to-do list)/);
+    expect(system).toMatch(
+      /Website files, ready to upload(?: \(Node\.js server[^)]*\))? is the public website: (it leaves out draft pages and draft entries|no drafts)/
+    );
+    expect(system).toMatch(
+      /(the library files only drafts use, and the author's private project brief and to-do list|no library files only drafts use, no brief or to-do list)/
+    );
     expect(system).toMatch(/put(s)? nothing on a host/);
     expect(system).toMatch(/Editable project (is the project itself[^.]*: by default it )?keeps (the )?drafts/);
     // Held out of the copy's build, not merely moved.
-    expect(system).toMatch(/`siteorigin\/draft-assets\/`(,| so a build of the copy as exported) left out of its build|`siteorigin\/draft-assets\/` so a build of the copy as exported leaves them out/);
+    expect(system).toMatch(
+      /`siteorigin\/draft-assets\/`(,| so a build of the copy as exported) left out of its build|`siteorigin\/draft-assets\/` so a build of the copy as exported leaves them out/
+    );
     expect(system).toMatch(/Published content only[^.]*leaves out (the )?drafts, unused library files/);
     // The notes checkbox governs the brief with Published content only on or off.
     expect(system).toMatch(/Include the project brief \(or (the )?to-do list[^)]*\)[^.]*with Published content only on or off/);
@@ -401,19 +515,55 @@ describe('A question about the AI or exports hears where the request goes and wh
   };
 
   it.each([
-    ['a hosted OpenAI question', { provider: 'openai' } as To, native, /Builder sends this request to OpenAI, a hosted AI provider, over the internet[^:]*: the model does not run on this computer/],
-    ['a hosted Anthropic question', { provider: 'anthropic' } as To, native, /Builder sends this request to Anthropic, a hosted AI provider, over the internet[^:]*: the model does not run on this computer/],
-    ['a loopback local question', { provider: 'local', localServer: 'http://127.0.0.1:8080/v1' } as To, native, /compatible server at the loopback address 127\.0\.0\.1:8080, on the computer running SiteOrigin Builder/],
-    ['a constrained loopback local question', { provider: 'local', localServer: 'http://localhost:11434/v1' } as To, constrained, /compatible server at the loopback address localhost:11434, on the computer running SiteOrigin Builder/],
-    ['a remote compatible server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, native, /compatible server at 10\.0\.0\.5:8080[^:]*: not a loopback address, so usually another machine, reached over the network/],
-    ['a constrained remote server question', { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To, constrained, /compatible server at 10\.0\.0\.5:8080[^:]*: not a loopback address, so usually another machine, reached over the network/],
-    ['a local question whose server is unknown', { provider: 'local' } as To, native, /compatible server chosen in Settings > AI assistant, and its address is not known here/]
+    [
+      'a hosted OpenAI question',
+      { provider: 'openai' } as To,
+      native,
+      /Builder sends this request to OpenAI, a hosted AI provider, over the internet[^:]*: the model does not run on this computer/
+    ],
+    [
+      'a hosted Anthropic question',
+      { provider: 'anthropic' } as To,
+      native,
+      /Builder sends this request to Anthropic, a hosted AI provider, over the internet[^:]*: the model does not run on this computer/
+    ],
+    [
+      'a loopback local question',
+      { provider: 'local', localServer: 'http://127.0.0.1:8080/v1' } as To,
+      native,
+      /compatible server at the loopback address 127\.0\.0\.1:8080, on the computer running SiteOrigin Builder/
+    ],
+    [
+      'a constrained loopback local question',
+      { provider: 'local', localServer: 'http://localhost:11434/v1' } as To,
+      constrained,
+      /compatible server at the loopback address localhost:11434, on the computer running SiteOrigin Builder/
+    ],
+    [
+      'a remote compatible server question',
+      { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To,
+      native,
+      /compatible server at 10\.0\.0\.5:8080[^:]*: not a loopback address, so usually another machine, reached over the network/
+    ],
+    [
+      'a constrained remote server question',
+      { provider: 'local', localServer: 'http://10.0.0.5:8080/v1' } as To,
+      constrained,
+      /compatible server at 10\.0\.0\.5:8080[^:]*: not a loopback address, so usually another machine, reached over the network/
+    ],
+    [
+      'a local question whose server is unknown',
+      { provider: 'local' } as To,
+      native,
+      /compatible server chosen in Settings > AI assistant, and its address is not known here/
+    ]
   ] as const)('tells %s where the request goes, what it carries and what each export holds', async (_name, to, capabilities, where) => {
     const system = await systemFor(to, 'ask', capabilities);
     expect(system).toMatch(where);
     // Only the one destination: a hosted or remote run never hears it is on this computer, a loopback one never that it is not.
     expect(system.match(/Builder sends this request to/g)).toHaveLength(1);
-    if (to.provider !== 'local' || to.localServer?.includes('10.0.0.5')) expect(system).not.toMatch(/on the computer running SiteOrigin Builder/);
+    if (to.provider !== 'local' || to.localServer?.includes('10.0.0.5'))
+      expect(system).not.toMatch(/on the computer running SiteOrigin Builder/);
     if (to.provider === 'local') {
       expect(system).not.toMatch(/a hosted AI provider/);
       // A server's address says where Builder sends the request, never where the model runs.
@@ -422,7 +572,9 @@ describe('A question about the AI or exports hears where the request goes and wh
     expect(system).toMatch(/earlier reply in the conversation may describe an earlier request sent elsewhere/);
     expect(system).toMatch(/without (running )?checks/);
     expect(system).toMatch(/attached text files' text|Text files attached in chat \(Markdown, plain text, CSV, TSV or JSON\) go as text/);
-    expect(system).toMatch(/pictures (only as text by ID, never the file|and other library files go only as text about them[^;]*; never the file or its pixels)/i);
+    expect(system).toMatch(
+      /pictures (only as text by ID, never the file|and other library files go only as text about them[^;]*; never the file or its pixels)/i
+    );
     expect(system).toMatch(/not (an audit of )?every connection/i);
     exportFacts(system, capabilities === constrained);
   });
@@ -445,11 +597,17 @@ describe('A question about the AI or exports hears where the request goes and wh
   });
 
   it('tells a live-session guest’s question that it went through the host, never where the host’s AI runs', () => {
-    for (const to of [{ provider: 'openai' as const }, { provider: 'local' as const, localServer: 'http://127.0.0.1:8080/v1' }, { provider: 'local' as const, localServer: 'http://10.0.0.5:8080/v1' }]) {
+    for (const to of [
+      { provider: 'openai' as const },
+      { provider: 'local' as const, localServer: 'http://127.0.0.1:8080/v1' },
+      { provider: 'local' as const, localServer: 'http://10.0.0.5:8080/v1' }
+    ]) {
       const text = askDestination(to, true);
-      expect(text).toMatch(/^This question came from a guest in a live session: their message and editor context went through the live session to the host's SiteOrigin Builder/);
+      expect(text).toMatch(
+        /^This question came from a guest in a live session: their message and editor context went through the live session to the host's SiteOrigin Builder/
+      );
       expect(text).toContain("the host's AI, as the host chose in their Settings > AI assistant");
-      expect(text).toContain("never guess or name it");
+      expect(text).toContain('never guess or name it');
       expect(text).toContain("The host's project brief and to-do list are not sent with a guest's question");
       // A guest is never told where the host's AI runs (shared/live/ai.ts).
       expect(text).not.toMatch(/OpenAI|127\.0\.0\.1|10\.0\.0\.5|loopback|hosted AI provider/);
@@ -478,7 +636,14 @@ describe('A question about the AI or exports hears where the request goes and wh
 describe('A question about syncing and custom code is grounded in what an exported project does (#2832)', () => {
   const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
   const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
-  const source = { schemaVersion: 1, id: 'cms', name: 'CMS', adapter: 'rest', collectionId: 'posts', config: { url: 'https://example.com/posts' } };
+  const source = {
+    schemaVersion: 1,
+    id: 'cms',
+    name: 'CMS',
+    adapter: 'rest',
+    collectionId: 'posts',
+    config: { url: 'https://example.com/posts' }
+  };
   const systemFor = async (text: string, capabilities: Partial<ModelCapabilities>, withSource: boolean) => {
     const session = await sessionFor(withSource ? (state) => void (state.sources = { cms: source }) : undefined);
     const { adapter, run } = runner(session, [() => finish('Here is how it works.')]);
@@ -491,26 +656,38 @@ describe('A question about syncing and custom code is grounded in what an export
   it.each([
     ['a question', native],
     ['a question to a constrained local model', constrained]
-  ] as const)('tells %s on a project with a source that npm run sync regenerates the pages without Builder', async (_name, capabilities) => {
-    const system = await systemFor('Explain the current path from external data changes to rebuilt pages and export. Can sync alone regenerate all pages in this version?', capabilities, true);
-    expect(system).toMatch(/Sync now on the (synced )?collection in Content/);
-    expect(system).toMatch(/Publish to web/);
-    expect(system).toMatch(/Export files/);
-    expect(system).toContain('Editable project');
-    expect(system).toContain('Published content only off');
-    expect(system).toContain('`npm run sync`');
-    expect(system).toContain('scripts/sync-sources.mjs');
-    expect(system).toContain('`npm run sync && npm run build`');
-    for (const file of [/index and archive pages|pages, archives/, /sitemap/, /rss/i, /llms\.txt/, /Markdown copies/]) expect(system).toMatch(file);
-    expect(system).toContain('(`${secret:contentful-token}` is `CONTENTFUL_TOKEN`)');
-    expect(system).toMatch(/full size until (the project is next opened in Builder|Builder next opens the project)/);
-    // A project with a source still hears where code goes, and a small model hears only the short copy.
-    expect(system).toContain('`src/lib/siteorigin/custom/`');
-    if (capabilities === constrained) expect(system).not.toContain('Never say that a sync only refreshes');
-  });
+  ] as const)(
+    'tells %s on a project with a source that npm run sync regenerates the pages without Builder',
+    async (_name, capabilities) => {
+      const system = await systemFor(
+        'Explain the current path from external data changes to rebuilt pages and export. Can sync alone regenerate all pages in this version?',
+        capabilities,
+        true
+      );
+      expect(system).toMatch(/Sync now on the (synced )?collection in Content/);
+      expect(system).toMatch(/Publish to web/);
+      expect(system).toMatch(/Export files/);
+      expect(system).toContain('Editable project');
+      expect(system).toContain('Published content only off');
+      expect(system).toContain('`npm run sync`');
+      expect(system).toContain('scripts/sync-sources.mjs');
+      expect(system).toContain('`npm run sync && npm run build`');
+      for (const file of [/index and archive pages|pages, archives/, /sitemap/, /rss/i, /llms\.txt/, /Markdown copies/])
+        expect(system).toMatch(file);
+      expect(system).toContain('(`${secret:contentful-token}` is `CONTENTFUL_TOKEN`)');
+      expect(system).toMatch(/full size until (the project is next opened in Builder|Builder next opens the project)/);
+      // A project with a source still hears where code goes, and a small model hears only the short copy.
+      expect(system).toContain('`src/lib/siteorigin/custom/`');
+      if (capabilities === constrained) expect(system).not.toContain('Never say that a sync only refreshes');
+    }
+  );
 
   it('tells a larger model that a sync writes every file or none and never to say it only refreshes data', async () => {
-    const system = await systemFor('Summarize which steps were autonomous commands and what would block a fully unattended CMS pipeline.', native, true);
+    const system = await systemFor(
+      'Summarize which steps were autonomous commands and what would block a fully unattended CMS pipeline.',
+      native,
+      true
+    );
     expect(system).toContain('stops with nothing written when a generated one was changed by hand');
     expect(system).toContain('run an interrupted one again to finish it');
     expect(system).toContain('Never say that a sync only refreshes the data or that pages can be regenerated only in Builder.');
@@ -528,18 +705,26 @@ describe('A question about syncing and custom code is grounded in what an export
     ['a question', native],
     ['a question to a constrained local model', constrained]
   ] as const)('tells %s which files are generated and where custom code goes, not Component Studio', async (_name, capabilities) => {
-    const system = await systemFor('Explain which files or components are generated and which supported locations are intended for my custom code.', capabilities, false);
+    const system = await systemFor(
+      'Explain which files or components are generated and which supported locations are intended for my custom code.',
+      capabilities,
+      false
+    );
     expect(system).toMatch(/`src\/routes\/` and `src\/lib\/siteorigin\/`[^.]*generated/);
     expect(system).toMatch(/generated comment|start with a comment/);
     expect(system).toMatch(/`src\/lib\/siteorigin\/custom\/`,? \(?(made with )?New code component in Insert/);
-    expect(system).toMatch(/`src\/routes\/api\/`[^;]*API endpoints in Site settings|`src\/routes\/api\/`, made in Site settings under API endpoints/);
+    expect(system).toMatch(
+      /`src\/routes\/api\/`[^;]*API endpoints in Site settings|`src\/routes\/api\/`, made in Site settings under API endpoints/
+    );
     expect(system).toMatch(/`src\/hooks\.server\.ts`[^;]*`(handle = )?sequence\(siteoriginHandle, \w+\)`/);
     expect(system).toMatch(/delet(e|ing) the generated `src\/hooks\.server\.js`/);
     expect(system).toMatch(/Edit code/);
     expect(system).toMatch(/Custom code in Site settings for head code and CSS|head code and CSS in Site settings under Custom code/);
     expect(system).toMatch(/published with a server|on a site with a server/);
     expect(system).toMatch(/Developer mode/);
-    expect(system).toMatch(/(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/);
+    expect(system).toMatch(
+      /(visually only through (the )?(declared )?properties|only through the properties it declares) and (the )?style controls/
+    );
     expect(system).toMatch(/Component Studio[^.]*is not where code files go/);
     expect(system).not.toMatch(/(code|Svelte) (goes|belongs) in Component Studio/);
   });
@@ -562,7 +747,9 @@ describe('Chat undoes and redoes (#1405)', () => {
     expect(resultOf(adapter, 'c3').error.message).toMatch(/already undid "Rename Home to Welcome"/);
     // The model is told what Undo would take back before it calls it, as data (a guest's edit may have named it), never
     // in the tool's instructions.
-    const context = JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((adapter.requests[0].items.at(-1) as { text: string }).text)![1]);
+    const context = JSON.parse(
+      /<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((adapter.requests[0].items.at(-1) as { text: string }).text)![1]
+    );
     expect(context.history).toEqual({ undoTakesBack: 'Rename Home to Welcome', redoPutsBack: null });
     expect(JSON.stringify(adapter.requests[0].tools)).not.toContain('Rename Home to Welcome');
     expect(homeTitle(session)).toBe('Home');
@@ -581,13 +768,30 @@ describe('Chat undoes and redoes (#1405)', () => {
   it('sends back a change sent beside the step in the same response, to make in the next step against what the step left (#2012)', async () => {
     const session = await sessionFor();
     await rename(session, 'Welcome');
-    const both: ModelEvent = { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [
-      { id: 'c1', name: 'step_history', arguments: JSON.stringify({ direction: 'undo' }) },
-      { id: 'c2', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: session.revision + 1, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] }) }
-    ] };
+    const both: ModelEvent = {
+      type: 'done',
+      stopReason: 'tool_use',
+      text: '',
+      toolCalls: [
+        { id: 'c1', name: 'step_history', arguments: JSON.stringify({ direction: 'undo' }) },
+        {
+          id: 'c2',
+          name: 'apply_operations',
+          arguments: JSON.stringify({
+            expectedRevision: session.revision + 1,
+            operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }]
+          })
+        }
+      ]
+    };
     const { adapter, run } = runner(session, [
       () => [both],
-      () => [call('c3', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => [
+        call('c3', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }]
+        })
+      ],
       () => finish('Undid the rename and renamed Home to Start here.')
     ]);
     const result = await run('Undo that, then rename Home to Start here');
@@ -606,7 +810,12 @@ describe('Chat undoes and redoes (#1405)', () => {
     await rename(session, 'Welcome');
     const { adapter, run } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: 'page_gone', title: 'Start here' }] })],
+      () => [
+        call('c2', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: 'page_gone', title: 'Start here' }]
+        })
+      ],
       () => finish('I undid the rename and renamed the page.')
     ]);
     const result = await run('Undo that last change, and then rename the Services page to Start here');
@@ -614,7 +823,9 @@ describe('Chat undoes and redoes (#1405)', () => {
     expect(homeTitle(session)).toBe('Home');
     expect(result?.status).toBe('partial');
     expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' }]);
-    expect(result?.checks?.map((c) => c.text)).toContain('A change this request tried after that step was not made. Ask for it again in a new message.');
+    expect(result?.checks?.map((c) => c.text)).toContain(
+      'A change this request tried after that step was not made. Ask for it again in a new message.'
+    );
     // Nothing of the run's own was kept, so there is nothing to undo or continue, and the step stays the author's.
     expect(result?.canUndo).toBe(false);
     expect(result?.incomplete).toBeUndefined();
@@ -629,7 +840,12 @@ describe('Chat undoes and redoes (#1405)', () => {
     const ref: { orch?: Orchestrator } = {};
     const { adapter, run, orch } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => [
+        call('c2', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }]
+        })
+      ],
       () => {
         // The change landed; the author stops the request before it finishes.
         expect(homeTitle(session)).toBe('Start here');
@@ -659,7 +875,13 @@ describe('Chat undoes and redoes (#1405)', () => {
     await rename(session, 'Welcome');
     const { adapter, run } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'upsert_page_with_sections', { slug: 'workshops', title: 'Workshops', sections: [{ componentId: 'no.such-component', props: { heading: 'Make with us' } }] })],
+      () => [
+        call('c2', 'upsert_page_with_sections', {
+          slug: 'workshops',
+          title: 'Workshops',
+          sections: [{ componentId: 'no.such-component', props: { heading: 'Make with us' } }]
+        })
+      ],
       () => finish('Undid the rename.')
     ]);
     const result = await run('Undo that, then build a Workshops page');
@@ -676,7 +898,12 @@ describe('Chat undoes and redoes (#1405)', () => {
     const entries = session.historyInfo().entries.length;
     const { adapter, run, orch, events } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => [
+        call('c2', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }]
+        })
+      ],
       () => finish('I undid "Rename Home to Welcome" and renamed Home to Start here.')
     ]);
     const result = await run('Undo that last change, and then rename Home to Start here');
@@ -706,7 +933,12 @@ describe('Chat undoes and redoes (#1405)', () => {
     const ref: { orch?: Orchestrator } = {};
     const { run, orch } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => [
+        call('c2', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }]
+        })
+      ],
       () => finish('Undid the rename and renamed Home to Start here.')
     ]);
     ref.orch = orch;
@@ -730,7 +962,12 @@ describe('Chat undoes and redoes (#1405)', () => {
     const ref: { orch?: Orchestrator } = {};
     const { run, orch } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => [
+        call('c2', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }]
+        })
+      ],
       () => {
         ref.orch!.stop();
         return finish('Done.');
@@ -754,7 +991,12 @@ describe('Chat undoes and redoes (#1405)', () => {
     await rename(session, 'Welcome');
     const { run } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => [
+        call('c2', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }]
+        })
+      ],
       () => finish('Undid the rename and renamed Home to Start here.')
     ]);
     // As when the journal that keeps the run could not be written: the session lets go of the run, and reopening decides.
@@ -771,7 +1013,10 @@ describe('Chat undoes and redoes (#1405)', () => {
   it('offers Developer mode when what was asked after the step needs it (#2049, #2012)', async () => {
     const session = await sessionFor();
     await rename(session, 'Welcome');
-    const { run } = runner(session, [() => [call('c1', 'step_history', { direction: 'undo' })], () => finish('I undid the rename. A working calculator needs Developer mode, which is off, so it was not added.')]);
+    const { run } = runner(session, [
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => finish('I undid the rename. A working calculator needs Developer mode, which is off, so it was not added.')
+    ]);
     const result = await run('Undo that last change, and then add a working solar calculator');
     expect(result?.status).toBe('partial');
     expect(result?.needs).toBe('developer-mode');
@@ -784,7 +1029,12 @@ describe('Chat undoes and redoes (#1405)', () => {
     await rename(session, 'Welcome');
     const { adapter, run } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => [
+        call('c2', 'apply_operations', {
+          expectedRevision: session.revision,
+          operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }]
+        })
+      ],
       () => [call('c3', 'step_history', { direction: 'undo' })],
       () => [call('c4', 'step_history', { direction: 'undo' })],
       () => finish('Undid the rename and renamed Home to Start here.')
@@ -801,12 +1051,23 @@ describe('Chat undoes and redoes (#1405)', () => {
     await rename(session, 'Welcome');
     const about = Object.values(session.state.pages).find((p) => p.title === 'About')!;
     // The rename fixed a build error; undoing it brings the error back.
-    const broken = { severity: 'error' as const, code: 'COMPILE_FAILED', message: 'Home does not build.', owner: { kind: 'page', id: session.state.site.homePageId }, site: 'home' };
+    const broken = {
+      severity: 'error' as const,
+      code: 'COMPILE_FAILED',
+      message: 'Home does not build.',
+      owner: { kind: 'page', id: session.state.site.homePageId },
+      site: 'home'
+    };
     const { adapter, run } = runner(
       session,
       [
         () => [call('c1', 'step_history', { direction: 'undo' })],
-        () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: about.id, title: 'Our story' }] })],
+        () => [
+          call('c2', 'apply_operations', {
+            expectedRevision: session.revision,
+            operations: [{ type: 'page.update', pageId: about.id, title: 'Our story' }]
+          })
+        ],
         () => finish('Undid the rename and renamed About to Our story.')
       ],
       { compileAll: async () => (homeTitle(session) === 'Home' ? [broken] : []) }
@@ -814,7 +1075,9 @@ describe('Chat undoes and redoes (#1405)', () => {
     const result = await run('Undo that last change, and then rename About to Our story');
     expect(resultOf(adapter, 'c2').ok).toBe(true);
     // No repair is asked for: the error is the author's, from before the change.
-    expect(adapter.requests.some((r) => r.items.some((i) => i.kind === 'user' && i.text.startsWith('Validation found new errors')))).toBe(false);
+    expect(adapter.requests.some((r) => r.items.some((i) => i.kind === 'user' && i.text.startsWith('Validation found new errors')))).toBe(
+      false
+    );
     expect(result?.status).toBe('completed');
     expect(session.state.pages[about.id].title).toBe('Our story');
   });
@@ -837,7 +1100,11 @@ describe('Chat undoes and redoes (#1405)', () => {
     await ask.run('Undo my last change', { mode: 'ask' });
     expect(ask.adapter.requests[0].tools.map((t) => t.name)).not.toContain('step_history');
     const guest = runner(session, [() => finish('Done.')]);
-    await guest.run('Undo my last change', { mode: 'edit', scope: 'page' }, { guestName: 'Ann', grantId: 'grant-1', accept: () => null, check: () => null });
+    await guest.run(
+      'Undo my last change',
+      { mode: 'edit', scope: 'page' },
+      { guestName: 'Ann', grantId: 'grant-1', accept: () => null, check: () => null }
+    );
     const names = guest.adapter.requests[0].tools.map((t) => t.name);
     expect(names).not.toContain('step_history');
     expect(names).not.toContain('set_preview');
@@ -854,7 +1121,10 @@ describe('Chat switches the preview controls (#1405)', () => {
     const session = await sessionFor();
     const revision = session.revision;
     const entries = session.historyInfo().entries.length;
-    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { viewport: 'phone', scheme: 'dark' })], () => finish('The preview is at phone width in dark colors.')]);
+    const { adapter, run, editor } = runner(session, [
+      () => [call('c1', 'set_preview', { viewport: 'phone', scheme: 'dark' })],
+      () => finish('The preview is at phone width in dark colors.')
+    ]);
     const result = await run('Switch to phone view and turn on dark mode preview', { mode: 'ask' });
     expect(adapter.requests[0].tools.map((t) => t.name)).toContain('set_preview');
     expect(editor.asked).toEqual([{ viewport: 'phone', scheme: 'dark' }]);
@@ -868,7 +1138,10 @@ describe('Chat switches the preview controls (#1405)', () => {
   it('in an edit request, which keeps the project unchanged and nothing to undo', async () => {
     const session = await sessionFor();
     const revision = session.revision;
-    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { mode: 'preview', width: 600 })], () => finish('Previewing.')]);
+    const { adapter, run, editor } = runner(session, [
+      () => [call('c1', 'set_preview', { mode: 'preview', width: 600 })],
+      () => finish('Previewing.')
+    ]);
     const result = await run('Preview it at 600px');
     expect(resultOf(adapter, 'c1').ok).toBe(true);
     expect(editor.asked).toEqual([{ width: 600, mode: 'preview' }]);
@@ -879,12 +1152,17 @@ describe('Chat switches the preview controls (#1405)', () => {
   it("switches Component Studio's sample, variant and UI state for the component the request is about (#1980)", async () => {
     const session = await sessionFor();
     const home = session.state.pages[session.state.site.homePageId];
-    const fork = await session.apply({ operations: [{ type: 'component.fork', definitionId: (home.nodes[home.rootIds[0]] as InstanceNode).definitionId }] }, { label: 'Edit everywhere', source: 'user' });
+    const fork = await session.apply(
+      { operations: [{ type: 'component.fork', definitionId: (home.nodes[home.rootIds[0]] as InstanceNode).definitionId }] },
+      { label: 'Edit everywhere', source: 'user' }
+    );
     const id = (fork.results![0] as { definitionId: string }).definitionId;
     const revision = session.revision;
     const studio = { sample: 'long', variants: [{ axis: 'tone', option: 'muted' }], states: [{ name: 'open', value: true }] };
     // The starter's sections are code components, which a run reaches only with Developer mode.
-    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { studio })], () => finish('Showing long copy.')], { codeEnabled: async () => true });
+    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { studio })], () => finish('Showing long copy.')], {
+      codeEnabled: async () => true
+    });
     await run('Show it with long copy, the muted tone and the drawer open', { component: { id, name: 'Hero' } });
     expect(resultOf(adapter, 'c1').ok).toBe(true);
     expect(adapter.requests[0].system).toContain('Component Studio is open');
@@ -895,20 +1173,37 @@ describe('Chat switches the preview controls (#1405)', () => {
 
   it('says the editor refused, rather than claiming a change', async () => {
     const session = await sessionFor();
-    const controlPreview = async (): Promise<PreviewControlResult> => ({ now: { width: 1280, preset: 'desktop', scheme: 'system', mode: 'edit', darkPalette: false }, changed: [], refused: [{ setting: 'scheme', reason: 'This site has a single color palette.' }] });
-    const { adapter, run } = runner(session, [() => [call('c1', 'set_preview', { scheme: 'dark' })], () => finish('This site has no dark colors.')], { controlPreview });
+    const controlPreview = async (): Promise<PreviewControlResult> => ({
+      now: { width: 1280, preset: 'desktop', scheme: 'system', mode: 'edit', darkPalette: false },
+      changed: [],
+      refused: [{ setting: 'scheme', reason: 'This site has a single color palette.' }]
+    });
+    const { adapter, run } = runner(
+      session,
+      [() => [call('c1', 'set_preview', { scheme: 'dark' })], () => finish('This site has no dark colors.')],
+      { controlPreview }
+    );
     await run('Dark mode please', { mode: 'ask' });
-    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'This site has a single color palette.' } });
+    expect(resultOf(adapter, 'c1')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'This site has a single color palette.' }
+    });
   });
 
   it('opens a page nested under others in a question, by its title, without a revision or a History step (#2747)', async () => {
     const session = await sessionFor();
     await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
-    await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] },
+      { label: 'Add Sofia', source: 'user' }
+    );
     const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
     const revision = session.revision;
     const entries = session.historyInfo().entries.length;
-    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { page: 'Sofia Rossi' })], () => finish('Sofia Rossi is open.')]);
+    const { adapter, run, editor } = runner(session, [
+      () => [call('c1', 'set_preview', { page: 'Sofia Rossi' })],
+      () => finish('Sofia Rossi is open.')
+    ]);
     const result = await run('Open Sofia’s profile; do not edit.', { mode: 'ask' });
     expect(adapter.requests[0].tools.map((t) => t.name)).toContain('set_preview');
     expect(adapter.requests[0].system).toContain('go to a page');
@@ -922,23 +1217,52 @@ describe('Chat switches the preview controls (#1405)', () => {
   it('is reached by a small model asked to open a page by part of its title, in a question or an edit request (#3863)', async () => {
     const session = await sessionFor();
     await session.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add Team', source: 'user' });
-    await session.apply({ operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] }, { label: 'Add Sofia', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'page.create', title: 'Sofia Rossi', route: '/team/sofia/' }] },
+      { label: 'Add Sofia', source: 'user' }
+    );
     const sofia = Object.values(session.state.pages).find((p) => p.route === '/team/sofia/')!;
     for (const mode of ['ask', 'edit'] as const) {
       const revision = session.revision;
-      const { adapter, run, editor } = runner(session, [() => [call('t1', 'request_tools', { groups: ['preview'] })], () => [call('c1', 'set_preview', { page: '/team/sofia/' })], () => finish('Sofia Rossi is open.')]);
-      (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
+      const { adapter, run, editor } = runner(session, [
+        () => [call('t1', 'request_tools', { groups: ['preview'] })],
+        () => [call('c1', 'set_preview', { page: '/team/sofia/' })],
+        () => finish('Sofia Rossi is open.')
+      ]);
+      (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () =>
+        ({
+          toolCalling: 'native',
+          streaming: true,
+          strictSchemas: false,
+          parallelToolCalls: true,
+          contextWindowTokens: 12_288,
+          maxOutputTokens: 4000
+        }) as ModelCapabilities;
       await run('Open Sofia’s profile; do not edit.', { mode });
       // The model asks for the preview itself, whatever words the request used: it comes on the next step.
-      expect(adapter.requests[0].tools.map((t) => t.name), mode).not.toContain('set_preview');
+      expect(
+        adapter.requests[0].tools.map((t) => t.name),
+        mode
+      ).not.toContain('set_preview');
       expect(JSON.stringify(adapter.requests[0].tools.find((t) => t.name === 'request_tools')?.parameters), mode).toContain('"preview"');
-      expect(adapter.requests[1].tools.map((t) => t.name), mode).toContain('set_preview');
+      expect(
+        adapter.requests[1].tools.map((t) => t.name),
+        mode
+      ).toContain('set_preview');
       expect(editor.asked).toEqual([{ pageId: sofia.id }]);
       expect(session.revision).toBe(revision);
     }
     // A small model asked for something else keeps its window for the rest.
     const other = runner(session, [() => finish('Done.')]);
-    (other.adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 12_288, maxOutputTokens: 4000 }) as ModelCapabilities;
+    (other.adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () =>
+      ({
+        toolCalling: 'native',
+        streaming: true,
+        strictSchemas: false,
+        parallelToolCalls: true,
+        contextWindowTokens: 12_288,
+        maxOutputTokens: 4000
+      }) as ModelCapabilities;
     await other.run('Change the heading on the Sofia Rossi page', { mode: 'ask' });
     expect(other.adapter.requests[0].tools.map((t) => t.name)).not.toContain('set_preview');
   });
@@ -948,8 +1272,15 @@ describe('Chat switches the preview controls (#1405)', () => {
     const home = state.pages[state.site.homePageId];
     state.pages.pg_sofia = { ...structuredClone(home), id: 'pg_sofia', title: 'Sofia Rossi', route: '/team/atelier/' };
     // A word of the title, the last part of the address alone, or the page's ID.
-    for (const t of ['Open Sofia’s profile; do not edit.', 'Take me to the atelier', 'show me Rossi', 'Open pg_sofia']) expect(asksToShowPage(t, state), t).toBe(true);
-    for (const t of ['Change the heading on the Sofia Rossi page', 'Open our contacts list', 'Make the Sofia link open in a new tab', 'Open the menu']) expect(asksToShowPage(t, state), t).toBe(false);
+    for (const t of ['Open Sofia’s profile; do not edit.', 'Take me to the atelier', 'show me Rossi', 'Open pg_sofia'])
+      expect(asksToShowPage(t, state), t).toBe(true);
+    for (const t of [
+      'Change the heading on the Sofia Rossi page',
+      'Open our contacts list',
+      'Make the Sofia link open in a new tab',
+      'Open the menu'
+    ])
+      expect(asksToShowPage(t, state), t).toBe(false);
   });
 
   it('refuses a page the site does not have, or one beside studio, before the editor is asked anything', async () => {
@@ -964,15 +1295,26 @@ describe('Chat switches the preview controls (#1405)', () => {
     // Not even the width asked beside it reaches the editor.
     expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(resultOf(adapter, 'c1').error.message).toContain('No page has the ID, route or title "pg_nothere"');
-    for (const id of ['c2', 'c3']) expect(resultOf(adapter, id), id).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('studio or page') } });
+    for (const id of ['c2', 'c3'])
+      expect(resultOf(adapter, id), id).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('studio or page') }
+      });
     expect(editor.asked).toEqual([]);
   });
 
   it('is offered only when the app can run it, after whatever task chose the rest', () => {
     const state = createStarterState('business', 'Studio', false);
-    const base = { state, selection: null, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 12_288 }, codeEnabled: false, definitionOps: false };
+    const base = {
+      state,
+      selection: null,
+      capabilities: { toolCalling: 'native' as const, contextWindowTokens: 12_288 },
+      codeEnabled: false,
+      definitionOps: false
+    };
     expect(toolsForRun(base).tools.map((t) => t.name)).not.toContain('set_preview');
-    const mine = (r: ReturnType<typeof toolsForRun>) => r.tools.map((t) => t.name).filter((n) => n === 'set_preview' || n === 'step_history');
+    const mine = (r: ReturnType<typeof toolsForRun>) =>
+      r.tools.map((t) => t.name).filter((n) => n === 'set_preview' || n === 'step_history');
     const both = { preview: true, history: true };
     // A larger model always has them; a question never steps History.
     const cloud = { ...base, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 200_000 } };
@@ -981,16 +1323,30 @@ describe('Chat switches the preview controls (#1405)', () => {
     // A small model's window is kept for the rest unless the request asks for them.
     expect(mine(toolsForRun({ ...base, editor: { ...both, asked: { preview: false, history: false } } }))).toEqual([]);
     expect(mine(toolsForRun({ ...base, editor: { ...both, asked: { preview: false, history: true } } }))).toEqual(['step_history']);
-    expect(mine(toolsForRun({ ...base, ask: true, editor: { ...both, asked: { preview: true, history: true } } }))).toEqual(['set_preview']);
-    expect(toolsForRun({ ...base, editor: { ...both, asked: { preview: true, history: true } } }).tools.map((t) => t.name).slice(-2)).toEqual(['set_preview', 'step_history']);
+    expect(mine(toolsForRun({ ...base, ask: true, editor: { ...both, asked: { preview: true, history: true } } }))).toEqual([
+      'set_preview'
+    ]);
+    expect(
+      toolsForRun({ ...base, editor: { ...both, asked: { preview: true, history: true } } })
+        .tools.map((t) => t.name)
+        .slice(-2)
+    ).toEqual(['set_preview', 'step_history']);
   });
 
   it('knows a request for the preview or for Undo when it sees one', () => {
-    for (const t of ['Switch to phone view and turn on dark mode preview', 'Show me this at 768px', 'Go back to Edit mode', 'What does it look like on mobile?']) expect(asksForPreview(t), t).toBe(true);
+    for (const t of [
+      'Switch to phone view and turn on dark mode preview',
+      'Show me this at 768px',
+      'Go back to Edit mode',
+      'What does it look like on mobile?'
+    ])
+      expect(asksForPreview(t), t).toBe(true);
     for (const t of ['Show me this on an iPhone', 'How does it look on desktop?']) expect(asksForPreview(t), t).toBe(true);
     // Component Studio's bar (#1980).
-    for (const t of ['Switch the sample to long copy', 'Show it with empty fields', 'Preview the UI state with the drawer open']) expect(asksForPreview(t), t).toBe(true);
-    for (const t of ['Undo my last change', 'Revert that', 'Put it back', 'redo', 'Go back one step']) expect(asksForHistory(t), t).toBe(true);
+    for (const t of ['Switch the sample to long copy', 'Show it with empty fields', 'Preview the UI state with the drawer open'])
+      expect(asksForPreview(t), t).toBe(true);
+    for (const t of ['Undo my last change', 'Revert that', 'Put it back', 'redo', 'Go back one step'])
+      expect(asksForHistory(t), t).toBe(true);
     for (const t of ['Add a pricing section', 'Rewrite the about page']) {
       expect(asksForPreview(t), t).toBe(false);
       expect(asksForHistory(t), t).toBe(false);
@@ -1003,22 +1359,51 @@ describe('Chat switches the preview controls (#1405)', () => {
       expect(asksToStep(t, 'redo'), t).toBe(false);
     }
     for (const t of ['redo', 'Put it back']) expect(asksToStep(t, 'redo'), t).toBe(true);
-    for (const t of ["Don't undo anything", 'Do not undo my last change, just make it blue', 'Set the heading to "Undo"', "Set the heading to 'Undo'", 'Name the button ‘Undo’', 'Ask @[Undo button](node:abc) to be blue']) expect(asksToStep(t, 'undo'), t).toBe(false);
+    for (const t of [
+      "Don't undo anything",
+      'Do not undo my last change, just make it blue',
+      'Set the heading to "Undo"',
+      "Set the heading to 'Undo'",
+      'Name the button ‘Undo’',
+      'Ask @[Undo button](node:abc) to be blue'
+    ])
+      expect(asksToStep(t, 'undo'), t).toBe(false);
   });
 });
 
 describe('A small model asks for the preview and History controls itself, in any language (#3863)', () => {
   // A small model's window, under FOCUSED_WINDOW_TOKENS, with room for the step that asks for the tool.
   const small = (adapter: FakeAdapter) => {
-    (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () => ({ toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 32_000, maxOutputTokens: 4000 }) as ModelCapabilities;
+    (adapter as unknown as { capabilities: () => ModelCapabilities }).capabilities = () =>
+      ({
+        toolCalling: 'native',
+        streaming: true,
+        strictSchemas: false,
+        parallelToolCalls: true,
+        contextWindowTokens: 32_000,
+        maxOutputTokens: 4000
+      }) as ModelCapabilities;
   };
   const offered = (adapter: FakeAdapter, i: number) => adapter.requests[i].tools.map((t) => t.name);
-  const menu = (adapter: FakeAdapter, i: number) => ((adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups?: { items: { enum: string[] } } } | undefined)?.groups?.items.enum ?? []);
-  const context = (adapter: FakeAdapter, i: number) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((adapter.requests[i].items.find((x) => x.kind === 'user') as { text: string }).text)![1]);
+  const menu = (adapter: FakeAdapter, i: number) =>
+    (
+      adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as
+        { groups?: { items: { enum: string[] } } } | undefined
+    )?.groups?.items.enum ?? [];
+  const context = (adapter: FakeAdapter, i: number) =>
+    JSON.parse(
+      /<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(
+        (adapter.requests[i].items.find((x) => x.kind === 'user') as { text: string }).text
+      )![1]
+    );
 
   it('shows a phone’s view asked for indirectly in English, as any other request: the model asks for it', async () => {
     const session = await sessionFor();
-    const { adapter, run, editor } = runner(session, [() => [call('t1', 'request_tools', { groups: ['preview'] })], () => [call('c1', 'set_preview', { viewport: 'phone' })], () => finish('Here it is.')]);
+    const { adapter, run, editor } = runner(session, [
+      () => [call('t1', 'request_tools', { groups: ['preview'] })],
+      () => [call('c1', 'set_preview', { viewport: 'phone' })],
+      () => finish('Here it is.')
+    ]);
     small(adapter);
     await run('What would someone on the train see, holding it in one hand?', { mode: 'ask' });
     expect(offered(adapter, 0)).not.toContain('set_preview');
@@ -1030,7 +1415,11 @@ describe('A small model asks for the preview and History controls itself, in any
   it('shows a phone’s view asked for indirectly, in French, in a question, without a revision', async () => {
     const session = await sessionFor();
     const revision = session.revision;
-    const { adapter, run, editor } = runner(session, [() => [call('t1', 'request_tools', { groups: ['preview'] })], () => [call('c1', 'set_preview', { viewport: 'phone' })], () => finish('Voilà.')]);
+    const { adapter, run, editor } = runner(session, [
+      () => [call('t1', 'request_tools', { groups: ['preview'] })],
+      () => [call('c1', 'set_preview', { viewport: 'phone' })],
+      () => finish('Voilà.')
+    ]);
     small(adapter);
     const result = await run('Montre-moi ce que verrait quelqu’un dans le métro, son téléphone à la main.', { mode: 'ask' });
     expect(offered(adapter, 0)).not.toContain('set_preview');
@@ -1048,7 +1437,12 @@ describe('A small model asks for the preview and History controls itself, in any
   });
 
   /** Answer the run's question (the History step it names) with `answer`, and wait for the run to end. */
-  const answering = async (session: ProjectSession, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, text: string, answer: string) => {
+  const answering = async (
+    session: ProjectSession,
+    turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>,
+    text: string,
+    answer: string
+  ) => {
     const r = runner(session, turns);
     small(r.adapter);
     const home = session.state.pages[session.state.site.homePageId];
@@ -1065,7 +1459,11 @@ describe('A small model asks for the preview and History controls itself, in any
   it('undoes the change asked for in German once the author says yes to the step it names, told what Undo takes back once it has the tool', async () => {
     const session = await sessionFor();
     await rename(session, 'Willkommen');
-    const turns = [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('Rückgängig gemacht.')];
+    const turns = [
+      () => [call('t1', 'request_tools', { groups: ['undo_redo'] })],
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => finish('Rückgängig gemacht.')
+    ];
     const { adapter, question, result } = await answering(session, turns, 'Das war ein Fehler, nimm das bitte zurück.', 'Undo');
     // The model's own reading opened Undo, so the author confirms the step, by its History label.
     expect(question?.text).toBe('Undo “Rename Home to Willkommen”?');
@@ -1084,12 +1482,33 @@ describe('A small model asks for the preview and History controls itself, in any
   it('steps nothing when the author declines, and asks nothing when their own words asked to undo', async () => {
     const session = await sessionFor();
     await rename(session, 'Willkommen');
-    const declined = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('OK.')], 'Mach die Überschrift blau.', 'Cancel');
+    const declined = await answering(
+      session,
+      [
+        () => [call('t1', 'request_tools', { groups: ['undo_redo'] })],
+        () => [call('c1', 'step_history', { direction: 'undo' })],
+        () => finish('OK.')
+      ],
+      'Mach die Überschrift blau.',
+      'Cancel'
+    );
     expect(declined.question?.text).toBe('Undo “Rename Home to Willkommen”?');
-    expect(resultOf(declined.adapter, 'c1')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm undoing/) } });
+    expect(resultOf(declined.adapter, 'c1')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringMatching(/did not confirm undoing/) }
+    });
     expect(homeTitle(session)).toBe('Willkommen');
     // "Undo my last change" asks in so many words: the step needs no question, though a small model still asks for the tool.
-    const asked = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo' })], () => finish('OK.')], 'Undo my last change', 'Undo');
+    const asked = await answering(
+      session,
+      [
+        () => [call('t1', 'request_tools', { groups: ['undo_redo'] })],
+        () => [call('c1', 'step_history', { direction: 'undo' })],
+        () => finish('OK.')
+      ],
+      'Undo my last change',
+      'Undo'
+    );
     expect(asked.question).toBeUndefined();
     expect(homeTitle(session)).toBe('Home');
   });
@@ -1099,12 +1518,30 @@ describe('A small model asks for the preview and History controls itself, in any
     await rename(session, 'Willkommen');
     const undone = await session.undo();
     expect(undone.ok).toBe(true);
-    const redo = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'redo' })], () => finish('OK.')], 'Undo my last change', 'Cancel');
+    const redo = await answering(
+      session,
+      [
+        () => [call('t1', 'request_tools', { groups: ['undo_redo'] })],
+        () => [call('c1', 'step_history', { direction: 'redo' })],
+        () => finish('OK.')
+      ],
+      'Undo my last change',
+      'Cancel'
+    );
     expect(redo.question?.text).toBe('Redo “Rename Home to Willkommen”?');
     expect(homeTitle(session)).toBe('Home');
     await rename(session, 'Willkommen');
     await rename(session, 'Bienvenue');
-    const two = await answering(session, [() => [call('t1', 'request_tools', { groups: ['undo_redo'] })], () => [call('c1', 'step_history', { direction: 'undo', steps: 2 })], () => finish('OK.')], 'Undo my last change', 'Undo');
+    const two = await answering(
+      session,
+      [
+        () => [call('t1', 'request_tools', { groups: ['undo_redo'] })],
+        () => [call('c1', 'step_history', { direction: 'undo', steps: 2 })],
+        () => finish('OK.')
+      ],
+      'Undo my last change',
+      'Undo'
+    );
     expect(two.question?.text).toBe('Undo “Rename Home to Bienvenue” and the 1 change before it?');
     expect(homeTitle(session)).toBe('Home');
   });
@@ -1113,7 +1550,11 @@ describe('A small model asks for the preview and History controls itself, in any
     const session = await sessionFor();
     const { adapter, run } = runner(session, [() => finish('OK.')]);
     small(adapter);
-    await run('Zeig mir die Seite auf dem Handy.', { mode: 'edit', scope: 'site' }, { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null });
+    await run(
+      'Zeig mir die Seite auf dem Handy.',
+      { mode: 'edit', scope: 'site' },
+      { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null }
+    );
     expect(menu(adapter, 0)).not.toContain('preview');
     expect(menu(adapter, 0)).not.toContain('undo_redo');
   });

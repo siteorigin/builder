@@ -30,22 +30,30 @@ const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?
 /** The most relevant valid examples for a request, at most one per component; `focused` keeps those a small model's page tool can send. */
 export function retrieveExamples(state: ProjectState, request: string, limit = 3, focused = false, offerShop = true): AiExample[] {
   const asked = words(request);
-  return (getTheme(state.site.themeId).aiProfile.examples ?? [])
-    .map((ex, order) => ({ ex, order, score: ex.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || a.order - b.order)
-    .filter((x, i, all) => all.findIndex((y) => y.ex.componentId === x.ex.componentId) === i)
-    .filter((x) => shopComponentOffered(state, catalogueComponent(state.site.themeId, x.ex.componentId), offerShop) && !checkExample(state, x.ex, focused).length)
-    // A section that lists posts is suggested once the project has a collection, as the page tool offers it.
-    .filter((x) => hasCollections(state) || !listsEntries(catalogueComponent(state.site.themeId, x.ex.componentId) ?? { properties: {} }))
-    .slice(0, limit)
-    .map((x) => x.ex);
+  return (
+    (getTheme(state.site.themeId).aiProfile.examples ?? [])
+      .map((ex, order) => ({ ex, order, score: ex.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score || a.order - b.order)
+      .filter((x, i, all) => all.findIndex((y) => y.ex.componentId === x.ex.componentId) === i)
+      .filter(
+        (x) =>
+          shopComponentOffered(state, catalogueComponent(state.site.themeId, x.ex.componentId), offerShop) &&
+          !checkExample(state, x.ex, focused).length
+      )
+      // A section that lists posts is suggested once the project has a collection, as the page tool offers it.
+      .filter((x) => hasCollections(state) || !listsEntries(catalogueComponent(state.site.themeId, x.ex.componentId) ?? { properties: {} }))
+      .slice(0, limit)
+      .map((x) => x.ex)
+  );
 }
 
 /** The examples of one component, for its read_component result. */
 export function examplesFor(state: ProjectState, componentId: string | undefined): AiExample[] {
   if (!componentId) return [];
-  return (getTheme(state.site.themeId).aiProfile.examples ?? []).filter((ex) => ex.componentId === componentId && !checkExample(state, ex).length);
+  return (getTheme(state.site.themeId).aiProfile.examples ?? []).filter(
+    (ex) => ex.componentId === componentId && !checkExample(state, ex).length
+  );
 }
 
 /** The compact form shown to the model: a ready-to-send section. */
@@ -55,7 +63,15 @@ export function exampleSection(ex: AiExample) {
   const picks = Object.entries(ex.variants ?? {});
   const one = picks.length === 1 && picks[0][1] !== 'default' && ex.variant === undefined;
   const variant = ex.variant ?? (one ? picks[0][1] : undefined);
-  return { for: ex.description, section: { componentId: ex.componentId, ...(variant ? { variant } : {}), ...(picks.length && !one ? { variants: ex.variants } : {}), props: ex.props } };
+  return {
+    for: ex.description,
+    section: {
+      componentId: ex.componentId,
+      ...(variant ? { variant } : {}),
+      ...(picks.length && !one ? { variants: ex.variants } : {}),
+      props: ex.props
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -105,15 +121,39 @@ const toneAxis = (dark: OptionStyle[]) => ({
   options: [
     { id: 'default', label: 'Default' },
     { id: 'muted', label: 'Soft background', styles: [{ nodeId: 'root', property: 'background', value: t('color.surface-alt') }] },
-    { id: 'inverse', label: 'Dark', styles: [{ nodeId: 'root', property: 'background', value: t('color.inverse') }, { nodeId: 'root', property: 'color', value: t('color.on-inverse') }, ...dark] }
+    {
+      id: 'inverse',
+      label: 'Dark',
+      styles: [
+        { nodeId: 'root', property: 'background', value: t('color.inverse') },
+        { nodeId: 'root', property: 'color', value: t('color.on-inverse') },
+        ...dark
+      ]
+    }
   ]
 });
 
 export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
   {
     id: 'card-grid',
-    keywords: ['card', 'cards', 'grid', 'list', 'items', 'services', 'features', 'benefits', 'team', 'steps', 'repeated', 'tiles', 'plans', 'pricing'],
-    description: 'A heading over a responsive grid of repeated cards (a list property shown by a repeat), with a card part and a tone variant',
+    keywords: [
+      'card',
+      'cards',
+      'grid',
+      'list',
+      'items',
+      'services',
+      'features',
+      'benefits',
+      'team',
+      'steps',
+      'repeated',
+      'tiles',
+      'plans',
+      'pricing'
+    ],
+    description:
+      'A heading over a responsive grid of repeated cards (a list property shown by a repeat), with a card part and a tone variant',
     args: {
       name: 'Feature cards',
       description: 'A heading over a grid of cards, each with an icon, a title and a short text.',
@@ -121,7 +161,16 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
       properties: [
         { type: 'string', name: 'heading', label: 'Heading', default: 'What we offer' },
         // The heading's place in the page outline, chosen per placement, as the theme's sections do.
-        { type: 'enum', name: 'headingLevel', label: 'Heading level', options: [{ value: 'h2', label: 'Heading 2' }, { value: 'h3', label: 'Heading 3' }], default: 'h2' },
+        {
+          type: 'enum',
+          name: 'headingLevel',
+          label: 'Heading level',
+          options: [
+            { value: 'h2', label: 'Heading 2' },
+            { value: 'h3', label: 'Heading 3' }
+          ],
+          default: 'h2'
+        },
         {
           type: 'list',
           name: 'cards',
@@ -134,15 +183,34 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
             { type: 'string', name: 'text', label: 'Text', default: '', multiline: true }
           ],
           default: [
-            { values: [{ field: 'icon', value: 'leaf' }, { field: 'title', value: 'Garden care' }, { field: 'text', value: 'Weekly visits for beds, lawns and hedges.' }] },
-            { values: [{ field: 'icon', value: 'compass' }, { field: 'title', value: 'Design' }, { field: 'text', value: 'A planting plan drawn for your site.' }] }
+            {
+              values: [
+                { field: 'icon', value: 'leaf' },
+                { field: 'title', value: 'Garden care' },
+                { field: 'text', value: 'Weekly visits for beds, lawns and hedges.' }
+              ]
+            },
+            {
+              values: [
+                { field: 'icon', value: 'compass' },
+                { field: 'title', value: 'Design' },
+                { field: 'text', value: 'A planting plan drawn for your site.' }
+              ]
+            }
           ]
         }
       ],
       nodes: [
         { kind: 'element', id: 'root', tag: 'section', children: ['inner'], styles: shellRoot },
         { kind: 'element', id: 'inner', children: ['heading', 'grid'], styles: shellInner },
-        { kind: 'text', id: 'heading', tag: { $prop: 'headingLevel' }, text: { $prop: 'heading' }, when: { $prop: 'heading' }, styles: [{ property: 'textStyle', value: t('text.h2') }] },
+        {
+          kind: 'text',
+          id: 'heading',
+          tag: { $prop: 'headingLevel' },
+          text: { $prop: 'heading' },
+          when: { $prop: 'heading' },
+          styles: [{ property: 'textStyle', value: t('text.h2') }]
+        },
         {
           kind: 'element',
           id: 'grid',
@@ -175,7 +243,14 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
         },
         { kind: 'icon', id: 'icon', icon: { $item: 'icon' }, styles: [{ property: 'color', value: t('color.brand') }] },
         { kind: 'text', id: 'title', tag: 'h3', text: { $item: 'title' }, styles: [{ property: 'textStyle', value: t('text.h3') }] },
-        { kind: 'text', id: 'text', tag: 'p', text: { $item: 'text' }, when: { $item: 'text' }, styles: [{ property: 'color', value: t('color.muted') }] }
+        {
+          kind: 'text',
+          id: 'text',
+          tag: 'p',
+          text: { $item: 'text' },
+          when: { $item: 'text' },
+          styles: [{ property: 'color', value: t('color.muted') }]
+        }
       ],
       parts: [
         { id: 'heading', nodeId: 'heading', label: 'Heading', styleControls: ['textStyle', 'color'] },
@@ -186,8 +261,24 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
   },
   {
     id: 'callout',
-    keywords: ['callout', 'banner', 'cta', 'call', 'action', 'notice', 'announcement', 'promo', 'promotion', 'offer', 'signup', 'newsletter', 'booking', 'contact'],
-    description: 'A call to action: a heading, rich text and a button shown only when it has both a label and a link, side by side from tablet up, with a dark tone',
+    keywords: [
+      'callout',
+      'banner',
+      'cta',
+      'call',
+      'action',
+      'notice',
+      'announcement',
+      'promo',
+      'promotion',
+      'offer',
+      'signup',
+      'newsletter',
+      'booking',
+      'contact'
+    ],
+    description:
+      'A call to action: a heading, rich text and a button shown only when it has both a label and a link, side by side from tablet up, with a dark tone',
     args: {
       name: 'Call to action',
       description: 'A short message with one button.',
@@ -196,7 +287,13 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
         { type: 'string', name: 'heading', label: 'Heading', default: 'Ready when you are' },
         { type: 'richtext', name: 'text', label: 'Text', default: 'Tell us what you need and we will reply within a day.' },
         { type: 'string', name: 'buttonLabel', label: 'Button text', default: 'Get in touch' },
-        { type: 'link', name: 'buttonLink', label: 'Button link', description: 'The button shows once it has both a link and a label.', default: '' }
+        {
+          type: 'link',
+          name: 'buttonLink',
+          label: 'Button link',
+          description: 'The button shows once it has both a link and a label.',
+          default: ''
+        }
       ],
       nodes: [
         { kind: 'element', id: 'root', tag: 'section', children: ['inner'], styles: shellRoot },
@@ -204,13 +301,36 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
           kind: 'element',
           id: 'inner',
           children: ['copy', 'button'],
-          styles: [...shellInner.filter((s) => s.property !== 'layout' && s.property !== 'gap'), { property: 'layout', value: 'stack' }, { property: 'gap', value: t('space.lg') }, { property: 'layout', value: 'row', scope: 'tablet' }, { property: 'justify', value: 'space-between', scope: 'tablet' }, { property: 'align', value: 'center', scope: 'tablet' }]
+          styles: [
+            ...shellInner.filter((s) => s.property !== 'layout' && s.property !== 'gap'),
+            { property: 'layout', value: 'stack' },
+            { property: 'gap', value: t('space.lg') },
+            { property: 'layout', value: 'row', scope: 'tablet' },
+            { property: 'justify', value: 'space-between', scope: 'tablet' },
+            { property: 'align', value: 'center', scope: 'tablet' }
+          ]
         },
-        { kind: 'element', id: 'copy', children: ['heading', 'text'], styles: [{ property: 'layout', value: 'stack' }, { property: 'gap', value: t('space.sm') }] },
+        {
+          kind: 'element',
+          id: 'copy',
+          children: ['heading', 'text'],
+          styles: [
+            { property: 'layout', value: 'stack' },
+            { property: 'gap', value: t('space.sm') }
+          ]
+        },
         { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' }, styles: [{ property: 'textStyle', value: t('text.h2') }] },
         { kind: 'text', id: 'text', rich: true, text: { $prop: 'text' }, when: { $prop: 'text' } },
         // Shown only with both a link and a label: an unlinked button would be hidden from visitors anyway.
-        { kind: 'link', id: 'button', link: { $prop: 'buttonLink' }, label: { $prop: 'buttonLabel' }, appearance: 'primary', when: { $prop: 'buttonLink' }, unless: { ref: { $prop: 'buttonLabel' }, eq: '' } }
+        {
+          kind: 'link',
+          id: 'button',
+          link: { $prop: 'buttonLink' },
+          label: { $prop: 'buttonLabel' },
+          appearance: 'primary',
+          when: { $prop: 'buttonLink' },
+          unless: { ref: { $prop: 'buttonLabel' }, eq: '' }
+        }
       ],
       parts: [
         { id: 'heading', nodeId: 'heading', label: 'Heading', styleControls: ['textStyle', 'color'] },
@@ -250,12 +370,43 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
       ],
       nodes: [
         { kind: 'element', id: 'root', tag: 'section', children: ['inner'], styles: shellRoot },
-        { kind: 'element', id: 'inner', children: ['heading', 'intro', 'table'], styles: [...shellInner.filter((s) => s.property !== 'gap'), { property: 'gap', value: t('space.lg') }, { property: 'gap', value: t('space.xl'), scope: 'desktop' }] },
-        { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' }, when: { $prop: 'heading' }, styles: [{ property: 'textStyle', value: t('text.h2') }] },
-        { kind: 'text', id: 'intro', tag: 'p', text: { $prop: 'intro' }, when: { $prop: 'intro' }, styles: [{ property: 'color', value: t('color.muted') }] },
+        {
+          kind: 'element',
+          id: 'inner',
+          children: ['heading', 'intro', 'table'],
+          styles: [
+            ...shellInner.filter((s) => s.property !== 'gap'),
+            { property: 'gap', value: t('space.lg') },
+            { property: 'gap', value: t('space.xl'), scope: 'desktop' }
+          ]
+        },
+        {
+          kind: 'text',
+          id: 'heading',
+          tag: 'h2',
+          text: { $prop: 'heading' },
+          when: { $prop: 'heading' },
+          styles: [{ property: 'textStyle', value: t('text.h2') }]
+        },
+        {
+          kind: 'text',
+          id: 'intro',
+          tag: 'p',
+          text: { $prop: 'intro' },
+          when: { $prop: 'intro' },
+          styles: [{ property: 'color', value: t('color.muted') }]
+        },
         // The theme's Table block shows the whole table: its cells, column headings, scrolling on a phone and search. The
         // first column names each row, and stays in view while a narrow screen scrolls the plans past it.
-        { kind: 'instance', id: 'table', componentId: 'block.table', props: [{ name: 'table', value: { $prop: 'comparison' } }, { name: 'rowHeaders', value: true }] }
+        {
+          kind: 'instance',
+          id: 'table',
+          componentId: 'block.table',
+          props: [
+            { name: 'table', value: { $prop: 'comparison' } },
+            { name: 'rowHeaders', value: true }
+          ]
+        }
       ],
       parts: [
         { id: 'heading', nodeId: 'heading', label: 'Heading', styleControls: ['textStyle', 'color'] },
@@ -267,7 +418,8 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
 ];
 
 /** Every token a blueprint styles with. */
-const blueprintTokens = (b: ComponentBlueprint): string[] => [...JSON.stringify(b.args).matchAll(/\{"token":"([^"]+)"\}/g)].map((m) => m[1]);
+const blueprintTokens = (b: ComponentBlueprint): string[] =>
+  [...JSON.stringify(b.args).matchAll(/\{"token":"([^"]+)"\}/g)].map((m) => m[1]);
 
 /**
  * Whether the site can place every theme block a blueprint places by componentId, with each property it sets, and each
@@ -310,7 +462,12 @@ export function retrieveBlueprints(state: ProjectState, request: string, limit =
   const tokens = new Set(declaredTokens(state).map((tk) => tk.id));
   const usable = COMPONENT_BLUEPRINTS.filter((b) => blueprintTokens(b).every((id) => tokens.has(id)) && blocksPlaceable(state, b));
   const scored = usable
-    .map((b, order) => ({ b, order, intent: (b.intent ?? []).some((p) => hasPhrase(seq, p)), score: b.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
+    .map((b, order) => ({
+      b,
+      order,
+      intent: (b.intent ?? []).some((p) => hasPhrase(seq, p)),
+      score: b.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0)
+    }))
     .filter((x) => x.intent || x.score > 0)
     .sort((a, b) => Number(b.intent) - Number(a.intent) || b.score - a.score || a.order - b.order)
     .slice(0, limit)

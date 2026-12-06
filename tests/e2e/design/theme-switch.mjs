@@ -34,17 +34,32 @@ const packs = join(WORK, 'userdata', 'packs');
 const atelier = join(packs, 'atelier');
 cpSync(built, atelier, { recursive: true });
 const m = JSON.parse(readFileSync(join(atelier, 'pack.json'), 'utf8'));
-Object.assign(m, { id: 'atelier', name: 'Atelier', version: '1.0.0', description: 'Warm paper, ink-black type and a terracotta accent, for studios and makers.' });
+Object.assign(m, {
+  id: 'atelier',
+  name: 'Atelier',
+  version: '1.0.0',
+  description: 'Warm paper, ink-black type and a terracotta accent, for studios and makers.'
+});
 for (const c of m.components) {
   c.id = `atelier.${c.componentId}`;
   c.provenance = { ...c.provenance, pack: 'atelier', packVersion: '1.0.0' };
 }
-const tokenValues = { 'color.background': '#faf6ef', 'color.surface-alt': '#f1e9dc', 'color.brand': '#b4532a', 'color.brand-strong': '#8f3f1e', 'color.accent': '#2f5d50', 'color.inverse': '#231f1a' };
+const tokenValues = {
+  'color.background': '#faf6ef',
+  'color.surface-alt': '#f1e9dc',
+  'color.brand': '#b4532a',
+  'color.brand-strong': '#8f3f1e',
+  'color.accent': '#2f5d50',
+  'color.inverse': '#231f1a'
+};
 for (const t of m.tokens) if (t.id in tokenValues) t.value = tokenValues[t.id];
 writeFileSync(join(atelier, 'pack.json'), JSON.stringify(m, null, '\t'));
 
 async function launch() {
-  const app = await electron.launch({ args: ['.'], env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' } });
+  const app = await electron.launch({
+    args: ['.'],
+    env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
+  });
   const win = await app.firstWindow();
   const errors = [];
   win.on('pageerror', (e) => errors.push(String(e)));
@@ -62,7 +77,8 @@ const setTheme = async (theme) => {
   await win.emulateMedia({ colorScheme: theme });
   await pause(250);
 };
-const scrollTo = (top) => win.evaluate(([sel, t]) => document.querySelector(sel) && (document.querySelector(sel).scrollTop = t), [SCROLLER, top]);
+const scrollTo = (top) =>
+  win.evaluate(([sel, t]) => document.querySelector(sel) && (document.querySelector(sel).scrollTop = t), [SCROLLER, top]);
 
 /** Capture `state` per theme: the theme card's part of the dock, or the whole window when `whole` is set. */
 async function shot(state, check, { themes = THEMES, whole = false, before } = {}) {
@@ -71,7 +87,11 @@ async function shot(state, check, { themes = THEMES, whole = false, before } = {
     if (before) await before();
     await win.mouse.move(2, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     let clip;
     if (whole) clip = { x: 0, y: 0, ...(await win.evaluate(() => ({ width: innerWidth, height: innerHeight }))) };
@@ -90,7 +110,8 @@ async function shot(state, check, { themes = THEMES, whole = false, before } = {
   }
   await setTheme('light');
 }
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
@@ -112,7 +133,10 @@ const openStyles = async (preview = true) => {
 
 // ---- A populated business site on Foundation ----
 const site = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), site);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  site
+);
 await openStyles();
 
 // ---- Rest: the card as an owner first sees it, with the other themes on offer ----
@@ -185,7 +209,10 @@ rmSync(atelier, { recursive: true, force: true });
 mkdirSync(join(packs, 'harbour-classic'));
 writeFileSync(join(packs, 'harbour-classic', 'pack.json'), '{ "id": "harbour-classic", ');
 ({ app, win, cdp, errors } = await launch());
-const projectDir = join(site, readdirSync(site).find((n) => !n.startsWith('.')));
+const projectDir = join(
+  site,
+  readdirSync(site).find((n) => !n.startsWith('.'))
+);
 let opened = await win.evaluate((d) => window.builder.projects.open(d), projectDir);
 if (opened?.needsTrust) opened = await win.evaluate((d) => window.builder.projects.trustAndOpen(d), projectDir);
 if (opened && opened.ok === false) throw new Error('could not reopen the site: ' + JSON.stringify(opened));

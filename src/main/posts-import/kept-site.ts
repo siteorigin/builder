@@ -40,7 +40,7 @@ export async function keepSite(site: WordPressSite, file: string, progress?: Rep
     const write = async (data: Buffer) => {
       hash.update(data);
       bytes += data.length;
-      for (let at = 0; at < data.length; ) at += (await handle.write(data, at)).bytesWritten;
+      for (let at = 0; at < data.length;) at += (await handle.write(data, at)).bytesWritten;
     };
     // Small pieces go together in one write; a piece as large as a block is written as it is, never copied.
     const flush = async () => {
@@ -125,7 +125,8 @@ export async function keptSite(kept: KeptSite, progress?: ReportProgress): Promi
     const items: WordPressItem[] = [];
     for (let i = 0; i < count; i++) items.push((await next()) as WordPressItem);
     // Every byte written, read, none after, and none added since it was opened.
-    if (read !== kept.bytes || at !== buf.length || hash.digest('hex') !== kept.sha256 || (await handle.stat()).size !== kept.bytes) throw changed();
+    if (read !== kept.bytes || at !== buf.length || hash.digest('hex') !== kept.sha256 || (await handle.stat()).size !== kept.bytes)
+      throw changed();
     return { ...header, items };
   } catch {
     // Short, damaged or not what was written: whatever went wrong, it is not the site the review read.

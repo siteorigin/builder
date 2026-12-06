@@ -27,8 +27,20 @@ export interface FakeRequest {
 
 /** A Worker: each version uploaded (its settings and modules), its deployments newest first, its route and secrets. */
 export interface FakeWorker {
-  versions: { id: string; metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }>; assets: Record<string, string> | null; secrets: Record<string, string> }[];
-  deployments: { id: string; created_on: string; source: string; strategy: string; versions: { version_id: string; percentage: number }[] }[];
+  versions: {
+    id: string;
+    metadata: Record<string, unknown>;
+    modules: Record<string, { type: string; text: string }>;
+    assets: Record<string, string> | null;
+    secrets: Record<string, string>;
+  }[];
+  deployments: {
+    id: string;
+    created_on: string;
+    source: string;
+    strategy: string;
+    versions: { version_id: string; percentage: number }[];
+  }[];
   route: { enabled: boolean; previews_enabled: boolean };
   secrets: Map<string, string>;
 }
@@ -101,13 +113,20 @@ export const PENDING_TO_ACTIVE: FakeDomainState[] = [
 ];
 
 export const envelope = (result: unknown, info?: Record<string, number>, status = 200, headers: Record<string, string> = {}): Response =>
-  new Response(JSON.stringify({ success: status < 400, errors: [], messages: [], result, ...(info ? { result_info: info } : {}) }), { status, headers: { 'content-type': 'application/json', ...headers } });
+  new Response(JSON.stringify({ success: status < 400, errors: [], messages: [], result, ...(info ? { result_info: info } : {}) }), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers }
+  });
 
 export const refusal = (status: number, code: number, message: string, headers: Record<string, string> = {}): Response =>
-  new Response(JSON.stringify({ success: false, errors: [{ code, message }], messages: [], result: null }), { status, headers: { 'content-type': 'application/json', ...headers } });
+  new Response(JSON.stringify({ success: false, errors: [{ code, message }], messages: [], result: null }), {
+    status,
+    headers: { 'content-type': 'application/json', ...headers }
+  });
 
 /** An upload token as Cloudflare makes one: a JWT whose payload says when it expires (seconds since 1970). */
-export const uploadToken = (n: number, exp: number) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp, n, max_file_count_allowed: 20000 })).toString('base64url')}.c2lnbmF0dXJlLW9mLXRoZS11cGxvYWQtdG9rZW4${n}`;
+export const uploadToken = (n: number, exp: number) =>
+  `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp, n, max_file_count_allowed: 20000 })).toString('base64url')}.c2lnbmF0dXJlLW9mLXRoZS11cGxvYWQtdG9rZW4${n}`;
 
 const aborted = () => new DOMException('This operation was aborted', 'AbortError');
 
@@ -127,7 +146,15 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     pageCap: 50,
     /** Assets kept, by key: their bytes and type. */
     assets: new Map<string, { bytes: Buffer; contentType: string }>(),
-    deployments: [] as { id: string; project: string; manifest: Record<string, string>; parts: Record<string, string>; fields: string[]; /** The branch it was sent on, when one was: a preview's (#3882) unless the production branch. */ branch?: string; worker?: { metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }> } }[],
+    deployments: [] as {
+      id: string;
+      project: string;
+      manifest: Record<string, string>;
+      parts: Record<string, string>;
+      fields: string[];
+      /** The branch it was sent on, when one was: a preview's (#3882) unless the production branch. */ branch?: string;
+      worker?: { metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }> };
+    }[],
     /** A project's deployment rolled back to, by its name, in place of its last (#2656). */
     canonical: new Map<string, string>(),
     /** The stages each deployment is said to be at, the first as it is made and one more each time it is asked after. */
@@ -234,11 +261,18 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   /** A page of `items`, said as accounts say it (by count) or as projects do (with the number of pages). */
   const page = <T>(items: T[], query: URLSearchParams, withPages: boolean, most = 50) => {
     // Cloudflare refuses a page size above the endpoint's limit rather than clamping it.
-    if (Number(query.get('per_page') ?? 1) > most) return refusal(400, 8000024, 'Invalid list options provided. Review the `page` or `per_page` parameter.');
+    if (Number(query.get('per_page') ?? 1) > most)
+      return refusal(400, 8000024, 'Invalid list options provided. Review the `page` or `per_page` parameter.');
     const per = Math.min(Number(query.get('per_page') ?? Math.min(20, most)), cf.pageCap);
     const p = Number(query.get('page') ?? 1);
     const got = items.slice((p - 1) * per, p * per);
-    return envelope(got, { page: p, per_page: per, count: got.length, total_count: items.length, ...(withPages ? { total_pages: Math.max(1, Math.ceil(items.length / per)) } : {}) });
+    return envelope(got, {
+      page: p,
+      per_page: per,
+      count: got.length,
+      total_count: items.length,
+      ...(withPages ? { total_pages: Math.max(1, Math.ceil(items.length / per)) } : {})
+    });
   };
   const project = (p: FakeProject) => {
     // The deployment the project serves (#2656): its last one, unless a test rolled it back to another.
@@ -252,14 +286,20 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       source: null,
       created_on: '2026-11-01T00:00:00Z',
       deployment_configs: { preview: { fail_open: true }, production: { fail_open: p.failOpen ?? true } },
-      canonical_deployment: last && { id: last, environment: 'production', created_on: '2026-11-20T09:30:00Z', latest_stage: { name: 'deploy', status: 'success' } }
+      canonical_deployment: last && {
+        id: last,
+        environment: 'production',
+        created_on: '2026-11-20T09:30:00Z',
+        latest_stage: { name: 'deploy', status: 'success' }
+      }
     };
   };
   const polled = new Map<string, number>();
   /** Pages deployments made, so one removed (#3882) never lends its ID to the next. */
   let pagesMade = 0;
   /** Sent on a branch other than the production branch (#3882): a preview, at its own address only. */
-  const isPreview = (d: { branch?: string; project?: string }) => d.branch !== undefined && d.branch !== ([...cf.projects.values()].flat().find((p) => p.name === d.project)?.productionBranch ?? 'main');
+  const isPreview = (d: { branch?: string; project?: string }) =>
+    d.branch !== undefined && d.branch !== ([...cf.projects.values()].flat().find((p) => p.name === d.project)?.productionBranch ?? 'main');
   const deployment = (id: string, stage: number) => ({
     id,
     url: `https://${id.slice(0, 8)}.preview.pages.dev`,
@@ -280,7 +320,13 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   /** A new version of `w` live at once, as Cloudflare deploys a script's upload and a secret's change. */
   const deploy = (w: FakeWorker, version: FakeWorker['versions'][number]) => {
     w.versions.push(version);
-    w.deployments.unshift({ id: uuid(hex()), created_on: new Date(now() + w.deployments.length).toISOString(), source: 'api', strategy: 'percentage', versions: [{ version_id: version.id, percentage: 100 }] });
+    w.deployments.unshift({
+      id: uuid(hex()),
+      created_on: new Date(now() + w.deployments.length).toISOString(),
+      source: 'api',
+      strategy: 'percentage',
+      versions: [{ version_id: version.id, percentage: 100 }]
+    });
   };
   const readForm = async (form: FormData) => {
     // As sent over the wire: serialized as multipart and read back.
@@ -303,19 +349,32 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (rest.split('?')[0] === '/domains') {
       const query = new URLSearchParams(rest.split('?')[1] ?? '');
       if (req.method === 'GET') {
-        const keep = (d: Record<string, unknown>) => ['service', 'hostname', 'zone_id', 'zone_name', 'environment'].every((k) => !query.has(k) || String(d[k]) === query.get(k));
+        const keep = (d: Record<string, unknown>) =>
+          ['service', 'hostname', 'zone_id', 'zone_name', 'environment'].every((k) => !query.has(k) || String(d[k]) === query.get(k));
         return envelope(domains.filter(keep));
       }
       if (req.method === 'PUT') {
         const b = (req.json ?? {}) as { hostname?: string; service?: string; zone_id?: string; environment?: string };
-        if (typeof b.hostname !== 'string' || typeof b.service !== 'string') return refusal(400, 10000, 'hostname and service are required.');
+        if (typeof b.hostname !== 'string' || typeof b.service !== 'string')
+          return refusal(400, 10000, 'hostname and service are required.');
         if (!scripts.has(b.service)) return noScript();
         const zone = zoneFor(b.hostname, account);
-        if (!zone || (b.zone_id !== undefined && b.zone_id !== zone.id)) return refusal(400, 100116, 'Hostname does not belong to a zone on this account.');
+        if (!zone || (b.zone_id !== undefined && b.zone_id !== zone.id))
+          return refusal(400, 100116, 'Hostname does not belong to a zone on this account.');
         if ((zone.status ?? 'active') !== 'active') return refusal(400, 100117, 'The zone is not active.');
         // Cloudflare's PUT is keyed by host name: one on another Worker is moved to this one.
         const was = domains.findIndex((d) => d.hostname === b.hostname);
-        const d: FakeWorkerDomain = { id: was >= 0 ? String(domains[was].id) : `dom-${hex().slice(0, 12)}`, hostname: b.hostname, service: b.service, environment: b.environment ?? 'production', zone_id: zone.id, zone_name: zone.name, cert_id: `cert-${hex().slice(0, 12)}`, enabled: true, previews_enabled: false };
+        const d: FakeWorkerDomain = {
+          id: was >= 0 ? String(domains[was].id) : `dom-${hex().slice(0, 12)}`,
+          hostname: b.hostname,
+          service: b.service,
+          environment: b.environment ?? 'production',
+          zone_id: zone.id,
+          zone_name: zone.name,
+          cert_id: `cert-${hex().slice(0, 12)}`,
+          enabled: true,
+          previews_enabled: false
+        };
         if (was >= 0) domains[was] = d;
         else domains.push(d);
         return envelope(d);
@@ -328,7 +387,15 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       domains.splice(i, 1);
       return envelope(null);
     }
-    if (rest === '/scripts' && req.method === 'GET') return envelope([...scripts.keys()].map((id) => ({ id, created_on: '2026-11-01T00:00:00Z', modified_on: '2026-11-02T00:00:00Z', etag: `etag-${id}` })));
+    if (rest === '/scripts' && req.method === 'GET')
+      return envelope(
+        [...scripts.keys()].map((id) => ({
+          id,
+          created_on: '2026-11-01T00:00:00Z',
+          modified_on: '2026-11-02T00:00:00Z',
+          etag: `etag-${id}`
+        }))
+      );
     const m = rest.match(/^\/scripts\/([^/]+)(\/.*)?$/);
     if (!m) return refusal(404, 7003, `No route for ${req.method} ${rest}`);
     const [, name, sub = ''] = m;
@@ -337,11 +404,13 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (!req.form) return refusal(400, 10000, 'Expected a multipart form.');
       const parts = await readForm(req.form);
       const metadata = JSON.parse(parts.metadata?.text ?? 'null') as Record<string, unknown> | null;
-      if (!metadata || typeof metadata.main_module !== 'string' || !parts[metadata.main_module]) return refusal(400, 10021, 'No such module: the main module is missing.');
+      if (!metadata || typeof metadata.main_module !== 'string' || !parts[metadata.main_module])
+        return refusal(400, 10021, 'No such module: the main module is missing.');
       const modules = Object.fromEntries(Object.entries(parts).filter(([k]) => k !== 'metadata'));
       for (const [path, mod] of Object.entries(modules))
         for (const [, spec] of mod.text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g))
-          if (cf.missingModules.has(spec)) return refusal(400, 10021, `Uncaught Error: No such module "${spec}".\n  imported from "${path}"`);
+          if (cf.missingModules.has(spec))
+            return refusal(400, 10021, `Uncaught Error: No such module "${spec}".\n  imported from "${path}"`);
       let assets: Record<string, string> | null = null;
       const a = metadata.assets as { jwt?: unknown } | undefined;
       if (a) {
@@ -382,7 +451,12 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
         const b = req.json as { name: string; text: string; type: string };
         if (b.type !== 'secret_text' || typeof b.text !== 'string') return refusal(400, 10000, 'Invalid secret.');
         const latest = worker.versions[worker.versions.length - 1];
-        if (latest && worker.deployments[0]?.versions[0]?.version_id !== latest.id) return refusal(400, 10214, 'You attempted to deploy the latest version with modified settings, but the latest version isn\'t currently deployed.');
+        if (latest && worker.deployments[0]?.versions[0]?.version_id !== latest.id)
+          return refusal(
+            400,
+            10214,
+            "You attempted to deploy the latest version with modified settings, but the latest version isn't currently deployed."
+          );
         worker.secrets.set(b.name, b.text);
         deploy(worker, { ...latest, id: uuid(hex()), secrets: Object.fromEntries(worker.secrets) });
         return envelope({ name: b.name, type: 'secret_text' });
@@ -393,7 +467,12 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (secret && req.method === 'DELETE') {
       const name = decodeURIComponent(secret[1]!);
       const latest = worker.versions[worker.versions.length - 1];
-      if (latest && worker.deployments[0]?.versions[0]?.version_id !== latest.id) return refusal(400, 10215, 'Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn\'t currently deployed.');
+      if (latest && worker.deployments[0]?.versions[0]?.version_id !== latest.id)
+        return refusal(
+          400,
+          10215,
+          "Secret edit failed. You attempted to modify a secret, but the latest version of your Worker isn't currently deployed."
+        );
       if (!worker.secrets.has(name)) return refusal(404, 10056, 'Secret not found.');
       worker.secrets.delete(name);
       deploy(worker, { ...latest, id: uuid(hex()), secrets: Object.fromEntries(worker.secrets) });
@@ -404,10 +483,22 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
 
   const domainOf = (d: FakePagesDomain, zone: string | null) => {
     const st = d.states[Math.min(d.read, d.states.length - 1)];
-    return { id: `dom-${d.name}`, name: d.name, status: st.status, verification_data: st.verification, validation_data: st.validation, zone_tag: zone ?? '', certificate_authority: 'google', created_on: '2026-11-30T12:00:00Z' };
+    return {
+      id: `dom-${d.name}`,
+      name: d.name,
+      status: st.status,
+      verification_data: st.verification,
+      validation_data: st.validation,
+      zone_tag: zone ?? '',
+      certificate_authority: 'google',
+      created_on: '2026-11-30T12:00:00Z'
+    };
   };
   /** The zone a name is in, on `account`: its own, or its nearest parent's. */
-  const zoneFor = (name: string, account: string) => cf.zones.filter((z) => z.account === account && (name === z.name || name.endsWith(`.${z.name}`))).sort((a, b) => b.name.length - a.name.length)[0] ?? null;
+  const zoneFor = (name: string, account: string) =>
+    cf.zones
+      .filter((z) => z.account === account && (name === z.name || name.endsWith(`.${z.name}`)))
+      .sort((a, b) => b.name.length - a.name.length)[0] ?? null;
 
   function domainsAnswer(req: FakeRequest, account: string, project: string, rest: string, query: URLSearchParams): Response {
     const key = `${account}/${project}`;
@@ -426,8 +517,14 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (!rest && req.method === 'POST') {
       const name = String((req.json as { name?: unknown })?.name ?? '');
       if (!/^[a-z0-9.-]+$/.test(name)) return refusal(400, 8000039, 'The custom domain name is not valid.');
-      if (list.some((d) => d.name === name)) return refusal(400, 8000018, 'You have already added this custom domain. Select another custom domain or check your project configuration.');
-      for (const [k, other] of cf.domains) if (k !== key && other.some((d) => d.name === name)) return refusal(400, 8000018, 'Domain is unavailable');
+      if (list.some((d) => d.name === name))
+        return refusal(
+          400,
+          8000018,
+          'You have already added this custom domain. Select another custom domain or check your project configuration.'
+        );
+      for (const [k, other] of cf.domains)
+        if (k !== key && other.some((d) => d.name === name)) return refusal(400, 8000018, 'Domain is unavailable');
       const d = { name, states: cf.domainStates, read: 0 };
       list.push(d);
       return envelope(domainOf(d, zone(name)));
@@ -458,8 +555,26 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (path === '/zones' && req.method === 'GET') {
       const account = query.get('account.id');
       if (!other && (account ? cf.zonesDenied.has(account) : cf.zonesDenied.size)) return denied();
-      const visible = other || zoneRead ? cf.zones.filter((z) => reached(z) && (!query.get('name') || z.name === query.get('name')) && (!query.get('account.id') || z.account === query.get('account.id'))) : [];
-      return page(visible.map((z) => ({ id: z.id, name: z.name, status: z.status ?? 'active', type: z.type ?? 'full', account: { id: z.account, name: accountName(z.account) } })), query, true);
+      const visible =
+        other || zoneRead
+          ? cf.zones.filter(
+              (z) =>
+                reached(z) &&
+                (!query.get('name') || z.name === query.get('name')) &&
+                (!query.get('account.id') || z.account === query.get('account.id'))
+            )
+          : [];
+      return page(
+        visible.map((z) => ({
+          id: z.id,
+          name: z.name,
+          status: z.status ?? 'active',
+          type: z.type ?? 'full',
+          account: { id: z.account, name: accountName(z.account) }
+        })),
+        query,
+        true
+      );
     }
     const rs = path.match(/^\/zones\/([^/]+)\/rulesets(.*)$/);
     const rsZone = rs ? cf.zones.find((z) => z.id === rs[1] && reached(z)) : undefined;
@@ -468,13 +583,27 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     const zone = m ? cf.zones.find((z) => z.id === m[1] && reached(z)) : undefined;
     if (!m || !zone) return refusal(404, 7003, `No route for ${req.method} ${path}`);
     if (!other && (cf.dnsDenied.has(zone.id) || !zoneRead)) return refusal(403, 10000, 'Authentication error');
-    if (!m[2] && req.method === 'GET') return page(zone.records.filter((r) => !query.get('name') || r.name === query.get('name')), query, true);
+    if (!m[2] && req.method === 'GET')
+      return page(
+        zone.records.filter((r) => !query.get('name') || r.name === query.get('name')),
+        query,
+        true
+      );
     if (other ? other.readOnly?.has(zone.id) : cf.dnsReadOnly.has(zone.id)) return refusal(403, 10000, 'Authentication error');
     type Posted = { type: string; name: string; content: string; proxied?: boolean; ttl?: number; comment?: string };
     // Never one a test gave its records: a delete by ID finds only the record it means.
-    const made = (b: Posted) => ({ id: `made-${++recordIds}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true, ttl: typeof b.ttl === 'number' ? b.ttl : 1, ...(b.comment ? { comment: b.comment } : {}) });
+    const made = (b: Posted) => ({
+      id: `made-${++recordIds}`,
+      type: b.type,
+      name: b.name,
+      content: b.content,
+      proxied: b.proxied === true,
+      ttl: typeof b.ttl === 'number' ? b.ttl : 1,
+      ...(b.comment ? { comment: b.comment } : {})
+    });
     // A CNAME has its name to itself, and so do NS records (a delegation) beside any other type.
-    const clash = (records: FakeZone['records'], b: Posted) => records.some((r) => r.name === b.name && (r.type === 'CNAME' || b.type === 'CNAME' || (r.type === 'NS') !== (b.type === 'NS')));
+    const clash = (records: FakeZone['records'], b: Posted) =>
+      records.some((r) => r.name === b.name && (r.type === 'CNAME' || b.type === 'CNAME' || (r.type === 'NS') !== (b.type === 'NS')));
     // A batch is applied whole or not at all, its deletes first and its posts last (Cloudflare's batch-record-changes).
     if (m[2] === 'batch' && req.method === 'POST') {
       const b = (req.json ?? {}) as { deletes?: { id: string }[]; posts?: Posted[]; patches?: unknown[]; puts?: unknown[] };
@@ -515,20 +644,36 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   /** A zone's Single Redirect rules, as Cloudflare's Rulesets API keeps and changes them. */
   function rulesetsAnswer(req: FakeRequest, zone: FakeZone, rest: string): Response {
     if (cf.redirectsDenied.has(zone.id)) return refusal(403, 10000, 'Authentication error');
-    const ruleset = (z: FakeZone) => ({ id: z.redirects!.id, name: 'default', kind: 'zone', phase: 'http_request_dynamic_redirect', rules: z.redirects!.rules.map((r) => ({ ...r, ref: r.id, version: '1', enabled: r.enabled ?? true })) });
+    const ruleset = (z: FakeZone) => ({
+      id: z.redirects!.id,
+      name: 'default',
+      kind: 'zone',
+      phase: 'http_request_dynamic_redirect',
+      rules: z.redirects!.rules.map((r) => ({ ...r, ref: r.id, version: '1', enabled: r.enabled ?? true }))
+    });
     const take = (rules: unknown): FakeRedirectRule[] | Response => {
       const list = (Array.isArray(rules) ? rules : []) as Omit<FakeRedirectRule, 'id'>[];
       if (list.some((r) => typeof r?.expression !== 'string' || r.action !== 'redirect')) return refusal(400, 20021, 'invalid rule');
       return list.map((r) => ({ ...r, id: `rule${++ruleIds}`.padEnd(32, '0') }));
     };
-    const full = (count: number) => (count > cf.redirectLimit ? refusal(400, 20217, `exceeded maximum number of rules in the phase http_request_dynamic_redirect: ${cf.redirectLimit} out of ${cf.redirectLimit}`) : null);
+    const full = (count: number) =>
+      count > cf.redirectLimit
+        ? refusal(
+            400,
+            20217,
+            `exceeded maximum number of rules in the phase http_request_dynamic_redirect: ${cf.redirectLimit} out of ${cf.redirectLimit}`
+          )
+        : null;
     if (rest === '/phases/http_request_dynamic_redirect/entrypoint' && req.method === 'GET') {
-      return zone.redirects ? envelope(ruleset(zone)) : refusal(404, 10003, 'could not find entrypoint ruleset in the http_request_dynamic_redirect phase');
+      return zone.redirects
+        ? envelope(ruleset(zone))
+        : refusal(404, 10003, 'could not find entrypoint ruleset in the http_request_dynamic_redirect phase');
     }
     if (rest === '' && req.method === 'POST') {
       const b = req.json as { kind?: string; phase?: string; rules?: unknown };
       if (b.kind !== 'zone' || b.phase !== 'http_request_dynamic_redirect') return refusal(400, 20021, 'unsupported ruleset');
-      if (zone.redirects) return refusal(400, 20021, 'A similar configuration with rules already exists and overwriting will have unintended consequences.');
+      if (zone.redirects)
+        return refusal(400, 20021, 'A similar configuration with rules already exists and overwriting will have unintended consequences.');
       const rules = take(b.rules);
       if (rules instanceof Response) return rules;
       const over = full(rules.length);
@@ -564,10 +709,15 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (!jwt) return refusal(401, 8000013, 'Authorization failed: the upload token is not valid.');
       const exp = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString()).exp as number;
       if (exp * 1000 <= now()) return refusal(401, 8000013, 'Authorization failed: the upload token expired.');
-      if (path === '/pages/assets/check-missing') return envelope((req.json as { hashes: string[] }).hashes.filter((h) => !cf.assets.has(h)));
+      if (path === '/pages/assets/check-missing')
+        return envelope((req.json as { hashes: string[] }).hashes.filter((h) => !cf.assets.has(h)));
       if (path === '/pages/assets/upload') {
         const batch = req.json as { key: string; value: string; metadata: { contentType: string }; base64: boolean }[];
-        if (!Array.isArray(batch) || batch.some((a) => a.base64 !== true || !/^[0-9a-f]{32}$/.test(a.key) || typeof a.metadata?.contentType !== 'string')) return refusal(400, 8000000, 'Invalid upload payload.');
+        if (
+          !Array.isArray(batch) ||
+          batch.some((a) => a.base64 !== true || !/^[0-9a-f]{32}$/.test(a.key) || typeof a.metadata?.contentType !== 'string')
+        )
+          return refusal(400, 8000000, 'Invalid upload payload.');
         for (const a of batch) cf.assets.set(a.key, { bytes: Buffer.from(a.value, 'base64'), contentType: a.metadata.contentType });
         return envelope(null);
       }
@@ -588,14 +738,16 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       cf.completions.set(jwt, session.manifest);
       return envelope({ jwt }, undefined, 201);
     }
-    if (req.auth && cf.others.has(req.auth)) return path.startsWith('/zones') ? zonesAnswer(req, path, query) : refusal(403, 10000, 'Authentication error');
+    if (req.auth && cf.others.has(req.auth))
+      return path.startsWith('/zones') ? zonesAnswer(req, path, query) : refusal(403, 10000, 'Authentication error');
     if (req.auth !== cf.token) return refusal(403, 9109, 'Invalid access token');
 
     let m: RegExpMatchArray | null;
     if (path === '/accounts' && req.method === 'GET') return page(cf.accounts, query, false);
     if (path.startsWith('/zones')) return zonesAnswer(req, path, query);
     if ((m = path.match(/^\/accounts\/([^/]+)\/workers(\/.*)$/))) {
-      if (!cf.accounts.some((a) => a.id === m![1])) return refusal(404, 7003, 'Could not route to /accounts, perhaps your object identifier is invalid?');
+      if (!cf.accounts.some((a) => a.id === m![1]))
+        return refusal(404, 7003, 'Could not route to /accounts, perhaps your object identifier is invalid?');
       return workersAnswer(req, m[1], `${m[2]}${q ? `?${q}` : ''}`);
     }
     if ((m = path.match(/^\/accounts\/([^/]+)\/pages\/projects$/))) {
@@ -606,7 +758,8 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (req.method === 'GET') return page(list.map(project), query, true, 10);
       if (cf.readOnly.has(account.id)) return denied();
       const name = (req.json as { name: string }).name;
-      if (list.some((p) => p.name === name)) return refusal(409, 8000002, 'A project with this name already exists. Choose a different project name.');
+      if (list.some((p) => p.name === name))
+        return refusal(409, 8000002, 'A project with this name already exists. Choose a different project name.');
       const made = { name, subdomain: `${name}-7qx.pages.dev` };
       cf.projects.set(account.id, [...list, made]);
       return envelope(project(made));
@@ -614,12 +767,14 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if ((m = path.match(/^\/accounts\/([^/]+)\/pages\/projects\/([^/]+)(\/.*)?$/))) {
       if (cf.denied.has(m[1])) return denied();
       const found = (cf.projects.get(m[1]) ?? []).find((p) => p.name === m![2]);
-      if (!found) return refusal(404, 8000007, 'Project not found. The specified project name does not match any of your existing projects.');
+      if (!found)
+        return refusal(404, 8000007, 'Project not found. The specified project name does not match any of your existing projects.');
       const rest = m[3] ?? '';
       if (!rest && req.method === 'GET') return envelope(project(found));
       if (!rest && req.method === 'PATCH') {
         if (cf.readOnly.has(m[1])) return denied();
-        const fail = (req.json as { deployment_configs?: { production?: { fail_open?: unknown } } } | undefined)?.deployment_configs?.production?.fail_open;
+        const fail = (req.json as { deployment_configs?: { production?: { fail_open?: unknown } } } | undefined)?.deployment_configs
+          ?.production?.fail_open;
         if (typeof fail === 'boolean') found.failOpen = fail;
         return envelope(project(found));
       }
@@ -646,23 +801,38 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
           if (typeof v !== 'string') parts[k] = await v.text();
         }
         const manifest = JSON.parse(String(form.get('manifest'))) as Record<string, string>;
-        if (Object.values(manifest).some((k) => !cf.assets.has(k))) return refusal(400, 8000096, 'The manifest names files that were never uploaded.');
+        if (Object.values(manifest).some((k) => !cf.assets.has(k)))
+          return refusal(400, 8000096, 'The manifest names files that were never uploaded.');
         // A `_worker.js` goes up as wrangler sends one: a Worker upload of its own in `_worker.bundle`, read as Pages reads it.
         if (fields.includes('_worker.js')) return refusal(400, 8000000, 'Unexpected field _worker.js.');
         let worker: { metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }> } | undefined;
         if (parts['_worker.bundle'] !== undefined) {
           const boundary = parts['_worker.bundle'].match(/^--(\S+)\r?\n/)?.[1];
-          const bundle = boundary ? await new Response(parts['_worker.bundle'], { headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } }).formData().catch(() => null) : null;
+          const bundle = boundary
+            ? await new Response(parts['_worker.bundle'], { headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } })
+                .formData()
+                .catch(() => null)
+            : null;
           const metadata = bundle ? (JSON.parse(String(bundle.get('metadata') ?? 'null')) as Record<string, unknown> | null) : null;
           const modules: Record<string, { type: string; text: string }> = {};
-          for (const [k, v] of bundle?.entries() ?? []) if (k !== 'metadata' && typeof v !== 'string') modules[k] = { type: v.type, text: await v.text() };
+          for (const [k, v] of bundle?.entries() ?? [])
+            if (k !== 'metadata' && typeof v !== 'string') modules[k] = { type: v.type, text: await v.text() };
           const main = typeof metadata?.main_module === 'string' ? modules[metadata.main_module] : undefined;
-          if (!metadata || !main || main.type !== 'application/javascript+module') return refusal(400, 8000000, 'The Worker bundle could not be read.');
+          if (!metadata || !main || main.type !== 'application/javascript+module')
+            return refusal(400, 8000000, 'The Worker bundle could not be read.');
           worker = { metadata, modules };
         }
         const id = `0b5c9e2a-1f3d-4e6a-8b7c-${String(++pagesMade).padStart(12, '0')}`;
         const branch = form.get('branch');
-        cf.deployments.push({ id, project: found.name, manifest, parts, fields, ...(typeof branch === 'string' ? { branch } : {}), ...(worker ? { worker } : {}) });
+        cf.deployments.push({
+          id,
+          project: found.name,
+          manifest,
+          parts,
+          fields,
+          ...(typeof branch === 'string' ? { branch } : {}),
+          ...(worker ? { worker } : {})
+        });
         polled.set(id, 0);
         return envelope(deployment(id, 0));
       }
@@ -671,7 +841,10 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       if (dm && req.method === 'DELETE' && polled.has(dm[1])) {
         const canonical = project(found).canonical_deployment;
         if (canonical && canonical.id === dm[1]) return refusal(400, 8000034, 'You cannot delete the latest production deployment.');
-        cf.deployments.splice(cf.deployments.findIndex((d) => d.id === dm[1]), 1);
+        cf.deployments.splice(
+          cf.deployments.findIndex((d) => d.id === dm[1]),
+          1
+        );
         polled.delete(dm[1]);
         return envelope(null);
       }

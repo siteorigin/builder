@@ -66,10 +66,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'deferred-dialog', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'deferred-dialog',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -114,7 +130,8 @@ describe.skipIf(!browserInstalled)('a dialog loaded on first use', { timeout: 12
       return b && { settled: b.classList.contains('settled'), animations: [getComputedStyle(b).animationName, getComputedStyle(b.querySelector('.modal')).animationName] };
     })()`);
   /** What has focus: its accessible name or its text. */
-  const focused = (page: Page, attr?: string) => page.evaluate(attr ? `document.activeElement?.getAttribute(${JSON.stringify(attr)})` : 'document.activeElement?.textContent');
+  const focused = (page: Page, attr?: string) =>
+    page.evaluate(attr ? `document.activeElement?.getAttribute(${JSON.stringify(attr)})` : 'document.activeElement?.textContent');
   /** Settle the oldest load asked for under `name`. */
   const settle = (page: Page, name: string, ok: boolean) => page.evaluate(`window.settle(${JSON.stringify(name)}, ${ok})`);
   const loads = (page: Page, name: string) => page.evaluate(`window.loads[${JSON.stringify(name)}]`);
@@ -157,7 +174,7 @@ describe.skipIf(!browserInstalled)('a dialog loaded on first use', { timeout: 12
     expect(errors).toEqual([]);
   });
 
-  it('keeps a dialog opened over the skeleton on top, and takes the skeleton\'s place once it closes', async () => {
+  it("keeps a dialog opened over the skeleton on top, and takes the skeleton's place once it closes", async () => {
     const { page, errors } = await open();
     await page.getByRole('button', { name: 'Open dialog' }).click();
     await page.getByRole('dialog', { name: 'Loading dialog' }).waitFor();

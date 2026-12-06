@@ -8,7 +8,11 @@ describe('the live AI smoke test’s provider', () => {
   it('is OpenAI unless PROVIDER says otherwise, with that provider’s key only', () => {
     expect(liveProvider(BOTH)).toEqual({ provider: 'openai', variable: 'OPENAI_API_KEY', key: 'sk-openai' });
     expect(liveProvider({ ...BOTH, PROVIDER: '' }).provider).toBe('openai');
-    expect(liveProvider({ ...BOTH, PROVIDER: 'anthropic' })).toEqual({ provider: 'anthropic', variable: 'ANTHROPIC_API_KEY', key: 'sk-ant' });
+    expect(liveProvider({ ...BOTH, PROVIDER: 'anthropic' })).toEqual({
+      provider: 'anthropic',
+      variable: 'ANTHROPIC_API_KEY',
+      key: 'sk-ant'
+    });
   });
 
   it('names the missing variable, even when the other provider’s key is there', () => {
@@ -34,10 +38,12 @@ describe('the live AI smoke test’s cases', () => {
   it('runs each table path only when it is named (#3990)', () => {
     expect(liveCases({ ONLY: 'table-managed' })).toEqual(['table-managed']);
     expect(liveCases({ ONLY: 'table-code' })).toEqual(['table-code']);
-    for (const env of [{}, { ONLY: 'both' }, { ONLY: 'targeted' }, { ONLY: 'multi' }]) expect(liveCases(env).some((c: string) => c.startsWith('table-'))).toBe(false);
+    for (const env of [{}, { ONLY: 'both' }, { ONLY: 'targeted' }, { ONLY: 'multi' }])
+      expect(liveCases(env).some((c: string) => c.startsWith('table-'))).toBe(false);
   });
 
   it('refuses a case it does not have', () => {
-    for (const name of ['table', 'managed', 'code', 'table_managed', 'Table-managed', 'toString', 'all']) expect(() => liveCases({ ONLY: name })).toThrow(`not "${name}"`);
+    for (const name of ['table', 'managed', 'code', 'table_managed', 'Table-managed', 'toString', 'all'])
+      expect(() => liveCases({ ONLY: name })).toThrow(`not "${name}"`);
   });
 });

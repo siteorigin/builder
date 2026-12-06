@@ -15,9 +15,15 @@ const LIVE = 'https://studio-archive.netlify.app/';
 const BUILD = 300000;
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
-const apply = (operations) => win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Author edit' }), operations);
+const apply = (operations) =>
+  win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Author edit' }), operations);
 /** What the fake host has seen: uploads it was asked for, deployments it confirmed, and whether one is held now. */
-const fake = () => app.evaluate(() => ({ held: globalThis.__fakeNetlify.held, deploys: globalThis.__fakeNetlify.deploys, uploads: globalThis.__fakeNetlify.uploads }));
+const fake = () =>
+  app.evaluate(() => ({
+    held: globalThis.__fakeNetlify.held,
+    deploys: globalThis.__fakeNetlify.deploys,
+    uploads: globalThis.__fakeNetlify.uploads
+  }));
 const release = () => app.evaluate(() => globalThis.__fakeNetlify.release());
 
 try {
@@ -29,7 +35,14 @@ try {
     if (!hook) throw new Error('an automated run has the hosting test hook');
     const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, uploads: 0, release: null, fail: null, live: null });
     // A static site on Netlify has its page asked for as a visitor would (#2815): the fake's address answers with a page.
-    hook.smokeFetch(async (url) => (new URL(url).pathname === '/' ? new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })));
+    hook.smokeFetch(async (url) =>
+      new URL(url).pathname === '/'
+        ? new Response('<!doctype html><title>Harbour Lane</title>', {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' }
+          })
+        : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })
+    );
     const account = { id: 'acc-1', name: 'Harbour Lane' };
     const sites = [{ id: 'site-1', name: 'studio-archive', accountId: 'acc-1', kind: 'site', url: 'https://studio-archive.netlify.app/' }];
     hook.use('netlify', {
@@ -71,9 +84,18 @@ try {
 
   step('with a site chosen at Netlify, Publish can send directly, and the menu offers the shortcut');
   assert.equal((await hosting('hostingConnect', 'netlify', TOKEN)).ok, true, 'Netlify connects');
-  const bound = await hosting('hostingSetBinding', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'studio-archive', mode: 'static' });
+  const bound = await hosting('hostingSetBinding', {
+    provider: 'netlify',
+    accountId: 'acc-1',
+    kind: 'site',
+    siteId: 'site-1',
+    siteName: 'studio-archive',
+    mode: 'static'
+  });
   assert.equal(bound.ok, true, 'the site is chosen');
-  await eventually(async () => assert.equal(await button.getAttribute('data-one-click'), 'true', 'the binding enables one-click publishing'));
+  await eventually(async () =>
+    assert.equal(await button.getAttribute('data-one-click'), 'true', 'the binding enables one-click publishing')
+  );
   assert.equal((await button.innerText()).trim(), 'Publish', 'the site has never been published');
   assert.equal(await button.getAttribute('aria-haspopup'), 'dialog');
   const menu = await menuItem(app, 'File', 'Publish Changes');
@@ -86,7 +108,11 @@ try {
   await apply([{ type: 'site.update', baseUrl: LIVE.replace(/\/$/, '') }]);
   await button.click();
   await popover.waitFor();
-  await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), BUILD, 500), BUILD + 10000, 'The first publish');
+  await withTimeout(
+    eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), BUILD, 500),
+    BUILD + 10000,
+    'The first publish'
+  );
   await eventually(async () => {
     const progress = await win.getByTestId('publish-popover-stage').innerText();
     assert.match(progress, /Uploading files…/);
@@ -101,7 +127,13 @@ try {
   assert.equal((await fake()).deploys, 1, 'one deployment went live');
   const mark = await desktopCursor(app);
   await popover.getByRole('button', { name: 'Open live site' }).click();
-  await eventually(async () => assert.deepEqual((await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target), [LIVE], 'the live site opens in the browser'));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target),
+      [LIVE],
+      'the live site opens in the browser'
+    )
+  );
   await eventually(async () => assert.equal(await toolbar.getByTestId('publish-state').getAttribute('data-state'), 'live'), 30000);
   await button.waitFor({ state: 'detached' });
   await win.keyboard.press('Escape');
@@ -127,7 +159,9 @@ try {
   const uploads = (await fake()).uploads;
   await button.click();
   await dialog.waitFor();
-  await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.closest('[data-testid]')?.dataset.testid), 'export-draft-links'));
+  await eventually(async () =>
+    assert.equal(await win.evaluate(() => document.activeElement?.closest('[data-testid]')?.dataset.testid), 'export-draft-links')
+  );
   assert.equal(await popover.count(), 0, 'no popover');
   assert.equal((await fake()).uploads, uploads, 'nothing was sent');
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
@@ -137,7 +171,11 @@ try {
   step('⇧⌘E publishes changes, and Cancel publish calls it off');
   await win.keyboard.press(`${MOD}+Shift+e`);
   await popover.waitFor();
-  await withTimeout(eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), BUILD, 500), BUILD + 10000, 'The second publish');
+  await withTimeout(
+    eventually(async () => assert.equal((await fake()).held, true, 'the upload reached the host'), BUILD, 500),
+    BUILD + 10000,
+    'The second publish'
+  );
   await popover.getByRole('button', { name: 'Cancel publish' }).click();
   await eventually(async () => assert.equal(await popover.getAttribute('data-outcome'), 'cancelled'), 60000);
   assert.match(await popover.innerText(), /The site at the host is unchanged\./);
@@ -149,7 +187,11 @@ try {
   step('a failure says its message, and View details opens the dialog at it');
   await app.evaluate(() => (globalThis.__fakeNetlify.fail = 'Netlify refused the upload.'));
   await button.click();
-  await withTimeout(eventually(async () => assert.equal(await popover.getAttribute('data-outcome'), 'failed'), BUILD, 500), BUILD + 10000, 'The failed publish');
+  await withTimeout(
+    eventually(async () => assert.equal(await popover.getAttribute('data-outcome'), 'failed'), BUILD, 500),
+    BUILD + 10000,
+    'The failed publish'
+  );
   assert.match(await popover.innerText(), /Netlify refused the upload\./);
   await popover.getByRole('button', { name: 'View details' }).click();
   await dialog.waitFor();

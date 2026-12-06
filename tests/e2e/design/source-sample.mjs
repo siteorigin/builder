@@ -27,12 +27,62 @@ const LIGHT = ['light'];
 // The API: a list of people under data.items, with a nested picture (never fetched: nothing reads it as one) and a
 // long biography so wrapping shows.
 const PEOPLE = [
-  { id: 101, name: 'Ana Ruiz', slug: 'ana-ruiz', role: 'Architect', office: 'London', years: 12, updated: '2026-10-02T09:30:00Z', photo: { url: 'https://cdn.example.com/people/ana-ruiz.jpg', alt: 'Ana at the drawing board' }, bio: 'Leads the residential studio. Before Riverside she spent eight years restoring listed mills along the Calder.' },
-  { id: 102, name: 'Ben Okafor', slug: 'ben-okafor', role: 'Engineer', office: 'Leeds', years: 4, updated: '2026-09-18T14:05:00Z', photo: { url: 'https://cdn.example.com/people/ben-okafor.jpg', alt: 'Ben on site' }, bio: 'Structural engineer.' },
-  { id: 103, name: 'Dev Patel', slug: 'dev-patel', role: 'Architect', office: 'Bristol', years: 7, updated: '2026-08-30T08:00:00Z', photo: null, bio: '' },
+  {
+    id: 101,
+    name: 'Ana Ruiz',
+    slug: 'ana-ruiz',
+    role: 'Architect',
+    office: 'London',
+    years: 12,
+    updated: '2026-10-02T09:30:00Z',
+    photo: { url: 'https://cdn.example.com/people/ana-ruiz.jpg', alt: 'Ana at the drawing board' },
+    bio: 'Leads the residential studio. Before Riverside she spent eight years restoring listed mills along the Calder.'
+  },
+  {
+    id: 102,
+    name: 'Ben Okafor',
+    slug: 'ben-okafor',
+    role: 'Engineer',
+    office: 'Leeds',
+    years: 4,
+    updated: '2026-09-18T14:05:00Z',
+    photo: { url: 'https://cdn.example.com/people/ben-okafor.jpg', alt: 'Ben on site' },
+    bio: 'Structural engineer.'
+  },
+  {
+    id: 103,
+    name: 'Dev Patel',
+    slug: 'dev-patel',
+    role: 'Architect',
+    office: 'Bristol',
+    years: 7,
+    updated: '2026-08-30T08:00:00Z',
+    photo: null,
+    bio: ''
+  },
   // More than a Test samples: the counts are for all of them, and only the first few are shown.
-  { id: 104, name: 'Mia Lee', slug: 'mia-lee', role: 'Designer', office: 'London', years: 2, updated: '2026-07-11T10:00:00Z', photo: null, bio: 'Interiors.' },
-  { id: 105, name: 'Sam Hart', slug: 'sam-hart', role: 'Engineer', office: 'Leeds', years: 9, updated: '2026-06-02T16:45:00Z', photo: null, bio: 'Civil engineer.' }
+  {
+    id: 104,
+    name: 'Mia Lee',
+    slug: 'mia-lee',
+    role: 'Designer',
+    office: 'London',
+    years: 2,
+    updated: '2026-07-11T10:00:00Z',
+    photo: null,
+    bio: 'Interiors.'
+  },
+  {
+    id: 105,
+    name: 'Sam Hart',
+    slug: 'sam-hart',
+    role: 'Engineer',
+    office: 'Leeds',
+    years: 9,
+    updated: '2026-06-02T16:45:00Z',
+    photo: null,
+    bio: 'Civil engineer.'
+  }
 ];
 const server = createServer((req, res) => {
   if (req.url?.startsWith('/team')) {
@@ -85,7 +135,12 @@ await apply(
       singularName: 'Person',
       hasBody: false,
       pages: { detail: false, archive: false },
-      fields: { role: { type: 'string', label: 'Role' }, office: { type: 'string', label: 'Office' }, years: { type: 'number', label: 'Years with the studio' }, email: { type: 'string', label: 'Email' } }
+      fields: {
+        role: { type: 'string', label: 'Role' },
+        office: { type: 'string', label: 'Office' },
+        years: { type: 'number', label: 'Years with the studio' },
+        email: { type: 'string', label: 'Email' }
+      }
     }
   ],
   'Staff for the capture'
@@ -98,7 +153,12 @@ async function clip(sel, margin = 24) {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - margin));
   const y = Math.max(0, Math.floor(box.y - margin));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + margin * 2)), height: Math.min(size.height - y, Math.ceil(box.height + margin * 2)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + margin * 2)),
+    height: Math.min(size.height - y, Math.ceil(box.height + margin * 2))
+  };
 }
 
 /** Capture the dialog in each theme; `check` must be visible inside it at the moment of capture. */
@@ -109,7 +169,13 @@ async function shot(state, check, { themes = BOTH } = {}) {
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await win.mouse.move(4, 4);
     await pause(300);
-    if (!(await box.locator(check).first().isVisible().catch(() => false))) {
+    if (
+      !(await box
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    ) {
       await win.screenshot({ path: join(OUT, `FAILED-${state}.png`) });
       throw new Error(`"${state}" (${theme}): "${check}" is not on screen; refusing to write`);
     }
@@ -122,7 +188,11 @@ async function shot(state, check, { themes = BOTH } = {}) {
 }
 const dialog = () => win.locator('.modal').last();
 const body = () => win.locator('.modal .modal-body').last();
-const into = (sel, block = 'start') => body().locator(sel).first().evaluate((el, block) => el.scrollIntoView({ block }), block);
+const into = (sel, block = 'start') =>
+  body()
+    .locator(sel)
+    .first()
+    .evaluate((el, block) => el.scrollIntoView({ block }), block);
 /** The conversion script, whichever control holds it: a code editor, or a plain text box. */
 const script = () => dialog().getByRole('textbox', { name: 'Conversion script (JavaScript)' });
 async function writeScript(code) {
@@ -134,22 +204,40 @@ async function writeScript(code) {
 }
 const test = async (expect) => {
   await win.locator('[data-testid="source-test"]').click();
-  await dialog().locator(expect).first().waitFor({ timeout: 30000 }).catch(async (e) => {
-    await win.screenshot({ path: join(OUT, 'FAILED-test.png') });
-    throw new Error(`the Test gave no ${expect}: ${await dialog().locator('[data-testid="source-status"]').innerText().catch(() => '?')}`, { cause: e });
-  });
+  await dialog()
+    .locator(expect)
+    .first()
+    .waitFor({ timeout: 30000 })
+    .catch(async (e) => {
+      await win.screenshot({ path: join(OUT, 'FAILED-test.png') });
+      throw new Error(
+        `the Test gave no ${expect}: ${await dialog()
+          .locator('[data-testid="source-status"]')
+          .innerText()
+          .catch(() => '?')}`,
+        { cause: e }
+      );
+    });
   await pause(500);
 };
 
 await win.locator('.rail [aria-label="Content"]').click();
 // The panel's head switches collection from a menu, then the collection's options hold its source.
-await win.locator('[data-testid="collection-options-staff"], .posts-switch').first().waitFor({ timeout: 15000 }).catch(async (e) => {
-  await win.screenshot({ path: join(OUT, 'FAILED-panel.png') });
-  throw e;
-});
+await win
+  .locator('[data-testid="collection-options-staff"], .posts-switch')
+  .first()
+  .waitFor({ timeout: 15000 })
+  .catch(async (e) => {
+    await win.screenshot({ path: join(OUT, 'FAILED-panel.png') });
+    throw e;
+  });
 if (!(await win.locator('[data-testid="collection-options-staff"]').count())) {
   await win.locator('.posts-switch').click();
-  await win.getByRole('menuitemradio', { name: /^Staff directory/ }).or(win.getByRole('menuitem', { name: /^Staff directory/ })).first().click();
+  await win
+    .getByRole('menuitemradio', { name: /^Staff directory/ })
+    .or(win.getByRole('menuitem', { name: /^Staff directory/ }))
+    .first()
+    .click();
 }
 await win.locator('[data-testid="collection-options-staff"]').click();
 await win.getByRole('menuitem', { name: /Connect external source/ }).click();
@@ -187,7 +275,9 @@ await shot('mapping-failed', '[data-testid="source-status"] .field-error', { the
 await dialog().getByLabel('Address', { exact: true }).fill(`${API}/team`);
 
 // ---- By a script ----
-await dialog().getByRole('radio', { name: /script/i }).click();
+await dialog()
+  .getByRole('radio', { name: /script/i })
+  .click();
 await pause(300);
 await into('[data-testid="source-sample"], [data-testid="source-status"]', 'start').catch(() => {});
 await script().evaluate((el) => el.scrollIntoView({ block: 'center' }));

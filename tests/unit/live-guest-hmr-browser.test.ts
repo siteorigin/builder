@@ -28,11 +28,23 @@ describe('the Vite client a live session guest is sent', () => {
   beforeAll(async () => {
     // The real path: the dev server names its files by it (macOS: /var is /private/var).
     root = realpathSync(mkdtempSync(join(tmpdir(), 'so-live-guest-hmr-')));
-    writeFileSync(join(root, 'index.html'), '<!doctype html><title>Site</title><script type="module" src="/main.js"></script><p id="p">Hello</p>');
+    writeFileSync(
+      join(root, 'index.html'),
+      '<!doctype html><title>Site</title><script type="module" src="/main.js"></script><p id="p">Hello</p>'
+    );
     // A module that takes hot updates, and a style sheet the client puts in the page, as SvelteKit's pages do.
-    writeFileSync(join(root, 'main.js'), "import './site.css';\nif (import.meta.hot) {\n  import.meta.hot.accept();\n  import.meta.hot.on('so:test', (data) => (window.__heard = data));\n}\nwindow.__ready = true;\n");
+    writeFileSync(
+      join(root, 'main.js'),
+      "import './site.css';\nif (import.meta.hot) {\n  import.meta.hot.accept();\n  import.meta.hot.on('so:test', (data) => (window.__heard = data));\n}\nwindow.__ready = true;\n"
+    );
     writeFileSync(join(root, 'site.css'), '#p { color: rgb(1, 2, 3); }');
-    vite = await createViteServer({ root, configFile: false, logLevel: 'silent', server: { host: '127.0.0.1', port: 0, strictPort: false }, plugins: [liveGuestPlugin()] });
+    vite = await createViteServer({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      server: { host: '127.0.0.1', port: 0, strictPort: false },
+      plugins: [liveGuestPlugin()]
+    });
     await vite.listen();
     port = (vite.httpServer!.address() as AddressInfo).port;
     if (browserInstalled) browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
@@ -50,7 +62,14 @@ describe('the Vite client a live session guest is sent', () => {
         response.on('data', (d) => (body += d));
         response.on('error', reject);
         response.on('aborted', () => reject(new Error(`${path} was cut off`)));
-        response.on('end', () => resolve({ status: response.statusCode ?? 0, type: String(response.headers['content-type'] ?? ''), etag: response.headers.etag, body }));
+        response.on('end', () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            type: String(response.headers['content-type'] ?? ''),
+            etag: response.headers.etag,
+            body
+          })
+        );
       });
       r.on('error', reject);
       r.end();

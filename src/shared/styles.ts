@@ -1,7 +1,22 @@
 import { isFocusValue } from './focus';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
-import type { ComponentDefinition, ContainerScope, ResponsiveScope, ResponsiveStyles, StyleScope, StyleProps, StylePropRef, StyleState, StyleTokenRef, StyleValue, TextStyleValue, TokenDef, TokenGroup, TokenValue } from './types';
+import type {
+  ComponentDefinition,
+  ContainerScope,
+  ResponsiveScope,
+  ResponsiveStyles,
+  StyleScope,
+  StyleProps,
+  StylePropRef,
+  StyleState,
+  StyleTokenRef,
+  StyleValue,
+  TextStyleValue,
+  TokenDef,
+  TokenGroup,
+  TokenValue
+} from './types';
 import { isContainerScope, parseStyleScopeKey, STYLE_STATES, styleScopeKey } from './types';
 
 /**
@@ -9,7 +24,21 @@ import { isContainerScope, parseStyleScopeKey, STYLE_STATES, styleScopeKey } fro
  * Anything outside this list belongs in a code component.
  */
 
-export type StyleValueKind = 'length' | 'color' | 'enum' | 'number' | 'boolean' | 'ratio' | 'focus' | 'textStyle' | 'font' | 'shadow' | 'border' | 'css' | 'tracks' | 'media';
+export type StyleValueKind =
+  | 'length'
+  | 'color'
+  | 'enum'
+  | 'number'
+  | 'boolean'
+  | 'ratio'
+  | 'focus'
+  | 'textStyle'
+  | 'font'
+  | 'shadow'
+  | 'border'
+  | 'css'
+  | 'tracks'
+  | 'media';
 
 export interface StylePropDef {
   id: string;
@@ -51,7 +80,11 @@ export const MAX_ROW_SPAN = 6;
  * height it takes up as --so-header-offset (0 when it does not stick), and 1.5rem more keeps the two apart. Released
  * at the end of its parent. Print shows it in its place (base.css).
  */
-export const STICKY_BELOW_HEADER = { position: 'sticky', inset: 'calc(var(--so-header-offset, 4.5rem) + 1.5rem) auto auto auto', alignSelf: 'start' } as const;
+export const STICKY_BELOW_HEADER = {
+  position: 'sticky',
+  inset: 'calc(var(--so-header-offset, 4.5rem) + 1.5rem) auto auto auto',
+  alignSelf: 'start'
+} as const;
 const GRID_TEMPLATE_HELP =
   'Overrides Columns. A preset, or your own list of up to 12 column widths: fr shares, lengths, auto, minmax(min, max) and repeat(count, …), ' +
   'such as "16rem 1fr 14rem" or "2fr repeat(2, 1fr)". For as many columns as fit, give the narrowest a column may get: ' +
@@ -67,68 +100,225 @@ const GRID_AUTO_ROWS_HELP =
  * `scale` how much larger it is drawn: half of the extra (4% and 7%) is more than the shift, so the frame stays
  * covered. None draws it at its own size, still, for a size or a placement that turns a design's parallax off.
  */
-export const PARALLAX_PRESETS = { none: { shift: '0%', scale: 1 }, subtle: { shift: '3%', scale: 1.08 }, standard: { shift: '6%', scale: 1.14 } } as const;
+export const PARALLAX_PRESETS = {
+  none: { shift: '0%', scale: 1 },
+  subtle: { shift: '3%', scale: 1.08 },
+  standard: { shift: '6%', scale: 1.14 }
+} as const;
 /** The variables a parallax preset sets on its frame, read by the moving picture inside it (generator/parallax.ts). */
 export const PARALLAX_VARS = { shift: '--so-px-shift', scale: '--so-px-scale' } as const;
 const PARALLAX_HELP =
-  'An image cropped to a frame, or a box\'s background image set to fill it, drifts gently inside its frame as the page scrolls past: drawn slightly larger, it moves within the crop while the frame and everything around it stay put. ' +
-  'Pure CSS, in browsers with scroll-driven animations; elsewhere, in print and for visitors who ask for reduced motion, the picture stays still and framed as set. None turns a design\'s parallax off.';
+  "An image cropped to a frame, or a box's background image set to fill it, drifts gently inside its frame as the page scrolls past: drawn slightly larger, it moves within the crop while the frame and everything around it stay put. " +
+  "Pure CSS, in browsers with scroll-driven animations; elsewhere, in print and for visitors who ask for reduced motion, the picture stays still and framed as set. None turns a design's parallax off.";
 
 const GUTTER_ONLY = ['container.gutter'];
-const edge = (id: string, label: string, group: StylePropDef['group'], kind: 'length' | 'border', tokenGroup: TokenGroup | TokenGroup[], placeholder: string, containerTokens?: string[]): StylePropDef => ({ id, label, group, kind, tokenGroup, ...(containerTokens ? { containerTokens } : {}), placeholder, advanced: true });
+const edge = (
+  id: string,
+  label: string,
+  group: StylePropDef['group'],
+  kind: 'length' | 'border',
+  tokenGroup: TokenGroup | TokenGroup[],
+  placeholder: string,
+  containerTokens?: string[]
+): StylePropDef => ({ id, label, group, kind, tokenGroup, ...(containerTokens ? { containerTokens } : {}), placeholder, advanced: true });
 
 export const STYLE_PROPS: StylePropDef[] = [
-  { id: 'layout', label: 'Layout', group: 'layout', kind: 'enum', options: [
-    { value: 'block', label: 'Flow' },
-    { value: 'stack', label: 'Vertical stack' },
-    { value: 'row', label: 'Horizontal stack' },
-    { value: 'grid', label: 'Grid' }
-  ] },
+  {
+    id: 'layout',
+    label: 'Layout',
+    group: 'layout',
+    kind: 'enum',
+    options: [
+      { value: 'block', label: 'Flow' },
+      { value: 'stack', label: 'Vertical stack' },
+      { value: 'row', label: 'Horizontal stack' },
+      { value: 'grid', label: 'Grid' }
+    ]
+  },
   { id: 'columns', label: 'Columns', group: 'layout', kind: 'number', min: 1, max: 12, step: 1 },
-  { id: 'align', label: 'Align items', group: 'layout', kind: 'enum', options: [
-    { value: 'start', label: 'Start' }, { value: 'center', label: 'Center' }, { value: 'end', label: 'End' },
-    { value: 'stretch', label: 'Stretch' }, { value: 'baseline', label: 'Baseline' }
-  ] },
-  { id: 'justify', label: 'Distribute', group: 'layout', kind: 'enum', options: [
-    { value: 'start', label: 'Start' }, { value: 'center', label: 'Center' }, { value: 'end', label: 'End' },
-    { value: 'space-between', label: 'Space between' }
-  ] },
-  { id: 'order', label: 'Order', group: 'layout', kind: 'number', min: -10, max: 10, step: 1, description: 'Visual order within its parent.' },
+  {
+    id: 'align',
+    label: 'Align items',
+    group: 'layout',
+    kind: 'enum',
+    options: [
+      { value: 'start', label: 'Start' },
+      { value: 'center', label: 'Center' },
+      { value: 'end', label: 'End' },
+      { value: 'stretch', label: 'Stretch' },
+      { value: 'baseline', label: 'Baseline' }
+    ]
+  },
+  {
+    id: 'justify',
+    label: 'Distribute',
+    group: 'layout',
+    kind: 'enum',
+    options: [
+      { value: 'start', label: 'Start' },
+      { value: 'center', label: 'Center' },
+      { value: 'end', label: 'End' },
+      { value: 'space-between', label: 'Space between' }
+    ]
+  },
+  {
+    id: 'order',
+    label: 'Order',
+    group: 'layout',
+    kind: 'number',
+    min: -10,
+    max: 10,
+    step: 1,
+    description: 'Visual order within its parent.'
+  },
   { id: 'wrap', label: 'Wrap', group: 'layout', kind: 'boolean' },
-  { id: 'gridTemplate', label: 'Column sizes', group: 'layout', kind: 'tracks', placeholder: '16rem 1fr 14rem', description: GRID_TEMPLATE_HELP, options: [
-    { value: '1fr 1fr', label: 'Equal halves' }, { value: '1fr 2fr', label: 'Narrow, wide' }, { value: '2fr 1fr', label: 'Wide, narrow' },
-    { value: '1fr 1.5fr', label: 'Slightly wider second' }, { value: '1.5fr 1fr', label: 'Slightly wider first' },
-    { value: 'auto-fit-sm', label: 'As many as fit (small)' }, { value: 'auto-fit-md', label: 'As many as fit (medium)' }
-  ] },
-  { id: 'gridAutoFlow', label: 'Grid packing', group: 'layout', kind: 'enum', description: 'How items fill the grid. Pack gaps tightly lets a later item move up into a hole a wider or taller one left, so items can show out of their order; keyboard and screen reader order does not change.', options: [
-    { value: 'row', label: 'Keep order' }, { value: 'dense', label: 'Pack gaps tightly' }
-  ] },
-  { id: 'gridAutoRows', label: 'Row heights', group: 'layout', kind: 'tracks', placeholder: 'minmax(12rem, auto)', description: GRID_AUTO_ROWS_HELP, options: [
-    { value: 'auto', label: 'Fit each row' }, { value: '1fr', label: 'All equal' },
-    { value: 'minmax(8rem, auto)', label: 'At least 8rem' }, { value: 'minmax(12rem, auto)', label: 'At least 12rem' }, { value: 'minmax(16rem, auto)', label: 'At least 16rem' }
-  ] },
-  { id: 'containerType', label: 'Query container', group: 'layout', kind: 'enum', advanced: true, description: 'Makes this box the width its contents\' container rules (narrow, medium, wide) read, so a card in a narrow column can stack while the same card in a wide one stays side by side. Use it on a box its parent sizes, such as a grid column or a stretched stack: inside one sized to its content (a horizontal stack without grow, Fit content) it shrinks to nothing.', options: [
-    { value: 'inline-size', label: 'Its width' }, { value: 'normal', label: 'None' }
-  ] },
+  {
+    id: 'gridTemplate',
+    label: 'Column sizes',
+    group: 'layout',
+    kind: 'tracks',
+    placeholder: '16rem 1fr 14rem',
+    description: GRID_TEMPLATE_HELP,
+    options: [
+      { value: '1fr 1fr', label: 'Equal halves' },
+      { value: '1fr 2fr', label: 'Narrow, wide' },
+      { value: '2fr 1fr', label: 'Wide, narrow' },
+      { value: '1fr 1.5fr', label: 'Slightly wider second' },
+      { value: '1.5fr 1fr', label: 'Slightly wider first' },
+      { value: 'auto-fit-sm', label: 'As many as fit (small)' },
+      { value: 'auto-fit-md', label: 'As many as fit (medium)' }
+    ]
+  },
+  {
+    id: 'gridAutoFlow',
+    label: 'Grid packing',
+    group: 'layout',
+    kind: 'enum',
+    description:
+      'How items fill the grid. Pack gaps tightly lets a later item move up into a hole a wider or taller one left, so items can show out of their order; keyboard and screen reader order does not change.',
+    options: [
+      { value: 'row', label: 'Keep order' },
+      { value: 'dense', label: 'Pack gaps tightly' }
+    ]
+  },
+  {
+    id: 'gridAutoRows',
+    label: 'Row heights',
+    group: 'layout',
+    kind: 'tracks',
+    placeholder: 'minmax(12rem, auto)',
+    description: GRID_AUTO_ROWS_HELP,
+    options: [
+      { value: 'auto', label: 'Fit each row' },
+      { value: '1fr', label: 'All equal' },
+      { value: 'minmax(8rem, auto)', label: 'At least 8rem' },
+      { value: 'minmax(12rem, auto)', label: 'At least 12rem' },
+      { value: 'minmax(16rem, auto)', label: 'At least 16rem' }
+    ]
+  },
+  {
+    id: 'containerType',
+    label: 'Query container',
+    group: 'layout',
+    kind: 'enum',
+    advanced: true,
+    description:
+      "Makes this box the width its contents' container rules (narrow, medium, wide) read, so a card in a narrow column can stack while the same card in a wide one stays side by side. Use it on a box its parent sizes, such as a grid column or a stretched stack: inside one sized to its content (a horizontal stack without grow, Fit content) it shrinks to nothing.",
+    options: [
+      { value: 'inline-size', label: 'Its width' },
+      { value: 'normal', label: 'None' }
+    ]
+  },
   { id: 'gap', label: 'Gap', group: 'layout', kind: 'length', tokenGroup: 'space', placeholder: '24px' },
   { id: 'rowGap', label: 'Row gap', group: 'layout', kind: 'length', tokenGroup: 'space', placeholder: '24px', advanced: true },
   { id: 'columnGap', label: 'Column gap', group: 'layout', kind: 'length', tokenGroup: 'space', placeholder: '24px', advanced: true },
-  { id: 'columnStart', label: 'Column start', group: 'layout', kind: 'enum', advanced: true, description: 'Grid column line this starts on inside a grid; Auto places it in the next free spot. A line applies from tablet up unless a phone value is set, and Full width always starts on line 1. Reading and keyboard order do not change.', options: [
-    { value: 'auto', label: 'Auto' }, ...Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))
-  ] },
-  { id: 'columnSpan', label: 'Column span', group: 'layout', kind: 'enum', advanced: true, description: 'Columns this takes up inside a grid. Applies from tablet up unless a phone value is set.', options: [
-    ...Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })), { value: 'full', label: 'Full width' }
-  ] },
-  { id: 'rowSpan', label: 'Row span', group: 'layout', kind: 'enum', advanced: true, description: 'Rows this takes up inside a grid, for a tall featured card. Applies from tablet up unless a phone value is set.', options:
-    Array.from({ length: MAX_ROW_SPAN }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))
+  {
+    id: 'columnStart',
+    label: 'Column start',
+    group: 'layout',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'Grid column line this starts on inside a grid; Auto places it in the next free spot. A line applies from tablet up unless a phone value is set, and Full width always starts on line 1. Reading and keyboard order do not change.',
+    options: [{ value: 'auto', label: 'Auto' }, ...Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))]
   },
-  { id: 'alignSelf', label: 'Align self', group: 'layout', kind: 'enum', advanced: true, description: 'Overrides how its parent aligns this one item.', options: [
-    { value: 'auto', label: 'Auto' }, { value: 'start', label: 'Start' }, { value: 'center', label: 'Center' }, { value: 'end', label: 'End' }, { value: 'stretch', label: 'Stretch' }
-  ] },
-  { id: 'flexGrow', label: 'Grow', group: 'layout', kind: 'number', min: 0, max: 12, step: 1, advanced: true, description: 'How much of the spare room in a stack this takes.' },
-  { id: 'flexShrink', label: 'Shrink', group: 'layout', kind: 'number', min: 0, max: 12, step: 1, advanced: true, description: 'How much this gives up when a stack runs out of room.' },
-  { id: 'paddingBlock', label: 'Vertical padding', description: 'Space inside, above and below the content.', group: 'spacing', kind: 'length', tokenGroup: 'space', placeholder: '64px' },
-  { id: 'paddingInline', label: 'Side padding', description: 'Space inside, left and right of the content.', group: 'spacing', kind: 'length', tokenGroup: ['space', 'container'], containerTokens: GUTTER_ONLY, placeholder: '24px' },
+  {
+    id: 'columnSpan',
+    label: 'Column span',
+    group: 'layout',
+    kind: 'enum',
+    advanced: true,
+    description: 'Columns this takes up inside a grid. Applies from tablet up unless a phone value is set.',
+    options: [
+      ...Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
+      { value: 'full', label: 'Full width' }
+    ]
+  },
+  {
+    id: 'rowSpan',
+    label: 'Row span',
+    group: 'layout',
+    kind: 'enum',
+    advanced: true,
+    description: 'Rows this takes up inside a grid, for a tall featured card. Applies from tablet up unless a phone value is set.',
+    options: Array.from({ length: MAX_ROW_SPAN }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))
+  },
+  {
+    id: 'alignSelf',
+    label: 'Align self',
+    group: 'layout',
+    kind: 'enum',
+    advanced: true,
+    description: 'Overrides how its parent aligns this one item.',
+    options: [
+      { value: 'auto', label: 'Auto' },
+      { value: 'start', label: 'Start' },
+      { value: 'center', label: 'Center' },
+      { value: 'end', label: 'End' },
+      { value: 'stretch', label: 'Stretch' }
+    ]
+  },
+  {
+    id: 'flexGrow',
+    label: 'Grow',
+    group: 'layout',
+    kind: 'number',
+    min: 0,
+    max: 12,
+    step: 1,
+    advanced: true,
+    description: 'How much of the spare room in a stack this takes.'
+  },
+  {
+    id: 'flexShrink',
+    label: 'Shrink',
+    group: 'layout',
+    kind: 'number',
+    min: 0,
+    max: 12,
+    step: 1,
+    advanced: true,
+    description: 'How much this gives up when a stack runs out of room.'
+  },
+  {
+    id: 'paddingBlock',
+    label: 'Vertical padding',
+    description: 'Space inside, above and below the content.',
+    group: 'spacing',
+    kind: 'length',
+    tokenGroup: 'space',
+    placeholder: '64px'
+  },
+  {
+    id: 'paddingInline',
+    label: 'Side padding',
+    description: 'Space inside, left and right of the content.',
+    group: 'spacing',
+    kind: 'length',
+    tokenGroup: ['space', 'container'],
+    containerTokens: GUTTER_ONLY,
+    placeholder: '24px'
+  },
   edge('paddingBlockStart', 'Padding top', 'spacing', 'length', 'space', '64px'),
   edge('paddingBlockEnd', 'Padding bottom', 'spacing', 'length', 'space', '64px'),
   edge('paddingInlineStart', 'Padding left', 'spacing', 'length', ['space', 'container'], '24px', GUTTER_ONLY),
@@ -137,52 +327,159 @@ export const STYLE_PROPS: StylePropDef[] = [
   { id: 'marginBlockEnd', label: 'Space below', group: 'spacing', kind: 'length', tokenGroup: 'space', placeholder: '0' },
   edge('marginInlineStart', 'Space left', 'spacing', 'length', 'space', '0'),
   edge('marginInlineEnd', 'Space right', 'spacing', 'length', 'space', '0'),
-  { id: 'width', label: 'Width', group: 'size', kind: 'length', options: [
-    { value: 'fill', label: 'Fill' }, { value: 'fit', label: 'Fit content' }, { value: 'auto', label: 'Auto' }
-  ], placeholder: 'fill' },
+  {
+    id: 'width',
+    label: 'Width',
+    group: 'size',
+    kind: 'length',
+    options: [
+      { value: 'fill', label: 'Fill' },
+      { value: 'fit', label: 'Fit content' },
+      { value: 'auto', label: 'Auto' }
+    ],
+    placeholder: 'fill'
+  },
   { id: 'maxWidth', label: 'Max width', group: 'size', kind: 'length', tokenGroup: ['container', 'space'], placeholder: '1200px' },
   { id: 'minWidth', label: 'Min width', group: 'size', kind: 'length', placeholder: '0', advanced: true },
   { id: 'height', label: 'Height', group: 'size', kind: 'length', placeholder: 'auto', advanced: true },
   { id: 'minHeight', label: 'Min height', group: 'size', kind: 'length', placeholder: '0' },
   { id: 'maxHeight', label: 'Max height', group: 'size', kind: 'length', placeholder: '480px', advanced: true },
-  { id: 'marginInline', label: 'Placement', description: 'Where it sits horizontally when narrower than its container.', group: 'size', kind: 'enum', options: [
-    { value: 'auto', label: 'Centered' }, { value: '0', label: 'Start' }
-  ] },
-  { id: 'aspectRatio', label: 'Aspect ratio', group: 'size', kind: 'ratio', options: [
-    { value: 'auto', label: 'Original' }, { value: '1/1', label: 'Square' }, { value: '4/3', label: '4:3' },
-    { value: '3/2', label: '3:2' }, { value: '16/9', label: '16:9' }, { value: '3/4', label: 'Portrait 3:4' }
-  ] },
-  { id: 'objectFit', label: 'Image fit', group: 'size', kind: 'enum', options: [
-    { value: 'cover', label: 'Fill (crop)' }, { value: 'contain', label: 'Fit (no crop)' }
-  ] },
-  { id: 'objectPosition', label: 'Image focus', group: 'size', kind: 'focus', description: 'Which part stays in view when the image is cropped: a keyword, or "X% Y%" across and down the picture.', options: [
-    { value: 'top', label: 'Top' }, { value: 'center', label: 'Center' }, { value: 'bottom', label: 'Bottom' }, { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }
-  ] },
-  { id: 'overflow', label: 'Overflow', group: 'size', kind: 'enum', advanced: true, description: 'Clip lets rounded corners cut off what sits inside them.', options: [
-    { value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }, { value: 'clip', label: 'Clip' }
-  ] },
+  {
+    id: 'marginInline',
+    label: 'Placement',
+    description: 'Where it sits horizontally when narrower than its container.',
+    group: 'size',
+    kind: 'enum',
+    options: [
+      { value: 'auto', label: 'Centered' },
+      { value: '0', label: 'Start' }
+    ]
+  },
+  {
+    id: 'aspectRatio',
+    label: 'Aspect ratio',
+    group: 'size',
+    kind: 'ratio',
+    options: [
+      { value: 'auto', label: 'Original' },
+      { value: '1/1', label: 'Square' },
+      { value: '4/3', label: '4:3' },
+      { value: '3/2', label: '3:2' },
+      { value: '16/9', label: '16:9' },
+      { value: '3/4', label: 'Portrait 3:4' }
+    ]
+  },
+  {
+    id: 'objectFit',
+    label: 'Image fit',
+    group: 'size',
+    kind: 'enum',
+    options: [
+      { value: 'cover', label: 'Fill (crop)' },
+      { value: 'contain', label: 'Fit (no crop)' }
+    ]
+  },
+  {
+    id: 'objectPosition',
+    label: 'Image focus',
+    group: 'size',
+    kind: 'focus',
+    description: 'Which part stays in view when the image is cropped: a keyword, or "X% Y%" across and down the picture.',
+    options: [
+      { value: 'top', label: 'Top' },
+      { value: 'center', label: 'Center' },
+      { value: 'bottom', label: 'Bottom' },
+      { value: 'left', label: 'Left' },
+      { value: 'right', label: 'Right' }
+    ]
+  },
+  {
+    id: 'overflow',
+    label: 'Overflow',
+    group: 'size',
+    kind: 'enum',
+    advanced: true,
+    description: 'Clip lets rounded corners cut off what sits inside them.',
+    options: [
+      { value: 'visible', label: 'Visible' },
+      { value: 'hidden', label: 'Hidden' },
+      { value: 'clip', label: 'Clip' }
+    ]
+  },
   { id: 'textStyle', label: 'Text style', group: 'typography', kind: 'textStyle', tokenGroup: 'text' },
   { id: 'fontFamily', label: 'Font', group: 'typography', kind: 'font', tokenGroup: 'font' },
   { id: 'fontSize', label: 'Size', group: 'typography', kind: 'length', placeholder: '1rem' },
-  { id: 'fontWeight', label: 'Weight', group: 'typography', kind: 'enum', options: [
-    { value: '100', label: 'Thin' }, { value: '200', label: 'Extra light' }, { value: '300', label: 'Light' },
-    { value: '400', label: 'Regular' }, { value: '500', label: 'Medium' }, { value: '600', label: 'Semibold' },
-    { value: '700', label: 'Bold' }, { value: '800', label: 'Extra bold' }, { value: '900', label: 'Black' }
-  ] },
-  { id: 'fontStyle', label: 'Style', group: 'typography', kind: 'enum', advanced: true, options: [
-    { value: 'normal', label: 'Normal' }, { value: 'italic', label: 'Italic' }
-  ] },
-  { id: 'textTransform', label: 'Capitals', group: 'typography', kind: 'enum', advanced: true, options: [
-    { value: 'none', label: 'As typed' }, { value: 'uppercase', label: 'UPPERCASE' }, { value: 'lowercase', label: 'lowercase' }, { value: 'capitalize', label: 'Capitalize' }
-  ] },
+  {
+    id: 'fontWeight',
+    label: 'Weight',
+    group: 'typography',
+    kind: 'enum',
+    options: [
+      { value: '100', label: 'Thin' },
+      { value: '200', label: 'Extra light' },
+      { value: '300', label: 'Light' },
+      { value: '400', label: 'Regular' },
+      { value: '500', label: 'Medium' },
+      { value: '600', label: 'Semibold' },
+      { value: '700', label: 'Bold' },
+      { value: '800', label: 'Extra bold' },
+      { value: '900', label: 'Black' }
+    ]
+  },
+  {
+    id: 'fontStyle',
+    label: 'Style',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    options: [
+      { value: 'normal', label: 'Normal' },
+      { value: 'italic', label: 'Italic' }
+    ]
+  },
+  {
+    id: 'textTransform',
+    label: 'Capitals',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    options: [
+      { value: 'none', label: 'As typed' },
+      { value: 'uppercase', label: 'UPPERCASE' },
+      { value: 'lowercase', label: 'lowercase' },
+      { value: 'capitalize', label: 'Capitalize' }
+    ]
+  },
   { id: 'lineHeight', label: 'Line height', group: 'typography', kind: 'length', placeholder: '1.5' },
   { id: 'letterSpacing', label: 'Letter spacing', group: 'typography', kind: 'length', placeholder: '0em' },
-  { id: 'textAlign', label: 'Alignment', group: 'typography', kind: 'enum', options: [
-    { value: 'start', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'end', label: 'Right' }
-  ] },
+  {
+    id: 'textAlign',
+    label: 'Alignment',
+    group: 'typography',
+    kind: 'enum',
+    options: [
+      { value: 'start', label: 'Left' },
+      { value: 'center', label: 'Center' },
+      { value: 'end', label: 'Right' }
+    ]
+  },
   { id: 'color', label: 'Text color', group: 'appearance', kind: 'color', tokenGroup: 'color' },
-  { id: 'background', label: 'Background', description: 'A color, or a linear-, radial- or conic-gradient(). A Site styles color can be made see-through.', group: 'appearance', kind: 'color', tokenGroup: 'color' },
-  { id: 'backgroundImage', label: 'Background image', group: 'appearance', kind: 'media', description: 'A picture from the library behind the content: filling the box, cropped around its focus, shown whole, or repeated as a tile. A scrim (a color or gradient over the picture) keeps text on top readable. The background color shows wherever the picture does not reach.' },
+  {
+    id: 'background',
+    label: 'Background',
+    description: 'A color, or a linear-, radial- or conic-gradient(). A Site styles color can be made see-through.',
+    group: 'appearance',
+    kind: 'color',
+    tokenGroup: 'color'
+  },
+  {
+    id: 'backgroundImage',
+    label: 'Background image',
+    group: 'appearance',
+    kind: 'media',
+    description:
+      'A picture from the library behind the content: filling the box, cropped around its focus, shown whole, or repeated as a tile. A scrim (a color or gradient over the picture) keeps text on top readable. The background color shows wherever the picture does not reach.'
+  },
   { id: 'border', label: 'Border', group: 'appearance', kind: 'border', tokenGroup: 'border' },
   edge('borderBlockStart', 'Border top', 'appearance', 'border', 'border', '1px solid #ddd'),
   edge('borderBlockEnd', 'Border bottom', 'appearance', 'border', 'border', '1px solid #ddd'),
@@ -191,36 +488,186 @@ export const STYLE_PROPS: StylePropDef[] = [
   { id: 'radius', label: 'Corner radius', group: 'appearance', kind: 'length', tokenGroup: 'radius', placeholder: '8px' },
   { id: 'shadow', label: 'Shadow', group: 'appearance', kind: 'shadow', tokenGroup: 'shadow', options: [{ value: 'none', label: 'None' }] },
   { id: 'opacity', label: 'Opacity', group: 'appearance', kind: 'number', min: 0, max: 1, step: 0.05 },
-  { id: 'backdropBlur', label: 'Backdrop blur', group: 'appearance', kind: 'length', advanced: true, placeholder: '12px', description: `Blurs what shows through a see-through background, for frosted glass: pair it with a background at less than full strength. 0 or one length in px, rem or em, at most ${BLUR_LIMITS.px}px.`, options: [
-    { value: '0', label: 'None' }, { value: '4px', label: 'Light' }, { value: '12px', label: 'Frosted' }, { value: '24px', label: 'Heavy' }
-  ] },
-  { id: 'underlineReveal', label: 'Drawn underline', group: 'appearance', kind: 'enum', advanced: true, description: 'A text link\'s underline drawn as a line that grows across it, in place of the usual underline: hidden at rest and shown on hover and focus draws it in. With Animate changes set to Colors, or to colors, shadow, movement and opacity, it draws over the duration; for visitors who ask for reduced motion it appears at once.', options: [
-    { value: 'hidden', label: 'Ready, not drawn' }, { value: 'shown', label: 'Drawn' }
-  ] },
-  { id: 'position', label: 'Position', group: 'position', kind: 'enum', description: 'Sticky keeps it in view while scrolling; absolute places it inside the nearest positioned parent.', options: [
-    { value: 'static', label: 'Normal' }, { value: 'relative', label: 'Relative' }, { value: 'sticky', label: 'Sticky' }, { value: 'absolute', label: 'Absolute' }
-  ] },
-  { id: 'inset', label: 'Offset', group: 'position', kind: 'length', placeholder: '0', description: 'Distance from the edges: one value, or top, right, bottom and left.' },
-  { id: 'zIndex', label: 'Layer', group: 'position', kind: 'number', min: -1, max: 100, step: 1, integer: true, description: 'Higher layers sit in front.' },
-  { id: 'translateX', label: 'Shift sideways', group: 'motion', kind: 'length', advanced: true, placeholder: '8px', description: `Moves it without moving anything around it: a length in px, rem or em, or a % of its own width. Negative moves it left. At most ${TRANSLATE_LIMITS.px}px.${INLINE_NOTE}` },
-  { id: 'translateY', label: 'Shift up or down', group: 'motion', kind: 'length', advanced: true, placeholder: '-4px', description: `Moves it without moving anything around it: a length in px, rem or em, or a % of its own height. Negative lifts it up. At most ${TRANSLATE_LIMITS.px}px.${INLINE_NOTE}` },
-  { id: 'scale', label: 'Scale', group: 'motion', kind: 'number', min: 0, max: 3, step: 0.01, advanced: true, description: `Its size as drawn, without moving anything around it: 1 is its own size, 1.05 is 5% larger.${INLINE_NOTE}` },
-  { id: 'rotate', label: 'Rotate', group: 'motion', kind: 'number', min: -360, max: 360, step: 1, unit: 'deg', advanced: true, description: `Degrees clockwise; negative turns it the other way.${INLINE_NOTE}` },
-  { id: 'transformOrigin', label: 'Turn and scale from', group: 'motion', kind: 'enum', advanced: true, description: 'The point it rotates and scales around.', options: TRANSFORM_ORIGINS.map((value) => ({ value, label: value.replace(/^./, (c) => c.toUpperCase()) })) },
-  { id: 'transition', label: 'Animate changes', group: 'motion', kind: 'enum', advanced: true, description: 'Which changes (on hover, say) ease in over the duration instead of jumping. Visitors who ask for reduced motion see them jump.', options: [
-    { value: 'none', label: 'None' }, { value: 'colors', label: 'Colors' }, { value: 'shadow', label: 'Shadow' }, { value: 'transform', label: 'Shift, scale and rotate' },
-    { value: 'opacity', label: 'Opacity' }, { value: 'common', label: 'Colors, shadow, movement and opacity' }
-  ] },
-  { id: 'transitionDuration', label: 'Duration', group: 'motion', kind: 'number', min: 0, max: 3000, step: 50, integer: true, unit: 'ms', advanced: true, description: 'How long a change takes, in milliseconds.' },
-  { id: 'transitionEasing', label: 'Easing', group: 'motion', kind: 'enum', advanced: true, description: 'How a change speeds up and slows down.', options: [
-    { value: 'ease', label: 'Ease' }, { value: 'ease-out', label: 'Ease out' }, { value: 'ease-in', label: 'Ease in' }, { value: 'ease-in-out', label: 'Ease in and out' },
-    { value: 'linear', label: 'Linear' }, { value: 'smooth', label: 'Smooth' }, { value: 'overshoot', label: 'Overshoot' }
-  ] },
-  { id: 'parallax', label: 'Parallax', group: 'motion', kind: 'enum', advanced: true, description: PARALLAX_HELP, options: [
-    { value: 'none', label: 'None' }, { value: 'subtle', label: 'Subtle' }, { value: 'standard', label: 'Standard' }
-  ] },
+  {
+    id: 'backdropBlur',
+    label: 'Backdrop blur',
+    group: 'appearance',
+    kind: 'length',
+    advanced: true,
+    placeholder: '12px',
+    description: `Blurs what shows through a see-through background, for frosted glass: pair it with a background at less than full strength. 0 or one length in px, rem or em, at most ${BLUR_LIMITS.px}px.`,
+    options: [
+      { value: '0', label: 'None' },
+      { value: '4px', label: 'Light' },
+      { value: '12px', label: 'Frosted' },
+      { value: '24px', label: 'Heavy' }
+    ]
+  },
+  {
+    id: 'underlineReveal',
+    label: 'Drawn underline',
+    group: 'appearance',
+    kind: 'enum',
+    advanced: true,
+    description:
+      "A text link's underline drawn as a line that grows across it, in place of the usual underline: hidden at rest and shown on hover and focus draws it in. With Animate changes set to Colors, or to colors, shadow, movement and opacity, it draws over the duration; for visitors who ask for reduced motion it appears at once.",
+    options: [
+      { value: 'hidden', label: 'Ready, not drawn' },
+      { value: 'shown', label: 'Drawn' }
+    ]
+  },
+  {
+    id: 'position',
+    label: 'Position',
+    group: 'position',
+    kind: 'enum',
+    description: 'Sticky keeps it in view while scrolling; absolute places it inside the nearest positioned parent.',
+    options: [
+      { value: 'static', label: 'Normal' },
+      { value: 'relative', label: 'Relative' },
+      { value: 'sticky', label: 'Sticky' },
+      { value: 'absolute', label: 'Absolute' }
+    ]
+  },
+  {
+    id: 'inset',
+    label: 'Offset',
+    group: 'position',
+    kind: 'length',
+    placeholder: '0',
+    description: 'Distance from the edges: one value, or top, right, bottom and left.'
+  },
+  {
+    id: 'zIndex',
+    label: 'Layer',
+    group: 'position',
+    kind: 'number',
+    min: -1,
+    max: 100,
+    step: 1,
+    integer: true,
+    description: 'Higher layers sit in front.'
+  },
+  {
+    id: 'translateX',
+    label: 'Shift sideways',
+    group: 'motion',
+    kind: 'length',
+    advanced: true,
+    placeholder: '8px',
+    description: `Moves it without moving anything around it: a length in px, rem or em, or a % of its own width. Negative moves it left. At most ${TRANSLATE_LIMITS.px}px.${INLINE_NOTE}`
+  },
+  {
+    id: 'translateY',
+    label: 'Shift up or down',
+    group: 'motion',
+    kind: 'length',
+    advanced: true,
+    placeholder: '-4px',
+    description: `Moves it without moving anything around it: a length in px, rem or em, or a % of its own height. Negative lifts it up. At most ${TRANSLATE_LIMITS.px}px.${INLINE_NOTE}`
+  },
+  {
+    id: 'scale',
+    label: 'Scale',
+    group: 'motion',
+    kind: 'number',
+    min: 0,
+    max: 3,
+    step: 0.01,
+    advanced: true,
+    description: `Its size as drawn, without moving anything around it: 1 is its own size, 1.05 is 5% larger.${INLINE_NOTE}`
+  },
+  {
+    id: 'rotate',
+    label: 'Rotate',
+    group: 'motion',
+    kind: 'number',
+    min: -360,
+    max: 360,
+    step: 1,
+    unit: 'deg',
+    advanced: true,
+    description: `Degrees clockwise; negative turns it the other way.${INLINE_NOTE}`
+  },
+  {
+    id: 'transformOrigin',
+    label: 'Turn and scale from',
+    group: 'motion',
+    kind: 'enum',
+    advanced: true,
+    description: 'The point it rotates and scales around.',
+    options: TRANSFORM_ORIGINS.map((value) => ({ value, label: value.replace(/^./, (c) => c.toUpperCase()) }))
+  },
+  {
+    id: 'transition',
+    label: 'Animate changes',
+    group: 'motion',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'Which changes (on hover, say) ease in over the duration instead of jumping. Visitors who ask for reduced motion see them jump.',
+    options: [
+      { value: 'none', label: 'None' },
+      { value: 'colors', label: 'Colors' },
+      { value: 'shadow', label: 'Shadow' },
+      { value: 'transform', label: 'Shift, scale and rotate' },
+      { value: 'opacity', label: 'Opacity' },
+      { value: 'common', label: 'Colors, shadow, movement and opacity' }
+    ]
+  },
+  {
+    id: 'transitionDuration',
+    label: 'Duration',
+    group: 'motion',
+    kind: 'number',
+    min: 0,
+    max: 3000,
+    step: 50,
+    integer: true,
+    unit: 'ms',
+    advanced: true,
+    description: 'How long a change takes, in milliseconds.'
+  },
+  {
+    id: 'transitionEasing',
+    label: 'Easing',
+    group: 'motion',
+    kind: 'enum',
+    advanced: true,
+    description: 'How a change speeds up and slows down.',
+    options: [
+      { value: 'ease', label: 'Ease' },
+      { value: 'ease-out', label: 'Ease out' },
+      { value: 'ease-in', label: 'Ease in' },
+      { value: 'ease-in-out', label: 'Ease in and out' },
+      { value: 'linear', label: 'Linear' },
+      { value: 'smooth', label: 'Smooth' },
+      { value: 'overshoot', label: 'Overshoot' }
+    ]
+  },
+  {
+    id: 'parallax',
+    label: 'Parallax',
+    group: 'motion',
+    kind: 'enum',
+    advanced: true,
+    description: PARALLAX_HELP,
+    options: [
+      { value: 'none', label: 'None' },
+      { value: 'subtle', label: 'Subtle' },
+      { value: 'standard', label: 'Standard' }
+    ]
+  },
   { id: 'hidden', label: 'Hidden', group: 'visibility', kind: 'boolean' },
-  { id: 'customCss', label: 'Custom CSS', group: 'custom', kind: 'css', advanced: true, placeholder: 'filter: saturate(1.2); mix-blend-mode: multiply', description: 'Extra property declarations for this element only. No selectors, at-rules, url() or comments.' }
+  {
+    id: 'customCss',
+    label: 'Custom CSS',
+    group: 'custom',
+    kind: 'css',
+    advanced: true,
+    placeholder: 'filter: saturate(1.2); mix-blend-mode: multiply',
+    description: 'Extra property declarations for this element only. No selectors, at-rules, url() or comments.'
+  }
 ];
 
 export const STYLE_PROP_MAP: Record<string, StylePropDef> = Object.fromEntries(STYLE_PROPS.map((p) => [p.id, p]));
@@ -249,10 +696,19 @@ const HOVER_FOCUS_STYLE_PROP_SET = new Set(HOVER_FOCUS_STYLE_PROPS);
 const GROUP_STATE_STYLE_PROP_SET = new Set(GROUP_STATE_STYLE_PROPS);
 /** The properties a rule for `state` may set; with no state, those any state may (a group state's). */
 export const stateStyleProps = (state?: StyleState | null): readonly string[] =>
-  state === 'hover' || state === 'focus' ? HOVER_FOCUS_STYLE_PROPS : state === 'active' || state === 'selected' ? STATE_STYLE_PROPS : GROUP_STATE_STYLE_PROPS;
+  state === 'hover' || state === 'focus'
+    ? HOVER_FOCUS_STYLE_PROPS
+    : state === 'active' || state === 'selected'
+      ? STATE_STYLE_PROPS
+      : GROUP_STATE_STYLE_PROPS;
 /** Whether a rule for `state` may set `prop`. With no state: whether the element's own hover or focus may. */
 export const isStateStyleProp = (prop: string, state?: StyleState | null): boolean =>
-  (state === 'groupHover' || state === 'groupFocus' ? GROUP_STATE_STYLE_PROP_SET : state === 'active' || state === 'selected' ? STATE_STYLE_PROP_SET : HOVER_FOCUS_STYLE_PROP_SET).has(prop);
+  (state === 'groupHover' || state === 'groupFocus'
+    ? GROUP_STATE_STYLE_PROP_SET
+    : state === 'active' || state === 'selected'
+      ? STATE_STYLE_PROP_SET
+      : HOVER_FOCUS_STYLE_PROP_SET
+  ).has(prop);
 /** Why a rule for `state` cannot set `prop`, or null when it can. */
 export function stateStyleError(prop: string, state?: StyleState | null): string | null {
   if (isStateStyleProp(prop, state)) return null;
@@ -267,7 +723,8 @@ export function stateStyleError(prop: string, state?: StyleState | null): string
   return `${label} cannot change on hover, focus, press or selection: hover and focus change only ${names(HOVER_FOCUS_STYLE_PROPS)}, a press or selection only ${names(STATE_STYLE_PROPS)}. Set it on the resting style.${group}`;
 }
 /** A list in words: "a, b and c". */
-const inWords = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const inWords = (items: readonly string[]): string =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 /** What an element's own hover, focus, press or selection may style, in words for the agent's instructions. */
 export const STATE_STYLE_WORDS: string = `${inWords(STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()))}; hover and focus may also shift and scale it`;
 /** The values an enum style property takes, for the agent's instructions: "ease, ease-out ... or overshoot", or with `last` ", " a plain list. */
@@ -285,12 +742,21 @@ export const STATE_WORDS: Record<StyleState, string> = {
   active: 'while pressed'
 };
 /** Whether a set of styles holds any rule for an interactive state. */
-export const hasStateStyles = (styles: ResponsiveStyles | undefined): boolean => Object.keys(styles ?? {}).some((k) => !!parseStyleScopeKey(k)?.state);
+export const hasStateStyles = (styles: ResponsiveStyles | undefined): boolean =>
+  Object.keys(styles ?? {}).some((k) => !!parseStyleScopeKey(k)?.state);
 
 /** The style properties that do something on a node of this kind; undefined offers all of them. */
 export function styleSetFor(node: { kind: string }): string[] | undefined {
   const margins = ['marginBlockStart', 'marginBlockEnd', 'marginInlineStart', 'marginInlineEnd'];
-  const spacing = [...margins, 'paddingBlock', 'paddingInline', 'paddingBlockStart', 'paddingBlockEnd', 'paddingInlineStart', 'paddingInlineEnd'];
+  const spacing = [
+    ...margins,
+    'paddingBlock',
+    'paddingInline',
+    'paddingBlockStart',
+    'paddingBlockEnd',
+    'paddingInlineStart',
+    'paddingInlineEnd'
+  ];
   const borders = ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'];
   const appearance = ['color', 'background', ...borders, 'radius', 'shadow', 'opacity', 'backdropBlur'];
   // A box that holds content can show a picture behind it.
@@ -304,15 +770,87 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
   const drifting = [...motion, 'parallax', 'hidden', 'customCss'];
   switch (node.kind) {
     case 'text':
-      return ['textStyle', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'textTransform', 'lineHeight', 'letterSpacing', 'textAlign', 'maxWidth', ...spacing, ...appearance, ...child, ...placed, ...end];
+      return [
+        'textStyle',
+        'fontFamily',
+        'fontSize',
+        'fontWeight',
+        'fontStyle',
+        'textTransform',
+        'lineHeight',
+        'letterSpacing',
+        'textAlign',
+        'maxWidth',
+        ...spacing,
+        ...appearance,
+        ...child,
+        ...placed,
+        ...end
+      ];
     case 'image':
-      return ['width', 'maxWidth', 'minWidth', 'height', 'maxHeight', 'aspectRatio', 'objectFit', 'objectPosition', 'radius', 'shadow', ...borders, ...margins, 'opacity', ...child, ...placed, ...drifting];
+      return [
+        'width',
+        'maxWidth',
+        'minWidth',
+        'height',
+        'maxHeight',
+        'aspectRatio',
+        'objectFit',
+        'objectPosition',
+        'radius',
+        'shadow',
+        ...borders,
+        ...margins,
+        'opacity',
+        ...child,
+        ...placed,
+        ...drifting
+      ];
     case 'link':
-      return ['width', 'minWidth', ...margins, 'color', 'background', 'radius', 'backdropBlur', 'underlineReveal', ...child, ...placed, ...end];
+      return [
+        'width',
+        'minWidth',
+        ...margins,
+        'color',
+        'background',
+        'radius',
+        'backdropBlur',
+        'underlineReveal',
+        ...child,
+        ...placed,
+        ...end
+      ];
     case 'icon':
       return ['color', 'fontSize', 'background', 'radius', ...margins, ...child, ...placed, ...end];
     case 'element':
-      return ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'containerType', 'align', 'justify', 'wrap', 'gap', 'rowGap', 'columnGap', ...child, ...spacing, 'width', 'minWidth', 'maxWidth', 'height', 'minHeight', 'maxHeight', 'marginInline', 'overflow', 'textAlign', ...boxAppearance, ...placed, ...drifting];
+      return [
+        'layout',
+        'columns',
+        'gridTemplate',
+        'gridAutoFlow',
+        'gridAutoRows',
+        'containerType',
+        'align',
+        'justify',
+        'wrap',
+        'gap',
+        'rowGap',
+        'columnGap',
+        ...child,
+        ...spacing,
+        'width',
+        'minWidth',
+        'maxWidth',
+        'height',
+        'minHeight',
+        'maxHeight',
+        'marginInline',
+        'overflow',
+        'textAlign',
+        ...boxAppearance,
+        ...placed,
+        ...drifting
+      ];
     default:
       return undefined;
   }
@@ -348,7 +886,9 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   // A release picture is cropped by its own code (object-fit: cover), so it also offers showing the whole picture.
   const fitted = release && image && partId !== 'root' ? after(list, 'aspectRatio', 'objectFit') : list;
   const ratioAt = fitted.indexOf('aspectRatio');
-  const cropped = image ? after(fitted, ratioAt >= 0 && fitted[ratioAt + 1] === 'objectFit' ? 'objectFit' : 'aspectRatio', 'objectPosition') : fitted;
+  const cropped = image
+    ? after(fitted, ratioAt >= 0 && fitted[ratioAt + 1] === 'objectFit' ? 'objectFit' : 'aspectRatio', 'objectPosition')
+    : fitted;
   const pictured = node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
   // Parallax on a design's own cropped image or picture-backed box, which its markup frames (generator/parallax.ts);
   // code draws its own markup, and offers it only where its manifest lists it, for a part its code frames when told
@@ -366,7 +906,11 @@ const CODE_PART_CONTROLS = ['paddingBlock', 'background', 'color', 'border', 'ra
  * at some sizes whatever else its design lets change; so does each part of a code component that places the
  * override classes it is given (`codeStyled`). A managed section's other parts offer their own list.
  */
-export function placementStyleControls(def: StyleControlsDef & Pick<ComponentDefinition, 'kind'>, partId: string, codeStyled: boolean): string[] | undefined | null {
+export function placementStyleControls(
+  def: StyleControlsDef & Pick<ComponentDefinition, 'kind'>,
+  partId: string,
+  codeStyled: boolean
+): string[] | undefined | null {
   if (partId !== 'root' && !Object.hasOwn(def.parts, partId)) return null;
   if (def.kind === 'code' && !codeStyled) return null;
   const list = partStyleControls(def, partId);
@@ -375,7 +919,18 @@ export function placementStyleControls(def: StyleControlsDef & Pick<ComponentDef
 }
 
 /** The controls that arrange content in columns, in the order Column layout shows them. */
-const COLUMN_CONTROLS = ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'gap', 'rowGap', 'columnGap', 'align', 'justify'];
+const COLUMN_CONTROLS = [
+  'layout',
+  'columns',
+  'gridTemplate',
+  'gridAutoFlow',
+  'gridAutoRows',
+  'gap',
+  'rowGap',
+  'columnGap',
+  'align',
+  'justify'
+];
 
 /**
  * A Section's Container, with the column controls it offers, so a placement's inspector can arrange the Section's
@@ -384,7 +939,9 @@ const COLUMN_CONTROLS = ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'g
  * its layout change. Read from the installed definition, so a Section installed before Column sizes and the separate
  * gaps were offered offers what it has. Null for anything else: a slot another design holds is not its columns.
  */
-export function columnLayoutPart(def: Pick<ComponentDefinition, 'kind' | 'componentId' | 'provenance' | 'parts' | 'tree' | 'slots'>): { partId: string; controls: string[] } | null {
+export function columnLayoutPart(
+  def: Pick<ComponentDefinition, 'kind' | 'componentId' | 'provenance' | 'parts' | 'tree' | 'slots'>
+): { partId: string; controls: string[] } | null {
   const tree = def.kind === 'managed' ? def.tree : undefined;
   if (def.componentId !== 'layout.section' && def.provenance?.componentId !== 'layout.section') return null;
   const part = Object.hasOwn(def.parts, 'container') ? def.parts.container : undefined;
@@ -460,12 +1017,21 @@ export function tokenVarNames(tokens: ReadonlyArray<{ id: string; group: string 
 export function isStylePropRef(v: unknown): v is StylePropRef {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const keys = Object.keys(v);
-  return keys.length === 1 && keys[0] === '$prop' && typeof (v as { $prop?: unknown }).$prop === 'string' && (v as { $prop: string }).$prop !== '';
+  return (
+    keys.length === 1 &&
+    keys[0] === '$prop' &&
+    typeof (v as { $prop?: unknown }).$prop === 'string' &&
+    (v as { $prop: string }).$prop !== ''
+  );
 }
 
 /** Whether any rule of these follows a component property. */
 export function hasStylePropRef(rs: ResponsiveStyles | undefined): boolean {
-  return !!rs && typeof rs === 'object' && Object.values(rs).some((props) => !!props && typeof props === 'object' && Object.values(props).some(isStylePropRef));
+  return (
+    !!rs &&
+    typeof rs === 'object' &&
+    Object.values(rs).some((props) => !!props && typeof props === 'object' && Object.values(props).some(isStylePropRef))
+  );
 }
 
 /**
@@ -484,18 +1050,25 @@ export const STYLE_BINDING_KINDS: ReadonlySet<string> = new Set(['element', 'tex
  * Why a style property cannot follow a component property of this schema, or null when it can: the property must pick
  * a site style the style property takes, whichever token of its group a placement chooses.
  */
-export function stylePropBindingError(propId: string, name: string, schema: { type: string; label?: string; tokenGroup?: TokenGroup } | undefined): string | null {
+export function stylePropBindingError(
+  propId: string,
+  name: string,
+  schema: { type: string; label?: string; tokenGroup?: TokenGroup } | undefined
+): string | null {
   const def = Object.hasOwn(STYLE_PROP_MAP, propId) ? STYLE_PROP_MAP[propId] : undefined;
   if (!def) return `Unknown style property "${propId}".`;
   const groups = def.tokenGroup === undefined ? [] : Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
   // A text style writes several values, and a picture is a library image: neither is one site style's variable.
-  if (!groups.length || def.kind === 'textStyle' || def.kind === 'media') return `${def.label} takes no site style, so it cannot follow a component property.`;
+  if (!groups.length || def.kind === 'textStyle' || def.kind === 'media')
+    return `${def.label} takes no site style, so it cannot follow a component property.`;
   if (!schema) return `The component has no property "${name}".`;
   const label = schema.label || name;
   if (schema.type !== 'token') return `${def.label} can only follow a site style property, and "${label}" is a ${schema.type} property.`;
-  if (!schema.tokenGroup || !groups.includes(schema.tokenGroup)) return `${def.label} takes a ${groups.join(' or ')} style, and "${label}" picks a ${schema.tokenGroup ?? 'different'} style.`;
+  if (!schema.tokenGroup || !groups.includes(schema.tokenGroup))
+    return `${def.label} takes a ${groups.join(' or ')} style, and "${label}" picks a ${schema.tokenGroup ?? 'different'} style.`;
   // A placement may choose any page width, which as padding would push the page sideways.
-  if (def.containerTokens && schema.tokenGroup === 'container') return `${def.label} takes only ${def.containerTokens.join(' or ')} of the container styles, and "${label}" can pick any page width.`;
+  if (def.containerTokens && schema.tokenGroup === 'container')
+    return `${def.label} takes only ${def.containerTokens.join(' or ')} of the container styles, and "${label}" can pick any page width.`;
   return null;
 }
 
@@ -504,8 +1077,14 @@ export function stylePropBindingError(propId: string, name: string, schema: { ty
  * element, never a list, a slot or a nested placement, whose rules land on another component's elements. A design
  * converted to code is generated through the same check, so it takes the definition's properties, not its kind.
  */
-export function styleBindingProblem(def: Pick<ComponentDefinition, 'properties'>, node: { kind: string } | undefined, propId: string, ref: StylePropRef): string | null {
-  if (!node || !STYLE_BINDING_KINDS.has(node.kind)) return `Only an element of the design can follow a component property in its styles, not ${node?.kind === 'instance' ? 'a nested component' : `a ${node?.kind ?? 'missing node'}`}.`;
+export function styleBindingProblem(
+  def: Pick<ComponentDefinition, 'properties'>,
+  node: { kind: string } | undefined,
+  propId: string,
+  ref: StylePropRef
+): string | null {
+  if (!node || !STYLE_BINDING_KINDS.has(node.kind))
+    return `Only an element of the design can follow a component property in its styles, not ${node?.kind === 'instance' ? 'a nested component' : `a ${node?.kind ?? 'missing node'}`}.`;
   return stylePropBindingError(propId, ref.$prop, Object.hasOwn(def.properties, ref.$prop) ? def.properties[ref.$prop] : undefined);
 }
 
@@ -534,18 +1113,48 @@ export function canonicalStyleValue(v: StyleValue): StyleValue {
   if (isBackgroundImageValue(v)) return backgroundImageError(v, isScrim) ? v : canonicalBackgroundImage(v);
   if (typeof v !== 'object' || v === null || typeof v.token !== 'string') return v;
   // A malformed link (another key, a strength out of range) is left as it is, so it never compares equal to a good one.
-  if (Object.keys(v).some((k) => k !== 'token' && k !== 'alpha') || (v.alpha !== undefined && !(typeof v.alpha === 'number' && v.alpha >= 0 && v.alpha <= 1))) return v;
+  if (
+    Object.keys(v).some((k) => k !== 'token' && k !== 'alpha') ||
+    (v.alpha !== undefined && !(typeof v.alpha === 'number' && v.alpha >= 0 && v.alpha <= 1))
+  )
+    return v;
   return partStrength(v) ? { token: v.token, alpha: v.alpha } : { token: v.token };
 }
 
 /** A length literal: a number with a unit, or a unitless zero (CSS drops any other unitless number). */
 const LENGTH_RE = /^(-?\d*\.?\d+(px|rem|em|%|vw|vh|svh|dvh|ch|ex)|-?0*\.?0+)$/;
 /** Lengths CSS lets the browser work out (`auto`): sizes, margins and offsets, not padding, gaps or corners. */
-const AUTO_LENGTHS = new Set(['width', 'height', 'minWidth', 'minHeight', 'marginBlockStart', 'marginBlockEnd', 'marginInlineStart', 'marginInlineEnd', 'inset']);
+const AUTO_LENGTHS = new Set([
+  'width',
+  'height',
+  'minWidth',
+  'minHeight',
+  'marginBlockStart',
+  'marginBlockEnd',
+  'marginInlineStart',
+  'marginInlineEnd',
+  'inset'
+]);
 /** Lengths CSS gives no negative value: a negative padding, gap, size, corner radius or font size is dropped. */
 const NON_NEGATIVE_LENGTHS = new Set([
-  'paddingBlock', 'paddingInline', 'paddingBlockStart', 'paddingBlockEnd', 'paddingInlineStart', 'paddingInlineEnd',
-  'gap', 'rowGap', 'columnGap', 'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'radius', 'fontSize', 'lineHeight'
+  'paddingBlock',
+  'paddingInline',
+  'paddingBlockStart',
+  'paddingBlockEnd',
+  'paddingInlineStart',
+  'paddingInlineEnd',
+  'gap',
+  'rowGap',
+  'columnGap',
+  'width',
+  'height',
+  'minWidth',
+  'maxWidth',
+  'minHeight',
+  'maxHeight',
+  'radius',
+  'fontSize',
+  'lineHeight'
 ]);
 const FN_RE = /^(clamp|min|max|calc)\([0-9a-z.,%+\-*/ ()]+\)$/i;
 const COLOR_FN_RE = /^(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color-mix)\([0-9a-z.,%+\-/ ()#]+\)$/i;
@@ -601,7 +1210,8 @@ function wholeCall(value: string): boolean {
   return false;
 }
 
-const LENGTH_UNITS = 'px|rem|em|%|vw|vh|vi|vb|vmin|vmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|ch|ex|cap|ic|lh|rlh|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|in|pt|pc';
+const LENGTH_UNITS =
+  'px|rem|em|%|vw|vh|vi|vb|vmin|vmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|ch|ex|cap|ic|lh|rlh|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|in|pt|pc';
 const CSS_NUMBER = '(?:\\d+(?:\\.\\d+)?|\\.\\d+)';
 const TOKEN_LENGTH_RE = new RegExp(`^([+-]?)${CSS_NUMBER}(?:${LENGTH_UNITS})$`, 'i');
 const TOKEN_ZERO_RE = /^[+-]?(?:0+(?:\.0+)?|\.0+)$/;
@@ -624,7 +1234,7 @@ type MathType = 'number' | 'length';
 function isMathLength(value: string): boolean {
   const toks: Array<{ t: string; spaced: boolean }> = [];
   let spaced = false;
-  for (let at = 0; at < value.length; ) {
+  for (let at = 0; at < value.length;) {
     MATH_TOKEN_RE.lastIndex = at;
     const m = MATH_TOKEN_RE.exec(value);
     if (!m) return false;
@@ -812,7 +1422,9 @@ export function parseGridTemplate(raw: string): GridTemplate | string {
     const args = callArgs(auto[1], 'minmax');
     const min = args?.length === 2 ? least(args[0]) : null;
     const most = args?.length === 2 ? trackBreadth(args[1]) : null;
-    return min && most ? { css: `repeat(${fill}, minmax(${min}, ${most.css}))`, fr: [] } : `${bad} As many as fit takes one minimum column width greater than 0.`;
+    return min && most
+      ? { css: `repeat(${fill}, minmax(${min}, ${most.css}))`, fr: [] }
+      : `${bad} As many as fit takes one minimum column width greater than 0.`;
   }
   const css: string[] = [];
   const fr: Array<number | null> = [];
@@ -865,7 +1477,7 @@ export function menuTokens(tokens: TokenDef[], group: StylePropDef['tokenGroup']
 export function followToken(tokens: TokenDef[], id: string): TokenValue | undefined {
   const byId = new Map(tokens.map((t) => [t.id, t]));
   const seen = new Set<string>();
-  for (let cur: string | null = id; cur && !seen.has(cur); ) {
+  for (let cur: string | null = id; cur && !seen.has(cur);) {
     seen.add(cur);
     const v = byId.get(cur)?.value;
     const next = linkOf(v, byId.get(cur)?.group);
@@ -888,7 +1500,7 @@ export function followedText(tokens: TokenDef[], id: string): string {
 export function textLinkLeadsToText(tokens: TokenDef[], id: string): boolean {
   const byId = new Map(tokens.map((t) => [t.id, t]));
   const seen = new Set([id]);
-  for (let cur = linkOf(byId.get(id)?.value, 'text'); cur; ) {
+  for (let cur = linkOf(byId.get(id)?.value, 'text'); cur;) {
     const t = byId.get(cur);
     if (!t || t.group !== 'text' || seen.has(cur)) return false;
     seen.add(cur);
@@ -900,7 +1512,8 @@ export function textLinkLeadsToText(tokens: TokenDef[], id: string): boolean {
 }
 
 /** A metric written as a number in a hand-edited document reads as the same CSS text. */
-const metricText = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : null);
+const metricText = (v: unknown): string | null =>
+  typeof v === 'string' && v.trim() ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : null;
 
 /**
  * The metrics a text style is written out with, as tokens.css writes them: its own; those of the text style it
@@ -950,14 +1563,48 @@ export function isSafeCssValue(value: string): boolean {
 
 const COLOR_FUNCTIONS = ['rgb', 'rgba', 'hsl', 'hsla', 'oklch', 'oklab', 'lab', 'lch', 'color-mix'];
 const MATH_FUNCTIONS = ['calc', 'clamp', 'min', 'max', 'var'];
-const GRADIENTS = ['linear-gradient', 'radial-gradient', 'conic-gradient', 'repeating-linear-gradient', 'repeating-radial-gradient', 'repeating-conic-gradient'];
+const GRADIENTS = [
+  'linear-gradient',
+  'radial-gradient',
+  'conic-gradient',
+  'repeating-linear-gradient',
+  'repeating-radial-gradient',
+  'repeating-conic-gradient'
+];
 const GRADIENT_FUNCTIONS = new Set([...GRADIENTS, ...COLOR_FUNCTIONS, ...MATH_FUNCTIONS]);
 const GRADIENT_RE = new RegExp(`^(${GRADIENTS.join('|')})\\(`, 'i');
 const CUSTOM_CSS_FUNCTIONS = new Set([
-  ...GRADIENT_FUNCTIONS, 'repeat', 'minmax', 'fit-content',
-  'translate', 'translatex', 'translatey', 'rotate', 'scale', 'scalex', 'scaley', 'skew', 'skewx', 'skewy', 'perspective',
-  'blur', 'brightness', 'contrast', 'drop-shadow', 'grayscale', 'hue-rotate', 'invert', 'opacity', 'saturate', 'sepia',
-  'cubic-bezier', 'steps', 'polygon', 'circle', 'ellipse', 'inset'
+  ...GRADIENT_FUNCTIONS,
+  'repeat',
+  'minmax',
+  'fit-content',
+  'translate',
+  'translatex',
+  'translatey',
+  'rotate',
+  'scale',
+  'scalex',
+  'scaley',
+  'skew',
+  'skewx',
+  'skewy',
+  'perspective',
+  'blur',
+  'brightness',
+  'contrast',
+  'drop-shadow',
+  'grayscale',
+  'hue-rotate',
+  'invert',
+  'opacity',
+  'saturate',
+  'sepia',
+  'cubic-bezier',
+  'steps',
+  'polygon',
+  'circle',
+  'ellipse',
+  'inset'
 ]);
 /**
  * What customCss may set. An allowlist, so properties that execute or load content (behavior, -moz-binding), that
@@ -1001,9 +1648,14 @@ export function isGradient(value: string): boolean {
 /** Complete gradients, layered with commas; the bottom layer may be a plain color. */
 export function isValidGradient(raw: string): boolean {
   const value = raw.trim();
-  if (value.length > 400 || !/^[0-9a-z.,%+\-*/ ()#]+$/i.test(value) || !balanced(value) || !functionsAllowed(value, GRADIENT_FUNCTIONS)) return false;
+  if (value.length > 400 || !/^[0-9a-z.,%+\-*/ ()#]+$/i.test(value) || !balanced(value) || !functionsAllowed(value, GRADIENT_FUNCTIONS))
+    return false;
   const layers = splitTop(value, (ch) => ch === ',');
-  return layers.length > 0 && isGradient(layers[0]) && layers.every((l, i) => (isGradient(l) && wholeCall(l)) || (i > 0 && i === layers.length - 1 && isColorText(l)));
+  return (
+    layers.length > 0 &&
+    isGradient(layers[0]) &&
+    layers.every((l, i) => (isGradient(l) && wholeCall(l)) || (i > 0 && i === layers.length - 1 && isColorText(l)))
+  );
 }
 
 /**
@@ -1014,17 +1666,31 @@ export function parseCustomCss(text: string): { decls: string[]; error: string |
   const bad = (error: string) => ({ decls: [], error });
   const source = text.trim();
   if (source.length > MAX_CUSTOM_CSS) return bad('Custom CSS is too long.');
-  if (!isSafeCssValue(source.replace(/;/g, ' '))) return bad('Custom CSS can only hold property declarations: no braces, comments, escapes, at-rules or url().');
-  const parts = source.split(';').map((d) => d.trim()).filter(Boolean);
+  if (!isSafeCssValue(source.replace(/;/g, ' ')))
+    return bad('Custom CSS can only hold property declarations: no braces, comments, escapes, at-rules or url().');
+  const parts = source
+    .split(';')
+    .map((d) => d.trim())
+    .filter(Boolean);
   if (parts.length > MAX_CUSTOM_DECLS) return bad(`Custom CSS can hold at most ${MAX_CUSTOM_DECLS} declarations.`);
   const decls: string[] = [];
   for (const part of parts) {
     const i = part.indexOf(':');
     if (i <= 0) return bad(`"${part.slice(0, 40)}" is not a property declaration.`);
     const prop = part.slice(0, i).trim().toLowerCase();
-    const value = part.slice(i + 1).trim().replace(/\s+/g, ' ');
+    const value = part
+      .slice(i + 1)
+      .trim()
+      .replace(/\s+/g, ' ');
     if (!CUSTOM_CSS_PROPS.has(prop)) return bad(`"${prop.slice(0, 40)}" cannot be set in custom CSS.`);
-    if (!value || !CUSTOM_CSS_VALUE_RE.test(value) || !balanced(value) || !isSafeCssValue(value) || !functionsAllowed(value, CUSTOM_CSS_FUNCTIONS)) return bad(`The value of ${prop} is not allowed in custom CSS.`);
+    if (
+      !value ||
+      !CUSTOM_CSS_VALUE_RE.test(value) ||
+      !balanced(value) ||
+      !isSafeCssValue(value) ||
+      !functionsAllowed(value, CUSTOM_CSS_FUNCTIONS)
+    )
+      return bad(`The value of ${prop} is not allowed in custom CSS.`);
     // These can load a resource, so a variable (whose value is set elsewhere) cannot stand in for their value.
     if (prop === 'background-image' && !isValidGradient(value)) return bad('background-image in custom CSS must be a gradient.');
     if (NO_VARIABLE_PROPS.has(prop) && /var\(/i.test(value)) return bad(`The value of ${prop} cannot use var() in custom CSS.`);
@@ -1062,7 +1728,8 @@ const TRANSITION_PROPERTIES: Record<string, string> = {
   shadow: 'box-shadow',
   transform: 'translate, scale, rotate, transform',
   opacity: 'opacity',
-  common: 'color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform'
+  common:
+    'color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform'
 };
 /** How long a transition preset takes when no rule for the element sets a duration (CSS's own default is 0s). */
 const TRANSITION_DEFAULT_DURATION = '200ms';
@@ -1086,7 +1753,8 @@ export function linkShapeError(propId: string, value: StyleTokenRef): string | n
   const def = Object.hasOwn(STYLE_PROP_MAP, propId) ? STYLE_PROP_MAP[propId] : undefined;
   if (!def) return `Unknown style property "${propId}".`;
   const extra = Object.keys(value).find((k) => k !== 'token' && k !== 'alpha');
-  if (extra !== undefined) return `A token reference holds "token"${def.kind === 'color' ? ' and "alpha"' : ''} only, not "${extra.slice(0, 40)}".`;
+  if (extra !== undefined)
+    return `A token reference holds "token"${def.kind === 'color' ? ' and "alpha"' : ''} only, not "${extra.slice(0, 40)}".`;
   if (value.alpha === undefined) return null;
   if (def.kind !== 'color') return `${def.label} takes its token at full strength: only a color can be see-through.`;
   if (typeof value.alpha !== 'number' || !Number.isFinite(value.alpha) || value.alpha < 0 || value.alpha > 1)
@@ -1111,11 +1779,20 @@ export function isScrim(raw: string): boolean {
   // A direction or shape first, when there is one; then two colour stops or more, each at up to two places.
   const words = (p: string) => splitTop(p, (ch) => /\s/.test(ch));
   const lead = parts.length && !isScrimColor(words(parts[0])[0] ?? '') ? parts.shift()! : null;
-  if (lead !== null && !(m[1].toLowerCase() === 'linear' ? SCRIM_DIRECTION_RE.test(words(lead).join(' ')) : SCRIM_SHAPE_RE.test(words(lead).join(' ')) && scrimPosition(words(lead).join(' ')))) return false;
-  return parts.length >= 2 && parts.every((p) => {
-    const [color, ...at] = words(p);
-    return isScrimColor(color) && at.length <= 2 && at.every((x) => SCRIM_STOP_RE.test(x));
-  });
+  if (
+    lead !== null &&
+    !(m[1].toLowerCase() === 'linear'
+      ? SCRIM_DIRECTION_RE.test(words(lead).join(' '))
+      : SCRIM_SHAPE_RE.test(words(lead).join(' ')) && scrimPosition(words(lead).join(' ')))
+  )
+    return false;
+  return (
+    parts.length >= 2 &&
+    parts.every((p) => {
+      const [color, ...at] = words(p);
+      return isScrimColor(color) && at.length <= 2 && at.every((x) => SCRIM_STOP_RE.test(x));
+    })
+  );
 }
 
 /**
@@ -1128,7 +1805,11 @@ export function isScrim(raw: string): boolean {
  */
 /** A plain number, a percentage, or an angle in degrees, as one colour channel. */
 const SCRIM_NUMBER = '-?(?:\\d{1,4}(?:\\.\\d{1,10})?|\\.\\d{1,10})';
-const SCRIM_CHANNEL = { number: new RegExp(`^${SCRIM_NUMBER}%?$`), percent: new RegExp(`^${SCRIM_NUMBER}%$`), hue: new RegExp(`^${SCRIM_NUMBER}(?:deg)?$`) };
+const SCRIM_CHANNEL = {
+  number: new RegExp(`^${SCRIM_NUMBER}%?$`),
+  percent: new RegExp(`^${SCRIM_NUMBER}%$`),
+  hue: new RegExp(`^${SCRIM_NUMBER}(?:deg)?$`)
+};
 function isScrimColor(raw: string, mixed = false): boolean {
   const c = raw.trim();
   if (/^(#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|transparent)$/i.test(c) || isNamedColor(c) || SCRIM_VAR_RE.test(c)) return true;
@@ -1159,7 +1840,13 @@ function isScrimColor(raw: string, mixed = false): boolean {
     const [channels, alpha, ...more] = wide[2].split('/');
     const parts = channels.trim().split(/\s+/);
     const hued = /ch$/i.test(wide[1]);
-    return !more.length && !wide[2].includes(',') && parts.length === 3 && parts.every((x, i) => (hued && i === 2 ? SCRIM_CHANNEL.hue : SCRIM_CHANNEL.number).test(x)) && (alpha === undefined || SCRIM_CHANNEL.number.test(alpha.trim()));
+    return (
+      !more.length &&
+      !wide[2].includes(',') &&
+      parts.length === 3 &&
+      parts.every((x, i) => (hued && i === 2 ? SCRIM_CHANNEL.hue : SCRIM_CHANNEL.number).test(x)) &&
+      (alpha === undefined || SCRIM_CHANNEL.number.test(alpha.trim()))
+    );
   }
   const m = /^(rgba?|hsla?)\(([^()]*)\)$/i.exec(c);
   if (!m) return false;
@@ -1167,8 +1854,14 @@ function isScrimColor(raw: string, mixed = false): boolean {
   // saturation and lightness percentages; the alpha a number or a percentage.
   const hsl = m[1].toLowerCase().startsWith('hsl');
   // Written with spaces, saturation and lightness may also be plain numbers.
-  const kinds = (spaced: boolean) => (hsl ? [SCRIM_CHANNEL.hue, spaced ? SCRIM_CHANNEL.number : SCRIM_CHANNEL.percent, spaced ? SCRIM_CHANNEL.number : SCRIM_CHANNEL.percent] : [SCRIM_CHANNEL.number, SCRIM_CHANNEL.number, SCRIM_CHANNEL.number]);
-  const fits = (channels: string[], alpha: string | undefined, spaced: boolean) => channels.length === 3 && channels.every((x, i) => kinds(spaced)[i].test(x)) && (alpha === undefined || SCRIM_CHANNEL.number.test(alpha));
+  const kinds = (spaced: boolean) =>
+    hsl
+      ? [SCRIM_CHANNEL.hue, spaced ? SCRIM_CHANNEL.number : SCRIM_CHANNEL.percent, spaced ? SCRIM_CHANNEL.number : SCRIM_CHANNEL.percent]
+      : [SCRIM_CHANNEL.number, SCRIM_CHANNEL.number, SCRIM_CHANNEL.number];
+  const fits = (channels: string[], alpha: string | undefined, spaced: boolean) =>
+    channels.length === 3 &&
+    channels.every((x, i) => kinds(spaced)[i].test(x)) &&
+    (alpha === undefined || SCRIM_CHANNEL.number.test(alpha));
   // Commas between every channel, or spaces with the alpha after a slash: never the two mixed.
   if (m[2].includes(',')) {
     const parts = m[2].split(',').map((x) => x.trim());
@@ -1190,16 +1883,25 @@ export function scrimVars(scrim: string): string[] {
 }
 const SCRIM_DIRECTION_RE = /^(to (top|bottom)( (left|right))?|to (left|right)( (top|bottom))?|-?(\d+(\.\d+)?|\.\d+)(deg|turn|rad|grad))$/i;
 /** A radial gradient's shape and extent, each at most once and in either order, then where it is centred. */
-const SCRIM_SHAPE_RE = /^(((circle|ellipse)( (closest-side|closest-corner|farthest-side|farthest-corner))?|(closest-side|closest-corner|farthest-side|farthest-corner)( (circle|ellipse))?)( at( [^ ]+){1,2})?|at( [^ ]+){1,2})$/i;
+const SCRIM_SHAPE_RE =
+  /^(((circle|ellipse)( (closest-side|closest-corner|farthest-side|farthest-corner))?|(closest-side|closest-corner|farthest-side|farthest-corner)( (circle|ellipse))?)( at( [^ ]+){1,2})?|at( [^ ]+){1,2})$/i;
 /** Where a radial gradient is centred: one keyword or percentage, across then down, or a down keyword then an across one. */
 function scrimPosition(lead: string): boolean {
-  const at = lead.toLowerCase().split(' at ').length > 1 ? lead.toLowerCase().split(' at ')[1] : lead.toLowerCase().startsWith('at ') ? lead.slice(3).toLowerCase() : null;
+  const at =
+    lead.toLowerCase().split(' at ').length > 1
+      ? lead.toLowerCase().split(' at ')[1]
+      : lead.toLowerCase().startsWith('at ')
+        ? lead.slice(3).toLowerCase()
+        : null;
   if (at === null) return true;
   const pct = (x: string) => /^-?\d+(\.\d+)?%$/.test(x);
   const [a, b, ...more] = at.trim().split(' ');
   if (more.length) return false;
   if (b === undefined) return pct(a) || ['center', 'top', 'bottom', 'left', 'right'].includes(a);
-  return ((pct(a) || ['left', 'center', 'right'].includes(a)) && (pct(b) || ['top', 'center', 'bottom'].includes(b))) || (['top', 'center', 'bottom'].includes(a) && ['left', 'center', 'right'].includes(b));
+  return (
+    ((pct(a) || ['left', 'center', 'right'].includes(a)) && (pct(b) || ['top', 'center', 'bottom'].includes(b))) ||
+    (['top', 'center', 'bottom'].includes(a) && ['left', 'center', 'right'].includes(b))
+  );
 }
 const SCRIM_STOP_RE = /^(0|-?(\d+(\.\d+)?|\.\d+)(%|px))$/;
 
@@ -1231,15 +1933,20 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
     if (typeof value.token !== 'string') return 'Token reference must have a token ID.';
     if (!def.tokenGroup) return `${def.label} cannot use a token.`;
     const groups = Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
-    if (!groups.some((g) => value.token.startsWith(g + '.'))) return `${def.label} needs a ${groups.join(' or ')} token, not "${value.token}".`;
-    if (def.containerTokens && value.token.startsWith('container.') && !def.containerTokens.includes(value.token)) return `${def.label} takes ${def.containerTokens.join(' or ')} from the container styles, not "${value.token}": a page width as padding would push the page sideways. Use Max width for page widths.`;
+    if (!groups.some((g) => value.token.startsWith(g + '.')))
+      return `${def.label} needs a ${groups.join(' or ')} token, not "${value.token}".`;
+    if (def.containerTokens && value.token.startsWith('container.') && !def.containerTokens.includes(value.token))
+      return `${def.label} takes ${def.containerTokens.join(' or ')} from the container styles, not "${value.token}": a page width as padding would push the page sideways. Use Max width for page widths.`;
     return linkShapeError(propId, value);
   }
   const s = String(value).trim();
   if (def.kind === 'css') return typeof value === 'string' ? parseCustomCss(s).error : `${def.label} must be text.`;
   if (def.kind === 'color' && typeof value === 'string') {
     // A picture is never a colour: a background has a picture of its own.
-    if (/url\s*\(/i.test(s)) return propId === 'background' ? 'Background takes a color or a gradient, not a picture. Add a picture with Background image instead.' : `${def.label} takes a color, not a picture.`;
+    if (/url\s*\(/i.test(s))
+      return propId === 'background'
+        ? 'Background takes a color or a gradient, not a picture. Add a picture with Background image instead.'
+        : `${def.label} takes a color, not a picture.`;
     if (!isSafeCssValue(s)) return colorError(s);
   }
   if (!isSafeCssValue(s)) return `Invalid characters in ${def.label}.`;
@@ -1250,7 +1957,8 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
       const n = Number(value);
       // Transforms and timings take a number, or plain decimals as text: Number() also reads null as 0 and "0x10" or
       // "1e3" as numbers, which no one writes as a style. Older properties keep reading what documents already hold.
-      const plain = def.group !== 'motion' || typeof value === 'number' || (typeof value === 'string' && /^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(s));
+      const plain =
+        def.group !== 'motion' || typeof value === 'number' || (typeof value === 'string' && /^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(s));
       if (typeof value === 'boolean' || s === '' || !Number.isFinite(n) || !plain) return `${def.label} must be a number.`;
       if (def.min !== undefined && n < def.min) return `${def.label} must be at least ${def.min}.`;
       if (def.max !== undefined && n > def.max) return `${def.label} must be at most ${def.max}.`;
@@ -1258,25 +1966,38 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
       return null;
     }
     case 'enum':
-      return def.options!.some((o) => o.value === s) ? null : `${def.label} must be one of: ${def.options!.map((o) => o.value).join(', ')}.`;
+      return def.options!.some((o) => o.value === s)
+        ? null
+        : `${def.label} must be one of: ${def.options!.map((o) => o.value).join(', ')}.`;
     case 'ratio':
       return /^(auto|\d+(\.\d+)?\s*\/\s*\d+(\.\d+)?)$/.test(s) ? null : `${def.label} must look like 16/9.`;
     case 'focus':
-      return typeof value === 'string' && isFocusValue(s) ? null : `${def.label} must be one of ${def.options!.map((o) => o.value).join(', ')}, or two percentages across and down such as "50% 20%".`;
+      return typeof value === 'string' && isFocusValue(s)
+        ? null
+        : `${def.label} must be one of ${def.options!.map((o) => o.value).join(', ')}, or two percentages across and down such as "50% 20%".`;
     case 'color':
-      if (propId === 'background' && isGradient(s)) return isValidGradient(s) ? null : `"${s.slice(0, 60)}" is not a supported gradient. Use colors, angles and percentages inside linear-gradient(), radial-gradient() or conic-gradient().`;
+      if (propId === 'background' && isGradient(s))
+        return isValidGradient(s)
+          ? null
+          : `"${s.slice(0, 60)}" is not a supported gradient. Use colors, angles and percentages inside linear-gradient(), radial-gradient() or conic-gradient().`;
       return isColorText(s) ? null : colorError(s);
     case 'length':
       if (def.options?.some((o) => o.value === s)) return null;
       if (propId === 'lineHeight' && /^\d*\.?\d+$/.test(s)) return null;
       if (propId === 'translateX' || propId === 'translateY')
-        return isTranslate(s) ? null : `"${s.slice(0, 40)}" is not a valid shift. Use 0 or one length such as -4px, 0.5rem or 10%, at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or ${TRANSLATE_LIMITS['%']}% either way.`;
+        return isTranslate(s)
+          ? null
+          : `"${s.slice(0, 40)}" is not a valid shift. Use 0 or one length such as -4px, 0.5rem or 10%, at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or ${TRANSLATE_LIMITS['%']}% either way.`;
       if (propId === 'backdropBlur')
-        return isBackdropBlur(s) ? null : `"${s.slice(0, 40)}" is not a valid blur. Use 0 or one length such as 12px or 0.75rem, at most ${BLUR_LIMITS.px}px or ${BLUR_LIMITS.rem}rem.`;
+        return isBackdropBlur(s)
+          ? null
+          : `"${s.slice(0, 40)}" is not a valid blur. Use 0 or one length such as 12px or 0.75rem, at most ${BLUR_LIMITS.px}px or ${BLUR_LIMITS.rem}rem.`;
       if (propId === 'inset') {
         // One to four offsets; spaces inside calc() and friends do not separate values.
         const parts = splitTop(s, (ch) => /\s/.test(ch));
-        return parts.length <= 4 && parts.every((x) => x === 'auto' || LENGTH_RE.test(x) || FN_RE.test(x)) ? null : `"${s}" is not a valid offset. Use one to four lengths such as 0 or 12px 24px.`;
+        return parts.length <= 4 && parts.every((x) => x === 'auto' || LENGTH_RE.test(x) || FN_RE.test(x))
+          ? null
+          : `"${s}" is not a valid offset. Use one to four lengths such as 0 or 12px 24px.`;
       }
       if (FN_RE.test(s)) return null;
       if (s === 'auto') return AUTO_LENGTHS.has(propId) ? null : `${def.label} cannot be auto. Use a length such as 24px.`;
@@ -1288,13 +2009,17 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
     case 'tracks': {
       if (typeof value !== 'string') return `${def.label} must be text, such as "${def.placeholder}".`;
       if (propId === 'gridAutoRows')
-        return parseRowSize(s) ? null : `"${s.slice(0, 60)}" is not a row size. Use one of: auto, min-content, max-content, 1fr, a length such as 12rem or minmax(12rem, auto).`;
+        return parseRowSize(s)
+          ? null
+          : `"${s.slice(0, 60)}" is not a row size. Use one of: auto, min-content, max-content, 1fr, a length such as 12rem or minmax(12rem, auto).`;
       const parsed = parseGridTemplate(s);
       return typeof parsed === 'string' ? parsed : null;
     }
     case 'textStyle':
       // Text styles are token references. A bare token ID ("text.h2") is read as one; anything else is refused.
-      return TEXT_TOKEN_RE.test(s) ? null : `${def.label} must be a text token reference such as { "token": "text.h2" }, not "${s.slice(0, 40)}".`;
+      return TEXT_TOKEN_RE.test(s)
+        ? null
+        : `${def.label} must be a text token reference such as { "token": "text.h2" }, not "${s.slice(0, 40)}".`;
     case 'shadow':
     case 'border':
     case 'font':
@@ -1310,8 +2035,33 @@ function cssValue(v: StyleValue): string {
 
 /** Fixed-grammar properties: a hand-edited document that breaks the grammar writes nothing. */
 const CHECKED_AT_OUTPUT = new Set([
-  'containerType', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'columnStart', 'columnSpan', 'rowSpan', 'alignSelf', 'flexGrow', 'flexShrink', 'objectPosition', 'overflow', 'position', 'inset', 'zIndex', 'fontStyle', 'textTransform',
-  'translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing', 'backdropBlur', 'underlineReveal'
+  'containerType',
+  'gridTemplate',
+  'gridAutoFlow',
+  'gridAutoRows',
+  'columnStart',
+  'columnSpan',
+  'rowSpan',
+  'alignSelf',
+  'flexGrow',
+  'flexShrink',
+  'objectPosition',
+  'overflow',
+  'position',
+  'inset',
+  'zIndex',
+  'fontStyle',
+  'textTransform',
+  'translateX',
+  'translateY',
+  'scale',
+  'rotate',
+  'transformOrigin',
+  'transition',
+  'transitionDuration',
+  'transitionEasing',
+  'backdropBlur',
+  'underlineReveal'
 ]);
 
 /**
@@ -1443,7 +2193,12 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
     case 'objectPosition':
       return [`object-position: ${v}`];
     case 'textStyle': {
-      const token = typeof value === 'object' && value !== null ? value.token : typeof value === 'string' && TEXT_TOKEN_RE.test(value.trim()) ? value.trim() : null;
+      const token =
+        typeof value === 'object' && value !== null
+          ? value.token
+          : typeof value === 'string' && TEXT_TOKEN_RE.test(value.trim())
+            ? value.trim()
+            : null;
       if (token) {
         const base = tokenVar(token);
         return [
@@ -1534,7 +2289,9 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
     case 'transitionEasing':
       return [`transition-timing-function: ${EASING_CURVES[String(value)] ?? v}`];
     case 'parallax': {
-      const preset = Object.hasOwn(PARALLAX_PRESETS, String(value)) ? PARALLAX_PRESETS[String(value) as keyof typeof PARALLAX_PRESETS] : undefined;
+      const preset = Object.hasOwn(PARALLAX_PRESETS, String(value))
+        ? PARALLAX_PRESETS[String(value) as keyof typeof PARALLAX_PRESETS]
+        : undefined;
       return preset ? [`${PARALLAX_VARS.shift}: ${preset.shift}`, `${PARALLAX_VARS.scale}: ${preset.scale}`] : [];
     }
     case 'hidden':
@@ -1579,7 +2336,9 @@ export const STATE_MOTION_PROPS: ReadonlySet<string> = new Set(['translateX', 't
  */
 export function styleReducedMotionCss(propId: string, raw: StyleValue): string[] {
   if ((propId !== 'transition' && propId !== 'transitionDuration') || !styleToCss(propId, raw).length) return [];
-  return propId === 'transition' && String(raw).trim() === 'none' ? [] : ['transition-duration: 0.01ms !important', 'transition-delay: 0s !important'];
+  return propId === 'transition' && String(raw).trim() === 'none'
+    ? []
+    : ['transition-duration: 0.01ms !important', 'transition-delay: 0s !important'];
 }
 
 export const MEDIA_QUERIES: Record<'phone' | 'tablet' | 'desktop', string> = {
@@ -1600,8 +2359,16 @@ export const CONTAINER_QUERIES: Record<ContainerScope, string> = {
   'cq-wide': '(min-width: 720px)'
 };
 /** The container width ranges as the editor and the assistant name them. */
-export const CONTAINER_SCOPE_LABEL: Record<ContainerScope, string> = { 'cq-narrow': 'Narrow container', 'cq-medium': 'Medium container', 'cq-wide': 'Wide container' };
-export const CONTAINER_SCOPE_RANGE: Record<ContainerScope, string> = { 'cq-narrow': 'under 480px wide', 'cq-medium': '480px to under 720px wide', 'cq-wide': '720px wide and over' };
+export const CONTAINER_SCOPE_LABEL: Record<ContainerScope, string> = {
+  'cq-narrow': 'Narrow container',
+  'cq-medium': 'Medium container',
+  'cq-wide': 'Wide container'
+};
+export const CONTAINER_SCOPE_RANGE: Record<ContainerScope, string> = {
+  'cq-narrow': 'under 480px wide',
+  'cq-medium': '480px to under 720px wide',
+  'cq-wide': '720px wide and over'
+};
 /** How the container width ranges work, for the assistant's tools and the operation schema. */
 export const CONTAINER_SCOPE_HELP =
   'Scope "cq-narrow" (under 480px), "cq-medium" (480px to under 720px) or "cq-wide" (720px and over) styles by the width of the nearest query container around it instead of the screen: set containerType "inline-size" (base) on a box its parent sizes, such as a column, and one card inside can stack in a narrow column and sit side by side in a wide one at the same screen size. They beat the screen sizes, apply nowhere without a query container around it, and cannot set hidden.';
@@ -1612,7 +2379,9 @@ export const CONTAINER_SCOPE_HELP =
  * screen size and a container range both apply.
  */
 export function containerStyleError(prop: string): string | null {
-  return prop === 'hidden' ? 'Hidden cannot change with the width of the container around it: show or hide it for screen sizes instead.' : null;
+  return prop === 'hidden'
+    ? 'Hidden cannot change with the width of the container around it: show or hide it for screen sizes instead.'
+    : null;
 }
 
 export const VIEWPORT_PRESETS = {
@@ -1653,7 +2422,11 @@ export function wideOnlyStyle(prop: string, value: unknown, wideColumns = false)
 /** Whether a source of styles sets column sizes for All sizes that the stylesheet writes (see `withColumnSizes`). */
 export function columnSizesForAllSizes(styles: ResponsiveStyles | undefined): boolean {
   const template = styles?.base?.gridTemplate;
-  return template !== undefined && template !== null && !validateStyleValue('gridTemplate', typeof template === 'string' ? template.trim() : template);
+  return (
+    template !== undefined &&
+    template !== null &&
+    !validateStyleValue('gridTemplate', typeof template === 'string' ? template.trim() : template)
+  );
 }
 
 /**
@@ -1753,7 +2526,8 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
     if (!raw) return;
     // Stylesheet blocks are told apart only with a container width in play, where a definition's container rules come
     // after its screen sizes but before the next definition's block.
-    const push = (prop: string, value: StyleValue, bucket: Bucket) => decls.push({ prop, value, bucket, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
+    const push = (prop: string, value: StyleValue, bucket: Bucket) =>
+      decls.push({ prop, value, bucket, strength: layer.strength, block: range ? (layer.block ?? 0) : 0, index, seq: decls.length });
     // Where a weaker rule hides the element, so a `hidden: false` here writes a display that shows it again.
     const weakerHides = (size: Size) => !!layer.unhides?.some((l) => l?.base?.hidden === true || l?.[size]?.hidden === true);
     // Visibility is folded the way the stylesheet writes it: a hide with sizes shown again hides in the others.
@@ -1769,10 +2543,14 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
       if (scope !== 'base' && raw[scope]?.hidden === false && (weakerHides(scope) || layer.marks)) push('hidden', false, scope);
     }
     // Shown at every size: in each size it does not set itself, a display that undoes a weaker hide there.
-    if (raw.base?.hidden === false) for (const size of CASCADE_SIZES) if (raw[size]?.hidden === undefined && (weakerHides(size) || layer.marks)) push('hidden', false, size);
+    if (raw.base?.hidden === false)
+      for (const size of CASCADE_SIZES)
+        if (raw[size]?.hidden === undefined && (weakerHides(size) || layer.marks)) push('hidden', false, size);
     // A container width range in play: its rules, written after every screen size of the same stylesheet. They never
     // hide or show (see containerStyleError).
-    if (range) for (const [prop, value] of Object.entries(raw[range] ?? {})) if (value !== undefined && prop !== 'hidden') push(prop, value, 'container');
+    if (range)
+      for (const [prop, value] of Object.entries(raw[range] ?? {}))
+        if (value !== undefined && prop !== 'hidden') push(prop, value, 'container');
   });
   // Within one rule, declarations are written in the generator's order, so the later one wins a shared CSS property.
   const inRule = (a: CascadeDecl, b: CascadeDecl) => styleDeclOrder(a.prop) - styleDeclOrder(b.prop) || a.prop.localeCompare(b.prop);
@@ -1781,7 +2559,9 @@ function cascadeOf(layers: StyleLayer[], { inertShows = true, range }: { inertSh
     a.strength > b.strength ||
     (a.strength === b.strength &&
       (a.block > b.block ||
-        (a.block === b.block && (BUCKET_ORDER[a.bucket] > BUCKET_ORDER[b.bucket] || (BUCKET_ORDER[a.bucket] === BUCKET_ORDER[b.bucket] && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))))));
+        (a.block === b.block &&
+          (BUCKET_ORDER[a.bucket] > BUCKET_ORDER[b.bucket] ||
+            (BUCKET_ORDER[a.bucket] === BUCKET_ORDER[b.bucket] && (a.index > b.index || (a.index === b.index && inRule(a, b) >= 0)))))));
   // One shown-again result per hide a layout overrides, so a value for every size is recognised at each size too.
   const unhidden = new Map<CascadeDecl, CascadeDecl>();
   const winners = (applies: (bucket: Bucket) => boolean) => {
@@ -1811,9 +2591,22 @@ const appliesAt = (size: Size) => (b: Bucket) => b === 'base' || b === size || b
  * `scope` the rule it is in. Undefined when nothing sets the property there, or another property writing the same CSS
  * wins (Column sizes over Columns).
  */
-export function styleWinnerInRange(layers: StyleLayer[], size: Size, range: ContainerScope, prop: string): { value: StyleValue; layer: number; scope: 'base' | Size | ContainerScope } | undefined {
-  const winner = cascadeOf(layers, { range }).winners(appliesAt(size)).find((d) => d.prop === prop);
-  return winner && { value: winner.value, layer: winner.index, scope: winner.bucket === 'wide' ? 'base' : winner.bucket === 'container' ? range : winner.bucket };
+export function styleWinnerInRange(
+  layers: StyleLayer[],
+  size: Size,
+  range: ContainerScope,
+  prop: string
+): { value: StyleValue; layer: number; scope: 'base' | Size | ContainerScope } | undefined {
+  const winner = cascadeOf(layers, { range })
+    .winners(appliesAt(size))
+    .find((d) => d.prop === prop);
+  return (
+    winner && {
+      value: winner.value,
+      layer: winner.index,
+      scope: winner.bucket === 'wide' ? 'base' : winner.bucket === 'container' ? range : winner.bucket
+    }
+  );
 }
 
 /**
@@ -1886,13 +2679,22 @@ const SHORTHANDS: Record<string, string[]> = {
 /** The CSS properties one style property's declarations set (custom properties left out). */
 function cssNames(prop: string, value: StyleValue): string[] {
   // A background image paints through these, written by the generator alone.
-  if (prop === 'backgroundImage') return isBackgroundImageValue(value) ? ['background-image', 'background-size', 'background-position', 'background-repeat'] : [];
-  const decls = prop === 'customCss' ? (typeof value === 'string' ? parseCustomCss(value).decls : []) : prop === 'hidden' ? ['display: none'] : styleToCss(prop, value);
+  if (prop === 'backgroundImage')
+    return isBackgroundImageValue(value) ? ['background-image', 'background-size', 'background-position', 'background-repeat'] : [];
+  const decls =
+    prop === 'customCss'
+      ? typeof value === 'string'
+        ? parseCustomCss(value).decls
+        : []
+      : prop === 'hidden'
+        ? ['display: none']
+        : styleToCss(prop, value);
   return decls.map((d) => d.slice(0, d.indexOf(':')).trim().toLowerCase()).filter((p) => p && !p.startsWith('--'));
 }
 
 /** Display values a browser takes. */
-const DISPLAY_VALUE = /^(none|contents|inline-block|inline-flex|inline-grid|inline-table|table-[a-z-]+|ruby-[a-z]+|revert|revert-layer|initial|inherit|unset|(block|inline|run-in|flow|flow-root|flex|grid|table|ruby|list-item)(\s+(block|inline|run-in|flow|flow-root|flex|grid|table|ruby|list-item))*)$/i;
+const DISPLAY_VALUE =
+  /^(none|contents|inline-block|inline-flex|inline-grid|inline-table|table-[a-z-]+|ruby-[a-z]+|revert|revert-layer|initial|inherit|unset|(block|inline|run-in|flow|flow-root|flex|grid|table|ruby|list-item)(\s+(block|inline|run-in|flow|flow-root|flex|grid|table|ruby|list-item))*)$/i;
 
 /** Shorthands whose longhands are not named after them. */
 const SHORTHAND_SETS: Record<string, string[]> = {
@@ -1918,7 +2720,8 @@ function covers(short: string, long: string): boolean {
  * A background colour and a background image never undo each other: wherever an element can carry a picture, its
  * background shorthand paints the picture's longhands again from the picture's variables (generator/background.ts).
  */
-const paintedApart = (a: string, b: string) => (a === 'background' && b === 'backgroundImage') || (a === 'backgroundImage' && b === 'background');
+const paintedApart = (a: string, b: string) =>
+  (a === 'background' && b === 'backgroundImage') || (a === 'backgroundImage' && b === 'background');
 
 /** A column start and a column span both write the start line, composed so that neither undoes the other. */
 const placedApart = (a: string, b: string) => (a === 'columnStart' && b === 'columnSpan') || (a === 'columnSpan' && b === 'columnStart');
@@ -1973,7 +2776,11 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
     const wonAt = new Map(named.map((d) => [d.prop, d.value]));
     // A layer with a value kept off phones writes its custom CSS again in that tablet-and-up rule, after it.
     const wideAgain = (d: CascadeDecl): CascadeDecl =>
-      size !== 'phone' && d.bucket === 'base' && decls.some((x) => x.index === d.index && x.bucket === 'wide' && styleToCss(x.prop, x.value).length) ? { ...d, bucket: 'wide' } : d;
+      size !== 'phone' &&
+      d.bucket === 'base' &&
+      decls.some((x) => x.index === d.index && x.bucket === 'wide' && styleToCss(x.prop, x.value).length)
+        ? { ...d, bucket: 'wide' }
+        : d;
     const custom = decls
       .filter((d) => d.prop === 'customCss' && applies(d.bucket) && typeof d.value === 'string')
       .map(wideAgain)
@@ -1988,11 +2795,15 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         const p = decl.slice(0, decl.indexOf(':'));
         if (p === 'display' || stronger.some((n) => names(n).some((q) => q === p || covers(q, p)))) continue;
         // Written again in the order one rule writes them, so a shorthand among them comes before its own longhands.
-        const under = stronger.filter((n) => names(n).some((q) => covers(p, q))).sort((a, b) => styleDeclOrder(a.prop) - styleDeclOrder(b.prop) || a.prop.localeCompare(b.prop));
+        const under = stronger
+          .filter((n) => names(n).some((q) => covers(p, q)))
+          .sort((a, b) => styleDeclOrder(a.prop) - styleDeclOrder(b.prop) || a.prop.localeCompare(b.prop));
         // A background image cannot be written in custom CSS: it keeps its picture, and the shorthand over it goes.
         if (under.some((n) => n.prop === 'backgroundImage')) continue;
         const won = { columnStart: wonAt.get('columnStart'), columnSpan: wonAt.get('columnSpan') };
-        const replayed = under.flatMap((n) => literalCss(n.prop, n.value, won)).filter((d) => !d.startsWith('--') && !d.startsWith('display'));
+        const replayed = under
+          .flatMap((n) => literalCss(n.prop, n.value, won))
+          .filter((d) => !d.startsWith('--') && !d.startsWith('display'));
         const again = replayed.filter((d) => !parseCustomCss(d).error);
         // What the stronger property writes cannot go in custom CSS: it keeps its value, and the shorthand goes.
         if (again.length < replayed.length) continue;
@@ -2005,15 +2816,30 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
     const ownWins = named.filter(own);
     const ownCustom = custom.filter(own);
     for (const q of named.filter((d) => !own(d))) {
-      if (!ownWins.some((p) => p !== q && !paintedApart(p.prop, q.prop) && !placedApart(p.prop, q.prop) && overlap(names(p), names(q)) && beats(q, p))) continue;
-      if ([...ownWins, ...ownCustom].some((r) => !paintedApart(r.prop, q.prop) && !placedApart(r.prop, q.prop) && overlap(names(r), names(q)) && beats(r, q))) continue;
+      if (
+        !ownWins.some(
+          (p) => p !== q && !paintedApart(p.prop, q.prop) && !placedApart(p.prop, q.prop) && overlap(names(p), names(q)) && beats(q, p)
+        )
+      )
+        continue;
+      if (
+        [...ownWins, ...ownCustom].some(
+          (r) => !paintedApart(r.prop, q.prop) && !placedApart(r.prop, q.prop) && overlap(names(r), names(q)) && beats(r, q)
+        )
+      )
+        continue;
       best.set(q.prop, { ...q, index: beneath });
     }
     // Display: every declaration that sets it at this size, ranked as the stylesheets rank them. A show writes its
     // display first in its rule, before the rule's own declarations.
     type Display = { d: CascadeDecl; order: number; value: string };
     // The last display a list of declarations sets that a browser takes (it skips a value it does not know).
-    const displayOf = (decl: string[]) => decl.filter((x) => x.startsWith('display:')).map((x) => x.slice(8).trim()).filter((v) => DISPLAY_VALUE.test(v)).at(-1);
+    const displayOf = (decl: string[]) =>
+      decl
+        .filter((x) => x.startsWith('display:'))
+        .map((x) => x.slice(8).trim())
+        .filter((v) => DISPLAY_VALUE.test(v))
+        .at(-1);
     const candidates: Display[] = [];
     for (const d of decls) {
       if (!applies(d.bucket)) continue;
@@ -2081,7 +2907,15 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
  */
 export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, 'beneath' | 'link'> = {}): ResponsiveStyles | null {
   const beneath = opts.beneath ?? 0;
-  type Decl = { prop: string; value: StyleValue; index: number; strength: number; scope: ResponsiveScope; state?: StyleState; names: string[] };
+  type Decl = {
+    prop: string;
+    value: StyleValue;
+    index: number;
+    strength: number;
+    scope: ResponsiveScope;
+    state?: StyleState;
+    names: string[];
+  };
   const decls: Decl[] = [];
   layers.forEach((layer, index) => {
     for (const [key, props] of Object.entries(layer.styles ?? {})) {
@@ -2091,7 +2925,15 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
       for (const [prop, value] of Object.entries(props)) {
         // A state value no state can hold reaches no stylesheet.
         if (value === undefined || (at.state && !isStateStyleProp(prop, at.state))) continue;
-        decls.push({ prop, value, index, strength: layer.strength + (at.state === 'selected' ? SELECTED_STATE_BOOST : 0), scope: at.scope as ResponsiveScope, state: at.state, names: cssNames(prop, value) });
+        decls.push({
+          prop,
+          value,
+          index,
+          strength: layer.strength + (at.state === 'selected' ? SELECTED_STATE_BOOST : 0),
+          scope: at.scope as ResponsiveScope,
+          state: at.state,
+          names: cssNames(prop, value)
+        });
       }
     }
   });
@@ -2103,8 +2945,13 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
   // colour or a physical edge never slips past its shorthand.
   const family = (n: string) => (n.includes('radius') ? 'radius' : n.startsWith('border') ? 'border' : n);
   // The two shift axes write one translate through a variable each, so one never overrides the other.
-  const axes = (a: Decl, b: Decl) => (a.prop === 'translateX' && b.prop === 'translateY') || (a.prop === 'translateY' && b.prop === 'translateX');
-  const touch = (a: Decl, b: Decl) => !axes(a, b) && !paintedApart(a.prop, b.prop) && !placedApart(a.prop, b.prop) && (overlap(a.names, b.names) || a.names.some((x) => b.names.some((y) => family(x) === family(y))));
+  const axes = (a: Decl, b: Decl) =>
+    (a.prop === 'translateX' && b.prop === 'translateY') || (a.prop === 'translateY' && b.prop === 'translateX');
+  const touch = (a: Decl, b: Decl) =>
+    !axes(a, b) &&
+    !paintedApart(a.prop, b.prop) &&
+    !placedApart(a.prop, b.prop) &&
+    (overlap(a.names, b.names) || a.names.some((x) => b.names.some((y) => family(x) === family(y))));
   const order = (d: Decl) => STYLE_STATES.indexOf(d.state!);
   const own = (d: Decl) => d.index >= beneath;
   for (const a of states) {
@@ -2145,7 +2992,8 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
       for (const [prop, d] of best) if (d.state && d.index >= beneath) props[prop] = d.value;
       // One rule writes a border before its sides, so a side a later border overrode here goes.
       const border = best.get('border');
-      if (border) for (const edge of SHORTHANDS.border) if (best.has(edge) && later(rank(border), rank(best.get(edge)!))) delete props[edge];
+      if (border)
+        for (const edge of SHORTHANDS.border) if (best.has(edge) && later(rank(border), rank(best.get(edge)!))) delete props[edge];
       bySize[size] = props;
       if (Object.keys(props).length) any = true;
     }
@@ -2159,7 +3007,9 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
 /** The display a custom CSS value sets last: `none`, another (shown), or undefined when it sets none. */
 export function customDisplay(css: unknown): 'none' | 'shown' | undefined {
   if (typeof css !== 'string') return undefined;
-  const last = parseCustomCss(css).decls.filter((d) => /^display\s*:/i.test(d)).pop();
+  const last = parseCustomCss(css)
+    .decls.filter((d) => /^display\s*:/i.test(d))
+    .pop();
   return last === undefined ? undefined : /:\s*none\b/i.test(last) ? 'none' : 'shown';
 }
 
@@ -2169,10 +3019,15 @@ export function customDisplay(css: unknown): 'none' | 'shown' | undefined {
  * rule for all sizes, and within a rule a hide beats custom CSS, which beats a layout. A show (`hidden: false`) writes
  * a display of its own. Undefined when none of them sets a display there.
  */
-export function displayWinner(layers: Array<ResponsiveStyles | undefined>, size: 'phone' | 'tablet' | 'desktop'): 'none' | 'shown' | undefined {
+export function displayWinner(
+  layers: Array<ResponsiveStyles | undefined>,
+  size: 'phone' | 'tablet' | 'desktop'
+): 'none' | 'shown' | undefined {
   let out: 'none' | 'shown' | undefined;
   const ruleDisplay = (folded: StyleProps | undefined, raw: StyleProps | undefined) =>
-    folded?.hidden === true ? 'none' : (customDisplay(folded?.customCss) ?? (folded?.layout !== undefined || raw?.hidden === false ? 'shown' : undefined));
+    folded?.hidden === true
+      ? 'none'
+      : (customDisplay(folded?.customCss) ?? (folded?.layout !== undefined || raw?.hidden === false ? 'shown' : undefined));
   for (const raw of layers) {
     if (!raw || typeof raw !== 'object') continue;
     const folded = resolveVisibility(raw);
@@ -2195,7 +3050,16 @@ export function displayWinner(layers: Array<ResponsiveStyles | undefined>, size:
  */
 export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOptions, 'beneath'> = {}): ResponsiveStyles | null {
   const beneath = opts.beneath ?? 0;
-  type Decl = { prop: string; value: StyleValue; index: number; strength: number; scope: StyleScope; state?: StyleState; names: string[]; bucket: number };
+  type Decl = {
+    prop: string;
+    value: StyleValue;
+    index: number;
+    strength: number;
+    scope: StyleScope;
+    state?: StyleState;
+    names: string[];
+    bucket: number;
+  };
   const decls: Decl[] = [];
   layers.forEach((layer, index) => {
     for (const [key, props] of Object.entries(layer.styles ?? {})) {
@@ -2207,23 +3071,45 @@ export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOption
         if (ranged && containerStyleError(prop)) continue;
         // Where its rule sits in one stylesheet block: for all sizes, tablet and up (a value kept off phones), a size's
         // own block, then the container ranges'.
-        const bucket = ranged ? 5 : at.scope === 'base' ? (!at.state && wideOnlyStyle(prop, value, layer.wideColumns) ? BUCKET_ORDER.wide : BUCKET_ORDER.base) : BUCKET_ORDER[at.scope as Size];
-        decls.push({ prop, value, index, strength: layer.strength + (at.state === 'selected' ? SELECTED_STATE_BOOST : 0), scope: at.scope, state: at.state, names: cssNames(prop, value), bucket });
+        const bucket = ranged
+          ? 5
+          : at.scope === 'base'
+            ? !at.state && wideOnlyStyle(prop, value, layer.wideColumns)
+              ? BUCKET_ORDER.wide
+              : BUCKET_ORDER.base
+            : BUCKET_ORDER[at.scope as Size];
+        decls.push({
+          prop,
+          value,
+          index,
+          strength: layer.strength + (at.state === 'selected' ? SELECTED_STATE_BOOST : 0),
+          scope: at.scope,
+          state: at.state,
+          names: cssNames(prop, value),
+          bucket
+        });
       }
     }
   });
   const ranged = decls.filter((d) => isContainerScope(d.scope));
   if (!ranged.length) return {};
   const family = (n: string) => (n.includes('radius') ? 'radius' : n.startsWith('border') ? 'border' : n);
-  const axes = (a: Decl, b: Decl) => (a.prop === 'translateX' && b.prop === 'translateY') || (a.prop === 'translateY' && b.prop === 'translateX');
+  const axes = (a: Decl, b: Decl) =>
+    (a.prop === 'translateX' && b.prop === 'translateY') || (a.prop === 'translateY' && b.prop === 'translateX');
   // Custom CSS is compared by the declarations it writes, not by its name: two that set nothing in common both apply.
-  const touch = (a: Decl, b: Decl) => (a.prop === b.prop && a.prop !== 'customCss') || (!axes(a, b) && !paintedApart(a.prop, b.prop) && !placedApart(a.prop, b.prop) && (overlap(a.names, b.names) || a.names.some((x) => b.names.some((y) => family(x) === family(y)))));
+  const touch = (a: Decl, b: Decl) =>
+    (a.prop === b.prop && a.prop !== 'customCss') ||
+    (!axes(a, b) &&
+      !paintedApart(a.prop, b.prop) &&
+      !placedApart(a.prop, b.prop) &&
+      (overlap(a.names, b.names) || a.names.some((x) => b.names.some((y) => family(x) === family(y)))));
   const stateRank = (d: Decl) => (d.state ? 1 + STYLE_STATES.indexOf(d.state) : 0);
   const own = (d: Decl) => d.index >= beneath;
   const order = (a: number[], b: number[]) => later(a, b);
   // Whether `a` beats `b` where both apply, before the fold and after it.
   const before = (a: Decl, b: Decl) => order([a.strength, stateRank(a), a.bucket, a.index], [b.strength, stateRank(b), b.bucket, b.index]);
-  const after = (a: Decl, b: Decl) => (own(a) !== own(b) ? own(a) : order([stateRank(a), a.bucket, a.strength, a.index], [stateRank(b), b.bucket, b.strength, b.index]));
+  const after = (a: Decl, b: Decl) =>
+    own(a) !== own(b) ? own(a) : order([stateRank(a), a.bucket, a.strength, a.index], [stateRank(b), b.bucket, b.strength, b.index]);
   const left = new Set<Decl>();
   for (const c of ranged) {
     for (const r of decls) {
@@ -2266,7 +3152,10 @@ export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOption
   for (const c of ranged.filter((d) => own(d) && !left.has(d)).sort((a, b) => (before(a, b) ? 1 : before(b, a) ? -1 : 0))) {
     const rules = (out[styleScopeKey(c.scope, c.state)] ??= {});
     // Custom CSS from two layers that sets nothing in common: both apply, the stronger written later.
-    rules[c.prop] = c.prop === 'customCss' && typeof rules.customCss === 'string' && typeof c.value === 'string' ? `${rules.customCss.replace(/;\s*$/, '')}; ${c.value}` : c.value;
+    rules[c.prop] =
+      c.prop === 'customCss' && typeof rules.customCss === 'string' && typeof c.value === 'string'
+        ? `${rules.customCss.replace(/;\s*$/, '')}; ${c.value}`
+        : c.value;
   }
   // Custom CSS written together must still be one element's custom CSS, or none of it would be written.
   if (Object.values(out).some((r) => typeof r?.customCss === 'string' && parseCustomCss(r.customCss).error)) return null;
@@ -2285,12 +3174,14 @@ export function containerVisibilityKept(layers: StyleLayer[], result: Responsive
   if (!layers.some((l) => ranged(l.styles)) && !ranged(result)) return true;
   const top = Math.max(0, ...layers.map((l) => l.strength)) + 1;
   const after: StyleLayer[] = [...layers.slice(0, beneath), { styles: result, strength: top }];
-  for (const size of CASCADE_SIZES) for (const range of CONTAINER_SCOPES_LIST) if (shownIn(layers, size, range) !== shownIn(after, size, range)) return false;
+  for (const size of CASCADE_SIZES)
+    for (const range of CONTAINER_SCOPES_LIST) if (shownIn(layers, size, range) !== shownIn(after, size, range)) return false;
   return true;
 }
 const CONTAINER_SCOPES_LIST = ['cq-narrow', 'cq-medium', 'cq-wide'] as const;
 /** The display one rule for a container range writes: its custom CSS's, else its layout's (a show). */
-export const rangeDisplay = (r: StyleProps | undefined): 'none' | 'shown' | undefined => (r && typeof r === 'object' ? (customDisplay(r.customCss) ?? (r.layout !== undefined ? 'shown' : undefined)) : undefined);
+export const rangeDisplay = (r: StyleProps | undefined): 'none' | 'shown' | undefined =>
+  r && typeof r === 'object' ? (customDisplay(r.customCss) ?? (r.layout !== undefined ? 'shown' : undefined)) : undefined;
 /** Whether layers, weakest first, show the element at `size` inside a container of width `range`. */
 function shownIn(layers: StyleLayer[], size: Size, range: ContainerScope): boolean {
   let best: { shown: boolean; rank: number[] } | undefined;
@@ -2298,7 +3189,9 @@ function shownIn(layers: StyleLayer[], size: Size, range: ContainerScope): boole
     if (!best || later(rank, best.rank)) best = { shown, rank };
   };
   const ruleDisplay = (folded: StyleProps | undefined, raw: StyleProps | undefined) =>
-    folded?.hidden === true ? 'none' : (customDisplay(folded?.customCss) ?? (folded?.layout !== undefined || raw?.hidden === false ? 'shown' : undefined));
+    folded?.hidden === true
+      ? 'none'
+      : (customDisplay(folded?.customCss) ?? (folded?.layout !== undefined || raw?.hidden === false ? 'shown' : undefined));
   layers.forEach((layer, index) => {
     const raw = layer.styles;
     if (!raw || typeof raw !== 'object') return;
@@ -2344,7 +3237,8 @@ function packSizes(bySize: Record<Size, StyleProps>, wideColumns: boolean): Resp
   const groups = new Map<string, string[]>();
   for (const p of props) groups.set(find(p), [...(groups.get(find(p)) ?? []), p]);
   for (const members of groups.values()) {
-    const constant = (p: string) => values(p).every((v) => v !== undefined && key(v) === key(values(p)[0])) && !wideOnlyStyle(p, values(p)[0], wideColumns);
+    const constant = (p: string) =>
+      values(p).every((v) => v !== undefined && key(v) === key(values(p)[0])) && !wideOnlyStyle(p, values(p)[0], wideColumns);
     if (members.length > 1) {
       const together = members.every(constant);
       for (const p of members) {

@@ -31,7 +31,8 @@ export type GuestRole = (typeof GUEST_ROLES)[number];
 export const narrower = (role: GuestRole, than: GuestRole): boolean => GUEST_ROLES.indexOf(role) < GUEST_ROLES.indexOf(than);
 
 /** The role that may do least of those given: what a guest holds while any of them may still apply. */
-export const leastRole = (first: GuestRole, ...rest: readonly GuestRole[]): GuestRole => rest.reduce((least, role) => (narrower(role, least) ? role : least), first);
+export const leastRole = (first: GuestRole, ...rest: readonly GuestRole[]): GuestRole =>
+  rest.reduce((least, role) => (narrower(role, least) ? role : least), first);
 
 /** A guest's display name, in characters (code points) after trimming: what the host reads in the waiting room. */
 export const DISPLAY_NAME_MAX = 40;

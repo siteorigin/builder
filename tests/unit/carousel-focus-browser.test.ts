@@ -52,7 +52,9 @@ async function bundle(server = false): Promise<string> {
   const entry = [
     server ? "import { render } from 'svelte/server';" : "import { mount } from 'svelte';",
     `import Harness from ${JSON.stringify(GEN + 'Harness.svelte')};`,
-    server ? 'export const page = (dir) => render(Harness, { props: { dir } });' : "window.start = (dir) => mount(Harness, { target: document.getElementById('app'), props: { dir } });"
+    server
+      ? 'export const page = (dir) => render(Harness, { props: { dir } });'
+      : "window.start = (dir) => mount(Harness, { target: document.getElementById('app'), props: { dir } });"
   ].join('\n');
   const out = (await build({
     configFile: false,
@@ -71,13 +73,20 @@ async function bundle(server = false): Promise<string> {
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: server ? 'server' : 'client', runes: true, css: 'injected' }).js.code : source;
+          const code = path.endsWith('.svelte')
+            ? compile(source, { filename: path, generate: server ? 'server' : 'client', runes: true, css: 'injected' }).js.code
+            : source;
           return { code, moduleType: 'js' };
         }
       }
     ],
     ssr: server ? { noExternal: true } : undefined,
-    build: { write: false, minify: false, ssr: server, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      minify: false,
+      ssr: server,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The carousel did not bundle');
@@ -117,7 +126,11 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: script });
-      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en"><head><style>${CSS}</style></head><body><div id="app"></div></body></html>` });
+      if (url.pathname === '/')
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><html lang="en"><head><style>${CSS}</style></head><body><div id="app"></div></body></html>`
+        });
       return route.fulfill({ status: 404, body: '' });
     });
     await page.goto(`${ORIGIN}/`);
@@ -207,7 +220,9 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
       await page.keyboard.press('Tab');
       // No smooth scroll to wait for: the list is there two frames later, once the browser has had its turn.
       await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
-      expect((await page.evaluate(`Math.abs(document.querySelector('.so-carousel__list').scrollLeft)`)) as number, dir).toBeGreaterThan(300);
+      expect((await page.evaluate(`Math.abs(document.querySelector('.so-carousel__list').scrollLeft)`)) as number, dir).toBeGreaterThan(
+        300
+      );
       expect(await page.evaluate(`getComputedStyle(document.querySelector('.so-carousel__list')).direction`), dir).toBe(dir);
       const second = await settled(page);
       expect(second, dir).toMatchObject({ focused: 'Caption 2', status: 'Slide 2 of 3' });
@@ -251,7 +266,9 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
     const { page } = await open(1280);
     // Four slides a third as wide as the list: the third shows whole, beside the edge of the fourth.
     await page.addStyleTag({ content: '.slide { width: calc((100% - 48px) / 3.2); }' });
-    await page.evaluate(`document.querySelector('.so-carousel__list').insertAdjacentHTML('beforeend', '<li class="slide"><a href="#slide-4" class="card"><span class="picture"></span><span class="caption">Caption 4</span></a></li>')`);
+    await page.evaluate(
+      `document.querySelector('.so-carousel__list').insertAdjacentHTML('beforeend', '<li class="slide"><a href="#slide-4" class="card"><span class="picture"></span><span class="caption">Caption 4</span></a></li>')`
+    );
     await page.focus('a[href="#slide-1"]');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
@@ -261,7 +278,9 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
     const phone = (await open(390)).page;
     // Clicking the edge that peeks in focuses the link without a focus ring; the link, not the list, decides what happens.
     await phone.evaluate(`document.querySelector('a[href="#slide-2"]').addEventListener('click', (e) => e.preventDefault())`);
-    const edge = (await phone.evaluate(`(() => { const l = document.querySelector('.so-carousel__list').getBoundingClientRect(); return { x: l.right - 6, y: l.top + 40 }; })()`)) as { x: number; y: number };
+    const edge = (await phone.evaluate(
+      `(() => { const l = document.querySelector('.so-carousel__list').getBoundingClientRect(); return { x: l.right - 6, y: l.top + 40 }; })()`
+    )) as { x: number; y: number };
     await phone.mouse.click(edge.x, edge.y);
     expect(await settled(phone)).toMatchObject({ focused: 'Caption 2', at: 0 });
     await phone.close();
@@ -269,7 +288,9 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
 
   /** The server's page, opened with scripting turned off. */
   async function scriptless(width: number, dir: string, css = ''): Promise<Page> {
-    const server = (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(await serverScript)}`)) as { page: (dir: string) => { head: string; body: string } };
+    const server = (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(await serverScript)}`)) as {
+      page: (dir: string) => { head: string; body: string };
+    };
     const { head, body } = server.page(dir);
     const page = await browser.newPage({ viewport: { width, height: 800 }, javaScriptEnabled: false });
     await page.setContent(`<!doctype html><html lang="en"><head><style>${CSS}${css}</style>${head}</head><body>${body}</body></html>`);
@@ -301,7 +322,11 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
   const thirds = '@media (min-width: 1024px) { .slide { width: calc((100% - 48px) / 3); } }';
   const designs = [
     { design: 'Foundation’s widths', css: thirds, desktopRows: 1 },
-    { design: 'a grid in one row', css: '.track { display: grid; grid-auto-flow: column; grid-auto-columns: 80%; } .slide { width: auto; }', desktopRows: 3 },
+    {
+      design: 'a grid in one row',
+      css: '.track { display: grid; grid-auto-flow: column; grid-auto-columns: 80%; } .slide { width: auto; }',
+      desktopRows: 3
+    },
     { design: 'slides wider than a phone', css: '.slide { width: 800px; min-width: 500px; }', desktopRows: 3 },
     { design: 'a list of a set height', css: `.track { height: 100px; } ${thirds}`, desktopRows: 1 },
     { design: 'a list of a limited height', css: `.track { max-height: 100px; } ${thirds}`, desktopRows: 1 }
@@ -313,7 +338,14 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
         for (const width of [320, 390, 667, 1280]) {
           const at = `${direction} at ${width}px`;
           const page = await scriptless(width, direction, css);
-          const shows = (n: number) => ({ focused: `Caption ${n}`, whole: true, sideways: false, rows: width === 1280 ? desktopRows : 3, overflow: 'visible', direction });
+          const shows = (n: number) => ({
+            focused: `Caption ${n}`,
+            whole: true,
+            sideways: false,
+            rows: width === 1280 ? desktopRows : 3,
+            overflow: 'visible',
+            direction
+          });
           await page.focus('#before');
           for (const n of [1, 2, 3]) {
             await page.keyboard.press('Tab');

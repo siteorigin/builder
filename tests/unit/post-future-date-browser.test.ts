@@ -58,13 +58,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'post-future-date',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -77,7 +82,11 @@ async function bundle(): Promise<string> {
 
 /** One post, on the website or not, dated `publishedAt`. */
 const site = (publishedAt: string, draft = false): ProjectState =>
-  run(createStarterState('blank', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt, draft });
+  run(
+    createStarterState('blank', 'Riverside Studio', false),
+    { type: 'collection.create', collectionId: 'posts' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt, draft }
+  );
 
 const BACKDATE = 'A date in the past backdates the post.';
 const DRAFT = 'This post stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.';
@@ -92,15 +101,23 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
   /** What the Publication date field is described by: the note under it. */
   const note = () =>
     page.getByLabel('Publication date').evaluate((input) => {
-      const el = input as unknown as { getAttribute(n: string): string; ownerDocument: { getElementById(id: string): { textContent: string } } };
+      const el = input as unknown as {
+        getAttribute(n: string): string;
+        ownerDocument: { getElementById(id: string): { textContent: string } };
+      };
       return el.ownerDocument.getElementById(el.getAttribute('aria-describedby')).textContent;
     });
   const badge = () => page.locator('#writer .post-bar').getByText('Future date', { exact: true });
   // The bar's own status for the date (the post's standing has another, post-live-said).
   const announced = () => page.locator('#writer .post-bar .sr-only[role="status"]:not([data-testid="post-live-said"])').textContent();
   const openDetails = () => page.locator('#writer .post-details:not(.post-seo, .post-translations) .section-head').click();
-  const mount = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { mount(s: unknown, post: string, usage: unknown): void }).mount(state, 'en_spring', {}), state);
-  const change = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { so: { change(s: unknown): void } }).so.change(state), state);
+  const mount = (state: ProjectState) =>
+    page.evaluate(
+      (state) => (globalThis as unknown as { mount(s: unknown, post: string, usage: unknown): void }).mount(state, 'en_spring', {}),
+      state
+    );
+  const change = (state: ProjectState) =>
+    page.evaluate((state) => (globalThis as unknown as { so: { change(s: unknown): void } }).so.change(state), state);
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -117,7 +134,10 @@ describe.skipIf(!browserInstalled)('a published entry dated after today (#1317)'
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });

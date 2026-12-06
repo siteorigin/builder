@@ -44,10 +44,27 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
         // Narrowed, once for each element asked for (two items of one list asked for are two findings).
         const tag = scopeTag(el, within);
         if (!issues.some((i) => i.desc && i.desc.ctx === d.ctx && i.desc.node === d.node && String(i.targets) === String(tag.targets)))
-          issues.push({ kind: 'element-overflow', desc: d, ...tag, text: textPreview(el), message: `Extends beyond the viewport (${Math.round(r.x)}–${Math.round(r.x + r.width)}px of ${vw}px).` });
+          issues.push({
+            kind: 'element-overflow',
+            desc: d,
+            ...tag,
+            text: textPreview(el),
+            message: `Extends beyond the viewport (${Math.round(r.x)}–${Math.round(r.x + r.width)}px of ${vw}px).`
+          });
       }
-      if (el.scrollWidth > el.clientWidth + 2 && getComputedStyle(el).overflowX === 'visible' && el.clientWidth > 0 && el.children.length === 0)
-        issues.push({ kind: 'text-overflow', desc: descOf(el), ...scopeTag(el, within), text: textPreview(el), message: 'Text is wider than its box.' });
+      if (
+        el.scrollWidth > el.clientWidth + 2 &&
+        getComputedStyle(el).overflowX === 'visible' &&
+        el.clientWidth > 0 &&
+        el.children.length === 0
+      )
+        issues.push({
+          kind: 'text-overflow',
+          desc: descOf(el),
+          ...scopeTag(el, within),
+          text: textPreview(el),
+          message: 'Text is wider than its box.'
+        });
     } catch {
       continue;
     }
@@ -56,7 +73,9 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
     const d = findingDesc(el);
     return { ...(d ? { desc: d } : {}), ...scopeTag(el, within) };
   };
-  for (const img of document.querySelectorAll('img')) if (!img.hasAttribute('alt') && (!within || within(img))) issues.push({ kind: 'missing-alt', ...at(img), message: `Image ${imagePath(img.getAttribute('src') || '')} has no alt attribute.` });
+  for (const img of document.querySelectorAll('img'))
+    if (!img.hasAttribute('alt') && (!within || within(img)))
+      issues.push({ kind: 'missing-alt', ...at(img), message: `Image ${imagePath(img.getAttribute('src') || '')} has no alt attribute.` });
   // After the layout findings; the image counts in `images` are never capped.
   issues.push(...images.issues);
   const placeholders = [...document.querySelectorAll('.so-img--placeholder')].filter((el) => !within || within(el)).length;
@@ -78,11 +97,13 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
     }
     if (el.tagName === 'IMG') return !!(el.getAttribute('alt') || '').trim();
     if (el.tagName === 'svg' && [...el.children].some((c) => c.tagName === 'title' && c.textContent.trim())) return true;
-    for (const n of el.childNodes) if (n.nodeType === 3 ? n.nodeValue.trim() : n.nodeType === 1 && n.tagName !== 'title' && hasName(n, false, seen)) return true;
+    for (const n of el.childNodes)
+      if (n.nodeType === 3 ? n.nodeValue.trim() : n.nodeType === 1 && n.tagName !== 'title' && hasName(n, false, seen)) return true;
     return false;
   };
   const linkNamed = (a) => hasName(a, false, new Set()) || !!(a.getAttribute('title') || '').trim();
-  for (const a of document.querySelectorAll('a[href]')) if ((!within || within(a)) && !linkNamed(a)) issues.push({ kind: 'empty-link', ...at(a), message: 'A link has no accessible name.' });
+  for (const a of document.querySelectorAll('a[href]'))
+    if ((!within || within(a)) && !linkNamed(a)) issues.push({ kind: 'empty-link', ...at(a), message: 'A link has no accessible name.' });
   // The readability checks measure pages of the site: a component shown on its own has sample content in a
   // made-up page, with nothing there an edit could address, unless the AI asks for it to check the design itself.
   const readable = preview && !opts.readability ? null : readability(vw, readableBy, within);
@@ -94,9 +115,16 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
   }
   const focus = Array.isArray(opts.focus) ? new Set(opts.focus) : null;
   // An element is on a focused one when it is that element, or inside a focused placement, which its context names.
-  const focused = (d) => !!d && (focus.has(d.node) || String(d.ctx || '').split('|').some((id) => focus.has(id)));
+  const focused = (d) =>
+    !!d &&
+    (focus.has(d.node) ||
+      String(d.ctx || '')
+        .split('|')
+        .some((id) => focus.has(id)));
   const onFocus = (i) => !!focus && (focused(i?.desc) || focused(i?.with?.desc));
-  const lists = [...byKind.values(), ...(readable ? readable.findings : [])].map((l) => (focus ? l.filter(onFocus) : l)).filter((l) => l.length);
+  const lists = [...byKind.values(), ...(readable ? readable.findings : [])]
+    .map((l) => (focus ? l.filter(onFocus) : l))
+    .filter((l) => l.length);
   const listed = pickIssues(lists, MAX_ISSUES);
   // Advice on how the sections follow one another, for a page of the site with more than one; a component shown on
   // its own has no page around it.
@@ -106,7 +134,9 @@ export async function inspect(deadline, readableBy = deadline + 1500, opts = {})
   // collection entry's page, or "archive:<collection id>|<node>" on a collection's index), so the editor can tell a
   // stale page load.
   const sections = new Set();
-  for (const el of document.querySelectorAll('[data-so-ctx^="page:"][data-so-node], [data-so-ctx^="template:"][data-so-node], [data-so-ctx^="archive:"][data-so-node]')) {
+  for (const el of document.querySelectorAll(
+    '[data-so-ctx^="page:"][data-so-node], [data-so-ctx^="template:"][data-so-node], [data-so-ctx^="archive:"][data-so-node]'
+  )) {
     const ctx = el.getAttribute('data-so-ctx');
     sections.add(ctx.includes('|') ? ctx.split('|').slice(0, 2).join('|') : `${ctx}|${el.getAttribute('data-so-node')}`);
   }
@@ -172,7 +202,8 @@ function scopeOf(found) {
   within.found = found;
   // The elements around those found (not themselves found), whose boxes can cut off what is inside them.
   within.ancestors = new Set();
-  for (const r of roots) for (let e = PARENT_NODE.call(r); e && e.nodeType === 1 && !within.ancestors.has(e); e = PARENT_NODE.call(e)) within.ancestors.add(e);
+  for (const r of roots)
+    for (let e = PARENT_NODE.call(r); e && e.nodeType === 1 && !within.ancestors.has(e); e = PARENT_NODE.call(e)) within.ancestors.add(e);
   return within;
 }
 
@@ -219,15 +250,31 @@ const SCROLL_WIDTH = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollW
 const SCROLL_HEIGHT = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight').get;
 function targetReport(els) {
   // Whether it shows: a box with area, drawn (a wrapper that makes no box of its own, a code component's, through what it holds).
-  const shows = (el, r) => !!r && r.width > 0 && r.height > 0 && (getComputedStyle(el).display === 'contents' ? [...childrenOf(el)].some((c) => drawn(c)) : drawn(el));
+  const shows = (el, r) =>
+    !!r &&
+    r.width > 0 &&
+    r.height > 0 &&
+    (getComputedStyle(el).display === 'contents' ? [...childrenOf(el)].some((c) => drawn(c)) : drawn(el));
   const elements = els.slice(0, MAX_TARGET_ELEMENTS).map((el) => {
     try {
       const r = rectOf(el);
-      const box = r ? { x: Math.round(r.x + window.scrollX), y: Math.round(r.y + window.scrollY), width: Math.round(r.width), height: Math.round(r.height) } : null;
+      const box = r
+        ? {
+            x: Math.round(r.x + window.scrollX),
+            y: Math.round(r.y + window.scrollY),
+            width: Math.round(r.width),
+            height: Math.round(r.height)
+          }
+        : null;
       const contents = getComputedStyle(el).display === 'contents';
       const visible = shows(el, r);
       // Through the prototype: a form's control named "scrollWidth" would hide the form's own.
-      return { box, scrollWidth: contents ? (box ? box.width : 0) : SCROLL_WIDTH.call(el), scrollHeight: contents ? (box ? box.height : 0) : SCROLL_HEIGHT.call(el), visible };
+      return {
+        box,
+        scrollWidth: contents ? (box ? box.width : 0) : SCROLL_WIDTH.call(el),
+        scrollHeight: contents ? (box ? box.height : 0) : SCROLL_HEIGHT.call(el),
+        visible
+      };
     } catch {
       // Not measured: never read as an element that does not show (the editor fails the check).
       return { box: null, scrollWidth: 0, scrollHeight: 0, visible: false, measured: false };

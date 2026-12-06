@@ -53,7 +53,23 @@ const KEPT_FOLDERS = ['src', 'static', 'siteorigin'] as const;
  * What else may be at a project's top without changing its pages: its tools, the app's own folder, the dev server's
  * and builds' output, version control's and editors' folders, and the files a file browser leaves.
  */
-const OUTSIDE = new Set(['node_modules', '.siteorigin', '.svelte-kit', '.git', '.github', '.vercel', '.netlify', '.wrangler', 'build', '.tmp', '.vscode', '.idea', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
+const OUTSIDE = new Set([
+  'node_modules',
+  '.siteorigin',
+  '.svelte-kit',
+  '.git',
+  '.github',
+  '.vercel',
+  '.netlify',
+  '.wrangler',
+  'build',
+  '.tmp',
+  '.vscode',
+  '.idea',
+  '.DS_Store',
+  'Thumbs.db',
+  'desktop.ini'
+]);
 
 /** The files at the project's top the page may be made from, or null when it has a folder there the inventory does not cover. */
 async function topFiles(dir: string): Promise<string[] | null> {
@@ -73,7 +89,10 @@ export const KEPT_REREAD_BYTES = 4 * 1024 * 1024;
  * The files the preview reads from the project at `dir`, as they are now. With `cache`, a file unchanged since an
  * earlier pass is not read again (projectInventory).
  */
-export async function takeInputs(dir: string, opts: { cache?: ExportHashes; settleMs: number }): Promise<{ fingerprint: string; inputs: KeptInputs } | null> {
+export async function takeInputs(
+  dir: string,
+  opts: { cache?: ExportHashes; settleMs: number }
+): Promise<{ fingerprint: string; inputs: KeptInputs } | null> {
   const top = await topFiles(dir).catch(() => null);
   if (!top) return null;
   // Always with a cache: without one the inventory keeps no stats, and every file would be read again at the next open.
@@ -91,7 +110,14 @@ export async function takeInputs(dir: string, opts: { cache?: ExportHashes; sett
     const st = await lookAt(join(dir, VERCEL_CONFIG_FILE));
     const read = typeof st === 'string' ? null : await hashFileAt(join(dir, VERCEL_CONFIG_FILE), () => undefined);
     const after = await lookAt(join(dir, VERCEL_CONFIG_FILE));
-    if (typeof st !== 'string' && read && typeof read !== 'string' && read.hash === vercel.hash && typeof after !== 'string' && stampOf(after) === stampOf(st))
+    if (
+      typeof st !== 'string' &&
+      read &&
+      typeof read !== 'string' &&
+      read.hash === vercel.hash &&
+      typeof after !== 'string' &&
+      stampOf(after) === stampOf(st)
+    )
       inputs[VERCEL_CONFIG_FILE] = { stamp: stampOf(st), hash: vercel.hash, trusted: statTrusted(st, started, opts.settleMs) };
   }
   return { fingerprint: inv.fingerprint, inputs };
@@ -120,7 +146,8 @@ export async function inputsUnchanged(dir: string, inputs: KeptInputs, opts: { s
   const top = await topFiles(dir).catch(() => null);
   if (!top) return false;
   const listed = new Set<string>(top);
-  for (const folder of KEPT_FOLDERS) for (const f of await listFiles(join(dir, folder))) if (!f.endsWith('.tmp')) listed.add(`${folder}/${f.split(sep).join('/')}`);
+  for (const folder of KEPT_FOLDERS)
+    for (const f of await listFiles(join(dir, folder))) if (!f.endsWith('.tmp')) listed.add(`${folder}/${f.split(sep).join('/')}`);
   if (isPlainFile(join(dir, VERCEL_CONFIG_FILE))) listed.add(VERCEL_CONFIG_FILE);
   // The files at the top the preview is configured by are each recorded, as there or as not there.
   if (KEPT_ROOT_FILES.some((rel) => !inputs[rel])) return false;
@@ -148,7 +175,10 @@ export async function inputsUnchanged(dir: string, inputs: KeptInputs, opts: { s
  * first could trust at the same stat, so a file changed and put back as it was meanwhile (a picture taken of the
  * change between them) is seen too, as the export's inventoryChanged sees it.
  */
-export function inputsSame(before: { fingerprint: string; inputs: KeptInputs }, after: { fingerprint: string; inputs: KeptInputs }): boolean {
+export function inputsSame(
+  before: { fingerprint: string; inputs: KeptInputs },
+  after: { fingerprint: string; inputs: KeptInputs }
+): boolean {
   if (before.fingerprint !== after.fingerprint) return false;
   // Every file there, trusted or only just written: any write between the passes moves its stat, and one whose stat
   // could not be taken cannot be told unchanged.
@@ -170,7 +200,8 @@ export function heldAsInputs(inputs: KeptInputs, docs: ReadonlyMap<string, strin
     const hash = inputs[rel]?.hash;
     if (hash !== sha(text) && hash !== sha(text.replace(/\r?\n/g, '\r\n'))) return false;
   }
-  for (const [rel, input] of Object.entries(inputs)) if (input.hash !== '-' && isCanonicalPath(rel) && !CUSTOM_SOURCE_RE.test(rel) && !docs.has(rel)) return false;
+  for (const [rel, input] of Object.entries(inputs))
+    if (input.hash !== '-' && isCanonicalPath(rel) && !CUSTOM_SOURCE_RE.test(rel) && !docs.has(rel)) return false;
   return true;
 }
 
@@ -183,8 +214,11 @@ const REFORMATTED_DOCS = 8;
  * same thing. The project's own code is compared byte for byte.
  */
 export async function heldAsFiles(dir: string, inputs: KeptInputs, docs: ReadonlyMap<string, string>): Promise<boolean> {
-  for (const [rel, input] of Object.entries(inputs)) if (input.hash !== '-' && isCanonicalPath(rel) && !CUSTOM_SOURCE_RE.test(rel) && !docs.has(rel)) return false;
-  const apart = [...docs].filter(([rel, text]) => inputs[rel]?.hash !== sha(text) && inputs[rel]?.hash !== sha(text.replace(/\r?\n/g, '\r\n')));
+  for (const [rel, input] of Object.entries(inputs))
+    if (input.hash !== '-' && isCanonicalPath(rel) && !CUSTOM_SOURCE_RE.test(rel) && !docs.has(rel)) return false;
+  const apart = [...docs].filter(
+    ([rel, text]) => inputs[rel]?.hash !== sha(text) && inputs[rel]?.hash !== sha(text.replace(/\r?\n/g, '\r\n'))
+  );
   if (apart.length > REFORMATTED_DOCS) return false;
   for (const [rel, text] of apart) {
     if (!rel.endsWith('.json') || !inputs[rel]) return false;

@@ -46,7 +46,8 @@ export interface WebsiteInspectionOptions {
 }
 
 /** Every animation and transition at its end at once, so a section revealed as it scrolls in shows as it ends. */
-const STILL_CSS = 'html { scroll-behavior: auto !important; } *, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }';
+const STILL_CSS =
+  'html { scroll-behavior: auto !important; } *, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }';
 /** Run before the page's own scripts: it opens no print dialog and asks nothing of anyone. */
 const NO_DIALOGS = 'window.print = () => {}; window.alert = () => {}; window.confirm = () => false; window.prompt = () => null;';
 
@@ -423,7 +424,8 @@ export function jpegSize(b: Buffer): { width: number; height: number } | null {
 
 /** Why a document that never arrived did not, from the browser's error. */
 function failedOpening(errorText: string, url: string): Stop {
-  if (/ERR_BLOCKED_BY_CLIENT|ERR_SOCKS|ERR_PROXY|ERR_TUNNEL|ERR_ACCESS_DENIED|ERR_UNSAFE_PORT|ERR_DISALLOWED_URL_SCHEME/.test(errorText)) return new Stop('blocked', `The page at ${url} was refused (${errorText}).`);
+  if (/ERR_BLOCKED_BY_CLIENT|ERR_SOCKS|ERR_PROXY|ERR_TUNNEL|ERR_ACCESS_DENIED|ERR_UNSAFE_PORT|ERR_DISALLOWED_URL_SCHEME/.test(errorText))
+    return new Stop('blocked', `The page at ${url} was refused (${errorText}).`);
   if (/ERR_TIMED_OUT/.test(errorText)) return new Stop('timeout', `The site took too long to answer (${errorText}).`);
   return new Stop('unreachable', `The page could not be opened (${errorText}).`);
 }
@@ -460,8 +462,7 @@ export async function inspectWebsitePage(page: CdpPage, url: string, opts: Websi
         if (id === docRequest) {
           doc = { status: r.status, url: r.url, mimeType: String(r.mimeType ?? '') };
           docAt = Date.now();
-        }
-        else if (r.status >= 400) failedAssets++;
+        } else if (r.status >= 400) failedAssets++;
         break;
       }
       case 'Network.loadingFinished':
@@ -517,8 +518,14 @@ export async function inspectWebsitePage(page: CdpPage, url: string, opts: Websi
   };
   let world = 0;
   const evaluate = async <T>(expression: string): Promise<T> => {
-    const r = (await race(page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, ...(world ? { contextId: world } : {}) }))) as { result?: { value?: T }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
-    if (r.exceptionDetails) throw new Stop('failed', `The page could not be read: ${r.exceptionDetails.exception?.description?.split('\n')[0] ?? r.exceptionDetails.text ?? 'it threw an error'}.`);
+    const r = (await race(
+      page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, ...(world ? { contextId: world } : {}) })
+    )) as { result?: { value?: T }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+    if (r.exceptionDetails)
+      throw new Stop(
+        'failed',
+        `The page could not be read: ${r.exceptionDetails.exception?.description?.split('\n')[0] ?? r.exceptionDetails.text ?? 'it threw an error'}.`
+      );
     return r.result?.value as T;
   };
 
@@ -526,7 +533,9 @@ export async function inspectWebsitePage(page: CdpPage, url: string, opts: Websi
     await race(page.send('Page.enable'));
     await race(page.send('Network.enable'));
     await race(page.send('Network.setCacheDisabled', { cacheDisabled: true }));
-    await race(page.send('Emulation.setDeviceMetricsOverride', { width: VIEW_WIDTH, height: VIEW_HEIGHT, deviceScaleFactor: 1, mobile: false }));
+    await race(
+      page.send('Emulation.setDeviceMetricsOverride', { width: VIEW_WIDTH, height: VIEW_HEIGHT, deviceScaleFactor: 1, mobile: false })
+    );
     await race(page.send('Emulation.setScrollbarsHidden', { hidden: true }));
     await race(page.send('Page.addScriptToEvaluateOnNewDocument', { source: NO_DIALOGS }));
     const tree = (await race(page.send('Page.getFrameTree'))) as { frameTree: { frame: { id: string } } };
@@ -539,14 +548,17 @@ export async function inspectWebsitePage(page: CdpPage, url: string, opts: Websi
     const d = doc as { status: number; url: string; mimeType: string } | null;
     if (!d) throw new Stop('unreachable', 'The site sent no page.');
     if (d.status < 200 || d.status >= 300) throw new Stop('status', `The site answered ${d.status} for ${d.url}.`);
-    if (!/^(text\/html|application\/xhtml\+xml)$/i.test(d.mimeType)) throw new Stop('not-html', `${d.url} is not a web page (${d.mimeType || 'unknown type'}).`);
+    if (!/^(text\/html|application\/xhtml\+xml)$/i.test(d.mimeType))
+      throw new Stop('not-html', `${d.url} is not a web page (${d.mimeType || 'unknown type'}).`);
     const notes: string[] = [];
     // Then, from its arrival, the page's own loading: a script that holds the rest of it back is waited for only so long.
     const arrived = docAt || Date.now();
     const loadMs = opts.loadMs ?? LOAD_MS;
     await until(() => ready || docCut, Math.max(0, loadMs - (Date.now() - arrived)));
     await until(() => loaded || docCut, Math.max(0, loadMs - (Date.now() - arrived)));
-    const isolated = (await race(page.send('Page.createIsolatedWorld', { frameId: mainFrame, worldName: 'siteorigin-inspect', grantUniveralAccess: false }))) as { executionContextId: number };
+    const isolated = (await race(
+      page.send('Page.createIsolatedWorld', { frameId: mainFrame, worldName: 'siteorigin-inspect', grantUniveralAccess: false })
+    )) as { executionContextId: number };
     world = isolated.executionContextId;
     const revealed = await evaluate<number>(SETTLE);
     await until(() => pending.size === 0 && Date.now() - lastActivity >= QUIET_MS, SETTLE_MS);
@@ -557,7 +569,8 @@ export async function inspectWebsitePage(page: CdpPage, url: string, opts: Websi
     const design = readWebsiteDesign(await evaluate<unknown>(DESIGN));
     if (!design) throw new Stop('failed', 'The page’s design could not be read.');
     design.page.revealed = Math.round(Number(revealed) || 0);
-    if (design.page.revealed < design.page.height) notes.push(`The page is ${design.page.height} px tall; it was scrolled through to ${design.page.revealed} px.`);
+    if (design.page.revealed < design.page.height)
+      notes.push(`The page is ${design.page.height} px tall; it was scrolled through to ${design.page.revealed} px.`);
     let picture: WebsitePicture | null = null;
     if (opts.picture !== false) {
       try {
@@ -565,12 +578,15 @@ export async function inspectWebsitePage(page: CdpPage, url: string, opts: Websi
         if (!picture) notes.push('The picture of the page came out too large to attach.');
       } catch (e) {
         if (opts.signal?.aborted) throw e;
-        notes.push(e instanceof Stop && e.reason === 'timeout' ? 'There was no time left to picture the page.' : 'The page could not be pictured.');
+        notes.push(
+          e instanceof Stop && e.reason === 'timeout' ? 'There was no time left to picture the page.' : 'The page could not be pictured.'
+        );
       }
     }
     return { ok: true, url: d.url, status: d.status, design, picture, notes };
   } catch (e) {
-    if (e instanceof Stop) return { ok: false, reason: e.reason, message: e.message, ...(doc ? { url: (doc as { url: string }).url } : {}) };
+    if (e instanceof Stop)
+      return { ok: false, reason: e.reason, message: e.message, ...(doc ? { url: (doc as { url: string }).url } : {}) };
     return { ok: false, reason: 'failed', message: `The page could not be inspected: ${e instanceof Error ? e.message : String(e)}` };
   } finally {
     clearTimeout(timer);
@@ -593,11 +609,20 @@ async function pictureOf(page: CdpPage, race: <T>(p: Promise<T>) => Promise<T>, 
     [fit, 65],
     [fit * 0.75, 45]
   ]) {
-    const shot = (await race(page.send('Page.captureScreenshot', { format: 'jpeg', quality, captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width: VIEW_WIDTH, height: shows, scale } }))) as { data: string };
+    const shot = (await race(
+      page.send('Page.captureScreenshot', {
+        format: 'jpeg',
+        quality,
+        captureBeyondViewport: true,
+        fromSurface: true,
+        clip: { x: 0, y: 0, width: VIEW_WIDTH, height: shows, scale }
+      })
+    )) as { data: string };
     const jpeg = Buffer.from(shot.data, 'base64');
     const size = jpegSize(jpeg);
     if (!size) throw new Stop('failed', 'The picture could not be read.');
-    if (jpeg.length <= PICTURE_MAX_BYTES && size.width <= PICTURE_MAX_WIDTH && size.height <= PICTURE_MAX_HEIGHT) return { mediaType: 'image/jpeg', data: shot.data, width: size.width, height: size.height, bytes: jpeg.length, shows };
+    if (jpeg.length <= PICTURE_MAX_BYTES && size.width <= PICTURE_MAX_WIDTH && size.height <= PICTURE_MAX_HEIGHT)
+      return { mediaType: 'image/jpeg', data: shot.data, width: size.width, height: size.height, bytes: jpeg.length, shows };
   }
   return null;
 }

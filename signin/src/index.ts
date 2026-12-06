@@ -48,12 +48,19 @@ export default {
       // by the runtime's error page. Nothing about the request or the error is kept.
       // A browser arriving at a callback is shown the sign-in page that says so, not the app's JSON.
       const provider = callbackProvider(request);
-      routed = { response: provider ? callbackPage(500, 'unavailable', PROVIDER_NAMES[provider]) : json(500, { error: 'unavailable' }), outcome: 'request:failed' };
+      routed = {
+        response: provider ? callbackPage(500, 'unavailable', PROVIDER_NAMES[provider]) : json(500, { error: 'unavailable' }),
+        outcome: 'request:failed'
+      };
     }
     const { response, outcome } = routed;
     if (outcome) {
       try {
-        ctx.waitUntil(outcomeCounts(env).add(outcome).catch(() => {}));
+        ctx.waitUntil(
+          outcomeCounts(env)
+            .add(outcome)
+            .catch(() => {})
+        );
       } catch {
         // A count is best effort; it never changes the answer.
       }
@@ -74,11 +81,15 @@ async function route(request: Request, env: Env): Promise<Routed> {
   if (pinned === false) {
     // Misconfigured: refused, but a browser arriving at a callback is shown the sign-in page that says so.
     const provider = callbackProvider(request);
-    return { response: provider ? callbackPage(503, 'unavailable', PROVIDER_NAMES[provider]) : json(503, { error: 'provider_unavailable' }), outcome: null };
+    return {
+      response: provider ? callbackPage(503, 'unavailable', PROVIDER_NAMES[provider]) : json(503, { error: 'provider_unavailable' }),
+      outcome: null
+    };
   }
   if (pinned && url.origin !== pinned) return { response: json(404, { error: 'not_found' }), outcome: null };
   // Codes, verifiers and tokens never cross plain HTTP, except on this machine for local runs.
-  if (url.protocol !== 'https:' && !isLoopbackName(url.hostname)) return { response: json(403, { error: 'insecure_transport' }), outcome: 'request:insecure_transport' };
+  if (url.protocol !== 'https:' && !isLoopbackName(url.hostname))
+    return { response: json(403, { error: 'insecure_transport' }), outcome: 'request:insecure_transport' };
   const origin = pinned ?? url.origin;
 
   if (url.pathname === SIGNIN_START_PATH) return appRoute(request, env, 'start', env.START_LIMITER, (body) => start(body, env, origin));
@@ -95,7 +106,8 @@ function withPrivacyHeaders(response: Response): Response {
   headers.set('cache-control', 'no-store');
   headers.set('referrer-policy', 'no-referrer');
   headers.set('x-content-type-options', 'nosniff');
-  if (!headers.has('content-security-policy')) headers.set('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  if (!headers.has('content-security-policy'))
+    headers.set('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   return new Response(response.body, { status: response.status, headers });
 }
 
@@ -112,7 +124,13 @@ function refuse(route: string, status: number, error: SignInError, headers: Reco
  * so a page can't start or finish an attempt in the visitor's name. They take a small JSON body and are limited per
  * client address.
  */
-async function appRoute(request: Request, env: Env, name: 'start' | 'exchange', limiter: RateLimit, handle: (body: Record<string, unknown>) => Promise<Routed>): Promise<Routed> {
+async function appRoute(
+  request: Request,
+  env: Env,
+  name: 'start' | 'exchange',
+  limiter: RateLimit,
+  handle: (body: Record<string, unknown>) => Promise<Routed>
+): Promise<Routed> {
   if (request.headers.has('origin') || request.headers.has('sec-fetch-site')) return refuse(name, 403, 'browser_request');
   if (request.method !== 'POST') return refuse(name, 405, 'invalid_request', { allow: 'POST' });
   const { success } = await limiter.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' });
@@ -133,7 +151,13 @@ async function appRoute(request: Request, env: Env, name: 'start' | 'exchange', 
 async function start(body: Record<string, unknown>, env: Env, origin: string): Promise<Routed> {
   const { provider, port, codeChallenge, codeChallengeMethod } = body;
   if (!isSignInProvider(provider)) return refuse('start', 400, 'unsupported_provider');
-  if (!isLoopbackPort(port) || codeChallengeMethod !== 'S256' || typeof codeChallenge !== 'string' || !PKCE_CHALLENGE_RE.test(codeChallenge)) return refuse('start', 400, 'invalid_request');
+  if (
+    !isLoopbackPort(port) ||
+    codeChallengeMethod !== 'S256' ||
+    typeof codeChallenge !== 'string' ||
+    !PKCE_CHALLENGE_RE.test(codeChallenge)
+  )
+    return refuse('start', 400, 'invalid_request');
   // A Shopify sign-in is for one store, named by its own myshopify.com host; no other provider takes one.
   const shop = provider === 'shopify' ? shopifyShop(body.shop) : null;
   if (provider === 'shopify' ? shop === null : 'shop' in body) return refuse('start', 400, 'invalid_request');
@@ -145,7 +169,11 @@ async function start(body: Record<string, unknown>, env: Env, origin: string): P
   const expiresAt = Date.now() + attemptTtlMs(env);
   const created = await attempt(env, state).create({ provider, port, codeChallenge, redirectUri, shop, expiresAt, codeHash: null });
   if (!created) return refuse('start', 503, 'provider_unavailable');
-  const answer: SignInStartResponse = { state, authorizeUrl: authorizeUrl(provider, shop, { clientId: credentials.clientId, redirectUri, state, codeChallenge }), expiresAt };
+  const answer: SignInStartResponse = {
+    state,
+    authorizeUrl: authorizeUrl(provider, shop, { clientId: credentials.clientId, redirectUri, state, codeChallenge }),
+    expiresAt
+  };
   return { response: json(200, answer), outcome: 'start:ok' };
 }
 
@@ -155,7 +183,10 @@ async function start(body: Record<string, unknown>, env: Env, origin: string): P
  */
 async function callback(request: Request, env: Env, url: URL, provider: SignInProvider): Promise<Routed> {
   const name = PROVIDER_NAMES[provider];
-  const page = (status: number, outcome: string, kind: CallbackPage, headers: Record<string, string> = {}): Routed => ({ response: callbackPage(status, kind, name, headers), outcome: `callback:${outcome}` });
+  const page = (status: number, outcome: string, kind: CallbackPage, headers: Record<string, string> = {}): Routed => ({
+    response: callbackPage(status, kind, name, headers),
+    outcome: `callback:${outcome}`
+  });
   if (request.method !== 'GET') return page(405, 'invalid_request', 'not-redirect', { allow: 'GET' });
   const { success } = await env.CALLBACK_LIMITER.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' });
   if (!success) return page(429, 'rate_limited', 'rate-limited', { 'retry-after': '60' });
@@ -167,7 +198,8 @@ async function callback(request: Request, env: Env, url: URL, provider: SignInPr
   const error = params.get('error');
   const code = params.get('code');
   // Either a code or a denial, never both or neither, and never an empty denial.
-  const malformed = error === null ? code === null || !AUTHORIZATION_CODE_RE.test(code) : code !== null || !/^[\x21-\x7e]{1,64}$/.test(error);
+  const malformed =
+    error === null ? code === null || !AUTHORIZATION_CODE_RE.test(code) : code !== null || !/^[\x21-\x7e]{1,64}$/.test(error);
   if (malformed) return page(400, 'invalid_request', 'malformed');
 
   // Shopify signs its callback with the client secret and names the store it came from. Every Shopify callback, a
@@ -190,7 +222,8 @@ async function callback(request: Request, env: Env, url: URL, provider: SignInPr
     // claims are bounded by attempts, which are rate-limited. Claims are per provider, so one provider's callback can't
     // claim, and so burn, a code another provider issued.
     result = await stub.awaitsCallback(provider, shop);
-    if (result.ok && !(await env.CODES.get(env.CODES.idFromName(`${provider}:${codeHash}`)).claim())) result = { ok: false, reason: 'replayed' };
+    if (result.ok && !(await env.CODES.get(env.CODES.idFromName(`${provider}:${codeHash}`)).claim()))
+      result = { ok: false, reason: 'replayed' };
     if (result.ok) result = await stub.callback(provider, shop, codeHash);
   } else {
     result = await stub.deny(provider, shop);
@@ -201,20 +234,32 @@ async function callback(request: Request, env: Env, url: URL, provider: SignInPr
   }
   const target = new URL(loopbackCallbackUrl(provider, result.port));
   // A provider's denial reaches the app as one fixed value, never the provider's own text.
-  target.search = new URLSearchParams(error === null ? { code: code!, state } : { error: error === 'access_denied' ? 'access_denied' : 'server_error', state }).toString();
-  return { response: new Response(null, { status: 302, headers: { location: target.toString() } }), outcome: error === null ? 'callback:redirected' : 'callback:denied' };
+  target.search = new URLSearchParams(
+    error === null ? { code: code!, state } : { error: error === 'access_denied' ? 'access_denied' : 'server_error', state }
+  ).toString();
+  return {
+    response: new Response(null, { status: 302, headers: { location: target.toString() } }),
+    outcome: error === null ? 'callback:redirected' : 'callback:denied'
+  };
 }
 
 async function exchange(body: Record<string, unknown>, env: Env): Promise<Routed> {
   const { provider, state, code, codeVerifier } = body;
   if (!isSignInProvider(provider)) return refuse('exchange', 400, 'unsupported_provider');
   if (typeof state !== 'string' || !SIGNIN_STATE_RE.test(state)) return refuse('exchange', 400, 'invalid_state');
-  if (typeof code !== 'string' || !AUTHORIZATION_CODE_RE.test(code) || typeof codeVerifier !== 'string' || !PKCE_VERIFIER_RE.test(codeVerifier)) return refuse('exchange', 400, 'invalid_request');
+  if (
+    typeof code !== 'string' ||
+    !AUTHORIZATION_CODE_RE.test(code) ||
+    typeof codeVerifier !== 'string' ||
+    !PKCE_VERIFIER_RE.test(codeVerifier)
+  )
+    return refuse('exchange', 400, 'invalid_request');
   const credentials = providerCredentials(provider, env);
   if (!credentials) return refuse('exchange', 503, 'provider_unavailable');
 
   const result = await attempt(env, state).exchange(provider, await sha256(code), await sha256(codeVerifier));
-  if (!result.ok) return refuse('exchange', 400, result.reason === 'unknown' || result.reason === 'wrong_provider' ? 'invalid_state' : 'invalid_grant');
+  if (!result.ok)
+    return refuse('exchange', 400, result.reason === 'unknown' || result.reason === 'wrong_provider' ? 'invalid_state' : 'invalid_grant');
   const token = await exchangeCode(provider, result.shop, credentials, code, codeVerifier, result.redirectUri);
   if (!token.ok) return refuse('exchange', 502, 'exchange_failed');
   const answer: SignInExchangeResponse = { provider, accessToken: token.accessToken, tokenType: token.tokenType };
@@ -226,7 +271,8 @@ async function exchange(body: Record<string, unknown>, env: Env): Promise<Routed
 /** The outcome counts, for whoever holds STATS_TOKEN. Without a usable token set, the route doesn't exist. */
 async function outcomes(request: Request, env: Env): Promise<Routed> {
   const token = env.STATS_TOKEN?.trim();
-  if (!token || token.length < MIN_STATS_TOKEN_LENGTH || request.method !== 'GET') return { response: json(404, { error: 'not_found' }), outcome: null };
+  if (!token || token.length < MIN_STATS_TOKEN_LENGTH || request.method !== 'GET')
+    return { response: json(404, { error: 'not_found' }), outcome: null };
   const given = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
   if (!(await sameSecret(given, token))) return { response: json(404, { error: 'not_found' }), outcome: null };
   return { response: json(200, { counts: await outcomeCounts(env).list() }), outcome: null };
@@ -251,13 +297,60 @@ const again = (host: string) => `You can close this tab, then start signing in t
 
 /** What each page says: what happened, then what to do now. `host` is the provider's name. */
 const CALLBACK_PAGES: Record<CallbackPage, (host: string) => PageCopy> = {
-  'not-redirect': (host) => ({ title: `${host} sign-in request refused`, heading: `This address is only for signing in to ${host}`, text: 'It takes the browser back to SiteOrigin Builder after a sign-in, and has nothing to show on its own.', next: again(host), icon: 'unlink' }),
-  'rate-limited': (host) => ({ title: `${host} sign-in paused`, heading: `Too many ${host} sign-in attempts`, text: 'This network has started more sign-ins than can be taken at once, so nothing was connected.', next: `You can close this tab. Wait a minute, then start signing in to ${host} again from SiteOrigin Builder.`, icon: 'clock', tone: 'amber' }),
-  malformed: (host) => ({ title: `${host} sign-in link not valid`, heading: `This ${host} sign-in link isn’t valid`, text: 'It’s missing information or carries values that don’t belong, so nothing was connected.', next: again(host), icon: 'unlink', tone: 'amber' }),
-  unavailable: (host) => ({ title: `${host} sign-in unavailable`, heading: `Signing in to ${host} isn’t available right now`, text: 'Something went wrong on SiteOrigin’s side, so nothing was connected.', next: `You can close this tab, then try again in a few minutes from SiteOrigin Builder.`, icon: 'alert', tone: 'red' }),
-  used: (host) => ({ title: `${host} sign-in link used`, heading: `This ${host} sign-in link was already used`, text: 'Each sign-in link works once.', next: `Check your ${host} connection in SiteOrigin Builder. If it isn’t connected, start signing in again there.`, icon: 'clock' }),
-  'wrong-shop': () => ({ title: 'Shopify sign-in from another store', heading: 'This Shopify sign-in came back from a different store', text: 'Shopify sent it back from another store address than the one it started with, so nothing was connected.', next: 'You can close this tab, then start signing in again from SiteOrigin Builder with the store’s original myshopify.com address.', icon: 'unlink', tone: 'amber' }),
-  expired: (host) => ({ title: `${host} sign-in ended`, heading: `This ${host} sign-in link isn’t active`, text: 'It doesn’t match a sign-in that’s still waiting. Sign-ins end after a few minutes, so nothing was connected.', next: again(host), icon: 'clock', tone: 'amber' })
+  'not-redirect': (host) => ({
+    title: `${host} sign-in request refused`,
+    heading: `This address is only for signing in to ${host}`,
+    text: 'It takes the browser back to SiteOrigin Builder after a sign-in, and has nothing to show on its own.',
+    next: again(host),
+    icon: 'unlink'
+  }),
+  'rate-limited': (host) => ({
+    title: `${host} sign-in paused`,
+    heading: `Too many ${host} sign-in attempts`,
+    text: 'This network has started more sign-ins than can be taken at once, so nothing was connected.',
+    next: `You can close this tab. Wait a minute, then start signing in to ${host} again from SiteOrigin Builder.`,
+    icon: 'clock',
+    tone: 'amber'
+  }),
+  malformed: (host) => ({
+    title: `${host} sign-in link not valid`,
+    heading: `This ${host} sign-in link isn’t valid`,
+    text: 'It’s missing information or carries values that don’t belong, so nothing was connected.',
+    next: again(host),
+    icon: 'unlink',
+    tone: 'amber'
+  }),
+  unavailable: (host) => ({
+    title: `${host} sign-in unavailable`,
+    heading: `Signing in to ${host} isn’t available right now`,
+    text: 'Something went wrong on SiteOrigin’s side, so nothing was connected.',
+    next: `You can close this tab, then try again in a few minutes from SiteOrigin Builder.`,
+    icon: 'alert',
+    tone: 'red'
+  }),
+  used: (host) => ({
+    title: `${host} sign-in link used`,
+    heading: `This ${host} sign-in link was already used`,
+    text: 'Each sign-in link works once.',
+    next: `Check your ${host} connection in SiteOrigin Builder. If it isn’t connected, start signing in again there.`,
+    icon: 'clock'
+  }),
+  'wrong-shop': () => ({
+    title: 'Shopify sign-in from another store',
+    heading: 'This Shopify sign-in came back from a different store',
+    text: 'Shopify sent it back from another store address than the one it started with, so nothing was connected.',
+    next: 'You can close this tab, then start signing in again from SiteOrigin Builder with the store’s original myshopify.com address.',
+    icon: 'unlink',
+    tone: 'amber'
+  }),
+  expired: (host) => ({
+    title: `${host} sign-in ended`,
+    heading: `This ${host} sign-in link isn’t active`,
+    text: 'It doesn’t match a sign-in that’s still waiting. Sign-ins end after a few minutes, so nothing was connected.',
+    next: again(host),
+    icon: 'clock',
+    tone: 'amber'
+  })
 };
 
 /**
@@ -271,7 +364,8 @@ function callbackPage(status: number, kind: CallbackPage, host: string, headers:
     status,
     headers: {
       'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      'content-security-policy':
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       ...headers
     }
   });

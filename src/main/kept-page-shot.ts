@@ -14,7 +14,8 @@ import type { CdpPage } from './review-shot';
 import { pngSize } from './review-shot';
 import { KEPT_MAX_BYTES, type KeptFrame } from '@shared/kept-page';
 
-export type KeptShot = { ok: true; picture: Buffer; format: 'png' | 'jpeg'; pixelWidth: number; pixelHeight: number } | { ok: false; why: string };
+export type KeptShot =
+  { ok: true; picture: Buffer; format: 'png' | 'jpeg'; pixelWidth: number; pixelHeight: number } | { ok: false; why: string };
 
 export interface KeptShotOptions {
   /** The page's window name: a measuring frame's (MEASURING_SESSION_PREFIX). */
@@ -110,7 +111,8 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
         pending.add(id);
         break;
       case 'Network.responseReceived': {
-        if (fetches.has(id) && (p.response as { status: number }).status >= 400) failed ??= `a request of the page's answered ${(p.response as { status: number }).status}`;
+        if (fetches.has(id) && (p.response as { status: number }).status >= 400)
+          failed ??= `a request of the page's answered ${(p.response as { status: number }).status}`;
         if (!pending.has(id)) return;
         const response = p.response as { status: number; url: string };
         if (p.type === 'Document' && p.frameId === mainFrame) documentStatus = { status: response.status, url: response.url };
@@ -164,7 +166,10 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
     }
   };
   const evaluate = async <T>(expression: string): Promise<T> => {
-    const r = (await race(page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))) as { result?: { value?: T }; exceptionDetails?: { text?: string } };
+    const r = (await race(page.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }))) as {
+      result?: { value?: T };
+      exceptionDetails?: { text?: string };
+    };
     if (r.exceptionDetails) throw new Stop(`The page could not be measured: ${r.exceptionDetails.text ?? 'it threw an error'}.`);
     return r.result?.value as T;
   };
@@ -182,7 +187,15 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
   const shoot = async (format: 'png' | 'jpeg') => {
     // The canvas's zoom, applied as the picture is drawn: the page itself is laid out and painted at the screen's ratio.
     const zoom = frame.scale / frame.dpr;
-    const shot = (await race(page.send('Page.captureScreenshot', { format, ...(format === 'jpeg' ? { quality: 90 } : {}), fromSurface: true, captureBeyondViewport: false, clip: { x: 0, y: 0, width: frame.width, height: frame.height, scale: zoom } }))) as { data: string };
+    const shot = (await race(
+      page.send('Page.captureScreenshot', {
+        format,
+        ...(format === 'jpeg' ? { quality: 90 } : {}),
+        fromSurface: true,
+        captureBeyondViewport: false,
+        clip: { x: 0, y: 0, width: frame.width, height: frame.height, scale: zoom }
+      })
+    )) as { data: string };
     return Buffer.from(shot.data, 'base64');
   };
 
@@ -191,7 +204,14 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
     await race(page.send('Network.enable'));
     // The page knows from its first moment that it is measured, not the canvas (runtime/bridge/state.js `measuring`).
     await race(page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.name = ${JSON.stringify(opts.name)};` }));
-    await race(page.send('Emulation.setDeviceMetricsOverride', { width: frame.width, height: frame.height, deviceScaleFactor: frame.dpr, mobile: false }));
+    await race(
+      page.send('Emulation.setDeviceMetricsOverride', {
+        width: frame.width,
+        height: frame.height,
+        deviceScaleFactor: frame.dpr,
+        mobile: false
+      })
+    );
     await race(page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: frame.scheme }] }));
     const tree = (await race(page.send('Page.getFrameTree'))) as { frameTree: { frame: { id: string } } };
     mainFrame = tree.frameTree.frame.id;
@@ -206,7 +226,8 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
     let format: 'png' | 'jpeg' = 'png';
     let picture = await shoot('png');
     const size = pngSize(picture);
-    if (!size || Math.abs(size.width - frame.width * frame.scale) > 1 || Math.abs(size.height - frame.height * frame.scale) > 1) throw new Stop('The picture came out at another size.');
+    if (!size || Math.abs(size.width - frame.width * frame.scale) > 1 || Math.abs(size.height - frame.height * frame.scale) > 1)
+      throw new Stop('The picture came out at another size.');
     // A screen of photographs is kept as a JPEG of the same size rather than not at all.
     if (picture.length > KEPT_MAX_BYTES) {
       format = 'jpeg';
@@ -218,7 +239,10 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
     if (pending.size) throw new Stop('The page was still loading.');
     return { ok: true, picture, format, pixelWidth: size.width, pixelHeight: size.height };
   } catch (e) {
-    return { ok: false, why: e instanceof Stop ? e.message : `The page could not be pictured: ${e instanceof Error ? e.message : String(e)}` };
+    return {
+      ok: false,
+      why: e instanceof Stop ? e.message : `The page could not be pictured: ${e instanceof Error ? e.message : String(e)}`
+    };
   } finally {
     clearTimeout(timer);
     if (onAbort) opts.signal?.removeEventListener('abort', onAbort);

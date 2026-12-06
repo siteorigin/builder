@@ -51,7 +51,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -77,7 +81,15 @@ describe.skipIf(!browserInstalled)('Preview at a ready-made collection index (#3
   let errors: string[];
   const state = applyOperations(createStarterState('business', 'Test Studio', false), [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'First post', publishedAt: '2026-01-12', draft: false, body: ['Hello.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      title: 'First post',
+      publishedAt: '2026-01-12',
+      draft: false,
+      body: ['Hello.']
+    }
   ]).state;
   const homeId = state.site.homePageId;
   const home = state.pages[homeId].title;
@@ -111,10 +123,12 @@ describe.skipIf(!browserInstalled)('Preview at a ready-made collection index (#3
     expect(errors).toEqual([]);
   });
 
-  const set = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const set = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
   const place = () => page.locator('.toolbar-page .page').innerText();
   const homeGlyphs = () => page.locator('.toolbar-page .page .lucide-house').count();
-  const selectedRows = () => page.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [aria-selected="true"]')].map((r) => r.dataset.page)`);
+  const selectedRows = () =>
+    page.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [aria-selected="true"]')].map((r) => r.dataset.page)`);
   const collectionRow = () => page.locator('.pages-collection', { hasText: name });
 
   it('names the index and marks its collection, not the page under it, then the page again in Edit', async () => {

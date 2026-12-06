@@ -60,10 +60,21 @@ describe('conversation titles', () => {
 });
 
 describe('finding a conversation', () => {
-  const conv = (id: string, title: string, prompts: string[], updatedAt = '2026-11-20T09:00:00.000Z') => ({ id, title, createdAt: '2026-11-20T08:00:00.000Z', updatedAt, prompts, replies: [] as string[], changes: [] as string[] });
+  const conv = (id: string, title: string, prompts: string[], updatedAt = '2026-11-20T09:00:00.000Z') => ({
+    id,
+    title,
+    createdAt: '2026-11-20T08:00:00.000Z',
+    updatedAt,
+    prompts,
+    replies: [] as string[],
+    changes: [] as string[]
+  });
 
   it('matches every word in its title or in anything the author asked, ignoring case and accents', () => {
-    const keeper = conv('c_a', 'Homepage brief', ['Design the homepage for Café Lumière', 'Make the hero photo warmer and add a terracotta accent']);
+    const keeper = conv('c_a', 'Homepage brief', [
+      'Design the homepage for Café Lumière',
+      'Make the hero photo warmer and add a terracotta accent'
+    ]);
     expect(matchConversation(keeper, 'brief')).toMatchObject({ in: 'title', text: 'Homepage brief' });
     const found = matchConversation(keeper, 'TERRACOTTA accent');
     expect(found).toMatchObject({ in: 'prompt', text: 'Make the hero photo warmer and add a terracotta accent' });
@@ -107,7 +118,19 @@ describe('finding a conversation', () => {
     const at = '2026-11-25T10:00:00.000Z';
     const messages: ChatMessage[] = [
       { id: '1', role: 'user', text: 'Make a hero', time: at },
-      { id: '2', role: 'assistant', text: 'Done, the hero is in.', time: at, result: { status: 'completed', summary: 'Built a hero', changes: [{ label: 'Added Hero section' }], validation: [], canUndo: true } as ChatMessage['result'] }
+      {
+        id: '2',
+        role: 'assistant',
+        text: 'Done, the hero is in.',
+        time: at,
+        result: {
+          status: 'completed',
+          summary: 'Built a hero',
+          changes: [{ label: 'Added Hero section' }],
+          validation: [],
+          canUndo: true
+        } as ChatMessage['result']
+      }
     ];
     const s = summarize({ id: 'a', title: 't', createdAt: at, messages } as unknown as Conversation);
     expect(s.prompts).toEqual(['Make a hero']);
@@ -122,7 +145,19 @@ describe('finding a conversation', () => {
     const request = `Summarise ${posts} for the readers of the page we keep about our streets, then link ${lanes}`;
     const messages: ChatMessage[] = [
       { id: '1', role: 'user', text: request, time: at },
-      { id: '2', role: 'assistant', text: `Linked ${lanes}.`, time: at, result: { status: 'completed', summary: `Summarised ${posts}`, changes: [{ label: `Linked ${lanes}` }], validation: [], canUndo: true } as ChatMessage['result'] }
+      {
+        id: '2',
+        role: 'assistant',
+        text: `Linked ${lanes}.`,
+        time: at,
+        result: {
+          status: 'completed',
+          summary: `Summarised ${posts}`,
+          changes: [{ label: `Linked ${lanes}` }],
+          validation: [],
+          canUndo: true
+        } as ChatMessage['result']
+      }
     ];
     const s = summarize({ id: 'a', title: autoTitle(plainMentions(request)), createdAt: at, messages } as Conversation);
     const plain = 'Summarise @Policy Briefings for the readers of the page we keep about our streets, then link @Protected Lanes';
@@ -143,7 +178,12 @@ describe('finding a conversation', () => {
   it('reads a request ending in an ellipsis of its own as whole, not cut', () => {
     const at = '2026-11-25T10:00:00.000Z';
     const text = `${mentionToken({ kind: 'collection', collectionId: 'posts', label: 'Policy Briefings' })}…`;
-    const s = summarize({ id: 'a', title: autoTitle(plainMentions(text)), createdAt: at, messages: [{ id: '1', role: 'user', text, time: at }] } as Conversation);
+    const s = summarize({
+      id: 'a',
+      title: autoTitle(plainMentions(text)),
+      createdAt: at,
+      messages: [{ id: '1', role: 'user', text, time: at }]
+    } as Conversation);
     expect(s.title).toBe('@Policy Briefings…');
     expect(s.prompts).toEqual(['@Policy Briefings…']);
     expect(cutFromRequest(s)).toBe(false);
@@ -168,9 +208,20 @@ describe('finding a conversation', () => {
   });
 
   it('lists the conversation continued most recently first, then the one started later', () => {
-    const list = [conv('c_old', 'Started first, continued today', [], '2026-11-25T10:00:00.000Z'), conv('c_new', 'Started later, idle since', [], '2026-11-22T10:00:00.000Z')];
-    expect([...list].reverse().sort(byRecentActivity).map((c) => c.id)).toEqual(['c_old', 'c_new']);
-    const tie = [{ ...conv('c_a', 'A', [], '2026-11-22T10:00:00.000Z'), createdAt: '2026-11-20T08:00:00.000Z' }, { ...conv('c_b', 'B', [], '2026-11-22T10:00:00.000Z'), createdAt: '2026-11-21T08:00:00.000Z' }];
+    const list = [
+      conv('c_old', 'Started first, continued today', [], '2026-11-25T10:00:00.000Z'),
+      conv('c_new', 'Started later, idle since', [], '2026-11-22T10:00:00.000Z')
+    ];
+    expect(
+      [...list]
+        .reverse()
+        .sort(byRecentActivity)
+        .map((c) => c.id)
+    ).toEqual(['c_old', 'c_new']);
+    const tie = [
+      { ...conv('c_a', 'A', [], '2026-11-22T10:00:00.000Z'), createdAt: '2026-11-20T08:00:00.000Z' },
+      { ...conv('c_b', 'B', [], '2026-11-22T10:00:00.000Z'), createdAt: '2026-11-21T08:00:00.000Z' }
+    ];
     expect(tie.sort(byRecentActivity).map((c) => c.id)).toEqual(['c_b', 'c_a']);
   });
 
@@ -189,7 +240,15 @@ describe('finding a conversation', () => {
         { id: 'm_6', role: 'assistant', text: 'Odd', time: 'yesterday-ish' }
       ]
     };
-    expect(summarize(c)).toEqual({ id: 'c_s', title: 'First', createdAt: c.createdAt, updatedAt: '2026-11-24T08:00:09.000Z', prompts: ['First', 'Second'], replies: ['Done', 'Done', 'Odd'], changes: [] });
+    expect(summarize(c)).toEqual({
+      id: 'c_s',
+      title: 'First',
+      createdAt: c.createdAt,
+      updatedAt: '2026-11-24T08:00:09.000Z',
+      prompts: ['First', 'Second'],
+      replies: ['Done', 'Done', 'Odd'],
+      changes: []
+    });
   });
 });
 
@@ -221,7 +280,10 @@ describe('how the list words a conversation', () => {
     const first = matchExcerpt(matchConversation({ title: 'x', prompts: ['Terracotta everywhere, please'] }, 'terracotta')!);
     expect(first).toEqual({ before: '', hit: 'Terracotta', after: ' everywhere, please' });
     // A long tail is cut at a word, with an ellipsis.
-    const tail = matchExcerpt(matchConversation({ title: 'x', prompts: [`Terracotta ${'and more words '.repeat(10)}`] }, 'terracotta')!, 20);
+    const tail = matchExcerpt(
+      matchConversation({ title: 'x', prompts: [`Terracotta ${'and more words '.repeat(10)}`] }, 'terracotta')!,
+      20
+    );
     expect(tail.after.endsWith('…')).toBe(true);
     expect(tail.after.length).toBeLessThan(25);
   });
@@ -236,7 +298,14 @@ class Adapter implements AgentModelAdapter {
   script: ModelEvent[][] = [];
   private gates: Array<() => void> = [];
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 };
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    };
   }
   get waiting() {
     return this.gates.length > 0;
@@ -286,7 +355,13 @@ async function setup() {
       onBusyChange: () => undefined
     });
   const orch = make();
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const chatDir = join(dir, '.siteorigin', 'sessions', 'chat');
   const file = (id: string) => join(chatDir, `${id}.json`);
   const stored = (id: string) => JSON.parse(readFileSync(file(id), 'utf8')) as Conversation;
@@ -296,7 +371,14 @@ async function setup() {
     const r = await o.send(text, ctx, conv.id);
     expect(r).toMatchObject({ ok: true });
     await until(() => !o.busy, 'the request to finish');
-    await until(() => existsSync(file(conv.id)) && stored(conv.id).messages.filter((m) => m.role === 'user').at(-1)?.text === text, 'the transcript to be saved');
+    await until(
+      () =>
+        existsSync(file(conv.id)) &&
+        stored(conv.id)
+          .messages.filter((m) => m.role === 'user')
+          .at(-1)?.text === text,
+      'the transcript to be saved'
+    );
     return conv.id;
   };
   /** A conversation as an earlier session left it on disk. */
@@ -313,7 +395,14 @@ const thread = (id: string, prompts: Array<[string, string]>): Conversation => (
   createdAt: prompts[0][1],
   messages: prompts.flatMap(([text, time], i) => [
     { id: `m_${id}u${i}`, role: 'user' as const, text, time },
-    { id: `m_${id}a${i}`, role: 'assistant' as const, text: 'Done.', time, runId: `run_${id}${i}`, result: { status: 'no-changes' as const, summary: 'Done.', changes: [], validation: [], canUndo: false } }
+    {
+      id: `m_${id}a${i}`,
+      role: 'assistant' as const,
+      text: 'Done.',
+      time,
+      runId: `run_${id}${i}`,
+      result: { status: 'no-changes' as const, summary: 'Done.', changes: [], validation: [], canUndo: false }
+    }
   ])
 });
 
@@ -331,14 +420,22 @@ describe('managing conversations (#235)', () => {
     env.write(thread('c_brief1', [['Design a calm homepage for the studio', '2026-11-20T09:00:00.000Z']]));
     env.write(thread('c_brief2', [['Design a calm homepage for the bakery', '2026-11-22T09:00:00.000Z']]));
     // Started first, continued last: it leads, and it is the one that opens when none is open yet.
-    env.write(thread('c_brief0', [['Plan the gallery page', '2026-11-18T09:00:00.000Z'], ['Add captions', '2026-11-23T09:00:00.000Z']]));
+    env.write(
+      thread('c_brief0', [
+        ['Plan the gallery page', '2026-11-18T09:00:00.000Z'],
+        ['Add captions', '2026-11-23T09:00:00.000Z']
+      ])
+    );
     expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual(['c_brief0', 'c_brief2', 'c_brief1']);
     expect((await env.orch.loadConversations()).active.id).toBe('c_brief0');
     await env.orch.openConversation('c_brief1');
     await env.ask('Make the studio hero warmer');
     const { list } = await env.orch.loadConversations();
     expect(list.map((c) => c.id)).toEqual(['c_brief1', 'c_brief0', 'c_brief2']);
-    expect(list[0]).toMatchObject({ title: 'Design a calm homepage for the studio', prompts: ['Design a calm homepage for the studio', 'Make the studio hero warmer'] });
+    expect(list[0]).toMatchObject({
+      title: 'Design a calm homepage for the studio',
+      prompts: ['Design a calm homepage for the studio', 'Make the studio hero warmer']
+    });
     expect(Date.parse(list[0].updatedAt)).toBeGreaterThan(Date.parse('2026-11-24T00:00:00.000Z'));
   });
 
@@ -615,7 +712,9 @@ describe('managing conversations (#235)', () => {
     const release = hold(env.orch);
     expect((await env.orch.send('One more question', env.ctx, open)).ok).toBe(true);
     await until(() => !env.orch.busy, 'the request to finish');
-    const rm = vi.spyOn(fsPromises, 'rm').mockRejectedValueOnce(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+    const rm = vi
+      .spyOn(fsPromises, 'rm')
+      .mockRejectedValueOnce(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
     try {
       const deleting = env.orch.deleteConversation(open);
       await expect(env.orch.deleteConversation(open)).rejects.toThrow(/already being deleted/);
@@ -625,13 +724,20 @@ describe('managing conversations (#235)', () => {
       rm.mockRestore();
     }
     // The request that ended before the delete was asked for reached the disk.
-    expect(env.stored(open).messages.map((m) => m.text).filter((t, i) => i % 2 === 0)).toEqual(['Try an interview experiment', 'One more question']);
+    expect(
+      env
+        .stored(open)
+        .messages.map((m) => m.text)
+        .filter((t, i) => i % 2 === 0)
+    ).toEqual(['Try an interview experiment', 'One more question']);
   });
 
   it('a delete that fails leaves the conversation listed, open and saved, and can be tried again', async () => {
     const env = await setup();
     const open = await env.ask('Try an interview experiment');
-    const rm = vi.spyOn(fsPromises, 'rm').mockRejectedValueOnce(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+    const rm = vi
+      .spyOn(fsPromises, 'rm')
+      .mockRejectedValueOnce(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
     try {
       await expect(env.orch.deleteConversation(open)).rejects.toThrow(/EPERM/);
     } finally {
@@ -685,8 +791,28 @@ describe('managing conversations (#235)', () => {
     const env = await setup();
     const rename = { type: 'site.update', name: 'Kiln and Clay' };
     env.adapter.script.push(
-      [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 'r1', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: env.session.revision, scope: { kind: 'site', targetIds: [] }, operations: [rename] }) }] }],
-      [{ type: 'text', delta: 'Renamed the site.' }, { type: 'done', stopReason: 'end', text: 'Renamed the site.', toolCalls: [] }]
+      [
+        {
+          type: 'done',
+          stopReason: 'tool_use',
+          text: '',
+          toolCalls: [
+            {
+              id: 'r1',
+              name: 'apply_operations',
+              arguments: JSON.stringify({
+                expectedRevision: env.session.revision,
+                scope: { kind: 'site', targetIds: [] },
+                operations: [rename]
+              })
+            }
+          ]
+        }
+      ],
+      [
+        { type: 'text', delta: 'Renamed the site.' },
+        { type: 'done', stopReason: 'end', text: 'Renamed the site.', toolCalls: [] }
+      ]
     );
     const open = await env.ask('Rename the site to Kiln and Clay');
     expect(env.session.state.site.name).toBe('Kiln and Clay');
@@ -735,7 +861,11 @@ describe('a run saves the conversation it was sent in (#1122)', () => {
       const saved = env.stored(first);
       expect(saved.messages.map((m) => m.text).slice(0, 3)).toEqual(['Write an About page', 'Done.', 'And a footer']);
       expect(saved.messages).toHaveLength(4);
-      expect(saved.messages[3]).toMatchObject({ role: 'assistant', runId: r.runId, result: { status: { finishes: 'no-changes', 'is stopped': 'cancelled', fails: 'failed' }[end] } });
+      expect(saved.messages[3]).toMatchObject({
+        role: 'assistant',
+        runId: r.runId,
+        result: { status: { finishes: 'no-changes', 'is stopped': 'cancelled', fails: 'failed' }[end] }
+      });
       expect(readFileSync(env.file(other.id), 'utf8')).toBe(other.before);
     });
   }

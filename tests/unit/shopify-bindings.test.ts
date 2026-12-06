@@ -28,10 +28,33 @@ const { coreValidation } = await import('@pipeline/validate');
 const { isShopifyBinding, placeKey, shopifyBindingUses, unresolvedShopifyBindings } = await import('@engine/shopify-bindings');
 const { toolsForRun } = await import('@agent/tools');
 
-const DEMO: ShopifyConnection = { connectionId: 'shop-demo1', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
-const LIVE: ShopifyConnection = { connectionId: 'shop-live1', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef' };
-const PRODUCT: ShopifyBinding = { kind: 'product', connectionId: 'shop-demo1', id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle' };
-const COLLECTION: ShopifyBinding = { kind: 'collection', connectionId: 'shop-demo1', id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels' };
+const DEMO: ShopifyConnection = {
+  connectionId: 'shop-demo1',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
+const LIVE: ShopifyConnection = {
+  connectionId: 'shop-live1',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'harbour-lane.myshopify.com',
+  apiVersion: '2026-10',
+  publicToken: '0123456789abcdef0123456789abcdef'
+};
+const PRODUCT: ShopifyBinding = {
+  kind: 'product',
+  connectionId: 'shop-demo1',
+  id: 'gid://shopify/Product/4444',
+  handle: 'deep-orange-soy-candle'
+};
+const COLLECTION: ShopifyBinding = {
+  kind: 'collection',
+  connectionId: 'shop-demo1',
+  id: 'gid://shopify/Collection/616',
+  handle: 'earthen-glow-vessels'
+};
 
 const dirs: string[] = [];
 const open: Array<{ close: () => Promise<unknown> }> = [];
@@ -121,10 +144,22 @@ describe('the bindings in a project', () => {
 describe('the Shopify operations', () => {
   it('save only a connection that can be used, as the connection’s own settings', () => {
     const state = createStarterState('blank', 'Harbour Lane', false);
-    for (const connection of [{ ...LIVE, shopDomain: 'evil.example' }, { ...LIVE, privateToken: 'shpss_x' }, { ...DEMO, shopDomain: 'harbour-lane.myshopify.com' }, { ...LIVE, connectionId: 'Not An ID' }])
+    for (const connection of [
+      { ...LIVE, shopDomain: 'evil.example' },
+      { ...LIVE, privateToken: 'shpss_x' },
+      { ...DEMO, shopDomain: 'harbour-lane.myshopify.com' },
+      { ...LIVE, connectionId: 'Not An ID' }
+    ])
       expect(refusal(state, { type: 'shopify.connect', connection }), JSON.stringify(connection)).toMatch(/cannot be saved/);
     const saved = ok(state, { type: 'shopify.connect', connection: { ...LIVE } });
-    expect(Object.keys(saved.site.shopify!).sort()).toEqual(['apiVersion', 'connectionId', 'mode', 'provider', 'publicToken', 'shopDomain']);
+    expect(Object.keys(saved.site.shopify!).sort()).toEqual([
+      'apiVersion',
+      'connectionId',
+      'mode',
+      'provider',
+      'publicToken',
+      'shopDomain'
+    ]);
   });
 
   it('choose a product again: only that one value, only for one of the store’s, only while it is still as it was found', () => {
@@ -138,10 +173,16 @@ describe('the Shopify operations', () => {
     expect((node.props.shelves as Array<{ collection: unknown }>)[0].collection).toEqual(COLLECTION);
     expect(unresolvedShopifyBindings(remapped)).toHaveLength(2);
     // A starting value too.
-    const defaults = ok(remapped, { type: 'shopify.remapBinding', place: { definitionId: def.id, path: [prop, 'default'] }, from: PRODUCT, to });
+    const defaults = ok(remapped, {
+      type: 'shopify.remapBinding',
+      place: { definitionId: def.id, path: [prop, 'default'] },
+      from: PRODUCT,
+      to
+    });
     expect((defaults.components[def.id].properties![prop] as unknown as { default: unknown }).default).toEqual(to);
 
-    const refused = (op: Record<string, unknown>, s: ProjectState = live) => refusal(s, { type: 'shopify.remapBinding', place, from: PRODUCT, to, ...op });
+    const refused = (op: Record<string, unknown>, s: ProjectState = live) =>
+      refusal(s, { type: 'shopify.remapBinding', place, from: PRODUCT, to, ...op });
     expect(refused({ to: { ...to, connectionId: 'shop-demo1' } })).toMatch(/not from the store the site is connected to/);
     expect(refused({ to: { ...to, kind: 'collection', id: 'gid://shopify/Collection/1' } })).toMatch(/only be replaced by another product/);
     // Each of what was found is compared: the handle, the ID and the store it was chosen from.
@@ -157,7 +198,13 @@ describe('the Shopify operations', () => {
 
   it('are never offered to the AI, in a run with every operation it can have', () => {
     const { state } = demoSite();
-    const run = toolsForRun({ state, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 100000 }, codeEnabled: true, definitionOps: true });
+    const run = toolsForRun({
+      state,
+      selection: null,
+      capabilities: { toolCalling: 'native', contextWindowTokens: 100000 },
+      codeEnabled: true,
+      definitionOps: true
+    });
     const apply = JSON.stringify(run.tools.find((t) => t.name === 'apply_operations')?.parameters ?? null);
     // The run is offered operations at all, and its site settings among them; never the store's.
     expect(apply).toContain('"site.update"');
@@ -171,13 +218,23 @@ describe('the Shopify operations', () => {
     const s = await ProjectSession.create(dir, createStarterState('blank', 'Harbour Lane', false));
     open.push(s);
     const connect = { type: 'shopify.connect', connection: DEMO } as unknown as EditOperation;
-    const remap = { type: 'shopify.remapBinding', place: { definitionId: 'x', path: ['p', 'default'] }, from: PRODUCT, to: { ...PRODUCT, id: 'gid://shopify/Product/1' } } as unknown as EditOperation;
+    const remap = {
+      type: 'shopify.remapBinding',
+      place: { definitionId: 'x', path: ['p', 'default'] },
+      from: PRODUCT,
+      to: { ...PRODUCT, id: 'gid://shopify/Product/1' }
+    } as unknown as EditOperation;
     const disconnect = { type: 'shopify.disconnect' } as EditOperation;
-    const refusedHere = { ok: false, error: { code: 'SCOPE_MISMATCH', message: 'The site’s Shopify connection can only be changed in Site settings > Shopify.' } };
-    for (const op of [connect, remap, disconnect]) expect(await s.apply({ operations: [op] }, { label: 'AI', source: 'ai' }), op.type).toMatchObject(refusedHere);
+    const refusedHere = {
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH', message: 'The site’s Shopify connection can only be changed in Site settings > Shopify.' }
+    };
+    for (const op of [connect, remap, disconnect])
+      expect(await s.apply({ operations: [op] }, { label: 'AI', source: 'ai' }), op.type).toMatchObject(refusedHere);
     // From a run that is under way, whatever it says it is.
     expect(await s.beginRun('run-1')).toBeNull();
-    for (const op of [connect, remap, disconnect]) expect(await s.apply({ operations: [op] }, { label: 'AI', runId: 'run-1' }), op.type).toMatchObject(refusedHere);
+    for (const op of [connect, remap, disconnect])
+      expect(await s.apply({ operations: [op] }, { label: 'AI', runId: 'run-1' }), op.type).toMatchObject(refusedHere);
     await s.abortRun();
     expect(s.state.site.shopify).toBeUndefined();
     expect((await s.apply({ operations: [connect] }, { label: 'Connect a Shopify store', source: 'user' })).ok).toBe(true);

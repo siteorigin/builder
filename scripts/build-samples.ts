@@ -14,7 +14,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shim = pathToFileURL(join(root, 'scripts', 'samples', 'electron-shim.ts')).href;
 // Electron is not there in plain Node: the import's worker runs in this process instead (samples/electron-shim.ts).
-registerHooks({ resolve: (specifier, context, next) => (specifier === 'electron' ? { url: shim, shortCircuit: true } : next(specifier, context)) });
+registerHooks({
+  resolve: (specifier, context, next) => (specifier === 'electron' ? { url: shim, shortCircuit: true } : next(specifier, context))
+});
 
 const out = process.argv[2];
 if (!out) throw new Error('Usage: tsx scripts/build-samples.ts <output folder>');
@@ -30,7 +32,8 @@ if (!existsSync(stampFile)) throw new Error(`${stampFile} is missing: build the 
 const { commit } = JSON.parse(readFileSync(stampFile, 'utf8')) as { commit: string | null };
 // Only the entries of a folder of entries are replaced: a folder holding anything else, named by mistake, is left alone.
 const old = existsSync(out) ? readdirSync(out) : [];
-if (old.some((n) => !/^[0-9a-f]{64}\.bin$/.test(n) || !lstatSync(join(out, n)).isFile())) throw new Error(`${out} holds something other than sample photo entries: name an empty or new folder.`);
+if (old.some((n) => !/^[0-9a-f]{64}\.bin$/.test(n) || !lstatSync(join(out, n)).isFile()))
+  throw new Error(`${out} holds something other than sample photo entries: name an empty or new folder.`);
 for (const n of old) rmSync(join(out, n));
 if (!commit) {
   // The app names its build by the commit (controller.ts): without one it looks for no entries, and none are made.

@@ -16,11 +16,15 @@ let siteVisibilityScope: (site: SiteDoc) => string | undefined;
 let SiteVisibilityFields: FunctionComponent<Props>;
 
 beforeAll(async () => {
-  ({ siteVisibilityScope, SiteVisibilityFields } = (await import(/* @vite-ignore */ PATH)) as { siteVisibilityScope: typeof siteVisibilityScope; SiteVisibilityFields: typeof SiteVisibilityFields });
+  ({ siteVisibilityScope, SiteVisibilityFields } = (await import(/* @vite-ignore */ PATH)) as {
+    siteVisibilityScope: typeof siteVisibilityScope;
+    SiteVisibilityFields: typeof SiteVisibilityFields;
+  });
 });
 
 const site = (extra: Partial<SiteDoc>) => ({ language: 'en', pageOrder: [], ...extra }) as unknown as SiteDoc;
-const shown = (extra: Partial<SiteDoc>) => renderToStaticMarkup(createElement(SiteVisibilityFields, { site: site(extra), onChange: () => {} }));
+const shown = (extra: Partial<SiteDoc>) =>
+  renderToStaticMarkup(createElement(SiteVisibilityFields, { site: site(extra), onChange: () => {} }));
 
 describe('Site visibility', () => {
   it('names the state in its closed heading only while the site is held or hidden', () => {
@@ -31,15 +35,26 @@ describe('Site visibility', () => {
   });
 
   it('offers who can see the site, with the holding page’s title and message only while it is held', () => {
-    const radios = (html: string) => [...html.matchAll(/<button[^>]*role="radio"[^>]*aria-checked="(true|false)"[^>]*>.*?data-label="([^"]+)"/g)].map((m) => [m[2], m[1]]);
+    const radios = (html: string) =>
+      [...html.matchAll(/<button[^>]*role="radio"[^>]*aria-checked="(true|false)"[^>]*>.*?data-label="([^"]+)"/g)].map((m) => [m[2], m[1]]);
     const open = shown({});
     expect(open).toContain('Who can see the site');
     expect(open).toContain('id="site-visibility-mode"');
-    expect(radios(open)).toEqual([['Public', 'true'], ['Coming soon', 'false'], ['Maintenance', 'false'], ['Password protected', 'false']]);
+    expect(radios(open)).toEqual([
+      ['Public', 'true'],
+      ['Coming soon', 'false'],
+      ['Maintenance', 'false'],
+      ['Password protected', 'false']
+    ]);
     expect(open).toContain('Once published, visitors see the whole website.');
     expect(open).not.toContain('data-testid="site-holding-page"');
     const held = shown({ visibility: 'maintenance', holdingPage: { title: 'Back on Monday' } });
-    expect(radios(held)).toEqual([['Public', 'false'], ['Coming soon', 'false'], ['Maintenance', 'true'], ['Password protected', 'false']]);
+    expect(radios(held)).toEqual([
+      ['Public', 'false'],
+      ['Coming soon', 'false'],
+      ['Maintenance', 'true'],
+      ['Password protected', 'false']
+    ]);
     expect(held).toContain('data-testid="site-holding-page"');
     expect(held).toMatch(/id="site-holding-title"[^>]*value="Back on Monday"|value="Back on Monday"[^>]*id="site-holding-title"/);
     // The message left to the default shows it as its placeholder.
@@ -50,11 +65,17 @@ describe('Site visibility', () => {
   it('says in Maintenance whether search engines are told the site is coming back where it is delivered (#2617)', () => {
     const note = (html: string) => html.match(/data-testid="site-maintenance-signal"[^>]*>([^<]*)</)?.[1];
     // A static site can never send it.
-    expect(note(shown({ visibility: 'maintenance' }))).toContain('search engines get no “come back later” signal: a static site can’t answer HTTP 503');
+    expect(note(shown({ visibility: 'maintenance' }))).toContain(
+      'search engines get no “come back later” signal: a static site can’t answer HTTP 503'
+    );
     // A full site sends it as a Node.js server or on Cloudflare Workers, and not on Vercel or Netlify.
     const full = note(shown({ visibility: 'maintenance', deployTarget: 'node' }))!;
-    expect(full).toContain('Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After, which asks search engines to come back later');
-    expect(full).toContain('Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.');
+    expect(full).toContain(
+      'Exported as a Node.js server or published to Cloudflare Workers, every address answers HTTP 503 with Retry-After, which asks search engines to come back later'
+    );
+    expect(full).toContain(
+      'Published to Vercel or Netlify, visitors see the holding page, but search engines get no “come back later” signal.'
+    );
     // Coming soon and Public say nothing of it.
     expect(note(shown({ visibility: 'coming-soon' }))).toBeUndefined();
     expect(note(shown({ visibility: 'coming-soon', deployTarget: 'node' }))).toBeUndefined();
@@ -74,19 +95,31 @@ describe('Site visibility', () => {
   it('while Password protected, takes the password, says where it is checked, and keeps the lock page’s text (#2618)', () => {
     expect(siteVisibilityScope(site({ visibility: 'password' }))).toBe('Password protected');
     const html = shown({ visibility: 'password' });
-    expect(html).toContain('Once published, visitors see a lock page at every address until they enter the password, then the whole website.');
+    expect(html).toContain(
+      'Once published, visitors see a lock page at every address until they enter the password, then the whole website.'
+    );
     expect(html).toContain('Lock page');
     expect(html).toContain('data-testid="site-password"');
-    expect(html).toMatch(/<input[^>]*type="password"[^>]*autoComplete="new-password"|<input[^>]*autocomplete="new-password"[^>]*type="password"|type="password"/);
-    expect(html).toContain('No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.');
+    expect(html).toMatch(
+      /<input[^>]*type="password"[^>]*autoComplete="new-password"|<input[^>]*autocomplete="new-password"[^>]*type="password"|type="password"/
+    );
+    expect(html).toContain(
+      'No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.'
+    );
     expect(html).toContain('placeholder="This site is private"');
     // A static site is told Pages checks the password, and what that costs (#2619), and that anywhere else it is plain
     // files the host has to protect (#2620, #3101).
     const note = (h: string) => h.match(/data-testid="site-password-note"[^>]*>([^<]*)</)?.[1];
-    expect(note(html)).toContain('Published to Cloudflare Pages, or exported for Cloudflare Pages and uploaded there, the website asks for the password before it sends any page or file');
+    expect(note(html)).toContain(
+      'Published to Cloudflare Pages, or exported for Cloudflare Pages and uploaded there, the website asks for the password before it sends any page or file'
+    );
     expect(note(html)).toContain('Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers');
     expect(note(html)).toContain('Anywhere else a static website is plain files that check no password');
-    const set = shown({ visibility: 'password', deployTarget: 'node', password: { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } });
+    const set = shown({
+      visibility: 'password',
+      deployTarget: 'node',
+      password: { iterations: 100000, salt: 'AAAAAAAAAAAAAAAAAAAAAA', hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }
+    });
     expect(set).toContain('A password is set. Enter a new one to change it.');
     expect(set).not.toContain('AAAAAAAAAAAAAAAAAAAAAA');
     expect(set).toContain('asks for the password before it sends any page, file or API endpoint');
@@ -114,10 +147,18 @@ describe('Site visibility', () => {
   });
 
   it('keeps the AI agents’ index summary editable while the site is hidden, without a file to preview', async () => {
-    const { AgentDiscoveryFields } = (await import(/* @vite-ignore */ AGENTS_PATH)) as { AgentDiscoveryFields: FunctionComponent<{ state: ProjectState; onChange: () => unknown }> };
+    const { AgentDiscoveryFields } = (await import(/* @vite-ignore */ AGENTS_PATH)) as {
+      AgentDiscoveryFields: FunctionComponent<{ state: ProjectState; onChange: () => unknown }>;
+    };
     const { createStarterState } = await import('@catalogue/starters');
     const state = createStarterState('blank', 'Hidden studio', false);
-    const html = (noindex: boolean) => renderToStaticMarkup(createElement(AgentDiscoveryFields, { state: { ...state, site: { ...state.site, llmsTxt: true, ...(noindex ? { noindex: true } : {}) } }, onChange: () => {} }));
+    const html = (noindex: boolean) =>
+      renderToStaticMarkup(
+        createElement(AgentDiscoveryFields, {
+          state: { ...state, site: { ...state.site, llmsTxt: true, ...(noindex ? { noindex: true } : {}) } },
+          onChange: () => {}
+        })
+      );
     expect(html(false)).toContain('Index summary');
     expect(html(false)).toContain('The file as written');
     expect(html(true)).toContain('Index summary');
@@ -135,6 +176,8 @@ describe('Site visibility', () => {
       expect(html, deployTarget).toContain('data-testid="password-host-netlify"');
       expect(note(html), deployTarget).toContain('only the host’s own protection can check one');
     }
-    expect(shown({ visibility: 'password', deployTarget: 'node' })).toContain('No password is set yet: the site can’t be exported until one is.');
+    expect(shown({ visibility: 'password', deployTarget: 'node' })).toContain(
+      'No password is set yet: the site can’t be exported until one is.'
+    );
   });
 });

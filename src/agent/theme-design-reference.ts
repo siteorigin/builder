@@ -25,7 +25,8 @@ export function designReferenceScale(contextWindowTokens: number): number {
   return Math.min(1, Math.max(1 / 3, contextWindowTokens / 64_000));
 }
 
-const allowance = (key: keyof typeof REFERENCE_ALLOWANCE, scale = 1) => Math.floor(REFERENCE_ALLOWANCE[key] * Math.min(1, Math.max(1 / 3, scale)));
+const allowance = (key: keyof typeof REFERENCE_ALLOWANCE, scale = 1) =>
+  Math.floor(REFERENCE_ALLOWANCE[key] * Math.min(1, Math.max(1 / 3, scale)));
 
 /**
  * The released source of a theme's code component that any run may read as a design reference, or null. Only the
@@ -123,7 +124,13 @@ export function declaredVars(css: string): { name: string; value: string; where:
     else if (ch === ')') depth = Math.max(0, depth - 1);
     else if (depth) continue;
     else if (ch === '{') {
-      stack.push(css.slice(mark, i).replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/\s+/g, ' '));
+      stack.push(
+        css
+          .slice(mark, i)
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .trim()
+          .replace(/\s+/g, ' ')
+      );
       mark = i + 1;
     } else if (ch === '}' || ch === ';') {
       // A comment between the name and its colon is no part of either.
@@ -195,7 +202,13 @@ const PLACEMENT_CUT = 'Some of its choices are too long to show here (leftOut): 
  * it takes from the component's defaults), the variant options chosen, and its style overrides by part, for the whole
  * list and per item, within `room`.
  */
-export function placementChoices(state: ProjectState, def: ComponentDefinition, n: InstanceNode, owner?: OwnerRef, room: number = REFERENCE_ALLOWANCE.placement): Record<string, unknown> {
+export function placementChoices(
+  state: ProjectState,
+  def: ComponentDefinition,
+  n: InstanceNode,
+  owner?: OwnerRef,
+  room: number = REFERENCE_ALLOWANCE.placement
+): Record<string, unknown> {
   const inherits = inheritedProps(def, n.props);
   const out: Record<string, unknown> = {
     nodeId: n.id.slice(0, 80),
@@ -209,7 +222,12 @@ export function placementChoices(state: ProjectState, def: ComponentDefinition, 
   };
   const fitted = fitPlacement(out, room);
   if (JSON.stringify(fitted).length <= room) return fitted;
-  return { nodeId: n.id.slice(0, 80), ...(owner ? { owner } : {}), leftOut: ['all'], note: 'Its choices are too long to show here: inspect_element reads them whole.' };
+  return {
+    nodeId: n.id.slice(0, 80),
+    ...(owner ? { owner } : {}),
+    leftOut: ['all'],
+    note: 'Its choices are too long to show here: inspect_element reads them whole.'
+  };
 }
 
 /**
@@ -225,10 +243,19 @@ export function themeDesignReference(
 ) {
   const { markup, css } = splitComponentSource(released.source);
   const sections = { markup: () => markup, css: () => css, tokens: () => referencedTokens(state, css).join('\n') };
-  if (opts.section) return { definitionId: def.id, kind: 'code', [opts.section]: textPage(sections[opts.section](), opts.offset ?? 0, allowance(opts.section, opts.scale)) };
-  const readOnly = 'A read-only reference of how this theme section is built, for a design of your own like it: theme code cannot be changed here.';
-  const paging = 'A section whose next is a number goes on: read_component again with structure, section ("markup", "css" or "tokens") and offset = that next.';
-  const older = released.differs ? ' The copy this project has installed differs from the theme\'s release (an older version): this shows the release.' : '';
+  if (opts.section)
+    return {
+      definitionId: def.id,
+      kind: 'code',
+      [opts.section]: textPage(sections[opts.section](), opts.offset ?? 0, allowance(opts.section, opts.scale))
+    };
+  const readOnly =
+    'A read-only reference of how this theme section is built, for a design of your own like it: theme code cannot be changed here.';
+  const paging =
+    'A section whose next is a number goes on: read_component again with structure, section ("markup", "css" or "tokens") and offset = that next.';
+  const older = released.differs
+    ? " The copy this project has installed differs from the theme's release (an older version): this shows the release."
+    : '';
   return {
     definitionId: def.id,
     kind: 'code',
@@ -236,6 +263,8 @@ export function themeDesignReference(
     markup: textPage(markup, 0, allowance('markup', opts.scale)),
     css: textPage(css, 0, allowance('css', opts.scale)),
     tokens: textPage(sections.tokens(), 0, allowance('tokens', opts.scale)),
-    ...(opts.placement ? { placement: placementChoices(state, def, opts.placement.node, opts.placement.owner, allowance('placement', opts.scale)) } : {})
+    ...(opts.placement
+      ? { placement: placementChoices(state, def, opts.placement.node, opts.placement.owner, allowance('placement', opts.scale)) }
+      : {})
   };
 }

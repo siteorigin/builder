@@ -26,7 +26,10 @@ export function RenameOffer() {
   const arrived = !!offer && snap?.workspaceKey === offer.opening && snap.revision >= offer.revision;
   const page = arrived && Object.hasOwn(snap!.state.pages, offer!.pageId) ? snap!.state.pages[offer!.pageId] : undefined;
   const live = !!page && page.title === offer?.to;
-  const found = useMemo(() => (offer && snap && live ? renameLabels(snap.state, offer.pageId, offer.also ? [offer.from, offer.also] : offer.from) : []), [offer, snap, live]);
+  const found = useMemo(
+    () => (offer && snap && live ? renameLabels(snap.state, offer.pageId, offer.also ? [offer.from, offer.also] : offer.from) : []),
+    [offer, snap, live]
+  );
   // Once the project shows the rename, the offer lasts while it has something to offer and the page keeps that name: a
   // label written later with the old name is the author's own, and a page renamed again (or the rename undone) has
   // moved on, so neither brings this card back.
@@ -76,7 +79,10 @@ export function RenameOffer() {
         <span className="rename-offer-title" id={`${id}-title`}>
           {one ? 'Update the label' : 'Update labels'} to “{offer.to}”?
         </span>
-        <span className="rename-offer-why" role="status">{`The page was renamed, but ${one ? 'this still says' : 'these still say'} ${[...new Set(found.map((l) => `“${l.text}”`))].join(' or ')}:`}</span>
+        <span
+          className="rename-offer-why"
+          role="status"
+        >{`The page was renamed, but ${one ? 'this still says' : 'these still say'} ${[...new Set(found.map((l) => `“${l.text}”`))].join(' or ')}:`}</span>
         <ul className="rename-offer-list">
           {places.map(({ where, labels }) => {
             const count = labels.filter((l) => ticked(l.key, l.preselect)).length;

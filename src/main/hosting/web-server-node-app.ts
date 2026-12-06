@@ -22,7 +22,13 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
-import { nodeVersionMeets, WEB_SERVER_STARTUP_FILE, webServerAppAddress, type WebServerExistingApp, type WebServerNodeVersion } from '@shared/web-server-app';
+import {
+  nodeVersionMeets,
+  WEB_SERVER_STARTUP_FILE,
+  webServerAppAddress,
+  type WebServerExistingApp,
+  type WebServerNodeVersion
+} from '@shared/web-server-app';
 import {
   appFolderMissingMessage,
   CommandRefused,
@@ -44,7 +50,15 @@ import {
   type WebServerTarget
 } from './web-server';
 import type { WebServerLog } from './web-server-log';
-import { jsonIn, PROBE_TIMEOUTS, probeWebServer, readSelectorAnswer, SELECTOR_CHECK, SELECTOR_MAX_BYTES, type HostProbe } from './web-server-probe';
+import {
+  jsonIn,
+  PROBE_TIMEOUTS,
+  probeWebServer,
+  readSelectorAnswer,
+  SELECTOR_CHECK,
+  SELECTOR_MAX_BYTES,
+  type HostProbe
+} from './web-server-probe';
 
 /** What the build needs of the app it is published to: where it is, the address it answers at, the file it starts from and the Node.js it runs on. */
 export interface NodeAppWanted {
@@ -96,11 +110,21 @@ export interface NodeAppProgress {
   sent: { version: string | null; startupFile: boolean; address: boolean };
 }
 
-export const nodeAppProgress = (): NodeAppProgress => ({ created: null, refused: false, going: null, sent: { version: null, startupFile: false, address: false } });
+export const nodeAppProgress = (): NodeAppProgress => ({
+  created: null,
+  refused: false,
+  going: null,
+  sent: { version: null, startupFile: false, address: false }
+});
 
 /** Whether `app` is just as Builder creates the app `wanted` names on Node.js `major`. */
 const asCreated = (app: WebServerExistingApp, wanted: NodeAppWanted, major: string | null): boolean =>
-  major !== null && app.version?.split('.')[0] === major && app.startupFile === wanted.startupFile && app.domain?.toLowerCase() === wanted.domain && app.path === wanted.path && app.mode === 'production';
+  major !== null &&
+  app.version?.split('.')[0] === major &&
+  app.startupFile === wanted.startupFile &&
+  app.domain?.toLowerCase() === wanted.domain &&
+  app.path === wanted.path &&
+  app.mode === 'production';
 
 /** Whether Builder sets up the app at this host itself, and if so what the selector offers and lists there. */
 export type NodeAppHost =
@@ -132,13 +156,19 @@ const quotable = (value: string): boolean => !/['!\\\u0000-\u001f\u007f]/.test(v
  */
 export function nodeAppHost(probe: HostProbe, folder: string, wanted: NodeAppWanted): NodeAppHost {
   const { facts, status } = probe.report;
-  if (status !== 'available' || !facts.apps || !facts.versions || !facts.home) return { managed: false, why: null, ...(status === 'unknown' && probe.report.reason === 'unsettled' ? { unsure: true as const } : {}) };
+  if (status !== 'available' || !facts.apps || !facts.versions || !facts.home)
+    return { managed: false, why: null, ...(status === 'unknown' && probe.report.reason === 'unsettled' ? { unsure: true as const } : {}) };
   const homes = [...new Set([facts.home, probe.homeReal].filter((h): h is string => !!h))];
   const at = normalizeFolder(folder);
-  const placed = at.startsWith('/') ? homes.some((home) => at === `${home === '/' ? '' : home}/${wanted.root}`) : at === wanted.root && probe.homeReal !== null && probe.startReal === probe.homeReal;
+  const placed = at.startsWith('/')
+    ? homes.some((home) => at === `${home === '/' ? '' : home}/${wanted.root}`)
+    : at === wanted.root && probe.homeReal !== null && probe.startReal === probe.homeReal;
   if (!placed) return { managed: false, why: null };
   if (!quotable(wanted.root) || !quotable(wanted.path))
-    return { managed: false, why: `SiteOrigin Builder can’t set up an app over SSH when its folder or address has a ' or ! in it. Rename the folder, or set up the app in cPanel’s Setup Node.js App first.` };
+    return {
+      managed: false,
+      why: `SiteOrigin Builder can’t set up an app over SSH when its folder or address has a ' or ! in it. Rename the folder, or set up the app in cPanel’s Setup Node.js App first.`
+    };
   const version = newestUsable(facts.versions, wanted.minNode);
   return version ? { managed: true, apps: facts.apps, version, homes } : { managed: false, why: null };
 }
@@ -155,20 +185,32 @@ export interface NodeAppChanges {
  * What a publish does about the app: create one (on `version`), go on with the one in the folder (changing `changes`,
  * when there are any), or nothing, saying why. `seen` names the app as it was found, which the author's word is for.
  */
-export type NodeAppPlan = { do: 'create'; version: string } | { do: 'keep'; app: WebServerExistingApp; changes: NodeAppChanges | null; seen: string } | { do: 'refuse'; message: string };
+export type NodeAppPlan =
+  | { do: 'create'; version: string }
+  | { do: 'keep'; app: WebServerExistingApp; changes: NodeAppChanges | null; seen: string }
+  | { do: 'refuse'; message: string };
 
 /** An app's address as the author reads it: its domain and the path below it. */
 const addressOf = (a: { domain: string | null; path: string | null }): string => `${a.domain ?? 'no domain'}${a.path ? `/${a.path}` : ''}`;
 
 /** What the selector says an app is, in plain words, leaving out what it doesn't say. */
 function appSaid(app: WebServerExistingApp): string {
-  const parts = [app.version && `Node.js ${app.version}`, app.startupFile && `starting from ${app.startupFile}`, app.domain && `at ${addressOf(app)}`, app.mode];
+  const parts = [
+    app.version && `Node.js ${app.version}`,
+    app.startupFile && `starting from ${app.startupFile}`,
+    app.domain && `at ${addressOf(app)}`,
+    app.mode
+  ];
   return parts.filter(Boolean).join(', ') || 'with settings the server doesn’t say';
 }
 
 /** What `changes` change, in plain words. */
 function changesSaid(changes: NodeAppChanges): string {
-  const parts = [changes.version && `Node.js ${changes.version}`, changes.startupFile && `starting from ${changes.startupFile}`, changes.address && `at ${addressOf(changes.address)}`];
+  const parts = [
+    changes.version && `Node.js ${changes.version}`,
+    changes.startupFile && `starting from ${changes.startupFile}`,
+    changes.address && `at ${addressOf(changes.address)}`
+  ];
   return parts.filter(Boolean).join(', ');
 }
 
@@ -181,16 +223,22 @@ const addressTakenMessage = (wanted: NodeAppWanted, other: WebServerExistingApp)
   `${addressOf(wanted)} is already the address of another app on the server, in the folder ${other.root} (${appSaid(other)}), so nothing was published. Choose another address, set the App folder to ${other.root} to publish to that app instead (SiteOrigin Builder asks before changing it), or remove that app in cPanel’s Setup Node.js App first.`;
 
 /** `app` as it was found, for the author's word to name. */
-const seenOf = (app: WebServerExistingApp): string => JSON.stringify([app.root, app.domain, app.path, app.version, app.startupFile, app.mode]);
+const seenOf = (app: WebServerExistingApp): string =>
+  JSON.stringify([app.root, app.domain, app.path, app.version, app.startupFile, app.mode]);
 
 /** Whether `now` is the app a publish went on with as its own changes leave it: the same folder and mode, each setting as it was or as the publish asked. */
 const carried = ({ going, sent }: NodeAppProgress, now: WebServerExistingApp, wanted: NodeAppWanted): boolean =>
   !!going &&
   now.root === going.root &&
   now.mode === going.mode &&
-  (now.version === going.version || (sent.version !== null && now.version !== null && now.version.split('.')[0] === sent.version && nodeVersionMeets(now.version, wanted.minNode) === true)) &&
+  (now.version === going.version ||
+    (sent.version !== null &&
+      now.version !== null &&
+      now.version.split('.')[0] === sent.version &&
+      nodeVersionMeets(now.version, wanted.minNode) === true)) &&
   (now.startupFile === going.startupFile || (sent.startupFile && now.startupFile === wanted.startupFile)) &&
-  ((now.domain === going.domain && now.path === going.path) || (sent.address && now.domain?.toLowerCase() === wanted.domain && now.path === wanted.path));
+  ((now.domain === going.domain && now.path === going.path) ||
+    (sent.address && now.domain?.toLowerCase() === wanted.domain && now.path === wanted.path));
 
 /** What a publish to `wanted` does about the apps `host` lists. */
 export function planNodeApp(host: Extract<NodeAppHost, { managed: true }>, wanted: NodeAppWanted): NodeAppPlan {
@@ -218,10 +266,22 @@ const REPLY_MAX_BYTES = 64 * 1024;
  * app's own a single word in single quotes (quotable), each flag `--name=value` so a value starting with `-` is never
  * taken for a flag. No shell syntax, so the account's own shell runs it as it is, whichever it is.
  */
-export function selectorCommand(action: 'create' | 'set' | 'restart', root: string, flags: readonly (readonly [string, string])[] = []): string {
+export function selectorCommand(
+  action: 'create' | 'set' | 'restart',
+  root: string,
+  flags: readonly (readonly [string, string])[] = []
+): string {
   const values = [root, ...flags.map(([, v]) => v)];
   if (!values.every(quotable)) throw new Error('a value the shell can’t be given as it is');
-  return ['cloudlinux-selector', action, '--json', '--interpreter', 'nodejs', `--app-root='${root}'`, ...flags.map(([flag, value]) => `--${flag}='${value}'`)].join(' ');
+  return [
+    'cloudlinux-selector',
+    action,
+    '--json',
+    '--interpreter',
+    'nodejs',
+    `--app-root='${root}'`,
+    ...flags.map(([flag, value]) => `--${flag}='${value}'`)
+  ].join(' ');
 }
 
 /** The create of the app `wanted` names, on Node.js `version`, in production. */
@@ -239,12 +299,7 @@ export const setCommand = (root: string, changes: NodeAppChanges): string =>
   selectorCommand('set', root, [
     ...(changes.version ? [['new-version', changes.version] as const] : []),
     ...(changes.startupFile ? [['startup-file', changes.startupFile] as const] : []),
-    ...(changes.address
-      ? [
-          ['new-domain', changes.address.domain] as const,
-          ['new-app-uri', changes.address.path] as const
-        ]
-      : [])
+    ...(changes.address ? [['new-domain', changes.address.domain] as const, ['new-app-uri', changes.address.path] as const] : [])
   ]);
 
 export const restartCommand = (root: string): string => selectorCommand('restart', root);
@@ -261,7 +316,10 @@ const KNOWN_FAILURES: readonly [RegExp, string][] = [
   [/permission denied/i, 'permission denied'],
   [/\bdomain\b[^\n]{0,80}\b(?:not|isn['’]t)\b[^\n]{0,40}\b(?:own|belong|found|exist|valid)/i, 'the domain isn’t one of this account’s'],
   [/\balready\b[^\n]{0,40}\b(?:exists?|in use|used|taken|registered)\b/i, 'something already has that folder or address'],
-  [/\b(?:version|interpreter)\b[^\n]{0,80}\b(?:not (?:installed|enabled|available|supported)|disabled)\b/i, 'that Node.js version can’t be used']
+  [
+    /\b(?:version|interpreter)\b[^\n]{0,80}\b(?:not (?:installed|enabled|available|supported)|disabled)\b/i,
+    'that Node.js version can’t be used'
+  ]
 ];
 
 /** What the selector answered a create, change or restart (`--json`): `success` with exit status 0, else a failure. */
@@ -278,10 +336,17 @@ export function readSelectorReply(run: RemoteRun): SelectorReply {
 }
 
 /** Why a command gave no answer, in a few words of Builder's own. */
-const unanswered = (e: unknown): string => (e instanceof CommandTimedOut ? 'no answer in time' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed');
+const unanswered = (e: unknown): string =>
+  e instanceof CommandTimedOut ? 'no answer in time' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed';
 
 /** Run `command` (one of the selector's), saying it and how it went in the log. A lost connection throws; any other failure is a reply. */
-export async function runChange(remote: RemoteFolder, command: string, what: string, log: WebServerLog | undefined, timeoutMs: number): Promise<SelectorReply> {
+export async function runChange(
+  remote: RemoteFolder,
+  command: string,
+  what: string,
+  log: WebServerLog | undefined,
+  timeoutMs: number
+): Promise<SelectorReply> {
   const said = log?.stage(`Node.js selector: ${what}`, command);
   try {
     const reply = readSelectorReply(await remote.run!(command, { timeoutMs, maxBytes: REPLY_MAX_BYTES }));
@@ -297,10 +362,19 @@ export async function runChange(remote: RemoteFolder, command: string, what: str
 }
 
 /** The account's apps as the selector lists them now; null when it can't say. A lost connection throws. */
-async function appsNow(remote: RemoteFolder, target: Pick<WebServerTarget, 'username'>, homes: readonly string[], log: WebServerLog | undefined, timeoutMs: number): Promise<WebServerExistingApp[] | null> {
+async function appsNow(
+  remote: RemoteFolder,
+  target: Pick<WebServerTarget, 'username'>,
+  homes: readonly string[],
+  log: WebServerLog | undefined,
+  timeoutMs: number
+): Promise<WebServerExistingApp[] | null> {
   const said = log?.stage('ask the Node.js selector what it has now', SELECTOR_CHECK);
   try {
-    const answer = readSelectorAnswer(await remote.run!(SELECTOR_CHECK, { timeoutMs, maxBytes: SELECTOR_MAX_BYTES }), { username: target.username, homes });
+    const answer = readSelectorAnswer(await remote.run!(SELECTOR_CHECK, { timeoutMs, maxBytes: SELECTOR_MAX_BYTES }), {
+      username: target.username,
+      homes
+    });
     const apps = answer.selector === 'on' ? answer.apps : null;
     said?.(apps ? `${apps.length} apps` : `not read${answer.unread ? `: ${answer.unread}` : ''}`);
     return apps;
@@ -316,7 +390,12 @@ async function appsNow(remote: RemoteFolder, target: Pick<WebServerTarget, 'user
  * as cPanel makes it: what it holds, or null when it was made now. An app's folder the server refuses this account, or
  * one it won't make, stops the publish before the selector is asked anything.
  */
-async function makeAppFolder(remote: RemoteFolder, target: WebServerTarget, root: string, log: WebServerLog | undefined): Promise<Map<string, RemoteEntry> | null> {
+async function makeAppFolder(
+  remote: RemoteFolder,
+  target: WebServerTarget,
+  root: string,
+  log: WebServerLog | undefined
+): Promise<Map<string, RemoteEntry> | null> {
   const at = normalizeFolder(target.folder);
   // The part of the folder's path above the app's folder: the home folder, or nothing where it is named below where a session starts.
   const base = at === root ? '' : at.slice(0, -root.length - 1);
@@ -350,7 +429,8 @@ async function makeAppFolder(remote: RemoteFolder, target: WebServerTarget, root
 }
 
 /** A record's name in the app's folder. */
-const recordNamed = (folder: string, name: string): string => (normalizeFolder(folder) === '.' ? name : posix.join(normalizeFolder(folder), name));
+const recordNamed = (folder: string, name: string): string =>
+  normalizeFolder(folder) === '.' ? name : posix.join(normalizeFolder(folder), name);
 
 type PublishRecord = Exclude<ReturnType<typeof parsePublishRecord>, string>;
 
@@ -360,7 +440,9 @@ type PublishRecord = Exclude<ReturnType<typeof parsePublishRecord>, string>;
  * read, which stops the upload; null for none.
  */
 async function recordFound(remote: RemoteFolder, folder: string): Promise<{ record: PublishRecord; name: string } | 'unreadable' | null> {
-  const listing = await remote.list(normalizeFolder(folder)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+  const listing = await remote
+    .list(normalizeFolder(folder))
+    .catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
   if (!listing) return null;
   for (const name of [PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]) {
     const entry = listing.get(name);
@@ -370,7 +452,9 @@ async function recordFound(remote: RemoteFolder, folder: string): Promise<{ reco
       if (name === PUBLISH_RECORD) return 'unreadable';
       continue;
     }
-    const bytes = await remote.read(recordNamed(folder, name)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+    const bytes = await remote
+      .read(recordNamed(folder, name))
+      .catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
     const record = bytes ? parsePublishRecord(bytes) : null;
     if (record && typeof record !== 'string') return { record, name };
     if (name === PUBLISH_RECORD) return 'unreadable';
@@ -380,7 +464,13 @@ async function recordFound(remote: RemoteFolder, folder: string): Promise<{ reco
 
 /** Whether `found` is this project's claim of the folder for a create: its app's record, in place, naming no files. */
 const ownClaim = (found: Awaited<ReturnType<typeof recordFound>>, owner: string): boolean =>
-  !!found && found !== 'unreadable' && found.name === PUBLISH_RECORD && found.record.owner === owner && found.record.app === true && Object.keys(found.record.files).length === 0 && !found.record.pending;
+  !!found &&
+  found !== 'unreadable' &&
+  found.name === PUBLISH_RECORD &&
+  found.record.owner === owner &&
+  found.record.app === true &&
+  Object.keys(found.record.files).length === 0 &&
+  !found.record.pending;
 
 /** Whether this project's records show the selector keeps the app in the folder for it: then it is never published as cPanel's own setup. */
 async function keptForProject(remote: RemoteFolder, folder: string, owner: string): Promise<boolean> {
@@ -394,13 +484,21 @@ async function keptForProject(remote: RemoteFolder, folder: string, owner: strin
  * there is the one Builder asked for, though the create's answer was lost. Written under the record's temporary name
  * and renamed into place, as the upload writes it, so a write cut short is never taken for it.
  */
-async function claimFolder(remote: RemoteFolder, folder: string, owner: string, listing: Map<string, RemoteEntry> | null, log: WebServerLog | undefined): Promise<void> {
+async function claimFolder(
+  remote: RemoteFolder,
+  folder: string,
+  owner: string,
+  listing: Map<string, RemoteEntry> | null,
+  log: WebServerLog | undefined
+): Promise<void> {
   const names = [...(listing?.keys() ?? [])];
   if (!names.every((n) => n === PUBLISH_RECORD_TEMP)) return;
   // Only a plain file under the temporary name that doesn't read as a record: a claim's write cut short, nobody's upload.
   if (names.length) {
     if (listing!.get(PUBLISH_RECORD_TEMP)!.type !== 'file') return;
-    const bytes = await remote.read(recordNamed(folder, PUBLISH_RECORD_TEMP)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+    const bytes = await remote
+      .read(recordNamed(folder, PUBLISH_RECORD_TEMP))
+      .catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
     if (!bytes || typeof parsePublishRecord(bytes) !== 'string') return;
   }
   const said = log?.stage('write record', 'the app’s folder claimed for this project before the app is created');
@@ -425,13 +523,22 @@ async function unclaimFolder(remote: RemoteFolder, folder: string, owner: string
  * where claims count, the folder claimed for a create and the app just as Builder creates it, on Node.js `major` (the
  * newest the host offers that the build runs on). The record is read as the upload reads it (recordFound).
  */
-export async function ownApp(remote: RemoteFolder, folder: string, owner: string, app: WebServerExistingApp, wanted: NodeAppWanted, opts: { major: string | null; claims: boolean }): Promise<boolean> {
+export async function ownApp(
+  remote: RemoteFolder,
+  folder: string,
+  owner: string,
+  app: WebServerExistingApp,
+  wanted: NodeAppWanted,
+  opts: { major: string | null; claims: boolean }
+): Promise<boolean> {
   if (app.startupFile === null) return false;
   const found = await recordFound(remote, folder);
   if (!found || found === 'unreadable' || found.record.owner !== owner || found.record.app !== true) return false;
   const entry = found.record.files[app.startupFile];
   if (entry) {
-    const bytes = await remote.read(recordNamed(folder, app.startupFile)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+    const bytes = await remote
+      .read(recordNamed(folder, app.startupFile))
+      .catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
     return !!bytes && bytes.length === entry.size && createHash('sha256').update(bytes).digest('hex') === entry.sha256;
   }
   return opts.claims && ownClaim(found, owner) && asCreated(app, wanted, opts.major);
@@ -470,9 +577,14 @@ export async function prepareNodeApp(
   let host = nodeAppHost(probe, target.folder, wanted);
   if (!host.managed) {
     // Where it couldn't be found out before the build either, cPanel's own setup: never for an app the selector already keeps for this project.
-    if (!setup.sure && progress.created === null && !progress.going && !(await keptForProject(remote, target.folder, setup.owner))) return null;
+    if (!setup.sure && progress.created === null && !progress.going && !(await keptForProject(remote, target.folder, setup.owner)))
+      return null;
     const why = host.why ?? notManaged(probe);
-    throw new WebServerError('failed', `SiteOrigin Builder couldn’t set up the app this time: ${why} So nothing was published. Publish again.`, 'app');
+    throw new WebServerError(
+      'failed',
+      `SiteOrigin Builder couldn’t set up the app this time: ${why} So nothing was published. Publish again.`,
+      'app'
+    );
   }
   for (;;) {
     const plan = planNodeApp(host, wanted);
@@ -498,7 +610,11 @@ export async function prepareNodeApp(
     }
     const { app, changes } = plan;
     const made = progress.created !== null && !progress.refused && asCreated(app, wanted, progress.created);
-    const ours = made || carried(progress, app, wanted) || setup.approved === plan.seen || (await ownApp(remote, target.folder, setup.owner, app, wanted, { major: host.version.name, claims: !progress.refused }));
+    const ours =
+      made ||
+      carried(progress, app, wanted) ||
+      setup.approved === plan.seen ||
+      (await ownApp(remote, target.folder, setup.owner, app, wanted, { major: host.version.name, claims: !progress.refused }));
     if (!ours) throw new ExistingSiteError(appChangeMessage(app, changes), [app.root], plan.seen);
     progress.going ??= app;
     // An app whose folder has gone has it made again, as cPanel would: nothing of anyone's is in it.
@@ -507,12 +623,24 @@ export async function prepareNodeApp(
     if (changes.version) {
       const version = { version: changes.version, startupFile: null, address: null };
       progress.sent.version = changes.version;
-      const reply = await runChange(remote, setCommand(wanted.root, version), `change the app to Node.js ${changes.version}`, log, changeMs);
+      const reply = await runChange(
+        remote,
+        setCommand(wanted.root, version),
+        `change the app to Node.js ${changes.version}`,
+        log,
+        changeMs
+      );
       if (!reply.ok) {
-        const now = (await appsNow(remote, target, host.homes, log, timeouts.selector ?? PROBE_TIMEOUTS.selector))?.find((a) => a.root === wanted.root);
+        const now = (await appsNow(remote, target, host.homes, log, timeouts.selector ?? PROBE_TIMEOUTS.selector))?.find(
+          (a) => a.root === wanted.root
+        );
         // Changed all the same (its answer was lost): the app gone on with, on the version asked for and otherwise as it was. Else nothing has been uploaded yet.
         if (!now || now.version === app.version || !carried(progress, now, wanted))
-          throw new WebServerError('failed', `The server’s Node.js selector couldn’t change the app to Node.js ${changes.version} (${reply.why}), so nothing was published. Publish again, or change the app’s Node.js version in cPanel’s Setup Node.js App.`, 'app');
+          throw new WebServerError(
+            'failed',
+            `The server’s Node.js selector couldn’t change the app to Node.js ${changes.version} (${reply.why}), so nothing was published. Publish again, or change the app’s Node.js version in cPanel’s Setup Node.js App.`,
+            'app'
+          );
       }
     }
     return {
@@ -545,14 +673,29 @@ function notManaged({ report }: HostProbe): string {
  * through the selector. A change that fails throws WebServerError at step `restart`, the new version being on the
  * server; a restart that fails throws an Error saying why, which the upload says as a restart it couldn't ask for.
  */
-export async function finishNodeApp(remote: RemoteFolder, target: WebServerTarget, ready: NodeAppReady, progress: NodeAppProgress, log?: WebServerLog, timeouts: { change?: number; selector?: number } = {}): Promise<void> {
+export async function finishNodeApp(
+  remote: RemoteFolder,
+  target: WebServerTarget,
+  ready: NodeAppReady,
+  progress: NodeAppProgress,
+  log?: WebServerLog,
+  timeouts: { change?: number; selector?: number } = {}
+): Promise<void> {
   const changeMs = timeouts.change ?? SELECTOR_CHANGE_TIMEOUT;
   if (ready.after) {
     progress.sent.startupFile ||= !!ready.after.startupFile;
     progress.sent.address ||= !!ready.after.address;
-    const reply = await runChange(remote, setCommand(ready.root, ready.after), `change the app to ${changesSaid(ready.after)}`, log, changeMs);
+    const reply = await runChange(
+      remote,
+      setCommand(ready.root, ready.after),
+      `change the app to ${changesSaid(ready.after)}`,
+      log,
+      changeMs
+    );
     if (!reply.ok) {
-      const now = (await appsNow(remote, target, ready.homes, log, timeouts.selector ?? PROBE_TIMEOUTS.selector))?.find((a) => a.root === ready.root);
+      const now = (await appsNow(remote, target, ready.homes, log, timeouts.selector ?? PROBE_TIMEOUTS.selector))?.find(
+        (a) => a.root === ready.root
+      );
       const landed =
         !!now &&
         (!ready.after.startupFile || now.startupFile === ready.after.startupFile) &&

@@ -104,7 +104,19 @@ export function EndpointsPanel() {
     } else setListError(r.message);
   };
   /** Whether unsaved changes may go, asking first when there are some. */
-  const mayLeave = async () => !saving && !deleting && (!open || !dirty || (await confirmDialog({ title: 'Discard your changes?', body: `Your changes to ${open.file} have not been saved.`, subject: open.file, confirmLabel: 'Discard changes', stayLabel: 'Keep editing', tone: 'caution' })) === true);
+  const mayLeave = async () =>
+    !saving &&
+    !deleting &&
+    (!open ||
+      !dirty ||
+      (await confirmDialog({
+        title: 'Discard your changes?',
+        body: `Your changes to ${open.file} have not been saved.`,
+        subject: open.file,
+        confirmLabel: 'Discard changes',
+        stayLabel: 'Keep editing',
+        tone: 'caution'
+      })) === true);
   useEffect(() => {
     void refresh();
     // An endpoint added or removed in another editor shows when the author comes back to the app.
@@ -137,7 +149,9 @@ export function EndpointsPanel() {
     setSaving(true);
     const at = opening;
     const draft = open;
-    const saved = api.project.saveEndpoint(draft.file, draft.text, draft.hash, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
+    const saved = api.project
+      .saveEndpoint(draft.file, draft.text, draft.hash, at)
+      .catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
     trackApply(saved);
     const r = await saved;
     setSaving(false);
@@ -167,7 +181,9 @@ export function EndpointsPanel() {
     if (ok !== true || shownNow.current?.file !== draft.file) return;
     setDeleting(true);
     const at = opening;
-    const deleted = api.project.deleteEndpoint(draft.file, draft.hash, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
+    const deleted = api.project
+      .deleteEndpoint(draft.file, draft.hash, at)
+      .catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
     trackApply(deleted);
     const r = await deleted;
     setDeleting(false);
@@ -192,7 +208,11 @@ export function EndpointsPanel() {
     // One at a time: a second submit while one is made (Enter again, a double click) sends nothing.
     if (creatingNow.current) return;
     const route = newEndpointRoute(newRoute);
-    if (!route) return setNewError(newEndpointProblem(newRoute.startsWith('/api/') ? newRoute : `/api/${newRoute.replace(/^\/+/, '')}`) ?? 'Enter an address, such as /api/search.');
+    if (!route)
+      return setNewError(
+        newEndpointProblem(newRoute.startsWith('/api/') ? newRoute : `/api/${newRoute.replace(/^\/+/, '')}`) ??
+          'Enter an address, such as /api/search.'
+      );
     // Held from before the question about unsaved changes, so a second submit can't ask it again.
     const fromForm = !!document.activeElement?.closest('.ep-new');
     creatingNow.current = true;
@@ -203,7 +223,9 @@ export function EndpointsPanel() {
       const at = opening;
       cancelRead();
       const asked = reading.current;
-      const r = await api.project.createEndpoint(route, newLanguage, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
+      const r = await api.project
+        .createEndpoint(route, newLanguage, at)
+        .catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
       if (current.current !== at) return;
       if (!r.ok) {
         setMessage(null);
@@ -215,7 +237,14 @@ export function EndpointsPanel() {
       // The new endpoint is made once the preview runs it, which can take a moment; the list and the endpoint open
       // wait for it meanwhile, so it opens, and the tester moves to it, without waiting for the list to be read.
       if (reading.current !== asked) return setMessage({ text: `Made ${r.endpoint.file}. Open it from the list.`, tone: 'info' });
-      setOpen({ file: r.endpoint.file, endpoint: r.endpoint, language: r.endpoint.language, saved: r.text ?? '', text: r.text ?? '', hash: r.hash });
+      setOpen({
+        file: r.endpoint.file,
+        endpoint: r.endpoint,
+        language: r.endpoint.language,
+        saved: r.text ?? '',
+        text: r.text ?? '',
+        hash: r.hash
+      });
       setMessage({ text: `Made ${r.endpoint.file}.`, tone: 'info' });
     } finally {
       const at = document.activeElement;
@@ -234,13 +263,18 @@ export function EndpointsPanel() {
   return (
     <div className="ep-panel">
       <p className="ep-intro">
-        Your site’s own API endpoints: <code>+server.js</code> and <code>+server.ts</code> files in <code>src/routes</code>. They run on the server, in the preview as you edit and on the
-        published site.
+        Your site’s own API endpoints: <code>+server.js</code> and <code>+server.ts</code> files in <code>src/routes</code>. They run on the
+        server, in the preview as you edit and on the published site.
       </p>
       {!node && shown.length > 0 && (
         <p className="ep-note" role="note">
-          This site is set to Static site, which can’t run endpoints. Publish to web publishes it with a server for them by itself; to export it as a Node.js server,{' '}
-          <button type="button" className="link-btn" onClick={() => void openSiteSettings(null, { section: 'site-deployment', control: SITE_TYPE_CONTROL })}>
+          This site is set to Static site, which can’t run endpoints. Publish to web publishes it with a server for them by itself; to
+          export it as a Node.js server,{' '}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => void openSiteSettings(null, { section: 'site-deployment', control: SITE_TYPE_CONTROL })}
+          >
             choose Site with server
           </button>{' '}
           under Deployment in Site settings. Or add <code>export const prerender = true</code> to one that answers the same every time.
@@ -258,7 +292,13 @@ export function EndpointsPanel() {
         <ul className="ep-list" aria-label="Endpoints">
           {shown.map((ep) => (
             <li key={ep.file}>
-              <button type="button" className={`ep-item${open?.file === ep.file ? ' is-open' : ''}`} aria-current={open?.file === ep.file || undefined} disabled={creating} onClick={() => void openFile(ep)}>
+              <button
+                type="button"
+                className={`ep-item${open?.file === ep.file ? ' is-open' : ''}`}
+                aria-current={open?.file === ep.file || undefined}
+                disabled={creating}
+                onClick={() => void openFile(ep)}
+              >
                 <span className="ep-route">{ep.route}</span>
                 <span className="ep-methods">{ep.methods.length ? ep.methods.join(' ') : 'no handlers found'}</span>
                 <span className="ep-file faint">{ep.file}</span>
@@ -280,10 +320,25 @@ export function EndpointsPanel() {
           }}
         >
           <Field label="New endpoint" hint="A part in brackets is a parameter, as /api/appointments/[id]." error={newError ?? undefined}>
-            <input ref={newRouteInput} id="ep-new-route" className="input" value={newRoute} disabled={creating} placeholder="/api/search" spellCheck={false} onChange={(e) => (setNewError(null), setNewRoute(e.target.value))} />
+            <input
+              ref={newRouteInput}
+              id="ep-new-route"
+              className="input"
+              value={newRoute}
+              disabled={creating}
+              placeholder="/api/search"
+              spellCheck={false}
+              onChange={(e) => (setNewError(null), setNewRoute(e.target.value))}
+            />
           </Field>
           <div className="ep-new-row">
-            <select className="select" aria-label="Language" value={newLanguage} disabled={creating} onChange={(e) => setNewLanguage(e.target.value as EndpointLanguage)}>
+            <select
+              className="select"
+              aria-label="Language"
+              value={newLanguage}
+              disabled={creating}
+              onChange={(e) => setNewLanguage(e.target.value as EndpointLanguage)}
+            >
               <option value="ts">TypeScript</option>
               <option value="js">JavaScript</option>
             </select>
@@ -299,17 +354,49 @@ export function EndpointsPanel() {
             <code className="ep-editor-file">{open.file}</code>
             {!readOnly && (
               <span className="ep-editor-actions">
-                <button type="button" className="btn btn-sm" disabled={saving || deleting || creating} aria-label={`Delete ${open.file}`} onClick={() => void remove()}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={saving || deleting || creating}
+                  aria-label={`Delete ${open.file}`}
+                  onClick={() => void remove()}
+                >
                   {deleting ? 'Deleting…' : 'Delete'}
                 </button>
-                <button type="button" className="btn btn-sm btn-primary" disabled={!dirty || saving || deleting || creating} onClick={() => void save()}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!dirty || saving || deleting || creating}
+                  onClick={() => void save()}
+                >
                   {saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}
                 </button>
               </span>
             )}
           </div>
-          <CodeEditor key={open.file} value={open.text} language={open.language === 'ts' ? 'typescript' : 'javascript'} check={(text) => checkEndpoint(text, open.language)} checkKey={JSON.stringify(declared)} label={`${open.file} source`} height="320px" readOnly={readOnly} locked={saving || deleting || creating || !!pending} onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))} onSave={() => void save()} saveHint={dirty ? 'saves' : null} inDialog={false} />
-          {kept.offer && <RecoveredCodeOffer offer={kept.offer} onUse={kept.use} onDiscard={kept.discard} busy={saving || deleting || creating || !!pending} />}
+          <CodeEditor
+            key={open.file}
+            value={open.text}
+            language={open.language === 'ts' ? 'typescript' : 'javascript'}
+            check={(text) => checkEndpoint(text, open.language)}
+            checkKey={JSON.stringify(declared)}
+            label={`${open.file} source`}
+            height="320px"
+            readOnly={readOnly}
+            locked={saving || deleting || creating || !!pending}
+            onChange={(text) => setOpen((o) => (o ? { ...o, text } : o))}
+            onSave={() => void save()}
+            saveHint={dirty ? 'saves' : null}
+            inDialog={false}
+          />
+          {kept.offer && (
+            <RecoveredCodeOffer
+              offer={kept.offer}
+              onUse={kept.use}
+              onDiscard={kept.discard}
+              busy={saving || deleting || creating || !!pending}
+            />
+          )}
         </div>
       )}
       {message && (
@@ -317,7 +404,14 @@ export function EndpointsPanel() {
           {message.text}
         </p>
       )}
-      <EndpointTester key={opening} labelId="ep-tester-label" opening={opening} route={tested?.route ?? '/api/'} methods={tested?.methods ?? []} previewReady={previewReady} />
+      <EndpointTester
+        key={opening}
+        labelId="ep-tester-label"
+        opening={opening}
+        route={tested?.route ?? '/api/'}
+        methods={tested?.methods ?? []}
+        previewReady={previewReady}
+      />
       <EndpointVariables key={`env-${opening}`} labelId="ep-env-label" opening={opening} readOnly={readOnly} onDeclared={setDeclared} />
     </div>
   );

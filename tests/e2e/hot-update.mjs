@@ -12,25 +12,33 @@ const READING = sampleAsset('reading');
 const { WORK, cleanup } = scratch('hot-update');
 const { app, win, errors } = await launch(WORK);
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 const canvas = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
 assert.ok(canvas, 'the canvas frame is found');
 
-const ids = await win.evaluate(async ([hero, reading]) => {
-  const s = await window.builder.project.snapshot();
-  const home = s.state.pages[s.state.site.homePageId];
-  const def = (id) => s.state.components[home.nodes[id].definitionId];
-  const served = (file) => '/' + file.replace(/^static\//, '');
-  return {
-    pageId: home.id,
-    heroId: home.rootIds[0],
-    heroDef: def(home.rootIds[0]).id,
-    featuresId: home.rootIds[2],
-    featuresDef: def(home.rootIds[2]).componentId === 'features.grid' ? def(home.rootIds[2]).id : null,
-    heroImage: served(s.state.assets.assets[hero].file),
-    reading: served(s.state.assets.assets[reading].file)
-  };
-}, [sampleAsset('hero'), READING]);
+const ids = await win.evaluate(
+  async ([hero, reading]) => {
+    const s = await window.builder.project.snapshot();
+    const home = s.state.pages[s.state.site.homePageId];
+    const def = (id) => s.state.components[home.nodes[id].definitionId];
+    const served = (file) => '/' + file.replace(/^static\//, '');
+    return {
+      pageId: home.id,
+      heroId: home.rootIds[0],
+      heroDef: def(home.rootIds[0]).id,
+      featuresId: home.rootIds[2],
+      featuresDef: def(home.rootIds[2]).componentId === 'features.grid' ? def(home.rootIds[2]).id : null,
+      heroImage: served(s.state.assets.assets[hero].file),
+      reading: served(s.state.assets.assets[reading].file)
+    };
+  },
+  [sampleAsset('hero'), READING]
+);
 assert.ok(ids.featuresDef, 'the third Home section is the features grid');
 const apply = async (operations, label) => {
   const r = await win.evaluate(([operations, label]) => window.builder.project.apply({ operations }, { label }), [operations, label]);
@@ -56,7 +64,7 @@ function snapshot(html) {
   const main = doc.querySelector('main');
   const sections = main ? [...main.querySelectorAll('section')] : [];
   const hydrated = (el) => {
-    for (const w = doc.createTreeWalker(el, NodeFilter.SHOW_COMMENT); w.nextNode(); ) if (w.currentNode.data.startsWith('[')) return true;
+    for (const w = doc.createTreeWalker(el, NodeFilter.SHOW_COMMENT); w.nextNode();) if (w.currentNode.data.startsWith('[')) return true;
     return false;
   };
   return {
@@ -66,7 +74,10 @@ function snapshot(html) {
     images: main ? [...main.querySelectorAll('img')].map((img) => new URL(img.getAttribute('src') ?? '', 'http://site/').pathname) : [],
     leads: main ? [...main.querySelectorAll('[class*="__lead"]')].map((el) => el.textContent.trim()) : [],
     sections: sections.length,
-    canvas: html === null ? { doc: window.__soDoc ?? null, hydrated: sections.map(hydrated), marks: sections.map((el) => el.__soMark ?? null) } : null
+    canvas:
+      html === null
+        ? { doc: window.__soDoc ?? null, hydrated: sections.map(hydrated), marks: sections.map((el) => el.__soMark ?? null) }
+        : null
   };
 }
 const shown = () => canvas.evaluate(snapshot, null);
@@ -83,7 +94,10 @@ async function reloadCanvas(edited) {
     window.__soBeforeReload = true;
     location.reload();
   });
-  await eventually(async () => assert.equal(await canvas.evaluate(() => window.__soBeforeReload ?? null), null, 'the frame loaded a new document'), 30000);
+  await eventually(
+    async () => assert.equal(await canvas.evaluate(() => window.__soBeforeReload ?? null), null, 'the frame loaded a new document'),
+    30000
+  );
   // The bridge loads once the page has hydrated.
   await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
   const doc = `load ${++loads}`;
@@ -114,7 +128,11 @@ const showsCopy = (definitionId) =>
   eventually(async () => {
     const s = await win.evaluate(() => window.builder.project.snapshot());
     assert.equal(s.state.components[definitionId]?.owner, 'project', 'the fork belongs to the project');
-    assert.equal(await win.evaluate((revision) => window.builder.project.previewRouteReady('/', revision), s.revision), true, 'the preview serves the fork');
+    assert.equal(
+      await win.evaluate((revision) => window.builder.project.previewRouteReady('/', revision), s.revision),
+      true,
+      'the preview serves the fork'
+    );
   }, 30000);
 
 step('the hero: a project copy, on a freshly loaded page');
@@ -130,10 +148,24 @@ await replaceSource(heroCopy, '{heading}</svelte:element>', "{'Rooms that feel l
 await eventually(() => single(doc, sections, 'Rooms that feel like home', ids.heroImage), 30000);
 const marks = (await shown()).canvas.marks;
 assert.equal(marks[0], null, 'the hero section was replaced');
-assert.ok(marks.slice(1).every((m) => m !== null), 'the other sections were kept');
+assert.ok(
+  marks.slice(1).every((m) => m !== null),
+  'the other sections were kept'
+);
 
 step('then a change to the page: the hero image');
-await apply([{ type: 'instance.setProp', owner, nodeId: ids.heroId, prop: 'image', value: { assetId: READING, alt: 'A reading corner with an armchair' } }], 'Hero image');
+await apply(
+  [
+    {
+      type: 'instance.setProp',
+      owner,
+      nodeId: ids.heroId,
+      prop: 'image',
+      value: { assetId: READING, alt: 'A reading corner with an armchair' }
+    }
+  ],
+  'Hero image'
+);
 await eventually(() => single(doc, sections, 'Rooms that feel like home', ids.reading), 30000);
 await settle();
 await single(doc, sections, 'Rooms that feel like home', ids.reading);
@@ -153,7 +185,8 @@ const afterHero = content(await leadShown());
 step('the features grid: a component that places another, on a freshly loaded page');
 // The features placement becomes a component of its own whose root is the theme's features grid, and that grid
 // gets a project copy. Neither changes what the page shows.
-const outer = (await apply([{ type: 'component.createFromNode', owner, nodeId: ids.featuresId, name: 'Services band' }], 'Services band')).results[0].definitionId;
+const outer = (await apply([{ type: 'component.createFromNode', owner, nodeId: ids.featuresId, name: 'Services band' }], 'Services band'))
+  .results[0].definitionId;
 const featuresCopy = (await apply([{ type: 'component.fork', definitionId: ids.featuresDef }], 'Fork features')).results[0].definitionId;
 await showsCopy(featuresCopy);
 ({ doc, sections } = await reloadCanvas(2));
@@ -168,11 +201,17 @@ await eventually(async () => {
 }, 30000);
 const featureMarks = (await shown()).canvas.marks;
 assert.equal(featureMarks[2], null, 'the features section was replaced');
-assert.ok(featureMarks.every((m, i) => i === 2 || m !== null), 'the other sections were kept');
+assert.ok(
+  featureMarks.every((m, i) => i === 2 || m !== null),
+  'the other sections were kept'
+);
 
 step('then a change to the component that places it');
 const heading = 'Everything a home project needs';
-await apply([{ type: 'instance.setProp', owner: { kind: 'component', id: outer }, nodeId: inner, prop: 'heading', value: heading }], 'Services heading');
+await apply(
+  [{ type: 'instance.setProp', owner: { kind: 'component', id: outer }, nodeId: inner, prop: 'heading', value: heading }],
+  'Services heading'
+);
 const featuresShown = async () => {
   const s = await single(doc, sections, 'Rooms that feel like home', ids.reading);
   assert.equal(await textCount(heading), 1, 'the new heading appears once');
@@ -189,19 +228,30 @@ step('one save that changes the hero component and the page reaches the canvas a
 await canvas.evaluate(async () => {
   const { createHotContext } = await import('/@vite/client');
   window.__soUpdates = [];
-  createHotContext('/@siteorigin-test/hot-update-probe').on('vite:beforeUpdate', (p) => window.__soUpdates.push(p.updates.map((u) => u.path)));
+  createHotContext('/@siteorigin-test/hot-update-probe').on('vite:beforeUpdate', (p) =>
+    window.__soUpdates.push(p.updates.map((u) => u.path))
+  );
   window.__soHero = [];
   const read = () => {
     const hero = document.querySelector('main section');
     return `${hero?.querySelector('h1')?.textContent.trim() ?? ''} | ${hero?.querySelector('[class*="__lead"]')?.textContent.trim() ?? ''}`;
   };
-  new MutationObserver(() => window.__soHero.push(read())).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  new MutationObserver(() => window.__soHero.push(read())).observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true
+  });
 });
 const headline2 = 'Homes with room to breathe';
 const lead2 = 'Measured plans and honest materials.';
 await apply(
   [
-    { type: 'component.updateSource', definitionId: heroCopy, source: (await sourceOf(heroCopy)).replace("{'Rooms that feel like home'}</svelte:element>", `{'${headline2}'}</svelte:element>`) },
+    {
+      type: 'component.updateSource',
+      definitionId: heroCopy,
+      source: (await sourceOf(heroCopy)).replace("{'Rooms that feel like home'}</svelte:element>", `{'${headline2}'}</svelte:element>`)
+    },
     { type: 'instance.setProp', owner, nodeId: ids.heroId, prop: 'lead', value: lead2 }
   ],
   'Hero headline and lead'
@@ -217,7 +267,10 @@ const probe = await canvas.evaluate(() => ({ updates: window.__soUpdates, hero: 
 // Vite may send stylesheet updates separately; the page and component must still arrive in one content packet.
 const pageUpdates = probe.updates.filter((paths) => paths.includes('/src/routes/+page.svelte'));
 assert.equal(pageUpdates.length, 1, `the save reached the page as one content update: ${JSON.stringify(probe.updates)}`);
-assert.ok(pageUpdates[0].some((path) => /^\/src\/lib\/siteorigin\/(generated|custom)\/.*\.svelte$/.test(path)), `the update carries the component and the page: ${JSON.stringify(pageUpdates[0])}`);
+assert.ok(
+  pageUpdates[0].some((path) => /^\/src\/lib\/siteorigin\/(generated|custom)\/.*\.svelte$/.test(path)),
+  `the update carries the component and the page: ${JSON.stringify(pageUpdates[0])}`
+);
 const half = probe.hero.filter((h) => h === `${headline2} | ${lead}` || h === `Rooms that feel like home | ${lead2}`);
 assert.deepEqual(half, [], 'the canvas never showed half of the save');
 const hot = content(await bothShown());
@@ -273,16 +326,28 @@ try {
   released = Date.now();
 }
 // The page's acknowledgement lets the click go, well before the canvas would stop waiting for one (4 s after the save).
-await eventually(async () => assert.equal((await selected())?.nodeId, ids.heroId, 'the click selects the hero once the page shows the save, with no second click'), 15000);
-assert.ok(Date.now() - released < 2000, `the page’s acknowledgement released the click (selected ${Date.now() - released} ms after the update was let go)`);
+await eventually(
+  async () =>
+    assert.equal((await selected())?.nodeId, ids.heroId, 'the click selects the hero once the page shows the save, with no second click'),
+  15000
+);
+assert.ok(
+  Date.now() - released < 2000,
+  `the page’s acknowledgement released the click (selected ${Date.now() - released} ms after the update was let go)`
+);
 assert.ok((await shown()).leads.includes(lead3), 'the page shows the save');
 
-step('a field left while its save waits for the page to take the one before shows what was typed until the save lands, never the value before it');
+step(
+  'a field left while its save waits for the page to take the one before shows what was typed until the save lands, never the value before it'
+);
 {
   const eyebrowBefore = 'Before the slow save';
   const typed = 'Typed while the page catches up';
   await apply([{ type: 'instance.setProp', owner, nodeId: ids.heroId, prop: 'eyebrow', value: eyebrowBefore }], 'Hero eyebrow');
-  await eventually(async () => assert.ok((await frame.getByText(eyebrowBefore, { exact: true }).count()) > 0, 'the page shows the eyebrow'), 30000);
+  await eventually(
+    async () => assert.ok((await frame.getByText(eyebrowBefore, { exact: true }).count()) > 0, 'the page shows the eyebrow'),
+    30000
+  );
   await openInspector(win);
   const field = win.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Eyebrow', exact: true });
   await eventually(async () => assert.equal(await field.inputValue(), eyebrowBefore, 'the Inspector shows the saved eyebrow'));

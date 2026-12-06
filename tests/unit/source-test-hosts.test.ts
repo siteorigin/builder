@@ -6,14 +6,24 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createFetchImage, createHostCheck, type Lookup } from '../../src/main/sources/fetch-image';
 import { imageAddressProblem } from '../../src/main/sources/protocol';
-import { installSourceTestHosts, readTestHosts, SOURCE_TEST_HOSTS, TEST_HOST_ADDRESS, TEST_HOSTS_ENV, testHostFetch, testHostLookup, testHostsEnv } from '../../src/main/sources/test-hosts';
+import {
+  installSourceTestHosts,
+  readTestHosts,
+  SOURCE_TEST_HOSTS,
+  TEST_HOST_ADDRESS,
+  TEST_HOSTS_ENV,
+  testHostFetch,
+  testHostLookup,
+  testHostsEnv
+} from '../../src/main/sources/test-hosts';
 
 const PICTURE = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 let port = 0;
 const asked: Array<{ url: string; authorization?: string }> = [];
 const server = createServer((req, res) => {
   asked.push({ url: req.url ?? '', ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}) });
-  if (req.url === '/photos/a.jpg?v=2') return void res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': PICTURE.length }).end(PICTURE);
+  if (req.url === '/photos/a.jpg?v=2')
+    return void res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': PICTURE.length }).end(PICTURE);
   res.writeHead(404).end();
 });
 beforeAll(async () => {
@@ -40,7 +50,8 @@ describe('source test hosts', () => {
 
   it('take only a web name and a port', () => {
     const hosts = installSourceTestHosts({});
-    for (const host of ['localhost', 'Pictures.example', 'pictures', '127.0.0.1', '', 'a..example']) expect(() => hosts.set(host, 80)).toThrow('lowercase web name');
+    for (const host of ['localhost', 'Pictures.example', 'pictures', '127.0.0.1', '', 'a..example'])
+      expect(() => hosts.set(host, 80)).toThrow('lowercase web name');
     for (const p of [0, 65536, 1.5, NaN]) expect(() => hosts.set('pictures.example', p)).toThrow('whole number');
     expect(hosts.hosts.size).toBe(0);
   });
@@ -50,7 +61,9 @@ describe('source test hosts', () => {
     expect(readTestHosts({ [TEST_HOSTS_ENV]: '{' })).toBeNull();
     expect(readTestHosts({ [TEST_HOSTS_ENV]: '[1]' })).toBeNull();
     expect(readTestHosts({ [TEST_HOSTS_ENV]: JSON.stringify({ localhost: 80, 'a.example': 'x' }) })).toBeNull();
-    expect([...readTestHosts({ [TEST_HOSTS_ENV]: JSON.stringify({ 'a.example': 80, localhost: 81, 'b.example': 70000 }) })!]).toEqual([['a.example', 80]]);
+    expect([...readTestHosts({ [TEST_HOSTS_ENV]: JSON.stringify({ 'a.example': 80, localhost: 81, 'b.example': 70000 }) })!]).toEqual([
+      ['a.example', 80]
+    ]);
   });
 
   it('answer a test host with a documentation address and ask the system for every other name', async () => {
@@ -80,7 +93,9 @@ describe('source test hosts', () => {
     ]);
     expect(vi.mocked(platform).mock.calls[0][1]).toEqual({ redirect: 'manual' });
     const system: Lookup = vi.fn(async () => [{ address: '127.0.0.1' }]);
-    expect(await testHostLookup(new Map([['pictures.example', 4321]]), system)('pictures.example.')).toEqual([{ address: TEST_HOST_ADDRESS }]);
+    expect(await testHostLookup(new Map([['pictures.example', 4321]]), system)('pictures.example.')).toEqual([
+      { address: TEST_HOST_ADDRESS }
+    ]);
     expect(system).not.toHaveBeenCalled();
   });
 
@@ -94,7 +109,9 @@ describe('source test hosts', () => {
     expect([Buffer.from(got.bytes!).equals(PICTURE), got.mime]).toEqual([true, 'image/jpeg']);
     expect(asked).toEqual([{ url: '/photos/a.jpg?v=2' }]);
     // The address as written is still checked, and its limits still hold.
-    await expect(fetchImage('http://pictures.benchmark.example/photos/a.jpg?v=2', 4, signal, check)).rejects.toMatchObject({ code: 'too-large' });
+    await expect(fetchImage('http://pictures.benchmark.example/photos/a.jpg?v=2', 4, signal, check)).rejects.toMatchObject({
+      code: 'too-large'
+    });
     await expect(fetchImage(`http://127.0.0.1:${port}/photos/a.jpg?v=2`, 1000, signal, check)).rejects.toMatchObject({ code: 'image' });
     // Another name that resolves to this computer is still refused, by what it resolves to.
     await expect(fetchImage(`http://other.example:${port}/photos/a.jpg?v=2`, 1000, signal, check)).rejects.toMatchObject({ code: 'image' });

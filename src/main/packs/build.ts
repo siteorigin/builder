@@ -7,7 +7,19 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { SCHEMA_VERSION } from '@shared/types';
-import { CORE_TOKEN_IDS, PACK_FILE_RE, PACK_FORMAT, PACK_MANIFEST, type AuthoredPack, type ComponentPreviews, type PackFont, type PackFontFace, type PackFontSource, type PackManifest, type ThemePack } from '@catalogue/pack';
+import {
+  CORE_TOKEN_IDS,
+  PACK_FILE_RE,
+  PACK_FORMAT,
+  PACK_MANIFEST,
+  type AuthoredPack,
+  type ComponentPreviews,
+  type PackFont,
+  type PackFontFace,
+  type PackFontSource,
+  type PackManifest,
+  type ThemePack
+} from '@catalogue/pack';
 import { mediaFile, type PackMedia } from '@catalogue/content';
 import { sha } from '../project/fsutil';
 import { themeTokenVars, tokenReadProblems } from '@catalogue/token-reads';
@@ -33,7 +45,14 @@ export function parseFontFaces(css: string): CssFace[] {
     const src = decl('src')?.match(/url\(\s*(['"]?)([^'")]+)\1\s*\)\s*format\(\s*['"]([^'"]+)['"]\s*\)/);
     const family = decl('font-family');
     if (!src || !family) throw new Error(`A @font-face rule has no family or no url() with a format(): ${body.trim().slice(0, 120)}`);
-    out.push({ family: unquote(family), style: decl('font-style') ?? 'normal', weight: decl('font-weight') ?? '400', url: src[2], format: src[3], unicodeRange: decl('unicode-range') });
+    out.push({
+      family: unquote(family),
+      style: decl('font-style') ?? 'normal',
+      weight: decl('font-weight') ?? '400',
+      url: src[2],
+      format: src[3],
+      unicodeRange: decl('unicode-range')
+    });
   }
   return out;
 }
@@ -58,21 +77,25 @@ export function buildFont(font: PackFontSource, root: string): { font: PackFont;
     const cssFile = moduleFile(root, css);
     for (const f of parseFontFaces(readFileSync(cssFile, 'utf8'))) {
       if (f.family !== font.family) throw new Error(`${css} declares "${f.family}", not "${font.family}".`);
-      if (f.format !== 'woff2' && f.format !== 'woff2-variations') throw new Error(`${css}: only woff2 fonts can be bundled, not ${f.format}.`);
+      if (f.format !== 'woff2' && f.format !== 'woff2-variations')
+        throw new Error(`${css}: only woff2 fonts can be bundled, not ${f.format}.`);
       if (f.style !== 'normal' && f.style !== 'italic') throw new Error(`${css}: unsupported font-style ${f.style}.`);
-      if (italic && f.style !== 'italic') throw new Error(`${css} declares a font-style: ${f.style} face, but it is the font's italic stylesheet.`);
+      if (italic && f.style !== 'italic')
+        throw new Error(`${css} declares a font-style: ${f.style} face, but it is the font's italic stylesheet.`);
       const file = `fonts/${basename(f.url)}`;
       if (font.subsets && !font.subsets.some((s) => basename(f.url).includes(`-${s}-wght-`))) continue;
       if (!PACK_FILE_RE.test(file)) throw new Error(`${css}: ${f.url} is not a usable font file name.`);
       const src = join(dirname(cssFile), f.url);
-      if (files.has(file) && files.get(file) !== src) throw new Error(`${css}: ${font.name} has two different files named ${basename(f.url)}.`);
+      if (files.has(file) && files.get(file) !== src)
+        throw new Error(`${css}: ${font.name} has two different files named ${basename(f.url)}.`);
       files.set(file, src);
       faces.push({ file, weight: f.weight, style: f.style, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}), format: f.format });
     }
   }
   const inSubsets = font.subsets ? ` in the subsets ${font.subsets.join(', ')}` : '';
   if (!faces.length) throw new Error(`${font.css} declares no fonts${inSubsets}.`);
-  if (font.italicCss && !faces.some((f) => f.style === 'italic')) throw new Error(`${font.italicCss} declares no italic fonts${inSubsets}.`);
+  if (font.italicCss && !faces.some((f) => f.style === 'italic'))
+    throw new Error(`${font.italicCss} declares no italic fonts${inSubsets}.`);
   const { css: _css, italicCss: _italicCss, noticeFile, subsets: _subsets, ...rest } = font;
   void _css;
   void _italicCss;
@@ -81,7 +104,11 @@ export function buildFont(font: PackFontSource, root: string): { font: PackFont;
 }
 
 /** An authored pack as the app uses it, with the source of each file it ships. */
-export function buildPack(authored: AuthoredPack, root = process.cwd(), previews?: Record<string, ComponentPreviews>): { pack: ThemePack; files: Map<string, string> } {
+export function buildPack(
+  authored: AuthoredPack,
+  root = process.cwd(),
+  previews?: Record<string, ComponentPreviews>
+): { pack: ThemePack; files: Map<string, string> } {
   const files = new Map<string, string>();
   const owners = new Map<string, string>();
   const fonts = authored.fonts.map((f) => {
@@ -115,7 +142,11 @@ export async function buildPackMedia(authored: Pick<AuthoredPack, 'media'>): Pro
   const sharp = (await import('sharp')).default;
   for (const m of authored.media) {
     if (!existsSync(m.src)) throw new Error(`The sample picture ${m.id} is missing: ${m.src}`);
-    const out = await sharp(readFileSync(m.src)).rotate().resize({ width: MEDIA_MAX_SIDE, height: MEDIA_MAX_SIDE, fit: 'inside', withoutEnlargement: true }).webp({ quality: MEDIA_QUALITY }).toBuffer({ resolveWithObject: true });
+    const out = await sharp(readFileSync(m.src))
+      .rotate()
+      .resize({ width: MEDIA_MAX_SIDE, height: MEDIA_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: MEDIA_QUALITY })
+      .toBuffer({ resolveWithObject: true });
     const file = mediaFile(m.id);
     bytes.set(file, out.data);
     const { src: _src, ...rest } = m;
@@ -134,7 +165,9 @@ export function packTokenProblems(pack: Pick<ThemePack, 'tokens' | 'baseCss' | '
   const vars = themeTokenVars(pack.tokens, pack.baseCss);
   // Any theme's component reads the core tokens without a fallback, so every theme defines them.
   const ids = new Set(pack.tokens.map((t) => t.id));
-  const out: string[] = CORE_TOKEN_IDS.filter((id) => !ids.has(id)).map((id) => `The theme defines no ${id} token, which every theme must (CORE_TOKEN_IDS).`);
+  const out: string[] = CORE_TOKEN_IDS.filter((id) => !ids.has(id)).map(
+    (id) => `The theme defines no ${id} token, which every theme must (CORE_TOKEN_IDS).`
+  );
   for (const c of pack.components) {
     if (c.kind !== 'code' || c.source === undefined) continue;
     for (const p of tokenReadProblems(c.source, { vars, portable: true })) out.push(`${c.name} (${c.id}) line ${p.line}: ${p.message}`);

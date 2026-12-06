@@ -31,12 +31,22 @@ const GA_ID = 'G-AB12CD34EF';
 
 /** A site with every service that records events, asking visitors first when `consent`. */
 function site(consent = false, starter: Parameters<typeof createStarterState>[0] = 'blank'): ProjectState {
-  const op = { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'events.test' }, umami: { websiteId: '6f2b8c1e-3d4a-4b5c-9e7f-0a1b2c3d4e5f' }, googleAnalytics: { measurementId: GA_ID } }, ...(consent ? { privacyConsent: true } : {}) };
+  const op = {
+    type: 'site.update',
+    integrations: {
+      fathom: { siteId: 'ABCDEFGH' },
+      plausible: { site: 'events.test' },
+      umami: { websiteId: '6f2b8c1e-3d4a-4b5c-9e7f-0a1b2c3d4e5f' },
+      googleAnalytics: { measurementId: GA_ID }
+    },
+    ...(consent ? { privacyConsent: true } : {})
+  };
   return applyOperations(createStarterState(starter, 'Riverside Studio', false), [op as EditOperation]).state;
 }
 
 const words = builtInVisitorText('en') as Record<string, string>;
-const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+const plain = (svelte: string) =>
+  svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 /** The links a page has: counted under a name, under their words in every form they come in, and not at all. */
@@ -95,14 +105,32 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
    * The page of `state`'s site. `away` answers the links' own site: a page to go to, or nothing (204, so the tab stays
    * where it is). `scripts` answers the services': at once, slowly, or not at all.
    */
-  const open = async (state: ProjectState, options: { away?: 'page' | 'stay'; scripts?: 'ready' | 'slow' | 'blocked'; head?: string; body?: string; stubs?: Record<string, string> } = {}) => {
+  const open = async (
+    state: ProjectState,
+    options: {
+      away?: 'page' | 'stay';
+      scripts?: 'ready' | 'slow' | 'blocked';
+      head?: string;
+      body?: string;
+      stubs?: Record<string, string>;
+    } = {}
+  ) => {
     context = await browser.newContext({ viewport: { width: 800, height: 900 } });
     context.setDefaultTimeout(5_000);
     await context.exposeBinding('soSent', (_source, ...args: unknown[]) => void sent.push(args));
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
-    await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state), !!state.site.privacyConsent, options.body) }));
-    await context.route(`${AWAY}/**`, (route) => (options.away === 'page' ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Away</title><p>Away</p>' }) : route.fulfill({ status: 204 })));
+    await context.route(`${SITE}/**`, (route) =>
+      route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: page(options.head ?? publishedHead(state), !!state.site.privacyConsent, options.body)
+      })
+    );
+    await context.route(`${AWAY}/**`, (route) =>
+      options.away === 'page'
+        ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Away</title><p>Away</p>' })
+        : route.fulfill({ status: 204 })
+    );
     for (const [origin, body] of Object.entries({ ...STUBS, ...options.stubs }))
       await context.route(`${origin}**`, async (route) => {
         if (options.scripts === 'blocked') return route.abort();
@@ -110,7 +138,7 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
         await route.fulfill({ contentType: 'text/javascript', body }).catch(() => {});
       });
     // A deferred script holds the page's load events back while it loads, never what a visitor can click.
-    if (options.scripts) await tab.goto(`${SITE}/`, { waitUntil: 'commit' }), await tab.waitForSelector('#named');
+    if (options.scripts) (await tab.goto(`${SITE}/`, { waitUntil: 'commit' }), await tab.waitForSelector('#named'));
     else await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
   const ready = () => tab.waitForFunction('window.ready === 4');
@@ -151,7 +179,18 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     expect(await clicked('#file')).toEqual(['menu.pdf']);
     expect(await clicked('#host')).toEqual(['away.test']);
     // Google Analytics takes a name of its own kind.
-    expect(named('ga')).toEqual(['Read_the_guide', 'Big_deal', 'Big_deal', 'Read_guide', 'Lunch_menu', 'Other', 'Instagram', 'Our_menu', 'menu_pdf', 'away_test']);
+    expect(named('ga')).toEqual([
+      'Read_the_guide',
+      'Big_deal',
+      'Big_deal',
+      'Read_guide',
+      'Lunch_menu',
+      'Other',
+      'Instagram',
+      'Our_menu',
+      'menu_pdf',
+      'away_test'
+    ]);
   });
 
   it('keeps a link or button beside another to the same address apart, and gives Google Analytics a name it takes', async () => {
@@ -164,7 +203,14 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     expect(await clicked('#btn-a')).toEqual(['Call']);
     const before = named('ga').length;
     for (let i = 0; i < 6; i++) await clicked(`#ga-${i}`);
-    expect(named('ga').slice(before)).toEqual(['link_2024_report', 'link_click', 'link_click', 'link_view_complete', 'Café_menu', 'A_very_long_name_for_an_event_that_runs']);
+    expect(named('ga').slice(before)).toEqual([
+      'link_2024_report',
+      'link_click',
+      'link_click',
+      'link_view_complete',
+      'Café_menu',
+      'A_very_long_name_for_an_event_that_runs'
+    ]);
   });
 
   it('records in every other service when one fails or rejects, and nothing fails on the page', async () => {
@@ -207,7 +253,8 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     const owner = { kind: 'shell' as const, id: 'header' };
     const header = Object.values(state.site.shell.header.nodes).find((n) => n.kind === 'instance')!;
     const rows = (header.props as { links: Array<{ id: string }> }).links;
-    const set = (prop: string, value: unknown, extra: object = {}) => ({ type: 'instance.setProp', owner, nodeId: header.id, prop, value, ...extra }) as EditOperation;
+    const set = (prop: string, value: unknown, extra: object = {}) =>
+      ({ type: 'instance.setProp', owner, nodeId: header.id, prop, value, ...extra }) as EditOperation;
     state = applyOperations(state, [
       set('ctaLabel', 'Book'),
       set('ctaLink', { type: 'url', target: `${AWAY}/book`, count: { event: 'Book a call' } }),
@@ -215,17 +262,42 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
       set('noticeLabel', 'Shop the sale'),
       set('noticeLink', { type: 'url', target: `${AWAY}/sale`, count: {} }),
       set('links', { type: 'url', target: `${AWAY}/menu`, count: { event: 'Menu' } }, { itemId: rows[0].id, field: 'link' }),
-      { type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', index: 1, item: { label: 'Deep dive', link: { type: 'url', target: `${AWAY}/deep`, count: {} }, sub: true } } as EditOperation,
-      { type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', index: 2, item: { label: 'Shop', link: { type: 'url', target: `${AWAY}/shop`, count: { event: 'Shop' } } } } as EditOperation,
-      { type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', index: 3, item: { label: 'Plain', link: { type: 'url', target: `${AWAY}/plain` } } } as EditOperation
+      {
+        type: 'instance.listInsert',
+        owner,
+        nodeId: header.id,
+        prop: 'links',
+        index: 1,
+        item: { label: 'Deep dive', link: { type: 'url', target: `${AWAY}/deep`, count: {} }, sub: true }
+      } as EditOperation,
+      {
+        type: 'instance.listInsert',
+        owner,
+        nodeId: header.id,
+        prop: 'links',
+        index: 2,
+        item: { label: 'Shop', link: { type: 'url', target: `${AWAY}/shop`, count: { event: 'Shop' } } }
+      } as EditOperation,
+      {
+        type: 'instance.listInsert',
+        owner,
+        nodeId: header.id,
+        prop: 'links',
+        index: 3,
+        item: { label: 'Plain', link: { type: 'url', target: `${AWAY}/plain` } }
+      } as EditOperation
     ]).state;
     // The published layout as the site renders it, its head and styles too, around an empty page.
-    const body = await serverHtml(generateProject(state), 'link-events-header-', 'src/routes/+layout.svelte', true, { children: createRawSnippet(() => ({ render: () => '<p>Home</p>' })) });
+    const body = await serverHtml(generateProject(state), 'link-events-header-', 'src/routes/+layout.svelte', true, {
+      children: createRawSnippet(() => ({ render: () => '<p>Home</p>' }))
+    });
     expect(body).toContain('so-link-events');
     await open(state, { head: '', body });
     await ready();
     const at = (path: string) => `a[href="${AWAY}${path}"]`;
-    expect(await tab.$eval(at('/deep'), (a) => !!a.closest('li')?.parentElement?.closest('li')?.querySelector(':scope > a[href$="/menu"]'))).toBe(true);
+    expect(
+      await tab.$eval(at('/deep'), (a) => !!a.closest('li')?.parentElement?.closest('li')?.querySelector(':scope > a[href$="/menu"]'))
+    ).toBe(true);
     expect(await tab.$eval(at('/shop'), (a) => !a.closest('li')?.parentElement?.closest('li'))).toBe(true);
     expect(await tab.getAttribute(at('/plain'), 'data-siteorigin-event')).toBeNull();
     /** Every service's record of one click, or Enter, on the header's link to `path`, once each. */
@@ -244,7 +316,12 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
       await expect.poll(() => sent.length).toBe(before + 4);
       return sent.slice(before).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     };
-    const records = (name: string, path: string) => [['fathom', name], ['ga', name.replace(/ /g, '_'), `${AWAY}${path}`, GA_ID], ['plausible', name, `${AWAY}${path}`], ['umami', name, `${AWAY}${path}`]];
+    const records = (name: string, path: string) => [
+      ['fathom', name],
+      ['ga', name.replace(/ /g, '_'), `${AWAY}${path}`, GA_ID],
+      ['plausible', name, `${AWAY}${path}`],
+      ['umami', name, `${AWAY}${path}`]
+    ];
     expect(await each('/book')).toEqual(records('Book a call', '/book'));
     // Named by its words as a visitor reads them: the word joiner before the notice's arrow is no word.
     expect(await each('/sale')).toEqual(records('Shop the sale', '/sale'));
@@ -307,8 +384,16 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
     const out = (await build({
       configFile: false,
       logLevel: 'silent',
-      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
-      build: { write: false, minify: false, lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' } }
+      resolve: {
+        alias: Object.fromEntries(
+          ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])
+        )
+      },
+      build: {
+        write: false,
+        minify: false,
+        lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' }
+      }
     })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
     script = (Array.isArray(out) ? out[0] : out).output[0].code;
     browser = await chromium.launch({ headless: true });
@@ -410,10 +495,29 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
   it('shows the mark on each anchor, reads it back, and reads whatever the link dialog leaves on the anchor', async () => {
     const shop = { type: 'url' as const, target: 'https://shop.example/', count: { event: 'Shop' } };
     const guide = { type: 'url' as const, target: 'https://guide.example/', count: {} };
-    const body: RichText = [{ type: 'p', spans: [{ text: 'See ' }, { text: 'the shop', link: shop }, { text: ', ' }, { text: 'Read', strong: true, link: guide }, { text: 'me', em: true, link: guide }, { text: ' or ' }, { text: 'about', link: { type: 'page', target: 'about' } }] }];
-    await tab.setContent(`<!doctype html><div id="body" contenteditable="true"></div><script>${script}</script><script>window.state = ${JSON.stringify(state)}; postDom.renderArticle(document.getElementById('body'), ${JSON.stringify(body)}, window.state, null);</script>`);
+    const body: RichText = [
+      {
+        type: 'p',
+        spans: [
+          { text: 'See ' },
+          { text: 'the shop', link: shop },
+          { text: ', ' },
+          { text: 'Read', strong: true, link: guide },
+          { text: 'me', em: true, link: guide },
+          { text: ' or ' },
+          { text: 'about', link: { type: 'page', target: 'about' } }
+        ]
+      }
+    ];
+    await tab.setContent(
+      `<!doctype html><div id="body" contenteditable="true"></div><script>${script}</script><script>window.state = ${JSON.stringify(state)}; postDom.renderArticle(document.getElementById('body'), ${JSON.stringify(body)}, window.state, null);</script>`
+    );
     const read = () => tab.evaluate<RichText>(`postDom.readArticle(document.getElementById('body'), window.state)`);
-    expect(await tab.evaluate<Array<string | null>>(`[...document.querySelectorAll('#body a')].map((a) => a.getAttribute('data-siteorigin-event'))`)).toEqual(['Shop', '', '', null]);
+    expect(
+      await tab.evaluate<Array<string | null>>(
+        `[...document.querySelectorAll('#body a')].map((a) => a.getAttribute('data-siteorigin-event'))`
+      )
+    ).toEqual(['Shop', '', '', null]);
     expect(await read()).toEqual(body);
     // The dialog takes the count off one, and names another.
     await tab.evaluate(`(() => {
@@ -423,6 +527,19 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
       c.setAttribute('data-siteorigin-event', ' Guide ');
     })()`);
     const named = { ...guide, count: { event: 'Guide' } };
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'the shop', link: { type: 'url', target: 'https://shop.example/' } }, { text: ', ' }, { text: 'Read', strong: true, link: named }, { text: 'me', em: true, link: named }, { text: ' or ' }, { text: 'about', link: { type: 'page', target: 'about' } }] }]);
+    expect(await read()).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'See ' },
+          { text: 'the shop', link: { type: 'url', target: 'https://shop.example/' } },
+          { text: ', ' },
+          { text: 'Read', strong: true, link: named },
+          { text: 'me', em: true, link: named },
+          { text: ' or ' },
+          { text: 'about', link: { type: 'page', target: 'about' } }
+        ]
+      }
+    ]);
   });
 });

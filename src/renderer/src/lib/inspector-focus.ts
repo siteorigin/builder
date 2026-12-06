@@ -2,7 +2,12 @@
 const HEADER = '.insp-head';
 const CONTROL = 'input:not([type="hidden"]), textarea, select, button, [role="switch"], [contenteditable="true"]';
 
-const usable = (el: HTMLElement) => el.offsetParent !== null && !(el as HTMLButtonElement).disabled && el.getAttribute('aria-disabled') !== 'true' && el.tabIndex >= 0 && !el.closest('[hidden], [inert]');
+const usable = (el: HTMLElement) =>
+  el.offsetParent !== null &&
+  !(el as HTMLButtonElement).disabled &&
+  el.getAttribute('aria-disabled') !== 'true' &&
+  el.tabIndex >= 0 &&
+  !el.closest('[hidden], [inert]');
 
 /**
  * The first control the author can work in inside the Inspector: a field of the open sections, buttons and
@@ -25,7 +30,11 @@ export function firstInspectorControl(panel: ParentNode | null = document.getEle
  * beside it), passing over the info tip a description puts before it.
  */
 export function fieldControl(slot: ParentNode): HTMLElement | null {
-  return [...slot.querySelectorAll<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"], button')].find((el) => !el.matches('.info-tip')) ?? null;
+  return (
+    [...slot.querySelectorAll<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"], button')].find(
+      (el) => !el.matches('.info-tip')
+    ) ?? null
+  );
 }
 
 /**

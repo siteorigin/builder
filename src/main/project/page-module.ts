@@ -24,7 +24,13 @@ const names = (path: string): string[] => {
  * Client hooks SvelteKit runs wherever a page runs its scripts, under any name it finds them by: a file without an
  * extension, a JavaScript or TypeScript file, or a folder's index.
  */
-const CLIENT_HOOKS = ['src/hooks.client', 'src/hooks.client.js', 'src/hooks.client.ts', 'src/hooks.client/index.js', 'src/hooks.client/index.ts'];
+const CLIENT_HOOKS = [
+  'src/hooks.client',
+  'src/hooks.client.js',
+  'src/hooks.client.ts',
+  'src/hooks.client/index.js',
+  'src/hooks.client/index.ts'
+];
 
 /**
  * SvelteKit's page and layout files, as it takes them (`+page.svelte`, `+layout@group.ts`, `+page.server.js`), under any
@@ -38,7 +44,8 @@ const LAYOUT = /^\+layout(?:@[^./]*)?(?:\.server)?\.[a-z0-9]+$/i;
  * Whether a path is a page's route module of the kind SiteOrigin Builder writes for one served as plain HTML: one under
  * src/routes, every folder on the way a real name (no `.`, `..` or empty segment).
  */
-export const isPageModule = (path: string): boolean => /^src\/routes\/(?:[^/]+\/)*\+page\.js$/.test(path) && !path.split('/').some((seg) => seg === '.' || seg === '..');
+export const isPageModule = (path: string): boolean =>
+  /^src\/routes\/(?:[^/]+\/)*\+page\.js$/.test(path) && !path.split('/').some((seg) => seg === '.' || seg === '..');
 
 /**
  * Whether a page has SvelteKit files of the project's own that decide how it runs, where SiteOrigin Builder would write
@@ -53,7 +60,8 @@ export function ownRouteFiles(dir: string, path: string, claimed: (path: string)
   for (let at = folder; at === 'src/routes' || at.startsWith('src/routes/'); at = posix.dirname(at)) {
     const kinds = at === folder ? PAGE_OR_LAYOUT : LAYOUT;
     // A folder by such a name is no route file: SvelteKit reads files alone.
-    for (const name of names(join(dir, ...at.split('/')))) if (kinds.test(name) && !claimed(`${at}/${name}`) && isFile(join(dir, ...at.split('/'), name))) return true;
+    for (const name of names(join(dir, ...at.split('/'))))
+      if (kinds.test(name) && !claimed(`${at}/${name}`) && isFile(join(dir, ...at.split('/'), name))) return true;
   }
   return CLIENT_HOOKS.some((hook) => isFile(join(dir, ...hook.split('/'))));
 }
@@ -66,4 +74,6 @@ export const isSourceCode = (path: string): boolean => /^src\/.+\.(?:svelte|[cm]
  * server or client hook under any name SvelteKit finds it by, or a page or layout file under src/routes (see
  * ownRouteFiles and server-hook.ts). Creating, renaming or deleting one brings the generated files up to date.
  */
-export const shapesGeneration = (path: string): boolean => /^src\/hooks\.(?:server|client)(?:\.[^/]*|\/index\.[^/]*)?$/i.test(path) || (/^src\/routes\//i.test(path) && PAGE_OR_LAYOUT.test(path.slice(path.lastIndexOf('/') + 1)));
+export const shapesGeneration = (path: string): boolean =>
+  /^src\/hooks\.(?:server|client)(?:\.[^/]*|\/index\.[^/]*)?$/i.test(path) ||
+  (/^src\/routes\//i.test(path) && PAGE_OR_LAYOUT.test(path.slice(path.lastIndexOf('/') + 1)));

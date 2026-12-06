@@ -19,7 +19,18 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://endpoint-editor.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 /** The app's own stylesheets, in its cascade order. */
-const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SiteStyles.css', 'panels/SourceModal.css', 'panels/EndpointsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
+const CSS = [
+  '@layer tokens, reset, base, primitives, layout, components;',
+  ...[
+    'styles/tokens.css',
+    'styles/reset.css',
+    'styles/primitives.css',
+    'styles/layout.css',
+    'panels/SiteStyles.css',
+    'panels/SourceModal.css',
+    'panels/EndpointsPanel.css'
+  ].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+].join('\n');
 
 // The dock as Editor.tsx and Site styles lay it out around the panel.
 const ENTRY = [
@@ -62,7 +73,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -107,10 +122,16 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${CSS}</style><body><div id="root"></div><script>window.__dock = ${dock}; window.__readOnly = ${readOnly};${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${CSS}</style><body><div id="root"></div><script>window.__dock = ${dock}; window.__readOnly = ${readOnly};${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.getByRole('button', { name: /pricing-quote/ }).first().click();
+    await page
+      .getByRole('button', { name: /pricing-quote/ })
+      .first()
+      .click();
     await page.locator('.ep-editor .cm-content').waitFor();
     // Editable code is checked as it is typed (#3050): its strip settles on the check's answer.
     if (!readOnly) await page.locator('.ep-editor .code-status', { hasText: 'No problems' }).waitFor();
@@ -135,11 +156,19 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
     return { dock: box('.dock'), frame: box('.ep-editor .code-frame'), strip: box('.ep-editor .code-status'), scroller: box('.ep-editor .cm-scroller'), pieces };
   })()`;
   type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number };
-  const measure = () => page.evaluate(MEASURE) as Promise<{ dock: Box; frame: Box; strip: Box; scroller: Box; pieces: (Pick<Box, 'left' | 'right' | 'top' | 'bottom'> & { what: string })[] }>;
+  const measure = () =>
+    page.evaluate(MEASURE) as Promise<{
+      dock: Box;
+      frame: Box;
+      strip: Box;
+      scroller: Box;
+      pieces: (Pick<Box, 'left' | 'right' | 'top' | 'bottom'> & { what: string })[];
+    }>;
 
   const wrapButton = () => page.getByRole('button', { name: 'Wrap' });
   const scrollTop = () => page.evaluate<number>("document.querySelector('.ep-editor .cm-scroller').scrollTop");
-  const shownText = () => page.locator('.ep-editor .code-status').evaluate((el) => (el as unknown as { innerText: string }).innerText.replace(/\s+/g, ' '));
+  const shownText = () =>
+    page.locator('.ep-editor .code-status').evaluate((el) => (el as unknown as { innerText: string }).innerText.replace(/\s+/g, ' '));
 
   /** The editor inside the dock, and the whole strip inside the editor. */
   async function expectWhole(state: string, shown: string[]) {
@@ -159,54 +188,57 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
     return m;
   }
 
-  it.each([PANEL_LIMITS.right.min, PANEL_DEFAULTS.right, PANEL_LIMITS.right.max])('keeps the editor and its status strip whole and still in a %ipx dock', async (dock) => {
-    await openEditor(dock);
-    const rest = await expectWhole('at rest', ['No problems', 'Wrap', 'Ln 1, Col 1']);
-    expect(rest.dock.width).toBe(dock);
-    const wrapAt = async () => {
-      const b = (await wrapButton().boundingBox())!;
-      return { x: Math.round(b.x), y: Math.round(b.y) };
-    };
-    const wrapRest = await wrapAt();
-    // The strip and the code's own viewport keep their size, so Wrap and the code stay where they are.
-    const expectStill = (m: Awaited<ReturnType<typeof measure>>, state: string) => {
-      expect(m.strip.height, state).toBe(rest.strip.height);
-      expect(m.scroller.height, state).toBe(rest.scroller.height);
-    };
+  it.each([PANEL_LIMITS.right.min, PANEL_DEFAULTS.right, PANEL_LIMITS.right.max])(
+    'keeps the editor and its status strip whole and still in a %ipx dock',
+    async (dock) => {
+      await openEditor(dock);
+      const rest = await expectWhole('at rest', ['No problems', 'Wrap', 'Ln 1, Col 1']);
+      expect(rest.dock.width).toBe(dock);
+      const wrapAt = async () => {
+        const b = (await wrapButton().boundingBox())!;
+        return { x: Math.round(b.x), y: Math.round(b.y) };
+      };
+      const wrapRest = await wrapAt();
+      // The strip and the code's own viewport keep their size, so Wrap and the code stay where they are.
+      const expectStill = (m: Awaited<ReturnType<typeof measure>>, state: string) => {
+        expect(m.strip.height, state).toBe(rest.strip.height);
+        expect(m.scroller.height, state).toBe(rest.scroller.height);
+      };
 
-    await page.locator('.ep-editor .cm-content').click({ position: { x: 20, y: 12 } });
-    await page.locator('.ep-editor .code-status-hint').waitFor();
-    expectStill(await expectWhole('focused', ['Esc then Tab leaves the editor', 'Wrap', 'Ln 1, Col']), 'focused');
-    expect((await wrapAt()).y).toBe(wrapRest.y);
+      await page.locator('.ep-editor .cm-content').click({ position: { x: 20, y: 12 } });
+      await page.locator('.ep-editor .code-status-hint').waitFor();
+      expectStill(await expectWhole('focused', ['Esc then Tab leaves the editor', 'Wrap', 'Ln 1, Col']), 'focused');
+      expect((await wrapAt()).y).toBe(wrapRest.y);
 
-    // Scrolled away from the caret, arming the way out leaves the code where the author put it.
-    await page.evaluate("document.querySelector('.ep-editor .cm-scroller').scrollTop = 200");
-    const scrolled = await scrollTop();
-    expect(scrolled).toBeGreaterThan(0);
-    await page.keyboard.press('Escape');
-    await page.locator('.ep-editor .code-status-hint.active').waitFor();
-    const armed = await expectWhole('armed', ['Press Tab to leave the editor', 'Wrap', 'Ln 1, Col']);
-    expectStill(armed, 'armed');
-    expect(await shownText()).not.toContain('to close');
-    expect(await scrollTop()).toBe(scrolled);
+      // Scrolled away from the caret, arming the way out leaves the code where the author put it.
+      await page.evaluate("document.querySelector('.ep-editor .cm-scroller').scrollTop = 200");
+      const scrolled = await scrollTop();
+      expect(scrolled).toBeGreaterThan(0);
+      await page.keyboard.press('Escape');
+      await page.locator('.ep-editor .code-status-hint.active').waitFor();
+      const armed = await expectWhole('armed', ['Press Tab to leave the editor', 'Wrap', 'Ln 1, Col']);
+      expectStill(armed, 'armed');
+      expect(await shownText()).not.toContain('to close');
+      expect(await scrollTop()).toBe(scrolled);
 
-    await page.keyboard.press('Tab');
-    await page.locator('.ep-editor .code-status-hint').waitFor({ state: 'detached' });
-    expectStill(await expectWhole('left', ['No problems', 'Wrap']), 'left');
-    expect(await wrapAt()).toEqual(wrapRest);
+      await page.keyboard.press('Tab');
+      await page.locator('.ep-editor .code-status-hint').waitFor({ state: 'detached' });
+      expectStill(await expectWhole('left', ['No problems', 'Wrap']), 'left');
+      expect(await wrapAt()).toEqual(wrapRest);
 
-    // A wide caret label, with the endpoint unsaved.
-    await page.evaluate("document.querySelector('.ep-editor .cm-scroller').scrollTop = 0");
-    await page.locator('.ep-editor .cm-content').click({ position: { x: 20, y: 12 } });
-    await page.keyboard.press('End');
-    await page.keyboard.type('x');
-    await expect.poll(() => page.locator('.code-status-pos').textContent()).toMatch(/Col \d{3}/);
-    await expect.poll(() => page.getByRole('button', { name: 'Save', exact: true }).isEnabled()).toBe(true);
-    // Wider than any file the editor opens could make it.
-    await page.evaluate("document.querySelector('.ep-editor .code-status-pos').textContent = 'Ln 100000, Col 100000'");
-    expectStill(await expectWhole('unsaved', ['Esc then Tab leaves the editor', 'Wrap', 'Ln 100000, Col 100000']), 'unsaved');
-    expect((await wrapAt()).y).toBe(wrapRest.y);
-  });
+      // A wide caret label, with the endpoint unsaved.
+      await page.evaluate("document.querySelector('.ep-editor .cm-scroller').scrollTop = 0");
+      await page.locator('.ep-editor .cm-content').click({ position: { x: 20, y: 12 } });
+      await page.keyboard.press('End');
+      await page.keyboard.type('x');
+      await expect.poll(() => page.locator('.code-status-pos').textContent()).toMatch(/Col \d{3}/);
+      await expect.poll(() => page.getByRole('button', { name: 'Save', exact: true }).isEnabled()).toBe(true);
+      // Wider than any file the editor opens could make it.
+      await page.evaluate("document.querySelector('.ep-editor .code-status-pos').textContent = 'Ln 100000, Col 100000'");
+      expectStill(await expectWhole('unsaved', ['Esc then Tab leaves the editor', 'Wrap', 'Ln 100000, Col 100000']), 'unsaved');
+      expect((await wrapAt()).y).toBe(wrapRest.y);
+    }
+  );
 
   it('keeps the strip whole on a read-only endpoint', async () => {
     await openEditor(PANEL_LIMITS.right.min, true);
@@ -247,7 +279,10 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
 
   it('scrolls unwrapped lines inside the editor', async () => {
     await openEditor(PANEL_DEFAULTS.right);
-    const widths = () => page.evaluate<{ view: number; content: number }>("(() => { const s = document.querySelector('.ep-editor .cm-scroller'); return { view: s.clientWidth, content: s.scrollWidth }; })()");
+    const widths = () =>
+      page.evaluate<{ view: number; content: number }>(
+        "(() => { const s = document.querySelector('.ep-editor .cm-scroller'); return { view: s.clientWidth, content: s.scrollWidth }; })()"
+      );
     if ((await wrapButton().getAttribute('aria-pressed')) !== 'true') await wrapButton().click();
     await expect.poll(async () => (await widths()).content - (await widths()).view).toBeLessThanOrEqual(0);
     // Turned off from inside the editor, as an author would.

@@ -6,13 +6,39 @@
  * yes/no field, a number). A layout's container can also hide when everything inside it is hidden.
  */
 import { Fragment, useEffect, useRef } from 'react';
-import type { Collection, ConditionValue, EntryBinding, GraphNode, ListFieldSchema, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type {
+  Collection,
+  ConditionValue,
+  EntryBinding,
+  GraphNode,
+  ListFieldSchema,
+  OwnerRef,
+  ProjectState,
+  PropSchema
+} from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { customFieldName, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryFieldSchemas, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
+import {
+  customFieldName,
+  entryChoiceProblem,
+  entryComparisonProblem,
+  entryFieldLabel,
+  entryFieldSchemas,
+  entryRowsBindingProblem,
+  isEntryDateField
+} from '@shared/entry-fields';
 import { rowFieldSchemas } from '@shared/collection-rows';
 import { galleryFitProblem } from '@shared/gallery-field';
-import { cellFills, cellFitProblem, defaultListMap, entryListField, listBindingMap, listBindingProblem, nextListMap, storedListMap } from '@shared/entry-list-binding';
+import {
+  cellFills,
+  cellFitProblem,
+  defaultListMap,
+  entryListField,
+  listBindingMap,
+  listBindingProblem,
+  nextListMap,
+  storedListMap
+} from '@shared/entry-list-binding';
 import { acceptedTypes, type BindField } from '@engine/schema';
 import { loopMembers, loopScope } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
@@ -65,10 +91,22 @@ function placesOf(state: ProjectState, collection: Collection, node: GraphNode, 
       const bound = (prop: string) => Object.hasOwn(node.props, prop) && isBinding(node.props[prop]);
       // A list can show a list field's rows, and a list of pictures (a Gallery's images, a Carousel's slides) a gallery
       // field's photos, while it is not showing a collection's entries instead.
-      const photos = (prop: string, s: PropSchema) => s.type === 'list' && !Object.hasOwn(node.listSources ?? {}, prop) && Object.entries(fields).some(([f, schema]) => listFits(collection, f, schema, s));
+      const photos = (prop: string, s: PropSchema) =>
+        s.type === 'list' &&
+        !Object.hasOwn(node.listSources ?? {}, prop) &&
+        Object.entries(fields).some(([f, schema]) => listFits(collection, f, schema, s));
       return Object.entries(def.properties)
-        .filter(([prop, s]) => (kinds.has(s.type) || photos(prop, s) || (s.type === 'list' && bound(prop))) && (bound(prop) || !destination(def.id, prop)))
-        .map(([prop, s]) => ({ field: 'prop' as const, prop, label: s.label, nested: s, value: Object.hasOwn(node.props, prop) ? node.props[prop] : undefined }));
+        .filter(
+          ([prop, s]) =>
+            (kinds.has(s.type) || photos(prop, s) || (s.type === 'list' && bound(prop))) && (bound(prop) || !destination(def.id, prop))
+        )
+        .map(([prop, s]) => ({
+          field: 'prop' as const,
+          prop,
+          label: s.label,
+          nested: s,
+          value: Object.hasOwn(node.props, prop) ? node.props[prop] : undefined
+        }));
     }
     default:
       return [];
@@ -80,7 +118,12 @@ function fitting(collection: Collection, fields: Record<string, PropSchema>, nod
   const ok = acceptedTypes(node, place.field, place.nested);
   // A choice must offer only what the placed section's choice offers; a list field or a gallery, only a list that
   // shows its rows or its photos.
-  return Object.keys(fields).filter((f) => (!ok || ok.includes(fields[f].type)) && !entryChoiceProblem(fields[f], place.nested) && (fields[f].type !== 'list' || listFits(collection, f, fields[f], place.nested)));
+  return Object.keys(fields).filter(
+    (f) =>
+      (!ok || ok.includes(fields[f].type)) &&
+      !entryChoiceProblem(fields[f], place.nested) &&
+      (fields[f].type !== 'list' || listFits(collection, f, fields[f], place.nested))
+  );
 }
 
 /**
@@ -106,8 +149,16 @@ function readerFor(state: ProjectState, owner: OwnerRef, node: GraphNode): Reade
   const scope = loop ? loopScope(state, owner, loop) : undefined;
   if (scope?.collection) return { key: '$item', collection: scope.collection, fields: rowFieldSchemas(scope.collection) };
   if (scope?.list && owner.kind === 'template' && Object.hasOwn(state.collections, owner.id)) {
-    const cells = Object.fromEntries(Object.entries(scope.list.fields ?? {}).filter(([, c]) => c && typeof c === 'object')) as Record<string, PropSchema>;
-    return { key: '$item', collection: state.collections[owner.id], fields: cells, list: { label: scope.list.label, itemLabel: scope.list.itemLabel || 'Item' } };
+    const cells = Object.fromEntries(Object.entries(scope.list.fields ?? {}).filter(([, c]) => c && typeof c === 'object')) as Record<
+      string,
+      PropSchema
+    >;
+    return {
+      key: '$item',
+      collection: state.collections[owner.id],
+      fields: cells,
+      list: { label: scope.list.label, itemLabel: scope.list.itemLabel || 'Item' }
+    };
   }
   // In a repeat whose rows cannot be read (a list field since removed), nothing is offered until it repeats one again.
   if (loop) return null;
@@ -122,17 +173,30 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
   const { collection, key, list } = reader;
   // A list field's rows are shown by a section in the entry layout, never one repeated in a collection loop; a list
   // field's own rows offer their cells.
-  const fields = list || key === '$entry' ? reader.fields : Object.fromEntries(Object.entries(reader.fields).filter(([f]) => !entryRowsBindingProblem(collection, f)));
+  const fields =
+    list || key === '$entry'
+      ? reader.fields
+      : Object.fromEntries(Object.entries(reader.fields).filter(([f]) => !entryRowsBindingProblem(collection, f)));
   const labelOf = (f: string) => (Object.hasOwn(reader.fields, f) ? reader.fields[f].label : list ? f : entryFieldLabel(collection, f));
   const row = list ? list.itemLabel.toLowerCase() : 'entry';
   const shown = (v: unknown) => entryRead(v, key);
   const ref = (field: string) => (key === '$entry' ? { $entry: field } : { $item: field });
   const places = placesOf(state, collection, node, fields);
   const bind = (place: Place, field: string) => {
-    const ops: EditOperation[] = [{ type: 'node.setBinding', owner, nodeId: node.id, field: place.field, ...(place.prop ? { prop: place.prop } : {}), binding: field ? ref(field) : null }];
+    const ops: EditOperation[] = [
+      {
+        type: 'node.setBinding',
+        owner,
+        nodeId: node.id,
+        field: place.field,
+        ...(place.prop ? { prop: place.prop } : {}),
+        binding: field ? ref(field) : null
+      }
+    ];
     // A text showing a date states it for machines too (a <time>); showing anything else, it states none.
     if (node.kind === 'text' && !node.rich && place.field === 'text') {
-      if (!list && isEntryDateField(collection, field)) ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: ref(field) });
+      if (!list && isEntryDateField(collection, field))
+        ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: ref(field) });
       else if (shown(node.datetime)) ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: null });
     }
     void applyOps(ops, field ? `Show ${labelOf(field)}` : `Unbind ${place.label}`);
@@ -154,8 +218,16 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
         return (
           <Fragment key={place.prop ?? place.field}>
             <Field label={place.label} controlId={id}>
-              <select id={id} className="select" value={current} data-testid={`entry-field-${place.prop ?? place.field}`} onChange={(e) => bind(place, e.target.value)}>
-                <option value="">Its own {place.field === 'image' ? 'image' : place.field === 'link' ? 'link' : 'value'}, the same on every {row}</option>
+              <select
+                id={id}
+                className="select"
+                value={current}
+                data-testid={`entry-field-${place.prop ?? place.field}`}
+                onChange={(e) => bind(place, e.target.value)}
+              >
+                <option value="">
+                  Its own {place.field === 'image' ? 'image' : place.field === 'link' ? 'link' : 'value'}, the same on every {row}
+                </option>
                 {current && !options.includes(current) && <option value={current}>{labelOf(current)} (does not fit)</option>}
                 {options.map((f) => (
                   <option key={f} value={f}>
@@ -164,7 +236,9 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
                 ))}
               </select>
             </Field>
-            {rows && place.prop && isEntryBinding(place.value) && <ListFieldMap owner={owner} node={node} prop={place.prop} to={place.nested} rows={rows} binding={place.value} />}
+            {rows && place.prop && isEntryBinding(place.value) && (
+              <ListFieldMap owner={owner} node={node} prop={place.prop} to={place.nested} rows={rows} binding={place.value} />
+            )}
           </Fragment>
         );
       })}
@@ -176,7 +250,12 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
           checked={!!node.collapseEmpty}
           label="Hide when everything inside is hidden"
           hint="Leaves the container out, spacing and background too, on the entries where the rules of everything inside it hide it all. A list of entries inside counts as shown."
-          onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'collapseEmpty', value: v }], v ? 'Hide empty container' : 'Always show container')}
+          onChange={(v) =>
+            void applyOps(
+              [{ type: 'node.setContent', owner, nodeId: node.id, field: 'collapseEmpty', value: v }],
+              v ? 'Hide empty container' : 'Always show container'
+            )
+          }
         />
       )}
     </Section>
@@ -188,7 +267,21 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
  * of the cells that can fill it, or its own default where an item need not have it. A cell that no longer fills it
  * (removed, or of another kind) stays shown until another is chosen.
  */
-function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRef; node: GraphNode; prop: string; to: PropSchema | undefined; rows: ListFieldSchema; binding: EntryBinding }) {
+function ListFieldMap({
+  owner,
+  node,
+  prop,
+  to,
+  rows,
+  binding
+}: {
+  owner: OwnerRef;
+  node: GraphNode;
+  prop: string;
+  to: PropSchema | undefined;
+  rows: ListFieldSchema;
+  binding: EntryBinding;
+}) {
   // A choice made while the one before is still being saved builds on that one, not on the map shown a moment ago:
   // only the last map sent is kept, until the project holds it or refuses it.
   const pending = useRef<{ seq: number; key: string; map: Record<string, string> } | null>(null);
@@ -209,8 +302,13 @@ function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRe
     const sent = { seq: ++seq.current, key: JSON.stringify(next), map: next };
     pending.current = sent;
     const label = (Object.hasOwn(items, item) ? items[item].label : item).toLowerCase();
-    const words = cell ? `Fill ${label} from ${(Object.hasOwn(cells, cell) ? cells[cell].label : cell).toLowerCase()}` : `Show the default ${label}`;
-    void applyOps([{ type: 'node.setBinding', owner, nodeId: node.id, field: 'prop', prop, binding: { $entry: binding.$entry, fields: next } }], words).then((r) => {
+    const words = cell
+      ? `Fill ${label} from ${(Object.hasOwn(cells, cell) ? cells[cell].label : cell).toLowerCase()}`
+      : `Show the default ${label}`;
+    void applyOps(
+      [{ type: 'node.setBinding', owner, nodeId: node.id, field: 'prop', prop, binding: { $entry: binding.$entry, fields: next } }],
+      words
+    ).then((r) => {
       // The last choice refused: the next builds on what the project holds. An earlier one refused changes nothing,
       // as the choices after it were sent whole.
       if (!r && pending.current?.seq === sent.seq) pending.current = null;
@@ -226,9 +324,21 @@ function ListFieldMap({ owner, node, prop, to, rows, binding }: { owner: OwnerRe
         const fits = !current || options.some(([c]) => c === current);
         return (
           <Field key={item} label={target.label} controlId={id}>
-            <select id={id} className="select" value={current} data-testid={`entry-list-map-${prop}-${item}`} onChange={(e) => pick(item, e.target.value)}>
-              {(!target.required || !current) && <option value="">{target.required ? 'Choose what fills it' : 'Its default, the same on every item'}</option>}
-              {!fits && <option value={current}>{Object.hasOwn(cells, current) ? `${cells[current].label} (does not fit)` : `${current} (gone)`}</option>}
+            <select
+              id={id}
+              className="select"
+              value={current}
+              data-testid={`entry-list-map-${prop}-${item}`}
+              onChange={(e) => pick(item, e.target.value)}
+            >
+              {(!target.required || !current) && (
+                <option value="">{target.required ? 'Choose what fills it' : 'Its default, the same on every item'}</option>
+              )}
+              {!fits && (
+                <option value={current}>
+                  {Object.hasOwn(cells, current) ? `${cells[current].label} (does not fit)` : `${current} (gone)`}
+                </option>
+              )}
               {options.map(([c, cell]) => (
                 <option key={c} value={c}>
                   Each row’s {cell.label.toLowerCase()}
@@ -284,7 +394,9 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
   };
   const save = (next: EntryRule | null) => {
     typed.current = next && next.value !== undefined ? { field: next.field, value: next.value } : null;
-    const words = next ? `Show only where ${nameOf(next.field)} ${TEST_WORDS[next.test]}${next.value !== undefined ? ` ${shownLiteral(next.value, sourceOf(next.field))}` : ''}` : `Show on every ${row}`;
+    const words = next
+      ? `Show only where ${nameOf(next.field)} ${TEST_WORDS[next.test]}${next.value !== undefined ? ` ${shownLiteral(next.value, sourceOf(next.field))}` : ''}`
+      : `Show on every ${row}`;
     inFlight.current++;
     void applyOps(entryRuleOps(owner, node, key, next), words).then((r) => {
       inFlight.current--;
@@ -302,7 +414,14 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
     if (test === 'set' || test === 'unset') return save({ field: current.field, test });
     // "Is" and "is not" swap keeping the value; a has-a-value test starts from the field's default.
     const schema = schemaOf(current.field);
-    const value = current.test === 'eq' || current.test === 'ne' ? (typed.current?.field === current.field ? typed.current.value : current.value) : schema ? startValue(schema) : undefined;
+    const value =
+      current.test === 'eq' || current.test === 'ne'
+        ? typed.current?.field === current.field
+          ? typed.current.value
+          : current.value
+        : schema
+          ? startValue(schema)
+          : undefined;
     if (value === undefined) return;
     save({ field: current.field, test, value });
   };
@@ -311,10 +430,23 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
   const input = current ? inputOf(current.field) : null;
   const schema = current ? schemaOf(current.field) : undefined;
   const terms = (f: string) => f === 'categories' || (f.startsWith('terms.') && !f.endsWith('.links'));
-  const hint = !compared || !input || !current ? undefined : !list && isEntryDateField(collection, current.field) ? 'A date is compared as written: YYYY-MM-DD.' : terms(current.field) ? 'Compared with all its names, in the order they were given, separated by commas: “Craft, News”.' : undefined;
+  const hint =
+    !compared || !input || !current
+      ? undefined
+      : !list && isEntryDateField(collection, current.field)
+        ? 'A date is compared as written: YYYY-MM-DD.'
+        : terms(current.field)
+          ? 'Compared with all its names, in the order they were given, separated by commas: “Craft, News”.'
+          : undefined;
   return (
     <Field label="Show" controlId={id}>
-      <select id={id} className="select" value={rule === 'other' ? 'other' : (current?.field ?? '')} data-testid="entry-field-when" onChange={(e) => pickField(e.target.value)}>
+      <select
+        id={id}
+        className="select"
+        value={rule === 'other' ? 'other' : (current?.field ?? '')}
+        data-testid="entry-field-when"
+        onChange={(e) => pickField(e.target.value)}
+      >
         <option value="">{list ? `In every ${row}` : 'On every entry'}</option>
         {rule === 'other' && (
           <option value="other" disabled>
@@ -330,7 +462,13 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
       </select>
       {current && (
         <div className="insp-condition-test">
-          <select className="select" aria-label="Show test" data-testid="entry-field-when-test" value={current.test} onChange={(e) => pickTest(e.target.value as EntryTest)}>
+          <select
+            className="select"
+            aria-label="Show test"
+            data-testid="entry-field-when-test"
+            value={current.test}
+            onChange={(e) => pickTest(e.target.value as EntryTest)}
+          >
             <option value="set">{TEST_WORDS.set}</option>
             <option value="unset">{TEST_WORDS.unset}</option>
             {(input || current.test === 'eq') && <option value="eq">{TEST_WORDS.eq}</option>}
@@ -357,13 +495,30 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
 }
 
 /** A note in place of a field that shows each entry's own value: it is changed in the entry, not here. */
-export function EntryBoundNote({ state, owner, value, label, node }: { state: ProjectState; owner: OwnerRef; value: unknown; label: string; node?: GraphNode }) {
-  const reader = node ? readerFor(state, owner, node) : owner.kind === 'template' && Object.hasOwn(state.collections, owner.id) ? { key: '$entry' as const, collection: state.collections[owner.id], fields: {} } : null;
+export function EntryBoundNote({
+  state,
+  owner,
+  value,
+  label,
+  node
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  value: unknown;
+  label: string;
+  node?: GraphNode;
+}) {
+  const reader = node
+    ? readerFor(state, owner, node)
+    : owner.kind === 'template' && Object.hasOwn(state.collections, owner.id)
+      ? { key: '$entry' as const, collection: state.collections[owner.id], fields: {} }
+      : null;
   const field = reader ? entryRead(value, reader.key) : '';
   if (!reader || !field) return null;
   return (
     <p className="faint insp-note" data-testid="entry-bound-note">
-      {label}: each {'list' in reader && reader.list ? reader.list.itemLabel.toLowerCase() : 'entry'}’s {(reader.fields[field]?.label ?? entryFieldLabel(reader.collection, field)).toLowerCase()}.
+      {label}: each {'list' in reader && reader.list ? reader.list.itemLabel.toLowerCase() : 'entry'}’s{' '}
+      {(reader.fields[field]?.label ?? entryFieldLabel(reader.collection, field)).toLowerCase()}.
     </p>
   );
 }

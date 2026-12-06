@@ -72,7 +72,11 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -82,7 +86,12 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         load: (id) => (id === '\0entry' ? ENTRY : null)
       }
     ],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -134,9 +143,13 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
   const fresh = () => createStarterState('business', 'Test Studio', false);
   const withTasks = (ops: EditOperation[]) => applyOperations(fresh(), ops).state;
   const sent = () => page.evaluate<Array<{ operations: Array<Record<string, unknown>>; label: string }>>('window.sent');
-  const titles = (group: 'To do' | 'Done') => page.evaluate<string[]>(`[...document.querySelectorAll('ul[aria-label="${group}"] .task-title')].map((e) => e.value)`);
+  const titles = (group: 'To do' | 'Done') =>
+    page.evaluate<string[]>(`[...document.querySelectorAll('ul[aria-label="${group}"] .task-title')].map((e) => e.value)`);
   /** What has keyboard focus: its accessible name, and the task its row is. */
-  const focused = () => page.evaluate<{ label: string | null; task: string | null }>(`({ label: document.activeElement?.getAttribute('aria-label') ?? null, task: document.activeElement?.closest('[data-task]')?.dataset.task ?? null })`);
+  const focused = () =>
+    page.evaluate<{ label: string | null; task: string | null }>(
+      `({ label: document.activeElement?.getAttribute('aria-label') ?? null, task: document.activeElement?.closest('[data-task]')?.dataset.task ?? null })`
+    );
 
   it('adds a task with Enter and stays in the field for the next, ignoring an empty one', async () => {
     await open(fresh());
@@ -153,11 +166,19 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     const batches = await sent();
     expect(batches).toHaveLength(2);
     expect(batches.map((b) => b.label)).toEqual(['Add project task', 'Add project task']);
-    expect(batches[0].operations).toEqual([{ type: 'task.add', taskId: expect.stringMatching(/^task_[a-z0-9]{8}$/), title: 'Replace the placeholder quotes' }]);
+    expect(batches[0].operations).toEqual([
+      { type: 'task.add', taskId: expect.stringMatching(/^task_[a-z0-9]{8}$/), title: 'Replace the placeholder quotes' }
+    ]);
   });
 
   it('ticks a task off into Done, clears the done ones, and moves a task among its lane with Alt+arrows', async () => {
-    await open(withTasks([{ type: 'task.add', taskId: A, title: 'First' }, { type: 'task.add', taskId: B, title: 'Second' }, { type: 'task.add', taskId: C, title: 'Third' }]));
+    await open(
+      withTasks([
+        { type: 'task.add', taskId: A, title: 'First' },
+        { type: 'task.add', taskId: B, title: 'Second' },
+        { type: 'task.add', taskId: C, title: 'Third' }
+      ])
+    );
     await page.locator(`[data-task="${A}"] .task-title`).press('Alt+ArrowDown');
     await expect.poll(() => titles('To do')).toEqual(['Second', 'First', 'Third']);
     // Moved within its lane, the row keeps its elements, and the title keeps the focus.
@@ -182,14 +203,25 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await page.getByRole('button', { name: 'Clear done' }).click();
     await expect.poll(() => page.locator('ul[aria-label="Done"]').count()).toBe(0);
     const batches = await sent();
-    expect(batches.map((b) => b.label)).toEqual(['Move project task', 'Complete project task', 'Complete project task', 'Clear completed project tasks']);
+    expect(batches.map((b) => b.label)).toEqual([
+      'Move project task',
+      'Complete project task',
+      'Complete project task',
+      'Clear completed project tasks'
+    ]);
     expect(batches[0].operations).toEqual([{ type: 'task.move', taskId: A, anchorId: B, side: 'after' }]);
     expect(batches[1].operations).toEqual([{ type: 'task.setDone', taskId: C, done: true }]);
   });
 
   it('lines tasks up for the AI in a lane of their own, in the order it takes them, and takes one out again (#2890)', async () => {
-    await open(withTasks([{ type: 'task.add', taskId: A, title: 'First' }, { type: 'task.add', taskId: B, title: 'Second' }]));
-    const next = () => page.evaluate<string[]>(`[...document.querySelectorAll('ul[aria-label="Up next for AI"] .task-title')].map((e) => e.value)`);
+    await open(
+      withTasks([
+        { type: 'task.add', taskId: A, title: 'First' },
+        { type: 'task.add', taskId: B, title: 'Second' }
+      ])
+    );
+    const next = () =>
+      page.evaluate<string[]>(`[...document.querySelectorAll('ul[aria-label="Up next for AI"] .task-title')].map((e) => e.value)`);
     // Lined up from beside the task: it leaves To do for Up next for AI, numbered by its place.
     await page.getByRole('button', { name: 'Line up for AI: Second', exact: true }).click();
     await expect.poll(next).toEqual(['Second']);
@@ -210,10 +242,18 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await field.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Enter`);
     await expect.poll(next).toEqual(['First', 'Write the alt text']);
     const batches = await sent();
-    expect(batches.map((b) => b.label)).toEqual(['Line up project task for AI', 'Line up project task for AI', 'Take project task out of AI queue', 'Add project task']);
+    expect(batches.map((b) => b.label)).toEqual([
+      'Line up project task for AI',
+      'Line up project task for AI',
+      'Take project task out of AI queue',
+      'Add project task'
+    ]);
     expect(batches.map((b) => b.operations)).toEqual([
       [{ type: 'task.update', taskId: B, queued: true }],
-      [{ type: 'task.update', taskId: A, queued: true }, { type: 'task.move', taskId: A, anchorId: B, side: 'after' }],
+      [
+        { type: 'task.update', taskId: A, queued: true },
+        { type: 'task.move', taskId: A, anchorId: B, side: 'after' }
+      ],
       [{ type: 'task.update', taskId: B, queued: false }],
       [{ type: 'task.add', taskId: expect.stringMatching(/^task_[a-z0-9]{8}$/), title: 'Write the alt text', queued: true }]
     ]);
@@ -225,12 +265,20 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     const title = page.locator(`[data-task="${A}"] .task-title`);
     await title.fill('Check the new page');
     await title.press('Enter');
-    await expect.poll(async () => (await sent()).at(-1)?.operations).toEqual([{ type: 'task.update', taskId: A, title: 'Check the new page' }]);
+    await expect
+      .poll(async () => (await sent()).at(-1)?.operations)
+      .toEqual([{ type: 'task.update', taskId: A, title: 'Check the new page' }]);
     expect((await sent()).at(-1)?.label).toBe('Edit project task');
   });
 
   it('links a task to any page or entry and to the added site settings, with nothing open', async () => {
-    await open(withTasks([{ type: 'task.add', taskId: A, title: 'Check the launch post' }, { type: 'collection.create', collectionId: 'news', name: 'News' } as EditOperation, { type: 'entry.create', collectionId: 'news', entryId: 'en_launch1', title: 'Launch' } as EditOperation]));
+    await open(
+      withTasks([
+        { type: 'task.add', taskId: A, title: 'Check the launch post' },
+        { type: 'collection.create', collectionId: 'news', name: 'News' } as EditOperation,
+        { type: 'entry.create', collectionId: 'news', entryId: 'en_launch1', title: 'Launch' } as EditOperation
+      ])
+    );
     await page.evaluate(`window.store.setState({ pageId: null, selection: null })`);
     // Linked from the task's More menu, whose Link to… opens the link's own menu from the same button.
     await page.locator(`[data-task="${A}"]`).getByRole('button', { name: 'Task actions' }).click();
@@ -250,7 +298,9 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await site.getByRole('menuitem', { name: 'Back', exact: true }).click();
     await top.waitFor();
     await top.getByRole('menuitem', { name: /^Launch/ }).click();
-    await expect.poll(async () => (await sent()).at(-1)?.operations).toEqual([{ type: 'task.update', taskId: A, target: { kind: 'entry', entryId: 'en_launch1' } }]);
+    await expect
+      .poll(async () => (await sent()).at(-1)?.operations)
+      .toEqual([{ type: 'task.update', taskId: A, target: { kind: 'entry', entryId: 'en_launch1' } }]);
     expect((await sent()).at(-1)?.label).toBe('Link project task');
   });
 
@@ -258,7 +308,9 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await open(withTasks([{ type: 'task.add', taskId: A, title: 'Finish the privacy page' }]));
     const field = page.getByLabel('New task', { exact: true });
     await field.fill('Half a thought');
-    await page.evaluate(`window.store.setState({ snapshot: { ...window.store.getState().snapshot, readOnly: { reason: 'Another window has this project open.' } } })`);
+    await page.evaluate(
+      `window.store.setState({ snapshot: { ...window.store.getState().snapshot, readOnly: { reason: 'Another window has this project open.' } } })`
+    );
     await page.locator('.blocked-note').waitFor();
     expect(await field.inputValue()).toBe('Half a thought');
     expect(await page.locator(`[data-task="${A}"] .task-title`).getAttribute('readonly')).toBeNull();
@@ -269,7 +321,14 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
   });
 
   it('shows the tasks of a project opened read-only with no way to change them', async () => {
-    await open(withTasks([{ type: 'task.add', taskId: A, title: 'Finish the privacy page' }, { type: 'task.add', taskId: B, title: 'Upload photos' }, { type: 'task.setDone', taskId: B, done: true }]), { readOnly: true });
+    await open(
+      withTasks([
+        { type: 'task.add', taskId: A, title: 'Finish the privacy page' },
+        { type: 'task.add', taskId: B, title: 'Upload photos' },
+        { type: 'task.setDone', taskId: B, done: true }
+      ]),
+      { readOnly: true }
+    );
     expect(await titles('To do')).toEqual(['Finish the privacy page']);
     expect(await titles('Done')).toEqual(['Upload photos']);
     expect(await page.getByLabel('New task', { exact: true }).count()).toBe(0);
@@ -321,7 +380,9 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     await page.locator(`[data-task="${A}"]`).getByRole('button', { name: 'Task actions' }).click();
     await page.getByRole('menuitem', { name: 'Add a note' }).click();
     expect(await page.locator('.notes-popover').count()).toBe(1);
-    await expect.poll(() => page.evaluate(`document.activeElement === document.querySelector('[data-task="${A}"] .task-note textarea')`)).toBe(true);
+    await expect
+      .poll(() => page.evaluate(`document.activeElement === document.querySelector('[data-task="${A}"] .task-note textarea')`))
+      .toBe(true);
 
     // Escape on an open More menu closes only the menu and keeps the popover open.
     await page.locator(`[data-task="${B}"]`).getByRole('button', { name: 'Task actions' }).click();
@@ -333,7 +394,9 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     // Clicking a removed task link shows a toast and leaves the popover open.
     await page.locator(`[data-task="${B}"] .task-link`).click();
     expect(await page.locator('.notes-popover').count()).toBe(1);
-    expect(await page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)')).toContain('That page is no longer on the site.');
+    expect(await page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)')).toContain(
+      'That page is no longer on the site.'
+    );
 
     // Remove task via More menu keeps focus in the remaining task list, on the next row's More, and keeps the popover open.
     await page.locator(`[data-task="${B}"]`).getByRole('button', { name: 'Task actions' }).click();
@@ -418,8 +481,12 @@ describe.skipIf(!browserInstalled)('the toolbar popover’s to-do list (#1927, #
     expect(await page.getByLabel('New task', { exact: true }).inputValue()).toBe('');
 
     // Opening the popover for the first time after a writable opening became read-only shows read-only controls.
-    await page.evaluate(`window.store.setState((s) => ({ notesOpen: false, snapshot: { ...s.snapshot, workspaceKey: 'w3', readOnly: null } }))`);
-    await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Taken over before opening.' } } }))`);
+    await page.evaluate(
+      `window.store.setState((s) => ({ notesOpen: false, snapshot: { ...s.snapshot, workspaceKey: 'w3', readOnly: null } }))`
+    );
+    await page.evaluate(
+      `window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Taken over before opening.' } } }))`
+    );
     await page.locator('.notes-btn').click();
     await page.locator('.notes-popover [data-tasks]').waitFor();
     expect(await page.getByLabel('New task', { exact: true }).count()).toBe(0);

@@ -3,17 +3,33 @@ import { ERROR_LIMITS, errorChain, maskSecrets, serializeBuildError } from '../.
 
 describe('serializeBuildError', () => {
   it('keeps the cause a wrapper hides, with the fields Vite and Rollup attach', () => {
-    const plugin = Object.assign(new Error('Unexpected token'), { plugin: 'vite-plugin-svelte', id: '/p/src/lib/Hero.svelte', loc: { file: '/p/src/lib/Hero.svelte', line: 12, column: 3 }, frame: '12: <h1>{</h1>', code: 'PARSE_ERROR' });
+    const plugin = Object.assign(new Error('Unexpected token'), {
+      plugin: 'vite-plugin-svelte',
+      id: '/p/src/lib/Hero.svelte',
+      loc: { file: '/p/src/lib/Hero.svelte', line: 12, column: 3 },
+      frame: '12: <h1>{</h1>',
+      code: 'PARSE_ERROR'
+    });
     const wrapper = new Error('Prerendering failed', { cause: plugin });
     const info = serializeBuildError(wrapper);
     expect(info.message).toBe('Prerendering failed');
-    expect(info.cause).toMatchObject({ message: 'Unexpected token', plugin: 'vite-plugin-svelte', id: '/p/src/lib/Hero.svelte', loc: { file: '/p/src/lib/Hero.svelte', line: 12, column: 3 }, frame: '12: <h1>{</h1>', code: 'PARSE_ERROR' });
+    expect(info.cause).toMatchObject({
+      message: 'Unexpected token',
+      plugin: 'vite-plugin-svelte',
+      id: '/p/src/lib/Hero.svelte',
+      loc: { file: '/p/src/lib/Hero.svelte', line: 12, column: 3 },
+      frame: '12: <h1>{</h1>',
+      code: 'PARSE_ERROR'
+    });
     expect(info.cause?.stack).toContain('Unexpected token');
     expect(errorChain(info).map((e) => e.message)).toEqual(['Prerendering failed', 'Unexpected token']);
   });
 
   it('reads the first of the errors a bundler gathers as the cause (#1479)', () => {
-    const inner = Object.assign(new Error('module_removed_lib\n`$lib` has been removed. Use `#lib` instead.\nhttps://svelte.dev/e/kit/module_removed_lib'), { name: 'SvelteKit error', id: '/p/src/lib/siteorigin/custom/Hours.svelte' });
+    const inner = Object.assign(
+      new Error('module_removed_lib\n`$lib` has been removed. Use `#lib` instead.\nhttps://svelte.dev/e/kit/module_removed_lib'),
+      { name: 'SvelteKit error', id: '/p/src/lib/siteorigin/custom/Hours.svelte' }
+    );
     const info = serializeBuildError(Object.assign(new Error('Build failed with 1 error:'), { errors: [inner, new Error('second')] }));
     expect(info.cause).toMatchObject({ name: 'SvelteKit error', id: '/p/src/lib/siteorigin/custom/Hours.svelte' });
     expect(info.cause!.cause).toBeUndefined();
@@ -79,7 +95,12 @@ describe('serializeBuildError', () => {
   });
 
   it('prefers a Vite error’s own module and location over a compiler’s', () => {
-    const e = Object.assign(new Error('x'), { id: '/p/a.svelte', filename: '/p/b.svelte', loc: { file: '/p/a.svelte', line: 1 }, start: { line: 9 } });
+    const e = Object.assign(new Error('x'), {
+      id: '/p/a.svelte',
+      filename: '/p/b.svelte',
+      loc: { file: '/p/a.svelte', line: 1 },
+      start: { line: 9 }
+    });
     expect(serializeBuildError(e)).toMatchObject({ id: '/p/a.svelte', loc: { file: '/p/a.svelte', line: 1 } });
   });
 
@@ -95,7 +116,10 @@ describe('serializeBuildError', () => {
   });
 
   it('reads a Svelte compiler error’s own fields', () => {
-    const e = Object.assign(new Error('Unexpected block closing tag'), { filename: '/p/src/routes/+page.svelte', start: { line: 4, column: 0 } });
+    const e = Object.assign(new Error('Unexpected block closing tag'), {
+      filename: '/p/src/routes/+page.svelte',
+      start: { line: 4, column: 0 }
+    });
     expect(serializeBuildError(e)).toMatchObject({ id: '/p/src/routes/+page.svelte', loc: { line: 4, column: 0 } });
   });
 });
@@ -109,7 +133,7 @@ describe('maskSecrets', () => {
 
   it('hides a literal whose closing quote was cut off, to the end of the line', () => {
     expect(maskSecrets('const password = "hunter2hunt')).toBe('const password = "…');
-    expect(maskSecrets('line one\nconst secret = \'abc\nline three')).toBe("line one\nconst secret = '…\nline three");
+    expect(maskSecrets("line one\nconst secret = 'abc\nline three")).toBe("line one\nconst secret = '…\nline three");
   });
 
   it('leaves an expression named like a credential alone', () => {

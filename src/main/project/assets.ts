@@ -26,7 +26,15 @@ import type { SiteIconRenderer } from './site-icons';
 import { DESKTOP_FONT_EXTENSIONS, DesktopFontError, FONT_COLLECTION_EXTENSIONS, sfntKind, sfntToWoff2 } from './woff2';
 
 export { WEB_EDGE, webCopySize };
-import { addCredits, cleanPhoto, hasCredits, sniffImageType, textCreditsAsTiff, type PhotoCredits, type PhotoMetadata } from './photo-metadata';
+import {
+  addCredits,
+  cleanPhoto,
+  hasCredits,
+  sniffImageType,
+  textCreditsAsTiff,
+  type PhotoCredits,
+  type PhotoMetadata
+} from './photo-metadata';
 import type { PhotoDecoder } from './photo-convert';
 
 export { imageSize } from './media';
@@ -51,14 +59,16 @@ export const MAX_IMAGE_BYTES = MAX_BYTES;
 /** File extensions of the images the library stores (for file pickers that need one as it is). */
 export const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg'];
 /** The type of a picture the library takes, by its extension (".jpg"), or undefined for anything else. */
-export const pictureMime = (ext: string): string | undefined => (IMAGE_EXTENSIONS.includes(ext.slice(1).toLowerCase()) ? MIME[ext.toLowerCase()] : undefined);
+export const pictureMime = (ext: string): string | undefined =>
+  IMAGE_EXTENSIONS.includes(ext.slice(1).toLowerCase()) ? MIME[ext.toLowerCase()] : undefined;
 /** File extensions the font chooser offers: the web fonts the library stores, and the desktop fonts it converts. */
 export const FONT_EXTENSIONS = ['woff2', 'woff', ...DESKTOP_FONT_EXTENSIONS];
 /**
  * TrueType and OpenType fonts, which a site should not serve as they are: the importer stores a WOFF2 copy of each
  * instead. A font collection (.ttc, .otc) counts as one too, so adding one says why it can't be taken.
  */
-const isDesktopFont = (path: string) => [...DESKTOP_FONT_EXTENSIONS, ...FONT_COLLECTION_EXTENSIONS].includes(extname(path).slice(1).toLowerCase());
+const isDesktopFont = (path: string) =>
+  [...DESKTOP_FONT_EXTENSIONS, ...FONT_COLLECTION_EXTENSIONS].includes(extname(path).slice(1).toLowerCase());
 /** Phone photos browsers can't show: the importer stores a web-sized copy of each instead. */
 const PHOTO_EXTENSIONS = ['heic', 'heif'];
 /** File extensions the import chooser offers: every image the library stores, and the photos it converts. */
@@ -67,13 +77,23 @@ export const IMPORT_IMAGE_EXTENSIONS = [...IMAGE_EXTENSIONS, ...PHOTO_EXTENSIONS
 export const LARGE_PHOTO_BYTES = 1_500_000;
 
 /** Why a picture over the decode cap (MAX_VARIANT_PIXELS) is not added, as the end of "{file} was not imported because …". */
-const TOO_MANY_PIXELS = 'it is over 100 megapixels, too large to make web-sized copies of. Save a smaller copy of it in an image editor, then add that.';
+const TOO_MANY_PIXELS =
+  'it is over 100 megapixels, too large to make web-sized copies of. Save a smaller copy of it in an image editor, then add that.';
 
 const isPhotoToConvert = (path: string) => PHOTO_EXTENSIONS.includes(extname(path).slice(1).toLowerCase());
 export { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, VIDEO_EXTENSIONS };
 
 export type AssetKind = AssetRecord['kind'];
-const kindOfMime = (mime: string): AssetKind => (mime.startsWith('font/') ? 'font' : mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'document');
+const kindOfMime = (mime: string): AssetKind =>
+  mime.startsWith('font/')
+    ? 'font'
+    : mime.startsWith('image/')
+      ? 'image'
+      : mime.startsWith('video/')
+        ? 'video'
+        : mime.startsWith('audio/')
+          ? 'audio'
+          : 'document';
 
 /** "{file} is larger than 25 MB…": what to do with a recording too large for the library (#1945). */
 const largeAudioReason = (sourcePath: string) =>
@@ -95,7 +115,14 @@ export async function reviewAudioFile(sourcePath: string): Promise<ImportReviewR
   if (!buf) return row;
   countMediaRead(buf.length);
   const fingerprint = sha(buf);
-  const refused = (reason: string): ImportReviewRow => ({ ...row, bytes: buf.length, action: 'refuse', ...(format ? { format } : {}), fingerprint, reason });
+  const refused = (reason: string): ImportReviewRow => ({
+    ...row,
+    bytes: buf.length,
+    action: 'refuse',
+    ...(format ? { format } : {}),
+    fingerprint,
+    reason
+  });
   if (!buf.length) return refused('the file is empty. Choose the original file, or export or download it again.');
   const info = audioInfo(buf, extname(sourcePath).slice(1));
   return info.ok ? { ...row, bytes: buf.length, ...(format ? { format } : {}) } : refused(info.problem);
@@ -112,13 +139,22 @@ export function svgProblem(text: string): string | null {
   return null;
 }
 
-const FORMAT_NAMES: Record<string, string> = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF', 'image/avif': 'AVIF', 'image/svg+xml': 'SVG' };
+const FORMAT_NAMES: Record<string, string> = {
+  'image/jpeg': 'JPEG',
+  'image/png': 'PNG',
+  'image/webp': 'WebP',
+  'image/gif': 'GIF',
+  'image/avif': 'AVIF',
+  'image/svg+xml': 'SVG'
+};
 
 /** The end of "{file} was not imported because …": what is wrong with the file, and what to do about it. */
 function unusableReason(problem: ImageProblem | 'damaged', mime: string): string {
-  if (problem === 'damaged') return 'it is damaged: its picture data cannot be read, so no browser could show it. Open the original in an image editor and save a new copy.';
+  if (problem === 'damaged')
+    return 'it is damaged: its picture data cannot be read, so no browser could show it. Open the original in an image editor and save a new copy.';
   if (problem === 'empty') return 'the file is empty. Choose the original file, or save or download it again.';
-  if (problem === 'incomplete') return 'it is incomplete: the end of the picture is missing, so the copy or download was probably cut short. Copy or download it again, then import the new copy.';
+  if (problem === 'incomplete')
+    return 'it is incomplete: the end of the picture is missing, so the copy or download was probably cut short. Copy or download it again, then import the new copy.';
   const format = FORMAT_NAMES[mime] ?? 'picture';
   return `it is not a ${format} image, although its name says it is. Open it in an image editor and save it as JPEG, PNG or WebP.`;
 }
@@ -174,9 +210,53 @@ function documentMatches(buf: Buffer, ext: string): boolean {
 }
 
 /** ISO media brands an MP4 video file names (its own, or one it is compatible with). */
-const MP4_BRANDS = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'avc1', 'mp41', 'mp42', 'mp71', 'dash', 'M4V ', 'M4VH', 'M4VP', 'mmp4', 'msnv', 'MSNV', 'NDAS', 'XAVC', 'f4v ', 'cmfc', 'cmf2', 'av01']);
+const MP4_BRANDS = new Set([
+  'isom',
+  'iso2',
+  'iso3',
+  'iso4',
+  'iso5',
+  'iso6',
+  'iso7',
+  'iso8',
+  'iso9',
+  'avc1',
+  'mp41',
+  'mp42',
+  'mp71',
+  'dash',
+  'M4V ',
+  'M4VH',
+  'M4VP',
+  'mmp4',
+  'msnv',
+  'MSNV',
+  'NDAS',
+  'XAVC',
+  'f4v ',
+  'cmfc',
+  'cmf2',
+  'av01'
+]);
 /** Brands of ISO media files that are not videos: pictures (HEIC, AVIF) and audio. */
-const NOT_VIDEO_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'mif2', 'msf1', 'avif', 'avis', 'M4A ', 'M4B ', 'M4P ', 'F4A ', 'F4B ']);
+const NOT_VIDEO_BRANDS = new Set([
+  'heic',
+  'heix',
+  'hevc',
+  'hevx',
+  'heim',
+  'heis',
+  'mif1',
+  'mif2',
+  'msf1',
+  'avif',
+  'avis',
+  'M4A ',
+  'M4B ',
+  'M4P ',
+  'F4A ',
+  'F4B '
+]);
 
 /** What an MP4 file's bytes are: an MP4 video, a QuickTime movie (which browsers don't all play), or neither. */
 export function mp4Kind(buf: Buffer): 'mp4' | 'quicktime' | null {
@@ -234,7 +314,7 @@ export function webmKind(buf: Buffer): 'webm' | 'matroska' | null {
  * and the span of what it holds, until `visit` returns true. False when a box runs past `end`.
  */
 function eachIsoBox(buf: Buffer, start: number, end: number, visit: (type: string, from: number, to: number) => boolean | void): boolean {
-  for (let at = start; at < end; ) {
+  for (let at = start; at < end;) {
     if (at + 8 > end) return false;
     let size = buf.readUInt32BE(at);
     const type = buf.toString('latin1', at + 4, at + 8);
@@ -273,7 +353,8 @@ export function mp4Tracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
     let found = false;
     return eachIsoBox(buf, from, to, (t, f, e) => void (t === type && inner(f, e) && (found = true))) && found;
   };
-  const vide = (f: number, e: number) => holds(f, e, 'hdlr', (hf, he) => he - hf >= 12 && buf.toString('latin1', hf + 8, hf + 12) === 'vide');
+  const vide = (f: number, e: number) =>
+    holds(f, e, 'hdlr', (hf, he) => he - hf >= 12 && buf.toString('latin1', hf + 8, hf + 12) === 'vide');
   return holds(mFrom, mTo, 'trak', (f, e) => holds(f, e, 'mdia', vide)) ? 'video' : 'no-video';
 }
 
@@ -282,8 +363,13 @@ export function mp4Tracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
  * what it holds and whether its size is unknown (it then runs to `end`), until `visit` returns true or an element can't
  * be read. True when `visit` asked to stop.
  */
-function eachEbml(buf: Buffer, start: number, end: number, visit: (id: number, from: number, to: number, unknown: boolean) => boolean | void): boolean {
-  for (let at = start; at < end; ) {
+function eachEbml(
+  buf: Buffer,
+  start: number,
+  end: number,
+  visit: (id: number, from: number, to: number, unknown: boolean) => boolean | void
+): boolean {
+  for (let at = start; at < end;) {
     const id = ebmlNumber(buf, at, true);
     if (!id || id.length > 4) return false;
     const size = ebmlNumber(buf, at + id.length, false);
@@ -348,28 +434,35 @@ export function webmTracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
   return media ? 'video' : 'incomplete';
 }
 
-const CUT_SHORT = 'it is incomplete: the end of the video is missing, so the copy or download was probably cut short. Copy or download it again, then add the new copy.';
+const CUT_SHORT =
+  'it is incomplete: the end of the video is missing, so the copy or download was probably cut short. Copy or download it again, then add the new copy.';
 const SOUND_ONLY = 'it has no picture, only sound. Choose a video file.';
 
 /** Why a video's bytes are not the format its name says, or not a whole video, as the end of "{file} was not imported because …", or null. */
 function videoProblem(buf: Buffer, ext: string): string | null {
   if (ext === 'mp4') {
     const kind = mp4Kind(buf);
-    if (kind === 'quicktime') return 'it is a QuickTime movie, which not every browser plays, although its name says MP4. Export it as an MP4 (H.264) from the app that made it, then add that.';
-    if (kind !== 'mp4') return 'it is not an MP4 video, although its name says it is. Export it as an MP4 from the app that made it, then add that.';
+    if (kind === 'quicktime')
+      return 'it is a QuickTime movie, which not every browser plays, although its name says MP4. Export it as an MP4 (H.264) from the app that made it, then add that.';
+    if (kind !== 'mp4')
+      return 'it is not an MP4 video, although its name says it is. Export it as an MP4 from the app that made it, then add that.';
     const tracks = mp4Tracks(buf);
     return tracks === 'incomplete' ? CUT_SHORT : tracks === 'no-video' ? SOUND_ONLY : null;
   }
   const kind = webmKind(buf);
-  if (kind === 'matroska') return 'it is a Matroska (MKV) video, which browsers don’t play, although its name says WebM. Export it as a WebM or MP4 video, then add that.';
-  if (kind !== 'webm') return 'it is not a WebM video, although its name says it is. Export it as a WebM or MP4 video from the app that made it, then add that.';
+  if (kind === 'matroska')
+    return 'it is a Matroska (MKV) video, which browsers don’t play, although its name says WebM. Export it as a WebM or MP4 video, then add that.';
+  if (kind !== 'webm')
+    return 'it is not a WebM video, although its name says it is. Export it as a WebM or MP4 video from the app that made it, then add that.';
   const tracks = webmTracks(buf);
   return tracks === 'incomplete' ? CUT_SHORT : tracks === 'no-video' ? SOUND_ONLY : null;
 }
 
 /** "{file} is larger than 25 MB…": what to do with a video too large for the library. */
 const largeVideo = (sourcePath: string) =>
-  new Error(`${basename(sourcePath)} is larger than 25 MB, the most a video in Assets can be. Export a shorter or smaller clip, or put the video on a video host or a file host and paste its address instead.`);
+  new Error(
+    `${basename(sourcePath)} is larger than 25 MB, the most a video in Assets can be. Export a shorter or smaller clip, or put the video on a video host or a file host and paste its address instead.`
+  );
 
 /** The end of "{file} was not imported because …" for a HEIC photo this computer cannot convert: what to do instead. */
 export function noConverterReason(platform: NodeJS.Platform = process.platform): string {
@@ -383,12 +476,11 @@ export function noConverterReason(platform: NodeJS.Platform = process.platform):
 /** The end of "{file} was not imported because …" for a HEIC photo the converter could not turn into a copy. */
 const CONVERT_FAILED = 'it could not be converted. Open it in Preview, choose File › Export › JPEG, then add the JPEG here.';
 
-
 /** A PNG declaring an alpha channel or a transparent colour: whether it really has see-through pixels needs a decode. */
 function pngMayBeClear(buf: Buffer): boolean {
   const colourType = buf[25];
   if (colourType === 4 || colourType === 6) return true;
-  for (let i = 8; i + 8 <= buf.length; ) {
+  for (let i = 8; i + 8 <= buf.length;) {
     const type = buf.toString('ascii', i + 4, i + 8);
     if (type === 'tRNS') return true;
     if (type === 'IDAT' || type === 'IEND') return false;
@@ -430,16 +522,27 @@ interface PreparedFile {
 
 /** "{file} was not imported because …", or "{file} can't be used because …" when locating a library file. */
 type Refusal = (reason: string) => Error;
-const refusal = (sourcePath: string, verb: string): Refusal => (reason) => new Error(`${basename(sourcePath)} ${verb} because ${reason}`);
+const refusal =
+  (sourcePath: string, verb: string): Refusal =>
+  (reason) =>
+    new Error(`${basename(sourcePath)} ${verb} because ${reason}`);
 
 /** Read and check a file for the library, before anything is written to the project. */
 async function prepareFile(sourcePath: string, refuse: Refusal): Promise<PreparedFile> {
   const ext = extname(sourcePath).toLowerCase();
   if (isDesktopFont(sourcePath)) return prepareDesktopFont(sourcePath, refuse);
   const mime = MIME[ext];
-  if (!mime) throw new Error(`${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported.`);
+  if (!mime)
+    throw new Error(
+      `${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported.`
+    );
   const stat = await fs.stat(sourcePath);
-  if (stat.size > MAX_BYTES) throw kindOfMime(mime) === 'video' ? largeVideo(sourcePath) : kindOfMime(mime) === 'audio' ? largeAudio(sourcePath) : new Error(`${basename(sourcePath)} is larger than 25 MB.`);
+  if (stat.size > MAX_BYTES)
+    throw kindOfMime(mime) === 'video'
+      ? largeVideo(sourcePath)
+      : kindOfMime(mime) === 'audio'
+        ? largeAudio(sourcePath)
+        : new Error(`${basename(sourcePath)} is larger than 25 MB.`);
   const bytes = await fs.readFile(sourcePath);
   countMediaRead(bytes.length);
   return prepareBytes(sourcePath, bytes, mime, ext, refuse);
@@ -475,14 +578,24 @@ async function prepareDesktopFontBytes(sourcePath: string, bytes: Buffer, refuse
 }
 
 /** Check a file's bytes for the library as `mime`, stored with `ext`. `fontAdvice` follows what is wrong with a font. */
-async function prepareBytes(sourcePath: string, bytes: Buffer, mime: string, ext: string, refuse: Refusal, fontAdvice = 'Use a WOFF2 or WOFF web font.'): Promise<PreparedFile> {
+async function prepareBytes(
+  sourcePath: string,
+  bytes: Buffer,
+  mime: string,
+  ext: string,
+  refuse: Refusal,
+  fontAdvice = 'Use a WOFF2 or WOFF web font.'
+): Promise<PreparedFile> {
   let buf = bytes;
   // A document is copied as it is, once it is the kind of file its name says.
   if (kindOfMime(mime) === 'document') {
     if (buf.length > MAX_BYTES) throw new Error(`${basename(sourcePath)} is larger than 25 MB.`);
     if (!buf.length) throw refuse('the file is empty. Choose the original file, or save or download it again.');
     const format = documentFormat(sourcePath)!;
-    if (!documentMatches(buf, format.ext)) throw refuse(`it is not a${/^[aeiou]/i.test(format.label) ? 'n' : ''} ${format.label}, although its name says it is. Open it in the app that made it and save or export it again.`);
+    if (!documentMatches(buf, format.ext))
+      throw refuse(
+        `it is not a${/^[aeiou]/i.test(format.label) ? 'n' : ''} ${format.label}, although its name says it is. Open it in the app that made it and save or export it again.`
+      );
     return { source: sourcePath, stem: basename(sourcePath, extname(sourcePath)), ext, mime, buf, hash: sha(buf) };
   }
   // A video is copied as it is too, once it is the kind of file its name says: nothing is converted.
@@ -499,7 +612,15 @@ async function prepareBytes(sourcePath: string, bytes: Buffer, mime: string, ext
     if (!buf.length) throw refuse('the file is empty. Choose the original file, or export or download it again.');
     const info = audioInfo(buf, ext.slice(1));
     if (!info.ok) throw refuse(info.problem);
-    return { source: sourcePath, stem: basename(sourcePath, extname(sourcePath)), ext, mime, buf, hash: sha(buf), ...(info.duration !== undefined ? { duration: info.duration } : {}) };
+    return {
+      source: sourcePath,
+      stem: basename(sourcePath, extname(sourcePath)),
+      ext,
+      mime,
+      buf,
+      hash: sha(buf),
+      ...(info.duration !== undefined ? { duration: info.duration } : {})
+    };
   }
   // A picture no browser can show never becomes a library image an author could choose.
   const problem = mime.startsWith('image/') ? imageProblem(buf, mime) : buf.length ? null : 'empty';
@@ -523,7 +644,16 @@ async function prepareBytes(sourcePath: string, bytes: Buffer, mime: string, ext
       throw refuse(`${(e as Error).message}. ${fontAdvice}`);
     }
   }
-  return { source: sourcePath, stem: basename(sourcePath, extname(sourcePath)), ext, mime, buf, hash: sha(buf), ...(font ? { font } : {}), ...(joins ? { fontJoins: joins } : {}) };
+  return {
+    source: sourcePath,
+    stem: basename(sourcePath, extname(sourcePath)),
+    ext,
+    mime,
+    buf,
+    hash: sha(buf),
+    ...(font ? { font } : {}),
+    ...(joins ? { fontJoins: joins } : {})
+  };
 }
 
 /** How a file is imported: as it is, or as a web-sized copy, and with what decoder for HEIC photos. */
@@ -554,13 +684,26 @@ export interface ImportOptions {
 }
 
 /** A web-sized copy as a file for the library, carrying the source's credits (author, copyright) and nothing else. */
-function preparedCopy(sourcePath: string, sourceCredits: PhotoCredits | undefined, copy: { data: Buffer; mime: 'image/jpeg' | 'image/png' }): PreparedFile {
+function preparedCopy(
+  sourcePath: string,
+  sourceCredits: PhotoCredits | undefined,
+  copy: { data: Buffer; mime: 'image/jpeg' | 'image/png' }
+): PreparedFile {
   // The source's credits, as cleanPhoto reads them.
   let credits = sourceCredits;
   // A PNG's author and copyright text has no place in a JPEG but its EXIF, merged field by field with what is there.
-  if (credits?.text?.length && copy.mime === 'image/jpeg') credits = { ...credits, tiff: textCreditsAsTiff(credits.text, credits.tiff) ?? credits.tiff };
+  if (credits?.text?.length && copy.mime === 'image/jpeg')
+    credits = { ...credits, tiff: textCreditsAsTiff(credits.text, credits.tiff) ?? credits.tiff };
   const buf = credits && hasCredits(credits) ? addCredits(copy.data, credits) : copy.data;
-  return { source: sourcePath, stem: basename(sourcePath, extname(sourcePath)), ext: copy.mime === 'image/png' ? '.png' : '.jpg', mime: copy.mime, buf, hash: sha(buf), made: true };
+  return {
+    source: sourcePath,
+    stem: basename(sourcePath, extname(sourcePath)),
+    ext: copy.mime === 'image/png' ? '.png' : '.jpg',
+    mime: copy.mime,
+    buf,
+    hash: sha(buf),
+    made: true
+  };
 }
 
 /** What a file chosen for import is, read once: what the review shows and the import does both come from here. */
@@ -583,7 +726,13 @@ function classify(sourcePath: string, buf: Buffer, converter: boolean): Classifi
   if (buf.length > CONVERT_MAX_BYTES) return { kind: 'refuse', reason: `${name} is larger than 64 MB.`, whole: true };
   if (isPhotoToConvert(sourcePath)) {
     const type = photoType(buf);
-    if (!type) return { kind: 'refuse', reason: buf.length ? 'it is not a HEIC photo, although its name says it is. Open it in an image editor and save it as JPEG.' : 'the file is empty. Choose the original file, or save or download it again.' };
+    if (!type)
+      return {
+        kind: 'refuse',
+        reason: buf.length
+          ? 'it is not a HEIC photo, although its name says it is. Open it in an image editor and save it as JPEG.'
+          : 'the file is empty. Choose the original file, or save or download it again.'
+      };
     if (type !== 'heic') {
       if (buf.length > MAX_BYTES) return { kind: 'refuse', reason: `${name} is larger than 25 MB.`, whole: true };
       const problem = imageProblem(buf, type.stored);
@@ -594,7 +743,11 @@ function classify(sourcePath: string, buf: Buffer, converter: boolean): Classifi
     }
     const problem = imageProblem(buf, 'image/heic');
     if (problem === 'incomplete') return { kind: 'refuse', reason: unusableReason('incomplete', 'image/heic') };
-    if (problem) return { kind: 'refuse', reason: 'it is damaged: its picture data cannot be read. Open the original in Photos or Preview and export a new copy as JPEG.' };
+    if (problem)
+      return {
+        kind: 'refuse',
+        reason: 'it is damaged: its picture data cannot be read. Open the original in Photos or Preview and export a new copy as JPEG.'
+      };
     if (!converter) return { kind: 'refuse', reason: noConverterReason() };
     const info = imageInfo(buf, 'image/heic');
     if (over(info, 'image/heic')) return tooLarge;
@@ -639,7 +792,9 @@ async function prepareImport(sourcePath: string, refuse: Refusal, opts: ImportOp
   let result: WebCopyResult;
   if (c.kind === 'heic') {
     try {
-      result = await opts.decoder!.decode(buf, (tiff) => mediaWorker.webCopy({ path: tiff }, WEB_EDGE, c.info ? c.info.width * c.info.height : undefined));
+      result = await opts.decoder!.decode(buf, (tiff) =>
+        mediaWorker.webCopy({ path: tiff }, WEB_EDGE, c.info ? c.info.width * c.info.height : undefined)
+      );
     } catch {
       throw refuse(CONVERT_FAILED);
     }
@@ -648,8 +803,13 @@ async function prepareImport(sourcePath: string, refuse: Refusal, opts: ImportOp
     // A .heic holding a JPEG or an AVIF, or a JPEG or PNG no copy can be made of, is stored as it is.
     const keep = (note?: string) =>
       buf.length > MAX_BYTES
-        ? Promise.reject(note ? refuse(`${note[0].toLowerCase()}${note.slice(1)}`) : new Error(`${basename(sourcePath)} is larger than 25 MB.`))
-        : prepareBytes(sourcePath, buf, c.mime, c.ext, refuse).then((p) => ({ ...p, ...(note ? { note: `${basename(sourcePath)} was added as it is: ${note}` } : {}) }));
+        ? Promise.reject(
+            note ? refuse(`${note[0].toLowerCase()}${note.slice(1)}`) : new Error(`${basename(sourcePath)} is larger than 25 MB.`)
+          )
+        : prepareBytes(sourcePath, buf, c.mime, c.ext, refuse).then((p) => ({
+            ...p,
+            ...(note ? { note: `${basename(sourcePath)} was added as it is: ${note}` } : {})
+          }));
     if (heic) return keep();
     if (!c.offer) return keep('a web-sized copy of it can’t be made.');
     result = await mediaWorker.webCopy({ data: buf, mime: c.mime }, WEB_EDGE, c.info ? c.info.width * c.info.height : undefined);
@@ -677,7 +837,10 @@ const copyFormat = (clear: boolean | null): CopyFormat => (clear === null ? 'JPE
  * web-sized copy; `opaque` asks the media worker whether a PNG with an alpha channel really has see-through pixels.
  * The rows the author is asked about carry a fingerprint of the content they describe.
  */
-export async function reviewImportFile(sourcePath: string, opts: { converter: boolean; opaque: (buf: Buffer, mime: string) => Promise<boolean | null> }): Promise<ImportReviewRow> {
+export async function reviewImportFile(
+  sourcePath: string,
+  opts: { converter: boolean; opaque: (buf: Buffer, mime: string) => Promise<boolean | null> }
+): Promise<ImportReviewRow> {
   const name = basename(sourcePath);
   let stat;
   try {
@@ -712,7 +875,14 @@ export async function reviewImportFile(sourcePath: string, opts: { converter: bo
     const size = c.info ? webCopySize(c.info.width, c.info.height) : { width: 0, height: 0 };
     // A HEIC with an alpha plane may or may not have see-through pixels: only its copy will tell.
     const format = heifHasAlpha(buf) ? copyFormat(null) : copyFormat(false);
-    return { ...row, action: 'convert', format: 'HEIC', fingerprint, ...(c.info ? { width: c.info.width, height: c.info.height } : {}), copy: { format, ...size } };
+    return {
+      ...row,
+      action: 'convert',
+      format: 'HEIC',
+      fingerprint,
+      ...(c.info ? { width: c.info.width, height: c.info.height } : {}),
+      copy: { format, ...size }
+    };
   }
   // An ordinary file that can be read is added as it is: only a large photo is offered a copy.
   if (heic || !large) return row;
@@ -720,7 +890,13 @@ export async function reviewImportFile(sourcePath: string, opts: { converter: bo
   Object.assign(row, { format: mime === 'image/png' ? 'PNG' : 'JPEG', width: c.info.width, height: c.info.height });
   // Only a PNG that may be see-through is decoded here, so its copy's format is the one the review shows.
   const clear = mime === 'image/png' && pngMayBeClear(buf) ? await opts.opaque(buf, mime).then((o) => (o === null ? null : !o)) : false;
-  return { ...row, action: 'offer', fingerprint, copy: { format: copyFormat(clear), ...webCopySize(c.info.width, c.info.height) }, ...(buf.length > MAX_BYTES ? { copyOnly: true } : {}) };
+  return {
+    ...row,
+    action: 'offer',
+    fingerprint,
+    copy: { format: copyFormat(clear), ...webCopySize(c.info.width, c.info.height) },
+    ...(buf.length > MAX_BYTES ? { copyOnly: true } : {})
+  };
 }
 
 /** Ask the media worker whether a picture is opaque throughout (for an import review). */
@@ -739,7 +915,10 @@ export function checkPixels(buf: Buffer, mime: string, info: { width: number; he
 }
 
 /** Where a library file lives and what it is: the part of an asset record a new file replaces. */
-export type StoredFile = Pick<AssetRecord, 'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height' | 'variants' | 'originalName' | 'duration'>;
+export type StoredFile = Pick<
+  AssetRecord,
+  'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height' | 'variants' | 'originalName' | 'duration'
+>;
 
 /** A file to put in the project, made (checked, decoded, resized) before anything is written. */
 interface PendingFile {
@@ -760,7 +939,11 @@ const unfenced: WriteFence = async (write) => {
 };
 const NOT_WRITTEN = 'the project was closed, or another app took it over, before it could be written';
 
-const isFile = (path: string) => fs.lstat(path).then((s) => s.isFile(), () => false);
+const isFile = (path: string) =>
+  fs.lstat(path).then(
+    (s) => s.isFile(),
+    () => false
+  );
 
 /**
  * Write prepared files into the project, never through a link that leads out of it. `onlyMissing` leaves a file
@@ -785,7 +968,10 @@ async function writeFiles(projectDir: string, files: PendingFile[], onlyMissing 
  * Pictures and fonts keep the name they were planned with. `library` is the records already in the project.
  */
 async function writePlanned(projectDir: string, stored: StoredFile, files: PendingFile[], library: AssetRecord[] = []): Promise<void> {
-  if (files.length === 1 && (kindOfMime(stored.mime) === 'document' || kindOfMime(stored.mime) === 'video' || kindOfMime(stored.mime) === 'audio')) {
+  if (
+    files.length === 1 &&
+    (kindOfMime(stored.mime) === 'document' || kindOfMime(stored.mime) === 'video' || kindOfMime(stored.mime) === 'audio')
+  ) {
     const data = files[0].data;
     const claimed = new Map(library.filter((a) => typeof a?.file === 'string').map((a) => [a.file, a.hash]));
     for (let n = 1; ; n++) {
@@ -793,14 +979,26 @@ async function writePlanned(projectDir: string, stored: StoredFile, files: Pendi
       const at = safeJoin(projectDir, rel);
       const other = claimed.has(rel) && claimed.get(rel) !== stored.hash;
       // A file of another size there is another file: only one of the same size is read to compare.
-      const sized = !other && (await fs.lstat(at).then((st) => st.isFile() && st.size === data.length, () => false));
+      const sized =
+        !other &&
+        (await fs.lstat(at).then(
+          (st) => st.isFile() && st.size === data.length,
+          () => false
+        ));
       const there = sized ? await fs.readFile(at).catch(() => null) : null;
       // The same bytes are already in place: nothing to write.
       if (there?.equals(data)) {
         stored.file = rel;
         return;
       }
-      if (!other && !there && !(await fs.lstat(at).then(() => true, () => false))) {
+      if (
+        !other &&
+        !there &&
+        !(await fs.lstat(at).then(
+          () => true,
+          () => false
+        ))
+      ) {
         stored.file = files[0].rel = rel;
         break;
       }
@@ -814,11 +1012,18 @@ async function writePlanned(projectDir: string, stored: StoredFile, files: Pendi
  * A checked file as the importer stores it in static/assets/: its record details, and the files to write, a
  * picture's responsive copies included. A picture the decoder cannot read is refused here.
  */
-async function planStore(p: PreparedFile, refuse: Refusal, later = false): Promise<{ stored: StoredFile; files: PendingFile[]; copiesPending?: true }> {
+async function planStore(
+  p: PreparedFile,
+  refuse: Refusal,
+  later = false
+): Promise<{ stored: StoredFile; files: PendingFile[]; copiesPending?: true }> {
   const kind = kindOfMime(p.mime);
   if (kind === 'document' || kind === 'video' || kind === 'audio') {
     const file = `static/assets/${slugify(p.stem) || kind}-${p.hash.slice(0, 8)}${p.ext}`;
-    return { stored: { file, mime: p.mime, bytes: p.buf.length, hash: p.hash, ...(p.duration !== undefined ? { duration: p.duration } : {}) }, files: [{ rel: file, data: p.buf }] };
+    return {
+      stored: { file, mime: p.mime, bytes: p.buf.length, hash: p.hash, ...(p.duration !== undefined ? { duration: p.duration } : {}) },
+      files: [{ rel: file, data: p.buf }]
+    };
   }
   const isFont = kind === 'font';
   const info = isFont ? null : imageInfo(p.buf, p.mime);
@@ -829,7 +1034,13 @@ async function planStore(p: PreparedFile, refuse: Refusal, later = false): Promi
   // Copies made later are made of a picture that is first proved to decode, unless this app just made it.
   const pending = later && decodable && isCopyMime(p.mime);
   const pixels = info ? checkPixels(p.buf, p.mime, info) : 0;
-  const { unreadable, variants } = !decodable ? { unreadable: false, variants: [] } : pending ? (p.made ? { unreadable: false, variants: [] } : await mediaWorker.check(p.buf, p.mime, pixels)) : await mediaWorker.inspect(p.buf, p.mime, info.width, pixels);
+  const { unreadable, variants } = !decodable
+    ? { unreadable: false, variants: [] }
+    : pending
+      ? p.made
+        ? { unreadable: false, variants: [] }
+        : await mediaWorker.check(p.buf, p.mime, pixels)
+      : await mediaWorker.inspect(p.buf, p.mime, info.width, pixels);
   if (unreadable) throw refuse(unusableReason('damaged', p.mime));
   const base = slugify(p.stem) || (isFont ? 'font' : 'image');
   const stem = `static/assets/${base}-${p.hash.slice(0, 8)}`;
@@ -841,7 +1052,18 @@ async function planStore(p: PreparedFile, refuse: Refusal, later = false): Promi
     files.push({ rel: copy, data: v.data });
     copies.push({ width: v.width, file: copy });
   }
-  return { stored: { file, mime: p.mime, bytes: p.buf.length, hash: p.hash, ...(info ? { width: info.width, height: info.height } : {}), ...(copies.length ? { variants: copies } : {}) }, files, ...(pending ? { copiesPending: true as const } : {}) };
+  return {
+    stored: {
+      file,
+      mime: p.mime,
+      bytes: p.buf.length,
+      hash: p.hash,
+      ...(info ? { width: info.width, height: info.height } : {}),
+      ...(copies.length ? { variants: copies } : {})
+    },
+    files,
+    ...(pending ? { copiesPending: true as const } : {})
+  };
 }
 
 /** A library file's responsive copy at `width` in `mime`, as the importer names it: beside the file, by its width. */
@@ -855,7 +1077,11 @@ const copyFile = (file: string, width: number, mime: CopyMime) => `${file.replac
  * null when they can't be made from what is in the project (its file is missing or is not the picture recorded, or the
  * project was closed). Rejects when a copy cannot be written.
  */
-export async function makePendingCopies(projectDir: string, record: AssetRecord, fence: WriteFence): Promise<Array<{ width: number; file: string }> | null> {
+export async function makePendingCopies(
+  projectDir: string,
+  record: AssetRecord,
+  fence: WriteFence
+): Promise<Array<{ width: number; file: string }> | null> {
   if (record.kind !== 'image' || !LIBRARY_FILE.test(record.file)) return null;
   const at = safeJoin(projectDir, record.file);
   const buf = (await isFile(at)) ? await readRegularFile(at, CONVERT_MAX_BYTES).catch(() => null) : null;
@@ -883,7 +1109,14 @@ export async function importAsset(
   existing: AssetRecord[],
   fence: WriteFence = unfenced,
   opts: ImportOptions = {}
-): Promise<{ record: AssetRecord; existing: boolean; restored?: true; font?: AssetRecord['font']; note?: string; files?: ReadonlyArray<{ rel: string; data: Buffer }> }> {
+): Promise<{
+  record: AssetRecord;
+  existing: boolean;
+  restored?: true;
+  font?: AssetRecord['font'];
+  note?: string;
+  files?: ReadonlyArray<{ rel: string; data: Buffer }>;
+}> {
   const refuse = refusal(sourcePath, 'was not imported');
   const { note, ...p } = await prepareImport(sourcePath, refuse, opts);
   const noted = note ? { note } : {};
@@ -897,9 +1130,20 @@ export async function importAsset(
  * the project folder gets it back from these very bytes (#1425, `restored`): its record, its details and the styles
  * using its family stay as they are. A font imported before metadata was recorded gets it now (`font`).
  */
-async function keptDuplicate(projectDir: string, dup: AssetRecord, p: PreparedFile, fence: WriteFence, restoring?: Promise<boolean>): Promise<{ record: AssetRecord; existing: true; restored?: true; font?: AssetRecord['font'] }> {
+async function keptDuplicate(
+  projectDir: string,
+  dup: AssetRecord,
+  p: PreparedFile,
+  fence: WriteFence,
+  restoring?: Promise<boolean>
+): Promise<{ record: AssetRecord; existing: true; restored?: true; font?: AssetRecord['font'] }> {
   const restored = dup.kind === 'font' && (await (restoring ?? restoreFontFile(projectDir, dup, p.buf, fence)));
-  return { record: dup, existing: true, ...(restored ? { restored: true as const } : {}), ...(p.font && !dup.font ? { font: p.font } : {}) };
+  return {
+    record: dup,
+    existing: true,
+    ...(restored ? { restored: true as const } : {}),
+    ...(p.font && !dup.font ? { font: p.font } : {})
+  };
 }
 
 /**
@@ -907,13 +1151,22 @@ async function keptDuplicate(projectDir: string, dup: AssetRecord, p: PreparedFi
  * content). Only a missing file is written, while `fence` allows; a file already there is left alone. True when the
  * file was written.
  */
-export async function restoreFontFile(projectDir: string, record: AssetRecord, buf: Buffer, fence: WriteFence = unfenced): Promise<boolean> {
+export async function restoreFontFile(
+  projectDir: string,
+  record: AssetRecord,
+  buf: Buffer,
+  fence: WriteFence = unfenced
+): Promise<boolean> {
   const name = record.name.trim() || 'This font';
-  if (typeof record.file !== 'string' || !FONT_FILE_RE.test(record.file)) throw new Error(`${name} has a file name SiteOrigin Builder did not give it, so its file cannot be put back. Add the font again as a font of its own.`);
+  if (typeof record.file !== 'string' || !FONT_FILE_RE.test(record.file))
+    throw new Error(
+      `${name} has a file name SiteOrigin Builder did not give it, so its file cannot be put back. Add the font again as a font of its own.`
+    );
   if (sha(buf) !== record.hash) throw new Error(`That file is not the one ${name} was made from.`);
   if (await isFile(safeJoin(projectDir, record.file))) return false;
   let written: string[] = [];
-  if (!(await fence(async () => void (written = await writeFiles(projectDir, [{ rel: record.file, data: buf }], true))))) throw new Error(`${name} was not restored because ${NOT_WRITTEN}.`);
+  if (!(await fence(async () => void (written = await writeFiles(projectDir, [{ rel: record.file, data: buf }], true)))))
+    throw new Error(`${name} was not restored because ${NOT_WRITTEN}.`);
   return written.length > 0;
 }
 
@@ -934,13 +1187,30 @@ function refuseOverPixelLimit(p: PreparedFile, refuse: Refusal): void {
  * Refuse `files` (a picture's own, then its copies) when one is another picture's: a picture is named by the first of its
  * hash alone. Where its own file is already there, so are its copies, which may have been made by another version.
  */
-async function refuseOthersFiles(projectDir: string, hash: string, files: PendingFile[], library: AssetRecord[], refuse: Refusal): Promise<void> {
+async function refuseOthersFiles(
+  projectDir: string,
+  hash: string,
+  files: PendingFile[],
+  library: AssetRecord[],
+  refuse: Refusal
+): Promise<void> {
   const taken = () => refuse('it would take the place of another image.');
-  const claimed = new Set(library.filter((a) => a.hash !== hash).flatMap((a) => [a.file, ...(Array.isArray(a.variants) ? a.variants : []).map((v) => v?.file)]).filter((f) => typeof f === 'string'));
+  const claimed = new Set(
+    library
+      .filter((a) => a.hash !== hash)
+      .flatMap((a) => [a.file, ...(Array.isArray(a.variants) ? a.variants : []).map((v) => v?.file)])
+      .filter((f) => typeof f === 'string')
+  );
   if (files.some((f) => claimed.has(f.rel))) throw taken();
   for (const [n, f] of files.entries()) {
     const at = safeJoin(projectDir, f.rel);
-    if (!(await fs.lstat(at).then(() => true, (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'))) continue;
+    if (
+      !(await fs.lstat(at).then(
+        () => true,
+        (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
+      ))
+    )
+      continue;
     // Anything there that cannot be read as this picture is another's: a link, a pipe, a larger file.
     const there = await readRegularFile(at, f.data.length).catch(() => null);
     if (!there?.equals(f.data)) throw taken();
@@ -948,7 +1218,15 @@ async function refuseOthersFiles(projectDir: string, hash: string, files: Pendin
   }
 }
 
-async function storePrepared(projectDir: string, sourcePath: string, p: PreparedFile, existing: AssetRecord[], fence: WriteFence, opts: ImportOptions, refuse: Refusal): Promise<{ record: AssetRecord; existing: false; files?: ReadonlyArray<{ rel: string; data: Buffer }> }> {
+async function storePrepared(
+  projectDir: string,
+  sourcePath: string,
+  p: PreparedFile,
+  existing: AssetRecord[],
+  fence: WriteFence,
+  opts: ImportOptions,
+  refuse: Refusal
+): Promise<{ record: AssetRecord; existing: false; files?: ReadonlyArray<{ rel: string; data: Buffer }> }> {
   const kind = kindOfMime(p.mime);
   refuseOverPixelLimit(p, refuse);
   const { stored, files, copiesPending } = await planStore(p, refuse, !!opts.copiesLater);
@@ -1040,8 +1318,18 @@ export async function importAssetBatch(
     // A file before this one with the same bytes is storing them: its record is this one's too, unless it failed.
     const key = `${p.hash}\0${p.mime}`;
     const earlier = stores.get(key) ?? Promise.resolve(null);
-    const mine = earlier.then((record): Promise<BatchOutcome> | BatchOutcome => (record ? { record, existing: true, ...noted } : storePrepared(projectDir, path, p, known, fence, opts, refuse).then((r) => ((known.push(r.record), { ...r, ...noted })))));
-    stores.set(key, mine.then((r) => ('record' in r ? r.record : null), () => null));
+    const mine = earlier.then((record): Promise<BatchOutcome> | BatchOutcome =>
+      record
+        ? { record, existing: true, ...noted }
+        : storePrepared(projectDir, path, p, known, fence, opts, refuse).then((r) => (known.push(r.record), { ...r, ...noted }))
+    );
+    stores.set(
+      key,
+      mine.then(
+        (r) => ('record' in r ? r.record : null),
+        () => null
+      )
+    );
     claimed();
     return mine.catch((e: unknown) => ({ error: e as Error }));
   };
@@ -1076,7 +1364,9 @@ function joinFontFamilies(out: Array<BatchOutcome | undefined>, joins: Array<str
   // given its details by this batch counts with them.
   const backfilled = new Map<string, NonNullable<AssetRecord['font']>>();
   for (const o of out) if (o && !('error' in o) && o.existing && o.font) backfilled.set(o.record.id, o.font);
-  const faces = known.map((a) => (a.kind === 'font' ? (a.font ?? backfilled.get(a.id)) : undefined)).filter((f): f is NonNullable<AssetRecord['font']> => typeof f?.family === 'string');
+  const faces = known
+    .map((a) => (a.kind === 'font' ? (a.font ?? backfilled.get(a.id)) : undefined))
+    .filter((f): f is NonNullable<AssetRecord['font']> => typeof f?.family === 'string');
   const moves: Array<{ face: NonNullable<AssetRecord['font']>; record?: AssetRecord; to: string }> = [];
   const has = (f: string) => faces.some((face) => face.family.toLowerCase() === f.toLowerCase());
   out.forEach((o, i) => {
@@ -1098,10 +1388,16 @@ function joinFontFamilies(out: Array<BatchOutcome | undefined>, joins: Array<str
     const was = onward.get(from);
     onward.set(from, was === undefined || was?.toLowerCase() === m.to.toLowerCase() ? m.to : null);
   }
-  const named = new Map(faces.filter((f) => !moving.has(f)).reverse().map((f) => [f.family.toLowerCase(), f.family]));
+  const named = new Map(
+    faces
+      .filter((f) => !moving.has(f))
+      .reverse()
+      .map((f) => [f.family.toLowerCase(), f.family])
+  );
   for (const m of moves) {
     let to = m.to;
-    for (let hops = 0; !stays.has(to.toLowerCase()) && onward.get(to.toLowerCase()) && hops < moves.length; hops++) to = onward.get(to.toLowerCase())!;
+    for (let hops = 0; !stays.has(to.toLowerCase()) && onward.get(to.toLowerCase()) && hops < moves.length; hops++)
+      to = onward.get(to.toLowerCase())!;
     m.to = named.get(to.toLowerCase()) ?? to;
   }
   for (const m of moves) {
@@ -1126,29 +1422,41 @@ export async function importPackageImage(
 ): Promise<{ record: AssetRecord; existing: boolean }> {
   const shown = `${image.name.trim().slice(0, 80) || 'Image'}${image.ext}`;
   const refuse = refusal(shown, 'was not imported');
-  if (!image.mime.startsWith('image/') || !MIME[image.ext] || MIME[image.ext] !== image.mime) throw refuse('it is not a picture the library takes.');
+  if (!image.mime.startsWith('image/') || !MIME[image.ext] || MIME[image.ext] !== image.mime)
+    throw refuse('it is not a picture the library takes.');
   if (image.bytes.length > MAX_BYTES) throw new Error(`${shown} is larger than 25 MB.`);
   const p = await prepareBytes(shown, image.bytes, image.mime, image.ext, refuse);
-  if (image.mime === 'image/svg+xml' && !p.buf.equals(image.bytes)) throw refuse('it holds scripts, links or other content a site’s images may not have.');
+  if (image.mime === 'image/svg+xml' && !p.buf.equals(image.bytes))
+    throw refuse('it holds scripts, links or other content a site’s images may not have.');
   // The same picture already in the library is that record, while its file is still the picture. One whose file has
   // gone gets a record of its own; one whose file now holds something else is left alone, never written over.
   let changed: AssetRecord | undefined;
   for (const dup of existing.filter((a) => a.hash === p.hash && a.mime === p.mime)) {
     const at = safeJoin(projectDir, dup.file);
-    const there = await fs.lstat(at).then((st) => (st.isFile() ? readRegularFile(at, MAX_BYTES).catch(() => null) : null), () => 'missing' as const);
+    const there = await fs.lstat(at).then(
+      (st) => (st.isFile() ? readRegularFile(at, MAX_BYTES).catch(() => null) : null),
+      () => 'missing' as const
+    );
     if (Buffer.isBuffer(there) && sha(there) === dup.hash) return { record: dup, existing: true };
     if (there !== 'missing') changed ??= dup;
   }
-  if (changed) throw refuse(`the library's own copy of it (“${changed.name}”) has changed in the project folder. Locate it in Assets, then import again.`);
+  if (changed)
+    throw refuse(
+      `the library's own copy of it (“${changed.name}”) has changed in the project folder. Locate it in Assets, then import again.`
+    );
   const { stored, files } = await planStore(p, refuse);
   // A file already at a planned name is never replaced: the same bytes (left by an import that was then refused) are
   // used as they are, and anything else is someone else's file.
   const pending: PendingFile[] = [];
   for (const f of files) {
     const at = safeJoin(projectDir, f.rel);
-    const there = await fs.lstat(at).then(() => readRegularFile(at, Math.max(f.data.length, 1)).catch(() => null), () => 'missing' as const);
+    const there = await fs.lstat(at).then(
+      () => readRegularFile(at, Math.max(f.data.length, 1)).catch(() => null),
+      () => 'missing' as const
+    );
     if (there === 'missing') pending.push(f);
-    else if (!Buffer.isBuffer(there) || !there.equals(f.data)) throw refuse(`a different file already has its name (${f.rel.split('/').pop()}) in the project folder.`);
+    else if (!Buffer.isBuffer(there) || !there.equals(f.data))
+      throw refuse(`a different file already has its name (${f.rel.split('/').pop()}) in the project folder.`);
   }
   if (!(await fence(() => writePlanned(projectDir, stored, pending, existing)))) throw refuse(`${NOT_WRITTEN}.`);
   const record: AssetRecord = {
@@ -1172,7 +1480,14 @@ export async function importPackageImage(
  * over no other image's files. `wanted` throws when it is no longer to land, as it is about to be written.
  * The same picture already in the library is that record, given its file back when it left the project folder.
  */
-export async function importImageBytes(projectDir: string, fileName: string, bytes: Buffer, existing: AssetRecord[], fence: WriteFence = unfenced, wanted: () => void = () => undefined): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
+export async function importImageBytes(
+  projectDir: string,
+  fileName: string,
+  bytes: Buffer,
+  existing: AssetRecord[],
+  fence: WriteFence = unfenced,
+  wanted: () => void = () => undefined
+): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
   if (!pictureMime(extname(fileName).toLowerCase())) throw refusal(fileName, 'was not imported')('it is not a picture the library takes.');
   return importFileBytes(projectDir, fileName, bytes, existing, fence, wanted);
 }
@@ -1190,7 +1505,15 @@ export function libraryFileKind(fileName: string): Exclude<AssetKind, 'font'> | 
  * document, video or recording (an imported post's, #3876) checked to be what its name says, copied as it is. Written
  * only while `fence` allows and over no other file's; `createdAt` dates a new record.
  */
-export async function importFileBytes(projectDir: string, fileName: string, bytes: Buffer, existing: AssetRecord[], fence: WriteFence = unfenced, wanted: () => void = () => undefined, createdAt?: string): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
+export async function importFileBytes(
+  projectDir: string,
+  fileName: string,
+  bytes: Buffer,
+  existing: AssetRecord[],
+  fence: WriteFence = unfenced,
+  wanted: () => void = () => undefined,
+  createdAt?: string
+): Promise<{ record: AssetRecord; existing: boolean; restored?: true }> {
   const refuse = refusal(fileName, 'was not imported');
   const ext = extname(fileName).toLowerCase();
   if (!libraryFileKind(fileName)) throw refuse('it is not a kind of file the library takes.');
@@ -1198,7 +1521,8 @@ export async function importFileBytes(projectDir: string, fileName: string, byte
   if (bytes.length > MAX_BYTES) throw new Error(`${fileName} is larger than 25 MB.`);
   const p = await prepareBytes(fileName, bytes, mime, ext, refuse);
   const dup = sameFile(existing, p);
-  if (!dup) return storePrepared(projectDir, fileName, p, existing, fence, { keepOthers: { wanted }, ...(createdAt ? { createdAt } : {}) }, refuse);
+  if (!dup)
+    return storePrepared(projectDir, fileName, p, existing, fence, { keepOthers: { wanted }, ...(createdAt ? { createdAt } : {}) }, refuse);
   if (await isFile(safeJoin(projectDir, dup.file))) return { record: dup, existing: true };
   const { written } = await restoreAssetFiles(projectDir, dup, p.buf, fence);
   if (!written.includes(dup.file)) throw refuse(`${NOT_WRITTEN}.`);
@@ -1206,7 +1530,9 @@ export async function importFileBytes(projectDir: string, fileName: string, byte
 }
 
 /** A file the importer named, inside static/assets/: the only kind a library image, document, video or recording may be restored to. */
-const LIBRARY_FILE = new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`);
+const LIBRARY_FILE = new RegExp(
+  `^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`
+);
 
 /**
  * Put back what a library image is missing in the project folder: its original, from `original` when that is
@@ -1215,12 +1541,20 @@ const LIBRARY_FILE = new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|we
  * alone, even ones put back while the copies were being made, but for a damaged copy, which the new one replaces.
  * Returns the files written and the copies that could not be made.
  */
-export async function restoreAssetFiles(projectDir: string, record: AssetRecord, original?: Buffer, fence: WriteFence = unfenced): Promise<{ written: string[]; failed: string[] }> {
+export async function restoreAssetFiles(
+  projectDir: string,
+  record: AssetRecord,
+  original?: Buffer,
+  fence: WriteFence = unfenced
+): Promise<{ written: string[]; failed: string[] }> {
   // A document's, a video's or a recording's file is the whole of it: it has no copies to make again.
   const document = record.kind === 'document' || record.kind === 'video' || record.kind === 'audio';
   const noun = record.kind === 'video' ? 'video' : record.kind === 'audio' ? 'recording' : 'document';
   const name = record.name.trim() || (document ? `This ${noun}` : 'This image');
-  if (!LIBRARY_FILE.test(record.file)) throw new Error(`${name} has a file name SiteOrigin Builder did not give it, so it cannot be restored. Choose another ${document ? 'file' : 'image'} instead.`);
+  if (!LIBRARY_FILE.test(record.file))
+    throw new Error(
+      `${name} has a file name SiteOrigin Builder did not give it, so it cannot be restored. Choose another ${document ? 'file' : 'image'} instead.`
+    );
   const at = safeJoin(projectDir, record.file);
   const files: PendingFile[] = [];
   const failed: string[] = [];
@@ -1255,7 +1589,16 @@ export async function restoreAssetFiles(projectDir: string, record: AssetRecord,
   }
   if (missing.length) {
     const info = imageInfo(buf, record.mime);
-    const made = info && info.width * info.height <= MAX_VARIANT_PIXELS ? await mediaWorker.variants(buf, record.mime, info.width, missing.map((v) => ({ width: v.width, mime: v.mime })), info.width * info.height) : [];
+    const made =
+      info && info.width * info.height <= MAX_VARIANT_PIXELS
+        ? await mediaWorker.variants(
+            buf,
+            record.mime,
+            info.width,
+            missing.map((v) => ({ width: v.width, mime: v.mime })),
+            info.width * info.height
+          )
+        : [];
     for (const v of missing) {
       // By width and format: copies of one width in two formats are two different files.
       const copy = made.find((c) => c.width === v.width && c.mime === v.mime);
@@ -1264,7 +1607,8 @@ export async function restoreAssetFiles(projectDir: string, record: AssetRecord,
     }
   }
   const out = { written: [] as string[], failed };
-  if (files.length && !(await fence(async () => void (out.written = await writeFiles(projectDir, files, true))))) throw new Error(`${name} was not restored because ${NOT_WRITTEN}.`);
+  if (files.length && !(await fence(async () => void (out.written = await writeFiles(projectDir, files, true)))))
+    throw new Error(`${name} was not restored because ${NOT_WRITTEN}.`);
   return out;
 }
 
@@ -1274,23 +1618,40 @@ export async function restoreAssetFiles(projectDir: string, record: AssetRecord,
  * store it, and what the image record should now say is returned for asset.relink. A document takes any document, a
  * recording any recording, and a font only its very file.
  */
-export async function locateAssetFile(projectDir: string, record: AssetRecord, sourcePath: string, fence: WriteFence = unfenced, library: AssetRecord[] = []): Promise<{ same: true; written: string[]; failed: string[] } | { same: false; stored: StoredFile }> {
+export async function locateAssetFile(
+  projectDir: string,
+  record: AssetRecord,
+  sourcePath: string,
+  fence: WriteFence = unfenced,
+  library: AssetRecord[] = []
+): Promise<{ same: true; written: string[]; failed: string[] } | { same: false; stored: StoredFile }> {
   const refuse = refusal(sourcePath, "can't be used");
   // A font is put back only from its very file: another file is another face, which Add fonts adds as one of its own.
   if (record.kind === 'font') {
-    if (!isAssetOfKind(sourcePath, 'font')) throw refuse('it is not a font. Choose the WOFF2, WOFF, TTF or OTF file the font was added from.');
+    if (!isAssetOfKind(sourcePath, 'font'))
+      throw refuse('it is not a font. Choose the WOFF2, WOFF, TTF or OTF file the font was added from.');
     const p = await prepareFile(sourcePath, refuse);
-    if (p.hash !== record.hash || p.mime !== record.mime) throw refuse(`it is not the file of ${record.name.trim() || 'this font'}. Choose the file the font was added from, or add this one with Add fonts.`);
+    if (p.hash !== record.hash || p.mime !== record.mime)
+      throw refuse(
+        `it is not the file of ${record.name.trim() || 'this font'}. Choose the file the font was added from, or add this one with Add fonts.`
+      );
     return { same: true, written: (await restoreFontFile(projectDir, record, p.buf, fence)) ? [record.file] : [], failed: [] };
   }
   const document = record.kind === 'document' || record.kind === 'video' || record.kind === 'audio';
-  if (record.kind === 'document' && !isAssetOfKind(sourcePath, 'document')) throw refuse('it is not a document. Choose a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file.');
+  if (record.kind === 'document' && !isAssetOfKind(sourcePath, 'document'))
+    throw refuse('it is not a document. Choose a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file.');
   if (record.kind === 'video' && !isAssetOfKind(sourcePath, 'video')) throw refuse('it is not a video. Choose an MP4 or WebM file.');
-  if (record.kind === 'audio' && !isAssetOfKind(sourcePath, 'audio')) throw refuse('it is not a recording. Choose an MP3, M4A, Ogg, Opus or WAV file.');
-  if (!document && isPhotoToConvert(sourcePath)) throw refuse('it is a HEIC photo, which browsers can’t show. Add it to Assets with Add images, which makes a JPEG copy, then use Replace everywhere.');
-  if (!document && !isAssetOfKind(sourcePath, 'image')) throw refuse('it is not an image. Choose a JPEG, PNG, WebP, GIF, AVIF or SVG file.');
+  if (record.kind === 'audio' && !isAssetOfKind(sourcePath, 'audio'))
+    throw refuse('it is not a recording. Choose an MP3, M4A, Ogg, Opus or WAV file.');
+  if (!document && isPhotoToConvert(sourcePath))
+    throw refuse(
+      'it is a HEIC photo, which browsers can’t show. Add it to Assets with Add images, which makes a JPEG copy, then use Replace everywhere.'
+    );
+  if (!document && !isAssetOfKind(sourcePath, 'image'))
+    throw refuse('it is not an image. Choose a JPEG, PNG, WebP, GIF, AVIF or SVG file.');
   const p = await prepareFile(sourcePath, refuse);
-  if (p.hash === record.hash && p.mime === record.mime) return { same: true, ...(await restoreAssetFiles(projectDir, record, p.buf, fence)) };
+  if (p.hash === record.hash && p.mime === record.mime)
+    return { same: true, ...(await restoreAssetFiles(projectDir, record, p.buf, fence)) };
   refuseOverPixelLimit(p, refuse);
   const { stored, files } = await planStore(p, refuse);
   if (!(await fence(() => writePlanned(projectDir, stored, files, library)))) throw refuse(`${NOT_WRITTEN}.`);
@@ -1317,7 +1678,11 @@ const MEASURED_MAX = 32;
  * What a web-sized copy of a library image (its original's bytes) would be, found by making it and weighing it as it
  * would be stored. A copy that could not be made this time is not remembered, so it is tried again next time.
  */
-export async function libraryWebCopyPlan(record: AssetRecord, buf: Buffer, read?: { hash: string; credits: PhotoCredits | undefined }): Promise<WebCopyPlan> {
+export async function libraryWebCopyPlan(
+  record: AssetRecord,
+  buf: Buffer,
+  read?: { hash: string; credits: PhotoCredits | undefined }
+): Promise<WebCopyPlan> {
   if (record.kind !== 'image' || (record.mime !== 'image/jpeg' && record.mime !== 'image/png')) return null;
   if (record.mime === 'image/png' && isAnimatedPng(buf)) return null;
   const info = imageInfo(buf, record.mime);
@@ -1356,13 +1721,22 @@ function trimMeasured() {
 }
 
 async function measureWebCopy(record: AssetRecord, buf: Buffer, read?: { credits: PhotoCredits | undefined }): Promise<WebCopyPlan> {
-  const result = await mediaWorker.webCopy({ data: buf, mime: record.mime }, WEB_EDGE, record.width && record.height ? record.width * record.height : undefined);
+  const result = await mediaWorker.webCopy(
+    { data: buf, mime: record.mime },
+    WEB_EDGE,
+    record.width && record.height ? record.width * record.height : undefined
+  );
   if (!result.ok) return null;
   return weighCopy(record, buf.length, result.copy, read ? read.credits : cleanPhoto(buf)?.credits);
 }
 
 /** What a web-sized copy made of a library image's bytes (`sourceBytes` long, carrying `credits`) would be, as stored. */
-function weighCopy(record: AssetRecord, sourceBytes: number, copy: { data: Buffer; mime: 'image/jpeg' | 'image/png'; width: number; height: number }, credits: PhotoCredits | undefined): WebCopyPlan {
+function weighCopy(
+  record: AssetRecord,
+  sourceBytes: number,
+  copy: { data: Buffer; mime: 'image/jpeg' | 'image/png'; width: number; height: number },
+  credits: PhotoCredits | undefined
+): WebCopyPlan {
   const p = preparedCopy(record.file, credits, copy);
   // Checked in the order making the copy checks them, so the two always agree.
   if (!worthwhile(p.buf, sourceBytes)) return { lighter: false };
@@ -1381,13 +1755,27 @@ export async function inspectLibraryImage(
   record: AssetRecord,
   plan: boolean,
   early?: (facts: { hash: string; metadata: PhotoMetadata | null; credits: PhotoCredits | undefined }, stamp: string) => void
-): Promise<{ facts: { hash: string; metadata: PhotoMetadata | null; credits: PhotoCredits | undefined }; stamp: string; plan: WebCopyPlan } | null> {
+): Promise<{
+  facts: { hash: string; metadata: PhotoMetadata | null; credits: PhotoCredits | undefined };
+  stamp: string;
+  plan: WebCopyPlan;
+} | null> {
   const weighs = plan && record.kind === 'image' && (record.mime === 'image/jpeg' || record.mime === 'image/png');
   const pixels = record.width && record.height ? record.width * record.height : undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     // The bytes whose copies have been weighed under this type: the worker makes no copy of those.
-    const known = weighs && attempt === 0 ? [...measured.keys()].filter((k) => k.endsWith(`:${record.mime}`)).map((k) => k.slice(0, k.indexOf(':'))) : [];
-    const r = await mediaWorker.library(path, record.mime, { expect: record.hash, plan: weighs, known }, WEB_EDGE, pixels, early && ((f) => early({ hash: f.hash, metadata: f.metadata, credits: f.credits }, f.stamp)));
+    const known =
+      weighs && attempt === 0
+        ? [...measured.keys()].filter((k) => k.endsWith(`:${record.mime}`)).map((k) => k.slice(0, k.indexOf(':')))
+        : [];
+    const r = await mediaWorker.library(
+      path,
+      record.mime,
+      { expect: record.hash, plan: weighs, known },
+      WEB_EDGE,
+      pixels,
+      early && ((f) => early({ hash: f.hash, metadata: f.metadata, credits: f.credits }, f.stamp))
+    );
     if (!r) return null;
     const facts = { hash: r.found.hash, metadata: r.found.metadata, credits: r.found.credits };
     const answer = (p: WebCopyPlan) => ({ facts, stamp: r.found.stamp, plan: p });
@@ -1431,8 +1819,13 @@ export async function storeLibraryWebCopy(
   const name = record.name.trim() || 'Image';
   const refuse = refusal(`${name}.${record.file.split('.').pop()}`, "couldn't be copied");
   if (sha(buf) !== record.hash) throw refuse('its file is not the picture the library recorded. Locate the original first.');
-  const result = await mediaWorker.webCopy({ data: buf, mime: record.mime }, WEB_EDGE, record.width && record.height ? record.width * record.height : undefined);
-  if (!result.ok) throw refuse(result.unreadable ? unusableReason('damaged', record.mime) : 'the web-sized copy could not be made. Try again.');
+  const result = await mediaWorker.webCopy(
+    { data: buf, mime: record.mime },
+    WEB_EDGE,
+    record.width && record.height ? record.width * record.height : undefined
+  );
+  if (!result.ok)
+    throw refuse(result.unreadable ? unusableReason('damaged', record.mime) : 'the web-sized copy could not be made. Try again.');
   const p = { ...preparedCopy(`${name} web`, cleanPhoto(buf)?.credits, result.copy), stem: `${name} web` };
   if (!worthwhile(p.buf, buf.length)) return { lighter: false };
   if (p.buf.length > MAX_BYTES) throw refuse('even its web-sized copy is larger than 25 MB.');
@@ -1442,7 +1835,10 @@ export async function storeLibraryWebCopy(
     // so the places it is about to fill never point at a missing file.
     const back = await restoreAssetFiles(projectDir, dup, p.buf, fence);
     const there = await fs.readFile(safeJoin(projectDir, dup.file)).catch(() => null);
-    if (back.failed.length || !there || sha(there) !== dup.hash) throw refuse(`its web-sized copy is already in Assets as ${dup.name.trim() || 'another image'}, whose files could not be put back. Make its copies again in Assets.`);
+    if (back.failed.length || !there || sha(there) !== dup.hash)
+      throw refuse(
+        `its web-sized copy is already in Assets as ${dup.name.trim() || 'another image'}, whose files could not be put back. Make its copies again in Assets.`
+      );
     return { record: dup, existing: true };
   }
   const { stored, files } = await planStore(p, refuse);
@@ -1475,46 +1871,88 @@ export type StoredEdit = Pick<AssetEditSource, 'file' | 'mime' | 'bytes' | 'hash
  * made again once it shows. Returns what the image's record should now say, for asset.edit. Rejects, saying why, when
  * the source is missing or another picture, the edit can't be made of it, or the project could not be written.
  */
-export async function storeImageEdit(projectDir: string, record: AssetRecord, edit: ImageEdit | null, fence: WriteFence = unfenced): Promise<StoredEdit> {
+export async function storeImageEdit(
+  projectDir: string,
+  record: AssetRecord,
+  edit: ImageEdit | null,
+  fence: WriteFence = unfenced
+): Promise<StoredEdit> {
   const name = record.name.trim() || 'This image';
   const source = editSourceOf(record);
   // Only a file the importer named: a website export leaves out a source by that name, as it does every library file
   // the website does not show.
-  if (record.kind !== 'image' || !isCopyMime(source.mime) || !LIBRARY_FILE.test(source.file) || !IMPORTED_MEDIA_FILE.test(basename(source.file)) || !(source.width > 0 && source.height > 0)) throw new Error(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture the library added can.`);
+  if (
+    record.kind !== 'image' ||
+    !isCopyMime(source.mime) ||
+    !LIBRARY_FILE.test(source.file) ||
+    !IMPORTED_MEDIA_FILE.test(basename(source.file)) ||
+    !(source.width > 0 && source.height > 0)
+  )
+    throw new Error(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture the library added can.`);
   const settled = edit && settleEdit(edit, source);
   const problem = settled && editProblem(settled, source);
   if (problem) throw new Error(problem);
   const at = safeJoin(projectDir, source.file);
   const buf = (await isFile(at)) ? await readRegularFile(at, CONVERT_MAX_BYTES).catch(() => null) : null;
   const which = record.edit ? 'The original picture' : 'The file';
-  if (!buf) throw new Error(`${which} of ${name} is missing from the project folder, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}. ${record.edit ? 'Locate the original in Crop and rotate first.' : 'Locate it first.'}`);
-  if (sha(buf) !== source.hash) throw new Error(`${which} of ${name} is not the picture the library recorded, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}.`);
+  if (!buf)
+    throw new Error(
+      `${which} of ${name} is missing from the project folder, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}. ${record.edit ? 'Locate the original in Crop and rotate first.' : 'Locate it first.'}`
+    );
+  if (sha(buf) !== source.hash)
+    throw new Error(
+      `${which} of ${name} is not the picture the library recorded, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}.`
+    );
   const copies = !overPixelLimit(source.mime, source.width, source.height) ? { copiesPending: true as const } : {};
   if (!settled) {
     // Nothing is written, but the image goes back only while the project may be written, the image is as it was shown
     // (`fence` checks), and its source is still there.
-    const gone = new Error(`${which} of ${name} is missing from the project folder, so it can't be shown as it was. Locate the original in Crop and rotate first.`);
+    const gone = new Error(
+      `${which} of ${name} is missing from the project folder, so it can't be shown as it was. Locate the original in Crop and rotate first.`
+    );
     const there = await fence(async () => {
-      if (!(await fs.lstat(at).then((st) => st.isFile() && st.size === source.bytes, () => false))) throw gone;
+      if (
+        !(await fs.lstat(at).then(
+          (st) => st.isFile() && st.size === source.bytes,
+          () => false
+        ))
+      )
+        throw gone;
     });
     if (!there) throw new Error(`${name} was not shown as it was because ${NOT_WRITTEN}.`);
-    return { file: source.file, mime: source.mime, bytes: source.bytes, hash: source.hash, width: source.width, height: source.height, ...copies };
+    return {
+      file: source.file,
+      mime: source.mime,
+      bytes: source.bytes,
+      hash: source.hash,
+      width: source.width,
+      height: source.height,
+      ...copies
+    };
   }
   const made = await mediaWorker.edit(buf, source.mime, settled, source.width * source.height);
   if (!made.ok) {
     if (made.unreadable) throw new Error(`${name} could not be cropped or turned because ${unusableReason('damaged', source.mime)}`);
     // A moving picture is refused whatever the crop: trying again would not help.
-    if (made.error && /still JPEG/.test(made.error)) throw new Error(`${name} can't be cropped or turned: it moves, and only a still JPEG, PNG, WebP or AVIF picture can be.`);
-    throw new Error(`${name} could not be cropped or turned${made.error && /outside/.test(made.error) ? ': the crop goes outside the picture' : ''}. Try again.`);
+    if (made.error && /still JPEG/.test(made.error))
+      throw new Error(`${name} can't be cropped or turned: it moves, and only a still JPEG, PNG, WebP or AVIF picture can be.`);
+    throw new Error(
+      `${name} could not be cropped or turned${made.error && /outside/.test(made.error) ? ': the crop goes outside the picture' : ''}. Try again.`
+    );
   }
   // The worker's own reading of the source: a crop chosen on a picture of another size would cut the wrong part.
-  if (made.picture.source.width !== source.width || made.picture.source.height !== source.height) throw new Error(`${name} is not the size the library recorded for it, so it was not cropped or turned. Locate its file again in Assets.`);
+  if (made.picture.source.width !== source.width || made.picture.source.height !== source.height)
+    throw new Error(
+      `${name} is not the size the library recorded for it, so it was not cropped or turned. Locate its file again in Assets.`
+    );
   // Its source's credits (author, copyright), as a web-sized copy carries them; a WebP or AVIF has them from the worker.
   const credits = source.mime === 'image/jpeg' || source.mime === 'image/png' ? cleanPhoto(buf)?.credits : undefined;
   const data = credits && hasCredits(credits) ? addCredits(made.picture.data, credits) : made.picture.data;
   if (data.length > MAX_BYTES) throw new Error(`${name} was not cropped or turned because the picture it made is larger than 25 MB.`);
   // Named as the source is, so its files stay together in the folder: "team-1a2b3c4d.jpg" makes "team-5e6f7a8b.jpg".
-  const stem = basename(source.file).replace(/-[a-f0-9]{8}\.[a-z0-9]+$/, '').replace(/\.[a-z0-9]+$/, '');
+  const stem = basename(source.file)
+    .replace(/-[a-f0-9]{8}\.[a-z0-9]+$/, '')
+    .replace(/\.[a-z0-9]+$/, '');
   const ext = `.${COPY_EXTENSIONS[source.mime]}`;
   const p: PreparedFile = { source: source.file, stem, ext, mime: source.mime, buf: data, hash: sha(data), made: true };
   const { stored, files, copiesPending } = await planStore(p, refusal(`${name}${ext}`, "couldn't be cropped or turned"), true);
@@ -1524,7 +1962,12 @@ export async function storeImageEdit(projectDir: string, record: AssetRecord, ed
     for (let n = 1; ; n++) {
       const rel = n === 1 ? stored.file : stored.file.replace(/-([a-f0-9]{8})(\.[a-z0-9]+)$/, `-${n}-$1$2`);
       const at = safeJoin(projectDir, rel);
-      if (!(await fs.lstat(at).then(() => true, () => false))) {
+      if (
+        !(await fs.lstat(at).then(
+          () => true,
+          () => false
+        ))
+      ) {
         await writeFiles(projectDir, [{ ...files[0], rel }]);
         stored.file = rel;
         return;
@@ -1537,7 +1980,15 @@ export async function storeImageEdit(projectDir: string, record: AssetRecord, ed
     }
   });
   if (!written) throw new Error(`${name} was not cropped or turned because ${NOT_WRITTEN}.`);
-  return { file: stored.file, mime: stored.mime, bytes: stored.bytes, hash: stored.hash, width: made.picture.width, height: made.picture.height, ...(copiesPending ? { copiesPending } : {}) };
+  return {
+    file: stored.file,
+    mime: stored.mime,
+    bytes: stored.bytes,
+    hash: stored.hash,
+    width: made.picture.width,
+    height: made.picture.height,
+    ...(copiesPending ? { copiesPending } : {})
+  };
 }
 
 /**
@@ -1545,31 +1996,53 @@ export async function storeImageEdit(projectDir: string, record: AssetRecord, ed
  * author located: only its very bytes, written where its edit names it while `fence` allows. True when it was written;
  * false when it was there already. A different file in its place is never written over.
  */
-export async function restoreEditSource(projectDir: string, record: AssetRecord, sourcePath: string, fence: WriteFence = unfenced): Promise<boolean> {
+export async function restoreEditSource(
+  projectDir: string,
+  record: AssetRecord,
+  sourcePath: string,
+  fence: WriteFence = unfenced
+): Promise<boolean> {
   const name = record.name.trim() || 'this image';
   const source = record.edit?.source;
-  if (record.kind !== 'image' || !source || !LIBRARY_FILE.test(source.file)) throw new Error(`${name} has not been cropped or turned, so it has no original to locate.`);
+  if (record.kind !== 'image' || !source || !LIBRARY_FILE.test(source.file))
+    throw new Error(`${name} has not been cropped or turned, so it has no original to locate.`);
   const refuse = refusal(sourcePath, "can't be used");
   const p = await prepareFile(sourcePath, refuse);
-  if (p.hash !== source.hash || p.mime !== source.mime) throw refuse(`it is not the original picture of ${name}. Choose the file the image was added from.`);
+  if (p.hash !== source.hash || p.mime !== source.mime)
+    throw refuse(`it is not the original picture of ${name}. Choose the file the image was added from.`);
   const at = safeJoin(projectDir, source.file);
   // Looked at and written while `fence` allows, so what it says is of the image as it is then.
   let written = false;
   const ran = await fence(async () => {
     const there = (await isFile(at)) ? await fs.readFile(at).catch(() => null) : null;
     if (there?.equals(p.buf)) return;
-    if (there) throw new Error(`Another file is where the original of ${name} belongs, ${source.file}. Move it away, then locate the original again.`);
+    if (there)
+      throw new Error(
+        `Another file is where the original of ${name} belongs, ${source.file}. Move it away, then locate the original again.`
+      );
     written = (await writeFiles(projectDir, [{ rel: source.file, data: p.buf }], true)).length > 0;
   });
   if (!ran) throw new Error(`The original of ${name} was not put back because ${NOT_WRITTEN}.`);
   return written;
 }
 
-const WEIGHT_NAMES: Record<string, string> = { '100': 'Thin', '200': 'Extra Light', '300': 'Light', '400': 'Regular', '500': 'Medium', '600': 'Semibold', '700': 'Bold', '800': 'Extra Bold', '900': 'Black' };
+const WEIGHT_NAMES: Record<string, string> = {
+  '100': 'Thin',
+  '200': 'Extra Light',
+  '300': 'Light',
+  '400': 'Regular',
+  '500': 'Medium',
+  '600': 'Semibold',
+  '700': 'Bold',
+  '800': 'Extra Bold',
+  '900': 'Black'
+};
 /** "Inter Bold Italic", "Inter Variable". */
 export function fontName(f: NonNullable<AssetRecord['font']>): string {
-  const weight = f.weight.includes(' ') ? 'Variable' : WEIGHT_NAMES[f.weight] ?? f.weight;
-  return [f.family, weight === 'Regular' && f.style === 'italic' ? '' : weight, f.style === 'italic' ? 'Italic' : ''].filter(Boolean).join(' ');
+  const weight = f.weight.includes(' ') ? 'Variable' : (WEIGHT_NAMES[f.weight] ?? f.weight);
+  return [f.family, weight === 'Regular' && f.style === 'italic' ? '' : weight, f.style === 'italic' ? 'Italic' : '']
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**
@@ -1583,7 +2056,11 @@ function workerEnv(): Record<string, string> {
 }
 
 /** Decoding and resizing happen in a utility process: on the main process a large photo freezes the window. */
-const spawnMediaWorker = () => utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'media-worker.js'), [], { serviceName: 'SiteOrigin media', env: workerEnv() });
+const spawnMediaWorker = () =>
+  utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'media-worker.js'), [], {
+    serviceName: 'SiteOrigin media',
+    env: workerEnv()
+  });
 /**
  * How many pictures the media worker makes at once: about one for every four cores (each keeps two or three of them
  * busy, AVIF encoding being threaded), at most four. An import goes through its files as many at a time.

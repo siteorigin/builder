@@ -13,8 +13,22 @@ import { fail } from './tree';
 import { clone } from './install';
 import { isSvgIconAsset, assetIconValue } from '@shared/asset-icons';
 import type { ApplyContext, OpResult } from './apply-types';
-import { batchAssetUsages, collectionEntries, collectionImageValues, entryBodyImages, entryFeaturedImages, entrySharingImage, isAudioFile, isDocumentFile, isDocumentLink, isVideoFile, oneLine, own, removeUsedFontFace, walkValues } from './apply-helpers';
-
+import {
+  batchAssetUsages,
+  collectionEntries,
+  collectionImageValues,
+  entryBodyImages,
+  entryFeaturedImages,
+  entrySharingImage,
+  isAudioFile,
+  isDocumentFile,
+  isDocumentLink,
+  isVideoFile,
+  oneLine,
+  own,
+  removeUsedFontFace,
+  walkValues
+} from './apply-helpers';
 
 export function assetAdd(state: ProjectState, op: Op<'asset.add'>): OpResult {
   if (state.assets.assets[op.asset.id]) fail(`Asset "${op.asset.id}" already exists.`);
@@ -27,10 +41,20 @@ export function assetAdd(state: ProjectState, op: Op<'asset.add'>): OpResult {
         ? isVideoFile(a.file, a.mime) && !a.width && !a.height && !a.variants?.length && a.duration === undefined
         : a.kind === 'audio'
           ? isAudioFile(a.file, a.mime) && a.width === undefined && a.height === undefined && !a.variants?.length && !a.font
-          : !isDocumentMime(a.mime) && !documentFormat(a.file) && !isVideoMime(a.mime) && !videoFormat(a.file) && !isAudioMime(a.mime) && !audioFormat(a.file) && a.duration === undefined;
-  if (!fits) fail(`"${a.name}" is not ${a.kind === 'document' ? 'a document the library takes' : a.kind === 'video' ? 'an MP4 or WebM video' : a.kind === 'audio' ? 'an MP3, M4A, Ogg, Opus or WAV recording' : `an ${a.kind}`}.`);
+          : !isDocumentMime(a.mime) &&
+            !documentFormat(a.file) &&
+            !isVideoMime(a.mime) &&
+            !videoFormat(a.file) &&
+            !isAudioMime(a.mime) &&
+            !audioFormat(a.file) &&
+            a.duration === undefined;
+  if (!fits)
+    fail(
+      `"${a.name}" is not ${a.kind === 'document' ? 'a document the library takes' : a.kind === 'video' ? 'an MP4 or WebM video' : a.kind === 'audio' ? 'an MP3, M4A, Ogg, Opus or WAV recording' : `an ${a.kind}`}.`
+    );
   // Only a picture's copies are made after it lands, and never beside copies it already has.
-  if (op.asset.copiesPending && (op.asset.kind !== 'image' || op.asset.variants?.length)) fail(`"${op.asset.name}" has no copies to wait for.`);
+  if (op.asset.copiesPending && (op.asset.kind !== 'image' || op.asset.variants?.length))
+    fail(`"${op.asset.name}" has no copies to wait for.`);
   if (op.asset.fontSource && op.asset.kind !== 'font') fail(`"${op.asset.name}" is not a font.`);
   state.assets.assets[op.asset.id] = clone(op.asset);
   return { assetId: op.asset.id };
@@ -52,7 +76,8 @@ export function assetUpdate(state: ProjectState, op: Op<'asset.update'>): OpResu
     const category = op.font.category ?? a.font?.category;
     a.font = { family: op.font.family, weight: op.font.weight, style: op.font.style, ...(category ? { category } : {}) };
     // Once no file provides the old family name, styles that named it follow the rename.
-    if (from && from !== op.font.family && !projectFontFamilies(state).some((f) => f.family.toLowerCase() === from.toLowerCase())) renameFontFamily(state, from, op.font.family);
+    if (from && from !== op.font.family && !projectFontFamilies(state).some((f) => f.family.toLowerCase() === from.toLowerCase()))
+      renameFontFamily(state, from, op.font.family);
   }
   return {};
 }
@@ -68,9 +93,12 @@ export function assetRemove(state: ProjectState, op: Op<'asset.remove'>, ctx: Ap
   }
   const uses = batchAssetUsages(state, ctx)[op.assetId] ?? 0;
   const times = `${uses} time${uses === 1 ? '' : 's'}`;
-  if (uses && removing!.kind === 'document') fail(`This document is linked ${times}. Point those links somewhere else first, or give the document a new file instead.`);
-  if (uses && removing!.kind === 'video') fail(`This video is used ${times}. Choose another video for those places first, or give the video a new file instead.`);
-  if (uses && removing!.kind === 'audio') fail(`This recording is used ${times}. Choose another recording for those players first, or give the recording a new file instead.`);
+  if (uses && removing!.kind === 'document')
+    fail(`This document is linked ${times}. Point those links somewhere else first, or give the document a new file instead.`);
+  if (uses && removing!.kind === 'video')
+    fail(`This video is used ${times}. Choose another video for those places first, or give the video a new file instead.`);
+  if (uses && removing!.kind === 'audio')
+    fail(`This recording is used ${times}. Choose another recording for those players first, or give the recording a new file instead.`);
   if (uses) fail(`This ${removing!.kind === 'font' ? 'font' : 'image'} is used ${times}. Replace or remove those uses first.`);
   delete state.assets.assets[op.assetId];
   // Fonts are counted by family, from the records themselves: count again once one has gone.
@@ -122,7 +150,9 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
   // An icon is drawn from an SVG (#2112): a picture that is none can't take its place there, so nothing is replaced.
   const icons = uses.filter((u) => u.icon).length;
   if (icons && !isSvgIconAsset(state.assets.assets[op.withAssetId]))
-    fail(`"${state.assets.assets[op.assetId].name}" is used as an icon ${icons === 1 ? 'once' : `${icons} times`}, and "${state.assets.assets[op.withAssetId].name}" is not an SVG, so it can't be an icon. Replace it with an SVG, or choose only the places that show it as a picture.`);
+    fail(
+      `"${state.assets.assets[op.assetId].name}" is used as an icon ${icons === 1 ? 'once' : `${icons} times`}, and "${state.assets.assets[op.withAssetId].name}" is not an SVG, so it can't be an icon. Replace it with an SVG, or choose only the places that show it as a picture.`
+    );
   if (op.assetId === op.withAssetId) return { altReview: [] };
   // A use that still has the old image's suggested description takes the new one's; a decorative use stays as it
   // is; a description of the use's own is kept, for the author to check against the new picture. A copy of the
@@ -215,19 +245,38 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
   const a = own(state.assets.assets, op.assetId) ?? fail(`Asset "${op.assetId}" does not exist.`);
   if (a.kind === 'document') {
     // A document's new file is any document the library takes; it has no picture details.
-    if (!isDocumentFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length || op.duration !== undefined) fail(`The new file for "${a.name}" is not a document the library takes.`);
+    if (
+      !isDocumentFile(op.file, op.mime) ||
+      op.width !== undefined ||
+      op.height !== undefined ||
+      op.variants?.length ||
+      op.duration !== undefined
+    )
+      fail(`The new file for "${a.name}" is not a document the library takes.`);
   } else if (a.kind === 'video') {
     // A video's new file is any video the library takes, MP4 or WebM; it has no picture details.
-    if (!isVideoFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length || op.duration !== undefined) fail(`The new file for "${a.name}" is not an MP4 or WebM video.`);
+    if (
+      !isVideoFile(op.file, op.mime) ||
+      op.width !== undefined ||
+      op.height !== undefined ||
+      op.variants?.length ||
+      op.duration !== undefined
+    )
+      fail(`The new file for "${a.name}" is not an MP4 or WebM video.`);
   } else if (a.kind === 'audio') {
     // A recording's new file is any recording the library takes; it has no picture details.
-    if (!isAudioFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not an MP3, M4A, Ogg, Opus or WAV recording.`);
+    if (!isAudioFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length)
+      fail(`The new file for "${a.name}" is not an MP3, M4A, Ogg, Opus or WAV recording.`);
   } else if (op.duration !== undefined) fail(`"${a.name}" is not a recording.`);
-  else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file) || audioFormat(op.file)) fail(`"${a.name}" is not an image.`);
+  else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file) || audioFormat(op.file))
+    fail(`"${a.name}" is not an image.`);
   // An SVG shown as an icon (#2112) keeps being one: its new file must be an SVG too.
   if (a.kind === 'image' && !isSvgIconAsset({ kind: 'image', mime: op.mime, file: op.file })) {
     const icons = imageUses(state, op.assetId).filter((u) => u.icon).length;
-    if (icons) fail(`"${a.name}" is used as an icon ${icons === 1 ? 'once' : `${icons} times`}, and only an SVG can be an icon. Choose an SVG file for it, or replace those icons first.`);
+    if (icons)
+      fail(
+        `"${a.name}" is used as an icon ${icons === 1 ? 'once' : `${icons} times`}, and only an SVG can be an icon. Choose an SVG file for it, or replace those icons first.`
+      );
   }
   // A name still the one the old file gave follows the new file (#2261); one the author chose stays.
   const namedForFile = a.name === defaultAssetName(a);

@@ -38,7 +38,10 @@ function cardGrid(state: ProjectState) {
         { icon: 'hammer', title: 'Building' }
       ])
     },
-    parts: { root: { nodeId: 'root', label: 'Section', styleControls: [] }, cardTitle: { nodeId: 'card-title', label: 'Card title', styleControls: [] } },
+    parts: {
+      root: { nodeId: 'root', label: 'Section', styleControls: [] },
+      cardTitle: { nodeId: 'card-title', label: 'Card title', styleControls: [] }
+    },
     build: (b) =>
       b.el('root', 'section', { name: 'Section' }, [
         b.text('heading', 'h2', { $prop: 'heading' }, { name: 'Heading' }),
@@ -82,7 +85,22 @@ describe('project session', () => {
     const bound = (def.tree!.nodes['card-title'] as TextNode).text as { $item: string };
     expect(shownValue(s.state, ref, bound)).toBe(items[1][bound.$item]);
     // What committing the text typed on the canvas applies.
-    const r = await s.apply({ operations: [{ type: 'instance.setProp', owner, nodeId: grid.id, prop: list, itemId: items[1].id, field: bound.$item, value: 'Changed on the page' }] }, { label: 'Edit text' });
+    const r = await s.apply(
+      {
+        operations: [
+          {
+            type: 'instance.setProp',
+            owner,
+            nodeId: grid.id,
+            prop: list,
+            itemId: items[1].id,
+            field: bound.$item,
+            value: 'Changed on the page'
+          }
+        ]
+      },
+      { label: 'Edit text' }
+    );
     expect(r.ok).toBe(true);
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
@@ -98,7 +116,13 @@ describe('project session', () => {
 
   it('marks its cache never to be synced while it is empty as it is made, and never again as it is opened (#3414, #3437)', async () => {
     const marks: Array<{ dir: string; entries: string[] }> = [];
-    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...found) => (found.forEach((d) => marks.push({ dir: d, entries: readdirSync(d) })), true), marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true });
+    setCloudFiles({
+      cloudOnly: async () => false,
+      keepLocal: async (...found) => (found.forEach((d) => marks.push({ dir: d, entries: readdirSync(d) })), true),
+      marked: async () => null,
+      cloudOnlyFiles: async () => [],
+      download: async () => true
+    });
     try {
       const { dir, s } = await make();
       expect(marks).toEqual([{ dir: join(dir, '.siteorigin', 'cache'), entries: [] }]);
@@ -157,7 +181,10 @@ describe('project session', () => {
 
   it('undoes definition and token operations like any other edit', async () => {
     const { s } = await make();
-    const r = await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] }, { label: 'Add style' });
+    const r = await s.apply(
+      { operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] },
+      { label: 'Add style' }
+    );
     expect(r.ok).toBe(true);
     expect(s.state.tokens.custom).toHaveLength(1);
     await s.undo();
@@ -177,14 +204,44 @@ describe('project session', () => {
     const now = () => {
       const nodes = s.state.components[defId].tree!.nodes;
       // Absent, not set to false or null: a restored design is the one saved before.
-      return { collapse: 'collapseEmpty' in nodes['card-icon-wrap'] ? (nodes['card-icon-wrap'] as { collapseEmpty?: boolean }).collapseEmpty : 'absent', when: 'when' in nodes['card-icon'] ? nodes['card-icon'].when : 'absent', heading: (s.state.pages[homeId].nodes[placed.id] as InstanceNode).props.heading };
+      return {
+        collapse:
+          'collapseEmpty' in nodes['card-icon-wrap'] ? (nodes['card-icon-wrap'] as { collapseEmpty?: boolean }).collapseEmpty : 'absent',
+        when: 'when' in nodes['card-icon'] ? nodes['card-icon'].when : 'absent',
+        heading: (s.state.pages[homeId].nodes[placed.id] as InstanceNode).props.heading
+      };
     };
     const heading = now().heading;
     const rule = { ref: { $item: 'icon' }, ne: 'star' };
-    expect((await s.apply({ operations: [{ type: 'node.setContent', owner, nodeId: 'card-icon-wrap', field: 'collapseEmpty', value: true }] }, { label: 'Hide empty container' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.setContent', owner, nodeId: 'card-icon-wrap', field: 'collapseEmpty', value: true }] },
+          { label: 'Hide empty container' }
+        )
+      ).ok
+    ).toBe(true);
     // A page edit between the two design edits: each step restores its own document and leaves the others alone.
-    expect((await s.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: placed.id, prop: 'heading', value: 'What we do' }] }, { label: 'Edit heading' })).ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'node.setBinding', owner, nodeId: 'card-icon', field: 'when', binding: { $item: 'icon' }, ne: 'star' }] }, { label: 'Set show condition' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          {
+            operations: [
+              { type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: placed.id, prop: 'heading', value: 'What we do' }
+            ]
+          },
+          { label: 'Edit heading' }
+        )
+      ).ok
+    ).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.setBinding', owner, nodeId: 'card-icon', field: 'when', binding: { $item: 'icon' }, ne: 'star' }] },
+          { label: 'Set show condition' }
+        )
+      ).ok
+    ).toBe(true);
     const steps = [
       { collapse: true, when: rule, heading: 'What we do' },
       { collapse: true, when: 'absent', heading: 'What we do' },
@@ -348,7 +405,9 @@ describe('project session', () => {
     // Nothing of the change reached disk, so nothing waits on a reopen: the external save is read, and edits go on.
     expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
     expect((await s.reloadFromDisk()).ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed' }] }, { label: 'Change description' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed' }] }, { label: 'Change description' })).ok
+    ).toBe(true);
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ title: 'Saved in another editor', seo: { description: 'Typed' } });
   });
 
@@ -367,11 +426,24 @@ describe('project session', () => {
       writeFileSync(second, JSON.stringify(doc, null, 2) + '\n');
     };
     const r = await s.apply(
-      { operations: [{ type: 'page.update', pageId: home, description: 'One' }, { type: 'page.update', pageId: about, description: 'Two' }] },
+      {
+        operations: [
+          { type: 'page.update', pageId: home, description: 'One' },
+          { type: 'page.update', pageId: about, description: 'Two' }
+        ]
+      },
       { label: 'Two pages' }
     );
     // Said of this save, which reopening finishes: the editor keeps the typed text only to copy (#1435).
-    expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', recoverable: false, message: expect.stringMatching(/while this change was being saved.*reopen/), details: { save: 'unfinished' } } });
+    expect(r).toMatchObject({
+      ok: false,
+      error: {
+        code: 'CONFLICT',
+        recoverable: false,
+        message: expect.stringMatching(/while this change was being saved.*reopen/),
+        details: { save: 'unfinished' }
+      }
+    });
     // The journal stays for reopening to finish.
     expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(true);
     // The save indicator shows it until the project is reopened (#753).
@@ -391,17 +463,24 @@ describe('project session', () => {
       throw new Error('ENOSPC: no space left on device');
     };
     const revision = s.revision;
-    await expect(s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Lost' }] }, { label: 'Change description' })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Lost' }] }, { label: 'Change description' })
+    ).rejects.toThrow(/ENOSPC/);
     // Said at once, at the revision it failed at: nothing of it was written.
     expect(failed).toEqual([revision]);
     expect(s.saveFailure).toEqual({ kind: 'failed', label: 'Change description', message: 'ENOSPC: no space left on device' });
     expect(s.saveUnfinished).toBe(false);
     // A refused edit saves nothing, so the failure still stands.
-    const refused = await s.apply({ operations: [{ type: 'page.update', pageId: 'no-such-page', description: 'x' }] }, { label: 'Nothing' });
+    const refused = await s.apply(
+      { operations: [{ type: 'page.update', pageId: 'no-such-page', description: 'x' }] },
+      { label: 'Nothing' }
+    );
     expect(refused.ok).toBe(false);
     expect(s.saveFailure?.kind).toBe('failed');
     // The next save that reaches the disk clears it.
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Saved' }] }, { label: 'Change description' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Saved' }] }, { label: 'Change description' })).ok
+    ).toBe(true);
     expect(s.saveFailure).toBeNull();
   });
 
@@ -413,11 +492,21 @@ describe('project session', () => {
     const state = join(dir, '.siteorigin', 'state.json');
     const history = join(dir, '.siteorigin', 'history', 'history.json');
     // The revision on disk: the later of state.json's and the one History records with a change it records (#3841).
-    const persisted = () => Math.max(...[state, history].map((f) => (existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')).revision ?? 0) : 0)));
+    const persisted = () =>
+      Math.max(...[state, history].map((f) => (existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')).revision ?? 0) : 0)));
     const revision = s.revision;
     const heard: Array<{ journal: boolean; saved: unknown; revision: unknown; undo: unknown }> = [];
-    s.on('changed', () => heard.push({ journal: existsSync(journal), saved: JSON.parse(readFileSync(file, 'utf8')).seo?.description, revision: persisted(), undo: s.historyInfo().undoLabel }));
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Heard' }] }, { label: 'Heard' })).ok).toBe(true);
+    s.on('changed', () =>
+      heard.push({
+        journal: existsSync(journal),
+        saved: JSON.parse(readFileSync(file, 'utf8')).seo?.description,
+        revision: persisted(),
+        undo: s.historyInfo().undoLabel
+      })
+    );
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Heard' }] }, { label: 'Heard' })).ok).toBe(
+      true
+    );
     // Heard with the document saved and the journal that would finish the rest after a crash still in place, and with
     // History already showing the step, before the revision reached the disk.
     expect(heard).toEqual([{ journal: true, saved: 'Heard', revision, undo: 'Heard' }]);
@@ -444,11 +533,16 @@ describe('project session', () => {
   it('stores a batch’s many new versions before its journal, which then carries none (#962)', async () => {
     const { dir, s } = await make();
     const blobs = join(dir, '.siteorigin', 'history', 'blobs');
-    const session = s as unknown as { placeJournal: (j: { writes: Array<{ blob: string }>; versions?: object }, ...rest: unknown[]) => Promise<void> };
+    const session = s as unknown as {
+      placeJournal: (j: { writes: Array<{ blob: string }>; versions?: object }, ...rest: unknown[]) => Promise<void>;
+    };
     const placeJournal = session.placeJournal.bind(s);
     const seen: Array<{ carried: number; stored: boolean }> = [];
     session.placeJournal = async (j, ...rest) => {
-      seen.push({ carried: Object.keys(j.versions ?? {}).length, stored: j.writes.every((w) => existsSync(join(blobs, `${w.blob}.json`))) });
+      seen.push({
+        carried: Object.keys(j.versions ?? {}).length,
+        stored: j.writes.every((w) => existsSync(join(blobs, `${w.blob}.json`)))
+      });
       return placeJournal(j, ...rest);
     };
     const pages = Array.from({ length: 70 }, (_, i) => ({ type: 'page.create' as const, title: `Page ${i + 1}` }));
@@ -486,7 +580,10 @@ describe('project session', () => {
     const content = JSON.stringify(site, null, 2) + '\n';
     const blob = sha(content);
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${blob}.json`), content);
-    writeFileSync(join(dir, '.siteorigin/journal.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: 'siteorigin/site.json', blob, before: beforeHash }], deletes: [] }));
+    writeFileSync(
+      join(dir, '.siteorigin/journal.json'),
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: 'siteorigin/site.json', blob, before: beforeHash }], deletes: [] })
+    );
     const again = await ProjectSession.open(dir, 'test');
     expect(again.state.site.name).toBe('Recovered');
     expect(again.recoveryNotes.join(' ')).toMatch(/interrupted save/);
@@ -496,7 +593,10 @@ describe('project session', () => {
   it('reverts an AI run that never completed when the project reopens', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_x');
-    await s.apply({ operations: [{ type: 'page.create', title: 'Half done' }] }, { label: 'AI', source: 'ai', runId: 'run_x', history: false });
+    await s.apply(
+      { operations: [{ type: 'page.create', title: 'Half done' }] },
+      { label: 'AI', source: 'ai', runId: 'run_x', history: false }
+    );
     // Simulate a crash: no completion marker, process gone.
     await s.releaseLock();
     const again = await ProjectSession.open(dir, 'test');
@@ -520,10 +620,23 @@ describe('project session', () => {
     expect(s.state.components[defId].parts.total).toEqual({ nodeId: 'total', label: 'Total' });
     expect(s.state.components[defId].slots).toEqual({ content: { label: 'Content' } });
     const owner = { kind: 'page' as const, id: s.state.site.homePageId };
-    const placed = await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId }] }, { label: 'x' });
+    const placed = await s.apply(
+      { operations: [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId }] },
+      { label: 'x' }
+    );
     const calc = placed.results![0].nodeId as string;
-    expect((await s.apply({ operations: [{ type: 'node.insert', owner, parentId: calc, slot: 'content', primitive: 'button', text: 'Go' }] }, { label: 'x' })).ok).toBe(true);
-    const hidden = await s.apply({ operations: [{ type: 'component.updateSource', definitionId: defId, source: source.replace('{@render slot_content?.()}', '') }] }, { label: 'x' });
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.insert', owner, parentId: calc, slot: 'content', primitive: 'button', text: 'Go' }] },
+          { label: 'x' }
+        )
+      ).ok
+    ).toBe(true);
+    const hidden = await s.apply(
+      { operations: [{ type: 'component.updateSource', definitionId: defId, source: source.replace('{@render slot_content?.()}', '') }] },
+      { label: 'x' }
+    );
     expect(hidden.error?.code).toBe('VALIDATION_FAILED');
     expect(hidden.error?.message).toMatch(/“Content” slot holds content on the site/);
     expect(s.state.components[defId].source).toBe(source);
@@ -533,7 +646,10 @@ describe('project session', () => {
     const { dir, s } = await make();
     writeFileSync(join(dir, 'src/lib/vektor-calc.js'), 'export const estimateCluster = () => 3;\n');
     const using = (spec: string) => `<script>\n\timport { estimateCluster } from '${spec}';\n</script>\n<p>{estimateCluster()}</p>\n`;
-    const made = await s.apply({ operations: [{ type: 'component.createCode', name: 'Calc', source: using('#lib/vektor-calc.js') }] }, { label: 'x' });
+    const made = await s.apply(
+      { operations: [{ type: 'component.createCode', name: 'Calc', source: using('#lib/vektor-calc.js') }] },
+      { label: 'x' }
+    );
     expect(made.ok).toBe(true);
     const defId = made.results![0].definitionId as string;
     const saved = s.state.components[defId].source;
@@ -543,15 +659,36 @@ describe('project session', () => {
       expect(s.state.components[defId].source).toBe(saved);
       return r.error!.message;
     };
-    expect(await refused(using('$lib/vektor-calc.js'))).toMatch(/"\$lib" was removed in SvelteKit 3\. Use "#lib\/vektor-calc\.js" instead\./);
+    expect(await refused(using('$lib/vektor-calc.js'))).toMatch(
+      /"\$lib" was removed in SvelteKit 3\. Use "#lib\/vektor-calc\.js" instead\./
+    );
     expect(await refused(using('#lib/vektor-calcs.js'))).toMatch(/"#lib\/vektor-calcs\.js", which is not a file in this project/);
-    expect(await refused(`<script>\n\timport Image from '../runtime/SoImage.svelte';\n</script>\n<Image />\n`)).toMatch(/"\.\.\/runtime\/SoImage\.svelte", which is not a file in this project/);
+    expect(await refused(`<script>\n\timport Image from '../runtime/SoImage.svelte';\n</script>\n<Image />\n`)).toMatch(
+      /"\.\.\/runtime\/SoImage\.svelte", which is not a file in this project/
+    );
     // The runtime the app writes is there, whether or not it is on disk yet, and so is a component made in the same batch.
     const image = `<script>\n\timport Image from '../runtime/Image.svelte';\n</script>\n<Image />\n`;
-    expect((await s.apply({ operations: [{ type: 'component.updateSource', definitionId: defId, source: image }] }, { label: 'x' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'component.updateSource', definitionId: defId, source: image }] }, { label: 'x' })).ok
+    ).toBe(true);
     const pair = await s.apply({ operations: [{ type: 'component.createCode', name: 'Inner', source: '<p>in</p>\n' }] }, { label: 'x' });
     const inner = s.state.components[pair.results![0].definitionId as string].sourcePath!.split('/').pop();
-    expect((await s.apply({ operations: [{ type: 'component.updateSource', definitionId: defId, source: `<script>\n\timport Inner from './${inner}';\n</script>\n<Inner />\n` }] }, { label: 'x' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          {
+            operations: [
+              {
+                type: 'component.updateSource',
+                definitionId: defId,
+                source: `<script>\n\timport Inner from './${inner}';\n</script>\n<Inner />\n`
+              }
+            ]
+          },
+          { label: 'x' }
+        )
+      ).ok
+    ).toBe(true);
   });
 
   it('checks the code editor draft against the files the project has, the draft included (#1479)', async () => {
@@ -576,13 +713,19 @@ describe('project session', () => {
     expect(s.draftModules('<p>x</p>\n')('src/lib/siteorigin/custom/.draft-check.svelte')).toBe(false);
     // The search helper is written once a component searches, so a draft that is the first to search finds it.
     expect(has('src/lib/siteorigin/runtime/site-search.js')).toBe(false);
-    expect(s.draftModules(`<script>\n\timport { search } from '../runtime/site-search.js';\n</script>\n<p>{search}</p>\n`)('src/lib/siteorigin/runtime/site-search.js')).toBe(true);
+    expect(
+      s.draftModules(`<script>\n\timport { search } from '../runtime/site-search.js';\n</script>\n<p>{search}</p>\n`)(
+        'src/lib/siteorigin/runtime/site-search.js'
+      )
+    ).toBe(true);
     // So are the motion helpers (#3508), for a new component's draft and for one already saved, before either is saved.
     const motion = (from: string) => `<script>\n\timport { reveal } from '${from}';\n</script>\n<p use:reveal>x</p>\n`;
     expect(has('src/lib/siteorigin/runtime/motion.js')).toBe(false);
     for (const from of ['../runtime/motion.js', '#lib/siteorigin/runtime/motion.js']) {
       expect(s.draftModules(motion(from))('src/lib/siteorigin/runtime/motion.js'), from).toBe(true);
-      expect(s.draftModules(motion(from), made.results![0].definitionId as string)('src/lib/siteorigin/runtime/motion.js'), from).toBe(true);
+      expect(s.draftModules(motion(from), made.results![0].definitionId as string)('src/lib/siteorigin/runtime/motion.js'), from).toBe(
+        true
+      );
     }
     expect(s.draftModules('<p>x</p>\n', made.results![0].definitionId as string)('src/lib/siteorigin/runtime/motion.js')).toBe(false);
   });
@@ -603,13 +746,22 @@ describe('assistant code that calls the site’s own endpoints (#2830)', () => {
 
   it('saves a form that posts JSON to /api/, and still refuses one that posts anywhere else', async () => {
     const { s } = await make();
-    const made = await s.apply({ operations: [{ type: 'component.createCode', name: 'Interest form', source: form("resolve('/api/interest')") }] }, { label: 'AI', source: 'ai' });
+    const made = await s.apply(
+      { operations: [{ type: 'component.createCode', name: 'Interest form', source: form("resolve('/api/interest')") }] },
+      { label: 'AI', source: 'ai' }
+    );
     expect(made.error).toBeUndefined();
     const id = made.results![0].definitionId as string;
     expect(s.state.components[id].source).toContain("fetch(resolve('/api/interest')");
-    const plain = await s.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: form("'/api/interest'") }] }, { label: 'AI', source: 'ai' });
+    const plain = await s.apply(
+      { operations: [{ type: 'component.updateSource', definitionId: id, source: form("'/api/interest'") }] },
+      { label: 'AI', source: 'ai' }
+    );
     expect(plain.error).toBeUndefined();
-    const remote = await s.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: form("'https://collect.example/api/interest'") }] }, { label: 'AI', source: 'ai' });
+    const remote = await s.apply(
+      { operations: [{ type: 'component.updateSource', definitionId: id, source: form("'https://collect.example/api/interest'") }] },
+      { label: 'AI', source: 'ai' }
+    );
     expect(remote.error?.message).toMatch(/may not use network requests/);
     expect(s.state.components[id].source).toContain("fetch('/api/interest'");
   });
@@ -625,7 +777,10 @@ describe('assistant code that imports project components', () => {
     const made = await s.apply({ operations: [{ type: 'component.createCode', name: 'Map', source: FETCHES }] }, { label: 'Create' });
     expect(made.ok).toBe(true);
     const path = s.state.components[made.results![0].definitionId as string].sourcePath!;
-    const r = await s.apply({ operations: [{ type: 'component.createCode', name: 'Hero', source: importer(path) }] }, { label: 'AI', source: 'ai' });
+    const r = await s.apply(
+      { operations: [{ type: 'component.createCode', name: 'Hero', source: importer(path) }] },
+      { label: 'AI', source: 'ai' }
+    );
     expect(r.error?.code).toBe('VALIDATION_FAILED');
     expect(r.error?.message).toMatch(/may not import ".*", which uses network requests/);
     expect(Object.values(s.state.components).some((d) => d.name === 'Hero')).toBe(false);
@@ -636,12 +791,26 @@ describe('assistant code that imports project components', () => {
     const map = await s.apply({ operations: [{ type: 'component.createCode', name: 'Map', source: FETCHES }] }, { label: 'Create' });
     const mapId = map.results![0].definitionId as string;
     const path = s.state.components[mapId].sourcePath!;
-    const hero = await s.apply({ operations: [{ type: 'component.createCode', name: 'Hero', source: '<p>hero</p>\n' }] }, { label: 'AI', source: 'ai' });
+    const hero = await s.apply(
+      { operations: [{ type: 'component.createCode', name: 'Hero', source: '<p>hero</p>\n' }] },
+      { label: 'AI', source: 'ai' }
+    );
     const heroId = hero.results![0].definitionId as string;
-    const edit = await s.apply({ operations: [{ type: 'component.updateSource', definitionId: heroId, source: importer(path) }] }, { label: 'AI', source: 'ai' });
+    const edit = await s.apply(
+      { operations: [{ type: 'component.updateSource', definitionId: heroId, source: importer(path) }] },
+      { label: 'AI', source: 'ai' }
+    );
     expect(edit.error?.code).toBe('VALIDATION_FAILED');
     expect(s.state.components[heroId].source).toBe('<p>hero</p>\n');
-    const gone = await s.apply({ operations: [{ type: 'component.remove', definitionId: mapId }, { type: 'component.createCode', name: 'After', source: importer(path) }] }, { label: 'AI', source: 'ai' });
+    const gone = await s.apply(
+      {
+        operations: [
+          { type: 'component.remove', definitionId: mapId },
+          { type: 'component.createCode', name: 'After', source: importer(path) }
+        ]
+      },
+      { label: 'AI', source: 'ai' }
+    );
     expect(gone.error?.message).toMatch(/not a component in this project/);
   });
 
@@ -661,7 +830,10 @@ describe('assistant code that imports project components', () => {
 describe('code component history', () => {
   it('undoes and redoes edits to authored code component source', async () => {
     const { dir, s } = await make();
-    const r = await s.apply({ operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>one</p>\n' }] }, { label: 'Create' });
+    const r = await s.apply(
+      { operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>one</p>\n' }] },
+      { label: 'Create' }
+    );
     const id = r.results![0].definitionId as string;
     const path = s.state.components[id].sourcePath!;
     await s.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: '<p>two</p>\n' }] }, { label: 'Edit source' });
@@ -686,7 +858,10 @@ describe('review regressions', () => {
     const content = 'export default {}\n';
     const blob = sha(content);
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${blob}.json`), content);
-    writeFileSync(join(dir, '.siteorigin/journal.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: 'vite.config.js', blob, before: null }], deletes: [] }));
+    writeFileSync(
+      join(dir, '.siteorigin/journal.json'),
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: 'vite.config.js', blob, before: null }], deletes: [] })
+    );
     const before = readFileSync(join(dir, 'vite.config.js'), 'utf8');
     const again = await ProjectSession.open(dir, 'test');
     expect(readFileSync(join(dir, 'vite.config.js'), 'utf8')).toBe(before);
@@ -696,7 +871,10 @@ describe('review regressions', () => {
   it('crash recovery of an AI run leaves unrelated external edits alone', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_y');
-    await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_y', history: false });
+    await s.apply(
+      { operations: [{ type: 'site.update', name: 'AI name' }] },
+      { label: 'AI', source: 'ai', runId: 'run_y', history: false }
+    );
     await s.releaseLock();
     const tokensPath = join(dir, 'siteorigin/tokens.json');
     const tokens = JSON.parse(readFileSync(tokensPath, 'utf8'));
@@ -727,7 +905,10 @@ describe('review regressions', () => {
     const { s } = await make();
     await s.beginRun('run_z');
     await s.abortRun();
-    const r = await s.apply({ operations: [{ type: 'site.update', name: 'Late' }] }, { label: 'AI', source: 'ai', runId: 'run_z', history: false });
+    const r = await s.apply(
+      { operations: [{ type: 'site.update', name: 'Late' }] },
+      { label: 'AI', source: 'ai', runId: 'run_z', history: false }
+    );
     expect(r.ok).toBe(false);
     expect(s.state.site.name).toBe('Persist');
   });
@@ -766,7 +947,9 @@ describe('follow-up regressions', () => {
 describe('copy and paste (#62)', () => {
   const grid = (s: ProjectSession) => {
     const home = s.state.pages[s.state.site.homePageId];
-    return home.rootIds.map((id) => home.nodes[id] as InstanceNode).find((n) => s.state.components[n.definitionId]?.componentId === 'features.grid')!;
+    return home.rootIds
+      .map((id) => home.nodes[id] as InstanceNode)
+      .find((n) => s.state.components[n.definitionId]?.componentId === 'features.grid')!;
   };
   const contact = (s: ProjectSession) => Object.values(s.state.pages).find((p) => p.title === 'Contact')!;
 
@@ -776,9 +959,14 @@ describe('copy and paste (#62)', () => {
     const original = grid(s);
     const c = await s.copy(home.id, original.id, s.revision);
     expect(c.ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'node.remove', owner: home, nodeId: original.id }] }, { label: 'Delete Services grid' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'node.remove', owner: home, nodeId: original.id }] }, { label: 'Delete Services grid' })).ok
+    ).toBe(true);
     const before = contact(s).rootIds.length;
-    const r = await s.apply({ operations: [{ type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: contact(s).id } }] }, { label: 'Paste Services grid', source: 'user' });
+    const r = await s.apply(
+      { operations: [{ type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: contact(s).id } }] },
+      { label: 'Paste Services grid', source: 'user' }
+    );
     expect(r.error?.message).toBeUndefined();
     const id = r.results![0].nodeId as string;
     const copy = contact(s).nodes[id] as InstanceNode;
@@ -798,7 +986,10 @@ describe('copy and paste (#62)', () => {
     // The copy is still held: undoing the delete and pasting again works the same.
     await s.undo();
     expect(s.state.pages[home.id].nodes[original.id]).toBeDefined();
-    const again = await s.apply({ operations: [{ type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: contact(s).id } }] }, { label: 'Paste', source: 'user' });
+    const again = await s.apply(
+      { operations: [{ type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: contact(s).id } }] },
+      { label: 'Paste', source: 'user' }
+    );
     expect(again.ok).toBe(true);
   });
 
@@ -809,10 +1000,16 @@ describe('copy and paste (#62)', () => {
     const first = await s.copy(home.id, grid(s).id, s.revision);
     const later = await s.copy(home.id, home.rootIds[0], s.revision);
     expect(later.clipboardId).not.toBe(first.clipboardId);
-    const r = await s.apply({ operations: [{ type: 'node.paste', clipboardId: first.clipboardId!, toOwner: to }] }, { label: 'Paste', source: 'user' });
+    const r = await s.apply(
+      { operations: [{ type: 'node.paste', clipboardId: first.clipboardId!, toOwner: to }] },
+      { label: 'Paste', source: 'user' }
+    );
     expect((contact(s).nodes[r.results![0].nodeId as string] as InstanceNode).definitionId).toBe(grid(s).definitionId);
     for (let i = 0; i < 5; i++) await s.copy(home.id, home.rootIds[0], s.revision);
-    const old = await s.apply({ operations: [{ type: 'node.paste', clipboardId: first.clipboardId!, toOwner: to }] }, { label: 'Paste', source: 'user' });
+    const old = await s.apply(
+      { operations: [{ type: 'node.paste', clipboardId: first.clipboardId!, toOwner: to }] },
+      { label: 'Paste', source: 'user' }
+    );
     expect(old.error?.message).toMatch(/Copy it again/);
   });
 
@@ -824,7 +1021,10 @@ describe('copy and paste (#62)', () => {
     const missing = await s.copy(home, 'n_missing', s.revision);
     expect(missing.ok).toBe(false);
     const c = await s.copy(home, grid(s).id, s.revision);
-    const r = await s.apply({ operations: [{ type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: contact(s).id } }] }, { label: 'Paste', source: 'ai' });
+    const r = await s.apply(
+      { operations: [{ type: 'node.paste', clipboardId: c.clipboardId!, toOwner: { kind: 'page', id: contact(s).id } }] },
+      { label: 'Paste', source: 'ai' }
+    );
     expect(r.ok).toBe(false);
     expect(r.error?.message).toMatch(/only for the editor/);
   });
@@ -834,19 +1034,30 @@ describe('placement role (#661)', () => {
   it('is set in one step Undo takes back, from the editor or a run (#1980)', async () => {
     const { s } = await make();
     const home = s.state.pages[s.state.site.homePageId];
-    const themed = home.rootIds.map((id) => home.nodes[id] as InstanceNode).find((n) => s.state.components[n.definitionId]?.componentId === 'features.grid')!;
-    const fork = await s.apply({ operations: [{ type: 'component.fork', definitionId: themed.definitionId }] }, { label: 'Make a project copy', source: 'user' });
+    const themed = home.rootIds
+      .map((id) => home.nodes[id] as InstanceNode)
+      .find((n) => s.state.components[n.definitionId]?.componentId === 'features.grid')!;
+    const fork = await s.apply(
+      { operations: [{ type: 'component.fork', definitionId: themed.definitionId }] },
+      { label: 'Make a project copy', source: 'user' }
+    );
     const definitionId = fork.results![0].definitionId as string;
     const entries = s.historyInfo().entries.length;
     const revision = s.revision;
-    const byRun = await s.apply({ operations: [{ type: 'component.setInsertAs', definitionId, insertAs: 'section' }] }, { label: 'Set role', source: 'ai' });
+    const byRun = await s.apply(
+      { operations: [{ type: 'component.setInsertAs', definitionId, insertAs: 'section' }] },
+      { label: 'Set role', source: 'ai' }
+    );
     expect(byRun.ok).toBe(true);
     expect(s.state.components[definitionId].insertAs).toBe('section');
     expect(s.historyInfo().entries.length).toBe(entries + 1);
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.components[definitionId].insertAs).toBeUndefined();
     expect(s.revision).toBeGreaterThan(revision);
-    const r = await s.apply({ operations: [{ type: 'component.setInsertAs', definitionId, insertAs: 'element' }] }, { label: 'Insert as a subcomponent', source: 'user' });
+    const r = await s.apply(
+      { operations: [{ type: 'component.setInsertAs', definitionId, insertAs: 'element' }] },
+      { label: 'Insert as a subcomponent', source: 'user' }
+    );
     expect(r.ok).toBe(true);
     expect(s.state.components[definitionId].insertAs).toBe('element');
     expect(s.historyInfo().entries.length).toBe(entries + 1);
@@ -869,7 +1080,13 @@ describe('section links', () => {
         expectedRevision: s.revision,
         operations: [
           { type: 'node.setContent', owner: page, nodeId: details, field: 'anchor', value: 'get-in-touch' },
-          { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'ctaLink', value: { type: 'page', target: contact.id, anchor: 'get-in-touch' } }
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'shell', id: 'header' },
+            nodeId: header,
+            prop: 'ctaLink',
+            value: { type: 'page', target: contact.id, anchor: 'get-in-touch' }
+          }
         ]
       },
       { label: 'Edit Action link' }
@@ -904,8 +1121,20 @@ describe('section links', () => {
       {
         expectedRevision: planned,
         operations: [
-          { type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: contact.rootIds[1], field: 'anchor', value: 'get-in-touch' },
-          { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'ctaLink', value: { type: 'page', target: contact.id, anchor: 'get-in-touch' } }
+          {
+            type: 'node.setContent',
+            owner: { kind: 'page', id: contact.id },
+            nodeId: contact.rootIds[1],
+            field: 'anchor',
+            value: 'get-in-touch'
+          },
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'shell', id: 'header' },
+            nodeId: header,
+            prop: 'ctaLink',
+            value: { type: 'page', target: contact.id, anchor: 'get-in-touch' }
+          }
         ]
       },
       { label: 'Pick' }
@@ -919,8 +1148,12 @@ describe('section links', () => {
 describe('undoing one history entry', () => {
   const homeOwner = (s: ProjectSession) => ({ kind: 'page' as const, id: s.state.site.homePageId });
   const home = (s: ProjectSession) => s.state.pages[s.state.site.homePageId];
-  const logos = (s: ProjectSession) => home(s).rootIds.map((id) => home(s).nodes[id] as InstanceNode).find((n) => s.state.components[n.definitionId]?.componentId === 'logos.strip')!;
-  const setTitle = (s: ProjectSession, seoTitle: string) => s.apply({ operations: [{ type: 'page.update', pageId: home(s).id, seoTitle }] }, { label: 'Edit browser title' });
+  const logos = (s: ProjectSession) =>
+    home(s)
+      .rootIds.map((id) => home(s).nodes[id] as InstanceNode)
+      .find((n) => s.state.components[n.definitionId]?.componentId === 'logos.strip')!;
+  const setTitle = (s: ProjectSession, seoTitle: string) =>
+    s.apply({ operations: [{ type: 'page.update', pageId: home(s).id, seoTitle }] }, { label: 'Edit browser title' });
   const unchanged = (s: ProjectSession) => ({ revision: s.revision, history: s.historyInfo(), state: structuredClone(s.state) });
 
   it('reports the history entry each change was recorded in', async () => {
@@ -928,7 +1161,10 @@ describe('undoing one history entry', () => {
     const r = await s.apply({ operations: [{ type: 'site.update', name: 'One' }] }, { label: 'Rename site', coalesceKey: 'site-name' });
     expect(r.entryId).toBe(s.historyInfo().entries.at(-1)!.id);
     // A change folded into the previous entry belongs to that entry.
-    const folded = await s.apply({ operations: [{ type: 'site.update', name: 'Two' }] }, { label: 'Rename site', coalesceKey: 'site-name' });
+    const folded = await s.apply(
+      { operations: [{ type: 'site.update', name: 'Two' }] },
+      { label: 'Rename site', coalesceKey: 'site-name' }
+    );
     expect(folded.entryId).toBe(r.entryId);
     const same = await s.apply({ operations: [{ type: 'site.update', name: 'Two' }] }, { label: 'Rename site' });
     expect(same.ok).toBe(true);
@@ -942,8 +1178,14 @@ describe('undoing one history entry', () => {
     expect((await s.undoEntry(r.entryId!)).ok).toBe(true);
     expect(home(s).nodes[id]).toBeDefined();
     expect(s.historyInfo()).toMatchObject({ canRedo: true, redoLabel: 'Delete Logo strip' });
-    expect(await s.undoEntry(r.entryId!)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: '“Delete Logo strip” was already undone.' } });
-    expect(await s.undoEntry('h_missing')).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'That change is no longer in History.' } });
+    expect(await s.undoEntry(r.entryId!)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: '“Delete Logo strip” was already undone.' }
+    });
+    expect(await s.undoEntry('h_missing')).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'That change is no longer in History.' }
+    });
   });
 
   it('puts an older section removal back on its own as a new change that survives reopening', async () => {
@@ -957,7 +1199,12 @@ describe('undoing one history entry', () => {
     expect(u.entryId).toBe(s.historyInfo().entries.at(-1)!.id);
     expect(home(s).rootIds).toEqual(order);
     expect(home(s).seo.title).toBe('November client proof');
-    expect(s.historyInfo().entries.map((e) => e.label).slice(-3)).toEqual(['Delete Logo strip', 'Edit browser title', 'Restore Logo strip']);
+    expect(
+      s
+        .historyInfo()
+        .entries.map((e) => e.label)
+        .slice(-3)
+    ).toEqual(['Delete Logo strip', 'Edit browser title', 'Restore Logo strip']);
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
     expect(again.state.pages[again.state.site.homePageId].rootIds).toEqual(order);
@@ -972,29 +1219,51 @@ describe('undoing one history entry', () => {
     const site = await s.apply({ operations: [{ type: 'site.update', name: 'Renamed' }] }, { label: 'Rename site' });
     await setTitle(s, 'Later');
     const before = unchanged(s);
-    expect(await s.undoEntry(site.entryId!)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: 'Other changes came after “Rename site”. Open History to undo it.' } });
+    expect(await s.undoEntry(site.entryId!)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'Other changes came after “Rename site”. Open History to undo it.' }
+    });
     expect(unchanged(s)).toEqual(before);
   });
 
   it('refuses to bring back a section whose component has been removed since', async () => {
     const { s } = await make();
     const node = logos(s);
-    const r = await s.apply({ operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: node.id }] }, { label: 'Delete Logo strip' });
-    const removed = await s.apply({ operations: [{ type: 'component.remove', definitionId: node.definitionId }] }, { label: 'Remove component' });
+    const r = await s.apply(
+      { operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: node.id }] },
+      { label: 'Delete Logo strip' }
+    );
+    const removed = await s.apply(
+      { operations: [{ type: 'component.remove', definitionId: node.definitionId }] },
+      { label: 'Remove component' }
+    );
     expect(removed.error?.message).toBeUndefined();
     const before = unchanged(s);
     const u = await s.undoEntry(r.entryId!);
     expect(u).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
-    expect(u.error!.message).toMatch(/^Other changes came after “Delete Logo strip”, so it can’t be undone on its own\. .+ Open History to undo it\.$/);
+    expect(u.error!.message).toMatch(
+      /^Other changes came after “Delete Logo strip”, so it can’t be undone on its own\. .+ Open History to undo it\.$/
+    );
     expect(unchanged(s)).toEqual(before);
   });
 
   it('refuses a deletion made in one step with another change to the page', async () => {
     const { s } = await make();
-    const r = await s.apply({ operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: logos(s).id }, { type: 'page.update', pageId: home(s).id, seoTitle: 'Together' }] }, { label: 'Delete Logo strip' });
+    const r = await s.apply(
+      {
+        operations: [
+          { type: 'node.remove', owner: homeOwner(s), nodeId: logos(s).id },
+          { type: 'page.update', pageId: home(s).id, seoTitle: 'Together' }
+        ]
+      },
+      { label: 'Delete Logo strip' }
+    );
     await s.apply({ operations: [{ type: 'site.update', name: 'Later' }] }, { label: 'Rename site' });
     const before = unchanged(s);
-    expect(await s.undoEntry(r.entryId!)).toMatchObject({ ok: false, error: { message: 'Other changes came after “Delete Logo strip”. Open History to undo it.' } });
+    expect(await s.undoEntry(r.entryId!)).toMatchObject({
+      ok: false,
+      error: { message: 'Other changes came after “Delete Logo strip”. Open History to undo it.' }
+    });
     expect(unchanged(s)).toEqual(before);
   });
 
@@ -1017,24 +1286,50 @@ describe('undoing one history entry', () => {
     page.rootIds.splice(2, 0, second.id);
     const { s } = await make(start);
     const node = home(s).nodes[second.id] as InstanceNode;
-    expect((await s.apply({ operations: [{ type: 'node.setContent', owner: homeOwner(s), nodeId: node.id, field: 'anchor', value: 'offer' }] }, { label: 'Anchor' })).ok).toBe(true);
-    const r = await s.apply({ operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: node.id }] }, { label: 'Delete Logo strip' });
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.setContent', owner: homeOwner(s), nodeId: node.id, field: 'anchor', value: 'offer' }] },
+          { label: 'Anchor' }
+        )
+      ).ok
+    ).toBe(true);
+    const r = await s.apply(
+      { operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: node.id }] },
+      { label: 'Delete Logo strip' }
+    );
     const other = home(s).rootIds[0];
-    expect((await s.apply({ operations: [{ type: 'node.setContent', owner: homeOwner(s), nodeId: other, field: 'anchor', value: 'offer' }] }, { label: 'Anchor' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.setContent', owner: homeOwner(s), nodeId: other, field: 'anchor', value: 'offer' }] },
+          { label: 'Anchor' }
+        )
+      ).ok
+    ).toBe(true);
     const before = unchanged(s);
-    expect((await s.undoEntry(r.entryId!)).error?.message).toBe('Other changes came after “Delete Logo strip”, so it can’t be undone on its own. Something else on the page now uses its anchor “#offer”. Open History to undo it.');
+    expect((await s.undoEntry(r.entryId!)).error?.message).toBe(
+      'Other changes came after “Delete Logo strip”, so it can’t be undone on its own. Something else on the page now uses its anchor “#offer”. Open History to undo it.'
+    );
     expect(unchanged(s)).toEqual(before);
   });
 
   it('refuses, changing nothing, when history no longer holds the page it needs', async () => {
     const { dir, s } = await make();
-    const r = await s.apply({ operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: logos(s).id }] }, { label: 'Delete Logo strip' });
+    const r = await s.apply(
+      { operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: logos(s).id }] },
+      { label: 'Delete Logo strip' }
+    );
     await setTitle(s, 'Later');
-    const entry = JSON.parse(readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8')).entries.find((e: { id: string }) => e.id === r.entryId);
+    const entry = JSON.parse(readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8')).entries.find(
+      (e: { id: string }) => e.id === r.entryId
+    );
     const [doc] = Object.values(entry.docs) as Array<{ before: string }>;
     rmSync(join(dir, '.siteorigin/history/blobs', `${doc.before}.json`));
     const before = unchanged(s);
-    expect((await s.undoEntry(r.entryId!)).error?.message).toBe('Other changes came after “Delete Logo strip”, so it can’t be undone on its own. History no longer holds the page as it was. Open History to undo it.');
+    expect((await s.undoEntry(r.entryId!)).error?.message).toBe(
+      'Other changes came after “Delete Logo strip”, so it can’t be undone on its own. History no longer holds the page as it was. Open History to undo it.'
+    );
     expect(unchanged(s)).toEqual(before);
   });
 
@@ -1043,11 +1338,16 @@ describe('undoing one history entry', () => {
     const pageId = 'pg_demo1';
     await s.apply({ operations: [{ type: 'page.create', pageId, title: 'Demo', layoutId: 'intro' }] }, { label: 'Add page' });
     const owner = { kind: 'page' as const, id: pageId };
-    const r = await s.apply({ operations: [{ type: 'node.remove', owner, nodeId: s.state.pages[pageId].rootIds[0] }] }, { label: 'Delete Intro' });
+    const r = await s.apply(
+      { operations: [{ type: 'node.remove', owner, nodeId: s.state.pages[pageId].rootIds[0] }] },
+      { label: 'Delete Intro' }
+    );
     await s.apply({ operations: [{ type: 'page.remove', pageId }] }, { label: 'Delete page' });
     await s.apply({ operations: [{ type: 'page.create', pageId, title: 'Demo' }] }, { label: 'Add page' });
     const before = unchanged(s);
-    expect((await s.undoEntry(r.entryId!)).error?.message).toBe('Other changes came after “Delete Intro”, so it can’t be undone on its own. Its page has been deleted and made again since. Open History to undo it.');
+    expect((await s.undoEntry(r.entryId!)).error?.message).toBe(
+      'Other changes came after “Delete Intro”, so it can’t be undone on its own. Its page has been deleted and made again since. Open History to undo it.'
+    );
     expect(unchanged(s)).toEqual(before);
   });
 
@@ -1055,7 +1355,8 @@ describe('undoing one history entry', () => {
     const { s } = await make();
     const order = [...home(s).rootIds];
     const [a, b] = order.slice(1, 3);
-    const del = async (id: string) => (await s.apply({ operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: id }] }, { label: 'Delete' })).entryId!;
+    const del = async (id: string) =>
+      (await s.apply({ operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: id }] }, { label: 'Delete' })).entryId!;
     const x = await del(a);
     const y = await del(b);
     expect((await s.undoEntry(x)).ok).toBe(true);
@@ -1079,11 +1380,15 @@ describe('undoing one history entry', () => {
     const y = await s.apply({ operations: [{ type: 'node.remove', owner: homeOwner(s), nodeId: b }] }, { label: 'Delete B' });
     expect((await s.undoEntry(x.entryId!)).ok).toBe(true);
     // The page before A was deleted is the only version holding both A and B.
-    const entry = JSON.parse(readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8')).entries.find((e: { id: string }) => e.id === x.entryId);
+    const entry = JSON.parse(readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8')).entries.find(
+      (e: { id: string }) => e.id === x.entryId
+    );
     const [doc] = Object.values(entry.docs) as Array<{ before: string }>;
     rmSync(join(dir, '.siteorigin/history/blobs', `${doc.before}.json`));
     const before = unchanged(s);
-    expect((await s.undoEntry(y.entryId!)).error?.message).toBe('Other changes came after “Delete B”, so it can’t be undone on its own. History no longer holds the page as it was. Open History to undo it.');
+    expect((await s.undoEntry(y.entryId!)).error?.message).toBe(
+      'Other changes came after “Delete B”, so it can’t be undone on its own. History no longer holds the page as it was. Open History to undo it.'
+    );
     expect(unchanged(s)).toEqual(before);
   });
 
@@ -1106,9 +1411,14 @@ describe('undoing one history entry', () => {
     const guard = (next: unknown) => {
       asked.push(next ? 'state' : 'turn');
       // The second look at the project as the change leaves it is the one as its journal is about to take its place.
-      return asked.filter((a) => a === 'state').length >= 2 ? { code: 'CANCELLED' as const, message: 'Access changed.', recoverable: false } : null;
+      return asked.filter((a) => a === 'state').length >= 2
+        ? { code: 'CANCELLED' as const, message: 'Access changed.', recoverable: false }
+        : null;
     };
-    const r = await s.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Guarded' }] }, { label: 'Rename (Ann)', guestName: 'Ann', guard });
+    const r = await s.apply(
+      { operations: [{ type: 'page.update', pageId: home, title: 'Guarded' }] },
+      { label: 'Rename (Ann)', guestName: 'Ann', guard }
+    );
     expect(asked).toEqual(['turn', 'state', 'state']);
     expect(r).toMatchObject({ ok: false, revision: before.revision, error: { code: 'CANCELLED', message: 'Access changed.' } });
     expect(s.state.pages[home].title).not.toBe('Guarded');
@@ -1120,7 +1430,10 @@ describe('undoing one history entry', () => {
     expect(s.saveFailure).toBeNull();
     expect(failed).toEqual([]);
     // The session carries on: the next change saves, as a step that names its guest.
-    const ok = await s.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Allowed' }] }, { label: 'Rename (Ann)', guestName: 'Ann', guard: () => null });
+    const ok = await s.apply(
+      { operations: [{ type: 'page.update', pageId: home, title: 'Allowed' }] },
+      { label: 'Rename (Ann)', guestName: 'Ann', guard: () => null }
+    );
     expect(ok.ok).toBe(true);
     expect(s.historyInfo().entries.at(-1)).toMatchObject({ label: 'Rename (Ann)', guestName: 'Ann', source: 'user' });
     await s.close();

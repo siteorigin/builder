@@ -22,10 +22,26 @@ function twoButtons() {
   let s = createStarterState('blank', 'Blank', false);
   const r = apply(s, [
     { type: 'node.insert', newNodeId: 'n_section', owner: page(s), componentId: 'layout.section' },
-    { type: 'node.insert', newNodeId: 'n_heading', owner: page(s), parentId: 'n_section', slot: 'content', primitive: 'heading', text: 'Visit us' },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_heading',
+      owner: page(s),
+      parentId: 'n_section',
+      slot: 'content',
+      primitive: 'heading',
+      text: 'Visit us'
+    },
     { type: 'node.insert', newNodeId: 'n_book', owner: page(s), parentId: 'n_section', slot: 'content', primitive: 'button', text: 'Book' },
     { type: 'node.insert', newNodeId: 'n_call', owner: page(s), parentId: 'n_section', slot: 'content', primitive: 'button', text: 'Call' },
-    { type: 'node.insert', newNodeId: 'n_after', owner: page(s), parentId: 'n_section', slot: 'content', primitive: 'paragraph', text: 'Open daily' },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_after',
+      owner: page(s),
+      parentId: 'n_section',
+      slot: 'content',
+      primitive: 'paragraph',
+      text: 'Open daily'
+    },
     { type: 'node.setStyle', owner: page(s), nodeId: 'n_call', scope: 'tablet', property: 'paddingBlock', value: { token: 'space.sm' } },
     { type: 'node.insert', newNodeId: 'n_other', owner: page(s), componentId: 'layout.section' }
   ]);
@@ -55,11 +71,19 @@ describe('Wrap and Ungroup on a page', () => {
   it('wraps one element in a Stack or a Grid, with each container’s own starting layout', () => {
     const s = twoButtons();
     const stack = apply(s, [{ type: 'node.wrap', owner: page(s), nodeIds: ['n_heading'], primitive: 'stack' }]);
-    expect(home(stack.state).nodes[stack.results[0].nodeId as string]).toMatchObject({ children: ['n_heading'], styles: { base: { layout: 'stack' } } });
-    const grid = apply(s, [{ type: 'node.wrap', owner: page(s), nodeIds: ['n_heading', 'n_book', 'n_call', 'n_after'], primitive: 'grid' }]);
+    expect(home(stack.state).nodes[stack.results[0].nodeId as string]).toMatchObject({
+      children: ['n_heading'],
+      styles: { base: { layout: 'stack' } }
+    });
+    const grid = apply(s, [
+      { type: 'node.wrap', owner: page(s), nodeIds: ['n_heading', 'n_book', 'n_call', 'n_after'], primitive: 'grid' }
+    ]);
     const g = grid.results[0].nodeId as string;
     expect(content(grid.state)).toEqual([g]);
-    expect(home(grid.state).nodes[g]).toMatchObject({ children: ['n_heading', 'n_book', 'n_call', 'n_after'], styles: { base: { layout: 'grid', columns: 1 }, desktop: { columns: 3 } } });
+    expect(home(grid.state).nodes[g]).toMatchObject({
+      children: ['n_heading', 'n_book', 'n_call', 'n_after'],
+      styles: { base: { layout: 'grid', columns: 1 }, desktop: { columns: 3 } }
+    });
   });
 
   it('ungroups two containers side by side at once, in order', () => {
@@ -89,7 +113,10 @@ describe('Wrap and Ungroup on a page', () => {
     const s = twoButtons();
     const before = JSON.stringify(s);
     const refused: Array<[EditOperation, RegExp]> = [
-      [{ type: 'node.wrap', owner: page(s), nodeIds: ['n_section', 'n_other'], primitive: 'stack' }, /Sections at the top of a page can’t be wrapped/],
+      [
+        { type: 'node.wrap', owner: page(s), nodeIds: ['n_section', 'n_other'], primitive: 'stack' },
+        /Sections at the top of a page can’t be wrapped/
+      ],
       [{ type: 'node.wrap', owner: page(s), nodeIds: ['n_heading', 'n_call'], primitive: 'row' }, /next to each other/],
       [{ type: 'node.wrap', owner: page(s), nodeIds: ['n_heading', 'n_other'], primitive: 'row' }, /side by side in one place/],
       [{ type: 'node.wrap', owner: page(s), nodeIds: ['n_book', 'n_book'], primitive: 'row' }, /Name each element once/],
@@ -125,10 +152,14 @@ describe('Wrap and Ungroup on a page', () => {
     (home(shown).nodes[row] as ElementNode).unless = { $prop: 'x' };
     expect(() => apply(shown, [{ type: 'node.unwrap', owner: o, nodeIds: [row] }])).toThrow(/under a condition/);
     // Emptied, it holds nothing to promote.
-    const empty = apply(s, [{ type: 'node.insert', newNodeId: 'n_empty', owner: o, parentId: 'n_section', slot: 'content', primitive: 'row' }]).state;
+    const empty = apply(s, [
+      { type: 'node.insert', newNodeId: 'n_empty', owner: o, parentId: 'n_section', slot: 'content', primitive: 'row' }
+    ]).state;
     expect(() => apply(empty, [{ type: 'node.unwrap', owner: o, nodeIds: ['n_empty'] }])).toThrow(/is empty/);
     // A placed component is detached instead.
-    const placed = apply(s, [{ type: 'node.insert', newNodeId: 'n_cta', owner: o, parentId: 'n_section', slot: 'content', componentId: 'cta.banner' }]);
+    const placed = apply(s, [
+      { type: 'node.insert', newNodeId: 'n_cta', owner: o, parentId: 'n_section', slot: 'content', componentId: 'cta.banner' }
+    ]);
     expect(() => apply(placed.state, [{ type: 'node.unwrap', owner: o, nodeIds: ['n_cta'] }])).toThrow(/Use Detach component/);
   });
 
@@ -144,7 +175,9 @@ describe('Wrap and Ungroup on a page', () => {
       { type: 'node.setContent', owner: o, nodeId: 'n_li2', field: 'tag', value: 'li' }
     ]).state;
     expect(errors(s)).toEqual([]);
-    expect(() => apply(s, [{ type: 'node.wrap', owner: o, nodeIds: ['n_li1', 'n_li2'], primitive: 'stack' }])).toThrow(/list item, so it goes directly inside a list/);
+    expect(() => apply(s, [{ type: 'node.wrap', owner: o, nodeIds: ['n_li1', 'n_li2'], primitive: 'stack' }])).toThrow(
+      /list item, so it goes directly inside a list/
+    );
     // Buttons in a paragraph container are inline; a Row around them would be a block inside the paragraph.
     const para = apply(s, [
       { type: 'node.insert', newNodeId: 'n_para', owner: o, parentId: 'n_section', slot: 'content', primitive: 'stack' },
@@ -153,7 +186,9 @@ describe('Wrap and Ungroup on a page', () => {
       { type: 'node.move', owner: o, nodeId: 'n_call', parentId: 'n_para', index: 1 }
     ]).state;
     expect(errors(para)).toEqual([]);
-    expect(() => apply(para, [{ type: 'node.wrap', owner: o, nodeIds: ['n_book', 'n_call'], primitive: 'row' }])).toThrow(/inside a paragraph container/);
+    expect(() => apply(para, [{ type: 'node.wrap', owner: o, nodeIds: ['n_book', 'n_call'], primitive: 'row' }])).toThrow(
+      /inside a paragraph container/
+    );
   });
 });
 
@@ -189,11 +224,24 @@ describe('Wrap and Ungroup in a slot with a limit', () => {
 
   it('refuses a container in a slot that takes none, and ungrouping more than the slot holds', () => {
     const { s } = limited(['text', 'link'], 2);
-    expect(() => apply(s, [{ type: 'node.wrap', owner: page(s), nodeIds: ['n_book', 'n_call'], primitive: 'row' }])).toThrow(/takes text and buttons, not a container/);
+    expect(() => apply(s, [{ type: 'node.wrap', owner: page(s), nodeIds: ['n_book', 'n_call'], primitive: 'row' }])).toThrow(
+      /takes text and buttons, not a container/
+    );
     const one = limited(['text', 'link', 'element'], 2);
     const w = apply(one.s, [{ type: 'node.wrap', owner: page(one.s), nodeIds: ['n_book', 'n_call'], primitive: 'row' }]);
-    const tight = apply(w.state, [{ type: 'component.setSlot', definitionId: one.id, slot: 'content', label: 'Content', primitives: ['text', 'link', 'element'], max: 1 }]).state;
-    expect(() => apply(tight, [{ type: 'node.unwrap', owner: page(one.s), nodeIds: [w.results[0].nodeId as string] }])).toThrow(/holds at most one item/);
+    const tight = apply(w.state, [
+      {
+        type: 'component.setSlot',
+        definitionId: one.id,
+        slot: 'content',
+        label: 'Content',
+        primitives: ['text', 'link', 'element'],
+        max: 1
+      }
+    ]).state;
+    expect(() => apply(tight, [{ type: 'node.unwrap', owner: page(one.s), nodeIds: [w.results[0].nodeId as string] }])).toThrow(
+      /holds at most one item/
+    );
   });
 
   it('refuses ungrouping what the slot does not take into it', () => {
@@ -202,7 +250,9 @@ describe('Wrap and Ungroup in a slot with a limit', () => {
     const row = w.results[0].nodeId as string;
     // A heading inside the Row is the Row's own; ungrouped, it would be the slot's.
     const held = apply(w.state, [{ type: 'node.insert', owner: page(s), parentId: row, index: 0, primitive: 'heading' }]).state;
-    expect(() => apply(held, [{ type: 'node.unwrap', owner: page(s), nodeIds: [row] }])).toThrow('The “Content” slot of “Section” takes buttons and containers, not text.');
+    expect(() => apply(held, [{ type: 'node.unwrap', owner: page(s), nodeIds: [row] }])).toThrow(
+      'The “Content” slot of “Section” takes buttons and containers, not text.'
+    );
   });
 });
 
@@ -263,13 +313,17 @@ describe('Wrap and Ungroup in a component’s design', () => {
       [{ type: 'node.wrap', owner: own, nodeIds: ['cards'], primitive: 'stack' }, /directly inside a list/]
     ];
     for (const [op, message] of refused) expect(() => apply(s, [op]), JSON.stringify(op)).toThrow(message);
-    const asPart = apply(s, [{ type: 'component.setPart', definitionId: id, partId: 'introBox', nodeId: 'intro', label: 'Intro box' }]).state;
+    const asPart = apply(s, [
+      { type: 'component.setPart', definitionId: id, partId: 'introBox', nodeId: 'intro', label: 'Intro box' }
+    ]).state;
     expect(() => apply(asPart, [{ type: 'node.unwrap', owner: own, nodeIds: ['intro'] }])).toThrow(/“Intro box” part/);
     const styled = structuredClone(s);
     styled.components[id].variantAxes!.tone.options.muted.styles!.inner = { base: { gap: { token: 'space.lg' } } };
     expect(() => apply(styled, [{ type: 'node.unwrap', owner: own, nodeIds: ['inner'] }])).toThrow(/variant styles/);
     // The pinned-heading layout styles the heading group and the container it pins them in.
-    expect(() => apply(s, [{ type: 'node.unwrap', owner: own, nodeIds: ['intro'] }])).toThrow(/“Heading pinned beside cards” variant styles/);
+    expect(() => apply(s, [{ type: 'node.unwrap', owner: own, nodeIds: ['intro'] }])).toThrow(
+      /“Heading pinned beside cards” variant styles/
+    );
     expect(JSON.stringify(s.components[id])).toBe(before);
   });
 
@@ -285,7 +339,10 @@ describe('Wrap and Ungroup in a component’s design', () => {
   it('wraps what a group hiding when empty holds in a container that hides with it, so the group still hides', () => {
     const { s, id, own } = features();
     const w = apply(s, [{ type: 'node.wrap', owner: own, nodeIds: ['eyebrow', 'heading', 'lead'], primitive: 'row' }]);
-    expect(tree(w.state, id).nodes[w.results[0].nodeId as string]).toMatchObject({ collapseEmpty: true, children: ['eyebrow', 'heading', 'lead'] });
+    expect(tree(w.state, id).nodes[w.results[0].nodeId as string]).toMatchObject({
+      collapseEmpty: true,
+      children: ['eyebrow', 'heading', 'lead']
+    });
     expect(errors(w.state)).toEqual([]);
     // On a page nothing hides when empty, and the new container is as Insert makes it.
     const p = twoButtons();
@@ -299,7 +356,14 @@ describe('Wrap and Ungroup in a component’s design', () => {
     const inner = t.nodes.inner as ElementNode;
     t.nodes.fbox = { id: 'fbox', kind: 'element', tag: 'div', children: ['frep'] };
     t.nodes.frep = { id: 'frep', kind: 'repeat', list: { $prop: 'items' }, filter: { field: 'title' }, children: [] };
-    const tab = (id: string, value: string) => ({ id, kind: 'link' as const, link: { type: 'none' as const, target: '' }, label: value, appearance: 'primary', stateAction: { state: 'view', op: 'set' as const, value } });
+    const tab = (id: string, value: string) => ({
+      id,
+      kind: 'link' as const,
+      link: { type: 'none' as const, target: '' },
+      label: value,
+      appearance: 'primary',
+      stateAction: { state: 'view', op: 'set' as const, value }
+    });
     t.nodes.tabs = { id: 'tabs', kind: 'element', tag: 'div', children: ['t1', 't2'] };
     t.nodes.t1 = tab('t1', 'a');
     t.nodes.t2 = tab('t2', 'b');
@@ -311,13 +375,24 @@ describe('Wrap and Ungroup in a component’s design', () => {
     t.nodes.irep = { id: 'irep', kind: 'repeat', list: { $prop: 'items' }, children: [] };
     // A yes/no state's button is no tab.
     t.nodes.toggles = { id: 'toggles', kind: 'element', tag: 'div', children: ['b1'] };
-    t.nodes.b1 = { id: 'b1', kind: 'link', link: { type: 'none', target: '' }, label: 'More', appearance: 'primary', stateAction: { state: 'open', op: 'set', value: true } };
+    t.nodes.b1 = {
+      id: 'b1',
+      kind: 'link',
+      link: { type: 'none', target: '' },
+      label: 'More',
+      appearance: 'primary',
+      stateAction: { state: 'open', op: 'set', value: true }
+    };
     inner.children.push('fbox', 'tabs', 'srep', 'ibox', 'toggles');
     expect(() => apply(s, [{ type: 'node.unwrap', owner: own, nodeIds: ['fbox'] }])).toThrow(/category filter pills/);
     expect(() => apply(s, [{ type: 'node.unwrap', owner: own, nodeIds: ['tabs'] }])).toThrow(/choose what the component shows/);
-    expect(() => apply(s, [{ type: 'node.wrap', owner: own, nodeIds: ['t1'], primitive: 'stack' }])).toThrow(/choose what the component shows/);
+    expect(() => apply(s, [{ type: 'node.wrap', owner: own, nodeIds: ['t1'], primitive: 'stack' }])).toThrow(
+      /choose what the component shows/
+    );
     expect(() => apply(s, [{ type: 'node.wrap', owner: own, nodeIds: ['sitem'], primitive: 'stack' }])).toThrow(/items enter in turn/);
-    expect(() => apply(s, [{ type: 'node.wrap', owner: own, nodeIds: ['irep'], primitive: 'stack' }])).toThrow(/inside a group that hides when empty too/);
+    expect(() => apply(s, [{ type: 'node.wrap', owner: own, nodeIds: ['irep'], primitive: 'stack' }])).toThrow(
+      /inside a group that hides when empty too/
+    );
     expect(apply(s, [{ type: 'node.wrap', owner: own, nodeIds: ['b1'], primitive: 'row' }]).results[0].nodeId).toBeTruthy();
     expect(ungroupRefusal(s, own, ['toggles'])).toBeNull();
   });
@@ -364,9 +439,13 @@ describe('what an assistant run may wrap and ungroup', () => {
     const selection: Authority = { kind: 'selection', owner: o, nodeId: 'n_section', label: 'the Section' };
     expect(checkAuthority(s, [{ type: 'node.wrap', owner: o, nodeIds: ['n_book', 'n_call'], primitive: 'row' }], selection)).toBeNull();
     // The selected element itself would get a new container around it, outside it.
-    expect(checkAuthority(s, [{ type: 'node.wrap', owner: o, nodeIds: ['n_section'], primitive: 'row' }], selection)).toMatch(/what holds the Section/);
+    expect(checkAuthority(s, [{ type: 'node.wrap', owner: o, nodeIds: ['n_section'], primitive: 'row' }], selection)).toMatch(
+      /what holds the Section/
+    );
     const button: Authority = { kind: 'selection', owner: o, nodeId: 'n_book', label: 'the button' };
-    expect(checkAuthority(s, [{ type: 'node.wrap', owner: o, nodeIds: ['n_book', 'n_call'], primitive: 'row' }], button)).toMatch(/outside the button/);
+    expect(checkAuthority(s, [{ type: 'node.wrap', owner: o, nodeIds: ['n_book', 'n_call'], primitive: 'row' }], button)).toMatch(
+      /outside the button/
+    );
     const pageRun: Authority = { kind: 'page', pageId: s.site.homePageId, label: 'Home' };
     expect(checkAuthority(s, [{ type: 'node.unwrap', owner: o, nodeIds: ['n_book'] }], pageRun)).toBeNull();
     const elsewhere: Authority = { kind: 'page', pageId: 'pg_other', label: 'About' };
@@ -375,13 +454,21 @@ describe('what an assistant run may wrap and ungroup', () => {
 
   it('keeps a component run inside its design, and off its root', () => {
     const st = createStarterState('business', 'Test Studio', false);
-    const placed = home(st).rootIds.map((id) => home(st).nodes[id] as InstanceNode).find((n) => st.components[n.definitionId]?.componentId === 'features.grid')!;
+    const placed = home(st)
+      .rootIds.map((id) => home(st).nodes[id] as InstanceNode)
+      .find((n) => st.components[n.definitionId]?.componentId === 'features.grid')!;
     const id = projectDesign(st, FEATURES).id;
     const own = { kind: 'component' as const, id };
     const run: Authority = { kind: 'component', definitionId: id, label: 'the Features design' };
-    expect(checkAuthority(st, [{ type: 'node.wrap', owner: own, nodeIds: ['card-title', 'card-text'], primitive: 'stack' }], run)).toBeNull();
+    expect(
+      checkAuthority(st, [{ type: 'node.wrap', owner: own, nodeIds: ['card-title', 'card-text'], primitive: 'stack' }], run)
+    ).toBeNull();
     expect(checkAuthority(st, [{ type: 'node.wrap', owner: own, nodeIds: ['root'], primitive: 'stack' }], run)).toMatch(/root/);
-    expect(checkAuthority(st, [{ type: 'node.wrap', owner: own, nodeIds: ['card-title', 'n_elsewhere'], primitive: 'stack' }], run)).toMatch(/outside the Features design/);
-    expect(checkAuthority(st, [{ type: 'node.unwrap', owner: page(st), nodeIds: [placed.id] }], run)).toMatch(/outside the Features design/);
+    expect(
+      checkAuthority(st, [{ type: 'node.wrap', owner: own, nodeIds: ['card-title', 'n_elsewhere'], primitive: 'stack' }], run)
+    ).toMatch(/outside the Features design/);
+    expect(checkAuthority(st, [{ type: 'node.unwrap', owner: page(st), nodeIds: [placed.id] }], run)).toMatch(
+      /outside the Features design/
+    );
   });
 });

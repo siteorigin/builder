@@ -123,29 +123,44 @@ describe('the handover section of an exported README', () => {
     const s = handoverSite();
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     expect(projectHandover(s, trees(s))).not.toContain('Turnstile');
-    const set = (nodeId: string) => apply(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'turnstileSiteKey', value: '0x4AAAAAAADnPIDROrmt1Wwj' }]);
+    const set = (nodeId: string) =>
+      apply(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'turnstileSiteKey', value: '0x4AAAAAAADnPIDROrmt1Wwj' }]);
     const text = projectHandover(set('n_form2'), trees(set('n_form2')));
     expect(text).toMatch(/Home[^\n]*Web3Forms \(an access key is set\), after Cloudflare Turnstile’s check/);
     expect(text).toMatch(/Cloudflare account that made it, with the hostnames it works on/);
     expect(text).not.toContain('0x4AAAAAAADnPIDROrmt1Wwj');
     // A form endpoint's line says it too.
     const at = (prop: string, value: string) => ({ type: 'instance.setProp' as const, owner, nodeId: 'n_form', prop, value });
-    const endpoint = apply(s, [at('provider', 'endpoint'), at('endpoint', 'https://formspree.io/f/abc123'), at('turnstileSiteKey', '0x4AAAAAAADnPIDROrmt1Wwj')]);
-    expect(projectHandover(endpoint, trees(endpoint))).toMatch(/a form endpoint at [^\n]*formspree\.io[^\n]*, after Cloudflare Turnstile’s check/);
+    const endpoint = apply(s, [
+      at('provider', 'endpoint'),
+      at('endpoint', 'https://formspree.io/f/abc123'),
+      at('turnstileSiteKey', '0x4AAAAAAADnPIDROrmt1Wwj')
+    ]);
+    expect(projectHandover(endpoint, trees(endpoint))).toMatch(
+      /a form endpoint at [^\n]*formspree\.io[^\n]*, after Cloudflare Turnstile’s check/
+    );
     // Netlify Forms doesn't take one: the key kept on that form does nothing.
     expect(projectHandover(set('n_form'), trees(set('n_form')))).not.toContain('Turnstile');
   });
 
   it('names the host the site publishes to, beside the host the folder’s own rules are written for (#2642)', () => {
     const s = createStarterState('business', 'Plain', false);
-    expect(projectHandover(s, trees(s))).toContain('- Redirect and caching rules are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)\n');
+    expect(projectHandover(s, trees(s))).toContain(
+      '- Redirect and caching rules are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)\n'
+    );
     expect(projectHandover(s, trees(s))).not.toContain('Published to');
     const text = projectHandover(s, trees(s), { provider: 'netlify', kind: 'site', siteName: 'harbour-studio' });
     expect(text).toContain('- Published to: Netlify, the site `harbour-studio`, with that host’s own redirect and caching rules\n');
-    expect(text).toContain('- Redirect and caching rules in this folder, for a build of its own, are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)\n');
-    expect(projectHandover(s, trees(s), { provider: 'cloudflare', kind: 'pages', siteName: 'harbour' })).toContain('- Published to: Cloudflare, the Pages project `harbour`, with');
+    expect(text).toContain(
+      '- Redirect and caching rules in this folder, for a build of its own, are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)\n'
+    );
+    expect(projectHandover(s, trees(s), { provider: 'cloudflare', kind: 'pages', siteName: 'harbour' })).toContain(
+      '- Published to: Cloudflare, the Pages project `harbour`, with'
+    );
     // A site name that could not be checked is left out; the host is still named.
-    expect(projectHandover(s, trees(s), { provider: 'netlify', kind: 'site' })).toContain('- Published to: Netlify, with that host’s own redirect and caching rules\n');
+    expect(projectHandover(s, trees(s), { provider: 'netlify', kind: 'site' })).toContain(
+      '- Published to: Netlify, with that host’s own redirect and caching rules\n'
+    );
     // A Node.js server reads no host's rules: only where it is published.
     const node = { ...s, site: { ...s.site, deployTarget: 'node' as const } };
     const full = projectHandover(node, trees(node), { provider: 'vercel', kind: 'site', siteName: 'harbour' });
@@ -163,7 +178,9 @@ describe('the handover section of an exported README', () => {
 
   it('names the folder the site is served from when only a folder is set (#2916)', () => {
     const s = apply(createStarterState('business', 'Handbook', false), [{ type: 'site.update', baseUrl: '/handbook' }]);
-    expect(projectHandover(s, trees(s))).toContain('- Public URL: no address yet; the site is served from the folder `/handbook` (Site settings › Site details)\n');
+    expect(projectHandover(s, trees(s))).toContain(
+      '- Public URL: no address yet; the site is served from the folder `/handbook` (Site settings › Site details)\n'
+    );
   });
 
   it('goes into the README before the notices and leaves it one the app wrote', () => {
@@ -174,14 +191,21 @@ describe('the handover section of an exported README', () => {
     expect(isGeneratedReadme(readme)).toBe(true);
     // Another project's handover is as much the app's; the owner's own change to the rest is not.
     expect(isGeneratedReadme(readme.replace('npm run dev', 'npm run dev -- --host'))).toBe(false);
-    expect(readme.replace(/\n## Handover[\s\S]*?(?=\n## Notices)/, '')).toBe(projectReadme('Harbour Studio', false, undefined, false, true));
+    expect(readme.replace(/\n## Handover[\s\S]*?(?=\n## Notices)/, '')).toBe(
+      projectReadme('Harbour Studio', false, undefined, false, true)
+    );
   });
 
   it('lists Simple Analytics, Pirsch and Rybbit when added, without their codes (#3609)', () => {
     const s = handoverSite();
-    s.site.integrations = { simpleAnalytics: {}, pirsch: { code: 'zddEQ4e6QGDno9GCe6dofGgWARPEyJWt' }, rybbit: { siteId: 'a1b2c3d4e5f6', host: 'https://rybbit.example.com' } };
+    s.site.integrations = {
+      simpleAnalytics: {},
+      pirsch: { code: 'zddEQ4e6QGDno9GCe6dofGgWARPEyJWt' },
+      rybbit: { siteId: 'a1b2c3d4e5f6', host: 'https://rybbit.example.com' }
+    };
     const text = projectHandover(s, trees(s));
-    for (const name of ['Simple Analytics', 'Pirsch', 'Rybbit']) expect(text).toContain(`- ${name}: the service’s own account holds the data\n`);
+    for (const name of ['Simple Analytics', 'Pirsch', 'Rybbit'])
+      expect(text).toContain(`- ${name}: the service’s own account holds the data\n`);
     for (const leak of ['zddEQ4e6', 'a1b2c3d4e5f6']) expect(text).not.toContain(leak);
   });
 
@@ -193,7 +217,9 @@ describe('the handover section of an exported README', () => {
     expect(off).not.toContain('abcde12345');
     s.site.privacyConsent = true;
     const text = projectHandover(s, trees(s));
-    expect(text).toContain('- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions; it sets cookies, and loads only after a visitor agrees\n');
+    expect(text).toContain(
+      '- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions; it sets cookies, and loads only after a visitor agrees\n'
+    );
     expect(text).not.toContain('abcde12345');
   });
 
@@ -236,16 +262,27 @@ describe('the handover section of an exported README', () => {
   it('says every integration waits for consent once the site asks, and which set cookies', () => {
     const s = handoverSite();
     s.site.integrations = { cloudflare: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' }, googleAnalytics: { measurementId: 'G-ABC12345' } };
-    const line = (name: string) => projectHandover(s, trees(s)).split('\n').find((l) => l.startsWith(`- ${name}:`));
+    const line = (name: string) =>
+      projectHandover(s, trees(s))
+        .split('\n')
+        .find((l) => l.startsWith(`- ${name}:`));
     for (const name of ['Cloudflare Web Analytics', 'Google Analytics']) expect(line(name)).not.toContain('agrees');
     s.site.privacyConsent = true;
-    expect(line('Cloudflare Web Analytics')).toBe('- Cloudflare Web Analytics: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees');
-    expect(line('Google Analytics')).toBe('- Google Analytics: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees');
+    expect(line('Cloudflare Web Analytics')).toBe(
+      '- Cloudflare Web Analytics: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees'
+    );
+    expect(line('Google Analytics')).toBe(
+      '- Google Analytics: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees'
+    );
     // Matomo sets them only as the author chooses.
     s.site.integrations = { matomo: { siteId: '7', host: 'https://example.matomo.cloud' } };
-    expect(line('Matomo')).toBe('- Matomo: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees');
+    expect(line('Matomo')).toBe(
+      '- Matomo: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees'
+    );
     s.site.integrations = { matomo: { siteId: '7', host: 'https://example.matomo.cloud', cookies: 'on' } };
-    expect(line('Matomo')).toBe('- Matomo: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees');
+    expect(line('Matomo')).toBe(
+      '- Matomo: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees'
+    );
     s.site.integrations = { cloudflare: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' } };
     // A hand edit that leaves anything but off there still holds them (asksConsent).
     (s.site as unknown as { privacyConsent: unknown }).privacyConsent = 'false';
@@ -255,9 +292,16 @@ describe('the handover section of an exported README', () => {
   it('says Google Ads sets cookies for advertising, whether or not the site asks first (#3623)', () => {
     const s = handoverSite();
     s.site.integrations = { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } };
-    const line = () => projectHandover(s, trees(s)).split('\n').find((l) => l.startsWith('- Google Ads:'));
-    expect(line()).toBe('- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising');
+    const line = () =>
+      projectHandover(s, trees(s))
+        .split('\n')
+        .find((l) => l.startsWith('- Google Ads:'));
+    expect(line()).toBe(
+      '- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising'
+    );
     s.site.privacyConsent = true;
-    expect(line()).toBe('- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising, and loads only after a visitor agrees');
+    expect(line()).toBe(
+      '- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising, and loads only after a visitor agrees'
+    );
   });
 });

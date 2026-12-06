@@ -53,26 +53,78 @@ describe('timing marks', () => {
     expect(meta).toMatchObject({ kind: 'meta', name: 'perf.start', proc: 'main', pid: 7, seq: 1 });
     expect(first).toMatchObject({ kind: 'mark', name: 'first', t: 1000, attrs: { revision: 3 }, c: { 'fs.writes': 1 }, seq: 2 });
     // Ended once: a second call is ignored. Its counters are what it gained, never their totals.
-    expect(work).toMatchObject({ kind: 'span', name: 'work', ms: 25, t: 1025, attrs: { kind: 'edit', ok: true }, dc: { 'fs.writes': 2, 'files.read': 1 } });
+    expect(work).toMatchObject({
+      kind: 'span',
+      name: 'work',
+      ms: 25,
+      t: 1025,
+      attrs: { kind: 'edit', ok: true },
+      dc: { 'fs.writes': 2, 'files.read': 1 }
+    });
     expect(backdated).toMatchObject({ name: 'backdated', t: 10, c: { 'fs.writes': 3, 'files.read': 1 } });
     expect(records()).toHaveLength(4);
   });
 
   it('time an async function as a span, also when it throws', async () => {
     const { p, records, tick } = memory();
-    await expect(timed('ok', async () => (tick(5), 'done'), (r) => ({ got: r ?? null }), p)()).resolves.toBe('done');
-    await expect(timed('bad', async () => { tick(2); throw new Error('no'); }, (r) => ({ got: r ?? null }), p)()).rejects.toThrow('no');
+    await expect(
+      timed(
+        'ok',
+        async () => (tick(5), 'done'),
+        (r) => ({ got: r ?? null }),
+        p
+      )()
+    ).resolves.toBe('done');
+    await expect(
+      timed(
+        'bad',
+        async () => {
+          tick(2);
+          throw new Error('no');
+        },
+        (r) => ({ got: r ?? null }),
+        p
+      )()
+    ).rejects.toThrow('no');
     const spans = records().filter((r) => r.kind === 'span');
-    expect(spans.map((s) => [s.name, s.ms, s.attrs?.got])).toEqual([['ok', 5, 'done'], ['bad', 2, null]]);
+    expect(spans.map((s) => [s.name, s.ms, s.attrs?.got])).toEqual([
+      ['ok', 5, 'done'],
+      ['bad', 2, null]
+    ]);
   });
 
   it('write a record the editor sent only when it is well formed, as the editor’s', () => {
     const { p, records } = memory();
-    expect(p.take({ kind: 'mark', name: 'canvas.ready', t: 1234.5, attrs: { revision: 4, mode: 'edit' }, c: { 'react.commits': 9 } }, { proc: 'renderer', pid: 99 })).toBe(true);
-    for (const bad of [null, 'x', { kind: 'meta', name: 'a', t: 1 }, { kind: 'mark', name: 'Bad name', t: 1 }, { kind: 'mark', name: 'a', t: -1 }, { kind: 'span', name: 'a', t: 1 }, { kind: 'mark', name: 'a', t: 1, attrs: { deep: { x: 1 } } }, { kind: 'mark', name: 'a', t: 1, c: { n: 'many' } }])
+    expect(
+      p.take(
+        { kind: 'mark', name: 'canvas.ready', t: 1234.5, attrs: { revision: 4, mode: 'edit' }, c: { 'react.commits': 9 } },
+        { proc: 'renderer', pid: 99 }
+      )
+    ).toBe(true);
+    for (const bad of [
+      null,
+      'x',
+      { kind: 'meta', name: 'a', t: 1 },
+      { kind: 'mark', name: 'Bad name', t: 1 },
+      { kind: 'mark', name: 'a', t: -1 },
+      { kind: 'span', name: 'a', t: 1 },
+      { kind: 'mark', name: 'a', t: 1, attrs: { deep: { x: 1 } } },
+      { kind: 'mark', name: 'a', t: 1, c: { n: 'many' } }
+    ])
       expect(p.take(bad, { proc: 'renderer', pid: 99 })).toBe(false);
     const sent = records().filter((r) => r.proc === 'renderer');
-    expect(sent).toEqual([{ kind: 'mark', name: 'canvas.ready', t: 1234.5, attrs: { revision: 4, mode: 'edit' }, c: { 'react.commits': 9 }, proc: 'renderer', pid: 99, seq: 2 }]);
+    expect(sent).toEqual([
+      {
+        kind: 'mark',
+        name: 'canvas.ready',
+        t: 1234.5,
+        attrs: { revision: 4, mode: 'edit' },
+        c: { 'react.commits': 9 },
+        proc: 'renderer',
+        pid: 99,
+        seq: 2
+      }
+    ]);
     const long = Array.from({ length: 300 }, (_, i) => String.fromCharCode(97 + (i % 26))).join('');
     expect(readSent({ kind: 'mark', name: 'a', t: 1, attrs: { s: long } })?.attrs?.s).toBe(long.slice(0, 200));
     expect(readSent({ kind: 'span', name: 'a', t: 1, ms: 0 })).toEqual({ kind: 'span', name: 'a', t: 1, ms: 0 });
@@ -96,7 +148,14 @@ describe('timing marks', () => {
   it('never let a failed write reach the work being timed, and write again once it can', () => {
     const lines: string[] = [];
     let failing = true;
-    const p = createPerf({ write: (l) => { if (failing) throw new Error('ENOSPC'); lines.push(l); }, now: () => 1, pid: 1 });
+    const p = createPerf({
+      write: (l) => {
+        if (failing) throw new Error('ENOSPC');
+        lines.push(l);
+      },
+      now: () => 1,
+      pid: 1
+    });
     expect(() => p.mark('a')).not.toThrow();
     expect(() => p.span('b')()).not.toThrow();
     failing = false;
@@ -132,7 +191,10 @@ describe('timing marks', () => {
       const p = createPerf({ write, now: () => 5, pid: 3 });
       p.mark('a');
       p.mark('b');
-      expect(readFileSync(file, 'utf8').trim().split('\n')).toEqual(['kept', ...['perf.start', 'a', 'b'].map((n) => expect.stringContaining(`"name":"${n}"`))]);
+      expect(readFileSync(file, 'utf8').trim().split('\n')).toEqual([
+        'kept',
+        ...['perf.start', 'a', 'b'].map((n) => expect.stringContaining(`"name":"${n}"`))
+      ]);
     });
     it('is refused when it is not a regular file, without waiting on it', () => {
       dir = mkdtempSync(join(tmpdir(), 'perf-marks-'));

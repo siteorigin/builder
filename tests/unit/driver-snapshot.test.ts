@@ -37,7 +37,13 @@ function settingsTree(): RawNode[] {
       ref: 'e1',
       children: [
         // The field's value comes as its text and as fragments under it.
-        { role: 'textbox', name: 'API key', ref: 'e2', text: 'sk-SECRET-123456', children: ['sk-SECRET-123456', { role: 'text', text: 'sk-SECRET-123456' }, { role: 'button', name: 'Show', ref: 'e9' }] },
+        {
+          role: 'textbox',
+          name: 'API key',
+          ref: 'e2',
+          text: 'sk-SECRET-123456',
+          children: ['sk-SECRET-123456', { role: 'text', text: 'sk-SECRET-123456' }, { role: 'button', name: 'Show', ref: 'e9' }]
+        },
         { role: 'status', ref: 'e3', text: 'Saved sk-SECRET-123456 for later' },
         { role: 'textbox', name: 'Title', ref: 'e4', text: 'Home' },
         { role: 'generic', ref: 'e5', children: ['Typed sk-SECRET-123456'] },
@@ -52,7 +58,14 @@ function settingsTree(): RawNode[] {
 describe('redaction', () => {
   it('finds every field that holds a value, to classify it', () => {
     expect(valueRefs(settingsTree())).toEqual(['e2', 'e4']);
-    expect(valueRefs([{ role: 'spinbutton', ref: 's1', children: ['1280'] }, { role: 'textbox', ref: 's2' }, { role: 'slider', ref: 's3', text: '4' }, { role: 'searchbox', ref: 's4', children: [{ role: 'text', text: 'q' }] }])).toEqual(['s1', 's3', 's4']);
+    expect(
+      valueRefs([
+        { role: 'spinbutton', ref: 's1', children: ['1280'] },
+        { role: 'textbox', ref: 's2' },
+        { role: 'slider', ref: 's3', text: '4' },
+        { role: 'searchbox', ref: 's4', children: [{ role: 'text', text: 'q' }] }
+      ])
+    ).toEqual(['s1', 's3', 's4']);
   });
 
   it('removes a secret field’s value, and every echo of it, even one the page reads missed', () => {
@@ -129,11 +142,17 @@ describe('redaction', () => {
     // A field classified as a credential stays one, whatever ordinary fields hold.
     expect((redact(nodes(), { ...none, secretRefs: new Set(['w']), plain }).nodes[1] as RawNode).redacted).toBe(true);
     // Compared as the snapshot gives values, whitespace collapsed, on both sides.
-    const spaced = redact([{ role: 'textbox', name: 'Notes', text: 'Line one line two' }, { role: 'textbox', name: 'Pass', text: 'open sesame' }], {
-      ...none,
-      secrets: ['open  sesame'],
-      plain: new Set(['Line one\n   line two', 'open sesame'])
-    });
+    const spaced = redact(
+      [
+        { role: 'textbox', name: 'Notes', text: 'Line one line two' },
+        { role: 'textbox', name: 'Pass', text: 'open sesame' }
+      ],
+      {
+        ...none,
+        secrets: ['open  sesame'],
+        plain: new Set(['Line one\n   line two', 'open sesame'])
+      }
+    );
     expect((spaced.nodes[0] as RawNode).redacted).toBeUndefined();
     expect((spaced.nodes[1] as RawNode).redacted).toBe(true);
   });
@@ -169,23 +188,53 @@ describe('redaction', () => {
     expect(out.nodes.slice(1).map((n) => (n as RawNode).text)).toEqual([`saw ${REDACTED}`, `saw ${REDACTED}`, `prefix ${REDACTED}`]);
     expect(out.echoes).toBe(3);
     // The value as a whole is a secret too, where it shows joined up.
-    const joined = redact([{ role: 'textbox', ref: 'k', children: ['abc', 'def'] }, { role: 'paragraph', ref: 'p', text: 'saw abcdef' }], { ...none, secretRefs: new Set(['k']) });
+    const joined = redact(
+      [
+        { role: 'textbox', ref: 'k', children: ['abc', 'def'] },
+        { role: 'paragraph', ref: 'p', text: 'saw abcdef' }
+      ],
+      { ...none, secretRefs: new Set(['k']) }
+    );
     expect(joined.secrets).toContain('abcdef');
     expect((joined.nodes[1] as RawNode).text).toBe(`saw ${REDACTED}`);
   });
 
   it('scrubs a whole reply, error details included, but never the driver’s own refs or the protocol’s fixed words', () => {
-    const error = { message: 'Nothing is button "edit me"', details: { candidates: [{ ref: 'abcdef:4', role: 'button', name: 'edit me', region: ['toolbar "edit"'] }], reason: 'gone', query: { scope: 'editor' } } };
+    const error = {
+      message: 'Nothing is button "edit me"',
+      details: {
+        candidates: [{ ref: 'abcdef:4', role: 'button', name: 'edit me', region: ['toolbar "edit"'] }],
+        reason: 'gone',
+        query: { scope: 'editor' }
+      }
+    };
     expect(scrubDeep(error, ['ed'])).toEqual({
       message: `Nothing is button "${REDACTED}it me"`,
-      details: { candidates: [{ ref: 'abcdef:4', role: 'button', name: `${REDACTED}it me`, region: [`toolbar "${REDACTED}it"`] }], reason: 'gone', query: { scope: 'editor' } }
+      details: {
+        candidates: [{ ref: 'abcdef:4', role: 'button', name: `${REDACTED}it me`, region: [`toolbar "${REDACTED}it"`] }],
+        reason: 'gone',
+        query: { scope: 'editor' }
+      }
     });
-    expect(scrubDeep({ context: { mode: 'edit', screen: 'editor', preview: { state: 'ready' } }, more: { continue: { scope: 'editor', offset: 2 } } }, ['ed'])).toEqual({
+    expect(
+      scrubDeep(
+        { context: { mode: 'edit', screen: 'editor', preview: { state: 'ready' } }, more: { continue: { scope: 'editor', offset: 2 } } },
+        ['ed']
+      )
+    ).toEqual({
       context: { mode: 'edit', screen: 'editor', preview: { state: 'ready' } },
       more: { continue: { scope: 'editor', offset: 2 } }
     });
     // Each fixed word survives a secret that occurs in it.
-    expect(scrubDeep({ role: 'button', type: 'page.error', code: 'STALE_REF', op: 'ui.locate', reason: 'gone', label: 'button' }, ['tt', 'ge', 'ST', 'oc', 'on'])).toEqual({
+    expect(
+      scrubDeep({ role: 'button', type: 'page.error', code: 'STALE_REF', op: 'ui.locate', reason: 'gone', label: 'button' }, [
+        'tt',
+        'ge',
+        'ST',
+        'oc',
+        'on'
+      ])
+    ).toEqual({
       role: 'button',
       type: 'page.error',
       code: 'STALE_REF',
@@ -196,7 +245,14 @@ describe('redaction', () => {
   });
 
   it('scrubs a whole reply, but never the driver’s own refs and paths', () => {
-    const reply = { context: { preview: { path: '/s3cret-page' } }, node: { ref: 'abcdef:1', name: 'Hi s3cret', semantic: { node: 's3cret' } }, refs: ['abcdef:2'], after: 'abcdef:3', screenshots: { editor: { path: '/tmp/s3cret/1.png' } }, query: { name: 's3cret' } };
+    const reply = {
+      context: { preview: { path: '/s3cret-page' } },
+      node: { ref: 'abcdef:1', name: 'Hi s3cret', semantic: { node: 's3cret' } },
+      refs: ['abcdef:2'],
+      after: 'abcdef:3',
+      screenshots: { editor: { path: '/tmp/s3cret/1.png' } },
+      query: { name: 's3cret' }
+    };
     const out = scrubDeep(reply, ['s3cret']);
     expect(out).toEqual({
       context: { preview: { path: `/${REDACTED}-page` } },
@@ -213,10 +269,17 @@ describe('redaction', () => {
 describe('shaping', () => {
   it('keeps announcements and skips an empty status with no element ref', () => {
     const result = shape(
-      [{ role: 'status', box: { x: 0, y: 0, width: 10, height: 0 } }, { role: 'status', text: 'Saved' }, { role: 'status', ref: 'ready', text: 'Ready' }],
+      [
+        { role: 'status', box: { x: 0, y: 0, width: 10, height: 0 } },
+        { role: 'status', text: 'Saved' },
+        { role: 'status', ref: 'ready', text: 'Ready' }
+      ],
       'editor'
     );
-    expect(result.map(({ text, pwRef }) => [text, pwRef])).toEqual([['Saved', undefined], ['Ready', 'ready']]);
+    expect(result.map(({ text, pwRef }) => [text, pwRef])).toEqual([
+      ['Saved', undefined],
+      ['Ready', 'ready']
+    ]);
   });
 
   const raw: RawNode[] = [
@@ -227,9 +290,20 @@ describe('shaping', () => {
         { role: 'toolbar', name: 'Panels', ref: 't1', children: [{ role: 'button', name: 'Pages', ref: 'b1', pressed: true }] },
         { role: 'generic', ariaHidden: true, ref: 'h1', text: '/' },
         { role: 'generic', ref: 'g1', children: [{ role: 'button', name: 'Undo', ref: 'b2', disabled: true }, 'px'] },
-        { role: 'combobox', name: 'Image', ref: 'c1', text: 'None', children: [{ role: 'option', name: 'None', ref: 'o1', selected: true }] },
+        {
+          role: 'combobox',
+          name: 'Image',
+          ref: 'c1',
+          text: 'None',
+          children: [{ role: 'option', name: 'None', ref: 'o1', selected: true }]
+        },
         { role: 'spinbutton', name: 'Width', ref: 's1', text: '1280' },
-        { role: 'main', name: 'Website preview', ref: 'm1', children: [{ role: 'iframe', ref: 'i1', children: [{ role: 'heading', name: 'Inside', ref: 'f2e1' }] }] },
+        {
+          role: 'main',
+          name: 'Website preview',
+          ref: 'm1',
+          children: [{ role: 'iframe', ref: 'i1', children: [{ role: 'heading', name: 'Inside', ref: 'f2e1' }] }]
+        },
         { role: 'generic', name: 'Saved', ref: 'g2' },
         { role: 'generic', ref: 'g3', active: true }
       ]
@@ -239,7 +313,13 @@ describe('shaping', () => {
   it('folds the editor’s unnamed wrappers and drops what assistive technology does not see', () => {
     const roots = shape(raw, 'editor');
     expect(roots.map((n) => n.role)).toEqual(['toolbar', 'button', 'text', 'combobox', 'spinbutton', 'main', 'generic', 'generic']);
-    expect(roots[0].children[0]).toMatchObject({ role: 'button', name: 'Pages', pressed: true, regions: ['toolbar "Panels"'], pwRef: 'b1' });
+    expect(roots[0].children[0]).toMatchObject({
+      role: 'button',
+      name: 'Pages',
+      pressed: true,
+      regions: ['toolbar "Panels"'],
+      pwRef: 'b1'
+    });
     expect(roots[1]).toMatchObject({ name: 'Undo', disabled: true });
     expect(roots[2]).toMatchObject({ role: 'text', text: 'px' });
     // A named wrapper stays, and so does one focused on purpose; the page's own body, focused when nothing else is,
@@ -248,9 +328,13 @@ describe('shaping', () => {
       ['g2', 'Saved', undefined],
       ['g3', undefined, true]
     ]);
-    expect(focusFrom(shape([{ role: 'generic', ref: 'body', active: true, children: [{ role: 'button', name: 'B', ref: 'b' }] }], 'editor'))).toBeNull();
+    expect(
+      focusFrom(shape([{ role: 'generic', ref: 'body', active: true, children: [{ role: 'button', name: 'B', ref: 'b' }] }], 'editor'))
+    ).toBeNull();
     // A wrapper with text of its own stays, with its ref.
-    expect(shape([{ role: 'generic', ref: 't', text: 'Saved' }], 'editor')).toEqual([expect.objectContaining({ pwRef: 't', text: 'Saved' })]);
+    expect(shape([{ role: 'generic', ref: 't', text: 'Saved' }], 'editor')).toEqual([
+      expect.objectContaining({ pwRef: 't', text: 'Saved' })
+    ]);
     expect(json(roots)).not.toContain('"h1"');
   });
 
@@ -270,13 +354,18 @@ describe('shaping', () => {
     const [field] = shape([{ role: 'textbox', ref: 't', children: ['ab', { role: 'text', text: 'cd' }] }], 'preview');
     expect(field).toMatchObject({ value: 'abcd', children: [] });
     // An option alone is not the combobox's value.
-    const [choice] = shape([{ role: 'combobox', ref: 'c', children: [{ role: 'option', name: 'One', ref: 'o', selected: true }] }], 'preview');
+    const [choice] = shape(
+      [{ role: 'combobox', ref: 'c', children: [{ role: 'option', name: 'One', ref: 'o', selected: true }] }],
+      'preview'
+    );
     expect(choice.value).toBeUndefined();
   });
 
   it('stops at an iframe in either scope: its document is a scope of its own', () => {
     const main = shape(raw, 'editor')[5];
-    expect(main.children).toEqual([expect.objectContaining({ role: 'iframe', pwRef: 'i1', children: [], regions: ['main "Website preview"'] })]);
+    expect(main.children).toEqual([
+      expect.objectContaining({ role: 'iframe', pwRef: 'i1', children: [], regions: ['main "Website preview"'] })
+    ]);
     expect(main.size).toBe(1);
     const [nested] = shape([{ role: 'iframe', ref: 'n', children: [{ role: 'heading', ref: 'x' }] }], 'preview');
     expect(nested.children).toEqual([]);
@@ -294,7 +383,18 @@ describe('shaping', () => {
 /** A list of `count` items, each with one child. */
 function list(count: number, id = 'L'): Shaped[] {
   return shape(
-    [{ role: 'list', name: 'Items', ref: id, children: Array.from({ length: count }, (_, i) => ({ role: 'listitem', ref: `${id}i${i}`, children: [{ role: 'link', name: `Item ${i}`, ref: `${id}l${i}` }] })) }],
+    [
+      {
+        role: 'list',
+        name: 'Items',
+        ref: id,
+        children: Array.from({ length: count }, (_, i) => ({
+          role: 'listitem',
+          ref: `${id}i${i}`,
+          children: [{ role: 'link', name: `Item ${i}`, ref: `${id}l${i}` }]
+        }))
+      }
+    ],
     'preview'
   );
 }
@@ -338,9 +438,18 @@ describe('bounding', () => {
   it('marks what is out of view on any side, scrolled out of a panel, blocked by a dialog, or carries the page’s ids', () => {
     const at = (box: { x: number; y: number; width: number; height: number }, f?: ElementFacts) => {
       const [n] = shape([{ role: 'link', name: 'L', ref: 'f', box }], 'preview');
-      return describeNode(n, { refFor: () => 'r1', facts: new Map(f ? [[n, f]] : []), viewports: { preview: { width: 1000, height: 800 } } });
+      return describeNode(n, {
+        refFor: () => 'r1',
+        facts: new Map(f ? [[n, f]] : []),
+        viewports: { preview: { width: 1000, height: 800 } }
+      });
     };
-    expect(at({ x: 10, y: 1400.4, width: 50.2, height: 20 }, facts({ blocked: true, semantic: { ctx: 'page:p|n', node: 'link' }, setsize: 40, posinset: 3 }))).toEqual({
+    expect(
+      at(
+        { x: 10, y: 1400.4, width: 50.2, height: 20 },
+        facts({ blocked: true, semantic: { ctx: 'page:p|n', node: 'link' }, setsize: 40, posinset: 3 })
+      )
+    ).toEqual({
       role: 'link',
       name: 'L',
       ref: 'r1',
@@ -368,8 +477,37 @@ describe('bounding', () => {
 describe('finding and context', () => {
   const page = shape(
     [
-      { role: 'banner', ref: 'b', children: [{ role: 'navigation', name: 'Main', ref: 'n1', children: [{ role: 'link', name: 'About', ref: 'a1' }, { role: 'navigation', name: 'Sub', ref: 'n3' }] }] },
-      { role: 'contentinfo', ref: 'c', children: [{ role: 'navigation', name: 'Explore', ref: 'n2', children: [{ role: 'link', name: 'About  ', ref: 'a2' }, { role: 'link', name: 'About the studio', ref: 'a3' }, { role: 'button', name: 'About', ref: 'a4' }] }] }
+      {
+        role: 'banner',
+        ref: 'b',
+        children: [
+          {
+            role: 'navigation',
+            name: 'Main',
+            ref: 'n1',
+            children: [
+              { role: 'link', name: 'About', ref: 'a1' },
+              { role: 'navigation', name: 'Sub', ref: 'n3' }
+            ]
+          }
+        ]
+      },
+      {
+        role: 'contentinfo',
+        ref: 'c',
+        children: [
+          {
+            role: 'navigation',
+            name: 'Explore',
+            ref: 'n2',
+            children: [
+              { role: 'link', name: 'About  ', ref: 'a2' },
+              { role: 'link', name: 'About the studio', ref: 'a3' },
+              { role: 'button', name: 'About', ref: 'a4' }
+            ]
+          }
+        ]
+      }
     ],
     'preview'
   );
@@ -382,13 +520,21 @@ describe('finding and context', () => {
     expect(find(page, { role: 'link', name: 'about', exact: false }).map((n) => n.pwRef)).toEqual(['a1', 'a2', 'a3']);
     expect(find(page, { name: 'About' }).map((n) => n.pwRef)).toEqual(['a1', 'a2', 'a4']);
     expect(find(shape([{ role: 'link', name: 'About' }], 'preview'), { role: 'link', name: 'About' })).toEqual([]);
-    expect(find(page, { role: 'link', name: 'About', region: 'navigation "Explore"' }).map((n) => n.regions)).toEqual([['contentinfo', 'navigation "Explore"']]);
+    expect(find(page, { role: 'link', name: 'About', region: 'navigation "Explore"' }).map((n) => n.regions)).toEqual([
+      ['contentinfo', 'navigation "Explore"']
+    ]);
   });
 
   it('finds regions to search in, outermost only, by the label their contents carry however long', () => {
     expect(regionNodes(page, 'navigation').map((n) => n.pwRef)).toEqual(['n1', 'n2']);
     const long = 'N'.repeat(250);
-    const tree = shape([{ role: 'navigation', name: long, ref: 'L', children: [{ role: 'link', name: 'x', ref: 'x' }] }, { role: 'navigation', name: 'Refless' }], 'preview');
+    const tree = shape(
+      [
+        { role: 'navigation', name: long, ref: 'L', children: [{ role: 'link', name: 'x', ref: 'x' }] },
+        { role: 'navigation', name: 'Refless' }
+      ],
+      'preview'
+    );
     const [link] = find(tree, { role: 'link' });
     expect(link.regions).toEqual([`navigation "${long}"`]);
     expect(regionNodes(tree, link.regions[0]).map((n) => n.pwRef)).toEqual(['L']);
@@ -403,8 +549,30 @@ describe('finding and context', () => {
     const editor = shape(
       [
         { role: 'toolbar', name: 'Row actions', ref: 'x' },
-        { role: 'group', name: 'Mode', ref: 'm', children: [{ role: 'button', name: 'Edit', ref: 'e' }, { role: 'button', name: 'Preview', ref: 'p', pressed: true }] },
-        { role: 'main', name: 'Website preview', ref: 'w', active: true, children: [{ role: 'toolbar', name: 'Zoom', ref: 'z' }, { role: 'toolbar', name: 'Split hero actions', ref: 't', children: [{ role: 'button', name: 'Move up', ref: 'u', active: true }] }] },
+        {
+          role: 'group',
+          name: 'Mode',
+          ref: 'm',
+          children: [
+            { role: 'button', name: 'Edit', ref: 'e' },
+            { role: 'button', name: 'Preview', ref: 'p', pressed: true }
+          ]
+        },
+        {
+          role: 'main',
+          name: 'Website preview',
+          ref: 'w',
+          active: true,
+          children: [
+            { role: 'toolbar', name: 'Zoom', ref: 'z' },
+            {
+              role: 'toolbar',
+              name: 'Split hero actions',
+              ref: 't',
+              children: [{ role: 'button', name: 'Move up', ref: 'u', active: true }]
+            }
+          ]
+        },
         { role: 'dialog', name: 'Settings', ref: 'd1' },
         { role: 'alertdialog', name: 'Discard?', ref: 'd2' }
       ],
@@ -420,7 +588,16 @@ describe('finding and context', () => {
 });
 
 describe('refs', () => {
-  const base = { generation: 1, scope: 'preview' as const, opening: '/p#1', doc: '100.5|/', pwRef: 'f3e24', role: 'heading', name: 'Calm', semantic: null };
+  const base = {
+    generation: 1,
+    scope: 'preview' as const,
+    opening: '/p#1',
+    doc: '100.5|/',
+    pwRef: 'f3e24',
+    role: 'heading',
+    name: 'Calm',
+    semantic: null
+  };
 
   it('gives the same element in the same document the same ref, and anything else another', () => {
     const r = new RefRegistry();
@@ -428,7 +605,16 @@ describe('refs', () => {
     expect(a).toMatch(/^[0-9a-f]{6}:\d+$/);
     expect(looksLikeRef(a)).toBe(true);
     expect(r.mint({ ...base })).toBe(a);
-    for (const change of [{ doc: '200.1|/' }, { generation: 2 }, { opening: '/p#2' }, { scope: 'editor' as const }, { pwRef: 'f3e25' }, { role: 'link' }, { name: 'Calmer' }, { semantic: '{"ctx":"a","node":"b"}' }])
+    for (const change of [
+      { doc: '200.1|/' },
+      { generation: 2 },
+      { opening: '/p#2' },
+      { scope: 'editor' as const },
+      { pwRef: 'f3e25' },
+      { role: 'link' },
+      { name: 'Calmer' },
+      { semantic: '{"ctx":"a","node":"b"}' }
+    ])
       expect(r.mint({ ...base, ...change }), JSON.stringify(change)).not.toBe(a);
     expect(r.get(a)).toMatchObject({ ...base, token: a });
   });
@@ -470,7 +656,13 @@ describe('arguments', () => {
 
   it('ui.snapshot takes a scope, or a ref to look inside, bounds, and where to continue', () => {
     expect(parseSnapshotArgs({})).toEqual({ scope: 'all' });
-    expect(parseSnapshotArgs({ within: 'ab12cd:3', offset: 4, maxNodes: 50, depth: 2, screenshot: true })).toMatchObject({ within: 'ab12cd:3', offset: 4, maxNodes: 50, depth: 2, screenshot: true });
+    expect(parseSnapshotArgs({ within: 'ab12cd:3', offset: 4, maxNodes: 50, depth: 2, screenshot: true })).toMatchObject({
+      within: 'ab12cd:3',
+      offset: 4,
+      maxNodes: 50,
+      depth: 2,
+      screenshot: true
+    });
     expect(parseSnapshotArgs({ scope: 'preview', after: 'ab12cd:9' })).toMatchObject({ scope: 'preview', after: 'ab12cd:9' });
     expect(parseSnapshotArgs({ scope: 'editor', offset: 3 })).toMatchObject({ scope: 'editor', offset: 3 });
     for (const bad of [
@@ -490,13 +682,27 @@ describe('arguments', () => {
       { selector: 'h1' },
       { scope: 'preview', after: 'nope' }
     ])
-      expect(refused(() => parseSnapshotArgs(bad)), JSON.stringify(bad)).toBe('BAD_REQUEST');
+      expect(
+        refused(() => parseSnapshotArgs(bad)),
+        JSON.stringify(bad)
+      ).toBe('BAD_REQUEST');
   });
 
   it('ui.locate takes a ref alone, or a role with a name, region or ref to search in', () => {
     expect(parseLocateArgs({ ref: 'ab12cd:3' })).toEqual({ ref: 'ab12cd:3' });
-    expect(parseLocateArgs({ role: 'link', name: 'About', region: 'contentinfo' })).toEqual({ role: 'link', name: 'About', region: 'contentinfo', scope: 'all' });
-    expect(parseLocateArgs({ role: 'button', within: 'ab12cd:9', exact: false, name: 'edit' })).toEqual({ role: 'button', within: 'ab12cd:9', exact: false, name: 'edit', scope: 'all' });
+    expect(parseLocateArgs({ role: 'link', name: 'About', region: 'contentinfo' })).toEqual({
+      role: 'link',
+      name: 'About',
+      region: 'contentinfo',
+      scope: 'all'
+    });
+    expect(parseLocateArgs({ role: 'button', within: 'ab12cd:9', exact: false, name: 'edit' })).toEqual({
+      role: 'button',
+      within: 'ab12cd:9',
+      exact: false,
+      name: 'edit',
+      scope: 'all'
+    });
     for (const bad of [
       {},
       { ref: 'ab12cd:3', role: 'button' },
@@ -509,12 +715,17 @@ describe('arguments', () => {
       { role: 'link', region: ' ' },
       { role: 'link', scope: 'site' }
     ])
-      expect(refused(() => parseLocateArgs(bad)), JSON.stringify(bad)).toBe('BAD_REQUEST');
+      expect(
+        refused(() => parseLocateArgs(bad)),
+        JSON.stringify(bad)
+      ).toBe('BAD_REQUEST');
   });
 
   it('finds the page’s elements by their ids as the bridge does, quoting what needs it', () => {
     expect(semanticSelector({ ctx: 'page:p1|n_2', node: 'heading' })).toBe('[data-so-ctx="page:p1|n_2"][data-so-node="heading"]');
     expect(semanticSelector({ ctx: 'c', node: 'n', items: 'i1' })).toBe('[data-so-ctx="c"][data-so-node="n"][data-so-items="i1"]');
-    expect(semanticSelector({ ctx: 'a"b\\c', node: 'n\nx', items: 'i1,"i2"' })).toBe('[data-so-ctx="a\\"b\\\\c"][data-so-node="n\\a x"][data-so-items="i1,\\"i2\\""]');
+    expect(semanticSelector({ ctx: 'a"b\\c', node: 'n\nx', items: 'i1,"i2"' })).toBe(
+      '[data-so-ctx="a\\"b\\\\c"][data-so-node="n\\a x"][data-so-items="i1,\\"i2\\""]'
+    );
   });
 });

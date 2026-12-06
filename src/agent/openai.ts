@@ -1,5 +1,14 @@
 import OpenAI from 'openai';
-import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, StopReason, ToolCall } from './types';
+import type {
+  AdapterNote,
+  AdapterOptions,
+  AgentModelAdapter,
+  CanonicalModelRequest,
+  ModelCapabilities,
+  ModelEvent,
+  StopReason,
+  ToolCall
+} from './types';
 import { checkFailure, classifyHttpError, classifyProviderCode, errorCodes, systemParts, withoutEnv } from './types';
 import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
@@ -16,7 +25,21 @@ export const OPENAI_API_URL = 'https://api.openai.com/v1';
  * that would now go to OpenAI) to every request.
  */
 function client(apiKey: string, timeout: number, opts: AdapterOptions): OpenAI {
-  return withoutEnv(['OPENAI_CUSTOM_HEADERS'], () => new OpenAI({ apiKey, baseURL: opts.baseURL ?? OPENAI_API_URL, organization: null, project: null, adminAPIKey: null, webhookSecret: null, maxRetries: 0, timeout, ...(opts.fetch ? { fetch: opts.fetch } : {}) }));
+  return withoutEnv(
+    ['OPENAI_CUSTOM_HEADERS'],
+    () =>
+      new OpenAI({
+        apiKey,
+        baseURL: opts.baseURL ?? OPENAI_API_URL,
+        organization: null,
+        project: null,
+        adminAPIKey: null,
+        webhookSecret: null,
+        maxRetries: 0,
+        timeout,
+        ...(opts.fetch ? { fetch: opts.fetch } : {})
+      })
+  );
 }
 
 /**
@@ -32,13 +55,26 @@ export class OpenAIAdapter implements AgentModelAdapter {
   private parallelCalls = true;
   private outputCap: number | null = null;
 
-  constructor(apiKey: string, private model: string, opts: AdapterOptions = {}) {
+  constructor(
+    apiKey: string,
+    private model: string,
+    opts: AdapterOptions = {}
+  ) {
     this.client = client(apiKey, 120_000, opts);
   }
 
   capabilities(): ModelCapabilities {
     const info = modelInfo('openai', this.model);
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: this.parallelCalls, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput, vision: modelSees('openai', this.model) };
+    return {
+      toolCalling: 'native',
+      streaming: true,
+      strictSchemas: false,
+      sharedSchemas: true,
+      parallelToolCalls: this.parallelCalls,
+      contextWindowTokens: info.contextWindow,
+      maxOutputTokens: this.outputCap ?? info.maxOutput,
+      vision: modelSees('openai', this.model)
+    };
   }
 
   private buildInput(req: CanonicalModelRequest): unknown[] {
@@ -50,14 +86,21 @@ export class OpenAIAdapter implements AgentModelAdapter {
       else if (it.kind === 'assistant') {
         if (Array.isArray(it.providerData)) {
           // Without encrypted content a reasoning item cannot be replayed statelessly, so it is left out.
-          for (const item of it.providerData as Array<{ type?: string; encrypted_content?: unknown }>) if (item?.type !== 'reasoning' || (this.encryptedReasoning && item.encrypted_content)) input.push(item);
+          for (const item of it.providerData as Array<{ type?: string; encrypted_content?: unknown }>)
+            if (item?.type !== 'reasoning' || (this.encryptedReasoning && item.encrypted_content)) input.push(item);
         } else {
           if (it.text) input.push({ role: 'assistant', content: it.text });
           for (const c of it.toolCalls) input.push({ type: 'function_call', call_id: c.id, name: c.name, arguments: c.arguments });
         }
       } else {
         // A picture the result carries (#3273) goes beside its text, in the same output.
-        const output = it.image && sees ? [{ type: 'input_text', text: it.content }, { type: 'input_image', image_url: `data:${it.image.mediaType};base64,${it.image.data}`, detail: 'auto' }] : it.content;
+        const output =
+          it.image && sees
+            ? [
+                { type: 'input_text', text: it.content },
+                { type: 'input_image', image_url: `data:${it.image.mediaType};base64,${it.image.data}`, detail: 'auto' }
+              ]
+            : it.content;
         input.push({ type: 'function_call_output', call_id: it.callId, output });
       }
     }
@@ -78,7 +121,13 @@ export class OpenAIAdapter implements AgentModelAdapter {
     };
     // The API rejects tool options without tools (the code fixer sends none).
     if (req.tools.length) {
-      p.tools = req.tools.map((t) => ({ type: 'function' as const, name: t.name, description: t.description, parameters: wireSchema(t.parameters), strict: false }));
+      p.tools = req.tools.map((t) => ({
+        type: 'function' as const,
+        name: t.name,
+        description: t.description,
+        parameters: wireSchema(t.parameters),
+        strict: false
+      }));
       // A model that rejects the option gets none at all (and so its own default).
       if (this.parallelCalls) p.parallel_tool_calls = true;
     }
@@ -132,7 +181,13 @@ export class OpenAIAdapter implements AgentModelAdapter {
     }
     let text = '';
     try {
-      for await (const ev of stream as AsyncIterable<{ type: string; delta?: string; response?: Record<string, unknown>; message?: string; code?: string }>) {
+      for await (const ev of stream as AsyncIterable<{
+        type: string;
+        delta?: string;
+        response?: Record<string, unknown>;
+        message?: string;
+        code?: string;
+      }>) {
         if (signal.aborted) {
           yield { type: 'error', code: 'cancelled', message: 'Canceled' };
           return;
@@ -141,10 +196,20 @@ export class OpenAIAdapter implements AgentModelAdapter {
           text += ev.delta;
           yield { type: 'text', delta: ev.delta };
         } else if (ev.type === 'response.completed' || ev.type === 'response.incomplete') {
-          const resp = ev.response as { output: Array<Record<string, unknown>>; usage?: { input_tokens: number; output_tokens: number; input_tokens_details?: { cached_tokens?: number } }; incomplete_details?: { reason?: string } };
+          const resp = ev.response as {
+            output: Array<Record<string, unknown>>;
+            usage?: { input_tokens: number; output_tokens: number; input_tokens_details?: { cached_tokens?: number } };
+            incomplete_details?: { reason?: string };
+          };
           // OpenAI caches a repeated prompt prefix by itself; `input_tokens` counts what it read from the cache too.
           const cached = resp.usage?.input_tokens_details?.cached_tokens;
-          const usage = resp.usage ? { inputTokens: resp.usage.input_tokens, outputTokens: resp.usage.output_tokens, ...(typeof cached === 'number' ? { cachedInputTokens: cached } : {}) } : undefined;
+          const usage = resp.usage
+            ? {
+                inputTokens: resp.usage.input_tokens,
+                outputTokens: resp.usage.output_tokens,
+                ...(typeof cached === 'number' ? { cachedInputTokens: cached } : {})
+              }
+            : undefined;
           let refusal = false;
           let finalText = '';
           for (const item of resp.output ?? [])
@@ -159,16 +224,25 @@ export class OpenAIAdapter implements AgentModelAdapter {
             // A cut-off response may end in a half-written function call. Nothing from it is executed or
             // replayed: the caller retries the turn and asks for smaller steps.
             const reason = resp.incomplete_details?.reason;
-            const stopReason: StopReason = refusal || reason === 'content_filter' ? 'refusal' : reason === 'max_output_tokens' ? 'max_tokens' : 'other';
+            const stopReason: StopReason =
+              refusal || reason === 'content_filter' ? 'refusal' : reason === 'max_output_tokens' ? 'max_tokens' : 'other';
             yield { type: 'done', stopReason, text, toolCalls: [], usage };
             return;
           }
           const calls: ToolCall[] = [];
           for (const item of resp.output ?? []) {
-            if (item.type === 'function_call' && item.status !== 'incomplete') calls.push({ id: String(item.call_id), name: String(item.name), arguments: String(item.arguments ?? '{}') });
+            if (item.type === 'function_call' && item.status !== 'incomplete')
+              calls.push({ id: String(item.call_id), name: String(item.name), arguments: String(item.arguments ?? '{}') });
           }
           for (const c of calls) yield { type: 'tool_call', call: c };
-          yield { type: 'done', stopReason: refusal ? 'refusal' : calls.length ? 'tool_use' : 'end', text, toolCalls: calls, providerData: resp.output, usage };
+          yield {
+            type: 'done',
+            stopReason: refusal ? 'refusal' : calls.length ? 'tool_use' : 'end',
+            text,
+            toolCalls: calls,
+            providerData: resp.output,
+            usage
+          };
           return;
         } else if (ev.type === 'response.failed' || ev.type === 'error') {
           const err = (ev.response as { error?: unknown } | undefined)?.error ?? ev;
@@ -177,7 +251,9 @@ export class OpenAIAdapter implements AgentModelAdapter {
           return;
         }
       }
-      yield signal.aborted ? { type: 'error', code: 'cancelled', message: 'Canceled' } : { type: 'error', code: 'network', message: 'The response ended unexpectedly.' };
+      yield signal.aborted
+        ? { type: 'error', code: 'cancelled', message: 'Canceled' }
+        : { type: 'error', code: 'network', message: 'The response ended unexpectedly.' };
     } catch (e) {
       yield signal.aborted ? { type: 'error', code: 'cancelled', message: 'Canceled' } : { type: 'error', ...classifyHttpError(e) };
     }

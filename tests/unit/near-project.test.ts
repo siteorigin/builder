@@ -29,13 +29,19 @@ describe('notAProject', () => {
     const websites = tmp();
     const p = project(join(websites, 'fynbos-and-fern'));
     mkdirSync(join(websites, 'notes'));
-    expect(await notAProject(websites)).toEqual({ message: `That folder holds the project “Fynbos and Fern”, in ${p}.`, nearby: { dir: p, name: 'Fynbos and Fern' } });
+    expect(await notAProject(websites)).toEqual({
+      message: `That folder holds the project “Fynbos and Fern”, in ${p}.`,
+      nearby: { dir: p, name: 'Fynbos and Fern' }
+    });
   });
 
   it('names and offers the project a folder is inside, however deep', async () => {
     const p = project(join(tmp(), 'fynbos-and-fern'));
     for (const inner of [join(p, 'siteorigin'), join(p, 'src'), join(p, 'siteorigin', 'pages')]) {
-      expect(await notAProject(inner)).toEqual({ message: `That folder is inside the project “Fynbos and Fern”, whose folder is ${p}.`, nearby: { dir: p, name: 'Fynbos and Fern' } });
+      expect(await notAProject(inner)).toEqual({
+        message: `That folder is inside the project “Fynbos and Fern”, whose folder is ${p}.`,
+        nearby: { dir: p, name: 'Fynbos and Fern' }
+      });
     }
   });
 
@@ -49,7 +55,10 @@ describe('notAProject', () => {
   it('takes a file picked beside the manifest for the project it is in', async () => {
     const p = project(join(tmp(), 'cafe'), { name: 'Cafe' });
     writeFileSync(join(p, 'package.json'), '{}');
-    expect(await notAProject(join(p, 'package.json'))).toEqual({ message: `That file is part of the project “Cafe”, in ${p}.`, nearby: { dir: p, name: 'Cafe' } });
+    expect(await notAProject(join(p, 'package.json'))).toEqual({
+      message: `That file is part of the project “Cafe”, in ${p}.`,
+      nearby: { dir: p, name: 'Cafe' }
+    });
   });
 
   it('names a project as Recent projects does: its working copy name, else its site name', async () => {
@@ -82,10 +91,23 @@ describe('notAProject', () => {
 
   it('lists several projects a folder holds, offering none of them', async () => {
     const holder = tmp();
-    for (const [f, name] of [['b', 'Bakery'], ['a', 'Atelier'], ['c', 'Cafe']]) project(join(holder, f), { name });
-    expect(await notAProject(holder)).toEqual({ message: 'That folder holds 3 projects: “Atelier”, “Bakery” and “Cafe”. Choose the folder of the one to open.' });
-    for (const [f, name] of [['d', 'Deli'], ['e', 'Eatery']]) project(join(holder, f), { name });
-    expect((await notAProject(holder)).message).toBe('That folder holds 5 projects: “Atelier”, “Bakery”, “Cafe” and 2 more. Choose the folder of the one to open.');
+    for (const [f, name] of [
+      ['b', 'Bakery'],
+      ['a', 'Atelier'],
+      ['c', 'Cafe']
+    ])
+      project(join(holder, f), { name });
+    expect(await notAProject(holder)).toEqual({
+      message: 'That folder holds 3 projects: “Atelier”, “Bakery” and “Cafe”. Choose the folder of the one to open.'
+    });
+    for (const [f, name] of [
+      ['d', 'Deli'],
+      ['e', 'Eatery']
+    ])
+      project(join(holder, f), { name });
+    expect((await notAProject(holder)).message).toBe(
+      'That folder holds 5 projects: “Atelier”, “Bakery”, “Cafe” and 2 more. Choose the folder of the one to open.'
+    );
   });
 
   it('looks only one level down, never into hidden folders, and follows a linked folder', async () => {
@@ -141,7 +163,10 @@ describe('notAProject', () => {
     const r = await notAProject(holder);
     // Wherever the folder lists it, the one project seen is never offered as the only one.
     expect(r.nearby).toBeUndefined();
-    expect([NOT_A_PROJECT, 'That folder holds the project “Atelier”, but not all of the folder could be looked through for others. Choose the folder of the project to open.']).toContain(r.message);
+    expect([
+      NOT_A_PROJECT,
+      'That folder holds the project “Atelier”, but not all of the folder could be looked through for others. Choose the folder of the project to open.'
+    ]).toContain(r.message);
   });
 
   it('says plainly that an unrelated or unreadable folder is not a project, without the manifest file name', async () => {
@@ -175,7 +200,10 @@ describe('notAProject', () => {
       const hidden = project(join(holder, 'deli'), { name: 'Deli' });
       chmodSync(join(hidden, 'siteorigin.project.json'), 0o000);
       try {
-        expect(await notAProject(holder)).toEqual({ message: 'That folder holds the project “Cafe”, but not all of the folder could be looked through for others. Choose the folder of the project to open.' });
+        expect(await notAProject(holder)).toEqual({
+          message:
+            'That folder holds the project “Cafe”, but not all of the folder could be looked through for others. Choose the folder of the project to open.'
+        });
       } finally {
         chmodSync(join(hidden, 'siteorigin.project.json'), 0o644);
       }

@@ -4,7 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { todayDate } from '@shared/dates';
-import { futureDateWarning, futureDraftNote, futurePublishChoice, futurePublishQuestion, websiteUpdate } from '../../src/renderer/src/lib/posts';
+import {
+  futureDateWarning,
+  futureDraftNote,
+  futurePublishChoice,
+  futurePublishQuestion,
+  websiteUpdate
+} from '../../src/renderer/src/lib/posts';
 
 const today = '2026-11-27';
 const ask = (date: unknown) => futurePublishQuestion(date, 'post', 'en-GB', today);
@@ -69,12 +75,15 @@ describe('publishing a future-dated post', () => {
 });
 
 describe('a published entry dated ahead (#1317)', () => {
-  const warn = (publishedAt: string, draft?: boolean) => futureDateWarning({ publishedAt, draft: draft as boolean }, 'event', 'en-GB', today);
+  const warn = (publishedAt: string, draft?: boolean) =>
+    futureDateWarning({ publishedAt, draft: draft as boolean }, 'event', 'en-GB', today);
 
   it('says it is still in the next site publish, naming the date and the collection’s noun', () => {
     expect(warn('2026-11-28', false)).toBe('This event isn’t a draft, so it is still in the next site publish, dated 28 November 2026.');
     // The collection's own noun and the site's own language, whatever they are.
-    expect(futureDateWarning({ publishedAt: '2026-12-03', draft: false }, 'case study', 'en-US', today)).toBe('This case study isn’t a draft, so it is still in the next site publish, dated December 3, 2026.');
+    expect(futureDateWarning({ publishedAt: '2026-12-03', draft: false }, 'case study', 'en-US', today)).toBe(
+      'This case study isn’t a draft, so it is still in the next site publish, dated December 3, 2026.'
+    );
   });
 
   it('says nothing for a date today or earlier, an invalid one, or a draft', () => {
@@ -91,10 +100,16 @@ describe('a draft dated ahead (#2808)', () => {
   const note = (publishedAt: string, draft?: boolean) => futureDraftNote({ publishedAt, draft: draft as boolean }, 'event', today);
 
   it('says the date does not publish it and that it stays a draft until added to the next publish, naming the collection’s noun', () => {
-    expect(note('2026-11-28', true)).toBe('This event stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.');
+    expect(note('2026-11-28', true)).toBe(
+      'This event stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.'
+    );
     // An entry that says nothing about being a draft is one.
-    expect(note('2035-01-15', undefined)).toBe('This event stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.');
-    expect(futureDraftNote({ publishedAt: '2035-01-15', draft: true }, 'case study', today)).toBe('This case study stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.');
+    expect(note('2035-01-15', undefined)).toBe(
+      'This event stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.'
+    );
+    expect(futureDraftNote({ publishedAt: '2035-01-15', draft: true }, 'case study', today)).toBe(
+      'This case study stays a draft until you add it to the next publish. A future date doesn’t schedule publishing.'
+    );
   });
 
   it('says nothing for a date today or earlier, an invalid one, or an entry already published', () => {
@@ -138,11 +153,19 @@ describe('what Content says a change reaches, with a host bound or not (#3068)',
     expect(JSON.stringify(bound)).not.toContain('export');
     expect(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, null)).toEqual(ask('2026-11-28'));
     const entry = { publishedAt: '2099-01-01', draft: false };
-    expect(futureDateWarning(entry, 'post', 'en-GB', today, 'bookshop.netlify.app')).toBe('This post isn’t a draft, so it is still in the next publish to bookshop.netlify.app, dated 1 January 2099.');
-    expect(futureDateWarning(entry, 'post', 'en-GB', today)).toBe('This post isn’t a draft, so it is still in the next site publish, dated 1 January 2099.');
+    expect(futureDateWarning(entry, 'post', 'en-GB', today, 'bookshop.netlify.app')).toBe(
+      'This post isn’t a draft, so it is still in the next publish to bookshop.netlify.app, dated 1 January 2099.'
+    );
+    expect(futureDateWarning(entry, 'post', 'en-GB', today)).toBe(
+      'This post isn’t a draft, so it is still in the next site publish, dated 1 January 2099.'
+    );
     // With the project's live setting on (#3069) the answer publishes the site at once, and says so.
     const live = futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, 'bookshop.netlify.app', true)!;
-    expect(live).toMatchObject({ title: 'Publish this post dated 28 November 2026, and the site?', confirmLabel: 'Publish anyway', cancelLabel: 'Keep as draft' });
+    expect(live).toMatchObject({
+      title: 'Publish this post dated 28 November 2026, and the site?',
+      confirmLabel: 'Publish anyway',
+      cancelLabel: 'Keep as draft'
+    });
     expect(live.body).toContain('it goes live on bookshop.netlify.app now, with every other saved change to the site.');
   });
 });

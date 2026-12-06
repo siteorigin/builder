@@ -40,7 +40,14 @@ function exportedSite(components: string[]) {
   for (const id of components) {
     // Default copy; the hero buttons get their words and destinations together (the theme ships no label without a
     // link), so they are links a keyboard can reach.
-    const links = id.startsWith('hero.') ? { primaryLabel: 'Book a consultation', primaryLink: page(contactId), secondaryLabel: 'See recent projects', secondaryLink: page(aboutId) } : {};
+    const links = id.startsWith('hero.')
+      ? {
+          primaryLabel: 'Book a consultation',
+          primaryLink: page(contactId),
+          secondaryLabel: 'See recent projects',
+          secondaryLink: page(aboutId)
+        }
+      : {};
     const node = makeInstance(s.components[installComponent(s, id)], links);
     home.nodes[node.id] = node;
     home.rootIds.push(node.id);
@@ -61,7 +68,10 @@ async function bundleSites(sites: Record<string, Map<string, string>>): Promise<
   const styles = new Map<string, string>();
   for (const [name, files] of Object.entries(sites)) {
     for (const [path, text] of files) src.set(`\0site/${name}/${path}`, text);
-    src.set(`\0site/${name}/Entry.svelte`, `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`);
+    src.set(
+      `\0site/${name}/Entry.svelte`,
+      `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`
+    );
   }
   const names = Object.keys(sites);
   const entry = [
@@ -93,7 +103,8 @@ async function bundleSites(sites: Record<string, Map<string, string>>): Promise<
           if (id === '\0$app/paths') return 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;';
           if (id === '\0$app/state') return 'export const page = { route: { id: "/" }, url: new URL("https://site.test/") };';
           // The layout's draft keeper registers a snapshot; these pages are never left, so it is never captured.
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           const text = src.get(id);
           if (text === undefined) return null;
           if (!id.endsWith('.svelte')) return text;
@@ -212,7 +223,8 @@ interface Focused {
 }
 
 const onScreen = (f: Focused) => f.left >= -0.5 && f.right <= f.vw + 0.5 && f.top >= -0.5 && f.bottom <= f.vh + 0.5;
-const describeFocus = (f: Focused) => `${f.section}: ${f.text} (${f.href}) at ${Math.round(f.left)},${Math.round(f.top)}..${Math.round(f.right)},${Math.round(f.bottom)} in ${f.vw}×${f.vh}`;
+const describeFocus = (f: Focused) =>
+  `${f.section}: ${f.text} (${f.href}) at ${Math.round(f.left)},${Math.round(f.top)}..${Math.round(f.right)},${Math.round(f.bottom)} in ${f.vw}×${f.vh}`;
 
 describe.skipIf(!browserInstalled)('Foundation pages with enlarged text', () => {
   let browser: Browser;
@@ -246,7 +258,8 @@ describe.skipIf(!browserInstalled)('Foundation pages with enlarged text', () => 
       const cdp = await context.newCDPSession(page);
       await cdp.send('Page.setFontSizes', { fontSizes: { standard: fontSize, fixed: Math.round((fontSize * 13) / 16) } });
       await page.route(`${ORIGIN}/**`, (route) => {
-        if (new URL(route.request().url()).pathname === '/site.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+        if (new URL(route.request().url()).pathname === '/site.js')
+          return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
         return route.fulfill({
           contentType: 'text/html; charset=utf-8',
           body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${sites[name].css}\n${componentCss}</style></head><body><div id="app" style="display: contents"></div><script src="/site.js"></script><script>mountCase(${JSON.stringify(name)})</script></body></html>`
@@ -306,9 +319,13 @@ describe.skipIf(!browserInstalled)('Foundation pages with enlarged text', () => 
     return problems;
   }
 
-  it.each(Object.keys(CASES))('fits the %s page on phones at the ordinary and doubled text size', async (name) => {
-    expect(await sweep(name, PHONES, TEXT_SIZES)).toEqual([]);
-  }, 60_000);
+  it.each(Object.keys(CASES))(
+    'fits the %s page on phones at the ordinary and doubled text size',
+    async (name) => {
+      expect(await sweep(name, PHONES, TEXT_SIZES)).toEqual([]);
+    },
+    60_000
+  );
 
   it('fits every page on tablets and desktops at the ordinary and doubled text size', async () => {
     const problems: string[] = [];
@@ -328,8 +345,11 @@ describe.skipIf(!browserInstalled)('Foundation pages with enlarged text', () => 
             [inSection('hero.centered', '.hero__primary')]: 0.97,
             [inSection('contact.details', '.contact__value')]: 1
           };
-          for (const [selector, ratio] of Object.entries(scale)) expect(await fontSizeOf(page, selector), `${selector} at ${width}px`).toBeCloseTo(ratio * fontSize, 0);
-          expect(await page.locator(inSection('hero.centered', '.hero__heading')).innerText()).toBe('Designed for living in, not just for photographs');
+          for (const [selector, ratio] of Object.entries(scale))
+            expect(await fontSizeOf(page, selector), `${selector} at ${width}px`).toBeCloseTo(ratio * fontSize, 0);
+          expect(await page.locator(inSection('hero.centered', '.hero__heading')).innerText()).toBe(
+            'Designed for living in, not just for photographs'
+          );
           expect(await page.locator(inSection('hero.centered', '.hero__primary')).innerText()).toBe('Book a consultation');
           expect(await page.locator(inSection('contact.details', '.contact__value')).first().innerText()).toBe('hello@example.com');
         });
@@ -362,7 +382,9 @@ describe.skipIf(!browserInstalled)('Foundation pages with enlarged text', () => 
             ['shell-footer', 'hello@example.com', 'mailto:hello@example.com'],
             ['shell-footer', '+1 555 0134', 'tel:+15550134']
           ];
-          const missing = expected.filter(([section, text, href]) => !reached.some((f) => f.section === section && f.text === text && f.href === href));
+          const missing = expected.filter(
+            ([section, text, href]) => !reached.some((f) => f.section === section && f.text === text && f.href === href)
+          );
           expect(missing, 'reached by Tab').toEqual([]);
           // Measured where Tab's own scrolling left it.
           expect(reached.filter((f) => !onScreen(f)).map(describeFocus)).toEqual([]);
@@ -385,7 +407,12 @@ describe.skipIf(!browserInstalled)('Foundation pages with enlarged text', () => 
           await expect.poll(expanded).toBe(true);
           const items: Focused[] = [];
           for (let i = 0; i < 4; i++) items.push(await tab(page));
-          expect(items.map((f) => `${f.section}: ${f.text} ${f.href}`)).toEqual(['header: Home /', 'header: About /about/', 'header: Contact /contact/', 'header: Book a call /contact/']);
+          expect(items.map((f) => `${f.section}: ${f.text} ${f.href}`)).toEqual([
+            'header: Home /',
+            'header: About /about/',
+            'header: Contact /contact/',
+            'header: Book a call /contact/'
+          ]);
           expect(items.filter((f) => !onScreen(f)).map(describeFocus)).toEqual([]);
           // One column: each item below the one before it, all on the same centre line (the call to action is a
           // button inset within the column the links fill).

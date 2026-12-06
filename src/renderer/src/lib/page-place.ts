@@ -19,7 +19,12 @@ export type PagePlaces = Record<string, ElementRef>;
 function onPage(state: ProjectState, pageId: string, ref: ElementRef): boolean {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return false;
-  if (ref.owner.kind === 'page' ? ref.owner.id !== pageId : ref.owner.kind !== 'shell' || !isShellPart(ref.owner.id) || !showsPart(page, ref.owner.id)) return false;
+  if (
+    ref.owner.kind === 'page'
+      ? ref.owner.id !== pageId
+      : ref.owner.kind !== 'shell' || !isShellPart(ref.owner.id) || !showsPart(page, ref.owner.id)
+  )
+    return false;
   // A slot must still be one its placement declares.
   if (ref.slot !== undefined && !placedSlot(state, ref)) return false;
   const r = resolveRef(state, ref);
@@ -49,7 +54,13 @@ function sectionOf(state: ProjectState, ref: ElementRef): ElementRef | null {
 export function placeToKeep(state: ProjectState, pageId: string, ref: ElementRef): ElementRef | null {
   const kept = ref.itemPath?.length
     ? sectionOf(state, ref)
-    : { owner: { ...ref.owner }, instancePath: [...ref.instancePath], nodeId: ref.nodeId, ...(ref.partId ? { partId: ref.partId } : {}), ...(ref.slot !== undefined ? { slot: ref.slot } : {}) };
+    : {
+        owner: { ...ref.owner },
+        instancePath: [...ref.instancePath],
+        nodeId: ref.nodeId,
+        ...(ref.partId ? { partId: ref.partId } : {}),
+        ...(ref.slot !== undefined ? { slot: ref.slot } : {})
+      };
   return kept && onPage(state, pageId, kept) ? kept : null;
 }
 
@@ -102,7 +113,16 @@ export function notePlace(prev: PlaceView, s: PlaceView): PagePlaces {
   // the same selection (an Undo took the page away and Home is shown) is not.
   if (s.selection === prev.selection && !(prev.mode === 'preview' && s.mode === 'edit')) return places;
   const st = s.snapshot?.state;
-  if (!st || !s.pageId || s.mode !== 'edit' || s.definitionMode || s.templateMode || prev.templateMode || s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey) return places;
+  if (
+    !st ||
+    !s.pageId ||
+    s.mode !== 'edit' ||
+    s.definitionMode ||
+    s.templateMode ||
+    prev.templateMode ||
+    s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey
+  )
+    return places;
   if (s.selection) {
     const kept = placeToKeep(st, s.pageId, s.selection);
     if (!kept) return places;
@@ -110,7 +130,9 @@ export function notePlace(prev: PlaceView, s: PlaceView): PagePlaces {
     return had && refKey(had) === refKey(kept) && had.partId === kept.partId ? places : { ...places, [s.pageId]: kept };
   }
   // Leaving Preview or a component edited everywhere with nothing selected is not letting go.
-  return prev.selection && prev.pageId === s.pageId && prev.mode === 'edit' && !prev.definitionMode ? forgetPlace(places, s.pageId) : places;
+  return prev.selection && prev.pageId === s.pageId && prev.mode === 'edit' && !prev.definitionMode
+    ? forgetPlace(places, s.pageId)
+    : places;
 }
 
 const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
@@ -125,7 +147,13 @@ function readRef(v: unknown): ElementRef | null {
   if (r.partId !== undefined && !isId(r.partId)) return null;
   if (r.slot !== undefined && (!isId(r.slot) || r.partId !== undefined || r.instancePath.length)) return null;
   if (r.itemPath !== undefined) return null;
-  return { owner: { kind: owner.kind, id: owner.id }, instancePath: [...r.instancePath], nodeId: r.nodeId, ...(r.partId ? { partId: r.partId } : {}), ...(r.slot !== undefined ? { slot: r.slot as string } : {}) };
+  return {
+    owner: { kind: owner.kind, id: owner.id },
+    instancePath: [...r.instancePath],
+    nodeId: r.nodeId,
+    ...(r.partId ? { partId: r.partId } : {}),
+    ...(r.slot !== undefined ? { slot: r.slot as string } : {})
+  };
 }
 
 /** The places saved for a project, kept to the pages it has and the elements still on them. */

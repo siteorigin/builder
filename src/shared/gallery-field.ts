@@ -44,7 +44,11 @@ export function galleryRows(value: unknown): GalleryItem[] {
     if (typeof id !== 'string' || !GALLERY_ITEM_ID.test(id) || seen.has(id)) continue;
     if (!image || typeof image !== 'object' || typeof image.assetId !== 'string' || !image.assetId) continue;
     seen.add(id);
-    const picture: ImageValue = { assetId: image.assetId, alt: typeof image.alt === 'string' ? image.alt : '', ...(image.decorative === true ? { decorative: true } : {}) };
+    const picture: ImageValue = {
+      assetId: image.assetId,
+      alt: typeof image.alt === 'string' ? image.alt : '',
+      ...(image.decorative === true ? { decorative: true } : {})
+    };
     out.push({ id, image: picture, caption: typeof caption === 'string' ? caption : '' });
   }
   return out;
@@ -71,7 +75,8 @@ export function galleryFitProblem(from: Pick<ListProp, 'label' | 'fields'>, to: 
   if (image?.type !== 'image') return `“${to.label}” has no picture (“image”) for each photo, so it cannot show “${from.label}”.`;
   for (const [k, f] of Object.entries(from.fields)) {
     const into = Object.hasOwn(fields, k) ? fields[k] : undefined;
-    if (into && into.type !== f.type) return `“${to.label}” has a “${k}” that is a ${into.type}, not the ${f.type} each photo of “${from.label}” has.`;
+    if (into && into.type !== f.type)
+      return `“${to.label}” has a “${k}” that is a ${into.type}, not the ${f.type} each photo of “${from.label}” has.`;
   }
   return null;
 }

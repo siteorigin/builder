@@ -12,7 +12,18 @@
  */
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { GitError, SAVED_EMAIL, VERSIONS_BRANCH, VERSIONS_GITDIR, type CallOptions, type CommitInput, type FileInput, type GitRepository, type Identity, type Oid } from '../git/protocol';
+import {
+  GitError,
+  SAVED_EMAIL,
+  VERSIONS_BRANCH,
+  VERSIONS_GITDIR,
+  type CallOptions,
+  type CommitInput,
+  type FileInput,
+  type GitRepository,
+  type Identity,
+  type Oid
+} from '../git/protocol';
 import { snapshotPlace } from './snapshot-inventory';
 import { perf } from '../perf';
 import { eachAtMost } from './fsutil';
@@ -67,7 +78,11 @@ export function gitSaveProblem(e: unknown): string {
     case 'changed':
     case 'too-large':
     case 'invalid':
-      return /versions repository/i.test(e.message) ? (e.code === 'too-large' ? 'The site’s files are too large together for one version.' : 'The version could not be saved to the project’s version history.') : e.message;
+      return /versions repository/i.test(e.message)
+        ? e.code === 'too-large'
+          ? 'The site’s files are too large together for one version.'
+          : 'The version could not be saved to the project’s version history.'
+        : e.message;
     case 'locked':
     case 'conflict':
       return 'Another copy of SiteOrigin Builder is saving a version of this project. Try again in a moment.';
@@ -85,17 +100,29 @@ export function gitSaveProblem(e: unknown): string {
  * Make the repository if need be, and write the tree of `files` and a commit of it on the branch's tip, moving nothing.
  * `call.signal` stops it part way, leaving only objects nothing names.
  */
-export async function writeVersionCommit(repo: GitRepository, files: FileInput[], id: string, time: string, kind: VersionKind, call: CallOptions = {}): Promise<{ commit: Oid; tree: Oid }> {
+export async function writeVersionCommit(
+  repo: GitRepository,
+  files: FileInput[],
+  id: string,
+  time: string,
+  kind: VersionKind,
+  call: CallOptions = {}
+): Promise<{ commit: Oid; tree: Oid }> {
   await repo.init(call);
   const tip = await repo.resolveRef(VERSIONS_BRANCH, call);
   // A tip that can't be read is damaged history: nothing is built on it.
   if (tip)
     await repo.readCommit(tip, call).catch((e: unknown) => {
-      throw e instanceof GitError && ['cancelled', 'timeout', 'busy', 'stopped', 'crashed'].includes(e.code) ? e : new GitError('corrupt', 'The newest version in the history is damaged or gone.');
+      throw e instanceof GitError && ['cancelled', 'timeout', 'busy', 'stopped', 'crashed'].includes(e.code)
+        ? e
+        : new GitError('corrupt', 'The newest version in the history is damaged or gone.');
     });
   const tree = await repo.writeFiles(files, call);
   const who = appIdentity(time);
-  const commit = await repo.writeCommit({ tree, parents: tip ? [tip] : [], author: who, committer: who, message: commitMessage(id, kind) }, call);
+  const commit = await repo.writeCommit(
+    { tree, parents: tip ? [tip] : [], author: who, committer: who, message: commitMessage(id, kind) },
+    call
+  );
   return { commit, tree };
 }
 
@@ -114,7 +141,8 @@ export async function advanceVersions(repo: GitRepository, commit: Oid): Promise
       await repo.advanceRef(VERSIONS_BRANCH, next, expected);
       return next;
     } catch (e) {
-      if (e instanceof GitError && e.code === 'outcome-unknown' && (await repo.resolveRef(VERSIONS_BRANCH).catch(() => null)) === next) return next;
+      if (e instanceof GitError && e.code === 'outcome-unknown' && (await repo.resolveRef(VERSIONS_BRANCH).catch(() => null)) === next)
+        return next;
       if (!(e instanceof GitError) || e.code !== 'conflict' || tries >= 2) throw e;
       info = { ...info, parents: e.actual ? [e.actual] : [] };
       next = await repo.writeCommit(info);
@@ -126,7 +154,8 @@ export async function advanceVersions(repo: GitRepository, commit: Oid): Promise
 export async function repositoryBytes(project: string): Promise<number> {
   // Each folder on the way looked at itself: a `.siteorigin` that is a link may lead to another project's history.
   const parts = VERSIONS_GITDIR.split('/');
-  for (let i = 1; i <= parts.length; i++) if (!(await lstat(join(project, ...parts.slice(0, i))).catch(() => null))?.isDirectory()) return 0;
+  for (let i = 1; i <= parts.length; i++)
+    if (!(await lstat(join(project, ...parts.slice(0, i))).catch(() => null))?.isDirectory()) return 0;
   const top = join(project, ...parts);
   let total = 0;
   // A folder at a time, a few looks at a time in it: a repository of many versions holds thousands of loose objects,

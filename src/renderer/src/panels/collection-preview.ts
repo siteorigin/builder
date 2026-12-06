@@ -19,7 +19,14 @@ let jumps = 0;
 /** What the editor shows, as far as a request waiting to show something else must find it unchanged (the sidebar's panel aside, which shows nothing there). */
 const where = () => {
   const s = getState();
-  return JSON.stringify({ opening: s.snapshot?.workspaceKey, pageId: s.pageId, post: s.post, mode: s.mode, template: s.templateMode, definition: !!s.definitionMode });
+  return JSON.stringify({
+    opening: s.snapshot?.workspaceKey,
+    pageId: s.pageId,
+    post: s.post,
+    mode: s.mode,
+    template: s.templateMode,
+    definition: !!s.definitionMode
+  });
 };
 
 /**
@@ -37,24 +44,28 @@ export function viewIndex(route: string, name: string, width?: number) {
   jumps++;
   // The index is a page of the website: Component Studio and a layout being edited close first, as opening a page does.
   leaveStudio();
-  if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
+  if (getState().templateMode)
+    setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
   setMode('preview');
   // Once Preview's own changes are made (leaving a component's design restores its page).
   const still = holds();
   // Once the canvas shows the preview; one still starting opens the index once it is ready.
-  requestAnimationFrame(() => void (async () => {
-    // Edit (or anything else) chosen meanwhile is what the editor shows, not the index.
-    if (!still()) return;
-    const ready = await api.project.previewRouteReady(route, getState().snapshot?.revision ?? 0);
-    if (!still()) return;
-    if (ready === false) {
-      toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
-      return;
-    }
-    // A note's width (#2188), once the index can open.
-    showNoteWidth({ viewportWidth: width });
-    if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
-  })());
+  requestAnimationFrame(
+    () =>
+      void (async () => {
+        // Edit (or anything else) chosen meanwhile is what the editor shows, not the index.
+        if (!still()) return;
+        const ready = await api.project.previewRouteReady(route, getState().snapshot?.revision ?? 0);
+        if (!still()) return;
+        if (ready === false) {
+          toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
+          return;
+        }
+        // A note's width (#2188), once the index can open.
+        showNoteWidth({ viewportWidth: width });
+        if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
+      })()
+  );
 }
 
 /**
@@ -66,12 +77,19 @@ export function viewIndex(route: string, name: string, width?: number) {
 export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' | 'entryId' | 'viewportWidth'>): Promise<void> {
   jumps++;
   const still = holds();
-  if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet, so the note’s page could not open. See the note beside it.', 'error');
+  if (!(await saveOpenPost()))
+    return toast(
+      'The entry you are writing has a change that is not saved yet, so the note’s page could not open. See the note beside it.',
+      'error'
+    );
   if (!still()) return;
   // Read after the save: removed meanwhile, nothing opens in its place.
   const s = getState();
   const state = s.snapshot?.state;
-  const collection = state && note.collectionId !== undefined && Object.hasOwn(state.collections ?? {}, note.collectionId) ? state.collections[note.collectionId] : undefined;
+  const collection =
+    state && note.collectionId !== undefined && Object.hasOwn(state.collections ?? {}, note.collectionId)
+      ? state.collections[note.collectionId]
+      : undefined;
   if (!state || !collection) return toast('That note’s collection is no longer in the site.', 'info');
   const noun = entryNoun(collection).toLowerCase();
   const guest = isRemoteShell(s);
@@ -86,7 +104,8 @@ export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' |
     });
   };
   if (note.entryId === undefined) {
-    if (!hasArchivePages(collection.settings) || !collection.settings.route) return toast(`${collection.settings.name} has no index page now.`, 'info');
+    if (!hasArchivePages(collection.settings) || !collection.settings.route)
+      return toast(`${collection.settings.name} has no index page now.`, 'info');
     uncover();
     viewIndex(collection.settings.route, collection.settings.name, note.viewportWidth);
     return;

@@ -32,7 +32,16 @@ type Dom = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 // Conditions
 // ---------------------------------------------------------------------------
 
-export const CONDITIONS = ['ui.present', 'ui.absent', 'ui.context', 'preview.ready', 'save.settled', 'project.revision', 'export.finished', 'outcome.terminal'] as const;
+export const CONDITIONS = [
+  'ui.present',
+  'ui.absent',
+  'ui.context',
+  'preview.ready',
+  'save.settled',
+  'project.revision',
+  'export.finished',
+  'outcome.terminal'
+] as const;
 export type ConditionName = (typeof CONDITIONS)[number];
 
 export type Condition =
@@ -47,43 +56,52 @@ export type Condition =
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function only(args: Record<string, unknown>, keys: string[], name: string) {
-  for (const k of Object.keys(args)) if (k !== 'condition' && !keys.includes(k)) throw new DriverError('BAD_REQUEST', `The ${name} condition does not take "${k}".`);
+  for (const k of Object.keys(args))
+    if (k !== 'condition' && !keys.includes(k)) throw new DriverError('BAD_REQUEST', `The ${name} condition does not take "${k}".`);
 }
 
 /** Read `wait.for`'s args: `{ condition: name, ...its params }`. */
 export function parseCondition(args: Record<string, unknown> | undefined): Condition {
   const a = args ?? {};
   const name = a.condition;
-  if (typeof name !== 'string' || !(CONDITIONS as readonly string[]).includes(name)) throw new DriverError('BAD_REQUEST', `"condition" is one of ${CONDITIONS.join(', ')}.`, { details: { conditions: [...CONDITIONS] } });
+  if (typeof name !== 'string' || !(CONDITIONS as readonly string[]).includes(name))
+    throw new DriverError('BAD_REQUEST', `"condition" is one of ${CONDITIONS.join(', ')}.`, { details: { conditions: [...CONDITIONS] } });
   switch (name as ConditionName) {
     case 'ui.present':
     case 'ui.absent': {
       const { condition: _, ...rest } = a;
-      if (rest.ref !== undefined) throw new DriverError('BAD_REQUEST', `${name} finds by role and name: use "within" to search inside a ref.`);
-      if (typeof rest.role !== 'string') throw new DriverError('BAD_REQUEST', `${name} takes a "role" (and a "name", "region", "within" or "scope").`);
+      if (rest.ref !== undefined)
+        throw new DriverError('BAD_REQUEST', `${name} finds by role and name: use "within" to search inside a ref.`);
+      if (typeof rest.role !== 'string')
+        throw new DriverError('BAD_REQUEST', `${name} takes a "role" (and a "name", "region", "within" or "scope").`);
       return { condition: name as 'ui.present' | 'ui.absent', ...parseLocateArgs(rest) };
     }
     case 'ui.context': {
       only(a, ['screen', 'mode', 'dialog'], name);
       const out: Extract<Condition, { condition: 'ui.context' }> = { condition: 'ui.context' };
       if (a.screen !== undefined) {
-        if (!['welcome', 'editor', 'other'].includes(a.screen as string)) throw new DriverError('BAD_REQUEST', '"screen" is welcome, editor or other.');
+        if (!['welcome', 'editor', 'other'].includes(a.screen as string))
+          throw new DriverError('BAD_REQUEST', '"screen" is welcome, editor or other.');
         out.screen = a.screen as UiContext['screen'];
       }
       if (a.mode !== undefined) {
-        if (a.mode !== null && a.mode !== 'edit' && a.mode !== 'preview') throw new DriverError('BAD_REQUEST', '"mode" is edit, preview or null.');
+        if (a.mode !== null && a.mode !== 'edit' && a.mode !== 'preview')
+          throw new DriverError('BAD_REQUEST', '"mode" is edit, preview or null.');
         out.mode = a.mode as UiContext['mode'];
       }
       if (a.dialog !== undefined) {
-        if (a.dialog !== null && (typeof a.dialog !== 'string' || !a.dialog)) throw new DriverError('BAD_REQUEST', '"dialog" is the topmost dialog\'s name, or null for none.');
+        if (a.dialog !== null && (typeof a.dialog !== 'string' || !a.dialog))
+          throw new DriverError('BAD_REQUEST', '"dialog" is the topmost dialog\'s name, or null for none.');
         out.dialog = a.dialog as string | null;
       }
-      if (Object.keys(out).length === 1) throw new DriverError('BAD_REQUEST', 'ui.context takes at least one of "screen", "mode" and "dialog".');
+      if (Object.keys(out).length === 1)
+        throw new DriverError('BAD_REQUEST', 'ui.context takes at least one of "screen", "mode" and "dialog".');
       return out;
     }
     case 'preview.ready':
       only(a, ['path'], name);
-      if (a.path !== undefined && (typeof a.path !== 'string' || !a.path.startsWith('/'))) throw new DriverError('BAD_REQUEST', '"path" is the preview page\'s path, such as "/" or "/about/".');
+      if (a.path !== undefined && (typeof a.path !== 'string' || !a.path.startsWith('/')))
+        throw new DriverError('BAD_REQUEST', '"path" is the preview page\'s path, such as "/" or "/about/".');
       return { condition: 'preview.ready', ...(a.path !== undefined ? { path: a.path as string } : {}) };
     case 'save.settled':
       only(a, ['changed'], name);
@@ -91,14 +109,16 @@ export function parseCondition(args: Record<string, unknown> | undefined): Condi
       return { condition: 'save.settled', changed: a.changed !== false };
     case 'project.revision':
       only(a, ['atLeast'], name);
-      if (a.atLeast !== undefined && (!Number.isInteger(a.atLeast) || (a.atLeast as number) < 0)) throw new DriverError('BAD_REQUEST', '"atLeast" is a revision: a whole number from 0.');
+      if (a.atLeast !== undefined && (!Number.isInteger(a.atLeast) || (a.atLeast as number) < 0))
+        throw new DriverError('BAD_REQUEST', '"atLeast" is a revision: a whole number from 0.');
       return { condition: 'project.revision', ...(a.atLeast !== undefined ? { atLeast: a.atLeast as number } : {}) };
     case 'export.finished':
       only(a, [], name);
       return { condition: 'export.finished' };
     case 'outcome.terminal':
       only(a, ['since'], name);
-      if (a.since !== undefined && a.since !== 'input' && a.since !== 'start') throw new DriverError('BAD_REQUEST', '"since" is input (the default) or start.');
+      if (a.since !== undefined && a.since !== 'input' && a.since !== 'start')
+        throw new DriverError('BAD_REQUEST', '"since" is input (the default) or start.');
       return { condition: 'outcome.terminal', since: (a.since as 'input' | 'start' | undefined) ?? 'input' };
   }
 }
@@ -173,48 +193,103 @@ export interface AppProbe {
  */
 export async function probeApp(page: Page): Promise<AppProbe> {
   return (await page.evaluate(async () => {
-      const g = globalThis as Dom;
-      const d = g.document;
-      let unreadable = false;
-      const snap = await Promise.resolve(g.builder?.project?.snapshot?.()).catch(() => {
-        unreadable = true;
-        return null;
-      });
-      // The editor's outline while a project opens keeps Welcome mounted, out of sight, under it: neither screen yet.
-      const screen = d.querySelector('.editor-skeleton') ? 'other' : d.querySelector('.welcome') ? 'welcome' : d.querySelector('.editor') ? 'editor' : 'other';
-      const saveEl = d.querySelector('.toolbar .save-state');
-      const kinds = ['saved', 'pending', 'ai', 'ask', 'wait', 'error'];
-      const save = saveEl ? { kind: kinds.find((k) => saveEl.classList.contains(k)) ?? 'unknown', text: String(saveEl.textContent ?? '').replace(/\s+/g, ' ').trim() } : null;
-      const progress = d.querySelector('.export-progress');
-      const resultEl = d.querySelector('.export-result');
-      const result = resultEl ? { ok: resultEl.getAttribute('role') !== 'alert', text: String(resultEl.textContent ?? '').replace(/\s+/g, ' ').trim(), report: resultEl.getAttribute('data-report') } : null;
-      const exportView = progress || resultEl ? { busy: !!progress && !!String(progress.textContent ?? '').trim(), result, kept: progress?.getAttribute('data-kept-report') || result?.report || null } : null;
-      const recent = (snap?.recentExports ?? []) as { kind: string; format: string; path: string; revision: number; exportedAt: string }[];
-      const newest = recent.length ? [...recent].sort((a, b) => (a.exportedAt < b.exportedAt ? 1 : a.exportedAt > b.exportedAt ? -1 : 0))[0] : null;
-      const h = snap?.history;
-      return {
-        screen,
-        opening: snap?.workspaceKey ?? null,
-        revision: typeof snap?.revision === 'number' ? snap.revision : null,
-        dir: snap?.dir ?? null,
-        runtime: snap?.runtime ? { state: snap.runtime.state, ...(snap.runtime.message ? { message: snap.runtime.message } : {}), ...(snap.runtime.detail ? { detail: String(snap.runtime.detail).slice(0, 2000) } : {}) } : null,
-        save,
-        history: h ? { canUndo: !!h.canUndo, canRedo: !!h.canRedo, ...(h.undoLabel ? { undoLabel: h.undoLabel } : {}), ...(h.redoLabel ? { redoLabel: h.redoLabel } : {}), applied: (h.entries ?? []).filter((e: Dom) => e.applied).length } : null,
-        exports: { count: recent.length, newest: newest ? { kind: newest.kind, format: newest.format, path: newest.path, revision: newest.revision, exportedAt: newest.exportedAt } : null },
-        exportView,
-        conflicts: snap?.conflicts?.length ?? 0,
-        readOnly: !!snap?.readOnly,
-        ...(unreadable ? { unreadable: true } : {})
-      };
+    const g = globalThis as Dom;
+    const d = g.document;
+    let unreadable = false;
+    const snap = await Promise.resolve(g.builder?.project?.snapshot?.()).catch(() => {
+      unreadable = true;
+      return null;
+    });
+    // The editor's outline while a project opens keeps Welcome mounted, out of sight, under it: neither screen yet.
+    const screen = d.querySelector('.editor-skeleton')
+      ? 'other'
+      : d.querySelector('.welcome')
+        ? 'welcome'
+        : d.querySelector('.editor')
+          ? 'editor'
+          : 'other';
+    const saveEl = d.querySelector('.toolbar .save-state');
+    const kinds = ['saved', 'pending', 'ai', 'ask', 'wait', 'error'];
+    const save = saveEl
+      ? {
+          kind: kinds.find((k) => saveEl.classList.contains(k)) ?? 'unknown',
+          text: String(saveEl.textContent ?? '')
+            .replace(/\s+/g, ' ')
+            .trim()
+        }
+      : null;
+    const progress = d.querySelector('.export-progress');
+    const resultEl = d.querySelector('.export-result');
+    const result = resultEl
+      ? {
+          ok: resultEl.getAttribute('role') !== 'alert',
+          text: String(resultEl.textContent ?? '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+          report: resultEl.getAttribute('data-report')
+        }
+      : null;
+    const exportView =
+      progress || resultEl
+        ? {
+            busy: !!progress && !!String(progress.textContent ?? '').trim(),
+            result,
+            kept: progress?.getAttribute('data-kept-report') || result?.report || null
+          }
+        : null;
+    const recent = (snap?.recentExports ?? []) as { kind: string; format: string; path: string; revision: number; exportedAt: string }[];
+    const newest = recent.length
+      ? [...recent].sort((a, b) => (a.exportedAt < b.exportedAt ? 1 : a.exportedAt > b.exportedAt ? -1 : 0))[0]
+      : null;
+    const h = snap?.history;
+    return {
+      screen,
+      opening: snap?.workspaceKey ?? null,
+      revision: typeof snap?.revision === 'number' ? snap.revision : null,
+      dir: snap?.dir ?? null,
+      runtime: snap?.runtime
+        ? {
+            state: snap.runtime.state,
+            ...(snap.runtime.message ? { message: snap.runtime.message } : {}),
+            ...(snap.runtime.detail ? { detail: String(snap.runtime.detail).slice(0, 2000) } : {})
+          }
+        : null,
+      save,
+      history: h
+        ? {
+            canUndo: !!h.canUndo,
+            canRedo: !!h.canRedo,
+            ...(h.undoLabel ? { undoLabel: h.undoLabel } : {}),
+            ...(h.redoLabel ? { redoLabel: h.redoLabel } : {}),
+            applied: (h.entries ?? []).filter((e: Dom) => e.applied).length
+          }
+        : null,
+      exports: {
+        count: recent.length,
+        newest: newest
+          ? { kind: newest.kind, format: newest.format, path: newest.path, revision: newest.revision, exportedAt: newest.exportedAt }
+          : null
+      },
+      exportView,
+      conflicts: snap?.conflicts?.length ?? 0,
+      readOnly: !!snap?.readOnly,
+      ...(unreadable ? { unreadable: true } : {})
+    };
   })) as AppProbe;
 }
 
-const sameExport = (a: ExportBrief | null, b: ExportBrief | null) => (!a && !b) || (!!a && !!b && a.path === b.path && a.exportedAt === b.exportedAt && a.kind === b.kind);
+const sameExport = (a: ExportBrief | null, b: ExportBrief | null) =>
+  (!a && !b) || (!!a && !!b && a.path === b.path && a.exportedAt === b.exportedAt && a.kind === b.kind);
 
 /** Judge an app condition against a probe and the checkpoint of the last input (null when none was sent). */
-export function judgeApp(c: Extract<Condition, { condition: 'save.settled' | 'project.revision' | 'export.finished' }>, p: AppProbe, base: Checkpoint | null): Verdict {
+export function judgeApp(
+  c: Extract<Condition, { condition: 'save.settled' | 'project.revision' | 'export.finished' }>,
+  p: AppProbe,
+  base: Checkpoint | null
+): Verdict {
   if (p.unreadable) return { met: false, pending: 'the project could not be read' };
-  if (p.screen !== 'editor' || p.opening === null || p.revision === null) return { met: false, pending: `no project is open (the app shows ${p.screen === 'welcome' ? 'Welcome' : 'something else'})` };
+  if (p.screen !== 'editor' || p.opening === null || p.revision === null)
+    return { met: false, pending: `no project is open (the app shows ${p.screen === 'welcome' ? 'Welcome' : 'something else'})` };
   // A checkpoint that could not be read says nothing about what was there: no change is judged against it.
   const unread = !!base && !base.known;
   const unreadPending = 'the app could not be read just before the last input, so there is nothing to compare with';
@@ -224,19 +299,31 @@ export function judgeApp(c: Extract<Condition, { condition: 'save.settled' | 'pr
     case 'save.settled': {
       if (c.changed) {
         if (unread) return { met: false, pending: unreadPending };
-        if (!base || base.revision === null) return { met: false, pending: 'no input was sent to this project to compare with (use changed: false to wait for the indicator alone)' };
+        if (!base || base.revision === null)
+          return {
+            met: false,
+            pending: 'no input was sent to this project to compare with (use changed: false to wait for the indicator alone)'
+          };
         if (other) return { met: false, pending: 'the project was opened again since the last input' };
-        if (p.revision <= base.revision) return { met: false, pending: `the project is at revision ${p.revision}, as it was before the last input` };
+        if (p.revision <= base.revision)
+          return { met: false, pending: `the project is at revision ${p.revision}, as it was before the last input` };
       }
-      if (p.save?.kind !== 'saved') return { met: false, pending: p.save ? `the editor shows "${p.save.text}"` : 'the editor shows no save state' };
+      if (p.save?.kind !== 'saved')
+        return { met: false, pending: p.save ? `the editor shows "${p.save.text}"` : 'the editor shows no save state' };
       return { met: true, value: { revision: p.revision, save: p.save } };
     }
     case 'project.revision': {
-      if (c.atLeast !== undefined) return p.revision >= c.atLeast ? { met: true, value: { revision: p.revision } } : { met: false, pending: `the project is at revision ${p.revision}, below ${c.atLeast}` };
+      if (c.atLeast !== undefined)
+        return p.revision >= c.atLeast
+          ? { met: true, value: { revision: p.revision } }
+          : { met: false, pending: `the project is at revision ${p.revision}, below ${c.atLeast}` };
       if (unread) return { met: false, pending: unreadPending };
-      if (!base || base.revision === null) return { met: false, pending: 'no input was sent to this project to compare with (give atLeast)' };
+      if (!base || base.revision === null)
+        return { met: false, pending: 'no input was sent to this project to compare with (give atLeast)' };
       if (other) return { met: false, pending: 'the project was opened again since the last input' };
-      return p.revision > base.revision ? { met: true, value: { revision: p.revision, before: base.revision } } : { met: false, pending: `the project is at revision ${p.revision}, as it was before the last input` };
+      return p.revision > base.revision
+        ? { met: true, value: { revision: p.revision, before: base.revision } }
+        : { met: false, pending: `the project is at revision ${p.revision}, as it was before the last input` };
     }
     case 'export.finished': {
       if (unread) return { met: false, pending: unreadPending };
@@ -250,7 +337,11 @@ export function judgeApp(c: Extract<Condition, { condition: 'save.settled' | 'pr
       const fresh = !!p.exports.newest && !sameExport(p.exports.newest, before) && !(Date.parse(p.exports.newest.exportedAt) < since);
       // A report is new when it is not the one shown at the last input; one with no id cannot be told apart.
       const freshReport = !!result?.report && result.report !== (base?.exportReport ?? null);
-      if (fresh && !busy) return { met: true, value: { outcome: 'exported', export: p.exports.newest, ...(freshReport && result!.ok ? { message: result!.text } : {}) } };
+      if (fresh && !busy)
+        return {
+          met: true,
+          value: { outcome: 'exported', export: p.exports.newest, ...(freshReport && result!.ok ? { message: result!.text } : {}) }
+        };
       if (freshReport && !result!.ok && !busy) return { met: true, value: { outcome: 'failed', message: result!.text } };
       return { met: false, pending: busy ? 'the export is still running' : 'no export has finished since the last input' };
     }
@@ -272,7 +363,8 @@ export function judgeTerminal(s: RunState): Verdict {
   if (s.appExited) return { met: true, value: { outcome: 'app-exited' } };
   if (s.windowClosed) return { met: true, value: { outcome: 'window-closed' } };
   if (s.pageErrors.length) return { met: true, value: { outcome: 'page-error', errors: s.pageErrors } };
-  if (s.runtime && (s.runtime.state === 'error' || s.runtime.state === 'unavailable')) return { met: true, value: { outcome: `runtime-${s.runtime.state}`, runtime: s.runtime } };
+  if (s.runtime && (s.runtime.state === 'error' || s.runtime.state === 'unavailable'))
+    return { met: true, value: { outcome: `runtime-${s.runtime.state}`, runtime: s.runtime } };
   return { met: false, pending: 'the app is running with its window, no page error and no preview failure' };
 }
 
@@ -281,16 +373,20 @@ export function judgeContext(c: Extract<Condition, { condition: 'ui.context' | '
   const misses: string[] = [];
   if (c.condition === 'preview.ready') {
     if (ctx.preview.state !== 'ready') misses.push(`the preview is ${ctx.preview.state === 'absent' ? 'not shown' : 'still loading'}`);
-    else if (c.path !== undefined && ctx.preview.path !== c.path) misses.push(`the preview shows ${ctx.preview.path ?? 'no page'}, not ${c.path}`);
+    else if (c.path !== undefined && ctx.preview.path !== c.path)
+      misses.push(`the preview shows ${ctx.preview.path ?? 'no page'}, not ${c.path}`);
     return misses.length ? { met: false, pending: misses.join('; ') } : { met: true, value: { preview: ctx.preview } };
   }
   if (c.screen !== undefined && ctx.screen !== c.screen) misses.push(`the screen is ${ctx.screen}, not ${c.screen}`);
   if (c.mode !== undefined && ctx.mode !== c.mode) misses.push(`the mode is ${ctx.mode ?? 'none'}, not ${c.mode ?? 'none'}`);
   if (c.dialog !== undefined) {
     const now = ctx.dialog?.name ?? (ctx.dialog ? '' : null);
-    if (c.dialog === null ? now !== null : now !== c.dialog) misses.push(now === null ? 'no dialog is open' : `the topmost dialog is "${now}"`);
+    if (c.dialog === null ? now !== null : now !== c.dialog)
+      misses.push(now === null ? 'no dialog is open' : `the topmost dialog is "${now}"`);
   }
-  return misses.length ? { met: false, pending: misses.join('; ') } : { met: true, value: { screen: ctx.screen, mode: ctx.mode, dialog: ctx.dialog } };
+  return misses.length
+    ? { met: false, pending: misses.join('; ') }
+    : { met: true, value: { screen: ctx.screen, mode: ctx.mode, dialog: ctx.dialog } };
 }
 
 /** One search for a `ui.present` or `ui.absent` condition: what ui.locate found, or the error it answered. */
@@ -301,15 +397,36 @@ export type LocateSample = { ok: true; located: Located } | { ok: false; error: 
  * no match in a search that covered its whole scope; a preview still loading has not been searched, and a search
  * that could not place every match proves nothing.
  */
-export function judgeLocate(c: Extract<Condition, { condition: 'ui.present' | 'ui.absent' }>, s: LocateSample, searchesPreview = c.scope !== 'editor'): Verdict {
+export function judgeLocate(
+  c: Extract<Condition, { condition: 'ui.present' | 'ui.absent' }>,
+  s: LocateSample,
+  searchesPreview = c.scope !== 'editor'
+): Verdict {
   const what = `${c.role}${c.name !== undefined ? ` "${c.name}"` : ''}${c.region ? ` in "${c.region}"` : ''}`;
-  if (s.ok) return c.condition === 'ui.present' ? { met: true, value: { count: 1, node: s.located.node, scope: s.located.scope, region: s.located.region } } : { met: false, pending: `a ${what} is there` };
+  if (s.ok)
+    return c.condition === 'ui.present'
+      ? { met: true, value: { count: 1, node: s.located.node, scope: s.located.scope, region: s.located.region } }
+      : { met: false, pending: `a ${what} is there` };
   const { code, details } = s.error;
-  if (code === 'AMBIGUOUS_TARGET') return c.condition === 'ui.present' ? { met: true, value: { count: details?.count, candidates: details?.candidates } } : { met: false, pending: `${String(details?.count ?? 'several')} ${what} are there` };
+  if (code === 'AMBIGUOUS_TARGET')
+    return c.condition === 'ui.present'
+      ? { met: true, value: { count: details?.count, candidates: details?.candidates } }
+      : { met: false, pending: `${String(details?.count ?? 'several')} ${what} are there` };
   if (code === 'TARGET_NOT_FOUND') {
-    if (c.condition === 'ui.present') return { met: false, pending: `no ${what} is there${details?.preview && details.preview !== 'ready' ? ` (the preview is ${String(details.preview)})` : ''}` };
+    if (c.condition === 'ui.present')
+      return {
+        met: false,
+        pending: `no ${what} is there${details?.preview && details.preview !== 'ready' ? ` (the preview is ${String(details.preview)})` : ''}`
+      };
     // A search whose scope includes the preview proves nothing while the preview is loading, or when it cannot say.
-    if (searchesPreview && details?.preview !== 'ready' && details?.preview !== 'absent') return { met: false, pending: details?.preview === 'loading' ? 'the preview is still loading, so it has not been searched' : 'the search could not say whether the preview was searched' };
+    if (searchesPreview && details?.preview !== 'ready' && details?.preview !== 'absent')
+      return {
+        met: false,
+        pending:
+          details?.preview === 'loading'
+            ? 'the preview is still loading, so it has not been searched'
+            : 'the search could not say whether the preview was searched'
+      };
     return { met: true, value: { count: 0 } };
   }
   return { met: false, pending: `the search could not be completed: ${s.error.message}` };
@@ -397,7 +514,13 @@ interface Walk {
  * Every plain file under `root/rel`, never through a link, in path order: bounded by the entries visited (folders
  * count too) and per folder, and stopped when `signal` aborts. What it could not read makes it incomplete.
  */
-async function walkFiles(root: string, rel: string, keep: (name: string) => boolean, maxFiles: number, signal?: AbortSignal): Promise<Walk> {
+async function walkFiles(
+  root: string,
+  rel: string,
+  keep: (name: string) => boolean,
+  maxFiles: number,
+  signal?: AbortSignal
+): Promise<Walk> {
   const out: Walk = { files: [], complete: true, skipped: [] };
   let visits = 0;
   const walk = async (dirRel: string): Promise<void> => {
@@ -435,7 +558,8 @@ async function walkFiles(root: string, rel: string, keep: (name: string) => bool
       } else if (e.isDirectory()) {
         await walk(child);
         if (!out.complete && (visits > WALK_LIMITS.visits || out.files.length >= maxFiles)) return;
-      } else if (e.isFile() && keep(e.name)) out.files.push({ file: child, bytes: (await lstat(join(root, child)).catch(() => null))?.size ?? 0 });
+      } else if (e.isFile() && keep(e.name))
+        out.files.push({ file: child, bytes: (await lstat(join(root, child)).catch(() => null))?.size ?? 0 });
     }
   };
   if (await noLinks(root, rel)) await walk(rel);
@@ -451,7 +575,15 @@ async function walkFiles(root: string, rel: string, keep: (name: string) => bool
 // ---------------------------------------------------------------------------
 
 /** Limits on reading a project's documents: one byte budget for the summary and the search together. */
-export const DOC_LIMITS = { files: 2000, fileBytes: 4 * 1024 * 1024, totalBytes: 64 * 1024 * 1024, pages: 200, matches: 50, excerpt: 60, text: 200 };
+export const DOC_LIMITS = {
+  files: 2000,
+  fileBytes: 4 * 1024 * 1024,
+  totalBytes: 64 * 1024 * 1024,
+  pages: 200,
+  matches: 50,
+  excerpt: 60,
+  text: 200
+};
 
 export interface DocMatch {
   /** The document, relative to the project folder. */
@@ -493,7 +625,8 @@ function findInJson(v: unknown, text: string, file: string, out: DocMatch[], lim
     for (let i = 0; i < v.length; i++) if (findInJson(v[i], text, file, out, limit, [...path, String(i)])) return true;
     return false;
   }
-  if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (findInJson(x, text, file, out, limit, [...path, k])) return true;
+  if (v && typeof v === 'object')
+    for (const [k, x] of Object.entries(v)) if (findInJson(x, text, file, out, limit, [...path, k])) return true;
   return false;
 }
 
@@ -542,7 +675,13 @@ export async function readProjectDocs(dir: string, opts: { find?: string; signal
     }
     const id = typeof p.id === 'string' ? p.id : f.file.slice('siteorigin/pages/'.length).replace(/\.json$/, '');
     // A route is kept whole (to the length any page could have): it is what a client hands back to preview.ready.
-    pages.push({ id: cut(id), title: str(p.title) ?? '', route: typeof p.route === 'string' ? cut(p.route, 2000) : '', home: id === homePageId, draft: p.draft === true });
+    pages.push({
+      id: cut(id),
+      title: str(p.title) ?? '',
+      route: typeof p.route === 'string' ? cut(p.route, 2000) : '',
+      home: id === homePageId,
+      draft: p.draft === true
+    });
   }
   pages.sort((a, b) => (a.home === b.home ? (a.route < b.route ? -1 : a.route > b.route ? 1 : 0) : a.home ? -1 : 1));
   const out: ProjectDocs = {
@@ -578,7 +717,14 @@ export async function readProjectDocs(dir: string, opts: { find?: string; signal
         break;
       }
     }
-    out.find = { text: opts.find, matches, more, files: files.length, complete, ...(skipped.length ? { skipped: skipped.slice(0, 20) } : {}) };
+    out.find = {
+      text: opts.find,
+      matches,
+      more,
+      files: files.length,
+      complete,
+      ...(skipped.length ? { skipped: skipped.slice(0, 20) } : {})
+    };
   }
   return out;
 }
@@ -587,10 +733,36 @@ export async function readProjectDocs(dir: string, opts: { find?: string; signal
 // Exported files
 // ---------------------------------------------------------------------------
 
-export const EXPORT_LIMITS = { files: 5000, listed: 200, fileBytes: 2 * 1024 * 1024, totalBytes: 64 * 1024 * 1024, matches: 50, text: 8 * 1024 };
+export const EXPORT_LIMITS = {
+  files: 5000,
+  listed: 200,
+  fileBytes: 2 * 1024 * 1024,
+  totalBytes: 64 * 1024 * 1024,
+  matches: 50,
+  text: 8 * 1024
+};
 
 /** Files read as text when searched; anything else is listed but not read. */
-const TEXT_EXT = new Set(['.html', '.htm', '.css', '.js', '.mjs', '.cjs', '.json', '.txt', '.xml', '.svg', '.md', '.webmanifest', '.svelte', '.ts', '.toml', '.yml', '.yaml', '.csv']);
+const TEXT_EXT = new Set([
+  '.html',
+  '.htm',
+  '.css',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.json',
+  '.txt',
+  '.xml',
+  '.svg',
+  '.md',
+  '.webmanifest',
+  '.svelte',
+  '.ts',
+  '.toml',
+  '.yml',
+  '.yaml',
+  '.csv'
+]);
 
 export interface ExportMatch {
   /** The file, relative to the inspected folder (or its own name). */
@@ -628,10 +800,22 @@ export interface InspectArgs {
 
 export function parseInspectArgs(args: Record<string, unknown> | undefined): InspectArgs {
   const a = args ?? {};
-  for (const k of Object.keys(a)) if (!['path', 'find', 'file', 'read'].includes(k)) throw new DriverError('BAD_REQUEST', `exports.inspect does not take "${k.slice(0, 100)}".`);
-  if (typeof a.path !== 'string' || !a.path) throw new DriverError('BAD_REQUEST', '"path" is a session path in exports/, such as "exports/my-site-site".');
-  if (a.find !== undefined && (typeof a.find !== 'string' || !a.find)) throw new DriverError('BAD_REQUEST', '"find" is the text to look for.');
-  if (a.file !== undefined && (typeof a.file !== 'string' || !a.file || isAbsolute(a.file) || /^[A-Za-z]:/.test(a.file) || a.file.split(/[\\/]/).some((p) => p === '..' || p === '.'))) throw new DriverError('BAD_REQUEST', '"file" is a path inside the folder, such as "index.html".');
+  for (const k of Object.keys(a))
+    if (!['path', 'find', 'file', 'read'].includes(k))
+      throw new DriverError('BAD_REQUEST', `exports.inspect does not take "${k.slice(0, 100)}".`);
+  if (typeof a.path !== 'string' || !a.path)
+    throw new DriverError('BAD_REQUEST', '"path" is a session path in exports/, such as "exports/my-site-site".');
+  if (a.find !== undefined && (typeof a.find !== 'string' || !a.find))
+    throw new DriverError('BAD_REQUEST', '"find" is the text to look for.');
+  if (
+    a.file !== undefined &&
+    (typeof a.file !== 'string' ||
+      !a.file ||
+      isAbsolute(a.file) ||
+      /^[A-Za-z]:/.test(a.file) ||
+      a.file.split(/[\\/]/).some((p) => p === '..' || p === '.'))
+  )
+    throw new DriverError('BAD_REQUEST', '"file" is a path inside the folder, such as "index.html".');
   if (a.read !== undefined && typeof a.read !== 'boolean') throw new DriverError('BAD_REQUEST', '"read" is true or false.');
   return a as unknown as InspectArgs;
 }
@@ -662,7 +846,8 @@ export async function inspectExport(areas: Record<Area, string>, args: InspectAr
   const logical = toSessionPath(areas, base) ?? args.path;
   // Named, it is the place it resolved to with no link on the way: an alias of another export is not inspected.
   const named = isAbsolute(args.path) ? resolve(args.path) : resolve(areas.exports, ...args.path.split(/[\\/]/).slice(1));
-  if (named !== base || !(await noLinks(exportsRoot, rel))) throw new DriverError('BAD_REQUEST', `${args.path} leads through a link; only files the export wrote are inspected.`);
+  if (named !== base || !(await noLinks(exportsRoot, rel)))
+    throw new DriverError('BAD_REQUEST', `${args.path} leads through a link; only files the export wrote are inspected.`);
   const s = await lstat(base).catch(() => null);
   if (!s) throw new DriverError('TARGET_NOT_FOUND', `There is nothing at ${logical}.`, { details: { path: logical } });
   const one = async (fileRel: string, name: string): Promise<ExportInspection> => {
@@ -674,10 +859,22 @@ export async function inspectExport(areas: Record<Area, string>, args: InspectAr
     }
     if (buf === 'too-large') {
       const bytes = (await lstat(join(exportsRoot, fileRel)).catch(() => null))?.size;
-      return { path: logical, type: 'file', ...(bytes !== undefined ? { bytes } : {}), ...(args.find !== undefined ? { find: { text: args.find, matches: [], more: false, searched: 0, complete: false, skipped: [`${name} (too large to read)`] } } : {}) };
+      return {
+        path: logical,
+        type: 'file',
+        ...(bytes !== undefined ? { bytes } : {}),
+        ...(args.find !== undefined
+          ? { find: { text: args.find, matches: [], more: false, searched: 0, complete: false, skipped: [`${name} (too large to read)`] } }
+          : {})
+      };
     }
     const text = isText(name, buf.subarray(0, 8192)) ? buf.toString('utf8') : null;
-    const out: ExportInspection = { path: logical, type: 'file', bytes: buf.length, sha256: createHash('sha256').update(buf).digest('hex') };
+    const out: ExportInspection = {
+      path: logical,
+      type: 'file',
+      bytes: buf.length,
+      sha256: createHash('sha256').update(buf).digest('hex')
+    };
     if (args.read && text !== null) {
       out.text = text.slice(0, EXPORT_LIMITS.text);
       if (text.length > EXPORT_LIMITS.text) out.truncated = true;
@@ -685,7 +882,14 @@ export async function inspectExport(areas: Record<Area, string>, args: InspectAr
     if (args.find !== undefined) {
       const matches: ExportMatch[] = [];
       const more = text !== null && findInText(text, args.find, name, matches, EXPORT_LIMITS.matches);
-      out.find = { text: args.find, matches, more, searched: text === null ? 0 : 1, complete: text !== null, ...(text === null ? { skipped: [`${name} (not text)`] } : {}) };
+      out.find = {
+        text: args.find,
+        matches,
+        more,
+        searched: text === null ? 0 : 1,
+        complete: text !== null,
+        ...(text === null ? { skipped: [`${name} (not text)`] } : {})
+      };
     }
     return out;
   };
@@ -703,7 +907,13 @@ export async function inspectExport(areas: Record<Area, string>, args: InspectAr
   const strip = (f: string) => (rel ? f.slice(rel.length + 1) : f);
   const files = walked.files.map((f) => ({ file: strip(f.file), bytes: f.bytes }));
   const skipped = walked.skipped.map(strip);
-  const out: ExportInspection = { path: logical, type: 'folder', files: files.length, listed: files.slice(0, EXPORT_LIMITS.listed), complete: walked.complete };
+  const out: ExportInspection = {
+    path: logical,
+    type: 'folder',
+    files: files.length,
+    listed: files.slice(0, EXPORT_LIMITS.listed),
+    complete: walked.complete
+  };
   if (args.find !== undefined) {
     const matches: ExportMatch[] = [];
     const notRead: string[] = [...skipped];
@@ -714,7 +924,10 @@ export async function inspectExport(areas: Record<Area, string>, args: InspectAr
     for (const f of files) {
       if (!TEXT_EXT.has(extname(f.file).toLowerCase())) continue;
       if (signal?.aborted) throw new DriverError('TIMEOUT', 'The request ran out of time.');
-      const buf = total + f.bytes > EXPORT_LIMITS.totalBytes ? 'too-large' : await readPlain(exportsRoot, rel ? `${rel}/${f.file}` : f.file, EXPORT_LIMITS.fileBytes);
+      const buf =
+        total + f.bytes > EXPORT_LIMITS.totalBytes
+          ? 'too-large'
+          : await readPlain(exportsRoot, rel ? `${rel}/${f.file}` : f.file, EXPORT_LIMITS.fileBytes);
       if (buf === 'too-large' || buf === null) {
         complete = false;
         notRead.push(`${f.file} (${buf === null ? 'changed or reached through a link' : 'too large to read'})`);

@@ -7,7 +7,19 @@
 import { useLayoutEffect, useRef } from 'react';
 import { perfMarkAtCommit } from '../lib/perf';
 
-export function KeptPage({ bitmap, width, height, zoom, route }: { bitmap: ImageBitmap; width: number; height: number; zoom: number; route: string }) {
+export function KeptPage({
+  bitmap,
+  width,
+  height,
+  zoom,
+  route
+}: {
+  bitmap: ImageBitmap;
+  width: number;
+  height: number;
+  zoom: number;
+  route: string;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   // Drawn in the commit that mounts it, before the browser paints: never a frame with the box and no picture in it.
   useLayoutEffect(() => {

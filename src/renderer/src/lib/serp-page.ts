@@ -12,7 +12,8 @@ export const PHONE_BEZEL = 8;
 export const serpColumnWidth = (device: SerpDevice): number => SERP_LAYOUT[device].titleLine;
 
 /** The whole of what is drawn: the column and its margins, and on a phone the frame around them. */
-export const serpPageWidth = (device: SerpDevice): number => serpColumnWidth(device) + 2 * SERP_MARGIN + (device === 'mobile' ? 2 * PHONE_BEZEL : 0);
+export const serpPageWidth = (device: SerpDevice): number =>
+  serpColumnWidth(device) + 2 * SERP_MARGIN + (device === 'mobile' ? 2 * PHONE_BEZEL : 0);
 
 /**
  * How far the page is scaled to show whole in `available` pixels: its real size wherever there is room, never larger.

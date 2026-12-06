@@ -24,7 +24,14 @@ const NOT_A_PICTURE = 'it is not a JPEG, PNG, WebP, GIF, AVIF or SVG picture';
 const LOCAL = 'its address leads to this computer or the local network, which is never read';
 
 /** The extension the importer knows each type by. */
-const EXTENSIONS: Readonly<Record<string, string>> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif', 'image/svg+xml': '.svg' };
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+  'image/svg+xml': '.svg'
+};
 /** What a server that does not know the type of its own file says. */
 const UNSAID = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
 
@@ -95,7 +102,12 @@ const isElsewhere = (address: string): boolean => {
   return isProxied(address) || !near.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
 };
 
-const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = { gzip: createGunzip, 'x-gzip': createGunzip, deflate: createInflate, br: createBrotliDecompress };
+const DECODERS: Readonly<Record<string, () => NodeJS.ReadWriteStream>> = {
+  gzip: createGunzip,
+  'x-gzip': createGunzip,
+  deflate: createInflate,
+  br: createBrotliDecompress
+};
 
 /**
  * A `fetch` of one address, following no redirect, that looks its name up as it connects and connects only where every
@@ -115,7 +127,8 @@ export const createGuardedFetch =
           (found) => {
             const all = found.map((a) => ({ address: a.address, family: isIP(a.address) }));
             const usable = opts.family === 4 || opts.family === 6 ? all.filter((a) => a.family === opts.family) : all;
-            if (!usable.length || !all.every((a) => a.family && allowed(a.address))) return cb(new Error('its address is not one to connect to'), '', 4);
+            if (!usable.length || !all.every((a) => a.family && allowed(a.address)))
+              return cb(new Error('its address is not one to connect to'), '', 4);
             if (opts.all) cb(null, usable);
             else cb(null, usable[0].address, usable[0].family);
           },
@@ -126,7 +139,11 @@ export const createGuardedFetch =
         agent: false,
         lookup,
         signal: init?.signal ?? undefined,
-        headers: { accept: 'image/avif,image/webp,image/svg+xml,image/*;q=0.9,*/*;q=0.5', 'accept-encoding': 'identity', 'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)' }
+        headers: {
+          accept: 'image/avif,image/webp,image/svg+xml,image/*;q=0.9,*/*;q=0.5',
+          'accept-encoding': 'identity',
+          'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)'
+        }
       });
       req.on('error', fail);
       // A server that answers by changing the protocol sends no picture, and no reply either.
@@ -179,7 +196,10 @@ function failure(url: string, e: unknown): string {
  * Download the picture at `url`, named `fileName` or as its address names it. Settles as soon as `signal` aborts or its
  * time is up, even while its host's address is still being looked up.
  */
-export async function downloadRemoteImage(url: string, opts: { signal: AbortSignal; fileName?: string; fetchImage?: ImageFetcher; timeoutMs?: number }): Promise<RemoteImage> {
+export async function downloadRemoteImage(
+  url: string,
+  opts: { signal: AbortSignal; fileName?: string; fetchImage?: ImageFetcher; timeoutMs?: number }
+): Promise<RemoteImage> {
   const problem = remoteImageAddressProblem(url);
   if (problem) return { ok: false, message: problem };
   const fetchImage = opts.fetchImage ?? platformFetchImage;

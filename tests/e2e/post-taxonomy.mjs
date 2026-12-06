@@ -40,12 +40,39 @@ step('six posts, enough to show the sidebar filters');
 await apply(
   [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, body: ['A bigger kiln.'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_glaze', title: 'Glaze night', publishedAt: '2026-03-10', draft: false, body: ['Mix your own.'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_plans', title: 'Studio plans', publishedAt: '2026-05-01', body: ['Not yet.'] },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_kiln',
+      title: 'New kiln',
+      publishedAt: '2026-04-01',
+      draft: false,
+      body: ['A bigger kiln.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_glaze',
+      title: 'Glaze night',
+      publishedAt: '2026-03-10',
+      draft: false,
+      body: ['Mix your own.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_plans',
+      title: 'Studio plans',
+      publishedAt: '2026-05-01',
+      body: ['Not yet.']
+    },
     ...unfiled.map((title, index) => ({
-      type: 'entry.create', collectionId: 'posts', entryId: `en_unfiled${index}`, title,
-      publishedAt: `2026-02-0${3 - index}`, draft: true
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: `en_unfiled${index}`,
+      title,
+      publishedAt: `2026-02-0${3 - index}`,
+      draft: true
     }))
   ],
   'Start the blog'
@@ -58,15 +85,27 @@ await openTerms();
 for (const name of ['Studio news', 'Craft']) {
   await manager.getByLabel('New category name').fill(name);
   await manager.getByRole('button', { name: 'Add category' }).click();
-  await eventually(async () => assert.equal(await manager.getByLabel('New category name').inputValue(), '', `“${name}” is added and the field cleared`));
+  await eventually(async () =>
+    assert.equal(await manager.getByLabel('New category name').inputValue(), '', `“${name}” is added and the field cleared`)
+  );
 }
-await eventually(() => assert.deepEqual(categories(), { 'studio-news': { label: 'Studio news' }, craft: { label: 'Craft' } }, 'each category takes an address from its name'));
+await eventually(() =>
+  assert.deepEqual(
+    categories(),
+    { 'studio-news': { label: 'Studio news' }, craft: { label: 'Craft' } },
+    'each category takes an address from its name'
+  )
+);
 await manager.getByRole('tab', { name: 'Tags' }).click();
 await manager.getByLabel('New tag name').fill('Glaze');
 await manager.getByRole('button', { name: 'Add tag' }).click();
 await eventually(() => assert.deepEqual(collectionFile().taxonomies.tags.terms, { glaze: { label: 'Glaze' } }));
 await manager.getByRole('tab', { name: 'Categories' }).click();
-assert.match(await manager.locator('.term-row[data-term="studio-news"] .term-meta').innerText(), /^0 posts · \/blog\/category\/studio-news\/$/, 'a category shows how many posts it is on and its archive address');
+assert.match(
+  await manager.locator('.term-row[data-term="studio-news"] .term-meta').innerText(),
+  /^0 posts · \/blog\/category\/studio-news\/$/,
+  'a category shows how many posts it is on and its archive address'
+);
 await manager.getByRole('button', { name: 'Done' }).click();
 
 step('a post filed under a category and two tags in the writer, one tag added as it is typed');
@@ -76,27 +115,51 @@ await win.locator('.post-details:not(.post-seo, .post-translations) .section-hea
 const writerCategories = win.locator('.post-terms[data-taxonomy="categories"]');
 const writerTags = win.locator('.post-terms[data-taxonomy="tags"]');
 await writerCategories.getByLabel('Studio news').check();
-await eventually(() => assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'] }, 'the post is filed under the category'));
+await eventually(() =>
+  assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'] }, 'the post is filed under the category')
+);
 await writerTags.getByLabel('Glaze').check();
 await writerTags.getByLabel('Add a tag to this post').fill('Firing');
 await writerTags.getByLabel('Add a tag to this post').press('Enter');
-await eventually(() => assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'], tags: ['glaze', 'firing'] }, 'and under both tags, the new one added on the way'));
+await eventually(() =>
+  assert.deepEqual(
+    entryFile('en_kiln').terms,
+    { categories: ['studio-news'], tags: ['glaze', 'firing'] },
+    'and under both tags, the new one added on the way'
+  )
+);
 await eventually(async () => assert.equal(await writerTags.getByLabel('Firing').isChecked(), true, 'the new tag is ticked'));
 assert.equal(collectionFile().taxonomies.tags.terms.firing.label, 'Firing');
 const detailsHeading = win.locator('[data-section="post-details"] .section-head');
 await detailsHeading.click();
-await eventually(async () => assert.match(await detailsHeading.locator('.scope').innerText(), /Studio news$/, 'the collapsed details name its category'));
+await eventually(async () =>
+  assert.match(await detailsHeading.locator('.scope').innerText(), /Studio news$/, 'the collapsed details name its category')
+);
 await detailsHeading.click();
 await win.screenshot({ path: join(SHOTS, 'post-taxonomy-writer.png') });
 await writerTags.getByLabel('Glaze').uncheck();
-await eventually(() => assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'], tags: ['firing'] }, 'unticking takes the post out of the tag'));
+await eventually(() =>
+  assert.deepEqual(entryFile('en_kiln').terms, { categories: ['studio-news'], tags: ['firing'] }, 'unticking takes the post out of the tag')
+);
 await writerTags.getByLabel('Glaze').check();
 await eventually(() => assert.deepEqual(entryFile('en_kiln').terms.tags, ['firing', 'glaze']));
 // Opened again, the post shows what it is filed under.
 await win.locator('.post-row[data-post="en_glaze"] ').click({ position: { x: 48, y: 12 } });
-await eventually(async () => assert.equal(await win.locator('.post-terms[data-taxonomy="categories"]').getByLabel('Studio news').isChecked(), false, 'another post is not filed under it'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator('.post-terms[data-taxonomy="categories"]').getByLabel('Studio news').isChecked(),
+    false,
+    'another post is not filed under it'
+  )
+);
 await win.locator('.post-row[data-post="en_kiln"] ').click({ position: { x: 48, y: 12 } });
-await eventually(async () => assert.equal(await win.locator('.post-terms[data-taxonomy="categories"]').getByLabel('Studio news').isChecked(), true, 'the post shows its category when opened again'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator('.post-terms[data-taxonomy="categories"]').getByLabel('Studio news').isChecked(),
+    true,
+    'the post shows its category when opened again'
+  )
+);
 
 step('the draft filed under the same category, the other post under another, and a list on Home that chooses the category by name');
 await apply(
@@ -108,7 +171,17 @@ await apply(
 );
 const s0 = await snapshot();
 const home = s0.state.site.homePageId;
-const inserted = await apply([{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.posts', props: { category: 'Studio news', heading: 'Studio news' } }], 'Latest news');
+const inserted = await apply(
+  [
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: home },
+      componentId: 'blog.posts',
+      props: { category: 'Studio news', heading: 'Studio news' }
+    }
+  ],
+  'Latest news'
+);
 const gridId = inserted.results[0].nodeId;
 
 step('the list narrowed by category, by Published or Drafts, and by its words');
@@ -126,7 +199,13 @@ await eventually(async () => assert.deepEqual(await titles(), ['New kiln'], 'its
 await win.getByLabel('Find a post by its words, groupings or fields').fill('glaze');
 await eventually(async () => assert.deepEqual(await titles(), ['New kiln'], 'a post is found by its tag, inside the category only'));
 await win.getByLabel('Find a post by its words, groupings or fields').fill('night');
-await eventually(async () => assert.match(await win.locator('.posts-panel .posts-none').innerText(), /No post matches these filters\./, 'a post outside the category is not found'));
+await eventually(async () =>
+  assert.match(
+    await win.locator('.posts-panel .posts-none').innerText(),
+    /No post matches these filters\./,
+    'a post outside the category is not found'
+  )
+);
 await win.getByLabel('Find a post by its words, groupings or fields').fill('');
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
 await byCategory.selectOption({ label: 'Craft' });
@@ -141,25 +220,47 @@ step('the category renamed: its address, its posts and the list on Home follow i
 await openTerms();
 await manager.getByRole('button', { name: 'Rename “Studio news”' }).click();
 await manager.getByLabel('New name for “Studio news”').fill('Workshop news');
-await eventually(async () => assert.match(await manager.locator('.term-moves').innerText(), /from \/blog\/category\/studio-news\/ to \/blog\/category\/workshop-news\//, 'the move of its archive is said before it is saved'));
+await eventually(async () =>
+  assert.match(
+    await manager.locator('.term-moves').innerText(),
+    /from \/blog\/category\/studio-news\/ to \/blog\/category\/workshop-news\//,
+    'the move of its archive is said before it is saved'
+  )
+);
 await manager.getByRole('button', { name: 'Save name' }).click();
 await eventually(() => {
-  assert.deepEqual(categories(), { 'workshop-news': { label: 'Workshop news' }, craft: { label: 'Craft' } }, 'the category has its new name and address, in its place');
+  assert.deepEqual(
+    categories(),
+    { 'workshop-news': { label: 'Workshop news' }, craft: { label: 'Craft' } },
+    'the category has its new name and address, in its place'
+  );
   assert.deepEqual(entryFile('en_kiln').terms.categories, ['workshop-news']);
   assert.deepEqual(entryFile('en_plans').terms.categories, ['workshop-news'], 'drafts follow it too');
 });
-await eventually(async () => assert.match(await manager.locator('.term-row[data-term="workshop-news"] .term-meta').innerText(), /^2 posts · \/blog\/category\/workshop-news\/$/, 'the manager counts its posts at its new address'));
+await eventually(async () =>
+  assert.match(
+    await manager.locator('.term-row[data-term="workshop-news"] .term-meta').innerText(),
+    /^2 posts · \/blog\/category\/workshop-news\/$/,
+    'the manager counts its posts at its new address'
+  )
+);
 const s1 = await snapshot();
 assert.equal(s1.state.pages[home].nodes[gridId].props.category, 'workshop-news', 'the list on Home still chooses it');
 await manager.getByRole('button', { name: 'Done' }).click();
-await eventually(async () => assert.equal(await byCategory.inputValue(), 'categories/workshop-news', 'the list’s filter follows the rename'));
+await eventually(async () =>
+  assert.equal(await byCategory.inputValue(), 'categories/workshop-news', 'the list’s filter follows the rename')
+);
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
 assert.equal(await byCategory.locator('option:checked').innerText(), 'Workshop news');
 
 step('Undo takes the whole rename back at once, and Redo makes it again');
 assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
 await eventually(() => {
-  assert.deepEqual(categories(), { 'studio-news': { label: 'Studio news' }, craft: { label: 'Craft' } }, 'the old name and address are back');
+  assert.deepEqual(
+    categories(),
+    { 'studio-news': { label: 'Studio news' }, craft: { label: 'Craft' } },
+    'the old name and address are back'
+  );
   assert.deepEqual(entryFile('en_kiln').terms.categories, ['studio-news']);
   assert.deepEqual(entryFile('en_plans').terms.categories, ['studio-news']);
 });
@@ -180,12 +281,20 @@ await openTerms();
 const blockedDelete = manager.getByRole('button', { name: 'Delete “Workshop news”' });
 assert.equal(await blockedDelete.getAttribute('aria-disabled'), 'true', 'the category used by a list cannot be deleted');
 const reason = await blockedDelete.getAttribute('aria-describedby');
-assert.match(await win.locator(`[id="${reason}"]`).innerText(), /“Posts” in Home lists posts by it\. Choose something else there to delete it\./, 'the list choosing it is named');
+assert.match(
+  await win.locator(`[id="${reason}"]`).innerText(),
+  /“Posts” in Home lists posts by it\. Choose something else there to delete it\./,
+  'the list choosing it is named'
+);
 assert.ok(Object.hasOwn(categories(), 'workshop-news'), 'and the category stays');
 await manager.getByRole('button', { name: 'Delete “Craft”' }).click();
 const confirm = win.getByRole('dialog', { name: 'Delete this category?' });
 await confirm.waitFor();
-assert.match(await confirm.innerText(), /1 post is filed under it\. It stays, without this category\./, 'the count of posts it is on is said first');
+assert.match(
+  await confirm.innerText(),
+  /1 post is filed under it\. It stays, without this category\./,
+  'the count of posts it is on is said first'
+);
 await confirm.getByRole('button', { name: 'Cancel' }).click();
 assert.ok(Object.hasOwn(categories(), 'craft'), 'Cancel keeps it');
 await manager.getByRole('button', { name: 'Delete “Craft”' }).click();

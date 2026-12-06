@@ -54,9 +54,20 @@ export function isCellValue(f: ListFieldCellSchema, v: unknown): boolean {
     case 'enum':
       return typeof v === 'string' && Array.isArray(f.options) && f.options.some((o) => o?.value === v);
     case 'image':
-      return !!v && typeof v === 'object' && !Array.isArray(v) && ((v as { assetId?: unknown }).assetId === null || typeof (v as { assetId?: unknown }).assetId === 'string');
+      return (
+        !!v &&
+        typeof v === 'object' &&
+        !Array.isArray(v) &&
+        ((v as { assetId?: unknown }).assetId === null || typeof (v as { assetId?: unknown }).assetId === 'string')
+      );
     case 'link':
-      return !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { type?: unknown }).type === 'string' && typeof (v as { target?: unknown }).target === 'string';
+      return (
+        !!v &&
+        typeof v === 'object' &&
+        !Array.isArray(v) &&
+        typeof (v as { type?: unknown }).type === 'string' &&
+        typeof (v as { target?: unknown }).target === 'string'
+      );
     case 'richtext':
       return Array.isArray(v);
     case 'audio':
@@ -124,19 +135,31 @@ export interface ListCell {
  * moved to another page changes the entry. A cell a row leaves out, or holds damaged, reads its default, which the
  * field holds once (listCellDefaults).
  */
-export function listFieldCells(f: Pick<ListFieldSchema, 'fields'>, value: unknown, types: readonly ListFieldCellSchema['type'][] = REFERENCE_CELL_TYPES): ListCell[] {
-  const fields = Object.entries(f?.fields && typeof f.fields === 'object' ? f.fields : {}).filter(([, cell]) => !!cell && typeof cell === 'object' && types.includes(cell.type));
+export function listFieldCells(
+  f: Pick<ListFieldSchema, 'fields'>,
+  value: unknown,
+  types: readonly ListFieldCellSchema['type'][] = REFERENCE_CELL_TYPES
+): ListCell[] {
+  const fields = Object.entries(f?.fields && typeof f.fields === 'object' ? f.fields : {}).filter(
+    ([, cell]) => !!cell && typeof cell === 'object' && types.includes(cell.type)
+  );
   if (!fields.length) return [];
   const out: ListCell[] = [];
   storedRows(value).forEach((row, index) => {
-    for (const [key, cell] of fields) if (Object.hasOwn(row, key) && isCellValue(cell, row[key])) out.push({ rowId: row.id as string, index, key, cell, value: row[key] });
+    for (const [key, cell] of fields)
+      if (Object.hasOwn(row, key) && isCellValue(cell, row[key])) out.push({ rowId: row.id as string, index, key, cell, value: row[key] });
   });
   return out;
 }
 
 /** The cells of a list field of the kinds `types` names (by default REFERENCE_CELL_TYPES), each with its name: whose default the field holds once for every row that leaves the cell out. */
-export function listCellDefaults(f: Pick<ListFieldSchema, 'fields'>, types: readonly ListFieldCellSchema['type'][] = REFERENCE_CELL_TYPES): Array<[key: string, cell: ListFieldCellSchema]> {
-  return Object.entries(f?.fields && typeof f.fields === 'object' ? f.fields : {}).filter(([, cell]) => !!cell && typeof cell === 'object' && types.includes(cell.type));
+export function listCellDefaults(
+  f: Pick<ListFieldSchema, 'fields'>,
+  types: readonly ListFieldCellSchema['type'][] = REFERENCE_CELL_TYPES
+): Array<[key: string, cell: ListFieldCellSchema]> {
+  return Object.entries(f?.fields && typeof f.fields === 'object' ? f.fields : {}).filter(
+    ([, cell]) => !!cell && typeof cell === 'object' && types.includes(cell.type)
+  );
 }
 
 /** A cell of a row as authors find it: `Questions › Question 2 › Guide`. */
@@ -150,11 +173,15 @@ export function listCellLabel(f: Pick<ListFieldSchema, 'label' | 'itemLabel'>, c
  * the library pictures its picture cells show, the library recordings its recording cells play, and the links of its
  * link cells and of the text of its rich text cells. Read only: each is a copy.
  */
-export function listFieldReferences(f: Pick<ListFieldSchema, 'fields'>, value: unknown): { pictures: string[]; recordings: string[]; links: LinkValue[] } {
+export function listFieldReferences(
+  f: Pick<ListFieldSchema, 'fields'>,
+  value: unknown
+): { pictures: string[]; recordings: string[]; links: LinkValue[] } {
   const out = { pictures: [] as string[], recordings: [] as string[], links: [] as LinkValue[] };
   const cells = listCellDefaults(f);
   const link = (l: unknown) => {
-    if (l && typeof l === 'object' && typeof (l as LinkValue).type === 'string' && typeof (l as LinkValue).target === 'string') out.links.push(l as LinkValue);
+    if (l && typeof l === 'object' && typeof (l as LinkValue).type === 'string' && typeof (l as LinkValue).target === 'string')
+      out.links.push(l as LinkValue);
   };
   for (const row of listFieldRows(f, value))
     for (const [k, cell] of cells) {
@@ -167,7 +194,9 @@ export function listFieldReferences(f: Pick<ListFieldSchema, 'fields'>, value: u
         if (id) out.recordings.push(id);
       } else if (cell.type === 'link') link(v);
       else if (cell.type === 'richtext')
-        for (const b of listCellText(v)) for (const run of spanRuns(b)) if (Array.isArray(run)) for (const span of run) if (span && typeof span === 'object') link(span.link);
+        for (const b of listCellText(v))
+          for (const run of spanRuns(b))
+            if (Array.isArray(run)) for (const span of run) if (span && typeof span === 'object') link(span.link);
     }
   return out;
 }

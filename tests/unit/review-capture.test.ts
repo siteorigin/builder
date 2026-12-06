@@ -7,7 +7,15 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const env = vi.hoisted(() => ({ windows: [] as FakeWindow[], steps: [] as string[], cleared: 0, clearing: 0, overlapped: false, clearMs: 5, requests: [] as Array<(details: { resourceType: string; url: string }, done: (r: { cancel: boolean }) => void) => void> }));
+const env = vi.hoisted(() => ({
+  windows: [] as FakeWindow[],
+  steps: [] as string[],
+  cleared: 0,
+  clearing: 0,
+  overlapped: false,
+  clearMs: 5,
+  requests: [] as Array<(details: { resourceType: string; url: string }, done: (r: { cancel: boolean }) => void) => void>
+}));
 
 interface FakeWindow {
   options: Record<string, unknown>;
@@ -79,7 +87,11 @@ vi.mock('electron', () => {
               return { frameId: 'main' };
             }
             case 'Runtime.evaluate':
-              return { result: { value: String(params.expression).includes('backgrounds') ? { broken: [], fontErrors: [], fonts: 'loaded' } : true } };
+              return {
+                result: {
+                  value: String(params.expression).includes('backgrounds') ? { broken: [], fontErrors: [], fonts: 'loaded' } : true
+                }
+              };
             case 'Page.getLayoutMetrics':
               return { cssContentSize: { height: 50 }, contentSize: { height: 50 } };
             case 'Page.captureScreenshot':
@@ -99,7 +111,12 @@ vi.mock('electron', () => {
       this.destroyed = true;
     };
   }
-  const ses = { setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined, on: () => undefined, webRequest: { onBeforeRequest: (l: (typeof env.requests)[number]) => void env.requests.push(l) }, clearStorageData: () => {
+  const ses = {
+    setPermissionRequestHandler: () => undefined,
+    setPermissionCheckHandler: () => undefined,
+    on: () => undefined,
+    webRequest: { onBeforeRequest: (l: (typeof env.requests)[number]) => void env.requests.push(l) },
+    clearStorageData: () => {
       if (env.clearing) env.overlapped = true;
       env.clearing++;
       return new Promise<void>((r) => setTimeout(() => (env.clearing--, env.cleared++, r()), env.clearMs));
@@ -127,14 +144,21 @@ describe('the review capture window', () => {
     expect(env.windows).toHaveLength(1);
     const [w] = env.windows;
     expect(w.options).toMatchObject({ show: false, focusable: false, skipTaskbar: true, width: 390, paintWhenInitiallyHidden: true });
-    expect(w.options.webPreferences).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false, disableDialogs: true, backgroundThrottling: false });
+    expect(w.options.webPreferences).toMatchObject({
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      disableDialogs: true,
+      backgroundThrottling: false
+    });
     expect(w.openHandler?.()).toEqual({ action: 'deny' });
     expect(env.steps.slice(0, 3)).toEqual(['load about:blank', 'attach', 'Page.enable']);
     expect(env.steps).toContain('Page.captureScreenshot');
     expect(env.steps.slice(-2)).toEqual(['detach', 'destroy']);
     expect(env.cleared).toBe(1);
     // Picturing the published website is never a visit to its analytics: Fathom's script and beacons are left out (#1485).
-    const answer = (resourceType: string, url: string) => new Promise<boolean>((r) => env.requests.at(-1)!({ resourceType, url }, ({ cancel }) => r(cancel)));
+    const answer = (resourceType: string, url: string) =>
+      new Promise<boolean>((r) => env.requests.at(-1)!({ resourceType, url }, ({ cancel }) => r(cancel)));
     expect(await answer('script', 'https://cdn.usefathom.com/script.js')).toBe(true);
     expect(await answer('ping', 'https://www.google-analytics.com/g/collect')).toBe(true);
     expect(await answer('script', 'https://cdn.example/widget.js')).toBe(false);

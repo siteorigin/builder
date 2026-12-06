@@ -84,7 +84,13 @@ export function fitWithin(width: number, height: number, maxWidth: number, maxHe
   return { width: width * scale, height: height * scale };
 }
 
-const top = (width: number, ratio: number): ShareImageBox => ({ at: 'top', width, height: width / ratio, maxHeight: width / ratio, fit: 'cover' });
+const top = (width: number, ratio: number): ShareImageBox => ({
+  at: 'top',
+  width,
+  height: width / ratio,
+  maxHeight: width / ratio,
+  fit: 'cover'
+});
 const side = (size: number): ShareImageBox => ({ at: 'side', width: size, height: size, maxHeight: size, fit: 'cover' });
 
 const measured = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
@@ -105,7 +111,9 @@ export function shareCardLayout(platform: SharePlatform, picture: ShareImageSize
       return {
         ...base,
         image: side(100),
-        note: sized ? 'Under 600 × 315 pixels, Facebook shows the picture as a small thumbnail.' : 'The picture’s size isn’t known, so it is shown as a small thumbnail.'
+        note: sized
+          ? 'Under 600 × 315 pixels, Facebook shows the picture as a small thumbnail.'
+          : 'The picture’s size isn’t known, so it is shown as a small thumbnail.'
       };
     }
     case 'x': {
@@ -118,29 +126,47 @@ export function shareCardLayout(platform: SharePlatform, picture: ShareImageSize
         descriptionLines: 0,
         host: 'outside',
         overlay: true,
-        note: under(w, 300) || under(h, 157) ? 'Under 300 × 157 pixels, X may leave the picture out.' : 'With a large picture, X shows no description.'
+        note:
+          under(w, 300) || under(h, 157)
+            ? 'Under 300 × 157 pixels, X may leave the picture out.'
+            : 'With a large picture, X shows no description.'
       };
     }
     case 'linkedin': {
       const base = { width: 500, titleLines: 2, descriptionLines: 0, host: 'below', overlay: false } as const;
       if (!picture) return { ...base, image: null, note: null };
-      if (measured(w) && w >= 401) return { ...base, image: top(500, LANDSCAPE), note: 'A published post may show the picture as a small thumbnail.' };
+      if (measured(w) && w >= 401)
+        return { ...base, image: top(500, LANDSCAPE), note: 'A published post may show the picture as a small thumbnail.' };
       return {
         ...base,
         image: side(96),
-        note: measured(w) ? 'Under 401 pixels wide, LinkedIn shows the picture as a small thumbnail.' : 'The picture’s size isn’t known, so it is shown as a small thumbnail.'
+        note: measured(w)
+          ? 'Under 401 pixels wide, LinkedIn shows the picture as a small thumbnail.'
+          : 'The picture’s size isn’t known, so it is shown as a small thumbnail.'
       };
     }
     case 'messages': {
       const base = { width: 280, titleLines: 2, descriptionLines: 2, host: 'below', overlay: false } as const;
       if (!picture) return { ...base, image: null, note: null };
       if (under(w, 100) || under(h, 100)) return { ...base, image: null, note: 'Under 100 × 100 pixels, WhatsApp leaves the picture out.' };
-      if (sized && w / h > 4) return { ...base, image: side(64), note: 'WhatsApp may show a picture over four times as wide as it is tall as a thumbnail, or not at all.' };
-      if (measured(w) && w >= 300) return { ...base, image: top(280, LANDSCAPE), note: (picture.bytes ?? 0) > 600_000 ? 'Over 600 KB, WhatsApp may show the picture smaller, or not at all.' : null };
+      if (sized && w / h > 4)
+        return {
+          ...base,
+          image: side(64),
+          note: 'WhatsApp may show a picture over four times as wide as it is tall as a thumbnail, or not at all.'
+        };
+      if (measured(w) && w >= 300)
+        return {
+          ...base,
+          image: top(280, LANDSCAPE),
+          note: (picture.bytes ?? 0) > 600_000 ? 'Over 600 KB, WhatsApp may show the picture smaller, or not at all.' : null
+        };
       return {
         ...base,
         image: side(64),
-        note: measured(w) ? 'Under 300 pixels wide, WhatsApp shows the picture as a small thumbnail.' : 'The picture’s size isn’t known, so it is shown as a small thumbnail.'
+        note: measured(w)
+          ? 'Under 300 pixels wide, WhatsApp shows the picture as a small thumbnail.'
+          : 'The picture’s size isn’t known, so it is shown as a small thumbnail.'
       };
     }
     case 'chat': {

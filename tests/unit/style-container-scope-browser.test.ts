@@ -62,13 +62,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'style-container-scope',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -118,7 +123,10 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -129,7 +137,8 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
   });
 
   type Editor = { show: (s: unknown, sel: unknown) => void; project: () => ProjectState; scope: () => string; sent: EditOperation[] };
-  const show = (nodeId: string) => page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [s, { owner, instancePath: [], nodeId }] as const);
+  const show = (nodeId: string) =>
+    page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [s, { owner, instancePath: [], nodeId }] as const);
   const project = () => page.evaluate(() => (globalThis as unknown as Editor).project());
   const sent = () => page.evaluate(() => (globalThis as unknown as Editor).sent);
   const home = (p: ProjectState) => p.pages[p.site.homePageId];
@@ -180,36 +189,62 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
   it('sets, changes and clears an element’s value for a container width', async () => {
     await show('n_main');
     // Under All sizes the narrow container's value is named on its row.
-    await expect.poll(() => row('opacity').locator('.style-source').textContent()).toContain('Narrow container (under 480px wide) uses 0.5');
+    await expect
+      .poll(() => row('opacity').locator('.style-source').textContent())
+      .toContain('Narrow container (under 480px wide) uses 0.5');
     expect(await row('hidden').count()).toBe(1);
-    await scopes().getByRole('radio', { name: /^Narrow container/ }).click();
+    await scopes()
+      .getByRole('radio', { name: /^Narrow container/ })
+      .click();
     const field = row('opacity').getByRole('textbox');
     await expect.poll(() => field.inputValue()).toBe('0.5');
     // Hidden stays with the screen sizes: its row, shown under All sizes, is not offered for a container width.
     expect(await row('hidden').count()).toBe(0);
     await field.fill('0.3');
     await field.press('Enter');
-    await expect.poll(async () => home(await project()).nodes.n_main.styles).toMatchObject({ base: { opacity: 0.9 }, 'cq-narrow': { opacity: 0.3 } });
-    expect((await sent()).at(-1)).toMatchObject({ type: 'node.setStyle', nodeId: 'n_main', scope: 'cq-narrow', property: 'opacity', value: 0.3 });
+    await expect
+      .poll(async () => home(await project()).nodes.n_main.styles)
+      .toMatchObject({ base: { opacity: 0.9 }, 'cq-narrow': { opacity: 0.3 } });
+    expect((await sent()).at(-1)).toMatchObject({
+      type: 'node.setStyle',
+      nodeId: 'n_main',
+      scope: 'cq-narrow',
+      property: 'opacity',
+      value: 0.3
+    });
 
     // A width with nothing of its own shows what the previewed size gives it, and a value set there stays there.
     await scopes().getByRole('radio', { name: 'Medium container' }).click();
     await expect.poll(() => field.inputValue()).toBe('');
     expect(await field.getAttribute('placeholder')).toBe('0.9');
-    await expect.poll(() => row('opacity').locator('.style-source, .sr-only').allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Narrow container (under 480px wide) uses 0.3')]));
+    await expect
+      .poll(() => row('opacity').locator('.style-source, .sr-only').allTextContents())
+      .toEqual(expect.arrayContaining([expect.stringContaining('Narrow container (under 480px wide) uses 0.3')]));
     await field.fill('0.7');
     await field.press('Enter');
     await expect.poll(async () => home(await project()).nodes.n_main.styles?.['cq-medium']).toEqual({ opacity: 0.7 });
 
     // The row's reset clears that width alone, back to the value the previewed size shows.
-    await scopes().getByRole('radio', { name: /^Narrow container/ }).click();
-    await row('opacity').getByRole('button', { name: /^Reset Opacity on narrow container to 0\.9 from All sizes/ }).click();
+    await scopes()
+      .getByRole('radio', { name: /^Narrow container/ })
+      .click();
+    await row('opacity')
+      .getByRole('button', { name: /^Reset Opacity on narrow container to 0\.9 from All sizes/ })
+      .click();
     await expect.poll(async () => home(await project()).nodes.n_main.styles).not.toHaveProperty('cq-narrow');
-    expect((await sent()).at(-1)).toMatchObject({ type: 'node.setStyle', nodeId: 'n_main', scope: 'cq-narrow', property: 'opacity', value: null });
+    expect((await sent()).at(-1)).toMatchObject({
+      type: 'node.setStyle',
+      nodeId: 'n_main',
+      scope: 'cq-narrow',
+      property: 'opacity',
+      value: null
+    });
     expect(home(await project()).nodes.n_main.styles).toMatchObject({ base: { opacity: 0.9 }, 'cq-medium': { opacity: 0.7 } });
 
     // The width's own reset clears every change made for it, and nothing else.
-    await scopes().getByRole('radio', { name: /^Medium container/ }).click();
+    await scopes()
+      .getByRole('radio', { name: /^Medium container/ })
+      .click();
     await page.getByRole('button', { name: 'Reset the change for Medium container' }).click();
     await expect.poll(async () => home(await project()).nodes.n_main.styles).not.toHaveProperty('cq-medium');
     expect((await sent()).at(-1)).toEqual({ type: 'node.resetStyles', owner, nodeId: 'n_main', scope: 'cq-medium' });
@@ -218,7 +253,9 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
 
   it('sets and clears a placement’s value for a container width over its design’s', async () => {
     await show(sideCard);
-    await scopes().getByRole('radio', { name: /^Narrow container/ }).click();
+    await scopes()
+      .getByRole('radio', { name: /^Narrow container/ })
+      .click();
     const arrange = row('layout').getByRole('combobox', { name: 'Arrange' });
     // Nothing of the placement's own there: the design's narrow container layout (a vertical stack) shows through, over
     // its desktop row.
@@ -229,7 +266,14 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await arrange.selectOption('row');
     const overrides = async () => (home(await project()).nodes[sideCard] as InstanceNode).overrides;
     await expect.poll(overrides).toEqual({ root: { 'cq-narrow': { layout: 'row' } } });
-    expect((await sent()).at(-1)).toMatchObject({ type: 'node.setStyle', nodeId: sideCard, partId: 'root', scope: 'cq-narrow', property: 'layout', value: 'row' });
+    expect((await sent()).at(-1)).toMatchObject({
+      type: 'node.setStyle',
+      nodeId: sideCard,
+      partId: 'root',
+      scope: 'cq-narrow',
+      property: 'layout',
+      value: 'row'
+    });
     await arrange.selectOption('');
     await expect.poll(overrides).toBeUndefined();
     await expect.poll(shown).toBe('Vertical stack');

@@ -34,7 +34,12 @@ const bridge = {
   project: {
     apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; opening?: string } = {}) => {
       sent.push(...batch.operations.map((o) => o.type));
-      if (opts.opening !== undefined && opts.opening !== opening) return Promise.resolve({ ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } });
+      if (opts.opening !== undefined && opts.opening !== opening)
+        return Promise.resolve({
+          ok: false,
+          revision: session.revision,
+          error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false }
+        });
       const held = replyHeld;
       return track(
         session
@@ -49,7 +54,10 @@ const bridge = {
         tick().then(async () => {
           const call: (typeof copyCalls)[number] = { key, to: session };
           copyCalls.push(call);
-          call.result = key === opening || !trustOpening ? await session.copy(pageId, nodeId, rev) : { ok: false, message: 'That project is no longer open.' };
+          call.result =
+            key === opening || !trustOpening
+              ? await session.copy(pageId, nodeId, rev)
+              : { ok: false, message: 'That project is no longer open.' };
           return call.result;
         })
       ),
@@ -95,7 +103,16 @@ const getState = () => store.getState();
 const setState = (p: Partial<EditorState>) => store.setState(p);
 
 function refresh<T>(r: T): T {
-  setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: session.dir } as unknown as ProjectSnapshot });
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: session.dir
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -151,7 +168,10 @@ afterEach(async () => {
 
 const home = (s: ProjectSession): OwnerRef => ({ kind: 'page', id: s.state.site.homePageId });
 const roots = (s: ProjectSession) => s.state.pages[s.state.site.homePageId].rootIds;
-const hero = (s: ProjectSession) => roots(s).map((id) => s.state.pages[s.state.site.homePageId].nodes[id] as InstanceNode).find((n) => s.state.components[n.definitionId]?.componentId === 'hero.split')!;
+const hero = (s: ProjectSession) =>
+  roots(s)
+    .map((id) => s.state.pages[s.state.site.homePageId].nodes[id] as InstanceNode)
+    .find((n) => s.state.components[n.definitionId]?.componentId === 'hero.split')!;
 const ref = (owner: OwnerRef, nodeId: string): ElementRef => ({ owner, instancePath: [], nodeId });
 const entries = (s: ProjectSession) => s.historyInfo().entries.filter((e) => e.applied).length;
 const lastToast = () => getState().toasts.at(-1);
@@ -159,7 +179,10 @@ const pastes = () => sent.filter((t) => t === 'node.paste').length;
 
 /** Change the hero's heading in the open project `s`, as the Inspector does. */
 async function setHeading(s: ProjectSession, text: string) {
-  const r = await bridge.project.apply({ operations: [{ type: 'instance.setProp', owner: home(s), nodeId: hero(s).id, prop: 'heading', value: text }] }, { label: 'Edit heading', opening });
+  const r = await bridge.project.apply(
+    { operations: [{ type: 'instance.setProp', owner: home(s), nodeId: hero(s).id, prop: 'heading', value: text }] },
+    { label: 'Edit heading', opening }
+  );
   expect(r.ok).toBe(true);
   expect(hero(s).props.heading).toBe(text);
 }
@@ -186,7 +209,8 @@ async function pasteIsRefused(s: ProjectSession, reason: RegExp) {
   expect([entries(s), s.revision]).toEqual([n, revision]);
 }
 
-const ELSEWHERE = /^Nothing was pasted\. Split hero was copied in another project, and copies can only be pasted in the project they were copied in/;
+const ELSEWHERE =
+  /^Nothing was pasted\. Split hero was copied in another project, and copies can only be pasted in the project they were copied in/;
 const REOPENED = /^Nothing was pasted\. Closing the project cleared the copy of Split hero\. Copy it again to paste it\.$/;
 
 describe('paste after switching projects (#240)', () => {
@@ -347,7 +371,10 @@ describe('paste after switching projects (#240)', () => {
     show(business);
     await copySection(business);
     // A second copy, of the section after the hero, against a revision the project has moved past.
-    setState({ selection: ref(home(business), roots(business)[1]), snapshot: { ...getState().snapshot!, revision: business.revision - 1 } });
+    setState({
+      selection: ref(home(business), roots(business)[1]),
+      snapshot: { ...getState().snapshot!, revision: business.revision - 1 }
+    });
     expect(clipboard.copySelection()).toBe(true);
     await settle();
     expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/changed while copying/) });

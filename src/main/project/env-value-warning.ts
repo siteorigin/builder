@@ -22,7 +22,8 @@ const SANDBOX_HOST = /(?:^|[._-])sandbox(?=$|[._-])/i;
  * A connection string's host given by keyword (`host=localhost port=5432`, `Server=127.0.0.1;Database=shop`, `Data
  * Source=localhost`): a loopback one.
  */
-const KEYWORD_LOCAL_HOST = /(?:^|[\s;])(?:host|hostaddr|server|data source)[ \t]*=[ \t]*['"]?(?:localhost|127(?:\.\d{1,3}){3}|::1|\[::1\])['"]?(?=$|[\s;,:])/i;
+const KEYWORD_LOCAL_HOST =
+  /(?:^|[\s;])(?:host|hostaddr|server|data source)[ \t]*=[ \t]*['"]?(?:localhost|127(?:\.\d{1,3}){3}|::1|\[::1\])['"]?(?=$|[\s;,:])/i;
 
 /**
  * The hostname a value names as a whole: an address with its scheme (a JDBC one too), one starting `//`, or a bare host
@@ -37,7 +38,9 @@ function hostnameOf(value: string): string | null {
       ? `http:${v}`
       : /^[0-9a-f]*:[0-9a-f:]*$/i.test(v)
         ? `http://[${v}]`
-        : /^(?:\[[0-9a-f:.]+\]|(?:[a-z0-9_-]+\.)*localhost\.?|\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9_-]+(?:\.[a-z0-9_-]+)+\.?)(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(v)
+        : /^(?:\[[0-9a-f:.]+\]|(?:[a-z0-9_-]+\.)*localhost\.?|\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9_-]+(?:\.[a-z0-9_-]+)+\.?)(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(
+              v
+            )
           ? `http://${v}`
           : null;
   if (!at) return null;

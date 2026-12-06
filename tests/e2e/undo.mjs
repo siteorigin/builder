@@ -18,7 +18,9 @@ const frame = await createProject(win, { name: 'Undo Routing', parentDir: join(W
 // current document, so start its checks after the preview has stayed on one document for a short quiet period.
 async function frameQuiet() {
   let lastNavigation = Date.now();
-  const moved = (f) => { if (f !== win.mainFrame()) lastNavigation = Date.now(); };
+  const moved = (f) => {
+    if (f !== win.mainFrame()) lastNavigation = Date.now();
+  };
   win.on('framenavigated', moved);
   try {
     while (Date.now() - lastNavigation < 2500) await win.waitForTimeout(100);
@@ -29,7 +31,8 @@ async function frameQuiet() {
 await win.evaluate(() => {
   window.__shownRevisions = [];
   window.addEventListener('message', (e) => {
-    if (e.data?.type === 'revisionApplied' && Number.isSafeInteger(e.data.payload?.revision)) window.__shownRevisions.push(e.data.payload.revision);
+    if (e.data?.type === 'revisionApplied' && Number.isSafeInteger(e.data.payload?.revision))
+      window.__shownRevisions.push(e.data.payload.revision);
   });
 });
 
@@ -93,12 +96,16 @@ async function textHistory(what, field, read, typed, original) {
     ['Edit → Undo and Redo', () => menu('edit-undo'), () => menu('edit-redo')]
   ]) {
     await field.focus();
-    await eventually(async () => assert.equal(await field.evaluate((el) => document.activeElement === el), true, `${what}: ${how}: the field owns Undo`));
+    await eventually(async () =>
+      assert.equal(await field.evaluate((el) => document.activeElement === el), true, `${what}: ${how}: the field owns Undo`)
+    );
     await undo();
     await eventually(async () => assert.equal(await read(), original, `${what}: ${how} undo the typing`));
     await unchanged(how);
     await field.focus();
-    await eventually(async () => assert.equal(await field.evaluate((el) => document.activeElement === el), true, `${what}: ${how}: the field owns Redo`));
+    await eventually(async () =>
+      assert.equal(await field.evaluate((el) => document.activeElement === el), true, `${what}: ${how}: the field owns Redo`)
+    );
     await redo();
     await eventually(async () => assert.equal(await read(), typed, `${what}: ${how} bring the typing back`));
     await unchanged(how);
@@ -147,11 +154,19 @@ await win.getByRole('button', { name: 'Contact form' }).click();
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Contact form' }).waitFor();
 const form = frame.locator('form').filter({ has: frame.locator('input[name="name"]') });
 await eventually(async () => assert.equal(await form.count(), 1, 'the preview shows the Contact form'));
-await eventually(async () => assert.ok(await win.evaluate((r) => window.__shownRevisions.includes(r), await revision()), 'the preview has applied the form insert'), 30000);
+await eventually(
+  async () =>
+    assert.ok(await win.evaluate((r) => window.__shownRevisions.includes(r), await revision()), 'the preview has applied the form insert'),
+  30000
+);
 // The generated form can already be visible while Vite still has a hot update queued. Start the native text-history
 // checks in a document loaded after publication so a late frame reload cannot replace its input and undo stack.
 const formRevision = await revision();
-assert.equal(await win.evaluate((at) => window.builder.project.previewRouteReady('/', at), formRevision), true, 'the saved form page is ready');
+assert.equal(
+  await win.evaluate((at) => window.builder.project.previewRouteReady('/', at), formRevision),
+  true,
+  'the saved form page is ready'
+);
 const settledFrame = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
 await Promise.all([settledFrame.waitForNavigation({ waitUntil: 'load' }), settledFrame.evaluate(() => location.reload())]);
 await settledFrame.locator('html[data-so-bridge="edit"]').waitFor();
@@ -164,7 +179,9 @@ const formName = async () => {
 
 step('a visitor’s typing in Preview keeps its own history');
 await win.locator('button[role="radio"][aria-label="Preview"]').click();
-await eventually(async () => assert.equal(await win.locator('button[role="radio"][aria-label="Preview"]').getAttribute('aria-checked'), 'true', 'Preview is on'));
+await eventually(async () =>
+  assert.equal(await win.locator('button[role="radio"][aria-label="Preview"]').getAttribute('aria-checked'), 'true', 'Preview is on')
+);
 // The preview is scaled to fit, so focus the field directly rather than aiming a click at it.
 await nameField.focus();
 await eventually(async () => assert.equal(await focusedTag(), 'IFRAME', 'the preview frame has focus'));
@@ -223,13 +240,18 @@ await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.type('Committed heading');
 await win.keyboard.press('Enter');
 await eventually(async () => assert.match(await pages(), /Committed heading/, 'the heading edit is committed'));
-await eventually(async () => assert.ok(await win.evaluate((r) => window.__shownRevisions.includes(r), await revision()), 'the preview has applied the heading edit'), 30000);
+await eventually(
+  async () =>
+    assert.ok(await win.evaluate((r) => window.__shownRevisions.includes(r), await revision()), 'the preview has applied the heading edit'),
+  30000
+);
 await win.locator('.rail [aria-label="Layers"]').click();
 const row = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').first();
 await row.click();
 await row.focus();
 // Exactly one step: the Contact form added before the heading stays.
-const headingUndone = async () => !(await pages()).includes('Committed heading') && (await h1.innerText()) === original && (await form.count()) === 1;
+const headingUndone = async () =>
+  !(await pages()).includes('Committed heading') && (await h1.innerText()) === original && (await form.count()) === 1;
 const headingDone = async () => (await pages()).includes('Committed heading') && (await h1.innerText()) === 'Committed heading';
 await projectHistory('Layers row', [keyboard, keyPress, editMenu], headingUndone, headingDone);
 
@@ -248,7 +270,8 @@ await projectHistory('inspector select', [keyboard, keyPress, editMenu], heading
 step('an inspector field keeps its own history');
 await clickPreview(win, h1);
 const headingField = await eventually(async () => {
-  for (const f of await win.locator('#dock-panel-inspect').getByRole('textbox').all()) if ((await f.inputValue()) === 'Committed heading') return f;
+  for (const f of await win.locator('#dock-panel-inspect').getByRole('textbox').all())
+    if ((await f.inputValue()) === 'Committed heading') return f;
   throw new Error('the inspector shows the heading in a text field');
 });
 await headingField.focus();
@@ -259,15 +282,19 @@ await textHistory('inspector field', headingField, () => value(headingField), 'C
 await headingField.press('Escape');
 
 step('Undo from the empty Layers panel undoes the project');
-const sections = () => win.evaluate(async () => {
-  const s = await window.builder.project.snapshot();
-  return s.state.pages[s.state.site.homePageId].rootIds.length;
-});
+const sections = () =>
+  win.evaluate(async () => {
+    const s = await window.builder.project.snapshot();
+    return s.state.pages[s.state.site.homePageId].rootIds.length;
+  });
 const before = await sections();
 const cleared = await win.evaluate(async () => {
   const s = await window.builder.project.snapshot();
   const owner = { kind: 'page', id: s.state.site.homePageId };
-  return window.builder.project.apply({ operations: s.state.pages[owner.id].rootIds.map((nodeId) => ({ type: 'node.remove', owner, nodeId })) }, { label: 'Clear the page' });
+  return window.builder.project.apply(
+    { operations: s.state.pages[owner.id].rootIds.map((nodeId) => ({ type: 'node.remove', owner, nodeId })) },
+    { label: 'Clear the page' }
+  );
 });
 assert.ok(cleared.ok, 'the page is cleared');
 const addSections = win.locator('.layers-empty button');

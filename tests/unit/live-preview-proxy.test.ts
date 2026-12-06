@@ -4,7 +4,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { PREVIEW_CHUNK_BYTES, PREVIEW_CHUNK_OVERHEAD_BYTES, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
 import { checkFrame } from '../../src/shared/live/messages';
 import { previewChunkCost, PreviewStream } from '../../src/shared/live/preview';
-import { FLUSH_MS, loopbackPreview, PreviewProxy, previewRedirect, previewResponseHeaders, SOCKET_HIGH_WATER_BYTES, type PreviewReplyFrame, type PreviewRequestFrame } from '../../src/main/live/preview-proxy';
+import {
+  FLUSH_MS,
+  loopbackPreview,
+  PreviewProxy,
+  previewRedirect,
+  previewResponseHeaders,
+  SOCKET_HIGH_WATER_BYTES,
+  type PreviewReplyFrame,
+  type PreviewRequestFrame
+} from '../../src/main/live/preview-proxy';
 import { LIVE_GUEST_HEADER } from '../../src/runtime/policy';
 
 /**
@@ -57,7 +66,12 @@ function routes(url: string, res: ServerResponse) {
       return res.end();
     case '/range': {
       const part = Buffer.from(BINARY.subarray(100, 200));
-      res.writeHead(206, { 'content-type': 'application/octet-stream', 'content-range': `bytes 100-199/${BINARY.length}`, 'accept-ranges': 'bytes', 'content-length': String(part.length) });
+      res.writeHead(206, {
+        'content-type': 'application/octet-stream',
+        'content-range': `bytes 100-199/${BINARY.length}`,
+        'accept-ranges': 'bytes',
+        'content-length': String(part.length)
+      });
       return res.end(part);
     }
     case '/nominated':
@@ -74,10 +88,19 @@ function routes(url: string, res: ServerResponse) {
       return res.end('not really gzip');
     case '/hidden-length':
       // A length too large to carry, named as the connection's own so it is not passed on.
-      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(40 * 1024 * 1024), connection: 'content-length' });
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-length': String(40 * 1024 * 1024),
+        connection: 'content-length'
+      });
       return res.write('a');
     case '/nominated-two':
-      res.writeHead(200, { 'content-type': 'text/plain', connection: 'etag, last-modified', etag: '"x"', 'last-modified': 'Mon, 01 Jan 2024 00:00:00 GMT' });
+      res.writeHead(200, {
+        'content-type': 'text/plain',
+        connection: 'etag, last-modified',
+        etag: '"x"',
+        'last-modified': 'Mon, 01 Jan 2024 00:00:00 GMT'
+      });
       return res.end('ok');
     case '/trickle':
       res.writeHead(200, { 'content-type': 'text/plain' });
@@ -157,7 +180,16 @@ async function until(check: () => unknown, what: string, ms = 5000) {
 
 let nextId = 0;
 /** A request as the relay sends one in a quiet room: with a whole response's window of credit. */
-const request = (target: string, extra: Partial<PreviewRequestFrame> = {}): PreviewRequestFrame => ({ type: 'preview:request', requestId: `r${++nextId}`, guestId: 'g1', method: 'GET', target, headers: [], credit: PREVIEW_RESPONSE_WINDOW, ...extra });
+const request = (target: string, extra: Partial<PreviewRequestFrame> = {}): PreviewRequestFrame => ({
+  type: 'preview:request',
+  requestId: `r${++nextId}`,
+  guestId: 'g1',
+  method: 'GET',
+  target,
+  headers: [],
+  credit: PREVIEW_RESPONSE_WINDOW,
+  ...extra
+});
 
 /** A proxy whose frames are collected, each checked as the relay will read it. */
 function harness(opts: { preview?: () => { port: number } | null; buffered?: () => number; upstreamIdleMs?: number } = {}) {
@@ -178,7 +210,12 @@ function harness(opts: { preview?: () => { port: number } | null; buffered?: () 
     const deadline = Date.now() + 5000;
     const mine = () => frames.filter((f) => f.requestId === requestId);
     while (!mine().some((f) => f.type === 'preview:response-end' || f.type === 'preview:abort')) {
-      if (Date.now() > deadline) throw new Error(`No end for ${requestId}: ${mine().map((f) => f.type).join(', ')}`);
+      if (Date.now() > deadline)
+        throw new Error(
+          `No end for ${requestId}: ${mine()
+            .map((f) => f.type)
+            .join(', ')}`
+        );
       await new Promise((r) => setTimeout(r, 5));
     }
     const stream = new PreviewStream(method);
@@ -201,7 +238,19 @@ describe('the loopback preview address', () => {
   it('is only ever http://127.0.0.1 on a port', () => {
     expect(loopbackPreview('http://127.0.0.1:5173')).toEqual({ port: 5173 });
     expect(loopbackPreview('http://127.0.0.1:5173/')).toEqual({ port: 5173 });
-    for (const url of ['http://localhost:5173', 'http://10.0.0.2:5173', 'https://127.0.0.1:5173', 'http://u:p@127.0.0.1:5173', 'http://127.0.0.1:5173/base/', 'http://127.0.0.1:5173/?x=1', 'http://127.0.0.1:5173/#x', 'http://127.0.0.1', 'nonsense', null, undefined])
+    for (const url of [
+      'http://localhost:5173',
+      'http://10.0.0.2:5173',
+      'https://127.0.0.1:5173',
+      'http://u:p@127.0.0.1:5173',
+      'http://127.0.0.1:5173/base/',
+      'http://127.0.0.1:5173/?x=1',
+      'http://127.0.0.1:5173/#x',
+      'http://127.0.0.1',
+      'nonsense',
+      null,
+      undefined
+    ])
       expect(loopbackPreview(url)).toBeNull();
   });
 });
@@ -219,7 +268,10 @@ describe('redirects', () => {
   });
 
   it('passes on one redirect only', () => {
-    expect(previewResponseHeaders(['Location', '/one', 'Location', '/two', 'Content-Type', 'text/plain'], '/', 5173)).toEqual([['location', '/one'], ['content-type', 'text/plain']]);
+    expect(previewResponseHeaders(['Location', '/one', 'Location', '/two', 'Content-Type', 'text/plain'], '/', 5173)).toEqual([
+      ['location', '/one'],
+      ['content-type', 'text/plain']
+    ]);
   });
 });
 
@@ -227,7 +279,12 @@ describe('tunnelling a preview request', () => {
   it('serves HTML, CSS and JS as the preview server gave them, with only the headers the protocol passes back', async () => {
     const { proxy, result } = harness();
     const pages = ['/', '/app.css', '/app.js'].map((target) => {
-      const frame = request(target, { headers: [['accept', 'text/html'], ['accept-language', 'en']] });
+      const frame = request(target, {
+        headers: [
+          ['accept', 'text/html'],
+          ['accept-language', 'en']
+        ]
+      });
       proxy.handle(frame);
       return frame.requestId;
     });
@@ -258,7 +315,17 @@ describe('tunnelling a preview request', () => {
   it('asks the preview server as the editor does: never with the guest’s cookies, credentials or host, and uncompressed', async () => {
     const { proxy, result } = harness();
     // The relay never passes these on; the host refuses them all the same.
-    const frame = request('/app.css', { headers: [['cookie', 'so_preview=secret'], ['authorization', 'Bearer x'], ['host', 'evil.example'], ['connection', 'upgrade'], ['x-forwarded-for', '1.2.3.4'], ['if-none-match', '"v0"'], ['accept-encoding', 'gzip']] as never });
+    const frame = request('/app.css', {
+      headers: [
+        ['cookie', 'so_preview=secret'],
+        ['authorization', 'Bearer x'],
+        ['host', 'evil.example'],
+        ['connection', 'upgrade'],
+        ['x-forwarded-for', '1.2.3.4'],
+        ['if-none-match', '"v0"'],
+        ['accept-encoding', 'gzip']
+      ] as never
+    });
     proxy.handle(frame);
     await result(frame.requestId);
     const asked = seen.find((s) => s.url === '/app.css')!;
@@ -274,7 +341,13 @@ describe('tunnelling a preview request', () => {
 
   it('passes on the request headers the protocol allows, joining one given twice', async () => {
     const { proxy, result } = harness();
-    const frame = request('/app.js', { headers: [['accept', 'text/javascript'], ['accept-language', 'en'], ['accept-language', 'fr;q=0.5']] });
+    const frame = request('/app.js', {
+      headers: [
+        ['accept', 'text/javascript'],
+        ['accept-language', 'en'],
+        ['accept-language', 'fr;q=0.5']
+      ]
+    });
     proxy.handle(frame);
     await result(frame.requestId);
     expect(seen.find((x) => x.url === '/app.js')?.headers).toMatchObject({ accept: 'text/javascript', 'accept-language': 'en, fr;q=0.5' });
@@ -282,7 +355,12 @@ describe('tunnelling a preview request', () => {
 
   it('refuses a method other than GET or HEAD, and a target that is not plain ASCII, without asking the preview server', async () => {
     const { proxy, result } = harness();
-    for (const extra of [{ method: 'POST' as never, target: '/app.css' }, { target: '/caf\u00e9' }, { target: '/\u0101' }, { target: '/q?x=\u4e2d' }]) {
+    for (const extra of [
+      { method: 'POST' as never, target: '/app.css' },
+      { target: '/caf\u00e9' },
+      { target: '/\u0101' },
+      { target: '/q?x=\u4e2d' }
+    ]) {
       const frame = request(extra.target, extra);
       expect(() => proxy.handle(frame)).not.toThrow();
       expect((await result(frame.requestId)).head?.status).toBe(404);
@@ -293,7 +371,16 @@ describe('tunnelling a preview request', () => {
 
   it('never asks the preview server for a path outside the preview or one of the development server’s own routes', async () => {
     const { proxy, result } = harness();
-    for (const target of ['/../etc/passwd', '/%2e%2e/secret', '/a/%2F/b', '//evil.example/x', 'http://evil.example/', '/__open-in-editor?file=/etc/passwd', '/x/__inspect/', '/@fs\\..\\x']) {
+    for (const target of [
+      '/../etc/passwd',
+      '/%2e%2e/secret',
+      '/a/%2F/b',
+      '//evil.example/x',
+      'http://evil.example/',
+      '/__open-in-editor?file=/etc/passwd',
+      '/x/__inspect/',
+      '/@fs\\..\\x'
+    ]) {
       const frame = request(target);
       proxy.handle(frame);
       const r = await result(frame.requestId);
@@ -417,7 +504,12 @@ describe('tunnelling a preview request', () => {
 
   it('passes ranges and their headers on, and drops headers the response names as its connection’s own', async () => {
     const { proxy, result } = harness();
-    const range = request('/range', { headers: [['range', 'bytes=100-199'], ['if-range', '"v1"']] });
+    const range = request('/range', {
+      headers: [
+        ['range', 'bytes=100-199'],
+        ['if-range', '"v1"']
+      ]
+    });
     const nominated = request('/nominated');
     proxy.handle(range);
     proxy.handle(nominated);
@@ -510,7 +602,8 @@ describe('tunnelling a preview request', () => {
     const frame = request('/photo.bin', { credit: 100_000 });
     proxy.handle(frame);
     const mine = () => frames.filter((f) => f.requestId === frame.requestId);
-    const chunks = () => mine().filter((f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> => f.type === 'preview:response-chunk');
+    const chunks = () =>
+      mine().filter((f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> => f.type === 'preview:response-chunk');
     const ended = () => mine().some((f) => f.type === 'preview:response-end');
     const spent = () => chunks().reduce((n, f) => n + previewChunkCost(Buffer.from(f.data, 'base64url').length), 0);
     await until(() => chunks().length === 1, 'the first chunk');
@@ -551,7 +644,13 @@ describe('tunnelling a preview request', () => {
     // While the preview server is still sending: what is held goes out by the flush, as soon as there is credit for it.
     const open = request('/slow', { credit: previewChunkCost(3) });
     proxy.handle(open);
-    const sent = () => frames.filter((f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> => f.requestId === open.requestId && f.type === 'preview:response-chunk').map((f) => Buffer.from(f.data, 'base64url').toString());
+    const sent = () =>
+      frames
+        .filter(
+          (f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> =>
+            f.requestId === open.requestId && f.type === 'preview:response-chunk'
+        )
+        .map((f) => Buffer.from(f.data, 'base64url').toString());
     await until(() => sent().length === 1, 'the first part of the open body');
     await new Promise((r) => setTimeout(r, FLUSH_MS * 4));
     expect(sent()).toEqual(['fir']);
@@ -564,7 +663,13 @@ describe('tunnelling a preview request', () => {
     // Once the preview server has sent it all: the tail and the end wait for credit.
     const frame = request('/trickle', { credit: previewChunkCost(3) });
     proxy.handle(frame);
-    const parts = () => frames.filter((f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> => f.requestId === frame.requestId && f.type === 'preview:response-chunk').map((f) => Buffer.from(f.data, 'base64url').toString());
+    const parts = () =>
+      frames
+        .filter(
+          (f): f is Extract<PreviewReplyFrame, { type: 'preview:response-chunk' }> =>
+            f.requestId === frame.requestId && f.type === 'preview:response-chunk'
+        )
+        .map((f) => Buffer.from(f.data, 'base64url').toString());
     await until(() => parts().length === 1, 'the first part');
     // The preview server has sent the whole body; the host still waits for credit to send the rest.
     await new Promise((r) => setTimeout(r, FLUSH_MS * 8));
@@ -601,7 +706,11 @@ describe('tunnelling a preview request', () => {
     for (const f of mine) proxy.handle(f);
     const extra = request('/slow');
     proxy.handle(extra);
-    expect(frames.find((f) => f.requestId === extra.requestId)).toEqual({ type: 'preview:abort', requestId: extra.requestId, code: 'UNAVAILABLE' });
+    expect(frames.find((f) => f.requestId === extra.requestId)).toEqual({
+      type: 'preview:abort',
+      requestId: extra.requestId,
+      code: 'UNAVAILABLE'
+    });
     // Another guest still gets its own.
     const other = request('/slow', { guestId: 'g2' });
     proxy.handle(other);
@@ -617,10 +726,16 @@ describe('tunnelling a preview request', () => {
     const b = request('/slow');
     proxy.handle(a);
     proxy.handle(b);
-    await until(() => frames.filter((f) => f.type === 'preview:response-head' && (f.requestId === a.requestId || f.requestId === b.requestId)).length === 2, 'both heads');
+    await until(
+      () =>
+        frames.filter((f) => f.type === 'preview:response-head' && (f.requestId === a.requestId || f.requestId === b.requestId)).length ===
+        2,
+      'both heads'
+    );
     proxy.cancelAll('UNAVAILABLE');
     expect(proxy.size).toBe(0);
-    for (const id of [a.requestId, b.requestId]) expect(frames.filter((f) => f.requestId === id).at(-1)).toEqual({ type: 'preview:abort', requestId: id, code: 'UNAVAILABLE' });
+    for (const id of [a.requestId, b.requestId])
+      expect(frames.filter((f) => f.requestId === id).at(-1)).toEqual({ type: 'preview:abort', requestId: id, code: 'UNAVAILABLE' });
   });
 
   it('stops every request when the socket goes', async () => {

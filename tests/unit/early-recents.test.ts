@@ -8,7 +8,11 @@ import type { RecentProject } from '@shared/api';
 
 const MODULE = '../../src/renderer/src/lib/early-recents';
 type Asked = { list: Promise<RecentProject[]>; settled?: RecentProject[] };
-type Early = { askRecentsEarly(ask: () => Promise<RecentProject[]>): void; peekEarlyRecents(): Asked | null; takeEarlyRecents(): Asked | null };
+type Early = {
+  askRecentsEarly(ask: () => Promise<RecentProject[]>): void;
+  peekEarlyRecents(): Asked | null;
+  takeEarlyRecents(): Asked | null;
+};
 const load = () => import(/* @vite-ignore */ MODULE) as Promise<Early>;
 const project = (name: string) => ({ name, dir: `/projects/${name}` }) as RecentProject;
 

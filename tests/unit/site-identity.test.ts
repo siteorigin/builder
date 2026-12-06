@@ -20,7 +20,18 @@ import { buildSeoGraph, type GraphContributor, type GraphNode, type SeoGraph } f
 import { documentGraph, searchPageUrl } from '@generator/structured-data';
 import { validateOperation } from '@shared/ops';
 import { SITE_SEO_ARGS } from '../../src/agent/seo-tools';
-import { checkAreaList, checkCoordinates, checkEmail, checkHoursList, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, openingHoursText, sitePublisher } from '@shared/site-identity';
+import {
+  checkAreaList,
+  checkCoordinates,
+  checkEmail,
+  checkHoursList,
+  checkOpeningHours,
+  checkProfileUrl,
+  checkTwitterHandle,
+  coordinatesText,
+  openingHoursText,
+  sitePublisher
+} from '@shared/site-identity';
 import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '@shared/held';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { ProjectSession } from '../../src/main/project/session';
@@ -108,39 +119,83 @@ describe('the site identity site.update saves', () => {
       identity: {
         kind: 'LocalBusiness',
         name: '  Riverside   Studio Ltd ',
-        sameAs: [' https://www.wikidata.org/wiki/Q123456 ', 'https://www.youtube.com/@riverside', 'https://www.wikidata.org/wiki/Q123456', ''],
+        sameAs: [
+          ' https://www.wikidata.org/wiki/Q123456 ',
+          'https://www.youtube.com/@riverside',
+          'https://www.wikidata.org/wiki/Q123456',
+          ''
+        ],
         twitterSite: 'riverside',
         openingHours: ['mo-fr 9:00-17:00', 'Sa 10:00 - 14:00', ''],
         geo: { latitude: 0, longitude: -0.5 }
       }
     });
-    expect(s.site.identity).toEqual({ kind: 'LocalBusiness', name: 'Riverside Studio Ltd', sameAs: PROFILES, twitterSite: '@riverside', openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'], geo: { latitude: 0, longitude: -0.5 } });
+    expect(s.site.identity).toEqual({
+      kind: 'LocalBusiness',
+      name: 'Riverside Studio Ltd',
+      sameAs: PROFILES,
+      twitterSite: '@riverside',
+      openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'],
+      geo: { latitude: 0, longitude: -0.5 }
+    });
     // Only the fields given change.
     s = run(s, { type: 'site.update', identity: { email: ' hello@riverside.example ', name: 'Riverside Pottery' } });
-    expect(s.site.identity).toMatchObject({ kind: 'LocalBusiness', name: 'Riverside Pottery', email: 'hello@riverside.example', sameAs: PROFILES, twitterSite: '@riverside' });
+    expect(s.site.identity).toMatchObject({
+      kind: 'LocalBusiness',
+      name: 'Riverside Pottery',
+      email: 'hello@riverside.example',
+      sameAs: PROFILES,
+      twitterSite: '@riverside'
+    });
     // null, "" and an empty list each clear a field; the rest stays.
     s = run(s, { type: 'site.update', identity: { name: null, twitterSite: '', sameAs: [], geo: null } });
-    expect(s.site.identity).toEqual({ kind: 'LocalBusiness', email: 'hello@riverside.example', openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'] });
+    expect(s.site.identity).toEqual({
+      kind: 'LocalBusiness',
+      email: 'hello@riverside.example',
+      openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00']
+    });
     // Another kind clears what only a local business has, so nothing hidden comes back with a later switch; contact
     // details, which every kind has and Site details shows for each, stay.
     s = run(s, { type: 'site.update', identity: { priceRange: '$$', geo: { latitude: 0, longitude: 0 } } });
     s = run(s, { type: 'site.update', identity: { kind: 'Person' } });
     expect(s.site.identity).toEqual({ kind: 'Person', email: 'hello@riverside.example' });
-    expect(run(s, { type: 'site.update', identity: { kind: 'LocalBusiness' } }).site.identity).toEqual({ kind: 'LocalBusiness', email: 'hello@riverside.example' });
+    expect(run(s, { type: 'site.update', identity: { kind: 'LocalBusiness' } }).site.identity).toEqual({
+      kind: 'LocalBusiness',
+      email: 'hello@riverside.example'
+    });
     expect(sitePublisher(s.site, () => true)).toMatchObject({ kind: 'Person', email: 'hello@riverside.example', openingHours: [] });
     // Given with the kind in one patch, a local business's details are kept; for another kind, refused.
-    expect(run(s, { type: 'site.update', identity: { kind: 'LocalBusiness', priceRange: '$' } }).site.identity).toMatchObject({ kind: 'LocalBusiness', priceRange: '$' });
+    expect(run(s, { type: 'site.update', identity: { kind: 'LocalBusiness', priceRange: '$' } }).site.identity).toMatchObject({
+      kind: 'LocalBusiness',
+      priceRange: '$'
+    });
     expect(refusal(s, { type: 'site.update', identity: { openingHours: ['Mo 09:00-17:00'] } })).toMatch(/said of a local business/);
     // Unsetting the kind clears them too; a list that says nothing is no detail to refuse.
-    const business = run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', telephone: '+27 21 555 0134', openingHours: ['Mo 09:00-17:00'] } });
-    expect(run(business, { type: 'site.update', identity: { kind: null, openingHours: [' '] } }).site.identity).toEqual({ telephone: '+27 21 555 0134' });
+    const business = run(state, {
+      type: 'site.update',
+      identity: { kind: 'LocalBusiness', telephone: '+27 21 555 0134', openingHours: ['Mo 09:00-17:00'] }
+    });
+    expect(run(business, { type: 'site.update', identity: { kind: null, openingHours: [' '] } }).site.identity).toEqual({
+      telephone: '+27 21 555 0134'
+    });
     // An edit of another field leaves alone what a hand edit stored, which the website doesn't say of this kind.
     const handEdited = copy(state);
     handEdited.site.identity = { kind: 'Organization', openingHours: ['Mo 09:00-17:00'] };
-    expect(run(handEdited, { type: 'site.update', identity: { name: 'Riverside Pottery' } }).site.identity).toEqual({ kind: 'Organization', openingHours: ['Mo 09:00-17:00'], name: 'Riverside Pottery' });
-    expect(run(handEdited, { type: 'site.update', identity: { kind: 'Organization', name: 'Riverside Pottery' } }).site.identity).toEqual({ kind: 'Organization', openingHours: ['Mo 09:00-17:00'], name: 'Riverside Pottery' });
+    expect(run(handEdited, { type: 'site.update', identity: { name: 'Riverside Pottery' } }).site.identity).toEqual({
+      kind: 'Organization',
+      openingHours: ['Mo 09:00-17:00'],
+      name: 'Riverside Pottery'
+    });
+    expect(run(handEdited, { type: 'site.update', identity: { kind: 'Organization', name: 'Riverside Pottery' } }).site.identity).toEqual({
+      kind: 'Organization',
+      openingHours: ['Mo 09:00-17:00'],
+      name: 'Riverside Pottery'
+    });
     // Leaving a local business for an organization clears them as leaving it for a person does.
-    expect(run(business, { type: 'site.update', identity: { kind: 'Organization' } }).site.identity).toEqual({ kind: 'Organization', telephone: '+27 21 555 0134' });
+    expect(run(business, { type: 'site.update', identity: { kind: 'Organization' } }).site.identity).toEqual({
+      kind: 'Organization',
+      telephone: '+27 21 555 0134'
+    });
     // Clearing it all leaves nothing behind.
     s = run(s, { type: 'site.update', identity: null });
     expect(s.site).not.toHaveProperty('identity');
@@ -158,7 +213,10 @@ describe('the site identity site.update saves', () => {
     state.assets.assets.doc_menu = { ...image('doc_menu'), kind: 'document', mime: 'application/pdf', file: 'static/assets/menu.pdf' };
     const cases: Array<[Record<string, unknown>, RegExp]> = [
       [{ kind: 'Company' }, /Choose who publishes the site/],
-      [{ sameAs: ['https://www.linkedin.com/company/riverside', 'github.com/riverside'] }, /line 2 needs https:\/\/ before it, such as https:\/\/github\.com\/riverside/],
+      [
+        { sameAs: ['https://www.linkedin.com/company/riverside', 'github.com/riverside'] },
+        /line 2 needs https:\/\/ before it, such as https:\/\/github\.com\/riverside/
+      ],
       [{ sameAs: ['ftp://files.example/riverside'] }, /must start with https:\/\//],
       [{ sameAs: ['javascript:alert(1)'] }, /must start with https:\/\//],
       [{ sameAs: ['https://ana:secret@profiles.example/ana'] }, /user name and password/],
@@ -180,16 +238,22 @@ describe('the site identity site.update saves', () => {
       [{ logo: 'img_gone' }, /Logo image not found/],
       [{ logo: 'doc_menu' }, /Logo image not found/]
     ];
-    for (const [identity, message] of cases) expect(refusal(state, { type: 'site.update', identity } as EditOperation), JSON.stringify(identity)).toMatch(message);
+    for (const [identity, message] of cases)
+      expect(refusal(state, { type: 'site.update', identity } as EditOperation), JSON.stringify(identity)).toMatch(message);
     // The batch is one edit: a refusal in it leaves the project as it was.
-    expect(refusal(state, { type: 'site.update', identity: { kind: 'Person' } }, { type: 'site.update', identity: { sameAs: ['nope'] } })).toMatch(/Operation 2/);
+    expect(
+      refusal(state, { type: 'site.update', identity: { kind: 'Person' } }, { type: 'site.update', identity: { sameAs: ['nope'] } })
+    ).toMatch(/Operation 2/);
     expect(state.site.identity).toBeUndefined();
   });
 
   it('checks addresses, handles, hours and map positions as Site details does', () => {
     // A profile address may have what a site's own public URL can't: an @ path, a query, a fragment.
     expect(checkProfileUrl('https://www.youtube.com/@riverside')).toEqual({ ok: true, value: 'https://www.youtube.com/@riverside' });
-    expect(checkProfileUrl('https://www.facebook.com/profile.php?id=42#about')).toEqual({ ok: true, value: 'https://www.facebook.com/profile.php?id=42#about' });
+    expect(checkProfileUrl('https://www.facebook.com/profile.php?id=42#about')).toEqual({
+      ok: true,
+      value: 'https://www.facebook.com/profile.php?id=42#about'
+    });
     expect(checkProfileUrl('HTTPS://WWW.Wikidata.org/wiki/Q42')).toEqual({ ok: true, value: 'https://www.wikidata.org/wiki/Q42' });
     expect(checkProfileUrl('localhost:3000/me').ok).toBe(false);
     expect(checkTwitterHandle('riverstudio_za')).toEqual({ ok: true, value: '@riverstudio_za' });
@@ -208,7 +272,10 @@ describe('the site identity site.update saves', () => {
     expect(checkCoordinates('-33.92').ok).toBe(false);
     expect(checkCoordinates('north, east').ok).toBe(false);
     // A position saved is shown as one the field takes again.
-    expect(checkCoordinates(coordinatesText({ latitude: 0.0000001, longitude: 0 }))).toEqual({ ok: true, value: { latitude: 0.0000001, longitude: 0 } });
+    expect(checkCoordinates(coordinatesText({ latitude: 0.0000001, longitude: 0 }))).toEqual({
+      ok: true,
+      value: { latitude: 0.0000001, longitude: 0 }
+    });
   });
 
   it('counts the logo as a use of its picture, which a replacement follows and Project health checks', () => {
@@ -220,12 +287,19 @@ describe('the site identity site.update saves', () => {
     // One picture as both the sharing image and the logo: each is its own place to replace it, named apart.
     const shared = run(s, { type: 'site.update', socialImage: 'img_logo' });
     expect(imageUseRows(shared, 'img_logo').map((r) => r.what)).toEqual(['Sharing image', 'Publisher logo']);
-    const replaced = run(shared, { type: 'asset.replace', assetId: 'img_logo', withAssetId: 'img_bowls', uses: [{ kind: 'site', field: 'logo' }] });
+    const replaced = run(shared, {
+      type: 'asset.replace',
+      assetId: 'img_logo',
+      withAssetId: 'img_bowls',
+      uses: [{ kind: 'site', field: 'logo' }]
+    });
     expect(replaced.site.identity).toEqual({ kind: 'Organization', logo: 'img_bowls' });
     expect(replaced.site.socialImage).toBe('img_logo');
     const notPicture = copy(s);
     notPicture.assets.assets.img_logo.kind = 'document';
-    expect(validateState(notPicture).filter((d) => d.code === 'ASSET_NOT_IMAGE')).toEqual([expect.objectContaining({ site: 'logo', message: expect.stringContaining('The site’s logo') })]);
+    expect(validateState(notPicture).filter((d) => d.code === 'ASSET_NOT_IMAGE')).toEqual([
+      expect.objectContaining({ site: 'logo', message: expect.stringContaining('The site’s logo') })
+    ]);
   });
 
   it('holds a typed identity field on its own, so an edit of another field is no conflict', () => {
@@ -255,7 +329,9 @@ describe('the site identity site.update saves', () => {
     const eatery = run(s, { type: 'site.update', identity: { businessType: 'Restaurant' } });
     const menu: EditOperation = { type: 'site.update', identity: { hasMenu: 'https://example.com/menu' } };
     const menuBase = readFields(eatery, [menu])!.map((r) => (r.found ? r.value : undefined));
-    expect(checkHeld(run(eatery, { type: 'site.update', identity: { businessType: 'CafeOrCoffeeShop' } }), [menu], menuBase).kind).toBe('apply');
+    expect(checkHeld(run(eatery, { type: 'site.update', identity: { businessType: 'CafeOrCoffeeShop' } }), [menu], menuBase).kind).toBe(
+      'apply'
+    );
     expect(checkHeld(run(eatery, { type: 'site.update', identity: { businessType: 'Dentist' } }), [menu], menuBase).kind).toBe('changed');
     // With no identity yet, the AI saving a profile gives the name no one else to belong to.
     const bare = readFields(state, [name])!.map((r) => (r.found ? r.value : undefined));
@@ -276,7 +352,14 @@ describe('the site identity in a project session', () => {
     expect(existsSync(join(dir, 'src/routes/+page.svelte'))).toBe(true);
     expect(home()).toContain('#organization');
     const identity = { kind: 'Person', name: 'Ana Ruiz', sameAs: ['https://github.com/anaruiz'] } as const;
-    expect((await session.apply({ operations: [{ type: 'site.update', identity: { ...identity, sameAs: [...identity.sameAs] } }] }, { label: 'Published by', source: 'user' })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [{ type: 'site.update', identity: { ...identity, sameAs: [...identity.sameAs] } }] },
+          { label: 'Published by', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     expect(stored()).toEqual(identity);
     const services = () => readFileSync(join(dir, 'src/routes/services/+page.svelte'), 'utf8');
     for (const page of [home, services]) {
@@ -302,16 +385,31 @@ describe('the site identity in a project session', () => {
 });
 
 describe('the publisher in the connected graph', () => {
-  const homeGraph = (s: ProjectState, contributors: GraphContributor[] = []) => buildSeoGraph(s, createSeoResolver(s), { kind: 'page', pageId: s.site.homePageId }, contributors)!;
+  const homeGraph = (s: ProjectState, contributors: GraphContributor[] = []) =>
+    buildSeoGraph(s, createSeoResolver(s), { kind: 'page', pageId: s.site.homePageId }, contributors)!;
 
-  it('says a local business\'s subtype, hospitality details and image (#2282)', () => {
+  it("says a local business's subtype, hospitality details and image (#2282)", () => {
     const { state } = site();
     const s = business(state);
     const home = { kind: 'page', pageId: s.site.homePageId } as const;
     const publisher = (st: ProjectState) => documentGraph(st, home)!['@graph'][0];
     // A restaurant is a Restaurant with what it serves; the ID keeps the local business fragment.
-    const eatery = run(s, { type: 'site.update', identity: { businessType: 'Restaurant', servesCuisine: ['Italian', 'Pizza', 'Italian'], hasMenu: 'https://example.com/menu.pdf', acceptsReservations: false } });
-    expect(publisher(eatery)).toMatchObject({ '@type': 'Restaurant', '@id': `${ROOT}#localbusiness`, servesCuisine: ['Italian', 'Pizza'], hasMenu: 'https://example.com/menu.pdf', acceptsReservations: false });
+    const eatery = run(s, {
+      type: 'site.update',
+      identity: {
+        businessType: 'Restaurant',
+        servesCuisine: ['Italian', 'Pizza', 'Italian'],
+        hasMenu: 'https://example.com/menu.pdf',
+        acceptsReservations: false
+      }
+    });
+    expect(publisher(eatery)).toMatchObject({
+      '@type': 'Restaurant',
+      '@id': `${ROOT}#localbusiness`,
+      servesCuisine: ['Italian', 'Pizza'],
+      hasMenu: 'https://example.com/menu.pdf',
+      acceptsReservations: false
+    });
     // A subtype that serves no food clears the hospitality details and refuses them.
     const dentist = run(eatery, { type: 'site.update', identity: { businessType: 'Dentist' } });
     expect(dentist.site.identity).not.toHaveProperty('servesCuisine');
@@ -319,13 +417,19 @@ describe('the publisher in the connected graph', () => {
     expect(publisher(dentist)).not.toHaveProperty('hasMenu');
     expect(refusal(dentist, { type: 'site.update', identity: { servesCuisine: ['Italian'] } })).toMatch(/food or drink/);
     // A hand-edited menu on a plain business stays through an unrelated save.
-    const loose = { ...s, site: { ...s.site, identity: { ...s.site.identity, hasMenu: 'https://example.com/menu' } } } as unknown as ProjectState;
+    const loose = {
+      ...s,
+      site: { ...s.site, identity: { ...s.site.identity, hasMenu: 'https://example.com/menu' } }
+    } as unknown as ProjectState;
     expect(run(loose, { type: 'site.update', identity: { name: 'Other' } }).site.identity).toHaveProperty('hasMenu');
     // Another kind clears the subtype; a type nobody offers is refused.
     expect(run(eatery, { type: 'site.update', identity: { kind: 'Organization' } }).site.identity).not.toHaveProperty('businessType');
     expect(refusal(s, { type: 'site.update', identity: { businessType: 'Spaceport' as never } })).toBeTruthy();
     // A hand-edited subtype or food detail on a plain business is left out of the website.
-    const edited = { ...s, site: { ...s.site, identity: { ...s.site.identity, servesCuisine: ['Italian'], businessType: 'Nope' } } } as unknown as ProjectState;
+    const edited = {
+      ...s,
+      site: { ...s.site, identity: { ...s.site.identity, servesCuisine: ['Italian'], businessType: 'Nope' } }
+    } as unknown as ProjectState;
     expect(publisher(edited)).toMatchObject({ '@type': 'LocalBusiness' });
     expect(publisher(edited)).not.toHaveProperty('servesCuisine');
     // Without a logo the image is the site's sharing image; with neither, none.
@@ -365,7 +469,10 @@ describe('the publisher in the connected graph', () => {
     expect(node(documentGraph(s, { kind: 'page', pageId: 'pg_services' })!, `${ROOT}services/#webpage`)).not.toHaveProperty('about');
 
     // A person has a photo rather than a logo, and no opening hours, prices or place on a map.
-    const person = documentGraph(run(s, { type: 'site.update', identity: { kind: 'Person', name: 'Ana Ruiz', url: 'https://ana.example/' } }), { kind: 'page', pageId: s.site.homePageId })!;
+    const person = documentGraph(
+      run(s, { type: 'site.update', identity: { kind: 'Person', name: 'Ana Ruiz', url: 'https://ana.example/' } }),
+      { kind: 'page', pageId: s.site.homePageId }
+    )!;
     expectConnected(person);
     expect(person['@graph'][0]).toEqual({
       '@type': 'Person',
@@ -383,17 +490,32 @@ describe('the publisher in the connected graph', () => {
 
   it('says a place on the equator, and leaves out what a hand-edited identity has that the website can’t use', () => {
     const { state } = site();
-    const equator = documentGraph(run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', geo: { latitude: 0, longitude: 0 } } }), { kind: 'page', pageId: state.site.homePageId })!;
+    const equator = documentGraph(
+      run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', geo: { latitude: 0, longitude: 0 } } }),
+      { kind: 'page', pageId: state.site.homePageId }
+    )!;
     expect(equator['@graph'][0].geo).toEqual({ '@type': 'GeoCoordinates', latitude: 0, longitude: 0 });
     // Each usable profile is kept on its own; a single address where a list belongs is a list of one.
     const damaged = copy(state);
-    (damaged.site as { identity: unknown }).identity = { kind: 'Organization', sameAs: [{ toString: null }, 'https://github.com/riverside', 42, 'not an address'], openingHours: ['Mo 09:00-17:00'] };
+    (damaged.site as { identity: unknown }).identity = {
+      kind: 'Organization',
+      sameAs: [{ toString: null }, 'https://github.com/riverside', 42, 'not an address'],
+      openingHours: ['Mo 09:00-17:00']
+    };
     expect(() => generateProject(damaged)).not.toThrow();
     expect(sitePublisher(damaged.site, () => true)).toMatchObject({ sameAs: ['https://github.com/riverside'], openingHours: [] });
     (damaged.site as { identity: unknown }).identity = { kind: 'Organization', sameAs: 'https://github.com/riverside' };
     expect(homeGraph(damaged)['@graph'][0].sameAs).toBe('https://github.com/riverside');
     // A logo whose record names a file the website doesn't serve is left out, never linked.
-    for (const file of ['/Users/ana/Pictures/logo.png', 'static/../siteorigin/site.json', 'static/%2e%2e/mark.png', 'static/assets/logo#mark.png', 'static/a\\b.png', 'siteorigin/brief.md', 'static/']) {
+    for (const file of [
+      '/Users/ana/Pictures/logo.png',
+      'static/../siteorigin/site.json',
+      'static/%2e%2e/mark.png',
+      'static/assets/logo#mark.png',
+      'static/a\\b.png',
+      'siteorigin/brief.md',
+      'static/'
+    ]) {
       const s = run(state, { type: 'site.update', identity: { kind: 'Organization', logo: 'img_logo' } });
       s.assets.assets.img_logo.file = file;
       expect(homeGraph(s)['@graph'][0], file).not.toHaveProperty('logo');
@@ -414,11 +536,32 @@ describe('the publisher in the connected graph', () => {
   it('keeps an organization as the default, and lets a feature name the publisher whatever kind it is', () => {
     const { state } = site();
     // Unset, or set to something no kind is: the site's name, as an organization, says nothing else.
-    for (const s of [state, Object.assign(copy(state), { site: { ...state.site, identity: { kind: 'Company', sameAs: ['nope'], logo: 'img_gone' } } })])
-      expect(homeGraph(s as ProjectState)['@graph'][0]).toEqual({ '@type': 'Organization', '@id': `${ROOT}#organization`, name: 'Riverside Studio', url: ROOT });
+    for (const s of [
+      state,
+      Object.assign(copy(state), { site: { ...state.site, identity: { kind: 'Company', sameAs: ['nope'], logo: 'img_gone' } } })
+    ])
+      expect(homeGraph(s as ProjectState)['@graph'][0]).toEqual({
+        '@type': 'Organization',
+        '@id': `${ROOT}#organization`,
+        name: 'Riverside Studio',
+        url: ROOT
+      });
     // A BlogPosting (#398) names its publisher as ids.organization: the same node for every kind.
-    const posting: GraphContributor = ({ ids }) => ({ nodes: [{ '@type': 'BlogPosting', '@id': ids.page('blogposting'), publisher: { '@id': ids.organization }, mainEntityOfPage: { '@id': ids.webpage } }] });
-    for (const [kind, fragment] of [['Organization', 'organization'], ['LocalBusiness', 'localbusiness'], ['Person', 'person']] as const) {
+    const posting: GraphContributor = ({ ids }) => ({
+      nodes: [
+        {
+          '@type': 'BlogPosting',
+          '@id': ids.page('blogposting'),
+          publisher: { '@id': ids.organization },
+          mainEntityOfPage: { '@id': ids.webpage }
+        }
+      ]
+    });
+    for (const [kind, fragment] of [
+      ['Organization', 'organization'],
+      ['LocalBusiness', 'localbusiness'],
+      ['Person', 'person']
+    ] as const) {
       const g = homeGraph(run(state, { type: 'site.update', identity: { kind } }), [posting]);
       expect(node(g, `${ROOT}#blogposting`).publisher).toEqual({ '@id': `${ROOT}#${fragment}` });
       expect(g['@graph'][0]['@id']).toBe(`${ROOT}#${fragment}`);
@@ -442,12 +585,21 @@ describe('structured data in the exported website', () => {
       { type: 'page.create', pageId: 'pg_thanks', title: 'Thanks', route: '/thanks/' },
       { type: 'page.update', pageId: 'pg_thanks', noindex: true },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', updatedAt: '2027-03-09' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_autumn', title: 'Autumn glazing', publishedAt: '2027-09-01', draft: false, excerpt: 'Glazing evenings through the autumn, for anyone who has thrown a pot before.' }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_autumn',
+        title: 'Autumn glazing',
+        publishedAt: '2027-09-01',
+        draft: false,
+        excerpt: 'Glazing evenings through the autumn, for anyone who has thrown a pot before.'
+      }
     );
     // What the project keeps for its author alone never reaches the website, as the editor or the export generates it.
     s.manifest.workingCopyName = 'PRIVATE-COPY-7f3a';
     const files = generateProject(s);
-    for (const out of [files, generateProject(publishedState(s))]) expect([...out.values()].some((c) => c.includes('PRIVATE-COPY-7f3a'))).toBe(false);
+    for (const out of [files, generateProject(publishedState(s))])
+      expect([...out.values()].some((c) => c.includes('PRIVATE-COPY-7f3a'))).toBe(false);
     const graphs = graphsByDocument(files);
     const one = (source: string) => {
       const found = graphs.get(source);
@@ -462,7 +614,12 @@ describe('structured data in the exported website', () => {
 
     // The trail from Home skips the draft between.
     const wheel = one('siteorigin/pages/pg_wheel.json');
-    expect((node(wheel, `${ROOT}services/pottery/wheel/#breadcrumb`).itemListElement as Array<{ name: string; item: string }>).map((i) => [i.name, i.item])).toEqual([
+    expect(
+      (node(wheel, `${ROOT}services/pottery/wheel/#breadcrumb`).itemListElement as Array<{ name: string; item: string }>).map((i) => [
+        i.name,
+        i.item
+      ])
+    ).toEqual([
       ['Home', ROOT],
       ['Services', `${ROOT}services/`],
       ['Wheel classes', `${ROOT}services/pottery/wheel/`]
@@ -479,7 +636,9 @@ describe('structured data in the exported website', () => {
     expect(one(`siteorigin/pages/${s.site.homePageId}.json`)['@graph'][2]).not.toHaveProperty('dateModified');
     expect(one('siteorigin/collections/posts/entries/en_autumn.json')['@graph'][2]).not.toHaveProperty('dateModified');
     // The X handle is said on every page and entry, with or without a public URL.
-    const documents = [...files].filter(([path, content]) => path.endsWith('+page.svelte') && /from siteorigin\/(pages\/|collections\/[^/]+\/entries\/)/.test(content));
+    const documents = [...files].filter(
+      ([path, content]) => path.endsWith('+page.svelte') && /from siteorigin\/(pages\/|collections\/[^/]+\/entries\/)/.test(content)
+    );
     expect(documents.length).toBeGreaterThanOrEqual(6);
     for (const [path, content] of documents) expect(content, path).toContain('<meta name="twitter:site" content="@riverside" />');
 
@@ -530,16 +689,23 @@ describe('structured data in the exported website', () => {
   it('says where the website can be searched, once a page on it shows a search that reads its address', () => {
     const { state } = site();
     const website = (s: ProjectState, pageId = s.site.homePageId) => node(documentGraph(s, { kind: 'page', pageId })!, `${ROOT}#website`);
-    const insert = (s: ProjectState, pageId: string) => run(s, { type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: null, index: 0, componentId: 'site.search' });
+    const insert = (s: ProjectState, pageId: string) =>
+      run(s, { type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: null, index: 0, componentId: 'site.search' });
     expect(website(state)).not.toHaveProperty('potentialAction');
     // A search on the Services page: every page's website says to search there.
     const searched = insert(state, 'pg_services');
-    const action = { '@type': 'SearchAction', target: { '@type': 'EntryPoint', urlTemplate: `${ROOT}services/?q={search_term_string}` }, 'query-input': 'required name=search_term_string' };
+    const action = {
+      '@type': 'SearchAction',
+      target: { '@type': 'EntryPoint', urlTemplate: `${ROOT}services/?q={search_term_string}` },
+      'query-input': 'required name=search_term_string'
+    };
     expect(website(searched).potentialAction).toEqual(action);
     expect(website(searched, 'pg_services').potentialAction).toEqual(action);
     expectConnected(documentGraph(searched, { kind: 'page', pageId: 'pg_services' })!);
     // One only installed, no longer shown on any page, is no search.
-    const placed = Object.values(searched.pages.pg_services.nodes).find((n) => n.kind === 'instance' && searched.components[n.definitionId]?.componentId === 'site.search')!;
+    const placed = Object.values(searched.pages.pg_services.nodes).find(
+      (n) => n.kind === 'instance' && searched.components[n.definitionId]?.componentId === 'site.search'
+    )!;
     const removed = run(searched, { type: 'node.remove', owner: { kind: 'page', id: 'pg_services' }, nodeId: placed.id });
     expect(Object.values(removed.components).some((d) => d.componentId === 'site.search')).toBe(true);
     expect(website(removed)).not.toHaveProperty('potentialAction');
@@ -558,14 +724,25 @@ describe('structured data in the exported website', () => {
     expect(def.source).not.toContain('location.search');
     expect(website(formOnly)).not.toHaveProperty('potentialAction');
     // A copy reading its address another way still runs a search sent in a link.
-    for (const read of ['new URL(location.href).searchParams.get("q")', 'page.url.searchParams.get(`q`)', 'new URLSearchParams(window.location.search).get("q")', '((params) => params.get("q"))(new URLSearchParams(location.search))']) {
+    for (const read of [
+      'new URL(location.href).searchParams.get("q")',
+      'page.url.searchParams.get(`q`)',
+      'new URLSearchParams(window.location.search).get("q")',
+      '((params) => params.get("q"))(new URLSearchParams(location.search))'
+    ]) {
       const other = copy(searched);
       const own = Object.values(other.components).find((d) => d.componentId === 'site.search')!;
       own.source = own.source!.replace(/new URLSearchParams\(location\.search\)\.get\('q'\)/, read);
       expect(website(other).potentialAction, read).toEqual(action);
     }
     // In the shared header, the first page showing it runs it.
-    const header = run(state, { type: 'node.insert', owner: { kind: 'shell', id: 'header' }, parentId: null, index: 0, componentId: 'site.search' });
+    const header = run(state, {
+      type: 'node.insert',
+      owner: { kind: 'shell', id: 'header' },
+      parentId: null,
+      index: 0,
+      componentId: 'site.search'
+    });
     expect((website(header, 'pg_services').potentialAction as typeof action).target.urlTemplate).toBe(`${ROOT}?q={search_term_string}`);
     // A draft page's search is not on the website.
     const draft = run(insert(state, 'pg_services'), { type: 'page.update', pageId: 'pg_services', draft: true });
@@ -617,41 +794,88 @@ describe('opening hours as people write them (#2123)', () => {
   });
 
   it('takes back every period the website writes out in English', () => {
-    for (const period of ['Mo-Fr 09:00-17:00', 'Mo,We,Fr 09:30-12:00', 'Sa', 'Su 00:00-24:00', 'Fr 22:00-00:00', 'Mo-We,Fr 13:15-18:45', 'Mo-Su 12:00-24:00']) {
+    for (const period of [
+      'Mo-Fr 09:00-17:00',
+      'Mo,We,Fr 09:30-12:00',
+      'Sa',
+      'Su 00:00-24:00',
+      'Fr 22:00-00:00',
+      'Mo-We,Fr 13:15-18:45',
+      'Mo-Su 12:00-24:00'
+    ]) {
       const shown = openingHoursText([period]);
       expect(checkOpeningHours(shown), shown).toEqual({ ok: true, value: period });
     }
     // Several periods written out together are taken back as the list.
     expect(checkHoursList(openingHoursText(['Mo-Fr 09:00-17:00', 'Sa']))).toEqual({ ok: true, value: ['Mo-Fr 09:00-17:00', 'Sa'] });
-    expect(checkHoursList('Mon-Fri 9am-5pm\nSat 10am-2pm; Sun noon-4pm')).toEqual({ ok: true, value: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00', 'Su 12:00-16:00'] });
+    expect(checkHoursList('Mon-Fri 9am-5pm\nSat 10am-2pm; Sun noon-4pm')).toEqual({
+      ok: true,
+      value: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00', 'Su 12:00-16:00']
+    });
     // A semicolon with nothing after it is an unfinished list, never all day or nothing.
     for (const typed of ['Mon-Fri;', ';', 'Mon-Fri 9am-5pm;;Sat']) expect(checkHoursList(typed).ok, typed).toBe(false);
   });
 
   it('refuses what is not a period, naming the line, rather than guessing', () => {
-    for (const typed of ['Mo-Fr 9-5', 'By appointment only', '9am-5pm', 'Monday-', 'Monday- 9am-5pm', 'Mon,', 'Mon-Fri:', 'Mon 9:99am-5pm', 'Mon to', 'Mon 13pm-5pm', 'Mon-Fir 9am-5pm', 'Mon 9am-5pm, 6pm-9pm', 'Mon-Fri 0900-1700']) {
-      expect(checkOpeningHours(typed), typed).toEqual({ ok: false, message: expect.stringContaining(`“${typed}” is not a period such as Mon-Fri 9am-5pm`) });
+    for (const typed of [
+      'Mo-Fr 9-5',
+      'By appointment only',
+      '9am-5pm',
+      'Monday-',
+      'Monday- 9am-5pm',
+      'Mon,',
+      'Mon-Fri:',
+      'Mon 9:99am-5pm',
+      'Mon to',
+      'Mon 13pm-5pm',
+      'Mon-Fir 9am-5pm',
+      'Mon 9am-5pm, 6pm-9pm',
+      'Mon-Fri 0900-1700'
+    ]) {
+      expect(checkOpeningHours(typed), typed).toEqual({
+        ok: false,
+        message: expect.stringContaining(`“${typed}” is not a period such as Mon-Fri 9am-5pm`)
+      });
     }
-    expect(checkOpeningHours(`Monday ${'and Tuesday '.repeat(20)}9am-5pm`)).toEqual({ ok: false, message: expect.stringMatching(/at most 160 characters/) });
+    expect(checkOpeningHours(`Monday ${'and Tuesday '.repeat(20)}9am-5pm`)).toEqual({
+      ok: false,
+      message: expect.stringMatching(/at most 160 characters/)
+    });
   });
 
   it('saves a line longer than the period it keeps through site.update and the assistant’s update_site_seo', () => {
     const typed = 'Monday, Tuesday, Wednesday, Thursday and Friday, 9:30am to 5:30pm';
     expect(typed.length).toBeGreaterThan(60);
-    const op = { type: 'site.update', identity: { kind: 'LocalBusiness', openingHours: [typed], hoursNote: 'Closed public holidays' } } as EditOperation;
-    expect(validateOperation(op)).toMatchObject({ ok: true, op: { identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } } });
-    expect(SITE_SEO_ARGS.safeParse({ identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } })).toMatchObject({ success: true, data: { identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } } });
+    const op = {
+      type: 'site.update',
+      identity: { kind: 'LocalBusiness', openingHours: [typed], hoursNote: 'Closed public holidays' }
+    } as EditOperation;
+    expect(validateOperation(op)).toMatchObject({
+      ok: true,
+      op: { identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } }
+    });
+    expect(SITE_SEO_ARGS.safeParse({ identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } })).toMatchObject({
+      success: true,
+      data: { identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } }
+    });
     const s = run(site().state, op);
     expect(s.site.identity).toMatchObject({ openingHours: ['Mo,Tu,We,Th,Fr 09:30-17:30'], hoursNote: 'Closed public holidays' });
   });
 
   it('keeps an hours note only for a local business, and never says it in structured data', () => {
     const { state } = site();
-    expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', hoursNote: 'By appointment only' } })).toMatch(/opening hours and their note/);
-    const s = run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', name: 'Riverside Studio', hoursNote: '  By  appointment only ' } });
+    expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', hoursNote: 'By appointment only' } })).toMatch(
+      /opening hours and their note/
+    );
+    const s = run(state, {
+      type: 'site.update',
+      identity: { kind: 'LocalBusiness', name: 'Riverside Studio', hoursNote: '  By  appointment only ' }
+    });
     expect(s.site.identity?.hoursNote).toBe('By appointment only');
     expect(sitePublisher(s.site, () => true)).toMatchObject({ openingHours: [], hoursNote: 'By appointment only' });
-    expect(JSON.stringify(buildSeoGraph(s, createSeoResolver(s), { kind: 'page', pageId: s.site.homePageId }))).not.toMatch(/appointment|openingHours/);
+    expect(JSON.stringify(buildSeoGraph(s, createSeoResolver(s), { kind: 'page', pageId: s.site.homePageId }))).not.toMatch(
+      /appointment|openingHours/
+    );
     const hours = run(s, { type: 'site.update', identity: { openingHours: ['Mon-Fri 9am-5pm'] } });
     const graph = JSON.stringify(buildSeoGraph(hours, createSeoResolver(hours), { kind: 'page', pageId: hours.site.homePageId }));
     expect(graph).toContain('"openingHours":"Mo-Fr 09:00-17:00"');
@@ -666,15 +890,37 @@ describe('the areas a local business serves (#2161)', () => {
 
   it('saves one area per line, written on one line and each kept once, only for a local business', () => {
     const { state } = site();
-    let s = run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', telephone: '+27 21 555 0134', areaServed: ['  Cape Town   Southern Suburbs ', 'Atlantic Seaboard', 'Cape Town Southern Suburbs', ''] } });
-    expect(s.site.identity).toEqual({ kind: 'LocalBusiness', telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] });
+    let s = run(state, {
+      type: 'site.update',
+      identity: {
+        kind: 'LocalBusiness',
+        telephone: '+27 21 555 0134',
+        areaServed: ['  Cape Town   Southern Suburbs ', 'Atlantic Seaboard', 'Cape Town Southern Suburbs', '']
+      }
+    });
+    expect(s.site.identity).toEqual({
+      kind: 'LocalBusiness',
+      telephone: '+27 21 555 0134',
+      areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard']
+    });
     expect(checkAreaList('Cape Town\n\nAtlantic Seaboard')).toEqual({ ok: true, value: ['Cape Town', 'Atlantic Seaboard'] });
-    expect(checkAreaList(`Cape Town\n${'x'.repeat(101)}`)).toEqual({ ok: false, message: 'The service area on line 2 can be at most 100 characters.' });
-    expect(checkAreaList(Array.from({ length: 21 }, (_, i) => `Area ${i}`))).toEqual({ ok: false, message: 'List at most 20 service areas.' });
+    expect(checkAreaList(`Cape Town\n${'x'.repeat(101)}`)).toEqual({
+      ok: false,
+      message: 'The service area on line 2 can be at most 100 characters.'
+    });
+    expect(checkAreaList(Array.from({ length: 21 }, (_, i) => `Area ${i}`))).toEqual({
+      ok: false,
+      message: 'List at most 20 service areas.'
+    });
     expect(refusal(s, { type: 'site.update', identity: { areaServed: [42] } } as never)).toMatch(/Each service area is text/);
     // Another kind clears them, and refuses them in the same patch.
-    expect(run(s, { type: 'site.update', identity: { kind: 'Person' } }).site.identity).toEqual({ kind: 'Person', telephone: '+27 21 555 0134' });
-    expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', areaServed: ['Cape Town'] } })).toMatch(/Service areas, opening hours and their note, a price range and a map position are said of a local business/);
+    expect(run(s, { type: 'site.update', identity: { kind: 'Person' } }).site.identity).toEqual({
+      kind: 'Person',
+      telephone: '+27 21 555 0134'
+    });
+    expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', areaServed: ['Cape Town'] } })).toMatch(
+      /Service areas, opening hours and their note, a price range and a map position are said of a local business/
+    );
     // An empty list clears them.
     s = run(s, { type: 'site.update', identity: { areaServed: [] } });
     expect(s.site.identity).toEqual({ kind: 'LocalBusiness', telephone: '+27 21 555 0134' });
@@ -682,8 +928,14 @@ describe('the areas a local business serves (#2161)', () => {
 
   it('says them as the local business’s areaServed in its structured data, and of no other kind', () => {
     const { state } = site();
-    const one = run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs & Atlantic Seaboard'] } });
-    expect(homeGraph(one)['@graph'][0]).toMatchObject({ '@type': 'LocalBusiness', areaServed: 'Cape Town Southern Suburbs & Atlantic Seaboard' });
+    const one = run(state, {
+      type: 'site.update',
+      identity: { kind: 'LocalBusiness', telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs & Atlantic Seaboard'] }
+    });
+    expect(homeGraph(one)['@graph'][0]).toMatchObject({
+      '@type': 'LocalBusiness',
+      areaServed: 'Cape Town Southern Suburbs & Atlantic Seaboard'
+    });
     expect(homeGraph(one)['@graph'][0]).not.toHaveProperty('address');
     const two = run(one, { type: 'site.update', identity: { areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] } });
     expect(homeGraph(two)['@graph'][0].areaServed).toEqual(['Cape Town Southern Suburbs', 'Atlantic Seaboard']);
@@ -697,7 +949,10 @@ describe('the areas a local business serves (#2161)', () => {
     handEdited.site.identity = { kind: 'LocalBusiness', areaServed: [42, 'Line\nbreak'] } as never;
     expect(homeGraph(handEdited)['@graph'][0].areaServed).toBe('Line break');
     // Blank and repeated lines are dropped, and no more areas are said than Site details keeps.
-    handEdited.site.identity = { kind: 'LocalBusiness', areaServed: [' ', 'Area 0', ' Area  0 ', ...Array.from({ length: 25 }, (_, i) => `Area ${i}`)] } as never;
+    handEdited.site.identity = {
+      kind: 'LocalBusiness',
+      areaServed: [' ', 'Area 0', ' Area  0 ', ...Array.from({ length: 25 }, (_, i) => `Area ${i}`)]
+    } as never;
     expect(homeGraph(handEdited)['@graph'][0].areaServed).toEqual(Array.from({ length: 20 }, (_, i) => `Area ${i}`));
     // A person says none.
     handEdited.site.identity = { kind: 'Person', areaServed: ['Cape Town'] } as never;
@@ -708,7 +963,11 @@ describe('the areas a local business serves (#2161)', () => {
     const parsed = validateOperation({ type: 'site.update', identity: { kind: 'LocalBusiness', areaServed: ['Cape Town'] } });
     expect(parsed.ok && parsed.op).toMatchObject({ identity: { areaServed: ['Cape Town'] } });
     expect(validateOperation({ type: 'site.update', identity: { areaServed: ['x'.repeat(101)] } }).ok).toBe(false);
-    expect(validateOperation({ type: 'site.update', identity: { areaServed: Array.from({ length: 21 }, (_, i) => `Area ${i}`) } }).ok).toBe(false);
-    expect(SITE_SEO_ARGS.safeParse({ identity: { kind: 'LocalBusiness', areaServed: ['Cape Town', 'Atlantic Seaboard'] } }).success).toBe(true);
+    expect(validateOperation({ type: 'site.update', identity: { areaServed: Array.from({ length: 21 }, (_, i) => `Area ${i}`) } }).ok).toBe(
+      false
+    );
+    expect(SITE_SEO_ARGS.safeParse({ identity: { kind: 'LocalBusiness', areaServed: ['Cape Town', 'Atlantic Seaboard'] } }).success).toBe(
+      true
+    );
   });
 });

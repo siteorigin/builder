@@ -4,7 +4,21 @@
 // ---------------------------------------------------------------------------
 
 import { descOf, HAS_ATTRIBUTE, partDesc, rectOf, textPreview } from './dom.js';
-import { backgroundOf, clamp, colorReader, contrastOf, fade, hexOf, luminance, NONE, onCanvas, over, pm, ratioText, topLevel } from './colors.js';
+import {
+  backgroundOf,
+  clamp,
+  colorReader,
+  contrastOf,
+  fade,
+  hexOf,
+  luminance,
+  NONE,
+  onCanvas,
+  over,
+  pm,
+  ratioText,
+  topLevel
+} from './colors.js';
 import { scopeTag, textsUnder } from './inspect.js';
 
 /** Text this size or larger (CSS px), or this size and bold, needs only the lower ratio (WCAG 2.2 AA, 1.4.3). */
@@ -41,7 +55,8 @@ export function drawn(el) {
   }
   // Through the prototype: a form's control named like either method would hide the form's own.
   if (!Element.prototype.getClientRects.call(el).length) return false;
-  if (Element.prototype.checkVisibility) return Element.prototype.checkVisibility.call(el, { opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
+  if (Element.prototype.checkVisibility)
+    return Element.prototype.checkVisibility.call(el, { opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
   for (let e = el; e && e.nodeType === 1; e = parentOf(e)) {
     const s = getComputedStyle(e);
     if (s.display === 'none' || Number(s.opacity) === 0) return false;
@@ -70,7 +85,8 @@ function clippedAway(el) {
     const s = getComputedStyle(e);
     // A box that makes no box of its own (display: contents) neither clips nor holds anything.
     if (s.display === 'contents') continue;
-    const holdsFixed = s.transform !== 'none' || s.filter !== 'none' || s.perspective !== 'none' || /paint|layout|strict|content/.test(s.contain || '');
+    const holdsFixed =
+      s.transform !== 'none' || s.filter !== 'none' || s.perspective !== 'none' || /paint|layout|strict|content/.test(s.contain || '');
     const holds = placed === 'flow' || (placed === 'absolute' ? s.position !== 'static' || holdsFixed : holdsFixed);
     if (holds && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) {
       // Only an axis that clips can hide what it holds.
@@ -85,7 +101,10 @@ function clippedAway(el) {
 
 export const boxOf = (r) => ({ x: r.left, y: r.top, width: r.width, height: r.height });
 /** How far two boxes cross on each axis (negative when they do not). */
-export const crossing = (a, b) => ({ w: Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x), h: Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) });
+export const crossing = (a, b) => ({
+  w: Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x),
+  h: Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+});
 
 // A form's controls are also its properties by name (an input named "children" hides form.children): read through
 // the prototypes.
@@ -204,12 +223,18 @@ export function layerCache(read) {
     if (s.display === 'contents') layer = { bg: NONE, image: { kind: 'none' }, opacity: 1, overlays: [] };
     else {
       const moving = movingPicture(el);
-      layer = { bg: read(s.backgroundColor) || NONE, image: moving ? backgroundOf(moving.image, read, moving.s) : backgroundOf(s.backgroundImage, read, s), opacity: clamp(Number(s.opacity), 0, 1), overlays: [] };
+      layer = {
+        bg: read(s.backgroundColor) || NONE,
+        image: moving ? backgroundOf(moving.image, read, moving.s) : backgroundOf(s.backgroundImage, read, s),
+        opacity: clamp(Number(s.opacity), 0, 1),
+        overlays: []
+      };
       // A background painted only inside the content box (or only on the glyphs) does not cover what is under the box.
       // A picture under a scrim stands for any colour at all (see textContrast), so nothing under it matters either.
       // The colour is painted with the last layer's clip; a scrim (checked by scrimCovers) with the first's.
       const clips = topLevel(s.backgroundClip || 'border-box');
-      layer.covers = (layer.bg.a >= 1 && /^(border-box|padding-box)$/.test(clips[clips.length - 1] || 'border-box')) || layer.image.kind === 'scrim';
+      layer.covers =
+        (layer.bg.a >= 1 && /^(border-box|padding-box)$/.test(clips[clips.length - 1] || 'border-box')) || layer.image.kind === 'scrim';
       const r = boxRect(el);
       for (const which of ['::before', '::after']) {
         const p = getComputedStyle(el, which);
@@ -230,7 +255,13 @@ export function layerCache(read) {
         if (Number.isNaN(y)) y = el.clientHeight - px(p.bottom) - h;
         // With neither side set it sits where it would have been in the flow, which computed styles do not give.
         if (Number.isNaN(x) || Number.isNaN(y)) layer.overlays.push(boxOf(r));
-        else layer.overlays.push({ x: r.left + el.clientLeft + x + (px(p.marginLeft) || 0) - el.scrollLeft, y: r.top + el.clientTop + y + (px(p.marginTop) || 0) - el.scrollTop, width: w, height: h });
+        else
+          layer.overlays.push({
+            x: r.left + el.clientLeft + x + (px(p.marginLeft) || 0) - el.scrollLeft,
+            y: r.top + el.clientTop + y + (px(p.marginTop) || 0) - el.scrollTop,
+            width: w,
+            height: h
+          });
       }
     }
     cache.set(el, layer);
@@ -252,10 +283,11 @@ function textContrast(el, read, layerOf, pictures) {
   if (fill.a === 0) return { unknown: 'fill' };
   const rects = textRects(el);
   if (!rects.length) return null;
-  const meets = (box) => rects.some((r) => {
-    const c = crossing(r, box);
-    return c.w > 1 && c.h > 1;
-  });
+  const meets = (box) =>
+    rects.some((r) => {
+      const c = crossing(r, box);
+      return c.w > 1 && c.h > 1;
+    });
   const chain = [];
   for (let e = el; e && e.nodeType === 1; e = parentOf(e)) chain.unshift(e);
   const layers = chain.map(layerOf);
@@ -266,7 +298,7 @@ function textContrast(el, read, layerOf, pictures) {
   // A box faded at or around the cover lets what is under that box show through, down to the next opaque surface
   // beneath it (which a fade further out can open in turn); what is inside the faded box under the cover stays hidden.
   const visible = new Set();
-  for (let start = Math.max(cover, 0); start > 0; ) {
+  for (let start = Math.max(cover, 0); start > 0;) {
     let fadedAt = -1;
     for (let j = start; j >= 0 && fadedAt < 0; j--) if (layers[j].opacity < 1) fadedAt = j;
     if (fadedAt <= 0) break;
@@ -299,7 +331,9 @@ function textContrast(el, read, layerOf, pictures) {
   // Every combination of gradient colours: each layer's colour, its gradient's colour over it, then what is inside it.
   // A scrim's own colours (one colour, or its gradient's) lie over its picture.
   const distinct = (stops) => [...new Map(stops.map((c) => [`${c.r},${c.g},${c.b},${c.a}`, c])).values()];
-  const options = layers.map((l, i) => (!shows(i) ? [NONE] : l.image.kind === 'gradient' ? l.image.stops : l.image.kind === 'scrim' ? distinct(l.image.stops) : [NONE]));
+  const options = layers.map((l, i) =>
+    !shows(i) ? [NONE] : l.image.kind === 'gradient' ? l.image.stops : l.image.kind === 'scrim' ? distinct(l.image.stops) : [NONE]
+  );
   // More combinations than are worth working through: a definite answer could miss the one that fails.
   if (options.reduce((n, o) => n * o.length, 1) > MAX_COMBINATIONS) return { unknown: 'gradient' };
   const results = [];
@@ -314,8 +348,13 @@ function textContrast(el, read, layerOf, pictures) {
     if (!shows(i) || layers[i].image.kind !== 'scrim') continue;
     const box = boxOf(boxRect(chain[i]));
     const e = chain[i];
-    const b = layers[i].image.inner ? { x: box.x + e.clientLeft, y: box.y + e.clientTop, width: e.clientWidth, height: e.clientHeight } : box;
-    if (rects.some((r) => r.x < b.x - 0.5 || r.y < b.y - 0.5 || r.x + r.width > b.x + b.width + 0.5 || r.y + r.height > b.y + b.height + 0.5)) return { unknown: 'image' };
+    const b = layers[i].image.inner
+      ? { x: box.x + e.clientLeft, y: box.y + e.clientTop, width: e.clientWidth, height: e.clientHeight }
+      : box;
+    if (
+      rects.some((r) => r.x < b.x - 0.5 || r.y < b.y - 0.5 || r.x + r.width > b.x + b.width + 0.5 || r.y + r.height > b.y + b.height + 0.5)
+    )
+      return { unknown: 'image' };
   }
   const BLACK = { r: 0, g: 0, b: 0, a: 1 };
   const WHITE = { r: 1, g: 1, b: 1, a: 1 };
@@ -347,7 +386,8 @@ function textContrast(el, read, layerOf, pictures) {
       // A scrim that hides the picture paints one colour, whatever the picture has.
       if (luminance(dark) === luminance(light)) results.push({ ratio: contrastOf(fg, dark), fg, bg: dark });
       // Text as light as some colour the background can take could sit on exactly that colour.
-      else if (l >= luminance(dark) && l <= luminance(light)) results.push({ ratio: 1, fg, bg: l - luminance(dark) < luminance(light) - l ? dark : light, open: true });
+      else if (l >= luminance(dark) && l <= luminance(light))
+        results.push({ ratio: 1, fg, bg: l - luminance(dark) < luminance(light) - l ? dark : light, open: true });
       else {
         const bg = l > luminance(light) ? light : dark;
         results.push({ ratio: contrastOf(fg, bg), fg, bg, open: true });
@@ -366,7 +406,8 @@ function textContrast(el, read, layerOf, pictures) {
   // Over a picture, readable however dark or light it is: the scrim keeps it readable. Short of that, only a scrim
   // opaque enough to hide the picture says the text fails; anything less, only the picture's pixels could tell.
   if (results.some((r) => r.unknown)) return { unknown: 'image' };
-  if (scrimmed && worst.ratio >= required) return { ratio: worst.ratio, required, fg: hexOf(worst.fg), bg: hexOf(worst.bg), gradient: results.length > 1 };
+  if (scrimmed && worst.ratio >= required)
+    return { ratio: worst.ratio, required, fg: hexOf(worst.fg), bg: hexOf(worst.bg), gradient: results.length > 1 };
   if (scrimmed && results.some((r) => r.open)) return { unknown: 'scrim' };
   if (results.length > 1) {
     const failing = results.filter((r) => r.ratio < required).length;
@@ -379,7 +420,8 @@ function textContrast(el, read, layerOf, pictures) {
 
 const UNKNOWN_CONTRAST = {
   image: 'it is shown over an image, whose colors only pixels could tell',
-  scrim: 'it is shown over a background image whose scrim is too light to keep it readable over every color the image could have. A stronger scrim fixes it',
+  scrim:
+    'it is shown over a background image whose scrim is too light to keep it readable over every color the image could have. A stronger scrim fixes it',
   overlay: 'a decorative layer (a ::before or ::after) lies over its background',
   gradient: 'its gradient background is readable at some points and not at others',
   layers: 'its background is several images or gradients over each other',
@@ -388,7 +430,8 @@ const UNKNOWN_CONTRAST = {
 };
 
 /** Elements that take a press or a tap. */
-const INTERACTIVE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"]';
+const INTERACTIVE =
+  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"]';
 
 /**
  * Whether a link is in a sentence, and so can be as small as its text (WCAG 2.5.8's inline exception): an inline
@@ -489,7 +532,11 @@ export function readability(vw, deadline, within = null) {
       }
       seen.add(el);
       const going = each(checks.contrast, () => {
-        if (/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|OPTION|OPTGROUP|SELECT|TITLE|TEMPLATE)$/.test(el.tagName) || el.closest('svg, .so-link-editor')) return;
+        if (
+          /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|OPTION|OPTGROUP|SELECT|TITLE|TEMPLATE)$/.test(el.tagName) ||
+          el.closest('svg, .so-link-editor')
+        )
+          return;
         const host = boxed(el);
         if (!drawn(el) || visuallyHidden(host) || el.closest(':disabled, [aria-disabled="true"]')) return;
         const result = textContrast(el, read, layerOf, pictures);
@@ -497,11 +544,19 @@ export function readability(vw, deadline, within = null) {
         checks.contrast.checked++;
         if (result.unknown) {
           checks.contrast.unverified++;
-          unknownContrast.add(el, { reason: result.unknown }, `Contrast could not be measured: ${UNKNOWN_CONTRAST[result.unknown]}. Make sure the text stays readable on it.`);
+          unknownContrast.add(
+            el,
+            { reason: result.unknown },
+            `Contrast could not be measured: ${UNKNOWN_CONTRAST[result.unknown]}. Make sure the text stays readable on it.`
+          );
         } else if (result.ratio < result.required) {
           checks.contrast.failed++;
           const shown = ratioText(result.ratio);
-          lowContrast.add(el, { ratio: Number(shown), required: result.required, foreground: result.fg, background: result.bg }, `Text contrast is ${shown}:1 (${result.fg} on ${result.bg}${result.gradient ? ' at every point of its gradient' : ''}); text this size needs at least ${result.required}:1.`);
+          lowContrast.add(
+            el,
+            { ratio: Number(shown), required: result.required, foreground: result.fg, background: result.bg },
+            `Text contrast is ${shown}:1 (${result.fg} on ${result.bg}${result.gradient ? ' at every point of its gradient' : ''}); text this size needs at least ${result.required}:1.`
+          );
         }
       });
       if (!going) break;
@@ -523,7 +578,12 @@ export function readability(vw, deadline, within = null) {
         if ((!hidesX && !hidesY) || !el.textContent.trim() || !drawn(el) || visuallyHidden(el, s)) return;
         checks.clippedText.checked++;
         const box = boxRect(el);
-        const clip = { left: box.left + el.clientLeft, top: box.top + el.clientTop, right: box.left + el.clientLeft + el.clientWidth, bottom: box.top + el.clientTop + el.clientHeight };
+        const clip = {
+          left: box.left + el.clientLeft,
+          top: box.top + el.clientTop,
+          right: box.left + el.clientLeft + el.clientWidth,
+          bottom: box.top + el.clientTop + el.clientHeight
+        };
         const clamped = (st) => st.webkitLineClamp && st.webkitLineClamp !== 'none';
         let cut = null;
         let n = 0;
@@ -566,8 +626,14 @@ export function readability(vw, deadline, within = null) {
         const vertical = cut.axis === 'vertical';
         clipped.add(
           el,
-          { axis: cut.axis, box: { width: el.clientWidth, height: el.clientHeight }, content: { width: el.scrollWidth, height: el.scrollHeight } },
-          vertical ? `Text is cut off: the box is ${el.clientHeight}px tall, hides what does not fit, and its content needs ${el.scrollHeight}px.` : `Text is cut off: the box is ${el.clientWidth}px wide, hides what does not fit, and its content needs ${el.scrollWidth}px.`,
+          {
+            axis: cut.axis,
+            box: { width: el.clientWidth, height: el.clientHeight },
+            content: { width: el.scrollWidth, height: el.scrollHeight }
+          },
+          vertical
+            ? `Text is cut off: the box is ${el.clientHeight}px tall, hides what does not fit, and its content needs ${el.scrollHeight}px.`
+            : `Text is cut off: the box is ${el.clientWidth}px wide, hides what does not fit, and its content needs ${el.scrollWidth}px.`,
           { cutText: textPreview(cut.holder) },
           cut.holder
         );
@@ -578,7 +644,9 @@ export function readability(vw, deadline, within = null) {
     // siblings flow as text: their outer rectangles cross without their lines doing so.)
     const parents = new Set();
     // Narrowed, the elements asked for are seeded too: a code component's marked part carries no editor address of its own.
-    for (const el of within ? [...within.roots, ...document.querySelectorAll('[data-so-node]')] : document.querySelectorAll('[data-so-node]')) {
+    for (const el of within
+      ? [...within.roots, ...document.querySelectorAll('[data-so-node]')]
+      : document.querySelectorAll('[data-so-node]')) {
       if (within && !within(el)) continue;
       const going = each(checks.overlaps, () => {
         let p = parentOf(el);
@@ -625,7 +693,13 @@ export function readability(vw, deadline, within = null) {
           if (c.w <= 2 || c.h <= 2) continue;
           const going = each(checks.overlaps, () => {
             const other = findingDesc(b.el);
-            overlaps.add(one.el, { overlap: { width: Math.round(c.w), height: Math.round(c.h) } }, `Overlaps a neighboring box by ${Math.round(c.w)}×${Math.round(c.h)}px.`, { with: { ...(other ? { desc: other } : {}), text: textPreview(b.el) } }, [one.el, b.el]);
+            overlaps.add(
+              one.el,
+              { overlap: { width: Math.round(c.w), height: Math.round(c.h) } },
+              `Overlaps a neighboring box by ${Math.round(c.w)}×${Math.round(c.h)}px.`,
+              { with: { ...(other ? { desc: other } : {}), text: textPreview(b.el) } },
+              [one.el, b.el]
+            );
             checks.overlaps.failed++;
           });
           if (!going) {
@@ -663,7 +737,11 @@ export function readability(vw, deadline, within = null) {
           checks.tapTargets.failed++;
           const size = { width: Math.round(r.width), height: Math.round(r.height) };
           const what = el.tagName === 'A' || el.getAttribute('role') === 'link' ? 'link' : 'control';
-          small.add(el, { size, minimum: TAP_TARGET_PX }, `This ${what} is ${size.width}×${size.height}px; at phone width a tap target should be at least ${TAP_TARGET_PX}×${TAP_TARGET_PX}px.`);
+          small.add(
+            el,
+            { size, minimum: TAP_TARGET_PX },
+            `This ${what} is ${size.width}×${size.height}px; at phone width a tap target should be at least ${TAP_TARGET_PX}×${TAP_TARGET_PX}px.`
+          );
         });
         if (!going) break;
       }
@@ -681,7 +759,7 @@ export function readability(vw, deadline, within = null) {
 export function pickIssues(lists, max) {
   const taken = lists.map((l) => (l.length ? 1 : 0));
   let left = max - taken.reduce((a, b) => a + b, 0);
-  for (let more = true; left > 0 && more; ) {
+  for (let more = true; left > 0 && more;) {
     more = false;
     for (let i = 0; i < lists.length && left > 0; i++) {
       if (taken[i] >= lists[i].length) continue;
@@ -739,7 +817,8 @@ export function stackGaps(deadline) {
         if (s.position === 'absolute' || s.position === 'fixed') continue;
         const r = Element.prototype.getBoundingClientRect.call(c);
         // Inline text runs line up by chance; an inline block is a box like any other.
-        if (r.width || r.height) out.push({ el: c, r, edge: s.visibility === 'visible' && s.display !== 'inline' && s.position !== 'sticky' });
+        if (r.width || r.height)
+          out.push({ el: c, r, edge: s.visibility === 'visible' && s.display !== 'inline' && s.position !== 'sticky' });
       }
       return out;
     };

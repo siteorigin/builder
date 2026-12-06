@@ -39,13 +39,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'source-removal-copy',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -60,7 +65,12 @@ describe.skipIf(!browserInstalled)('what the source dialog says of a record that
   let browser: Browser;
   let page: Page;
   const errors: string[] = [];
-  const state = run(createStarterState('blank', 'Test Studio', false), { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured' });
+  const state = run(createStarterState('blank', 'Test Studio', false), {
+    type: 'collection.create',
+    collectionId: 'team',
+    name: 'Team',
+    kind: 'structured'
+  });
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -72,7 +82,10 @@ describe.skipIf(!browserInstalled)('what the source dialog says of a record that
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   }, 120_000);
@@ -86,7 +99,11 @@ describe.skipIf(!browserInstalled)('what the source dialog says of a record that
 
   it('says in each choice whether the record stays on the website', async () => {
     const options = select().locator('option');
-    expect(await options.allTextContents()).toEqual(['Make it a draft (comes off the website)', 'Delete it (comes off the website)', 'Keep it as it is (stays on the website if published)']);
+    expect(await options.allTextContents()).toEqual([
+      'Make it a draft (comes off the website)',
+      'Delete it (comes off the website)',
+      'Keep it as it is (stays on the website if published)'
+    ]);
     expect(await Promise.all((await options.all()).map((o) => o.getAttribute('value')))).toEqual(['unpublish', 'remove', 'keep']);
     expect(errors).toEqual([]);
   });
@@ -100,7 +117,9 @@ describe.skipIf(!browserInstalled)('what the source dialog says of a record that
 
   it('says when deleting stops the sync, and that keeping leaves the entry as it was', async () => {
     await select().selectOption('remove');
-    expect(await note()).toBe('Its entry is deleted from the project and comes off the website the next time it is published. The whole sync stops while it is still picked elsewhere in the project: in a link, a reference field or a redirect you added.');
+    expect(await note()).toBe(
+      'Its entry is deleted from the project and comes off the website the next time it is published. The whole sync stops while it is still picked elsewhere in the project: in a link, a reference field or a redirect you added.'
+    );
     await select().selectOption('keep');
     expect(await note()).toBe('Its entry stays as it is. A published one stays on the website, and a draft stays a draft.');
     expect(errors).toEqual([]);

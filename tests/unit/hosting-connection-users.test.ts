@@ -12,8 +12,28 @@ import { DEPLOY_STATE_FILE, publishesWith, writeDeployBinding } from '../../src/
 
 const A = 'hc_0a0123456789abcdef012345';
 const B = 'hc_0b0123456789abcdef012345';
-const pages: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: A, provider: 'cloudflare', accountId: 'acc-b', accountName: 'Agency', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null, replaces: null };
-const worker: HostingBinding = { ...pages, id: 'hb_fedcba9876543210fedcba98', connectionId: B, kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' };
+const pages: HostingBinding = {
+  id: 'hb_0123456789abcdef01234567',
+  connectionId: A,
+  provider: 'cloudflare',
+  accountId: 'acc-b',
+  accountName: 'Agency',
+  kind: 'pages',
+  siteId: 'studio-site',
+  siteName: 'studio-site',
+  mode: 'static',
+  receipt: null,
+  replaces: null
+};
+const worker: HostingBinding = {
+  ...pages,
+  id: 'hb_fedcba9876543210fedcba98',
+  connectionId: B,
+  kind: 'worker',
+  siteId: 'studio-api',
+  siteName: 'studio-api',
+  mode: 'full'
+};
 
 const dirs: string[] = [];
 const temp = () => {
@@ -55,7 +75,10 @@ describe('the projects that publish with a connection (#3080)', () => {
     await expect(publishesWith(broken, 'cloudflare', A)).resolves.toBe(false);
     const half = temp();
     mkdirSync(join(half, '.siteorigin'), { recursive: true });
-    writeFileSync(join(half, DEPLOY_STATE_FILE), JSON.stringify({ owner: { projectId: 'prj_books', dir: half }, bindings: { static: { ...pages, siteId: 7 }, full: worker } }));
+    writeFileSync(
+      join(half, DEPLOY_STATE_FILE),
+      JSON.stringify({ owner: { projectId: 'prj_books', dir: half }, bindings: { static: { ...pages, siteId: 7 }, full: worker } })
+    );
     expect(await publishesWith(half, 'cloudflare', A)).toBe(false);
     expect(await publishesWith(half, 'cloudflare', B)).toBe(true);
   });

@@ -72,7 +72,15 @@ export function starterHomeFile(state: ProjectState, files: ReadonlyMap<string, 
   if (!home || home.route !== '/') return null;
   const file = pageFile(home);
   if (file !== 'src/routes/+page.svelte' || !files.has(file) || !files.has(LAYOUT) || !files.has('src/app.html')) return null;
-  const loads = ['src/routes/+page.js', 'src/routes/+page.ts', 'src/routes/+page.server.js', 'src/routes/+page.server.ts', 'src/routes/+layout.server.js', 'src/routes/+layout.server.ts', 'src/routes/+layout.ts'];
+  const loads = [
+    'src/routes/+page.js',
+    'src/routes/+page.ts',
+    'src/routes/+page.server.js',
+    'src/routes/+page.server.ts',
+    'src/routes/+layout.server.js',
+    'src/routes/+layout.server.ts',
+    'src/routes/+layout.ts'
+  ];
   if (loads.some((f) => files.has(f))) return null;
   const layoutJs = files.get('src/routes/+layout.js');
   if (layoutJs !== undefined && /\bload\b/.test(layoutJs)) return null;
@@ -107,7 +115,12 @@ export function svelteImports(rt: SvelteRuntime): Record<string, string> {
   const map: Record<string, string> = {};
   for (const [sub, target] of Object.entries(rt.exports)) {
     if (sub === './package.json' || sub.startsWith('./compiler')) continue;
-    const entry = typeof target === 'string' ? target : target && typeof target === 'object' ? ((target as Record<string, unknown>).browser ?? (target as Record<string, unknown>).default) : null;
+    const entry =
+      typeof target === 'string'
+        ? target
+        : target && typeof target === 'object'
+          ? ((target as Record<string, unknown>).browser ?? (target as Record<string, unknown>).default)
+          : null;
     if (typeof entry !== 'string' || !entry.startsWith('./src/') || !entry.endsWith('.js')) continue;
     map[sub === '.' ? 'svelte' : `svelte/${sub.slice(2)}`] = SVELTE + entry.slice(2);
   }
@@ -120,7 +133,9 @@ export function svelteImports(rt: SvelteRuntime): Record<string, string> {
 
 /** Words no export may be named. */
 const RESERVED = new Set(
-  'break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await arguments eval'.split(' ')
+  'break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await arguments eval'.split(
+    ' '
+  )
 );
 
 /** The names the project's modules and the bridge import from `module`, for its stand-in to offer each of them. */
@@ -130,7 +145,10 @@ function importedNames(sources: Iterable<string>, module: string): Set<string> {
   for (const source of sources)
     for (const m of source.matchAll(from))
       for (const part of m[1].split(',')) {
-        const name = part.trim().split(/\s+as\s+/)[0]?.trim();
+        const name = part
+          .trim()
+          .split(/\s+as\s+/)[0]
+          ?.trim();
         if (name && /^[A-Za-z_$][\w$]*$/.test(name) && !RESERVED.has(name)) names.add(name);
       }
   return names;
@@ -167,7 +185,17 @@ export function appModules(route: string, sources: Iterable<string>): Record<str
       importedNames(all, '$app/paths')
     ),
     navigation: standIn(
-      Object.fromEntries(['afterNavigate', 'beforeNavigate', 'onNavigate', 'disableScrollHandling', 'pushState', 'replaceState', 'preloadCode'].map((n) => [n, noop]).concat([['goto', 'async () => {}'], ['invalidate', 'async () => {}'], ['invalidateAll', 'async () => {}'], ['refreshAll', 'async () => {}'], ['preloadData', "async () => ({ type: 'loaded', status: 200, data: {} })"]])),
+      Object.fromEntries(
+        ['afterNavigate', 'beforeNavigate', 'onNavigate', 'disableScrollHandling', 'pushState', 'replaceState', 'preloadCode']
+          .map((n) => [n, noop])
+          .concat([
+            ['goto', 'async () => {}'],
+            ['invalidate', 'async () => {}'],
+            ['invalidateAll', 'async () => {}'],
+            ['refreshAll', 'async () => {}'],
+            ['preloadData', "async () => ({ type: 'loaded', status: 200, data: {} })"]
+          ])
+      ),
       importedNames(all, '$app/navigation')
     ),
     environment: standIn({ browser: 'true', dev: 'false', building: 'false', version: "''" }, importedNames(all, '$app/environment'))
@@ -180,7 +208,10 @@ export function appModules(route: string, sources: Iterable<string>): Record<str
  * SvelteKit's body goes.
  */
 export function starterDocument(appHtml: string, imports: Record<string, string>): string {
-  const head = [`<script type="importmap">${JSON.stringify({ imports }).replace(/</g, '\\u003c')}</script>`, '<script>document.documentElement.classList.add("so-js");</script>'].join('\n');
+  const head = [
+    `<script type="importmap">${JSON.stringify({ imports }).replace(/</g, '\\u003c')}</script>`,
+    '<script>document.documentElement.classList.add("so-js");</script>'
+  ].join('\n');
   return appHtml
     .replace('%sveltekit.head%', head)
     .replace('%sveltekit.body%', `<script type="module" src="${BOOT}"></script>`)
@@ -215,11 +246,14 @@ const cssModule = (href: string) =>
  * when it runs (the bridge's virtual module is mapped to its address here by the page's import map).
  */
 export function browserModule(path: string, code: string): string {
-  return code
-    .replace(/^([ \t]*)import\s+(['"])([^'"]+\.css)\2;?/gm, (_, indent: string, _q: string, spec: string) => {
-      const href = spec.startsWith('.') ? posix.join(posix.dirname('/' + path), spec) : spec.startsWith('$lib/') ? '/src/lib/' + spec.slice(5) : spec;
-      return `${indent}import ${JSON.stringify(`${CSS}?href=${encodeURIComponent(href)}`)};`;
-    });
+  return code.replace(/^([ \t]*)import\s+(['"])([^'"]+\.css)\2;?/gm, (_, indent: string, _q: string, spec: string) => {
+    const href = spec.startsWith('.')
+      ? posix.join(posix.dirname('/' + path), spec)
+      : spec.startsWith('$lib/')
+        ? '/src/lib/' + spec.slice(5)
+        : spec;
+    return `${indent}import ${JSON.stringify(`${CSS}?href=${encodeURIComponent(href)}`)};`;
+  });
 }
 
 export interface StarterPageServer {
@@ -278,9 +312,20 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
   const secret = randomBytes(24).toString('hex');
   const diskReads = new Set<string>();
   const rt = svelteRuntime();
-  const imports = { ...svelteImports(rt), '$app/state': `${OWN}app/state.js`, '$app/paths': `${OWN}app/paths.js`, '$app/navigation': `${OWN}app/navigation.js`, '$app/environment': `${OWN}app/environment.js`, '$lib/': '/src/lib/', 'virtual:siteorigin-bridge': BRIDGE };
+  const imports = {
+    ...svelteImports(rt),
+    '$app/state': `${OWN}app/state.js`,
+    '$app/paths': `${OWN}app/paths.js`,
+    '$app/navigation': `${OWN}app/navigation.js`,
+    '$app/environment': `${OWN}app/environment.js`,
+    '$lib/': '/src/lib/',
+    'virtual:siteorigin-bridge': BRIDGE
+  };
   // Read from the modules alone: the site's own text (its name, in its manifest) is never taken for an import.
-  const app = appModules(route, [...[...files].filter(([path]) => path.startsWith('src/') && /\.(svelte|js)$/.test(path)).map(([, source]) => source), bridgeSource]);
+  const app = appModules(route, [
+    ...[...files].filter(([path]) => path.startsWith('src/') && /\.(svelte|js)$/.test(path)).map(([, source]) => source),
+    bridgeSource
+  ]);
   const document = starterDocument(files.get('src/app.html') ?? '', imports);
   /** Each project module compiled once, the first time it is asked for. */
   const compiled = new Map<string, string>();
@@ -290,8 +335,10 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
     const source = files.get(path);
     if (source === undefined) return null;
     let code = source;
-    if (path.endsWith('.svelte')) code = svelteCompiler().compile(source, { filename: path, generate: 'client', runes: true, css: 'injected', dev: false }).js.code;
-    else if (path.endsWith('.svelte.js')) code = svelteCompiler().compileModule(source, { filename: path, generate: 'client', dev: false }).js.code;
+    if (path.endsWith('.svelte'))
+      code = svelteCompiler().compile(source, { filename: path, generate: 'client', runes: true, css: 'injected', dev: false }).js.code;
+    else if (path.endsWith('.svelte.js'))
+      code = svelteCompiler().compileModule(source, { filename: path, generate: 'client', dev: false }).js.code;
     else if (!path.endsWith('.js')) return null;
     code = browserModule(path, code);
     compiled.set(path, code);
@@ -299,7 +346,12 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
   };
   const ownModules: Record<string, () => string> = {
     [BOOT]: () => bootModule,
-    [ROOT]: () => browserModule('src/routes/root.svelte', svelteCompiler().compile(ROOT_SOURCE, { filename: 'root.svelte', generate: 'client', runes: true, css: 'injected', dev: false }).js.code),
+    [ROOT]: () =>
+      browserModule(
+        'src/routes/root.svelte',
+        svelteCompiler().compile(ROOT_SOURCE, { filename: 'root.svelte', generate: 'client', runes: true, css: 'injected', dev: false }).js
+          .code
+      ),
     [BRIDGE]: () => bridgeSource,
     [`${OWN}esm-env.js`]: () => 'export const BROWSER = true;\nexport const DEV = false;\nexport const NODE = false;\n',
     [`${OWN}app/state.js`]: () => app.state,

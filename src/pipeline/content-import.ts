@@ -15,13 +15,19 @@ export type ImportFormat = 'wordpress' | 'markdown' | 'records';
  * none), or into the site's pages (`pages`, whose export's posts go into Posts): the formats it reads there, and a note
  * saying why it takes nothing, or only an export's pages, when that is so. `refused`: it takes nothing.
  */
-export function importOffer(state: ProjectState, target: { collectionId: string | null; pages?: boolean }): { formats: ImportFormat[]; note: string | null; refused: boolean } {
+export function importOffer(
+  state: ProjectState,
+  target: { collectionId: string | null; pages?: boolean }
+): { formats: ImportFormat[]; note: string | null; refused: boolean } {
   // Posts, when none is named, is the project's own once it has one: what it takes is what Import takes.
-  const posts = () => (Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? importOffer(state, { collectionId: POSTS_COLLECTION_ID }) : null);
+  const posts = () =>
+    Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? importOffer(state, { collectionId: POSTS_COLLECTION_ID }) : null;
   if (target.pages) {
     // An export's pages come in as the site's whatever Posts takes; its posts, or a Markdown folder's, only if Posts takes them.
     const problem = posts()?.formats.includes('markdown') === false ? postImportTargetProblem(state, POSTS_COLLECTION_ID) : null;
-    return problem ? { formats: ['wordpress'], note: `${problem} A WordPress export’s pages still come in as pages of the site.`, refused: false } : { formats: ['wordpress', 'markdown'], note: null, refused: false };
+    return problem
+      ? { formats: ['wordpress'], note: `${problem} A WordPress export’s pages still come in as pages of the site.`, refused: false }
+      : { formats: ['wordpress', 'markdown'], note: null, refused: false };
   }
   if (target.collectionId === null) return posts() ?? { formats: ['wordpress', 'markdown'], note: null, refused: false };
   const id = target.collectionId;
@@ -30,6 +36,9 @@ export function importOffer(state: ProjectState, target: { collectionId: string 
   const pages = id === POSTS_COLLECTION_ID;
   const records = collectionKind(state.collections[id].settings) === 'structured';
   const problem = records ? recordImportTargetProblem(state, id) : postImportTargetProblem(state, id);
-  if (!problem) return { formats: records ? (pages ? ['records', 'wordpress'] : ['records']) : ['wordpress', 'markdown'], note: null, refused: false };
-  return pages ? { formats: ['wordpress'], note: `${problem} An export of pages alone can still be imported.`, refused: false } : { formats: [], note: problem, refused: true };
+  if (!problem)
+    return { formats: records ? (pages ? ['records', 'wordpress'] : ['records']) : ['wordpress', 'markdown'], note: null, refused: false };
+  return pages
+    ? { formats: ['wordpress'], note: `${problem} An export of pages alone can still be imported.`, refused: false }
+    : { formats: [], note: problem, refused: true };
 }

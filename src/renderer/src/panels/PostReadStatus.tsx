@@ -20,7 +20,13 @@ export function PostReadStatus() {
           <Spinner decorative />
           <span className="post-read-name">Reading {read.name}:</span>
           <span className="post-read-text">{postReadProgressText(read.progress, read.kind)}…</span>
-          <button type="button" className="post-read-cancel" data-testid="post-read-cancel" onClick={cancelPostRead} aria-label={`Cancel reading ${read.name}`}>
+          <button
+            type="button"
+            className="post-read-cancel"
+            data-testid="post-read-cancel"
+            onClick={cancelPostRead}
+            aria-label={`Cancel reading ${read.name}`}
+          >
             Cancel
           </button>
         </span>

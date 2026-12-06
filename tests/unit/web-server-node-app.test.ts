@@ -11,10 +11,31 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { appFolderMissingMessage, ExistingSiteError, inspectWebServer, testWebServer, uploadToWebServer, WebServerError, type RemoteRun, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import {
+  appFolderMissingMessage,
+  ExistingSiteError,
+  inspectWebServer,
+  testWebServer,
+  uploadToWebServer,
+  WebServerError,
+  type RemoteRun,
+  type WebServerTarget,
+  type WebServerUploadRequest
+} from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { openWebServerLog } from '../../src/main/hosting/web-server-log';
-import { createCommand, newestUsable, nodeAppHost, nodeAppWanted, planNodeApp, readSelectorReply, restartCommand, selectorCommand, setCommand, type NodeAppWanted } from '../../src/main/hosting/web-server-node-app';
+import {
+  createCommand,
+  newestUsable,
+  nodeAppHost,
+  nodeAppWanted,
+  planNodeApp,
+  readSelectorReply,
+  restartCommand,
+  selectorCommand,
+  setCommand,
+  type NodeAppWanted
+} from '../../src/main/hosting/web-server-node-app';
 import type { HostProbe } from '../../src/main/hosting/web-server-probe';
 import { NODE_APP_RESTART_FILE, WEB_SERVER_STARTUP_FILE, webServerNodeReport, type WebServerExistingApp } from '@shared/web-server-app';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
@@ -35,12 +56,23 @@ afterEach(async () => {
 function build(site: Record<string, string>): DeployFile[] {
   return Object.entries(site).map(([path, text]) => {
     const bytes = Buffer.from(text);
-    return { path, size: bytes.length, sha1: createHash('sha1').update(bytes).digest('hex'), sha256: createHash('sha256').update(bytes).digest('hex'), read: async () => bytes };
+    return {
+      path,
+      size: bytes.length,
+      sha1: createHash('sha1').update(bytes).digest('hex'),
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      read: async () => bytes
+    };
   });
 }
 
 /** A full site's build, as it is laid out in the app's folder. */
-const SITE = build({ [WEB_SERVER_STARTUP_FILE]: "import('./index.js');\n", 'package.json': '{"type":"module"}\n', 'index.js': 'export {};\n', 'prerendered/index.html': '<h1>Books</h1>' });
+const SITE = build({
+  [WEB_SERVER_STARTUP_FILE]: "import('./index.js');\n",
+  'package.json': '{"type":"module"}\n',
+  'index.js': 'export {};\n',
+  'prerendered/index.html': '<h1>Books</h1>'
+});
 
 /**
  * The cPanel account `books` over SFTP, its sessions starting in /home/books, whose selector is `selector`: each command
@@ -55,7 +87,15 @@ async function account(selector = fakeSelector(), opts: { start?: string } = {})
     host.requests.push(`EXEC ${command}`);
     return selector.exec(command);
   };
-  const target: WebServerTarget = { protocol: 'sftp', host: '127.0.0.1', port: host.port, username: host.username, password: PASSWORD, folder: APP, trustedFingerprint: host.fingerprint };
+  const target: WebServerTarget = {
+    protocol: 'sftp',
+    host: '127.0.0.1',
+    port: host.port,
+    username: host.username,
+    password: PASSWORD,
+    folder: APP,
+    trustedFingerprint: host.fingerprint
+  };
   const wanted = nodeAppWanted(APP, 'https://books.example')!;
   const log: string[] = [];
   const publish = (extra: Partial<WebServerUploadRequest> & { approved?: string | null; wanted?: NodeAppWanted; sure?: boolean } = {}) => {
@@ -88,22 +128,43 @@ const failure = async (p: Promise<unknown>) =>
   );
 
 /** The server's requests that sent a file into place or ran one of the selector's changes, in order. */
-const steps = (host: SftpHost) => host.requests.filter((r) => /^EXEC cloudlinux-selector (create|set|restart) /.test(r) || (/^RENAME /.test(r) && !r.includes('.siteorigin-publish'))).map((r) => (r.startsWith('EXEC') ? r.split(' ')[2] : 'file'));
+const steps = (host: SftpHost) =>
+  host.requests
+    .filter((r) => /^EXEC cloudlinux-selector (create|set|restart) /.test(r) || (/^RENAME /.test(r) && !r.includes('.siteorigin-publish')))
+    .map((r) => (r.startsWith('EXEC') ? r.split(' ')[2] : 'file'));
 
-const fakeApp = (extra: Partial<FakeApp> = {}): FakeApp => ({ domain: 'books.example', uri: '', version: '22.18.0', startup: WEB_SERVER_STARTUP_FILE, mode: 'production', status: 'started', ...extra });
+const fakeApp = (extra: Partial<FakeApp> = {}): FakeApp => ({
+  domain: 'books.example',
+  uri: '',
+  version: '22.18.0',
+  startup: WEB_SERVER_STARTUP_FILE,
+  mode: 'production',
+  status: 'started',
+  ...extra
+});
 
 /** The startup file cPanel's Setup Node.js App writes when it creates an app. */
 const CPANEL_STUB = "require('http').createServer((q, r) => r.end('It works!')).listen(process.env.PORT);\n";
 /** The record of the app's folder, as the server has it. */
-const recordOf = (folder: string) => JSON.parse(readFileSync(join(folder, '.siteorigin-publish.json'), 'utf8')) as { owner?: string; app?: true; files: Record<string, unknown> };
-const unconfirmed = 'SiteOrigin Builder asked the server’s Node.js selector to set up the app, but had no answer it could read, so nothing was published. Publish again: SiteOrigin Builder looks for the app first, and goes on with it if it was set up.';
+const recordOf = (folder: string) =>
+  JSON.parse(readFileSync(join(folder, '.siteorigin-publish.json'), 'utf8')) as {
+    owner?: string;
+    app?: true;
+    files: Record<string, unknown>;
+  };
+const unconfirmed =
+  'SiteOrigin Builder asked the server’s Node.js selector to set up the app, but had no answer it could read, so nothing was published. Publish again: SiteOrigin Builder looks for the app first, and goes on with it if it was set up.';
 
 describe('the selector’s commands and answers', () => {
   it('gives every value of the app’s as a single-quoted --flag=value word, and refuses one the shell would change', () => {
     const wanted = nodeAppWanted('apps/my books', 'https://books.example/shop')!;
-    expect(createCommand(wanted, '24')).toBe("cloudlinux-selector create --json --interpreter nodejs --app-root='apps/my books' --domain='books.example' --app-uri='shop' --version='24' --app-mode='production' --startup-file='app.cjs'");
+    expect(createCommand(wanted, '24')).toBe(
+      "cloudlinux-selector create --json --interpreter nodejs --app-root='apps/my books' --domain='books.example' --app-uri='shop' --version='24' --app-mode='production' --startup-file='app.cjs'"
+    );
     expect(createCommand(nodeAppWanted(APP, 'https://books.example')!, '22')).toContain("--app-uri=''");
-    expect(setCommand(APP, { version: '24', startupFile: null, address: null })).toBe("cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --new-version='24'");
+    expect(setCommand(APP, { version: '24', startupFile: null, address: null })).toBe(
+      "cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --new-version='24'"
+    );
     expect(setCommand(APP, { version: null, startupFile: 'app.cjs', address: { domain: 'books.example', path: 'v2' } })).toBe(
       "cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --startup-file='app.cjs' --new-domain='books.example' --new-app-uri='v2'"
     );
@@ -115,21 +176,57 @@ describe('the selector’s commands and answers', () => {
     const run = (stdout: string, code: number | null = 0, truncated = false): RemoteRun => ({ stdout, stderr: '', code, truncated });
     expect(readSelectorReply(run('Last login: today\n{"result": "success", "timestamp": 1508666792.86}\n'))).toEqual({ ok: true });
     expect(readSelectorReply(run('{"result": "success"}', 1))).toMatchObject({ ok: false });
-    expect(readSelectorReply(run('{"result": "success"}', 0, true))).toEqual({ ok: false, why: 'its answer was too long to read', sure: false });
-    expect(readSelectorReply(run('Traceback (most recent call last):', 1))).toEqual({ ok: false, why: 'it stopped with exit status 1', sure: true });
+    expect(readSelectorReply(run('{"result": "success"}', 0, true))).toEqual({
+      ok: false,
+      why: 'its answer was too long to read',
+      sure: false
+    });
+    expect(readSelectorReply(run('Traceback (most recent call last):', 1))).toEqual({
+      ok: false,
+      why: 'it stopped with exit status 1',
+      sure: true
+    });
     expect(readSelectorReply(run('', 0))).toEqual({ ok: false, why: 'its answer wasn’t one it gives', sure: false });
-    expect(readSelectorReply(run('{"result": "Error: something went wrong"}', 0))).toEqual({ ok: false, why: 'it answered with an error (exit status 0)', sure: false });
-    expect(readSelectorReply(run('{"result": "Stopped"}', null))).toEqual({ ok: false, why: 'it answered with an error (exit status unknown)', sure: false });
-    const said = readSelectorReply(run(JSON.stringify({ result: `Permission denied: /home/books/.env holds ${APP_SECRETS[1]}`, context: { secret: APP_SECRETS[0] } }), 1));
+    expect(readSelectorReply(run('{"result": "Error: something went wrong"}', 0))).toEqual({
+      ok: false,
+      why: 'it answered with an error (exit status 0)',
+      sure: false
+    });
+    expect(readSelectorReply(run('{"result": "Stopped"}', null))).toEqual({
+      ok: false,
+      why: 'it answered with an error (exit status unknown)',
+      sure: false
+    });
+    const said = readSelectorReply(
+      run(JSON.stringify({ result: `Permission denied: /home/books/.env holds ${APP_SECRETS[1]}`, context: { secret: APP_SECRETS[0] } }), 1)
+    );
     expect(said).toEqual({ ok: false, why: 'it answered with an error: permission denied (exit status 1)', sure: true });
-    expect(readSelectorReply(run('{"result": "Domain shop.example is not owned by user books"}', 1))).toMatchObject({ why: 'it answered with an error: the domain isn’t one of this account’s (exit status 1)' });
-    expect(readSelectorReply(run('{"result": "Something else at /home/books/private"}', 1))).toMatchObject({ why: 'it answered with an error (exit status 1)' });
+    expect(readSelectorReply(run('{"result": "Domain shop.example is not owned by user books"}', 1))).toMatchObject({
+      why: 'it answered with an error: the domain isn’t one of this account’s (exit status 1)'
+    });
+    expect(readSelectorReply(run('{"result": "Something else at /home/books/private"}', 1))).toMatchObject({
+      why: 'it answered with an error (exit status 1)'
+    });
   });
 });
 
 describe('what a publish does about the app', () => {
-  const host = (apps: WebServerExistingApp[], versions = serverFacts().versions!) => ({ managed: true as const, apps, version: newestUsable(versions, NODE_SERVER_MIN_VERSION)!, homes: [ACCOUNT.home] });
-  const existing = (extra: Partial<WebServerExistingApp> = {}): WebServerExistingApp => ({ root: APP, domain: 'books.example', path: '', version: '22.18.0', startupFile: 'app.cjs', mode: 'production', running: true, ...extra });
+  const host = (apps: WebServerExistingApp[], versions = serverFacts().versions!) => ({
+    managed: true as const,
+    apps,
+    version: newestUsable(versions, NODE_SERVER_MIN_VERSION)!,
+    homes: [ACCOUNT.home]
+  });
+  const existing = (extra: Partial<WebServerExistingApp> = {}): WebServerExistingApp => ({
+    root: APP,
+    domain: 'books.example',
+    path: '',
+    version: '22.18.0',
+    startupFile: 'app.cjs',
+    mode: 'production',
+    running: true,
+    ...extra
+  });
   const wanted = nodeAppWanted(APP, 'https://books.example')!;
 
   it('creates the app on the newest Node.js the host offers that the build surely runs on', () => {
@@ -154,7 +251,9 @@ describe('what a publish does about the app', () => {
       'books.example is already the address of another app on the server, in the folder apps/old (Node.js 18.20.8, starting from server.mjs, at books.example, production), so nothing was published. Choose another address, set the App folder to apps/old to publish to that app instead (SiteOrigin Builder asks before changing it), or remove that app in cPanel’s Setup Node.js App first.'
     );
     // The same address on another domain, or a path below it, is another address.
-    expect(planNodeApp(host([existing({ root: 'apps/old', domain: 'shop.example' }), existing({ root: 'apps/v1', path: 'v1' })]), wanted)).toMatchObject({ do: 'create' });
+    expect(
+      planNodeApp(host([existing({ root: 'apps/old', domain: 'shop.example' }), existing({ root: 'apps/v1', path: 'v1' })]), wanted)
+    ).toMatchObject({ do: 'create' });
     expect(planNodeApp(host([existing()]), wanted)).toMatchObject({ do: 'keep', changes: null });
     expect(planNodeApp(host([existing({ domain: 'BOOKS.example' })]), wanted)).toMatchObject({ do: 'keep', changes: null });
     expect(planNodeApp(host([existing({ version: '20.19.0', startupFile: 'server.js', path: 'old' })]), wanted)).toMatchObject({
@@ -162,23 +261,45 @@ describe('what a publish does about the app', () => {
       changes: { version: '22', startupFile: 'app.cjs', address: { domain: 'books.example', path: '' } }
     });
     // A version that may be older than the build needs is changed, and one the selector doesn't say is too.
-    expect(planNodeApp(host([existing({ version: '22' })]), wanted)).toMatchObject({ changes: { version: '22', startupFile: null, address: null } });
+    expect(planNodeApp(host([existing({ version: '22' })]), wanted)).toMatchObject({
+      changes: { version: '22', startupFile: null, address: null }
+    });
     expect(planNodeApp(host([existing({ version: null })]), wanted)).toMatchObject({ changes: { version: '22' } });
   });
 
   it('sets the app up itself only where the selector is usable and the upload’s folder is the app’s folder below the home folder', () => {
-    const probe = (extra: Partial<HostProbe> = {}, facts = serverFacts()): HostProbe => ({ report: webServerNodeReport(facts), software: null, checks: [], appsLeftOut: 0, homeReal: ACCOUNT.home, startReal: ACCOUNT.home, ...extra });
+    const probe = (extra: Partial<HostProbe> = {}, facts = serverFacts()): HostProbe => ({
+      report: webServerNodeReport(facts),
+      software: null,
+      checks: [],
+      appsLeftOut: 0,
+      homeReal: ACCOUNT.home,
+      startReal: ACCOUNT.home,
+      ...extra
+    });
     expect(nodeAppHost(probe(), APP, wanted)).toMatchObject({ managed: true, version: { name: '22' }, homes: [ACCOUNT.home] });
     expect(nodeAppHost(probe(), `${ACCOUNT.home}/${APP}`, wanted)).toMatchObject({ managed: true });
     // The home folder reached through a link is the same home.
-    expect(nodeAppHost(probe({ homeReal: '/home2/books', startReal: '/home2/books' }), `/home2/books/${APP}`, wanted)).toMatchObject({ managed: true, homes: [ACCOUNT.home, '/home2/books'] });
+    expect(nodeAppHost(probe({ homeReal: '/home2/books', startReal: '/home2/books' }), `/home2/books/${APP}`, wanted)).toMatchObject({
+      managed: true,
+      homes: [ACCOUNT.home, '/home2/books']
+    });
     // A session that starts somewhere else names another folder by the same path; so does another path.
     expect(nodeAppHost(probe({ startReal: `${ACCOUNT.home}/public_html` }), APP, wanted)).toEqual({ managed: false, why: null });
     expect(nodeAppHost(probe(), 'apps/other', wanted)).toEqual({ managed: false, why: null });
     expect(nodeAppHost(probe({ startReal: null }), APP, wanted)).toEqual({ managed: false, why: null });
     // No commands, or no Node.js the build runs on: cPanel's own setup.
-    expect(nodeAppHost(probe({}, serverFacts({ commands: false, selector: null, versions: null, apps: null, home: null, folder: null })), APP, wanted)).toEqual({ managed: false, why: null });
-    expect(nodeAppHost(probe({}, serverFacts({ versions: [{ name: '20', full: '20.19.0', enabled: true }] })), APP, wanted)).toEqual({ managed: false, why: null });
+    expect(
+      nodeAppHost(
+        probe({}, serverFacts({ commands: false, selector: null, versions: null, apps: null, home: null, folder: null })),
+        APP,
+        wanted
+      )
+    ).toEqual({ managed: false, why: null });
+    expect(nodeAppHost(probe({}, serverFacts({ versions: [{ name: '20', full: '20.19.0', enabled: true }] })), APP, wanted)).toEqual({
+      managed: false,
+      why: null
+    });
     // A folder whose name the shell would change: said, as it is the one thing the author can change.
     const quoted = nodeAppWanted("apps/bob's", 'https://books.example')!;
     expect(nodeAppHost(probe(), "apps/bob's", quoted)).toMatchObject({ managed: false, why: expect.stringContaining("a ' or ! in it") });
@@ -195,12 +316,19 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     ]);
     expect(selector.apps.get(APP)).toEqual(fakeApp({ version: '24.5.0' }));
     // The folder made a part at a time below the home folder, before the app was created in it.
-    expect(host.requests.filter((r) => r.startsWith('MKDIR') && !r.startsWith('MKDIR /home/books/apps/books/'))).toEqual(['MKDIR /home/books/apps', 'MKDIR /home/books/apps/books']);
-    expect(host.requests.findIndex((r) => r.startsWith('MKDIR /home/books/apps/books'))).toBeLessThan(host.requests.findIndex((r) => r.includes('selector create')));
+    expect(host.requests.filter((r) => r.startsWith('MKDIR') && !r.startsWith('MKDIR /home/books/apps/books/'))).toEqual([
+      'MKDIR /home/books/apps',
+      'MKDIR /home/books/apps/books'
+    ]);
+    expect(host.requests.findIndex((r) => r.startsWith('MKDIR /home/books/apps/books'))).toBeLessThan(
+      host.requests.findIndex((r) => r.includes('selector create'))
+    );
     expect(readFileSync(join(folder, WEB_SERVER_STARTUP_FILE), 'utf8')).toBe("import('./index.js');\n");
     // Restarted once the record of the files was final, and never by a restart file.
     expect(steps(host).at(-1)).toBe('restart');
-    expect(host.requests.findLastIndex((r) => r.startsWith('RENAME') && r.endsWith('/.siteorigin-publish.json'))).toBeLessThan(host.requests.findIndex((r) => r.includes('selector restart')));
+    expect(host.requests.findLastIndex((r) => r.startsWith('RENAME') && r.endsWith('/.siteorigin-publish.json'))).toBeLessThan(
+      host.requests.findIndex((r) => r.includes('selector restart'))
+    );
     expect(existsSync(join(folder, NODE_APP_RESTART_FILE))).toBe(false);
 
     // Again: the app found as the build needs it, nothing changed, and restarted again.
@@ -237,11 +365,15 @@ describe('publishing to an app the selector sets up (#3341)', () => {
   });
 
   it('never takes over another app at the address: nothing is made, created or sent', async () => {
-    const { host, selector, publish } = await account(fakeSelector({ apps: { 'apps/old': fakeApp({ version: '20.19.0', startup: 'server.js', mode: 'development' }) } }));
+    const { host, selector, publish } = await account(
+      fakeSelector({ apps: { 'apps/old': fakeApp({ version: '20.19.0', startup: 'server.js', mode: 'development' }) } })
+    );
     const e = await failure(publish());
     expect(e).toBeInstanceOf(WebServerError);
     expect(e).toMatchObject({ code: 'invalid', step: 'app' });
-    expect(e.message).toMatch(/^books\.example is already the address of another app on the server, in the folder apps\/old \(Node\.js 20\.19\.0, starting from server\.js, at books\.example, development\)/);
+    expect(e.message).toMatch(
+      /^books\.example is already the address of another app on the server, in the folder apps\/old \(Node\.js 20\.19\.0, starting from server\.js, at books\.example, development\)/
+    );
     expect(selector.changes()).toEqual([]);
     expect(host.requests.filter((r) => /^(MKDIR|OPEN w|RENAME)/.test(r))).toEqual([]);
   });
@@ -285,14 +417,21 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     expect(recordOf(folder)).toMatchObject({ owner: 'project-1', app: true });
     // A later build needs Node.js 24: the app is this project's now, its record holding the file it starts from.
     await publish({ wanted: { ...nodeAppWanted(APP, 'https://books.example')!, minNode: '24.0.0' } });
-    expect(selector.changes('set')).toEqual(["cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --new-version='24'"]);
+    expect(selector.changes('set')).toEqual([
+      "cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --new-version='24'"
+    ]);
   });
 
   it('takes a static site’s record of this project as no word for an app put in its folder', async () => {
-    const { selector, publish, folder } = await account(fakeSelector({ apps: { [APP]: fakeApp({ version: '20.19.0', startup: 'server.cjs' }) } }));
+    const { selector, publish, folder } = await account(
+      fakeSelector({ apps: { [APP]: fakeApp({ version: '20.19.0', startup: 'server.cjs' }) } })
+    );
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'server.cjs'), 'listen();');
-    writeFileSync(join(folder, '.siteorigin-publish.json'), JSON.stringify({ version: 1, owner: 'project-1', files: { 'server.cjs': { sha256: 'a'.repeat(64), size: 9 } } }));
+    writeFileSync(
+      join(folder, '.siteorigin-publish.json'),
+      JSON.stringify({ version: 1, owner: 'project-1', files: { 'server.cjs': { sha256: 'a'.repeat(64), size: 9 } } })
+    );
     expect(await failure(publish())).toBeInstanceOf(ExistingSiteError);
     expect(selector.changes()).toEqual([]);
   });
@@ -385,7 +524,12 @@ describe('publishing to an app the selector sets up (#3341)', () => {
   it('says a failed create in its own words, with nothing uploaded and no secret repeated', async () => {
     const selector = fakeSelector();
     const { host, publish, log } = await account(selector);
-    selector.next.create = { instead: { stdout: JSON.stringify({ result: `Domain books.example is not owned by user books; DATABASE_URL=${APP_SECRETS[1]}`, timestamp: 1 }), code: 1 } };
+    selector.next.create = {
+      instead: {
+        stdout: JSON.stringify({ result: `Domain books.example is not owned by user books; DATABASE_URL=${APP_SECRETS[1]}`, timestamp: 1 }),
+        code: 1
+      }
+    };
     const e = await failure(publish());
     expect(e).toMatchObject({ code: 'failed', step: 'app' });
     expect(e.message).toBe(
@@ -393,7 +537,10 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     );
     expect(selector.changes('restart')).toEqual([]);
     // Nothing of the site sent: the folder was claimed for this project before the create, and the claim taken back.
-    expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([`OPEN w /home/books/${APP}/.siteorigin-publish.json.part`, `RENAME /home/books/${APP}/.siteorigin-publish.json.part -> /home/books/${APP}/.siteorigin-publish.json`]);
+    expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([
+      `OPEN w /home/books/${APP}/.siteorigin-publish.json.part`,
+      `RENAME /home/books/${APP}/.siteorigin-publish.json.part -> /home/books/${APP}/.siteorigin-publish.json`
+    ]);
     expect(existsSync(join(host.root, 'home/books', APP, '.siteorigin-publish.json'))).toBe(false);
     expect(log.join('\n')).not.toContain(APP_SECRETS[1]);
   });
@@ -410,7 +557,9 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     };
     const e = await failure(publish());
     expect(e).toMatchObject({ code: 'failed', step: 'app' });
-    expect(e.message).toMatch(/^The server’s Node\.js selector couldn’t set up the app \(it answered with an error: something already has that folder or address/);
+    expect(e.message).toMatch(
+      /^The server’s Node\.js selector couldn’t set up the app \(it answered with an error: something already has that folder or address/
+    );
     expect(selector.changes('restart')).toEqual([]);
     expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r) && !r.includes('.siteorigin-publish'))).toEqual([]);
     // The claim of an empty folder is no word for it, the app being there all the same.
@@ -485,7 +634,9 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     selector.next.set = { instead: { stdout: '{"result": "Permission denied"}', code: 1 } };
     const moved = await failure(publish({ wanted: nodeAppWanted(APP, 'https://books.example/v2')! }));
     expect(moved).toMatchObject({ code: 'failed', step: 'restart', live: true });
-    expect(moved.message).toMatch(/^The new version is on the server, but the server’s Node.js selector couldn’t change the app to at books\.example\/v2 \(it answered with an error: permission denied \(exit status 1\)\)/);
+    expect(moved.message).toMatch(
+      /^The new version is on the server, but the server’s Node.js selector couldn’t change the app to at books\.example\/v2 \(it answered with an error: permission denied \(exit status 1\)\)/
+    );
     // A change whose answer was lost after it was made is found, and the app restarted on the next connection.
     selector.next.set = { after: 'drop' };
     await publish({ wanted: nodeAppWanted(APP, 'https://books.example/v2')!, reconnects: 1 });
@@ -548,7 +699,9 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     };
     const e = await failure(publish({ approved: seen }));
     expect(e).toMatchObject({ code: 'failed', step: 'app' });
-    expect(e.message).toMatch(/^The server’s Node\.js selector couldn’t change the app to Node\.js 24 \(no answer in time\), so nothing was published\./);
+    expect(e.message).toMatch(
+      /^The server’s Node\.js selector couldn’t change the app to Node\.js 24 \(no answer in time\), so nothing was published\./
+    );
     expect(selector.changes('restart')).toEqual([]);
   });
 
@@ -570,7 +723,9 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     writeFileSync(join(folder, '.siteorigin-publish.json.old'), readFileSync(join(folder, '.siteorigin-publish.json')));
     writeFileSync(join(folder, '.siteorigin-publish.json'), '{"version": 1, "files"');
     selector.versions['24.5.0'] = 'enabled';
-    expect(await failure(publish({ wanted: { ...nodeAppWanted(APP, 'https://books.example')!, minNode: '24.0.0' } }))).toBeInstanceOf(ExistingSiteError);
+    expect(await failure(publish({ wanted: { ...nodeAppWanted(APP, 'https://books.example')!, minNode: '24.0.0' } }))).toBeInstanceOf(
+      ExistingSiteError
+    );
     expect(selector.changes('set')).toEqual([]);
   });
 
@@ -582,7 +737,9 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     host.exec = (command) => (command === SELECTOR_COMMAND ? { stdout: 'The selector is busy, try again later\n' } : exec(command));
     const e = await failure(publish({ sure: false }));
     expect(e).toMatchObject({ code: 'failed', step: 'app' });
-    expect(e.message).toMatch(/^SiteOrigin Builder couldn’t set up the app this time: its Node\.js selector gave no answer it could read\./);
+    expect(e.message).toMatch(
+      /^SiteOrigin Builder couldn’t set up the app this time: its Node\.js selector gave no answer it could read\./
+    );
     expect(existsSync(join(folder, NODE_APP_RESTART_FILE))).toBe(false);
     expect(readFileSync(join(folder, WEB_SERVER_STARTUP_FILE), 'utf8')).toBe("import('./index.js');\n");
   });
@@ -622,7 +779,9 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     const { publish, log } = await account(selector);
     await publish();
     const text = log.join('\n');
-    expect(text).toContain("Node.js selector: create the app: cloudlinux-selector create --json --interpreter nodejs --app-root='apps/books'");
+    expect(text).toContain(
+      "Node.js selector: create the app: cloudlinux-selector create --json --interpreter nodejs --app-root='apps/books'"
+    );
     expect(text).toMatch(/Node\.js selector: create the app: done in \d+ms, success/);
     expect(text).toMatch(/Node\.js selector: restart the app: done in \d+ms, success/);
     expect(text).toContain(`ask the Node.js selector: ${SELECTOR_COMMAND}`);
@@ -640,48 +799,69 @@ describe('publishing to an app the selector sets up (#3341)', () => {
 describe('looking at an app the selector sets up, before anything is built (#3341)', () => {
   it('saves a target whose app’s folder isn’t there yet, the host report saying the first publish sets it up', async () => {
     const { target, wanted, host } = await account();
-    const tested = await testWebServer(target, connectWebServer, new AbortController().signal, { app: true, nodeApp: wanted, builder: '1.4.0' });
+    const tested = await testWebServer(target, connectWebServer, new AbortController().signal, {
+      app: true,
+      nodeApp: wanted,
+      builder: '1.4.0'
+    });
     expect(tested.found).toEqual([]);
     expect(tested.host).toMatchObject({ status: 'available' });
-    expect(tested.host.text).toContain('- Sign in: done. The app’s folder isn’t there yet: the first publish sets up the app, and makes its folder\n');
+    expect(tested.host.text).toContain(
+      '- Sign in: done. The app’s folder isn’t there yet: the first publish sets up the app, and makes its folder\n'
+    );
     // Nothing made, created or written by the test.
     expect(host.requests.filter((r) => /^(MKDIR|OPEN w)/.test(r) || r.includes('selector create'))).toEqual([]);
     // Without the selector, an app's folder that isn't there is cPanel's to make, as before.
     const plain = await account(fakeSelector());
     plain.host.exec = null;
-    expect(await failure(testWebServer(plain.target, connectWebServer, new AbortController().signal, { app: true, nodeApp: plain.wanted }))).toMatchObject({ code: 'not-found' });
+    expect(
+      await failure(testWebServer(plain.target, connectWebServer, new AbortController().signal, { app: true, nodeApp: plain.wanted }))
+    ).toMatchObject({ code: 'not-found' });
     // Another app at the address is said at once, whether the app's folder is there yet or not.
     const taken = await account(fakeSelector({ apps: { 'apps/old': fakeApp() } }));
-    expect(await failure(testWebServer(taken.target, connectWebServer, new AbortController().signal, { app: true, nodeApp: taken.wanted }))).toMatchObject({ code: 'invalid', step: 'app' });
+    expect(
+      await failure(testWebServer(taken.target, connectWebServer, new AbortController().signal, { app: true, nodeApp: taken.wanted }))
+    ).toMatchObject({ code: 'invalid', step: 'app' });
     mkdirSync(taken.folder, { recursive: true });
-    expect(await failure(testWebServer(taken.target, connectWebServer, new AbortController().signal, { app: true, nodeApp: taken.wanted }))).toMatchObject({ code: 'invalid', step: 'app' });
+    expect(
+      await failure(testWebServer(taken.target, connectWebServer, new AbortController().signal, { app: true, nodeApp: taken.wanted }))
+    ).toMatchObject({ code: 'invalid', step: 'app' });
     expect(taken.selector.changes()).toEqual([]);
   });
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says an app’s folder it can’t open or make before the selector is asked anything', async () => {
-    const { host, selector, publish, folder, target, wanted } = await account();
-    const home = join(host.root, 'home/books');
-    chmodSync(home, 0o555);
-    try {
-      const e = await failure(publish());
-      expect(e).toMatchObject({ code: 'failed', step: 'app' });
-      expect(e.message).toMatch(/^SiteOrigin Builder couldn’t make the app’s folder apps on the server \(.+\), so nothing was published\./);
-      expect(e.message).not.toContain(PASSWORD);
-    } finally {
-      chmodSync(home, 0o755);
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'says an app’s folder it can’t open or make before the selector is asked anything',
+    async () => {
+      const { host, selector, publish, folder, target, wanted } = await account();
+      const home = join(host.root, 'home/books');
+      chmodSync(home, 0o555);
+      try {
+        const e = await failure(publish());
+        expect(e).toMatchObject({ code: 'failed', step: 'app' });
+        expect(e.message).toMatch(
+          /^SiteOrigin Builder couldn’t make the app’s folder apps on the server \(.+\), so nothing was published\./
+        );
+        expect(e.message).not.toContain(PASSWORD);
+      } finally {
+        chmodSync(home, 0o755);
+      }
+      mkdirSync(folder, { recursive: true });
+      chmodSync(folder, 0o000);
+      try {
+        expect(await failure(publish())).toMatchObject({ code: 'not-found', step: 'folder', message: appFolderMissingMessage(APP) });
+        // Refused is not missing: Test and connect never says the first publish makes it.
+        expect(
+          await failure(testWebServer(target, connectWebServer, new AbortController().signal, { app: true, nodeApp: wanted }))
+        ).toMatchObject({ code: 'not-found', step: 'folder', message: appFolderMissingMessage(APP) });
+        expect(
+          await failure(inspectWebServer(target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, wanted))
+        ).toMatchObject({ code: 'not-found', step: 'folder' });
+      } finally {
+        chmodSync(folder, 0o755);
+      }
+      expect(selector.changes()).toEqual([]);
     }
-    mkdirSync(folder, { recursive: true });
-    chmodSync(folder, 0o000);
-    try {
-      expect(await failure(publish())).toMatchObject({ code: 'not-found', step: 'folder', message: appFolderMissingMessage(APP) });
-      // Refused is not missing: Test and connect never says the first publish makes it.
-      expect(await failure(testWebServer(target, connectWebServer, new AbortController().signal, { app: true, nodeApp: wanted }))).toMatchObject({ code: 'not-found', step: 'folder', message: appFolderMissingMessage(APP) });
-      expect(await failure(inspectWebServer(target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, wanted))).toMatchObject({ code: 'not-found', step: 'folder' });
-    } finally {
-      chmodSync(folder, 0o755);
-    }
-    expect(selector.changes()).toEqual([]);
-  });
+  );
 
   it('looks again at publish where what the server runs couldn’t be found out before the build, and publishes as to an app set up in cPanel where it still can’t', async () => {
     const unread = fakeSelector();
@@ -689,7 +869,9 @@ describe('looking at an app the selector sets up, before anything is built (#334
     mkdirSync(at.folder, { recursive: true });
     const exec = at.host.exec!;
     at.host.exec = (command) => (command === SELECTOR_COMMAND ? { stdout: 'The selector is busy, try again later\n' } : exec(command));
-    expect(await inspectWebServer(at.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, at.wanted)).toEqual({ found: [], managed: 'unsure' });
+    expect(
+      await inspectWebServer(at.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, at.wanted)
+    ).toEqual({ found: [], managed: 'unsure' });
     // Still unread at publish: the app as cPanel sets it up, restarted by its restart file.
     expect(await at.publish({ sure: false })).toMatchObject({ uploaded: SITE.length });
     expect(unread.changes()).toEqual([]);
@@ -699,8 +881,17 @@ describe('looking at an app the selector sets up, before anything is built (#334
     // With no folder yet, what couldn't be found out is said, not a folder to make in cPanel.
     const missing = await account(fakeSelector());
     const missingExec = missing.host.exec!;
-    missing.host.exec = (command) => (command === SELECTOR_COMMAND ? { stdout: 'The selector is busy, try again later\n' } : missingExec(command));
-    expect(await failure(inspectWebServer(missing.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, missing.wanted))).toMatchObject({ code: 'failed', step: 'app', message: expect.stringMatching(/^The app’s folder isn’t there yet, and SiteOrigin Builder couldn’t find out this time whether/) });
+    missing.host.exec = (command) =>
+      command === SELECTOR_COMMAND ? { stdout: 'The selector is busy, try again later\n' } : missingExec(command);
+    expect(
+      await failure(
+        inspectWebServer(missing.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, missing.wanted)
+      )
+    ).toMatchObject({
+      code: 'failed',
+      step: 'app',
+      message: expect.stringMatching(/^The app’s folder isn’t there yet, and SiteOrigin Builder couldn’t find out this time whether/)
+    });
     // Read at publish: set up through the selector.
     const read = fakeSelector();
     const later = await account(read);
@@ -711,19 +902,52 @@ describe('looking at an app the selector sets up, before anything is built (#334
 
   it('says whether the publish sets the app up, and what of an app that isn’t this project’s it would change', async () => {
     const { target, wanted } = await account();
-    expect(await inspectWebServer(target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, wanted)).toEqual({ found: [], managed: true });
+    expect(await inspectWebServer(target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, wanted)).toEqual({
+      found: [],
+      managed: true
+    });
     const theirs = await account(fakeSelector({ apps: { [APP]: fakeApp({ version: '20.19.0' }) } }));
-    const looked = await inspectWebServer(theirs.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, theirs.wanted);
-    expect(looked).toMatchObject({ found: [], managed: true, change: { message: expect.stringContaining('changes the app to Node.js 24') } });
+    const looked = await inspectWebServer(
+      theirs.target,
+      connectWebServer,
+      new AbortController().signal,
+      'project-1',
+      undefined,
+      true,
+      theirs.wanted
+    );
+    expect(looked).toMatchObject({
+      found: [],
+      managed: true,
+      change: { message: expect.stringContaining('changes the app to Node.js 24') }
+    });
     // One set up by hand as the build needs it is asked about too, as it is.
     const matching = await account(fakeSelector({ apps: { [APP]: fakeApp() } }));
-    const asked = await inspectWebServer(matching.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, matching.wanted);
+    const asked = await inspectWebServer(
+      matching.target,
+      connectWebServer,
+      new AbortController().signal,
+      'project-1',
+      undefined,
+      true,
+      matching.wanted
+    );
     expect(asked.change?.message).toMatch(/Replace it to publish there: SiteOrigin Builder publishes the site into it and restarts it/);
     expect(asked.change?.app).toBe(JSON.stringify([APP, 'books.example', '', '22.18.0', WEB_SERVER_STARTUP_FILE, 'production']));
     expect(matching.selector.changes()).toEqual([]);
     // Elsewhere than the home folder: cPanel's own setup, and its folder must be there.
     const elsewhere = await account(fakeSelector(), { start: `${ACCOUNT.home}/public_html` });
     mkdirSync(join(elsewhere.host.root, 'home/books/public_html', APP), { recursive: true });
-    expect(await inspectWebServer(elsewhere.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, elsewhere.wanted)).toEqual({ found: [] });
+    expect(
+      await inspectWebServer(
+        elsewhere.target,
+        connectWebServer,
+        new AbortController().signal,
+        'project-1',
+        undefined,
+        true,
+        elsewhere.wanted
+      )
+    ).toEqual({ found: [] });
   });
 });

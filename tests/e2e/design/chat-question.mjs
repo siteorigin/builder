@@ -55,7 +55,11 @@ async function shot(state, check, { themes = THEMES, full = false, keep = false 
     await setTheme(theme);
     if (!keep) await win.mouse.move(700, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `q-${state}--${theme}.png`);
     if (full) await win.screenshot({ path });
@@ -72,7 +76,8 @@ async function emit(e) {
 }
 
 const openAiTab = async () => {
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await pause(300);
 };
 
@@ -93,14 +98,19 @@ async function setDockWidth(width) {
 
 // ---- A project to work in ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
 
 const snap = await win.evaluate(() => window.builder.project.snapshot());
 const home = snap.state.pages[snap.state.site.homePageId];
-const lib = Object.values(snap.state.assets.assets).filter((a) => a.kind === 'image').slice(0, 4);
+const lib = Object.values(snap.state.assets.assets)
+  .filter((a) => a.kind === 'image')
+  .slice(0, 4);
 if (lib.length < 4) throw new Error('the sample project has fewer than four images to offer');
 const ref = (a) => ({ assetId: a.id, name: a.name });
 // A picture that has since left Assets: the request and the offer still name it.
@@ -120,7 +130,15 @@ const conversation = {
   title: 'Use these photos in the gallery',
   createdAt: t(1),
   messages: [
-    { id: 'm_u1', role: 'user', text: 'Use these photos in the gallery, the kitchen one first', time: t(2), context: ctx(home, 'Gallery'), runId: 'r_s1', images: [ref(lib[0]), ref(lib[1]), gone] },
+    {
+      id: 'm_u1',
+      role: 'user',
+      text: 'Use these photos in the gallery, the kitchen one first',
+      time: t(2),
+      context: ctx(home, 'Gallery'),
+      runId: 'r_s1',
+      images: [ref(lib[0]), ref(lib[1]), gone]
+    },
     {
       id: 'm_a1',
       role: 'assistant',
@@ -128,9 +146,29 @@ const conversation = {
       time: t(3),
       runId: 'r_s1',
       model: MODEL,
-      activities: [done('a1', `Reading ${home.title}`), done('a2', 'Inspecting the selected element'), done('a3', 'Updating content'), done('a4', 'Checking the result')],
-      questions: [{ id: 'q_s1', text: 'The kitchen photo is no longer in Assets. Which photo should go first instead?', choices: ['Keep the current order'], images: [ref(lib[0]), ref(lib[1])], answered: lib[1].name, answeredAssetId: lib[1].id }],
-      result: { status: 'completed', summary: 'I put the two photos that are still in Assets into the gallery, with the one you chose first.', changes: [{ label: `Edited Gallery content on ${home.title}`, pageId: home.id }], validation: ['Project structure, links and references are valid.'], canUndo: true }
+      activities: [
+        done('a1', `Reading ${home.title}`),
+        done('a2', 'Inspecting the selected element'),
+        done('a3', 'Updating content'),
+        done('a4', 'Checking the result')
+      ],
+      questions: [
+        {
+          id: 'q_s1',
+          text: 'The kitchen photo is no longer in Assets. Which photo should go first instead?',
+          choices: ['Keep the current order'],
+          images: [ref(lib[0]), ref(lib[1])],
+          answered: lib[1].name,
+          answeredAssetId: lib[1].id
+        }
+      ],
+      result: {
+        status: 'completed',
+        summary: 'I put the two photos that are still in Assets into the gallery, with the one you chose first.',
+        changes: [{ label: `Edited Gallery content on ${home.title}`, pageId: home.id }],
+        validation: ['Project structure, links and references are valid.'],
+        canUndo: true
+      }
     }
   ]
 };
@@ -148,14 +186,25 @@ await pause(1200);
 await openAiTab();
 await win.locator('.chat-log .msg-user .image-chip').first().waitFor({ timeout: 15000 });
 // The pictures load from the local preview; wait until they have.
-await win.waitForFunction(() => [...document.querySelectorAll('.chat-log .image-chip img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 });
+await win.waitForFunction(
+  () => [...document.querySelectorAll('.chat-log .image-chip img')].every((i) => i.complete && i.naturalWidth > 0),
+  null,
+  { timeout: 30000 }
+);
 await pause(400);
 // A request's pictures (one no longer in Assets) and an answer given with a picture.
 await shot('log-chips', '.chat-log .answered-image .image-chip');
 // A chip opens its picture larger, with its size and description, and nothing to choose.
 await win.locator('.chat-log .msg-user button.image-chip-open').first().click();
 await win.getByRole('dialog').waitFor();
-await win.waitForFunction(() => { const i = document.querySelector('[role="dialog"] img'); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 30000 });
+await win.waitForFunction(
+  () => {
+    const i = document.querySelector('[role="dialog"] img');
+    return !!i && i.complete && i.naturalWidth > 0;
+  },
+  null,
+  { timeout: 30000 }
+);
 await pause(300);
 await shot('chip-preview', '[role="dialog"] img', { themes: ['light'], full: true, keep: true });
 await win.keyboard.press('Escape');
@@ -187,7 +236,14 @@ await win.evaluate(() => document.activeElement instanceof HTMLElement && docume
 
 // ---- A run that stops to ask ----
 const runId = 'r_live';
-const liveUser = { id: 'm_lu', role: 'user', text: 'Make the hero heading shorter and more confident', time: t(58), context: ctx(home, 'Heading'), runId };
+const liveUser = {
+  id: 'm_lu',
+  role: 'user',
+  text: 'Make the hero heading shorter and more confident',
+  time: t(58),
+  context: ctx(home, 'Heading'),
+  runId
+};
 const liveAi = { id: 'm_la', role: 'assistant', text: '', time: t(58), runId, model: MODEL, activities: [] };
 await emit({ runId, conversationId: convId, kind: 'status', status: 'running' });
 await emit({ runId, conversationId: convId, kind: 'message', message: liveUser });
@@ -198,22 +254,55 @@ const ask = async (question) => {
     runId,
     conversationId: convId,
     kind: 'message',
-    message: { ...liveAi, activities: [done('l1', `Reading ${home.title}`), done('l2', 'Inspecting the selected element'), { id: 'l4', label: 'Waiting for your answer', status: 'running' }], questions: [question] }
+    message: {
+      ...liveAi,
+      activities: [
+        done('l1', `Reading ${home.title}`),
+        done('l2', 'Inspecting the selected element'),
+        { id: 'l4', label: 'Waiting for your answer', status: 'running' }
+      ],
+      questions: [question]
+    }
   });
   await pause(400);
 };
 
 // A yes-or-no that widens the request to the whole site.
-await ask({ id: 'q_widen', text: 'The shorter heading reads better without the small line above it. Can I change things outside the heading?', choices: ['Yes, allow changes across the whole site', 'No, only change the selection'], widen: true });
+await ask({
+  id: 'q_widen',
+  text: 'The shorter heading reads better without the small line above it. Can I change things outside the heading?',
+  choices: ['Yes, allow changes across the whole site', 'No, only change the selection'],
+  widen: true
+});
 await shot('widen', '.question-card >> text=Can I change things outside the heading');
 
 // Several written options.
-await ask({ id: 'q_tone', text: 'Which direction should the new heading take?', choices: ['Warm and personal: “Homes that feel like yours”', 'Confident and short: “Interiors, done properly”', 'Lead with the service: “Interior design for family homes in Auckland”', 'Keep the current heading'] });
+await ask({
+  id: 'q_tone',
+  text: 'Which direction should the new heading take?',
+  choices: [
+    'Warm and personal: “Homes that feel like yours”',
+    'Confident and short: “Interiors, done properly”',
+    'Lead with the service: “Interior design for family homes in Auckland”',
+    'Keep the current heading'
+  ]
+});
 await shot('choices', '.question-card .choice');
 
 // Pictures from the library, one of which has since left Assets, and a written option.
-await ask({ id: 'q_image', text: 'Which photo should lead the hero?', choices: ['Keep the current photo'], images: [...lib.slice(0, 3).map(ref), gone] });
-await win.waitForFunction(() => [...document.querySelectorAll('.question-card img')].length >= 3 && [...document.querySelectorAll('.question-card img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 });
+await ask({
+  id: 'q_image',
+  text: 'Which photo should lead the hero?',
+  choices: ['Keep the current photo'],
+  images: [...lib.slice(0, 3).map(ref), gone]
+});
+await win.waitForFunction(
+  () =>
+    [...document.querySelectorAll('.question-card img')].length >= 3 &&
+    [...document.querySelectorAll('.question-card img')].every((i) => i.complete && i.naturalWidth > 0),
+  null,
+  { timeout: 30000 }
+);
 await pause(300);
 await shot('images', '.question-card .image-choice');
 // Hover on a picture, so its hover treatment is reviewed too.
@@ -233,17 +322,35 @@ await setDockWidth(340);
 // A picture's larger preview.
 await win.locator('.question-card .image-choice').first().locator('button').first().click();
 await win.getByRole('dialog').waitFor();
-await win.waitForFunction(() => { const i = document.querySelector('[role="dialog"] img'); return !!i && i.complete && i.naturalWidth > 0; }, null, { timeout: 30000 });
+await win.waitForFunction(
+  () => {
+    const i = document.querySelector('[role="dialog"] img');
+    return !!i && i.complete && i.naturalWidth > 0;
+  },
+  null,
+  { timeout: 30000 }
+);
 await pause(300);
 await shot('preview', '[role="dialog"] img', { full: true, keep: true });
 await win.keyboard.press('Escape');
 await pause(300);
 
 // Every picture the library has, more than the card can show: scrolled to its end, the question stays at its top.
-const many = Object.values(snap.state.assets.assets).filter((a) => a.kind === 'image').slice(0, 8);
+const many = Object.values(snap.state.assets.assets)
+  .filter((a) => a.kind === 'image')
+  .slice(0, 8);
 await ask({ id: 'q_many', text: 'Which photo should lead the hero?', choices: ['Keep the current photo'], images: many.map(ref) });
-await win.waitForFunction((n) => [...document.querySelectorAll('.question-card img')].length >= n && [...document.querySelectorAll('.question-card img')].every((i) => i.complete && i.naturalWidth > 0), many.length, { timeout: 30000 });
-await win.evaluate(() => { const c = document.querySelector('.question-card'); if (c) c.scrollTop = c.scrollHeight; });
+await win.waitForFunction(
+  (n) =>
+    [...document.querySelectorAll('.question-card img')].length >= n &&
+    [...document.querySelectorAll('.question-card img')].every((i) => i.complete && i.naturalWidth > 0),
+  many.length,
+  { timeout: 30000 }
+);
+await win.evaluate(() => {
+  const c = document.querySelector('.question-card');
+  if (c) c.scrollTop = c.scrollHeight;
+});
 await pause(300);
 await shot('images-many', '.question-card .image-choice');
 

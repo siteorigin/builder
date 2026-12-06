@@ -2,10 +2,44 @@ import './StyleControls.css';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, EyeOff, Monitor, Palette, RotateCcw, Smartphone, Tablet } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { ContainerScope, PropSchema, ResponsiveScope, ResponsiveStyles, StyleScope, StyleState, StyleTokenRef, StyleValue, TokenDef } from '@shared/types';
+import type {
+  ContainerScope,
+  PropSchema,
+  ResponsiveScope,
+  ResponsiveStyles,
+  StyleScope,
+  StyleState,
+  StyleTokenRef,
+  StyleValue,
+  TokenDef
+} from '@shared/types';
 import { CONTAINER_SCOPES, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { hasGroupStyles } from '@shared/interaction-groups';
-import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, containerStyleError, styleWinnerInRange, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, isStylePropRef, menuTokens, pairSidesOverridden, partStrength, SPACING_PAIRS, styleDeclOrder, stylePropBindingError, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
+import {
+  CONTAINER_SCOPE_LABEL,
+  CONTAINER_SCOPE_RANGE,
+  STATE_WORDS,
+  containerStyleError,
+  styleWinnerInRange,
+  STYLE_GROUP_LABELS,
+  STYLE_PROPS,
+  STYLE_PROP_MAP,
+  VIEWPORT_PRESETS,
+  colorAtStrength,
+  cssRivals,
+  hasStateStyles,
+  isStateStyleProp,
+  isStylePropRef,
+  menuTokens,
+  pairSidesOverridden,
+  partStrength,
+  SPACING_PAIRS,
+  styleDeclOrder,
+  stylePropBindingError,
+  withColumnSizes,
+  type StyleLayer,
+  type StylePropDef
+} from '@shared/styles';
 import { parseColor } from '@shared/color';
 import { cascadedStyle, cropAxis, parseFocus, parseRatio } from '@shared/focus';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
@@ -17,7 +51,17 @@ import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
 import { carriedStyleToken } from '../lib/component-contract';
-import { allSizesReach, containerUnder, readStyleNumber, refinementShown, stateChangeCount, stateUnder, statesWithChanges, styleReached, styleUnder } from '../lib/style-source';
+import {
+  allSizesReach,
+  containerUnder,
+  readStyleNumber,
+  refinementShown,
+  stateChangeCount,
+  stateUnder,
+  statesWithChanges,
+  styleReached,
+  styleUnder
+} from '../lib/style-source';
 import { STATE_LABEL, StatePicker } from './StatePicker';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
@@ -80,9 +124,11 @@ const has = (s: ResponsiveStyles | undefined, scope: StyleScope, state?: StyleSt
     return key?.scope === scope && (anyState || key.state === (state ?? undefined)) && !!v && Object.keys(v).length > 0;
   });
 /** The rules of a set of styles in one state (or, with none, its resting rules): what the controls show. */
-const rulesIn = (s: ResponsiveStyles | undefined, state?: StyleState | null) => Object.entries(s ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state === (state ?? undefined) ? [v] : []));
+const rulesIn = (s: ResponsiveStyles | undefined, state?: StyleState | null) =>
+  Object.entries(s ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state === (state ?? undefined) ? [v] : []));
 const restingRules = (s: ResponsiveStyles | undefined) => rulesIn(s);
-const listJoin = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const listJoin = (items: string[]) =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
 const tokenOf = (tokens: TokenDef[], id: string) => tokens.find((t) => t.id === id);
 const isToken = (v: StyleValue | undefined): v is StyleTokenRef => typeof v === 'object' && v !== null && typeof v.token === 'string';
@@ -93,7 +139,8 @@ const strengthText = (ref: StyleTokenRef) => `${Math.round((ref.alpha ?? 1) * 10
 function resolved(tokens: TokenDef[], id: string, depth = 0): TokenDef['value'] | undefined {
   const t = tokenOf(tokens, id);
   if (!t) return undefined;
-  if (typeof t.value === 'object' && 'token' in t.value && depth < 5) return resolved(tokens, (t.value as { token: string }).token, depth + 1);
+  if (typeof t.value === 'object' && 'token' in t.value && depth < 5)
+    return resolved(tokens, (t.value as { token: string }).token, depth + 1);
   return t.value;
 }
 
@@ -119,18 +166,27 @@ const unitText = (def: StylePropDef) => (def.unit === 'deg' ? '°' : def.id === 
  * How a value reads in the panel: a site style by name (with its size when short), an option by its label, a component
  * property it follows by the property's label (from `properties`, else its name).
  */
-export function describeStyleValue(def: StylePropDef, raw: StyleValue | undefined, tokens: TokenDef[], properties?: Record<string, { label?: string }>): string {
+export function describeStyleValue(
+  def: StylePropDef,
+  raw: StyleValue | undefined,
+  tokens: TokenDef[],
+  properties?: Record<string, { label?: string }>
+): string {
   if (isStylePropRef(raw)) return `${propertyLabel(raw.$prop, properties)} (property)`;
   if (def.kind === 'media') return describeBackgroundImage(raw);
   const v = linkOf(def, raw);
   if (v === undefined) return '';
   if (isToken(v)) return partStrength(v) ? `${tokenText(def, tokens, v.token)} at ${strengthText(v)}` : tokenText(def, tokens, v.token);
   if (def.kind === 'boolean') return def.id === 'hidden' ? (v ? 'Hidden' : 'Visible') : v ? 'Yes' : 'No';
-  return def.options?.find((o) => o.value === String(v))?.label ?? (typeof v === 'number' ? `${v}${unitText(def)}` : def.unit ? `${v} ${def.unit}` : String(v));
+  return (
+    def.options?.find((o) => o.value === String(v))?.label ??
+    (typeof v === 'number' ? `${v}${unitText(def)}` : def.unit ? `${v} ${def.unit}` : String(v))
+  );
 }
 
 /** A component property as the panel names it: its label, or its name where the panel has no label for it. */
-const propertyLabel = (name: string, properties?: Record<string, { label?: string }>) => (properties && Object.hasOwn(properties, name) && properties[name].label) || name;
+const propertyLabel = (name: string, properties?: Record<string, { label?: string }>) =>
+  (properties && Object.hasOwn(properties, name) && properties[name].label) || name;
 
 function colorOf(tokens: TokenDef[], id: string): string {
   const v = resolved(tokens, id);
@@ -227,7 +283,11 @@ export function ScopePicker({ styles, state, children }: { styles?: ResponsiveSt
     const marked = has(styles, v, state);
     const name = isContainerScope(v) ? CONTAINER_SCOPE_LABEL[v] : SCOPE_LABEL[v];
     const mark = state ? `Has ${stateName} changes` : v === 'base' ? 'Has changes for all sizes' : 'Has its own changes';
-    const range = isContainerScope(v) ? `${CONTAINER_SCOPE_RANGE[v].charAt(0).toUpperCase()}${CONTAINER_SCOPE_RANGE[v].slice(1)}, inside a query container, at every screen size` : v === 'base' ? '' : SIZE_RANGE[v as Size].charAt(0).toUpperCase() + SIZE_RANGE[v as Size].slice(1);
+    const range = isContainerScope(v)
+      ? `${CONTAINER_SCOPE_RANGE[v].charAt(0).toUpperCase()}${CONTAINER_SCOPE_RANGE[v].slice(1)}, inside a query container, at every screen size`
+      : v === 'base'
+        ? ''
+        : SIZE_RANGE[v as Size].charAt(0).toUpperCase() + SIZE_RANGE[v as Size].slice(1);
     const note = [range, marked ? mark : ''].filter(Boolean).join('. ') || undefined;
     const text = isContainerScope(v) ? RANGE_SHORT[v] : SCOPE_LABEL[v];
     return (
@@ -298,8 +358,17 @@ export function ScopePicker({ styles, state, children }: { styles?: ResponsiveSt
           {SCOPE_LABEL[preview]} preview
         </span>
       </div>
-      <div ref={group} className="style-scope-group" role="radiogroup" aria-labelledby={labelId} aria-describedby={[noteId, nowId, mismatch ? previewId : ''].join(' ').trim()} onKeyDown={onKeyDown}>
-        <div className={`style-scope-picker${scope !== 'base' && !range ? ' one-size' : ''}`}>{order.filter((v) => !isContainerScope(v)).map(option)}</div>
+      <div
+        ref={group}
+        className="style-scope-group"
+        role="radiogroup"
+        aria-labelledby={labelId}
+        aria-describedby={[noteId, nowId, mismatch ? previewId : ''].join(' ').trim()}
+        onKeyDown={onKeyDown}
+      >
+        <div className={`style-scope-picker${scope !== 'base' && !range ? ' one-size' : ''}`}>
+          {order.filter((v) => !isContainerScope(v)).map(option)}
+        </div>
         {/* What a size reaches, and whether the canvas shows it, sit under the size tray they describe. While the
             canvas hides a size's edits the warning says enough on its own; the size's widths stay in its tooltip. */}
         {!range && note}
@@ -440,16 +509,22 @@ export function StyleControls({
   const listed = withGridChildProps(allowed, !!gridChild);
   const candidates = listed?.length ? listed : STYLE_PROPS.map((p) => p.id);
   // Hover, focus and pressed states are offered where a property a state can change is, or where one is already set.
-  const statesOffered = states && (candidates.some((p) => isStateStyleProp(p) || (groupOffered && isStateStyleProp(p, 'groupHover'))) || hasStateStyles(styles));
+  const statesOffered =
+    states &&
+    (candidates.some((p) => isStateStyleProp(p) || (groupOffered && isStateStyleProp(p, 'groupHover'))) || hasStateStyles(styles));
   // A group state chosen for another element is no state of this one.
   const state = statesOffered && (!isGroupStyleState(chosenState) || groupOffered) ? chosenState : null;
   // A value set outside the offered controls (by the AI, say) still gets a row, so it can be seen and reset.
-  const setOutside = listed?.length ? [...new Set(rulesIn(styles, state).flatMap((sc) => Object.keys(sc ?? {})))].filter((id) => !listed.includes(id)) : [];
+  const setOutside = listed?.length
+    ? [...new Set(rulesIn(styles, state).flatMap((sc) => Object.keys(sc ?? {})))].filter((id) => !listed.includes(id))
+    : [];
   // A container width range being edited, rather than a screen size; or the one screen size being edited.
   const range = isContainerScope(scope) ? scope : undefined;
   const edited: Size | undefined = scope === 'base' || isContainerScope(scope) ? undefined : scope;
   // In a state, only what a state can change; in a container width, only what one can hold (never Hidden).
-  const props = (listed?.length ? [...listed, ...setOutside].map((id) => STYLE_PROP_MAP[id]).filter(Boolean) : STYLE_PROPS).filter((p) => (!state || isStateStyleProp(p.id, state)) && (!range || !containerStyleError(p.id)));
+  const props = (listed?.length ? [...listed, ...setOutside].map((id) => STYLE_PROP_MAP[id]).filter(Boolean) : STYLE_PROPS).filter(
+    (p) => (!state || isStateStyleProp(p.id, state)) && (!range || !containerStyleError(p.id))
+  );
   // Where the values shown are stored: the size being edited, in the chosen state or at rest.
   const at = (sc: StyleScope) => styleScopeKey(sc, state ?? undefined);
   const own = styles?.[at(scope)] ?? {};
@@ -459,11 +534,27 @@ export function StyleControls({
   // stored are one layer.
   const ownIndex = layers?.findIndex((l) => l.styles === styles) ?? -1;
   const cascadeLayers: StyleLayer[] =
-    ownIndex >= 0 ? layers! : designSizesWin && !layers ? [{ styles: stored ?? styles, strength: 1 }] : [...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])), { styles, strength: Number.MAX_SAFE_INTEGER, wideColumns }];
+    ownIndex >= 0
+      ? layers!
+      : designSizesWin && !layers
+        ? [{ styles: stored ?? styles, strength: 1 }]
+        : [
+            ...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])),
+            { styles, strength: Number.MAX_SAFE_INTEGER, wideColumns }
+          ];
   // What shows through in the container width being edited when nothing is set there: the previewed size's cascade,
   // with each layer's own rules for that width over its screen sizes.
   const rangeUnder = (prop: string, at: Size = preview) =>
-    containerUnder({ prop, range: range!, preview: at, styles, layers: cascadeLayers, ownLayer: ownIndex >= 0 ? ownIndex : designSizesWin && !layers ? 0 : cascadeLayers.length - 1, inherited, designSizesWin });
+    containerUnder({
+      prop,
+      range: range!,
+      preview: at,
+      styles,
+      layers: cascadeLayers,
+      ownLayer: ownIndex >= 0 ? ownIndex : designSizesWin && !layers ? 0 : cascadeLayers.length - 1,
+      inherited,
+      designSizesWin
+    });
   // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it. A
   // container width applies at every screen size too, so what the element shows there at each of them counts.
   const reached = (id: string): StyleValue[] => {
@@ -514,7 +605,15 @@ export function StyleControls({
     const under = shows.value;
     const underText = describeStyleValue(p, under, tokens, properties);
     const underFrom =
-      shows.from === 'all-sizes' ? 'From All sizes' : shows.from === 'size' ? `From ${SCOPE_LABEL[preview]}` : shows.from === 'design' ? 'From the design' : shows.from === 'default' ? 'From Default' : undefined;
+      shows.from === 'all-sizes'
+        ? 'From All sizes'
+        : shows.from === 'size'
+          ? `From ${SCOPE_LABEL[preview]}`
+          : shows.from === 'design'
+            ? 'From the design'
+            : shows.from === 'default'
+              ? 'From Default'
+              : undefined;
     // Under All sizes, a size with its own value here wins over whatever is set for all sizes; so does the
     // design's own value for the previewed size when nothing here overrides it (or, for a component's own
     // design, whenever it has one).
@@ -525,17 +624,25 @@ export function StyleControls({
     // A size's own value, led by what it means for the canvas when that size is the one previewed.
     // A value never breaks across its own separator ("2XS · 4px").
     const whole = (v: StyleValue) => describeStyleValue(p, v, tokens, properties).replace(/ · /g, '\u00a0·\u00a0');
-    const uses = (s: Size, v: StyleValue, from = '') => ({ text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} uses ${whole(v)}${from}`, previewed: s === preview });
+    const uses = (s: Size, v: StyleValue, from = '') => ({
+      text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} uses ${whole(v)}${from}`,
+      previewed: s === preview
+    });
     // Another control writing the same CSS, set at a size: a size's own rule beats All sizes, and within one rule the
     // later declaration wins (Column sizes over Columns). The winner at a size is named on this row.
     // Column sizes set for All sizes also override a column count saved for tablet or desktop: that count is never written.
     const rivalAt = (s: StyleScope) =>
-      state ? undefined : cssRivals(p.id).find((r) => styles?.[s]?.[r] !== undefined && (styles?.[s]?.[p.id] === undefined || styleDeclOrder(r) > styleDeclOrder(p.id))) ??
-      (styles?.[s]?.[p.id] !== undefined && written?.[s]?.[p.id] === undefined ? cssRivals(p.id)[0] : undefined);
+      state
+        ? undefined
+        : (cssRivals(p.id).find(
+            (r) => styles?.[s]?.[r] !== undefined && (styles?.[s]?.[p.id] === undefined || styleDeclOrder(r) > styleDeclOrder(p.id))
+          ) ?? (styles?.[s]?.[p.id] !== undefined && written?.[s]?.[p.id] === undefined ? cssRivals(p.id)[0] : undefined));
     const rivalName = (r: string) => (STYLE_PROP_MAP[r] ? labelOf(STYLE_PROP_MAP[r]) : r);
     const insteadAt = (s: Size) => {
       const r = rivalAt(s);
-      return r ? { text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} uses ${rivalName(r)} instead`, previewed: s === preview } : undefined;
+      return r
+        ? { text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} uses ${rivalName(r)} instead`, previewed: s === preview }
+        : undefined;
     };
     // A background image showing through says where it comes from inside its own card.
     if (value === undefined && underFrom && p.kind !== 'media') lines.push({ text: underFrom, quiet: underFrom === 'From the design' });
@@ -547,8 +654,19 @@ export function StyleControls({
     // A value for All sizes that the stylesheet keeps off phones (a grid of several columns): phones show the design.
     const ownReachesPreview = allSizesReach(p.id, value, preview, wideColumns);
     const designOnPhone = inherited?.phone?.[p.id];
-    const skipsPhone = !state && scope === 'base' && value !== undefined && !exceptions.includes('phone') && !rivalAt('phone') && !allSizesReach(p.id, value, 'phone', wideColumns);
-    if (skipsPhone) lines.push(designOnPhone !== undefined ? uses('phone', designOnPhone, ' from the design') : { text: 'Tablet and desktop only', previewed: preview === 'phone' });
+    const skipsPhone =
+      !state &&
+      scope === 'base' &&
+      value !== undefined &&
+      !exceptions.includes('phone') &&
+      !rivalAt('phone') &&
+      !allSizesReach(p.id, value, 'phone', wideColumns);
+    if (skipsPhone)
+      lines.push(
+        designOnPhone !== undefined
+          ? uses('phone', designOnPhone, ' from the design')
+          : { text: 'Tablet and desktop only', previewed: preview === 'phone' }
+      );
     if (state) {
       // In a state, the sizes above are the exceptions there are; the design's resting values are what shows through.
     } else if (scope === 'base' && designSizesWin) {
@@ -556,9 +674,20 @@ export function StyleControls({
       // that happens to match it now, so it is always named, size by size.
       for (const s of SIZES) {
         const own = inherited?.[s]?.[p.id];
-        if (!exceptions.includes(s) && !(s === 'phone' && skipsPhone) && own !== undefined) lines.push({ text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} keeps ${whole(own)} from the design`, previewed: s === preview });
+        if (!exceptions.includes(s) && !(s === 'phone' && skipsPhone) && own !== undefined)
+          lines.push({
+            text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} keeps ${whole(own)} from the design`,
+            previewed: s === preview
+          });
       }
-    } else if (!skipsPhone && scope === 'base' && !ownReachesPreview && !exceptions.includes(preview) && designAtPreview !== undefined && JSON.stringify(designAtPreview) !== JSON.stringify(inherited?.base?.[p.id]))
+    } else if (
+      !skipsPhone &&
+      scope === 'base' &&
+      !ownReachesPreview &&
+      !exceptions.includes(preview) &&
+      designAtPreview !== undefined &&
+      JSON.stringify(designAtPreview) !== JSON.stringify(inherited?.base?.[p.id])
+    )
       lines.push(uses(preview, designAtPreview, ' from the design'));
     // A size where only a rival is set (nothing of this property's own there) is named too.
     if (scope === 'base')
@@ -575,8 +704,12 @@ export function StyleControls({
       const each = reach.map((s) => ({ s, sides: over[s] ?? [] }));
       const same = each.every((e) => named(e.sides) === named(each[0].sides));
       const wins = (sides: string[]) => `${named(sides)} ${sides.length > 1 ? 'win on their sides' : 'wins on its side'}`;
-      if (scope === 'base' && same && each[0].sides.length) lines.push({ text: `${wins(each[0].sides)} at every screen size`, previewed: true });
-      else for (const { s, sides } of each) if (sides.length) lines.push({ text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''}: ${wins(sides)}`, previewed: s === preview });
+      if (scope === 'base' && same && each[0].sides.length)
+        lines.push({ text: `${wins(each[0].sides)} at every screen size`, previewed: true });
+      else
+        for (const { s, sides } of each)
+          if (sides.length)
+            lines.push({ text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''}: ${wins(sides)}`, previewed: s === preview });
       // A container width's rules apply wherever that width holds, which the canvas cannot tell: a side set there here
       // is named, without saying which wins.
       for (const c of CONTAINER_SCOPES) {
@@ -593,15 +726,22 @@ export function StyleControls({
       const key = styleScopeKey(c, state ?? undefined);
       const mine = styles?.[key]?.[p.id];
       const v = mine ?? inherited?.[key]?.[p.id];
-      if (v !== undefined) lines.push({ text: `${CONTAINER_SCOPE_LABEL[c]} (${CONTAINER_SCOPE_RANGE[c]}) uses ${whole(v)}${mine === undefined ? ' from the design' : ''}` });
+      if (v !== undefined)
+        lines.push({
+          text: `${CONTAINER_SCOPE_LABEL[c]} (${CONTAINER_SCOPE_RANGE[c]}) uses ${whole(v)}${mine === undefined ? ' from the design' : ''}`
+        });
     }
     // A change for one size: what its reset brings back, when that is known and different.
     if (scope !== 'base' && value !== undefined && under !== undefined && JSON.stringify(under) !== JSON.stringify(value))
-      lines.push({ text: `${underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : 'The design has'} ${whole(under)}` });
+      lines.push({
+        text: `${underFrom === 'From All sizes' ? 'All sizes has' : underFrom === 'From Default' ? 'Default has' : shows.from === 'size' ? `${SCOPE_LABEL[preview]} has` : 'The design has'} ${whole(under)}`
+      });
     // The previewed size leads: it is why the canvas may not match the value above.
     lines.sort((a, b) => Number(!!b.previewed) - Number(!!a.previewed));
     const sourceId = `${moreId}-${p.id}-src`;
-    const resetTo = underText ? ` to ${underText} ${underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}` : '';
+    const resetTo = underText
+      ? ` to ${underText} ${underFrom === 'From All sizes' ? 'from All sizes' : underFrom === 'From Default' ? 'from Default' : shows.from === 'size' ? `from ${SCOPE_LABEL[preview]}` : 'from the design'}`
+      : '';
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
     return (
       <div className={`style-row${value !== undefined ? ' set' : ''}${side ? ' is-side' : ''}`} key={p.id} data-prop={p.id}>
@@ -618,7 +758,11 @@ export function StyleControls({
                 className="reset-dot"
                 aria-label={resetName}
                 onClick={() => {
-                  focusNext(`[data-prop="${p.id}"] .style-control :is(select, input, textarea, button:not(:disabled))`, `[data-group="${p.group}"] .style-group-toggle`, '[role="radio"][aria-checked="true"]');
+                  focusNext(
+                    `[data-prop="${p.id}"] .style-control :is(select, input, textarea, button:not(:disabled))`,
+                    `[data-group="${p.group}"] .style-group-toggle`,
+                    '[role="radio"][aria-checked="true"]'
+                  );
                   onSet(p.id, null, undefined, state ?? undefined);
                 }}
               >
@@ -644,11 +788,27 @@ export function StyleControls({
               // The crop is drawn only where the canvas shows this value: not where the row names something else showing
               // in the preview (a size's own picture, or one the design keeps there). A container width's shows at the
               // previewed size, in a container that wide.
-              previewed={(scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)}
+              previewed={
+                (scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)
+              }
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
             />
           ) : (
-            <Control def={p} label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} properties={properties} onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined} />
+            <Control
+              def={p}
+              label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label}
+              value={value}
+              under={under}
+              underText={underText}
+              underFrom={underFrom}
+              tokens={tokens}
+              properties={properties}
+              onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined}
+              state={state}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+              onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
+            />
           )}
         </div>
         {lines.length > 0 && (
@@ -694,7 +854,8 @@ export function StyleControls({
     };
     // The rules that can reach a size: in a container width, that width's too.
     const reach = (z: Size): StyleScope[] => (range ? [z, 'base', range] : [z, 'base']);
-    const has = (z: Size, keys: string[]) => tiers.some((t) => t.some((l) => reach(z).some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
+    const has = (z: Size, keys: string[]) =>
+      tiers.some((t) => t.some((l) => reach(z).some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
     // Among the sizes it reaches, one its ratio crops, so the pad has a crop to show.
     const sourceRatio = image?.width && image.height ? image.width / image.height : null;
     const crops = (z: Size) => {
@@ -714,13 +875,18 @@ export function StyleControls({
     const ratio = declaredAt(size) ?? measured;
     const fit = fitAt(size);
     // Custom CSS is written after these properties, so it can set the crop itself.
-    const custom = tiers.some((t) => t.some((l) => reach(size).some((sc) => /\b(object-position|object-fit|aspect-ratio)\s*:/i.test(String(l?.[sc]?.customCss ?? '')))));
+    const custom = tiers.some((t) =>
+      t.some((l) => reach(size).some((sc) => /\b(object-position|object-fit|aspect-ratio)\s*:/i.test(String(l?.[sc]?.customCss ?? ''))))
+    );
     // What shows when nothing is set here: this element's value at this size when only its changes are listed
     // (Edit everywhere), its all-sizes value when a size is being edited, then whatever lies under it.
     // In a container width, what the row shows through there: the point a change to one axis keeps the other of.
     const current = value === undefined ? own?.[scope]?.[p.id] : undefined;
     const rangeUnderFocus = range && rowUnder !== undefined && validFocus(rowUnder) ? rowUnder : undefined;
-    const under = (current !== undefined && validFocus(current) ? current : undefined) ?? rangeUnderFocus ?? cascadedStyle([[scope === 'base' ? undefined : { base: own?.base }], ...below], size, p.id, validFocus);
+    const under =
+      (current !== undefined && validFocus(current) ? current : undefined) ??
+      rangeUnderFocus ??
+      cascadedStyle([[scope === 'base' ? undefined : { base: own?.base }], ...below], size, p.id, validFocus);
     return (
       <FocusEditor
         label={label}
@@ -788,7 +954,8 @@ export function StyleControls({
   const subject = target ? ` to ${target}` : '';
   // The reset clears the size being edited and nothing else; clearing every size is a separate, named choice.
   const others = total - here;
-  const resetText = scope === 'base' && resetLabel && !others ? resetLabel : `Reset ${here === 1 ? 'the change' : `${here} changes`} for ${size}`;
+  const resetText =
+    scope === 'base' && resetLabel && !others ? resetLabel : `Reset ${here === 1 ? 'the change' : `${here} changes`} for ${size}`;
   const ranged = CONTAINER_SCOPES.some((c) => has(styles, c, null, true));
   const resetHint =
     scope === 'base'
@@ -798,10 +965,12 @@ export function StyleControls({
       : `Clears only ${here === 1 ? `this ${sizeName(scope)} change` : `the ${sizeName(scope)} changes`}${subject}. All sizes and the other ${range ? 'sizes and container widths' : 'sizes'} stay as they are.`;
   // At rest, a size's reset also clears its hover, focus and pressed changes, which are counted but not listed here:
   // the hint names them, so the count matches what the author can see.
-  const statesHere = state ? [] : Object.entries(styles ?? {}).flatMap(([k, v]) => {
-    const key = parseStyleScopeKey(k);
-    return key?.scope === scope && key.state && v ? Object.keys(v).map(() => key.state!) : [];
-  });
+  const statesHere = state
+    ? []
+    : Object.entries(styles ?? {}).flatMap(([k, v]) => {
+        const key = parseStyleScopeKey(k);
+        return key?.scope === scope && key.state && v ? Object.keys(v).map(() => key.state!) : [];
+      });
   const statesNote = statesHere.length
     ? ` Includes ${statesHere.length === 1 ? 'a' : statesHere.length} ${listJoin([...new Set(statesHere)].map((st) => STATE_LABEL[st].toLowerCase()))} change${statesHere.length === 1 ? '' : 's'}.`
     : '';
@@ -830,11 +999,17 @@ export function StyleControls({
         run: () => onReset(undefined, [state])
       });
     if (withChanges.some((st) => st !== state))
-      stateResets.push({ text: 'Reset all states', hint: `Clears every ${withChanges.map((st) => STATE_LABEL[st].toLowerCase()).join(', ')} change${subject}. Default stays as it is.`, run: () => onReset(undefined, withChanges) });
+      stateResets.push({
+        text: 'Reset all states',
+        hint: `Clears every ${withChanges.map((st) => STATE_LABEL[st].toLowerCase()).join(', ')} change${subject}. Default stays as it is.`,
+        run: () => onReset(undefined, withChanges)
+      });
   }
   return (
     <div className="style-controls" ref={root}>
-      <ScopePicker styles={styles} state={state}>{statesOffered && <StatePicker styles={styles} state={state} scope={scope} part={statePart} grouped={groupOffered} />}</ScopePicker>
+      <ScopePicker styles={styles} state={state}>
+        {statesOffered && <StatePicker styles={styles} state={state} scope={scope} part={statePart} grouped={groupOffered} />}
+      </ScopePicker>
       {hoverPresets && !range && <HoverPresetField at={hoverPresets} scope={scope} />}
       {groupList.map(group)}
       {stateResets.length > 0 && (
@@ -902,7 +1077,13 @@ export function StyleControls({
                   onReset(undefined);
                 }}
               >
-                {here > 0 ? everyText : <><RotateCcw aria-hidden="true" /> {everyText}</>}
+                {here > 0 ? (
+                  everyText
+                ) : (
+                  <>
+                    <RotateCcw aria-hidden="true" /> {everyText}
+                  </>
+                )}
               </button>
               {here === 0 && (
                 <span className="style-footer-hint" id={resetHintId}>
@@ -998,7 +1179,13 @@ function Control({
     const yes = def.id === 'hidden' ? 'Hidden' : 'Yes';
     const no = def.id === 'hidden' ? 'Visible' : 'No';
     return (
-      <select className={`select sm grow style-select${state}`} value={set ? String(value) : ''} onChange={(e) => onSet(e.target.value === '' ? null : e.target.value === 'true')} aria-label={label} aria-describedby={describedBy}>
+      <select
+        className={`select sm grow style-select${state}`}
+        value={set ? String(value) : ''}
+        onChange={(e) => onSet(e.target.value === '' ? null : e.target.value === 'true')}
+        aria-label={label}
+        aria-describedby={describedBy}
+      >
         {ghost}
         <option value="true">{yes}</option>
         <option value="false">{no}</option>
@@ -1007,9 +1194,17 @@ function Control({
   }
   if (def.kind === 'enum' || def.kind === 'ratio' || def.kind === 'focus') {
     return (
-      <select className={`select sm grow style-select${state}`} value={set ? String(value) : ''} onChange={(e) => onSet(e.target.value === '' ? null : e.target.value)} aria-label={label} aria-describedby={describedBy}>
+      <select
+        className={`select sm grow style-select${state}`}
+        value={set ? String(value) : ''}
+        onChange={(e) => onSet(e.target.value === '' ? null : e.target.value)}
+        aria-label={label}
+        aria-describedby={describedBy}
+      >
         {ghost}
-        {set && !def.options!.some((o) => o.value === String(value)) && <option value={String(value)}>{def.kind === 'focus' ? focusWords(String(value)) : String(value)}</option>}
+        {set && !def.options!.some((o) => o.value === String(value)) && (
+          <option value={String(value)}>{def.kind === 'focus' ? focusWords(String(value)) : String(value)}</option>
+        )}
         {def.options!.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -1024,9 +1219,16 @@ function Control({
     // number in the field's own type, so it sits right after the digits; it steps aside while typing.
     const unit = set ? unitText(def) : '';
     // Unset, the field's end says what it takes: its unit ("ms"), or for a bare number its range ("0–1").
-    const takes = set || underText ? '' : unitText(def).trim() || (def.min !== undefined && def.max !== undefined ? (def.min < 0 ? `${def.min} to ${def.max}` : `${def.min}–${def.max}`) : '');
+    const takes =
+      set || underText
+        ? ''
+        : unitText(def).trim() ||
+          (def.min !== undefined && def.max !== undefined ? (def.min < 0 ? `${def.min} to ${def.max}` : `${def.min}–${def.max}`) : '');
     return (
-      <span className={`style-field${unit ? ' has-unit' : ''}${takes ? ' has-takes' : ''}`} style={takes ? ({ '--takes': `${takes.length}ch` } as CSSProperties) : undefined}>
+      <span
+        className={`style-field${unit ? ' has-unit' : ''}${takes ? ' has-takes' : ''}`}
+        style={takes ? ({ '--takes': `${takes.length}ch` } as CSSProperties) : undefined}
+      >
         <DraftInput
           className={`input sm grow style-input${state}`}
           value={set ? String(value) : ''}
@@ -1073,15 +1275,21 @@ function Control({
   const linked = isToken(value);
   // A component property it follows, or may: only one whose every choice the style takes.
   const bound = isStylePropRef(value) ? value : undefined;
-  const followable = Object.entries(properties ?? {}).filter(([name, schema]) => schema.type === 'token' && !stylePropBindingError(def.id, name, schema));
+  const followable = Object.entries(properties ?? {}).filter(
+    ([name, schema]) => schema.type === 'token' && !stylePropBindingError(def.id, name, schema)
+  );
   // A new property takes the place of the site style set here, which it carries over, so no placement changes: one
   // showing through from another size or the design may differ at sizes the canvas is not previewing.
   const shown = set ? value : under;
   const groups = def.tokenGroup === undefined ? [] : Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
-  const creatable = !!onNewProperty && !isStylePropRef(shown) && groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
+  const creatable =
+    !!onNewProperty &&
+    !isStylePropRef(shown) &&
+    groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
   const carried = creatable && set ? carriedStyleToken(def.id, value) : null;
   const literal = set && !linked && !bound && !def.options?.some((o) => o.value === String(value));
-  const selectValue = drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : bound ? `prop:${bound.$prop}` : String(value);
+  const selectValue =
+    drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : bound ? `prop:${bound.$prop}` : String(value);
   const custom = selectValue === 'custom';
   // A property followed shows, to a custom value and a colour picker, the site style it starts at.
   const followed = (v: StyleValue | undefined): StyleValue | undefined => {
@@ -1153,12 +1361,16 @@ function Control({
               if (v === '') onSet(null);
               else if (v === 'custom') setDrafting(true);
               // Another site color keeps the strength the link in effect paints at.
-              else if (v.startsWith('token:')) onSet(isToken(current) && partStrength(current) && def.kind === 'color' && !bound ? { token: v.slice(6), alpha: current.alpha } : { token: v.slice(6) });
+              else if (v.startsWith('token:'))
+                onSet(
+                  isToken(current) && partStrength(current) && def.kind === 'color' && !bound
+                    ? { token: v.slice(6), alpha: current.alpha }
+                    : { token: v.slice(6) }
+                );
               else if (v.startsWith('prop:')) onSet({ $prop: v.slice(5) });
               else if (v === 'newprop') {
                 if (carried) onNewProperty?.(value);
-              }
-              else onSet(v);
+              } else onSet(v);
             }}
           >
             {ghost}
@@ -1176,7 +1388,9 @@ function Control({
                 ))}
               </optgroup>
             )}
-            {linked && !tokOpts.some((t) => t.id === value.token) && <option value={`token:${value.token}`}>{describeStyleValue(def, value, tokens)}</option>}
+            {linked && !tokOpts.some((t) => t.id === value.token) && (
+              <option value={`token:${value.token}`}>{describeStyleValue(def, value, tokens)}</option>
+            )}
             {(followable.length > 0 || creatable) && (
               <optgroup label="Component properties">
                 {followable.map(([name, schema]) => (
@@ -1191,7 +1405,9 @@ function Control({
                 )}
               </optgroup>
             )}
-            {bound && !followable.some(([name]) => name === bound.$prop) && <option value={`prop:${bound.$prop}`}>{describeStyleValue(def, bound, tokens, properties)}</option>}
+            {bound && !followable.some(([name]) => name === bound.$prop) && (
+              <option value={`prop:${bound.$prop}`}>{describeStyleValue(def, bound, tokens, properties)}</option>
+            )}
             {def.kind !== 'textStyle' && <option value="custom">{literal ? 'Custom' : project ? 'Another font…' : 'Custom value…'}</option>}
           </select>
         </span>
@@ -1249,7 +1465,9 @@ function Control({
               value={literal ? String(value) : colorText}
               onPick={onSet}
               onPreview={onPreview}
-              presets={tokOpts.filter((t) => t.group === 'color').map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }) }))}
+              presets={tokOpts
+                .filter((t) => t.group === 'color')
+                .map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }) }))}
               propId={def.id}
               label={label}
             />
@@ -1266,22 +1484,35 @@ function Control({
             ariaLabel={project ? `${label} stack` : `${label} value`}
             describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
           />
-          {literal && def.kind === 'color' && opacityWords(String(value)) && <p className="style-custom-hint">{opacityWords(String(value))}</p>}
+          {literal && def.kind === 'color' && opacityWords(String(value)) && (
+            <p className="style-custom-hint">{opacityWords(String(value))}</p>
+          )}
           {!literal && (
             <p className="style-custom-hint">
               <span id={draftId}>
                 {keeps && (
                   <span className="style-custom-keeps">
-                    Using {keeps} until a custom {def.kind === 'color' ? 'color' : 'value'} replaces it{scope === 'base' ? '' : ` for ${scopeLabel(scope)}`}
+                    Using {keeps} until a custom {def.kind === 'color' ? 'color' : 'value'} replaces it
+                    {scope === 'base' ? '' : ` for ${scopeLabel(scope)}`}
                     {styleState ? ` ${STATE_WORDS[styleState]}` : ''}.
                   </span>
                 )}{' '}
-                {def.kind === 'color' ? 'Pick or type a color' : project ? 'Choose a font, or type a font stack and press Enter or leave the field' : 'Type a value'}
+                {def.kind === 'color'
+                  ? 'Pick or type a color'
+                  : project
+                    ? 'Choose a font, or type a font stack and press Enter or leave the field'
+                    : 'Type a value'}
                 {project ? '. Esc discards it.' : ', then press Enter or leave the field. Esc discards it.'}
               </span>{' '}
               {/* For the pointer, pressed without taking focus from the field, so it never commits what was typed. The
                   keyboard has Esc, and Tab leaves the field, which applies it, as every field here does. */}
-              <button type="button" className="style-scope-link" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={cancelDraft}>
+              <button
+                type="button"
+                className="style-scope-link"
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={cancelDraft}
+              >
                 Cancel
               </button>
             </p>
@@ -1293,7 +1524,48 @@ function Control({
 }
 
 /** A custom value's field: a colour is checked before it is sent (ColorTextInput), anything else is sent as typed. */
-function CustomValueInput({ def, className, value, placeholder, autoFocus, onSet, ariaLabel, describedBy }: { def: StylePropDef; className: string; value: string; placeholder?: string; autoFocus: boolean; onSet: (v: StyleValue | null) => void; ariaLabel: string; describedBy?: string }) {
-  if (def.kind === 'color') return <ColorTextInput propId={def.id} className={className} errorClassName="style-custom-error" value={value} placeholder={placeholder} autoFocus={autoFocus} onSave={onSet} ariaLabel={ariaLabel} describedBy={describedBy} />;
-  return <DraftInput className={className} value={value} placeholder={placeholder} autoFocus={autoFocus} onCommit={(t) => (t.trim() ? onSet(t.trim()) : false)} ariaLabel={ariaLabel} aria-describedby={describedBy} />;
+function CustomValueInput({
+  def,
+  className,
+  value,
+  placeholder,
+  autoFocus,
+  onSet,
+  ariaLabel,
+  describedBy
+}: {
+  def: StylePropDef;
+  className: string;
+  value: string;
+  placeholder?: string;
+  autoFocus: boolean;
+  onSet: (v: StyleValue | null) => void;
+  ariaLabel: string;
+  describedBy?: string;
+}) {
+  if (def.kind === 'color')
+    return (
+      <ColorTextInput
+        propId={def.id}
+        className={className}
+        errorClassName="style-custom-error"
+        value={value}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        onSave={onSet}
+        ariaLabel={ariaLabel}
+        describedBy={describedBy}
+      />
+    );
+  return (
+    <DraftInput
+      className={className}
+      value={value}
+      placeholder={placeholder}
+      autoFocus={autoFocus}
+      onCommit={(t) => (t.trim() ? onSet(t.trim()) : false)}
+      ariaLabel={ariaLabel}
+      aria-describedby={describedBy}
+    />
+  );
 }

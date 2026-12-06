@@ -134,7 +134,12 @@ export function writeAttachment(ws: AttachmentHolder, attachment: SocketAttachme
  * guest with its kept place. Grace already running is left as it is. Says whether anything changed, and whether the
  * host was among them.
  */
-export function releaseVanished(room: RoomSnapshot, isOpen: (connectionId: string) => boolean, now: number, guestGraceMs: number): { changed: boolean; host: boolean } {
+export function releaseVanished(
+  room: RoomSnapshot,
+  isOpen: (connectionId: string) => boolean,
+  now: number,
+  guestGraceMs: number
+): { changed: boolean; host: boolean } {
   let changed = false;
   let host = false;
   if (room.hostConnectionId !== null && !isOpen(room.hostConnectionId)) {
@@ -184,7 +189,11 @@ const admittedParticipant = (guest: AdmittedGuest): AdmittedParticipant => ({
 
 /** Everyone in the room as the host sees it: those waiting too. */
 export function hostRoster(room: RoomSnapshot): Participant[] {
-  return room.guests.map((guest) => (guest.status === 'pending' ? { guestId: guest.guestId, displayName: guest.displayName, status: 'pending' as const } : admittedParticipant(guest)));
+  return room.guests.map((guest) =>
+    guest.status === 'pending'
+      ? { guestId: guest.guestId, displayName: guest.displayName, status: 'pending' as const }
+      : admittedParticipant(guest)
+  );
 }
 
 /** The room as admitted guests see it: the admitted only. */

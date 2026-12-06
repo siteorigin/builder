@@ -16,7 +16,8 @@ import type { Diagnostic, EditorDestination } from './api';
  * (generator/holding.ts holdingState, shared/site-visibility.ts visibilityNoindex). A Password protected site (#2618),
  * delivered whole, says the setting it shares with them: on unless the author turned it off (holdingPage.noindex).
  */
-export const siteNoindex = (site: Partial<Pick<SiteDoc, 'noindex' | 'visibility' | 'holdingPage'>> | undefined): boolean => (site?.visibility === 'password' ? site.holdingPage?.noindex !== false : site?.noindex === true);
+export const siteNoindex = (site: Partial<Pick<SiteDoc, 'noindex' | 'visibility' | 'holdingPage'>> | undefined): boolean =>
+  site?.visibility === 'password' ? site.holdingPage?.noindex !== false : site?.noindex === true;
 
 /** A document of the website that has metadata of its own: a page, or a collection entry. */
 export type SeoSubject = { kind: 'page'; pageId: string } | { kind: 'entry'; collectionId: string; entryId: string };
@@ -157,9 +158,11 @@ export function checkCanonicalUrl(input: string): CanonicalUrlCheck {
     return refuse(`“${text.slice(0, 80)}” is not an address browsers can open.`);
   }
   if (!url.hostname) return refuse('The canonical URL needs a host name after https://, such as https://example.com/.');
-  if (url.username || url.password || /^https?:\/\/[^/?#]*@/i.test(text)) return refuse('Leave the user name and password out of the canonical URL.');
+  if (url.username || url.password || /^https?:\/\/[^/?#]*@/i.test(text))
+    return refuse('Leave the user name and password out of the canonical URL.');
   // Letters in another script are stored encoded, which makes the address longer than it was typed.
-  if (url.href.length > CANONICAL_URL_MAX) return refuse(`The canonical URL can be at most ${CANONICAL_URL_MAX} characters once its letters are encoded for the web.`);
+  if (url.href.length > CANONICAL_URL_MAX)
+    return refuse(`The canonical URL can be at most ${CANONICAL_URL_MAX} characters once its letters are encoded for the web.`);
   return { ok: true, url: url.href };
 }
 
@@ -178,7 +181,10 @@ export function ogLocale(code: string): string | null {
   try {
     const given = new Intl.Locale(code);
     // A region that is no country ("es-419", Latin America) is no territory Open Graph names: the language's own is.
-    const region = given.region && /^[A-Z]{2}$/.test(given.region) ? given.region : new Intl.Locale(given.script ? `${given.language}-${given.script}` : given.language).maximize().region;
+    const region =
+      given.region && /^[A-Z]{2}$/.test(given.region)
+        ? given.region
+        : new Intl.Locale(given.script ? `${given.language}-${given.script}` : given.language).maximize().region;
     return given.language && region && /^[A-Z]{2}$/.test(region) ? `${given.language.toLowerCase()}_${region}` : null;
   } catch {
     return null;

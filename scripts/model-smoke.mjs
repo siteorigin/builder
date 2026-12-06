@@ -30,7 +30,18 @@
 // the permissions of whoever runs it, is locked off in every session the server starts (SITEORIGIN_DEVELOPER_MODE); the
 // model is also told to leave it alone, and a record that shows it reached for it fails the run and is not replayed.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
@@ -55,7 +66,18 @@ const SERVER = 'siteorigin_builder';
 process.env.SITEORIGIN_DEVELOPER_MODE = 'locked-off';
 
 /** Codex's own tools that could read or change anything outside the Builder session: all turned off. */
-const DISABLED = ['shell_tool', 'unified_exec', 'view_image', 'image_generation', 'apps', 'plugins', 'browser_use', 'browser_use_external', 'multi_agent', 'multi_agent_v2'];
+const DISABLED = [
+  'shell_tool',
+  'unified_exec',
+  'view_image',
+  'image_generation',
+  'apps',
+  'plugins',
+  'browser_use',
+  'browser_use_external',
+  'multi_agent',
+  'multi_agent_v2'
+];
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const RUN = join(ROOT, '.tmp', 'model-smoke', `${stamp}${PROBE ? '-probe' : ''}`);
@@ -66,7 +88,13 @@ mkdirSync(SESSIONS, { recursive: true });
 // Outside the checkout and any repository: Codex finds no project documents or skills from where it runs.
 const CLIENT = mkdtempSync(join(realpathSync(tmpdir()), 'so-model-smoke-client-'));
 
-const hide = pathHider([{ path: CLIENT, label: '<client>' }, { path: SESSIONS, label: '<sessions>' }, { path: RUN, label: '<run>' }, { path: ROOT, label: '<repo>' }, ...machineRoots()]);
+const hide = pathHider([
+  { path: CLIENT, label: '<client>' },
+  { path: SESSIONS, label: '<sessions>' },
+  { path: RUN, label: '<run>' },
+  { path: ROOT, label: '<repo>' },
+  ...machineRoots()
+]);
 const USER = basename(homedir());
 const redact = (event) => redactEvent(event, hide, USER);
 const text = (s) => redactText(String(s), hide, USER);
@@ -191,7 +219,8 @@ async function runCodex() {
     events.push(kept);
     out.write(`${JSON.stringify(kept)}\n`);
     const item = kept.item;
-    if (kept.type === 'item.completed' && item?.type === 'mcp_tool_call') console.log(`  ${item.tool}${item.status === 'failed' || item.error ? ' (failed)' : ''}`);
+    if (kept.type === 'item.completed' && item?.type === 'mcp_tool_call')
+      console.log(`  ${item.tool}${item.status === 'failed' || item.error ? ' (failed)' : ''}`);
   });
   const code = await new Promise((done) => child.on('close', (c) => done(c ?? 1)));
   clearTimeout(timer);
@@ -210,7 +239,9 @@ function records() {
     }
   };
   if (existsSync(SESSIONS)) walk(SESSIONS);
-  return found.map((p) => ({ path: p, record: JSON.parse(readFileSync(p, 'utf8')) })).sort((a, b) => String(a.record.savedAt).localeCompare(String(b.record.savedAt)));
+  return found
+    .map((p) => ({ path: p, record: JSON.parse(readFileSync(p, 'utf8')) }))
+    .sort((a, b) => String(a.record.savedAt).localeCompare(String(b.record.savedAt)));
 }
 
 /**
@@ -220,8 +251,13 @@ function records() {
 function keepEvidence(artifacts, record) {
   mkdirSync(EVIDENCE, { recursive: true });
   writeFileSync(join(EVIDENCE, 'replay.json'), `${JSON.stringify(redact(record), null, 2)}\n`);
-  if (existsSync(join(artifacts, 'app.log'))) writeFileSync(join(EVIDENCE, 'app.log'), text(readFileSync(join(artifacts, 'app.log'), 'utf8')));
-  const named = KEEP_SCREENS ? [record.evidence?.screenshots?.editor, record.evidence?.screenshots?.preview, 'final.png'].filter((f) => typeof f === 'string' && !f.includes('..')) : [];
+  if (existsSync(join(artifacts, 'app.log')))
+    writeFileSync(join(EVIDENCE, 'app.log'), text(readFileSync(join(artifacts, 'app.log'), 'utf8')));
+  const named = KEEP_SCREENS
+    ? [record.evidence?.screenshots?.editor, record.evidence?.screenshots?.preview, 'final.png'].filter(
+        (f) => typeof f === 'string' && !f.includes('..')
+      )
+    : [];
   const kept = [];
   for (const f of new Set(named)) {
     if (!existsSync(join(artifacts, f))) continue;
@@ -230,7 +266,8 @@ function keepEvidence(artifacts, record) {
   }
   const all = [];
   const walk = (dir) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) (e.isDirectory() ? walk(join(dir, e.name)) : /\.png$/.test(e.name) && all.push(e.name));
+    for (const e of readdirSync(dir, { withFileTypes: true }))
+      e.isDirectory() ? walk(join(dir, e.name)) : /\.png$/.test(e.name) && all.push(e.name);
   };
   walk(artifacts);
   return { screenshots: kept, leftOut: all.length - kept.length };
@@ -243,7 +280,10 @@ function keepEvidence(artifacts, record) {
  */
 function leftovers() {
   if (process.platform === 'win32') return [];
-  const r = spawnSync('ps', process.platform === 'darwin' ? ['-A', '-ww', '-E', '-o', 'pid=,command='] : ['axeww', '-o', 'pid=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync('ps', process.platform === 'darwin' ? ['-A', '-ww', '-E', '-o', 'pid=,command='] : ['axeww', '-o', 'pid=,args='], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024
+  });
   if (r.status !== 0) return null;
   const pids = [];
   for (const line of r.stdout.split('\n')) {
@@ -251,7 +291,8 @@ function leftovers() {
     if (!m || Number(m[1]) === process.pid) continue;
     // Its apps and hosts, by the session folders they run in (on their command line, or as WORK in their environment);
     // not anything that merely mentions the run, such as a viewer of its transcript.
-    if ([SESSIONS, REPLAY_DIR, CLIENT].some((dir) => m[2].includes(`${dir}/`) || m[2].includes(`${dir} `) || m[2].endsWith(dir))) pids.push(Number(m[1]));
+    if ([SESSIONS, REPLAY_DIR, CLIENT].some((dir) => m[2].includes(`${dir}/`) || m[2].includes(`${dir} `) || m[2].endsWith(dir)))
+      pids.push(Number(m[1]));
   }
   return pids;
 }
@@ -273,7 +314,14 @@ async function reap() {
   return left !== null && !left.length;
 }
 
-const summary = { run: hide(RUN), probe: PROBE, model: MODEL, effort: EFFORT, platform: `${process.platform}-${process.arch}`, startedAt: new Date().toISOString() };
+const summary = {
+  run: hide(RUN),
+  probe: PROBE,
+  model: MODEL,
+  effort: EFFORT,
+  platform: `${process.platform}-${process.arch}`,
+  startedAt: new Date().toISOString()
+};
 /** Each part of the verdict: all must hold. */
 const checks = {};
 let replaySession = null;
@@ -289,10 +337,15 @@ try {
   const { calls, started, foreign, unreadable } = auditTranscript(raw, SERVER);
   summary.toolCalls = calls.length;
   summary.failedToolCalls = calls.filter((c) => !c.ok).length;
-  summary.tools = Object.fromEntries([...new Set(calls.map((c) => c.tool))].sort().map((t) => [t, calls.filter((c) => c.tool === t).length]));
+  summary.tools = Object.fromEntries(
+    [...new Set(calls.map((c) => c.tool))].sort().map((t) => [t, calls.filter((c) => c.tool === t).length])
+  );
   summary.foreignTools = foreign.map(text);
   summary.unreadableEvents = unreadable;
-  const usage = events.filter((e) => e.type === 'turn.completed').map((e) => e.usage).filter(Boolean);
+  const usage = events
+    .filter((e) => e.type === 'turn.completed')
+    .map((e) => e.usage)
+    .filter(Boolean);
   if (usage.length) summary.usage = usage.at(-1);
   const final = events.filter((e) => e.item?.type === 'agent_message').at(-1)?.item?.text ?? '';
   writeFileSync(join(RUN, 'report.md'), `${final}\n`);
@@ -302,14 +355,25 @@ try {
 
   if (PROBE) {
     checks.probe = started === 1 && calls.length === 1 && calls[0].tool === 'session_describe' && calls[0].ok;
-    console.log(`model-smoke probe: ${checks.probe && checks.transcript ? 'Codex called the one Builder tool asked for, and nothing else' : 'FAILED'}\n${final}`);
+    console.log(
+      `model-smoke probe: ${checks.probe && checks.transcript ? 'Codex called the one Builder tool asked for, and nothing else' : 'FAILED'}\n${final}`
+    );
   } else {
     const kept = records();
     if (!kept.length) throw new Error('The session kept no replay.json: did the model close it with keepArtifacts "always"?');
     const { path: recordPath, record } = kept.at(-1);
     summary.evidence = keepEvidence(resolve(recordPath, '..'), record);
     // The hash of the copy kept, as redacted, so it can be checked against the evidence folder.
-    summary.record = { file: 'evidence/replay.json', sha256: createHash('sha256').update(readFileSync(join(EVIDENCE, 'replay.json'))).digest('hex'), steps: record.steps.length, complete: record.complete, fixture: record.scenario.fixture, build: record.build?.fingerprint ?? null };
+    summary.record = {
+      file: 'evidence/replay.json',
+      sha256: createHash('sha256')
+        .update(readFileSync(join(EVIDENCE, 'replay.json')))
+        .digest('hex'),
+      steps: record.steps.length,
+      complete: record.complete,
+      fixture: record.scenario.fixture,
+      build: record.build?.fingerprint ?? null
+    };
     const proof = proveJourney(record, EXPECT);
     const proofText = describeProof(proof);
     writeFileSync(join(RUN, 'proof.txt'), `${proofText}\n`);
@@ -329,7 +393,10 @@ try {
       mkdirSync(REPLAY_DIR, { recursive: true });
       // The replay's session is held before it starts, so it is closed whatever the replay does.
       const r = await replay(record, { make: () => (replaySession = new Session({ parentDir: REPLAY_DIR })) });
-      const counts = { replayed: r.steps.filter((s) => s.status === 'replayed').length, skipped: r.steps.filter((s) => s.status === 'skipped').length };
+      const counts = {
+        replayed: r.steps.filter((s) => s.status === 'replayed').length,
+        skipped: r.steps.filter((s) => s.status === 'skipped').length
+      };
       if (r.ok) {
         const again = await replaySession.call({ v: 1, id: 'smoke-check', op: 'project.summary', args: { find: HEADING } });
         const site = again.ok ? (again.result.project?.site?.name ?? null) : null;
@@ -340,10 +407,18 @@ try {
         const reason = r.divergence?.reason ?? '';
         // A step the record itself marks as one it cannot repeat (screenshot pixels, text left out) ends the replay early.
         const unreplayable = r.divergence?.unreplayable === true;
-        summary.replay = { outcome: unreplayable ? 'partial' : 'diverged', ...counts, at: r.divergence?.seq, op: r.divergence?.op, reason: text(reason) };
+        summary.replay = {
+          outcome: unreplayable ? 'partial' : 'diverged',
+          ...counts,
+          at: r.divergence?.seq,
+          op: r.divergence?.op,
+          reason: text(reason)
+        };
         checks.replay = unreplayable;
       }
-      console.log(`Replayed from Node in a fresh session: ${summary.replay.outcome === 'replayed' ? `all ${counts.replayed} steps it repeats` : `${summary.replay.outcome} at step ${summary.replay.at} (${summary.replay.op}): ${summary.replay.reason}`}`);
+      console.log(
+        `Replayed from Node in a fresh session: ${summary.replay.outcome === 'replayed' ? `all ${counts.replayed} steps it repeats` : `${summary.replay.outcome} at step ${summary.replay.at} (${summary.replay.op}): ${summary.replay.reason}`}`
+      );
     }
   }
 } catch (e) {
@@ -364,11 +439,18 @@ try {
     rmSync(CLIENT, { recursive: true, force: true });
     rmSync(SESSIONS, { recursive: true, force: true });
     rmSync(REPLAY_DIR, { recursive: true, force: true });
-  } else console.error(`model-smoke: processes of this run are still running (or could not be listed); left ${CLIENT} and ${SESSIONS} in place`);
+  } else
+    console.error(`model-smoke: processes of this run are still running (or could not be listed); left ${CLIENT} and ${SESSIONS} in place`);
   checks.notInterrupted = !interrupted;
   summary.checks = checks;
   const pass = Object.values(checks).length > 0 && Object.values(checks).every(Boolean);
-  summary.verdict = !pass ? 'fail' : summary.replay?.outcome === 'partial' ? 'pass (replay partial)' : summary.replay?.outcome === 'skipped' ? 'pass (replay skipped)' : 'pass';
+  summary.verdict = !pass
+    ? 'fail'
+    : summary.replay?.outcome === 'partial'
+      ? 'pass (replay partial)'
+      : summary.replay?.outcome === 'skipped'
+        ? 'pass (replay skipped)'
+        : 'pass';
   summary.finishedAt = new Date().toISOString();
   writeFileSync(join(RUN, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
   console.log(`\nmodel-smoke: ${summary.verdict.toUpperCase()}. Kept in ${RUN}`);

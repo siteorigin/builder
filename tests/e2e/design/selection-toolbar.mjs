@@ -51,12 +51,26 @@ async function shot(state, check, { themes = BOTH, pointer = null, clip = true }
     if (pointer) await pointer();
     else await win.mouse.move(2, 450);
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const box = clip ? await win.locator('.canvas').boundingBox() : null;
     // The canvas plus a margin, so menus that open past its edge stay in frame.
-    await win.screenshot({ path, clip: box ? { x: Math.max(0, box.x - 260), y: Math.max(0, box.y - 60), width: Math.min(1440 - Math.max(0, box.x - 260), box.width + 520), height: Math.min(900, box.height + 60) } : undefined });
+    await win.screenshot({
+      path,
+      clip: box
+        ? {
+            x: Math.max(0, box.x - 260),
+            y: Math.max(0, box.y - 60),
+            width: Math.min(1440 - Math.max(0, box.x - 260), box.width + 520),
+            height: Math.min(900, box.height + 60)
+          }
+        : undefined
+    });
     written.push(path);
     console.log('wrote', path);
   }
@@ -70,7 +84,10 @@ const menuSel = '[role="menu"]';
 
 // ---- A business site to edit ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1800);
@@ -129,11 +146,17 @@ await esc();
 // Dispatched, because the scaled frame's images sit over the cards for Playwright's hit test.
 await frame.getByText('Materials & color', { exact: true }).first().dispatchEvent('click', { altKey: true });
 await pause(800);
-await shot('card-picked', '.ov-chip:has(.label:text-matches("title", "i")):has([data-testid="chip-item-pos"]:text("2 of 3"))', { themes: LIGHT });
+await shot('card-picked', '.ov-chip:has(.label:text-matches("title", "i")):has([data-testid="chip-item-pos"]:text("2 of 3"))', {
+  themes: LIGHT
+});
 
 // 7. The shared header selected (green scope).
 await frame.locator('h1').first().scrollIntoViewIfNeeded();
-await frame.locator('header').first().click({ position: { x: 4, y: 4 } }).catch(async () => frame.locator('nav').first().click());
+await frame
+  .locator('header')
+  .first()
+  .click({ position: { x: 4, y: 4 } })
+  .catch(async () => frame.locator('nav').first().click());
 await pause(800);
 await shot('shared-selected', '.ov-chip', { themes: LIGHT });
 
@@ -160,7 +183,8 @@ await shot('project-menu', menuSel, { clip: false });
 await esc();
 
 // The Layers context menu, from a right-click on a row.
-if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Layers"]').click();
 await pause(400);
 await win.locator('.list-item', { hasText: 'Services grid' }).first().click({ button: 'right' });
 await pause(400);

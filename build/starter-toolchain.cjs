@@ -92,7 +92,9 @@ function nativesFor(lock, platform, cpus) {
 
 /** Whether the package folder at `dir` holds a native module (a `.node` file), its own nested packages left out. */
 function hasNativeFile(dir) {
-  return readdirSync(dir, { withFileTypes: true }).some((e) => (e.isFile() && e.name.endsWith('.node')) || (e.isDirectory() && e.name !== 'node_modules' && hasNativeFile(join(dir, e.name))));
+  return readdirSync(dir, { withFileTypes: true }).some(
+    (e) => (e.isFile() && e.name.endsWith('.node')) || (e.isDirectory() && e.name !== 'node_modules' && hasNativeFile(join(dir, e.name)))
+  );
 }
 
 /**
@@ -117,7 +119,8 @@ function treeProblems(dir, lock, platform, cpus) {
       if (!(pkg.optional || pkg.devOptional) || natives.has(location)) problems.push(`${location} is missing`);
       continue;
     }
-    if (pkg.version && installed.version !== pkg.version) problems.push(`${location} is ${installed.version}, not the locked ${pkg.version}`);
+    if (pkg.version && installed.version !== pkg.version)
+      problems.push(`${location} is ${installed.version}, not the locked ${pkg.version}`);
     if (natives.has(location) && !hasNativeFile(at)) problems.push(`${location} has no native file`);
   }
   return problems;
@@ -181,7 +184,8 @@ function installToolchain({ npmCli, starter, dest, platform, arch, run }) {
       if (at !== dest) mergeTree(at, dest);
     });
     const problems = treeProblems(dest, lock, platform, cpus);
-    if (problems.length) throw new Error(`The starter toolchain for ${platform}-${arch} is not what its lock installs: ${problems.join('; ')}.`);
+    if (problems.length)
+      throw new Error(`The starter toolchain for ${platform}-${arch} is not what its lock installs: ${problems.join('; ')}.`);
     const links = findLinks(dest);
     if (links.length) throw new Error(`The starter toolchain holds symbolic links: ${links.map((l) => relative(dest, l)).join(', ')}`);
     return { packages: packagesUnder(join(dest, 'node_modules')), size: treeSize(dest) };
@@ -194,4 +198,17 @@ function installToolchain({ npmCli, starter, dest, platform, arch, run }) {
   }
 }
 
-module.exports = { TOOLCHAIN_DIR, LINUX_LIBC, cpusFor, installArgs, allows, fits, nativesFor, hasNativeFile, treeProblems, mergeTree, treeSize, installToolchain };
+module.exports = {
+  TOOLCHAIN_DIR,
+  LINUX_LIBC,
+  cpusFor,
+  installArgs,
+  allows,
+  fits,
+  nativesFor,
+  hasNativeFile,
+  treeProblems,
+  mergeTree,
+  treeSize,
+  installToolchain
+};

@@ -48,7 +48,11 @@ function Recovery() {
   if (!handover) return null;
   return (
     <div className="brief-recovery">
-      <button type="button" className="link-btn" onClick={() => setState({ modal: { kind: 'history', tab: 'versions', versionId: handover, opening } })}>
+      <button
+        type="button"
+        className="link-btn"
+        onClick={() => setState({ modal: { kind: 'history', tab: 'versions', versionId: handover, opening } })}
+      >
         <ArchiveRestore aria-hidden="true" /> Restore original handover…
       </button>
     </div>
@@ -91,10 +95,31 @@ function ProjectFields() {
         ) : (
           <>
             <Field label="Project summary" hint={HINTS.description}>
-              <DraftInput id="project-summary" multiline rows={3} placeholder={PLACEHOLDERS.description} limit={TEXT_LIMITS.projectDescription} keep="brief:description" value={description} aria-describedby={held} onCommit={(v) => void applyOps([{ type: 'brief.update', description: v }], 'Edit project summary')} />
+              <DraftInput
+                id="project-summary"
+                multiline
+                rows={3}
+                placeholder={PLACEHOLDERS.description}
+                limit={TEXT_LIMITS.projectDescription}
+                keep="brief:description"
+                value={description}
+                aria-describedby={held}
+                onCommit={(v) => void applyOps([{ type: 'brief.update', description: v }], 'Edit project summary')}
+              />
             </Field>
             <Field label="AI working notes" hint={HINTS.notes}>
-              <DraftInput id="project-notes" multiline quietCount placeholder={PLACEHOLDERS.notes} className="textarea brief-notes" limit={TEXT_LIMITS.projectNotes} keep="brief:notes" value={notes} aria-describedby={held} onCommit={(v) => void applyOps([{ type: 'brief.update', notes: v }], 'Edit project notes')} />
+              <DraftInput
+                id="project-notes"
+                multiline
+                quietCount
+                placeholder={PLACEHOLDERS.notes}
+                className="textarea brief-notes"
+                limit={TEXT_LIMITS.projectNotes}
+                keep="brief:notes"
+                value={notes}
+                aria-describedby={held}
+                onCommit={(v) => void applyOps([{ type: 'brief.update', notes: v }], 'Edit project notes')}
+              />
             </Field>
           </>
         )}
@@ -102,14 +127,26 @@ function ProjectFields() {
       {/* The note for whoever the project is handed to (#2406): unlike the brief, it travels with the project. */}
       <HandoverField locked={locked} held={held} />
       {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
-      <div className="ssv-card brief-content-mode" id="project-content-mode-row" tabIndex={-1} role="group" aria-labelledby="project-design-lock-title">
+      <div
+        className="ssv-card brief-content-mode"
+        id="project-content-mode-row"
+        tabIndex={-1}
+        role="group"
+        aria-labelledby="project-design-lock-title"
+      >
         <h3 className="ssv-card-title" id="project-design-lock-title">
           Design lock
         </h3>
         <ContentModeSetting id="project-content-mode" label="Lock design (Content mode)" hint={CONTENT_MODE_HINT} />
       </div>
       {/* Whether the writer's Publish updates the live site (#3069): set up, like the design lock, before a handover. */}
-      <div className="ssv-card brief-content-mode" id="project-publish-posts-live-row" tabIndex={-1} role="group" aria-labelledby="project-publishing-title">
+      <div
+        className="ssv-card brief-content-mode"
+        id="project-publish-posts-live-row"
+        tabIndex={-1}
+        role="group"
+        aria-labelledby="project-publishing-title"
+      >
         <h3 className="ssv-card-title" id="project-publishing-title">
           Publishing posts
         </h3>
@@ -119,7 +156,8 @@ function ProjectFields() {
   );
 }
 
-const HANDOVER_HINT = 'Shown once to whoever opens this project on another computer, and in editable project exports. Never on the website.';
+const HANDOVER_HINT =
+  'Shown once to whoever opens this project on another computer, and in editable project exports. Never on the website.';
 
 /**
  * The client handover note (#2406): what to edit, how to connect AI, how to publish, for whoever the project is handed
@@ -157,7 +195,11 @@ function HandoverField({ locked, held }: { locked: boolean; held: string | undef
         )}
       </Field>
       {(note.trim() || handoverPublication(doc)) && opening && (
-        <button type="button" className="btn btn-ghost btn-sm brief-handover-show" onClick={() => setState({ modal: { kind: 'handover', opening } })}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm brief-handover-show"
+          onClick={() => setState({ modal: { kind: 'handover', opening } })}
+        >
           Show welcome card
         </button>
       )}

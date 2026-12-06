@@ -18,15 +18,45 @@ import { measuredTree, missingSections, notIndex } from '../../src/renderer/src/
 function site(): ProjectState {
   return applyOperations(createStarterState('business', 'Riverside Studio', false), [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'collection.create', collectionId: 'studies', name: 'Studies', kind: 'structured', hasBody: false, route: '/studies/', pages: { detail: true, archive: true } },
-    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', hasBody: false, route: '/team/', pages: { detail: true, archive: false } },
-    { type: 'entry.create', collectionId: 'studies', entryId: 'en_one', title: 'Study One', slug: 'study-01', publishedAt: '2026-01-02', draft: false }
+    {
+      type: 'collection.create',
+      collectionId: 'studies',
+      name: 'Studies',
+      kind: 'structured',
+      hasBody: false,
+      route: '/studies/',
+      pages: { detail: true, archive: true }
+    },
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      hasBody: false,
+      route: '/team/',
+      pages: { detail: true, archive: false }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'studies',
+      entryId: 'en_one',
+      title: 'Study One',
+      slug: 'study-01',
+      publishedAt: '2026-01-02',
+      draft: false
+    }
   ] as EditOperation[]).state;
 }
 
 /** The Studies index with a layout of its own: one section. */
 const designed = (s: ProjectState) =>
-  applyOperations(s, [{ type: 'collection.update', collectionId: 'studies', archiveTemplate: { rootIds: ['n_arch1'], nodes: { n_arch1: { id: 'n_arch1', kind: 'element', tag: 'section', children: [] } } } }] as EditOperation[]).state;
+  applyOperations(s, [
+    {
+      type: 'collection.update',
+      collectionId: 'studies',
+      archiveTemplate: { rootIds: ['n_arch1'], nodes: { n_arch1: { id: 'n_arch1', kind: 'element', tag: 'section', children: [] } } }
+    }
+  ] as EditOperation[]).state;
 
 function hostFor(s: ProjectState) {
   const asked: Array<{ pageId: string; width: number; targets?: ElementRef[] }> = [];
@@ -35,7 +65,9 @@ function hostFor(s: ProjectState) {
     revision: () => 3,
     inspectLayout: async (pageId: string, width: number, opts?: { targets?: ElementRef[] }) => {
       asked.push({ pageId, width, ...(opts?.targets ? { targets: opts.targets } : {}) });
-      return opts?.targets ? { issues: [], targets: opts.targets.map(() => ({ visible: true, elements: [{ box: { x: 0, y: 0, width: 10, height: 10 } }] })) } : { issues: [], documentWidth: width, viewportWidth: width };
+      return opts?.targets
+        ? { issues: [], targets: opts.targets.map(() => ({ visible: true, elements: [{ box: { x: 0, y: 0, width: 10, height: 10 } }] })) }
+        : { issues: [], documentWidth: width, viewportWidth: width };
     }
   } as unknown as ToolHost;
   return { host, asked };
@@ -72,14 +104,19 @@ describe("a collection's index", () => {
     expect(blog.ok).toBe(true);
     // A collection with no index has nothing to measure: nothing is asked of the preview.
     const none = hostFor(s);
-    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/team/', viewport: 'phone' }), none.host, 'c2')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/team/', viewport: 'phone' }), none.host, 'c2')).toMatchObject({
+      ok: false,
+      content: { error: { code: 'INVALID_ARGUMENT' } }
+    });
     expect(none.asked).toEqual([]);
     // The card and the activity name the index.
     const r = await executeTool('inspect_layout', JSON.stringify({ pageId: '/studies/', viewport: 'phone' }), host, 'c3');
     const log = new InspectionLog();
     log.record('/studies/', 'phone', true, r.content, (r as { report?: unknown }).report);
     expect(log.checks(s).map((c) => c.text)).toEqual(['Fits the screen at phone width on the Studies index.']);
-    expect(activityLabel({ name: 'inspect_layout', arguments: JSON.stringify({ pageId: '/studies/', viewport: 'phone' }) }, { state: s })).toBe('Checking the Studies index at phone width');
+    expect(
+      activityLabel({ name: 'inspect_layout', arguments: JSON.stringify({ pageId: '/studies/', viewport: 'phone' }) }, { state: s })
+    ).toBe('Checking the Studies index at phone width');
   });
 
   it('is measured at its address where a draft page has the same address, and the draft by its ID', async () => {
@@ -90,21 +127,50 @@ describe("a collection's index", () => {
     // The website shows the index there, not the draft (archivePages).
     expect(indexRoute(s, 'studies')).toBe('/studies/');
     const { host, asked } = hostFor(s);
-    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/studies/', viewport: 'phone' }), host, 'c1')).toMatchObject({ ok: true, content: { pageId: '/studies/' } });
-    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: 'pg_draft', viewport: 'phone' }), host, 'c2')).toMatchObject({ ok: true, content: { pageId: 'pg_draft' } });
+    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/studies/', viewport: 'phone' }), host, 'c1')).toMatchObject({
+      ok: true,
+      content: { pageId: '/studies/' }
+    });
+    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: 'pg_draft', viewport: 'phone' }), host, 'c2')).toMatchObject({
+      ok: true,
+      content: { pageId: 'pg_draft' }
+    });
     expect(asked.map((a) => a.pageId)).toEqual(['/studies/', 'pg_draft']);
   });
 
   it("takes refs to the collection's index layout, and refuses another collection's", async () => {
     const s = designed(site());
     const { host, asked } = hostFor(s);
-    const r = await executeTool('inspect_layout', JSON.stringify({ pageId: '/studies/', viewport: 'phone', refs: [{ owner: { kind: 'archive', id: 'studies' }, nodeId: 'n_arch1' }] }), host, 'c1');
+    const r = await executeTool(
+      'inspect_layout',
+      JSON.stringify({ pageId: '/studies/', viewport: 'phone', refs: [{ owner: { kind: 'archive', id: 'studies' }, nodeId: 'n_arch1' }] }),
+      host,
+      'c1'
+    );
     expect(r.ok).toBe(true);
     expect(asked[0].targets).toEqual([{ owner: { kind: 'archive', id: 'studies' }, instancePath: [], nodeId: 'n_arch1' }]);
-    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/studies/', viewport: 'phone', refs: [{ owner: { kind: 'archive', id: 'posts' }, nodeId: 'n_arch1' }] }), host, 'c2')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect(
+      await executeTool(
+        'inspect_layout',
+        JSON.stringify({ pageId: '/studies/', viewport: 'phone', refs: [{ owner: { kind: 'archive', id: 'posts' }, nodeId: 'n_arch1' }] }),
+        host,
+        'c2'
+      )
+    ).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
     // With the ready-made cards, the index has no layout of its own to name.
     const cards = hostFor(site());
-    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/studies/', viewport: 'phone', refs: [{ owner: { kind: 'archive', id: 'studies' }, nodeId: 'n_arch1' }] }), cards.host, 'c3')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect(
+      await executeTool(
+        'inspect_layout',
+        JSON.stringify({
+          pageId: '/studies/',
+          viewport: 'phone',
+          refs: [{ owner: { kind: 'archive', id: 'studies' }, nodeId: 'n_arch1' }]
+        }),
+        cards.host,
+        'c3'
+      )
+    ).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
   });
 
   it("is loaded at its address and read by its index layout's sections in the renderer", () => {

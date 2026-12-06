@@ -13,14 +13,22 @@ import { chromium, webkit, type Browser, type BrowserContextOptions, type Browse
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appearCss, appearJs } from '@generator/appear';
 
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 
 if (!ENGINES.length) describe.skip('line reveals in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
 
-const FONT = readFileSync(new URL('../../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2', import.meta.url));
+const FONT = readFileSync(
+  new URL('../../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2', import.meta.url)
+);
 const SITE = 'https://site.test/';
 
-const LONG = 'Homes built around the way you live, with light in every room, space for the things that matter most to your family, and a garden to grow into together';
+const LONG =
+  'Homes built around the way you live, with light in every room, space for the things that matter most to your family, and a garden to grow into together';
 const SIZED = 'Rooms with light from morning until evening, a kitchen at the heart of it and quiet corners for reading late into the night';
 const ARABIC = 'منازل مبنية حول طريقة عيشك مع ضوء في كل غرفة';
 const WIDE = 'A calm studio for homes and the people who live in them';
@@ -52,7 +60,17 @@ h2 { font: 600 32px/1.2 'Jakarta', monospace; margin: 0; width: 640px; }`;
  * DOM's types.
  */
 const q = (sel: string) => `document.querySelector(${JSON.stringify(sel)})`;
-type Read = { state: string | null; lines: string[]; words: number; split: boolean; text: string; opacity: string; animation: string; delays: string[]; height: number };
+type Read = {
+  state: string | null;
+  lines: string[];
+  words: number;
+  split: boolean;
+  text: string;
+  opacity: string;
+  animation: string;
+  delays: string[];
+  height: number;
+};
 const READ = (sel: string) =>
   `(() => { const el = ${q(sel)}; const cs = getComputedStyle(el); const masks = [...el.querySelectorAll('[data-so-line]')]; return { state: el.getAttribute('data-appear-state'), lines: masks.map((m) => m.textContent.trim()), words: el.querySelectorAll('[data-so-word]').length, split: el.hasAttribute('data-appear-lines'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, delays: masks.map((m) => getComputedStyle(m.firstChild).animationDelay), height: el.getBoundingClientRect().height }; })()`;
 /** The rows a whole heading's words sit on, as drawn now, each as its words: words in one font on one row share a top. */
@@ -96,7 +114,9 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
    * The page, served with its font: at once, or (`hold`) only when the test releases it. The page has the observer
    * running unless `script` is false.
    */
-  async function open(options: BrowserContextOptions & { extraCss?: string; script?: boolean; hold?: boolean } = {}): Promise<{ page: Page; release: (settle?: boolean) => Promise<void>; close: () => Promise<void> }> {
+  async function open(
+    options: BrowserContextOptions & { extraCss?: string; script?: boolean; hold?: boolean } = {}
+  ): Promise<{ page: Page; release: (settle?: boolean) => Promise<void>; close: () => Promise<void> }> {
     const { extraCss = '', script: run = true, hold = false, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
@@ -155,7 +175,16 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       await enter(page, '#long');
       const now = await read(page, '#long');
       // The lines as the heading was drawn, the heading the same size, read as one heading with its words.
-      expect(now).toMatchObject({ state: 'running', split: true, lines: drawn, words: 0, text: LONG, opacity: '1', animation: 'none', height: waiting.height });
+      expect(now).toMatchObject({
+        state: 'running',
+        split: true,
+        lines: drawn,
+        words: 0,
+        text: LONG,
+        opacity: '1',
+        animation: 'none',
+        height: waiting.height
+      });
       expect(await named(page, LONG)).toBe(1);
       expect(await page.getByRole('heading', { level: 2 }).count()).toBe(9);
       // Every word sits where it was written (its line's rise is held still to measure it).
@@ -195,7 +224,9 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       expect((await read(page, '#long')).split).toBe(true);
       await page.waitForFunction(`${stateOf('#long')} === null`, undefined, { timeout: 3_000 });
       expect(await read(page, '#long')).toMatchObject({ lines: [], split: false, text: LONG, opacity: '1', animation: 'none' });
-      expect(await page.evaluate<boolean>(`${q('#long')}.firstChild === window.__text && ${q('#long')}.childNodes.length === 1`)).toBe(true);
+      expect(await page.evaluate<boolean>(`${q('#long')}.firstChild === window.__text && ${q('#long')}.childNodes.length === 1`)).toBe(
+        true
+      );
       expect(await named(page, LONG)).toBe(1);
     } finally {
       await close();
@@ -274,7 +305,10 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       // Not spent unseen: still waiting, whole.
       expect(await read(page, '#long')).toMatchObject({ state: 'waiting', split: false, lines: [], text: LONG });
       await enter(page, '#long');
-      expect(await read(page, '#long')).toMatchObject({ split: true, lines: await page.evaluate<string[]>(ROWS_IN('#long', "'Jakarta', monospace")) });
+      expect(await read(page, '#long')).toMatchObject({
+        split: true,
+        lines: await page.evaluate<string[]>(ROWS_IN('#long', "'Jakarta', monospace"))
+      });
     } finally {
       await close();
     }
@@ -366,8 +400,17 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       await page.waitForTimeout(100);
       await scrollTo(page, '#wide');
       await page.waitForTimeout(200);
-      expect(await read(page, '#wide')).toMatchObject({ state: null, lines: [], split: false, text: WIDE, opacity: '1', animation: 'none' });
-      expect(await page.evaluate<boolean>(`${q('#wide')}.firstChild === window.__text && ${q('#wide')}.childNodes.length === 1`)).toBe(true);
+      expect(await read(page, '#wide')).toMatchObject({
+        state: null,
+        lines: [],
+        split: false,
+        text: WIDE,
+        opacity: '1',
+        animation: 'none'
+      });
+      expect(await page.evaluate<boolean>(`${q('#wide')}.firstChild === window.__text && ${q('#wide')}.childNodes.length === 1`)).toBe(
+        true
+      );
     } finally {
       await close();
     }
@@ -404,7 +447,13 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       expect((await rows(page, '#justified')).length).toBeGreaterThan(1);
       await enter(page, '#justified');
       // Its first line is justified: each line on its own would be its last, and not.
-      expect(await read(page, '#justified')).toMatchObject({ split: false, lines: [], words: JUSTIFIED.split(' ').length, text: JUSTIFIED, animation: 'none' });
+      expect(await read(page, '#justified')).toMatchObject({
+        split: false,
+        lines: [],
+        words: JUSTIFIED.split(' ').length,
+        text: JUSTIFIED,
+        animation: 'none'
+      });
       expect(await page.evaluate<boolean>(`${q('#justified')}.hasAttribute('data-appear-words')`)).toBe(true);
       await enter(page, '#linked');
       expect(await read(page, '#linked')).toMatchObject({ split: false, lines: [], words: 0, animation: 'so-appear-fade' });
@@ -465,7 +514,9 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       await page.evaluate('window.__stop()');
       expect(await read(page, '#long')).toMatchObject({ state: null, lines: [], split: false, text: LONG });
       expect(await read(page, '#rtl')).toMatchObject({ state: null, lines: [], split: false, text: ARABIC });
-      expect(await page.evaluate<boolean>(`${q('#long')}.firstChild === window.__texts[0] && ${q('#rtl')}.firstChild === window.__texts[1]`)).toBe(true);
+      expect(
+        await page.evaluate<boolean>(`${q('#long')}.firstChild === window.__texts[0] && ${q('#rtl')}.firstChild === window.__texts[1]`)
+      ).toBe(true);
       expect(await page.evaluate<number>(`document.querySelectorAll('[data-so-line], [data-appear-state]').length`)).toBe(0);
     } finally {
       await close();

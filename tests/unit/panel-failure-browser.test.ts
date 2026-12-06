@@ -54,7 +54,14 @@ async function bundle(): Promise<string> {
     configFile: false,
     logLevel: 'silent',
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'panel-failure', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    plugins: [
+      {
+        name: 'panel-failure',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
@@ -85,7 +92,10 @@ describe.skipIf(!browserInstalled)('a panel that fails while rendering (#3887)',
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('#layers').waitFor();
@@ -103,7 +113,9 @@ describe.skipIf(!browserInstalled)('a panel that fails while rendering (#3887)',
     await failure('Layers').getByRole('heading', { name: 'Layers stopped working' }).waitFor();
     expect(await failure('Layers').getByRole('alert').innerText()).toContain('Layers stopped working');
     expect(await failure('Layers').innerText()).toContain('Your work is safe, and the rest of the editor still works.');
-    expect(await failure('Layers').locator('.panel-failure-detail').textContent()).toContain("Cannot read properties of undefined (reading 'nodes')");
+    expect(await failure('Layers').locator('.panel-failure-detail').textContent()).toContain(
+      "Cannot read properties of undefined (reading 'nodes')"
+    );
     expect(await failure('Layers').locator('.panel-failure-detail').textContent()).toContain('at Panel');
     expect(await page.locator('#layers').count()).toBe(0);
 
@@ -122,9 +134,9 @@ describe.skipIf(!browserInstalled)('a panel that fails while rendering (#3887)',
     await page.locator('#layers-count').click();
     await page.evaluate("window.breakPanel('layers')");
     // Try again really builds the panel again, which fails again: its way back shows once more.
-    const before = (await page.evaluate("window.panelRenders.layers")) as number;
+    const before = (await page.evaluate('window.panelRenders.layers')) as number;
     await failure('Layers').getByRole('button', { name: 'Try again' }).click();
-    await expect.poll(() => page.evaluate("window.panelRenders.layers")).toBeGreaterThan(before);
+    await expect.poll(() => page.evaluate('window.panelRenders.layers')).toBeGreaterThan(before);
     await failure('Layers').getByRole('button', { name: 'Try again' }).waitFor();
     expect(await page.locator('#layers').count()).toBe(0);
 

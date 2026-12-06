@@ -17,7 +17,8 @@
 import { publicTokenProblem, shopifyConnectionProblem, storefrontEndpoint, type ShopifyConnection } from './connection';
 
 /** How requests prove who sends them. */
-export type StorefrontAuth = { kind: 'tokenless' } | { kind: 'public'; token: string } | { kind: 'private'; token: string; buyerIp?: string };
+export type StorefrontAuth =
+  { kind: 'tokenless' } | { kind: 'public'; token: string } | { kind: 'private'; token: string; buyerIp?: string };
 
 export type StorefrontErrorKind =
   /** The caller canceled it. */
@@ -69,7 +70,12 @@ export class StorefrontError extends Error {
   readonly retryable: boolean;
   readonly graphqlErrors: readonly StorefrontGraphQLError[];
 
-  constructor(kind: StorefrontErrorKind, operation: string, message: string, opts: { status?: number | null; graphqlErrors?: StorefrontGraphQLError[] } = {}) {
+  constructor(
+    kind: StorefrontErrorKind,
+    operation: string,
+    message: string,
+    opts: { status?: number | null; graphqlErrors?: StorefrontGraphQLError[] } = {}
+  ) {
     super(message);
     this.kind = kind;
     this.operation = operation;
@@ -174,7 +180,16 @@ function lockedAnswer(text: string | null): boolean {
   if (!text) return false;
   try {
     const errors = (JSON.parse(text) as { errors?: unknown })?.errors;
-    return Array.isArray(errors) && errors.some((e) => !!e && typeof e === 'object' && typeof (e as { message?: unknown }).message === 'string' && LOCKED.test((e as { message: string }).message.trim()));
+    return (
+      Array.isArray(errors) &&
+      errors.some(
+        (e) =>
+          !!e &&
+          typeof e === 'object' &&
+          typeof (e as { message?: unknown }).message === 'string' &&
+          LOCKED.test((e as { message: string }).message.trim())
+      )
+    );
   } catch {
     return false;
   }
@@ -192,7 +207,8 @@ export function inBrowser(): boolean {
 /** A token as a header sends it: one run of visible ASCII, with nothing a header would trim or refuse. */
 const TOKEN = /^[\x21-\x7e]{1,512}$/;
 /** A buyer's IP address as the server saw it: IPv4, or IPv6 (with an IPv4 tail, as Node gives a mapped address). */
-const BUYER_IP = /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?=[0-9A-Fa-f:.]{2,45}$)[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){1,7}(?::\d{1,3}(?:\.\d{1,3}){3})?)$/;
+const BUYER_IP =
+  /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?=[0-9A-Fa-f:.]{2,45}$)[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){1,7}(?::\d{1,3}(?:\.\d{1,3}){3})?)$/;
 
 /** A number option as given, when it is a finite number; `fallback` otherwise. */
 const finite = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -216,12 +232,17 @@ const defaultWait = (ms: number, signal?: AbortSignal) =>
  * The sender for one connection's requests. Throws at once (before any request) when the connection cannot be used
  * or the way it signs in is not allowed here: a private token in a browser, or sent to Mock.shop.
  */
-export function storefrontTransport(connection: ShopifyConnection, auth: StorefrontAuth, options: StorefrontTransportOptions = {}): StorefrontTransport {
+export function storefrontTransport(
+  connection: ShopifyConnection,
+  auth: StorefrontAuth,
+  options: StorefrontTransportOptions = {}
+): StorefrontTransport {
   // The whole connection, not only its address: one holding anything else (a private token pasted into it above all)
   // never sends a request.
   const problem = shopifyConnectionProblem(connection);
   const endpoint = problem ? null : storefrontEndpoint(connection);
-  if (!endpoint) throw new TypeError(`This Shopify connection cannot be used: ${problem ?? 'its store address or API version cannot be used.'}`);
+  if (!endpoint)
+    throw new TypeError(`This Shopify connection cannot be used: ${problem ?? 'its store address or API version cannot be used.'}`);
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
   const secrets: string[] = [];
   if (auth.kind === 'public') {
@@ -260,7 +281,11 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
     return out.length > MAX_TEXT ? `${out.slice(0, MAX_TEXT - 1)}…` : out;
   };
 
-  const attempt = async <T>(request: StorefrontRequest, operation: string, body: string): Promise<{ data: T } | { error: StorefrontError; retryAfter: number | null }> => {
+  const attempt = async <T>(
+    request: StorefrontRequest,
+    operation: string,
+    body: string
+  ): Promise<{ data: T } | { error: StorefrontError; retryAfter: number | null }> => {
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -269,7 +294,12 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
     }, timeoutMs);
     const cancel = () => controller.abort();
     request.signal?.addEventListener('abort', cancel, { once: true });
-    const fail = (kind: StorefrontErrorKind, message: string, opts: { status?: number; graphqlErrors?: StorefrontGraphQLError[] } = {}, retryAfter: number | null = null) => ({
+    const fail = (
+      kind: StorefrontErrorKind,
+      message: string,
+      opts: { status?: number; graphqlErrors?: StorefrontGraphQLError[] } = {},
+      retryAfter: number | null = null
+    ) => ({
       error: new StorefrontError(kind, operation, `Shopify ${operation}: ${message}`, opts),
       retryAfter
     });
@@ -331,18 +361,25 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
           let text: string | null = null;
           try {
             // Raced against the deadline too, so a body that ignores being let go never holds the answer up.
-            text = await Promise.race([readCapped(res, MAX_FAILURE_BODY, quick.signal), new Promise<null>((resolve) => quick.signal.addEventListener('abort', () => resolve(null), { once: true }))]);
+            text = await Promise.race([
+              readCapped(res, MAX_FAILURE_BODY, quick.signal),
+              new Promise<null>((resolve) => quick.signal.addEventListener('abort', () => resolve(null), { once: true }))
+            ]);
           } finally {
             clearTimeout(timer);
             controller.signal.removeEventListener('abort', quit);
           }
-          if (lockedAnswer(text)) return fail('storefront-locked', 'the store is password-protected, and its storefront needs its public token (HTTP 400).', { status });
+          if (lockedAnswer(text))
+            return fail('storefront-locked', 'the store is password-protected, and its storefront needs its public token (HTTP 400).', {
+              status
+            });
           return fail('http', `the request failed (HTTP ${status}).`, { status });
         }
         discard(res);
         const retryAfter = retryAfterMs(res.headers.get('retry-after'));
         if (status === 429) return fail('throttled', 'too many requests (HTTP 429).', { status }, retryAfter);
-        if (status === 430) return fail('security-rejection', 'Shopify refused the request as a possible security risk (HTTP 430).', { status });
+        if (status === 430)
+          return fail('security-rejection', 'Shopify refused the request as a possible security risk (HTTP 430).', { status });
         if (status === 401 || status === 403) return fail('unauthorized', `the store refused the token (HTTP ${status}).`, { status });
         if (status === 402 || status === 423) return fail('shop-unavailable', `the store is not available (HTTP ${status}).`, { status });
         if (status === 404) return fail('not-found', 'there is no Storefront API at this address (HTTP 404).', { status });
@@ -363,18 +400,22 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
       } catch {
         return fail('invalid-response', 'the answer is not JSON.', { status: res.status });
       }
-      if (!json || typeof json !== 'object' || Array.isArray(json)) return fail('invalid-response', 'the answer is not a GraphQL answer.', { status: res.status });
+      if (!json || typeof json !== 'object' || Array.isArray(json))
+        return fail('invalid-response', 'the answer is not a GraphQL answer.', { status: res.status });
       const { data, errors } = json as { data?: unknown; errors?: unknown };
       if (Array.isArray(errors) && errors.length) {
         const list = errors.slice(0, MAX_ERRORS).map((e) => graphqlError(e, safe));
         const codes = new Set(list.map((e) => e.code));
         const first = list[0].message || 'an error with no message';
-        if (codes.has('THROTTLED')) return fail('throttled', `Shopify is throttling requests: ${first}`, { status: res.status, graphqlErrors: list });
+        if (codes.has('THROTTLED'))
+          return fail('throttled', `Shopify is throttling requests: ${first}`, { status: res.status, graphqlErrors: list });
         if (codes.has('ACCESS_DENIED')) return fail('unauthorized', `access denied: ${first}`, { status: res.status, graphqlErrors: list });
-        if (codes.has('INTERNAL_SERVER_ERROR')) return fail('server', `Shopify failed to answer: ${first}`, { status: res.status, graphqlErrors: list });
+        if (codes.has('INTERNAL_SERVER_ERROR'))
+          return fail('server', `Shopify failed to answer: ${first}`, { status: res.status, graphqlErrors: list });
         return fail('graphql', first, { status: res.status, graphqlErrors: list });
       }
-      if (!data || typeof data !== 'object' || Array.isArray(data)) return fail('invalid-response', 'the answer has no data.', { status: res.status });
+      if (!data || typeof data !== 'object' || Array.isArray(data))
+        return fail('invalid-response', 'the answer has no data.', { status: res.status });
       return { data: data as T };
     } finally {
       clearTimeout(timer);
@@ -417,7 +458,9 @@ function retryAfterMs(value: string | null): number | null {
 function graphqlError(e: unknown, safe: (t: string) => string): StorefrontGraphQLError {
   const o = e && typeof e === 'object' ? (e as Record<string, unknown>) : {};
   const ext = o.extensions && typeof o.extensions === 'object' ? (o.extensions as Record<string, unknown>) : {};
-  const path = Array.isArray(o.path) ? o.path.filter((p): p is string | number => typeof p === 'string' || typeof p === 'number').slice(0, 20) : null;
+  const path = Array.isArray(o.path)
+    ? o.path.filter((p): p is string | number => typeof p === 'string' || typeof p === 'number').slice(0, 20)
+    : null;
   const code = typeof ext.code === 'string' && /^[A-Za-z_]{1,64}$/.test(ext.code) && safe(ext.code) === ext.code ? ext.code : null;
   return {
     message: typeof o.message === 'string' ? safe(o.message) : '',

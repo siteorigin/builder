@@ -50,7 +50,11 @@ const back = new Map<string, () => void>();
 const gens = new Map<string, number>();
 const bump = (key: string) => gens.set(key, (gens.get(key) ?? 0) + 1);
 /** What leaving the project without its copies set aside, for a leave that is called off to bring back. */
-let stash: { live: Map<string, DraftCopy>; recovered: Map<string, { copy: DraftCopy; state: 'waiting' | 'changed' }>; back: Map<string, () => void> } | null = null;
+let stash: {
+  live: Map<string, DraftCopy>;
+  recovered: Map<string, { copy: DraftCopy; state: 'waiting' | 'changed' }>;
+  back: Map<string, () => void>;
+} | null = null;
 /** Resolves once the opening's set has been read back (or the opening went). */
 let ready: Promise<void> = Promise.resolve();
 let markReady = () => {};
@@ -88,7 +92,12 @@ const stopTimers = () => {
 };
 
 function changed() {
-  cards = [...[...recovered.entries()].map(([key, r]) => ({ key, label: r.copy.label, text: r.copy.text, state: r.state })), ...[...back.keys()].flatMap((key) => (live.has(key) ? [{ key, label: live.get(key)!.label, text: live.get(key)!.text, state: 'back' as const }] : []))];
+  cards = [
+    ...[...recovered.entries()].map(([key, r]) => ({ key, label: r.copy.label, text: r.copy.text, state: r.state })),
+    ...[...back.keys()].flatMap((key) =>
+      live.has(key) ? [{ key, label: live.get(key)!.label, text: live.get(key)!.text, state: 'back' as const }] : []
+    )
+  ];
   listeners.forEach((f) => f());
 }
 

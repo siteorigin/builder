@@ -39,7 +39,8 @@ function usedValues(state: ProjectState, defId: string, prop: string, field?: st
     const v = node.props[prop];
     if (v === undefined || isBinding(v)) continue;
     if (field === undefined) out.add(v);
-    else if (Array.isArray(v)) for (const it of v as Array<Record<string, unknown>>) if (it?.[field] !== undefined && !isBinding(it[field])) out.add(it[field]);
+    else if (Array.isArray(v))
+      for (const it of v as Array<Record<string, unknown>>) if (it?.[field] !== undefined && !isBinding(it[field])) out.add(it[field]);
   }
   return [...out];
 }
@@ -55,13 +56,18 @@ export function contractConflicts(state: ProjectState, def: ComponentDefinition,
     }
     if (was.type === 'list' && now.type === 'list') {
       // Which fields follow the linked page is part of what placements' empty fields mean.
-      if ((['link', 'title', 'description', 'image'] as const).some((k) => was.pageTeaser?.[k] !== now.pageTeaser?.[k])) conflicts.push(`${def.name}: "${p}" fills different fields from its pages.`);
+      if ((['link', 'title', 'description', 'image'] as const).some((k) => was.pageTeaser?.[k] !== now.pageTeaser?.[k]))
+        conflicts.push(`${def.name}: "${p}" fills different fields from its pages.`);
       // A computed list's placements store no items; a list that stops (or starts) being computed changes what they show.
-      if (was.feed !== now.feed) conflicts.push(`${def.name}: "${p}" is filled from a collection's entries in one version and not the other.`);
+      if (was.feed !== now.feed)
+        conflicts.push(`${def.name}: "${p}" is filled from a collection's entries in one version and not the other.`);
       for (const [f, field] of Object.entries(was.fields)) {
         const nf = own(now.fields, f);
         if (!nf || !sameValueType(nf, field)) conflicts.push(`${def.name}: "${p}" item field "${f}" is not compatible.`);
-        else if (nf.type === 'enum') for (const v of usedValues(state, def.id, p, f)) if (!nf.options.some((o) => o.value === v)) conflicts.push(`${def.name}: "${p}" item field "${f}" has no option "${String(v)}".`);
+        else if (nf.type === 'enum')
+          for (const v of usedValues(state, def.id, p, f))
+            if (!nf.options.some((o) => o.value === v))
+              conflicts.push(`${def.name}: "${p}" item field "${f}" has no option "${String(v)}".`);
       }
     }
     // An object's placements keep every field they hold, each meaning what it did; a token choice stays in its group.
@@ -72,16 +78,29 @@ export function contractConflicts(state: ProjectState, def: ComponentDefinition,
         else if (nf.type === 'enum') {
           // A choice a placement made must still be one of the field's options.
           // Placements inside project components stay pinned to the old definition, so only pages and the shell count.
-          const chosen = new Set(instancesOf(state, def.id).filter(({ owner }) => owner.kind !== 'component').map(({ node }) => node.props[p]).filter((v): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && !isBinding(v)).map((v) => v[f]).filter((v) => v !== undefined));
-          for (const v of chosen) if (!nf.options.some((o) => o.value === v)) conflicts.push(`${def.name}: "${p}" field "${f}" has no option "${String(v)}".`);
+          const chosen = new Set(
+            instancesOf(state, def.id)
+              .filter(({ owner }) => owner.kind !== 'component')
+              .map(({ node }) => node.props[p])
+              .filter((v): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && !isBinding(v))
+              .map((v) => v[f])
+              .filter((v) => v !== undefined)
+          );
+          for (const v of chosen)
+            if (!nf.options.some((o) => o.value === v)) conflicts.push(`${def.name}: "${p}" field "${f}" has no option "${String(v)}".`);
         }
       }
-    if (was.type === 'token' && now.type === 'token' && was.tokenGroup !== now.tokenGroup) conflicts.push(`${def.name}: property "${p}" takes ${now.tokenGroup} tokens, not ${was.tokenGroup} tokens.`);
-    if (was.type === 'shopify' && now.type === 'shopify' && was.bindingKind !== now.bindingKind) conflicts.push(`${def.name}: property "${p}" takes a Shopify ${now.bindingKind}, not a ${was.bindingKind}.`);
-    if (now.type === 'enum') for (const v of usedValues(state, def.id, p)) if (!now.options.some((o) => o.value === v)) conflicts.push(`${def.name}: property "${p}" has no option "${String(v)}".`);
+    if (was.type === 'token' && now.type === 'token' && was.tokenGroup !== now.tokenGroup)
+      conflicts.push(`${def.name}: property "${p}" takes ${now.tokenGroup} tokens, not ${was.tokenGroup} tokens.`);
+    if (was.type === 'shopify' && now.type === 'shopify' && was.bindingKind !== now.bindingKind)
+      conflicts.push(`${def.name}: property "${p}" takes a Shopify ${now.bindingKind}, not a ${was.bindingKind}.`);
+    if (now.type === 'enum')
+      for (const v of usedValues(state, def.id, p))
+        if (!now.options.some((o) => o.value === v)) conflicts.push(`${def.name}: property "${p}" has no option "${String(v)}".`);
   }
   for (const p of Object.keys(def.parts)) if (!own(next.parts, p)) conflicts.push(`${def.name}: part "${p}" is missing.`);
-  for (const { axis, id } of variantOptions(def)) if (!own(own(next.variantAxes ?? {}, axis)?.options ?? {}, id)) conflicts.push(`${def.name}: ${axis} variant "${id}" is missing.`);
+  for (const { axis, id } of variantOptions(def))
+    if (!own(own(next.variantAxes ?? {}, axis)?.options ?? {}, id)) conflicts.push(`${def.name}: ${axis} variant "${id}" is missing.`);
   for (const sl of Object.keys(def.slots ?? {})) if (!own(next.slots ?? {}, sl)) conflicts.push(`${def.name}: slot "${sl}" is missing.`);
   conflicts.push(...itemStyleConflicts(state, def, next));
   return conflicts;
@@ -149,7 +168,12 @@ function pinnedByProject(state: ProjectState): Map<string, ComponentDefinition> 
  * given only that design's own slot, handed on as it is, is empty wherever the design's placement leaves it empty.
  * `takes` says which slots of a component placed in the design show what it is handed there; without it, all do.
  */
-export function shownSlots(next: ComponentDefinition, node: InstanceNode, tree?: NodeTree, takes?: (placed: InstanceNode) => (slot: string) => boolean): Set<string> {
+export function shownSlots(
+  next: ComponentDefinition,
+  node: InstanceNode,
+  tree?: NodeTree,
+  takes?: (placed: InstanceNode) => (slot: string) => boolean
+): Set<string> {
   const mayBeEmpty = (slot: string) => {
     const ids = slotChildren(node, slot);
     if (!ids.length) return true;
@@ -207,7 +231,13 @@ function slotsShownBy(def: ComponentDefinition, node: InstanceNode, codeNames: A
  * with the code check's reading of it (`codeNames`, which the session gives a theme switch); one whose code cannot be
  * read holds back content it might hide.
  */
-export function hiddenSlotContent(was: ComponentDefinition, next: ComponentDefinition, node: InstanceNode, label: string, codeNames?: ApplyContext['codeNames']): string[] {
+export function hiddenSlotContent(
+  was: ComponentDefinition,
+  next: ComponentDefinition,
+  node: InstanceNode,
+  label: string,
+  codeNames?: ApplyContext['codeNames']
+): string[] {
   const filled = Object.entries(node.slots ?? {}).flatMap(([slot, ids]) => (Array.isArray(ids) && ids.length ? [slot] : []));
   if (!filled.length) return [];
   const shown = slotsShownBy(next, node, codeNames);
@@ -217,7 +247,11 @@ export function hiddenSlotContent(was: ComponentDefinition, next: ComponentDefin
   return filled.flatMap((slot) =>
     shown?.has(slot) || (before && !before.has(slot))
       ? []
-      : [shown ? `${label}: ${was.name} would no longer show the content in its "${slot}" slot.` : `${label}: the new ${was.name}'s code could not be read, so it may not show the content in its "${slot}" slot.`]
+      : [
+          shown
+            ? `${label}: ${was.name} would no longer show the content in its "${slot}" slot.`
+            : `${label}: the new ${was.name}'s code could not be read, so it may not show the content in its "${slot}" slot.`
+        ]
   );
 }
 
@@ -232,7 +266,8 @@ function placementConflicts(state: ProjectState, def: ComponentDefinition, next:
       try {
         normalizeProp(schema, node.props[name], state, `${label}: ${def.name} → ${schema.label}`, node.props[name]);
         // A menu kept as it is can't show more links at its top level than the new design takes there (#1931).
-        if (schema.type === 'list' && Array.isArray(node.props[name])) refuseTopLevelGrowth(schema, undefined, node.props[name] as unknown[], `${label}: ${def.name} → ${schema.label}`);
+        if (schema.type === 'list' && Array.isArray(node.props[name]))
+          refuseTopLevelGrowth(schema, undefined, node.props[name] as unknown[], `${label}: ${def.name} → ${schema.label}`);
       } catch (e) {
         // Content too malformed to check (a hand-edited list) is a reason to hold the update, never to fail.
         out.add(e instanceof EngineError ? e.message : `${label}: ${def.name} holds content in "${name}" that could not be checked.`);
@@ -244,14 +279,16 @@ function placementConflicts(state: ProjectState, def: ComponentDefinition, next:
       const decl = own(next.slots ?? {}, slot);
       const fill = decl ? slotFill(state, getTree(state, owner), ids, decl) : undefined;
       if (fill?.refused) out.add(`${label}: ${def.name}'s “${decl!.label}” slot would no longer take ${fill.refused.what}.`);
-      else if (decl?.max !== undefined && fill && fill.count > decl.max) out.add(`${label}: ${def.name}'s “${decl.label}” slot would hold at most ${decl.max}.`);
+      else if (decl?.max !== undefined && fill && fill.count > decl.max)
+        out.add(`${label}: ${def.name}'s “${decl.label}” slot would hold at most ${decl.max}.`);
     }
     if (next.kind !== 'managed' || !next.tree) continue;
     for (const m of hiddenSlotContent(def, next, node, label)) out.add(m);
     for (const partId of Object.keys(node.overrides ?? {})) {
       const target = own(next.parts, partId)?.nodeId;
       const kind = target && rendered.has(target) ? next.tree.nodes[target].kind : undefined;
-      if (!kind || kind === 'slot' || kind === 'repeat') out.add(`${label}: ${def.name} would lose the styles set on its "${partId}" part.`);
+      if (!kind || kind === 'slot' || kind === 'repeat')
+        out.add(`${label}: ${def.name} would lose the styles set on its "${partId}" part.`);
     }
   }
   return [...out];
@@ -269,7 +306,14 @@ function cardsLostTo(state: ProjectState, def: ComponentDefinition, next: Compon
   if (!instancesOf(state, def.id).length) return [];
   const after = cardLinkProblems({ ...state, components: { ...state.components, [def.id]: next } });
   const lost = after.filter((p) => !before().has(problemKey(p)));
-  return [...new Set(lost.map((p) => `${p.label}: this version can open an image or a link from inside a card that links there, and a link cannot sit inside another.`))];
+  return [
+    ...new Set(
+      lost.map(
+        (p) =>
+          `${p.label}: this version can open an image or a link from inside a card that links there, and a link cannot sit inside another.`
+      )
+    )
+  ];
 }
 
 /** Catalogue definitions never change while the app runs, and this is asked on every project update. */
@@ -284,7 +328,11 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
   const out: ThemeUpdates = { available: [], kept: [] };
   // Every installed theme's components, by definition ID: a site may place components from any of them, and each is
   // kept up with the theme that ships it.
-  const catalogue = new Map(listThemes().flatMap((t) => t.components).map((c) => [c.id, c]));
+  const catalogue = new Map(
+    listThemes()
+      .flatMap((t) => t.components)
+      .map((c) => [c.id, c])
+  );
   // The site's theme first, so its own definition is the one a shared ID names.
   for (const c of getTheme(state.site.themeId).components) catalogue.set(c.id, c);
   // A definition retained from a previous theme has no current version here.
@@ -297,7 +345,11 @@ export function themeUpdates(state: ProjectState): ThemeUpdates {
   const pinned = pinnedByProject(state);
   let broken: Set<string> | undefined;
   const brokenNow = () => (broken ??= new Set(cardLinkProblems(state).map(problemKey)));
-  const nestedInTheme = new Set(Object.values(state.components).filter((d) => d.owner === 'theme').flatMap((d) => dependenciesOf(state, d)));
+  const nestedInTheme = new Set(
+    Object.values(state.components)
+      .filter((d) => d.owner === 'theme')
+      .flatMap((d) => dependenciesOf(state, d))
+  );
   for (const def of outdated) {
     const next = catalogue.get(def.id)!;
     const keep = (reason: string) => out.kept.push({ id: def.id, name: def.name, reason });
@@ -337,7 +389,9 @@ export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { up
   }
   const targets = op.definitionIds ? [...new Set(op.definitionIds)] : [...ready];
   for (const id of targets) {
-    const owner = theme.components.some((c) => c.id === id) ? theme : (listThemes().find((t) => t.components.some((c) => c.id === id)) ?? theme);
+    const owner = theme.components.some((c) => c.id === id)
+      ? theme
+      : (listThemes().find((t) => t.components.some((c) => c.id === id)) ?? theme);
     const next = owner.components.find((c) => c.id === id)!;
     state.components[id] = clone(next);
     state.themeLock.components[id] = { componentId: next.componentId, version: owner.version, hash: definitionHash(next) };

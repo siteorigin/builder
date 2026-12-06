@@ -10,7 +10,12 @@ describe('the journal', () => {
   it('keeps every event in the order it was sent, numbered from 1, as sent', () => {
     let t = 1000;
     const j = new AiJournal({ now: () => t++ });
-    const sent = { runId: 'run_a', conversationId: 'c_a', kind: 'message', message: { id: 'm_1', role: 'assistant', text: 'Hi', activities: [] } };
+    const sent = {
+      runId: 'run_a',
+      conversationId: 'c_a',
+      kind: 'message',
+      message: { id: 'm_1', role: 'assistant', text: 'Hi', activities: [] }
+    };
     j.record(sent);
     j.record(ev('run_a', 1));
     const page = j.read(0);
@@ -100,7 +105,13 @@ describe('the journal', () => {
 
   it('keeps a turn streamed as pieces whole, from its run’s text so far or its message as last sent', () => {
     const j = new AiJournal();
-    const piece = (t: string, at?: number, runId = 'run_a') => ({ runId, conversationId: 'c_a', kind: 'text', text: t, ...(at === undefined ? {} : { at }) });
+    const piece = (t: string, at?: number, runId = 'run_a') => ({
+      runId,
+      conversationId: 'c_a',
+      kind: 'text',
+      text: t,
+      ...(at === undefined ? {} : { at })
+    });
     j.record(piece('Hel'));
     j.record(piece('lo', 3));
     j.record(piece(', world', 5));
@@ -111,7 +122,12 @@ describe('the journal', () => {
     // Another run's pieces never join this one's text.
     j.record(piece('Other', undefined, 'run_b'));
     j.record(piece('!', 5, 'run_b'));
-    expect(j.read(0).records.map((r) => (r.event as { text?: string }).text ?? null)).toEqual(['Hello, world', null, 'Next step', 'Other!']);
+    expect(j.read(0).records.map((r) => (r.event as { text?: string }).text ?? null)).toEqual([
+      'Hello, world',
+      null,
+      'Next step',
+      'Other!'
+    ]);
   });
 
   it('never counts text a later record replaced as missed, even once the reader has fallen behind', () => {

@@ -6,7 +6,15 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { slotItems } from '../../src/renderer/src/lib/inline-insert';
 import { insertOps } from '@shared/insert-at';
-import { clearSlotOps, moveOutOps, moveOutRefusal, slotCountWords, slotOverviews, slotTally, slotTitle } from '../../src/renderer/src/lib/slot-overview';
+import {
+  clearSlotOps,
+  moveOutOps,
+  moveOutRefusal,
+  slotCountWords,
+  slotOverviews,
+  slotTally,
+  slotTitle
+} from '../../src/renderer/src/lib/slot-overview';
 
 /** A placed component's slots as the Inspector lists them (#654), what its Add offers, and how content leaves them. */
 
@@ -45,7 +53,9 @@ function offerPage() {
     }
   ]);
   const [{ nodeId: section }] = run([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
-  const [{ nodeId: card }] = run([{ type: 'node.insert', owner, parentId: section as string, slot: 'content', definitionId: definitionId as string }]);
+  const [{ nodeId: card }] = run([
+    { type: 'node.insert', owner, parentId: section as string, slot: 'content', definitionId: definitionId as string }
+  ]);
   const placed = () => home(state).nodes[card as string] as InstanceNode;
   const rows = () => slotOverviews(state, owner, placed());
   return { run, rows, owner, card: card as string, section: section as string, definitionId: definitionId as string, state: () => state };
@@ -84,15 +94,32 @@ describe('the slots of a placed component', () => {
     // Content over a limit tightened by hand is still counted, and the slot stays closed.
     const over = structuredClone(p.state());
     over.components[p.definitionId].slots!.actions.max = 1;
-    expect(slotOverviews(over, p.owner, home(over).nodes[p.card] as InstanceNode)[2]).toMatchObject({ count: 2, closed: 'Full. Take something out to add more.' });
+    expect(slotOverviews(over, p.owner, home(over).nodes[p.card] as InstanceNode)[2]).toMatchObject({
+      count: 2,
+      closed: 'Full. Take something out to add more.'
+    });
   });
 
   it('a slot naming components says their names, and one restricted to nothing is closed', () => {
     const p = offerPage();
-    const [{ definitionId: band }] = p.run([{ type: 'component.upsert', name: 'Wide band', insertAs: 'section', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section' }] }]);
+    const [{ definitionId: band }] = p.run([
+      {
+        type: 'component.upsert',
+        name: 'Wide band',
+        insertAs: 'section',
+        properties: {},
+        nodes: [{ kind: 'element', id: 'root', tag: 'section' }]
+      }
+    ]);
     p.run([
       // One by definition ID, and a catalogue contract the project has not installed, named by its ID.
-      { type: 'component.setSlot', definitionId: p.definitionId, slot: 'body', label: 'Body', componentIds: [band as string, 'media.gallery'] },
+      {
+        type: 'component.setSlot',
+        definitionId: p.definitionId,
+        slot: 'body',
+        label: 'Body',
+        componentIds: [band as string, 'media.gallery']
+      },
       { type: 'component.setSlot', definitionId: p.definitionId, slot: 'media', label: 'Media', primitives: [], categories: [] }
     ]);
     const [media, body] = p.rows();
@@ -109,10 +136,17 @@ describe('the slots of a placed component', () => {
     (state.components[p.definitionId].slots!.actions as { max: unknown }).max = 'two';
     const [, body, actions] = slotOverviews(state, p.owner, home(state).nodes[p.card] as InstanceNode);
     expect(body).toMatchObject({ slot: 'body', label: 'body', contract: '', damaged: 'The slot “body” has no label.' });
-    expect(actions).toMatchObject({ slot: 'actions', contract: '', damaged: 'The slot “actions” has a limit that is not a whole number from 0 to 1000.' });
+    expect(actions).toMatchObject({
+      slot: 'actions',
+      contract: '',
+      damaged: 'The slot “actions” has a limit that is not a whole number from 0 to 1000.'
+    });
     // Changes name a slot by its label, or by its own name when the label is not text.
     (state.components[p.definitionId].slots!.body as { label: unknown }).label = { toString: null };
-    expect([slotTitle(state.components[p.definitionId], 'body'), slotTitle(state.components[p.definitionId], 'media')]).toEqual(['body', 'Media']);
+    expect([slotTitle(state.components[p.definitionId], 'body'), slotTitle(state.components[p.definitionId], 'media')]).toEqual([
+      'body',
+      'Media'
+    ]);
   });
 
   it('a slot whose stored content is no list says so, since adding to it would write over it', () => {
@@ -126,29 +160,53 @@ describe('the slots of a placed component', () => {
 
   it('are none for a component that declares none', () => {
     const p = offerPage();
-    const [{ definitionId }] = p.run([{ type: 'component.upsert', name: 'Plain', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'div' }] }]);
-    const [{ nodeId }] = p.run([{ type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: definitionId as string }]);
+    const [{ definitionId }] = p.run([
+      { type: 'component.upsert', name: 'Plain', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'div' }] }
+    ]);
+    const [{ nodeId }] = p.run([
+      { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: definitionId as string }
+    ]);
     expect(slotOverviews(p.state(), p.owner, home(p.state()).nodes[nodeId as string] as InstanceNode)).toEqual([]);
   });
 
   it('say how many items each holds in words', () => {
     expect([0, 1, 3, Infinity].map(slotCountWords)).toEqual(['Empty', '1 item', '3 items', 'Any number of items']);
-    expect([slotTally(0, 2), slotTally(1, 2), slotTally(3, undefined), slotTally(Infinity, 4)]).toEqual(['Empty', '1 of 2', '3 items', 'Any number of items']);
+    expect([slotTally(0, 2), slotTally(1, 2), slotTally(3, undefined), slotTally(Infinity, 4)]).toEqual([
+      'Empty',
+      '1 of 2',
+      '3 items',
+      'Any number of items'
+    ]);
   });
 });
 
 describe('what a slot’s Add offers', () => {
   /** The keys offered for the slot `slot` of the card. */
-  const offered = (p: ReturnType<typeof offerPage>, slot: string) => slotItems(p.state(), { owner: p.owner, parentId: p.card, slot }).map((i) => i.key);
+  const offered = (p: ReturnType<typeof offerPage>, slot: string) =>
+    slotItems(p.state(), { owner: p.owner, parentId: p.card, slot }).map((i) => i.key);
 
   it('for a slot that takes anything: the basic elements, the project’s components and the theme’s sections', () => {
     const p = offerPage();
     const [{ definitionId: band }, { definitionId: tag }] = p.run([
-      { type: 'component.upsert', name: 'Wide band', insertAs: 'section', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section' }] },
-      { type: 'component.upsert', name: 'Small tag', insertAs: 'element', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'div' }] }
+      {
+        type: 'component.upsert',
+        name: 'Wide band',
+        insertAs: 'section',
+        properties: {},
+        nodes: [{ kind: 'element', id: 'root', tag: 'section' }]
+      },
+      {
+        type: 'component.upsert',
+        name: 'Small tag',
+        insertAs: 'element',
+        properties: {},
+        nodes: [{ kind: 'element', id: 'root', tag: 'div' }]
+      }
     ]);
     const keys = offered(p, 'body');
-    expect(keys).toEqual(expect.arrayContaining(['e:paragraph', 'e:button', 'e:bento', `c:${band}`, `c:${tag}`, 's:media.gallery', 's:hero.centered']));
+    expect(keys).toEqual(
+      expect.arrayContaining(['e:paragraph', 'e:button', 'e:bento', `c:${band}`, `c:${tag}`, 's:media.gallery', 's:hero.centered'])
+    );
   });
 
   it('for a slot that takes some kinds of element: only those', () => {
@@ -159,9 +217,38 @@ describe('what a slot’s Add offers', () => {
 
   it('for a slot that takes a category or names components: those, even ones otherwise placed among sections', () => {
     const p = offerPage();
-    const [{ definitionId: band }] = p.run([{ type: 'component.upsert', name: 'Wide band', insertAs: 'section', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section' }] }]);
-    p.run([{ type: 'component.setSlot', definitionId: p.definitionId, slot: 'body', label: 'Body', categories: ['media'], componentIds: [band as string] }]);
-    expect(offered(p, 'body').sort()).toEqual([`c:${band}`, 's:block.audio', 's:block.embed', 's:block.map', 's:block.video', 's:media.audio', 's:media.carousel', 's:media.embed', 's:media.gallery', 's:media.map', 's:media.video']);
+    const [{ definitionId: band }] = p.run([
+      {
+        type: 'component.upsert',
+        name: 'Wide band',
+        insertAs: 'section',
+        properties: {},
+        nodes: [{ kind: 'element', id: 'root', tag: 'section' }]
+      }
+    ]);
+    p.run([
+      {
+        type: 'component.setSlot',
+        definitionId: p.definitionId,
+        slot: 'body',
+        label: 'Body',
+        categories: ['media'],
+        componentIds: [band as string]
+      }
+    ]);
+    expect(offered(p, 'body').sort()).toEqual([
+      `c:${band}`,
+      's:block.audio',
+      's:block.embed',
+      's:block.map',
+      's:block.video',
+      's:media.audio',
+      's:media.carousel',
+      's:media.embed',
+      's:media.gallery',
+      's:media.map',
+      's:media.video'
+    ]);
   });
 
   it('leaves out what the place would refuse though the contract takes it: a Button once the card sits inside a link', () => {
@@ -211,7 +298,9 @@ describe('what a slot’s Add offers', () => {
   it('a slot the design no longer shows is closed, and says why', () => {
     const p = offerPage();
     expect(p.rows()[1].closed).toBeNull();
-    const placeholder = Object.values(p.state().components[p.definitionId].tree!.nodes).find((n) => n.kind === 'slot' && n.slot === 'body')!;
+    const placeholder = Object.values(p.state().components[p.definitionId].tree!.nodes).find(
+      (n) => n.kind === 'slot' && n.slot === 'body'
+    )!;
     p.run([{ type: 'node.remove', owner: { kind: 'component', id: p.definitionId }, nodeId: placeholder.id }]);
     expect(p.rows()[1]).toMatchObject({ slot: 'body', count: 0, closed: UNSHOWN });
   });
@@ -225,10 +314,16 @@ describe('what a slot’s Add offers', () => {
         insertAs: 'element',
         properties: {},
         slots: { body: { label: 'Body' }, aside: { label: 'Aside' } },
-        nodes: [{ kind: 'element', id: 'root', tag: 'div', children: ['body'] }, { kind: 'slot', id: 'body', slot: 'body', children: ['aside'] }, { kind: 'slot', id: 'aside', slot: 'aside' }]
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'div', children: ['body'] },
+          { kind: 'slot', id: 'body', slot: 'body', children: ['aside'] },
+          { kind: 'slot', id: 'aside', slot: 'aside' }
+        ]
       }
     ]);
-    const [{ nodeId }] = p.run([{ type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: definitionId as string }]);
+    const [{ nodeId }] = p.run([
+      { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: definitionId as string }
+    ]);
     const rows = () => slotOverviews(p.state(), p.owner, home(p.state()).nodes[nodeId as string] as InstanceNode);
     expect(rows().map((r) => r.closed)).toEqual([null, null]);
     p.run([{ type: 'node.insert', owner: p.owner, parentId: nodeId as string, slot: 'body', primitive: 'paragraph' }]);
@@ -244,18 +339,34 @@ describe('what a slot’s Add offers', () => {
         insertAs: 'element',
         properties: {},
         slots: { a: { label: 'A' }, b: { label: 'B' } },
-        nodes: [{ kind: 'element', id: 'root', tag: 'div', children: ['a'] }, { kind: 'slot', id: 'a', slot: 'a', children: ['b'] }, { kind: 'slot', id: 'b', slot: 'b' }]
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'div', children: ['a'] },
+          { kind: 'slot', id: 'a', slot: 'a', children: ['b'] },
+          { kind: 'slot', id: 'b', slot: 'b' }
+        ]
       }
     ]);
     const [{ definitionId: outer }] = p.run([
-      { type: 'component.upsert', name: 'Framed', insertAs: 'element', properties: {}, slots: { body: { label: 'Body' } }, nodes: [{ kind: 'element', id: 'root', tag: 'div', children: ['body'] }, { kind: 'slot', id: 'body', slot: 'body' }] }
+      {
+        type: 'component.upsert',
+        name: 'Framed',
+        insertAs: 'element',
+        properties: {},
+        slots: { body: { label: 'Body' } },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'div', children: ['body'] },
+          { kind: 'slot', id: 'body', slot: 'body' }
+        ]
+      }
     ]);
     const design: OwnerRef = { kind: 'component', id: outer as string };
     const { rootIds, nodes } = p.state().components[outer as string].tree!;
     const placeholder = Object.values(nodes).find((n) => n.kind === 'slot')!.id;
     const [{ nodeId: frame }] = p.run([{ type: 'node.insert', owner: design, parentId: rootIds[0], definitionId: inner as string }]);
     p.run([{ type: 'node.move', owner: design, nodeId: placeholder, parentId: frame as string, slot: 'b', index: 0 }]);
-    const [{ nodeId }] = p.run([{ type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: outer as string }]);
+    const [{ nodeId }] = p.run([
+      { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: outer as string }
+    ]);
     const closed = () => slotOverviews(p.state(), p.owner, home(p.state()).nodes[nodeId as string] as InstanceNode)[0].closed;
     // The Frame shows B while nothing fills A.
     expect(closed()).toBeNull();
@@ -266,7 +377,17 @@ describe('what a slot’s Add offers', () => {
   it('a slot handed to a component placed in the design is closed when that component renders no such slot', () => {
     const p = offerPage();
     const [{ definitionId: inner }] = p.run([
-      { type: 'component.upsert', name: 'Frame', insertAs: 'element', properties: {}, slots: { in: { label: 'In' } }, nodes: [{ kind: 'element', id: 'root', tag: 'div', children: ['in'] }, { kind: 'slot', id: 'in', slot: 'in' }] }
+      {
+        type: 'component.upsert',
+        name: 'Frame',
+        insertAs: 'element',
+        properties: {},
+        slots: { in: { label: 'In' } },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'div', children: ['in'] },
+          { kind: 'slot', id: 'in', slot: 'in' }
+        ]
+      }
     ]);
     const [{ definitionId: outer }] = p.run([
       {
@@ -275,7 +396,10 @@ describe('what a slot’s Add offers', () => {
         insertAs: 'element',
         properties: {},
         slots: { body: { label: 'Body' } },
-        nodes: [{ kind: 'element', id: 'root', tag: 'div', children: ['body'] }, { kind: 'slot', id: 'body', slot: 'body' }]
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'div', children: ['body'] },
+          { kind: 'slot', id: 'body', slot: 'body' }
+        ]
       }
     ]);
     // In the design, the Frame is placed and the slot's placeholder handed on into its In slot.
@@ -284,7 +408,9 @@ describe('what a slot’s Add offers', () => {
     const placeholder = Object.values(nodes).find((n) => n.kind === 'slot')!.id;
     const [{ nodeId: frameNode }] = p.run([{ type: 'node.insert', owner: design, parentId: rootIds[0], definitionId: inner as string }]);
     p.run([{ type: 'node.move', owner: design, nodeId: placeholder, parentId: frameNode as string, slot: 'in', index: 0 }]);
-    const [{ nodeId }] = p.run([{ type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: outer as string }]);
+    const [{ nodeId }] = p.run([
+      { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: outer as string }
+    ]);
     const closed = (state: ProjectState) => slotOverviews(state, p.owner, home(state).nodes[nodeId as string] as InstanceNode)[0].closed;
     expect(closed(p.state())).toBeNull();
     const state = structuredClone(p.state());
@@ -334,14 +460,24 @@ describe('taking a slot’s content out', () => {
     const p = filled();
     const [{ nodeId: stack }] = p.run([{ type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', primitive: 'stack' }]);
     p.run([{ type: 'node.move', owner: p.owner, nodeId: p.card, parentId: stack as string, index: 0 }]);
-    const [{ nodeId: below }] = p.run([{ type: 'node.insert', owner: p.owner, parentId: stack as string, primitive: 'paragraph', text: 'Below' }]);
+    const [{ nodeId: below }] = p.run([
+      { type: 'node.insert', owner: p.owner, parentId: stack as string, primitive: 'paragraph', text: 'Below' }
+    ]);
     const out = applyOperations(p.state(), moveOutOps(p.state(), p.owner, p.card, 'actions')).state;
     expect((home(out).nodes[stack as string] as ElementNode).children).toEqual([p.card, p.button, p.ends, below]);
   });
 
   it('Move out of a section on the page puts sections on the page as they are, and each run of anything else in a new Section', () => {
     const p = filled();
-    const [{ definitionId: bandDef }] = p.run([{ type: 'component.upsert', name: 'Wide band', insertAs: 'section', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section' }] }]);
+    const [{ definitionId: bandDef }] = p.run([
+      {
+        type: 'component.upsert',
+        name: 'Wide band',
+        insertAs: 'section',
+        properties: {},
+        nodes: [{ kind: 'element', id: 'root', tag: 'section' }]
+      }
+    ]);
     const [{ nodeId: gallery }, { nodeId: last }, { nodeId: band }, { nodeId: footnote }] = p.run([
       { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', index: 1, componentId: 'media.gallery' },
       { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', primitive: 'paragraph', text: 'Last' },
@@ -359,28 +495,53 @@ describe('taking a slot’s content out', () => {
     expect(p.slots(out, p.section)!.content).toEqual([]);
     expect(p.slots(out, first)!.content).toEqual([p.card]);
     expect(p.slots(out, third)!.content).toEqual([p.after, last]);
-    for (const wrapper of [first, third]) expect(out.components[(home(out).nodes[wrapper] as InstanceNode).definitionId].componentId).toBe('layout.section');
+    for (const wrapper of [first, third])
+      expect(out.components[(home(out).nodes[wrapper] as InstanceNode).definitionId].componentId).toBe('layout.section');
     expect(validateState(out).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
   it('Move out is refused whole when the slot holding the placement has room for only some of it', () => {
     const p = filled();
     const [{ definitionId: holder }] = p.run([
-      { type: 'component.upsert', name: 'Pair', insertAs: 'element', properties: {}, slots: { two: { label: 'Two', max: 2 } }, nodes: [{ kind: 'element', id: 'root', tag: 'div', children: ['two'] }, { kind: 'slot', id: 'two', slot: 'two' }] }
+      {
+        type: 'component.upsert',
+        name: 'Pair',
+        insertAs: 'element',
+        properties: {},
+        slots: { two: { label: 'Two', max: 2 } },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'div', children: ['two'] },
+          { kind: 'slot', id: 'two', slot: 'two' }
+        ]
+      }
     ]);
-    const [{ nodeId: pair }] = p.run([{ type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: holder as string }]);
+    const [{ nodeId: pair }] = p.run([
+      { type: 'node.insert', owner: p.owner, parentId: p.section, slot: 'content', definitionId: holder as string }
+    ]);
     p.run([{ type: 'node.move', owner: p.owner, nodeId: p.card, parentId: pair as string, slot: 'two', index: 0 }]);
     const state = p.state();
     const was = structuredClone(state);
     // The first fits beside the card; the second does not.
-    expect(() => applyOperations(state, moveOutOps(state, p.owner, p.card, 'actions'))).toThrow(/^Operation 2 \(node\.move\): The “Two” slot of “Pair” holds at most 2 items/);
+    expect(() => applyOperations(state, moveOutOps(state, p.owner, p.card, 'actions'))).toThrow(
+      /^Operation 2 \(node\.move\): The “Two” slot of “Pair” holds at most 2 items/
+    );
     expect(state).toEqual(was);
   });
 
   it('in a collection layout, goes straight onto the layout’s top level, still reading the entry', () => {
     let state = applyOperations(createStarterState('business', 'Journal', false), [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'component.upsert', name: 'Byline', insertAs: 'element', properties: {}, slots: { words: { label: 'Words' } }, nodes: [{ kind: 'element', id: 'root', tag: 'div', children: ['words'] }, { kind: 'slot', id: 'words', slot: 'words' }] }
+      {
+        type: 'component.upsert',
+        name: 'Byline',
+        insertAs: 'element',
+        properties: {},
+        slots: { words: { label: 'Words' } },
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'div', children: ['words'] },
+          { kind: 'slot', id: 'words', slot: 'words' }
+        ]
+      }
     ]).state;
     const owner: OwnerRef = { kind: 'template', id: 'posts' };
     const byline = Object.values(state.components).find((d) => d.name === 'Byline')!.id;

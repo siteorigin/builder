@@ -56,10 +56,14 @@ export class ExternalChanges {
    * error would be thrown. Whatever a watch reports may be the project folder going, so that is looked at too.
    */
   watchFolder(session: ProjectSession, dir: string, listener: (event: string, file: string | null) => void, tree = false): FolderWatch {
-    const w = watchTree(dir, (event, file) => {
-      this.checkFolderSoon(session);
-      listener(event, file);
-    }, { tree: tree || !(process.platform === 'darwin' || process.platform === 'win32') });
+    const w = watchTree(
+      dir,
+      (event, file) => {
+        this.checkFolderSoon(session);
+        listener(event, file);
+      },
+      { tree: tree || !(process.platform === 'darwin' || process.platform === 'win32') }
+    );
     w.on('error', () => {
       w.close();
       this.checkFolderSoon(session);
@@ -178,7 +182,10 @@ export class ExternalChanges {
       named = new Set();
       owed = false;
       if (paths.size || whole) {
-        const r = await (whole ? session.reloadFromDisk() : session.reloadChanged(paths)).catch((e: Error) => ({ ok: false, message: e.message }));
+        const r = await (whole ? session.reloadFromDisk() : session.reloadChanged(paths)).catch((e: Error) => ({
+          ok: false,
+          message: e.message
+        }));
         if (!r.ok) owed = true;
         if (!r.ok && r.message && r.message !== 'Busy') this.context.send('runtime:status', this.peers.lifecycle.runtimeStatus());
       }
@@ -217,7 +224,8 @@ export class ExternalChanges {
       if (!current()) return;
       // A watch that ended, or a folder that was not there to watch, is put back once it can be: the full look that
       // owes covers the generated files too.
-      if ([...this.unwatched].some((rel) => existsSync(join(session.dir, rel)))) this.watchExternalChanges(session, { owed: true, look: true });
+      if ([...this.unwatched].some((rel) => existsSync(join(session.dir, rel))))
+        this.watchExternalChanges(session, { owed: true, look: true });
       else onGeneratedChange(null);
     };
     const lookSoon = () => {
@@ -257,24 +265,29 @@ export class ExternalChanges {
         // A file rewritten in place by another program can leave the macOS watch of a whole tree silent: generated
         // files are followed as the preview's copy follows them (watchStageSources), by the tree watch, which also
         // looks at each file's stat every few seconds.
-        const w = this.watchFolder(session, dir, (_e, f) => {
-          // Told of a change without its name: the folder itself (which ends the watch, or comes under its own name),
-          // or anything in it.
-          if (!f || f === basename(dir)) {
-            if (f === '') {
-              unseen();
-              this.unwatched.add(rel);
+        const w = this.watchFolder(
+          session,
+          dir,
+          (_e, f) => {
+            // Told of a change without its name: the folder itself (which ends the watch, or comes under its own name),
+            // or anything in it.
+            if (!f || f === basename(dir)) {
+              if (f === '') {
+                unseen();
+                this.unwatched.add(rel);
+              }
+              if (generated) onGeneratedChange(null);
+              if (documents) onChange(null);
+              return;
             }
-            if (generated) onGeneratedChange(null);
-            if (documents) onChange(null);
-            return;
-          }
-          const name = f.split(sep).join('/');
-          if (name.endsWith('.tmp')) return;
-          if (accept(name)) onChange(`${rel}/${name}`);
-          // Anything else is compared only when the app claims it; a folder named stands for every file in it.
-          else if (generated) onGeneratedChange(`${rel}/${name}`);
-        }, generated && process.platform === 'darwin');
+            const name = f.split(sep).join('/');
+            if (name.endsWith('.tmp')) return;
+            if (accept(name)) onChange(`${rel}/${name}`);
+            // Anything else is compared only when the app claims it; a folder named stands for every file in it.
+            else if (generated) onGeneratedChange(`${rel}/${name}`);
+          },
+          generated && process.platform === 'darwin'
+        );
         // What it would have told of from now on is not known: looked at in full soon, and at every look after.
         w.on('error', () => {
           unseen();

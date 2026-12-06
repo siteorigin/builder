@@ -17,9 +17,14 @@ describe('a copied component attached to an unsent message', () => {
     expect(attachedCopyFor(one, 'c2')).toBeNull();
     expect(attachedCopyFor(one, null)).toBeNull();
     expect(withAttachedCopy(one, 'c1', { ...card })).toBe(one);
-    expect(attachedCopyFor(withAttachedCopy(one, 'c1', { definitionId: 'def_other', label: 'Other' }), 'c1')).toEqual({ definitionId: 'def_other', label: 'Other' });
+    expect(attachedCopyFor(withAttachedCopy(one, 'c1', { definitionId: 'def_other', label: 'Other' }), 'c1')).toEqual({
+      definitionId: 'def_other',
+      label: 'Other'
+    });
     expect(withAttachedCopy(one, 'c1', null)).toEqual({});
-    expect(withAttachedCopy(one, 'c1', { definitionId: 'def_card', label: 'Renamed' })).toEqual({ c1: { definitionId: 'def_card', label: 'Renamed' } });
+    expect(withAttachedCopy(one, 'c1', { definitionId: 'def_card', label: 'Renamed' })).toEqual({
+      c1: { definitionId: 'def_card', label: 'Renamed' }
+    });
   });
 
   it('moves with the message to a new conversation', () => {
@@ -43,7 +48,15 @@ describe('a copied component attached to an unsent message', () => {
 
   it('goes with the message by its ID, and nothing goes when none is attached', () => {
     const state = createStarterState('business', 'Test', false);
-    const scope = composerScope(state, { pageId: state.site.homePageId, selection: null, definitionMode: null, writer: false, seo: null, post: null, template: null });
+    const scope = composerScope(state, {
+      pageId: state.site.homePageId,
+      selection: null,
+      definitionMode: null,
+      writer: false,
+      seo: null,
+      post: null,
+      template: null
+    });
     const enabled = { page: true, scope: 'page' as const };
     expect(chatContextFor(state, scope, { enabled, viewport: 1280, copiedComponent: card }).copiedComponent).toEqual(card);
     expect(chatContextFor(state, scope, { enabled, viewport: 1280, copiedComponent: card, ask: true }).copiedComponent).toEqual(card);

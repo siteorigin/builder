@@ -8,7 +8,18 @@ import type { ProviderTestResult, TokenUsage } from '@shared/api';
 import { SITEORIGIN_AI_MODEL, type ServiceCheck, type ServiceCheckCause } from '@shared/siteorigin-ai';
 import { modelProfile } from './models';
 import { safeJson, SseParser } from './sse';
-import { isAbort, type AdapterNote, type AgentModelAdapter, type CanonicalItem, type CanonicalModelRequest, type ModelCapabilities, type ModelErrorCode, type ModelEvent, type StopReason, type ToolCall } from './types';
+import {
+  isAbort,
+  type AdapterNote,
+  type AgentModelAdapter,
+  type CanonicalItem,
+  type CanonicalModelRequest,
+  type ModelCapabilities,
+  type ModelErrorCode,
+  type ModelEvent,
+  type StopReason,
+  type ToolCall
+} from './types';
 
 /** The service is held to a first token within this, however long the prompt. */
 export const FIRST_TOKEN_TIMEOUT_MS = 60_000;
@@ -100,37 +111,70 @@ export function serviceFailure(status: number | null, body: unknown, retryAfterM
   const env = body && typeof body === 'object' && 'error' in body ? (body as { error: unknown }).error : null;
   const e = env && typeof env === 'object' ? (env as { code?: unknown; reset_at?: unknown; retry_after_ms?: unknown }) : {};
   const code = typeof e.code === 'string' && CODES.has(e.code) ? e.code : '';
-  const wait = retryAfterMs ?? (typeof e.retry_after_ms === 'number' && Number.isFinite(e.retry_after_ms) && e.retry_after_ms >= 0 ? Math.round(e.retry_after_ms) : undefined);
+  const wait =
+    retryAfterMs ??
+    (typeof e.retry_after_ms === 'number' && Number.isFinite(e.retry_after_ms) && e.retry_after_ms >= 0
+      ? Math.round(e.retry_after_ms)
+      : undefined);
   const timing = wait !== undefined ? { retryAfterMs: wait } : {};
   if (code === 'quota_exhausted') {
-    const resetAt = typeof e.reset_at === 'string' && !Number.isNaN(Date.parse(e.reset_at)) ? new Date(e.reset_at).toISOString() : undefined;
+    const resetAt =
+      typeof e.reset_at === 'string' && !Number.isNaN(Date.parse(e.reset_at)) ? new Date(e.reset_at).toISOString() : undefined;
     return { code: 'quota_exhausted', message: quotaMessage(resetAt), ...(resetAt ? { resetAt } : {}) };
   }
   if (code === 'rate_limited' || (!code && status === 429)) return { code: 'rate_limit', message: MESSAGES.rate_limit, ...timing };
   if (code === 'unauthenticated' || (!code && (status === 401 || status === 403))) return { code: 'auth', message: MESSAGES.auth };
-  if (code === 'overloaded' || (!code && status !== null && status >= 500)) return { code: 'overloaded', message: MESSAGES.overloaded, ...timing };
+  if (code === 'overloaded' || (!code && status !== null && status >= 500))
+    return { code: 'overloaded', message: MESSAGES.overloaded, ...timing };
   if (code === 'context_length_exceeded') return { code: 'invalid_request', message: MESSAGES.tooLong };
-  return { code: status !== null && status >= 400 && status < 500 ? 'invalid_request' : 'unknown', message: `SiteOrigin AI could not answer this request${status ? ` (HTTP ${status})` : ''}.` };
+  return {
+    code: status !== null && status >= 400 && status < 500 ? 'invalid_request' : 'unknown',
+    message: `SiteOrigin AI could not answer this request${status ? ` (HTTP ${status})` : ''}.`
+  };
 }
 
 /** A fetch that failed before any answer, as the orchestrator acts on it. */
 export function transportFailure(e: unknown): ServiceFailure {
   if (isAbort(e)) return { code: 'cancelled', message: 'Canceled' };
   const text = `${String((e as { message?: unknown } | null)?.message ?? e)} ${String((e as { cause?: unknown } | null)?.cause ?? '')}`;
-  return /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH/i.test(text) ? { code: 'unreachable', message: MESSAGES.unreachable } : { code: 'network', message: MESSAGES.network };
+  return /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH/i.test(text)
+    ? { code: 'unreachable', message: MESSAGES.unreachable }
+    : { code: 'network', message: MESSAGES.network };
 }
 
 /** What a failure tells Settings and Chat about the service. A cancelled request tells them nothing. */
 export function checkOf(f: ServiceFailure): ServiceCheck | null {
   const cause: ServiceCheckCause | null =
-    f.code === 'cancelled' ? null : f.code === 'network' || f.code === 'unreachable' ? 'offline' : f.code === 'auth' ? 'auth' : f.code === 'rate_limit' ? 'rate_limit' : f.code === 'quota_exhausted' ? 'quota' : f.code === 'overloaded' ? 'busy' : null;
+    f.code === 'cancelled'
+      ? null
+      : f.code === 'network' || f.code === 'unreachable'
+        ? 'offline'
+        : f.code === 'auth'
+          ? 'auth'
+          : f.code === 'rate_limit'
+            ? 'rate_limit'
+            : f.code === 'quota_exhausted'
+              ? 'quota'
+              : f.code === 'overloaded'
+                ? 'busy'
+                : null;
   if (f.code === 'cancelled') return null;
-  return { ok: false, cause: cause ?? 'other', message: f.message, ...(f.retryAfterMs !== undefined ? { retryAfterMs: f.retryAfterMs } : {}), ...(f.resetAt ? { resetAt: f.resetAt } : {}) };
+  return {
+    ok: false,
+    cause: cause ?? 'other',
+    message: f.message,
+    ...(f.retryAfterMs !== undefined ? { retryAfterMs: f.retryAfterMs } : {}),
+    ...(f.resetAt ? { resetAt: f.resetAt } : {})
+  };
 }
 
 type WireMessage =
   | { role: 'system' | 'user'; content: string }
-  | { role: 'assistant'; content: string; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }> }
+  | {
+      role: 'assistant';
+      content: string;
+      tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
+    }
   | { role: 'tool'; tool_call_id: string; content: string };
 
 /** The canonical conversation as the service reads it. Pictures are left out: the model is text only. */
@@ -138,7 +182,20 @@ export function wireMessages(system: string, items: CanonicalItem[]): WireMessag
   const out: WireMessage[] = system ? [{ role: 'system', content: system }] : [];
   for (const it of items) {
     if (it.kind === 'user') out.push({ role: 'user', content: it.text });
-    else if (it.kind === 'assistant') out.push({ role: 'assistant', content: it.text, ...(it.toolCalls.length ? { tool_calls: it.toolCalls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: c.arguments } })) } : {}) });
+    else if (it.kind === 'assistant')
+      out.push({
+        role: 'assistant',
+        content: it.text,
+        ...(it.toolCalls.length
+          ? {
+              tool_calls: it.toolCalls.map((c) => ({
+                id: c.id,
+                type: 'function' as const,
+                function: { name: c.name, arguments: c.arguments }
+              }))
+            }
+          : {})
+      });
     else out.push({ role: 'tool', tool_call_id: it.callId, content: it.content });
   }
   return out;
@@ -199,7 +256,8 @@ export class StrictToolCalls {
 }
 
 /** One request's outcome before it is told to the caller. `retryable`: a 401 before anything streamed. */
-type Attempt = { kind: 'done'; event: Extract<ModelEvent, { type: 'done' }> } | { kind: 'failed'; failure: ServiceFailure; retryable?: boolean };
+type Attempt =
+  { kind: 'done'; event: Extract<ModelEvent, { type: 'done' }> } | { kind: 'failed'; failure: ServiceFailure; retryable?: boolean };
 
 export class SiteOriginAdapter implements AgentModelAdapter {
   private fetchImpl: typeof globalThis.fetch;
@@ -231,7 +289,14 @@ export class SiteOriginAdapter implements AgentModelAdapter {
       stream: true,
       stream_options: { include_usage: true },
       max_tokens: Math.min(req.maxOutputTokens, SITEORIGIN_AI_MODEL.maxOutput),
-      ...(req.tools.length ? { tools: req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {})
+      ...(req.tools.length
+        ? {
+            tools: req.tools.map((t) => ({
+              type: 'function',
+              function: { name: t.name, description: t.description, parameters: t.parameters }
+            }))
+          }
+        : {})
     };
   }
 
@@ -239,7 +304,13 @@ export class SiteOriginAdapter implements AgentModelAdapter {
     const fail = (f: ServiceFailure): ModelEvent => {
       const check = checkOf(f);
       if (check) this.opts.onCheck?.(check);
-      return { type: 'error', code: f.code, message: f.message, ...(f.retryAfterMs !== undefined ? { retryAfterMs: f.retryAfterMs } : {}), ...(f.resetAt ? { resetAt: f.resetAt } : {}) };
+      return {
+        type: 'error',
+        code: f.code,
+        message: f.message,
+        ...(f.retryAfterMs !== undefined ? { retryAfterMs: f.retryAfterMs } : {}),
+        ...(f.resetAt ? { resetAt: f.resetAt } : {})
+      };
     };
     // Only the model the tier serves: anything else is refused before a session is asked for.
     if (req.model !== SITEORIGIN_AI_MODEL.id) {
@@ -295,7 +366,14 @@ export class SiteOriginAdapter implements AgentModelAdapter {
     signal.addEventListener('abort', forward, { once: true });
     if (signal.aborted) stop.abort();
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const ended = (): Attempt => ({ kind: 'failed', failure: signal.aborted ? { code: 'cancelled', message: 'Canceled' } : stalled ? { code: 'network', message: MESSAGES.cutOff } : { code: 'network', message: MESSAGES.network } });
+    const ended = (): Attempt => ({
+      kind: 'failed',
+      failure: signal.aborted
+        ? { code: 'cancelled', message: 'Canceled' }
+        : stalled
+          ? { code: 'network', message: MESSAGES.cutOff }
+          : { code: 'network', message: MESSAGES.network }
+    });
     try {
       arm(firstMs);
       let res: Response;
@@ -336,20 +414,31 @@ export class SiteOriginAdapter implements AgentModelAdapter {
           finished = true;
           return { delta: '' };
         }
-        const chunk = safeJson(payload) as {
-          error?: unknown;
-          choices?: Array<{ delta?: { content?: unknown; tool_calls?: unknown }; finish_reason?: unknown }>;
-          usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; prompt_tokens_details?: { cached_tokens?: unknown } | null } | null;
-        } | undefined;
+        const chunk = safeJson(payload) as
+          | {
+              error?: unknown;
+              choices?: Array<{ delta?: { content?: unknown; tool_calls?: unknown }; finish_reason?: unknown }>;
+              usage?: {
+                prompt_tokens?: unknown;
+                completion_tokens?: unknown;
+                prompt_tokens_details?: { cached_tokens?: unknown } | null;
+              } | null;
+            }
+          | undefined;
         // After the reply's finish only its usage is read: nothing, not even an error, can add to a finished reply or
         // change how it ended.
         const over = finish !== null;
-        if (!chunk || typeof chunk !== 'object') return over ? { delta: '' } : { failed: { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } } };
+        if (!chunk || typeof chunk !== 'object')
+          return over ? { delta: '' } : { failed: { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } } };
         if (chunk.error !== undefined) return over ? { delta: '' } : { failed: { kind: 'failed', failure: serviceFailure(null, chunk) } };
         const u = chunk.usage;
         if (u && typeof u.prompt_tokens === 'number' && typeof u.completion_tokens === 'number') {
           const cached = u.prompt_tokens_details?.cached_tokens;
-          usage = { inputTokens: u.prompt_tokens, outputTokens: u.completion_tokens, ...(typeof cached === 'number' ? { cachedInputTokens: cached } : {}) };
+          usage = {
+            inputTokens: u.prompt_tokens,
+            outputTokens: u.completion_tokens,
+            ...(typeof cached === 'number' ? { cachedInputTokens: cached } : {})
+          };
           moved = true;
         }
         const choice = over ? undefined : chunk.choices?.[0];
@@ -398,7 +487,16 @@ export class SiteOriginAdapter implements AgentModelAdapter {
       const toolCalls = stopReason === 'max_tokens' && calls.any ? [] : (calls.result() ?? null);
       if (toolCalls === null) return { kind: 'failed', failure: { code: 'unknown', message: MESSAGES.unusable } };
       for (const call of toolCalls) yield { type: 'tool_call', call };
-      return { kind: 'done', event: { type: 'done', stopReason: toolCalls.length && stopReason === 'end' ? 'tool_use' : stopReason, text, toolCalls, ...(usage ? { usage } : {}) } };
+      return {
+        kind: 'done',
+        event: {
+          type: 'done',
+          stopReason: toolCalls.length && stopReason === 'end' ? 'tool_use' : stopReason,
+          text,
+          toolCalls,
+          ...(usage ? { usage } : {})
+        }
+      };
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', forward);
@@ -416,11 +514,28 @@ export async function testSiteOrigin(opts: SiteOriginAdapterOptions, signal: Abo
   const adapter = new SiteOriginAdapter(opts);
   let failed: Extract<ModelEvent, { type: 'error' }> | null = null;
   let done = false;
-  for await (const ev of adapter.streamTurn({ model: SITEORIGIN_AI_MODEL.id, system: '', items: [{ kind: 'user', text: 'Reply with the word OK.' }], tools: [], maxOutputTokens: 16 }, signal)) {
+  for await (const ev of adapter.streamTurn(
+    {
+      model: SITEORIGIN_AI_MODEL.id,
+      system: '',
+      items: [{ kind: 'user', text: 'Reply with the word OK.' }],
+      tools: [],
+      maxOutputTokens: 16
+    },
+    signal
+  )) {
     if (ev.type === 'error') failed = ev;
     if (ev.type === 'done') done = true;
   }
   if (done) return { ok: true, message: `Connected to SiteOrigin AI (${SITEORIGIN_AI_MODEL.label}).` };
   const f = failed ?? { code: 'unknown' as const, message: MESSAGES.unusable };
-  return { ok: false, message: f.message, ...(f.code === 'network' || f.code === 'unreachable' ? { reason: 'offline' as const } : f.code === 'rate_limit' || f.code === 'overloaded' ? { reason: 'busy' as const } : {}) };
+  return {
+    ok: false,
+    message: f.message,
+    ...(f.code === 'network' || f.code === 'unreachable'
+      ? { reason: 'offline' as const }
+      : f.code === 'rate_limit' || f.code === 'overloaded'
+        ? { reason: 'busy' as const }
+        : {})
+  };
 }

@@ -69,7 +69,8 @@ export async function verifyPreviewCookie(key: CryptoKey, value: string): Promis
   if (!Array.isArray(tuple) || tuple.length !== 5) return null;
   const [roomId, guestId, role, expiresAt, grantVersion] = tuple as unknown[];
   if (typeof roomId !== 'string' || !ROOM_ID_RE.test(roomId) || typeof guestId !== 'string' || !GUEST_ID_RE.test(guestId)) return null;
-  if (typeof role !== 'string' || !(GUEST_ROLES as readonly string[]).includes(role) || !isWhole(expiresAt) || !isWhole(grantVersion)) return null;
+  if (typeof role !== 'string' || !(GUEST_ROLES as readonly string[]).includes(role) || !isWhole(expiresAt) || !isWhole(grantVersion))
+    return null;
   return { roomId, guestId, role: role as GuestRole, expiresAt, grantVersion };
 }
 
@@ -80,7 +81,14 @@ export async function verifyPreviewCookie(key: CryptoKey, value: string): Promis
  */
 export function previewCookieHeader(value: string, grant: PreviewGrant, now: number, secure: boolean): string {
   const maxAge = Math.max(0, Math.ceil((grant.expiresAt - now) / 1000));
-  return [`${previewCookieName(secure)}=${value}`, 'Path=/', `Max-Age=${maxAge}`, 'HttpOnly', 'SameSite=Lax', ...(secure ? ['Secure'] : [])].join('; ');
+  return [
+    `${previewCookieName(secure)}=${value}`,
+    'Path=/',
+    `Max-Age=${maxAge}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    ...(secure ? ['Secure'] : [])
+  ].join('; ');
 }
 
 /**

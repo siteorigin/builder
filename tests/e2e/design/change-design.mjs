@@ -35,7 +35,12 @@ async function clip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 24));
   const y = Math.max(0, Math.floor(box.y - 24));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 48)), height: Math.min(size.height - y, Math.ceil(box.height + 48)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 48)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 48))
+  };
 }
 
 /** Capture the dialog in each theme; every `texts` entry must be visible in it at that moment. */
@@ -46,7 +51,11 @@ async function shot(state, texts, { themes = BOTH, keepPointer = false } = {}) {
     await pause(400);
     if (!(await modal.isVisible())) throw new Error(`state "${state}" (${theme}): no dialog is open; refusing to write`);
     for (const text of [].concat(texts)) {
-      const visible = await modal.getByText(text).first().isVisible().catch(() => false);
+      const visible = await modal
+        .getByText(text)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${text}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -96,7 +105,10 @@ async function select(id, parentId) {
 }
 /** Open Change design from the Inspector's menu for the selected placement. */
 async function openSwap() {
-  await inspector.getByRole('button', { name: /^More actions for/ }).first().click();
+  await inspector
+    .getByRole('button', { name: /^More actions for/ })
+    .first()
+    .click();
   await win.getByRole('menuitem', { name: /^Change (section )?design/ }).click();
   await modal.waitFor();
   await modal.locator('[data-testid="swap-component-dialog"]').waitFor();
@@ -106,7 +118,10 @@ async function openSwap() {
 async function pick(name) {
   const select = modal.locator('select');
   if (await select.count()) {
-    const value = await select.locator('option', { hasText: new RegExp(`^${name}$`) }).first().getAttribute('value');
+    const value = await select
+      .locator('option', { hasText: new RegExp(`^${name}$`) })
+      .first()
+      .getAttribute('value');
     await select.selectOption(value);
     await pause(350);
     const shown = await select.evaluate((el) => el.selectedOptions[0]?.textContent ?? '');
@@ -218,7 +233,10 @@ await apply([{ type: 'instance.setProp', owner: page, nodeId: hero, prop: 'secon
 await pause(600);
 await shot('losses-changed', ['has changed since you picked it'], { themes: ['light'] });
 await closeModal();
-await apply([{ type: 'instance.setProp', owner: page, nodeId: hero, prop: 'secondaryLabel', value: 'About the studio' }], 'Put the second button back');
+await apply(
+  [{ type: 'instance.setProp', owner: page, nodeId: hero, prop: 'secondaryLabel', value: 'About the studio' }],
+  'Put the second button back'
+);
 await pause(400);
 
 // ---- Forced colors: the picked row and the plan ----

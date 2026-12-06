@@ -31,8 +31,10 @@ export const ES: VisitorText = {
   formHoneypot: 'Deja este campo vacío',
   formCheck: 'Aquí aparece una comprobación de seguridad antes de poder enviar. Requiere JavaScript.',
   formCheckNeeded: 'Completa la comprobación de seguridad y vuelve a enviar.',
-  formCheckConsent: 'Este formulario necesita una comprobación de seguridad de Cloudflare antes de enviarse. Para usarlo, acepta los servicios opcionales en la configuración de privacidad.',
-  formCheckFailed: 'La comprobación de seguridad no se cargó o no terminó, por lo que este formulario aún no se puede enviar. Revisa tu conexión o tu bloqueador de contenido e inténtalo de nuevo.',
+  formCheckConsent:
+    'Este formulario necesita una comprobación de seguridad de Cloudflare antes de enviarse. Para usarlo, acepta los servicios opcionales en la configuración de privacidad.',
+  formCheckFailed:
+    'La comprobación de seguridad no se cargó o no terminó, por lo que este formulario aún no se puede enviar. Revisa tu conexión o tu bloqueador de contenido e inténtalo de nuevo.',
   formCheckRetry: 'Intentar de nuevo',
   searchLandmark: 'Búsqueda en el sitio',
   searchLabel: 'Buscar',
@@ -150,7 +152,8 @@ export const ES: VisitorText = {
   notFoundMessage: 'Lo sentimos, no hay ninguna página en esta dirección. Puede que se haya movido o que la dirección esté mal escrita.',
   notFoundLinkLabel: 'Ir a la página de inicio',
   consentTitle: 'Opciones de privacidad',
-  consentMessage: '¿Podemos usar servicios opcionales de otras empresas, como analítica, marketing y tipografías? Algunos pueden guardar cookies. Puedes cambiar tu elección en cualquier momento.',
+  consentMessage:
+    '¿Podemos usar servicios opcionales de otras empresas, como analítica, marketing y tipografías? Algunos pueden guardar cookies. Puedes cambiar tu elección en cualquier momento.',
   consentAccept: 'Aceptar',
   consentReject: 'Rechazar',
   consentSettings: 'Configuración de privacidad',
@@ -236,8 +239,10 @@ export const FR: VisitorText = {
   formHoneypot: 'Laissez ce champ vide',
   formCheck: 'Un contrôle de sécurité s’affiche ici avant l’envoi. Il nécessite JavaScript.',
   formCheckNeeded: 'Terminez le contrôle de sécurité, puis renvoyez le formulaire.',
-  formCheckConsent: 'Ce formulaire nécessite un contrôle de sécurité de Cloudflare avant l’envoi. Pour l’utiliser, acceptez les services facultatifs dans les paramètres de confidentialité.',
-  formCheckFailed: 'Le contrôle de sécurité ne s’est pas chargé ou n’a pas abouti ; ce formulaire ne peut donc pas encore être envoyé. Vérifiez votre connexion ou votre bloqueur de contenu, puis réessayez.',
+  formCheckConsent:
+    'Ce formulaire nécessite un contrôle de sécurité de Cloudflare avant l’envoi. Pour l’utiliser, acceptez les services facultatifs dans les paramètres de confidentialité.',
+  formCheckFailed:
+    'Le contrôle de sécurité ne s’est pas chargé ou n’a pas abouti ; ce formulaire ne peut donc pas encore être envoyé. Vérifiez votre connexion ou votre bloqueur de contenu, puis réessayez.',
   formCheckRetry: 'Réessayer',
   searchLandmark: 'Recherche sur le site',
   searchLabel: 'Rechercher',
@@ -251,7 +256,8 @@ export const FR: VisitorText = {
   searchAdvice: 'Essayez avec moins de mots ou des mots différents.',
   searchOne: '1 page correspond à « {query} ».',
   searchMany: '{count} pages correspondent à « {query} ».',
-  searchLimited: '{count} pages correspondent à « {query} ». Les {shown} premières sont affichées ; ajoutez des mots pour affiner la recherche.',
+  searchLimited:
+    '{count} pages correspondent à « {query} ». Les {shown} premières sont affichées ; ajoutez des mots pour affiner la recherche.',
   searchResults: 'Pages correspondant à {query}',
   imageOpen: 'Voir l’image en entier',
   imageDialog: 'Image en entier',
@@ -352,10 +358,12 @@ export const FR: VisitorText = {
   archiveTagDescription: '{collection} avec l’étiquette {tag}, de {site}.',
   archiveTermDescription: '{collection} dans «\u00A0{term}\u00A0» ({grouping}), de {site}.',
   notFoundHeading: 'Page introuvable',
-  notFoundMessage: 'Désolé, il n’y a aucune page à cette adresse. Elle a peut-être été déplacée, ou l’adresse comporte une faute de frappe.',
+  notFoundMessage:
+    'Désolé, il n’y a aucune page à cette adresse. Elle a peut-être été déplacée, ou l’adresse comporte une faute de frappe.',
   notFoundLinkLabel: 'Aller à la page d’accueil',
   consentTitle: 'Choix de confidentialité',
-  consentMessage: 'Pouvons-nous utiliser des services facultatifs d’autres entreprises, comme la mesure d’audience, le marketing et les polices de caractères ? Certains peuvent déposer des cookies. Vous pouvez modifier votre choix à tout moment.',
+  consentMessage:
+    'Pouvons-nous utiliser des services facultatifs d’autres entreprises, comme la mesure d’audience, le marketing et les polices de caractères ? Certains peuvent déposer des cookies. Vous pouvez modifier votre choix à tout moment.',
   consentAccept: 'Accepter',
   consentReject: 'Refuser',
   consentSettings: 'Paramètres de confidentialité',
@@ -440,8 +448,10 @@ export const DE: VisitorText = {
   formHoneypot: 'Lassen Sie dieses Feld leer',
   formCheck: 'Vor dem Senden erscheint hier eine Sicherheitsprüfung. Sie benötigt JavaScript.',
   formCheckNeeded: 'Schließen Sie die Sicherheitsprüfung ab und senden Sie dann erneut.',
-  formCheckConsent: 'Dieses Formular benötigt vor dem Senden eine Sicherheitsprüfung von Cloudflare. Akzeptieren Sie dafür optionale Dienste in den Datenschutzeinstellungen.',
-  formCheckFailed: 'Die Sicherheitsprüfung wurde nicht geladen oder nicht abgeschlossen, daher kann dieses Formular noch nicht gesendet werden. Prüfen Sie Ihre Verbindung oder Ihren Inhaltsblocker und versuchen Sie es erneut.',
+  formCheckConsent:
+    'Dieses Formular benötigt vor dem Senden eine Sicherheitsprüfung von Cloudflare. Akzeptieren Sie dafür optionale Dienste in den Datenschutzeinstellungen.',
+  formCheckFailed:
+    'Die Sicherheitsprüfung wurde nicht geladen oder nicht abgeschlossen, daher kann dieses Formular noch nicht gesendet werden. Prüfen Sie Ihre Verbindung oder Ihren Inhaltsblocker und versuchen Sie es erneut.',
   formCheckRetry: 'Erneut versuchen',
   searchLandmark: 'Suche auf dieser Website',
   searchLabel: 'Suchen nach',
@@ -455,7 +465,8 @@ export const DE: VisitorText = {
   searchAdvice: 'Versuchen Sie es mit weniger oder anderen Wörtern.',
   searchOne: '1 Seite passt zu „{query}“.',
   searchMany: '{count} Seiten passen zu „{query}“.',
-  searchLimited: '{count} Seiten passen zu „{query}“. Die ersten {shown} werden angezeigt; fügen Sie Wörter hinzu, um die Suche einzugrenzen.',
+  searchLimited:
+    '{count} Seiten passen zu „{query}“. Die ersten {shown} werden angezeigt; fügen Sie Wörter hinzu, um die Suche einzugrenzen.',
   searchResults: 'Seiten, die zu {query} passen',
   imageOpen: 'Bild in voller Größe ansehen',
   imageDialog: 'Bild in voller Größe',
@@ -556,10 +567,12 @@ export const DE: VisitorText = {
   archiveTagDescription: '{collection} mit dem Schlagwort {tag}, von {site}.',
   archiveTermDescription: '{collection} in {term} ({grouping}), von {site}.',
   notFoundHeading: 'Seite nicht gefunden',
-  notFoundMessage: 'Leider gibt es unter dieser Adresse keine Seite. Sie wurde möglicherweise verschoben, oder die Adresse enthält einen Tippfehler.',
+  notFoundMessage:
+    'Leider gibt es unter dieser Adresse keine Seite. Sie wurde möglicherweise verschoben, oder die Adresse enthält einen Tippfehler.',
   notFoundLinkLabel: 'Zur Startseite',
   consentTitle: 'Datenschutz',
-  consentMessage: 'Dürfen wir optionale Dienste anderer Anbieter nutzen, etwa Analyse- und Marketing-Dienste oder Schriftarten? Einige können Cookies speichern. Sie können Ihre Wahl jederzeit ändern.',
+  consentMessage:
+    'Dürfen wir optionale Dienste anderer Anbieter nutzen, etwa Analyse- und Marketing-Dienste oder Schriftarten? Einige können Cookies speichern. Sie können Ihre Wahl jederzeit ändern.',
   consentAccept: 'Akzeptieren',
   consentReject: 'Ablehnen',
   consentSettings: 'Datenschutzeinstellungen',
@@ -644,8 +657,10 @@ export const PT: VisitorText = {
   formHoneypot: 'Deixe este campo em branco',
   formCheck: 'Uma verificação de segurança aparece aqui antes do envio. Ela precisa de JavaScript.',
   formCheckNeeded: 'Conclua a verificação de segurança e envie novamente.',
-  formCheckConsent: 'Este formulário precisa de uma verificação de segurança da Cloudflare antes do envio. Para usá-lo, aceite os serviços opcionais nas configurações de privacidade.',
-  formCheckFailed: 'A verificação de segurança não carregou ou não foi concluída, por isso este formulário ainda não pode ser enviado. Verifique sua conexão ou seu bloqueador de conteúdo e tente novamente.',
+  formCheckConsent:
+    'Este formulário precisa de uma verificação de segurança da Cloudflare antes do envio. Para usá-lo, aceite os serviços opcionais nas configurações de privacidade.',
+  formCheckFailed:
+    'A verificação de segurança não carregou ou não foi concluída, por isso este formulário ainda não pode ser enviado. Verifique sua conexão ou seu bloqueador de conteúdo e tente novamente.',
   formCheckRetry: 'Tentar novamente',
   searchLandmark: 'Pesquisa no site',
   searchLabel: 'Pesquisar por',
@@ -659,7 +674,8 @@ export const PT: VisitorText = {
   searchAdvice: 'Tente menos palavras ou palavras diferentes.',
   searchOne: '1 página corresponde a “{query}”.',
   searchMany: '{count} páginas correspondem a “{query}”.',
-  searchLimited: '{count} páginas correspondem a “{query}”. As primeiras {shown} são exibidas; acrescente palavras para refinar a pesquisa.',
+  searchLimited:
+    '{count} páginas correspondem a “{query}”. As primeiras {shown} são exibidas; acrescente palavras para refinar a pesquisa.',
   searchResults: 'Páginas correspondentes a {query}',
   imageOpen: 'Ver imagem completa',
   imageDialog: 'Imagem completa',
@@ -760,10 +776,12 @@ export const PT: VisitorText = {
   archiveTagDescription: '{collection} com a tag {tag}, de {site}.',
   archiveTermDescription: '{collection} em {term} ({grouping}), de {site}.',
   notFoundHeading: 'Página não encontrada',
-  notFoundMessage: 'Desculpe, não há nenhuma página neste endereço. Ela pode ter sido movida ou o endereço pode estar digitado incorretamente.',
+  notFoundMessage:
+    'Desculpe, não há nenhuma página neste endereço. Ela pode ter sido movida ou o endereço pode estar digitado incorretamente.',
   notFoundLinkLabel: 'Ir para a página inicial',
   consentTitle: 'Opções de privacidade',
-  consentMessage: 'Podemos usar serviços opcionais de outras empresas, como análise, marketing e fontes? Alguns podem armazenar cookies. Você pode mudar sua escolha a qualquer momento.',
+  consentMessage:
+    'Podemos usar serviços opcionais de outras empresas, como análise, marketing e fontes? Alguns podem armazenar cookies. Você pode mudar sua escolha a qualquer momento.',
   consentAccept: 'Aceitar',
   consentReject: 'Recusar',
   consentSettings: 'Configurações de privacidade',
@@ -848,8 +866,10 @@ export const IT: VisitorText = {
   formHoneypot: 'Lascia vuoto questo campo',
   formCheck: 'Qui compare un controllo di sicurezza prima dell’invio. Richiede JavaScript.',
   formCheckNeeded: 'Completa il controllo di sicurezza, poi invia di nuovo.',
-  formCheckConsent: 'Questo modulo richiede un controllo di sicurezza di Cloudflare prima dell’invio. Per usarlo, accetta i servizi facoltativi nelle impostazioni sulla privacy.',
-  formCheckFailed: 'Il controllo di sicurezza non è stato caricato o completato, quindi questo modulo non può ancora essere inviato. Controlla la connessione o il blocco dei contenuti, poi riprova.',
+  formCheckConsent:
+    'Questo modulo richiede un controllo di sicurezza di Cloudflare prima dell’invio. Per usarlo, accetta i servizi facoltativi nelle impostazioni sulla privacy.',
+  formCheckFailed:
+    'Il controllo di sicurezza non è stato caricato o completato, quindi questo modulo non può ancora essere inviato. Controlla la connessione o il blocco dei contenuti, poi riprova.',
   formCheckRetry: 'Riprova',
   searchLandmark: 'Ricerca nel sito',
   searchLabel: 'Cerca',
@@ -964,10 +984,12 @@ export const IT: VisitorText = {
   archiveTagDescription: '{collection} con il tag {tag}, di {site}.',
   archiveTermDescription: '{collection} in {term} ({grouping}), di {site}.',
   notFoundHeading: 'Pagina non trovata',
-  notFoundMessage: 'Spiacenti, a questo indirizzo non c’è nessuna pagina. Potrebbe essere stata spostata, oppure l’indirizzo potrebbe contenere un errore di battitura.',
+  notFoundMessage:
+    'Spiacenti, a questo indirizzo non c’è nessuna pagina. Potrebbe essere stata spostata, oppure l’indirizzo potrebbe contenere un errore di battitura.',
   notFoundLinkLabel: 'Vai alla home page',
   consentTitle: 'Scelte sulla privacy',
-  consentMessage: 'Possiamo usare servizi facoltativi di altre aziende, come analisi, marketing e font? Alcuni possono salvare cookie. Puoi cambiare la tua scelta in qualsiasi momento.',
+  consentMessage:
+    'Possiamo usare servizi facoltativi di altre aziende, come analisi, marketing e font? Alcuni possono salvare cookie. Puoi cambiare la tua scelta in qualsiasi momento.',
   consentAccept: 'Accetta',
   consentReject: 'Rifiuta',
   consentSettings: 'Impostazioni privacy',
@@ -1052,8 +1074,10 @@ export const NL: VisitorText = {
   formHoneypot: 'Laat dit veld leeg',
   formCheck: 'Hier verschijnt een beveiligingscontrole voordat je kunt versturen. Daarvoor is JavaScript nodig.',
   formCheckNeeded: 'Rond de beveiligingscontrole af en verstuur het formulier opnieuw.',
-  formCheckConsent: 'Dit formulier heeft een beveiligingscontrole van Cloudflare nodig voordat het kan worden verstuurd. Accepteer daarvoor optionele diensten in de privacy-instellingen.',
-  formCheckFailed: 'De beveiligingscontrole is niet geladen of niet afgerond, dus dit formulier kan nog niet worden verstuurd. Controleer je verbinding of contentblocker en probeer het opnieuw.',
+  formCheckConsent:
+    'Dit formulier heeft een beveiligingscontrole van Cloudflare nodig voordat het kan worden verstuurd. Accepteer daarvoor optionele diensten in de privacy-instellingen.',
+  formCheckFailed:
+    'De beveiligingscontrole is niet geladen of niet afgerond, dus dit formulier kan nog niet worden verstuurd. Controleer je verbinding of contentblocker en probeer het opnieuw.',
   formCheckRetry: 'Opnieuw proberen',
   searchLandmark: 'Zoeken op de site',
   searchLabel: 'Zoeken naar',
@@ -1067,7 +1091,8 @@ export const NL: VisitorText = {
   searchAdvice: 'Probeer minder of andere woorden.',
   searchOne: '1 pagina gevonden voor “{query}”.',
   searchMany: '{count} pagina’s gevonden voor “{query}”.',
-  searchLimited: '{count} pagina’s gevonden voor “{query}”. De eerste {shown} worden getoond; voeg woorden toe om de zoekopdracht te beperken.',
+  searchLimited:
+    '{count} pagina’s gevonden voor “{query}”. De eerste {shown} worden getoond; voeg woorden toe om de zoekopdracht te beperken.',
   searchResults: 'Pagina’s die overeenkomen met {query}',
   imageOpen: 'Afbeelding op volledige grootte bekijken',
   imageDialog: 'Afbeelding op volledige grootte',
@@ -1171,7 +1196,8 @@ export const NL: VisitorText = {
   notFoundMessage: 'Sorry, op dit adres staat geen pagina. Mogelijk is de pagina verplaatst, of is het adres verkeerd getypt.',
   notFoundLinkLabel: 'Naar de homepage',
   consentTitle: 'Privacykeuzes',
-  consentMessage: 'Mogen we optionele diensten van andere bedrijven gebruiken, zoals analyse- en marketingdiensten en lettertypen? Sommige kunnen cookies opslaan. Je kunt je keuze altijd wijzigen.',
+  consentMessage:
+    'Mogen we optionele diensten van andere bedrijven gebruiken, zoals analyse- en marketingdiensten en lettertypen? Sommige kunnen cookies opslaan. Je kunt je keuze altijd wijzigen.',
   consentAccept: 'Accepteren',
   consentReject: 'Weigeren',
   consentSettings: 'Privacy-instellingen',
@@ -1256,8 +1282,10 @@ export const JA: VisitorText = {
   formHoneypot: 'この欄は空欄のままにしてください',
   formCheck: '送信の前に、ここにセキュリティチェックが表示されます。JavaScriptが必要です。',
   formCheckNeeded: 'セキュリティチェックを完了してから、もう一度送信してください。',
-  formCheckConsent: 'このフォームの送信には、Cloudflareのセキュリティチェックが必要です。利用するには、プライバシー設定で任意のサービスを許可してください。',
-  formCheckFailed: 'セキュリティチェックを読み込めなかったか完了できなかったため、このフォームはまだ送信できません。接続またはコンテンツブロッカーを確認して、もう一度お試しください。',
+  formCheckConsent:
+    'このフォームの送信には、Cloudflareのセキュリティチェックが必要です。利用するには、プライバシー設定で任意のサービスを許可してください。',
+  formCheckFailed:
+    'セキュリティチェックを読み込めなかったか完了できなかったため、このフォームはまだ送信できません。接続またはコンテンツブロッカーを確認して、もう一度お試しください。',
   formCheckRetry: 'もう一度試す',
   searchLandmark: 'サイト内検索',
   searchLabel: '検索キーワード',
@@ -1375,7 +1403,8 @@ export const JA: VisitorText = {
   notFoundMessage: '申し訳ありません。このアドレスにページはありません。移動されたか、アドレスが間違っている可能性があります。',
   notFoundLinkLabel: 'トップページへ',
   consentTitle: 'プライバシーの選択',
-  consentMessage: 'アクセス解析、マーケティング、フォントなど、他社の任意のサービスを使用してもよろしいですか？一部は Cookie を保存する場合があります。選択はいつでも変更できます。',
+  consentMessage:
+    'アクセス解析、マーケティング、フォントなど、他社の任意のサービスを使用してもよろしいですか？一部は Cookie を保存する場合があります。選択はいつでも変更できます。',
   consentAccept: '同意する',
   consentReject: '拒否する',
   consentSettings: 'プライバシー設定',
@@ -1871,7 +1900,8 @@ export const KO: VisitorText = {
   formCheck: '보내기 전에 여기에 보안 확인이 표시됩니다. JavaScript가 필요합니다.',
   formCheckNeeded: '보안 확인을 완료한 다음 다시 보내세요.',
   formCheckConsent: '이 양식을 보내려면 Cloudflare의 보안 확인이 필요합니다. 사용하려면 개인정보 설정에서 선택적 서비스를 허용하세요.',
-  formCheckFailed: '보안 확인이 로드되지 않았거나 완료되지 않아 아직 이 양식을 보낼 수 없습니다. 연결 상태나 콘텐츠 차단기를 확인한 후 다시 시도하세요.',
+  formCheckFailed:
+    '보안 확인이 로드되지 않았거나 완료되지 않아 아직 이 양식을 보낼 수 없습니다. 연결 상태나 콘텐츠 차단기를 확인한 후 다시 시도하세요.',
   formCheckRetry: '다시 시도',
   searchLandmark: '사이트 검색',
   searchLabel: '검색어',
@@ -1989,7 +2019,8 @@ export const KO: VisitorText = {
   notFoundMessage: '죄송합니다. 이 주소에는 페이지가 없습니다. 페이지가 이동되었거나 주소가 잘못 입력되었을 수 있습니다.',
   notFoundLinkLabel: '홈페이지로 이동',
   consentTitle: '개인정보 선택',
-  consentMessage: '분석, 마케팅, 글꼴 등 다른 회사의 선택적 서비스를 사용해도 될까요? 일부는 쿠키를 저장할 수 있습니다. 선택은 언제든지 바꿀 수 있습니다.',
+  consentMessage:
+    '분석, 마케팅, 글꼴 등 다른 회사의 선택적 서비스를 사용해도 될까요? 일부는 쿠키를 저장할 수 있습니다. 선택은 언제든지 바꿀 수 있습니다.',
   consentAccept: '수락',
   consentReject: '거부',
   consentSettings: '개인정보 설정',

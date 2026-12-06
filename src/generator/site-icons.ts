@@ -106,7 +106,12 @@ export function generateWebManifest(state: ProjectState): string {
     display: 'minimal-ui',
     background_color: colors.background,
     theme_color: colors.brand,
-    icons: APP_ICONS.filter((i) => i.file !== APPLE_TOUCH_ICON).map((i) => ({ src: i.file, sizes: `${i.size}x${i.size}`, type: 'image/png', purpose: 'any' }))
+    icons: APP_ICONS.filter((i) => i.file !== APPLE_TOUCH_ICON).map((i) => ({
+      src: i.file,
+      sizes: `${i.size}x${i.size}`,
+      type: 'image/png',
+      purpose: 'any'
+    }))
   };
   return JSON.stringify(manifest, null, '\t') + '\n';
 }
@@ -142,8 +147,17 @@ export interface SiteIconSet {
 export function siteIconSet(state: ProjectState): SiteIconSet {
   const favicon = state.site.favicon ? state.assets.assets[state.site.favicon] : undefined;
   const monogram = generateFaviconSvg(state, { square: true });
-  const source: SiteIconSource = favicon?.kind === 'image' ? { kind: 'file', file: favicon.file, mime: favicon.mime } : { kind: 'svg', svg: monogram };
+  const source: SiteIconSource =
+    favicon?.kind === 'image' ? { kind: 'file', file: favicon.file, mime: favicon.mime } : { kind: 'svg', svg: monogram };
   const { background } = siteColors(effectiveTokens(state));
-  const pngs: SiteIcon[] = APP_ICONS.map((i) => ({ path: `static/${i.file}`, size: i.size, ...(i.file === APPLE_TOUCH_ICON ? { background } : {}) }));
-  return { source, monogram, icons: [...pngs, { path: `static/${FAVICON_ICO}`, size: Math.max(...FAVICON_ICO_SIZES), ico: FAVICON_ICO_SIZES }] };
+  const pngs: SiteIcon[] = APP_ICONS.map((i) => ({
+    path: `static/${i.file}`,
+    size: i.size,
+    ...(i.file === APPLE_TOUCH_ICON ? { background } : {})
+  }));
+  return {
+    source,
+    monogram,
+    icons: [...pngs, { path: `static/${FAVICON_ICO}`, size: Math.max(...FAVICON_ICO_SIZES), ico: FAVICON_ICO_SIZES }]
+  };
 }

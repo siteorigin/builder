@@ -8,7 +8,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import { languageDirection } from '@shared/languages';
-import { ISOLATED_DIR, PREVIEW_COMPONENT_STYLES, PREVIEW_KEY, PREVIEW_META, PREVIEW_MODULE, PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES, previewKeyOf } from '@shared/component-preview';
+import {
+  ISOLATED_DIR,
+  PREVIEW_COMPONENT_STYLES,
+  PREVIEW_KEY,
+  PREVIEW_META,
+  PREVIEW_MODULE,
+  PREVIEW_PROJECT_STYLES,
+  PREVIEW_SITE_STYLES,
+  previewKeyOf
+} from '@shared/component-preview';
 // The bridge with every module it imports, as one script (scripts/browser-bundle.ts): the site's Vite serves it as is.
 import bridgeSource from './bridge.client.js?bundle';
 import { realFileInside } from './policy';
@@ -135,7 +144,11 @@ export function withRenderErrors(code: string): string {
 `;
 }
 
-type Middleware =(req: { url?: string; method?: string }, res: { statusCode: number; setHeader(k: string, v: string): unknown; end(body?: string): unknown }, next: (e?: unknown) => void) => void;
+type Middleware = (
+  req: { url?: string; method?: string },
+  res: { statusCode: number; setHeader(k: string, v: string): unknown; end(body?: string): unknown },
+  next: (e?: unknown) => void
+) => void;
 /** What the plugin uses of a Vite module graph: modules by ID, and dropping one's transformed code. */
 type ModuleGraph = { idToModuleMap?: Map<string, object>; invalidateModule(mod: object): void };
 /** Vite's own resolution, from a plugin's resolveId. */
@@ -164,7 +177,9 @@ export function previewModuleKey(url: string | undefined, dirs: string[] = []): 
   const inner = path.replace(/^\/@(?:id|fs)\/(?:__x00__)?/, '/').replace(/^\/([A-Za-z]:\/)/, '$1');
   const wrapped = inner !== path ? isolatedPreviewPath(dirs, inner, ISOLATED_DIR, PREVIEW_KEY) : null;
   if (wrapped) return wrapped.key;
-  const m = /^\/\.siteorigin\/cache\/dev\/isolated\/([^/]+)\//i.exec(path) ?? /^\/@id\/(?:__x00__|\0)?virtual:siteorigin-component-preview\/([^/]+)\.js$/.exec(path);
+  const m =
+    /^\/\.siteorigin\/cache\/dev\/isolated\/([^/]+)\//i.exec(path) ??
+    /^\/@id\/(?:__x00__|\0)?virtual:siteorigin-component-preview\/([^/]+)\.js$/.exec(path);
   return m && PREVIEW_KEY.test(m[1]) ? m[1] : null;
 }
 
@@ -224,7 +239,11 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
     return existsSync(file) && realFileInside(folder, file) ? file : null;
   };
   /** The address the preview server gives a file of a prepared preview: from the project root, as Vite names it. */
-  const previewUrl = (key: string) => (rel: string) => '/' + relative(dir, join(isolatedRoot, key, ...rel.split('/'))).split(sep).join('/');
+  const previewUrl = (key: string) => (rel: string) =>
+    '/' +
+    relative(dir, join(isolatedRoot, key, ...rel.split('/')))
+      .split(sep)
+      .join('/');
   /** Vite's module IDs use forward slashes on every platform. */
   const viteId = (file: string) => file.split(sep).join('/');
   return {
@@ -232,7 +251,10 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
     enforce: 'pre' as const,
     configureServer(server: PreviewServer) {
       // The site's language and direction live in src/app.html, and the open page takes them in place: no reload for them.
-      keepPageThroughAppTemplate(server as unknown as TemplateServer, names.map((name) => join(name, 'src', 'app.html')));
+      keepPageThroughAppTemplate(
+        server as unknown as TemplateServer,
+        names.map((name) => join(name, 'src', 'app.html'))
+      );
       /**
        * Drop what Vite keeps of the modules of previews that were released (their transformed code, sample values
        * and all), so showing one preview after another does not keep every earlier one in memory.
@@ -321,7 +343,13 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
       // A file read as text, an address or a worker is checked against what the server may read before any plugin
       // serves it, which the editor's cache never is: those come from the project.
       const fromCopy = !/[?&](?:raw|url|inline|worker|sharedworker)\b/.test(query);
-      const exact = fromCopy ? ownCopy(path.startsWith('./') || path.startsWith('../') ? posix.normalize(posix.join(posix.dirname(from.rel), path)) : projectSrcPath(names, path)) : null;
+      const exact = fromCopy
+        ? ownCopy(
+            path.startsWith('./') || path.startsWith('../')
+              ? posix.normalize(posix.join(posix.dirname(from.rel), path))
+              : projectSrcPath(names, path)
+          )
+        : null;
       if (exact) return exact + query;
       const resolve = (this as { resolve?: Resolve } | undefined)?.resolve;
       if (typeof resolve !== 'function') return null;

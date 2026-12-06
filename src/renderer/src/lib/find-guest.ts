@@ -37,21 +37,55 @@ function fieldOperation(f: ContentField): EditOperation | null {
   if (f.entry) {
     // The detail of the entry it changes, so a role's checks read which one (#2187).
     const { collectionId, entryId, field, valueName } = f.entry;
-    const fields = field === 'value' ? { values: { [valueName ?? '']: f.value } } : { [field === 'seoDescription' ? 'description' : field]: f.value };
+    const fields =
+      field === 'value' ? { values: { [valueName ?? '']: f.value } } : { [field === 'seoDescription' ? 'description' : field]: f.value };
     return { type: 'entry.update', collectionId, entryId, ...fields } as EditOperation;
   }
   const s = f.source;
   const owner = f.owner;
   if (!s || owner.kind === 'site' || owner.kind === 'entry') return null;
   if (s.kind === 'node') return { type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: f.value } as EditOperation;
-  if (s.kind === 'tableColumn') return { type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'renameColumn', columnId: s.columnId, value: f.value } as EditOperation;
+  if (s.kind === 'tableColumn')
+    return {
+      type: 'instance.editTable',
+      owner,
+      nodeId: f.nodeId,
+      prop: s.prop,
+      action: 'renameColumn',
+      columnId: s.columnId,
+      value: f.value
+    } as EditOperation;
   // A cell is one paragraph of spans, as planReplace sends it.
   if (s.kind === 'tableCell') {
     const [block] = Array.isArray(f.value) ? (f.value as RichText) : [];
-    return { type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'setCell', rowId: s.rowId, columnId: s.columnId, value: block && isTextBlock(block) ? block.spans : [] } as EditOperation;
+    return {
+      type: 'instance.editTable',
+      owner,
+      nodeId: f.nodeId,
+      prop: s.prop,
+      action: 'setCell',
+      rowId: s.rowId,
+      columnId: s.columnId,
+      value: block && isTextBlock(block) ? block.spans : []
+    } as EditOperation;
   }
-  if (!s.itemId || !s.field) return { type: 'instance.setProp', owner, nodeId: f.nodeId, prop: s.prop, ...(!s.itemId && s.field !== undefined ? { field: s.field } : {}), value: f.value } as EditOperation;
-  return { type: 'instance.setProp', owner, nodeId: f.nodeId, prop: s.prop, itemId: s.itemId, value: { [s.field]: f.value } } as EditOperation;
+  if (!s.itemId || !s.field)
+    return {
+      type: 'instance.setProp',
+      owner,
+      nodeId: f.nodeId,
+      prop: s.prop,
+      ...(!s.itemId && s.field !== undefined ? { field: s.field } : {}),
+      value: f.value
+    } as EditOperation;
+  return {
+    type: 'instance.setProp',
+    owner,
+    nodeId: f.nodeId,
+    prop: s.prop,
+    itemId: s.itemId,
+    value: { [s.field]: f.value }
+  } as EditOperation;
 }
 
 /**
@@ -59,7 +93,13 @@ function fieldOperation(f: ContentField): EditOperation | null {
  * editor's `grant` is the host's, paused or not, so pausing holds the batch (as the project block says) without
  * changing which matches are its to choose. A viewer changes nothing, which the project's read-only hold says once.
  */
-export function guestHold(state: ProjectState, f: ContentField, kind: ContentMatch['kind'], role: GuestRole, grant: CopyOnlyGrant | null): string | undefined {
+export function guestHold(
+  state: ProjectState,
+  f: ContentField,
+  kind: ContentMatch['kind'],
+  role: GuestRole,
+  grant: CopyOnlyGrant | null
+): string | undefined {
   if (role === 'viewer') return undefined;
   const op = fieldOperation(f);
   if (!op) return f.owner.kind === 'site' || f.owner.kind === 'entry' ? HOST_ONLY : HOST_DESIGN;
@@ -84,7 +124,12 @@ export function guestHold(state: ProjectState, f: ContentField, kind: ContentMat
  * place of any other reason it is held (a guest can't open the writer or a design to change it there either). Worked
  * out once per field and kind, however many matches a field holds.
  */
-export function guestMatches(state: ProjectState, matches: ContentMatch[], role: GuestRole | null, grant: CopyOnlyGrant | null): ContentMatch[] {
+export function guestMatches(
+  state: ProjectState,
+  matches: ContentMatch[],
+  role: GuestRole | null,
+  grant: CopyOnlyGrant | null
+): ContentMatch[] {
   if (!role || role === 'viewer') return matches;
   const holds = new Map<string, string | undefined>();
   return matches.map((m) => {
@@ -110,7 +155,12 @@ function emptied(value: unknown): boolean {
  * (engine/copy-editor.ts) and the guest's copy of the project, without its designs' source, cannot check whole. A link
  * a removal would take away the plan refuses itself.
  */
-export function guestBatchProblem(state: ProjectState, plan: { operations: EditOperation[] }, role: GuestRole | null, grant: CopyOnlyGrant | null): string | null {
+export function guestBatchProblem(
+  state: ProjectState,
+  plan: { operations: EditOperation[] },
+  role: GuestRole | null,
+  grant: CopyOnlyGrant | null
+): string | null {
   const { operations } = plan;
   if (!role || role === 'viewer' || !operations.length) return null;
   const checked = checkEditBatch(role, { operations });
@@ -119,5 +169,7 @@ export function guestBatchProblem(state: ProjectState, plan: { operations: EditO
   if (!grant) return HOST_ONLY;
   const refused = copyBatchProblem(state, grant, operations);
   if (refused) return refused.message;
-  return operations.some((op) => (op.type === 'node.setContent' || op.type === 'instance.setProp') && emptied(op.value)) ? COPY_CLEARS : null;
+  return operations.some((op) => (op.type === 'node.setContent' || op.type === 'instance.setProp') && emptied(op.value))
+    ? COPY_CLEARS
+    : null;
 }

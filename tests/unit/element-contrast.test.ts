@@ -68,7 +68,18 @@ const CARD = { token: 'color.surface' };
 const INK = { token: 'color.text' };
 
 function withPhoto(s: ProjectState): ProjectState {
-  s.assets.assets['as_dark'] = { id: 'as_dark', name: 'Night street', file: 'static/assets/night.jpg', mime: 'image/jpeg', bytes: 1, width: 800, height: 600, hash: 'h', kind: 'image', createdAt: '' } as never;
+  s.assets.assets['as_dark'] = {
+    id: 'as_dark',
+    name: 'Night street',
+    file: 'static/assets/night.jpg',
+    mime: 'image/jpeg',
+    bytes: 1,
+    width: 800,
+    height: 600,
+    hash: 'h',
+    kind: 'image',
+    createdAt: ''
+  } as never;
   return s;
 }
 
@@ -102,7 +113,9 @@ describe('text whose own colours disappear into its background (#1489)', () => {
       `${home(s).title}: The text “Fresh bread every morning” is hard to read: its color has 1.09:1 contrast with the background behind it, and text this size needs at least 4.5:1. Choose a text color or a background that stands further apart.`
     );
     // A heading may be large: it needs only 3:1, and still fails.
-    expect(found[0].message).toContain('The text “Sourdough” is hard to read: its color has 1.09:1 contrast with the background behind it, and text even this large needs at least 3:1.');
+    expect(found[0].message).toContain(
+      'The text “Sourdough” is hard to read: its color has 1.09:1 contrast with the background behind it, and text even this large needs at least 3:1.'
+    );
     expect(found.some(blocksSaving)).toBe(false);
     // The other card, with the theme's text on it, is fine; so is the first once its text is readable.
     expect(contrast(setStyle(s, 'n_card1', 'base', 'color', INK))).toEqual([]);
@@ -110,22 +123,36 @@ describe('text whose own colours disappear into its background (#1489)', () => {
 
   it('reads the colour and background from the text itself or the nearest element around it', () => {
     // Text colour on the text, background two levels up.
-    let s = page([el('n_card', { base: { background: CARD } }, ['n_wrap']), el('n_wrap', undefined, ['n_t']), text('n_t', undefined, { base: { color: ACCENT } })]);
+    let s = page([
+      el('n_card', { base: { background: CARD } }, ['n_wrap']),
+      el('n_wrap', undefined, ['n_t']),
+      text('n_t', undefined, { base: { color: ACCENT } })
+    ]);
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_t']);
     // A nearer opaque background covers the card's.
-    s = page([el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_band']), el('n_band', { base: { background: { token: 'color.inverse' } } }, ['n_t']), text('n_t')]);
+    s = page([
+      el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_band']),
+      el('n_band', { base: { background: { token: 'color.inverse' } } }, ['n_t']),
+      text('n_t')
+    ]);
     expect(contrast(s)).toEqual([]);
     // A text colour alone is read against the page background, at the top of the page.
     s = page([text('n_t', undefined, { base: { color: ACCENT } })]);
     expect(contrast(s).map((d) => d.message.match(/has ([\d.]+):1/)?.[1])).toEqual(['1.10']);
     // The text's own background is what it sits on: a highlight.
-    s = page([el('n_card', { base: { background: { token: 'color.inverse' }, color: ACCENT } }, ['n_t']), text('n_t', undefined, { base: { background: CARD } })]);
+    s = page([
+      el('n_card', { base: { background: { token: 'color.inverse' }, color: ACCENT } }, ['n_t']),
+      text('n_t', undefined, { base: { background: CARD } })
+    ]);
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_t']);
     // A card with no colour of its own keeps the colour around it: the theme's ink on a dark card.
     s = page([el('n_card', { base: { background: { token: 'color.inverse' } } }, ['n_t']), text('n_t')]);
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_t']);
     // Positioned or moved away from its card, the text may be over anything: not measured.
-    s = page([el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_t']), text('n_t', undefined, { base: { position: 'absolute' } })]);
+    s = page([
+      el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_t']),
+      text('n_t', undefined, { base: { position: 'absolute' } })
+    ]);
     expect(contrast(s)).toEqual([]);
     // An inset shadow paints over the card's background.
     s = page([el('n_card', { base: { background: CARD, color: ACCENT, shadow: 'inset 0 0 0 1000px #000' } }, ['n_t']), text('n_t')]);
@@ -147,7 +174,9 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     expect(contrast(s)).toEqual([]);
     s.tokens.colorSchemeMode = 'toggle';
     s.tokens.darkOverrides = { 'color.surface': '#1a1b19', 'color.text': '#222322' };
-    expect(contrast(s).map((d) => d.message.replace(/^[^:]+: /, '').slice(0, 65))).toEqual(['In the dark palette, the text “Fresh bread every morning” is hard']);
+    expect(contrast(s).map((d) => d.message.replace(/^[^:]+: /, '').slice(0, 65))).toEqual([
+      'In the dark palette, the text “Fresh bread every morning” is hard'
+    ]);
     // A dark palette visitors never see is not.
     s.tokens.colorSchemeMode = 'single';
     expect(contrast(s)).toEqual([]);
@@ -155,21 +184,34 @@ describe('text whose own colours disappear into its background (#1489)', () => {
 
   it('lays a see-through colour over what is beneath it, and measures text that may be large against 3:1', () => {
     // Ink at 10% over the card is nearly the card: ink on it reads well (ink at full strength would be ink on ink).
-    let s = page([el('n_card', { base: { background: CARD } }, ['n_tint']), el('n_tint', { base: { background: { token: 'color.text', alpha: 0.1 } } }, ['n_t']), text('n_t', undefined, { base: { color: INK } })]);
+    let s = page([
+      el('n_card', { base: { background: CARD } }, ['n_tint']),
+      el('n_tint', { base: { background: { token: 'color.text', alpha: 0.1 } } }, ['n_t']),
+      text('n_t', undefined, { base: { color: INK } })
+    ]);
     expect(contrast(s)).toEqual([]);
     expect(contrast(setStyle(s, 'n_tint', 'base', 'background', INK)).map((d) => d.nodeId)).toEqual(['n_t']);
     // Muted text a touch too light: 3.5:1 fails body text and passes a heading.
     s = fresh();
     s.tokens.overrides['color.muted'] = '#8a8a86';
-    s = page([el('n_card', { base: { background: CARD, color: { token: 'color.muted' } } }, ['n_p', 'n_h']), text('n_p'), text('n_h', 'Big news', undefined, { tag: 'h2' })], s);
+    s = page(
+      [
+        el('n_card', { base: { background: CARD, color: { token: 'color.muted' } } }, ['n_p', 'n_h']),
+        text('n_p'),
+        text('n_h', 'Big news', undefined, { tag: 'h2' })
+      ],
+      s
+    );
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_p']);
     // Body text at a large size needs only 3:1 too, as does one a large text style sizes.
     expect(contrast(setStyle(s, 'n_p', 'base', 'fontSize', '28px'))).toEqual([]);
     expect(contrast(setStyle(s, 'n_p', 'base', 'textStyle', { token: 'text.h1' }))).toEqual([]);
     // A text style at one size and a font size at another: which wins there is not read, so 3:1 is the bar.
-    expect(contrast(setStyle(setStyle(s, 'n_p', 'base', 'fontSize', '14px'), 'n_p', 'desktop', 'textStyle', { token: 'text.h1' })).map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])).toEqual([
-      'On phones and tablets'
-    ]);
+    expect(
+      contrast(setStyle(setStyle(s, 'n_p', 'base', 'fontSize', '14px'), 'n_p', 'desktop', 'textStyle', { token: 'text.h1' })).map(
+        (d) => d.message.match(/: (On [a-z ]+),/)?.[1]
+      )
+    ).toEqual(['On phones and tablets']);
     // Where sizes need different minimums, the message gives the higher.
     const mixed = contrast(setStyle(s, 'n_p', 'phone', 'fontSize', '28px'));
     expect(mixed.map((d) => d.message.match(/needs at least ([\d.]+):1/)?.[1])).toEqual(['4.5']);
@@ -189,12 +231,17 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     s = fresh();
     const hiding = section(s);
     hiding.overrides = { container: { base: { hidden: true }, desktop: { hidden: false } } };
-    expect(contrast(page([el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_t']), text('n_t')], s, hiding)).map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])).toEqual(['On desktops']);
+    expect(
+      contrast(page([el('n_card', { base: { background: CARD, color: ACCENT } }, ['n_t']), text('n_t')], s, hiding)).map(
+        (d) => d.message.match(/: (On [a-z ]+),/)?.[1]
+      )
+    ).toEqual(['On desktops']);
     // The theme's own colours alone are its pairs' to check, however they read.
     s = fresh();
     s.tokens.overrides['color.text'] = '#f8f8f4';
     expect(contrast(page([el('n_box', undefined, ['n_t']), text('n_t')], s))).toEqual([]);
-    const failing = (styles: ResponsiveStyles) => contrast(page([el('n_card', { base: { background: CARD, color: ACCENT }, ...styles }, ['n_t']), text('n_t')]));
+    const failing = (styles: ResponsiveStyles) =>
+      contrast(page([el('n_card', { base: { background: CARD, color: ACCENT }, ...styles }, ['n_t']), text('n_t')]));
     expect(failing({})).toHaveLength(1);
     // Custom CSS that may paint is read only where it applies.
     expect(failing({ desktop: { customCss: 'color: black;' } })[0].message).toMatch(/: On phones and tablets, /);
@@ -206,16 +253,32 @@ describe('text whose own colours disappear into its background (#1489)', () => {
     // Hover styles are not read.
     expect(failing({ 'base:hover': { color: INK } } as ResponsiveStyles)).toHaveLength(1);
     // A colour this can't read.
-    expect(contrast(page([el('n_card', { base: { background: 'linear-gradient(#fff, #eee)', color: ACCENT } }, ['n_t']), text('n_t')]))).toEqual([]);
+    expect(
+      contrast(page([el('n_card', { base: { background: 'linear-gradient(#fff, #eee)', color: ACCENT } }, ['n_t']), text('n_t')]))
+    ).toEqual([]);
   });
 
   it('leaves alone text that may not show: empty, bound, conditional, in a collection’s items, or a button', () => {
-    const inCard = (...nodes: GraphNode[]) => contrast(page([el('n_card', { base: { background: CARD, color: ACCENT } }, [nodes[0].id]), ...nodes]));
+    const inCard = (...nodes: GraphNode[]) =>
+      contrast(page([el('n_card', { base: { background: CARD, color: ACCENT } }, [nodes[0].id]), ...nodes]));
     expect(inCard(text('n_t', '  '))).toEqual([]);
-    expect(inCard({ id: 'n_b', kind: 'link', link: { type: 'url', href: 'https://example.com' }, label: 'Order', appearance: 'primary' } as unknown as GraphNode)).toEqual([]);
+    expect(
+      inCard({
+        id: 'n_b',
+        kind: 'link',
+        link: { type: 'url', href: 'https://example.com' },
+        label: 'Order',
+        appearance: 'primary'
+      } as unknown as GraphNode)
+    ).toEqual([]);
     expect(inCard(text('n_t', undefined, undefined, { when: { $entry: 'title' } } as never))).toEqual([]);
     expect(inCard(text('n_t', undefined, undefined, { unless: { $entry: 'title' } } as never))).toEqual([]);
-    expect(inCard({ id: 'n_loop', kind: 'repeat', list: { $query: { collection: 'posts' } }, children: ['n_t'] } as unknown as GraphNode, text('n_t'))).toEqual([]);
+    expect(
+      inCard(
+        { id: 'n_loop', kind: 'repeat', list: { $query: { collection: 'posts' } }, children: ['n_t'] } as unknown as GraphNode,
+        text('n_t')
+      )
+    ).toEqual([]);
     expect(inCard(text('n_t', { $entry: 'title' } as never))).toEqual([]);
     expect(inCard(text('n_t'))).toHaveLength(1);
   });
@@ -234,7 +297,15 @@ describe('text whose own colours disappear into its background (#1489)', () => {
 
 describe('text over a background picture (#1489)', () => {
   const photo = (scrim?: string, color: unknown = INK) =>
-    page([el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', ...(scrim ? { scrim } : {}) }, color } as never }, ['n_t']), text('n_t', 'Open late')], withPhoto(fresh()));
+    page(
+      [
+        el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', ...(scrim ? { scrim } : {}) }, color } as never }, [
+          'n_t'
+        ]),
+        text('n_t', 'Open late')
+      ],
+      withPhoto(fresh())
+    );
 
   it('is a warning that it needs checking when the picture has no overlay', () => {
     const s = photo();
@@ -245,25 +316,53 @@ describe('text over a background picture (#1489)', () => {
       `${home(s).title}: The text “Open late” sits on a background picture with no overlay, so its contrast can’t be measured, and text is hard to read wherever the picture is close to its color. Add an overlay to the picture (Darken, say), or check that the text reads well across it.`
     );
     // Even with the theme's own text colour on it.
-    expect(contrast(page([el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_t']), text('n_t')], withPhoto(fresh()))).map((d) => d.code)).toEqual([UNVERIFIED]);
+    expect(
+      contrast(
+        page([el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_t']), text('n_t')], withPhoto(fresh()))
+      ).map((d) => d.code)
+    ).toEqual([UNVERIFIED]);
     // A card on the picture covers it; a nearly opaque one is measured over every colour the picture may have.
     const onCard = (background: unknown, color: unknown = INK) =>
-      contrast(page([el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_card']), el('n_card', { base: { background, color } as never }, ['n_t']), text('n_t')], withPhoto(fresh())));
+      contrast(
+        page(
+          [
+            el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_card']),
+            el('n_card', { base: { background, color } as never }, ['n_t']),
+            text('n_t')
+          ],
+          withPhoto(fresh())
+        )
+      );
     expect(onCard(CARD)).toEqual([]);
     expect(onCard('rgb(0 0 0 / 95%)', '#ffffff')).toEqual([]);
     expect(onCard('rgb(0 0 0 / 40%)', '#ffffff').map((d) => d.code)).toEqual([UNVERIFIED]);
     // A transparent card over it leaves the picture unmeasured.
     expect(onCard('transparent').map((d) => d.message.includes('with no overlay'))).toEqual([true]);
     // The card's own colour sits under its picture, which still needs checking.
-    expect(contrast(page([el('n_hero', { base: { background: '#000000', backgroundImage: { assetId: 'as_dark' }, color: '#ffffff' } as never }, ['n_t']), text('n_t')], withPhoto(fresh()))).map((d) => d.code)).toEqual([UNVERIFIED]);
+    expect(
+      contrast(
+        page(
+          [
+            el('n_hero', { base: { background: '#000000', backgroundImage: { assetId: 'as_dark' }, color: '#ffffff' } as never }, ['n_t']),
+            text('n_t')
+          ],
+          withPhoto(fresh())
+        )
+      ).map((d) => d.code)
+    ).toEqual([UNVERIFIED]);
     // A picture the site can't show (a file it can't serve) paints nothing.
     const broken = withPhoto(fresh());
     broken.assets.assets.as_dark.file = 'static/assets/night photo.jpg';
-    expect(contrast(page([el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_t']), text('n_t')], broken))).toEqual([]);
+    expect(
+      contrast(page([el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_t']), text('n_t')], broken))
+    ).toEqual([]);
     // Nor does one on desktops that the site can't show: the picture set for every size may still be there, under its overlay.
     const both = withPhoto(fresh());
     both.assets.assets.as_bad = { ...both.assets.assets.as_dark, id: 'as_bad', file: 'static/assets/bad name.jpg' };
-    const hero = { base: { background: '#ffffff', color: '#ffffff', backgroundImage: { assetId: 'as_dark', scrim: '#000000' } }, desktop: { backgroundImage: { assetId: 'as_bad', scrim: '#000000' } } };
+    const hero = {
+      base: { background: '#ffffff', color: '#ffffff', backgroundImage: { assetId: 'as_dark', scrim: '#000000' } },
+      desktop: { backgroundImage: { assetId: 'as_bad', scrim: '#000000' } }
+    };
     expect(contrast(page([el('n_hero', hero as never, ['n_t']), text('n_t')], both))).toEqual([]);
   });
 
@@ -274,32 +373,65 @@ describe('text over a background picture (#1489)', () => {
     expect(contrast(photo('rgba(0, 0, 0, 0.65)', '#ffffff'))).toEqual([]);
     const [d] = contrast(photo('rgba(0, 0, 0, 0.45)', '#ffffff'));
     expect(d.code).toBe(UNVERIFIED);
-    expect(d.message).toContain('sits on a background picture that shows through the color over it, so where the picture is light it has as little as 3.35:1 contrast, and text this size needs at least 4.5:1.');
+    expect(d.message).toContain(
+      'sits on a background picture that shows through the color over it, so where the picture is light it has as little as 3.35:1 contrast, and text this size needs at least 4.5:1.'
+    );
     // Black text on a light overlay: the picture's dark parts are the ones to check.
     expect(contrast(photo('rgba(255, 255, 255, 0.75)', '#000000'))).toEqual([]);
-    expect(contrast(photo('rgba(255, 255, 255, 0.45)', '#000000'))[0].message).toContain('where the picture is dark it has as little as 4.4');
+    expect(contrast(photo('rgba(255, 255, 255, 0.45)', '#000000'))[0].message).toContain(
+      'where the picture is dark it has as little as 4.4'
+    );
     // Gray text on a light overlay matches some part of any picture, see-through or not.
-    expect(contrast(photo('rgba(0, 0, 0, 0.1)', '#777777'))[0].message).toContain('where the picture is close to the text’s color it has as little as 1.00:1');
-    expect(contrast(photo('rgba(0, 0, 0, 0.1)', 'rgba(119, 119, 119, 0.95)'))[0].message).toContain('where the picture is close to the text’s color it has as little as 1.0');
+    expect(contrast(photo('rgba(0, 0, 0, 0.1)', '#777777'))[0].message).toContain(
+      'where the picture is close to the text’s color it has as little as 1.00:1'
+    );
+    expect(contrast(photo('rgba(0, 0, 0, 0.1)', 'rgba(119, 119, 119, 0.95)'))[0].message).toContain(
+      'where the picture is close to the text’s color it has as little as 1.0'
+    );
     // See-through text is measured over grounds the picture can give: never below what any of them makes.
     expect(contrast(photo('rgba(255, 0, 0, 0.99)', 'rgba(0, 147, 0, 0.5)'))[0].message).toMatch(/as little as 1\.(7|8)\d:1/);
     // A see-through card over a gradient overlay: what shows through can't be measured.
     const overGradient = page(
-      [el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'linear-gradient(#000000, #111111)' } } } as never, ['n_card']), el('n_card', { base: { background: 'rgb(0 0 0 / 40%)', color: '#ffffff' } }, ['n_t']), text('n_t')],
+      [
+        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'linear-gradient(#000000, #111111)' } } } as never, [
+          'n_card'
+        ]),
+        el('n_card', { base: { background: 'rgb(0 0 0 / 40%)', color: '#ffffff' } }, ['n_t']),
+        text('n_t')
+      ],
       withPhoto(fresh())
     );
     expect(contrast(overGradient).map((d) => d.message.includes('with a gradient overlay'))).toEqual([true]);
     // A gradient overlay can't be measured.
-    expect(contrast(photo('linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))', '#ffffff'))[0].message).toContain('with a gradient overlay, so its contrast can’t be measured');
+    expect(contrast(photo('linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))', '#ffffff'))[0].message).toContain(
+      'with a gradient overlay, so its contrast can’t be measured'
+    );
   });
 });
 
 describe('text over a picture whose overlay follows a site colour (#2330)', () => {
   const FADE = 'color-mix(in srgb, var(--so-color-background) 75%, transparent)';
-  const photo = (scrim: string, color: unknown) => page([el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color } as never }, ['n_t']), text('n_t', 'Open late')], withPhoto(fresh()));
+  const photo = (scrim: string, color: unknown) =>
+    page(
+      [
+        el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color } as never }, ['n_t']),
+        text('n_t', 'Open late')
+      ],
+      withPhoto(fresh())
+    );
   /** The picture with this overlay and the site's own text colour, on a site whose visitors can switch to dark. */
   const switchable = (scrim: string) => {
-    const s = page([el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color: { token: 'color.text' } } as never }, ['n_t']), text('n_t', 'Open late')], withPhoto(fresh()));
+    const s = page(
+      [
+        el(
+          'n_hero',
+          { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color: { token: 'color.text' } } as never },
+          ['n_t']
+        ),
+        text('n_t', 'Open late')
+      ],
+      withPhoto(fresh())
+    );
     s.tokens.colorSchemeMode = 'toggle';
     s.tokens.darkOverrides = { 'color.background': '#111111', 'color.text': '#f5f5f5' };
     return s;
@@ -308,14 +440,27 @@ describe('text over a picture whose overlay follows a site colour (#2330)', () =
   it('measures it in each palette, as that palette paints it', () => {
     expect(contrast(switchable(FADE))).toEqual([]);
     // The fixed white overlay it replaces reads in light, and fails once the dark palette turns the text light.
-    expect(contrast(switchable('rgba(255, 255, 255, 0.75)')).map((d) => d.message.replace(/^[^:]+: /, '').slice(0, 19))).toEqual(['In the dark palette']);
+    expect(contrast(switchable('rgba(255, 255, 255, 0.75)')).map((d) => d.message.replace(/^[^:]+: /, '').slice(0, 19))).toEqual([
+      'In the dark palette'
+    ]);
   });
 
   it('mixes as CSS Color 5 does: shares scaled to their total, alpha premultiplied, a total under 100% see-through', () => {
     const tokens = effectiveTokens(fresh());
-    const near = (got: Rgba | null, want: Rgba) => expect(got && [got.r, got.g, got.b, got.a].map((v, i) => Math.abs(v - [want.r, want.g, want.b, want.a][i]) < 0.01)).toEqual([true, true, true, true]);
+    const near = (got: Rgba | null, want: Rgba) =>
+      expect(got && [got.r, got.g, got.b, got.a].map((v, i) => Math.abs(v - [want.r, want.g, want.b, want.a][i]) < 0.01)).toEqual([
+        true,
+        true,
+        true,
+        true
+      ]);
     // 40% and 60% of the half: weights 0.2 and 0.15, red 4/7 and blue 3/7 of the mix, at 0.35 scaled by the 50% total.
-    near(scrimColor('color-mix(in srgb, rgb(255 0 0 / 0.5) 20%, rgb(0 0 255 / 0.25) 30%)', tokens), { r: (255 * 4) / 7, g: 0, b: (255 * 3) / 7, a: 0.175 });
+    near(scrimColor('color-mix(in srgb, rgb(255 0 0 / 0.5) 20%, rgb(0 0 255 / 0.25) 30%)', tokens), {
+      r: (255 * 4) / 7,
+      g: 0,
+      b: (255 * 3) / 7,
+      a: 0.175
+    });
     // A missing share is what the other leaves; two over 100% scale down to it, with no alpha gained.
     near(scrimColor('color-mix(in srgb, #ff0000 0%, #0000ff)', tokens), { r: 0, g: 0, b: 255, a: 1 });
     near(scrimColor('color-mix(in srgb, #ff0000 80%, #0000ff 80%)', tokens), { r: 127.5, g: 0, b: 127.5, a: 1 });
@@ -349,10 +494,18 @@ describe('the check as Project health runs it', () => {
     expect(bodyPaints('main body { background: var(--so-color-background); color: var(--so-color-text); }')).toBe(false);
     expect(bodyPaints('body { color: var(--so-color-text); }')).toBe(false);
     expect(bodyPaints('@media screen { body { background: var(--so-color-background); color: var(--so-color-text); } }')).toBe(false);
-    expect(bodyPaints('body { background: #000 !important; background: var(--so-color-background); color: var(--so-color-text); }')).toBe(false);
-    expect(bodyPaints('body { background: var(--so-color-background); color: var(--so-color-text); @media (prefers-color-scheme: dark) { background: #000; } }')).toBe(false);
+    expect(bodyPaints('body { background: #000 !important; background: var(--so-color-background); color: var(--so-color-text); }')).toBe(
+      false
+    );
+    expect(
+      bodyPaints(
+        'body { background: var(--so-color-background); color: var(--so-color-text); @media (prefers-color-scheme: dark) { background: #000; } }'
+      )
+    ).toBe(false);
     expect(bodyPaints('body { background: var(--so-color-BACKGROUND); color: var(--so-color-text); }')).toBe(false);
-    expect(bodyPaints('body { --label: "x; background: var(--so-color-background)"; background: #000; color: var(--so-color-text); }')).toBe(false);
+    expect(
+      bodyPaints('body { --label: "x; background: var(--so-color-background)"; background: #000; color: var(--so-color-text); }')
+    ).toBe(false);
     // Read in one pass: a long stylesheet with no braces at its end is quick.
     const started = performance.now();
     expect(bodyPaints(`${ok}${'@layer a, b, c;'.repeat(40_000)}`)).toBe(true);
@@ -365,20 +518,25 @@ describe('the check as Project health runs it', () => {
     const rich = (blocks: unknown) => ({ id: 'n_t', kind: 'text', tag: 'div', rich: true, text: blocks }) as unknown as TextNode;
     const card = { base: { background: '#ffffff', color: { token: 'color.muted' } } };
     expect(contrast(page([el('n_card', card, ['n_t']), rich([{ type: 'h3', spans: [{ text: 'Opening hours' }] }])], s))).toEqual([]);
-    expect(contrast(page([el('n_card', card, ['n_t']), rich([{ type: 'p', spans: [{ text: 'Opening hours' }] }])], fresh2(s))).map((d) => d.code)).toEqual([LOW]);
+    expect(
+      contrast(page([el('n_card', card, ['n_t']), rich([{ type: 'p', spans: [{ text: 'Opening hours' }] }])], fresh2(s))).map((d) => d.code)
+    ).toEqual([LOW]);
   });
 
   it('measures an inherited bold weight as unknown once a text style and a size meet', () => {
     const s = fresh();
     s.tokens.overrides['color.muted'] = '#888888';
-    const card = { base: { background: '#ffffff', color: { token: 'color.muted' }, textStyle: { token: 'text.h3' }, fontSize: '24px', fontWeight: '700' } };
+    const card = {
+      base: { background: '#ffffff', color: { token: 'color.muted' }, textStyle: { token: 'text.h3' }, fontSize: '24px', fontWeight: '700' }
+    };
     // #888 on white is 3.54:1: a 20px paragraph that may be bold needs only 3:1.
     expect(contrast(page([el('n_card', card as never, ['n_t']), text('n_t', undefined, { base: { fontSize: '20px' } })], s))).toEqual([]);
   });
 
   it('finds nothing in any starter of any theme', () => {
     for (const theme of listThemes())
-      for (const starter of startersFor(theme.id)) expect(contrast(createStarterState(starter.id, 'Site', false, theme.id)), `${theme.id} ${starter.id}`).toEqual([]);
+      for (const starter of startersFor(theme.id))
+        expect(contrast(createStarterState(starter.id, 'Site', false, theme.id)), `${theme.id} ${starter.id}`).toEqual([]);
   });
 
   it('is advice: kept by the validation cache for pages that did not change, and left out of what a save checks', () => {
@@ -395,7 +553,16 @@ describe('the check as Project health runs it', () => {
     expect(before).toEqual(elementContrastDiagnostics(s)[0]);
     // Another page's content edited: the home page's finding is the very one kept.
     const about = Object.keys(s.pages).find((id) => id !== s.site.homePageId)!;
-    s = apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: about }, nodeId: 'n_other', scope: 'base', property: 'color', value: INK } as EditOperation]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'page', id: about },
+        nodeId: 'n_other',
+        scope: 'base',
+        property: 'color',
+        value: INK
+      } as EditOperation
+    ]);
     expect(low(s)).toBe(before);
     // A site style the text uses changed: worked out again, and gone once readable.
     s = apply(s, [{ type: 'token.set', tokenId: 'color.accent', value: '#14181a' } as EditOperation]);
@@ -424,14 +591,22 @@ describe('text in a placed managed component’s own design (#1893)', () => {
         rootIds: ['d_root'],
         nodes: {
           d_root: el('d_root', { base: { background: '#f6f9ff' } }, ['d_title']),
-          d_title: text('d_title', 'Opening hours', { base: { color: { $prop: 'headingColor' }, fontSize: '16px', fontWeight: '400' } }, { tag: 'h2' })
+          d_title: text(
+            'd_title',
+            'Opening hours',
+            { base: { color: { $prop: 'headingColor' }, fontSize: '16px', fontWeight: '400' } },
+            { tag: 'h2' }
+          )
         }
       }
     } as unknown as ComponentDefinition;
     s.components[def.id] = def;
     return def;
   }
-  const placed = (s: ProjectState, id: string, token: string): InstanceNode => ({ ...makeInstance(managedCard(s), { headingColor: { token } }), id });
+  const placed = (s: ProjectState, id: string, token: string): InstanceNode => ({
+    ...makeInstance(managedCard(s), { headingColor: { token } }),
+    id
+  });
   function issue(): ProjectState {
     const s = fresh();
     s.tokens.overrides['color.accent'] = '#d28226';
@@ -468,7 +643,9 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     // With no colour of its own, the placement shows the property's default: faint here, and named as its control.
     delete (home(s).nodes.n_weak as InstanceNode).props.headingColor;
     (s.components.p_card.properties.headingColor as { default: { token: string } }).default = { token: 'color.accent' };
-    expect(contrast(s).map((d) => [d.nodeId, d.prop, d.message.match(/has ([\d.]+):1/)?.[1]])).toEqual([['n_weak', 'headingColor', '2.86']]);
+    expect(contrast(s).map((d) => [d.nodeId, d.prop, d.message.match(/has ([\d.]+):1/)?.[1]])).toEqual([
+      ['n_weak', 'headingColor', '2.86']
+    ]);
     // A readable default is fine.
     (s.components.p_card.properties.headingColor as { default: { token: string } }).default = { token: 'color.text' };
     expect(contrast(s)).toEqual([]);
@@ -482,7 +659,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(found[1].prop).toBeUndefined();
     expect(found[1].message).toMatch(/Choose a text color or a background that stands further apart\.$/);
     // Its row leads to that colour, in the Style of the part it is set on (#2150).
-    expect(destinationForDiagnostic(s, found[1])).toEqual({ kind: 'style', owner: owner(s), nodeId: 'n_strong', partId: 'title', prop: 'color' });
+    expect(destinationForDiagnostic(s, found[1])).toEqual({
+      kind: 'style',
+      owner: owner(s),
+      nodeId: 'n_strong',
+      partId: 'title',
+      prop: 'color'
+    });
   });
 
   it('points to the background’s property when that is what the placement chose', () => {
@@ -505,7 +688,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     const s = fresh();
     s.tokens.overrides['color.accent'] = '#d28226';
     const def = managedCard(s);
-    def.properties.notes = { type: 'list', label: 'Notes', itemLabel: 'Note', fields: { words: { type: 'string', label: 'Words', default: '' } }, default: [] } as never;
+    def.properties.notes = {
+      type: 'list',
+      label: 'Notes',
+      itemLabel: 'Note',
+      fields: { words: { type: 'string', label: 'Words', default: '' } },
+      default: []
+    } as never;
     def.properties.showNotes = { type: 'boolean', label: 'Show notes', default: true } as never;
     def.parts = { note: { nodeId: 'd_note', label: 'Note' } } as never;
     Object.assign(def.tree!.nodes, {
@@ -530,7 +719,11 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(found[0].message).toContain('The text “Closed Mondays” in “Notice card”');
     // Reordered, the items keep their findings.
     (home(s).nodes.n_notes as InstanceNode).props.notes = [...(inst.props.notes as unknown[])].reverse();
-    expect(contrast(s).map((d) => d.site).sort()).toEqual(sites);
+    expect(
+      contrast(s)
+        .map((d) => d.site)
+        .sort()
+    ).toEqual(sites);
     // Its own colour is the design's, not a property's: nothing to point to but the placement.
     expect(found[0].prop).toBeUndefined();
     // A theme rule naming the class the first item's own styles give it may repaint it: not measured.
@@ -538,7 +731,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(contrast(s)).toHaveLength(2);
     const packs = listThemes();
     const theme = getTheme(s.site.themeId);
-    registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n.${itemOverrideClass('n_notes', 'note', 'i1')} { color: #111 !important; }` } : p)));
+    registerPacks(
+      packs.map((p) =>
+        p.id === theme.id
+          ? { ...p, baseCss: `${p.baseCss}\n.${itemOverrideClass('n_notes', 'note', 'i1')} { color: #111 !important; }` }
+          : p
+      )
+    );
     try {
       expect(contrast(s).map((d) => d.site)).toEqual([sites[1]]);
     } finally {
@@ -587,7 +786,9 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     const packs = listThemes();
     const s = issue();
     const theme = getTheme(s.site.themeId);
-    registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n.${CARD_CLASS}__d_title { color: #111 !important; }` } : p)));
+    registerPacks(
+      packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n.${CARD_CLASS}__d_title { color: #111 !important; }` } : p))
+    );
     try {
       expect(contrast(s)).toEqual([]);
     } finally {
@@ -622,7 +823,10 @@ describe('text in a placed managed component’s own design (#1893)', () => {
       size: {
         label: 'Size',
         default: 'large',
-        options: { large: { label: 'Large', styles: { d_title: { base: { letterSpacing: '0' } } } }, small: { label: 'Small', styles: { d_title: { base: { letterSpacing: '1px' } } } } }
+        options: {
+          large: { label: 'Large', styles: { d_title: { base: { letterSpacing: '0' } } } },
+          small: { label: 'Small', styles: { d_title: { base: { letterSpacing: '1px' } } } }
+        }
       }
     } as never;
     (home(s).nodes.n_weak as InstanceNode).variants = { size: 'small' };
@@ -635,9 +839,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
         registerPacks(packs);
       }
     };
-    withRule(`[class^="${CARD_CLASS}__d_title ${CARD_CLASS}--size-small"] { color: #111 !important; }`, () => expect(contrast(s)).toEqual([]));
+    withRule(`[class^="${CARD_CLASS}__d_title ${CARD_CLASS}--size-small"] { color: #111 !important; }`, () =>
+      expect(contrast(s)).toEqual([])
+    );
     // The default option's class is not the one it carries.
-    withRule(`[class^="${CARD_CLASS}__d_title ${CARD_CLASS}--size-large"] { color: #111 !important; }`, () => expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']));
+    withRule(`[class^="${CARD_CLASS}__d_title ${CARD_CLASS}--size-large"] { color: #111 !important; }`, () =>
+      expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak'])
+    );
     expect(contrast(s)).toHaveLength(1);
   });
 
@@ -646,7 +854,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     const def = managedCard(s);
     def.slots = { content: { label: 'Content' } } as never;
     const inner = { ...structuredClone(def), id: 'p_inner', componentId: 'p_inner', name: 'Inner' } as ComponentDefinition;
-    inner.tree = { rootIds: ['i_root'], nodes: { i_root: el('i_root', undefined, ['i_slot']), i_slot: { id: 'i_slot', kind: 'slot', slot: 'content', when: { $prop: 'show' } } as never } };
+    inner.tree = {
+      rootIds: ['i_root'],
+      nodes: {
+        i_root: el('i_root', undefined, ['i_slot']),
+        i_slot: { id: 'i_slot', kind: 'slot', slot: 'content', when: { $prop: 'show' } } as never
+      }
+    };
     inner.properties = { show: { type: 'boolean', label: 'Show', default: false } } as never;
     s.components.p_inner = inner;
     // The outer design hands its slot on to the inner component, which never shows it.
@@ -699,7 +913,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     // A paragraph at the theme's own size, which a rule this can't read makes bold, may be large text.
     s = issue();
     s.tokens.overrides['color.brand'] = '#888888';
-    s.components.p_card.tree!.nodes.d_title = { ...title, rich: false, tag: 'p', text: 'Opening hours', styles: { base: { color: { $prop: 'headingColor' } } } } as never;
+    s.components.p_card.tree!.nodes.d_title = {
+      ...title,
+      rich: false,
+      tag: 'p',
+      text: 'Opening hours',
+      styles: { base: { color: { $prop: 'headingColor' } } }
+    } as never;
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
     s.site.globalCss = `.${CARD_CLASS}__d_title { font-weight: 700 !important; }`;
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
@@ -750,7 +970,11 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     s = white();
     s.site.shell.footer.nodes.n_f = text('n_f', undefined, { base: { color: '#ffffff' } });
     s.site.shell.footer.rootIds.push('n_f');
-    expect(contrast(s).map((d) => d.nodeId).sort()).toEqual(['n_f', 'n_t']);
+    expect(
+      contrast(s)
+        .map((d) => d.nodeId)
+        .sort()
+    ).toEqual(['n_f', 'n_t']);
     s.site.globalCss = 'main { background: #eee; }';
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_f']);
   });
@@ -768,7 +992,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     s = issue();
     s.tokens.overrides['color.brand'] = '#888888';
     const rich = (strong: boolean) =>
-      ({ ...title, rich: true, tag: 'div', text: [{ type: 'p', spans: [{ text: 'Opening hours', ...(strong ? { strong: true } : {}) }] }], styles: { base: { color: { $prop: 'headingColor' }, fontSize: '20px' } } }) as never;
+      ({
+        ...title,
+        rich: true,
+        tag: 'div',
+        text: [{ type: 'p', spans: [{ text: 'Opening hours', ...(strong ? { strong: true } : {}) }] }],
+        styles: { base: { color: { $prop: 'headingColor' }, fontSize: '20px' } }
+      }) as never;
     s.components.p_card.tree!.nodes.d_title = rich(false);
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
     s.components.p_card.tree!.nodes.d_title = rich(true);
@@ -818,7 +1048,10 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     const outer = s.components.p_card;
     const holder = structuredClone(outer);
     Object.assign(holder, { id: 'p_holder', componentId: 'p_holder', name: 'Holder', slots: { content: { label: 'Content' } } });
-    holder.tree!.nodes = { h_root: el('h_root', { base: { color: { $prop: 'headingColor' } } }, ['h_slot']) as never, h_slot: { id: 'h_slot', kind: 'slot', slot: 'content' } as never };
+    holder.tree!.nodes = {
+      h_root: el('h_root', { base: { color: { $prop: 'headingColor' } } }, ['h_slot']) as never,
+      h_slot: { id: 'h_slot', kind: 'slot', slot: 'content' } as never
+    };
     holder.tree!.rootIds = ['h_root'];
     s.components.p_holder = holder;
     // The inner card's heading takes the holder's colour, on its own pale background.
@@ -881,8 +1114,14 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     home(s).rootIds.push(id);
     return s;
   };
-  const partStyle = (s: ProjectState, partId: string, property: string, value: unknown, nodeId = 'n_sec', extra: Record<string, unknown> = {}) =>
-    apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId, partId, scope: 'base', property, value, ...extra } as EditOperation]);
+  const partStyle = (
+    s: ProjectState,
+    partId: string,
+    property: string,
+    value: unknown,
+    nodeId = 'n_sec',
+    extra: Record<string, unknown> = {}
+  ) => apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId, partId, scope: 'base', property, value, ...extra } as EditOperation]);
   const found = (s: ProjectState) => contrast(s).map((d) => [d.code, d.nodeId, JSON.parse(d.site!).slice(1)]);
 
   it('measures the Split hero’s heading in the text colour and background set on its section (the issue’s pair)', () => {
@@ -919,7 +1158,8 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     s.tokens.overrides['color.text'] = '#f4f4f4';
     expect(contrast(s)).toEqual([]);
     // The same background, set by the author, is theirs to change: now it is found.
-    const background = s.tokens.overrides['color.background'] ?? getTheme(s.site.themeId).tokens.find((t) => t.id === 'color.background')!.value;
+    const background =
+      s.tokens.overrides['color.background'] ?? getTheme(s.site.themeId).tokens.find((t) => t.id === 'color.background')!.value;
     expect(found(partStyle(s, 'root', 'background', background))).toEqual([[LOW, 'n_sec', ['hero__heading', 'low']]]);
     // A panel that paints its own text and background covers what the author set around it: its theme pair is not theirs.
     const cta = place(fresh(), 'cta.banner');
@@ -950,7 +1190,9 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     s.tokens.darkOverrides!['color.on-inverse'] = '#f4f4f4';
     // Dark On inverse reads on white in the light palette; the dark palette's light one does not. Its supporting text is
     // faded there, so only the heading is measured.
-    expect(contrast(s).map((d) => [JSON.parse(d.site!)[1], d.message.match(/: (In the [a-z]+ palette)/)?.[1]])).toEqual([['hero__heading', 'In the dark palette']]);
+    expect(contrast(s).map((d) => [JSON.parse(d.site!)[1], d.message.match(/: (In the [a-z]+ palette)/)?.[1]])).toEqual([
+      ['hero__heading', 'In the dark palette']
+    ]);
     // Without the white background, the dark band's own colours are the theme's pairs' to check.
     (home(s).nodes.n_sec as InstanceNode).overrides = {};
     expect(contrast(s)).toEqual([]);
@@ -968,12 +1210,26 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     expect(contrast(s)).toEqual([]);
     // Hidden on phones, it is read on the other sizes only.
     s = partStyle(s, 'container', 'background', '#ffffff', sec);
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: sec, partId: 'container', scope: 'phone', property: 'hidden', value: true } as EditOperation]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: sec,
+        partId: 'container',
+        scope: 'phone',
+        property: 'hidden',
+        value: true
+      } as EditOperation
+    ]);
     expect(contrast(s).map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])).toEqual(['On tablets and desktops']);
 
     // A Split layout: each column's content sits on that column's own background.
     s = fresh();
-    const split = { ...makeInstance(s.components[installComponent(s, 'layout.split')], {}), id: 'n_split', slots: { primary: ['n_a'], secondary: ['n_b'] } } as InstanceNode;
+    const split = {
+      ...makeInstance(s.components[installComponent(s, 'layout.split')], {}),
+      id: 'n_split',
+      slots: { primary: ['n_a'], secondary: ['n_b'] }
+    } as InstanceNode;
     home(s).nodes.n_split = split;
     home(s).nodes.n_a = text('n_a', 'Left column');
     home(s).nodes.n_b = text('n_b', 'Right column');
@@ -992,7 +1248,11 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     // A column with no background of its own shows the section's; pinned beside the other column from tablet up, what
     // is behind it there is not known.
     s = fresh();
-    home(s).nodes.n_split = { ...split, definitionId: installComponent(s, 'layout.split'), overrides: { root: { base: { background: '#ffffff', color: '#eeeeee' } } } } as InstanceNode;
+    home(s).nodes.n_split = {
+      ...split,
+      definitionId: installComponent(s, 'layout.split'),
+      overrides: { root: { base: { background: '#ffffff', color: '#eeeeee' } } }
+    } as InstanceNode;
     home(s).nodes.n_a = text('n_a', 'Left column');
     home(s).nodes.n_b = text('n_b', 'Right column');
     home(s).rootIds.push('n_split');
@@ -1025,7 +1285,10 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     expect(items.length).toBeGreaterThan(1);
     s.tokens.overrides['color.text'] = '#202020';
     s = partStyle(s, 'card', 'background', '#262626');
-    const fields = (st: ProjectState, cls: string) => found(st).filter((f) => f[2][0] === cls).map((f) => f[2][1]);
+    const fields = (st: ProjectState, cls: string) =>
+      found(st)
+        .filter((f) => f[2][0] === cls)
+        .map((f) => f[2][1]);
     expect(fields(s, 'features__title')).toEqual(items.map((id) => [id]));
     // Each description too, in its own muted colour.
     expect(fields(s, 'features__text')).toEqual(items.map((id) => [id]));
@@ -1036,20 +1299,52 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     // With no items of its own, the placement shows the definition's.
     const bare = structuredClone(s);
     delete (home(bare).nodes.n_sec as InstanceNode).props.items;
-    expect(fields(bare, 'features__title')).toHaveLength((bare.components[(home(bare).nodes.n_sec as InstanceNode).definitionId].properties.items.default as unknown[]).length);
+    expect(fields(bare, 'features__title')).toHaveLength(
+      (bare.components[(home(bare).nodes.n_sec as InstanceNode).definitionId].properties.items.default as unknown[]).length
+    );
     s = partStyle(s, 'card', 'background', '#ffffff');
     expect(contrast(s)).toEqual([]);
     s = partStyle(s, 'card', 'background', '#262626', 'n_sec', { itemId: items[1] });
     expect(found(s).filter((f) => f[2][0] === 'features__title')).toEqual([[LOW, 'n_sec', ['features__title', [items[1]], 'low']]]);
     // On phones only, one card's own background: found there alone.
     s = partStyle(s, 'card', 'background', '#ffffff', 'n_sec', { itemId: items[1] });
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_sec', partId: 'card', itemId: items[1], scope: 'phone', property: 'background', value: '#262626' } as EditOperation]);
-    expect(contrast(s).filter((d) => JSON.parse(d.site!)[1] === 'features__title').map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])).toEqual(['On phones']);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: 'n_sec',
+        partId: 'card',
+        itemId: items[1],
+        scope: 'phone',
+        property: 'background',
+        value: '#262626'
+      } as EditOperation
+    ]);
+    expect(
+      contrast(s)
+        .filter((d) => JSON.parse(d.site!)[1] === 'features__title')
+        .map((d) => d.message.match(/: (On [a-z ]+),/)?.[1])
+    ).toEqual(['On phones']);
     // Every card hidden but one, shown again on phones with a dark background of its own: read there.
     s = partStyle(s, 'card', 'hidden', true);
     expect(contrast(s)).toEqual([]);
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_sec', partId: 'card', itemId: items[1], scope: 'phone', property: 'hidden', value: false } as EditOperation]);
-    expect(contrast(s).filter((d) => JSON.parse(d.site!)[1] === 'features__title').map((d) => [JSON.parse(d.site!)[2], d.message.match(/: (On [a-z ]+),/)?.[1]])).toEqual([[[items[1]], 'On phones']]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: 'n_sec',
+        partId: 'card',
+        itemId: items[1],
+        scope: 'phone',
+        property: 'hidden',
+        value: false
+      } as EditOperation
+    ]);
+    expect(
+      contrast(s)
+        .filter((d) => JSON.parse(d.site!)[1] === 'features__title')
+        .map((d) => [JSON.parse(d.site!)[2], d.message.match(/: (On [a-z ]+),/)?.[1]])
+    ).toEqual([[[items[1]], 'On phones']]);
 
     // The Text section's rich body in a colour of its own on the section's background.
     s = partStyle(place(fresh(), 'content.text'), 'body', 'color', '#fdfdfd');
@@ -1081,11 +1376,19 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
 
   it('reads another bundled theme’s section as its release declares it paints, exactly as Foundation’s (#3809)', () => {
     // Its Split hero under a component ID of its own, so nothing keyed by Foundation's IDs reads it.
-    const banner = (c: ComponentDefinition): ComponentDefinition => (c.componentId === 'hero.split' ? { ...c, id: 'acme.banner.split', componentId: 'banner.split', provenance: { ...c.provenance!, componentId: 'banner.split' } } : c);
+    const banner = (c: ComponentDefinition): ComponentDefinition =>
+      c.componentId === 'hero.split'
+        ? { ...c, id: 'acme.banner.split', componentId: 'banner.split', provenance: { ...c.provenance!, componentId: 'banner.split' } }
+        : c;
     const acme = foundationAs('acme', ['hero.split', 'layout.section'], banner);
     beside([acme], () => {
       const foundation = pale(place(fresh(), 'hero.split'));
-      const other = pale(placeDef(fresh(), acme.components.find((c) => c.componentId === 'banner.split')!));
+      const other = pale(
+        placeDef(
+          fresh(),
+          acme.components.find((c) => c.componentId === 'banner.split')!
+        )
+      );
       expect(found(foundation)).toEqual([
         [LOW, 'n_sec', ['hero__heading', 'low']],
         [LOW, 'n_sec', ['hero__lead', 'low']]
@@ -1093,7 +1396,10 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
       expect(found(other)).toEqual(found(foundation));
       expect(contrast(other).map((d) => d.message)).toEqual(contrast(foundation).map((d) => d.message));
       // What is placed in its layouts' slots sits on the band they paint.
-      let s = placeDef(fresh(), acme.components.find((c) => c.componentId === 'layout.section')!);
+      let s = placeDef(
+        fresh(),
+        acme.components.find((c) => c.componentId === 'layout.section')!
+      );
       s = partStyle(s, 'root', 'background', '#ffffff');
       const inner = text('t_inner', 'Pale words', { base: { color: '#eeeeee' } });
       home(s).nodes.t_inner = inner;
@@ -1111,7 +1417,11 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
       const hero = acme.components[0];
       expect(contrast(pale(placeDef(fresh(), hero)))).toHaveLength(2);
       // Its code, or what it declares, changed in the project: whatever it declares, it is its own code's to say.
-      expect(contrast(pale(placeDef(fresh(), { ...hero, source: hero.source!.replace('.hero__heading {', '.hero__heading {\n\t\tcolor: #111;') })))).toEqual([]);
+      expect(
+        contrast(
+          pale(placeDef(fresh(), { ...hero, source: hero.source!.replace('.hero__heading {', '.hero__heading {\n\t\tcolor: #111;') }))
+        )
+      ).toEqual([]);
       expect(contrast(pale(placeDef(fresh(), { ...hero, paint: { ...hero.paint!, children: [] } })))).toEqual([]);
     });
   });

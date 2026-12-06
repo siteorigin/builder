@@ -8,12 +8,30 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { droppedLinksText, sourceDocProblem } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
-import { converterTemplate, detachOps, draftSecretNames, freeSourceId, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
+import {
+  converterTemplate,
+  detachOps,
+  draftSecretNames,
+  freeSourceId,
+  kindChange,
+  possessive,
+  sourceDraft,
+  sourceForm,
+  sourceOfCollection,
+  syncSummary
+} from '../../src/renderer/src/lib/sources';
 import { converterProblems } from '../../src/main/sources/converter';
 
 function project() {
   return applyOperations(createStarterState('blank', 'Forms', false), [
-    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role', default: '' } } } as EditOperation
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      pages: { detail: false, archive: false },
+      fields: { role: { type: 'string', label: 'Role', default: '' } }
+    } as EditOperation
   ]).state;
 }
 
@@ -21,7 +39,14 @@ describe('the Connect dialog’s settings', () => {
   it('make a REST source with its headers, pages and mapping, and read back into the same form', () => {
     const state = project();
     const form = sourceForm(state, state.collections.team.settings, undefined);
-    expect(form).toMatchObject({ sourceId: 'team', name: 'Team source', adapter: 'rest', shape: 'mapping', removal: 'unpublish', converter: converterTemplate(state.collections.team.settings) });
+    expect(form).toMatchObject({
+      sourceId: 'team',
+      name: 'Team source',
+      adapter: 'rest',
+      shape: 'mapping',
+      removal: 'unpublish',
+      converter: converterTemplate(state.collections.team.settings)
+    });
     const draft = sourceDraft(
       {
         ...form,
@@ -45,7 +70,12 @@ describe('the Connect dialog’s settings', () => {
       name: 'Team source',
       adapter: 'rest',
       collectionId: 'team',
-      config: { url: 'https://api.example/team', headers: { Authorization: 'Bearer ${secret:team-token}' }, itemsPath: 'data.items', pagination: { type: 'page', param: 'page', size: 50, sizeParam: 'per_page' } },
+      config: {
+        url: 'https://api.example/team',
+        headers: { Authorization: 'Bearer ${secret:team-token}' },
+        itemsPath: 'data.items',
+        pagination: { type: 'page', param: 'page', size: 50, sizeParam: 'per_page' }
+      },
       mapping: { title: 'fields.fullName', featuredImageUrl: 'fields.avatar.url', values: { role: 'fields.jobTitle' } },
       removal: 'keep'
     });
@@ -61,11 +91,45 @@ describe('the Connect dialog’s settings', () => {
     const state = project();
     const form = sourceForm(state, state.collections.team.settings, undefined);
     const draft = sourceDraft(
-      { ...form, adapter: 'sanity', projectId: 'abc123', dataset: 'production', groq: '*[_type == "post"]', bodyFormat: 'portabletext', mapping: { body: 'content', 'terms.categories': ' categories ', 'terms.tags': '', seoTitle: 'seo.title', description: 'seo.summary', canonical: 'seo.canonical', noindex: 'seo.hidden' } },
+      {
+        ...form,
+        adapter: 'sanity',
+        projectId: 'abc123',
+        dataset: 'production',
+        groq: '*[_type == "post"]',
+        bodyFormat: 'portabletext',
+        mapping: {
+          body: 'content',
+          'terms.categories': ' categories ',
+          'terms.tags': '',
+          seoTitle: 'seo.title',
+          description: 'seo.summary',
+          canonical: 'seo.canonical',
+          noindex: 'seo.hidden'
+        }
+      },
       'team'
     );
-    expect(draft).toMatchObject({ mapping: { body: 'content', bodyFormat: 'portabletext', seoTitle: 'seo.title', description: 'seo.summary', canonical: 'seo.canonical', noindex: 'seo.hidden', terms: { categories: 'categories' } } });
-    expect(typeof draft !== 'string' && Object.keys(draft.mapping ?? {}).sort()).toEqual(['body', 'bodyFormat', 'canonical', 'description', 'noindex', 'seoTitle', 'terms']);
+    expect(draft).toMatchObject({
+      mapping: {
+        body: 'content',
+        bodyFormat: 'portabletext',
+        seoTitle: 'seo.title',
+        description: 'seo.summary',
+        canonical: 'seo.canonical',
+        noindex: 'seo.hidden',
+        terms: { categories: 'categories' }
+      }
+    });
+    expect(typeof draft !== 'string' && Object.keys(draft.mapping ?? {}).sort()).toEqual([
+      'body',
+      'bodyFormat',
+      'canonical',
+      'description',
+      'noindex',
+      'seoTitle',
+      'terms'
+    ]);
     if (typeof draft === 'string') return;
     const saved = applyOperations(state, [{ ...draft, type: 'source.upsert' } as EditOperation]).state;
     expect(sourceDocProblem(saved.sources!.team, 'team')).toBeNull();
@@ -77,50 +141,109 @@ describe('the Connect dialog’s settings', () => {
   it('keep a first page numbered 0, and every setting they do not show, when a source is changed', () => {
     const state = project();
     const form = sourceForm(state, state.collections.team.settings, undefined);
-    const zero = sourceDraft({ ...form, url: 'https://api.example/team', paging: 'page', pageParam: 'p', pageSize: '20', pageStart: '0' }, 'team');
+    const zero = sourceDraft(
+      { ...form, url: 'https://api.example/team', paging: 'page', pageParam: 'p', pageSize: '20', pageStart: '0' },
+      'team'
+    );
     expect(zero).toMatchObject({ config: { pagination: { type: 'page', param: 'p', size: 20, start: 0 } } });
     if (typeof zero === 'string') return;
     const saved = applyOperations(state, [{ ...zero, type: 'source.upsert' } as EditOperation]).state;
     const renamed = sourceDraft({ ...sourceForm(saved, saved.collections.team.settings, saved.sources!.team), name: 'Renamed' }, 'team');
     expect(renamed).toEqual({ ...zero, name: 'Renamed' });
-    expect(sourceDraft({ ...form, url: 'https://a.example', paging: 'page', pageParam: 'p', pageSize: '20', pageStart: 'one' }, 'team')).toMatch(/whole number/);
+    expect(
+      sourceDraft({ ...form, url: 'https://a.example', paging: 'page', pageParam: 'p', pageSize: '20', pageStart: 'one' }, 'team')
+    ).toMatch(/whole number/);
   });
 
   it('make each kind’s own settings, a converter instead of a mapping, and say what is missing', () => {
     const state = project();
     const form = sourceForm(state, state.collections.team.settings, undefined);
-    expect(sourceDraft({ ...form, adapter: 'sanity', projectId: 'abc', dataset: 'production', groq: '*[_type=="p"]', token: 'sn' }, 'team')).toMatchObject({ config: { projectId: 'abc', dataset: 'production', groq: '*[_type=="p"]', credentials: { token: { $secret: 'sn' } } } });
-    expect(sourceDraft({ ...form, adapter: 'strapi', url: 'https://cms.example', resource: 'articles' }, 'team')).toMatchObject({ config: { url: 'https://cms.example', resource: 'articles' } });
+    expect(
+      sourceDraft({ ...form, adapter: 'sanity', projectId: 'abc', dataset: 'production', groq: '*[_type=="p"]', token: 'sn' }, 'team')
+    ).toMatchObject({
+      config: { projectId: 'abc', dataset: 'production', groq: '*[_type=="p"]', credentials: { token: { $secret: 'sn' } } }
+    });
+    expect(sourceDraft({ ...form, adapter: 'strapi', url: 'https://cms.example', resource: 'articles' }, 'team')).toMatchObject({
+      config: { url: 'https://cms.example', resource: 'articles' }
+    });
     const wp = sourceDraft({ ...form, adapter: 'wordpress', url: 'https://blog.example', token: 'ignored' }, 'team');
     expect(wp).toMatchObject({ config: { url: 'https://blog.example' } });
     expect(wp).not.toHaveProperty('config.credentials');
-    expect(sourceDraft({ ...form, adapter: 'contentful', spaceId: 'sp1', contentType: 'person', token: 'cda' }, 'team')).toMatchObject({ config: { spaceId: 'sp1', contentType: 'person', credentials: { token: { $secret: 'cda' } } } });
-    expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ people { id } }', variables: '{ "first": 5 }' }, 'team')).toMatchObject({ config: { graphql: '{ people { id } }', variables: { first: 5 } } });
-    expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', variables: '[1]' }, 'team')).toBe('The variables are a JSON object: { "first": 50 }.');
-    const named = sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: 'query A { a } query B { b }', operationName: ' B ' }, 'team');
+    expect(sourceDraft({ ...form, adapter: 'contentful', spaceId: 'sp1', contentType: 'person', token: 'cda' }, 'team')).toMatchObject({
+      config: { spaceId: 'sp1', contentType: 'person', credentials: { token: { $secret: 'cda' } } }
+    });
+    expect(
+      sourceDraft(
+        { ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ people { id } }', variables: '{ "first": 5 }' },
+        'team'
+      )
+    ).toMatchObject({ config: { graphql: '{ people { id } }', variables: { first: 5 } } });
+    expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', variables: '[1]' }, 'team')).toBe(
+      'The variables are a JSON object: { "first": 50 }.'
+    );
+    const named = sourceDraft(
+      { ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: 'query A { a } query B { b }', operationName: ' B ' },
+      'team'
+    );
     expect(named).toMatchObject({ config: { operationName: 'B' } });
-    expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', operationName: '  ' }, 'team')).not.toHaveProperty('config.operationName');
-    expect(sourceForm(state, state.collections.team.settings, { adapter: 'graphql', config: { url: 'https://api.example/gql', graphql: '{ a }', operationName: 'B' } } as never).operationName).toBe('B');
+    expect(
+      sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', operationName: '  ' }, 'team')
+    ).not.toHaveProperty('config.operationName');
+    expect(
+      sourceForm(state, state.collections.team.settings, {
+        adapter: 'graphql',
+        config: { url: 'https://api.example/gql', graphql: '{ a }', operationName: 'B' }
+      } as never).operationName
+    ).toBe('B');
     expect(sourceDraft({ ...form, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/where each reply gives the next one/);
     // A GraphQL source pages by cursor only, its variable named with or without its $ (#2168); a REST way of paging
     // left in the form from another kind is no setting of a GraphQL source.
-    const gql = { ...form, adapter: 'graphql' as const, url: 'https://api.example/gql', graphql: 'query($after: String) { posts(after: $after) { nodes { id } } }', itemsPath: 'data.posts.nodes' };
+    const gql = {
+      ...form,
+      adapter: 'graphql' as const,
+      url: 'https://api.example/gql',
+      graphql: 'query($after: String) { posts(after: $after) { nodes { id } } }',
+      itemsPath: 'data.posts.nodes'
+    };
     const cursor = sourceDraft({ ...gql, paging: 'cursor', pageParam: '$after', cursorPath: 'data.posts.pageInfo.endCursor' }, 'team');
-    expect(cursor).toMatchObject({ config: { pagination: { type: 'cursor', param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' } } });
+    expect(cursor).toMatchObject({
+      config: { pagination: { type: 'cursor', param: 'after', cursorPath: 'data.posts.pageInfo.endCursor' } }
+    });
     if (typeof cursor !== 'string') {
       const saved = applyOperations(state, [{ ...cursor, type: 'source.upsert' } as EditOperation]).state;
       expect(sourceDraft(sourceForm(saved, saved.collections.team.settings, saved.sources!.team), 'team')).toEqual(cursor);
     }
     expect(sourceDraft({ ...gql, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/which variable takes the cursor/);
-    expect(sourceDraft({ ...gql, paging: 'cursor', cursorPath: 'data.posts.pageInfo.endCursor' }, 'team')).toMatch(/which variable takes the cursor/);
+    expect(sourceDraft({ ...gql, paging: 'cursor', cursorPath: 'data.posts.pageInfo.endCursor' }, 'team')).toMatch(
+      /which variable takes the cursor/
+    );
     for (const paging of ['page', 'offset', 'nextLink'] as const) {
       const rest = sourceDraft({ ...gql, paging, pageParam: 'p', pageSize: '20' }, 'team');
       expect(rest).toMatchObject({ config: { url: 'https://api.example/gql' } });
       expect(rest).not.toHaveProperty('config.pagination');
     }
     // Another kind of source starts its paging again: a REST query parameter is no GraphQL variable.
-    const restCursor = { ...form, url: 'https://api.example/team', paging: 'cursor' as const, pageParam: 'cursor', pageSizeParam: 'n', pageSize: '20', pageStart: '0', cursorPath: 'meta.next', nextPath: 'links.next' };
-    expect(kindChange(restCursor, 'graphql')).toEqual({ adapter: 'graphql', paging: 'none', pageParam: '', pageSizeParam: '', pageSize: '', pageStart: '', cursorPath: '', nextPath: '' });
+    const restCursor = {
+      ...form,
+      url: 'https://api.example/team',
+      paging: 'cursor' as const,
+      pageParam: 'cursor',
+      pageSizeParam: 'n',
+      pageSize: '20',
+      pageStart: '0',
+      cursorPath: 'meta.next',
+      nextPath: 'links.next'
+    };
+    expect(kindChange(restCursor, 'graphql')).toEqual({
+      adapter: 'graphql',
+      paging: 'none',
+      pageParam: '',
+      pageSizeParam: '',
+      pageSize: '',
+      pageStart: '',
+      cursorPath: '',
+      nextPath: ''
+    });
     expect(kindChange(restCursor, 'rest')).toEqual({});
     expect(sourceDraft({ ...form, name: ' ' }, 'team')).toBe('Give the source a name.');
     const converted = sourceDraft({ ...form, url: 'https://api.example/team', shape: 'converter', mapping: { title: 'x' } }, 'team');
@@ -133,7 +256,9 @@ describe('the Connect dialog’s settings', () => {
   it('give a new source an ID no other source has', () => {
     const state = project();
     expect(freeSourceId(state, 'team')).toBe('team');
-    state.sources = { team: { schemaVersion: 1, id: 'team', name: 'Old', adapter: 'rest', collectionId: 'other', config: { url: 'https://a.example' } } };
+    state.sources = {
+      team: { schemaVersion: 1, id: 'team', name: 'Old', adapter: 'rest', collectionId: 'other', config: { url: 'https://a.example' } }
+    };
     expect(freeSourceId(state, 'team')).toBe('team-2');
     state.sources['team-2'] = { ...state.sources.team, id: 'team-2' };
     expect(freeSourceId(state, 'team')).toBe('team-3');
@@ -143,15 +268,23 @@ describe('the Connect dialog’s settings', () => {
 describe('a sync, and detaching', () => {
   it('says what a sync changed', () => {
     const base = { ok: true as const, revision: 2, created: 0, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 };
-    expect(syncSummary('Team CMS', { ...base, created: 3, images: 1, unchanged: 2 })).toBe('Synced “Team CMS”: 3 added, 1 picture added to the library; 2 unchanged.');
+    expect(syncSummary('Team CMS', { ...base, created: 3, images: 1, unchanged: 2 })).toBe(
+      'Synced “Team CMS”: 3 added, 1 picture added to the library; 2 unchanged.'
+    );
     expect(syncSummary('Team CMS', { ...base, updated: 1, unpublished: 2 })).toBe('Synced “Team CMS”: 1 changed, 2 made drafts.');
     expect(syncSummary('Team CMS', { ...base, unpublished: 1 })).toBe('Synced “Team CMS”: 1 made a draft.');
     expect(syncSummary('Team CMS', { ...base, unpublished: 3 })).toBe('Synced “Team CMS”: 3 made drafts.');
     expect(syncSummary('Team CMS', { ...base, unchanged: 1 })).toBe('“Team CMS” is up to date: 1 entry unchanged.');
     // Only the order changed (#2245); with anything else, what else changed says it.
-    expect(syncSummary('Team CMS', { ...base, unchanged: 3, reordered: true })).toBe('Synced “Team CMS”: its entries now follow the source’s order; 3 unchanged.');
-    expect(syncSummary('Team CMS', { ...base, created: 1, unchanged: 3, reordered: true })).toBe('Synced “Team CMS”: 1 added; 3 unchanged.');
-    expect(syncSummary('Team CMS', { ...base, removed: 2, kept: 1, images: 2 })).toBe('Synced “Team CMS”: 2 deleted, 1 kept that the source no longer has, 2 pictures added to the library.');
+    expect(syncSummary('Team CMS', { ...base, unchanged: 3, reordered: true })).toBe(
+      'Synced “Team CMS”: its entries now follow the source’s order; 3 unchanged.'
+    );
+    expect(syncSummary('Team CMS', { ...base, created: 1, unchanged: 3, reordered: true })).toBe(
+      'Synced “Team CMS”: 1 added; 3 unchanged.'
+    );
+    expect(syncSummary('Team CMS', { ...base, removed: 2, kept: 1, images: 2 })).toBe(
+      'Synced “Team CMS”: 2 deleted, 1 kept that the source no longer has, 2 pictures added to the library.'
+    );
     // Then the links that kept only their words, whether or not the sync changed anything (#1426).
     expect(syncSummary('Old blog', { ...base, unchanged: 4, droppedLinks: { count: 1, records: 1, titles: ['Tickets'] } })).toBe(
       '“Old blog” is up to date: 4 entries unchanged. A link keeps only its words, with no address an entry can keep (in “Tickets”). Change it at the source if it should go somewhere.'
@@ -166,11 +299,19 @@ describe('a sync, and detaching', () => {
 
   it('says which records have links that kept only their words, the rest by how many (#1426)', () => {
     const tail = 'Change them at the source if they should go somewhere.';
-    expect(droppedLinksText({ count: 9, records: 5, titles: ['A', 'B', 'C'] })).toBe(`9 links keep only their words, with no address an entry can keep (in “A”, “B”, “C” and 2 more). ${tail}`);
-    expect(droppedLinksText({ count: 9, records: 4, titles: ['A', 'B', 'C'] })).toBe(`9 links keep only their words, with no address an entry can keep (in “A”, “B”, “C” and 1 more). ${tail}`);
+    expect(droppedLinksText({ count: 9, records: 5, titles: ['A', 'B', 'C'] })).toBe(
+      `9 links keep only their words, with no address an entry can keep (in “A”, “B”, “C” and 2 more). ${tail}`
+    );
+    expect(droppedLinksText({ count: 9, records: 4, titles: ['A', 'B', 'C'] })).toBe(
+      `9 links keep only their words, with no address an entry can keep (in “A”, “B”, “C” and 1 more). ${tail}`
+    );
     // Titles left out (they would spell a secret together): only how many records.
-    expect(droppedLinksText({ count: 2, records: 2, titles: [] })).toBe(`2 links keep only their words, with no address an entry can keep (in 2 records). ${tail}`);
-    expect(droppedLinksText({ count: 1, records: 1, titles: [] })).toBe('A link keeps only its words, with no address an entry can keep (in a record). Change it at the source if it should go somewhere.');
+    expect(droppedLinksText({ count: 2, records: 2, titles: [] })).toBe(
+      `2 links keep only their words, with no address an entry can keep (in 2 records). ${tail}`
+    );
+    expect(droppedLinksText({ count: 1, records: 1, titles: [] })).toBe(
+      'A link keeps only its words, with no address an entry can keep (in a record). Change it at the source if it should go somewhere.'
+    );
     // A converter's are counted only, and need not be in any entry it gives.
     expect(droppedLinksText({ count: 2, records: 0, titles: [] })).toBe(
       'The converter read 2 links with no address an entry can keep, so any entry given them keeps only their words. Change them at the source or in the converter if they should go somewhere.'
@@ -186,7 +327,16 @@ describe('a sync, and detaching', () => {
 
   it('drops the collection’s source and the source’s settings in one step, or only the settings before a first sync', () => {
     const state = project();
-    state.sources = { 'team-cms': { schemaVersion: 1, id: 'team-cms', name: 'Team CMS', adapter: 'rest', collectionId: 'team', config: { url: 'https://a.example' } } };
+    state.sources = {
+      'team-cms': {
+        schemaVersion: 1,
+        id: 'team-cms',
+        name: 'Team CMS',
+        adapter: 'rest',
+        collectionId: 'team',
+        config: { url: 'https://a.example' }
+      }
+    };
     expect(detachOps(state, 'team')).toEqual([{ type: 'source.remove', sourceId: 'team-cms' }]);
     state.collections.team.settings.sourceId = 'team-cms';
     expect(detachOps(state, 'team')).toEqual([

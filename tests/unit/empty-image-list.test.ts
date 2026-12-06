@@ -26,7 +26,9 @@ const EDITOR_ONLY = /so_editing|so-list-empty|data-so-list-empty|data-so-editor-
 function withSection(componentId: string, prop: string, rows?: Array<Record<string, unknown>>): { s: ProjectState; file: string } {
   const start = createStarterState('blank', 'Lists', false);
   const owner = { kind: 'page' as const, id: start.site.homePageId };
-  const r = applyOperations(start, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId, ...(rows ? { props: { [prop]: rows } } : {}) }]);
+  const r = applyOperations(start, [
+    { type: 'node.insert', owner, parentId: null, index: 0, componentId, ...(rows ? { props: { [prop]: rows } } : {}) }
+  ]);
   const node = r.state.pages[owner.id].nodes[r.results[0].nodeId as string] as InstanceNode;
   return { s: r.state, file: defFile(r.state.components[node.definitionId]) };
 }
@@ -35,7 +37,11 @@ function withSection(componentId: string, prop: string, rows?: Array<Record<stri
 function showsPlaceholder(componentId: string, prop: string, label: string) {
   const { s, file } = withSection(componentId, prop);
   const src = generateProject(s, { instrument: true }).get(file)!;
-  expect(src).toMatch(new RegExp(`\\{:else if so_editing\\}\\s*<div class="so-list-empty" data-so-editor-only="" data-so-list-empty=\\{"${prop}"\\}><strong>\\{"${label}"\\}</strong>`));
+  expect(src).toMatch(
+    new RegExp(
+      `\\{:else if so_editing\\}\\s*<div class="so-list-empty" data-so-editor-only="" data-so-list-empty=\\{"${prop}"\\}><strong>\\{"${label}"\\}</strong>`
+    )
+  );
   expect(src).toContain('Visitors won’t see this box.');
   expect(src.match(/let so_editing = \$state\(false\);/g)).toHaveLength(1);
   expect(() => compile(src, { filename: file, generate: 'client', runes: true })).not.toThrow();
@@ -61,7 +67,8 @@ describe('an empty list of images in Foundation as it ships', () => {
 
     // The release's code has no tree to write the placeholder into, so the editor's copy of its file gains the same
     // branch on the list's own condition, in the section where the list goes (#2334).
-    it(`marks where a ${componentId}'s ${prop} will go in the editor’s preview, only while editing`, () => showsPlaceholder(componentId, prop, label));
+    it(`marks where a ${componentId}'s ${prop} will go in the editor’s preview, only while editing`, () =>
+      showsPlaceholder(componentId, prop, label));
 
     it(`puts a ${componentId}'s placeholder in place of its list, inside the section, and nowhere else`, () => {
       const { s, file } = withSection(componentId, prop);
@@ -69,9 +76,17 @@ describe('an empty list of images in Foundation as it ships', () => {
       const src = generateProject(s, { instrument: true }).get(file)!;
       // The list's own block: shown while it has items, the placeholder otherwise, then the section's inner wrapper closes.
       const block = src.slice(src.indexOf(`{#if has(${prop})}`));
-      expect(block).toMatch(new RegExp(`^\\{#if has\\(${prop}\\)\\}[\\s\\S]*\\{/each\\}[\\s\\S]*?\\{:else if so_editing\\}\\s*<div class="so-list-empty"[^\\n]*\\n\\s*\\{/if\\}\\s*</div>\\s*</section>`));
+      expect(block).toMatch(
+        new RegExp(
+          `^\\{#if has\\(${prop}\\)\\}[\\s\\S]*\\{/each\\}[\\s\\S]*?\\{:else if so_editing\\}\\s*<div class="so-list-empty"[^\\n]*\\n\\s*\\{/if\\}\\s*</div>\\s*</section>`
+        )
+      );
       // Nothing else of the code changes, and the page places it with nothing of its own.
-      expect(src.replace(/\{:else if so_editing\}\s*<div class="so-list-empty"[^\n]*\n\s*/, '').replace(/\t\/\/ The editor's preview only:[\s\S]*?\t\}\);\n/, '')).toBe(def.source);
+      expect(
+        src
+          .replace(/\{:else if so_editing\}\s*<div class="so-list-empty"[^\n]*\n\s*/, '')
+          .replace(/\t\/\/ The editor's preview only:[\s\S]*?\t\}\);\n/, '')
+      ).toBe(def.source);
       expect(generateProject(s, { instrument: true }).get(HOME)).not.toContain('so-list-empty');
     });
   }

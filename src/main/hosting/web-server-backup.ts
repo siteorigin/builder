@@ -14,7 +14,12 @@ import type { WebServerBackup } from '@shared/hosting';
 export const WEB_SERVER_BACKUPS_DIR = 'web-server-backups';
 
 /** A path below the server folder as the upload names one: forward slashes, no empty, `.` or `..` part. */
-const relOk = (p: string) => p.length > 0 && p.length <= 1024 && !p.includes('\\') && !p.includes('\0') && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+const relOk = (p: string) =>
+  p.length > 0 &&
+  p.length <= 1024 &&
+  !p.includes('\\') &&
+  !p.includes('\0') &&
+  p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
 
 /** Names Windows keeps for devices, whatever follows their first dot. */
 const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?$/i;
@@ -36,8 +41,17 @@ export function backupName(name: string, platform: NodeJS.Platform = process.pla
 
 /** A name for the backup's folder: the server's host as letters, digits, dots and hyphens, and the time. */
 function folderName(host: string, now: Date): string {
-  const safe = host.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '').slice(0, 80) || 'server';
-  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z').replace('T', '-');
+  const safe =
+    host
+      .toLowerCase()
+      .replace(/[^a-z0-9.-]+/g, '-')
+      .replace(/^[.-]+|[.-]+$/g, '')
+      .slice(0, 80) || 'server';
+  const stamp = now
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d+Z$/, 'Z')
+    .replace('T', '-');
   return `${safe}-${stamp}-${randomBytes(3).toString('hex')}`;
 }
 

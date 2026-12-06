@@ -51,20 +51,48 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'remote-guest-posts', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'remote-guest-posts',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the Content view did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 type Role = 'collaborator' | 'copy-editor' | null;
 
-const asset = (id: string): AssetRecord => ({ id, name: id, file: `${id}.png`, mime: 'image/png', bytes: 1, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' });
+const asset = (id: string): AssetRecord => ({
+  id,
+  name: id,
+  file: `${id}.png`,
+  mime: 'image/png',
+  bytes: 1,
+  hash: id,
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z'
+});
 
 /** A blog with a category, a published post and a draft. */
 function project(): ProjectState {
@@ -98,7 +126,14 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     expect(errors).toEqual([]);
   });
 
-  const load = async (role: Role, entryId: string, paused = false, shown: ProjectState = state, width = 1280, ready = '.post-writer .post-bar-actions') => {
+  const load = async (
+    role: Role,
+    entryId: string,
+    paused = false,
+    shown: ProjectState = state,
+    width = 1280,
+    ready = '.post-writer .post-bar-actions'
+  ) => {
     page = await (await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -116,31 +151,44 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
   };
   const bar = () => page.locator('.post-bar-actions');
   const optionLabels = async () => {
-    await page.getByRole('button', { name: /options$/ }).first().click();
+    await page
+      .getByRole('button', { name: /options$/ })
+      .first()
+      .click();
     const labels = await page.locator('[role^="menuitem"]').allInnerTexts();
     await page.keyboard.press('Escape');
     return labels.map((l) => l.split('\n')[0].trim());
   };
 
-  it.each(['collaborator', 'copy-editor'] as const)('lets a %s save a draft and add one, but never publish, import or change the collection', async (role) => {
-    await load(role, 'en_draft1');
-    expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(1);
-    expect(await bar().getByRole('button', { name: /publish/i }).count()).toBe(0);
-    expect(await page.getByRole('button', { name: 'New post' }).count()).toBe(1);
-    expect(await page.getByRole('button', { name: 'Import posts' }).count()).toBe(0);
-    const options = await optionLabels();
-    expect(options).toContain('Show full titles');
-    for (const gone of ['Collection settings…', 'Edit layout', 'Add a collection…']) expect(options, gone).not.toContain(gone);
-  });
+  it.each(['collaborator', 'copy-editor'] as const)(
+    'lets a %s save a draft and add one, but never publish, import or change the collection',
+    async (role) => {
+      await load(role, 'en_draft1');
+      expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(1);
+      expect(
+        await bar()
+          .getByRole('button', { name: /publish/i })
+          .count()
+      ).toBe(0);
+      expect(await page.getByRole('button', { name: 'New post' }).count()).toBe(1);
+      expect(await page.getByRole('button', { name: 'Import posts' }).count()).toBe(0);
+      const options = await optionLabels();
+      expect(options).toContain('Show full titles');
+      for (const gone of ['Collection settings…', 'Edit layout', 'Add a collection…']) expect(options, gone).not.toContain(gone);
+    }
+  );
 
-  it.each(['collaborator', 'copy-editor'] as const)('leaves a published post published for a %s, and its date and address to the host', async (role) => {
-    await load(role, 'en_live01');
-    expect(await bar().getByRole('button', { name: 'Move to drafts' }).count()).toBe(0);
-    expect(await page.getByLabel('Publication date').isDisabled()).toBe(true);
-    expect(await page.getByLabel('Address').isDisabled()).toBe(true);
-    expect(await page.getByLabel('Author').isDisabled()).toBe(false);
-    expect(await page.getByLabel('Excerpt').isDisabled()).toBe(false);
-  });
+  it.each(['collaborator', 'copy-editor'] as const)(
+    'leaves a published post published for a %s, and its date and address to the host',
+    async (role) => {
+      await load(role, 'en_live01');
+      expect(await bar().getByRole('button', { name: 'Move to drafts' }).count()).toBe(0);
+      expect(await page.getByLabel('Publication date').isDisabled()).toBe(true);
+      expect(await page.getByLabel('Address').isDisabled()).toBe(true);
+      expect(await page.getByLabel('Author').isDisabled()).toBe(false);
+      expect(await page.getByLabel('Excerpt').isDisabled()).toBe(false);
+    }
+  );
 
   it('leaves the featured image to a collaborator and the host, never a copy editor', async () => {
     // The featured image's picker comes before the sharing image's.
@@ -214,7 +262,11 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
 
   it('offers the host everything as before', async () => {
     await load(null, 'en_draft1');
-    expect(await bar().getByRole('button', { name: /publish/i }).count()).toBe(1);
+    expect(
+      await bar()
+        .getByRole('button', { name: /publish/i })
+        .count()
+    ).toBe(1);
     expect(await page.getByLabel('Publication date').isDisabled()).toBe(false);
     expect(await optionLabels()).toContain('Collection settings…');
   });

@@ -14,7 +14,13 @@ const distinct = (rows: PostImportPlan['missing']) => new Set(rows.map((m) => m.
 const missing = (plan: PostImportPlan) => {
   const fileCount = distinct(plan.missing.filter((m) => m.file));
   return {
-    missing: plan.missing.map(({ post, ref, problem, notFound, file }) => ({ post, ref, problem, ...(notFound ? { notFound } : {}), ...(file ? { file } : {}) })),
+    missing: plan.missing.map(({ post, ref, problem, notFound, file }) => ({
+      post,
+      ref,
+      problem,
+      ...(notFound ? { notFound } : {}),
+      ...(file ? { file } : {})
+    })),
     missingCount: distinct(plan.missing.filter((m) => !m.file)),
     ...(fileCount ? { missingFileCount: fileCount } : {})
   };
@@ -44,20 +50,30 @@ function downloads(plan: PostImportPlan): PostImportDownloads | undefined {
   const from = onPages ? (onPosts ? 'both' : 'pages') : 'posts';
   // Of those offered, the files the posts link to (#3876), for the review to say what it downloads.
   const files = new Set(offering.flatMap((m) => (m.file ? [m.download!] : []))).size;
-  return offered.length || downloaded || failed ? { offered: offered.length, hosts, from, downloaded, failed, ...(files ? { files } : {}) } : undefined;
+  return offered.length || downloaded || failed
+    ? { offered: offered.length, hosts, from, downloaded, failed, ...(files ? { files } : {}) }
+    : undefined;
 }
 /** How many old addresses `posts` keep working. */
-const addresses = (posts: PostImportPlan['posts']) => posts.reduce((n, p) => n + (p.redirectFrom ? 1 : 0) + (p.addressRedirects?.length ?? 0), 0);
+const addresses = (posts: PostImportPlan['posts']) =>
+  posts.reduce((n, p) => n + (p.redirectFrom ? 1 : 0) + (p.addressRedirects?.length ?? 0), 0);
 /** How many old addresses `posts` can't keep working. */
 const lostAddresses = (posts: PostImportPlan['posts']) => posts.reduce((n, p) => n + (p.lostAddress ? 1 : 0) + (p.lostAddresses ?? 0), 0);
 /** The old addresses updating the posts already here adds, and those it can't. */
-const updatedAddresses = (posts: PostImportPlan['posts']) => ({ kept: addresses(posts), pending: addresses(posts.filter((p) => p.draft)), lost: lostAddresses(posts) });
+const updatedAddresses = (posts: PostImportPlan['posts']) => ({
+  kept: addresses(posts),
+  pending: addresses(posts.filter((p) => p.draft)),
+  lost: lostAddresses(posts)
+});
 const newTerms = (plan: PostImportPlan) => ({ categories: plan.newTerms.categories, tags: plan.newTerms.tags });
 const archiveRedirects = (plan: PostImportPlan) => ({
   kept: plan.archiveRedirects.length,
   pending: plan.archiveRedirects.filter((r) => r.pending).length,
   // The old site's feed among them when it can't keep working, with its reason (#3660).
-  lost: [...plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason })), ...(plan.feedRedirect?.lost ? [{ from: plan.feedRedirect.from, reason: plan.feedRedirect.lost }] : [])],
+  lost: [
+    ...plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason })),
+    ...(plan.feedRedirect?.lost ? [{ from: plan.feedRedirect.from, reason: plan.feedRedirect.lost }] : [])
+  ],
   ...(plan.feedRedirect && !plan.feedRedirect.lost ? { feed: plan.feedRedirect.from } : {})
 });
 
@@ -88,7 +104,19 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...(plan.source.site ? { site: plan.source.site } : {}),
     ...(plan.source.dump ? { dump: true as const } : {}),
     ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
-    ...(plan.customFields ? { customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing }) => ({ key, name, label, type, count, chosen, ...(existing ? { existing } : {}) })) } : {}),
+    ...(plan.customFields
+      ? {
+          customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing }) => ({
+            key,
+            name,
+            label,
+            type,
+            count,
+            chosen,
+            ...(existing ? { existing } : {})
+          }))
+        }
+      : {}),
     collection: { id: plan.collection.id, name: plan.collection.name, route: plan.collection.route, create: plan.collection.create },
     posts: plan.posts.map((p) => ({
       title: p.title,
@@ -104,7 +132,10 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.addressRedirects ? { addressRedirects: p.addressRedirects } : {}),
       ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}) } : {}),
-      pictures: p.body.filter(isImageBlock).length + (p.featured ? 1 : 0) + (p.socialImage && p.socialImage !== p.featured && !p.body.some((b) => isImageBlock(b) && b.assetId === p.socialImage) ? 1 : 0),
+      pictures:
+        p.body.filter(isImageBlock).length +
+        (p.featured ? 1 : 0) +
+        (p.socialImage && p.socialImage !== p.featured && !p.body.some((b) => isImageBlock(b) && b.assetId === p.socialImage) ? 1 : 0),
       categories: labels('categories', p.terms.categories),
       tags: labels('tags', p.terms.tags),
       notes: p.notes
@@ -125,7 +156,19 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...(plan.frontPage ? { frontPage: plan.frontPage } : {}),
     ...(plan.starterPages ? { starterPages: plan.starterPages } : {}),
     // The old site's settings (#3705), without the keys their pictures have here.
-    ...(plan.settings ? { settings: plan.settings.map(({ key, value, now, chosen, same, problem }) => ({ key, value, now, chosen, ...(same ? { same } : {}), ...(problem ? { problem } : {}) })), content: plan.content !== false } : {}),
+    ...(plan.settings
+      ? {
+          settings: plan.settings.map(({ key, value, now, chosen, same, problem }) => ({
+            key,
+            value,
+            now,
+            chosen,
+            ...(same ? { same } : {}),
+            ...(problem ? { problem } : {})
+          })),
+          content: plan.content !== false
+        }
+      : {}),
     pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),
@@ -146,7 +189,21 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
     ...(update
-      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, addresses: updatedAddresses(update.posts.filter((p) => p.existing)), pictures: pictures(update), ...(files(update) ? { files: files(update) } : {}), ...missing(update), ...(downloads(update) ? { downloads: downloads(update) } : {}), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
+      ? {
+          update: {
+            posts: update.posts.filter((p) => p.existing).length,
+            pages: update.pages.filter((p) => p.existing).length,
+            addresses: updatedAddresses(update.posts.filter((p) => p.existing)),
+            pictures: pictures(update),
+            ...(files(update) ? { files: files(update) } : {}),
+            ...missing(update),
+            ...(downloads(update) ? { downloads: downloads(update) } : {}),
+            newTerms: newTerms(update),
+            oldSiteLinks: update.oldSiteLinks,
+            archiveRedirects: archiveRedirects(update),
+            problems: update.problems
+          }
+        }
       : {})
   };
 }

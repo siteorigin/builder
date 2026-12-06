@@ -69,7 +69,12 @@ export interface ApplyContext {
    * A theme switch reads it for the code components of both themes too (`shown`: the slot props the code renders or
    * hands on), to report content a placement holds in a slot the new code would not show; without it, code is not judged.
    */
-  codeNames?: (source: string) => { parts: readonly string[]; slots: readonly string[]; shown: readonly string[]; lists?: Readonly<Record<string, string>> } | null | undefined;
+  codeNames?: (
+    source: string
+  ) =>
+    | { parts: readonly string[]; slots: readonly string[]; shown: readonly string[]; lists?: Readonly<Record<string, string>> }
+    | null
+    | undefined;
   /**
    * The addresses visitors reached each collection entry at when the batch began, lowercased, with that entry's ID
    * (see entryAddressesInUse): an entry keeps an old address working only when it was one of these. An entry removed

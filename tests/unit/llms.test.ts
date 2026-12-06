@@ -31,7 +31,8 @@ const SECRET = 'PRIVATE-SENTINEL-7f3a';
 const discovery = (s: ProjectState, on = true) => run(s, { type: 'site.update', llmsFull: on, markdownMirrors: on });
 const files = (s: ProjectState) => generateProject(s);
 const llmsTxt = (s: ProjectState) => files(s).get('static/llms.txt');
-const discoveryFiles = (s: ProjectState) => [...files(s).keys()].filter((p) => /^static\/(llms(-full)?\.txt|(.*\/)?index\.html\.md)$/.test(p)).sort();
+const discoveryFiles = (s: ProjectState) =>
+  [...files(s).keys()].filter((p) => /^static\/(llms(-full)?\.txt|(.*\/)?index\.html\.md)$/.test(p)).sort();
 /** Place a catalogue component (by its component ID) or one of the project's own designs (by its definition ID). */
 const insert = (s: ProjectState, pageId: string, component: string, props: Record<string, unknown>) => {
   const which = s.components[component]?.owner === 'project' ? { definitionId: component } : { componentId: component };
@@ -89,7 +90,15 @@ describe('llms.txt', () => {
     expect(text).toContain('Spring pottery classes');
     // No copy of the draft or of the noindex page, and nothing of them in the full text.
     const out = files(s);
-    expect(discoveryFiles(s)).toEqual(['static/index.html.md', 'static/blog/index.html.md', 'static/llms-full.txt', 'static/llms.txt', `static${postRoute(s)}index.html.md`].sort());
+    expect(discoveryFiles(s)).toEqual(
+      [
+        'static/index.html.md',
+        'static/blog/index.html.md',
+        'static/llms-full.txt',
+        'static/llms.txt',
+        `static${postRoute(s)}index.html.md`
+      ].sort()
+    );
     for (const p of discoveryFiles(s)) expect(out.get(p)).not.toContain(SECRET);
     expect(out.get('static/llms-full.txt')).not.toContain('Weekly wheel classes');
   });
@@ -101,9 +110,25 @@ describe('llms.txt', () => {
     expect(off.site.llmsTxt).toBe(false);
     expect(discoveryFiles(off)).toEqual([]);
     // The copies and the full text stand on their own, and each without the other.
-    expect(discoveryFiles(discovery(off))).toEqual(['static/index.html.md', 'static/blog/index.html.md', 'static/llms-full.txt', 'static/services/index.html.md', `static${postRoute(state)}index.html.md`].sort());
+    expect(discoveryFiles(discovery(off))).toEqual(
+      [
+        'static/index.html.md',
+        'static/blog/index.html.md',
+        'static/llms-full.txt',
+        'static/services/index.html.md',
+        `static${postRoute(state)}index.html.md`
+      ].sort()
+    );
     expect(discoveryFiles(run(state, { type: 'site.update', llmsFull: true }))).toEqual(['static/llms-full.txt', 'static/llms.txt']);
-    expect(discoveryFiles(run(state, { type: 'site.update', markdownMirrors: true }))).toEqual(['static/index.html.md', 'static/blog/index.html.md', 'static/llms.txt', 'static/services/index.html.md', `static${postRoute(state)}index.html.md`].sort());
+    expect(discoveryFiles(run(state, { type: 'site.update', markdownMirrors: true }))).toEqual(
+      [
+        'static/index.html.md',
+        'static/blog/index.html.md',
+        'static/llms.txt',
+        'static/services/index.html.md',
+        `static${postRoute(state)}index.html.md`
+      ].sort()
+    );
     expect(llmsTxt(run(state, { type: 'site.update', markdownMirrors: true }))).not.toContain('llms-full.txt');
     expect(llmsTxt(run(state, { type: 'site.update', llmsFull: true }))).toContain('- [Services](https://example.com/studio/services/): ');
   });
@@ -111,7 +136,9 @@ describe('llms.txt', () => {
   it('links to the Markdown copies and the full text when the site writes them', () => {
     const s = discovery(seoSite().state);
     const text = llmsTxt(s)!;
-    expect(text).toContain('The full text of every page and post listed here is in [llms-full.txt](https://example.com/studio/llms-full.txt).');
+    expect(text).toContain(
+      'The full text of every page and post listed here is in [llms-full.txt](https://example.com/studio/llms-full.txt).'
+    );
     expect(text).toContain('- [Home](https://example.com/studio/index.html.md): ');
     expect(text).toContain('- [Services](https://example.com/studio/services/index.html.md): ');
     expect(text).toContain(`- [Spring pottery classes](https://example.com/studio${postRoute(s)}index.html.md): `);
@@ -133,7 +160,11 @@ describe('llms.txt', () => {
 
   it('opens with the author’s summary, and writes titles and words that look like Markdown literally', () => {
     const { state, services } = seoSite();
-    const s = run(state, { type: 'site.update', llmsSummary: '  Hand-thrown  pottery\nby the river.  ' }, { type: 'page.update', pageId: services, title: 'Classes [new]\n# and *more*' });
+    const s = run(
+      state,
+      { type: 'site.update', llmsSummary: '  Hand-thrown  pottery\nby the river.  ' },
+      { type: 'page.update', pageId: services, title: 'Classes [new]\n# and *more*' }
+    );
     expect(s.site.llmsSummary).toBe('Hand-thrown pottery by the river.');
     const text = llmsTxt(s)!;
     expect(text).toContain('> Hand-thrown pottery by the river.\n');
@@ -142,7 +173,12 @@ describe('llms.txt', () => {
     expect(text.split('\n').filter((l) => l.startsWith('- ['))).toHaveLength(4);
     expect(run(s, { type: 'site.update', llmsSummary: '' }).site.llmsSummary).toBeUndefined();
     // A summary or description that starts like a heading or a list stays words in its quote.
-    for (const [summary, quoted] of [['# Release notes', '> \\# Release notes'], ['- First', '> \\- First'], ['1. First', '> 1\\. First'], ['`code` here', '> \\`code\\` here']])
+    for (const [summary, quoted] of [
+      ['# Release notes', '> \\# Release notes'],
+      ['- First', '> \\- First'],
+      ['1. First', '> 1\\. First'],
+      ['`code` here', '> \\`code\\` here']
+    ])
       expect(llmsTxt(run(s, { type: 'site.update', llmsSummary: summary }))).toContain(`\n${quoted}\n`);
   });
 
@@ -161,7 +197,9 @@ describe('llms.txt', () => {
 
   it('previews the summary as it is typed, for the same documents', () => {
     const { state } = seoSite();
-    expect(generateLlmsTxt(state, { summary: 'Typed so far' })).toBe(llmsTxt(state)!.replace(`> ${state.site.description}`, '> Typed so far'));
+    expect(generateLlmsTxt(state, { summary: 'Typed so far' })).toBe(
+      llmsTxt(state)!.replace(`> ${state.site.description}`, '> Typed so far')
+    );
     expect(generateLlmsTxt(state, { summary: '' })).toBe(llmsTxt(state));
   });
 
@@ -178,7 +216,16 @@ describe('llms.txt', () => {
 
 describe('Markdown copies', () => {
   const BODY: RichText = [
-    { type: 'p', spans: [{ text: 'We throw, ' }, { text: 'trim', strong: true }, { text: ' and glaze. See ' }, { text: 'our services', link: { type: 'page', target: 'pg_services' } }, { text: '.' }] },
+    {
+      type: 'p',
+      spans: [
+        { text: 'We throw, ' },
+        { text: 'trim', strong: true },
+        { text: ' and glaze. See ' },
+        { text: 'our services', link: { type: 'page', target: 'pg_services' } },
+        { text: '.' }
+      ]
+    },
     { type: 'h3', spans: [{ text: 'What to bring' }] },
     { type: 'ul', items: [[{ text: 'An apron' }], [{ text: 'Old clothes' }]] }
   ];
@@ -193,11 +240,24 @@ describe('Markdown copies', () => {
     const home = site.home;
     const text = insert(s, home, release ? 'content.text' : site.d.text, { heading: 'How classes run', body: BODY });
     s = text.state;
-    s = insert(s, home, release ? 'faq.list' : site.d.faq, { heading: 'Questions', ...(release ? { lead: '', eyebrow: '' } : {}), items: [{ id: 'q1', question: 'Do I need experience?', answer: 'No. Beginners are welcome.' }] }).state;
+    s = insert(s, home, release ? 'faq.list' : site.d.faq, {
+      heading: 'Questions',
+      ...(release ? { lead: '', eyebrow: '' } : {}),
+      items: [{ id: 'q1', question: 'Do I need experience?', answer: 'No. Beginners are welcome.' }]
+    }).state;
     s = insert(s, home, 'data.table', {
       heading: 'Timetable',
       caption: 'Weekly classes',
-      table: { columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_class', label: 'Class | level' }], rows: [{ id: 'row_mon', cells: { col_day: 'Monday', col_class: 'Wheel | beginners' } }, { id: 'row_any', cells: { col_class: 'Glazing' } }] }
+      table: {
+        columns: [
+          { id: 'col_day', label: 'Day' },
+          { id: 'col_class', label: 'Class | level' }
+        ],
+        rows: [
+          { id: 'row_mon', cells: { col_day: 'Monday', col_class: 'Wheel | beginners' } },
+          { id: 'row_any', cells: { col_class: 'Glazing' } }
+        ]
+      }
     }).state;
     return { s, home, services: site.services, textNode: text.nodeId, d: site.d };
   }
@@ -211,34 +271,55 @@ describe('Markdown copies', () => {
     expect(md).toContain('We throw, **trim** and glaze. See [our services](https://example.com/studio/services/).');
     expect(md).toContain('#### What to bring\n\n- An apron\n- Old clothes');
     expect(md).toContain('**Do I need experience?**\n\nNo. Beginners are welcome.');
-    expect(md).toContain('### Timetable\n\n**Weekly classes**\n\n| Day | Class \\| level |\n| --- | --- |\n| Monday | Wheel \\| beginners |\n|   | Glazing |');
+    expect(md).toContain(
+      '### Timetable\n\n**Weekly classes**\n\n| Day | Class \\| level |\n| --- | --- |\n| Monday | Wheel \\| beginners |\n|   | Glazing |'
+    );
     // The shared header's menu and the footer are not the page's content.
     const header = s.site.shell.header.rootIds.map((id) => s.site.shell.header.nodes[id] as InstanceNode)[0];
     expect(header).toBeTruthy();
     expect(md).not.toContain('Skip to');
     expect(md.match(/\[Services\]/g)).toBeNull();
     const footer = generateProject(s).get('src/lib/siteorigin/shell/Footer.svelte') ?? '';
-    const footerWords = [...s.site.shell.footer.rootIds].flatMap((id) => Object.values((s.site.shell.footer.nodes[id] as InstanceNode).props ?? {})).filter((v): v is string => typeof v === 'string' && v.length > 6);
+    const footerWords = [...s.site.shell.footer.rootIds]
+      .flatMap((id) => Object.values((s.site.shell.footer.nodes[id] as InstanceNode).props ?? {}))
+      .filter((v): v is string => typeof v === 'string' && v.length > 6);
     expect(footer.length + footerWords.length).toBeGreaterThan(0);
     for (const words of footerWords) expect(md).not.toContain(words);
   });
 
   it('writes a table column’s alignment, and its cells’ marks and links, keeping each cell on its row (issue #1901)', () => {
     const { s: s0, home, services } = richHome({ release: true });
-    const table = Object.entries(s0.pages[home].nodes).find(([, n]) => n.kind === 'instance' && (n.props as Record<string, unknown>)?.heading === 'Timetable')![0];
+    const table = Object.entries(s0.pages[home].nodes).find(
+      ([, n]) => n.kind === 'instance' && (n.props as Record<string, unknown>)?.heading === 'Timetable'
+    )![0];
     const owner = { kind: 'page' as const, id: home };
     const s = applyOperations(s0, [
       { type: 'instance.editTable', owner, nodeId: table, prop: 'table', action: 'alignColumn', columnId: 'col_class', value: 'end' },
-      { type: 'instance.editTable', owner, nodeId: table, prop: 'table', action: 'setCell', rowId: 'row_mon', columnId: 'col_class', value: `**Wheel** | *beginners*, [book](${s0.pages[services].route})` }
+      {
+        type: 'instance.editTable',
+        owner,
+        nodeId: table,
+        prop: 'table',
+        action: 'setCell',
+        rowId: 'row_mon',
+        columnId: 'col_class',
+        value: `**Wheel** | *beginners*, [book](${s0.pages[services].route})`
+      }
     ]).state;
     const md = files(s).get('static/index.html.md')!;
-    expect(md).toContain('| Day | Class \\| level |\n| --- | ---: |\n| Monday | **Wheel** \\| *beginners*, [book](https://example.com/studio/services/) |\n|   | Glazing |');
+    expect(md).toContain(
+      '| Day | Class \\| level |\n| --- | ---: |\n| Monday | **Wheel** \\| *beginners*, [book](https://example.com/studio/services/) |\n|   | Glazing |'
+    );
   });
 
   it('writes the table’s heading at the level its placement chooses', () => {
     const { s, home } = richHome({ release: true });
-    const table = Object.entries(s.pages[home].nodes).find(([, n]) => n.kind === 'instance' && (n.props as Record<string, unknown>)?.heading === 'Timetable')![0];
-    const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: table, prop: 'headingLevel', value: 'h1' }]).state;
+    const table = Object.entries(s.pages[home].nodes).find(
+      ([, n]) => n.kind === 'instance' && (n.props as Record<string, unknown>)?.heading === 'Timetable'
+    )![0];
+    const r = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: table, prop: 'headingLevel', value: 'h1' }
+    ]).state;
     const md = files(r).get('static/index.html.md')!;
     // One level under the page's own title, as every heading of the page is.
     expect(md).toContain('\n## Timetable\n');
@@ -250,28 +331,49 @@ describe('Markdown copies', () => {
     const { s } = richHome({ release: true });
     const md = files(s).get('static/index.html.md')!;
     expect(md.startsWith('# Home\n\nURL: https://example.com/studio/\n\n> Pottery classes for beginners')).toBe(true);
-    expect(md).toContain('### Timetable\n\n**Weekly classes**\n\n| Day | Class \\| level |\n| --- | --- |\n| Monday | Wheel \\| beginners |\n|   | Glazing |');
+    expect(md).toContain(
+      '### Timetable\n\n**Weekly classes**\n\n| Day | Class \\| level |\n| --- | --- |\n| Monday | Wheel \\| beginners |\n|   | Glazing |'
+    );
     // The shared header's menu and the footer are not the page's content.
     const header = s.site.shell.header.rootIds.map((id) => s.site.shell.header.nodes[id] as InstanceNode)[0];
     expect(header).toBeTruthy();
     expect(md).not.toContain('Skip to');
     expect(md.match(/\[Services\]/g)).toBeNull();
     const footer = generateProject(s).get('src/lib/siteorigin/shell/Footer.svelte') ?? '';
-    const footerWords = [...s.site.shell.footer.rootIds].flatMap((id) => Object.values((s.site.shell.footer.nodes[id] as InstanceNode).props ?? {})).filter((v): v is string => typeof v === 'string' && v.length > 6);
+    const footerWords = [...s.site.shell.footer.rootIds]
+      .flatMap((id) => Object.values((s.site.shell.footer.nodes[id] as InstanceNode).props ?? {}))
+      .filter((v): v is string => typeof v === 'string' && v.length > 6);
     expect(footer.length + footerWords.length).toBeGreaterThan(0);
     for (const words of footerWords) expect(md).not.toContain(words);
   });
 
   it('writes a Foundation form’s privacy notice with its links, and not the page it goes to after sending (issue #1914)', () => {
     const site = designedSite();
-    const notice: RichText = [{ type: 'p', spans: [{ text: 'We reply within a day and keep nothing else. See ' }, { text: 'how we work', link: { type: 'page', target: site.services } }, { text: '.' }] }];
+    const notice: RichText = [
+      {
+        type: 'p',
+        spans: [
+          { text: 'We reply within a day and keep nothing else. See ' },
+          { text: 'how we work', link: { type: 'page', target: site.services } },
+          { text: '.' }
+        ]
+      }
+    ];
     const thanks = run(discovery(site.state), { type: 'page.create', pageId: 'pg_thanks', title: 'Thank you', route: '/thank-you/' });
-    const s = insert(thanks, site.home, 'contact.form', { heading: 'Book a class', lead: '', eyebrow: '', privacyNotice: notice, redirect: { type: 'page', target: 'pg_thanks' } }).state;
+    const s = insert(thanks, site.home, 'contact.form', {
+      heading: 'Book a class',
+      lead: '',
+      eyebrow: '',
+      privacyNotice: notice,
+      redirect: { type: 'page', target: 'pg_thanks' }
+    }).state;
     const md = files(s).get('static/index.html.md')!;
     const at = md.indexOf('## Book a class');
     expect(at).toBeGreaterThan(-1);
     const form = md.slice(at).split('\n## ')[0];
-    expect(form).toMatch(/^## Book a class\n\nWe reply within a day and keep nothing else\. See \[how we work\]\(https:\/\/example\.com\/studio\/services\/\)\.$/m);
+    expect(form).toMatch(
+      /^## Book a class\n\nWe reply within a day and keep nothing else\. See \[how we work\]\(https:\/\/example\.com\/studio\/services\/\)\.$/m
+    );
     expect(form).not.toMatch(/thank-you/);
   });
 
@@ -285,11 +387,24 @@ describe('Markdown copies', () => {
   });
 
   it('writes what the Business starter’s Foundation sections say, in each copy and in the full text (#1350)', () => {
-    const s = run(createStarterState('business', 'Harbor Studio', false), { type: 'site.update', baseUrl: 'https://example.com', llmsFull: true, markdownMirrors: true });
+    const s = run(createStarterState('business', 'Harbor Studio', false), {
+      type: 'site.update',
+      baseUrl: 'https://example.com',
+      llmsFull: true,
+      markdownMirrors: true
+    });
     const out = files(s);
     const contact = out.get('static/contact/index.html.md')!;
     // The page's introduction, every contact method and every question with its answer.
-    for (const words of ['Let’s talk', 'Whether you are planning a single room or a whole building', 'Get in touch', 'hello@example.com', '+1 555 0134', 'What happens at a consultation visit?', 'After a free first call'])
+    for (const words of [
+      'Let’s talk',
+      'Whether you are planning a single room or a whole building',
+      'Get in touch',
+      'hello@example.com',
+      '+1 555 0134',
+      'What happens at a consultation visit?',
+      'After a free first call'
+    ])
       expect(contact).toContain(words);
     const home = out.get('static/index.html.md')!;
     // The Split hero, the Services grid, Content with image, the statistics, the testimonials and the call to action.
@@ -311,8 +426,16 @@ describe('Markdown copies', () => {
       expect(home).toContain(words);
     // Each button and contact method where it goes, and an address that goes nowhere as its words alone.
     expect(home).toContain('[Start a project](https://example.com/contact/)\n\n[About the studio](https://example.com/about/)');
-    expect(contact).toContain('- Email\n  [hello@example.com](mailto:hello@example.com)\n- Phone\n  [+1 555 0134](tel:+15550134)\n- Studio\n  12 Harbor Lane, Millbrook');
-    for (const question of ['What happens at a consultation visit?', 'How long does a typical project take?', 'How are your fees calculated?', 'Do you work outside the local area?', 'Can you recommend builders?'])
+    expect(contact).toContain(
+      '- Email\n  [hello@example.com](mailto:hello@example.com)\n- Phone\n  [+1 555 0134](tel:+15550134)\n- Studio\n  12 Harbor Lane, Millbrook'
+    );
+    for (const question of [
+      'What happens at a consultation visit?',
+      'How long does a typical project take?',
+      'How are your fees calculated?',
+      'Do you work outside the local area?',
+      'Can you recommend builders?'
+    ])
       expect(contact).toMatch(new RegExp(`\\*\\*${question.replace(/\?/g, '\\?')}\\*\\*\\n\\n\\S`));
     const about = out.get('static/about/index.html.md')!;
     expect(about).toContain('- **Hannah Wells**\n  Founder & lead designer\n  Fifteen years designing homes and small workplaces.');
@@ -325,11 +448,17 @@ describe('Markdown copies', () => {
 
   it('writes the same words for a publication, whose sections carry no editor markers (#1351)', async () => {
     const { withoutCodeMarkers } = await import('../../src/main/codecheck');
-    const started = run(createStarterState('business', 'Harbor Studio', false), { type: 'site.update', baseUrl: 'https://example.com', llmsFull: true, markdownMirrors: true });
+    const started = run(createStarterState('business', 'Harbor Studio', false), {
+      type: 'site.update',
+      baseUrl: 'https://example.com',
+      llmsFull: true,
+      markdownMirrors: true
+    });
     // The comparison of plans, which the Markdown writes as a table of its own.
     const s = insert(started, started.site.homePageId, 'pricing.compare', {}).state;
     const published = structuredClone(s);
-    for (const def of Object.values(published.components)) if (def.kind === 'code' && typeof def.source === 'string') def.source = await withoutCodeMarkers(def.source);
+    for (const def of Object.values(published.components))
+      if (def.kind === 'code' && typeof def.source === 'string') def.source = await withoutCodeMarkers(def.source);
     const home = files(s).get('static/index.html.md')!;
     expect(home).toContain('Calm, considered spaces for everyday life');
     expect(home).toContain('| Consultation |');
@@ -345,7 +474,13 @@ describe('Markdown copies', () => {
       // " mains" is the same category as "Mains", shown where the items first name it.
       { id: 'm4', category: ' mains', name: 'Gnocchi', price: '$22', description: '', tags: '' }
     ];
-    const menu = insert(discovery(site.state), site.home, 'pricing.menu', { eyebrow: '', heading: 'Dinner', lead: '', note: 'Ask about allergies.', items });
+    const menu = insert(discovery(site.state), site.home, 'pricing.menu', {
+      eyebrow: '',
+      heading: 'Dinner',
+      lead: '',
+      note: 'Ask about allergies.',
+      items
+    });
     expect(files(menu.state).get('static/index.html.md')).toContain(
       '### Dinner\n\n- **Bread** — $6\n\n#### Mains\n\n- **Risotto** — $24 Mushrooms and thyme. (GF, Vegan)\n- **Gnocchi** — $22\n\n#### Desserts\n\n- **Tart** — $12\n\nAsk about allergies.'
     );
@@ -353,15 +488,27 @@ describe('Markdown copies', () => {
 
   it('writes the Posts section’s entries with only what its placement shows of each (#2626)', () => {
     const site = designedSite();
-    const bylined = run(discovery(site.state), { type: 'entry.update', collectionId: 'posts', entryId: site.entry, author: 'Ana Ruiz' } as EditOperation);
+    const bylined = run(discovery(site.state), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: site.entry,
+      author: 'Ana Ruiz'
+    } as EditOperation);
     /** The Markdown of the Posts section alone, from its heading on. */
     const md = (props: Record<string, unknown>) => {
-      const all = files(insert(bylined, site.home, 'blog.posts', { eyebrow: '', heading: 'From the studio', lead: '', ...props }).state).get('static/index.html.md')!;
+      const all = files(
+        insert(bylined, site.home, 'blog.posts', { eyebrow: '', heading: 'From the studio', lead: '', ...props }).state
+      ).get('static/index.html.md')!;
       expect(all).toContain('### From the studio');
       return all.slice(all.indexOf('### From the studio'));
     };
     const EXCERPT = 'Spring wheel classes open for bookings';
-    const shows = (out: string) => ({ title: out.includes('Spring pottery classes'), excerpt: out.includes(EXCERPT), date: /2027/.test(out), author: out.includes('Ana Ruiz') });
+    const shows = (out: string) => ({
+      title: out.includes('Spring pottery classes'),
+      excerpt: out.includes(EXCERPT),
+      date: /2027/.test(out),
+      author: out.includes('Ana Ruiz')
+    });
     expect(shows(md({}))).toEqual({ title: true, excerpt: true, date: true, author: true });
     // Each setting takes its own field out, and only that one.
     expect(shows(md({ showExcerpt: false }))).toEqual({ title: true, excerpt: false, date: true, author: true });
@@ -377,7 +524,9 @@ describe('Markdown copies', () => {
       { id: 'q2', question: 'What should I wear?', answer: 'Old clothes.' }
     ];
     const faq = insert(discovery(site.state), site.home, 'faq.list', { eyebrow: '', heading: 'Questions we hear', lead: '', items });
-    expect(files(faq.state).get('static/index.html.md')).toContain('### Questions we hear\n\n**Do I need experience?**\n\nNo. Beginners are welcome.\n\n**What should I wear?**\n\nOld clothes.');
+    expect(files(faq.state).get('static/index.html.md')).toContain(
+      '### Questions we hear\n\n**Do I need experience?**\n\nNo. Beginners are welcome.\n\n**What should I wear?**\n\nOld clothes.'
+    );
     const s = run(
       faq.state,
       { type: 'node.setStyle', owner, nodeId: faq.nodeId, partId: 'heading', scope: 'base', property: 'hidden', value: true },
@@ -391,7 +540,9 @@ describe('Markdown copies', () => {
     expect(md).not.toContain('Beginners are welcome');
     expect(md).toContain('**What should I wear?**\n\nOld clothes.');
     // Every answer hidden: the questions stay.
-    const none = files(run(s, { type: 'node.setStyle', owner, nodeId: faq.nodeId, partId: 'answer', scope: 'base', property: 'hidden', value: true })).get('static/index.html.md')!;
+    const none = files(
+      run(s, { type: 'node.setStyle', owner, nodeId: faq.nodeId, partId: 'answer', scope: 'base', property: 'hidden', value: true })
+    ).get('static/index.html.md')!;
     expect(none).toContain('**What should I wear?**');
     expect(none).not.toContain('Old clothes.');
   });
@@ -421,14 +572,22 @@ describe('Markdown copies', () => {
     // Both billing periods are on the page, the switch showing one at a time, each named by its label there.
     expect(md).toContain('**Monthly** $29 per month');
     expect(md).toContain('**Annual** $290 per year, billed once');
-    expect(md).toContain('|   | Consultation | Design (Recommended) | Full service |\n| --- | --- | --- | --- |\n|   | $350 One session | $4,800 From, per project | Custom Quoted after the visit |\n| Site visit: Two hours at your home, with measurements | Included | Included | Included |');
+    expect(md).toContain(
+      '|   | Consultation | Design (Recommended) | Full service |\n| --- | --- | --- | --- |\n|   | $350 One session | $4,800 From, per project | Custom Quoted after the visit |\n| Site visit: Two hours at your home, with measurements | Included | Included | Included |'
+    );
     expect(md).toContain('Fees exclude furniture and building work, which are quoted separately.');
   });
 
   it('writes Foundation’s comparison of plans as a table, as its placement shows it', () => {
     const site = designedSite();
     const owner = { kind: 'page' as const, id: site.home };
-    const plan = (name: string, price: string, actionLabel = '', actionLink: unknown = { type: 'none', target: '' }) => ({ name, price, period: 'a year', actionLabel, actionLink });
+    const plan = (name: string, price: string, actionLabel = '', actionLink: unknown = { type: 'none', target: '' }) => ({
+      name,
+      price,
+      period: 'a year',
+      actionLabel,
+      actionLink
+    });
     const placed = insert(discovery(site.state), site.home, 'pricing.compare', {
       eyebrow: '',
       heading: 'Compare',
@@ -437,7 +596,17 @@ describe('Markdown copies', () => {
       planTwo: plan('Pro | plus', '$20', 'Buy Pro', { type: 'page', target: site.services }),
       planThree: plan('', '$30', 'Talk to us'),
       features: [
-        { id: 'f1', feature: 'Visits', detail: 'At home', one: 'included', oneNote: '', two: 'excluded', twoNote: 'Ask us', three: 'included', threeNote: '' },
+        {
+          id: 'f1',
+          feature: 'Visits',
+          detail: 'At home',
+          one: 'included',
+          oneNote: '',
+          two: 'excluded',
+          twoNote: 'Ask us',
+          three: 'included',
+          threeNote: ''
+        },
         // A row the placement never filled in shows each plan's default.
         { id: 'f2', feature: 'Drawings' }
       ]
@@ -463,13 +632,24 @@ describe('Markdown copies', () => {
       run(
         s,
         { type: 'node.setStyle', owner, nodeId: placed.nodeId, partId: 'price', scope: 'base', property: 'hidden', value: true },
-        { type: 'node.setStyle', owner, nodeId: placed.nodeId, partId: 'feature', itemId: 'f1', scope: 'base', property: 'hidden', value: true }
+        {
+          type: 'node.setStyle',
+          owner,
+          nodeId: placed.nodeId,
+          partId: 'feature',
+          itemId: 'f1',
+          scope: 'base',
+          property: 'hidden',
+          value: true
+        }
       )
     ).get('static/index.html.md')!;
     expect(hidden).toContain('|   | a year | a year |\n| At home | Included | Not included Ask us |\n| Drawings |');
     expect(hidden).not.toContain('$10');
     // With the plans' row hidden, each value still names its plan where the columns stack: the names stay, the prices go.
-    const row = files(run(s, { type: 'node.setStyle', owner, nodeId: placed.nodeId, partId: 'plans', scope: 'base', property: 'hidden', value: true })).get('static/index.html.md')!;
+    const row = files(
+      run(s, { type: 'node.setStyle', owner, nodeId: placed.nodeId, partId: 'plans', scope: 'base', property: 'hidden', value: true })
+    ).get('static/index.html.md')!;
     expect(row).toContain('|   | Basic | Pro \\| plus |\n| --- | --- | --- |\n| Visits: At home |');
     expect(row).not.toContain('$10');
   });
@@ -478,8 +658,26 @@ describe('Markdown copies', () => {
     const site = designedSite();
     let s = insert(discovery(site.state), site.home, 'tabs.showcase', {
       tabs: [
-        { id: 't1', label: 'Eligibility', icon: 'sparkles', heading: '', copy: [{ type: 'p', spans: [{ text: 'Who can apply.' }] }], actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } },
-        { id: 't2', label: 'Appeals', icon: 'star', heading: '', copy: [{ type: 'p', spans: [{ text: 'How to appeal.' }] }], actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } }
+        {
+          id: 't1',
+          label: 'Eligibility',
+          icon: 'sparkles',
+          heading: '',
+          copy: [{ type: 'p', spans: [{ text: 'Who can apply.' }] }],
+          actionLabel: '',
+          actionLink: { type: 'none', target: '' },
+          image: { assetId: null, alt: '' }
+        },
+        {
+          id: 't2',
+          label: 'Appeals',
+          icon: 'star',
+          heading: '',
+          copy: [{ type: 'p', spans: [{ text: 'How to appeal.' }] }],
+          actionLabel: '',
+          actionLink: { type: 'none', target: '' },
+          image: { assetId: null, alt: '' }
+        }
       ]
     }).state;
     s = insert(s, site.home, 'pricing.plans', {
@@ -498,12 +696,32 @@ describe('Markdown copies', () => {
 
   it('writes a tab’s heading one level below its section’s, as the page renders it (#2884)', () => {
     const tabs = [
-      { id: 't1', label: 'Eligibility', icon: 'sparkles', heading: 'Who can apply', copy: '', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } },
-      { id: 't2', label: 'Appeals', icon: 'star', heading: 'How to appeal', copy: '', actionLabel: '', actionLink: { type: 'none', target: '' }, image: { assetId: null, alt: '' } }
+      {
+        id: 't1',
+        label: 'Eligibility',
+        icon: 'sparkles',
+        heading: 'Who can apply',
+        copy: '',
+        actionLabel: '',
+        actionLink: { type: 'none', target: '' },
+        image: { assetId: null, alt: '' }
+      },
+      {
+        id: 't2',
+        label: 'Appeals',
+        icon: 'star',
+        heading: 'How to appeal',
+        copy: '',
+        actionLabel: '',
+        actionLink: { type: 'none', target: '' },
+        image: { assetId: null, alt: '' }
+      }
     ];
     const md = (headingLevel: string) => {
       const site = designedSite();
-      return files(insert(discovery(site.state), site.home, 'tabs.showcase', { heading: 'Services', headingLevel, tabs }).state).get('static/index.html.md')!;
+      return files(insert(discovery(site.state), site.home, 'tabs.showcase', { heading: 'Services', headingLevel, tabs }).state).get(
+        'static/index.html.md'
+      )!;
     };
     /** The Markdown heading marks before `words`, whose number is the heading's level below the document's title. */
     const marks = (text: string, words: string) => new RegExp(`^(#+) ${words}$`, 'm').exec(text)?.[1].length;
@@ -523,7 +741,13 @@ describe('Markdown copies', () => {
   it('leaves out a connected list’s entries agents are not told of, all of their words', () => {
     const site = designedSite();
     const placed = insert(discovery(site.state), site.home, 'team.grid', { heading: 'Our writers' });
-    let s = run(placed.state, { type: 'instance.setListSource', owner: { kind: 'page', id: site.home }, nodeId: placed.nodeId, prop: 'people', source: { query: { collectionId: 'posts' }, fields: { name: 'title', bio: 'excerpt' } } } as never);
+    let s = run(placed.state, {
+      type: 'instance.setListSource',
+      owner: { kind: 'page', id: site.home },
+      nodeId: placed.nodeId,
+      prop: 'people',
+      source: { query: { collectionId: 'posts' }, fields: { name: 'title', bio: 'excerpt' } }
+    } as never);
     expect(files(s).get('static/index.html.md')).toContain('- **Spring pottery classes**\n  Spring wheel classes open for bookings');
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: site.entry, noindex: true });
     const md = files(s).get('static/index.html.md')!;
@@ -540,7 +764,8 @@ describe('Markdown copies', () => {
     const site = designedSite();
     let s = insert(discovery(site.state), site.home, 'intro.page', { heading: 'Welcome home' }).state;
     s = insert(s, site.services, 'intro.page', { heading: 'Our services' }).state;
-    const same = (state: ProjectState) => expect([...generateProject(state, {}, cache).entries()].sort()).toEqual([...generateProject(state).entries()].sort());
+    const same = (state: ProjectState) =>
+      expect([...generateProject(state, {}, cache).entries()].sort()).toEqual([...generateProject(state).entries()].sort());
     same(s);
     // Changed from what the app ships, the section's code decides what it shows: neither copy says it any more.
     const changed = structuredClone(s);
@@ -556,8 +781,15 @@ describe('Markdown copies', () => {
   it('keeps a quote apart from the words after it in a list item, and a working button’s words when its page is not listed', () => {
     const { state, home, services, d } = designedSite();
     let s = discovery(run(state, { type: 'page.update', pageId: services, noindex: true }));
-    s = insert(s, home, d.testimonials, { heading: 'Kind words', items: [{ id: 't1', quote: 'The best class in town.', name: 'Ana Ruiz', role: 'Student' }] }).state;
-    s = insert(s, home, d.cta, { heading: 'Ready?', primaryLabel: 'See our classes', primaryLink: { type: 'page', target: services } }).state;
+    s = insert(s, home, d.testimonials, {
+      heading: 'Kind words',
+      items: [{ id: 't1', quote: 'The best class in town.', name: 'Ana Ruiz', role: 'Student' }]
+    }).state;
+    s = insert(s, home, d.cta, {
+      heading: 'Ready?',
+      primaryLabel: 'See our classes',
+      primaryLink: { type: 'page', target: services }
+    }).state;
     const md = files(s).get('static/index.html.md')!;
     const item = md.slice(md.indexOf('- '), md.indexOf('Ana Ruiz') + 'Ana Ruiz'.length);
     expect(item).toMatch(/^- (> )?.*The best class in town\./);
@@ -570,20 +802,33 @@ describe('Markdown copies', () => {
     const { s } = richHome();
     const out = files(s);
     const full = out.get('static/llms-full.txt')!;
-    const copies = ['static/index.html.md', 'static/services/index.html.md', 'static/blog/index.html.md', `static${postRoute(s)}index.html.md`].map((p) => out.get(p)!.trimEnd());
+    const copies = [
+      'static/index.html.md',
+      'static/services/index.html.md',
+      'static/blog/index.html.md',
+      `static${postRoute(s)}index.html.md`
+    ].map((p) => out.get(p)!.trimEnd());
     // The site's opening, then each document once, in the index's order.
-    expect(full).toBe(['# Riverside Studio\n\n> A pottery studio by the river, with classes for beginners and a shop of handmade work.', ...copies].join('\n\n---\n\n') + '\n');
+    expect(full).toBe(
+      ['# Riverside Studio\n\n> A pottery studio by the river, with classes for beginners and a shop of handmade work.', ...copies].join(
+        '\n\n---\n\n'
+      ) + '\n'
+    );
   });
 
   it('writes an entry’s title, dates, excerpt and what its page shows, and a link to a draft entry as its words alone', () => {
     let s = discovery(seoSite().state);
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', updatedAt: '2027-03-09' } as never);
     expect(files(s).get(`static${postRoute(s)}index.html.md`)).toContain('Published: 2027-03-02 · Updated: 2027-03-09');
-    s = run(
-      s,
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_later', title: `Later ${SECRET}`, draft: true },
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', updatedAt: '2027-03-02', body: [{ type: 'p', spans: [{ text: 'Read the ' }, { text: 'next post', link: { type: 'entry', target: 'en_later' } }, { text: '.' }] }] } as never
-    );
+    s = run(s, { type: 'entry.create', collectionId: 'posts', entryId: 'en_later', title: `Later ${SECRET}`, draft: true }, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      updatedAt: '2027-03-02',
+      body: [
+        { type: 'p', spans: [{ text: 'Read the ' }, { text: 'next post', link: { type: 'entry', target: 'en_later' } }, { text: '.' }] }
+      ]
+    } as never);
     expect(files(s).get(`static${postRoute(s)}index.html.md`)).toContain('Read the next post.');
     s = discovery(seoSite().state);
     const md = files(s).get(`static${postRoute(s)}index.html.md`)!;
@@ -621,25 +866,43 @@ describe('Markdown copies', () => {
   it('keeps the words of a link to a noindex page but not where it goes, and leaves out its card', () => {
     const { s: rich, home, services, d } = richHome();
     let s = run(rich, { type: 'page.update', pageId: services, noindex: true, description: `Hidden ${SECRET}` });
-    s = insert(s, home, d.pages, { heading: 'Explore', items: [{ id: 'it1', pageLink: { type: 'page', target: services }, title: '', description: '' }] }).state;
+    s = insert(s, home, d.pages, {
+      heading: 'Explore',
+      items: [{ id: 'it1', pageLink: { type: 'page', target: services }, title: '', description: '' }]
+    }).state;
     const md = files(s).get('static/index.html.md')!;
     expect(md).toContain('We throw, **trim** and glaze. See our services.');
     expect(md).not.toContain('/services/');
     expect(md).not.toContain(SECRET);
     // Listed again, the card shows the page's own title and description, as a link.
     const listed = run(s, { type: 'page.update', pageId: services, noindex: false });
-    expect(files(listed).get('static/index.html.md')).toContain(`### Explore\n\n- [Services](https://example.com/studio/services/)\n  Hidden ${SECRET}`);
+    expect(files(listed).get('static/index.html.md')).toContain(
+      `### Explore\n\n- [Services](https://example.com/studio/services/)\n  Hidden ${SECRET}`
+    );
   });
 
   it('lists the posts of feeds that agents are told of, and leaves out the rest', () => {
     const { state, home, d } = designedSite();
-    let s = discovery(run(state, { type: 'entry.create', collectionId: 'posts', entryId: 'en_kilnday', title: 'Kiln day', slug: 'kiln-day', publishedAt: '2027-01-05', draft: false, excerpt: `Classes ${SECRET}` }));
+    let s = discovery(
+      run(state, {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_kilnday',
+        title: 'Kiln day',
+        slug: 'kiln-day',
+        publishedAt: '2027-01-05',
+        draft: false,
+        excerpt: `Classes ${SECRET}`
+      })
+    );
     s = insert(s, home, d.posts, { heading: 'Latest posts' }).state;
     const md = files(s).get('static/index.html.md')!;
     expect(md).toContain(`[Spring pottery classes](https://example.com/studio${postRoute(s)})`);
     expect(md).toContain(`- **[Kiln day](https://example.com/studio/blog/kiln-day/)**\n  Classes ${SECRET}`);
     // Hidden from search engines, the post leaves the list: nothing of it is shown.
-    const hidden = files(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kilnday', noindex: true })).get('static/index.html.md')!;
+    const hidden = files(run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kilnday', noindex: true })).get(
+      'static/index.html.md'
+    )!;
     expect(hidden).toContain('### Latest posts');
     expect(hidden).not.toContain(SECRET);
     expect(hidden).not.toContain('kiln-day');
@@ -652,7 +915,15 @@ describe('Markdown copies', () => {
   it('leaves out a component part hidden at every size, and an entry text its layout does not show', () => {
     const { s: rich, home } = richHome();
     const faq = Object.values(rich.pages[home].nodes).find((n) => n.kind === 'instance' && rich.components[n.definitionId].name === 'FAQ')!;
-    const s = run(rich, { type: 'node.setStyle', owner: { kind: 'page', id: home }, nodeId: faq.id, partId: 'answer', scope: 'base', property: 'hidden', value: true });
+    const s = run(rich, {
+      type: 'node.setStyle',
+      owner: { kind: 'page', id: home },
+      nodeId: faq.id,
+      partId: 'answer',
+      scope: 'base',
+      property: 'hidden',
+      value: true
+    });
     const md = files(s).get('static/index.html.md')!;
     expect(md).toContain('**Do I need experience?**');
     expect(md).not.toContain('Beginners are welcome');
@@ -685,7 +956,12 @@ describe('Markdown copies', () => {
   it('gives a cached run the same files as a fresh one as the settings and pages change, and leaves the index alone for a body edit', () => {
     const cache = new GenerationCache();
     const { s: rich, home, services, textNode } = richHome();
-    const steps: ProjectState[] = [rich, run(rich, { type: 'page.update', pageId: services, noindex: true }), discovery(rich, false), run(rich, { type: 'page.update', pageId: services, route: '/classes/' })];
+    const steps: ProjectState[] = [
+      rich,
+      run(rich, { type: 'page.update', pageId: services, noindex: true }),
+      discovery(rich, false),
+      run(rich, { type: 'page.update', pageId: services, route: '/classes/' })
+    ];
     for (const s of steps) {
       const cached = generateProject(s, {}, cache);
       expect([...cached.entries()].sort()).toEqual([...generateProject(s).entries()].sort());
@@ -693,7 +969,13 @@ describe('Markdown copies', () => {
     // Words on Home change Home's copy and the full text, and never the index of titles and descriptions.
     const last = steps[steps.length - 1];
     const before = generateProject(last, {}, cache);
-    const edited = run(last, { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: textNode, prop: 'heading', value: 'Classes by the river' });
+    const edited = run(last, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: home },
+      nodeId: textNode,
+      prop: 'heading',
+      value: 'Classes by the river'
+    });
     const after = generateProject(edited, {}, cache);
     expect(after.get('static/index.html.md')).toContain('### Classes by the river');
     expect(after.get('static/llms-full.txt')).toContain('### Classes by the river');
@@ -706,7 +988,9 @@ describe('Markdown copies', () => {
   it('writes the document for a file anywhere, and nothing for a document agents are not told of', () => {
     const { state, services } = seoSite();
     expect(documentMarkdown(state, { kind: 'page', pageId: services }, '/')).toContain('# Services');
-    expect(documentMarkdown(run(state, { type: 'page.update', pageId: services, noindex: true }), { kind: 'page', pageId: services }, '/')).toBe('');
+    expect(
+      documentMarkdown(run(state, { type: 'page.update', pageId: services, noindex: true }), { kind: 'page', pageId: services }, '/')
+    ).toBe('');
   });
 });
 
@@ -718,41 +1002,68 @@ describe('settings, audit and reserved addresses', () => {
     const back = run(on, { type: 'site.update', llmsTxt: true, llmsFull: false, markdownMirrors: false, llmsSummary: ' ' });
     for (const k of ['llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary']) expect(Object.hasOwn(back.site, k)).toBe(false);
     // A value of another kind, written by hand, is no choice: the defaults stand.
-    expect(agentDiscovery({ ...state.site, llmsTxt: 'no' as never, llmsFull: 1 as never, markdownMirrors: 'yes' as never, llmsSummary: 42 as never })).toEqual({ llmsTxt: true, llmsFull: false, markdownMirrors: false, summary: state.site.description });
+    expect(
+      agentDiscovery({
+        ...state.site,
+        llmsTxt: 'no' as never,
+        llmsFull: 1 as never,
+        markdownMirrors: 'yes' as never,
+        llmsSummary: 42 as never
+      })
+    ).toEqual({ llmsTxt: true, llmsFull: false, markdownMirrors: false, summary: state.site.description });
   });
 
   it('tells the AI the settings once they differ from the defaults', () => {
     const { state } = seoSite();
     expect(projectSummary(state, 1).site).not.toHaveProperty('agentDiscovery');
     const changed = run(state, { type: 'site.update', markdownMirrors: true, llmsSummary: 'Pots.' });
-    expect(projectSummary(changed, 1).site).toMatchObject({ agentDiscovery: { llmsTxt: true, llmsFull: false, markdownMirrors: true, summary: 'Pots.' } });
+    expect(projectSummary(changed, 1).site).toMatchObject({
+      agentDiscovery: { llmsTxt: true, llmsFull: false, markdownMirrors: true, summary: 'Pots.' }
+    });
   });
 
   it('reports a site whose llms.txt lists nothing, and never one with llms.txt off', () => {
     const { state, home, services } = seoSite();
-    const codes = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code.startsWith('SEO_LLMS')).map((f) => [f.code, f.pillar, f.severity, f.site, f.destination ?? null]);
+    const codes = (s: ProjectState) =>
+      runSeoAudit(s)
+        .filter((f) => f.code.startsWith('SEO_LLMS'))
+        .map((f) => [f.code, f.pillar, f.severity, f.site, f.destination ?? null]);
     expect(codes(state)).toEqual([]);
     // An index the author turned off is their choice (#2338).
     expect(codes(run(state, { type: 'site.update', llmsTxt: false }))).toEqual([]);
-    const hidden = run(state, { type: 'page.update', pageId: home, noindex: true }, { type: 'page.update', pageId: services, noindex: true }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true } as never, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as never);
+    const hidden = run(
+      state,
+      { type: 'page.update', pageId: home, noindex: true },
+      { type: 'page.update', pageId: services, noindex: true },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true } as never,
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as never
+    );
     expect(codes(hidden)).toEqual([['SEO_LLMS_TXT_EMPTY', 'agentic', 'warning', 'llmsTxt', null]]);
     // An empty index that is off is not reported as empty either.
     expect(codes(run(hidden, { type: 'site.update', llmsTxt: false }))).toEqual([]);
     // A published collection index alone is something llms.txt lists (#2323).
-    expect(codes(run(hidden, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: true } } as never))).toEqual([]);
+    expect(
+      codes(run(hidden, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: true } } as never))
+    ).toEqual([]);
   });
 
   it('leaves llms.txt off while Crawlers keeps AI search and AI assistants out, until the author turns it on (#2249)', () => {
     const { state } = seoSite();
     const only = run(state, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' } });
-    const agentic = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code.startsWith('SEO_LLMS')).map((f) => f.code);
+    const agentic = (s: ProjectState) =>
+      runSeoAudit(s)
+        .filter((f) => f.code.startsWith('SEO_LLMS'))
+        .map((f) => f.code);
     expect(agentDiscovery(only.site).llmsTxt).toBe(false);
     expect(llmsTxt(only)).toBeUndefined();
     expect(agentic(only)).toEqual([]);
     // Turned off by the author as well: still nothing to report.
     expect(agentic(run(only, { type: 'site.update', llmsTxt: false }))).toEqual([]);
     // Turned on against the policy, it is kept, in the same edit as the policy or after it, and off again goes back to the default.
-    for (const on of [run(only, { type: 'site.update', llmsTxt: true }), run(state, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' }, llmsTxt: true })]) {
+    for (const on of [
+      run(only, { type: 'site.update', llmsTxt: true }),
+      run(state, { type: 'site.update', crawlerPolicy: { preset: 'search-engines-only' }, llmsTxt: true })
+    ]) {
       expect(on.site.llmsTxt).toBe(true);
       expect(llmsTxt(on)).toContain('# ');
       expect(projectSummary(on, 1).site).toMatchObject({ agentDiscovery: { llmsTxt: true } });
@@ -765,7 +1076,10 @@ describe('settings, audit and reserved addresses', () => {
     expect(agentDiscovery(run(off, { type: 'site.update', crawlerPolicy: { preset: 'allow-all' } }).site).llmsTxt).toBe(false);
     // Custom keeping every AI search and assistant crawler out reads the same; keeping out only one still has AI readers.
     const ai = ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'ChatGPT-User', 'Claude-User', 'Perplexity-User'];
-    const custom = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: Object.fromEntries(ai.map((t) => [t, 'disallow'])) } });
+    const custom = run(state, {
+      type: 'site.update',
+      crawlerPolicy: { preset: 'custom', overrides: Object.fromEntries(ai.map((t) => [t, 'disallow'])) }
+    });
     expect(agentDiscovery(custom.site).llmsTxt).toBe(false);
     // Nor is keeping every AI search engine out reported, as it is when only some are.
     expect(runSeoAudit(custom).map((f) => f.code)).not.toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
@@ -778,7 +1092,10 @@ describe('settings, audit and reserved addresses', () => {
     expect(agentic(run(one, { type: 'site.update', llmsTxt: false }))).toEqual([]);
     expect(runSeoAudit(one).map((f) => f.code)).toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
     // Search engines only with one AI assistant let back in has an AI reader again.
-    const letIn = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'search-engines-only', overrides: { 'Claude-User': 'allow' } } });
+    const letIn = run(state, {
+      type: 'site.update',
+      crawlerPolicy: { preset: 'custom', base: 'search-engines-only', overrides: { 'Claude-User': 'allow' } }
+    });
     expect(agentDiscovery(letIn.site).llmsTxt).toBe(true);
   });
 
@@ -848,10 +1165,11 @@ describe('a Markdown copy edited outside the app', () => {
   });
 });
 
-describe('an article\'s code, tables, rules and lists inside lists in its Markdown copy (#1880)', () => {
+describe("an article's code, tables, rules and lists inside lists in its Markdown copy (#1880)", () => {
   const state = createStarterState('business', 'Riverside Pottery', false);
   const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
-  const md = (blocks: RichText) => richTextMarkdown({ state, route: '/posts/x/', listedPage: () => true, listedEntry: () => true, href: (p) => p }, blocks);
+  const md = (blocks: RichText) =>
+    richTextMarkdown({ state, route: '/posts/x/', listedPage: () => true, listedEntry: () => true, href: (p) => p }, blocks);
 
   it('writes code, fenced blocks of code, tables, rules and nested lists as Markdown reads them', () => {
     const text = md([
@@ -859,7 +1177,15 @@ describe('an article\'s code, tables, rules and lists inside lists in its Markdo
       { type: 'pre', spans: [{ text: '```\n<b>raw</b> *not em*' }] },
       { type: 'pre', spans: [{ text: 'ls -la' }], lang: 'bash' },
       { type: 'hr' },
-      { type: 'table', head: true, rows: [[[{ text: 'Plan' }], [{ text: 'Price | tax' }]], [[{ text: 'Basic', strong: true }], [{ text: 'See', link: { type: 'page', target: about.id } }]], [[], [{ text: 'two\nlines' }]]] },
+      {
+        type: 'table',
+        head: true,
+        rows: [
+          [[{ text: 'Plan' }], [{ text: 'Price | tax' }]],
+          [[{ text: 'Basic', strong: true }], [{ text: 'See', link: { type: 'page', target: about.id } }]],
+          [[], [{ text: 'two\nlines' }]]
+        ]
+      },
       { type: 'table', rows: [[[{ text: 'x' }], [{ text: 'y' }]]] },
       { type: 'ul', items: [[{ text: 'One' }]] },
       { type: 'ol', depth: 1, items: [[{ text: 'Step' }], []] },
@@ -884,7 +1210,7 @@ describe('an article\'s code, tables, rules and lists inside lists in its Markdo
   });
 });
 
-describe('a collection\'s index in the files for AI agents (#2323)', () => {
+describe("a collection's index in the files for AI agents (#2323)", () => {
   const withIndex = () => discovery(seoSite().state);
   const indexOf = (s: ProjectState) => archivePages(s).find((a) => a.collectionId === 'posts' && !a.term && a.page === 1)!;
 
@@ -901,7 +1227,9 @@ describe('a collection\'s index in the files for AI agents (#2323)', () => {
     // Only the first page of the index: its later pages and its categories and tags are not documents of their own.
     expect(files(s).has(`static${index.route}page/2/index.html.md`)).toBe(false);
     // The page points to its copy.
-    expect(files(s).get(`src/routes/${index.route.replace(/^\/|\/$/g, '')}/+page.svelte`)).toContain('rel="alternate" type="text/markdown"');
+    expect(files(s).get(`src/routes/${index.route.replace(/^\/|\/$/g, '')}/+page.svelte`)).toContain(
+      'rel="alternate" type="text/markdown"'
+    );
   });
 
   it('leaves it out while robots.txt keeps crawlers off it, and without a copy when the site writes none', () => {
@@ -927,7 +1255,14 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
     run(
       createStarterState('business', 'Riverside Studio', false),
       { type: 'site.update', baseUrl: 'https://example.com', llmsFull: true, markdownMirrors: true },
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: false, archive: false }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_draft', title: `Unpublished ${SECRET}`, draft: true },
       {
         type: 'collection.create',
@@ -950,11 +1285,20 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
         entryId: 'en_hall',
         title: 'Town hall',
         draft: false,
-        values: { client: 'Riverside Council', website: 'https://hall.example.com', summary: 'A **civic** hall by the water.', completed: '2026-04-30', lead: 'en_draft' }
+        values: {
+          client: 'Riverside Council',
+          website: 'https://hall.example.com',
+          summary: 'A **civic** hall by the water.',
+          completed: '2026-04-30',
+          lead: 'en_draft'
+        }
       } as EditOperation
     );
   const COPY = 'static/work/town-hall/index.html.md';
-  const nodeOf = (s: ProjectState, collectionId: string, field: string) => Object.values(s.collections[collectionId].settings.template!.nodes).find((n) => n.kind === 'text' && JSON.stringify(n.text) === JSON.stringify({ $entry: field }))!;
+  const nodeOf = (s: ProjectState, collectionId: string, field: string) =>
+    Object.values(s.collections[collectionId].settings.template!.nodes).find(
+      (n) => n.kind === 'text' && JSON.stringify(n.text) === JSON.stringify({ $entry: field })
+    )!;
 
   it('writes a record’s fields as its layout shows them, in its copy and in the full text, and leaves out what its page does not show', () => {
     const s = opened();
@@ -971,7 +1315,14 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
     expect(out.get('static/llms-full.txt')).not.toContain(SECRET);
     // A field its layout hides at every size, or no longer shows, is left out.
     const client = nodeOf(s, 'projects', 'field.client');
-    const hidden = run(s, { type: 'node.setStyle', owner: { kind: 'template', id: 'projects' }, nodeId: client.id, scope: 'base', property: 'hidden', value: true } as EditOperation);
+    const hidden = run(s, {
+      type: 'node.setStyle',
+      owner: { kind: 'template', id: 'projects' },
+      nodeId: client.id,
+      scope: 'base',
+      property: 'hidden',
+      value: true
+    } as EditOperation);
     expect(files(hidden).get(COPY)).not.toContain('Riverside Council');
     const removed = run(s, { type: 'node.remove', owner: { kind: 'template', id: 'projects' }, nodeId: client.id });
     for (const state of [hidden, removed]) {
@@ -987,8 +1338,24 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
   it('writes an article’s byline and groupings with its text', () => {
     const s = run(
       opened(),
-      { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', taxonomies: { categories: { label: 'Categories', terms: { materials: { label: 'Materials' } } } } } as EditOperation,
-      { type: 'entry.create', collectionId: 'journal', entryId: 'en_glaze', title: 'Glazing at home', author: 'Mia Chen', publishedAt: '2026-04-01', draft: false, body: ['Mix the glaze thin.'], terms: { categories: ['materials'] } } as EditOperation
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        route: '/journal/',
+        taxonomies: { categories: { label: 'Categories', terms: { materials: { label: 'Materials' } } } }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'journal',
+        entryId: 'en_glaze',
+        title: 'Glazing at home',
+        author: 'Mia Chen',
+        publishedAt: '2026-04-01',
+        draft: false,
+        body: ['Mix the glaze thin.'],
+        terms: { categories: ['materials'] }
+      } as EditOperation
     );
     const copy = files(s).get('static/journal/glazing-at-home/index.html.md')!;
     expect(copy).toContain('Mia Chen');
@@ -1000,9 +1367,20 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
     const cache = new GenerationCache();
     const s = opened();
     const client = nodeOf(s, 'projects', 'field.client');
-    const edited = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { client: 'Harbour Trust' } } as EditOperation);
+    const edited = run(s, {
+      type: 'entry.update',
+      collectionId: 'projects',
+      entryId: 'en_hall',
+      values: { client: 'Harbour Trust' }
+    } as EditOperation);
     const unplaced = run(edited, { type: 'node.remove', owner: { kind: 'template', id: 'projects' }, nodeId: client.id });
-    const neighbour = run(unplaced, { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'Old mill', draft: false } as EditOperation);
+    const neighbour = run(unplaced, {
+      type: 'entry.create',
+      collectionId: 'projects',
+      entryId: 'en_mill',
+      title: 'Old mill',
+      draft: false
+    } as EditOperation);
     const made = [s, edited, unplaced, neighbour].map((step) => {
       const cached = generateProject(step, {}, cache);
       expect([...cached.entries()].sort()).toEqual([...generateProject(step).entries()].sort());
@@ -1021,7 +1399,9 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
         { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false } as EditOperation,
         { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { lead: 'en_ruiz' } } as EditOperation
       );
-    const withUrl = named(run(opened(), { type: 'entry.create', collectionId: 'projects', entryId: 'en_arch', title: 'Arches', draft: false } as EditOperation));
+    const withUrl = named(
+      run(opened(), { type: 'entry.create', collectionId: 'projects', entryId: 'en_arch', title: 'Arches', draft: false } as EditOperation)
+    );
     const withoutUrl = named(run(opened(), { type: 'site.update', baseUrl: '' }));
     for (const shown of [withUrl, withoutUrl]) {
       const cache = new GenerationCache();

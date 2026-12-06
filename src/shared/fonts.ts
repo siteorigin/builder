@@ -16,7 +16,9 @@ export function isUnicodeRange(range: string): boolean {
   const MAX = 0x10ffff;
   return range.split(',').every((part) => {
     // CSS whitespace only: a no-break space is not.
-    const m = part.replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, '').match(/^U\+([0-9A-Fa-f]{1,6})(?:-([0-9A-Fa-f]{1,6}))?$|^U\+([0-9A-Fa-f]{0,5}\?{1,6})$/);
+    const m = part
+      .replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, '')
+      .match(/^U\+([0-9A-Fa-f]{1,6})(?:-([0-9A-Fa-f]{1,6}))?$|^U\+([0-9A-Fa-f]{0,5}\?{1,6})$/);
     if (!m) return false;
     // A wildcard covers up to its digits with every ? as F, which must stay within Unicode.
     if (m[3]) return m[3].length <= 6 && parseInt(m[3].replace(/\?/g, 'F'), 16) <= MAX;
@@ -45,7 +47,18 @@ export const FONT_FILE_RE = /^static\/assets\/[a-z0-9][a-z0-9-]*\.woff2?$/;
  */
 export function isValidFontAsset(a: AssetRecord): boolean {
   const f = a?.font;
-  return !!a && a.kind === 'font' && !!f && typeof f.family === 'string' && FONT_FAMILY_RE.test(f.family) && typeof f.weight === 'string' && FONT_WEIGHT_RE.test(f.weight) && (f.style === 'normal' || f.style === 'italic') && typeof a.file === 'string' && FONT_FILE_RE.test(a.file);
+  return (
+    !!a &&
+    a.kind === 'font' &&
+    !!f &&
+    typeof f.family === 'string' &&
+    FONT_FAMILY_RE.test(f.family) &&
+    typeof f.weight === 'string' &&
+    FONT_WEIGHT_RE.test(f.weight) &&
+    (f.style === 'normal' || f.style === 'italic') &&
+    typeof a.file === 'string' &&
+    FONT_FILE_RE.test(a.file)
+  );
 }
 
 export interface ProjectFontFamily {
@@ -88,7 +101,8 @@ export const FALLBACK_STACKS: Readonly<Record<FontCategory, string>> = {
 
 const FONT_CATEGORIES: readonly FontCategory[] = ['sans-serif', 'serif', 'monospace'];
 /** Is this one of the kinds of face (a hand-edited assets.json can hold anything)? */
-export const isFontCategory = (v: unknown): v is FontCategory => typeof v === 'string' && (FONT_CATEGORIES as readonly string[]).includes(v);
+export const isFontCategory = (v: unknown): v is FontCategory =>
+  typeof v === 'string' && (FONT_CATEGORIES as readonly string[]).includes(v);
 
 /**
  * The kind of face a family's files are: the one kind those that say agree on, so an italic that says nothing takes
@@ -130,11 +144,35 @@ export function projectFontStack(state: ProjectState, family: string): string {
   return importedFontStack(own?.family ?? family, own?.category);
 }
 
-const unquote = (s: string) => s.trim().replace(/^['"]|['"]$/g, '').trim();
+const unquote = (s: string) =>
+  s
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
 const sameFamily = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** Words that name no family when written bare, so a font of the same name is not what they mean. */
-export const FAMILY_KEYWORDS: ReadonlySet<string> = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong', 'inherit', 'initial', 'unset', 'revert', 'revert-layer', 'default']);
+export const FAMILY_KEYWORDS: ReadonlySet<string> = new Set([
+  'serif',
+  'sans-serif',
+  'monospace',
+  'cursive',
+  'fantasy',
+  'system-ui',
+  'ui-serif',
+  'ui-sans-serif',
+  'ui-monospace',
+  'ui-rounded',
+  'math',
+  'emoji',
+  'fangsong',
+  'inherit',
+  'initial',
+  'unset',
+  'revert',
+  'revert-layer',
+  'default'
+]);
 /** Source text as it is searched for a family name: runs of whitespace as one space, case folded. */
 const searchText = (s: string) => s.replace(/\s+/g, ' ').toLowerCase();
 /** The family a stack entry names, as CSS reads it: a run of spaces in a name is one, and a bare keyword names none. */
@@ -144,7 +182,8 @@ function entryName(part: string): string | undefined {
   return bare && FAMILY_KEYWORDS.has(name) ? undefined : name;
 }
 /** Are these two records faces of one family? */
-export const sameFontFamily = (a: AssetRecord, b: AssetRecord) => isValidFontAsset(a) && isValidFontAsset(b) && sameFamily(a.font!.family, b.font!.family);
+export const sameFontFamily = (a: AssetRecord, b: AssetRecord) =>
+  isValidFontAsset(a) && isValidFontAsset(b) && sameFamily(a.font!.family, b.font!.family);
 
 /** Does a font stack name this family, anywhere in the stack? (CSS family names ignore case.) */
 export function stackUsesFamily(stack: string, family: string): boolean {
@@ -183,7 +222,8 @@ function fontSlots(state: ProjectState, components: unknown = state.components, 
   };
   const customGroup = new Map(state.tokens.custom.map((t) => [t.id, t.group]));
   const overrides = state.tokens.overrides as unknown as Record<string, unknown>;
-  for (const id of Object.keys(overrides)) token(overrides, id, id, customGroup.get(id) === 'font' || id.startsWith('font.') || fontTokens.has(id));
+  for (const id of Object.keys(overrides))
+    token(overrides, id, id, customGroup.get(id) === 'font' || id.startsWith('font.') || fontTokens.has(id));
   for (const t of state.tokens.custom) token(t as unknown as Record<string, unknown>, 'value', t.id, t.group === 'font');
   const walk = (v: unknown, use: FontUse) => {
     if (Array.isArray(v)) v.forEach((x) => walk(x, use));
@@ -198,11 +238,14 @@ function fontSlots(state: ProjectState, components: unknown = state.components, 
   };
   const element = (kind: OwnerRef['kind'], id: string): FontUse => ({ kind: 'element', owner: { kind, id } });
   for (const [id, page] of Object.entries(state.pages ?? {})) walk(page, element('page', (page as { id?: string })?.id ?? id));
-  for (const [id, def] of Object.entries((components ?? {}) as Record<string, unknown>)) walk(def, element('component', (def as { id?: string })?.id ?? id));
+  for (const [id, def] of Object.entries((components ?? {}) as Record<string, unknown>))
+    walk(def, element('component', (def as { id?: string })?.id ?? id));
   for (const [part, tree] of Object.entries(state.site.shell ?? {})) walk(tree, element('shell', part));
   // Each collection's layout, which every entry's page is shown with.
-  for (const [id, c] of Object.entries(state.collections ?? {})) walk((c as { settings?: { template?: unknown } })?.settings?.template, element('template', id));
-  for (const [id, c] of Object.entries(state.collections ?? {})) walk((c as { settings?: { archiveTemplate?: unknown } })?.settings?.archiveTemplate, element('archive', id));
+  for (const [id, c] of Object.entries(state.collections ?? {}))
+    walk((c as { settings?: { template?: unknown } })?.settings?.template, element('template', id));
+  for (const [id, c] of Object.entries(state.collections ?? {}))
+    walk((c as { settings?: { archiveTemplate?: unknown } })?.settings?.archiveTemplate, element('archive', id));
   return slots;
 }
 
@@ -225,11 +268,24 @@ const projectDefinitions = (state: ProjectState) => Object.values(state.componen
  * the shared header and footer, or the given components), or in a project code component's source. Text that
  * merely mentions the name, and the theme's own defaults, are not choices.
  */
-export function siteChoosesFamily(state: ProjectState, family: string, fontTokens: ReadonlySet<string> = new Set(), components = projectDefinitions(state)): boolean {
+export function siteChoosesFamily(
+  state: ProjectState,
+  family: string,
+  fontTokens: ReadonlySet<string> = new Set(),
+  components = projectDefinitions(state)
+): boolean {
   // CSS reads a run of spaces in an unquoted name as one, and family names ignore case.
   const key = (name: string) => searchText(unquote(name));
   const name = key(family);
-  if (fontSlots(state, components, fontTokens).some((s) => s.get().split(',').some((part) => key(part) === name))) return true;
+  if (
+    fontSlots(state, components, fontTokens).some((s) =>
+      s
+        .get()
+        .split(',')
+        .some((part) => key(part) === name)
+    )
+  )
+    return true;
   const named = namedIn(family);
   return components.some((d) => d.kind === 'code' && typeof d.source === 'string' && named(searchText(d.source)));
 }
@@ -241,7 +297,12 @@ export function renameFontFamily(state: ProjectState, from: string, to: string) 
   for (const slot of fontSlots(state, projectDefinitions(state))) {
     const stack = slot.get();
     if (!stackUsesFamily(stack, from)) continue;
-    slot.set(stack.split(',').map((part) => (entryName(part) === name ? `${part.startsWith(' ') ? ' ' : ''}'${to}'` : part)).join(','));
+    slot.set(
+      stack
+        .split(',')
+        .map((part) => (entryName(part) === name ? `${part.startsWith(' ') ? ' ' : ''}'${to}'` : part))
+        .join(',')
+    );
   }
 }
 
@@ -255,7 +316,8 @@ export function familyUses(state: ProjectState, family: string, fontTokens: Read
     .filter((s) => stackUsesFamily(s.get(), family))
     .map((s) => s.use);
   const named = namedIn(family);
-  for (const d of projectDefinitions(state)) if (d.kind === 'code' && typeof d.source === 'string' && named(searchText(d.source))) uses.push({ kind: 'code', componentId: d.id });
+  for (const d of projectDefinitions(state))
+    if (d.kind === 'code' && typeof d.source === 'string' && named(searchText(d.source))) uses.push({ kind: 'code', componentId: d.id });
   return uses;
 }
 
@@ -317,7 +379,12 @@ export const FALLBACK_STACK = 'system-ui, sans-serif';
  * given; anywhere else it is taken out of the stack, which then falls back to its next font (or FALLBACK_STACK once
  * nothing is left). A theme's locked definitions and code are never rewritten.
  */
-export function dropFontFamily(state: ProjectState, family: string, replaceWith: string | null, fontTokens: ReadonlySet<string> = new Set()) {
+export function dropFontFamily(
+  state: ProjectState,
+  family: string,
+  replaceWith: string | null,
+  fontTokens: ReadonlySet<string> = new Set()
+) {
   const name = searchText(unquote(family));
   for (const slot of fontSlots(state, projectDefinitions(state), fontTokens)) {
     const parts = slot.get().split(',');
@@ -360,7 +427,9 @@ export function fontFaceCss(state: ProjectState, fontTokens?: ReadonlySet<string
       );
     }
   }
-  return rules.length ? `/* Fonts imported into this project.${fontLicenseNotice(state, fontTokens) ? ` Licenses: /${FONT_LICENSES_FILE.slice('static/'.length)}` : ''} */\n${rules.join('\n')}\n\n` : '';
+  return rules.length
+    ? `/* Fonts imported into this project.${fontLicenseNotice(state, fontTokens) ? ` Licenses: /${FONT_LICENSES_FILE.slice('static/'.length)}` : ''} */\n${rules.join('\n')}\n\n`
+    : '';
 }
 
 /** The public file listing the licences of the project's library fonts. */
@@ -377,7 +446,14 @@ export function fontLicenseNotice(state: ProjectState, fontTokens?: ReadonlySet<
     if (used && !faces.some((a) => used[a.id])) continue;
     for (const a of faces) {
       const src = a.fontSource;
-      if (!src || typeof src.package !== 'string' || typeof src.license !== 'string' || typeof src.notice !== 'string' || !src.notice.trim()) continue;
+      if (
+        !src ||
+        typeof src.package !== 'string' ||
+        typeof src.license !== 'string' ||
+        typeof src.notice !== 'string' ||
+        !src.notice.trim()
+      )
+        continue;
       // One package whose files carry two different notices (edited by hand) lists both.
       const key = `${src.package}\0${src.license}\0${src.notice}`;
       const entry = packages.get(key) ?? { families: new Set<string>(), license: src.license, notice: src.notice };
@@ -404,7 +480,9 @@ export function fontAssetUsages(state: ProjectState, fontTokens: ReadonlySet<str
   const families = projectFontFamilies(state);
   if (!families.length) return out;
   const stacks = fontSlots(state, state.components, fontTokens).map((s) => s.get());
-  const sources = projectDefinitions(state).flatMap((d) => (d.kind === 'code' && typeof d.source === 'string' ? [searchText(d.source)] : []));
+  const sources = projectDefinitions(state).flatMap((d) =>
+    d.kind === 'code' && typeof d.source === 'string' ? [searchText(d.source)] : []
+  );
   for (const { family, faces } of families) {
     const named = namedIn(family);
     const n = stacks.filter((v) => stackUsesFamily(v, family)).length + sources.filter(named).length;

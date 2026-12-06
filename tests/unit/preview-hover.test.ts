@@ -120,7 +120,9 @@ async function flushed(): Promise<Message[]> {
 }
 /** A command from the editor, as it posts them to the frame. */
 const post = (type: string, payload: unknown) =>
-  page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 const hovers = (messages: Message[]) => messages.filter((m) => m.type === 'hover').map((m) => m.payload.chain);
 /** What each hover reported is, innermost element only, whatever else the chain carries. */
 const hoveredAt = (messages: Message[]) => hovers(messages).map((chain) => (chain?.[0] ? desc(chain[0]) : null));
@@ -169,10 +171,16 @@ describe.skipIf(!browserInstalled)('pointer movement and page changes in the pre
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:600px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:600px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.addInitScript(FRAME_INIT);
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
@@ -189,7 +197,9 @@ describe.skipIf(!browserInstalled)('pointer movement and page changes in the pre
       return out;
     })()`);
     // Above the title: its component, the section, the body and the page.
-    await frame.evaluate(`window.above = new Set([document.querySelector('[data-so-node="box"]'), document.querySelector('main'), document.body, document.documentElement])`);
+    await frame.evaluate(
+      `window.above = new Set([document.querySelector('[data-so-node="box"]'), document.querySelector('main'), document.body, document.documentElement])`
+    );
     // The counters count: three reads that lay the page out, and two looks above the title.
     const calibrated = await frame.evaluate(`(() => {
       window.counting = true;
@@ -212,7 +222,15 @@ describe.skipIf(!browserInstalled)('pointer movement and page changes in the pre
     for (const p of ['words', 'a', 'a2', 'b', 'custom', 'plain', 'outside']) await page.mouse.move(at[p].x, at[p].y);
     const messages = await flushed();
     expect((await counts()).layout).toBe(0);
-    expect(hovers(messages)).toEqual([[TITLE, BOX, SEC], [item('a'), BOX, SEC], [item('a', 'page:p|card2'), BOX2, SEC], [item('b'), BOX, SEC], [CODE, BOX, SEC], [SEC], []]);
+    expect(hovers(messages)).toEqual([
+      [TITLE, BOX, SEC],
+      [item('a'), BOX, SEC],
+      [item('a', 'page:p|card2'), BOX2, SEC],
+      [item('b'), BOX, SEC],
+      [CODE, BOX, SEC],
+      [SEC],
+      []
+    ]);
   });
 
   it('reports the same part of a component placed in another list item, which differs only further out', async () => {
@@ -363,7 +381,9 @@ describe.skipIf(!browserInstalled)('pointer movement and page changes in the pre
     await flushed();
     await reset();
     // The frame's animation frames held: what waits for the next one is not measured until they run again.
-    await frame.evaluate(`(() => { window.heldFrames = []; window.realFrame = window.requestAnimationFrame; window.requestAnimationFrame = (cb) => window.heldFrames.push(cb); })()`);
+    await frame.evaluate(
+      `(() => { window.heldFrames = []; window.realFrame = window.requestAnimationFrame; window.requestAnimationFrame = (cb) => window.heldFrames.push(cb); })()`
+    );
     await post('track', { selected: null, hovered: desc(item('b')) });
     await expect.poll(async () => rects(await seen()).at(-1)?.payload.hoveredDesc).toEqual(desc(item('b')));
     expect(rects(await seen()).at(-1)!.payload.hovered).toHaveLength(1);
@@ -377,7 +397,11 @@ describe.skipIf(!browserInstalled)('pointer movement and page changes in the pre
     await frame.evaluate(`document.querySelector('h1').style.transform = 'translateY(7px)'`);
     await frame.evaluate(`(() => { const held = window.heldFrames.splice(0); for (const cb of held) cb(performance.now()); })()`);
     await expect.poll(async () => rects(await seen()).length).toBe(reported + 1);
-    expect(rects(await seen()).at(-1)!.payload.hovered!.map((b) => b.y)).toEqual([titleY + 7]);
+    expect(
+      rects(await seen())
+        .at(-1)!
+        .payload.hovered!.map((b) => b.y)
+    ).toEqual([titleY + 7]);
     await frame.evaluate(`document.querySelector('h1').style.transform = ''`);
     await frame.evaluate(`(() => { const held = window.heldFrames.splice(0); for (const cb of held) cb(performance.now()); })()`);
     // A new selection is measured by the next frame (a scroll to it the editor asks for comes first), and so is a hover
@@ -386,20 +410,26 @@ describe.skipIf(!browserInstalled)('pointer movement and page changes in the pre
     await post('track', { selected: desc(item('a')), hovered: desc(item('b')) });
     await new Promise((r) => setTimeout(r, 300));
     expect(rects(await seen())).toEqual([]);
-    await frame.evaluate(`(() => { window.requestAnimationFrame = window.realFrame; for (const cb of window.heldFrames.splice(0)) requestAnimationFrame(cb); })()`);
+    await frame.evaluate(
+      `(() => { window.requestAnimationFrame = window.realFrame; for (const cb of window.heldFrames.splice(0)) requestAnimationFrame(cb); })()`
+    );
     await expect.poll(async () => rects(await seen()).at(-1)?.payload.selected).toHaveLength(1);
     expect(rects(await seen()).at(-1)!.payload.hoveredDesc).toEqual(desc(item('b')));
   });
 
   it('still brings a revealed item up to date when an update re-renders it, with nothing selected or hovered', async () => {
     const open = () => frame.evaluate<boolean>(`document.querySelector('details').open`);
-    await post('reveal', { target: { ctx: 'page:p|faq', list: 'questions', items: 'x', nodes: ['question'], within: { question: 0, answer: 0 } } });
+    await post('reveal', {
+      target: { ctx: 'page:p|faq', list: 'questions', items: 'x', nodes: ['question'], within: { question: 0, answer: 0 } }
+    });
     expect(rects(await flushed()).at(-1)?.payload.revealed).toHaveLength(1);
     expect(await open()).toBe(true);
     await reset();
     // The question comes back closed, as a hot update re-mounting it does. The page keeps its size, so only the
     // change itself can bring the item up to date.
-    await frame.evaluate(`(() => { const old = document.querySelector('details'); const fresh = old.cloneNode(true); fresh.open = false; old.replaceWith(fresh); })()`);
+    await frame.evaluate(
+      `(() => { const old = document.querySelector('details'); const fresh = old.cloneNode(true); fresh.open = false; old.replaceWith(fresh); })()`
+    );
     expect(rects(await flushed())).toEqual([]);
     // Opened again where it was: the editor already outlines it there, so no report is sent. Once it moves, it is.
     expect(await open()).toBe(true);
@@ -442,7 +472,9 @@ describe.skipIf(!browserInstalled)('pointer movement and page changes in the pre
     await frame.evaluate(`document.getElementById('words').textContent = 'Typed words'`);
     await flushed();
     await reset();
-    await frame.evaluate(`document.querySelector('h1').replaceWith(Object.assign(document.createElement('h1'), { textContent: 'Rebuilt' }))`);
+    await frame.evaluate(
+      `document.querySelector('h1').replaceWith(Object.assign(document.createElement('h1'), { textContent: 'Rebuilt' }))`
+    );
     const messages = await flushed();
     expect(messages.filter((m) => m.type === 'textCommit').map((m) => m.payload)).toMatchObject([
       { editId: 'e1', detached: true, before: 'Heading words and more', text: 'Typed words and more' }

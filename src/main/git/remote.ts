@@ -39,7 +39,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import git, { type GitHttpRequest, type GitHttpResponse, type HttpClient, type PromiseFsClient } from 'isomorphic-git';
-import { ADOPTED_FILE, approveEndpoint, buildsOn, GIT_LIMITS, GitError, MIN_REMOTE_TOKEN, OID_RE, PUBLISH_BRANCH, PUBLISH_EMAIL, remoteAuthOk, SAVED_EMAIL, type GitErrorCode, type GitLimits, type HostCommit, type Oid, type PushReply, type RemoteAuth, type RemoteComparison, type RemoteHead, type RemoteRepository, type RemoteTarget } from './protocol';
+import {
+  ADOPTED_FILE,
+  approveEndpoint,
+  buildsOn,
+  GIT_LIMITS,
+  GitError,
+  MIN_REMOTE_TOKEN,
+  OID_RE,
+  PUBLISH_BRANCH,
+  PUBLISH_EMAIL,
+  remoteAuthOk,
+  SAVED_EMAIL,
+  type GitErrorCode,
+  type GitLimits,
+  type HostCommit,
+  type Oid,
+  type PushReply,
+  type RemoteAuth,
+  type RemoteComparison,
+  type RemoteHead,
+  type RemoteRepository,
+  type RemoteTarget
+} from './protocol';
 import { holdsSecretValue } from '@shared/sources';
 import { publishBranchOk, publishRefOk } from '@shared/git-publish';
 import type { CancelToken, ImportedObject, Repo } from './repo';
@@ -58,7 +80,8 @@ export interface RemoteOptions {
 /** `target` as a push may use it, or throws `invalid`: an approved address, as approved; a branch there (publishRefOk); a credential or none. */
 export function checkTarget(target: unknown): RemoteTarget {
   const t = target as RemoteTarget;
-  if (!t || typeof t !== 'object' || typeof t.url !== 'string' || approveEndpoint(t.url) !== t.url) throw new GitError('invalid', 'A push needs an approved repository address.');
+  if (!t || typeof t !== 'object' || typeof t.url !== 'string' || approveEndpoint(t.url) !== t.url)
+    throw new GitError('invalid', 'A push needs an approved repository address.');
   if (!publishRefOk(t.ref)) throw new GitError('invalid', 'A website is only pushed to a branch named as Git names one.');
   if (t.auth !== null && !remoteAuthOk(t.auth)) throw new GitError('invalid', 'That credential cannot be sent.');
   return { url: t.url, ref: t.ref, auth: t.auth ? { username: t.auth.username, password: t.auth.password } : null };
@@ -67,7 +90,8 @@ export function checkTarget(target: unknown): RemoteTarget {
 /** `target` as a look at a repository's branches may use it, or throws `invalid`: an approved address, as approved, and a credential or none. */
 export function checkRepository(target: unknown): RemoteRepository {
   const t = target as RemoteRepository;
-  if (!t || typeof t !== 'object' || typeof t.url !== 'string' || approveEndpoint(t.url) !== t.url) throw new GitError('invalid', 'A repository address that was approved is needed.');
+  if (!t || typeof t !== 'object' || typeof t.url !== 'string' || approveEndpoint(t.url) !== t.url)
+    throw new GitError('invalid', 'A repository address that was approved is needed.');
   if (t.auth !== null && !remoteAuthOk(t.auth)) throw new GitError('invalid', 'That credential cannot be sent.');
   return { url: t.url, auth: t.auth ? { username: t.auth.username, password: t.auth.password } : null };
 }
@@ -86,7 +110,9 @@ async function* bounded(res: IncomingMessage, max = MAX_RESPONSE_BYTES): AsyncGe
     n += chunk.byteLength;
     if (n > max) {
       res.destroy();
-      throw max === MAX_RESPONSE_BYTES ? new GitError('unreachable', 'The host answered with more than a Git host sends.') : new GitError('too-large', 'The host’s branch holds more than the app brings in, so nothing was changed.');
+      throw max === MAX_RESPONSE_BYTES
+        ? new GitError('unreachable', 'The host answered with more than a Git host sends.')
+        : new GitError('too-large', 'The host’s branch holds more than the app brings in, so nothing was changed.');
     }
     yield chunk;
   }
@@ -121,12 +147,27 @@ const hasAuthorization = (headers: Record<string, string>) => Object.keys(header
  * `auth`: the bundled Git answers a sign-in request only when listing. With `service` `git-upload-pack`, the two
  * requests are a look at what the repository's HEAD names instead (remoteHead), and nothing is pushed.
  */
-function remoteHttp(endpoint: string, opts: { ca?: string; signal: AbortSignal; auth?: RemoteAuth | null; posting?: () => void; service?: 'git-receive-pack' | 'git-upload-pack'; maxBytes?: number }): RemoteHttp {
+function remoteHttp(
+  endpoint: string,
+  opts: {
+    ca?: string;
+    signal: AbortSignal;
+    auth?: RemoteAuth | null;
+    posting?: () => void;
+    service?: 'git-receive-pack' | 'git-upload-pack';
+    maxBytes?: number;
+  }
+): RemoteHttp {
   const service = opts.service ?? 'git-receive-pack';
   const discovery = `${endpoint}/info/refs?service=${service}`;
   const push = `${endpoint}/${service}`;
   const open = new Set<ClientRequest>();
-  const send = async (url: string, method: string, headers: Record<string, string>, body: GitHttpRequest['body']): Promise<{ req: ClientRequest; res: IncomingMessage }> => {
+  const send = async (
+    url: string,
+    method: string,
+    headers: Record<string, string>,
+    body: GitHttpRequest['body']
+  ): Promise<{ req: ClientRequest; res: IncomingMessage }> => {
     if (opts.signal.aborted) throw new GitError('cancelled', 'The push was stopped.');
     // No connection is kept for another request: each is the repository's own, with this push's trust.
     const req = httpsRequest(url, { method, headers, signal: opts.signal, agent: false, ...(opts.ca ? { ca: opts.ca } : {}) });
@@ -141,7 +182,8 @@ function remoteHttp(endpoint: string, opts: { ca?: string; signal: AbortSignal; 
   };
   return {
     async request({ url, method = 'GET', headers = {}, body }: GitHttpRequest): Promise<GitHttpResponse> {
-      if (!((method === 'GET' && url === discovery) || (method === 'POST' && url === push))) throw new GitError('invalid', 'The push asked to reach an address other than the repository’s.');
+      if (!((method === 'GET' && url === discovery) || (method === 'POST' && url === push)))
+        throw new GitError('invalid', 'The push asked to reach an address other than the repository’s.');
       if (method === 'POST') opts.posting?.();
       let { req, res } = await send(url, method, headers, body);
       // A push is sent whole (an array of its parts), so it can be sent again once the host has said who may send it.
@@ -152,7 +194,10 @@ function remoteHttp(endpoint: string, opts: { ca?: string; signal: AbortSignal; 
       const status = res.statusCode ?? 0;
       if (status >= 300 && status < 400) {
         req.destroy();
-        throw new GitError('redirect-refused', 'The host answered with a redirect to another address, which is never followed, so nothing was sent there.');
+        throw new GitError(
+          'redirect-refused',
+          'The host answered with a redirect to another address, which is never followed, so nothing was sent there.'
+        );
       }
       const reply = { url, method, statusCode: status, statusMessage: res.statusMessage ?? '', headers: flatHeaders(res) };
       if (status !== 200) {
@@ -171,7 +216,8 @@ function remoteHttp(endpoint: string, opts: { ca?: string; signal: AbortSignal; 
 /** The bundled Git's sign-in callbacks: the credential, given only for the repository itself, once; none after it is refused. */
 function signIn(target: RemoteTarget) {
   return {
-    onAuth: (url: string) => (url === target.url && target.auth ? { username: target.auth.username, password: target.auth.password } : undefined),
+    onAuth: (url: string) =>
+      url === target.url && target.auth ? { username: target.auth.username, password: target.auth.password } : undefined,
     onAuthFailure: () => undefined
   };
 }
@@ -209,7 +255,17 @@ export function readOnly(gitdir: string, files: RepoFs['promises'], ref: string)
 }
 
 const TLS_CODES = /^(?:CERT_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_|ERR_TLS_|ERR_SSL_)/;
-const NETWORK_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'ECONNABORTED']);
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  'ECONNABORTED'
+]);
 
 /**
  * A failure of a push, or of a look at the host's branch, in the app's words, never the host's or the bundled Git's
@@ -217,10 +273,19 @@ const NETWORK_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_A
  */
 function remoteFailure(e: unknown, at: { posted: boolean; signal: AbortSignal; previous?: Oid | null }): GitError {
   const fail = (code: GitErrorCode, message: string, actual?: Oid | null) => new GitError(code, message, actual);
-  const unknown = () => fail('outcome-unknown', 'The push was sent, but its reply was lost, so the host may or may not have taken it: look at the host’s branch again.');
+  const unknown = () =>
+    fail(
+      'outcome-unknown',
+      'The push was sent, but its reply was lost, so the host may or may not have taken it: look at the host’s branch again.'
+    );
   const code = (e as { code?: string })?.code;
   const data = (e as { data?: Record<string, unknown> })?.data ?? {};
-  if (code === 'PushRejectedError') return fail('diverged', 'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is. Push to a branch that is empty or holds only this project’s publications.', at.previous ?? null);
+  if (code === 'PushRejectedError')
+    return fail(
+      'diverged',
+      'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is. Push to a branch that is empty or holds only this project’s publications.',
+      at.previous ?? null
+    );
   if (code === 'HttpError') {
     const status = Number(data.statusCode);
     // A host asks to be signed in to before it reads what is sent: a 401 moved nothing, whenever it came.
@@ -228,7 +293,12 @@ function remoteFailure(e: unknown, at: { posted: boolean; signal: AbortSignal; p
     // Anything else once the push was sent may stand in front of a push the host took (a proxy's page, say).
     if (at.posted) return unknown();
     if (status === 403 || status === 203) return fail('auth-rejected', 'The host refused the credential, so nothing was pushed.');
-    return fail('unreachable', status === 404 ? 'The host has no repository at that address.' : `The host answered as no Git host does (HTTP ${status}), so nothing was sent.`);
+    return fail(
+      'unreachable',
+      status === 404
+        ? 'The host has no repository at that address.'
+        : `The host answered as no Git host does (HTTP ${status}), so nothing was sent.`
+    );
   }
   if (e instanceof GitError && e.code === 'invalid') return e;
   if (at.posted) return unknown();
@@ -236,8 +306,10 @@ function remoteFailure(e: unknown, at: { posted: boolean; signal: AbortSignal; p
   if (at.signal.aborted) return fail('cancelled', 'The push was stopped before anything was sent.');
   if (e instanceof GitError) return e;
   if (code === 'SmartHttpError') return fail('unreachable', 'That address is not a Git repository the app can push to.');
-  if (typeof code === 'string' && TLS_CODES.test(code)) return fail('unreachable', 'The host’s certificate could not be trusted, so nothing was sent.');
-  if (typeof code === 'string' && NETWORK_CODES.has(code)) return fail('unreachable', 'The host could not be reached, so nothing was sent.');
+  if (typeof code === 'string' && TLS_CODES.test(code))
+    return fail('unreachable', 'The host’s certificate could not be trusted, so nothing was sent.');
+  if (typeof code === 'string' && NETWORK_CODES.has(code))
+    return fail('unreachable', 'The host could not be reached, so nothing was sent.');
   return fail('failed', 'The push could not be made, and nothing was sent.');
 }
 
@@ -255,7 +327,14 @@ const MAX_LINEAGE = 200_000;
  * own history at the author's word (#3896, BUILDS_ON) stops the walk at the host's commit it names, which is added to
  * `over`. What a push sends is always walked without it, so none of that history ever goes to a host that lacks it.
  */
-async function checkLineage(fs: PromiseFsClient, gitdir: string, commit: Oid, until: Oid | null, cache: object, over?: Set<Oid>): Promise<Oid[]> {
+async function checkLineage(
+  fs: PromiseFsClient,
+  gitdir: string,
+  commit: Oid,
+  until: Oid | null,
+  cache: object,
+  over?: Set<Oid>
+): Promise<Oid[]> {
   const seen = new Set<Oid>();
   const queue = [commit];
   while (queue.length) {
@@ -265,7 +344,10 @@ async function checkLineage(fs: PromiseFsClient, gitdir: string, commit: Oid, un
     if (seen.size > MAX_LINEAGE) throw new GitError('too-large', 'The publication’s history is too long to push.');
     const { commit: c } = await git.readCommit({ fs, gitdir, oid, cache });
     if (c.committer.email !== PUBLISH_EMAIL)
-      throw new GitError('invalid', 'The publication branch holds a commit that is not a publication’s, so nothing was pushed. Prepare the publication again.');
+      throw new GitError(
+        'invalid',
+        'The publication branch holds a commit that is not a publication’s, so nothing was pushed. Prepare the publication again.'
+      );
     const builtOn = over ? buildsOn(c.message) : null;
     for (const p of c.parent) {
       if (p === builtOn) over!.add(p);
@@ -282,13 +364,17 @@ const TEXT_SAMPLE = 8000;
 function textOf(bytes: Uint8Array): string | null {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (b[0] === 0xff && b[1] === 0xfe) return b.subarray(2).toString('utf16le');
-  if (b[0] === 0xfe && b[1] === 0xff) return Buffer.from(b.subarray(2, 2 + ((b.length - 2) & ~1))).swap16().toString('utf16le');
+  if (b[0] === 0xfe && b[1] === 0xff)
+    return Buffer.from(b.subarray(2, 2 + ((b.length - 2) & ~1)))
+      .swap16()
+      .toString('utf16le');
   return b.subarray(0, TEXT_SAMPLE).includes(0) ? null : b.toString('utf8');
 }
 
 /** `secrets` as a push may look for them (strings, however many the user has saved), or throws `invalid`. */
 function checkSecrets(secrets: unknown): string[] {
-  if (!Array.isArray(secrets) || !secrets.every((v) => typeof v === 'string')) throw new GitError('invalid', 'A push needs the secrets to look for.');
+  if (!Array.isArray(secrets) || !secrets.every((v) => typeof v === 'string'))
+    throw new GitError('invalid', 'A push needs the secrets to look for.');
   return secrets;
 }
 
@@ -299,7 +385,14 @@ function checkSecrets(secrets: unknown): string[] {
  * saved after a publication was prepared, signing in to a host for the first time say, is looked for here, in that
  * publication and every earlier one still to be sent.
  */
-async function carriesSecret(fs: PromiseFsClient, gitdir: string, commits: readonly Oid[], previous: Oid | null, values: readonly string[], cache: object): Promise<boolean> {
+async function carriesSecret(
+  fs: PromiseFsClient,
+  gitdir: string,
+  commits: readonly Oid[],
+  previous: Oid | null,
+  values: readonly string[],
+  cache: object
+): Promise<boolean> {
   const seen = new Set<Oid>();
   /** Mark everything in a tree of the host's as seen (trees only are read); true when a tree of ours carries a secret. */
   const walk = async (tree: Oid, theirs: boolean): Promise<boolean> => {
@@ -333,7 +426,12 @@ async function carriesSecret(fs: PromiseFsClient, gitdir: string, commits: reado
     // Every saved secret, however short, in an author the person typed (#2662); the app's own, on an earlier
     // publication, is its words, as the message is.
     const typed = !(commit.author.email === PUBLISH_EMAIL && commit.author.name === 'SiteOrigin Builder');
-    if (holdsSecretValue(commit.message, long) || (typed && holdsSecretValue(`${commit.author.name}\n${commit.author.email}`, values)) || (await walk(commit.tree, false))) return true;
+    if (
+      holdsSecretValue(commit.message, long) ||
+      (typed && holdsSecretValue(`${commit.author.name}\n${commit.author.email}`, values)) ||
+      (await walk(commit.tree, false))
+    )
+      return true;
   }
   return false;
 }
@@ -355,7 +453,15 @@ export async function remoteTip(target: unknown, signal: AbortSignal, opts: Remo
   const t = checkTarget(target);
   const http = remoteHttp(t.url, { ca: opts.ca, signal, auth: t.auth });
   try {
-    const refs = await git.listServerRefs({ http, url: t.url, forPush: true, protocolVersion: 1, prefix: t.ref, corsProxy: '', ...signIn(t) });
+    const refs = await git.listServerRefs({
+      http,
+      url: t.url,
+      forPush: true,
+      protocolVersion: 1,
+      prefix: t.ref,
+      corsProxy: '',
+      ...signIn(t)
+    });
     const hit = refs.find((r) => r.ref === t.ref);
     if (hit && !OID_RE.test(hit.oid)) throw new GitError('unreachable', 'The host named its branch’s commit in a way no Git host does.');
     return hit ? hit.oid : null;
@@ -389,7 +495,10 @@ function pktLines(buf: Buffer): Array<string | null> {
       continue;
     }
     if (i + n > buf.byteLength) throw bad();
-    const line = buf.subarray(i + 4, i + n).toString('utf8').replace(/\n$/, '');
+    const line = buf
+      .subarray(i + 4, i + n)
+      .toString('utf8')
+      .replace(/\n$/, '');
     // The host's own error: what it says is never passed on.
     if (line.startsWith('ERR ')) throw bad();
     out.push(line);
@@ -399,10 +508,12 @@ function pktLines(buf: Buffer): Array<string | null> {
 }
 
 /** The short name of branch `ref` (`refs/heads/main`: `main`), or null when it is not one a publication can go to. */
-const shortBranch = (ref: string | undefined): string | null => (ref && publishRefOk(ref) && publishBranchOk(ref.slice('refs/heads/'.length)) ? ref.slice('refs/heads/'.length) : null);
+const shortBranch = (ref: string | undefined): string | null =>
+  ref && publishRefOk(ref) && publishBranchOk(ref.slice('refs/heads/'.length)) ? ref.slice('refs/heads/'.length) : null;
 
 /** What a list of a host's refs holds: a real one (a branch or a tag, not the placeholder an empty repository lists). */
-const holdsHistory = (refs: ReadonlyArray<{ ref: string; oid: string }>) => refs.some((r) => r.oid !== NONE && OID_RE.test(r.oid) && r.ref !== 'capabilities^{}');
+const holdsHistory = (refs: ReadonlyArray<{ ref: string; oid: string }>) =>
+  refs.some((r) => r.oid !== NONE && OID_RE.test(r.oid) && r.ref !== 'capabilities^{}');
 
 /**
  * What the repository at `target.url` holds, as connecting needs it to choose the branch to publish to (#2662,
@@ -417,7 +528,14 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
   const t = checkRepository(target);
   const listing = remoteHttp(t.url, { ca: opts.ca, signal, auth: t.auth });
   try {
-    const refs = await git.listServerRefs({ http: listing, url: t.url, forPush: true, protocolVersion: 1, corsProxy: '', ...signIn({ ...t, ref: PUBLISH_BRANCH }) });
+    const refs = await git.listServerRefs({
+      http: listing,
+      url: t.url,
+      forPush: true,
+      protocolVersion: 1,
+      corsProxy: '',
+      ...signIn({ ...t, ref: PUBLISH_BRANCH })
+    });
     if (holdsHistory(refs)) return { empty: false, head: null };
   } catch (e) {
     throw remoteFailure(e, { posted: false, signal });
@@ -435,7 +553,11 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
   const unsaid: RemoteHead = { empty: true, head: null };
   const unknown: RemoteHead = { empty: false, head: null };
   try {
-    const ask = { url: `${t.url}/info/refs?service=git-upload-pack`, method: 'GET', headers: { 'Git-Protocol': 'version=2', 'User-Agent': agent } };
+    const ask = {
+      url: `${t.url}/info/refs?service=git-upload-pack`,
+      method: 'GET',
+      headers: { 'Git-Protocol': 'version=2', 'User-Agent': agent }
+    };
     let signed: Record<string, string> = {};
     let r = await http.request(ask);
     // The credential only once the host asks for it, as a push gives it.
@@ -477,7 +599,13 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
     const answer = await http.request({
       url: `${t.url}/git-upload-pack`,
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-git-upload-pack-request', Accept: 'application/x-git-upload-pack-result', 'Git-Protocol': 'version=2', 'User-Agent': agent, ...signed },
+      headers: {
+        'Content-Type': 'application/x-git-upload-pack-request',
+        Accept: 'application/x-git-upload-pack-result',
+        'Git-Protocol': 'version=2',
+        'User-Agent': agent,
+        ...signed
+      },
       // Whole, as an array (as the bundled Git sends a push), so it can be sent again once the host asks who sends it.
       body: [new Uint8Array(body)] as unknown as GitHttpRequest['body']
     });
@@ -510,7 +638,12 @@ export async function remoteHead(target: unknown, signal: AbortSignal, opts: Rem
  * a push reads both: the host's list of branches, and the publication's commits here, every one of which must be a
  * publication's (checkLineage). Writes nothing, here or at the host, and makes no repository.
  */
-export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, target: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<RemoteComparison> {
+export async function compareRemote(
+  repo: Pick<Repo, 'source' | 'exists'>,
+  target: unknown,
+  signal: AbortSignal,
+  opts: RemoteOptions = {}
+): Promise<RemoteComparison> {
   const t = checkTarget(target);
   const tip = await remoteTip(t, signal, opts);
   if (!(await repo.exists())) return { relation: tip ? 'diverged' : 'absent', tip, local: null };
@@ -707,7 +840,11 @@ async function uploadPack(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts: 
   const unreadable = () => new GitError('unreachable', 'The host answered as no Git host does, so its branch could not be read.');
   try {
     // The bytes as the host has them, never compressed on the way, which no Git reply is read as.
-    const ask = { url: `${t.url}/info/refs?service=git-upload-pack`, method: 'GET', headers: { 'User-Agent': agent, 'Accept-Encoding': 'identity' } };
+    const ask = {
+      url: `${t.url}/info/refs?service=git-upload-pack`,
+      method: 'GET',
+      headers: { 'User-Agent': agent, 'Accept-Encoding': 'identity' }
+    };
     let signed: Record<string, string> = {};
     let r = await http.request(ask);
     if (r.statusCode === 401 && t.auth) {
@@ -730,15 +867,25 @@ async function uploadPack(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts: 
       if (oid && name && OID_RE.test(oid)) refs.set(name, oid);
     }
     const at = refs.get(t.ref) ?? null;
-    if (at !== tip) throw new GitError('conflict', 'The branch at the host changed while it was being read, so nothing was changed. Check it again.', at);
+    if (at !== tip)
+      throw new GitError('conflict', 'The branch at the host changed while it was being read, so nothing was changed. Check it again.', at);
     const offered = new Set(caps.split(' '));
     // Only what the host offers, `agent` too, as the protocol asks.
-    const want = [...['ofs-delta', 'no-progress'].filter((c) => offered.has(c)), ...([...offered].some((c) => c === 'agent' || c.startsWith('agent=')) ? [`agent=${agent}`] : [])];
+    const want = [
+      ...['ofs-delta', 'no-progress'].filter((c) => offered.has(c)),
+      ...([...offered].some((c) => c === 'agent' || c.startsWith('agent=')) ? [`agent=${agent}`] : [])
+    ];
     const body = Buffer.concat([pkt(`want ${tip}${want.length ? ` ${want.join(' ')}` : ''}\n`), Buffer.from('0000'), pkt('done\n')]);
     const answer = await http.request({
       url: `${t.url}/git-upload-pack`,
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-git-upload-pack-request', Accept: 'application/x-git-upload-pack-result', 'Accept-Encoding': 'identity', 'User-Agent': agent, ...signed },
+      headers: {
+        'Content-Type': 'application/x-git-upload-pack-request',
+        Accept: 'application/x-git-upload-pack-result',
+        'Accept-Encoding': 'identity',
+        'User-Agent': agent,
+        ...signed
+      },
       body: [new Uint8Array(body)] as unknown as GitHttpRequest['body']
     });
     if (answer.statusCode !== 200) throw failed(answer.statusCode);
@@ -760,9 +907,21 @@ async function uploadPack(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts: 
  * quarantine is removed after, whatever happens. The pack is checked whole (its checksum, and checkPack) before the
  * bundled Git reads any of it.
  */
-async function fetchHost<T>(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts: RemoteOptions, use: (q: Quarantine) => Promise<T>): Promise<T> {
+async function fetchHost<T>(
+  t: RemoteTarget,
+  tip: Oid,
+  signal: AbortSignal,
+  opts: RemoteOptions,
+  use: (q: Quarantine) => Promise<T>
+): Promise<T> {
   const pack = await uploadPack(t, tip, signal, opts);
-  if (pack.byteLength < 32 || !createHash('sha1').update(pack.subarray(0, pack.byteLength - 20)).digest().equals(pack.subarray(pack.byteLength - 20)))
+  if (
+    pack.byteLength < 32 ||
+    !createHash('sha1')
+      .update(pack.subarray(0, pack.byteLength - 20))
+      .digest()
+      .equals(pack.subarray(pack.byteLength - 20))
+  )
     throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
   checkPack(pack);
   await sweepQuarantines();
@@ -776,7 +935,8 @@ async function fetchHost<T>(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts
       // The bundled Git joins its paths with forward slashes, on Windows too.
       const { oids } = await git.indexPack({ fs, dir: gitdir, gitdir, filepath: `objects/pack/${name}` });
       // Every object the pack holds, or the bundled Git passed over one it could not read (a delta it could not follow).
-      if (oids.length !== pack.readUInt32BE(8)) throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
+      if (oids.length !== pack.readUInt32BE(8))
+        throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
     } catch (e) {
       if (e instanceof GitError) throw e;
       throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
@@ -834,10 +994,12 @@ async function publicationsAfter(q: Quarantine, tip: Oid, local: Oid, foreign: R
 
 /** Whether object `oid` is in the repository: a loose one by its file alone, a packed one (a stock Git's) by reading it. */
 async function holds(fs: PromiseFsClient, gitdir: string, oid: Oid, cache: object): Promise<boolean> {
-  if (await fs.promises.lstat(join(gitdir, 'objects', oid.slice(0, 2), oid.slice(2))).then(
-    () => true,
-    () => false
-  ))
+  if (
+    await fs.promises.lstat(join(gitdir, 'objects', oid.slice(0, 2), oid.slice(2))).then(
+      () => true,
+      () => false
+    )
+  )
     return true;
   return git.readObject({ fs, gitdir, oid, format: 'deflated', cache }).then(
     () => true,
@@ -852,11 +1014,18 @@ async function holds(fs: PromiseFsClient, gitdir: string, oid: Oid, cache: objec
  * that rule, and the next brings in the rest. Each must be the type the commit or folder naming it says; a
  * submodule's commit, which no publication names, is never brought in.
  */
-async function* missingObjects(q: Quarantine, fs: PromiseFsClient, gitdir: string, tip: Oid, cache: object): AsyncGenerator<ImportedObject> {
+async function* missingObjects(
+  q: Quarantine,
+  fs: PromiseFsClient,
+  gitdir: string,
+  tip: Oid,
+  cache: object
+): AsyncGenerator<ImportedObject> {
   type Node = { oid: Oid; type: 'commit' | 'tree' | 'blob'; read?: true };
   const content = async (oid: Oid, type: Node['type']): Promise<Uint8Array> => {
     const found = await git.readObject({ fs: q.fs, gitdir: q.gitdir, oid, format: 'content', cache: q.cache }).catch(() => null);
-    if (!found || found.type !== type || !(found.object instanceof Uint8Array)) throw new GitError('unreachable', 'The host sent its branch with part of its history missing, so nothing was changed.');
+    if (!found || found.type !== type || !(found.object instanceof Uint8Array))
+      throw new GitError('unreachable', 'The host sent its branch with part of its history missing, so nothing was changed.');
     return found.object;
   };
   const seen = new Set<Oid>();
@@ -886,7 +1055,8 @@ async function* missingObjects(q: Quarantine, fs: PromiseFsClient, gitdir: strin
       const { commit } = await git.readCommit({ fs: q.fs, gitdir: q.gitdir, oid: top.oid, cache: q.cache });
       named.push({ oid: commit.tree, type: 'tree' }, ...commit.parent.map((p) => ({ oid: p, type: 'commit' as const })));
     } else if (top.type === 'tree') {
-      for (const e of (await git.readTree({ fs: q.fs, gitdir: q.gitdir, oid: top.oid, cache: q.cache })).tree) if (e.type === 'tree' || e.type === 'blob') named.push({ oid: e.oid, type: e.type });
+      for (const e of (await git.readTree({ fs: q.fs, gitdir: q.gitdir, oid: top.oid, cache: q.cache })).tree)
+        if (e.type === 'tree' || e.type === 'blob') named.push({ oid: e.oid, type: e.type });
     }
     for (const n of named) if (!seen.has(n.oid)) stack.push(n);
   }
@@ -944,21 +1114,45 @@ function checkOid(v: unknown, what: string): Oid {
  * `local`, and only when every commit from `tip` back to `local` is a publication with one parent (`ahead`). Sends the
  * host nothing but the fetch, and moves no branch here: the caller moves the publication branch, from `local`.
  */
-export async function pullRemote(repo: Pick<Repo, 'source' | 'exists' | 'importObjects' | 'readCommit'>, target: unknown, local: unknown, tip: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<HostCommit> {
+export async function pullRemote(
+  repo: Pick<Repo, 'source' | 'exists' | 'importObjects' | 'readCommit'>,
+  target: unknown,
+  local: unknown,
+  tip: unknown,
+  signal: AbortSignal,
+  opts: RemoteOptions = {}
+): Promise<HostCommit> {
   const t = checkTarget(target);
   const from = checkOid(local, 'A pull');
   const to = checkOid(tip, 'A pull');
   const now = await remoteTip(t, signal, opts);
-  if (now !== to) throw new GitError('conflict', 'The branch at the host changed since it was checked, so nothing was brought in. Check it again.', now);
-  if (!(await repo.exists())) throw new GitError('conflict', 'This project has no publication for the host’s to follow, so nothing was brought in.', null);
+  if (now !== to)
+    throw new GitError('conflict', 'The branch at the host changed since it was checked, so nothing was brought in. Check it again.', now);
+  if (!(await repo.exists()))
+    throw new GitError('conflict', 'This project has no publication for the host’s to follow, so nothing was brought in.', null);
   const { gitdir, files, tip: at } = await repo.source(PUBLISH_BRANCH);
-  if (at !== from) throw new GitError('conflict', 'The publication here changed since the host was checked, so nothing was brought in. Check it again.', at);
+  if (at !== from)
+    throw new GitError(
+      'conflict',
+      'The publication here changed since the host was checked, so nothing was brought in. Check it again.',
+      at
+    );
   const view = readOnly(gitdir, files, t.ref);
   const cache = {};
   await checkLineage(view, gitdir, from, null, cache, new Set());
   const foreign = await foreignHistory(view, gitdir);
-  if (foreign.has(to)) throw new GitError('diverged', 'The branch at the host is at history that was published over, which is another’s, so nothing was brought in.', to);
-  const notAfter = () => new GitError('diverged', 'The branch at the host holds history of its own, not only publications that follow this project’s, so nothing was brought in.', to);
+  if (foreign.has(to))
+    throw new GitError(
+      'diverged',
+      'The branch at the host is at history that was published over, which is another’s, so nothing was brought in.',
+      to
+    );
+  const notAfter = () =>
+    new GitError(
+      'diverged',
+      'The branch at the host holds history of its own, not only publications that follow this project’s, so nothing was brought in.',
+      to
+    );
   // Brought in already by a pull stopped before the branch here moved: all it names is here too.
   if (await hasCommit(view, gitdir, to, cache)) {
     if (!(await publicationsAfter({ fs: view, gitdir, cache }, to, from, foreign))) throw notAfter();
@@ -977,17 +1171,32 @@ export async function pullRemote(repo: Pick<Repo, 'source' | 'exists' | 'importO
  * publication's. Only while the host's branch is at `tip`; moves no branch here, and makes the repository if the
  * project has none yet.
  */
-export async function adoptRemote(repo: Pick<Repo, 'init' | 'source' | 'importObjects' | 'noteAdopted' | 'readCommit'>, target: unknown, tip: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<HostCommit> {
+export async function adoptRemote(
+  repo: Pick<Repo, 'init' | 'source' | 'importObjects' | 'noteAdopted' | 'readCommit'>,
+  target: unknown,
+  tip: unknown,
+  signal: AbortSignal,
+  opts: RemoteOptions = {}
+): Promise<HostCommit> {
   const t = checkTarget(target);
   const to = checkOid(tip, 'Publishing over the host’s branch');
   const now = await remoteTip(t, signal, opts);
-  if (now !== to) throw new GitError('conflict', 'The branch at the host changed since it was checked, so nothing was published over it. Check it again.', now);
+  if (now !== to)
+    throw new GitError(
+      'conflict',
+      'The branch at the host changed since it was checked, so nothing was published over it. Check it again.',
+      now
+    );
   await repo.init();
   const { gitdir, files } = await repo.source(PUBLISH_BRANCH);
   const view = readOnly(gitdir, files, t.ref);
   const cache = {};
   const here: Quarantine = { fs: view, gitdir, cache };
-  const saved = () => new GitError('invalid', 'The branch at the host holds a saved version of a project, so the website was not published over it. Publish to another branch.');
+  const saved = () =>
+    new GitError(
+      'invalid',
+      'The branch at the host holds a saved version of a project, so the website was not published over it. Publish to another branch.'
+    );
   if (await hasCommit(view, gitdir, to, cache)) {
     if ((await adoptedHistory(null, here, to)).saved) throw saved();
   } else
@@ -1009,13 +1218,27 @@ export async function adoptRemote(repo: Pick<Repo, 'init' | 'source' | 'importOb
  * with. A host already there is sent nothing. A refusal the host reports after a branch of its moved meanwhile is told
  * apart from one of its own by looking at that branch again.
  */
-export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, commit: unknown, secrets: unknown, signal: AbortSignal, opts: RemoteOptions = {}, over?: unknown): Promise<PushReply> {
+export async function pushCommit(
+  repo: Pick<Repo, 'source'>,
+  target: unknown,
+  commit: unknown,
+  secrets: unknown,
+  signal: AbortSignal,
+  opts: RemoteOptions = {},
+  over?: unknown
+): Promise<PushReply> {
   const t = checkTarget(target);
-  if (over !== undefined && (typeof over !== 'string' || !OID_RE.test(over))) throw new GitError('invalid', 'A push over the host’s branch needs the commit it was checked at.');
+  if (over !== undefined && (typeof over !== 'string' || !OID_RE.test(over)))
+    throw new GitError('invalid', 'A push over the host’s branch needs the commit it was checked at.');
   const values = [...new Set([...checkSecrets(secrets), ...(t.auth ? [t.auth.password] : [])])];
   if (typeof commit !== 'string' || !OID_RE.test(commit)) throw new GitError('invalid', 'A push needs the commit to send.');
   const { gitdir, files, tip } = await repo.source(PUBLISH_BRANCH);
-  if (tip !== commit) throw new GitError('conflict', 'That is not the publication last prepared, so it was not pushed. Prepare the publication again, then push it.', tip);
+  if (tip !== commit)
+    throw new GitError(
+      'conflict',
+      'That is not the publication last prepared, so it was not pushed. Prepare the publication again, then push it.',
+      tip
+    );
   let posted = false;
   let previous: Oid | null | undefined;
   let held = false;
@@ -1038,12 +1261,18 @@ export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, co
       ...signIn(t),
       onPrePush: async ({ localRef, remoteRef }) => {
         // The one push asked for, to the one branch: a host that lists a longer name the bundled Git took for it is not.
-        if (localRef.oid !== commit || remoteRef.ref !== t.ref || !OID_RE.test(remoteRef.oid)) throw new GitError('invalid', 'The host’s branches are not what a push to it needs.');
+        if (localRef.oid !== commit || remoteRef.ref !== t.ref || !OID_RE.test(remoteRef.oid))
+          throw new GitError('invalid', 'The host’s branches are not what a push to it needs.');
         previous = remoteRef.oid === NONE ? null : remoteRef.oid;
         held = previous === commit;
         if (held) return false;
         // Published over the host's own history (#3896): only while the host's branch is where the author saw it.
-        if (over !== undefined && previous !== over) throw new GitError('conflict', 'The branch at the host changed since it was checked, so nothing was sent. Check it again.', previous);
+        if (over !== undefined && previous !== over)
+          throw new GitError(
+            'conflict',
+            'The branch at the host changed since it was checked, so nothing was sent. Check it again.',
+            previous
+          );
         // The whole history, not only what is sent: a commit of another history the publication was made to follow
         // (the host's README, pointed at here by a stock Git) would otherwise be built on, its branch taken over. One the
         // author chose to publish over (BUILDS_ON) is where that history stops being looked at.
@@ -1053,10 +1282,17 @@ export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, co
         // it for another branch, or another connection, is not theirs to take over unasked.
         // The same for a branch at any commit of a history published over, which is another's (foreignHistory).
         if (previous !== null && previous !== over && (builtOver.has(previous) || (await foreignHistory(view, gitdir)).has(previous)))
-          throw new GitError('diverged', 'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is. Check the branch to publish over it.', previous);
+          throw new GitError(
+            'diverged',
+            'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is. Check the branch to publish over it.',
+            previous
+          );
         const sent = await checkLineage(view, gitdir, commit, previous, cache);
         if (await carriesSecret(view, gitdir, sent, previous, values, cache))
-          throw new GitError('invalid', 'What would be sent holds one of your saved secrets or keys, in this publication or an earlier one still to be sent, so nothing was pushed. Take it out of the website, then prepare the publication again.');
+          throw new GitError(
+            'invalid',
+            'What would be sent holds one of your saved secrets or keys, in this publication or an earlier one still to be sent, so nothing was pushed. Take it out of the website, then prepare the publication again.'
+          );
         return true;
       }
     });
@@ -1070,8 +1306,13 @@ export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, co
       const now = await remoteTip(t, signal, opts).catch(() => undefined);
       if (now === commit) return { previous: previous ?? null, uploaded: true };
       if (now === undefined || now === (previous ?? null)) throw new GitError('rejected', 'The host refused the update to its branch.');
-      if (now === null || (await follows(view, gitdir, commit, now, cache))) throw new GitError('conflict', 'The branch at the host changed while the push was sent, so it was not moved. Publish again.', now);
-      throw new GitError('diverged', 'The branch at the host moved while the push was sent, to history of its own that this project did not push, so it was left as it is.', now);
+      if (now === null || (await follows(view, gitdir, commit, now, cache)))
+        throw new GitError('conflict', 'The branch at the host changed while the push was sent, so it was not moved. Publish again.', now);
+      throw new GitError(
+        'diverged',
+        'The branch at the host moved while the push was sent, to history of its own that this project did not push, so it was left as it is.',
+        now
+      );
     }
     throw remoteFailure(e, { posted, signal, previous });
   } finally {

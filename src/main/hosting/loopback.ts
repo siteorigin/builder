@@ -185,10 +185,33 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
         res,
         400,
         hostError === 'access_denied'
-          ? { title: `${host} access declined`, heading: `Access to ${host} was declined`, text: `SiteOrigin Builder wasn’t given access to your ${host} account, so nothing was connected.`, next: again, icon: 'alert', tone: 'amber' }
-          : { title: `${host} sign-in failed`, heading: `Sign-in to ${host} didn’t finish`, text: `${host} sent the browser back before the sign-in was complete, so nothing was connected.`, next: again, icon: 'alert', tone: 'red' }
+          ? {
+              title: `${host} access declined`,
+              heading: `Access to ${host} was declined`,
+              text: `SiteOrigin Builder wasn’t given access to your ${host} account, so nothing was connected.`,
+              next: again,
+              icon: 'alert',
+              tone: 'amber'
+            }
+          : {
+              title: `${host} sign-in failed`,
+              heading: `Sign-in to ${host} didn’t finish`,
+              text: `${host} sent the browser back before the sign-in was complete, so nothing was connected.`,
+              next: again,
+              icon: 'alert',
+              tone: 'red'
+            }
       );
-      finish(new LoopbackError('denied', hostError === 'access_denied' ? `Access to ${o.hostLabel} was declined in the browser.` : `${o.hostLabel} did not sign the app in. Try again.`, hostError), true);
+      finish(
+        new LoopbackError(
+          'denied',
+          hostError === 'access_denied'
+            ? `Access to ${o.hostLabel} was declined in the browser.`
+            : `${o.hostLabel} did not sign the app in. Try again.`,
+          hostError
+        ),
+        true
+      );
       return;
     }
     // Received, not yet signed in: the app still trades the code and checks the account, and says how that went.
@@ -223,7 +246,10 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
     throw cancelled();
   }
 
-  const timer = setTimeout(() => finish(new LoopbackError('timeout', `The sign-in to ${o.hostLabel} took too long. Try again.`)), o.timeoutMs ?? LOOPBACK_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => finish(new LoopbackError('timeout', `The sign-in to ${o.hostLabel} took too long. Try again.`)),
+    o.timeoutMs ?? LOOPBACK_TIMEOUT_MS
+  );
   const onAbort = () => finish(cancelled());
   o.signal?.addEventListener('abort', onAbort, { once: true });
 

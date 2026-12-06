@@ -8,7 +8,8 @@ import type { ProjectState } from '@shared/types';
 import { archivePages, archiveWords, defaultArchiveDescription, groupingName, sameTerm, type ArchiveTerm } from '@shared/archives';
 import { isArchiveGrouping } from '@shared/collections';
 
-const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined => (record && typeof record === 'object' && Object.hasOwn(record, id) ? record[id] : undefined);
+const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined =>
+  record && typeof record === 'object' && Object.hasOwn(record, id) ? record[id] : undefined;
 
 /** The collection and, for an archive of a term, the term an archive is of, while the project still has them. */
 export function seoArchive(state: ProjectState, collectionId: string, term: ArchiveTerm | undefined) {
@@ -26,11 +27,12 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
   if (view.view !== 'archive')
     return {
       open: 'Overview',
-      note: 'The author has the SEO view open on its Overview, which lists every page, post, collection index and term archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site\'s; an index\'s or archive\'s search title and description are judged by their length, as for a page. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes).'
+      note: "The author has the SEO view open on its Overview, which lists every page, post, collection index and term archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site's; an index's or archive's search title and description are judged by their length, as for a page. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes)."
     };
   const term = view.term;
   const found = seoArchive(state, view.collectionId, term);
-  if (!found) return { open: 'archive', collectionId: view.collectionId, ...(term ? { taxonomy: term.taxonomy, termId: term.id } : {}), gone: true };
+  if (!found)
+    return { open: 'archive', collectionId: view.collectionId, ...(term ? { taxonomy: term.taxonomy, termId: term.id } : {}), gone: true };
   const settings = found.collection.settings;
   let route: string | undefined;
   try {
@@ -41,7 +43,12 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
   const words = archiveWords(state, { collectionId: view.collectionId, term, page: 1, pages: 1 });
   const ownDescription = term ? text((found.term as { description?: unknown }).description) : text(settings.description);
   const hidden = !!term && (found.term as { noindex?: unknown }).noindex === true;
-  const kind = term?.taxonomy === 'tags' ? 'tag' : term?.taxonomy === 'categories' ? 'category' : `${groupingName(found.collection, term?.taxonomy ?? '')} term`;
+  const kind =
+    term?.taxonomy === 'tags'
+      ? 'tag'
+      : term?.taxonomy === 'categories'
+        ? 'category'
+        : `${groupingName(found.collection, term?.taxonomy ?? '')} term`;
   const what = !term ? `the ${settings.name} collection's index` : `the archive of the ${kind} “${words.heading}” in ${settings.name}`;
   return {
     open: 'archive',

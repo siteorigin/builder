@@ -16,7 +16,13 @@ try {
   const launched = await launch(WORK);
   app = launched.app;
   const { win, errors } = launched;
-  await win.evaluate((baseURL) => window.builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } } }), server.baseURL);
+  await win.evaluate(
+    (baseURL) =>
+      window.builder.app.setSettings({
+        ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } }
+      }),
+    server.baseURL
+  );
   await win.reload();
   await win.waitForSelector('.welcome');
 
@@ -24,13 +30,15 @@ try {
   const log = () => win.locator('.chat-log');
   const posts = () => server.requests.filter((r) => r.method === 'POST');
   const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-  const apply = (operations) => win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Author edit' }), operations);
+  const apply = (operations) =>
+    win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Author edit' }), operations);
   const pagesPanel = () => win.locator('.side-panel-view:not([hidden]) .pages-list');
   const pageRow = (title) => pagesPanel().locator('[data-page]', { hasText: title }).first();
   const fold = (title) => pagesPanel().locator(`button.page-fold[aria-label$=" of ${title}"]`);
   const title = () => win.locator('.toolbar .toolbar-page').innerText();
   /** Whether the canvas's frame has loaded the page at this address. */
-  const canvasAt = (route) => win.frames().some((f) => f !== win.mainFrame() && f.url().startsWith('http') && new URL(f.url()).pathname.endsWith(route));
+  const canvasAt = (route) =>
+    win.frames().some((f) => f !== win.mainFrame() && f.url().startsWith('http') && new URL(f.url()).pathname.endsWith(route));
   /** What the model was sent in a request, with the tool results' own quotes unescaped. */
   const sent = (post) => JSON.stringify(post.body.messages).replaceAll('\\"', '"');
   /** Wait for the replies scripted for one request to have been asked for. */
@@ -38,10 +46,16 @@ try {
 
   step('a site with Sofia two levels down, under Team and Staff, both folded away in Pages, viewed on Home');
   await createProject(win, { name: 'Kloof Light Studio', parentDir: WORK, starter: 'business', sampleImages: false });
-  for (const [t, route] of [['Team', '/team/'], ['Staff', '/team/staff/'], ['Sofia Rossi', '/team/staff/sofia/']]) assert.equal((await apply([{ type: 'page.create', title: t, route }])).ok, true, `${t} is made`);
+  for (const [t, route] of [
+    ['Team', '/team/'],
+    ['Staff', '/team/staff/'],
+    ['Sofia Rossi', '/team/staff/sofia/']
+  ])
+    assert.equal((await apply([{ type: 'page.create', title: t, route }])).ok, true, `${t} is made`);
   let snap = await snapshot();
   const sofia = Object.values(snap.state.pages).find((p) => p.title === 'Sofia Rossi');
-  if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
+  if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail [aria-label="Pages"]').click();
   await pageRow('Home').click();
   await eventually(async () => assert.match(await title(), /Home/));
   await pageRow('Staff').waitFor();
@@ -54,17 +68,26 @@ try {
   assert.equal(await fold('Team').getAttribute('aria-expanded'), 'false');
 
   step('a question asks to open her page; the assistant asks for the preview controls (#3863) and opens it with set_preview');
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
   await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
   await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
   const before = await snapshot();
-  server.script(envelopeReply('request_tools', { groups: ['preview'] }, 'Getting the preview controls'), envelopeReply('set_preview', { page: sofia.id }, 'Opening the page'), envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' }));
+  server.script(
+    envelopeReply('request_tools', { groups: ['preview'] }, 'Getting the preview controls'),
+    envelopeReply('set_preview', { page: sofia.id }, 'Opening the page'),
+    envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' })
+  );
   await message().fill('Open Sofia’s profile; do not edit.');
   await message().press('Enter');
   await log().getByText('Answered · site unchanged').waitFor({ timeout: 30000 });
   // A small model asks for the controls itself, whatever words the request uses: they come on its next step.
-  assert.doesNotMatch(JSON.stringify(posts()[0].body.response_format), /"set_preview"/, 'the question is first offered the controls to ask for');
+  assert.doesNotMatch(
+    JSON.stringify(posts()[0].body.response_format),
+    /"set_preview"/,
+    'the question is first offered the controls to ask for'
+  );
   assert.match(JSON.stringify(posts()[0].body.response_format), /"preview"/);
   assert.match(JSON.stringify(posts()[1].body.response_format), /"set_preview"[\s\S]*"page"/, 'then set_preview, with its page');
   assert.ok(sent(posts()[2]).includes('"changed":["page"]'), 'the editor says it opened the page');
@@ -88,7 +111,11 @@ try {
   await win.getByRole('button', { name: /^What your next message does: Ask/ }).click();
   await win.getByRole('menuitemradio', { name: /^Edit/ }).click();
   let asked = posts().length;
-  server.script(envelopeReply('request_tools', { groups: ['preview'] }), envelopeReply('set_preview', { page: 'Sofia Rossi' }, 'Opening the page'), envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' }));
+  server.script(
+    envelopeReply('request_tools', { groups: ['preview'] }),
+    envelopeReply('set_preview', { page: 'Sofia Rossi' }, 'Opening the page'),
+    envelopeReply('finish', { message: 'Sofia Rossi’s page is open.' })
+  );
   await message().fill('Show me Sofia Rossi');
   await message().press('Enter');
   await answered(asked + 3);
@@ -99,7 +126,11 @@ try {
 
   step('a page the site does not have leaves the editor where it is');
   asked = posts().length;
-  server.script(envelopeReply('request_tools', { groups: ['preview'] }), envelopeReply('set_preview', { page: 'pg_nowhere', viewport: 'phone' }, 'Opening the page'), envelopeReply('finish', { message: 'There is no such page.' }));
+  server.script(
+    envelopeReply('request_tools', { groups: ['preview'] }),
+    envelopeReply('set_preview', { page: 'pg_nowhere', viewport: 'phone' }, 'Opening the page'),
+    envelopeReply('finish', { message: 'There is no such page.' })
+  );
   await message().fill('Open the Nowhere page on a phone');
   await message().press('Enter');
   await answered(asked + 3);

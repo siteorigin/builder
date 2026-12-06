@@ -157,7 +157,13 @@ async function readEditor(page: Page): Promise<EditorDoc> {
       // What tells this document apart from every other the window has shown (the same in every read below).
       token: `${w.performance.timeOrigin}|${w.location.pathname}${w.location.search}`,
       // The editor's outline while a project opens keeps Welcome mounted, out of sight, under it: neither screen yet.
-      screen: w.document.querySelector('.editor') ? 'editor' : w.document.querySelector('.editor-skeleton') ? 'other' : w.document.querySelector('.welcome') ? 'welcome' : 'other',
+      screen: w.document.querySelector('.editor')
+        ? 'editor'
+        : w.document.querySelector('.editor-skeleton')
+          ? 'other'
+          : w.document.querySelector('.welcome')
+            ? 'welcome'
+            : 'other',
       title: w.document.title,
       opening: canvas?.getAttribute('data-opening') ?? '',
       frame: frame === 'ready' || frame === 'loading' ? frame : null,
@@ -209,7 +215,8 @@ function plainIn(secret: string): string[] {
   const visit = (root: Dom) => {
     for (const el of root.querySelectorAll('input, textarea, select')) {
       if (el.matches(secret) || String(el.type).toLowerCase() === 'hidden') continue;
-      if (typeof el.checkVisibility === 'function' ? !el.checkVisibility({ visibilityProperty: true }) : !el.getClientRects().length) continue;
+      if (typeof el.checkVisibility === 'function' ? !el.checkVisibility({ visibilityProperty: true }) : !el.getClientRects().length)
+        continue;
       if (el.tagName === 'SELECT') for (const o of el.selectedOptions) out.push(String(o.label || o.textContent || ''), String(o.value));
       else if (el.value) out.push(String(el.value));
     }
@@ -226,7 +233,10 @@ async function framePlain(page: Page): Promise<Set<string>> {
 }
 
 /** The credential values in every frame of the window: the editor's, the preview's and any other (failures skipped). */
-export async function frameSecrets(page: Page, { strict = false, found }: { strict?: boolean; found?: (values: string[]) => void } = {}): Promise<string[]> {
+export async function frameSecrets(
+  page: Page,
+  { strict = false, found }: { strict?: boolean; found?: (values: string[]) => void } = {}
+): Promise<string[]> {
   // Strict: a frame that cannot be read fails the whole read, for a caller that must not take "unknown" as "none".
   // Each frame's values go to `found` as they are read, so one frame failing cannot take another's credentials with it.
   const read = await Promise.all(
@@ -306,7 +316,10 @@ function aborted(signal: AbortSignal) {
 }
 
 function changing(what: string): DriverError {
-  return new DriverError('OP_FAILED', `${what} while it was observed; observe again.`, { retryable: true, details: { hint: REFRESH_HINT } });
+  return new DriverError('OP_FAILED', `${what} while it was observed; observe again.`, {
+    retryable: true,
+    details: { hint: REFRESH_HINT }
+  });
 }
 
 /**
@@ -320,7 +333,12 @@ export async function observe(env: ObserveEnv, before?: (docs: Docs) => Promise<
   aborted(signal);
   const raw = (await page.locator('body').ariaSnapshotJSON({ mode: 'ai', boxes: true, signal })) as unknown as (RawNode | string)[];
   aborted(signal);
-  const [docs, others, stored, plain] = await Promise.all([readDocs(page), frameSecrets(page), env.storedSecrets?.().catch((): string[] => []) ?? Promise.resolve([]), framePlain(page)]);
+  const [docs, others, stored, plain] = await Promise.all([
+    readDocs(page),
+    frameSecrets(page),
+    env.storedSecrets?.().catch((): string[] => []) ?? Promise.resolve([]),
+    framePlain(page)
+  ]);
   if (docs.editor.token !== first.editor.token) throw changing('The editor reloaded');
   // The editor's document stays the same when another project opens in it: refs would be bound to the wrong one.
   if (docs.editor.opening !== first.editor.opening) throw changing('Another project opened');
@@ -340,7 +358,15 @@ export async function observe(env: ObserveEnv, before?: (docs: Docs) => Promise<
   const redacted = redact(raw, {
     secretRefs,
     unknownRefs,
-    secrets: [...first.editor.secrets, ...docs.editor.secrets, ...(first.preview?.secrets ?? []), ...(docs.preview?.secrets ?? []), ...others, ...stored, ...(env.remembered?.() ?? [])],
+    secrets: [
+      ...first.editor.secrets,
+      ...docs.editor.secrets,
+      ...(first.preview?.secrets ?? []),
+      ...(docs.preview?.secrets ?? []),
+      ...others,
+      ...stored,
+      ...(env.remembered?.() ?? [])
+    ],
     plain
   });
   env.remember?.(redacted.secrets);
@@ -388,7 +414,11 @@ export async function sealed<T>(run: (seen: string[]) => Promise<T>, { result = 
     const out = await run(seen);
     return result ? scrubDeep(out, seen) : out;
   } catch (e) {
-    if (e instanceof DriverError) throw new DriverError(e.code, scrubDeep(e.message, seen), { retryable: e.retryable, ...(e.details ? { details: scrubDeep(e.details, seen) } : {}) });
+    if (e instanceof DriverError)
+      throw new DriverError(e.code, scrubDeep(e.message, seen), {
+        retryable: e.retryable,
+        ...(e.details ? { details: scrubDeep(e.details, seen) } : {})
+      });
     throw new DriverError('OP_FAILED', scrubDeep(e instanceof Error ? e.message.split('\n')[0] : String(e), seen));
   }
 }
@@ -425,7 +455,10 @@ class Minter {
       this.previewBlocked = iframe ? !!(await onRef(this.env.page, iframe, factOf, undefined))?.blocked : false;
     }
     const want = [...new Set(nodes)].filter((n) => n.pwRef && !this.facts.has(n));
-    const facts = await factsByRef(this.env.page, want.map((n) => n.pwRef!));
+    const facts = await factsByRef(
+      this.env.page,
+      want.map((n) => n.pwRef!)
+    );
     for (const n of want) {
       const f = facts.get(n.pwRef!);
       if (!f) continue;
@@ -471,21 +504,31 @@ class Minter {
 async function checkRef(env: ObserveEnv, ref: string, obs: Observation, minter: Minter): Promise<{ binding: Binding; node: Shaped }> {
   const b = env.registry.get(ref);
   if (!b) throw stale('unknown', ref, `"${ref}" is not a ref this session gave out, or it is too old to remember.`);
-  if (b.generation !== env.generation) throw stale('window', ref, `"${ref}" was seen in editor window ${b.generation}, not this one (${env.generation}).`);
-  if (b.opening !== obs.docs.editor.opening) throw stale('project', ref, `"${ref}" was seen in another project, or another opening of this one.`);
+  if (b.generation !== env.generation)
+    throw stale('window', ref, `"${ref}" was seen in editor window ${b.generation}, not this one (${env.generation}).`);
+  if (b.opening !== obs.docs.editor.opening)
+    throw stale('project', ref, `"${ref}" was seen in another project, or another opening of this one.`);
   if (b.scope === 'preview') {
     if (obs.previewState !== 'ready' || !obs.docs.preview || !obs.preview)
-      throw stale('loading', ref, `The preview is ${obs.previewState === 'absent' ? 'not shown' : 'still loading'}; "${ref}" cannot be checked until it is ready.`, { preview: obs.previewState });
-    if (obs.docs.preview.token !== b.doc) throw stale('document', ref, `"${ref}" was seen on a page the preview has since reloaded or left.`);
+      throw stale(
+        'loading',
+        ref,
+        `The preview is ${obs.previewState === 'absent' ? 'not shown' : 'still loading'}; "${ref}" cannot be checked until it is ready.`,
+        { preview: obs.previewState }
+      );
+    if (obs.docs.preview.token !== b.doc)
+      throw stale('document', ref, `"${ref}" was seen on a page the preview has since reloaded or left.`);
   } else if (obs.docs.editor.token !== b.doc) throw stale('document', ref, `"${ref}" was seen before the editor reloaded.`);
   // Names are left out of these messages: a page can come to show a credential where a name was.
   const node = findByPwRef(b.scope === 'editor' ? obs.editor : obs.preview!, b.pwRef);
   if (!node) throw stale('gone', ref, `"${ref}" (a ${b.role}) is no longer there, or its role or name changed.`);
-  if (node.role !== b.role || (node.name ?? '') !== b.name) throw stale('changed', ref, `"${ref}" (a ${b.role}) has changed its role or name.`);
+  if (node.role !== b.role || (node.name ?? '') !== b.name)
+    throw stale('changed', ref, `"${ref}" (a ${b.role}) has changed its role or name.`);
   await minter.read([node]);
   const facts = minter.facts.get(node);
   if (!facts) throw stale('gone', ref, `"${ref}" (a ${b.role}) could not be read on the page.`);
-  if ((facts.semantic ? JSON.stringify(facts.semantic) : null) !== b.semantic) throw stale('changed', ref, `"${ref}" now shows another part of the page than it did.`);
+  if ((facts.semantic ? JSON.stringify(facts.semantic) : null) !== b.semantic)
+    throw stale('changed', ref, `"${ref}" now shows another part of the page than it did.`);
   return { binding: b, node };
 }
 
@@ -502,7 +545,8 @@ function argScope(v: unknown): UiScope {
 
 function argInt(v: unknown, what: string, min: number, max: number): number | undefined {
   if (v === undefined) return undefined;
-  if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) throw new DriverError('BAD_REQUEST', `"${what}" is a whole number from ${min} to ${max}.`);
+  if (!Number.isInteger(v) || (v as number) < min || (v as number) > max)
+    throw new DriverError('BAD_REQUEST', `"${what}" is a whole number from ${min} to ${max}.`);
   return v as number;
 }
 
@@ -518,14 +562,20 @@ export function parseSnapshotArgs(a: Record<string, unknown> = {}): SnapshotArgs
   known(a, 'ui.snapshot', ['scope', 'within', 'after', 'offset', 'maxNodes', 'depth', 'screenshot']);
   const out: SnapshotArgs = { scope: argScope(a.scope) };
   if (a.within !== undefined) out.within = argRef(a.within, 'within');
-  if (a.scope !== undefined && a.within !== undefined) throw new DriverError('BAD_REQUEST', '"within" observes inside its ref\'s own scope: leave "scope" out.');
+  if (a.scope !== undefined && a.within !== undefined)
+    throw new DriverError('BAD_REQUEST', '"within" observes inside its ref\'s own scope: leave "scope" out.');
   if (a.after !== undefined) out.after = argRef(a.after, 'after');
   out.offset = argInt(a.offset, 'offset', 0, 1_000_000);
   // A continuation is inside a ref, or at the top of one scope.
-  if ((out.offset !== undefined || out.after) && !out.within && out.scope === 'all') throw new DriverError('BAD_REQUEST', '"after" and "offset" continue inside a ref ("within") or one scope ("scope": "editor" or "preview").');
+  if ((out.offset !== undefined || out.after) && !out.within && out.scope === 'all')
+    throw new DriverError(
+      'BAD_REQUEST',
+      '"after" and "offset" continue inside a ref ("within") or one scope ("scope": "editor" or "preview").'
+    );
   out.maxNodes = argInt(a.maxNodes, 'maxNodes', 1, LIMITS.maxNodes);
   out.depth = argInt(a.depth, 'depth', 0, LIMITS.maxDepth);
-  if (a.screenshot !== undefined && typeof a.screenshot !== 'boolean') throw new DriverError('BAD_REQUEST', '"screenshot" is true or false.');
+  if (a.screenshot !== undefined && typeof a.screenshot !== 'boolean')
+    throw new DriverError('BAD_REQUEST', '"screenshot" is true or false.');
   if (a.screenshot) out.screenshot = true;
   return out;
 }
@@ -652,7 +702,13 @@ async function refsOf(page: Page, locator: Locator, limit: number, signal: Abort
     const json = (await item.ariaSnapshotJSON({ mode: 'ai', depth: 1, timeout: 2000, signal }).catch(() => null)) as RawNode[] | null;
     const ref = json?.[0] && typeof json[0] === 'object' ? json[0].ref : undefined;
     if (!ref) continue;
-    const [a, b] = await Promise.all([item.elementHandle({ timeout: 1000 }).catch(() => null), page.locator(`aria-ref=${ref}`).elementHandle({ timeout: 1000 }).catch(() => null)]);
+    const [a, b] = await Promise.all([
+      item.elementHandle({ timeout: 1000 }).catch(() => null),
+      page
+        .locator(`aria-ref=${ref}`)
+        .elementHandle({ timeout: 1000 })
+        .catch(() => null)
+    ]);
     const same = a && b ? await a.evaluate((x: Dom, y: Dom) => x === y, b).catch(() => false) : false;
     await Promise.all([a?.dispose(), b?.dispose()].map((d) => d?.catch(() => undefined)));
     if (same) out.push(ref);
@@ -679,7 +735,8 @@ async function snapshotOf(env: ObserveEnv, args: SnapshotArgs, id: number, seen:
   const obs = await observeInto(env, seen, async (docs) => {
     const selected = parseSelection(docs.editor.selection);
     looked = docs.editor.selection;
-    if (selected && docs.preview?.bridge) selectionRefs = await refsOf(env.page, docs.preview.frame.locator(semanticSelector(selected)), 5, env.signal);
+    if (selected && docs.preview?.bridge)
+      selectionRefs = await refsOf(env.page, docs.preview.frame.locator(semanticSelector(selected)), 5, env.signal);
   });
   // A selection that changed while it was looked up is reported as it is now, without elements to stand for it.
   if (obs.docs.editor.selection !== looked) selectionRefs = [];
@@ -699,7 +756,10 @@ async function snapshotOf(env: ObserveEnv, args: SnapshotArgs, id: number, seen:
   } else if (args.after || args.offset !== undefined) {
     const scope = args.scope as Scope;
     const roots = scope === 'editor' ? obs.editor : obs.preview;
-    if (!roots) throw new DriverError('TARGET_NOT_FOUND', 'The preview has no page to continue in.', { details: { preview: obs.previewState, hint: REFRESH_HINT } });
+    if (!roots)
+      throw new DriverError('TARGET_NOT_FOUND', 'The preview has no page to continue in.', {
+        details: { preview: obs.previewState, hint: REFRESH_HINT }
+      });
     const from = await resumeAt(env, obs, minter, roots, args);
     trees.push({ scope, roots: roots.slice(from), budget: max, from });
   } else {
@@ -802,7 +862,10 @@ async function screenshots(env: ObserveEnv, obs: Observation, id: number, seen: 
   if (obs.secrets.length || obs.echoes || !(await clear())) return withheld;
   const dir = join(env.artifacts, 'snapshots');
   const mask = page.frames().map((f) => f.locator(SECRET_INPUTS));
-  const vp = await page.evaluate(() => ({ width: (globalThis as Dom).innerWidth as number, height: (globalThis as Dom).innerHeight as number }));
+  const vp = await page.evaluate(() => ({
+    width: (globalThis as Dom).innerWidth as number,
+    height: (globalThis as Dom).innerHeight as number
+  }));
   // The scene before the pixels, with every element's box as the witness of what each pixel showed; compared after.
   const frame = obs.docs.preview?.frame ?? null;
   const before: Scene | null = token ? await readScene(page, frame, PREVIEW_IFRAME, token).catch(() => null) : null;
@@ -866,12 +929,27 @@ async function screenshots(env: ObserveEnv, obs: Observation, id: number, seen: 
     editor: { id: `${tag}${base}-editor`, path: `${stem}-editor.png`, ...digest(editorPng), width: vp.width, height: vp.height },
     preview:
       previewPng && clip
-        ? { id: `${tag}${base}-preview`, path: `${stem}-preview.png`, ...digest(previewPng), width: clip.width, height: clip.height, clip, ...(f ? { origin: f.origin, scale: f.scale.x } : {}) }
+        ? {
+            id: `${tag}${base}-preview`,
+            path: `${stem}-preview.png`,
+            ...digest(previewPng),
+            width: clip.width,
+            height: clip.height,
+            clip,
+            ...(f ? { origin: f.origin, scale: f.scale.x } : {})
+          }
         : null
   };
   // Points on the images stand for what they show only if nothing moved while they were taken.
   if (token && env.shots && still && after!.editor.viewport.width === vp.width && after!.editor.viewport.height === vp.height) {
-    env.shots.issue({ token, at: performance.now(), generation: env.generation, scene: after!, editor: { width: vp.width, height: vp.height }, preview: out.preview?.clip ? { clip: out.preview.clip } : null });
+    env.shots.issue({
+      token,
+      at: performance.now(),
+      generation: env.generation,
+      scene: after!,
+      editor: { width: vp.width, height: vp.height },
+      preview: out.preview?.clip ? { clip: out.preview.clip } : null
+    });
     out.observation = token;
   }
   return out;
@@ -887,7 +965,8 @@ export function parseLocateArgs(a: Record<string, unknown> = {}, op = 'ui.locate
     if (Object.keys(a).length > 1) throw new DriverError('BAD_REQUEST', `${op} takes a "ref" alone, or a "role" to find.`);
     return { ref: argRef(a.ref, 'ref') };
   }
-  if (typeof a.role !== 'string' || !/^[a-z]+$/.test(a.role)) throw new DriverError('BAD_REQUEST', `${op} needs a "ref", or an ARIA "role" (such as "button") to find.`);
+  if (typeof a.role !== 'string' || !/^[a-z]+$/.test(a.role))
+    throw new DriverError('BAD_REQUEST', `${op} needs a "ref", or an ARIA "role" (such as "button") to find.`);
   const out: LocateArgs = { role: a.role, scope: argScope(a.scope) };
   if (a.name !== undefined) {
     if (typeof a.name !== 'string' || !a.name.trim()) throw new DriverError('BAD_REQUEST', '"name" is a non-empty string.');
@@ -898,12 +977,14 @@ export function parseLocateArgs(a: Record<string, unknown> = {}, op = 'ui.locate
     out.exact = a.exact;
   }
   if (a.region !== undefined) {
-    if (typeof a.region !== 'string' || !a.region.trim()) throw new DriverError('BAD_REQUEST', '"region" is a region\'s role, name or `role "name"`.');
+    if (typeof a.region !== 'string' || !a.region.trim())
+      throw new DriverError('BAD_REQUEST', '"region" is a region\'s role, name or `role "name"`.');
     out.region = a.region;
   }
   if (a.within !== undefined) out.within = argRef(a.within, 'within');
   if (out.within && out.region) throw new DriverError('BAD_REQUEST', 'Give "within" or "region", not both.');
-  if (out.within && a.scope !== undefined) throw new DriverError('BAD_REQUEST', '"within" searches inside its ref\'s own scope: leave "scope" out.');
+  if (out.within && a.scope !== undefined)
+    throw new DriverError('BAD_REQUEST', '"within" searches inside its ref\'s own scope: leave "scope" out.');
   return out;
 }
 
@@ -938,7 +1019,11 @@ export function parseWaitArgs(a: Record<string, unknown> = {}): WaitArgs {
   if (state !== 'present' && state !== 'absent') throw new DriverError('BAD_REQUEST', '"state" is "present" or "absent".');
   const search = parseLocateArgs(rest, 'ui.waitFor');
   // A ref names an element already seen: it can only go (a stale ref never comes back), so there is nothing to wait for.
-  if (search.ref && state === 'present') throw new DriverError('BAD_REQUEST', 'A ref waits only for "state": "absent"; to wait for an element to appear, search for it by "role" (and "name").');
+  if (search.ref && state === 'present')
+    throw new DriverError(
+      'BAD_REQUEST',
+      'A ref waits only for "state": "absent"; to wait for an element to appear, search for it by "role" (and "name").'
+    );
   return { search, state };
 }
 
@@ -971,7 +1056,11 @@ const GONE = new Set(['gone', 'changed', 'document', 'project', 'window']);
  * ambiguous search, a ref that is no longer good to search within, or a replaced window, is answered at once. One that
  * runs out of time is TIMEOUT, and since it only reads, the session goes on.
  */
-export async function waitFor(locate: (args: LocateArgs) => Promise<Located>, args: WaitArgs, o: { deadline: number; signal: AbortSignal; now?: () => number; intervalMs?: number }): Promise<WaitResult> {
+export async function waitFor(
+  locate: (args: LocateArgs) => Promise<Located>,
+  args: WaitArgs,
+  o: { deadline: number; signal: AbortSignal; now?: () => number; intervalMs?: number }
+): Promise<WaitResult> {
   const now = o.now ?? Date.now;
   const interval = o.intervalMs ?? WAIT_LIMITS.intervalMs;
   const began = now();
@@ -996,7 +1085,12 @@ export async function waitFor(locate: (args: LocateArgs) => Promise<Located>, ar
       } else {
         if (settled(e)) return { state: 'absent', waitedMs: now() - began, checks };
         const reason = e.details?.reason;
-        if (args.search.ref && e.code === 'STALE_REF' && typeof reason === 'string' && (GONE.has(reason) || (reason === 'loading' && !loading(e))))
+        if (
+          args.search.ref &&
+          e.code === 'STALE_REF' &&
+          typeof reason === 'string' &&
+          (GONE.has(reason) || (reason === 'loading' && !loading(e)))
+        )
           return { state: 'absent', reason: reason === 'loading' ? 'gone' : reason, waitedMs: now() - began, checks };
         // Several matches are still there, or the preview they may be in is still loading.
         if (e.code !== 'AMBIGUOUS_TARGET' && e.code !== 'TARGET_NOT_FOUND' && !loading(e)) throw e;
@@ -1006,10 +1100,23 @@ export async function waitFor(locate: (args: LocateArgs) => Promise<Located>, ar
     const left = until - now();
     if (left <= 0) {
       // Not the search itself: a name searched for can be a credential the page shows, which observations scrub.
-      throw new DriverError('TIMEOUT', args.state === 'present' ? `Nothing fitting the search appeared in time (${checks} looks).` : `What the search found was still there when the wait ran out (${checks} looks).`, {
-        // The last look's code, not its message, which can quote the search.
-        details: { phase: 'ui.waitFor', sessionState: 'ready', state: args.state, waitedMs: now() - began, checks, ...(last ? { last: { code: last.code } } : {}) }
-      });
+      throw new DriverError(
+        'TIMEOUT',
+        args.state === 'present'
+          ? `Nothing fitting the search appeared in time (${checks} looks).`
+          : `What the search found was still there when the wait ran out (${checks} looks).`,
+        {
+          // The last look's code, not its message, which can quote the search.
+          details: {
+            phase: 'ui.waitFor',
+            sessionState: 'ready',
+            state: args.state,
+            waitedMs: now() - began,
+            checks,
+            ...(last ? { last: { code: last.code } } : {})
+          }
+        }
+      );
     }
     // The last look comes at the end of the budget, however little of an interval is left.
     await new Promise<void>((resolve) => {
@@ -1042,36 +1149,83 @@ async function locateIn(env: ObserveEnv, args: LocateArgs, seen: string[]): Prom
     scopes = [binding.scope];
     inside = new Set(walk(node.children));
   }
-  const query = { role: args.role, ...(args.name !== undefined ? { name: args.name } : {}), ...(args.exact === false ? { exact: false } : {}), ...(args.region ? { region: args.region } : {}), ...(args.within ? { within: args.within } : {}), scope: args.scope ?? 'all' };
+  const query = {
+    role: args.role,
+    ...(args.name !== undefined ? { name: args.name } : {}),
+    ...(args.exact === false ? { exact: false } : {}),
+    ...(args.region ? { region: args.region } : {}),
+    ...(args.within ? { within: args.within } : {}),
+    scope: args.scope ?? 'all'
+  };
   // Part of the search could not be done: a preview it covers is on its way (one not shown has nothing in it).
-  const incomplete = scopes.includes('preview') && !(obs.previewState === 'ready' && obs.docs.preview && obs.preview) && obs.previewState !== 'absent';
+  const incomplete =
+    scopes.includes('preview') && !(obs.previewState === 'ready' && obs.docs.preview && obs.preview) && obs.previewState !== 'absent';
   const searchable = scopes.filter((scope) => {
     if (scope === 'editor') return true;
     if (obs.previewState === 'ready' && obs.docs.preview && obs.preview) return true;
     if (args.scope === 'preview' || args.within)
-      throw new DriverError('TARGET_NOT_FOUND', `The preview is ${obs.previewState === 'absent' ? 'not shown' : 'still loading'}: nothing in it can be found yet.`, {
-        details: { query, preview: obs.previewState, incomplete, hint: 'Wait for context.preview.state to be "ready" (ui.snapshot), then locate again.' }
-      });
+      throw new DriverError(
+        'TARGET_NOT_FOUND',
+        `The preview is ${obs.previewState === 'absent' ? 'not shown' : 'still loading'}: nothing in it can be found yet.`,
+        {
+          details: {
+            query,
+            preview: obs.previewState,
+            incomplete,
+            hint: 'Wait for context.preview.state to be "ready" (ui.snapshot), then locate again.'
+          }
+        }
+      );
     return false;
   });
   if (args.region && !searchable.some((scope) => regionNodes(scope === 'editor' ? obs.editor : obs.preview!, args.region!).length))
-    throw new DriverError('TARGET_NOT_FOUND', `There is no region "${args.region}" to search.`, { details: { query, preview: obs.previewState, incomplete, hint: 'Take a ui.snapshot to see the regions there are.' } });
+    throw new DriverError('TARGET_NOT_FOUND', `There is no region "${args.region}" to search.`, {
+      details: { query, preview: obs.previewState, incomplete, hint: 'Take a ui.snapshot to see the regions there are.' }
+    });
   const all = await matchesIn(env, obs, searchable, args);
   aborted(env.signal);
-  if (all === 'too-many') throw new DriverError('OP_FAILED', `More than ${MATCH_LIMIT} elements in one scope are ${args.role}s: too many to place.`, { details: { query, hint: 'Take a ui.snapshot and drill in with "within" instead.' } });
-  if (all === 'incomplete') throw new DriverError('OP_FAILED', 'Not every match could be placed in the observation (the page changed, or a match is outside the accessibility tree); locate again.', { retryable: true, details: { query, hint: REFRESH_HINT } });
+  if (all === 'too-many')
+    throw new DriverError('OP_FAILED', `More than ${MATCH_LIMIT} elements in one scope are ${args.role}s: too many to place.`, {
+      details: { query, hint: 'Take a ui.snapshot and drill in with "within" instead.' }
+    });
+  if (all === 'incomplete')
+    throw new DriverError(
+      'OP_FAILED',
+      'Not every match could be placed in the observation (the page changed, or a match is outside the accessibility tree); locate again.',
+      { retryable: true, details: { query, hint: REFRESH_HINT } }
+    );
   const found = all.filter((n) => (!args.region || regionMatches(n.regions, args.region)) && (!inside || inside.has(n)));
-  if (!found.length) throw new DriverError('TARGET_NOT_FOUND', `Nothing is ${args.role}${args.name ? ` "${args.name}"` : ''}${args.region ? ` in "${args.region}"` : ''}${args.within ? ' within that ref' : ''}.`, { details: { query, preview: obs.previewState, incomplete, hint: 'Take a ui.snapshot to see what there is.' } });
+  if (!found.length)
+    throw new DriverError(
+      'TARGET_NOT_FOUND',
+      `Nothing is ${args.role}${args.name ? ` "${args.name}"` : ''}${args.region ? ` in "${args.region}"` : ''}${args.within ? ' within that ref' : ''}.`,
+      { details: { query, preview: obs.previewState, incomplete, hint: 'Take a ui.snapshot to see what there is.' } }
+    );
   if (found.length > 1) {
     const shown = found.slice(0, LIMITS.candidates);
     await minter.read(shown);
     const candidates = shown.map((n) => {
       const ref = minter.ref(n);
-      return { ...(ref ? { ref } : {}), scope: n.scope, role: n.role, ...(n.name ? { name: n.name } : args.name && args.exact !== false ? { name: args.name } : {}), region: n.regions };
+      return {
+        ...(ref ? { ref } : {}),
+        scope: n.scope,
+        role: n.role,
+        ...(n.name ? { name: n.name } : args.name && args.exact !== false ? { name: args.name } : {}),
+        region: n.regions
+      };
     });
-    throw new DriverError('AMBIGUOUS_TARGET', `${found.length} elements are ${args.role}${args.name ? ` "${args.name}"` : ''}: tell them apart by region, or use a ref.`, {
-      details: { count: found.length, candidates, query, hint: 'Locate again with "region" set to one of the candidates\' regions, or use a candidate\'s ref.' }
-    });
+    throw new DriverError(
+      'AMBIGUOUS_TARGET',
+      `${found.length} elements are ${args.role}${args.name ? ` "${args.name}"` : ''}: tell them apart by region, or use a ref.`,
+      {
+        details: {
+          count: found.length,
+          candidates,
+          query,
+          hint: 'Locate again with "region" set to one of the candidates\' regions, or use a candidate\'s ref.'
+        }
+      }
+    );
   }
   return located(found[0], minter, args);
 }
@@ -1082,14 +1236,22 @@ async function locateIn(env: ObserveEnv, args: LocateArgs, seen: string[]): Prom
  * each frame's last one (which `aria-ref` resolves against). A match that cannot be placed makes the search
  * incomplete: it never reports a unique match, or none, without having placed every one.
  */
-async function matchesIn(env: ObserveEnv, obs: Observation, scopes: Scope[], args: LocateArgs): Promise<Shaped[] | 'too-many' | 'incomplete'> {
+async function matchesIn(
+  env: ObserveEnv,
+  obs: Observation,
+  scopes: Scope[],
+  args: LocateArgs
+): Promise<Shaped[] | 'too-many' | 'incomplete'> {
   const held: ElementHandle[] = [];
   try {
     const out: Shaped[] = [];
     for (const scope of scopes) {
       const base: Page | Frame = scope === 'editor' ? env.page : obs.docs.preview!.frame;
       const tree = scope === 'editor' ? obs.editor : obs.preview!;
-      const loc = base.getByRole(args.role as Parameters<Page['getByRole']>[0], args.name !== undefined ? { name: args.name, exact: args.exact !== false } : {});
+      const loc = base.getByRole(
+        args.role as Parameters<Page['getByRole']>[0],
+        args.name !== undefined ? { name: args.name, exact: args.exact !== false } : {}
+      );
       // Counted first, so a huge page is refused before Playwright makes a handle for every match.
       if ((await loc.count().catch(() => 0)) > MATCH_LIMIT) return 'too-many';
       // Every match in one query: elements that move between reads cannot be counted twice or missed.
@@ -1111,7 +1273,9 @@ async function matchesIn(env: ObserveEnv, obs: Observation, scopes: Scope[], arg
       const present = handles.map((h, i) => (h ? i : -1)).filter((i) => i >= 0);
       const list = present.map((i) => handles[i]!);
       // Every match placed in one call in the page, by identity.
-      const at = (await base.evaluate(([ms, all]: [Dom[], Dom[]]) => ms.map((m) => all.indexOf(m)), [matches, list] as [ElementHandle[], ElementHandle[]]).catch(() => null)) as number[] | null;
+      const at = (await base
+        .evaluate(([ms, all]: [Dom[], Dom[]]) => ms.map((m) => all.indexOf(m)), [matches, list] as [ElementHandle[], ElementHandle[]])
+        .catch(() => null)) as number[] | null;
       if (!at || at.some((i) => i < 0)) return 'incomplete';
       for (const i of at) {
         const node = nodes[present[i]];
@@ -1128,10 +1292,15 @@ async function matchesIn(env: ObserveEnv, obs: Observation, scopes: Scope[], arg
 async function located(node: Shaped, minter: Minter, args: LocateArgs): Promise<Located> {
   await minter.read([node]);
   const out = minter.describe(node);
-  if (!out.ref) throw new DriverError('OP_FAILED', 'The element was found but could not be read on the page; locate again.', { retryable: true, details: { hint: REFRESH_HINT } });
+  if (!out.ref)
+    throw new DriverError('OP_FAILED', 'The element was found but could not be read on the page; locate again.', {
+      retryable: true,
+      details: { hint: REFRESH_HINT }
+    });
   // An accessibility snapshot leaves out a name a child repeats; the match itself had it.
   if (!out.name && args.name !== undefined && args.exact !== false) out.name = args.name;
-  if (node.children.length && out.ref) out.more = { children: node.children.length, nodes: node.size, continue: { within: out.ref, offset: 0 } };
+  if (node.children.length && out.ref)
+    out.more = { children: node.children.length, nodes: node.size, continue: { within: out.ref, offset: 0 } };
   return { scope: node.scope, region: node.regions, node: out };
 }
 
@@ -1178,17 +1347,30 @@ export async function resolveInto(env: ObserveEnv, seen: string[], refs: string[
       if (!handle) throw stale('gone', ref, `"${ref}" is no longer there.`);
       targets.push({ ref, handle, scope: binding.scope, role: binding.role, name: binding.name });
       // Evaluated in the element's own document, which a reload or another page replaces.
-      const now = (await handle.evaluate((el: Dom) => (el.isConnected ? { doc: `${(globalThis as Dom).performance.timeOrigin}|${(globalThis as Dom).location.pathname}${(globalThis as Dom).location.search}`, node: el.getAttribute('data-so-node'), ctx: el.getAttribute('data-so-ctx'), items: el.getAttribute('data-so-items') } : null)).catch(() => null)) as {
+      const now = (await handle
+        .evaluate((el: Dom) =>
+          el.isConnected
+            ? {
+                doc: `${(globalThis as Dom).performance.timeOrigin}|${(globalThis as Dom).location.pathname}${(globalThis as Dom).location.search}`,
+                node: el.getAttribute('data-so-node'),
+                ctx: el.getAttribute('data-so-ctx'),
+                items: el.getAttribute('data-so-items')
+              }
+            : null
+        )
+        .catch(() => null)) as {
         doc: string;
         node: string | null;
         ctx: string | null;
         items: string | null;
       } | null;
       if (!now || now.doc !== binding.doc) throw stale('document', ref, `"${ref}" was seen on a page that has since been replaced.`);
-      const semantic = now.node !== null ? JSON.stringify({ ctx: now.ctx ?? '', node: now.node, ...(now.items ? { items: now.items } : {}) }) : null;
+      const semantic =
+        now.node !== null ? JSON.stringify({ ctx: now.ctx ?? '', node: now.node, ...(now.items ? { items: now.items } : {}) }) : null;
       if (semantic !== binding.semantic) throw stale('changed', ref, `"${ref}" now shows another part of the page than it did.`);
     }
-    if (targets.length && (await readEditor(env.page)).opening !== obs.docs.editor.opening) throw stale('project', refs[0], `"${refs[0]}" was seen in another project, or another opening of this one.`);
+    if (targets.length && (await readEditor(env.page)).opening !== obs.docs.editor.opening)
+      throw stale('project', refs[0], `"${refs[0]}" was seen in another project, or another opening of this one.`);
     const dialog = dialogFrom(obs.editor) ?? (obs.preview && obs.previewState === 'ready' ? dialogFrom(obs.preview) : null);
     return { targets, mode: obs.docs.editor.mode, dialog: dialog?.name ?? null };
   } catch (e) {

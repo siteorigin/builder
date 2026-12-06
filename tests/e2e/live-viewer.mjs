@@ -36,7 +36,15 @@ async function previewFrame(tab, previewOrigin, ms = 15000) {
   for (;;) {
     const frame = tab.frames().find((f) => f.url().startsWith(previewOrigin));
     const left = end - Date.now();
-    if (frame && left > 0 && (await frame.waitForSelector('h1', { timeout: Math.min(left, 2000) }).then(() => true, () => false))) return frame;
+    if (
+      frame &&
+      left > 0 &&
+      (await frame.waitForSelector('h1', { timeout: Math.min(left, 2000) }).then(
+        () => true,
+        () => false
+      ))
+    )
+      return frame;
     if (Date.now() > end) throw new Error(`No preview frame on ${previewOrigin} within ${ms} ms`);
     await wait(25);
   }
@@ -82,7 +90,9 @@ const readAcross = (frame, url) =>
  * same-site fetch: the destination's own cookie goes with it, so only the relay itself can turn it away.
  */
 const fetchedAcross = async (from, to, cookie) => {
-  const response = await relay.http(`${to}/`, { headers: { cookie, origin: from, 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' } });
+  const response = await relay.http(`${to}/`, {
+    headers: { cookie, origin: from, 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }
+  });
   return { status: response.status, body: await response.text() };
 };
 
@@ -154,7 +164,9 @@ try {
   assert.doesNotMatch(await opened.text(), new RegExp(home.heading), 'and shows nothing of the site');
   await outside.close();
   // ...and asked for as the viewer's frame asks, with no cookie yet.
-  const framed = await relay.http(`${previewA}/`, { headers: { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' } });
+  const framed = await relay.http(`${previewA}/`, {
+    headers: { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' }
+  });
   assert.equal(framed.status, 401, 'a frame asking before admission is turned away');
   assert.doesNotMatch(await framed.text(), new RegExp(home.heading));
   assert.deepEqual(await context.cookies(previewA), [], 'no preview cookie before admission');
@@ -162,7 +174,12 @@ try {
   step('the browser asks to join under a name, and the host admits it as a viewer');
   await askToJoin(tab, 'Ann Lee');
   assert.equal(await tab.textContent('#screen-title'), 'Waiting for the host');
-  await eventually(async () => assert.ok((await roster()).some((p) => p.displayName === 'Ann Lee' && p.status === 'pending'), 'the host hears Ann is waiting'));
+  await eventually(async () =>
+    assert.ok(
+      (await roster()).some((p) => p.displayName === 'Ann Lee' && p.status === 'pending'),
+      'the host hears Ann is waiting'
+    )
+  );
   const notice = win.getByRole('region', { name: 'Join requests' });
   await notice.getByText('Ann Lee wants to join').waitFor();
   assert.equal(await tab.locator('iframe').count(), 0, 'nothing of the site shows while waiting');
@@ -177,7 +194,11 @@ try {
   assert.equal((await frame.textContent('h1'))?.trim(), home.heading, 'the live site loads with the host’s Home');
   // A browser viewer watches the live site alone: the editor's Components tab, browsed read-only, is a guest app's
   // (live-collaborator.mjs covers it as a collaborator and as a viewer, #3472), and nothing here changes a component.
-  assert.equal(await tab.locator('.rail, .components-panel, .cmp-card').count(), 0, 'the browser viewer has no component library or definition actions');
+  assert.equal(
+    await tab.locator('.rail, .components-panel, .cmp-card').count(),
+    0,
+    'the browser viewer has no component library or definition actions'
+  );
   assert.equal(await tab.getByRole('button', { name: /components/i }).count(), 0, 'nor any control for one');
   // The site runs sandboxed: it may not navigate the viewer away.
   const sandbox = await tab.getAttribute('iframe', 'sandbox');
@@ -207,7 +228,14 @@ try {
   }, previewA);
   const heading = 'Rooms that welcome you in';
   assert.notEqual(home.heading, heading);
-  const edited = await win.evaluate(([owner, nodeId, value]) => window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner, nodeId, prop: 'heading', value }] }, { label: 'Hero heading' }), [{ kind: 'page', id: home.pageId }, home.heroId, heading]);
+  const edited = await win.evaluate(
+    ([owner, nodeId, value]) =>
+      window.builder.project.apply(
+        { operations: [{ type: 'instance.setProp', owner, nodeId, prop: 'heading', value }] },
+        { label: 'Hero heading' }
+      ),
+    [{ kind: 'page', id: home.pageId }, home.heroId, heading]
+  );
   assert.equal(edited.ok, true, edited.error?.message);
   await poll(async () => (await frameHeading(tab, previewA)) === heading, 'the edited heading in the viewer’s frame', 30000);
   assert.equal(viewerLoads, 0, 'the viewer itself was not reloaded');
@@ -229,10 +257,20 @@ try {
   step('a note the viewer pins shows to the host, on the page the viewer is on');
   // The viewer goes to About on their own; the host stays on Home.
   await frame.click('a[href="/about/"]');
-  await poll(async () => tab.frames().some((f) => f.url().startsWith(previewA) && new URL(f.url()).pathname === '/about/'), () => `the viewer on About (clicked frame: ${frame.url()}, all frames: ${tab.frames().map((f) => f.url()).join(', ')})`);
+  await poll(
+    async () => tab.frames().some((f) => f.url().startsWith(previewA) && new URL(f.url()).pathname === '/about/'),
+    () =>
+      `the viewer on About (clicked frame: ${frame.url()}, all frames: ${tab
+        .frames()
+        .map((f) => f.url())
+        .join(', ')})`
+  );
   frame = await previewFrame(tab, previewA);
   let aboutHeading = null;
-  await poll(async () => (aboutHeading = await frameHeading(tab, previewA)) !== null && aboutHeading !== heading, 'About shows its own heading');
+  await poll(
+    async () => (aboutHeading = await frameHeading(tab, previewA)) !== null && aboutHeading !== heading,
+    'About shows its own heading'
+  );
   await tab.click('[data-viewport="mobile"]');
   const notedWidth = Number(await tab.locator('#live-session').getAttribute('data-frame-width'));
   assert.ok(notedWidth > 0 && notedWidth < 768, 'the viewer is at a mobile width');
@@ -243,21 +281,40 @@ try {
   await tab.fill('#note-text', noteText);
   await tab.click('#note-send');
   await poll(async () => (await tab.inputValue('#note-text')) === '', 'the note sent');
-  await poll(async () => (await tab.locator('#note-list .note-text', { hasText: noteText }).count()) === 1, 'the note listed in the viewer');
+  await poll(
+    async () => (await tab.locator('#note-list .note-text', { hasText: noteText }).count()) === 1,
+    'the note listed in the viewer'
+  );
   // Counted in the toolbar before the host opens anything: the guest's note was pushed to the editor.
   const notesButton = win.locator('.status-bar .notes-btn');
-  await eventually(async () => assert.equal(await notesButton.getAttribute('aria-label'), 'Notes & tasks: 1 note open', 'the host’s status bar counts the guest’s note'), 10000);
+  await eventually(
+    async () =>
+      assert.equal(
+        await notesButton.getAttribute('aria-label'),
+        'Notes & tasks: 1 note open',
+        'the host’s status bar counts the guest’s note'
+      ),
+    10000
+  );
   await notesButton.click();
   const hostNote = win.locator('.notes-popover .notes-list .notes-row', { hasText: noteText });
   await hostNote.waitFor();
   assert.match(await hostNote.innerText(), /Ann Lee/, 'the host sees who left it');
-  assert.equal((await hostNote.locator('.notes-jump .notes-place').innerText()).trim(), 'About', 'the row names the page the viewer was on');
+  assert.equal(
+    (await hostNote.locator('.notes-jump .notes-place').innerText()).trim(),
+    'About',
+    'the row names the page the viewer was on'
+  );
   const savedNote = await win.evaluate(async (text) => {
     const { workspaceKey } = await window.builder.project.snapshot();
     return (await window.builder.notes.list(workspaceKey))?.notes.find((note) => note.text === text);
   }, noteText);
   assert.equal(savedNote?.viewportWidth, notedWidth, 'the host kept the viewer’s exact preview width');
-  assert.match(await hostNote.locator('.notes-meta').innerText(), new RegExp(`\\b${notedWidth} px\\b`), 'the note shows the width it was written at');
+  assert.match(
+    await hostNote.locator('.notes-meta').innerText(),
+    new RegExp(`\\b${notedWidth} px\\b`),
+    'the note shows the width it was written at'
+  );
   await win.screenshot({ path: join(SHOTS, 'live-viewer-note.png') });
   await win.keyboard.press('Escape');
 
@@ -297,9 +354,15 @@ try {
 
   // A script on one room's preview cannot read the other's, either way round...
   const aReadsB = await readAcross(frame, `${previewB}/`);
-  assert.ok(aReadsB.error || aReadsB.status === 403, `room A's page cannot read room B's preview: ${JSON.stringify(aReadsB).slice(0, 200)}`);
+  assert.ok(
+    aReadsB.error || aReadsB.status === 403,
+    `room A's page cannot read room B's preview: ${JSON.stringify(aReadsB).slice(0, 200)}`
+  );
   const bReadsA = await readAcross(frameB, `${previewA}/`);
-  assert.ok(bReadsA.error || bReadsA.status === 403, `room B's page cannot read room A's preview: ${JSON.stringify(bReadsA).slice(0, 200)}`);
+  assert.ok(
+    bReadsA.error || bReadsA.status === 403,
+    `room B's page cannot read room A's preview: ${JSON.stringify(bReadsA).slice(0, 200)}`
+  );
   // ...and that is the relay refusing, not only the browser: asked as Chromium asks, with the destination's own cookie.
   const relayAtoB = await fetchedAcross(previewA, previewB, sendB);
   assert.equal(relayAtoB.status, 403, 'the relay refuses room B’s preview to a fetch from room A');

@@ -33,7 +33,11 @@ const PARTS = {
 
 /** The package root that owns a module id, or null when it is not under node_modules. Scoped and nested packages keep their own root. */
 function packageRootOf(id) {
-  const clean = String(id).replace(/^\0+/, '').replace(/[?#].*$/, '').split(sep).join('/');
+  const clean = String(id)
+    .replace(/^\0+/, '')
+    .replace(/[?#].*$/, '')
+    .split(sep)
+    .join('/');
   const at = clean.lastIndexOf('/node_modules/');
   if (at < 0) return null;
   const rest = clean.slice(at + '/node_modules/'.length).split('/');
@@ -108,7 +112,9 @@ function licenceFiles(dir) {
 function readmeLicence(dir) {
   let names;
   try {
-    names = readdirSync(dir).filter((n) => README_FILE.test(n)).sort();
+    names = readdirSync(dir)
+      .filter((n) => README_FILE.test(n))
+      .sort();
   } catch {
     return null;
   }
@@ -124,7 +130,8 @@ function readmeLicence(dir) {
     const section = lines.slice(start, end).join('\n').trim();
     // Links do not count: a URL such as .../COPYRIGHT names a file, it holds no notice.
     const prose = section.replace(/\]\([^)]*\)/g, ']').replace(/https?:\/\/\S+/g, '');
-    if (section.split('\n').length > 1) return { file: n, text: section, complete: /\bcopyright\b|permission is hereby granted|licensed under/i.test(prose) };
+    if (section.split('\n').length > 1)
+      return { file: n, text: section, complete: /\bcopyright\b|permission is hereby granted|licensed under/i.test(prose) };
   }
   return null;
 }
@@ -184,7 +191,14 @@ function readPackage(dir) {
     }
   }
   if (pkg.name === 'tldts') texts.push(PUBLIC_SUFFIX_LIST);
-  return { name: pkg.name ?? dir.split(sep).pop(), version: pkg.version ?? '0.0.0', licence, repository: repositoryOf(pkg), texts, missing };
+  return {
+    name: pkg.name ?? dir.split(sep).pop(),
+    version: pkg.version ?? '0.0.0',
+    licence,
+    repository: repositoryOf(pkg),
+    texts,
+    missing
+  };
 }
 
 /** Every package installed under a node_modules folder, nested ones too. */
@@ -199,7 +213,17 @@ function packagesUnder(nodeModules) {
     }
     for (const n of names) {
       if (n.startsWith('.')) continue;
-      const dirs = n.startsWith('@') ? (() => { try { return readdirSync(join(nm, n)).sort().map((s) => join(nm, n, s)); } catch { return []; } })() : [join(nm, n)];
+      const dirs = n.startsWith('@')
+        ? (() => {
+            try {
+              return readdirSync(join(nm, n))
+                .sort()
+                .map((s) => join(nm, n, s));
+            } catch {
+              return [];
+            }
+          })()
+        : [join(nm, n)];
       for (const d of dirs) {
         if (!existsSync(join(d, 'package.json'))) continue;
         out.push(d);
@@ -233,7 +257,16 @@ function virtualProvider(id, root) {
   const oxc = /^@oxc-project\+runtime@([^/]+)\//.exec(clean);
   if (oxc) {
     const text = readFileSync(OXC_RUNTIME_LICENCE, 'utf8').replace(/\r\n?/g, '\n').trim();
-    return { notice: { name: '@oxc-project/runtime', version: oxc[1], licence: 'MIT', repository: 'https://github.com/oxc-project/oxc', texts: [{ file: 'LICENSE', text }], missing: false } };
+    return {
+      notice: {
+        name: '@oxc-project/runtime',
+        version: oxc[1],
+        licence: 'MIT',
+        repository: 'https://github.com/oxc-project/oxc',
+        texts: [{ file: 'LICENSE', text }],
+        missing: false
+      }
+    };
   }
   const vite = findInstalled('vite', root);
   if (/^vite\//.test(clean)) return vite ? { dir: vite } : null;
@@ -266,7 +299,10 @@ function bundledPackagesPlugin(target, file) {
     },
     generateBundle(_options, bundle) {
       for (const out of Object.values(bundle)) {
-        const ids = out.type === 'chunk' ? (out.moduleIds ?? Object.keys(out.modules ?? {})) : [...(out.originalFileNames ?? [])].map((n) => (isAbsolute(n) ? n : resolve(base, n)));
+        const ids =
+          out.type === 'chunk'
+            ? (out.moduleIds ?? Object.keys(out.modules ?? {}))
+            : [...(out.originalFileNames ?? [])].map((n) => (isAbsolute(n) ? n : resolve(base, n)));
         for (const id of ids) {
           const root = packageRootOf(id);
           if (root) {
@@ -286,8 +322,7 @@ function bundledPackagesPlugin(target, file) {
           return { name: pkg.name, version: pkg.version, dir: resolve(dir) };
         }),
         ...[...virtual.values()].map((notice) => ({ name: notice.name, version: notice.version, notice }))
-      ]
-        .sort((a, b) => compare(a.name, b.name) || compare(a.version, b.version));
+      ].sort((a, b) => compare(a.name, b.name) || compare(a.version, b.version));
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, `${JSON.stringify({ target, packages }, null, 2)}\n`);
     }
@@ -304,7 +339,9 @@ function packFonts(packsDirs) {
   for (const packs of packsDirs) {
     let ids;
     try {
-      ids = readdirSync(packs).filter((n) => !n.startsWith('.')).sort();
+      ids = readdirSync(packs)
+        .filter((n) => !n.startsWith('.'))
+        .sort();
     } catch {
       continue;
     }
@@ -313,7 +350,9 @@ function packFonts(packsDirs) {
       if (!existsSync(manifest)) continue;
       const pack = readJson(manifest);
       for (const f of pack.fonts ?? []) {
-        const notice = String(f.notice ?? '').replace(/\r\n?/g, '\n').trim();
+        const notice = String(f.notice ?? '')
+          .replace(/\r\n?/g, '\n')
+          .trim();
         const key = `${f.family}\n${notice}`;
         const entry = fonts.get(key) ?? { name: f.name, family: f.family, licence: f.license, notice, packs: new Set() };
         entry.packs.add(pack.name ?? id);
@@ -321,7 +360,9 @@ function packFonts(packsDirs) {
       }
     }
   }
-  return [...fonts.values()].sort((a, b) => compare(a.name, b.name) || compare(a.family, b.family)).map((f) => ({ ...f, packs: [...f.packs].sort() }));
+  return [...fonts.values()]
+    .sort((a, b) => compare(a.name, b.name) || compare(a.family, b.family))
+    .map((f) => ({ ...f, packs: [...f.packs].sort() }));
 }
 
 /** The font library's families (resources/font-library, #1916), one entry each, with the licence its folder carries. */
@@ -329,7 +370,16 @@ function libraryFonts(libraryDir) {
   if (!libraryDir || !existsSync(join(libraryDir, 'library.json'))) return [];
   const library = readJson(join(libraryDir, 'library.json'));
   return Object.entries(library)
-    .map(([id, f]) => ({ name: f.family, family: f.package, licence: f.license, notice: readFileSync(join(libraryDir, id, 'LICENSE'), 'utf8').replace(/\r\n?/g, '\n').trim(), packs: [], library: true }))
+    .map(([id, f]) => ({
+      name: f.family,
+      family: f.package,
+      licence: f.license,
+      notice: readFileSync(join(libraryDir, id, 'LICENSE'), 'utf8')
+        .replace(/\r\n?/g, '\n')
+        .trim(),
+      packs: [],
+      library: true
+    }))
     .sort((a, b) => compare(a.name, b.name));
 }
 
@@ -338,7 +388,10 @@ function bundledPackages(manifestDir, targets = ['main', 'preload', 'renderer'])
   const out = {};
   for (const t of targets) {
     const file = join(manifestDir, `${t}.json`);
-    if (!existsSync(file)) throw new Error(`${file} is missing: run electron-vite build before packaging, so the notices can list what the ${t} bundle contains.`);
+    if (!existsSync(file))
+      throw new Error(
+        `${file} is missing: run electron-vite build before packaging, so the notices can list what the ${t} bundle contains.`
+      );
     out[t] = readJson(file).packages.map((p) => p.notice ?? p.dir);
   }
   return out;
@@ -376,11 +429,25 @@ function renderNotices({ packages, fonts }) {
     lines.push(RULE, `${pkg.name} ${pkg.version}`, `Licence: ${pkg.licence}`);
     if (pkg.repository) lines.push(`Source: ${pkg.repository}`);
     lines.push(`Included in: ${[...parts].sort().join('; ')}`, '');
-    if (pkg.missing) lines.push(pkg.texts.length ? 'The package carries no licence file; its README’s licence section follows, with the declared licence above.' : 'The package carries no licence text; its declared licence is above.', '');
+    if (pkg.missing)
+      lines.push(
+        pkg.texts.length
+          ? 'The package carries no licence file; its README’s licence section follows, with the declared licence above.'
+          : 'The package carries no licence text; its declared licence is above.',
+        ''
+      );
     for (const t of pkg.texts) lines.push(`--- ${t.file} ---`, '', t.text, '');
   }
   for (const f of fonts) {
-    lines.push(RULE, `Font: ${f.name} (${f.family})`, `Licence: ${f.licence}`, f.library ? 'Included in: the font library' : `Included in theme packs: ${f.packs.join(', ')}`, '', f.notice, '');
+    lines.push(
+      RULE,
+      `Font: ${f.name} (${f.family})`,
+      `Licence: ${f.licence}`,
+      f.library ? 'Included in: the font library' : `Included in theme packs: ${f.packs.join(', ')}`,
+      '',
+      f.notice,
+      ''
+    );
   }
   return `${lines.join('\n').trimEnd()}\n`;
 }
@@ -403,7 +470,9 @@ function buildNotices({ parts, packsDirs = [], libraryDir }) {
       packages.push({ pkg: seen.get(key), parts: [part] });
     }
   }
-  const missing = [...new Set(packages.filter((p) => p.pkg.missing).map((p) => `${p.pkg.name}@${p.pkg.version} (${p.pkg.licence})`))].sort();
+  const missing = [
+    ...new Set(packages.filter((p) => p.pkg.missing).map((p) => `${p.pkg.name}@${p.pkg.version} (${p.pkg.licence})`))
+  ].sort();
   return { text: renderNotices({ packages, fonts: [...packFonts(packsDirs), ...libraryFonts(libraryDir)] }), missing };
 }
 
@@ -420,17 +489,45 @@ function productionPackages(root) {
 const NOTICES_FILE = 'THIRD_PARTY_NOTICES.txt';
 
 function warnMissing(missing, log = console.warn) {
-  if (missing.length) log(`Third-party notices: ${missing.length} package(s) carry no licence text, so only their declared licence is listed:\n  ${missing.join('\n  ')}`);
+  if (missing.length)
+    log(
+      `Third-party notices: ${missing.length} package(s) carry no licence text, so only their declared licence is listed:\n  ${missing.join('\n  ')}`
+    );
 }
 
-module.exports = { LICENCE_FILE, CODE_FILE, NOTICES_FILE, findInstalled, virtualProvider, PARTS, packageRootOf, declaredLicence, readPackage, licenceFiles, readmeLicence, packagesUnder, bundledPackagesPlugin, bundledPackages, packFonts, libraryFonts, renderNotices, buildNotices, productionPackages, warnMissing };
+module.exports = {
+  LICENCE_FILE,
+  CODE_FILE,
+  NOTICES_FILE,
+  findInstalled,
+  virtualProvider,
+  PARTS,
+  packageRootOf,
+  declaredLicence,
+  readPackage,
+  licenceFiles,
+  readmeLicence,
+  packagesUnder,
+  bundledPackagesPlugin,
+  bundledPackages,
+  packFonts,
+  libraryFonts,
+  renderNotices,
+  buildNotices,
+  productionPackages,
+  warnMissing
+};
 
 // `node build/notices.cjs`: the development build's notices, from the bundles just built and the installed packages.
 if (require.main === module) {
   const root = resolve(__dirname, '..');
   const manifestDir = join(root, '.tmp', 'notices');
   const { text, missing } = buildNotices({
-    parts: { ...bundledPackages(manifestDir), shipped: productionPackages(root), npm: [join(root, 'node_modules', 'npm'), ...packagesUnder(join(root, 'node_modules', 'npm', 'node_modules'))] },
+    parts: {
+      ...bundledPackages(manifestDir),
+      shipped: productionPackages(root),
+      npm: [join(root, 'node_modules', 'npm'), ...packagesUnder(join(root, 'node_modules', 'npm', 'node_modules'))]
+    },
     packsDirs: [join(root, 'resources', 'packs'), join(root, 'resources', 'packs-dev')],
     libraryDir: join(root, 'resources', 'font-library')
   });

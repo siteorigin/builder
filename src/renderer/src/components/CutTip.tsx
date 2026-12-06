@@ -15,14 +15,24 @@ export function isCut(el: HTMLElement, text: string): boolean {
     return ctx.measureText(text).width > room + 1;
   }
   // The element itself, or a part of it that is shortened with an ellipsis (a summary's values).
-  return [el, ...el.querySelectorAll<HTMLElement>('*')].some((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1);
+  return [el, ...el.querySelectorAll<HTMLElement>('*')].some(
+    (e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1
+  );
 }
 
 /**
  * The full `text` of a name the control shows cut short, as the app's tooltip: nothing while the whole of it is on
  * screen (the tooltip would only repeat it). It wraps the one element that shows the name.
  */
-export function CutTip({ text, within, children }: { text: string; /** A selector for the part of the element that shows the name, when it is not the element itself (a button's label). */ within?: string; children: ReactElement<{ ref?: Ref<HTMLElement> }> }) {
+export function CutTip({
+  text,
+  within,
+  children
+}: {
+  text: string;
+  /** A selector for the part of the element that shows the name, when it is not the element itself (a button's label). */ within?: string;
+  children: ReactElement<{ ref?: Ref<HTMLElement> }>;
+}) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [cut, setCut] = useState(false);
   // The element's own ref keeps working beside the one that measures it.

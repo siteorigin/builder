@@ -148,7 +148,9 @@ export function parseShopDomain(input: unknown): string | null {
 export function storefrontEndpoint(connection: Pick<ShopifyConnection, 'mode' | 'shopDomain' | 'apiVersion'>): string | null {
   const mode = shopDomainMode(connection.shopDomain);
   if (!mode || mode !== connection.mode || connection.apiVersion !== SHOPIFY_API_VERSION) return null;
-  return mode === 'mock' ? `https://${connection.shopDomain}/api` : `https://${connection.shopDomain}/api/${SHOPIFY_API_VERSION}/graphql.json`;
+  return mode === 'mock'
+    ? `https://${connection.shopDomain}/api`
+    : `https://${connection.shopDomain}/api/${SHOPIFY_API_VERSION}/graphql.json`;
 }
 
 /**
@@ -156,7 +158,8 @@ export function storefrontEndpoint(connection: Pick<ShopifyConnection, 'mode' | 
  * starts those `shpat_`, `shpss_`, …), one of another shape, or Mock.shop's `public` for a live store.
  */
 export function publicTokenProblem(token: unknown, mode: ShopifyMode): 'private' | 'malformed' | 'mock-only' | null {
-  if (typeof token !== 'string' || !PUBLIC_TOKEN.test(token)) return typeof token === 'string' && /^shp[a-z]{2}_/i.test(token) ? 'private' : 'malformed';
+  if (typeof token !== 'string' || !PUBLIC_TOKEN.test(token))
+    return typeof token === 'string' && /^shp[a-z]{2}_/i.test(token) ? 'private' : 'malformed';
   return token === 'public' && mode !== 'mock' ? 'mock-only' : null;
 }
 
@@ -164,8 +167,10 @@ export function publicTokenProblem(token: unknown, mode: ShopifyMode): 'private'
 export function marketProblem(market: unknown): string | null {
   if (!isPlain(market)) return 'its market is not a country and a language.';
   for (const k of Object.keys(market)) if (k !== 'country' && k !== 'language') return 'its market has a setting a market does not have.';
-  if (typeof market.country !== 'string' || !SHOPIFY_COUNTRIES.has(market.country)) return 'its market’s country is not a country code Shopify knows, such as US or GB.';
-  if (typeof market.language !== 'string' || !SHOPIFY_LANGUAGES.has(market.language)) return 'its market’s language is not a language code Shopify knows, such as EN or PT_BR.';
+  if (typeof market.country !== 'string' || !SHOPIFY_COUNTRIES.has(market.country))
+    return 'its market’s country is not a country code Shopify knows, such as US or GB.';
+  if (typeof market.language !== 'string' || !SHOPIFY_LANGUAGES.has(market.language))
+    return 'its market’s language is not a language code Shopify knows, such as EN or PT_BR.';
   return null;
 }
 
@@ -178,7 +183,8 @@ export function shopifyConnectionProblem(connection: unknown): string | null {
   if (!isPlain(connection)) return 'it is not a set of settings.';
   for (const k of Object.keys(connection)) {
     if (CONNECTION_KEYS.has(k)) continue;
-    if (/private|secret|password|admin/i.test(k)) return 'it holds a private setting, which belongs in the website’s server environment, never in the project.';
+    if (/private|secret|password|admin/i.test(k))
+      return 'it holds a private setting, which belongs in the website’s server environment, never in the project.';
     return 'it has a setting a Shopify connection does not have.';
   }
   if (!isConnectionId(connection.connectionId)) return 'its ID is not a lowercase name of letters, digits and hyphens.';
@@ -190,7 +196,8 @@ export function shopifyConnectionProblem(connection: unknown): string | null {
     return connection.mode === 'live'
       ? 'its store address is not a store’s permanent myshopify.com address, such as your-store.myshopify.com.'
       : `its store address is not one of Mock.shop’s demo stores (${MOCK_SHOP_STORES.map((s) => s.domain).join(', ')}).`;
-  if (mode !== connection.mode) return mode === 'mock' ? 'it is a live connection to a Mock.shop demo store.' : 'it is a demo connection to a live store.';
+  if (mode !== connection.mode)
+    return mode === 'mock' ? 'it is a live connection to a Mock.shop demo store.' : 'it is a demo connection to a live store.';
   if (connection.apiVersion !== SHOPIFY_API_VERSION) return `its API version is not ${SHOPIFY_API_VERSION}.`;
   const token = connection.publicToken === undefined ? null : publicTokenProblem(connection.publicToken, mode);
   if (token === 'private') return 'its public token is a private or Admin API token, which must never be in the project.';

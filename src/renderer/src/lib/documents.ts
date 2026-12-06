@@ -24,16 +24,28 @@ export function libraryDocuments(state: ProjectState): AssetRecord[] {
 export const documentName = (a: AssetRecord) => (typeof a.name === 'string' && a.name.trim()) || 'Untitled document';
 
 /** The file a document came from, as a visitor's download is named: "Exhibitor guide.pdf". */
-export const documentFileName = (a: AssetRecord) => (typeof a.originalName === 'string' && a.originalName.trim()) || (typeof a.file === 'string' ? a.file.split('/').pop() : '') || 'No file';
+export const documentFileName = (a: AssetRecord) =>
+  (typeof a.originalName === 'string' && a.originalName.trim()) || (typeof a.file === 'string' ? a.file.split('/').pop() : '') || 'No file';
 
 /** "PDF · 2.4 MB": what kind of file it is and how big, for a list where the name already says which. */
 export function documentFacts(a: AssetRecord): string {
-  return [documentTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''), typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''].filter(Boolean).join(' · ');
+  return [
+    documentTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''),
+    typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** "Exhibitor guide.pdf · PDF · 2.4 MB": what the file is, for telling documents apart. */
 export function documentDetails(a: AssetRecord): string {
-  return [documentFileName(a), documentTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''), typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''].filter(Boolean).join(' · ');
+  return [
+    documentFileName(a),
+    documentTypeLabel(typeof a.mime === 'string' ? a.mime : '', typeof a.file === 'string' ? a.file : ''),
+    typeof a.bytes === 'number' ? formatBytes(a.bytes) : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /**
@@ -52,7 +64,8 @@ export function documentLabels(docs: AssetRecord[], nameOf: (a: AssetRecord) => 
   for (const a of docs) {
     const name = nameOf(a);
     if ((byName.get(name.toLowerCase()) ?? 0) < 2) out.set(a.id, name);
-    else if ((byFile.get(`${name.toLowerCase()}\n${documentFileName(a).toLowerCase()}`) ?? 0) < 2) out.set(a.id, `${name} (${documentFileName(a)})`);
+    else if ((byFile.get(`${name.toLowerCase()}\n${documentFileName(a).toLowerCase()}`) ?? 0) < 2)
+      out.set(a.id, `${name} (${documentFileName(a)})`);
     else out.set(a.id, `${name} (${documentFileName(a)}, ${a.id})`);
   }
   return out;

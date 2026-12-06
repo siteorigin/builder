@@ -24,20 +24,28 @@ function fakeVite(gate: ReturnType<typeof createPublicationGate>, delays: Record
   const onFile = (type: string) => (file: string) => {
     const timestamp = ++t;
     // Bound as Node's own timers are (fake ones are not): the work keeps the context the event was emitted in.
-    setTimeout(AsyncResource.bind(() => {
-      const hmr = async (environment: { name: string; hot: { send: (p: unknown) => void } }) => {
-        if (type === 'unlink' && file.endsWith('.html')) return environment.hot.send({ type: 'full-reload', path: '*' });
-        environment.hot.send({ type: 'update', updates: [{ type: 'js-update', path: file, acceptedPath: file, timestamp }] });
-      };
-      void gate.hotUpdateEnvironments(server, hmr as never);
-    }), delays[file] ?? 5);
+    setTimeout(
+      AsyncResource.bind(() => {
+        const hmr = async (environment: { name: string; hot: { send: (p: unknown) => void } }) => {
+          if (type === 'unlink' && file.endsWith('.html')) return environment.hot.send({ type: 'full-reload', path: '*' });
+          environment.hot.send({ type: 'update', updates: [{ type: 'js-update', path: file, acceptedPath: file, timestamp }] });
+        };
+        void gate.hotUpdateEnvironments(server, hmr as never);
+      }),
+      delays[file] ?? 5
+    );
   };
   watcher.on('change', onFile('change'));
   watcher.on('add', onFile('add'));
   watcher.on('unlink', onFile('unlink'));
   gate.attach(server as never);
   /** What the page was sent: the files of each update message, in order. */
-  const messages = (name = 'client') => sent[name].map((p) => ((p as { type: string }).type === 'update' ? (p as { updates: Array<{ path: string }> }).updates.map((u) => u.path) : (p as { type: string }).type));
+  const messages = (name = 'client') =>
+    sent[name].map((p) =>
+      (p as { type: string }).type === 'update'
+        ? (p as { updates: Array<{ path: string }> }).updates.map((u) => u.path)
+        : (p as { type: string }).type
+    );
   return { watcher, sent, messages };
 }
 
@@ -86,12 +94,20 @@ describe('publication gate', () => {
     await vi.advanceTimersByTimeAsync(100);
     // Nothing reaches Vite, let alone the page, while the batch is landing.
     expect(vite.messages()).toEqual([]);
-    gate.release('1', ['src/lib/A.svelte', 'src/lib/B.svelte', 'src/lib/Old.svelte', 'src/routes/+page.svelte', 'siteorigin/pages/home.json']);
+    gate.release('1', [
+      'src/lib/A.svelte',
+      'src/lib/B.svelte',
+      'src/lib/Old.svelte',
+      'src/routes/+page.svelte',
+      'siteorigin/pages/home.json'
+    ]);
     gate.afterBatch(() => order.push(`revision after ${vite.sent.client.length} message(s)`));
     await vi.advanceTimersByTimeAsync(5);
     expect(vite.messages()).toEqual([]);
     await vi.advanceTimersByTimeAsync(50);
-    expect(vite.messages()).toEqual([[abs('src/lib/A.svelte'), abs('src/lib/B.svelte'), abs('src/lib/Old.svelte'), abs('src/routes/+page.svelte')]]);
+    expect(vite.messages()).toEqual([
+      [abs('src/lib/A.svelte'), abs('src/lib/B.svelte'), abs('src/lib/Old.svelte'), abs('src/routes/+page.svelte')]
+    ]);
     expect(vite.messages('ssr')).toHaveLength(1);
     expect(order).toEqual(['revision after 1 message(s)']);
   });
@@ -273,7 +289,9 @@ describe('publication gate', () => {
     function knowing(gate: ReturnType<typeof createPublicationGate>) {
       const vite = fakeVite(gate);
       const names = new Set(['A.svelte', 'Gone.svelte']);
-      (vite.watcher as unknown as { _watched: Map<string, { has(item: string): boolean }> })._watched = new Map([[join(root, 'src', 'lib'), { has: (item: string) => names.has(item) }]]);
+      (vite.watcher as unknown as { _watched: Map<string, { has(item: string): boolean }> })._watched = new Map([
+        [join(root, 'src', 'lib'), { has: (item: string) => names.has(item) }]
+      ]);
       const told: string[] = [];
       vite.watcher.on('all', (event: string, path: string) => told.push(`${event} ${relative(root, path).split(sep).join('/')}`));
       return { ...vite, told };
@@ -553,16 +571,43 @@ describe('publication gate', () => {
 describe('mergeHotPayloads', () => {
   const update = (path: string, timestamp: number, acceptedPath = path) => ({ type: 'js-update', path, acceptedPath, timestamp });
   it('puts every update in one message, each module once at its latest timestamp', () => {
-    const merged = mergeHotPayloads([[{ type: 'update', updates: [update('/a', 1), update('/p', 1, '/a')] }], [{ type: 'update', updates: [{ ...update('/a', 2), isWithinCircularImport: false }, update('/b', 2)] }], [{ type: 'error', err: { message: 'x' } }]]);
-    expect(merged).toEqual([[{ type: 'update', updates: [{ ...update('/a', 2), isWithinCircularImport: false }, update('/p', 1, '/a'), update('/b', 2)] }], [{ type: 'error', err: { message: 'x' } }]]);
+    const merged = mergeHotPayloads([
+      [{ type: 'update', updates: [update('/a', 1), update('/p', 1, '/a')] }],
+      [{ type: 'update', updates: [{ ...update('/a', 2), isWithinCircularImport: false }, update('/b', 2)] }],
+      [{ type: 'error', err: { message: 'x' } }]
+    ]);
+    expect(merged).toEqual([
+      [{ type: 'update', updates: [{ ...update('/a', 2), isWithinCircularImport: false }, update('/p', 1, '/a'), update('/b', 2)] }],
+      [{ type: 'error', err: { message: 'x' } }]
+    ]);
     // A module inside a circular import for either file keeps that, so a failed import still reloads the page.
-    expect(mergeHotPayloads([[{ type: 'update', updates: [{ ...update('/a', 1), isWithinCircularImport: true }] }], [{ type: 'update', updates: [update('/a', 2)] }]])).toEqual([[{ type: 'update', updates: [{ ...update('/a', 2), isWithinCircularImport: true }] }]]);
+    expect(
+      mergeHotPayloads([
+        [{ type: 'update', updates: [{ ...update('/a', 1), isWithinCircularImport: true }] }],
+        [{ type: 'update', updates: [update('/a', 2)] }]
+      ])
+    ).toEqual([[{ type: 'update', updates: [{ ...update('/a', 2), isWithinCircularImport: true }] }]]);
   });
   it('reloads every page once in place of everything when any file needs it', () => {
-    expect(mergeHotPayloads([[{ type: 'update', updates: [update('/a', 1)] }], [{ type: 'full-reload', path: '/x.html' }], [{ type: 'full-reload', path: '*', triggeredBy: '/p/a.js' }], [{ type: 'full-reload', triggeredBy: '/p/b.js' }]])).toEqual([[{ type: 'full-reload', path: '*' }]]);
-    expect(mergeHotPayloads([[{ type: 'full-reload', path: '*', triggeredBy: '/p/a.js' }]])).toEqual([[{ type: 'full-reload', path: '*', triggeredBy: '/p/a.js' }]]);
+    expect(
+      mergeHotPayloads([
+        [{ type: 'update', updates: [update('/a', 1)] }],
+        [{ type: 'full-reload', path: '/x.html' }],
+        [{ type: 'full-reload', path: '*', triggeredBy: '/p/a.js' }],
+        [{ type: 'full-reload', triggeredBy: '/p/b.js' }]
+      ])
+    ).toEqual([[{ type: 'full-reload', path: '*' }]]);
+    expect(mergeHotPayloads([[{ type: 'full-reload', path: '*', triggeredBy: '/p/a.js' }]])).toEqual([
+      [{ type: 'full-reload', path: '*', triggeredBy: '/p/a.js' }]
+    ]);
   });
   it('keeps a reload of one HTML page beside the updates, since other pages ignore it', () => {
-    expect(mergeHotPayloads([[{ type: 'update', updates: [update('/a', 1)] }], [{ type: 'full-reload', path: '/src/app.html' }], [{ type: 'full-reload', path: '/src/app.html' }]])).toEqual([[{ type: 'update', updates: [update('/a', 1)] }], [{ type: 'full-reload', path: '/src/app.html' }]]);
+    expect(
+      mergeHotPayloads([
+        [{ type: 'update', updates: [update('/a', 1)] }],
+        [{ type: 'full-reload', path: '/src/app.html' }],
+        [{ type: 'full-reload', path: '/src/app.html' }]
+      ])
+    ).toEqual([[{ type: 'update', updates: [update('/a', 1)] }], [{ type: 'full-reload', path: '/src/app.html' }]]);
   });
 });

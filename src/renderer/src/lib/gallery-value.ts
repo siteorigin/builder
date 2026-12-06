@@ -20,7 +20,12 @@ export type GalleryEdit =
  * picture removed in its row is the photo removed. A chosen
  * picture starts with no description of its own, so it shows the library's suggested alt text until one is written.
  */
-export function editGallery(rows: readonly GalleryItem[], edit: GalleryEdit, assets: Record<string, Pick<AssetRecord, 'id' | 'kind'>>, makeId: () => string = () => newId('i')): { rows: GalleryItem[]; added: string[] } | null {
+export function editGallery(
+  rows: readonly GalleryItem[],
+  edit: GalleryEdit,
+  assets: Record<string, Pick<AssetRecord, 'id' | 'kind'>>,
+  makeId: () => string = () => newId('i')
+): { rows: GalleryItem[]; added: string[] } | null {
   const at = 'itemId' in edit ? rows.findIndex((r) => r.id === edit.itemId) : -1;
   switch (edit.kind) {
     case 'pick': {
@@ -51,8 +56,12 @@ export function editGallery(rows: readonly GalleryItem[], edit: GalleryEdit, ass
       else if (edit.field === 'image') {
         const v = edit.value as Partial<ImageValue> | null;
         // A photo always has its picture: removing the picture removes the photo.
-        if (!v || typeof v !== 'object' || typeof v.assetId !== 'string' || !v.assetId) return { rows: rows.filter((_, i) => i !== at), added: [] };
-        changed = { ...row, image: { assetId: v.assetId, alt: typeof v.alt === 'string' ? v.alt : '', ...(v.decorative ? { decorative: true } : {}) } };
+        if (!v || typeof v !== 'object' || typeof v.assetId !== 'string' || !v.assetId)
+          return { rows: rows.filter((_, i) => i !== at), added: [] };
+        changed = {
+          ...row,
+          image: { assetId: v.assetId, alt: typeof v.alt === 'string' ? v.alt : '', ...(v.decorative ? { decorative: true } : {}) }
+        };
       } else return null;
       if (JSON.stringify(changed) === JSON.stringify(row)) return null;
       return { rows: rows.map((r, i) => (i === at ? changed : r)), added: [] };
@@ -75,7 +84,10 @@ export interface GallerySending<T = GalleryItem> {
  * it is once the change is sent.
  * Any rows will do (a list field's, #2940, composes its changes the same way).
  */
-export function nextBase<T = GalleryItem>(sending: GallerySending<T> | null, saved: readonly T[]): { base: T[]; send: (rows: T[]) => GallerySending<T> } {
+export function nextBase<T = GalleryItem>(
+  sending: GallerySending<T> | null,
+  saved: readonly T[]
+): { base: T[]; send: (rows: T[]) => GallerySending<T> } {
   const at = JSON.stringify(saved);
   const ours = !!sending && sending.known.has(at);
   return {

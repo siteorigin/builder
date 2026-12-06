@@ -114,7 +114,8 @@ function linkNext(header: string | null, page: string): string | null {
         // relation, an anchor) must be exact.
         const quoted = take(/"((?:[^"\\]|\\.)*)"\s*/y);
         value = quoted ? quoted[1].replace(/\\(.)/g, '$1') : take(/([^;,"<>\s]*)\s*/y)![1];
-        if (!quoted && !params.has(name) && (name === 'rel' || name === 'anchor') && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]*$/.test(value)) throw unreadable();
+        if (!quoted && !params.has(name) && (name === 'rel' || name === 'anchor') && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]*$/.test(value))
+          throw unreadable();
       }
       if (!params.has(name)) params.set(name, value);
     }
@@ -129,7 +130,11 @@ function linkNext(header: string | null, page: string): string | null {
   }
   if (unnamed) throw unreadable();
   // An anchor may name this page by another address (behind a proxy), so its next link is not proof there is none.
-  if (elsewhere) throw new AdapterError('invalid', 'the only next link in the server’s Link header is anchored to another address, so its next page cannot be told');
+  if (elsewhere)
+    throw new AdapterError(
+      'invalid',
+      'the only next link in the server’s Link header is anchored to another address, so its next page cannot be told'
+    );
   return null;
 }
 
@@ -137,7 +142,8 @@ function linkNext(header: string | null, page: string): string | null {
  * A page that brought exactly the records the last did: a server that sends its last page again for any page past it,
  * or one that ignores the page asked for. Either way what comes after cannot be told from what came before.
  */
-const REPEATS = 'its pages repeat: the server sends the same page again, so its last page cannot be told. Page it another way, such as by the next page’s address';
+const REPEATS =
+  'its pages repeat: the server sends the same page again, so its last page cannot be told. Page it another way, such as by the next page’s address';
 
 /** Whether a page brought exactly the records the last did. */
 const samePage = (a: unknown[] | null, b: unknown[]) => !!a && a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
@@ -155,7 +161,10 @@ const rest: SourceAdapter = {
     const query = filledMap(config.query, secrets);
     const method = config.method ?? 'GET';
     // Each secret in the JSON sent written as JSON writes it, so a quote in one never ends its string.
-    const body = method === 'POST' && config.body !== undefined ? filled(config.body, Object.fromEntries(Object.entries(secrets).map(([k, v]) => [k, JSON.stringify(v).slice(1, -1)]))) : undefined;
+    const body =
+      method === 'POST' && config.body !== undefined
+        ? filled(config.body, Object.fromEntries(Object.entries(secrets).map(([k, v]) => [k, JSON.stringify(v).slice(1, -1)])))
+        : undefined;
     const address = (extra: Record<string, string>) => {
       const u = new URL(config.url!);
       for (const [k, v] of Object.entries({ ...query, ...extra })) u.searchParams.set(k, v);
@@ -175,7 +184,9 @@ const rest: SourceAdapter = {
         let last: unknown[] | null = null;
         for (let n = pagination.start ?? 1; ; n++) {
           // A server with no page that far says so with 404 (as Django REST Framework does): there are no more.
-          const r = await ask(address({ [pagination.param]: String(n), ...(pagination.sizeParam ? { [pagination.sizeParam]: String(pagination.size) } : {}) })).catch((e: unknown) => {
+          const r = await ask(
+            address({ [pagination.param]: String(n), ...(pagination.sizeParam ? { [pagination.sizeParam]: String(pagination.size) } : {}) })
+          ).catch((e: unknown) => {
             if (last && (e as { status?: unknown }).status === 404) return null;
             throw e;
           });
@@ -189,8 +200,13 @@ const rest: SourceAdapter = {
       }
       case 'offset': {
         let last: unknown[] | null = null;
-        for (let at = 0; ; ) {
-          const r = await ask(address({ [pagination.param]: String(at), ...(pagination.limitParam ? { [pagination.limitParam]: String(pagination.limit) } : {}) }));
+        for (let at = 0; ;) {
+          const r = await ask(
+            address({
+              [pagination.param]: String(at),
+              ...(pagination.limitParam ? { [pagination.limitParam]: String(pagination.limit) } : {})
+            })
+          );
           const page = listAt(r.body, config.itemsPath, undefined, last === null);
           if (!page.length) return out;
           if (samePage(last, page)) throw new AdapterError('invalid', REPEATS);
@@ -207,7 +223,8 @@ const rest: SourceAdapter = {
           gather(out, listAt(r.body, config.itemsPath, undefined, cursor === null));
           const next = readPath(r.body, pagination.cursorPath);
           if (next === undefined || next === null || next === '' || next === false) return out;
-          if (typeof next !== 'string' && typeof next !== 'number') throw new AdapterError('invalid', `the next cursor at ${pagination.cursorPath} is not text`);
+          if (typeof next !== 'string' && typeof next !== 'number')
+            throw new AdapterError('invalid', `the next cursor at ${pagination.cursorPath} is not text`);
           cursor = String(next);
           if (seen.has(cursor)) throw new AdapterError('invalid', 'its pages go round in a circle');
           seen.add(cursor);
@@ -243,7 +260,8 @@ const rest: SourceAdapter = {
 /** Where the first list a GraphQL reply's data holds is, one field down: `{ data: { posts: [...] } }`. */
 function firstList(body: unknown): string[] {
   const data = readPath(body, 'data');
-  if (data && typeof data === 'object' && !Array.isArray(data)) for (const [k, v] of Object.entries(data)) if (Array.isArray(v)) return ['data', k];
+  if (data && typeof data === 'object' && !Array.isArray(data))
+    for (const [k, v] of Object.entries(data)) if (Array.isArray(v)) return ['data', k];
   throw new AdapterError('invalid', 'the reply’s data holds no list of records; say where it is (itemsPath)', body);
 }
 
@@ -251,7 +269,8 @@ function firstList(body: unknown): string[] {
 const joined = (steps: readonly (string | number)[]) => steps.join('.');
 
 /** Whether path `a` begins with every step of `b`. */
-const startsWith = (a: readonly (string | number)[], b: readonly (string | number)[]) => b.length <= a.length && b.every((s, i) => String(s) === String(a[i]));
+const startsWith = (a: readonly (string | number)[], b: readonly (string | number)[]) =>
+  b.length <= a.length && b.every((s, i) => String(s) === String(a[i]));
 
 const graphql: SourceAdapter = {
   origin: (config) => originOf(config.url),
@@ -276,14 +295,26 @@ const graphql: SourceAdapter = {
     for (;;) {
       // The cursor is the server's own, sent as it came: never a place a secret is filled in.
       const sent = cursor === null ? variables : { ...variables, [paging!.param]: cursor };
-      const r = await transport.json(config.url!, { method: 'POST', headers, body: JSON.stringify({ query: config.graphql, variables: sent, ...(config.operationName ? { operationName: config.operationName } : {}) }), errorBody: true });
+      const r = await transport.json(config.url!, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          query: config.graphql,
+          variables: sent,
+          ...(config.operationName ? { operationName: config.operationName } : {})
+        }),
+        errorBody: true
+      });
       // An answer with errors is no full read, whatever data came with it.
       const errors = readPath(r.body, 'errors');
       if (Array.isArray(errors) && errors.length) {
         const first = readPath(errors[0], 'message');
         // Cut only well past what is shown and the longest secret kept, so the secrets are taken out (see run.ts) before
         // the cut that is.
-        throw new AdapterError('failed', `the GraphQL server answered with an error${typeof first === 'string' ? `: ${first.slice(0, 200_000)}` : ''}`);
+        throw new AdapterError(
+          'failed',
+          `the GraphQL server answered with an error${typeof first === 'string' ? `: ${first.slice(0, 200_000)}` : ''}`
+        );
       }
       // A 400 whose body names no error is no answer to read.
       if (r.status) throw new AdapterError('failed', `the server answered ${r.status}`);
@@ -292,7 +323,11 @@ const graphql: SourceAdapter = {
       const page = listAt(r.body, joined(list), config.itemsPath ?? joined(list), cursor === null);
       // The cursor is the connection's that holds the records' list (its pageInfo, its own fields, an edge): one of another
       // connection would read the same records page after page, or end with them.
-      if (paging && !startsWith(cursorSteps, list.slice(0, -1))) throw new AdapterError('invalid', `the cursor at ${paging.cursorPath} pages a connection the records at ${joined(list)} are not in`);
+      if (paging && !startsWith(cursorSteps, list.slice(0, -1)))
+        throw new AdapterError(
+          'invalid',
+          `the cursor at ${paging.cursorPath} pages a connection the records at ${joined(list)} are not in`
+        );
       gather(out, page);
       // A connection that says it has more than one request read, after or before it, is not the whole of the source: at
       // any level above its list, the reply's data itself included, and with no itemsPath any list under data. The one
@@ -308,7 +343,13 @@ const graphql: SourceAdapter = {
         if (relay && joined(at) === joined(relay)) return cursor === null && readPath(pageInfo, 'hasPreviousPage') === true;
         return readPath(pageInfo, 'hasNextPage') === true || readPath(pageInfo, 'hasPreviousPage') === true;
       };
-      if (levels.some(more)) throw new AdapterError('too-large', paging ? `the GraphQL reply has a connection with more pages than its cursor at ${paging.cursorPath} reads forwards` : 'the GraphQL reply has more pages than one query reads: page it by cursor, or ask for every record at once');
+      if (levels.some(more))
+        throw new AdapterError(
+          'too-large',
+          paging
+            ? `the GraphQL reply has a connection with more pages than its cursor at ${paging.cursorPath} reads forwards`
+            : 'the GraphQL reply has more pages than one query reads: page it by cursor, or ask for every record at once'
+        );
       if (!paging) return out;
       // A query asks for every field it names, so a page of records with no cursor at all is one asked for by another
       // name (an alias): reading on would take one page for all of them. A page with no records may have nowhere to put one
@@ -324,10 +365,12 @@ const graphql: SourceAdapter = {
       const next = (holder as Record<string, unknown>)[field];
       if (next === null || next === '' || next === false) {
         // A reply that says there is more, with no cursor to ask for it by, is no whole read.
-        if (going === true) throw new AdapterError('invalid', `the GraphQL reply says it has more pages but gives no cursor at ${paging.cursorPath}`);
+        if (going === true)
+          throw new AdapterError('invalid', `the GraphQL reply says it has more pages but gives no cursor at ${paging.cursorPath}`);
         return out;
       }
-      if (typeof next !== 'string' && typeof next !== 'number') throw new AdapterError('invalid', `the next cursor at ${paging.cursorPath} is not text`);
+      if (typeof next !== 'string' && typeof next !== 'number')
+        throw new AdapterError('invalid', `the next cursor at ${paging.cursorPath} is not text`);
       const key = JSON.stringify(next);
       if (seen.has(key)) throw new AdapterError('invalid', 'its pages go round in a circle');
       seen.add(key);
@@ -361,7 +404,8 @@ export function resolveContentfulLinks(v: unknown, index: Map<string, unknown>, 
   if (Array.isArray(v)) return v.map((x) => resolveContentfulLinks(x, index, depth, path));
   if (v && typeof v === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) out[k] = k === 'url' && typeof x === 'string' && x.startsWith('//') ? `https:${x}` : resolveContentfulLinks(x, index, depth, path);
+    for (const [k, x] of Object.entries(v))
+      out[k] = k === 'url' && typeof x === 'string' && x.startsWith('//') ? `https:${x}` : resolveContentfulLinks(x, index, depth, path);
     return out;
   }
   return v;
@@ -378,23 +422,37 @@ const contentful: SourceAdapter = {
     const index = new Map<string, unknown>();
     const limit = 100;
     let expected: number | null = null;
-    for (let skip = 0; ; ) {
-      const u = under(env.endpoints?.contentful ?? CONTENTFUL, `spaces/${encodeURIComponent(config.spaceId!)}/environments/${encodeURIComponent(config.environment ?? 'master')}/entries`);
-      for (const [k, v] of Object.entries({ content_type: config.contentType!, limit: String(limit), skip: String(skip), include: '2', order: 'sys.createdAt' })) u.searchParams.set(k, v);
+    for (let skip = 0; ;) {
+      const u = under(
+        env.endpoints?.contentful ?? CONTENTFUL,
+        `spaces/${encodeURIComponent(config.spaceId!)}/environments/${encodeURIComponent(config.environment ?? 'master')}/entries`
+      );
+      for (const [k, v] of Object.entries({
+        content_type: config.contentType!,
+        limit: String(limit),
+        skip: String(skip),
+        include: '2',
+        order: 'sys.createdAt'
+      }))
+        u.searchParams.set(k, v);
       const r = await transport.json(u.href, { headers });
       const page = listAt(r.body, 'items', 'items');
       const total = readPath(r.body, 'total');
       const at = readPath(r.body, 'skip');
       // Only a reply that says how many there are, and where it starts, can say the read is whole.
-      if (!Number.isInteger(total) || (total as number) < 0 || at !== skip) throw new AdapterError('invalid', 'Contentful did not say how many entries there are, or where its reply starts');
+      if (!Number.isInteger(total) || (total as number) < 0 || at !== skip)
+        throw new AdapterError('invalid', 'Contentful did not say how many entries there are, or where its reply starts');
       if (page.length > (total as number) - skip) throw new AdapterError('invalid', 'Contentful sent more entries than it says it has');
       // The count each reply gives is the one the first gave: entries that come or go during a read make it no whole one.
-      if (expected !== null && total !== expected) throw new AdapterError('failed', 'Contentful’s entries changed while they were read. Sync again');
+      if (expected !== null && total !== expected)
+        throw new AdapterError('failed', 'Contentful’s entries changed while they were read. Sync again');
       expected = total as number;
       if (!page.length && skip < (total as number)) throw new AdapterError('failed', 'Contentful stopped before its last entry');
       gather(items, page);
       const included = (kind: string) => readPath(r.body, `includes.${kind}`);
-      for (const kind of ['Entry', 'Asset'] as const) for (const x of Array.isArray(included(kind)) ? (included(kind) as unknown[]) : []) if (typeof readPath(x, 'sys.id') === 'string') index.set(`${kind}:${readPath(x, 'sys.id')}`, x);
+      for (const kind of ['Entry', 'Asset'] as const)
+        for (const x of Array.isArray(included(kind)) ? (included(kind) as unknown[]) : [])
+          if (typeof readPath(x, 'sys.id') === 'string') index.set(`${kind}:${readPath(x, 'sys.id')}`, x);
       for (const x of page) if (typeof readPath(x, 'sys.id') === 'string') index.set(`Entry:${readPath(x, 'sys.id')}`, x);
       skip += page.length;
       if (skip >= (total as number)) break;
@@ -407,7 +465,8 @@ const contentful: SourceAdapter = {
 // Sanity
 // ---------------------------------------------------------------------------
 
-const sanityBase = (config: SourceConfig, env: AdapterEnv, signed: boolean) => env.endpoints?.sanity ?? `https://${config.projectId}.${signed ? 'api' : 'apicdn'}.sanity.io`;
+const sanityBase = (config: SourceConfig, env: AdapterEnv, signed: boolean) =>
+  env.endpoints?.sanity ?? `https://${config.projectId}.${signed ? 'api' : 'apicdn'}.sanity.io`;
 
 /** A Sanity image asset's ID (`image-<id>-<width>x<height>-<ext>`): where the file is on Sanity's CDN follows from it. */
 const SANITY_IMAGE = /^image-([A-Za-z0-9]+)-(\d+x\d+)-([a-z0-9]+)$/;
@@ -423,8 +482,15 @@ export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0): un
   // Own keys whatever they are named: a "__proto__" in the reply stays one of the document's details.
   const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sanityImageUrls(x, config, depth + 1)]));
   const asset = out.asset as { _ref?: unknown; url?: unknown } | undefined;
-  const m = asset && typeof asset === 'object' && !Array.isArray(asset) && asset.url === undefined && typeof asset._ref === 'string' ? SANITY_IMAGE.exec(asset._ref) : null;
-  if (m) out.asset = { ...asset, url: `https://cdn.sanity.io/images/${encodeURIComponent(config.projectId ?? '')}/${encodeURIComponent(config.dataset ?? '')}/${m[1]}-${m[2]}.${m[3]}` };
+  const m =
+    asset && typeof asset === 'object' && !Array.isArray(asset) && asset.url === undefined && typeof asset._ref === 'string'
+      ? SANITY_IMAGE.exec(asset._ref)
+      : null;
+  if (m)
+    out.asset = {
+      ...asset,
+      url: `https://cdn.sanity.io/images/${encodeURIComponent(config.projectId ?? '')}/${encodeURIComponent(config.dataset ?? '')}/${m[1]}-${m[2]}.${m[3]}`
+    };
   return out;
 }
 
@@ -438,7 +504,12 @@ const sanity: SourceAdapter = {
     const r = await transport.json(u.href, { headers: bearer(token) });
     const out: unknown[] = [];
     // A draft (or a release's version) of a document is never one the site shows, whatever the token may read.
-    gather(out, listAt(r.body, 'result', 'result (the query must give a list)').filter((x) => !/^(drafts|versions)\./.test(String(readPath(x, '_id') ?? ''))).map((x) => sanityImageUrls(x, config)));
+    gather(
+      out,
+      listAt(r.body, 'result', 'result (the query must give a list)')
+        .filter((x) => !/^(drafts|versions)\./.test(String(readPath(x, '_id') ?? '')))
+        .map((x) => sanityImageUrls(x, config))
+    );
     return out;
   }
 };
@@ -457,7 +528,8 @@ export function flattenStrapi(v: unknown, origin: string, depth = 0): unknown {
   if (!v || typeof v !== 'object') return v;
   const o = v as Record<string, unknown>;
   const keys = Object.keys(o);
-  if (keys.length === 1 && keys[0] === 'data' && (o.data === null || typeof o.data === 'object')) return flattenStrapi(o.data, origin, depth + 1);
+  if (keys.length === 1 && keys[0] === 'data' && (o.data === null || typeof o.data === 'object'))
+    return flattenStrapi(o.data, origin, depth + 1);
   if (o.attributes && typeof o.attributes === 'object' && !Array.isArray(o.attributes)) {
     const { attributes, ...rest } = o;
     return flattenStrapi({ ...rest, ...(attributes as Record<string, unknown>) }, origin, depth + 1);
@@ -466,7 +538,11 @@ export function flattenStrapi(v: unknown, origin: string, depth = 0): unknown {
   // A link in Blocks text (a `link` node holding its words) goes where it goes on the site, never to the CMS's own
   // server: only a file's address is made whole. A relative one has no page here to be read from, so it keeps its words.
   const file = !(o.type === 'link' && Array.isArray(o.children));
-  for (const [k, x] of Object.entries(o)) out[k] = file && k === 'url' && typeof x === 'string' && x.startsWith('/') && !x.startsWith('//') ? `${origin}${x}` : flattenStrapi(x, origin, depth + 1);
+  for (const [k, x] of Object.entries(o))
+    out[k] =
+      file && k === 'url' && typeof x === 'string' && x.startsWith('/') && !x.startsWith('//')
+        ? `${origin}${x}`
+        : flattenStrapi(x, origin, depth + 1);
   return out;
 }
 
@@ -482,7 +558,13 @@ const strapi: SourceAdapter = {
     for (let page = 1; ; page++) {
       const u = under(config.url!, `api/${encodeURIComponent(config.resource!)}`);
       // A server can leave its count of pages out unless asked (Strapi 5's rest.withCount), and only that count says the read is whole.
-      for (const [k, v] of Object.entries({ 'pagination[page]': String(page), 'pagination[pageSize]': '100', 'pagination[withCount]': 'true', populate: '*' })) u.searchParams.set(k, v);
+      for (const [k, v] of Object.entries({
+        'pagination[page]': String(page),
+        'pagination[pageSize]': '100',
+        'pagination[withCount]': 'true',
+        populate: '*'
+      }))
+        u.searchParams.set(k, v);
       const r = await transport.json(u.href, { headers });
       const items = listAt(r.body, 'data', 'data').map((x) => {
         const flat = flattenStrapi(x, origin) as Record<string, unknown>;
@@ -493,8 +575,10 @@ const strapi: SourceAdapter = {
       const given = readPath(r.body, 'meta.pagination.pageCount');
       // Only a count of pages says the read is whole: records with none, or with a count they do not fit, may not be all;
       // and each page's count is the first's.
-      if (items.length && (!Number.isInteger(given) || (given as number) < page)) throw new AdapterError('invalid', 'Strapi did not say how many pages there are');
-      if (expected !== null && given !== expected) throw new AdapterError('failed', 'Strapi’s records changed while they were read. Sync again');
+      if (items.length && (!Number.isInteger(given) || (given as number) < page))
+        throw new AdapterError('invalid', 'Strapi did not say how many pages there are');
+      if (expected !== null && given !== expected)
+        throw new AdapterError('failed', 'Strapi’s records changed while they were read. Sync again');
       const pages = (expected ??= Number.isInteger(given) ? (given as number) : null) ?? 0;
       if (!items.length && page < pages) throw new AdapterError('failed', 'Strapi stopped before its last page');
       gather(out, items);
@@ -517,7 +601,10 @@ export function wordpressView(p: unknown): Record<string, unknown> {
   const media = readPath(o, '_embedded.wp:featuredmedia.0');
   const author = readPath(o, '_embedded.author.0.name');
   const terms = (readPath(o, '_embedded.wp:term') as unknown[] | undefined)?.flat() ?? [];
-  const named = (taxonomy: string) => terms.flatMap((t) => (readPath(t, 'taxonomy') === taxonomy && typeof readPath(t, 'name') === 'string' ? [readPath(t, 'name') as string] : []));
+  const named = (taxonomy: string) =>
+    terms.flatMap((t) =>
+      readPath(t, 'taxonomy') === taxonomy && typeof readPath(t, 'name') === 'string' ? [readPath(t, 'name') as string] : []
+    );
   return {
     id: typeof o.id === 'number' ? String(o.id) : o.id,
     slug: o.slug,
@@ -534,12 +621,16 @@ export function wordpressView(p: unknown): Record<string, unknown> {
     excerpt: rendered('excerpt') ?? '',
     content: rendered('content') ?? '',
     ...(typeof author === 'string' ? { author } : {}),
-    ...(media && typeof readPath(media, 'source_url') === 'string' ? { featuredImage: { url: readPath(media, 'source_url'), alt: readPath(media, 'alt_text') ?? '' } } : {}),
+    ...(media && typeof readPath(media, 'source_url') === 'string'
+      ? { featuredImage: { url: readPath(media, 'source_url'), alt: readPath(media, 'alt_text') ?? '' } }
+      : {}),
     categories: named('category'),
     tags: named('post_tag'),
     // Every grouping's terms by name, by its taxonomy (a custom one's too), and what an SEO plugin tells search
     // engines (Yoast's title, description, canonical and robots), for a mapping to read.
-    terms: Object.fromEntries([...new Set(terms.map((t) => readPath(t, 'taxonomy')).filter((t): t is string => typeof t === 'string'))].map((t) => [t, named(t)])),
+    terms: Object.fromEntries(
+      [...new Set(terms.map((t) => readPath(t, 'taxonomy')).filter((t): t is string => typeof t === 'string'))].map((t) => [t, named(t)])
+    ),
     ...(o.yoast_head_json && typeof o.yoast_head_json === 'object' ? { yoast: o.yoast_head_json } : {}),
     ...(o.acf && typeof o.acf === 'object' ? { acf: o.acf } : {}),
     ...(o.meta && typeof o.meta === 'object' ? { meta: o.meta } : {})
@@ -562,8 +653,10 @@ const wordpress: SourceAdapter = {
       const given = header === null || !/^\d+$/.test(header.trim()) ? NaN : Number(header);
       // Only a count of pages says the read is whole: posts with none, or with a count they do not fit, may not be all;
       // and each page's count is the first's.
-      if (items.length && (!Number.isFinite(given) || given < page)) throw new AdapterError('invalid', 'the site did not say how many pages of posts it has');
-      if (expected !== null && given !== expected) throw new AdapterError('failed', 'the site’s posts changed while they were read. Sync again');
+      if (items.length && (!Number.isFinite(given) || given < page))
+        throw new AdapterError('invalid', 'the site did not say how many pages of posts it has');
+      if (expected !== null && given !== expected)
+        throw new AdapterError('failed', 'the site’s posts changed while they were read. Sync again');
       const pages = (expected ??= Number.isFinite(given) ? given : null) ?? 0;
       if (!items.length && page < pages) throw new AdapterError('failed', 'the site stopped before its last page of posts');
       gather(out, items);

@@ -34,13 +34,22 @@ export interface PageOutline {
 }
 
 /** Whether a heading's level can be set to this one from the outline. */
-export const canSetLevel = (h: OutlineHeading, level: number) => !!(h.levelSource || h.textSource) && !!h.levels?.includes(level) && h.level !== level;
+export const canSetLevel = (h: OutlineHeading, level: number) =>
+  !!(h.levelSource || h.textSource) && !!h.levels?.includes(level) && h.level !== level;
 
 /** Names where a heading's level is chosen: headings sharing one change together. */
 const sourceKey = (h: OutlineHeading) => {
   const s = h.textSource ?? h.levelSource;
   // Each subheading of one text has its level to itself: its block names it apart from the others.
-  return s ? JSON.stringify([h.owner.kind, h.owner.id, h.nodeId, s.kind === 'node' ? null : [s.prop, s.itemId ?? null, s.field ?? null], h.textSource?.block ?? null]) : null;
+  return s
+    ? JSON.stringify([
+        h.owner.kind,
+        h.owner.id,
+        h.nodeId,
+        s.kind === 'node' ? null : [s.prop, s.itemId ?? null, s.field ?? null],
+        h.textSource?.block ?? null
+      ])
+    : null;
 };
 
 /** What a heading outline is of: a page, or a collection's entry or index layout. */
@@ -51,7 +60,8 @@ export type OutlineOwner = { kind: 'page' | 'template' | 'archive'; id: string }
  * A layout's outline is its own: the shared header and footer around it are reviewed on their own.
  */
 export function pageOutline(state: ProjectState, of: string | OutlineOwner): PageOutline {
-  const { outline, review, uninspected } = typeof of === 'string' ? pageHeadings(state, of) : of.kind === 'page' ? pageHeadings(state, of.id) : layoutOutline(state, of);
+  const { outline, review, uninspected } =
+    typeof of === 'string' ? pageHeadings(state, of) : of.kind === 'page' ? pageHeadings(state, of.id) : layoutOutline(state, of);
   // Headings a list shows through one placement share a place: their order among them tells them apart.
   const seen = new Map<string, number>();
   const rows: OutlineRow[] = outline.map((heading) => {
@@ -93,11 +103,13 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
 export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRef {
   const page: ElementRef = { owner: h.owner, instancePath: [], nodeId: h.nodeId };
   // A heading in a component inside the placed one: through the placements between, as the canvas selects it.
-  if (h.instancePath?.length && h.defNodeId) return { owner: h.owner, instancePath: h.instancePath, nodeId: h.defNodeId, ...(h.partId ? { partId: h.partId } : {}) };
+  if (h.instancePath?.length && h.defNodeId)
+    return { owner: h.owner, instancePath: h.instancePath, nodeId: h.defNodeId, ...(h.partId ? { partId: h.partId } : {}) };
   if (!h.direct) return page;
   const tree = treeFor(state, h.owner);
   const node = tree && Object.hasOwn(tree.nodes, h.nodeId) ? tree.nodes[h.nodeId] : undefined;
-  const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const def =
+    node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   // A code component (each of Foundation's sections) has no tree: its heading is the part its contract declares, as a
   // click on the canvas selects it, for the one card it is shown in. One its contract does not declare, or an item the
   // canvas cannot pick (a collection's entry), selects the placement.
@@ -115,13 +127,25 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
 }
 
 /** The placement field that sets a heading's level, for the Inspector to open with focus on it, when it can. */
-export function levelField(state: ProjectState, h: OutlineHeading): { owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; label: string } | null {
+export function levelField(
+  state: ProjectState,
+  h: OutlineHeading
+): { owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; label: string } | null {
   const src = h.levelSource;
   const target = headingTarget(state, h);
   // Set on the placement the heading is selected as, or on the code placement whose declared part it is (#2304).
-  const placed = target.instancePath.length === 0 ? target.nodeId === h.nodeId : target.instancePath.length === 1 && target.instancePath[0] === h.nodeId && isCodePart(state, target);
+  const placed =
+    target.instancePath.length === 0
+      ? target.nodeId === h.nodeId
+      : target.instancePath.length === 1 && target.instancePath[0] === h.nodeId && isCodePart(state, target);
   if (src?.kind !== 'prop' || !placed) return null;
-  return { owner: h.owner, nodeId: h.nodeId, prop: src.prop, ...(src.itemId !== undefined ? { itemId: src.itemId, field: src.field } : {}), label: 'Heading level' };
+  return {
+    owner: h.owner,
+    nodeId: h.nodeId,
+    prop: src.prop,
+    ...(src.itemId !== undefined ? { itemId: src.itemId, field: src.field } : {}),
+    label: 'Heading level'
+  };
 }
 
 /**
@@ -135,11 +159,29 @@ export function headingLevelOps(h: OutlineHeading, level: number): EditOperation
   const tag = `h${level}`;
   const value = t ? t.blocks.map((b, i) => (i === t.block ? ({ ...b, type: tag } as typeof b) : b)) : tag;
   if (s.kind === 'node') return [{ type: 'node.setContent', owner: h.owner, nodeId: h.nodeId, field: t ? 'text' : 'tag', value }];
-  return [{ type: 'instance.setProp', owner: h.owner, nodeId: h.nodeId, prop: s.prop, ...(s.itemId ? { itemId: s.itemId, field: s.field } : s.field !== undefined ? { field: s.field } : {}), value }];
+  return [
+    {
+      type: 'instance.setProp',
+      owner: h.owner,
+      nodeId: h.nodeId,
+      prop: s.prop,
+      ...(s.itemId ? { itemId: s.itemId, field: s.field } : s.field !== undefined ? { field: s.field } : {}),
+      value
+    }
+  ];
 }
 
 /** Names one heading across revisions: where it is shown, not its level or words. */
-export const headingKey = (h: OutlineHeading) => JSON.stringify([h.owner.kind, h.owner.id, h.nodeId, h.instancePath ?? null, h.defNodeId ?? null, h.itemPath ?? null, h.rich ? h.text : null]);
+export const headingKey = (h: OutlineHeading) =>
+  JSON.stringify([
+    h.owner.kind,
+    h.owner.id,
+    h.nodeId,
+    h.instancePath ?? null,
+    h.defNodeId ?? null,
+    h.itemPath ?? null,
+    h.rich ? h.text : null
+  ]);
 
 /** A heading's words for a row or a label; an empty heading says so. */
 export const headingWords = (h: OutlineHeading) => h.text || (h.field ? `Entry’s ${h.field.toLowerCase()}` : 'Empty heading');

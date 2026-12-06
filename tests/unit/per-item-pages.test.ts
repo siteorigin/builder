@@ -25,7 +25,14 @@ class FakeAdapter implements AgentModelAdapter {
   constructor(private turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>) {}
   capabilities() {
     // A small window (under FOCUSED_WINDOW_TOKENS): the run gets the focused tools.
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 48_000, maxOutputTokens: 4000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 48_000,
+      maxOutputTokens: 4000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -41,16 +48,27 @@ class FakeAdapter implements AgentModelAdapter {
     for (const ev of events) yield ev;
   }
 }
-const call = (id: string, name: string, args: unknown): ModelEvent[] => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }];
-const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content?: string }).content ?? '{}') as Record<string, any>;
-const ok = (req: CanonicalModelRequest) => expect(lastResult(req), JSON.stringify(lastResult(req)).slice(0, 400)).toMatchObject({ ok: true });
+const call = (id: string, name: string, args: unknown): ModelEvent[] => [
+  { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+];
+const lastResult = (req: CanonicalModelRequest) =>
+  JSON.parse((req.items.at(-1) as { content?: string }).content ?? '{}') as Record<string, any>;
+const ok = (req: CanonicalModelRequest) =>
+  expect(lastResult(req), JSON.stringify(lastResult(req)).slice(0, 400)).toMatchObject({ ok: true });
 
 /** The About page, its Team grid and the call-to-action banner below it, in the Business starter. */
 function about(s: ProjectState) {
   const page = Object.values(s.pages).find((p) => p.route === '/about/')!;
   const by = (definitionId: string) => page.rootIds.find((id) => (page.nodes[id] as InstanceNode).definitionId === definitionId)!;
   const grid = by('foundation.team.grid');
-  return { page, grid, banner: by('foundation.cta.banner'), people: (page.nodes[grid] as InstanceNode).props.people as Array<ListItem & { name: string; role: string; bio: string; portrait: ImageValue }> };
+  return {
+    page,
+    grid,
+    banner: by('foundation.cta.banner'),
+    people: (page.nodes[grid] as InstanceNode).props.people as Array<
+      ListItem & { name: string; role: string; bio: string; portrait: ImageValue }
+    >
+  };
 }
 
 /** The Business starter with its Team grid in an order neither alphabetical nor by date: Sofia, Hannah, Marcus. */
@@ -72,7 +90,11 @@ async function until(done: () => boolean) {
 /** The About grid's rows as rendered: each member's name and the address it links to. */
 async function aboutRows(files: Map<string, string>) {
   const html = await serverHtml(files, 'per-item-pages-', 'src/routes/about/+page.svelte');
-  return [...html.matchAll(/<li class="[^"]*team__member[^"]*">([\s\S]*?)<\/li>/g)].map((m) => ({ row: m[1], name: m[1].match(/<a [^>]*>(?:<!---->)?([^<]*)/)?.[1], href: m[1].match(/href="([^"]*)"/)?.[1] }));
+  return [...html.matchAll(/<li class="[^"]*team__member[^"]*">([\s\S]*?)<\/li>/g)].map((m) => ({
+    row: m[1],
+    name: m[1].match(/<a [^>]*>(?:<!---->)?([^<]*)/)?.[1],
+    href: m[1].match(/href="([^"]*)"/)?.[1]
+  }));
 }
 
 const dirs: string[] = [];
@@ -93,10 +115,23 @@ describe('a page for each Team member, as a collection (#2536)', () => {
     const adapter = new FakeAdapter(turns);
     const events: AiEvent[] = [];
     let busy = false;
-    const orch = new Orchestrator({ session: () => session, adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }), emit: (e) => events.push(e), compileAll: async () => [], inspectLayout: async () => ({ issues: [] }), onBusyChange: (b) => (busy = b) });
+    const orch = new Orchestrator({
+      session: () => session,
+      adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+      emit: (e) => events.push(e),
+      compileAll: async () => [],
+      inspectLayout: async () => ({ issues: [] }),
+      onBusyChange: (b) => (busy = b)
+    });
     const send = async (text: string, nodeId: string) => {
       const page = about(session.state).page;
-      const r = await orch.send(text, { pageId: page.id, pageTitle: 'About', selection: { owner: { kind: 'page', id: page.id }, instancePath: [], nodeId }, selectionLabel: 'Section', viewport: 1280 });
+      const r = await orch.send(text, {
+        pageId: page.id,
+        pageTitle: 'About',
+        selection: { owner: { kind: 'page', id: page.id }, instancePath: [], nodeId },
+        selectionLabel: 'Section',
+        viewport: 1280
+      });
       expect(r.message).toBeUndefined();
       return r.runId!;
     };
@@ -130,30 +165,63 @@ describe('a page for each Team member, as a collection (#2536)', () => {
       // Limited to the selected grid: the run asks to change more.
       (req) => {
         expect(offered(req)).not.toContain('define_collection');
-        return call('w1', 'request_clarification', { question: 'A page for each member changes more than this section. Allow it?', widenScope: true });
+        return call('w1', 'request_clarification', {
+          question: 'A page for each member changes more than this section. Allow it?',
+          widenScope: true
+        });
       },
       // Widened from a section that lists items: a small model now has the collection tools and is told to ask first.
       (req) => {
         expect(offered(req)).toEqual(expect.arrayContaining(['define_collection', 'upsert_collection_entry', 'connect_collection_list']));
         expect(req.system).toContain('"Structured collection"');
         expect(req.system).toMatch(/draft: false/);
-        return call('q1', 'request_clarification', { question: 'How should the member pages work? A collection shares one layout and makes new members easy to add; custom pages are each designed on their own.', choices: ['Structured collection', 'Individual custom pages'] });
+        return call('q1', 'request_clarification', {
+          question:
+            'How should the member pages work? A collection shares one layout and makes new members easy to add; custom pages are each designed on their own.',
+          choices: ['Structured collection', 'Individual custom pages']
+        });
       },
       (req) => {
         expect(JSON.stringify(req.items.at(-1))).toContain('Structured collection');
-        return call('q2', 'request_clarification', { question: 'Team at /team/, each member with a portrait, role, short bio and a full profile. Use these?', choices: ['Use these settings', 'Put them under /about/team/'] });
+        return call('q2', 'request_clarification', {
+          question: 'Team at /team/, each member with a portrait, role, short bio and a full profile. Use these?',
+          choices: ['Use these settings', 'Put them under /about/team/']
+        });
       },
       (req) => {
         expect(JSON.stringify(req.items.at(-1))).toContain('Use these settings');
         // Nothing changed while the author was being asked.
         expect(env.session.revision).toBe(startRevision);
-        return call('c1', 'define_collection', { action: 'create', collectionId: 'team', name: 'Team', singularName: 'Team member', kind: 'structured', pages: { detail: true, archive: false }, route: '/team/', fields: [{ name: 'role', type: 'string', label: 'Role' }, { name: 'bio', type: 'string', label: 'Short bio' }] });
+        return call('c1', 'define_collection', {
+          action: 'create',
+          collectionId: 'team',
+          name: 'Team',
+          singularName: 'Team member',
+          kind: 'structured',
+          pages: { detail: true, archive: false },
+          route: '/team/',
+          fields: [
+            { name: 'role', type: 'string', label: 'Role' },
+            { name: 'bio', type: 'string', label: 'Short bio' }
+          ]
+        });
       },
       // Each a day later than the one before, so newest first would turn the grid upside down.
       ...people.map((p, i) => (req: CanonicalModelRequest) => {
         ok(req);
         if (i > 0) written.push(lastResult(req).entryId);
-        return call(`e${i}`, 'upsert_collection_entry', { collectionId: 'team', title: p.name, draft: false, publishedAt: `2026-01-0${i + 1}`, ...(p.portrait?.assetId ? { featuredImage: p.portrait.assetId, featuredImageAlt: p.portrait.alt } : {}), values: [{ field: 'role', value: p.role }, { field: 'bio', value: p.bio }], body: [`${p.name} is part of the studio.`] });
+        return call(`e${i}`, 'upsert_collection_entry', {
+          collectionId: 'team',
+          title: p.name,
+          draft: false,
+          publishedAt: `2026-01-0${i + 1}`,
+          ...(p.portrait?.assetId ? { featuredImage: p.portrait.assetId, featuredImageAlt: p.portrait.alt } : {}),
+          values: [
+            { field: 'role', value: p.role },
+            { field: 'bio', value: p.bio }
+          ],
+          body: [`${p.name} is part of the studio.`]
+        });
       }),
       // The run puts them in the grid's order, which their dates would not give.
       (req) => {
@@ -178,7 +246,17 @@ describe('a page for each Team member, as a collection (#2536)', () => {
           ]
         });
       },
-      (req) => (ok(req), [{ type: 'done', stopReason: 'end', text: 'Made a Team collection with a page for each member, and the About grid now lists them from it.', toolCalls: [] }])
+      (req) => (
+        ok(req),
+        [
+          {
+            type: 'done',
+            stopReason: 'end',
+            text: 'Made a Team collection with a page for each member, and the About grid now lists them from it.',
+            toolCalls: []
+          }
+        ]
+      )
     ]);
     startRevision = env.session.revision;
     const pagesBefore = Object.keys(env.session.state.pages).sort();
@@ -193,7 +271,9 @@ describe('a page for each Team member, as a collection (#2536)', () => {
     // A structured collection with a page per member and no index; every member a published entry, in the grid's
     // order; and no static page made.
     expect(team.settings).toMatchObject({ kind: 'structured', pages: { detail: true, archive: false }, route: '/team/' });
-    expect(team.settings.entryOrder!.map((id) => [team.entries[id].title, team.entries[id].draft])).toEqual(people.map((p) => [p.name, false]));
+    expect(team.settings.entryOrder!.map((id) => [team.entries[id].title, team.entries[id].draft])).toEqual(
+      people.map((p) => [p.name, false])
+    );
     expect(Object.keys(state.pages).sort()).toEqual(pagesBefore);
     expect((state.pages[page.id].nodes[grid] as InstanceNode).listSources?.people).toMatchObject({ query: { collectionId: 'team' } });
 
@@ -223,14 +303,20 @@ describe('a page for each Team member, as a collection (#2536)', () => {
   it('offers the collection tools from the Team grid whatever the words, and not from a section with no list', async () => {
     const text = 'Give these people profile pages';
     expect(asksForCollection(text, studio())).toBe(false);
-    for (const [section, expected] of [['grid', true], ['banner', false]] as const) {
+    for (const [section, expected] of [
+      ['grid', true],
+      ['banner', false]
+    ] as const) {
       // A small selection run asks with request_wider_scope, which every selection is offered.
-      const env = await setup(studio(), [() => call('w1', 'request_wider_scope', { question: 'This changes more than the section. Allow it?' })]);
+      const env = await setup(studio(), [
+        () => call('w1', 'request_wider_scope', { question: 'This changes more than the section. Allow it?' })
+      ]);
       const runId = await env.send(text, about(env.session.state)[section]);
       expect((await env.answer(runId, 0, 0)).widen).toBe(true);
       await env.ended();
       const tools = offered(env.adapter.requests[1]);
-      for (const name of ['define_collection', 'connect_collection_list']) expect(tools.includes(name), `${section} ${name}`).toBe(expected);
+      for (const name of ['define_collection', 'connect_collection_list'])
+        expect(tools.includes(name), `${section} ${name}`).toBe(expected);
     }
   });
 });

@@ -60,8 +60,18 @@ const svg = (file, w, h, body) => {
   fixtures.push(p);
   return p;
 };
-const logo = svg('harbour-lane-logo-horizontal.svg', 640, 140, '<circle cx="70" cy="70" r="46" fill="#1b5e7a"/><text x="140" y="92" font-family="Georgia" font-size="64" fill="#1b5e7a">Harbour Lane</text>');
-svg('autumn-sale-banner-tall.svg', 240, 900, '<rect width="240" height="900" fill="#c4572c"/><text x="120" y="450" text-anchor="middle" font-family="Helvetica" font-size="40" fill="#fff">SALE</text>');
+const logo = svg(
+  'harbour-lane-logo-horizontal.svg',
+  640,
+  140,
+  '<circle cx="70" cy="70" r="46" fill="#1b5e7a"/><text x="140" y="92" font-family="Georgia" font-size="64" fill="#1b5e7a">Harbour Lane</text>'
+);
+svg(
+  'autumn-sale-banner-tall.svg',
+  240,
+  900,
+  '<rect width="240" height="900" fill="#c4572c"/><text x="120" y="450" text-anchor="middle" font-family="Helvetica" font-size="40" fill="#fff">SALE</text>'
+);
 svg('icon-leaf.svg', 64, 64, '<path d="M12 52C12 24 32 10 54 10c0 26-16 42-42 42z" fill="#3b7a3b"/>');
 // Over the 1.5 MB "Large file" threshold.
 const large = join(FIX, 'warehouse-wide-shot-uncompressed-original-from-photographer.png');
@@ -104,10 +114,16 @@ async function shot(state, check, { themes = THEMES, window = false, keep = fals
     await setTheme(theme);
     if (!keep) await win.mouse.move(900, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
-      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`);
+      throw new Error(
+        `state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`
+      );
     }
     const path = join(OUT, `assets-${state}--${theme}.png`);
     if (window) await win.screenshot({ path });
@@ -123,7 +139,16 @@ const openAssets = async () => {
   await pause(600);
 };
 const waitThumbs = async () => {
-  await win.waitForFunction(() => [...document.querySelectorAll('aside.side-panel img')].filter((i) => i.getBoundingClientRect().height > 0).every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 }).catch(() => {});
+  await win
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll('aside.side-panel img')]
+          .filter((i) => i.getBoundingClientRect().height > 0)
+          .every((i) => i.complete && i.naturalWidth > 0),
+      null,
+      { timeout: 30000 }
+    )
+    .catch(() => {});
   await pause(400);
 };
 const tile = (name) => win.locator('[data-asset]', { hasText: name }).first();
@@ -149,7 +174,10 @@ const back = async () => {
 
 // ---- A project with no images: the empty state, then a drag over it ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Empty Gallery', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Empty Gallery', parentDir: dir, starter: 'blank', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('body *').first().waitFor({ timeout: 90000 });
 await openAssets();
@@ -159,7 +187,10 @@ await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
 
 // ---- The Business starter: nine sample images, most of them placed ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -243,7 +274,8 @@ await back();
 // The panel in the window, for proportion against the rest of the editor.
 await shot('context', '[data-asset]', { themes: ['light'], window: true });
 
-const scrollBody = (to) => win.locator('.side-panel-view:not([hidden]) .panel-body').evaluate((el, y) => (el.scrollTop = y === 'end' ? el.scrollHeight : 0), to);
+const scrollBody = (to) =>
+  win.locator('.side-panel-view:not([hidden]) .panel-body').evaluate((el, y) => (el.scrollTop = y === 'end' ? el.scrollHeight : 0), to);
 const searchBox = win.locator('.side-panel-view:not([hidden]) input[type="search"]');
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
@@ -289,14 +321,21 @@ await pause(200);
 const heic = join(FIX, 'IMG_0042.heic');
 copyFileSync(resolve('tests/unit/fixtures/portrait-rotated.heic'), heic);
 const scan = join(FIX, 'field-scan-from-the-archive.png');
-await sharp({ create: { width: 3000, height: 2000, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 50 } } }).png({ compressionLevel: 1 }).toFile(scan);
+await sharp({ create: { width: 3000, height: 2000, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 50 } } })
+  .png({ compressionLevel: 1 })
+  .toFile(scan);
 const plain = join(FIX, 'plain.jpg');
-await sharp({ create: { width: 800, height: 600, channels: 3, background: '#406080' } }).jpeg().toFile(plain);
+await sharp({ create: { width: 800, height: 600, channels: 3, background: '#406080' } })
+  .jpeg()
+  .toFile(plain);
 const layered = join(FIX, 'layered-artwork.psd');
 writeFileSync(layered, '8BPS not a web picture');
-await app.evaluate(({ dialog }, files) => {
-  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files });
-}, [heic, scan, plain, layered]);
+await app.evaluate(
+  ({ dialog }, files) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files });
+  },
+  [heic, scan, plain, layered]
+);
 await win.locator('.asset-add').click();
 const reviewRow = win.locator('[data-testid="import-review-row"]');
 await reviewRow.first().waitFor({ timeout: 60000 });
@@ -310,13 +349,17 @@ const snapA = await snapshot();
 let galleryImage;
 for (const p of Object.values(snapA.state.pages)) {
   for (const n of Object.values(p.nodes)) {
-    if (!galleryImage && n.kind === 'instance' && snapA.state.components[n.definitionId]?.componentId === 'media.gallery') galleryImage = n.props.images[0].image.assetId;
+    if (!galleryImage && n.kind === 'instance' && snapA.state.components[n.definitionId]?.componentId === 'media.gallery')
+      galleryImage = n.props.images[0].image.assetId;
   }
 }
 if (!galleryImage) throw new Error('the starter has no gallery to open the picker on');
 await win.locator(`[data-asset="${galleryImage}"]`).click();
 await win.locator('.asset-detail').waitFor();
-await win.locator('.asset-use', { hasText: /gallery/i }).first().click();
+await win
+  .locator('.asset-use', { hasText: /gallery/i })
+  .first()
+  .click();
 await win.locator('.insp-pick-open').first().click();
 const picker = win.locator('.insp-pick-many');
 await picker.waitFor({ timeout: 10000 });
@@ -357,11 +400,14 @@ await pause(400);
 // Files gone from the project folder, on placed images listed first: every file of one, only the original of
 // another (its smaller copies still show), and one smaller copy of a third.
 const snapB = await snapshot();
-const placedImages = Object.values(snapB.state.assets.assets).filter((a) => a.kind === 'image' && snapB.assetUsage[a.id] && a.variants?.length > 1);
+const placedImages = Object.values(snapB.state.assets.assets).filter(
+  (a) => a.kind === 'image' && snapB.assetUsage[a.id] && a.variants?.length > 1
+);
 const lost = placedImages.find((a) => a.name === 'Hero interior') ?? placedImages[0];
 const [thinned, stripped] = placedImages.filter((a) => a.id !== lost?.id);
 if (!lost || !thinned || !stripped) throw new Error('not enough placed images to take the files of');
-for (const f of [lost.file, ...lost.variants.map((v) => v.file), thinned.variants[0].file, stripped.file]) rmSync(join(snapB.dir, f), { force: true });
+for (const f of [lost.file, ...lost.variants.map((v) => v.file), thinned.variants[0].file, stripped.file])
+  rmSync(join(snapB.dir, f), { force: true });
 await win.locator('.side-panel-view:not([hidden]) select.asset-order-sort').selectOption('oldest');
 await win.locator('.asset-gone').nth(2).waitFor({ timeout: 30000 });
 await scrollBody(0);

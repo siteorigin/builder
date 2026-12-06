@@ -40,7 +40,9 @@ describe.skipIf(!browserInstalled)('a visually hidden status in a scrolling pane
 
   it('does not stretch the document past the window', async () => {
     await page.setContent(shell(40));
-    const { scrollHeight, innerHeight } = (await page.evaluate(`({ scrollHeight: document.documentElement.scrollHeight, innerHeight })`)) as { scrollHeight: number; innerHeight: number };
+    const { scrollHeight, innerHeight } = (await page.evaluate(
+      `({ scrollHeight: document.documentElement.scrollHeight, innerHeight })`
+    )) as { scrollHeight: number; innerHeight: number };
     expect(scrollHeight).toBeLessThanOrEqual(innerHeight);
   });
 

@@ -22,7 +22,8 @@ describe('headerLogo', () => {
       { type: 'shell.localize', part: 'header', language: 'fr' }
     ]).state;
     const shell = s.site.shell.header;
-    const inRoots = (id: string, language: string) => shownShellRoots(shell, language, 'en').some((root) => subtreeIds(shell, root).includes(id));
+    const inRoots = (id: string, language: string) =>
+      shownShellRoots(shell, language, 'en').some((root) => subtreeIds(shell, root).includes(id));
     const english = headerLogo(s)!;
     const french = headerLogo(s, 'fr')!;
     expect(french.id).not.toBe(english.id);

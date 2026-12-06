@@ -35,7 +35,10 @@ export function AssetImage({ asset, devUrl, cover, original, maxHeight, onError,
     const el = cover ? ref.current : ref.current?.parentElement;
     if (!el) return;
     const measure = () => {
-      if (el.clientWidth > 0 && el.clientHeight >= 0) setBox((b) => (b && b.width === el.clientWidth && b.height === el.clientHeight ? b : { width: el.clientWidth, height: el.clientHeight }));
+      if (el.clientWidth > 0 && el.clientHeight >= 0)
+        setBox((b) =>
+          b && b.width === el.clientWidth && b.height === el.clientHeight ? b : { width: el.clientWidth, height: el.clientHeight }
+        );
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;

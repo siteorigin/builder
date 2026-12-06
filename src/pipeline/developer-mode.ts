@@ -19,7 +19,8 @@ const COPIES = new Set<OperationType>(['component.duplicate', 'component.makeUni
 const definition = themeDefinition;
 
 /** Whether an operation changes the site's own head markup or stylesheet (shared/site-code.ts). */
-const editsSiteCode = (op: EditOperation): boolean => op.type === 'site.update' && (op.headCode !== undefined || op.globalCss !== undefined);
+const editsSiteCode = (op: EditOperation): boolean =>
+  op.type === 'site.update' && (op.headCode !== undefined || op.globalCss !== undefined);
 
 /** Why one operation needs Developer mode in the project as it is, or null when it does not. */
 export function developerModeReason(state: ProjectState, op: EditOperation): string | null {
@@ -63,12 +64,21 @@ export function developerModeRefusal(state: ProjectState, ops: EditOperation[], 
  * `developerModeRefusal` without its walk: the reason (or null) when no walk is needed to know it, otherwise what to ask
  * of each operation in a walk of the batch (walkChecks), with the same `ctx`.
  */
-export function developerModeCheck(state: ProjectState, ops: EditOperation[], ctx: ApplyContext = {}): string | null | ((draft: ProjectState, op: EditOperation) => string | null) {
-  if (ops.some((o) => CODE_OPERATIONS.has(o.type))) return developerModeReason(state, ops.find((o) => CODE_OPERATIONS.has(o.type))!);
+export function developerModeCheck(
+  state: ProjectState,
+  ops: EditOperation[],
+  ctx: ApplyContext = {}
+): string | null | ((draft: ProjectState, op: EditOperation) => string | null) {
+  if (ops.some((o) => CODE_OPERATIONS.has(o.type)))
+    return developerModeReason(
+      state,
+      ops.find((o) => CODE_OPERATIONS.has(o.type))!
+    );
   if (ops.some(editsSiteCode)) return developerModeReason(state, ops.find(editsSiteCode)!);
   // A package brings its code components with it: new code in the project, however it arrives.
   const code = ops.some((o) => o.type === 'component.import') && ctx.componentImport ? importedCode(state, ctx.componentImport) : [];
-  if (code.length) return `The package includes ${code.length === 1 ? `the code component “${code[0].name}”` : `${code.length} code components`}, which ${code.length === 1 ? 'needs' : 'need'} Developer mode.`;
+  if (code.length)
+    return `The package includes ${code.length === 1 ? `the code component “${code[0].name}”` : `${code.length} code components`}, which ${code.length === 1 ? 'needs' : 'need'} Developer mode.`;
   if (!ops.some((o) => COPIES.has(o.type))) return null;
   return (draft, op) => (COPIES.has(op.type) ? developerModeReason(draft, op) : null);
 }

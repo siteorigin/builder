@@ -17,7 +17,12 @@ import { run } from './fixtures/seo-site';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://posts-record-summary.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
-const css = [...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`), 'src/renderer/src/panels/PostsPanel.css'].map((p) => readFileSync(resolve(p), 'utf8')).join('\n');
+const css = [
+  ...['tokens', 'reset', 'primitives', 'layout'].map((n) => `src/renderer/src/styles/${n}.css`),
+  'src/renderer/src/panels/PostsPanel.css'
+]
+  .map((p) => readFileSync(resolve(p), 'utf8'))
+  .join('\n');
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -47,14 +52,19 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'posts-record-summary',
         enforce: 'pre',
         // Stylesheets are left out (the page loads them itself).
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -78,14 +88,35 @@ function project(): ProjectState {
       kind: 'structured',
       route: '/tours/',
       fields: {
-        locale: { type: 'enum', label: 'Language', default: 'en', options: [{ value: 'en', label: 'English' }, { value: 'fr', label: 'French' }] },
+        locale: {
+          type: 'enum',
+          label: 'Language',
+          default: 'en',
+          options: [
+            { value: 'en', label: 'English' },
+            { value: 'fr', label: 'French' }
+          ]
+        },
         pairKey: { type: 'string', label: 'Pair', default: '' },
         durationMinutes: { type: 'number', label: 'Duration', default: 0 }
       },
       cardFields: ['locale', 'pairKey', 'durationMinutes']
     } as EditOperation,
-    { type: 'entry.create', collectionId: 'tours', entryId: 'en_en', title: 'Old town walk', draft: false, values: { locale: 'en', pairKey: 'old-town', durationMinutes: 90 } } as EditOperation,
-    { type: 'entry.create', collectionId: 'tours', entryId: 'en_fr', title: 'Old town walk', values: { locale: 'fr', pairKey: 'the-old-town-walk-by-the-river-and-the-cathedral-and-back', durationMinutes: 120 } } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'tours',
+      entryId: 'en_en',
+      title: 'Old town walk',
+      draft: false,
+      values: { locale: 'en', pairKey: 'old-town', durationMinutes: 90 }
+    } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'tours',
+      entryId: 'en_fr',
+      title: 'Old town walk',
+      values: { locale: 'fr', pairKey: 'the-old-town-walk-by-the-river-and-the-cathedral-and-back', durationMinutes: 120 }
+    } as EditOperation,
     { type: 'entry.create', collectionId: 'tours', entryId: 'en_bare', title: 'Bare', draft: false } as EditOperation,
     { type: 'collection.update', collectionId: 'tours', cardFields: ['pairKey'] } as EditOperation
   );
@@ -99,7 +130,11 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
   let errors: string[];
 
   async function mount(state: ProjectState, collection: string) {
-    await page.evaluate(([state, usage, collection]) => (globalThis as unknown as { mount(s: unknown, u: unknown, c: unknown): void }).mount(state, usage, collection), [state as unknown, assetUsages(state), collection] as const);
+    await page.evaluate(
+      ([state, usage, collection]) =>
+        (globalThis as unknown as { mount(s: unknown, u: unknown, c: unknown): void }).mount(state, usage, collection),
+      [state as unknown, assetUsages(state), collection] as const
+    );
   }
   const row = (id: string) => page.locator(`[role="option"][data-post="${id}"]`);
 
@@ -119,7 +154,10 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -146,7 +184,9 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
       const line = el.querySelector('.post-summary');
       const r = el.getBoundingClientRect();
       const l = line.getBoundingClientRect();
-      const style = (globalThis as unknown as { getComputedStyle(e: unknown): { textOverflow: string; whiteSpace: string } }).getComputedStyle(line);
+      const style = (
+        globalThis as unknown as { getComputedStyle(e: unknown): { textOverflow: string; whiteSpace: string } }
+      ).getComputedStyle(line);
       return {
         metaHeight: el.querySelector('.post-meta').getBoundingClientRect().height,
         cut: line.scrollWidth > line.clientWidth,

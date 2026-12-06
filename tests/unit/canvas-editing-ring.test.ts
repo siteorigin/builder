@@ -32,7 +32,8 @@ describe('the ring around text being edited on the canvas (#3768)', () => {
   });
 
   it('reads apart from a plain selection by a heavier band of the selection colour', () => {
-    const width = (layers: string[]) => Math.max(...layers.filter((l) => l.includes('var(--select)')).map((l) => Number(/0 0 0 (\d+)px/.exec(l)?.[1])));
+    const width = (layers: string[]) =>
+      Math.max(...layers.filter((l) => l.includes('var(--select)')).map((l) => Number(/0 0 0 (\d+)px/.exec(l)?.[1])));
     expect(width(shadowLayers('.ov-selected.editing'))).toBeGreaterThan(width(shadowLayers('.ov-selected')));
   });
 });

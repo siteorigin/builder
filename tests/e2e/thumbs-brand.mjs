@@ -15,11 +15,14 @@ const { app, win, errors } = await launch(WORK);
 await createProject(win, { name: 'Brand Cards', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const captures = () => win.evaluate(() => window.builderTest.thumbCaptures());
 const panel = win.locator('.side-panel-view:not([hidden])');
@@ -41,7 +44,7 @@ const picture = async (name) => {
 /** Until no photograph has been taken for a while. */
 const quiet = async () => {
   let n = await captures();
-  for (let still = 0; still < 4; ) {
+  for (let still = 0; still < 4;) {
     await win.waitForTimeout(700);
     const m = await captures();
     still = m === n ? still + 1 : 0;
@@ -51,10 +54,31 @@ const quiet = async () => {
 };
 
 step('two cards, one on the brand colour, each with its thumbnail');
-const card = (name) => ({ type: 'component.upsert', name, properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'article', children: ['title', 'body'] }, { kind: 'text', id: 'title', tag: 'h3', text: name }, { kind: 'text', id: 'body', tag: 'p', text: 'A card of the brand test.' }] });
+const card = (name) => ({
+  type: 'component.upsert',
+  name,
+  properties: {},
+  nodes: [
+    { kind: 'element', id: 'root', tag: 'article', children: ['title', 'body'] },
+    { kind: 'text', id: 'title', tag: 'h3', text: name },
+    { kind: 'text', id: 'body', tag: 'p', text: 'A card of the brand test.' }
+  ]
+});
 const [{ definitionId: plainId }, { definitionId: brandId }] = await apply([card('Plain card'), card('Brand card')], 'Two cards');
 const st = await snapshot();
-await apply([{ type: 'node.setStyle', owner: { kind: 'component', id: brandId }, nodeId: st.components[brandId].tree.rootIds[0], scope: 'base', property: 'background', value: { token: 'color.brand' } }], 'Brand card on the brand colour');
+await apply(
+  [
+    {
+      type: 'node.setStyle',
+      owner: { kind: 'component', id: brandId },
+      nodeId: st.components[brandId].tree.rootIds[0],
+      scope: 'base',
+      property: 'background',
+      value: { token: 'color.brand' }
+    }
+  ],
+  'Brand card on the brand colour'
+);
 await openInsert();
 const plainBefore = await picture('Plain card');
 const brandBefore = await picture('Brand card');
@@ -64,7 +88,10 @@ assert.ok(plainId && brandId);
 
 step('a brand colour change draws again only the card that shows it');
 await apply([{ type: 'token.set', tokenId: 'color.brand', value: '#1f7a5c' }], 'Green brand');
-await eventually(async () => assert.notEqual(await picture('Brand card'), brandBefore, 'the card on the brand colour is drawn again'), 90000);
+await eventually(
+  async () => assert.notEqual(await picture('Brand card'), brandBefore, 'the card on the brand colour is drawn again'),
+  90000
+);
 const after = await quiet();
 const plainKept = await picture('Plain card');
 const brandAfter = await picture('Brand card');
@@ -90,8 +117,17 @@ assert.equal(plainFresh, plainKept, 'the plain card’s kept picture is the one 
 assert.equal(brandFresh, brandAfter, 'and the brand card’s');
 
 step('nothing of the thumbnails’ window is ever shown or focused');
-const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ editor: w.webContents.getURL().startsWith('app://'), visible: w.isVisible(), focused: w.isFocused() })));
-assert.ok(windows.every((w) => !w.visible && (w.editor || !w.focused)), `no window is shown, and the thumbnails' never takes focus (${JSON.stringify(windows)})`);
+const windows = await app.evaluate(({ BrowserWindow }) =>
+  BrowserWindow.getAllWindows().map((w) => ({
+    editor: w.webContents.getURL().startsWith('app://'),
+    visible: w.isVisible(),
+    focused: w.isFocused()
+  }))
+);
+assert.ok(
+  windows.every((w) => !w.visible && (w.editor || !w.focused)),
+  `no window is shown, and the thumbnails' never takes focus (${JSON.stringify(windows)})`
+);
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

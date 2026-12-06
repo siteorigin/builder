@@ -38,7 +38,12 @@ export function themeMeta(theme: Pick<ThemePack, 'siteKits' | 'styleVariations'>
   const kits = theme.siteKits?.length ?? 0;
   const styles = theme.styleVariations?.length ?? 0;
   // Each fact kept whole, so a narrow card breaks the line only between them.
-  return [kits ? count(kits, 'site kit', 'site kits') : 'Blank site only', styles ? count(styles, 'style', 'styles') : 'No style variations'].map((f) => f.replace(/ /g, '\u00a0')).join(' · ');
+  return [
+    kits ? count(kits, 'site kit', 'site kits') : 'Blank site only',
+    styles ? count(styles, 'style', 'styles') : 'No style variations'
+  ]
+    .map((f) => f.replace(/ /g, '\u00a0'))
+    .join(' · ');
 }
 
 /** What comes later for the chosen theme: its style variations only when it has some, and Redesign either way. */

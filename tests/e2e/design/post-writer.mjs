@@ -61,7 +61,10 @@ async function shot(state, verify, themes = BOTH, { moveMouse = true, whole = fa
     else if (top) {
       const box = await holder.boundingBox();
       const tools = await win.locator('.post-tools').boundingBox();
-      await win.screenshot({ path, clip: { x: box.x, y: box.y, width: box.width, height: Math.min(box.height, tools.y + tools.height + below - box.y) } });
+      await win.screenshot({
+        path,
+        clip: { x: box.x, y: box.y, width: box.width, height: Math.min(box.height, tools.y + tools.height + below - box.y) }
+      });
     } else await holder.screenshot({ path });
     written.push(path);
     console.log('wrote', path);
@@ -82,7 +85,10 @@ const apply = (operations, label = 'Seed') =>
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 // ---- Project and its collections ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -90,10 +96,72 @@ await win.locator('.rail [aria-label="Content"]').click();
 await win.locator('.post-writer [data-starter="posts"]').click();
 await until(async () => !!(await snapshot()).state.collections.posts, 'the blog');
 
-const CATEGORIES = ['Workshops', 'Studio news', 'Glazes', 'Firing', 'Wheel throwing', 'Hand building', 'Kiln diaries', 'Events', 'Open studio', 'Materials', 'Tools', 'Students', 'Exhibitions', 'Commissions', 'Behind the scenes', 'Raku', 'Stoneware', 'Porcelain', 'Earthenware', 'Surface decoration', 'Sgraffito', 'Slip casting', 'Community', 'Guest makers', 'Holiday courses', 'Kids classes'];
-const TAGS = ['beginners', 'advanced', 'glaze recipes', 'cone 6', 'cone 10', 'reduction', 'oxidation', 'celadon', 'tenmoku', 'shino', 'ash glaze', 'crawling', 'pinholes', 'crazing', 'bisque', 'wedging', 'centering', 'trimming', 'handles', 'lids', 'mugs', 'bowls', 'plates', 'vases', 'teapots', 'studio tour', 'kiln opening', 'sale', 'gift ideas', 'summer', 'winter'];
+const CATEGORIES = [
+  'Workshops',
+  'Studio news',
+  'Glazes',
+  'Firing',
+  'Wheel throwing',
+  'Hand building',
+  'Kiln diaries',
+  'Events',
+  'Open studio',
+  'Materials',
+  'Tools',
+  'Students',
+  'Exhibitions',
+  'Commissions',
+  'Behind the scenes',
+  'Raku',
+  'Stoneware',
+  'Porcelain',
+  'Earthenware',
+  'Surface decoration',
+  'Sgraffito',
+  'Slip casting',
+  'Community',
+  'Guest makers',
+  'Holiday courses',
+  'Kids classes'
+];
+const TAGS = [
+  'beginners',
+  'advanced',
+  'glaze recipes',
+  'cone 6',
+  'cone 10',
+  'reduction',
+  'oxidation',
+  'celadon',
+  'tenmoku',
+  'shino',
+  'ash glaze',
+  'crawling',
+  'pinholes',
+  'crazing',
+  'bisque',
+  'wedging',
+  'centering',
+  'trimming',
+  'handles',
+  'lids',
+  'mugs',
+  'bowls',
+  'plates',
+  'vases',
+  'teapots',
+  'studio tour',
+  'kiln opening',
+  'sale',
+  'gift ideas',
+  'summer',
+  'winter'
+];
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-await apply([...CATEGORIES.map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label })), ...TAGS.map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label }))]);
+await apply([
+  ...CATEGORIES.map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label })),
+  ...TAGS.map((label) => ({ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label }))
+]);
 
 const BODY = [
   'Every firing is a small act of faith. We load the kiln on a Friday afternoon, close the lid, and for two days the work is out of our hands.',
@@ -128,16 +196,32 @@ await apply([
     author: 'Mere Tākao',
     excerpt: 'Two days of demonstrations, a seconds table and tea.',
     terms: { categories: ['events', 'open-studio'], tags: ['studio-tour', 'sale'] },
-    body: ['We opened the doors for two days and nearly three hundred people came through.', 'Thank you to everyone who bought a mug from the seconds table.']
+    body: [
+      'We opened the doors for two days and nearly three hundred people came through.',
+      'Thank you to everyone who bought a mug from the seconds table.'
+    ]
   }
 ]);
 // Records with fields and a page of their own: the writer's form for them.
-await win.locator('.posts-panel .content-collection-add, .posts-panel button:has-text("Add a collection")').first().click().catch(() => undefined);
+await win
+  .locator('.posts-panel .content-collection-add, .posts-panel button:has-text("Add a collection")')
+  .first()
+  .click()
+  .catch(() => undefined);
 const projectStarter = win.locator('.posts-panel [data-starter="projects"]');
 if (await projectStarter.isVisible().catch(() => false)) {
   await projectStarter.click();
   await until(async () => !!(await snapshot()).state.collections.projects, 'the projects collection');
-  await apply([{ type: 'entry.create', collectionId: 'projects', entryId: 'en_proj0001', title: 'Tableware for Kōwhai Café', values: { client: 'Kōwhai Café', completed: '2026-08-30' }, body: ['Eighty place settings in a speckled oatmeal glaze, made to survive a commercial dishwasher.'] }]);
+  await apply([
+    {
+      type: 'entry.create',
+      collectionId: 'projects',
+      entryId: 'en_proj0001',
+      title: 'Tableware for Kōwhai Café',
+      values: { client: 'Kōwhai Café', completed: '2026-08-30' },
+      body: ['Eighty place settings in a speckled oatmeal glaze, made to survive a commercial dishwasher.']
+    }
+  ]);
 } else console.log('skipped the projects collection: its starter is not offered');
 // An article collection of its own, with custom fields and its own name for an entry.
 await apply([
@@ -148,15 +232,32 @@ await apply([
     singularName: 'Case study',
     kind: 'editorial',
     route: '/work/',
-    fields: { client: { type: 'string', label: 'Client', default: '' }, sector: { type: 'string', label: 'Sector', default: '' }, duration: { type: 'string', label: 'Project length', default: '' } }
+    fields: {
+      client: { type: 'string', label: 'Client', default: '' },
+      sector: { type: 'string', label: 'Sector', default: '' },
+      duration: { type: 'string', label: 'Project length', default: '' }
+    }
   }
 ]);
-await apply([{ type: 'entry.create', collectionId: 'case-studies', entryId: 'en_case0001', title: 'A dinner service for the harbour restaurant', author: 'Mere Tākao', values: { client: 'The Wharf Kitchen', sector: 'Hospitality', duration: 'Six months' }, body: ['The brief was simple: plates that look like the harbour on a grey morning.'] }]);
+await apply([
+  {
+    type: 'entry.create',
+    collectionId: 'case-studies',
+    entryId: 'en_case0001',
+    title: 'A dinner service for the harbour restaurant',
+    author: 'Mere Tākao',
+    values: { client: 'The Wharf Kitchen', sector: 'Hospitality', duration: 'Six months' },
+    body: ['The brief was simple: plates that look like the harbour on a grey morning.']
+  }
+]);
 await pause(600);
 
 /** The whole window at a medium and a narrow width, then back to the usual 1440. */
 async function atWidths(state, verify, themes = LIGHT) {
-  for (const [width, height] of [[1280, 800], [960, 900]]) {
+  for (const [width, height] of [
+    [1280, 800],
+    [960, 900]
+  ]) {
     await win.setViewportSize({ width, height });
     await pause(600);
     await shot(`${state}-${width}-window`, verify, themes, { whole: true });
@@ -168,11 +269,14 @@ async function atWidths(state, verify, themes = LIGHT) {
 /** Open an entry of a collection in the writer. */
 async function open(collectionId, title) {
   const back = win.locator('.posts-panel .posts-back');
-  if (await back.isVisible().catch(() => false)) { await back.click(); await pause(400); }
+  if (await back.isVisible().catch(() => false)) {
+    await back.click();
+    await pause(400);
+  }
   await win.locator(`.posts-panel [data-collection="${collectionId}"]`).first().click();
   await pause(500);
   const row = win.locator('.post-row', { hasText: title }).first();
-  await (await row.locator('.post-open').count() ? row.locator('.post-open').first() : row).click();
+  await ((await row.locator('.post-open').count()) ? row.locator('.post-open').first() : row).click();
   await until(async () => (await win.locator('.post-title-input').inputValue()) === title, `the writer to show “${title}”`);
   await win.locator('.post-scroll').evaluate((el) => (el.scrollTop = 0));
   await pause(500);
@@ -180,8 +284,18 @@ async function open(collectionId, title) {
 const bodyShows = (text) => async () => (await holder.isVisible()) && (await win.locator('.post-body').innerText()).includes(text);
 
 // ---- Nothing chosen ----
-await win.locator('.posts-panel [data-collection="posts"]').first().click().catch(() => undefined);
-if (await win.locator('.post-none').isVisible().catch(() => false)) await shot('writer-none', () => win.locator('.post-none').isVisible(), LIGHT);
+await win
+  .locator('.posts-panel [data-collection="posts"]')
+  .first()
+  .click()
+  .catch(() => undefined);
+if (
+  await win
+    .locator('.post-none')
+    .isVisible()
+    .catch(() => false)
+)
+  await shot('writer-none', () => win.locator('.post-none').isVisible(), LIGHT);
 else console.log('skipped writer-none: the Content tab opened an entry straight away');
 
 // ---- A draft post, at rest ----
@@ -200,30 +314,53 @@ async function caretIn(selector, hasText) {
   await pause(300);
 }
 await caretIn('h3', 'What we changed');
-await shot('toolbar-heading', async () => /Heading 3/.test(await win.locator('.post-tools [data-tool="style"]').innerText()), BOTH, { top: true });
+await shot('toolbar-heading', async () => /Heading 3/.test(await win.locator('.post-tools [data-tool="style"]').innerText()), BOTH, {
+  top: true
+});
 await caretIn('li', 'slower climb');
-await shot('toolbar-list', async () => (await win.locator('.post-tools [data-tool="ul"]').getAttribute('aria-pressed')) === 'true' && (await win.locator('.post-tools [data-tool="indent"]').getAttribute('aria-disabled')) === null, LIGHT, { top: true });
+await shot(
+  'toolbar-list',
+  async () =>
+    (await win.locator('.post-tools [data-tool="ul"]').getAttribute('aria-pressed')) === 'true' &&
+    (await win.locator('.post-tools [data-tool="indent"]').getAttribute('aria-disabled')) === null,
+  LIGHT,
+  { top: true }
+);
 await win.locator('.post-body strong', { hasText: 'celadon' }).first().dblclick();
 await pause(300);
-await shot('toolbar-bold', async () => (await win.locator('.post-tools [data-tool="bold"]').getAttribute('aria-pressed')) === 'true', BOTH, { top: true });
+await shot(
+  'toolbar-bold',
+  async () => (await win.locator('.post-tools [data-tool="bold"]').getAttribute('aria-pressed')) === 'true',
+  BOTH,
+  { top: true }
+);
 await caretIn('h3', 'What we changed');
 await win.locator('.post-tools [data-tool="style"]').click();
-await shot('toolbar-style-menu', async () => (await win.locator('[role="menu"]').count()) > 0, BOTH, { top: true, moveMouse: false, below: 260 });
+await shot('toolbar-style-menu', async () => (await win.locator('[role="menu"]').count()) > 0, BOTH, {
+  top: true,
+  moveMouse: false,
+  below: 260
+});
 await win.keyboard.press('Escape');
 await pause(300);
-await win.evaluate(() => { document.getSelection()?.removeAllRanges(); document.activeElement?.blur(); });
+await win.evaluate(() => {
+  document.getSelection()?.removeAllRanges();
+  document.activeElement?.blur();
+});
 await pause(300);
 
 // Its details open: the date, address, author, excerpt, picture, and the categories and tags.
 const details = win.locator('.post-page details.post-details').first();
-const detailsHead = win.locator('.post-page .post-details > summary, .post-page .post-meta-toggle, .post-page .post-details .section-head').first();
+const detailsHead = win
+  .locator('.post-page .post-details > summary, .post-page .post-meta-toggle, .post-page .post-details .section-head')
+  .first();
 await detailsHead.click();
 await pause(400);
 await shot('details-open', async () => (await win.locator('.post-page .post-terms').count()) > 0, BOTH);
 // Further down, through the many categories and tags.
 await win.locator('.post-page .post-terms').last().scrollIntoViewIfNeeded();
 await pause(300);
-await shot('details-terms', async () => (await win.locator('.post-page .post-terms').last().isVisible()), LIGHT);
+await shot('details-terms', async () => await win.locator('.post-page .post-terms').last().isVisible(), LIGHT);
 await detailsHead.click();
 await win.locator('.post-scroll').evaluate((el) => (el.scrollTop = 0));
 await pause(300);
@@ -231,10 +368,21 @@ await pause(300);
 // ---- Keyboard focus: the title, the toolbar, the text ----
 await win.locator('.post-bar button').last().focus();
 await win.keyboard.press('Tab');
-await shot('focus-title', () => win.evaluate(() => document.activeElement?.classList.contains('post-title-input') && document.activeElement.matches(':focus-visible')), LIGHT, { moveMouse: false });
+await shot(
+  'focus-title',
+  () =>
+    win.evaluate(() => document.activeElement?.classList.contains('post-title-input') && document.activeElement.matches(':focus-visible')),
+  LIGHT,
+  { moveMouse: false }
+);
 await win.locator('.post-body').focus();
 await win.keyboard.press('Shift+Tab');
-await shot('focus-toolbar', () => win.evaluate(() => !!document.activeElement?.closest('.post-tools') && document.activeElement.matches(':focus-visible')), LIGHT, { moveMouse: false });
+await shot(
+  'focus-toolbar',
+  () => win.evaluate(() => !!document.activeElement?.closest('.post-tools') && document.activeElement.matches(':focus-visible')),
+  LIGHT,
+  { moveMouse: false }
+);
 await win.keyboard.press('Tab');
 await shot('focus-body', () => win.evaluate(() => document.activeElement?.classList.contains('post-body')), LIGHT, { moveMouse: false });
 await win.evaluate(() => document.activeElement?.blur());
@@ -280,10 +428,20 @@ await shot('published-rest', bodyShows('three hundred'), BOTH);
 await shot('published-top', bodyShows('three hundred'), LIGHT, { top: true });
 await atWidths('published', bodyShows('three hundred'));
 // Its Search & sharing and Language opened together: what they hold, under the details.
-for (const id of ['post-seo', 'post-translations']) await win.locator(`.post-page [data-section="${id}"] .section-head`).first().click().catch(() => undefined);
+for (const id of ['post-seo', 'post-translations'])
+  await win
+    .locator(`.post-page [data-section="${id}"] .section-head`)
+    .first()
+    .click()
+    .catch(() => undefined);
 await pause(400);
 await shot('published-sections-open', bodyShows('three hundred'), LIGHT);
-for (const id of ['post-seo', 'post-translations']) await win.locator(`.post-page [data-section="${id}"] .section-head`).first().click().catch(() => undefined);
+for (const id of ['post-seo', 'post-translations'])
+  await win
+    .locator(`.post-page [data-section="${id}"] .section-head`)
+    .first()
+    .click()
+    .catch(() => undefined);
 await pause(300);
 
 // ---- An article collection of its own, with fields ----
@@ -292,7 +450,7 @@ await shot('custom-collection', bodyShows('harbour on a grey'), LIGHT);
 // Its details opened: its own fields first, then the publication details.
 await win.locator('.post-page .post-details .section-head').first().click();
 await pause(400);
-await shot('custom-details-open', async () => (await win.locator('.post-page .post-custom').isVisible()), LIGHT);
+await shot('custom-details-open', async () => await win.locator('.post-page .post-custom').isVisible(), LIGHT);
 await win.locator('.post-page .post-details .section-head').first().click();
 
 // ---- A record ----

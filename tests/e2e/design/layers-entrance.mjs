@@ -50,7 +50,11 @@ async function shot(state, check, { themes = THEMES, prepare, canvas = 120 } = {
       await pause(150);
     }
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const box = await win.locator('.side-panel').boundingBox();
     if (!box) throw new Error(`state "${state}": the sidebar is not on screen`);
@@ -63,7 +67,10 @@ async function shot(state, check, { themes = THEMES, prepare, canvas = 120 } = {
 }
 
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 
@@ -97,7 +104,10 @@ const motion = await win.evaluate(async () => (await window.builder.project.snap
 console.log('site motion', JSON.stringify(motion));
 if (!motion || motion.entrance === 'none') {
   await win.evaluate(async () => {
-    const r = await window.builder.project.apply({ operations: [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }] }, { label: 'Site motion' });
+    const r = await window.builder.project.apply(
+      { operations: [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }] },
+      { label: 'Site motion' }
+    );
     if (!r.ok) throw new Error(r.error?.message);
   });
 }
@@ -130,16 +140,32 @@ const seeded = await win.evaluate(async () => {
   // A design's own entrance: a component made here from a container, whose design gives its root Subtle scale.
   let design = 'skipped';
   try {
-    const r = await api.apply({ operations: [{ type: 'node.insert', owner, primitive: 'container', index: 5 }] }, { label: 'Seed container' });
+    const r = await api.apply(
+      { operations: [{ type: 'node.insert', owner, primitive: 'container', index: 5 }] },
+      { label: 'Seed container' }
+    );
     if (!r.ok) throw new Error(r.error?.message);
     const box = r.results?.[0]?.nodeId;
     await apply([{ type: 'node.insert', owner, parentId: box, primitive: 'heading', text: 'Book a consultation' }], 'Seed heading');
     await apply([{ type: 'component.createFromNode', owner, nodeId: box, name: 'Booking call-out' }], 'Make component');
     const now = (await api.snapshot()).state;
-    const inst = Object.values(now.pages[home.id].nodes).find((n) => n.kind === 'instance' && now.components[n.definitionId]?.name === 'Booking call-out');
+    const inst = Object.values(now.pages[home.id].nodes).find(
+      (n) => n.kind === 'instance' && now.components[n.definitionId]?.name === 'Booking call-out'
+    );
     const def = inst && now.components[inst.definitionId];
     if (!def?.tree) throw new Error('no managed design was made');
-    await apply([{ type: 'node.setContent', owner: { kind: 'component', id: def.id ?? inst.definitionId }, nodeId: def.tree.rootIds[0], field: 'appear', value: 'scale-subtle' }], 'Design entrance');
+    await apply(
+      [
+        {
+          type: 'node.setContent',
+          owner: { kind: 'component', id: def.id ?? inst.definitionId },
+          nodeId: def.tree.rootIds[0],
+          field: 'appear',
+          value: 'scale-subtle'
+        }
+      ],
+      'Design entrance'
+    );
     design = 'set on Booking call-out';
   } catch (e) {
     design = 'failed: ' + String(e).slice(0, 200);
@@ -167,14 +193,20 @@ await shot('entrance-tooltip', '.tip', {
   canvas: 320,
   prepare: async () => {
     await win.mouse.move(700, 500, { steps: 4 });
-    await win.locator('.tip').waitFor({ state: 'detached' }).catch(() => {});
+    await win
+      .locator('.tip')
+      .waitFor({ state: 'detached' })
+      .catch(() => {});
     // The row under the pointer first: its eye and options take room, so the tag is measured where it then sits.
     await row(seeded.roots[1].name).locator('.layer-kind').hover();
     await pause(250);
     const box = await row(seeded.roots[1].name).locator('.layer-entrance').boundingBox();
     if (!box) throw new Error('entrance-tooltip: the row has no entrance tag on screen');
     await win.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
-    await win.locator('.tip').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    await win
+      .locator('.tip')
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
     await pause(350);
   }
 });

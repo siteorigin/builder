@@ -51,11 +51,28 @@ function posts() {
       type: 'collection.update',
       collectionId: 'posts',
       fields: {
-        service: { type: 'enum', label: 'Service', options: [{ value: 'endpoint', label: 'Endpoint' }, { value: 'web3forms', label: 'Web3Forms' }, { value: 'netlify', label: 'Netlify' }], default: 'endpoint' },
+        service: {
+          type: 'enum',
+          label: 'Service',
+          options: [
+            { value: 'endpoint', label: 'Endpoint' },
+            { value: 'web3forms', label: 'Web3Forms' },
+            { value: 'netlify', label: 'Netlify' }
+          ],
+          default: 'endpoint'
+        },
         tagline: { type: 'string', label: 'Tagline' }
       }
     },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Open studio', draft: false, excerpt: EVIL, values: { service: 'endpoint', tagline: TAGLINE } }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_open',
+      title: 'Open studio',
+      draft: false,
+      excerpt: EVIL,
+      values: { service: 'endpoint', tagline: TAGLINE }
+    }
   ] as EditOperation[]).state;
   const step = (ops: EditOperation[]) => {
     const r = run(state, ops);
@@ -64,28 +81,62 @@ function posts() {
   };
   const home: OwnerRef = { kind: 'page', id: state.site.homePageId };
   const section = step([{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }])[0].nodeId as string;
-  step([{ type: 'node.insert', owner: home, parentId: section, slot: 'content', componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://forms.example.com/sales' } }]);
+  step([
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: section,
+      slot: 'content',
+      componentId: 'contact.form',
+      props: { provider: 'endpoint', endpoint: 'https://forms.example.com/sales' }
+    }
+  ]);
   const band = step([{ type: 'component.createFromNode', owner: home, nodeId: section, name: 'Contact band' }])[0].definitionId as string;
   const inner = Object.values(state.components[band].tree!.nodes).find((n) => n.kind === 'instance' && n.definitionId === FORM)!.id;
   step([
     { type: 'component.setPropSchema', definitionId: band, prop: 'recipient', schema: { type: 'string', label: 'Recipient', default: '' } },
     { type: 'component.setPropSchema', definitionId: band, prop: 'title', schema: { type: 'string', label: 'Title', default: '' } },
-    { type: 'node.setBinding', owner: { kind: 'component', id: band }, nodeId: inner, field: 'prop', prop: 'endpoint', binding: { $prop: 'recipient' } }
+    {
+      type: 'node.setBinding',
+      owner: { kind: 'component', id: band },
+      nodeId: inner,
+      field: 'prop',
+      prop: 'endpoint',
+      binding: { $prop: 'recipient' }
+    }
   ]);
-  const form = step([{ type: 'node.insert', owner: LAYOUT, parentId: null, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://forms.example.com/posts' } }])[0].nodeId as string;
-  const wrapped = step([{ type: 'node.insert', owner: LAYOUT, parentId: null, definitionId: band, props: { recipient: 'https://forms.example.com/sales' } }])[0].nodeId as string;
+  const form = step([
+    {
+      type: 'node.insert',
+      owner: LAYOUT,
+      parentId: null,
+      componentId: 'contact.form',
+      props: { provider: 'endpoint', endpoint: 'https://forms.example.com/posts' }
+    }
+  ])[0].nodeId as string;
+  const wrapped = step([
+    { type: 'node.insert', owner: LAYOUT, parentId: null, definitionId: band, props: { recipient: 'https://forms.example.com/sales' } }
+  ])[0].nodeId as string;
   return { state, home, form, wrapped, band, inner };
 }
 
-const bind = (owner: OwnerRef, nodeId: string, prop: string, binding: Record<string, string>): EditOperation => ({ type: 'node.setBinding', owner, nodeId, field: 'prop', prop, binding }) as EditOperation;
+const bind = (owner: OwnerRef, nodeId: string, prop: string, binding: Record<string, string>): EditOperation =>
+  ({ type: 'node.setBinding', owner, nodeId, field: 'prop', prop, binding }) as EditOperation;
 /** The entry field that fits each of a form's settings. */
-const FITS: Record<(typeof ROUTING)[number], string> = { provider: 'field.service', endpoint: 'excerpt', accessKey: 'excerpt', formName: 'excerpt' };
+const FITS: Record<(typeof ROUTING)[number], string> = {
+  provider: 'field.service',
+  endpoint: 'excerpt',
+  accessKey: 'excerpt',
+  formName: 'excerpt'
+};
 
 describe("a collection layout's contact form", () => {
   for (const prop of ROUTING)
     it(`never takes its ${prop} from an entry`, () => {
       const { state, form } = posts();
-      expect(refusal(state, [bind(LAYOUT, form, prop, { $entry: FITS[prop] })])).toMatch(/cannot take where it sends what visitors write \(“[^”]+”\) from .*a form's destination is set on the form, never read from an entry/);
+      expect(refusal(state, [bind(LAYOUT, form, prop, { $entry: FITS[prop] })])).toMatch(
+        /cannot take where it sends what visitors write \(“[^”]+”\) from .*a form's destination is set on the form, never read from an entry/
+      );
     });
 
   it('never takes a setting a design passes on to its form from an entry', () => {
@@ -112,15 +163,26 @@ describe("a collection layout's contact form", () => {
     (layout.nodes[wrapped] as InstanceNode).props.recipient = { $entry: 'excerpt' };
     const found = errors(hand).filter((d) => d.owner?.kind === 'template');
     expect(found.map((d) => d.nodeId).sort()).toEqual([form, wrapped].sort());
-    expect(found.find((d) => d.nodeId === form)?.message).toMatch(/takes where it sends what visitors write \(“Form endpoint URL”\) from the entry's “Excerpt”/);
-    expect(found.find((d) => d.nodeId === wrapped)?.message).toMatch(/takes where it sends what visitors write \(“Recipient”\) from the entry's “Excerpt”/);
+    expect(found.find((d) => d.nodeId === form)?.message).toMatch(
+      /takes where it sends what visitors write \(“Form endpoint URL”\) from the entry's “Excerpt”/
+    );
+    expect(found.find((d) => d.nodeId === wrapped)?.message).toMatch(
+      /takes where it sends what visitors write \(“Recipient”\) from the entry's “Excerpt”/
+    );
     // What the export refuses (src/main/controller.ts exportBlocked).
-    expect(formDestinationProblems(hand).map((p) => p.nodeId).sort()).toEqual([form, wrapped].sort());
+    expect(
+      formDestinationProblems(hand)
+        .map((p) => p.nodeId)
+        .sort()
+    ).toEqual([form, wrapped].sort());
     expect(formDestinationProblems(state)).toEqual([]);
     // Any other edit to the project still saves: the problem was already there.
     expect(() => run(hand, [{ type: 'page.update', pageId: hand.site.homePageId, title: 'Welcome' } as EditOperation])).not.toThrow();
     // And it can be undone: the binding removed, the form is the layout's own again.
-    const fixed = run(hand, [{ type: 'node.setBinding', owner: LAYOUT, nodeId: form, field: 'prop', prop: 'endpoint', binding: null } as EditOperation, { type: 'node.setBinding', owner: LAYOUT, nodeId: wrapped, field: 'prop', prop: 'recipient', binding: null } as EditOperation]).state;
+    const fixed = run(hand, [
+      { type: 'node.setBinding', owner: LAYOUT, nodeId: form, field: 'prop', prop: 'endpoint', binding: null } as EditOperation,
+      { type: 'node.setBinding', owner: LAYOUT, nodeId: wrapped, field: 'prop', prop: 'recipient', binding: null } as EditOperation
+    ]).state;
     expect(formDestinationProblems(fixed)).toEqual([]);
   });
 
@@ -159,9 +221,21 @@ describe('a contact form inside a collection loop', () => {
     const hand = structuredClone(s);
     (hand.pages[home.id].nodes[form] as InstanceNode).props.formName = { $item: 'title' };
     (hand.pages[home.id].nodes[wrapped] as InstanceNode).props.recipient = { $item: 'excerpt' };
-    expect(errors(hand).filter((d) => d.nodeId === form).map((d) => d.message)).toEqual([expect.stringMatching(/takes where it sends what visitors write \(“[^”]+”\) from “Title”/)]);
-    expect(errors(hand).filter((d) => d.nodeId === wrapped).map((d) => d.message)).toEqual([expect.stringMatching(/takes where it sends what visitors write \(“Recipient”\) from “Excerpt”/)]);
-    expect(formDestinationProblems(hand).map((p) => p.nodeId).sort()).toEqual([form, wrapped].sort());
+    expect(
+      errors(hand)
+        .filter((d) => d.nodeId === form)
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/takes where it sends what visitors write \(“[^”]+”\) from “Title”/)]);
+    expect(
+      errors(hand)
+        .filter((d) => d.nodeId === wrapped)
+        .map((d) => d.message)
+    ).toEqual([expect.stringMatching(/takes where it sends what visitors write \(“Recipient”\) from “Excerpt”/)]);
+    expect(
+      formDestinationProblems(hand)
+        .map((p) => p.nodeId)
+        .sort()
+    ).toEqual([form, wrapped].sort());
   });
 
   it('is reported even when the field it reads is a choice damaged by hand', () => {
@@ -207,7 +281,11 @@ describe('a list that passes its items on to a contact form', () => {
           type: 'list',
           label: 'Offices',
           itemLabel: 'Office',
-          fields: { pageLink: { type: 'link', label: 'Page' }, title: { type: 'string', label: 'Name', default: '' }, excerpt: { type: 'string', label: 'Inbox', default: '' } },
+          fields: {
+            pageLink: { type: 'link', label: 'Page' },
+            title: { type: 'string', label: 'Name', default: '' },
+            excerpt: { type: 'string', label: 'Inbox', default: '' }
+          },
           default: [],
           // A page list: an office's blank inbox would be the linked page's description.
           ...(feed === 'teaser' ? { pageTeaser: { link: 'pageLink', title: 'title', description: 'excerpt' } } : feed ? { feed } : {})
@@ -223,22 +301,34 @@ describe('a list that passes its items on to a contact form', () => {
     const { s: base, home } = offices();
     const placed = run(base, [{ type: 'node.insert', owner: home, parentId: null, definitionId: 'project.offices' } as EditOperation]);
     const node = placed.results[0].nodeId as string;
-    const connect = { type: 'instance.setListSource', owner: home, nodeId: node, prop: 'offices', source: { query: { collectionId: 'posts' }, fields: { title: 'title', excerpt: 'excerpt' } } } as EditOperation;
+    const connect = {
+      type: 'instance.setListSource',
+      owner: home,
+      nodeId: node,
+      prop: 'offices',
+      source: { query: { collectionId: 'posts' }, fields: { title: 'title', excerpt: 'excerpt' } }
+    } as EditOperation;
     expect(refusal(placed.state, [connect])).toMatch(/fills where it sends what visitors write \(“Offices”\) from a collection's entries/);
     // Written by hand, it is reported and stops the export.
     const hand = structuredClone(placed.state);
-    (hand.pages[home.id].nodes[node] as InstanceNode).listSources = { offices: { query: { collectionId: 'posts' }, fields: { title: 'title', excerpt: 'excerpt' } } } as InstanceNode['listSources'];
+    (hand.pages[home.id].nodes[node] as InstanceNode).listSources = {
+      offices: { query: { collectionId: 'posts' }, fields: { title: 'title', excerpt: 'excerpt' } }
+    } as InstanceNode['listSources'];
     expect(formDestinationProblems(hand).map((p) => p.nodeId)).toEqual([node]);
   });
 
   it('never fills itself from the site’s entries', () => {
     const { s, home } = offices('entries');
-    expect(refusal(s, [{ type: 'node.insert', owner: home, parentId: null, definitionId: 'project.offices' } as EditOperation])).toMatch(/fills where it sends what visitors write \(“Offices”\) from the site's entries; .*never read from an entry/);
+    expect(refusal(s, [{ type: 'node.insert', owner: home, parentId: null, definitionId: 'project.offices' } as EditOperation])).toMatch(
+      /fills where it sends what visitors write \(“Offices”\) from the site's entries; .*never read from an entry/
+    );
   });
 
   it('never takes what its items leave empty from the pages they link to', () => {
     const { s, home } = offices('teaser');
-    expect(refusal(s, [{ type: 'node.insert', owner: home, parentId: null, definitionId: 'project.offices' } as EditOperation])).toMatch(/fills where it sends what visitors write \(“Offices”\) from the pages its items link to; .*never read from a page/);
+    expect(refusal(s, [{ type: 'node.insert', owner: home, parentId: null, definitionId: 'project.offices' } as EditOperation])).toMatch(
+      /fills where it sends what visitors write \(“Offices”\) from the pages its items link to; .*never read from a page/
+    );
   });
 
   it('is found in a theme’s design too, which the website shows as it is', () => {
@@ -283,7 +373,11 @@ describe('a list that passes its items on to a contact form', () => {
 
 describe('Entry content for a contact form in a layout', () => {
   it('offers its copy, never where it sends, unless a setting already reads the entry and can be set back', async () => {
-    (globalThis as unknown as { localStorage: unknown }).localStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
+    (globalThis as unknown as { localStorage: unknown }).localStorage = {
+      getItem: () => null,
+      setItem: () => undefined,
+      removeItem: () => undefined
+    };
     (globalThis as unknown as { window: unknown }).window = {
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
@@ -296,7 +390,12 @@ describe('Entry content for a contact form in a layout', () => {
     const PANEL_PATH = '../../src/renderer/src/panels/EntryFields';
     const Panel = (await import(PANEL_PATH)).EntryFieldsSection;
     const { state, form, wrapped } = posts();
-    const offered = (s: ProjectState, nodeId: string) => [...renderToStaticMarkup(createElement(Panel, { state: s, owner: LAYOUT, node: s.collections.posts.settings.template!.nodes[nodeId] })).matchAll(/data-testid="entry-field-([^"]+)"/g)].map((m) => m[1]);
+    const offered = (s: ProjectState, nodeId: string) =>
+      [
+        ...renderToStaticMarkup(
+          createElement(Panel, { state: s, owner: LAYOUT, node: s.collections.posts.settings.template!.nodes[nodeId] })
+        ).matchAll(/data-testid="entry-field-([^"]+)"/g)
+      ].map((m) => m[1]);
     expect(offered(state, form)).toContain('heading');
     for (const prop of ROUTING) expect(offered(state, form)).not.toContain(prop);
     expect(offered(state, wrapped)).toContain('title');

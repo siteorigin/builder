@@ -11,7 +11,18 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { ExistingSiteError, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_TEMP, privateKeyLines, reasonOf, credentialSecrets, uploadToWebServer, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import {
+  ExistingSiteError,
+  inspectWebServer,
+  PUBLISH_RECORD,
+  PUBLISH_RECORD_TEMP,
+  privateKeyLines,
+  reasonOf,
+  credentialSecrets,
+  uploadToWebServer,
+  type WebServerTarget,
+  type WebServerUploadRequest
+} from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { backupName, writeWebServerBackup } from '../../src/main/hosting/web-server-backup';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
@@ -24,7 +35,13 @@ function build(site: Record<string, string>): DeployFile[] {
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([path, text]) => {
       const bytes = Buffer.from(text);
-      return { path, size: bytes.length, sha1: createHash('sha1').update(bytes).digest('hex'), sha256: sha256(bytes), read: async () => bytes };
+      return {
+        path,
+        size: bytes.length,
+        sha1: createHash('sha1').update(bytes).digest('hex'),
+        sha256: sha256(bytes),
+        read: async () => bytes
+      };
     });
 }
 
@@ -43,7 +60,9 @@ type Host = (SftpHost | FtpsHost) & { protocol: 'sftp' | 'ftps' };
 
 const protocols = [
   { protocol: 'sftp' as const, start: async () => Object.assign(await startSftpHost(), { protocol: 'sftp' as const }) },
-  ...(FTPS_HOST_AVAILABLE ? [{ protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const }) }] : [])
+  ...(FTPS_HOST_AVAILABLE
+    ? [{ protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const }) }]
+    : [])
 ];
 
 let hosts: Host[] = [];
@@ -67,7 +86,12 @@ const wordpress = {
   'about/index.html': '<h1>Old about</h1>',
   '.well-known/acme-challenge/token': 'challenge'
 };
-const v1 = { 'index.html': '<h1>Home</h1>', 'about/index.html': '<h1>About</h1>', '.htaccess': 'DirectoryIndex index.html index.php\n', '404.html': '<h1>Not found</h1>' };
+const v1 = {
+  'index.html': '<h1>Home</h1>',
+  'about/index.html': '<h1>About</h1>',
+  '.htaccess': 'DirectoryIndex index.html index.php\n',
+  '404.html': '<h1>Not found</h1>'
+};
 
 describe.each(protocols)('a website already in the folder, over $protocol', ({ protocol, start }) => {
   const open = async () => {
@@ -83,7 +107,15 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
       writeFileSync(at, text);
     }
   };
-  const targetOf = (host: Host, folder = 'public_html'): WebServerTarget => ({ protocol, host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder, trustedFingerprint: host.fingerprint });
+  const targetOf = (host: Host, folder = 'public_html'): WebServerTarget => ({
+    protocol,
+    host: '127.0.0.1',
+    port: host.port,
+    username: host.username,
+    password: host.password,
+    folder,
+    trustedFingerprint: host.fingerprint
+  });
   const upload = (host: Host, files: DeployFile[], existingSite: WebServerUploadRequest['existingSite'], folder?: string) =>
     uploadToWebServer({ target: targetOf(host, folder), files, signal: new AbortController().signal, existingSite }, connectWebServer);
   const backups: { path: string; bytes: string }[][] = [];
@@ -108,7 +140,11 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     expect(tree(served(host))).toEqual(before);
     expect(backups).toEqual([]);
     // Looking before the build says the same, and changes nothing either.
-    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal)).found.sort()).toEqual(['.htaccess', 'index.php', 'wp-config.php']);
+    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal)).found.sort()).toEqual([
+      '.htaccess',
+      'index.php',
+      'wp-config.php'
+    ]);
     expect(tree(served(host))).toEqual(before);
   });
 
@@ -131,7 +167,11 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
   it('is not talked out of asking by a record that was only being written', async () => {
     const host = await open();
     seed(host, { ...wordpress, [PUBLISH_RECORD_TEMP]: '{"cut off' });
-    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal)).found.sort()).toEqual(['.htaccess', 'index.php', 'wp-config.php']);
+    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal)).found.sort()).toEqual([
+      '.htaccess',
+      'index.php',
+      'wp-config.php'
+    ]);
     const e = await upload(host, build(v1), keep(false)).catch((x: unknown) => x);
     expect((e as ExistingSiteError).found.sort()).toEqual(['.htaccess', 'index.php', 'wp-config.php']);
     expect(readFileSync(join(served(host), '.htaccess'), 'utf8')).toBe(wordpress['.htaccess']);
@@ -168,7 +208,9 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     // end with it, and backed up when the author says replace.
     writeFileSync(join(served(host), '.htaccess'), `${v1['.htaccess']}# PHP version set by cPanel\n`);
     const next = build({ ...v1, '.htaccess': 'DirectoryIndex index.html index.php\nErrorDocument 404 /404.html\n' });
-    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project')).found).toEqual(['.htaccess']);
+    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project')).found).toEqual([
+      '.htaccess'
+    ]);
     const e = await upload(host, next, own(false)).catch((x: unknown) => x);
     expect((e as ExistingSiteError).found).toEqual(['.htaccess']);
     expect((e as ExistingSiteError).message).toContain('password protection');
@@ -215,7 +257,9 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     await upload(host, build(v1), own(false));
     const edited = v1['.htaccess'].replace('index.php', 'index.PHP');
     writeFileSync(join(served(host), '.htaccess'), edited);
-    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project')).found).toEqual(['.htaccess']);
+    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project')).found).toEqual([
+      '.htaccess'
+    ]);
     expect(((await upload(host, build(v1), own(false)).catch((x: unknown) => x)) as ExistingSiteError).found).toEqual(['.htaccess']);
     await upload(host, build(v1), own(true));
     expect(readFileSync(join(served(host), '.htaccess'), 'utf8')).toBe(v1['.htaccess']);
@@ -240,10 +284,18 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     const host = await open();
     seed(host, wordpress);
     const before = tree(served(host));
-    expect((await inspectWebServer(targetOf(host, 'public_html/new-site'), connectWebServer, new AbortController().signal)).found).toEqual([]);
+    expect((await inspectWebServer(targetOf(host, 'public_html/new-site'), connectWebServer, new AbortController().signal)).found).toEqual(
+      []
+    );
     await upload(host, build(v1), keep(false), 'public_html/new-site');
     expect(backups).toEqual([]);
-    expect(tree(served(host, 'public_html/new-site'))).toEqual(['.htaccess', '.siteorigin-publish.json', '404.html', 'about/index.html', 'index.html']);
+    expect(tree(served(host, 'public_html/new-site'))).toEqual([
+      '.htaccess',
+      '.siteorigin-publish.json',
+      '404.html',
+      'about/index.html',
+      'index.html'
+    ]);
     expect(tree(served(host)).filter((p) => !p.startsWith('new-site/'))).toEqual(before);
   });
 
@@ -272,7 +324,9 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     expect((e as ExistingSiteError).found).toEqual([PUBLISH_RECORD]);
     expect((e as ExistingSiteError).message).toContain('another SiteOrigin Builder project');
     expect(tree(served(host))).toEqual(before);
-    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project-b')).found).toEqual([PUBLISH_RECORD]);
+    expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project-b')).found).toEqual([
+      PUBLISH_RECORD
+    ]);
     expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project-a')).found).toEqual([]);
     await upload(host, build({ ...v1, 'index.html': '<h1>B</h1>' }), as('project-b', true));
     // A's page B's build doesn't have is left; every file B replaced was A's, so it is backed up first.
@@ -315,7 +369,16 @@ describe('the backup on this computer', () => {
       expect(statSync(b.path).mode & 0o777).toBe(0o700);
     }
     // More files for the same publish go beside them, never over one kept already.
-    const more = await writeWebServerBackup(root, 'ftp.example.com', [{ path: '.htaccess', bytes: Buffer.from('newer') }, { path: 'pricing.html', bytes: Buffer.from('p') }], new Date(), b);
+    const more = await writeWebServerBackup(
+      root,
+      'ftp.example.com',
+      [
+        { path: '.htaccess', bytes: Buffer.from('newer') },
+        { path: 'pricing.html', bytes: Buffer.from('p') }
+      ],
+      new Date(),
+      b
+    );
     expect(more).toEqual({ path: b.path, files: 4 });
     expect(readFileSync(join(b.path, '.htaccess'), 'utf8')).toBe('old rules');
     expect(readFileSync(join(b.path, '.htaccess (2)'), 'utf8')).toBe('newer');
@@ -328,7 +391,9 @@ describe('the backup on this computer', () => {
       { path: '.htaccess', bytes: Buffer.from('lower') },
       { path: '.HTACCESS', bytes: Buffer.from('upper') }
     ]);
-    const kept = tree(b.path).map((p) => readFileSync(join(b.path, p), 'utf8')).sort();
+    const kept = tree(b.path)
+      .map((p) => readFileSync(join(b.path, p), 'utf8'))
+      .sort();
     expect(kept).toEqual(['lower', 'upper']);
   });
 
@@ -351,7 +416,18 @@ describe('the backup on this computer', () => {
     // Written through the same naming: a `:` makes a file of its own, not a hidden stream of another.
     const root = join(temp(), 'web-server-backups');
     // Each folder of the path too, not only the file's name.
-    const b = await writeWebServerBackup(root, 'host', [{ path: 'docs/a:b.txt', bytes: Buffer.from('colon') }, { path: 'docs/a', bytes: Buffer.from('plain') }, { path: 'aux/what?.html', bytes: Buffer.from('q') }], new Date(), undefined, 'win32');
+    const b = await writeWebServerBackup(
+      root,
+      'host',
+      [
+        { path: 'docs/a:b.txt', bytes: Buffer.from('colon') },
+        { path: 'docs/a', bytes: Buffer.from('plain') },
+        { path: 'aux/what?.html', bytes: Buffer.from('q') }
+      ],
+      new Date(),
+      undefined,
+      'win32'
+    );
     expect(tree(b.path).sort()).toEqual(['aux%/what%3F.html', 'docs/a', 'docs/a%3Ab.txt']);
     expect(readFileSync(join(b.path, 'docs', 'a%3Ab.txt'), 'utf8')).toBe('colon');
   });
@@ -372,14 +448,25 @@ describe('the backup on this computer', () => {
 
 describe('what a failure says', () => {
   it('never holds the password, the private key, a line of it, or the passphrase, however the message spreads them', () => {
-    const privateKey = '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\nAAAAAAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIA\n-----END OPENSSH PRIVATE KEY-----\n';
+    const privateKey =
+      '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\nAAAAAAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIA\n-----END OPENSSH PRIVATE KEY-----\n';
     const secrets = credentialSecrets({ privateKey, passphrase: 'open sesame' });
-    const said = reasonOf(new Error(`bad key ${privateKey} and line AAAAAAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIA alone, folded ${privateKey.replace(/\n/g, ' ')} with open sesame`), secrets);
+    const said = reasonOf(
+      new Error(
+        `bad key ${privateKey} and line AAAAAAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIA alone, folded ${privateKey.replace(/\n/g, ' ')} with open sesame`
+      ),
+      secrets
+    );
     expect(said).not.toContain('b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ');
     expect(said).not.toContain('AAAAAAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIA');
     expect(said).not.toContain('open sesame');
-    expect(reasonOf(new Error('530 Login incorrect for hunter2-password'), credentialSecrets({ password: 'hunter2-password' }))).toBe('530 Login incorrect for ***');
+    expect(reasonOf(new Error('530 Login incorrect for hunter2-password'), credentialSecrets({ password: 'hunter2-password' }))).toBe(
+      '530 Login incorrect for ***'
+    );
     // A key's armour lines are not secrets: a page about SSH may quote them.
-    expect(privateKeyLines(privateKey)).toEqual(['b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ', 'AAAAAAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIA']);
+    expect(privateKeyLines(privateKey)).toEqual([
+      'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ',
+      'AAAAAAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIA'
+    ]);
   });
 });

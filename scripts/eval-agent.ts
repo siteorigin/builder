@@ -35,7 +35,17 @@ import { AnthropicAdapter } from '@agent/anthropic';
 import { OpenAIAdapter } from '@agent/openai';
 import { EVAL_CASES, SUITE_VERSION } from './eval/cases';
 import { resolveLocalRun } from './eval/local';
-import { costUsd, estimateLiveRun, runSuite, ScriptedAdapter, scriptedAdapter, tracesToJsonl, type EvalCase, type EvalReport, type RunOptions } from './eval/harness';
+import {
+  costUsd,
+  estimateLiveRun,
+  runSuite,
+  ScriptedAdapter,
+  scriptedAdapter,
+  tracesToJsonl,
+  type EvalCase,
+  type EvalReport,
+  type RunOptions
+} from './eval/harness';
 import { formatComparison, inferTier, parseTier, readSummary, tierSummary, type SavedReport } from './eval/summary';
 
 /** The summary's default place: beside the report, `<report>.summary.json`. */
@@ -54,7 +64,8 @@ function pricesFrom(values: { 'input-price'?: string; 'output-price'?: string; '
   const inputPerMillion = given(values['input-price'], ASSUMED_PRICES.inputPerMillion);
   const outputPerMillion = given(values['output-price'], ASSUMED_PRICES.outputPerMillion);
   const cachedInputPerMillion = given(values['cached-input-price'], inputPerMillion * CACHED_INPUT_SHARE);
-  if (![inputPerMillion, outputPerMillion, cachedInputPerMillion].every((p) => Number.isFinite(p) && p >= 0)) throw new Error('Prices must be numbers of zero or more.');
+  if (![inputPerMillion, outputPerMillion, cachedInputPerMillion].every((p) => Number.isFinite(p) && p >= 0))
+    throw new Error('Prices must be numbers of zero or more.');
   return { inputPerMillion, outputPerMillion, cachedInputPerMillion, cacheWritePerMillion: inputPerMillion * CACHE_WRITE_SHARE };
 }
 
@@ -78,10 +89,19 @@ function liveAdapter(provider: string, model: string): () => AgentModelAdapter {
 
 function printSummary(report: EvalReport, prices: ReturnType<typeof pricesFrom> | null) {
   const s = report.summary;
-  console.log(`\n${report.adapter.name} (${report.adapter.model}): ${s.passed}/${s.cases} passed (${Math.round(s.passRate * 100)}%), mean score ${s.meanScore.toFixed(2)}`);
-  console.log(`turns ${s.turns} · tool calls ${s.toolCalls} · tokens ${s.inputTokens} in${s.cachedInputTokens ? ` (${s.cachedInputTokens} cached)` : ''} / ${s.outputTokens} out · ${(s.latencyMs / 1000).toFixed(1)}s`);
-  if (prices) console.log(`cost ≈ $${costUsd(s, prices).toFixed(2)} for the requests that finished at $${prices.inputPerMillion}/M input, $${prices.cachedInputPerMillion}/M cached input, $${prices.outputPerMillion}/M output${report.cases.some((c) => c.tokensEstimated) ? ' (tokens estimated)' : ''}`);
-  console.log(`invalid ops ${s.invalidOps} · scope violations ${s.scopeViolations} · validate clean ${s.validateClean}/${s.cases} · compile clean ${s.compileClean}/${s.cases}`);
+  console.log(
+    `\n${report.adapter.name} (${report.adapter.model}): ${s.passed}/${s.cases} passed (${Math.round(s.passRate * 100)}%), mean score ${s.meanScore.toFixed(2)}`
+  );
+  console.log(
+    `turns ${s.turns} · tool calls ${s.toolCalls} · tokens ${s.inputTokens} in${s.cachedInputTokens ? ` (${s.cachedInputTokens} cached)` : ''} / ${s.outputTokens} out · ${(s.latencyMs / 1000).toFixed(1)}s`
+  );
+  if (prices)
+    console.log(
+      `cost ≈ $${costUsd(s, prices).toFixed(2)} for the requests that finished at $${prices.inputPerMillion}/M input, $${prices.cachedInputPerMillion}/M cached input, $${prices.outputPerMillion}/M output${report.cases.some((c) => c.tokensEstimated) ? ' (tokens estimated)' : ''}`
+    );
+  console.log(
+    `invalid ops ${s.invalidOps} · scope violations ${s.scopeViolations} · validate clean ${s.validateClean}/${s.cases} · compile clean ${s.compileClean}/${s.cases}`
+  );
 }
 
 async function main(): Promise<number> {
@@ -111,7 +131,8 @@ async function main(): Promise<number> {
       'cached-input-price': { type: 'string' }
     }
   });
-  if ((values.prompt !== undefined || values['context-window'] !== undefined) && !(values.live && values.provider === 'local')) throw new Error('--prompt and --context-window apply only to --live --provider local.');
+  if ((values.prompt !== undefined || values['context-window'] !== undefined) && !(values.live && values.provider === 'local'))
+    throw new Error('--prompt and --context-window apply only to --live --provider local.');
   if (values.compare) {
     if (!positionals.length) throw new Error('--compare needs the summary or report files to compare.');
     const rows = positionals.map((file) => readSummary(JSON.parse(readFileSync(file, 'utf8')), file));
@@ -120,7 +141,11 @@ async function main(): Promise<number> {
   }
   if (positionals.length) throw new Error(`Unexpected argument: ${positionals.join(' ')}.`);
   // Each file the run writes is its own: one named twice would leave only the last written.
-  const named = [values.out && resolve(values.out), values.summary ? resolve(values.summary) : values.out && summaryPath(resolve(values.out)), values.trace && resolve(values.trace)].filter((f): f is string => !!f);
+  const named = [
+    values.out && resolve(values.out),
+    values.summary ? resolve(values.summary) : values.out && summaryPath(resolve(values.out)),
+    values.trace && resolve(values.trace)
+  ].filter((f): f is string => !!f);
   if (new Set(named).size < named.length) throw new Error('--out, --summary and --trace must name different files.');
   const tier = values.tier === undefined ? undefined : parseTier(values.tier);
   if (values.list) {
@@ -140,8 +165,19 @@ async function main(): Promise<number> {
   let remote = false;
   if (values.live) {
     if (!values.provider || (values.provider !== 'local' && !values.model)) throw new Error('--live needs --provider and --model.');
-    if (values.provider !== 'local' && (values['tool-mode'] !== undefined || values['allow-remote'] || values['base-url'] !== undefined)) throw new Error('--base-url, --tool-mode and --allow-remote apply only to --provider local.');
-    const local = values.provider === 'local' ? await resolveLocalRun({ baseURL: values['base-url'], model: values.model, toolMode: values['tool-mode'], allowRemote: values['allow-remote'], prompt: values.prompt, contextWindow: values['context-window'] }) : null;
+    if (values.provider !== 'local' && (values['tool-mode'] !== undefined || values['allow-remote'] || values['base-url'] !== undefined))
+      throw new Error('--base-url, --tool-mode and --allow-remote apply only to --provider local.');
+    const local =
+      values.provider === 'local'
+        ? await resolveLocalRun({
+            baseURL: values['base-url'],
+            model: values.model,
+            toolMode: values['tool-mode'],
+            allowRemote: values['allow-remote'],
+            prompt: values.prompt,
+            contextWindow: values['context-window']
+          })
+        : null;
     const model = local?.model ?? values.model!;
     const make = local?.make ?? liveAdapter(values.provider, model);
     // A model on this computer costs nothing and sends nothing anywhere, so there is nothing to confirm.
@@ -150,9 +186,16 @@ async function main(): Promise<number> {
       // The free scripted run measures how large these cases are.
       const dry = await runSuite(cases, scripted, capabilities);
       const est = estimateLiveRun(dry.report.cases, cases, prices);
-      console.warn(`\nWARNING: this calls ${values.provider} ${model} for ${cases.length} cases and ${local ? 'sends project content to another machine, which may cost money' : 'costs real money'}.`);
-      console.warn(`Estimated cost: about $${est.usd.toFixed(2)}, from ~${est.turns} model turns that resend a growing conversation (~${Math.round(est.inputTokens / 1000)}k input, ~${Math.round(est.outputTokens / 1000)}k output tokens) at an assumed $${prices.inputPerMillion}/M input, $${prices.outputPerMillion}/M output, with no cache hits; a run that takes more turns costs more. Not a quote.`);
-      if (est.largeBuilds.length) console.warn(`Large builds (many turns, each resending the whole conversation): ${est.largeBuilds.map((b) => `${b.id} ~${b.turns} turns, about $${b.usd.toFixed(2)}`).join('; ')}.`);
+      console.warn(
+        `\nWARNING: this calls ${values.provider} ${model} for ${cases.length} cases and ${local ? 'sends project content to another machine, which may cost money' : 'costs real money'}.`
+      );
+      console.warn(
+        `Estimated cost: about $${est.usd.toFixed(2)}, from ~${est.turns} model turns that resend a growing conversation (~${Math.round(est.inputTokens / 1000)}k input, ~${Math.round(est.outputTokens / 1000)}k output tokens) at an assumed $${prices.inputPerMillion}/M input, $${prices.outputPerMillion}/M output, with no cache hits; a run that takes more turns costs more. Not a quote.`
+      );
+      if (est.largeBuilds.length)
+        console.warn(
+          `Large builds (many turns, each resending the whole conversation): ${est.largeBuilds.map((b) => `${b.id} ~${b.turns} turns, about $${b.usd.toFixed(2)}`).join('; ')}.`
+        );
       if (!values.yes) {
         console.warn('Nothing was sent. Add --yes to run it.');
         return 2;
@@ -165,7 +208,20 @@ async function main(): Promise<number> {
 
   const { report, traces } = await runSuite(
     cases,
-    { ...options, onCase: (r) => console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  (${r.turns} turns, ${r.toolCalls} calls, ${r.status})${r.pass ? '' : `  ${r.checks.filter((x) => !x.pass).map((x) => x.id).join(', ')}`}`) },
+    {
+      ...options,
+      onCase: (r) =>
+        console.log(
+          `${r.pass ? 'PASS' : 'FAIL'}  ${r.id}  (${r.turns} turns, ${r.toolCalls} calls, ${r.status})${
+            r.pass
+              ? ''
+              : `  ${r.checks
+                  .filter((x) => !x.pass)
+                  .map((x) => x.id)
+                  .join(', ')}`
+          }`
+        )
+    },
     capabilities
   );
   // Only a run that costs money gets a cost line; the scripted fake and a model on this computer cost nothing.

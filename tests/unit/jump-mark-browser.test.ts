@@ -76,7 +76,11 @@ describe('the jump links mark', () => {
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://jump-mark.test';
-const css = [...['tokens.css', 'reset.css'].map((f) => resolve('src/renderer/src/styles', f)), resolve('src/renderer/src/panels/Inspector.css'), resolve('src/renderer/src/panels/SiteStyles.css')]
+const css = [
+  ...['tokens.css', 'reset.css'].map((f) => resolve('src/renderer/src/styles', f)),
+  resolve('src/renderer/src/panels/Inspector.css'),
+  resolve('src/renderer/src/panels/SiteStyles.css')
+]
   .map((f) => readFileSync(f, 'utf8'))
   .join('\n');
 const labels = ['Basics', 'Colors', 'Text', 'Layout', 'Yours', 'Site'];
@@ -116,13 +120,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'jump-mark',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -153,7 +162,10 @@ describe.skipIf(!browserInstalled)('the jump links in a browser', { timeout: 30_
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('#j0').waitFor();
@@ -184,7 +196,11 @@ describe.skipIf(!browserInstalled)('the jump links in a browser', { timeout: 30_
     await settled();
     expect(await marked()).toEqual(['Yours']);
     // The scroll is at its end, where position alone marks Site.
-    expect(await page.evaluate(`(() => { const b = document.getElementById('box'); return b.scrollTop + b.clientHeight >= b.scrollHeight - 2; })()`)).toBe(true);
+    expect(
+      await page.evaluate(
+        `(() => { const b = document.getElementById('box'); return b.scrollTop + b.clientHeight >= b.scrollHeight - 2; })()`
+      )
+    ).toBe(true);
   });
 
   it('keeps the clicked section through a press in the header while the jump is still scrolling', async () => {

@@ -148,7 +148,8 @@ export async function checkBuiltPage(page: CdpPage, url: string, opts: PageCheck
       }
       case 'Network.responseReceived': {
         const response = p.response as { status: number; url: string };
-        if (p.type === 'Document' && p.frameId === mainFrame && !document) document = { requestId: id, status: response.status, url: response.url };
+        if (p.type === 'Document' && p.frameId === mainFrame && !document)
+          document = { requestId: id, status: response.status, url: response.url };
         break;
       }
       case 'Network.loadingFinished':
@@ -217,7 +218,10 @@ export async function checkBuiltPage(page: CdpPage, url: string, opts: PageCheck
     }
   };
   const evaluate = async <T>(expression: string): Promise<T> => {
-    const r = (await race(page.send('Runtime.evaluate', { expression, returnByValue: true }))) as { result?: { value?: T }; exceptionDetails?: { text?: string } };
+    const r = (await race(page.send('Runtime.evaluate', { expression, returnByValue: true }))) as {
+      result?: { value?: T };
+      exceptionDetails?: { text?: string };
+    };
     if (r.exceptionDetails) throw new Unchecked(`The page could not be read: ${r.exceptionDetails.text ?? 'it threw an error'}.`);
     return r.result?.value as T;
   };
@@ -230,9 +234,13 @@ export async function checkBuiltPage(page: CdpPage, url: string, opts: PageCheck
     await until(() => documentLoaded || !!documentFailed);
     if (documentFailed) throw new Unchecked(`The page could not be opened (${documentFailed}).`);
     const doc = document as { requestId: string; status: number; url: string } | null;
-    if (!doc || (opts.status === undefined ? doc.status < 200 || doc.status >= 300 : doc.status !== opts.status)) throw new Unchecked(`The website’s preview answered ${doc ? doc.status : 'nothing'} for this page.`);
+    if (!doc || (opts.status === undefined ? doc.status < 200 || doc.status >= 300 : doc.status !== opts.status))
+      throw new Unchecked(`The website’s preview answered ${doc ? doc.status : 'nothing'} for this page.`);
     if (doc.url !== url) throw new Unchecked('The page led to another address.');
-    const body = (await race(page.send('Network.getResponseBody', { requestId: doc.requestId }))) as { body: string; base64Encoded: boolean };
+    const body = (await race(page.send('Network.getResponseBody', { requestId: doc.requestId }))) as {
+      body: string;
+      base64Encoded: boolean;
+    };
     const html = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body;
     // A page built without SvelteKit's script (a project's own `csr = false`) never starts: nothing of it runs to fail.
     if (!html.includes(SVELTEKIT_START)) return { status: 'working' };
@@ -259,7 +267,12 @@ export async function checkBuiltPage(page: CdpPage, url: string, opts: PageCheck
     if (!seen) return { status: 'working' };
     const { heading, at } = seen as { heading: string; at: number };
     const before = logged.filter((l) => l.at <= at);
-    return { status: 'error-page', heading, cause: before.length ? before[before.length - 1].text : null, logged: logged.map((l) => l.text) };
+    return {
+      status: 'error-page',
+      heading,
+      cause: before.length ? before[before.length - 1].text : null,
+      logged: logged.map((l) => l.text)
+    };
   };
 
   try {

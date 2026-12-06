@@ -68,7 +68,12 @@ export function readRecipient(raw: unknown): Recipient | null {
   if (r.routed === true) return { provider: r.provider as ProviderId, model: r.model, routed: true };
   if (r.provider !== 'local') return { provider: r.provider as ProviderId, model: r.model };
   if (r.localServer !== undefined && r.localServer !== null && !readLocalServer(r.localServer)) return null;
-  return { provider: 'local', model: r.model, localServer: readLocalServer(r.localServer), ...(r.auto === true ? { auto: true as const } : {}) };
+  return {
+    provider: 'local',
+    model: r.model,
+    localServer: readLocalServer(r.localServer),
+    ...(r.auto === true ? { auto: true as const } : {})
+  };
 }
 
 /** A server address as `localServerKey` gives it, or null for anything else. */
@@ -95,7 +100,12 @@ export function providerLabel(provider: ProviderId, localServer?: string | null)
 }
 
 /** In the order Settings and the model menu list them: the free tier first, since it needs no setup (#3865). */
-export const PROVIDER_LABELS: Record<ProviderId, string> = { siteorigin: 'SiteOrigin AI', openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' };
+export const PROVIDER_LABELS: Record<ProviderId, string> = {
+  siteorigin: 'SiteOrigin AI',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  local: 'Local model'
+};
 
 /** How many earlier messages of a conversation each new request carries to the model. */
 export const REPLAYED_MESSAGES = 12;
@@ -136,11 +146,19 @@ function readEscalatedFrom(raw: unknown): EscalatedFrom | null {
   if (!raw || typeof raw !== 'object') return null;
   const e = raw as Partial<Record<keyof EscalatedFrom, unknown>>;
   const tier = readTier(e.tier);
-  if (!tier || typeof e.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, e.provider) || typeof e.id !== 'string' || !e.id.trim()) return null;
+  if (!tier || typeof e.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, e.provider) || typeof e.id !== 'string' || !e.id.trim())
+    return null;
   if (typeof e.reason !== 'string' || !(ESCALATION_REASONS as readonly string[]).includes(e.reason)) return null;
   const label = typeof e.label === 'string' && e.label.trim() ? e.label : e.provider === 'local' ? localModelName(e.id) : e.id;
   const localServer = e.provider === 'local' ? readLocalServer(e.localServer) : null;
-  return { provider: e.provider as ProviderId, id: e.id, label, tier, ...(localServer ? { localServer } : {}), reason: e.reason as EscalationReason };
+  return {
+    provider: e.provider as ProviderId,
+    id: e.id,
+    label,
+    tier,
+    ...(localServer ? { localServer } : {}),
+    reason: e.reason as EscalationReason
+  };
 }
 
 /**
@@ -171,17 +189,23 @@ export function fullModelId(t: { provider: ProviderId; id?: string | null; label
  * "Local model (127.0.0.1:8080) · studio-a". Two local models whose file names read the same say the folders that tell
  * them apart (`localModelNames`), whichever servers they are on.
  */
-export function turnModelTexts(input: ReadonlyArray<Pick<TurnModel, 'provider' | 'label'> & { id?: string | null; localServer?: string | null }>): string[] {
+export function turnModelTexts(
+  input: ReadonlyArray<Pick<TurnModel, 'provider' | 'label'> & { id?: string | null; localServer?: string | null }>
+): string[] {
   const list = input.map((t, i) => {
     if (t.provider !== 'local' || !t.id) return t;
-    const ids = input.filter((o, j) => j !== i && o.provider === 'local' && o.id && o.id !== t.id && o.label === t.label).map((o) => o.id as string);
+    const ids = input
+      .filter((o, j) => j !== i && o.provider === 'local' && o.id && o.id !== t.id && o.label === t.label)
+      .map((o) => o.id as string);
     return ids.length ? { ...t, label: localModelNames([t.id, ...ids]).get(t.id) ?? t.id } : t;
   });
   const plain = list.map(turnModelText);
-  const clashes = (i: number): typeof list => list.filter((o, j) => j !== i && plain[j] === plain[i] && (o.localServer ?? null) !== (list[i].localServer ?? null));
+  const clashes = (i: number): typeof list =>
+    list.filter((o, j) => j !== i && plain[j] === plain[i] && (o.localServer ?? null) !== (list[i].localServer ?? null));
   return list.map((t, i) => {
     const others = clashes(i);
-    const url = others.length && t.provider === 'local' && t.localServer && !remoteServerHost(t.localServer) ? safeUrl(t.localServer) : null;
+    const url =
+      others.length && t.provider === 'local' && t.localServer && !remoteServerHost(t.localServer) ? safeUrl(t.localServer) : null;
     if (!url) return plain[i];
     // The host and port; the scheme and path too only when another clashing server shares that host and port.
     const base = url.host;

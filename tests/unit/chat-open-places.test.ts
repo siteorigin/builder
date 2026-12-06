@@ -9,10 +9,20 @@ import type { EditorOpening, ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
-vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) }, on: () => () => undefined }, platform: 'darwin', addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => true });
+vi.stubGlobal('window', {
+  builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) }, on: () => () => undefined },
+  platform: 'darwin',
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  dispatchEvent: () => true
+});
 /** A dialog still in the page (one on its way out after the store let it go), as the DOM would show it. */
 let mountedDialog: object | null = null;
-vi.stubGlobal('document', { querySelector: (q: string) => (q.includes('role="dialog"') ? mountedDialog : null), getElementById: () => null, activeElement: null });
+vi.stubGlobal('document', {
+  querySelector: (q: string) => (q.includes('role="dialog"') ? mountedDialog : null),
+  getElementById: () => null,
+  activeElement: null
+});
 vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 
 interface EditorState {
@@ -26,16 +36,35 @@ interface EditorState {
   toasts: Array<{ text: string }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Record<string, unknown>) => void };
-const { openFromChat } = (await load('../../src/renderer/src/lib/actions')) as { openFromChat: (o: EditorOpening, still: () => boolean) => void };
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Record<string, unknown>) => void;
+};
+const { openFromChat } = (await load('../../src/renderer/src/lib/actions')) as {
+  openFromChat: (o: EditorOpening, still: () => boolean) => void;
+};
 
 /** A Journal with an index layout of its own and an entry, and Notes, whose index still shows the ready-made cards. */
 function project(): ProjectState {
   return applyOperations(createStarterState('business', 'Test', false), [
-    { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+    {
+      type: 'collection.create',
+      collectionId: 'journal',
+      name: 'Journal',
+      kind: 'editorial',
+      route: '/journal/',
+      pages: { detail: true, archive: true }
+    },
     { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
     { type: 'entry.create', collectionId: 'journal', entryId: 'en_first', title: 'First' },
-    { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } }
+    {
+      type: 'collection.create',
+      collectionId: 'notes',
+      name: 'Notes',
+      kind: 'editorial',
+      route: '/notes/',
+      pages: { detail: true, archive: true }
+    }
   ]).state;
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -45,7 +74,19 @@ describe('places Chat opens in the editor (#1937)', () => {
   beforeEach(() => {
     mountedDialog = null;
     const state = project();
-    store.setState({ snapshot: { state, revision: 1, workspaceKey: 'w#1' } as unknown as ProjectSnapshot, pageId: state.site.homePageId, leftTab: 'pages', layersView: 'tree', modal: null, templateMode: null, definitionMode: null, post: null, toasts: [], settings: { developerMode: false }, remote: { phase: 'idle' } });
+    store.setState({
+      snapshot: { state, revision: 1, workspaceKey: 'w#1' } as unknown as ProjectSnapshot,
+      pageId: state.site.homePageId,
+      leftTab: 'pages',
+      layersView: 'tree',
+      modal: null,
+      templateMode: null,
+      definitionMode: null,
+      post: null,
+      toasts: [],
+      settings: { developerMode: false },
+      remote: { phase: 'idle' }
+    });
   });
 
   it('shows the page outline in Layers, not its tree', () => {
@@ -123,7 +164,7 @@ describe('places Chat opens in the editor (#1937)', () => {
     expect(lastToast()).toBe('That collection no longer has an index layout of its own.');
   });
 
-  it("shows the outline of the page named, not the one on screen", () => {
+  it('shows the outline of the page named, not the one on screen', () => {
     const about = Object.values(store.getState().snapshot!.state.pages).find((p) => p.title === 'About')!.id;
     openFromChat({ kind: 'outline', pageId: about }, () => true);
     expect(store.getState()).toMatchObject({ pageId: about, leftTab: 'layers', layersView: 'outline' });
@@ -149,11 +190,29 @@ describe('external sources and imported posts Chat opens (#1964)', () => {
   beforeEach(() => {
     mountedDialog = null;
     const state = project();
-    store.setState({ snapshot: { state, revision: 1, workspaceKey: 'w#1' } as unknown as ProjectSnapshot, pageId: state.site.homePageId, leftTab: 'pages', layersView: 'tree', modal: null, templateMode: null, definitionMode: null, post: null, toasts: [], settings: { developerMode: false }, remote: { phase: 'idle' } });
+    store.setState({
+      snapshot: { state, revision: 1, workspaceKey: 'w#1' } as unknown as ProjectSnapshot,
+      pageId: state.site.homePageId,
+      leftTab: 'pages',
+      layersView: 'tree',
+      modal: null,
+      templateMode: null,
+      definitionMode: null,
+      post: null,
+      toasts: [],
+      settings: { developerMode: false },
+      remote: { phase: 'idle' }
+    });
   });
 
   it("opens Connect external source for a collection, with the settings Chat drafted, only on the project's own computer", () => {
-    const draft = { sourceId: 'journal', name: 'Journal feed', adapter: 'rest', collectionId: 'journal', config: { url: 'https://feed.example.test/posts' } };
+    const draft = {
+      sourceId: 'journal',
+      name: 'Journal feed',
+      adapter: 'rest',
+      collectionId: 'journal',
+      config: { url: 'https://feed.example.test/posts' }
+    };
     openFromChat({ kind: 'sourceSettings', collectionId: 'journal', draft }, () => true);
     expect(store.getState().modal).toEqual({ kind: 'source-settings', collectionId: 'journal', opening: 'w#1', draft });
     // A guest in a live session never opens the host's sources.

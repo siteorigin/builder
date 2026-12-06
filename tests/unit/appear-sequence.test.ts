@@ -23,7 +23,12 @@ import { placementFields, placementOps } from '../../src/agent/placement-fields'
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const owner = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
-const set = (o: OwnerRef, nodeId: string, field: 'appear' | 'appearFrom' | 'appearDelay' | 'appearStagger' | 'tag', value: unknown): EditOperation => ({ type: 'node.setContent', owner: o, nodeId, field, value });
+const set = (
+  o: OwnerRef,
+  nodeId: string,
+  field: 'appear' | 'appearFrom' | 'appearDelay' | 'appearStagger' | 'tag',
+  value: unknown
+): EditOperation => ({ type: 'node.setContent', owner: o, nodeId, field, value });
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const placeOn = (s: ProjectState, def: { id: string }, index?: number): ProjectState =>
   apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, ...(index === undefined ? {} : { index }), definitionId: def.id }]);
@@ -39,7 +44,12 @@ function fresh() {
   const hero = projectDesign(s, HERO);
   const features = projectDesign(s, FEATURES);
   s = placeOn(placeOn(placeOn(s, seq, 0), hero), features);
-  return { s, seq: { kind: 'component', id: seq.id } as OwnerRef, hero: { kind: 'component', id: hero.id } as OwnerRef, features: { kind: 'component', id: features.id } as OwnerRef };
+  return {
+    s,
+    seq: { kind: 'component', id: seq.id } as OwnerRef,
+    hero: { kind: 'component', id: hero.id } as OwnerRef,
+    features: { kind: 'component', id: features.id } as OwnerRef
+  };
 }
 
 /** A blank site with one layout section on Home and a stack inside it holding a heading. */
@@ -56,7 +66,8 @@ function withStack() {
 function compiles(files: Map<string, string>) {
   for (const [path, source] of files) {
     if (!path.endsWith('.svelte')) continue;
-    for (const generate of ['client', 'server'] as const) expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
+    for (const generate of ['client', 'server'] as const)
+      expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
   }
 }
 
@@ -91,8 +102,12 @@ describe('direction and delay operations', () => {
     expect(apply(s, [set(owner(s), heading, 'appearDelay', 1)]).pages[s.site.homePageId].nodes[heading]).toMatchObject({ appearDelay: 1 });
     // The shared header is code that places neither.
     const header = s.site.shell.header.rootIds[0];
-    expect(() => apply(s, [set({ kind: 'shell', id: 'header' }, header, 'appearDelay', 1)])).toThrow(/data-appear-delay=\{so_appear_delay\}/);
-    expect(() => apply(s, [set({ kind: 'shell', id: 'header' }, header, 'appearFrom', 'above')])).toThrow(/data-appear-from=\{so_appear_from\}/);
+    expect(() => apply(s, [set({ kind: 'shell', id: 'header' }, header, 'appearDelay', 1)])).toThrow(
+      /data-appear-delay=\{so_appear_delay\}/
+    );
+    expect(() => apply(s, [set({ kind: 'shell', id: 'header' }, header, 'appearFrom', 'above')])).toThrow(
+      /data-appear-from=\{so_appear_from\}/
+    );
   });
 
   it('refuses a delay on body text, and takes a heading’s away when it becomes body text', () => {
@@ -117,16 +132,47 @@ describe('direction and delay operations', () => {
 
   it('lets code take each only where its markup places it', () => {
     const s = createStarterState('business', 'Test Studio', false);
-    const code = (source: string): ComponentDefinition => ({ id: 'c', componentId: 'project.c', name: 'C', kind: 'code', owner: 'project', category: 'custom', properties: {}, parts: {}, source }) as unknown as ComponentDefinition;
+    const code = (source: string): ComponentDefinition =>
+      ({
+        id: 'c',
+        componentId: 'project.c',
+        name: 'C',
+        kind: 'code',
+        owner: 'project',
+        category: 'custom',
+        properties: {},
+        parts: {},
+        source
+      }) as unknown as ComponentDefinition;
     expect(entranceModifiers(s, code('<section data-appear={so_appear}></section>'))).toEqual({ from: false, delay: false });
-    expect(entranceModifiers(s, code('<section data-appear={so_appear} data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: false, delay: true });
-    expect(entranceModifiers(s, code('<section data-appear={so_appear} data-appear-from={so_appear_from} data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: true, delay: true });
+    expect(entranceModifiers(s, code('<section data-appear={so_appear} data-appear-delay={so_appear_delay}></section>'))).toEqual({
+      from: false,
+      delay: true
+    });
+    expect(
+      entranceModifiers(
+        s,
+        code('<section data-appear={so_appear} data-appear-from={so_appear_from} data-appear-delay={so_appear_delay}></section>')
+      )
+    ).toEqual({ from: true, delay: true });
     // Without the entrance itself, neither reaches the page, nor on another element than the one that comes in.
     expect(entranceModifiers(s, code('<section data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: false, delay: false });
-    expect(entranceModifiers(s, code('<section data-appear={so_appear}><div data-appear-from={so_appear_from} data-appear-delay={so_appear_delay}></div></section>'))).toEqual({ from: false, delay: false });
+    expect(
+      entranceModifiers(
+        s,
+        code('<section data-appear={so_appear}><div data-appear-from={so_appear_from} data-appear-delay={so_appear_delay}></div></section>')
+      )
+    ).toEqual({ from: false, delay: false });
     // A comparison inside the tag is still the tag; the same markup commented out is not.
-    expect(entranceModifiers(s, code('<section class:wide={cols > 2} data-appear={so_appear} data-appear-delay={so_appear_delay}></section>'))).toEqual({ from: false, delay: true });
-    expect(entranceModifiers(s, code('<section data-appear={so_appear}></section><!-- <div data-appear={so_appear} data-appear-from={so_appear_from}> -->'))).toEqual({ from: false, delay: false });
+    expect(
+      entranceModifiers(s, code('<section class:wide={cols > 2} data-appear={so_appear} data-appear-delay={so_appear_delay}></section>'))
+    ).toEqual({ from: false, delay: true });
+    expect(
+      entranceModifiers(
+        s,
+        code('<section data-appear={so_appear}></section><!-- <div data-appear={so_appear} data-appear-from={so_appear_from}> -->')
+      )
+    ).toEqual({ from: false, delay: false });
   });
 
   it('lets a placement lift a heading-root design from above, though the heading’s own reveal never travels', () => {
@@ -136,14 +182,24 @@ describe('direction and delay operations', () => {
     s = made.state;
     const placed = made.results[0].nodeId as string;
     const def = s.components[(Object.values(home(s).nodes).find((n) => n.id === placed) as InstanceNode).definitionId];
-    s = apply(s, [set(owner(s), placed, 'appear', 'lift'), set(owner(s), placed, 'appearFrom', 'above'), set(owner(s), placed, 'appearDelay', 2)]);
-    expect(Object.values(home(s).nodes).find((n) => n.id === placed)).toMatchObject({ appear: 'lift', appearFrom: 'above', appearDelay: 2 });
+    s = apply(s, [
+      set(owner(s), placed, 'appear', 'lift'),
+      set(owner(s), placed, 'appearFrom', 'above'),
+      set(owner(s), placed, 'appearDelay', 2)
+    ]);
+    expect(Object.values(home(s).nodes).find((n) => n.id === placed)).toMatchObject({
+      appear: 'lift',
+      appearFrom: 'above',
+      appearDelay: 2
+    });
     const files = generateProject(s);
     expect(files.get(defFile(def))).toMatch(/<h\d [^>]*data-appear-from=\{so_appear_from\}/);
     expect(files.get(pageFile(home(s)))).toMatch(/so_appear_from=\{"above"\}\s+so_appear_delay=\{2\}/);
     compiles(files);
     // The heading itself has no direction to choose.
-    expect(() => applyOperations(s, [set({ kind: 'component', id: def.id }, def.tree!.rootIds[0], 'appearFrom', 'above')])).toThrow(/which way/);
+    expect(() => applyOperations(s, [set({ kind: 'component', id: def.id }, def.tree!.rootIds[0], 'appearFrom', 'above')])).toThrow(
+      /which way/
+    );
   });
 });
 
@@ -186,7 +242,9 @@ describe('direction and delay in the generated site', () => {
     // The root takes its placement's choices first.
     expect(seqFile).toContain('so_appear_from = undefined,');
     expect(seqFile).toContain('so_appear_delay = undefined,');
-    expect(seqFile).toMatch(/<section [^>]*data-appear-stagger=\{so_stagger\} data-appear-from=\{so_appear_from\} data-appear-delay=\{so_appear_delay\}/);
+    expect(seqFile).toMatch(
+      /<section [^>]*data-appear-stagger=\{so_stagger\} data-appear-from=\{so_appear_from\} data-appear-delay=\{so_appear_delay\}/
+    );
     const heroFile = files.get(defFile(s.components[hero.id]))!;
     expect(heroFile).toContain('data-appear-delay={so_appear_delay ?? 1}');
     // A placement that follows passes nothing; one that chooses passes its own, below and none included.
@@ -200,7 +258,11 @@ describe('direction and delay in the generated site', () => {
 
   it('waits an image’s and a staggered item’s entrance, through the image’s frame', () => {
     let { s, features } = fresh();
-    s = apply(s, [set(features, 'card', 'appear', 'lift'), set(features, 'cards', 'appearStagger', true), set(features, 'card', 'appearDelay', 1)]);
+    s = apply(s, [
+      set(features, 'card', 'appear', 'lift'),
+      set(features, 'cards', 'appearStagger', true),
+      set(features, 'card', 'appearDelay', 1)
+    ]);
     const files = generateProject(s);
     expect(files.get(defFile(s.components[features.id]))).toMatch(/data-appear="lift" data-appear-delay="1" data-appear-stagger=/);
     // SoImage puts the delay on the image inside its frame, beside its entrance, where the observer watches it.
@@ -221,7 +283,9 @@ describe('direction and delay in the generated site', () => {
     s = apply(s, [set({ kind: 'component', id: wrapDef }, inner, 'appearDelay', 2)]);
     expect(designModifiers(s, s.components[wrapDef])).toEqual({ delay: 2 });
     const files = generateProject(s);
-    expect(files.get(defFile(s.components[wrapDef]))).toMatch(/so_appear_from=\{so_appear_from\}\s+so_appear_delay=\{so_appear_delay \?\? 2\}/);
+    expect(files.get(defFile(s.components[wrapDef]))).toMatch(
+      /so_appear_from=\{so_appear_from\}\s+so_appear_delay=\{so_appear_delay \?\? 2\}/
+    );
     compiles(files);
   });
 });
@@ -229,7 +293,11 @@ describe('direction and delay in the generated site', () => {
 describe('direction and delay through structural edits', () => {
   it('moves a container’s direction and delay to its placement when it becomes a component', () => {
     let { s, stack } = withStack();
-    s = apply(s, [set(owner(s), stack, 'appear', 'lift'), set(owner(s), stack, 'appearFrom', 'above'), set(owner(s), stack, 'appearDelay', 2)]);
+    s = apply(s, [
+      set(owner(s), stack, 'appear', 'lift'),
+      set(owner(s), stack, 'appearFrom', 'above'),
+      set(owner(s), stack, 'appearDelay', 2)
+    ]);
     const r = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: stack, name: 'Hours card' }]);
     const def = r.state.components[r.results[0].definitionId as string];
     const root = def.tree!.nodes[def.tree!.rootIds[0]];
@@ -241,7 +309,11 @@ describe('direction and delay through structural edits', () => {
     let { s } = fresh();
     const placed = section(s, 'project.sequence');
     s = apply(s, [{ type: 'component.makeUnique', owner: owner(s), nodeId: placed.id, name: 'Sequence copy' }]);
-    s = apply(s, [set(owner(s), placed.id, 'appear', 'lift'), set(owner(s), placed.id, 'appearFrom', 'above'), set(owner(s), placed.id, 'appearDelay', 3)]);
+    s = apply(s, [
+      set(owner(s), placed.id, 'appear', 'lift'),
+      set(owner(s), placed.id, 'appearFrom', 'above'),
+      set(owner(s), placed.id, 'appearDelay', 3)
+    ]);
     const c = applyOperations(s, [{ type: 'component.convertToCode', owner: owner(s), nodeId: placed.id, name: 'Sequence code' }]);
     const code = c.state.components[c.results[0].definitionId as string];
     expect(code.source).toMatch(/<section [^>]*data-appear="lift" data-appear-from="above" data-appear-delay="3"/);
@@ -264,8 +336,11 @@ describe('the observer and its rules', () => {
   it('adds a lift from above and a step rule for every wait up to the cap, only for motion on screens', () => {
     const APPEAR_CSS = appearCss();
     expect(APPEAR_CSS).toContain('@keyframes so-appear-drop { from { transform: translateY(-1.25rem); } }');
-    expect(APPEAR_CSS).toMatch(/\[data-appear="lift"\]\[data-appear-from="above"\]\[data-appear-state="running"\]:not\(:focus-within\) \{ animation-name: so-appear-fade, so-appear-drop; \}/);
-    for (const step of [1, 2, 3, 4, 5, 6]) expect(APPEAR_CSS).toContain(`[data-appear-step="${step}"] { animation-delay: calc(var(--so-appear-step) * ${step}); }`);
+    expect(APPEAR_CSS).toMatch(
+      /\[data-appear="lift"\]\[data-appear-from="above"\]\[data-appear-state="running"\]:not\(:focus-within\) \{ animation-name: so-appear-fade, so-appear-drop; \}/
+    );
+    for (const step of [1, 2, 3, 4, 5, 6])
+      expect(APPEAR_CSS).toContain(`[data-appear-step="${step}"] { animation-delay: calc(var(--so-appear-step) * ${step}); }`);
     expect(APPEAR_CSS).not.toContain('[data-appear-step="7"]');
     const outside = APPEAR_CSS.replace(/@media screen and \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/, '');
     expect(outside).not.toMatch(/\[data-appear/);
@@ -284,7 +359,10 @@ describe('the AI’s fields', () => {
     expect(issues).toEqual([]);
     expect(ops).toEqual([set(owner(s), placed.id, 'appearFrom', 'above'), set(owner(s), placed.id, 'appearDelay', 2)]);
     // "" follows the design again; a value out of range is reported at its field.
-    expect(placementOps(owner(s), placed.id, { appearFrom: '', appearDelay: '' }, fields, '', issues, placed)).toEqual([set(owner(s), placed.id, 'appearFrom', null), set(owner(s), placed.id, 'appearDelay', null)]);
+    expect(placementOps(owner(s), placed.id, { appearFrom: '', appearDelay: '' }, fields, '', issues, placed)).toEqual([
+      set(owner(s), placed.id, 'appearFrom', null),
+      set(owner(s), placed.id, 'appearDelay', null)
+    ]);
     placementOps(owner(s), placed.id, { appearFrom: 'left', appearDelay: '5' }, fields, 'p.', issues, placed);
     expect(issues.map((i) => i.field)).toEqual(['p.appearFrom', 'p.appearDelay']);
     // Body text has no entrance to delay; a heading waits but never travels; an image waits.
@@ -301,4 +379,3 @@ describe('the AI’s fields', () => {
     expect(shell.get('appearDelay')).toMatch(/data-appear-delay=\{so_appear_delay\}/);
   });
 });
-

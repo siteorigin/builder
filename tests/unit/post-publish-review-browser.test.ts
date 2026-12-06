@@ -52,7 +52,7 @@ const ENTRY = [
   'window.so = {',
   // A change as it arrives from main: the whole project, a revision on.
   '  change: (ops) => flushSync(() => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, state: applyOperations(s.state, ops).state, revision: s.revision + 1 } }); }),',
-  "  draft: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.draft,",
+  '  draft: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.draft,',
   '  changeFirst: (ops) => { window.changeFirst = ops; },',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  batches: () => window.batches',
@@ -73,13 +73,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'post-publish-review',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -123,13 +128,20 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
   let page: Page;
   let errors: string[];
 
-  const mount = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), state);
-  const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
+  const mount = (state: ProjectState) =>
+    page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), state);
+  const so = <T>(fn: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([fn, args]) =>
+        (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])),
+      [fn, args] as const
+    ) as Promise<T>;
   const publish = () => page.getByRole('button', { name: 'Add to next publish', exact: true }).click();
   // Titled by what it holds: "as it is?" with a risk, the bar's own words with suggestions alone.
   const dialog = () => page.getByRole('dialog', { name: /^Add this post( as it is| to the next publish)\?$/ });
   const published = () => page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === false);
-  const said = (text: string) => page.waitForFunction((text) => (globalThis as unknown as { so: { toasts(): string[] } }).so.toasts().includes(text), text);
+  const said = (text: string) =>
+    page.waitForFunction((text) => (globalThis as unknown as { so: { toasts(): string[] } }).so.toasts().includes(text), text);
   const revisions = async () => (await so<Array<{ expectedRevision?: number }>>('batches')).map((b) => b.expectedRevision);
 
   beforeAll(async () => {
@@ -147,7 +159,10 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -207,8 +222,14 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
   it.each([
     ['the excerpt', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Written while it asked.' }]],
     // One finding stays as it was: what changed was reviewed all the same.
-    ['the excerpt, another finding unchanged', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Another summary.' }]],
-    ['the featured image, for one as well described', [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImage: 'img_bowls', featuredImageAlt: 'Bowls' }]],
+    [
+      'the excerpt, another finding unchanged',
+      [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Another summary.' }]
+    ],
+    [
+      'the featured image, for one as well described',
+      [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', featuredImage: 'img_bowls', featuredImageAlt: 'Bowls' }]
+    ],
     ['something else in the project', PAGE]
   ])('refuses to publish when %s changed while it asked', async (_, ops) => {
     await mount(site(UNDESCRIBED));

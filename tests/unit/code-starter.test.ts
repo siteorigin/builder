@@ -34,7 +34,11 @@ async function placedTwice() {
   const pageId = state.site.homePageId;
   const owner = { kind: 'page' as const, id: pageId };
   const names = (await codeContractNames(CODE_STARTER))!;
-  const made = applyOperations(state, [{ type: 'component.createCode', name: 'Starter', source: CODE_STARTER, properties: structuredClone(CODE_STARTER_PROPERTIES) }], { codeNames: () => names });
+  const made = applyOperations(
+    state,
+    [{ type: 'component.createCode', name: 'Starter', source: CODE_STARTER, properties: structuredClone(CODE_STARTER_PROPERTIES) }],
+    { codeNames: () => names }
+  );
   const definitionId = made.results[0].definitionId as string;
   state = made.state;
   const placed: string[] = [];
@@ -50,7 +54,15 @@ async function placedTwice() {
   state = applyOperations(
     state,
     placed.flatMap((nodeId, i) => [
-      { type: 'node.setStyle' as const, owner, nodeId, partId: 'root', scope: 'base' as const, property: 'paddingBlock', value: looks[i].padding },
+      {
+        type: 'node.setStyle' as const,
+        owner,
+        nodeId,
+        partId: 'root',
+        scope: 'base' as const,
+        property: 'paddingBlock',
+        value: looks[i].padding
+      },
       { type: 'node.setStyle' as const, owner, nodeId, partId: 'heading', scope: 'base' as const, property: 'color', value: looks[i].color }
     ])
   ).state;
@@ -78,7 +90,12 @@ async function renderHome(state: ProjectState, instrument: boolean) {
     mkdirSync(dirname(out), { recursive: true });
     let code = source;
     if (path.endsWith('.svelte')) {
-      const result = compile(instrument ? source : await withoutCodeMarkers(source), { filename: path, generate: 'server', runes: true, css: 'external' });
+      const result = compile(instrument ? source : await withoutCodeMarkers(source), {
+        filename: path,
+        generate: 'server',
+        runes: true,
+        css: 'external'
+      });
       code = result.js.code;
       if (result.css?.code) sheets.push(result.css.code);
     }
@@ -91,14 +108,21 @@ async function renderHome(state: ProjectState, instrument: boolean) {
         .replace(/^\s*import\s+['"][^'"]+\.css['"];?\s*$/gm, '')
     );
   }
-  const Page = (await import(/* @vite-ignore */ join(dir, `${pageFile(state.pages[state.site.homePageId])}.js`))).default as Component<Record<string, unknown>>;
+  const Page = (await import(/* @vite-ignore */ join(dir, `${pageFile(state.pages[state.site.homePageId])}.js`))).default as Component<
+    Record<string, unknown>
+  >;
   return { body: render(Page, { props: {} }).body, css: sheets.join('\n') };
 }
 
 describe('the New code component starter', () => {
   it('is what the New code component dialog opens with', async () => {
     // The renderer reads `window` as it loads, and sits outside the Node type-check project: loaded by path.
-    vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined, matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }), builder: { platform: 'test' } });
+    vi.stubGlobal('window', {
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
+      builder: { platform: 'test' }
+    });
     try {
       const path = '../../src/renderer/src/panels/SourceModal';
       const dialog = (await import(/* @vite-ignore */ path)) as { NewCodeComponentModal: () => ReactNode };
@@ -120,24 +144,30 @@ describe('the New code component starter', () => {
     it.each([
       ['the editor’s preview', true],
       ['the website', false]
-    ])('shows each placement’s own spacing and heading colour in %s', async (_, instrument) => {
-      const { state } = await placedTwice();
-      const page = await renderHome(state, instrument);
-      // The part's marker is the editor's: the website is built without it.
-      expect(page.body.includes('data-so-part="heading"')).toBe(instrument);
-      const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-      try {
-        const tab = await browser.newPage({ viewport: { width: 1200, height: 800 } });
-        await tab.setContent(`<!doctype html><html><head><style>${page.css}</style></head><body>${page.body}</body></html>`);
-        // A string, as the browser runs it: these tests compile without the DOM's types.
-        const shown = await tab.evaluate(`[...document.querySelectorAll('section.custom')].map((s) => ({ top: getComputedStyle(s).paddingTop, bottom: getComputedStyle(s).paddingBottom, color: getComputedStyle(s.querySelector('h2')).color }))`);
-        expect(shown).toEqual([
-          { top: '11px', bottom: '11px', color: 'rgb(170, 0, 0)' },
-          { top: '37px', bottom: '37px', color: 'rgb(0, 0, 187)' }
-        ]);
-      } finally {
-        await browser.close();
-      }
-    }, 30_000);
+    ])(
+      'shows each placement’s own spacing and heading colour in %s',
+      async (_, instrument) => {
+        const { state } = await placedTwice();
+        const page = await renderHome(state, instrument);
+        // The part's marker is the editor's: the website is built without it.
+        expect(page.body.includes('data-so-part="heading"')).toBe(instrument);
+        const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+        try {
+          const tab = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+          await tab.setContent(`<!doctype html><html><head><style>${page.css}</style></head><body>${page.body}</body></html>`);
+          // A string, as the browser runs it: these tests compile without the DOM's types.
+          const shown = await tab.evaluate(
+            `[...document.querySelectorAll('section.custom')].map((s) => ({ top: getComputedStyle(s).paddingTop, bottom: getComputedStyle(s).paddingBottom, color: getComputedStyle(s.querySelector('h2')).color }))`
+          );
+          expect(shown).toEqual([
+            { top: '11px', bottom: '11px', color: 'rgb(170, 0, 0)' },
+            { top: '37px', bottom: '37px', color: 'rgb(0, 0, 187)' }
+          ]);
+        } finally {
+          await browser.close();
+        }
+      },
+      30_000
+    );
   });
 });

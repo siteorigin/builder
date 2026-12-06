@@ -143,7 +143,11 @@ function questionsOf(m: Record<string, any>): Array<Record<string, any>> {
 }
 
 function questionView(q: Record<string, any>): QuestionView {
-  const images = Array.isArray(q.images) ? q.images.filter((i: unknown) => isRecord(i) && typeof i.assetId === 'string').map((i: Record<string, any>) => ({ assetId: i.assetId, name: str(i.name) })) : [];
+  const images = Array.isArray(q.images)
+    ? q.images
+        .filter((i: unknown) => isRecord(i) && typeof i.assetId === 'string')
+        .map((i: Record<string, any>) => ({ assetId: i.assetId, name: str(i.name) }))
+    : [];
   return {
     questionId: typeof q.id === 'string' ? q.id : null,
     text: str(q.text),
@@ -168,13 +172,20 @@ function resultView(r: Record<string, any>): ResultView {
 
 function modelView(m: unknown): RunView['model'] {
   if (!isRecord(m)) return null;
-  return { ...(typeof m.provider === 'string' ? { provider: m.provider } : {}), ...(typeof m.id === 'string' ? { id: m.id } : {}), ...(typeof m.label === 'string' ? { label: m.label } : {}) };
+  return {
+    ...(typeof m.provider === 'string' ? { provider: m.provider } : {}),
+    ...(typeof m.id === 'string' ? { id: m.id } : {}),
+    ...(typeof m.label === 'string' ? { label: m.label } : {})
+  };
 }
 
 /** A request's target as its context names it, in the words the chat shows under it. */
 function targetOf(ctx: Record<string, any> | undefined): string | undefined {
   if (!ctx) return undefined;
-  if (isRecord(ctx.component) && typeof ctx.component.name === 'string') return typeof ctx.selectionLabel === 'string' && ctx.selectionLabel ? `${ctx.component.name} → ${ctx.selectionLabel}` : ctx.component.name;
+  if (isRecord(ctx.component) && typeof ctx.component.name === 'string')
+    return typeof ctx.selectionLabel === 'string' && ctx.selectionLabel
+      ? `${ctx.component.name} → ${ctx.selectionLabel}`
+      : ctx.component.name;
   if (typeof ctx.selectionLabel === 'string' && ctx.selectionLabel) return ctx.selectionLabel;
   if (ctx.scope === 'site') return 'Whole site';
   return typeof ctx.pageTitle === 'string' && ctx.pageTitle ? ctx.pageTitle : undefined;
@@ -316,7 +327,12 @@ export class AssistantTracker {
         // A run first seen by its status takes its request when the request arrives.
         if (known && !known.view.userMessageId) {
           const ctx = isRecord(m.context) ? m.context : undefined;
-          Object.assign(known.view, { userMessageId: str(m.id) || null, request: str(m.text), mode: ctx?.mode === 'ask' ? 'ask' : known.view.mode, ...requestDetails(m) });
+          Object.assign(known.view, {
+            userMessageId: str(m.id) || null,
+            request: str(m.text),
+            mode: ctx?.mode === 'ask' ? 'ask' : known.view.mode,
+            ...requestDetails(m)
+          });
         } else if (runId && !known) {
           this.requests.set(runId, m);
           // A request whose run never showed is let go once there are too many to be one still starting.
@@ -332,18 +348,32 @@ export class AssistantTracker {
       }
       const run = this.run(id, conversationId, r.seq);
       const v = run.view;
-      const base = { seq: r.seq, at, conversationId: v.conversationId, runId: id, ...(runId && !conversationId && v.conversationId ? { detached: true as const } : {}) };
+      const base = {
+        seq: r.seq,
+        at,
+        conversationId: v.conversationId,
+        runId: id,
+        ...(runId && !conversationId && v.conversationId ? { detached: true as const } : {})
+      };
       if (base.detached) v.detached = true;
       if (!v.messageId) {
         v.messageId = str(m.id) || null;
-        const request = { messageId: v.userMessageId, text: v.request ?? '', mode: v.mode, ...(v.target ? { target: v.target } : {}), ...(v.page ? { page: v.page } : {}), ...(v.images ? { images: v.images } : {}) };
+        const request = {
+          messageId: v.userMessageId,
+          text: v.request ?? '',
+          mode: v.mode,
+          ...(v.target ? { target: v.target } : {}),
+          ...(v.page ? { page: v.page } : {}),
+          ...(v.images ? { images: v.images } : {})
+        };
         this.push({ ...base, messageId: v.messageId, type: 'run.started', request });
       }
       this.diff(run, m, base);
       run.last = m;
       // The whole turn, as it is now: whatever a gap hid of its questions and result is known again. A question still
       // unanswered in a turn with no result is one the run waits on, whether or not the status that said so was read.
-      if (v.gap && !v.result && !(v.status && TERMINAL.has(v.status)) && v.questions.some((q) => q.answer === undefined)) v.status = 'awaiting-input';
+      if (v.gap && !v.result && !(v.status && TERMINAL.has(v.status)) && v.questions.some((q) => q.answer === undefined))
+        v.status = 'awaiting-input';
       delete v.gap;
       this.settle(v);
       return;
@@ -351,7 +381,14 @@ export class AssistantTracker {
     if (!runId) return;
     const run = this.run(runId, conversationId, r.seq);
     const v = run.view;
-    const base = { seq: r.seq, at, conversationId: v.conversationId, runId, messageId: v.messageId, ...(!conversationId && v.conversationId ? { detached: true as const } : {}) };
+    const base = {
+      seq: r.seq,
+      at,
+      conversationId: v.conversationId,
+      runId,
+      messageId: v.messageId,
+      ...(!conversationId && v.conversationId ? { detached: true as const } : {})
+    };
     if (base.detached) v.detached = true;
     if (e.kind === 'status' && typeof e.status === 'string') {
       v.status = e.status;
@@ -367,18 +404,27 @@ export class AssistantTracker {
   private diff(run: Run, m: Record<string, any>, base: Pick<Entry, 'seq' | 'at' | 'conversationId' | 'runId' | 'detached'>) {
     const v = run.view;
     const prev = run.last ?? {};
-    const e = (x: Omit<Entry, 'seq' | 'at' | 'conversationId' | 'runId' | 'detached' | 'messageId'>) => this.push({ ...base, messageId: v.messageId, ...x });
+    const e = (x: Omit<Entry, 'seq' | 'at' | 'conversationId' | 'runId' | 'detached' | 'messageId'>) =>
+      this.push({ ...base, messageId: v.messageId, ...x });
     if (!prev.model && m.model) {
       v.model = modelView(m.model);
       if (v.model) e({ type: 'model', model: v.model });
     }
-    const before = new Map<string, Record<string, any>>((Array.isArray(prev.activities) ? prev.activities : []).filter(isRecord).map((a: Record<string, any>) => [str(a.id), a]));
+    const before = new Map<string, Record<string, any>>(
+      (Array.isArray(prev.activities) ? prev.activities : []).filter(isRecord).map((a: Record<string, any>) => [str(a.id), a])
+    );
     const steps: StepView[] = [];
     for (const a of Array.isArray(m.activities) ? m.activities.filter(isRecord) : []) {
-      const step: StepView = { id: str(a.id), label: str(a.label), status: str(a.status), ...(typeof a.detail === 'string' && a.detail ? { detail: a.detail } : {}) };
+      const step: StepView = {
+        id: str(a.id),
+        label: str(a.label),
+        status: str(a.status),
+        ...(typeof a.detail === 'string' && a.detail ? { detail: a.detail } : {})
+      };
       steps.push(step);
       const was = before.get(step.id);
-      if (!was || str(was.status) !== step.status || str(was.label) !== step.label || str(was.detail) !== (step.detail ?? '')) e({ type: 'step', step });
+      if (!was || str(was.status) !== step.status || str(was.label) !== step.label || str(was.detail) !== (step.detail ?? ''))
+        e({ type: 'step', step });
     }
     v.steps = steps;
     const asked = questionsOf(prev);
@@ -395,7 +441,14 @@ export class AssistantTracker {
         known.answer = q.answered;
         known.answeredSeq = base.seq;
         if (typeof q.answeredAssetId === 'string') known.answerAssetId = q.answeredAssetId;
-        e({ type: 'answer', answer: { questionId: view.questionId, text: q.answered, ...(typeof q.answeredAssetId === 'string' ? { assetId: q.answeredAssetId } : {}) } });
+        e({
+          type: 'answer',
+          answer: {
+            questionId: view.questionId,
+            text: q.answered,
+            ...(typeof q.answeredAssetId === 'string' ? { assetId: q.answeredAssetId } : {})
+          }
+        });
       }
     });
     // An empty text counts too: a run that stops at a limit clears what it was writing.
@@ -429,12 +482,19 @@ export class AssistantTracker {
   }
 
   /** The entries after `after` that match the filter, at most `limit` (all of one seq or none). */
-  read(opts: { after?: number; limit?: number; runId?: string; conversationId?: string } = {}): { entries: Entry[]; next: number; oldest: number; latest: number; missed: number } {
+  read(opts: { after?: number; limit?: number; runId?: string; conversationId?: string } = {}): {
+    entries: Entry[];
+    next: number;
+    oldest: number;
+    latest: number;
+    missed: number;
+  } {
     const after = opts.after ?? 0;
     const limit = opts.limit ?? 200;
     const oldest = this.oldest;
     // Journal events after the cursor whose entries are no longer kept, and those the journal dropped unread.
-    let missed = this.droppedSeqs.filter((x) => x > after).length + this.droppedGaps.filter((g) => g.seq > after).reduce((n, g) => n + g.missed, 0);
+    let missed =
+      this.droppedSeqs.filter((x) => x > after).length + this.droppedGaps.filter((g) => g.seq > after).reduce((n, g) => n + g.missed, 0);
     const out: Entry[] = [];
     let next = after;
     for (const e of this.entries) {
@@ -461,9 +521,11 @@ export class AssistantTracker {
 
   /** Every run kept, oldest first, optionally only one conversation's. */
   runViews(conversationId?: string): RunView[] {
-    return [...this.runs.values()].map((r) => r.view).filter((v) => !conversationId || v.conversationId === conversationId).map((v) => structuredClone(v));
+    return [...this.runs.values()]
+      .map((r) => r.view)
+      .filter((v) => !conversationId || v.conversationId === conversationId)
+      .map((v) => structuredClone(v));
   }
-
 }
 
 /** What a request message was about (its target, as the chat captions it) and the images sent with it. */
@@ -471,7 +533,9 @@ export function requestDetails(m: Record<string, any>): { target?: string; page?
   const ctx = isRecord(m.context) ? m.context : undefined;
   const target = targetOf(ctx);
   const page = typeof ctx?.pageTitle === 'string' && ctx.pageTitle ? ctx.pageTitle : undefined;
-  const images = Array.isArray(m.images) ? m.images.filter((i: unknown) => isRecord(i) && typeof i.assetId === 'string').map((i: Record<string, any>) => i.assetId as string) : [];
+  const images = Array.isArray(m.images)
+    ? m.images.filter((i: unknown) => isRecord(i) && typeof i.assetId === 'string').map((i: Record<string, any>) => i.assetId as string)
+    : [];
   return { ...(target ? { target } : {}), ...(page ? { page } : {}), ...(images.length ? { images } : {}) };
 }
 
@@ -483,7 +547,8 @@ export function requestDetails(m: Record<string, any>): { target?: string; page?
 export function settledState(run: RunView, after?: number): { reason: 'terminal' | 'input' } | null {
   if (run.state === 'terminal') return { reason: 'terminal' };
   // After a gap, the question it shows may already be answered: it waits for the run's next turn update.
-  if (run.state === 'input' && run.question && !run.gap && (after === undefined || run.question.askedSeq > after)) return { reason: 'input' };
+  if (run.state === 'input' && run.question && !run.gap && (after === undefined || run.question.askedSeq > after))
+    return { reason: 'input' };
   return null;
 }
 
@@ -508,7 +573,16 @@ export interface ShownMessage {
   /** Questions asked during it, with the answers, as the turn shows them. */
   answers?: Array<{ question: string; answer: string | null; images?: string[] }>;
   /** The finished turn's card, or for a turn that only answered, its reply (`reply`: no card, the outcome on the line under it). */
-  result?: { status: string; heading: string; qualifiers?: string; summary: string; standing?: string; changes?: string[]; buttons: string[]; reply?: true };
+  result?: {
+    status: string;
+    heading: string;
+    qualifiers?: string;
+    summary: string;
+    standing?: string;
+    changes?: string[];
+    buttons: string[];
+    reply?: true;
+  };
   /** The model it went to, as shown under it. */
   model?: string;
 }
@@ -520,12 +594,30 @@ export interface ShownChat {
   title: string | null;
   messages: ShownMessage[];
   /** The question waiting above the composer. */
-  question: { runId: string | null; messageId: string | null; questionId: string | null; text: string; scopeNote?: string; hint?: string; choices: string[]; images: string[] } | null;
+  question: {
+    runId: string | null;
+    messageId: string | null;
+    questionId: string | null;
+    text: string;
+    scopeNote?: string;
+    hint?: string;
+    choices: string[];
+    images: string[];
+  } | null;
   /** The live run's strip: its phase, what it is about, the model, and its Stop button. */
   run: { runId: string | null; phase: string; target?: string; model?: string; stop?: string } | null;
   /** The composer: what the next message does, the scope chip, the text in it and the images attached. Display text
    *  goes under names of its own, never a protocol word (mode, scope), so a credential in it is always scrubbed. */
-  composer: { present: boolean; answering: boolean; placeholder: string | null; value: string; modeLabel?: string; scopeLabel?: string; images: string[]; send?: { label: string; disabled: boolean } } | null;
+  composer: {
+    present: boolean;
+    answering: boolean;
+    placeholder: string | null;
+    value: string;
+    modeLabel?: string;
+    scopeLabel?: string;
+    images: string[];
+    send?: { label: string; disabled: boolean };
+  } | null;
   /** Notes and errors shown in or over the panel: notices beside the composer and toasts. */
   notices: Array<{ kind: string; text: string }>;
 }
@@ -537,15 +629,30 @@ export interface ShownChat {
 export function readChat(): ShownChat {
   // The test's own build has no DOM types: the page's objects are read untyped.
   const d = (globalThis as any).document;
-  const text = (el: any) => String(el?.innerText ?? el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const text = (el: any) =>
+    String(el?.innerText ?? el?.textContent ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
   const visible = (el: any) => !!el && (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : !!el.offsetParent);
   const all = (root: any, sel: string): any[] => (root ? [...root.querySelectorAll(sel)] : []);
-  const assets = (root: any, sel: string): string[] => all(root, sel).map((c) => c.dataset.assetId ?? '').filter(Boolean);
+  const assets = (root: any, sel: string): string[] =>
+    all(root, sel)
+      .map((c) => c.dataset.assetId ?? '')
+      .filter(Boolean);
   const classes = (el: any): string[] => [...el.classList];
   const chat = d.querySelector('.chat');
   const notices = [
-    ...all(d, '.toast').filter(visible).map((t) => ({ kind: `toast ${classes(t).filter((c) => c !== 'toast').join(' ')}`.trim(), text: text(t) })),
-    ...all(chat, ':scope > .scope-note, .chat-not-ready').filter(visible).map((n) => ({ kind: classes(n).join(' '), text: text(n) }))
+    ...all(d, '.toast')
+      .filter(visible)
+      .map((t) => ({
+        kind: `toast ${classes(t)
+          .filter((c) => c !== 'toast')
+          .join(' ')}`.trim(),
+        text: text(t)
+      })),
+    ...all(chat, ':scope > .scope-note, .chat-not-ready')
+      .filter(visible)
+      .map((n) => ({ kind: classes(n).join(' '), text: text(n) }))
   ];
   if (!chat) return { visible: false, conversationId: null, title: null, messages: [], question: null, run: null, composer: null, notices };
   const log = chat.querySelector('.chat-log');
@@ -554,15 +661,29 @@ export function readChat(): ShownChat {
     const images = assets(el, '.image-chip');
     if (el.classList.contains('msg-user')) {
       // The request's own words are the text directly in it; its caption and images are elements of their own.
-      const own = [...el.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.textContent ?? '').join('').trim();
+      const own = [...el.childNodes]
+        .filter((n: any) => n.nodeType === 3)
+        .map((n: any) => n.textContent ?? '')
+        .join('')
+        .trim();
       const caption = text(el.querySelector(':scope > .ctx'));
-      messages.push({ messageId: el.dataset.messageId ?? null, role: 'user', text: own, ...(caption ? { caption } : {}), ...(images.length ? { images } : {}) });
+      messages.push({
+        messageId: el.dataset.messageId ?? null,
+        role: 'user',
+        text: own,
+        ...(caption ? { caption } : {}),
+        ...(images.length ? { images } : {})
+      });
       continue;
     }
     const answers = all(el, '.answered').map((a) => {
       const strong = a.querySelector('strong');
       const chips = assets(a, '.image-chip');
-      return { question: text(a.querySelector('.answered-q')), answer: strong ? text(strong) : null, ...(chips.length ? { images: chips } : {}) };
+      return {
+        question: text(a.querySelector('.answered-q')),
+        answer: strong ? text(strong) : null,
+        ...(chips.length ? { images: chips } : {})
+      };
     });
     const steps = all(el, ':scope > .activity-list .activity-text').map(text);
     const model = text(el.querySelector(':scope > .turn-model'));
@@ -594,7 +715,14 @@ export function readChat(): ShownChat {
     }
     // A turn that only answered has no card: its words lead, and its outcome is the line under them.
     const reply = card ? null : el.querySelector(':scope > .reply');
-    if (reply) m.result = { status: reply.dataset.status ?? '', heading: text(reply.querySelector('.reply-outcome-label')), summary: text(reply.querySelector('.reply-text')), buttons: [], reply: true };
+    if (reply)
+      m.result = {
+        status: reply.dataset.status ?? '',
+        heading: text(reply.querySelector('.reply-outcome-label')),
+        summary: text(reply.querySelector('.reply-text')),
+        buttons: [],
+        reply: true
+      };
     messages.push(m);
   }
   const card = chat.querySelector('.question-card');
@@ -653,7 +781,9 @@ export function readChat(): ShownChat {
 /** The turn a run shows as, in what the panel shows now: its request and its reply, or null when they are not shown. */
 export function shownTurn(chat: ShownChat, run: RunView): { visible: boolean; request: ShownMessage | null; reply: ShownMessage } | null {
   if (!run.conversationId || chat.conversationId !== run.conversationId) return null;
-  const reply = chat.messages.find((m) => m.role === 'assistant' && (m.runId === run.runId || (run.messageId !== null && m.messageId === run.messageId)));
+  const reply = chat.messages.find(
+    (m) => m.role === 'assistant' && (m.runId === run.runId || (run.messageId !== null && m.messageId === run.messageId))
+  );
   if (!reply) return null;
   const request = (run.userMessageId && chat.messages.find((m) => m.messageId === run.userMessageId)) || null;
   return { visible: chat.visible, request, reply };
@@ -690,7 +820,8 @@ export const SCENARIOS: Record<string, { summary: string; steps: (p: Record<stri
       if (!qs.length) throw new DriverError('BAD_REQUEST', 'The interview scenario takes "questions": a list of { question, choices }.');
       return [
         ...qs.map((q, i) => {
-          if (!isRecord(q) || typeof q.question !== 'string' || !q.question) throw new DriverError('BAD_REQUEST', `Question ${i + 1} needs "question": text.`);
+          if (!isRecord(q) || typeof q.question !== 'string' || !q.question)
+            throw new DriverError('BAD_REQUEST', `Question ${i + 1} needs "question": text.`);
           const choices = Array.isArray(q.choices) ? q.choices.filter((c): c is string => typeof c === 'string') : [];
           return { tool: 'request_clarification', args: { question: q.question, choices }, status: 'Asking' } as Step;
         }),
@@ -701,7 +832,8 @@ export const SCENARIOS: Record<string, { summary: string; steps: (p: Record<stri
   'edit-selection': {
     summary: 'Change the selected element’s content ({ props }), then finish: { summary }.',
     steps: (p) => {
-      if (!isRecord(p.props) || !Object.keys(p.props).length) throw new DriverError('BAD_REQUEST', 'The edit-selection scenario takes "props": the properties to change.');
+      if (!isRecord(p.props) || !Object.keys(p.props).length)
+        throw new DriverError('BAD_REQUEST', 'The edit-selection scenario takes "props": the properties to change.');
       return [
         { tool: 'update_selected_props', args: { props: p.props }, status: 'Editing the selection' },
         { tool: 'finish', args: { message: text(p, 'summary') }, status: 'Finishing' }
@@ -711,12 +843,16 @@ export const SCENARIOS: Record<string, { summary: string; steps: (p: Record<stri
   widen: {
     // The change after the question is what the author's answer decides: allowed, it lands; declined, the app refuses it
     // as a change outside the selection and the run finishes without it.
-    summary: 'Ask to change more than the selection ({ question }), then rename the site if given { siteName } (a change only an allowed wider scope can make), then finish: { then }.',
+    summary:
+      'Ask to change more than the selection ({ question }), then rename the site if given { siteName } (a change only an allowed wider scope can make), then finish: { then }.',
     steps: (p) => {
-      if (p.siteName !== undefined && (typeof p.siteName !== 'string' || !p.siteName.trim())) throw new DriverError('BAD_REQUEST', 'The widen scenario\'s "siteName" is text.');
+      if (p.siteName !== undefined && (typeof p.siteName !== 'string' || !p.siteName.trim()))
+        throw new DriverError('BAD_REQUEST', 'The widen scenario\'s "siteName" is text.');
       return [
         { tool: 'request_wider_scope', args: { question: text(p, 'question') }, status: 'Asking' },
-        ...(typeof p.siteName === 'string' ? [{ tool: 'update_site_brand', args: { siteName: p.siteName }, status: 'Renaming the site' } as Step] : []),
+        ...(typeof p.siteName === 'string'
+          ? [{ tool: 'update_site_brand', args: { siteName: p.siteName }, status: 'Renaming the site' } as Step]
+          : []),
         { tool: 'finish', args: { message: text(p, 'then') }, status: 'Finishing' }
       ];
     }
@@ -724,8 +860,16 @@ export const SCENARIOS: Record<string, { summary: string; steps: (p: Record<stri
   fail: {
     // The adapter sends a 400 or 422 again in another format and retries a 5xx, each taking the steps after it; a 409
     // it reports as it is, with the message.
-    summary: 'The provider refuses the request: { status } (default 409, reported as it is; a 400 or 422 is sent again in another format and a 5xx is retried, each taking a later step), { message }.',
-    steps: (p) => [{ error: { status: typeof p.status === 'number' ? p.status : 409, message: typeof p.message === 'string' ? p.message : 'The scripted provider refused the request.' } }]
+    summary:
+      'The provider refuses the request: { status } (default 409, reported as it is; a 400 or 422 is sent again in another format and a 5xx is retried, each taking a later step), { message }.',
+    steps: (p) => [
+      {
+        error: {
+          status: typeof p.status === 'number' ? p.status : 409,
+          message: typeof p.message === 'string' ? p.message : 'The scripted provider refused the request.'
+        }
+      }
+    ]
   }
 };
 
@@ -740,39 +884,70 @@ const STEP_KEYS = new Set(['tool', 'args', 'status', 'gate', 'delayMs', 'error']
 /** Check one step from the wire. */
 export function parseStep(v: unknown, i: number): Step {
   const where = `Step ${i + 1}`;
-  if (!isRecord(v)) throw new DriverError('BAD_REQUEST', `${where} is an object: { tool, args?, status?, gate?, delayMs? } or { error: { status, message? }, gate?, delayMs? }.`);
+  if (!isRecord(v))
+    throw new DriverError(
+      'BAD_REQUEST',
+      `${where} is an object: { tool, args?, status?, gate?, delayMs? } or { error: { status, message? }, gate?, delayMs? }.`
+    );
   for (const k of Object.keys(v)) if (!STEP_KEYS.has(k)) throw new DriverError('BAD_REQUEST', `${where} does not take "${k}".`);
-  if (v.gate !== undefined && (typeof v.gate !== 'string' || !/^[\w.-]{1,64}$/.test(v.gate))) throw new DriverError('BAD_REQUEST', `${where}: "gate" is a name of letters, digits, ".", "-" or "_".`);
-  if (v.delayMs !== undefined && (!Number.isInteger(v.delayMs) || (v.delayMs as number) < 0 || (v.delayMs as number) > 60_000)) throw new DriverError('BAD_REQUEST', `${where}: "delayMs" is a whole number from 0 to 60000.`);
-  const extra = { ...(v.gate !== undefined ? { gate: v.gate as string } : {}), ...(v.delayMs !== undefined ? { delayMs: v.delayMs as number } : {}) };
+  if (v.gate !== undefined && (typeof v.gate !== 'string' || !/^[\w.-]{1,64}$/.test(v.gate)))
+    throw new DriverError('BAD_REQUEST', `${where}: "gate" is a name of letters, digits, ".", "-" or "_".`);
+  if (v.delayMs !== undefined && (!Number.isInteger(v.delayMs) || (v.delayMs as number) < 0 || (v.delayMs as number) > 60_000))
+    throw new DriverError('BAD_REQUEST', `${where}: "delayMs" is a whole number from 0 to 60000.`);
+  const extra = {
+    ...(v.gate !== undefined ? { gate: v.gate as string } : {}),
+    ...(v.delayMs !== undefined ? { delayMs: v.delayMs as number } : {})
+  };
   if (v.error !== undefined) {
-    if (v.tool !== undefined || v.args !== undefined || v.status !== undefined) throw new DriverError('BAD_REQUEST', `${where} is a tool call or an error, not both.`);
+    if (v.tool !== undefined || v.args !== undefined || v.status !== undefined)
+      throw new DriverError('BAD_REQUEST', `${where} is a tool call or an error, not both.`);
     const err = v.error;
-    if (!isRecord(err) || !Number.isInteger(err.status) || (err.status as number) < 400 || (err.status as number) > 599) throw new DriverError('BAD_REQUEST', `${where}: "error" is { status: 400-599, message? }.`);
-    if (err.message !== undefined && typeof err.message !== 'string') throw new DriverError('BAD_REQUEST', `${where}: the error's "message" is text.`);
+    if (!isRecord(err) || !Number.isInteger(err.status) || (err.status as number) < 400 || (err.status as number) > 599)
+      throw new DriverError('BAD_REQUEST', `${where}: "error" is { status: 400-599, message? }.`);
+    if (err.message !== undefined && typeof err.message !== 'string')
+      throw new DriverError('BAD_REQUEST', `${where}: the error's "message" is text.`);
     return { error: { status: err.status as number, ...(typeof err.message === 'string' ? { message: err.message } : {}) }, ...extra };
   }
-  if (typeof v.tool !== 'string' || !/^[a-z][a-z0-9_.]{0,63}$/i.test(v.tool)) throw new DriverError('BAD_REQUEST', `${where} names its "tool" (such as "finish" or "request_clarification").`);
+  if (typeof v.tool !== 'string' || !/^[a-z][a-z0-9_.]{0,63}$/i.test(v.tool))
+    throw new DriverError('BAD_REQUEST', `${where} names its "tool" (such as "finish" or "request_clarification").`);
   if (v.args !== undefined && !isRecord(v.args)) throw new DriverError('BAD_REQUEST', `${where}: "args" is an object.`);
   if (v.status !== undefined && typeof v.status !== 'string') throw new DriverError('BAD_REQUEST', `${where}: "status" is text.`);
-  return { tool: v.tool, ...(v.args !== undefined ? { args: v.args as Record<string, unknown> } : {}), ...(typeof v.status === 'string' ? { status: v.status } : {}), ...extra };
+  return {
+    tool: v.tool,
+    ...(v.args !== undefined ? { args: v.args as Record<string, unknown> } : {}),
+    ...(typeof v.status === 'string' ? { status: v.status } : {}),
+    ...extra
+  };
 }
 
 /** Read `assistant.script`'s arguments into the steps they ask for. */
 export function parseScript(args: Record<string, unknown> | undefined): { steps: Step[]; mode: 'append' | 'replace'; scenario?: string } {
   const a = args ?? {};
-  for (const k of Object.keys(a)) if (!['scenario', 'params', 'steps', 'mode'].includes(k)) throw new DriverError('BAD_REQUEST', `assistant.script does not take "${k}".`);
-  if (a.mode !== undefined && a.mode !== 'append' && a.mode !== 'replace') throw new DriverError('BAD_REQUEST', '"mode" is "append" or "replace".');
+  for (const k of Object.keys(a))
+    if (!['scenario', 'params', 'steps', 'mode'].includes(k))
+      throw new DriverError('BAD_REQUEST', `assistant.script does not take "${k}".`);
+  if (a.mode !== undefined && a.mode !== 'append' && a.mode !== 'replace')
+    throw new DriverError('BAD_REQUEST', '"mode" is "append" or "replace".');
   const mode = (a.mode as 'append' | 'replace' | undefined) ?? 'append';
-  if ((a.scenario === undefined) === (a.steps === undefined)) throw new DriverError('BAD_REQUEST', `assistant.script takes a "scenario" (${Object.keys(SCENARIOS).join(', ')}) or "steps", one of them.`);
+  if ((a.scenario === undefined) === (a.steps === undefined))
+    throw new DriverError(
+      'BAD_REQUEST',
+      `assistant.script takes a "scenario" (${Object.keys(SCENARIOS).join(', ')}) or "steps", one of them.`
+    );
   if (a.scenario !== undefined) {
-    if (typeof a.scenario !== 'string' || !Object.hasOwn(SCENARIOS, a.scenario)) throw new DriverError('BAD_REQUEST', `There is no scenario "${String(a.scenario)}"; there are ${Object.keys(SCENARIOS).join(', ')}.`, { details: { scenarios: Object.fromEntries(Object.entries(SCENARIOS).map(([k, s]) => [k, s.summary])) } });
+    if (typeof a.scenario !== 'string' || !Object.hasOwn(SCENARIOS, a.scenario))
+      throw new DriverError(
+        'BAD_REQUEST',
+        `There is no scenario "${String(a.scenario)}"; there are ${Object.keys(SCENARIOS).join(', ')}.`,
+        { details: { scenarios: Object.fromEntries(Object.entries(SCENARIOS).map(([k, s]) => [k, s.summary])) } }
+      );
     if (a.params !== undefined && !isRecord(a.params)) throw new DriverError('BAD_REQUEST', '"params" is an object.');
     const steps = SCENARIOS[a.scenario].steps((a.params as Record<string, unknown>) ?? {});
     return { steps: steps.map((s, i) => parseStep(s, i)), mode, scenario: a.scenario };
   }
   if (a.params !== undefined) throw new DriverError('BAD_REQUEST', '"params" goes with a "scenario".');
-  if (!Array.isArray(a.steps) || !a.steps.length || a.steps.length > 100) throw new DriverError('BAD_REQUEST', '"steps" is a list of 1 to 100 steps.');
+  if (!Array.isArray(a.steps) || !a.steps.length || a.steps.length > 100)
+    throw new DriverError('BAD_REQUEST', '"steps" is a list of 1 to 100 steps.');
   return { steps: a.steps.map((s, i) => parseStep(s, i)), mode };
 }
 
@@ -931,7 +1106,12 @@ export function resolveArgs(args: unknown, req: Pick<MockRequest, 'body'>): unkn
 
 /** A step as the server sends it, for the request it answers. */
 export function replyFor(step: Step, req: Pick<MockRequest, 'body'>): MockReply {
-  if ('error' in step) return { status: step.error.status, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: { message: step.error.message ?? 'The scripted provider refused the request.' } }) };
+  if ('error' in step)
+    return {
+      status: step.error.status,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ error: { message: step.error.message ?? 'The scripted provider refused the request.' } })
+    };
   return envelopeReply(step.tool, resolveArgs(step.args, req), step.status ?? 'Working');
 }
 
@@ -993,7 +1173,12 @@ export class Script {
   }
 
   state(): ScriptState {
-    return { pending: this.queue.length, answered: this.answered, gates: [...this.gates.entries()].map(([name, g]) => ({ name, state: g.state })), errors: this.errors.slice(-20) };
+    return {
+      pending: this.queue.length,
+      answered: this.answered,
+      gates: [...this.gates.entries()].map(([name, g]) => ({ name, state: g.state })),
+      errors: this.errors.slice(-20)
+    };
   }
 
   /** The reply for the next request: the next step, resolved against the request, held at its gate. */
@@ -1001,7 +1186,12 @@ export class Script {
     const item = this.queue.shift();
     // A 409: the adapter tries a 400 or 422 again in another request format, and retries a 5xx, and either retry would
     // take the next step meant for later. A 409 it reports as it is, with this message.
-    if (!item) return { status: 409, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: { message: 'No scripted reply left' } }) };
+    if (!item)
+      return {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ error: { message: 'No scripted reply left' } })
+      };
     this.answered++;
     let reply: MockReply;
     try {
@@ -1043,12 +1233,16 @@ export class Script {
 // The journal, read in the app's main process
 // ---------------------------------------------------------------------------
 
-export type JournalCall = { op: 'read'; after: number; limit: number } | { op: 'limitTurns'; max: number | null; withinMs?: number } | { op: 'turns' };
+export type JournalCall =
+  { op: 'read'; after: number; limit: number } | { op: 'limitTurns'; max: number | null; withinMs?: number } | { op: 'turns' };
 
 /** Runs in the app's main process (app.evaluate): self-contained. */
 export function journalInMain(_electron: unknown, call: JournalCall): any {
   const journal = (globalThis as any)[Symbol.for('siteorigin.aiJournal')];
-  if (!journal) throw new Error('[not-installed] This build keeps no record of the assistant’s events: it predates them, or was not launched by a test. Rebuild it (npm run build).');
+  if (!journal)
+    throw new Error(
+      '[not-installed] This build keeps no record of the assistant’s events: it predates them, or was not launched by a test. Rebuild it (npm run build).'
+    );
   if (call.op === 'read') return journal.read(call.after, call.limit);
   if (call.op === 'limitTurns') return journal.limitTurns(call.max, call.withinMs);
   return journal.turns();
@@ -1079,10 +1273,15 @@ const KEY_VARS = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' } as
 
 /** Check `live`'s shape (what the request says). */
 export function parseLive(v: unknown): LiveArgs {
-  if (!isRecord(v)) throw new DriverError('BAD_REQUEST', '"live" is { provider: openai|anthropic|local, model?, baseURL?, maxTurns?, timeoutMs? }.');
-  for (const k of Object.keys(v)) if (!['provider', 'model', 'baseURL', 'maxTurns', 'timeoutMs'].includes(k)) throw new DriverError('BAD_REQUEST', `"live" does not take "${k}".`);
-  if (v.provider !== 'openai' && v.provider !== 'anthropic' && v.provider !== 'local') throw new DriverError('BAD_REQUEST', '"live.provider" is "openai", "anthropic" or "local".');
-  if (v.model !== undefined && (typeof v.model !== 'string' || !v.model.trim() || v.model.length > 200)) throw new DriverError('BAD_REQUEST', '"live.model" is a model name.');
+  if (!isRecord(v))
+    throw new DriverError('BAD_REQUEST', '"live" is { provider: openai|anthropic|local, model?, baseURL?, maxTurns?, timeoutMs? }.');
+  for (const k of Object.keys(v))
+    if (!['provider', 'model', 'baseURL', 'maxTurns', 'timeoutMs'].includes(k))
+      throw new DriverError('BAD_REQUEST', `"live" does not take "${k}".`);
+  if (v.provider !== 'openai' && v.provider !== 'anthropic' && v.provider !== 'local')
+    throw new DriverError('BAD_REQUEST', '"live.provider" is "openai", "anthropic" or "local".');
+  if (v.model !== undefined && (typeof v.model !== 'string' || !v.model.trim() || v.model.length > 200))
+    throw new DriverError('BAD_REQUEST', '"live.model" is a model name.');
   if (v.baseURL !== undefined) {
     if (v.provider !== 'local') throw new DriverError('BAD_REQUEST', '"live.baseURL" is for a local server.');
     let ok = false;
@@ -1093,10 +1292,19 @@ export function parseLive(v: unknown): LiveArgs {
     } catch {
       ok = false;
     }
-    if (!ok) throw new DriverError('BAD_REQUEST', '"live.baseURL" is the server\'s http(s) address, with no credentials, query or fragment.');
+    if (!ok)
+      throw new DriverError('BAD_REQUEST', '"live.baseURL" is the server\'s http(s) address, with no credentials, query or fragment.');
   } else if (v.provider === 'local') throw new DriverError('BAD_REQUEST', 'A local server needs "live.baseURL".');
-  if (v.maxTurns !== undefined && (!Number.isInteger(v.maxTurns) || (v.maxTurns as number) < 1 || (v.maxTurns as number) > LIVE_LIMITS.turns.max)) throw new DriverError('BAD_REQUEST', `"live.maxTurns" is a whole number from 1 to ${LIVE_LIMITS.turns.max}.`);
-  if (v.timeoutMs !== undefined && (!Number.isInteger(v.timeoutMs) || (v.timeoutMs as number) < 1000 || (v.timeoutMs as number) > LIVE_LIMITS.timeoutMs.max)) throw new DriverError('BAD_REQUEST', `"live.timeoutMs" is a whole number of milliseconds from 1000 to ${LIVE_LIMITS.timeoutMs.max}.`);
+  if (
+    v.maxTurns !== undefined &&
+    (!Number.isInteger(v.maxTurns) || (v.maxTurns as number) < 1 || (v.maxTurns as number) > LIVE_LIMITS.turns.max)
+  )
+    throw new DriverError('BAD_REQUEST', `"live.maxTurns" is a whole number from 1 to ${LIVE_LIMITS.turns.max}.`);
+  if (
+    v.timeoutMs !== undefined &&
+    (!Number.isInteger(v.timeoutMs) || (v.timeoutMs as number) < 1000 || (v.timeoutMs as number) > LIVE_LIMITS.timeoutMs.max)
+  )
+    throw new DriverError('BAD_REQUEST', `"live.timeoutMs" is a whole number of milliseconds from 1000 to ${LIVE_LIMITS.timeoutMs.max}.`);
   return v as unknown as LiveArgs;
 }
 
@@ -1116,7 +1324,12 @@ export interface LiveSetup {
  * only from the host's environment, never from a request.
  */
 export function liveSetup(live: LiveArgs, env: Record<string, string | undefined>): LiveSetup {
-  if (env[LIVE_OPT_IN] !== '1') throw new DriverError('BAD_REQUEST', `A configured provider costs money: the driver's own environment must also set ${LIVE_OPT_IN}=1.`, { details: { reason: 'not-opted-in' } });
+  if (env[LIVE_OPT_IN] !== '1')
+    throw new DriverError(
+      'BAD_REQUEST',
+      `A configured provider costs money: the driver's own environment must also set ${LIVE_OPT_IN}=1.`,
+      { details: { reason: 'not-opted-in' } }
+    );
   const setup: LiveSetup = {
     provider: live.provider,
     ...(live.model ? { model: live.model } : {}),
@@ -1127,7 +1340,10 @@ export function liveSetup(live: LiveArgs, env: Record<string, string | undefined
   if (live.provider !== 'local') {
     const name = KEY_VARS[live.provider];
     const key = env[name]?.trim();
-    if (!key) throw new DriverError('BAD_REQUEST', `A ${live.provider} session needs ${name} in the driver's environment.`, { details: { reason: 'no-key', variable: name } });
+    if (!key)
+      throw new DriverError('BAD_REQUEST', `A ${live.provider} session needs ${name} in the driver's environment.`, {
+        details: { reason: 'no-key', variable: name }
+      });
     setup.key = key;
   }
   return setup;
@@ -1135,7 +1351,10 @@ export function liveSetup(live: LiveArgs, env: Record<string, string | undefined
 
 /** The settings a live session gives the app. */
 export function liveSettings(s: LiveSetup): Record<string, unknown> {
-  if (s.provider === 'local') return { ai: { provider: 'local', ...(s.model ? { models: { local: s.model } } : {}), local: { baseURL: s.baseURL, allowRemote: false } } };
+  if (s.provider === 'local')
+    return {
+      ai: { provider: 'local', ...(s.model ? { models: { local: s.model } } : {}), local: { baseURL: s.baseURL, allowRemote: false } }
+    };
   return { ai: { provider: s.provider, ...(s.model ? { models: { [s.provider]: s.model } } : {}) } };
 }
 
@@ -1144,34 +1363,56 @@ export function liveSettings(s: LiveSetup): Record<string, unknown> {
 // ---------------------------------------------------------------------------
 
 const cursor = (v: unknown, name: string) => {
-  if (v !== undefined && (!Number.isInteger(v) || (v as number) < 0)) throw new DriverError('BAD_REQUEST', `"${name}" is a cursor: a whole number from 0 (a reply's "next").`);
+  if (v !== undefined && (!Number.isInteger(v) || (v as number) < 0))
+    throw new DriverError('BAD_REQUEST', `"${name}" is a cursor: a whole number from 0 (a reply's "next").`);
   return v as number | undefined;
 };
 const id = (v: unknown, name: string) => {
-  if (v !== undefined && (typeof v !== 'string' || !v || v.length > 200)) throw new DriverError('BAD_REQUEST', `"${name}" is an ID from an observation.`);
+  if (v !== undefined && (typeof v !== 'string' || !v || v.length > 200))
+    throw new DriverError('BAD_REQUEST', `"${name}" is an ID from an observation.`);
   return v as string | undefined;
 };
 
-export function parseObserveArgs(args: Record<string, unknown> | undefined): { after?: number; limit?: number; runId?: string; conversationId?: string } {
+export function parseObserveArgs(args: Record<string, unknown> | undefined): {
+  after?: number;
+  limit?: number;
+  runId?: string;
+  conversationId?: string;
+} {
   const a = args ?? {};
-  for (const k of Object.keys(a)) if (!['after', 'limit', 'runId', 'conversationId'].includes(k)) throw new DriverError('BAD_REQUEST', `assistant.observe does not take "${k}".`);
-  if (a.limit !== undefined && (!Number.isInteger(a.limit) || (a.limit as number) < 1 || (a.limit as number) > 1000)) throw new DriverError('BAD_REQUEST', '"limit" is a whole number from 1 to 1000.');
-  const out = { after: cursor(a.after, 'after'), limit: a.limit as number | undefined, runId: id(a.runId, 'runId'), conversationId: id(a.conversationId, 'conversationId') };
+  for (const k of Object.keys(a))
+    if (!['after', 'limit', 'runId', 'conversationId'].includes(k))
+      throw new DriverError('BAD_REQUEST', `assistant.observe does not take "${k}".`);
+  if (a.limit !== undefined && (!Number.isInteger(a.limit) || (a.limit as number) < 1 || (a.limit as number) > 1000))
+    throw new DriverError('BAD_REQUEST', '"limit" is a whole number from 1 to 1000.');
+  const out = {
+    after: cursor(a.after, 'after'),
+    limit: a.limit as number | undefined,
+    runId: id(a.runId, 'runId'),
+    conversationId: id(a.conversationId, 'conversationId')
+  };
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
 }
 
 export function parseWaitArgs(args: Record<string, unknown> | undefined): { runId: string; after?: number } {
   const a = args ?? {};
-  for (const k of Object.keys(a)) if (k !== 'runId' && k !== 'after') throw new DriverError('BAD_REQUEST', `assistant.wait does not take "${k}".`);
+  for (const k of Object.keys(a))
+    if (k !== 'runId' && k !== 'after') throw new DriverError('BAD_REQUEST', `assistant.wait does not take "${k}".`);
   const runId = id(a.runId, 'runId');
-  if (!runId) throw new DriverError('BAD_REQUEST', 'assistant.wait names its "runId" (from a run.started entry): it waits for that run only.');
+  if (!runId)
+    throw new DriverError('BAD_REQUEST', 'assistant.wait names its "runId" (from a run.started entry): it waits for that run only.');
   const after = cursor(a.after, 'after');
   return after === undefined ? { runId } : { runId, after };
 }
 
 /** Whether the panel shows a run where it now stands: its question waiting, or its finished card. */
 export function rendered(chat: ShownChat, run: RunView, reason: 'terminal' | 'input'): boolean {
-  if (reason === 'input') return !!run.question && chat.question?.runId === run.runId && (!run.question.questionId || chat.question.questionId === run.question.questionId);
+  if (reason === 'input')
+    return (
+      !!run.question &&
+      chat.question?.runId === run.runId &&
+      (!run.question.questionId || chat.question.questionId === run.question.questionId)
+    );
   return !!shownTurn(chat, run)?.reply.result;
 }
 
@@ -1186,9 +1427,59 @@ export async function writeLiveKey(profile: string, s: LiveSetup) {
 // ---------------------------------------------------------------------------
 
 /** Keys whose values are the app's own IDs or a fixed vocabulary: kept as they are when they look like one. */
-const KEPT_KEYS = new Set(['runId', 'conversationId', 'messageId', 'userMessageId', 'questionId', 'id', 'assetId', 'images', 'status', 'state', 'type', 'mode', 'reason', 'role', 'kind', 'phase', 'sessionState']);
+const KEPT_KEYS = new Set([
+  'runId',
+  'conversationId',
+  'messageId',
+  'userMessageId',
+  'questionId',
+  'id',
+  'assetId',
+  'images',
+  'status',
+  'state',
+  'type',
+  'mode',
+  'reason',
+  'role',
+  'kind',
+  'phase',
+  'sessionState'
+]);
 const APP_ID = /^[a-z]{1,8}_[a-z0-9]{4,40}$/;
-const VOCABULARY = new Set<string>([...TERMINAL_STATUSES, 'preparing', 'running', 'awaiting-input', 'validating', 'repairing', 'stopping', 'working', 'input', 'ending', 'terminal', 'edit', 'ask', 'user', 'assistant', 'run.started', 'text', 'step', 'question', 'answer', 'model', 'result', 'update', 'gap', 'done', 'error', 'ready', 'closing', 'closed', 'assistant.wait', 'assistant.observe']);
+const VOCABULARY = new Set<string>([
+  ...TERMINAL_STATUSES,
+  'preparing',
+  'running',
+  'awaiting-input',
+  'validating',
+  'repairing',
+  'stopping',
+  'working',
+  'input',
+  'ending',
+  'terminal',
+  'edit',
+  'ask',
+  'user',
+  'assistant',
+  'run.started',
+  'text',
+  'step',
+  'question',
+  'answer',
+  'model',
+  'result',
+  'update',
+  'gap',
+  'done',
+  'error',
+  'ready',
+  'closing',
+  'closed',
+  'assistant.wait',
+  'assistant.observe'
+]);
 
 /**
  * Every known credential replaced wherever it appears, except in an ID the app made or a word of the protocol, which

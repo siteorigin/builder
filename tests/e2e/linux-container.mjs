@@ -7,7 +7,13 @@ import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mj
 const WORK = '/tmp/so-linux';
 rmSync(WORK, { recursive: true, force: true });
 // SITEORIGIN_HEADLESS: the shipped app is started by path, where it does not see Playwright's loader (#494).
-const env = { HOME: '/tmp', PATH: '/usr/bin:/bin', DISPLAY: process.env.DISPLAY, SITEORIGIN_USER_DATA: `${WORK}/u`, SITEORIGIN_HEADLESS: '1' };
+const env = {
+  HOME: '/tmp',
+  PATH: '/usr/bin:/bin',
+  DISPLAY: process.env.DISPLAY,
+  SITEORIGIN_USER_DATA: `${WORK}/u`,
+  SITEORIGIN_HEADLESS: '1'
+};
 await assertHardened(process.env.APP_BIN);
 await startShipped(process.env.APP_BIN, { args: ['--no-sandbox'], env: { ...env, SITEORIGIN_USER_DATA: `${WORK}/u-shipped` } });
 const app = await electron.launch({
@@ -18,7 +24,10 @@ const app = await electron.launch({
 const win = await app.firstWindow();
 await win.waitForSelector('.welcome');
 const t0 = Date.now();
-const r = await win.evaluate((dir) => window.builder.projects.create({ name: 'Linux Test', parentDir: dir, starter: 'business', sampleImages: true }), `${WORK}/s`);
+const r = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Linux Test', parentDir: dir, starter: 'business', sampleImages: true }),
+  `${WORK}/s`
+);
 console.log('create', JSON.stringify(r), Date.now() - t0, 'ms');
 const frame = await (await win.waitForSelector('.frame-box iframe', { timeout: 120000 })).contentFrame();
 await frame.waitForSelector('h1', { timeout: 120000 });

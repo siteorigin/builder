@@ -49,7 +49,8 @@ export function externalLink(raw: unknown): ExternalLink | null {
     if (to === null || CONTROL.test(to)) return null;
     const list = to.split(',').map((a) => a.trim());
     if (!list.every((a) => EMAIL.test(a))) return null;
-    for (const [key, value] of u.searchParams) if (!MAIL_FIELDS.has(key.toLowerCase()) || (key.toLowerCase() === 'subject' && CONTROL.test(value))) return null;
+    for (const [key, value] of u.searchParams)
+      if (!MAIL_FIELDS.has(key.toLowerCase()) || (key.toLowerCase() === 'subject' && CONTROL.test(value))) return null;
     if (u.hash) return null;
     return { href: u.href, kind: 'email', target: list.join(', ') };
   }

@@ -65,7 +65,18 @@ async function shot(state, verify, themes = BOTH) {
     await pause(300);
     await win.mouse.move(4, 4);
     if (!(await verify().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render; refusing to write`);
-    const blank = () => win.evaluate(() => [...document.querySelectorAll('.entry-list img')].filter((i) => i.getAttribute('src') && i.getClientRects().length && i.getBoundingClientRect().top < innerHeight && i.getBoundingClientRect().bottom > 0 && (!i.complete || !i.naturalWidth)).length);
+    const blank = () =>
+      win.evaluate(
+        () =>
+          [...document.querySelectorAll('.entry-list img')].filter(
+            (i) =>
+              i.getAttribute('src') &&
+              i.getClientRects().length &&
+              i.getBoundingClientRect().top < innerHeight &&
+              i.getBoundingClientRect().bottom > 0 &&
+              (!i.complete || !i.naturalWidth)
+          ).length
+      );
     await until(async () => (await blank()) === 0, `the pictures of "${state}"`, 8000).catch(() => undefined);
     if (await blank()) throw new Error(`state "${state}" (${theme}) has pictures that did not load; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
@@ -89,7 +100,10 @@ const apply = (operations, label = 'Seed') =>
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 // ---- A business site with sample pictures, and the Team members starter made from the Content tab ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -100,7 +114,12 @@ await pause(600);
 
 // The Team, empty: the designed empty state with its first-entry action.
 await until(() => list.locator('.entry-list-empty').isVisible(), 'the empty Team');
-await shot('team-empty', async () => (await list.locator('.entry-list-empty').getByRole('button', { name: 'Add the first team member' }).isVisible()) && (await list.locator('h2').innerText()) === 'Team');
+await shot(
+  'team-empty',
+  async () =>
+    (await list.locator('.entry-list-empty').getByRole('button', { name: 'Add the first team member' }).isVisible()) &&
+    (await list.locator('h2').innerText()) === 'Team'
+);
 
 const state = (await snapshot()).state;
 const pictures = Object.values(state.assets.assets).filter((a) => a.kind === 'image');
@@ -130,7 +149,11 @@ await apply(
 await until(async () => (await rows.count()) === people.length, 'the Team rows');
 
 // ---- 1440x900 ----
-await shot('team-list', async () => (await rows.count()) === people.length && (await list.locator('.entry-list-count').innerText()) === '7 team members · 2 drafts');
+await shot(
+  'team-list',
+  async () =>
+    (await rows.count()) === people.length && (await list.locator('.entry-list-count').innerText()) === '7 team members · 2 drafts'
+);
 
 const find = list.getByRole('textbox', { name: /Find team members/ });
 await find.fill('arch');
@@ -139,13 +162,24 @@ await find.fill('');
 await list.getByRole('radio', { name: /Drafts/ }).click();
 await shot('team-drafts', async () => (await rows.count()) === 2, LIGHT);
 await find.fill('zebra');
-await shot('team-nomatch', async () => (await list.locator('.entry-list-nomatch').isVisible()) && (await list.locator('.entry-list-nomatch').getByRole('button', { name: 'Clear find' }).isVisible()), BOTH);
+await shot(
+  'team-nomatch',
+  async () =>
+    (await list.locator('.entry-list-nomatch').isVisible()) &&
+    (await list.locator('.entry-list-nomatch').getByRole('button', { name: 'Clear find' }).isVisible()),
+  BOTH
+);
 // Nothing anywhere: Clear find keeps the Drafts filter.
 await list.locator('.entry-list-nomatch').getByRole('button', { name: 'Clear find' }).click();
 await until(async () => (await rows.count()) === 2 && (await find.inputValue()) === '', 'the find cleared, Drafts kept');
 // A find with matches under another status: the way back shows them, keeping the find.
 await find.fill('okafor');
-await shot('team-elsewhere', async () => (await list.locator('.entry-list-nomatch').isVisible()) && (await list.getByRole('button', { name: 'Show all matches' }).isVisible()), LIGHT);
+await shot(
+  'team-elsewhere',
+  async () =>
+    (await list.locator('.entry-list-nomatch').isVisible()) && (await list.getByRole('button', { name: 'Show all matches' }).isVisible()),
+  LIGHT
+);
 await list.getByRole('button', { name: 'Show all matches' }).click();
 await until(async () => (await rows.count()) === 1 && (await find.inputValue()) === 'okafor', 'All, the find kept');
 await find.fill('');
@@ -167,7 +201,11 @@ await rows.nth(1).focus();
 await win.keyboard.press('Enter');
 await until(() => win.locator('.post-crumb-entry').filter({ hasText: 'Ben Okafor' }).isVisible(), 'Ben Okafor opened from the keyboard');
 // Focus goes on to the opened entry's title, never left on the page's body.
-await until(() => win.evaluate(() => document.activeElement?.matches('.post-title-input') ?? false), 'focus on the opened entry’s title', 5000);
+await until(
+  () => win.evaluate(() => document.activeElement?.matches('.post-title-input') ?? false),
+  'focus on the opened entry’s title',
+  5000
+);
 // Back to the collection: the list again.
 await win.locator('.post-crumbs button', { hasText: 'Team' }).click();
 await until(async () => (await rows.count()) === people.length, 'the Team list again');
@@ -175,7 +213,11 @@ await until(async () => (await rows.count()) === people.length, 'the Team list a
 // ---- 1180x760 ----
 await setWindow(1180, 760);
 await pause(400);
-await shot('team-narrow', async () => (await rows.count()) === people.length && (await win.evaluate(() => document.documentElement.scrollWidth <= innerWidth)), BOTH);
+await shot(
+  'team-narrow',
+  async () => (await rows.count()) === people.length && (await win.evaluate(() => document.documentElement.scrollWidth <= innerWidth)),
+  BOTH
+);
 await setWindow(1440, 900);
 
 // ---- The blog: a dated list, newest first, with excerpts ----
@@ -207,12 +249,41 @@ async function showCollection(id, name) {
 }
 
 // ---- Many entries: 42 projects, some drafts, most with a cover ----
-const places = ['Harbour', 'Kauri', 'Northcote', 'Riverside', 'Te Atatū', 'Ōtaki', 'Mangere', 'Point Chevalier', 'Devonport', 'Grey Lynn', 'Ponsonby', 'Avondale', 'Onehunga', 'Titirangi'];
+const places = [
+  'Harbour',
+  'Kauri',
+  'Northcote',
+  'Riverside',
+  'Te Atatū',
+  'Ōtaki',
+  'Mangere',
+  'Point Chevalier',
+  'Devonport',
+  'Grey Lynn',
+  'Ponsonby',
+  'Avondale',
+  'Onehunga',
+  'Titirangi'
+];
 const kinds = ['Library', 'House', 'Community Hall', 'School Gymnasium', 'Townhouses', 'Boatshed Retrofit'];
 const clients = ['Harbour District Council', 'Private client', 'Kāinga Ora', 'Ministry of Education', 'Waterfront Trust'];
 await apply(
   [
-    { type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', singularName: 'Project', hasBody: true, pages: { detail: true, archive: true }, route: '/projects/', fields: { client: { type: 'string', label: 'Client', default: '' }, completed: { type: 'date', label: 'Completed', default: '' }, image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } } } },
+    {
+      type: 'collection.create',
+      collectionId: 'projects',
+      name: 'Projects',
+      kind: 'structured',
+      singularName: 'Project',
+      hasBody: true,
+      pages: { detail: true, archive: true },
+      route: '/projects/',
+      fields: {
+        client: { type: 'string', label: 'Client', default: '' },
+        completed: { type: 'date', label: 'Completed', default: '' },
+        image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } }
+      }
+    },
     ...Array.from({ length: 42 }, (_, i) => ({
       type: 'entry.create',
       collectionId: 'projects',
@@ -221,47 +292,139 @@ await apply(
       draft: i % 7 === 3,
       publishedAt: '2026-10-01',
       updatedAt: `2026-${String(11 - (i % 9)).padStart(2, '0')}-${String(1 + ((i * 5) % 27)).padStart(2, '0')}`,
-      values: { client: clients[i % clients.length], completed: `20${String(18 + (i % 8))}-0${1 + (i % 9)}-15`, ...(i % 5 === 4 ? {} : { image: { assetId: pictures[i % pictures.length].id, alt: 'Project photo' } }) }
+      values: {
+        client: clients[i % clients.length],
+        completed: `20${String(18 + (i % 8))}-0${1 + (i % 9)}-15`,
+        ...(i % 5 === 4 ? {} : { image: { assetId: pictures[i % pictures.length].id, alt: 'Project photo' } })
+      }
     }))
   ],
   'Add projects'
 );
 await showCollection('projects', 'Projects');
 await until(async () => (await rows.count()) === 42, 'the 42 project rows');
-await shot('many-list', async () => (await rows.count()) === 42 && (await list.locator('.entry-list-count').innerText()) === '42 projects · 6 drafts', BOTH);
+await shot(
+  'many-list',
+  async () => (await rows.count()) === 42 && (await list.locator('.entry-list-count').innerText()) === '42 projects · 6 drafts',
+  BOTH
+);
 // Scrolled into the middle: the find and filter stay in reach.
-await win.evaluate(() => { const el = document.querySelector('.post-writer:not([hidden]) .entry-list-scroll'); if (el) el.scrollTop = 1200; });
-await shot('many-scrolled', async () => (await win.evaluate(() => document.querySelector('.post-writer:not([hidden]) .entry-list-scroll')?.scrollTop ?? 0)) > 600 && (await list.getByRole('textbox', { name: /Find projects/ }).isVisible()), LIGHT);
-await win.evaluate(() => { const el = document.querySelector('.post-writer:not([hidden]) .entry-list-scroll'); if (el) el.scrollTop = 0; });
+await win.evaluate(() => {
+  const el = document.querySelector('.post-writer:not([hidden]) .entry-list-scroll');
+  if (el) el.scrollTop = 1200;
+});
+await shot(
+  'many-scrolled',
+  async () =>
+    (await win.evaluate(() => document.querySelector('.post-writer:not([hidden]) .entry-list-scroll')?.scrollTop ?? 0)) > 600 &&
+    (await list.getByRole('textbox', { name: /Find projects/ }).isVisible()),
+  LIGHT
+);
+await win.evaluate(() => {
+  const el = document.querySelector('.post-writer:not([hidden]) .entry-list-scroll');
+  if (el) el.scrollTop = 0;
+});
 await setWindow(1180, 760);
 await pause(400);
-await shot('many-narrow', async () => (await rows.count()) === 42 && (await win.evaluate(() => document.documentElement.scrollWidth <= innerWidth)), LIGHT);
+await shot(
+  'many-narrow',
+  async () => (await rows.count()) === 42 && (await win.evaluate(() => document.documentElement.scrollWidth <= innerWidth)),
+  LIGHT
+);
 await setWindow(1440, 900);
 
 // ---- Synced from an outside source: read-only, no New ----
 const feed = createServer((req, res) => {
-  const people = ['Rangi Parata', 'Sofia Brennan', 'Tomás Ortega', 'Wen Li', 'Yusuf Demir'].map((headline, i) => ({ uuid: `adv-${i}`, headline }));
+  const people = ['Rangi Parata', 'Sofia Brennan', 'Tomás Ortega', 'Wen Li', 'Yusuf Demir'].map((headline, i) => ({
+    uuid: `adv-${i}`,
+    headline
+  }));
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ data: people }));
 });
 await new Promise((r) => feed.listen(0, '127.0.0.1', r));
 const feedUrl = `http://127.0.0.1:${feed.address().port}/v1/advisors`;
-await apply([{ type: 'collection.create', collectionId: 'advisors', name: 'Advisors', singularName: 'Advisor', kind: 'structured', hasBody: false, pages: { detail: false, archive: false } }], 'Add advisors');
+await apply(
+  [
+    {
+      type: 'collection.create',
+      collectionId: 'advisors',
+      name: 'Advisors',
+      singularName: 'Advisor',
+      kind: 'structured',
+      hasBody: false,
+      pages: { detail: false, archive: false }
+    }
+  ],
+  'Add advisors'
+);
 const opening = (await snapshot()).workspaceKey;
-const saved = await win.evaluate(({ url, opening }) => window.builder.project.saveSource({ sourceId: 'advisors', name: 'Advisors feed', adapter: 'rest', collectionId: 'advisors', config: { url, itemsPath: 'data' }, mapping: { externalId: 'uuid', title: 'headline' } }, opening, null), { url: feedUrl, opening });
+const saved = await win.evaluate(
+  ({ url, opening }) =>
+    window.builder.project.saveSource(
+      {
+        sourceId: 'advisors',
+        name: 'Advisors feed',
+        adapter: 'rest',
+        collectionId: 'advisors',
+        config: { url, itemsPath: 'data' },
+        mapping: { externalId: 'uuid', title: 'headline' }
+      },
+      opening,
+      null
+    ),
+  { url: feedUrl, opening }
+);
 if (!saved?.ok) throw new Error(`could not save the advisors source: ${JSON.stringify(saved)}`);
 const synced = await win.evaluate((opening) => window.builder.project.syncSource('advisors', opening), opening);
 if (!synced?.ok) throw new Error(`could not sync the advisors source: ${JSON.stringify(synced)}`);
 await until(async () => Object.keys((await snapshot()).state.collections.advisors.entries).length === 5, 'the synced advisors');
 await showCollection('advisors', 'Advisors');
-await shot('synced-list', async () => (await rows.count()) === 5 && (await list.getByRole('button', { name: /New advisor/ }).count()) === 0, BOTH);
+await shot(
+  'synced-list',
+  async () => (await rows.count()) === 5 && (await list.getByRole('button', { name: /New advisor/ }).count()) === 0,
+  BOTH
+);
 
 // ---- Connected to a source that hasn't synced yet: empty, entries come from there ----
-await apply([{ type: 'collection.create', collectionId: 'events', name: 'Events', singularName: 'Event', kind: 'structured', hasBody: false, pages: { detail: false, archive: false } }], 'Add events');
-const linked = await win.evaluate(({ url, opening }) => window.builder.project.saveSource({ sourceId: 'events', name: 'Events feed', adapter: 'rest', collectionId: 'events', config: { url, itemsPath: 'data' }, mapping: { externalId: 'uuid', title: 'headline' } }, opening, null), { url: feedUrl.replace('advisors', 'events'), opening });
+await apply(
+  [
+    {
+      type: 'collection.create',
+      collectionId: 'events',
+      name: 'Events',
+      singularName: 'Event',
+      kind: 'structured',
+      hasBody: false,
+      pages: { detail: false, archive: false }
+    }
+  ],
+  'Add events'
+);
+const linked = await win.evaluate(
+  ({ url, opening }) =>
+    window.builder.project.saveSource(
+      {
+        sourceId: 'events',
+        name: 'Events feed',
+        adapter: 'rest',
+        collectionId: 'events',
+        config: { url, itemsPath: 'data' },
+        mapping: { externalId: 'uuid', title: 'headline' }
+      },
+      opening,
+      null
+    ),
+  { url: feedUrl.replace('advisors', 'events'), opening }
+);
 if (!linked?.ok) throw new Error(`could not save the events source: ${JSON.stringify(linked)}`);
 await showCollection('events', 'Events');
-await shot('source-empty', async () => (await list.locator('.entry-list-empty').isVisible()) && (await list.getByRole('button', { name: /New event/ }).count()) === 0, LIGHT);
+await shot(
+  'source-empty',
+  async () =>
+    (await list.locator('.entry-list-empty').isVisible()) && (await list.getByRole('button', { name: /New event/ }).count()) === 0,
+  LIGHT
+);
 feed.close();
 
 if (errors.length) throw new Error(`page errors: ${errors.join('; ')}`);

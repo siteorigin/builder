@@ -19,10 +19,27 @@
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
-import { SHOPIFY_DOMAIN_ENV, SHOPIFY_ENDPOINTS, SHOPIFY_ENV_NAMES, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyEndpointFile, shopifyEndpointText, type ShopifyEndpointsResult, type ShopifyEndpointsState } from '@shared/shopify-setup';
+import {
+  SHOPIFY_DOMAIN_ENV,
+  SHOPIFY_ENDPOINTS,
+  SHOPIFY_ENV_NAMES,
+  SHOPIFY_PRIVATE_TOKEN_ENV,
+  shopifyEndpointFile,
+  shopifyEndpointText,
+  type ShopifyEndpointsResult,
+  type ShopifyEndpointsState
+} from '@shared/shopify-setup';
 import { safeJoin } from './fsutil';
 import { lookPlain, routeTaken } from './endpoints';
-import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readEndpointEnvironment, readLocalEnvValue, readLocalEnvValues } from './endpoint-env';
+import {
+  changeEndpointVariable,
+  LocalEnvReferenceError,
+  localEnvOverride,
+  publicEnvAlias,
+  readEndpointEnvironment,
+  readLocalEnvValue,
+  readLocalEnvValues
+} from './endpoint-env';
 
 type Fence = (write: () => Promise<void>) => Promise<boolean>;
 
@@ -33,12 +50,21 @@ const inline: Fence = async (write) => {
 };
 
 /** Each endpoint's file, and whether it is there as it was installed, changed, or not there. */
-async function endpointFiles(dir: string): Promise<Array<{ endpoint: (typeof SHOPIFY_ENDPOINTS)[number]; file: string; is: 'installed' | 'changed' | 'missing' }>> {
+async function endpointFiles(
+  dir: string
+): Promise<Array<{ endpoint: (typeof SHOPIFY_ENDPOINTS)[number]; file: string; is: 'installed' | 'changed' | 'missing' }>> {
   const out = [];
   for (const endpoint of SHOPIFY_ENDPOINTS) {
     const file = shopifyEndpointFile(endpoint.route);
     const at = lookPlain(dir, file);
-    const is = at.kind === 'missing' ? 'missing' : at.kind === 'other' ? 'changed' : (await fs.readFile(at.abs, 'utf8').catch(() => null)) === shopifyEndpointText(endpoint) ? 'installed' : 'changed';
+    const is =
+      at.kind === 'missing'
+        ? 'missing'
+        : at.kind === 'other'
+          ? 'changed'
+          : (await fs.readFile(at.abs, 'utf8').catch(() => null)) === shopifyEndpointText(endpoint)
+            ? 'installed'
+            : 'changed';
     out.push({ endpoint, file, is } as const);
   }
   return out;
@@ -54,7 +80,11 @@ export async function shopifyEndpointsState(dir: string): Promise<ShopifyEndpoin
   out.domain = await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV).catch(() => null);
   // A private token is one the endpoints sign in with: an empty one, as they read it, is none.
   // One made from another variable is one; one that can't be read is said not to be.
-  if (out.local[SHOPIFY_PRIVATE_TOKEN_ENV]) out.local[SHOPIFY_PRIVATE_TOKEN_ENV] = await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV).then((v) => !!v?.trim(), (e: unknown) => e instanceof LocalEnvReferenceError);
+  if (out.local[SHOPIFY_PRIVATE_TOKEN_ENV])
+    out.local[SHOPIFY_PRIVATE_TOKEN_ENV] = await readLocalEnvValue(dir, SHOPIFY_PRIVATE_TOKEN_ENV).then(
+      (v) => !!v?.trim(),
+      (e: unknown) => e instanceof LocalEnvReferenceError
+    );
   return out;
 }
 
@@ -65,10 +95,12 @@ export async function shopifyEndpointsState(dir: string): Promise<ShopifyEndpoin
 async function privateTokenProblem(dir: string): Promise<string | null> {
   for (const name of SHOPIFY_ENV_NAMES) {
     const over = await localEnvOverride(dir, name);
-    if (over) return `${over} sets ${name} too, and the preview reads that value in place of the one in .env. Remove ${name} from ${over} first.`;
+    if (over)
+      return `${over} sets ${name} too, and the preview reads that value in place of the one in .env. Remove ${name} from ${over} first.`;
   }
   const alias = await publicEnvAlias(dir, SHOPIFY_PRIVATE_TOKEN_ENV);
-  if (alias) return `${alias} is made from ${SHOPIFY_PRIVATE_TOKEN_ENV}, and a public variable’s value is sent to browsers, so the private token is not set here. Remove ${alias} first.`;
+  if (alias)
+    return `${alias} is made from ${SHOPIFY_PRIVATE_TOKEN_ENV}, and a public variable’s value is sent to browsers, so the private token is not set here. Remove ${alias} first.`;
   return null;
 }
 
@@ -80,14 +112,22 @@ async function privateTokenProblem(dir: string): Promise<string | null> {
  * code (unless these endpoints, installed partway, declared them), or no room for two more names. Shared by Site
  * settings' install and the assistant's (#3222), which asks it again where nothing else writes.
  */
-export async function shopifyInstallPlan(dir: string): Promise<{ files: Awaited<ReturnType<typeof endpointFiles>>; declare: string[] } | { message: string }> {
+export async function shopifyInstallPlan(
+  dir: string
+): Promise<{ files: Awaited<ReturnType<typeof endpointFiles>>; declare: string[] } | { message: string }> {
   const env = await readEndpointEnvironment(dir);
-  if (env.declarations === 'own') return { message: `This project declares its variables itself (in its own src/env.js or src/env.ts), so the endpoints are not installed from here: declare ${SHOPIFY_DOMAIN_ENV} and ${SHOPIFY_PRIVATE_TOKEN_ENV} there first.` };
+  if (env.declarations === 'own')
+    return {
+      message: `This project declares its variables itself (in its own src/env.js or src/env.ts), so the endpoints are not installed from here: declare ${SHOPIFY_DOMAIN_ENV} and ${SHOPIFY_PRIVATE_TOKEN_ENV} there first.`
+    };
   const problem = await privateTokenProblem(dir);
   if (problem) return { message: problem };
   const files = await endpointFiles(dir);
   const changed = files.find((f) => f.is === 'changed');
-  if (changed) return { message: `${changed.file} is not the endpoint Site settings installs. Nothing was installed: remove it first, or keep your own endpoints.` };
+  if (changed)
+    return {
+      message: `${changed.file} is not the endpoint Site settings installs. Nothing was installed: remove it first, or keep your own endpoints.`
+    };
   for (const f of files.filter((x) => x.is === 'missing')) {
     const taken = await routeTaken(dir, f.endpoint.route);
     if (taken) return { message: `${taken} Nothing was installed: remove it first, or keep your own endpoints.` };
@@ -96,10 +136,14 @@ export async function shopifyInstallPlan(dir: string): Promise<{ files: Awaited<
   // endpoints (an install that stopped partway) are what declared them.
   const ours = files.some((f) => f.is === 'installed');
   const used = env.variables.filter((v) => SHOPIFY_ENV_NAMES.includes(v.name) && (v.declared || v.local)).map((v) => v.name);
-  if (used.length && !ours) return { message: `${used.join(' and ')} ${used.length > 1 ? 'are' : 'is'} already used by this project’s own code. Nothing was installed: rename ${used.length > 1 ? 'them' : 'it'} in API endpoints first, or keep your own endpoints.` };
+  if (used.length && !ours)
+    return {
+      message: `${used.join(' and ')} ${used.length > 1 ? 'are' : 'is'} already used by this project’s own code. Nothing was installed: rename ${used.length > 1 ? 'them' : 'it'} in API endpoints first, or keep your own endpoints.`
+    };
   const declared = env.variables.filter((v) => v.declared).map((v) => v.name);
   const declare = SHOPIFY_ENV_NAMES.filter((n) => !declared.includes(n));
-  if (declared.length + declare.length > MAX_ENV_NAMES) return { message: `A project can declare at most ${MAX_ENV_NAMES} variables here: remove one you no longer need first.` };
+  if (declared.length + declare.length > MAX_ENV_NAMES)
+    return { message: `A project can declare at most ${MAX_ENV_NAMES} variables here: remove one you no longer need first.` };
   return { files, declare };
 }
 
@@ -109,7 +153,11 @@ export async function shopifyInstallPlan(dir: string): Promise<{ files: Awaited<
  * installed, made only where nothing is; then a token kept for another store removed, the address, and the private
  * token when one is given (none given keeps one already there for this same store).
  */
-export async function installShopifyEndpoints(dir: string, opts: { domain: string; privateToken?: string }, fence: Fence): Promise<ShopifyEndpointsResult> {
+export async function installShopifyEndpoints(
+  dir: string,
+  opts: { domain: string; privateToken?: string },
+  fence: Fence
+): Promise<ShopifyEndpointsResult> {
   let outcome: ShopifyEndpointsResult | null = null;
   try {
     const wrote = await fence(async () => {
@@ -163,7 +211,11 @@ export async function installShopifyEndpoints(dir: string, opts: { domain: strin
     });
     if (!wrote) return { ok: false, message: 'The project can’t be changed here now.' };
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return { ok: false, message: 'An endpoint file turned up while the endpoints were being installed. Look at API endpoints, then install again.' };
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST')
+      return {
+        ok: false,
+        message: 'An endpoint file turned up while the endpoints were being installed. Look at API endpoints, then install again.'
+      };
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
   return outcome ?? { ok: false, message: 'The endpoints could not be installed.' };
@@ -174,20 +226,30 @@ export async function installShopifyEndpoints(dir: string, opts: { domain: strin
  * would read another value, or a public variable is made from it, as an install is, and where `.env` names a store
  * other than `domain`, the one the token was tested with.
  */
-export async function setShopifyPrivateToken(dir: string, opts: { domain: string; token: string | null }, fence: Fence): Promise<{ ok: true; changed: boolean } | { ok: false; message: string }> {
+export async function setShopifyPrivateToken(
+  dir: string,
+  opts: { domain: string; token: string | null },
+  fence: Fence
+): Promise<{ ok: true; changed: boolean } | { ok: false; message: string }> {
   const { token } = opts;
   let outcome: { ok: true; changed: boolean } | { ok: false; message: string } | null = null;
   try {
     const wrote = await fence(async () => {
       const env = await readEndpointEnvironment(dir);
-      if (!env.variables.some((v) => v.name === SHOPIFY_PRIVATE_TOKEN_ENV && v.declared) || !(await endpointFiles(dir)).some((f) => f.is === 'installed')) {
+      if (
+        !env.variables.some((v) => v.name === SHOPIFY_PRIVATE_TOKEN_ENV && v.declared) ||
+        !(await endpointFiles(dir)).some((f) => f.is === 'installed')
+      ) {
         outcome = { ok: false, message: 'Install the Shopify endpoints first: the private token is theirs.' };
         return;
       }
       // As the endpoints read it: an empty address names no store, and case and spaces around it don't count.
       const named = (await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV))?.trim().toLowerCase() || null;
       if (named !== null && named !== opts.domain) {
-        outcome = { ok: false, message: `The endpoints name another store in .env, so the token was not changed: install them again here to point them at ${opts.domain} first.` };
+        outcome = {
+          ok: false,
+          message: `The endpoints name another store in .env, so the token was not changed: install them again here to point them at ${opts.domain} first.`
+        };
         return;
       }
       const problem = token === null ? null : await privateTokenProblem(dir);
@@ -222,13 +284,20 @@ export async function setShopifyPrivateToken(dir: string, opts: { domain: string
  * private token kept for the store before is removed first, since it could never sign in at this one: whatever stops
  * between the two writes, the address never names a store its token is not for.
  */
-export async function setShopifyEndpointsStore(dir: string, opts: { domain: string }, fence: Fence): Promise<{ ok: true; tokenRemoved: boolean } | { ok: false; message: string }> {
+export async function setShopifyEndpointsStore(
+  dir: string,
+  opts: { domain: string },
+  fence: Fence
+): Promise<{ ok: true; tokenRemoved: boolean } | { ok: false; message: string }> {
   let outcome: { ok: true; tokenRemoved: boolean } | { ok: false; message: string } | null = null;
   try {
     const wrote = await fence(async () => {
       const env = await readEndpointEnvironment(dir);
       // Only the endpoints' own address: none installed, and the names are not theirs to change.
-      if (!env.variables.some((v) => v.name === SHOPIFY_DOMAIN_ENV && v.declared) || !(await endpointFiles(dir)).some((f) => f.is === 'installed')) {
+      if (
+        !env.variables.some((v) => v.name === SHOPIFY_DOMAIN_ENV && v.declared) ||
+        !(await endpointFiles(dir)).some((f) => f.is === 'installed')
+      ) {
         outcome = { ok: true, tokenRemoved: false };
         return;
       }
@@ -267,7 +336,10 @@ export async function removeShopifyEndpoints(dir: string, fence: Fence): Promise
       const files = await endpointFiles(dir);
       const changed = files.filter((f) => f.is === 'changed').map((f) => f.file);
       if (changed.length) {
-        outcome = { ok: false, message: `${changed.join(', ')} changed since it was installed and imports what the site makes only while it sells from a store. Remove it in API endpoints, or put it back as it was, then disconnect.` };
+        outcome = {
+          ok: false,
+          message: `${changed.join(', ')} changed since it was installed and imports what the site makes only while it sells from a store. Remove it in API endpoints, or put it back as it was, then disconnect.`
+        };
         return;
       }
       const installed = files.filter((f) => f.is === 'installed').map((f) => f.file);

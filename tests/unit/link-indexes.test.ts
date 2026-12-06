@@ -15,7 +15,10 @@ import { linkIndexes } from '../../src/renderer/src/lib/link-indexes';
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const blog = () => run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' });
 /** `s` with one page's fields changed, every other part of the state the very object it was. */
-const withPage = (s: ProjectState, id: string, fields: Record<string, unknown>): ProjectState => ({ ...s, pages: { ...s.pages, [id]: { ...s.pages[id], ...fields } } });
+const withPage = (s: ProjectState, id: string, fields: Record<string, unknown>): ProjectState => ({
+  ...s,
+  pages: { ...s.pages, [id]: { ...s.pages[id], ...fields } }
+});
 
 let walks = 0;
 countSiteEntryWalks(() => walks++);
@@ -56,7 +59,10 @@ describe('the link editors’ collection indexes', () => {
     expect(check(withPage(taken, other, { draft: true })).map((x) => x.id)).toEqual(['posts']);
     // The collection renamed and nothing else, against a lookup of the same pages and site: its collections alone.
     linkIndexes(s);
-    const renamed = { ...s, collections: { ...s.collections, posts: { ...s.collections.posts, settings: { ...s.collections.posts.settings, name: 'Journal' } } } };
+    const renamed = {
+      ...s,
+      collections: { ...s.collections, posts: { ...s.collections.posts, settings: { ...s.collections.posts.settings, name: 'Journal' } } }
+    };
     expect(check(renamed)).toEqual([{ id: 'posts', name: 'Journal', route }]);
     // Moved, as the author moves it.
     const moved = run(renamed, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });

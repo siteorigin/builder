@@ -12,7 +12,8 @@ import { postWorkspace, type PostRef } from './posts';
 export type CentreWorkspace = 'seo' | 'site' | 'posts';
 
 /** The workspace a sidebar list belongs to: SEO's, Site settings' and Posts' own, none for another list. */
-export const workspaceFor = (tab: string | null | undefined): CentreWorkspace | null => (tab === 'seo' || tab === 'site' || tab === 'posts' ? tab : null);
+export const workspaceFor = (tab: string | null | undefined): CentreWorkspace | null =>
+  tab === 'seo' || tab === 'site' || tab === 'posts' ? tab : null;
 
 /**
  * seo: the SEO view, over the canvas whatever it shows (a page, a post's preview), whether or not the sidebar shows its list.
@@ -21,7 +22,12 @@ export const workspaceFor = (tab: string | null | undefined): CentreWorkspace | 
  */
 export type Workspace = 'seo' | 'site' | 'write' | 'preview' | null;
 
-export function activeWorkspace(s: { workspace: string | null; postView: 'write' | 'preview'; mode: 'edit' | 'preview'; post: PostRef | null }): Workspace {
+export function activeWorkspace(s: {
+  workspace: string | null;
+  postView: 'write' | 'preview';
+  mode: 'edit' | 'preview';
+  post: PostRef | null;
+}): Workspace {
   return s.workspace === 'seo' || s.workspace === 'site' ? s.workspace : postWorkspace(s);
 }
 

@@ -3,16 +3,55 @@
  * property bindings. Every operation keeps instances consistent with the definition it changes.
  */
 import { parseAssetIcon } from '@shared/asset-icons';
-import type { Collection, ComponentDefinition, Comparison, EntryBinding, GraphNode, InstanceNode, ListItem, ListProp, NodeTree, ObjectProp, OwnerRef, ProjectState, PropSchema, ScalarPropSchema, SlotDef, StateAction, TableValue } from '@shared/types';
+import type {
+  Collection,
+  ComponentDefinition,
+  Comparison,
+  EntryBinding,
+  GraphNode,
+  InstanceNode,
+  ListItem,
+  ListProp,
+  NodeTree,
+  ObjectProp,
+  OwnerRef,
+  ProjectState,
+  PropSchema,
+  ScalarPropSchema,
+  SlotDef,
+  StateAction,
+  TableValue
+} from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
 import { isCalendarDate } from '@shared/dates';
-import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop, isStateRef, sameValueType, slotChildren } from '@shared/types';
+import {
+  repeatProp,
+  ELEMENT_ACTIONS,
+  ELEMENT_TAGS,
+  ICON_POSITIONS,
+  TEXT_TAGS,
+  conditionRef,
+  isBinding,
+  isBindingRef,
+  isEntryBinding,
+  isEntryListLoop,
+  isStateRef,
+  sameValueType,
+  slotChildren
+} from '@shared/types';
 import { rowFieldSchema } from '@shared/collection-rows';
 import { loopMembers, loopScope, type RowScope } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
 import { codeImports } from './code-imports';
-import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, entryRowsBindingProblem, isEntryDateField } from '@shared/entry-fields';
+import {
+  ENTRY_CONTENT_FIELDS,
+  entryChoiceProblem,
+  entryComparisonProblem,
+  entryFieldSchema,
+  entryRowsBindingProblem,
+  isEntryDateField
+} from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { entryListField, listBindingMap, listBindingProblem, mappedListProp } from '@shared/entry-list-binding';
 import type { Op } from '@shared/ops';
@@ -63,7 +102,11 @@ function own<T>(rec: Record<string, T> | undefined, key: string): T | undefined 
 
 function projectDef(state: ProjectState, id: string): ComponentDefinition {
   const def = own(state.components, id) ?? fail(`Component "${id}" does not exist.`);
-  if (def.owner !== 'project') throw new EngineError('SCOPE_MISMATCH', `"${def.name}" belongs to the theme. Fork it first with component.fork, then edit the returned project definition.`);
+  if (def.owner !== 'project')
+    throw new EngineError(
+      'SCOPE_MISMATCH',
+      `"${def.name}" belongs to the theme. Fork it first with component.fork, then edit the returned project definition.`
+    );
   return def;
 }
 
@@ -173,7 +216,10 @@ export function numberedName(taken: ReadonlySet<string>, name: string): string {
  * The one change that removes a component together with every placement of it (#1540): each placement that is not
  * inside another one being removed, then the component. `placements` counts every placement that goes, nested ones too.
  */
-export function removalWithPlacements(state: ProjectState, defId: string): { operations: Array<Op<'node.remove'> | Op<'component.remove'>>; placements: number } {
+export function removalWithPlacements(
+  state: ProjectState,
+  defId: string
+): { operations: Array<Op<'node.remove'> | Op<'component.remove'>>; placements: number } {
   const uses = instancesOf(state, defId);
   const operations: Array<Op<'node.remove'> | Op<'component.remove'>> = [];
   const byOwner = new Map<string, typeof uses>();
@@ -194,7 +240,10 @@ export function removalWithPlacements(state: ProjectState, defId: string): { ope
 export function componentRemove(state: ProjectState, op: Op<'component.remove'>): OpResult {
   const def = own(state.components, op.definitionId) ?? fail(`Component "${op.definitionId}" does not exist.`);
   const uses = instancesOf(state, def.id);
-  if (uses.length) fail(`"${def.name}" is used ${plural(uses.length, 'time')} (${[...new Set(uses.map((u) => u.label))].join(', ')}). Remove those uses first.`);
+  if (uses.length)
+    fail(
+      `"${def.name}" is used ${plural(uses.length, 'time')} (${[...new Set(uses.map((u) => u.label))].join(', ')}). Remove those uses first.`
+    );
   const dependents = dependentsOf(state, def.id);
   if (dependents.length) fail(`"${def.name}" is needed by ${dependents.map((d) => `"${d.name}"`).join(', ')}.`);
   // A storefront template (#3219): its pages go back to the default design.
@@ -232,10 +281,16 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
     if ('$prop' in b && b.$prop === name) {
       // A binding to one field of an object reads that field's schema.
       const bound = propBindingSchema({ [name]: schema }, b);
-      if (!bound) fail(`"${name}" is shown by ${describeNode(site.node)} through its field "${b.field}". Keep that field in an object property, or unbind it first.`);
+      if (!bound)
+        fail(
+          `"${name}" is shown by ${describeNode(site.node)} through its field "${b.field}". Keep that field in an object property, or unbind it first.`
+        );
       const nested = site.field === 'prop' ? state.components[(site.node as InstanceNode).definitionId]?.properties[site.prop!] : undefined;
       const ok = acceptedTypes(site.node, site.field as BindField, nested);
-      if (ok && !ok.includes(bound.type)) fail(`"${propBindingName(b)}" is shown by ${describeNode(site.node)} as its ${site.field === 'prop' ? site.prop : site.field}, which needs a ${ok.join(' or ')} property. Unbind it first.`);
+      if (ok && !ok.includes(bound.type))
+        fail(
+          `"${propBindingName(b)}" is shown by ${describeNode(site.node)} as its ${site.field === 'prop' ? site.prop : site.field}, which needs a ${ok.join(' or ')} property. Unbind it first.`
+        );
       const problem = bindingProblem(state, site, bound);
       if (problem) fail(`"${name}" cannot change this way: ${describeNode(site.node)} ${problem}`);
     }
@@ -245,7 +300,8 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       if (!f) fail(`List items of "${name}" are shown using the field "${b.$item}". Keep that field, or unbind it first.`);
       const nested = site.field === 'prop' ? state.components[(site.node as InstanceNode).definitionId]?.properties[site.prop!] : undefined;
       const ok = acceptedTypes(site.node, site.field as BindField, nested);
-      if (ok && !ok.includes(f.type)) fail(`The list field "${b.$item}" is shown by ${describeNode(site.node)}, which needs a ${ok.join(' or ')} field.`);
+      if (ok && !ok.includes(f.type))
+        fail(`The list field "${b.$item}" is shown by ${describeNode(site.node)}, which needs a ${ok.join(' or ')} field.`);
       const problem = bindingProblem(state, site, f);
       if (problem) fail(`The list field "${b.$item}" cannot change this way: ${describeNode(site.node)} ${problem}`);
     }
@@ -254,10 +310,16 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
   for (const site of bindingsChecked ? [] : styleBindingSites(def)) {
     if (site.prop !== name) continue;
     const problem = styleBindingProblem({ properties: { ...def.properties, [name]: schema } }, site.node, site.property, { $prop: name });
-    if (problem) fail(`"${name}" cannot change this way: ${styleSiteWords(site)} follows it. ${problem} Give that style a value of its own first.`);
+    if (problem)
+      fail(`"${name}" cannot change this way: ${styleSiteWords(site)} follows it. ${problem} Give that style a value of its own first.`);
   }
   // Changing the type of a property that has content keeps that content only where the conversion is lossless.
-  const lossless: Record<string, string[]> = { string: ['richtext', 'enum', 'number'], richtext: ['string'], enum: ['string'], number: ['string'] };
+  const lossless: Record<string, string[]> = {
+    string: ['richtext', 'enum', 'number'],
+    richtext: ['string'],
+    enum: ['string'],
+    number: ['string']
+  };
   // A token property that takes another group (or a Shopify property another kind) is as much a change of type: no value of the old one fits it.
   const retyped = prev && !sameValueType(prev, schema);
   const carried = movedTokenFields(prev, schema);
@@ -270,7 +332,9 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
     const defaults = new Set((schema.default as ListItem[]).map((it) => it.id));
     for (const entry of Object.values(node.itemOverrides ?? {})) {
       if (entry?.list !== name || !entry.items || typeof entry.items !== 'object' || Array.isArray(entry.items)) continue;
-      entry.items = Object.fromEntries(Object.entries(entry.items).map(([id, rs]) => [defaults.has(id) ? placedItemId(owner, node.id, id) : id, rs]));
+      entry.items = Object.fromEntries(
+        Object.entries(entry.items).map(([id, rs]) => [defaults.has(id) ? placedItemId(owner, node.id, id) : id, rs])
+      );
     }
     return placedDefaultItems(owner, node, schema.default);
   };
@@ -292,7 +356,10 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       // What arrives through the binding must never be empty where the property now requires a value.
       const source = from ?? bindingSource(state, owner, node, v, schema);
       const gap = source ? requiredGap(source, schema) : null;
-      if (gap) fail(`${label}: ${describeNode(node)} takes “${source!.label}” as “${schema.label}”: ${gap}. Make it required there first, or unbind it.`);
+      if (gap)
+        fail(
+          `${label}: ${describeNode(node)} takes “${source!.label}” as “${schema.label}”: ${gap}. Make it required there first, or unbind it.`
+        );
       continue;
     }
     // A value still at the old default (a list's copied items, or a theme placement's copy made unique) is kept where
@@ -308,7 +375,10 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       startOver();
       continue;
     }
-    if (!convertible) fail(`${label}: "${name}" has content that a ${typeName(schema)} property cannot keep. Remove the property and add it again to start over.`);
+    if (!convertible)
+      fail(
+        `${label}: "${name}" has content that a ${typeName(schema)} property cannot keep. Remove the property and add it again to start over.`
+      );
     try {
       // Rich text kept as a plain string keeps its words.
       const kept = retyped && prev!.type === 'richtext' && schema.type === 'string' ? richTextToPlain(toRichText(v)) : v;
@@ -331,7 +401,8 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
 }
 
 /** A property's type as a message names it: a token property takes one group's tokens and no other, a Shopify one products or collections. */
-const typeName = (schema: PropSchema | ScalarPropSchema) => (schema.type === 'token' ? `${schema.tokenGroup} token` : schema.type === 'shopify' ? `Shopify ${schema.bindingKind}` : schema.type);
+const typeName = (schema: PropSchema | ScalarPropSchema) =>
+  schema.type === 'token' ? `${schema.tokenGroup} token` : schema.type === 'shopify' ? `Shopify ${schema.bindingKind}` : schema.type;
 
 /**
  * Carries a placement's list items or object through a change of a field to or from a token or a Shopify product or collection, or to another token group or kind:
@@ -352,11 +423,14 @@ function movedTokenFields(prev: PropSchema | undefined, schema: PropSchema): (v:
   if (!moves.length) return kept;
   const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && !isBinding(v);
   // An object can start a field at a default of its own.
-  const start = (of: PropSchema, field: string, otherwise: unknown) => (of.type === 'object' && record(of.default) && Object.hasOwn(of.default, field) ? of.default[field] : otherwise);
+  const start = (of: PropSchema, field: string, otherwise: unknown) =>
+    of.type === 'object' && record(of.default) && Object.hasOwn(of.default, field) ? of.default[field] : otherwise;
   const move = (holder: unknown) => {
     if (!record(holder)) return holder;
     const out = { ...holder };
-    for (const m of moves) if (Object.hasOwn(out, m.field) && JSON.stringify(out[m.field]) === JSON.stringify(start(prev, m.field, m.was.default))) out[m.field] = clone(start(schema, m.field, m.now.default));
+    for (const m of moves)
+      if (Object.hasOwn(out, m.field) && JSON.stringify(out[m.field]) === JSON.stringify(start(prev, m.field, m.was.default)))
+        out[m.field] = clone(start(schema, m.field, m.now.default));
     return out;
   };
   return (v) => (Array.isArray(v) ? v.map(move) : move(v));
@@ -368,7 +442,10 @@ function movedTokenFields(prev: PropSchema | undefined, schema: PropSchema): (v:
  */
 function emptiedByChange(prev: PropSchema | undefined, schema: PropSchema, before: unknown, after: unknown, label: string): string | null {
   if (!prev) return null;
-  const row = (list: unknown, id: string) => (Array.isArray(list) ? (list as Array<Record<string, unknown> | null>).find((it) => !!it && typeof it === 'object' && it.id === id) : undefined);
+  const row = (list: unknown, id: string) =>
+    Array.isArray(list)
+      ? (list as Array<Record<string, unknown> | null>).find((it) => !!it && typeof it === 'object' && it.id === id)
+      : undefined;
   for (const p of requiredValueProblems(schema, after, label)) {
     let was: unknown;
     let wasSchema: PropSchema | ScalarPropSchema | undefined;
@@ -407,10 +484,13 @@ function enclosingRepeatProp(def: ComponentDefinition, nodeId: string): string |
 function removeProp(state: ProjectState, def: ComponentDefinition, name: string, bindingsChecked = false) {
   const sites = bindingsChecked ? [] : bindingSites(def).filter((s) => '$prop' in s.binding && s.binding.$prop === name);
   const filtering = sites.find((s) => s.field === 'filter');
-  if (filtering) fail(`"${name}" turns on the category filter of ${describeNode(filtering.node)}. Change the design without that filter first.`);
-  if (sites.length) fail(`"${name}" is still shown by ${sites.map((s) => describeNode(s.node)).join(', ')}. Unbind or remove those elements first.`);
+  if (filtering)
+    fail(`"${name}" turns on the category filter of ${describeNode(filtering.node)}. Change the design without that filter first.`);
+  if (sites.length)
+    fail(`"${name}" is still shown by ${sites.map((s) => describeNode(s.node)).join(', ')}. Unbind or remove those elements first.`);
   const styled = bindingsChecked ? [] : styleBindingSites(def).filter((s) => s.prop === name);
-  if (styled.length) fail(`"${name}" still paints ${[...new Set(styled.map(styleSiteWords))].join(', ')}. Give those styles values of their own first.`);
+  if (styled.length)
+    fail(`"${name}" still paints ${[...new Set(styled.map(styleSiteWords))].join(', ')}. Give those styles values of their own first.`);
   delete def.properties[name];
   for (const { node } of instancesOf(state, def.id)) {
     delete node.props[name];
@@ -486,7 +566,13 @@ export function setPropDefault(state: ProjectState, op: Op<'component.setPropDef
   }
   if (op.value === undefined) fail(`${label}: setPropDefault needs the new default as its value.`);
   // An object's default can change one field at a time; the fields left out keep theirs.
-  (schema as { default: unknown }).default = normalizeDefault(schema, op.value, state, label, schema.type === 'object' ? schema.default : undefined);
+  (schema as { default: unknown }).default = normalizeDefault(
+    schema,
+    op.value,
+    state,
+    label,
+    schema.type === 'object' ? schema.default : undefined
+  );
   return {};
 }
 
@@ -539,7 +625,9 @@ function moveProps(state: ProjectState, def: ComponentDefinition, renames: PropR
   for (const { node } of instancesOf(state, def.id)) {
     move(node.props);
     // One item's styles name the list they were set for: a renamed list keeps them.
-    for (const entry of Object.values(node.itemOverrides ?? {})) if (entry && typeof entry === 'object' && typeof entry.list === 'string' && renamed.has(entry.list)) entry.list = renamed.get(entry.list)!;
+    for (const entry of Object.values(node.itemOverrides ?? {}))
+      if (entry && typeof entry === 'object' && typeof entry.list === 'string' && renamed.has(entry.list))
+        entry.list = renamed.get(entry.list)!;
     // A brand text kept through renames is the old property's: the one now under its name starts afresh.
     for (const r of renames) {
       releaseKept(node, r.from);
@@ -557,13 +645,20 @@ function moveProps(state: ProjectState, def: ComponentDefinition, renames: PropR
  * instead of being removed. `bindingsChecked`: the design in place has had every binding checked against `raw` already,
  * so only the placements' content is moved and checked here.
  */
-export function replaceProperties(state: ProjectState, def: ComponentDefinition, raw: Record<string, unknown>, renames: PropRename[] = [], { bindingsChecked = false } = {}) {
+export function replaceProperties(
+  state: ProjectState,
+  def: ComponentDefinition,
+  raw: Record<string, unknown>,
+  renames: PropRename[] = [],
+  { bindingsChecked = false } = {}
+) {
   const next = normalizeProperties(raw, state);
   checkRenames(def, next, renames);
   const from = new Set(renames.map((r) => r.from));
   const to = new Set(renames.map((r) => r.to));
   // Removed: a stored property the new schema leaves out, or whose name a renamed one takes over.
-  for (const name of Object.keys(def.properties)) if (!from.has(name) && (!Object.hasOwn(next, name) || to.has(name))) removeProp(state, def, name, bindingsChecked);
+  for (const name of Object.keys(def.properties))
+    if (!from.has(name) && (!Object.hasOwn(next, name) || to.has(name))) removeProp(state, def, name, bindingsChecked);
   if (renames.length) moveProps(state, def, renames);
   // Each property then takes its new schema, checked against the content it moved with.
   const ordered: Record<string, PropSchema> = {};
@@ -616,12 +711,21 @@ export function setPart(state: ProjectState, op: Op<'component.setPart'>): OpRes
   } else controls = prev && prev.nodeId === op.nodeId ? prev.styleControls : node ? styleSetFor(node) : undefined;
   // A code component's part keeps the list its code repeats it over (see declareCodeNames).
   const list = def.kind === 'code' && prev ? prev.list : undefined;
-  def.parts[op.partId] = { nodeId: op.nodeId, label: op.label.trim(), ...(controls ? { styleControls: controls } : {}), ...(list !== undefined ? { list } : {}) };
+  def.parts[op.partId] = {
+    nodeId: op.nodeId,
+    label: op.label.trim(),
+    ...(controls ? { styleControls: controls } : {}),
+    ...(list !== undefined ? { list } : {})
+  };
   return {};
 }
 
 /** A part or slot name as its label: "priceTotal" is "Price total". */
-const labelOf = (id: string) => id.replace(/([A-Z])/g, ' $1').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+const labelOf = (id: string) =>
+  id
+    .replace(/([A-Z])/g, ' $1')
+    .toLowerCase()
+    .replace(/^./, (c) => c.toUpperCase());
 
 /**
  * Declares the parts and slots a code component's code shows (as the code check reads them from its syntax tree) that
@@ -670,26 +774,45 @@ export function setVariant(state: ProjectState, op: Op<'component.setVariant'>):
   const existing = Object.keys(def.variantAxes ?? {});
   const holding = existing.filter((a) => Object.hasOwn(def.variantAxes![a].options, op.variant));
   // Without a named axis: the axis that already has this option, the only axis, or a first one.
-  const axisId = op.axis ?? (holding.length === 1 ? holding[0] : existing.length === 1 ? existing[0] : existing.length ? fail(`"${def.name}" has several variant axes (${existing.join(', ')}). Name the axis.`) : 'style');
+  const axisId =
+    op.axis ??
+    (holding.length === 1
+      ? holding[0]
+      : existing.length === 1
+        ? existing[0]
+        : existing.length
+          ? fail(`"${def.name}" has several variant axes (${existing.join(', ')}). Name the axis.`)
+          : 'style');
   // An axis or option the component has keeps the ID it was loaded with; a new one needs a plain ID.
   const had = own(def.variantAxes, axisId);
   if (!had && !validId(axisId)) fail(`Variant axis names must be camelCase identifiers ("${axisId}").`);
-  if (!(had && own(had.options, op.variant)) && !validId(op.variant, /^[a-z][a-z0-9-]{0,39}$/)) fail(`Variant IDs use lowercase letters, numbers and hyphens ("${op.variant}").`);
-  if (op.prop !== undefined && def.kind !== 'code') fail(`"${def.name}" is a design, which takes every variant itself: only a code component takes one through a property.`);
+  if (!(had && own(had.options, op.variant)) && !validId(op.variant, /^[a-z][a-z0-9-]{0,39}$/))
+    fail(`Variant IDs use lowercase letters, numbers and hyphens ("${op.variant}").`);
+  if (op.prop !== undefined && def.kind !== 'code')
+    fail(`"${def.name}" is a design, which takes every variant itself: only a code component takes one through a property.`);
   const problemKey = (p: { axis: string; kind: string }) => `${p.axis}:${p.kind}`;
   const wrong = new Set(codeAxisProblems(def).map(problemKey));
   // Code that places this component passes each axis under the prop it has now, written into its source: while any
   // such code still names that prop, the axis stays on it (a batch that changes that code first may move it).
   const moving = def.kind === 'code' && op.prop !== undefined && had?.prop !== undefined && op.prop !== had.prop;
   const named = moving ? new RegExp(`\\b${had!.prop!.replace(/[^A-Za-z0-9_]/g, '')}\\b`) : null;
-  const caller = named ? Object.values(state.components).find((d) => codeImports(state, d, def.id) && named.test(d.source ?? '')) : undefined;
-  if (caller) fail(`"${caller.name}" places "${def.name}" in its code and passes its ${had!.label || axisId} as ${had!.prop}, which would no longer reach it. Keep the axis on ${had!.prop}.`);
+  const caller = named
+    ? Object.values(state.components).find((d) => codeImports(state, d, def.id) && named.test(d.source ?? ''))
+    : undefined;
+  if (caller)
+    fail(
+      `"${caller.name}" places "${def.name}" in its code and passes its ${had!.label || axisId} as ${had!.prop}, which would no longer reach it. Keep the axis on ${had!.prop}.`
+    );
   def.variantAxes ??= {};
   // A new axis starts with a plain base option as its default, so placements keep the look they had and can choose the
   // new option (a picker needs two to choose between).
   const axis =
     own(def.variantAxes, axisId) ??
-    (def.variantAxes[axisId] = { label: axisId.charAt(0).toUpperCase() + axisId.slice(1), default: 'default', options: op.variant === 'default' ? {} : { default: { label: 'Default' } } });
+    (def.variantAxes[axisId] = {
+      label: axisId.charAt(0).toUpperCase() + axisId.slice(1),
+      default: 'default',
+      options: op.variant === 'default' ? {} : { default: { label: 'Default' } }
+    });
   if (op.axisLabel) axis.label = op.axisLabel.trim();
   axis.options[op.variant] = { ...(own(axis.options, op.variant) ?? {}), label: op.label.trim() };
   if (op.makeDefault) axis.default = op.variant;
@@ -709,10 +832,15 @@ export function removeVariant(state: ProjectState, op: Op<'component.removeVaria
   for (const { node, owner } of instancesOf(state, def.id)) {
     const chosen = node.variants?.[found.axis];
     const parent = owner.kind === 'component' ? state.components[owner.id] : undefined;
-    if (parent && isStateRef(chosen) && damagedState(parent, chosen.$state)) fail(`"${parent.name}" chooses the ${found.axis} through its UI state "${chosen.$state}", which is damaged. Declare it again there first.`);
+    if (parent && isStateRef(chosen) && damagedState(parent, chosen.$state))
+      fail(
+        `"${parent.name}" chooses the ${found.axis} through its UI state "${chosen.$state}", which is damaged. Declare it again there first.`
+      );
     const from = parent && isBindingRef(chosen) ? boundSchema(parent, node.id, chosen) : undefined;
     if (from?.type === 'enum' && from.options.some((o) => o.value === found.id))
-      fail(`"${parent!.name}" can choose the ${found.axis} "${found.id}" through its "${from.label}" ${isStateRef(chosen) ? 'UI state' : 'choice'}. Remove that option there first.`);
+      fail(
+        `"${parent!.name}" can choose the ${found.axis} "${found.id}" through its "${from.label}" ${isStateRef(chosen) ? 'UI state' : 'choice'}. Remove that option there first.`
+      );
   }
   const axis = def.variantAxes![found.axis];
   delete axis.options[found.id];
@@ -739,7 +867,10 @@ export function setSlot(state: ProjectState, op: Op<'component.setSlot'>): OpRes
   for (const [key, value] of [
     ['description', op.description === undefined ? undefined : description || null],
     ['categories', op.categories === undefined ? undefined : op.categories === null ? null : [...new Set(op.categories)]],
-    ['componentIds', op.componentIds === undefined ? undefined : op.componentIds === null ? null : [...new Set(op.componentIds.map((c) => c.trim()))]],
+    [
+      'componentIds',
+      op.componentIds === undefined ? undefined : op.componentIds === null ? null : [...new Set(op.componentIds.map((c) => c.trim()))]
+    ],
     ['primitives', op.primitives === undefined ? undefined : op.primitives === null ? null : [...new Set(op.primitives)]],
     ['max', op.max]
   ] as const) {
@@ -750,7 +881,17 @@ export function setSlot(state: ProjectState, op: Op<'component.setSlot'>): OpRes
   // what it can now bring: measured before and after, so content already over a limit is never made worse.
   const forwards = Object.values(def.tree?.nodes ?? {}).flatMap((n) =>
     // Directly, or inside the fallback of another slot handed on there.
-    n.kind !== 'instance' ? [] : Object.keys(n.slots ?? {}).filter((k) => slotChildren(n, k).some((c) => subtreeIds(def.tree!, c).some((id) => def.tree!.nodes[id]?.kind === 'slot' && (def.tree!.nodes[id] as { slot: string }).slot === op.slot))).map((k) => ({ inst: n, slot: k }))
+    n.kind !== 'instance'
+      ? []
+      : Object.keys(n.slots ?? {})
+          .filter((k) =>
+            slotChildren(n, k).some((c) =>
+              subtreeIds(def.tree!, c).some(
+                (id) => def.tree!.nodes[id]?.kind === 'slot' && (def.tree!.nodes[id] as { slot: string }).slot === op.slot
+              )
+            )
+          )
+          .map((k) => ({ inst: n, slot: k }))
   );
   const fillOf = (f: (typeof forwards)[number]) => {
     const decl = slotDecl(state, f.inst, f.slot);
@@ -764,7 +905,8 @@ export function setSlot(state: ProjectState, op: Op<'component.setSlot'>): OpRes
     // An inner slot already over its limit reports the same problem however much more it takes, so the save would not
     // notice more; anything else this change breaks there is refused when the whole edit is saved.
     const was = before[i];
-    if (now.decl.max !== undefined && was && was.fill.count > now.decl.max && now.fill.count > was.fill.count) fail(`The “${now.decl.label}” slot it passes this content to holds at most ${now.decl.max}.`);
+    if (now.decl.max !== undefined && was && was.fill.count > now.decl.max && now.fill.count > was.fill.count)
+      fail(`The “${now.decl.label}” slot it passes this content to holds at most ${now.decl.max}.`);
   });
   // Placements keep their content: a contract it no longer fits is refused until that content moves.
   for (const { node, owner, label } of instancesOf(state, def.id)) {
@@ -775,8 +917,10 @@ export function setSlot(state: ProjectState, op: Op<'component.setSlot'>): OpRes
     if (!tree || slotDeclProblem(next)) continue;
     const design = owner.kind === 'component' ? state.components[owner.id] : undefined;
     const fill = slotFill(state, tree, placed, next, design);
-    if (fill.refused) fail(`${label}: the “${next.label}” slot already holds ${fill.refused.what}, which it would no longer take. Move it out first.`);
-    if (next.max !== undefined && fill.count > next.max) fail(`${label}: the “${next.label}” slot already holds more than ${next.max}. Move some of it out first.`);
+    if (fill.refused)
+      fail(`${label}: the “${next.label}” slot already holds ${fill.refused.what}, which it would no longer take. Move it out first.`);
+    if (next.max !== undefined && fill.count > next.max)
+      fail(`${label}: the “${next.label}” slot already holds more than ${next.max}. Move some of it out first.`);
   }
   return {};
 }
@@ -786,7 +930,10 @@ export function removeSlot(state: ProjectState, op: Op<'component.removeSlot'>, 
   const def = projectDef(state, op.definitionId);
   if (!own(def.slots, op.slot)) fail(`"${def.name}" has no slot "${op.slot}".`);
   const filled = instancesOf(state, def.id).filter((u) => u.node.slots?.[op.slot]?.length);
-  if (filled.length) fail(`The "${def.slots![op.slot].label}" slot has content in ${plural(filled.length, 'place')} (${[...new Set(filled.map((u) => u.label))].join(', ')}). Move or remove it first.`);
+  if (filled.length)
+    fail(
+      `The "${def.slots![op.slot].label}" slot has content in ${plural(filled.length, 'place')} (${[...new Set(filled.map((u) => u.label))].join(', ')}). Move or remove it first.`
+    );
   // The placeholder that rendered the slot goes with it, and its fallback content, with the parts and variant styles
   // of that content.
   if (def.tree && !opts.designReplaced) {
@@ -803,7 +950,8 @@ export function removeSlot(state: ProjectState, op: Op<'component.removeSlot'>, 
         delete def.parts[pid];
         dropPartOverrides(state, def.id, pid);
       }
-    for (const { option: v } of variantOptions(def)) for (const nid of Object.keys(v.styles ?? {})) if (removed.has(nid)) delete v.styles![nid];
+    for (const { option: v } of variantOptions(def))
+      for (const nid of Object.keys(v.styles ?? {})) if (removed.has(nid)) delete v.styles![nid];
   }
   delete def.slots![op.slot];
   if (!Object.keys(def.slots!).length) delete def.slots;
@@ -826,7 +974,12 @@ function stateDef(state: ProjectState, id: string): ComponentDefinition & { tree
   return def as ComponentDefinition & { tree: NonNullable<ComponentDefinition['tree']> };
 }
 
-const STATE_USES: Partial<Record<BindField | 'stateAction', string>> = { when: 'shows only when it', unless: 'hides when it', variant: 'chooses a variant from it', stateAction: 'changes it' };
+const STATE_USES: Partial<Record<BindField | 'stateAction', string>> = {
+  when: 'shows only when it',
+  unless: 'hides when it',
+  variant: 'chooses a variant from it',
+  stateAction: 'changes it'
+};
 
 /** "the Monthly button (changes it), the Annual panel (shows only when it)". */
 function describeUsers(users: ReturnType<typeof stateUsers>): string {
@@ -840,13 +993,21 @@ function describeUsers(users: ReturnType<typeof stateUsers>): string {
 export function setState(state: ProjectState, op: Op<'component.setState'>): OpResult {
   const def = stateDef(state, op.definitionId);
   checkStateName(def, op.state);
-  if (!own(def.state, op.state) && Object.keys(def.state ?? {}).length >= MAX_UI_STATES) fail(`A component can have at most ${MAX_UI_STATES} UI state variables.`);
+  if (!own(def.state, op.state) && Object.keys(def.state ?? {}).length >= MAX_UI_STATES)
+    fail(`A component can have at most ${MAX_UI_STATES} UI state variables.`);
   const schema = normalizeUiState(op.schema, op.state);
   // A change that leaves out the label or the starting value keeps the ones the state has, where they still fit:
   // relabelling a choice never moves every placement to its first option.
   const prev = own(def.state, op.state);
-  if ((op.schema.label === undefined || !op.schema.label.trim()) && typeof prev?.label === 'string' && prev.label.trim()) schema.label = prev.label;
-  if (prev && op.schema.initial === undefined && !damagedState(def, op.state) && prev.type === schema.type && (schema.type !== 'enum' || schema.options.some((o) => o.value === prev.initial)))
+  if ((op.schema.label === undefined || !op.schema.label.trim()) && typeof prev?.label === 'string' && prev.label.trim())
+    schema.label = prev.label;
+  if (
+    prev &&
+    op.schema.initial === undefined &&
+    !damagedState(def, op.state) &&
+    prev.type === schema.type &&
+    (schema.type !== 'enum' || schema.options.some((o) => o.value === prev.initial))
+  )
     schema.initial = prev.initial as never;
   const next = withState(def, op.state, schema);
   // An item state holds an item of one of the component's own lists.
@@ -871,7 +1032,8 @@ export function removeState(state: ProjectState, op: Op<'component.removeState'>
   const def = stateDef(state, op.definitionId);
   const declared = own(def.state, op.state) ?? fail(`"${def.name}" has no UI state "${op.state}".`);
   const users = stateUsers(def, op.state);
-  if (users.length) fail(`"${declared.label || op.state}" is still used by ${describeUsers(users)}. Unbind those or remove what they do first.`);
+  if (users.length)
+    fail(`"${declared.label || op.state}" is still used by ${describeUsers(users)}. Unbind those or remove what they do first.`);
   delete def.state![op.state];
   if (!Object.keys(def.state!).length) delete def.state;
   return {};
@@ -888,7 +1050,8 @@ export function nodeSetStateAction(state: ProjectState, op: Op<'node.setStateAct
     return {};
   }
   const action = clone(op.action) as StateAction;
-  if (damagedState(def, action.state)) fail(`The UI state "${action.state}" of "${def.name}" is damaged. Declare it again with component.setState first.`);
+  if (damagedState(def, action.state))
+    fail(`The UI state "${action.state}" of "${def.name}" is damaged. Declare it again with component.setState first.`);
   const problem = stateActionProblem(def, action, node.id);
   if (problem) fail(`${describeNode(node)} ${problem}`);
   node.stateAction = action;
@@ -970,7 +1133,9 @@ function literalFor(field: BindField, node: GraphNode, schema: PropSchema | unde
  * or stops showing it and keeps an empty value of its own. Only entry fields can be bound there.
  */
 function templateSetBinding(state: ProjectState, op: Op<'node.setBinding'>): OpResult {
-  const collection = Object.hasOwn(state.collections ?? {}, op.owner.id) ? state.collections[op.owner.id] : fail(`Collection "${op.owner.id}" does not exist.`);
+  const collection = Object.hasOwn(state.collections ?? {}, op.owner.id)
+    ? state.collections[op.owner.id]
+    : fail(`Collection "${op.owner.id}" does not exist.`);
   return entrySetBinding(state, op, { tree: collection.settings.template, collection, read: '$entry' });
 }
 
@@ -990,7 +1155,7 @@ function loopSetBinding(state: ProjectState, op: Op<'node.setBinding'>): OpResul
     // Unbinding what a row reads; anything else on the element is the tree's own to unbind.
     const node = getNode(tree, op.nodeId);
     const holder = (op.field === 'prop' ? (node as InstanceNode).props : node) as Record<string, unknown> | undefined;
-    const current = holder?.[op.field === 'prop' ? op.prop ?? '' : op.field];
+    const current = holder?.[op.field === 'prop' ? (op.prop ?? '') : op.field];
     const condition = op.field === 'when' || op.field === 'unless';
     // A row's condition that is not set has nothing to clear (Entry content clears the other test's with each rule).
     if (condition && current === undefined && op.eq === undefined && op.ne === undefined) return {};
@@ -998,8 +1163,14 @@ function loopSetBinding(state: ProjectState, op: Op<'node.setBinding'>): OpResul
     if (!(isBinding(ref) && '$item' in ref)) return undefined;
   }
   const loopNode = getNode(tree, loop.id);
-  const scope = loopScope(state, op.owner, loop) ?? fail(`${describeNode(loopNode)} ${isEntryListLoop(loop) ? 'repeats a list field the entries do not have. Choose one of their list fields first.' : 'shows a collection the project does not have. Choose its collection first.'}`);
-  const collection = scope.collection ?? (Object.hasOwn(state.collections, op.owner.id) ? state.collections[op.owner.id] : fail(`Collection "${op.owner.id}" does not exist.`));
+  const scope =
+    loopScope(state, op.owner, loop) ??
+    fail(
+      `${describeNode(loopNode)} ${isEntryListLoop(loop) ? 'repeats a list field the entries do not have. Choose one of their list fields first.' : 'shows a collection the project does not have. Choose its collection first.'}`
+    );
+  const collection =
+    scope.collection ??
+    (Object.hasOwn(state.collections, op.owner.id) ? state.collections[op.owner.id] : fail(`Collection "${op.owner.id}" does not exist.`));
   return entrySetBinding(state, op, { tree, collection, read: '$item', scope });
 }
 
@@ -1007,18 +1178,27 @@ function loopSetBinding(state: ProjectState, op: Op<'node.setBinding'>): OpResul
  * node.setBinding reading an entry: the entry a layout is shown for (`$entry`), or a row of a loop (`$item`): a
  * collection loop's entry, or a row of the entry's list field (`scope`).
  */
-function entrySetBinding(state: ProjectState, op: Op<'node.setBinding'>, at: { tree: NodeTree; collection: Collection; read: '$entry' | '$item'; scope?: RowScope }): OpResult {
+function entrySetBinding(
+  state: ProjectState,
+  op: Op<'node.setBinding'>,
+  at: { tree: NodeTree; collection: Collection; read: '$entry' | '$item'; scope?: RowScope }
+): OpResult {
   const { collection, scope } = at;
   const readField = (b: object): string => String((b as Record<string, unknown>)[at.read]);
-  const schemaOf = (f: string) => (scope ? scope.field(f) : at.read === '$item' ? rowFieldSchema(collection, f) : entryFieldSchema(collection, f));
+  const schemaOf = (f: string) =>
+    scope ? scope.field(f) : at.read === '$item' ? rowFieldSchema(collection, f) : entryFieldSchema(collection, f);
   const node = getNode(at.tree, op.nodeId);
   const field = op.field as BindField;
   const kinds = FIELD_KINDS[field];
   if (kinds && !kinds.includes(node.kind)) fail(`${describeNode(node)} has no "${field}" to bind.`);
-  if (!ENTRY_CONTENT_FIELDS.has(field)) fail(`A layout's ${field === 'list' ? 'repeats' : field === 'variant' ? 'section variants' : `${field}s`} are the same for every entry; only content can show an entry's fields.`);
+  if (!ENTRY_CONTENT_FIELDS.has(field))
+    fail(
+      `A layout's ${field === 'list' ? 'repeats' : field === 'variant' ? 'section variants' : `${field}s`} are the same for every entry; only content can show an entry's fields.`
+    );
   const condition = field === 'when' || field === 'unless';
   if (op.eq !== undefined && op.ne !== undefined) fail('A condition compares with "eq" or "ne", not both.');
-  if ((op.eq !== undefined || op.ne !== undefined) && (!condition || op.binding === null)) fail('Only a "when" or "unless" binding compares its value, with "eq" or "ne".');
+  if ((op.eq !== undefined || op.ne !== undefined) && (!condition || op.binding === null))
+    fail('Only a "when" or "unless" binding compares its value, with "eq" or "ne".');
   let nested: PropSchema | undefined;
   if (field === 'prop') {
     if (!op.prop) fail('Name the property of the placed section to bind with "prop".');
@@ -1040,34 +1220,72 @@ function entrySetBinding(state: ProjectState, op: Op<'node.setBinding'>, at: { t
     return isBindingRef(current) ? { cleared: clone(current) } : {};
   }
   const b = op.binding;
-  if (at.read === '$entry' && !isEntryBinding(b)) fail(`A collection's layout shows the entry's fields: bind to { "$entry": field }. Properties, list items and UI state belong to components.`);
-  if (at.read === '$item' && !('$item' in b && Object.keys(b).length === 1)) fail(scope?.list ? 'An element of a repeated list shows a field of each row: bind to { "$item": field }.' : 'An element of a collection loop shows a field of each entry: bind to { "$item": field }.');
+  if (at.read === '$entry' && !isEntryBinding(b))
+    fail(
+      `A collection's layout shows the entry's fields: bind to { "$entry": field }. Properties, list items and UI state belong to components.`
+    );
+  if (at.read === '$item' && !('$item' in b && Object.keys(b).length === 1))
+    fail(
+      scope?.list
+        ? 'An element of a repeated list shows a field of each row: bind to { "$item": field }.'
+        : 'An element of a collection loop shows a field of each entry: bind to { "$item": field }.'
+    );
   const read = readField(b);
-  const schema = schemaOf(read) ?? fail(scope?.list ? `Rows of “${scope.list.label}” have no field "${read.slice(0, 60)}"${Object.keys(scope.list.fields ?? {}).length ? `: use ${Object.keys(scope.list.fields).join(', ')}` : ''}.` : `Entries of ${collection.settings.name} have no field "${read.slice(0, 60)}".`);
+  const schema =
+    schemaOf(read) ??
+    fail(
+      scope?.list
+        ? `Rows of “${scope.list.label}” have no field "${read.slice(0, 60)}"${Object.keys(scope.list.fields ?? {}).length ? `: use ${Object.keys(scope.list.fields).join(', ')}` : ''}.`
+        : `Entries of ${collection.settings.name} have no field "${read.slice(0, 60)}".`
+    );
   // Where a form sends what visitors write is the site's own, never an entry's: its service, its setting, or a design's
   // property that passes one of them on. Said before whether the field would fit, since no field ever may.
   if (field === 'prop' && formDestinationLookup(state)((node as InstanceNode).definitionId, op.prop!))
-    fail(`${describeNode(node)} cannot take where it sends what visitors write (“${own(state.components[(node as InstanceNode).definitionId]?.properties, op.prop!)?.label ?? op.prop}”) from “${schema.label}”: a form's destination is set on the form, never read from an entry.`);
-  if (schema.type === 'enum' && !Array.isArray((schema as { options?: unknown }).options)) fail(`"${schema.label}" is damaged: it has no choices. Set its choices in the collection's settings first.`);
-  if (field === 'datetime' && !(scope ? scope.date(read) : isEntryDateField(collection, read))) fail(`"${schema.label}" is not a date: a text can state the publication date (publishedAt), the last update (updatedAt) or a date field.`);
+    fail(
+      `${describeNode(node)} cannot take where it sends what visitors write (“${own(state.components[(node as InstanceNode).definitionId]?.properties, op.prop!)?.label ?? op.prop}”) from “${schema.label}”: a form's destination is set on the form, never read from an entry.`
+    );
+  if (schema.type === 'enum' && !Array.isArray((schema as { options?: unknown }).options))
+    fail(`"${schema.label}" is damaged: it has no choices. Set its choices in the collection's settings first.`);
+  if (field === 'datetime' && !(scope ? scope.date(read) : isEntryDateField(collection, read)))
+    fail(
+      `"${schema.label}" is not a date: a text can state the publication date (publishedAt), the last update (updatedAt) or a date field.`
+    );
   const ok = acceptedTypes(node, field, nested);
-  if (ok && !ok.includes(schema.type)) fail(`"${schema.label}" cannot be shown as ${field === 'prop' ? `"${op.prop}"` : `the ${field}`}: it needs a ${ok.join(' or ')} field.`);
+  if (ok && !ok.includes(schema.type))
+    fail(
+      `"${schema.label}" cannot be shown as ${field === 'prop' ? `"${op.prop}"` : `the ${field}`}: it needs a ${ok.join(' or ')} field.`
+    );
   const choice = entryChoiceProblem(schema, nested);
   if (choice) fail(`"${schema.label}" ${choice}`);
   // A list field's rows fill any list, each item field from the cell the map names (shared/entry-list-binding.ts); a
   // gallery's photos fill a list of pictures, item by item; a list filled from a collection shows its entries instead.
   const rows = at.read === '$entry' && field === 'prop' ? entryListField(collection, read) : undefined;
   const map = rows ? listBindingMap(rows, nested, b as EntryBinding) : undefined;
-  if (Object.hasOwn(b, 'fields') && !rows) fail(`Only a placed section's list showing the rows of a list field names the cell that fills each item field ("fields").`);
+  if (Object.hasOwn(b, 'fields') && !rows)
+    fail(`Only a placed section's list showing the rows of a list field names the cell that fills each item field ("fields").`);
   if (field === 'prop' && schema.type === 'list') {
-    const fit = rows ? listBindingProblem(rows, nested, map) : ((scope?.list ? null : entryRowsBindingProblem(collection, read)) ?? galleryFitProblem(schema, nested));
+    const fit = rows
+      ? listBindingProblem(rows, nested, map)
+      : ((scope?.list ? null : entryRowsBindingProblem(collection, read)) ?? galleryFitProblem(schema, nested));
     if (fit) fail(fit);
-    if (own((node as InstanceNode).listSources, op.prop!) !== undefined) fail(`${describeNode(node)} shows entries of a collection as “${nested?.label ?? op.prop}”. Disconnect it from the collection first.`);
+    if (own((node as InstanceNode).listSources, op.prop!) !== undefined)
+      fail(
+        `${describeNode(node)} shows entries of a collection as “${nested?.label ?? op.prop}”. Disconnect it from the collection first.`
+      );
   }
-  const comparison = op.eq !== undefined ? ({ ref: clone(b), eq: op.eq } as Comparison) : op.ne !== undefined ? ({ ref: clone(b), ne: op.ne } as Comparison) : undefined;
+  const comparison =
+    op.eq !== undefined
+      ? ({ ref: clone(b), eq: op.eq } as Comparison)
+      : op.ne !== undefined
+        ? ({ ref: clone(b), ne: op.ne } as Comparison)
+        : undefined;
   const compared = comparison ? (scope ? scope.comparison(read) : entryComparisonProblem(collection, read)) : null;
   if (compared) fail(compared);
-  const problem = bindingProblem(state, { node, field, prop: op.prop, comparison }, rows && map ? mappedListProp(rows, nested, map) : schema);
+  const problem = bindingProblem(
+    state,
+    { node, field, prop: op.prop, comparison },
+    rows && map ? mappedListProp(rows, nested, map) : schema
+  );
   if (problem) fail(`${describeNode(node)} ${problem}`);
   // The map is kept as it is read now, so a cell added later under an item field's name never starts filling it.
   holder[key] = comparison ?? (rows && map ? { $entry: read, fields: { ...map } } : clone(b));
@@ -1088,18 +1306,24 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
   if (kinds && !kinds.includes(node.kind)) fail(`${describeNode(node)} has no "${field}" to bind.`);
   const condition = field === 'when' || field === 'unless';
   if (op.eq !== undefined && op.ne !== undefined) fail('A condition compares with "eq" or "ne", not both.');
-  if ((op.eq !== undefined || op.ne !== undefined) && (!condition || op.binding === null)) fail('Only a "when" or "unless" binding compares its value, with "eq" or "ne".');
+  if ((op.eq !== undefined || op.ne !== undefined) && (!condition || op.binding === null))
+    fail('Only a "when" or "unless" binding compares its value, with "eq" or "ne".');
   let nested: PropSchema | undefined;
   if (field === 'prop') {
     if (!op.prop) fail('Name the nested property to bind with "prop".');
     const nd = state.components[(node as InstanceNode).definitionId];
     nested = own(nd?.properties, op.prop) ?? fail(`"${nd?.name ?? 'This component'}" has no property "${op.prop}".`);
     // A computed list is filled from a collection's entries where it is placed; handing it items would replace them.
-    if (op.binding !== null && nested.type === 'list' && nested.feed) fail(`"${nested.label}" of "${nd!.name}" fills itself from a collection's entries and cannot be bound to a property.`);
+    if (op.binding !== null && nested.type === 'list' && nested.feed)
+      fail(`"${nested.label}" of "${nd!.name}" fills itself from a collection's entries and cannot be bound to a property.`);
   }
   const nestedDef = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
   const axis = field === 'variant' ? (op.axis ?? fail('Name the variant axis to bind with "axis".')) : undefined;
-  const axisDef = axis !== undefined ? (axesOf(nestedDef ?? {}).find(([a]) => a === axis)?.[1] ?? fail(`"${nestedDef?.name ?? 'This component'}" has no variant axis "${axis}".`)) : undefined;
+  const axisDef =
+    axis !== undefined
+      ? (axesOf(nestedDef ?? {}).find(([a]) => a === axis)?.[1] ??
+        fail(`"${nestedDef?.name ?? 'This component'}" has no variant axis "${axis}".`))
+      : undefined;
   const inst = node as InstanceNode;
   const holder = (field === 'prop' ? inst.props : field === 'variant' ? (inst.variants ?? {}) : node) as Record<string, unknown>;
   const key = field === 'prop' ? op.prop! : (axis ?? field);
@@ -1125,7 +1349,10 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
   const b = op.binding;
   if ('$item' in b && field === 'list') fail('A repeat must use a list property ($prop), not a list item field.');
   if ('$state' in b) {
-    if (!STATE_FIELDS.has(field)) fail(`${describeNode(node)} cannot read UI state as its ${field}: only "when", "unless" and a nested component's "variant" read UI state.`);
+    if (!STATE_FIELDS.has(field))
+      fail(
+        `${describeNode(node)} cannot read UI state as its ${field}: only "when", "unless" and a nested component's "variant" read UI state.`
+      );
     if (!own(def.state, b.$state)) fail(`"${def.name}" has no UI state "${b.$state}". Add it with component.setState first.`);
   }
   const schema = boundSchema(def, node.id, b);
@@ -1133,7 +1360,11 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
     if ('$state' in b) fail(`The UI state "${b.$state}" of "${def.name}" is damaged. Declare it again with component.setState.`);
     if ('$prop' in b && b.field !== undefined && own(def.properties, b.$prop)) {
       const p = def.properties[b.$prop];
-      fail(p.type === 'object' ? `"${p.label}" has no field "${b.field}". Fields: ${Object.keys(p.fields).join(', ')}.` : `"${p.label}" is not an object property, so it has no field "${b.field}".`);
+      fail(
+        p.type === 'object'
+          ? `"${p.label}" has no field "${b.field}". Fields: ${Object.keys(p.fields).join(', ')}.`
+          : `"${p.label}" is not an object property, so it has no field "${b.field}".`
+      );
     }
     if ('$prop' in b) fail(`"${def.name}" has no property "${b.$prop}". Add it with component.setPropSchema first.`);
     if ('$entry' in b) fail('Only a collection layout reads entry fields.');
@@ -1141,9 +1372,18 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
   }
   const ok = acceptedTypes(node, field, nested);
   const what = '$state' in b ? 'state' : 'property';
-  if (ok && !ok.includes(schema.type)) fail(`A ${schema.type} ${what} cannot be used as ${field === 'prop' ? `"${op.prop}"` : `the ${field}`}. It needs a ${ok.join(' or ')} ${what}.`);
-  if (field === 'list' && '$prop' in b && enclosingRepeatProp(def, node.id) === b.$prop) fail('A repeat cannot repeat the list it is already inside.');
-  const comparison = op.eq !== undefined ? ({ ref: clone(b), eq: op.eq } as Comparison) : op.ne !== undefined ? ({ ref: clone(b), ne: op.ne } as Comparison) : undefined;
+  if (ok && !ok.includes(schema.type))
+    fail(
+      `A ${schema.type} ${what} cannot be used as ${field === 'prop' ? `"${op.prop}"` : `the ${field}`}. It needs a ${ok.join(' or ')} ${what}.`
+    );
+  if (field === 'list' && '$prop' in b && enclosingRepeatProp(def, node.id) === b.$prop)
+    fail('A repeat cannot repeat the list it is already inside.');
+  const comparison =
+    op.eq !== undefined
+      ? ({ ref: clone(b), eq: op.eq } as Comparison)
+      : op.ne !== undefined
+        ? ({ ref: clone(b), ne: op.ne } as Comparison)
+        : undefined;
   const site = { node, field, prop: axis ?? op.prop, comparison };
   const problem = '$state' in b ? stateRefProblem(state, def, site, b) : bindingProblem(state, site, schema);
   if (problem) fail(`${describeNode(node)} ${problem}`);
@@ -1155,11 +1395,14 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
     for (const site of bindingSites(def)) {
       if (!('$item' in site.binding) || !isInside(def, site.node.id, node.id)) continue;
       const f = boundSchema(def, site.node.id, site.binding);
-      const nestedSchema = site.field === 'prop' ? state.components[(site.node as InstanceNode).definitionId]?.properties[site.prop!] : undefined;
+      const nestedSchema =
+        site.field === 'prop' ? state.components[(site.node as InstanceNode).definitionId]?.properties[site.prop!] : undefined;
       const ok = acceptedTypes(site.node, site.field, nestedSchema);
       if (!f || (ok && !ok.includes(f.type)) || bindingProblem(state, site, f)) {
         holder[key] = before;
-        fail(`${describeNode(site.node)} inside the repeat shows "${site.binding.$item}", which "${(b as { $prop: string }).$prop}" items do not have${f ? ' in a fitting type' : ''}.`);
+        fail(
+          `${describeNode(site.node)} inside the repeat shows "${site.binding.$item}", which "${(b as { $prop: string }).$prop}" items do not have${f ? ' in a fitting type' : ''}.`
+        );
       }
     }
   }

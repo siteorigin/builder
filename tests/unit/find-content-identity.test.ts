@@ -13,14 +13,23 @@ function business(): ProjectState {
   return applyOperations(s, [
     {
       type: 'site.update',
-      identity: { kind: 'LocalBusiness', name: 'Quill Harbour AS', telephone: PHONE, email: 'post@quill.example', address: 'Akersgata 1, 0158 Oslo, Norway', openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'] }
+      identity: {
+        kind: 'LocalBusiness',
+        name: 'Quill Harbour AS',
+        telephone: PHONE,
+        email: 'post@quill.example',
+        address: 'Akersgata 1, 0158 Oslo, Norway',
+        openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00']
+      }
     }
   ]).state;
 }
 
 /** Every telephone link the pages and the shared header and footer hold, as stored. */
-const telLinks = (s: ProjectState) => [...JSON.stringify({ pages: s.pages, shell: s.site.shell }).matchAll(/"type":"tel","target":"([^"]*)"/g)].map((m) => m[1]);
-const mailLinks = (s: ProjectState) => [...JSON.stringify({ pages: s.pages, shell: s.site.shell }).matchAll(/"type":"email","target":"([^"]*)"/g)].map((m) => m[1]);
+const telLinks = (s: ProjectState) =>
+  [...JSON.stringify({ pages: s.pages, shell: s.site.shell }).matchAll(/"type":"tel","target":"([^"]*)"/g)].map((m) => m[1]);
+const mailLinks = (s: ProjectState) =>
+  [...JSON.stringify({ pages: s.pages, shell: s.site.shell }).matchAll(/"type":"email","target":"([^"]*)"/g)].map((m) => m[1]);
 const publishedBy = (ms: ContentMatch[]) => ms.filter((m) => m.field.setting?.kind === 'identity');
 const replaced = (s: ProjectState, ms: ContentMatch[], replacement: string) => {
   const plan = planReplace(s, ms, replacement);
@@ -51,7 +60,9 @@ describe('Find and replace in Published by (#2172)', () => {
 
   it('finds and replaces the hours note, and the sections showing the hours follow it (#2123)', () => {
     const s = applyOperations(business(), [{ type: 'site.update', identity: { hoursNote: 'Closed public holidays' } }]).state;
-    expect(publishedBy(findContent(s, 'public holidays')).map((m) => [m.field.label, m.match])).toEqual([['Hours note', 'public holidays']]);
+    expect(publishedBy(findContent(s, 'public holidays')).map((m) => [m.field.label, m.match])).toEqual([
+      ['Hours note', 'public holidays']
+    ]);
     const { plan, after } = replaced(s, publishedBy(findContent(s, 'public holidays')), 'Easter and Christmas');
     expect(plan.operations[0]).toMatchObject({ type: 'site.update', identity: { hoursNote: 'Closed Easter and Christmas' } });
     expect(after.site.identity?.hoursNote).toBe('Closed Easter and Christmas');
@@ -65,7 +76,11 @@ describe('Find and replace in Published by (#2172)', () => {
     const s = business();
     const { plan, after } = replaced(s, findContent(s, PHONE), '+47 21 00 00 00');
     expect(plan.operations[0]).toMatchObject({ type: 'site.update', identity: { telephone: '+47 21 00 00 00' } });
-    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toContainEqual(['Telephone', PHONE, '+47 21 00 00 00']);
+    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toContainEqual([
+      'Telephone',
+      PHONE,
+      '+47 21 00 00 00'
+    ]);
     expect(after.site.identity?.telephone).toBe('+47 21 00 00 00');
     expect(sitePublisher(after.site, () => true).telephone).toBe('+47 21 00 00 00');
     expect(findContent(after, PHONE)).toEqual([]);
@@ -85,7 +100,11 @@ describe('Find and replace in Published by (#2172)', () => {
 
   it('keeps the old links beside the numbers replaced when Published by is left out, as a link moves only when chosen', () => {
     const s = business();
-    const { after } = replaced(s, findContent(s, PHONE).filter((m) => !m.field.setting), '+47 21 00 00 00');
+    const { after } = replaced(
+      s,
+      findContent(s, PHONE).filter((m) => !m.field.setting),
+      '+47 21 00 00 00'
+    );
     expect(after.site.identity?.telephone).toBe(PHONE);
     expect(new Set(telLinks(after))).toEqual(new Set(['+4722550190']));
   });
@@ -95,7 +114,9 @@ describe('Find and replace in Published by (#2172)', () => {
     const { plan, after } = replaced(s, publishedBy(findContent(s, '17:00')), '18:00');
     expect(plan.operations).toEqual([{ type: 'site.update', identity: { openingHours: ['Mo-Fr 09:00-18:00', 'Sa 10:00-14:00'] } }]);
     expect(after.site.identity?.openingHours).toEqual(['Mo-Fr 09:00-18:00', 'Sa 10:00-14:00']);
-    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toEqual([['Opening hours', 'Mo-Fr 09:00-17:00 / Sa 10:00-14:00', 'Mo-Fr 09:00-18:00 / Sa 10:00-14:00']]);
+    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toEqual([
+      ['Opening hours', 'Mo-Fr 09:00-17:00 / Sa 10:00-14:00', 'Mo-Fr 09:00-18:00 / Sa 10:00-14:00']
+    ]);
     const both = replaced(s, publishedBy(findContent(s, 'Quill', { matchCase: true })), 'Tide');
     expect(both.after.site.identity).toMatchObject({ name: 'Tide Harbour AS', email: 'post@quill.example' });
     const words = replaced(s, publishedBy(findContent(s, 'quill', { matchCase: true })), 'tide');
@@ -107,32 +128,57 @@ describe('Find and replace in Published by (#2172)', () => {
   it('changes the publisher’s details before renaming the site, and the header goes on following the name', () => {
     const s = business();
     const brand = (st: ProjectState) => (st.site.shell.header.nodes[st.site.shell.header.rootIds[0]] as InstanceNode).props.siteName;
-    const chosen = findContent(s, 'quill').filter((m) => m.field.label === 'Site name' && m.field.owner.kind === 'site' || m.field.setting?.kind === 'identity');
+    const chosen = findContent(s, 'quill').filter(
+      (m) => (m.field.label === 'Site name' && m.field.owner.kind === 'site') || m.field.setting?.kind === 'identity'
+    );
     expect(chosen.map((m) => m.field.label)).toEqual(['Site name', 'Name', 'Email']);
     const { plan, after } = replaced(s, chosen, 'Tide');
     expect(plan.operations.slice(0, 2)).toEqual([
       { type: 'site.update', identity: { name: 'Tide Harbour AS', email: 'post@Tide.example' } },
       { type: 'site.update', name: 'Tide Harbour' }
     ]);
-    expect([after.site.name, brand(after), new Set(mailLinks(after))]).toEqual(['Tide Harbour', 'Tide Harbour', new Set(['post@Tide.example'])]);
+    expect([after.site.name, brand(after), new Set(mailLinks(after))]).toEqual([
+      'Tide Harbour',
+      'Tide Harbour',
+      new Set(['post@Tide.example'])
+    ]);
     expect(brand(applyOperations(after, [{ type: 'site.update', name: 'Saltmarsh' }]).state)).toBe('Saltmarsh');
   });
 
   it('refuses changing the site’s name or description together with a detail that reads the same, before or after', () => {
-    const settings = (st: ProjectState, q: string, labels: string[]) => findContent(st, q).filter((m) => m.field.owner.kind === 'site' && labels.includes(m.field.label));
+    const settings = (st: ProjectState, q: string, labels: string[]) =>
+      findContent(st, q).filter((m) => m.field.owner.kind === 'site' && labels.includes(m.field.label));
     const refusal = /site’s name or description and its (address|opening hours) together .* Replace them one at a time\./;
     // The new name reads as the old address: the address's change would carry into the renamed header.
-    const s1 = applyOperations(createStarterState('business', 'Studio 1', false), [{ type: 'site.update', identity: { address: 'Studio 11' } }]).state;
-    expect(planReplace(s1, settings(s1, '1', ['Site name', 'Address']), '11')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    const s1 = applyOperations(createStarterState('business', 'Studio 1', false), [
+      { type: 'site.update', identity: { address: 'Studio 11' } }
+    ]).state;
+    expect(planReplace(s1, settings(s1, '1', ['Site name', 'Address']), '11')).toMatchObject({
+      operations: [],
+      error: expect.stringMatching(refusal)
+    });
     // The old name reads as the old address: the address's change would carry the header off the name.
-    const s2 = applyOperations(createStarterState('business', 'Studio 11', false), [{ type: 'site.update', identity: { address: 'Studio 11' } }]).state;
-    expect(planReplace(s2, settings(s2, '1', ['Site name', 'Address']), '2')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    const s2 = applyOperations(createStarterState('business', 'Studio 11', false), [
+      { type: 'site.update', identity: { address: 'Studio 11' } }
+    ]).state;
+    expect(planReplace(s2, settings(s2, '1', ['Site name', 'Address']), '2')).toMatchObject({
+      operations: [],
+      error: expect.stringMatching(refusal)
+    });
     // The description, which a footer can follow, as the address.
     const s3 = applyOperations(s2, [{ type: 'site.update', name: 'Harbour', description: 'Studio 11' }]).state;
-    expect(planReplace(s3, settings(s3, '1', ['Default search description', 'Address']), '2')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    expect(planReplace(s3, settings(s3, '1', ['Default search description', 'Address']), '2')).toMatchObject({
+      operations: [],
+      error: expect.stringMatching(refusal)
+    });
     // The name as the opening hours read in the site's language.
-    const s4 = applyOperations(createStarterState('business', 'Monday, 9:30am – 5pm', false), [{ type: 'site.update', identity: { kind: 'LocalBusiness', openingHours: ['Mo 09:30-17:00'] } }]).state;
-    expect(planReplace(s4, settings(s4, '30', ['Site name', 'Opening hours']), '45')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    const s4 = applyOperations(createStarterState('business', 'Monday, 9:30am – 5pm', false), [
+      { type: 'site.update', identity: { kind: 'LocalBusiness', openingHours: ['Mo 09:30-17:00'] } }
+    ]).state;
+    expect(planReplace(s4, settings(s4, '30', ['Site name', 'Opening hours']), '45')).toMatchObject({
+      operations: [],
+      error: expect.stringMatching(refusal)
+    });
     // One at a time, each goes through.
     expect(planReplace(s2, settings(s2, '1', ['Address']), '2').error).toBeUndefined();
     expect(planReplace(s2, settings(s2, '1', ['Site name']), '2').error).toBeUndefined();
@@ -146,7 +192,9 @@ describe('Find and replace in Published by (#2172)', () => {
     expect(literalResult(first[0], first, 'Mo-Th 09:00-17:00\nFr 09:00-14:00')).toBe('Mo-Th 09:00-17:00 / Fr 09:00-14:00 / Sa 10:00-14:00');
     // Fourteen periods, one split into two it already has: still fourteen once each is kept once.
     const days = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-    const full = applyOperations(s, [{ type: 'site.update', identity: { openingHours: [...days.map((d) => `${d} 09:00-12:00`), ...days.map((d) => `${d} 13:00-17:00`)] } }]).state;
+    const full = applyOperations(s, [
+      { type: 'site.update', identity: { openingHours: [...days.map((d) => `${d} 09:00-12:00`), ...days.map((d) => `${d} 13:00-17:00`)] } }
+    ]).state;
     const mo = publishedBy(findContent(full, 'Mo 09:00-12:00'));
     const plan = planReplace(full, mo, 'Mo 09:00-12:00\nMo 13:00-17:00');
     expect(plan.error).toBeUndefined();
@@ -159,7 +207,9 @@ describe('Find and replace in Published by (#2172)', () => {
     const s = business();
     const removed = replaced(s, publishedBy(findContent(s, 'Mo-Fr 09:00-17:00')), '');
     expect(removed.after.site.identity?.openingHours).toEqual(['Sa 10:00-14:00']);
-    expect(removed.plan.changes.filter((c) => c.field.setting?.kind === 'identity').map((c) => [c.before, c.after])).toEqual([['Mo-Fr 09:00-17:00 / Sa 10:00-14:00', 'Sa 10:00-14:00']]);
+    expect(removed.plan.changes.filter((c) => c.field.setting?.kind === 'identity').map((c) => [c.before, c.after])).toEqual([
+      ['Mo-Fr 09:00-17:00 / Sa 10:00-14:00', 'Sa 10:00-14:00']
+    ]);
     // The dialog's preview of a removal says what the list is left with, not that the field empties.
     const first = publishedBy(findContent(s, 'Mo-Fr 09:00-17:00'));
     expect(literalResult(first[0], first, '')).toBe('Sa 10:00-14:00');
@@ -175,12 +225,18 @@ describe('Find and replace in Published by (#2172)', () => {
 
   it('refuses a replacement Published by would refuse, before anything changes', () => {
     const s = business();
-    expect(planReplace(s, publishedBy(findContent(s, '@')), ' at ')).toMatchObject({ operations: [], error: expect.stringMatching(/not an email address/) });
+    expect(planReplace(s, publishedBy(findContent(s, '@')), ' at ')).toMatchObject({
+      operations: [],
+      error: expect.stringMatching(/not an email address/)
+    });
     expect(planReplace(s, publishedBy(findContent(s, '09:00')), 'nine')).toMatchObject({ operations: [], error: expect.any(String) });
     expect(planReplace(s, publishedBy(findContent(s, PHONE)), 'call us')).toMatchObject({ operations: [], error: expect.any(String) });
     // Anything but a period a hand edit left in the list is refused with it, not dropped unseen.
     (s.site.identity!.openingHours as unknown[]).push(42);
-    expect(planReplace(s, publishedBy(findContent(s, '17:00')), '18:00')).toMatchObject({ operations: [], error: expect.stringMatching(/openingHours/) });
+    expect(planReplace(s, publishedBy(findContent(s, '17:00')), '18:00')).toMatchObject({
+      operations: [],
+      error: expect.stringMatching(/openingHours/)
+    });
   });
 
   it('finds one period a hand edit wrote as text, and leaves out hours a publisher other than a local business keeps', () => {
@@ -206,11 +262,15 @@ describe('Find and replace in a local business’s service area (#2161)', () => 
 
   it('finds each area on its own, named Service area, and replaces it so the structured data names the new area', () => {
     const s = areas();
-    expect(publishedBy(findContent(s, 'Bærum')).map((m) => [m.field.section, m.field.label, m.match])).toEqual([['Published by', 'Service area', 'Bærum']]);
+    expect(publishedBy(findContent(s, 'Bærum')).map((m) => [m.field.section, m.field.label, m.match])).toEqual([
+      ['Published by', 'Service area', 'Bærum']
+    ]);
     expect(publishedBy(findContent(s, 'Sentrum Bærum'))).toEqual([]);
     const { plan, after } = replaced(s, publishedBy(findContent(s, 'Bærum')), 'Asker\nBærum');
     expect(plan.operations).toEqual([{ type: 'site.update', identity: { areaServed: ['Oslo Sentrum', 'Asker', 'Bærum'] } }]);
-    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toEqual([['Service area', 'Oslo Sentrum / Bærum', 'Oslo Sentrum / Asker / Bærum']]);
+    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toEqual([
+      ['Service area', 'Oslo Sentrum / Bærum', 'Oslo Sentrum / Asker / Bærum']
+    ]);
     expect(sitePublisher(after.site, () => true).areaServed).toEqual(['Oslo Sentrum', 'Asker', 'Bærum']);
     // An area replaced with nothing is removed, as Site details removes an empty line.
     expect(replaced(s, publishedBy(findContent(s, 'Bærum')), '').after.site.identity?.areaServed).toEqual(['Oslo Sentrum']);

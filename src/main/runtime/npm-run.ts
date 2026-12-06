@@ -108,7 +108,13 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     };
     const out = lines(take(false));
     const err = lines(take(true));
-    const child = spawn(opts.execPath, [...NPM_NODE_ARGS, ...opts.args], { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'], detached: platform !== 'win32', windowsHide: true });
+    const child = spawn(opts.execPath, [...NPM_NODE_ARGS, ...opts.args], {
+      cwd: opts.cwd,
+      env: opts.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: platform !== 'win32',
+      windowsHide: true
+    });
     let settled = false;
     let stopping: 'cancel' | 'stall' | null = null;
     // Once npm has exited, it can no longer stall: its exit code is how the run ended.
@@ -161,7 +167,14 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
       if (stopping === 'stall') {
         const last = [said, report(failed)].filter(Boolean).join(' ');
         const minutes = Math.round(limits.stallMs / 60_000);
-        return settle(Object.assign(new Error(`npm made no progress for ${minutes} minute${minutes === 1 ? '' : 's'}, so it was stopped.${last ? ` Its last output: ${last}` : ''}`), { code: NPM_STALLED }));
+        return settle(
+          Object.assign(
+            new Error(
+              `npm made no progress for ${minutes} minute${minutes === 1 ? '' : 's'}, so it was stopped.${last ? ` Its last output: ${last}` : ''}`
+            ),
+            { code: NPM_STALLED }
+          )
+        );
       }
       if (exit === 0) return settle();
       settle(Object.assign(new Error(`Installing dependencies failed (exit ${exit}). ${said}`.trim()), { code }));

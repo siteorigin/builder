@@ -86,9 +86,12 @@ export function websitePrint(state: ProjectState): WebsitePrint {
     if (!collection || typeof collection !== 'object') continue;
     const { entries, settings } = collection;
     print[`collection:${cid}`] = { h: digest(settings), n: settings?.name || cid };
-    for (const [eid, entry] of Object.entries(entries ?? {})) print[`entry:${eid}`] = { h: digest(entry), n: typeof entry?.title === 'string' ? entry.title : eid, c: cid };
+    for (const [eid, entry] of Object.entries(entries ?? {}))
+      print[`entry:${eid}`] = { h: digest(entry), n: typeof entry?.title === 'string' ? entry.title : eid, c: cid };
   }
-  for (const [id, component] of Object.entries(live.components)) if (component && typeof component === 'object') print[`component:${id}`] = { h: digestOf(component, componentPart), n: component.name || id };
+  for (const [id, component] of Object.entries(live.components))
+    if (component && typeof component === 'object')
+      print[`component:${id}`] = { h: digestOf(component, componentPart), n: component.name || id };
   // The old addresses as the site keeps them, which the website's redirects and archive pages are worked out from:
   // publishedState works them out only once the site has a draft, so a first draft made meanwhile would otherwise
   // change how the same ones read.
@@ -156,7 +159,8 @@ export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Omit<U
   const shared: UnexportedChanges['shared'] = [];
   let media = false;
   // Endpoints are said by route, so a route whose file changed language reads as one endpoint changed (#3052).
-  const routes = (print: WebsitePrint) => new Set(Object.entries(print).flatMap(([key, part]) => (key.startsWith(ENDPOINT) ? [part.n ?? key.slice(ENDPOINT.length)] : [])));
+  const routes = (print: WebsitePrint) =>
+    new Set(Object.entries(print).flatMap(([key, part]) => (key.startsWith(ENDPOINT) ? [part.n ?? key.slice(ENDPOINT.length)] : [])));
   const endpoints = new Set<string>();
   for (const key of keys) {
     const part = (Object.hasOwn(now, key) ? now[key] : undefined) ?? then[key];
@@ -176,7 +180,12 @@ export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Omit<U
   if (endpoints.size) {
     const had = routes(then);
     const has = routes(now);
-    for (const route of [...endpoints].sort()) shared.push({ kind: 'endpoint', route, ...(!has.has(route) ? { removed: true as const } : !had.has(route) ? { added: true as const } : {}) });
+    for (const route of [...endpoints].sort())
+      shared.push({
+        kind: 'endpoint',
+        route,
+        ...(!has.has(route) ? { removed: true as const } : !had.has(route) ? { added: true as const } : {})
+      });
   }
   return { pages, entries, shared };
 }

@@ -32,7 +32,13 @@ const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9-]{7,99}$/;
 async function read(userData: string): Promise<LicenseFile> {
   try {
     const raw = JSON.parse(await fs.readFile(join(userData, FILE), 'utf8')) as LicenseFile;
-    return { licenses: Array.isArray(raw?.licenses) ? raw.licenses.filter((l) => l && typeof l.key === 'string' && KEY_RE.test(l.key) && typeof l.id === 'string' && /^[0-9a-f]{16}$/.test(l.id)) : [] };
+    return {
+      licenses: Array.isArray(raw?.licenses)
+        ? raw.licenses.filter(
+            (l) => l && typeof l.key === 'string' && KEY_RE.test(l.key) && typeof l.id === 'string' && /^[0-9a-f]{16}$/.test(l.id)
+          )
+        : []
+    };
   } catch {
     return { licenses: [] };
   }
@@ -49,7 +55,12 @@ async function write(userData: string, data: LicenseFile): Promise<void> {
 
 /** The licenses, each key shown by its last four characters only, named by an ID of its own. */
 export async function listLicenses(userData: string): Promise<Array<{ id: string; hint: string; themeId?: string; addedAt: string }>> {
-  return (await read(userData)).licenses.map((l) => ({ id: l.id, hint: `…${l.key.slice(-4)}`, ...(l.themeId ? { themeId: l.themeId } : {}), addedAt: l.addedAt }));
+  return (await read(userData)).licenses.map((l) => ({
+    id: l.id,
+    hint: `…${l.key.slice(-4)}`,
+    ...(l.themeId ? { themeId: l.themeId } : {}),
+    addedAt: l.addedAt
+  }));
 }
 
 export async function addLicense(userData: string, key: string): Promise<{ ok: true } | { ok: false; message: string }> {

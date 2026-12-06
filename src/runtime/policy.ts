@@ -8,7 +8,20 @@ import type { DevEnvironment, Plugin } from 'vite';
  * Folders of the project the dev server does not watch (nor a cloud drive's conflict copies of them), and the build
  * configuration files it does not either.
  */
-const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output', '.svelte-kit/cloudflare', '.svelte-kit/cache', '.vercel', '.netlify', '.wrangler', '.git', 'test-results'];
+const UNWATCHED_DIRS = [
+  '.siteorigin',
+  'siteorigin',
+  'build',
+  'node_modules',
+  '.svelte-kit/output',
+  '.svelte-kit/cloudflare',
+  '.svelte-kit/cache',
+  '.vercel',
+  '.netlify',
+  '.wrangler',
+  '.git',
+  'test-results'
+];
 /** Watched themselves in part, so only a cloud drive's conflict copies of them, which nothing uses, are left out. */
 const UNWATCHED_COPIES = ['.svelte-kit'];
 /**
@@ -121,7 +134,14 @@ export function crossDriveFile(url: string, dir: string): string | null {
   }
   // Only a plain path, spelled one way: no step up or aside (`..`, `.`, an empty step, a backslash, which Windows reads
   // as a separator too), and nothing a name never holds; Vite's rules are only sure of a path written so.
-  if (/[\\\0:*?"<>|]/.test(file.slice(2)) || file.split('/').slice(1).some((part) => part === '' || part === '..' || part === '.')) return null;
+  if (
+    /[\\\0:*?"<>|]/.test(file.slice(2)) ||
+    file
+      .split('/')
+      .slice(1)
+      .some((part) => part === '' || part === '..' || part === '.')
+  )
+    return null;
   const drive = driveOf(dir);
   return drive && driveOf(file) !== drive ? file : null;
 }
@@ -160,7 +180,11 @@ const RAW_TYPES: Record<string, string> = {
  * isFileLoadingAllowed, its allow list and deny patterns). `allowed` is null for a build, which serves nothing.
  * Nothing on any other platform.
  */
-export function crossDrivePlugin(dir: string, allowed: ((config: DevEnvironment['config'], file: string) => boolean) | null, platform: NodeJS.Platform = process.platform): Plugin {
+export function crossDrivePlugin(
+  dir: string,
+  allowed: ((config: DevEnvironment['config'], file: string) => boolean) | null,
+  platform: NodeJS.Platform = process.platform
+): Plugin {
   const windows = platform === 'win32';
   return {
     name: 'siteorigin-cross-drive',
@@ -196,7 +220,8 @@ export function crossDrivePlugin(dir: string, allowed: ((config: DevEnvironment[
           }
           res.setHeader('Content-Type', RAW_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream');
           res.setHeader('Content-Length', size);
-          for (const [name, value] of Object.entries(server.config.server.headers ?? {})) if (value !== undefined) res.setHeader(name, value);
+          for (const [name, value] of Object.entries(server.config.server.headers ?? {}))
+            if (value !== undefined) res.setHeader(name, value);
           if (req.method === 'HEAD') return void res.end();
           const stream = createReadStream(file);
           res.on('close', () => stream.destroy());
@@ -258,7 +283,11 @@ type GuestRes = {
 };
 type Bypass = (this: unknown, req: GuestReq, res: GuestRes | undefined, options: unknown) => unknown;
 type ProxyServer = { on(event: 'proxyReq', fn: (proxyReq: { destroy(error?: Error): void }, req: GuestReq) => void): unknown };
-type ProxyRule = { bypass?: Bypass; configure?: (this: unknown, proxy: ProxyServer, options: ProxyRule) => void; [option: string]: unknown };
+type ProxyRule = {
+  bypass?: Bypass;
+  configure?: (this: unknown, proxy: ProxyServer, options: ProxyRule) => void;
+  [option: string]: unknown;
+};
 
 const isGuest = (req: GuestReq) => req.headers[LIVE_GUEST_HEADER] !== undefined;
 
@@ -298,8 +327,15 @@ function sendGuestClient(res: GuestRes, token: string) {
     const holds = (typeof chunk === 'string' || Buffer.isBuffer(chunk)) && chunk.includes(token);
     if (!holds || res.headersSent) return end.apply(this, args);
     // Any script type the project's own headers may give it; only a source map or other JSON takes no socket.
-    const script = !/(^|[/+])json$/i.test(String(res.getHeader?.('content-type') ?? '').split(';', 1)[0].trim());
-    const text = typeof chunk === 'string' ? Buffer.from(chunk, typeof rest[0] === 'string' ? (rest[0] as BufferEncoding) : 'utf8').toString('utf8') : chunk.toString('utf8');
+    const script = !/(^|[/+])json$/i.test(
+      String(res.getHeader?.('content-type') ?? '')
+        .split(';', 1)[0]
+        .trim()
+    );
+    const text =
+      typeof chunk === 'string'
+        ? Buffer.from(chunk, typeof rest[0] === 'string' ? (rest[0] as BufferEncoding) : 'utf8').toString('utf8')
+        : chunk.toString('utf8');
     const body = Buffer.from(guestViteClient(text, token, script), 'utf8');
     if (res.getHeader?.('content-length') !== undefined) res.setHeader('Content-Length', String(body.length));
     // The editor's validator names the editor's client: kept, a guest could revalidate one body against the other.
@@ -341,7 +377,10 @@ export function liveGuestPlugin() {
   return {
     name: 'siteorigin-live-guest',
     enforce: 'post' as const,
-    configureServer(server: { config: { webSocketToken?: string; server: { proxy?: Record<string, string | ProxyRule | null | undefined> } }; middlewares: { use: (fn: (req: GuestReq, res: GuestRes, next: () => void) => void) => unknown } }) {
+    configureServer(server: {
+      config: { webSocketToken?: string; server: { proxy?: Record<string, string | ProxyRule | null | undefined> } };
+      middlewares: { use: (fn: (req: GuestReq, res: GuestRes, next: () => void) => void) => unknown };
+    }) {
       const token = server.config.webSocketToken;
       server.middlewares.use((req, res, next) => {
         if (!isGuest(req)) return next();
@@ -375,7 +414,39 @@ export function liveGuestPlugin() {
 }
 
 export function previewFsPolicy(dir: string, tools?: string) {
-  return { strict: true, allow: [dir, ...(tools ? [tools] : [])], deny: ['.env', '.env.*', '.dev.vars', '.dev.vars.*', '**/.wrangler/**', '**/.vercel/**', '**/.netlify/**', '**/.svelte-kit/cloudflare/**', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/.siteorigin/**', '**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#', '**/siteorigin/*handover*.json*', '**/siteorigin/*tasks*.json*', '**/siteorigin/sources/**', '**/*source-secrets*.json*', '**/*api-keys*.json*', '**/*remote-credentials*.json*', '**/*hosting-credentials*.json*', '**/*web-server-credentials*.json*', '**/*siteorigin-ai-session*.json*', '**/generated/*/env/config.js', '**/generated/*/env/private/**'] };
+  return {
+    strict: true,
+    allow: [dir, ...(tools ? [tools] : [])],
+    deny: [
+      '.env',
+      '.env.*',
+      '.dev.vars',
+      '.dev.vars.*',
+      '**/.wrangler/**',
+      '**/.vercel/**',
+      '**/.netlify/**',
+      '**/.svelte-kit/cloudflare/**',
+      '*.{crt,pem,key,p12,pfx,cer,der}',
+      '.npmrc',
+      '.yarnrc.yml',
+      '**/.git/**',
+      '**/.siteorigin/**',
+      '**/siteorigin/brief.json*',
+      '**/siteorigin/.brief.json*',
+      '**/siteorigin/#brief.json#',
+      '**/siteorigin/*handover*.json*',
+      '**/siteorigin/*tasks*.json*',
+      '**/siteorigin/sources/**',
+      '**/*source-secrets*.json*',
+      '**/*api-keys*.json*',
+      '**/*remote-credentials*.json*',
+      '**/*hosting-credentials*.json*',
+      '**/*web-server-credentials*.json*',
+      '**/*siteorigin-ai-session*.json*',
+      '**/generated/*/env/config.js',
+      '**/generated/*/env/private/**'
+    ]
+  };
 }
 
 type HeaderValue = string | number | readonly string[];

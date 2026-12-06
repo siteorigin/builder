@@ -18,7 +18,10 @@ const MAX_ID = 200;
 
 /** A name as a token can hold it: one line, no brackets, trimmed and capped. Never empty. */
 export function mentionLabel(name: string): string {
-  const clean = name.replace(/[[\]\\]/g, '').replace(/\s+/g, ' ').trim();
+  const clean = name
+    .replace(/[[\]\\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   // Cut by UTF-16 units, as the token is read, never inside a surrogate pair.
   const head = clean.slice(0, MAX_LABEL - 1).replace(/[\uD800-\uDBFF]$/, '');
   const cut = clean.length > MAX_LABEL ? `${head.trimEnd()}…` : clean;
@@ -44,7 +47,11 @@ function idsOf(m: ChatMention): string[] {
 }
 
 /** An ID as a token holds it: encoded, brackets too, so no ID can end the token early. A lone surrogate is never a real ID. */
-const encodeId = (id: string): string => encodeURIComponent(id.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')).replace(/[()!*']/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+const encodeId = (id: string): string =>
+  encodeURIComponent(id.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')).replace(
+    /[()!*']/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
 
 /** The token a mention is written into a message as. */
 export function mentionToken(m: ChatMention): string {

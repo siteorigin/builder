@@ -137,7 +137,13 @@ const letPagesGo = async () => {
   await app.context().unroute(PREVIEW);
 };
 const status = (s) =>
-  app.evaluate(({ BrowserWindow }, s) => (BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('app://editor')) ?? BrowserWindow.getAllWindows()[0]).webContents.send('runtime:status', s), s);
+  app.evaluate(
+    ({ BrowserWindow }, s) =>
+      (
+        BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('app://editor')) ?? BrowserWindow.getAllWindows()[0]
+      ).webContents.send('runtime:status', s),
+    s
+  );
 const away = () => win.mouse.move(FULL.width - 4, FULL.height - 4);
 const closeProject = async () => {
   await win.evaluate(() => window.builder.projects.close());
@@ -172,7 +178,11 @@ await pause(250);
 await releaseOpen();
 await win.locator('main.canvas').waitFor({ timeout: 60000 });
 await win.locator('.frame-box iframe').first().waitFor({ state: 'attached', timeout: 90000 });
-const url = await win.locator('.frame-box iframe').first().getAttribute('src').then((s) => new URL(s).origin);
+const url = await win
+  .locator('.frame-box iframe')
+  .first()
+  .getAttribute('src')
+  .then((s) => new URL(s).origin);
 await away();
 await pause(600);
 must(await win.locator('main.canvas[data-frame="loading"]').count(), 'the first page is not loading');

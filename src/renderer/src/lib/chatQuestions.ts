@@ -8,7 +8,11 @@ export interface WaitingQuestion {
 }
 
 /** The question the active run is waiting on: the last of its turn, unanswered, while the run awaits input. */
-export function waitingQuestion(conversation: Conversation | null | undefined, activeRunId: string | null | undefined, runStatus: RunStatus | null | undefined): WaitingQuestion | null {
+export function waitingQuestion(
+  conversation: Conversation | null | undefined,
+  activeRunId: string | null | undefined,
+  runStatus: RunStatus | null | undefined
+): WaitingQuestion | null {
   if (runStatus !== 'awaiting-input' || !activeRunId || !conversation) return null;
   const turn = conversation.messages.find((m) => m.role === 'assistant' && m.runId === activeRunId);
   const q = turn && !turn.result ? turnQuestions(turn).at(-1) : undefined;
@@ -39,7 +43,15 @@ export function isClearCommand(text: string): boolean {
  * Why `/clear` can't start a new conversation now, or null when it can: the times the New conversation button is
  * unavailable, and any request still running, whose thread a new conversation would leave behind while it works.
  */
-export function clearRefusal(opts: { loaded: boolean; configured: boolean; clearingHistory: boolean; sending: boolean; running: boolean; waiting?: boolean; messages: number }): string | null {
+export function clearRefusal(opts: {
+  loaded: boolean;
+  configured: boolean;
+  clearingHistory: boolean;
+  sending: boolean;
+  running: boolean;
+  waiting?: boolean;
+  messages: number;
+}): string | null {
   if (!opts.loaded) return 'The conversation is still loading. Try /clear again in a moment.';
   if (opts.clearingHistory) return 'The conversation history is being cleared, which leaves the chat empty.';
   if (opts.waiting) return 'The AI is waiting for your answer. Answer it, or stop the request, before clearing the chat.';
@@ -58,7 +70,13 @@ export const ANSWER_ECHO_MS = 1000;
  * after the current request, or nothing. An empty box sends nothing, and an Enter that comes right after a typed
  * answer never sends the message the composer shows again once the question is answered.
  */
-export function composerAction(opts: { text: string; waiting: boolean; running: boolean; queue?: boolean; sinceAnswerMs?: number }): 'answer' | 'send' | 'queue' | 'hold' | 'clear' | 'none' {
+export function composerAction(opts: {
+  text: string;
+  waiting: boolean;
+  running: boolean;
+  queue?: boolean;
+  sinceAnswerMs?: number;
+}): 'answer' | 'send' | 'queue' | 'hold' | 'clear' | 'none' {
   if (!opts.text.trim()) return 'none';
   // `/clear` is never sent, not even as an answer: Chat clears the conversation or says why it can't (#1356).
   if (isClearCommand(opts.text)) return 'clear';
@@ -100,7 +118,10 @@ export function isStarting(m: { text?: string; result?: unknown; activities?: un
  * image shown with it, or in the `library`, has the same name (two imports both called "hero"), so the author can
  * match the one they mean.
  */
-export function imageLabels<T extends ChatImageRef>(images: T[], library: ChatImageRef[] = []): Array<T & { label: string; sharedName: boolean }> {
+export function imageLabels<T extends ChatImageRef>(
+  images: T[],
+  library: ChatImageRef[] = []
+): Array<T & { label: string; sharedName: boolean }> {
   // A hand-edited library can hold a name that is not text: it matches nothing.
   const key = (n: unknown) => (typeof n === 'string' ? n.trim().toLowerCase() : '');
   const ids = new Map<string, Set<string>>();
@@ -129,10 +150,17 @@ export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images
     // What the author keeps by saying no: their forms, their head code (#2048), their site search (#2269), their visitor
     // consent (#3615), or several.
     const forms = !!q.formRouting.forms?.length;
-    const keptNames = [forms ? 'forms' : '', q.formRouting.headCode ? 'head code' : '', q.formRouting.search ? 'site search' : '', q.formRouting.consent ? 'visitor consent' : ''].filter(Boolean);
+    const keptNames = [
+      forms ? 'forms' : '',
+      q.formRouting.headCode ? 'head code' : '',
+      q.formRouting.search ? 'site search' : '',
+      q.formRouting.consent ? 'visitor consent' : ''
+    ].filter(Boolean);
     const named = keptNames.length > 1 ? `${keptNames.slice(0, -1).join(', ')} and ${keptNames.at(-1)}` : (keptNames[0] ?? 'forms');
     const kept = `your ${named} as ${forms || keptNames.length > 1 ? 'they are' : 'it is'}`;
-    return reviewing ? `Allow the change or keep ${kept} in the review that is open.` : `Review the change to allow it or keep ${kept}. A typed “yes” allows it too.`;
+    return reviewing
+      ? `Allow the change or keep ${kept} in the review that is open.`
+      : `Review the change to allow it or keep ${kept}. A typed “yes” allows it too.`;
   }
   // A typed reply can allow a wider change, which no answer on the card says, so that is said. Otherwise the answers
   // say what they are (a choice, Choose under a picture) and the answer box says it takes words or an image.

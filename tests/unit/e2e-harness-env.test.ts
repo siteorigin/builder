@@ -15,7 +15,9 @@ describe('the e2e harness launch environment', () => {
 
   it('lets a script override a provider key but never the Documents folder', () => {
     expect(launchEnv('/s', { OPENAI_API_KEY: 'k' }, {}).OPENAI_API_KEY).toBe('k');
-    expect(launchEnv('/s', { SITEORIGIN_DOCUMENTS: '/elsewhere', SITEORIGIN_HOME: '/elsewhere' }, {}).SITEORIGIN_HOME).toBe(join('/s', 'home'));
+    expect(launchEnv('/s', { SITEORIGIN_DOCUMENTS: '/elsewhere', SITEORIGIN_HOME: '/elsewhere' }, {}).SITEORIGIN_HOME).toBe(
+      join('/s', 'home')
+    );
   });
 
   it('never passes on the developer’s development theme folders, only those a script names (#3781)', () => {
@@ -28,7 +30,7 @@ describe('the e2e harness launch environment', () => {
     expect([named.SITEORIGIN_DEV_PACKS, named.SITEORIGIN_ALLOW_DEV_PACKS]).toEqual(['/fixture/packs', '1']);
   });
 
-    it('launch() hands the app that environment', async () => {
+  it('launch() hands the app that environment', async () => {
     let seen: Record<string, string> | undefined;
     await launch('/scratch/run', {}, {}, async (o: { env: Record<string, string> }) => ((seen = o.env), { app: {}, win: {}, errors: [] }));
     expect(seen?.SITEORIGIN_DOCUMENTS).toBe(join('/scratch/run', 'documents'));

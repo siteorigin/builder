@@ -71,7 +71,11 @@ describe('the issue: a white brand color under white button text', () => {
     const inked = evaluatePairs(business({ 'color.brand': '#ffffff', 'color.on-brand': '#14181a' }), PAIRS);
     expect(byId(inked, 'button').status).toBe('pass');
     expect(byId(inked, 'button-hover').status).toBe('fail');
-    const offer = suggestForeground(business({ 'color.brand': '#ffffff', 'color.on-brand': '#14181a' }), PAIRS, byId(inked, 'button-hover') as never);
+    const offer = suggestForeground(
+      business({ 'color.brand': '#ffffff', 'color.on-brand': '#14181a' }),
+      PAIRS,
+      byId(inked, 'button-hover') as never
+    );
     expect(offer).toBeNull();
   });
 
@@ -144,7 +148,15 @@ describe('offers', () => {
     const offer = suggestForeground(tokens, [...PAIRS, other], failing as never)!;
     expect(offer.after.map((r) => r.pair.id).sort()).toEqual(['callout-text', 'text-background', 'text-surface', 'text-surface-alt']);
     // A sibling that is not the author's to fix still counts against a choice: white hover on white, black rest on black.
-    const sibling = { id: 'rest', use: 'Rest', fg: 'color.text', bg: 'color.inverse', state: 'rest' as const, group: 'text', fixable: false };
+    const sibling = {
+      id: 'rest',
+      use: 'Rest',
+      fg: 'color.text',
+      bg: 'color.inverse',
+      state: 'rest' as const,
+      group: 'text',
+      fixable: false
+    };
     const hover = { id: 'hov', use: 'Hover', fg: 'color.text', bg: 'color.background', state: 'hover' as const, group: 'text' };
     const dark = business({ 'color.text': '#ffffff', 'color.background': '#ffffff', 'color.inverse': '#000000' });
     const failingHover = byId(evaluatePairs(dark, [sibling, hover]), 'hov');
@@ -152,14 +164,24 @@ describe('offers', () => {
   });
 
   it('never trades one ground for another: text on a white page and black cards gets no offer', () => {
-    const tokens = business({ 'color.background': '#ffffff', 'color.surface': '#000000', 'color.surface-alt': '#ffffff', 'color.text': '#ffffff' });
+    const tokens = business({
+      'color.background': '#ffffff',
+      'color.surface': '#000000',
+      'color.surface-alt': '#ffffff',
+      'color.text': '#ffffff'
+    });
     const results = evaluatePairs(tokens, PAIRS);
     const page = byId(results, 'text-background');
     const cards = byId(results, 'text-surface');
     expect([page.status, cards.status]).toEqual(['fail', 'pass']);
     expect(suggestForeground(tokens, PAIRS, page as never)).toBeNull();
     // And once ink is chosen the cards fail with no offer to switch back.
-    const inked = business({ 'color.background': '#ffffff', 'color.surface': '#000000', 'color.surface-alt': '#ffffff', 'color.text': '#14181a' });
+    const inked = business({
+      'color.background': '#ffffff',
+      'color.surface': '#000000',
+      'color.surface-alt': '#ffffff',
+      'color.text': '#14181a'
+    });
     const failingCards = byId(evaluatePairs(inked, PAIRS), 'text-surface');
     expect(failingCards.status).toBe('fail');
     expect(suggestForeground(inked, PAIRS, failingCards as never)).toBeNull();
@@ -284,13 +306,21 @@ describe('what a ratio says', () => {
     expect(ratioOf(byId(evaluatePairs(tokens, PAIRS), 'text-surface'))).toBeCloseTo(1, 6);
   });
 
-  it.each([['currentcolor'], [{ token: 'color.nope' }]])('leaves a translucent color unknown when the page color (%j) is, but still measures opaque ones', (page) => {
-    const tokens = business({ 'color.background': page, 'color.surface': 'rgb(0 0 0 / 50%)', 'color.surface-alt': '#ffffff', 'color.text': '#000000' });
-    const results = evaluatePairs(tokens, PAIRS);
-    expect(byId(results, 'text-surface').status).toBe('unknown');
-    expect(byId(results, 'text-background').status).toBe('unknown');
-    expect(ratioOf(byId(results, 'text-surface-alt'))).toBeCloseTo(21, 9);
-  });
+  it.each([['currentcolor'], [{ token: 'color.nope' }]])(
+    'leaves a translucent color unknown when the page color (%j) is, but still measures opaque ones',
+    (page) => {
+      const tokens = business({
+        'color.background': page,
+        'color.surface': 'rgb(0 0 0 / 50%)',
+        'color.surface-alt': '#ffffff',
+        'color.text': '#000000'
+      });
+      const results = evaluatePairs(tokens, PAIRS);
+      expect(byId(results, 'text-surface').status).toBe('unknown');
+      expect(byId(results, 'text-background').status).toBe('unknown');
+      expect(ratioOf(byId(results, 'text-surface-alt'))).toBeCloseTo(21, 9);
+    }
+  );
 
   it('holds a pair to its own minimum', () => {
     const pair: ContrastPair = { id: 'p', use: 'Sample', fg: 'color.text', bg: 'color.background', state: 'rest', group: 'p', min: 7 };
@@ -298,7 +328,9 @@ describe('what a ratio says', () => {
     expect(byId(evaluatePairs(grey, [pair]), 'p').status).toBe('fail');
     expect(byId(evaluatePairs(grey, [{ ...pair, min: undefined }]), 'p').status).toBe('pass');
     // A lower minimum is honoured too: 3.54:1 passes at 3.
-    expect(byId(evaluatePairs(business({ 'color.text': '#888888', 'color.background': '#ffffff' }), [{ ...pair, min: 3 }]), 'p').status).toBe('pass');
+    expect(
+      byId(evaluatePairs(business({ 'color.text': '#888888', 'color.background': '#ffffff' }), [{ ...pair, min: 3 }]), 'p').status
+    ).toBe('pass');
   });
 
   it('leaves a translucent color unknown on a ground that differs from place to place, and measures an opaque one', () => {
@@ -322,7 +354,8 @@ describe('what a ratio says', () => {
 });
 
 describe('values that cannot be known', () => {
-  const mini = (tokens: Array<[string, unknown]>): TokenDef[] => tokens.map(([id, value]) => ({ id, label: id, group: 'color', value }) as TokenDef);
+  const mini = (tokens: Array<[string, unknown]>): TokenDef[] =>
+    tokens.map(([id, value]) => ({ id, label: id, group: 'color', value }) as TokenDef);
   const pair: ContrastPair = { id: 'p', use: 'Sample', fg: 'color.fg', bg: 'color.bg', state: 'rest', group: 'p' };
 
   it('follows a chain of references longer than any limit', () => {
@@ -334,26 +367,83 @@ describe('values that cannot be known', () => {
   it.each([
     ['a missing foreground', [['color.bg', '#ffffff']] as Array<[string, unknown]>],
     ['a missing background', [['color.fg', '#000000']] as Array<[string, unknown]>],
-    ['a cycle that does not return to where it started', [['color.fg', { token: 'color.a' }], ['color.a', { token: 'color.b' }], ['color.b', { token: 'color.a' }], ['color.bg', '#ffffff']] as Array<[string, unknown]>],
-    ['a dangling reference', [['color.fg', { token: 'color.nope' }], ['color.bg', '#ffffff']] as Array<[string, unknown]>],
-    ['a circular reference', [['color.fg', { token: 'color.other' }], ['color.other', { token: 'color.fg' }], ['color.bg', '#ffffff']] as Array<[string, unknown]>],
-    ['a value that depends on where it is used', [['color.fg', 'var(--theme)'], ['color.bg', '#ffffff']] as Array<[string, unknown]>],
-    ['currentcolor', [['color.fg', 'currentcolor'], ['color.bg', '#ffffff']] as Array<[string, unknown]>],
-    ['an empty value', [['color.fg', '  '], ['color.bg', '#ffffff']] as Array<[string, unknown]>]
+    [
+      'a cycle that does not return to where it started',
+      [
+        ['color.fg', { token: 'color.a' }],
+        ['color.a', { token: 'color.b' }],
+        ['color.b', { token: 'color.a' }],
+        ['color.bg', '#ffffff']
+      ] as Array<[string, unknown]>
+    ],
+    [
+      'a dangling reference',
+      [
+        ['color.fg', { token: 'color.nope' }],
+        ['color.bg', '#ffffff']
+      ] as Array<[string, unknown]>
+    ],
+    [
+      'a circular reference',
+      [
+        ['color.fg', { token: 'color.other' }],
+        ['color.other', { token: 'color.fg' }],
+        ['color.bg', '#ffffff']
+      ] as Array<[string, unknown]>
+    ],
+    [
+      'a value that depends on where it is used',
+      [
+        ['color.fg', 'var(--theme)'],
+        ['color.bg', '#ffffff']
+      ] as Array<[string, unknown]>
+    ],
+    [
+      'currentcolor',
+      [
+        ['color.fg', 'currentcolor'],
+        ['color.bg', '#ffffff']
+      ] as Array<[string, unknown]>
+    ],
+    [
+      'an empty value',
+      [
+        ['color.fg', '  '],
+        ['color.bg', '#ffffff']
+      ] as Array<[string, unknown]>
+    ]
   ])('reports %s as unknown, never as a pass or a fail', (_, list) => {
     expect(evaluatePairs(mini(list), [pair])[0].status).toBe('unknown');
   });
 
   it('reads colors through the reader it is given, and keeps a bare keyword and padded values', () => {
-    const tokens = mini([['color.fg', 'color-mix(in srgb, #000 100%, #000)'], ['color.bg', 'color-mix(in srgb, #fff 100%, #fff)']]);
+    const tokens = mini([
+      ['color.fg', 'color-mix(in srgb, #000 100%, #000)'],
+      ['color.bg', 'color-mix(in srgb, #fff 100%, #fff)']
+    ]);
     expect(evaluatePairs(tokens, [pair])[0].status).toBe('unknown');
-    const reader = (css: string) => (css.includes('#000') ? { r: 0, g: 0, b: 0, a: 1 } : css.startsWith('color-mix') ? { r: 255, g: 255, b: 255, a: 1 } : parseColor(css));
+    const reader = (css: string) =>
+      css.includes('#000') ? { r: 0, g: 0, b: 0, a: 1 } : css.startsWith('color-mix') ? { r: 255, g: 255, b: 255, a: 1 } : parseColor(css);
     expect(ratioOf(evaluatePairs(tokens, [pair], reader)[0])).toBeCloseTo(21, 9);
-    expect(ratioOf(evaluatePairs(mini([['color.fg', 'black'], ['color.bg', ' #ffffff ']]), [pair])[0])).toBeCloseTo(21, 9);
+    expect(
+      ratioOf(
+        evaluatePairs(
+          mini([
+            ['color.fg', 'black'],
+            ['color.bg', ' #ffffff ']
+          ]),
+          [pair]
+        )[0]
+      )
+    ).toBeCloseTo(21, 9);
   });
 
   it('paints a translucent background over the page color', () => {
-    const tokens = mini([['color.background', '#ffffff'], ['color.fg', '#000000'], ['color.bg', 'rgb(0 0 0 / 50%)']]);
+    const tokens = mini([
+      ['color.background', '#ffffff'],
+      ['color.fg', '#000000'],
+      ['color.bg', 'rgb(0 0 0 / 50%)']
+    ]);
     // 50% black over white is (127.5, 127.5, 127.5): black on it is 5.2808, not the 21 an opaque read would give.
     expect(ratioOf(evaluatePairs(tokens, [pair])[0])).toBeCloseTo(5.280823, 5);
   });
@@ -382,30 +472,73 @@ describe('what ships', () => {
     for (const theme of themes) {
       const results = evaluatePairs(theme.tokens, theme.contrastPairs!);
       // Foundation's pairs; another bundled theme declares its own.
-      if (['foundation', 'foundation-alt'].includes(theme.id)) expect(results.map((r) => r.pair.id)).toEqual(expect.arrayContaining(['button', 'button-hover', 'dark-text', 'dark-accent', 'text-background', 'muted-surface-alt']));
-      expect(results.filter((r) => r.status !== 'pass').map((r) => r.pair.id), theme.id).toEqual([]);
+      if (['foundation', 'foundation-alt'].includes(theme.id))
+        expect(results.map((r) => r.pair.id)).toEqual(
+          expect.arrayContaining(['button', 'button-hover', 'dark-text', 'dark-accent', 'text-background', 'muted-surface-alt'])
+        );
+      expect(
+        results.filter((r) => r.status !== 'pass').map((r) => r.pair.id),
+        theme.id
+      ).toEqual([]);
     }
     for (const starter of startersFor()) {
       const state = createStarterState(starter.id, 'Harbour', false);
       const results = evaluatePairs(effectiveTokens(state), getTheme(state.site.themeId).contrastPairs ?? []);
-      expect(results.filter((r) => r.status !== 'pass').map((r) => r.pair.id), starter.id).toEqual([]);
+      expect(
+        results.filter((r) => r.status !== 'pass').map((r) => r.pair.id),
+        starter.id
+      ).toEqual([]);
     }
   });
 
   /** Foundation's pairs that are not about an error colour. */
   const OTHER_PAIRS = [
-    'brand-text-background', 'brand-text-surface', 'brand-text-surface-alt', 'button', 'button-hover', 'callout-brand', 'callout-focus', 'callout-muted', 'callout-text', 'dark-accent', 'dark-button', 'dark-button-hover', 'dark-text',
-    'focus-background', 'focus-surface', 'focus-surface-alt', 'light-button', 'light-button-hover', 'muted-background', 'muted-surface', 'muted-surface-alt',
-    'text-background', 'text-surface', 'text-surface-alt'
+    'brand-text-background',
+    'brand-text-surface',
+    'brand-text-surface-alt',
+    'button',
+    'button-hover',
+    'callout-brand',
+    'callout-focus',
+    'callout-muted',
+    'callout-text',
+    'dark-accent',
+    'dark-button',
+    'dark-button-hover',
+    'dark-text',
+    'focus-background',
+    'focus-surface',
+    'focus-surface-alt',
+    'light-button',
+    'light-button-hover',
+    'muted-background',
+    'muted-surface',
+    'muted-surface-alt',
+    'text-background',
+    'text-surface',
+    'text-surface-alt'
   ];
-  const ERROR_PAIRS = ['dark-error', 'dark-error-edge', 'error-background', 'error-edge-background', 'error-edge-surface', 'error-edge-surface-alt', 'error-surface', 'error-surface-alt'];
+  const ERROR_PAIRS = [
+    'dark-error',
+    'dark-error-edge',
+    'error-background',
+    'error-edge-background',
+    'error-edge-surface',
+    'error-edge-surface-alt',
+    'error-surface',
+    'error-surface-alt'
+  ];
 
   it('shows each pair as the site paints it: text on its ground, on each ground', () => {
     const results = evaluatePairs(business({}), PAIRS);
     expect(byId(results, 'button')).toMatchObject({ fg: '#ffffff', bg: '#1f5a4c' });
     expect(byId(results, 'brand-text-surface')).toMatchObject({ fg: '#1f5a4c', bg: '#ffffff' });
     expect(byId(results, 'brand-text-surface-alt')).toMatchObject({ fg: '#1f5a4c', bg: '#f2efe8' });
-    expect(PAIRS.filter((p) => !p.fg.startsWith('color.error')).map((p) => p.id).sort()).toEqual(OTHER_PAIRS);
+    expect(
+      PAIRS.filter((p) => !p.fg.startsWith('color.error'))
+        .map((p) => p.id)
+        .sort()
+    ).toEqual(OTHER_PAIRS);
   });
 
   it('declares the error pairs among the pairs', () => {
@@ -415,7 +548,10 @@ describe('what ships', () => {
   it('gives every new project both error colours, which Site styles lists under Form errors (#1310)', () => {
     for (const starter of startersFor()) {
       const colors = effectiveTokens(createStarterState(starter.id, 'Harbour', false)).filter((t) => t.group === 'color');
-      expect(colors.filter((t) => t.id.startsWith('color.error')).map((t) => [t.id, t.label, t.value]), starter.id).toEqual([
+      expect(
+        colors.filter((t) => t.id.startsWith('color.error')).map((t) => [t.id, t.label, t.value]),
+        starter.id
+      ).toEqual([
         ['color.error', 'Errors', '#b3261e'],
         ['color.error-on-inverse', 'Errors on dark sections', '#ff8a80']
       ]);
@@ -447,15 +583,29 @@ describe('what ships', () => {
     // The error colour is the author's to choose, so the release offers no change to it.
     expect(PAIRS.filter((p) => p.fg.startsWith('color.error')).every((p) => p.fixable === false)).toBe(true);
     // The development fixture draws the same forms, so it checks the same pairs.
-    expect((getTheme('foundation-alt').contrastPairs ?? []).filter((p) => p.fg.startsWith('color.error'))).toEqual(PAIRS.filter((p) => p.fg.startsWith('color.error')));
+    expect((getTheme('foundation-alt').contrastPairs ?? []).filter((p) => p.fg.startsWith('color.error'))).toEqual(
+      PAIRS.filter((p) => p.fg.startsWith('color.error'))
+    );
     // And draws them with the same form code.
-    const forms = (id: string) => getTheme(id).components.filter((c) => c.componentId === 'contact.form' || c.componentId === 'block.signup').map((c) => c.source);
+    const forms = (id: string) =>
+      getTheme(id)
+        .components.filter((c) => c.componentId === 'contact.form' || c.componentId === 'block.signup')
+        .map((c) => c.source);
     expect(forms('foundation')).toHaveLength(2);
     expect(forms('foundation-alt')).toEqual(forms('foundation'));
   });
 
   it('measures error messages at 4.5:1 and the edges of fields to put right at 3:1, on the light grounds and in dark sections (#1016)', () => {
-    const errorIds = ['error-background', 'error-surface', 'error-surface-alt', 'error-edge-background', 'error-edge-surface', 'error-edge-surface-alt', 'dark-error', 'dark-error-edge'];
+    const errorIds = [
+      'error-background',
+      'error-surface',
+      'error-surface-alt',
+      'error-edge-background',
+      'error-edge-surface',
+      'error-edge-surface-alt',
+      'dark-error',
+      'dark-error-edge'
+    ];
     const status = (results: PairResult[]) => errorIds.map((id) => [id, byId(results, id).status]);
     const evaluate = (overrides: Record<string, unknown>) => {
       return evaluatePairs(business(overrides), PAIRS);
@@ -495,10 +645,24 @@ describe('what ships', () => {
   });
 
   it('lists the pairs that involve a token as foreground or background, hover mixes included', () => {
-    expect(pairsOf(PAIRS, 'color.on-brand').map((p) => p.id)).toEqual(expect.arrayContaining(['button', 'button-hover', 'light-button', 'light-button-hover']));
+    expect(pairsOf(PAIRS, 'color.on-brand').map((p) => p.id)).toEqual(
+      expect.arrayContaining(['button', 'button-hover', 'light-button', 'light-button-hover'])
+    );
     // Callout boxes are a tint of the brand, so every pair drawn on one involves it too.
-    expect(pairsOf(PAIRS, 'color.brand').map((p) => p.id).sort()).toEqual([
-      'brand-text-background', 'brand-text-surface', 'brand-text-surface-alt', 'button', 'callout-brand', 'callout-focus', 'callout-muted', 'callout-text', 'light-button-hover'
+    expect(
+      pairsOf(PAIRS, 'color.brand')
+        .map((p) => p.id)
+        .sort()
+    ).toEqual([
+      'brand-text-background',
+      'brand-text-surface',
+      'brand-text-surface-alt',
+      'button',
+      'callout-brand',
+      'callout-focus',
+      'callout-muted',
+      'callout-text',
+      'light-button-hover'
     ]);
     expect(pairsOf(PAIRS, 'color.border')).toEqual([]);
   });
@@ -506,9 +670,13 @@ describe('what ships', () => {
   it('follows the colors that follow a token, so editing the one a brand follows shows the button', () => {
     const tokens = business({ 'color.brand': { token: 'color.accent' } });
     expect(pairsOf(PAIRS, 'color.accent').map((p) => p.id)).not.toContain('button');
-    expect(pairsOf(PAIRS, 'color.accent', tokens).map((p) => p.id)).toEqual(expect.arrayContaining(['button', 'brand-text-background', 'dark-accent']));
+    expect(pairsOf(PAIRS, 'color.accent', tokens).map((p) => p.id)).toEqual(
+      expect.arrayContaining(['button', 'brand-text-background', 'dark-accent'])
+    );
     // Four hops: brand follows a1, a1 follows a2, a2 follows a3, a3 follows border.
-    const chain = ['color.brand', 'color.a1', 'color.a2', 'color.a3'].map((id, i, all) => ({ id, label: id, group: 'color', value: { token: all[i + 1] ?? 'color.border' } }) as TokenDef);
+    const chain = ['color.brand', 'color.a1', 'color.a2', 'color.a3'].map(
+      (id, i, all) => ({ id, label: id, group: 'color', value: { token: all[i + 1] ?? 'color.border' } }) as TokenDef
+    );
     const hops = [...chain, { id: 'color.border', label: 'Border', group: 'color', value: '#e3dfd5' } as TokenDef];
     expect(pairsOf(PAIRS, 'color.border', hops).map((p) => p.id)).toContain('button');
   });

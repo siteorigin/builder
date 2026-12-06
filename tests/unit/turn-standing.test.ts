@@ -42,7 +42,8 @@ async function ai(s: ProjectSession, runId: string, name: string) {
   await ok(s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'AI', source: 'ai', runId, history: false }));
   expect(await s.completeRun(`AI: rename to ${name}`)).toBe(true);
 }
-const edit = (s: ProjectSession, name: string) => ok(s.apply({ operations: [{ type: 'site.update', name }] }, { label: `Rename to ${name}` }));
+const edit = (s: ProjectSession, name: string) =>
+  ok(s.apply({ operations: [{ type: 'site.update', name }] }, { label: `Rename to ${name}` }));
 const standing = (s: ProjectSession, runId: string) => runStanding(runId, s.historyInfo());
 
 describe('AI turn standing in History (issue 276)', () => {
@@ -134,7 +135,15 @@ describe('AI turn standing in History (issue 276)', () => {
     await s.close();
     const file = join(dir, '.siteorigin/history/history.json');
     // Far more steps than History keeps: the next edit lets all but its own and the newest 99 go.
-    const entries = Array.from({ length: 305 }, (_, i) => ({ id: `h${i}`, label: 'AI', source: 'ai', time: '', revision: i, docs: {}, runId: `run_${i}` }));
+    const entries = Array.from({ length: 305 }, (_, i) => ({
+      id: `h${i}`,
+      label: 'AI',
+      source: 'ai',
+      time: '',
+      revision: i,
+      docs: {},
+      runId: `run_${i}`
+    }));
     writeFileSync(file, JSON.stringify({ schemaVersion: SCHEMA_VERSION, entries, cursor: 305 }));
     const again = await reopen(dir);
     await edit(again, 'One more');

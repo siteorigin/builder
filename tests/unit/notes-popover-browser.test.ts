@@ -57,10 +57,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'notes-popover', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'notes-popover',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -85,13 +101,50 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
   // A blog, for notes a guest left on one of its posts and on its index (#2186).
   state.collections = applyOperations(state, [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, body: ['New kiln.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_kiln',
+      title: 'New kiln',
+      publishedAt: '2026-04-01',
+      draft: false,
+      body: ['New kiln.']
+    }
   ] as EditOperation[]).state.collections;
   const notes = {
     notes: [
-      { id: 'n1', text: 'Swap this hero photo', authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now() - 5 * 60_000, pageId: other, target, viewportWidth: 390, resolved: false },
-      { id: 'n5', text: 'Fix the menu', authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now() - 60_000, pageId: other, target: header, resolved: true },
-      { id: 'n2', text: 'Fixed the price', authorName: 'Bo', authorRole: 'collaborator', createdAt: Date.now() - 60_000, pageId: home, target: null, viewportWidth: 4000, resolved: true }
+      {
+        id: 'n1',
+        text: 'Swap this hero photo',
+        authorName: 'Ann',
+        authorRole: 'viewer',
+        createdAt: Date.now() - 5 * 60_000,
+        pageId: other,
+        target,
+        viewportWidth: 390,
+        resolved: false
+      },
+      {
+        id: 'n5',
+        text: 'Fix the menu',
+        authorName: 'Ann',
+        authorRole: 'viewer',
+        createdAt: Date.now() - 60_000,
+        pageId: other,
+        target: header,
+        resolved: true
+      },
+      {
+        id: 'n2',
+        text: 'Fixed the price',
+        authorName: 'Bo',
+        authorRole: 'collaborator',
+        createdAt: Date.now() - 60_000,
+        pageId: home,
+        target: null,
+        viewportWidth: 4000,
+        resolved: true
+      }
     ],
     guestNotes: true
   };
@@ -163,7 +216,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.getByRole('heading', { name: 'Open', level: 3 }).count()).toBe(1);
     expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count()).toBe(1);
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-body')).toBe('Swap this hero photo');
-    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(/^.+ on .+ · 5 min ago · Ann · Phone, 390 px$/);
+    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(
+      /^.+ on .+ · 5 min ago · Ann · Phone, 390 px$/
+    );
     expect(await page.textContent('.notes-view .notes-fold > summary')).toBe('Resolved 2');
     // Pinned to the page shown, since nothing on it is selected.
     expect(await page.textContent('.notes-where')).toBe(`Pins to ${state.pages[home].title}`);
@@ -179,7 +234,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.keyboard.press('Enter');
     await page.locator('.notes-list[aria-label="Open notes"] .notes-row').nth(1).waitFor();
     // Written at the canvas's width (#2188).
-    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([['notes.add', 'w1', { text: 'Confirm the pricing copy', pageId: home, target: null, viewportWidth: 1280 }]]);
+    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([
+      ['notes.add', 'w1', { text: 'Confirm the pricing copy', pageId: home, target: null, viewportWidth: 1280 }]
+    ]);
     expect(await page.inputValue('.notes-form textarea')).toBe('');
     expect(await page.textContent('.notes-btn .notes-count-total')).toBe('2');
   });
@@ -197,7 +254,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.click('.notes-fold .notes-jump >> text=Swap this hero photo');
     expect(await page.locator('.notes-popover').count()).toBe(0);
     // At the width it was written at (#2188).
-    const at = await page.evaluate<{ pageId: string; selection: unknown; viewport: number }>('(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, viewport: s.viewport }; })()');
+    const at = await page.evaluate<{ pageId: string; selection: unknown; viewport: number }>(
+      '(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, viewport: s.viewport }; })()'
+    );
     expect(at).toEqual({ pageId: other, selection: target, viewport: 390 });
     // A width the canvas cannot show is said, and the canvas stays as it is. The window comes back at Notes.
     await page.click('.notes-btn');
@@ -210,23 +269,43 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
   it('opens the post a guest left a note on in the preview, and the collection’s index for a note on it (#2186)', async () => {
     await open();
     const name = state.collections.posts.settings.name;
-    const guestNote = (id: string, text: string, place: Record<string, string | number>) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now(), target: null, resolved: false, ...place });
-    const both = [guestNote('n7', 'Brighter photo', { collectionId: 'posts', entryId: 'en_kiln', viewportWidth: 834 }), guestNote('n8', 'Fewer posts per page', { collectionId: 'posts', viewportWidth: 390 })];
+    const guestNote = (id: string, text: string, place: Record<string, string | number>) => ({
+      id,
+      text,
+      authorName: 'Ann',
+      authorRole: 'viewer',
+      createdAt: Date.now(),
+      target: null,
+      resolved: false,
+      ...place
+    });
+    const both = [
+      guestNote('n7', 'Brighter photo', { collectionId: 'posts', entryId: 'en_kiln', viewportWidth: 834 }),
+      guestNote('n8', 'Fewer posts per page', { collectionId: 'posts', viewportWidth: 390 })
+    ];
     await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify(both)}, guestNotes: true, opening: 'w1' } })`);
     await openNotes();
     expect(await page.textContent('.notes-row:has-text("Brighter photo") .notes-meta')).toContain(`New kiln in ${name}`);
     expect(await page.textContent('.notes-row:has-text("Fewer posts per page") .notes-meta')).toContain(`${name} index`);
     // One whose entry has gone says so.
-    await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify([...both, guestNote('n9', 'Old post', { collectionId: 'posts', entryId: 'en_gone' })])}, guestNotes: true, opening: 'w1' } })`);
+    await page.evaluate(
+      `window.__store.setState({ notes: { notes: ${JSON.stringify([...both, guestNote('n9', 'Old post', { collectionId: 'posts', entryId: 'en_gone' })])}, guestNotes: true, opening: 'w1' } })`
+    );
     expect(await page.textContent('.notes-row:has-text("Old post") .notes-meta')).toContain(`An entry since deleted from ${name}`);
     expect(await noteMenu('Old post')).not.toContain('Fix with AI');
     // Fix with AI asks about the post; no request is about an index.
     expect(await noteMenu('Brighter photo')).toContain('Fix with AI');
     expect(await noteMenu('Fewer posts per page')).not.toContain('Fix with AI');
     await page.click('.notes-jump >> text=Brighter photo');
-    const read = '(() => { const s = window.__store.getState(); return { mode: s.mode, leftTab: s.leftTab, post: s.post, postView: s.postView, toasts: s.toasts.map((t) => t.text) }; })()';
+    const read =
+      '(() => { const s = window.__store.getState(); return { mode: s.mode, leftTab: s.leftTab, post: s.post, postView: s.postView, toasts: s.toasts.map((t) => t.text) }; })()';
     await page.waitForFunction(`${read}.postView === 'preview'`);
-    expect(await page.evaluate(read)).toMatchObject({ mode: 'preview', leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_kiln' }, postView: 'preview' });
+    expect(await page.evaluate(read)).toMatchObject({
+      mode: 'preview',
+      leftTab: 'posts',
+      post: { collectionId: 'posts', entryId: 'en_kiln' },
+      postView: 'preview'
+    });
     // At the width it was written at (#2188).
     expect(await page.evaluate('window.__store.getState().viewport')).toBe(834);
     // The test has no canvas: the post's address is asked of a preview still starting.
@@ -247,7 +326,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.click('.notes-fold summary');
     expect(await page.textContent('.notes-fold .notes-row >> nth=0 >> .notes-meta')).toContain('(element since removed)');
     await page.click('.notes-fold .notes-jump >> text=Fix the menu');
-    const at = await page.evaluate<{ pageId: string; selection: unknown; toasts: string[] }>('(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, toasts: s.toasts.map((t) => t.text) }; })()');
+    const at = await page.evaluate<{ pageId: string; selection: unknown; toasts: string[] }>(
+      '(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, toasts: s.toasts.map((t) => t.text) }; })()'
+    );
     expect(at).toMatchObject({ pageId: other, selection: null });
     expect(at.toasts).toContain('What that note was pinned to is no longer on the page.');
   });
@@ -263,7 +344,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.click('.notes-list[aria-label="Open notes"] .note-more');
     await page.getByRole('menuitem', { name: 'Fix with AI' }).click();
     expect(await page.locator('.notes-popover').count()).toBe(0);
-    const after = await page.evaluate<{ drafts: string; ai: boolean; pageId: string; selection: unknown }>('(() => { const s = window.__store.getState(); return { drafts: JSON.stringify(s.chatDrafts), ai: s.aiOpen, pageId: s.pageId, selection: s.selection }; })()');
+    const after = await page.evaluate<{ drafts: string; ai: boolean; pageId: string; selection: unknown }>(
+      '(() => { const s = window.__store.getState(); return { drafts: JSON.stringify(s.chatDrafts), ai: s.aiOpen, pageId: s.pageId, selection: s.selection }; })()'
+    );
     expect(after).toMatchObject({ ai: true, pageId: other, selection: target });
     expect(after.drafts).toContain('Address pinned feedback note ID n1.');
     expect(after.drafts).toContain('Feedback note from Ann (viewer), pinned on [the ');
@@ -273,10 +356,13 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
 
   it('keeps a guest’s unsent note while the host pauses notes, and sends it once they are back (#1508)', async () => {
     await open();
-    await page.evaluate(`window.__store.setState({ remote: { phase: 'admitted', joinId: 'j1', role: 'viewer' }, snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'remote:j1' }, notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' } })`);
+    await page.evaluate(
+      `window.__store.setState({ remote: { phase: 'admitted', joinId: 'j1', role: 'viewer' }, snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'remote:j1' }, notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' } })`
+    );
     await page.click('.notes-btn');
     await page.fill('.notes-form textarea', 'Swap the banner');
-    const pause = (on: boolean) => page.evaluate(`window.__store.setState({ notes: { ...window.__store.getState().notes, guestNotes: ${on} } })`);
+    const pause = (on: boolean) =>
+      page.evaluate(`window.__store.setState({ notes: { ...window.__store.getState().notes, guestNotes: ${on} } })`);
     await pause(false);
     await page.getByText('The host has turned off notes from guests.').waitFor();
     expect(await page.inputValue('.notes-form textarea')).toBe('Swap the banner');
@@ -301,11 +387,15 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       { type: 'task.setDone', taskId: 'task_done3333', done: true }
     ]).state;
     // 1 open note (2 resolved ignored) + 2 open tasks (1 completed ignored) = 3 open.
-    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: ${JSON.stringify(withTasks).replace(/</g, '\\u003c')} } }))`);
+    await page.evaluate(
+      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: ${JSON.stringify(withTasks).replace(/</g, '\\u003c')} } }))`
+    );
     expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 2 tasks to do, 1 note open');
     expect(await page.textContent('.notes-btn .notes-count-total')).toBe('3');
     // Host button stays available even when notes have not loaded yet and no tasks exist.
-    await page.evaluate(`window.__store.setState((s) => ({ notes: null, snapshot: { ...s.snapshot, state: ${JSON.stringify(state).replace(/</g, '\\u003c')} } }))`);
+    await page.evaluate(
+      `window.__store.setState((s) => ({ notes: null, snapshot: { ...s.snapshot, state: ${JSON.stringify(state).replace(/</g, '\\u003c')} } }))`
+    );
     expect(await page.locator('.notes-btn').count()).toBe(1);
     expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, nothing open');
     // Quiet with nothing open: the glyph alone, no zero count.
@@ -333,7 +423,13 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.locator('.notes-popover').count()).toBe(0);
     await page.evaluate(`window.__openChangeView({ kind: 'tasks' }, 'w1')`);
     await page.locator('.notes-popover').waitFor();
-    await expect.poll(() => page.evaluate('[document.activeElement?.getAttribute("role"), document.activeElement?.getAttribute("aria-selected"), document.activeElement?.getAttribute("aria-label")]')).toEqual(['tab', 'true', 'Tasks']);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          '[document.activeElement?.getAttribute("role"), document.activeElement?.getAttribute("aria-selected"), document.activeElement?.getAttribute("aria-label")]'
+        )
+      )
+      .toEqual(['tab', 'true', 'Tasks']);
     expect(await page.evaluate('window.__store.getState().rightTab')).toBe('inspect');
     // Outside click dismisses and resets openMenus.count.
     await page.mouse.click(800, 400);
@@ -343,9 +439,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
 
   it('shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)', async () => {
     await open();
-    const polluted = applyOperations(state, [
-      { type: 'task.add', taskId: 'task_priv1111', title: 'Private host task' }
-    ]).state;
+    const polluted = applyOperations(state, [{ type: 'task.add', taskId: 'task_priv1111', title: 'Private host task' }]).state;
     for (const role of ['viewer', 'collaborator'] as const) {
       await page.evaluate(`window.__store.setState({
         notesOpen: false,
@@ -377,7 +471,11 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await open();
     await page.click('.notes-btn');
     await page.locator('.notes-popover').waitFor();
-    const r = await page.evaluate<{ pop: { left: number; top: number; right: number; bottom: number; width: number }; btn: { bottom: number; right: number }; height: number }>(`(() => {
+    const r = await page.evaluate<{
+      pop: { left: number; top: number; right: number; bottom: number; width: number };
+      btn: { bottom: number; right: number };
+      height: number;
+    }>(`(() => {
       const p = document.querySelector('.notes-popover').getBoundingClientRect();
       const b = document.querySelector('.notes-btn').getBoundingClientRect();
       return { pop: { left: p.left, top: p.top, right: p.right, bottom: p.bottom, width: p.width }, btn: { bottom: b.bottom, right: b.right }, height: innerHeight };
@@ -389,5 +487,4 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(r.pop.left).toBeGreaterThanOrEqual(8);
     expect(r.pop.bottom).toBeLessThanOrEqual(r.height);
   });
-
 });

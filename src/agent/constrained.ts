@@ -14,10 +14,20 @@ export const FINISH_ACTION = 'finish';
 const STATUS_LIMIT = 160;
 
 function actionBranch(tool: string, args: JsonSchema): JsonSchema {
-  return { type: 'object', properties: { tool: { type: 'string', enum: [tool] }, args }, required: ['tool', 'args'], additionalProperties: false };
+  return {
+    type: 'object',
+    properties: { tool: { type: 'string', enum: [tool] }, args },
+    required: ['tool', 'args'],
+    additionalProperties: false
+  };
 }
 
-const FINISH_ARGS: JsonSchema = { type: 'object', properties: { message: { type: 'string' } }, required: ['message'], additionalProperties: false };
+const FINISH_ARGS: JsonSchema = {
+  type: 'object',
+  properties: { message: { type: 'string' } },
+  required: ['message'],
+  additionalProperties: false
+};
 
 /**
  * The strict response schema for a set of tools. `compact` is the same grammar in fewer bytes, for a server that
@@ -57,7 +67,8 @@ ${lines.join('\n')}`;
 }
 
 /** `wire` is the validated object as canonical JSON, which is what later turns replay. */
-export type ParsedEnvelope = { ok: true; status: string; finish: string | null; tool: string; args: string; wire: string } | { ok: false; problem: string };
+export type ParsedEnvelope =
+  { ok: true; status: string; finish: string | null; tool: string; args: string; wire: string } | { ok: false; problem: string };
 
 /** Reasoning some models put before their answer, whether or not the opening tag was part of the output. */
 export function stripThinking(text: string): string {

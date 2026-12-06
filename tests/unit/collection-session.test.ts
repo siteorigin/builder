@@ -39,8 +39,22 @@ const ok = async (p: Promise<{ ok: boolean; error?: { message: string } }>) => {
 
 const blog: EditOperation[] = [
   { type: 'collection.create', collectionId: 'posts' },
-  { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', body: ['Twenty new **makers**.'] },
-  { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14', body: ['Read [the spring post](entry:en_spring).'] }
+  {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_spring',
+    title: 'Spring open studio',
+    publishedAt: '2027-03-02',
+    body: ['Twenty new **makers**.']
+  },
+  {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_winter',
+    title: 'Winter hours',
+    publishedAt: '2026-11-14',
+    body: ['Read [the spring post](entry:en_spring).']
+  }
 ];
 
 describe('collections on disk', () => {
@@ -62,16 +76,34 @@ describe('collections on disk', () => {
     const text = readFileSync(join(dir, `${POSTS}/entries/en_winter.json`), 'utf8');
     // Pretty-printed, like every other document.
     expect(text).toContain('\n  "slug": "winter-hours",\n');
-    expect(JSON.parse(text)).toMatchObject({ id: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14', draft: true, body: [{ type: 'p', spans: [{ text: 'Read ' }, { text: 'the spring post', link: { type: 'entry', target: 'en_spring' } }, { text: '.' }] }] });
+    expect(JSON.parse(text)).toMatchObject({
+      id: 'en_winter',
+      title: 'Winter hours',
+      publishedAt: '2026-11-14',
+      draft: true,
+      body: [
+        { type: 'p', spans: [{ text: 'Read ' }, { text: 'the spring post', link: { type: 'entry', target: 'en_spring' } }, { text: '.' }] }
+      ]
+    });
     const state = s.state;
     await s.close();
     const again = await ProjectSession.open(dir, 'reopen');
     open.push(again);
     expect(again.state.collections).toEqual(state.collections);
     // An entry's edit rewrites that entry's file and nothing else.
-    const r = await ok(again.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: false, publishedAt: '2020-01-01' }] }, { label: 'Publish' }));
+    const r = await ok(
+      again.apply(
+        { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: false, publishedAt: '2020-01-01' }] },
+        { label: 'Publish' }
+      )
+    );
     expect((r as { changed?: string[] }).changed).toEqual([`${POSTS}/entries/en_spring.json`]);
-    await ok(again.apply({ operations: [{ type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_spring', 'en_winter'] }] }, { label: 'Order' }));
+    await ok(
+      again.apply(
+        { operations: [{ type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_spring', 'en_winter'] }] },
+        { label: 'Order' }
+      )
+    );
     expect(read(dir, `${POSTS}/entries/en_spring.json`)).toMatchObject({ draft: false, publishedAt: '2020-01-01' });
     expect(read(dir, `${POSTS}/collection.json`).entryOrder).toEqual(['en_spring', 'en_winter']);
     const published = again.state.collections;
@@ -84,7 +116,17 @@ describe('collections on disk', () => {
   it('undoes and redoes a whole batch as one step, removing and restoring the folder', async () => {
     const { dir, s } = await make();
     // A collection made earlier is left alone by both.
-    await ok(s.apply({ operations: [{ type: 'collection.create', collectionId: 'projects' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Hall' }] }, { label: 'Projects' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'collection.create', collectionId: 'projects' },
+            { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Hall' }
+          ]
+        },
+        { label: 'Projects' }
+      )
+    );
     const projects = readFileSync(join(dir, 'siteorigin/collections/projects/entries/en_hall.json'), 'utf8');
     await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
     const files = (rel: string) => readFileSync(join(dir, rel), 'utf8');
@@ -94,7 +136,9 @@ describe('collections on disk', () => {
     expect(existsSync(join(dir, POSTS))).toBe(false);
     await ok(s.redo());
     expect(Object.keys(s.state.collections.posts.entries).sort()).toEqual(['en_spring', 'en_winter']);
-    expect([files(`${POSTS}/collection.json`), files(`${POSTS}/entries/en_spring.json`), files(`${POSTS}/entries/en_winter.json`)]).toEqual(before);
+    expect([files(`${POSTS}/collection.json`), files(`${POSTS}/entries/en_spring.json`), files(`${POSTS}/entries/en_winter.json`)]).toEqual(
+      before
+    );
     expect(files('siteorigin/collections/projects/entries/en_hall.json')).toBe(projects);
     expect(Object.keys(s.state.collections.projects.entries)).toEqual(['en_hall']);
   });
@@ -110,7 +154,19 @@ describe('collections on disk', () => {
     let saves = 0;
     s.on('changed', () => saves++);
     // Typing, a command's own step, and the typing after it, in one save.
-    await ok(s.apply({ operations: [text(['Twenty new makers.']), text(['Twenty new **makers**, bold.']), text(['Twenty new **makers**, bold. And more.'])], expectedRevision: revision }, { label: 'Edit post text', steps: ['post-text:en_spring:1:0', 'post-text:en_spring:1:1', 'post-text:en_spring:1:2'] }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            text(['Twenty new makers.']),
+            text(['Twenty new **makers**, bold.']),
+            text(['Twenty new **makers**, bold. And more.'])
+          ],
+          expectedRevision: revision
+        },
+        { label: 'Edit post text', steps: ['post-text:en_spring:1:0', 'post-text:en_spring:1:1', 'post-text:en_spring:1:2'] }
+      )
+    );
     expect(saves).toBe(1);
     expect(s.revision).toBe(revision + 1);
     expect(s.historyInfo().entries.length).toBe(rows + 3);
@@ -146,7 +202,12 @@ describe('collections on disk', () => {
     await ok(s.apply({ operations: [text(['Typing'])] }, { label: 'Edit post text', coalesceKey: 'post-text:en_spring:1:0' }));
     const rows = s.historyInfo().entries.length;
     // The typing goes on in the same step, then a command bolds it and another takes the bold off again: two steps more.
-    await ok(s.apply({ operations: [text(['Typing on']), text(['**Typing on**']), text(['Typing on'])], expectedRevision: s.revision }, { label: 'Edit post text', steps: ['post-text:en_spring:1:0', 'post-text:en_spring:1:1', 'post-text:en_spring:1:2'] }));
+    await ok(
+      s.apply(
+        { operations: [text(['Typing on']), text(['**Typing on**']), text(['Typing on'])], expectedRevision: s.revision },
+        { label: 'Edit post text', steps: ['post-text:en_spring:1:0', 'post-text:en_spring:1:1', 'post-text:en_spring:1:2'] }
+      )
+    );
     expect(s.historyInfo().entries.length).toBe(rows + 2);
     const after = saved();
     await ok(s.undo());
@@ -166,7 +227,12 @@ describe('collections on disk', () => {
     const before = readFileSync(file, 'utf8');
     const rows = s.historyInfo().entries.length;
     // Bold on, then off again: two steps, and the text as it was.
-    await ok(s.apply({ operations: [text(['**Twenty new makers.**']), text(['Twenty new **makers**.'])], expectedRevision: s.revision }, { label: 'Edit post text', steps: ['k1', 'k2'] }));
+    await ok(
+      s.apply(
+        { operations: [text(['**Twenty new makers.**']), text(['Twenty new **makers**.'])], expectedRevision: s.revision },
+        { label: 'Edit post text', steps: ['k1', 'k2'] }
+      )
+    );
     expect(readFileSync(file, 'utf8')).toBe(before);
     expect(s.historyInfo().entries.length).toBe(rows + 2);
     expect(new Set(s.historyInfo().entries.map((e) => e.id)).size).toBe(s.historyInfo().entries.length);
@@ -184,27 +250,79 @@ describe('collections on disk', () => {
     const refused = async (p: Promise<{ ok: boolean; error?: { code: string } }>) => expect((await p).error?.code).toBe('INVALID_ARGUMENT');
     await refused(s.apply({ operations: [text(['One']), text(['Two'])] }, { label: 'Edit', steps: ['a', 'b'] }));
     await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a'] }));
-    await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', ''] }));
-    await refused(s.apply({ operations: [text(['One']), { type: 'site.update', name: 'Two' }], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'] }));
-    await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'], source: 'ai' }));
-    await refused(s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', 'b'], history: false }));
-    await refused(s.apply({ operations: [text(['One']), text(['Two']), text(['Three'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', , 'c'] as string[] }));
+    await refused(
+      s.apply({ operations: [text(['One']), text(['Two'])], expectedRevision: s.revision }, { label: 'Edit', steps: ['a', ''] })
+    );
+    await refused(
+      s.apply(
+        { operations: [text(['One']), { type: 'site.update', name: 'Two' }], expectedRevision: s.revision },
+        { label: 'Edit', steps: ['a', 'b'] }
+      )
+    );
+    await refused(
+      s.apply(
+        { operations: [text(['One']), text(['Two'])], expectedRevision: s.revision },
+        { label: 'Edit', steps: ['a', 'b'], source: 'ai' }
+      )
+    );
+    await refused(
+      s.apply(
+        { operations: [text(['One']), text(['Two'])], expectedRevision: s.revision },
+        { label: 'Edit', steps: ['a', 'b'], history: false }
+      )
+    );
+    await refused(
+      s.apply(
+        { operations: [text(['One']), text(['Two']), text(['Three'])], expectedRevision: s.revision },
+        { label: 'Edit', steps: ['a', , 'c'] as string[] }
+      )
+    );
     await refused(s.apply({ operations: [], expectedRevision: s.revision }, { label: 'Edit', steps: [] }));
     expect({ revision: s.revision, history: s.historyInfo() }).toEqual(before);
   });
 
   it('renames a category across its settings, its posts and a list of posts on a page as one step, undone and redone together (#396)', async () => {
     const { dir, s } = await make();
-    await ok(s.apply({ operations: [...blog, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News' }] }, { label: 'Start the blog' }));
-    await ok(s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['news'] } }] }, { label: 'File' }));
+    await ok(
+      s.apply(
+        { operations: [...blog, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News' }] },
+        { label: 'Start the blog' }
+      )
+    );
+    await ok(
+      s.apply(
+        { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['news'] } }] },
+        { label: 'File' }
+      )
+    );
     const home = s.state.site.homePageId;
-    const placed = await ok(s.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.posts', props: { category: 'News' } }] }, { label: 'Latest news' }));
+    const placed = await ok(
+      s.apply(
+        {
+          operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.posts', props: { category: 'News' } }]
+        },
+        { label: 'Latest news' }
+      )
+    );
     const nodeId = (placed as { results?: Array<Record<string, unknown>> }).results![0].nodeId as string;
     const files = (rel: string) => readFileSync(join(dir, rel), 'utf8');
     const pageFile = readdirSync(join(dir, 'siteorigin/pages')).find((f) => read(dir, `siteorigin/pages/${f}`).id === home)!;
-    const shown = () => [files(`${POSTS}/collection.json`), files(`${POSTS}/entries/en_spring.json`), files(`siteorigin/pages/${pageFile}`)];
+    const shown = () => [
+      files(`${POSTS}/collection.json`),
+      files(`${POSTS}/entries/en_spring.json`),
+      files(`siteorigin/pages/${pageFile}`)
+    ];
     const before = shown();
-    await ok(s.apply({ operations: [{ type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' }] }, { label: 'Rename category' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' }
+          ]
+        },
+        { label: 'Rename category' }
+      )
+    );
     expect(read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms).toEqual({ 'studio-news': { label: 'Studio news' } });
     expect(read(dir, `${POSTS}/entries/en_spring.json`).terms).toEqual({ categories: ['studio-news'] });
     expect(read(dir, `siteorigin/pages/${pageFile}`).nodes[nodeId].props.category).toBe('studio-news');
@@ -232,7 +350,10 @@ describe('collections on disk', () => {
     expect(read(dir, `${POSTS}/collection.json`).template.nodes[title.id].styles.base.color).toBe('#aa0000');
     expect([files(`${POSTS}/entries/en_spring.json`), files(`${POSTS}/entries/en_winter.json`)]).toEqual(entries);
     // A binding to a field the entries lack is refused where it is made.
-    const bad = await s.apply({ operations: [{ type: 'node.setBinding', owner, nodeId: title.id, field: 'text', binding: { $entry: 'field.nope' } }] }, { label: 'Bind' });
+    const bad = await s.apply(
+      { operations: [{ type: 'node.setBinding', owner, nodeId: title.id, field: 'text', binding: { $entry: 'field.nope' } }] },
+      { label: 'Bind' }
+    );
     expect(bad.ok).toBe(false);
     // A custom field the layout shows can't be removed (and brought back in the same batch) under it: every entry's
     // value would be dropped.
@@ -251,7 +372,12 @@ describe('collections on disk', () => {
     const bound = files(`${POSTS}/collection.json`);
     const spring = files(`${POSTS}/entries/en_spring.json`);
     const gone = await s.apply(
-      { operations: [{ type: 'collection.update', collectionId: 'posts', fields: {} }, { type: 'collection.update', collectionId: 'posts', fields: { price: { type: 'string', label: 'Price' } } }] },
+      {
+        operations: [
+          { type: 'collection.update', collectionId: 'posts', fields: {} },
+          { type: 'collection.update', collectionId: 'posts', fields: { price: { type: 'string', label: 'Price' } } }
+        ]
+      },
       { label: 'Remove and restore the price' }
     );
     expect(gone.ok).toBe(false);
@@ -278,7 +404,17 @@ describe('collections on disk', () => {
     expect(read(dir, `${POSTS}/entries/en_winter.json`)).toEqual(kept.posts.entries.en_winter);
     expect(read(dir, `${POSTS}/collection.json`)).toEqual(kept.posts.settings);
     // Deleting the last entry keeps the collection.
-    await ok(s.apply({ operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }] }, { label: 'Empty' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'entry.remove', collectionId: 'posts', entryId: 'en_winter' },
+            { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }
+          ]
+        },
+        { label: 'Empty' }
+      )
+    );
     expect(existsSync(join(dir, POSTS, 'entries'))).toBe(false);
     expect(read(dir, `${POSTS}/collection.json`).id).toBe('posts');
   });
@@ -286,10 +422,19 @@ describe('collections on disk', () => {
   it('refuses a guarded change and leaves the files, the project and its history as they were', async () => {
     const { dir, s } = await make();
     await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
-    const files = () => [`${POSTS}/entries/en_spring.json`, `${POSTS}/entries/en_winter.json`].map((p) => readFileSync(join(dir, p), 'utf8'));
+    const files = () =>
+      [`${POSTS}/entries/en_spring.json`, `${POSTS}/entries/en_winter.json`].map((p) => readFileSync(join(dir, p), 'utf8'));
     const before = { files: files(), state: structuredClone(s.state.collections), revision: s.revision, history: s.historyInfo() };
     // A valid edit first, then the refused removal: the whole batch is refused.
-    const r = await s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Changed' }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }] }, { label: 'Delete' });
+    const r = await s.apply(
+      {
+        operations: [
+          { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Changed' },
+          { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }
+        ]
+      },
+      { label: 'Delete' }
+    );
     expect(r.ok).toBe(false);
     expect(r.error?.message).toMatch(/1 link points to “Spring open studio”/);
     expect({ files: files(), state: s.state.collections, revision: s.revision, history: s.historyInfo() }).toEqual(before);
@@ -324,7 +469,17 @@ describe('collections on disk', () => {
     const { dir, s } = await make();
     await ok(s.apply({ operations: [...blog, { type: 'collection.create', collectionId: 'projects' }] }, { label: 'Start' }));
     // Added on disk, not yet loaded: it links to a post.
-    const late = { schemaVersion: SCHEMA_VERSION, id: 'en_late', slug: 'late', title: 'Late', publishedAt: '2026-01-01', draft: true, terms: {}, values: {}, body: [{ type: 'p', spans: [{ text: 'Spring', link: { type: 'entry', target: 'en_spring' } }] }] };
+    const late = {
+      schemaVersion: SCHEMA_VERSION,
+      id: 'en_late',
+      slug: 'late',
+      title: 'Late',
+      publishedAt: '2026-01-01',
+      draft: true,
+      terms: {},
+      values: {},
+      body: [{ type: 'p', spans: [{ text: 'Spring', link: { type: 'entry', target: 'en_spring' } }] }]
+    };
     mkdirSync(join(dir, 'siteorigin/collections/projects/entries'), { recursive: true });
     writeFileSync(join(dir, 'siteorigin/collections/projects/entries/en_late.json'), JSON.stringify(late));
     const r = await s.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] }, { label: 'Delete Posts' });
@@ -332,7 +487,12 @@ describe('collections on disk', () => {
     expect(r.error?.code).toBe('CONFLICT');
     expect(existsSync(join(dir, `${POSTS}/entries/en_spring.json`))).toBe(true);
     // An edit that reads no other entry goes ahead.
-    await ok(s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', excerpt: 'Short' }] }, { label: 'Excerpt' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', excerpt: 'Short' }] },
+        { label: 'Excerpt' }
+      )
+    );
     // So does a new page's address, which must be free of the unloaded entry's: it waits for it.
     writeFileSync(join(dir, `${POSTS}/entries/en_launch.json`), JSON.stringify({ ...late, id: 'en_launch', slug: 'launch', body: [] }));
     const page = await s.apply({ operations: [{ type: 'page.create', title: 'Launch', route: '/blog/launch/' }] }, { label: 'Add page' });
@@ -344,8 +504,14 @@ describe('collections on disk', () => {
     const { dir, s } = await make();
     await ok(s.apply({ operations: blog }, { label: 'Start' }));
     // A sync attached it on disk; the app has not loaded that yet.
-    writeFileSync(join(dir, `${POSTS}/collection.json`), JSON.stringify({ ...read(dir, `${POSTS}/collection.json`), sourceId: 'wordpress' }, null, 2));
-    const r = await s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Changed' }] }, { label: 'Retitle' });
+    writeFileSync(
+      join(dir, `${POSTS}/collection.json`),
+      JSON.stringify({ ...read(dir, `${POSTS}/collection.json`), sourceId: 'wordpress' }, null, 2)
+    );
+    const r = await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Changed' }] },
+      { label: 'Retitle' }
+    );
     expect(r.error?.code).toBe('CONFLICT');
     expect(read(dir, `${POSTS}/entries/en_winter.json`).title).toBe('Winter hours');
     expect(s.state.collections.posts.entries.en_winter.title).toBe('Winter hours');
@@ -355,9 +521,20 @@ describe('collections on disk', () => {
     await ok(second.apply({ operations: blog }, { label: 'Start' }));
     const contact = Object.values(second.state.pages).find((p) => p.route === '/contact/')!;
     const about = Object.values(second.state.pages).find((p) => p.route === '/about/')!;
-    await ok(second.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[Contact us](/contact/).'] }] }, { label: 'Link' }));
-    writeFileSync(join(other, `${POSTS}/collection.json`), JSON.stringify({ ...read(other, `${POSTS}/collection.json`), sourceId: 'wordpress' }, null, 2));
-    const removed = await second.apply({ operations: [{ type: 'page.remove', pageId: contact.id, replacementPageId: about.id }] }, { label: 'Remove Contact' });
+    await ok(
+      second.apply(
+        { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: ['[Contact us](/contact/).'] }] },
+        { label: 'Link' }
+      )
+    );
+    writeFileSync(
+      join(other, `${POSTS}/collection.json`),
+      JSON.stringify({ ...read(other, `${POSTS}/collection.json`), sourceId: 'wordpress' }, null, 2)
+    );
+    const removed = await second.apply(
+      { operations: [{ type: 'page.remove', pageId: contact.id, replacementPageId: about.id }] },
+      { label: 'Remove Contact' }
+    );
     expect(removed.error?.code).toBe('CONFLICT');
     expect(second.state.pages[contact.id]).toBeDefined();
   });
@@ -365,10 +542,18 @@ describe('collections on disk', () => {
   it('never undoes an edit of an entry whose collection has been synced since (#673)', async () => {
     const { dir, s } = await make();
     await ok(s.apply({ operations: blog }, { label: 'Start' }));
-    await ok(s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Changed' }] }, { label: 'Retitle' }));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Changed' }] },
+        { label: 'Retitle' }
+      )
+    );
     await s.close();
     // A sync attached it while the project was closed, leaving the entry as it was.
-    writeFileSync(join(dir, `${POSTS}/collection.json`), JSON.stringify({ ...read(dir, `${POSTS}/collection.json`), sourceId: 'wordpress' }, null, 2));
+    writeFileSync(
+      join(dir, `${POSTS}/collection.json`),
+      JSON.stringify({ ...read(dir, `${POSTS}/collection.json`), sourceId: 'wordpress' }, null, 2)
+    );
     const again = await ProjectSession.open(dir, 'reopen');
     open.push(again);
     expect(again.state.collections.posts.settings.sourceId).toBe('wordpress');
@@ -383,8 +568,22 @@ describe('collections on disk', () => {
     await ok(s.apply({ operations: blog }, { label: 'Start' }));
     expect(await s.beginRun('run_sync')).toBeNull();
     // Through its post tool, whose call grants this one entry.
-    await ok(s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'By the AI' }] }, { label: 'AI', source: 'ai', runId: 'run_sync', history: false, collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_winter' } }));
-    writeFileSync(join(dir, `${POSTS}/collection.json`), JSON.stringify({ ...read(dir, `${POSTS}/collection.json`), sourceId: 'wordpress' }, null, 2));
+    await ok(
+      s.apply(
+        { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'By the AI' }] },
+        {
+          label: 'AI',
+          source: 'ai',
+          runId: 'run_sync',
+          history: false,
+          collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_winter' }
+        }
+      )
+    );
+    writeFileSync(
+      join(dir, `${POSTS}/collection.json`),
+      JSON.stringify({ ...read(dir, `${POSTS}/collection.json`), sourceId: 'wordpress' }, null, 2)
+    );
     const r = await s.abortRun();
     expect(r.restored).toBe(false);
     // Never taken back under the source: the run's version stays on disk, the earlier one held for the author.
@@ -397,16 +596,44 @@ describe('collections on disk', () => {
       s.apply(
         {
           operations: [
-            { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+            {
+              type: 'collection.create',
+              collectionId: 'team',
+              kind: 'structured',
+              singularName: 'Team member',
+              hasBody: false,
+              pages: { detail: false, archive: false }
+            },
             { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz' },
-            { type: 'collection.create', collectionId: 'events', kind: 'structured', fields: { on: { type: 'date', label: 'On' }, host: { type: 'reference', label: 'Host', collection: 'team' }, notes: { type: 'richtext', label: 'Notes' }, tickets: { type: 'link', label: 'Tickets' } } },
-            { type: 'entry.create', collectionId: 'events', entryId: 'en_open', title: 'Open day', values: { on: '2027-05-01', host: 'en_ruiz', notes: 'Bring **friends**.', tickets: 'https://tickets.example.com' } }
+            {
+              type: 'collection.create',
+              collectionId: 'events',
+              kind: 'structured',
+              fields: {
+                on: { type: 'date', label: 'On' },
+                host: { type: 'reference', label: 'Host', collection: 'team' },
+                notes: { type: 'richtext', label: 'Notes' },
+                tickets: { type: 'link', label: 'Tickets' }
+              }
+            },
+            {
+              type: 'entry.create',
+              collectionId: 'events',
+              entryId: 'en_open',
+              title: 'Open day',
+              values: { on: '2027-05-01', host: 'en_ruiz', notes: 'Bring **friends**.', tickets: 'https://tickets.example.com' }
+            }
           ]
         },
         { label: 'Add team and events' }
       )
     );
-    expect(read(dir, 'siteorigin/collections/team/collection.json')).toMatchObject({ kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } });
+    expect(read(dir, 'siteorigin/collections/team/collection.json')).toMatchObject({
+      kind: 'structured',
+      singularName: 'Team member',
+      hasBody: false,
+      pages: { detail: false, archive: false }
+    });
     expect(read(dir, 'siteorigin/collections/team/collection.json')).not.toHaveProperty('route');
     expect(read(dir, 'siteorigin/collections/events/entries/en_open.json').values).toEqual({
       on: '2027-05-01',
@@ -423,7 +650,17 @@ describe('collections on disk', () => {
 
   it('refuses an undo that would leave an entry without its collection or beside another with its ID', async () => {
     const { dir, s } = await make();
-    await ok(s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring' }] }, { label: 'Blog' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'collection.create', collectionId: 'posts' },
+            { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring' }
+          ]
+        },
+        { label: 'Blog' }
+      )
+    );
     await ok(s.apply({ operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }] }, { label: 'Remove Spring' }));
     // The collection goes without a step of its own (as an AI run's provisional change would).
     await ok(s.apply({ operations: [{ type: 'collection.remove', collectionId: 'posts' }] }, { label: 'Silent', history: false }));
@@ -436,8 +673,24 @@ describe('collections on disk', () => {
     await ok(s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }] }, { label: 'Posts again', history: false }));
     await s.close();
     mkdirSync(join(dir, 'siteorigin/collections/projects/entries'), { recursive: true });
-    writeFileSync(join(dir, 'siteorigin/collections/projects/collection.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, id: 'projects', name: 'Projects', route: '/projects/', taxonomies: {}, fields: {} }));
-    writeFileSync(join(dir, 'siteorigin/collections/projects/entries/en_spring.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, id: 'en_spring', slug: 'spring', title: 'Other', publishedAt: '2026-01-01', draft: true, terms: {}, values: {}, body: [] }));
+    writeFileSync(
+      join(dir, 'siteorigin/collections/projects/collection.json'),
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, id: 'projects', name: 'Projects', route: '/projects/', taxonomies: {}, fields: {} })
+    );
+    writeFileSync(
+      join(dir, 'siteorigin/collections/projects/entries/en_spring.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        id: 'en_spring',
+        slug: 'spring',
+        title: 'Other',
+        publishedAt: '2026-01-01',
+        draft: true,
+        terms: {},
+        values: {},
+        body: []
+      })
+    );
     const again = await ProjectSession.open(dir, 'again');
     open.push(again);
     const dup = await again.undo();
@@ -461,7 +714,17 @@ describe('collections on disk', () => {
     await s.close();
     mkdirSync(join(dir, 'siteorigin/collections/projects/entries'), { recursive: true });
     const settings = { schemaVersion: SCHEMA_VERSION, id: 'projects', name: 'Projects', route: '/projects/', taxonomies: {}, fields: {} };
-    const entry = { schemaVersion: SCHEMA_VERSION, id: 'en_hall', slug: 'town-hall', title: 'Town hall', publishedAt: '2026-01-01', draft: false, terms: {}, values: {}, body: [] };
+    const entry = {
+      schemaVersion: SCHEMA_VERSION,
+      id: 'en_hall',
+      slug: 'town-hall',
+      title: 'Town hall',
+      publishedAt: '2026-01-01',
+      draft: false,
+      terms: {},
+      values: {},
+      body: []
+    };
     writeFileSync(join(dir, 'siteorigin/collections/projects/collection.json'), JSON.stringify(settings));
     writeFileSync(join(dir, 'siteorigin/collections/projects/entries/en_hall.json'), JSON.stringify(entry));
     expect((await readState(dir)).collections.projects).toEqual({ settings, entries: { en_hall: entry } });
@@ -483,7 +746,10 @@ describe('collections on disk', () => {
     await expect(readState(dir)).rejects.toThrow(/projects\/collection\.json has a mismatched id "works"/);
     writeFileSync(join(dir, 'siteorigin/collections/projects/collection.json'), JSON.stringify(settings));
     mkdirSync(join(dir, 'siteorigin/collections/works/entries'), { recursive: true });
-    writeFileSync(join(dir, 'siteorigin/collections/works/collection.json'), JSON.stringify({ ...settings, id: 'works', route: '/works/' }));
+    writeFileSync(
+      join(dir, 'siteorigin/collections/works/collection.json'),
+      JSON.stringify({ ...settings, id: 'works', route: '/works/' })
+    );
     writeFileSync(join(dir, 'siteorigin/collections/works/entries/en_hall.json'), JSON.stringify(entry));
     await expect(readState(dir)).rejects.toThrow(/works\/entries\/en_hall\.json has the same entry ID as an entry of another collection/);
     rmSync(join(dir, 'siteorigin/collections/works'), { recursive: true });
@@ -491,10 +757,16 @@ describe('collections on disk', () => {
     await expect(readState(dir)).rejects.toThrow(/en_hall\.json belongs to a collection that has no collection\.json/);
     // An entry in another format is refused, and found even past a broken document.
     writeFileSync(join(dir, 'siteorigin/collections/projects/collection.json'), JSON.stringify(settings));
-    writeFileSync(join(dir, 'siteorigin/collections/projects/entries/en_hall.json'), JSON.stringify({ ...entry, schemaVersion: SCHEMA_VERSION + 1 }));
+    writeFileSync(
+      join(dir, 'siteorigin/collections/projects/entries/en_hall.json'),
+      JSON.stringify({ ...entry, schemaVersion: SCHEMA_VERSION + 1 })
+    );
     await expect(readState(dir)).rejects.toThrow(/newer version/);
     writeFileSync(join(dir, 'siteorigin/tokens.json'), '{ broken');
-    await expect(foreignDocument(dir)).resolves.toEqual({ path: 'siteorigin/collections/projects/entries/en_hall.json', version: SCHEMA_VERSION + 1 });
+    await expect(foreignDocument(dir)).resolves.toEqual({
+      path: 'siteorigin/collections/projects/entries/en_hall.json',
+      version: SCHEMA_VERSION + 1
+    });
   });
 });
 
@@ -505,7 +777,18 @@ describe('custom field values on disk (#675)', () => {
     mkdirSync(join(dir, 'static/assets'), { recursive: true });
     writeFileSync(join(dir, 'static/assets/ana-1a2b3c4d.png'), 'png');
     const state = createStarterState('business', 'Collections', false);
-    state.assets.assets.img_ana = { id: 'img_ana', name: 'Ana', file: 'static/assets/ana-1a2b3c4d.png', mime: 'image/png', bytes: 3, width: 10, height: 10, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
+    state.assets.assets.img_ana = {
+      id: 'img_ana',
+      name: 'Ana',
+      file: 'static/assets/ana-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: 3,
+      width: 10,
+      height: 10,
+      hash: 'h',
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
     const s = await ProjectSession.create(dir, state);
     open.push(s);
     const text = (label: string) => ({ type: 'string', label, default: '' });
@@ -525,7 +808,15 @@ describe('custom field values on disk (#675)', () => {
                 role: text('Role'),
                 years: { type: 'number', label: 'Years', default: 0 },
                 featured: { type: 'boolean', label: 'Featured', default: false },
-                level: { type: 'enum', label: 'Level', default: 'junior', options: [ { value: 'junior', label: 'Junior' }, { value: 'senior', label: 'Senior' } ] },
+                level: {
+                  type: 'enum',
+                  label: 'Level',
+                  default: 'junior',
+                  options: [
+                    { value: 'junior', label: 'Junior' },
+                    { value: 'senior', label: 'Senior' }
+                  ]
+                },
                 photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } },
                 site: { type: 'link', label: 'Website', default: { type: 'none', target: '' } },
                 bio: { type: 'richtext', label: 'Bio', default: [] },
@@ -553,11 +844,30 @@ describe('custom field values on disk (#675)', () => {
       mentor: 'en_ana1'
     };
     // One change per field, as the entry form sends them.
-    for (const [name, value] of Object.entries(values)) await ok(s.apply({ operations: [{ type: 'entry.update', collectionId: 'team', entryId: 'en_ben1', values: { [name]: value } }] }, { label: `Change ${name}` }));
-    await ok(s.apply({ operations: [{ type: 'entry.update', collectionId: 'team', entryId: 'en_ben1', terms: { departments: ['studio'] } }] }, { label: 'File under Studio' }));
+    for (const [name, value] of Object.entries(values))
+      await ok(
+        s.apply(
+          { operations: [{ type: 'entry.update', collectionId: 'team', entryId: 'en_ben1', values: { [name]: value } }] },
+          { label: `Change ${name}` }
+        )
+      );
+    await ok(
+      s.apply(
+        { operations: [{ type: 'entry.update', collectionId: 'team', entryId: 'en_ben1', terms: { departments: ['studio'] } }] },
+        { label: 'File under Studio' }
+      )
+    );
     const saved = read(dir, file);
     expect(Object.keys(saved.values).sort()).toEqual(Object.keys(values).sort());
-    expect(saved.values).toMatchObject({ role: 'Glazer', years: 4, featured: true, level: 'senior', joined: '2024-05-01', mentor: 'en_ana1', site: { type: 'url', target: 'https://example.com/' } });
+    expect(saved.values).toMatchObject({
+      role: 'Glazer',
+      years: 4,
+      featured: true,
+      level: 'senior',
+      joined: '2024-05-01',
+      mentor: 'en_ana1',
+      site: { type: 'url', target: 'https://example.com/' }
+    });
     expect(saved.values.photo).toMatchObject({ assetId: 'img_ana', alt: 'Ben at the wheel' });
     expect(Array.isArray(saved.values.bio)).toBe(true);
     expect(saved.terms).toEqual({ departments: ['studio'] });

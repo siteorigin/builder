@@ -10,7 +10,16 @@ import { newId } from '@shared/ids';
 import type { ThemePack } from '@catalogue/pack';
 import type { SiteKit } from '@catalogue/content';
 import { applyOperation } from './apply';
-import { applyVariation, findPageLayout, kitMedia, placeTree, placeTreeIds, resolveRefs, sampleAssetId, type PlaceContext } from '@engine/theme-content';
+import {
+  applyVariation,
+  findPageLayout,
+  kitMedia,
+  placeTree,
+  placeTreeIds,
+  resolveRefs,
+  sampleAssetId,
+  type PlaceContext
+} from '@engine/theme-content';
 
 export { kitMedia };
 import { normalizeProp } from '@engine/values';
@@ -40,7 +49,20 @@ export function provisionalSamples(state: ProjectState, pack: ThemePack, mediaId
     if (!m) continue;
     const assetId = sampleAssetId(pack.id, id);
     if (own(state.assets.assets, assetId)) continue;
-    const record: AssetRecord = { id: assetId, name: m.name, file: `static/assets/${assetId}.webp`, mime: 'image/webp', bytes: 0, width: m.width, height: m.height, hash: '', kind: 'image', createdAt: new Date().toISOString(), altSuggestion: m.alt, description: `Sample picture from the ${pack.name} theme. Replace it with your own.` };
+    const record: AssetRecord = {
+      id: assetId,
+      name: m.name,
+      file: `static/assets/${assetId}.webp`,
+      mime: 'image/webp',
+      bytes: 0,
+      width: m.width,
+      height: m.height,
+      hash: '',
+      kind: 'image',
+      createdAt: new Date().toISOString(),
+      altSuggestion: m.alt,
+      description: `Sample picture from the ${pack.name} theme. Replace it with your own.`
+    };
     state.assets.assets[assetId] = record;
   }
 }
@@ -48,15 +70,24 @@ export function provisionalSamples(state: ProjectState, pack: ThemePack, mediaId
 /** A menu's rows for the kit's pages and collections, in order, as a header or footer list of links takes them. */
 function menuRows(kit: SiteKit, pages: ReadonlyMap<string, string>, state: ProjectState): Array<Record<string, unknown>> {
   const rows: Array<Record<string, unknown>> = [];
-  for (const p of kit.pages) if (p.inMenu !== false) rows.push({ id: `i${rows.length + 1}`, label: p.title, link: { type: 'page', target: pages.get(p.key)! } });
-  for (const c of kit.collections ?? []) if (c.inMenu && own(state.collections ?? {}, c.key)) rows.push({ id: `i${rows.length + 1}`, label: state.collections[c.key].settings.name, link: { type: 'collection', target: c.key } });
+  for (const p of kit.pages)
+    if (p.inMenu !== false) rows.push({ id: `i${rows.length + 1}`, label: p.title, link: { type: 'page', target: pages.get(p.key)! } });
+  for (const c of kit.collections ?? [])
+    if (c.inMenu && own(state.collections ?? {}, c.key))
+      rows.push({ id: `i${rows.length + 1}`, label: state.collections[c.key].settings.name, link: { type: 'collection', target: c.key } });
   return rows;
 }
 
 /** A header or footer from the kit, its menu filled with the kit's pages unless the kit gives it links of its own. */
 function placeShell(state: ProjectState, pack: ThemePack, kit: SiteKit, part: 'header' | 'footer', ctx: PlaceContext): NodeTree {
   const authored = kit[part];
-  const { tree, ids } = placeTreeIds(state, pack, authored, { ...ctx, owner: { kind: 'shell', id: part } }, `Site kit ${kit.name}: its ${part}`);
+  const { tree, ids } = placeTreeIds(
+    state,
+    pack,
+    authored,
+    { ...ctx, owner: { kind: 'shell', id: part } },
+    `Site kit ${kit.name}: its ${part}`
+  );
   for (const [from, id] of ids) {
     const n = tree.nodes[id];
     if (n.kind !== 'instance') continue;
@@ -69,7 +100,10 @@ function placeShell(state: ProjectState, pack: ThemePack, kit: SiteKit, part: 'h
     if ('componentId' in a && Object.hasOwn(a.props ?? {}, 'links')) continue;
     const rows = menuRows(kit, ctx.pages!, state);
     const most = Math.min(schema.max ?? Infinity, schema.maxTopLevel ?? Infinity);
-    inst.props.links = (normalizeProp(schema, rows.slice(0, most), state, `${def.name} → ${schema.label}`) as ListItem[]).map((it) => ({ ...it, id: newId('i') }));
+    inst.props.links = (normalizeProp(schema, rows.slice(0, most), state, `${def.name} → ${schema.label}`) as ListItem[]).map((it) => ({
+      ...it,
+      id: newId('i')
+    }));
   }
   return tree;
 }
@@ -79,7 +113,12 @@ function placeShell(state: ProjectState, pack: ThemePack, kit: SiteKit, part: 'h
  * and the kit's style variation (or `variation`, chosen instead). With sample pictures, their library records are made
  * for the editor to fill in (provisionalSamples).
  */
-export function buildKit(s: ProjectState, pack: ThemePack, kit: SiteKit, opts: { siteName: string; withSampleImages: boolean; variation?: string | null }): void {
+export function buildKit(
+  s: ProjectState,
+  pack: ThemePack,
+  kit: SiteKit,
+  opts: { siteName: string; withSampleImages: boolean; variation?: string | null }
+): void {
   if (opts.withSampleImages) provisionalSamples(s, pack, kitMedia(pack, kit));
   const pages = new Map<string, string>();
   for (const p of kit.pages) {
@@ -109,13 +148,29 @@ export function buildKit(s: ProjectState, pack: ThemePack, kit: SiteKit, opts: {
   for (const c of kit.collections ?? []) {
     const settings = resolveRefs(s, pack, c.settings, base) as Record<string, unknown>;
     // The kit's settings are data: read as the operation reads them, its fields only, its type and target the app's.
-    applyOperation(s, kitOp('collection.create', { ...settings, type: 'collection.create', collectionId: c.key, addToNavigation: false }, `Site kit ${kit.name}: the collection "${c.key}"`));
+    applyOperation(
+      s,
+      kitOp(
+        'collection.create',
+        { ...settings, type: 'collection.create', collectionId: c.key, addToNavigation: false },
+        `Site kit ${kit.name}: the collection "${c.key}"`
+      )
+    );
     collections.set(c.key, c.key);
     const col = s.collections[c.key];
-    for (const [field, layoutId] of [['template', c.entryLayout], ['archiveTemplate', c.archiveLayout]] as const) {
+    for (const [field, layoutId] of [
+      ['template', c.entryLayout],
+      ['archiveTemplate', c.archiveLayout]
+    ] as const) {
       if (!layoutId) continue;
       const layout = pack.collectionLayouts?.find((l) => l.id === layoutId) ?? fail(`${pack.name} has no collection layout "${layoutId}".`);
-      (col.settings as unknown as Record<string, NodeTree>)[field] = placeTree(s, pack, layout.tree, base, `Collection layout ${layout.name}`);
+      (col.settings as unknown as Record<string, NodeTree>)[field] = placeTree(
+        s,
+        pack,
+        layout.tree,
+        base,
+        `Collection layout ${layout.name}`
+      );
     }
     for (const e of c.entries) {
       const entry = resolveRefs(s, pack, e, base) as Record<string, unknown>;
@@ -123,7 +178,10 @@ export function buildKit(s: ProjectState, pack: ThemePack, kit: SiteKit, opts: {
       const { imported: _imported, redirectFrom: _from, ...fields } = entry;
       void _imported;
       void _from;
-      applyOperation(s, kitOp('entry.create', { ...fields, type: 'entry.create', collectionId: c.key }, `Site kit ${kit.name}: an entry of "${c.key}"`));
+      applyOperation(
+        s,
+        kitOp('entry.create', { ...fields, type: 'entry.create', collectionId: c.key }, `Site kit ${kit.name}: an entry of "${c.key}"`)
+      );
     }
   }
   for (const p of kit.pages) {

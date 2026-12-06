@@ -14,14 +14,18 @@ const frame = await createProject(win, { name: 'Studio blocks', parentDir: join(
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const undo = () => win.evaluate(() => window.builder.project.undo());
 /** The newest change History holds (it trims old ones by size, so they are not counted). */
-const newest = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1) ?? null);
+const newest = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1) ?? null);
 const panel = win.locator('.side-panel-view:not([hidden])');
 const strip = panel.locator('.insert-where-next');
 const blocksGroup = panel.locator('.insert-group[data-group="blocks"]');
@@ -40,12 +44,19 @@ const openPlus = async (button, over) => {
     await win.mouse.move(at.x, at.y);
     await button.waitFor({ timeout: 10000 });
     await button.click();
-    if (await list.waitFor({ timeout: 3000 }).then(() => true, () => false)) return;
+    if (
+      await list.waitFor({ timeout: 3000 }).then(
+        () => true,
+        () => false
+      )
+    )
+      return;
     if (tries === 4) throw new Error('the + never opened its list');
   }
 };
 const openInsert = async () => {
-  if (!(await panel.locator('.insert-group[data-group="basics"]').isVisible())) await win.getByRole('button', { name: 'Insert', exact: true }).click();
+  if (!(await panel.locator('.insert-group[data-group="basics"]').isVisible()))
+    await win.getByRole('button', { name: 'Insert', exact: true }).click();
   await panel.locator('.insert-group[data-group="basics"]').waitFor();
 };
 
@@ -112,17 +123,42 @@ const pageId = (await snapshot()).site.homePageId;
 const owner = { kind: 'page', id: pageId };
 const home = async () => (await snapshot()).pages[pageId];
 // A small managed Section keeps this slot-authoring workflow available when the shipped Section is code.
-const [{ definitionId: sectionDef }] = await apply([{ type: 'component.upsert', name: 'Section', properties: {},
-  slots: { content: { label: 'Content' } },
-  nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['container'] },
-    { kind: 'element', id: 'container', tag: 'div', children: ['content'] },
-    { kind: 'slot', id: 'content', slot: 'content' }] }], 'Make editable Section');
-const [{ definitionId: proofDef }] = await apply([{ type: 'component.upsert', name: 'Proof section', properties: {},
-  slots: { content: { label: 'Content' } },
-  nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['container'] },
-    { kind: 'element', id: 'container', tag: 'div', children: ['content'] },
-    { kind: 'slot', id: 'content', slot: 'content' }] }], 'Make Proof section');
-await apply([{ type: 'component.setSlot', definitionId: proofDef, slot: 'content', label: 'Proof', categories: ['social-proof'], max: 1 }], 'Limit Proof slot');
+const [{ definitionId: sectionDef }] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Section',
+      properties: {},
+      slots: { content: { label: 'Content' } },
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['container'] },
+        { kind: 'element', id: 'container', tag: 'div', children: ['content'] },
+        { kind: 'slot', id: 'content', slot: 'content' }
+      ]
+    }
+  ],
+  'Make editable Section'
+);
+const [{ definitionId: proofDef }] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Proof section',
+      properties: {},
+      slots: { content: { label: 'Content' } },
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['container'] },
+        { kind: 'element', id: 'container', tag: 'div', children: ['content'] },
+        { kind: 'slot', id: 'content', slot: 'content' }
+      ]
+    }
+  ],
+  'Make Proof section'
+);
+await apply(
+  [{ type: 'component.setSlot', definitionId: proofDef, slot: 'content', label: 'Proof', categories: ['social-proof'], max: 1 }],
+  'Limit Proof slot'
+);
 const [{ nodeId: first }, { nodeId: proof }] = await apply(
   [
     { type: 'node.insert', owner, parentId: null, definitionId: sectionDef },
@@ -130,7 +166,10 @@ const [{ nodeId: first }, { nodeId: proof }] = await apply(
   ],
   'Insert sections'
 );
-const [{ nodeId: grid }] = await apply([{ type: 'node.insert', owner, parentId: first, slot: 'content', primitive: 'grid' }], 'Insert grid');
+const [{ nodeId: grid }] = await apply(
+  [{ type: 'node.insert', owner, parentId: first, slot: 'content', primitive: 'grid' }],
+  'Insert grid'
+);
 const [{ nodeId: col1 }, { nodeId: col2 }] = await apply(
   [
     { type: 'node.insert', owner, parentId: grid, primitive: 'stack' },
@@ -154,27 +193,46 @@ await inPage(col1).waitFor();
 await inPage(proof).waitFor();
 
 const blockNames = [
-  'Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Table', 'Signup form',
-  'Compact video', 'Compact audio', 'Compact map', 'Compact embed',
-  'Collection filters', 'Product gallery', 'Variant selector', 'Product price', 'Add to cart'
+  'Feature card',
+  'Stat card',
+  'Testimonial card',
+  'Callout box',
+  'Downloads',
+  'Key facts',
+  'Table',
+  'Signup form',
+  'Compact video',
+  'Compact audio',
+  'Compact map',
+  'Compact embed',
+  'Collection filters',
+  'Product gallery',
+  'Variant selector',
+  'Product price',
+  'Add to cart'
 ];
 step('Insert lists the theme blocks in a Blocks group, first, before the column layouts');
 await openInsert();
 await blocksGroup.waitFor();
 const groups = await panel.locator('.insert-group').evaluateAll((els) => els.map((g) => g.dataset.group ?? g.dataset.kind));
-assert.ok(groups.indexOf('blocks') >= 0 && groups.indexOf('blocks') < groups.indexOf('columns'), `the blocks come before the column layouts (${groups.join(', ')})`);
-assert.equal(await blocksGroup.locator('.insert-head').innerText(), 'Blocks');
-assert.deepEqual(
-  await blocksGroup.locator('.insert-tile strong').allInnerTexts(),
-  blockNames,
-  'every block, in the theme’s order'
+assert.ok(
+  groups.indexOf('blocks') >= 0 && groups.indexOf('blocks') < groups.indexOf('columns'),
+  `the blocks come before the column layouts (${groups.join(', ')})`
 );
+assert.equal(await blocksGroup.locator('.insert-head').innerText(), 'Blocks');
+assert.deepEqual(await blocksGroup.locator('.insert-tile strong').allInnerTexts(), blockNames, 'every block, in the theme’s order');
 
 step('with Column 1 selected, the Feature card’s tile names the column, and its click puts the card there in one change');
 await selectIn(inPage(col1), /Column 1/);
 await openInsert();
 await blockTile('Feature card').hover();
-await eventually(async () => assert.match((await strip.innerText()).replace(/\s+/g, ' ').trim(), /^Feature card (goes )?inside Column 1/i, 'the strip names the column'));
+await eventually(async () =>
+  assert.match(
+    (await strip.innerText()).replace(/\s+/g, ' ').trim(),
+    /^Feature card (goes )?inside Column 1/i,
+    'the strip names the column'
+  )
+);
 let before = await newest();
 await blockTile('Feature card').click();
 await eventually(async () => {
@@ -210,11 +268,21 @@ step('the + inside an empty column offers every block, in its own group');
 await win.keyboard.press('Escape');
 await openPlus(addButton('inside', col2), () => pointIn(inPage(col2), 0.5, 0.5));
 /** What the list offers, by name, and the group each is listed under. */
-const offered = () => list.getByRole('option').evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.qi-name')?.textContent ?? '', group: el.dataset.group })));
+const offered = () =>
+  list
+    .getByRole('option')
+    .evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.qi-name')?.textContent ?? '', group: el.dataset.group })));
 for (const name of blockNames)
-  assert.ok((await offered()).some((o) => o.name === name && o.group === 'Blocks'), `${name} is offered under Blocks`);
+  assert.ok(
+    (await offered()).some((o) => o.name === name && o.group === 'Blocks'),
+    `${name} is offered under Blocks`
+  );
 assert.equal(await list.getByRole('group', { name: 'Blocks' }).count(), 1, 'under a Blocks heading');
-assert.equal((await offered()).some((o) => o.name.startsWith('Statistics')), false, 'sections are not offered inside a column');
+assert.equal(
+  (await offered()).some((o) => o.name.startsWith('Statistics')),
+  false,
+  'sections are not offered inside a column'
+);
 await win.screenshot({ path: join(SHOTS, 'blocks-column-plus.png') });
 await win.keyboard.press('Escape');
 await list.waitFor({ state: 'detached' });
@@ -278,9 +346,17 @@ await win.screenshot({ path: join(SHOTS, 'blocks-slot-drag.png') });
 step('the full slot takes no second block: a click on its tile with the slot’s card selected says so, and adds nothing');
 const held = (await home()).nodes[proof].slots.content[0];
 // The drop selected the card it put there.
-await eventually(async () => assert.equal(JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId, held, 'the dropped card is selected'));
+await eventually(async () =>
+  assert.equal(
+    JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId,
+    held,
+    'the dropped card is selected'
+  )
+);
 await openInsert();
-await eventually(async () => assert.equal(await blockTile('Stat card').getAttribute('data-refused'), '', 'the Stat card’s tile is marked refused'));
+await eventually(async () =>
+  assert.equal(await blockTile('Stat card').getAttribute('data-refused'), '', 'the Stat card’s tile is marked refused')
+);
 // Why it can't go there is the tile's tooltip, not a native title.
 assert.equal(await blockTile('Stat card').getAttribute('title'), null);
 await blockTile('Stat card').hover();
@@ -288,7 +364,15 @@ await eventually(async () => assert.match(await win.locator('.tip .tip-state').i
 await win.mouse.move(5, 500, { steps: 6 });
 await win.locator('.tip').waitFor({ state: 'detached' });
 // A screen reader hears it too: the tile's description carries the reason as well as where it would go.
-assert.match(await blockTile('Stat card').evaluate((el) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')), /Can’t go here\. .*holds at most one item/);
+assert.match(
+  await blockTile('Stat card').evaluate((el) =>
+    (el.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ')
+  ),
+  /Can’t go here\. .*holds at most one item/
+);
 assert.equal(await blockTile('Stat card').getAttribute('aria-disabled'), 'true');
 const testimonialAdded = await newest();
 await blockTile('Stat card').click({ force: true });

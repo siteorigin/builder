@@ -3,7 +3,9 @@
      line for the rest of Project health, then what was exported before; the choice, with what the website publishes,
      is in the footer. Red is a blocker or a failure (CircleAlert), amber is an
      advisory (TriangleAlert), neutral is information. Wide enough that a reviewed detail and its actions share a row. */
-  .modal:has(> .modal-body > .export-dialog) { width: min(600px, calc(100vw - 48px)); }
+  .modal:has(> .modal-body > .export-dialog) {
+    width: min(600px, calc(100vw - 48px));
+  }
   /* What it holds runs from about 400px (a host already chosen) to about 800px (Export files), so one height for all of
      it left most of a short tab empty (#3430). It hangs from one top edge instead, where its tallest sits centred
      (#1632) whatever it holds and whatever notice shows, so the title and tabs never move, and fits what it holds up to
@@ -20,775 +22,3444 @@
   }
   /* While an export or a publish runs, Cancel stands where Close was and the dialog keeps the height it was started at:
      what the job adds as it goes (a stage, a count, a bar) scrolls in the body rather than moving Cancel. */
-  .modal:has(> .modal-body > .export-dialog):has(> .modal-foot .export-cancel) { max-height: min(var(--dialog-held, var(--export-room)), var(--export-room)); }
+  .modal:has(> .modal-body > .export-dialog):has(> .modal-foot .export-cancel) {
+    max-height: min(var(--dialog-held, var(--export-room)), var(--export-room));
+  }
   /* The title glyph names the dialog quietly; accent is for selection, focus and the primary action. */
-  .modal:has(> .modal-body > .export-dialog) > .modal-head > svg { color: var(--text-2); }
+  .modal:has(> .modal-body > .export-dialog) > .modal-head > svg {
+    color: var(--text-2);
+  }
   /* A short window keeps the task in view: the intro goes, and the export cards sit side by side where there is width. */
   @media (max-height: 720px) {
-    .export-intro { display: none; }
+    .export-intro {
+      display: none;
+    }
   }
   @media (max-height: 720px) and (min-width: 880px) {
-    .modal:has(> .modal-body > .export-dialog) { width: min(800px, calc(100vw - 48px)); }
+    .modal:has(> .modal-body > .export-dialog) {
+      width: min(800px, calc(100vw - 48px));
+    }
     /* Scoped to the dialog so they outrank the choice's own rules below, which would otherwise stack the cards. */
-    .export-dialog .export-choice .export-card { padding: 12px; gap: 10px; }
-    .export-dialog .export-choice { display: grid; grid-template-columns: 1fr 1fr; }
-    .export-dialog .export-choice > :is(.export-choice-head, .export-why) { grid-column: 1 / -1; }
+    .export-dialog .export-choice .export-card {
+      padding: 12px;
+      gap: 10px;
+    }
+    .export-dialog .export-choice {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    .export-dialog .export-choice > :is(.export-choice-head, .export-why) {
+      grid-column: 1 / -1;
+    }
     /* The editable project's options run under both cards, so they wrap to a line or two and the cards stay in reach
        however far the body scrolls: the project's card stands on its own beside the website's, on the website card's
        row below any line saying why one can't start. */
-    .export-dialog .export-choice > .export-source-group { display: contents; }
-    .export-dialog .export-source-group > .export-card { grid-column: 2; border-radius: var(--r-md); box-shadow: var(--card-ring); }
-    .export-dialog .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) { background: var(--raised); box-shadow: var(--card-ring-hover); }
-    .export-dialog .export-choice .export-source-group > .export-card[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border); }
-    .export-dialog .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] { box-shadow: 0 0 0 1px var(--border-strong); }
-    .export-dialog .export-source-group > .export-source-options { grid-column: 1 / -1; padding: 2px 2px 0; border-top: 0; }
+    .export-dialog .export-choice > .export-source-group {
+      display: contents;
+    }
+    .export-dialog .export-source-group > .export-card {
+      grid-column: 2;
+      border-radius: var(--r-md);
+      box-shadow: var(--card-ring);
+    }
+    .export-dialog .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--raised);
+      box-shadow: var(--card-ring-hover);
+    }
+    .export-dialog .export-choice .export-source-group > .export-card[aria-disabled='true'] {
+      box-shadow: 0 0 0 1px var(--border);
+    }
+    .export-dialog .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] {
+      box-shadow: 0 0 0 1px var(--border-strong);
+    }
+    .export-dialog .export-source-group > .export-source-options {
+      grid-column: 1 / -1;
+      padding: 2px 2px 0;
+      border-top: 0;
+    }
     /* The website card's Cloudflare Pages switch (#3101) runs under both cards, after the project's options, so the two
        cards keep their row. */
-    .export-dialog .export-choice > .export-pages-gate { grid-column: 1 / -1; order: 1; }
+    .export-dialog .export-choice > .export-pages-gate {
+      grid-column: 1 / -1;
+      order: 1;
+    }
   }
   /* The body is the one strip that scrolls. Where
      the header, that strip and the footer don't all fit (zoomed in), the whole dialog scrolls too. */
-  .modal:has(> .modal-body > .export-dialog) { overflow-y: auto; }
-  .modal:has(> .modal-body > .export-dialog) > :is(.modal-head, .modal-foot) { flex: none; }
-  .modal:has(> .modal-body > .export-dialog) > .modal-body { flex: 1 1 auto; min-height: 120px; scrollbar-gutter: stable; }
-  .export-dialog { display: flex; flex-direction: column; gap: 12px; }
-  .export-intro { margin: 0; color: var(--text-2); }
-  .export-note-body { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
-  .export-note-line { display: block; margin: 0; padding-left: 0.8em; text-indent: -0.8em; overflow-wrap: anywhere; text-wrap: pretty; }
-  .export-note-next { margin-top: 2px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--red) 18%, transparent); }
+  .modal:has(> .modal-body > .export-dialog) {
+    overflow-y: auto;
+  }
+  .modal:has(> .modal-body > .export-dialog) > :is(.modal-head, .modal-foot) {
+    flex: none;
+  }
+  .modal:has(> .modal-body > .export-dialog) > .modal-body {
+    flex: 1 1 auto;
+    min-height: 120px;
+    scrollbar-gutter: stable;
+  }
+  .export-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .export-intro {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .export-note-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+  .export-note-line {
+    display: block;
+    margin: 0;
+    padding-left: 0.8em;
+    text-indent: -0.8em;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .export-note-next {
+    margin-top: 2px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--red) 18%, transparent);
+  }
   /* A disclosure inside a note or row: its chevron sits on the text edge above it. */
-  .export-note-toggle { align-self: flex-start; margin-left: -6px; padding-left: 4px; padding-right: 8px; gap: 4px; }
+  .export-note-toggle {
+    align-self: flex-start;
+    margin-left: -6px;
+    padding-left: 4px;
+    padding-right: 8px;
+    gap: 4px;
+  }
 
   /* Blockers: one bold sentence saying what is stopped, then why and how to clear it. */
-  .export-blocker { align-items: flex-start; padding: 10px 12px; }
-  .export-blocker > svg, .export-blocker > .spinner { margin-top: 2px; }
-  .export-blocker-text { display: flex; flex-direction: column; gap: 2px; text-wrap: pretty; }
-  .export-blocker-text > span { color: var(--text-2); }
-  .export-blocker > .btn { flex: none; align-self: flex-start; margin: -2px 0 0 8px; }
+  .export-blocker {
+    align-items: flex-start;
+    padding: 10px 12px;
+  }
+  .export-blocker > svg,
+  .export-blocker > .spinner {
+    margin-top: 2px;
+  }
+  .export-blocker-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    text-wrap: pretty;
+  }
+  .export-blocker-text > span {
+    color: var(--text-2);
+  }
+  .export-blocker > .btn {
+    flex: none;
+    align-self: flex-start;
+    margin: -2px 0 0 8px;
+  }
   /* A blocker's text and its disclosure share a row; the list it opens takes the full width below, after it in Tab order. */
-  .export-blocker-head { display: flex; align-items: flex-start; gap: 12px; }
-  .export-blocker-head > .export-blocker-text { flex: 1; min-width: 0; }
-  .export-blocker-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .export-blocker-toggle { flex: none; gap: 4px; margin-top: -2px; padding-left: 6px; }
-  .scope-note.danger.export-blocker, .export-failure { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 22%, transparent); }
-  .scope-note.info.export-blocker { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
-  .export-draft-links { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
-  .export-draft-links[hidden] { display: none; }
-  .export-draft-links li { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; color: var(--text); text-wrap: pretty; }
-  .export-draft-links li + li { border-top: 1px solid color-mix(in srgb, var(--red) 16%, transparent); }
-  .export-draft-links li > .btn { flex: none; }
-  .export-draft-links li:last-child { padding-bottom: 0; }
+  .export-blocker-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .export-blocker-head > .export-blocker-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .export-blocker-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .export-blocker-toggle {
+    flex: none;
+    gap: 4px;
+    margin-top: -2px;
+    padding-left: 6px;
+  }
+  .scope-note.danger.export-blocker,
+  .export-failure {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 22%, transparent);
+  }
+  .scope-note.info.export-blocker {
+    background: var(--panel-2);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .export-draft-links {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .export-draft-links[hidden] {
+    display: none;
+  }
+  .export-draft-links li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+  .export-draft-links li + li {
+    border-top: 1px solid color-mix(in srgb, var(--red) 16%, transparent);
+  }
+  .export-draft-links li > .btn {
+    flex: none;
+  }
+  .export-draft-links li:last-child {
+    padding-bottom: 0;
+  }
 
   /* Advisory: what keeps visitors from reaching the author. An amber head, then one neutral row per problem; the sample
      contact details' row opens one row per detail. */
-  .export-visitors { display: flex; flex-direction: column; gap: 8px; }
-  .export-samples-list { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--border); }
-  .export-samples-list[hidden] { display: none; }
-  .export-samples-list > li { padding: 6px 0; }
-  .export-samples-list > li:last-child { padding-bottom: 0; }
-  .export-samples-list > li + li { border-top: 1px solid var(--border); }
-  .export-review { display: flex; flex-direction: column; border-radius: var(--r-sm); background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
-  .export-review-head { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; background: var(--amber-soft); line-height: 1.45; }
-  .export-review-head > svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--amber); }
-  .export-review-head strong { display: block; font-weight: 600; color: var(--text); }
-  .export-review-head span { display: block; color: var(--text-2); text-wrap: pretty; }
+  .export-visitors {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .export-samples-list {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0 0 0 10px;
+    border-left: 2px solid var(--border);
+  }
+  .export-samples-list[hidden] {
+    display: none;
+  }
+  .export-samples-list > li {
+    padding: 6px 0;
+  }
+  .export-samples-list > li:last-child {
+    padding-bottom: 0;
+  }
+  .export-samples-list > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .export-review {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--border);
+    overflow: hidden;
+  }
+  .export-review-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--amber-soft);
+    line-height: 1.45;
+  }
+  .export-review-head > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--amber);
+  }
+  .export-review-head strong {
+    display: block;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-review-head span {
+    display: block;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* An in-place disclosure, not a call to act: an amber-tinted outline with no lift, quieter than the exports. */
-  .export-review-toggle { flex: none; align-self: center; gap: 4px; padding: 0 9px 0 6px; background: transparent; border-color: color-mix(in srgb, var(--amber) 35%, var(--border-control)); box-shadow: none; }
-  .export-review-toggle:hover:not(:disabled) { background: var(--hover); border-color: var(--border-control); }
-  .export-review-list[hidden] { display: none; }
-  .export-review-list { list-style: none; margin: 0; padding: 0 12px 0 34px; }
-  .export-review-list > li { padding: 8px 0; }
-  .export-review-list > li + li { border-top: 1px solid var(--border); }
-  .export-review-row { display: flex; align-items: center; gap: 12px; }
-  .export-review-what { flex: 1; min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
-  .export-review-what strong { font-weight: 600; }
-  .export-review-where { color: var(--text-2); }
-  .export-review-actions { display: flex; align-items: center; gap: 2px; flex: none; }
-  .export-review-actions .btn-ghost { margin-right: -6px; }
+  .export-review-toggle {
+    flex: none;
+    align-self: center;
+    gap: 4px;
+    padding: 0 9px 0 6px;
+    background: transparent;
+    border-color: color-mix(in srgb, var(--amber) 35%, var(--border-control));
+    box-shadow: none;
+  }
+  .export-review-toggle:hover:not(:disabled) {
+    background: var(--hover);
+    border-color: var(--border-control);
+  }
+  .export-review-list[hidden] {
+    display: none;
+  }
+  .export-review-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 12px 0 34px;
+  }
+  .export-review-list > li {
+    padding: 8px 0;
+  }
+  .export-review-list > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .export-review-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .export-review-what {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .export-review-what strong {
+    font-weight: 600;
+  }
+  .export-review-where {
+    color: var(--text-2);
+  }
+  .export-review-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+  .export-review-actions .btn-ghost {
+    margin-right: -6px;
+  }
   /* Quieter than the export itself: an outline without the lift, still a full 26px target. */
-  .export-review-actions .btn:not(.btn-ghost) { background: transparent; border-color: var(--border-control); box-shadow: none; }
-  .export-review-actions .btn:not(.btn-ghost):hover:not(:disabled) { background: var(--hover); border-color: var(--border-control); }
+  .export-review-actions .btn:not(.btn-ghost) {
+    background: transparent;
+    border-color: var(--border-control);
+    box-shadow: none;
+  }
+  .export-review-actions .btn:not(.btn-ghost):hover:not(:disabled) {
+    background: var(--hover);
+    border-color: var(--border-control);
+  }
   /* Inline in the sentence it ends, so it keeps the line's own height (WCAG 2.5.8's inline exception). */
-  .export-inline-toggle { display: inline-flex; align-items: center; gap: 1px; padding: 0 1px; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font-size: 12.5px; font-weight: 500; line-height: inherit; vertical-align: baseline; white-space: nowrap; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
-  .export-inline-toggle svg { color: var(--text-2); align-self: center; }
-  .export-inline-toggle:hover { text-decoration-color: currentColor; }
-  .export-samples-places { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; display: flex; flex-direction: column; border-left: 2px solid var(--border); font-size: 12.5px; }
-  .export-samples-places[hidden] { display: none; }
-  .export-samples-places li { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; color: var(--text-2); }
-  .export-samples-places li .btn { margin-right: -6px; }
-  .export-samples-kept { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 0 2px; font-size: 12.5px; color: var(--text-2); }
+  .export-inline-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    padding: 0 1px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: inherit;
+    vertical-align: baseline;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-underline-offset: 2px;
+  }
+  .export-inline-toggle svg {
+    color: var(--text-2);
+    align-self: center;
+  }
+  .export-inline-toggle:hover {
+    text-decoration-color: currentColor;
+  }
+  .export-samples-places {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0 0 0 10px;
+    display: flex;
+    flex-direction: column;
+    border-left: 2px solid var(--border);
+    font-size: 12.5px;
+  }
+  .export-samples-places[hidden] {
+    display: none;
+  }
+  .export-samples-places li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-wrap: anywhere;
+    color: var(--text-2);
+  }
+  .export-samples-places li .btn {
+    margin-right: -6px;
+  }
+  .export-samples-kept {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 0 2px;
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
   /* The Public URL just set to the website's address (#2641), and the address asked for where it can't be read. */
-  .export-url-set { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 0 2px; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
-  .export-url-set > svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--green); }
-  .export-review + .export-samples-kept { padding: 0 12px; }
+  .export-url-set {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 0 2px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .export-url-set > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-top: 3px;
+    color: var(--green);
+  }
+  .export-review + .export-samples-kept {
+    padding: 0 12px;
+  }
   /* The SEO and agentic preflight: what keeps the website from being found or shared, with the way to all of it. */
   /* Everything else Project health lists: one quiet counted line, with the way there. */
-  .export-health { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 0 2px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
-  .export-health-go { display: inline-flex; align-items: center; gap: 1px; min-height: 24px; color: var(--text); }
-  .export-health-go svg { color: var(--text-2); }
-  .export-samples-kept > svg { width: 14px; height: 14px; flex: none; margin-top: 4px; color: var(--green); }
+  .export-health {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    margin: 0;
+    padding: 0 2px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .export-health-go {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    min-height: 24px;
+    color: var(--text);
+  }
+  .export-health-go svg {
+    color: var(--text-2);
+  }
+  .export-samples-kept > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-top: 4px;
+    color: var(--green);
+  }
   /* A secondary way back, so neutral: accent stays for selection, focus and the primary action. */
-  .export-samples-kept .link-btn { min-height: 24px; color: var(--text-2); }
-  .export-samples-kept .link-btn:hover { color: var(--text); }
+  .export-samples-kept .link-btn {
+    min-height: 24px;
+    color: var(--text-2);
+  }
+  .export-samples-kept .link-btn:hover {
+    color: var(--text);
+  }
 
   /* The choice: its heading and the format it applies to, then the two exports, each starting on click. */
-  .export-choice { display: flex; flex-direction: column; gap: 8px; }
+  .export-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
   /* The author's own notes (#2194), asked for beside the editable project they would travel with. */
-  .export-private-notes { display: flex; align-items: flex-start; gap: 8px; padding: 0; font-size: 12px; line-height: 1.45; cursor: pointer; }
-  .export-private-notes > input { flex: none; margin-top: 1px; }
-  .export-private-notes-hint { color: var(--text-3); }
+  .export-private-notes {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    cursor: pointer;
+  }
+  .export-private-notes > input {
+    flex: none;
+    margin-top: 1px;
+  }
+  .export-private-notes-hint {
+    color: var(--text-3);
+  }
   /* The password check for Cloudflare Pages (#3101), under the website card it applies to. */
-  .export-pages-gate { padding: 0 2px; }
+  .export-pages-gate {
+    padding: 0 2px;
+  }
   /* Content mode (#2403), beside the editable project it travels with. */
-  .export-content-mode { display: flex; flex-direction: column; gap: 8px; padding: 0; }
-  .export-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
-  .export-choice-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
-  .export-format { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--text); }
-  .export-format-hint { flex: 1 0 100%; font-size: 12px; color: var(--text-2); }
+  .export-content-mode {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0;
+  }
+  .export-choice-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    flex-wrap: wrap;
+  }
+  .export-choice-head h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-format {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .export-format-hint {
+    flex: 1 0 100%;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* The editable project and what applies to it alone, in one card: the card that starts it, then its options under a
      hairline. */
-  .export-source-group { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
-  .export-source-group > .export-card { border-radius: var(--r-md) var(--r-md) 0 0; box-shadow: none; }
-  .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) { box-shadow: none; background: var(--hover); }
-  .export-choice .export-source-group > .export-card[aria-disabled='true'], .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] { box-shadow: none; }
+  .export-source-group {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--card-ring);
+  }
+  .export-source-group > .export-card {
+    border-radius: var(--r-md) var(--r-md) 0 0;
+    box-shadow: none;
+  }
+  .export-source-group > .export-card:hover:not(:disabled, [aria-disabled='true']) {
+    box-shadow: none;
+    background: var(--hover);
+  }
+  .export-choice .export-source-group > .export-card[aria-disabled='true'],
+  .export-choice .export-source-group > .export-card.is-running[aria-disabled='true'] {
+    box-shadow: none;
+  }
   /* The replace question, among the destinations it was asked from. */
-  .publish-replace:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .export-source-options { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--border); }
-  .export-source-options h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .export-format-control { display: inline-flex; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .publish-replace:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .export-source-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 14px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .export-source-options h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .export-format-control {
+    display: inline-flex;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
   /* Why a card can't start, directly above the cards (#2752): one compact row, its fix at the end. */
-  .export-why { align-items: center; padding: 5px 8px 5px 10px; font-size: 12.5px; }
-  .export-why > svg { margin: 0; }
-  .export-why > span { flex: 1; min-width: 0; text-wrap: pretty; }
-  .export-why > .btn { flex: none; }
-  .export-choice .export-card { align-items: flex-start; padding: 14px 12px 14px 14px; }
-  .export-choice .export-card .ico { background: var(--active); color: var(--text-2); }
-  .export-choice .export-card .grow { padding-top: 1px; }
+  .export-why {
+    align-items: center;
+    padding: 5px 8px 5px 10px;
+    font-size: 12.5px;
+  }
+  .export-why > svg {
+    margin: 0;
+  }
+  .export-why > span {
+    flex: 1;
+    min-width: 0;
+    text-wrap: pretty;
+  }
+  .export-why > .btn {
+    flex: none;
+  }
+  .export-choice .export-card {
+    align-items: flex-start;
+    padding: 14px 12px 14px 14px;
+  }
+  .export-choice .export-card .ico {
+    background: var(--active);
+    color: var(--text-2);
+  }
+  .export-choice .export-card .grow {
+    padding-top: 1px;
+  }
   /* The card's status sits on its title row, so a change of status never re-wraps the copy below it. */
-  .export-card-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 24px; margin: -2px 0 2px; }
-  .export-card-title > strong { padding-top: 3px; }
-  .export-card-line { display: block; line-height: 1.45; text-wrap: pretty; }
-  .export-card-line + .export-card-line { margin-top: 4px; }
-  .export-card-photos { display: flex; align-items: flex-start; gap: 6px; }
-  .export-choice .export-card-photos > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }
-  .export-choice .export-card-end { display: inline-flex; align-items: center; gap: 2px; flex: none; height: 24px; padding: 0 2px; border-radius: var(--r-sm); font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
-  .export-choice .export-card-end.is-ready { padding: 0 4px 0 9px; background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control); }
-  .export-choice .export-card:hover:not(:disabled, [aria-disabled='true']) .export-card-end.is-ready { background: var(--panel-2); }
+  .export-card-title {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 24px;
+    margin: -2px 0 2px;
+  }
+  .export-card-title > strong {
+    padding-top: 3px;
+  }
+  .export-card-line {
+    display: block;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .export-card-line + .export-card-line {
+    margin-top: 4px;
+  }
+  .export-card-photos {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .export-choice .export-card-photos > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .export-choice .export-card-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    height: 24px;
+    padding: 0 2px;
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .export-choice .export-card-end.is-ready {
+    padding: 0 4px 0 9px;
+    background: var(--raised);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .export-choice .export-card:hover:not(:disabled, [aria-disabled='true']) .export-card-end.is-ready {
+    background: var(--panel-2);
+  }
   /* The website is the dialog's one primary action, so only its ready end takes the accent fill: unless a failure has a
      fix to make first, which then holds the accent while the retry waits, neutral. */
-  .export-choice:not(.has-fix) .export-card:not(.secondary) .export-card-end.is-ready { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
-  .export-choice:not(.has-fix) .export-card:not(.secondary):hover:not(:disabled, [aria-disabled='true']) .export-card-end.is-ready { background: var(--accent-fill-hover); }
-  .export-card-end svg { width: 14px; height: 14px; }
+  .export-choice:not(.has-fix) .export-card:not(.secondary) .export-card-end.is-ready {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    box-shadow: none;
+  }
+  .export-choice:not(.has-fix) .export-card:not(.secondary):hover:not(:disabled, [aria-disabled='true']) .export-card-end.is-ready {
+    background: var(--accent-fill-hover);
+  }
+  .export-card-end svg {
+    width: 14px;
+    height: 14px;
+  }
   /* An export that cannot start stays readable: its photo note still informs the choice. */
-  .export-choice .export-card[aria-disabled='true'] { opacity: 1; background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); }
-  .export-choice .export-card[aria-disabled='true'] strong { color: var(--text-2); }
-  .export-choice .export-card[aria-disabled='true'] .ico { color: var(--text-3); }
-  .export-choice .export-card[aria-disabled='true'] .export-card-end { font-weight: 500; color: var(--text-3); }
-  .export-choice .export-card.is-running[aria-disabled='true'] { background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong); }
-  .export-choice .export-card.is-running[aria-disabled='true'] strong { color: var(--text); }
-  .export-choice .export-card.is-running[aria-disabled='true'] .export-card-end { font-weight: 600; color: var(--text); }
+  .export-choice .export-card[aria-disabled='true'] {
+    opacity: 1;
+    background: var(--panel-2);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .export-choice .export-card[aria-disabled='true'] strong {
+    color: var(--text-2);
+  }
+  .export-choice .export-card[aria-disabled='true'] .ico {
+    color: var(--text-3);
+  }
+  .export-choice .export-card[aria-disabled='true'] .export-card-end {
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .export-choice .export-card.is-running[aria-disabled='true'] {
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .export-choice .export-card.is-running[aria-disabled='true'] strong {
+    color: var(--text);
+  }
+  .export-choice .export-card.is-running[aria-disabled='true'] .export-card-end {
+    font-weight: 600;
+    color: var(--text);
+  }
 
   /* Every page the website publishes and leaves out, for a site the website card counts rather than names. */
-  .export-pages { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0 2px; color: var(--text-2); font-size: 12.5px; text-wrap: pretty; }
-  .export-pages > .export-pages-all { align-self: stretch; }
+  .export-pages {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 0 2px;
+    color: var(--text-2);
+    font-size: 12.5px;
+    text-wrap: pretty;
+  }
+  .export-pages > .export-pages-all {
+    align-self: stretch;
+  }
   /* The disclosure sits beside the counts it opens, not on a row of its own. */
-  .export-pages-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; }
-  .export-pages-all { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; padding: 2px 0 2px 16px; }
-  .export-pages-all[hidden] { display: none; }
-  .export-pages-all h3 { margin: 0 0 3px; font-size: 12px; font-weight: 600; color: var(--text); }
-  .export-pages-all ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .export-pages-all li { overflow-wrap: anywhere; color: var(--text); }
-  .export-pages-all li span { color: var(--text-3); }
+  .export-pages-toggle {
+    gap: 4px;
+    margin-left: -6px;
+    padding-left: 4px;
+  }
+  .export-pages-all {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+    padding: 2px 0 2px 16px;
+  }
+  .export-pages-all[hidden] {
+    display: none;
+  }
+  .export-pages-all h3 {
+    margin: 0 0 3px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-pages-all ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .export-pages-all li {
+    overflow-wrap: anywhere;
+    color: var(--text);
+  }
+  .export-pages-all li span {
+    color: var(--text-3);
+  }
 
   /* The job: always mounted so its start is announced, and in view while the body scrolls. */
-  .export-progress { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-strong), 0 6px 14px -10px rgb(28 39 66 / 0.45); font-size: 13px; }
-  :where(:root[data-appearance='dark']) { .export-progress { box-shadow: inset 0 0 0 1px var(--border-strong), 0 8px 16px -8px rgb(0 0 0 / 0.6); } }
+  .export-progress {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow:
+      inset 0 0 0 1px var(--border-strong),
+      0 6px 14px -10px rgb(28 39 66 / 0.45);
+    font-size: 13px;
+  }
+  :where(:root[data-appearance='dark']) {
+    .export-progress {
+      box-shadow:
+        inset 0 0 0 1px var(--border-strong),
+        0 8px 16px -8px rgb(0 0 0 / 0.6);
+    }
+  }
   /* While a job runs, scrolling to a focused control keeps it clear of the banner (WCAG 2.4.11). */
-  .modal-body:has(.export-progress:not(.is-idle)) { scroll-padding-top: 76px; }
-  .export-progress.is-idle { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); box-shadow: none; }
-  .export-progress .spinner { width: 16px; height: 16px; }
-  .export-progress-text, .export-progress-text > [role='status'] { display: block; }
-  .export-progress strong { display: block; font-weight: 600; color: var(--text); }
-  .export-progress [role='status'] > span, .export-progress .export-progress-count { display: block; font-size: 12px; color: var(--text-2); }
-  .export-progress .export-progress-count { margin-top: 2px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .modal-body:has(.export-progress:not(.is-idle)) {
+    scroll-padding-top: 76px;
+  }
+  .export-progress.is-idle {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    box-shadow: none;
+  }
+  .export-progress .spinner {
+    width: 16px;
+    height: 16px;
+  }
+  .export-progress-text,
+  .export-progress-text > [role='status'] {
+    display: block;
+  }
+  .export-progress strong {
+    display: block;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-progress [role='status'] > span,
+  .export-progress .export-progress-count {
+    display: block;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .export-progress .export-progress-count {
+    margin-top: 2px;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
 
   /* A website export called off (#1891): a quiet note, always mounted so it is announced, out of sight when empty. */
-  .export-cancelled { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); font-size: 13px; color: var(--text); }
-  .export-cancelled > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--text-2); }
-  .export-cancelled:empty { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); box-shadow: none; }
+  .export-cancelled {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-size: 13px;
+    color: var(--text);
+  }
+  .export-cancelled > svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .export-cancelled:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    box-shadow: none;
+  }
 
   /* The result. A failure and its report share one red card; the report sits outside the alert node. */
-  .export-outcome { display: flex; flex-direction: column; }
-  .export-result { padding: 10px 12px; }
-  .export-result > svg { margin-top: 2px; }
-  .export-hosting-guide { margin-top: 8px; padding: 10px 12px; }
-  .export-hosting-guide > svg { margin-top: 2px; }
-  .export-hosting-guide .export-note-body { gap: 2px; }
-  .export-hosting-guide strong { color: var(--text); }
+  .export-outcome {
+    display: flex;
+    flex-direction: column;
+  }
+  .export-result {
+    padding: 10px 12px;
+  }
+  .export-result > svg {
+    margin-top: 2px;
+  }
+  .export-hosting-guide {
+    margin-top: 8px;
+    padding: 10px 12px;
+  }
+  .export-hosting-guide > svg {
+    margin-top: 2px;
+  }
+  .export-hosting-guide .export-note-body {
+    gap: 2px;
+  }
+  .export-hosting-guide strong {
+    color: var(--text);
+  }
   /* Website changes its last export left out (#2137): said as information, beside the intro, before the choice. */
-  .export-unexported { padding: 10px 12px; }
-  .export-unexported > svg { margin-top: 2px; }
-  .export-unexported .export-note-body { gap: 2px; min-width: 0; }
-  .export-unexported strong { color: var(--text); }
-  .scope-note.shared.export-result { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent); }
-  .scope-note.shared.export-result .export-note-body { gap: 2px; }
-  .scope-note.shared.export-result .export-note-body > span:not(.export-path) { color: var(--text-2); }
+  .export-unexported {
+    padding: 10px 12px;
+  }
+  .export-unexported > svg {
+    margin-top: 2px;
+  }
+  .export-unexported .export-note-body {
+    gap: 2px;
+    min-width: 0;
+  }
+  .export-unexported strong {
+    color: var(--text);
+  }
+  .scope-note.shared.export-result {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent);
+  }
+  .scope-note.shared.export-result .export-note-body {
+    gap: 2px;
+  }
+  .scope-note.shared.export-result .export-note-body > span:not(.export-path) {
+    color: var(--text-2);
+  }
   /* The result's lines, bulleted as an export's own notes are; the starter's sample contact details keep their warning
      glyph in the bullet's place and full ink, as the dialog's Visitors can't reach you yet does before the export. */
-  .export-result .export-note-line { position: relative; padding-left: 14px; text-indent: 0; text-wrap: wrap; }
-  .export-result .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
-  .export-result .export-note-line.warn::before { content: none; }
-  .export-result .export-note-line.warn > svg { position: absolute; left: -1px; top: 0.22em; width: 12px; height: 12px; color: var(--amber); }
-  .publish-outcome .export-note-line:has(> svg) { position: relative; padding-left: 18px; text-indent: 0; }
-  .publish-outcome .export-note-line > svg { position: absolute; left: 0; top: 0.2em; width: 13px; height: 13px; color: var(--text-2); }
-  .publish-outcome .export-note-line.warn > svg { color: var(--amber); }
-  .scope-note.shared.export-result .export-note-body > span.export-note-line.warn { color: var(--text); }
-  .export-result .export-note-line .export-health-go { display: inline-flex; min-height: 0; vertical-align: baseline; }
-  .export-failure { border-radius: var(--r-sm); background: var(--red-soft); }
-  .export-failure > .scope-note.export-result { background: none; }
-  .export-failure > .build-details { padding-top: 2px; }
-  .export-path { display: block; overflow-wrap: anywhere; user-select: text; font-family: var(--mono); font-size: 11.5px; line-height: 1.55; color: var(--text-3); }
-  .export-path strong { display: inline-block; max-width: 100%; font-weight: 600; color: var(--text); }
+  .export-result .export-note-line {
+    position: relative;
+    padding-left: 14px;
+    text-indent: 0;
+    text-wrap: wrap;
+  }
+  .export-result .export-note-line::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 0.62em;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  .export-result .export-note-line.warn::before {
+    content: none;
+  }
+  .export-result .export-note-line.warn > svg {
+    position: absolute;
+    left: -1px;
+    top: 0.22em;
+    width: 12px;
+    height: 12px;
+    color: var(--amber);
+  }
+  .publish-outcome .export-note-line:has(> svg) {
+    position: relative;
+    padding-left: 18px;
+    text-indent: 0;
+  }
+  .publish-outcome .export-note-line > svg {
+    position: absolute;
+    left: 0;
+    top: 0.2em;
+    width: 13px;
+    height: 13px;
+    color: var(--text-2);
+  }
+  .publish-outcome .export-note-line.warn > svg {
+    color: var(--amber);
+  }
+  .scope-note.shared.export-result .export-note-body > span.export-note-line.warn {
+    color: var(--text);
+  }
+  .export-result .export-note-line .export-health-go {
+    display: inline-flex;
+    min-height: 0;
+    vertical-align: baseline;
+  }
+  .export-failure {
+    border-radius: var(--r-sm);
+    background: var(--red-soft);
+  }
+  .export-failure > .scope-note.export-result {
+    background: none;
+  }
+  .export-failure > .build-details {
+    padding-top: 2px;
+  }
+  .export-path {
+    display: block;
+    overflow-wrap: anywhere;
+    user-select: text;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--text-3);
+  }
+  .export-path strong {
+    display: inline-block;
+    max-width: 100%;
+    font-weight: 600;
+    color: var(--text);
+  }
   /* One line: the folder gives way from its start (an ellipsis on the left), the name stays whole. */
-  .export-path.is-compact { white-space: nowrap; overflow: hidden; }
-  .export-path-dir { display: inline-block; vertical-align: top; max-width: max(0px, calc(100% - var(--name, 0ch))); overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
-  .export-path-dir bdi { unicode-bidi: isolate; }
-  .export-path.is-compact strong { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+  .export-path.is-compact {
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .export-path-dir {
+    display: inline-block;
+    vertical-align: top;
+    max-width: max(0px, calc(100% - var(--name, 0ch)));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    direction: rtl;
+    text-align: left;
+  }
+  .export-path-dir bdi {
+    unicode-bidi: isolate;
+  }
+  .export-path.is-compact strong {
+    vertical-align: top;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 
   /* What this opening of the project exported, newest first; the newest is raised after a success. */
-  .export-history { display: flex; flex-direction: column; gap: 8px; }
-  :is(.export-intro, .export-unexported, .export-outcome) ~ .export-history { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
-  .export-history-title { display: flex; flex-direction: column; gap: 1px; }
-  .export-history-title h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
-  .export-history-title span { font-size: 12px; color: var(--text-2); }
-  .export-history ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .export-history li { display: flex; flex-direction: column; gap: 4px; padding: 9px 12px 10px; border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; line-height: 1.45; }
-  .export-history li.is-latest:not(:last-child) { margin-bottom: 8px; }
-  .export-history li.is-latest { gap: 6px; padding: 12px; background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); }
-  .export-history-head { display: flex; align-items: baseline; gap: 8px; }
-  .export-history-head strong { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text); }
-  .export-history-head span { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .export-history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
-  .export-history-hint { margin-left: 2px; color: var(--text-2); }
-  .export-row-notes-wrap { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-  .export-row-notes-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
-  .export-row-notes { display: flex; flex-direction: column; gap: 6px; color: var(--text-2); }
-  .export-row-notes[hidden] { display: none; }
-  .export-browser-check { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
-  .export-browser-check:focus { outline: none; }
-  .export-browser-check-how { margin: 0; color: var(--text-2); text-wrap: pretty; }
-  .export-browser-check-list { margin: 0; padding: 6px 8px 6px 22px; max-height: 180px; overflow: auto; border-radius: 6px; background: var(--panel-2); color: var(--text-2); font-size: 12px; user-select: text; }
-  .export-browser-check-list[hidden] { display: none; }
+  .export-history {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  :is(.export-intro, .export-unexported, .export-outcome) ~ .export-history {
+    margin-top: 4px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .export-history-title {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .export-history-title h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-history-title span {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .export-history ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .export-history li {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 9px 12px 10px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .export-history li.is-latest:not(:last-child) {
+    margin-bottom: 8px;
+  }
+  .export-history li.is-latest {
+    gap: 6px;
+    padding: 12px;
+    background: var(--raised);
+    box-shadow:
+      0 0 0 1px var(--border-strong),
+      var(--shadow-sm);
+  }
+  .export-history-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .export-history-head strong {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-history-head span {
+    flex: none;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .export-history-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .export-history-hint {
+    margin-left: 2px;
+    color: var(--text-2);
+  }
+  .export-row-notes-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .export-row-notes-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .export-row-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--text-2);
+  }
+  .export-row-notes[hidden] {
+    display: none;
+  }
+  .export-browser-check {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+  }
+  .export-browser-check:focus {
+    outline: none;
+  }
+  .export-browser-check-how {
+    margin: 0;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .export-browser-check-list {
+    margin: 0;
+    padding: 6px 8px 6px 22px;
+    max-height: 180px;
+    overflow: auto;
+    border-radius: 6px;
+    background: var(--panel-2);
+    color: var(--text-2);
+    font-size: 12px;
+    user-select: text;
+  }
+  .export-browser-check-list[hidden] {
+    display: none;
+  }
   /* A list item of its own, never one of Recent exports' rows it sits in. */
-  .export-browser-check-list li { display: list-item; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow-wrap: anywhere; }
-  .export-browser-check-list li.is-failed code { color: var(--red); }
-  .export-browser-check-list code { color: var(--text); }
-  .export-row-notes .export-note-line { position: relative; padding-left: 14px; text-indent: 0; }
-  .export-row-notes .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
+  .export-browser-check-list li {
+    display: list-item;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    overflow-wrap: anywhere;
+  }
+  .export-browser-check-list li.is-failed code {
+    color: var(--red);
+  }
+  .export-browser-check-list code {
+    color: var(--text);
+  }
+  .export-row-notes .export-note-line {
+    position: relative;
+    padding-left: 14px;
+    text-indent: 0;
+  }
+  .export-row-notes .export-note-line::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 0.62em;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
   /* Folded notes open under their disclosure's label. */
-  .export-note-toggle + .export-row-notes { padding-left: 14px; }
+  .export-note-toggle + .export-row-notes {
+    padding-left: 14px;
+  }
 
   /* A failed build's report: closed until asked for, copyable either way. */
-  .build-details { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 10px 34px; }
-  .build-details .export-details-toggle { gap: 4px; padding-left: 6px; }
+  .build-details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 12px 10px 34px;
+  }
+  .build-details .export-details-toggle {
+    gap: 4px;
+    padding-left: 6px;
+  }
   /* The fix names a page, and a long title wraps inside the button rather than pushing past the card. */
-  .build-details .export-fix { max-width: 100%; height: auto; min-height: 26px; padding-block: 4px; white-space: normal; text-align: left; }
-  .build-details .row > .export-details-toggle:first-child { margin-left: -6px; padding-left: 4px; }
-  .export-failure .build-details [role='status'] { color: var(--text-2); }
-  .build-details pre { max-height: 220px; overflow: auto; margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); font-family: var(--mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; user-select: text; color: var(--text-2); }
+  .build-details .export-fix {
+    max-width: 100%;
+    height: auto;
+    min-height: 26px;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: left;
+  }
+  .build-details .row > .export-details-toggle:first-child {
+    margin-left: -6px;
+    padding-left: 4px;
+  }
+  .export-failure .build-details [role='status'] {
+    color: var(--text-2);
+  }
+  .build-details pre {
+    max-height: 220px;
+    overflow: auto;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+    color: var(--text-2);
+  }
 
   /* An export note's way to fix what it names, and what it says once that was fixed after the export (issue 17). */
-  .export-note-go { display: inline; min-height: 0; padding: 0; text-indent: 0; font: inherit; font-weight: 600; color: var(--accent-text); }
-  .export-note-go:hover:not(:disabled) { text-decoration: underline; }
-  .export-note-since { display: flex; align-items: flex-start; gap: 5px; margin-top: 2px; text-indent: 0; color: var(--text); }
-  .export-note-since > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--green); }
-  :is(.export-pages-toggle, .export-review-toggle, .export-inline-toggle, .export-details-toggle, .export-note-toggle, .export-blocker-toggle)[aria-expanded='true'] > svg { transform: rotate(90deg); }
+  .export-note-go {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    text-indent: 0;
+    font: inherit;
+    font-weight: 600;
+    color: var(--accent-text);
+  }
+  .export-note-go:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+  .export-note-since {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    margin-top: 2px;
+    text-indent: 0;
+    color: var(--text);
+  }
+  .export-note-since > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--green);
+  }
+  :is(
+      .export-pages-toggle,
+      .export-review-toggle,
+      .export-inline-toggle,
+      .export-details-toggle,
+      .export-note-toggle,
+      .export-blocker-toggle
+    )[aria-expanded='true']
+    > svg {
+    transform: rotate(90deg);
+  }
   /* Client review pages (#1134): folded under the exports' setup, opened to capture pages and save an edition as one file. */
-  .client-review { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .client-review-title { margin: 0; font-size: 13px; font-weight: 600; }
-  .client-review-toggle { gap: 4px; margin-left: -6px; padding-left: 4px; font-weight: 600; }
-  .client-review-toggle:not(:disabled, [aria-disabled='true']) { color: var(--text); }
-  .client-review-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
-  .client-review-body { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
-  .client-review-body[hidden] { display: none; }
-  .client-review-intro { margin: 0; color: var(--text-2); text-wrap: pretty; }
-  .client-review-pages { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .client-review-pages legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--text); }
-  .client-review-pages ul { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow-y: auto; border-radius: var(--r-sm); background: var(--panel-2); }
-  .client-review-pages label { display: flex; align-items: center; gap: 8px; padding: 5px 10px; min-width: 0; cursor: pointer; }
-  .client-review-pages label > .grow { min-width: 0; overflow-wrap: anywhere; }
-  .client-review-draft { flex: none; }
-  .client-review-route { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--text-2); }
-  .client-review-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 4px; }
-  .client-review-count { margin-left: auto; color: var(--text-2); }
-  .client-review-widths { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .client-review-widths legend { padding: 0; margin-bottom: 4px; font-weight: 600; color: var(--text); }
-  .client-review-widths label { display: flex; align-items: center; gap: 6px; min-height: 26px; cursor: pointer; }
-  .client-review-custom { width: 72px; }
-  .client-review-round { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .client-review-note { margin: 2px 0 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow-y: auto; }
-  .client-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .client-review-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
-  .client-review-path { overflow-wrap: anywhere; color: var(--text-2); }
-  .client-review-editions h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--text); }
-  .client-review-editions > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .client-review-editions > ul > li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
-  .client-review-editions > ul > li.is-latest { background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong); }
-  .client-review-editions > ul > li > .grow { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
-  .client-review-editions > ul > li > .grow > :is(span, time), .client-review-editions code { color: var(--text-2); }
-  .client-review-editions code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
-  .client-review-empty { margin: 0; color: var(--text-2); }
-  .client-review-missing { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-weight: 400; }
-  .client-review-missing li { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
-  .client-review-missing li > svg, .scope-note .client-review-missing li > svg { flex: none; width: 12px; height: 12px; margin-top: 2px; align-self: flex-start; color: var(--red-ink); }
+  .client-review {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .client-review-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .client-review-toggle {
+    gap: 4px;
+    margin-left: -6px;
+    padding-left: 4px;
+    font-weight: 600;
+  }
+  .client-review-toggle:not(:disabled, [aria-disabled='true']) {
+    color: var(--text);
+  }
+  .client-review-toggle[aria-expanded='true'] > svg {
+    transform: rotate(90deg);
+  }
+  .client-review-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .client-review-body[hidden] {
+    display: none;
+  }
+  .client-review-intro {
+    margin: 0;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .client-review-pages {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .client-review-pages legend {
+    padding: 0;
+    margin-bottom: 4px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .client-review-pages ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 168px;
+    overflow-y: auto;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
+  .client-review-pages label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    min-width: 0;
+    cursor: pointer;
+  }
+  .client-review-pages label > .grow {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .client-review-draft {
+    flex: none;
+  }
+  .client-review-route {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  .client-review-bulk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  .client-review-count {
+    margin-left: auto;
+    color: var(--text-2);
+  }
+  .client-review-widths {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .client-review-widths legend {
+    padding: 0;
+    margin-bottom: 4px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .client-review-widths label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    cursor: pointer;
+  }
+  .client-review-custom {
+    width: 72px;
+  }
+  .client-review-round {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .client-review-note {
+    margin: 2px 0 0;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 96px;
+    overflow-y: auto;
+  }
+  .client-review-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .client-review-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-2);
+  }
+  .client-review-path {
+    overflow-wrap: anywhere;
+    color: var(--text-2);
+  }
+  .client-review-editions h4 {
+    margin: 0 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .client-review-editions > ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .client-review-editions > ul > li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
+  .client-review-editions > ul > li.is-latest {
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .client-review-editions > ul > li > .grow {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .client-review-editions > ul > li > .grow > :is(span, time),
+  .client-review-editions code {
+    color: var(--text-2);
+  }
+  .client-review-editions code {
+    font-family: var(--mono);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .client-review-empty {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .client-review-missing {
+    list-style: none;
+    margin: 2px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-weight: 400;
+  }
+  .client-review-missing li {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .client-review-missing li > svg,
+  .scope-note .client-review-missing li > svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-top: 2px;
+    align-self: flex-start;
+    color: var(--red-ink);
+  }
 
   /* The Publish dialog's tabs (#2497): what stops the website, and one folded line of what to check before it goes out,
      shared by both, above them; each tab's own content below. The tab bar runs the dialog's full width. */
-  .publish-readiness { display: flex; flex-direction: column; gap: 10px; }
-  .publish-readiness:empty { display: none; }
-  .export-dialog > .tabs { margin: 0 -18px; flex: none; }
-  .export-dialog > .tabs .tab[aria-disabled='true'] { color: var(--text-3); cursor: default; }
-  .publish-tab-panel[hidden] { display: none; }
-  .export-files-panel, .publish-panel { display: flex; flex-direction: column; gap: 14px; }
+  .publish-readiness {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .publish-readiness:empty {
+    display: none;
+  }
+  .export-dialog > .tabs {
+    margin: 0 -18px;
+    flex: none;
+  }
+  .export-dialog > .tabs .tab[aria-disabled='true'] {
+    color: var(--text-3);
+    cursor: default;
+  }
+  .publish-tab-panel[hidden] {
+    display: none;
+  }
+  .export-files-panel,
+  .publish-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
 
   /* Before you publish: one row that says what there is to check, opening to each check with its way to fix it. It
      informs and never stops a publish, so it is calm: a neutral card, amber only in its glyph when visitors are
      affected. */
-  .publish-checks { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .publish-checks-toggle { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px 10px 12px; border: 0; border-radius: var(--r-md); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-  .publish-checks-toggle[aria-expanded='true'] { border-radius: var(--r-md) var(--r-md) 0 0; }
-  .publish-checks-toggle:hover:not(:disabled) { background: var(--hover); }
-  .publish-checks-mark { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--text-2); }
-  .publish-checks.is-advisory .publish-checks-toggle:not(:disabled) .publish-checks-mark { color: var(--amber); }
-  .publish-checks-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; line-height: 1.4; }
-  .publish-checks-text strong { font-size: 13px; font-weight: 600; }
+  .publish-checks {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .publish-checks-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px 10px 12px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .publish-checks-toggle[aria-expanded='true'] {
+    border-radius: var(--r-md) var(--r-md) 0 0;
+  }
+  .publish-checks-toggle:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .publish-checks-mark {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .publish-checks.is-advisory .publish-checks-toggle:not(:disabled) .publish-checks-mark {
+    color: var(--amber);
+  }
+  .publish-checks-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+  }
+  .publish-checks-text strong {
+    font-size: 13px;
+    font-weight: 600;
+  }
   /* One line under the title: what visitors would meet, then that it is optional, run on as one sentence (#2866). */
-  #publish-checks-line { display: block; }
-  #publish-checks-line[hidden] { display: none; }
+  #publish-checks-line {
+    display: block;
+  }
+  #publish-checks-line[hidden] {
+    display: none;
+  }
   /* What matters most, in full ink; the rest counted on a quieter line. */
-  .publish-checks-lead { font-size: 12.5px; color: var(--text); text-wrap: pretty; }
-  .publish-checks-also { font-size: 12px; color: var(--text-2); }
-  .publish-checks-go { display: inline-flex; align-items: center; gap: 2px; flex: none; align-self: center; margin-left: 8px; height: 26px; padding: 0 6px 0 10px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); font-size: 12.5px; font-weight: 500; color: var(--text); }
-  .publish-checks-go svg { color: var(--text-2); }
-  .publish-checks-toggle:disabled { cursor: default; }
-  .publish-checks-toggle:disabled :is(strong, span, svg) { color: var(--disabled-ink); }
-  .publish-checks:has(> .publish-checks-toggle:disabled) { background: var(--disabled-fill); }
-  .publish-checks-toggle[aria-expanded='true'] .publish-checks-go svg { transform: rotate(90deg); }
-  .publish-checks-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 12px; border-top: 1px solid var(--border); padding-top: 12px; }
-  .publish-checks-body[hidden] { display: none; }
+  .publish-checks-lead {
+    font-size: 12.5px;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+  .publish-checks-also {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .publish-checks-go {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    align-self: center;
+    margin-left: 8px;
+    height: 26px;
+    padding: 0 6px 0 10px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .publish-checks-go svg {
+    color: var(--text-2);
+  }
+  .publish-checks-toggle:disabled {
+    cursor: default;
+  }
+  .publish-checks-toggle:disabled :is(strong, span, svg) {
+    color: var(--disabled-ink);
+  }
+  .publish-checks:has(> .publish-checks-toggle:disabled) {
+    background: var(--disabled-fill);
+  }
+  .publish-checks-toggle[aria-expanded='true'] .publish-checks-go svg {
+    transform: rotate(90deg);
+  }
+  .publish-checks-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 12px 12px;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+  .publish-checks-body[hidden] {
+    display: none;
+  }
   /* Inside the fold the checks are one list: each kind under a small label, its rows divided by hairlines, the way to
      each fix at the row's end. No card within the card. */
-  .export-review.is-flat { border-radius: 0; background: none; box-shadow: none; overflow: visible; }
-  .export-review.is-flat .export-review-head { padding: 0 0 2px; background: none; font-size: 12px; }
-  .export-review.is-flat .export-review-head > svg { display: none; }
-  .export-review.is-flat .export-review-head strong { color: var(--text-2); font-weight: 600; }
-  .export-review.is-flat .export-review-list { padding: 0; }
-  .export-review.is-flat .export-review-list > li { padding: 8px 0; }
-  .export-review.is-flat .export-review-list > li:last-child { padding-bottom: 0; }
-  .export-review.is-flat .export-review-list > li + li { border-top: 1px solid var(--border); }
-  .export-review.is-flat .export-review-what { font-size: 12.5px; color: var(--text); }
-  .export-review.is-flat .export-review-row[hidden] { display: none; }
-  .export-review.is-flat .export-samples-list { margin-top: 0; padding: 0; border-left: 0; }
-  .export-review.is-flat .export-samples-list > li:first-child { border-top: 0; padding-top: 0; }
-  .export-review.is-flat .export-samples-list > li { padding: 8px 0; border-top: 1px solid var(--border); }
-  .export-review.is-flat .export-samples-list > li:last-child { padding-bottom: 0; }
-  .export-review.is-flat .export-samples-list .export-review-what { color: var(--text); }
-  .publish-checks-body > .export-health { justify-content: space-between; padding: 10px 0 0; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--text); }
-  .publish-checks-body > .export-visitors + .export-health, .publish-checks-body > .export-health:first-child { border-top: 0; padding-top: 0; }
-  .publish-checks-body > .export-visitors ~ .export-health { border-top: 1px solid var(--border); padding-top: 10px; }
+  .export-review.is-flat {
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .export-review.is-flat .export-review-head {
+    padding: 0 0 2px;
+    background: none;
+    font-size: 12px;
+  }
+  .export-review.is-flat .export-review-head > svg {
+    display: none;
+  }
+  .export-review.is-flat .export-review-head strong {
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  .export-review.is-flat .export-review-list {
+    padding: 0;
+  }
+  .export-review.is-flat .export-review-list > li {
+    padding: 8px 0;
+  }
+  .export-review.is-flat .export-review-list > li:last-child {
+    padding-bottom: 0;
+  }
+  .export-review.is-flat .export-review-list > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .export-review.is-flat .export-review-what {
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .export-review.is-flat .export-review-row[hidden] {
+    display: none;
+  }
+  .export-review.is-flat .export-samples-list {
+    margin-top: 0;
+    padding: 0;
+    border-left: 0;
+  }
+  .export-review.is-flat .export-samples-list > li:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .export-review.is-flat .export-samples-list > li {
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+  }
+  .export-review.is-flat .export-samples-list > li:last-child {
+    padding-bottom: 0;
+  }
+  .export-review.is-flat .export-samples-list .export-review-what {
+    color: var(--text);
+  }
+  .publish-checks-body > .export-health {
+    justify-content: space-between;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .publish-checks-body > .export-visitors + .export-health,
+  .publish-checks-body > .export-health:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .publish-checks-body > .export-visitors ~ .export-health {
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+  }
 
   /* Publish to web, top to bottom: what the website publishes to with Publish (once chosen), where to publish (the
      destinations as radio cards, the chosen one's controls attached beneath them in the same card), then the site type. */
-  .publish-panel h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
-  .publish-target { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring, 0 0 0 1px var(--border-strong)), var(--shadow-sm); }
-  .publish-target-head { display: flex; align-items: center; gap: 10px; }
-  .publish-target-head > .host-panel-mark { align-self: flex-start; margin-top: 1px; }
-  .publish-target-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
-  .publish-target-text > strong { font-size: 13.5px; font-weight: 600; color: var(--text); }
-  .publish-target-text > span { font-size: 12.5px; color: var(--text-2); }
-  .publish-target-head > :is(.publish-go, .publish-change) { flex: none; align-self: flex-start; }
+  .publish-panel h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .publish-target {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--card-ring, 0 0 0 1px var(--border-strong)), var(--shadow-sm);
+  }
+  .publish-target-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .publish-target-head > .host-panel-mark {
+    align-self: flex-start;
+    margin-top: 1px;
+  }
+  .publish-target-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .publish-target-text > strong {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .publish-target-text > span {
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+  .publish-target-head > :is(.publish-go, .publish-change) {
+    flex: none;
+    align-self: flex-start;
+  }
   /* As wide as its longest label (Publish changes), so the title beside it never reflows as it changes. */
-  .publish-target-head > .publish-go { min-width: 124px; }
+  .publish-target-head > .publish-go {
+    min-width: 124px;
+  }
   /* How far a publish is (#2898), under the card's head, on the title's text edge. */
   /* On the title's text edge: a spinner, while there is no count, sits under the host's mark. */
-  .publish-target-progress { display: flex; align-items: flex-start; gap: 13px; padding-left: 3px; font-size: 12px; line-height: 1.45; }
-  .publish-target-progress.is-counted { padding-left: 30px; }
-  .publish-target-progress strong { font-size: 13px; font-weight: 600; color: var(--text); }
-  .publish-target-progress > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--accent); animation: spin 1s linear infinite; }
-  .publish-target-progress > span { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-  .publish-target-count { margin-top: 4px; color: var(--text); font-variant-numeric: tabular-nums; }
-  .publish-target-text > span:empty { display: none; }
-  .publish-target-check { margin-left: 30px; font-size: 12.5px; }
-  .publish-target-check .export-note-body { gap: 2px; }
-  :where(:root[data-appearance='dark']) .publish-target-check { background: color-mix(in srgb, var(--amber) 14%, var(--raised)); }
-  .publish-target-when { white-space: nowrap; }
-  .publish-target-bar { width: 100%; height: 6px; margin-top: 6px; border: 0; border-radius: 3px; overflow: hidden; appearance: none; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border-control); }
-  .publish-target-bar::-webkit-progress-bar { background: transparent; }
-  .publish-target-bar::-webkit-progress-value { background: var(--accent); border-radius: 2px; transition: width 0.2s ease; }
+  .publish-target-progress {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding-left: 3px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .publish-target-progress.is-counted {
+    padding-left: 30px;
+  }
+  .publish-target-progress strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .publish-target-progress > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--accent);
+    animation: spin 1s linear infinite;
+  }
+  .publish-target-progress > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+  .publish-target-count {
+    margin-top: 4px;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .publish-target-text > span:empty {
+    display: none;
+  }
+  .publish-target-check {
+    margin-left: 30px;
+    font-size: 12.5px;
+  }
+  .publish-target-check .export-note-body {
+    gap: 2px;
+  }
+  :where(:root[data-appearance='dark']) .publish-target-check {
+    background: color-mix(in srgb, var(--amber) 14%, var(--raised));
+  }
+  .publish-target-when {
+    white-space: nowrap;
+  }
+  .publish-target-bar {
+    width: 100%;
+    height: 6px;
+    margin-top: 6px;
+    border: 0;
+    border-radius: 3px;
+    overflow: hidden;
+    appearance: none;
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .publish-target-bar::-webkit-progress-bar {
+    background: transparent;
+  }
+  .publish-target-bar::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width 0.2s ease;
+  }
   /* The dialog's close while a publish runs: unavailable (Cancel publish is in the footer), so it steps back rather than
      filling in, which reads as pressed. */
-  .modal:has(> .modal-body > .export-dialog) > .modal-head .icon-btn:disabled { background: none; color: var(--disabled-ink); }
-  .publish-target .publish-receipt { padding-left: 30px; }
+  .modal:has(> .modal-body > .export-dialog) > .modal-head .icon-btn:disabled {
+    background: none;
+    color: var(--disabled-ink);
+  }
+  .publish-target .publish-receipt {
+    padding-left: 30px;
+  }
   /* A site with a server's variables on its host (#2526): each with where it is set, and setting it there. */
-  .publish-env { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .publish-env h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .publish-env {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .publish-env h4 {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
   /* How variables work, right under the intro it adds to. */
-  .publish-env-how { margin-top: -4px; }
-  .publish-env-intro, .publish-env-changed { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; }
-  .publish-env-problem, .publish-env-failure { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--red); overflow-wrap: anywhere; }
-  .publish-env-problem > svg, .publish-env-failure > svg { flex: none; margin-top: 2px; }
-  .publish-env-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .publish-env-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); }
-  .publish-env-row:first-child { border-top: 0; padding-top: 0; }
-  .publish-env-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-  .publish-env-name { font-family: var(--mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
-  .publish-env-public { flex: none; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--text-2); }
-  .publish-env-place { display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
-  .publish-env-place.is-host > svg { color: var(--green); }
-  .publish-env-place.is-none { color: var(--red); }
-  .publish-env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .publish-env-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .publish-env-form > .input { flex: 1 1 180px; min-width: 0; }
-  .publish-env-form-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .publish-env-how {
+    margin-top: -4px;
+  }
+  .publish-env-intro,
+  .publish-env-changed {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .publish-env-problem,
+  .publish-env-failure {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--red);
+    overflow-wrap: anywhere;
+  }
+  .publish-env-problem > svg,
+  .publish-env-failure > svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  .publish-env-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .publish-env-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+  }
+  .publish-env-row:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .publish-env-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .publish-env-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .publish-env-public {
+    flex: none;
+    padding: 0 5px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .publish-env-place {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .publish-env-place.is-host > svg {
+    color: var(--green);
+  }
+  .publish-env-place.is-none {
+    color: var(--red);
+  }
+  .publish-env-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .publish-env-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .publish-env-form > .input {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .publish-env-form-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
   /* The author's own domain on the target (#2645): each on one line with where it is on its way, and what there is to do under it. */
-  .publish-domains { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .publish-domains {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
   /* When the host was last read, and Check now: one line for every domain. */
-  .publish-domains-line { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 20px; color: var(--text-2); }
-  .publish-domains-line > svg { flex: none; margin-top: 4px; color: var(--red); }
-  .publish-domains-failed { color: var(--red); }
+  .publish-domains-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--text-2);
+  }
+  .publish-domains-line > svg {
+    flex: none;
+    margin-top: 4px;
+    color: var(--red);
+  }
+  .publish-domains-failed {
+    color: var(--red);
+  }
   /* One run of text: Check now sits where the words end, and what it found after it. */
-  .publish-domains-line-text { min-width: 0; overflow-wrap: anywhere; }
-  .publish-domains-line-text > p { display: inline; margin: 0; }
-  .publish-domains-line-text > .link-btn { margin: -2px 8px; min-height: 24px; font-size: 12px; line-height: inherit; }
-  .publish-domains-line.is-problem .publish-domains-line-text > .link-btn { margin-inline-start: 6px; }
-  .publish-domains-found { color: var(--text-2); }
-  .publish-domain-cue { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin: 0; font-size: 12px; line-height: 20px; color: var(--text-2); }
-  .publish-domain-cue .link-btn, .publish-domains .link-btn[data-testid='publish-domain-add-another'] { font-size: 12px; min-height: 24px; }
-  .publish-domains-line time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .publish-domains-line-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .publish-domains-line-text > p {
+    display: inline;
+    margin: 0;
+  }
+  .publish-domains-line-text > .link-btn {
+    margin: -2px 8px;
+    min-height: 24px;
+    font-size: 12px;
+    line-height: inherit;
+  }
+  .publish-domains-line.is-problem .publish-domains-line-text > .link-btn {
+    margin-inline-start: 6px;
+  }
+  .publish-domains-found {
+    color: var(--text-2);
+  }
+  .publish-domain-cue {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--text-2);
+  }
+  .publish-domain-cue .link-btn,
+  .publish-domains .link-btn[data-testid='publish-domain-add-another'] {
+    font-size: 12px;
+    min-height: 24px;
+  }
+  .publish-domains-line time {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   /* Names, chips and menus line up down the list: every row takes the list's columns. */
-  .publish-domain-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(128px, max-content) 24px; column-gap: 10px; margin: 0 0 4px; padding: 0; list-style: none; border-bottom: 1px solid var(--border); }
-  .publish-domain { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-width: 0; border-top: 1px solid var(--border); }
-  .publish-domain-line { display: grid; grid-column: 1 / 3; grid-template-columns: subgrid; align-items: center; min-height: 36px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; border-radius: var(--r-sm); }
-  .publish-domain-line > :first-child { grid-column: 1; grid-row: 1; justify-self: start; width: 14px; }
-  .publish-domain-line > .publish-domain-name { grid-column: 1; grid-row: 1; padding-inline-start: 20px; }
-  .publish-domain-line > .publish-domain-status { grid-column: 2; justify-self: start; }
-  button.publish-domain-line:hover .publish-domain-name { text-decoration: underline; text-decoration-color: var(--border-control); text-underline-offset: 3px; }
-  .publish-domain-name { display: flex; min-width: 0; font-family: var(--mono); font-size: 12px; color: var(--text); white-space: nowrap; }
-  .publish-domain-name-start { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .publish-domain-name-end { flex: none; }
-  .publish-domain-menu { grid-column: 3; }
-  .publish-domain-body { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0 0 12px 20px; }
-  .publish-domain-body[hidden] { display: none; }
-  .publish-domain-text, .publish-domain-hint { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
-  .publish-domain-hint { color: var(--text-3); }
-  .publish-domain-records { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
-  .publish-domain-records th { padding: 4px 8px 4px 0; font-weight: 600; text-align: left; color: var(--text-2); border-bottom: 1px solid var(--border); }
-  .publish-domain-records th:first-child { width: 52px; }
+  .publish-domain-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(128px, max-content) 24px;
+    column-gap: 10px;
+    margin: 0 0 4px;
+    padding: 0;
+    list-style: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .publish-domain {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-width: 0;
+    border-top: 1px solid var(--border);
+  }
+  .publish-domain-line {
+    display: grid;
+    grid-column: 1 / 3;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-height: 36px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    border-radius: var(--r-sm);
+  }
+  .publish-domain-line > :first-child {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    width: 14px;
+  }
+  .publish-domain-line > .publish-domain-name {
+    grid-column: 1;
+    grid-row: 1;
+    padding-inline-start: 20px;
+  }
+  .publish-domain-line > .publish-domain-status {
+    grid-column: 2;
+    justify-self: start;
+  }
+  button.publish-domain-line:hover .publish-domain-name {
+    text-decoration: underline;
+    text-decoration-color: var(--border-control);
+    text-underline-offset: 3px;
+  }
+  .publish-domain-name {
+    display: flex;
+    min-width: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .publish-domain-name-start {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .publish-domain-name-end {
+    flex: none;
+  }
+  .publish-domain-menu {
+    grid-column: 3;
+  }
+  .publish-domain-body {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 0 12px 20px;
+  }
+  .publish-domain-body[hidden] {
+    display: none;
+  }
+  .publish-domain-text,
+  .publish-domain-hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .publish-domain-hint {
+    color: var(--text-3);
+  }
+  .publish-domain-records {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    table-layout: fixed;
+  }
+  .publish-domain-records th {
+    padding: 4px 8px 4px 0;
+    font-weight: 600;
+    text-align: left;
+    color: var(--text-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .publish-domain-records th:first-child {
+    width: 52px;
+  }
   /* Room between a wrapped name's Copy and the next column: it is that name's, not the value's. */
-  .publish-domain-records td:nth-child(2), .publish-domain-records th:nth-child(2) { padding-right: 18px; }
+  .publish-domain-records td:nth-child(2),
+  .publish-domain-records th:nth-child(2) {
+    padding-right: 18px;
+  }
   /* The value has the wider column: a 32-character ownership code stays on one line beside its Copy. */
-  .publish-domain-records th:nth-child(2) { width: auto; }
+  .publish-domain-records th:nth-child(2) {
+    width: auto;
+  }
   /* The characters, at the 12px monospace's width, then Copy and its gap. */
-  .publish-domain-records th:nth-child(3) { width: calc(var(--value-ch, 32) * 7.25px + 38px); }
-  .publish-domain-records :is(th, td):last-child { padding-right: 0; }
-  .publish-domain-records td { padding: 5px 8px 5px 0; vertical-align: top; color: var(--text); border-bottom: 1px solid var(--border); }
+  .publish-domain-records th:nth-child(3) {
+    width: calc(var(--value-ch, 32) * 7.25px + 38px);
+  }
+  .publish-domain-records :is(th, td):last-child {
+    padding-right: 0;
+  }
+  .publish-domain-records td {
+    padding: 5px 8px 5px 0;
+    vertical-align: top;
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+  }
   /* Text and Copy share one line height, so a record's three cells read along one baseline. */
-  .publish-domain-records code { font-family: var(--mono); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
-  .publish-domain-records td > code { display: block; padding-top: 3px; }
-  .publish-domain-records tr.is-alternative td { color: var(--text-2); }
-  .publish-domain-or td { color: var(--text-2); }
-  .publish-domain-cell { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
-  .publish-domain-cell > code { min-width: 0; padding-top: 3px; }
-  .publish-domain-cell .copy-text { flex: none; color: var(--text-2); }
-  .publish-domain-managed { display: flex; flex-direction: column; gap: 10px; }
-  .publish-domain-dns-help { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; }
-  .publish-domain-dns-help[hidden] { display: none; }
-  .publish-domain-dns-help .link-btn { display: inline-flex; align-items: center; gap: 4px; font-size: inherit; }
-  .publish-domain-steps { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 12px; color: var(--text-2); }
-  .publish-domain-steps > ol { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-inline-start: 18px; }
-  .publish-domain-steps li { padding-inline-start: 2px; text-wrap: pretty; overflow-wrap: anywhere; }
-  .publish-domain-steps li::marker { color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .publish-domain-steps li[data-testid='publish-domain-email-warning'] { color: var(--text); }
-  .publish-domain-steps li > svg { display: inline-block; margin-inline-end: 3px; vertical-align: -2px; color: var(--amber); }
-  .publish-domain-label { flex-basis: 100%; font-size: 12px; font-weight: 600; color: var(--text); }
-  .publish-domain-left { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 0; font-size: 12px; overflow-wrap: anywhere; }
-  .publish-domain-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }
-  .publish-domain-warn > span { min-width: 0; text-wrap: pretty; }
-  .publish-domain-warn > svg { flex: none; margin-top: 2px; color: var(--amber); }
+  .publish-domain-records code {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .publish-domain-records td > code {
+    display: block;
+    padding-top: 3px;
+  }
+  .publish-domain-records tr.is-alternative td {
+    color: var(--text-2);
+  }
+  .publish-domain-or td {
+    color: var(--text-2);
+  }
+  .publish-domain-cell {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+  }
+  .publish-domain-cell > code {
+    min-width: 0;
+    padding-top: 3px;
+  }
+  .publish-domain-cell .copy-text {
+    flex: none;
+    color: var(--text-2);
+  }
+  .publish-domain-managed {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .publish-domain-dns-help {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    font-size: 12px;
+  }
+  .publish-domain-dns-help[hidden] {
+    display: none;
+  }
+  .publish-domain-dns-help .link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: inherit;
+  }
+  .publish-domain-steps {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .publish-domain-steps > ol {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding-inline-start: 18px;
+  }
+  .publish-domain-steps li {
+    padding-inline-start: 2px;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .publish-domain-steps li::marker {
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .publish-domain-steps li[data-testid='publish-domain-email-warning'] {
+    color: var(--text);
+  }
+  .publish-domain-steps li > svg {
+    display: inline-block;
+    margin-inline-end: 3px;
+    vertical-align: -2px;
+    color: var(--amber);
+  }
+  .publish-domain-label {
+    flex-basis: 100%;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .publish-domain-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .publish-domain-warn {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--text);
+  }
+  .publish-domain-warn > span {
+    min-width: 0;
+    text-wrap: pretty;
+  }
+  .publish-domain-warn > svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--amber);
+  }
   /* Records already at a domain's name, offered to be replaced (#3327): each on its own line under what was said of them. */
-  .publish-domain-conflict { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .publish-domain-conflict-records { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 0 0 19px; list-style: none; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
-  .publish-domain-conflict-records code { font-family: var(--mono); font-size: 12px; }
-  .publish-domain-conflict-records .publish-domain-conflict-type { display: inline-block; min-width: 6ch; font-weight: 600; }
-  .publish-domain-conflict-proxied { color: var(--text-3); }
-  .publish-domain-conflict > .publish-domain-hint { padding-left: 19px; }
-  .publish-domain-warn.is-done > svg { color: var(--green); }
-  .publish-domain-www { display: flex; flex-basis: 100%; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
-  .publish-domain-www input { flex: none; margin: 2px 0 0; }
+  .publish-domain-conflict {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .publish-domain-conflict-records {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0 0 0 19px;
+    list-style: none;
+    font-size: 12px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .publish-domain-conflict-records code {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .publish-domain-conflict-records .publish-domain-conflict-type {
+    display: inline-block;
+    min-width: 6ch;
+    font-weight: 600;
+  }
+  .publish-domain-conflict-proxied {
+    color: var(--text-3);
+  }
+  .publish-domain-conflict > .publish-domain-hint {
+    padding-left: 19px;
+  }
+  .publish-domain-warn.is-done > svg {
+    color: var(--green);
+  }
+  .publish-domain-www {
+    display: flex;
+    flex-basis: 100%;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .publish-domain-www input {
+    flex: none;
+    margin: 2px 0 0;
+  }
   @media (max-width: 560px) {
-    .publish-domain-records thead { display: none; }
-    .publish-domain-records, .publish-domain-records tbody, .publish-domain-records tr, .publish-domain-records td { display: block; width: 100%; }
-    .publish-domain-records td::before { content: attr(data-label); display: block; font-weight: 600; color: var(--text-2); }
+    .publish-domain-records thead {
+      display: none;
+    }
+    .publish-domain-records,
+    .publish-domain-records tbody,
+    .publish-domain-records tr,
+    .publish-domain-records td {
+      display: block;
+      width: 100%;
+    }
+    .publish-domain-records td::before {
+      content: attr(data-label);
+      display: block;
+      font-weight: 600;
+      color: var(--text-2);
+    }
   }
 
   /* Where to publish: one card holding the choice and the chosen destination's controls, so they read as one. */
-  .publish-hosts { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm); }
-  .publish-hosts[hidden] { display: none; }
+  .publish-hosts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px 14px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow:
+      0 0 0 1px var(--border-strong),
+      var(--shadow-sm);
+  }
+  .publish-hosts[hidden] {
+    display: none;
+  }
   /* The destination: one select (OptionSelect.tsx), then what choosing it means, under it, until it is connected. */
-  .publish-dest { display: flex; flex-direction: column; gap: 8px; }
-  .publish-dest-about { display: flex; flex-direction: column; gap: 6px; }
-  .publish-dest-about:empty { display: none; }
-  .publish-dest-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--text); text-wrap: pretty; }
-  .publish-dest-note > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-2); }
-  .publish-dest-others { margin: 0; font-size: 12px; color: var(--text-3); text-wrap: pretty; }
-  .publish-host { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .publish-host[hidden] { display: none; }
-  .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
-  .publish-host-status strong { color: var(--text); }
+  .publish-dest {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .publish-dest-about {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .publish-dest-about:empty {
+    display: none;
+  }
+  .publish-dest-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+  .publish-dest-note > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .publish-dest-others {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-3);
+    text-wrap: pretty;
+  }
+  .publish-host {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .publish-host[hidden] {
+    display: none;
+  }
+  .publish-host-status {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .publish-host-status strong {
+    color: var(--text);
+  }
   /* The shown host's free plan (#2663), above its controls, with the link to its plans. */
-  .host-plan { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
-  .host-plan > span { margin-inline-end: 6px; }
-  .host-plan-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+  .host-plan {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .host-plan > span {
+    margin-inline-end: 6px;
+  }
+  .host-plan-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+  }
   /* Inline in its sentence (WCAG 2.5.8's inline exception), so the line keeps its own height. */
-  .host-plan > .host-plan-link { min-height: 0; color: var(--text-2); }
-  .host-plan > .host-plan-link:hover { color: var(--text); }
-  .host-plan-link > svg { flex: none; }
-  .host-plan-link:disabled { color: var(--text-3); text-decoration: none; cursor: default; }
+  .host-plan > .host-plan-link {
+    min-height: 0;
+    color: var(--text-2);
+  }
+  .host-plan > .host-plan-link:hover {
+    color: var(--text);
+  }
+  .host-plan-link > svg {
+    flex: none;
+  }
+  .host-plan-link:disabled {
+    color: var(--text-3);
+    text-decoration: none;
+    cursor: default;
+  }
   /* A Password protected site at a host that checks the password (#2620): the host's steps, and the author's word. */
-  .publish-host-password { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .publish-host-password p { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
-  .publish-host-password p strong { color: var(--text); }
-  .publish-host-password-confirm { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
-  .publish-host-password-confirm input { flex: none; margin: 2px 0 0; }
-  .publish-host-unverified { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; color: var(--text); text-wrap: pretty; }
-  .publish-host-unverified > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--amber); }
+  .publish-host-password {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .publish-host-password p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .publish-host-password p strong {
+    color: var(--text);
+  }
+  .publish-host-password-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .publish-host-password-confirm input {
+    flex: none;
+    margin: 2px 0 0;
+  }
+  .publish-host-unverified {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+  .publish-host-unverified > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--amber);
+  }
   /* A static site's preview first (#3882): its address and what to do with it, or the offer to make one. */
-  .publish-preview { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .publish-target .publish-preview .publish-receipt { padding-left: 0; }
-  .publish-preview p { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
-  .publish-preview-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  .publish-preview-offer > span { flex: 1 1 240px; min-width: 0; }
-  .host-connect-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 18px; row-gap: 2px; }
+  .publish-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .publish-target .publish-preview .publish-receipt {
+    padding-left: 0;
+  }
+  .publish-preview p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .publish-preview-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .publish-preview-offer > span {
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+  .host-connect-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 18px;
+    row-gap: 2px;
+  }
   /* Connecting a token, as numbered steps in the order they are taken (HostPanelParts.tsx). */
-  .host-steps { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-  .host-steps > li { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-  .host-step-n { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; background: var(--active); font-size: 11.5px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .host-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .host-steps > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+  }
+  .host-step-n {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: var(--active);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
   /* A step's link and its note run on as one sentence; the field, or a fold, takes the whole width under them. */
-  .host-step-body { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
-  .host-step-body > :is(.field, .disclosure) { flex-basis: 100%; }
-  .host-step-body > .host-plan-link { min-height: 0; font-size: 12.5px; }
-  .host-step-body > .host-step-go { gap: 5px; }
-  .host-step-body > .host-step-go > svg { width: 12px; height: 12px; }
+  .host-step-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .host-step-body > :is(.field, .disclosure) {
+    flex-basis: 100%;
+  }
+  .host-step-body > .host-plan-link {
+    min-height: 0;
+    font-size: 12.5px;
+  }
+  .host-step-body > .host-step-go {
+    gap: 5px;
+  }
+  .host-step-body > .host-step-go > svg {
+    width: 12px;
+    height: 12px;
+  }
   /* The step's button stays a button, filled while it is what to do next and plain once a token is pasted, so the step
      keeps its size; its note and the permissions fold read under it, a little apart. */
-  .host-step-body > .host-step-go ~ :is(.host-step-note, .disclosure) { flex-basis: 100%; }
-  .host-step-body > .host-step-go + .host-step-note { margin-top: 4px; }
-  .host-steps > li:has(> .host-step-body > .host-step-go) > .host-step-n { margin-top: 6px; }
-  .host-step-note { color: var(--text-2); text-wrap: pretty; }
+  .host-step-body > .host-step-go ~ :is(.host-step-note, .disclosure) {
+    flex-basis: 100%;
+  }
+  .host-step-body > .host-step-go + .host-step-note {
+    margin-top: 4px;
+  }
+  .host-steps > li:has(> .host-step-body > .host-step-go) > .host-step-n {
+    margin-top: 6px;
+  }
+  .host-step-note {
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* Your own domain, folded on the target (#2866): one row naming each domain and where it is, open only while a domain
      needs the author. */
-  .publish-domains.is-folded { gap: 0; }
-  .publish-domains-fold > :not(summary) + * { margin-top: 8px; }
-  .publish-domains-fold > summary + * { margin-top: 8px; }
-  .publish-domains-summary { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
-  .publish-domains-state { font-size: 12px; font-weight: 400; color: var(--text-2); overflow-wrap: anywhere; }
+  .publish-domains.is-folded {
+    gap: 0;
+  }
+  .publish-domains-fold > :not(summary) + * {
+    margin-top: 8px;
+  }
+  .publish-domains-fold > summary + * {
+    margin-top: 8px;
+  }
+  .publish-domains-summary {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    min-width: 0;
+  }
+  .publish-domains-state {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   /* Earlier deployments (#3880): a fold on the target card, each deployment one row, the live one marked, and Roll back
      asked once under the list. */
-  .publish-rollback > summary + * { margin-top: 8px; }
-  .publish-rollback > :not(summary) + * { margin-top: 8px; }
-  .publish-rollback-about, .publish-rollback-state { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
-  .publish-rollback-state { display: flex; align-items: center; gap: 6px; }
-  .publish-rollback-state > svg { flex: none; width: 14px; height: 14px; }
-  .publish-rollback-state.danger { color: var(--red); }
-  .publish-rollback-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-  .publish-rollback-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 32px; padding: 4px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
-  .publish-rollback-row:first-child { border-top: 0; }
-  .publish-rollback-when { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex: 1; min-width: 0; color: var(--text); font-variant-numeric: tabular-nums; }
-  .publish-rollback-live { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-sm); background: var(--active); font-size: 11.5px; font-weight: 600; color: var(--text); }
-  .publish-rollback-open { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; color: var(--text-2); }
-  .publish-rollback-open:hover { color: var(--text); }
-  .publish-rollback-open > svg { width: 12px; height: 12px; }
-  .publish-rollback-go { min-height: 28px; }
-  .publish-rollback-confirm { display: flex; flex-direction: column; flex-basis: 100%; gap: 8px; margin-bottom: 4px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); }
-  .publish-rollback-confirm p { margin: 0; font-size: 12.5px; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
-  .publish-rollback-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .publish-rollback-refresh { align-self: flex-start; min-height: 24px; font-size: 12.5px; }
+  .publish-rollback > summary + * {
+    margin-top: 8px;
+  }
+  .publish-rollback > :not(summary) + * {
+    margin-top: 8px;
+  }
+  .publish-rollback-about,
+  .publish-rollback-state {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .publish-rollback-state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .publish-rollback-state > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .publish-rollback-state.danger {
+    color: var(--red);
+  }
+  .publish-rollback-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .publish-rollback-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    min-height: 32px;
+    padding: 4px 0;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .publish-rollback-row:first-child {
+    border-top: 0;
+  }
+  .publish-rollback-when {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .publish-rollback-live {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .publish-rollback-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+    color: var(--text-2);
+  }
+  .publish-rollback-open:hover {
+    color: var(--text);
+  }
+  .publish-rollback-open > svg {
+    width: 12px;
+    height: 12px;
+  }
+  .publish-rollback-go {
+    min-height: 28px;
+  }
+  .publish-rollback-confirm {
+    display: flex;
+    flex-direction: column;
+    flex-basis: 100%;
+    gap: 8px;
+    margin-bottom: 4px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--card-ring);
+  }
+  .publish-rollback-confirm p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .publish-rollback-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .publish-rollback-refresh {
+    align-self: flex-start;
+    min-height: 24px;
+    font-size: 12.5px;
+  }
   /* What the dialog says under the target once there is one to publish to: the address question and the checks. */
-  .publish-after-target { display: flex; flex-direction: column; gap: 10px; }
-  .publish-after-target:empty { display: none; }
+  .publish-after-target {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .publish-after-target:empty {
+    display: none;
+  }
   /* The target card's last line: choosing somewhere else to publish, quiet beside Publish (#2866). */
-  .publish-target-foot { display: flex; justify-content: flex-start; padding-top: 8px; border-top: 1px solid var(--border); }
-  .publish-target-foot > .publish-change { min-height: 24px; font-size: 12.5px; color: var(--text-2); font-weight: 500; }
-  .publish-target-foot > .publish-change:hover:not(:disabled) { color: var(--text); }
+  .publish-target-foot {
+    display: flex;
+    justify-content: flex-start;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .publish-target-foot > .publish-change {
+    min-height: 24px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .publish-target-foot > .publish-change:hover:not(:disabled) {
+    color: var(--text);
+  }
   /* The site type: Static site or Site with server (#2525, #2798), one compact row in Developer mode with the chosen one
      explained under it, and why the other is unavailable when it is. */
-  .publish-mode { display: flex; flex-direction: column; gap: 6px; padding: 0 2px; }
-  .publish-mode-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
-  .publish-mode-control { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .publish-mode-hint { display: flex; flex-direction: column; gap: 4px; margin: 0; text-wrap: pretty; }
-  .publish-mode-reason { color: var(--text-2); }
+  .publish-mode {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 2px;
+  }
+  .publish-mode-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .publish-mode-control {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .publish-mode-hint {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .publish-mode-reason {
+    color: var(--text-2);
+  }
   /* Help at the foot of the tab (#2788): there for an author who looks, not part of the task. */
-  .publish-lock-in { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); text-wrap: pretty; }
+  .publish-lock-in {
+    margin: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* Outside Developer mode the way it publishes is only said, under its name (#2798); in it, the pick is said in the
      hint under the segments as the recommendation, in the hint's own ink: the segments hold their names alone (#4003). */
-  .publish-mode-shown { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; align-items: baseline; }
+  .publish-mode-shown {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 0;
+    align-items: baseline;
+  }
 
   /* Every destination's controls share one layout (HostPanelParts.tsx): its head, then the token form or its sites,
      then a status line. They sit flat in the Where to publish card. */
-  .host-mark { flex: none; display: block; }
-  .publish-host-control .host-mark { color: currentColor; }
-  .host-panel { display: flex; flex-direction: column; gap: 12px; }
+  .host-mark {
+    flex: none;
+    display: block;
+  }
+  .publish-host-control .host-mark {
+    color: currentColor;
+  }
+  .host-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
   /* A link on its own line (where a sign-out's access is ended, #3396) is only as wide as its words. */
-  .host-panel > .host-plan-link { align-self: flex-start; }
-  .host-panel-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+  .host-panel > .host-plan-link {
+    align-self: flex-start;
+  }
+  .host-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 28px;
+  }
   /* Disconnect's words sit on the right edge the fields below end at, as the sites list's Check again does. */
-  .host-panel-head > .btn-ghost { margin-right: -6px; color: var(--text-2); font-weight: 500; }
-  .host-panel-head > .btn-ghost:is(:hover, :focus-visible) { color: var(--text); }
+  .host-panel-head > .btn-ghost {
+    margin-right: -6px;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .host-panel-head > .btn-ghost:is(:hover, :focus-visible) {
+    color: var(--text);
+  }
   /* A step's button and Test and connect keep one weight, filled or plain, so handing the accent on moves nothing. */
-  .host-step-body > .host-step-go, .host-panel-test { font-weight: 600; }
-  .host-panel-mark { flex: none; width: 20px; height: 20px; color: var(--text); }
-  .host-panel-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
-  .host-panel-title > .host-panel-state { align-self: center; color: var(--text); font-weight: 500; }
-  .host-panel-detail { flex-basis: 100%; }
-  .host-panel-title strong { font-size: 13px; font-weight: 600; color: var(--text); }
-  .host-panel-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
-  .host-panel-state > svg { width: 13px; height: 13px; flex: none; color: var(--green); }
-  .host-panel-state.is-refused { color: var(--red-ink, var(--red)); }
-  .host-panel-state.is-refused > svg { color: currentColor; }
-  .host-panel-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
-  .host-panel-text p { margin: 0 0 6px; }
-  .host-panel-text strong { color: var(--text); font-weight: 600; }
-  .host-panel-form, .host-panel-create { display: flex; flex-direction: column; gap: 10px; margin: 0; }
-  .host-panel-form fieldset { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .host-panel-form .field, .host-panel-create .field { margin: 0; }
-  .host-panel-row { display: flex; align-items: center; gap: 8px; }
-  .host-panel-row > .input, .host-panel-row > .select, .host-panel-row > .host-panel-affix { flex: 1; min-width: 0; }
-  .host-panel-row > .btn { flex: none; }
-  .host-panel-test { display: inline-grid; }
-  .host-panel-test > span { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-  .host-panel-test > .is-hidden { visibility: hidden; }
+  .host-step-body > .host-step-go,
+  .host-panel-test {
+    font-weight: 600;
+  }
+  .host-panel-mark {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--text);
+  }
+  .host-panel-title {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+  .host-panel-title > .host-panel-state {
+    align-self: center;
+    color: var(--text);
+    font-weight: 500;
+  }
+  .host-panel-detail {
+    flex-basis: 100%;
+  }
+  .host-panel-title strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .host-panel-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .host-panel-state > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--green);
+  }
+  .host-panel-state.is-refused {
+    color: var(--red-ink, var(--red));
+  }
+  .host-panel-state.is-refused > svg {
+    color: currentColor;
+  }
+  .host-panel-text {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .host-panel-text p {
+    margin: 0 0 6px;
+  }
+  .host-panel-text strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .host-panel-form,
+  .host-panel-create {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+  }
+  .host-panel-form fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .host-panel-form .field,
+  .host-panel-create .field {
+    margin: 0;
+  }
+  .host-panel-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .host-panel-row > .input,
+  .host-panel-row > .select,
+  .host-panel-row > .host-panel-affix {
+    flex: 1;
+    min-width: 0;
+  }
+  .host-panel-row > .btn {
+    flex: none;
+  }
+  .host-panel-test {
+    display: inline-grid;
+  }
+  .host-panel-test > span {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .host-panel-test > .is-hidden {
+    visibility: hidden;
+  }
   /* Testing: the step's action keeps the accent (held, a little quieter) rather than reading as switched off. */
-  .host-panel-test.btn-primary[aria-busy='true'] { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
-  .host-panel-test.btn-primary[aria-busy='true'] .spinner { border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
-  .host-panel-affix { position: relative; display: flex; align-items: center; }
-  .host-panel-affix > .input { flex: 1; min-width: 0; padding-right: 92px; }
-  .host-panel-suffix { position: absolute; right: 10px; font-size: 12.5px; color: var(--text-2); pointer-events: none; }
-  .host-panel-more { font-size: 12.5px; color: var(--text-2); }
-  .host-panel-more > :not(summary) { margin-top: 6px; padding-left: 18px; }
-  .host-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .host-panel-account { margin: 0; }
+  .host-panel-test.btn-primary[aria-busy='true'] {
+    background: var(--accent-fill);
+    border-color: transparent;
+    color: var(--on-accent);
+  }
+  .host-panel-test.btn-primary[aria-busy='true'] .spinner {
+    border-color: color-mix(in srgb, currentColor 30%, transparent);
+    border-top-color: currentColor;
+  }
+  .host-panel-affix {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .host-panel-affix > .input {
+    flex: 1;
+    min-width: 0;
+    padding-right: 92px;
+  }
+  .host-panel-suffix {
+    position: absolute;
+    right: 10px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    pointer-events: none;
+  }
+  .host-panel-more {
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+  .host-panel-more > :not(summary) {
+    margin-top: 6px;
+    padding-left: 18px;
+  }
+  .host-panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .host-panel-account {
+    margin: 0;
+  }
   /* The accounts connected to a host (#2653): which one its controls list sites for, and Connect another account. */
-  .host-accounts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .host-accounts-field { margin: 0; width: 100%; }
-  .host-accounts-add { min-height: 24px; }
+  .host-accounts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .host-accounts-field {
+    margin: 0;
+    width: 100%;
+  }
+  .host-accounts-add {
+    min-height: 24px;
+  }
   /* On Export files, the publish's notes and checks follow the export's own choices, set apart from them. The address
      the publish set is the Publish tab's to confirm. */
-  .export-files-after { display: flex; flex-direction: column; gap: 12px; }
-  .export-files-after .export-url-set { display: none; }
-  .export-files-after:not(:has(> :not(.sr-only, .export-url-set))) { display: none; }
-  .host-accounts-adding { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .export-files-after {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .export-files-after .export-url-set {
+    display: none;
+  }
+  .export-files-after:not(:has(> :not(.sr-only, .export-url-set))) {
+    display: none;
+  }
+  .host-accounts-adding {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
   /* Adding another account (#3082): one heading, with the steps under it. */
-  .host-accounts-heading { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text); }
-  .host-accounts-signin { display: flex; align-items: flex-start; gap: 6px; margin: 0; text-wrap: pretty; }
-  .host-accounts-signin > svg { flex: none; margin-top: 2px; }
-  .host-accounts-signin > span { min-width: 0; }
+  .host-accounts-heading {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  .host-accounts-signin {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .host-accounts-signin > svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  .host-accounts-signin > span {
+    min-width: 0;
+  }
   /* A fold: its gap doesn't reach inside a details element, so what is in it is spaced by margins, as the domains fold is. */
-  .host-panel-list > summary + *, .host-panel-list > :not(summary) + * { margin-top: 8px; }
-  .host-panel .field-hint { text-wrap: pretty; }
+  .host-panel-list > summary + *,
+  .host-panel-list > :not(summary) + * {
+    margin-top: 8px;
+  }
+  .host-panel .field-hint {
+    text-wrap: pretty;
+  }
   /* Account setup, at the foot, set apart from choosing the site above it by a hairline. */
-  .host-panel > .host-accounts:has(> .host-accounts-add) { padding-top: 10px; border-top: 1px solid var(--border); }
-  .host-panel-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
-  .host-panel-list-head h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
-  .host-panel-list-head .btn-ghost { margin-right: -6px; }
-  .host-panel-sites { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-sm); border: 1px solid var(--border-strong); max-height: 200px; overflow-y: auto; }
-  .host-panel-sites > li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; }
-  .host-panel-sites > li + li { border-top: 1px solid var(--border); }
-  .host-panel-sites > li.is-bound { background: var(--accent-soft); }
-  .host-panel-groups { display: flex; flex-direction: column; gap: 8px; }
-  .host-panel-group { display: flex; flex-direction: column; gap: 4px; }
-  .host-panel-group-name { font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .host-panel-site { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
-  .host-panel-site strong { color: var(--text); font-weight: 600; }
+  .host-panel > .host-accounts:has(> .host-accounts-add) {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .host-panel-list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 26px;
+  }
+  .host-panel-list-head h4 {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .host-panel-list-head .btn-ghost {
+    margin-right: -6px;
+  }
+  .host-panel-sites {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-strong);
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .host-panel-sites > li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+  .host-panel-sites > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .host-panel-sites > li.is-bound {
+    background: var(--accent-soft);
+  }
+  .host-panel-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .host-panel-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .host-panel-group-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .host-panel-site {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+  .host-panel-site strong {
+    color: var(--text);
+    font-weight: 600;
+  }
   /* The chosen row's mark: words and a check on the row's own fill, never drawn like the Use button beside the others. */
-  .host-panel-chosen { display: inline-flex; align-items: center; gap: 5px; height: 26px; font-size: 12px; font-weight: 600; color: var(--accent-text); white-space: nowrap; }
-  .host-panel-chosen > svg { width: 14px; height: 14px; flex: none; }
-  .host-panel-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--red-ink, var(--red)); overflow-wrap: anywhere; }
-  .host-panel-problem > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+  .host-panel-chosen {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent-text);
+    white-space: nowrap;
+  }
+  .host-panel-chosen > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .host-panel-problem {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--red-ink, var(--red));
+    overflow-wrap: anywhere;
+  }
+  .host-panel-problem > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+  }
   /* Connected, but held: a permission the token lacks (amber), or a saved token the host refuses (red). The cause with its
      mark, then the fix, flat in the card under the head it qualifies. */
-  .host-panel-blocked { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-  .host-panel-blocked-text { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
-  .host-panel-blocked-text > svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
-  .host-panel-blocked.is-warning .host-panel-blocked-text > svg { color: var(--amber); }
-  .host-panel-blocked.is-refused .host-panel-blocked-text > svg { color: var(--red-ink, var(--red)); }
-  .host-panel-blocked-text strong { font-weight: 600; }
-  .host-panel-blocked.is-warning > .host-panel-actions { padding-inline-start: 20px; }
-  .host-panel-failure { display: flex; flex-direction: column; gap: 8px; }
-  .host-panel-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+  .host-panel-blocked {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .host-panel-blocked-text {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .host-panel-blocked-text > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-top: 2px;
+  }
+  .host-panel-blocked.is-warning .host-panel-blocked-text > svg {
+    color: var(--amber);
+  }
+  .host-panel-blocked.is-refused .host-panel-blocked-text > svg {
+    color: var(--red-ink, var(--red));
+  }
+  .host-panel-blocked-text strong {
+    font-weight: 600;
+  }
+  .host-panel-blocked.is-warning > .host-panel-actions {
+    padding-inline-start: 20px;
+  }
+  .host-panel-failure {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .host-panel-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* Empty, it stays in the accessibility tree (so what it says next is announced) and out of the layout. */
-  .host-panel-status:empty, .host-panel-status:has(> .sr-only:only-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .host-panel-status:empty,
+  .host-panel-status:has(> .sr-only:only-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   /* Signing in through the browser (#2636): the card's first way to connect, then waiting for the browser with Cancel. */
-  .host-sign-in { display: flex; flex-direction: column; gap: 6px; }
-  .host-sign-in-hint { font-size: 12px; color: var(--text-2); }
-  p.host-sign-in-hint { margin: 0; }
-  .host-sign-in-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--text-2); }
-  .host-sign-in-waiting-actions { display: flex; flex-basis: 100%; align-items: center; gap: 10px; padding-inline-start: 22px; }
-  .host-sign-in > .host-panel-actions { column-gap: 10px; }
-  .publish-netlify-missing { margin: 0; }
+  .host-sign-in {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .host-sign-in-hint {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  p.host-sign-in-hint {
+    margin: 0;
+  }
+  .host-sign-in-waiting {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+  .host-sign-in-waiting-actions {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 10px;
+    padding-inline-start: 22px;
+  }
+  .host-sign-in > .host-panel-actions {
+    column-gap: 10px;
+  }
+  .publish-netlify-missing {
+    margin: 0;
+  }
   /* A Git repository as a destination (#2289): the connection named, or its form to connect. */
-  .git-publish-body { display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; }
-  .git-publish-body[hidden] { display: none; }
-  .git-publish-empty { margin: 0; color: var(--text-2); }
-  .git-publish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .git-publish-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
-  .git-publish-binding { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
-  .git-publish-binding dt { color: var(--text-2); }
-  .git-publish-binding dd { display: flex; align-items: center; gap: 4px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
-  .git-publish-binding dd > svg { flex: none; color: var(--text-2); }
-  .git-publish-binding code { font-family: var(--mono); font-size: 11px; min-width: 0; overflow-wrap: anywhere; }
-  .git-publish-form fieldset { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .git-publish-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .git-publish-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 12.5px;
+  }
+  .git-publish-body[hidden] {
+    display: none;
+  }
+  .git-publish-empty {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .git-publish-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .git-publish-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-2);
+  }
+  .git-publish-binding {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 12px;
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+  }
+  .git-publish-binding dt {
+    color: var(--text-2);
+  }
+  .git-publish-binding dd {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .git-publish-binding dd > svg {
+    flex: none;
+    color: var(--text-2);
+  }
+  .git-publish-binding code {
+    font-family: var(--mono);
+    font-size: 11px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .git-publish-form fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .git-publish-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+  }
 
   /* What a publish came to. */
-  .publish-outcome { padding: 12px 14px; border-radius: var(--r-md); }
-  .publish-outcome > svg { margin-top: 2px; }
-  .scope-note.shared.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent); }
-  .scope-note.danger.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 36%, transparent); }
-  .scope-note.site.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 40%, transparent); }
+  .publish-outcome {
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+  }
+  .publish-outcome > svg {
+    margin-top: 2px;
+  }
+  .scope-note.shared.publish-outcome {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent);
+  }
+  .scope-note.danger.publish-outcome {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 36%, transparent);
+  }
+  .scope-note.site.publish-outcome {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 40%, transparent);
+  }
   /* In dark the soft amber goes grey on the panel: a warmer tint keeps a warning reading as one, as in the popover. */
-  :where(:root[data-appearance='dark']) .scope-note.site.publish-outcome { background: color-mix(in srgb, var(--amber) 14%, var(--raised)); }
-  .scope-note.site .publish-more { border-top-color: color-mix(in srgb, var(--amber) 24%, transparent); }
-  .publish-problem { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; }
+  :where(:root[data-appearance='dark']) .scope-note.site.publish-outcome {
+    background: color-mix(in srgb, var(--amber) 14%, var(--raised));
+  }
+  .scope-note.site .publish-more {
+    border-top-color: color-mix(in srgb, var(--amber) 24%, transparent);
+  }
+  .publish-problem {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 10px 12px;
+  }
   /* The live address, whole and selectable, and the two things to do with it. */
-  .publish-receipt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .publish-receipt-title { font-size: 13.5px; color: var(--text); }
-  .publish-receipt-title + .publish-receipt-url { margin-top: 4px; }
-  .publish-receipt-url { user-select: text; overflow-wrap: anywhere; font-size: 12.5px; color: var(--text); }
+  .publish-receipt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .publish-receipt-title {
+    font-size: 13.5px;
+    color: var(--text);
+  }
+  .publish-receipt-title + .publish-receipt-url {
+    margin-top: 4px;
+  }
+  .publish-receipt-url {
+    user-select: text;
+    overflow-wrap: anywhere;
+    font-size: 12.5px;
+    color: var(--text);
+  }
   /* What the check at the host found, in the warning card that already carries its mark: no second icon. */
-  .publish-receipt .publish-unverified { margin: 2px 0 8px; font-size: 12.5px; line-height: 1.45; color: var(--text); text-wrap: pretty; }
-  .publish-receipt-line { font-size: 12px; color: var(--text-2); }
-  .publish-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-  .publish-receipt.is-quiet .publish-receipt-actions { margin-top: 4px; }
+  .publish-receipt .publish-unverified {
+    margin: 2px 0 8px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+  .publish-receipt-line {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .publish-receipt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .publish-receipt.is-quiet .publish-receipt-actions {
+    margin-top: 4px;
+  }
   /* Nothing sent (#2651): why, then Publish anyway beneath it. */
-  .publish-up-to-date { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 4px; padding-left: 0; text-indent: 0; }
-  .publish-receipt-copied { font-size: 12px; }
+  .publish-up-to-date {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 4px;
+    padding-left: 0;
+    text-indent: 0;
+  }
+  .publish-receipt-copied {
+    font-size: 12px;
+  }
   /* What the publish says about the website and a first publish's next steps beside it, the notes folded under the receipt. */
-  .publish-more { margin-top: 6px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--green) 22%, transparent); font-size: 12.5px; }
-  .publish-more > :not(summary) { margin-top: 8px; }
-  .publish-notes { display: flex; flex-direction: column; gap: 2px; }
-  .publish-notes .export-note-line { position: relative; padding-left: 14px; text-indent: 0; }
-  .publish-notes .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
-  .publish-next { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
-  .publish-receipt ~ .publish-next, .publish-next + .publish-more { margin-top: 8px; }
-  .publish-next > strong, .publish-next li strong { color: var(--text); }
-  .publish-next ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
-  .publish-next li { display: flex; flex-direction: column; gap: 2px; }
+  .publish-more {
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--green) 22%, transparent);
+    font-size: 12.5px;
+  }
+  .publish-more > :not(summary) {
+    margin-top: 8px;
+  }
+  .publish-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .publish-notes .export-note-line {
+    position: relative;
+    padding-left: 14px;
+    text-indent: 0;
+  }
+  .publish-notes .export-note-line::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 0.62em;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  .publish-next {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--text-2);
+  }
+  .publish-receipt ~ .publish-next,
+  .publish-next + .publish-more {
+    margin-top: 8px;
+  }
+  .publish-next > strong,
+  .publish-next li strong {
+    color: var(--text);
+  }
+  .publish-next ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .publish-next li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   /* Each step: its label, the one button that does it beside it, wrapping under it in a narrow dialog (#3526). */
-  .publish-next-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
-  .publish-next-hint { font-size: 12px; color: var(--text-2); }
+  .publish-next-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+  }
+  .publish-next-hint {
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* A long page title shortens rather than widening the dialog. */
-  .publish-next-row .btn { max-width: 100%; min-width: 0; }
+  .publish-next-row .btn {
+    max-width: 100%;
+    min-width: 0;
+  }
   /* Dark on white in either theme, as a camera reads it: the code carries its own quiet zone. */
-  .publish-next-qr:not([hidden]) { display: block; margin-top: 6px; }
-  .publish-next-qr svg { display: block; width: 148px; height: 148px; border-radius: 4px; }
+  .publish-next-qr:not([hidden]) {
+    display: block;
+    margin-top: 6px;
+  }
+  .publish-next-qr svg {
+    display: block;
+    width: 148px;
+    height: 148px;
+    border-radius: 4px;
+  }
 }

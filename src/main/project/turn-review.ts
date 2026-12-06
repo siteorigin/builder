@@ -16,7 +16,16 @@ import { TASKS_FILE } from '@shared/tasks';
 import { NOTE_CHANGE_SCHEMA } from '@shared/live/notes';
 import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
-import { CUSTOM_SOURCE_RE, DOC_DIR, MANIFEST_FILE, collectionDocPath, collectionPathOf, componentDocPath, entryDocPath, sourcePathOf } from './documents';
+import {
+  CUSTOM_SOURCE_RE,
+  DOC_DIR,
+  MANIFEST_FILE,
+  collectionDocPath,
+  collectionPathOf,
+  componentDocPath,
+  entryDocPath,
+  sourcePathOf
+} from './documents';
 
 /** A document's two versions: absent (null) when the step added or deleted it. Each is the parsed document. */
 export interface DocVersions {
@@ -52,8 +61,15 @@ function valueChange(owner: string, property: string, a: unknown, b: unknown): S
   const [before, after] = [shown(a), shown(b)];
   // A value with no single form (a list, an image) is said to have changed, never shown as a different one.
   // So is one whose two values only differ past what is shown of them.
-  if ((!none(a) && before === undefined) || (!none(b) && after === undefined) || before === after) return { owner, property, change: 'changed' };
-  return { owner, property, change: before === undefined ? 'added' : after === undefined ? 'removed' : 'changed', ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) };
+  if ((!none(a) && before === undefined) || (!none(b) && after === undefined) || before === after)
+    return { owner, property, change: 'changed' };
+  return {
+    owner,
+    property,
+    change: before === undefined ? 'added' : after === undefined ? 'removed' : 'changed',
+    ...(before !== undefined ? { before } : {}),
+    ...(after !== undefined ? { after } : {})
+  };
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -66,7 +82,8 @@ function nodeText(n: GraphNode): unknown {
 }
 
 /** A list item's name: its label or title, the way the Inspector's list rows name it. */
-const itemName = (item: unknown) => (isObj(item) ? (words(item.label) ?? words(item.title) ?? words(item.text) ?? words(item.name)) : undefined);
+const itemName = (item: unknown) =>
+  isObj(item) ? (words(item.label) ?? words(item.title) ?? words(item.text) ?? words(item.name)) : undefined;
 
 /**
  * What changed in a tree of elements (a page's content, the header or footer): an element's text with its two
@@ -125,8 +142,13 @@ function treeChanges(owner: string, a: NodeTree | undefined, b: NodeTree | undef
     if (!said) other++;
   }
   // Sections moved on the page, the same ones still there.
-  if (!added && !removed && !same(a?.rootIds, b?.rootIds)) out.push({ owner, property: 'Sections', change: 'changed', detail: 'Order changed' });
-  const counts = [added && `${plural(added, 'element')} added`, removed && `${plural(removed, 'element')} removed`, other && `${plural(other, 'element')} changed`].filter(Boolean);
+  if (!added && !removed && !same(a?.rootIds, b?.rootIds))
+    out.push({ owner, property: 'Sections', change: 'changed', detail: 'Order changed' });
+  const counts = [
+    added && `${plural(added, 'element')} added`,
+    removed && `${plural(removed, 'element')} removed`,
+    other && `${plural(other, 'element')} changed`
+  ].filter(Boolean);
   if (counts.length) out.push({ owner, property: 'Content', change: 'changed', detail: counts.join(', ') });
   return out;
 }
@@ -209,12 +231,17 @@ function sectionsAdded(owner: string, page: Obj, state: ProjectState, names: Rea
 
 function pageChanges(a: Obj | null, b: Obj | null, state: ProjectState, names: ReadonlyMap<string, string>): StepChange[] {
   const owner = words((b ?? a)?.title) ?? 'A page';
-  if (!a) return [{ owner, property: 'Page', change: 'added', ...(typeof b?.route === 'string' ? { after: b.route } : {}) }, ...(b ? sectionsAdded(owner, b, state, names) : [])];
+  if (!a)
+    return [
+      { owner, property: 'Page', change: 'added', ...(typeof b?.route === 'string' ? { after: b.route } : {}) },
+      ...(b ? sectionsAdded(owner, b, state, names) : [])
+    ];
   if (!b) return [{ owner, property: 'Page', change: 'removed', ...(typeof a.route === 'string' ? { before: a.route } : {}) }];
   const out = PAGE_FIELDS.map(([name, read]) => valueChange(owner, name, read(a), read(b))).filter((c): c is StepChange => !!c);
   const seo = (p: Obj) => (isObj(p.seo) ? { ...p.seo, title: undefined, description: undefined } : p.seo);
   if (!same(seo(a), seo(b))) out.push({ owner, property: 'Sharing and search', change: 'changed' });
-  if (!same(a.rootIds, b.rootIds) || !same(a.nodes, b.nodes)) out.push(...treeChanges(owner, a as unknown as NodeTree, b as unknown as NodeTree, state));
+  if (!same(a.rootIds, b.rootIds) || !same(a.nodes, b.nodes))
+    out.push(...treeChanges(owner, a as unknown as NodeTree, b as unknown as NodeTree, state));
   return out;
 }
 
@@ -257,14 +284,21 @@ function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] | null {
     // anywhere but at the end.
     const kept = (x: unknown[], y: unknown[]) => x.filter((id) => y.includes(id));
     const stayed = kept(q, p);
-    if (!same(kept(p, q), stayed) || !same(q.slice(0, stayed.length), stayed)) out.push({ owner, property: 'Page order', change: 'changed' });
+    if (!same(kept(p, q), stayed) || !same(q.slice(0, stayed.length), stayed))
+      out.push({ owner, property: 'Page order', change: 'changed' });
   }
   if (!same(a.redirects, b.redirects)) out.push({ owner, property: 'Old addresses', change: 'changed' });
-  if (!same(a.visitorText, b.visitorText)) out.push({ owner, property: notFoundWordingOnly(a.visitorText, b.visitorText) ? 'Not-found page wording' : 'Site wording', change: 'changed' });
+  if (!same(a.visitorText, b.visitorText))
+    out.push({
+      owner,
+      property: notFoundWordingOnly(a.visitorText, b.visitorText) ? 'Not-found page wording' : 'Site wording',
+      change: 'changed'
+    });
   if (!same(a.deployTarget, b.deployTarget)) out.push({ owner, property: 'Deployment', change: 'changed' });
   if (!same(a.storefront, b.storefront)) out.push({ owner, property: 'Storefront', change: 'changed' });
   if (!same(a.languageSelector, b.languageSelector)) out.push({ owner, property: 'Language selector', change: 'changed' });
-  const shell = (s: Obj, part: 'header' | 'footer') => (isObj(s.shell) && isObj(s.shell[part]) ? (s.shell[part] as unknown as NodeTree) : undefined);
+  const shell = (s: Obj, part: 'header' | 'footer') =>
+    isObj(s.shell) && isObj(s.shell[part]) ? (s.shell[part] as unknown as NodeTree) : undefined;
   for (const [part, name] of [
     ['header', 'Header'],
     ['footer', 'Footer']
@@ -280,10 +314,20 @@ function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] | null {
  * or a pin changed or taken out, is.
  */
 function pinsAdded(a: Obj, b: Obj, placed: ReadonlySet<string>): boolean {
-  if (!isObj(a.theme) || !isObj(a.components) || !isObj(b.components) || !same({ ...a, components: undefined }, { ...b, components: undefined })) return false;
+  if (
+    !isObj(a.theme) ||
+    !isObj(a.components) ||
+    !isObj(b.components) ||
+    !same({ ...a, components: undefined }, { ...b, components: undefined })
+  )
+    return false;
   const [p, q] = [a.components, b.components];
   const added = Object.keys(q).filter((id) => !Object.hasOwn(p, id));
-  return added.length > 0 && added.every((id) => placed.has(id) && isObj(q[id])) && Object.keys(p).every((id) => Object.hasOwn(q, id) && same(p[id], q[id]));
+  return (
+    added.length > 0 &&
+    added.every((id) => placed.has(id) && isObj(q[id])) &&
+    Object.keys(p).every((id) => Object.hasOwn(q, id) && same(p[id], q[id]))
+  );
 }
 
 /**
@@ -291,12 +335,18 @@ function pinsAdded(a: Obj, b: Obj, placed: ReadonlySet<string>): boolean {
  * another document of the step says: a built-in section's definition and pin written the first time it is placed, or
  * a page added at the end of the page order. `context` is what the step's other documents say (see StepContext).
  */
-export function docChanges({ path, before, after }: DocVersions, state: ProjectState, context: StepContext = NO_CONTEXT): StepChange[] | null {
+export function docChanges(
+  { path, before, after }: DocVersions,
+  state: ProjectState,
+  context: StepContext = NO_CONTEXT
+): StepChange[] | null {
   const a = isObj(before) ? before : null;
   const b = isObj(after) ? after : null;
   if (PAGE_DOC.test(path)) return pageChanges(a, b, state, context.names);
   if (path === `${DOC_DIR}/site.json` && a && b) return siteChanges(a, b, state);
-  const existence = (owner: string, property: string): StepChange[] => [{ owner, property, change: !a && before === null ? 'added' : !b && after === null ? 'removed' : 'changed' }];
+  const existence = (owner: string, property: string): StepChange[] => [
+    { owner, property, change: !a && before === null ? 'added' : !b && after === null ? 'removed' : 'changed' }
+  ];
   if (path === `${DOC_DIR}/tokens.json`) return existence('Site styles', 'Colors, fonts and spacing');
   if (path === `${DOC_DIR}/theme-lock.json`) return a && b && pinsAdded(a, b, context.placed) ? null : existence('Site styles', 'Theme');
   if (path === MANIFEST_FILE) return existence('Project', 'Project details');
@@ -307,13 +357,24 @@ export function docChanges({ path, before, after }: DocVersions, state: ProjectS
       ['description', 'Description'],
       ['notes', 'Working notes']
     ];
-    const out = fields.filter(([f]) => text(a, f) !== text(b, f)).map(([f, property]): StepChange => ({ owner: 'Project brief', property, change: !text(a, f) ? 'added' : !text(b, f) ? 'removed' : 'changed' }));
+    const out = fields
+      .filter(([f]) => text(a, f) !== text(b, f))
+      .map(([f, property]): StepChange => ({
+        owner: 'Project brief',
+        property,
+        change: !text(a, f) ? 'added' : !text(b, f) ? 'removed' : 'changed'
+      }));
     return out.length ? out : existence('Project brief', 'Details');
   }
   if (path === TASKS_FILE) return taskChanges(a, b);
   if (path === HANDOVER_FILE) return existence('Project', 'Handover note');
   if (path === `${DOC_DIR}/assets.json`) {
-    const names = (d: Obj | null) => new Map(Object.values(isObj(d?.assets) ? d.assets : {}).flatMap((x) => (isObj(x) && typeof x.id === 'string' ? [[x.id, words(x.name) ?? x.id] as const] : [])));
+    const names = (d: Obj | null) =>
+      new Map(
+        Object.values(isObj(d?.assets) ? d.assets : {}).flatMap((x) =>
+          isObj(x) && typeof x.id === 'string' ? [[x.id, words(x.name) ?? x.id] as const] : []
+        )
+      );
     const [p, q] = [names(a), names(b)];
     const out: StepChange[] = [];
     for (const [id, name] of q) if (!p.has(id)) out.push({ owner: 'Library', property: 'File', change: 'added', after: name });
@@ -324,9 +385,21 @@ export function docChanges({ path, before, after }: DocVersions, state: ProjectS
   // The placement that brought it in says it.
   if (component && before === null && b?.owner === 'theme' && typeof b.id === 'string' && context.placed.has(b.id)) return null;
   if (component) return existence(words((b ?? a)?.name) ?? component[1], 'Component');
-  if (CUSTOM_SOURCE_RE.test(path)) return existence(Object.values(state.components).find((d) => d.sourcePath === path)?.name ?? path.split('/').at(-1)!.replace(/\.svelte$/, ''), 'Component code');
+  if (CUSTOM_SOURCE_RE.test(path))
+    return existence(
+      Object.values(state.components).find((d) => d.sourcePath === path)?.name ??
+        path
+          .split('/')
+          .at(-1)!
+          .replace(/\.svelte$/, ''),
+      'Component code'
+    );
   const collection = collectionPathOf(path);
-  if (collection) return existence(words((b ?? a)?.title) ?? words((b ?? a)?.name) ?? collection.entryId ?? collection.collectionId, collection.entryId ? 'Entry' : 'Collection');
+  if (collection)
+    return existence(
+      words((b ?? a)?.title) ?? words((b ?? a)?.name) ?? collection.entryId ?? collection.collectionId,
+      collection.entryId ? 'Entry' : 'Collection'
+    );
   const source = sourcePathOf(path);
   if (source !== null) return existence(words((b ?? a)?.name) ?? source, 'External source');
   return existence(path, 'File');
@@ -383,9 +456,11 @@ export function stepChanges(docs: DocVersions[], state: ProjectState): StepChang
       list = [];
     }
     if (list === null) continue;
-    if (!list.length) list = [{ owner: docOwner(d), property: 'Details', change: d.before === null ? 'added' : d.after === null ? 'removed' : 'changed' }];
+    if (!list.length)
+      list = [{ owner: docOwner(d), property: 'Details', change: d.before === null ? 'added' : d.after === null ? 'removed' : 'changed' }];
     out.push(...list.slice(0, MAX_PER_DOC));
-    if (list.length > MAX_PER_DOC) out.push({ owner: list[0].owner, property: 'Other changes', change: 'changed', detail: `${list.length - MAX_PER_DOC} more` });
+    if (list.length > MAX_PER_DOC)
+      out.push({ owner: list[0].owner, property: 'Other changes', change: 'changed', detail: `${list.length - MAX_PER_DOC} more` });
   }
   return out;
 }
@@ -395,7 +470,11 @@ export function stepChanges(docs: DocVersions[], state: ProjectState): StepChang
  * an endpoint by its route; and the pinned notes it pinned, resolved or reopened (#2000), counted the way the to-do
  * list is, in the direction the step makes them (`notesBack`: a step that takes a turn back takes them back).
  */
-export function sideChanges(step: { files?: Record<string, { before: string | null; after: string | null }>; notes?: unknown; notesBack?: true }): StepChange[] {
+export function sideChanges(step: {
+  files?: Record<string, { before: string | null; after: string | null }>;
+  notes?: unknown;
+  notesBack?: true;
+}): StepChange[] {
   const out: StepChange[] = [];
   for (const [path, f] of Object.entries(step.files ?? {})) {
     if (!f || f.before === f.after) continue;
@@ -429,7 +508,8 @@ export const asRoute = (path: string) => `/${path.replace(/^\/+|\/+$/g, '')}/`.r
 export function siteAddresses(state: ProjectState): Set<string> {
   const out = new Set<string>();
   for (const p of Object.values(state.pages)) if (typeof p.route === 'string') out.add(asRoute(p.route));
-  for (const r of Array.isArray(state.site.redirects) ? state.site.redirects : []) if (typeof r?.from === 'string') out.add(asRoute(r.from));
+  for (const r of Array.isArray(state.site.redirects) ? state.site.redirects : [])
+    if (typeof r?.from === 'string') out.add(asRoute(r.from));
   // And those exports delivered for pages that have left them, which the site keeps working too (#1382).
   for (const r of keptPublishedAddresses(state)) out.add(asRoute(r.from));
   return out;
@@ -486,7 +566,12 @@ export const ownAddress = (target: string, bases: readonly URL[]): string | null
  * and links typed as the site's own web address of one of `addresses` (lowercased routes). Counted per version, so a
  * change that adds one is told from one that only kept it.
  */
-export function linksInto(doc: unknown, pageIds: ReadonlySet<string>, addresses: ReadonlySet<string>, bases: readonly URL[]): Map<string, number> {
+export function linksInto(
+  doc: unknown,
+  pageIds: ReadonlySet<string>,
+  addresses: ReadonlySet<string>,
+  bases: readonly URL[]
+): Map<string, number> {
   const out = new Map<string, number>();
   const count = (to: string) => out.set(to, (out.get(to) ?? 0) + 1);
   const walk = (x: unknown) => {
@@ -526,7 +611,10 @@ export function placementsOf(doc: unknown, defIds: ReadonlySet<string>): Map<str
       const queue = [n];
       while (queue.length) {
         const x = queue.shift()!;
-        const kids = [...(Array.isArray(x.children) ? x.children : []), ...Object.values(isObj(x.slots) ? x.slots : {}).flatMap((v) => (Array.isArray(v) ? v : []))];
+        const kids = [
+          ...(Array.isArray(x.children) ? x.children : []),
+          ...Object.values(isObj(x.slots) ? x.slots : {}).flatMap((v) => (Array.isArray(v) ? v : []))
+        ];
         for (const k of kids) {
           if (typeof k !== 'string' || seen.has(k) || !isObj(nodes[k])) continue;
           seen.add(k);
@@ -544,13 +632,18 @@ export function placementsOf(doc: unknown, defIds: ReadonlySet<string>): Map<str
  * routes), wherever the site holds them: by where they are, and the document that holds them. Such a link names no
  * page, so nothing else notices when its page goes.
  */
-export function ownUrlLinks(state: ProjectState, addresses: ReadonlySet<string>, bases: readonly URL[]): Array<{ where: string; path: string; url: string }> {
+export function ownUrlLinks(
+  state: ProjectState,
+  addresses: ReadonlySet<string>,
+  bases: readonly URL[]
+): Array<{ where: string; path: string; url: string }> {
   if (!addresses.size || !bases.length) return [];
   const out: Array<{ where: string; path: string; url: string }> = [];
   const walk = (x: unknown, where: string, path: string) => {
     if (Array.isArray(x)) return x.forEach((y) => walk(y, where, path));
     if (!isObj(x)) return;
-    if (x.type === 'url' && typeof x.target === 'string' && ownAddresses(x.target, bases).some((a) => addresses.has(a))) out.push({ where, path, url: x.target });
+    if (x.type === 'url' && typeof x.target === 'string' && ownAddresses(x.target, bases).some((a) => addresses.has(a)))
+      out.push({ where, path, url: x.target });
     for (const y of Object.values(x)) walk(y, where, path);
   };
   const site = `${DOC_DIR}/site.json`;

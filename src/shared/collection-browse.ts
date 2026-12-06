@@ -21,7 +21,8 @@ export const MAX_BROWSE_KEYS = 12;
 export type BrowseFilterKind = 'choice' | 'yesno' | 'range';
 export type BrowseSortKind = 'text' | 'number' | 'date';
 
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
+  rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
 
 type Shape = Pick<CollectionDoc, 'fields' | 'taxonomies'>;
 
@@ -72,7 +73,11 @@ export function collectionBrowse(settings: Shape & { browse?: unknown }): Requir
   const raw = settings.browse;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const b = raw as Record<string, unknown>;
-  const out = { search: b.search === true, filters: eligible(b.filters, (k) => browseFilterKind(settings, k)), sort: eligible(b.sort, (k) => browseSortKind(settings, k)) };
+  const out = {
+    search: b.search === true,
+    filters: eligible(b.filters, (k) => browseFilterKind(settings, k)),
+    sort: eligible(b.sort, (k) => browseSortKind(settings, k))
+  };
   return out.search || out.filters.length || out.sort.length ? out : undefined;
 }
 
@@ -80,7 +85,11 @@ export function collectionBrowse(settings: Shape & { browse?: unknown }): Requir
 export function storedBrowse(settings: Shape & { browse?: unknown }): CollectionBrowse | undefined {
   const b = collectionBrowse(settings);
   if (!b) return undefined;
-  return { ...(b.search ? { search: true } : {}), ...(b.filters.length ? { filters: b.filters } : {}), ...(b.sort.length ? { sort: b.sort } : {}) };
+  return {
+    ...(b.search ? { search: true } : {}),
+    ...(b.filters.length ? { filters: b.filters } : {}),
+    ...(b.sort.length ? { sort: b.sort } : {})
+  };
 }
 
 /** What is wrong with a collection's browse setting as a hand edit leaves it, or null. */
@@ -95,7 +104,8 @@ export function browseProblem(settings: Shape & { browse?: unknown }, label: (ke
     [b.sort, (k: unknown) => browseSortKind(settings, k), 'sort by']
   ] as const) {
     if (list === undefined) continue;
-    if (!Array.isArray(list) || list.length > MAX_BROWSE_KEYS || !list.every((k) => typeof k === 'string')) return `the fields visitors can ${what} are not a list of at most ${MAX_BROWSE_KEYS} field names.`;
+    if (!Array.isArray(list) || list.length > MAX_BROWSE_KEYS || !list.every((k) => typeof k === 'string'))
+      return `the fields visitors can ${what} are not a list of at most ${MAX_BROWSE_KEYS} field names.`;
     const bad = list.find((k) => !fits(k));
     if (bad !== undefined) return `visitors cannot ${what} ${label(bad as string)}, so its index leaves that out.`;
     if (new Set(list).size !== list.length) return `a field visitors can ${what} is listed twice.`;
@@ -114,14 +124,20 @@ export interface BrowseChoice<K> {
  * The fields a collection's browsing can use, in the order the editor offers them: its groupings, then its custom
  * fields, for filters; its title and publication date, then its custom fields, for sorts.
  */
-export function browseChoices(settings: Shape): { filters: Array<BrowseChoice<BrowseFilterKind>>; sorts: Array<BrowseChoice<BrowseSortKind>> } {
+export function browseChoices(settings: Shape): {
+  filters: Array<BrowseChoice<BrowseFilterKind>>;
+  sorts: Array<BrowseChoice<BrowseSortKind>>;
+} {
   const labelOf = (rec: Record<string, { label?: unknown }> | undefined, id: string) => {
     const l = own(rec, id)?.label;
     return typeof l === 'string' && l.trim() ? l.trim() : id;
   };
   const taxonomies = Object.keys(settings.taxonomies ?? {}).map((id) => `terms.${id}`);
   const fields = Object.keys(settings.fields ?? {}).map((name) => `field.${name}`);
-  const label = (key: string) => (key.startsWith('terms.') ? labelOf(settings.taxonomies, key.slice(6)) : labelOf(settings.fields as Record<string, { label?: unknown }>, key.slice(6)));
+  const label = (key: string) =>
+    key.startsWith('terms.')
+      ? labelOf(settings.taxonomies, key.slice(6))
+      : labelOf(settings.fields as Record<string, { label?: unknown }>, key.slice(6));
   const filters = [...taxonomies, ...fields].flatMap((key) => {
     const kind = browseFilterKind(settings, key);
     return kind ? [{ key, label: label(key), kind }] : [];

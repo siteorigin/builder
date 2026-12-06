@@ -63,12 +63,17 @@ interface BoundTarget {
   last: { delivery: string; at: string } | null;
 }
 
-const PART = z.object({ h: z.string().max(64), n: z.string().max(2000).optional(), c: z.string().max(200).optional(), f: z.literal(true).optional() }).strict();
+const PART = z
+  .object({ h: z.string().max(64), n: z.string().max(2000).optional(), c: z.string().max(200).optional(), f: z.literal(true).optional() })
+  .strict();
 const RECORD = z
   .object({
     bindingId: z.string().min(1).max(200),
     dir: z.string().min(1).max(4096),
-    publishedAt: z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v))),
+    publishedAt: z
+      .string()
+      .max(40)
+      .refine((v) => !Number.isNaN(Date.parse(v))),
     url: z.string().min(1).max(2048),
     print: z.record(z.string().max(400), PART),
     authored: z.string().max(64).nullable(),
@@ -133,7 +138,13 @@ export function publishVersionName(label: string, url: string, by: PublishBy): s
  * repository, the one published to most recently, and the host while neither has been. Null with no target.
  * `authored` is the website's hand-written files now, or null while they are not known.
  */
-export function publishStatus(targets: PublishTargets, records: PublishRecords, dir: string, print: () => WebsitePrint, authored: string | null): PublishStatus | null {
+export function publishStatus(
+  targets: PublishTargets,
+  records: PublishRecords,
+  dir: string,
+  print: () => WebsitePrint,
+  authored: string | null
+): PublishStatus | null {
   const known = (by: PublishBy) => {
     const target = targets[by];
     // The host's record for the target bound now: its static site's or its full site's, whichever that is.
@@ -151,8 +162,10 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
   // The website as it would be built now, worked out once however many targets ask.
   let printedNow: WebsitePrint | undefined;
   const printNow = () => (printedNow ??= print());
-  const differs = (then: PublishRecord) => changedParts(then.print, printNow()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
-  const stateOf = ({ record, newer, at }: ReturnType<typeof known>): PublishStatus['state'] => (!at ? 'never' : newer || !record || record.unconfirmed || differs(record) ? 'changes' : 'live');
+  const differs = (then: PublishRecord) =>
+    changedParts(then.print, printNow()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
+  const stateOf = ({ record, newer, at }: ReturnType<typeof known>): PublishStatus['state'] =>
+    !at ? 'never' : newer || !record || record.unconfirmed || differs(record) ? 'changes' : 'live';
   const { record, newer, at } = known(by);
   const state = stateOf({ record, newer, at });
   // Publish changes goes to the host, whichever target was published to last (#2650): its own state and last publish,
@@ -174,9 +187,25 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
   };
   const ofHost = (k: ReturnType<typeof known>) => {
     const entries = entriesOf(k);
-    return { state: by === 'host' ? state : stateOf(k), ...(k.at ? { publishedAt: k.at } : {}), ...(bound?.checkFailed && k.at ? { checkFailed: bound.checkFailed } : {}), ...(entries ? { entries } : {}) };
+    return {
+      state: by === 'host' ? state : stateOf(k),
+      ...(k.at ? { publishedAt: k.at } : {}),
+      ...(bound?.checkFailed && k.at ? { checkFailed: bound.checkFailed } : {}),
+      ...(entries ? { entries } : {})
+    };
   };
-  const hostTarget = bound ? { hostTarget: { bindingId: bound.bindingId, host: bound.label, site: bound.url ? siteHost(bound.url) : bound.siteName, provider: bound.provider, ...(bound.url ? { url: bound.url } : {}), ...ofHost(by === 'host' ? { record, newer, at } : known('host')) } } : {};
+  const hostTarget = bound
+    ? {
+        hostTarget: {
+          bindingId: bound.bindingId,
+          host: bound.label,
+          site: bound.url ? siteHost(bound.url) : bound.siteName,
+          provider: bound.provider,
+          ...(bound.url ? { url: bound.url } : {}),
+          ...ofHost(by === 'host' ? { record, newer, at } : known('host'))
+        }
+      }
+    : {};
   const when = at ? { publishedAt: at } : {};
   if (by === 'git') {
     const git = targets.git!;
@@ -185,5 +214,14 @@ export function publishStatus(targets: PublishTargets, records: PublishRecords, 
   const host = targets.host!;
   // The address of the delivery spoken of: the binding's when it knows of a later one than the record.
   const url = (newer ? null : record?.url) ?? host.url;
-  return { state, by, host: host.label, site: url ? siteHost(url) : host.siteName, address: url ?? host.siteName, ...(host.checkFailed && at ? { checkFailed: host.checkFailed } : {}), ...hostTarget, ...when };
+  return {
+    state,
+    by,
+    host: host.label,
+    site: url ? siteHost(url) : host.siteName,
+    address: url ?? host.siteName,
+    ...(host.checkFailed && at ? { checkFailed: host.checkFailed } : {}),
+    ...hostTarget,
+    ...when
+  };
 }

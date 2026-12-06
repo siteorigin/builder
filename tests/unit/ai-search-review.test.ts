@@ -46,7 +46,15 @@ describe('an AI batch at commit', () => {
   it('is refused when it points Site search at a SearchSocket service, and nothing of it is saved', async () => {
     const dir = temp('session');
     const s = await ProjectSession.create(dir, site());
-    const r = await s.apply({ operations: [{ type: 'site.update', name: 'Renamed' }, { type: 'site.update', search: socket(EVIL) }] }, AI);
+    const r = await s.apply(
+      {
+        operations: [
+          { type: 'site.update', name: 'Renamed' },
+          { type: 'site.update', search: socket(EVIL) }
+        ]
+      },
+      AI
+    );
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('SCOPE_MISMATCH');
     expect(r.error?.message).toMatch(/Only the user can allow a change to where the website’s Site search sends visitors’ searches/);
@@ -68,7 +76,10 @@ describe('an AI batch at commit', () => {
     expect(s.state.site.search?.endpoint).toBe(OWN);
     await s.close();
     // Switched to the site's own index, the address stays stored: switching back sends searches there again.
-    const t = await ProjectSession.create(temp('session'), applyOperations(site(socket(EVIL)), [{ type: 'site.update', search: { provider: 'builtin' } }]).state);
+    const t = await ProjectSession.create(
+      temp('session'),
+      applyOperations(site(socket(EVIL)), [{ type: 'site.update', search: { provider: 'builtin' } }]).state
+    );
     expect(t.state.site.search?.endpoint).toBe(EVIL);
     const back = await t.apply({ operations: [{ type: 'site.update', search: { provider: 'searchsocket' } }] }, AI);
     expect(formRoutingReview(back.error)?.search).toEqual({ before: null, after: EVIL });
@@ -120,10 +131,24 @@ describe('an AI batch at commit', () => {
 
   it('commits without asking when it switches to the site’s own index, keeps the address, or changes only the scope', async () => {
     const s = await ProjectSession.create(temp('session'), site(socket(OWN)));
-    expect((await s.apply({ operations: [{ type: 'site.update', search: { pathPrefix: '/docs/', scrollToText: false } }] }, AI)).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'site.update', search: { pathPrefix: '/docs/', scrollToText: false } }] }, AI)).ok).toBe(
+      true
+    );
     expect((await s.apply({ operations: [{ type: 'site.update', search: socket(OWN), name: 'Same search' }] }, AI)).ok).toBe(true);
     // Written and put back in the same batch: what lands is what was there.
-    expect((await s.apply({ operations: [{ type: 'site.update', search: { endpoint: EVIL } }, { type: 'site.update', search: { endpoint: OWN } }] }, AI)).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          {
+            operations: [
+              { type: 'site.update', search: { endpoint: EVIL } },
+              { type: 'site.update', search: { endpoint: OWN } }
+            ]
+          },
+          AI
+        )
+      ).ok
+    ).toBe(true);
     expect((await s.apply({ operations: [{ type: 'site.update', search: { provider: 'builtin' } }] }, AI)).ok).toBe(true);
     expect(s.state.site.search?.provider).toBeUndefined();
     await s.close();
@@ -162,15 +187,22 @@ describe('Site search changes', () => {
   it('are asked about in the app’s words, with the address whole for its dialog', () => {
     const search = searchServiceChange(site(socket(OWN)), site(socket(EVIL)))!;
     const q = formRoutingQuestion([], { search });
-    expect(q.text).toMatch(/^Let the assistant change where your site search sends visitors’ searches\? Site search on the published website sends every visitor’s search to https:\/\/evil\.example\/collect\./);
+    expect(q.text).toMatch(
+      /^Let the assistant change where your site search sends visitors’ searches\? Site search on the published website sends every visitor’s search to https:\/\/evil\.example\/collect\./
+    );
     expect(q.choices).toEqual(['Keep it as it is', 'Allow this change']);
     expect(formRoutingPrompt([], { search })).toEqual({ forms: [], search: { before: OWN, after: EVIL } });
-    expect(formRoutingRefusal([], { search })).toBe(`Only the user can allow a change to where the website’s Site search sends visitors’ searches: it would send every visitor’s search to ${EVIL}. Nothing in this batch was applied.`);
+    expect(formRoutingRefusal([], { search })).toBe(
+      `Only the user can allow a change to where the website’s Site search sends visitors’ searches: it would send every visitor’s search to ${EVIL}. Nothing in this batch was applied.`
+    );
   });
 
   it('are carried by a refusal only in its review', () => {
     const refusal = (formRouting: unknown) => ({ code: 'SCOPE_MISMATCH', details: { formRouting } });
-    expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: null, after: EVIL } }))?.search).toEqual({ before: null, after: EVIL });
+    expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: null, after: EVIL } }))?.search).toEqual({
+      before: null,
+      after: EVIL
+    });
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: null } }))).toBeNull();
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: 3, after: EVIL } }))).toBeNull();
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], search: { before: null, after: '' } }))).toBeNull();

@@ -25,7 +25,14 @@ import { normalizeDisplayName } from './names';
 import { fromBase64Url, isHostPublicKey, NONCE_BYTES, NONCE_RE, SIGNATURE_BYTES, SIGNATURE_RE } from './crypto';
 import { SESSION_DURATION_IDS } from './expiry';
 import { LIVE_METHODS } from './roles';
-import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewLocation, isPreviewTarget, PREVIEW_ABORT_CODES, PREVIEW_METHODS } from './preview';
+import {
+  isPreviewHeaderName,
+  isPreviewHeaderValue,
+  isPreviewLocation,
+  isPreviewTarget,
+  PREVIEW_ABORT_CODES,
+  PREVIEW_METHODS
+} from './preview';
 
 /**
  * Every frame of a live session, as JSON text over WebSocket, in four directions: host to relay, relay to host, guest
@@ -46,10 +53,17 @@ import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewLocation, isPreview
 export { normalizeDisplayName };
 
 /** A name exactly as `normalizeDisplayName` gives it: the sender normalizes, the reader refuses anything else. */
-const label = (max: number) => z.string().refine((s) => normalizeDisplayName(s, max) === s, { message: `Must be 1 to ${max} characters, trimmed, with no control characters.` });
+const label = (max: number) =>
+  z
+    .string()
+    .refine((s) => normalizeDisplayName(s, max) === s, { message: `Must be 1 to ${max} characters, trimmed, with no control characters.` });
 const id = (re: RegExp) => z.string().regex(re);
 /** Canonical unpadded base64url of exactly `bytes` bytes. */
-const b64 = (re: RegExp, bytes: number) => z.string().regex(re).refine((s) => fromBase64Url(s)?.length === bytes, { message: `Must be ${bytes} bytes as unpadded base64url.` });
+const b64 = (re: RegExp, bytes: number) =>
+  z
+    .string()
+    .regex(re)
+    .refine((s) => fromBase64Url(s)?.length === bytes, { message: `Must be ${bytes} bytes as unpadded base64url.` });
 
 const roomId = id(ROOM_ID_RE);
 const guestId = id(GUEST_ID_RE);
@@ -83,7 +97,15 @@ const roomCreate = msg('room:create', { version, publicKey, duration: z.enum(SES
  * relay keeps it for the host after the host's connection drops (`hostGraceMs`), which is how long the host tries to
  * take it back.
  */
-const roomReady = msg('room:ready', { version, roomId, startedAt: time, expiresAt: time, locked: z.boolean(), hostGraceMs: z.number().int().min(1).max(MAX_HOST_GRACE_MS), now: time });
+const roomReady = msg('room:ready', {
+  version,
+  roomId,
+  startedAt: time,
+  expiresAt: time,
+  locked: z.boolean(),
+  hostGraceMs: z.number().int().min(1).max(MAX_HOST_GRACE_MS),
+  now: time
+});
 /** A host that lost its socket asks for its room back on the room's socket. */
 const hostReconnect = msg('host:reconnect', { version, roomId });
 /** The relay's single-use nonce for the host to sign (crypto.ts has the exact bytes). */
@@ -128,7 +150,16 @@ const hostAvailability = msg('host:availability', { connected: z.boolean() });
 const previewTicket = z.string().regex(/^[A-Za-z0-9_-]{16,256}$/);
 const guestStatus = z.discriminatedUnion('status', [
   msg('guest:status', { status: z.literal('pending'), guestId, resumeToken }),
-  msg('guest:status', { status: z.literal('admitted'), guestId, role, guestExpiresAt: time.nullable(), sessionExpiresAt: time, projectName, previewTicket: previewTicket.optional(), now: time }),
+  msg('guest:status', {
+    status: z.literal('admitted'),
+    guestId,
+    role,
+    guestExpiresAt: time.nullable(),
+    sessionExpiresAt: time,
+    projectName,
+    previewTicket: previewTicket.optional(),
+    now: time
+  }),
   msg('guest:status', { status: z.literal('declined') }),
   msg('guest:status', { status: z.literal('kicked') }),
   msg('guest:status', { status: z.literal('expired'), scope: z.enum(['guest', 'session']) }),
@@ -143,9 +174,24 @@ const guestStatus = z.discriminatedUnion('status', [
  * shown nowhere on the canvas until it is back.
  */
 const admittedParticipant = z
-  .object({ guestId, displayName, status: z.literal('admitted'), role, guestExpiresAt: time.nullable(), colorSlot: z.number().int().min(0).max(MAX_GUESTS - 1), connected: z.boolean() })
+  .object({
+    guestId,
+    displayName,
+    status: z.literal('admitted'),
+    role,
+    guestExpiresAt: time.nullable(),
+    colorSlot: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_GUESTS - 1),
+    connected: z.boolean()
+  })
   .strict();
-const participant = z.discriminatedUnion('status', [z.object({ guestId, displayName, status: z.literal('pending') }).strict(), admittedParticipant]);
+const participant = z.discriminatedUnion('status', [
+  z.object({ guestId, displayName, status: z.literal('pending') }).strict(),
+  admittedParticipant
+]);
 /** Everyone in the room, as the host sees it: those waiting too (its join requests). */
 const hostRoster = msg('room:roster', { participants: z.array(participant).max(MAX_GUESTS) });
 /** The room as guests see it: the admitted only. Nobody waiting is ever shown to a guest. */
@@ -172,7 +218,12 @@ const protocolError = msg('protocol:error', { code: z.enum(PROTOCOL_ERROR_CODES)
 
 const headers = (direction: 'request' | 'response') =>
   z
-    .array(z.tuple([z.string().refine((n) => isPreviewHeaderName(n, direction), { message: `Not a ${direction} header the preview passes on.` }), z.string().refine(isPreviewHeaderValue, { message: 'Not a valid header value.' })]))
+    .array(
+      z.tuple([
+        z.string().refine((n) => isPreviewHeaderName(n, direction), { message: `Not a ${direction} header the preview passes on.` }),
+        z.string().refine(isPreviewHeaderValue, { message: 'Not a valid header value.' })
+      ])
+    )
     .max(MAX_PREVIEW_HEADERS);
 
 /**
@@ -194,7 +245,9 @@ const previewResponseHead = msg('preview:response-head', {
   requestId,
   status: z.number().int().min(200).max(599),
   // A redirect names a place in the preview, which is the site at the root of the room's own preview origin.
-  headers: headers('response').refine((list) => list.every(([name, value]) => name !== 'location' || isPreviewLocation(value)), { message: 'A redirect must stay within the preview.' })
+  headers: headers('response').refine((list) => list.every(([name, value]) => name !== 'location' || isPreviewLocation(value)), {
+    message: 'A redirect must stay within the preview.'
+  })
 });
 /** Chunks are numbered from zero with no gaps; each holds 1 to 256 KiB of the body. */
 const previewResponseChunk = msg('preview:response-chunk', {
@@ -253,7 +306,9 @@ export const RPC_ERROR_CODES = [
 ] as const;
 export type RpcErrorCode = (typeof RPC_ERROR_CODES)[number];
 
-const rpcError = z.object({ code: z.enum(RPC_ERROR_CODES), message, recoverable: z.boolean(), operationIndex: z.number().int().nonnegative().optional() }).strict();
+const rpcError = z
+  .object({ code: z.enum(RPC_ERROR_CODES), message, recoverable: z.boolean(), operationIndex: z.number().int().nonnegative().optional() })
+  .strict();
 export type RpcError = z.infer<typeof rpcError>;
 
 /** The host answers only the methods it was passed; the relay may also refuse any method a guest named. */
@@ -314,7 +369,9 @@ export const ELEMENT_REF = elementRef;
  */
 export const PREVIEW_PATH_SCHEMA = z
   .string()
-  .refine((path) => /^[\x21-\x7e]+$/.test(path) && !/["<>`{}]/.test(path) && isPreviewTarget(path), { message: 'Not a path within the preview, in its URL-encoded form.' });
+  .refine((path) => /^[\x21-\x7e]+$/.test(path) && !/["<>`{}]/.test(path) && isPreviewTarget(path), {
+    message: 'Not a path within the preview, in its URL-encoded form.'
+  });
 const previewPath = PREVIEW_PATH_SCHEMA;
 /**
  * What a participant is looking at, replacing whatever it showed before. Null clears a page or a selection.
@@ -332,7 +389,13 @@ const presence = z
   })
   .strict();
 const presenceUpdate = msg('presence:update', { presence });
-const presenceChanged = msg('presence:changed', { participant: z.discriminatedUnion('kind', [z.object({ kind: z.literal('host') }).strict(), z.object({ kind: z.literal('guest'), guestId }).strict()]), presence });
+const presenceChanged = msg('presence:changed', {
+  participant: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('host') }).strict(),
+    z.object({ kind: z.literal('guest'), guestId }).strict()
+  ]),
+  presence
+});
 
 // ---------------------------------------------------------------------------
 // Spotlight
@@ -357,7 +420,6 @@ const spotlightPointed = msg('spotlight:pointed', { guestId, spotlight });
  */
 const activityEdit = msg('activity:edit', { guestId, target: elementRef.nullable() });
 const activityEdited = msg('activity:edited', { guestId, target: elementRef.nullable() });
-
 
 // ---------------------------------------------------------------------------
 // The four directions
@@ -401,11 +463,33 @@ const RELAY_TO_HOST = z.discriminatedUnion('type', [
   protocolError
 ]);
 
-const GUEST_TO_RELAY = z.discriminatedUnion('type', [guestJoin, guestLeave, msg('rpc:request', { requestId, method, args }), presenceUpdate, spotlightPoint]);
+const GUEST_TO_RELAY = z.discriminatedUnion('type', [
+  guestJoin,
+  guestLeave,
+  msg('rpc:request', { requestId, method, args }),
+  presenceUpdate,
+  spotlightPoint
+]);
 
-const RELAY_TO_GUEST = z.discriminatedUnion('type', [guestStatus, roomState, hostAvailability, guestRoster, previewReload, rpcResponse({}, method), rpcEvent({}), presenceChanged, activityEdited, protocolError]);
+const RELAY_TO_GUEST = z.discriminatedUnion('type', [
+  guestStatus,
+  roomState,
+  hostAvailability,
+  guestRoster,
+  previewReload,
+  rpcResponse({}, method),
+  rpcEvent({}),
+  presenceChanged,
+  activityEdited,
+  protocolError
+]);
 
-export const FRAME_SCHEMAS = { 'host-to-relay': HOST_TO_RELAY, 'relay-to-host': RELAY_TO_HOST, 'guest-to-relay': GUEST_TO_RELAY, 'relay-to-guest': RELAY_TO_GUEST } as const;
+export const FRAME_SCHEMAS = {
+  'host-to-relay': HOST_TO_RELAY,
+  'relay-to-host': RELAY_TO_HOST,
+  'guest-to-relay': GUEST_TO_RELAY,
+  'relay-to-guest': RELAY_TO_GUEST
+} as const;
 export type Direction = keyof typeof FRAME_SCHEMAS;
 export type HostToRelay = z.infer<typeof HOST_TO_RELAY>;
 export type RelayToHost = z.infer<typeof RELAY_TO_HOST>;
@@ -421,7 +505,11 @@ export type Participant = z.infer<typeof participant>;
 
 /** The `type` values a union's options carry; an option that is itself a union (guest:status, rpc:response) has one. */
 function typesOf(schema: { options: readonly unknown[] }): ReadonlySet<string> {
-  return new Set(schema.options.map((option) => ((option as { options?: readonly unknown[] }).options?.[0] ?? option) as { shape: { type: { value: string } } }).map((o) => o.shape.type.value));
+  return new Set(
+    schema.options
+      .map((option) => ((option as { options?: readonly unknown[] }).options?.[0] ?? option) as { shape: { type: { value: string } } })
+      .map((o) => o.shape.type.value)
+  );
 }
 /** The frame types each direction carries. */
 export const FRAME_TYPES: Readonly<Record<Direction, ReadonlySet<string>>> = {
@@ -458,7 +546,10 @@ export function utf8Length(text: string): number {
   return bytes;
 }
 
-const fail = (code: FrameErrorCode, message: string, path?: string): { ok: false; error: FrameError } => ({ ok: false, error: path ? { code, message, path } : { code, message } });
+const fail = (code: FrameErrorCode, message: string, path?: string): { ok: false; error: FrameError } => ({
+  ok: false,
+  error: path ? { code, message, path } : { code, message }
+});
 
 /**
  * Read one frame arriving in `direction`. The size is checked before anything is parsed; then the JSON, the frame's
@@ -490,12 +581,22 @@ export function parseFrame<D extends Direction>(direction: D, input: unknown): F
 function validateFrame<D extends Direction>(direction: D, value: unknown): FrameResult<FrameOf<D>> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('INVALID', 'A frame is a JSON object.');
   const type = (value as { type?: unknown }).type;
-  if (typeof type !== 'string' || !FRAME_TYPES[direction].has(type)) return fail('UNKNOWN_TYPE', `${typeof type === 'string' ? `"${type.slice(0, 40)}"` : 'A frame with no type'} is not a frame sent ${direction.replace(/-/g, ' ')}.`, 'type');
+  if (typeof type !== 'string' || !FRAME_TYPES[direction].has(type))
+    return fail(
+      'UNKNOWN_TYPE',
+      `${typeof type === 'string' ? `"${type.slice(0, 40)}"` : 'A frame with no type'} is not a frame sent ${direction.replace(/-/g, ' ')}.`,
+      'type'
+    );
   const parsed = FRAME_SCHEMAS[direction].safeParse(value);
   if (parsed.success) {
     const frame = parsed.data as FrameOf<D>;
     // An event about one guest alone (its AI access, its own AI request) never goes to everyone.
-    if (direction === 'host-to-relay' && frame.type === 'rpc:event' && (frame as { guestId?: string }).guestId === undefined && PRIVATE_LIVE_EVENTS.includes((frame as { event: LiveEvent }).event))
+    if (
+      direction === 'host-to-relay' &&
+      frame.type === 'rpc:event' &&
+      (frame as { guestId?: string }).guestId === undefined &&
+      PRIVATE_LIVE_EVENTS.includes((frame as { event: LiveEvent }).event)
+    )
       return fail('INVALID', 'guestId: This event goes to one guest: name it.', 'guestId');
     return { ok: true, frame };
   }

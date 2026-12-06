@@ -24,7 +24,10 @@ const DESTINATION = ['link'];
 
 /** Whether an enum's options are all of `values`, and it has some. */
 const choiceOf = (schema: PropSchema | undefined, values: readonly string[]): boolean =>
-  schema?.type === 'enum' && Array.isArray(schema.options) && schema.options.length > 0 && schema.options.every((o) => isRecord(o) && typeof o.value === 'string' && values.includes(o.value));
+  schema?.type === 'enum' &&
+  Array.isArray(schema.options) &&
+  schema.options.length > 0 &&
+  schema.options.every((o) => isRecord(o) && typeof o.value === 'string' && values.includes(o.value));
 
 const KEYS: Record<OutlineNode['kind'], readonly string[]> = {
   element: ['kind', 'id', 'tag', 'when', 'unless', 'link', 'action', 'shownWhenChosen', 'children'],
@@ -43,7 +46,8 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
   const outline = def.outline;
   if (outline === undefined) return [];
   if (def.kind !== 'code') return ['only a code component declares an outline; a managed design is read as it is.'];
-  if (Object.keys(def.slots ?? {}).length) return ['a component with slots shows what is placed in them, which an outline cannot stand for.'];
+  if (Object.keys(def.slots ?? {}).length)
+    return ['a component with slots shows what is placed in them, which an outline cannot stand for.'];
   if (!isRecord(outline)) return ['outline must be an object with a root node.'];
   const extra = Object.keys(outline).filter((k) => k !== 'root' && k !== 'buttonsOnly');
   if (extra.length) return [`outline has an unknown key “${short(extra[0])}”.`];
@@ -51,7 +55,8 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
   // Its tables are written in full from their properties wherever its code is read (#3443), which an outline of the
   // section replaces. An outline of its buttons alone is read only for them.
   const table = outline.buttonsOnly ? undefined : Object.keys(def.properties ?? {}).find((k) => publishesTable(def, k));
-  if (table) return [`a component that shows its table “${short(table)}” in full has it written from the property, which an outline cannot place.`];
+  if (table)
+    return [`a component that shows its table “${short(table)}” in full has it written from the property, which an outline cannot place.`];
   const out: string[] = [];
   const ids = new Set<string>();
   let count = 0;
@@ -73,7 +78,8 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
       return field ? { schema: field } : { problem: `reads “${short(b.$item)}”, which “${list}” items do not have.` };
     }
     if (typeof b.$prop !== 'string') return { problem: 'is not a binding.' };
-    if (Object.keys(b).some((k) => k !== '$prop' && k !== 'field')) return { problem: 'binds a property with “$prop” and an optional “field”.' };
+    if (Object.keys(b).some((k) => k !== '$prop' && k !== 'field'))
+      return { problem: 'binds a property with “$prop” and an optional “field”.' };
     const schema = own(props, b.$prop);
     if (!schema) return { problem: `reads “${short(b.$prop)}”, which is not one of the component’s properties.` };
     if (b.field === undefined) return { schema };
@@ -91,7 +97,8 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
     const kind = n.kind as OutlineNode['kind'];
     const keys = typeof kind === 'string' ? own(KEYS, kind) : undefined;
     if (!keys) return void out.push(`outline: ${where} is of no kind an outline has (element, text, rich, link or repeat).`);
-    if (typeof n.id !== 'string' || !ID.test(n.id)) return void out.push(`outline: ${where} has no usable ID (a letter, then letters, digits, “-” or “_”).`);
+    if (typeof n.id !== 'string' || !ID.test(n.id))
+      return void out.push(`outline: ${where} has no usable ID (a letter, then letters, digits, “-” or “_”).`);
     const at = `the node “${n.id}”`;
     if (ids.has(n.id)) return void out.push(`outline: two nodes have the ID “${n.id}”.`);
     ids.add(n.id);
@@ -104,11 +111,15 @@ export function outlineProblems(def: Pick<ComponentDefinition, 'kind' | 'propert
       if ('problem' in found) return void out.push(`outline: ${at}’s ${key} ${found.problem}`);
       const { schema } = found;
       const type = schema === 'id' ? 'string' : schema.type;
-      if (choice ? schema === 'id' || !choiceOf(schema, choice) : types && !types.includes(type)) out.push(`outline: ${at}’s ${key} reads ${choice ? 'no choice it can use' : `a ${type}, not ${types!.join(' or ')}`}.`);
+      if (choice ? schema === 'id' || !choiceOf(schema, choice) : types && !types.includes(type))
+        out.push(`outline: ${at}’s ${key} reads ${choice ? 'no choice it can use' : `a ${type}, not ${types!.join(' or ')}`}.`);
     };
     const words = (key: string) => {
       const v = n[key];
-      if (typeof v === 'string') return void (!v.trim() || v.length > MAX_LITERAL ? out.push(`outline: ${at}’s ${key} is empty or longer than ${MAX_LITERAL} characters.`) : undefined);
+      if (typeof v === 'string')
+        return void (!v.trim() || v.length > MAX_LITERAL
+          ? out.push(`outline: ${at}’s ${key} is empty or longer than ${MAX_LITERAL} characters.`)
+          : undefined);
       bound(key, true, WORDS);
     };
     const flag = (key: string) => {
@@ -173,12 +184,23 @@ const copy = <T>(b: T): T => structuredClone(b);
 export function outlineTree(outline: SectionOutline): { tree: NodeTree; flags: Map<string, OutlineFlags> } {
   const nodes: Record<string, GraphNode> = {};
   const flags = new Map<string, OutlineFlags>();
-  const conditions = (n: { when?: OutlineBinding; unless?: OutlineBinding }) => ({ ...(n.when ? { when: copy(n.when) } : {}), ...(n.unless ? { unless: copy(n.unless) } : {}) });
+  const conditions = (n: { when?: OutlineBinding; unless?: OutlineBinding }) => ({
+    ...(n.when ? { when: copy(n.when) } : {}),
+    ...(n.unless ? { unless: copy(n.unless) } : {})
+  });
   const add = (n: OutlineNode, list: string | undefined): string => {
     let node: GraphNode;
     if (n.kind === 'element') {
       const children = n.children.map((c) => add(c, list));
-      node = { id: n.id, kind: 'element', tag: n.tag, children, ...(n.link ? { link: copy(n.link) } : {}), ...(n.action ? { action: copy(n.action) } : {}), ...conditions(n) } as GraphNode;
+      node = {
+        id: n.id,
+        kind: 'element',
+        tag: n.tag,
+        children,
+        ...(n.link ? { link: copy(n.link) } : {}),
+        ...(n.action ? { action: copy(n.action) } : {}),
+        ...conditions(n)
+      } as GraphNode;
       if (n.shownWhenChosen && list) flags.set(n.id, { shownWhenChosen: list });
     } else if (n.kind === 'repeat') {
       const children = n.children.map((c) => add(c, n.list));
@@ -187,7 +209,10 @@ export function outlineTree(outline: SectionOutline): { tree: NodeTree; flags: M
       node = { id: n.id, kind: 'text', tag: 'div', text: copy(n.text), rich: true, ...conditions(n) } as GraphNode;
     } else if (n.kind === 'text') {
       node = { id: n.id, kind: 'text', tag: copy(n.tag), text: copy(n.text), ...conditions(n) } as GraphNode;
-      const f: OutlineFlags = { ...(n.itemHeading ? { itemHeading: true as const } : {}), ...(n.headingInMarkdownOnly ? { headingInMarkdownOnly: true as const } : {}) };
+      const f: OutlineFlags = {
+        ...(n.itemHeading ? { itemHeading: true as const } : {}),
+        ...(n.headingInMarkdownOnly ? { headingInMarkdownOnly: true as const } : {})
+      };
       if (Object.keys(f).length) flags.set(n.id, f);
     } else {
       node = { id: n.id, kind: 'link', link: copy(n.link), label: copy(n.label), appearance: n.appearance, ...conditions(n) } as GraphNode;

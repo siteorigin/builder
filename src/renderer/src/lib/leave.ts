@@ -1,5 +1,18 @@
 import { appliesLanded, leavingEnded, retainRefused, savesInFlight, settle, type Settled } from './pending';
-import { api, confirmDialog, copyTextAction, editRunStatus, getConfirm, getState, keepUnsentAnswer, markDraft, pendingConfirms, setState, toast, useStore } from '../store';
+import {
+  api,
+  confirmDialog,
+  copyTextAction,
+  editRunStatus,
+  getConfirm,
+  getState,
+  keepUnsentAnswer,
+  markDraft,
+  pendingConfirms,
+  setState,
+  toast,
+  useStore
+} from '../store';
 import { clearKeptDrafts, goneReport, keptDraftKey, pruneKeptDrafts } from './kept-drafts';
 import { discardDraftCopies, dropDraftCopy, resumeDraftCopies, unparkDraftCopies, writeDraftCopiesNow } from './draft-copies';
 
@@ -33,10 +46,17 @@ export async function saveNow() {
   const s = getState();
   // A save that failed earlier still stands (the toolbar shows it): this one saved nothing to make it untrue.
   if (s.snapshot?.saveFailure && s.snapshot.workspaceKey === opening) {
-    if (!problems.length) toast(s.snapshot.saveFailure.kind === 'unfinished' ? 'A save did not finish. Choose Retry in Project health to finish it.' : 'A change could not be saved. Project health says what to do.', 'error');
+    if (!problems.length)
+      toast(
+        s.snapshot.saveFailure.kind === 'unfinished'
+          ? 'A save did not finish. Choose Retry in Project health to finish it.'
+          : 'A change could not be saved. Project health says what to do.',
+        'error'
+      );
     return;
   }
-  if (!problems.length && !s.drafting && !s.leaving && !savesInFlight() && !editRunStatus(s) && s.snapshot?.workspaceKey === opening) toast('All changes are saved on this computer.', 'success');
+  if (!problems.length && !s.drafting && !s.leaving && !savesInFlight() && !editRunStatus(s) && s.snapshot?.workspaceKey === opening)
+    toast('All changes are saved on this computer.', 'success');
 }
 
 let holdTimer: ReturnType<typeof setTimeout> | null = null;

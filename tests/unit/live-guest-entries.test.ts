@@ -13,7 +13,16 @@ import { copyEditorBatchProblem } from '@engine/copy-editor';
 import { guestEditProblem } from '@engine/guest-edits';
 import { copyBatchProblem } from '../../src/renderer/src/lib/copy-only';
 
-const asset = (id: string): AssetRecord => ({ id, name: id, file: `${id}.png`, mime: 'image/png', bytes: 1, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' });
+const asset = (id: string): AssetRecord => ({
+  id,
+  name: id,
+  file: `${id}.png`,
+  mime: 'image/png',
+  bytes: 1,
+  hash: id,
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z'
+});
 
 /** A blank site with a blog holding a published post and a draft, and a structured collection of services with fields. */
 function project(): ProjectState {
@@ -21,7 +30,14 @@ function project(): ProjectState {
   state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1') } } };
   const r = applyOperations(state, [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_live01', title: 'Spring opening', body: 'We open in spring.', featuredImage: 'pic1' },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_live01',
+      title: 'Spring opening',
+      body: 'We open in spring.',
+      featuredImage: 'pic1'
+    },
     { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', draft: false, publishedAt: '2026-03-01' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans' },
     {
@@ -29,7 +45,12 @@ function project(): ProjectState {
       collectionId: 'services',
       kind: 'structured',
       singularName: 'Service',
-      fields: { summary: { type: 'string', label: 'Summary', default: '' }, details: { type: 'richtext', label: 'Details', default: [] }, ends: { type: 'date', label: 'Ends' }, price: { type: 'number', label: 'Price', default: 0 } }
+      fields: {
+        summary: { type: 'string', label: 'Summary', default: '' },
+        details: { type: 'richtext', label: 'Details', default: [] },
+        ends: { type: 'date', label: 'Ends' },
+        price: { type: 'number', label: 'Price', default: 0 }
+      }
     },
     { type: 'entry.create', collectionId: 'services', entryId: 'en_serv01', title: 'Repairs', values: { summary: 'We fix things.' } }
   ]);
@@ -47,39 +68,139 @@ function copyEdit(state: ProjectState, ops: EditOperation[]) {
 describe('what each role may send (#2187)', () => {
   it('lets both editing roles write a page’s search title and description, and a copy editor nothing else of the page', () => {
     for (const role of ['collaborator', 'copy-editor'] as const)
-      expect(checkEditBatch(role, { operations: [{ type: 'page.update', pageId: 'pg_home', seoTitle: 'Welcome', description: 'What we do.' }] }), role).toMatchObject({ ok: true });
+      expect(
+        checkEditBatch(role, { operations: [{ type: 'page.update', pageId: 'pg_home', seoTitle: 'Welcome', description: 'What we do.' }] }),
+        role
+      ).toMatchObject({ ok: true });
     for (const field of [{ title: 'Home' }, { route: '/start/' }, { noindex: true }, { socialImage: 'pic1' }])
-      expect(checkEditBatch('copy-editor', { operations: [{ type: 'page.update', pageId: 'pg_home', seoTitle: 'Welcome', ...field }] }), Object.keys(field)[0]).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
-    expect(checkEditBatch('viewer', { operations: [{ type: 'page.update', pageId: 'pg_home', seoTitle: 'Welcome' }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+      expect(
+        checkEditBatch('copy-editor', { operations: [{ type: 'page.update', pageId: 'pg_home', seoTitle: 'Welcome', ...field }] }),
+        Object.keys(field)[0]
+      ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+    expect(checkEditBatch('viewer', { operations: [{ type: 'page.update', pageId: 'pg_home', seoTitle: 'Welcome' }] })).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
   });
 
   it('lets a collaborator write an entry and add drafts, but never publish, date, move or hide one', () => {
-    const write = { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring', author: 'Ana', excerpt: 'Soon.', body: 'Text', featuredImage: 'pic1', featuredImageAlt: 'The door', featuredImageDecorative: true, terms: {}, values: {}, seoTitle: 'Spring', description: 'Soon.', socialImage: 'pic1' };
+    const write = {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_live01',
+      title: 'Spring',
+      author: 'Ana',
+      excerpt: 'Soon.',
+      body: 'Text',
+      featuredImage: 'pic1',
+      featuredImageAlt: 'The door',
+      featuredImageDecorative: true,
+      terms: {},
+      values: {},
+      seoTitle: 'Spring',
+      description: 'Soon.',
+      socialImage: 'pic1'
+    };
     // A picture's words in the text, alone (#2786), are a collaborator's too.
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', bodyPicture: { block: 0, decorative: true } }] })).toMatchObject({ ok: true });
-    expect(checkEditBatch('collaborator', { operations: [write, { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'New', draft: true }, { type: 'entry.create', collectionId: 'posts', title: 'Another' }] })).toMatchObject({ ok: true });
-    for (const field of [{ draft: false }, { draft: true }, { slug: 'moved' }, { publishedAt: '2020-01-01' }, { updatedAt: '2026-01-01' }, { updatedAt: null }, { noindex: true }, { searchHidden: true }, { canonical: 'https://example.com/' }, { structuredType: null }])
-      expect(checkEditBatch('collaborator', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', ...field }] }), JSON.stringify(field)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
-    for (const field of [{ draft: false }, { slug: 'new' }, { publishedAt: '2020-01-01' }, { redirectFrom: '/old/' }, { noindex: true }, { imported: { kind: 'wordpress', site: 'https://x.test', postId: '1' } }])
-      expect(checkEditBatch('collaborator', { operations: [{ type: 'entry.create', collectionId: 'posts', title: 'New', ...field }] }), JSON.stringify(field)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
-    for (const op of [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_live01' }, { type: 'entry.reorder', collectionId: 'posts', entryIds: null }, { type: 'collection.update', collectionId: 'posts', name: 'News' }, { type: 'collection.create', collectionId: 'news' }])
-      expect(checkEditBatch('collaborator', { operations: [op] }), op.type).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', bodyPicture: { block: 0, decorative: true } }]
+      })
+    ).toMatchObject({ ok: true });
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [
+          write,
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'New', draft: true },
+          { type: 'entry.create', collectionId: 'posts', title: 'Another' }
+        ]
+      })
+    ).toMatchObject({ ok: true });
+    for (const field of [
+      { draft: false },
+      { draft: true },
+      { slug: 'moved' },
+      { publishedAt: '2020-01-01' },
+      { updatedAt: '2026-01-01' },
+      { updatedAt: null },
+      { noindex: true },
+      { searchHidden: true },
+      { canonical: 'https://example.com/' },
+      { structuredType: null }
+    ])
+      expect(
+        checkEditBatch('collaborator', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', ...field }] }),
+        JSON.stringify(field)
+      ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+    for (const field of [
+      { draft: false },
+      { slug: 'new' },
+      { publishedAt: '2020-01-01' },
+      { redirectFrom: '/old/' },
+      { noindex: true },
+      { imported: { kind: 'wordpress', site: 'https://x.test', postId: '1' } }
+    ])
+      expect(
+        checkEditBatch('collaborator', { operations: [{ type: 'entry.create', collectionId: 'posts', title: 'New', ...field }] }),
+        JSON.stringify(field)
+      ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+    for (const op of [
+      { type: 'entry.remove', collectionId: 'posts', entryId: 'en_live01' },
+      { type: 'entry.reorder', collectionId: 'posts', entryIds: null },
+      { type: 'collection.update', collectionId: 'posts', name: 'News' },
+      { type: 'collection.create', collectionId: 'news' }
+    ])
+      expect(checkEditBatch('collaborator', { operations: [op] }), op.type).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED' }
+      });
   });
 
   it('lets a copy editor write an entry’s words and search text, and add a draft under the ID it names', () => {
     expect(
       checkEditBatch('copy-editor', {
         operations: [
-          { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring', author: 'Ana', excerpt: 'Soon.', body: 'Text', featuredImageAlt: 'The door', values: { summary: 'x' }, seoTitle: 'Spring', description: 'Soon.' },
+          {
+            type: 'entry.update',
+            collectionId: 'posts',
+            entryId: 'en_live01',
+            title: 'Spring',
+            author: 'Ana',
+            excerpt: 'Soon.',
+            body: 'Text',
+            featuredImageAlt: 'The door',
+            values: { summary: 'x' },
+            seoTitle: 'Spring',
+            description: 'Soon.'
+          },
           { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'New', draft: true }
         ]
       })
     ).toMatchObject({ ok: true });
     // Whether a picture is decorative is the host's and a collaborator's to say, as the picture itself is (#2786).
-    for (const field of [{ featuredImage: 'pic1' }, { socialImage: 'pic1' }, { terms: {} }, { draft: false }, { slug: 'x' }, { noindex: true }, { featuredImageDecorative: true }, { bodyPicture: { block: 0, decorative: true } }])
-      expect(checkEditBatch('copy-editor', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', ...field }] }), JSON.stringify(field)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
-    expect(checkEditBatch('copy-editor', { operations: [{ type: 'entry.create', collectionId: 'posts', title: 'No ID' }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
-    expect(checkEditBatch('copy-editor', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', values: { summary: { $entry: 'title' } } }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    for (const field of [
+      { featuredImage: 'pic1' },
+      { socialImage: 'pic1' },
+      { terms: {} },
+      { draft: false },
+      { slug: 'x' },
+      { noindex: true },
+      { featuredImageDecorative: true },
+      { bodyPicture: { block: 0, decorative: true } }
+    ])
+      expect(
+        checkEditBatch('copy-editor', { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', ...field }] }),
+        JSON.stringify(field)
+      ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+    expect(checkEditBatch('copy-editor', { operations: [{ type: 'entry.create', collectionId: 'posts', title: 'No ID' }] })).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
+    expect(
+      checkEditBatch('copy-editor', {
+        operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', values: { summary: { $entry: 'title' } } }]
+      })
+    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
   });
 });
 
@@ -108,13 +229,38 @@ describe('what the host lets a copy editor save (#2187)', () => {
 
   it('saves a published entry’s words and search text, and a field of words, and leaves it published', () => {
     const state = project();
-    expect(copyEdit(state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring is here', body: 'We open in **April**.', excerpt: 'April.', seoTitle: 'Open in April', description: 'Doors open.', featuredImageAlt: 'The front door' }])).toBeNull();
-    expect(copyEdit(state, [{ type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { summary: 'We mend things.', details: 'All **kinds**.' } }])).toBeNull();
+    expect(
+      copyEdit(state, [
+        {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_live01',
+          title: 'Spring is here',
+          body: 'We open in **April**.',
+          excerpt: 'April.',
+          seoTitle: 'Open in April',
+          description: 'Doors open.',
+          featuredImageAlt: 'The front door'
+        }
+      ])
+    ).toBeNull();
+    expect(
+      copyEdit(state, [
+        {
+          type: 'entry.update',
+          collectionId: 'services',
+          entryId: 'en_serv01',
+          values: { summary: 'We mend things.', details: 'All **kinds**.' }
+        }
+      ])
+    ).toBeNull();
   });
 
   it('refuses a field that is not words, and an entry left changed beyond what was named', () => {
     const state = project();
-    const date: EditOperation[] = [{ type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { ends: '2026-12-01' } }];
+    const date: EditOperation[] = [
+      { type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { ends: '2026-12-01' } }
+    ];
     expect(copyEditorBatchProblem(state, applyOperations(state, date).state, date)?.message).toMatch(/Only the host can change “Ends”/);
     const ops: EditOperation[] = [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', seoTitle: 'Open' }];
     const after = applyOperations(state, ops).state;
@@ -124,7 +270,9 @@ describe('what the host lets a copy editor save (#2187)', () => {
       return copyEditorBatchProblem(state, s, ops);
     };
     expect(forged(() => undefined)).toBeNull();
-    expect(forged((s) => (s.collections.posts.entries.en_live01.seo = { ...s.collections.posts.entries.en_live01.seo, noindex: true }))).not.toBeNull();
+    expect(
+      forged((s) => (s.collections.posts.entries.en_live01.seo = { ...s.collections.posts.entries.en_live01.seo, noindex: true }))
+    ).not.toBeNull();
     expect(forged((s) => (s.collections.posts.entries.en_live01.title = 'Not asked for'))).not.toBeNull();
     expect(forged((s) => (s.collections.posts.entries.en_draft1.title = 'Another entry'))).not.toBeNull();
     expect(forged((s) => (s.collections.posts.settings.name = 'News'))).not.toBeNull();
@@ -132,7 +280,9 @@ describe('what the host lets a copy editor save (#2187)', () => {
   });
 
   it('saves a new draft with its words, put at the end of a hand-made order, and nothing more', () => {
-    const state = applyOperations(project(), [{ type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_draft1', 'en_live01'] }]).state;
+    const state = applyOperations(project(), [
+      { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_draft1', 'en_live01'] }
+    ]).state;
     const ops: EditOperation[] = [
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn' },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_new001', body: 'Leaves fall.', seoTitle: 'Autumn at the studio' }
@@ -149,7 +299,9 @@ describe('what the host lets a copy editor save (#2187)', () => {
     expect(forged((s) => (s.collections.posts.entries.en_new001.draft = false))).not.toBeNull();
     expect(forged((s) => (s.collections.posts.entries.en_new001.featuredImage = 'pic1'))).not.toBeNull();
     expect(forged((s) => (s.collections.posts.settings.entryOrder = ['en_new001', 'en_draft1', 'en_live01']))).not.toBeNull();
-    expect(forged((s) => (s.collections.posts.entries.en_other = { ...s.collections.posts.entries.en_new001, id: 'en_other' }))).not.toBeNull();
+    expect(
+      forged((s) => (s.collections.posts.entries.en_other = { ...s.collections.posts.entries.en_new001, id: 'en_other' }))
+    ).not.toBeNull();
   });
 
   it('refuses an entry of a collection synced from elsewhere before sending it', () => {
@@ -160,8 +312,12 @@ describe('what the host lets a copy editor save (#2187)', () => {
     const ops: EditOperation[] = [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'X' }];
     expect(copyBatchProblem(state, grant, ops)).toBeNull();
     expect(copyBatchProblem(synced, grant, ops)).toMatchObject({ operationIndex: 0 });
-    expect(copyBatchProblem(state, grant, [{ type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { price: 3 } }])).toMatchObject({ message: expect.stringMatching(/Price/) });
-    expect(copyBatchProblem(state, grant, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_nope01', title: 'X' }])).toMatchObject({ operationIndex: 0 });
+    expect(
+      copyBatchProblem(state, grant, [{ type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { price: 3 } }])
+    ).toMatchObject({ message: expect.stringMatching(/Price/) });
+    expect(
+      copyBatchProblem(state, grant, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_nope01', title: 'X' }])
+    ).toMatchObject({ operationIndex: 0 });
     expect(copyBatchProblem(state, grant, [{ type: 'page.update', pageId: home(state), seoTitle: 'Welcome' }])).toBeNull();
   });
 });
@@ -205,6 +361,11 @@ describe('what the host lets any guest save of an entry (#2187)', () => {
     expect(guestEditProblem(kept, r.state)).toMatch(/taken/);
     const delivered = structuredClone(state);
     delivered.published = { pages: {}, entries: { '/blog/old-post/': 'en_gone01' } };
-    expect(guestEditProblem(delivered, applyOperations(delivered, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_gone01', title: 'Old post' }]).state)).toMatch(/taken/);
+    expect(
+      guestEditProblem(
+        delivered,
+        applyOperations(delivered, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_gone01', title: 'Old post' }]).state
+      )
+    ).toMatch(/taken/);
   });
 });

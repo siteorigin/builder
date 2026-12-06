@@ -1,7 +1,25 @@
 import './SharePopover.css';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Copy, FileText, Lock, Radio, RefreshCw, TriangleAlert, UserMinus, UserPlus, Users, WifiOff, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Copy,
+  FileText,
+  Lock,
+  Radio,
+  RefreshCw,
+  TriangleAlert,
+  UserMinus,
+  UserPlus,
+  Users,
+  WifiOff,
+  X
+} from 'lucide-react';
 import type { LiveHostState, LiveRun } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import { SESSION_DURATIONS, type SessionDuration } from '@shared/live/expiry';
@@ -13,7 +31,22 @@ import { cancelStart, copiedAtStart, copyInvite, liveCommand, onStartCopied, sho
 import { selectPage } from '../lib/actions';
 import { livePeers, peerColor } from '../lib/live-marks';
 import { presenceWhere } from '../lib/remote-view';
-import { freshPress, JoinAnswers, namesOf, OUTCOME_WORDS, outcomeOf, sendAnswer, SETTLE_AFTER_MS, SETTLE_MS, unanswered, useAnswers, useBusy, useJoined, type Answer, type Outcome } from '../components/JoinRequests';
+import {
+  freshPress,
+  JoinAnswers,
+  namesOf,
+  OUTCOME_WORDS,
+  outcomeOf,
+  sendAnswer,
+  SETTLE_AFTER_MS,
+  SETTLE_MS,
+  unanswered,
+  useAnswers,
+  useBusy,
+  useJoined,
+  type Answer,
+  type Outcome
+} from '../components/JoinRequests';
 import {
   admittedGuests,
   clockDay,
@@ -75,7 +108,16 @@ export function ShareControl({ compact }: { compact?: boolean }) {
   return (
     <>
       <Tooltip label={pill.kind === 'idle' ? 'Set up a live session' : sentence(pill.label.replace(/^Share: /, ''))}>
-        <button ref={trigger} type="button" className={`btn btn-sm share-btn ${pill.kind}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={pill.label} onClick={() => setState({ shareOpen: !open })}>
+        <button
+          ref={trigger}
+          type="button"
+          className={`btn btn-sm share-btn ${pill.kind}`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          aria-label={pill.label}
+          onClick={() => setState({ shareOpen: !open })}
+        >
           {pill.kind === 'busy' ? (
             <Spinner decorative />
           ) : pill.kind === 'idle' ? (
@@ -87,7 +129,9 @@ export function ShareControl({ compact }: { compact?: boolean }) {
           )}
           {/* While someone waits, that is what the pill says in words; the time left stays in the popover's head and the
               tooltip. */}
-          {(!compact || pill.kind !== 'idle') && <span className="share-text">{waiting > 0 && pill.kind === 'live' ? 'Live' : pill.text}</span>}
+          {(!compact || pill.kind !== 'idle') && (
+            <span className="share-text">{waiting > 0 && pill.kind === 'live' ? 'Live' : pill.text}</span>
+          )}
           {hasRoom(live) && live.locked && <Lock aria-hidden="true" className="share-lock" />}
           {(pill.kind === 'live' || pill.kind === 'reconnecting') && people > 0 && (
             <span className="share-count" aria-hidden="true">
@@ -125,7 +169,17 @@ type Box = { left: number; top: number };
 const lastPress = { key: false };
 const intoView = (el: HTMLElement) => lastPress.key && el.scrollIntoView?.({ block: 'nearest' });
 
-function SharePopover({ id, live, at, trigger }: { id: string; live: LiveHostState; at: number; trigger: React.RefObject<HTMLButtonElement | null> }) {
+function SharePopover({
+  id,
+  live,
+  at,
+  trigger
+}: {
+  id: string;
+  live: LiveHostState;
+  at: number;
+  trigger: React.RefObject<HTMLButtonElement | null>;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Box | null>(null);
   // A question it asks (End session, Remove) opens the app's dialog over it: it waits under the scrim, inert, and stops
@@ -144,7 +198,8 @@ function SharePopover({ id, live, at, trigger }: { id: string; live: LiveHostSta
   // The editor's own shortcuts stay out of the way while it is open, as for a menu; focus starts on its first control.
   useEffect(() => {
     openMenus.count++;
-    const first = box.current?.querySelector<HTMLElement>('[data-autofocus]') ?? box.current?.querySelector<HTMLElement>('button, input, select');
+    const first =
+      box.current?.querySelector<HTMLElement>('[data-autofocus]') ?? box.current?.querySelector<HTMLElement>('button, input, select');
     // Where the popover puts focus, not where the person moved: its first control's tooltip has nothing new to say.
     if (first) quietFocus(first, { preventScroll: true });
     lastPress.key = false;
@@ -199,7 +254,10 @@ function SharePopover({ id, live, at, trigger }: { id: string; live: LiveHostSta
     const el = box.current;
     if (!el) return;
     // The next guest waiting, else the roster, else the popover's first control: in that order, brought into view.
-    const next = ['.live-waiting .live-answers button:not(:disabled)', '.live-roster select:not(:disabled)', '[data-autofocus]'].map((q) => el.querySelector<HTMLElement>(q)).find(Boolean) ?? el;
+    const next =
+      ['.live-waiting .live-answers button:not(:disabled)', '.live-roster select:not(:disabled)', '[data-autofocus]']
+        .map((q) => el.querySelector<HTMLElement>(q))
+        .find(Boolean) ?? el;
     next.focus({ preventScroll: true });
     intoView(next);
   });
@@ -221,7 +279,8 @@ function SharePopover({ id, live, at, trigger }: { id: string; live: LiveHostSta
         hadFocus.current = false;
         // Tabbing or clicking away into the editor puts it away, so the editor's shortcuts work again; the Share button
         // and the Extend menu it opened are part of it.
-        if (!trigger.current?.contains(to) && !(to instanceof Element && to.closest('[role="menu"], .overlay-backdrop'))) setState({ shareOpen: false });
+        if (!trigger.current?.contains(to) && !(to instanceof Element && to.closest('[role="menu"], .overlay-backdrop')))
+          setState({ shareOpen: false });
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -233,7 +292,12 @@ function SharePopover({ id, live, at, trigger }: { id: string; live: LiveHostSta
       <div className="share-head">
         {/* The session's state is its title's glyph (a change of shape, not only of hue), so the pill is not said again. */}
         <h2 id={`${id}-title`} className={hasRoom(live) ? `share-title ${live.phase}` : undefined}>
-          {hasRoom(live) && (live.phase === 'reconnecting' ? <RefreshCw aria-hidden="true" className="live-glyph" /> : <Radio aria-hidden="true" className="live-glyph" />)}
+          {hasRoom(live) &&
+            (live.phase === 'reconnecting' ? (
+              <RefreshCw aria-hidden="true" className="live-glyph" />
+            ) : (
+              <Radio aria-hidden="true" className="live-glyph" />
+            ))}
           {hasRoom(live) || live.phase === 'stopping' ? 'Live session' : 'Share a live session'}
         </h2>
         {/* The room's way back to requests scrolled out of sight sits here, in the fixed head, over nothing. */}
@@ -259,7 +323,8 @@ async function askFrom(button: HTMLElement | null, ask: () => Promise<boolean | 
   if (!ok && button)
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        if (button.isConnected && !button.closest('[inert]') && !button.closest('.share-popover')?.contains(document.activeElement)) button.focus();
+        if (button.isConnected && !button.closest('[inert]') && !button.closest('.share-popover')?.contains(document.activeElement))
+          button.focus();
       })
     );
   return ok;
@@ -279,15 +344,27 @@ function StartView() {
   const ends = new Date(now + SESSION_DURATIONS[duration]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return (
     <div className="share-body">
-      <p className="share-lead">Invite people to watch this project live in their browser, or to help edit it. They join from a link, and you admit each one.</p>
+      <p className="share-lead">
+        Invite people to watch this project live in their browser, or to help edit it. They join from a link, and you admit each one.
+      </p>
       <p className="share-hint">The link works only while SiteOrigin Builder stays open on this computer.</p>
       <div className="share-field">
         <span className="share-label" id={labelId}>
           Session length
         </span>
-        <Segmented radio full labelledBy={labelId} describedBy={hintId} value={duration} options={DURATION_CHOICES.map((d) => ({ value: d.id, label: d.label }))} onChange={setDuration} />
+        <Segmented
+          radio
+          full
+          labelledBy={labelId}
+          describedBy={hintId}
+          value={duration}
+          options={DURATION_CHOICES.map((d) => ({ value: d.id, label: d.label }))}
+          onChange={setDuration}
+        />
         <span className="share-hint" id={hintId}>
-          {duration === 'project' ? 'Runs until you close the project, for 24 hours at most.' : `Ends at ${ends}. You can extend it while it runs.`}
+          {duration === 'project'
+            ? 'Runs until you close the project, for 24 hours at most.'
+            : `Ends at ${ends}. You can extend it while it runs.`}
         </span>
       </div>
       <button
@@ -366,7 +443,9 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
   // A request still on screen for a guest the roster has let go of keeps its name, so a guest waiting under the same
   // one is numbered apart from it (#1796).
   const present = new Set(live.participants.map((p) => p.guestId));
-  const shown = [...held.map((h) => h.guest), ...drawn.current.map((r) => r.guest)].filter((g) => !present.has(g.guestId)).map((g) => g.displayName);
+  const shown = [...held.map((h) => h.guest), ...drawn.current.map((r) => r.guest)]
+    .filter((g) => !present.has(g.guestId))
+    .map((g) => g.displayName);
   const waiting = waitingGuests(live, shown);
   const admitted = admittedGuests(live, shown);
   const timed = live.duration !== 'project';
@@ -407,7 +486,14 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
   const gone = drawn.current.flatMap((r): Held[] => {
     if (r.held || waiting.some((g) => g.guestId === r.guest.guestId) || held.some((h) => h.guest.guestId === r.guest.guestId)) return [];
     const inNow = admitted.some((g) => g.guestId === r.guest.guestId);
-    return [{ guest: r.guest, at: r.sent && !r.sent.unconfirmed ? r.sent.at : 0, goneAt: 0, outcome: r.sent ? outcomeOf(r.sent, inNow) : inNow ? 'admitted' : 'left' }];
+    return [
+      {
+        guest: r.guest,
+        at: r.sent && !r.sent.unconfirmed ? r.sent.at : 0,
+        goneAt: 0,
+        outcome: r.sent ? outcomeOf(r.sent, inNow) : inNow ? 'admitted' : 'left'
+      }
+    ];
   });
   const holding = new Map([...held, ...gone].map((h) => [h.guest.guestId, h]));
   const queue: QueueRow[] = drawn.current.flatMap((r): QueueRow[] => {
@@ -419,14 +505,19 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
   // into a held slot, so nothing new appears under the pointer that answered.
   waiting.forEach((g, i) => {
     if (queue.some((r) => r.guest.guestId === g.guestId)) return;
-    const after = waiting.slice(i + 1).map((w) => queue.findIndex((r) => r.guest.guestId === w.guestId)).find((at) => at >= 0);
+    const after = waiting
+      .slice(i + 1)
+      .map((w) => queue.findIndex((r) => r.guest.guestId === w.guestId))
+      .find((at) => at >= 0);
     queue.splice(after ?? queue.length, 0, { guest: g, sent: answers.get(g.guestId) });
   });
   const rows = queue.filter((r, i) => r.held?.outcome !== 'admitted' || queue.slice(i + 1).some((x) => x.held?.outcome !== 'admitted'));
   // Guests let in a moment ago, from here or the notice: their rows in the session say so (from this very draw for
   // those leaving the queue now).
   const joined = useJoined();
-  const justIn = [...new Set([...joined.keys(), ...gone.filter((h) => h.outcome === 'admitted').map((h) => h.guest.guestId)])].filter((id) => admitted.some((g) => g.guestId === id));
+  const justIn = [...new Set([...joined.keys(), ...gone.filter((h) => h.outcome === 'admitted').map((h) => h.guest.guestId)])].filter(
+    (id) => admitted.some((g) => g.guestId === id)
+  );
   useLayoutEffect(() => {
     const now = Date.now();
     // Shown here; JoinRequests says it (and marks those let in), whichever surface answered.
@@ -437,7 +528,11 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
     // of the guest just let in, where editing is given.
     const box = scroller.current?.closest<HTMLElement>('.share-popover');
     // Focus lost, or waiting on the popover for a control that went (a guest removed): on to the next thing.
-    if (box && focusWasIn.current && (!document.activeElement || document.activeElement === document.body || (document.activeElement === box && heldGone()))) {
+    if (
+      box &&
+      focusWasIn.current &&
+      (!document.activeElement || document.activeElement === document.body || (document.activeElement === box && heldGone()))
+    ) {
       const mine = focusedGuest.current && CSS.escape(focusedGuest.current);
       // Show, moving between the status line and the roster's heading as the list scrolls, keeps focus with it.
       const show = showHadFocus.current && '.live-show-new, .share-show-new';
@@ -454,9 +549,17 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
       rosterAt.current = null;
       const next =
         neighbour ||
-        ([show, mine && `.live-waiting .live-row.settled[data-guest="${mine}"]`, nextUp && `.live-waiting .live-row[data-guest="${CSS.escape(nextUp)}"] .live-answers button:not(:disabled)`, mine && `.live-roster .live-row[data-guest="${mine}"] select:not(:disabled)`, '.live-roster select:not(:disabled)', '[data-autofocus]']
+        ([
+          show,
+          mine && `.live-waiting .live-row.settled[data-guest="${mine}"]`,
+          nextUp && `.live-waiting .live-row[data-guest="${CSS.escape(nextUp)}"] .live-answers button:not(:disabled)`,
+          mine && `.live-roster .live-row[data-guest="${mine}"] select:not(:disabled)`,
+          '.live-roster select:not(:disabled)',
+          '[data-autofocus]'
+        ]
           .map((q) => (q ? box.querySelector<HTMLElement>(q) : null))
-          .find(Boolean) ?? box);
+          .find(Boolean) ??
+          box);
       next.focus({ preventScroll: true });
       intoView(next);
     }
@@ -464,7 +567,8 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
     // Focus gone on from the roster (and not waiting on the popover for a held control): its place there is old news.
     if (document.activeElement !== box && !document.activeElement?.closest('.live-roster')) rosterAt.current = null;
     drawn.current = queue;
-    for (const li of scroller.current?.querySelectorAll<HTMLElement>('.live-waiting .live-row.waits[data-guest]') ?? []) heights.current.set(li.dataset.guest!, li.offsetHeight);
+    for (const li of scroller.current?.querySelectorAll<HTMLElement>('.live-waiting .live-row.waits[data-guest]') ?? [])
+      heights.current.set(li.dataset.guest!, li.offsetHeight);
   });
   useEffect(() => {
     if (!held.length) return;
@@ -479,7 +583,9 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
       const h = r.held && held.find((x) => x.guest.guestId === r.guest.guestId);
       if (h) closes.set(h, (below = Math.max(below, due(h))));
     }
-    const timers = [...closes].filter(([, at]) => at !== Infinity).map(([h, at]) => setTimeout(() => setHeld((all) => all.filter((x) => x !== h)), Math.max(0, at - now)));
+    const timers = [...closes]
+      .filter(([, at]) => at !== Infinity)
+      .map(([h, at]) => setTimeout(() => setHeld((all) => all.filter((x) => x !== h)), Math.max(0, at - now)));
     return () => timers.forEach(clearTimeout);
   }, [held, answers, live]); // eslint-disable-line react-hooks/exhaustive-deps
   // A guest just let in whose row is out of sight in the list is offered in the roster's heading, so the host can see
@@ -518,7 +624,10 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
   };
   // The popover's head, where the way back to waiting requests goes.
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => setHeadSlot(scroller.current?.closest('.share-popover')?.querySelector<HTMLElement>('.share-head-slot') ?? null), []);
+  useLayoutEffect(
+    () => setHeadSlot(scroller.current?.closest('.share-popover')?.querySelector<HTMLElement>('.share-head-slot') ?? null),
+    []
+  );
   const showWaiting = () => {
     const el = scroller.current;
     const first = el?.querySelector<HTMLElement>('.live-waiting .live-row.waits');
@@ -560,25 +669,47 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
   }, [copied]);
   const end = async (button: HTMLElement) => {
     // Asked even with nobody in yet: the link may already be in someone's inbox, and ending retires it for good.
-    const ok = await askFrom(button, () => confirmDialog({
-      title: 'End the live session?',
-      body: 'The invite link stops working, and no one can join with it again.',
-      details: [
-        ...(admitted.length ? [{ kind: 'lose' as const, text: `${admitted.length === 1 ? `${admitted[0].displayName} leaves` : `${admitted.length} guests leave`} the session now.` }] : []),
-        ...(waiting.length ? [{ kind: 'lose' as const, text: `${waiting.length === 1 ? `${waiting[0].displayName}, who is waiting, is` : `${waiting.length} people waiting are`} turned away.` }] : []),
-        ...(admitted.length + waiting.length ? [] : [{ kind: 'lose' as const, text: 'Anyone you’ve sent the link to will need a new one.' }]),
-        { kind: 'keep', text: 'Your project stays as it is. You can start a new session with a new link.' }
-      ],
-      confirmLabel: 'End session',
-      cancelLabel: 'Keep it running',
-      tone: 'danger',
-      icon: 'leave'
-    }));
+    const ok = await askFrom(button, () =>
+      confirmDialog({
+        title: 'End the live session?',
+        body: 'The invite link stops working, and no one can join with it again.',
+        details: [
+          ...(admitted.length
+            ? [
+                {
+                  kind: 'lose' as const,
+                  text: `${admitted.length === 1 ? `${admitted[0].displayName} leaves` : `${admitted.length} guests leave`} the session now.`
+                }
+              ]
+            : []),
+          ...(waiting.length
+            ? [
+                {
+                  kind: 'lose' as const,
+                  text: `${waiting.length === 1 ? `${waiting[0].displayName}, who is waiting, is` : `${waiting.length} people waiting are`} turned away.`
+                }
+              ]
+            : []),
+          ...(admitted.length + waiting.length
+            ? []
+            : [{ kind: 'lose' as const, text: 'Anyone you’ve sent the link to will need a new one.' }]),
+          { kind: 'keep', text: 'Your project stays as it is. You can start a new session with a new link.' }
+        ],
+        confirmLabel: 'End session',
+        cancelLabel: 'Keep it running',
+        tone: 'danger',
+        icon: 'leave'
+      })
+    );
     if (!ok) return;
     // Yes: the room is going, so focus (which the hidden popover could not get back from the dialog) goes to its Close,
     // which stays through the ending and after.
     const box = button.closest<HTMLElement>('.share-popover');
-    requestAnimationFrame(() => requestAnimationFrame(() => box?.isConnected && !box.contains(document.activeElement) && box.querySelector<HTMLElement>('.share-head .icon-btn')?.focus()));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(
+        () => box?.isConnected && !box.contains(document.activeElement) && box.querySelector<HTMLElement>('.share-head .icon-btn')?.focus()
+      )
+    );
     // Busy only once it is sent: the button stays enabled while it asks, so the question hands focus back to it.
     await go('end', () => liveCommand(run, (r) => api.live.stop(r)));
   };
@@ -620,7 +751,11 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
               onClick={(e) =>
                 menu.openAt(
                   e.currentTarget,
-                  extend.map((c) => ({ label: c.label, hint: `Until ${clockTime(live, c.expiresAt!)}`, onSelect: () => void go('extend', () => liveCommand(run, (r) => api.live.extend(r, c.expiresAt!))) })),
+                  extend.map((c) => ({
+                    label: c.label,
+                    hint: `Until ${clockTime(live, c.expiresAt!)}`,
+                    onSelect: () => void go('extend', () => liveCommand(run, (r) => api.live.extend(r, c.expiresAt!)))
+                  })),
                   'Extend the session'
                 )
               }
@@ -686,10 +821,18 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
             className="live-waiting"
             action={
               open.length > 1 && (
-                <button type="button" className="btn btn-sm btn-ghost" disabled={reconnecting || busy.has('admit-all')} {...admitAllPress} onClick={() => void go('admit-all', async () => {
-                  // Not those already being answered.
-                  for (const g of unanswered(waiting, answers)) await sendAnswer(run, g, 'admitted');
-                })}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  disabled={reconnecting || busy.has('admit-all')}
+                  {...admitAllPress}
+                  onClick={() =>
+                    void go('admit-all', async () => {
+                      // Not those already being answered.
+                      for (const g of unanswered(waiting, answers)) await sendAnswer(run, g, 'admitted');
+                    })
+                  }
+                >
                   Admit all as viewers
                 </button>
               )
@@ -707,13 +850,27 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
                 // roster row, saying so). Their slots stay a moment, at their height (those let in together as one), with
                 // a quiet line that says where they went, so the row below keeps its place. A new element, not the
                 // answered row restyled, so focus in that row is handed on rather than left in it.
-                <li key={`gap-${g.guestId}`} className="live-row live-gap" aria-hidden="true" style={{ minHeight: slots.reduce((sum, r) => sum + (heights.current.get(r.guest.guestId) ?? 38), 0) + (together - 1) * 2 }}>
+                <li
+                  key={`gap-${g.guestId}`}
+                  className="live-row live-gap"
+                  aria-hidden="true"
+                  style={{
+                    minHeight: slots.reduce((sum, r) => sum + (heights.current.get(r.guest.guestId) ?? 38), 0) + (together - 1) * 2
+                  }}
+                >
                   <span className="live-gap-line">
                     <ArrowDown aria-hidden="true" /> {together === 1 ? 'Moved to the session' : `${together} moved to the session`}
                   </span>
                 </li>
               ) : h || (sent && !sent.unconfirmed) ? (
-                <li key={g.guestId} data-guest={g.guestId} className="live-row settled" style={{ minHeight: heights.current.get(g.guestId) }} tabIndex={-1} aria-label={`${g.displayName}: ${h ? OUTCOME_WORDS[h.outcome] : sent!.answer === 'admitted' ? 'admitting' : 'declining'}`}>
+                <li
+                  key={g.guestId}
+                  data-guest={g.guestId}
+                  className="live-row settled"
+                  style={{ minHeight: heights.current.get(g.guestId) }}
+                  tabIndex={-1}
+                  aria-label={`${g.displayName}: ${h ? OUTCOME_WORDS[h.outcome] : sent!.answer === 'admitted' ? 'admitting' : 'declining'}`}
+                >
                   <span className="live-name">
                     <strong>{g.displayName}</strong>
                   </span>
@@ -729,13 +886,24 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
                   )}
                 </li>
               ) : (
-                <li key={g.guestId} data-guest={g.guestId} className="live-row waits" aria-label={reconnecting ? `${g.displayName}, waiting to join: answer once the session reconnects` : undefined} onFocus={() => (focusedGuest.current = g.guestId)}>
+                <li
+                  key={g.guestId}
+                  data-guest={g.guestId}
+                  className="live-row waits"
+                  aria-label={reconnecting ? `${g.displayName}, waiting to join: answer once the session reconnects` : undefined}
+                  onFocus={() => (focusedGuest.current = g.guestId)}
+                >
                   {/* The heading already says they are waiting: the row is who, and the answer. */}
                   <span className="live-name">
                     <strong>{g.displayName}</strong>
                     {sent?.unconfirmed && <span className="share-quiet live-retry">Not confirmed yet. Try again.</span>}
                   </span>
-                  <JoinAnswers run={run} guest={g} disabled={reconnecting || busy.has('admit-all')} autoFocus={g.guestId === open[0]?.guestId && !reconnecting} />
+                  <JoinAnswers
+                    run={run}
+                    guest={g}
+                    disabled={reconnecting || busy.has('admit-all')}
+                    autoFocus={g.guestId === open[0]?.guestId && !reconnecting}
+                  />
                 </li>
               );
             })}
@@ -746,12 +914,40 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
           count={admitted.length}
           className="live-roster"
           info={admitted.length > 0 && <InfoTip label="What each role can do">{ROLES_HINT}</InfoTip>}
-          action={unseen.length > 0 && !rosterHidden && <ShowNew className="btn btn-sm btn-ghost live-show-new" ids={unseen} guests={admitted} onShow={showUnseen} focused={showHadFocus} />}
+          action={
+            unseen.length > 0 &&
+            !rosterHidden && (
+              <ShowNew
+                className="btn btn-sm btn-ghost live-show-new"
+                ids={unseen}
+                guests={admitted}
+                onShow={showUnseen}
+                focused={showHadFocus}
+              />
+            )
+          }
         >
           {admitted.length === 0 ? (
-            <li className="share-quiet share-empty">{rows.length > 0 ? 'No one admitted yet.' : live.locked ? 'No one has joined yet. Unlock the session to let someone new ask to join.' : 'No one has joined yet. Send them the invite link.'}</li>
+            <li className="share-quiet share-empty">
+              {rows.length > 0
+                ? 'No one admitted yet.'
+                : live.locked
+                  ? 'No one has joined yet. Unlock the session to let someone new ask to join.'
+                  : 'No one has joined yet. Send them the invite link.'}
+            </li>
           ) : (
-            admitted.map((g) => <GuestRow key={g.guestId} run={run} live={live} guest={g} at={at} disabled={reconnecting} joined={justIn.includes(g.guestId)} rolesHint={rolesHintId} />)
+            admitted.map((g) => (
+              <GuestRow
+                key={g.guestId}
+                run={run}
+                live={live}
+                guest={g}
+                at={at}
+                disabled={reconnecting}
+                joined={justIn.includes(g.guestId)}
+                rolesHint={rolesHintId}
+              />
+            ))
           )}
         </Group>
         {/* What each role may do, heard with every role field without opening the info button. */}
@@ -777,7 +973,16 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
         <div className="share-foot">
           {/* A guest just let in whose row is out of sight while the roster's heading is too: Show waits here, fixed,
               rather than over the list. */}
-          {unseen.length > 0 && rosterHidden && <ShowNew className="btn btn-sm btn-ghost share-show-new" ids={unseen} guests={admitted} onShow={showUnseen} focused={showHadFocus} glyph={unseenAbove ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />} />}
+          {unseen.length > 0 && rosterHidden && (
+            <ShowNew
+              className="btn btn-sm btn-ghost share-show-new"
+              ids={unseen}
+              guests={admitted}
+              onShow={showUnseen}
+              focused={showHadFocus}
+              glyph={unseenAbove ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />}
+            />
+          )}
           <button type="button" className="btn btn-sm btn-danger" disabled={busy.has('end')} onClick={(e) => void end(e.currentTarget)}>
             End session
           </button>
@@ -789,7 +994,23 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
 }
 
 /** A group of people; `zero` counts it even when none are left (a queue still showing what became of its last answers). */
-function Group({ title, count, zero, className, action, info, children }: { title: string; count: number; zero?: boolean; className: string; action?: ReactNode; /** An info button beside the title. */ info?: ReactNode; children: ReactNode }) {
+function Group({
+  title,
+  count,
+  zero,
+  className,
+  action,
+  info,
+  children
+}: {
+  title: string;
+  count: number;
+  zero?: boolean;
+  className: string;
+  action?: ReactNode;
+  /** An info button beside the title. */ info?: ReactNode;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <section className={`share-group ${className}`} aria-labelledby={id}>
@@ -809,7 +1030,21 @@ function Group({ title, count, zero, className, action, info, children }: { titl
  * Show the guests just let in whose rows are out of sight (#1321): one by name, several by count, each press the next.
  * Its accessible name starts with what it says, then names them all.
  */
-function ShowNew({ className, ids, guests, onShow, focused, glyph }: { className: string; ids: string[]; guests: AdmittedGuest[]; onShow: () => void; focused: React.MutableRefObject<boolean>; /** Which way they are, when it is not beside them. */ glyph?: ReactNode }) {
+function ShowNew({
+  className,
+  ids,
+  guests,
+  onShow,
+  focused,
+  glyph
+}: {
+  className: string;
+  ids: string[];
+  guests: AdmittedGuest[];
+  onShow: () => void;
+  focused: React.MutableRefObject<boolean>;
+  /** Which way they are, when it is not beside them. */ glyph?: ReactNode;
+}) {
   const names = ids.map((id) => guests.find((g) => g.guestId === id)?.displayName ?? '');
   const text = names.length === 1 ? `Show ${names[0]}` : `Show ${names.length} new guests`;
   return (
@@ -827,7 +1062,23 @@ function ShowNew({ className, ids, guests, onShow, focused, glyph }: { className
   );
 }
 
-function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: LiveRun; live: LiveRoomState; guest: AdmittedGuest; at: number; disabled: boolean; joined: boolean; /** What each role may do, said under the roster. */ rolesHint: string }) {
+function GuestRow({
+  run,
+  live,
+  guest,
+  at,
+  disabled,
+  joined,
+  rolesHint
+}: {
+  run: LiveRun;
+  live: LiveRoomState;
+  guest: AdmittedGuest;
+  at: number;
+  disabled: boolean;
+  joined: boolean;
+  /** What each role may do, said under the roster. */ rolesHint: string;
+}) {
   const { busy, run: go } = useBusy();
   const off = disabled || busy.size > 0;
   const choices = guestExpiryChoices(live, at);
@@ -867,7 +1118,8 @@ function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: 
     if (disabled && confirming) cancelRemove();
   }, [disabled]); // eslint-disable-line react-hooks/exhaustive-deps
   // Back to Remove, or to More when Remove is held (the session reconnecting), so focus is never left nowhere.
-  const backToRemove = () => requestAnimationFrame(() => (removeBtn.current && !removeBtn.current.disabled ? removeBtn.current : moreBtn.current)?.focus());
+  const backToRemove = () =>
+    requestAnimationFrame(() => (removeBtn.current && !removeBtn.current.disabled ? removeBtn.current : moreBtn.current)?.focus());
   const cancelRemove = () => {
     setConfirming(false);
     backToRemove();
@@ -973,7 +1225,8 @@ function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: 
                     // Read again as it is picked, so "for 15 minutes" is from now.
                     const clock = getState().liveClock;
                     const picked = guestExpiryChoices(live, clock ? relayNow(clock) : at).find((c) => c.id === e.target.value);
-                    if (picked) void go('expiry', () => liveCommand(run, (r) => api.live.setGuestExpiry(r, guest.guestId, picked.expiresAt)));
+                    if (picked)
+                      void go('expiry', () => liveCommand(run, (r) => api.live.setGuestExpiry(r, guest.guestId, picked.expiresAt)));
                   }}
                 >
                   {own && <option value="own">Until {clockTime(live, guest.guestExpiresAt!)}</option>}
@@ -1002,10 +1255,19 @@ function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: 
             >
               <p id={`${detailsId}-ask`}>
                 <TriangleAlert aria-hidden="true" />
-                <strong>Remove {guest.displayName}?</strong> {live.locked ? 'They leave now, and can’t ask to join again while the session is locked.' : 'They leave now. While the link works, they can ask to join again.'}
+                <strong>Remove {guest.displayName}?</strong>{' '}
+                {live.locked
+                  ? 'They leave now, and can’t ask to join again while the session is locked.'
+                  : 'They leave now. While the link works, they can ask to join again.'}
               </p>
               <span className="share-confirm-actions">
-                <button ref={cancelBtn} type="button" className="btn btn-sm share-confirm-safe" disabled={busy.has('kick')} onClick={cancelRemove}>
+                <button
+                  ref={cancelBtn}
+                  type="button"
+                  className="btn btn-sm share-confirm-safe"
+                  disabled={busy.has('kick')}
+                  onClick={cancelRemove}
+                >
                   Cancel
                 </button>
                 <button type="button" className="btn btn-sm btn-danger-fill" disabled={off} onClick={() => void remove()}>
@@ -1014,7 +1276,14 @@ function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: 
               </span>
             </div>
           ) : (
-            <button ref={removeBtn} type="button" className="btn btn-sm btn-ghost btn-danger live-remove" aria-label={`Remove from session, ${guest.displayName}`} disabled={off} onClick={() => setConfirming(true)}>
+            <button
+              ref={removeBtn}
+              type="button"
+              className="btn btn-sm btn-ghost btn-danger live-remove"
+              aria-label={`Remove from session, ${guest.displayName}`}
+              disabled={off}
+              onClick={() => setConfirming(true)}
+            >
               <UserMinus aria-hidden="true" /> Remove from session
             </button>
           )}
@@ -1026,9 +1295,15 @@ function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: 
 
 /** A guest's mark in their canvas colour: their initials, one or two, as the name list's identity rather than a status dot. */
 function initialsOf(name: string): string {
-  const words = name.trim().split(/[\s-]+/).filter(Boolean);
+  const words = name
+    .trim()
+    .split(/[\s-]+/)
+    .filter(Boolean);
   const letters = words.length > 1 ? [words[0], words.at(-1)!] : words;
-  return letters.map((w) => [...w][0] ?? '').join('').toUpperCase();
+  return letters
+    .map((w) => [...w][0] ?? '')
+    .join('')
+    .toUpperCase();
 }
 
 /**
@@ -1081,14 +1356,26 @@ function useHeldFocus(inside: React.RefObject<HTMLElement | null>): () => boolea
  * on (and that it is editing), with a way to that page when it is another one. What is said follows the guest as it
  * moves; Go to page reads where they are when it is pressed.
  */
-function GuestWhere({ guest, joined, left, suffix }: { guest: AdmittedGuest; joined: boolean; /** How long their own access has left ("14m left"). */ left?: string | null; /** Said last (a collaborator's AI). */ suffix?: ReactNode }) {
+function GuestWhere({
+  guest,
+  joined,
+  left,
+  suffix
+}: {
+  guest: AdmittedGuest;
+  joined: boolean;
+  /** How long their own access has left ("14m left"). */ left?: string | null;
+  /** Said last (a collaborator's AI). */ suffix?: ReactNode;
+}) {
   // Read whole, so the row follows the session without a new object on every look.
   const live = useStore((s) => s.live);
   const livePresence = useStore((s) => s.livePresence);
   const snapshot = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
   const state = snapshot?.state ?? null;
-  const peer = livePeers({ live, livePresence, snapshot, remote: getState().remote, remotePresence: null }).find((p) => p.key === guest.guestId) ?? null;
+  const peer =
+    livePeers({ live, livePresence, snapshot, remote: getState().remote, remotePresence: null }).find((p) => p.key === guest.guestId) ??
+    null;
   // Each fact is kept whole and the line breaks only between them, after a separator, never inside "AI off".
   const line = (...parts: ReactNode[]) => (
     <span className="live-where">
@@ -1128,7 +1415,9 @@ function GuestWhere({ guest, joined, left, suffix }: { guest: AdmittedGuest; joi
   };
   return line(
     // A page alone reads "On Contact", like "Not on a page yet"; an element already says where ("Heading on Contact").
-    <span className="live-place">{presence.selection ? presenceWhere(state, presence) : there ? `On ${state.pages[there].title}` : presenceWhere(state, presence)}</span>,
+    <span className="live-place">
+      {presence.selection ? presenceWhere(state, presence) : there ? `On ${state.pages[there].title}` : presenceWhere(state, presence)}
+    </span>,
     peer?.activity ? 'Editing' : null,
     there && there !== pageId ? (
       <button type="button" className="link-btn" onClick={goTo} aria-label={`Go to page, ${guest.displayName}’s`}>
@@ -1146,7 +1435,19 @@ function GuestWhere({ guest, joined, left, suffix }: { guest: AdmittedGuest; joi
  * Whether a collaborator may ask this computer's AI to edit (#769): off when it is let in, until the host turns it on,
  * with how many requests it may make. Its requests run here, with the host's provider and quota, which the row says.
  */
-export function GuestAi({ run, live, guest, disabled, go }: { run: LiveRun; live: LiveRoomState; guest: AdmittedGuest; disabled: boolean; go: (key: string, fn: () => Promise<unknown>) => Promise<unknown> }) {
+export function GuestAi({
+  run,
+  live,
+  guest,
+  disabled,
+  go
+}: {
+  run: LiveRun;
+  live: LiveRoomState;
+  guest: AdmittedGuest;
+  disabled: boolean;
+  go: (key: string, fn: () => Promise<unknown>) => Promise<unknown>;
+}) {
   const grant = live.ai[guest.guestId] ?? { allowed: false, turnLimit: null, turnsUsed: 0 };
   const providers = useStore((s) => s.providers);
   const settings = useStore((s) => s.settings);
@@ -1155,7 +1456,8 @@ export function GuestAi({ run, live, guest, disabled, go }: { run: LiveRun; live
   const problem = hostAiProblem(providers, settings);
   const blocked = !!problem && !grant.allowed;
   const openSettings = () => setState({ shareOpen: false, modal: { kind: 'settings', tab: 'ai' } });
-  const set = (allowed: boolean, turnLimit: number | null) => void go('ai', () => liveCommand(run, (r) => api.live.setAi(r, guest.guestId, { allowed, turnLimit })));
+  const set = (allowed: boolean, turnLimit: number | null) =>
+    void go('ai', () => liveCommand(run, (r) => api.live.setAi(r, guest.guestId, { allowed, turnLimit })));
   const limits: Array<number | null> = [null, ...LIVE_AI_TURN_LIMITS];
   if (grant.turnLimit !== null && !limits.includes(grant.turnLimit)) limits.push(grant.turnLimit);
   return (
@@ -1183,7 +1485,13 @@ export function GuestAi({ run, live, guest, disabled, go }: { run: LiveRun; live
       {/* The limit can be chosen before AI is turned on, so a guest never has more requests than the host meant. */}
       <label className="live-detail">
         <span className="live-detail-label">Requests</span>
-        <select className="select sm" aria-label={`AI requests for ${guest.displayName}`} value={grant.turnLimit === null ? 'none' : String(grant.turnLimit)} disabled={disabled} onChange={(e) => set(grant.allowed, e.target.value === 'none' ? null : Number(e.target.value))}>
+        <select
+          className="select sm"
+          aria-label={`AI requests for ${guest.displayName}`}
+          value={grant.turnLimit === null ? 'none' : String(grant.turnLimit)}
+          disabled={disabled}
+          onChange={(e) => set(grant.allowed, e.target.value === 'none' ? null : Number(e.target.value))}
+        >
           {limits.map((n) => (
             <option key={n ?? 'none'} value={n === null ? 'none' : String(n)}>
               {n === null ? 'No limit' : n === 1 ? 'Up to 1' : `Up to ${n}`}

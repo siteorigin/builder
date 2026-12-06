@@ -22,8 +22,20 @@ function nested(): { state: ProjectState; home: string } {
     state,
     { type: 'page.create', pageId: 'pg_systems', title: 'Systems', route: '/systems/' },
     { type: 'page.create', pageId: 'pg_flight', title: 'Flight control', route: '/systems/flight-control/' },
-    { type: 'node.insert', owner: { kind: 'page', id: 'pg_systems' }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs: true } },
-    { type: 'node.insert', owner: { kind: 'page', id: 'pg_flight' }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs: true } },
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: 'pg_systems' },
+      componentId: 'intro.page',
+      index: 0,
+      props: { showBreadcrumbs: true }
+    },
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: 'pg_flight' },
+      componentId: 'intro.page',
+      index: 0,
+      props: { showBreadcrumbs: true }
+    },
     { type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs: true } }
   );
   return { state: s, home };
@@ -47,9 +59,15 @@ describe('the trail a page shows its visitors', () => {
       { name: 'Systems', route: '/systems/' },
       { name: 'Flight control', route: '/systems/flight-control/' }
     ]);
-    expect(graphTrail(state, { kind: 'page', pageId: 'pg_flight' })).toEqual(shown.map((step) => [step.name, `https://example.com/studio${step.route}`]));
+    expect(graphTrail(state, { kind: 'page', pageId: 'pg_flight' })).toEqual(
+      shown.map((step) => [step.name, `https://example.com/studio${step.route}`])
+    );
     // Every page above, nearest last, however the pages are ordered on the site.
-    const deep = run(state, { type: 'page.create', pageId: 'pg_auto', title: 'Autopilot', route: '/systems/flight-control/autopilot/' }, { type: 'page.reorder', pageIds: ['pg_auto', 'pg_flight', ...state.site.pageOrder.filter((id) => id !== 'pg_flight')] });
+    const deep = run(
+      state,
+      { type: 'page.create', pageId: 'pg_auto', title: 'Autopilot', route: '/systems/flight-control/autopilot/' },
+      { type: 'page.reorder', pageIds: ['pg_auto', 'pg_flight', ...state.site.pageOrder.filter((id) => id !== 'pg_flight')] }
+    );
     const steps = documentTrail(deep, { kind: 'page', pageId: 'pg_auto' });
     expect(steps).toEqual([
       { name: 'Home', route: '/' },
@@ -57,7 +75,9 @@ describe('the trail a page shows its visitors', () => {
       { name: 'Flight control', route: '/systems/flight-control/' },
       { name: 'Autopilot', route: '/systems/flight-control/autopilot/' }
     ]);
-    expect(graphTrail(deep, { kind: 'page', pageId: 'pg_auto' })).toEqual(steps.map((step) => [step.name, `https://example.com/studio${step.route}`]));
+    expect(graphTrail(deep, { kind: 'page', pageId: 'pg_auto' })).toEqual(
+      steps.map((step) => [step.name, `https://example.com/studio${step.route}`])
+    );
     // An entry goes through its collection's index, as its BreadcrumbList does.
     const post = documentTrail(state, SPRING);
     expect(post.map((step) => step.route)).toEqual(['/', '/blog/', '/blog/spring-pottery-classes/']);
@@ -67,7 +87,11 @@ describe('the trail a page shows its visitors', () => {
   it('works without a public URL, where the page has no structured data at all', () => {
     const s = withoutPublicUrl(nested().state);
     expect(buildSeoGraph(s, createSeoResolver(s), { kind: 'page', pageId: 'pg_flight' })).toBeNull();
-    expect(documentTrail(s, { kind: 'page', pageId: 'pg_flight' }).map((step) => step.route)).toEqual(['/', '/systems/', '/systems/flight-control/']);
+    expect(documentTrail(s, { kind: 'page', pageId: 'pg_flight' }).map((step) => step.route)).toEqual([
+      '/',
+      '/systems/',
+      '/systems/flight-control/'
+    ]);
   });
 
   it('heads a page in another language with the Home page in that language, even without a public URL', () => {
@@ -90,7 +114,11 @@ describe('the trail a page shows its visitors', () => {
   it('is empty on Home, and on a translated Home, which have nowhere above them', () => {
     const { state, home } = nested();
     expect(documentTrail(state, { kind: 'page', pageId: home })).toEqual([]);
-    const s = run(state, { type: 'page.create', pageId: 'pg_fr', title: 'Accueil', route: '/fr/' }, { type: 'page.update', pageId: 'pg_fr', language: 'fr', linkTranslationTo: home });
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_fr', title: 'Accueil', route: '/fr/' },
+      { type: 'page.update', pageId: 'pg_fr', language: 'fr', linkTranslationTo: home }
+    );
     expect(documentTrail(s, { kind: 'page', pageId: 'pg_fr' })).toEqual([]);
   });
 
@@ -98,7 +126,11 @@ describe('the trail a page shows its visitors', () => {
     const s = run(nested().state, { type: 'page.update', pageId: 'pg_systems', draft: true });
     expect(documentTrail(s, { kind: 'page', pageId: 'pg_flight' }).map((step) => step.route)).toEqual(['/', '/systems/flight-control/']);
     const drafted = run(nested().state, { type: 'page.update', pageId: 'pg_flight', draft: true });
-    expect(documentTrail(drafted, { kind: 'page', pageId: 'pg_flight' }).map((step) => step.route)).toEqual(['/', '/systems/', '/systems/flight-control/']);
+    expect(documentTrail(drafted, { kind: 'page', pageId: 'pg_flight' }).map((step) => step.route)).toEqual([
+      '/',
+      '/systems/',
+      '/systems/flight-control/'
+    ]);
   });
 
   it('is handed down by the page that shows a breadcrumb, and by no other', () => {
@@ -107,12 +139,20 @@ describe('the trail a page shows its visitors', () => {
     const flight = generatePage(state, state.pages.pg_flight, {});
     expect(hands(flight)).toBe(true);
     expect(flight).toContain(`import { setContext as so_setContext } from 'svelte';`);
-    expect(flight).toContain(`so_setContext("siteorigin:breadcrumb", [{"name":"Home","route":"/"},{"name":"Systems","route":"/systems/"},{"name":"Flight control","route":"/systems/flight-control/"}]);`);
+    expect(flight).toContain(
+      `so_setContext("siteorigin:breadcrumb", [{"name":"Home","route":"/"},{"name":"Systems","route":"/systems/"},{"name":"Flight control","route":"/systems/flight-control/"}]);`
+    );
     // Home has no trail to hand down; Services shows no Page introduction.
     expect(hands(generatePage(state, state.pages[home], {}))).toBe(false);
     expect(hands(generatePage(state, state.pages.pg_services, {}))).toBe(false);
     // A Page introduction with its breadcrumb switched off needs no trail; one whose switch a design or state sets may.
-    const off = run(state, { type: 'instance.setProp', owner: { kind: 'page', id: 'pg_flight' }, nodeId: state.pages.pg_flight.rootIds[0], prop: 'showBreadcrumbs', value: false });
+    const off = run(state, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: 'pg_flight' },
+      nodeId: state.pages.pg_flight.rootIds[0],
+      prop: 'showBreadcrumbs',
+      value: false
+    });
     expect(hands(generatePage(off, off.pages.pg_flight, {}))).toBe(false);
     const bound = structuredClone(state);
     (bound.pages.pg_flight.nodes[bound.pages.pg_flight.rootIds[0]] as InstanceNode).props.showBreadcrumbs = { $state: 'crumbs' } as never;
@@ -128,15 +168,25 @@ describe('the trail a page shows its visitors', () => {
     expect(plain).not.toContain('so_setContext');
     const template = state.collections.posts.settings.template;
     expect(template).toBeTruthy();
-    const s = run(state, { type: 'node.insert', owner: { kind: 'template', id: 'posts' }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs: true } });
-    expect(generateEntry(s, 'posts', 'en_spring')).toContain(`so_setContext("siteorigin:breadcrumb", [{"name":"Home","route":"/"},{"name":"Posts","route":"/blog/"},{"name":"Spring pottery classes","route":"/blog/spring-pottery-classes/"}]);`);
+    const s = run(state, {
+      type: 'node.insert',
+      owner: { kind: 'template', id: 'posts' },
+      componentId: 'intro.page',
+      index: 0,
+      props: { showBreadcrumbs: true }
+    });
+    expect(generateEntry(s, 'posts', 'en_spring')).toContain(
+      `so_setContext("siteorigin:breadcrumb", [{"name":"Home","route":"/"},{"name":"Posts","route":"/blog/"},{"name":"Spring pottery classes","route":"/blog/spring-pottery-classes/"}]);`
+    );
   });
 
   it('is handed to a placement shown on its own, as Component Studio shows a placement of the page', () => {
     const { state } = nested();
     const node = state.pages.pg_flight.nodes[state.pages.pg_flight.rootIds[0]] as InstanceNode;
     const placed = generateIsolatedInstance(state, 'src/routes/preview/+page.svelte', node, 'page:pg_flight', 'pg_flight');
-    expect(placed).toContain(`so_setContext("siteorigin:breadcrumb", [{"name":"Home","route":"/"},{"name":"Systems","route":"/systems/"},{"name":"Flight control","route":"/systems/flight-control/"}]);`);
+    expect(placed).toContain(
+      `so_setContext("siteorigin:breadcrumb", [{"name":"Home","route":"/"},{"name":"Systems","route":"/systems/"},{"name":"Flight control","route":"/systems/flight-control/"}]);`
+    );
     // A sample with no page to stand on shows none.
     expect(generateIsolatedInstance(state, 'src/routes/preview/+page.svelte', node, 'page:pg_flight')).not.toContain('so_setContext');
   });
@@ -147,7 +197,11 @@ describe('the header’s search link', () => {
     const { state } = nested();
     expect(searchPageRoute(state)).toBeNull();
     expect(generateVisitorTextJs(state)).toContain('const SEARCH = null;');
-    const s = run(state, { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' }, { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 });
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' },
+      { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 }
+    );
     expect(searchPageRoute(s)).toBe('/search/');
     expect(searchPageRoute(withoutPublicUrl(s))).toBe('/search/');
     expect(generateVisitorTextJs(withoutPublicUrl(s))).toContain('const SEARCH = "/search/";');
@@ -166,6 +220,10 @@ describe('the header’s search link', () => {
     );
     expect(searchPageRoute(s)).toBe('/search/');
     expect(searchPageRoute(run(s, { type: 'page.update', pageId: 'pg_search', draft: true }))).toBe('/find/');
-    expect(searchPageRoute(run(s, { type: 'page.update', pageId: 'pg_search', draft: true }, { type: 'page.update', pageId: 'pg_find', draft: true }))).toBeNull();
+    expect(
+      searchPageRoute(
+        run(s, { type: 'page.update', pageId: 'pg_search', draft: true }, { type: 'page.update', pageId: 'pg_find', draft: true })
+      )
+    ).toBeNull();
   });
 });

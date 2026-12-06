@@ -35,11 +35,13 @@ export const PRIVATE_TOKEN_VARIABLE = 'SHOPIFY_STOREFRONT_PRIVATE_TOKEN';
 export const STOREFRONT_TEXT_PREFIX = 'store';
 
 const NOTE = '// Written by SiteOrigin Builder for the site’s Shopify storefront. Edits are replaced the next time the site is saved.\n';
-const PAGE_NOTE = '<!-- Written by SiteOrigin Builder for the site’s Shopify storefront. Edits are replaced the next time the site is saved. -->\n';
+const PAGE_NOTE =
+  '<!-- Written by SiteOrigin Builder for the site’s Shopify storefront. Edits are replaced the next time the site is saved. -->\n';
 const js = (v: string) => JSON.stringify(v);
 
 /** Whether the website lists its storefront for search engines: it has a public address and is not hidden from them. */
-export const listsStorefront = (state: Pick<ProjectState, 'site'>): boolean => hasStorefront(state.site) && !!publicUrl(state.site) && !siteNoindex(state.site);
+export const listsStorefront = (state: Pick<ProjectState, 'site'>): boolean =>
+  hasStorefront(state.site) && !!publicUrl(state.site) && !siteNoindex(state.site);
 
 /** The connection and the site as every storefront page reads them: nothing in it is secret. */
 function config(state: ProjectState, image: string | null, ownShop: boolean): string {
@@ -456,9 +458,10 @@ export const CATALOG = typeof __SO_CATALOG__ === 'undefined' ? { products: [], c
 const SITEMAP_LIMIT = 10000;
 
 /** The sitemap's route: written once when a static website is built, and answered as the store is now by a server. */
-const sitemapRoute = (node: boolean) => `${NOTE}${
-  node
-    ? `import { SITE } from 'LIB/config.js';
+const sitemapRoute = (node: boolean) =>
+  `${NOTE}${
+    node
+      ? `import { SITE } from 'LIB/config.js';
 import { storefrontSitemap } from 'LIB/pages';
 import { handles } from 'LIB/storefront.server.js';
 
@@ -469,7 +472,7 @@ export async function GET(event) {
 	return new Response(storefrontSitemap(SITE.url, listed, SITE), { headers: { 'content-type': 'application/xml', 'cache-control': 'private, no-cache' } });
 }
 `
-    : `import { SITE } from 'LIB/config.js';
+      : `import { SITE } from 'LIB/config.js';
 import { CATALOG } from 'LIB/catalog.server.js';
 import { storefrontSitemap } from 'LIB/pages';
 
@@ -478,7 +481,7 @@ export const prerender = true;
 // The products and collections this build made pages of.
 export const GET = () => new Response(storefrontSitemap(SITE.url, CATALOG, SITE), { headers: { 'content-type': 'application/xml' } });
 `
-}`;
+  }`;
 
 // The cart page at /cart/ is ./shopify-cart's.
 type RouteKind = CatalogueKind | 'shop' | 'search';
@@ -492,7 +495,9 @@ const ROUTES: ReadonlyArray<{ kind: RouteKind; dir: string }> = [
  * Whether a route file is one the storefront wrote (its note says so, whatever else was edited) or imports its library,
  * which goes when the store does or the site is built another way.
  */
-export const importsStorefront = (path: string, text: string): boolean => /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) && (text.includes('lib/siteorigin/storefront/') || text.includes('for the site’s Shopify storefront'));
+export const importsStorefront = (path: string, text: string): boolean =>
+  /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) &&
+  (text.includes('lib/siteorigin/storefront/') || text.includes('for the site’s Shopify storefront'));
 
 const routePage = (kind: RouteKind, node: boolean) =>
   node
@@ -531,11 +536,22 @@ export const GET = async (event) => json(await built(${js(kind)}, event));
 `;
 
 function routeModules(kind: RouteKind, node: boolean): Array<[file: string, source: string]> {
-  if (node) return [['+page.server.js', `${NOTE}import { page } from 'LIB/storefront.server.js';\n\nexport const prerender = false;\n\nexport const load = (event) => page(${js(kind)}, event);\n`]];
-  const out: Array<[string, string]> = [['+page.js', `${NOTE}import { page } from 'LIB/ask.js';\n\nexport const load = (event) => page(${js(kind)}, event);\n`]];
+  if (node)
+    return [
+      [
+        '+page.server.js',
+        `${NOTE}import { page } from 'LIB/storefront.server.js';\n\nexport const prerender = false;\n\nexport const load = (event) => page(${js(kind)}, event);\n`
+      ]
+    ];
+  const out: Array<[string, string]> = [
+    ['+page.js', `${NOTE}import { page } from 'LIB/ask.js';\n\nexport const load = (event) => page(${js(kind)}, event);\n`]
+  ];
   if (kind === 'product' || kind === 'collection') {
     // The handles are the build's alone: in a module of their own, they are never sent to a browser.
-    out.push(['+page.server.js', `${NOTE}import { CATALOG } from 'LIB/catalog.server.js';\n\n// The pages this build makes.\nexport const prerender = true;\n\nexport const entries = () => CATALOG.${kind}s.map((handle) => ({ handle }));\n`]);
+    out.push([
+      '+page.server.js',
+      `${NOTE}import { CATALOG } from 'LIB/catalog.server.js';\n\n// The pages this build makes.\nexport const prerender = true;\n\nexport const entries = () => CATALOG.${kind}s.map((handle) => ({ handle }));\n`
+    ]);
     out.push([`${BUILT_FILE}/+server.js`, builtRoute(kind)]);
   }
   return out;
@@ -555,18 +571,30 @@ export interface StorefrontParts {
 }
 
 /** A route's file with its imports of the storefront's library (`LIB/`) written from where it is. */
-const fromRoute = (dir: string, source: string) => source.replaceAll("'LIB/", `'${'../'.repeat(dir.split('/').length - 1)}lib/siteorigin/storefront/`);
+const fromRoute = (dir: string, source: string) =>
+  source.replaceAll("'LIB/", `'${'../'.repeat(dir.split('/').length - 1)}lib/siteorigin/storefront/`);
 
 /** The storefront's library and routes, by project path. A page the site already has at /shop/ or /search/ stands. */
-export function addStorefront(state: ProjectState, files: Map<string, string>, file: (key: string, make: (state: ProjectState) => string) => string, parts: StorefrontParts): void {
+export function addStorefront(
+  state: ProjectState,
+  files: Map<string, string>,
+  file: (key: string, make: (state: ProjectState) => string) => string,
+  parts: StorefrontParts
+): void {
   if (!hasStorefront(state.site)) return;
   const { node } = parts;
   for (const [name, source] of STOREFRONT_LIBRARY) files.set(`${STOREFRONT_DIR}/${name}`, NOTE + source);
   // Part of what the kept text is kept under: it depends on a page, and not on the site's settings alone.
   const ownShop = files.has(parts.pageFile(STOREFRONT_PAGES.shop));
-  files.set(`${STOREFRONT_DIR}/config.js`, file(ownShop ? 'storefront-config-own-shop' : 'storefront-config', (s) => config(s, parts.image(s), ownShop)));
+  files.set(
+    `${STOREFRONT_DIR}/config.js`,
+    file(ownShop ? 'storefront-config-own-shop' : 'storefront-config', (s) => config(s, parts.image(s), ownShop))
+  );
   files.set(`${STOREFRONT_DIR}/Head.svelte`, HEAD_SVELTE);
-  files.set(`${STOREFRONT_DIR}/StorefrontPage.svelte`, pageSvelte(parts.template(storefrontTemplate(state, 'product')), parts.template(storefrontTemplate(state, 'collection'))));
+  files.set(
+    `${STOREFRONT_DIR}/StorefrontPage.svelte`,
+    pageSvelte(parts.template(storefrontTemplate(state, 'product')), parts.template(storefrontTemplate(state, 'collection')))
+  );
   if (node) files.set(`${STOREFRONT_DIR}/storefront.server.js`, SERVER_JS);
   else {
     files.set(`${STOREFRONT_DIR}/ask.js`, ASK_JS);
@@ -574,11 +602,13 @@ export function addStorefront(state: ProjectState, files: Map<string, string>, f
   }
   for (const { kind, dir } of ROUTES) {
     if (kind in STOREFRONT_PAGES && files.has(parts.pageFile(STOREFRONT_PAGES[kind as keyof typeof STOREFRONT_PAGES]))) continue;
-    const route = (name: string, source: string) => files.set(`${dir}/${name}`, fromRoute(`${dir}/${name}`.replace(/\/[^/]+$/, ''), source));
+    const route = (name: string, source: string) =>
+      files.set(`${dir}/${name}`, fromRoute(`${dir}/${name}`.replace(/\/[^/]+$/, ''), source));
     route('+page.svelte', routePage(kind, node));
     for (const [name, source] of routeModules(kind, node)) route(name, source);
   }
-  if (listsStorefront(state)) files.set(`src/routes/${STOREFRONT_SITEMAP}/+server.js`, fromRoute(`src/routes/${STOREFRONT_SITEMAP}`, sitemapRoute(node)));
+  if (listsStorefront(state))
+    files.set(`src/routes/${STOREFRONT_SITEMAP}/+server.js`, fromRoute(`src/routes/${STOREFRONT_SITEMAP}`, sitemapRoute(node)));
 }
 
 /**
@@ -588,5 +618,14 @@ export function addStorefront(state: ProjectState, files: Map<string, string>, f
 export function storefrontPaths(state: ProjectState): { storefront?: object } {
   const { shopify, storefront } = state.site;
   if (!hasStorefront(state.site) || !shopify) return {};
-  return { storefront: storefront?.prerender === false ? {} : { endpoint: storefrontEndpoint(shopify), ...(shopify.publicToken ? { token: shopify.publicToken } : {}), ...(shopify.market ? { market: shopify.market } : {}) } };
+  return {
+    storefront:
+      storefront?.prerender === false
+        ? {}
+        : {
+            endpoint: storefrontEndpoint(shopify),
+            ...(shopify.publicToken ? { token: shopify.publicToken } : {}),
+            ...(shopify.market ? { market: shopify.market } : {})
+          }
+  };
 }

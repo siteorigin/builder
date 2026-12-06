@@ -39,7 +39,8 @@ export function rightRailIds(s: RailState): RightRailId[] {
 }
 
 /** Whether a rail button is pressed: its panel is what the right side shows, one of them at a time (#3008), the AI first. */
-export const rightRailPressed = (s: RailState, id: RightRailId): boolean => (id === 'ai' ? aiShown(s) : !aiShown(s) && shownDockView(s) === id);
+export const rightRailPressed = (s: RailState, id: RightRailId): boolean =>
+  id === 'ai' ? aiShown(s) : !aiShown(s) && shownDockView(s) === id;
 
 /**
  * What pressing a rail button asks for: the panel it shows is hidden, and a hidden one shown in place of the one showing
@@ -74,7 +75,8 @@ export function canvasPickPanel(s: Pick<State, 'rightTab'>): Partial<State> | nu
  * narrow window, and nothing has shown or hidden the right side since (#3765, store dockAwaitsPick). Not a right-click,
  * whose menu the narrower canvas would move the page out from under.
  */
-export const pickOpensDock = (s: Pick<State, 'aiOpen' | 'dockOpen' | 'dockAwaitsPick'>): boolean => s.dockAwaitsPick && !s.dockOpen && !s.aiOpen;
+export const pickOpensDock = (s: Pick<State, 'aiOpen' | 'dockOpen' | 'dockAwaitsPick'>): boolean =>
+  s.dockAwaitsPick && !s.dockOpen && !s.aiOpen;
 
 /** What the pick that brings the right panel forward asks (pickOpensDock). */
 export const PICK_OPENS_DOCK = { rightTab: 'inspect', dockOpen: true } as const satisfies Partial<State>;
@@ -122,7 +124,9 @@ export function doubleClickPanel(s: RailState & Pick<State, 'dockAwaitsPick'>): 
  * the conversation set aside by allowing it (#2787) or a design open (#1961). A guest's AI keeps its own target
  * (RemoteChat), so a guest's button always stays.
  */
-export const aiAimedAtSelection = (s: RailState & Pick<State, 'selection' | 'chatMode' | 'chatContextEnabled' | 'conversation' | 'chatSetAside' | 'chatTargetSite'>): boolean =>
+export const aiAimedAtSelection = (
+  s: RailState & Pick<State, 'selection' | 'chatMode' | 'chatContextEnabled' | 'conversation' | 'chatSetAside' | 'chatTargetSite'>
+): boolean =>
   aiShown(s) &&
   !isRemoteShell(s) &&
   !!s.selection &&

@@ -17,7 +17,12 @@ import { isRemoteShell } from './remote-session';
 import { activeWorkspace } from './workspace';
 import { postShown } from './posts';
 
-const GONE: Record<ProjectTaskTarget['kind'], string> = { page: 'Page removed', section: 'Section removed', entry: 'Entry removed', site: '' };
+const GONE: Record<ProjectTaskTarget['kind'], string> = {
+  page: 'Page removed',
+  section: 'Section removed',
+  entry: 'Entry removed',
+  site: ''
+};
 const GONE_TOAST: Record<ProjectTaskTarget['kind'], string> = {
   page: 'That page is no longer on the site.',
   section: 'That section is no longer on its page.',
@@ -105,7 +110,12 @@ export interface TaskLinkChoice {
  * selection is in on it; then every other page and collection entry of the project, and each site setting a task can
  * lead to. These need no open page, so a task is linked from the Content list, the SEO view or Component Studio too.
  */
-export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoice[]; entries: Array<{ heading: string; choices: TaskLinkChoice[] }>; site: TaskLinkChoice[] } {
+export function taskLinkChoices(): {
+  here: TaskLinkChoice[];
+  pages: TaskLinkChoice[];
+  entries: Array<{ heading: string; choices: TaskLinkChoice[] }>;
+  site: TaskLinkChoice[];
+} {
   const s = getState();
   const state = s.snapshot?.state;
   const here: TaskLinkChoice[] = [];
@@ -115,8 +125,16 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoi
     // to another post or a page), as the toolbar names it.
     const shown = workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, s.post, s.postPreviewAt) : null;
     const post = shown?.kind === 'post' && shown.ref ? findEntry(state, shown.ref.entryId) : undefined;
-    if (post) here.push({ label: `This entry: ${post.entry.title?.trim() || 'Untitled entry'}`, target: { kind: 'entry', entryId: post.entry.id } });
-    else if (shown?.kind === 'page' && Object.hasOwn(state.pages, shown.pageId)) here.push({ label: `This page: ${state.pages[shown.pageId].title?.trim() || 'Untitled page'}`, target: { kind: 'page', pageId: shown.pageId } });
+    if (post)
+      here.push({
+        label: `This entry: ${post.entry.title?.trim() || 'Untitled entry'}`,
+        target: { kind: 'entry', entryId: post.entry.id }
+      });
+    else if (shown?.kind === 'page' && Object.hasOwn(state.pages, shown.pageId))
+      here.push({
+        label: `This page: ${state.pages[shown.pageId].title?.trim() || 'Untitled page'}`,
+        target: { kind: 'page', pageId: shown.pageId }
+      });
     else if (workspace === null && !s.definitionMode && !s.templateMode && s.pageId && Object.hasOwn(state.pages, s.pageId)) {
       const page = state.pages[s.pageId];
       here.push({ label: `This page: ${page.title?.trim() || 'Untitled page'}`, target: { kind: 'page', pageId: s.pageId } });
@@ -124,7 +142,11 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoi
       if (sel && sel.owner.kind === 'page' && sel.owner.id === s.pageId) {
         // A part inside a placed component is in the section its placement is in.
         const nodeId = sectionOf(state, s.pageId, sel.instancePath[0] ?? sel.nodeId);
-        if (nodeId) here.push({ label: `Selected section: ${displayName(state, page.nodes[nodeId])}`, target: { kind: 'section', pageId: s.pageId, nodeId } });
+        if (nodeId)
+          here.push({
+            label: `Selected section: ${displayName(state, page.nodes[nodeId])}`,
+            target: { kind: 'section', pageId: s.pageId, nodeId }
+          });
       }
     }
   }
@@ -135,18 +157,27 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; pages: TaskLinkChoi
     for (const id of state.site.pageOrder) {
       if (!Object.hasOwn(state.pages, id)) continue;
       const target = { kind: 'page' as const, pageId: id };
-      if (!taken.has(JSON.stringify(target))) pages.push({ label: titled(state.pages[id].title) || 'Untitled page', hint: typeof state.pages[id].route === 'string' ? state.pages[id].route : undefined, target });
+      if (!taken.has(JSON.stringify(target)))
+        pages.push({
+          label: titled(state.pages[id].title) || 'Untitled page',
+          hint: typeof state.pages[id].route === 'string' ? state.pages[id].route : undefined,
+          target
+        });
     }
     for (const c of Object.values(state.collections ?? {})) {
       const choices: TaskLinkChoice[] = [];
       for (const e of orderedEntries(c)) {
         const target = { kind: 'entry' as const, entryId: e.id };
-        if (!taken.has(JSON.stringify(target))) choices.push({ label: titled(e.title) || 'Untitled entry', hint: typeof e.slug === 'string' ? e.slug : undefined, target });
+        if (!taken.has(JSON.stringify(target)))
+          choices.push({ label: titled(e.title) || 'Untitled entry', hint: typeof e.slug === 'string' ? e.slug : undefined, target });
       }
       if (choices.length) entries.push({ heading: c.settings.name?.trim() || 'Entries', choices });
     }
   }
-  const site = (Object.entries(TASK_SITE_FIELDS) as Array<[TaskSiteField, string]>).map(([field, label]) => ({ label, target: { kind: 'site' as const, field } }));
+  const site = (Object.entries(TASK_SITE_FIELDS) as Array<[TaskSiteField, string]>).map(([field, label]) => ({
+    label,
+    target: { kind: 'site' as const, field }
+  }));
   return { here, pages, entries, site };
 }
 
@@ -176,7 +207,11 @@ export function taskGroups(items: readonly ProjectTask[]): { open: ProjectTask[]
  */
 export function taskLanes(items: readonly ProjectTask[], ai = true): { next: ProjectTask[]; todo: ProjectTask[]; done: ProjectTask[] } {
   const open = items.filter((t) => !t.done);
-  return { next: ai ? open.filter((t) => t.queued) : [], todo: ai ? open.filter((t) => !t.queued) : open, done: items.filter((t) => t.done) };
+  return {
+    next: ai ? open.filter((t) => t.queued) : [],
+    todo: ai ? open.filter((t) => !t.queued) : open,
+    done: items.filter((t) => t.done)
+  };
 }
 
 /** The most lined-up tasks one request hands the AI: the rest wait for the next. */
@@ -193,10 +228,18 @@ export const AI_BATCH_MAX = 10;
 export function queuedTasksHandoff(state: ProjectState, tasks: readonly ProjectTask[]): SeoHandoff | null {
   const batch = tasks.filter((t) => !t.done).slice(0, AI_BATCH_MAX);
   if (!batch.length) return null;
-  const quote = (text: string) => `“${text.replace(/[“”]/g, '"').replace(/[\r\n]+/g, ' ').trim()}”`;
+  const quote = (text: string) =>
+    `“${text
+      .replace(/[“”]/g, '"')
+      .replace(/[\r\n]+/g, ' ')
+      .trim()}”`;
   const lines = batch.map((t, i) => {
     const link = t.target ? taskTargetLabel(state, t.target) : null;
-    const where = link ? (link.gone ? ' (its link has gone)' : ` — linked to ${t.target!.kind === 'site' ? `the ${link.text} setting` : quote(link.text)}`) : '';
+    const where = link
+      ? link.gone
+        ? ' (its link has gone)'
+        : ` — linked to ${t.target!.kind === 'site' ? `the ${link.text} setting` : quote(link.text)}`
+      : '';
     const note = t.note ? `\n   Note: ${quote(t.note)}` : '';
     return `${i + 1}. ${quote(t.title)}${where}${note}`;
   });

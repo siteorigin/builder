@@ -23,8 +23,31 @@ import { ImageBrowser } from './image-browser';
 export type PlainImage = 'favicon' | 'social' | 'logo' | 'featured';
 
 /** The picker for a site image: the image editor's thumbnail, search, import and keyboard grid, with None as Remove. */
-export function SiteImageField({ value, onChange, state, title, plain, describedBy }: { value: string | null | undefined; onChange: (assetId: string | null) => void; state: ProjectState; title: string; plain: PlainImage; /** The ID of its guidance, read with the card's name. */ describedBy?: string }) {
-  return <ImageEditor value={{ assetId: value ?? null, alt: '' }} onChange={(v) => onChange(v.assetId ?? null)} state={state} title={title} plain={plain} describedBy={describedBy} />;
+export function SiteImageField({
+  value,
+  onChange,
+  state,
+  title,
+  plain,
+  describedBy
+}: {
+  value: string | null | undefined;
+  onChange: (assetId: string | null) => void;
+  state: ProjectState;
+  title: string;
+  plain: PlainImage;
+  /** The ID of its guidance, read with the card's name. */ describedBy?: string;
+}) {
+  return (
+    <ImageEditor
+      value={{ assetId: value ?? null, alt: '' }}
+      onChange={(v) => onChange(v.assetId ?? null)}
+      state={state}
+      title={title}
+      plain={plain}
+      describedBy={describedBy}
+    />
+  );
 }
 
 /** Images whose description was kept from the picture they replaced and not yet checked, by field, image and
@@ -32,7 +55,8 @@ export function SiteImageField({ value, onChange, state, title, plain, described
  *  changed, and belongs to the one field it was raised in. */
 const carriedDescriptions = new Set<string>();
 
-const carryKey = (x: ImageValue | null | undefined, project: string | undefined, field: string) => (x?.assetId ? `${project ?? ''}\u0000${field}\u0000${x.assetId}\u0000${x.alt}` : '');
+const carryKey = (x: ImageValue | null | undefined, project: string | undefined, field: string) =>
+  x?.assetId ? `${project ?? ''}\u0000${field}\u0000${x.assetId}\u0000${x.alt}` : '';
 
 /**
  * Image editor: one card holding the picture, its description and whether it is decorative. `title` puts the
@@ -43,12 +67,37 @@ const carryKey = (x: ImageValue | null | undefined, project: string | undefined,
  * imported and used. The rule the pickers share: a tall grid that commits on one click opens in a popover (icons, one
  * image); a short list (a page) or a choice that is reviewed before it is added (a gallery's images) opens in the flow.
  */
-export function ImageEditor({ value, onChange, state, title, plain, picture, mark, info, describedBy, copyOnly }: { value: ImageValue; onChange: (v: ImageValue) => void; state: ProjectState; title?: string; plain?: PlainImage; picture?: PictureStandIn; /** Said after the title (that the component requires a picture). */ mark?: ReactNode; /** The picture's explanation, behind an info button beside the title (see InfoTip). */ info?: ReactNode; describedBy?: string; /** For a live session's copy editor (#1318): a picture already set is replaced from the library and described, and nothing more. */ copyOnly?: boolean }) {
+export function ImageEditor({
+  value,
+  onChange,
+  state,
+  title,
+  plain,
+  picture,
+  mark,
+  info,
+  describedBy,
+  copyOnly
+}: {
+  value: ImageValue;
+  onChange: (v: ImageValue) => void;
+  state: ProjectState;
+  title?: string;
+  plain?: PlainImage;
+  picture?: PictureStandIn;
+  /** Said after the title (that the component requires a picture). */ mark?: ReactNode;
+  /** The picture's explanation, behind an info button beside the title (see InfoTip). */ info?: ReactNode;
+  describedBy?: string;
+  /** For a live session's copy editor (#1318): a picture already set is replaced from the library and described, and nothing more. */ copyOnly?: boolean;
+}) {
   const runtime = useStore((s) => s.runtime);
   // Locked (a copy editor's editing paused): nothing is chosen, and the description is read-only.
   const locked = useLockedFields();
   // A copy editor replaces a picture set already and never adds one where there is none: that changes the layout.
-  const choosable = !locked && (!copyOnly || !!(value?.assetId && Object.hasOwn(state.assets.assets, value.assetId) && state.assets.assets[value.assetId].kind === 'image'));
+  const choosable =
+    !locked &&
+    (!copyOnly ||
+      !!(value?.assetId && Object.hasOwn(state.assets.assets, value.assetId) && state.assets.assets[value.assetId].kind === 'image'));
   // The project as this editor shows it: an import checks its placement against it.
   const snapshot = useStore((s) => s.snapshot);
   const altId = useId();
@@ -86,7 +135,10 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
     // A site image carries no description, and must never clear the flag another field has for the same picture.
     if (plain) return;
     const k = carryKey(of, project, field);
-    if (on && !of.decorative && !carriedDescriptions.has(k)) setCarriedSaid((s) => announcementText('The description was kept from the previous image. Check it still describes this one.', s.count) ?? s);
+    if (on && !of.decorative && !carriedDescriptions.has(k))
+      setCarriedSaid(
+        (s) => announcementText('The description was kept from the previous image. Check it still describes this one.', s.count) ?? s
+      );
     if (!k) return;
     if (on) carriedDescriptions.add(k);
     else carriedDescriptions.delete(k);
@@ -146,7 +198,11 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
         base: snapshot,
         // On screen: mounted, and not in a dock tab that is hidden (AI, Site styles) or a closed disclosure (a post's
         // details), which can still give an offset parent.
-        shown: () => alive.current && !!chooseBtn.current?.isConnected && chooseBtn.current.offsetParent !== null && chooseBtn.current.checkVisibility(),
+        shown: () =>
+          alive.current &&
+          !!chooseBtn.current?.isConnected &&
+          chooseBtn.current.offsetParent !== null &&
+          chooseBtn.current.checkVisibility(),
         holds: (a) => a.id === start.assetId,
         place: (a) => {
           // The same picture again: the field is checked, not written.
@@ -196,15 +252,42 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
   // An image the field still names but Assets no longer has: said, and removable, rather than shown as empty.
   const gone = !!v.assetId && !asset;
   // The image a picture with none of its own stands for, while the library still has it.
-  const fallback = picture && !v.assetId && picture.inherited && Object.hasOwn(state.assets.assets, picture.inherited) && state.assets.assets[picture.inherited].kind === 'image' ? state.assets.assets[picture.inherited] : null;
+  const fallback =
+    picture &&
+    !v.assetId &&
+    picture.inherited &&
+    Object.hasOwn(state.assets.assets, picture.inherited) &&
+    state.assets.assets[picture.inherited].kind === 'image'
+      ? state.assets.assets[picture.inherited]
+      : null;
   const shownAsset = asset ?? fallback;
   // Files gone from the project folder while Assets still has the picture: the original (nothing to show), or only
   // some of its smaller copies (the picture still shows, and the site would lose sizes).
   const damage = shownAsset ? snapshot?.missingAssets.find((m) => m.assetId === shownAsset.id) : undefined;
   const fileGone = !!damage?.original;
   const copiesDamaged = !!damage && copiesWrong(damage) === 'damaged';
-  const status = gone ? (named ? 'Not an image' : 'Missing') : damage ? (fileGone ? 'Missing' : copiesDamaged ? 'Copy damaged' : 'Copy missing') : null;
-  const statusNote = gone ? (named ? 'Choose an image instead.' : 'Choose another image, or remove it.') : damage ? (fileGone ? 'Its file is not in the project folder.' : copiesDamaged ? 'Some of its smaller copies are damaged in the project folder.' : 'Some of its smaller copies are not in the project folder.') : null;
+  const status = gone
+    ? named
+      ? 'Not an image'
+      : 'Missing'
+    : damage
+      ? fileGone
+        ? 'Missing'
+        : copiesDamaged
+          ? 'Copy damaged'
+          : 'Copy missing'
+      : null;
+  const statusNote = gone
+    ? named
+      ? 'Choose an image instead.'
+      : 'Choose another image, or remove it.'
+    : damage
+      ? fileGone
+        ? 'Its file is not in the project folder.'
+        : copiesDamaged
+          ? 'Some of its smaller copies are damaged in the project folder.'
+          : 'Some of its smaller copies are not in the project folder.'
+      : null;
   // Remove takes its own button away: focus that was on it goes to the chooser once the image is gone.
   const removedAt = useRef(0);
   useEffect(() => {
@@ -216,7 +299,13 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
   }, [asset, v.assetId]);
   const thing = title ? title.toLowerCase() : 'image';
   const emptyName = picture?.none ?? 'No image chosen';
-  const name = shownAsset ? (labels(state, shownAsset.id) ?? shownAsset.name) : gone ? (named ? named.name : 'Removed from Assets') : emptyName;
+  const name = shownAsset
+    ? (labels(state, shownAsset.id) ?? shownAsset.name)
+    : gone
+      ? named
+        ? named.name
+        : 'Removed from Assets'
+      : emptyName;
   return (
     <div
       ref={card}
@@ -253,8 +342,26 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
       </span>
       <div className="insp-image-top">
         {/* A second way to open the library for a pointer; the button beside it is the one keyboard stop. */}
-        <div className={`insp-image-thumb${shownAsset && !fileGone ? '' : ' empty'}`} data-testid={plain ? `${plain}-preview` : undefined} aria-hidden="true" onClick={() => !importing && choosable && (browsing ? closeBrowser() : setBrowsing(true))}>
-          {shownAsset && devUrl && !fileGone ? <AssetImage key={missingKey(snapshot, shownAsset.id)} asset={shownAsset} devUrl={devUrl} cover={!fitFor(shownAsset).contain} className={fitFor(shownAsset).contain ? 'contain' : undefined} alt="" /> : gone || fileGone ? <ImageOff /> : <ImageIcon />}
+        <div
+          className={`insp-image-thumb${shownAsset && !fileGone ? '' : ' empty'}`}
+          data-testid={plain ? `${plain}-preview` : undefined}
+          aria-hidden="true"
+          onClick={() => !importing && choosable && (browsing ? closeBrowser() : setBrowsing(true))}
+        >
+          {shownAsset && devUrl && !fileGone ? (
+            <AssetImage
+              key={missingKey(snapshot, shownAsset.id)}
+              asset={shownAsset}
+              devUrl={devUrl}
+              cover={!fitFor(shownAsset).contain}
+              className={fitFor(shownAsset).contain ? 'contain' : undefined}
+              alt=""
+            />
+          ) : gone || fileGone ? (
+            <ImageOff />
+          ) : (
+            <ImageIcon />
+          )}
         </div>
         <div className="insp-image-body">
           <span className={`insp-image-name${shownAsset || gone ? '' : ' none'}`} id={`${titleId}-now`}>
@@ -353,7 +460,8 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
             )
           }
         >
-          <DraftInput prose
+          <DraftInput
+            prose
             id={altId}
             multiline
             rows={2}
@@ -391,7 +499,14 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
           It still fits
         </button>
       )}
-      {details && !copyOnly && <SwitchRow checked={!!v.decorative} onChange={(d) => onChange({ ...latest.current, decorative: d })} label="Decorative image" hint={v.decorative ? 'Screen readers skip it, so it needs no description.' : undefined} />}
+      {details && !copyOnly && (
+        <SwitchRow
+          checked={!!v.decorative}
+          onChange={(d) => onChange({ ...latest.current, decorative: d })}
+          label="Decorative image"
+          hint={v.decorative ? 'Screen readers skip it, so it needs no description.' : undefined}
+        />
+      )}
     </div>
   );
 }

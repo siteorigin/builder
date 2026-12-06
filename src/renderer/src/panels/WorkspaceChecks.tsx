@@ -17,7 +17,13 @@ import type { PreviewIssue } from './WorkspacePreview';
 /** A check's run as the main process sent it, or null for anything else. */
 const runOf = (r: unknown): ProjectCheckRun | null => {
   const v = r as ProjectCheckRun | null;
-  return v && typeof v.runId === 'string' && (v.task === 'svelte' || v.task === 'test') && Array.isArray(v.lines) && Array.isArray(v.problems) ? v : null;
+  return v &&
+    typeof v.runId === 'string' &&
+    (v.task === 'svelte' || v.task === 'test') &&
+    Array.isArray(v.lines) &&
+    Array.isArray(v.problems)
+    ? v
+    : null;
 };
 
 /** How often the preview log is read while it is on screen. */
@@ -42,7 +48,19 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * The checks stay with the workspace while put away (`shown` false), so a run that ends meanwhile is still told
  * (`onStatus`) and is there when they show again.
  */
-export function WorkspaceChecks({ shown, tab, onTab, opening, issues, onOpen, own, listed, dirty, changedAt, onStatus }: {
+export function WorkspaceChecks({
+  shown,
+  tab,
+  onTab,
+  opening,
+  issues,
+  onOpen,
+  own,
+  listed,
+  dirty,
+  changedAt,
+  onStatus
+}: {
   shown: boolean;
   tab: ChecksTab;
   onTab: (tab: ChecksTab) => void;
@@ -84,7 +102,8 @@ export function WorkspaceChecks({ shown, tab, onTab, opening, issues, onOpen, ow
   useEffect(() => {
     if (!opening) return;
     let current = true;
-    const take = (run: ProjectCheckRun) => setRuns((was) => (was[run.task] && was[run.task]!.startedAt > run.startedAt ? was : { ...was, [run.task]: run }));
+    const take = (run: ProjectCheckRun) =>
+      setRuns((was) => (was[run.task] && was[run.task]!.startedAt > run.startedAt ? was : { ...was, [run.task]: run }));
     void (async () => {
       let list: unknown;
       try {
@@ -150,7 +169,11 @@ export function WorkspaceChecks({ shown, tab, onTab, opening, issues, onOpen, ow
 
   /** A Svelte file the site makes from its pages: outside the project's own files, with the whole listing read, and no pack's component. */
   const made = (path?: string) =>
-    !!path && listed && path.endsWith('.svelte') && !own.has(path) && !Object.values(components ?? {}).some((d) => d.kind === 'code' && defFile(d) === path);
+    !!path &&
+    listed &&
+    path.endsWith('.svelte') &&
+    !own.has(path) &&
+    !Object.values(components ?? {}).some((d) => d.kind === 'code' && defFile(d) === path);
 
   const errors = issues.length + (runtime.state === 'error' ? 1 : 0);
   const failed = (r?: ProjectCheckRun) => r?.status === 'failed' || r?.status === 'timed-out';
@@ -163,10 +186,19 @@ export function WorkspaceChecks({ shown, tab, onTab, opening, issues, onOpen, ow
   const status = failing.join(', ');
   const told = useRef(onStatus);
   told.current = onStatus;
-  useEffect(() => told.current({ failing: failing.length, text: status ? status[0].toUpperCase() + status.slice(1) : '', announce }), [failing.length, status, announce]);
+  useEffect(
+    () => told.current({ failing: failing.length, text: status ? status[0].toUpperCase() + status.slice(1) : '', announce }),
+    [failing.length, status, announce]
+  );
   const when = { dirty, changedAt };
   return (
-    <section className={`cw-checks${held ? ' held' : ''}`} aria-label="Checks" hidden={!shown} ref={strip} style={held ? { height: held } : undefined}>
+    <section
+      className={`cw-checks${held ? ' held' : ''}`}
+      aria-label="Checks"
+      hidden={!shown}
+      ref={strip}
+      style={held ? { height: held } : undefined}
+    >
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
@@ -175,9 +207,45 @@ export function WorkspaceChecks({ shown, tab, onTab, opening, issues, onOpen, ow
         keepMounted
         panelClassName="cw-checks-panel"
         options={[
-          { value: 'svelte', label: 'Svelte check', icon: <RunMark run={runs.svelte} />, extra: <TabCount n={svelteCount} what="problem" />, panel: () => <SvelteCheck run={runs.svelte} refused={refused.svelte} when={when} onRun={() => void start('svelte')} onOpen={onOpen} fileFor={fileFor} made={made} /> },
-          { value: 'test', label: 'Tests', icon: <RunMark run={runs.test} />, panel: () => <TestRun run={runs.test} refused={refused.test} when={when} visible={shown && tab === 'test'} onRun={() => void start('test')} onStop={(run) => void stop(run)} /> },
-          { value: 'log', label: 'Preview log', icon: errors ? <CircleAlert className="cw-run-mark failed" aria-hidden="true" /> : undefined, extra: <TabCount n={errors} what="error" />, panel: () => <PreviewLog opening={opening} visible={shown && tab === 'log'} issues={issues} /> }
+          {
+            value: 'svelte',
+            label: 'Svelte check',
+            icon: <RunMark run={runs.svelte} />,
+            extra: <TabCount n={svelteCount} what="problem" />,
+            panel: () => (
+              <SvelteCheck
+                run={runs.svelte}
+                refused={refused.svelte}
+                when={when}
+                onRun={() => void start('svelte')}
+                onOpen={onOpen}
+                fileFor={fileFor}
+                made={made}
+              />
+            )
+          },
+          {
+            value: 'test',
+            label: 'Tests',
+            icon: <RunMark run={runs.test} />,
+            panel: () => (
+              <TestRun
+                run={runs.test}
+                refused={refused.test}
+                when={when}
+                visible={shown && tab === 'test'}
+                onRun={() => void start('test')}
+                onStop={(run) => void stop(run)}
+              />
+            )
+          },
+          {
+            value: 'log',
+            label: 'Preview log',
+            icon: errors ? <CircleAlert className="cw-run-mark failed" aria-hidden="true" /> : undefined,
+            extra: <TabCount n={errors} what="error" />,
+            panel: () => <PreviewLog opening={opening} visible={shown && tab === 'log'} issues={issues} />
+          }
         ]}
       />
     </section>
@@ -208,7 +276,16 @@ function RunMark({ run }: { run?: ProjectCheckRun }) {
       </>
     );
   const Icon = run.status === 'passed' ? CircleCheck : run.status === 'failed' || run.status === 'timed-out' ? CircleAlert : CircleSlash;
-  const word = run.status === 'passed' ? 'Passed' : run.status === 'failed' ? 'Failed' : run.status === 'timed-out' ? 'Timed out' : run.status === 'cancelled' ? 'Stopped' : 'Not run';
+  const word =
+    run.status === 'passed'
+      ? 'Passed'
+      : run.status === 'failed'
+        ? 'Failed'
+        : run.status === 'timed-out'
+          ? 'Timed out'
+          : run.status === 'cancelled'
+            ? 'Stopped'
+            : 'Not run';
   return (
     <>
       <Icon className={`cw-run-mark ${run.status}`} aria-hidden="true" />
@@ -242,7 +319,13 @@ function Summary({ run, refused, idle, when }: { run?: ProjectCheckRun; refused?
   const since = when.changedAt > run.startedAt ? ', before the files last changed' : when.dirty ? ', on the saved files' : '';
   return (
     <p className={`cw-check-summary ${run.status}`}>
-      {run.status === 'passed' ? <CircleCheck aria-hidden="true" /> : run.status === 'failed' || run.status === 'timed-out' ? <CircleAlert aria-hidden="true" /> : <CircleSlash aria-hidden="true" />}
+      {run.status === 'passed' ? (
+        <CircleCheck aria-hidden="true" />
+      ) : run.status === 'failed' || run.status === 'timed-out' ? (
+        <CircleAlert aria-hidden="true" />
+      ) : (
+        <CircleSlash aria-hidden="true" />
+      )}
       <span>
         {run.summary}
         {run.endedAt && (
@@ -257,12 +340,33 @@ function Summary({ run, refused, idle, when }: { run?: ProjectCheckRun; refused?
   );
 }
 
-function SvelteCheck({ run, refused, when, onRun, onOpen, fileFor, made }: { run?: ProjectCheckRun; refused?: string; when: RunWhen; onRun: () => void; onOpen: (f: WorkspaceFile, line?: number) => void; fileFor: (path?: string) => { target: WorkspaceFile; name: string } | null; made: (path?: string) => boolean }) {
+function SvelteCheck({
+  run,
+  refused,
+  when,
+  onRun,
+  onOpen,
+  fileFor,
+  made
+}: {
+  run?: ProjectCheckRun;
+  refused?: string;
+  when: RunWhen;
+  onRun: () => void;
+  onOpen: (f: WorkspaceFile, line?: number) => void;
+  fileFor: (path?: string) => { target: WorkspaceFile; name: string } | null;
+  made: (path?: string) => boolean;
+}) {
   const running = run?.status === 'running';
   return (
     <div className="cw-check">
       <div className="cw-check-head">
-        <Summary run={run} refused={refused} when={when} idle="Compiles every Svelte file of the site and of your own code, as the website’s build does, saved versions only." />
+        <Summary
+          run={run}
+          refused={refused}
+          when={when}
+          idle="Compiles every Svelte file of the site and of your own code, as the website’s build does, saved versions only."
+        />
         {/* Unavailable while it runs, and still where focus was: a keyboard press is not thrown back to the dialog. */}
         <button type="button" className="btn btn-sm" onClick={() => !running && onRun()} aria-disabled={running || undefined}>
           <Play aria-hidden="true" /> {run ? 'Check again' : 'Check Svelte files'}
@@ -302,7 +406,9 @@ function SvelteCheck({ run, refused, when, onRun, onOpen, fileFor, made }: { run
       )}
       {/* Where a generated page's problem is fixed, said once under the list rather than on each row. */}
       {run?.problems.some((p) => !fileFor(p.file) && made(p.file)) && (
-        <p className="cw-check-note">Generated files are made from the site’s pages: fix those on the page in the canvas, or in your own code editor.</p>
+        <p className="cw-check-note">
+          Generated files are made from the site’s pages: fix those on the page in the canvas, or in your own code editor.
+        </p>
       )}
     </div>
   );
@@ -311,7 +417,21 @@ function SvelteCheck({ run, refused, when, onRun, onOpen, fileFor, made }: { run
 /** A line of test output that says what failed: a failed test's mark, a FAIL heading, an assertion's message. */
 const FAILURE_LINE = /^\s*(?:[×✗✕]|FAIL\b|→|AssertionError|Error:)/;
 
-function TestRun({ run, refused, when, visible, onRun, onStop }: { run?: ProjectCheckRun; refused?: string; when: RunWhen; visible: boolean; onRun: () => void; onStop: (run: ProjectCheckRun) => void }) {
+function TestRun({
+  run,
+  refused,
+  when,
+  visible,
+  onRun,
+  onStop
+}: {
+  run?: ProjectCheckRun;
+  refused?: string;
+  when: RunWhen;
+  visible: boolean;
+  onRun: () => void;
+  onStop: (run: ProjectCheckRun) => void;
+}) {
   const running = run?.status === 'running';
   const out = useRef<HTMLPreElement>(null);
   // Following the end of the output while it comes, unless the developer scrolled up to read.
@@ -336,7 +456,12 @@ function TestRun({ run, refused, when, visible, onRun, onStop }: { run?: Project
   return (
     <div className="cw-check">
       <div className="cw-check-head">
-        <Summary run={run} refused={refused} when={when} idle="Runs the test script in your project’s package.json, as npm test does, in the project’s folder. A project’s first test sets up Vitest to run it." />
+        <Summary
+          run={run}
+          refused={refused}
+          when={when}
+          idle="Runs the test script in your project’s package.json, as npm test does, in the project’s folder. A project’s first test sets up Vitest to run it."
+        />
         {running ? (
           <button type="button" className="btn btn-sm" onClick={() => run && onStop(run)}>
             <Square aria-hidden="true" /> Stop
@@ -348,7 +473,13 @@ function TestRun({ run, refused, when, visible, onRun, onStop }: { run?: Project
         )}
       </div>
       {!!run?.lines.length && (
-        <pre className="cw-output" ref={out} tabIndex={0} aria-label="Test output" onScroll={(e) => (stuck.current = e.currentTarget.scrollTop + e.currentTarget.clientHeight >= e.currentTarget.scrollHeight - 8)}>
+        <pre
+          className="cw-output"
+          ref={out}
+          tabIndex={0}
+          aria-label="Test output"
+          onScroll={(e) => (stuck.current = e.currentTarget.scrollTop + e.currentTarget.clientHeight >= e.currentTarget.scrollHeight - 8)}
+        >
           {run.lines.map((line, i) => (
             <span key={i} className={`cw-log-line${FAILURE_LINE.test(line) ? ' error' : ''}`}>
               {line}
@@ -383,7 +514,17 @@ function PreviewLog({ opening, visible, issues }: { opening: string | null; visi
       // Lines the server logged and let go of again between two reads are said to be missing, not passed over.
       const missed = since.current > 0 ? fresh[0].seq - since.current - 1 : 0;
       since.current = Math.max(since.current, ...fresh.map((l) => l.seq));
-      const gap: PreviewLogLine[] = missed > 0 ? [{ seq: fresh[0].seq - 0.5, level: 'info', message: `… ${missed} line${missed === 1 ? '' : 's'} logged meanwhile are no longer kept`, time: fresh[0].time }] : [];
+      const gap: PreviewLogLine[] =
+        missed > 0
+          ? [
+              {
+                seq: fresh[0].seq - 0.5,
+                level: 'info',
+                message: `… ${missed} line${missed === 1 ? '' : 's'} logged meanwhile are no longer kept`,
+                time: fresh[0].time
+              }
+            ]
+          : [];
       setLines((was) => [...was, ...gap, ...fresh].slice(-LOG_LINES));
     };
     void read();
@@ -430,8 +571,16 @@ function PreviewLog({ opening, visible, issues }: { opening: string | null; visi
           ? lines.map((l) => (
               <span key={l.seq} className={`cw-log-line ${l.level}`}>
                 {/* Its level said by a glyph and in words, not by its ink alone. */}
-                {l.level === 'error' ? <CircleAlert className="cw-log-mark" aria-hidden="true" /> : l.level === 'warn' ? <TriangleAlert className="cw-log-mark" aria-hidden="true" /> : null}
-                {l.level === 'error' ? <span className="sr-only">Error: </span> : l.level === 'warn' ? <span className="sr-only">Warning: </span> : null}
+                {l.level === 'error' ? (
+                  <CircleAlert className="cw-log-mark" aria-hidden="true" />
+                ) : l.level === 'warn' ? (
+                  <TriangleAlert className="cw-log-mark" aria-hidden="true" />
+                ) : null}
+                {l.level === 'error' ? (
+                  <span className="sr-only">Error: </span>
+                ) : l.level === 'warn' ? (
+                  <span className="sr-only">Warning: </span>
+                ) : null}
                 {l.message}
                 {'\n'}
               </span>

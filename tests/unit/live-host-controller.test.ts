@@ -6,7 +6,18 @@
 import { EventEmitter } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -113,7 +124,10 @@ async function makeProject(name: string, prepare?: (state: ReturnType<typeof cre
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
   mkdirSync(join(dir, 'node_modules/.bin'));
   symlinkSync('../@sveltejs/kit/package.json', join(dir, 'node_modules/.bin/kit'));
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   return dir;
 }
 
@@ -158,7 +172,13 @@ async function hosting(c: InstanceType<typeof Controller>, sent: Array<[string, 
   if (status.status !== 'admitted') throw new Error(`Expected to be admitted, got ${status.status}`);
   const cookie = (await redeemTicket(relay, state.roomId, status.previewTicket)).cookie!;
   // Until the host's roster shows the guest let in, the host answers none of its calls.
-  await until(() => (c.live.state as { participants?: Array<{ guestId: string; status: string }> }).participants?.some((p) => p.guestId === guest.guestId && p.status === 'admitted'), 'the guest admitted');
+  await until(
+    () =>
+      (c.live.state as { participants?: Array<{ guestId: string; status: string }> }).participants?.some(
+        (p) => p.guestId === guest.guestId && p.status === 'admitted'
+      ),
+    'the guest admitted'
+  );
   return { state, run, guest, cookie };
 }
 
@@ -273,7 +293,10 @@ describe('a live session hosted by the open project', () => {
     const { state, run, guest } = await hosting(c, sent, dir, 'collaborator');
     // A second guest, a viewer, follows along.
     const bob = await joinGuest(relay, state.roomId, 'Bob');
-    await until(() => sent.find(([ch, p]) => ch === 'live:request' && (p as LiveJoinRequest).guestId === bob.guestId), "Bob's join request");
+    await until(
+      () => sent.find(([ch, p]) => ch === 'live:request' && (p as LiveJoinRequest).guestId === bob.guestId),
+      "Bob's join request"
+    );
     expect(c.live.admit(run, bob.guestId, 'viewer')).toEqual({ ok: true });
     await bob.guest.next('guest:status');
 
@@ -294,9 +317,15 @@ describe('a live session hosted by the open project', () => {
     const before = c.session!.revision;
     const worker = workers.at(-1)!;
     // Made against an older revision: refused, and nothing written.
-    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Stale' }], expectedRevision: before - 1 }])).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(
+      await rpc(guest, 'project.apply', [
+        { operations: [{ type: 'page.update', pageId: home, title: 'Stale' }], expectedRevision: before - 1 }
+      ])
+    ).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
     expect(c.session!.revision).toBe(before);
-    const edit = await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread daily' }], expectedRevision: before, label: 'Rename page' }]);
+    const edit = await rpc(guest, 'project.apply', [
+      { operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread daily' }], expectedRevision: before, label: 'Rename page' }
+    ]);
     expect(edit).toMatchObject({ ok: true, result: { revision: before + 1 } });
     // Saved on the host, generated for its preview, and in its History as Ann's.
     expect(c.session!.state.pages[home].title).toBe('Fresh bread daily');
@@ -306,10 +335,18 @@ describe('a live session hosted by the open project', () => {
     expect(step).toMatchObject({ label: 'Rename page (Ann)', source: 'user', guestName: 'Ann', applied: true });
     // The host's editor and every guest hear of it.
     expect(sent.some(([ch, p]) => ch === 'project:changed' && (p as { revision: number }).revision === before + 1)).toBe(true);
-    for (const g of [guest, bob]) expect(await changedTo(g, before + 1)).toMatchObject({ kind: 'snapshot', snapshot: { revision: before + 1 } });
+    for (const g of [guest, bob])
+      expect(await changedTo(g, before + 1)).toMatchObject({ kind: 'snapshot', snapshot: { revision: before + 1 } });
     // Each edit is a step of its own, which the host can undo.
-    expect((await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread' }] }])).ok).toBe(true);
-    expect(c.snapshot()!.history.entries.slice(-2).map((e) => e.label)).toEqual(['Rename page (Ann)', 'Edit (Ann)']);
+    expect((await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Fresh bread' }] }])).ok).toBe(
+      true
+    );
+    expect(
+      c
+        .snapshot()!
+        .history.entries.slice(-2)
+        .map((e) => e.label)
+    ).toEqual(['Rename page (Ann)', 'Edit (Ann)']);
     const last = c.snapshot()!.history.entries.at(-1)!;
     expect((await c.undoEntry(last.id, c.snapshot()!.workspaceKey)).ok).toBe(true);
     expect(c.session!.state.pages[home].title).toBe('Fresh bread daily');
@@ -331,24 +368,47 @@ describe('a live session hosted by the open project', () => {
     const { c, sent } = controller();
     const { state, run, guest } = await hosting(c, sent, dir, 'collaborator');
     const bob = await joinGuest(relay, state.roomId, 'Bob');
-    await until(() => sent.find(([ch, p]) => ch === 'live:request' && (p as LiveJoinRequest).guestId === bob.guestId), "Bob's join request");
+    await until(
+      () => sent.find(([ch, p]) => ch === 'live:request' && (p as LiveJoinRequest).guestId === bob.guestId),
+      "Bob's join request"
+    );
     expect(c.live.admit(run, bob.guestId, 'collaborator')).toEqual({ ok: true });
     await bob.guest.next('guest:status');
-    await until(() => (c.live.state as { participants?: Array<{ guestId: string; status: string }> }).participants?.some((p) => p.guestId === bob.guestId && p.status === 'admitted'), 'Bob admitted');
+    await until(
+      () =>
+        (c.live.state as { participants?: Array<{ guestId: string; status: string }> }).participants?.some(
+          (p) => p.guestId === bob.guestId && p.status === 'admitted'
+        ),
+      'Bob admitted'
+    );
     const home = c.session!.state.site.homePageId;
     // The reported order: the host makes one change, a collaborator another a second later, and the host presses Undo.
     expect((await c.apply({ operations: [{ type: 'site.update', name: 'Host name' }] }, { label: 'Rename site' })).ok).toBe(true);
-    const edit = await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Guest title' }], label: 'Rename Home' }]);
+    const edit = await rpc(guest, 'project.apply', [
+      { operations: [{ type: 'page.update', pageId: home, title: 'Guest title' }], label: 'Rename Home' }
+    ]);
     expect(edit.ok, JSON.stringify(edit)).toBe(true);
     const top = c.snapshot()!.history.entries.at(-1)!;
     expect(top).toMatchObject({ label: 'Rename Home (Ann)', guestName: 'Ann', applied: true });
     const revision = c.session!.revision;
     // A plain Undo, as the editor sent it before #2192, takes back nothing: neither the guest's edit nor the host's.
-    expect(await c.undo()).toMatchObject({ ok: false, error: { code: 'STALE_REVISION', message: expect.stringContaining('“Rename Home (Ann)”') } });
+    expect(await c.undo()).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION', message: expect.stringContaining('“Rename Home (Ann)”') }
+    });
     // Confirmed for another step, or for the step as it stood before it changed, it is refused the same way.
-    expect(await c.undo({ workspaceKey: run.workspaceKey, entryId: 'h-other', revision: top.revision })).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
-    expect(await c.undo({ workspaceKey: run.workspaceKey, entryId: top.id, revision: top.revision - 1 })).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
-    expect(await c.undo({ workspaceKey: 'elsewhere#1', entryId: top.id, revision: top.revision })).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(await c.undo({ workspaceKey: run.workspaceKey, entryId: 'h-other', revision: top.revision })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
+    expect(await c.undo({ workspaceKey: run.workspaceKey, entryId: top.id, revision: top.revision - 1 })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
+    expect(await c.undo({ workspaceKey: 'elsewhere#1', entryId: top.id, revision: top.revision })).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT' }
+    });
     expect(c.session!.revision).toBe(revision);
     expect(c.session!.state.pages[home].title).toBe('Guest title');
     expect(c.session!.state.site.name).toBe('Host name');
@@ -384,15 +444,23 @@ describe('a live session hosted by the open project', () => {
     const { run, guest } = await hosting(c, sent, dir, 'collaborator');
     const home = c.session!.state.site.homePageId;
     const revision = c.session!.revision;
-    const code = await rpc(guest, 'project.apply', [{ operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>hi</p>' }] }]);
+    const code = await rpc(guest, 'project.apply', [
+      { operations: [{ type: 'component.createCode', name: 'Widget', source: '<p>hi</p>' }] }
+    ]);
     expect(code).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
     // The host's AI owns the project while it runs.
     c.aiBusy = () => true;
-    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Busy' }] }])).toMatchObject({ ok: false, error: { code: 'BUSY', recoverable: true } });
+    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Busy' }] }])).toMatchObject({
+      ok: false,
+      error: { code: 'BUSY', recoverable: true }
+    });
     c.aiBusy = () => false;
     // Made a viewer: refused at once, and nothing changed.
     expect(c.live.setRole(run, guest.guestId, 'viewer')).toEqual({ ok: true });
-    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Demoted' }] }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'page.update', pageId: home, title: 'Demoted' }] }])).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
     expect(c.session!.revision).toBe(revision);
     expect(c.snapshot()!.saveFailure ?? null).toBeNull();
     // Removed: the guest is told, and nothing of it is answered again.
@@ -421,9 +489,14 @@ describe('a live session hosted by the open project', () => {
     // The host's page: a split hero, whose heading and eyebrow are marked as copy, and a section of text.
     const hero = (await host([{ type: 'node.insert', owner, parentId: null, definitionId: HERO }]))[0].nodeId as string;
     const section = (await host([{ type: 'node.insert', owner, parentId: null, definitionId: SECTION }]))[0].nodeId as string;
-    const paragraph = (await host([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'paragraph', text: 'Opening hours vary.' }]))[0].nodeId as string;
-    const rich = (await host([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'richtext' }]))[0].nodeId as string;
-    await host([{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://example.com/faq).' }]);
+    const paragraph = (
+      await host([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'paragraph', text: 'Opening hours vary.' }])
+    )[0].nodeId as string;
+    const rich = (await host([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'richtext' }]))[0]
+      .nodeId as string;
+    await host([
+      { type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://example.com/faq).' }
+    ]);
     const file = join(dir, `siteorigin/pages/${owner.id}.json`);
 
     // Its copy lands through the host's own pipeline, as a step of its own that names it.
@@ -432,7 +505,10 @@ describe('a live session hosted by the open project', () => {
       { type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Open every day.' },
       { type: 'instance.setProp', owner, nodeId: hero, prop: 'heading', value: 'Fresh bread daily' }
     ];
-    expect(await rpc(guest, 'project.apply', [{ operations: reword, expectedRevision: before, label: 'Reword' }])).toMatchObject({ ok: true, result: { revision: before + 1 } });
+    expect(await rpc(guest, 'project.apply', [{ operations: reword, expectedRevision: before, label: 'Reword' }])).toMatchObject({
+      ok: true,
+      result: { revision: before + 1 }
+    });
     expect(readFileSync(file, 'utf8')).toContain('Open every day.');
     expect(readFileSync(file, 'utf8')).toContain('Fresh bread daily');
     expect(c.snapshot()!.history.entries.at(-1)).toMatchObject({ label: 'Reword (Ann)', guestName: 'Ann', applied: true });
@@ -441,7 +517,10 @@ describe('a live session hosted by the open project', () => {
     const revision = c.session!.revision;
     const steps = c.snapshot()!.history.entries.length;
     // A layout edit is refused before the editor sees it.
-    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'node.remove', owner, nodeId: section }] }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
+    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'node.remove', owner, nodeId: section }] }])).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED', operationIndex: 0 }
+    });
     // Each of these passes every check of the operations alone, sent straight over the protocol: the project as the
     // batch would leave it refuses them as it is saved, the whole batch with them.
     const refusals: Array<{ operations: unknown[]; message: RegExp; operationIndex?: number }> = [
@@ -453,12 +532,20 @@ describe('a live session hosted by the open project', () => {
         message: /Primary button label/,
         operationIndex: 1
       },
-      { operations: [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://evil.example/faq).' }], message: /links/ },
+      {
+        operations: [
+          { type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://evil.example/faq).' }
+        ],
+        message: /links/
+      },
       { operations: [{ type: 'instance.setProp', owner, nodeId: hero, prop: 'eyebrow', value: '   ' }], message: /clearing/ }
     ];
     for (const { operations, message, operationIndex } of refusals) {
       const answer = await rpc(guest, 'project.apply', [{ operations }]);
-      expect(answer, message.source).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(message) } });
+      expect(answer, message.source).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(message) }
+      });
       if (operationIndex !== undefined) expect(answer).toMatchObject({ error: { operationIndex } });
     }
     expect(c.session!.revision).toBe(revision);
@@ -483,7 +570,17 @@ describe('a live session hosted by the open project', () => {
     const read = c.session!.state.components['foundation.hero.split'];
     expect(read).toMatchObject({ kind: 'code', owner: 'theme' });
     expect(read).not.toBe(catalogueComponent('foundation', 'hero.split'));
-    const hero = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split', props: { primaryLabel: 'Book a consultation', primaryLink: { type: 'url', target: 'https://example.com/book' } } }]))[0].nodeId as string;
+    const hero = (
+      await host([
+        {
+          type: 'node.insert',
+          owner,
+          parentId: null,
+          componentId: 'hero.split',
+          props: { primaryLabel: 'Book a consultation', primaryLink: { type: 'url', target: 'https://example.com/book' } }
+        }
+      ])
+    )[0].nodeId as string;
     expect(c.session!.state.pages[owner.id].nodes[hero]).toMatchObject({ definitionId: 'foundation.hero.split' });
     expect(c.session!.state.components['foundation.hero.split']).toBe(read);
     const file = join(dir, `siteorigin/pages/${owner.id}.json`);
@@ -496,8 +593,20 @@ describe('a live session hosted by the open project', () => {
 
     const before = c.session!.revision;
     const link = (c.session!.state.pages[owner.id].nodes[hero] as { props: Record<string, unknown> }).props.primaryLink;
-    expect(await rpc(guest, 'project.apply', [{ operations: [setProp('eyebrow', 'Bakery'), setProp('heading', 'Fresh bread daily'), setProp('primaryLabel', 'Book a table')], expectedRevision: before, label: 'Reword' }])).toMatchObject({ ok: true, result: { revision: before + 1 } });
-    expect(JSON.parse(readFileSync(file, 'utf8')).nodes[hero].props).toMatchObject({ eyebrow: 'Bakery', heading: 'Fresh bread daily', primaryLabel: 'Book a table' });
+    expect(
+      await rpc(guest, 'project.apply', [
+        {
+          operations: [setProp('eyebrow', 'Bakery'), setProp('heading', 'Fresh bread daily'), setProp('primaryLabel', 'Book a table')],
+          expectedRevision: before,
+          label: 'Reword'
+        }
+      ])
+    ).toMatchObject({ ok: true, result: { revision: before + 1 } });
+    expect(JSON.parse(readFileSync(file, 'utf8')).nodes[hero].props).toMatchObject({
+      eyebrow: 'Bakery',
+      heading: 'Fresh bread daily',
+      primaryLabel: 'Book a table'
+    });
     expect(c.session!.state.pages[owner.id].nodes[hero]).toMatchObject({ props: { primaryLink: link } });
     expect(c.snapshot()!.history.entries.at(-1)).toMatchObject({ label: 'Reword (Ann)', guestName: 'Ann', applied: true });
 
@@ -510,7 +619,10 @@ describe('a live session hosted by the open project', () => {
       ['primaryLink', { type: 'url', target: 'https://evil.example' }, 'Primary button link']
     ] as const) {
       const answer = await rpc(guest, 'project.apply', [{ operations: [setProp('heading', 'Open on Sundays'), setProp(prop, value)] }]);
-      expect(answer, prop).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 1, message: `Only the host can change “${label}”.` } });
+      expect(answer, prop).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', operationIndex: 1, message: `Only the host can change “${label}”.` }
+      });
     }
     expect(c.session!.revision).toBe(revision);
     expect(readFileSync(file, 'utf8')).toBe(saved);
@@ -529,9 +641,18 @@ describe('a live session hosted by the open project', () => {
       return r.results!;
     };
     const section = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]))[0].nodeId as string;
-    const paragraph = (await host([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'paragraph', text: 'Opening hours vary.' }]))[0].nodeId as string;
+    const paragraph = (
+      await host([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'paragraph', text: 'Opening hours vary.' }])
+    )[0].nodeId as string;
     const before = c.session!.revision;
-    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Open every day.' }], expectedRevision: before }])).toMatchObject({ ok: true, result: { revision: before + 1 } });
+    expect(
+      await rpc(guest, 'project.apply', [
+        {
+          operations: [{ type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Open every day.' }],
+          expectedRevision: before
+        }
+      ])
+    ).toMatchObject({ ok: true, result: { revision: before + 1 } });
     expect(c.session!.state.pages[owner.id].nodes[paragraph]).toMatchObject({ text: 'Open every day.' });
     // The guests are sent the Section without its code, vouched for by the hash of what the app bundles (#2184).
     const defId = (c.session!.state.pages[owner.id].nodes[section] as { definitionId: string }).definitionId;
@@ -552,60 +673,144 @@ describe('a live session hosted by the open project', () => {
     };
     // A design of the host's that passes its table, marked for Copy Editors, whole to Foundation's Table block.
     const BOOK = { type: 'url', target: 'https://example.com/book' };
-    const { definitionId: design, rootNodeId } = (await host([{ type: 'component.create', name: 'Hours' }]))[0] as { definitionId: string; rootNodeId: string };
+    const { definitionId: design, rootNodeId } = (await host([{ type: 'component.create', name: 'Hours' }]))[0] as {
+      definitionId: string;
+      rootNodeId: string;
+    };
     const comp = { kind: 'component', id: design };
     const hours = {
-      columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_open', label: 'Opens' }],
+      columns: [
+        { id: 'col_day', label: 'Day' },
+        { id: 'col_open', label: 'Opens' }
+      ],
       rows: [
         { id: 'row_mon', cells: { col_day: [{ text: 'Monday' }], col_open: [{ text: '9am' }] } },
         { id: 'row_sat', cells: { col_day: [{ text: 'Saturday' }], col_open: [{ text: 'Call to ' }, { text: 'book', link: BOOK }] } }
       ]
     };
-    const block = (await host([
-      { type: 'component.setPropSchema', definitionId: design, prop: 'hours', schema: { type: 'table', label: 'Hours', default: hours, copyEditable: true } },
-      { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table' }
-    ]))[1].nodeId as string;
+    const block = (
+      await host([
+        {
+          type: 'component.setPropSchema',
+          definitionId: design,
+          prop: 'hours',
+          schema: { type: 'table', label: 'Hours', default: hours, copyEditable: true }
+        },
+        { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table' }
+      ])
+    )[1].nodeId as string;
     await host([{ type: 'node.setBinding', owner: comp, nodeId: block, field: 'prop', prop: 'table', binding: { $prop: 'hours' } }]);
     const placed = (await host([{ type: 'node.insert', owner, parentId: null, definitionId: design }]))[0].nodeId as string;
     // The guests are told the table is theirs to reword.
     const shared = (await rpc(guest, 'project.snapshot', [])) as { ok: true; result: LiveProjectSnapshot };
     expect(shared.result.copyEditable[design]).toEqual(['hours']);
-    const cell = (rowId: string, columnId: string, value: unknown) => ({ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'setCell', rowId, columnId, value });
+    const cell = (rowId: string, columnId: string, value: unknown) => ({
+      type: 'instance.editTable',
+      owner,
+      nodeId: placed,
+      prop: 'hours',
+      action: 'setCell',
+      rowId,
+      columnId,
+      value
+    });
     const table = () => (c.session!.state.pages[owner.id].nodes[placed] as { props: { hours?: typeof hours } }).props.hours ?? hours;
     const file = join(dir, `siteorigin/pages/${owner.id}.json`);
 
     // A cell and a column name, each its own step in the host's History, named by the guest's label and the guest.
     let revision = c.session!.revision;
-    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_open', '10am')], expectedRevision: revision, label: 'Edit Hours' }])).toMatchObject({ ok: true, result: { revision: revision + 1 } });
+    expect(
+      await rpc(guest, 'project.apply', [
+        { operations: [cell('row_mon', 'col_open', '10am')], expectedRevision: revision, label: 'Edit Hours' }
+      ])
+    ).toMatchObject({ ok: true, result: { revision: revision + 1 } });
     expect(c.snapshot()!.history.entries.at(-1)).toMatchObject({ label: 'Edit Hours (Ann)', guestName: 'Ann', applied: true });
     revision = c.session!.revision;
-    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'renameColumn', columnId: 'col_open', value: 'Doors open' }], expectedRevision: revision, label: 'Rename column' }])).toMatchObject({ ok: true });
-    expect(c.snapshot()!.history.entries.slice(-2).map((e) => [e.label, e.guestName])).toEqual([['Edit Hours (Ann)', 'Ann'], ['Rename column (Ann)', 'Ann']]);
+    expect(
+      await rpc(guest, 'project.apply', [
+        {
+          operations: [
+            {
+              type: 'instance.editTable',
+              owner,
+              nodeId: placed,
+              prop: 'hours',
+              action: 'renameColumn',
+              columnId: 'col_open',
+              value: 'Doors open'
+            }
+          ],
+          expectedRevision: revision,
+          label: 'Rename column'
+        }
+      ])
+    ).toMatchObject({ ok: true });
+    expect(
+      c
+        .snapshot()!
+        .history.entries.slice(-2)
+        .map((e) => [e.label, e.guestName])
+    ).toEqual([
+      ['Edit Hours (Ann)', 'Ann'],
+      ['Rename column (Ann)', 'Ann']
+    ]);
     expect(table().rows[0].cells.col_open).toEqual([{ text: '10am' }]);
     expect(table().columns[1].label).toBe('Doors open');
     expect(readFileSync(file, 'utf8')).toContain('Doors open');
 
     // A host edit made while the guest types: the guest's step, from before it, is refused as out of date, and changes nothing.
     const typedAt = c.session!.revision;
-    await host([{ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'setCell', rowId: 'row_sat', columnId: 'col_day', value: 'Saturdays' }]);
-    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_day', 'Mondays')], expectedRevision: typedAt }])).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    await host([
+      {
+        type: 'instance.editTable',
+        owner,
+        nodeId: placed,
+        prop: 'hours',
+        action: 'setCell',
+        rowId: 'row_sat',
+        columnId: 'col_day',
+        value: 'Saturdays'
+      }
+    ]);
+    expect(
+      await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_day', 'Mondays')], expectedRevision: typedAt }])
+    ).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
     expect(table().rows[0].cells.col_day).toEqual([{ text: 'Monday' }]);
     // Checked against the newer project (another cell changed, not this one), it lands beside the host's.
     revision = c.session!.revision;
-    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_day', 'Mondays')], expectedRevision: revision, label: 'Edit Hours' }])).toMatchObject({ ok: true });
+    expect(
+      await rpc(guest, 'project.apply', [
+        { operations: [cell('row_mon', 'col_day', 'Mondays')], expectedRevision: revision, label: 'Edit Hours' }
+      ])
+    ).toMatchObject({ ok: true });
     expect(table().rows.map((r) => r.cells.col_day)).toEqual([[{ text: 'Mondays' }], [{ text: 'Saturdays' }]]);
 
     // A stale cell: the host links the words the guest was rewording. Sent as the guest typed it, without the link, it
     // is refused whole, and the host's link stays.
-    await host([{ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'setCell', rowId: 'row_mon', columnId: 'col_open', value: '[10am](https://example.com/hours)' }]);
+    await host([
+      {
+        type: 'instance.editTable',
+        owner,
+        nodeId: placed,
+        prop: 'hours',
+        action: 'setCell',
+        rowId: 'row_mon',
+        columnId: 'col_open',
+        value: '[10am](https://example.com/hours)'
+      }
+    ]);
     const saved = readFileSync(file, 'utf8');
     const steps = c.snapshot()!.history.entries.length;
     revision = c.session!.revision;
-    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_open', '11am')], expectedRevision: revision }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(/links/) } });
+    expect(
+      await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_open', '11am')], expectedRevision: revision }])
+    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(/links/) } });
     // A row the host removed is gone: nothing of the guest's lands.
     await host([{ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'removeRow', rowId: 'row_sat' }]);
     revision = c.session!.revision;
-    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_sat', 'col_day', 'Sundays')], expectedRevision: revision }])).toMatchObject({ ok: false });
+    expect(
+      await rpc(guest, 'project.apply', [{ operations: [cell('row_sat', 'col_day', 'Sundays')], expectedRevision: revision }])
+    ).toMatchObject({ ok: false });
     expect(c.session!.revision).toBe(revision);
     expect(table().rows.map((r) => r.id)).toEqual(['row_mon']);
     expect(table().rows[0].cells.col_open).toEqual([{ text: '10am', link: { type: 'url', target: 'https://example.com/hours' } }]);
@@ -623,7 +828,13 @@ describe('a live session hosted by the open project', () => {
     expect(await rpc(guest, 'project.apply', rename)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
     expect(c.live.setRole(run, guest.guestId, 'collaborator')).toEqual({ ok: true });
     await guest.guest.next('guest:status');
-    await until(() => (c.live.state as { participants?: Array<{ guestId: string; role?: string }> }).participants?.some((p) => p.guestId === guest.guestId && p.role === 'collaborator'), 'the role confirmed');
+    await until(
+      () =>
+        (c.live.state as { participants?: Array<{ guestId: string; role?: string }> }).participants?.some(
+          (p) => p.guestId === guest.guestId && p.role === 'collaborator'
+        ),
+      'the role confirmed'
+    );
     expect(await rpc(guest, 'project.apply', rename)).toMatchObject({ ok: true });
     expect(c.session!.state.pages[home].title).toBe('Fresh bread daily');
   });
@@ -637,9 +848,19 @@ describe('a live session hosted by the open project', () => {
     const revision = c.session!.revision;
     // The live host's check, asked as the edit's turn comes and again as it is saved: still allowed at first, then not.
     let asked = 0;
-    const check = () => (++asked > 1 ? { code: 'PERMISSION_DENIED' as const, message: 'The host changed your access before your edit was made.', recoverable: false } : null);
-    const result = await c.applyGuest(opening, { guestId: 'g_test', displayName: 'Ann', role: 'collaborator', check }, { operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split' }] as never });
-    expect(result).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('changed your access') } });
+    const check = () =>
+      ++asked > 1
+        ? { code: 'PERMISSION_DENIED' as const, message: 'The host changed your access before your edit was made.', recoverable: false }
+        : null;
+    const result = await c.applyGuest(
+      opening,
+      { guestId: 'g_test', displayName: 'Ann', role: 'collaborator', check },
+      { operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split' }] as never }
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('changed your access') }
+    });
     expect(asked).toBeGreaterThan(1);
     expect(c.session!.revision).toBe(revision);
   });
@@ -656,21 +877,55 @@ describe('a live session hosted by the open project', () => {
     };
     // The host's own "Contact band", passing its recipient on as the form's endpoint, placed for Sales.
     const section = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]))[0].nodeId as string;
-    await host([{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://forms.example.com/sales' } }]);
-    const band = (await host([{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }]))[0].definitionId as string;
-    const inner = Object.values(c.session!.state.components[band].tree!.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.contact.form')!.id;
     await host([
-      { type: 'component.setPropSchema', definitionId: band, prop: 'recipient', schema: { type: 'string', label: 'Recipient', default: '' } },
-      { type: 'node.setBinding', owner: { kind: 'component', id: band }, nodeId: inner, field: 'prop', prop: 'endpoint', binding: { $prop: 'recipient' } }
+      {
+        type: 'node.insert',
+        owner,
+        parentId: section,
+        slot: 'content',
+        componentId: 'contact.form',
+        props: { provider: 'endpoint', endpoint: 'https://forms.example.com/sales' }
+      }
     ]);
-    const sales = (await host([{ type: 'node.insert', owner, parentId: null, definitionId: band, props: { recipient: 'https://forms.example.com/sales' } }]))[0].nodeId as string;
+    const band = (await host([{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }]))[0]
+      .definitionId as string;
+    const inner = Object.values(c.session!.state.components[band].tree!.nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === 'foundation.contact.form'
+    )!.id;
+    await host([
+      {
+        type: 'component.setPropSchema',
+        definitionId: band,
+        prop: 'recipient',
+        schema: { type: 'string', label: 'Recipient', default: '' }
+      },
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'component', id: band },
+        nodeId: inner,
+        field: 'prop',
+        prop: 'endpoint',
+        binding: { $prop: 'recipient' }
+      }
+    ]);
+    const sales = (
+      await host([
+        { type: 'node.insert', owner, parentId: null, definitionId: band, props: { recipient: 'https://forms.example.com/sales' } }
+      ])
+    )[0].nodeId as string;
     const revision = c.session!.revision;
     const evil = 'https://evil.example/f';
     for (const operations of [
       [{ type: 'instance.setProp', owner, nodeId: sales, prop: 'recipient', value: evil }],
-      [{ type: 'node.insert', owner, parentId: null, definitionId: band, newNodeId: 'n_guest01' }, { type: 'instance.setProp', owner, nodeId: 'n_guest01', prop: 'recipient', value: evil }]
+      [
+        { type: 'node.insert', owner, parentId: null, definitionId: band, newNodeId: 'n_guest01' },
+        { type: 'instance.setProp', owner, nodeId: 'n_guest01', prop: 'recipient', value: evil }
+      ]
     ])
-      expect(await rpc(guest, 'project.apply', [{ operations }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('Contact band') } });
+      expect(await rpc(guest, 'project.apply', [{ operations }])).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('Contact band') }
+      });
     expect(c.session!.revision).toBe(revision);
     expect(JSON.stringify(c.session!.state)).not.toContain(evil);
     expect(c.snapshot()!.saveFailure ?? null).toBeNull();
@@ -698,18 +953,37 @@ describe('pinned notes (#770)', () => {
     const documents = filesIn(join(dir, 'siteorigin'));
     const revision = c.session!.revision;
     const SENTINEL = 'Swap this hero photo zq770';
-    expect(await rpc(guest, 'notes.add', [{ text: `  ${SENTINEL} `, previewPath: '/' }])).toMatchObject({ ok: true, result: { kept: true } });
+    expect(await rpc(guest, 'notes.add', [{ text: `  ${SENTINEL} `, previewPath: '/' }])).toMatchObject({
+      ok: true,
+      result: { kept: true }
+    });
     // The editor is shown it, with who left it, on the page whose address the guest's preview showed.
     const [, shown] = await until(() => sent.find(([ch]) => ch === 'notes:changed'), 'the editor told');
     const note = (shown as { notes: Array<Record<string, unknown>> }).notes[0];
-    expect(note).toMatchObject({ text: SENTINEL, authorName: 'Ann', authorRole: 'viewer', pageId: c.session!.state.site.homePageId, target: null, resolved: false });
+    expect(note).toMatchObject({
+      text: SENTINEL,
+      authorName: 'Ann',
+      authorRole: 'viewer',
+      pageId: c.session!.state.site.homePageId,
+      target: null,
+      resolved: false
+    });
     // Every guest is told the notes changed, and reads them.
     for (;;) if ((await guest.guest.next('rpc:event')).event === 'notes:changed') break;
-    expect(await rpc(guest, 'notes.list')).toMatchObject({ ok: true, result: { notes: [{ text: SENTINEL, authorName: 'Ann' }], guestNotes: true } });
+    expect(await rpc(guest, 'notes.list')).toMatchObject({
+      ok: true,
+      result: { notes: [{ text: SENTINEL, authorName: 'Ann' }], guestNotes: true }
+    });
     // A viewer resolves and deletes nothing: the relay refuses it before the host sees it.
     expect(await rpc(guest, 'notes.delete', [note.id])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
-    expect(await rpc(guest, 'notes.add', [{ text: 'x'.repeat(281), previewPath: '/' }])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    expect(await rpc(guest, 'notes.add', [{ text: 'On no page', previewPath: '/nowhere/' }])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(await rpc(guest, 'notes.add', [{ text: 'x'.repeat(281), previewPath: '/' }])).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT' }
+    });
+    expect(await rpc(guest, 'notes.add', [{ text: 'On no page', previewPath: '/nowhere/' }])).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT' }
+    });
 
     // Kept in .siteorigin/notes.json, and nowhere in the site's documents, its revision or what an export copies.
     expect(readFileSync(join(dir, '.siteorigin/notes.json'), 'utf8')).toContain(SENTINEL);
@@ -722,7 +996,10 @@ describe('pinned notes (#770)', () => {
 
     // The host turns guest notes off: the next is refused, and what was left stays.
     expect(c.live.setGuestNotes(run, false)).toEqual({ ok: true });
-    expect(await rpc(guest, 'notes.add', [{ text: 'One more', previewPath: '/' }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(await rpc(guest, 'notes.add', [{ text: 'One more', previewPath: '/' }])).toMatchObject({
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
 
     // The session ends; the host still has the note, resolves it, and has it on opening the project again.
     expect(await c.live.stop(run)).toEqual({ ok: true });
@@ -742,11 +1019,16 @@ describe('pinned notes (#770)', () => {
     const opening = c.snapshot()!.workspaceKey;
     const home = c.session!.state.site.homePageId;
     const owner = { kind: 'page' as const, id: home };
-    const inserted = await c.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] as never });
+    const inserted = await c.apply({
+      operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] as never
+    });
     if (!inserted.ok) throw new Error(inserted.error?.message);
     const nodeId = inserted.results![0].nodeId as string;
     const target = { owner, instancePath: [], nodeId };
-    expect(await rpc(guest, 'notes.add', [{ text: 'Too tight on a phone', previewPath: '/', target, viewportWidth: 390 }])).toMatchObject({ ok: true, result: { kept: true } });
+    expect(await rpc(guest, 'notes.add', [{ text: 'Too tight on a phone', previewPath: '/', target, viewportWidth: 390 }])).toMatchObject({
+      ok: true,
+      result: { kept: true }
+    });
     expect(await c.addNote(opening, { text: 'Whole page', pageId: home, viewportWidth: 1280 })).toMatchObject({ ok: true });
     const kept = (await c.listNotes(opening))!.notes;
     const pinned = kept.find((n) => n.text === 'Too tight on a phone')!;
@@ -764,13 +1046,26 @@ describe('pinned notes (#770)', () => {
     expect(read.result.places[pinned.id]).toBe(notePlaceLabel(c.session!.state, pinned));
 
     // Renamed, the page is named anew on the next read; an element removed since says so.
-    expect((await c.apply({ operations: [{ type: 'page.update', pageId: home, title: 'Welcome' }, { type: 'node.remove', owner, nodeId }] as never })).ok).toBe(true);
+    expect(
+      (
+        await c.apply({
+          operations: [
+            { type: 'page.update', pageId: home, title: 'Welcome' },
+            { type: 'node.remove', owner, nodeId }
+          ] as never
+        })
+      ).ok
+    ).toBe(true);
     const again = (await rpc(guest, 'notes.list')) as { ok: true; result: GuestNotes };
     expect(again.result.places[whole.id]).toBe('Welcome');
     expect(again.result.places[pinned.id]).toBe('Welcome (element since removed)');
 
     // A width no view has is no note's.
-    for (const viewportWidth of [0, 199, 8193, 390.5]) expect(await rpc(guest, 'notes.add', [{ text: 'Odd width', previewPath: '/', viewportWidth }])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    for (const viewportWidth of [0, 199, 8193, 390.5])
+      expect(await rpc(guest, 'notes.add', [{ text: 'Odd width', previewPath: '/', viewportWidth }])).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
   });
 
   it('lets a collaborator resolve and delete notes, and the host’s own too', async () => {

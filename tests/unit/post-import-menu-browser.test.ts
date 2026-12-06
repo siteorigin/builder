@@ -53,13 +53,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'post-import-menu',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -75,7 +80,19 @@ const preview = (create: boolean, more: Partial<PostImportPreview> = {}): PostIm
   kind: 'markdown',
   source: 'posts',
   collection: { id: 'posts', name: 'Posts', route: '/blog/', create },
-  posts: [{ title: 'Bread', from: '2026-01-02-bread.md', route: '/blog/bread/', date: '2026-01-02', draft: false, pictures: 0, categories: [], tags: [], notes: [] }],
+  posts: [
+    {
+      title: 'Bread',
+      from: '2026-01-02-bread.md',
+      route: '/blog/bread/',
+      date: '2026-01-02',
+      draft: false,
+      pictures: 0,
+      categories: [],
+      tags: [],
+      notes: []
+    }
+  ],
   existing: 0,
   pictures: 0,
   missing: [],
@@ -137,7 +154,10 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -148,14 +168,28 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('opens the first post imported into another collection of articles there, with no link offered (#1917)', async () => {
     const notices = applyOperations(site, [
-      { type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/notices/' },
+      {
+        type: 'collection.create',
+        collectionId: 'notices',
+        name: 'Notices',
+        kind: 'editorial',
+        hasBody: true,
+        pages: { detail: true, archive: true },
+        route: '/notices/'
+      },
       { type: 'entry.create', collectionId: 'notices', entryId: 'en_bread01', title: 'Bread', slug: 'bread' }
     ]).state;
-    await mount(notices, preview(false, { collection: { id: 'notices', name: 'Notices', route: '/notices/', create: false } }), { ok: true, imported: 1, firstEntryId: 'en_bread01' });
+    await mount(notices, preview(false, { collection: { id: 'notices', name: 'Notices', route: '/notices/', create: false } }), {
+      ok: true,
+      imported: 1,
+      firstEntryId: 'en_bread01'
+    });
     expect(await box().count()).toBe(0);
     expect(await page.getByRole('dialog').textContent()).toContain('Notices at /notices/');
     expect((await importing()).slice(2)).toEqual([false, 'skip']);
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { post(): unknown }).post())).toEqual({ collectionId: 'notices', entryId: 'en_bread01' });
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as { post(): unknown }).post()))
+      .toEqual({ collectionId: 'notices', entryId: 'en_bread01' });
   });
 
   it('is ticked for a new blog, asks for the link and says it was added', async () => {
@@ -188,7 +222,12 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     { addedToNavigation: false, said: [0, 1] },
     { addedToNavigation: undefined, said: [0, 0] }
   ])('says what became of the link beside pictures that were not added ($addedToNavigation)', async ({ addedToNavigation, said }) => {
-    await mount(site, preview(true, { pictures: 1 }), { ok: true, imported: 1, addedToNavigation, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    await mount(site, preview(true, { pictures: 1 }), {
+      ok: true,
+      imported: 1,
+      addedToNavigation,
+      notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }]
+    });
     await importing();
     const dialog = page.getByRole('dialog');
     await dialog.getByText('oven.png').waitFor();
@@ -197,7 +236,15 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('does not call a picture left out at the review missing (#2243)', async () => {
     const svg = { post: 'Bread', ref: 'diagram.svg', problem: 'it is an SVG drawing, which is added in Assets rather than with posts' };
-    await mount(site, preview(true, { pictures: 1, missing: [svg, { post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }], missingCount: 2 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    await mount(
+      site,
+      preview(true, {
+        pictures: 1,
+        missing: [svg, { post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }],
+        missingCount: 2
+      }),
+      { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] }
+    );
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('2 left out');
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
@@ -205,8 +252,20 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('counts pictures, not the places they go, before and after the import (#3647)', async () => {
-    const missing = ['Bread', 'Rolls', 'Buns', 'Tarts'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }));
-    await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 1, hosts: ['old.example'], from: 'posts', downloaded: 0, failed: 0 } }));
+    const missing = ['Bread', 'Rolls', 'Buns', 'Tarts'].map((p) => ({
+      post: p,
+      ref: 'gone.jpg',
+      problem: 'it is not in the chosen folder',
+      notFound: true as const
+    }));
+    await mount(
+      site,
+      preview(true, {
+        missing,
+        missingCount: 1,
+        downloads: { offered: 1, hosts: ['old.example'], from: 'posts', downloaded: 0, failed: 0 }
+      })
+    );
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
     const dialog = page.getByRole('dialog');
     const said = await dialog.textContent();
@@ -221,8 +280,17 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('says one picture that goes in several places as one on the screen after the import (#3647)', async () => {
-    const missing = ['Bread', 'Rolls'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }));
-    await mount(site, preview(true, { missing, missingCount: 1 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    const missing = ['Bread', 'Rolls'].map((p) => ({
+      post: p,
+      ref: 'gone.jpg',
+      problem: 'it is not in the chosen folder',
+      notFound: true as const
+    }));
+    await mount(site, preview(true, { missing, missingCount: 1 }), {
+      ok: true,
+      imported: 1,
+      notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }]
+    });
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
     expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 was missing, so 2 posts show without them.');
@@ -233,7 +301,11 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('calls a picture missing from a backup missing, in the backup’s own words (#3692)', async () => {
     const missing = [{ post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the backup', notFound: true as const }];
-    await mount(site, preview(true, { missing, missingCount: 1 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    await mount(site, preview(true, { missing, missingCount: 1 }), {
+      ok: true,
+      imported: 1,
+      notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }]
+    });
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
     expect(await page.getByRole('dialog').textContent()).toContain('Bread · gone.jpg: it is not in the backup.');
     await importing();
@@ -242,8 +314,22 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('says a picture not in the ZIP file an export came in is not in it, and offers it from the old site (#3702)', async () => {
-    const missing = [{ post: 'Summer plans', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the ZIP file', notFound: true as const }];
-    await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 } }));
+    const missing = [
+      {
+        post: 'Summer plans',
+        ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg',
+        problem: 'it is not in the ZIP file',
+        notFound: true as const
+      }
+    ];
+    await mount(
+      site,
+      preview(true, {
+        missing,
+        missingCount: 1,
+        downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 }
+      })
+    );
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
     const said = await page.getByRole('dialog').textContent();
     expect(said).toContain('Summer plans · missing.jpg: it is not in the ZIP file.');
@@ -253,23 +339,62 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('calls one failed picture “it”, however many posts show without it (#3647)', async () => {
-    const missing = ['Bread', 'Rolls'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it could not be downloaded: old.example answered 404' }));
-    await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 0, failed: 1 } }));
+    const missing = ['Bread', 'Rolls'].map((p) => ({
+      post: p,
+      ref: 'gone.jpg',
+      problem: 'it could not be downloaded: old.example answered 404'
+    }));
+    await mount(
+      site,
+      preview(true, { missing, missingCount: 1, downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 0, failed: 1 } })
+    );
     await importing();
-    await expect.poll(() => page.locator('.import-result-lead').innerText()).toContain('1 picture was left out during review, as it could not be downloaded from the old site, so 2 posts show without it.');
+    await expect
+      .poll(() => page.locator('.import-result-lead').innerText())
+      .toContain('1 picture was left out during review, as it could not be downloaded from the old site, so 2 posts show without it.');
   });
 
   describe('the result opens what the import brought (#3779)', () => {
     const withBread = () =>
       applyOperations(site, [
-        { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/blog/' },
+        {
+          type: 'collection.create',
+          collectionId: 'posts',
+          name: 'Posts',
+          kind: 'editorial',
+          hasBody: true,
+          pages: { detail: true, archive: true },
+          route: '/blog/'
+        },
         { type: 'entry.create', collectionId: 'posts', entryId: 'en_bread01', title: 'Bread', slug: 'bread' }
       ]).state;
-    const view = () => page.evaluate(() => (globalThis as unknown as { view(): { modal: string | null; pageId: string | null; post: unknown; leftTab: string | null; postView: string; siteSettingsGroup: string | null } }).view());
+    const view = () =>
+      page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            view(): {
+              modal: string | null;
+              pageId: string | null;
+              post: unknown;
+              leftTab: string | null;
+              postView: string;
+              siteSettingsGroup: string | null;
+            };
+          }
+        ).view()
+      );
     const holdWriter = () => page.evaluate(() => (globalThis as unknown as { holdWriter(): void }).holdWriter());
-    const releaseWriter = (ok: boolean) => page.evaluate((ok) => (globalThis as unknown as { releaseWriter(ok: boolean): void }).releaseWriter(ok), ok);
+    const releaseWriter = (ok: boolean) =>
+      page.evaluate((ok) => (globalThis as unknown as { releaseWriter(ok: boolean): void }).releaseWriter(ok), ok);
     const about = () => Object.values(site.pages).find((x) => x.id !== site.site.homePageId)!;
-    const brought = (): PostImportResult => ({ ok: true, imported: 1, importedPages: 1, pages: [{ kind: 'page', id: about().id, title: 'About us' }], pictureIssues: [{ kind: 'post', id: 'en_bread01', title: 'Bread' }], redirects: 2 });
+    const brought = (): PostImportResult => ({
+      ok: true,
+      imported: 1,
+      importedPages: 1,
+      pages: [{ kind: 'page', id: about().id, title: 'About us' }],
+      pictureIssues: [{ kind: 'post', id: 'en_bread01', title: 'Bread' }],
+      redirects: 2
+    });
 
     it('stays after an import with pages, a post missing its picture and redirects, offering each', async () => {
       const missing = [{ post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder', notFound: true as const }];
@@ -277,7 +402,9 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       await importing();
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: 'Review redirects' }).waitFor();
-      expect(await page.getByTestId('post-import-result-lead').innerText()).toBe('The import is done, but 1 missing picture was left out, so its post or page shows without it.');
+      expect(await page.getByTestId('post-import-result-lead').innerText()).toBe(
+        'The import is done, but 1 missing picture was left out, so its post or page shows without it.'
+      );
       expect(await dialog.getByRole('button', { name: 'Open About us' }).count()).toBe(1);
       expect(await dialog.getByRole('button', { name: 'Open Bread' }).count()).toBe(1);
       expect(await dialog.textContent()).toContain('Added 2 redirects from the old site’s addresses.');
@@ -297,7 +424,9 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       await mount(withBread(), preview(false), brought());
       await importing();
       await page.getByRole('button', { name: 'Open Bread' }).click();
-      await expect.poll(view).toMatchObject({ modal: null, post: { collectionId: 'posts', entryId: 'en_bread01' }, postView: 'write', leftTab: 'posts' });
+      await expect
+        .poll(view)
+        .toMatchObject({ modal: null, post: { collectionId: 'posts', entryId: 'en_bread01' }, postView: 'write', leftTab: 'posts' });
     });
 
     it('opens Site settings at its redirects', async () => {
@@ -390,9 +519,15 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('says where the link went when the header menu and the footer links both take it, and when only one does', async () => {
     await mount(site, preview(true), { ok: true, imported: 1, addedToNavigation: false, addedToFooter: true });
-    expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the header menu and footer links', exact: true }).isChecked()).toBe(true);
+    expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the header menu and footer links', exact: true }).isChecked()).toBe(
+      true
+    );
     await importing();
-    await expect.poll(toasts).toEqual(['Imported 1 post. Added the Blog link to the footer links. It could not join the header menu, which is full or shows links from somewhere else.']);
+    await expect
+      .poll(toasts)
+      .toEqual([
+        'Imported 1 post. Added the Blog link to the footer links. It could not join the header menu, which is full or shows links from somewhere else.'
+      ]);
   });
 
   it('says how many old addresses wait for their draft to be published (#1501)', async () => {
@@ -405,22 +540,36 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     { more: { ...wordpress, searchSettings: 300 }, said: '300 posts bring their own, from an SEO plugin on the old site' },
     { more: { ...wordpress, searchSettings: 1 }, said: '1 post brings its own, from an SEO plugin on the old site' },
     { more: wordpress, said: 'None in the export for the new posts' },
-    { more: { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, searchSettings: 2 }, said: '2 posts bring their own, from an SEO plugin on the old site' }
+    {
+      more: { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, searchSettings: 2 },
+      said: '2 posts bring their own, from an SEO plugin on the old site'
+    }
   ])('counts the posts that bring their SEO plugin’s search settings (#1514): $said', async ({ more, said }) => {
     await mount(site, preview(true, more));
     expect(await page.getByTestId('post-import-search-settings').textContent()).toBe(said);
   });
 
   const aPage = (title: string) => ({ title, from: title, route: `/${title.toLowerCase()}/`, draft: false, notes: [] });
-  const pagesOnly = { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, posts: [], pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
+  const pagesOnly = {
+    ...wordpress,
+    collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false },
+    posts: [],
+    pages: [aPage('About'), aPage('Contact'), aPage('Services')]
+  };
   const both = { ...wordpress, pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
   it.each([
     { more: { ...pagesOnly, pageSearchSettings: 3 }, said: '3 pages bring their own, from an SEO plugin on the old site' },
     { more: { ...pagesOnly, pageSearchSettings: 1 }, said: '1 page brings its own, from an SEO plugin on the old site' },
     { more: pagesOnly, said: 'None in the export for the new pages' },
     { more: { ...both, pageSearchSettings: 3 }, said: '3 pages bring their own, from an SEO plugin on the old site' },
-    { more: { ...both, searchSettings: 1, pageSearchSettings: 1 }, said: '1 post and 1 page bring their own, from an SEO plugin on the old site' },
-    { more: { ...both, searchSettings: 2, pageSearchSettings: 3 }, said: '2 posts and 3 pages bring their own, from an SEO plugin on the old site' },
+    {
+      more: { ...both, searchSettings: 1, pageSearchSettings: 1 },
+      said: '1 post and 1 page bring their own, from an SEO plugin on the old site'
+    },
+    {
+      more: { ...both, searchSettings: 2, pageSearchSettings: 3 },
+      said: '2 posts and 3 pages bring their own, from an SEO plugin on the old site'
+    },
     { more: { ...both, searchSettings: 1 }, said: '1 post brings its own, from an SEO plugin on the old site' },
     { more: both, said: 'None in the export for the new posts or pages' }
   ])('counts the pages that bring their SEO plugin’s search settings with the posts (#2775): $said', async ({ more, said }) => {
@@ -455,13 +604,20 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
         oldSiteLinks: [{ url: 'https://old.example/tag/legumes/', posts: 1, to: '/blog/tag/legumes/', pending: true }]
       })
     );
-    await page.getByText(/^3 keep working · 1 once its post is published · 1 once a post filed under its category or tag is published$/).waitFor();
-    expect(await page.getByTestId('post-import-old-links').locator('li').allTextContents()).toEqual(['https://old.example/tag/legumes/ · 1 post · sends visitors to /blog/tag/legumes/ once a post with that tag is published']);
+    await page
+      .getByText(/^3 keep working · 1 once its post is published · 1 once a post filed under its category or tag is published$/)
+      .waitFor();
+    expect(await page.getByTestId('post-import-old-links').locator('li').allTextContents()).toEqual([
+      'https://old.example/tag/legumes/ · 1 post · sends visitors to /blog/tag/legumes/ once a post with that tag is published'
+    ]);
   });
 
   it('issue 1512: names the old archive addresses that can’t be kept, a few at a time for each reason', async () => {
     const off = 'the Posts collection has no category and tag pages';
-    const lost = [...['/category/soil/', '/tag/a/', '/tag/b/', '/tag/c/', '/tag/d/'].map((from) => ({ from, reason: off })), { from: '/tag/rye/', reason: 'it is the address of the page “Rye”' }];
+    const lost = [
+      ...['/category/soil/', '/tag/a/', '/tag/b/', '/tag/c/', '/tag/d/'].map((from) => ({ from, reason: off })),
+      { from: '/tag/rye/', reason: 'it is the address of the page “Rye”' }
+    ];
     await mount(site, preview(true, { kind: 'wordpress', redirects: 1, archiveRedirects: { kept: 0, pending: 0, lost } }));
     await page.getByText(/^1 keeps working\s· 6 can’t/).waitFor();
     expect(await page.getByTestId('post-import-archives-lost').locator('li').allTextContents()).toEqual([
@@ -476,9 +632,14 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('says the old feed goes to the website’s (#3660)', async () => {
-    await mount(site, preview(true, { kind: 'wordpress', redirects: 2, archiveRedirects: { kept: 0, pending: 0, lost: [], feed: '/feed/' } }));
+    await mount(
+      site,
+      preview(true, { kind: 'wordpress', redirects: 2, archiveRedirects: { kept: 0, pending: 0, lost: [], feed: '/feed/' } })
+    );
     await page.getByText(/^2 keep working(?!\s·)/).waitFor();
-    expect(await page.getByTestId('post-import-feed').textContent()).toBe('The old feed, /feed/, goes to the website’s feed (/rss.xml) whenever the website has one: it needs a public URL and a published post in its feed.');
+    expect(await page.getByTestId('post-import-feed').textContent()).toBe(
+      'The old feed, /feed/, goes to the website’s feed (/rss.xml) whenever the website has one: it needs a public URL and a published post in its feed.'
+    );
   });
 
   it('says nothing of none kept when the old feed is the only old address kept (#3660)', async () => {
@@ -506,7 +667,9 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     );
     const dialog = page.getByRole('dialog');
     await dialog.getByText('The posts link to 3 addresses of the old site').waitFor();
-    expect(await dialog.getByText('If this site is published at https://old.example without a page at one of them', { exact: false }).count()).toBe(1);
+    expect(
+      await dialog.getByText('If this site is published at https://old.example without a page at one of them', { exact: false }).count()
+    ).toBe(1);
     expect(await page.getByTestId('post-import-old-links').locator('li').allInnerTexts()).toEqual([
       'https://old.example/about/team/ · 2 posts',
       'https://old.example/category/clay/ · 1 post · sends visitors to /blog/category/clay/ once a post filed under that category is published',
@@ -540,9 +703,19 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   const menuOf = (name: string) => page.getByTestId('post-import-menu').filter({ hasText: `“${name}”` });
 
   it('shows each WordPress menu with its links and what is left out, placing none until one is chosen (#3706)', async () => {
-    await mount(site, preview(true, { kind: 'wordpress', menus: menus() }), { ok: true, imported: 1, addedToNavigation: true, addedToFooter: true });
+    await mount(site, preview(true, { kind: 'wordpress', menus: menus() }), {
+      ok: true,
+      imported: 1,
+      addedToNavigation: true,
+      addedToFooter: true
+    });
     const main = menuOf('Main');
-    expect(await main.getByRole('listitem').allTextContents()).toEqual(['Home', 'Services', 'Workshops', 'Old post — left out: what it links to is in the trash or was never published']);
+    expect(await main.getByRole('listitem').allTextContents()).toEqual([
+      'Home',
+      'Services',
+      'Workshops',
+      'Old post — left out: what it links to is in the trash or was never published'
+    ]);
     expect(await main.getByTestId('post-import-menu-none').isChecked()).toBe(true);
     expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the header menu and footer links' }).isChecked()).toBe(true);
     // Imported with no menu chosen: nothing is said of menus.
@@ -550,7 +723,11 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('puts the menu chosen in place of the header’s links, and the Blog link only in the footer (#3706)', async () => {
-    await mount(site, preview(true, { kind: 'wordpress', menus: menus() }), { ok: true, imported: 1, menus: { header: 'Footer', footer: 'Main' } });
+    await mount(site, preview(true, { kind: 'wordpress', menus: menus() }), {
+      ok: true,
+      imported: 1,
+      menus: { header: 'Footer', footer: 'Main' }
+    });
     const main = menuOf('Main');
     await main.getByTestId('post-import-menu-header').check();
     expect(await main.getByText('Its 3 links replace the header menu’s links.').count()).toBe(1);
@@ -567,7 +744,13 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('suggests the part a database’s theme location names, and never one the menu can’t go in (#3706)', async () => {
-    await mount(site, preview(false, { kind: 'wordpress', menus: menus({ locations: ['primary'], suggested: 'header', footer: { refused: 'The footer’s menu is locked.' } }) }));
+    await mount(
+      site,
+      preview(false, {
+        kind: 'wordpress',
+        menus: menus({ locations: ['primary'], suggested: 'header', footer: { refused: 'The footer’s menu is locked.' } })
+      })
+    );
     const main = menuOf('Main');
     expect(await main.textContent()).toContain('its theme location: primary');
     expect(await main.getByTestId('post-import-menu-header').isChecked()).toBe(true);
@@ -577,7 +760,25 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   });
 
   it('imports a menu alone when every post is already here (#3706)', async () => {
-    const here = preview(false, { kind: 'wordpress', existing: 1, posts: [{ title: 'Bread', from: 'Bread', route: '/blog/bread/', date: '2026-01-02', draft: false, existing: true, pictures: 0, categories: [], tags: [], notes: [] }], menus: menus() });
+    const here = preview(false, {
+      kind: 'wordpress',
+      existing: 1,
+      posts: [
+        {
+          title: 'Bread',
+          from: 'Bread',
+          route: '/blog/bread/',
+          date: '2026-01-02',
+          draft: false,
+          existing: true,
+          pictures: 0,
+          categories: [],
+          tags: [],
+          notes: []
+        }
+      ],
+      menus: menus()
+    });
     await mount(site, here, { ok: true, imported: 0, menus: { footer: 'Main' } });
     await menuOf('Main').getByTestId('post-import-menu-footer').check();
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import the WordPress menu');

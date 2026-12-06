@@ -50,34 +50,96 @@ function projects(): ProjectState {
       cardFields: ['client'],
       browse: { search: true }
     }),
-    op({ type: 'entry.create', collectionId: 'work', entryId: 'en_ash0', title: 'Ash', publishedAt: '2026-01-05', draft: false, values: { displayOrder: 20, starts: '2026-03-01', client: 'alpha' }, terms: { categories: ['wood'] } }),
-    op({ type: 'entry.create', collectionId: 'work', entryId: 'en_birch', title: 'Birch', publishedAt: '2026-01-03', draft: false, values: { displayOrder: 30, starts: '2026-01-01', client: 'Beta' }, terms: { categories: ['wood'] } }),
-    op({ type: 'entry.create', collectionId: 'work', entryId: 'en_cedar', title: 'Cedar', publishedAt: '2026-01-01', draft: false, values: { displayOrder: 10, starts: '2026-02-01', client: 'client 10' }, terms: { categories: ['wood'] } }),
-    op({ type: 'entry.create', collectionId: 'work', entryId: 'en_dogwood', title: 'Dogwood', publishedAt: '2026-01-04', draft: false, values: { displayOrder: 40, client: '  ' }, terms: { categories: ['wood'] } }),
-    op({ type: 'entry.create', collectionId: 'work', entryId: 'en_elm0', title: 'Elm', publishedAt: '2026-01-02', draft: false, values: { displayOrder: 5, starts: '2026-04-01', client: 'client 9' } }),
-    op({ type: 'entry.create', collectionId: 'work', entryId: 'en_draft', title: 'Draft', publishedAt: '2026-01-06', draft: true, values: { displayOrder: -1 }, terms: { categories: ['wood'] } }),
+    op({
+      type: 'entry.create',
+      collectionId: 'work',
+      entryId: 'en_ash0',
+      title: 'Ash',
+      publishedAt: '2026-01-05',
+      draft: false,
+      values: { displayOrder: 20, starts: '2026-03-01', client: 'alpha' },
+      terms: { categories: ['wood'] }
+    }),
+    op({
+      type: 'entry.create',
+      collectionId: 'work',
+      entryId: 'en_birch',
+      title: 'Birch',
+      publishedAt: '2026-01-03',
+      draft: false,
+      values: { displayOrder: 30, starts: '2026-01-01', client: 'Beta' },
+      terms: { categories: ['wood'] }
+    }),
+    op({
+      type: 'entry.create',
+      collectionId: 'work',
+      entryId: 'en_cedar',
+      title: 'Cedar',
+      publishedAt: '2026-01-01',
+      draft: false,
+      values: { displayOrder: 10, starts: '2026-02-01', client: 'client 10' },
+      terms: { categories: ['wood'] }
+    }),
+    op({
+      type: 'entry.create',
+      collectionId: 'work',
+      entryId: 'en_dogwood',
+      title: 'Dogwood',
+      publishedAt: '2026-01-04',
+      draft: false,
+      values: { displayOrder: 40, client: '  ' },
+      terms: { categories: ['wood'] }
+    }),
+    op({
+      type: 'entry.create',
+      collectionId: 'work',
+      entryId: 'en_elm0',
+      title: 'Elm',
+      publishedAt: '2026-01-02',
+      draft: false,
+      values: { displayOrder: 5, starts: '2026-04-01', client: 'client 9' }
+    }),
+    op({
+      type: 'entry.create',
+      collectionId: 'work',
+      entryId: 'en_draft',
+      title: 'Draft',
+      publishedAt: '2026-01-06',
+      draft: true,
+      values: { displayOrder: -1 },
+      terms: { categories: ['wood'] }
+    }),
     op({ type: 'entry.reorder', collectionId: 'work', entryIds: ['en_ash0', 'en_birch', 'en_cedar', 'en_dogwood', 'en_elm0', 'en_draft'] })
   );
 }
 
-const sorted = (s: ProjectState, field: string, direction: 'asc' | 'desc') => run(s, op({ type: 'collection.update', collectionId: 'work', archiveSort: { field, direction } }));
+const sorted = (s: ProjectState, field: string, direction: 'asc' | 'desc') =>
+  run(s, op({ type: 'collection.update', collectionId: 'work', archiveSort: { field, direction } }));
 const short = (id: string) => id.slice(3).replace(/0$/, '');
 const ids = (s: ProjectState) => archiveEntries(s, s.collections.work).map((e) => short(e.id));
 const pages = (s: ProjectState, term?: string) =>
   archivePages(s)
     .filter((p) => p.collectionId === 'work' && p.term?.id === term)
     .map((p) => [p.route, p.entryIds.map(short)]);
-const browseIds = (source: string) => (JSON.parse(source.slice(source.indexOf('['), source.lastIndexOf(']') + 1)) as Array<{ id: string }>).map((r) => short(r.id));
+const browseIds = (source: string) =>
+  (JSON.parse(source.slice(source.indexOf('['), source.lastIndexOf(']') + 1)) as Array<{ id: string }>).map((r) => short(r.id));
 const browsePath = `${RUNTIME_DIR}/${browseIndexFile('work')}`;
 const cardTitles = (source: string) => [...source.matchAll(/class="so-archive__title"><a [^>]*>\{"([^"]+)"\}/g)].map((m) => m[1]);
-const card = (files: Map<string, string>, route: string) => cardTitles(files.get(`src/routes/${route.replace(/^\/|\/$/g, '')}/+page.svelte`)!);
+const card = (files: Map<string, string>, route: string) =>
+  cardTitles(files.get(`src/routes/${route.replace(/^\/|\/$/g, '')}/+page.svelte`)!);
 
 describe('archive sort (#3116)', () => {
   it('lists the index in the collection’s own order until a sort is chosen: its manual order, else newest first', () => {
     const s = projects();
     expect(ids(s)).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
     expect(archiveEntries(s, s.collections.work)).toEqual(publishedEntries(s, s.collections.work));
-    expect(ids(run(s, op({ type: 'entry.reorder', collectionId: 'work', entryIds: null })))).toEqual(['ash', 'dogwood', 'birch', 'elm', 'cedar']);
+    expect(ids(run(s, op({ type: 'entry.reorder', collectionId: 'work', entryIds: null })))).toEqual([
+      'ash',
+      'dogwood',
+      'birch',
+      'elm',
+      'cedar'
+    ]);
   });
 
   it('sorts by a number field either way, and leaves feeds in the collection’s order', () => {
@@ -87,7 +149,13 @@ describe('archive sort (#3116)', () => {
     // The collection's own order is everywhere else's: entry feeds, the editor's lists.
     const up = sorted(s, 'field.displayOrder', 'asc');
     expect(publishedEntries(up, up.collections.work).map((e) => short(e.id))).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
-    expect(listedEntries(up, { collection: 'work', category: '', tag: '' }).entries.map((e) => short(e.id))).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
+    expect(listedEntries(up, { collection: 'work', category: '', tag: '' }).entries.map((e) => short(e.id))).toEqual([
+      'ash',
+      'birch',
+      'cedar',
+      'dogwood',
+      'elm'
+    ]);
   });
 
   it('sorts by a date field, by text whatever its case and in natural order, entries without a value last either way', () => {
@@ -101,7 +169,15 @@ describe('archive sort (#3116)', () => {
   it('sorts by title and by publication date either way', () => {
     const s = projects();
     expect(ids(sorted(s, 'title', 'desc'))).toEqual(['elm', 'dogwood', 'cedar', 'birch', 'ash']);
-    const byTitle = run(s, op({ type: 'entry.reorder', collectionId: 'work', entryIds: ['en_elm0', 'en_cedar', 'en_ash0', 'en_birch', 'en_dogwood', 'en_draft'] }), op({ type: 'collection.update', collectionId: 'work', archiveSort: { field: 'title', direction: 'asc' } }));
+    const byTitle = run(
+      s,
+      op({
+        type: 'entry.reorder',
+        collectionId: 'work',
+        entryIds: ['en_elm0', 'en_cedar', 'en_ash0', 'en_birch', 'en_dogwood', 'en_draft']
+      }),
+      op({ type: 'collection.update', collectionId: 'work', archiveSort: { field: 'title', direction: 'asc' } })
+    );
     expect(ids(byTitle)).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
     expect(ids(sorted(s, 'publishedAt', 'asc'))).toEqual(['cedar', 'elm', 'birch', 'dogwood', 'ash']);
     expect(ids(sorted(s, 'publishedAt', 'desc'))).toEqual(['ash', 'dogwood', 'birch', 'elm', 'cedar']);
@@ -110,7 +186,11 @@ describe('archive sort (#3116)', () => {
   it('keeps the collection’s own order among entries that tie', () => {
     const s = run(
       projects(),
-      op({ type: 'entry.reorder', collectionId: 'work', entryIds: ['en_elm0', 'en_dogwood', 'en_cedar', 'en_birch', 'en_ash0', 'en_draft'] }),
+      op({
+        type: 'entry.reorder',
+        collectionId: 'work',
+        entryIds: ['en_elm0', 'en_dogwood', 'en_cedar', 'en_birch', 'en_ash0', 'en_draft']
+      }),
       op({ type: 'entry.update', collectionId: 'work', entryId: 'en_elm0', values: { displayOrder: 20 } }),
       op({ type: 'entry.update', collectionId: 'work', entryId: 'en_cedar', values: { displayOrder: 20 } })
     );
@@ -143,7 +223,18 @@ describe('archive sort (#3116)', () => {
       ['/work/category/wood/page/2/', ['ash', 'dogwood']]
     ]);
     // A new entry takes its place by its value, without being dragged there.
-    s = run(s, op({ type: 'entry.create', collectionId: 'work', entryId: 'en_fir0', title: 'Fir', publishedAt: '2026-01-07', draft: false, values: { displayOrder: 7 } }));
+    s = run(
+      s,
+      op({
+        type: 'entry.create',
+        collectionId: 'work',
+        entryId: 'en_fir0',
+        title: 'Fir',
+        publishedAt: '2026-01-07',
+        draft: false,
+        values: { displayOrder: 7 }
+      })
+    );
     expect(pages(s)).toEqual([
       ['/work/', ['birch', 'elm']],
       ['/work/page/2/', ['fir', 'cedar']],
@@ -165,7 +256,8 @@ describe('archive sort (#3116)', () => {
       files = generateProject(s, { instrument: true }, cache);
       // As a cold run writes them.
       const cold = generateProject(s, { instrument: true });
-      for (const path of ['src/routes/work/+page.svelte', 'src/routes/work/page/2/+page.svelte', browsePath]) expect(files.get(path)).toBe(cold.get(path));
+      for (const path of ['src/routes/work/+page.svelte', 'src/routes/work/page/2/+page.svelte', browsePath])
+        expect(files.get(path)).toBe(cold.get(path));
     };
     step(op({ type: 'entry.update', collectionId: 'work', entryId: 'en_dogwood', values: { displayOrder: 1 } }));
     expect(card(files, '/work/')).toEqual(['Dogwood', 'Elm']);
@@ -174,12 +266,25 @@ describe('archive sort (#3116)', () => {
     step(op({ type: 'collection.update', collectionId: 'work', archiveSort: { field: 'field.displayOrder', direction: 'desc' } }));
     expect(card(files, '/work/')).toEqual(['Birch', 'Ash']);
     expect(browseIds(files.get(browsePath)!)).toEqual(['birch', 'ash', 'cedar', 'elm', 'dogwood']);
-    step(op({ type: 'entry.create', collectionId: 'work', entryId: 'en_fir0', title: 'Fir', publishedAt: '2026-01-07', draft: false, values: { displayOrder: 99 } }));
+    step(
+      op({
+        type: 'entry.create',
+        collectionId: 'work',
+        entryId: 'en_fir0',
+        title: 'Fir',
+        publishedAt: '2026-01-07',
+        draft: false,
+        values: { displayOrder: 99 }
+      })
+    );
     expect(card(files, '/work/')).toEqual(['Fir', 'Birch']);
   });
 
   it('orders an index with a design of its own the same way: its list of the page’s entries and its browse rows', () => {
-    const s = run(sorted(projects(), 'field.displayOrder', 'asc'), op({ type: 'collection.update', collectionId: 'work', archiveTemplate: 'start' }));
+    const s = run(
+      sorted(projects(), 'field.displayOrder', 'asc'),
+      op({ type: 'collection.update', collectionId: 'work', archiveTemplate: 'start' })
+    );
     expect(s.collections.work.settings.archiveSort).toEqual({ field: 'field.displayOrder', direction: 'asc' });
     expect(pages(s)[0]).toEqual(['/work/', ['elm', 'cedar']]);
     const files = generateProject(publishedState(s));
@@ -188,7 +293,9 @@ describe('archive sort (#3116)', () => {
     expect(index.indexOf('"Elm"')).toBeGreaterThan(-1);
     expect(index.indexOf('"Elm"')).toBeLessThan(index.indexOf('"Cedar"'));
     expect(index).not.toContain('"Ash"');
-    const rows = JSON.parse(files.get(browsePath)!.slice(files.get(browsePath)!.indexOf('['), files.get(browsePath)!.lastIndexOf(']') + 1)) as Array<{ id: string; loops?: unknown[] }>;
+    const rows = JSON.parse(
+      files.get(browsePath)!.slice(files.get(browsePath)!.indexOf('['), files.get(browsePath)!.lastIndexOf(']') + 1)
+    ) as Array<{ id: string; loops?: unknown[] }>;
     expect(rows.map((r) => short(r.id))).toEqual(['elm', 'cedar', 'ash', 'birch', 'dogwood']);
     expect(rows.every((r) => Array.isArray(r.loops))).toBe(true);
   });
@@ -208,18 +315,50 @@ describe('archive sort (#3116)', () => {
     expect(ids(cleared)).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
     // A field added in the same change can be the one it sorts by.
     const fields = s.collections.work.settings.fields;
-    const added = run(s, op({ type: 'collection.update', collectionId: 'work', fields: { ...fields, size: { type: 'number', label: 'Size' } }, archiveSort: { field: 'field.size', direction: 'desc' } }));
+    const added = run(
+      s,
+      op({
+        type: 'collection.update',
+        collectionId: 'work',
+        fields: { ...fields, size: { type: 'number', label: 'Size' } },
+        archiveSort: { field: 'field.size', direction: 'desc' }
+      })
+    );
     expect(added.collections.work.settings.archiveSort).toEqual({ field: 'field.size', direction: 'desc' });
     // Chosen when the collection is made, checked against the fields it is made with.
-    const made = run(createStarterState('business', 'Studio', false), op({ type: 'collection.create', collectionId: 'events', kind: 'structured', route: '/events/', fields: { starts: { type: 'date', label: 'Starts' } }, archiveSort: { field: 'field.starts', direction: 'desc' } }));
+    const made = run(
+      createStarterState('business', 'Studio', false),
+      op({
+        type: 'collection.create',
+        collectionId: 'events',
+        kind: 'structured',
+        route: '/events/',
+        fields: { starts: { type: 'date', label: 'Starts' } },
+        archiveSort: { field: 'field.starts', direction: 'desc' }
+      })
+    );
     expect(made.collections.events.settings.archiveSort).toEqual({ field: 'field.starts', direction: 'desc' });
-    expect(() => run(createStarterState('business', 'Studio', false), op({ type: 'collection.create', collectionId: 'events', kind: 'structured', route: '/events/', archiveSort: { field: 'field.starts', direction: 'desc' } }))).toThrow(/none of those/);
+    expect(() =>
+      run(
+        createStarterState('business', 'Studio', false),
+        op({
+          type: 'collection.create',
+          collectionId: 'events',
+          kind: 'structured',
+          route: '/events/',
+          archiveSort: { field: 'field.starts', direction: 'desc' }
+        })
+      )
+    ).toThrow(/none of those/);
   });
 
   it('goes when its field is removed or becomes a kind that cannot sort, and stays when another field changes', () => {
     const s = sorted(projects(), 'field.displayOrder', 'asc');
     const fields = s.collections.work.settings.fields;
-    const other = run(s, op({ type: 'collection.update', collectionId: 'work', fields: { ...fields, client: { ...fields.client, label: 'Customer' } } }));
+    const other = run(
+      s,
+      op({ type: 'collection.update', collectionId: 'work', fields: { ...fields, client: { ...fields.client, label: 'Customer' } } })
+    );
     expect(other.collections.work.settings.archiveSort).toEqual({ field: 'field.displayOrder', direction: 'asc' });
     const { displayOrder: _gone, ...rest } = fields;
     const removed = run(s, op({ type: 'collection.update', collectionId: 'work', fields: rest }));
@@ -228,14 +367,20 @@ describe('archive sort (#3116)', () => {
     expect(validateState(removed).filter((d) => d.code === 'COLLECTION_INVALID')).toEqual([]);
     // Rank holds no value, so it can become yes/no.
     const byRank = sorted(s, 'field.rank', 'desc');
-    const yesNo = run(byRank, op({ type: 'collection.update', collectionId: 'work', fields: { ...fields, rank: { type: 'boolean', label: 'Rank' } } }));
+    const yesNo = run(
+      byRank,
+      op({ type: 'collection.update', collectionId: 'work', fields: { ...fields, rank: { type: 'boolean', label: 'Rank' } } })
+    );
     expect(yesNo.collections.work.settings.archiveSort).toBeUndefined();
   });
 
   it('reports a sort a hand edit left that the collection’s fields cannot give, and lists in its own order meanwhile', () => {
     const hand = structuredClone(projects());
     const settings = hand.collections.work.settings as unknown as Record<string, unknown>;
-    const problems = () => validateState(hand).filter((d) => d.code === 'COLLECTION_INVALID').map((d) => d.message);
+    const problems = () =>
+      validateState(hand)
+        .filter((d) => d.code === 'COLLECTION_INVALID')
+        .map((d) => d.message);
     settings.archiveSort = { field: 'field.featured', direction: 'asc' };
     expect(problems()).toEqual([expect.stringContaining('cannot be sorted by "field.featured"')]);
     expect(ids(hand)).toEqual(['ash', 'birch', 'cedar', 'dogwood', 'elm']);
@@ -260,7 +405,9 @@ describe('archive sort (#3116)', () => {
 
   it('shows the sort to the AI in read_project', () => {
     const s = sorted(projects(), 'field.starts', 'desc');
-    const work = (projectSummary(s, 1) as unknown as { collections: Array<{ id: string; archiveSort?: unknown }> }).collections.find((c) => c.id === 'work');
+    const work = (projectSummary(s, 1) as unknown as { collections: Array<{ id: string; archiveSort?: unknown }> }).collections.find(
+      (c) => c.id === 'work'
+    );
     expect(work?.archiveSort).toEqual({ field: 'field.starts', direction: 'desc' });
   });
 });

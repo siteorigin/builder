@@ -3,7 +3,19 @@
  * a new project that is cancelled or fails, leaves the current project open, locked and previewing as it was.
  */
 import { EventEmitter } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +46,11 @@ class FakeWorker extends EventEmitter {
   }
 }
 
-const env = vi.hoisted(() => ({ userData: '', prepare: null as null | ((dir: string, signal?: AbortSignal) => Promise<void>), onFork: null as null | ((cwd: string) => void) }));
+const env = vi.hoisted(() => ({
+  userData: '',
+  prepare: null as null | ((dir: string, signal?: AbortSignal) => Promise<void>),
+  onFork: null as null | ((cwd: string) => void)
+}));
 const workers: FakeWorker[] = [];
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -109,7 +125,10 @@ async function makeProject(name: string, starter: 'blank' | 'business' = 'blank'
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
   mkdirSync(join(dir, 'node_modules/.bin'));
   symlinkSync('../@sveltejs/kit/package.json', join(dir, 'node_modules/.bin/kit'));
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   return dir;
 }
 
@@ -286,7 +305,10 @@ function holdSetup() {
   let release!: () => void;
   const acquire = ProjectSession.prototype.acquireLock;
   const started = new Promise<string>((resolve) => {
-    const spy = vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, ...args: Parameters<typeof acquire>) {
+    const spy = vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (
+      this: InstanceType<typeof ProjectSession>,
+      ...args: Parameters<typeof acquire>
+    ) {
       spy.mockRestore();
       const taken = await acquire.apply(this, args);
       await new Promise<void>((done) => {
@@ -427,7 +449,9 @@ describe('a new project made while another is open', () => {
     await openCurrent(c, current);
     const made: InstanceType<typeof ProjectSession>[] = [];
     const writeNew = ProjectSession.prototype.writeNew;
-    const spy = vi.spyOn(ProjectSession.prototype, 'writeNew').mockImplementation(async function (this: InstanceType<typeof ProjectSession>) {
+    const spy = vi.spyOn(ProjectSession.prototype, 'writeNew').mockImplementation(async function (
+      this: InstanceType<typeof ProjectSession>
+    ) {
       const s = await writeNew.call(this);
       made.push(s);
       return s;
@@ -484,10 +508,14 @@ describe('a new project made while another is open', () => {
     // Each holds its new project's lock until it is called off, before the switch to it.
     const creations = partOf<{ creations: Map<unknown, AbortController> }>(c, 'lifecycle').creations;
     const acquire = ProjectSession.prototype.acquireLock;
-    vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, ...args: Parameters<typeof acquire>) {
+    vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async function (
+      this: InstanceType<typeof ProjectSession>,
+      ...args: Parameters<typeof acquire>
+    ) {
       const taken = await acquire.apply(this, args);
       started.push(this.dir);
-      for (const end = Date.now() + 10_000; Date.now() < end && ![...creations.values()].every((a) => a.signal.aborted); ) await new Promise((r) => setTimeout(r, 5));
+      for (const end = Date.now() + 10_000; Date.now() < end && ![...creations.values()].every((a) => a.signal.aborted);)
+        await new Promise((r) => setTimeout(r, 5));
       return taken;
     });
     const first = c.create(orchid(parent));
@@ -594,7 +622,9 @@ describe('the recent-projects entry of a renamed site (#31)', () => {
     expect((await c.closeProject()).ok).toBe(true);
     expect(await recentName(kloof)).toBe('New Kloof Studio');
     // Saved, so Welcome (and the next start of the app) reads it too.
-    const saved = JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')) as { recents: Array<{ dir: string; name: string }> };
+    const saved = JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')) as {
+      recents: Array<{ dir: string; name: string }>;
+    };
     expect(saved.recents.find((r) => r.dir === kloof)?.name).toBe('New Kloof Studio');
   });
 
@@ -602,7 +632,10 @@ describe('the recent-projects entry of a renamed site (#31)', () => {
     const kloof = await makeProject('kloof', 'business');
     const { c } = controller();
     await openCurrent(c, kloof);
-    const saved = () => (JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')) as { recents: Array<{ dir: string; name: string }> }).recents.find((r) => r.dir === kloof)?.name;
+    const saved = () =>
+      (
+        JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')) as { recents: Array<{ dir: string; name: string }> }
+      ).recents.find((r) => r.dir === kloof)?.name;
     expect(saved()).toBe('kloof');
     // The settings folder cannot be written while the rename is made: the list has the name, the disk does not.
     const restore = denyAccess(env.userData, 'write');
@@ -665,7 +698,10 @@ describe('the preview started while a project opens (#960)', () => {
     await until(() => c.snapshot()?.runtime.state === 'unavailable', 'the preview to be unavailable');
     expect(forked[0]).toBe(false);
     expect(c.snapshot()!.runtime).toEqual({ state: 'unavailable', message: unavailable(folder, '#') });
-    expect(sent.filter(([ch]) => ch === 'runtime:status').at(-1)).toEqual(['runtime:status', { state: 'unavailable', message: unavailable(folder, '#') }]);
+    expect(sent.filter(([ch]) => ch === 'runtime:status').at(-1)).toEqual([
+      'runtime:status',
+      { state: 'unavailable', message: unavailable(folder, '#') }
+    ]);
     expect(c.snapshot()!.readOnly).toBeFalsy();
     // A start asked for again forks nothing to fail either.
     await c.startRuntime();
@@ -750,9 +786,15 @@ describe('the preview started while a project opens (#960)', () => {
   it('stops the preview it started at once when the lock is lost while the project is still opening', async () => {
     const dir = await makeProject('taken');
     const stoppedBeforePublishing: boolean[] = [];
-    const proto = ProjectSession.prototype as unknown as { publishGenerated(initial: boolean): Promise<string[]>; emit(e: string): boolean };
+    const proto = ProjectSession.prototype as unknown as {
+      publishGenerated(initial: boolean): Promise<string[]>;
+      emit(e: string): boolean;
+    };
     const real = proto.publishGenerated;
-    vi.spyOn(proto, 'publishGenerated').mockImplementation(async function (this: { dir: string; emit(e: string): boolean }, initial: boolean) {
+    vi.spyOn(proto, 'publishGenerated').mockImplementation(async function (
+      this: { dir: string; emit(e: string): boolean },
+      initial: boolean
+    ) {
       const w = await (async () => {
         for (let i = 0; i < 200 && !workers.some((x) => x.cwd === dir); i++) await new Promise((r) => setTimeout(r, 10));
         return workers.find((x) => x.cwd === dir);

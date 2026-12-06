@@ -28,15 +28,23 @@ const SITE = 'https://example.com/studio';
 const SPRING = `${SITE}/blog/spring-pottery-classes/`;
 const POST = { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } as const;
 
-const create = (entryId: string, title: string, fields: Record<string, unknown> = {}): EditOperation => ({ type: 'entry.create', collectionId: 'posts', entryId, title, draft: false, ...fields }) as EditOperation;
-const update = (entryId: string, fields: Record<string, unknown>): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId, ...fields }) as EditOperation;
+const create = (entryId: string, title: string, fields: Record<string, unknown> = {}): EditOperation =>
+  ({ type: 'entry.create', collectionId: 'posts', entryId, title, draft: false, ...fields }) as EditOperation;
+const update = (entryId: string, fields: Record<string, unknown>): EditOperation =>
+  ({ type: 'entry.update', collectionId: 'posts', entryId, ...fields }) as EditOperation;
 
 /** The feed's items, the feed checked well-formed first. */
 function feedOf(s: ProjectState) {
   const xml = generateRssFeed(s);
   expect(xml).not.toBeNull();
   expect(assertWellFormed(xml!)).toBe('rss');
-  const unescape = (t: string) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+  const unescape = (t: string) =>
+    t
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&');
   const field = (body: string, name: string) => {
     const m = new RegExp(`<${name}(?: [^>]*)?>([^<]*)</${name}>`).exec(body);
     return m ? unescape(m[1]) : undefined;
@@ -50,18 +58,33 @@ function feedOf(s: ProjectState) {
     creator: field(body, 'dc:creator'),
     description: field(body, 'description')
   }));
-  return { xml: xml!, items, channel: { title: field(channel, 'title'), link: field(channel, 'link'), description: field(channel, 'description'), language: field(channel, 'language') } };
+  return {
+    xml: xml!,
+    items,
+    channel: {
+      title: field(channel, 'title'),
+      link: field(channel, 'link'),
+      description: field(channel, 'description'),
+      language: field(channel, 'language')
+    }
+  };
 }
 
 /** The BlogPosting of an entry's graph, from the generated page's script as visitors get it. */
 function postingOf(s: ProjectState, entryId = 'en_spring') {
   const files = generateProject(publishedState(s));
-  const page = [...files].find(([path, content]) => path.endsWith('+page.svelte') && content.includes(`siteorigin/collections/posts/entries/${entryId}.json`))?.[1];
+  const page = [...files].find(
+    ([path, content]) => path.endsWith('+page.svelte') && content.includes(`siteorigin/collections/posts/entries/${entryId}.json`)
+  )?.[1];
   expect(page, 'the entry has a page').toBeDefined();
-  const scripts = [...page!.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)].map((m) => JSON.parse(m[1]) as string).filter((html) => html.startsWith('<script type="application/ld+json">'));
+  const scripts = [...page!.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)]
+    .map((m) => JSON.parse(m[1]) as string)
+    .filter((html) => html.startsWith('<script type="application/ld+json">'));
   if (!scripts.length) return { graph: null, posting: undefined };
   expect(scripts).toHaveLength(1);
-  const graph = JSON.parse(scripts[0].replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as { '@graph': Array<Record<string, unknown>> };
+  const graph = JSON.parse(scripts[0].replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as {
+    '@graph': Array<Record<string, unknown>>;
+  };
   return { graph, posting: graph['@graph'].find((n) => n['@type'] === 'BlogPosting') };
 }
 
@@ -75,7 +98,9 @@ describe('the RSS feed', () => {
       create('en_draft', 'Unannounced workshop', { publishedAt: '2027-07-01', draft: true })
     );
     const { xml, items, channel } = feedOf(s);
-    expect(xml).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<rss version="2\.0" xmlns:atom="http:\/\/www\.w3\.org\/2005\/Atom" xmlns:dc="http:\/\/purl\.org\/dc\/elements\/1\.1\/">\n\t<channel>\n/);
+    expect(xml).toMatch(
+      /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<rss version="2\.0" xmlns:atom="http:\/\/www\.w3\.org\/2005\/Atom" xmlns:dc="http:\/\/purl\.org\/dc\/elements\/1\.1\/">\n\t<channel>\n/
+    );
     expect(channel).toEqual({ title: 'Riverside Studio', link: `${SITE}/`, description: s.site.description, language: 'en' });
     expect(xml).toContain(`<atom:link href="${SITE}/rss.xml" rel="self" type="application/rss+xml"/>`);
     expect(items.map((i) => i.title)).toEqual(['Summer open studio', 'Spring pottery classes', 'Winter kiln report']);
@@ -87,7 +112,11 @@ describe('the RSS feed', () => {
       creator: undefined,
       description: 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.'
     });
-    expect(items[2]).toMatchObject({ creator: 'Ana Ruiz', description: 'How the winter firing went.', pubDate: 'Tue, 01 Dec 2026 00:00:00 GMT' });
+    expect(items[2]).toMatchObject({
+      creator: 'Ana Ruiz',
+      description: 'How the winter firing went.',
+      pubDate: 'Tue, 01 Dec 2026 00:00:00 GMT'
+    });
     // A draft is no post of the website, in the editor's state or the one exported.
     expect(xml).not.toContain('Unannounced');
     expect(feedOf(publishedState(s)).xml).toBe(xml);
@@ -147,7 +176,10 @@ describe('the RSS feed', () => {
     expect(first(excerpted)).toBe(excerpt);
     expect(generateLlmsTxt(excerpted)).toContain(`/blog/open-day/): ${excerpt}\n`);
     // With no paragraph, quote or list, the words it does have: a heading, then a picture's caption.
-    const headed = [{ type: 'h2', spans: [{ text: 'Doors open at nine' }] }, { type: 'image', assetId: 'img_bowls', alt: 'Bowls', caption: 'The glazing table' }];
+    const headed = [
+      { type: 'h2', spans: [{ text: 'Doors open at nine' }] },
+      { type: 'image', assetId: 'img_bowls', alt: 'Bowls', caption: 'The glazing table' }
+    ];
     expect(first(run(s, update('en_plain', { body: headed })))).toBe('Doors open at nine The glazing table');
     // A layout that leaves the entry's text off its page: the text is on the website nowhere, so nothing quotes it.
     const hidden = copy(s);
@@ -212,11 +244,19 @@ describe('the RSS feed', () => {
     const built = (s: ProjectState) => /<lastBuildDate>([^<]*)<\/lastBuildDate>/.exec(feedOf(s).xml.split('<item>')[0])?.[1];
     expect(built(state)).toBe('Tue, 02 Mar 2027 00:00:00 GMT');
     // A later update to a post changes the feed; a draft, which the feed does not list, does not.
-    const s = run(state, update('en_spring', { updatedAt: '2027-03-09' }), create('en_draft', 'Later', { publishedAt: '2027-08-01', draft: true }));
+    const s = run(
+      state,
+      update('en_spring', { updatedAt: '2027-03-09' }),
+      create('en_draft', 'Later', { publishedAt: '2027-08-01', draft: true })
+    );
     expect(built(s)).toBe('Tue, 09 Mar 2027 00:00:00 GMT');
     expect(generateRssFeed(s)).toBe(generateRssFeed(copy(s)));
     // The newest day of any post, here an older post's revision; a day that is none counts for nothing.
-    const revised = run(s, create('en_older', 'Winter kiln report', { publishedAt: '2026-12-01' }), update('en_older', { updatedAt: '2027-04-15' }));
+    const revised = run(
+      s,
+      create('en_older', 'Winter kiln report', { publishedAt: '2026-12-01' }),
+      update('en_older', { updatedAt: '2027-04-15' })
+    );
     expect(built(revised)).toBe('Thu, 15 Apr 2027 00:00:00 GMT');
     const damaged = copy(revised);
     damaged.collections.posts.entries.en_older.updatedAt = 'soon';
@@ -230,7 +270,10 @@ describe('the RSS feed', () => {
 
   it('escapes what XML and HTML give a meaning to, and replaces characters XML does not allow', () => {
     const { state } = seoSite();
-    const s = run(state, update('en_spring', { title: 'Cups & <em>saucers</em> ]]> "quoted" \u0001 🍵', excerpt: 'Glazes <b>bold</b> & bright' }));
+    const s = run(
+      state,
+      update('en_spring', { title: 'Cups & <em>saucers</em> ]]> "quoted" \u0001 🍵', excerpt: 'Glazes <b>bold</b> & bright' })
+    );
     const { xml, items } = feedOf(s);
     expect(items[0].title).toBe('Cups & <em>saucers</em> ]]> "quoted" � 🍵');
     expect(xml).not.toContain(']]>');
@@ -246,7 +289,11 @@ describe('the RSS feed', () => {
     const before = feedOf(state).items[0];
     const renamed = feedOf(run(state, update('en_spring', { slug: 'spring-classes', title: 'Spring classes' }))).items[0];
     expect(renamed).toMatchObject({ link: `${SITE}/blog/spring-classes/`, guid: before.guid });
-    const s = run(state, create('en_bbbb', 'Same day 2', { publishedAt: '2027-03-02' }), create('en_aaaa', 'Same day 10', { publishedAt: '2027-03-02' }));
+    const s = run(
+      state,
+      create('en_bbbb', 'Same day 2', { publishedAt: '2027-03-02' }),
+      create('en_aaaa', 'Same day 10', { publishedAt: '2027-03-02' })
+    );
     const damaged = copy(s);
     damaged.collections.posts.entries.en_aaaa.publishedAt = 'soon';
     expect(feedOf(s).items.map((i) => i.title)).toEqual(['Same day 2', 'Same day 10', 'Spring pottery classes']);
@@ -258,7 +305,14 @@ describe('the RSS feed', () => {
     const two = run(
       s,
       { type: 'collection.create', collectionId: 'projects', name: 'Projects', route: '/projects/' } as EditOperation,
-      { type: 'entry.create', collectionId: 'projects', entryId: 'en_mural', title: 'Harbour mural', publishedAt: '2027-04-01', draft: false } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'projects',
+        entryId: 'en_mural',
+        title: 'Harbour mural',
+        publishedAt: '2027-04-01',
+        draft: false
+      } as EditOperation,
       { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_spring', 'en_aaaa', 'en_bbbb'] }
     );
     expect(feedOf(two).items.map((i) => i.title)).toEqual(['Harbour mural', 'Same day 2', 'Same day 10', 'Spring pottery classes']);
@@ -266,14 +320,16 @@ describe('the RSS feed', () => {
 
   it('lists a post hidden from search engines or from site search: subscribers still read it', () => {
     const { state } = seoSite();
-    for (const flags of [{ noindex: true }, { searchHidden: true }]) expect(feedOf(run(state, update('en_spring', flags))).items).toHaveLength(1);
+    for (const flags of [{ noindex: true }, { searchHidden: true }])
+      expect(feedOf(run(state, update('en_spring', flags))).items).toHaveLength(1);
   });
 
   it('is written to static/rss.xml and named in every page’s head, and needs a public URL and a published post', () => {
     const { state } = seoSite();
     const files = generateProject(publishedState(state));
     expect(files.get(RSS_PATH)).toBe(generateRssFeed(state));
-    const link = '<link rel="alternate" type="application/rss+xml" title={"Riverside Studio"} href={"https://example.com/studio/rss.xml"} />';
+    const link =
+      '<link rel="alternate" type="application/rss+xml" title={"Riverside Studio"} href={"https://example.com/studio/rss.xml"} />';
     expect(files.get('src/routes/+layout.svelte')).toContain(link);
     // Without a public URL, or with no post published, there is no feed and nothing names one.
     for (const s of [run(state, { type: 'site.update', baseUrl: '' }), run(state, update('en_spring', { draft: true }))]) {
@@ -295,9 +351,13 @@ describe('the RSS feed', () => {
     );
     const broken = copy(state);
     broken.site.baseUrl = 'ftp://example.com';
-    expect(publicUrlWarning(broken)).toMatch(/^The public site URL “ftp:\/\/example\.com” can’t be used, so canonical links, social image URLs, the sitemap and the RSS feed were omitted\. /);
+    expect(publicUrlWarning(broken)).toMatch(
+      /^The public site URL “ftp:\/\/example\.com” can’t be used, so canonical links, social image URLs, the sitemap and the RSS feed were omitted\. /
+    );
     // A site with no published post has no feed to leave out.
-    expect(publicUrlWarning(run(state, { type: 'site.update', baseUrl: '' }, update('en_spring', { draft: true })))).toMatch(/social image URLs and the sitemap were omitted\./);
+    expect(publicUrlWarning(run(state, { type: 'site.update', baseUrl: '' }, update('en_spring', { draft: true })))).toMatch(
+      /social image URLs and the sitemap were omitted\./
+    );
   });
 
   it('is made again in a cached run when a post it lists changes, and the layout only when the feed comes or goes', () => {
@@ -329,7 +389,14 @@ describe('the RSS feed', () => {
 describe('which collections the feed lists', () => {
   const team = (fields: Record<string, unknown> = {}): EditOperation[] => [
     { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', route: '/team/', ...fields } as EditOperation,
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana Ruiz', publishedAt: '2028-01-05', draft: false } as EditOperation
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_ana',
+      title: 'Ana Ruiz',
+      publishedAt: '2028-01-05',
+      draft: false
+    } as EditOperation
   ];
   const built = (xml: string) => /<lastBuildDate>([^<]*)<\/lastBuildDate>/.exec(xml.split('<item>')[0])?.[1];
 
@@ -397,7 +464,13 @@ describe('which collections the feed lists', () => {
   it('leaves out a post whose address a record left out of the feed holds, and records without pages even opted in', () => {
     const { state } = seoSite();
     // Edited outside the app: the records (shared out first, by ID) hold the post's address.
-    const held = copy(run(state, { type: 'collection.create', collectionId: 'crew', name: 'Crew', kind: 'structured', route: '/crew/' } as EditOperation, { type: 'entry.create', collectionId: 'crew', entryId: 'en_bo', title: 'Bo', draft: false } as EditOperation));
+    const held = copy(
+      run(
+        state,
+        { type: 'collection.create', collectionId: 'crew', name: 'Crew', kind: 'structured', route: '/crew/' } as EditOperation,
+        { type: 'entry.create', collectionId: 'crew', entryId: 'en_bo', title: 'Bo', draft: false } as EditOperation
+      )
+    );
     held.collections.crew.settings.route = '/blog/';
     held.collections.crew.entries.en_bo.slug = 'spring-pottery-classes';
     expect(generateRssFeed(held)).toBeNull();
@@ -440,11 +513,16 @@ describe('the website export', () => {
       expect(index).toContain('"route":"/blog/spring-pottery-classes/"');
       const post = readFileSync(join(dir, 'src/routes/blog/spring-pottery-classes/+page.svelte'), 'utf8');
       expect(post).toContain('\\"@type\\":\\"BlogPosting\\"');
-      for (const [path, content] of [[RSS_PATH, feed], ['search-index.js', index]]) expect(content, path).not.toMatch(/Secret kiln|Not yet announced|en_secret/);
+      for (const [path, content] of [
+        [RSS_PATH, feed],
+        ['search-index.js', index]
+      ])
+        expect(content, path).not.toMatch(/Secret kiln|Not yet announced|en_secret/);
       expect(readFileSync(join(dir, 'src/routes/+layout.svelte'), 'utf8')).toContain('href={"https://example.com/studio/rss.xml"}');
       // What the export holds is exactly what the published site generates.
       const published = generateProject(publishedState(withDraft), { instrument: false });
-      for (const path of [RSS_PATH, 'src/lib/siteorigin/runtime/search-index.js', 'src/routes/+layout.svelte']) expect(readFileSync(join(dir, path), 'utf8'), path).toBe(published.get(path));
+      for (const path of [RSS_PATH, 'src/lib/siteorigin/runtime/search-index.js', 'src/routes/+layout.svelte'])
+        expect(readFileSync(join(dir, path), 'utf8'), path).toBe(published.get(path));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -462,7 +540,14 @@ describe('a feed edited outside the app', () => {
       writeFileSync(join(dir, RSS_PATH), edited);
       await s.apply({ operations: [update('en_spring', { draft: true })] }, { label: 'Unpublish' });
       expect(readFileSync(join(dir, RSS_PATH), 'utf8')).toBe(edited);
-      expect(s.conflicts).toContainEqual(expect.objectContaining({ path: RSS_PATH, kind: 'generated', builderMissing: true, reason: expect.stringMatching(/^This RSS feed was edited outside/) }));
+      expect(s.conflicts).toContainEqual(
+        expect.objectContaining({
+          path: RSS_PATH,
+          kind: 'generated',
+          builderMissing: true,
+          reason: expect.stringMatching(/^This RSS feed was edited outside/)
+        })
+      );
       await s.restoreGeneratedFile(RSS_PATH);
       expect(() => readFileSync(join(dir, RSS_PATH))).toThrow();
       expect(s.conflicts.some((c) => c.path === RSS_PATH)).toBe(false);
@@ -499,15 +584,26 @@ describe('a post’s BlogPosting', () => {
   it('says it was last modified when it was published until a revision is given, leaves out what the post does not say, and follows its own sharing image', () => {
     const { state } = seoSite();
     const { graph, posting } = postingOf(state);
-    expect(posting).toMatchObject({ headline: 'Spring pottery classes', datePublished: '2027-03-02', dateModified: '2027-03-02', image: { '@type': 'ImageObject', url: `${SITE}/assets/img_share-1a2b3c4d.png` } });
+    expect(posting).toMatchObject({
+      headline: 'Spring pottery classes',
+      datePublished: '2027-03-02',
+      dateModified: '2027-03-02',
+      image: { '@type': 'ImageObject', url: `${SITE}/assets/img_share-1a2b3c4d.png` }
+    });
     expect(posting).not.toHaveProperty('author');
     expect(graph!['@graph'].find((n) => n['@type'] === 'WebPage')).not.toHaveProperty('dateModified');
-    expect(postingOf(run(state, update('en_spring', { socialImage: 'img_bowls', seoTitle: 'Book a spring class · Riverside' }))).posting).toMatchObject({
+    expect(
+      postingOf(run(state, update('en_spring', { socialImage: 'img_bowls', seoTitle: 'Book a spring class · Riverside' }))).posting
+    ).toMatchObject({
       headline: 'Spring pottery classes',
       image: { url: `${SITE}/assets/img_bowls-1a2b3c4d.png` }
     });
     // The publisher is whoever publishes the site, a person too; a post with no image to share has none.
-    const person = run(state, { type: 'site.update', identity: { kind: 'Person' }, socialImage: null } as EditOperation, update('en_spring', { featuredImage: null }));
+    const person = run(
+      state,
+      { type: 'site.update', identity: { kind: 'Person' }, socialImage: null } as EditOperation,
+      update('en_spring', { featuredImage: null })
+    );
     const byPerson = postingOf(person);
     expect(byPerson.posting!.publisher).toEqual({ '@id': byPerson.graph!['@graph'].find((n) => n['@type'] === 'Person')!['@id'] });
     expect(byPerson.posting).not.toHaveProperty('image');
@@ -521,11 +617,22 @@ describe('a post’s BlogPosting', () => {
     const s = run(
       state,
       { type: 'collection.create', collectionId: 'projects', name: 'Projects', route: '/projects/' } as EditOperation,
-      { type: 'entry.create', collectionId: 'projects', entryId: 'en_mural', title: 'Harbour mural', publishedAt: '2027-04-01', draft: false } as EditOperation
+      {
+        type: 'entry.create',
+        collectionId: 'projects',
+        entryId: 'en_mural',
+        title: 'Harbour mural',
+        publishedAt: '2027-04-01',
+        draft: false
+      } as EditOperation
     );
     const g = documentGraph(s, { kind: 'entry', collectionId: 'projects', entryId: 'en_mural' })!['@graph'];
     expect(g.filter((n) => n['@type'] === 'BlogPosting')).toEqual([]);
-    expect(g.find((n) => n['@type'] === 'Article')).toMatchObject({ '@id': `${SITE}/projects/harbour-mural/#article`, headline: 'Harbour mural', datePublished: '2027-04-01' });
+    expect(g.find((n) => n['@type'] === 'Article')).toMatchObject({
+      '@id': `${SITE}/projects/harbour-mural/#article`,
+      headline: 'Harbour mural',
+      datePublished: '2027-04-01'
+    });
   });
 
   it('is on post pages that carry structured data, never on pages, drafts or posts without it', () => {
@@ -544,7 +651,11 @@ describe('a post’s BlogPosting', () => {
 describe('posts in site search', () => {
   it('lists each published post after the pages and the blog’s index, with its address, title, summary and text', () => {
     const { state } = seoSite();
-    const s = run(state, update('en_spring', { seoTitle: 'Book a spring class · Riverside' }), create('en_draft', 'Unannounced workshop', { draft: true }));
+    const s = run(
+      state,
+      update('en_spring', { seoTitle: 'Book a spring class · Riverside' }),
+      create('en_draft', 'Unannounced workshop', { draft: true })
+    );
     const index = buildSearchIndex(s);
     const pages = s.site.pageOrder.map((id) => s.pages[id].route);
     expect(index.map((e) => e.route)).toEqual([...pages, '/blog/', '/blog/spring-pottery-classes/']);
@@ -573,11 +684,16 @@ describe('posts in site search', () => {
     const noBody = run(state, { type: 'node.remove', owner: { kind: 'template', id: 'posts' }, nodeId: bodyNode!.id });
     const post = buildSearchIndex(noBody).at(-1)!;
     expect(post.route).toBe('/blog/spring-pottery-classes/');
-    expect(post.text).toBe('Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.\nMarch 2, 2027\n1 min read');
+    expect(post.text).toBe(
+      'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.\nMarch 2, 2027\n1 min read'
+    );
     // In a cached run, the layout's change makes the index again.
-    const searching = (s: ProjectState) => run(s, { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'site.search' });
+    const searching = (s: ProjectState) =>
+      run(s, { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'site.search' });
     const cache = new GenerationCache();
-    expect(generateProject(searching(state), {}, cache).get('src/lib/siteorigin/runtime/search-index.js')).toContain('Every student leaves with a set.');
+    expect(generateProject(searching(state), {}, cache).get('src/lib/siteorigin/runtime/search-index.js')).toContain(
+      'Every student leaves with a set.'
+    );
     const warm = generateProject(searching(noBody), {}, cache);
     expect(cache.made).toContain('search-index.js');
     expect(warm).toEqual(generateProject(searching(noBody)));
@@ -604,8 +720,16 @@ describe('posts in site search', () => {
   it('lists the post where it is published when a draft page held its address first', () => {
     const { state } = seoSite();
     const s = copy(state);
-    s.pages.pg_old = { ...structuredClone(s.pages.pg_services), id: 'pg_old', title: 'Old', route: '/blog/spring-pottery-classes/', draft: true };
+    s.pages.pg_old = {
+      ...structuredClone(s.pages.pg_services),
+      id: 'pg_old',
+      title: 'Old',
+      route: '/blog/spring-pottery-classes/',
+      draft: true
+    };
     s.site.pageOrder.push('pg_old');
-    expect(buildSearchIndex(s).filter((e) => e.route === '/blog/spring-pottery-classes/')).toEqual([expect.objectContaining({ title: 'Spring pottery classes' })]);
+    expect(buildSearchIndex(s).filter((e) => e.route === '/blog/spring-pottery-classes/')).toEqual([
+      expect.objectContaining({ title: 'Spring pottery classes' })
+    ]);
   });
 });

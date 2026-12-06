@@ -4,7 +4,12 @@
  * saving or sharing the edition.
  */
 import { describe, expect, it } from 'vitest';
-import { REVIEW_REASON_WORDS, missingPictureWords, reviewMissingPictures, type ReviewEditionManifest } from '../../src/shared/review-edition';
+import {
+  REVIEW_REASON_WORDS,
+  missingPictureWords,
+  reviewMissingPictures,
+  type ReviewEditionManifest
+} from '../../src/shared/review-edition';
 
 type Parts = Pick<ReviewEditionManifest, 'routes' | 'widths' | 'captures'>;
 
@@ -25,7 +30,15 @@ function edition(): Parts {
     widths.map((w) =>
       p.route === '/guide/' && w.width === 390
         ? { route: p.route, width: w.width, status: 'unavailable' as const, reason: 'too-tall' as const, detail: TALL }
-        : { route: p.route, width: w.width, status: 'captured' as const, file: `images/00${i + 1}-${w.width}.png`, height: 900, sha256: 'a', copy: null }
+        : {
+            route: p.route,
+            width: w.width,
+            status: 'captured' as const,
+            file: `images/00${i + 1}-${w.width}.png`,
+            height: 900,
+            sha256: 'a',
+            copy: null
+          }
     )
   );
   return { routes, widths, captures };
@@ -33,7 +46,9 @@ function edition(): Parts {
 
 describe('the pictures a review edition is missing (#1849)', () => {
   it('names the one page and width of 8 that could not be pictured, with why', () => {
-    expect(reviewMissingPictures(edition())).toEqual([{ route: '/guide/', title: 'Visitor guide', label: 'Phone', width: 390, reason: 'too-tall', detail: TALL }]);
+    expect(reviewMissingPictures(edition())).toEqual([
+      { route: '/guide/', title: 'Visitor guide', label: 'Phone', width: 390, reason: 'too-tall', detail: TALL }
+    ]);
   });
 
   it('says it the way the author reads it', () => {

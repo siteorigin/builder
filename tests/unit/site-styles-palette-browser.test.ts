@@ -46,7 +46,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -69,7 +73,9 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
   let page: Page | null = null;
   let errors: string[] = [];
   // A site with light and dark colors, chosen by a switch in its header, its dark palette made from the light one.
-  const dual = applyOperations(createStarterState('business', 'Test Studio', false), [{ type: 'token.setColorScheme', mode: 'toggle' }]).state;
+  const dual = applyOperations(createStarterState('business', 'Test Studio', false), [
+    { type: 'token.setColorScheme', mode: 'toggle' }
+  ]).state;
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -111,8 +117,12 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     canvas: await p.evaluate<string>('window.__store.getState().previewScheme')
   });
   /** The page background's color as its row shows it. */
-  const background = (p: Page) => p.evaluate<string>(`(() => { const el = document.querySelector('[data-token-id="color.background"] .ss-hex'); return el.value ?? el.textContent; })()`);
-  const preview = (p: Page, scheme: 'system' | 'light' | 'dark') => p.evaluate(`window.__store.setState({ previewScheme: ${JSON.stringify(scheme)} })`);
+  const background = (p: Page) =>
+    p.evaluate<string>(
+      `(() => { const el = document.querySelector('[data-token-id="color.background"] .ss-hex'); return el.value ?? el.textContent; })()`
+    );
+  const preview = (p: Page, scheme: 'system' | 'light' | 'dark') =>
+    p.evaluate(`window.__store.setState({ previewScheme: ${JSON.stringify(scheme)} })`);
   const choose = (p: Page, label: string) => editing(p).getByRole('radio', { name: label }).click();
 
   it('follows a palette chosen elsewhere, and a choice made in it again reaches the canvas', async () => {
@@ -136,7 +146,9 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
 
   /** Press Review, then Reset all, and answer with the batch the panel sent to be applied. */
   async function resetAll(p: Page): Promise<EditBatch> {
-    await p.evaluate(`window.__sent = []; window.builder = { project: { apply: (batch) => { window.__sent.push(batch); return new Promise(() => {}); } } };`);
+    await p.evaluate(
+      `window.__sent = []; window.builder = { project: { apply: (batch) => { window.__sent.push(batch); return new Promise(() => {}); } } };`
+    );
     await p.getByRole('button', { name: 'Review', exact: true }).click();
     await p.getByRole('button', { name: 'Reset all to Foundation' }).click();
     await expect.poll(() => p.evaluate<number>('window.__sent.length')).toBe(1);
@@ -161,7 +173,9 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     expect(batch.operations).toEqual([{ type: 'token.resetAll' }]);
     expect(batch.expectedRevision).toBe(1);
     const back = applyOperations(edited, batch.operations).state;
-    const fresh = applyOperations(createStarterState('business', 'Test Studio', false), [{ type: 'token.setColorScheme', mode: 'toggle' }]).state;
+    const fresh = applyOperations(createStarterState('business', 'Test Studio', false), [
+      { type: 'token.setColorScheme', mode: 'toggle' }
+    ]).state;
     expect(back.tokens.overrides).toEqual({});
     expect(back.tokens.darkOverrides).toEqual(fresh.tokens.darkOverrides);
   });

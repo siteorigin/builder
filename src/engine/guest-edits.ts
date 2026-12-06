@@ -11,14 +11,15 @@ import { sameValue } from '@shared/same';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
 
-
 /**
  * A placement's value of a property, as text to compare: its own or its design's default, and the collection a list
  * is connected to, whose entries then stand in for the list's items.
  */
 function valueOf(state: ProjectState, n: Instance, prop: string): string {
   const own = n.props && Object.hasOwn(n.props, prop) ? n.props[prop] : undefined;
-  const value = text(own ?? defaultOf(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined, prop));
+  const value = text(
+    own ?? defaultOf(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined, prop)
+  );
   const source = n.listSources && Object.hasOwn(n.listSources, prop) ? n.listSources[prop] : undefined;
   return source === undefined ? value : `${value}\u0000${JSON.stringify(source)}`;
 }
@@ -31,7 +32,11 @@ function valueOf(state: ProjectState, n: Instance, prop: string): string {
  * a design or its defaults, which guests never write. So a guest never sends a form's messages anywhere the host did
  * not choose for it.
  */
-export function guestDestinationChange(before: ProjectState, after: ProjectState, owners: readonly OwnerKind[] = ['page', 'shell']): string | null {
+export function guestDestinationChange(
+  before: ProjectState,
+  after: ProjectState,
+  owners: readonly OwnerKind[] = ['page', 'shell']
+): string | null {
   const was = formDestinationProps(before);
   const is = formDestinationProps(after);
   const edited = (kind: OwnerKind) => owners.includes(kind);
@@ -42,14 +47,18 @@ export function guestDestinationChange(before: ProjectState, after: ProjectState
   const collect = (state: ProjectState, props: Map<string, Set<string>>, which: (kind: OwnerKind) => boolean) => {
     for (const { owner, tree } of allTrees(state)) {
       if (!which(owner.kind)) continue;
-      for (const n of Object.values(tree.nodes)) if (n.kind === 'instance') for (const p of props.get(n.definitionId) ?? []) allowed.add(at(n.definitionId, p, valueOf(state, n, p)));
+      for (const n of Object.values(tree.nodes))
+        if (n.kind === 'instance')
+          for (const p of props.get(n.definitionId) ?? []) allowed.add(at(n.definitionId, p, valueOf(state, n, p)));
     }
     for (const [id, set] of props) for (const p of set) allowed.add(at(id, p, text(defaultOf(state.components[id], p))));
   };
   collect(before, was, () => true);
   collect(after, is, (kind) => !edited(kind));
   const placed = new Map<string, Instance>();
-  for (const { owner, tree } of allTrees(before)) if (edited(owner.kind)) for (const n of Object.values(tree.nodes)) if (n.kind === 'instance') placed.set(`${owner.kind}:${owner.id}:${n.id}`, n);
+  for (const { owner, tree } of allTrees(before))
+    if (edited(owner.kind))
+      for (const n of Object.values(tree.nodes)) if (n.kind === 'instance') placed.set(`${owner.kind}:${owner.id}:${n.id}`, n);
   for (const { owner, tree } of allTrees(after)) {
     if (!edited(owner.kind)) continue;
     for (const n of Object.values(tree.nodes)) {
@@ -58,7 +67,8 @@ export function guestDestinationChange(before: ProjectState, after: ProjectState
       const name = after.components[n.definitionId]?.name ?? 'a contact form';
       // Swapped for another design, into or out of one that decides where a form sends: what carries over cannot be
       // matched setting for setting, so only the host makes that swap.
-      if (prior && prior.definitionId !== n.definitionId && (was.has(prior.definitionId) || is.has(n.definitionId))) return `Only the host can change where “${name}” sends its messages.`;
+      if (prior && prior.definitionId !== n.definitionId && (was.has(prior.definitionId) || is.has(n.definitionId)))
+        return `Only the host can change where “${name}” sends its messages.`;
       for (const p of is.get(n.definitionId) ?? []) {
         const now = valueOf(after, n, p);
         if (prior ? now === valueOf(before, prior, p) : allows(n.definitionId, p, now)) continue;
@@ -75,11 +85,13 @@ export function guestDestinationChange(before: ProjectState, after: ProjectState
  * (guestEntryChange), or changes where a contact form sends its messages (guestDestinationChange).
  */
 export function guestEditProblem(before: ProjectState, after: ProjectState): string | null {
-  if (elements(after) - elements(before) > GUEST_BATCH_MAX_NEW_ELEMENTS) return `One edit may add at most ${GUEST_BATCH_MAX_NEW_ELEMENTS} elements.`;
+  if (elements(after) - elements(before) > GUEST_BATCH_MAX_NEW_ELEMENTS)
+    return `One edit may add at most ${GUEST_BATCH_MAX_NEW_ELEMENTS} elements.`;
   return guestEntryChange(before, after) ?? guestDestinationChange(before, after);
 }
 
-const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && typeof record === 'object' && Object.hasOwn(record, key) ? record[key] : undefined);
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
+  record && typeof record === 'object' && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /** What only the host decides of an entry: its address, its dates, whether it is published, where it came from. */
 const HOST_ENTRY_FIELDS = ['slug', 'publishedAt', 'updatedAt', 'draft', 'source', 'imported'] as const;
@@ -95,9 +107,11 @@ const HOST_ENTRY_SEO = ['noindex', 'searchHidden', 'canonical', 'structuredType'
  */
 export function guestEntryChange(before: ProjectState, after: ProjectState): string | null {
   const ids = (s: ProjectState) => Object.keys(s.collections ?? {});
-  if (ids(before).length !== ids(after).length || ids(after).some((id) => !own(before.collections, id))) return 'Only the host can add or delete a collection.';
+  if (ids(before).length !== ids(after).length || ids(after).some((id) => !own(before.collections, id)))
+    return 'Only the host can add or delete a collection.';
   const named = new Set<string>();
-  for (const r of Array.isArray(before.site.redirects) ? before.site.redirects : []) if (typeof r?.entryId === 'string') named.add(r.entryId);
+  for (const r of Array.isArray(before.site.redirects) ? before.site.redirects : [])
+    if (typeof r?.entryId === 'string') named.add(r.entryId);
   for (const id of Object.values(before.published?.entries ?? {})) if (typeof id === 'string') named.add(id);
   for (const [cid, now] of Object.entries(after.collections)) {
     const was = own(before.collections, cid)!;
@@ -109,10 +123,16 @@ export function guestEntryChange(before: ProjectState, after: ProjectState): str
       if (!prior) {
         if (entry.draft !== true) return 'Only the host can publish an entry.';
         if (named.has(id)) return 'That entry’s ID is taken. Try again.';
-        if ((['updatedAt', 'source', 'imported'] as const).some((k) => entry[k] !== undefined) || HOST_ENTRY_SEO.some((k) => entry.seo?.[k] !== undefined)) return 'Only the host can set that on a new entry.';
+        if (
+          (['updatedAt', 'source', 'imported'] as const).some((k) => entry[k] !== undefined) ||
+          HOST_ENTRY_SEO.some((k) => entry.seo?.[k] !== undefined)
+        )
+          return 'Only the host can set that on a new entry.';
         continue;
       }
-      for (const k of HOST_ENTRY_FIELDS) if (!sameValue(prior[k], entry[k])) return k === 'draft' ? 'Only the host can publish or unpublish an entry.' : `Only the host can change an entry’s ${k}.`;
+      for (const k of HOST_ENTRY_FIELDS)
+        if (!sameValue(prior[k], entry[k]))
+          return k === 'draft' ? 'Only the host can publish or unpublish an entry.' : `Only the host can change an entry’s ${k}.`;
       for (const k of HOST_ENTRY_SEO) if (!sameValue(prior.seo?.[k], entry.seo?.[k])) return `Only the host can change an entry’s ${k}.`;
     }
   }

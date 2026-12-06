@@ -13,12 +13,24 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { generateProject, publishedHead } from '@generator/index';
 import { headCodeChange } from '@engine/head-code-review';
-import { forgetOwnIntegrations, integration, integrationCookies, setsCookies, integrationHead, integrationSettings, PAGE_CHANGE_EVENT, quietRequest, rememberOwnIntegrations, tellsPageChanges } from '@shared/integrations';
+import {
+  forgetOwnIntegrations,
+  integration,
+  integrationCookies,
+  setsCookies,
+  integrationHead,
+  integrationSettings,
+  PAGE_CHANGE_EVENT,
+  quietRequest,
+  rememberOwnIntegrations,
+  tellsPageChanges
+} from '@shared/integrations';
 import { projectSummary } from '../../src/agent/context';
 
 const fresh = () => createStarterState('blank', 'Riverside Studio', false);
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
-const matomo = (settings: Record<string, unknown> | null): EditOperation => ({ type: 'site.update', integrations: { matomo: settings } }) as EditOperation;
+const matomo = (settings: Record<string, unknown> | null): EditOperation =>
+  ({ type: 'site.update', integrations: { matomo: settings } }) as EditOperation;
 const refusal = (s: ProjectState, op: EditOperation) => {
   try {
     applyOperations(s, [op]);
@@ -48,7 +60,11 @@ describe('Matomo’s settings', () => {
     const s = run(fresh(), matomo({ siteId: ' 42 ', host: 'https://example.matomo.cloud/', cookies: 'On' }));
     expect(s.site.integrations).toEqual({ matomo: { siteId: '42', host: 'https://example.matomo.cloud', cookies: 'on' } });
     // Without cookies unless chosen.
-    expect(integrationSettings(run(fresh(), matomo({ siteId: '1', host: 'https://example.matomo.cloud' })).site, 'matomo')).toEqual({ siteId: '1', host: 'https://example.matomo.cloud', cookies: 'off' });
+    expect(integrationSettings(run(fresh(), matomo({ siteId: '1', host: 'https://example.matomo.cloud' })).site, 'matomo')).toEqual({
+      siteId: '1',
+      host: 'https://example.matomo.cloud',
+      cookies: 'off'
+    });
     expect(validateState(s).filter((d) => d.code === 'INTEGRATION_INVALID')).toEqual([]);
   });
 
@@ -81,29 +97,56 @@ describe('Matomo’s settings', () => {
     ] as const)
       expect(refusal(s, matomo(settings)), JSON.stringify(settings)).toMatch(message);
     // The assistant's schema offers the choice's values alone.
-    expect(validateOperation({ type: 'site.update', integrations: { matomo: { siteId: '1', host: 'https://example.matomo.cloud', cookies: 'on' } } }).ok).toBe(true);
+    expect(
+      validateOperation({
+        type: 'site.update',
+        integrations: { matomo: { siteId: '1', host: 'https://example.matomo.cloud', cookies: 'on' } }
+      }).ok
+    ).toBe(true);
     expect(validateOperation({ type: 'site.update', integrations: { matomo: { cookies: 'off' } } }).ok).toBe(true);
-    for (const cookies of ['yes', 'no', '', ' on']) expect(validateOperation({ type: 'site.update', integrations: { matomo: { siteId: '1', host: 'https://example.matomo.cloud', cookies } } }).ok, cookies).toBe(false);
-    expect(validateOperation({ type: 'site.update', integrations: { matomo: { siteId: '1', host: 'https://example.matomo.cloud', cookies: true } } }).ok).toBe(false);
+    for (const cookies of ['yes', 'no', '', ' on'])
+      expect(
+        validateOperation({ type: 'site.update', integrations: { matomo: { siteId: '1', host: 'https://example.matomo.cloud', cookies } } })
+          .ok,
+        cookies
+      ).toBe(false);
+    expect(
+      validateOperation({
+        type: 'site.update',
+        integrations: { matomo: { siteId: '1', host: 'https://example.matomo.cloud', cookies: true } }
+      }).ok
+    ).toBe(false);
   });
 
   it('is edited a setting at a time, its cookies turned off, and removed', () => {
     const s = run(fresh(), matomo({ siteId: '1', host: 'https://example.matomo.cloud', cookies: 'on' }));
     const moved = run(s, matomo({ host: 'https://stats.example.com/matomo/' }));
     expect(moved.site.integrations?.matomo).toEqual({ siteId: '1', host: 'https://stats.example.com/matomo', cookies: 'on' });
-    expect(run(moved, matomo({ cookies: 'off' })).site.integrations?.matomo).toEqual({ siteId: '1', host: 'https://stats.example.com/matomo', cookies: 'off' });
+    expect(run(moved, matomo({ cookies: 'off' })).site.integrations?.matomo).toEqual({
+      siteId: '1',
+      host: 'https://stats.example.com/matomo',
+      cookies: 'off'
+    });
     expect(run(moved, matomo(null)).site.integrations).toBeUndefined();
     // A hand edit's choice that is none of them leaves it out of the website until it is corrected.
     const hand = structuredClone(s);
     (hand.site.integrations as Record<string, Record<string, string>>).matomo.cookies = 'yes';
     expect(integrationSettings(hand.site, 'matomo')).toBeNull();
-    expect(validateState(hand).find((d) => d.code === 'INTEGRATION_INVALID')?.message).toMatch(/Cookie use: Choose Without cookies or With cookies/);
-    expect(integrationSettings(run(hand, matomo({ cookies: 'on' })).site, 'matomo')).toEqual({ siteId: '1', host: 'https://example.matomo.cloud', cookies: 'on' });
+    expect(validateState(hand).find((d) => d.code === 'INTEGRATION_INVALID')?.message).toMatch(
+      /Cookie use: Choose Without cookies or With cookies/
+    );
+    expect(integrationSettings(run(hand, matomo({ cookies: 'on' })).site, 'matomo')).toEqual({
+      siteId: '1',
+      host: 'https://example.matomo.cloud',
+      cookies: 'on'
+    });
   });
 
   it('tells the assistant its settings', () => {
     const s = run(fresh(), matomo({ siteId: '3', host: 'https://stats.example.com/matomo' }));
-    expect(projectSummary(s, 1).site).toMatchObject({ integrations: { matomo: { siteId: '3', host: 'https://stats.example.com/matomo' } } });
+    expect(projectSummary(s, 1).site).toMatchObject({
+      integrations: { matomo: { siteId: '3', host: 'https://stats.example.com/matomo' } }
+    });
   });
 });
 
@@ -121,7 +164,9 @@ describe('Matomo on the published website', () => {
     expect(cloud.split('this.trackPageView();')).toHaveLength(3);
     expect(head({ siteId: '42', host: 'https://example.matomo.cloud', cookies: 'on' })).not.toContain(`\n\t_paq.push(['disableCookies']);`);
     // Matomo Cloud's earlier name has no CDN of its own here: its instance serves its tracker.
-    expect(head({ siteId: '1', host: 'https://example.innocraft.cloud' })).toContain('<script async src="https://example.innocraft.cloud/matomo.js"></script>');
+    expect(head({ siteId: '1', host: 'https://example.innocraft.cloud' })).toContain(
+      '<script async src="https://example.innocraft.cloud/matomo.js"></script>'
+    );
   });
 
   it('loads a self-hosted Matomo’s tracker from under its path', () => {
@@ -152,10 +197,35 @@ describe('Matomo on the published website', () => {
     expect(setsCookies(integration('matomo'), integrationSettings(cookieless.site, 'matomo')!)).toBe(false);
     expect(setsCookies(integration('matomo'), integrationSettings(withCookies.site, 'matomo')!)).toBe(true);
     const names = new RegExp(`^(?:${integrationCookies(withCookies.site)})$`);
-    expect(['_pk_id.5.1fff', '_pk_ses.5.1fff', '_pk_ref.5.ab09', '_pk_cvar.5.1fff', '_pk_hsr.5.1fff', '_pk_testcookie', '_pk_testcookie.5.1fff'].filter((n) => !names.test(n))).toEqual([]);
+    expect(
+      [
+        '_pk_id.5.1fff',
+        '_pk_ses.5.1fff',
+        '_pk_ref.5.ab09',
+        '_pk_cvar.5.1fff',
+        '_pk_hsr.5.1fff',
+        '_pk_testcookie',
+        '_pk_testcookie.5.1fff'
+      ].filter((n) => !names.test(n))
+    ).toEqual([]);
     // Another Matomo site's on the same host, and the cookies of Matomo's own consent API, are not this site's.
-    expect(['_pk_id.12.1fff', '_pk_ses.55.1fff', '_pk_id', '_pk_idx.5.1fff', '_pk_id.5.1fff.x', 'mtm_consent', 'mtm_consent_removed', '_ga', 'session', 'x_pk_id.5.1fff'].filter((n) => names.test(n))).toEqual([]);
-    expect(publishedHead(withCookies)).toContain(`const TRACKED = new RegExp(${JSON.stringify(`^(?:${integrationCookies(withCookies.site)})$`)});`);
+    expect(
+      [
+        '_pk_id.12.1fff',
+        '_pk_ses.55.1fff',
+        '_pk_id',
+        '_pk_idx.5.1fff',
+        '_pk_id.5.1fff.x',
+        'mtm_consent',
+        'mtm_consent_removed',
+        '_ga',
+        'session',
+        'x_pk_id.5.1fff'
+      ].filter((n) => names.test(n))
+    ).toEqual([]);
+    expect(publishedHead(withCookies)).toContain(
+      `const TRACKED = new RegExp(${JSON.stringify(`^(?:${integrationCookies(withCookies.site)})$`)});`
+    );
     // Its tags wait for the visitor's yes either way, and choosing cookies asks again.
     for (const s of [cookieless, withCookies]) expect(publishedHead(s).split('<template')[0]).not.toContain('_paq');
   });
@@ -170,7 +240,13 @@ describe('Matomo and Builder’s hidden windows', () => {
     expect(quietRequest('https://stats.quiet-matomo.example/matomo/matomo.js', 'script')).toBe(true);
     expect(quietRequest('https://stats.quiet-matomo.example/matomo/matomo.php?idsite=5&rec=1', 'ping')).toBe(true);
     expect(quietRequest('https://stats.quiet-matomo.example/matomo/matomo.php?idsite=5&rec=1', 'xhr')).toBe(true);
-    for (const url of ['https://stats.quiet-matomo.example/matomo/', 'https://stats.quiet-matomo.example/matomo.js', 'https://stats.quiet-matomo.example/matomo/matomo.js.map', 'https://stats.quiet-matomo.example/matomo/matomo.php.bak', 'https://stats.quiet-matomo.example/logo.png'])
+    for (const url of [
+      'https://stats.quiet-matomo.example/matomo/',
+      'https://stats.quiet-matomo.example/matomo.js',
+      'https://stats.quiet-matomo.example/matomo/matomo.js.map',
+      'https://stats.quiet-matomo.example/matomo/matomo.php.bak',
+      'https://stats.quiet-matomo.example/logo.png'
+    ])
       expect(quietRequest(url, 'image'), url).toBe(false);
   });
 
@@ -192,7 +268,9 @@ describe('the assistant and Matomo’s address', () => {
   it('asks the author before it loads Matomo from a self-hosted address, as it does for head code', () => {
     const own = run(fresh(), matomo({ siteId: '5', host: 'https://stats.example.com/matomo' }));
     expect(headCodeChange(fresh(), own)?.after).toContain('<script async src="https://stats.example.com/matomo/matomo.js"></script>');
-    expect(headCodeChange(s(), run(s(), matomo({ host: 'https://stats.example.com/matomo' })))?.after).toContain('https://stats.example.com/matomo/matomo.php');
+    expect(headCodeChange(s(), run(s(), matomo({ host: 'https://stats.example.com/matomo' })))?.after).toContain(
+      'https://stats.example.com/matomo/matomo.php'
+    );
     // A new path on the same server is a new address.
     expect(headCodeChange(own, run(own, matomo({ host: 'https://stats.example.com/other' })))).not.toBeNull();
     // Its cookies changed at an address already allowed are its code changing too.
@@ -205,7 +283,8 @@ describe('the assistant and Matomo’s address', () => {
     expect(headCodeChange(s(), run(s(), matomo({ host: 'https://other.matomo.cloud', cookies: 'on' })))).toBeNull();
     // A name that only looks like Matomo Cloud's is the author's own, and so is a server of their own under it.
     expect(headCodeChange(s(), run(s(), matomo({ host: 'https://example.matomo.cloud.example.net' })))).not.toBeNull();
-    expect(headCodeChange(s(), run(s(), matomo({ host: 'https://stats.eu.matomo.cloud/matomo' })))?.after).toContain('src="https://stats.eu.matomo.cloud/matomo/matomo.js"');
+    expect(headCodeChange(s(), run(s(), matomo({ host: 'https://stats.eu.matomo.cloud/matomo' })))?.after).toContain(
+      'src="https://stats.eu.matomo.cloud/matomo/matomo.js"'
+    );
   });
 });
-

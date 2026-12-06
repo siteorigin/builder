@@ -31,24 +31,34 @@ export const boundSite = (s: Pick<State, 'snapshot'>): string | null => s.snapsh
 export const openPublishDialog = (focus?: PublishFocus): void => {
   const open = getState().modal;
   if (open && open.kind !== 'export') return;
-  setState({ publishOpen: false, modal: { ...(open?.kind === 'export' ? open : { kind: 'export' as const }), ...(focus ? { focus } : {}) } });
+  setState({
+    publishOpen: false,
+    modal: { ...(open?.kind === 'export' ? open : { kind: 'export' as const }), ...(focus ? { focus } : {}) }
+  });
 };
 
 /**
  * The bound target, read as the dialog reads it, when it can be published to now; else where the dialog opens instead.
  * `env`: whether the host can say which of a full site's variables it has (#2526), as the dialog's review reads them.
  */
-async function readTarget(bindingId: string, mode: NonNullable<ReturnType<typeof publishModeOf>>): Promise<(HostingBinding & { env: boolean; accountName?: string }) | RunStop> {
+async function readTarget(
+  bindingId: string,
+  mode: NonNullable<ReturnType<typeof publishModeOf>>
+): Promise<(HostingBinding & { env: boolean; accountName?: string }) | RunStop> {
   // A target being chosen in a dialog closed since: the dialog shows what it came to.
   if (targetChanges.size) return { stop: 'target' };
   // The target for the way the website goes out: the other way's is never published to as it (#2530).
-  const [status, bound] = await Promise.all([api.project.hostingStatus().catch(() => null), api.project.hostingBinding(mode).catch(() => null)]);
+  const [status, bound] = await Promise.all([
+    api.project.hostingStatus().catch(() => null),
+    api.project.hostingBinding(mode).catch(() => null)
+  ]);
   const binding = bound?.ok ? bound.binding : null;
   const connection = status?.ok ? status.connections.find((c) => c.provider === binding?.provider) : null;
   // Only the site the toolbar names: one changed since it said so is checked in the dialog first, and so is one whose
   // account is no longer connected, where the dialog asks for one (#2653).
   // Nor one a publish found its host no longer has (#3073): the dialog says what a list of its sites finds.
-  if (!binding || binding.id !== bindingId || !targetPublishable(binding, connection, mode) || heldGone(binding.id)) return { stop: 'target' };
+  if (!binding || binding.id !== bindingId || !targetPublishable(binding, connection, mode) || heldGone(binding.id))
+    return { stop: 'target' };
   // A web server's Node.js app the author hasn't said is set up in cPanel, or that its server can't run (#3343): the
   // dialog's card says which, with the steps.
   if (webServerAppAwaitsSetup(binding) || binding.app?.nodeUnavailable) return { stop: 'target' };
@@ -148,7 +158,11 @@ export function publishChanges(): void {
       const r = await api.project.staticExportEndpoints(opening).catch(() => null);
       if (r?.ok) {
         const now = getState();
-        const settled = settledDeployTarget(now.snapshot?.state.site ?? {}, { routes: r.routes, complete: r.complete === true, ...(r.hook ? { hook: r.hook } : {}) }, !!now.settings?.developerMode);
+        const settled = settledDeployTarget(
+          now.snapshot?.state.site ?? {},
+          { routes: r.routes, complete: r.complete === true, ...(r.hook ? { hook: r.hook } : {}) },
+          !!now.settings?.developerMode
+        );
         if (settled && (settled === 'node' ? 'full' : 'static') !== mode) return { stop: 'endpoints' };
       }
       if (mode === 'full' && env && (await envMissing(bindingId))) return { stop: 'env' };
@@ -177,7 +191,8 @@ export function publishChanges(): void {
     if (end.kind === 'stopped') openPublishDialog(end.stop);
     // Put away while it ran: what it came to shows again, without taking focus from wherever the author is now, or
     // once a dialog open now is closed (the popover never shows over one).
-    else if (!now.publishOpen && run !== undefined && now.hostingRun?.id === run && now.hostingRun.outcome) setState({ publishOpen: 'quiet' });
+    else if (!now.publishOpen && run !== undefined && now.hostingRun?.id === run && now.hostingRun.outcome)
+      setState({ publishOpen: 'quiet' });
   });
 }
 
@@ -200,7 +215,8 @@ export function updateLiveSite(bindingId: string, opening: string): void {
   const s = getState();
   if (s.snapshot?.workspaceKey !== opening || liveUpdateTarget(s)?.bindingId !== bindingId) return;
   // A publish that started before the change doesn't carry it: said, rather than showing that one as if it did.
-  if (s.hostingRun?.busy && s.hostingRun.opening === opening && s.hostingRun.id === liveOffer?.run) return void toast('A publish already under way doesn’t include this change. Publish again once it finishes.', 'info');
+  if (s.hostingRun?.busy && s.hostingRun.opening === opening && s.hostingRun.id === liveOffer?.run)
+    return void toast('A publish already under way doesn’t include this change. Publish again once it finishes.', 'info');
   publishChanges();
 }
 
@@ -246,7 +262,8 @@ useStore.subscribe((s) => {
   if (!r?.busy) return void (runPin = null);
   if ((runPin?.run === r.id && (r.progress || runPin.snap === s.snapshot)) || s.snapshot?.workspaceKey !== r.opening) return;
   const entries = new Map<string, string>();
-  for (const [cid, c] of Object.entries(s.snapshot.state.collections ?? {})) for (const [id, e] of Object.entries(c.entries)) entries.set(`${cid}/${id}`, JSON.stringify(e));
+  for (const [cid, c] of Object.entries(s.snapshot.state.collections ?? {}))
+    for (const [id, e] of Object.entries(c.entries)) entries.set(`${cid}/${id}`, JSON.stringify(e));
   runPin = { run: r.id, snap: s.snapshot, entries };
 });
 
@@ -271,7 +288,8 @@ useStore.subscribe((s) => {
   const target = s.snapshot?.workspaceKey === offer.opening ? liveUpdateTarget(s) : null;
   // A publish of the project started since: the toolbar shows it, and this change goes with it.
   // Not a preview (#3882): nothing of it goes live, so the change still waits to be offered.
-  const publishing = !!s.hostingRun?.busy && !s.hostingRun.preview && s.hostingRun.opening === offer.opening && s.hostingRun.id !== offer.run;
+  const publishing =
+    !!s.hostingRun?.busy && !s.hostingRun.preview && s.hostingRun.opening === offer.opening && s.hostingRun.id !== offer.run;
   // Published since (from here, the toolbar or the dialog): up to date once it says so, having said otherwise. Up to
   // date when it was offered is the status from before the change, not yet sent.
   const published = target?.state === 'live' && offer.state !== 'live';
@@ -280,7 +298,8 @@ useStore.subscribe((s) => {
     // Named as the toolbar names the same action now: a first publish since makes Publish into Publish changes.
     const label = publishButtonLabel({ hostTarget: target }, false) ?? 'Publish changes';
     const shown = s.toasts.find((t) => t.id === offer.toast);
-    if (shown?.action && shown.action.label !== label) setState({ toasts: s.toasts.map((t) => (t.id === offer.toast && t.action ? { ...t, action: { ...t.action, label } } : t)) });
+    if (shown?.action && shown.action.label !== label)
+      setState({ toasts: s.toasts.map((t) => (t.id === offer.toast && t.action ? { ...t, action: { ...t.action, label } } : t)) });
     return;
   }
   liveOffer = null;

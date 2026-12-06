@@ -24,7 +24,14 @@ import type { ShopifyConnection } from '@shared/shopify/connection';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
-const LIVE: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: TOKEN };
+const LIVE: ShopifyConnection = {
+  connectionId: 'store',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'harbour-lane.myshopify.com',
+  apiVersion: '2026-10',
+  publicToken: TOKEN
+};
 const site = (over: Partial<ProjectState['site']> = {}): ProjectState => {
   const s = createStarterState('business', 'Harbour Lane', false);
   return { ...s, site: { ...s.site, baseUrl: 'https://harbour.example/venue', shopify: LIVE, ...over } };
@@ -63,9 +70,18 @@ describe('the storefront’s files', () => {
     const files = generateProject(site()) as Map<string, string>;
     for (const r of ROUTES) expect(files.has(`src/routes/${r}/+page.js`), r).toBe(true);
     expect(files.has('src/lib/siteorigin/storefront/storefront.server.js')).toBe(false);
-    for (const [path, body] of files) if (path.startsWith('src/lib/siteorigin/storefront/') || path.startsWith('src/routes/')) expect(String(body), path).not.toContain('SHOPIFY_STOREFRONT_PRIVATE_TOKEN');
+    for (const [path, body] of files)
+      if (path.startsWith('src/lib/siteorigin/storefront/') || path.startsWith('src/routes/'))
+        expect(String(body), path).not.toContain('SHOPIFY_STOREFRONT_PRIVATE_TOKEN');
     expect(JSON.parse(text(files, 'src/lib/siteorigin/paths.json')).storefront).toMatchObject({ token: TOKEN });
-    expect(JSON.parse(text(generateProject(run(site(), { type: 'site.update', storefront: { prerender: false } })) as Map<string, string>, 'src/lib/siteorigin/paths.json')).storefront).toEqual({});
+    expect(
+      JSON.parse(
+        text(
+          generateProject(run(site(), { type: 'site.update', storefront: { prerender: false } })) as Map<string, string>,
+          'src/lib/siteorigin/paths.json'
+        )
+      ).storefront
+    ).toEqual({});
   });
 
   it('make no page document of a product, and leave the author’s own page where it is', () => {
@@ -75,17 +91,23 @@ describe('the storefront’s files', () => {
     const files = generateProject(own) as Map<string, string>;
     expect(files.get('src/routes/shop/+page.svelte')).toBeTypeOf('string');
     expect(text(files, 'src/routes/shop/+page.svelte')).not.toContain('StorefrontPage');
-    expect(validateState(own).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toMatchObject([{ severity: 'warning', message: expect.stringContaining('“About” is at /shop/') }]);
+    expect(validateState(own).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toMatchObject([
+      { severity: 'warning', message: expect.stringContaining('“About” is at /shop/') }
+    ]);
     const moved = run(s, { type: 'redirect.add', from: '/search/', to: '/contact/' });
     expect(() => validateState({ ...s, site: { ...s.site, redirects: {} as never } })).not.toThrow();
-    expect(validateState(moved).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toMatchObject([{ message: expect.stringContaining('A redirect is at /search/') }]);
+    expect(validateState(moved).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toMatchObject([
+      { message: expect.stringContaining('A redirect is at /search/') }
+    ]);
     expect(validateState(s).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toEqual([]);
     expect(text(files, 'src/routes/search/+page.svelte')).toContain('StorefrontPage');
     expect(Object.keys(own.pages)).toHaveLength(before);
   });
 
   it('name the storefront’s sitemap in robots.txt only while the site is listed', () => {
-    expect(text(generateProject(site()) as Map<string, string>, 'static/robots.txt')).toContain('Sitemap: https://harbour.example/venue/sitemap-shop.xml');
+    expect(text(generateProject(site()) as Map<string, string>, 'static/robots.txt')).toContain(
+      'Sitemap: https://harbour.example/venue/sitemap-shop.xml'
+    );
     for (const over of [{ noindex: true }, { baseUrl: '' }]) {
       const files = generateProject(site(over as never)) as Map<string, string>;
       expect(files.has('src/routes/sitemap-shop.xml/+server.js')).toBe(false);
@@ -98,7 +120,10 @@ describe('the storefront’s files', () => {
     expect(config(site())).toContain('KEEP_SECONDS = 30;');
     expect(config(run(site(), { type: 'site.update', storefront: { cacheSeconds: 0 } }))).toContain('KEEP_SECONDS = 0;');
     expect(config(run(site(), { type: 'site.update', storefront: { cacheSeconds: 300 } }))).toContain('KEEP_SECONDS = 300;');
-    expect(run(site(), { type: 'site.update', storefront: { cacheSeconds: 5 } }, { type: 'site.update', storefront: { cacheSeconds: 30 } }).site.storefront).toBeUndefined();
+    expect(
+      run(site(), { type: 'site.update', storefront: { cacheSeconds: 5 } }, { type: 'site.update', storefront: { cacheSeconds: 30 } }).site
+        .storefront
+    ).toBeUndefined();
   });
 
   it('are left out of a holding page', () => {
@@ -130,11 +155,17 @@ describe('the templates', () => {
     const page = text(generateProject(s) as Map<string, string>, 'src/lib/siteorigin/storefront/StorefrontPage.svelte');
     const imported = (name: string) => new RegExp(`import ${name} from '\\.\\./(.*)'`).exec(page)![1];
     expect(imported('Product')).not.toBe(imported('List'));
-    for (const [name, def] of [['Product', product], ['List', collection]] as const) expect(`src/lib/siteorigin/${imported(name)}`).toBe(defFile(def));
+    for (const [name, def] of [
+      ['Product', product],
+      ['List', collection]
+    ] as const)
+      expect(`src/lib/siteorigin/${imported(name)}`).toBe(defFile(def));
   });
 
   it('need a connected store', () => {
-    expect(() => run(site({ shopify: undefined }), { type: 'storefront.customize', kind: 'product' })).toThrow(/not connected to a Shopify store/);
+    expect(() => run(site({ shopify: undefined }), { type: 'storefront.customize', kind: 'product' })).toThrow(
+      /not connected to a Shopify store/
+    );
   });
 });
 
@@ -159,7 +190,9 @@ describe('the default Product template (#3533)', () => {
     // Its breadcrumb stays, as a part of the design.
     const trail = template.tree!.nodes[template.parts.trail.nodeId];
     expect(trail).toMatchObject({ kind: 'element', tag: 'nav' });
-    expect(trail.kind === 'element' && trail.children.map((id) => template.tree!.nodes[id])).toEqual([expect.objectContaining({ kind: 'repeat', list: { $prop: 'trail' } })]);
+    expect(trail.kind === 'element' && trail.children.map((id) => template.tree!.nodes[id])).toEqual([
+      expect.objectContaining({ kind: 'repeat', list: { $prop: 'trail' } })
+    ]);
     const files = generateProject(s) as Map<string, string>;
     const page = text(files, defFile(template));
     const file = defFile(shown.components[details.definitionId]);
@@ -190,7 +223,11 @@ describe('the default Product template (#3533)', () => {
     const packs = listThemes();
     try {
       // A theme without the section borrows the default theme's.
-      registerPacks(packs.map((p) => (p.id === 'foundation-alt' ? { ...p, components: p.components.filter((c) => c.componentId !== 'shop.product-details') } : p)));
+      registerPacks(
+        packs.map((p) =>
+          p.id === 'foundation-alt' ? { ...p, components: p.components.filter((c) => c.componentId !== 'shop.product-details') } : p
+        )
+      );
       expect(placed(storefrontTemplate(alt, 'product'))[0].definitionId).toBe('foundation.shop.product-details');
       // With none loaded, the page still shows the product.
       registerPacks(packs.map((p) => ({ ...p, components: p.components.filter((c) => c.componentId !== 'shop.product-details') })));
@@ -212,7 +249,11 @@ describe('a link to the storefront', () => {
   it('is kept by what it names, and refused without a store or a page it can name', () => {
     expect(normalizeLink('storefront:products/candle' as never, site(), 'Link')).toEqual({ type: 'storefront', target: 'products/candle' });
     expect(normalizeLink('/cart/' as never, site(), 'Link')).toEqual({ type: 'storefront', target: 'cart' });
-    expect(normalizeLink({ type: 'storefront', target: 'shop', newTab: true }, site(), 'Link')).toEqual({ type: 'storefront', target: 'shop', newTab: true });
+    expect(normalizeLink({ type: 'storefront', target: 'shop', newTab: true }, site(), 'Link')).toEqual({
+      type: 'storefront',
+      target: 'shop',
+      newTab: true
+    });
     // Read from a pasted address by the Posts writer as the canvas reads it, and never without a store.
     expect(articleLinks(site()).link('/products/candle/', false, [])).toEqual({ type: 'storefront', target: 'products/candle' });
     expect(articleLinks(site({ shopify: undefined })).link('/products/candle/', false, [])).toBeNull();
@@ -224,7 +265,9 @@ describe('a link to the storefront', () => {
 describe('a route file edited outside the app and no longer generated', () => {
   it('is claimed while it imports the storefront, whose library went with the store or the way the site was built', () => {
     for (const deployTarget of ['node', 'static'] as const) {
-      const files = [...(generateProject(site({ deployTarget })) as Map<string, string>)].filter(([path]) => /^src\/routes\/(products|collections|shop|search|sitemap-shop)/.test(path));
+      const files = [...(generateProject(site({ deployTarget })) as Map<string, string>)].filter(([path]) =>
+        /^src\/routes\/(products|collections|shop|search|sitemap-shop)/.test(path)
+      );
       expect(files.length).toBeGreaterThan(6);
       for (const [path, body] of files) expect(importsStorefront(path, `${body}\n// edited`), path).toBe(true);
     }
@@ -249,7 +292,10 @@ describe('a storefront loader edited outside the app, then made obsolete by a sw
         expect(s.conflicts.find((c) => c.path === path)?.reason, path).toContain('Shopify storefront');
         await s.restoreGeneratedFile(path);
         expect(existsSync(join(dir, path)), path).toBe(false);
-        expect(s.conflicts.map((c) => c.path), path).not.toContain(path);
+        expect(
+          s.conflicts.map((c) => c.path),
+          path
+        ).not.toContain(path);
       }
     } finally {
       await s.close();

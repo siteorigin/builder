@@ -11,27 +11,79 @@ const preload = readFileSync('src/preload/index.ts', 'utf8');
 const main = readFileSync('src/main/index.ts', 'utf8');
 const transport = readFileSync('src/renderer/src/lib/transport.ts', 'utf8');
 /** The renderer's device channels, as transport.ts lists them. */
-const deviceChannels = transport.slice(transport.indexOf('DEVICE_CHANNELS'), transport.indexOf(']);', transport.indexOf('DEVICE_CHANNELS')));
+const deviceChannels = transport.slice(
+  transport.indexOf('DEVICE_CHANNELS'),
+  transport.indexOf(']);', transport.indexOf('DEVICE_CHANNELS'))
+);
 
 describe('the hosting IPC', () => {
-  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingSignIn', 'hostingSignInCancel', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingSetWebServer', 'hostingBrowseWebServer', 'hostingTrustServer', 'hostingConfirmWebServerApp', 'hostingProductionUrl', 'hostingPublish', 'hostingCancel', 'hostingRestartApp', 'hostingDeployments', 'hostingDiscardPreview', 'hostingRollback', 'hostingEnv', 'hostingSetEnv', 'hostingRemoveEnv', 'hostingDomains', 'hostingAddDomain', 'hostingCheckDomain', 'hostingDomainDns', 'hostingRemoveDomain', 'hostingDnsManager', 'publishingFormer', 'publishingAdopt'])(
-    'project.%s invokes its own channel, which the main process hands to the controller',
-    (method) => {
-      expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
-      const at = main.indexOf(`handle('project:${method}'`);
-      expect(at).toBeGreaterThan(-1);
-      expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
-      const body = main.slice(at, main.indexOf('handle(', at + 1));
-      expect(body).toContain(`controller.${method}(`);
-    }
-  );
+  it.each([
+    'hostingStatus',
+    'hostingConnect',
+    'hostingDisconnect',
+    'hostingSignIn',
+    'hostingSignInCancel',
+    'hostingListSites',
+    'hostingCreateSite',
+    'hostingBinding',
+    'hostingSetBinding',
+    'hostingSetWebServer',
+    'hostingBrowseWebServer',
+    'hostingTrustServer',
+    'hostingConfirmWebServerApp',
+    'hostingProductionUrl',
+    'hostingPublish',
+    'hostingCancel',
+    'hostingRestartApp',
+    'hostingDeployments',
+    'hostingDiscardPreview',
+    'hostingRollback',
+    'hostingEnv',
+    'hostingSetEnv',
+    'hostingRemoveEnv',
+    'hostingDomains',
+    'hostingAddDomain',
+    'hostingCheckDomain',
+    'hostingDomainDns',
+    'hostingRemoveDomain',
+    'hostingDnsManager',
+    'publishingFormer',
+    'publishingAdopt'
+  ])('project.%s invokes its own channel, which the main process hands to the controller', (method) => {
+    expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+    const at = main.indexOf(`handle('project:${method}'`);
+    expect(at).toBeGreaterThan(-1);
+    expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
+    const body = main.slice(at, main.indexOf('handle(', at + 1));
+    expect(body).toContain(`controller.${method}(`);
+  });
 
   it('refuses choosing the target, publishing, restarting a web server’s app, rolling back, discarding a preview, setting a host variable or adding, checking and removing a domain in a project open read-only, before the controller is asked', () => {
-    for (const method of ['hostingSetBinding', 'hostingSetWebServer', 'hostingBrowseWebServer', 'hostingTrustServer', 'hostingConfirmWebServerApp', 'hostingPublish', 'hostingRestartApp', 'hostingRollback', 'hostingDiscardPreview', 'hostingSetEnv', 'hostingRemoveEnv', 'hostingAddDomain', 'hostingCheckDomain', 'hostingRemoveDomain', 'publishingAdopt']) {
+    for (const method of [
+      'hostingSetBinding',
+      'hostingSetWebServer',
+      'hostingBrowseWebServer',
+      'hostingTrustServer',
+      'hostingConfirmWebServerApp',
+      'hostingPublish',
+      'hostingRestartApp',
+      'hostingRollback',
+      'hostingDiscardPreview',
+      'hostingSetEnv',
+      'hostingRemoveEnv',
+      'hostingAddDomain',
+      'hostingCheckDomain',
+      'hostingRemoveDomain',
+      'publishingAdopt'
+    ]) {
       const at = main.indexOf(`handle('project:${method}'`);
       const body = main.slice(at, main.indexOf('handle(', at + 1));
       // Read-only answers the refusal; only a writable project reaches the controller.
-      expect(body).toMatch(new RegExp(`\\(readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\)[^}]*\\} : controller\\.${method}\\(`));
+      expect(body).toMatch(
+        new RegExp(
+          `\\(readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\)[^}]*\\} : controller\\.${method}\\(`
+        )
+      );
     }
   });
 
@@ -40,7 +92,9 @@ describe('the hosting IPC', () => {
       const at = main.indexOf(`handle('project:${method}'`);
       return main.slice(at, main.indexOf('handle(', at + 1));
     };
-    expect(body('hostingCreateSite')).toContain('(provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind, connectionId)');
+    expect(body('hostingCreateSite')).toContain(
+      '(provider: unknown, accountId: unknown, name: unknown, kind?: unknown, connectionId?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind, connectionId)'
+    );
     expect(body('hostingProductionUrl')).toContain('(bindingId: unknown) => controller.hostingProductionUrl(undefined, bindingId)');
     // Which account (#2653): the connection a host's controls list, make, connect in place of and disconnect with.
     expect(body('hostingListSites')).toContain('controller.hostingListSites(provider, connectionId)');
@@ -49,12 +103,15 @@ describe('the hosting IPC', () => {
     expect(body('hostingEnv')).toContain('(bindingId: unknown) => controller.hostingEnv(bindingId)');
     expect(body('hostingBrowseWebServer')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingBrowseWebServer\(request\)/);
     // The app the author's word is for, and the values it was shown with (#3343), in that order.
-    expect(body('hostingConfirmWebServerApp')).toMatch(/\(bindingId: unknown, setup: unknown\) =>[^\n]*controller\.hostingConfirmWebServerApp\(bindingId, setup\)/);
+    expect(body('hostingConfirmWebServerApp')).toMatch(
+      /\(bindingId: unknown, setup: unknown\) =>[^\n]*controller\.hostingConfirmWebServerApp\(bindingId, setup\)/
+    );
     expect(body('hostingSetEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingSetEnv\(request\)/);
     expect(body('hostingRemoveEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingRemoveEnv\(request\)/);
     expect(body('hostingDomains')).toContain('(bindingId: unknown) => controller.hostingDomains(bindingId)');
     expect(body('hostingDnsManager')).toContain('(names: unknown) => controller.hostingDnsManager(names)');
-    for (const method of ['hostingAddDomain', 'hostingCheckDomain', 'hostingDomainDns', 'hostingRemoveDomain']) expect(body(method)).toMatch(new RegExp(`\\(request: unknown\\) =>[^\\n]*controller\\.${method}\\(request\\)`));
+    for (const method of ['hostingAddDomain', 'hostingCheckDomain', 'hostingDomainDns', 'hostingRemoveDomain'])
+      expect(body(method)).toMatch(new RegExp(`\\(request: unknown\\) =>[^\\n]*controller\\.${method}\\(request\\)`));
   });
 
   it('lets the editor hear a publish’s stages, as the shown project’s events, never the device’s', () => {

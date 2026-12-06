@@ -9,7 +9,16 @@ import type { AdapterNote, AgentModelAdapter, CanonicalModelRequest, ModelEvent 
 import { recordedAdapter, recordedStream, type ChatRecord } from '@agent/learning';
 import { fixComponentSource } from '@agent/fixer';
 import { ProjectSession } from '../../src/main/project/session';
-import { LearningRecorder, PROJECT_MARKER, fileKey, historyChanges, parseLearningLabels, projectHolding, readLearningConfig, type HistoryStep } from '../../src/main/learning';
+import {
+  LearningRecorder,
+  PROJECT_MARKER,
+  fileKey,
+  historyChanges,
+  parseLearningLabels,
+  projectHolding,
+  readLearningConfig,
+  type HistoryStep
+} from '../../src/main/learning';
 import { MANIFEST_FILE } from '../../src/main/project/documents';
 import type { ChatRecorder } from '@agent/learning';
 
@@ -20,7 +29,14 @@ class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   constructor(private turns: Turn[]) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 };
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    };
   }
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -36,8 +52,16 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [], usage: { inputTokens: 10, outputTokens: 2 } }];
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [], usage: { inputTokens: 10, outputTokens: 2 } }
+];
 
 const dirs: string[] = [];
 const scratch = (name: string) => {
@@ -50,7 +74,13 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 const APP = { name: 'SiteOrigin Builder', version: '0.1.0', commit: 'a1b2c3d4e5' };
 
 function recorder(dir: string, opts: { labels?: Record<string, string>; warn?: (m: string) => void; now?: () => Date } = {}) {
-  return new LearningRecorder({ dir, labels: opts.labels ?? {}, app: APP, warn: opts.warn ?? (() => undefined), ...(opts.now ? { now: opts.now } : {}) });
+  return new LearningRecorder({
+    dir,
+    labels: opts.labels ?? {},
+    app: APP,
+    warn: opts.warn ?? (() => undefined),
+    ...(opts.now ? { now: opts.now } : {})
+  });
 }
 
 const lines = (file: string) =>
@@ -58,7 +88,12 @@ const lines = (file: string) =>
     .split('\n')
     .filter(Boolean)
     .map((l) => JSON.parse(l) as ChatRecord & { conversationId: string; time: string });
-const files = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.jsonl')).sort() : []);
+const files = (dir: string) =>
+  existsSync(dir)
+    ? readdirSync(dir)
+        .filter((n) => n.endsWith('.jsonl'))
+        .sort()
+    : [];
 
 async function setup(turns: Turn[], learning: ChatRecorder | null, project?: string, onEvent?: (e: AiEvent) => void) {
   const dir = project ?? scratch('so-learning-project');
@@ -78,7 +113,13 @@ async function setup(turns: Turn[], learning: ChatRecorder | null, project?: str
     onBusyChange: (b) => (busy = b),
     learning: () => learning
   });
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const settle = async () => {
     while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
     await (learning as LearningRecorder | null)?.flush?.();
@@ -99,11 +140,15 @@ describe('learning mode configuration (#1566)', () => {
     expect(readLearningConfig({ SITEORIGIN_LEARNING: '' }, '/data/learning')).toBeNull();
     expect(readLearningConfig({ SITEORIGIN_LEARNING_DIR: '/elsewhere', SITEORIGIN_LEARNING_LABELS: 'a=b' }, '/data/learning')).toBeNull();
     expect(readLearningConfig({ SITEORIGIN_LEARNING: '1' }, '/data/learning')).toEqual({ dir: '/data/learning', labels: {}, problems: [] });
-    expect(readLearningConfig({ SITEORIGIN_LEARNING: 'true', SITEORIGIN_LEARNING_DIR: '/elsewhere/rec' }, '/data/learning')?.dir).toBe(resolve('/elsewhere/rec'));
+    expect(readLearningConfig({ SITEORIGIN_LEARNING: 'true', SITEORIGIN_LEARNING_DIR: '/elsewhere/rec' }, '/data/learning')?.dir).toBe(
+      resolve('/elsewhere/rec')
+    );
   });
 
   it('reads labels as key=value pairs and reports what it cannot read', () => {
-    const { labels, problems } = parseLearningLabels(' experiment = sol-baseline, prompt=v3,source=manual,,broken, =x, url=a=b, prompt=v4, __proto__=p');
+    const { labels, problems } = parseLearningLabels(
+      ' experiment = sol-baseline, prompt=v3,source=manual,,broken, =x, url=a=b, prompt=v4, __proto__=p'
+    );
     expect(Object.entries(labels)).toEqual([
       ['experiment', 'sol-baseline'],
       ['prompt', 'v4'],
@@ -140,7 +185,10 @@ describe('learning mode recording a chat (#1566)', () => {
 
   it('records every step of a chat that calls tools in one timestamped file, in order, with the labels', async () => {
     const dir = join(scratch('so-learning'), 'nested', 'learning');
-    const learning = recorder(dir, { labels: { experiment: 'sol-baseline', prompt: 'v3' }, now: () => new Date('2026-11-28T10:15:30.123Z') });
+    const learning = recorder(dir, {
+      labels: { experiment: 'sol-baseline', prompt: 'v3' },
+      now: () => new Date('2026-11-28T10:15:30.123Z')
+    });
     const env = await setup([() => [call('c1', 'read_project', {})], () => finish('Read it.')], learning);
     const runId = await env.run('What pages are there?');
     const conversationId = env.orch.conversation!.id;
@@ -150,7 +198,13 @@ describe('learning mode recording a chat (#1566)', () => {
     expect(records.every((r) => r.conversationId === conversationId)).toBe(true);
     expect(records.slice(1).every((r) => r.runId === runId)).toBe(true);
     const [header, user, first, firstReply, result, second, secondReply, outcome] = records as Array<Record<string, any>>;
-    expect(header).toMatchObject({ type: 'header', continued: false, labels: { experiment: 'sol-baseline', prompt: 'v3' }, app: APP, time: '2026-11-28T10:15:30.123Z' });
+    expect(header).toMatchObject({
+      type: 'header',
+      continued: false,
+      labels: { experiment: 'sol-baseline', prompt: 'v3' },
+      app: APP,
+      time: '2026-11-28T10:15:30.123Z'
+    });
     expect(user.message).toMatchObject({ role: 'user', text: 'What pages are there?' });
     expect(user.project).toBe(env.session.dir);
     // Each request exactly as the adapter received it, items as they were when it was sent.
@@ -163,10 +217,17 @@ describe('learning mode recording a chat (#1566)', () => {
     expect(first.request.tools.length).toBeGreaterThan(0);
     expect(first.request.maxOutputTokens).toBeGreaterThan(0);
     expect(firstReply.reply).toMatchObject({ stopReason: 'tool_use', toolCalls: [{ id: 'c1', name: 'read_project' }] });
-    expect(result).toMatchObject({ call: { id: 'c1', name: 'read_project' }, ok: true, item: { kind: 'tool_result', callId: 'c1', name: 'read_project' } });
+    expect(result).toMatchObject({
+      call: { id: 'c1', name: 'read_project' },
+      ok: true,
+      item: { kind: 'tool_result', callId: 'c1', name: 'read_project' }
+    });
     expect(second.request.items.at(-1)).toEqual(result.item);
     expect(secondReply.reply).toMatchObject({ stopReason: 'end', text: 'Read it.', usage: { inputTokens: 10, outputTokens: 2 } });
-    expect(outcome).toMatchObject({ status: 'no-changes', message: { role: 'assistant', text: 'Read it.', result: { status: 'no-changes' } } });
+    expect(outcome).toMatchObject({
+      status: 'no-changes',
+      message: { role: 'assistant', text: 'Read it.', result: { status: 'no-changes' } }
+    });
   });
 
   it('records the edits a change applied with its result', async () => {
@@ -177,8 +238,17 @@ describe('learning mode recording a chat (#1566)', () => {
       [
         () => {
           const home = env.session.state.pages[env.session.state.site.homePageId];
-          const hero = Object.values(home.nodes).find((n) => n.kind === 'instance' && typeof (n as { props: Record<string, unknown> }).props.heading === 'string')!;
-          return [call('c1', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: hero.id, prop: 'heading', value: 'Learned' }] })];
+          const hero = Object.values(home.nodes).find(
+            (n) => n.kind === 'instance' && typeof (n as { props: Record<string, unknown> }).props.heading === 'string'
+          )!;
+          return [
+            call('c1', 'apply_operations', {
+              expectedRevision: env.session.revision,
+              operations: [
+                { type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: hero.id, prop: 'heading', value: 'Learned' }
+              ]
+            })
+          ];
         },
         () => finish('Changed the heading.')
       ],
@@ -211,7 +281,11 @@ describe('learning mode recording a chat (#1566)', () => {
     const [a, b] = files(dir);
     expect(a.endsWith(`-${first}.jsonl`)).toBe(true);
     expect(b.endsWith(`-${second}.jsonl`)).toBe(true);
-    expect(lines(join(dir, a)).filter((r) => r.type === 'user').map((r) => (r.message as { text: string }).text)).toEqual(['First', 'First again']);
+    expect(
+      lines(join(dir, a))
+        .filter((r) => r.type === 'user')
+        .map((r) => (r.message as { text: string }).text)
+    ).toEqual(['First', 'First again']);
     await env.orch.close();
 
     // The app quit and opened again: a new recorder finds the conversation's file and adds to it.
@@ -234,7 +308,10 @@ describe('learning mode recording a chat (#1566)', () => {
     // A file where the folder would go: nothing can be made inside it.
     writeFileSync(join(root, 'blocked'), 'not a folder');
     const warnings: string[] = [];
-    const env = await setup([() => [call('c1', 'read_project', {})], () => finish('First.'), () => finish('Second.')], recorder(join(root, 'blocked', 'learning'), { warn: (m) => warnings.push(m) }));
+    const env = await setup(
+      [() => [call('c1', 'read_project', {})], () => finish('First.'), () => finish('Second.')],
+      recorder(join(root, 'blocked', 'learning'), { warn: (m) => warnings.push(m) })
+    );
     await env.run('One');
     await env.run('Two');
     const results = env.events.filter((e) => e.kind === 'message' && e.message?.result).map((e) => e.message!.result!.status);
@@ -246,7 +323,10 @@ describe('learning mode recording a chat (#1566)', () => {
 
   it('never writes an API key into a file', async () => {
     const dir = scratch('so-learning');
-    const env = await setup([() => [{ type: 'error', code: 'invalid_request', message: 'Bad key sk-proj-abcdefghijklmnop1234' }]], recorder(dir));
+    const env = await setup(
+      [() => [{ type: 'error', code: 'invalid_request', message: 'Bad key sk-proj-abcdefghijklmnop1234' }]],
+      recorder(dir)
+    );
     await env.run('My key is sk-ant-api03-ABCDEFGHIJKLMNOP and that is fine');
     const raw = readFileSync(join(dir, files(dir)[0]), 'utf8');
     expect(raw).not.toMatch(/sk-[A-Za-z0-9_-]{8,}/);
@@ -259,7 +339,13 @@ describe('learning mode recording a chat (#1566)', () => {
     let env!: Awaited<ReturnType<typeof setup>>;
     // Stopped as the first piece of the reply arrives: the adapter answers the rest with a cancellation.
     env = await setup(
-      [() => [{ type: 'text', delta: 'Half' }, { type: 'text', delta: ' more' }, { type: 'done', stopReason: 'end', text: 'Half more', toolCalls: [] }]],
+      [
+        () => [
+          { type: 'text', delta: 'Half' },
+          { type: 'text', delta: ' more' },
+          { type: 'done', stopReason: 'end', text: 'Half more', toolCalls: [] }
+        ]
+      ],
       recorder(dir),
       undefined,
       (e) => e.kind === 'text' && env.orch.stop()
@@ -274,7 +360,12 @@ describe('learning mode recording a chat (#1566)', () => {
   it('records a question, and a stop while it waits as a stop rather than an answer', async () => {
     const dir = scratch('so-learning');
     let env!: Awaited<ReturnType<typeof setup>>;
-    env = await setup([() => [call('q1', 'request_clarification', { question: 'Which colour?', choices: ['Red', 'Blue'] })]], recorder(dir), undefined, (e) => e.kind === 'status' && e.status === 'awaiting-input' && env.orch.stop());
+    env = await setup(
+      [() => [call('q1', 'request_clarification', { question: 'Which colour?', choices: ['Red', 'Blue'] })]],
+      recorder(dir),
+      undefined,
+      (e) => e.kind === 'status' && e.status === 'awaiting-input' && env.orch.stop()
+    );
     await env.run('Make it pop');
     const records = lines(join(dir, files(dir)[0])) as Array<Record<string, any>>;
     expect(records.map((r) => r.type)).toEqual(['header', 'user', 'request', 'response', 'question', 'stop', 'outcome']);
@@ -284,18 +375,37 @@ describe('learning mode recording a chat (#1566)', () => {
   it('records the answer to a question', async () => {
     const dir = scratch('so-learning');
     let env!: Awaited<ReturnType<typeof setup>>;
-    env = await setup([() => [call('q1', 'request_clarification', { question: 'Which colour?', choices: ['Red', 'Blue'] })], () => finish('Blue it is.')], recorder(dir), undefined, (e) => {
-      if (e.kind === 'status' && e.status === 'awaiting-input') {
-        // The turn with its question is sent just after the status.
-        setTimeout(() => {
-          const q = [...env.events].reverse().find((x) => x.kind === 'message' && x.message?.questions?.length)!.message!.questions!.at(-1)!;
-          expect(env.orch.answer(e.runId, q.id!, 'Blue')).toBe(true);
-        });
+    env = await setup(
+      [() => [call('q1', 'request_clarification', { question: 'Which colour?', choices: ['Red', 'Blue'] })], () => finish('Blue it is.')],
+      recorder(dir),
+      undefined,
+      (e) => {
+        if (e.kind === 'status' && e.status === 'awaiting-input') {
+          // The turn with its question is sent just after the status.
+          setTimeout(() => {
+            const q = [...env.events]
+              .reverse()
+              .find((x) => x.kind === 'message' && x.message?.questions?.length)!
+              .message!.questions!.at(-1)!;
+            expect(env.orch.answer(e.runId, q.id!, 'Blue')).toBe(true);
+          });
+        }
       }
-    });
+    );
     await env.run('Make it pop');
     const records = lines(join(dir, files(dir)[0])) as Array<Record<string, any>>;
-    expect(records.map((r) => r.type)).toEqual(['header', 'user', 'request', 'response', 'question', 'answer', 'tool_result', 'request', 'response', 'outcome']);
+    expect(records.map((r) => r.type)).toEqual([
+      'header',
+      'user',
+      'request',
+      'response',
+      'question',
+      'answer',
+      'tool_result',
+      'request',
+      'response',
+      'outcome'
+    ]);
     expect(records[5]).toMatchObject({ questionId: records[4].question.id, answer: 'Blue' });
   });
 
@@ -318,7 +428,11 @@ describe('learning mode recording a chat (#1566)', () => {
     await env.run('Change the page', { mode: 'edit', scope: 'page' }, delegation);
     const records = lines(join(dir, files(dir)[0]));
     expect(records.some((r) => r.type === 'tool_result')).toBe(true);
-    expect(records.filter((r) => r.type !== 'header').every((r) => (r.guest as { name: string })?.name === 'Sam' && (r.guest as { id: string }).id === 'g_1')).toBe(true);
+    expect(
+      records
+        .filter((r) => r.type !== 'header')
+        .every((r) => (r.guest as { name: string })?.name === 'Sam' && (r.guest as { id: string }).id === 'g_1')
+    ).toBe(true);
   });
 
   it('never writes to a folder inside a project, whichever project the chat or fix is in', async () => {
@@ -397,8 +511,14 @@ describe('learning mode recording a chat (#1566)', () => {
 
   it('finds a run by its own records, not a label that names it, and keeps its place among later steps', async () => {
     const dir = scratch('so-learning');
-    writeFileSync(join(dir, '20261101T000000000Z-c_a.jsonl'), `${JSON.stringify({ type: 'user', runId: 'run_r', conversationId: 'c_a' })}\n`);
-    writeFileSync(join(dir, '20261102T000000000Z-c_b.jsonl'), `${JSON.stringify({ type: 'header', labels: { runId: 'run_r' }, conversationId: 'c_b' })}\n`);
+    writeFileSync(
+      join(dir, '20261101T000000000Z-c_a.jsonl'),
+      `${JSON.stringify({ type: 'user', runId: 'run_r', conversationId: 'c_a' })}\n`
+    );
+    writeFileSync(
+      join(dir, '20261102T000000000Z-c_b.jsonl'),
+      `${JSON.stringify({ type: 'header', labels: { runId: 'run_r' }, conversationId: 'c_b' })}\n`
+    );
     const learning = recorder(dir);
     learning.recordRun('run_r', { type: 'undo', via: 'history' });
     learning.record('c_a', { type: 'user', runId: 'run_s' });
@@ -430,7 +550,13 @@ describe('learning mode recording model calls outside a chat turn (#1566)', () =
     const learning = recorder(dir);
     const adapter = new FakeAdapter([() => finish('Fixed it.\n```svelte\n<p>ok</p>\n```')]);
     const learn = (r: ChatRecord) => learning.record('fix_abc', r);
-    const result = await fixComponentSource(recordedAdapter(adapter, learn, { call: 'fixer', provider: 'anthropic' }), 'fake-model', '<p>broken', async (src) => (src.includes('broken') ? [{ severity: 'error', message: 'Broken' }] : []), new AbortController().signal);
+    const result = await fixComponentSource(
+      recordedAdapter(adapter, learn, { call: 'fixer', provider: 'anthropic' }),
+      'fake-model',
+      '<p>broken',
+      async (src) => (src.includes('broken') ? [{ severity: 'error', message: 'Broken' }] : []),
+      new AbortController().signal
+    );
     expect(result.ok).toBe(true);
     await learning.flush();
     expect(files(dir)).toEqual([expect.stringMatching(/-fix_abc\.jsonl$/)]);
@@ -453,9 +579,15 @@ describe('learning mode recording model calls outside a chat turn (#1566)', () =
       yield { type: 'done', stopReason: 'end', text: 'Part way', toolCalls: [] };
     }
     // The caller stops reading part way, as a run does at its time limit.
-    for await (const ev of recordedStream((r) => got.push(r), { call: 'turn', provider: 'openai', step: 2, attempt: 1 }, request, open)) if (ev.type === 'text' && ev.delta === ' way') break;
+    for await (const ev of recordedStream((r) => got.push(r), { call: 'turn', provider: 'openai', step: 2, attempt: 1 }, request, open))
+      if (ev.type === 'text' && ev.delta === ' way') break;
     expect(got.map((r) => r.type)).toEqual(['request', 'response']);
-    expect(got[1]).toMatchObject({ ended: 'without an answer', step: 2, attempt: 1, partial: { text: 'Part way', toolCalls: [{ id: 'c1' }] } });
+    expect(got[1]).toMatchObject({
+      ended: 'without an answer',
+      step: 2,
+      attempt: 1,
+      partial: { text: 'Part way', toolCalls: [{ id: 'c1' }] }
+    });
   });
 
   it('keeps what had arrived before an error', async () => {
@@ -471,13 +603,20 @@ describe('learning mode recording model calls outside a chat turn (#1566)', () =
 
   it('records each time an adapter sends a request again, changed, with the reply it could not use', async () => {
     const got: ChatRecord[] = [];
-    const request: CanonicalModelRequest = { model: 'local-model', system: 'S', items: [{ kind: 'user', text: 'Hi' }], tools: [], maxOutputTokens: 100 };
+    const request: CanonicalModelRequest = {
+      model: 'local-model',
+      system: 'S',
+      items: [{ kind: 'user', text: 'Hi' }],
+      tools: [],
+      maxOutputTokens: 100
+    };
     async function* open(note: (n: AdapterNote) => void): AsyncIterable<ModelEvent> {
       note({ kind: 'resend', reason: 'correction', problem: 'not JSON', reply: '{oops' });
       yield { type: 'done', stopReason: 'end', text: 'OK', toolCalls: [] };
     }
     const seen: ModelEvent[] = [];
-    for await (const ev of recordedStream((r) => got.push(r), { call: 'turn', provider: 'local', step: 1, attempt: 0 }, request, open)) seen.push(ev);
+    for await (const ev of recordedStream((r) => got.push(r), { call: 'turn', provider: 'local', step: 1, attempt: 0 }, request, open))
+      seen.push(ev);
     expect(seen).toEqual([{ type: 'done', stopReason: 'end', text: 'OK', toolCalls: [] }]);
     expect(got.map((r) => r.type)).toEqual(['request', 'resend', 'response']);
     expect(got[1]).toMatchObject({ reason: 'correction', reply: '{oops', provider: 'local', step: 1 });
@@ -488,7 +627,11 @@ describe('learning mode reading a change of History (#1566)', () => {
   const step = (id: string, applied: boolean, more: Partial<HistoryStep> = {}): HistoryStep => ({ id, applied, ...more });
 
   it('names the AI runs a step back or forward crossed, in the order History crossed them', () => {
-    const at = (cursor: number) => [step('e1', cursor > 0, { runId: 'run_a' }), step('e2', cursor > 1), step('e3', cursor > 2, { runId: 'run_b' })];
+    const at = (cursor: number) => [
+      step('e1', cursor > 0, { runId: 'run_a' }),
+      step('e2', cursor > 1),
+      step('e3', cursor > 2, { runId: 'run_b' })
+    ];
     expect(historyChanges(at(3), at(0))).toEqual([
       { type: 'undo', runId: 'run_b' },
       { type: 'undo', runId: 'run_a' }
@@ -509,7 +652,11 @@ describe('learning mode reading a change of History (#1566)', () => {
     const reverted = [...before, step('e3', true, { revertsRunId: 'run_a' })];
     expect(historyChanges(before, reverted)).toEqual([{ type: 'undo', runId: 'run_a' }]);
     // Back over the reviewed undo, then over B: A comes back first, then B goes.
-    const back = [step('e1', true, { runId: 'run_a' }), step('e2', false, { runId: 'run_b' }), step('e3', false, { revertsRunId: 'run_a' })];
+    const back = [
+      step('e1', true, { runId: 'run_a' }),
+      step('e2', false, { runId: 'run_b' }),
+      step('e3', false, { revertsRunId: 'run_a' })
+    ];
     expect(historyChanges(reverted, back)).toEqual([
       { type: 'redo', runId: 'run_a' },
       { type: 'undo', runId: 'run_b' }

@@ -59,7 +59,8 @@ async function halves(webp: Buffer): Promise<{ left: number; right: number }> {
   for (let y = 0; y < info.height; y++)
     for (let x = 0; x < info.width; x++) {
       const i = (y * info.width + x) * info.channels;
-      sum[x < info.width / 2 ? 'left' : 'right'] += Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]);
+      sum[x < info.width / 2 ? 'left' : 'right'] +=
+        Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]);
     }
   return sum;
 }
@@ -70,7 +71,10 @@ describe('the pages theme thumbnails are drawn from', () => {
     // Blocks are marked so they are shown at a column's width; sections are not.
     expect(cases.find((c) => c.componentId === 'block.stat')?.block).toBe(true);
     // The Table block (#3451) too, in both densities.
-    expect(cases.filter((c) => c.componentId === 'block.table').map((c) => [c.option ?? 'default', c.block])).toEqual([['default', true], ['compact', true]]);
+    expect(cases.filter((c) => c.componentId === 'block.table').map((c) => [c.option ?? 'default', c.block])).toEqual([
+      ['default', true],
+      ['compact', true]
+    ]);
     const list = cases.find((c) => c.componentId === 'blog.posts' && !c.axis)!;
     expect(list.block).toBe(false);
     // The pages cases are drawn on are ordinary pages: pages are never dated articles (#2320).
@@ -78,12 +82,27 @@ describe('the pages theme thumbnails are drawn from', () => {
     const generated = generateProject(state);
     expect(generated.get(pageFile(state.pages[list.pageId]))).toContain('How we plan a first visit');
     // Each post has one of the theme's pictures, landscape ones first, so a layout shows where it places them.
-    const pictures = Object.values(state.collections.posts.entries).sort((a, b) => b.publishedAt!.localeCompare(a.publishedAt!)).map((e) => state.assets.assets[e.featuredImage!]?.file);
-    expect(pictures).toEqual(['static/samples/foundation/studio.webp', 'static/samples/foundation/kitchen.webp', 'static/samples/foundation/hero.webp']);
-    const page = (option?: string) => generated.get(pageFile(state.pages[cases.find((c) => c.componentId === 'blog.posts' && c.option === option)!.pageId]))!;
+    const pictures = Object.values(state.collections.posts.entries)
+      .sort((a, b) => b.publishedAt!.localeCompare(a.publishedAt!))
+      .map((e) => state.assets.assets[e.featuredImage!]?.file);
+    expect(pictures).toEqual([
+      'static/samples/foundation/studio.webp',
+      'static/samples/foundation/kitchen.webp',
+      'static/samples/foundation/hero.webp'
+    ]);
+    const page = (option?: string) =>
+      generated.get(pageFile(state.pages[cases.find((c) => c.componentId === 'blog.posts' && c.option === option)!.pageId]))!;
     expect(page('image-left')).toContain('samples/foundation/studio.webp');
     // A layout option for each of the index's but Full post, beside the tones.
-    expect(cases.filter((c) => c.componentId === 'blog.posts' && c.axis === 'layout').map((c) => c.option)).toEqual(['standard', 'image-left', 'image-right', 'alternating', 'masonry', 'featured', 'text']);
+    expect(cases.filter((c) => c.componentId === 'blog.posts' && c.axis === 'layout').map((c) => c.option)).toEqual([
+      'standard',
+      'image-left',
+      'image-right',
+      'alternating',
+      'masonry',
+      'featured',
+      'text'
+    ]);
   });
 });
 
@@ -93,8 +112,12 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 1400 }, deviceScaleFactor: 1 });
       for (const height of [180, 520, 760]) {
-        await page.setContent(previewHtml('', '', `<div id="block" style="height:${height}px;border:1px solid #333;background:#eee"></div>`, true));
-        const block: { y: number; bottom: number } = await page.evaluate(`document.getElementById('block').getBoundingClientRect().toJSON()`);
+        await page.setContent(
+          previewHtml('', '', `<div id="block" style="height:${height}px;border:1px solid #333;background:#eee"></div>`, true)
+        );
+        const block: { y: number; bottom: number } = await page.evaluate(
+          `document.getElementById('block').getBoundingClientRect().toJSON()`
+        );
         const frame = await frameOf(page, inkBoundsSource(), true);
         expect(frame.y, `${height}px tall`).toBeLessThanOrEqual(block.y);
         expect(frame.y + frame.height, `${height}px tall`).toBeGreaterThanOrEqual(block.bottom);

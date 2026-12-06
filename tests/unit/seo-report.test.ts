@@ -32,14 +32,24 @@ describe('audit_seo', () => {
     const { state, home, services } = auditSite();
     const { ok, content } = await audit(state);
     expect(ok).toBe(true);
-    expect(content).toMatchObject({ revision: 7, scope: {}, total: 0, counts: { error: 0, warning: 0, info: 0 }, byPillar: {}, findings: [] });
+    expect(content).toMatchObject({
+      revision: 7,
+      scope: {},
+      total: 0,
+      counts: { error: 0, warning: 0, info: 0 },
+      byPillar: {},
+      findings: []
+    });
     expect(content.nextOffset).toBeUndefined();
     expect(content.reasons).toBeUndefined();
     expect(content.links.pages).toBe(2);
     expect(content.links.orphans).toBe(0);
     expect(content.links.rows.map((r: { pageId: string }) => r.pageId)).toEqual([home, services]);
     // The header's link to Services is seen from Home and the post, so it reaches Services.
-    expect(content.links.rows.find((r: { pageId: string }) => r.pageId === services)).toMatchObject({ incoming: expect.any(Number), outgoing: 0 });
+    expect(content.links.rows.find((r: { pageId: string }) => r.pageId === services)).toMatchObject({
+      incoming: expect.any(Number),
+      outgoing: 0
+    });
     expect(content.links.rows.find((r: { pageId: string }) => r.pageId === services).incoming).toBeGreaterThan(0);
     expect(content.links.rows.some((r: { orphan?: boolean }) => r.orphan)).toBe(false);
   });
@@ -47,34 +57,68 @@ describe('audit_seo', () => {
   it('lists findings most serious first, counted whole, each with where it is fixed and why its code matters', async () => {
     const { state, services } = auditSite();
     // No public URL (a site-wide warning), a Services title Home already has (a warning on each) and a short one (info).
-    const s = run(state, { type: 'site.update', baseUrl: '' }, { type: 'page.update', pageId: services, seoTitle: 'Riverside Studio · Pottery classes and handmade work', description: `Weekly wheel classes, private lessons and commissions. ${'More words about the classes. '.repeat(6)}` }, { type: 'page.update', pageId: state.site.homePageId, description: 'Too short.' });
+    const s = run(
+      state,
+      { type: 'site.update', baseUrl: '' },
+      {
+        type: 'page.update',
+        pageId: services,
+        seoTitle: 'Riverside Studio · Pottery classes and handmade work',
+        description: `Weekly wheel classes, private lessons and commissions. ${'More words about the classes. '.repeat(6)}`
+      },
+      { type: 'page.update', pageId: state.site.homePageId, description: 'Too short.' }
+    );
     const all = runSeoAudit(s);
     const { content } = await audit(s);
     expect(content.total).toBe(all.length);
-    expect(content.counts).toEqual({ error: 0, warning: all.filter((f) => f.severity === 'warning').length, info: all.filter((f) => f.severity === 'info').length });
-    expect(content.findings.map((f: { code: string }) => f.code)).toEqual([...all.filter((f) => f.severity === 'warning'), ...all.filter((f) => f.severity === 'info')].map((f) => f.code));
+    expect(content.counts).toEqual({
+      error: 0,
+      warning: all.filter((f) => f.severity === 'warning').length,
+      info: all.filter((f) => f.severity === 'info').length
+    });
+    expect(content.findings.map((f: { code: string }) => f.code)).toEqual(
+      [...all.filter((f) => f.severity === 'warning'), ...all.filter((f) => f.severity === 'info')].map((f) => f.code)
+    );
     expect(content.byPillar).toEqual({ technical: 1, content: all.filter((f) => f.pillar === 'content').length });
-    const duplicate = content.findings.find((f: { code: string; owner?: { id: string } }) => f.code === 'SEO_TITLE_DUPLICATE' && f.owner?.id === services);
-    expect(duplicate).toMatchObject({ severity: 'warning', pillar: 'content', aiFixable: true, owner: { kind: 'page', id: services }, fix: { kind: 'pageSeo', pageId: services, field: 'title' } });
+    const duplicate = content.findings.find(
+      (f: { code: string; owner?: { id: string } }) => f.code === 'SEO_TITLE_DUPLICATE' && f.owner?.id === services
+    );
+    expect(duplicate).toMatchObject({
+      severity: 'warning',
+      pillar: 'content',
+      aiFixable: true,
+      owner: { kind: 'page', id: services },
+      fix: { kind: 'pageSeo', pageId: services, field: 'title' }
+    });
     expect(duplicate.explanation).toBeUndefined();
     expect(content.reasons[duplicate.reason]).toMatch(/compete with each other/);
     // Each reason is said once, and each finding's is its own: a title too short and one too long are told apart.
     expect(new Set(content.reasons).size).toBe(content.reasons.length);
-    for (const f of content.findings) expect(content.reasons[f.reason]).toBe(all.find((g) => g.code === f.code && g.owner?.id === f.owner?.id)!.explanation);
+    for (const f of content.findings)
+      expect(content.reasons[f.reason]).toBe(all.find((g) => g.code === f.code && g.owner?.id === f.owner?.id)!.explanation);
     const lengths = content.findings.filter((f: { code: string }) => f.code === 'SEO_DESCRIPTION_LENGTH');
     expect(lengths).toHaveLength(2);
     expect(lengths[0].reason).not.toBe(lengths[1].reason);
-    expect(content.findings.find((f: { code: string }) => f.code === 'SEO_BASE_URL_MISSING')).toMatchObject({ fix: { kind: 'site', field: 'baseUrl' }, aiFixable: false });
+    expect(content.findings.find((f: { code: string }) => f.code === 'SEO_BASE_URL_MISSING')).toMatchObject({
+      fix: { kind: 'site', field: 'baseUrl' },
+      aiFixable: false
+    });
   });
 
   it('narrows to one page, by its ID or its route, leaving the site-wide findings and the other page’s out', async () => {
     const { state, home, services } = auditSite();
-    const s = run(state, { type: 'site.update', baseUrl: '' }, { type: 'page.update', pageId: services, seoTitle: 'Riverside Studio · Pottery classes and handmade work' });
+    const s = run(
+      state,
+      { type: 'site.update', baseUrl: '' },
+      { type: 'page.update', pageId: services, seoTitle: 'Riverside Studio · Pottery classes and handmade work' }
+    );
     const byId = await audit(s, { pageId: services });
     const byRoute = await audit(s, { pageId: 'services' });
     expect(byRoute.content).toEqual(byId.content);
     expect(byId.content.scope).toEqual({ pageId: services });
-    expect(byId.content.findings).toEqual([expect.objectContaining({ code: 'SEO_TITLE_DUPLICATE', owner: { kind: 'page', id: services } })]);
+    expect(byId.content.findings).toEqual([
+      expect.objectContaining({ code: 'SEO_TITLE_DUPLICATE', owner: { kind: 'page', id: services } })
+    ]);
     expect(byId.content.total).toBe(1);
     // Home's side of the same duplicate is Home's.
     const atHome = await audit(s, { pageId: '/' });
@@ -85,14 +129,22 @@ describe('audit_seo', () => {
   it('narrows to one pillar, alone or with a page, and says so when it has nothing', async () => {
     const { state, home, services } = auditSite();
     // A content finding on Home too, which a narrower scope leaves out.
-    const s = run(state, { type: 'site.update', baseUrl: '', favicon: null }, { type: 'page.update', pageId: services, seoTitle: 'Short' }, { type: 'page.update', pageId: home, description: 'Too short.' });
+    const s = run(
+      state,
+      { type: 'site.update', baseUrl: '', favicon: null },
+      { type: 'page.update', pageId: services, seoTitle: 'Short' },
+      { type: 'page.update', pageId: home, description: 'Too short.' }
+    );
     const technical = await audit(s, { pillar: 'technical' });
     expect(technical.content.scope).toEqual({ pillar: 'technical' });
     expect(technical.content.findings.map((f: { code: string }) => f.code)).toEqual(['SEO_BASE_URL_MISSING']);
     const social = await audit(s, { pillar: 'social' });
     expect(social.content.findings.map((f: { code: string }) => f.code)).toEqual(['SEO_FAVICON_MISSING']);
     const content = await audit(s, { pillar: 'content' });
-    expect(content.content.findings.map((f: { code: string; owner?: { id: string } }) => `${f.code} ${f.owner?.id}`).sort()).toEqual([`SEO_DESCRIPTION_LENGTH ${home}`, `SEO_TITLE_LENGTH ${services}`]);
+    expect(content.content.findings.map((f: { code: string; owner?: { id: string } }) => `${f.code} ${f.owner?.id}`).sort()).toEqual([
+      `SEO_DESCRIPTION_LENGTH ${home}`,
+      `SEO_TITLE_LENGTH ${services}`
+    ]);
     const both = await audit(s, { pageId: services, pillar: 'content' });
     expect(both.content.findings.map((f: { code: string }) => f.code)).toEqual(['SEO_TITLE_LENGTH']);
     expect(both.content).toMatchObject({ total: 1, byPillar: { content: 1 } });
@@ -126,25 +178,59 @@ describe('audit_seo', () => {
     const s = run(
       state,
       { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/', layoutId: 'intro' },
-      { type: 'page.update', pageId: 'pg_kilns', seoTitle: 'Kiln hire for potters · Riverside Studio', description: 'Hire the studio kilns by the shelf or the whole firing, for bisque and glaze firings alike, any week.' },
+      {
+        type: 'page.update',
+        pageId: 'pg_kilns',
+        seoTitle: 'Kiln hire for potters · Riverside Studio',
+        description: 'Hire the studio kilns by the shelf or the whole firing, for bisque and glaze firings alike, any week.'
+      },
       { type: 'page.create', pageId: 'pg_gallery', title: 'Gallery', route: '/gallery/', layoutId: 'intro' },
-      { type: 'page.update', pageId: 'pg_gallery', seoTitle: 'Gallery of student work · Riverside Studio', description: 'Bowls, cups and plates made by students in the studio this year, from first pots to finished sets.' }
+      {
+        type: 'page.update',
+        pageId: 'pg_gallery',
+        seoTitle: 'Gallery of student work · Riverside Studio',
+        description: 'Bowls, cups and plates made by students in the studio this year, from first pots to finished sets.'
+      }
     );
     const { content } = await audit(s);
     expect(content.links).toMatchObject({ pages: 4, orphans: 2 });
-    expect(content.links.rows.find((r: { pageId: string }) => r.pageId === 'pg_kilns')).toEqual({ pageId: 'pg_kilns', incoming: 0, outgoing: 0, orphan: true });
-    expect(content.findings.map((f: { code: string; owner?: { id: string } }) => `${f.code} ${f.owner?.id}`)).toEqual(['SEO_PAGE_UNLINKED pg_kilns', 'SEO_PAGE_UNLINKED pg_gallery']);
+    expect(content.links.rows.find((r: { pageId: string }) => r.pageId === 'pg_kilns')).toEqual({
+      pageId: 'pg_kilns',
+      incoming: 0,
+      outgoing: 0,
+      orphan: true
+    });
+    expect(content.findings.map((f: { code: string; owner?: { id: string } }) => `${f.code} ${f.owner?.id}`)).toEqual([
+      'SEO_PAGE_UNLINKED pg_kilns',
+      'SEO_PAGE_UNLINKED pg_gallery'
+    ]);
     // Nothing the AI can edit links a page in from the right place, so it says it cannot fix one.
     expect(content.findings[0]).toMatchObject({ aiFixable: false, owner: { kind: 'page', id: 'pg_kilns' } });
     // A link on Home to Kiln hire is one out of Home and one into Kiln hire, from Home.
     const linked = copy(s);
-    linked.pages[home].nodes.kiln_link = { id: 'kiln_link', kind: 'link', label: 'Kiln hire prices', link: { type: 'page', target: 'pg_kilns' }, appearance: 'primary' } as never;
+    linked.pages[home].nodes.kiln_link = {
+      id: 'kiln_link',
+      kind: 'link',
+      label: 'Kiln hire prices',
+      link: { type: 'page', target: 'pg_kilns' },
+      appearance: 'primary'
+    } as never;
     linked.pages[home].rootIds.push('kiln_link');
-    linked.pages[home].nodes.kiln_link_2 = { id: 'kiln_link_2', kind: 'link', label: 'Book a firing', link: { type: 'page', target: 'pg_kilns' }, appearance: 'secondary' } as never;
+    linked.pages[home].nodes.kiln_link_2 = {
+      id: 'kiln_link_2',
+      kind: 'link',
+      label: 'Book a firing',
+      link: { type: 'page', target: 'pg_kilns' },
+      appearance: 'secondary'
+    } as never;
     linked.pages[home].rootIds.push('kiln_link_2');
     const after = await audit(linked);
     expect(after.content.links).toMatchObject({ pages: 4, orphans: 1 });
-    expect(after.content.links.rows.find((r: { pageId: string }) => r.pageId === 'pg_kilns')).toEqual({ pageId: 'pg_kilns', incoming: 2, outgoing: 0 });
+    expect(after.content.links.rows.find((r: { pageId: string }) => r.pageId === 'pg_kilns')).toEqual({
+      pageId: 'pg_kilns',
+      incoming: 2,
+      outgoing: 0
+    });
     expect(after.content.links.rows.find((r: { pageId: string }) => r.pageId === home)).toMatchObject({ outgoing: 2 });
     const kilns = await audit(linked, { pageId: '/kiln-hire/' });
     expect(kilns.content.links).toEqual({ pageId: 'pg_kilns', incoming: 2, outgoing: 0, from: [{ kind: 'page', id: home, count: 2 }] });
@@ -152,14 +238,23 @@ describe('audit_seo', () => {
 
   it('has nothing to audit on a draft, and refuses a page the project does not have', async () => {
     const { state } = auditSite();
-    const s = run(state, { type: 'page.create', pageId: 'pg_draft', title: 'Coming soon', route: '/soon/' }, { type: 'page.update', pageId: 'pg_draft', draft: true });
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_draft', title: 'Coming soon', route: '/soon/' },
+      { type: 'page.update', pageId: 'pg_draft', draft: true }
+    );
     const draft = await audit(s, { pageId: 'pg_draft' });
     expect(draft).toMatchObject({ ok: true, content: { scope: { pageId: 'pg_draft' }, published: false, total: 0 } });
     expect((await audit(s, { pageId: '/soon/' })).content).toEqual(draft.content);
     const missing = await audit(s, { pageId: '/nowhere/' });
-    expect(missing).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('No page "/nowhere/"') } } });
+    expect(missing).toMatchObject({
+      ok: false,
+      content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('No page "/nowhere/"') } }
+    });
     expect((await audit(s, { pageId: '   ' })).ok).toBe(false);
-    expect((await audit(s, { pillar: 'speed' })).content).toMatchObject({ error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('pillar') } });
+    expect((await audit(s, { pillar: 'speed' })).content).toMatchObject({
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('pillar') }
+    });
   });
 
   it('reads a project with a page too damaged to read, and never reports on that page', async () => {
@@ -179,7 +274,12 @@ describe('audit_seo', () => {
     let s = state;
     const words = (i: number) => `Página ${i} “${'ü'.repeat(200)}” \\ ${'"quoted" '.repeat(20)}`;
     // Pages with the same long title and description: each repeats the others, runs long, and nothing links to it.
-    for (let i = 0; i < 150; i++) s = run(s, { type: 'page.create', pageId: `pg_${i}`, title: words(i), route: `/p-${i}/` }, { type: 'page.update', pageId: `pg_${i}`, seoTitle: words(0), description: words(0) });
+    for (let i = 0; i < 150; i++)
+      s = run(
+        s,
+        { type: 'page.create', pageId: `pg_${i}`, title: words(i), route: `/p-${i}/` },
+        { type: 'page.update', pageId: `pg_${i}`, seoTitle: words(0), description: words(0) }
+      );
     const all = runSeoAudit(s);
     expect(all.length).toBeGreaterThan(FINDINGS_PER_PART * 4);
     const seen: string[] = [];
@@ -220,8 +320,14 @@ describe('audit_seo', () => {
     expect(rows.map((r: { pageId: string }) => r.pageId)).toEqual(s.site.pageOrder);
     expect(rows.filter((r: { orphan?: boolean }) => r.orphan).length).toBe(first.content.links.orphans);
     // Past the end is an error, never an empty report that reads as a clean one.
-    expect(await audit(s, { offset: all.length })).toMatchObject({ ok: false, content: { ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('past the last') } } });
-    expect(await audit(s, { linkOffset: 152 })).toMatchObject({ ok: false, content: { ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('past the last') } } });
+    expect(await audit(s, { offset: all.length })).toMatchObject({
+      ok: false,
+      content: { ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('past the last') } }
+    });
+    expect(await audit(s, { linkOffset: 152 })).toMatchObject({
+      ok: false,
+      content: { ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('past the last') } }
+    });
   });
 
   it('leaves out an ID too long to show rather than the rest of the report', async () => {
@@ -229,10 +335,24 @@ describe('audit_seo', () => {
     const s = copy(state);
     // A hand-edited file: a "Read more" link whose node ID alone is longer than a result, and a page whose ID is too.
     const longNode = `n_${'x'.repeat(30000)}`;
-    s.pages[home].nodes[longNode] = { id: longNode, kind: 'link', label: 'Read more', link: { type: 'url', target: 'https://example.org/' }, appearance: 'primary' } as never;
+    s.pages[home].nodes[longNode] = {
+      id: longNode,
+      kind: 'link',
+      label: 'Read more',
+      link: { type: 'url', target: 'https://example.org/' },
+      appearance: 'primary'
+    } as never;
     s.pages[home].rootIds.push(longNode);
     const longPage = `pg_${'y'.repeat(30000)}`;
-    s.pages[longPage] = { ...structuredClone(s.pages[s.site.homePageId]), id: longPage, route: '/long/', title: 'Long', seo: {}, rootIds: [], nodes: {} };
+    s.pages[longPage] = {
+      ...structuredClone(s.pages[s.site.homePageId]),
+      id: longPage,
+      route: '/long/',
+      title: 'Long',
+      seo: {},
+      rootIds: [],
+      nodes: {}
+    };
     s.site.pageOrder.push(longPage);
     const { ok, content } = await audit(s);
     expect(ok).toBe(true);
@@ -280,7 +400,10 @@ describe('audit_seo', () => {
       for (const run of [toolsForRun({ ...base, ask: true }), toolsForRun(base), toolsForRun({ ...base, page: { route: '/' } })]) {
         const tool = run.tools.find((t) => t.name === 'audit_seo')!;
         expect(findForbiddenShapes(toStrictSchema(tool.parameters)), label).toEqual([]);
-        expect(tool.parameters).toMatchObject({ type: 'object', properties: { pillar: { enum: ['technical', 'entity', 'agentic', 'content', 'social'] } } });
+        expect(tool.parameters).toMatchObject({
+          type: 'object',
+          properties: { pillar: { enum: ['technical', 'entity', 'agentic', 'content', 'social'] } }
+        });
         // What a constrained model's grammar is built from keeps every argument and pillar.
         const strict = toStrictSchema(tool.parameters) as { properties: Record<string, { enum?: string[] }> };
         expect(Object.keys(strict.properties).sort(), label).toEqual(['linkOffset', 'offset', 'pageId', 'pillar']);

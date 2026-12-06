@@ -96,7 +96,10 @@ interface Drafts {
   resetCanvasDraftsForTests: () => void;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState> & Record<string, unknown>) => void };
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
+};
 const drafts = (await load('../../src/renderer/src/lib/canvas-drafts')) as Drafts;
 const model = (await load('../../src/shared/model')) as typeof import('../../src/shared/model');
 
@@ -114,7 +117,8 @@ function markedHeading(s: ProjectState) {
   throw new Error('No marked heading in the starter');
 }
 
-const snap = (state: ProjectState, revision = 1, extra: Partial<ProjectSnapshot> = {}) => ({ state, revision, workspaceKey: '/p#1', readOnly: null, ...extra }) as unknown as ProjectSnapshot;
+const snap = (state: ProjectState, revision = 1, extra: Partial<ProjectSnapshot> = {}) =>
+  ({ state, revision, workspaceKey: '/p#1', readOnly: null, ...extra }) as unknown as ProjectSnapshot;
 const withProp = (s: ProjectState, at: ReturnType<typeof markedHeading>, value: unknown) => {
   const next = structuredClone(s);
   (next.pages[at.pageId].nodes[at.inst.id] as InstanceNode).props.heading = value;
@@ -130,7 +134,16 @@ beforeEach(async () => {
   stored = [];
   reading = null;
   drafts.resetCanvasDraftsForTests();
-  store.setState({ snapshot: snap(base), pageId: at.pageId, selection: null, definitionMode: null, templateMode: null, heldEdits: [], canvasDrafts: [], canvasRestore: null });
+  store.setState({
+    snapshot: snap(base),
+    pageId: at.pageId,
+    selection: null,
+    definitionMode: null,
+    templateMode: null,
+    heldEdits: [],
+    canvasDrafts: [],
+    canvasRestore: null
+  });
   // The opening's own read of what was kept (nothing) has answered.
   await flush();
   kept.length = 0;
@@ -161,7 +174,10 @@ describe('what a kept canvas draft finds when it comes back', () => {
     const d = typed();
     expect(drafts.checkCanvasDraft(snap(base, 5), d)).toEqual({ kind: 'same' });
     expect(drafts.checkCanvasDraft(snap(withProp(base, at, 'Typed before the crash')), d)).toEqual({ kind: 'saved' });
-    expect(drafts.checkCanvasDraft(snap(withProp(base, at, 'Changed by the AI')), d)).toEqual({ kind: 'changed', current: 'Changed by the AI' });
+    expect(drafts.checkCanvasDraft(snap(withProp(base, at, 'Changed by the AI')), d)).toEqual({
+      kind: 'changed',
+      current: 'Changed by the AI'
+    });
     const removed = structuredClone(base);
     delete removed.pages[at.pageId].nodes[at.inst.id];
     expect(drafts.checkCanvasDraft(snap(removed), d)).toEqual({ kind: 'gone' });
@@ -265,8 +281,17 @@ describe('keeping and dropping canvas drafts', () => {
 
   it('keeps rich text too large to keep whole as its words alone, without its links, cut short to fit', async () => {
     const url = `https://example.com/${'p'.repeat(1990)}`;
-    const runs = Array.from({ length: 600 }, (_, i) => ({ text: `w${i} `, link: { type: 'url', href: url }, ...(i % 2 ? { strong: true } : { em: true }) }));
-    const linked = { ...typed('Long'), value: [{ type: 'p', spans: runs }] as unknown as RichText, text: runs.map((r) => `[${r.text}](${url})`).join(''), rich: [{ tag: 'p', children: ['x'] }] };
+    const runs = Array.from({ length: 600 }, (_, i) => ({
+      text: `w${i} `,
+      link: { type: 'url', href: url },
+      ...(i % 2 ? { strong: true } : { em: true })
+    }));
+    const linked = {
+      ...typed('Long'),
+      value: [{ type: 'p', spans: runs }] as unknown as RichText,
+      text: runs.map((r) => `[${r.text}](${url})`).join(''),
+      rich: [{ tag: 'p', children: ['x'] }]
+    };
     drafts.keepCanvasDraft('/p#1', 'linked', linked);
     await flush();
     const words = kept.at(-1)!.data as unknown as Draft;
@@ -277,7 +302,11 @@ describe('keeping and dropping canvas drafts', () => {
     expect(words.rich).toBeUndefined();
     expect(words.base).toBe(at.inst.props.heading);
 
-    const huge = { ...typed('Huge'), value: [{ type: 'p', spans: [{ text: 'x'.repeat(2_200_000) }] }] as RichText, text: 'x'.repeat(2_200_000) };
+    const huge = {
+      ...typed('Huge'),
+      value: [{ type: 'p', spans: [{ text: 'x'.repeat(2_200_000) }] }] as RichText,
+      text: 'x'.repeat(2_200_000)
+    };
     drafts.keepCanvasDraft('/p#1', 'huge', huge);
     await flush();
     const cut = kept.at(-1)!.data as unknown as Draft;
@@ -433,7 +462,13 @@ describe('offering canvas drafts back', () => {
     store.setState({ snapshot: snap(asLink) });
     const chosen = drafts.restoreSeen(store.getState(), offer);
     const asRich = structuredClone(own);
-    asRich.pages[at.pageId].nodes.t_kept = { id: 't_kept', kind: 'text', tag: 'p', rich: true, text: [{ type: 'p', spans: [{ text: 'Now this' }] }] } as unknown as TextNode;
+    asRich.pages[at.pageId].nodes.t_kept = {
+      id: 't_kept',
+      kind: 'text',
+      tag: 'p',
+      rich: true,
+      text: [{ type: 'p', spans: [{ text: 'Now this' }] }]
+    } as unknown as TextNode;
     store.setState({ snapshot: snap(asRich) });
     expect(drafts.checkCanvasDraft(snap(asRich), offer.draft)).toEqual(JSON.parse(chosen)[0]);
     expect(drafts.restoreSeen(store.getState(), offer)).not.toBe(chosen);
@@ -443,7 +478,13 @@ describe('offering canvas drafts back', () => {
     // Two pages other than the one typed on, neither the home page.
     const [target, other] = Object.values(base.pages).filter((p) => p.id !== at.pageId && p.route !== '/');
     const own = structuredClone(base);
-    own.pages[at.pageId].nodes.t_rich = { id: 't_rich', kind: 'text', tag: 'div', rich: true, text: [{ type: 'p', spans: [{ text: 'Was here' }] }] } as unknown as TextNode;
+    own.pages[at.pageId].nodes.t_rich = {
+      id: 't_rich',
+      kind: 'text',
+      tag: 'div',
+      rich: true,
+      text: [{ type: 'p', spans: [{ text: 'Was here' }] }]
+    } as unknown as TextNode;
     store.setState({ snapshot: snap(own) });
     // As the page copied it while it was typed, and as the editor read that copy.
     const copy = [{ tag: 'p', children: ['See ', { tag: 'a', href: target.route, children: ['our page'] }] }];

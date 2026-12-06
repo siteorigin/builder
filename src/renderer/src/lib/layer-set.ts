@@ -45,7 +45,14 @@ export function groupOf(tree: NodeTree, owner: OwnerRef, ids: string[]): Group |
     indexes.push(i);
   }
   indexes.sort((a, b) => a - b);
-  return { owner, parentId: first.parentId, ...(first.slot !== undefined ? { slot: first.slot } : {}), list: first.list, ids: indexes.map((i) => first.list[i]), indexes };
+  return {
+    owner,
+    parentId: first.parentId,
+    ...(first.slot !== undefined ? { slot: first.slot } : {}),
+    list: first.list,
+    ids: indexes.map((i) => first.list[i]),
+    indexes
+  };
 }
 
 /**
@@ -54,7 +61,15 @@ export function groupOf(tree: NodeTree, owner: OwnerRef, ids: string[]): Group |
  * left out; a set left with one layer is no set.
  */
 export function liveSet(tree: NodeTree | undefined, selection: ElementRef | null, set: LayerSet | null): Group | null {
-  if (!tree || !set || !selection || selection.instancePath.length || selection.slot !== undefined || !sameOwner(selection.owner, set.owner)) return null;
+  if (
+    !tree ||
+    !set ||
+    !selection ||
+    selection.instancePath.length ||
+    selection.slot !== undefined ||
+    !sameOwner(selection.owner, set.owner)
+  )
+    return null;
   if (!set.ids.includes(selection.nodeId)) return null;
   const here = findParent(tree, selection.nodeId);
   if (!here) return null;
@@ -106,12 +121,26 @@ export function moveStepOps(g: Group, dir: -1 | 1): EditOperation[] | null {
   // moves before it only trade places above it (or below it), so each still starts where it was.
   const order = g.ids.map((id, i) => ({ id, at: g.indexes[i] }));
   if (dir > 0) order.reverse();
-  return order.map(({ id, at }) => ({ type: 'node.move', owner: g.owner, nodeId: id, parentId: g.parentId, ...(g.slot !== undefined ? { slot: g.slot } : {}), index: at + dir }));
+  return order.map(({ id, at }) => ({
+    type: 'node.move',
+    owner: g.owner,
+    nodeId: id,
+    parentId: g.parentId,
+    ...(g.slot !== undefined ? { slot: g.slot } : {}),
+    index: at + dir
+  }));
 }
 
 /** Move the group into another list (a container, a slot, or the top level), at `index`, in their order. */
 export function moveIntoOps(g: Group, to: { parentId: string | null; slot?: string; index: number }): EditOperation[] {
-  return g.ids.map((id, i) => ({ type: 'node.move', owner: g.owner, nodeId: id, parentId: to.parentId, ...(to.slot !== undefined ? { slot: to.slot } : {}), index: to.index + i }));
+  return g.ids.map((id, i) => ({
+    type: 'node.move',
+    owner: g.owner,
+    nodeId: id,
+    parentId: to.parentId,
+    ...(to.slot !== undefined ? { slot: to.slot } : {}),
+    index: to.index + i
+  }));
 }
 
 /** Delete every selected layer. */
@@ -132,7 +161,14 @@ export function duplicateOps(g: Group): EditOperation[] {
 export function moveToPageOps(g: Group, pageId: string, index: number): EditOperation[] {
   const to: OwnerRef = { kind: 'page', id: pageId };
   return [
-    ...g.ids.map((id, i): EditOperation => ({ type: 'node.copy', owner: g.owner, nodeId: id, toOwner: to, parentId: null, index: index + i })),
+    ...g.ids.map((id, i): EditOperation => ({
+      type: 'node.copy',
+      owner: g.owner,
+      nodeId: id,
+      toOwner: to,
+      parentId: null,
+      index: index + i
+    })),
     ...g.ids.map((id): EditOperation => ({ type: 'node.remove', owner: g.owner, nodeId: id }))
   ];
 }
@@ -146,20 +182,34 @@ export type PickResult = { selection: ElementRef | null; layerSet: LayerSet | nu
 
 /** Why a layer can't be picked together with others, or null when it can. */
 export function cannotGroup(tree: NodeTree, ref: ElementRef): string | null {
-  if (ref.owner.kind === 'shell') return 'The shared header and footer can’t be moved, copied or deleted here, so their layers are selected one at a time.';
+  if (ref.owner.kind === 'shell')
+    return 'The shared header and footer can’t be moved, copied or deleted here, so their layers are selected one at a time.';
   if (ref.instancePath.length) return 'Parts of a component are selected one at a time.';
-  if (ref.owner.kind === 'component' && tree.rootIds[0] === ref.nodeId) return 'This is the component itself. Pick layers inside it to select several.';
+  if (ref.owner.kind === 'component' && tree.rootIds[0] === ref.nodeId)
+    return 'This is the component itself. Pick layers inside it to select several.';
   return null;
 }
 
 export const NOT_SIBLINGS = 'Only layers side by side in the same place can be selected together. Pick layers that share a parent.';
 
 /** The layers selected now, in a tree: the set while it applies, the selection alone when it is a layer of this tree. */
-function current(tree: NodeTree, selection: ElementRef | null, set: LayerSet | null, owner: OwnerRef): { ids: string[]; anchor: string } | null {
+function current(
+  tree: NodeTree,
+  selection: ElementRef | null,
+  set: LayerSet | null,
+  owner: OwnerRef
+): { ids: string[]; anchor: string } | null {
   const live = liveSet(tree, selection, set);
   if (live && set) return { ids: live.ids, anchor: live.ids.includes(set.anchor) ? set.anchor : selection!.nodeId };
   // A slot picked by its empty box is not its placement's layer: it is never taken into a range.
-  if (selection && !selection.instancePath.length && selection.slot === undefined && sameOwner(selection.owner, owner) && Object.hasOwn(tree.nodes, selection.nodeId)) return { ids: [selection.nodeId], anchor: selection.nodeId };
+  if (
+    selection &&
+    !selection.instancePath.length &&
+    selection.slot === undefined &&
+    sameOwner(selection.owner, owner) &&
+    Object.hasOwn(tree.nodes, selection.nodeId)
+  )
+    return { ids: [selection.nodeId], anchor: selection.nodeId };
   return null;
 }
 
@@ -169,7 +219,8 @@ const setOf = (owner: OwnerRef, ids: string[], anchor: string): LayerSet | null 
  * A pick that can't add `ref` to what is selected: refused, saying why, while a layer is selected (so the pick never
  * silently replaces it); with nothing selected, or only a part, `ref` alone.
  */
-const cannot = (selection: ElementRef | null, ref: ElementRef, why: string): PickResult => (selection && !selection.instancePath.length && selection.slot === undefined ? { refused: why } : { selection: ref, layerSet: null });
+const cannot = (selection: ElementRef | null, ref: ElementRef, why: string): PickResult =>
+  selection && !selection.instancePath.length && selection.slot === undefined ? { refused: why } : { selection: ref, layerSet: null };
 
 /**
  * Shift: select every layer from the anchor (the layer picked before) to `ref`, which becomes the selection. With

@@ -38,7 +38,9 @@ describe('editor appearance', () => {
     // Setting Electron's theme forces prefers-color-scheme on every page, the website preview included.
     const main = readFileSync('src/main/index.ts', 'utf8');
     expect(main).not.toMatch(/themeSource\s*=/);
-    const allCss = rendererCssFiles().map((f) => readFileSync(f, 'utf8')).join('\n');
+    const allCss = rendererCssFiles()
+      .map((f) => readFileSync(f, 'utf8'))
+      .join('\n');
     const entry = readFileSync('src/renderer/src/main.tsx', 'utf8');
     const indexCss = readFileSync('src/renderer/src/styles/index.css', 'utf8');
     const tokens = readFileSync('src/renderer/src/styles/tokens.css', 'utf8');

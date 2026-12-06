@@ -1,11 +1,30 @@
 import { useMemo, useState } from 'react';
 import type { NotFoundLink, ProjectState } from '@shared/types';
 import { isHomeVersion, siteDirection, siteLanguage } from '@shared/languages';
-import { NOT_FOUND_ENGLISH, NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundCopy, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
+import {
+  NOT_FOUND_ENGLISH,
+  NOT_FOUND_LINK_LABEL_MAX,
+  NOT_FOUND_LINKS_MAX,
+  NOT_FOUND_PIECES,
+  NOT_FOUND_ROUTE,
+  notFoundCopy,
+  notFoundEnglish,
+  notFoundLinkLabel,
+  notFoundLinks,
+  notFoundSearch
+} from '@shared/not-found';
 import { linkableIndexes } from '@shared/archives';
 import { notFoundLanguageSections, notFoundRecovery, type NotFoundRecovery } from '@generator/index';
 import { isDraftPage } from '@engine/published-state';
-import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
+import {
+  NOT_FOUND_LIMITS,
+  clipText,
+  ownVisitorTextFor,
+  resolveVisitorText,
+  visitorTextFor,
+  visitorTextLanguage,
+  type NotFoundTextKey
+} from '@shared/visitor-text';
 import { WordingField, languageName, type Wording } from './VisitorText';
 import { api, getState, setState, toast, useStore } from '../store';
 import { setMode } from '../lib/actions';
@@ -33,8 +52,19 @@ function destinations(state: ProjectState): Destination[] {
   const pages = state.site.pageOrder
     .map((id) => (Object.hasOwn(state.pages, id) ? state.pages[id] : undefined))
     .filter((p): p is NonNullable<typeof p> => !!p && !isDraftPage(state, p))
-    .map((p) => ({ key: keyOf({ type: 'page', target: p.id }), link: { type: 'page' as const, target: p.id }, name: p.title, label: notFoundLinkLabel(p.title) || 'Page', home: p.id === state.site.homePageId ? ('root' as const) : isHomeVersion(state, p.id) ? ('translated' as const) : undefined }));
-  const indexes = linkableIndexes(state).map((c) => ({ key: keyOf({ type: 'collection', target: c.id }), link: { type: 'collection' as const, target: c.id }, name: `${c.name} index`, label: notFoundLinkLabel(c.name) || 'Index' }));
+    .map((p) => ({
+      key: keyOf({ type: 'page', target: p.id }),
+      link: { type: 'page' as const, target: p.id },
+      name: p.title,
+      label: notFoundLinkLabel(p.title) || 'Page',
+      home: p.id === state.site.homePageId ? ('root' as const) : isHomeVersion(state, p.id) ? ('translated' as const) : undefined
+    }));
+  const indexes = linkableIndexes(state).map((c) => ({
+    key: keyOf({ type: 'collection', target: c.id }),
+    link: { type: 'collection' as const, target: c.id },
+    name: `${c.name} index`,
+    label: notFoundLinkLabel(c.name) || 'Index'
+  }));
   return [...pages, ...indexes];
 }
 
@@ -67,10 +97,14 @@ export function NotFoundCardWays({ state, language }: { state: ProjectState; lan
     <>
       {search && (
         <div className="nf-search">
-          <span className="nf-search-label" {...marked('searchLabel')}>{words.searchLabel}</span>
+          <span className="nf-search-label" {...marked('searchLabel')}>
+            {words.searchLabel}
+          </span>
           <div className="nf-search-row">
             <span className="nf-search-input" aria-hidden="true" />
-            <span className="nf-search-button" {...marked('searchButton')}>{words.searchButton}</span>
+            <span className="nf-search-button" {...marked('searchButton')}>
+              {words.searchButton}
+            </span>
           </div>
         </div>
       )}
@@ -104,7 +138,8 @@ export function previewNotFound() {
     setState({ leftTab: 'pages', ...(dm ? { definitionMode: null, pageId: dm.returnPageId, selection: null } : {}) });
   }
   // The page is a page of the website: a layout being edited closes first, as opening a page closes it.
-  if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
+  if (getState().templateMode)
+    setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
   setMode('preview');
   toast('Showing the not-found page. Its wording is in Site settings.', 'info', {
     label: 'Back to Not-found page',
@@ -119,24 +154,32 @@ export function previewNotFound() {
   // Leaving Preview (even to come back), choosing another page, another project, or a view over the canvas (the SEO
   // view) is a newer choice than this one.
   const stop = useStore.subscribe((s, prev) => {
-    if (previewAsk === ask && (s.mode !== 'preview' || s.pageId !== prev.pageId || s.snapshot?.workspaceKey !== key || canvasCovered(activeWorkspace(s)))) previewAsk++;
+    if (
+      previewAsk === ask &&
+      (s.mode !== 'preview' || s.pageId !== prev.pageId || s.snapshot?.workspaceKey !== key || canvasCovered(activeWorkspace(s)))
+    )
+      previewAsk++;
   });
   const wanted = () => previewAsk === ask;
   // Once the canvas shows the preview; one still starting opens the page once it is ready.
-  requestAnimationFrame(() => void (async () => {
-    try {
-      if (!wanted()) return;
-      const ready = await api.project.previewRouteReady(NOT_FOUND_ROUTE, getState().snapshot?.revision ?? 0).catch(() => false);
-      if (!wanted()) return;
-      if (ready === false) {
-        toast('The not-found page is still getting ready. Try Preview not-found page again.', 'info');
-        return;
-      }
-      if (!visitAddress(NOT_FOUND_ROUTE, true)) toast('The preview is starting: the not-found page opens in it once it is ready.', 'info');
-    } finally {
-      stop();
-    }
-  })());
+  requestAnimationFrame(
+    () =>
+      void (async () => {
+        try {
+          if (!wanted()) return;
+          const ready = await api.project.previewRouteReady(NOT_FOUND_ROUTE, getState().snapshot?.revision ?? 0).catch(() => false);
+          if (!wanted()) return;
+          if (ready === false) {
+            toast('The not-found page is still getting ready. Try Preview not-found page again.', 'info');
+            return;
+          }
+          if (!visitAddress(NOT_FOUND_ROUTE, true))
+            toast('The preview is starting: the not-found page opens in it once it is ready.', 'info');
+        } finally {
+          stop();
+        }
+      })()
+  );
 }
 
 /** The list with row `from` moved one place up (-1) or down (1), or null when it has nowhere to go. */
@@ -170,7 +213,8 @@ export function NotFoundRecoveryFields({
   const searchPage = searchRoute ? site.pageOrder.map((id) => state.pages[id]).find((p) => p?.route === searchRoute) : undefined;
   const choices = useMemo(() => destinations(state), [state]);
   const byKey = new Map(choices.map((d) => [d.key, d]));
-  const change = (i: number, shown: NotFoundLink | null, edit: (current: NotFoundLink[], at: number) => NotFoundLink[] | null) => changeNotFoundLinks(i, shown, edit, onCommitAt);
+  const change = (i: number, shown: NotFoundLink | null, edit: (current: NotFoundLink[], at: number) => NotFoundLink[] | null) =>
+    changeNotFoundLinks(i, shown, edit, onCommitAt);
   /** Move row `i` past the row shown beside it, while that row is still the one beside it: never past one not shown. */
   const swapWith = (i: number, by: -1 | 1) => (current: NotFoundLink[], j: number) => {
     const beside = links[i + by];
@@ -198,7 +242,16 @@ export function NotFoundRecoveryFields({
         hint={searchHint}
         info="A box under the Home link that searches your site, so visitors can find a page that has moved."
       />
-      <Field label="More links" hint={links.length ? undefined : nowhere ? 'Shown after the Home link. Publish another page to add one here.' : 'Shown after the Home link, such as your courses, services or contact page.'}>
+      <Field
+        label="More links"
+        hint={
+          links.length
+            ? undefined
+            : nowhere
+              ? 'Shown after the Home link. Publish another page to add one here.'
+              : 'Shown after the Home link, such as your courses, services or contact page.'
+        }
+      >
         <ol className="nf-links" aria-label="Links on the not-found page">
           {links.map((row, i) => {
             const key = keyOf(row.link);
@@ -240,10 +293,22 @@ export function NotFoundRecoveryFields({
                   onCommit={(v) => (notFoundLinkLabel(v) ? onCommit({ notFoundLinkText: { label: v, link: row.link } }) : false)}
                 />
                 <div className="nf-link-actions">
-                  <button type="button" className="btn btn-sm" aria-label={`Move link ${n} up`} disabled={i === 0} onClick={() => void change(i, row, swapWith(i, -1))}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`Move link ${n} up`}
+                    disabled={i === 0}
+                    onClick={() => void change(i, row, swapWith(i, -1))}
+                  >
                     ↑
                   </button>
-                  <button type="button" className="btn btn-sm" aria-label={`Move link ${n} down`} disabled={i === links.length - 1} onClick={() => void change(i, row, swapWith(i, 1))}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`Move link ${n} down`}
+                    disabled={i === links.length - 1}
+                    onClick={() => void change(i, row, swapWith(i, 1))}
+                  >
                     ↓
                   </button>
                   <button
@@ -255,7 +320,12 @@ export function NotFoundRecoveryFields({
                     Remove
                   </button>
                 </div>
-                {!at && <div className="field-hint">{row.link.type === 'page' ? 'Its page is a draft or gone' : 'Its collection has no index page'}, so the not-found page leaves it out.</div>}
+                {!at && (
+                  <div className="field-hint">
+                    {row.link.type === 'page' ? 'Its page is a draft or gone' : 'Its collection has no index page'}, so the not-found page
+                    leaves it out.
+                  </div>
+                )}
               </li>
             );
           })}
@@ -265,7 +335,13 @@ export function NotFoundRecoveryFields({
             type="button"
             id="site-not-found-add-link"
             className="btn btn-sm nf-add-link"
-            onClick={() => void change(-1, null, (current) => (current.length < NOT_FOUND_LINKS_MAX && !current.some((l) => keyOf(l.link) === unused.key) ? [...current, { label: unused.label, link: unused.link }] : null))}
+            onClick={() =>
+              void change(-1, null, (current) =>
+                current.length < NOT_FOUND_LINKS_MAX && !current.some((l) => keyOf(l.link) === unused.key)
+                  ? [...current, { label: unused.label, link: unused.link }]
+                  : null
+              )
+            }
           >
             Add link
           </button>
@@ -295,12 +371,22 @@ const pickerName = (code: string) => (languageName(code) !== code ? `${languageN
  * the author's own or the wording used without it (shown while the field is empty, and under it once it holds text),
  * and the page as it reads with them.
  */
-export function NotFoundFields({ state, onCommit, say }: { state: ProjectState; onCommit: (language: string, key: NotFoundTextKey, value: string) => unknown; /** Said in the workspace's status region. */ say: (text: string) => void }) {
+export function NotFoundFields({
+  state,
+  onCommit,
+  say
+}: {
+  state: ProjectState;
+  onCommit: (language: string, key: NotFoundTextKey, value: string) => unknown;
+  /** Said in the workspace's status region. */ say: (text: string) => void;
+}) {
   const { site } = state;
   const siteCode = siteLanguage(site);
   // The site's language first, for every address outside a section, then each section's language, once.
   const sections = notFoundLanguageSections(state);
-  const choices: Array<{ language: string; under: string[]; dir: 'ltr' | 'rtl' }> = [{ language: siteCode, under: [], dir: siteDirection(site) }];
+  const choices: Array<{ language: string; under: string[]; dir: 'ltr' | 'rtl' }> = [
+    { language: siteCode, under: [], dir: siteDirection(site) }
+  ];
   for (const s of sections) {
     const known = choices.find((c) => visitorTextLanguage(c.language) === visitorTextLanguage(s.language));
     if (known) known.under.push(s.route);
@@ -317,7 +403,8 @@ export function NotFoundFields({ state, onCommit, say }: { state: ProjectState; 
   const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : {};
   const others = { visitorText: Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== code)) };
   const fallback = visitorTextFor(others, language);
-  const fallbackEnglish: readonly string[] = code.split('-')[0] === 'en' ? NOT_FOUND_FIELDS.map((f) => f.key) : resolveVisitorText(others, language).english;
+  const fallbackEnglish: readonly string[] =
+    code.split('-')[0] === 'en' ? NOT_FOUND_FIELDS.map((f) => f.key) : resolveVisitorText(others, language).english;
   const shown = notFoundCopy(site, language);
   // Marked as the website marks it: built-in English reads as English, left to right.
   const english = isSite ? notFoundEnglish(site) : notFoundEnglish(site, language, choice.dir);
@@ -325,7 +412,10 @@ export function NotFoundFields({ state, onCommit, say }: { state: ProjectState; 
   const under = (routes: string[]) => routes.map((r) => `${r.replace(/\/$/, '')}/…`).join(', ');
   return (
     <>
-      <p className="agents-intro">Visitors see this page, with your header and footer, at any address your site doesn’t have. Leave a field empty to use the wording shown.</p>
+      <p className="agents-intro">
+        Visitors see this page, with your header and footer, at any address your site doesn’t have. Leave a field empty to use the wording
+        shown.
+      </p>
       {choices.length > 1 && (
         <Field
           label="Language"
@@ -354,7 +444,8 @@ export function NotFoundFields({ state, onCommit, say }: { state: ProjectState; 
             const text = clipText(v.trim(), NOT_FOUND_LIMITS[f.key]);
             const saved = onCommit(language, f.key, text);
             // Putting a wording back is said once it has saved: a refused save says nothing.
-            if (!text && own[f.key]) void Promise.resolve(saved).then((ok) => ok !== null && ok !== false && say(`${f.label} is back to “${fallback[f.key]}”.`));
+            if (!text && own[f.key])
+              void Promise.resolve(saved).then((ok) => ok !== null && ok !== false && say(`${f.label} is back to “${fallback[f.key]}”.`));
             return saved;
           }}
         />

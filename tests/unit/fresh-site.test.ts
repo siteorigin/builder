@@ -17,12 +17,23 @@ const SALES = 'https://forms.fernfield.example/sales';
 const SUPPORT = 'https://forms.fernfield.example/support';
 const DESK = 'https://forms.fernfield.example/desk';
 const KEY = 'a1b2c3d4-fern-field-key';
-const FLORIST = { kind: 'LocalBusiness', name: 'Fern & Field (Pty) Ltd', email: 'orders@fernfield.co.za', telephone: '+27 21 555 0199', address: '4 Bree Street, Cape Town', openingHours: ['Mo-Fr 08:30-17:30'], sameAs: ['https://instagram.com/fernfield'] };
+const FLORIST = {
+  kind: 'LocalBusiness',
+  name: 'Fern & Field (Pty) Ltd',
+  email: 'orders@fernfield.co.za',
+  telephone: '+27 21 555 0199',
+  address: '4 Bree Street, Cape Town',
+  openingHours: ['Mo-Fr 08:30-17:30'],
+  sameAs: ['https://instagram.com/fernfield']
+};
 
 const footer = (s: ProjectState) => s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
 const header = (s: ProjectState) => s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
 const contactPage = (s: ProjectState) => Object.values(s.pages).find((p) => p.route === '/contact/')!;
-const contactSection = (s: ProjectState) => Object.values(contactPage(s).nodes).find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'contact.details')!;
+const contactSection = (s: ProjectState) =>
+  Object.values(contactPage(s).nodes).find(
+    (n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'contact.details'
+  )!;
 const rows = (node: InstanceNode, prop: string) => node.props[prop] as ListItem[];
 
 /** The Business starter as one client's finished site: their details, settings, forms, brief and tasks. */
@@ -38,18 +49,50 @@ function clientSite() {
   // The client's name and description in another language (#3127).
   step([{ type: 'site.update', siteText: { language: 'fr', name: 'Fougère et Champ', description: 'Fleuriste.' } }]);
   // A form for Sales, and one through Web3Forms whose key mails the client.
-  const sales = step([{ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: SALES } }])[0].nodeId as string;
-  const web3 = step([{ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props: { provider: 'web3forms', accessKey: KEY, formName: 'enquiries' } }])[0].nodeId as string;
+  const sales = step([
+    { type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: SALES } }
+  ])[0].nodeId as string;
+  const web3 = step([
+    {
+      type: 'node.insert',
+      owner,
+      parentId: null,
+      componentId: 'contact.form',
+      props: { provider: 'web3forms', accessKey: KEY, formName: 'enquiries' }
+    }
+  ])[0].nodeId as string;
   // A design around a form that passes its own `recipient` on as the form's endpoint, with a default of the client's.
   const section = step([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }])[0].nodeId as string;
-  step([{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form', props: { provider: 'endpoint', endpoint: SUPPORT } }]);
+  step([
+    {
+      type: 'node.insert',
+      owner,
+      parentId: section,
+      slot: 'content',
+      componentId: 'contact.form',
+      props: { provider: 'endpoint', endpoint: SUPPORT }
+    }
+  ]);
   const band = step([{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }])[0].definitionId as string;
   const inner = Object.values(state.components[band].tree!.nodes).find((n) => n.kind === 'instance' && n.definitionId === FORM)!.id;
   step([
-    { type: 'component.setPropSchema', definitionId: band, prop: 'recipient', schema: { type: 'string', label: 'Recipient', default: DESK } },
-    { type: 'node.setBinding', owner: { kind: 'component', id: band }, nodeId: inner, field: 'prop', prop: 'endpoint', binding: { $prop: 'recipient' } }
+    {
+      type: 'component.setPropSchema',
+      definitionId: band,
+      prop: 'recipient',
+      schema: { type: 'string', label: 'Recipient', default: DESK }
+    },
+    {
+      type: 'node.setBinding',
+      owner: { kind: 'component', id: band },
+      nodeId: inner,
+      field: 'prop',
+      prop: 'endpoint',
+      binding: { $prop: 'recipient' }
+    }
   ]);
-  const placed = step([{ type: 'node.insert', owner, parentId: null, definitionId: band, props: { recipient: SUPPORT } }])[0].nodeId as string;
+  const placed = step([{ type: 'node.insert', owner, parentId: null, definitionId: band, props: { recipient: SUPPORT } }])[0]
+    .nodeId as string;
   const s = structuredClone(state);
   s.site.baseUrl = 'https://fernfield.co.za';
   s.site.twitterSite = '@fernfield';
@@ -77,14 +120,29 @@ describe('a new site from a project (#2133)', () => {
     expect(s.site.name).toBe('Harbor Bakery');
     expect(header(s).props.siteName).toBe('Harbor Bakery');
     expect(original.site.siteText).toBeDefined();
-    for (const k of ['baseUrl', 'identity', 'twitterSite', 'integrations', 'verification', 'redirects', 'droppedAddresses', 'siteText'] as const) expect(s.site[k], k).toBeUndefined();
+    for (const k of [
+      'baseUrl',
+      'identity',
+      'twitterSite',
+      'integrations',
+      'verification',
+      'redirects',
+      'droppedAddresses',
+      'siteText'
+    ] as const)
+      expect(s.site[k], k).toBeUndefined();
     expect(s.published).toBeUndefined();
     expect(s.brief).toBeUndefined();
     expect(s.tasks).toBeUndefined();
 
     // The places that showed the client's details show the samples again, for Project health to flag; the mail link
     // opens the sample alone, with none of the client's copies.
-    expect(rows(contactSection(s), 'items').map((i) => i.value)).toEqual([SAMPLE_CONTACT.email, SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address, SAMPLE_CONTACT.hours]);
+    expect(rows(contactSection(s), 'items').map((i) => i.value)).toEqual([
+      SAMPLE_CONTACT.email,
+      SAMPLE_CONTACT.phone,
+      SAMPLE_CONTACT.address,
+      SAMPLE_CONTACT.hours
+    ]);
     expect(rows(contactSection(s), 'items')[1].link).toEqual({ type: 'tel', target: SAMPLE_CONTACT.phoneDial });
     expect(contactSection(s).props.actionLink).toEqual({ type: 'email', target: SAMPLE_CONTACT.email });
     expect(rows(footer(s), 'contact').map((i) => i.label)).toEqual([SAMPLE_CONTACT.email, SAMPLE_CONTACT.phone, SAMPLE_CONTACT.address]);
@@ -101,7 +159,9 @@ describe('a new site from a project (#2133)', () => {
     expect(Object.hasOwn((page.nodes[placed] as InstanceNode).props, 'recipient')).toBe(false);
     expect((s.components[band].properties.recipient as { default?: unknown }).default).toBe('');
     // Its form still reads the design's value.
-    const inner = Object.values(s.components[band].tree!.nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === FORM)!;
+    const inner = Object.values(s.components[band].tree!.nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === FORM
+    )!;
     expect(inner.props.endpoint).toEqual({ $prop: 'recipient' });
 
     // Nothing of the client's is left anywhere in the site.
@@ -154,7 +214,13 @@ describe('a new site from a project (#2133)', () => {
       category: 'custom',
       tags: [],
       properties: {
-        offices: { type: 'list', label: 'Offices', itemLabel: 'Office', fields: { name: { type: 'string', label: 'Name', default: 'Office' }, inbox: { type: 'string', label: 'Inbox', default: DESK } }, default: [{ id: 'i_cpt', name: 'Cape Town', inbox: SALES }] },
+        offices: {
+          type: 'list',
+          label: 'Offices',
+          itemLabel: 'Office',
+          fields: { name: { type: 'string', label: 'Name', default: 'Office' }, inbox: { type: 'string', label: 'Inbox', default: DESK } },
+          default: [{ id: 'i_cpt', name: 'Cape Town', inbox: SALES }]
+        },
         // An outside service's address that is no form's.
         endpoint: { type: 'string', label: 'Catalog API', default: '/api/catalog' }
       },
@@ -162,18 +228,31 @@ describe('a new site from a project (#2133)', () => {
       tree: { rootIds: [root.id], nodes: { [root.id]: root, [repeat.id]: repeat, [form.id]: form } }
     } as unknown as ComponentDefinition;
     // A copy of the form made the project's own, whose code reads its settings in its own way now.
-    s.components['project.own-form'] = { ...structuredClone(s.components[FORM]), id: 'project.own-form', componentId: 'project.own-form', owner: 'project', provenance: { componentId: 'contact.form', createdBy: 'user' }, source: '<form></form>' } as ComponentDefinition;
+    s.components['project.own-form'] = {
+      ...structuredClone(s.components[FORM]),
+      id: 'project.own-form',
+      componentId: 'project.own-form',
+      owner: 'project',
+      provenance: { componentId: 'contact.form', createdBy: 'user' },
+      source: '<form></form>'
+    } as ComponentDefinition;
     (s.components['project.own-form'].properties.endpoint as { default?: unknown }).default = SALES;
     const page = s.pages[s.site.homePageId];
     const ownForm = makeInstance(s.components['project.own-form'], { provider: 'endpoint', endpoint: SUPPORT });
     page.nodes[ownForm.id] = ownForm;
     page.rootIds.push(ownForm.id);
-    const placed = makeInstance(s.components['project.offices'], { offices: [{ id: 'i_jhb', name: 'Joburg', inbox: SUPPORT }], endpoint: '/api/products' });
+    const placed = makeInstance(s.components['project.offices'], {
+      offices: [{ id: 'i_jhb', name: 'Joburg', inbox: SUPPORT }],
+      endpoint: '/api/products'
+    });
     page.nodes[placed.id] = placed;
     page.rootIds.push(placed.id);
 
     clearFormDestinations(s);
-    const def = s.components['project.offices'].properties as Record<string, { default?: unknown; fields?: Record<string, { default?: unknown }> }>;
+    const def = s.components['project.offices'].properties as Record<
+      string,
+      { default?: unknown; fields?: Record<string, { default?: unknown }> }
+    >;
     expect(def.offices.default).toEqual([{ id: 'i_cpt', name: 'Cape Town', inbox: '' }]);
     // A new office starts with no inbox.
     expect(def.offices.fields!.inbox.default).toBe('');

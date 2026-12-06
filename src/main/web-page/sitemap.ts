@@ -21,7 +21,8 @@ const MAP_MS = 30_000;
 /** Where a site keeps its sitemap when its robots.txt does not say. */
 const USUAL = ['/sitemap.xml', '/sitemap_index.xml'];
 /** Files a page links to that are no page of the site. */
-const FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|ico|pdf|zip|gz|rar|7z|mp[34]|mov|webm|wav|ogg|docx?|xlsx?|pptx?|csv|xml|txt|json|css|js|woff2?|ttf|eot|exe|dmg)$/i;
+const FILE =
+  /\.(?:jpe?g|png|gif|webp|avif|svg|ico|pdf|zip|gz|rar|7z|mp[34]|mov|webm|wav|ogg|docx?|xlsx?|pptx?|csv|xml|txt|json|css|js|woff2?|ttf|eot|exe|dmg)$/i;
 
 /** A mapped site: its origin, where its home page landed, and each page once, navigation first. */
 export type SiteMap = MappedSite;
@@ -37,7 +38,8 @@ export interface MapSiteOptions extends Omit<FetchPageOptions, 'signal' | 'redir
 
 /** Whether `to` is on the same site as `from`: www or not, and never from https to http. */
 const site = (u: URL): string => u.hostname.replace(/\.$/, '').replace(/^www\./, '');
-export const sameSite = (from: URL, to: URL): boolean => site(from) === site(to) && !(from.protocol === 'https:' && to.protocol === 'http:');
+export const sameSite = (from: URL, to: URL): boolean =>
+  site(from) === site(to) && !(from.protocol === 'https:' && to.protocol === 'http:');
 
 /** A sitemap's addresses, or none when it cannot be read as one at all. */
 function parsed(body: string): ReturnType<typeof parseSitemap> {
@@ -58,13 +60,13 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   const reasons = new Set<string>();
   let offSite = 0;
   const read = async (u: URL, kind: 'page' | 'sitemap', redirect: (from: URL, to: URL) => string | null): Promise<FetchedPage | null> => {
-    if (deadline.aborted) return reasons.add('The map ran out of time before it read every sitemap.'), null;
-    if (!take()) return reasons.add('This request has read as many sitemaps as it may.'), null;
+    if (deadline.aborted) return (reasons.add('The map ran out of time before it read every sitemap.'), null);
+    if (!take()) return (reasons.add('This request has read as many sitemaps as it may.'), null);
     try {
       return await fetch(u.href, { ...opts, kind, signal, redirect });
     } catch (e) {
       if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
-      if (deadline.aborted) return reasons.add('The map ran out of time before it read every sitemap.'), null;
+      if (deadline.aborted) return (reasons.add('The map ran out of time before it read every sitemap.'), null);
       if (e instanceof WebPageError && e.kind === 'cancelled') throw e;
       failed.push({ url: u.href, reason: e instanceof Error ? e.message : String(e) });
       return null;
@@ -75,7 +77,15 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   if (!take()) throw new WebPageError('failed', 'This request has read as much of the web as it may. Finish with what you have.');
   let home: FetchedPage;
   try {
-    home = await fetch(root.href, { ...opts, kind: 'page', signal, redirect: (from, to) => (sameSite(from, to) ? null : `The site’s home page redirects to another site or an unencrypted address, which was not read: ${to.origin.slice(0, 200)}. Ask the author for the address if that is the site they mean.`) });
+    home = await fetch(root.href, {
+      ...opts,
+      kind: 'page',
+      signal,
+      redirect: (from, to) =>
+        sameSite(from, to)
+          ? null
+          : `The site’s home page redirects to another site or an unencrypted address, which was not read: ${to.origin.slice(0, 200)}. Ask the author for the address if that is the site they mean.`
+    });
   } catch (e) {
     if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
     // The map's own deadline is not the run being stopped.
@@ -84,10 +94,12 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
     throw new WebPageError('failed', 'The site could not be read.');
   }
   // No name on the web is longer: a longer one would crowd every result.
-  if (new URL(home.url).hostname.replace(/\.$/, '').length > 253) throw new WebPageError('failed', 'The site’s name is too long to be a real one.');
+  if (new URL(home.url).hostname.replace(/\.$/, '').length > 253)
+    throw new WebPageError('failed', 'The site’s name is too long to be a real one.');
   const origin = new URL(home.url).origin;
   const sameOrigin = (u: URL) => u.origin === origin;
-  const stay = (_from: URL, to: URL) => (sameOrigin(to) ? null : `It redirects off the site, to ${to.origin.slice(0, 200)}, which was not read.`);
+  const stay = (_from: URL, to: URL) =>
+    sameOrigin(to) ? null : `It redirects off the site, to ${to.origin.slice(0, 200)}, which was not read.`;
 
   const pages = new Map<string, SiteMapPage>();
   let full = false;
@@ -171,9 +183,19 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   // Without a sitemap its robots.txt names, or one that could be read, where sites usually keep one.
   for (const p of USUAL) if (!sitemaps.length) await walk([new URL(p, origin)], false);
   // Without any pages from a sitemap, the home page's other links stand in.
-  if (!sitemapPages) for (const l of page?.links ?? []) if (/^https?:/.test(l.href) && !FILE.test(new URL(l.href).pathname)) add(l.href, 'link', l.text);
+  if (!sitemapPages)
+    for (const l of page?.links ?? []) if (/^https?:/.test(l.href) && !FILE.test(new URL(l.href).pathname)) add(l.href, 'link', l.text);
   // A home page that answered with an error, and no sitemap to stand in: nothing to map yet, and worth asking again.
-  if (home.status >= 400 && !sitemapPages) throw new WebPageError('failed', `The site’s home page answered ${home.status}, and no sitemap could be read. Try again later.`);
+  if (home.status >= 400 && !sitemapPages)
+    throw new WebPageError('failed', `The site’s home page answered ${home.status}, and no sitemap could be read. Try again later.`);
   if (full) reasons.add(`The site has more than the ${MAX_MAPPED} pages a map keeps.`);
-  return { origin, title: page?.title ?? '', pages: [...pages.values()], sitemaps, failed: failed.slice(0, 20), offSite, partial: reasons.size ? [...reasons].join(' ') : null };
+  return {
+    origin,
+    title: page?.title ?? '',
+    pages: [...pages.values()],
+    sitemaps,
+    failed: failed.slice(0, 20),
+    offSite,
+    partial: reasons.size ? [...reasons].join(' ') : null
+  };
 }

@@ -10,7 +10,16 @@ import type { ProjectState } from '@shared/types';
 import { BUNDLED_PACKS, BUNDLED_PACK_IDS, comparePackVersions, PACK_VERSION_RE, type AuthoredPack, type ThemePack } from '@catalogue/pack';
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
-import { defaultTheme, findTheme, getTheme, installedThemeRequirement, listThemes, registerPacks, themeLockEntry, themePinProblem } from '@catalogue/index';
+import {
+  defaultTheme,
+  findTheme,
+  getTheme,
+  installedThemeRequirement,
+  listThemes,
+  registerPacks,
+  themeLockEntry,
+  themePinProblem
+} from '@catalogue/index';
 import { createStarterState, starterProblem } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
 import { contractConflicts } from '@engine/theme-updates';
@@ -70,8 +79,16 @@ describe('authoring a pack', () => {
     const b = createPack({ ...authored(), id: 'two', version: '2.0.0', license: 'Apache-2.0' });
     const x = a.managed(spec);
     const y = b.managed(spec);
-    expect([x.id, x.provenance, x.license]).toEqual(['one.promo.note', { pack: 'one', packVersion: '1.2.3', componentId: 'promo.note' }, 'MIT']);
-    expect([y.id, y.provenance, y.license]).toEqual(['two.promo.note', { pack: 'two', packVersion: '2.0.0', componentId: 'promo.note' }, 'Apache-2.0']);
+    expect([x.id, x.provenance, x.license]).toEqual([
+      'one.promo.note',
+      { pack: 'one', packVersion: '1.2.3', componentId: 'promo.note' },
+      'MIT'
+    ]);
+    expect([y.id, y.provenance, y.license]).toEqual([
+      'two.promo.note',
+      { pack: 'two', packVersion: '2.0.0', componentId: 'promo.note' },
+      'Apache-2.0'
+    ]);
     // Everything but the identity is the same component.
     const strip = (d: typeof x) => JSON.stringify({ ...d, id: '', provenance: {}, license: '' });
     expect(strip(x)).toBe(strip(y));
@@ -90,23 +107,108 @@ describe('authoring a pack', () => {
     const foundation = findTheme('foundation')!;
     const alt = findTheme('foundation-alt')!;
     expect(foundation.components.map((c) => c.componentId)).toEqual([
-      'shell.header', 'shell.footer', 'hero.centered', 'hero.split', 'hero.screenshot', 'intro.page', 'logos.strip', 'features.grid', 'features.bento', 'content.media', 'features.alternating', 'tabs.showcase', 'content.steps-media', 'content.steps', 'content.text', 'stats.row',
-      'testimonials.grid', 'team.grid', 'pricing.plans', 'pricing.toggle', 'pricing.compare', 'pricing.menu', 'data.table', 'faq.list', 'content.pages', 'blog.featured', 'blog.posts', 'media.gallery', 'media.carousel', 'media.video', 'media.audio', 'media.map', 'media.embed', 'cta.banner', 'contact.details', 'contact.form', 'site.search',
-      'shop.product-grid', 'shop.product-card', 'shop.collection-grid', 'shop.search', 'shop.product-details', 'layout.section', 'layout.split',
-      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed',
-      'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase'
+      'shell.header',
+      'shell.footer',
+      'hero.centered',
+      'hero.split',
+      'hero.screenshot',
+      'intro.page',
+      'logos.strip',
+      'features.grid',
+      'features.bento',
+      'content.media',
+      'features.alternating',
+      'tabs.showcase',
+      'content.steps-media',
+      'content.steps',
+      'content.text',
+      'stats.row',
+      'testimonials.grid',
+      'team.grid',
+      'pricing.plans',
+      'pricing.toggle',
+      'pricing.compare',
+      'pricing.menu',
+      'data.table',
+      'faq.list',
+      'content.pages',
+      'blog.featured',
+      'blog.posts',
+      'media.gallery',
+      'media.carousel',
+      'media.video',
+      'media.audio',
+      'media.map',
+      'media.embed',
+      'cta.banner',
+      'contact.details',
+      'contact.form',
+      'site.search',
+      'shop.product-grid',
+      'shop.product-card',
+      'shop.collection-grid',
+      'shop.search',
+      'shop.product-details',
+      'layout.section',
+      'layout.split',
+      'block.feature',
+      'block.stat',
+      'block.testimonial',
+      'block.callout',
+      'block.download',
+      'block.facts',
+      'block.table',
+      'block.signup',
+      'block.video',
+      'block.audio',
+      'block.map',
+      'block.embed',
+      'shop.collection-filters',
+      'shop.product-gallery',
+      'shop.variant-selector',
+      'shop.price',
+      'shop.purchase'
     ]);
     expect(alt.components.map((c) => c.componentId)).toEqual(foundation.components.map((c) => c.componentId));
-    for (const c of foundation.components) expect([c.id, c.provenance?.pack, c.provenance?.packVersion, c.license]).toEqual([`foundation.${c.componentId}`, 'foundation', '0.1.0', 'MIT-0']);
+    for (const c of foundation.components)
+      expect([c.id, c.provenance?.pack, c.provenance?.packVersion, c.license]).toEqual([
+        `foundation.${c.componentId}`,
+        'foundation',
+        '0.1.0',
+        'MIT-0'
+      ]);
     for (const [i, c] of alt.components.entries()) {
       expect(c.id).toBe(`foundation-alt.${c.componentId}`);
       expect(c.provenance?.pack).toBe('foundation-alt');
       // The fixture keeps Foundation's contracts under its own identity.
-      expect(JSON.stringify({ ...c, id: '', provenance: {} })).toBe(JSON.stringify({ ...foundation.components[i], id: '', provenance: {} }));
+      expect(JSON.stringify({ ...c, id: '', provenance: {} })).toBe(
+        JSON.stringify({ ...foundation.components[i], id: '', provenance: {} })
+      );
     }
     // The blocks (#664) insert as elements in every theme, so a theme switch keeps where Insert puts them.
     for (const pack of [foundation, alt])
-      expect(pack.components.filter((c) => c.insertAs === 'element').map((c) => c.componentId), pack.id).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed', 'shop.collection-filters', 'shop.product-gallery', 'shop.variant-selector', 'shop.price', 'shop.purchase']);
+      expect(
+        pack.components.filter((c) => c.insertAs === 'element').map((c) => c.componentId),
+        pack.id
+      ).toEqual([
+        'block.feature',
+        'block.stat',
+        'block.testimonial',
+        'block.callout',
+        'block.download',
+        'block.facts',
+        'block.table',
+        'block.signup',
+        'block.video',
+        'block.audio',
+        'block.map',
+        'block.embed',
+        'shop.collection-filters',
+        'shop.product-gallery',
+        'shop.variant-selector',
+        'shop.price',
+        'shop.purchase'
+      ]);
     expect(foundation.components.filter((c) => c.insertAs !== undefined && c.insertAs !== 'element')).toEqual([]);
     // Every pack BUNDLED_PACKS declares, in its order, each a development fixture or not as declared.
     expect(listThemes().map((p) => ({ id: p.id, devOnly: !!p.devOnly }))).toEqual(BUNDLED_PACKS);
@@ -124,7 +226,12 @@ describe('a pack release', () => {
       const shipped = findTheme(b.pack.id)!;
       const r = LOCKED_RELEASES.find((x) => x.id === b.pack.id)!;
       const dir = join(ROOT, r.dir, b.pack.id);
-      writeRelease(join(root, b.pack.id), { ...b.pack, media: shipped.media }, b.files, new Map((shipped.media ?? []).map((m) => [m.file, readFileSync(join(dir, m.file))])));
+      writeRelease(
+        join(root, b.pack.id),
+        { ...b.pack, media: shipped.media },
+        b.files,
+        new Map((shipped.media ?? []).map((m) => [m.file, readFileSync(join(dir, m.file))]))
+      );
     }
     const loaded = await Promise.all(built.map((b) => loadPackDir(join(root, b.pack.id), { dir: root, source: 'bundled' })));
     for (const [i, l] of loaded.entries()) {
@@ -135,7 +242,11 @@ describe('a pack release', () => {
     }
     // Same project, generated once with the releases the app ships and once with the ones built again.
     const state = createStarterState('business', 'Parity', false);
-    const both = () => [...generateProject(state, { instrument: false }), ...generateProject(state, { instrument: true }), ...packFileCopies(state).map((c) => [c.path, c.file])];
+    const both = () => [
+      ...generateProject(state, { instrument: false }),
+      ...generateProject(state, { instrument: true }),
+      ...packFileCopies(state).map((c) => [c.path, c.file])
+    ];
     const fromSource = both();
     registerPacks(loaded.map((l) => l.pack));
     expect(both()).toEqual(fromSource);
@@ -169,10 +280,15 @@ describe('starting a project on a theme', () => {
       const s = createStarterState(starter, 'Magazine', false, 'foundation-alt');
       expect(s.site.themeId).toBe('foundation-alt');
       expect(s.themeLock.theme).toEqual({ id: 'foundation-alt', version: '0.1.0' });
-      const placed = [...Object.values(s.pages), s.site.shell.header, s.site.shell.footer].flatMap((t) => Object.values(t.nodes)).filter((n) => n.kind === 'instance');
+      const placed = [...Object.values(s.pages), s.site.shell.header, s.site.shell.footer]
+        .flatMap((t) => Object.values(t.nodes))
+        .filter((n) => n.kind === 'instance');
       expect(placed.length).toBeGreaterThan(starter === 'business' ? 10 : 1);
       for (const n of placed) expect(n.definitionId).toMatch(/^foundation-alt\./);
-      expect(validateState(s).filter((d) => d.severity === 'error'), starter).toEqual([]);
+      expect(
+        validateState(s).filter((d) => d.severity === 'error'),
+        starter
+      ).toEqual([]);
     }
     // Without a choice, a project starts on the default theme.
     expect(createStarterState('blank', 'Plain', false).site.themeId).toBe('foundation');
@@ -185,9 +301,14 @@ describe('starting a project on a theme', () => {
     // An installed pack without the split hero can make a blank site, but not the Business starter.
     const { components, ...meta } = authored();
     const author = createPack({ ...meta, id: 'sparse', name: 'Sparse', version: '1.0.0', license: 'MIT' });
-    registerPacks([...listThemes(), buildPack(author.define(components.filter((c) => c.componentId !== 'hero.split').map((c) => author.adopt(c)))).pack]);
+    registerPacks([
+      ...listThemes(),
+      buildPack(author.define(components.filter((c) => c.componentId !== 'hero.split').map((c) => author.adopt(c)))).pack
+    ]);
     expect(starterProblem('blank', 'sparse')).toBeNull();
-    expect(starterProblem('business', 'sparse')).toMatch(/^The Sparse theme cannot make the Business: Site kit Business: the page "home": Sparse has no component "hero\.split"\./);
+    expect(starterProblem('business', 'sparse')).toMatch(
+      /^The Sparse theme cannot make the Business: Site kit Business: the page "home": Sparse has no component "hero\.split"\./
+    );
     // One with every section, but a header without the navigation a kit fills in: a blank site places the header as it
     // comes, with no menu, while the Business kit, whose header menu lists its pages, still makes its site.
     const bare = createPack({ ...meta, id: 'bare', name: 'Bare', version: '1.0.0', license: 'MIT' });
@@ -198,7 +319,11 @@ describe('starting a project on a theme', () => {
     });
     registerPacks([...listThemes(), buildPack(bare.define(headless)).pack]);
     expect(starterProblem('blank', 'bare')).toBeNull();
-    expect(Object.values(createStarterState('business', 'Bare', false, 'bare').site.shell.header.nodes).every((n) => !('props' in n) || !Object.hasOwn(n.props, 'links'))).toBe(true);
+    expect(
+      Object.values(createStarterState('business', 'Bare', false, 'bare').site.shell.header.nodes).every(
+        (n) => !('props' in n) || !Object.hasOwn(n.props, 'links')
+      )
+    ).toBe(true);
     // And one whose image section lost the layout the Business starter chooses for it.
     const plain = createPack({ ...meta, id: 'plain', name: 'Plain', version: '1.0.0', license: 'MIT' });
     const fixed = components.map((c) => {
@@ -208,9 +333,13 @@ describe('starting a project on a theme', () => {
     });
     registerPacks([...listThemes(), buildPack(plain.define(fixed)).pack]);
     expect(starterProblem('blank', 'plain')).toBeNull();
-    expect(starterProblem('business', 'plain')).toMatch(/^The Plain theme cannot make the Business: Site kit Business: the page "home": Content with image has no option "media-end" on "layout"\./);
+    expect(starterProblem('business', 'plain')).toMatch(
+      /^The Plain theme cannot make the Business: Site kit Business: the page "home": Content with image has no option "media-end" on "layout"\./
+    );
     // A kit that cannot be made is refused on its own; the theme's other kits, and other themes, are still offered.
-    const siteKits = meta.siteKits!.map((k) => (k.id === 'business' ? { ...k, pages: k.pages.map((p) => (p.key === 'about' ? { ...p, tree: undefined, layout: 'nope' } : p)) } : k));
+    const siteKits = meta.siteKits!.map((k) =>
+      k.id === 'business' ? { ...k, pages: k.pages.map((p) => (p.key === 'about' ? { ...p, tree: undefined, layout: 'nope' } : p)) } : k
+    );
     const broken = createPack({ ...meta, siteKits, id: 'broken', name: 'Broken', version: '1.0.0', license: 'MIT' });
     registerPacks([...listThemes(), buildPack(broken.define(components.map((c) => broken.adopt(c)))).pack]);
     expect(starterProblem('business', 'broken')).toMatch(/^The Broken theme cannot make the Business: Broken has no page layout "nope"\./);
@@ -235,22 +364,36 @@ describe('pinning an installed pack', () => {
     const next = applyOperations(createStarterState('business', 'Pin', false), [{ type: 'theme.apply', themeId: 'studio' }]).state;
     expect(next.themeLock.theme).toEqual({ id: 'studio', version: '1.0.0', digest: 'd1' });
     // Back to a bundled theme, the pin goes.
-    expect(applyOperations(next, [{ type: 'theme.apply', themeId: 'foundation' }]).state.themeLock.theme).toEqual({ id: 'foundation', version: '0.1.0' });
+    expect(applyOperations(next, [{ type: 'theme.apply', themeId: 'foundation' }]).state.themeLock.theme).toEqual({
+      id: 'foundation',
+      version: '0.1.0'
+    });
   });
 
   it('never lets a built-in theme stand in for an installed pack that had its ID (#390)', () => {
     // A built-in theme took the ID: a project made with an installed pack of that ID records its digest.
-    for (const version of ['0.1.0', '2.0.0']) expect(themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version, digest: 'd1' } } }), version).toMatch(/built-in theme with that ID, which is a different design/);
-    expect(themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version: '0.1.0' } } })).toBeNull();
+    for (const version of ['0.1.0', '2.0.0'])
+      expect(
+        themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version, digest: 'd1' } } }),
+        version
+      ).toMatch(/built-in theme with that ID, which is a different design/);
+    expect(
+      themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version: '0.1.0' } } })
+    ).toBeNull();
   });
 
   it('notices a missing pack or another copy of the same version, but lets a new version through', async () => {
-    const state = (digest?: string) => ({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0', ...(digest ? { digest } : {}) } } });
+    const state = (digest?: string) => ({
+      site: { themeId: 'studio' },
+      themeLock: { theme: { id: 'studio', version: '1.0.0', ...(digest ? { digest } : {}) } }
+    });
     withInstalled('d1');
     expect(themePinProblem(state('d1'))).toBeNull();
     // An installed pack is only used with a recorded release.
     expect(themePinProblem(state())).toMatch(/does not record which copy/);
-    expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'foundation', version: '0.1.0' } } })).toMatch(/does not record which copy/);
+    expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'foundation', version: '0.1.0' } } })).toMatch(
+      /does not record which copy/
+    );
     expect(themePinProblem(state('d0'))).toMatch(/the installed pack with that version is a different copy/);
     withInstalled('d2', { version: '1.1.0' });
     expect(themePinProblem(state('d0'))).toBeNull();
@@ -275,7 +418,9 @@ describe('pinning an installed pack', () => {
     expect(themePinProblem(made)).toBeNull();
     // A project made with an installed copy of a theme is not opened with a development release of that ID.
     registerPacks([...listThemes(), { ...buildPack(studio()).pack, source: 'dev', digest: 'dev' }]);
-    expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0', digest: 'd1' } } })).toMatch(/a development release with that ID is loaded in its place/);
+    expect(
+      themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0', digest: 'd1' } } })
+    ).toMatch(/a development release with that ID is loaded in its place/);
     expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0' } } })).toBeNull();
     // Nor does an editable export tell its recipient to install it: an installed release would not open a project with no digest pin.
     expect(installedThemeRequirement({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0' } } })).toBeNull();
@@ -284,7 +429,10 @@ describe('pinning an installed pack', () => {
   it('never lets an older installed release stand in for the one the project recorded (#1493)', async () => {
     const state = (version: string) => ({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version, digest: 'd0' } } });
     withInstalled('d1', { version: '1.1.0' });
-    for (const recorded of ['1.2.0', '1.1.1', '1.10.0', '2.0.0']) expect(themePinProblem(state(recorded)), recorded).toMatch(new RegExp(`needs "studio" ${recorded.replace(/\./g, '\\.')} or newer, but the installed copy is 1\\.1\\.0`));
+    for (const recorded of ['1.2.0', '1.1.1', '1.10.0', '2.0.0'])
+      expect(themePinProblem(state(recorded)), recorded).toMatch(
+        new RegExp(`needs "studio" ${recorded.replace(/\./g, '\\.')} or newer, but the installed copy is 1\\.1\\.0`)
+      );
     // A newer installed release is fine, and so is the release of a prerelease the project recorded.
     for (const recorded of ['1.0.9', '1.1.0-beta.2', '0.9.0']) expect(themePinProblem(state(recorded)), recorded).toBeNull();
     // An installed prerelease is older than its release.
@@ -296,7 +444,23 @@ describe('pinning an installed pack', () => {
   });
 
   it('orders pack versions by semver precedence and names each release one way', async () => {
-    const ascending = ['0.9.0', '1.0.0-1', '1.0.0-2', '1.0.0-10', '1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-beta', '1.0.0-beta.2', '1.0.0-beta.10', '1.0.0-rc.1', '1.0.0', '1.0.1', '1.2.0', '1.10.0', '2.0.0'];
+    const ascending = [
+      '0.9.0',
+      '1.0.0-1',
+      '1.0.0-2',
+      '1.0.0-10',
+      '1.0.0-alpha',
+      '1.0.0-alpha.1',
+      '1.0.0-beta',
+      '1.0.0-beta.2',
+      '1.0.0-beta.10',
+      '1.0.0-rc.1',
+      '1.0.0',
+      '1.0.1',
+      '1.2.0',
+      '1.10.0',
+      '2.0.0'
+    ];
     for (const [i, a] of ascending.entries())
       for (const [j, b] of ascending.entries()) expect(Math.sign(comparePackVersions(a, b)), `${a} vs ${b}`).toBe(Math.sign(i - j));
     for (const v of ascending) expect(PACK_VERSION_RE.test(v), v).toBe(true);
@@ -305,11 +469,19 @@ describe('pinning an installed pack', () => {
     expect(comparePackVersions('1.0.0-9007199254740993', '1.0.0-9007199254740992')).toBeGreaterThan(0);
     expect(comparePackVersions(`1.0.0-${'9'.repeat(400)}`, `1.0.0-${'9'.repeat(401)}`)).toBeLessThan(0);
     // Leading zeros and empty parts would give one release two spellings, and the same-version check would miss it.
-    for (const v of ['1.02.0', '01.2.0', '1.2.00', '1.2.0-01', '1.2.0-', '1.2.0-a..b', '1.2', 'v1.2.0']) expect(PACK_VERSION_RE.test(v), v).toBe(false);
+    for (const v of ['1.02.0', '01.2.0', '1.2.00', '1.2.0-01', '1.2.0-', '1.2.0-a..b', '1.2', 'v1.2.0'])
+      expect(PACK_VERSION_RE.test(v), v).toBe(false);
     withInstalled('d1', { version: '1.1.0' });
-    expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.02.0', digest: 'd0' } } })).toMatch(/records "1\.02\.0", which is not a release version/);
+    expect(
+      themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.02.0', digest: 'd0' } } })
+    ).toMatch(/records "1\.02\.0", which is not a release version/);
     // A lock edited by hand into another type is refused the same way, never thrown on.
-    expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: ['1.2.0'] as unknown as string, digest: 'd0' } } })).toMatch(/which is not a release version/);
+    expect(
+      themePinProblem({
+        site: { themeId: 'studio' },
+        themeLock: { theme: { id: 'studio', version: ['1.2.0'] as unknown as string, digest: 'd0' } }
+      })
+    ).toMatch(/which is not a release version/);
     await restorePacks();
   });
 
@@ -345,7 +517,10 @@ describe('pinning an installed pack', () => {
   it('opens a project read-only rather than restyle it from another copy of its pack', async () => {
     const d = tmp();
     withInstalled('d1');
-    const s = await ProjectSession.create(d, applyOperations(createStarterState('business', 'Pinned', false), [{ type: 'theme.apply', themeId: 'studio' }]).state);
+    const s = await ProjectSession.create(
+      d,
+      applyOperations(createStarterState('business', 'Pinned', false), [{ type: 'theme.apply', themeId: 'studio' }]).state
+    );
     await s.close();
     const theme = readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8');
     withInstalled('d2', { baseCss: 'body { color: red; }' });
@@ -359,7 +534,10 @@ describe('pinning an installed pack', () => {
   it('opens a project read-only rather than restyle it from an older release of its pack (#1493)', async () => {
     const d = tmp();
     withInstalled('d1', { version: '1.2.0' });
-    const s = await ProjectSession.create(d, applyOperations(createStarterState('business', 'Older', false), [{ type: 'theme.apply', themeId: 'studio' }]).state);
+    const s = await ProjectSession.create(
+      d,
+      applyOperations(createStarterState('business', 'Older', false), [{ type: 'theme.apply', themeId: 'studio' }]).state
+    );
     await s.close();
     const theme = readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8');
     withInstalled('d0', { version: '1.1.0', baseCss: 'body { color: red; }' });
@@ -375,7 +553,10 @@ describe('pinning an installed pack', () => {
 
 const inter = builtinFont('Inter');
 // Studio ships Inter only, and sets its display font to it.
-const onlyInter = () => ({ fonts: [inter], tokens: authored().tokens.map((t) => (t.id === 'font.display' ? { ...t, value: inter.stack } : t)) });
+const onlyInter = () => ({
+  fonts: [inter],
+  tokens: authored().tokens.map((t) => (t.id === 'font.display' ? { ...t, value: inter.stack } : t))
+});
 
 describe('reloading development themes (#3781)', () => {
   it('makes the open project’s files again from its rebuilt theme, and works out its theme updates afresh', async () => {
@@ -395,7 +576,9 @@ describe('reloading development themes (#3781)', () => {
         source: 'dev',
         digest: 'rebuilt',
         baseCss: `${shipped.baseCss}\n.so-rebuilt { color: red; }\n`,
-        components: shipped.components.map((c) => (placed.some((p) => p.id === c.id) ? { ...c, description: `${c.description ?? ''} Rebuilt.` } : c))
+        components: shipped.components.map((c) =>
+          placed.some((p) => p.id === c.id) ? { ...c, description: `${c.description ?? ''} Rebuilt.` } : c
+        )
       };
       registerPacks(listThemes().map((t) => (t.id === 'foundation' ? rebuilt : t)));
       const revision = s.revision;
@@ -404,7 +587,15 @@ describe('reloading development themes (#3781)', () => {
       expect(await s.themesReloaded()).toBe(true);
       expect(readFileSync(theme, 'utf8')).toContain('.so-rebuilt');
       // Said as a change at the same revision, naming the theme's files, so the editor and the preview follow.
-      expect(events).toEqual([expect.objectContaining({ revision, changedDocs: [], label: 'Reload themes', source: 'system', changedFiles: expect.arrayContaining([expect.stringMatching(/theme\.css$/)]) })]);
+      expect(events).toEqual([
+        expect.objectContaining({
+          revision,
+          changedDocs: [],
+          label: 'Reload themes',
+          source: 'system',
+          changedFiles: expect.arrayContaining([expect.stringMatching(/theme\.css$/)])
+        })
+      ]);
       expect(s.themeUpdates().available.length).toBeGreaterThan(0);
       expect(s.themeUpdates().available.every((u) => placed.some((p) => p.id === u.id))).toBe(true);
       // The project's own documents are as they were: placed components keep their copies until updated.
@@ -431,7 +622,9 @@ describe('switching to a pack with other fonts', () => {
   it('takes the new theme’s fonts where the site kept the defaults', () => {
     const studioPack = withInstalled('d1', onlyInter());
     const next = applyOperations(createStarterState('business', 'Fonts', false), [{ type: 'theme.apply', themeId: 'studio' }]).state;
-    expect(packFileCopies(next)).toEqual(studioPack.fonts[0].faces.map((f) => ({ path: `${FONTS_DIR}/${f.file.slice('fonts/'.length)}`, pack: 'studio', file: f.file })));
+    expect(packFileCopies(next)).toEqual(
+      studioPack.fonts[0].faces.map((f) => ({ path: `${FONTS_DIR}/${f.file.slice('fonts/'.length)}`, pack: 'studio', file: f.file }))
+    );
   });
 
   it('is not blocked by text that only mentions a font, nor by a font the project imported itself', () => {
@@ -441,7 +634,17 @@ describe('switching to a pack with other fonts', () => {
     (hero as { props: Record<string, unknown> }).props.heading = 'Set in Lora Variable, our favourite';
     expect(applyOperations(s, [{ type: 'theme.apply', themeId: 'studio' }]).state.site.themeId).toBe('studio');
     const own = createStarterState('business', 'Fonts', false);
-    own.assets.assets['f1'] = { id: 'f1', name: 'Lora', file: 'static/assets/lora-aaaaaaaa.woff2', mime: 'font/woff2', bytes: 1, hash: 'x', kind: 'font', createdAt: '', font: { family: 'Lora Variable', weight: '400', style: 'normal' } };
+    own.assets.assets['f1'] = {
+      id: 'f1',
+      name: 'Lora',
+      file: 'static/assets/lora-aaaaaaaa.woff2',
+      mime: 'font/woff2',
+      bytes: 1,
+      hash: 'x',
+      kind: 'font',
+      createdAt: '',
+      font: { family: 'Lora Variable', weight: '400', style: 'normal' }
+    };
     own.tokens.overrides['font.body'] = "'Lora Variable', serif";
     expect(applyOperations(own, [{ type: 'theme.apply', themeId: 'studio' }]).state.site.themeId).toBe('studio');
   });
@@ -453,16 +656,40 @@ describe('switching to a pack with other fonts', () => {
     withInstalled('d1', onlyInter());
     const s = createStarterState('business', 'Fonts', false);
     const hero = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance')!;
-    const styled = applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: s.site.homePageId }, nodeId: hero.id, partId: 'heading', scope: 'base', property: 'fontFamily', value }]).state;
+    const styled = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'page', id: s.site.homePageId },
+        nodeId: hero.id,
+        partId: 'heading',
+        scope: 'base',
+        property: 'fontFamily',
+        value
+      }
+    ]).state;
     expect(packFileCopies(styled).some((c) => c.file.includes('playfair'))).toBe(true);
-    expect(() => applyOperations(styled, [{ type: 'theme.apply', themeId: 'studio' }])).toThrow(/Playfair Display: your site uses this font/);
+    expect(() => applyOperations(styled, [{ type: 'theme.apply', themeId: 'studio' }])).toThrow(
+      /Playfair Display: your site uses this font/
+    );
   });
 
   it('is refused for a font chosen in a font token the theme names otherwise', () => {
     // "Serif" ships Lora and Inter, and keeps its body font in "type.body"; Studio ships Inter only.
     const { components, ...meta } = authored();
-    const serifAuthor = createPack({ ...meta, id: 'serif', name: 'Serif', version: '1.0.0', license: 'MIT', fonts: meta.fonts.filter((f) => ['Inter', 'Lora'].includes(f.name)), tokens: [...meta.tokens, { id: 'type.body', label: 'Body', group: 'font', value: inter.stack }] });
-    const serif: ThemePack = { ...buildPack(serifAuthor.define(components.map((c) => serifAuthor.adopt(c)))).pack, source: 'user', digest: 's1' };
+    const serifAuthor = createPack({
+      ...meta,
+      id: 'serif',
+      name: 'Serif',
+      version: '1.0.0',
+      license: 'MIT',
+      fonts: meta.fonts.filter((f) => ['Inter', 'Lora'].includes(f.name)),
+      tokens: [...meta.tokens, { id: 'type.body', label: 'Body', group: 'font', value: inter.stack }]
+    });
+    const serif: ThemePack = {
+      ...buildPack(serifAuthor.define(components.map((c) => serifAuthor.adopt(c)))).pack,
+      source: 'user',
+      digest: 's1'
+    };
     const studioPack = withInstalled('d1', onlyInter());
     registerPacks([...listThemes(), serif]);
     const onSerif = applyOperations(createStarterState('business', 'Fonts', false), [{ type: 'theme.apply', themeId: 'serif' }]).state;
@@ -474,10 +701,34 @@ describe('switching to a pack with other fonts', () => {
   it('counts an imported font chosen in a font token the theme names otherwise, and settles it when the font goes', () => {
     // Issue 247: a use the count missed let the font go without the author seeing what changes.
     const { components, ...meta } = authored();
-    const serifAuthor = createPack({ ...meta, id: 'serif', name: 'Serif', version: '1.0.0', license: 'MIT', tokens: [...meta.tokens, { id: 'type.body', label: 'Body', group: 'font', value: inter.stack }] });
-    registerPacks([...listThemes(), { ...buildPack(serifAuthor.define(components.map((c) => serifAuthor.adopt(c)))).pack, source: 'user', digest: 's1' }]);
-    const face = { id: 'f1', name: 'Brand', file: 'static/assets/brand-aaaaaaaa.woff2', mime: 'font/woff2', bytes: 1, hash: 'x', kind: 'font' as const, createdAt: '', font: { family: 'Brand Sans', weight: '400', style: 'normal' as const } };
-    const s = applyOperations(createStarterState('business', 'Fonts', false), [{ type: 'theme.apply', themeId: 'serif' }, { type: 'asset.add', asset: face }, { type: 'token.set', tokenId: 'type.body', value: "'Brand Sans', Georgia, serif" }]).state;
+    const serifAuthor = createPack({
+      ...meta,
+      id: 'serif',
+      name: 'Serif',
+      version: '1.0.0',
+      license: 'MIT',
+      tokens: [...meta.tokens, { id: 'type.body', label: 'Body', group: 'font', value: inter.stack }]
+    });
+    registerPacks([
+      ...listThemes(),
+      { ...buildPack(serifAuthor.define(components.map((c) => serifAuthor.adopt(c)))).pack, source: 'user', digest: 's1' }
+    ]);
+    const face = {
+      id: 'f1',
+      name: 'Brand',
+      file: 'static/assets/brand-aaaaaaaa.woff2',
+      mime: 'font/woff2',
+      bytes: 1,
+      hash: 'x',
+      kind: 'font' as const,
+      createdAt: '',
+      font: { family: 'Brand Sans', weight: '400', style: 'normal' as const }
+    };
+    const s = applyOperations(createStarterState('business', 'Fonts', false), [
+      { type: 'theme.apply', themeId: 'serif' },
+      { type: 'asset.add', asset: face },
+      { type: 'token.set', tokenId: 'type.body', value: "'Brand Sans', Georgia, serif" }
+    ]).state;
     expect(assetUsages(s).f1).toBe(1);
     expect(() => applyOperations(s, [{ type: 'asset.remove', assetId: 'f1' }])).toThrow(/This font is used 1 time/);
     const gone = applyOperations(s, [{ type: 'asset.remove', assetId: 'f1', fontUses: 'fallback' }]).state;
@@ -486,21 +737,36 @@ describe('switching to a pack with other fonts', () => {
 
   it('reads a project code component for the fonts it names, and not for longer names that contain one', () => {
     withInstalled('d1', onlyInter());
-    const withSource = (css: string) => applyOperations(createStarterState('business', 'Fonts', false), [{ type: 'component.createCode', name: 'Banner', source: `<p>Hi</p>\n<style>${css}</style>`, properties: {} }]).state;
-    expect(() => applyOperations(withSource("p { font-family: 'Lora  Variable', serif; }"), [{ type: 'theme.apply', themeId: 'studio' }])).toThrow(/Lora: your site uses this font, which Studio does not include/);
-    expect(applyOperations(withSource('p { font-family: var(--font-lora-variable), Lora_Variable_Alt, Lora VariableExtended; }'), [{ type: 'theme.apply', themeId: 'studio' }]).state.site.themeId).toBe('studio');
+    const withSource = (css: string) =>
+      applyOperations(createStarterState('business', 'Fonts', false), [
+        { type: 'component.createCode', name: 'Banner', source: `<p>Hi</p>\n<style>${css}</style>`, properties: {} }
+      ]).state;
+    expect(() =>
+      applyOperations(withSource("p { font-family: 'Lora  Variable', serif; }"), [{ type: 'theme.apply', themeId: 'studio' }])
+    ).toThrow(/Lora: your site uses this font, which Studio does not include/);
+    expect(
+      applyOperations(withSource('p { font-family: var(--font-lora-variable), Lora_Variable_Alt, Lora VariableExtended; }'), [
+        { type: 'theme.apply', themeId: 'studio' }
+      ]).state.site.themeId
+    ).toBe('studio');
   });
 
   it('is refused for a font chosen in a text style', () => {
     withInstalled('d1', onlyInter());
-    const styled = applyOperations(createStarterState('business', 'Fonts', false), [{ type: 'token.set', tokenId: 'text.h1', value: { family: 'Space Grotesk' } }]).state;
+    const styled = applyOperations(createStarterState('business', 'Fonts', false), [
+      { type: 'token.set', tokenId: 'text.h1', value: { family: 'Space Grotesk' } }
+    ]).state;
     expect(() => applyOperations(styled, [{ type: 'theme.apply', themeId: 'studio' }])).toThrow(/Space Grotesk: your site uses this font/);
   });
 
   it('refuses, naming the font, when the site chose a font the new theme does not ship', () => {
     withInstalled('d1', onlyInter());
-    const chose = applyOperations(createStarterState('business', 'Fonts', false), [{ type: 'token.set', tokenId: 'font.display', value: 'Lora' }]).state;
-    expect(() => applyOperations(chose, [{ type: 'theme.apply', themeId: 'studio' }])).toThrow(/Lora: your site uses this font, which Studio does not include/);
+    const chose = applyOperations(createStarterState('business', 'Fonts', false), [
+      { type: 'token.set', tokenId: 'font.display', value: 'Lora' }
+    ]).state;
+    expect(() => applyOperations(chose, [{ type: 'theme.apply', themeId: 'studio' }])).toThrow(
+      /Lora: your site uses this font, which Studio does not include/
+    );
     // Back on a font the new theme has, the switch goes ahead.
     const back = applyOperations(chose, [{ type: 'token.set', tokenId: 'font.display', value: 'Inter' }]).state;
     expect(applyOperations(back, [{ type: 'theme.apply', themeId: 'studio' }]).state.site.themeId).toBe('studio');
@@ -519,7 +785,12 @@ function changedOnDisk(scratch: string) {
   const bytes = readFileSync(files.get('fonts/inter-latin-wght-normal.woff2')!);
   bytes[bytes.length - 1] ^= 0xff;
   writeFileSync(changed, bytes);
-  return new Map([...files].map(([rel, abs]) => [rel, rel === 'fonts/inter-latin-wght-normal.woff2' ? { ...fileSource(abs), abs: changed } : fileSource(abs)]));
+  return new Map(
+    [...files].map(([rel, abs]) => [
+      rel,
+      rel === 'fonts/inter-latin-wght-normal.woff2' ? { ...fileSource(abs), abs: changed } : fileSource(abs)
+    ])
+  );
 }
 
 describe("a site's theme fonts", () => {
@@ -546,9 +817,20 @@ describe("a site's theme fonts", () => {
     expect(existsSync(join(d, FONTS_DIR, 'fraunces-latin-wght-normal.woff2'))).toBe(false);
     expect(Object.keys(manifest()).some((p) => p.includes('fraunces'))).toBe(false);
     // Exactly the faces now in use are on disk and claimed, each the pack's own bytes.
-    const onDisk = readdirSync(join(d, FONTS_DIR)).filter((f) => f.endsWith('.woff2')).map((f) => `${FONTS_DIR}/${f}`).sort();
-    expect(onDisk).toEqual(packFileCopies(s.state).map((c) => c.path).sort());
-    expect(Object.keys(manifest()).filter((p) => p.startsWith(`${FONTS_DIR}/`) && p.endsWith('.woff2')).sort()).toEqual(onDisk);
+    const onDisk = readdirSync(join(d, FONTS_DIR))
+      .filter((f) => f.endsWith('.woff2'))
+      .map((f) => `${FONTS_DIR}/${f}`)
+      .sort();
+    expect(onDisk).toEqual(
+      packFileCopies(s.state)
+        .map((c) => c.path)
+        .sort()
+    );
+    expect(
+      Object.keys(manifest())
+        .filter((p) => p.startsWith(`${FONTS_DIR}/`) && p.endsWith('.woff2'))
+        .sort()
+    ).toEqual(onDisk);
     for (const c of packFileCopies(s.state)) {
       const bytes = readFileSync(join(d, c.path));
       expect(bytes.equals(await readPackFile(c.pack, c.file))).toBe(true);
@@ -608,7 +890,10 @@ describe("a site's theme fonts", () => {
     const s = await ProjectSession.create(d, createStarterState('business', 'Fonts', false));
     const path = `${FONTS_DIR}/inter-latin-wght-normal.woff2`;
     expect(existsSync(join(d, path))).toBe(true);
-    registerPackFiles('studio', new Map(studioPack.fonts[0].faces.map((f) => [f.file, { abs: join(d, 'missing.woff2'), size: 1, sha256: 'b'.repeat(64) }])));
+    registerPackFiles(
+      'studio',
+      new Map(studioPack.fonts[0].faces.map((f) => [f.file, { abs: join(d, 'missing.woff2'), size: 1, sha256: 'b'.repeat(64) }]))
+    );
     expect((await s.apply({ operations: [{ type: 'theme.apply', themeId: 'studio' }] }, { label: 'Studio' })).ok).toBe(true);
     expect(existsSync(join(d, path))).toBe(false);
     expect(JSON.parse(readFileSync(join(d, 'siteorigin/generated-manifest.json'), 'utf8')).files[path]).toBeUndefined();

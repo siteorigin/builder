@@ -21,7 +21,14 @@ describe('Component Studio sample content', () => {
         title: { type: 'string', label: 'Title', default: 'Short', maxLength: 60 },
         body: { type: 'richtext', label: 'Body', default: [{ type: 'p', spans: [{ text: 'One line.' }] }] },
         count: { type: 'number', label: 'Count', default: 3 },
-        items: { type: 'list', label: 'Items', itemLabel: 'Item', max: 4, fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [{ id: 'a', label: 'A' }] }
+        items: {
+          type: 'list',
+          label: 'Items',
+          itemLabel: 'Item',
+          max: 4,
+          fields: { label: { type: 'string', label: 'Label', default: '' } },
+          default: [{ id: 'a', label: 'A' }]
+        }
       }
     };
     const before = JSON.stringify(def);
@@ -48,10 +55,25 @@ describe('Component Studio sample content', () => {
         title: { type: 'string', label: 'Title', default: 'Short' },
         body: { type: 'richtext', label: 'Body', default: [{ type: 'p', spans: [{ text: 'One line.' }] }] },
         photo: { type: 'image', label: 'Photo', default: { assetId: 'img_1', alt: 'A photo' } },
-        items: { type: 'list', label: 'Items', itemLabel: 'Item', min: 1, fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }
+        items: {
+          type: 'list',
+          label: 'Items',
+          itemLabel: 'Item',
+          min: 1,
+          fields: { label: { type: 'string', label: 'Label', default: '' } },
+          default: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' }
+          ]
+        }
       }
     };
-    expect(studioSampleProps(def, 'empty')).toEqual({ title: '', body: [], photo: { assetId: null, alt: '' }, items: [{ id: 'a', label: '' }] });
+    expect(studioSampleProps(def, 'empty')).toEqual({
+      title: '',
+      body: [],
+      photo: { assetId: null, alt: '' },
+      items: [{ id: 'a', label: '' }]
+    });
   });
 
   it('makes rich text a hand-edited document stores as plain strings longer, without failing on it', () => {
@@ -66,9 +88,12 @@ describe('Component Studio sample content', () => {
   });
 
   describe('long copy keeps the strings a component reads as data', () => {
-    const longOf = (properties: ComponentDefinition['properties']) => studioSampleProps({ ...catalogueComponent(starter().site.themeId, 'content.media')!, properties }, 'long') ?? {};
-    const text = (entries: Record<string, string>) => Object.fromEntries(Object.entries(entries).map(([name, value]) => [name, { type: 'string' as const, label: name, default: value }]));
-    const grows = (long: Record<string, unknown>, name: string, from: string) => expect(long[name], name).toMatch(new RegExp(`^${from.replace(/[$^.*+?()[\]{}|\\]/g, '\\$&')}\\s+This is a longer sample line`));
+    const longOf = (properties: ComponentDefinition['properties']) =>
+      studioSampleProps({ ...catalogueComponent(starter().site.themeId, 'content.media')!, properties }, 'long') ?? {};
+    const text = (entries: Record<string, string>) =>
+      Object.fromEntries(Object.entries(entries).map(([name, value]) => [name, { type: 'string' as const, label: name, default: value }]));
+    const grows = (long: Record<string, unknown>, name: string, from: string) =>
+      expect(long[name], name).toMatch(new RegExp(`^${from.replace(/[$^.*+?()[\]{}|\\]/g, '\\$&')}\\s+This is a longer sample line`));
 
     it('by its value: an address, a path or a slug, under any name', () => {
       const values = {
@@ -89,17 +114,44 @@ describe('Component Studio sample content', () => {
     });
 
     it('by its name: a URL, slug, key, symbol, currency, coordinate or address, whatever it holds', () => {
-      const values = { feedUrl: '', reviewsUrl: 'Reviews', propertySlug: 'Cliffside Lantern', APIKey: 'ABC123', currencySymbol: '$', currencyCode: 'USD', venueLatitude: '', longitude: '', lng: '', centerLon: '', address: '1 Harbour Road, Hobart', supportEmail: 'Help' };
+      const values = {
+        feedUrl: '',
+        reviewsUrl: 'Reviews',
+        propertySlug: 'Cliffside Lantern',
+        APIKey: 'ABC123',
+        currencySymbol: '$',
+        currencyCode: 'USD',
+        venueLatitude: '',
+        longitude: '',
+        lng: '',
+        centerLon: '',
+        address: '1 Harbour Road, Hobart',
+        supportEmail: 'Help'
+      };
       const long = longOf(text(values));
       for (const name of Object.keys(values)) expect(long, name).not.toHaveProperty(name);
     });
 
     it('by its format: a date', () => {
-      expect(longOf({ endsOn: { type: 'string', label: 'Ends', default: '2026-12-31', format: 'date' }, until: { type: 'string', label: 'Until', default: 'Soon', format: 'date' } })).toEqual({});
+      expect(
+        longOf({
+          endsOn: { type: 'string', label: 'Ends', default: '2026-12-31', format: 'date' },
+          until: { type: 'string', label: 'Until', default: 'Soon', format: 'date' }
+        })
+      ).toEqual({});
     });
 
     it('while copy still grows: one word, a price, a figure, an email address shown as a label', () => {
-      const values = { heading: 'Services', dressCode: 'Smart casual', price: '$49', figure: '98%', label: 'hello@example.com', range: '9–5', both: 'and/or', keyPoint: 'Fast setup' };
+      const values = {
+        heading: 'Services',
+        dressCode: 'Smart casual',
+        price: '$49',
+        figure: '98%',
+        label: 'hello@example.com',
+        range: '9–5',
+        both: 'and/or',
+        keyPoint: 'Fast setup'
+      };
       const long = longOf(text(values));
       for (const [name, value] of Object.entries(values)) grows(long, name, value);
     });
@@ -112,7 +164,13 @@ describe('Component Studio sample content', () => {
           fields: { title: { type: 'string', label: 'Title', default: '' }, apiKey: { type: 'string', label: 'Key', default: '' } },
           default: { title: 'Cottage', apiKey: 'ABC123' }
         },
-        stays: { type: 'list', label: 'Stays', itemLabel: 'Stay', fields: { name: { type: 'string', label: 'Name', default: '' }, page: { type: 'string', label: 'Page', default: '' } }, default: [{ id: 's1', name: 'Harbour view', page: 'harbour-view' }] }
+        stays: {
+          type: 'list',
+          label: 'Stays',
+          itemLabel: 'Stay',
+          fields: { name: { type: 'string', label: 'Name', default: '' }, page: { type: 'string', label: 'Page', default: '' } },
+          default: [{ id: 's1', name: 'Harbour view', page: 'harbour-view' }]
+        }
       });
       expect((long.listing as { apiKey: string }).apiKey).toBe('ABC123');
       grows(long.listing as Record<string, unknown>, 'title', 'Cottage');
@@ -154,21 +212,37 @@ describe('Component Studio sample content', () => {
     const long = 'x'.repeat(19990);
     const def: ComponentDefinition = {
       ...catalogueComponent(starter().site.themeId, 'content.media')!,
-      properties: { body: { type: 'richtext', label: 'Body', default: [{ type: 'p', spans: [{ text: long }] }] }, title: { type: 'string', label: 'Title', default: 'T' } }
+      properties: {
+        body: { type: 'richtext', label: 'Body', default: [{ type: 'p', spans: [{ text: long }] }] },
+        title: { type: 'string', label: 'Title', default: 'T' }
+      }
     };
     const props = studioSampleProps(def, 'long')!;
     expect(props).not.toHaveProperty('body');
     expect(props.title).toMatch(/^T /);
     // At the most blocks rich text takes, one more paragraph would pass it too.
     const blocks = Array.from({ length: 500 }, () => ({ type: 'p' as const, spans: [{ text: 'a' }] }));
-    expect(studioSampleProps({ ...def, properties: { body: { type: 'richtext', label: 'Body', default: blocks } } }, 'long')).toBeUndefined();
+    expect(
+      studioSampleProps({ ...def, properties: { body: { type: 'richtext', label: 'Body', default: blocks } } }, 'long')
+    ).toBeUndefined();
     // Inside a list's items or an object, the whole property keeps its starting value: the preview checks a sample afresh.
     const over = [{ type: 'p' as const, spans: [{ text: 'y'.repeat(20001) }] }];
     const nested: ComponentDefinition = {
       ...def,
       properties: {
-        rows: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { text: { type: 'richtext', label: 'Text', default: [] } }, default: [{ id: 'r1', text: over }] },
-        card: { type: 'object', label: 'Card', fields: { text: { type: 'richtext', label: 'Text', default: [] } }, default: { text: over } },
+        rows: {
+          type: 'list',
+          label: 'Rows',
+          itemLabel: 'Row',
+          fields: { text: { type: 'richtext', label: 'Text', default: [] } },
+          default: [{ id: 'r1', text: over }]
+        },
+        card: {
+          type: 'object',
+          label: 'Card',
+          fields: { text: { type: 'richtext', label: 'Text', default: [] } },
+          default: { text: over }
+        },
         title: { type: 'string', label: 'Title', default: 'T' }
       }
     };
@@ -209,7 +283,8 @@ describe('Component Studio sample content', () => {
       const state = starter();
       const ids = catalogueEntries(state.site.themeId).map((e) => e.componentId);
       expect(ids).toEqual(expect.arrayContaining(EMPTY_REFUSED));
-      for (const componentId of ids) if (sample !== 'empty' || !EMPTY_REFUSED.includes(componentId)) expect(preview(state, componentId, sample)).toBeNull();
+      for (const componentId of ids)
+        if (sample !== 'empty' || !EMPTY_REFUSED.includes(componentId)) expect(preview(state, componentId, sample)).toBeNull();
     });
   }
 

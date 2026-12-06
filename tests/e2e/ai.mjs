@@ -11,7 +11,18 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveCases, liveProvider } from './ai-provider.mjs';
-import { MOD, answerChoosers, clickPreview, createProject, eventually, launch, scratch, setDeveloperMode, step, withTimeout } from './harness.mjs';
+import {
+  MOD,
+  answerChoosers,
+  clickPreview,
+  createProject,
+  eventually,
+  launch,
+  scratch,
+  setDeveloperMode,
+  step,
+  withTimeout
+} from './harness.mjs';
 
 // Checked before anything reads a key or launches, so a mistyped case never starts a paid run.
 const cases = liveCases(process.env);
@@ -33,10 +44,19 @@ assert.equal(ai.models[provider], model.id, 'the app uses that provider\u2019s d
 assert.equal(chosen.source, 'environment', 'the key comes from the environment');
 // With no other cloud key, a completed run can only have come from this provider.
 // SiteOrigin AI needs no key, so it is always set up: only the providers a key sets up are compared.
-assert.deepEqual(statuses.filter((s) => (s.id === 'openai' || s.id === 'anthropic') && s.configured).map((s) => s.id), [provider], 'no other cloud provider is set up');
+assert.deepEqual(
+  statuses.filter((s) => (s.id === 'openai' || s.id === 'anthropic') && s.configured).map((s) => s.id),
+  [provider],
+  'no other cloud provider is set up'
+);
 console.log(`ai: ${chosen.label}, ${model.id}`);
 
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await win.waitForTimeout(1000);
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
@@ -52,9 +72,12 @@ async function clearSelection() {
 
 /** Open the chat and check it sends to the model under test. */
 async function openChat() {
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   const recipient = `${model.label}, ${chosen.label}.`;
-  await eventually(async () => assert.ok((await win.locator('.composer-model').getAttribute('aria-label'))?.includes(recipient), `the composer sends to ${recipient}`));
+  await eventually(async () =>
+    assert.ok((await win.locator('.composer-model').getAttribute('aria-label'))?.includes(recipient), `the composer sends to ${recipient}`)
+  );
 }
 
 /** Send a prompt; `whileRunning` runs once the reply is streaming. Resolves with the finished result card. */
@@ -76,7 +99,11 @@ async function followRun(prompt, shot, send, whileRunning) {
     await win.locator('.run-strip[data-run-id]').first().waitFor({ timeout: 30000 });
     await whileRunning();
   }
-  await eventually(async () => assert.ok((await win.locator('.result-card').count()) > before, 'the run finishes with a result card'), 300000, 500);
+  await eventually(
+    async () => assert.ok((await win.locator('.result-card').count()) > before, 'the run finishes with a result card'),
+    300000,
+    500
+  );
   await win.waitForTimeout(1500);
   const card = win.locator('.result-card').last();
   const status = (await card.getAttribute('class')).replace('result-card', '').trim();
@@ -107,7 +134,10 @@ if (runs('targeted')) {
     await eventually(async () => assert.equal(await chipLabel(), 'Services grid', 'another section is selected while the run streams'));
     // The live model can finish quickly; if this fails, the run ended before the selection changed and the
     // A01 comparison below would prove nothing.
-    assert.ok((await win.locator('.run-strip[data-run-id]:not(.waiting):not(.stopping)').count()) > 0, 'the run is still going after the selection changed');
+    assert.ok(
+      (await win.locator('.run-strip[data-run-id]:not(.waiting):not(.stopping)').count()) > 0,
+      'the run is still going after the selection changed'
+    );
   });
   assert.equal(status, 'completed', 'the targeted run completes');
   const newHeading = await frame.locator('h1').first().innerText();
@@ -120,7 +150,11 @@ if (runs('targeted')) {
     delete state.pages[state.site.homePageId].nodes[heroId].props.heading;
     return state;
   };
-  assert.notDeepEqual(s1.state.pages[s1.state.site.homePageId].nodes[heroId].props.heading, s0.state.pages[s0.state.site.homePageId].nodes[heroId].props.heading, 'the hero heading prop changed');
+  assert.notDeepEqual(
+    s1.state.pages[s1.state.site.homePageId].nodes[heroId].props.heading,
+    s0.state.pages[s0.state.site.homePageId].nodes[heroId].props.heading,
+    'the hero heading prop changed'
+  );
   assert.deepEqual(others(s1), others(s0), 'nothing but the originally selected heading changed');
   await clearSelection();
 }
@@ -128,11 +162,17 @@ if (runs('targeted')) {
 if (runs('multi')) {
   step('A02: a multi-step request adds a page and updates shared navigation');
   // A request starts scoped to the page; this one adds a page and edits the shared header, so it may change the whole site.
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await win.locator('.composer .scope-chip').click();
   await win.getByRole('menuitemradio', { name: /^Whole site/ }).click();
-  await eventually(async () => assert.match(await win.locator('.composer .scope-chip').getAttribute('aria-label'), /^What the AI may change: Whole site/));
-  const status = await runChat('Add a Services page with three service cards, link it from the header navigation, and add a contact call to action at the bottom.', '21-ai-multi.png');
+  await eventually(async () =>
+    assert.match(await win.locator('.composer .scope-chip').getAttribute('aria-label'), /^What the AI may change: Whole site/)
+  );
+  const status = await runChat(
+    'Add a Services page with three service cards, link it from the header navigation, and add a contact call to action at the bottom.',
+    '21-ai-multi.png'
+  );
   assert.equal(status, 'completed', 'the multi-step run completes');
   const s = await snapshot();
   const page = Object.values(s.state.pages).find((p) => /services/i.test(p.title));
@@ -140,11 +180,20 @@ if (runs('multi')) {
   const nav = frame.locator('header nav').first();
   console.log('nav:', (await nav.innerText()).replace(/\n/g, ' | '));
   const hrefs = await nav.locator('a').evaluateAll((as) => as.map((a) => new URL(a.href).pathname.replace(/\/$/, '') || '/'));
-  assert.ok(hrefs.includes(page.route.replace(/\/$/, '') || '/'), `the header navigation links to ${page.route} (links: ${hrefs.join(', ')})`);
+  assert.ok(
+    hrefs.includes(page.route.replace(/\/$/, '') || '/'),
+    `the header navigation links to ${page.route} (links: ${hrefs.join(', ')})`
+  );
 }
 
 /** A table cell's words, its spans joined. */
-const cellText = (spans) => (Array.isArray(spans) ? spans.map((sp) => sp.text ?? '').join('').trim() : '');
+const cellText = (spans) =>
+  Array.isArray(spans)
+    ? spans
+        .map((sp) => sp.text ?? '')
+        .join('')
+        .trim()
+    : '';
 /** A placement's table: its own value, else the component's default. */
 const tableOn = (def, node, prop) => (Object.hasOwn(node.props ?? {}, prop) ? node.props[prop] : def.properties[prop].default);
 /** A hidden window on the exported website's preview (nothing may appear on screen), as export.mjs opens its proofs. */
@@ -152,7 +201,13 @@ async function proofTab(url) {
   const [tab] = await Promise.all([
     app.waitForEvent('window'),
     app.evaluate(({ BrowserWindow }, url) => {
-      const w = new BrowserWindow({ show: false, width: 1280, height: 900, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true } });
+      const w = new BrowserWindow({
+        show: false,
+        width: 1280,
+        height: 900,
+        useContentSize: true,
+        webPreferences: { sandbox: true, contextIsolation: true }
+      });
       const origin = new URL(url).origin;
       w.webContents.on('will-navigate', (e, to) => new URL(to).origin !== origin && e.preventDefault());
       w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -175,7 +230,9 @@ async function tableCase(code) {
   const name = 'Comparison table';
   const MARK = 'Tidewater colour consult';
 
-  step(`${tag}: Build with AI makes a comparison table ${code ? 'as code, with Developer mode on' : 'as a managed design, with Developer mode off'}`);
+  step(
+    `${tag}: Build with AI makes a comparison table ${code ? 'as code, with Developer mode on' : 'as a managed design, with Developer mode off'}`
+  );
   await setDeveloperMode(win, code);
   await openChat();
   const s0 = await snapshot();
@@ -212,15 +269,24 @@ async function tableCase(code) {
     const source = def.sourcePath ? readFileSync(join(s1.dir, def.sourcePath), 'utf8') : (def.source ?? '');
     // Comments left out, so an import that is only mentioned does not count.
     const code = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
-    assert.match(code, /\bimport\s+[\w$]+\s+from\s+['"]\.\.\/runtime\/Table\.svelte['"]/, `the source imports ../runtime/Table.svelte:\n${source}`);
+    assert.match(
+      code,
+      /\bimport\s+[\w$]+\s+from\s+['"]\.\.\/runtime\/Table\.svelte['"]/,
+      `the source imports ../runtime/Table.svelte:\n${source}`
+    );
     const tables = Object.entries(def.properties).filter(([, p]) => p.type === 'table');
     assert.ok(tables.length > 0, `it has a table property (properties: ${Object.keys(def.properties).join(', ')})`);
     [prop] = tables.find(([, p]) => p.published === true) ?? tables[0];
     assert.equal(def.properties[prop].published, true, `its table property "${prop}" is marked published: true`);
   } else {
-    const blocks = Object.values(def.tree?.nodes ?? {}).filter((n) => n.kind === 'instance' && s1.state.components[n.definitionId]?.componentId === 'block.table');
+    const blocks = Object.values(def.tree?.nodes ?? {}).filter(
+      (n) => n.kind === 'instance' && s1.state.components[n.definitionId]?.componentId === 'block.table'
+    );
     const bound = blocks.map((n) => n.props?.table?.$prop).filter((p) => typeof p === 'string' && def.properties[p]?.type === 'table');
-    assert.ok(bound.length > 0, `the design places Foundation's Table block bound to a table property (Table blocks: ${JSON.stringify(blocks.map((n) => n.props))})`);
+    assert.ok(
+      bound.length > 0,
+      `the design places Foundation's Table block bound to a table property (Table blocks: ${JSON.stringify(blocks.map((n) => n.props))})`
+    );
     assert.equal(s1.state.components[blocks[0].definitionId].owner, 'theme', 'the Table block is the theme’s own');
     prop = bound[0];
   }
@@ -243,7 +309,10 @@ async function tableCase(code) {
   const node = placedOn(s2);
   assert.ok(node, 'the component is placed on Home');
   const table0 = tableOn(s2.state.components[def.id], node, prop);
-  assert.ok(table0?.columns?.length > 0 && table0?.rows?.length > 0, `the placement's table has columns and rows: ${JSON.stringify(table0)}`);
+  assert.ok(
+    table0?.columns?.length > 0 && table0?.rows?.length > 0,
+    `the placement's table has columns and rows: ${JSON.stringify(table0)}`
+  );
   const selectedId = async () => JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId;
   // Placed from its tile it is selected already. Otherwise each click on its table goes one level deeper, from the
   // section it sits in to the placement, as A01 reaches the heading.
@@ -255,16 +324,23 @@ async function tableCase(code) {
   }
   await eventually(async () => assert.equal(await selectedId(), node.id, 'the placement is selected'));
   await openChat();
-  await eventually(async () => assert.ok((await win.locator('.composer .scope-chip').innerText()).includes(def.name), `the request is scoped to the ${def.name} placement`));
+  await eventually(async () =>
+    assert.ok(
+      (await win.locator('.composer .scope-chip').innerText()).includes(def.name),
+      `the request is scoped to the ${def.name} placement`
+    )
+  );
   await win.screenshot({ path: join(OUT, shot(3, 'selected')) });
 
   step(`${tag}: the assistant changes one cell of the placement and links it to Contact`);
   // A cell whose words no other cell has: in the first column when one there is, the second row's when it can be.
   const unique = table0.columns.flatMap((c) =>
-    table0.rows.filter((r) => {
-      const t = cellText(r.cells[c.id]);
-      return t && texts.filter((x) => x === t).length === 1;
-    }).map((r) => ({ row: r, column: c }))
+    table0.rows
+      .filter((r) => {
+        const t = cellText(r.cells[c.id]);
+        return t && texts.filter((x) => x === t).length === 1;
+      })
+      .map((r) => ({ row: r, column: c }))
   );
   const inFirst = unique.filter((u) => u.column.id === table0.columns[0].id);
   const target = inFirst[1] ?? inFirst[0] ?? unique[0];
@@ -273,17 +349,27 @@ async function tableCase(code) {
   const was = cellText(row.cells[first.id]);
   console.log(`${tag}: editing row ${row.id}, column ${first.id} ("${was}")`);
   const before = await snapshot();
-  const edited = await runChat(`In this table, change the "${was}" cell in the "${first.label}" column to "${MARK}" and link it to the Contact page. Change nothing else.`, shot(4, 'edited'));
+  const edited = await runChat(
+    `In this table, change the "${was}" cell in the "${first.label}" column to "${MARK}" and link it to the Contact page. Change nothing else.`,
+    shot(4, 'edited')
+  );
   assert.equal(edited, 'completed', 'the edit completes');
   const after = await snapshot();
   const placed = after.state.pages[homeId].nodes[node.id];
   assert.ok(placed && Object.hasOwn(placed.props ?? {}, prop), 'the placement now holds a table of its own');
   const table1 = placed.props[prop];
   assert.deepEqual(table1.columns, table0.columns, 'every column and its ID hold');
-  assert.deepEqual(table1.rows.map((r) => r.id), table0.rows.map((r) => r.id), 'every row ID holds, in order');
+  assert.deepEqual(
+    table1.rows.map((r) => r.id),
+    table0.rows.map((r) => r.id),
+    'every row ID holds, in order'
+  );
   const cell = table1.rows.find((r) => r.id === row.id).cells[first.id];
   assert.equal(cellText(cell), MARK, `the cell says "${MARK}": ${JSON.stringify(cell)}`);
-  assert.ok(cell.filter((sp) => sp.text?.trim()).every((sp) => sp.link?.type === 'page' && sp.link.target === contact.id), `the cell links to the Contact page: ${JSON.stringify(cell)}`);
+  assert.ok(
+    cell.filter((sp) => sp.text?.trim()).every((sp) => sp.link?.type === 'page' && sp.link.target === contact.id),
+    `the cell links to the Contact page: ${JSON.stringify(cell)}`
+  );
   const restored = structuredClone(table1);
   restored.rows.find((r) => r.id === row.id).cells[first.id] = structuredClone(row.cells[first.id]);
   assert.deepEqual(restored, table0, 'only that cell changed, so only that row');
@@ -302,7 +388,12 @@ async function tableCase(code) {
   const setup = await win.evaluate(
     (homeId) =>
       window.builder.project.apply(
-        { operations: [{ type: 'site.update', markdownMirrors: true, llmsFull: true }, { type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, componentId: 'site.search' }] },
+        {
+          operations: [
+            { type: 'site.update', markdownMirrors: true, llmsFull: true },
+            { type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, componentId: 'site.search' }
+          ]
+        },
         { label: 'Turn on the Markdown copies and full text, and add Site search' }
       ),
     homeId
@@ -311,12 +402,21 @@ async function tableCase(code) {
   const ready = await snapshot();
   assert.equal(ready.state.site.markdownMirrors, true, 'the Markdown copies are on');
   assert.equal(ready.state.site.llmsFull, true, 'the full text is on');
-  assert.ok(Object.values(ready.state.pages[homeId].nodes).some((n) => n.kind === 'instance' && ready.state.components[n.definitionId]?.componentId === 'site.search'), 'Home has a Site search section');
+  assert.ok(
+    Object.values(ready.state.pages[homeId].nodes).some(
+      (n) => n.kind === 'instance' && ready.state.components[n.definitionId]?.componentId === 'site.search'
+    ),
+    'Home has a Site search section'
+  );
   await win.screenshot({ path: join(OUT, shot(6, 'export-ready')) });
   const exportsDir = join(WORK, 'exports');
   mkdirSync(exportsDir, { recursive: true });
   await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
-  const stat = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Static export');
+  const stat = await withTimeout(
+    win.evaluate(() => window.builder.project.exportStatic()),
+    300000,
+    'Static export'
+  );
   assert.equal(stat.ok, true, `the website export succeeds: ${stat.message} ${stat.warnings?.join(' ') ?? ''}`);
   // A link to Contact, written from the page's own address or the site's root, or to Contact's Markdown copy.
   const toContact = (href) => [contact.route, `${contact.route}index.html.md`].includes(new URL(href, 'https://site.invalid/').pathname);
@@ -330,16 +430,31 @@ async function tableCase(code) {
         .map((c) => [...c.querySelectorAll('a[href]')].map((a) => ({ text: a.textContent, href: a.getAttribute('href') }))),
     [html, MARK]
   );
-  const linksTo = (links) => links.length > 0 && links.every((l) => toContact(l.href)) && words(links.map((l) => l.text).join(' ')) === MARK;
-  assert.ok(cells.length > 0 && cells.every(linksTo), `index.html has the cell in a table, its words linked to Contact: ${JSON.stringify(cells)}`);
+  const linksTo = (links) =>
+    links.length > 0 && links.every((l) => toContact(l.href)) && words(links.map((l) => l.text).join(' ')) === MARK;
+  assert.ok(
+    cells.length > 0 && cells.every(linksTo),
+    `index.html has the cell in a table, its words linked to Contact: ${JSON.stringify(cells)}`
+  );
   // In Markdown, a table row holding the cell, whose links carry the cell's words (marks such as ** left out).
   const mdLink = /\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
   const plain = (t) => words(t.replace(/\\(.)/g, '$1').replace(/[*_]/g, ''));
   for (const file of ['index.html.md', 'llms-full.txt']) {
     const text = readFileSync(join(stat.path, file), 'utf8');
     const rows = text.split('\n').filter((l) => /^\|.*\|\s*$/.test(l) && plain(l.replace(mdLink, '$1')).includes(MARK));
-    const links = rows.map((l) => [...l.matchAll(mdLink)].map((m) => ({ text: plain(m[1]), href: m[2] })).filter((m) => m.text && MARK.includes(m.text)));
-    assert.ok(rows.length > 0 && links.every(linksTo), `${file} has the cell in a table row, its words linked to Contact: ${rows.join('\n') || text.split('\n').filter((l) => l.includes('Tidewater')).join('\n')}`);
+    const links = rows.map((l) =>
+      [...l.matchAll(mdLink)].map((m) => ({ text: plain(m[1]), href: m[2] })).filter((m) => m.text && MARK.includes(m.text))
+    );
+    assert.ok(
+      rows.length > 0 && links.every(linksTo),
+      `${file} has the cell in a table row, its words linked to Contact: ${
+        rows.join('\n') ||
+        text
+          .split('\n')
+          .filter((l) => l.includes('Tidewater'))
+          .join('\n')
+      }`
+    );
   }
   assert.ok(stat.previewUrl, 'the website export starts a preview');
   const tab = await proofTab(stat.previewUrl);

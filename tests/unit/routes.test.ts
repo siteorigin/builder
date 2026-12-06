@@ -30,7 +30,8 @@ describe('normalizeRoute', () => {
     expect(normalizeRoute('About Us')).toBe('/about-us/');
     expect(normalizeRoute('/Our  Team / Café Menu/')).toBe('/our-team/cafe-menu/');
     expect(normalizeRoute(' Crème Brûlée ')).toBe('/creme-brulee/');
-    for (const typed of ['About Us', '/Our  Team / Café Menu/', ' Crème Brûlée ']) expect(validateRoute(normalizeRoute(typed)), typed).toBeNull();
+    for (const typed of ['About Us', '/Our  Team / Café Menu/', ' Crème Brûlée '])
+      expect(validateRoute(normalizeRoute(typed)), typed).toBeNull();
     // Space left once the accents are gone is trimmed too, and a segment of spaces is no segment.
     expect(normalizeRoute('/\u0301 Café \u0301/')).toBe('/cafe/');
     expect(normalizeRoute('/services/  /web-design/')).toBe('/services/web-design/');
@@ -59,7 +60,29 @@ describe('normalizeRoute', () => {
 });
 
 describe('Latin letters that do not decompose (#2210)', () => {
-  const LETTERS: [string, string][] = [['ß', 'ss'], ['ẞ', 'ss'], ['œ', 'oe'], ['Œ', 'oe'], ['æ', 'ae'], ['Æ', 'ae'], ['ǽ', 'ae'], ['ø', 'o'], ['Ø', 'o'], ['ǿ', 'o'], ['ł', 'l'], ['Ł', 'l'], ['đ', 'd'], ['Đ', 'd'], ['ð', 'd'], ['Ð', 'd'], ['þ', 'th'], ['Þ', 'th'], ['ħ', 'h'], ['Ħ', 'h'], ['ı', 'i']];
+  const LETTERS: [string, string][] = [
+    ['ß', 'ss'],
+    ['ẞ', 'ss'],
+    ['œ', 'oe'],
+    ['Œ', 'oe'],
+    ['æ', 'ae'],
+    ['Æ', 'ae'],
+    ['ǽ', 'ae'],
+    ['ø', 'o'],
+    ['Ø', 'o'],
+    ['ǿ', 'o'],
+    ['ł', 'l'],
+    ['Ł', 'l'],
+    ['đ', 'd'],
+    ['Đ', 'd'],
+    ['ð', 'd'],
+    ['Ð', 'd'],
+    ['þ', 'th'],
+    ['Þ', 'th'],
+    ['ħ', 'h'],
+    ['Ħ', 'h'],
+    ['ı', 'i']
+  ];
 
   it('spells each of them in plain a–z, in titles and in typed addresses', () => {
     for (const [letter, plain] of LETTERS) {
@@ -82,7 +105,27 @@ describe('Latin letters that do not decompose (#2210)', () => {
 });
 
 /** Titles in Latin script, whose addresses must stay exactly what they were before addresses took other scripts. */
-const LATIN_TITLES = ['OʼNeil & Sons', 'Rock ʼn Roll', 'AˇB', 'AˊB', 'Hawaiʻi', 'About Us', '  Café & Bar!  ', 'Oﬃce Hours', 'Crème Brûlée', 'Straße 12', 'Đà Nẵng', 'Liên hệ', 'Ｆｕｌｌ Ｗｉｄｔｈ', 'Q&A — 2026', 'İstanbul', 'Ærø', '---', `${'a'.repeat(59)} b`, 'b'.repeat(70)];
+const LATIN_TITLES = [
+  'OʼNeil & Sons',
+  'Rock ʼn Roll',
+  'AˇB',
+  'AˊB',
+  'Hawaiʻi',
+  'About Us',
+  '  Café & Bar!  ',
+  'Oﬃce Hours',
+  'Crème Brûlée',
+  'Straße 12',
+  'Đà Nẵng',
+  'Liên hệ',
+  'Ｆｕｌｌ Ｗｉｄｔｈ',
+  'Q&A — 2026',
+  'İstanbul',
+  'Ærø',
+  '---',
+  `${'a'.repeat(59)} b`,
+  'b'.repeat(70)
+];
 
 describe('addresses in any script (#36)', () => {
   it('gives a page titled in Japanese, or other scripts, its natural address', () => {
@@ -112,12 +155,26 @@ describe('addresses in any script (#36)', () => {
     expect(addressSlug('аʹʼб')).toBe('а-б');
     expect(validateRoute('/обʼєкт/')).toBeNull();
     expect(validateRoute('/oʼneil/')).toMatch(/can’t be part of an address/);
-    for (const t of ['お問い合わせ', 'Привет Мир', 'Мой дом', 'Επικοινωνία', 'ΟΔΟΣ ΕΡΜΟΥ', '한국어 페이지', 'हिन्दी पृष्ठ', 'ภาษาไทย', 'צור קשר', '联系我们', '𠮷野家', 'ｶﾌｪ', 'Ἀθῆναι ᾳ']) {
+    for (const t of [
+      'お問い合わせ',
+      'Привет Мир',
+      'Мой дом',
+      'Επικοινωνία',
+      'ΟΔΟΣ ΕΡΜΟΥ',
+      '한국어 페이지',
+      'हिन्दी पृष्ठ',
+      'ภาษาไทย',
+      'צור קשר',
+      '联系我们',
+      '𠮷野家',
+      'ｶﾌｪ',
+      'Ἀθῆναι ᾳ'
+    ]) {
       expect(validateRoute(`/${addressSlug(t)}/`), t).toBeNull();
     }
   });
 
-  it('keeps every Latin title\'s address exactly as slugify makes it', () => {
+  it("keeps every Latin title's address exactly as slugify makes it", () => {
     for (const t of LATIN_TITLES) expect(addressSlug(t), t).toBe(slugify(t));
     expect(addressSlug('Café & Bar!')).toBe('cafe-and-bar');
   });
@@ -141,7 +198,8 @@ describe('addresses in any script (#36)', () => {
     expect(addressSlug('お'.repeat(70))).toBe('お'.repeat(40));
     const astral = addressSlug('𠮷'.repeat(70));
     expect(astral).toBe('𠮷'.repeat(30));
-    for (const seg of ['я'.repeat(60), 'お'.repeat(40), astral, 'a'.repeat(60)]) expect(validateRoute(`/${seg}/${seg}/${seg}/${seg}/`), seg).toBeNull();
+    for (const seg of ['я'.repeat(60), 'お'.repeat(40), astral, 'a'.repeat(60)])
+      expect(validateRoute(`/${seg}/${seg}/${seg}/${seg}/`), seg).toBeNull();
     expect(validateRoute(`/${'я'.repeat(61)}/`)).toMatch(/60 characters/);
     expect(validateRoute(`/${'お'.repeat(41)}/`)).toMatch(/40 in Japanese/);
     expect(validateRoute(`/${'お'.repeat(40)}a/`)).toMatch(/40 in Japanese/);
@@ -184,7 +242,8 @@ describe('addresses in any script (#36)', () => {
     expect(normalizeRoute('/ｶﾌｪ/')).toBe('/カフェ/');
     expect(normalizeRoute('/ＡＢＯＵＴ/')).toBe('/about/');
     expect(normalizeRoute('/οσ/')).toBe('/ος/');
-    for (const typed of ['/お問い合わせ/', encodeURI('/会社/概要/'), '/Привет Мир/', '/ｶﾌｪ/', '/οσ/']) expect(validateRoute(normalizeRoute(typed)), typed).toBeNull();
+    for (const typed of ['/お問い合わせ/', encodeURI('/会社/概要/'), '/Привет Мир/', '/ｶﾌｪ/', '/οσ/'])
+      expect(validateRoute(normalizeRoute(typed)), typed).toBeNull();
     // An escaped slash is not a folder, and a malformed escape is refused rather than guessed at.
     expect(validateRoute(normalizeRoute('/a%2Fb/'))).toMatch(/can’t be part of an address/);
     expect(validateRoute(normalizeRoute('/%E3%81/'))).toMatch(/can’t be part of an address/);
@@ -226,12 +285,17 @@ describe('names Windows keeps for devices', () => {
   it('are no part of an address, at any depth and in any case, while words that only start with one are', () => {
     for (const route of ['/nul/', '/con/', '/aux/', '/prn/', '/com1/', '/lpt9/', '/services/con/', '/a/b/c/nul/', '/NUL/'])
       expect(validateRoute(route), route).toMatch(/Windows keeps the name for a device/);
-    for (const route of ['/console/', '/cafe-con-leche/', '/con-site/', '/aux-1/', '/null/', '/com/', '/com10/']) expect(validateRoute(route), route).toBe(null);
+    for (const route of ['/console/', '/cafe-con-leche/', '/con-site/', '/aux-1/', '/null/', '/com/', '/com10/'])
+      expect(validateRoute(route), route).toBe(null);
   });
 
   it('are stepped around when a page’s address is made from its title, at the top level or inside a page', () => {
     expect(suggestRoute('Nul', () => false)).toEqual({ route: '/nul-page/', base: '/nul-page/', reserved: '/nul/' });
-    expect(suggestRoute('Con', () => false, 'page', '/services/')).toEqual({ route: '/services/con-page/', base: '/services/con-page/', reserved: '/services/con/' });
+    expect(suggestRoute('Con', () => false, 'page', '/services/')).toEqual({
+      route: '/services/con-page/',
+      base: '/services/con-page/',
+      reserved: '/services/con/'
+    });
     expect(suggestRoute('Console', () => false, 'page', '/services/')).toEqual({ route: '/services/console/', base: '/services/console/' });
   });
 
@@ -239,6 +303,8 @@ describe('names Windows keeps for devices', () => {
     const s = createStarterState('business', 'Harbour Lane', false);
     const made = applyOperations(s, [{ type: 'page.create', title: 'Nul' }]).state;
     expect(Object.values(made.pages).map((p) => p.route)).toContain('/nul-page/');
-    expect(() => applyOperations(s, [{ type: 'page.create', title: 'Nul', route: '/nul/' }])).toThrow(/Windows keeps the name for a device/);
+    expect(() => applyOperations(s, [{ type: 'page.create', title: 'Nul', route: '/nul/' }])).toThrow(
+      /Windows keeps the name for a device/
+    );
   });
 });

@@ -62,7 +62,12 @@ export type PreviewControlResult =
         /** The page the canvas shows, once a request names one. */
         page?: { id: string; title: string; route: string };
         /** Component Studio's bar, while it is open: the content shown (a sample, or a placement's own), each axis's option and each UI state's value. */
-        studio?: { component: string; content: PreviewStudioSample | 'placement'; variants: Record<string, string>; states: Record<string, PreviewStudioStateValue> };
+        studio?: {
+          component: string;
+          content: PreviewStudioSample | 'placement';
+          variants: Record<string, string>;
+          states: Record<string, PreviewStudioStateValue>;
+        };
       };
       /** The settings this request changed (one already as asked is not listed). */
       changed: Array<PreviewControlRefusal['setting']>;

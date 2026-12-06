@@ -18,7 +18,8 @@ const escape = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 /** A `_headers` address pattern as a regular expression: `*` matches anything, `:name` one part of a path. */
 function headersPattern(pattern: string): RegExp {
   let re = '';
-  for (const part of pattern.split(/(\*|:[A-Za-z_][A-Za-z0-9_]*)/)) re += part === '*' ? '.*' : part.startsWith(':') && part.length > 1 ? '[^/]+' : escape(part);
+  for (const part of pattern.split(/(\*|:[A-Za-z_][A-Za-z0-9_]*)/))
+    re += part === '*' ? '.*' : part.startsWith(':') && part.length > 1 ? '[^/]+' : escape(part);
   return new RegExp(`^${re}$`);
 }
 
@@ -76,7 +77,8 @@ export function vercelRules(text: string, paths: readonly string[]): string[] | 
     // A rule only some requests get (by header, cookie or query) says nothing certain of a visit.
     if (!pattern || r.has !== undefined || r.missing !== undefined) return null;
     if (!paths.some((p) => pattern.test(p))) continue;
-    for (const h of r.headers as Array<{ key?: unknown; value?: unknown }>) if (typeof h?.key === 'string' && h.key.toLowerCase() === 'cache-control' && typeof h.value === 'string') values.push(h.value.trim());
+    for (const h of r.headers as Array<{ key?: unknown; value?: unknown }>)
+      if (typeof h?.key === 'string' && h.key.toLowerCase() === 'cache-control' && typeof h.value === 'string') values.push(h.value.trim());
   }
   return values;
 }

@@ -108,7 +108,8 @@ async function captureFold(page, name, opts) {
     console.log('wrote', path);
   };
   const closedCheck = async () => ((await isOpen()) ? 'it is open' : null);
-  const openCheck = async () => ((await isOpen()) ? ((await content.isVisible().catch(() => false)) ? null : 'its content is not visible') : 'it is closed');
+  const openCheck = async () =>
+    (await isOpen()) ? ((await content.isVisible().catch(() => false)) ? null : 'its content is not visible') : 'it is closed';
 
   await fold.waitFor({ state: 'visible', timeout: 20000 });
   await fold.scrollIntoViewIfNeeded();
@@ -126,13 +127,20 @@ async function captureFold(page, name, opts) {
     await rest();
     await toggle.hover();
     await pause(250);
-    await write(`${name}-hover--light`, async () => (await closedCheck()) ?? ((await toggle.evaluate((el) => el.matches(':hover'))) ? null : 'the toggle is not hovered'));
+    await write(
+      `${name}-hover--light`,
+      async () => (await closedCheck()) ?? ((await toggle.evaluate((el) => el.matches(':hover'))) ? null : 'the toggle is not hovered')
+    );
     await rest();
     // A key press first, so the focus that follows is a keyboard user's and :focus-visible applies.
     await page.keyboard.press('Shift');
     await toggle.focus();
     await pause(250);
-    await write(`${name}-focus--light`, async () => (await closedCheck()) ?? ((await toggle.evaluate((el) => el.matches(':focus-visible'))) ? null : 'the toggle is not focus-visible'));
+    await write(
+      `${name}-focus--light`,
+      async () =>
+        (await closedCheck()) ?? ((await toggle.evaluate((el) => el.matches(':focus-visible'))) ? null : 'the toggle is not focus-visible')
+    );
   }
   await rest();
   await toggle.click();
@@ -206,7 +214,10 @@ const apply = async (operations, label) => {
 };
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const clearSelection = async () => {
-  await win.locator('.canvas').click({ position: { x: 4, y: 4 } }).catch(() => {});
+  await win
+    .locator('.canvas')
+    .click({ position: { x: 4, y: 4 } })
+    .catch(() => {});
   for (let i = 0; i < 3; i++) await win.keyboard.press('Escape');
   await pause(300);
 };
@@ -223,19 +234,40 @@ await attempt('settings-advanced', async () => {
   await modal().waitFor();
   await win.getByRole('tab', { name: 'AI assistant' }).click();
   await pause(300);
-  await modal().locator('button, [role="radio"], [role="tab"]').filter({ hasText: /^\s*Local model\s*$/ }).first().click();
+  await modal()
+    .locator('button, [role="radio"], [role="tab"]')
+    .filter({ hasText: /^\s*Local model\s*$/ })
+    .first()
+    .click();
   await win.locator('#settings-local-url').waitFor();
-  await win.locator('.settings-status:not(:has-text("Checking"))').first().waitFor({ timeout: 20000 }).catch(() => {});
-  await fold('settings-advanced', { fold: win.locator('.settings-advanced').first(), context: modal().locator('.settings-panel:not([hidden])').first() });
+  await win
+    .locator('.settings-status:not(:has-text("Checking"))')
+    .first()
+    .waitFor({ timeout: 20000 })
+    .catch(() => {});
+  await fold('settings-advanced', {
+    fold: win.locator('.settings-advanced').first(),
+    context: modal().locator('.settings-panel:not([hidden])').first()
+  });
   // Back to the hosted provider, so the editor's assistant asks nothing of a local server.
-  await modal().locator('button, [role="radio"], [role="tab"]').filter({ hasText: /^\s*OpenAI\s*$/ }).first().click().catch(() => {});
+  await modal()
+    .locator('button, [role="radio"], [role="tab"]')
+    .filter({ hasText: /^\s*OpenAI\s*$/ })
+    .first()
+    .click()
+    .catch(() => {});
   await pause(300);
   await closeModal();
 });
 if (await win.locator('.modal').count()) await closeModal().catch(() => {});
 
 // ---- A business site with sample images ----
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await pause(1500);
 await openInspector();
 await win.evaluate(() => {
@@ -258,7 +290,10 @@ await attempt('tag-why', async () => {
   await pause(1200);
   await openInspector();
   const why = inspector.locator('.tag-why').first();
-  await fold('tag-why', { fold: why, context: why.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " section-body ")][1]') });
+  await fold('tag-why', {
+    fold: why,
+    context: why.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " section-body ")][1]')
+  });
 });
 
 // ---- 18. A Section header in the Inspector, for reference ----
@@ -266,7 +301,13 @@ await attempt('section-head', async () => {
   await openInspector();
   const head = inspector.locator('.section-head[aria-expanded]').first();
   const section = head.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " section ")][1]');
-  await fold('section-head', { fold: section, toggle: head, isOpen: async () => (await head.getAttribute('aria-expanded')) === 'true', content: section.locator('.section-body').first(), context: inspector });
+  await fold('section-head', {
+    fold: section,
+    toggle: head,
+    isOpen: async () => (await head.getAttribute('aria-expanded')) === 'true',
+    content: section.locator('.section-body').first(),
+    context: inspector
+  });
 });
 
 // ---- 12. Link: the folded search engine settings, on the hero's primary button ----
@@ -274,12 +315,28 @@ await attempt('insp-link-more', async () => {
   await clearSelection();
   const s = await snapshot();
   const page = s.state.pages[s.state.site.homePageId];
-  const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'hero.split');
+  const node = Object.values(page.nodes).find(
+    (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'hero.split'
+  );
   if (!node) throw new Error('no Split hero on the home page');
-  await apply([{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop: 'primaryLink', value: { type: 'url', target: 'https://www.harbourlanestudio.example/projects/renovation-guide', newTab: true, rel: ['sponsored'] } }], 'Seed link');
+  await apply(
+    [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: page.id },
+        nodeId: node.id,
+        prop: 'primaryLink',
+        value: { type: 'url', target: 'https://www.harbourlanestudio.example/projects/renovation-guide', newTab: true, rel: ['sponsored'] }
+      }
+    ],
+    'Seed link'
+  );
   await selectLayer('Split hero');
   const more = inspector.locator('.insp-link-more').first();
-  await fold('insp-link-more', { fold: more, context: more.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " insp-link ")][1]') });
+  await fold('insp-link-more', {
+    fold: more,
+    context: more.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " insp-link ")][1]')
+  });
 });
 
 // ---- 17. A list field's row in the Inspector ----
@@ -330,12 +387,28 @@ await attempt('uses-toggle', async () => {
     }
   }
   if (!placed) throw new Error('no component has an image field');
-  for (let i = 0; i < 5; i++) await apply([{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, definitionId: placed.def, props: { [placed.prop]: { assetId: imageId, alt: 'The studio' } } }], 'Place the image');
+  for (let i = 0; i < 5; i++)
+    await apply(
+      [
+        {
+          type: 'node.insert',
+          owner: { kind: 'page', id: homeId },
+          parentId: null,
+          definitionId: placed.def,
+          props: { [placed.prop]: { assetId: imageId, alt: 'The studio' } }
+        }
+      ],
+      'Place the image'
+    );
   s = await snapshot();
   const name = s.state.assets.assets[imageId].name;
   await openRail('Assets');
   await win.locator('[data-asset]').first().waitFor({ timeout: 20000 });
-  await win.locator(`[data-asset="${imageId}"]`).first().click().catch(async () => win.locator('[data-asset]', { hasText: name }).first().click());
+  await win
+    .locator(`[data-asset="${imageId}"]`)
+    .first()
+    .click()
+    .catch(async () => win.locator('[data-asset]', { hasText: name }).first().click());
   await win.locator('.asset-detail').waitFor({ timeout: 10000 });
   await pause(600);
   // The places past the first four, under their own fold (.asset-more).
@@ -365,7 +438,10 @@ await attempt('doc-toggle', async () => {
   if (!r?.assetIds?.length) throw new Error(`the document did not import: ${r?.message}`);
   await openRail('Assets');
   await pause(500);
-  await win.locator('aside.side-panel').getByRole('tab', { name: /^Documents/ }).click();
+  await win
+    .locator('aside.side-panel')
+    .getByRole('tab', { name: /^Documents/ })
+    .click();
   const item = win.locator('.doc-item').first();
   await item.waitFor({ timeout: 20000 });
   const toggle = item.locator('.doc-toggle').first();
@@ -377,7 +453,11 @@ await attempt('doc-toggle', async () => {
     context: win.locator('.side-panel-view:not([hidden]) .panel-body').first()
   });
   await toggle.click();
-  await win.locator('aside.side-panel').getByRole('tab', { name: /^Images/ }).click().catch(() => {});
+  await win
+    .locator('aside.side-panel')
+    .getByRole('tab', { name: /^Images/ })
+    .click()
+    .catch(() => {});
 });
 
 // ---- 20. Assets: the storage line at the foot of the panel ----
@@ -436,7 +516,11 @@ await attempt('health-details', async () => {
   await modal().waitFor();
   await pause(350);
   const d = modal().locator('.health-details').first();
-  await fold('health-details', { fold: d, extra: true, context: d.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " health-row ")][1]') });
+  await fold('health-details', {
+    fold: d,
+    extra: true,
+    context: d.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " health-row ")][1]')
+  });
   await closeModal();
   const fresh = await snapshot();
   await app.evaluate(({ BrowserWindow }, s) => {
@@ -452,18 +536,32 @@ await attempt('import-disclosure', async () => {
   mkdirSync(fix, { recursive: true });
   // Plain photos, small enough to be added as they are: more of them than a sentence lists.
   const photos = ['studio', 'kitchen', 'bedroom', 'reading', 'dining', 'hero'];
-  const labels = ['team-offsite-2026', 'IMG_4821', 'kitchen-renovation-before-after', 'reading-nook', 'DSC00912', 'dining-room-tall-window'];
+  const labels = [
+    'team-offsite-2026',
+    'IMG_4821',
+    'kitchen-renovation-before-after',
+    'reading-nook',
+    'DSC00912',
+    'dining-room-tall-window'
+  ];
   // One large photo first, which the review offers a copy of: a batch of only plain files is added without one.
   const large = join(fix, 'harbour-lane-living-room-oak-floor-afternoon-light.jpg');
   await sharp(resolve('tests/fixtures/sample-photos', 'kitchen.jpg')).resize({ width: 4200 }).jpeg({ quality: 98 }).toFile(large);
   const paths = [large];
   for (let i = 0; i < photos.length; i++) {
     const p = join(fix, `${labels[i]}.jpg`);
-    await sharp(resolve('tests/fixtures/sample-photos', `${photos[i]}.jpg`)).resize({ width: 600 + i * 10 }).jpeg({ quality: 82 }).toFile(p);
+    await sharp(resolve('tests/fixtures/sample-photos', `${photos[i]}.jpg`))
+      .resize({ width: 600 + i * 10 })
+      .jpeg({ quality: 82 })
+      .toFile(p);
     paths.push(p);
   }
   await openRail('Assets');
-  await win.locator('aside.side-panel').getByRole('tab', { name: /^Images/ }).click().catch(() => {});
+  await win
+    .locator('aside.side-panel')
+    .getByRole('tab', { name: /^Images/ })
+    .click()
+    .catch(() => {});
   await answerChoosers(app, [{ dialog: 'open', paths }]);
   await win.locator('.asset-add, .asset-drop').first().click();
   const d = modal().locator('.import-disclosure').first();
@@ -501,7 +599,10 @@ async function openStylesSection(name) {
 await attempt(['ss-color-row', 'ss-text-row'], async () => {
   await showRightPanel(win, 'styles');
   await openStylesSection(/^Colou?rs/);
-  const color = win.locator('#dock-panel-styles .ss-color[data-token-id]').filter({ has: win.locator('.ss-disclose') }).first();
+  const color = win
+    .locator('#dock-panel-styles .ss-color[data-token-id]')
+    .filter({ has: win.locator('.ss-disclose') })
+    .first();
   await color.waitFor({ timeout: 20000 });
   const colorToggle = color.locator('.ss-disclose');
   await fold('ss-color-row', {
@@ -529,8 +630,24 @@ await attempt(['ss-color-row', 'ss-text-row'], async () => {
 
 // ---- 6. Connect source: the sample's folds ----
 const PEOPLE = [
-  { id: 101, name: 'Ana Ruiz', slug: 'ana-ruiz', role: 'Architect', office: 'London', updated: '2026-10-02T09:30:00Z', bio: 'Leads the residential studio.' },
-  { id: 102, name: 'Ben Okafor', slug: 'ben-okafor', role: 'Engineer', office: 'Leeds', updated: '2026-09-18T14:05:00Z', bio: 'Structural engineer.' },
+  {
+    id: 101,
+    name: 'Ana Ruiz',
+    slug: 'ana-ruiz',
+    role: 'Architect',
+    office: 'London',
+    updated: '2026-10-02T09:30:00Z',
+    bio: 'Leads the residential studio.'
+  },
+  {
+    id: 102,
+    name: 'Ben Okafor',
+    slug: 'ben-okafor',
+    role: 'Engineer',
+    office: 'Leeds',
+    updated: '2026-09-18T14:05:00Z',
+    bio: 'Structural engineer.'
+  },
   { id: 103, name: 'Dev Patel', slug: 'dev-patel', role: 'Architect', office: '', updated: '2026-08-30T08:00:00Z', bio: '' }
 ];
 const server = createServer((req, res) => {
@@ -559,7 +676,11 @@ await attempt('sd-fold', async () => {
   await win.locator('[data-testid="collection-options-staff"], .posts-switch').first().waitFor({ timeout: 15000 });
   if (!(await win.locator('[data-testid="collection-options-staff"]').count())) {
     await win.locator('.posts-switch').click();
-    await win.getByRole('menuitemradio', { name: /^Staff directory/ }).or(win.getByRole('menuitem', { name: /^Staff directory/ })).first().click();
+    await win
+      .getByRole('menuitemradio', { name: /^Staff directory/ })
+      .or(win.getByRole('menuitem', { name: /^Staff directory/ }))
+      .first()
+      .click();
   }
   await win.locator('[data-testid="collection-options-staff"]').click();
   await win.getByRole('menuitem', { name: /Connect external source/ }).click();
@@ -608,13 +729,33 @@ await attempt('form-practice-forms', async () => {
   const panel = win.locator('.form-practice');
   await panel.waitFor({ timeout: 30000 });
   const content = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
-  await content.evaluate((forms) => {
-    window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: document.documentElement.getAttribute('data-so-navigation'), revision: 0, type: 'forms', payload: { forms } }, '*');
-  }, [
-    { id: 'capture-a', label: 'Tell us about your kitchen or joinery project', place: 'page', service: 'endpoint', destination: 'https://forms.harbour-lane.test/f/studio-enquiries', live: true },
-    { id: 'capture-b', label: 'Newsletter', place: 'footer', service: 'netlify', destination: '', live: false },
-    { id: 'capture-c', label: '', place: 'header', service: 'none', destination: '', live: false }
-  ]);
+  await content.evaluate(
+    (forms) => {
+      window.parent.postMessage(
+        {
+          protocolVersion: 1,
+          sessionId: window.name,
+          navigationId: document.documentElement.getAttribute('data-so-navigation'),
+          revision: 0,
+          type: 'forms',
+          payload: { forms }
+        },
+        '*'
+      );
+    },
+    [
+      {
+        id: 'capture-a',
+        label: 'Tell us about your kitchen or joinery project',
+        place: 'page',
+        service: 'endpoint',
+        destination: 'https://forms.harbour-lane.test/f/studio-enquiries',
+        live: true
+      },
+      { id: 'capture-b', label: 'Newsletter', place: 'footer', service: 'netlify', destination: '', live: false },
+      { id: 'capture-c', label: '', place: 'header', service: 'none', destination: '', live: false }
+    ]
+  );
   const d = panel.locator('.form-practice-forms').first();
   await d.waitFor({ timeout: 10000 });
   await pause(900);
@@ -634,30 +775,84 @@ await attempt(['contract-fields', 'contract-uses'], async () => {
         name: 'Pricing panel',
         properties: {
           heading: { type: 'string', label: 'Heading', default: 'Plans for every team' },
-          features: { type: 'list', label: 'Features', itemLabel: 'Feature', fields: { title: { type: 'string', label: 'Title', default: '' }, detail: { type: 'string', label: 'Detail', default: '' } }, default: [{ title: 'Unlimited projects', detail: 'Make as many sites as you need.' }] }
+          features: {
+            type: 'list',
+            label: 'Features',
+            itemLabel: 'Feature',
+            fields: { title: { type: 'string', label: 'Title', default: '' }, detail: { type: 'string', label: 'Detail', default: '' } },
+            default: [{ title: 'Unlimited projects', detail: 'Make as many sites as you need.' }]
+          }
         },
         nodes: [
           { kind: 'element', id: 'root', tag: 'section', children: ['heading', 'tabs', 'monthly', 'annual', 'features'] },
           { kind: 'text', id: 'heading', name: 'Heading', tag: 'h2', text: { $prop: 'heading' } },
           { kind: 'element', id: 'tabs', name: 'Tabs', children: ['monthlyTab', 'annualTab', 'nextTab'] },
-          { kind: 'link', id: 'monthlyTab', name: 'Monthly button', link: none, label: 'Monthly', appearance: 'secondary', stateAction: { state: 'billing', op: 'set', value: 'monthly' } },
-          { kind: 'link', id: 'annualTab', name: 'Annual button', link: none, label: 'Annual', appearance: 'secondary', stateAction: { state: 'billing', op: 'set', value: 'annual' } },
-          { kind: 'link', id: 'nextTab', name: 'Next plan button', link: none, label: 'Next', appearance: 'text', stateAction: { state: 'billing', op: 'next', wrap: true } },
-          { kind: 'element', id: 'monthly', name: 'Monthly panel', children: ['monthlyText'], when: { ref: { $state: 'billing' }, eq: 'monthly' } },
+          {
+            kind: 'link',
+            id: 'monthlyTab',
+            name: 'Monthly button',
+            link: none,
+            label: 'Monthly',
+            appearance: 'secondary',
+            stateAction: { state: 'billing', op: 'set', value: 'monthly' }
+          },
+          {
+            kind: 'link',
+            id: 'annualTab',
+            name: 'Annual button',
+            link: none,
+            label: 'Annual',
+            appearance: 'secondary',
+            stateAction: { state: 'billing', op: 'set', value: 'annual' }
+          },
+          {
+            kind: 'link',
+            id: 'nextTab',
+            name: 'Next plan button',
+            link: none,
+            label: 'Next',
+            appearance: 'text',
+            stateAction: { state: 'billing', op: 'next', wrap: true }
+          },
+          {
+            kind: 'element',
+            id: 'monthly',
+            name: 'Monthly panel',
+            children: ['monthlyText'],
+            when: { ref: { $state: 'billing' }, eq: 'monthly' }
+          },
           { kind: 'text', id: 'monthlyText', name: 'Monthly price', text: '$12 a month' },
-          { kind: 'element', id: 'annual', name: 'Annual panel', children: ['annualText'], when: { ref: { $state: 'billing' }, eq: 'annual' } },
+          {
+            kind: 'element',
+            id: 'annual',
+            name: 'Annual panel',
+            children: ['annualText'],
+            when: { ref: { $state: 'billing' }, eq: 'annual' }
+          },
           { kind: 'text', id: 'annualText', name: 'Annual price', text: '$120 a year' },
           { kind: 'repeat', id: 'features', name: 'Feature list', list: 'features', children: ['featureTitle'] },
           { kind: 'text', id: 'featureTitle', name: 'Feature title', text: { $item: 'title' } }
         ],
-        state: { billing: { type: 'enum', label: 'Billing', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }] } }
+        state: {
+          billing: {
+            type: 'enum',
+            label: 'Billing',
+            options: [
+              { value: 'monthly', label: 'Monthly' },
+              { value: 'annual', label: 'Annual' }
+            ]
+          }
+        }
       }
     ],
     'Make Pricing panel'
   );
   const defId = made.definitionId;
   const s = await snapshot();
-  await apply([{ type: 'node.insert', owner: { kind: 'page', id: s.state.site.homePageId }, parentId: null, index: 0, definitionId: defId }], 'Place it');
+  await apply(
+    [{ type: 'node.insert', owner: { kind: 'page', id: s.state.site.homePageId }, parentId: null, index: 0, definitionId: defId }],
+    'Place it'
+  );
   // Back to Home, then into Component Studio from the command menu, as edit-everywhere-controls.mjs opens it.
   await win.locator('.toolbar-page').click();
   await win.locator('[role^="menuitem"]', { hasText: 'Home' }).first().click();
@@ -668,7 +863,12 @@ await attempt(['contract-fields', 'contract-uses'], async () => {
   await win.keyboard.type('Pricing panel studio');
   await win.locator('.cmdk [role="option"]', { hasText: 'in Component Studio' }).first().click();
   await win.locator('.mode-band').filter({ hasText: 'Pricing panel in Component Studio' }).waitFor({ timeout: 30000 });
-  await frame.locator(`[data-so-ctx="preview:${defId}|preview"] [data-so-node="root"], [data-so-ctx="preview:${defId}|preview"][data-so-node="root"]`).first().waitFor({ timeout: 60000 });
+  await frame
+    .locator(
+      `[data-so-ctx="preview:${defId}|preview"] [data-so-node="root"], [data-so-ctx="preview:${defId}|preview"][data-so-node="root"]`
+    )
+    .first()
+    .waitFor({ timeout: 60000 });
   await pause(1200);
   await openRail('Layers');
   const row = win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="root"]`).first();
@@ -685,14 +885,24 @@ await attempt(['contract-fields', 'contract-uses'], async () => {
   await attempt('contract-fields', async () => {
     await openSection('Properties');
     const d = inspector.locator('.contract-fields').first();
-    await fold('contract-fields', { fold: d, context: d.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " section-body ")][1]') });
+    await fold('contract-fields', {
+      fold: d,
+      context: d.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " section-body ")][1]')
+    });
   });
   await attempt('contract-uses', async () => {
     await openSection('UI state');
     const d = inspector.locator('.contract-uses').first();
-    await fold('contract-uses', { fold: d, context: d.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " section-body ")][1]') });
+    await fold('contract-uses', {
+      fold: d,
+      context: d.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " section-body ")][1]')
+    });
   });
-  await win.getByRole('button', { name: 'Done editing' }).first().click().catch(() => {});
+  await win
+    .getByRole('button', { name: 'Done editing' })
+    .first()
+    .click()
+    .catch(() => {});
   await pause(800);
 });
 
@@ -704,7 +914,11 @@ await attempt('status-card-details', async () => {
     '    at listenInCluster (node:net:1965:12)',
     '    at doListen (node:net:2139:7)'
   ].join('\n');
-  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('runtime:status', s), { state: 'error', message: 'The preview hit an error while starting the dev server: listen EADDRINUSE: address already in use 127.0.0.1:5174', detail });
+  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('runtime:status', s), {
+    state: 'error',
+    message: 'The preview hit an error while starting the dev server: listen EADDRINUSE: address already in use 127.0.0.1:5174',
+    detail
+  });
   const d = win.locator('.canvas-state .status-card-details').first();
   await d.waitFor({ timeout: 10000 });
   await pause(400);
@@ -748,30 +962,63 @@ window.fail = (stack) => {
     const out = await build({
       configFile: false,
       logLevel: 'silent',
-      plugins: [react(), { name: 'disclosures', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-      resolve: { alias: { '@shared': resolve('src/shared'), '@engine': resolve('src/engine'), '@catalogue': resolve('src/catalogue'), '@agent': resolve('src/agent'), '@runtime': resolve('src/runtime'), '@generator': resolve('src/generator'), '@pipeline': resolve('src/pipeline') } },
+      plugins: [
+        react(),
+        {
+          name: 'disclosures',
+          enforce: 'pre',
+          resolveId: (id) => (id === '\0entry' ? id : null),
+          load: (id) => (id === '\0entry' ? ENTRY : null)
+        }
+      ],
+      resolve: {
+        alias: {
+          '@shared': resolve('src/shared'),
+          '@engine': resolve('src/engine'),
+          '@catalogue': resolve('src/catalogue'),
+          '@agent': resolve('src/agent'),
+          '@runtime': resolve('src/runtime'),
+          '@generator': resolve('src/generator'),
+          '@pipeline': resolve('src/pipeline')
+        }
+      },
       define: { 'process.env.NODE_ENV': '"development"' },
-      build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+      build: {
+        write: false,
+        minify: false,
+        cssCodeSplit: false,
+        rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+      }
     });
     const outputs = (Array.isArray(out) ? out[0] : out).output;
     const script = outputs.find((o) => o.type === 'chunk')?.code;
-    const css = outputs.filter((o) => o.type === 'asset' && o.fileName.endsWith('.css')).map((o) => String(o.source)).join('\n');
+    const css = outputs
+      .filter((o) => o.type === 'asset' && o.fileName.endsWith('.css'))
+      .map((o) => String(o.source))
+      .join('\n');
     if (!script || !css) throw new Error('the failure screen did not bundle');
     const SITE = 'http://disclosures.test';
     const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 });
-    await page.route(`${SITE}/**`, (route) => (route.request().url().endsWith('/app.js') ? route.fulfill({ contentType: 'text/javascript', body: script }) : route.fulfill({ contentType: 'text/html', body: PAGE })));
+    await page.route(`${SITE}/**`, (route) =>
+      route.request().url().endsWith('/app.js')
+        ? route.fulfill({ contentType: 'text/javascript', body: script })
+        : route.fulfill({ contentType: 'text/html', body: PAGE })
+    );
     await page.goto(`${SITE}/`);
     await page.waitForFunction(() => typeof window.fail === 'function');
-    await page.evaluate((stack) => window.fail(stack), [
-      "TypeError: Cannot read properties of undefined (reading 'nodes')",
-      '    at LayersTree (layers/LayersTree.tsx:214:38)',
-      '    at renderWithHooks (react-dom.development.js:15486:18)',
-      '    at mountIndeterminateComponent (react-dom.development.js:20103:13)',
-      '    at beginWork (react-dom.development.js:21626:16)',
-      '    at performUnitOfWork (react-dom.development.js:26596:12)'
-    ].join('\n'));
+    await page.evaluate(
+      (stack) => window.fail(stack),
+      [
+        "TypeError: Cannot read properties of undefined (reading 'nodes')",
+        '    at LayersTree (layers/LayersTree.tsx:214:38)',
+        '    at renderWithHooks (react-dom.development.js:15486:18)',
+        '    at mountIndeterminateComponent (react-dom.development.js:20103:13)',
+        '    at beginWork (react-dom.development.js:21626:16)',
+        '    at performUnitOfWork (react-dom.development.js:26596:12)'
+      ].join('\n')
+    );
     const d = page.locator('.failure-details').first();
     await d.waitFor({ timeout: 10000 });
     const pageTheme = async (theme) => {
@@ -784,7 +1031,12 @@ window.fail = (stack) => {
       await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
       await page.waitForTimeout(150);
     };
-    await captureFold(page, 'failure-details', { fold: d, setTheme: pageTheme, rest: pageRest, context: page.locator('.failure-text').first().locator('xpath=..') });
+    await captureFold(page, 'failure-details', {
+      fold: d,
+      setTheme: pageTheme,
+      rest: pageRest,
+      context: page.locator('.failure-text').first().locator('xpath=..')
+    });
   } catch (e) {
     const reason = String(e?.message ?? e).split('\n')[0];
     skips.push(`failure-details: ${reason}`);

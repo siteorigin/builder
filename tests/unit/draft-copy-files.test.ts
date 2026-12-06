@@ -109,7 +109,11 @@ describe('writes', () => {
   it('out of order are dropped, and those queued for one file go as the newest', async () => {
     const s = store();
     const { token } = (await s.list(open!.opening))!;
-    const writes = [s.keep(open!.opening, token, 1, [copy('field:a', 'a')]), s.keep(open!.opening, token, 2, [copy('field:a', 'ab')]), s.keep(open!.opening, token, 3, [copy('field:a', 'abc')])];
+    const writes = [
+      s.keep(open!.opening, token, 1, [copy('field:a', 'a')]),
+      s.keep(open!.opening, token, 2, [copy('field:a', 'ab')]),
+      s.keep(open!.opening, token, 3, [copy('field:a', 'abc')])
+    ];
     expect(await s.keep(open!.opening, token, 2, [copy('field:a', 'stale')])).toBe(false);
     expect(await s.keep(open!.opening, token, 3, [copy('field:a', 'again')])).toBe(false);
     expect(await Promise.all(writes)).toEqual([true, true, true]);

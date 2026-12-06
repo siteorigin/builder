@@ -9,7 +9,12 @@ import { AUDIO_FORMATS } from '@shared/audio-files';
 import { statusPage } from '@shared/status-page';
 
 /** The downloadable documents a site can link to, and the videos and recordings it plays, as the exported website's preview serves them. */
-const documentTypes = Object.fromEntries([...Object.entries(DOCUMENT_FORMATS), ...Object.entries(VIDEO_FORMATS), ...Object.entries(AUDIO_FORMATS)].map(([ext, f]) => [`.${ext}`, f.mime]));
+const documentTypes = Object.fromEntries(
+  [...Object.entries(DOCUMENT_FORMATS), ...Object.entries(VIDEO_FORMATS), ...Object.entries(AUDIO_FORMATS)].map(([ext, f]) => [
+    `.${ext}`,
+    f.mime
+  ])
+);
 
 /**
  * The one range of bytes a request asks for (`Range: bytes=0-1023`, `bytes=500-`, `bytes=-500`), as a static host
@@ -55,7 +60,27 @@ export class StaticPreviews {
     // The folder this export was written to. Whatever is at the path later (the folder moved away and another export,
     // or anything else, put there) is not this proof, and is never served under its address.
     const exported = await fs.stat(root, { bigint: true });
-    const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon', '.txt': 'text/plain', '.xml': 'application/xml', '.gif': 'image/gif', '.avif': 'image/avif', ...documentTypes, '.md': 'text/markdown; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+    const types: Record<string, string> = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'text/javascript',
+      '.css': 'text/css',
+      '.json': 'application/json',
+      '.svg': 'image/svg+xml',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.woff2': 'font/woff2',
+      '.woff': 'font/woff',
+      '.ico': 'image/x-icon',
+      '.txt': 'text/plain',
+      '.xml': 'application/xml',
+      '.gif': 'image/gif',
+      '.avif': 'image/avif',
+      ...documentTypes,
+      '.md': 'text/markdown; charset=utf-8',
+      '.webmanifest': 'application/manifest+json'
+    };
     const server = createServer(async (req, res) => {
       if (!(await sameFolder(root, exported))) {
         res.writeHead(410, PAGE_HEADERS);
@@ -102,7 +127,8 @@ export class StaticPreviews {
         }
         // Nor what Cloudflare Pages runs or routes by and never serves (a password-protected site's check, #2619), by the
         // file the address comes to, however it is spelled.
-        if (/^(?:_worker\.js|_worker\.bundle|_routes\.json)(?:\/|$)/i.test(relative(realRoot, real).split(sep).join('/'))) throw new Error('denied');
+        if (/^(?:_worker\.js|_worker\.bundle|_routes\.json)(?:\/|$)/i.test(relative(realRoot, real).split(sep).join('/')))
+          throw new Error('denied');
         const type = types[extname(real).toLowerCase()] ?? 'application/octet-stream';
         const stat = await fs.stat(real);
         if (!stat.isFile()) throw new Error('not a file');
@@ -118,7 +144,12 @@ export class StaticPreviews {
         }
         if (range) {
           // Part of a file, as a video or an audio player asks for it to start playing or to seek.
-          res.writeHead(206, { 'content-type': type, 'content-length': range.end - range.start + 1, 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'accept-ranges': 'bytes' });
+          res.writeHead(206, {
+            'content-type': type,
+            'content-length': range.end - range.start + 1,
+            'content-range': `bytes ${range.start}-${range.end}/${size}`,
+            'accept-ranges': 'bytes'
+          });
           return await pipeline(createReadStream(real, { start: range.start, end: range.end }), res).catch(() => res.destroy());
         }
         // A HEAD is answered from the file's size, without reading it.
@@ -221,7 +252,11 @@ function notFound(requested: string, base: string, hasHome: boolean): string {
     // What is missing, and that the export has no 404 page of its own; the line under it, when there is one, is what to do.
     text: !hasHome
       ? 'This exported website has no home page.'
-      : [atHome ? 'The preview couldn’t open this website’s home page' : 'This exported website has no page at ', ...(atHome ? [] : [{ code: path }]), '. It has no 404 page of its own, so its preview shows this one.'],
+      : [
+          atHome ? 'The preview couldn’t open this website’s home page' : 'This exported website has no page at ',
+          ...(atHome ? [] : [{ code: path }]),
+          '. It has no 404 page of its own, so its preview shows this one.'
+        ],
     // At home, or without a home page, there is nowhere in the export to send the author, only back to the app.
     next: !hasHome || atHome ? 'Export the website again from SiteOrigin Builder, then open its preview.' : undefined,
     action: hasHome && !atHome ? { label: 'Go to the home page', href: home } : undefined,
@@ -235,7 +270,11 @@ function notFound(requested: string, base: string, hasHome: boolean): string {
  * drive or share is mounted again, and the same folder must keep its preview. A volume without file IDs reports 0 for
  * every folder, which leaves only the check that a folder is still there.
  */
-const sameFolder = (root: string, exported: BigIntStats) => fs.stat(root, { bigint: true }).then((now) => now.isDirectory() && now.ino === exported.ino, () => false);
+const sameFolder = (root: string, exported: BigIntStats) =>
+  fs.stat(root, { bigint: true }).then(
+    (now) => now.isDirectory() && now.ino === exported.ino,
+    () => false
+  );
 
 /** Close the listener and the connections a browser keeps open, so the port is released now. */
 function stop(server: Server) {

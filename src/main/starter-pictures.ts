@@ -20,7 +20,13 @@ export interface StarterPicture {
   bytes: Uint8Array;
 }
 
-export type StarterShoot = (server: string, route: string, frame: KeptFrame, signal: AbortSignal, headers: Record<string, string>) => Promise<KeptShot>;
+export type StarterShoot = (
+  server: string,
+  route: string,
+  frame: KeptFrame,
+  signal: AbortSignal,
+  headers: Record<string, string>
+) => Promise<KeptShot>;
 
 export interface StarterStandInOptions {
   /** The project's folder. */
@@ -129,7 +135,9 @@ export class StarterStandIn {
     const server = await this.serve();
     if (!server || this.released) return null;
     this.servedFrom = server.diskReads;
-    const shot = await this.opts.shoot(server.origin, this.route, frame, this.abort.signal, server.headers).catch((e: unknown): KeptShot => ({ ok: false, why: e instanceof Error ? e.message : String(e) }));
+    const shot = await this.opts
+      .shoot(server.origin, this.route, frame, this.abort.signal, server.headers)
+      .catch((e: unknown): KeptShot => ({ ok: false, why: e instanceof Error ? e.message : String(e) }));
     if (this.released) return null;
     // Something changed while it was taken: the picture may show the page from before or after it.
     if (!this.opts.current()) {

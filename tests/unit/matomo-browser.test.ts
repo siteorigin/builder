@@ -98,7 +98,8 @@ window.startRouter = () => {
 `;
 
 const words = builtInVisitorText('en') as Record<string, string>;
-const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+const plain = (svelte: string) =>
+  svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
 
 const html = (head: string, path: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${CONSENT_CSS}</style>
@@ -113,11 +114,18 @@ ${head}
 ${plain(CONSENT_SETTINGS)}</body></html>`;
 
 function site(settings: Record<string, string>, ...ops: EditOperation[]): ProjectState {
-  return applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', integrations: { matomo: { siteId: '7', host: MATOMO, ...settings } } } as EditOperation, ...ops]).state;
+  return applyOperations(createStarterState('blank', 'Riverside Studio', false), [
+    { type: 'site.update', integrations: { matomo: { siteId: '7', host: MATOMO, ...settings } } } as EditOperation,
+    ...ops
+  ]).state;
 }
 
 type Hit = { url: string; title: string; referrer: string };
-const hit = (path: string, referrer: string): Hit => ({ url: `${SITE}${path}`, title: TITLES[path], referrer: referrer && (referrer.startsWith('http') ? referrer : `${SITE}${referrer}`) });
+const hit = (path: string, referrer: string): Hit => ({
+  url: `${SITE}${path}`,
+  title: TITLES[path],
+  referrer: referrer && (referrer.startsWith('http') ? referrer : `${SITE}${referrer}`)
+});
 
 describe.skipIf(!browserInstalled)('Matomo on the published website', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -169,7 +177,14 @@ describe.skipIf(!browserInstalled)('Matomo on the published website', { timeout:
       if (url.pathname === '/matomo/matomo.php') {
         const q = url.searchParams;
         if (q.has('e_c')) events.push([q.get('e_c')!, q.get('e_a')!, q.get('e_n')!]);
-        else hits.push({ idsite: q.get('idsite')!, url: q.get('url')!, title: q.get('action_name')!, referrer: q.get('urlref')!, cookie: q.get('cookie')! });
+        else
+          hits.push({
+            idsite: q.get('idsite')!,
+            url: q.get('url')!,
+            title: q.get('action_name')!,
+            referrer: q.get('urlref')!,
+            cookie: q.get('cookie')!
+          });
         return route.fulfill({ status: 204 });
       }
       scripts.push(url.href);
@@ -271,7 +286,9 @@ describe.skipIf(!browserInstalled)('Matomo on the published website', { timeout:
     });
 
     it('writes no cookie again once a yes is taken back, though the page holds up its reload', async () => {
-      await open(`<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${asking({ cookies: 'on' })}`);
+      await open(
+        `<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${asking({ cookies: 'on' })}`
+      );
       await tab.click('[data-so-consent="accept"]');
       await seen(1);
       const stayed = tab.waitForEvent('dialog').then((dialog) => dialog.dismiss());
@@ -287,7 +304,9 @@ describe.skipIf(!browserInstalled)('Matomo on the published website', { timeout:
     });
 
     it('sends nothing its tracker queued if the yes is taken back before it loads, though the page holds up its reload', async () => {
-      await open(`<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${asking({ cookies: 'on' })}`);
+      await open(
+        `<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${asking({ cookies: 'on' })}`
+      );
       const held = new Promise<void>((done) => (reached = done));
       hold = new Promise((done) => (release = done));
       await tab.click('[data-so-consent="accept"]');

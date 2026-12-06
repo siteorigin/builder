@@ -36,7 +36,8 @@ export function documentFormat(fileName: string): (DocumentFormat & { ext: strin
 }
 
 /** Whether a MIME type is one of the document formats. */
-export const isDocumentMime = (mime: unknown): boolean => typeof mime === 'string' && DOCUMENT_EXTENSIONS.some((ext) => DOCUMENT_FORMATS[ext].mime === mime);
+export const isDocumentMime = (mime: unknown): boolean =>
+  typeof mime === 'string' && DOCUMENT_EXTENSIONS.some((ext) => DOCUMENT_FORMATS[ext].mime === mime);
 
 /** "PDF", "Word document": what a document is, from its MIME type, else from its file name. */
 export function documentTypeLabel(mime: string, fileName = ''): string {

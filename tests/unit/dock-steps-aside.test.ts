@@ -27,7 +27,12 @@ let setState: (patch: Patch) => void;
 let leaveSeoView: () => void;
 let layoutChange: (patch: Patch) => void;
 let dockStepsAside: (before: Patch, p: Patch, o: { fresh: boolean; layout: boolean; compact: boolean }) => Patch;
-const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1728, addEventListener: () => {}, removeEventListener: () => {} };
+const win = {
+  builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } },
+  innerWidth: 1728,
+  addEventListener: () => {},
+  removeEventListener: () => {}
+};
 
 beforeAll(async () => {
   // The renderer modules read the preload bridge at import time.
@@ -47,7 +52,21 @@ const dock = () => {
 
 beforeEach(() => {
   win.innerWidth = 1728;
-  setState({ modal: null, leaving: false, mode: 'edit', post: null, postView: 'write', seoSubject: null, leftTab: 'pages', workspace: null, aiOpen: false, dockOpen: true, rightTab: 'inspect', definitionMode: null, templateMode: null });
+  setState({
+    modal: null,
+    leaving: false,
+    mode: 'edit',
+    post: null,
+    postView: 'write',
+    seoSubject: null,
+    leftTab: 'pages',
+    workspace: null,
+    aiOpen: false,
+    dockOpen: true,
+    rightTab: 'inspect',
+    definitionMode: null,
+    templateMode: null
+  });
 });
 
 const WORKSPACES = [
@@ -223,30 +242,65 @@ describe('the right panel aside and the AI column (#3008)', () => {
 });
 
 describe('dockStepsAside', () => {
-  const page = { workspace: null, postView: 'write', mode: 'edit', post: null, leftTab: 'pages', dockOpen: true, dockSteppedAside: false, aiOpen: false };
+  const page = {
+    workspace: null,
+    postView: 'write',
+    mode: 'edit',
+    post: null,
+    leftTab: 'pages',
+    dockOpen: true,
+    dockSteppedAside: false,
+    aiOpen: false
+  };
   const seo = { ...page, workspace: 'seo', leftTab: 'seo', dockOpen: false, dockSteppedAside: true };
   const o = { fresh: false, layout: false, compact: false };
 
   it('puts a showing panel aside on entering, and none the AI column holds the place of', () => {
     expect(dockStepsAside(page, { workspace: 'seo' }, o)).toEqual({ workspace: 'seo', dockOpen: false, dockSteppedAside: true });
-    expect(dockStepsAside({ ...page, dockOpen: false, aiOpen: true }, { workspace: 'seo' }, o)).toEqual({ workspace: 'seo', dockSteppedAside: false });
+    expect(dockStepsAside({ ...page, dockOpen: false, aiOpen: true }, { workspace: 'seo' }, o)).toEqual({
+      workspace: 'seo',
+      dockSteppedAside: false
+    });
     expect(dockStepsAside({ ...page, dockOpen: false }, { workspace: 'seo' }, o)).toEqual({ workspace: 'seo', dockSteppedAside: false });
   });
 
   it('keeps an author’s dock asked for on the way in or out', () => {
-    expect(dockStepsAside(page, { workspace: 'seo', dockOpen: true }, o)).toEqual({ workspace: 'seo', dockOpen: true, dockSteppedAside: false });
-    expect(dockStepsAside(seo, { workspace: null, leftTab: 'layers', dockOpen: false }, o)).toEqual({ workspace: null, leftTab: 'layers', dockOpen: false, dockSteppedAside: false });
+    expect(dockStepsAside(page, { workspace: 'seo', dockOpen: true }, o)).toEqual({
+      workspace: 'seo',
+      dockOpen: true,
+      dockSteppedAside: false
+    });
+    expect(dockStepsAside(seo, { workspace: null, leftTab: 'layers', dockOpen: false }, o)).toEqual({
+      workspace: null,
+      leftTab: 'layers',
+      dockOpen: false,
+      dockSteppedAside: false
+    });
   });
 
   it('gives it back on leaving, unless the AI column holds the right side', () => {
     expect(dockStepsAside(seo, { workspace: null }, o)).toEqual({ workspace: null, dockOpen: true, dockSteppedAside: false });
     expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null }, o)).toEqual({ workspace: null, dockSteppedAside: false });
-    expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null, aiOpen: false }, o)).toEqual({ workspace: null, aiOpen: false, dockOpen: true, dockSteppedAside: false });
+    expect(dockStepsAside({ ...seo, aiOpen: true }, { workspace: null, aiOpen: false }, o)).toEqual({
+      workspace: null,
+      aiOpen: false,
+      dockOpen: true,
+      dockSteppedAside: false
+    });
   });
 
   it('owes the panel no more when a one-panel window gives a list asked for on leaving its room', () => {
-    expect(dockStepsAside(seo, { workspace: null, leftTab: 'pages' }, { ...o, compact: true })).toEqual({ workspace: null, leftTab: 'pages', dockSteppedAside: false });
-    expect(dockStepsAside(seo, { workspace: null, leftTab: null }, { ...o, compact: true })).toEqual({ workspace: null, leftTab: null, dockOpen: true, dockSteppedAside: false });
+    expect(dockStepsAside(seo, { workspace: null, leftTab: 'pages' }, { ...o, compact: true })).toEqual({
+      workspace: null,
+      leftTab: 'pages',
+      dockSteppedAside: false
+    });
+    expect(dockStepsAside(seo, { workspace: null, leftTab: null }, { ...o, compact: true })).toEqual({
+      workspace: null,
+      leftTab: null,
+      dockOpen: true,
+      dockSteppedAside: false
+    });
     const owed = { ...page, dockOpen: false, dockSteppedAside: true };
     // Nothing else on the page gives it back: only the author.
     expect(dockStepsAside(owed, { mode: 'preview' }, o)).toEqual({ mode: 'preview' });
@@ -255,9 +309,25 @@ describe('dockStepsAside', () => {
   });
 
   it('treats a project opening as a start, not a return', () => {
-    expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', dockOpen: true }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: 'seo', dockOpen: false, dockSteppedAside: true });
-    expect(dockStepsAside(seo, { screen: 'editor', workspace: null, dockOpen: true }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: null, dockOpen: true, dockSteppedAside: false });
+    expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', dockOpen: true }, { ...o, fresh: true })).toEqual({
+      screen: 'editor',
+      workspace: 'seo',
+      dockOpen: false,
+      dockSteppedAside: true
+    });
+    expect(dockStepsAside(seo, { screen: 'editor', workspace: null, dockOpen: true }, { ...o, fresh: true })).toEqual({
+      screen: 'editor',
+      workspace: null,
+      dockOpen: true,
+      dockSteppedAside: false
+    });
     // Opened with the AI column, the right panel never showed: no panel is owed for leaving the view (#3008, App).
-    expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', aiOpen: true, dockOpen: false }, { ...o, fresh: true })).toEqual({ screen: 'editor', workspace: 'seo', aiOpen: true, dockOpen: false, dockSteppedAside: false });
+    expect(dockStepsAside(seo, { screen: 'editor', workspace: 'seo', aiOpen: true, dockOpen: false }, { ...o, fresh: true })).toEqual({
+      screen: 'editor',
+      workspace: 'seo',
+      aiOpen: true,
+      dockOpen: false,
+      dockSteppedAside: false
+    });
   });
 });

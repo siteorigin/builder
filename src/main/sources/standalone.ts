@@ -61,7 +61,8 @@ export interface PlannedWrite {
 }
 
 /** The canonical documents and the library's own files a sync writes. */
-const DOCUMENT = /^(?:siteorigin\/(?:assets|site)\.json|siteorigin\/collections\/[a-z0-9][a-z0-9-]*\/(?:collection\.json|entries\/en_[A-Za-z0-9_-]+\.json)|static\/assets\/[a-z0-9][a-z0-9-]*\.(?:jpg|png|webp|gif|avif))$/;
+const DOCUMENT =
+  /^(?:siteorigin\/(?:assets|site)\.json|siteorigin\/collections\/[a-z0-9][a-z0-9-]*\/(?:collection\.json|entries\/en_[A-Za-z0-9_-]+\.json)|static\/assets\/[a-z0-9][a-z0-9-]*\.(?:jpg|png|webp|gif|avif))$/;
 
 /** Only an entry's document is ever taken away, of the documents. */
 const REMOVABLE = /^siteorigin\/collections\/[a-z0-9][a-z0-9-]*\/entries\/en_[A-Za-z0-9_-]+\.json$/;
@@ -106,7 +107,8 @@ async function lstatAt(root: string, abs: string): Promise<import('node:fs').Sta
   if (st.code !== 'ENOENT') return st;
   for (let up = dirname(abs); up !== root && within(root, up); up = dirname(up)) {
     const there = await fs.stat(up).catch(() => null);
-    if (there) return there.isDirectory() ? null : Object.assign(new Error(`ENOTDIR: not a directory, lstat '${abs}'`), { code: 'ENOTDIR' });
+    if (there)
+      return there.isDirectory() ? null : Object.assign(new Error(`ENOTDIR: not a directory, lstat '${abs}'`), { code: 'ENOTDIR' });
   }
   return null;
 }
@@ -126,7 +128,8 @@ async function inside(dir: string, rel: string): Promise<string> {
       probe = dirname(probe);
     }
   }
-  if ((await fs.lstat(abs).catch(() => null))?.isSymbolicLink()) throw new SyncCliError(`${rel} is a link, which a sync never writes through.`);
+  if ((await fs.lstat(abs).catch(() => null))?.isSymbolicLink())
+    throw new SyncCliError(`${rel} is a link, which a sync never writes through.`);
   return abs;
 }
 
@@ -154,7 +157,10 @@ interface PlanStep {
 
 /** A plan as written by commitWrites, or why it is not one; nothing is done until all of it reads as one. */
 function checkedPlan(raw: unknown): PlanStep[] {
-  const bad = () => new SyncCliError(`The files of a sync that was cut short (${PENDING_DIR}) are damaged, so nothing was changed. Check them, then delete that folder and sync again.`);
+  const bad = () =>
+    new SyncCliError(
+      `The files of a sync that was cut short (${PENDING_DIR}) are damaged, so nothing was changed. Check them, then delete that folder and sync again.`
+    );
   if (!Array.isArray(raw)) throw bad();
   const seen = new Set<string>();
   for (const [i, step] of raw.entries()) {
@@ -162,7 +168,10 @@ function checkedPlan(raw: unknown): PlanStep[] {
     if (!st || typeof st.rel !== 'string' || seen.has(st.rel) || !writable(st.rel)) throw bad();
     seen.add(st.rel);
     // A generated file's step says what it replaces, and only a generated file's does.
-    if (isGeneratedPath(st.rel) ? !(st.was === null || (typeof st.was === 'string' && /^[0-9a-f]{64}$/.test(st.was))) : st.was !== undefined) throw bad();
+    if (
+      isGeneratedPath(st.rel) ? !(st.was === null || (typeof st.was === 'string' && /^[0-9a-f]{64}$/.test(st.was))) : st.was !== undefined
+    )
+      throw bad();
     if (st.staged === null) {
       if (!removable(st.rel)) throw bad();
     } else if (st.staged !== String(i) || typeof st.sha !== 'string' || !/^[0-9a-f]{64}$/.test(st.sha)) throw bad();
@@ -194,8 +203,11 @@ async function moveInto(from: string, target: string) {
  */
 export async function finishPending(dir: string, kept?: (rel: string) => void): Promise<boolean> {
   const pending = await pendingDir(dir);
-  const unreadable = () => new SyncCliError(`The files of a sync that was cut short (${PENDING_DIR}) cannot be read, so nothing was changed.`);
-  const planned = await fs.lstat(join(pending, 'plan.json')).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(unreadable())));
+  const unreadable = () =>
+    new SyncCliError(`The files of a sync that was cut short (${PENDING_DIR}) cannot be read, so nothing was changed.`);
+  const planned = await fs
+    .lstat(join(pending, 'plan.json'))
+    .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(unreadable())));
   if (!planned) {
     await fs.rm(pending, { recursive: true, force: true });
     return false;
@@ -226,7 +238,10 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
   for (const [i, step] of plan.entries()) {
     // Only a file, or nothing yet, is replaced or taken away: never a folder or a pipe, which a read could wait on.
     const at = await lstatAt(realpathSync(dir), targets[i]);
-    if (at instanceof Error) throw new SyncCliError(`${step.rel} cannot be reached (${at.code === 'ENOTDIR' ? 'a file is where one of its folders goes' : at.code}), so the sync was not finished.`);
+    if (at instanceof Error)
+      throw new SyncCliError(
+        `${step.rel} cannot be reached (${at.code === 'ENOTDIR' ? 'a file is where one of its folders goes' : at.code}), so the sync was not finished.`
+      );
     if (at && !at.isFile()) throw new SyncCliError(`${step.rel} is not a file, so the sync was not finished.`);
     // A generated file is only ever replaced or taken away while it is what the plan found, or already what it made.
     if (step.was !== undefined) {
@@ -253,9 +268,15 @@ export async function finishPending(dir: string, kept?: (rel: string) => void): 
       moves.push(false);
       continue;
     }
-    if (!bytes || sha(bytes) !== step.sha) throw new SyncCliError(`${step.rel} of a sync that was cut short is ${bytes ? 'damaged' : 'missing'}, so the sync was not finished. Delete ${PENDING_DIR} and sync again.`);
+    if (!bytes || sha(bytes) !== step.sha)
+      throw new SyncCliError(
+        `${step.rel} of a sync that was cut short is ${bytes ? 'damaged' : 'missing'}, so the sync was not finished. Delete ${PENDING_DIR} and sync again.`
+      );
     const version = foreignFormat(step.rel, bytes.toString('utf8'));
-    if (version !== null) throw new SyncCliError(`${formatRefusal(`${step.rel} of a sync that was cut short`, version)} Nothing was changed. Delete ${PENDING_DIR} and sync again.`);
+    if (version !== null)
+      throw new SyncCliError(
+        `${formatRefusal(`${step.rel} of a sync that was cut short`, version)} Nothing was changed. Delete ${PENDING_DIR} and sync again.`
+      );
     moves.push(!!copy);
   }
   for (const [i, step] of plan.entries()) {
@@ -284,7 +305,9 @@ export async function commitWrites(dir: string, writes: readonly PlannedWrite[],
   const plan: PlanStep[] = [];
   for (const [i, w] of writes.entries()) {
     // What the sync decided on, never what is there by now: an edit made since is then never taken for its own.
-    const was = isGeneratedPath(w.rel) ? { was: w.was !== undefined ? w.was : await fs.readFile(await inside(dir, w.rel)).then(sha, () => null) } : {};
+    const was = isGeneratedPath(w.rel)
+      ? { was: w.was !== undefined ? w.was : await fs.readFile(await inside(dir, w.rel)).then(sha, () => null) }
+      : {};
     if (w.data === null) {
       plan.push({ rel: w.rel, staged: null, ...was });
       continue;
@@ -299,7 +322,8 @@ export async function commitWrites(dir: string, writes: readonly PlannedWrite[],
 }
 
 /** What a sync says of a generated file it kept because it was changed while the sync was writing. */
-const keptNote = (rel: string) => `${rel} was changed or removed while the sync was writing it, so it was left as it is. Open the project in SiteOrigin Builder and restore it in Project health.`;
+const keptNote = (rel: string) =>
+  `${rel} was changed or removed while the sync was writing it, so it was left as it is. Open the project in SiteOrigin Builder and restore it in Project health.`;
 
 /** The secrets every source signs in with, from the environment, or why they cannot be read. */
 export function secretsFromEnv(sources: readonly SourceDoc[], env: Readonly<Record<string, string | undefined>>): Record<string, string> {
@@ -309,14 +333,18 @@ export function secretsFromEnv(sources: readonly SourceDoc[], env: Readonly<Reco
   const missing: string[] = [];
   for (const name of names) {
     const v = secretEnvName(name);
-    if (byVar.has(v) && byVar.get(v) !== name) throw new SyncCliError(`The secrets ${byVar.get(v)} and ${name} are both read from ${v}. Rename one of them in SiteOrigin Builder.`);
+    if (byVar.has(v) && byVar.get(v) !== name)
+      throw new SyncCliError(`The secrets ${byVar.get(v)} and ${name} are both read from ${v}. Rename one of them in SiteOrigin Builder.`);
     byVar.set(v, name);
     const value = env[v];
     if (typeof value !== 'string' || !value) missing.push(v);
     else if (value.length < MIN_SECRET_LENGTH) throw new SyncCliError(`${v} is shorter than any secret can be.`);
     else out[name] = value;
   }
-  if (missing.length) throw new SyncCliError(`Set ${missing.join(', ')} to the secret${missing.length === 1 ? '' : 's'} the project's sources sign in with, then sync again.`);
+  if (missing.length)
+    throw new SyncCliError(
+      `Set ${missing.join(', ')} to the secret${missing.length === 1 ? '' : 's'} the project's sources sign in with, then sync again.`
+    );
   return out;
 }
 
@@ -330,7 +358,14 @@ function bytesOf(img: SyncImage): Buffer {
  * A fetched picture as a library image: the one the library has with the same bytes (on disk, or brought in by this
  * sync), or a new record and its file.
  */
-async function libraryImage(dir: string, img: SyncImage, name: string, known: readonly AssetRecord[], staged: Map<string, { record: AssetRecord; hash: string }>, createdAt: string): Promise<{ record: AssetRecord; file?: PlannedWrite }> {
+async function libraryImage(
+  dir: string,
+  img: SyncImage,
+  name: string,
+  known: readonly AssetRecord[],
+  staged: Map<string, { record: AssetRecord; hash: string }>,
+  createdAt: string
+): Promise<{ record: AssetRecord; file?: PlannedWrite }> {
   const buf = bytesOf(img);
   const problem = imageProblem(buf, img.mime);
   if (problem) throw new SyncCliError(`${name}${img.ext} cannot be a library image (${problem}).`);
@@ -340,16 +375,30 @@ async function libraryImage(dir: string, img: SyncImage, name: string, known: re
   for (const dup of known.filter((a) => a.hash === hash && a.mime === img.mime)) {
     // In static/assets/, or held out of it by the export for drafts alone (heldLibraryFiles puts it back where a page shows it).
     const at = await inside(dir, dup.file);
-    const there = (await fs.readFile(at).catch(() => null)) ?? (isLibraryPath(dup.file) && !(await fs.lstat(at).catch(() => null)) ? await readHeld(dir, dup.file) : null);
+    const there =
+      (await fs.readFile(at).catch(() => null)) ??
+      (isLibraryPath(dup.file) && !(await fs.lstat(at).catch(() => null)) ? await readHeld(dir, dup.file) : null);
     if (there && sha(there) === hash) return { record: dup };
   }
   const file = `static/assets/${slugify(name) || 'image'}-${hash.slice(0, 8)}${img.ext}`;
   const there = await fs.readFile(await inside(dir, file)).catch(() => null);
-  if ((there && !there.equals(buf)) || (staged.has(file) && staged.get(file)!.hash !== hash)) throw new SyncCliError(`A different file already has the name ${file.split('/').pop()} in static/assets/.`);
+  if ((there && !there.equals(buf)) || (staged.has(file) && staged.get(file)!.hash !== hash))
+    throw new SyncCliError(`A different file already has the name ${file.split('/').pop()} in static/assets/.`);
   const info = imageInfo(buf, img.mime);
   // Its smaller copies are made by SiteOrigin Builder the next time it opens the project, as for a picture a sync brings in there.
   const copies = info && isCopyMime(img.mime) && !overPixelLimit(img.mime, info.width, info.height) ? { copiesPending: true as const } : {};
-  const record: AssetRecord = { id: newId('a'), name: name.trim().slice(0, 200) || 'Image', file, mime: img.mime, bytes: buf.length, hash, kind: 'image', createdAt, ...(info ? { width: info.width, height: info.height } : {}), ...copies };
+  const record: AssetRecord = {
+    id: newId('a'),
+    name: name.trim().slice(0, 200) || 'Image',
+    file,
+    mime: img.mime,
+    bytes: buf.length,
+    hash,
+    kind: 'image',
+    createdAt,
+    ...(info ? { width: info.width, height: info.height } : {}),
+    ...copies
+  };
   staged.set(file, { record, hash });
   return { record, ...(there ? {} : { file: { rel: file, data: buf } }) };
 }
@@ -365,7 +414,10 @@ export interface SyncCliOptions {
  * Sync every source of the project in `dir`: read, reconciled and checked in memory, then every file written at once.
  * Resolves with what changed, by source; rejects with a SyncCliError (nothing written) when any source cannot be synced.
  */
-export async function syncProject(dir: string, opts: SyncCliOptions): Promise<Array<{ sourceId: string; created: number; updated: number; removed: number; unpublished: number; images: number }>> {
+export async function syncProject(
+  dir: string,
+  opts: SyncCliOptions
+): Promise<Array<{ sourceId: string; created: number; updated: number; removed: number; unpublished: number; images: number }>> {
   // Said once every file is in place: a later source that fails leaves nothing written, and nothing said of it.
   const lines: string[] = [];
   const kept: string[] = [];
@@ -393,7 +445,15 @@ export async function syncProject(dir: string, opts: SyncCliOptions): Promise<Ar
 }
 
 /** syncProject's work once the secrets are known. */
-async function syncSources(dir: string, start: ProjectState, sources: readonly SourceDoc[], secrets: Record<string, string>, values: string[], lines: string[], opts: SyncCliOptions) {
+async function syncSources(
+  dir: string,
+  start: ProjectState,
+  sources: readonly SourceDoc[],
+  secrets: Record<string, string>,
+  values: string[],
+  lines: string[],
+  opts: SyncCliOptions
+) {
   let state: ProjectState = start;
   const now = (opts.now ?? (() => new Date()))().toISOString();
   const log = (line: string) => lines.push(redactSecrets(line, values));
@@ -414,7 +474,9 @@ async function syncSources(dir: string, start: ProjectState, sources: readonly S
     try {
       result = await opts.runner.run(source.name, { ...sourceRequest(state, source), secrets: own, known: knownHashes(state, source) });
     } catch (e) {
-      throw new SyncCliError(redactSecrets(e instanceof SyncError ? e.message : `“${source.name}” was not synced: it could not be read.`, values));
+      throw new SyncCliError(
+        redactSecrets(e instanceof SyncError ? e.message : `“${source.name}” was not synced: it could not be read.`, values)
+      );
     }
     const refused = syncPreflight(state, source, result.records, now, values);
     if (refused) throw say(refused === SECRET_IN_RECORDS ? `${SECRET_IN_RECORDS}.` : refused);
@@ -444,14 +506,27 @@ async function syncSources(dir: string, start: ProjectState, sources: readonly S
       if (got.file && !images.some((f) => f.rel === got.file!.rel)) images.push(got.file);
       assetIds.set(key, got.record.id);
     }
-    const ops: EditOperation[] = [...added.map((asset) => ({ type: 'asset.add', asset }) as EditOperation), ...syncOperations(plan, state, assetIds)];
+    const ops: EditOperation[] = [
+      ...added.map((asset) => ({ type: 'asset.add', asset }) as EditOperation),
+      ...syncOperations(plan, state, assetIds)
+    ];
     try {
-      state = applyOperations(state, ops, { sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance } }).state;
+      state = applyOperations(state, ops, {
+        sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance }
+      }).state;
     } catch (e) {
       throw say((e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, ''));
     }
-    const counts = { created: plan.creates.length, updated: plan.updates.length + plan.republish.length, removed: plan.remove.length, unpublished: plan.unpublish.length, images: added.length };
-    log(`${source.name}: ${counts.created} added, ${counts.updated} updated, ${counts.unpublished} made drafts, ${counts.removed} removed, ${plan.unchanged} unchanged, ${counts.images} new pictures.`);
+    const counts = {
+      created: plan.creates.length,
+      updated: plan.updates.length + plan.republish.length,
+      removed: plan.remove.length,
+      unpublished: plan.unpublish.length,
+      images: added.length
+    };
+    log(
+      `${source.name}: ${counts.created} added, ${counts.updated} updated, ${counts.unpublished} made drafts, ${counts.removed} removed, ${plan.unchanged} unchanged, ${counts.images} new pictures.`
+    );
     out.push({ sourceId: source.id, ...counts });
   }
   // Only the documents a sync changed, as the app writes them: an entry it left alone keeps its file as it is.
@@ -467,21 +542,39 @@ async function syncSources(dir: string, start: ProjectState, sources: readonly S
   const fetchedFiles = new Set(images.map((w) => w.rel));
   const site = (await generatedWrites(dir, start, state, log)).filter((w) => !fetchedFiles.has(w.rel));
   // A picture put back is checked as a fetched one is.
-  if (values.length) for (const w of site) if (w.data instanceof Uint8Array && (holdsSecret(w.rel, values) || pictureHoldsSecret(Buffer.from(w.data), values))) throw new SyncCliError(`Nothing was synced: ${SECRET_IN_RECORDS}.`);
+  if (values.length)
+    for (const w of site)
+      if (w.data instanceof Uint8Array && (holdsSecret(w.rel, values) || pictureHoldsSecret(Buffer.from(w.data), values)))
+        throw new SyncCliError(`Nothing was synced: ${SECRET_IN_RECORDS}.`);
   // The list of generated files last, once every file it lists is in place or gone: a sync cut short and never
   // finished leaves files the manifest does not name, which the app then says, rather than a page nobody claims.
   const manifest = site.filter((w) => w.rel === MANIFEST_PATH);
   const generated = site.filter((w) => w.rel !== MANIFEST_PATH);
-  const writes = [...images, ...generated.filter((w) => w.data instanceof Uint8Array), ...assets, ...docs.filter((d) => d.rel !== 'siteorigin/assets.json'), ...generated.filter((w) => typeof w.data === 'string'), ...removed, ...generated.filter((w) => w.data === null), ...manifest];
-  if (holdsSecret(writes.map((w) => (typeof w.data === 'string' ? w.data : '')).join('\n'), values)) throw new SyncCliError(`Nothing was synced: ${SECRET_IN_RECORDS}.`);
+  const writes = [
+    ...images,
+    ...generated.filter((w) => w.data instanceof Uint8Array),
+    ...assets,
+    ...docs.filter((d) => d.rel !== 'siteorigin/assets.json'),
+    ...generated.filter((w) => typeof w.data === 'string'),
+    ...removed,
+    ...generated.filter((w) => w.data === null),
+    ...manifest
+  ];
+  if (holdsSecret(writes.map((w) => (typeof w.data === 'string' ? w.data : '')).join('\n'), values))
+    throw new SyncCliError(`Nothing was synced: ${SECRET_IN_RECORDS}.`);
   if (writes.length) await commitWrites(dir, writes, (rel) => log(keptNote(rel)));
   for (const line of lines) opts.log?.(line);
   return out;
 }
 
 /** The generated-manifest.json of the project, or why it cannot be read. */
-async function readManifest(dir: string): Promise<{ files: Record<string, string>; pending?: Record<string, string>; [k: string]: unknown }> {
-  const missing = () => new SyncCliError(`${MANIFEST_PATH} is missing or damaged, so the website's pages cannot be written again with the synced entries. Open the project in SiteOrigin Builder and export it again.`);
+async function readManifest(
+  dir: string
+): Promise<{ files: Record<string, string>; pending?: Record<string, string>; [k: string]: unknown }> {
+  const missing = () =>
+    new SyncCliError(
+      `${MANIFEST_PATH} is missing or damaged, so the website's pages cannot be written again with the synced entries. Open the project in SiteOrigin Builder and export it again.`
+    );
   const text = await fs.readFile(await inside(dir, MANIFEST_PATH), 'utf8').catch(() => null);
   let raw: unknown = null;
   try {
@@ -491,7 +584,8 @@ async function readManifest(dir: string): Promise<{ files: Record<string, string
   }
   const hashes = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((h) => typeof h === 'string');
   const m = raw as { files?: unknown; pending?: unknown } | null;
-  if (!m || typeof m !== 'object' || Array.isArray(m) || !hashes(m.files) || (m.pending !== undefined && !hashes(m.pending))) throw missing();
+  if (!m || typeof m !== 'object' || Array.isArray(m) || !hashes(m.files) || (m.pending !== undefined && !hashes(m.pending)))
+    throw missing();
   return m as { files: Record<string, string>; pending?: Record<string, string> };
 }
 
@@ -503,10 +597,18 @@ async function readManifest(dir: string): Promise<{ files: Record<string, string
  * so a build never publishes pages the documents no longer make; one of the author's own where a new file would go is
  * kept, and said.
  */
-async function generatedWrites(dir: string, start: ProjectState, state: ProjectState, log: (line: string) => void): Promise<PlannedWrite[]> {
+async function generatedWrites(
+  dir: string,
+  start: ProjectState,
+  state: ProjectState,
+  log: (line: string) => void
+): Promise<PlannedWrite[]> {
   if (state === start) return [];
   // Made from another theme's components, a page would not be the site's: only a theme this script carries makes one.
-  if (!findTheme(state.site.themeId)) throw new SyncCliError(`The website's pages cannot be written again with the synced entries: this script does not carry the project's theme (${state.site.themeId}), so nothing was synced. Open the project in SiteOrigin Builder and export it again.`);
+  if (!findTheme(state.site.themeId))
+    throw new SyncCliError(
+      `The website's pages cannot be written again with the synced entries: this script does not carry the project's theme (${state.site.themeId}), so nothing was synced. Open the project in SiteOrigin Builder and export it again.`
+    );
   const cache = new GenerationCache();
   const before = generateProject(publishedState(start), { instrument: false }, cache);
   const after = generateProject(publishedState(state), { instrument: false }, cache);
@@ -519,7 +621,10 @@ async function generatedWrites(dir: string, start: ProjectState, state: ProjectS
   let claims = false;
   const listed = (rel: string) => Object.hasOwn(files, rel) || Object.hasOwn(pending, rel);
   const ours = (rel: string, hash: string) => hash === files[rel] || hash === pending[rel];
-  const edited = (rel: string) => new SyncCliError(`${rel} was changed outside SiteOrigin Builder, so nothing was synced: the website's pages would not match the synced entries. Open the project in SiteOrigin Builder and restore it in Project health, or delete it, then sync again.`);
+  const edited = (rel: string) =>
+    new SyncCliError(
+      `${rel} was changed outside SiteOrigin Builder, so nothing was synced: the website's pages would not match the synced entries. Open the project in SiteOrigin Builder and restore it in Project health, or delete it, then sync again.`
+    );
   const writes: PlannedWrite[] = [];
   for (const [rel, text] of changed) {
     const hash = await hashOnDisk(dir, rel);
@@ -527,7 +632,8 @@ async function generatedWrites(dir: string, start: ProjectState, state: ProjectS
       if (hash !== null && !ours(rel, hash)) throw edited(rel);
     } else if (hash !== null) {
       // A file SiteOrigin Builder never wrote is the author's own, as it is in the app. One that only tunes caching gives way unsaid.
-      if (!yieldsToOwnFile(rel)) log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.`);
+      if (!yieldsToOwnFile(rel))
+        log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.`);
       continue;
     }
     // A page with route files of the project's own runs as they say, as the export leaves it (settlePageModules): no module of the app's beside them.
@@ -558,7 +664,10 @@ async function generatedWrites(dir: string, start: ProjectState, state: ProjectS
   const sorted = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).sort());
   const { pending: _pending, ...rest } = manifest;
   void _pending;
-  writes.push({ rel: MANIFEST_PATH, data: toJson({ ...rest, files: sorted(files), ...(Object.keys(pending).length ? { pending: sorted(pending) } : {}) }) });
+  writes.push({
+    rel: MANIFEST_PATH,
+    data: toJson({ ...rest, files: sorted(files), ...(Object.keys(pending).length ? { pending: sorted(pending) } : {}) })
+  });
   return writes;
 }
 
@@ -570,7 +679,10 @@ async function hashOnDisk(dir: string, rel: string): Promise<string | null> {
   if (!isGeneratedPath(rel)) throw new SyncCliError(`A sync never writes ${rel}.`);
   const abs = await inside(dir, rel);
   const st = await lstatAt(realpathSync(dir), abs);
-  if (st instanceof Error) throw new SyncCliError(`${rel} cannot be written (${st.code === 'ENOTDIR' ? 'a file is where one of its folders goes' : st.code}), so nothing was synced.`);
+  if (st instanceof Error)
+    throw new SyncCliError(
+      `${rel} cannot be written (${st.code === 'ENOTDIR' ? 'a file is where one of its folders goes' : st.code}), so nothing was synced.`
+    );
   if (!st) return null;
   if (!st.isFile()) throw new SyncCliError(`${rel} is not a file, so nothing was synced.`);
   return sha(await fs.readFile(abs));
@@ -610,7 +722,8 @@ async function heldLibraryFiles(dir: string, state: ProjectState, writes: readon
   for (const a of Object.values(state.assets.assets)) {
     if (!named.includes(JSON.stringify(a.id))) continue;
     for (const file of [a.file, ...(Array.isArray(a.variants) ? a.variants.map((v) => v?.file) : [])]) {
-      if (typeof file !== 'string' || seen.has(file) || !isLibraryPath(file) || !shown.includes(`/${file.slice('static/'.length)}`)) continue;
+      if (typeof file !== 'string' || seen.has(file) || !isLibraryPath(file) || !shown.includes(`/${file.slice('static/'.length)}`))
+        continue;
       seen.add(file);
       if (await fs.lstat(await inside(dir, file)).catch(() => null)) continue;
       const bytes = await readHeld(dir, file);
@@ -630,7 +743,12 @@ function workerEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 /** A runner that reads each source in a child process of this script, as the app reads each in a worker of its own. */
 export function childRunner(script: string): SyncRunner {
   return createSyncRunner((): SyncHandle => {
-    const child = fork(script, [WORKER_FLAG], { serialization: 'advanced', env: workerEnv(process.env), execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+    const child = fork(script, [WORKER_FLAG], {
+      serialization: 'advanced',
+      env: workerEnv(process.env),
+      execArgv: [],
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc']
+    });
     return {
       postMessage: (m: SyncRequest) => void child.send(m),
       on: (event: string, listener: (...a: never[]) => void) => child.on(event, listener as (...a: unknown[]) => void),
@@ -675,7 +793,9 @@ const SYNC_THEME_NOTE = 'Generated by SiteOrigin Builder. Do not edit: exporting
  * that name is theirs, and no theme), or why it cannot be read.
  */
 export async function readSyncTheme(dir: string): Promise<ThemePack | undefined> {
-  const text = await fs.readFile(join(dir, 'scripts', SYNC_THEME_FILE), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : ''));
+  const text = await fs
+    .readFile(join(dir, 'scripts', SYNC_THEME_FILE), 'utf8')
+    .catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : ''));
   if (text === null) return undefined;
   let raw: { note?: unknown; theme?: Partial<ThemePack> } | null = null;
   try {
@@ -686,7 +806,18 @@ export async function readSyncTheme(dir: string): Promise<ThemePack | undefined>
   // Known as this app's by its note, as the export knows it (writeSyncTheme): anything else there is the author's.
   if (raw?.note !== SYNC_THEME_NOTE) return undefined;
   const t = raw.theme;
-  if (!t || typeof t.id !== 'string' || typeof t.name !== 'string' || typeof t.baseCss !== 'string' || !Array.isArray(t.tokens) || !Array.isArray(t.components) || !Array.isArray(t.fonts)) throw new SyncCliError(`scripts/${SYNC_THEME_FILE} is damaged, so nothing was synced. Export the project from SiteOrigin Builder again.`);
+  if (
+    !t ||
+    typeof t.id !== 'string' ||
+    typeof t.name !== 'string' ||
+    typeof t.baseCss !== 'string' ||
+    !Array.isArray(t.tokens) ||
+    !Array.isArray(t.components) ||
+    !Array.isArray(t.fonts)
+  )
+    throw new SyncCliError(
+      `scripts/${SYNC_THEME_FILE} is damaged, so nothing was synced. Export the project from SiteOrigin Builder again.`
+    );
   return t as ThemePack;
 }
 

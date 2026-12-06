@@ -34,7 +34,11 @@ describe.skipIf(!browserInstalled)('chat log and its scrollbar, in a browser', (
 
   beforeAll(async () => {
     // Headless Chromium hides scrollbars by default; the always-shown case needs one with its gutter.
-    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath(), ignoreDefaultArgs: ['--hide-scrollbars'] });
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: chromium.executablePath(),
+      ignoreDefaultArgs: ['--hide-scrollbars']
+    });
   });
   afterAll(async () => {
     await browser?.close();

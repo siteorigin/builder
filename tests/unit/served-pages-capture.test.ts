@@ -52,7 +52,9 @@ const framed = (url: () => string) => async (page: Page) => {
   // The parent is on the relay's own origin, as the viewer is, so the preview's cookie is first-party to the frame.
   await page.goto(`${origin}/_viewer/viewer.css`);
   const answered = page.waitForResponse((r) => r.url() === url());
-  await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%;background:#fff}</style><iframe src="${url()}"></iframe>`);
+  await page.setContent(
+    `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%;background:#fff}</style><iframe src="${url()}"></iframe>`
+  );
   const answer = await answered;
   const frame = page.frames().find((f) => f !== page.mainFrame())!;
   await frame.waitForLoadState('load');
@@ -79,10 +81,25 @@ const scenes = (): Scene[] => [
   { name: 'relay-not-found', status: 404, open: visit(() => `${origin}/s/not-a-room`) },
   { name: 'relay-page-not-found', status: 404, open: visit(() => `${origin}/`) },
   { name: 'preview-private', status: 401, open: visit(() => `${preview}/`) },
-  { name: 'preview-host-away', status: 503, cookie: () => ({ url: away.preview, cookie: away.cookie }), open: visit(() => `${away.preview}/`) },
-  { name: 'preview-session-ended', status: 404, cookie: () => ({ url: ended.preview, cookie: ended.cookie }), open: visit(() => `${ended.preview}/`) },
+  {
+    name: 'preview-host-away',
+    status: 503,
+    cookie: () => ({ url: away.preview, cookie: away.cookie }),
+    open: visit(() => `${away.preview}/`)
+  },
+  {
+    name: 'preview-session-ended',
+    status: 404,
+    cookie: () => ({ url: ended.preview, cookie: ended.cookie }),
+    open: visit(() => `${ended.preview}/`)
+  },
   { name: 'preview-refused-frame', status: 401, open: framed(() => `${preview}/`) },
-  { name: 'preview-host-away-frame', status: 503, cookie: () => ({ url: away.preview, cookie: away.cookie }), open: framed(() => `${away.preview}/`) },
+  {
+    name: 'preview-host-away-frame',
+    status: 503,
+    cookie: () => ({ url: away.preview, cookie: away.cookie }),
+    open: framed(() => `${away.preview}/`)
+  },
   { name: 'export-moved', status: 410, open: visit(() => movedUrl) },
   { name: 'export-missing', status: 404, open: visit(() => `${exportUrl}pricing/`) },
   { name: 'export-no-home', status: 404, open: visit(() => emptyUrl) },

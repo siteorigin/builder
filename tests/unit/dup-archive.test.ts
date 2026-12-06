@@ -51,7 +51,13 @@ describe('reading a DupArchive', () => {
     expect(isDupArchive(Buffer.from('<A><B>'))).toBe(false);
   });
 
-  for (const o of [{}, { version: '4.0.0' }, { compress: false }, { version: '4.0.0', compress: false }, { version: '1.0.0' }] as DafOptions[]) {
+  for (const o of [
+    {},
+    { version: '4.0.0' },
+    { compress: false },
+    { version: '4.0.0', compress: false },
+    { version: '1.0.0' }
+  ] as DafOptions[]) {
     it(`lists and reads every file, empty and in many globs, in version ${o.version ?? '5.0.1'}${o.compress === false ? ', stored' : ''}`, async () => {
       // Globs of 64 KB: the large file is in five.
       const bytes = dupArchive(FILES, { ...o, globSize: 64 * 1024 });
@@ -59,7 +65,13 @@ describe('reading a DupArchive', () => {
       try {
         const files = archive.members.filter((m) => !m.directory).map((m) => m.path);
         expect(files).toEqual([...(o.version && o.version < '5' ? [] : ['__dup__archive__index.json']), ...FILES.map((f) => f.name)]);
-        expect(archive.members.filter((m) => m.directory).map((m) => m.path)).toEqual(['dup-installer', 'wp-content', 'wp-content/uploads', 'wp-content/uploads/2026', 'wp-content/uploads/2026/03']);
+        expect(archive.members.filter((m) => m.directory).map((m) => m.path)).toEqual([
+          'dup-installer',
+          'wp-content',
+          'wp-content/uploads',
+          'wp-content/uploads/2026',
+          'wp-content/uploads/2026/03'
+        ]);
         const big = archive.get('wp-content/uploads/2026/03/big.jpg')!;
         expect(big).toMatchObject({ size: BIG.length, method: o.compress === false ? 0 : 8, encrypted: null, directory: false });
         for (const f of FILES) expect(await text(archive, f.name), f.name).toEqual(f.data);
@@ -73,7 +85,15 @@ describe('reading a DupArchive', () => {
   it('finds its members by their headers, passing over every glob unread', async () => {
     // A file of 8 MB in 1 MB globs, stored: indexing reads its headers, not the 8 MB between them.
     const large = randomBytes(8 * 1024 ** 2);
-    const src = source(dupArchive([{ name: 'wp-content/uploads/large.bin', data: large }, { name: 'dup-installer/archive.txt', data: Buffer.from('{}') }], { compress: false }));
+    const src = source(
+      dupArchive(
+        [
+          { name: 'wp-content/uploads/large.bin', data: large },
+          { name: 'dup-installer/archive.txt', data: Buffer.from('{}') }
+        ],
+        { compress: false }
+      )
+    );
     const archive = await readDupArchive(src);
     expect(src.bytesRead).toBeLessThan(3 * 1024 ** 2);
     expect(archive.get('wp-content/uploads/large.bin')?.compressedSize).toBe(large.length);
@@ -83,7 +103,13 @@ describe('reading a DupArchive', () => {
   });
 
   it('says how far indexing has got, only ever forward, to the end of the archive', async () => {
-    const bytes = dupArchive([{ name: 'a.bin', data: randomBytes(3 * 1024 ** 2) }, { name: 'b.txt', data: Buffer.from('b') }], { compress: false });
+    const bytes = dupArchive(
+      [
+        { name: 'a.bin', data: randomBytes(3 * 1024 ** 2) },
+        { name: 'b.txt', data: Buffer.from('b') }
+      ],
+      { compress: false }
+    );
     const seen: Array<[number, number]> = [];
     const archive = await readDupArchive(source(bytes), { onIndex: (done, total) => seen.push([done, total]) });
     await archive.close();
@@ -110,7 +136,12 @@ describe('reading a DupArchive', () => {
         (g: { stored: Buffer }[]) => void (g[1].stored = Buffer.concat([g[1].stored, Buffer.from('junk')]))
       ]) {
         for (const compress of [true, false]) {
-          const bytes = dupArchive(FILES, { version, compress, globSize: 64 * 1024, damage: (path, globs) => path.endsWith('big.jpg') && damage(globs as never) });
+          const bytes = dupArchive(FILES, {
+            version,
+            compress,
+            globSize: 64 * 1024,
+            damage: (path, globs) => path.endsWith('big.jpg') && damage(globs as never)
+          });
           // A glob that holds less than its file needs makes its file's globs end short of it: the next header is a glob's bytes.
           const archive = await open(bytes).catch((e: Error) => e);
           if (archive instanceof Error) {
@@ -118,7 +149,9 @@ describe('reading a DupArchive', () => {
             continue;
           }
           try {
-            await expect(text(archive, 'wp-content/uploads/2026/03/big.jpg')).rejects.toThrow('"wp-content/uploads/2026/03/big.jpg" in the backup is damaged, so it could not be read. Download or copy the backup again, then try again.');
+            await expect(text(archive, 'wp-content/uploads/2026/03/big.jpg')).rejects.toThrow(
+              '"wp-content/uploads/2026/03/big.jpg" in the backup is damaged, so it could not be read. Download or copy the backup again, then try again.'
+            );
             // Every other file reads as it is.
             expect(await text(archive, 'index.php')).toEqual(FILES[0].data);
           } finally {
@@ -174,7 +207,10 @@ describe('reading a DupArchive', () => {
     expect(await text(unhashed, 'index.php')).toEqual(FILES[0].data);
     await unhashed.close();
     // A hash that is neither is not one Duplicator writes.
-    for (const hash of ['', 'not-a-hash', '0'.repeat(16)]) await expect(open(dupArchive(FILES, { fileHash: (p) => (p === 'index.php' ? hash : undefined) })), hash).rejects.toThrow(/^That backup is damaged or incomplete/);
+    for (const hash of ['', 'not-a-hash', '0'.repeat(16)])
+      await expect(open(dupArchive(FILES, { fileHash: (p) => (p === 'index.php' ? hash : undefined) })), hash).rejects.toThrow(
+        /^That backup is damaged or incomplete/
+      );
   });
 
   it('refuses an archive protected by a password before indexing it, opened without its password', async () => {
@@ -184,13 +220,25 @@ describe('reading a DupArchive', () => {
     // Its header alone was read.
     expect(src.bytesRead).toBeLessThan(64 * 1024 + 1);
     // By its password's hash alone, its flags saying nothing of it.
-    const hashOnly = Buffer.from(dupArchive(FILES, { password: PASSWORD }).toString('latin1').replace('<X>\u0003\u0000</X>', '<X>\u0001\u0000</X>'), 'latin1');
+    const hashOnly = Buffer.from(
+      dupArchive(FILES, { password: PASSWORD }).toString('latin1').replace('<X>\u0003\u0000</X>', '<X>\u0001\u0000</X>'),
+      'latin1'
+    );
     await expect(open(hashOnly)).rejects.toBeInstanceOf(DupArchiveLocked);
     // Encrypted by its flags alone, with no hash to tell its password, or with a hash Duplicator never writes: damaged.
-    const flagged = Buffer.from(dupArchive(FILES).toString('latin1').replace('<X>\u0001\u0000</X><P></P>', '<X>\u0003\u0000</X><P></P>'), 'latin1');
-    for (const o of [{ passwordHash: '$6$rounds=50000$salt$hash' }, { passwordHash: shaCrypt(PASSWORD, 'abcdefghijklmnop', 1000) }, { passwordHash: shaCrypt(PASSWORD, 'abcdefgh', 50000) }]) {
+    const flagged = Buffer.from(
+      dupArchive(FILES).toString('latin1').replace('<X>\u0001\u0000</X><P></P>', '<X>\u0003\u0000</X><P></P>'),
+      'latin1'
+    );
+    for (const o of [
+      { passwordHash: '$6$rounds=50000$salt$hash' },
+      { passwordHash: shaCrypt(PASSWORD, 'abcdefghijklmnop', 1000) },
+      { passwordHash: shaCrypt(PASSWORD, 'abcdefgh', 50000) }
+    ]) {
       await expect(open(dupArchive(FILES, o)), o.passwordHash).rejects.toThrow(/^That backup is damaged or incomplete/);
-      await expect(readDupArchive(source(dupArchive(FILES, o)), { password: PASSWORD })).rejects.toThrow(/^That backup is damaged or incomplete/);
+      await expect(readDupArchive(source(dupArchive(FILES, o)), { password: PASSWORD })).rejects.toThrow(
+        /^That backup is damaged or incomplete/
+      );
     }
     await expect(open(flagged)).rejects.toThrow(/^That backup is damaged or incomplete/);
     // Import tells which from the header alone.
@@ -227,10 +275,14 @@ describe('reading a DupArchive', () => {
     await expect(readDupArchive(source(bytes), { password: 'wrong', locate: true })).rejects.toBeInstanceOf(ArchivePasswordWrong);
     await expect(readDupArchive(source(bytes), { locate: true })).rejects.toBeInstanceOf(DupArchiveLocked);
     // A digest whose last character carries more than its two bits is no hash crypt() makes: damaged, not locked.
-    const impossible = Buffer.from(bytes.toString('latin1').replace(/(\$6\$rounds=50000\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{85})[./0-9A-Za-z]/, '$1x'), 'latin1');
+    const impossible = Buffer.from(
+      bytes.toString('latin1').replace(/(\$6\$rounds=50000\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{85})[./0-9A-Za-z]/, '$1x'),
+      'latin1'
+    );
     expect(impossible.equals(bytes)).toBe(false);
     expect(await dupArchiveHeader(impossible)).toBe('damaged');
-    for (const password of [PASSWORD, undefined]) await expect(readDupArchive(source(impossible), { password })).rejects.toThrow(/^That backup is damaged or incomplete/);
+    for (const password of [PASSWORD, undefined])
+      await expect(readDupArchive(source(impossible), { password })).rejects.toThrow(/^That backup is damaged or incomplete/);
     // Nothing it says carries the password tried.
     const said = await readDupArchive(source(bytes), { password: 'Sentinel-Wrong-✓' }).catch((e: Error) => e);
     expect(said).toBeInstanceOf(ArchivePasswordWrong);
@@ -242,7 +294,8 @@ describe('reading a DupArchive', () => {
     await expect(readDupArchive(source(garbled))).rejects.toBeInstanceOf(DupArchiveLocked);
     // A header that doesn't end as one is damaged, whatever password is given.
     const unended = Buffer.from(bytes.toString('latin1').replace('</A>', '</B>'), 'latin1');
-    for (const password of [PASSWORD, 'wrong', undefined]) await expect(readDupArchive(source(unended), { password })).rejects.toThrow(/^That backup is damaged or incomplete/);
+    for (const password of [PASSWORD, 'wrong', undefined])
+      await expect(readDupArchive(source(unended), { password })).rejects.toThrow(/^That backup is damaged or incomplete/);
   });
 
   it('finds a file of a protected archive where a review found it, and reads it with the password', async () => {
@@ -282,8 +335,13 @@ describe('reading a DupArchive', () => {
     ] as const) {
       // The whole file's hash left out, so only the glob's own tells.
       const fileHash = (p: string) => (p === 'wp-content/uploads/2026/03/big.jpg' ? '0'.repeat(32) : undefined);
-      const archive = await readDupArchive(source(dupArchive(FILES, { password: PASSWORD, globSize: 64 * 1024, compress, damage, fileHash })), { password: PASSWORD });
-      await expect(text(archive, 'wp-content/uploads/2026/03/big.jpg')).rejects.toThrow(/^"wp-content\/uploads\/2026\/03\/big\.jpg" in the backup is damaged/);
+      const archive = await readDupArchive(
+        source(dupArchive(FILES, { password: PASSWORD, globSize: 64 * 1024, compress, damage, fileHash })),
+        { password: PASSWORD }
+      );
+      await expect(text(archive, 'wp-content/uploads/2026/03/big.jpg')).rejects.toThrow(
+        /^"wp-content\/uploads\/2026\/03\/big\.jpg" in the backup is damaged/
+      );
       expect(await text(archive, 'index.php')).toEqual(FILES[0].data);
       await archive.close();
     }
@@ -291,7 +349,9 @@ describe('reading a DupArchive', () => {
     const short = (path: string, globs: Array<{ stored: Buffer }>) => {
       if (path === 'index.php') globs[0].stored = globs[0].stored.subarray(0, globs[0].stored.length - 1);
     };
-    await expect(readDupArchive(source(dupArchive(FILES, { password: PASSWORD, compress: false, damage: short })), { password: PASSWORD })).rejects.toThrow(/^That backup is damaged or incomplete/);
+    await expect(
+      readDupArchive(source(dupArchive(FILES, { password: PASSWORD, compress: false, damage: short })), { password: PASSWORD })
+    ).rejects.toThrow(/^That backup is damaged or incomplete/);
   });
 
   it('refuses one that is cut short, has a header that is not one, or a name that can’t be used', async () => {
@@ -303,12 +363,30 @@ describe('reading a DupArchive', () => {
       [Buffer.concat([whole, Buffer.from('<Q>')]), /^That backup is damaged or incomplete/],
       [Buffer.from(latin.replace('<V>5.0.1</V>', '<V>five</V>'), 'latin1'), /^That backup is damaged or incomplete/],
       [Buffer.from(latin.replace('<FS>28</FS>', '<FS>-1</FS>'), 'latin1'), /^That backup is damaged or incomplete/],
-      [Buffer.from(latin.replace('<RPL>9</RPL><RP>index.php', '<RPL>9</RPL><RP>../ab.php'), 'latin1'), /^That backup contains a file that would be saved outside its folder/],
+      [
+        Buffer.from(latin.replace('<RPL>9</RPL><RP>index.php', '<RPL>9</RPL><RP>../ab.php'), 'latin1'),
+        /^That backup contains a file that would be saved outside its folder/
+      ],
       [dupArchive([...FILES, { name: 'INDEX.php', data: Buffer.from('x') }]), /^That backup contains two files named "INDEX.php"/],
       // A glob said to hold far more than Duplicator's ever do, which reading would have to hold whole.
-      [Buffer.from(dupArchive([{ name: 'a.txt', data: Buffer.from('abc') }]).toString('latin1').replace('<FS>3</FS>', '<FS>104857600</FS>').replace('<OS>3</OS>', '<OS>104857600</OS>'), 'latin1'), /^That backup is damaged or incomplete/],
+      [
+        Buffer.from(
+          dupArchive([{ name: 'a.txt', data: Buffer.from('abc') }])
+            .toString('latin1')
+            .replace('<FS>3</FS>', '<FS>104857600</FS>')
+            .replace('<OS>3</OS>', '<OS>104857600</OS>'),
+          'latin1'
+        ),
+        /^That backup is damaged or incomplete/
+      ],
       // A glob kept as it is that stores other than it holds.
-      [dupArchive([{ name: 'a.txt', data: Buffer.from('abcdef') }], { compress: false, damage: (_p, globs) => void (globs[0].stored = globs[0].stored.subarray(0, 5)) }), /^That backup is damaged or incomplete/],
+      [
+        dupArchive([{ name: 'a.txt', data: Buffer.from('abcdef') }], {
+          compress: false,
+          damage: (_p, globs) => void (globs[0].stored = globs[0].stored.subarray(0, 5))
+        }),
+        /^That backup is damaged or incomplete/
+      ],
       // A field that never ends within the length Duplicator's own reader allows.
       [Buffer.from(latin.replace('<MT>1764583200</MT>', `<MT>${'1'.repeat(2000)}</MT>`), 'latin1'), /^That backup is damaged or incomplete/]
     ];
@@ -335,7 +413,9 @@ describe('reading a DupArchive', () => {
     expect(() => archive.open(big)).toThrow('That backup has been closed.');
     // A read too large for the caller is refused before anything is read.
     const again = await open(dupArchive(FILES));
-    expect(() => again.open(again.get('wp-content/uploads/2026/03/big.jpg')!, { maxBytes: 1024 })).toThrow('"wp-content/uploads/2026/03/big.jpg" in the backup is too large to read here.');
+    expect(() => again.open(again.get('wp-content/uploads/2026/03/big.jpg')!, { maxBytes: 1024 })).toThrow(
+      '"wp-content/uploads/2026/03/big.jpg" in the backup is too large to read here.'
+    );
     await again.close();
   });
 

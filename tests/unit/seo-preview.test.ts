@@ -10,7 +10,14 @@ import { createSeoResolver } from '@generator/seo-metadata';
 import { documentGraph } from '@generator/structured-data';
 import { generateEntry, generatePage } from '@generator/index';
 import { publishedState } from '@engine/published-state';
-import { lengthMeter, previewDocument, resultDate, resultNoun, structuredPreview, withTypedSeo } from '../../src/renderer/src/lib/seo-preview';
+import {
+  lengthMeter,
+  previewDocument,
+  resultDate,
+  resultNoun,
+  structuredPreview,
+  withTypedSeo
+} from '../../src/renderer/src/lib/seo-preview';
 import { copy, run, seoSite } from './fixtures/seo-site';
 
 const PAGE: SeoSubject = { kind: 'page', pageId: 'pg_services' };
@@ -42,8 +49,15 @@ describe('withTypedSeo', () => {
 
   it('trims a post’s typed text, as its fields save it, and never makes up a document the project does not have', () => {
     const { state } = seoSite();
-    const typed = withTypedSeo(state, POST, { title: '  Spring at the wheel  ', description: '   ', canonical: 'https://elsewhere.example/spring/' });
-    expect(typed.collections.posts.entries.en_spring.seo).toEqual({ title: 'Spring at the wheel', canonical: 'https://elsewhere.example/spring/' });
+    const typed = withTypedSeo(state, POST, {
+      title: '  Spring at the wheel  ',
+      description: '   ',
+      canonical: 'https://elsewhere.example/spring/'
+    });
+    expect(typed.collections.posts.entries.en_spring.seo).toEqual({
+      title: 'Spring at the wheel',
+      canonical: 'https://elsewhere.example/spring/'
+    });
     expect(withTypedSeo(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_gone' }, { title: 'x' })).toBe(state);
     expect(withTypedSeo(state, { kind: 'page', pageId: 'pg_gone' }, { title: 'x' })).toBe(state);
   });
@@ -135,7 +149,9 @@ describe('previewDocument', () => {
     expect(noUrl.address).toEqual({ host: null, trail: ['services'] });
     expect(noUrl.card.host).toBeUndefined();
     expect(noUrl.card.addressNote).toMatch(/no usable public URL.*page or image addresses/);
-    expect(preview(withTypedSeo(bare, PAGE, { canonical: 'https://journal.example/services/' }), PAGE).card.addressNote).toMatch(/writes no image address/);
+    expect(preview(withTypedSeo(bare, PAGE, { canonical: 'https://journal.example/services/' }), PAGE).card.addressNote).toMatch(
+      /writes no image address/
+    );
   });
 
   it('is nothing for a document the project does not have', () => {
@@ -164,19 +180,25 @@ describe('lengthMeter', () => {
     expect(lengthMeter('description', own).label).toBe('41 characters · aim for 50–160');
     expect(lengthMeter('description', preview(state, POST)).label).toMatch(new RegExp(`^Default · ${excerpt.length} characters · `));
     const noExcerpt = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: null });
-    expect(lengthMeter('description', preview(noExcerpt, POST)).label).toMatch(new RegExp(`^Default · ${state.site.description.length} characters · `));
+    expect(lengthMeter('description', preview(noExcerpt, POST)).label).toMatch(
+      new RegExp(`^Default · ${state.site.description.length} characters · `)
+    );
   });
 
   it('says where a results page likely cuts text short, without refusing it', () => {
     const { state } = seoSite();
-    const long = preview(withTypedSeo(state, PAGE, { title: 'Weekly wheel classes, private lessons and commissioned tableware · Riverside Studio' }), PAGE);
+    const long = preview(
+      withTypedSeo(state, PAGE, { title: 'Weekly wheel classes, private lessons and commissioned tableware · Riverside Studio' }),
+      PAGE
+    );
     const t = lengthMeter('title', long);
     expect(t.tone).toBe('cut');
     expect(t.cutOn).toEqual(['desktop', 'mobile']);
     expect(t.label).toMatch(/ · too long$/);
     expect(t.fill).toBe(1);
     // Wide enough for a computer’s two lines but past a phone’s.
-    const description = 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing, and every student leaves with a set of bowls and cups.';
+    const description =
+      'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing, and every student leaves with a set of bowls and cups.';
     const d = lengthMeter('description', preview(withTypedSeo(state, PAGE, { description }), PAGE));
     expect(d).toMatchObject({ tone: 'cut', cutOn: ['mobile'] });
     expect(d.label).toBe(`${description.length} characters · cut on phones`);
@@ -184,15 +206,23 @@ describe('lengthMeter', () => {
 
   it('says a short title is short, and what an empty description means', () => {
     const { state } = seoSite();
-    expect(lengthMeter('title', preview(withTypedSeo(state, PAGE, { title: 'Classes' }), PAGE))).toMatchObject({ tone: 'short', label: '7 characters · aim for 15–60' });
+    expect(lengthMeter('title', preview(withTypedSeo(state, PAGE, { title: 'Classes' }), PAGE))).toMatchObject({
+      tone: 'short',
+      label: '7 characters · aim for 15–60'
+    });
     const bare = copy(state);
     bare.site.description = '';
-    expect(lengthMeter('description', preview(withTypedSeo(bare, PAGE, { description: '' }), PAGE))).toMatchObject({ tone: 'none', chars: 0, cutOn: [] });
+    expect(lengthMeter('description', preview(withTypedSeo(bare, PAGE, { description: '' }), PAGE))).toMatchObject({
+      tone: 'none',
+      chars: 0,
+      cutOn: []
+    });
   });
 
   it('gives Japanese text a range that fits a phone, measured as wide as it shows (#2214)', () => {
     const { state } = seoSite();
-    const meter = (kind: 'title' | 'description', text: string) => lengthMeter(kind, preview(withTypedSeo(state, PAGE, { [kind]: text }), PAGE));
+    const meter = (kind: 'title' | 'description', text: string) =>
+      lengthMeter(kind, preview(withTypedSeo(state, PAGE, { [kind]: text }), PAGE));
     // 48 full-width letters fill a phone's description (680px at 14px) without being cut, and say enough.
     expect(meter('description', 'あ'.repeat(48))).toMatchObject({ tone: 'good', cutOn: [], label: '48 characters · fits everywhere' });
     expect(meter('description', 'あ'.repeat(49))).toMatchObject({ tone: 'cut', cutOn: ['mobile'] });
@@ -225,22 +255,36 @@ describe('structuredPreview', () => {
     expect(s.graph.kind).toBe('graph');
     expect(JSON.parse((s.graph as { json: string }).json)).toEqual(documentGraph(publishedState(state), PAGE));
     expect(webpage(graphOf(state, PAGE))).toMatchObject({ url: SERVICES, name: 'Classes and commissions · Riverside Studio' });
-    expect(Object.fromEntries(s.status.map((l) => [l.id, l.on]))).toEqual({ canonical: true, search: true, sitemap: true, structured: true, llms: true, siteSearch: true });
+    expect(Object.fromEntries(s.status.map((l) => [l.id, l.on]))).toEqual({
+      canonical: true,
+      search: true,
+      sitemap: true,
+      structured: true,
+      llms: true,
+      siteSearch: true
+    });
     expect(s.status.find((l) => l.id === 'canonical')!.value).toBe(SERVICES);
   });
 
   it('shows a post’s graph with typed text in it before it is saved', () => {
     const { state } = seoSite();
-    const node = webpage(graphOf(withTypedSeo(state, POST, { title: 'Throwing pots this spring', description: 'Six weeks at the wheel.' }), POST));
+    const node = webpage(
+      graphOf(withTypedSeo(state, POST, { title: 'Throwing pots this spring', description: 'Six weeks at the wheel.' }), POST)
+    );
     expect(node).toMatchObject({ url: SPRING, name: 'Throwing pots this spring', description: 'Six weeks at the wheel.' });
     expect(structuredPreview(state, POST)!.status.find((l) => l.id === 'siteSearch')).toMatchObject({ on: true, value: 'May find it' });
     const hidden = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', searchHidden: true });
-    expect(structuredPreview(hidden, POST)!.status.find((l) => l.id === 'siteSearch')).toMatchObject({ on: false, value: 'Hidden from site search' });
+    expect(structuredPreview(hidden, POST)!.status.find((l) => l.id === 'siteSearch')).toMatchObject({
+      on: false,
+      value: 'Hidden from site search'
+    });
   });
 
   it('follows the post’s sharing image and the site’s publisher', () => {
     const { state } = seoSite();
-    const pictured = webpage(graphOf(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: 'img_bowls' }), POST));
+    const pictured = webpage(
+      graphOf(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', socialImage: 'img_bowls' }), POST)
+    );
     expect((pictured.primaryImageOfPage as { url: string }).url).toMatch(/img_bowls/);
     const person = graphOf(run(state, { type: 'site.update', identity: { kind: 'Person', name: 'Ana Ribeiro' } }), POST);
     const publisher = person['@graph'].find((n) => n['@type'] === 'Person')!;
@@ -258,8 +302,14 @@ describe('structuredPreview', () => {
     expect(on.llms).toMatchObject({ on: false, value: 'No: its canonical URL names another address, so this copy is left out' });
     expect(s.graph.kind).toBe('graph');
     // Without a public URL of its own, the override still names another address.
-    const bare = structuredPreview(withTypedSeo(run(state, { type: 'site.update', baseUrl: '' }), POST, { canonical: 'https://journal.example/spring/' }), POST)!;
-    expect(bare.status.find((l) => l.id === 'canonical')).toMatchObject({ on: false, value: 'https://journal.example/spring/ (another address)' });
+    const bare = structuredPreview(
+      withTypedSeo(run(state, { type: 'site.update', baseUrl: '' }), POST, { canonical: 'https://journal.example/spring/' }),
+      POST
+    )!;
+    expect(bare.status.find((l) => l.id === 'canonical')).toMatchObject({
+      on: false,
+      value: 'https://journal.example/spring/ (another address)'
+    });
   });
 
   it('says why a draft, a hidden page or a site without a public URL carries none', () => {
@@ -267,14 +317,26 @@ describe('structuredPreview', () => {
     const draft = structuredPreview(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }), POST)!;
     expect(draft.graph).toMatchObject({ kind: 'none', reason: expect.stringMatching(/^Drafts carry no structured data/) });
     expect((draft.graph as { reason: string }).reason).toMatch(/Once the post is published, its page carries/);
-    const hiddenDraft = structuredPreview(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true, noindex: true }), POST)!;
+    const hiddenDraft = structuredPreview(
+      run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true, noindex: true }),
+      POST
+    )!;
     expect((hiddenDraft.graph as { reason: string }).reason).toMatch(/still hidden from search engines, so it carries none then either/);
-    const bareDraft = structuredPreview(run(state, { type: 'site.update', baseUrl: '' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }), POST)!;
+    const bareDraft = structuredPreview(
+      run(state, { type: 'site.update', baseUrl: '' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true }),
+      POST
+    )!;
     expect((bareDraft.graph as { reason: string }).reason).toMatch(/published and the site has a public URL/);
     expect(draft.status.find((l) => l.id === 'search')!.value).toMatch(/^Not while it is a draft/);
     const hidden = structuredPreview(run(state, { type: 'page.update', pageId: 'pg_services', noindex: true }), PAGE)!;
     expect(hidden.graph).toMatchObject({ kind: 'none', reason: expect.stringMatching(/hidden from search engines/) });
-    expect(Object.fromEntries(hidden.status.map((l) => [l.id, l.on]))).toMatchObject({ search: false, sitemap: false, structured: false, llms: false, siteSearch: true });
+    expect(Object.fromEntries(hidden.status.map((l) => [l.id, l.on]))).toMatchObject({
+      search: false,
+      sitemap: false,
+      structured: false,
+      llms: false,
+      siteSearch: true
+    });
     const bare = structuredPreview(run(state, { type: 'site.update', baseUrl: '' }), PAGE)!;
     expect(bare.graph).toMatchObject({ kind: 'none', reason: expect.stringMatching(/until the site has one\.$/) });
     expect(bare.status.find((l) => l.id === 'canonical')).toMatchObject({ on: false, value: 'None: the site has no public URL' });

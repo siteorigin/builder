@@ -39,22 +39,48 @@ describe('destinations for a deleted entry', () => {
   });
 
   it('offers published pages, and leaves out drafts', () => {
-    const s = run(site(), { type: 'page.create', pageId: 'pg_open', title: 'Open', route: '/open/' }, { type: 'page.create', pageId: 'pg_later', title: 'Later', route: '/later/' }, { type: 'page.update', pageId: 'pg_later', draft: true });
+    const s = run(
+      site(),
+      { type: 'page.create', pageId: 'pg_open', title: 'Open', route: '/open/' },
+      { type: 'page.create', pageId: 'pg_later', title: 'Later', route: '/later/' },
+      { type: 'page.update', pageId: 'pg_later', draft: true }
+    );
     const offered = deleteDestinations(s, target).pages.map((p) => p.value);
     expect(offered).toContain('page:pg_open');
     expect(offered).not.toContain('page:pg_later');
   });
 
   it('turns away a chosen entry whose pages have since been turned off', () => {
-    const s = run(site(), { type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', pages: { detail: true, archive: false }, route: '/projects/' }, { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Town hall', draft: false });
+    const s = run(
+      site(),
+      {
+        type: 'collection.create',
+        collectionId: 'projects',
+        name: 'Projects',
+        kind: 'structured',
+        pages: { detail: true, archive: false },
+        route: '/projects/'
+      },
+      { type: 'entry.create', collectionId: 'projects', entryId: 'en_hall', title: 'Town hall', draft: false }
+    );
     expect(isDeleteDestination(s, target, 'entry:en_hall')).toBe(true);
-    expect(isDeleteDestination(run(s, { type: 'collection.update', collectionId: 'projects', pages: { detail: false, archive: false } }), target, 'entry:en_hall')).toBe(false);
+    expect(
+      isDeleteDestination(
+        run(s, { type: 'collection.update', collectionId: 'projects', pages: { detail: false, archive: false } }),
+        target,
+        'entry:en_hall'
+      )
+    ).toBe(false);
   });
 
   it('offers a sibling with no page only while reference fields need one of the collection', () => {
     const off = run(site(), { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } });
     expect(entries(off)).toEqual([]);
-    const referenced = run(off, { type: 'collection.update', collectionId: 'posts', fields: { next: { type: 'reference', label: 'Next', collection: 'posts' } } }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', values: { next: 'en_winter' } });
+    const referenced = run(
+      off,
+      { type: 'collection.update', collectionId: 'posts', fields: { next: { type: 'reference', label: 'Next', collection: 'posts' } } },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', values: { next: 'en_winter' } }
+    );
     expect(entries(referenced)).toEqual([[referenced.collections.posts.settings.name, ['entry:en_spring']]]);
   });
 });

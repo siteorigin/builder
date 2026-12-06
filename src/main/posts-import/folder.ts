@@ -23,7 +23,19 @@ import { readFrontmatter, type FrontValue, type Frontmatter } from './markdown';
 import { MediaTable, segmentsWithin } from './media';
 import { isInsideRoot, readContained } from './files';
 import { folderLookup } from './pictures';
-import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_BATCH, importedFolderId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePost, type SourceTerm } from './source';
+import {
+  MAX_EXPORT_BYTES,
+  MAX_IMPORT_POSTS,
+  MAX_MARKDOWN_FILE_BYTES,
+  POSTS_PER_BATCH,
+  importedFolderId,
+  overLimit,
+  type KnownPosts,
+  type ParsedSource,
+  type ReportProgress,
+  type SourcePost,
+  type SourceTerm
+} from './source';
 import { linkNotes, pageLink, postLink, reportNotes, splitHref } from './notes';
 import { readTemplates, templateNotes } from './templates';
 
@@ -71,9 +83,17 @@ interface Found {
  * folder chosen is a site's, its posts are read from the first of these that has any, so its pages (`index.md`,
  * `about.md`) are not taken for posts and a picture addressed from the site's root (`/assets/cover.jpg`) is found there.
  */
-const POST_FOLDERS = [['_posts'], ['content', 'posts'], ['content', 'post'], ['content', 'blog'], ['src', 'content', 'blog'], ['src', 'content', 'posts']];
+const POST_FOLDERS = [
+  ['_posts'],
+  ['content', 'posts'],
+  ['content', 'post'],
+  ['content', 'blog'],
+  ['src', 'content', 'blog'],
+  ['src', 'content', 'posts']
+];
 /** The settings file a generator keeps at a site's root: Jekyll (and its Gemfile), Hugo, Astro, Eleventy. */
-const SITE_CONFIG = /^(_config\.(ya?ml|toml)|gemfile|hugo\.(toml|ya?ml|json)|config\.(toml|ya?ml|json)|astro\.config\.[cm]?[jt]s|\.eleventy\.[cm]?js|eleventy\.config\.[cm]?[jt]s)$/i;
+const SITE_CONFIG =
+  /^(_config\.(ya?ml|toml)|gemfile|hugo\.(toml|ya?ml|json)|config\.(toml|ya?ml|json)|astro\.config\.[cm]?[jt]s|\.eleventy\.[cm]?js|eleventy\.config\.[cm]?[jt]s)$/i;
 
 /** A Hugo site's settings file: its folders with an `index.md` are one post each, with that post's own files. */
 const HUGO_CONFIG = /^hugo\.(toml|ya?ml|json)$/i;
@@ -129,7 +149,13 @@ interface Walk {
  * even one that also holds a `_posts` folder (an archive with an old site inside it). A posts folder that cannot be
  * listed is said in `skipped`.
  */
-async function findPosts(root: string, realRoot: string, skipped: string[], here: Count['here'], listed?: (entries: number) => void): Promise<{ found: Found[]; count: Count }> {
+async function findPosts(
+  root: string,
+  realRoot: string,
+  skipped: string[],
+  here: Count['here'],
+  listed?: (entries: number) => void
+): Promise<{ found: Found[]; count: Count }> {
   const top = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isFile()).map((e) => e.name);
   const site = top.some((n) => SITE_CONFIG.test(n));
   const hugo = top.some((n) => HUGO_CONFIG.test(n)) || (top.some((n) => OLD_HUGO_CONFIG.test(n)) && !top.some((n) => OTHER_CONFIG.test(n)));
@@ -164,7 +190,13 @@ async function findPosts(root: string, realRoot: string, skipped: string[], here
 }
 
 /** A Jekyll site's posts: its `_posts`, and each category folder's own (`movies/horror/_posts`). */
-async function findJekyllPosts(root: string, realRoot: string, skipped: string[], here: Count['here'], listed?: (entries: number) => void): Promise<{ found: Found[]; count: Count }> {
+async function findJekyllPosts(
+  root: string,
+  realRoot: string,
+  skipped: string[],
+  here: Count['here'],
+  listed?: (entries: number) => void
+): Promise<{ found: Found[]; count: Count }> {
   const folders: string[][] = [['_posts']];
   let seen = 0;
   const look = async (at: string[]): Promise<void> => {
@@ -173,7 +205,8 @@ async function findJekyllPosts(root: string, realRoot: string, skipped: string[]
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       if (!e.isDirectory() || ++seen > MAX_FOLDER_ENTRIES) continue;
       if (e.name === '_posts' && at.length) folders.push([...at, e.name]);
-      else if (!/^[._]/.test(e.name) && !['node_modules', 'vendor'].includes(e.name) && at.length < MAX_FOLDER_DEPTH) await look([...at, e.name]);
+      else if (!/^[._]/.test(e.name) && !['node_modules', 'vendor'].includes(e.name) && at.length < MAX_FOLDER_DEPTH)
+        await look([...at, e.name]);
     }
   };
   await look([]);
@@ -197,7 +230,14 @@ async function findJekyllPosts(root: string, realRoot: string, skipped: string[]
  * subfolders, in name order. Folders named with a leading `_` or `.`, `node_modules` and links to folders are not
  * looked into. A subfolder that cannot be listed, and any not looked at, is said in `skipped`.
  */
-async function findPostsIn(root: string, at: string[], skipped: string[], walk: Walk, count: Count, dir = join(root, ...at)): Promise<{ found: Found[]; count: Count }> {
+async function findPostsIn(
+  root: string,
+  at: string[],
+  skipped: string[],
+  walk: Walk,
+  count: Count,
+  dir = join(root, ...at)
+): Promise<{ found: Found[]; count: Count }> {
   const found: Found[] = [];
   let seen = 0;
   let cut = false;
@@ -224,7 +264,8 @@ async function findPostsIn(root: string, at: string[], skipped: string[], walk: 
       const files = entries.filter((o) => o.isFile() && MARKDOWN.test(o.name));
       // Each name as it is first, so a lowercase one never stands for another file of that exact name.
       for (const o of files) if (!known.has(o.name.replace(MARKDOWN, ''))) known.set(o.name.replace(MARKDOWN, ''), o.name);
-      for (const o of files) if (!known.has(o.name.replace(MARKDOWN, '').toLowerCase())) known.set(o.name.replace(MARKDOWN, '').toLowerCase(), o.name);
+      for (const o of files)
+        if (!known.has(o.name.replace(MARKDOWN, '').toLowerCase())) known.set(o.name.replace(MARKDOWN, '').toLowerCase(), o.name);
       stems.set(entries, known);
     }
     return known;
@@ -268,12 +309,16 @@ async function findPostsIn(root: string, at: string[], skipped: string[], walk: 
       if (index && (walk.bundles || !walk.deep)) {
         post(inner, index.name);
         // The bundle's other files are its own, but its translations are said to be left out.
-        for (const c of children) if (c.isFile() && INDEX.test(c.name.replace(/\.[^.]+(?=\.[^.]+$)/, ''))) translated(inner, c.name, children);
+        for (const c of children)
+          if (c.isFile() && INDEX.test(c.name.replace(/\.[^.]+(?=\.[^.]+$)/, ''))) translated(inner, c.name, children);
       } else if (walk.deep) await visit(join(path, e.name), inner, children);
     }
   };
   await visit(dir, at, await list(dir));
-  if (cut) skipped.push(`${at.join('/') || 'The folder'}: it holds too many files and folders, or folders too deep, to look through all of it. Choose a folder nearer the posts to bring the rest.`);
+  if (cut)
+    skipped.push(
+      `${at.join('/') || 'The folder'}: it holds too many files and folders, or folders too deep, to look through all of it. Choose a folder nearer the posts to bring the rest.`
+    );
   return { found, count };
 }
 
@@ -310,7 +355,8 @@ function oldAddress(value: string, key: string, own?: string): { path: string } 
   if (!at.startsWith('/')) {
     // Hugo reads a relative alias from beside the post's old address: known only when its `url` gives that, since the
     // file's own folder need not be where its page was.
-    if (key === 'aliases' && !own) return { why: 'it is relative to where the post used to be: write it from the site’s root, starting with "/"' };
+    if (key === 'aliases' && !own)
+      return { why: 'it is relative to where the post used to be: write it from the site’s root, starting with "/"' };
     at = key === 'aliases' ? posix.join(posix.dirname(own!.replace(/(?<=.)\/$/, '')), at) : `/${at}`;
   }
   // A post's own address written as the file the generator made (`/news/post/index.html`) is its folder's.
@@ -354,7 +400,20 @@ const text = (v: FrontValue | undefined): string | undefined => {
   return t ? t.slice(0, FIELD_CHARS) : undefined;
 };
 
-const FULL_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const FULL_MONTHS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december'
+];
 /** A month as a person writes it: its first three letters (`Jul`), `Sept`, or the whole name. */
 const monthOf = (word: string): number => {
   const w = word.toLowerCase();
@@ -363,9 +422,13 @@ const monthOf = (word: string): number => {
 /** What may follow a written date: a time, with or without a zone (`10:00`, `10:00:00 GMT`, `10:00 PM`). */
 const TIME_TAIL = String.raw`(?:[ \t,T]+(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[ \t]?[AaPp][Mm])?(?:[ \t]?(?:Z|UTC|UT|GMT|[ECMP][SD]T|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?)?`;
 const WEEKDAY = String.raw`(?:(?:mon|tues?|wed(?:nes)?|thur?s?|fri|sat(?:ur)?|sun)(?:day)?\.?,?[ \t]+)?`;
-const WRITTEN_DAY = new RegExp(String.raw`^${WEEKDAY}(?:([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?([A-Za-z]{3,9})\.?),?[ \t]+(\d{4})${TIME_TAIL}$`, 'i');
+const WRITTEN_DAY = new RegExp(
+  String.raw`^${WEEKDAY}(?:([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?([A-Za-z]{3,9})\.?),?[ \t]+(\d{4})${TIME_TAIL}$`,
+  'i'
+);
 /** Whether a setting is written as a day (`Feb 30 2024`), whether or not the calendar has it: the note says so. */
-const looksDated = (t: string): boolean => /^\d{4}-\d{2}-\d{2}/.test(t) || /^(?:[A-Za-z]{3,9}\.? +\d{1,2}|\d{1,2}(?:st|nd|rd|th)? +[A-Za-z]{3,9})\b.*\d{4}/.test(t);
+const looksDated = (t: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}/.test(t) || /^(?:[A-Za-z]{3,9}\.? +\d{1,2}|\d{1,2}(?:st|nd|rd|th)? +[A-Za-z]{3,9})\b.*\d{4}/.test(t);
 
 /**
  * A date as frontmatter writes one (`2019-03-01`, `2019-03-01T10:00:00Z`, `2019-03-01 10:00`) or as a person does, as
@@ -469,7 +532,13 @@ function termList(v: FrontValue | undefined, spaces: boolean): SourceTerm[] {
  * The posts of the Markdown folder `root`. With `emit`, posts are handed to it in batches as they are read
  * (POSTS_PER_BATCH at a time, in order), and the source returned holds only those read after the last batch.
  */
-export async function readMarkdownFolder(root: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, progress?: ReportProgress, known?: KnownPosts): Promise<ParsedSource> {
+export async function readMarkdownFolder(
+  root: string,
+  pages: RichPages,
+  emit?: (posts: SourcePost[]) => void,
+  progress?: ReportProgress,
+  known?: KnownPosts
+): Promise<ParsedSource> {
   const realRoot = await fs.realpath(root);
   const label = basename(root);
   const skipped: string[] = [];
@@ -479,8 +548,17 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   // The files and folders looked through: how many there are is known only once they all have been.
   let looked = 0;
   progress?.({ phase: 'folder', done: 0 });
-  const { found, count } = await findPosts(root, realRoot, skipped, (rel) => here.has(rel), progress && ((n) => progress({ phase: 'folder', done: (looked += n) })));
-  if (!found.length) throw new Error(`${label} has no Markdown posts (.md or .mdx files) in it. Choose the site’s folder, or the folder that holds its posts.`);
+  const { found, count } = await findPosts(
+    root,
+    realRoot,
+    skipped,
+    (rel) => here.has(rel),
+    progress && ((n) => progress({ phase: 'folder', done: (looked += n) }))
+  );
+  if (!found.length)
+    throw new Error(
+      `${label} has no Markdown posts (.md or .mdx files) in it. Choose the site’s folder, or the folder that holds its posts.`
+    );
   const lookup = folderLookup(root, realRoot);
   const media = new MediaTable(lookup);
   const today = todayDate();
@@ -497,7 +575,9 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       total += bytes.length;
       if (total > MAX_EXPORT_BYTES) {
         const rest = order.length - i;
-        skipped.push(`${rest === 1 ? f.rel : `${rest} posts, ${f.rel} among them`}: the folder’s posts are larger than an import reads at once.`);
+        skipped.push(
+          `${rest === 1 ? f.rel : `${rest} posts, ${f.rel} among them`}: the folder’s posts are larger than an import reads at once.`
+        );
         break;
       }
       const { text, notUtf8 } = decodeText(bytes);
@@ -532,7 +612,15 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     // An old address one post alone gives is that post's, whatever another post's slug it ends in.
     // Only one that can be kept: spelled as the website's addresses are, or a file's, exactly as it was. Not by its
     // depth, which counts from the folder the website is published in.
-    for (const at of old.addresses.filter((a) => isFileAddress(a) ? !/^\/assets\//i.test(a) : normalizeRoute(a) === a && a.split('/').filter(Boolean).every((s) => !validateSegment(s)))) {
+    for (const at of old.addresses.filter((a) =>
+      isFileAddress(a)
+        ? !/^\/assets\//i.test(a)
+        : normalizeRoute(a) === a &&
+          a
+            .split('/')
+            .filter(Boolean)
+            .every((s) => !validateSegment(s))
+    )) {
       byAddress.set(at, byAddress.has(at) && byAddress.get(at) !== r.key ? null : r.key);
     }
     return { ...r, fm, slug, old, dated: dated?.[1] ?? null };
@@ -550,7 +638,11 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     progress?.({ phase: 'items', done: toRead - fronts.length, total: toRead });
     const { f, key, fm, slug, old, dated, notUtf8 } = fronts.shift()!;
     const report = emptyReport();
-    const notes: string[] = notUtf8 ? ['It is not saved as UTF-8 text, so some of its letters may have come out wrong. Check its text, or save the file as UTF-8 and import it again.'] : [];
+    const notes: string[] = notUtf8
+      ? [
+          'It is not saved as UTF-8 text, so some of its letters may have come out wrong. Check its text, or save the file as UTF-8 and import it again.'
+        ]
+      : [];
     if (fm.problems.length) notes.push(`Some of its settings could not be read (${fm.problems.slice(0, 3).join('; ')}).`);
     const left = leftOutSettings(fm);
     if (left) notes.push(left);
@@ -633,7 +725,10 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       // An address ending in another post's slug (`/blog/winter-workshop/`, `../winter-workshop/`).
       // A generator's page address may end in `.html` or `/index.html` (Jekyll, Hugo's uglyURLs). A post's own name
       // is tried as written first, so `release.html.md` is not taken for `release.md`.
-      const parts = path.split('/').filter(Boolean).map((n) => n.toLowerCase());
+      const parts = path
+        .split('/')
+        .filter(Boolean)
+        .map((n) => n.toLowerCase());
       const names = [parts.at(-1)];
       if (parts.at(-1) && /^index\.html?$/.test(parts.at(-1)!)) names.push(parts.at(-2));
       const last = names.flatMap((n) => (n ? [n, n.replace(/\.html?$/, '')] : [])).find((n) => slugs.has(n));
@@ -671,11 +766,14 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     notes.push(...reportNotes(report), ...links.list());
     const date = DATE_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null) ?? dated;
     const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable, fm.script);
-    let { draft, reason }: { draft: boolean; reason?: string } = unread ? { draft: true, reason: 'its text could not be read' } : draftOf(fm.data, fm.unreadable, fm.script);
+    let { draft, reason }: { draft: boolean; reason?: string } = unread
+      ? { draft: true, reason: 'its text could not be read' }
+      : draftOf(fm.data, fm.unreadable, fm.script);
     // A date its JavaScript works out may be any day, one still to come among them: no other date answers for it, and
     // it is what the review names. `published` is a draft setting first.
     const scriptDate = fm.script?.find((k) => k !== 'published' && (DATE_KEYS as readonly string[]).includes(k));
-    if (scriptDate && (!draft || fm.script!.includes('draft') || fm.script!.includes('published'))) [draft, reason] = [true, cantRead(scriptDate, fm.script)];
+    if (scriptDate && (!draft || fm.script!.includes('draft') || fm.script!.includes('published')))
+      [draft, reason] = [true, cantRead(scriptDate, fm.script)];
     const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, date, today, fm.script);
     if (held) [draft, reason] = [true, held];
     const full = (v: FrontValue | undefined) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20 * FIELD_CHARS) : undefined);
@@ -702,7 +800,10 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const canonicalValue = fm.data.canonical_url ?? fm.data.canonicalurl ?? fm.data.canonical;
     const canonicalRaw = typeof canonicalValue === 'string' ? canonicalValue.trim() : undefined;
     const canonical = canonicalRaw ? checkCanonicalUrl(canonicalRaw) : undefined;
-    if (canonical && (!canonical.ok || !canonical.url)) notes.push(`Its canonical address (${canonicalRaw!.slice(0, 200)}) was left out: ${canonical.ok ? 'it is empty' : canonical.message.charAt(0).toLowerCase() + canonical.message.slice(1).replace(/\.$/, '')}.`);
+    if (canonical && (!canonical.ok || !canonical.url))
+      notes.push(
+        `Its canonical address (${canonicalRaw!.slice(0, 200)}) was left out: ${canonical.ok ? 'it is empty' : canonical.message.charAt(0).toLowerCase() + canonical.message.slice(1).replace(/\.$/, '')}.`
+      );
     const noindex = fm.data.noindex === true || (typeof fm.data.noindex === 'string' && /^(?:true|yes)$/i.test(fm.data.noindex.trim()));
     const seo = { ...(canonical?.ok && canonical.url ? { canonical: canonical.url } : {}), ...(noindex ? { noindex: true as const } : {}) };
     notes.push(...old.notes);
@@ -739,7 +840,13 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
  * after `today`. Calendar days only, as a post keeps them, so one set for later today is published. Of the publication
  * settings the first one set decides, as Hugo takes them.
  */
-function scheduleOf(data: Record<string, FrontValue>, unreadable: string[], date: string | null, today: string, script?: string[]): string | undefined {
+function scheduleOf(
+  data: Record<string, FrontValue>,
+  unreadable: string[],
+  date: string | null,
+  today: string,
+  script?: string[]
+): string | undefined {
   let publishDay: string | null = null;
   for (const k of PUBLISH_KEYS) {
     if (unreadable.includes(k)) return cantRead(k, script);
@@ -760,10 +867,15 @@ function draftOf(data: Record<string, FrontValue>, unreadable: string[], script?
   const d = data.draft;
   const p = data.published;
   const key = unreadable.includes('draft') ? 'draft' : 'published';
-  if (unreadable.includes(key)) return { draft: true, reason: script?.includes(key) ? 'its draft setting is JavaScript the import can’t read' : 'its draft setting could not be read' };
+  if (unreadable.includes(key))
+    return {
+      draft: true,
+      reason: script?.includes(key) ? 'its draft setting is JavaScript the import can’t read' : 'its draft setting could not be read'
+    };
   if (d !== undefined && typeof d !== 'boolean') return { draft: true, reason: 'its draft setting is not true or false' };
   // A published date that is no day of the calendar is said as a date, not as a true-or-false setting.
-  if (typeof p === 'string' && looksDated(p.trim()) && !day(p)) return { draft: true, reason: `its published “${p.trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
+  if (typeof p === 'string' && looksDated(p.trim()) && !day(p))
+    return { draft: true, reason: `its published “${p.trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
   if (p !== undefined && typeof p !== 'boolean' && !day(p)) return { draft: true, reason: 'its published setting is not true or false' };
   if (d === true) return { draft: true };
   if (p === false) return { draft: true };

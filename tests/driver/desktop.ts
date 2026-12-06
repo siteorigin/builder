@@ -74,7 +74,10 @@ export interface MenuInvocation {
  * checked just before it is chosen; nothing is chosen once one fails. Runs in the main process. The thrown message
  * starts with a reason in brackets.
  */
-export function invokeMenuInMain({ Menu, BrowserWindow }: { Menu: any; BrowserWindow: any }, inv: MenuInvocation): { seq: number | null; path: string[]; window: number | null }[] {
+export function invokeMenuInMain(
+  { Menu, BrowserWindow }: { Menu: any; BrowserWindow: any },
+  inv: MenuInvocation
+): { seq: number | null; path: string[]; window: number | null }[] {
   const fail = (reason: string, message: string): never => {
     throw new Error(`[${reason}] ${message}`);
   };
@@ -91,7 +94,10 @@ export function invokeMenuInMain({ Menu, BrowserWindow }: { Menu: any; BrowserWi
   if (inv.window !== null && (!target || target.isDestroyed())) fail('window-closed', `Editor window ${inv.window} is gone.`);
   // The app knows its editor window from the moment it is made, before its page has an address to recognise it by.
   const editor = fixtures ? fixtures.editor : null;
-  const editorOpen = editor !== null && editor !== undefined ? !!BrowserWindow.fromId(editor) && !BrowserWindow.fromId(editor).isDestroyed() : BrowserWindow.getAllWindows().some((w: any) => !w.isDestroyed() && isEditor(w));
+  const editorOpen =
+    editor !== null && editor !== undefined
+      ? !!BrowserWindow.fromId(editor) && !BrowserWindow.fromId(editor).isDestroyed()
+      : BrowserWindow.getAllWindows().some((w: any) => !w.isDestroyed() && isEditor(w));
   if (inv.window === null && editorOpen) fail('window-open', 'An editor window is open: choose the item for it.');
   const done: { seq: number | null; path: string[]; window: number | null }[] = [];
   for (const path of inv.paths) {
@@ -140,13 +146,20 @@ export function findMenuNode(tree: MenuNode[], path: string[]): MenuNode | null 
 // Chooser answers and the desktop record
 // ---------------------------------------------------------------------------
 
-export type DesktopCall = { op: 'setAnswers'; answers: unknown[]; request: string | null } | { op: 'events'; after?: number; limit?: number } | { op: 'cursor' } | { op: 'installed' };
+export type DesktopCall =
+  | { op: 'setAnswers'; answers: unknown[]; request: string | null }
+  | { op: 'events'; after?: number; limit?: number }
+  | { op: 'cursor' }
+  | { op: 'installed' };
 
 /** Talk to the app's chooser fixtures. Runs in the main process. */
 export function desktopInMain(_electron: unknown, call: DesktopCall): any {
   const fixtures = (globalThis as any)[Symbol.for('siteorigin.desktopFixtures')];
   if (call.op === 'installed') return !!fixtures;
-  if (!fixtures) throw new Error('[not-installed] This build answers no choosers: it predates desktop fixtures, or was not launched by a test. Rebuild it (npm run build).');
+  if (!fixtures)
+    throw new Error(
+      '[not-installed] This build answers no choosers: it predates desktop fixtures, or was not launched by a test. Rebuild it (npm run build).'
+    );
   if (call.op === 'setAnswers') {
     // A malformed answer is the caller's mistake, said as such rather than thrown as the app's failure.
     try {
@@ -203,7 +216,13 @@ async function realish(p: string): Promise<string | null> {
     try {
       return join(await realpath(at), ...rest.reverse());
     } catch {
-      if (await lstat(at).then(() => true, () => false)) return null;
+      if (
+        await lstat(at).then(
+          () => true,
+          () => false
+        )
+      )
+        return null;
       const parent = resolve(at, '..');
       if (parent === at) return null;
       rest.push(basename(at));
@@ -224,7 +243,11 @@ export async function resolveSessionPath(areas: Record<Area, string>, input: unk
   if (isAbsolute(input)) abs = resolve(input);
   else {
     const [first, ...rest] = input.split(/[\\/]/);
-    if (!AREAS.includes(first as Area)) throw new DriverError('BAD_REQUEST', `"${input}" starts with one of the session's folders: ${allowed.map((a) => `${a}/`).join(', ')}.`);
+    if (!AREAS.includes(first as Area))
+      throw new DriverError(
+        'BAD_REQUEST',
+        `"${input}" starts with one of the session's folders: ${allowed.map((a) => `${a}/`).join(', ')}.`
+      );
     abs = resolve(areas[first as Area], ...rest);
   }
   // Named inside an allowed folder before anything is looked up, and really there once links are followed (a link
@@ -261,25 +284,37 @@ const IMAGE = /\.(jpe?g|png|webp|gif)$/i;
 
 /** The sample images a session can put in its imports folder: the test fixtures' sample photos. */
 export async function sampleImages(appRoot: string): Promise<string[]> {
-  return (await readdir(join(appRoot, 'tests', 'fixtures', 'sample-photos')).catch(() => [] as string[])).filter((n) => IMAGE.test(n)).sort();
+  return (await readdir(join(appRoot, 'tests', 'fixtures', 'sample-photos')).catch(() => [] as string[]))
+    .filter((n) => IMAGE.test(n))
+    .sort();
 }
 
 /** Copy a sample image into the session's imports folder under a new name. Never replaces a file. */
-export async function stageImport(appRoot: string, imports: string, args: Record<string, unknown> | undefined): Promise<{ path: string; logical: string; bytes: number; sha256: string }> {
+export async function stageImport(
+  appRoot: string,
+  imports: string,
+  args: Record<string, unknown> | undefined
+): Promise<{ path: string; logical: string; bytes: number; sha256: string }> {
   const a = args ?? {};
-  for (const k of Object.keys(a)) if (k !== 'name' && k !== 'sample') throw new DriverError('BAD_REQUEST', `files.stageImport does not take "${k}".`);
+  for (const k of Object.keys(a))
+    if (k !== 'name' && k !== 'sample') throw new DriverError('BAD_REQUEST', `files.stageImport does not take "${k}".`);
   const samples = await sampleImages(appRoot);
-  if (typeof a.sample !== 'string' || !samples.includes(a.sample)) throw new DriverError('BAD_REQUEST', `"sample" is one of ${samples.join(', ')}.`);
+  if (typeof a.sample !== 'string' || !samples.includes(a.sample))
+    throw new DriverError('BAD_REQUEST', `"sample" is one of ${samples.join(', ')}.`);
   const name = a.name ?? a.sample;
-  if (typeof name !== 'string' || !name || name !== basename(name) || name.startsWith('.') || /[\\/]/.test(name)) throw new DriverError('BAD_REQUEST', '"name" is a file name, with no folder.');
-  if (extname(name).toLowerCase() !== extname(a.sample).toLowerCase()) throw new DriverError('BAD_REQUEST', `"name" keeps the sample's type (${extname(a.sample)}).`);
+  if (typeof name !== 'string' || !name || name !== basename(name) || name.startsWith('.') || /[\\/]/.test(name))
+    throw new DriverError('BAD_REQUEST', '"name" is a file name, with no folder.');
+  if (extname(name).toLowerCase() !== extname(a.sample).toLowerCase())
+    throw new DriverError('BAD_REQUEST', `"name" keeps the sample's type (${extname(a.sample)}).`);
   // The folder the session made, not something put in its place since.
-  if ((await realpath(imports).catch(() => null)) !== imports) throw new DriverError('OP_FAILED', 'The session\'s imports folder is no longer the one it made.', { details: { reason: 'moved' } });
+  if ((await realpath(imports).catch(() => null)) !== imports)
+    throw new DriverError('OP_FAILED', "The session's imports folder is no longer the one it made.", { details: { reason: 'moved' } });
   const dest = join(imports, name);
   try {
     await copyFile(join(appRoot, 'tests', 'fixtures', 'sample-photos', a.sample), dest, constants.COPYFILE_EXCL);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new DriverError('OP_FAILED', `imports/${name} already exists.`, { details: { reason: 'exists' } });
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST')
+      throw new DriverError('OP_FAILED', `imports/${name} already exists.`, { details: { reason: 'exists' } });
     throw e;
   }
   const bytes = await readFile(dest);
@@ -297,12 +332,20 @@ export interface FileEntry {
 export async function listSessionFolder(areas: Record<Area, string>, input: unknown): Promise<{ path: string; entries: FileEntry[] }> {
   const dir = await resolveSessionPath(areas, input ?? 'exports', AREAS);
   const s = await stat(dir).catch(() => null);
-  if (!s?.isDirectory()) throw new DriverError('OP_FAILED', `${String(input ?? 'exports')} is not a folder.`, { details: { reason: s ? 'not-a-folder' : 'missing' } });
+  if (!s?.isDirectory())
+    throw new DriverError('OP_FAILED', `${String(input ?? 'exports')} is not a folder.`, {
+      details: { reason: s ? 'not-a-folder' : 'missing' }
+    });
   const entries: FileEntry[] = [];
   for (const name of (await readdir(dir)).sort()) {
     const p = join(dir, name);
     const l = await lstat(p);
-    entries.push({ name, path: p, type: l.isSymbolicLink() ? 'link' : l.isDirectory() ? 'folder' : l.isFile() ? 'file' : 'other', ...(l.isFile() ? { bytes: l.size } : {}) });
+    entries.push({
+      name,
+      path: p,
+      type: l.isSymbolicLink() ? 'link' : l.isDirectory() ? 'folder' : l.isFile() ? 'file' : 'other',
+      ...(l.isFile() ? { bytes: l.size } : {})
+    });
   }
   return { path: dir, entries };
 }

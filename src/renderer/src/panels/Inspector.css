@@ -2,524 +2,2315 @@
   /* ---------- Inspector ---------- */
   /* A field brought into view and focused (Open in inspector, Get started): its own focus outline already says where
      typing goes, so the located ring around it and its label stands down rather than drawing a second ring. */
-  .field-located:has(:focus-visible) { animation: none; box-shadow: none; }
-  .insp-head { position: sticky; top: 0; z-index: 2; padding: 12px 14px 10px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
-  .insp-jump { display: flex; gap: 4px; margin-top: 2px; }
-  .insp-jump button { height: 24px; padding: 0 8px; border: 0; border-radius: 99px; background: var(--active); color: var(--text-2); font-size: 12px; font-weight: 500; }
-  .insp-jump button:hover { background: var(--accent-soft); color: var(--accent-text); }
-  .insp-title { display: flex; align-items: center; gap: 8px; }
-  .insp-title h3 { margin: 0; font-size: 15px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .field-located:has(:focus-visible) {
+    animation: none;
+    box-shadow: none;
+  }
+  .insp-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .insp-jump {
+    display: flex;
+    gap: 4px;
+    margin-top: 2px;
+  }
+  .insp-jump button {
+    height: 24px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 99px;
+    background: var(--active);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .insp-jump button:hover {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .insp-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .insp-title h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* Scope notes say who a change affects. Each scope has its own hue, icon and words. */
-  .insp-jump button { background: transparent; color: var(--accent-text); padding: 0 6px; }
-  .insp-jump button:hover { background: var(--accent-soft); }
+  .insp-jump button {
+    background: transparent;
+    color: var(--accent-text);
+    padding: 0 6px;
+  }
+  .insp-jump button:hover {
+    background: var(--accent-soft);
+  }
 
   /* ---------- Inspector: selection header and content (scoped to .insp, the Inspector tab's body) ----------
      Every selection gets the same header: a kind tile (neutral, green for the shared header and footer, plum
      for a component design), the name, a kind line, then one scope line. Only the shared and component
      scopes take a tinted box; the ordinary "only on this page" case is a quiet line. Fields that are one
      thing on the page (a button's label and link, an image and its description) sit in one framed group. */
-  .insp .insp-head.insp-sel { padding: 12px 14px; gap: 8px; }
+  .insp .insp-head.insp-sel {
+    padding: 12px 14px;
+    gap: 8px;
+  }
   /* Top-aligned, so a name or kind line that wraps keeps the tile and the actions level with the name's first line. */
-  .insp-id { display: flex; align-items: flex-start; gap: 10px; min-height: 32px; }
-  .insp-id > .insp-kind { margin-top: 2px; }
-  .insp-id > .insp-actions { margin-top: 1px; }
-  .insp-kind { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); }
-  .insp-kind svg { width: 15px; height: 15px; }
-  .insp-kind.shared { background: var(--green-soft); color: var(--green); }
-  .insp-kind.definition { background: var(--plum-soft); color: var(--plum); }
-  .insp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .insp-id {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 32px;
+  }
+  .insp-id > .insp-kind {
+    margin-top: 2px;
+  }
+  .insp-id > .insp-actions {
+    margin-top: 1px;
+  }
+  .insp-kind {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text-2);
+  }
+  .insp-kind svg {
+    width: 15px;
+    height: 15px;
+  }
+  .insp-kind.shared {
+    background: var(--green-soft);
+    color: var(--green);
+  }
+  .insp-kind.definition {
+    background: var(--plum-soft);
+    color: var(--plum);
+  }
+  .insp-name {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
   /* A long name wraps beside the actions rather than hiding its distinguishing words (three lines at most). */
-  .insp-name h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+  .insp-name h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow-wrap: anywhere;
+  }
   /* The kind line wraps too, so the parent's name and an item's position are never cut off; the position wraps whole. */
-  .insp-kind-label { font-size: 12px; line-height: 1.35; color: var(--text-2); text-wrap: pretty; }
-  .insp-kind-pos { white-space: nowrap; }
+  .insp-kind-label {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .insp-kind-pos {
+    white-space: nowrap;
+  }
   /* Room inside the clipped line for a link's focus outline. */
-  .insp-kind-label:has(.link-btn) { padding: 4px; margin: -4px; }
-  .insp-name h3:focus { outline: none; }
-  .insp-name h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
-  .insp-kind-label .link-btn { font-size: inherit; }
-  .insp-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+  .insp-kind-label:has(.link-btn) {
+    padding: 4px;
+    margin: -4px;
+  }
+  .insp-name h3:focus {
+    outline: none;
+  }
+  .insp-name h3:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  .insp-kind-label .link-btn {
+    font-size: inherit;
+  }
+  .insp-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
   /* Icon buttons carry their own padding; pull them in so the glyphs line up with the panel's right edge. */
-  .insp-actions:has(> .icon-btn:last-child) { margin-right: -4px; }
-  .insp-scope { display: flex; align-items: flex-start; gap: 7px; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .insp-scope > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }
+  .insp-actions:has(> .icon-btn:last-child) {
+    margin-right: -4px;
+  }
+  .insp-scope {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .insp-scope > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
   /* Wrap without leaving one word on a line of its own at narrow widths. */
-  .insp-scope > .grow { min-width: 0; text-wrap: pretty; }
+  .insp-scope > .grow {
+    min-width: 0;
+    text-wrap: pretty;
+  }
   /* At the narrowest dock the page scope keeps its line and the jumps move under it, rather than squeezing it. */
-  .insp-scope.local { flex-wrap: wrap; row-gap: 6px; }
-  .insp-scope.local > .grow { flex: 1 1 140px; }
-  .insp-scope strong { font-weight: 600; color: var(--text); }
-  .insp-scope.shared, .insp-scope.definition { padding: 7px 10px; border-radius: var(--r-sm); color: var(--text); }
-  .insp-scope.shared { background: var(--green-soft); }
-  .insp-scope.shared > svg { color: var(--green); }
+  .insp-scope.local {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .insp-scope.local > .grow {
+    flex: 1 1 140px;
+  }
+  .insp-scope strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .insp-scope.shared,
+  .insp-scope.definition {
+    padding: 7px 10px;
+    border-radius: var(--r-sm);
+    color: var(--text);
+  }
+  .insp-scope.shared {
+    background: var(--green-soft);
+  }
+  .insp-scope.shared > svg {
+    color: var(--green);
+  }
   /* A language's own header or footer: made, or given up, under the line that says where it shows. */
-  .insp-scope-action { margin-top: 6px; }
-  .insp-scope.definition { background: var(--plum-soft); }
-  .insp-scope.definition > svg { color: var(--plum); }
+  .insp-scope-action {
+    margin-top: 6px;
+  }
+  .insp-scope.definition {
+    background: var(--plum-soft);
+  }
+  .insp-scope.definition > svg {
+    color: var(--plum);
+  }
   /* Several layers selected: quiet like the page scope, with the selection blue on its icon alone. */
-  .insp-scope.group > svg { color: var(--accent-text); }
+  .insp-scope.group > svg {
+    color: var(--accent-text);
+  }
   /* Setup problems that stop something working on the site: red with their icon, under the header and above every
      section, so a closed section can't hide them. Always mounted (a live region), and no height while empty. */
-  .insp-problems { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 2px; }
-  .insp-problems.empty { padding: 0; }
-  .insp-problems .insp-more { align-self: flex-start; margin-left: -6px; }
-  .insp-scope.danger { padding: 7px 10px; border-radius: var(--r-sm); background: var(--red-soft); color: var(--text); }
-  .insp-scope.danger > svg { color: var(--red); }
+  .insp-problems {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px 2px;
+  }
+  .insp-problems.empty {
+    padding: 0;
+  }
+  .insp-problems .insp-more {
+    align-self: flex-start;
+    margin-left: -6px;
+  }
+  .insp-scope.danger {
+    padding: 7px 10px;
+    border-radius: var(--r-sm);
+    background: var(--red-soft);
+    color: var(--text);
+  }
+  .insp-scope.danger > svg {
+    color: var(--red);
+  }
   /* In a tinted box the words take the full width and a button sits at the end of its own line. */
-  .insp-scope:is(.shared, .definition, .danger) { flex-wrap: wrap; row-gap: 2px; }
-  .insp-scope:is(.shared, .definition, .danger) > .grow { flex: 1 1 calc(100% - 20px); }
-  .insp-scope:is(.shared, .definition, .danger) > :is(.insp-mini-row, .insp-mini) { margin: 0 -4px -3px auto; }
-  .insp .section-body { gap: 12px; }
+  .insp-scope:is(.shared, .definition, .danger) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .insp-scope:is(.shared, .definition, .danger) > .grow {
+    flex: 1 1 calc(100% - 20px);
+  }
+  .insp-scope:is(.shared, .definition, .danger) > :is(.insp-mini-row, .insp-mini) {
+    margin: 0 -4px -3px auto;
+  }
+  .insp .section-body {
+    gap: 12px;
+  }
   /* Section scopes line up with the controls' right edge (the shared row adds room for actions this panel never uses). */
-  .insp .section > .row { padding-right: 0; }
+  .insp .section > .row {
+    padding-right: 0;
+  }
   /* A section's name stays on one line; its state summary is what gives way. */
-  .insp .section-head { padding-right: 14px; white-space: nowrap; }
-  .insp .section-head svg.chev { flex: none; }
+  .insp .section-head {
+    padding-right: 14px;
+    white-space: nowrap;
+  }
+  .insp .section-head svg.chev {
+    flex: none;
+  }
   /* Keyboard focus scrolls fields clear of the selection header at the height it wraps to (measured in Header). */
-  .insp :is(input, select, textarea, button) { scroll-margin-top: var(--insp-head-h, 150px); }
+  .insp :is(input, select, textarea, button) {
+    scroll-margin-top: var(--insp-head-h, 150px);
+  }
   /* So does a table's Columns shortcut, which scrolls the whole part and then focuses Add column where it landed. */
-  .insp .table-editor-part { scroll-margin-top: var(--insp-head-h, 150px); }
+  .insp .table-editor-part {
+    scroll-margin-top: var(--insp-head-h, 150px);
+  }
   /* A closed section's state summary gives way before the section's name does. */
-  .insp .section-head .scope { min-width: 0; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .insp-mini-row { display: inline-flex; align-items: center; gap: 2px; flex: none; margin: -3px -6px -3px auto; }
-  .insp-mini { display: inline-flex; flex: none; align-items: center; gap: 3px; height: 24px; white-space: nowrap; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text); font-size: 12px; font-weight: 500; }
-  .insp-mini svg { width: 12px !important; height: 12px !important; margin: 0 !important; color: inherit !important; }
-  .insp-mini:hover { background: var(--accent-soft); }
+  .insp .section-head .scope {
+    min-width: 0;
+    padding-left: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .insp-mini-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    margin: -3px -6px -3px auto;
+  }
+  .insp-mini {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    white-space: nowrap;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .insp-mini svg {
+    width: 12px !important;
+    height: 12px !important;
+    margin: 0 !important;
+    color: inherit !important;
+  }
+  .insp-mini:hover {
+    background: var(--accent-soft);
+  }
   /* Open, it is pressed in like every menu button (primitives.css), not tinted as if chosen. */
   /* The house open face for a button that owns a popover (Toolbar.css): a link-button's, and a slot's Add…. */
-  :is(.insp-mini, .placed-slot .btn)[aria-expanded='true'] { background: var(--active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control); }
-  :where(:root[data-appearance='dark']) :is(.insp-mini, .placed-slot .btn)[aria-expanded='true'] { background: var(--bg); }
-  .insp-check { display: flex; align-items: flex-start; gap: 5px; color: var(--text-2); }
-  .insp-check svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--amber); }
-  .insp-part-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 280px; }
+  :is(.insp-mini, .placed-slot .btn)[aria-expanded='true'] {
+    background: var(--active);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  :where(:root[data-appearance='dark']) :is(.insp-mini, .placed-slot .btn)[aria-expanded='true'] {
+    background: var(--bg);
+  }
+  .insp-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    color: var(--text-2);
+  }
+  .insp-check svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--amber);
+  }
+  .insp-part-list {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    max-width: 280px;
+  }
   /* Edit everywhere: what each placement fills in, styles and chooses (ContractControls). */
-  .contract-bind { display: flex; flex-direction: column; gap: 6px; margin: -4px 0 2px; }
-  .contract-bind > .insp-mini { align-self: flex-start; margin-left: -6px; }
-  .contract-bind-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 12px; }
-  .contract-bind-line > .faint { margin-right: auto; }
-  .contract-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
-  .contract-actions, .contract-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .contract-add .input { flex: 1 1 96px; min-width: 0; }
+  .contract-bind {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: -4px 0 2px;
+  }
+  .contract-bind > .insp-mini {
+    align-self: flex-start;
+    margin-left: -6px;
+  }
+  .contract-bind-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 4px;
+    font-size: 12px;
+  }
+  .contract-bind-line > .faint {
+    margin-right: auto;
+  }
+  .contract-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .contract-actions,
+  .contract-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .contract-add .input {
+    flex: 1 1 96px;
+    min-width: 0;
+  }
   /* Rows sit 10px apart and a row's own lines 3px apart, so a status line is read with the name above it. */
-  .contract-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .contract-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
   /* A property: its name and actions on one line, then what it is and Required across the whole row. */
-  .contract-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .contract-row { display: flex; align-items: flex-start; gap: 2px; }
+  .contract-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .contract-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+  }
   /* A slot's icon buttons, beside its name in text. A row with a name field takes that field's height instead
      (.icon-btn.md beside a 26px one, .icon-btn beside a 30px one), from the top. */
-  .contract-row > .icon-btn.sm { margin-top: 1px; }
+  .contract-row > .icon-btn.sm {
+    margin-top: 1px;
+  }
   /* A property's actions: one Tab stop, the arrow keys move between them (RowActions). */
-  .contract-row-actions { display: flex; flex: none; gap: 2px; }
-  .contract-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 3px; min-width: 0; }
-  .contract-row-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
-  .contract-row-line > .contract-meta { flex: 1 1 0; min-width: 0; }
-  .contract-row-main .input { width: 100%; }
-  .contract-meta { font-size: 12px; line-height: 1.4; color: var(--text-3); overflow-wrap: anywhere; }
+  .contract-row-actions {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+  .contract-row-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .contract-row-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 24px;
+  }
+  .contract-row-line > .contract-meta {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .contract-row-main .input {
+    width: 100%;
+  }
+  .contract-meta {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
   /* An exception among routine status lines (a property the design does not show): stronger ink and weight, no hue. */
-  .contract-flag { font-weight: 500; color: var(--text-2); }
+  .contract-flag {
+    font-weight: 500;
+    color: var(--text-2);
+  }
   /* Required: its word is the switch's label, beside it and clickable, at the size of every other label here. */
-  .contract-required { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 24px; margin-left: auto; font-size: 12px; color: var(--text-2); }
-  .contract-required > label { cursor: pointer; }
-  .contract-missing { margin: 0; }
-  .contract-fields > .contract-list { gap: 4px; margin: 0 0 2px 20px; }
+  .contract-required {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .contract-required > label {
+    cursor: pointer;
+  }
+  .contract-missing {
+    margin: 0;
+  }
+  .contract-fields > .contract-list {
+    gap: 4px;
+    margin: 0 0 2px 20px;
+  }
   /* A design's default table (DefaultTableField), with its sample switch under it. */
-  .default-table { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .default-table > .contract-required { align-self: flex-start; margin-left: 0; }
-  .contract-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; font-size: 12px; }
-  .contract-field-name { min-width: 0; overflow-wrap: anywhere; }
-  .contract-field > .contract-missing { flex-basis: 100%; }
-  .contract-group { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .contract-preview { overflow: hidden; max-width: 100%; }
+  .default-table {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .default-table > .contract-required {
+    align-self: flex-start;
+    margin-left: 0;
+  }
+  .contract-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 8px;
+    font-size: 12px;
+  }
+  .contract-field-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .contract-field > .contract-missing {
+    flex-basis: 100%;
+  }
+  .contract-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .contract-preview {
+    overflow: hidden;
+    max-width: 100%;
+  }
   /* A slot's contract: the kinds it takes, as two columns of checkboxes. */
-  .slot-name { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+  .slot-name {
+    font-size: 12px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
   /* A placement's slots: what each holds, one way to each item, its name cut short rather than pushing the row wide.
      The name carries the tally (Empty, 1 of 2, 3 items), the one fact that changes; what the slot is for reads in
      secondary ink and what it takes in tertiary, one line each. */
-  .placed-slot .contract-row { gap: 8px; }
-  .slot-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-height: 26px; padding-top: 4px; }
-  .slot-tally { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .slot-desc { font-size: 12px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }
+  .placed-slot .contract-row {
+    gap: 8px;
+  }
+  .slot-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    min-height: 26px;
+    padding-top: 4px;
+  }
+  .slot-tally {
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .slot-desc {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   /* Clear deletes at once (Undo is in its toast): red ink, at the far end from Move out. */
-  .placed-slot .contract-actions > .btn-danger { margin-left: auto; }
-  .slot-content { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0 0 0 -6px; padding: 0; list-style: none; }
-  .slot-content > li { max-width: 100%; min-width: 0; }
-  .slot-content .insp-mini { max-width: 100%; min-width: 0; }
-  .slot-content .insp-mini > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .slot-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .slot-kinds > legend { grid-column: 1 / -1; padding: 0; margin-bottom: 2px; }
-  .slot-kinds label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-block: max(0px, calc((24px - 1lh) / 2)); font-size: 12px; min-width: 0; }
-  .contract-kind { flex: 0 0 auto; width: auto; }
-  .contract-add > .contract-add-end { margin-left: auto; }
-  .contract-uses > ul { margin: 0; padding-left: 34px; }
-  .contract-preview .insert-live { max-width: 100%; }
-  .insp-note { margin: 0; font-size: 12px; line-height: 1.5; }
+  .placed-slot .contract-actions > .btn-danger {
+    margin-left: auto;
+  }
+  .slot-content {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    margin: 0 0 0 -6px;
+    padding: 0;
+    list-style: none;
+  }
+  .slot-content > li {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .slot-content .insp-mini {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .slot-content .insp-mini > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .slot-kinds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .slot-kinds > legend {
+    grid-column: 1 / -1;
+    padding: 0;
+    margin-bottom: 2px;
+  }
+  .slot-kinds label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    padding-block: max(0px, calc((24px - 1lh) / 2));
+    font-size: 12px;
+    min-width: 0;
+  }
+  .contract-kind {
+    flex: 0 0 auto;
+    width: auto;
+  }
+  .contract-add > .contract-add-end {
+    margin-left: auto;
+  }
+  .contract-uses > ul {
+    margin: 0;
+    padding-left: 34px;
+  }
+  .contract-preview .insert-live {
+    max-width: 100%;
+  }
+  .insp-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+  }
   /* Component Studio's overview of the component as a whole (#3462): Edit with AI, then where it is used (a way to each
      placement), its variants shown in the preview, and where it came from. */
-  .studio-overview { display: flex; flex-direction: column; gap: 14px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
-  .studio-overview-ai { align-self: flex-start; }
-  .studio-overview-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .studio-overview-head { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .studio-overview-places { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0 0 0 -6px; padding: 0; list-style: none; }
-  .studio-overview-places > li { max-width: 100%; min-width: 0; }
-  .studio-overview-places .insp-mini { max-width: 100%; min-width: 0; }
-  .studio-overview-places .insp-mini > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .studio-overview-places .insp-mini[aria-disabled='true'] { color: var(--text-3); }
-  .studio-overview-lineage { margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.5; color: var(--text-2); }
+  .studio-overview {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .studio-overview-ai {
+    align-self: flex-start;
+  }
+  .studio-overview-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .studio-overview-head {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .studio-overview-places {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    margin: 0 0 0 -6px;
+    padding: 0;
+    list-style: none;
+  }
+  .studio-overview-places > li {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .studio-overview-places .insp-mini {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .studio-overview-places .insp-mini > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .studio-overview-places .insp-mini[aria-disabled='true'] {
+    color: var(--text-3);
+  }
+  .studio-overview-lineage {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
   /* The SEO view's and the writer's one line (#2899): nothing of theirs is inspected here. */
-  .insp-workspace-note { padding: 12px 14px; }
-  .insp-condition-test { display: flex; gap: 6px; margin-top: 6px; }
-  .insp-condition-test > * { flex: 1 1 0; min-width: 0; }
-  .insp-list-map { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--border); }
+  .insp-workspace-note {
+    padding: 12px 14px;
+  }
+  .insp-condition-test {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .insp-condition-test > * {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .insp-list-map {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+    padding-left: 10px;
+    border-left: 2px solid var(--border);
+  }
   /* A page's translations: each row one thing, the page (its title, and its language and status under it) and Unlink. */
-  .insp-translations { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; padding: 0; list-style: none; }
-  .insp-translations li { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .insp-translation { display: flex; flex-direction: column; align-items: flex-start; flex: 1 1 auto; min-width: 0; margin-left: -6px; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; }
-  .insp-translation:hover { background: var(--hover); }
-  .insp-translation-title { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 500; }
-  .insp-translation-meta { font-size: 12px; color: var(--text-2); }
-  .insp-translations .btn { flex: none; }
+  .insp-translations {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+  }
+  .insp-translations li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .insp-translation {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: -6px;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    text-align: left;
+  }
+  .insp-translation:hover {
+    background: var(--hover);
+  }
+  .insp-translation-title {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .insp-translation-meta {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .insp-translations .btn {
+    flex: none;
+  }
   /* Inside: a menu button drawn as the field it is, showing where the page is now. */
-  .insp-inside { display: block; width: 100%; overflow: hidden; white-space: nowrap; text-align: left; }
+  .insp-inside {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: left;
+  }
   /* Open, it is pressed in, as a button that owns a popover is. */
-  .insp-inside[aria-expanded='true'] { background-color: var(--active); border-color: var(--border-control); }
-  .insp-lang-name { font-weight: 600; color: var(--text); }
-  .insp-page-id { user-select: text; color: var(--text-2); }
-  .insp-shell { display: flex; flex-direction: column; gap: inherit; }
+  .insp-inside[aria-expanded='true'] {
+    background-color: var(--active);
+    border-color: var(--border-control);
+  }
+  .insp-lang-name {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .insp-page-id {
+    user-select: text;
+    color: var(--text-2);
+  }
+  .insp-shell {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+  }
   /* A section's parts as 24px targets in a wrapping row, so stacked lines never crowd each other. */
-  .insp-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: -2px 0 0 -6px; font-size: 12px; }
-  .insp-parts > .faint { padding: 0 4px 0 6px; }
-  .insp-inline-btn, .insp-add, .insp-fill { align-self: flex-start; }
+  .insp-parts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    margin: -2px 0 0 -6px;
+    font-size: 12px;
+  }
+  .insp-parts > .faint {
+    padding: 0 4px 0 6px;
+  }
+  .insp-inline-btn,
+  .insp-add,
+  .insp-fill {
+    align-self: flex-start;
+  }
   /* Removing the whole element, after every field of it and set apart by a rule, so it isn't read as one field's action. */
-  .insp-remove-element { display: flex; padding-top: 12px; border-top: 1px solid var(--border); }
+  .insp-remove-element {
+    display: flex;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
   /* A project component's property (#2831): the field, then whether it follows the component's default or is set here. */
-  .insp-prop-default { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .insp-prop-default-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-  .insp-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
+  .insp-prop-default {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .insp-prop-default-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .insp-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 10px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
   /* A copy editor's list (#2191): its items, each a framed group of the fields it may reword. */
-  .insp .copy-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .insp .copy-list-title { margin: 0; font-size: 12px; font-weight: 600; }
-  .insp .copy-list-item-title { margin: 0; font-size: 12px; }
+  .insp .copy-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .insp .copy-list-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .insp .copy-list-item-title {
+    margin: 0;
+    font-size: 12px;
+  }
   /* Field locate wrappers keep their children participating directly in the parent flex/grid layout. */
-  .insp [data-field]:not([class]) { display: contents; }
+  .insp [data-field]:not([class]) {
+    display: contents;
+  }
   /* Inside a list item (already a framed panel) a group is a plain block under a straight divider, not a second frame. */
-  .insp .list-editor-body { padding: 10px; gap: 10px; }
-  .insp .list-editor-body .insp-group, .insp .list-editor-body .insp-image { padding: 12px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; }
-  .insp .list-editor-body .insp-group { gap: 8px; }
+  .insp .list-editor-body {
+    padding: 10px;
+    gap: 10px;
+  }
+  .insp .list-editor-body .insp-group,
+  .insp .list-editor-body .insp-image {
+    padding: 12px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
+  }
+  .insp .list-editor-body .insp-group {
+    gap: 8px;
+  }
   /* The first block in an open item already sits under the item's own divider. */
-  .insp .list-editor-body > [data-field]:first-child > :is(.insp-group, .insp-image) { padding-top: 0; border-top: 0; }
+  .insp .list-editor-body > [data-field]:first-child > :is(.insp-group, .insp-image) {
+    padding-top: 0;
+    border-top: 0;
+  }
   /* A button inside a declared group ("Actions" › "Primary button"): a rule above it rather than a second frame. */
-  .insp-group .insp-group { padding: 8px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; }
-  .insp-group .insp-group > .insp-group-title { font-weight: 500; color: var(--text-2); }
-  .insp-group-title { float: left; width: 100%; margin: 0; padding: 0; font-size: 12px; font-weight: 600; color: var(--text); }
+  .insp-group .insp-group {
+    padding: 8px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
+  }
+  .insp-group .insp-group > .insp-group-title {
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .insp-group-title {
+    float: left;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
   /* Content's fields (FieldGroups): every group a block, its title over a straight rule, at a lone field's left edge and
      width, so a component that declares groups and one that doesn't read as one form. A frame is a list item's alone. */
-  .field-groups { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
-  .field-groups :is(.insp-group, .insp-image) { padding: 12px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; }
-  .field-groups .insp-group .insp-image { padding: 0; border: 0; }
+  .field-groups {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+    min-width: 0;
+  }
+  .field-groups :is(.insp-group, .insp-image) {
+    padding: 12px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
+  }
+  .field-groups .insp-group .insp-image {
+    padding: 0;
+    border: 0;
+  }
   /* A field standing alone after a block (a heading level after the picture) is set apart by a rule of its own. */
-  .field-groups > .field-after-block { display: flex; flex-direction: column; gap: inherit; min-width: 0; padding-top: 12px; border-top: 1px solid var(--border); }
+  .field-groups > .field-after-block {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+    min-width: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
   /* The first block sits right under the section's head, which already divides it. */
-  .field-groups > .insp-group:first-child, .field-groups > [data-field]:first-child > :is(.insp-group, .insp-image) { padding-top: 0; border-top: 0; }
+  .field-groups > .insp-group:first-child,
+  .field-groups > [data-field]:first-child > :is(.insp-group, .insp-image) {
+    padding-top: 0;
+    border-top: 0;
+  }
   /* A group made only of buttons draws no edge of its own: each button is a block, named by its own title. */
-  .field-groups .insp-group.of-groups { gap: 12px; padding: 0; border: 0; }
+  .field-groups .insp-group.of-groups {
+    gap: 12px;
+    padding: 0;
+    border: 0;
+  }
   /* Its first button keeps the rule a block takes (the wrapper's own first-block rule doesn't reach inside it), unless
      the group is the first block of all. */
-  .field-groups .insp-group.of-groups > .field-groups > .insp-group:first-child { padding-top: 12px; border-top: 1px solid var(--border); }
-  .field-groups > .insp-group.of-groups:first-child > .field-groups > .insp-group:first-child { padding-top: 0; border-top: 0; }
-  .insp-group.of-groups .insp-group > .insp-group-title { font-weight: 600; color: var(--text); }
+  .field-groups .insp-group.of-groups > .field-groups > .insp-group:first-child {
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .field-groups > .insp-group.of-groups:first-child > .field-groups > .insp-group:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .insp-group.of-groups .insp-group > .insp-group-title {
+    font-weight: 600;
+    color: var(--text);
+  }
   /* The header menu's order, over its links. */
-  .list-editor-order { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .list-editor-order {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
   /* A link reads top to bottom: its kind (named by the field's label), where it goes, the section, then a new tab and
      what search engines are told, each control named above it at every width. */
-  .insp-link { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .insp-link-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-items: start; min-width: 0; }
+  .insp-link {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .insp-link-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    align-items: start;
+    min-width: 0;
+  }
   /* Each control named above it, as every other field is; the field's own label names the kind of link. */
-  .insp-link-sub { font-size: 12px; font-weight: 500; line-height: 1.4; color: var(--text-2); }
-  .insp-link-sub:not(:first-child) { margin-top: 5px; }
+  .insp-link-sub {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .insp-link-sub:not(:first-child) {
+    margin-top: 5px;
+  }
   /* Stacked among full-size fields, a link's controls take the fields' height and type rather than the compact size. */
-  .insp-link :is(.select, .input).sm { height: 30px; font-size: inherit; }
-  .insp-link .input.sm.insp-link-address { height: auto; min-height: 30px; padding-block: 6px; font-size: inherit; line-height: 16px; }
-  .insp-link .btn.insp-link-id { width: 30px; height: 30px; }
+  .insp-link :is(.select, .input).sm {
+    height: 30px;
+    font-size: inherit;
+  }
+  .insp-link .input.sm.insp-link-address {
+    height: auto;
+    min-height: 30px;
+    padding-block: 6px;
+    font-size: inherit;
+    line-height: 16px;
+  }
+  .insp-link .btn.insp-link-id {
+    width: 30px;
+    height: 30px;
+  }
   /* Empty until a page change lets a section go: out of the layout, but kept for screen readers so the note is announced. */
-  .insp-link-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .insp-link .field-hint { overflow-wrap: anywhere; }
-  .insp-link-control { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .insp-link .select { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .insp-link-status:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .insp-link .field-hint {
+    overflow-wrap: anywhere;
+  }
+  .insp-link-control {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .insp-link .select {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* A select with a button beside it (the page list's add row, a link's section). The post writer leaves a gone section
      marked inside one out of its count of fields that can't be saved. */
-  .insp-link-row { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
-  .insp-link-row .select.grow { min-width: 0; }
-  .insp-link-row > .btn { flex: none; }
-  .insp-link-row > :is(.insp-link-pair, .insp-page-picker) { flex: 1 1 auto; }
+  .insp-link-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+  .insp-link-row .select.grow {
+    min-width: 0;
+  }
+  .insp-link-row > .btn {
+    flex: none;
+  }
+  .insp-link-row > :is(.insp-link-pair, .insp-page-picker) {
+    flex: 1 1 auto;
+  }
   /* A page list's add: the page, full width so its search opens across the panel, then Add page under it. */
-  .insp-link-row.list-editor-add-page { flex-direction: column; align-items: stretch; margin-top: 4px; }
+  .insp-link-row.list-editor-add-page {
+    flex-direction: column;
+    align-items: stretch;
+    margin-top: 4px;
+  }
   /* The button names the last page left, whatever its length: it wraps inside the panel rather than running past it. */
-  .list-editor-add-page > .btn { align-self: flex-start; max-width: 100%; height: auto; min-height: 26px; padding-block: 4px; white-space: normal; text-align: left; }
+  .list-editor-add-page > .btn {
+    align-self: flex-start;
+    max-width: 100%;
+    height: auto;
+    min-height: 26px;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: left;
+  }
   /* A list and the button beside it that types an ID instead. */
-  .insp-link-pair { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
-  .insp-link-pair > .select { flex: 1 1 auto; min-width: 0; }
-  .btn.insp-link-id { flex: none; width: 26px; height: 26px; padding: 0; justify-content: center; color: var(--text-2); }
-  .insp-link-id svg { width: 14px; height: 14px; }
-  .insp-link-aside { flex: none; align-self: flex-start; gap: 4px; margin-left: -6px; padding-inline: 6px; color: var(--text-2); }
-  .insp-link-aside svg { width: 14px; height: 14px; }
-  .insp-link-import { align-self: flex-start; }
+  .insp-link-pair {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+  }
+  .insp-link-pair > .select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .btn.insp-link-id {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    justify-content: center;
+    color: var(--text-2);
+  }
+  .insp-link-id svg {
+    width: 14px;
+    height: 14px;
+  }
+  .insp-link-aside {
+    flex: none;
+    align-self: flex-start;
+    gap: 4px;
+    margin-left: -6px;
+    padding-inline: 6px;
+    color: var(--text-2);
+  }
+  .insp-link-aside svg {
+    width: 14px;
+    height: 14px;
+  }
+  .insp-link-import {
+    align-self: flex-start;
+  }
   /* An audio property: its source, what it is, and the way to add one, stacked. */
-  .insp-audio { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .insp-audio {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
   /* A web address or an email wraps rather than hiding its end, and stays one line when it fits. */
-  .input.sm.insp-link-address { display: block; height: auto; min-height: 26px; padding: 4px 9px; font: inherit; font-size: 12px; line-height: 16px; resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; }
-  .insp-link-file { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }
-  .insp-link-fixed { font-size: 12px; line-height: 26px; color: var(--text-2); overflow-wrap: anywhere; }
-  .insp-link-typing { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .input.sm.insp-link-address {
+    display: block;
+    height: auto;
+    min-height: 26px;
+    padding: 4px 9px;
+    font: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    resize: none;
+    overflow: hidden;
+    field-sizing: content;
+    overflow-wrap: anywhere;
+  }
+  .insp-link-file {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .insp-link-fixed {
+    font-size: 12px;
+    line-height: 26px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .insp-link-typing {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
   /* The page: its title and address apart, the address quieter and never the first thing a long title pushes out. */
-  .insp-page-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .insp-page-btn { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; text-align: left; cursor: pointer; }
-  .insp-page-btn .insp-page-title { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .insp-page-btn .insp-page-route { flex: 0 1 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
-  .insp-page-pick { gap: 4px; padding: 6px; }
-  .insp-page-search-label { font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .insp-page-search { position: relative; }
-  .insp-page-search svg { position: absolute; left: 8px; top: 6px; width: 14px; height: 14px; color: var(--text-3); pointer-events: none; }
-  .insp-page-search .input { width: 100%; padding-left: 28px; }
-  .insp-page-list:not([hidden]) { position: relative; display: flex; flex-direction: column; gap: 1px; max-height: 231px; overflow: auto; margin: 0 -2px; padding: 0 2px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-  .insp-page-option { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 4px 26px 4px 8px; border-radius: var(--r-sm); font-size: 12px; line-height: 16px; color: var(--text); cursor: pointer; }
-  .insp-page-option .insp-page-title { overflow-wrap: anywhere; }
-  .insp-page-option .insp-page-route { color: var(--text-3); overflow-wrap: anywhere; }
-  .insp-page-option.active { background: var(--hover); }
+  .insp-page-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .insp-page-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+    cursor: pointer;
+  }
+  .insp-page-btn .insp-page-title {
+    flex: 0 1 auto;
+    min-width: 2em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .insp-page-btn .insp-page-route {
+    flex: 0 1 auto;
+    max-width: 62%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-3);
+  }
+  .insp-page-pick {
+    gap: 4px;
+    padding: 6px;
+  }
+  .insp-page-search-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .insp-page-search {
+    position: relative;
+  }
+  .insp-page-search svg {
+    position: absolute;
+    left: 8px;
+    top: 6px;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .insp-page-search .input {
+    width: 100%;
+    padding-left: 28px;
+  }
+  .insp-page-list:not([hidden]) {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-height: 231px;
+    overflow: auto;
+    margin: 0 -2px;
+    padding: 0 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .insp-page-option {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 26px 4px 8px;
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .insp-page-option .insp-page-title {
+    overflow-wrap: anywhere;
+  }
+  .insp-page-option .insp-page-route {
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+  .insp-page-option.active {
+    background: var(--hover);
+  }
   /* The linked page takes the house's selected face; the highlighted one (pointer or arrow keys) the hover fill. */
-  .insp-page-option.current { background: var(--raised); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-sm); }
-  .insp-page-option.current .insp-page-route { font-weight: 400; }
+  .insp-page-option.current {
+    background: var(--raised);
+    font-weight: 600;
+    box-shadow:
+      inset 0 0 0 1px var(--border-control),
+      var(--shadow-sm);
+  }
+  .insp-page-option.current .insp-page-route {
+    font-weight: 400;
+  }
   /* Typing keeps the field's blue focus: the highlighted page, the one Enter takes, takes a neutral edge (the 3:1
      control edge, so it is found as surely as the chosen one), and only one thing reads as focused. */
-  .insp-page-option:not(.current).active { box-shadow: inset 0 0 0 1px var(--border-control); }
-  .insp-page-option.current.active { box-shadow: inset 0 0 0 1px var(--text-3), var(--shadow-sm); }
-  .insp-page-check { position: absolute; right: 8px; top: 6px; width: 14px; height: 14px; color: var(--text-2); }
+  .insp-page-option:not(.current).active {
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .insp-page-option.current.active {
+    box-shadow:
+      inset 0 0 0 1px var(--text-3),
+      var(--shadow-sm);
+  }
+  .insp-page-check {
+    position: absolute;
+    right: 8px;
+    top: 6px;
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+  }
   /* What search engines are told: one quiet line that says what is ticked, opening to the ticks. A field's row, so its
      name keeps full ink; the mark, target, hover and arrow cursor are the house fold's (primitives.css Disclosures). */
-  .insp-link-more > summary { display: flex; align-items: flex-start; gap: 6px; min-height: 24px; margin-left: -6px; padding: 0 6px; border-radius: var(--r-sm); font-size: 12px; color: var(--text); list-style: none; cursor: default; }
-  .insp-link-more > summary::-webkit-details-marker { display: none; }
-  .insp-link-more > summary:hover { background: var(--hover); }
-  .insp-link-more > summary .chev { flex: none; width: 14px; height: 14px; color: var(--text-3); transition: transform 120ms; }
-  .insp-link-more[open] > summary .chev { transform: rotate(90deg); }
-  .insp-link-more > summary > span:first-of-type { flex: none; white-space: nowrap; }
+  .insp-link-more > summary {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-height: 24px;
+    margin-left: -6px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    color: var(--text);
+    list-style: none;
+    cursor: default;
+  }
+  .insp-link-more > summary::-webkit-details-marker {
+    display: none;
+  }
+  .insp-link-more > summary:hover {
+    background: var(--hover);
+  }
+  .insp-link-more > summary .chev {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+    transition: transform 120ms;
+  }
+  .insp-link-more[open] > summary .chev {
+    transform: rotate(90deg);
+  }
+  .insp-link-more > summary > span:first-of-type {
+    flex: none;
+    white-space: nowrap;
+  }
   /* What is ticked, after the name, wrapping rather than cut when both don't fit on one line. */
-  .insp-link-more > summary > * { padding-block: 4px; line-height: 16px; }
-  .insp-link-more > summary > .chev { padding: 0; margin-top: 5px; }
-  .insp-link-more-state { flex: 1 1 auto; min-width: 0; text-align: right; color: var(--text-3); }
-  .insp-link-more .link-rels { padding: 4px 0 0 14px; }
+  .insp-link-more > summary > * {
+    padding-block: 4px;
+    line-height: 16px;
+  }
+  .insp-link-more > summary > .chev {
+    padding: 0;
+    margin-top: 5px;
+  }
+  .insp-link-more-state {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: right;
+    color: var(--text-3);
+  }
+  .insp-link-more .link-rels {
+    padding: 4px 0 0 14px;
+  }
   /* An entrance's advanced options: the house fold under the Entrance field, saying what is set beside its name. */
-  .insp-entrance-more > .disclosure-trigger { display: flex; width: calc(100% + 4px); }
-  .insp-entrance-more > .disclosure-trigger > span:first-of-type { flex: none; white-space: nowrap; }
-  .insp-entrance-more > :not(summary) + :not(summary) { margin-top: 8px; }
+  .insp-entrance-more > .disclosure-trigger {
+    display: flex;
+    width: calc(100% + 4px);
+  }
+  .insp-entrance-more > .disclosure-trigger > span:first-of-type {
+    flex: none;
+    white-space: nowrap;
+  }
+  .insp-entrance-more > :not(summary) + :not(summary) {
+    margin-top: 8px;
+  }
   /* The summary already names the group on screen; the legend stays for the fieldset's name. */
-  .insp-link-more .link-rels legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .insp-link-more .link-rels legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
   /* What a link to another site tells search engines: a quiet list of ticks, each row a 24px target, the app's checkbox. */
-  .link-rels { display: flex; flex-direction: column; gap: 0; min-width: 0; margin: 0; padding: 0; border: 0; }
-  .link-rels legend { margin: 0 0 2px; padding: 0; font-size: 12px; color: var(--text-2); }
-  .link-rel { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; font-size: 12px; color: var(--text); }
-  .link-rel-term { color: var(--text-2); }
+  .link-rels {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .link-rels legend {
+    margin: 0 0 2px;
+    padding: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .link-rel {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 24px;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .link-rel-term {
+    color: var(--text-2);
+  }
   /* The image field: the picture, its name and what is wrong with it, Change and Remove; the description under them. */
-  .insp-image { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
-  .insp-group .insp-image { padding: 0; border: 0; background: none; }
+  .insp-image {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 10px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .insp-group .insp-image {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
   /* Its own name under a group's ("Media" › "Image"), as a button inside a declared group is. */
-  .insp-group .insp-image > :is(.insp-group-title, .field-head > .insp-group-title) { font-weight: 500; color: var(--text-2); }
-  .field-head > .insp-group-title { float: none; width: auto; }
-  .insp-image > .field-head { width: 100%; }
-  .insp-image-top { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .insp-group .insp-image > :is(.insp-group-title, .field-head > .insp-group-title) {
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .field-head > .insp-group-title {
+    float: none;
+    width: auto;
+  }
+  .insp-image > .field-head {
+    width: 100%;
+  }
+  .insp-image-top {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
   /* With what is wrong said under the name, the name starts level with the picture's top. */
-  .insp-image-top:has(.insp-image-state) { align-items: flex-start; }
-  .insp-image-top .btn[aria-expanded='true'] { background: var(--active); box-shadow: inset 0 0 0 1px var(--border-control); }
-  :where(:root[data-appearance='dark']) .insp-image-top .btn[aria-expanded='true'] { background: var(--bg); }
-  .insp-image-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-width: 0; }
+  .insp-image-top:has(.insp-image-state) {
+    align-items: flex-start;
+  }
+  .insp-image-top .btn[aria-expanded='true'] {
+    background: var(--active);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  :where(:root[data-appearance='dark']) .insp-image-top .btn[aria-expanded='true'] {
+    background: var(--bg);
+  }
+  .insp-image-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
   /* The buttons wrap under each other rather than squeezing at the narrowest panel. */
-  .insp-image-acts { display: flex; flex-wrap: wrap; gap: 4px; }
-  .insp-image-remove { color: var(--text-2); }
-  .insp-image-thumb { width: 72px; height: 54px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-sm); background: var(--canvas); box-shadow: inset 0 0 0 1px var(--border-strong); cursor: pointer; }
-  .insp-image-thumb img { width: 100%; height: 100%; object-fit: cover; }
-  .insp-image.plain-favicon .insp-image-thumb { width: 48px; height: 48px; }
-  .insp-image.plain-favicon .insp-image-thumb img { object-fit: contain; }
-  .insp-image.plain-logo .insp-image-thumb { width: 64px; height: 64px; }
-  .insp-image.plain-logo .insp-image-thumb img { object-fit: contain; }
+  .insp-image-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .insp-image-remove {
+    color: var(--text-2);
+  }
+  .insp-image-thumb {
+    width: 72px;
+    height: 54px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    background: var(--canvas);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    cursor: pointer;
+  }
+  .insp-image-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .insp-image.plain-favicon .insp-image-thumb {
+    width: 48px;
+    height: 48px;
+  }
+  .insp-image.plain-favicon .insp-image-thumb img {
+    object-fit: contain;
+  }
+  .insp-image.plain-logo .insp-image-thumb {
+    width: 64px;
+    height: 64px;
+  }
+  .insp-image.plain-logo .insp-image-thumb img {
+    object-fit: contain;
+  }
   /* The sharing image is shown at the shape link previews crop it to: full width once chosen, a small frame of that
      shape while there is none, so the empty field is a row like the others. */
-  .insp-image.plain-social .insp-image-thumb { width: 92px; height: auto; aspect-ratio: 1200 / 630; }
-  .insp-image.plain-social.filled .insp-image-top { flex-direction: column; align-items: stretch; }
-  .insp-image.plain-social.filled .insp-image-thumb { width: 100%; max-width: 300px; }
-  .insp-image-thumb.empty svg { width: 18px; height: 18px; color: var(--text-3); }
-  .insp-image-name { overflow-wrap: anywhere; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--text); }
-  .insp-image-name.none { font-weight: 400; color: var(--text-2); }
+  .insp-image.plain-social .insp-image-thumb {
+    width: 92px;
+    height: auto;
+    aspect-ratio: 1200 / 630;
+  }
+  .insp-image.plain-social.filled .insp-image-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .insp-image.plain-social.filled .insp-image-thumb {
+    width: 100%;
+    max-width: 300px;
+  }
+  .insp-image-thumb.empty svg {
+    width: 18px;
+    height: 18px;
+    color: var(--text-3);
+  }
+  .insp-image-name {
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--text);
+  }
+  .insp-image-name.none {
+    font-weight: 400;
+    color: var(--text-2);
+  }
   /* What is wrong with the picture: the Missing chip, then why, and the way to fix it. */
-  .insp-image-state { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .insp-image-state .link-btn { min-height: 24px; font-size: 12px; }
+  .insp-image-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .insp-image-state .link-btn {
+    min-height: 24px;
+    font-size: 12px;
+  }
   /* A description kept from the previous picture: the warning is the field's hint, its one repair under it. */
-  .insp-image .field-hint .insp-check { color: var(--text); }
-  .insp-image-fits { align-self: flex-start; margin-top: -2px; }
+  .insp-image .field-hint .insp-check {
+    color: var(--text);
+  }
+  .insp-image-fits {
+    align-self: flex-start;
+    margin-top: -2px;
+  }
   /* A file dragged over the card: the picture row becomes the Assets panel's drop target, saying what a drop does. */
-  .insp-image-drop { position: absolute; inset: -4px; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; border-radius: var(--r-md); border: 1.5px dashed var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); color: var(--text); font-size: 12px; text-align: center; pointer-events: none; }
-  .insp-image-drop svg { flex: none; width: 18px; height: 18px; color: var(--accent-text); }
-  .insp-image-drop b { font-weight: 600; }
+  .insp-image-drop {
+    position: absolute;
+    inset: -4px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 10px;
+    border-radius: var(--r-md);
+    border: 1.5px dashed var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--panel-2));
+    color: var(--text);
+    font-size: 12px;
+    text-align: center;
+    pointer-events: none;
+  }
+  .insp-image-drop svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--accent-text);
+  }
+  .insp-image-drop b {
+    font-weight: 600;
+  }
   /* The library, in a popover under the card so the fields below stay put (as the icon picker's). */
-  .insp-image-pop { position: fixed; z-index: var(--z-popover); display: flex; flex-direction: column; gap: 8px; max-width: calc(100vw - 16px); padding: 8px; border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); color: var(--text); animation: pop-in 120ms ease-out; outline: none; overflow: hidden; }
-  .insp-image-pop .insp-pick-grid { position: relative; flex: 0 1 auto; min-height: 96px; max-height: 312px; margin: 0 -4px; padding: 2px 4px; scroll-padding: 4px 0; }
+  .insp-image-pop {
+    position: fixed;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: calc(100vw - 16px);
+    padding: 8px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    color: var(--text);
+    animation: pop-in 120ms ease-out;
+    outline: none;
+    overflow: hidden;
+  }
+  .insp-image-pop .insp-pick-grid {
+    position: relative;
+    flex: 0 1 auto;
+    min-height: 96px;
+    max-height: 312px;
+    margin: 0 -4px;
+    padding: 2px 4px;
+    scroll-padding: 4px 0;
+  }
   /* The controls over the grid: a hairline and a soft lift while pictures are scrolled up under them. */
-  .insp-image-pop-head { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 8px; margin: -8px -8px -8px; padding: 8px; transition: box-shadow 120ms; }
-  .insp-image-pop-head.lifted { box-shadow: 0 1px 0 var(--border), 0 6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent); }
-  .insp-image-pop .insp-pick-tile { position: relative; padding: 4px 4px 5px; }
+  .insp-image-pop-head {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: -8px -8px -8px;
+    padding: 8px;
+    transition: box-shadow 120ms;
+  }
+  .insp-image-pop-head.lifted {
+    box-shadow:
+      0 1px 0 var(--border),
+      0 6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent);
+  }
+  .insp-image-pop .insp-pick-tile {
+    position: relative;
+    padding: 4px 4px 5px;
+  }
   /* A picture that can't be chosen (its file is gone) keeps its name readable; the Missing chip says why. */
-  .insp-image-pop .insp-pick-tile[aria-disabled='true'] { cursor: not-allowed; }
+  .insp-image-pop .insp-pick-tile[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
   /* Two lines of name that keep the ending, so names that differ only there stay apart. */
-  .insp-image-pop .insp-pick-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 16px; }
-  .insp-image-pop .insp-image-none { color: var(--text-2); }
-  .insp-image-echo { overflow-wrap: anywhere; }
+  .insp-image-pop .insp-pick-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 16px;
+  }
+  .insp-image-pop .insp-image-none {
+    color: var(--text-2);
+  }
+  .insp-image-echo {
+    overflow-wrap: anywhere;
+  }
   /* What tells a same-named picture apart: wrapped to two lines, never cut where the two differ. */
-  .insp-image-pop .insp-image-twin { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 16px; }
+  .insp-image-pop .insp-image-twin {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 16px;
+  }
   /* At the foot even while the popover keeps its opening size above the card. */
-  .insp-image-pop-foot { display: flex; align-items: center; gap: 6px; margin: auto -8px -8px; padding: 7px 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
-  .insp-image-pop-foot svg { flex: none; width: 13px; height: 13px; color: var(--text-3); }
-  @media (prefers-reduced-motion: reduce) { .insp-image-pop { animation: fade-in 80ms ease-out; } .insp-image-pop-head { transition: none; } }
-  .insp-pick { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); }
-  .insp-pick-tools { display: flex; align-items: center; gap: 6px; }
-  .insp-pick-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-height: 260px; overflow: auto; padding: 2px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-  .insp-pick-tile { display: flex; flex-direction: column; gap: 3px; padding: 4px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); font-size: 12px; text-align: left; cursor: pointer; min-width: 0; }
-  .insp-pick-tile img, .insp-pick-tile > svg { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r-xs); background: var(--canvas); box-shadow: inset 0 0 0 1px var(--border); }
-  .insp-pick-tile > svg { padding: 18%; color: var(--text-3); }
-  .insp-pick-tile:hover { background: var(--hover); }
-  .insp-pick-id { margin-top: -2px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .insp-image-pop-foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: auto -8px -8px;
+    padding: 7px 10px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .insp-image-pop-foot svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--text-3);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .insp-image-pop {
+      animation: fade-in 80ms ease-out;
+    }
+    .insp-image-pop-head {
+      transition: none;
+    }
+  }
+  .insp-pick {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel);
+  }
+  .insp-pick-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .insp-pick-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    max-height: 260px;
+    overflow: auto;
+    padding: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .insp-pick-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-2);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .insp-pick-tile img,
+  .insp-pick-tile > svg {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: var(--r-xs);
+    background: var(--canvas);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .insp-pick-tile > svg {
+    padding: 18%;
+    color: var(--text-3);
+  }
+  .insp-pick-tile:hover {
+    background: var(--hover);
+  }
+  .insp-pick-id {
+    margin-top: -2px;
+    font-size: 12px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
   /* A chosen picture takes the house's selected face: raised, with a full control edge and its name in full ink. Keyboard
      focus is the one blue outline, drawn inside the tile, so the two never read as each other. */
-  .insp-pick-tile.current { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-sm); }
-  .insp-pick-tile:focus-visible { outline-offset: -2px; }
+  .insp-pick-tile.current {
+    background: var(--raised);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow:
+      inset 0 0 0 1px var(--border-control),
+      var(--shadow-sm);
+  }
+  .insp-pick-tile:focus-visible {
+    outline-offset: -2px;
+  }
   /* The several-image picker: as many columns as the right panel has room for, three at its default width. */
-  .insp-pick-many { container-type: inline-size; scroll-margin-top: calc(var(--insp-head-h, 124px) + 44px); }
-  .insp-pick-many .insp-pick-grid { max-height: min(46vh, 380px); padding: 4px; }
+  .insp-pick-many {
+    container-type: inline-size;
+    scroll-margin-top: calc(var(--insp-head-h, 124px) + 44px);
+  }
+  .insp-pick-many .insp-pick-grid {
+    max-height: min(46vh, 380px);
+    padding: 4px;
+  }
   /* Once there is a choice the grid gives up a little height, so the first rows of the order show above Add. */
-  .insp-pick-many.has-choice .insp-pick-grid { max-height: min(36vh, 300px); }
+  .insp-pick-many.has-choice .insp-pick-grid {
+    max-height: min(36vh, 300px);
+  }
   /* While the foot says what stops Add, the grid gives up more, so the order rows it names stay in view above it. */
-  .insp-pick-many.has-broken .insp-pick-grid { max-height: min(26vh, 220px); }
-  @container (min-width: 380px) { .insp-pick-many .insp-pick-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  @container (min-width: 470px) { .insp-pick-many .insp-pick-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-  .insp-pick-many .insp-pick-tile { position: relative; padding: 4px 4px 5px; }
+  .insp-pick-many.has-broken .insp-pick-grid {
+    max-height: min(26vh, 220px);
+  }
+  @container (min-width: 380px) {
+    .insp-pick-many .insp-pick-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @container (min-width: 470px) {
+    .insp-pick-many .insp-pick-grid {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+  .insp-pick-many .insp-pick-tile {
+    position: relative;
+    padding: 4px 4px 5px;
+  }
   /* Two lines of name that keep the ending, so "team offsite … 1100" and "… 700" stay apart. */
-  .insp-pick-many .insp-pick-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 16px; }
+  .insp-pick-many .insp-pick-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 16px;
+  }
   /* At the narrowest panel a name can take a third line rather than lose the ending that tells it apart. */
-  @container (max-width: 289px) { .insp-pick-many .insp-pick-name { -webkit-line-clamp: 3; } }
+  @container (max-width: 289px) {
+    .insp-pick-many .insp-pick-name {
+      -webkit-line-clamp: 3;
+    }
+  }
   /* A picture with no file left: an empty frame, the same size as a picture. */
-  .insp-pick-frame { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--r-xs); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
-  .insp-pick-frame svg { width: 20px; height: 20px; color: var(--text-3); }
-  .insp-pick-skip { align-self: flex-start; margin-bottom: 4px; }
-  .insp-pick-skip:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+  .insp-pick-frame {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .insp-pick-frame svg {
+    width: 20px;
+    height: 20px;
+    color: var(--text-3);
+  }
+  .insp-pick-skip {
+    align-self: flex-start;
+    margin-bottom: 4px;
+  }
+  .insp-pick-skip:not(:focus) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    border: 0;
+  }
   /* A tile that can't be chosen is drawn unavailable, never faded: the neutral fill and edge, quieter ink. Its picture
      and any warning keep full strength. */
-  .insp-pick-many .insp-pick-tile[aria-disabled='true'] { cursor: not-allowed; background: var(--disabled-fill); color: var(--disabled-ink); box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .insp-pick-many .insp-pick-tile.current[aria-disabled='true'] { color: var(--text-2); }
+  .insp-pick-many .insp-pick-tile[aria-disabled='true'] {
+    cursor: not-allowed;
+    background: var(--disabled-fill);
+    color: var(--disabled-ink);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .insp-pick-many .insp-pick-tile.current[aria-disabled='true'] {
+    color: var(--text-2);
+  }
   /* Add and Cancel, with what stops Add and the room left, stay in view while the author scrolls through the choice. */
-  .insp-pick-foot { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 0 2px; border-top: 1px solid var(--border); background: var(--panel); }
-  .insp-pick-foot .insp-pick-tools { flex-wrap: wrap; }
-  .insp-pick-room { margin-left: auto; }
-  .insp-pick-fix { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .insp-pick-foot .field-error { margin: 0; }
-  .insp-pick-many > .field { padding-top: 8px; border-top: 1px solid var(--border); }
-  .insp-pick-order-num { flex: none; min-width: 16px; font-size: 12px; font-weight: 600; color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
+  .insp-pick-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 0 2px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .insp-pick-foot .insp-pick-tools {
+    flex-wrap: wrap;
+  }
+  .insp-pick-room {
+    margin-left: auto;
+  }
+  .insp-pick-fix {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .insp-pick-foot .field-error {
+    margin: 0;
+  }
+  .insp-pick-many > .field {
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .insp-pick-order-num {
+    flex: none;
+    min-width: 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
   /* Logos and transparent pictures shown whole sit on the same neutral checker as in Assets, in every image picker and its preview. */
-  .insp-pick-tile img.contain, .insp-pick-order-thumb img.contain, .insp-image-thumb img.contain { object-fit: contain; background-image: var(--checker); background-size: 10px 10px; }
-  .insp-pick-order-thumb img.contain, .insp-image-thumb img.contain { padding: 2px; background-clip: content-box; background-origin: content-box; }
-  .insp-pick-nomatch { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .insp-pick-result { margin: -2px 0 0; }
-  .insp-pick-num { position: absolute; top: 6px; left: 6px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--accent-fill); color: var(--on-accent); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--panel); }
-  .insp-pick-many .insp-count { border-radius: var(--r-sm); }
-  .insp-pick-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .insp-pick-order li { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 2px 3px 4px; border-radius: var(--r-sm); font-size: 12px; color: var(--text); }
-  .insp-pick-order li:hover { background: var(--hover); }
+  .insp-pick-tile img.contain,
+  .insp-pick-order-thumb img.contain,
+  .insp-image-thumb img.contain {
+    object-fit: contain;
+    background-image: var(--checker);
+    background-size: 10px 10px;
+  }
+  .insp-pick-order-thumb img.contain,
+  .insp-image-thumb img.contain {
+    padding: 2px;
+    background-clip: content-box;
+    background-origin: content-box;
+  }
+  .insp-pick-nomatch {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .insp-pick-result {
+    margin: -2px 0 0;
+  }
+  .insp-pick-num {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-sm);
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 2px var(--panel);
+  }
+  .insp-pick-many .insp-count {
+    border-radius: var(--r-sm);
+  }
+  .insp-pick-order {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .insp-pick-order li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 3px 2px 3px 4px;
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    color: var(--text);
+  }
+  .insp-pick-order li:hover {
+    background: var(--hover);
+  }
   /* The whole name, wrapped, then what is wrong with it in words. */
-  .insp-pick-order-name { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; line-height: 16px; overflow-wrap: anywhere; }
+  .insp-pick-order-name {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+  }
   /* Missing, in the grid and in the order alike: the red chip with its glyph and word. */
-  .insp-pick-gone, .insp-pick-order-miss { display: inline-flex; align-self: flex-start; align-items: center; gap: 3px; min-height: 18px; padding: 0 6px 0 4px; border-radius: var(--r-sm); background: var(--red-soft); color: var(--red-ink); font-size: 11px; font-weight: 600; line-height: 14px; white-space: nowrap; }
-  .insp-pick-gone svg, .insp-pick-order-miss svg { flex: none; width: 11px; height: 11px; }
-  .insp-pick-order-acts { flex: none; display: flex; gap: 2px; }
-  .insp-pick-order-thumb, .list-editor-thumb { flex: none; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-xs); background: var(--canvas); box-shadow: inset 0 0 0 1px var(--border); }
-  .insp-pick-order-thumb { width: 32px; height: 24px; }
-  .list-editor-thumb { width: 32px; height: 24px; }
-  .insp-pick-order-thumb img, .list-editor-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .insp-pick-order-thumb svg { width: 14px; height: 14px; color: var(--text-3); }
-  .insp-pick-open { align-self: flex-start; }
+  .insp-pick-gone,
+  .insp-pick-order-miss {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: 3px;
+    min-height: 18px;
+    padding: 0 6px 0 4px;
+    border-radius: var(--r-sm);
+    background: var(--red-soft);
+    color: var(--red-ink);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    white-space: nowrap;
+  }
+  .insp-pick-gone svg,
+  .insp-pick-order-miss svg {
+    flex: none;
+    width: 11px;
+    height: 11px;
+  }
+  .insp-pick-order-acts {
+    flex: none;
+    display: flex;
+    gap: 2px;
+  }
+  .insp-pick-order-thumb,
+  .list-editor-thumb {
+    flex: none;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--r-xs);
+    background: var(--canvas);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .insp-pick-order-thumb {
+    width: 32px;
+    height: 24px;
+  }
+  .list-editor-thumb {
+    width: 32px;
+    height: 24px;
+  }
+  .insp-pick-order-thumb img,
+  .list-editor-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .insp-pick-order-thumb svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .insp-pick-open {
+    align-self: flex-start;
+  }
   /* The icon field: the current icon on the field face, opening a popover over the Inspector so the form never moves.
      The chosen icon takes the raised face (as the image picker's tiles do); blue is kept for keyboard focus. */
-  .insp-icon-picker { display: flex; flex-direction: column; }
+  .insp-icon-picker {
+    display: flex;
+    flex-direction: column;
+  }
   /* A button always matches :read-only, so the field face is set here rather than receding like a read-only input. */
-  .insp-icon-btn { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 3px; background: var(--raised); color: var(--text); text-align: left; user-select: none; }
-  .insp-icon-swatch { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: var(--r-xs); background: var(--panel-2); color: var(--text); }
-  .insp-icon-btn > svg:last-child { flex: none; width: 14px; height: 14px; transition: transform 120ms; }
-  .insp-icon-btn[aria-expanded='true'] { border-color: var(--text-3); }
-  .insp-icon-btn[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
-  .insp-icon-pop { position: fixed; z-index: var(--z-popover); display: flex; flex-direction: column; overflow: hidden; max-width: calc(100vw - 16px); border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); color: var(--text); animation: pop-in 120ms ease-out; outline: none; }
+  .insp-icon-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px 0 3px;
+    background: var(--raised);
+    color: var(--text);
+    text-align: left;
+    user-select: none;
+  }
+  .insp-icon-swatch {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    color: var(--text);
+  }
+  .insp-icon-btn > svg:last-child {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    transition: transform 120ms;
+  }
+  .insp-icon-btn[aria-expanded='true'] {
+    border-color: var(--text-3);
+  }
+  .insp-icon-btn[aria-expanded='true'] > svg:last-child {
+    transform: rotate(180deg);
+  }
+  .insp-icon-pop {
+    position: fixed;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    max-width: calc(100vw - 16px);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    color: var(--text);
+    animation: pop-in 120ms ease-out;
+    outline: none;
+  }
   /* Every line of content starts on one edge, 17px in: search text, group names, glyphs and the footer's name. */
-  .insp-icon-head { flex: none; position: relative; z-index: 1; padding: 8px 8px 4px; transition: box-shadow 120ms; }
+  .insp-icon-head {
+    flex: none;
+    position: relative;
+    z-index: 1;
+    padding: 8px 8px 4px;
+    transition: box-shadow 120ms;
+  }
   /* More icons past an edge: the fixed part beside it takes a hairline and a soft lift (as in the Share popover), so the
      list reads as one that scrolls without dimming any icon in it. */
-  .insp-icon-head.lifted { box-shadow: 0 1px 0 var(--border), 0 6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent); }
+  .insp-icon-head.lifted {
+    box-shadow:
+      0 1px 0 var(--border),
+      0 6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent);
+  }
   /* A fixed height, so the popover keeps its size and place while a search narrows it. */
-  .insp-icon-list { position: relative; flex: 0 1 auto; height: 288px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 8px 8px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-  .insp-icon-list > .insp-icon-grid { padding-top: 6px; }
-  .insp-icon-group-name { padding: 10px 9px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .insp-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; }
-  .insp-icon-tile { position: relative; display: grid; place-items: center; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); cursor: pointer; scroll-margin: 8px 0; }
+  .insp-icon-list {
+    position: relative;
+    flex: 0 1 auto;
+    height: 288px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 4px 8px 8px;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .insp-icon-list > .insp-icon-grid {
+    padding-top: 6px;
+  }
+  .insp-icon-group-name {
+    padding: 10px 9px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .insp-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+    gap: 2px;
+  }
+  .insp-icon-tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    cursor: pointer;
+    scroll-margin: 8px 0;
+  }
   /* Pointed at, or what Enter in the search takes: one fill, drawn from the picker's own state so a key press moves it. */
-  .insp-icon-tile.pointed { background: var(--hover); }
-  .insp-icon-tile.current { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control), var(--shadow-sm); }
-  .insp-icon-tile.current.pointed { background: var(--hover); }
+  .insp-icon-tile.pointed {
+    background: var(--hover);
+  }
+  .insp-icon-tile.current {
+    background: var(--raised);
+    color: var(--text);
+    box-shadow:
+      inset 0 0 0 1px var(--border-control),
+      var(--shadow-sm);
+  }
+  .insp-icon-tile.current.pointed {
+    background: var(--hover);
+  }
   /* A search down to a few icons lists each with its name. */
-  .insp-icon-grid.few { grid-template-columns: minmax(0, 1fr); }
-  .insp-icon-grid.few .insp-icon-tile { display: flex; justify-content: flex-start; gap: 10px; aspect-ratio: auto; height: 36px; padding: 0 9px; font-size: 13px; text-align: left; }
-  .insp-icon-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .insp-icon-grid.few {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .insp-icon-grid.few .insp-icon-tile {
+    display: flex;
+    justify-content: flex-start;
+    gap: 10px;
+    aspect-ratio: auto;
+    height: 36px;
+    padding: 0 9px;
+    font-size: 13px;
+    text-align: left;
+  }
+  .insp-icon-tile:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
   /* Focused while current: the focus ring takes the edge and the current ring steps inside it. */
-  .insp-icon-tile.current:focus-visible { box-shadow: inset 0 0 0 3px var(--raised), inset 0 0 0 4px var(--border-control); }
-  .insp-icon-empty { flex: 0 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 288px; min-height: 0; padding: 0 24px 8px; text-align: center; font-size: 13px; color: var(--text); }
-  .insp-icon-empty p { margin: 0; overflow-wrap: anywhere; }
+  .insp-icon-tile.current:focus-visible {
+    box-shadow:
+      inset 0 0 0 3px var(--raised),
+      inset 0 0 0 4px var(--border-control);
+  }
+  .insp-icon-empty {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 288px;
+    min-height: 0;
+    padding: 0 24px 8px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .insp-icon-empty p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
   /* A long pasted query is shown in two lines at most, so Clear search stays in view. */
-  .insp-icon-echo { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .insp-icon-empty p.faint { font-size: 12px; }
-  .insp-icon-empty .btn { margin-top: 6px; }
-  .insp-icon-foot { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px 0 19px; transition: box-shadow 120ms; border-top: 1px solid var(--border); font-size: 12px; color: var(--text); }
-  .insp-icon-foot.lifted { box-shadow: 0 -6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent); }
-  .insp-icon-foot > svg { flex: none; color: var(--text-2); }
-  .insp-icon-note { flex: none; color: var(--text-3); }
+  .insp-icon-echo {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .insp-icon-empty p.faint {
+    font-size: 12px;
+  }
+  .insp-icon-empty .btn {
+    margin-top: 6px;
+  }
+  .insp-icon-foot {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 0 12px 0 19px;
+    transition: box-shadow 120ms;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text);
+  }
+  .insp-icon-foot.lifted {
+    box-shadow: 0 -6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent);
+  }
+  .insp-icon-foot > svg {
+    flex: none;
+    color: var(--text-2);
+  }
+  .insp-icon-note {
+    flex: none;
+    color: var(--text-3);
+  }
   @media (prefers-reduced-motion: reduce) {
-    .insp-icon-pop { animation: fade-in 80ms ease-out; }
-    .insp-icon-btn > svg:last-child, .insp-icon-head, .insp-icon-foot { transition: none; }
+    .insp-icon-pop {
+      animation: fade-in 80ms ease-out;
+    }
+    .insp-icon-btn > svg:last-child,
+    .insp-icon-head,
+    .insp-icon-foot {
+      transition: none;
+    }
   }
   /* Forced colours drop the raised face and its ring: the chosen icon keeps a system-colour ring 4px in, clear of the
      focus outline at its edge. */
-  @media (forced-colors: active) { .insp-icon-tile.current::after { content: ''; position: absolute; inset: 4px; border: 1px solid CanvasText; border-radius: var(--r-xs); pointer-events: none; } }
-  .list-editor-body[hidden] { display: none; }
-  .insp-count { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .insp-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 24px; text-align: center; color: var(--text-2); }
-  .insp-empty svg { width: 22px; height: 22px; color: var(--text-3); }
-  .insp-empty p { margin: 0; max-width: 250px; font-size: 13px; }
-  .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .action-grid .btn { justify-content: flex-start; }
-  .empty-insp { padding: 40px 24px; text-align: center; color: var(--text-2); display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  .empty-insp svg { width: 26px; height: 26px; }
+  @media (forced-colors: active) {
+    .insp-icon-tile.current::after {
+      content: '';
+      position: absolute;
+      inset: 4px;
+      border: 1px solid CanvasText;
+      border-radius: var(--r-xs);
+      pointer-events: none;
+    }
+  }
+  .list-editor-body[hidden] {
+    display: none;
+  }
+  .insp-count {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .insp-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 36px 24px;
+    text-align: center;
+    color: var(--text-2);
+  }
+  .insp-empty svg {
+    width: 22px;
+    height: 22px;
+    color: var(--text-3);
+  }
+  .insp-empty p {
+    margin: 0;
+    max-width: 250px;
+    font-size: 13px;
+  }
+  .action-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .action-grid .btn {
+    justify-content: flex-start;
+  }
+  .empty-insp {
+    padding: 40px 24px;
+    text-align: center;
+    color: var(--text-2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .empty-insp svg {
+    width: 26px;
+    height: 26px;
+  }
   /* A card, as the house draws one: a soft ring and a lift on hover. The blue edge stays focus's alone. */
-  .insp-goto { display: flex; align-items: center; gap: 10px; width: calc(100% - 28px); margin: 14px; padding: 10px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); text-align: left; transition: box-shadow 140ms; }
-  .insp-goto:hover { box-shadow: var(--card-ring-hover); }
-  .insp-goto:hover .chev { color: var(--text-2); }
-  .insp-goto strong { display: block; font-size: 13px; font-weight: 600; }
-  .insp-goto .grow > span { display: block; font-size: 12px; color: var(--text-2); text-wrap: pretty; }
-  .insp-goto .chev { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+  .insp-goto {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: calc(100% - 28px);
+    margin: 14px;
+    padding: 10px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--card-ring);
+    text-align: left;
+    transition: box-shadow 140ms;
+  }
+  .insp-goto:hover {
+    box-shadow: var(--card-ring-hover);
+  }
+  .insp-goto:hover .chev {
+    color: var(--text-2);
+  }
+  .insp-goto strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .insp-goto .grow > span {
+    display: block;
+    font-size: 12px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .insp-goto .chev {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--text-3);
+  }
   /* A contact link that opens something other than what visitors see: long addresses wrap inside the note. */
   /* The warning heads the note; the two values and the repair below it take the note's whole width. */
-  .contact-mismatch { flex-direction: column; gap: 6px; font-size: 12px; }
-  .contact-mismatch-head { display: flex; align-items: flex-start; gap: 8px; }
-  .contact-mismatch-head > svg { color: var(--amber); }
-  .contact-mismatch .grow { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; }
+  .contact-mismatch {
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .contact-mismatch-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .contact-mismatch-head > svg {
+    color: var(--amber);
+  }
+  .contact-mismatch .grow {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
   /* Each value gets the note's full width, so an address breaks only where it has to. */
-  .contact-mismatch-pair { display: flex; flex-direction: column; margin: 0; width: 100%; }
-  .contact-mismatch-pair dt { color: var(--text-2); }
-  .contact-mismatch-pair dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-  .contact-mismatch-pair dd + dt { margin-top: 4px; }
-  .contact-mismatch .btn { max-width: 100%; height: auto; min-height: 26px; padding-block: 4px; white-space: normal; text-align: left; }
+  .contact-mismatch-pair {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    width: 100%;
+  }
+  .contact-mismatch-pair dt {
+    color: var(--text-2);
+  }
+  .contact-mismatch-pair dd {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .contact-mismatch-pair dd + dt {
+    margin-top: 4px;
+  }
+  .contact-mismatch .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 26px;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: left;
+  }
   /* Locked (#2404): the way to unlock it above what it is, which shows as it stands and takes no input. */
-  .insp .insp-lock { margin: 10px 14px 0; background: var(--panel-2); }
-  .insp .insp-lock .btn { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; }
-  .insp .insp-lock .btn svg { margin-top: 0; }
-  .insp .insp-locked { opacity: 0.72; }
+  .insp .insp-lock {
+    margin: 10px 14px 0;
+    background: var(--panel-2);
+  }
+  .insp .insp-lock .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .insp .insp-lock .btn svg {
+    margin-top: 0;
+  }
+  .insp .insp-locked {
+    opacity: 0.72;
+  }
 }

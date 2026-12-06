@@ -68,7 +68,24 @@ function themeParts(st: ProjectState) {
 let s: ReturnType<typeof site>;
 beforeEach(() => {
   s = site();
-  store.setState({ screen: 'editor', leaving: false, snapshot: { state: s.state, revision: 1, workspaceKey: 'w1', readOnly: null } as unknown as ProjectSnapshot, pageId: s.home, mode: 'edit', leftTab: 'components', workspace: null, post: null, selection: null, previewReturn: null, definitionMode: null, templateMode: null, modal: null, componentsPicked: null, componentsStudio: null, componentPreview: null });
+  store.setState({
+    screen: 'editor',
+    leaving: false,
+    snapshot: { state: s.state, revision: 1, workspaceKey: 'w1', readOnly: null } as unknown as ProjectSnapshot,
+    pageId: s.home,
+    mode: 'edit',
+    leftTab: 'components',
+    workspace: null,
+    post: null,
+    selection: null,
+    previewReturn: null,
+    definitionMode: null,
+    templateMode: null,
+    modal: null,
+    componentsPicked: null,
+    componentsStudio: null,
+    componentPreview: null
+  });
 });
 
 describe('what opening a card does (#3470)', () => {
@@ -77,7 +94,19 @@ describe('what opening a card does (#3470)', () => {
     expect(open.openTarget(s.state, entry(s.state, `def:${s.promo}`))).toEqual({ kind: 'studio', definitionId: s.promo });
     expect(open.openTarget(s.state, entry(s.state, `def:${installed.id}`))).toEqual({ kind: 'theme', id: installed.id });
     expect(open.openTarget(s.state, entry(s.state, `theme:${catalogue.id}`))).toEqual({ kind: 'theme', id: catalogue.id });
-    const saved = componentLibrary(s.state, { saved: [{ id: 'sc_1', digest: 'a'.repeat(24), name: 'Zebra', role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z' }] }).find((e) => e.source === 'saved')!;
+    const saved = componentLibrary(s.state, {
+      saved: [
+        {
+          id: 'sc_1',
+          digest: 'a'.repeat(24),
+          name: 'Zebra',
+          role: 'section',
+          kind: 'managed',
+          code: false,
+          savedAt: '2026-11-01T00:00:00.000Z'
+        }
+      ]
+    }).find((e) => e.source === 'saved')!;
     expect(open.openTarget(s.state, saved)).toEqual({ kind: 'none' });
   });
 
@@ -102,7 +131,11 @@ describe('what opening a card does for a live session’s guest (#3472)', () => 
     const { installed, catalogue } = themeParts(s.state);
     const header = s.state.site.shell.header;
     const headerDef = (header.nodes[header.rootIds[0]] as { definitionId: string }).definitionId;
-    expect(open.openTarget(s.state, entry(s.state, `def:${headerDef}`), s.home, true)).toEqual({ kind: 'shell', part: 'header', nodeId: header.rootIds[0] });
+    expect(open.openTarget(s.state, entry(s.state, `def:${headerDef}`), s.home, true)).toEqual({
+      kind: 'shell',
+      part: 'header',
+      nodeId: header.rootIds[0]
+    });
     expect(open.openTarget(s.state, entry(s.state, `def:${s.promo}`), s.home, true)).toEqual({ kind: 'none' });
     expect(open.openTarget(s.state, entry(s.state, `def:${installed.id}`), s.home, true)).toEqual({ kind: 'none' });
     expect(open.openTarget(s.state, entry(s.state, `theme:${catalogue.id}`), s.home, true)).toEqual({ kind: 'none' });
@@ -135,13 +168,18 @@ describe('the theme component shown', () => {
     const [axis, a] = Object.entries(catalogue.variantAxes ?? {}).find(([, x]) => Object.keys(x.options).length > 1) ?? [];
     expect(axis, 'the theme has a component with variants').toBeTruthy();
     const other = Object.keys(a!.options).find((o) => o !== a!.default)!;
-    expect(open.subjectSpec(open.previewSubject(s.state, catalogue.id)!, { [axis!]: other, gone: 'x' })).toEqual({ componentId: catalogue.componentId, variants: { [axis!]: other } });
+    expect(open.subjectSpec(open.previewSubject(s.state, catalogue.id)!, { [axis!]: other, gone: 'x' })).toEqual({
+      componentId: catalogue.componentId,
+      variants: { [axis!]: other }
+    });
     expect(open.previewSubject(s.state, s.promo)).toBeNull();
     expect(open.previewSubject(s.state, 'nope')).toBeNull();
   });
 
   it('keeps only the variant options the component still offers, and none that are its defaults', () => {
-    const def = { variantAxes: { tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark' } } } } } as unknown as ComponentDefinition;
+    const def = {
+      variantAxes: { tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark' } } } }
+    } as unknown as ComponentDefinition;
     expect(open.previewVariants(def, { tone: 'dark' })).toEqual({ tone: 'dark' });
     expect(open.previewVariants(def, { tone: 'light' })).toBeUndefined();
     expect(open.previewVariants(def, { tone: 'gone', size: 'big' })).toBeUndefined();
@@ -220,8 +258,12 @@ describe('opening and letting go', () => {
   });
 
   it('is not shown in a project other than the one it was opened in, even before the store lets it go', () => {
-    expect(open.componentPreviewShown({ componentPreview: { opening: 'w1', id: 'x' }, leftTab: 'components', snapshot: { workspaceKey: 'w2' } })).toBe(false);
-    expect(open.componentPreviewShown({ componentPreview: { opening: 'w1', id: 'x' }, leftTab: 'insert', snapshot: { workspaceKey: 'w1' } })).toBe(false);
+    expect(
+      open.componentPreviewShown({ componentPreview: { opening: 'w1', id: 'x' }, leftTab: 'components', snapshot: { workspaceKey: 'w2' } })
+    ).toBe(false);
+    expect(
+      open.componentPreviewShown({ componentPreview: { opening: 'w1', id: 'x' }, leftTab: 'insert', snapshot: { workspaceKey: 'w1' } })
+    ).toBe(false);
   });
 
   it('a saved card is only chosen, and lets a preview go', () => {
@@ -229,7 +271,19 @@ describe('opening and letting go', () => {
     const sel = { owner: page(s.home), instancePath: [], nodeId: s.state.pages[s.home].rootIds[0] };
     store.setState({ selection: sel });
     open.openComponentEntry(entry(s.state, `def:${installed.id}`));
-    const saved = componentLibrary(s.state, { saved: [{ id: 'sc_1', digest: 'a'.repeat(24), name: 'Zebra', role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z' }] }).find((e) => e.source === 'saved')!;
+    const saved = componentLibrary(s.state, {
+      saved: [
+        {
+          id: 'sc_1',
+          digest: 'a'.repeat(24),
+          name: 'Zebra',
+          role: 'section',
+          kind: 'managed',
+          code: false,
+          savedAt: '2026-11-01T00:00:00.000Z'
+        }
+      ]
+    }).find((e) => e.source === 'saved')!;
     open.openComponentEntry(saved);
     expect(store.getState().componentPreview).toBeNull();
     expect(store.getState().componentsPicked).toEqual({ opening: 'w1', key: 'saved:sc_1' });

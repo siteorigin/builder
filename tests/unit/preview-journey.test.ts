@@ -18,9 +18,18 @@ const PAGE = (title: string, body: string) =>
   `<!doctype html><html><head><title>${title}</title></head><body><main data-so-node="s" data-so-ctx="page:p">${body}</main><script type="module" src="/bridge.js"></script></body></html>`;
 const PAGES: Record<string, string> = {
   '/': PAGE('Home', '<a id="to-about" href="/about/">About</a>'),
-  '/about/': PAGE('About', '<a id="to-contact" href="/contact/#studio-hours">Book a call</a> <a id="to-services" href="/services/">Services</a>'),
-  '/contact/': PAGE('Contact', '<a id="to-form" href="#form">Write to us</a><div style="height:3000px"></div><h2 id="studio-hours">Hours</h2><h2 id="form">Form</h2><div style="height:3000px"></div>'),
-  '/services/': PAGE('Services', '<p>Services</p> <a id="to-feed" href="/rss.xml">Subscribe</a> <a id="to-feed-tab" href="/rss/posts.xml" target="_blank">Posts</a> <a id="to-xml" href="/legacy/rss.xml" download="rss.xml">Old feed</a>')
+  '/about/': PAGE(
+    'About',
+    '<a id="to-contact" href="/contact/#studio-hours">Book a call</a> <a id="to-services" href="/services/">Services</a>'
+  ),
+  '/contact/': PAGE(
+    'Contact',
+    '<a id="to-form" href="#form">Write to us</a><div style="height:3000px"></div><h2 id="studio-hours">Hours</h2><h2 id="form">Form</h2><div style="height:3000px"></div>'
+  ),
+  '/services/': PAGE(
+    'Services',
+    '<p>Services</p> <a id="to-feed" href="/rss.xml">Subscribe</a> <a id="to-feed-tab" href="/rss/posts.xml" target="_blank">Posts</a> <a id="to-xml" href="/legacy/rss.xml" download="rss.xml">Old feed</a>'
+  )
 };
 
 interface History {
@@ -41,10 +50,14 @@ async function reported(address: string): Promise<History> {
   await expect.poll(async () => (await latest())?.address, { timeout: 10000 }).toBe(address);
   return (await latest())!;
 }
-const command = (type: string, payload: unknown) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+const command = (type: string, payload: unknown) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 /** The page's bridge has started and taken the mode the editor gave it (it starts out editing). */
 const BRIDGED = `[...document.querySelectorAll('style')].some((s) => s.textContent.includes('data-so-unlinked'))`;
-const previewing = () => frame().waitForFunction(`document.readyState === 'complete' && ${BRIDGED} && !document.documentElement.hasAttribute('data-so-editing')`);
+const previewing = () =>
+  frame().waitForFunction(`document.readyState === 'complete' && ${BRIDGED} && !document.documentElement.hasAttribute('data-so-editing')`);
 /** Follow a link as a visitor does, once the page is in Preview (links are picked, not followed, while editing). */
 async function follow(id: string) {
   await previewing();
@@ -77,9 +90,14 @@ describe.skipIf(!browserInstalled)('a visitor’s journey through the preview fr
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       // A component that throws as it runs, served where the generator writes one.
-      if (url.origin === SITE && url.pathname === THROWER) return route.fulfill({ contentType: 'text/javascript', body: `throw new Error('boom in the hero');` });
+      if (url.origin === SITE && url.pathname === THROWER)
+        return route.fulfill({ contentType: 'text/javascript', body: `throw new Error('boom in the hero');` });
       if (url.origin === SITE && PAGES[url.pathname]) return route.fulfill({ contentType: 'text/html', body: PAGES[url.pathname] });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/" style="border:0;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/" style="border:0;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
     // The editor's side: keep the latest history report, and put every page that loads into Preview, as the editor
@@ -150,7 +168,9 @@ describe.skipIf(!browserInstalled)('a visitor’s journey through the preview fr
     await reported('/services/');
     for (const id of ['to-feed', 'to-feed-tab', 'to-xml']) await follow(id);
     // Another XML file of the site's own is not one of its feeds: it is a download, as before.
-    await expect.poll(() => page.evaluate<string[] | undefined>('window.feeds')).toEqual(['feed {"path":"/rss.xml"}', 'feed {"path":"/rss/posts.xml"}']);
+    await expect
+      .poll(() => page.evaluate<string[] | undefined>('window.feeds'))
+      .toEqual(['feed {"path":"/rss.xml"}', 'feed {"path":"/rss/posts.xml"}']);
     expect((await latest())!.address).toBe('/services/');
     expect(await frame().evaluate<string>('location.pathname')).toBe('/services/');
   }, 30000);
@@ -188,7 +208,10 @@ describe.skipIf(!browserInstalled)('a visitor’s journey through the preview fr
     await reported('/');
     const query = '?q=%252F' + 'x'.repeat(2500);
     await frame().evaluate(`history.pushState(null, '', '/about/${query}#team')`);
-    const at = await expect.poll(async () => (await latest())?.address ?? '').toMatch(/#team$/).then(latest);
+    const at = await expect
+      .poll(async () => (await latest())?.address ?? '')
+      .toMatch(/#team$/)
+      .then(latest);
     expect(at!.address.startsWith('/about/?q=%252Fxxx')).toBe(true);
     expect(at!.address.endsWith('…#team')).toBe(true);
     expect(at!.address.length).toBeLessThanOrEqual(2000);

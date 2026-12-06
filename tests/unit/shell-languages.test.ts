@@ -50,7 +50,16 @@ function withSpanishHeader() {
   const [copy] = (res.results[0] as { nodeIds: string[] }).nodeIds;
   const s = apply(
     res.state,
-    { type: 'instance.setProp', owner: header, nodeId: copy, prop: 'links', value: [{ label: 'Inicio', link: { type: 'page', target: t.esHome } }, { label: 'Sobre nosotros', link: { type: 'page', target: t.es } }] },
+    {
+      type: 'instance.setProp',
+      owner: header,
+      nodeId: copy,
+      prop: 'links',
+      value: [
+        { label: 'Inicio', link: { type: 'page', target: t.esHome } },
+        { label: 'Sobre nosotros', link: { type: 'page', target: t.es } }
+      ]
+    },
     { type: 'instance.setProp', owner: header, nodeId: copy, prop: 'ctaLabel', value: 'Reservar' }
   );
   return { ...t, s, copy };
@@ -105,7 +114,13 @@ describe('which version of a shared part a language shows', () => {
 describe('shell.localize and shell.unlocalize', () => {
   it('copies what the language shows now, with new IDs and kept anchors, marked with the language', () => {
     const { s: base } = trilingual();
-    const s0 = apply(base, { type: 'node.setContent', owner: footer, nodeId: base.site.shell.footer.rootIds[0], field: 'anchor', value: 'contact' } as never);
+    const s0 = apply(base, {
+      type: 'node.setContent',
+      owner: footer,
+      nodeId: base.site.shell.footer.rootIds[0],
+      field: 'anchor',
+      value: 'contact'
+    } as never);
     const res = applyOperations(s0, [{ type: 'shell.localize', part: 'footer', language: 'ES' }]);
     const s = res.state;
     const { nodeIds } = res.results[0] as { nodeIds: string[] };
@@ -122,8 +137,12 @@ describe('shell.localize and shell.unlocalize', () => {
     expect(ids(copy).some((id) => ids(node(s0.site.shell.footer, original)).includes(id))).toBe(false);
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     // A Spanish page shows the copy, every other page the original.
-    expect(pageTrees(s, byTitle(s, 'Sobre nosotros')).find((t) => t.owner.kind === 'shell' && t.owner.id === 'footer')!.tree.rootIds).toEqual(nodeIds);
-    expect(pageTrees(s, byTitle(s, 'About')).find((t) => t.owner.kind === 'shell' && t.owner.id === 'footer')!.tree.rootIds).toEqual([original]);
+    expect(
+      pageTrees(s, byTitle(s, 'Sobre nosotros')).find((t) => t.owner.kind === 'shell' && t.owner.id === 'footer')!.tree.rootIds
+    ).toEqual(nodeIds);
+    expect(pageTrees(s, byTitle(s, 'About')).find((t) => t.owner.kind === 'shell' && t.owner.id === 'footer')!.tree.rootIds).toEqual([
+      original
+    ]);
     // The kept anchor is no duplicate on any page, and can be set again on the copy.
     for (const p of Object.values(s.pages)) expect(duplicateIdDiagnostics(s, p)).toEqual([]);
     expect(anchorsInUse(s, footer, nodeIds[0]).has('contact')).toBe(false);
@@ -134,17 +153,23 @@ describe('shell.localize and shell.unlocalize', () => {
   it('refuses the site language, a language no page is in, and a second version for one language', () => {
     const { s } = trilingual();
     expect(() => applyOperations(s, [{ type: 'shell.localize', part: 'header', language: 'en' }])).toThrow(/site's language/);
-    expect(() => applyOperations(s, [{ type: 'shell.localize', part: 'header', language: 'fr' }])).toThrow(/No page or collection is in French/);
+    expect(() => applyOperations(s, [{ type: 'shell.localize', part: 'header', language: 'fr' }])).toThrow(
+      /No page or collection is in French/
+    );
     expect(() => applyOperations(s, [{ type: 'shell.localize', part: 'header', language: 'not a code' }])).toThrow();
     const once = apply(s, { type: 'shell.localize', part: 'header', language: 'es' });
-    expect(() => applyOperations(once, [{ type: 'shell.localize', part: 'header', language: 'es' }])).toThrow(/already has a version of its own for Spanish/);
+    expect(() => applyOperations(once, [{ type: 'shell.localize', part: 'header', language: 'es' }])).toThrow(
+      /already has a version of its own for Spanish/
+    );
   });
 
   it('copies the version a regional language shows, and removes a version whole', () => {
     const { s, copy } = withSpanishHeader();
     const mx = applyOperations(s, [{ type: 'page.create', title: 'Contacto MX' }]);
     const page = (mx.results[0] as { pageId: string }).pageId;
-    const res = applyOperations(apply(mx.state, { type: 'page.update', pageId: page, language: 'es-MX' }), [{ type: 'shell.localize', part: 'header', language: 'es-MX' }]);
+    const res = applyOperations(apply(mx.state, { type: 'page.update', pageId: page, language: 'es-MX' }), [
+      { type: 'shell.localize', part: 'header', language: 'es-MX' }
+    ]);
     const [mexican] = (res.results[0] as { nodeIds: string[] }).nodeIds;
     // From the Spanish header es-MX pages showed, not the default one.
     expect(labels(node(res.state.site.shell.header, mexican))).toEqual(labels(node(s.site.shell.header, copy)));
@@ -174,7 +199,9 @@ describe('shell.localize and shell.unlocalize', () => {
     const broken = structuredClone(s);
     broken.pages[page.id].nodes[page.rootIds[0]].language = 'es';
     headerOf(broken).language = 'ES';
-    const codes = validateState(broken).filter((d) => d.code?.startsWith('SHELL_LANGUAGE')).map((d) => d.code);
+    const codes = validateState(broken)
+      .filter((d) => d.code?.startsWith('SHELL_LANGUAGE'))
+      .map((d) => d.code);
     expect(codes.sort()).toEqual(['SHELL_LANGUAGE_INVALID', 'SHELL_LANGUAGE_MISPLACED']);
   });
 });
@@ -200,14 +227,20 @@ describe('each language its own menu', () => {
   it("keeps every language's menu in page order while the menu follows the pages", () => {
     const { s: base, copy, es, esHome } = withSpanishHeader();
     // Sobre nosotros at the top level, so it can be listed before Inicio: a page inside Inicio always follows it (#2716).
-    const s = apply(base, { type: 'site.update', headerMenuOrder: 'follow' }, { type: 'page.update', pageId: es, route: '/sobre-nosotros/' });
+    const s = apply(
+      base,
+      { type: 'site.update', headerMenuOrder: 'follow' },
+      { type: 'page.update', pageId: es, route: '/sobre-nosotros/' }
+    );
     // Sobre nosotros comes before Inicio in the page order: the Spanish menu follows.
     const order = [...s.site.pageOrder.filter((id) => id !== esHome && id !== es), es, esHome];
     const moved = apply(s, { type: 'page.reorder', pageIds: order });
     expect(labels(node(moved.site.shell.header, copy))).toEqual(['Sobre nosotros', 'Inicio']);
     // And its links can't be moved by hand, as the default menu's can't.
     const first = (node(moved.site.shell.header, copy).props.links as Array<{ id: string }>)[0].id;
-    expect(() => applyOperations(moved, [{ type: 'instance.listMove', owner: header, nodeId: copy, prop: 'links', itemId: first, index: 1 }])).toThrow(/follows the page order/);
+    expect(() =>
+      applyOperations(moved, [{ type: 'instance.listMove', owner: header, nodeId: copy, prop: 'links', itemId: first, index: 1 }])
+    ).toThrow(/follows the page order/);
   });
 
   it('opens a node of a language version on a page in that language', () => {
@@ -289,7 +322,7 @@ describe('the layout with a language version and the language switcher', () => {
     expect(languageSwitch(createStarterState('business', 'One', false), new Set())).toBeNull();
   });
 
-  it("ends the header menu with the links, while it is on and the site has pages in more than one language", () => {
+  it('ends the header menu with the links, while it is on and the site has pages in more than one language', () => {
     const { s } = withSpanishHeader();
     expect(generateProject(s).get(LAYOUT)!).not.toContain('otherLanguages');
     const on = apply(s, { type: 'site.update', languageSwitcher: true });
@@ -310,15 +343,27 @@ describe('the layout with a language version and the language switcher', () => {
 
   it('says a connected header menu has nothing only while it has no language links either (#2870)', () => {
     const { s } = withSpanishHeader();
-    let on = apply(
-      s,
-      { type: 'site.update', languageSwitcher: true },
-      { type: 'collection.create', collectionId: 'places', kind: 'structured', singularName: 'Place', route: '/places/', pages: { detail: true, archive: false }, fields: {} } as Ops[number]
-    );
+    let on = apply(s, { type: 'site.update', languageSwitcher: true }, {
+      type: 'collection.create',
+      collectionId: 'places',
+      kind: 'structured',
+      singularName: 'Place',
+      route: '/places/',
+      pages: { detail: true, archive: false },
+      fields: {}
+    } as Ops[number]);
     const menu = headerOf(on);
-    on = apply(on, { type: 'instance.setListSource', owner: header, nodeId: menu.id, prop: 'links', source: { query: { collectionId: 'places' }, fields: { label: 'title', link: 'entryLink' }, empty: 'No places yet.' } });
+    on = apply(on, {
+      type: 'instance.setListSource',
+      owner: header,
+      nodeId: menu.id,
+      prop: 'links',
+      source: { query: { collectionId: 'places' }, fields: { label: 'title', link: 'entryLink' }, empty: 'No places yet.' }
+    });
     const layout = generateProject(on).get(LAYOUT)!;
-    expect(layout).toMatch(/\{#if otherLanguages\.length === 0\}\s*<div class="so-container">\s*<p class="so-collection-empty">\{"No places yet\."\}/);
+    expect(layout).toMatch(
+      /\{#if otherLanguages\.length === 0\}\s*<div class="so-container">\s*<p class="so-collection-empty">\{"No places yet\."\}/
+    );
     expect(() => compile(layout, { generate: 'server', filename: LAYOUT, runes: true })).not.toThrow();
   });
 
@@ -355,7 +400,11 @@ describe('what the website takes of each version', () => {
   /** trilingual() with every Spanish page a draft, and a Spanish header of its own linking to one of them. */
   function draftSpanish() {
     const { s: base, copy, es, esHome } = withSpanishHeader();
-    return { s: apply(base, { type: 'page.update', pageId: es, draft: true }, { type: 'page.update', pageId: esHome, draft: true }), copy, es };
+    return {
+      s: apply(base, { type: 'page.update', pageId: es, draft: true }, { type: 'page.update', pageId: esHome, draft: true }),
+      copy,
+      es
+    };
   }
 
   it('leaves out a version only drafts show, and keeps one a published page shows', () => {
@@ -369,7 +418,11 @@ describe('what the website takes of each version', () => {
     expect(publishedState(shown).site.shell.header.rootIds).toContain(kept);
     // A published page in the language that hides the header shows none of its versions...
     const { s: spanish, copy: unseen, es, esHome } = withSpanishHeader();
-    const hidden = apply(spanish, { type: 'page.update', pageId: esHome, draft: true }, { type: 'page.update', pageId: es, showHeader: false });
+    const hidden = apply(
+      spanish,
+      { type: 'page.update', pageId: esHome, draft: true },
+      { type: 'page.update', pageId: es, showHeader: false }
+    );
     expect(publishedState(hidden).site.shell.header.rootIds).not.toContain(unseen);
     // ...but a translated Home's section has the not-found page, which shows its language's version.
     const { s: half, copy: kept2, esHome: home2 } = draftSpanishBut();
@@ -379,14 +432,18 @@ describe('what the website takes of each version', () => {
     // The default Home has no section: in a language of its own with its header hidden, it keeps no version.
     const english = createStarterState('business', 'Test Studio', false);
     const homeSpanish = apply(english, { type: 'page.update', pageId: english.site.homePageId, language: 'es' });
-    const localized = apply(homeSpanish, { type: 'shell.localize', part: 'header', language: 'es' }, { type: 'page.update', pageId: homeSpanish.site.homePageId, showHeader: false });
+    const localized = apply(
+      homeSpanish,
+      { type: 'shell.localize', part: 'header', language: 'es' },
+      { type: 'page.update', pageId: homeSpanish.site.homePageId, showHeader: false }
+    );
     expect(publishedState(localized).site.shell.header.rootIds).toEqual([headerOf(localized).id]);
     // A footer's own versions go the same way.
     const footed = apply(s, { type: 'shell.localize', part: 'footer', language: 'es' });
     expect(publishedState(footed).site.shell.footer.rootIds).toEqual([footed.site.shell.footer.rootIds[0]]);
   });
 
-  it("never stops publication for a link no published page shows", () => {
+  it('never stops publication for a link no published page shows', () => {
     const { s } = draftSpanish();
     // The Spanish header links to the Spanish drafts, and no published page shows it.
     expect(publicationPlan(s).draftLinks.filter((l) => l.owner.kind === 'shell')).toEqual([]);
@@ -407,13 +464,25 @@ describe('what the website takes of each version', () => {
 
   it('refuses to give a language back the shared version where an anchor would then show twice', () => {
     const { s: base } = trilingual();
-    const s1 = apply(base, { type: 'shell.localize', part: 'header', language: 'es' }, { type: 'shell.localize', part: 'footer', language: 'es' });
+    const s1 = apply(
+      base,
+      { type: 'shell.localize', part: 'header', language: 'es' },
+      { type: 'shell.localize', part: 'footer', language: 'es' }
+    );
     const spanishFooter = s1.site.shell.footer.rootIds[1];
-    const s = apply(s1, { type: 'node.setContent', owner: header, nodeId: headerOf(s1).id, field: 'anchor', value: 'contact' } as never, { type: 'node.setContent', owner: footer, nodeId: spanishFooter, field: 'anchor', value: 'contact' } as never);
-    expect(() => applyOperations(s, [{ type: 'shell.unlocalize', part: 'header', language: 'es' }])).toThrow(/anchor “contact” in both the header and the footer/);
+    const s = apply(
+      s1,
+      { type: 'node.setContent', owner: header, nodeId: headerOf(s1).id, field: 'anchor', value: 'contact' } as never,
+      { type: 'node.setContent', owner: footer, nodeId: spanishFooter, field: 'anchor', value: 'contact' } as never
+    );
+    expect(() => applyOperations(s, [{ type: 'shell.unlocalize', part: 'header', language: 'es' }])).toThrow(
+      /anchor “contact” in both the header and the footer/
+    );
     expect(() => applyOperations(s, [{ type: 'shell.unlocalize', part: 'footer', language: 'es' }])).not.toThrow();
     // Spanish pages that hide the header never show the two together.
-    const hidden = Object.values(s.pages).filter((p) => p.language === 'es').reduce((st, p) => apply(st, { type: 'page.update', pageId: p.id, showHeader: false }), s);
+    const hidden = Object.values(s.pages)
+      .filter((p) => p.language === 'es')
+      .reduce((st, p) => apply(st, { type: 'page.update', pageId: p.id, showHeader: false }), s);
     expect(() => applyOperations(hidden, [{ type: 'shell.unlocalize', part: 'header', language: 'es' }])).not.toThrow();
   });
 
@@ -426,7 +495,11 @@ describe('what the website takes of each version', () => {
 
   it("lets a regional site language's pages and its primary language's each have their own", () => {
     const { s: base } = trilingual();
-    const s = apply(base, { type: 'site.update', language: 'pt-BR' }, { type: 'page.update', pageId: byTitle(base, 'Contact').id, language: 'pt' });
+    const s = apply(
+      base,
+      { type: 'site.update', language: 'pt-BR' },
+      { type: 'page.update', pageId: byTitle(base, 'Contact').id, language: 'pt' }
+    );
     const res = applyOperations(s, [{ type: 'shell.localize', part: 'header', language: 'pt' }]);
     const [copy] = (res.results[0] as { nodeIds: string[] }).nodeIds;
     expect(shellMenu(res.state, 'header', 'pt')!.node.id).toBe(copy);
@@ -454,7 +527,11 @@ describe('what the website takes of each version', () => {
     const contact = byTitle(base, 'Contact').id;
     const dup = applyOperations(base, [{ type: 'page.duplicate', pageId: contact, title: 'اتصل' }]);
     const ar = (dup.results[0] as { pageId: string }).pageId;
-    const s = apply(dup.state, { type: 'page.update', pageId: ar, route: '/ar/contact/', language: 'ar', linkTranslationTo: contact }, { type: 'site.update', languageSwitcher: true });
+    const s = apply(
+      dup.state,
+      { type: 'page.update', pageId: ar, route: '/ar/contact/', language: 'ar', linkTranslationTo: contact },
+      { type: 'site.update', languageSwitcher: true }
+    );
     const route = '/' + s.pages[contact].route.replace(/^\/|\/$/g, '');
     const sw = languageSwitch(s, new Set())!;
     // Contact has no Spanish version: Spanish leads to its Home.

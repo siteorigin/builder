@@ -20,7 +20,12 @@ const BRAND = 'North Harbor Architecture and Conservation';
 const LABELS = ['Our studio', 'Heritage projects', 'Conservation services', 'Residential work', 'Commercial work', 'Journal', 'Visit us'];
 const HEADING = 'visitor-bookmark';
 const SECTION = 'opening-hours';
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 /**
  * The theme's own fonts, as the exported site loads them, there before the first layout: the header's height turns on
  * where its brand and labels wrap, which in a system font differs from one OS to the next. A script in the head adds
@@ -53,7 +58,12 @@ function exportedSite(sticky: boolean) {
   const page = (target: string): LinkValue => ({ type: 'page', target });
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
   const targets = [homeId, aboutId, contactId];
-  header.props = { ...header.props, siteName: BRAND, sticky, links: LABELS.map((label, i) => ({ id: `i${i + 1}`, label, link: page(targets[i % 3]) })) };
+  header.props = {
+    ...header.props,
+    siteName: BRAND,
+    sticky,
+    links: LABELS.map((label, i) => ({ id: `i${i + 1}`, label, link: page(targets[i % 3]) }))
+  };
 
   const home = s.pages[homeId];
   const [hero, ...rest] = home.rootIds;
@@ -64,15 +74,34 @@ function exportedSite(sticky: boolean) {
     for (const child of [node, ...children]) home.nodes[child.id] = child;
     return node.id;
   };
-  const link = (id: string, anchor: string, label: string): GraphNode => ({ id, kind: 'link', link: { type: 'anchor', target: anchor }, label, appearance: 'link' });
-  const text = (id: string, tag: 'h2' | 'p', value: string, anchor?: string): GraphNode => ({ id, kind: 'text', tag, text: value, ...(anchor ? { anchor } : {}) });
+  const link = (id: string, anchor: string, label: string): GraphNode => ({
+    id,
+    kind: 'link',
+    link: { type: 'anchor', target: anchor },
+    label,
+    appearance: 'link'
+  });
+  const text = (id: string, tag: 'h2' | 'p', value: string, anchor?: string): GraphNode => ({
+    id,
+    kind: 'text',
+    tag,
+    text: value,
+    ...(anchor ? { anchor } : {})
+  });
   const jumps = section('n-jumps', [link('n-to-heading', HEADING, 'Plan your visit'), link('n-to-section', SECTION, 'Opening hours')]);
   // One line of heading text, so the whole heading fits behind the header.
-  const bookmarked = section('n-visit', [text('n-visit-heading', 'h2', 'Visit us', HEADING), text('n-visit-copy', 'p', 'The studio is on the harbour front.')]);
-  const padded = section('n-hours', [text('n-hours-heading', 'h2', 'Opening hours'), text('n-hours-copy', 'p', 'Weekdays from nine until five.')], {
-    anchor: SECTION,
-    overrides: { root: { base: { paddingBlock: '6rem' } } }
-  });
+  const bookmarked = section('n-visit', [
+    text('n-visit-heading', 'h2', 'Visit us', HEADING),
+    text('n-visit-copy', 'p', 'The studio is on the harbour front.')
+  ]);
+  const padded = section(
+    'n-hours',
+    [text('n-hours-heading', 'h2', 'Opening hours'), text('n-hours-copy', 'p', 'Weekdays from nine until five.')],
+    {
+      anchor: SECTION,
+      overrides: { root: { base: { paddingBlock: '6rem' } } }
+    }
+  );
   home.rootIds = [hero, jumps, bookmarked, padded, ...rest];
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n') + TALL_HEADER;
@@ -88,7 +117,10 @@ async function bundleSites(sites: Record<string, Map<string, string>>): Promise<
   const src = new Map<string, string>();
   for (const [name, files] of Object.entries(sites)) {
     for (const [path, text] of files) src.set(`\0site/${name}/${path}`, text);
-    src.set(`\0site/${name}/Entry.svelte`, `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`);
+    src.set(
+      `\0site/${name}/Entry.svelte`,
+      `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`
+    );
   }
   const names = Object.keys(sites);
   const entry = [
@@ -202,7 +234,13 @@ describe.each(ENGINES)('anchors below the sticky header in %s', (_name, engine) 
    * the navigation the header mounts in (a visit starts with `enter`); `?font` adds a web font the test holds back;
    * `?early` starts the script as soon as the document is parsed, before the browser's jump to the fragment.
    */
-  async function withSite(name: keyof typeof sites, width: number, body: (site: Site) => Promise<void>, motion: 'reduce' | 'no-preference' = 'reduce', extraCss = '') {
+  async function withSite(
+    name: keyof typeof sites,
+    width: number,
+    body: (site: Site) => Promise<void>,
+    motion: 'reduce' | 'no-preference' = 'reduce',
+    extraCss = ''
+  ) {
     // Reduced motion turns off the theme's smooth scrolling, so a jump has finished when it is measured.
     const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: motion });
     context.setDefaultTimeout(10_000);
@@ -215,8 +253,15 @@ describe.each(ENGINES)('anchors below the sticky header in %s', (_name, engine) 
         const path = new URL(route.request().url()).pathname;
         if (path === '/site.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
         if (path === '/held.woff2') return void held.push(route);
-        const html = (inner: string) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html lang="en"><head>${head}</head><body>${inner}</body></html>` });
-        if (path === '/live') return html(`<div id="app" style="display: contents"></div><script src="/site.js"></script><script>mountCase(${JSON.stringify(name)})</script>`);
+        const html = (inner: string) =>
+          route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><html lang="en"><head>${head}</head><body>${inner}</body></html>`
+          });
+        if (path === '/live')
+          return html(
+            `<div id="app" style="display: contents"></div><script src="/site.js"></script><script>mountCase(${JSON.stringify(name)})</script>`
+          );
         return html(
           `${rendered}<script>
           addEventListener('pagehide', () => sessionStorage.setItem('saved-scroll', String(scrollY)));
@@ -247,7 +292,9 @@ describe.each(ENGINES)('anchors below the sticky header in %s', (_name, engine) 
       await page.locator('main section').first().waitFor();
       await page.evaluate(settled);
       // The component styles Svelte injected travel with the markup, as they would in a prerendered page.
-      rendered = (await page.evaluate(`[...document.head.querySelectorAll('style:not(:first-of-type)')].map((s) => s.outerHTML).join('') + document.getElementById('app').outerHTML`)) as string;
+      rendered = (await page.evaluate(
+        `[...document.head.querySelectorAll('style:not(:first-of-type)')].map((s) => s.outerHTML).join('') + document.getElementById('app').outerHTML`
+      )) as string;
       const releaseFont = async () => {
         await Promise.all(held.splice(0).map((r) => r.fulfill({ status: 404, body: '' })));
       };
@@ -276,7 +323,8 @@ describe.each(ENGINES)('anchors below the sticky header in %s', (_name, engine) 
     return (await page.evaluate(landing(id))) as Landing;
   };
 
-  const describeLanding = (where: string, l: Landing) => `${where}: target ${Math.round(l.top)}..${Math.round(l.bottom)}, header ends at ${Math.round(l.headerBottom)}, hits ${l.hits.join(', ')}`;
+  const describeLanding = (where: string, l: Landing) =>
+    `${where}: target ${Math.round(l.top)}..${Math.round(l.bottom)}, header ends at ${Math.round(l.headerBottom)}, hits ${l.hits.join(', ')}`;
 
   /** The target is in view, below the header, and the browser finds it there rather than the header. */
   function expectClear(where: string, l: Landing) {
@@ -302,25 +350,29 @@ describe.each(ENGINES)('anchors below the sticky header in %s', (_name, engine) 
     [768, 'covered'],
     [430, 'clear'],
     [360, 'covered']
-  ] as const)('a direct visit to a heading or a section clears the sticky header at %ipx', async (width, start) => {
-    await withSite('sticky', width, async ({ page }) => {
-      for (const id of [HEADING, SECTION]) {
-        const { before, after } = await visit(page, id);
-        // The browser jumped to the fragment before the script ran, using the theme's 5.5rem fallback margin.
-        expect(before.top, `${id} at ${width}px: the browser jumped to the fragment before the script ran`).toBeCloseTo(88, 0);
-        if (start === 'covered') {
-          // The script reveals what the header covers.
-          expect(before.top, `${id} at ${width}px starts under the header`).toBeLessThan(before.headerBottom);
-          expectLanded(`${id} at ${width}px`, after);
-        } else {
-          // The header is shorter, so the target was already clear and stays where it is.
-          expect(before.top, `${id} at ${width}px starts clear of the header`).toBeGreaterThanOrEqual(before.headerBottom);
-          expectClear(`${id} at ${width}px`, after);
-          expect(Math.abs(after.top - before.top), describeLanding(`${id} at ${width}px`, after)).toBeLessThan(1);
+  ] as const)(
+    'a direct visit to a heading or a section clears the sticky header at %ipx',
+    async (width, start) => {
+      await withSite('sticky', width, async ({ page }) => {
+        for (const id of [HEADING, SECTION]) {
+          const { before, after } = await visit(page, id);
+          // The browser jumped to the fragment before the script ran, using the theme's 5.5rem fallback margin.
+          expect(before.top, `${id} at ${width}px: the browser jumped to the fragment before the script ran`).toBeCloseTo(88, 0);
+          if (start === 'covered') {
+            // The script reveals what the header covers.
+            expect(before.top, `${id} at ${width}px starts under the header`).toBeLessThan(before.headerBottom);
+            expectLanded(`${id} at ${width}px`, after);
+          } else {
+            // The header is shorter, so the target was already clear and stays where it is.
+            expect(before.top, `${id} at ${width}px starts clear of the header`).toBeGreaterThanOrEqual(before.headerBottom);
+            expectClear(`${id} at ${width}px`, after);
+            expect(Math.abs(after.top - before.top), describeLanding(`${id} at ${width}px`, after)).toBeLessThan(1);
+          }
         }
-      }
-    });
-  }, 60_000);
+      });
+    },
+    60_000
+  );
 
   it('a direct visit with smooth scrolling clears the header once the jump comes to rest', async () => {
     await withSite(
@@ -416,47 +468,69 @@ describe.each(ENGINES)('anchors below the sticky header in %s', (_name, engine) 
         for (const id of [HEADING, SECTION]) expectLanded(`link to ${id} at ${width}px`, await follow(page, id));
       }
       // Each step changes the header's height, so a stale offset in either direction shows.
-      for (let i = 1; i < heights.length; i++) expect(heights[i], `header heights ${heights.join(', ')}`).not.toBeCloseTo(heights[i - 1], 0);
+      for (let i = 1; i < heights.length; i++)
+        expect(heights[i], `header heights ${heights.join(', ')}`).not.toBeCloseTo(heights[i - 1], 0);
     });
   }, 60_000);
 
   it.each([
     ['a sticky header set lower with an inset', 'sticky', '.so-header { top: 10vh !important; }', 'below', [800, 600]],
-    ['a sticky header mostly above the window', 'static', '.so-header { position: sticky !important; top: -60px !important; }', 'below', [800, 600]],
-    ['a header made sticky without a top inset, which scrolls away', 'static', '.so-header { position: sticky !important; }', 'top', [800, 600]],
+    [
+      'a sticky header mostly above the window',
+      'static',
+      '.so-header { position: sticky !important; top: -60px !important; }',
+      'below',
+      [800, 600]
+    ],
+    [
+      'a header made sticky without a top inset, which scrolls away',
+      'static',
+      '.so-header { position: sticky !important; }',
+      'top',
+      [800, 600]
+    ],
     // In the short window the header fills most of the lower half.
-    ['a header fixed to the bottom of the window', 'sticky', '.so-header { position: fixed !important; top: auto !important; bottom: 0; left: 0; right: 0; }', 'top', [800, 240]]
-  ] as const)('with %s, links clear what covers the top of the window', async (_case, name, css, where, heights) => {
-    await withSite(
-      name,
-      1024,
-      async ({ page }) => {
-        await page.goto(`${ORIGIN}/`);
-        await page.waitForFunction('window.started === true');
-        for (const height of heights) {
-          await page.setViewportSize({ width: 1024, height });
-          await page.evaluate(settled);
-          for (const id of [HEADING, SECTION]) {
-            const l = await follow(page, id);
-            const label = `link to ${id} in a ${height}px window`;
-            if (where === 'below') {
-              // Some of the header shows at the top of the window, so its offset is what the link clears.
-              expect(l.headerBottom, describeLanding(label, l)).toBeGreaterThan(0);
-              expectLanded(label, l);
-            }
-            else {
-              // A header at the bottom can cover the middle of a tall section; its start is what the link shows.
-              expect(l.hits[0], describeLanding(label, l)).toBe('target');
-              expect(l.top, describeLanding(label, l)).toBeGreaterThanOrEqual(GAP.min);
-              expect(l.top, describeLanding(label, l)).toBeLessThanOrEqual(GAP.max);
+    [
+      'a header fixed to the bottom of the window',
+      'sticky',
+      '.so-header { position: fixed !important; top: auto !important; bottom: 0; left: 0; right: 0; }',
+      'top',
+      [800, 240]
+    ]
+  ] as const)(
+    'with %s, links clear what covers the top of the window',
+    async (_case, name, css, where, heights) => {
+      await withSite(
+        name,
+        1024,
+        async ({ page }) => {
+          await page.goto(`${ORIGIN}/`);
+          await page.waitForFunction('window.started === true');
+          for (const height of heights) {
+            await page.setViewportSize({ width: 1024, height });
+            await page.evaluate(settled);
+            for (const id of [HEADING, SECTION]) {
+              const l = await follow(page, id);
+              const label = `link to ${id} in a ${height}px window`;
+              if (where === 'below') {
+                // Some of the header shows at the top of the window, so its offset is what the link clears.
+                expect(l.headerBottom, describeLanding(label, l)).toBeGreaterThan(0);
+                expectLanded(label, l);
+              } else {
+                // A header at the bottom can cover the middle of a tall section; its start is what the link shows.
+                expect(l.hits[0], describeLanding(label, l)).toBe('target');
+                expect(l.top, describeLanding(label, l)).toBeGreaterThanOrEqual(GAP.min);
+                expect(l.top, describeLanding(label, l)).toBeLessThanOrEqual(GAP.max);
+              }
             }
           }
-        }
-      },
-      'reduce',
-      css
-    );
-  }, 60_000);
+        },
+        'reduce',
+        css
+      );
+    },
+    60_000
+  );
 
   it('without a sticky header, links land 1rem from the top and a direct visit stays where the browser put it', async () => {
     await withSite('static', 1024, async ({ page }) => {

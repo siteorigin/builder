@@ -59,11 +59,17 @@ export interface SeoDocumentGroup {
 
 /** A stable key for a document, unique across pages, entries and archives. */
 export const seoSubjectKey = (s: SeoViewSubject): string =>
-  s.kind === 'page' ? `page:${s.pageId}` : s.kind === 'entry' ? `entry:${s.collectionId}:${s.entryId}` : `archive:${s.collectionId}${s.term ? `:${s.term.taxonomy}:${s.term.id}` : ''}`;
+  s.kind === 'page'
+    ? `page:${s.pageId}`
+    : s.kind === 'entry'
+      ? `entry:${s.collectionId}:${s.entryId}`
+      : `archive:${s.collectionId}${s.term ? `:${s.term.taxonomy}:${s.term.id}` : ''}`;
 
-export const sameSubject = (a: SeoViewSubject | null | undefined, b: SeoViewSubject | null | undefined): boolean => !!a && !!b && seoSubjectKey(a) === seoSubjectKey(b);
+export const sameSubject = (a: SeoViewSubject | null | undefined, b: SeoViewSubject | null | undefined): boolean =>
+  !!a && !!b && seoSubjectKey(a) === seoSubjectKey(b);
 
-const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined => (record && Object.hasOwn(record, id) ? record[id] : undefined);
+const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined =>
+  record && Object.hasOwn(record, id) ? record[id] : undefined;
 
 const titled = (title: unknown, fallback: string) => (typeof title === 'string' && title.trim() ? title : fallback);
 
@@ -71,7 +77,14 @@ function pageDocument(state: ProjectState, pageId: string): SeoDocument | undefi
   const page = own(state.pages, pageId);
   if (!page || typeof page !== 'object') return undefined;
   const home = pageId === state.site.homePageId;
-  return { subject: { kind: 'page', pageId }, key: `page:${pageId}`, title: titled(page.title, 'Untitled page'), address: home ? '/' : page.route, draft: page.draft === true && !home, home };
+  return {
+    subject: { kind: 'page', pageId },
+    key: `page:${pageId}`,
+    title: titled(page.title, 'Untitled page'),
+    address: home ? '/' : page.route,
+    draft: page.draft === true && !home,
+    home
+  };
 }
 
 /** Undefined for an entry with no page of its own (see pagesPrefix): nothing of it reaches search results. */
@@ -79,7 +92,14 @@ function entryDocument(collection: Collection, entry: EntryDoc): SeoDocument | u
   const address = entryRoute(collection, entry);
   if (address === undefined) return undefined;
   const subject: SeoSubject = { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id };
-  return { subject, key: seoSubjectKey(subject), title: titled(entry.title, 'Untitled'), address, draft: entry.draft !== false, home: false };
+  return {
+    subject,
+    key: seoSubjectKey(subject),
+    title: titled(entry.title, 'Untitled'),
+    address,
+    draft: entry.draft !== false,
+    home: false
+  };
 }
 
 const archivesByState = new WeakMap<ProjectState, ArchivePage[]>();
@@ -103,8 +123,21 @@ function publishedArchives(state: ProjectState): ArchivePage[] {
 }
 
 function archiveDocument(state: ProjectState, archive: ArchivePage): SeoDocument {
-  const subject: ArchiveViewSubject = { kind: 'archive', collectionId: archive.collectionId, ...(archive.term ? { term: archive.term } : {}) };
-  return { subject, key: seoSubjectKey(subject), title: archiveWords(state, archive).heading, address: archive.route, draft: false, home: false, archive, archiveKind: archiveKind(state, subject) };
+  const subject: ArchiveViewSubject = {
+    kind: 'archive',
+    collectionId: archive.collectionId,
+    ...(archive.term ? { term: archive.term } : {})
+  };
+  return {
+    subject,
+    key: seoSubjectKey(subject),
+    title: archiveWords(state, archive).heading,
+    address: archive.route,
+    draft: false,
+    home: false,
+    archive,
+    archiveKind: archiveKind(state, subject)
+  };
 }
 
 /**
@@ -113,7 +146,9 @@ function archiveDocument(state: ProjectState, archive: ArchivePage): SeoDocument
  */
 export function archiveOwnDescription(state: ProjectState, subject: ArchiveViewSubject): string {
   const settings = own(state.collections, subject.collectionId)?.settings;
-  const value = subject.term ? own(own(settings?.taxonomies, subject.term.taxonomy)?.terms, subject.term.id)?.description : settings?.description;
+  const value = subject.term
+    ? own(own(settings?.taxonomies, subject.term.taxonomy)?.terms, subject.term.id)?.description
+    : settings?.description;
   return typeof value === 'string' ? value.trim() : '';
 }
 
@@ -205,7 +240,11 @@ export function seoCollectionScopes(groups: readonly SeoDocumentGroup[]): Array<
 }
 
 /** The filter as it applies to this opening of this project: a collection gone since it was chosen narrows nothing. */
-export function seoFilterFor(filter: SeoFilter | null, workspaceKey: string | undefined, state: ProjectState | undefined): { query: string; scope: string } {
+export function seoFilterFor(
+  filter: SeoFilter | null,
+  workspaceKey: string | undefined,
+  state: ProjectState | undefined
+): { query: string; scope: string } {
   if (!filter || !state || filter.workspaceKey !== workspaceKey) return { query: '', scope: 'all' };
   const gone = filter.scope.startsWith(COLLECTION_SCOPE) && !seoCollectionScopes(seoDocuments(state)).some((c) => c.value === filter.scope);
   return { query: filter.query, scope: gone ? 'all' : filter.scope };
@@ -223,5 +262,8 @@ export function seoMatches(doc: { subject: SeoViewSubject; title: string; addres
   if (f.scope.startsWith(COLLECTION_SCOPE) && !(s.kind !== 'page' && `${COLLECTION_SCOPE}${s.collectionId}` === f.scope)) return false;
   // An address copied from a browser may be percent-encoded: both sides are read as they are written.
   const hay = fold(`${doc.title} ${readablePath(doc.address)}`);
-  return fold(readablePath(f.query)).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+  return fold(readablePath(f.query))
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
 }

@@ -6,7 +6,16 @@ import { installComponent, makeInstance } from '@engine/install';
 import { validateState } from '@pipeline/validate';
 import { MEDIA_QUERIES, validateStyleValue } from '@shared/styles';
 import { applyOperations } from '@pipeline/apply';
-import { RUNTIME_DIR, STYLES_DIR, generateManagedComponent, generateProject, js, packFileCopies, propLocals, resolveLink } from '@generator/index';
+import {
+  RUNTIME_DIR,
+  STYLES_DIR,
+  generateManagedComponent,
+  generateProject,
+  js,
+  packFileCopies,
+  propLocals,
+  resolveLink
+} from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { GEN_ROOT, defFile, defKey } from '@shared/component-paths';
 import { catalogueEntries, getTheme } from '@catalogue/index';
@@ -27,7 +36,9 @@ const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const instanceOf = (s: ProjectState, componentId: string, pageId = s.site.homePageId) => {
   const p = s.pages[pageId];
-  return Object.values(p.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId) as InstanceNode;
+  return Object.values(p.nodes).find(
+    (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId
+  ) as InstanceNode;
 };
 const defOf = (s: ProjectState, componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!;
 const addToHome = (s: ProjectState, componentId: string, props: Record<string, unknown> = {}) => {
@@ -52,7 +63,11 @@ const own = (spec: DesignSpec): DesignSpec => ({
  * `index`, or else last. Foundation's sections are code components, so what the generator writes for a design built
  * in the editor is tried on these.
  */
-function placeDesign(s: ProjectState, spec: DesignSpec, opts: { index?: number; pageId?: string; props?: Record<string, unknown> } = {}): InstanceNode {
+function placeDesign(
+  s: ProjectState,
+  spec: DesignSpec,
+  opts: { index?: number; pageId?: string; props?: Record<string, unknown> } = {}
+): InstanceNode {
   const def = s.components[FOUNDATION_AUTHOR.definitionId(spec.componentId)] ?? projectDesign(s, own(spec));
   const node = makeInstance(def, opts.props ?? {}) as InstanceNode;
   const page = s.pages[opts.pageId ?? s.site.homePageId];
@@ -104,29 +119,37 @@ describe('generated Svelte compiles', () => {
   });
 
   // Every section and block of a second theme, compiled: seconds of work, more under a busy machine.
-  it('compiles and validates a site on another theme with every section, and exports it unchanged after a trip to Foundation (#390)', { timeout: 30_000 }, () => {
-    const s = createStarterState('business', 'Magazine', false, 'foundation-alt');
-    const entries = catalogueEntries('foundation-alt');
-    expect(entries.length).toBeGreaterThan(25);
-    for (const e of entries) if (!instanceOf(s, e.componentId)) addToHome(s, e.componentId);
-    const placed = [...Object.values(s.pages), s.site.shell.header, s.site.shell.footer].flatMap((t) => Object.values(t.nodes)).filter((n): n is InstanceNode => n.kind === 'instance');
-    expect(new Set(placed.map((n) => s.components[n.definitionId].componentId))).toEqual(new Set([...entries.map((e) => e.componentId), 'shell.header', 'shell.footer']));
-    for (const n of placed) expect(n.definitionId).toMatch(/^foundation-alt\./);
-    expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
-    const files = generateProject(s);
-    expect(compileAll(files)).toEqual([]);
-    expect(compileAll(generateProject(s, { instrument: true }))).toEqual([]);
-    expect(files.get(`${STYLES_DIR}/theme.css`)).toContain('Foundation theme base styles');
-    // Its fonts travel with the site as files from the pack, so it needs no network.
-    const fonts = packFileCopies(s);
-    expect(fonts.length).toBeGreaterThan(0);
-    for (const f of fonts) expect([f.pack, /^fonts\//.test(f.file)], f.file).toEqual(['foundation-alt', true]);
-    // To Foundation and back: the same site, file for file.
-    const onFoundation = applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation' }]).state;
-    expect(compileAll(generateProject(onFoundation))).toEqual([]);
-    expect(generateProject(onFoundation).get(`${STYLES_DIR}/theme.css`)).toContain('Foundation theme base styles');
-    expect(generateProject(applyOperations(onFoundation, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state)).toEqual(files);
-  });
+  it(
+    'compiles and validates a site on another theme with every section, and exports it unchanged after a trip to Foundation (#390)',
+    { timeout: 30_000 },
+    () => {
+      const s = createStarterState('business', 'Magazine', false, 'foundation-alt');
+      const entries = catalogueEntries('foundation-alt');
+      expect(entries.length).toBeGreaterThan(25);
+      for (const e of entries) if (!instanceOf(s, e.componentId)) addToHome(s, e.componentId);
+      const placed = [...Object.values(s.pages), s.site.shell.header, s.site.shell.footer]
+        .flatMap((t) => Object.values(t.nodes))
+        .filter((n): n is InstanceNode => n.kind === 'instance');
+      expect(new Set(placed.map((n) => s.components[n.definitionId].componentId))).toEqual(
+        new Set([...entries.map((e) => e.componentId), 'shell.header', 'shell.footer'])
+      );
+      for (const n of placed) expect(n.definitionId).toMatch(/^foundation-alt\./);
+      expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
+      const files = generateProject(s);
+      expect(compileAll(files)).toEqual([]);
+      expect(compileAll(generateProject(s, { instrument: true }))).toEqual([]);
+      expect(files.get(`${STYLES_DIR}/theme.css`)).toContain('Foundation theme base styles');
+      // Its fonts travel with the site as files from the pack, so it needs no network.
+      const fonts = packFileCopies(s);
+      expect(fonts.length).toBeGreaterThan(0);
+      for (const f of fonts) expect([f.pack, /^fonts\//.test(f.file)], f.file).toEqual(['foundation-alt', true]);
+      // To Foundation and back: the same site, file for file.
+      const onFoundation = applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation' }]).state;
+      expect(compileAll(generateProject(onFoundation))).toEqual([]);
+      expect(generateProject(onFoundation).get(`${STYLES_DIR}/theme.css`)).toContain('Foundation theme base styles');
+      expect(generateProject(applyOperations(onFoundation, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state)).toEqual(files);
+    }
+  );
 });
 
 describe('the blank starter (#15)', () => {
@@ -138,8 +161,12 @@ describe('the blank starter (#15)', () => {
     expect(validateState(s).map((d) => [d.severity, d.code, d.owner])).toEqual([['warning', 'PAGE_EMPTY', { kind: 'page', id: home.id }]]);
     const files = generateProject(s);
     // What visitors get: the pages and the shared layout (a component's own file may name its defaults).
-    const shown = [...files].filter(([path]) => path.startsWith('src/routes/')).map(([, src]) => src).join('\n');
-    for (const leftover of ['Select this text', 'Insert panel', 'A short sentence', 'example.com', '555', 'Harbor Lane']) expect(shown).not.toContain(leftover);
+    const shown = [...files]
+      .filter(([path]) => path.startsWith('src/routes/'))
+      .map(([, src]) => src)
+      .join('\n');
+    for (const leftover of ['Select this text', 'Insert panel', 'A short sentence', 'example.com', '555', 'Harbor Lane'])
+      expect(shown).not.toContain(leftover);
     // The footer keeps what is true of any site: its name, the Home link and the copyright.
     const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
     expect(footer.props).toMatchObject({ siteName: 'Kloof', tagline: '', contact: [] });
@@ -167,13 +194,17 @@ describe('the starters’ copyright year (#828)', () => {
     }
   };
 
-  for (const [starter, line] of [['business', '© {year} Kloof. All rights reserved.'], ['blank', '© {year} Kloof.']] as const)
+  for (const [starter, line] of [
+    ['business', '© {year} Kloof. All rights reserved.'],
+    ['blank', '© {year} Kloof.']
+  ] as const)
     it(`keeps the ${starter} starter's footer on the year the site is built in, not the year it was made`, () => {
       const s = createStarterState(starter, 'Kloof', false);
       const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
       expect(footer.props.copyright).toBe(line);
       // The same project, built in later years, says each of them, in the export and in the editor's preview.
-      for (const year of [2031, 2032]) for (const instrument of [false, true]) expect(shownIn(s, year, instrument)).toBe(line.replace('{year}', String(year)));
+      for (const year of [2031, 2032])
+        for (const instrument of [false, true]) expect(shownIn(s, year, instrument)).toBe(line.replace('{year}', String(year)));
     });
 
   it('reads only a {year} in the year position, and leaves a fixed year and every other brace as written', () => {
@@ -208,7 +239,8 @@ describe('unsent form drafts (issue #274)', () => {
       if (Array.isArray(node)) return node.forEach(walk);
       if (!node || typeof node !== 'object') return;
       const n = node as { type?: string; name?: string; attributes?: Array<{ type: string; name?: string }> };
-      if (n.type === 'RegularElement') found.push({ name: n.name!, attributes: (n.attributes ?? []).filter((a) => a.type === 'Attribute').map((a) => a.name!) });
+      if (n.type === 'RegularElement')
+        found.push({ name: n.name!, attributes: (n.attributes ?? []).filter((a) => a.type === 'Attribute').map((a) => a.name!) });
       for (const [key, value] of Object.entries(node)) if (key !== 'metadata' && key !== 'parent') walk(value);
     };
     walk(parse(source, { modern: true }).fragment);
@@ -216,7 +248,11 @@ describe('unsent form drafts (issue #274)', () => {
   };
 
   it('ships the draft keeper with every site and runs it once from the root layout, in the export and the preview', () => {
-    for (const files of [generateProject(fresh()), generateProject(fresh(), { instrument: true }), generateProject(createStarterState('blank', 'Blank', false))]) {
+    for (const files of [
+      generateProject(fresh()),
+      generateProject(fresh(), { instrument: true }),
+      generateProject(createStarterState('blank', 'Blank', false))
+    ]) {
       expect(files.get(`${RUNTIME_DIR}/drafts.js`)).toBe(DRAFTS_JS);
       // A statement of the layout's own script, so it runs whenever the layout does.
       const body = (parse(files.get('src/routes/+layout.svelte')!, { modern: true }).instance?.content.body ?? []) as unknown as Array<{
@@ -225,8 +261,18 @@ describe('unsent form drafts (issue #274)', () => {
         specifiers?: Array<{ imported?: { name: string }; local: { name: string } }>;
         expression?: { type: string; callee?: { type: string; name?: string }; arguments?: unknown[] };
       }>;
-      expect(body.filter((n) => n.type === 'ImportDeclaration' && n.source?.value === '../lib/siteorigin/runtime/drafts.js').map((n) => n.specifiers?.map((sp) => [sp.imported?.name, sp.local.name]))).toEqual([[['keepDrafts', 'keepDrafts']]]);
-      const calls = body.filter((n) => n.type === 'ExpressionStatement' && n.expression?.type === 'CallExpression' && n.expression.callee?.type === 'Identifier' && n.expression.callee.name === 'keepDrafts');
+      expect(
+        body
+          .filter((n) => n.type === 'ImportDeclaration' && n.source?.value === '../lib/siteorigin/runtime/drafts.js')
+          .map((n) => n.specifiers?.map((sp) => [sp.imported?.name, sp.local.name]))
+      ).toEqual([[['keepDrafts', 'keepDrafts']]]);
+      const calls = body.filter(
+        (n) =>
+          n.type === 'ExpressionStatement' &&
+          n.expression?.type === 'CallExpression' &&
+          n.expression.callee?.type === 'Identifier' &&
+          n.expression.callee.name === 'keepDrafts'
+      );
       // With the wording of the page, which its note after a form it gave a message back to is in.
       expect(calls.map((n) => n.expression?.arguments)).toEqual([[expect.objectContaining({ type: 'Identifier', name: 'text' })]]);
       expect(files.get(`${STYLES_DIR}/site.css`)).toContain(DRAFT_NOTE_CSS);
@@ -237,7 +283,11 @@ describe('unsent form drafts (issue #274)', () => {
   });
 
   it('ships the search keeper with every site and hands it to SvelteKit snapshot() once from the root layout (#1436)', () => {
-    for (const files of [generateProject(fresh()), generateProject(fresh(), { instrument: true }), generateProject(createStarterState('blank', 'Blank', false))]) {
+    for (const files of [
+      generateProject(fresh()),
+      generateProject(fresh(), { instrument: true }),
+      generateProject(createStarterState('blank', 'Blank', false))
+    ]) {
       expect(files.get(`${RUNTIME_DIR}/search-history.js`)).toBe(SEARCH_HISTORY_JS);
       const body = (parse(files.get('src/routes/+layout.svelte')!, { modern: true }).instance?.content.body ?? []) as unknown as Array<{
         type: string;
@@ -245,10 +295,15 @@ describe('unsent form drafts (issue #274)', () => {
         specifiers?: Array<{ imported?: { name: string }; local: { name: string } }>;
         expression?: { type: string; callee?: { type: string; name?: string }; arguments?: Array<{ type: string; name?: string }> };
       }>;
-      const imported = (from: string) => body.filter((n) => n.type === 'ImportDeclaration' && n.source?.value === from).flatMap((n) => n.specifiers?.map((sp) => sp.imported?.name) ?? []);
+      const imported = (from: string) =>
+        body
+          .filter((n) => n.type === 'ImportDeclaration' && n.source?.value === from)
+          .flatMap((n) => n.specifiers?.map((sp) => sp.imported?.name) ?? []);
       expect(imported('../lib/siteorigin/runtime/search-history.js')).toEqual(['keptSearches']);
       expect(imported('$app/navigation')).toContain('snapshot');
-      const calls = body.filter((n) => n.type === 'ExpressionStatement' && n.expression?.type === 'CallExpression' && n.expression.callee?.name === 'snapshot');
+      const calls = body.filter(
+        (n) => n.type === 'ExpressionStatement' && n.expression?.type === 'CallExpression' && n.expression.callee?.name === 'snapshot'
+      );
       expect(calls.map((n) => n.expression?.arguments?.map((a) => a.name))).toEqual([['keptSearches']]);
     }
     // Plain JavaScript with no imports, so a search shows wherever its component does, SvelteKit or not.
@@ -262,8 +317,18 @@ describe('unsent form drafts (issue #274)', () => {
     // Every visible answer, and nothing else: not the provider's hidden fields or the spam trap. In the order the code
     // writes them: long text, a dropdown (issue #1337), the other text fields, a single-choice question's radio buttons
     // and a checkbox (issue #238). A hidden field is the page's, never the visitor's, so it has no draft.
-    expect(all.filter((e) => e.attributes.includes('data-draft-field')).map((e) => e.name)).toEqual(['textarea', 'select', 'input', 'input', 'input']);
-    expect(all.filter((e) => e.attributes.includes('data-draft-field')).every((e) => e.attributes.includes('required') && e.attributes.includes('oninput'))).toBe(true);
+    expect(all.filter((e) => e.attributes.includes('data-draft-field')).map((e) => e.name)).toEqual([
+      'textarea',
+      'select',
+      'input',
+      'input',
+      'input'
+    ]);
+    expect(
+      all
+        .filter((e) => e.attributes.includes('data-draft-field'))
+        .every((e) => e.attributes.includes('required') && e.attributes.includes('oninput'))
+    ).toBe(true);
     // Forking or duplicating the form makes it a project component, whose code must pass the ordinary check.
     expect((await checkSvelteSource(source)).filter((p) => p.severity === 'error')).toEqual([]);
   });
@@ -283,7 +348,8 @@ describe('escaping and identifiers', () => {
     const s = fresh();
     placeDesign(s, HERO_SPLIT);
     const def = defOf(s, 'project.hero-split');
-    for (const name of ['default', 'class', 'variant', 'has', 'so_o', 'item', 'new']) def.properties[name] = { type: 'string', label: name, default: name };
+    for (const name of ['default', 'class', 'variant', 'has', 'so_o', 'item', 'new'])
+      def.properties[name] = { type: 'string', label: name, default: name };
     def.tree!.nodes['heading'] = { ...def.tree!.nodes['heading'], kind: 'text', tag: 'h1', text: { $prop: 'default' } } as never;
     const locals = propLocals(def);
     expect(new Set(locals.values()).size).toBe(locals.size);
@@ -363,8 +429,12 @@ describe('responsive overrides', () => {
       return css.slice(start, css.indexOf('\n}', start));
     };
     // The grid's part of the theme's code, whose own scoped rules these outrank.
-    expect(block('(min-width: 768px)')).toContain(`.${cls}.${cls}.${cls} {\n\t\tgrid-template-columns: repeat(4, minmax(0, 1fr)) !important;`);
-    expect(block('(max-width: 767.98px)')).toContain(`.${cls}.${cls}.${cls} {\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr)) !important;`);
+    expect(block('(min-width: 768px)')).toContain(
+      `.${cls}.${cls}.${cls} {\n\t\tgrid-template-columns: repeat(4, minmax(0, 1fr)) !important;`
+    );
+    expect(block('(max-width: 767.98px)')).toContain(
+      `.${cls}.${cls}.${cls} {\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr)) !important;`
+    );
   });
 
   /** The shared footer placing a managed footer of the theme's in place of the code one. */
@@ -390,7 +460,10 @@ describe('responsive overrides', () => {
     const s = fresh();
     const { def, footer } = managedFooter(s);
     def.tree!.nodes['brand-name'].styles = { base: { ...def.tree!.nodes['brand-name'].styles?.base, hidden: true } };
-    def.tree!.nodes.tagline.styles = { ...def.tree!.nodes.tagline.styles, phone: { ...def.tree!.nodes.tagline.styles?.phone, hidden: true } };
+    def.tree!.nodes.tagline.styles = {
+      ...def.tree!.nodes.tagline.styles,
+      phone: { ...def.tree!.nodes.tagline.styles?.phone, hidden: true }
+    };
     footer.overrides = { brand: { base: { hidden: false } } };
     const r = applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id }]);
     const code = r.state.components[r.results[0].definitionId as string];
@@ -398,7 +471,8 @@ describe('responsive overrides', () => {
     const cls = (node: string) => `so-${defKey(code.id)}__${node}`;
     const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const mark = `so-shown--${defKey(code.id)}`;
-    const gated = (node: string, size: 'phone' | 'tablet' | 'desktop') => `:global(.${cls(node)}:not(:where(.${mark}, .${mark}--${size}))) {`;
+    const gated = (node: string, size: 'phone' | 'tablet' | 'desktop') =>
+      `:global(.${cls(node)}:not(:where(.${mark}, .${mark}--${size}))) {`;
     // The design's hides stay in the code, each written for an element not marked shown at that size, and in no
     // other form: the node's own rule no longer hides it outright.
     const own = source.match(new RegExp(`:global\\(\\.${esc(cls('brand-name'))}\\) \\{[^}]*\\}`))![0];
@@ -437,7 +511,9 @@ describe('responsive overrides', () => {
     hero.variants = { tone: 'brand' };
     const files = generateProject(s);
     const components = files.get(`${STYLES_DIR}/components.css`)!;
-    const rule = components.match(/\.so-foundation-project-hero_split--tone-brand\.so-foundation-project-hero_split__primary \{[^}]*\}/)![0];
+    const rule = components.match(
+      /\.so-foundation-project-hero_split--tone-brand\.so-foundation-project-hero_split__primary \{[^}]*\}/
+    )![0];
     expect(rule).toContain('--so-btn-bg: var(--so-color-on-brand)');
     expect(rule).toContain('--so-btn-bg-hover: initial');
     expect(rule).toContain('--so-btn-fg: var(--so-color-brand-strong)');
@@ -445,7 +521,9 @@ describe('responsive overrides', () => {
     expect(rule).not.toMatch(/(^|\s)background:/);
     const theme = files.get(`${STYLES_DIR}/theme.css`)!;
     expect(theme).toContain('--so-btn-bg-hover: var(--so-surface-ink-hover, var(--so-color-brand-strong))');
-    expect(theme).toContain(':is(a, button).so-btn--primary:hover { background: var(--so-btn-bg-hover, color-mix(in srgb, var(--so-btn-bg) 84%, #000)); }');
+    expect(theme).toContain(
+      ':is(a, button).so-btn--primary:hover { background: var(--so-btn-bg-hover, color-mix(in srgb, var(--so-btn-bg) 84%, #000)); }'
+    );
   });
 
   it('keeps an explicit hide in one range when another range shows the part', () => {
@@ -510,7 +588,18 @@ describe('links and buttons', () => {
     // Logo strip items without a logo show a wordmark, and testimonial and team portraits are optional: none count.
     expect(placeholderImageCount(fresh())).toBe(6);
     const s = fresh();
-    s.assets.assets['a1'] = { id: 'a1', name: 'Hero', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' };
+    s.assets.assets['a1'] = {
+      id: 'a1',
+      name: 'Hero',
+      file: 'static/assets/hero.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 10,
+      height: 10,
+      hash: 'x',
+      kind: 'image',
+      createdAt: ''
+    };
     instanceOf(s, 'hero.split').props.image = { assetId: 'a1', alt: 'Hero' };
     expect(placeholderImageCount(s)).toBe(5);
   });
@@ -520,7 +609,18 @@ describe('links and buttons', () => {
     const before = placeholderImageCount(s);
     const hero = placeDesign(s, HERO_SPLIT);
     expect(placeholderImageCount(s)).toBe(before + 1);
-    s.assets.assets['a1'] = { id: 'a1', name: 'Hero', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' };
+    s.assets.assets['a1'] = {
+      id: 'a1',
+      name: 'Hero',
+      file: 'static/assets/hero.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 10,
+      height: 10,
+      hash: 'x',
+      kind: 'image',
+      createdAt: ''
+    };
     hero.props.image = { assetId: 'a1', alt: 'Hero' };
     expect(placeholderImageCount(s)).toBe(before);
   });
@@ -532,7 +632,9 @@ describe('links and buttons', () => {
     placeDesign(s, BANNER, { pageId: s.site.pageOrder[1] });
     const before = placeholderImageCount(s);
     const banner = defOf(s, 'project.cta-banner');
-    const placements = s.site.pageOrder.flatMap((id) => Object.values(s.pages[id].nodes)).filter((n) => n.kind === 'instance' && n.definitionId === banner.id).length;
+    const placements = s.site.pageOrder
+      .flatMap((id) => Object.values(s.pages[id].nodes))
+      .filter((n) => n.kind === 'instance' && n.definitionId === banner.id).length;
     expect(placements).toBe(2);
     const root = banner.tree!.nodes[banner.tree!.rootIds[0]] as { children: string[] };
     // A hero inside the banner's design shows its placeholder wherever the banner is placed.
@@ -606,7 +708,19 @@ describe('SEO and performance', () => {
     expect(page).toContain('twitter:card" content="summary"');
     expect(page).not.toContain('ld+json');
     s.site.baseUrl = 'https://example.com';
-    s.assets.assets['a1'] = { id: 'a1', name: 'Social', file: 'static/assets/social.jpg', mime: 'image/jpeg', bytes: 1, width: 1200, height: 630, hash: 'x', kind: 'image', altSuggestion: 'Our studio', createdAt: '' };
+    s.assets.assets['a1'] = {
+      id: 'a1',
+      name: 'Social',
+      file: 'static/assets/social.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 1200,
+      height: 630,
+      hash: 'x',
+      kind: 'image',
+      altSuggestion: 'Our studio',
+      createdAt: ''
+    };
     s.site.socialImage = 'a1';
     const files = generateProject(s);
     page = files.get('src/routes/+page.svelte')!;
@@ -650,7 +764,9 @@ describe('SEO and performance', () => {
   // Issue #1988: an image with no sizes takes the runtime's 100vw, so a browser downloads a copy for the whole window.
   for (const pack of ['foundation', 'foundation-alt']) {
     it(`${pack} gives every picture its sections show the sizes their layout gives it`, () => {
-      const images = getTheme(pack).components.flatMap((c) => [...(c.source ?? '').matchAll(/<SoImage\b[^>]*?\/>/g)].map((m) => [c.componentId, m[0]] as const));
+      const images = getTheme(pack).components.flatMap((c) =>
+        [...(c.source ?? '').matchAll(/<SoImage\b[^>]*?\/>/g)].map((m) => [c.componentId, m[0]] as const)
+      );
       expect(images.length).toBeGreaterThan(15);
       expect(images.filter(([, tag]) => !/\ssizes=/.test(tag)).map(([id]) => id)).toEqual([]);
       const sizes = (id: string) => images.find(([c]) => c === id)![1].match(/\ssizes="([^"]+)"/)?.[1];
@@ -671,28 +787,56 @@ describe('SEO and performance', () => {
    */
   function manualGrid(s: ProjectState) {
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const photo: AssetRecord = { id: 'a_photo', name: 'Photo', file: 'static/assets/photo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 2400, height: 1600, hash: 'h', kind: 'image', createdAt: 'now', variants: [160, 480, 960, 1440].map((w) => ({ width: w, file: `static/assets/photo-1a2b3c4d-${w}w.jpg` })) };
+    const photo: AssetRecord = {
+      id: 'a_photo',
+      name: 'Photo',
+      file: 'static/assets/photo-1a2b3c4d.jpg',
+      mime: 'image/jpeg',
+      bytes: 10,
+      width: 2400,
+      height: 1600,
+      hash: 'h',
+      kind: 'image',
+      createdAt: 'now',
+      variants: [160, 480, 960, 1440].map((w) => ({ width: w, file: `static/assets/photo-1a2b3c4d-${w}w.jpg` }))
+    };
     const sectionDef = s.components[FOUNDATION_AUTHOR.definitionId(SECTION.componentId)] ?? projectDesign(s, own(SECTION));
-    let r = applyOperations(s, [{ type: 'asset.add', asset: photo }, { type: 'node.insert', owner, parentId: null, index: 1, definitionId: sectionDef.id }]);
+    let r = applyOperations(s, [
+      { type: 'asset.add', asset: photo },
+      { type: 'node.insert', owner, parentId: null, index: 1, definitionId: sectionDef.id }
+    ]);
     const section = r.results[1].nodeId as string;
     r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'grid' }]);
     const grid = r.results[0].nodeId as string;
     for (let i = 0; i < 3; i++) {
       r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: grid, primitive: 'image' }]);
-      r = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: r.results[0].nodeId as string, field: 'image', value: { assetId: 'a_photo', alt: 'A room' } }]);
+      r = applyOperations(r.state, [
+        {
+          type: 'node.setContent',
+          owner,
+          nodeId: r.results[0].nodeId as string,
+          field: 'image',
+          value: { assetId: 'a_photo', alt: 'A room' }
+        }
+      ]);
     }
     return { s: r.state, section, grid };
   }
 
   /** Each photo's `sizes`, in page order (null when it has none). */
   const photoSizes = (s: ProjectState) => {
-    const images = generateProject(s).get('src/routes/+page.svelte')!.match(/<SoImage [^\n]*photo-1a2b3c4d[^\n]*/g) ?? [];
+    const images =
+      generateProject(s)
+        .get('src/routes/+page.svelte')!
+        .match(/<SoImage [^\n]*photo-1a2b3c4d[^\n]*/g) ?? [];
     expect(images).toHaveLength(3);
     return images.map((img) => img.match(/ sizes="([^"]*)"/)?.[1] ?? null);
   };
   const gridSizes = (s: ProjectState) => [...new Set(photoSizes(s))];
   const style = (s: ProjectState, nodeId: string, property: string, value: unknown, extra: Record<string, unknown> = {}) =>
-    applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: s.site.homePageId }, nodeId, scope: 'base', property, value, ...extra } as never]).state;
+    applyOperations(s, [
+      { type: 'node.setStyle', owner: { kind: 'page', id: s.site.homePageId }, nodeId, scope: 'base', property, value, ...extra } as never
+    ]).state;
   const photosOf = (s: ProjectState, grid: string) => (home(s).nodes[grid] as GraphNode & { children: string[] }).children;
   /** The photos straight in the Section, without the grid between. */
   const ungrid = (s: ProjectState, grid: string) => {
@@ -710,9 +854,13 @@ describe('SEO and performance', () => {
 
   it('follows a placement that widens its container, so the grid is never undersized', () => {
     const { s, section } = manualGrid(fresh());
-    expect(gridSizes(style(s, section, 'maxWidth', '1800px', { partId: 'container' }))).toEqual(['(min-width: 1024px) 600px, (min-width: 768px) 100vw, 100vw']);
+    expect(gridSizes(style(s, section, 'maxWidth', '1800px', { partId: 'container' }))).toEqual([
+      '(min-width: 1024px) 600px, (min-width: 768px) 100vw, 100vw'
+    ]);
     // A container with no fixed width leaves only the viewport to go by.
-    expect(gridSizes(style(s, section, 'maxWidth', '100%', { partId: 'container' }))).toEqual(['(min-width: 1024px) 33.34vw, (min-width: 768px) 100vw, 100vw']);
+    expect(gridSizes(style(s, section, 'maxWidth', '100%', { partId: 'container' }))).toEqual([
+      '(min-width: 1024px) 33.34vw, (min-width: 768px) 100vw, 100vw'
+    ]);
   });
 
   it('gives an image that spans the whole grid the whole container', () => {
@@ -720,7 +868,13 @@ describe('SEO and performance', () => {
     const page = home(s);
     const gridNode = page.nodes[grid] as GraphNode & { children: string[] };
     // Wrap the first photo in a full-width row of the grid.
-    const wrap: GraphNode = { id: 'n_wrap', kind: 'element', tag: 'div', children: [gridNode.children[0]], styles: { base: { columnSpan: 'full' } } };
+    const wrap: GraphNode = {
+      id: 'n_wrap',
+      kind: 'element',
+      tag: 'div',
+      children: [gridNode.children[0]],
+      styles: { base: { columnSpan: 'full' } }
+    };
     page.nodes[wrap.id] = wrap;
     gridNode.children[0] = wrap.id;
     expect(photoSizes(s)).toEqual(['(min-width: 1024px) 1200px, (min-width: 768px) 100vw, 100vw', DEFAULT, DEFAULT]);
@@ -806,9 +960,14 @@ describe('SEO and performance', () => {
       for (const id of photosOf(s, grid)) home(s).nodes[id].styles = { base: styles };
       return gridSizes(s);
     };
-    for (const styles of [{ minWidth: '500px' }, { minWidth: '40rem' }, { width: '200%' }, { marginInlineStart: '-100%' }] as StyleProps[]) expect(only(styles)).toEqual([null]);
+    for (const styles of [{ minWidth: '500px' }, { minWidth: '40rem' }, { width: '200%' }, { marginInlineStart: '-100%' }] as StyleProps[])
+      expect(only(styles)).toEqual([null]);
     g.styles = { base: { layout: 'row' } };
-    for (const styles of [{ width: '200px', flexGrow: 1 }, { width: '25%', flexGrow: 1 }] as StyleProps[]) expect(only(styles)).toEqual([null]);
+    for (const styles of [
+      { width: '200px', flexGrow: 1 },
+      { width: '25%', flexGrow: 1 }
+    ] as StyleProps[])
+      expect(only(styles)).toEqual([null]);
     // Growing in a row from a viewport width too.
     expect(only({ width: '20vw', flexGrow: 1 })).toEqual([null]);
     // Straight in a row, a cropped picture stretches to the row's height; uncropped it is only as wide as the row.
@@ -824,7 +983,8 @@ describe('SEO and performance', () => {
     for (const id of Object.keys(page.nodes).filter((k) => k.startsWith('w_'))) page.nodes[id.slice(2)].styles = {};
     expect(gridSizes(s)).toEqual([null]);
     // Unless the image bounds itself.
-    for (const id of Object.keys(page.nodes).filter((k) => k.startsWith('w_'))) page.nodes[id.slice(2)].styles = { base: { maxWidth: '300px' } };
+    for (const id of Object.keys(page.nodes).filter((k) => k.startsWith('w_')))
+      page.nodes[id.slice(2)].styles = { base: { maxWidth: '300px' } };
     expect(gridSizes(s)).toEqual(['300px']);
     // A fixed width further in does not hide what an outer box does to it.
     g.styles = { base: { ...base, customCss: 'transform: scale(2)' } };
@@ -881,7 +1041,7 @@ describe('SEO and performance', () => {
     expect(gridSizes(s)).toEqual([null]);
   });
 
-  it('settles variant options the way the stylesheet does: a range value beats a later option\'s base value', () => {
+  it("settles variant options the way the stylesheet does: a range value beats a later option's base value", () => {
     const { s, section, grid } = manualGrid(fresh());
     ungrid(s, grid);
     const def = defOf(s, 'project.section');
@@ -889,8 +1049,16 @@ describe('SEO and performance', () => {
     // Two axes on the Section: the first makes the container one column on desktop, the second three columns.
     def.variantAxes = {
       ...def.variantAxes,
-      stack: { label: 'Stack', default: 'desktop', options: { desktop: { label: 'Desktop', styles: { [inner]: { desktop: { columns: 1 } } } } } },
-      cols: { label: 'Columns', default: 'three', options: { three: { label: 'Three', styles: { [inner]: { base: { layout: 'grid', columns: 3 } } } } } }
+      stack: {
+        label: 'Stack',
+        default: 'desktop',
+        options: { desktop: { label: 'Desktop', styles: { [inner]: { desktop: { columns: 1 } } } } }
+      },
+      cols: {
+        label: 'Columns',
+        default: 'three',
+        options: { three: { label: 'Three', styles: { [inner]: { base: { layout: 'grid', columns: 3 } } } } }
+      }
     } as never;
     // Desktop: the first axis's desktop rule comes after the second's tablet-up rule, so one column; tablets get three.
     expect(gridSizes(s)).toEqual(['(min-width: 1024px) 1200px, (min-width: 768px) 33.34vw, 100vw']);
@@ -898,13 +1066,15 @@ describe('SEO and performance', () => {
     expect(gridSizes(s)).toEqual(['(min-width: 1024px) 400px, (min-width: 768px) 33.34vw, 100vw']);
   });
 
-  it('keeps a definition\'s images to what the definition alone decides', () => {
+  it("keeps a definition's images to what the definition alone decides", () => {
     // The split hero is code: its picture carries the sizes its own source writes, and nothing the generator works out.
     const s = fresh();
     s.site.themeId = 'foundation-alt';
     addToHome(s, 'hero.split');
     const hero = [...generateProject(s).entries()].find(([p]) => p.endsWith('foundation_alt-hero-split.svelte'))![1];
-    expect(hero.match(/<SoImage[^>]*\ssizes="[^"]*"/g)).toEqual(['<SoImage {image} eager={so_eager} sizes="(min-width: 1024px) 54vw, 100vw"']);
+    expect(hero.match(/<SoImage[^>]*\ssizes="[^"]*"/g)).toEqual([
+      '<SoImage {image} eager={so_eager} sizes="(min-width: 1024px) 54vw, 100vw"'
+    ]);
   });
 
   it('passes the header logo its small copies, so its sizes hint can pick one', () => {
@@ -959,7 +1129,9 @@ describe('first-screen image loading through code components', () => {
     s = wrap.state;
     const wrapId = wrap.results[0].definitionId as string;
     const inner = Object.values(s.components[wrapId].tree!.nodes).find((n) => n.kind === 'instance')!;
-    s = applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'component', id: wrapId }, nodeId: inner.id, name: 'Inner code' }]).state;
+    s = applyOperations(s, [
+      { type: 'component.convertToCode', owner: { kind: 'component', id: wrapId }, nodeId: inner.id, name: 'Inner code' }
+    ]).state;
     const files = generateProject(s);
     const page = files.get('src/routes/+page.svelte')!;
     expect(page.match(/so_eager=\{true\}/g)).toHaveLength(1);
@@ -1079,9 +1251,11 @@ describe('contact form', () => {
     expect(src).toContain('method="POST"');
     // Posts to the service; without JavaScript a Netlify form's action is its page after sending.
     expect(src).toContain('action={nativeAction}');
-    expect(src).toContain("const nativeAction = $derived(provider === 'netlify' && destination && !/^https?:/i.test(destination) ? sitePath(destination) : action);");
+    expect(src).toContain(
+      "const nativeAction = $derived(provider === 'netlify' && destination && !/^https?:/i.test(destination) ? sitePath(destination) : action);"
+    );
     expect(src).toContain("headers: { Accept: 'application/json' }");
-    expect(src).toContain("_gotcha");
+    expect(src).toContain('_gotcha');
     expect(src).toMatch(/<input [^>]*type="checkbox" name=\{honeypot\} tabindex="-1"/);
     expect(src).toMatch(/<input [^>]*type="text" name=\{honeypot\} tabindex="-1"/);
     // Sending is refused until the form is ready (and live, with Turnstile's check), while a message is on its way, and
@@ -1105,7 +1279,8 @@ describe('editor variants and hot updates', () => {
   // #14: hydrated markup that starts with a component lost track of its own DOM once that component was
   // hot-updated alone, so the next update of the file left the old copy above the new one.
   /** The local name a generated file imports another generated file under. */
-  const importOf = (source: string, file: string) => source.match(new RegExp(`import (\\w+) from "[^"]*/${file.split('/').pop()!.replace(/[.]/g, '\\.')}";`))?.[1];
+  const importOf = (source: string, file: string) =>
+    source.match(new RegExp(`import (\\w+) from "[^"]*/${file.split('/').pop()!.replace(/[.]/g, '\\.')}";`))?.[1];
 
   it('puts a page that starts with a component between boundaries of its own, in editor variants only', () => {
     const s = fresh();
@@ -1138,7 +1313,9 @@ describe('editor variants and hot updates', () => {
     const base = fresh();
     const page = home(base);
     placeDesign(base, HERO_SPLIT, { index: 0 });
-    const applied = applyOperations(base, [{ type: 'component.createFromNode', owner: { kind: 'page', id: page.id }, nodeId: page.rootIds[0], name: 'Hero band' }]);
+    const applied = applyOperations(base, [
+      { type: 'component.createFromNode', owner: { kind: 'page', id: page.id }, nodeId: page.rootIds[0], name: 'Hero band' }
+    ]);
     const s = applied.state;
     const created = applied.results[0] as { definitionId: string };
     const outer = s.components[created.definitionId];
@@ -1190,7 +1367,9 @@ describe('section links', () => {
     const { contact, details } = managedContact(s);
     headerOf(s).props.ctaLink = { type: 'page', target: contact.id, anchor: 'get-in-touch' };
     expect(missing(s)).toHaveLength(1);
-    s = applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: details.id, field: 'anchor', value: 'get-in-touch' }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: details.id, field: 'anchor', value: 'get-in-touch' }
+    ]).state;
     expect(missing(s)).toEqual([]);
     s = applyOperations(s, [{ type: 'node.remove', owner: { kind: 'page', id: contact.id }, nodeId: details.id }]).state;
     expect(missing(s)).toHaveLength(1);
@@ -1200,7 +1379,11 @@ describe('section links', () => {
     const s = fresh();
     const contact = contactOf(s);
     const details = instanceOf(s, 'contact.details', contact.id);
-    expect(() => applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: details.id, field: 'anchor', value: 'get-in-touch' }])).not.toThrow();
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: details.id, field: 'anchor', value: 'get-in-touch' }
+      ])
+    ).not.toThrow();
   });
 
   it('checks same-page links against the page they render on', () => {
@@ -1291,7 +1474,11 @@ describe('section links', () => {
   it('reports each broken link of a list, even with the same label', () => {
     const s = fresh();
     const grid = instanceOf(s, 'features.grid');
-    const items = (grid.props.items as Array<Record<string, unknown>>).map((it) => ({ ...it, linkLabel: 'Learn more', link: { type: 'anchor', target: 'gone' } }));
+    const items = (grid.props.items as Array<Record<string, unknown>>).map((it) => ({
+      ...it,
+      linkLabel: 'Learn more',
+      link: { type: 'anchor', target: 'gone' }
+    }));
     grid.props.items = items;
     expect(missing(s)).toHaveLength(3);
   });
@@ -1306,17 +1493,28 @@ describe('section links', () => {
     home(s).nodes[a.id] = a;
     home(s).nodes[b.id] = b;
     outer.slots = { content: [a.id, b.id] };
-    expect(missing(s).map((d) => d.message.match(/#(\w+)/)?.[1]).sort()).toEqual(['one', 'two']);
+    expect(
+      missing(s)
+        .map((d) => d.message.match(/#(\w+)/)?.[1])
+        .sort()
+    ).toEqual(['one', 'two']);
     // Inside a definition both report against the placement that holds them, and both still count.
     const wrap = defOf(s, 'project.section');
     const slotNode = Object.values(wrap.tree!.nodes).find((n) => n.kind === 'slot')!;
-    const parentOf = Object.values(wrap.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as { children: string[] };
+    const parentOf = Object.values(wrap.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as {
+      children: string[];
+    };
     const ia = makeInstance(s.components[id], { primaryLink: { type: 'anchor', target: 'three' } });
     const ib = makeInstance(s.components[id], { primaryLink: { type: 'anchor', target: 'four' } });
     wrap.tree!.nodes[ia.id] = ia;
     wrap.tree!.nodes[ib.id] = ib;
     parentOf.children.push(ia.id, ib.id);
-    expect(missing(s).filter((d) => d.nodeId === outer.id).map((d) => d.message.match(/#(\w+)/)?.[1]).sort()).toEqual(['four', 'three']);
+    expect(
+      missing(s)
+        .filter((d) => d.nodeId === outer.id)
+        .map((d) => d.message.match(/#(\w+)/)?.[1])
+        .sort()
+    ).toEqual(['four', 'three']);
   });
 
   it('walks slot content rendered once per list item only once', () => {
@@ -1324,9 +1522,17 @@ describe('section links', () => {
     let parent = placeDesign(s, SECTION);
     const def = defOf(s, 'project.section');
     const slotNode = Object.values(def.tree!.nodes).find((n) => n.kind === 'slot')!;
-    const holder = Object.values(def.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as { children: string[] };
+    const holder = Object.values(def.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as {
+      children: string[];
+    };
     // The slot renders once per item of a ten-item list; six sections nested through it stay quick to check.
-    def.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: {}, default: Array.from({ length: 10 }, (_, i) => ({ id: `r${i}` })) } as never;
+    def.properties.rows = {
+      type: 'list',
+      label: 'Rows',
+      itemLabel: 'Row',
+      fields: {},
+      default: Array.from({ length: 10 }, (_, i) => ({ id: `r${i}` }))
+    } as never;
     def.tree!.nodes['rows'] = { id: 'rows', kind: 'repeat', list: { $prop: 'rows' }, children: [slotNode.id] };
     holder.children = holder.children.map((c) => (c === slotNode.id ? 'rows' : c));
     for (let i = 0; i < 6; i++) {
@@ -1348,8 +1554,16 @@ describe('section links', () => {
     placeDesign(s, SECTION);
     const section = defOf(s, 'project.section');
     const slotNode = Object.values(section.tree!.nodes).find((n) => n.kind === 'slot')!;
-    const holder = Object.values(section.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as { children: string[] };
-    section.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: {}, default: Array.from({ length: 10 }, (_, i) => ({ id: `r${i}` })) } as never;
+    const holder = Object.values(section.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(slotNode.id)) as {
+      children: string[];
+    };
+    section.properties.rows = {
+      type: 'list',
+      label: 'Rows',
+      itemLabel: 'Row',
+      fields: {},
+      default: Array.from({ length: 10 }, (_, i) => ({ id: `r${i}` }))
+    } as never;
     section.tree!.nodes['rows'] = { id: 'rows', kind: 'repeat', list: { $prop: 'rows' }, children: [slotNode.id] };
     holder.children = holder.children.map((c) => (c === slotNode.id ? 'rows' : c));
     // Six sections nested inside the banner's own definition, a button at the bottom.
@@ -1376,10 +1590,18 @@ describe('section links', () => {
   it('reads rich text links in a section converted to code', () => {
     let s = fresh();
     // A section of the project's own design with rich text, which is converted to code.
-    const media = placeDesign(s, { componentId: 'project.media', name: 'Content with image', properties: { body: P.rich('Text', ['Before we draw anything we listen.']) }, parts: {}, build: (b) => b.el('root', 'section', {}, [b.rich('body', prop('body'))]) });
+    const media = placeDesign(s, {
+      componentId: 'project.media',
+      name: 'Content with image',
+      properties: { body: P.rich('Text', ['Before we draw anything we listen.']) },
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [b.rich('body', prop('body'))])
+    });
     const home = { kind: 'page' as const, id: s.site.homePageId };
     s = applyOperations(s, [{ type: 'component.convertToCode', owner: home, nodeId: media.id, name: 'Media code' }]).state;
-    (s.pages[s.site.homePageId].nodes[media.id] as InstanceNode).props.body = [{ type: 'p', spans: [{ text: 'See the steps', link: { type: 'anchor', target: 'steps' } }] }];
+    (s.pages[s.site.homePageId].nodes[media.id] as InstanceNode).props.body = [
+      { type: 'p', spans: [{ text: 'See the steps', link: { type: 'anchor', target: 'steps' } }] }
+    ];
     expect(missing(s).map((d) => d.message)).toEqual([expect.stringContaining('the “See the steps” link in the text goes to #steps')]);
   });
 
@@ -1447,7 +1669,11 @@ describe('section links', () => {
     outer.slots = { content: [inner.id] };
     inner.slots = { content: [heading.id, button.id] };
     expect(pageIds(s, s.site.homePageId).has('deep')).toBe(true);
-    expect(validateState(s).filter((d) => d.code === 'BUTTON_UNLINKED').map((d) => d.nodeId)).toContain('n_btn');
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'BUTTON_UNLINKED')
+        .map((d) => d.nodeId)
+    ).toContain('n_btn');
     // The anchored heading is listed; the sections around it, named only by it, are not.
     const listed = pageSections(s, s.site.homePageId);
     expect(listed.find((x) => x.nodeId === heading.id)).toMatchObject({ label: 'Deep', anchor: 'deep', nested: false });
@@ -1512,7 +1738,10 @@ describe('choosing a section to link to', () => {
     // With two elements rendering it, the ID no longer picks out the first one either: moving them would retarget it.
     expect(pageSections(s, s.site.homePageId).find((x) => x.nodeId === banner.id)?.anchor).toBeUndefined();
     expect(planSectionPick(s, s.site.homePageId, banner.id)!.operations).toHaveLength(1);
-    expect(planSectionPick(s, s.site.homePageId, second.id)).toMatchObject({ anchor: 'one-more-thing', operations: [expect.objectContaining({ nodeId: second.id })] });
+    expect(planSectionPick(s, s.site.homePageId, second.id)).toMatchObject({
+      anchor: 'one-more-thing',
+      operations: [expect.objectContaining({ nodeId: second.id })]
+    });
   });
 
   it('offers sections placed inside another section, and not the wrapper they name', () => {
@@ -1549,7 +1778,13 @@ describe('choosing a section to link to', () => {
     expect(plan.operations).toHaveLength(1);
     s = applyOperations(s, [
       ...plan.operations,
-      { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerOf(s).id, prop: 'ctaLink', value: { type: 'page', target: contact.id, anchor: plan.anchor } }
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: headerOf(s).id,
+        prop: 'ctaLink',
+        value: { type: 'page', target: contact.id, anchor: plan.anchor }
+      }
     ]).state;
     expect(validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING')).toEqual([]);
     // Choosing it again reuses the ID.
@@ -1612,7 +1847,9 @@ describe('old addresses kept working (#37)', () => {
     expect(redirect).toContain('const to = resolve("/");');
     expect(redirect).toContain(`<meta http-equiv="refresh" content={'0; url=' + to} />`);
     // With scripts, the query and section of the old link come along.
-    expect(redirect).toContain("' + location.search + location.hash; document.currentScript.previousElementSibling.href = u; location.replace(u);</' + 'script>'");
+    expect(redirect).toContain(
+      "' + location.search + location.hash; document.currentScript.previousElementSibling.href = u; location.replace(u);</' + 'script>'"
+    );
     expect(redirect).toContain('<meta name="robots" content="noindex" />');
     expect(redirect).toContain('<link rel="canonical" href={"https://me.github.io/studio/"} />');
     expect(files.get(`${GEN_ROOT}/paths.json`)).toContain('"/studio"');
@@ -1634,12 +1871,16 @@ describe('old addresses kept working (#37)', () => {
     s = exported(applyOperations(s, [{ type: 'page.setHome', pageId: titled(s, 'About') }]).state);
     const file = generateProject(s).get('src/routes/about/+page.svelte')!;
     // Reached by a link inside the running site, the inline script never runs; the page goes once it is mounted.
-    expect(file).toContain('onMount(() => {\n\t\tconst u = to + location.search + location.hash;\n\t\tlink.href = u;\n\t\tlocation.replace(u);\n\t});');
+    expect(file).toContain(
+      'onMount(() => {\n\t\tconst u = to + location.search + location.hash;\n\t\tlink.href = u;\n\t\tlocation.replace(u);\n\t});'
+    );
     expect(() => compile(file, { generate: 'server', filename: 'src/routes/about/+page.svelte' })).not.toThrow();
     expect(() => compile(file, { generate: 'client', filename: 'src/routes/about/+page.svelte' })).not.toThrow();
     // The inline script the page writes, for a destination as the browser would get it.
     const go = new Function('to', `return ${file.match(/\tconst go = (.*);\n/)![1]};`);
-    expect(go('/studio/')).toBe('<script>var u = "/studio/" + location.search + location.hash; document.currentScript.previousElementSibling.href = u; location.replace(u);</script>');
+    expect(go('/studio/')).toBe(
+      '<script>var u = "/studio/" + location.search + location.hash; document.currentScript.previousElementSibling.href = u; location.replace(u);</script>'
+    );
     expect(go('/a</b/</script>')).not.toContain('</script>"');
     expect(go('/a</b/</script>')).not.toContain('</b');
   });
@@ -1697,7 +1938,9 @@ describe('empty slots in the editor preview (issue #96)', () => {
   /** A blank site with a second Section placed empty, and the page file each run writes for Home. */
   function emptySection() {
     const base = createStarterState('blank', 'Blank', false);
-    const r = applyOperations(base, [{ type: 'node.insert', owner: { kind: 'page', id: base.site.homePageId }, parentId: null, componentId: 'layout.section' }]);
+    const r = applyOperations(base, [
+      { type: 'node.insert', owner: { kind: 'page', id: base.site.homePageId }, parentId: null, componentId: 'layout.section' }
+    ]);
     return { s: r.state, id: r.results[0].nodeId as string, page: { kind: 'page' as const, id: base.site.homePageId } };
   }
   const homeFile = 'src/routes/+page.svelte';
@@ -1713,18 +1956,28 @@ describe('empty slots in the editor preview (issue #96)', () => {
     expect(home).toContain('data-so-editor-only=""');
     expect(home).toContain('<strong>{"Content"}</strong>');
     expect(home).toContain('<span>{"Headings, text, images, buttons and components placed inside the section."}</span>');
-    for (const [path, src] of dev) if (path.endsWith('.svelte')) expect(() => compile(src, { filename: path, generate: 'client', runes: true }), path).not.toThrow();
+    for (const [path, src] of dev)
+      if (path.endsWith('.svelte')) expect(() => compile(src, { filename: path, generate: 'client', runes: true }), path).not.toThrow();
     // No clean file holds the marker, the bridge's styling for it, or its label markup, from a fresh run or the shared cache.
-    for (const files of [generateProject(s, {}, cache), generateProject(s)]) for (const [path, src] of files) expect(src, path).not.toMatch(MARKER);
+    for (const files of [generateProject(s, {}, cache), generateProject(s)])
+      for (const [path, src] of files) expect(src, path).not.toMatch(MARKER);
     // Filled, the slot shows its content instead; emptied again, the marker comes back, and clean output stays free of it.
-    const filled = applyOperations(s, [{ type: 'node.insert', owner: page, parentId: id, slot: 'content', primitive: 'heading', text: 'Now filled' }]).state;
+    const filled = applyOperations(s, [
+      { type: 'node.insert', owner: page, parentId: id, slot: 'content', primitive: 'heading', text: 'Now filled' }
+    ]).state;
     const filledHome = generateProject(filled, { instrument: true }, cache).get(homeFile)!;
     expect(filledHome).not.toMatch(MARKER);
     expect(filledHome.match(/Now filled/g)).toHaveLength(1);
     for (const [path, src] of generateProject(filled, {}, cache)) expect(src, path).not.toMatch(MARKER);
-    const emptied = applyOperations(filled, [{ type: 'node.remove', owner: page, nodeId: (filled.pages[page.id].nodes[id] as InstanceNode).slots!.content[0] }]).state;
+    const emptied = applyOperations(filled, [
+      { type: 'node.remove', owner: page, nodeId: (filled.pages[page.id].nodes[id] as InstanceNode).slots!.content[0] }
+    ]).state;
     for (const [path, src] of generateProject(emptied, {}, cache)) expect(src, path).not.toMatch(MARKER);
-    expect(generateProject(emptied, { instrument: true }, cache).get(homeFile)!.match(/data-so-slot-empty=/g)).toHaveLength(1);
+    expect(
+      generateProject(emptied, { instrument: true }, cache)
+        .get(homeFile)!
+        .match(/data-so-slot-empty=/g)
+    ).toHaveLength(1);
   });
 
   it('shows no marker for a slot closed to content, and a marker for one with room', () => {
@@ -1744,7 +1997,13 @@ describe('empty slots in the editor preview (issue #96)', () => {
     const { s, id, page } = emptySection();
     // A component whose design places an empty Section of its own, placed in the empty section on the page.
     const made = applyOperations(s, [
-      { type: 'component.upsert', name: 'Framed', insertAs: 'element', properties: {}, nodes: [{ kind: 'element', id: 'root', children: [] }] }
+      {
+        type: 'component.upsert',
+        name: 'Framed',
+        insertAs: 'element',
+        properties: {},
+        nodes: [{ kind: 'element', id: 'root', children: [] }]
+      }
     ]);
     const def = made.results[0].definitionId as string;
     const inner = applyOperations(made.state, [
@@ -1774,16 +2033,24 @@ describe('the private project brief (#518)', () => {
     const draft = Object.values(s.pages).find((p) => p.title === 'Prices')!.id;
     applyAndKeep(s, [{ type: 'page.update', pageId: draft, draft: true }]);
     const cache = new GenerationCache();
-    const outputs = (state: ProjectState) => [generateProject(state), generateProject(state, { instrument: true }), generateProject(publishedState(state)), generateProject(state, {}, cache)];
+    const outputs = (state: ProjectState) => [
+      generateProject(state),
+      generateProject(state, { instrument: true }),
+      generateProject(publishedState(state)),
+      generateProject(state, {}, cache)
+    ];
     const without = outputs(s);
     const markers = ['BRIEF-DESC-5c1e', 'BRIEF-NOTES-9a7f'];
-    const withBrief = applyOperations(s, [{ type: 'brief.update', description: `For Ana's studio ${markers[0]}`, notes: `Client notes\n${markers[1]}` }]).state;
+    const withBrief = applyOperations(s, [
+      { type: 'brief.update', description: `For Ana's studio ${markers[0]}`, notes: `Client notes\n${markers[1]}` }
+    ]).state;
     expect(withBrief.brief?.notes).toContain(markers[1]);
     const withOut = outputs(withBrief);
     withOut.forEach((files, i) => {
       // Byte for byte the files made without a brief, in the clean, editor, published and cached runs alike.
       expect([...files.entries()]).toEqual([...without[i].entries()]);
-      for (const [path, text] of files) for (const m of markers) expect(path.includes(m) || text.includes(m), `${path} holds ${m}`).toBe(false);
+      for (const [path, text] of files)
+        for (const m of markers) expect(path.includes(m) || text.includes(m), `${path} holds ${m}`).toBe(false);
     });
     // The visitor-facing description still reaches the meta tags, and the sitemap is made, without the draft.
     const files = withOut[0];
@@ -1793,7 +2060,11 @@ describe('the private project brief (#518)', () => {
     // Nothing that makes the website is handed the brief at all, so no generator can start reading it.
     const handed: ProjectState[] = [];
     const original = GenerationCache.prototype.run;
-    const run = vi.spyOn(GenerationCache.prototype, 'run').mockImplementation(function (this: GenerationCache, state: ProjectState, instrument: boolean) {
+    const run = vi.spyOn(GenerationCache.prototype, 'run').mockImplementation(function (
+      this: GenerationCache,
+      state: ProjectState,
+      instrument: boolean
+    ) {
       handed.push(state);
       return original.call(this, state, instrument);
     });

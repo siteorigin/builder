@@ -2,11 +2,36 @@ import { DurableObject } from 'cloudflare:workers';
 import { LIVE_CLOSE_CODES, type LiveCloseCode } from '../../src/shared/live/close-codes';
 import { newNonce, verifyHostChallenge } from '../../src/shared/live/crypto';
 import { checkGuestExpiry, checkSessionExpiry, isExpired, sessionExpiresAt, type ExpiryProblem } from '../../src/shared/live/expiry';
-import { LIVE_PROTOCOL_VERSION, MAX_GUESTS, MAX_PREVIEW_HEADERS, MAX_PREVIEW_REQUESTS_IN_FLIGHT, ROOM_ID_RE } from '../../src/shared/live/limits';
-import { checkFrame, encodeFrame, frameLimit, parseFrame, utf8Length, type Frame, type FrameError, type FrameOf, type ProtocolErrorCode } from '../../src/shared/live/messages';
+import {
+  LIVE_PROTOCOL_VERSION,
+  MAX_GUESTS,
+  MAX_PREVIEW_HEADERS,
+  MAX_PREVIEW_REQUESTS_IN_FLIGHT,
+  ROOM_ID_RE
+} from '../../src/shared/live/limits';
+import {
+  checkFrame,
+  encodeFrame,
+  frameLimit,
+  parseFrame,
+  utf8Length,
+  type Frame,
+  type FrameError,
+  type FrameOf,
+  type ProtocolErrorCode
+} from '../../src/shared/live/messages';
 import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewTarget } from '../../src/shared/live/preview';
 import { canCall } from '../../src/shared/live/roles';
-import { MAX_ADMISSION_BODY_BYTES, PREVIEW_TICKET_TTL_MS, TICKET_RE, previewCookieHeader, previewCookieValues, signPreviewCookie, verifyPreviewCookie, type PreviewGrant } from './admission';
+import {
+  MAX_ADMISSION_BODY_BYTES,
+  PREVIEW_TICKET_TTL_MS,
+  TICKET_RE,
+  previewCookieHeader,
+  previewCookieValues,
+  signPreviewCookie,
+  verifyPreviewCookie,
+  type PreviewGrant
+} from './admission';
 import { relayConfig, signingKey, type Env, type RelayConfig } from './config';
 import { INTERNAL_HEADERS, textResponse } from './http';
 import type { RefusalKind } from './pages';
@@ -72,7 +97,8 @@ type Ending = keyof typeof ENDINGS;
 /** Whether a socket has too much queued to take more of a guest's traffic (MAX_QUEUED_BYTES). */
 const backedUp = (ws: WebSocket) => ws.bufferedAmount > MAX_QUEUED_BYTES;
 const expiryCode = (problem: ExpiryProblem): ProtocolErrorCode => (problem.code === 'ENDED' ? 'WRONG_STATE' : 'INVALID_FRAME');
-const frameErrorCode = (error: FrameError): ProtocolErrorCode => (error.code === 'TOO_LARGE' ? 'TOO_LARGE' : error.code === 'INVALID' && error.path === 'version' ? 'UNSUPPORTED_VERSION' : 'INVALID_FRAME');
+const frameErrorCode = (error: FrameError): ProtocolErrorCode =>
+  error.code === 'TOO_LARGE' ? 'TOO_LARGE' : error.code === 'INVALID' && error.path === 'version' ? 'UNSUPPORTED_VERSION' : 'INVALID_FRAME';
 
 /**
  * One live session: its host, its guests and its preview tunnel. Each room ID names one object. Sockets use the
@@ -123,7 +149,12 @@ export class SessionRoom extends DurableObject<Env> {
     if (this.woken) return;
     this.woken = true;
     if (!this.room) return;
-    const released = releaseVanished(this.room, (connectionId) => this.socket(connectionId)?.readyState === OPEN, now, this.config.guestGraceMs);
+    const released = releaseVanished(
+      this.room,
+      (connectionId) => this.socket(connectionId)?.readyState === OPEN,
+      now,
+      this.config.guestGraceMs
+    );
     if (!released.changed) return;
     this.changed();
     this.expireDue(now);
@@ -139,7 +170,12 @@ export class SessionRoom extends DurableObject<Env> {
     // Preview requests arrive by the preview host, which named this object (index.ts); they are for the room it holds.
     if (path === '/admission' || path === '/preview') {
       const roomId = this.room?.roomId;
-      if (!roomId) return textResponse(404, 'There is no live session here. It may have ended.', path === '/preview' ? pageHeaders('session-ended') : {});
+      if (!roomId)
+        return textResponse(
+          404,
+          'There is no live session here. It may have ended.',
+          path === '/preview' ? pageHeaders('session-ended') : {}
+        );
       return path === '/admission' ? this.redeemTicket(roomId, request) : this.preview(roomId, request);
     }
     const roomId = request.headers.get(INTERNAL_HEADERS.room) ?? '';
@@ -168,7 +204,14 @@ export class SessionRoom extends DurableObject<Env> {
     if (typeof message !== 'string') {
       const limit = frameLimit(asHost ? 'host-to-relay' : 'guest-to-relay');
       if (message.byteLength > limit) this.tooLarge(ws, asHost ? 'relay-to-host' : 'relay-to-guest', `Frames are at most ${limit} bytes.`);
-      else this.refuse(ws, asHost ? 'relay-to-host' : 'relay-to-guest', 'INVALID_FRAME', 'Frames are JSON text.', attachment.phase !== 'host' && attachment.phase !== 'guest');
+      else
+        this.refuse(
+          ws,
+          asHost ? 'relay-to-host' : 'relay-to-guest',
+          'INVALID_FRAME',
+          'Frames are JSON text.',
+          attachment.phase !== 'host' && attachment.phase !== 'guest'
+        );
       return;
     }
     switch (attachment.phase) {
@@ -222,14 +265,19 @@ export class SessionRoom extends DurableObject<Env> {
   }
 
   private accept(roomId: string, phase: 'creating' | 'unclassified'): Response {
-    if (this.ctx.getWebSockets().length >= MAX_ROOM_SOCKETS) return textResponse(503, 'Too many connections are open to this room. Try again shortly.');
+    if (this.ctx.getWebSockets().length >= MAX_ROOM_SOCKETS)
+      return textResponse(503, 'Too many connections are open to this room. Try again shortly.');
     const handshaking = this.handshaking();
     if (handshaking.length >= MAX_HANDSHAKING_SOCKETS) {
       // The socket that has waited longest gives way, so sockets that never finish their handshake cannot keep a
       // returning host or a new guest out: a newcomer is the last to be displaced while it proves itself.
       const deadline = (ws: WebSocket) => readAttachment(ws)?.deadline ?? 0;
       const oldest = handshaking.reduce((a, b) => (deadline(a) <= deadline(b) ? a : b));
-      this.send(oldest, readAttachment(oldest)?.phase === 'unclassified' ? 'relay-to-guest' : 'relay-to-host', { type: 'protocol:error', code: 'WRONG_STATE', message: 'The connection was not set up in time.' });
+      this.send(oldest, readAttachment(oldest)?.phase === 'unclassified' ? 'relay-to-guest' : 'relay-to-host', {
+        type: 'protocol:error',
+        code: 'WRONG_STATE',
+        message: 'The connection was not set up in time.'
+      });
       this.retire(oldest, LIVE_CLOSE_CODES.HANDSHAKE_TIMEOUT, 'The handshake took too long.');
     }
     const [client, server] = Object.values(new WebSocketPair());
@@ -285,7 +333,14 @@ export class SessionRoom extends DurableObject<Env> {
     const type = value && typeof value === 'object' ? (value as { type?: unknown }).type : undefined;
     if (type === 'host:reconnect') {
       const checked = checkFrame('host-to-relay', value);
-      if (!checked.ok || checked.frame.type !== 'host:reconnect') return this.refuse(ws, 'relay-to-host', checked.ok ? 'INVALID_FRAME' : frameErrorCode(checked.error), checked.ok ? 'Not a reconnect.' : checked.error.message, true);
+      if (!checked.ok || checked.frame.type !== 'host:reconnect')
+        return this.refuse(
+          ws,
+          'relay-to-host',
+          checked.ok ? 'INVALID_FRAME' : frameErrorCode(checked.error),
+          checked.ok ? 'Not a reconnect.' : checked.error.message,
+          true
+        );
       if (checked.frame.roomId !== room.roomId) return this.refuse(ws, 'relay-to-host', 'AUTH_FAILED', 'That is not this room.', true);
       const nonce = newNonce();
       this.setPhase(ws, attachment, { phase: 'challenged', nonce });
@@ -294,7 +349,14 @@ export class SessionRoom extends DurableObject<Env> {
     }
     if (type === 'guest:join') {
       const checked = checkFrame('guest-to-relay', value);
-      if (!checked.ok || checked.frame.type !== 'guest:join') return this.refuse(ws, 'relay-to-guest', checked.ok ? 'INVALID_FRAME' : frameErrorCode(checked.error), checked.ok ? 'Not a join request.' : checked.error.message, true);
+      if (!checked.ok || checked.frame.type !== 'guest:join')
+        return this.refuse(
+          ws,
+          'relay-to-guest',
+          checked.ok ? 'INVALID_FRAME' : frameErrorCode(checked.error),
+          checked.ok ? 'Not a join request.' : checked.error.message,
+          true
+        );
       return this.join(ws, attachment, checked.frame);
     }
     this.refuse(ws, 'relay-to-guest', 'WRONG_STATE', 'Join the room, or reconnect as its host, first.', true);
@@ -306,7 +368,8 @@ export class SessionRoom extends DurableObject<Env> {
     if (frame.type !== 'host:proof') return this.refuse(ws, 'relay-to-host', 'WRONG_STATE', 'Answer the challenge with host:proof.', true);
     const room = this.room;
     if (!room) return this.retire(ws, LIVE_CLOSE_CODES.ENDED, 'The session has ended.');
-    if (!attachment.nonce || frame.roomId !== room.roomId || !sameSecret(frame.nonce, attachment.nonce)) return this.refuse(ws, 'relay-to-host', 'AUTH_FAILED', 'That is not the challenge this connection was sent.', true);
+    if (!attachment.nonce || frame.roomId !== room.roomId || !sameSecret(frame.nonce, attachment.nonce))
+      return this.refuse(ws, 'relay-to-host', 'AUTH_FAILED', 'That is not the challenge this connection was sent.', true);
     // The nonce is spent before anything waits, so it can be answered once only.
     this.setPhase(ws, attachment, { nonce: undefined });
     const verified = await verifyHostChallenge(room.publicKey, { roomId: room.roomId, nonce: frame.nonce }, frame.signature);
@@ -348,7 +411,8 @@ export class SessionRoom extends DurableObject<Env> {
     if (frame.resumeToken !== undefined) {
       const token = frame.resumeToken;
       const guest = room.guests.find((g) => sameSecret(g.resumeToken, token));
-      if (!guest) return this.refuse(ws, 'relay-to-guest', 'AUTH_FAILED', 'That place in the room is no longer held. Ask to join again.', true);
+      if (!guest)
+        return this.refuse(ws, 'relay-to-guest', 'AUTH_FAILED', 'That place in the room is no longer held. Ask to join again.', true);
       // A guest takes its own place back, whether the room is locked or full, and its old socket gives way.
       const previous = guest.connectionId;
       guest.connectionId = attachment.connectionId;
@@ -361,7 +425,13 @@ export class SessionRoom extends DurableObject<Env> {
         const old = this.socket(previous);
         if (old) this.retire(old, LIVE_CLOSE_CODES.REPLACED, 'You joined again from another connection.');
       }
-      if (guest.status === 'pending') this.send(ws, 'relay-to-guest', { type: 'guest:status', status: 'pending', guestId: guest.guestId, resumeToken: guest.resumeToken });
+      if (guest.status === 'pending')
+        this.send(ws, 'relay-to-guest', {
+          type: 'guest:status',
+          status: 'pending',
+          guestId: guest.guestId,
+          resumeToken: guest.resumeToken
+        });
       else {
         this.sendAdmitted(guest, now);
         // A guest taking its place over from a connection still open (one that dropped without the relay hearing yet)
@@ -385,10 +455,21 @@ export class SessionRoom extends DurableObject<Env> {
       return this.retire(ws, LIVE_CLOSE_CODES.REFUSED, 'The room is locked.');
     }
     if (room.guests.length >= MAX_GUESTS) {
-      this.send(ws, 'relay-to-guest', { type: 'protocol:error', code: 'ROOM_FULL', message: `The room already holds ${MAX_GUESTS} guests.` });
+      this.send(ws, 'relay-to-guest', {
+        type: 'protocol:error',
+        code: 'ROOM_FULL',
+        message: `The room already holds ${MAX_GUESTS} guests.`
+      });
       return this.retire(ws, LIVE_CLOSE_CODES.REFUSED, 'The room is full.');
     }
-    const guest: PendingGuest = { guestId: randomToken(12), displayName: frame.displayName, status: 'pending', connectionId: attachment.connectionId, reconnectUntil: null, resumeToken: randomToken(32) };
+    const guest: PendingGuest = {
+      guestId: randomToken(12),
+      displayName: frame.displayName,
+      status: 'pending',
+      connectionId: attachment.connectionId,
+      reconnectUntil: null,
+      resumeToken: randomToken(32)
+    };
     room.guests.push(guest);
     this.setPhase(ws, attachment, { phase: 'guest', guestId: guest.guestId, deadline: null });
     this.changed();
@@ -403,7 +484,8 @@ export class SessionRoom extends DurableObject<Env> {
 
   private onHost(ws: WebSocket, attachment: SocketAttachment, text: string): void {
     const room = this.room;
-    if (!room || room.hostConnectionId !== attachment.connectionId) return this.retire(ws, LIVE_CLOSE_CODES.REPLACED, 'Another connection is the host now.');
+    if (!room || room.hostConnectionId !== attachment.connectionId)
+      return this.retire(ws, LIVE_CLOSE_CODES.REPLACED, 'Another connection is the host now.');
     const frame = this.read(ws, 'host-to-relay', text, false);
     if (!frame) return;
     const now = Date.now();
@@ -457,17 +539,25 @@ export class SessionRoom extends DurableObject<Env> {
         // A guest too far behind to take a whole project, or the whole list of notes, is told so instead, in a few bytes.
         // Any other answer is small and goes as it is: an edit's says it was saved, and so does a note's.
         if (backedUp(target) && reply.ok && (reply.method === 'project.snapshot' || reply.method === 'notes.list'))
-          return void this.send(target, 'relay-to-guest', { type: 'rpc:response', requestId: reply.requestId, method: reply.method, ok: false, error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true } });
+          return void this.send(target, 'relay-to-guest', {
+            type: 'rpc:response',
+            requestId: reply.requestId,
+            method: reply.method,
+            ok: false,
+            error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true }
+          });
         this.send(target, 'relay-to-guest', reply);
         return;
       }
       case 'rpc:event': {
         const { guestId, ...event } = frame;
-        const targets = guestId === undefined ? this.admittedSockets() : [this.admittedSocket(guestId)].filter((t): t is WebSocket => t !== null);
+        const targets =
+          guestId === undefined ? this.admittedSockets() : [this.admittedSocket(guestId)].filter((t): t is WebSocket => t !== null);
         // A guest too far behind to take another whole project is told, in a few bytes, that it missed one, and asks
         // for the project once it has caught up: its queue never grows by a snapshot per change.
         const missed = { ...event, payload: { kind: 'missed' } };
-        for (const target of targets) this.send(target, 'relay-to-guest', event.event === 'project:changed' && backedUp(target) ? missed : event);
+        for (const target of targets)
+          this.send(target, 'relay-to-guest', event.event === 'project:changed' && backedUp(target) ? missed : event);
         return;
       }
       case 'presence:update': {
@@ -477,7 +567,8 @@ export class SessionRoom extends DurableObject<Env> {
           room.hostPage = { pageId, viewportWidth, previewPath };
           this.changed();
         }
-        for (const guestWs of this.admittedSockets()) this.send(guestWs, 'relay-to-guest', { type: 'presence:changed', participant: { kind: 'host' }, presence: frame.presence });
+        for (const guestWs of this.admittedSockets())
+          this.send(guestWs, 'relay-to-guest', { type: 'presence:changed', participant: { kind: 'host' }, presence: frame.presence });
         return;
       }
       case 'activity:edit': {
@@ -503,7 +594,16 @@ export class SessionRoom extends DurableObject<Env> {
         if (guest.status !== 'pending') return this.refuse(ws, 'relay-to-host', 'WRONG_STATE', 'That guest is already admitted.', false);
         const check = checkGuestExpiry(frame.guestExpiresAt, room.expiresAt, now);
         if (!check.ok) return this.refuse(ws, 'relay-to-host', expiryCode(check), check.message, false);
-        const admitted: AdmittedGuest = { ...guest, status: 'admitted', role: frame.role, guestExpiresAt: check.expiresAt, grantVersion: 1, ticket: null, ticketUntil: null, colorSlot: freeColorSlot(room) };
+        const admitted: AdmittedGuest = {
+          ...guest,
+          status: 'admitted',
+          role: frame.role,
+          guestExpiresAt: check.expiresAt,
+          grantVersion: 1,
+          ticket: null,
+          ticketUntil: null,
+          colorSlot: freeColorSlot(room)
+        };
         room.guests[room.guests.indexOf(guest)] = admitted;
         this.issueTicket(admitted, now);
         this.changed();
@@ -514,7 +614,8 @@ export class SessionRoom extends DurableObject<Env> {
         return;
       }
       case 'guest:decline':
-        if (guest.status !== 'pending') return this.refuse(ws, 'relay-to-host', 'WRONG_STATE', 'That guest is already admitted; remove it instead.', false);
+        if (guest.status !== 'pending')
+          return this.refuse(ws, 'relay-to-host', 'WRONG_STATE', 'That guest is already admitted; remove it instead.', false);
         this.removeGuest(guest, { status: 'declined' }, 'The host declined your request to join.');
         break;
       case 'guest:kick':
@@ -547,7 +648,8 @@ export class SessionRoom extends DurableObject<Env> {
   private onGuest(ws: WebSocket, attachment: SocketAttachment, text: string): void {
     const room = this.room;
     const guest = room && attachment.guestId ? room.guests.find((g) => g.guestId === attachment.guestId) : undefined;
-    if (!room || !guest || guest.connectionId !== attachment.connectionId) return this.retire(ws, LIVE_CLOSE_CODES.REPLACED, 'This connection no longer holds a place in the room.');
+    if (!room || !guest || guest.connectionId !== attachment.connectionId)
+      return this.retire(ws, LIVE_CLOSE_CODES.REPLACED, 'This connection no longer holds a place in the room.');
     const frame = this.read(ws, 'guest-to-relay', text, false);
     if (!frame) return;
     switch (frame.type) {
@@ -562,9 +664,14 @@ export class SessionRoom extends DurableObject<Env> {
       case 'presence:update': {
         if (guest.status !== 'admitted') return this.refuse(ws, 'relay-to-guest', 'FORBIDDEN', 'The host has not let you in yet.', false);
         // Viewers follow the session; collaborators show the others where they are and what they have selected (#765).
-        if (guest.role !== 'collaborator') return this.refuse(ws, 'relay-to-guest', 'FORBIDDEN', 'Only collaborators share where they are.', false);
+        if (guest.role !== 'collaborator')
+          return this.refuse(ws, 'relay-to-guest', 'FORBIDDEN', 'Only collaborators share where they are.', false);
         if (!this.spend(this.presenceBudget, guest.guestId, PRESENCE_BURST, PRESENCE_PER_SECOND)) return;
-        const changed = { type: 'presence:changed', participant: { kind: 'guest', guestId: guest.guestId }, presence: frame.presence } as const;
+        const changed = {
+          type: 'presence:changed',
+          participant: { kind: 'guest', guestId: guest.guestId },
+          presence: frame.presence
+        } as const;
         const host = this.hostSocket();
         if (host && !backedUp(host)) this.send(host, 'relay-to-host', changed);
         for (const target of this.admittedSockets()) if (target !== ws && !backedUp(target)) this.send(target, 'relay-to-guest', changed);
@@ -575,18 +682,35 @@ export class SessionRoom extends DurableObject<Env> {
         if (guest.status !== 'admitted') return this.refuse(ws, 'relay-to-guest', 'FORBIDDEN', 'The host has not let you in yet.', false);
         if (!this.spend(this.spotlightBudget, guest.guestId, SPOTLIGHT_BURST, SPOTLIGHT_PER_SECOND)) return;
         const host = this.hostSocket();
-        if (host && !backedUp(host)) this.send(host, 'relay-to-host', { type: 'spotlight:pointed', guestId: guest.guestId, spotlight: frame.spotlight });
+        if (host && !backedUp(host))
+          this.send(host, 'relay-to-host', { type: 'spotlight:pointed', guestId: guest.guestId, spotlight: frame.spotlight });
         return;
       }
       case 'rpc:request': {
         const deny = (code: 'PERMISSION_DENIED' | 'UNAVAILABLE', message: string, recoverable: boolean) =>
-          void this.send(ws, 'relay-to-guest', { type: 'rpc:response', requestId: frame.requestId, method: frame.method, ok: false, error: { code, message, recoverable } });
+          void this.send(ws, 'relay-to-guest', {
+            type: 'rpc:response',
+            requestId: frame.requestId,
+            method: frame.method,
+            ok: false,
+            error: { code, message, recoverable }
+          });
         const method = frame.method;
         if (guest.status !== 'admitted') return deny('PERMISSION_DENIED', 'The host has not let you in yet.', true);
         if (!canCall(guest.role, method)) return deny('PERMISSION_DENIED', `A ${guest.role} cannot call ${method}.`, false);
         const host = this.hostSocket();
         if (host && backedUp(host)) return deny('UNAVAILABLE', 'The host is not keeping up right now. Try again shortly.', true);
-        if (!host || !this.send(host, 'relay-to-host', { type: 'rpc:request', guestId: guest.guestId, requestId: frame.requestId, method, args: frame.args })) return deny('UNAVAILABLE', 'The host is not connected right now.', true);
+        if (
+          !host ||
+          !this.send(host, 'relay-to-host', {
+            type: 'rpc:request',
+            guestId: guest.guestId,
+            requestId: frame.requestId,
+            method,
+            args: frame.args
+          })
+        )
+          return deny('UNAVAILABLE', 'The host is not connected right now.', true);
         return;
       }
     }
@@ -618,7 +742,8 @@ export class SessionRoom extends DurableObject<Env> {
     } catch {
       ticket = undefined;
     }
-    if (typeof ticket !== 'string' || !TICKET_RE.test(ticket)) return textResponse(400, 'Send the preview ticket the relay gave you, as {"ticket": "…"}.');
+    if (typeof ticket !== 'string' || !TICKET_RE.test(ticket))
+      return textResponse(400, 'Send the preview ticket the relay gave you, as {"ticket": "…"}.');
     const key = await keyReady;
 
     // From here to spending the ticket nothing waits, so one ticket is redeemed once, however many ask at once.
@@ -627,15 +752,25 @@ export class SessionRoom extends DurableObject<Env> {
     const room = this.room;
     if (!room || room.roomId !== roomId) return textResponse(404, 'There is no live session here. It may have ended.');
     const guest = room.guests.find((g): g is AdmittedGuest => g.status === 'admitted' && g.ticket !== null && sameSecret(g.ticket, ticket));
-    if (!guest || guest.ticketUntil === null || isExpired(guest.ticketUntil, now)) return textResponse(403, 'That preview ticket has already been used or has expired.');
+    if (!guest || guest.ticketUntil === null || isExpired(guest.ticketUntil, now))
+      return textResponse(403, 'That preview ticket has already been used or has expired.');
     guest.ticket = null;
     guest.ticketUntil = null;
     this.changed();
-    const grant: PreviewGrant = { roomId, guestId: guest.guestId, role: guest.role, expiresAt: accessEndsAt(guest, room), grantVersion: guest.grantVersion };
+    const grant: PreviewGrant = {
+      roomId,
+      guestId: guest.guestId,
+      role: guest.role,
+      expiresAt: accessEndsAt(guest, room),
+      grantVersion: guest.grantVersion
+    };
 
     const value = await signPreviewCookie(key, grant);
     const secure = request.headers.get(INTERNAL_HEADERS.secure) === '1';
-    return new Response(null, { status: 204, headers: { 'set-cookie': previewCookieHeader(value, grant, Date.now(), secure), 'cache-control': 'no-store' } });
+    return new Response(null, {
+      status: 204,
+      headers: { 'set-cookie': previewCookieHeader(value, grant, Date.now(), secure), 'cache-control': 'no-store' }
+    });
   }
 
   private async preview(roomId: string, request: Request): Promise<Response> {
@@ -643,7 +778,8 @@ export class SessionRoom extends DurableObject<Env> {
     if (!keyReady) return textResponse(503, 'This relay is not configured to serve previews.', pageHeaders('unavailable'));
     const method = request.headers.get(INTERNAL_HEADERS.method);
     const target = request.headers.get(INTERNAL_HEADERS.target) ?? '';
-    if ((method !== 'GET' && method !== 'HEAD') || !isPreviewTarget(target)) return textResponse(400, 'Bad request.', pageHeaders('not-found'));
+    if ((method !== 'GET' && method !== 'HEAD') || !isPreviewTarget(target))
+      return textResponse(400, 'Bad request.', pageHeaders('not-found'));
     const key = await keyReady;
     let grant: PreviewGrant | null = null;
     for (const value of previewCookieValues(request.headers.get('cookie'), request.headers.get(INTERNAL_HEADERS.secure) === '1')) {
@@ -656,19 +792,39 @@ export class SessionRoom extends DurableObject<Env> {
 
     // Checked against the room as it is now, with nothing waiting between the check and the request reaching the host.
     const now = Date.now();
-    if (!grant || isExpired(grant.expiresAt, now)) return textResponse(401, 'Join this live session to see its preview.', pageHeaders('preview-private', true));
+    if (!grant || isExpired(grant.expiresAt, now))
+      return textResponse(401, 'Join this live session to see its preview.', pageHeaders('preview-private', true));
     this.expireDue(now);
     const room = this.room;
-    if (!room || room.roomId !== roomId) return textResponse(404, 'There is no live session here. It may have ended.', pageHeaders('session-ended'));
+    if (!room || room.roomId !== roomId)
+      return textResponse(404, 'There is no live session here. It may have ended.', pageHeaders('session-ended'));
     const guest = room.guests.find((g) => g.guestId === grant.guestId);
-    if (!guest || guest.status !== 'admitted' || guest.grantVersion !== grant.grantVersion || guest.role !== grant.role || accessEndsAt(guest, room) !== grant.expiresAt) return textResponse(403, 'You no longer have access to this preview.', pageHeaders('access-ended', true));
-    if (!room.hostConnectionId || !this.socket(room.hostConnectionId)) return textResponse(503, 'The host is not connected right now.', { 'retry-after': '5', ...pageHeaders('host-away') });
-    if (this.tunnel.inFlight(guest.guestId) >= MAX_PREVIEW_REQUESTS_IN_FLIGHT) return textResponse(429, 'Too many preview requests at once.', { 'retry-after': '1', ...pageHeaders('busy') });
+    if (
+      !guest ||
+      guest.status !== 'admitted' ||
+      guest.grantVersion !== grant.grantVersion ||
+      guest.role !== grant.role ||
+      accessEndsAt(guest, room) !== grant.expiresAt
+    )
+      return textResponse(403, 'You no longer have access to this preview.', pageHeaders('access-ended', true));
+    if (!room.hostConnectionId || !this.socket(room.hostConnectionId))
+      return textResponse(503, 'The host is not connected right now.', { 'retry-after': '5', ...pageHeaders('host-away') });
+    if (this.tunnel.inFlight(guest.guestId) >= MAX_PREVIEW_REQUESTS_IN_FLIGHT)
+      return textResponse(429, 'Too many preview requests at once.', { 'retry-after': '1', ...pageHeaders('busy') });
     const headers: Array<[string, string]> = [];
     for (const [name, value] of request.headers) {
-      if (headers.length < MAX_PREVIEW_HEADERS && isPreviewHeaderName(name, 'request') && isPreviewHeaderValue(value)) headers.push([name, value]);
+      if (headers.length < MAX_PREVIEW_HEADERS && isPreviewHeaderName(name, 'request') && isPreviewHeaderValue(value))
+        headers.push([name, value]);
     }
-    return this.tunnel.open({ roomId, guestId: guest.guestId, hostConnectionId: room.hostConnectionId, method, target, headers, signal: request.signal });
+    return this.tunnel.open({
+      roomId,
+      guestId: guest.guestId,
+      hostConnectionId: room.hostConnectionId,
+      method,
+      target,
+      headers,
+      signal: request.signal
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -897,7 +1053,12 @@ export class SessionRoom extends DurableObject<Env> {
   }
 
   /** Read a frame arriving from `direction`'s sender, answering any problem. Null when there was one. */
-  private read<D extends 'host-to-relay' | 'guest-to-relay'>(ws: WebSocket, direction: D, text: string, closeOnError: boolean): FrameOf<D> | null {
+  private read<D extends 'host-to-relay' | 'guest-to-relay'>(
+    ws: WebSocket,
+    direction: D,
+    text: string,
+    closeOnError: boolean
+  ): FrameOf<D> | null {
     const parsed = parseFrame(direction, text);
     if (parsed.ok) return parsed.frame;
     const reply = direction === 'host-to-relay' ? 'relay-to-host' : 'relay-to-guest';
@@ -907,7 +1068,13 @@ export class SessionRoom extends DurableObject<Env> {
   }
 
   /** Refuse a frame with a protocol:error, and on a socket still in its handshake close it. */
-  private refuse(ws: WebSocket, direction: 'relay-to-host' | 'relay-to-guest', code: ProtocolErrorCode, message: string, close: boolean): void {
+  private refuse(
+    ws: WebSocket,
+    direction: 'relay-to-host' | 'relay-to-guest',
+    code: ProtocolErrorCode,
+    message: string,
+    close: boolean
+  ): void {
     this.send(ws, direction, { type: 'protocol:error', code, message });
     if (close) this.retire(ws, LIVE_CLOSE_CODES.POLICY, 'Protocol error.');
   }
@@ -920,7 +1087,16 @@ export class SessionRoom extends DurableObject<Env> {
 
   private sendRoomReady(ws: WebSocket, now: number): void {
     const room = this.room!;
-    this.send(ws, 'relay-to-host', { type: 'room:ready', version: LIVE_PROTOCOL_VERSION, roomId: room.roomId, startedAt: room.startedAt, expiresAt: room.expiresAt, locked: room.locked, hostGraceMs: room.hostGraceMs, now });
+    this.send(ws, 'relay-to-host', {
+      type: 'room:ready',
+      version: LIVE_PROTOCOL_VERSION,
+      roomId: room.roomId,
+      startedAt: room.startedAt,
+      expiresAt: room.expiresAt,
+      locked: room.locked,
+      hostGraceMs: room.hostGraceMs,
+      now
+    });
     this.send(ws, 'relay-to-host', { type: 'room:roster', participants: hostRoster(room) });
   }
 
@@ -949,10 +1125,12 @@ export class SessionRoom extends DurableObject<Env> {
     const room = this.room;
     if (!room) return;
     const frame = { type: 'host:availability', connected: room.hostConnectionId !== null } as const;
-    const targets = to ? [to] : room.guests.flatMap((guest) => {
-      const ws = guest.connectionId ? this.socket(guest.connectionId) : null;
-      return ws ? [ws] : [];
-    });
+    const targets = to
+      ? [to]
+      : room.guests.flatMap((guest) => {
+          const ws = guest.connectionId ? this.socket(guest.connectionId) : null;
+          return ws ? [ws] : [];
+        });
     for (const ws of targets) this.send(ws, 'relay-to-guest', frame);
   }
 

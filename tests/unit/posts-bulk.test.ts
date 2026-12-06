@@ -71,7 +71,11 @@ describe('publishing or unpublishing several posts', () => {
 
 describe('filing several posts', () => {
   it('adds a term to those without it and keeps their other terms', () => {
-    const s = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { categories: ['events'] } }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_b', terms: { categories: ['news'] } });
+    const s = run(
+      blog(),
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { categories: ['events'] } },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_b', terms: { categories: ['news'] } }
+    );
     const { ops } = bulkTermOps(s, 'posts', ['en_a', 'en_b', 'en_c'], [{ taxonomyId: 'categories', termId: 'news', on: true }]);
     expect(ops.map((o) => (o as { entryId: string }).entryId)).toEqual(['en_a', 'en_c']);
     const after = run(s, ...ops);
@@ -87,12 +91,21 @@ describe('filing several posts', () => {
     expect(entry(run(s, ...ops), 'en_a').terms?.categories).toEqual(['events']);
   });
   it('makes every change to a post in one update, across its groupings', () => {
-    const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Clay', termId: 'clay' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { categories: ['events'] } });
-    const { ops } = bulkTermOps(s, 'posts', ['en_a', 'en_b'], [
-      { taxonomyId: 'categories', termId: 'news', on: true },
-      { taxonomyId: 'categories', termId: 'events', on: false },
-      { taxonomyId: 'tags', termId: 'clay', on: true }
-    ]);
+    const s = run(
+      blog(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Clay', termId: 'clay' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { categories: ['events'] } }
+    );
+    const { ops } = bulkTermOps(
+      s,
+      'posts',
+      ['en_a', 'en_b'],
+      [
+        { taxonomyId: 'categories', termId: 'news', on: true },
+        { taxonomyId: 'categories', termId: 'events', on: false },
+        { taxonomyId: 'tags', termId: 'clay', on: true }
+      ]
+    );
     expect(ops).toEqual([
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { categories: ['news'], tags: ['clay'] } },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_b', terms: { categories: ['news'], tags: ['clay'] } }
@@ -103,21 +116,47 @@ describe('filing several posts', () => {
   it('names the posts a change would file under more terms of a grouping than an entry can hold, and leaves them', () => {
     let s = blog();
     const many = Array.from({ length: 52 }, (_, i) => `t${i}`);
-    s = run(s, ...many.map((id) => ({ type: 'collection.createTerm' as const, collectionId: 'posts', taxonomyId: 'tags', label: `Tag ${id}`, termId: id })), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'One more', termId: 'extra' });
+    s = run(
+      s,
+      ...many.map((id) => ({
+        type: 'collection.createTerm' as const,
+        collectionId: 'posts',
+        taxonomyId: 'tags',
+        label: `Tag ${id}`,
+        termId: id
+      })),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'One more', termId: 'extra' }
+    );
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { tags: many.slice(0, 50) } });
-    expect(bulkTermOps(s, 'posts', ['en_a', 'en_b'], [{ taxonomyId: 'tags', termId: 'extra', on: true }])).toEqual({ ops: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_b', terms: { tags: ['extra'] } }], full: ['Spring open studio'] });
+    expect(bulkTermOps(s, 'posts', ['en_a', 'en_b'], [{ taxonomyId: 'tags', termId: 'extra', on: true }])).toEqual({
+      ops: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_b', terms: { tags: ['extra'] } }],
+      full: ['Spring open studio']
+    });
     // In place of one taken out, it fits.
-    const swap = bulkTermOps(s, 'posts', ['en_a'], [{ taxonomyId: 'tags', termId: 'extra', on: true }, { taxonomyId: 'tags', termId: 't0', on: false }]);
+    const swap = bulkTermOps(
+      s,
+      'posts',
+      ['en_a'],
+      [
+        { taxonomyId: 'tags', termId: 'extra', on: true },
+        { taxonomyId: 'tags', termId: 't0', on: false }
+      ]
+    );
     expect(swap.full).toEqual([]);
     expect(run(s, ...swap.ops).collections.posts.entries.en_a.terms?.tags).toEqual([...many.slice(1, 50), 'extra']);
     // One written by hand with more than it can hold is never sent on with more, even as one is taken out.
     s.collections.posts.entries.en_a.terms = { tags: many };
-    expect(bulkTermOps(s, 'posts', ['en_a'], [{ taxonomyId: 'tags', termId: 't0', on: false }])).toEqual({ ops: [], full: ['Spring open studio'] });
+    expect(bulkTermOps(s, 'posts', ['en_a'], [{ taxonomyId: 'tags', termId: 't0', on: false }])).toEqual({
+      ops: [],
+      full: ['Spring open studio']
+    });
   });
   it('emits a change that keeps the length, and keeps a term of another grouping with the same ID', () => {
     let s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Events', termId: 'events' });
     s.collections.posts.entries.en_a.terms = { categories: ['gone'], tags: ['events'] };
-    expect(bulkTermOps(s, 'posts', ['en_a'], [{ taxonomyId: 'categories', termId: 'news', on: true }]).ops).toEqual([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { categories: ['news'] } }]);
+    expect(bulkTermOps(s, 'posts', ['en_a'], [{ taxonomyId: 'categories', termId: 'news', on: true }]).ops).toEqual([
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { categories: ['news'] } }
+    ]);
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', terms: { categories: ['events'], tags: ['events'] } });
     const { ops } = bulkTermOps(s, 'posts', ['en_a'], [{ taxonomyId: 'categories', termId: 'events', on: false }]);
     const terms = run(s, ...ops).collections.posts.entries.en_a.terms;
@@ -132,7 +171,12 @@ describe('filing several posts', () => {
 describe('deleting several posts', () => {
   it('deletes those nothing points to in one change, and leaves the ones that ask what takes their place', () => {
     // Spring open studio links to Winter hours, so Winter hours asks where that link goes.
-    const s = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_a', body: [{ type: 'p', spans: [{ text: 'See ' }, { text: 'winter hours', link: { type: 'entry', target: 'en_b' } }] }] });
+    const s = run(blog(), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_a',
+      body: [{ type: 'p', spans: [{ text: 'See ' }, { text: 'winter hours', link: { type: 'entry', target: 'en_b' } }] }]
+    });
     const plan = bulkDeletePlan(s, 'posts', ['en_a', 'en_b', 'en_c']);
     expect(plan.free.map((f) => f.id)).toEqual(['en_a', 'en_c']);
     expect(plan.held).toEqual([{ id: 'en_b', title: 'Winter hours' }]);
@@ -142,12 +186,23 @@ describe('deleting several posts', () => {
   it('holds posts an old address goes to, and posts other picked posts name, so the change never fails part-way', () => {
     let s = run(
       blog(),
-      { type: 'collection.create', collectionId: 'venues', kind: 'structured', name: 'Venues', singularName: 'Venue', fields: { next: { type: 'reference', label: 'Next', collection: 'venues' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'venues',
+        kind: 'structured',
+        name: 'Venues',
+        singularName: 'Venue',
+        fields: { next: { type: 'reference', label: 'Next', collection: 'venues' } }
+      },
       { type: 'entry.create', collectionId: 'venues', entryId: 'en_hall', title: 'Hall', draft: false },
       { type: 'entry.create', collectionId: 'venues', entryId: 'en_garden', title: 'Garden', draft: false },
       { type: 'entry.create', collectionId: 'venues', entryId: 'en_annexe', title: 'Annexe', draft: false }
     );
-    s = run(s, { type: 'entry.update', collectionId: 'venues', entryId: 'en_hall', values: { next: 'en_garden' } }, { type: 'entry.update', collectionId: 'venues', entryId: 'en_garden', values: { next: 'en_hall' } });
+    s = run(
+      s,
+      { type: 'entry.update', collectionId: 'venues', entryId: 'en_hall', values: { next: 'en_garden' } },
+      { type: 'entry.update', collectionId: 'venues', entryId: 'en_garden', values: { next: 'en_hall' } }
+    );
     const plan = bulkDeletePlan(s, 'venues', ['en_hall', 'en_garden', 'en_annexe']);
     // Hall and Garden name each other: the engine would refuse whichever went first.
     expect(plan.held.map((h) => h.id).sort()).toEqual(['en_garden', 'en_hall']);
@@ -160,8 +215,22 @@ describe('deleting several posts', () => {
   it('holds a post linked from outside the pick', () => {
     const s = run(
       blog(),
-      { type: 'collection.create', collectionId: 'venues', kind: 'structured', name: 'Venues', singularName: 'Venue', fields: { more: { type: 'link', label: 'More' } } },
-      { type: 'entry.create', collectionId: 'venues', entryId: 'en_hall', title: 'Hall', draft: false, values: { more: { type: 'entry', target: 'en_a' } } }
+      {
+        type: 'collection.create',
+        collectionId: 'venues',
+        kind: 'structured',
+        name: 'Venues',
+        singularName: 'Venue',
+        fields: { more: { type: 'link', label: 'More' } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'venues',
+        entryId: 'en_hall',
+        title: 'Hall',
+        draft: false,
+        values: { more: { type: 'entry', target: 'en_a' } }
+      }
     );
     expect(bulkDeletePlan(s, 'posts', ['en_a', 'en_c']).held.map((h) => h.id)).toEqual(['en_a']);
   });

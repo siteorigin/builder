@@ -60,10 +60,40 @@ async function launch() {
       const answer = globalThis.__provider;
       const openai = url.includes('openai');
       if (answer === 'offline') throw new TypeError('fetch failed');
-      if (answer === 'rejected') return openai ? json(401, { error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } }) : json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
-      if (answer === 'no-credit') return openai ? json(429, { error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' } }) : json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.' } });
-      if (openai) return json(200, { id: 'resp_fixture', object: 'response', status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [], model: 'fixture' });
-      return json(200, { id: 'msg_fixture', type: 'message', role: 'assistant', model: 'fixture', content: [{ type: 'text', text: 'OK' }], stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 9, output_tokens: 1 } });
+      if (answer === 'rejected')
+        return openai
+          ? json(401, { error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } })
+          : json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+      if (answer === 'no-credit')
+        return openai
+          ? json(429, { error: { message: 'You exceeded your current quota.', type: 'insufficient_quota', code: 'insufficient_quota' } })
+          : json(400, {
+              type: 'error',
+              error: {
+                type: 'invalid_request_error',
+                message:
+                  'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'
+              }
+            });
+      if (openai)
+        return json(200, {
+          id: 'resp_fixture',
+          object: 'response',
+          status: 'incomplete',
+          incomplete_details: { reason: 'max_output_tokens' },
+          output: [],
+          model: 'fixture'
+        });
+      return json(200, {
+        id: 'msg_fixture',
+        type: 'message',
+        role: 'assistant',
+        model: 'fixture',
+        content: [{ type: 'text', text: 'OK' }],
+        stop_reason: 'max_tokens',
+        stop_sequence: null,
+        usage: { input_tokens: 9, output_tokens: 1 }
+      });
     };
   });
 }
@@ -92,7 +122,12 @@ async function dialogClip() {
   const view = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 20));
   const y = Math.max(0, Math.floor(box.y - 20));
-  return { x, y, width: Math.min(view.width - x, Math.ceil(box.width + 40)), height: Math.min(view.height - y, Math.ceil(box.height + 40)) };
+  return {
+    x,
+    y,
+    width: Math.min(view.width - x, Math.ceil(box.width + 40)),
+    height: Math.min(view.height - y, Math.ceil(box.height + 40))
+  };
 }
 
 /** Capture a state; `check` (a selector, or a function that resolves when the state is on screen) must hold. */
@@ -101,7 +136,17 @@ async function shot(state, check, themes = BOTH, { full = false } = {}) {
     await setTheme(theme);
     await win.mouse.move(4, 4);
     await pause(150);
-    const ok = typeof check === 'function' ? await check().then(() => true, () => false) : await win.locator(check).first().isVisible().catch(() => false);
+    const ok =
+      typeof check === 'function'
+        ? await check().then(
+            () => true,
+            () => false
+          )
+        : await win
+            .locator(check)
+            .first()
+            .isVisible()
+            .catch(() => false);
     if (!ok) throw new Error(`state "${state}" (${theme}) did not render its check; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await dialogClip() }) });

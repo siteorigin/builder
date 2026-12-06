@@ -164,8 +164,34 @@ export const LIMITS = {
 const VALUE_ROLES = new Set(['textbox', 'searchbox', 'spinbutton', 'combobox', 'slider']);
 
 /** Roles that make a region a person can name: landmarks and named containers. */
-const LANDMARKS = new Set(['banner', 'main', 'contentinfo', 'navigation', 'complementary', 'region', 'search', 'form', 'dialog', 'alertdialog']);
-const CONTAINERS = new Set(['toolbar', 'group', 'tabpanel', 'tablist', 'menu', 'menubar', 'listbox', 'tree', 'treegrid', 'grid', 'table', 'list', 'radiogroup', 'article']);
+const LANDMARKS = new Set([
+  'banner',
+  'main',
+  'contentinfo',
+  'navigation',
+  'complementary',
+  'region',
+  'search',
+  'form',
+  'dialog',
+  'alertdialog'
+]);
+const CONTAINERS = new Set([
+  'toolbar',
+  'group',
+  'tabpanel',
+  'tablist',
+  'menu',
+  'menubar',
+  'listbox',
+  'tree',
+  'treegrid',
+  'grid',
+  'table',
+  'list',
+  'radiogroup',
+  'article'
+]);
 
 function clip(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
@@ -295,7 +321,11 @@ export function redact(nodes: (RawNode | string)[], r: Redaction): Redacted {
   for (const n of rawNodes(nodes)) {
     if (!holdsValue(n) || !hidden(n)) continue;
     // The value as a whole, and each piece Playwright gave it in (its text, and fragments under it).
-    captured.push(valueOf(n), n.text ?? '', ...(n.children ?? []).map((c) => (typeof c === 'string' ? c : c.role === 'text' ? (c.text ?? '') : '')));
+    captured.push(
+      valueOf(n),
+      n.text ?? '',
+      ...(n.children ?? []).map((c) => (typeof c === 'string' ? c : c.role === 'text' ? (c.text ?? '') : ''))
+    );
   }
   const secrets = [...new Set([...r.secrets, ...captured].filter((x) => !!x))];
   const scrub = scrubber(secrets);
@@ -447,7 +477,22 @@ export function describe(n: Shaped, o: Pick<RenderOptions, 'refFor' | 'facts' | 
   const out: UiNode = { role: n.role };
   const ref = n.pwRef ? o.refFor(n) : null;
   if (ref) out.ref = ref;
-  for (const key of ['name', 'text', 'value', 'redacted', 'level', 'checked', 'disabled', 'expanded', 'pressed', 'selected', 'focused', 'invalid', 'url', 'placeholder'] as const) {
+  for (const key of [
+    'name',
+    'text',
+    'value',
+    'redacted',
+    'level',
+    'checked',
+    'disabled',
+    'expanded',
+    'pressed',
+    'selected',
+    'focused',
+    'invalid',
+    'url',
+    'placeholder'
+  ] as const) {
     if (n[key] !== undefined) (out as unknown as Record<string, unknown>)[key] = n[key];
   }
   if (n.box) {
@@ -480,7 +525,11 @@ export function render(roots: Shaped[], o: RenderOptions): UiNode[] {
       const left = n.children.slice(kids.length);
       const ref = node.ref;
       const last = node.children?.[node.children.length - 1]?.ref;
-      node.more = { children: left.length, nodes: left.reduce((s, c) => s + 1 + c.size, 0), ...(ref ? { continue: { within: ref, ...(last ? { after: last } : {}), offset: kids.length } } : {}) };
+      node.more = {
+        children: left.length,
+        nodes: left.reduce((s, c) => s + 1 + c.size, 0),
+        ...(ref ? { continue: { within: ref, ...(last ? { after: last } : {}), offset: kids.length } } : {})
+      };
     }
     out.push(node);
   }
@@ -565,7 +614,8 @@ export function focusFrom(nodes: Shaped[]): Shaped | null {
 
 /** The canvas toolbar that acts on the selection ("Split hero actions"), if one is drawn. */
 export function selectionToolbar(editor: Shaped[]): Shaped | null {
-  for (const n of walk(editor)) if (n.role === 'toolbar' && n.regions.includes('main "Website preview"') && / actions$/.test(norm(n.name))) return n;
+  for (const n of walk(editor))
+    if (n.role === 'toolbar' && n.regions.includes('main "Website preview"') && / actions$/.test(norm(n.name))) return n;
   return null;
 }
 

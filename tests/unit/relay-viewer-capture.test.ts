@@ -52,11 +52,24 @@ const HOUR = 3_600_000;
 const status = (s: Record<string, unknown>) => ({ frame: { type: 'guest:status', ...s } });
 const pending: Step = status({ status: 'pending', resumeToken: 'resume-token' });
 const presence = (previewPath: string, viewportWidth: number): Step => ({
-  frame: { type: 'presence:changed', participant: { kind: 'host', id: 'host' }, presence: { pageId: 'pg_home', viewportWidth, selection: null, previewPath } }
+  frame: {
+    type: 'presence:changed',
+    participant: { kind: 'host', id: 'host' },
+    presence: { pageId: 'pg_home', viewportWidth, selection: null, previewPath }
+  }
 });
 /** Let in, as the relay says it, with the session's clock; `guestExpiresIn` is the guest's own deadline from now. */
 const admitted = (role = 'viewer', guestExpiresIn: number | null = null): Step => ({
-  frame: { type: 'guest:status', status: 'admitted', role, projectName: 'Acme Bakery', previewTicket: 'ticket-1', sessionExpiresAt: '__NOW+' + 2 * HOUR, guestExpiresAt: guestExpiresIn === null ? null : '__NOW+' + guestExpiresIn, now: '__NOW' }
+  frame: {
+    type: 'guest:status',
+    status: 'admitted',
+    role,
+    projectName: 'Acme Bakery',
+    previewTicket: 'ticket-1',
+    sessionExpiresAt: '__NOW+' + 2 * HOUR,
+    guestExpiresAt: guestExpiresIn === null ? null : '__NOW+' + guestExpiresIn,
+    now: '__NOW'
+  }
 });
 const inRoom: Step[] = [pending, { wait: 50 }, presence('/', 1280), admitted()];
 const live = '#connection[data-state="live"]';
@@ -85,24 +98,117 @@ const SCENES: Scene[] = [
   { name: 'name-error', act: (page) => page.click('#join-button'), ready: '#name-error:not([hidden])' },
   { name: 'connecting', open: false, act: (page) => askToJoin(page), ready: '[data-phase="connecting"]' },
   { name: 'pending', onJoin: [pending], act: (page) => askToJoin(page), ready: '[data-phase="pending"]' },
-  { name: 'pending-host-away', onJoin: [pending, { frame: { type: 'host:availability', connected: false } }], act: (page) => askToJoin(page), ready: '[data-phase="pending"]' },
+  {
+    name: 'pending-host-away',
+    onJoin: [pending, { frame: { type: 'host:availability', connected: false } }],
+    act: (page) => askToJoin(page),
+    ready: '[data-phase="pending"]'
+  },
   { name: 'admitted', onJoin: inRoom, act: (page) => askToJoin(page), ready: live, settle: 900 },
-  { name: 'admitted-own-width', onJoin: inRoom, act: async (page) => { await askToJoin(page); await page.waitForSelector(live); await openOptions(page); await page.click('[data-viewport="tablet"]'); await openOptions(page); }, ready: live, settle: 900 },
-  { name: 'admitted-options', onJoin: inRoom, act: async (page) => { await askToJoin(page); await page.waitForSelector(live); await openOptions(page); }, ready: live, settle: 900 },
-  { name: 'admitted-countdown', onJoin: [pending, presence('/', 1280), admitted('viewer', 4 * 60_000 + 30_000)], act: (page) => askToJoin(page), ready: live, settle: 900 },
-  { name: 'admitted-collaborator', onJoin: [pending, presence('/', 1280), admitted('collaborator')], act: async (page) => { await askToJoin(page); await page.waitForSelector(live); await openOptions(page); await page.click('#copy-invite'); }, ready: '#handoff:not([hidden])', settle: 900 },
-  { name: 'admitted-slow', onJoin: inRoom, site: 'hang', act: (page) => askToJoin(page), ready: '#connection[data-state="slow"]', settle: 300 },
-  { name: 'admitted-opening', onJoin: inRoom, admission: 'hang', act: (page) => askToJoin(page), ready: '[data-phase="admitted"]', settle: 400 },
-  { name: 'admitted-preview-failed', onJoin: inRoom, admission: 'fail', act: (page) => askToJoin(page), ready: '[data-phase="admitted"]', settle: 600 },
-  { name: 'admitted-host-away', ...afterWatching([{ frame: { type: 'host:availability', connected: false } }]), ready: '#host-note:not([hidden])', settle: 1700 },
-  { name: 'admitted-reconnecting', open: true, ...afterWatching([{ close: 1006 }]), onRejoin: [], ready: '#connection[data-state="reconnecting"]', settle: 1700 },
-  { name: 'admitted-time-up', onJoin: [pending, presence('/', 1280), admitted('viewer', 1500)], act: (page) => askToJoin(page), ready: '[data-phase="admitted"]', settle: 3200 },
+  {
+    name: 'admitted-own-width',
+    onJoin: inRoom,
+    act: async (page) => {
+      await askToJoin(page);
+      await page.waitForSelector(live);
+      await openOptions(page);
+      await page.click('[data-viewport="tablet"]');
+      await openOptions(page);
+    },
+    ready: live,
+    settle: 900
+  },
+  {
+    name: 'admitted-options',
+    onJoin: inRoom,
+    act: async (page) => {
+      await askToJoin(page);
+      await page.waitForSelector(live);
+      await openOptions(page);
+    },
+    ready: live,
+    settle: 900
+  },
+  {
+    name: 'admitted-countdown',
+    onJoin: [pending, presence('/', 1280), admitted('viewer', 4 * 60_000 + 30_000)],
+    act: (page) => askToJoin(page),
+    ready: live,
+    settle: 900
+  },
+  {
+    name: 'admitted-collaborator',
+    onJoin: [pending, presence('/', 1280), admitted('collaborator')],
+    act: async (page) => {
+      await askToJoin(page);
+      await page.waitForSelector(live);
+      await openOptions(page);
+      await page.click('#copy-invite');
+    },
+    ready: '#handoff:not([hidden])',
+    settle: 900
+  },
+  {
+    name: 'admitted-slow',
+    onJoin: inRoom,
+    site: 'hang',
+    act: (page) => askToJoin(page),
+    ready: '#connection[data-state="slow"]',
+    settle: 300
+  },
+  {
+    name: 'admitted-opening',
+    onJoin: inRoom,
+    admission: 'hang',
+    act: (page) => askToJoin(page),
+    ready: '[data-phase="admitted"]',
+    settle: 400
+  },
+  {
+    name: 'admitted-preview-failed',
+    onJoin: inRoom,
+    admission: 'fail',
+    act: (page) => askToJoin(page),
+    ready: '[data-phase="admitted"]',
+    settle: 600
+  },
+  {
+    name: 'admitted-host-away',
+    ...afterWatching([{ frame: { type: 'host:availability', connected: false } }]),
+    ready: '#host-note:not([hidden])',
+    settle: 1700
+  },
+  {
+    name: 'admitted-reconnecting',
+    open: true,
+    ...afterWatching([{ close: 1006 }]),
+    onRejoin: [],
+    ready: '#connection[data-state="reconnecting"]',
+    settle: 1700
+  },
+  {
+    name: 'admitted-time-up',
+    onJoin: [pending, presence('/', 1280), admitted('viewer', 1500)],
+    act: (page) => askToJoin(page),
+    ready: '[data-phase="admitted"]',
+    settle: 3200
+  },
   { name: 'unavailable', onJoin: [{ close: 1006 }], act: (page) => askToJoin(page), ready: '[data-phase="unavailable"]' },
   { name: 'lost', ...afterWatching([{ close: 1006 }]), onRejoin: [{ close: 1006 }], warpOnClose: 200_000, ready: '[data-phase="lost"]' },
   { name: 'replaced', ...afterWatching([{ close: 4003 }]), ready: '[data-phase="replaced"]' },
-  { name: 'full', onJoin: [{ frame: { type: 'protocol:error', code: 'ROOM_FULL' } }, { close: 4005 }], act: (page) => askToJoin(page), ready: '[data-phase="full"]' },
+  {
+    name: 'full',
+    onJoin: [{ frame: { type: 'protocol:error', code: 'ROOM_FULL' } }, { close: 4005 }],
+    act: (page) => askToJoin(page),
+    ready: '[data-phase="full"]'
+  },
   { name: 'locked', onJoin: [{ close: 4005 }], act: (page) => askToJoin(page), ready: '[data-phase="locked"]' },
-  { name: 'declined', onJoin: [pending, { wait: 50 }, status({ status: 'declined' })], act: (page) => askToJoin(page), ready: '[data-phase="declined"]' },
+  {
+    name: 'declined',
+    onJoin: [pending, { wait: 50 }, status({ status: 'declined' })],
+    act: (page) => askToJoin(page),
+    ready: '[data-phase="declined"]'
+  },
   { name: 'kicked', ...afterWatching([status({ status: 'kicked' })]), ready: '[data-phase="kicked"]' },
   { name: 'expired-guest', ...afterWatching([status({ status: 'expired', scope: 'guest' })]), ready: '[data-phase="expired-guest"]' },
   { name: 'expired-session', ...afterWatching([status({ status: 'expired', scope: 'session' })]), ready: '[data-phase="expired-session"]' },
@@ -121,7 +227,15 @@ const THEMES = ['light', 'dark'] as const;
  * Installed in the page before its own script: the stand-in socket and admission. It runs in the viewer only, never
  * in the preview's frame. `__NOW` in a frame is the page's clock, so deadlines are measured from when it is sent.
  */
-function installStandIns(scene: { open: boolean; onJoin: Step[]; onRejoin: Step[] | null; admission: string; warpOnClose: number; storageKey: string; resume: boolean }) {
+function installStandIns(scene: {
+  open: boolean;
+  onJoin: Step[];
+  onRejoin: Step[] | null;
+  admission: string;
+  warpOnClose: number;
+  storageKey: string;
+  resume: boolean;
+}) {
   // The page's own globals, typed here rather than through the DOM lib, which would retype fetch and Response for
   // every file in the Node test project.
   const win = globalThis as unknown as { location: { hostname: string }; WebSocket: unknown; fetch: typeof fetch };
@@ -133,7 +247,8 @@ function installStandIns(scene: { open: boolean; onJoin: Step[]; onRejoin: Step[
   let joins = 0;
   const fill = (value: unknown): unknown => {
     if (typeof value === 'string' && value.startsWith('__NOW')) return Date.now() + Number(value.slice(6) || 0);
-    if (value && typeof value === 'object' && !Array.isArray(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v)]));
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v)]));
     return value;
   };
   class StandInSocket extends EventTarget {
@@ -229,7 +344,9 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of the guest’s vie
       for (const [width, device] of Object.entries(WIDTHS)) {
         for (const theme of THEMES) {
           const context = await browser.newContext({ ...device, colorScheme: theme, reducedMotion: 'reduce' });
-          await context.route(`${preview}/**`, (route) => (scene.site === 'hang' ? undefined : route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: SITE })));
+          await context.route(`${preview}/**`, (route) =>
+            scene.site === 'hang' ? undefined : route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: SITE })
+          );
           await context.addInitScript(installStandIns, {
             open: scene.open ?? true,
             onJoin: scene.onJoin ?? [],

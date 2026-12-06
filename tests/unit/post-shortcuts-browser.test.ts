@@ -44,8 +44,16 @@ describe.skipIf(!browserInstalled)('Markdown shortcuts in the post writer', () =
     const out = (await build({
       configFile: false,
       logLevel: 'silent',
-      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
-      build: { write: false, minify: false, lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' } }
+      resolve: {
+        alias: Object.fromEntries(
+          ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])
+        )
+      },
+      build: {
+        write: false,
+        minify: false,
+        lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' }
+      }
     })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
     script = (Array.isArray(out) ? out[0] : out).output[0].code;
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
@@ -132,7 +140,9 @@ describe.skipIf(!browserInstalled)('Markdown shortcuts in the post writer', () =
   it('types the space when words are selected', async () => {
     await writer('<p>##Words</p>');
     // Backwards as well as forwards.
-    await page.evaluate(`(() => { const t = document.querySelector('#body p').firstChild; getSelection().setBaseAndExtent(t, 7, t, 2); })()`);
+    await page.evaluate(
+      `(() => { const t = document.querySelector('#body p').firstChild; getSelection().setBaseAndExtent(t, 7, t, 2); })()`
+    );
     await page.keyboard.type(' ');
     expect((await html()).replace(/&nbsp;/g, ' ')).toBe('<p>## </p>');
   });

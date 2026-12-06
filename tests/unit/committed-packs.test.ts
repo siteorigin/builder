@@ -19,7 +19,19 @@ import { sha } from '../../src/main/project/fsutil';
 import { ProjectSession, ThemeUnavailableError } from '../../src/main/project/session';
 import { packFileInfo } from '../../src/main/packs/files';
 import { restorePacks } from './fixtures/packs';
-import { CHECKOUT_ENV, LOCKED_RELEASES, LOCK_FILE, committedReleaseProblems, findCheckout, lockJson, missingPreviews, readLock, changedStaticHtml, staticHtmlRecord, type PackLock } from '../../scripts/packs/locked-releases';
+import {
+  CHECKOUT_ENV,
+  LOCKED_RELEASES,
+  LOCK_FILE,
+  committedReleaseProblems,
+  findCheckout,
+  lockJson,
+  missingPreviews,
+  readLock,
+  changedStaticHtml,
+  staticHtmlRecord,
+  type PackLock
+} from '../../scripts/packs/locked-releases';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const dirs: string[] = [];
@@ -47,7 +59,10 @@ function repin(root: string, id: string, change: (m: PackManifest, dir: string) 
   const raw = JSON.stringify(manifest, null, '\t') + '\n';
   writeFileSync(join(dir, PACK_MANIFEST), raw);
   const lock = readLock(root);
-  writeFileSync(join(root, LOCK_FILE), lockJson({ ...lock, packs: { ...lock.packs, [id]: { ...lock.packs[id], digest: sha(Buffer.from(raw)) } } }));
+  writeFileSync(
+    join(root, LOCK_FILE),
+    lockJson({ ...lock, packs: { ...lock.packs, [id]: { ...lock.packs[id], digest: sha(Buffer.from(raw)) } } })
+  );
 }
 
 describe('the committed theme releases', () => {
@@ -61,7 +76,10 @@ describe('the committed theme releases', () => {
     const lock = readLock(ROOT);
     for (const pack of catalogue.packs) {
       expect(pack.source).toBe('bundled');
-      expect({ version: pack.version, digest: pack.digest }).toEqual({ version: lock.packs[pack.id].version, digest: lock.packs[pack.id].digest });
+      expect({ version: pack.version, digest: pack.digest }).toEqual({
+        version: lock.packs[pack.id].version,
+        digest: lock.packs[pack.id].digest
+      });
     }
     // They are the registry the test setup made, as the app's startup registers them.
     const foundation = catalogue.packs.find((p) => p.id === 'foundation')!;
@@ -73,10 +91,15 @@ describe('the committed theme releases', () => {
     const blank = createStarterState('blank', 'Pack search', false);
     const pageId = blank.site.homePageId;
     const withText = applyOperations(blank, [
-      { type: 'node.insert', owner: { kind: 'page', id: pageId }, componentId: 'content.text', props: {
-        heading: 'Workshop',
-        body: [{ type: 'p', spans: [{ text: 'A walnut bench made for the library.' }] }]
-      } }
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: pageId },
+        componentId: 'content.text',
+        props: {
+          heading: 'Workshop',
+          body: [{ type: 'p', spans: [{ text: 'A walnut bench made for the library.' }] }]
+        }
+      }
     ]).state;
     expect(buildSearchIndex(withText).find((entry) => entry.route === '/')?.text).toContain('A walnut bench made for the library.');
     const withIntro = applyOperations(withText, [{ type: 'page.create', title: 'Gallery', route: '/gallery/', layoutId: 'intro' }]).state;
@@ -100,7 +123,9 @@ describe('the committed theme releases', () => {
 
   it('start a packaged app, which has no development fixtures, and hold a project that uses one read-only as a theme not installed (#2336)', async () => {
     const project = tmp();
-    const state = applyOperations(createStarterState('business', 'Fixture', false), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
+    const state = applyOperations(createStarterState('business', 'Fixture', false), [
+      { type: 'theme.apply', themeId: 'foundation-alt' }
+    ]).state;
     await (await ProjectSession.create(project, state)).close();
     // A packaged app's resources: the shipped releases only.
     const resources = committedCopy();
@@ -152,7 +177,8 @@ describe('the committed theme releases', () => {
   it('keep the fixture to Foundation with other token values, so a change reaches both releases or neither (#2610)', () => {
     // builder-themes builds foundation-alt from Foundation's own components, stylesheet and profile, changing only
     // some tokens' values; a change made to one committed release and not the other is one a rebuild would not make.
-    const read = (r: (typeof LOCKED_RELEASES)[number]) => JSON.parse(readFileSync(join(ROOT, r.dir, r.id, PACK_MANIFEST), 'utf8')) as PackManifest;
+    const read = (r: (typeof LOCKED_RELEASES)[number]) =>
+      JSON.parse(readFileSync(join(ROOT, r.dir, r.id, PACK_MANIFEST), 'utf8')) as PackManifest;
     const [foundation, alt] = ['foundation', 'foundation-alt'].map((id) => read(LOCKED_RELEASES.find((r) => r.id === id)!));
     // The thumbnails are drawn in each pack's own tokens, so only their file contents differ: the paths and the fonts are the same.
     const OWN = new Set(['id', 'name', 'description', 'devOnly', 'tokens', 'components', 'files']);
@@ -161,7 +187,9 @@ describe('the committed theme releases', () => {
     // The same tokens in the same order, differing in value at most.
     const valueless = (m: PackManifest) => m.tokens.map(({ value: _value, ...t }) => t);
     expect(valueless(alt)).toEqual(valueless(foundation));
-    const component = (pack: string) => ({ id: _id, provenance, ...c }: PackManifest['components'][number]) => ({ ...c, provenance: { ...provenance, pack } });
+    const component =
+      (pack: string) =>
+      ({ id: _id, provenance, ...c }: PackManifest['components'][number]) => ({ ...c, provenance: { ...provenance, pack } });
     expect(alt.components.map(component('foundation'))).toEqual(foundation.components.map(component('foundation')));
     const fonts = (m: PackManifest) => Object.entries(m.files).filter(([path]) => path.startsWith('fonts/'));
     expect(fonts(alt)).toEqual(fonts(foundation));
@@ -170,7 +198,10 @@ describe('the committed theme releases', () => {
   it('refuse a release that is not the one the lock pins', async () => {
     const root = committedCopy();
     const lock = readLock(root);
-    writeFileSync(join(root, LOCK_FILE), lockJson({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, digest: '0'.repeat(64) } } }));
+    writeFileSync(
+      join(root, LOCK_FILE),
+      lockJson({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, digest: '0'.repeat(64) } } })
+    );
     const problems = await committedReleaseProblems(root);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain(`pins ${'0'.repeat(64)}`);
@@ -179,12 +210,20 @@ describe('the committed theme releases', () => {
   it('refuse a release of another version, or one that is or is not a development fixture where it should not be', async () => {
     const root = committedCopy();
     const lock = readLock(root);
-    writeFileSync(join(root, LOCK_FILE), lockJson({ ...lock, packs: { ...lock.packs, 'foundation-alt': { ...lock.packs['foundation-alt'], version: '9.9.9' } } }));
-    expect(await committedReleaseProblems(root)).toEqual([`resources/packs-dev/foundation-alt is version ${lock.packs['foundation-alt'].version}; ${LOCK_FILE} pins 9.9.9.`]);
+    writeFileSync(
+      join(root, LOCK_FILE),
+      lockJson({ ...lock, packs: { ...lock.packs, 'foundation-alt': { ...lock.packs['foundation-alt'], version: '9.9.9' } } })
+    );
+    expect(await committedReleaseProblems(root)).toEqual([
+      `resources/packs-dev/foundation-alt is version ${lock.packs['foundation-alt'].version}; ${LOCK_FILE} pins 9.9.9.`
+    ]);
     writeFileSync(join(root, LOCK_FILE), lockJson(lock));
     repin(root, 'foundation', (m) => void (m.devOnly = true));
     repin(root, 'foundation-alt', (m) => void delete m.devOnly);
-    expect(await committedReleaseProblems(root)).toEqual(['resources/packs/foundation must not be a development fixture.', 'resources/packs-dev/foundation-alt must be a development fixture.']);
+    expect(await committedReleaseProblems(root)).toEqual([
+      'resources/packs/foundation must not be a development fixture.',
+      'resources/packs-dev/foundation-alt must be a development fixture.'
+    ]);
   });
 
   it('refuse a release whose code does not take what its manifest declares, as building it would', async () => {
@@ -195,7 +234,9 @@ describe('the committed theme releases', () => {
     });
     const problems = await committedReleaseProblems(root);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^resources\/packs\/foundation: its code does not match its manifest\. Component features\.grid: .*eyebrow/);
+    expect(problems[0]).toMatch(
+      /^resources\/packs\/foundation: its code does not match its manifest\. Component features\.grid: .*eyebrow/
+    );
   });
 
   it('refuse a release whose code reads CSS variables as the theme contract forbids, as building it would (#3798)', async () => {
@@ -204,11 +245,16 @@ describe('the committed theme releases', () => {
       // A component not checked for plain HTML, so the lock's record of checked code still agrees.
       const tabs = m.components.find((c) => c.componentId === 'tabs.showcase')!;
       // Another theme's token read with a fallback is fine; a misspelt core token behind one is not.
-      tabs.source = tabs.source!.replace('</style>', ':global(.x) { color: var(--so-color-sparkle, red); background: var(--so-color-brnd, red); }\n</style>');
+      tabs.source = tabs.source!.replace(
+        '</style>',
+        ':global(.x) { color: var(--so-color-sparkle, red); background: var(--so-color-brnd, red); }\n</style>'
+      );
     });
     const problems = await committedReleaseProblems(root);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^resources\/packs\/foundation: its code reads CSS variables the theme contract refuses\. .*\(foundation\.tabs\.showcase\) line \d+: --so-color-brnd is not a token of this theme\. Did you mean --so-color-brand\?/);
+    expect(problems[0]).toMatch(
+      /^resources\/packs\/foundation: its code reads CSS variables the theme contract refuses\. .*\(foundation\.tabs\.showcase\) line \d+: --so-color-brnd is not a token of this theme\. Did you mean --so-color-brand\?/
+    );
   });
 
   it('refuse a release whose checked code is not the code the lock records for plain HTML (#3810)', async () => {
@@ -218,7 +264,9 @@ describe('the committed theme releases', () => {
       const hero = m.components.find((c) => c.componentId === 'hero.split')!;
       hero.source = `${hero.source}\n<!-- changed -->\n`;
     });
-    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`]);
+    expect(await committedReleaseProblems(root)).toEqual([
+      `resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`
+    ]);
     // Code that is not checked can change freely.
     const fresh = committedCopy();
     repin(fresh, 'foundation', (m) => {
@@ -237,29 +285,60 @@ describe('the committed theme releases', () => {
       writeFileSync(join(root, LOCK_FILE), lockJson({ ...lock, packs: { ...lock.packs, [id]: { ...lock.packs[id], staticHtml: rows } } }));
     };
     record('foundation-alt', (rows) => void delete rows['cta.banner']);
-    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} records no plain-HTML check of resources/packs-dev/foundation-alt's cta.banner.`]);
+    expect(await committedReleaseProblems(root)).toEqual([
+      `${LOCK_FILE} records no plain-HTML check of resources/packs-dev/foundation-alt's cta.banner.`
+    ]);
     record('foundation', (rows) => void (rows['tabs.showcase'] = rows['cta.banner']));
-    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} records a plain-HTML check of resources/packs/foundation's tabs.showcase, which LOCKED_RELEASES does not declare.`]);
+    expect(await committedReleaseProblems(root)).toEqual([
+      `${LOCK_FILE} records a plain-HTML check of resources/packs/foundation's tabs.showcase, which LOCKED_RELEASES does not declare.`
+    ]);
     record('foundation', (rows) => void (rows['logos.strip'] = { ...rows['logos.strip'], check: 'static' }));
-    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} records resources/packs/foundation's logos.strip as a static check; LOCKED_RELEASES declares ticker.`]);
+    expect(await committedReleaseProblems(root)).toEqual([
+      `${LOCK_FILE} records resources/packs/foundation's logos.strip as a static check; LOCKED_RELEASES declares ticker.`
+    ]);
     record('foundation', (rows) => void (rows['hero.split'] = { ...rows['hero.split'], unmarked: rows['hero.centered'].unmarked }));
-    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`]);
+    expect(await committedReleaseProblems(root)).toEqual([
+      `resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`
+    ]);
     record('foundation', (rows) => void (rows['hero.split'] = { ...rows['hero.split'], shipped: rows['hero.centered'].shipped }));
-    expect(await committedReleaseProblems(root)).toEqual([`resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`]);
+    expect(await committedReleaseProblems(root)).toEqual([
+      `resources/packs/foundation's hero.split is not the code ${LOCK_FILE} records as checked for plain HTML.`
+    ]);
   });
 
   it('declare for plain HTML only code each release ships, and its header and ticker checks only for their contracts', async () => {
-    const { pack } = await loadPackDir(join(ROOT, 'resources', 'packs', 'foundation'), { dir: join(ROOT, 'resources', 'packs'), source: 'bundled' });
-    const managed = { ...pack, components: pack.components.map((c) => (c.componentId === 'cta.banner' ? { ...c, kind: 'managed' as const } : c)) };
+    const { pack } = await loadPackDir(join(ROOT, 'resources', 'packs', 'foundation'), {
+      dir: join(ROOT, 'resources', 'packs'),
+      source: 'bundled'
+    });
+    const managed = {
+      ...pack,
+      components: pack.components.map((c) => (c.componentId === 'cta.banner' ? { ...c, kind: 'managed' as const } : c))
+    };
     const header = managed.components.find((c) => c.componentId === 'shell.header')!;
     // Its root class renamed; its phone menu's class renamed in the markup alone, still named by its styles.
     const others = [
       { ...header, componentId: 'shell.other', source: header.source!.replace(/so-header(?!__)/g, 'so-top') },
-      { ...header, componentId: 'shell.menu', source: header.source!.replace('details class="so-header__menu"', 'details class="so-top__menu"') }
+      {
+        ...header,
+        componentId: 'shell.menu',
+        source: header.source!.replace('details class="so-header__menu"', 'details class="so-top__menu"')
+      }
     ];
     const { record, problems } = await staticHtmlRecord(
       { ...managed, components: [...managed.components, ...others] },
-      { 'hero.split': 'static', 'hero.missing': 'static', 'cta.banner': 'static', 'hero.centered': 'header', 'faq.list': 'ticker', 'content.steps-media': 'ticker', 'shell.other': 'header', 'shell.menu': 'header', 'shell.header': 'header', 'logos.strip': 'ticker' }
+      {
+        'hero.split': 'static',
+        'hero.missing': 'static',
+        'cta.banner': 'static',
+        'hero.centered': 'header',
+        'faq.list': 'ticker',
+        'content.steps-media': 'ticker',
+        'shell.other': 'header',
+        'shell.menu': 'header',
+        'shell.header': 'header',
+        'logos.strip': 'ticker'
+      }
     );
     expect(Object.keys(record)).toEqual(['hero.split', 'shell.header', 'logos.strip']);
     expect(problems).toEqual([
@@ -282,23 +361,43 @@ describe('the committed theme releases', () => {
     staged.foundation['hero.split'] = { ...staged.foundation['hero.split'], shipped: other.shipped };
     staged['foundation-alt']['faq.list'] = { ...staged['foundation-alt']['faq.list'], unmarked: other.unmarked };
     staged.foundation['logos.strip'] = { ...staged.foundation['logos.strip'], check: 'static' };
-    expect(changedStaticHtml(lock, staged, SHIPPED)).toEqual(['foundation/hero.split', 'foundation/logos.strip', 'foundation-alt/faq.list']);
+    expect(changedStaticHtml(lock, staged, SHIPPED)).toEqual([
+      'foundation/hero.split',
+      'foundation/logos.strip',
+      'foundation-alt/faq.list'
+    ]);
     // A component checked for the first time, or a theme the lock does not pin yet, is checked by its declaration.
     const fresh = { foundation: { ...lock.packs.foundation.staticHtml, constructor: other }, signal: { 'hero.split': other } };
     expect(changedStaticHtml(lock, fresh, SHIPPED)).toEqual([]);
     // A pinned theme without a readable record, or a lock that does not read, proves nothing was checked.
     const unrecorded = { ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: undefined } } };
     expect(changedStaticHtml(unrecorded, { foundation: { 'hero.split': other } }, SHIPPED)).toEqual(['foundation/hero.split']);
-    expect(changedStaticHtml({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: { 'hero.split': { ...other, shipped: 'x' } } } } }, { foundation: { 'hero.split': other } }, SHIPPED)).toEqual(['foundation/hero.split']);
+    expect(
+      changedStaticHtml(
+        {
+          ...lock,
+          packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: { 'hero.split': { ...other, shipped: 'x' } } } }
+        },
+        { foundation: { 'hero.split': other } },
+        SHIPPED
+      )
+    ).toEqual(['foundation/hero.split']);
     expect(changedStaticHtml(null, { signal: { 'hero.split': other } }, SHIPPED)).toEqual(['signal/hero.split']);
     // A lock that leaves out a theme with a committed release does not make that theme's checks new.
-    for (const packs of [{}, { 'foundation,foundation-alt': lock.packs.foundation }]) expect(changedStaticHtml({ ...lock, packs }, staged, SHIPPED)).toEqual(Object.keys(staged.foundation).map((id) => `foundation/${id}`).concat(Object.keys(staged['foundation-alt']).map((id) => `foundation-alt/${id}`)));
+    for (const packs of [{}, { 'foundation,foundation-alt': lock.packs.foundation }])
+      expect(changedStaticHtml({ ...lock, packs }, staged, SHIPPED)).toEqual(
+        Object.keys(staged.foundation)
+          .map((id) => `foundation/${id}`)
+          .concat(Object.keys(staged['foundation-alt']).map((id) => `foundation-alt/${id}`))
+      );
   });
 
   it('refuse files in a release that its pack.json does not list, which packaging would ship', async () => {
     const root = committedCopy();
     writeFileSync(join(root, 'resources', 'packs', 'foundation', 'previews', 'left-over.webp'), 'x');
-    expect(await committedReleaseProblems(root)).toEqual(['resources/packs/foundation holds previews/left-over.webp, which its pack.json does not list.']);
+    expect(await committedReleaseProblems(root)).toEqual([
+      'resources/packs/foundation holds previews/left-over.webp, which its pack.json does not list.'
+    ]);
   });
 
   it('refuse a lock that is missing or not the shape it is written in', async () => {
@@ -308,7 +407,12 @@ describe('the committed theme releases', () => {
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockJson(lock));
     expect(JSON.parse(lockJson(lock))).toEqual({
       builderThemesCommit: lock.builderThemesCommit,
-      packs: Object.fromEntries(LOCKED_RELEASES.map(({ id }) => [id, { version: lock.packs[id].version, digest: lock.packs[id].digest, staticHtml: lock.packs[id].staticHtml }]))
+      packs: Object.fromEntries(
+        LOCKED_RELEASES.map(({ id }) => [
+          id,
+          { version: lock.packs[id].version, digest: lock.packs[id].digest, staticHtml: lock.packs[id].staticHtml }
+        ])
+      )
     });
     expect(lockJson(lock)).toBe(JSON.stringify(JSON.parse(lockJson(lock)), null, '\t') + '\n');
     // Each release records exactly the checks it declares, in the order declared.
@@ -316,17 +420,43 @@ describe('the committed theme releases', () => {
     const write = (v: unknown) => writeFileSync(join(root, LOCK_FILE), JSON.stringify(v));
     write({ ...lock, packs: { ...lock.packs, signal: lock.packs.foundation } });
     const ids = LOCKED_RELEASES.map((r) => r.id).sort();
-    expect(() => readLock(root)).toThrow(`${LOCK_FILE} must pin exactly ${ids.join(', ')} (it pins ${[...ids, 'signal'].sort().join(', ')}).`);
+    expect(() => readLock(root)).toThrow(
+      `${LOCK_FILE} must pin exactly ${ids.join(', ')} (it pins ${[...ids, 'signal'].sort().join(', ')}).`
+    );
     write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, digest: 'abc' } } });
     expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a version and a SHA-256 digest.`);
     write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, version: '' } } });
     expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a version and a SHA-256 digest.`);
     write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: undefined } } });
-    expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
-    write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: { 'hero.split': { ...lock.packs.foundation.staticHtml['hero.split'], check: 'maybe' } } } } });
-    expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
-    write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, staticHtml: { 'hero.split': { ...lock.packs.foundation.staticHtml['hero.split'], unmarked: 'abc' } } } } });
-    expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
+    expect(() => readLock(root)).toThrow(
+      `${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`
+    );
+    write({
+      ...lock,
+      packs: {
+        ...lock.packs,
+        foundation: {
+          ...lock.packs.foundation,
+          staticHtml: { 'hero.split': { ...lock.packs.foundation.staticHtml['hero.split'], check: 'maybe' } }
+        }
+      }
+    });
+    expect(() => readLock(root)).toThrow(
+      `${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`
+    );
+    write({
+      ...lock,
+      packs: {
+        ...lock.packs,
+        foundation: {
+          ...lock.packs.foundation,
+          staticHtml: { 'hero.split': { ...lock.packs.foundation.staticHtml['hero.split'], unmarked: 'abc' } }
+        }
+      }
+    });
+    expect(() => readLock(root)).toThrow(
+      `${LOCK_FILE}: foundation needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`
+    );
     // One pack named by every ID joined, which a comparison of the joined lists would take for all of them.
     write({ ...lock, packs: { [ids.join(',')]: lock.packs.foundation } });
     expect(() => readLock(root)).toThrow(`${LOCK_FILE} must pin exactly ${ids.join(', ')} (it pins ${ids.join(',')}).`);
@@ -342,7 +472,11 @@ describe('the committed theme releases', () => {
     expect((await committedReleaseProblems(root)).join('\n')).toMatch(/foundation-alt does not load/);
     const lock = readLock(root);
     writeFileSync(join(root, LOCK_FILE), JSON.stringify({ ...lock, packs: { foundation: lock.packs.foundation } }));
-    expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} must pin exactly ${LOCKED_RELEASES.map((r) => r.id).sort().join(', ')} (it pins foundation).`]);
+    expect(await committedReleaseProblems(root)).toEqual([
+      `${LOCK_FILE} must pin exactly ${LOCKED_RELEASES.map((r) => r.id)
+        .sort()
+        .join(', ')} (it pins foundation).`
+    ]);
   });
 
   it('refuse a release missing a thumbnail, even one that loads and matches its lock', async () => {
@@ -362,10 +496,20 @@ describe('the committed theme releases', () => {
   });
 
   it('count a thumbnail of the defaults and of each other option, for every component but the shell', () => {
-    const def = (componentId: string, category: string, variantAxes?: Record<string, { default: string; options: Record<string, object> }>) => ({ componentId, category, variantAxes }) as unknown as ThemePack['components'][number];
+    const def = (
+      componentId: string,
+      category: string,
+      variantAxes?: Record<string, { default: string; options: Record<string, object> }>
+    ) => ({ componentId, category, variantAxes }) as unknown as ThemePack['components'][number];
     const pack = {
-      components: [def('shell.header', 'shell'), def('hero.split', 'hero', { tone: { default: 'default', options: { default: {}, inverse: {}, muted: {} } } }), def('cta.banner', 'conversion')],
-      previews: { 'hero.split': { default: 'previews/hero.split.webp', variants: { tone: { inverse: 'previews/hero.split--tone-inverse.webp' } } } }
+      components: [
+        def('shell.header', 'shell'),
+        def('hero.split', 'hero', { tone: { default: 'default', options: { default: {}, inverse: {}, muted: {} } } }),
+        def('cta.banner', 'conversion')
+      ],
+      previews: {
+        'hero.split': { default: 'previews/hero.split.webp', variants: { tone: { inverse: 'previews/hero.split--tone-inverse.webp' } } }
+      }
     } as unknown as ThemePack;
     expect(missingPreviews(pack)).toEqual(['hero.split tone=muted', 'cta.banner']);
   });
@@ -398,7 +542,8 @@ describe('finding a builder-themes checkout', () => {
     const main = join(parent, 'checkout');
     const worktree = join(parent, 'worktrees', 'feature');
     mkdirSync(main);
-    const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, stdio: 'ignore' });
+    const git = (cwd: string, ...a: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, stdio: 'ignore' });
     git(main, 'init', '-q');
     git(main, 'commit', '-q', '--allow-empty', '-m', 'init');
     git(main, 'worktree', 'add', '-q', '--detach', worktree);

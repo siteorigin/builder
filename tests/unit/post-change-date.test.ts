@@ -28,7 +28,11 @@ describe('changing an entry’s date from the list', () => {
   it('updates a draft’s date with an entry.update for publishedAt only', () => {
     const s = blog();
     const plan = changeDatePlan(s, ref('en_b'), '2026-11-14', '2026-01-05', 'post');
-    expect(plan).toEqual({ ok: true, unchanged: false, ops: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_b', publishedAt: '2026-01-05' }] });
+    expect(plan).toEqual({
+      ok: true,
+      unchanged: false,
+      ops: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_b', publishedAt: '2026-01-05' }]
+    });
     if (!plan.ok) return;
     const next = run(s, ...plan.ops);
     expect(next.collections.posts.entries.en_b.publishedAt).toBe('2026-01-05');
@@ -52,7 +56,12 @@ describe('changing an entry’s date from the list', () => {
   });
 
   it('touches no other entry, so the one open in the writer keeps its text', () => {
-    const s = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_c', body: ['Open and unsaved elsewhere.'] } as EditOperation);
+    const s = run(blog(), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_c',
+      body: ['Open and unsaved elsewhere.']
+    } as EditOperation);
     const plan = changeDatePlan(s, ref('en_a'), '2026-03-02', '2026-06-01', 'post');
     expect(plan.ok && plan.ops.every((o) => (o as { entryId?: string }).entryId === 'en_a')).toBe(true);
     const next = run(s, ...(plan.ok ? plan.ops : []));
@@ -96,7 +105,9 @@ describe('changing an entry’s date from the list', () => {
 
   it('warns the same way as the writer for a published entry moved ahead, and notes a draft stays a draft', () => {
     const today = '2026-11-27';
-    expect(futureDateWarning({ draft: false, publishedAt: '2026-12-25' }, 'post', 'en-GB', today)).toContain('still in the next site publish');
+    expect(futureDateWarning({ draft: false, publishedAt: '2026-12-25' }, 'post', 'en-GB', today)).toContain(
+      'still in the next site publish'
+    );
     expect(futureDraftNote({ draft: true, publishedAt: '2026-12-25' }, 'post', today)).toContain('stays a draft');
   });
 });

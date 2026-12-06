@@ -1,7 +1,15 @@
 import { fromBase64Url } from '../../src/shared/live/crypto';
 import { MAX_GUESTS, MAX_PREVIEW_REQUESTS_IN_FLIGHT, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
 import type { Frame } from '../../src/shared/live/messages';
-import { base64UrlByteLength, PREVIEW_CACHE_CONTROL, PreviewStream, isPreviewLocation, previewChunkCost, type PreviewAbortCode, type PreviewMethod } from '../../src/shared/live/preview';
+import {
+  base64UrlByteLength,
+  PREVIEW_CACHE_CONTROL,
+  PreviewStream,
+  isPreviewLocation,
+  previewChunkCost,
+  type PreviewAbortCode,
+  type PreviewMethod
+} from '../../src/shared/live/preview';
 import { INTERNAL_HEADERS, textResponse } from './http';
 import { randomToken } from './tokens';
 
@@ -36,7 +44,10 @@ export const SHARED_CREDIT_BYTES = MAX_UNREAD_BYTES_PER_ROOM - MAX_GUESTS * MAX_
  */
 export const READ_SLICE_BYTES = 16 * KiB;
 
-type HostPreviewFrame = Frame<'host-to-relay', 'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'>;
+type HostPreviewFrame = Frame<
+  'host-to-relay',
+  'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'
+>;
 type ToHost = Frame<'relay-to-host', 'preview:request' | 'preview:credit' | 'preview:abort'>;
 
 export interface TunnelOptions {
@@ -135,7 +146,8 @@ export class PreviewTunnel {
     // Only a GET has a body to spend credit on. One the room cannot give its guaranteed window is answered at once:
     // the room never has that many requests open while its guests keep to their share.
     const credit = request.method === 'GET' ? this.headroom(0) : 0;
-    if (request.method === 'GET' && credit < GUARANTEED_CREDIT_BYTES) return Promise.resolve(textResponse(503, 'The preview is busy. Try again shortly.', { 'retry-after': '1' }));
+    if (request.method === 'GET' && credit < GUARANTEED_CREDIT_BYTES)
+      return Promise.resolve(textResponse(503, 'The preview is busy. Try again shortly.', { 'retry-after': '1' }));
     const pending: Pending = {
       requestId: randomToken(12),
       roomId: request.roomId,
@@ -196,7 +208,11 @@ export class PreviewTunnel {
     switch (frame.type) {
       case 'preview:abort':
         pending.hostDone = true;
-        this.fail(pending, { status: frame.code === 'TIMEOUT' ? 504 : frame.code === 'UNAVAILABLE' ? 503 : 502, message: `The host stopped the response (${frame.code}).`, abort: null });
+        this.fail(pending, {
+          status: frame.code === 'TIMEOUT' ? 504 : frame.code === 'UNAVAILABLE' ? 503 : 502,
+          message: `The host stopped the response (${frame.code}).`,
+          abort: null
+        });
         return;
       case 'preview:response-head':
         this.respondHead(pending, frame);
@@ -204,9 +220,11 @@ export class PreviewTunnel {
         return;
       case 'preview:response-chunk': {
         // Checked before the chunk is decoded: a host past its credit has broken the protocol, and nothing it sent is kept.
-        if (previewChunkCost(base64UrlByteLength(frame.data)) > pending.credit) return this.fail(pending, { status: 502, message: 'The host sent more than the relay allowed it.', abort: 'INVALID_RESPONSE' });
+        if (previewChunkCost(base64UrlByteLength(frame.data)) > pending.credit)
+          return this.fail(pending, { status: 502, message: 'The host sent more than the relay allowed it.', abort: 'INVALID_RESPONSE' });
         const bytes = fromBase64Url(frame.data);
-        if (!bytes) return this.fail(pending, { status: 502, message: 'The host sent a chunk that is not base64url.', abort: 'INVALID_RESPONSE' });
+        if (!bytes)
+          return this.fail(pending, { status: 502, message: 'The host sent a chunk that is not base64url.', abort: 'INVALID_RESPONSE' });
         const spent = previewChunkCost(bytes.byteLength);
         pending.queue.push({ bytes, at: 0, cost: spent });
         pending.credit -= spent;
@@ -232,17 +250,22 @@ export class PreviewTunnel {
 
   /** Stop every open request of a guest that is no longer allowed to see the preview. */
   abortGuest(guestId: string): void {
-    for (const pending of [...this.pending.values()]) if (pending.guestId === guestId) this.fail(pending, { status: 403, message: 'Your access to this live session has ended.', abort: 'CANCELLED', refused: true });
+    for (const pending of [...this.pending.values()])
+      if (pending.guestId === guestId)
+        this.fail(pending, { status: 403, message: 'Your access to this live session has ended.', abort: 'CANCELLED', refused: true });
   }
 
   /** Fail every request the host on this connection was answering: it has gone or been replaced. */
   abortHost(hostConnectionId: string): void {
-    for (const pending of [...this.pending.values()]) if (pending.hostConnectionId === hostConnectionId) this.fail(pending, { status: 503, message: 'The host disconnected.', abort: null });
+    for (const pending of [...this.pending.values()])
+      if (pending.hostConnectionId === hostConnectionId)
+        this.fail(pending, { status: 503, message: 'The host disconnected.', abort: null });
   }
 
   /** The session is over: fail everything. */
   abortAll(): void {
-    for (const pending of [...this.pending.values()]) this.fail(pending, { status: 404, message: 'This live session has ended.', abort: null });
+    for (const pending of [...this.pending.values()])
+      this.fail(pending, { status: 404, message: 'This live session has ended.', abort: null });
   }
 
   private respondHead(pending: Pending, frame: Frame<'host-to-relay', 'preview:response-head'>): void {
@@ -302,7 +325,11 @@ export class PreviewTunnel {
       if (whole && !pending.hostDone) {
         const bytes = this.headroom(committed(pending));
         pending.credit += bytes;
-        if (bytes > 0 && !this.options.sendToHost(pending.hostConnectionId, { type: 'preview:credit', requestId: pending.requestId, bytes })) return this.fail(pending, { status: 503, message: 'The host disconnected.', abort: null });
+        if (
+          bytes > 0 &&
+          !this.options.sendToHost(pending.hostConnectionId, { type: 'preview:credit', requestId: pending.requestId, bytes })
+        )
+          return this.fail(pending, { status: 503, message: 'The host disconnected.', abort: null });
       }
       // A read is the guest's progress: while it was the guest's turn, the deadline starts afresh for whoever's turn it
       // is now. While the host could send all along, its deadline runs on from its last frame, however the guest reads.
@@ -331,7 +358,8 @@ export class PreviewTunnel {
   /** End a request that did not finish: answer it with an error, or fail its body midway, and tell the host to stop. */
   private fail(pending: Pending, failure: Failure): void {
     if (!this.pending.has(pending.requestId)) return;
-    if (failure.abort && !pending.hostDone) this.options.sendToHost(pending.hostConnectionId, { type: 'preview:abort', requestId: pending.requestId, code: failure.abort });
+    if (failure.abort && !pending.hostDone)
+      this.options.sendToHost(pending.hostConnectionId, { type: 'preview:abort', requestId: pending.requestId, code: failure.abort });
     pending.hostDone = true;
     this.forget(pending);
     const respond = pending.respond;
@@ -369,7 +397,14 @@ export class PreviewTunnel {
       shared += Math.max(0, committed(pending) - GUARANTEED_CREDIT_BYTES);
       total += committed(pending);
     }
-    return Math.max(0, Math.min(PREVIEW_RESPONSE_WINDOW - now, Math.max(0, GUARANTEED_CREDIT_BYTES - now) + SHARED_CREDIT_BYTES - shared, MAX_UNREAD_BYTES_PER_ROOM - total));
+    return Math.max(
+      0,
+      Math.min(
+        PREVIEW_RESPONSE_WINDOW - now,
+        Math.max(0, GUARANTEED_CREDIT_BYTES - now) + SHARED_CREDIT_BYTES - shared,
+        MAX_UNREAD_BYTES_PER_ROOM - total
+      )
+    );
   }
 
   /**
@@ -380,7 +415,9 @@ export class PreviewTunnel {
     this.arm(
       pending,
       this.options.idleTimeoutMs,
-      this.guestsTurn(pending) ? { status: 504, message: 'The preview was not read in time.', abort: pending.hostDone ? null : 'TIMEOUT' } : { status: 504, message: 'The host stopped sending.', abort: 'TIMEOUT' }
+      this.guestsTurn(pending)
+        ? { status: 504, message: 'The preview was not read in time.', abort: pending.hostDone ? null : 'TIMEOUT' }
+        : { status: 504, message: 'The host stopped sending.', abort: 'TIMEOUT' }
     );
   }
 

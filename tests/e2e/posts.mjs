@@ -18,7 +18,10 @@ const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const entryFile = (id) => JSON.parse(readFileSync(join(dir, 'siteorigin/collections/posts/entries', `${id}.json`), 'utf8'));
 const words = (body) => JSON.stringify(body);
 /** A dialog's choice lands once it has closed and the writer has the caret back: typing waits for that. */
-const writerFocused = () => eventually(async () => assert.ok(await win.evaluate(() => !!document.activeElement?.classList.contains('post-body')), 'the writer has the caret'));
+const writerFocused = () =>
+  eventually(async () =>
+    assert.ok(await win.evaluate(() => !!document.activeElement?.classList.contains('post-body')), 'the writer has the caret')
+  );
 
 step('a photo in the library');
 const png = await win.evaluate(() => {
@@ -58,20 +61,41 @@ assert.equal(await placeShown.innerText(), home.title, 'the toolbar names Home')
 
 step('the Content tab starts the blog in one click, and a new post opens the writer');
 await win.locator('.rail [aria-label="Content"]').click();
-await eventually(async () => assert.equal(await win.locator('.post-writer [data-starter="posts"]').isVisible(), true, 'the centre offers the starters'));
-for (const id of ['posts', 'team', 'projects', 'testimonials']) assert.equal(await win.locator(`.post-writer [data-starter="${id}"]`).isVisible(), true, `centre offers starter ${id}`);
-assert.equal(await win.locator('.post-writer').getByRole('button', { name: /Custom collection/ }).isVisible(), true, 'centre offers Custom collection');
+await eventually(async () =>
+  assert.equal(await win.locator('.post-writer [data-starter="posts"]').isVisible(), true, 'the centre offers the starters')
+);
+for (const id of ['posts', 'team', 'projects', 'testimonials'])
+  assert.equal(await win.locator(`.post-writer [data-starter="${id}"]`).isVisible(), true, `centre offers starter ${id}`);
+assert.equal(
+  await win
+    .locator('.post-writer')
+    .getByRole('button', { name: /Custom collection/ })
+    .isVisible(),
+  true,
+  'centre offers Custom collection'
+);
 assert.equal(await win.locator('.posts-panel [data-starter]').count(), 0, 'the sidebar does not repeat the starters');
 assert.equal(await win.locator('[role="group"][aria-label="Add a collection"]').count(), 1, 'one starter chooser across the workspace');
 const blogStarter = win.locator('.post-writer [data-starter="posts"]');
 const describedBy = await blogStarter.getAttribute('aria-describedby');
-const description = await win.evaluate((ids) => ids?.split(' ').map((id) => document.getElementById(id)?.textContent).join(' '), describedBy);
+const description = await win.evaluate(
+  (ids) =>
+    ids
+      ?.split(' ')
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(' '),
+  describedBy
+);
 assert.match(description, /blog|post/i, 'the Blog starter explains what it makes');
 assert.match(await win.locator('.posts-panel').innerText(), /No collections yet\./, 'the sidebar shows a neutral empty status');
 assert.equal(await win.locator('.posts-panel [data-testid="posts-import"]').count(), 1, 'Import remains available in the sidebar');
 await eventually(async () => assert.equal(await dockShown(), false, 'the right panel steps aside for the writer (#2899)'));
 assert.equal(await writerLine(), 'Nothing to inspect in the writer.', 'the Inspector says in a line it has nothing of the writer’s');
-assert.doesNotMatch(await inspector.textContent(), /Add a collection|Keep collections of things/, 'the Inspector does not repeat the collection setup instruction');
+assert.doesNotMatch(
+  await inspector.textContent(),
+  /Add a collection|Keep collections of things/,
+  'the Inspector does not repeat the collection setup instruction'
+);
 await win.locator('.post-writer [data-starter="posts"]').click();
 await win.locator('.post-writer').getByRole('button', { name: 'Write the first post', exact: true }).click();
 await win.getByLabel('New post title').fill('Opening the kiln');
@@ -93,7 +117,11 @@ const noPageSettings = async (where) => {
   const text = await inspector.innerText();
   assert.ok(!text.includes(sectionName), `${where}: Home's section is out of the Inspector`);
   assert.ok(!/Home page · \//.test(text), `${where}: Home's page settings are out of the Inspector`);
-  assert.equal(await inspector.locator('input, textarea, select, [contenteditable="true"]').count(), 0, `${where}: nothing in the Inspector to change`);
+  assert.equal(
+    await inspector.locator('input, textarea, select, [contenteditable="true"]').count(),
+    0,
+    `${where}: nothing in the Inspector to change`
+  );
 };
 /** The toolbar Page menu's checked pages, by their text; null while Content's writer or a post is in front, where the
  *  toolbar names it and has no page list (#2888). */
@@ -135,7 +163,10 @@ assert.equal(await homeNodes(), homeBefore, 'Home keeps its sections');
 await win.keyboard.press(`${MOD}+K`);
 await win.locator('.cmdk').waitFor();
 await win.keyboard.type(home.title);
-await win.locator('.cmdk [role="option"]', { hasText: `Go to ${home.title}` }).first().click();
+await win
+  .locator('.cmdk [role="option"]', { hasText: `Go to ${home.title}` })
+  .first()
+  .click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), false, 'the writer goes away'));
 await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'Home opens at the section still selected'));
 assert.equal(await dockShown(), true, 'the right panel steps back in with Home (#2899)');
@@ -176,7 +207,9 @@ await win.keyboard.type('Come by during our ');
 await win.locator('.post-tools [aria-label="Link"]').click();
 const linkDialog = win.getByRole('dialog', { name: 'Add link' });
 await linkDialog.getByLabel('Link text').fill('studio hours');
-const about = Object.values(s1.state.pages).find((p) => p.route === '/about/') ?? Object.values(s1.state.pages).find((p) => p.id !== s1.state.site.homePageId);
+const about =
+  Object.values(s1.state.pages).find((p) => p.route === '/about/') ??
+  Object.values(s1.state.pages).find((p) => p.id !== s1.state.site.homePageId);
 await linkDialog.getByLabel('Page', { exact: true }).selectOption(about.id);
 await linkDialog.getByRole('button', { name: 'Add link' }).click();
 await writerFocused();
@@ -191,7 +224,11 @@ await picture.getByLabel('Description').fill('The kiln, glowing orange');
 await picture.getByLabel('Caption').fill('First firing of the year.');
 await picture.getByRole('button', { name: 'Add picture' }).click();
 await eventually(async () => assert.equal(await body.locator('figure.post-figure img').count(), 1, 'the picture shows in the text'), 20000);
-assert.equal(await body.locator('figure.post-figure img').getAttribute('alt'), 'The kiln, glowing orange', 'the writer shows the picture with its description');
+assert.equal(
+  await body.locator('figure.post-figure img').getAttribute('alt'),
+  'The kiln, glowing orange',
+  'the writer shows the picture with its description'
+);
 assert.equal(await body.locator('figure.post-figure figcaption').innerText(), 'First firing of the year.', 'and its caption');
 await writerFocused();
 
@@ -199,11 +236,31 @@ step('the last words, then straight to Assets: nothing typed is lost');
 await win.keyboard.type('Thanks for coming.');
 // Well inside the pause before a save.
 await win.locator('.rail [aria-label="Assets"]').click();
-await eventually(() => assert.match(words(entryFile(entryId).body), /Thanks for coming\./, 'the last words reach the post file'), 20000).catch(async (e) => {
+await eventually(
+  () => assert.match(words(entryFile(entryId).body), /Thanks for coming\./, 'the last words reach the post file'),
+  20000
+).catch(async (e) => {
   await win.locator('.rail [aria-label="Content"]').click();
-  console.log('writer:', await win.locator('.post-save-state').innerText().catch(() => '?'), '|', await win.locator('.post-problem').innerText().catch(() => 'no problem'));
+  console.log(
+    'writer:',
+    await win
+      .locator('.post-save-state')
+      .innerText()
+      .catch(() => '?'),
+    '|',
+    await win
+      .locator('.post-problem')
+      .innerText()
+      .catch(() => 'no problem')
+  );
   console.log('dom:', await body.innerHTML());
-  console.log('toasts:', await win.locator('.toast').allInnerTexts().catch(() => []));
+  console.log(
+    'toasts:',
+    await win
+      .locator('.toast')
+      .allInnerTexts()
+      .catch(() => [])
+  );
   await win.screenshot({ path: join(SHOTS, 'posts-fail.png') });
   throw e;
 });
@@ -216,7 +273,11 @@ assert.deepEqual(
 assert.deepEqual(saved[0], { type: 'p', spans: [{ text: 'The first firing of the year.' }] });
 assert.deepEqual(saved[1], { type: 'h2', spans: [{ text: 'What we fired' }] });
 assert.deepEqual(saved[2].items, [[{ text: 'Bowls' }], [{ text: 'Mugs' }]]);
-assert.deepEqual(saved[3].spans, [{ text: 'Come by during our ' }, { text: 'studio hours', link: { type: 'page', target: about.id } }, { text: '.' }], 'the link stores the page by its ID, in its words');
+assert.deepEqual(
+  saved[3].spans,
+  [{ text: 'Come by during our ' }, { text: 'studio hours', link: { type: 'page', target: about.id } }, { text: '.' }],
+  'the link stores the page by its ID, in its words'
+);
 assert.deepEqual(saved[5], { type: 'p', spans: [{ text: 'Thanks for coming.' }] });
 assert.deepEqual(saved[4], { type: 'image', assetId: photoId, alt: 'The kiln, glowing orange', caption: 'First firing of the year.' });
 
@@ -229,7 +290,10 @@ await use.click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again'));
 assert.match(await body.innerText(), /Thanks for coming\./, 'the writer still has every word');
 // The picture cannot be removed while the post uses it.
-const removed = await win.evaluate((id) => window.builder.project.apply({ operations: [{ type: 'asset.remove', assetId: id }] }, { label: 'Remove' }), photoId);
+const removed = await win.evaluate(
+  (id) => window.builder.project.apply({ operations: [{ type: 'asset.remove', assetId: id }] }, { label: 'Remove' }),
+  photoId
+);
 assert.equal(removed.ok, false, 'a picture a post uses stays in the library');
 
 step('Undo and Redo are the project’s, kept with it');
@@ -238,7 +302,10 @@ await win.keyboard.press('End');
 await win.keyboard.type(' See you soon.');
 await eventually(() => assert.match(words(entryFile(entryId).body), /See you soon\./), 20000);
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.doesNotMatch(await body.innerText(), /See you soon\./, 'Undo takes the words back in the writer'), 20000);
+await eventually(
+  async () => assert.doesNotMatch(await body.innerText(), /See you soon\./, 'Undo takes the words back in the writer'),
+  20000
+);
 await eventually(() => assert.doesNotMatch(words(entryFile(entryId).body), /See you soon\./, 'and in the post file'), 20000);
 // Only that step: what was written before, the picture included, stays.
 assert.match(words(entryFile(entryId).body), /Thanks for coming\./);
@@ -253,19 +320,38 @@ await barAction(/^Save draft/);
 await win.getByRole('button', { name: 'Preview in site' }).click();
 const route = (await snapshot()).state.collections.posts.entries[entryId].slug;
 const path = `/blog/${route}/`;
-await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path, 'the canvas shows the post'), 60000);
+await eventually(
+  async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path, 'the canvas shows the post'),
+  60000
+);
 // The previewed post is what the toolbar and the Inspector name (#578), and the canvas's width is the author's again.
 await eventually(async () => assert.equal(await placeShown.innerText(), 'Opening the kiln', 'the toolbar names the previewed post'));
-await eventually(async () => assert.equal(await dockShown(), true, 'the right panel is back for the post on the canvas, as for a page (#2899)'));
-await eventually(async () => assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post · preview/, 'the Inspector names the previewed post'));
+await eventually(async () =>
+  assert.equal(await dockShown(), true, 'the right panel is back for the post on the canvas, as for a page (#2899)')
+);
+await eventually(async () =>
+  assert.match(await inspector.locator('.insp-kind-label').innerText(), /Draft post · preview/, 'the Inspector names the previewed post')
+);
 assert.equal(await inspected.innerText(), 'Opening the kiln');
 await noPageSettings('previewing');
 assert.equal(await checkedPages(), null, 'the toolbar names the post, with no page list, while it is shown');
-for (const name of ['Desktop', 'Tablet', 'Phone']) assert.equal(await win.locator('.toolbar').getByRole('radio', { name, exact: true }).isEnabled(), true, `${name} acts on the preview`);
+for (const name of ['Desktop', 'Tablet', 'Phone'])
+  assert.equal(await win.locator('.toolbar').getByRole('radio', { name, exact: true }).isEnabled(), true, `${name} acts on the preview`);
 assert.equal(await win.getByLabel('Preview width in pixels').isEnabled(), true, 'and the width field');
 assert.equal(await win.locator('.toolbar .zoom-btn').isEnabled(), true, 'and the zoom');
-assert.equal(await win.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name: 'Preview', exact: true }).getAttribute('aria-checked'), 'true', 'and the Mode switch, in Preview');
-assert.equal(await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).count(), 1, 'the canvas’s own way out goes back to writing');
+assert.equal(
+  await win
+    .getByRole('radiogroup', { name: 'Mode', exact: true })
+    .getByRole('radio', { name: 'Preview', exact: true })
+    .getAttribute('aria-checked'),
+  'true',
+  'and the Mode switch, in Preview'
+);
+assert.equal(
+  await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).count(),
+  1,
+  'the canvas’s own way out goes back to writing'
+);
 // The post's page is its collection's layout, read for this post.
 const article = frame.locator('article', { has: frame.locator('h1') });
 await eventually(async () => assert.equal(await article.locator('h1').innerText(), 'Opening the kiln'), 60000);
@@ -287,9 +373,18 @@ await win.getByRole('menuitem', { name: 'Hide sidebar' }).click();
 await eventually(async () => assert.equal(await win.locator('#editor-sidebar').isVisible(), false, 'the sidebar is hidden'));
 /** Follow a link on the page as a visitor does, once the page is ready for one, and wait to be there. */
 const visit = async (link, to) => {
-  await eventually(async () => assert.equal(await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')), true, 'the page is ready for a visitor'));
+  await eventually(async () =>
+    assert.equal(
+      await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')),
+      true,
+      'the page is ready for a visitor'
+    )
+  );
   await link.evaluate((a) => a.click());
-  await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), to, `the visitor is at ${to}`), 60000);
+  await eventually(
+    async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), to, `the visitor is at ${to}`),
+    60000
+  );
 };
 // The post's own link to About.
 await visit(article.locator('.so-rich a', { hasText: 'studio hours' }), about.route);
@@ -319,7 +414,13 @@ await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing'
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again'));
 assert.equal(await win.locator('.post-writer-holder .post-title-input').inputValue(), 'Opening the kiln', 'on the post that was previewed');
 assert.equal(await win.locator('.posts-panel').isVisible(), true, 'with the Posts panel');
-await eventually(async () => assert.equal(await win.getByRole('radiogroup', { name: 'Mode', exact: true }).count(), 0, 'and the canvas’s controls gone with the canvas'));
+await eventually(async () =>
+  assert.equal(
+    await win.getByRole('radiogroup', { name: 'Mode', exact: true }).count(),
+    0,
+    'and the canvas’s controls gone with the canvas'
+  )
+);
 await win.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
 const date = win.getByLabel('Publication date');
 
@@ -331,7 +432,11 @@ const sitePublish = win.locator('.toolbar').getByRole('button', { name: 'Publish
 assert.equal((await addToPublish.innerText()).trim(), 'Add to next publish');
 assert.equal((await sitePublish.innerText()).trim(), 'Publish');
 assert.equal(await win.getByRole('button', { name: 'Publish', exact: true }).count(), 1, 'only the toolbar’s button is named just Publish');
-assert.equal(await win.getByRole('button', { name: 'Add to next publish', exact: true }).count(), 1, 'one button queues the post for the next publish');
+assert.equal(
+  await win.getByRole('button', { name: 'Add to next publish', exact: true }).count(),
+  1,
+  'one button queues the post for the next publish'
+);
 // The draft action saves the typed date before asking about it.
 await date.fill('2099-01-01');
 // With no excerpt yet, the date and excerpt appear in the same review (#3032).
@@ -372,7 +477,16 @@ assert.equal(await featuredTile.locator('img').count(), 1, 'the library shows as
 await featuredTile.click();
 await eventually(() => assert.equal(featuredNow(), photoId, 'the chosen photo is the featured image'), 20000);
 assert.equal(await win.locator('.insp-image-pop').count(), 0, 'the picker closed after choosing');
-await eventually(async () => assert.equal(await featured.getByTestId('featured-preview').locator('img').evaluate((el) => el.complete && el.naturalWidth > 0), true, 'its thumbnail shows, loaded'));
+await eventually(async () =>
+  assert.equal(
+    await featured
+      .getByTestId('featured-preview')
+      .locator('img')
+      .evaluate((el) => el.complete && el.naturalWidth > 0),
+    true,
+    'its thumbnail shows, loaded'
+  )
+);
 assert.equal(await featured.locator('.insp-alt').count(), 0, 'no description to write');
 // A new photo imported from inside the writer replaces it.
 const glaze = await win.evaluate(() => {
@@ -400,7 +514,9 @@ await featured.getByRole('button', { name: 'Remove featured image' }).click();
 await eventually(() => assert.equal(featuredNow(), null, 'Remove clears the featured image'), 20000);
 // The file is written before the change is recorded in History and the editor hears of it: the picker shows it once
 // it has, and only then is History counted.
-await eventually(async () => assert.equal(await featured.locator('.insp-image-name').innerText(), 'No image chosen', 'the picker shows none'));
+await eventually(async () =>
+  assert.equal(await featured.locator('.insp-image-name').innerText(), 'No image chosen', 'the picker shows none')
+);
 const featuredSteps = (await snapshot()).history.entries.filter((e) => e.applied && e.label === 'Change featured image').length;
 assert.equal(featuredSteps, 3, 'choosing, importing and removing are each an undo step');
 // The app header's Undo: the writer's toolbar leaves it to the header.
@@ -412,7 +528,10 @@ const stepsBefore = (await snapshot()).history.entries.filter((e) => e.applied).
 await featured.getByRole('button', { name: 'Change…' }).click();
 await answerChoosers(app, [{ dialog: 'open', paths: [glazePath] }]);
 await win.locator('.insp-image-pop').getByRole('button', { name: 'Import…' }).click();
-await eventually(async () => assert.equal(await win.locator('.insp-image-pop').count(), 0, 'the picker closed after importing the same photo'), 20000);
+await eventually(
+  async () => assert.equal(await win.locator('.insp-image-pop').count(), 0, 'the picker closed after importing the same photo'),
+  20000
+);
 assert.equal(featuredNow(), glazeId, 'the same photo stays the featured image');
 assert.equal((await snapshot()).history.entries.filter((e) => e.applied).length, stepsBefore, 'and no undo step is added');
 await addToPublish.click();
@@ -435,10 +554,16 @@ await win.screenshot({ path: join(SHOTS, 'posts-writer.png') });
 step('the queued post in the site preview');
 await win.getByRole('button', { name: 'Preview in site' }).click();
 await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), path), 60000);
-await eventually(async () => assert.equal(await frame.locator('article time').getAttribute('datetime'), '2025-06-01', 'the page shows the backdated day'), 60000);
+await eventually(
+  async () => assert.equal(await frame.locator('article time').getAttribute('datetime'), '2025-06-01', 'the page shows the backdated day'),
+  60000
+);
 await win.locator('.posts-panel').getByRole('button', { name: 'Back to writing' }).click();
 // Back on the page the editor shows (Home), editing again.
-await eventually(async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), '/', 'the canvas returns to the page'), 60000);
+await eventually(
+  async () => assert.equal(await frame.locator('body').evaluate(() => location.pathname), '/', 'the canvas returns to the page'),
+  60000
+);
 assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows again');
 
 step('a long title wraps instead of clipping, and Enter saves it rather than adding a line (#561)');
@@ -447,14 +572,22 @@ const titleField = win.getByLabel('Post title');
 const titleFit = () =>
   titleField.evaluate((el) => {
     const line = parseFloat(getComputedStyle(el).lineHeight);
-    return { lines: Math.round(el.clientHeight / line), clippedSideways: el.scrollWidth > el.clientWidth + 1, clippedBelow: el.scrollHeight > el.clientHeight + 1, focused: document.activeElement === el };
+    return {
+      lines: Math.round(el.clientHeight / line),
+      clippedSideways: el.scrollWidth > el.clientWidth + 1,
+      clippedBelow: el.scrollHeight > el.clientHeight + 1,
+      focused: document.activeElement === el
+    };
   });
 const savedTitle = () => entryFile(entryId).title;
 const longTitle = 'Designing for Winter Light in the Pacific Northwest and Making Space for Every Season';
 await titleField.click();
 await titleField.fill(longTitle);
 let fit = await titleFit();
-assert.ok(fit.lines >= 2, `a title of ${longTitle.length} characters takes more than one line at the editor's width: ${JSON.stringify(fit)}`);
+assert.ok(
+  fit.lines >= 2,
+  `a title of ${longTitle.length} characters takes more than one line at the editor's width: ${JSON.stringify(fit)}`
+);
 assert.equal(fit.clippedSideways || fit.clippedBelow, false, `none of the title is out of sight: ${JSON.stringify(fit)}`);
 // Enter saves the title and leaves the field; it adds no line.
 await titleField.press('Enter');
@@ -503,7 +636,11 @@ await win.keyboard.type('!');
 assert.equal(await titleField.inputValue(), 'Springone two! glaze', 'the paste lands at the caret, which stays after it');
 await win.keyboard.insertText('a\nb');
 await win.keyboard.type('?');
-assert.equal(await titleField.inputValue(), 'Springone two!a b? glaze', 'inserted line breaks become spaces without moving the caret to the end');
+assert.equal(
+  await titleField.inputValue(),
+  'Springone two!a b? glaze',
+  'inserted line breaks become spaces without moving the caret to the end'
+);
 await titleField.press(`${MOD}+a`);
 await win.keyboard.insertText('Raku firing\nnotes\r\nfrom the weekend');
 assert.equal(await titleField.inputValue(), 'Raku firing notes from the weekend', 'inserted line breaks become spaces');
@@ -526,7 +663,10 @@ assert.equal(tooLong.length, 201);
 await titleField.click();
 await titleField.fill(tooLong);
 await titleField.press('Enter');
-await eventually(async () => assert.equal(await titleField.getAttribute('aria-invalid'), 'true', 'a title over the limit is marked'), 20000);
+await eventually(
+  async () => assert.equal(await titleField.getAttribute('aria-invalid'), 'true', 'a title over the limit is marked'),
+  20000
+);
 assert.equal(await titleField.inputValue(), tooLong, 'and kept whole');
 assert.equal(savedTitle(), `${left} ${right}`, 'but not saved');
 await titleField.click();
@@ -553,14 +693,28 @@ assert.equal(await seoBox.locator('.serp, .share-card').count(), 0);
 // Each search field has its own AI action, named by what it shows: here, the defaults (#3109).
 assert.equal(await seoBox.getByRole('button', { name: /Optimize with AI/ }).count(), 0, 'no Optimize with AI is left');
 for (const field of ['Search title', 'Description']) {
-  assert.equal(await seoBox.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).count(), 1, `Write with AI is on the ${field} field`);
+  assert.equal(
+    await seoBox.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).count(),
+    1,
+    `Write with AI is on the ${field} field`
+  );
   assert.equal(await seoBox.getByRole('button', { name: `Write with AI: ${field}`, exact: true }).isEnabled(), true);
 }
-await eventually(async () => assert.match(await postMeter('title').innerText(), /^Default · \d+ characters · too long$/, 'the title meter measures the default title'));
+await eventually(async () =>
+  assert.match(await postMeter('title').innerText(), /^Default · \d+ characters · too long$/, 'the title meter measures the default title')
+);
 assert.match(await postMeter('description').innerText(), /^Default ·/, 'the description meter measures the excerpt it falls back to');
 await postTitleBox.fill('Raku notes');
-await eventually(async () => assert.equal(await postMeter('title').innerText(), '10 characters · aim for 15–60', 'the meter follows the title as it is typed'));
-await eventually(async () => assert.equal(await seoBox.getByRole('button', { name: 'Improve with AI: Search title', exact: true }).count(), 1, 'the title’s action improves what is typed'));
+await eventually(async () =>
+  assert.equal(await postMeter('title').innerText(), '10 characters · aim for 15–60', 'the meter follows the title as it is typed')
+);
+await eventually(async () =>
+  assert.equal(
+    await seoBox.getByRole('button', { name: 'Improve with AI: Search title', exact: true }).count(),
+    1,
+    'the title’s action improves what is typed'
+  )
+);
 assert.equal(savedSeo().title, undefined, 'nothing is saved while it is typed');
 await postTitleBox.press('Escape');
 await eventually(async () => assert.match(await postMeter('title').innerText(), /^Default ·/, 'Escape puts the default back'));
@@ -570,7 +724,13 @@ await postCanonical.fill('journal.example/raku');
 // sees the refusal at once.
 await openInView.dispatchEvent('click');
 await eventually(async () => assert.equal(await postCanonical.getAttribute('aria-invalid'), 'true', 'the address is refused, and kept'));
-await eventually(async () => assert.match((await win.locator('.toast').allInnerTexts()).join('\n'), /What is typed in Canonical URL is not saved yet\./, 'and the button says why the view does not open'));
+await eventually(async () =>
+  assert.match(
+    (await win.locator('.toast').allInnerTexts()).join('\n'),
+    /What is typed in Canonical URL is not saved yet\./,
+    'and the button says why the view does not open'
+  )
+);
 assert.equal(await seoView.count(), 0, 'the SEO view stays closed');
 assert.equal(await postCanonical.evaluate((el) => el === document.activeElement), true, 'the refused address has the caret');
 assert.equal(await postCanonical.inputValue(), 'journal.example/raku', 'nothing typed is lost');
@@ -580,10 +740,28 @@ await eventually(async () => assert.equal(await postCanonical.getAttribute('aria
 await postTitleBox.fill('Raku firing notes from the weekend');
 await openInView.click();
 await eventually(() => assert.equal(savedSeo().title, 'Raku firing notes from the weekend', 'what was typed is saved first'), 20000);
-await eventually(async () => assert.equal(await seoView.locator('.seo-title').innerText(), `${left} ${right}`, 'the SEO view opens on the post'));
-await eventually(async () => assert.equal(await seoView.locator('.serp-desktop .serp-title').innerText(), 'Raku firing notes from the weekend', 'its result shows the saved title'));
-assert.equal(await seoView.getByLabel('Search title', { exact: true }).inputValue(), 'Raku firing notes from the weekend', 'and so does its field');
-await eventually(async () => assert.equal(await seoView.getByRole('button', { name: 'Back to overview' }).evaluate((el) => el === document.activeElement), true, 'focus moves into the view'));
+await eventually(async () =>
+  assert.equal(await seoView.locator('.seo-title').innerText(), `${left} ${right}`, 'the SEO view opens on the post')
+);
+await eventually(async () =>
+  assert.equal(
+    await seoView.locator('.serp-desktop .serp-title').innerText(),
+    'Raku firing notes from the weekend',
+    'its result shows the saved title'
+  )
+);
+assert.equal(
+  await seoView.getByLabel('Search title', { exact: true }).inputValue(),
+  'Raku firing notes from the weekend',
+  'and so does its field'
+);
+await eventually(async () =>
+  assert.equal(
+    await seoView.getByRole('button', { name: 'Back to overview' }).evaluate((el) => el === document.activeElement),
+    true,
+    'focus moves into the view'
+  )
+);
 await win.screenshot({ path: join(SHOTS, 'posts-seo-view.png') });
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

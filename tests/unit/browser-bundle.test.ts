@@ -54,7 +54,9 @@ describe('browserBundlePlugin', () => {
     expect(text).toContain('var greeting = "Hello";');
     expect(text).toContain('import.meta.hot.accept()');
     // A change to any of them builds it again, and selects the tests that load it (`vitest --changed`).
-    expect(watched.map((f) => f.replace(/\\/g, '/')).sort()).toEqual([`${FIXTURES}/entry.js`, `${FIXTURES}/part.js`].map((f) => f.replace(/\\/g, '/')).sort());
+    expect(watched.map((f) => f.replace(/\\/g, '/')).sort()).toEqual(
+      [`${FIXTURES}/entry.js`, `${FIXTURES}/part.js`].map((f) => f.replace(/\\/g, '/')).sort()
+    );
   });
 
   it('leaves every other file to the rest of the build', async () => {

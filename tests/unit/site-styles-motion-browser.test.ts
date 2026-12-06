@@ -57,10 +57,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'site-styles-motion', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'site-styles-motion',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -81,7 +97,11 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
   // Beside them, Foundation under another ID without a default motion style (#3510): what a theme without one shows.
   const foundation = listThemes().find((t) => t.id === 'foundation')!;
   // and one designed to fade in slowly.
-  const packs = JSON.stringify([...listThemes(), { ...foundation, id: 'still', name: 'Still', defaults: {} }, { ...foundation, id: 'calm', name: 'Calm', defaults: { motion: { entrance: 'fade', speed: 'leisurely' } } }]).replace(/</g, '\\u003c');
+  const packs = JSON.stringify([
+    ...listThemes(),
+    { ...foundation, id: 'still', name: 'Still', defaults: {} },
+    { ...foundation, id: 'calm', name: 'Calm', defaults: { motion: { entrance: 'fade', speed: 'leisurely' } } }
+  ]).replace(/</g, '\\u003c');
   const onTheme = (themeId: string, motion?: ProjectState['tokens']['motion']): ProjectState => {
     const s = createStarterState('business', 'Test Studio', false);
     return { ...s, site: { ...s.site, themeId }, tokens: { ...s.tokens, ...(motion ? { motion } : {}) } };
@@ -106,7 +126,10 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script></body>` });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script></body>`
+      });
     });
     await page.goto(`${SITE}/`);
   });
@@ -116,7 +139,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     expect(errors).toEqual([]);
   });
 
-  const show = (state: ProjectState, revision = 0) => page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right}, ${revision})`);
+  const show = (state: ProjectState, revision = 0) =>
+    page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right}, ${revision})`);
   /** Answer the oldest unanswered edit, and show the project as it left it. */
   const answer = async (state: ProjectState, revision: number) => {
     await page.evaluate(`window.replies.shift()({ ok: true, revision: ${revision}, results: [] })`);
@@ -184,7 +208,12 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
       await expect.poll(() => select().inputValue()).toBe(value);
     }
     expect(session.historyInfo().entries.length).toBe(start + 4);
-    for (const [e, s] of [['none', 'leisurely'], ['none', 'brisk'], ['lift', 'brisk'], ['lift', 'standard']]) {
+    for (const [e, s] of [
+      ['none', 'leisurely'],
+      ['none', 'brisk'],
+      ['lift', 'brisk'],
+      ['lift', 'standard']
+    ]) {
       expect((await session.undo()).ok).toBe(true);
       await show(session.state, session.revision);
       await expect.poll(() => entrance().inputValue()).toBe(e);
@@ -225,11 +254,35 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     await show(session.state);
     const steps = [
       // The first keeps the theme's default entrance and speed (#3510), now as the site's own style.
-      [transition, 'cross-fade', { entrance: 'lift', speed: 'standard', pageTransition: 'cross-fade' }, 'Change page transition', { entrance: 'lift', speed: 'standard', pageTransition: 'cross-fade' }],
-      [entrance, 'fade', { entrance: 'fade', speed: 'standard', pageTransition: 'cross-fade' }, 'Change entrance style', { entrance: 'fade', speed: 'standard', pageTransition: 'cross-fade' }],
-      [speed, 'brisk', { entrance: 'fade', speed: 'brisk', pageTransition: 'cross-fade' }, 'Change motion speed', { entrance: 'fade', speed: 'brisk', pageTransition: 'cross-fade' }],
+      [
+        transition,
+        'cross-fade',
+        { entrance: 'lift', speed: 'standard', pageTransition: 'cross-fade' },
+        'Change page transition',
+        { entrance: 'lift', speed: 'standard', pageTransition: 'cross-fade' }
+      ],
+      [
+        entrance,
+        'fade',
+        { entrance: 'fade', speed: 'standard', pageTransition: 'cross-fade' },
+        'Change entrance style',
+        { entrance: 'fade', speed: 'standard', pageTransition: 'cross-fade' }
+      ],
+      [
+        speed,
+        'brisk',
+        { entrance: 'fade', speed: 'brisk', pageTransition: 'cross-fade' },
+        'Change motion speed',
+        { entrance: 'fade', speed: 'brisk', pageTransition: 'cross-fade' }
+      ],
       // None is no transition at all: the style keeps only its entrance and speed.
-      [transition, 'none', { entrance: 'fade', speed: 'brisk', pageTransition: 'none' }, 'Change page transition', { entrance: 'fade', speed: 'brisk' }]
+      [
+        transition,
+        'none',
+        { entrance: 'fade', speed: 'brisk', pageTransition: 'none' },
+        'Change page transition',
+        { entrance: 'fade', speed: 'brisk' }
+      ]
     ] as const;
     for (const [select, value, motion, label, stored] of steps) {
       const [batch, opts] = await choose(select(), value);
@@ -254,10 +307,14 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     await expect.poll(() => entrance().inputValue()).toBe('fade');
     expect(await speed().inputValue()).toBe('leisurely');
     expect(await source().innerText()).toContain('Calm’s default motion.');
-    expect((await choose(entrance(), 'lift'))[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'leisurely' } }]);
+    expect((await choose(entrance(), 'lift'))[0].operations).toEqual([
+      { type: 'token.setMotion', motion: { entrance: 'lift', speed: 'leisurely' } }
+    ]);
     // Answered without the edit landing (refused elsewhere), so the next choice starts from the theme's again.
     await answer(onTheme('calm'), 1);
-    expect((await choose(speed(), 'brisk'))[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'fade', speed: 'brisk' } }]);
+    expect((await choose(speed(), 'brisk'))[0].operations).toEqual([
+      { type: 'token.setMotion', motion: { entrance: 'fade', speed: 'brisk' } }
+    ]);
   });
 
   it('offers to remove a style of the site’s own on a theme that declares none (#3510)', async () => {

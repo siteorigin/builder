@@ -32,16 +32,35 @@ function panel(panelStyles: Styles, lineStyles: Styles = {}): { state: ProjectSt
       nodes: [
         { kind: 'element', id: 'panel', tag: 'aside', children: ['line', 'more', 'band'], styles: panelStyles },
         { kind: 'text', id: 'line', tag: 'p', text: { $prop: 'message' }, styles: lineStyles },
-        { kind: 'text', id: 'more', tag: 'p', text: 'Hidden unless extra', when: { $prop: 'extra' }, styles: { base: { color: { token: 'color.surface' } } } },
+        {
+          kind: 'text',
+          id: 'more',
+          tag: 'p',
+          text: 'Hidden unless extra',
+          when: { $prop: 'extra' },
+          styles: { base: { color: { token: 'color.surface' } } }
+        },
         { kind: 'element', id: 'band', tag: 'div', children: [], when: { $prop: 'wide' }, styles: { base: { width: '720px' } } }
       ],
-      variantAxes: { tone: { label: 'Tone', options: { plain: { label: 'Plain' }, ghost: { label: 'Ghost', styles: { line: { phone: { color: { token: 'color.surface' } } } } } } } }
+      variantAxes: {
+        tone: {
+          label: 'Tone',
+          options: {
+            plain: { label: 'Plain' },
+            ghost: { label: 'Ghost', styles: { line: { phone: { color: { token: 'color.surface' } } } } }
+          }
+        }
+      }
     } as EditOperation
   ]);
   return { state: made.state, id: String(made.results[0].definitionId) };
 }
 
-const measure = (p: { state: ProjectState; id: string }, width: number, spec: { props?: Record<string, unknown>; variants?: Record<string, string> } = {}) => {
+const measure = (
+  p: { state: ProjectState; id: string },
+  width: number,
+  spec: { props?: Record<string, unknown>; variants?: Record<string, string> } = {}
+) => {
   const m = measureComponent(p.state, { definitionId: p.id, ...spec }, width);
   if ('error' in m) throw new Error(m.error);
   return m;
@@ -51,7 +70,8 @@ const SURFACE = { background: { token: 'color.surface' } };
 const BROKEN = { base: { width: '720px', ...SURFACE } };
 const UNREADABLE = { base: { color: { token: 'color.text' } }, phone: { color: { token: 'color.surface' } } };
 /** A style set straight on the design, as a hand-edited project might hold it. */
-const handSet = (p: { state: ProjectState; id: string }, nodeId: string, styles: Record<string, unknown>) => Object.assign((p.state.components[p.id].tree!.nodes[nodeId].styles as Styles).base, styles);
+const handSet = (p: { state: ProjectState; id: string }, nodeId: string, styles: Record<string, unknown>) =>
+  Object.assign((p.state.components[p.id].tree!.nodes[nodeId].styles as Styles).base, styles);
 
 describe('static component measurement for the benchmark', () => {
   it('finds a fixed width wider than a phone and text the color of its panel there, and neither on desktop', () => {
@@ -103,7 +123,12 @@ describe('static component measurement for the benchmark', () => {
     expect(width({ base: { width: 'clamp(300px, 50vw, 900px)' } }, 1280)).toMatchObject({ box: 640 });
     expect(width({ base: { width: 'calc((100% - 30px) / 2)' } })).toMatchObject({ box: 180 });
     expect(width({ base: { width: 'calc(100% + 400px)' } })).toMatchObject({ box: 790, findings: ['element-overflow@panel'] });
-    expect(width({ base: { width: '720px', maxWidth: 'calc(100% - 2em)' } }, 1280)).toEqual({ box: undefined, checked: 2, unmeasured: [], findings: [] });
+    expect(width({ base: { width: '720px', maxWidth: 'calc(100% - 2em)' } }, 1280)).toEqual({
+      box: undefined,
+      checked: 2,
+      unmeasured: [],
+      findings: []
+    });
     // Without spaces around its minus a browser drops the declaration; nested past the stack, nothing is known.
     expect(width({ base: { width: '720px', maxWidth: 'calc(100%-2rem)' } })).toMatchObject({ box: undefined, unmeasured: ['panel'] });
     expect(cssPx(`calc(${'('.repeat(20000)}1px${')'.repeat(20000)})`, 390, 390)).toBeNull();
@@ -128,9 +153,14 @@ describe('static component measurement for the benchmark', () => {
     expect(kinds(row(true))).toEqual([]);
     // An item of a row shrinks to fit, down to its minimum width.
     expect(kinds(measure(panel({ base: { layout: 'row' } }, { base: { width: '120vw' } }), 390))).toEqual([]);
-    expect(kinds(measure(panel({ base: { layout: 'row' } }, { base: { width: '120vw', minWidth: '420px' } }), 390))).toEqual(['element-overflow@panel', 'element-overflow@line']);
+    expect(kinds(measure(panel({ base: { layout: 'row' } }, { base: { width: '120vw', minWidth: '420px' } }), 390))).toEqual([
+      'element-overflow@panel',
+      'element-overflow@line'
+    ]);
     // Unless it is set not to shrink.
-    expect(kinds(measure(panel({ base: { layout: 'row' } }, { base: { width: '500px', flexShrink: 0 } }), 390))).toEqual(['element-overflow@line']);
+    expect(kinds(measure(panel({ base: { layout: 'row' } }, { base: { width: '500px', flexShrink: 0 } }), 390))).toEqual([
+      'element-overflow@line'
+    ]);
   });
 
   it('counts each item of a repeated list in a row, and the gaps between them, against a row narrower than the screen', () => {
@@ -139,7 +169,17 @@ describe('static component measurement for the benchmark', () => {
       {
         type: 'component.upsert',
         name: 'Cards',
-        properties: { cards: { type: 'list', label: 'Cards', fields: { title: { type: 'string', label: 'Title', default: 'Card' } }, default: [{ id: 'a', title: 'One' }, { id: 'b', title: 'Two' }] } },
+        properties: {
+          cards: {
+            type: 'list',
+            label: 'Cards',
+            fields: { title: { type: 'string', label: 'Title', default: 'Card' } },
+            default: [
+              { id: 'a', title: 'One' },
+              { id: 'b', title: 'Two' }
+            ]
+          }
+        },
         nodes: [
           { kind: 'element', id: 'wrap', tag: 'section', children: ['row'] },
           { kind: 'element', id: 'row', tag: 'ul', children: ['each'], styles: { base: { layout: 'row', width: '300px', gap: '20px' } } },
@@ -171,8 +211,13 @@ describe('static component measurement for the benchmark', () => {
     expect(measure(panel({ base: { width: '200px', maxWidth: 'calc(100% - 2em)' } }), 390).widths.unmeasured).toEqual([]);
     // Custom CSS can change anything: set for every size, and also when a size's own custom CSS wins the cascade there.
     expect(measure(panel({ base: { width: 'fill', customCss: 'width: 720px;' } }), 390).widths.unmeasured).toEqual(['panel']);
-    expect(measure(panel({ base: { width: 'fill', customCss: 'width: 720px;' }, phone: { customCss: 'letter-spacing: 1px;' } }), 390).widths.unmeasured).toEqual(['panel']);
-    expect(measure(panel({ base: SURFACE }, { phone: { customCss: 'display: none;' } }), 390).texts).toEqual([{ nodeId: 'line', ratio: null }]);
+    expect(
+      measure(panel({ base: { width: 'fill', customCss: 'width: 720px;' }, phone: { customCss: 'letter-spacing: 1px;' } }), 390).widths
+        .unmeasured
+    ).toEqual(['panel']);
+    expect(measure(panel({ base: SURFACE }, { phone: { customCss: 'display: none;' } }), 390).texts).toEqual([
+      { nodeId: 'line', ratio: null }
+    ]);
     // Custom CSS for desktops only, or in a variant option not shown, changes nothing on phones.
     expect(measure(panel({ base: SURFACE }, { desktop: { customCss: 'letter-spacing: 1px;' } }), 390).texts[0].ratio).toBeGreaterThan(15);
     expect(measure(panel({ base: SURFACE }, { desktop: { customCss: 'letter-spacing: 1px;' } }), 1280).texts[0].ratio).toBeNull();
@@ -188,8 +233,12 @@ describe('static component measurement for the benchmark', () => {
     expect(measure(pictured, 390).texts).toEqual([{ nodeId: 'line', ratio: null }]);
     expect(measure(panel({ base: SURFACE }, { base: { opacity: 0.2 } }), 390).texts).toEqual([{ nodeId: 'line', ratio: null }]);
     expect(measure(panel({ base: { ...SURFACE, opacity: 0.5 } }), 390).texts).toEqual([{ nodeId: 'line', ratio: null }]);
-    expect(measure(panel({ base: { ...SURFACE, height: '40px', overflow: 'hidden' } }), 390).texts).toEqual([{ nodeId: 'line', ratio: null }]);
-    expect(measure(panel({ base: SURFACE }, { base: { customCss: 'color: white;' } }), 390).texts).toEqual([{ nodeId: 'line', ratio: null }]);
+    expect(measure(panel({ base: { ...SURFACE, height: '40px', overflow: 'hidden' } }), 390).texts).toEqual([
+      { nodeId: 'line', ratio: null }
+    ]);
+    expect(measure(panel({ base: SURFACE }, { base: { customCss: 'color: white;' } }), 390).texts).toEqual([
+      { nodeId: 'line', ratio: null }
+    ]);
   });
 
   it('reads an opaque background of its own over a picture, and a see-through color over what is behind it', () => {
@@ -240,12 +289,19 @@ describe('static component measurement for the benchmark', () => {
     const oddTarget = resolveInspectTarget(odd.state, { definitionId: odd.id });
     if ('error' in oddTarget) throw new Error(oddTarget.error);
     const oddCases = planComponentInspection(oddTarget).slice(0, 1);
-    const oddDigest = digestComponentInspection(oddTarget, oddCases, await staticInspector(() => odd.state)(inspectionSteps(oddTarget, oddCases)), { offset: 0, total: 1 });
+    const oddDigest = digestComponentInspection(
+      oddTarget,
+      oddCases,
+      await staticInspector(() => odd.state)(inspectionSteps(oddTarget, oddCases)),
+      { offset: 0, total: 1 }
+    );
     expect(oddDigest.measured).toBe(2);
     expect((oddDigest.content.findings as Array<{ kind: string }>).map((f) => f.kind)).toEqual(['low-contrast']);
     expect(JSON.stringify(oddDigest.content.runtimeErrors)).toContain('The width of \\"panel\\" could not be measured without a browser');
     expect(oddDigest.content.summary).not.toContain('no problems found');
     // A design that is not there cannot be measured, and says so.
-    expect(await staticInspector(() => p.state)([{ spec: { definitionId: 'proj.gone' }, width: 390 }])).toEqual([{ state: 'error', error: 'There is no such component to measure.', width: 390 }]);
+    expect(await staticInspector(() => p.state)([{ spec: { definitionId: 'proj.gone' }, width: 390 }])).toEqual([
+      { state: 'error', error: 'There is no such component to measure.', width: 390 }
+    ]);
   });
 });

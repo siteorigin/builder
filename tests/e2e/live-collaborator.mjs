@@ -26,16 +26,17 @@ mkdirSync(HOST_WORK, { recursive: true });
 mkdirSync(GUEST_WORK, { recursive: true });
 // Headless whatever the caller's shell says: a person debugging another script may have SITEORIGIN_HEADED set.
 const HEADLESS = { SITEORIGIN_HEADLESS: '1', SITEORIGIN_HEADED: '' };
-const loopbackRelay = (app) => app.evaluate(() => {
-  const dns = process.getBuiltinModule('node:dns');
-  const original = dns.lookup;
-  dns.lookup = (hostname, options, callback) => {
-    if (!/(^|\.)localhost\.?$/i.test(hostname)) return original.call(dns, hostname, options, callback);
-    const done = typeof options === 'function' ? options : callback;
-    const all = typeof options === 'object' && options?.all;
-    process.nextTick(() => (all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4)));
-  };
-});
+const loopbackRelay = (app) =>
+  app.evaluate(() => {
+    const dns = process.getBuiltinModule('node:dns');
+    const original = dns.lookup;
+    dns.lookup = (hostname, options, callback) => {
+      if (!/(^|\.)localhost\.?$/i.test(hostname)) return original.call(dns, hostname, options, callback);
+      const done = typeof options === 'function' ? options : callback;
+      const all = typeof options === 'object' && options?.all;
+      process.nextTick(() => (all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4)));
+    };
+  });
 
 let relay = null;
 let host = null;
@@ -43,7 +44,8 @@ let guest = null;
 let viewer = null;
 
 /** Every native window of an app: none may be shown or take focus. */
-const windows = (app) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
+const windows = (app) =>
+  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
 const assertHeadless = async (app, who) => {
   const all = await windows(app);
   assert.ok(all.length > 0, `${who} has its window`);
@@ -87,9 +89,12 @@ try {
   const workspaceKey = first.workspaceKey;
   const homeId = first.state.site.homePageId;
   const homePage = first.state.pages[homeId];
-  const heroId = homePage.rootIds.find((id) => homePage.nodes[id].kind === 'instance' && first.state.components[homePage.nodes[id].definitionId]?.name === 'Split hero');
+  const heroId = homePage.rootIds.find(
+    (id) => homePage.nodes[id].kind === 'instance' && first.state.components[homePage.nodes[id].definitionId]?.name === 'Split hero'
+  );
   assert.ok(heroId, 'the Business Home page has a Split hero');
-  const savedHeading = () => JSON.parse(readFileSync(join(dir, 'siteorigin', 'pages', `${homeId}.json`), 'utf8')).nodes[heroId].props.heading;
+  const savedHeading = () =>
+    JSON.parse(readFileSync(join(dir, 'siteorigin', 'pages', `${homeId}.json`), 'utf8')).nodes[heroId].props.heading;
   const heroHeading = homePage.nodes[heroId].props.heading;
   assert.equal(typeof heroHeading, 'string', 'the Split hero has a heading');
   assert.equal(savedHeading(), heroHeading, 'the host’s page file holds the hero’s heading');
@@ -106,7 +111,8 @@ try {
   const heroCard = () => components().locator('.cmp-card', { has: gw.locator('strong', { hasText: /^Split hero$/ }) });
   const heroPlaces = () => components().getByRole('group', { name: 'Where Split hero is used', exact: true });
   /** What makes or changes a component's definition: none of it is a guest's. */
-  const DEFINITION_ACTIONS = /^(New component|Ask the AI to build one|Copy|Copy component|Copy .+|More for .+|Edit with AI|Edit .+ with AI…|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/;
+  const DEFINITION_ACTIONS =
+    /^(New component|Ask the AI to build one|Copy|Copy component|Copy .+|More for .+|Edit with AI|Edit .+ with AI…|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/;
   const toAbout = async () => {
     if ((await railTab('Pages').getAttribute('aria-pressed')) !== 'true') await railTab('Pages').click();
     await gw.locator('.side-panel-view:not([hidden]) .pages-list [data-page]', { hasText: aboutTitle }).first().click();
@@ -125,7 +131,12 @@ try {
     await eventually(async () => assert.match(await onPage(), new RegExp(homePage.title)));
     await railTab('Layers').click();
     await gw.locator('.side-panel-view:not([hidden]) .list-item', { hasText: otherName }).first().click();
-    await eventually(async () => assert.ok((await selectedRef()) && (await selectedRef()).nodeId !== heroId, `${who}: Home has something other than the Split hero selected`));
+    await eventually(async () =>
+      assert.ok(
+        (await selectedRef()) && (await selectedRef()).nodeId !== heroId,
+        `${who}: Home has something other than the Split hero selected`
+      )
+    );
     await toAbout();
     await railTab('Components').click();
     await heroCard().waitFor();
@@ -138,13 +149,21 @@ try {
     await eventually(async () => assert.match(await onPage(), new RegExp(homePage.title), `${who}: View on page goes to Home`));
     await eventually(async () => {
       const ref = await selectedRef();
-      assert.deepEqual([ref?.owner, ref?.nodeId, ref?.instancePath], [{ kind: 'page', id: homeId }, heroId, []], `${who}: the Split hero on Home is selected`);
+      assert.deepEqual(
+        [ref?.owner, ref?.nodeId, ref?.instancePath],
+        [{ kind: 'page', id: homeId }, heroId, []],
+        `${who}: the Split hero on Home is selected`
+      );
     });
     // And the canvas shows Home, with the hero's heading as the host has it now.
     await gw.frameLocator('.frame-box iframe').locator('h1', { hasText: savedHeading() }).first().waitFor({ timeout: 30000 });
     assert.equal(await railTab('Components').getAttribute('aria-pressed'), 'true', `${who}: the Components tab stays open`);
     assert.equal(await heroCard().getAttribute('aria-pressed'), 'true', `${who}: with its card selected`);
-    assert.equal(await components().getByRole('button', { name: DEFINITION_ACTIONS }).count(), 0, `${who}: no definition actions in Components`);
+    assert.equal(
+      await components().getByRole('button', { name: DEFINITION_ACTIONS }).count(),
+      0,
+      `${who}: no definition actions in Components`
+    );
   };
 
   const share = () => hw.locator('.toolbar .share-btn');
@@ -163,7 +182,15 @@ try {
   step('the host starts a live session from Share');
   let dialog = await openShare();
   await dialog.getByRole('button', { name: 'Start live session' }).click();
-  await eventually(async () => assert.match(await share().innerText(), /Live/, `session state: ${JSON.stringify(await hostState())}; share: ${await dialog.innerText()}`), 60000);
+  await eventually(
+    async () =>
+      assert.match(
+        await share().innerText(),
+        /Live/,
+        `session state: ${JSON.stringify(await hostState())}; share: ${await dialog.innerText()}`
+      ),
+    60000
+  );
   const invite = await dialog.getByLabel('Invite link').inputValue();
   const room = parseInviteLink(invite);
   assert.ok(room, `the invite link is a room link: ${invite}`);
@@ -189,7 +216,13 @@ try {
   assert.ok(ann, 'Ann is in the host’s roster');
   dialog = await openShare();
   await dialog.getByLabel('Role for Ann').selectOption('collaborator');
-  await eventually(async () => assert.equal((await roster()).find((p) => p.guestId === ann.guestId)?.role, 'collaborator', 'the host’s roster has Ann as a collaborator'));
+  await eventually(async () =>
+    assert.equal(
+      (await roster()).find((p) => p.guestId === ann.guestId)?.role,
+      'collaborator',
+      'the host’s roster has Ann as a collaborator'
+    )
+  );
   await eventually(async () => {
     const s = await remoteState();
     assert.equal(s.phase, 'admitted');
@@ -209,7 +242,12 @@ try {
   step('a viewer in the same room is admitted');
   const robin = await joinGuest(relay, room.roomId, 'Robin');
   viewer = robin.guest;
-  await eventually(async () => assert.ok((await roster()).some((p) => p.guestId === robin.guestId && p.status === 'pending'), 'Robin is waiting'));
+  await eventually(async () =>
+    assert.ok(
+      (await roster()).some((p) => p.guestId === robin.guestId && p.status === 'pending'),
+      'Robin is waiting'
+    )
+  );
   await dialog.getByRole('group', { name: 'Answer Robin' }).getByRole('button', { name: 'Admit as viewer' }).click();
   const robinIn = await viewer.next('guest:status', 10000);
   assert.equal(robinIn.status, 'admitted');
@@ -255,7 +293,14 @@ try {
   await eventually(
     () =>
       assert.ok(
-        viewer.take('rpc:event', (f) => f.event === 'project:changed' && f.payload?.kind === 'snapshot' && f.payload.snapshot.revision >= made.entry.revision && f.payload.snapshot.state.pages[homeId]?.nodes[heroId]?.props?.heading === marker),
+        viewer.take(
+          'rpc:event',
+          (f) =>
+            f.event === 'project:changed' &&
+            f.payload?.kind === 'snapshot' &&
+            f.payload.snapshot.revision >= made.entry.revision &&
+            f.payload.snapshot.state.pages[homeId]?.nodes[heroId]?.props?.heading === marker
+        ),
         'the viewer receives the project with the collaborator’s heading'
       ),
     15000
@@ -267,7 +312,9 @@ try {
   await history.waitFor();
   const row = history.locator('.history-step', { has: hw.locator(`[id="history-meta-${made.entry.id}"]`) });
   assert.equal(await row.locator('.history-step-label').innerText(), made.entry.label);
-  await eventually(async () => assert.match(await row.locator('.history-step-when').innerText(), /Ann \(guest\)/, 'the History row says the collaborator made it'));
+  await eventually(async () =>
+    assert.match(await row.locator('.history-step-when').innerText(), /Ann \(guest\)/, 'the History row says the collaborator made it')
+  );
   assert.match(await row.locator('.sr-only').innerText(), /^by Ann, a guest/);
   await hw.screenshot({ path: join(SHOTS, 'live-collaborator-history.png') });
   await hw.keyboard.press('Escape');
@@ -276,7 +323,12 @@ try {
   step('the collaborator resolves a note pinned in the room');
   const noteText = `Can the hero say more? ${Date.now().toString(36)}`;
   viewer.discard('rpc:response');
-  viewer.send('guest-to-relay', { type: 'rpc:request', requestId: 'robin-note', method: 'notes.add', args: [{ text: noteText, previewPath: '/' }] });
+  viewer.send('guest-to-relay', {
+    type: 'rpc:request',
+    requestId: 'robin-note',
+    method: 'notes.add',
+    args: [{ text: noteText, previewPath: '/' }]
+  });
   const kept = await viewer.next('rpc:response', 10000);
   assert.equal(kept.requestId, 'robin-note');
   assert.equal(kept.ok, true, `the viewer's note is kept: ${JSON.stringify(kept.error ?? null)}`);
@@ -304,7 +356,22 @@ try {
 
   step('the collaborator browses the site’s components read-only, and View on page goes to the Split hero on Home');
   // A component of the project's own, made by the host and placed nowhere, for the guest to see sketched.
-  const made_ = await hw.evaluate(() => window.builder.project.apply({ operations: [{ type: 'component.upsert', name: 'Offer card', insertAs: 'element', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'article', children: [] }] }] }, { label: 'Offer card' }));
+  const made_ = await hw.evaluate(() =>
+    window.builder.project.apply(
+      {
+        operations: [
+          {
+            type: 'component.upsert',
+            name: 'Offer card',
+            insertAs: 'element',
+            properties: {},
+            nodes: [{ kind: 'element', id: 'root', tag: 'article', children: [] }]
+          }
+        ]
+      },
+      { label: 'Offer card' }
+    )
+  );
   assert.equal(made_.ok, true, made_.error?.message);
   const browsedAt = (await hostSnap()).revision;
   await toAbout();
@@ -312,14 +379,29 @@ try {
   await components().getByRole('heading', { name: 'Components', exact: true }).waitFor();
   await components().locator('.cmp-card[data-source="own"]', { hasText: 'Offer card' }).waitFor({ timeout: 15000 });
   const groups = await components().locator('.cmp-group-label').allTextContents();
-  assert.ok(groups.includes('Theme components') && groups.includes('Header and footer'), `the host’s components are listed: ${groups.join(', ')}`);
+  assert.ok(
+    groups.includes('Theme components') && groups.includes('Header and footer'),
+    `the host’s components are listed: ${groups.join(', ')}`
+  );
   // A theme component's picture is this computer's own copy of the theme's preview.
-  await eventually(async () => assert.equal(await heroCard().locator('.component-thumb').getAttribute('data-thumb'), 'ready', 'the Split hero shows its pack’s preview'), 15000);
+  await eventually(
+    async () =>
+      assert.equal(
+        await heroCard().locator('.component-thumb').getAttribute('data-thumb'),
+        'ready',
+        'the Split hero shows its pack’s preview'
+      ),
+    15000
+  );
   // The project's own components are sketched: their thumbnails are the host's preview's.
   const ownThumbs = await components().locator('.cmp-card[data-source="own"] .component-thumb').all();
   assert.ok(ownThumbs.length > 0, 'the project has a component of its own to show');
   for (const thumb of ownThumbs) assert.equal(await thumb.getAttribute('data-thumb'), 'sketch');
-  assert.equal(await components().getByRole('button', { name: DEFINITION_ACTIONS }).count(), 0, 'nothing in Components makes or changes a definition');
+  assert.equal(
+    await components().getByRole('button', { name: DEFINITION_ACTIONS }).count(),
+    0,
+    'nothing in Components makes or changes a definition'
+  );
   await viewHeroOnHome('the collaborator');
   await gw.screenshot({ path: join(SHOTS, 'live-collaborator-components.png') });
   assert.equal((await hostSnap()).revision, browsedAt, 'browsing changed nothing in the host’s project');
@@ -329,7 +411,8 @@ try {
   // Sent through the second app's own route to the host, past what its editor offers: the relay passes on project.apply,
   // and the host refuses the code component in it.
   const code = await gw.evaluate(
-    (id) => window.builder.remote.apply(id, { operations: [{ type: 'component.createCode', name: 'Guest widget', source: '<p>guest</p>' }] }),
+    (id) =>
+      window.builder.remote.apply(id, { operations: [{ type: 'component.createCode', name: 'Guest widget', source: '<p>guest</p>' }] }),
     joinId
   );
   assert.equal(code.ok, false, 'the code edit is refused');
@@ -341,7 +424,11 @@ try {
   // shell never offers it over the host's project: the command says to leave the session first.
   await gw.evaluate(() => window.dispatchEvent(new CustomEvent('builder-command', { detail: 'export' })));
   await gw.locator('.toast', { hasText: 'Leave the live session first' }).waitFor();
-  assert.equal(await gw.getByRole('dialog', { name: 'Publish your website' }).count(), 0, 'no Publish dialog opens over the host’s project');
+  assert.equal(
+    await gw.getByRole('dialog', { name: 'Publish your website' }).count(),
+    0,
+    'no Publish dialog opens over the host’s project'
+  );
   const after = await hostSnap();
   assert.equal(after.revision, untouched.revision, 'nothing changed in the host’s project');
   assert.deepEqual(
@@ -355,10 +442,16 @@ try {
   await dialog.getByLabel('Role for Ann').selectOption('viewer');
   // Sent as soon as the host's roster has Ann as a viewer (the host narrows her access as it tells the relay, and the
   // roster follows the relay's word), whether or not the second app has heard yet: whichever hop it reaches refuses it.
-  await eventually(async () => assert.equal((await roster()).find((p) => p.guestId === ann.guestId)?.role, 'viewer', 'the host’s roster has Ann as a viewer'));
+  await eventually(async () =>
+    assert.equal((await roster()).find((p) => p.guestId === ann.guestId)?.role, 'viewer', 'the host’s roster has Ann as a viewer')
+  );
   const demoted = await gw.evaluate(
     ({ id, heroId, homeId }) =>
-      window.builder.remote.apply(id, { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: heroId, prop: 'heading', value: 'Not allowed any more' }] }),
+      window.builder.remote.apply(id, {
+        operations: [
+          { type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: heroId, prop: 'heading', value: 'Not allowed any more' }
+        ]
+      }),
     { id: joinId, heroId, homeId }
   );
   assert.equal(demoted.ok, false, 'the edit after demotion is refused');
@@ -367,10 +460,17 @@ try {
   await eventually(async () => assert.equal((await remoteState()).role, 'viewer', 'the second app hears it is a viewer'), 15000);
   const again = await gw.evaluate(
     ({ id, heroId, homeId }) =>
-      window.builder.remote.apply(id, { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: heroId, prop: 'heading', value: 'Not allowed any more' }] }),
+      window.builder.remote.apply(id, {
+        operations: [
+          { type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: heroId, prop: 'heading', value: 'Not allowed any more' }
+        ]
+      }),
     { id: joinId, heroId, homeId }
   );
-  assert.deepEqual(again, { ok: false, error: { code: 'PERMISSION_DENIED', message: 'The host has made you a viewer: you can watch, but not edit.', recoverable: false } });
+  assert.deepEqual(again, {
+    ok: false,
+    error: { code: 'PERMISSION_DENIED', message: 'The host has made you a viewer: you can watch, but not edit.', recoverable: false }
+  });
   assert.equal(savedHeading(), marker, 'the host’s page file keeps the collaborator’s heading');
   const last = await hostSnap();
   assert.equal(last.revision, after.revision, 'no edit landed after the demotion');
@@ -378,7 +478,10 @@ try {
 
   step('made a Viewer, it keeps browsing components, and View on page still goes to the Split hero');
   // The editor itself shows the guest as a viewer now, and the tab, still open from before, stays with its card selected.
-  await eventually(async () => assert.match(await gw.locator('.toolbar .remote-pill').innerText(), /Viewer/, 'the second app shows it is a viewer'), 15000);
+  await eventually(
+    async () => assert.match(await gw.locator('.toolbar .remote-pill').innerText(), /Viewer/, 'the second app shows it is a viewer'),
+    15000
+  );
   assert.equal(await railTab('Components').getAttribute('aria-pressed'), 'true', 'the viewer keeps the Components tab open');
   assert.equal(await heroCard().getAttribute('aria-pressed'), 'true', 'with the Split hero’s card selected');
   await viewHeroOnHome('the viewer');
@@ -400,7 +503,9 @@ try {
 } finally {
   viewer?.close();
   // Each is let go in turn, and one that hangs does not keep the others running.
-  await withTimeout(guest?.app.close() ?? Promise.resolve(), 30000, 'Closing the second app').catch(() => guest?.app.process().kill('SIGKILL'));
+  await withTimeout(guest?.app.close() ?? Promise.resolve(), 30000, 'Closing the second app').catch(() =>
+    guest?.app.process().kill('SIGKILL')
+  );
   await withTimeout(host?.app.close() ?? Promise.resolve(), 30000, 'Closing the host').catch(() => host?.app.process().kill('SIGKILL'));
   await relay?.dispose().catch(() => undefined);
 }

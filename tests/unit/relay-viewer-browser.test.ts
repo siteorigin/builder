@@ -35,7 +35,8 @@ afterAll(async () => {
 /** The host's site, by path, which a test may change between reloads. */
 type Site = Map<string, string>;
 
-const page = (title: string, extra = '') => `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1><nav><a href="/">Home</a> <a href="/about/">About</a></nav>${extra}</body></html>`;
+const page = (title: string, extra = '') =>
+  `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1><nav><a href="/">Home</a> <a href="/about/">About</a></nav>${extra}</body></html>`;
 
 /**
  * Play the host's preview server: answer every preview request the room's host socket is sent from `site`, until
@@ -50,8 +51,13 @@ function serve(host: () => HostPeer, site: Site) {
       if (request) {
         asked.push(request.target);
         const html = site.get(request.target.split('?')[0]);
-        if (html === undefined) answerPreview(host(), request.requestId, { status: 404, headers: [['content-type', 'text/plain']], body: enc('Not found') });
-        else answerPreview(host(), request.requestId, { headers: [['content-type', request.target.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'text/html; charset=utf-8']], body: enc(html) });
+        if (html === undefined)
+          answerPreview(host(), request.requestId, { status: 404, headers: [['content-type', 'text/plain']], body: enc('Not found') });
+        else
+          answerPreview(host(), request.requestId, {
+            headers: [['content-type', request.target.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'text/html; charset=utf-8']],
+            body: enc(html)
+          });
       }
       await wait(10);
     }
@@ -73,7 +79,12 @@ interface Scene {
 /** A room, its host serving `site`, and a guest's tab open on the invite link; `init` runs first in each of its pages. */
 async function scene(options: { site?: Site; duration?: '2h' | '30m'; init?: string } = {}): Promise<Scene> {
   const room = await openRoom(relay, { projectName: 'Acme Bakery', duration: options.duration });
-  const site = options.site ?? new Map([['/', page('Home')], ['/about/', page('About')]]);
+  const site =
+    options.site ??
+    new Map([
+      ['/', page('Home')],
+      ['/about/', page('About')]
+    ]);
   const s = { room, host: room.host } as Scene;
   s.site = site;
   s.server = serve(() => s.host, site);
@@ -101,7 +112,12 @@ async function ask(s: Scene, name = 'Ann') {
 }
 
 /** The host lets the guest in; resolves once the frame shows the host's site. */
-async function admit(s: Scene, guestId: string, role: 'viewer' | 'copy-editor' | 'collaborator' = 'viewer', guestExpiresAt: number | null = null) {
+async function admit(
+  s: Scene,
+  guestId: string,
+  role: 'viewer' | 'copy-editor' | 'collaborator' = 'viewer',
+  guestExpiresAt: number | null = null
+) {
   s.host.send('host-to-relay', { type: 'guest:admit', guestId, role, guestExpiresAt });
   await s.host.next('room:roster');
   await s.tab.waitForSelector('#connection[data-state="live"]');
@@ -207,7 +223,12 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
   });
 
   it('shows the live site once admitted, behind a cookie only the preview origin holds, and reloads the page the guest is on', async () => {
-    const s = await scene({ site: new Map([['/', page('Home')], ['/about/', page('About', '<div style="height:4000px"></div><p id="end">End</p>')]]) });
+    const s = await scene({
+      site: new Map([
+        ['/', page('Home')],
+        ['/about/', page('About', '<div style="height:4000px"></div><p id="end">End</p>')]
+      ])
+    });
     try {
       const guestId = await ask(s);
       let frame = await admit(s, guestId);
@@ -219,7 +240,13 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.textContent('#time')).toMatch(/^Ends in (1h 59m|2h 00m)$/);
       const cookies = await s.context.cookies(s.previewOrigin);
       expect(cookies).toHaveLength(1);
-      expect(cookies[0]).toMatchObject({ name: 'so_preview', httpOnly: true, sameSite: 'Lax', path: '/', domain: new URL(s.previewOrigin).hostname });
+      expect(cookies[0]).toMatchObject({
+        name: 'so_preview',
+        httpOnly: true,
+        sameSite: 'Lax',
+        path: '/',
+        domain: new URL(s.previewOrigin).hostname
+      });
       // The viewer's own origin holds nothing.
       expect(await s.context.cookies(origin)).toEqual([]);
 
@@ -245,13 +272,19 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const s = await scene();
     try {
       // The host is already on a page when the guest comes in: the guest starts there.
-      s.host.send('host-to-relay', { type: 'presence:update', presence: { pageId: 'pg_about', viewportWidth: 834, selection: null, previewPath: '/about/' } });
+      s.host.send('host-to-relay', {
+        type: 'presence:update',
+        presence: { pageId: 'pg_about', viewportWidth: 834, selection: null, previewPath: '/about/' }
+      });
       const guestId = await ask(s);
       let frame = await admit(s, guestId);
       expect(await frame.textContent('h1')).toBe('About');
       expect(await frame.evaluate<number>(`window.innerWidth`)).toBe(834);
 
-      s.host.send('host-to-relay', { type: 'presence:update', presence: { pageId: 'pg_home', viewportWidth: 1280, selection: null, previewPath: '/' } });
+      s.host.send('host-to-relay', {
+        type: 'presence:update',
+        presence: { pageId: 'pg_home', viewportWidth: 1280, selection: null, previewPath: '/' }
+      });
       await s.tab.waitForSelector('#live-session[data-frame-width="1280"]', { state: 'attached' });
       for (let i = 0; i < 100 && (await heading(s).catch(() => null)) !== 'Home'; i++) await wait(50);
       frame = await preview(s);
@@ -263,7 +296,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.isChecked('#follow')).toBe(true);
       await frame.waitForFunction(`window.innerWidth === 390`);
       await s.tab.uncheck('#follow');
-      s.host.send('host-to-relay', { type: 'presence:update', presence: { pageId: 'pg_about', viewportWidth: 1024, selection: null, previewPath: '/about/' } });
+      s.host.send('host-to-relay', {
+        type: 'presence:update',
+        presence: { pageId: 'pg_about', viewportWidth: 1024, selection: null, previewPath: '/about/' }
+      });
       await wait(400);
       expect(await (await preview(s)).textContent('h1')).toBe('Home');
       await s.tab.click('[data-viewport="tablet"]');
@@ -448,7 +484,9 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.textContent('#host-note')).toContain('once they’re back');
       await expect.poll(() => s.tab.textContent('#announce')).toContain('Other pages open once they’re back');
       // A jump to a place on the same page still moves there.
-      await frame.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div style="height:3000px"></div><a id="top-link" href="#">Top</a>')`);
+      await frame.evaluate(
+        `document.body.insertAdjacentHTML('beforeend', '<div style="height:3000px"></div><a id="top-link" href="#">Top</a>')`
+      );
       await frame.click('#top-link');
       await frame.waitForFunction(`location.hash === '' && location.href.endsWith('#')`);
       expect(await frame.evaluate('window.routed ?? 0')).toBe(0);
@@ -513,7 +551,13 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
   it('points at what the guest clicks, for the host alone, without the click doing anything else, and stops on Escape (#768)', async () => {
     // The editor's preview marks each element with where it is in the project (src/generator, idAttrs).
     const marked = `<!doctype html><html><head><title>Home</title></head><body style="margin:0"><h1>Home</h1><div style="height:1200px"></div><section data-so-ctx="page:pg_home|n_card" data-so-node="n_title" data-so-items="it%2C1,it_2"><a id="go" href="/about/" style="display:block;height:40px">About</a></section><div style="height:1200px"></div></body></html>`;
-    const s = await scene({ site: new Map([['/', marked], ['/about/', page('About', '<a id="notes" href="/notes.txt">Notes</a>')], ['/notes.txt', 'Plain notes']]) });
+    const s = await scene({
+      site: new Map([
+        ['/', marked],
+        ['/about/', page('About', '<a id="notes" href="/notes.txt">Notes</a>')],
+        ['/notes.txt', 'Plain notes']
+      ])
+    });
     try {
       const guestId = await ask(s);
       const frame = await admit(s, guestId);
@@ -524,9 +568,17 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
       await frame.click('#go');
       const pointed = await s.host.next('spotlight:pointed');
-      expect(pointed).toMatchObject({ guestId, spotlight: { previewPath: '/', target: { owner: { kind: 'page', id: 'pg_home' }, instancePath: ['n_card'], nodeId: 'n_title', itemPath: ['it,1', 'it_2'] } } });
+      expect(pointed).toMatchObject({
+        guestId,
+        spotlight: {
+          previewPath: '/',
+          target: { owner: { kind: 'page', id: 'pg_home' }, instancePath: ['n_card'], nodeId: 'n_title', itemPath: ['it,1', 'it_2'] }
+        }
+      });
       // The point is where the click landed, as shares of the whole page.
-      const expected = (await frame.evaluate(`(() => { const r = document.getElementById('go').getBoundingClientRect(); const d = document.documentElement; return { x: (r.left + r.width / 2 + scrollX) / d.scrollWidth, y: (r.top + r.height / 2 + scrollY) / d.scrollHeight }; })()`)) as { x: number; y: number };
+      const expected = (await frame.evaluate(
+        `(() => { const r = document.getElementById('go').getBoundingClientRect(); const d = document.documentElement; return { x: (r.left + r.width / 2 + scrollX) / d.scrollWidth, y: (r.top + r.height / 2 + scrollY) / d.scrollHeight }; })()`
+      )) as { x: number; y: number };
       expect(pointed.spotlight.x).toBeCloseTo(expected.x, 2);
       expect(pointed.spotlight.y).toBeCloseTo(expected.y, 2);
       // One click: the link was not followed, and pointing is over.
@@ -584,9 +636,12 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await admit(s, guestId);
       expect(await s.tab.isVisible('#copy-invite')).toBe(false);
       // Every message is kept: a later one may replace it in the page before it is read.
-      await s.tab.evaluate(`window.said = []; new MutationObserver(() => window.said.push(document.getElementById('announce').textContent)).observe(document.getElementById('announce'), { childList: true })`);
+      await s.tab.evaluate(
+        `window.said = []; new MutationObserver(() => window.said.push(document.getElementById('announce').textContent)).observe(document.getElementById('announce'), { childList: true })`
+      );
       const said = () => s.tab.evaluate<string>(`window.said.join('\\n')`);
-      const setRole = (role: 'viewer' | 'copy-editor' | 'collaborator') => s.host.send('host-to-relay', { type: 'guest:set-role', guestId, role });
+      const setRole = (role: 'viewer' | 'copy-editor' | 'collaborator') =>
+        s.host.send('host-to-relay', { type: 'guest:set-role', guestId, role });
 
       setRole('copy-editor');
       await expect.poll(() => s.tab.textContent('#role')).toBe('Copy editor');
@@ -606,7 +661,9 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await expect.poll(() => s.tab.textContent('#role')).toBe('Collaborator');
       expect(await s.tab.textContent('#site-role')).toBe('Collaborator');
       expect(await s.tab.textContent('#panel-role')).toMatch(/^You’re a collaborator/);
-      expect(await s.tab.textContent('#handoff-text')).toContain('choose Join live session and paste this invite link to edit the site with the host');
+      expect(await s.tab.textContent('#handoff-text')).toContain(
+        'choose Join live session and paste this invite link to edit the site with the host'
+      );
       expect(await s.tab.textContent('#handoff-text')).toContain('makes you a collaborator');
       await expect.poll(said).toContain('You can now edit this site with the host');
       await expect.poll(said).toContain('as a collaborator, and can edit it with the host');
@@ -677,7 +734,9 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const s = await scene();
     try {
       await s.tab.setViewportSize({ width: 390, height: 800 });
-      await s.tab.evaluate(`window.said = []; new MutationObserver(() => window.said.push(document.getElementById('announce').textContent)).observe(document.getElementById('announce'), { childList: true })`);
+      await s.tab.evaluate(
+        `window.said = []; new MutationObserver(() => window.said.push(document.getElementById('announce').textContent)).observe(document.getElementById('announce'), { childList: true })`
+      );
       const guestId = await ask(s);
       await admit(s, guestId, 'copy-editor');
       expect(await s.tab.textContent('#role')).toBe('Copy editor');
@@ -694,13 +753,26 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const s = await scene();
     try {
       const guestId = await ask(s);
-      const note = (id: string, text: string) => ({ id, text, authorName: 'Bo', authorRole: 'collaborator', createdAt: Date.now() - 120_000, pageId: 'p_home', target: null, resolved: false });
-      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const note = (id: string, text: string) => ({
+        id,
+        text,
+        authorName: 'Bo',
+        authorRole: 'collaborator',
+        createdAt: Date.now() - 120_000,
+        pageId: 'p_home',
+        target: null,
+        resolved: false
+      });
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
       let frame = await admit(s, guestId);
       // Let in, the viewer reads the notes once.
       const list = await s.host.next('rpc:request');
       expect(list).toMatchObject({ guestId, method: 'notes.list', args: [] });
-      answer(list.requestId, 'notes.list', { notes: [note('n1', '<b>Check</b> the price'), { ...note('n2', 'Done already'), resolved: true }], guestNotes: true });
+      answer(list.requestId, 'notes.list', {
+        notes: [note('n1', '<b>Check</b> the price'), { ...note('n2', 'Done already'), resolved: true }],
+        guestNotes: true
+      });
       await s.tab.waitForSelector('#notes-count:not([hidden])');
       expect(await s.tab.textContent('#notes-count')).toBe('1');
       await s.tab.click('#notes-button');
@@ -708,7 +780,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       // Opening the panel reads the notes again, so it never shows what an earlier read missed.
       const opened = await s.host.next('rpc:request');
       expect(opened.method).toBe('notes.list');
-      answer(opened.requestId, 'notes.list', { notes: [note('n1', '<b>Check</b> the price'), { ...note('n2', 'Done already'), resolved: true }], guestNotes: true });
+      answer(opened.requestId, 'notes.list', {
+        notes: [note('n1', '<b>Check</b> the price'), { ...note('n2', 'Done already'), resolved: true }],
+        guestNotes: true
+      });
       // Other people's words are shown as they wrote them, never as markup; only open notes are listed.
       expect(await s.tab.locator('#note-list li').count()).toBe(1);
       expect(await s.tab.textContent('#note-list .note-text')).toBe('<b>Check</b> the price');
@@ -735,7 +810,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await poll(async () => (await s.tab.inputValue('#note-text')) === '', 'the note sent');
       const again = await s.host.next('rpc:request');
       expect(again.method).toBe('notes.list');
-      answer(again.requestId, 'notes.list', { notes: [note('n3', 'Swap this hero photo'), note('n1', '<b>Check</b> the price')], guestNotes: true });
+      answer(again.requestId, 'notes.list', {
+        notes: [note('n3', 'Swap this hero photo'), note('n1', '<b>Check</b> the price')],
+        guestNotes: true
+      });
       await poll(async () => (await s.tab.locator('#note-list li').count()) === 2, 'the notes read again');
 
       // The host could not say the note was kept (the disk failed as it finished): the guest is told it may have been.
@@ -743,12 +821,25 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('#note-send');
       const unsure = await s.host.next('rpc:request');
       expect(unsure.method).toBe('notes.add');
-      s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId: unsure.requestId, method: 'notes.add', ok: false, error: { code: 'UNAVAILABLE', message: 'The project’s notes could not be saved.', recoverable: true } });
-      await poll(async () => !!(await s.tab.textContent('#note-error'))?.includes('may have been sent'), 'the guest told the note may have been sent');
+      s.host.send('host-to-relay', {
+        type: 'rpc:response',
+        guestId,
+        requestId: unsure.requestId,
+        method: 'notes.add',
+        ok: false,
+        error: { code: 'UNAVAILABLE', message: 'The project’s notes could not be saved.', recoverable: true }
+      });
+      await poll(
+        async () => !!(await s.tab.textContent('#note-error'))?.includes('may have been sent'),
+        'the guest told the note may have been sent'
+      );
       expect(await s.tab.inputValue('#note-text')).toBe('Second note');
       const look = await s.host.next('rpc:request');
       expect(look.method).toBe('notes.list');
-      answer(look.requestId, 'notes.list', { notes: [note('n3', 'Swap this hero photo'), note('n1', '<b>Check</b> the price')], guestNotes: true });
+      answer(look.requestId, 'notes.list', {
+        notes: [note('n3', 'Swap this hero photo'), note('n1', '<b>Check</b> the price')],
+        guestNotes: true
+      });
       await s.tab.fill('#note-text', '');
 
       // Too long a note is never sent.
@@ -768,10 +859,20 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       s.host.send('host-to-relay', { type: 'rpc:event', event: 'notes:changed', payload: { kind: 'notes' } });
       const busy = await s.host.next('rpc:request');
       expect(busy.method).toBe('notes.list');
-      s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId: busy.requestId, method: 'notes.list', ok: false, error: { code: 'BUSY', message: 'Too many requests for the notes. Try again shortly.', recoverable: true } });
+      s.host.send('host-to-relay', {
+        type: 'rpc:response',
+        guestId,
+        requestId: busy.requestId,
+        method: 'notes.list',
+        ok: false,
+        error: { code: 'BUSY', message: 'Too many requests for the notes. Try again shortly.', recoverable: true }
+      });
       const retried = await s.host.next('rpc:request');
       expect(retried.method).toBe('notes.list');
-      answer(retried.requestId, 'notes.list', { notes: [note('n3', 'Swap this hero photo'), note('n4', 'Brighter photo')], guestNotes: false });
+      answer(retried.requestId, 'notes.list', {
+        notes: [note('n3', 'Swap this hero photo'), note('n4', 'Brighter photo')],
+        guestNotes: false
+      });
       await poll(async () => (await s.tab.locator('#note-list li').count()) === 2, 'the notes read again after a refusal');
       await s.tab.keyboard.press('Escape');
       expect(await s.tab.isVisible('#notes')).toBe(false);
@@ -783,14 +884,34 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
   it('names where each note is and its width, keeps resolved notes folded away, and pins a note to what the guest clicks (#2188)', async () => {
     const marked = (title: string, ctx: string) =>
       `<!doctype html><html><head><title>${title}</title></head><body style="margin:0"><h1>${title}</h1><nav><a href="/">Home</a> <a id="to-about" href="/about/">About</a></nav><section data-so-ctx="${ctx}" data-so-node="n_title"><a id="go" href="/elsewhere/" style="display:block;height:40px">Section</a></section><div data-so-ctx="template:tp_post" data-so-node="n_body"><p id="tpl">A collection’s layout</p></div></body></html>`;
-    const s = await scene({ site: new Map([['/', marked('Home', 'page:pg_home|n_card')], ['/about/', marked('About', 'page:pg_about|n_card')]]) });
+    const s = await scene({
+      site: new Map([
+        ['/', marked('Home', 'page:pg_home|n_card')],
+        ['/about/', marked('About', 'page:pg_about|n_card')]
+      ])
+    });
     try {
       const guestId = await ask(s);
-      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
-      const note = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, text, authorName: 'Bo', authorRole: 'viewer', createdAt: Date.now() - 120_000, pageId: 'pg_home', target: null, resolved: false, ...extra });
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const note = (id: string, text: string, extra: Record<string, unknown> = {}) => ({
+        id,
+        text,
+        authorName: 'Bo',
+        authorRole: 'viewer',
+        createdAt: Date.now() - 120_000,
+        pageId: 'pg_home',
+        target: null,
+        resolved: false,
+        ...extra
+      });
       const hero = { owner: { kind: 'page', id: 'pg_home' }, instancePath: ['n_card'], nodeId: 'n_title' };
       const listed = (resolved: boolean) => ({
-        notes: [note('n1', 'Too tight', { target: hero, viewportWidth: 390 }), note('n2', 'Brighter photo', { resolved: true, viewportWidth: 1000 }), note('n3', 'Fix the price', { resolved })],
+        notes: [
+          note('n1', 'Too tight', { target: hero, viewportWidth: 390 }),
+          note('n2', 'Brighter photo', { resolved: true, viewportWidth: 1000 }),
+          note('n3', 'Fix the price', { resolved })
+        ],
         guestNotes: true,
         places: { n1: 'Hero on Home', n2: 'Home', n3: '<b>About</b>' }
       });
@@ -802,7 +923,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(false));
       await poll(async () => (await s.tab.locator('#note-list li').count()) === 2, 'the open notes');
       // Each note says where it is, as the host's project names it, and at what width it was written: as text.
-      expect(await s.tab.locator('#note-list .note-place').allTextContents()).toEqual(['On Hero on Home · Mobile, 390 px', 'On <b>About</b>']);
+      expect(await s.tab.locator('#note-list .note-place').allTextContents()).toEqual([
+        'On Hero on Home · Mobile, 390 px',
+        'On <b>About</b>'
+      ]);
       expect(await s.tab.locator('#note-list b').count()).toBe(0);
       // Resolved notes are kept, folded away, rather than vanishing.
       expect(await s.tab.isVisible('#notes-done')).toBe(true);
@@ -844,7 +968,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.waitForSelector('#note-pinned:not([hidden])');
       await s.tab.click('#note-send');
       const add = await s.host.next('rpc:request');
-      expect(add).toMatchObject({ method: 'notes.add', args: [{ text: 'Make this bigger', previewPath: '/', target: hero, viewportWidth: 390 }] });
+      expect(add).toMatchObject({
+        method: 'notes.add',
+        args: [{ text: 'Make this bigger', previewPath: '/', target: hero, viewportWidth: 390 }]
+      });
       answer(add.requestId, 'notes.add', { kept: true });
       await poll(async () => (await s.tab.inputValue('#note-text')) === '', 'the note sent');
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
@@ -882,7 +1009,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('#note-pin');
       await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
       await frame.click('#go');
-      await poll(async () => !!(await s.tab.textContent('#note-error'))?.includes('This note is for /'), 'the guest told the note is for Home');
+      await poll(
+        async () => !!(await s.tab.textContent('#note-error'))?.includes('This note is for /'),
+        'the guest told the note is for Home'
+      );
       expect(await s.tab.isVisible('#note-pinned')).toBe(false);
       // Emptied, the note is for the page shown, and a pin there is taken, with the page it was made on.
       await s.tab.fill('#note-text', '');
@@ -903,7 +1033,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const s = await scene({ site: routedSite() });
     try {
       const guestId = await ask(s);
-      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
       const frame = await admit(s, guestId);
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true, places: {} });
       await s.tab.uncheck('#follow');
@@ -928,7 +1059,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const s = await scene({ site: routedSite(), init: HOLD_BRIDGE_POLL });
     try {
       const guestId = await ask(s);
-      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
       const frame = await admit(s, guestId);
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true });
       await s.tab.uncheck('#follow');
@@ -959,7 +1091,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(kept).toMatchObject({ method: 'notes.add', args: [{ text: 'Bigger logo', previewPath: '/about/' }] });
       answer(kept.requestId, 'notes.add', { kept: true });
       // The next note is for Home, where the router went meanwhile.
-      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/)', 'the next note on the home page');
+      await poll(
+        async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/)',
+        'the next note on the home page'
+      );
     } finally {
       await s.done();
     }
@@ -971,7 +1106,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const s = await scene({ site: routedSite(), init: `${HOLD_BRIDGE_POLL}\n${HIDE_NAVIGATION_API}` });
     try {
       const guestId = await ask(s);
-      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
       const frame = await admit(s, guestId);
       expect(await frame.evaluate(`window.navigation === undefined`)).toBe(true);
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true });
@@ -985,14 +1121,21 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true });
       await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/about/)', 'the note on About');
       await s.tab.click('#note-send');
-      expect(await s.host.next('rpc:request')).toMatchObject({ guestId, method: 'notes.add', args: [{ text: 'Shorter heading', previewPath: '/about/' }] });
+      expect(await s.host.next('rpc:request')).toMatchObject({
+        guestId,
+        method: 'notes.add',
+        args: [{ text: 'Shorter heading', previewPath: '/about/' }]
+      });
     } finally {
       await s.done();
     }
   });
   it('waits for the frame’s own answer before a note can be begun, and asks again when a new page replaces it (#1497)', async () => {
     // Home's bridge never hears the viewer's ask; About's records each ask it hears, and answers as usual.
-    const site: Site = new Map([['/', page('Home')], ['/about/', page('About')]]);
+    const site: Site = new Map([
+      ['/', page('Home')],
+      ['/about/', page('About')]
+    ]);
     const asks = `if (location.hostname.startsWith('p-')) {
       window.__asks = [];
       window.addEventListener('message', (event) => {
@@ -1004,7 +1147,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const s = await scene({ site, init: `${HOLD_BRIDGE_POLL}\n${asks}` });
     try {
       const guestId = await ask(s);
-      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const answer = (requestId: string, method: string, result: unknown) =>
+        s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
       const frame = await admit(s, guestId);
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true });
       await s.tab.uncheck('#follow');
@@ -1012,7 +1156,9 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true });
       // Until the frame answers, the note has no page and cannot be begun, whatever else the frame says meanwhile.
       const viewerOrigin = origin;
-      await frame.evaluate(`parent.postMessage({ type: 'siteorigin-live:ready', path: '/' }, ${JSON.stringify(viewerOrigin)}); parent.postMessage({ type: 'siteorigin-live:ready', path: '/', id: 9999 }, ${JSON.stringify(viewerOrigin)})`);
+      await frame.evaluate(
+        `parent.postMessage({ type: 'siteorigin-live:ready', path: '/' }, ${JSON.stringify(viewerOrigin)}); parent.postMessage({ type: 'siteorigin-live:ready', path: '/', id: 9999 }, ${JSON.stringify(viewerOrigin)})`
+      );
       await wait(150);
       expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page');
       expect(await s.tab.getAttribute('#note-text', 'readonly')).not.toBeNull();
@@ -1032,7 +1178,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/about/)', 'the note on About');
       await s.tab.fill('#note-text', 'Shorter heading');
       await s.tab.click('#note-send');
-      expect(await s.host.next('rpc:request')).toMatchObject({ method: 'notes.add', args: [{ text: 'Shorter heading', previewPath: '/about/' }] });
+      expect(await s.host.next('rpc:request')).toMatchObject({
+        method: 'notes.add',
+        args: [{ text: 'Shorter heading', previewPath: '/about/' }]
+      });
     } finally {
       await s.done();
     }
@@ -1056,7 +1205,10 @@ function routedSite(): Site {
       setTimeout(() => go(link.getAttribute('href')), 60);
     });
   </script>`;
-  return new Map([['/', page('Home', router)], ['/about/', page('About', router)]]);
+  return new Map([
+    ['/', page('Home', router)],
+    ['/about/', page('About', router)]
+  ]);
 }
 
 /** In the preview's frame, the bridge's half-second look at its address never runs. */

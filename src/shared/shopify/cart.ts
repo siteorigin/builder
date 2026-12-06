@@ -111,7 +111,8 @@ export type CartCommand =
   | { type: 'buyer'; buyerIdentity: { countryCode?: string } }
   | { type: 'checkout' };
 
-const isQuantity = (q: unknown, least: number): q is number => typeof q === 'number' && Number.isInteger(q) && q >= least && q <= MAX_QUANTITY;
+const isQuantity = (q: unknown, least: number): q is number =>
+  typeof q === 'number' && Number.isInteger(q) && q >= least && q <= MAX_QUANTITY;
 const isList = (v: unknown): v is unknown[] => Array.isArray(v) && v.length > 0 && v.length <= MAX_LINES;
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const hasOnly = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).every((k) => keys.includes(k));
@@ -128,18 +129,34 @@ export function parseCartCommand(input: unknown): CartCommand | null {
       return hasOnly(input, ['type']) ? { type: input.type } : null;
     case 'add': {
       if (!hasOnly(input, ['type', 'lines']) || !isList(input.lines)) return null;
-      const lines = input.lines.map((l) => (isRecord(l) && hasOnly(l, ['merchandiseId', 'quantity']) && isShopifyGid(l.merchandiseId, 'ProductVariant') && isQuantity(l.quantity, 1) ? { merchandiseId: l.merchandiseId, quantity: l.quantity } : null));
+      const lines = input.lines.map((l) =>
+        isRecord(l) &&
+        hasOnly(l, ['merchandiseId', 'quantity']) &&
+        isShopifyGid(l.merchandiseId, 'ProductVariant') &&
+        isQuantity(l.quantity, 1)
+          ? { merchandiseId: l.merchandiseId, quantity: l.quantity }
+          : null
+      );
       return lines.every((l) => l) ? { type: 'add', lines: lines as Array<{ merchandiseId: string; quantity: number }> } : null;
     }
     case 'update': {
       if (!hasOnly(input, ['type', 'lines']) || !isList(input.lines)) return null;
-      const lines = input.lines.map((l) => (isRecord(l) && hasOnly(l, ['id', 'quantity']) && isShopifyGid(l.id, 'CartLine') && isQuantity(l.quantity, 0) ? { id: l.id, quantity: l.quantity } : null));
+      const lines = input.lines.map((l) =>
+        isRecord(l) && hasOnly(l, ['id', 'quantity']) && isShopifyGid(l.id, 'CartLine') && isQuantity(l.quantity, 0)
+          ? { id: l.id, quantity: l.quantity }
+          : null
+      );
       return lines.every((l) => l) ? { type: 'update', lines: lines as Array<{ id: string; quantity: number }> } : null;
     }
     case 'remove':
-      return hasOnly(input, ['type', 'lineIds']) && isList(input.lineIds) && input.lineIds.every((id) => isShopifyGid(id, 'CartLine')) ? { type: 'remove', lineIds: input.lineIds as string[] } : null;
+      return hasOnly(input, ['type', 'lineIds']) && isList(input.lineIds) && input.lineIds.every((id) => isShopifyGid(id, 'CartLine'))
+        ? { type: 'remove', lineIds: input.lineIds as string[] }
+        : null;
     case 'discounts':
-      return hasOnly(input, ['type', 'codes']) && Array.isArray(input.codes) && input.codes.length <= MAX_CODES && input.codes.every((c) => typeof c === 'string' && c.trim() && c.length <= MAX_CODE)
+      return hasOnly(input, ['type', 'codes']) &&
+        Array.isArray(input.codes) &&
+        input.codes.length <= MAX_CODES &&
+        input.codes.every((c) => typeof c === 'string' && c.trim() && c.length <= MAX_CODE)
         ? { type: 'discounts', codes: (input.codes as string[]).map((c) => c.trim()) }
         : null;
     case 'buyer': {
@@ -182,12 +199,20 @@ const MAX_LINE_PAGES = 20;
 const CART_GID = /gid(?::|%3A)(?:\/|%2F){2}shopify(?:\/|%2F)Cart(?:\/|%2F)[^\s"'<>]*/gi;
 
 /** Shopify's words, without a cart ID in them, cut to a length a buyer reads. */
-const safeText = (text: unknown): string => (typeof text === 'string' ? text.replace(CART_GID, '').replace(/\s+/g, ' ').trim().slice(0, 300) : '');
+const safeText = (text: unknown): string =>
+  typeof text === 'string' ? text.replace(CART_GID, '').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
 
 /** What Shopify said, safe to show, each naming the line it targets when that is one of `lines` (the answer's own). */
-function messages(list: ReadonlyArray<{ code?: string | null; message?: unknown; target?: unknown }>, lines: CartLineView[] = []): CartMessage[] {
+function messages(
+  list: ReadonlyArray<{ code?: string | null; message?: unknown; target?: unknown }>,
+  lines: CartLineView[] = []
+): CartMessage[] {
   return list
-    .map((m) => ({ code: typeof m.code === 'string' ? m.code : null, message: safeText(m.message), ...(isShopifyGid(m.target, 'CartLine') && lines.some((l) => l.id === m.target) ? { target: m.target } : {}) }))
+    .map((m) => ({
+      code: typeof m.code === 'string' ? m.code : null,
+      message: safeText(m.message),
+      ...(isShopifyGid(m.target, 'CartLine') && lines.some((l) => l.id === m.target) ? { target: m.target } : {})
+    }))
     .filter((m) => m.message);
 }
 
@@ -243,7 +268,12 @@ function hostName(host: string | null | undefined): string | null {
  * them straight back to it. Shopify's way for a store with a website of its own is a checkout subdomain set as the
  * primary domain (checkout.example.com), which is followed. A demo store's checkout is never one to send a buyer to.
  */
-export function checkoutDestination(url: string, connection: Pick<ShopifyConnection, 'mode' | 'shopDomain'>, primaryDomain: string | null, siteHost?: string | null): string | null {
+export function checkoutDestination(
+  url: string,
+  connection: Pick<ShopifyConnection, 'mode' | 'shopDomain'>,
+  primaryDomain: string | null,
+  siteHost?: string | null
+): string | null {
   if (connection.mode !== 'live') return null;
   let u: URL;
   try {
@@ -380,7 +410,11 @@ export function cartService(client: StorefrontClient, ids: CartIdStore, opts: Ca
           ids.clear();
           return none(true);
         }
-        return { ...none(), cart: await whole(cart, signal), checkoutUrl: checkoutDestination(checkout.url, opts.connection, checkout.primaryDomain, opts.siteHost) };
+        return {
+          ...none(),
+          cart: await whole(cart, signal),
+          checkoutUrl: checkoutDestination(checkout.url, opts.connection, checkout.primaryDomain, opts.siteHost)
+        };
       }
     }
   };
@@ -394,7 +428,19 @@ export type CartRunner = (command: CartCommand, signal?: AbortSignal) => Promise
 
 /** What the buyer is told, last thing first: each kind is a piece of the website's visitor text. */
 export type CartNotice =
-  | { kind: 'added' | 'updated' | 'removed' | 'expired' | 'failed' | 'unconfirmed' | 'incomplete' | 'checkout-failed' | 'demo-checkout' | 'preview-checkout' }
+  | {
+      kind:
+        | 'added'
+        | 'updated'
+        | 'removed'
+        | 'expired'
+        | 'failed'
+        | 'unconfirmed'
+        | 'incomplete'
+        | 'checkout-failed'
+        | 'demo-checkout'
+        | 'preview-checkout';
+    }
   | { kind: 'refused' | 'warning'; messages: string[] }
   | { kind: 'discount-applied'; codes: string[] }
   | { kind: 'discount-refused'; codes: string[] }
@@ -424,7 +470,11 @@ export interface CartState {
 /** How a change the buyer asked for came out. */
 export type CartOutcome =
   | { ok: true; warnings: string[] }
-  | { ok: false; reason: 'refused' | 'unconfirmed' | 'failed' | 'expired' | 'invalid' | 'checking-out' | 'demo' | 'preview'; messages: string[] };
+  | {
+      ok: false;
+      reason: 'refused' | 'unconfirmed' | 'failed' | 'expired' | 'invalid' | 'checking-out' | 'demo' | 'preview';
+      messages: string[];
+    };
 
 /** How checkout goes: to Shopify's, a demo store's simulated one, or none in the editor's preview. */
 export type CheckoutMode = 'live' | 'demo' | 'preview';
@@ -450,10 +500,12 @@ export interface CartControllerOptions {
 }
 
 /** A failure that leaves it unknown whether Shopify made the change: the request may have arrived. */
-export const isUnconfirmed = (e: unknown): boolean => e instanceof StorefrontError && (e.kind === 'timeout' || e.kind === 'network' || e.kind === 'server' || e.kind === 'invalid-response');
+export const isUnconfirmed = (e: unknown): boolean =>
+  e instanceof StorefrontError && (e.kind === 'timeout' || e.kind === 'network' || e.kind === 'server' || e.kind === 'invalid-response');
 
 /** How many of a variant the cart holds, over every line of it. */
-const held = (cart: CartView | null, merchandiseId: string) => (cart ? cart.lines.filter((l) => l.merchandiseId === merchandiseId).reduce((n, l) => n + l.quantity, 0) : 0);
+const held = (cart: CartView | null, merchandiseId: string) =>
+  cart ? cart.lines.filter((l) => l.merchandiseId === merchandiseId).reduce((n, l) => n + l.quantity, 0) : 0;
 const lineOf = (cart: CartView | null, id: string) => cart?.lines.find((l) => l.id === id) ?? null;
 
 /**
@@ -468,7 +520,6 @@ const shownInCart = (w: CartMessage, cart: CartView | null, adding: string[]): b
 
 /** The warning Shopify gives a line it doesn't sell where the buyer is: the line is not sold in the cart's country. */
 const NOT_SOLD_HERE = 'PRODUCT_UNAVAILABLE_IN_BUYER_LOCATION';
-
 
 /** Whether a cart holds something to buy: a line Shopify kept at none is not one. */
 const buyable = (cart: CartView | null): boolean => !!cart && cart.lines.some((l) => l.quantity > 0);
@@ -575,7 +626,10 @@ export function cartController(opts: CartControllerOptions) {
   }
 
   /** A change that did not happen; the buyer is told, unless it was never one to send (`invalid`). */
-  const failed = (reason: 'failed' | 'unconfirmed' | 'invalid', notice: 'failed' | 'unconfirmed' | 'checkout-failed' | 'incomplete' = reason === 'unconfirmed' ? 'unconfirmed' : 'failed'): CartOutcome => {
+  const failed = (
+    reason: 'failed' | 'unconfirmed' | 'invalid',
+    notice: 'failed' | 'unconfirmed' | 'checkout-failed' | 'incomplete' = reason === 'unconfirmed' ? 'unconfirmed' : 'failed'
+  ): CartOutcome => {
     if (reason !== 'invalid') set({ notice: { kind: notice } });
     return { ok: false, reason, messages: [] };
   };
@@ -586,7 +640,12 @@ export function cartController(opts: CartControllerOptions) {
    * more when the reading shows it was not, for a change that cannot add twice. Only a whole cart shows that: a line
    * on a page that could not be read is not a line taken out. A cart found gone took the change with it.
    */
-  async function send(command: CartCommand, done: CartNotice, landed: (cart: CartView | null) => boolean, again: boolean): Promise<CartOutcome> {
+  async function send(
+    command: CartCommand,
+    done: CartNotice,
+    landed: (cart: CartView | null) => boolean,
+    again: boolean
+  ): Promise<CartOutcome> {
     for (let attempt = 0; ; attempt++) {
       let r: CartResponse;
       try {
@@ -612,7 +671,11 @@ export function cartController(opts: CartControllerOptions) {
       const warnings = r.warnings.filter((w) => !shownInCart(w, r.cart, adding)).map((w) => w.message);
       // A line Shopify says it doesn't sell where the buyer is reads as not sold in the cart's country, not sold out.
       const here = r.cart?.countryCode;
-      const notSold = here ? r.warnings.filter((w) => w.code === NOT_SOLD_HERE && w.target && lineOf(r.cart, w.target)?.quantity === 0).map((w) => [w.target!, here] as const) : [];
+      const notSold = here
+        ? r.warnings
+            .filter((w) => w.code === NOT_SOLD_HERE && w.target && lineOf(r.cart, w.target)?.quantity === 0)
+            .map((w) => [w.target!, here] as const)
+        : [];
       if (r.userErrors.length) {
         const refused = r.userErrors.map((u) => u.message);
         take(r, { kind: 'refused', messages: refused });
@@ -632,7 +695,12 @@ export function cartController(opts: CartControllerOptions) {
       if (q === null || !lineOf(state.cart, id)) return failed('invalid');
       const target = Math.min(MAX_QUANTITY, Math.max(0, q));
       if (target === 0) return send({ type: 'remove', lineIds: [id] }, { kind: 'removed' }, (cart) => !lineOf(cart, id), true);
-      return send({ type: 'update', lines: [{ id, quantity: target }] }, { kind: 'updated' }, (cart) => lineOf(cart, id)?.quantity === target, true);
+      return send(
+        { type: 'update', lines: [{ id, quantity: target }] },
+        { kind: 'updated' },
+        (cart) => lineOf(cart, id)?.quantity === target,
+        true
+      );
     });
   }
 
@@ -647,13 +715,24 @@ export function cartController(opts: CartControllerOptions) {
       if (!state.cart) return failed('invalid');
       const wanted = next(state.cart.discountCodes.map((d) => d.code));
       if (!wanted) return failed('invalid');
-      const outcome = await send({ type: 'discounts', codes: wanted }, { kind: 'updated' }, (cart) => !!cart && sameCodes(wanted, cart.discountCodes.map((d) => d.code)), true);
+      const outcome = await send(
+        { type: 'discounts', codes: wanted },
+        { kind: 'updated' },
+        (cart) =>
+          !!cart &&
+          sameCodes(
+            wanted,
+            cart.discountCodes.map((d) => d.code)
+          ),
+        true
+      );
       if (!outcome.ok || !wanted.length) return outcome;
       // Each code the buyer gave, as Shopify says of it: a code it does not list, or lists as not applicable, did not apply.
       const listed = state.cart?.discountCodes ?? [];
       const applies = (c: string) => listed.some((d) => d.code.toLowerCase() === c.toLowerCase() && d.applicable);
       const refused = wanted.filter((c) => !applies(c));
-      if (state.notice?.kind === 'updated') set({ notice: refused.length ? { kind: 'discount-refused', codes: refused } : { kind: 'discount-applied', codes: wanted } });
+      if (state.notice?.kind === 'updated')
+        set({ notice: refused.length ? { kind: 'discount-refused', codes: refused } : { kind: 'discount-applied', codes: wanted } });
       return refused.length ? { ok: false, reason: 'refused', messages: outcome.warnings } : outcome;
     });
   }
@@ -679,9 +758,11 @@ export function cartController(opts: CartControllerOptions) {
     }, true);
     waiting = { reading, at: queued };
     // A reading that never ran (its turn failed) is not one to join.
-    reading.finally(() => {
-      if (waiting?.reading === reading) waiting = null;
-    }).catch(() => {});
+    reading
+      .finally(() => {
+        if (waiting?.reading === reading) waiting = null;
+      })
+      .catch(() => {});
     return reading;
   }
 
@@ -715,7 +796,12 @@ export function cartController(opts: CartControllerOptions) {
         // page of lines, there is nothing to compare with, so an answer that never came is never taken for the add made.
         const before = state.ready && !state.stale && (!state.cart || state.cart.complete) ? held(state.cart, merchandiseId) : null;
         // Never sent twice: a reading that shows it missing may come before the change itself lands.
-        return send({ type: 'add', lines: [{ merchandiseId, quantity }] }, { kind: 'added' }, (cart) => before !== null && held(cart, merchandiseId) >= before + quantity, false);
+        return send(
+          { type: 'add', lines: [{ merchandiseId, quantity }] },
+          { kind: 'added' },
+          (cart) => before !== null && held(cart, merchandiseId) >= before + quantity,
+          false
+        );
       });
     },
 
@@ -765,7 +851,12 @@ export function cartController(opts: CartControllerOptions) {
       if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
       return queue(async () => {
         if (!state.cart) return failed('invalid');
-        return send(command, { kind: 'updated' }, (cart) => identity.countryCode === undefined || cart?.countryCode === identity.countryCode, true);
+        return send(
+          command,
+          { kind: 'updated' },
+          (cart) => identity.countryCode === undefined || cart?.countryCode === identity.countryCode,
+          true
+        );
       });
     },
 
@@ -804,7 +895,10 @@ export function cartController(opts: CartControllerOptions) {
         if (state.cart?.countryCode !== countryCode) return failed('failed');
         moved?.();
         const { zeroed, ...changes } = marketCartChanges(before, state.cart);
-        set({ notice: { kind: 'market', ...changes, messages: outcome.warnings }, unsold: { ...state.unsold, ...Object.fromEntries(zeroed.map((id) => [id, countryCode])) } });
+        set({
+          notice: { kind: 'market', ...changes, messages: outcome.warnings },
+          unsold: { ...state.unsold, ...Object.fromEntries(zeroed.map((id) => [id, countryCode])) }
+        });
         return outcome;
       });
     },

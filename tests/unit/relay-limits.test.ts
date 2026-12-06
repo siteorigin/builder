@@ -15,7 +15,12 @@ afterAll(() => relay?.dispose());
 /** A guest call whose JSON text is exactly `bytes` long. */
 function callOfSize(bytes: number, filler = 'x'): string {
   const empty = JSON.stringify({ type: 'rpc:request', requestId: 'big', method: 'project.snapshot', args: [''] });
-  return JSON.stringify({ type: 'rpc:request', requestId: 'big', method: 'project.snapshot', args: [filler.repeat((bytes - empty.length) / new TextEncoder().encode(filler).length)] });
+  return JSON.stringify({
+    type: 'rpc:request',
+    requestId: 'big',
+    method: 'project.snapshot',
+    args: [filler.repeat((bytes - empty.length) / new TextEncoder().encode(filler).length)]
+  });
 }
 
 describe('the guest cap', () => {
@@ -179,7 +184,12 @@ describe('room creation', () => {
   });
 
   it('opens no rooms without a signing key of at least 32 characters', async () => {
-    for (const [key, status] of [['too-short', 503], ['k'.repeat(31), 503], [` ${'k'.repeat(31)} `, 503], ['k'.repeat(32), 101]] as const) {
+    for (const [key, status] of [
+      ['too-short', 503],
+      ['k'.repeat(31), 503],
+      [` ${'k'.repeat(31)} `, 503],
+      ['k'.repeat(32), 101]
+    ] as const) {
       const configured = await startRelay({ SESSION_SIGNING_KEY: key });
       try {
         const response = await configured.fetch('/ws/host', { headers: { upgrade: 'websocket', 'cf-connecting-ip': '198.51.100.1' } });

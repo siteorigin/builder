@@ -52,7 +52,12 @@ export const archiveStamp = (st: Pick<BigIntStats, 'dev' | 'ino' | 'size' | 'mti
  * A regular file at `base`/`segments` inside `realRoot` (the chosen folder's real path), with its stamp (fileStamp), or
  * null. Nothing is opened.
  */
-export async function containedFile(realRoot: string, base: string, segments: string[], maxBytes: number): Promise<{ path: string; stamp: string } | null> {
+export async function containedFile(
+  realRoot: string,
+  base: string,
+  segments: string[],
+  maxBytes: number
+): Promise<{ path: string; stamp: string } | null> {
   const path = join(base, ...segments);
   try {
     const st = await fs.lstat(path, { bigint: true });
@@ -81,7 +86,13 @@ export async function oversizeFile(realRoot: string, base: string, segments: str
  * very file the folder holds at that path (so one swapped for a link meanwhile is refused). With `stamp`, only the
  * file it was stamped as (containedFile), before and after it is read: one replaced or written to since is refused.
  */
-export async function readContained(realRoot: string, path: string, maxBytes: number, stamp?: string, onBytes?: (read: number, size: number) => void): Promise<Buffer> {
+export async function readContained(
+  realRoot: string,
+  path: string,
+  maxBytes: number,
+  stamp?: string,
+  onBytes?: (read: number, size: number) => void
+): Promise<Buffer> {
   const { handle, stat: st } = await openRegularFile(path);
   const changed = async () => stamp !== undefined && fileStamp(await handle.stat({ bigint: true })) !== stamp;
   try {

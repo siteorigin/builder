@@ -35,7 +35,10 @@ const SECTION = 'n_section01';
 function blank(): { s: ProjectState; owner: OwnerRef } {
   const s = createStarterState('blank', 'Test Studio', false);
   const owner: OwnerRef = { kind: 'page', id: s.site.homePageId };
-  return { s: applyOperations(s, [{ type: 'node.insert', newNodeId: SECTION, owner, parentId: null, componentId: 'layout.section' }]).state, owner };
+  return {
+    s: applyOperations(s, [{ type: 'node.insert', newNodeId: SECTION, owner, parentId: null, componentId: 'layout.section' }]).state,
+    owner
+  };
 }
 
 /** Inserts into the Section's content and gives back the state and the inserted node's ID. */
@@ -60,7 +63,13 @@ describe('inserting a badge', () => {
     expect(icon).toMatchObject({ kind: 'icon', icon: 'calendar' });
     // Decorative beside its label: no accessible name of its own.
     expect((icon as IconNode).ariaLabel).toBeUndefined();
-    expect(label).toMatchObject({ kind: 'text', tag: 'span', text: 'Now booking', name: 'Label', styles: { base: { textStyle: { token: 'text.eyebrow' } } } });
+    expect(label).toMatchObject({
+      kind: 'text',
+      tag: 'span',
+      text: 'Now booking',
+      name: 'Label',
+      styles: { base: { textStyle: { token: 'text.eyebrow' } } }
+    });
     expect((icon as IconNode).styles?.base).toEqual({ fontSize: '1em' });
     expect(badge.styles?.base).toMatchObject({
       layout: 'row',
@@ -85,9 +94,14 @@ describe('inserting a badge', () => {
     const badge = nodes(s)[id] as ElementNode;
     expect(badge.children.map((c) => nodes(s)[c].kind)).toEqual(['text']);
     expect((nodes(s)[badge.children[0]] as TextNode).text).toBe('New');
-    expect(fail(start, [{ type: 'node.insert', owner, parentId: SECTION, slot: 'content', primitive: 'badge', icon: 'not-an-icon' }])).toThrow(/"not-an-icon" is not an available icon/);
+    expect(
+      fail(start, [{ type: 'node.insert', owner, parentId: SECTION, slot: 'content', primitive: 'badge', icon: 'not-an-icon' }])
+    ).toThrow(/"not-an-icon" is not an available icon/);
     const trimmed = insert(start, owner, { primitive: 'badge', icon: ' star ' });
-    expect((nodes(trimmed.s)[trimmed.id] as ElementNode).children.map((c) => nodes(trimmed.s)[c])).toMatchObject([{ kind: 'icon', icon: 'star' }, { kind: 'text' }]);
+    expect((nodes(trimmed.s)[trimmed.id] as ElementNode).children.map((c) => nodes(trimmed.s)[c])).toMatchObject([
+      { kind: 'icon', icon: 'star' },
+      { kind: 'text' }
+    ]);
     const blankIcon = insert(start, owner, { primitive: 'badge', icon: '  ' });
     expect((nodes(blankIcon.s)[blankIcon.id] as ElementNode).children).toHaveLength(1);
   });
@@ -126,9 +140,14 @@ describe('inserting a badge', () => {
     const { s: start, owner } = blank();
     let { s, id: para } = insert(start, owner, { primitive: 'stack' });
     s = applyOperations(s, [{ type: 'node.setContent', owner, nodeId: para, field: 'tag', value: 'p' }]).state;
-    const inPara = (op: Partial<Extract<EditOperation, { type: 'node.insert' }>>) => applyOperations(s, [{ type: 'node.insert', owner, parentId: para, ...op }]).state;
+    const inPara = (op: Partial<Extract<EditOperation, { type: 'node.insert' }>>) =>
+      applyOperations(s, [{ type: 'node.insert', owner, parentId: para, ...op }]).state;
     expect(errors(inPara({ primitive: 'badge', icon: 'star' }))).toEqual([]);
-    expect(errors(inPara({ primitive: 'figure' })).map((d) => d.message).join(' ')).toMatch(/inline|paragraph/i);
+    expect(
+      errors(inPara({ primitive: 'figure' }))
+        .map((d) => d.message)
+        .join(' ')
+    ).toMatch(/inline|paragraph/i);
   });
 });
 
@@ -171,7 +190,9 @@ describe('inserting a figure', () => {
     const at = placeFor(s, owner, 'element', { owner, instancePath: [], nodeId: id })!;
     expect(at).toMatchObject({ parentId: id, index: 1 });
     const r = applyOperations(s, insertOps(at, { primitive: 'paragraph' }, 'element', 'n_para0001'));
-    const kids = (nodes(r.state)[id] as ElementNode).children.map((c) => (nodes(r.state)[c] as { tag?: string }).tag ?? nodes(r.state)[c].kind);
+    const kids = (nodes(r.state)[id] as ElementNode).children.map(
+      (c) => (nodes(r.state)[c] as { tag?: string }).tag ?? nodes(r.state)[c].kind
+    );
     expect(kids).toEqual(['image', 'p', 'figcaption']);
     // With its caption or its image selected, the same.
     const [image, caption] = (nodes(s)[id] as ElementNode).children;
@@ -190,7 +211,11 @@ describe('inserting a figure', () => {
     // the editor does not know, so the caption's new parent has to be one it does.
     const box = insert(s, owner, { primitive: 'container' });
     const moved = applyOperations(box.s, [{ type: 'node.move', owner, nodeId: caption, parentId: box.id, index: 0 }]);
-    expect(validateState(moved.state).some((d) => d.nodeId === caption && d.severity === 'error' && /goes directly inside a figure/.test(d.message))).toBe(true);
+    expect(
+      validateState(moved.state).some(
+        (d) => d.nodeId === caption && d.severity === 'error' && /goes directly inside a figure/.test(d.message)
+      )
+    ).toBe(true);
   });
 });
 
@@ -218,15 +243,20 @@ describe('decorative divider shapes', () => {
   it('changes shape and icon afterwards, keeping only what the shape shows', () => {
     const { s: start, owner } = blank();
     let { s, id } = insert(start, owner, { primitive: 'divider', shape: 'wave' });
-    s = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: id, scope: 'base', property: 'color', value: { token: 'color.accent' } }]).state;
-    const set = (field: 'shape' | 'icon', value: unknown) => (s = applyOperations(s, [{ type: 'node.setContent', owner, nodeId: id, field, value }]).state);
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: id, scope: 'base', property: 'color', value: { token: 'color.accent' } }
+    ]).state;
+    const set = (field: 'shape' | 'icon', value: unknown) =>
+      (s = applyOperations(s, [{ type: 'node.setContent', owner, nodeId: id, field, value }]).state);
     set('shape', 'icon');
     expect(nodes(s)[id]).toMatchObject({ shape: 'icon' });
     expect((nodes(s)[id] as DividerNode).icon).toBeUndefined();
     set('icon', 'heart');
     expect((nodes(s)[id] as DividerNode).icon).toBe('heart');
     // An icon is a name, never bound: a binding is refused and the chosen icon kept.
-    expect(fail(s, [{ type: 'node.setContent', owner, nodeId: id, field: 'icon', value: { $prop: 'mark' } }])).toThrow(/the name of an icon/);
+    expect(fail(s, [{ type: 'node.setContent', owner, nodeId: id, field: 'icon', value: { $prop: 'mark' } }])).toThrow(
+      /the name of an icon/
+    );
     expect(fail(s, [{ type: 'node.setContent', owner, nodeId: id, field: 'icon', value: 5 }])).toThrow(/the name of an icon/);
     set('icon', null);
     expect('icon' in nodes(s)[id]).toBe(false);
@@ -248,16 +278,23 @@ describe('decorative divider shapes', () => {
     const { s: start, owner } = blank();
     const { s, id } = insert(start, owner, { primitive: 'divider', shape: 'angle' });
     const image = insert(start, owner, { primitive: 'image' });
-    const into = (op: Partial<Extract<EditOperation, { type: 'node.insert' }>>) => fail(start, [{ type: 'node.insert', owner, parentId: SECTION, slot: 'content', ...op }]);
+    const into = (op: Partial<Extract<EditOperation, { type: 'node.insert' }>>) =>
+      fail(start, [{ type: 'node.insert', owner, parentId: SECTION, slot: 'content', ...op }]);
     expect(into({ primitive: 'heading', shape: 'wave' })).toThrow(/Only a divider has a shape/);
     expect(into({ primitive: 'heading', icon: 'star' })).toThrow(/starts with an icon/);
     expect(into({ primitive: 'divider', shape: 'wave', icon: 'star' })).toThrow(/starts with an icon/);
     expect(into({ componentId: 'layout.section', shape: 'wave' })).toThrow(/Only a divider has a shape/);
     expect(into({ primitive: 'repeat', bind: 'items', icon: 'star' })).toThrow(/Only a divider has a shape/);
     expect(into({ primitive: 'slot', bind: 'content', shape: 'wave' })).toThrow(/Only a divider has a shape/);
-    expect(fail(s, [{ type: 'node.setContent', owner, nodeId: id, field: 'shape', value: 'zigzag' }])).toThrow(/shape must be line, angle, wave, icon/);
-    expect(fail(s, [{ type: 'node.setContent', owner, nodeId: id, field: 'icon', value: 'star' }])).toThrow(/Only a divider of shape "icon"/);
-    expect(fail(image.s, [{ type: 'node.setContent', owner, nodeId: image.id, field: 'shape', value: 'wave' }])).toThrow(/Only dividers have a shape/);
+    expect(fail(s, [{ type: 'node.setContent', owner, nodeId: id, field: 'shape', value: 'zigzag' }])).toThrow(
+      /shape must be line, angle, wave, icon/
+    );
+    expect(fail(s, [{ type: 'node.setContent', owner, nodeId: id, field: 'icon', value: 'star' }])).toThrow(
+      /Only a divider of shape "icon"/
+    );
+    expect(fail(image.s, [{ type: 'node.setContent', owner, nodeId: image.id, field: 'shape', value: 'wave' }])).toThrow(
+      /Only dividers have a shape/
+    );
     // The schema itself takes only the shapes there are.
     expect(validateOperation({ type: 'node.insert', owner, primitive: 'divider', shape: 'zigzag' }).ok).toBe(false);
   });
@@ -279,22 +316,43 @@ describe('decorative divider shapes', () => {
     expect(damaged({ icon: { $prop: 'mark' } })[0].message).toMatch(/not available/);
     // A theme's own design, as the project keeps its copy, is read the same way. Foundation's sections are code, so
     // the design is a small managed one stamped as Foundation's.
-    const theme = foundationDesign({ componentId: 'test.band', name: 'Band', properties: {}, parts: {}, build: (b) => b.el('root', 'section', {}, []) });
+    const theme = foundationDesign({
+      componentId: 'test.band',
+      name: 'Band',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [])
+    });
     const themed = structuredClone(s);
     themed.components[theme.id] = theme;
     const root = themed.components[theme.id].tree!.rootIds[0];
     themed.components[theme.id].tree!.nodes.edge = { id: 'edge', kind: 'divider', shape: 'zigzag' } as never;
     (themed.components[theme.id].tree!.nodes[root] as ElementNode).children.push('edge');
-    expect(validateState(themed).filter((d) => d.code === 'DIVIDER_INVALID')).toMatchObject([{ nodeId: 'edge', owner: { kind: 'component', id: theme.id } }]);
+    expect(validateState(themed).filter((d) => d.code === 'DIVIDER_INVALID')).toMatchObject([
+      { nodeId: 'edge', owner: { kind: 'component', id: theme.id } }
+    ]);
   });
 
   it('is built whole in a component design, and refused an icon its shape does not show', () => {
     const { s } = blank();
     const upsert = (divider: Record<string, unknown>): EditOperation =>
-      ({ type: 'component.upsert', name: 'Edge', properties: {}, nodes: [{ kind: 'element', id: 'root', children: ['edge'] }, { kind: 'divider', id: 'edge', ...divider }] }) as EditOperation;
+      ({
+        type: 'component.upsert',
+        name: 'Edge',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', children: ['edge'] },
+          { kind: 'divider', id: 'edge', ...divider }
+        ]
+      }) as EditOperation;
     const made = applyOperations(s, [upsert({ shape: 'icon', icon: 'leaf', styles: { color: { token: 'color.brand' } } })]);
     const def = made.state.components[made.results[0].definitionId as string];
-    expect(def.tree!.nodes.edge).toMatchObject({ kind: 'divider', shape: 'icon', icon: 'leaf', styles: { base: { color: { token: 'color.brand' } } } });
+    expect(def.tree!.nodes.edge).toMatchObject({
+      kind: 'divider',
+      shape: 'icon',
+      icon: 'leaf',
+      styles: { base: { color: { token: 'color.brand' } } }
+    });
     const line = applyOperations(s, [upsert({ shape: 'line' })]);
     expect('shape' in line.state.components[line.results[0].definitionId as string].tree!.nodes.edge).toBe(false);
     expect(fail(s, [upsert({ shape: 'wave', icon: 'leaf' })])).toThrow(/Only a divider of shape "icon" shows an icon/);
@@ -305,18 +363,41 @@ describe('decorative divider shapes', () => {
   it('keeps its layout when the design is converted to code, in the code’s own styles', () => {
     const { s } = blank();
     const made = applyOperations(s, [
-      { type: 'component.upsert', name: 'Edge', properties: {}, nodes: [{ kind: 'element', id: 'root', children: ['edge', 'mark'] }, { kind: 'divider', id: 'edge', shape: 'wave' }, { kind: 'divider', id: 'mark', shape: 'icon' }] } as EditOperation
+      {
+        type: 'component.upsert',
+        name: 'Edge',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', children: ['edge', 'mark'] },
+          { kind: 'divider', id: 'edge', shape: 'wave' },
+          { kind: 'divider', id: 'mark', shape: 'icon' }
+        ]
+      } as EditOperation
     ]);
     const def = made.state.components[made.results[0].definitionId as string];
     const source = generateStandaloneComponent(made.state, def);
-    expect(source).toContain(':global(:where(.so-band)) { display: block; width: 100%; height: 0.875rem; color: color-mix(in srgb, currentColor 35%, transparent); }');
+    expect(source).toContain(
+      ':global(:where(.so-band)) { display: block; width: 100%; height: 0.875rem; color: color-mix(in srgb, currentColor 35%, transparent); }'
+    );
     expect(source).toContain(':global(.so-band > path)');
     expect(source).toContain(':global(.so-band-icon > .so-band-icon__rule)');
     expect(source).toContain(':global(:where(.so-band-icon > .so-icon))');
     const css = compile(source, { filename: 'Edge.svelte', generate: 'server', runes: true }).css?.code ?? '';
     // A design holding only an icon divider takes them too.
-    const iconOnly = applyOperations(s, [{ type: 'component.upsert', name: 'Mark', properties: {}, nodes: [{ kind: 'element', id: 'root', children: ['mark'] }, { kind: 'divider', id: 'mark', shape: 'icon' }] } as EditOperation]);
-    expect(generateStandaloneComponent(iconOnly.state, iconOnly.state.components[iconOnly.results[0].definitionId as string])).toContain(':global(:where(.so-band-icon))');
+    const iconOnly = applyOperations(s, [
+      {
+        type: 'component.upsert',
+        name: 'Mark',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', children: ['mark'] },
+          { kind: 'divider', id: 'mark', shape: 'icon' }
+        ]
+      } as EditOperation
+    ]);
+    expect(generateStandaloneComponent(iconOnly.state, iconOnly.state.components[iconOnly.results[0].definitionId as string])).toContain(
+      ':global(:where(.so-band-icon))'
+    );
     // Unscoped, so the icon its helper draws is reached too.
     expect(css).toContain(':where(.so-band-icon > .so-icon)');
     expect(css).not.toMatch(/\.so-band-icon\.svelte-/);
@@ -337,7 +418,11 @@ describe('Insert → Basics', () => {
     expect(searchItems(items, 'caption').map((b) => b.id)).toContain('figure');
     expect(searchItems(items, 'eyebrow').map((b) => b.id)).toEqual(['badge']);
     expect(searchItems(items, 'wave').map((b) => b.id)[0]).toBe('divider-wave');
-    for (const b of BASICS) expect(validateOperation({ type: 'node.insert', owner: { kind: 'page', id: 'p' }, ...basicSpec(b), columns: undefined }).ok, b.id).toBe(true);
+    for (const b of BASICS)
+      expect(
+        validateOperation({ type: 'node.insert', owner: { kind: 'page', id: 'p' }, ...basicSpec(b), columns: undefined }).ok,
+        b.id
+      ).toBe(true);
     // What each new tile inserts, through the operations Insert sends.
     const { s, owner } = blank();
     const made = (id: string) => {
@@ -351,7 +436,10 @@ describe('Insert → Basics', () => {
     // On a bare page, inside the Section made for it.
     const bare = createStarterState('blank', 'Test Studio', false);
     const home: OwnerRef = { kind: 'page', id: bare.site.homePageId };
-    const onBare = applyOperations(bare, insertOps({ owner: home, parentId: null }, basicSpec(byId['divider-wave']), 'element', 'n_tile0002'));
+    const onBare = applyOperations(
+      bare,
+      insertOps({ owner: home, parentId: null }, basicSpec(byId['divider-wave']), 'element', 'n_tile0002')
+    );
     expect(onBare.state.pages[home.id].nodes.n_tile0002).toMatchObject({ kind: 'divider', shape: 'wave' });
     expect(made('figure')).toMatchObject({ kind: 'element', tag: 'figure', name: 'Figure' });
   });
@@ -389,7 +477,18 @@ describe('the exported site', () => {
   function site() {
     const { s: start, owner } = blank();
     let s = start;
-    s.assets.assets.as_dawn = { id: 'as_dawn', name: 'Dawn', file: 'static/media/dawn.jpg', mime: 'image/jpeg', bytes: 1, width: 800, height: 600, hash: 'd', kind: 'image', createdAt: '' } as never;
+    s.assets.assets.as_dawn = {
+      id: 'as_dawn',
+      name: 'Dawn',
+      file: 'static/media/dawn.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 800,
+      height: 600,
+      hash: 'd',
+      kind: 'image',
+      createdAt: ''
+    } as never;
     const add = (op: Partial<Extract<EditOperation, { type: 'node.insert' }>>) => {
       const r = insert(s, owner, op);
       s = r.s;
@@ -398,13 +497,23 @@ describe('the exported site', () => {
     const badge = add({ primitive: 'badge', text: 'Now booking', icon: 'calendar' });
     const figure = add({ primitive: 'figure', text: 'The workshop at dawn.' });
     const image = (nodes(s)[figure] as ElementNode).children[0];
-    s = applyOperations(s, [{ type: 'node.setContent', owner, nodeId: image, field: 'image', value: { assetId: 'as_dawn', alt: 'A potter’s wheel by the window' } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'node.setContent',
+        owner,
+        nodeId: image,
+        field: 'image',
+        value: { assetId: 'as_dawn', alt: 'A potter’s wheel by the window' }
+      }
+    ]).state;
     add({ primitive: 'divider' });
     const angle = add({ primitive: 'divider', shape: 'angle' });
     const wave = add({ primitive: 'divider', shape: 'wave' });
     const ornament = add({ primitive: 'divider', shape: 'icon', icon: 'leaf' });
     // The wave in the author's own color; the others in the text color around them.
-    s = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: wave, scope: 'base', property: 'color', value: { token: 'color.accent' } }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: wave, scope: 'base', property: 'color', value: { token: 'color.accent' } }
+    ]).state;
     return { s, badge, figure, angle, wave, ornament, image: nodes(s)[image] as ImageNode };
   }
 
@@ -414,9 +523,13 @@ describe('the exported site', () => {
     const files = generateProject(s);
     const html = (await serverHtml(files, 'basic-primitives-')).replace(/<!--[\s\S]*?-->/g, '');
     // A figure: the photo with its alt text, then its caption, directly inside it.
-    expect(html).toMatch(/<figure\b[^>]*>\s*<img\b[^>]*alt="A potter’s wheel by the window"[^>]*>\s*<figcaption\b[^>]*>The workshop at dawn\.<\/figcaption>\s*<\/figure>/);
+    expect(html).toMatch(
+      /<figure\b[^>]*>\s*<img\b[^>]*alt="A potter’s wheel by the window"[^>]*>\s*<figcaption\b[^>]*>The workshop at dawn\.<\/figcaption>\s*<\/figure>/
+    );
     // A badge: a hidden icon, then its label, read as text.
-    expect(html).toMatch(/<span\b[^>]*>\s*<svg\b[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>\s*<span\b[^>]*>Now booking<\/span>\s*<\/span>/);
+    expect(html).toMatch(
+      /<span\b[^>]*>\s*<svg\b[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg>\s*<span\b[^>]*>Now booking<\/span>\s*<\/span>/
+    );
     // One real separator, and three bands hidden from screen readers.
     expect(html.match(/<hr\b/g)).toHaveLength(1);
     const bands = [...html.matchAll(/<svg class="[^"]*so-band[^"]*"[^>]*>[\s\S]*?<\/svg>/g)].map((m) => m[0]);
@@ -427,13 +540,17 @@ describe('the exported site', () => {
       expect(band).toContain('viewBox="0 0 3584 14" preserveAspectRatio="xMidYMid slice"');
     }
     // Each band draws its own shape as a line, not a fill, in the order the page has them.
-    expect(bands[0]).toMatch(/class="[^"]*so-band--angle[^"]*"[\s\S]*<path d="M-16 10L0 4l16 6 16-6[^"]*" fill="none" stroke="currentColor"/);
+    expect(bands[0]).toMatch(
+      /class="[^"]*so-band--angle[^"]*"[\s\S]*<path d="M-16 10L0 4l16 6 16-6[^"]*" fill="none" stroke="currentColor"/
+    );
     expect(bands[1]).toMatch(/class="[^"]*so-band--wave[^"]*"[\s\S]*<path d="M-14 7Q0 1 14 7t28 0[^"]*" fill="none" stroke="currentColor"/);
     const ornament = html.match(/<div class="[^"]*so-band-icon[^"]*"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
     expect(ornament).toContain('aria-hidden="true"');
     // A hairline either side of the icon, and no more.
     expect(ornament.match(/so-band-icon__rule/g)).toHaveLength(2);
-    expect(ornament).toMatch(/^<div[^>]*>\s*<span class="so-band-icon__rule"><\/span>\s*<svg\b[^>]*class="[^"]*so-icon[\s\S]*?<\/svg>\s*<span class="so-band-icon__rule"><\/span>\s*<\/div>$/);
+    expect(ornament).toMatch(
+      /^<div[^>]*>\s*<span class="so-band-icon__rule"><\/span>\s*<svg\b[^>]*class="[^"]*so-icon[\s\S]*?<\/svg>\s*<span class="so-band-icon__rule"><\/span>\s*<\/div>$/
+    );
     // The leaf it names, not the stand-in icon.
     expect(ornament).toContain('d="M11 20a10 10 0 0010-10');
     // Nothing loads or runs: no file, link, script or handler of their own.
@@ -446,11 +563,17 @@ describe('the exported site', () => {
     const files = generateProject(s);
     const css = files.get(`${STYLES_DIR}/components.css`)!;
     // At no specificity, so a node's own size and color win; with none, a band takes the text color around it, faded.
-    expect(css).toContain(':where(.so-band) { display: block; width: 100%; height: 0.875rem; color: color-mix(in srgb, currentColor 35%, transparent); }');
+    expect(css).toContain(
+      ':where(.so-band) { display: block; width: 100%; height: 0.875rem; color: color-mix(in srgb, currentColor 35%, transparent); }'
+    );
     expect(css).toContain(':where(.so-band-icon) { display: flex; align-items: center; gap: 0.75rem; width: 100%; }');
-    expect([...css.matchAll(/([^\n{}]*so-band[^{]*)\{[^}]*\bcolor:\s*([^;]+);/g)].map((m) => [m[1].trim(), m[2]])).toEqual([[':where(.so-band)', 'color-mix(in srgb, currentColor 35%, transparent)']]);
+    expect([...css.matchAll(/([^\n{}]*so-band[^{]*)\{[^}]*\bcolor:\s*([^;]+);/g)].map((m) => [m[1].trim(), m[2]])).toEqual([
+      [':where(.so-band)', 'color-mix(in srgb, currentColor 35%, transparent)']
+    ]);
     // The hairlines outweigh a theme's reset of plain spans.
-    expect(css).toContain('.so-band-icon > .so-band-icon__rule { display: block; flex: 1 1 0; min-width: 0; height: 0; border: 0; border-top: 1px solid currentColor; opacity: 0.35; }');
+    expect(css).toContain(
+      '.so-band-icon > .so-band-icon__rule { display: block; flex: 1 1 0; min-width: 0; height: 0; border: 0; border-top: 1px solid currentColor; opacity: 0.35; }'
+    );
     // The wave's own color is its token's custom property, on the class its svg carries.
     expect(files.get(pageFile(s.pages[s.site.homePageId]))).toContain(`<svg class={["so-n-${wave}", "so-band", "so-band--wave"]}`);
     expect(files.get(`${STYLES_DIR}/site.css`)).toContain(`.so-n-${wave} {\n\tcolor: var(--so-color-accent);`);
@@ -483,9 +606,12 @@ describe('the exported site', () => {
     const { s } = blank();
     const next = structuredClone(s);
     // Only the layout matters here: a collection reduced to its settings' template.
-    next.collections = { posts: { settings: { template: { rootIds: ['edge'], nodes: { edge: { id: 'edge', kind: 'divider', shape: 'icon', icon: 'trees' } } } } } } as never;
+    next.collections = {
+      posts: {
+        settings: { template: { rootIds: ['edge'], nodes: { edge: { id: 'edge', kind: 'divider', shape: 'icon', icon: 'trees' } } } }
+      }
+    } as never;
     expect(usedIcons(s)).not.toContain('trees');
     expect(usedIcons(next)).toContain('trees');
   });
-
 });

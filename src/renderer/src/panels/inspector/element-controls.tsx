@@ -12,7 +12,8 @@ import { LEVEL, Section } from './chrome';
 
 /** Says which properties a code component's own code marks important, which styles set here cannot beat. */
 /** Whether the Inspector offers a container the Carousel switch: a bulleted list, or any element left with the mark, so it can be taken off. */
-export const carouselOffered = (node: GraphNode): node is ElementNode => node.kind === 'element' && (node.tag === 'ul' || node.carousel !== undefined);
+export const carouselOffered = (node: GraphNode): node is ElementNode =>
+  node.kind === 'element' && (node.tag === 'ul' || node.carousel !== undefined);
 
 /** Makes a bulleted list a carousel (`ElementNode.carousel`). */
 export function CarouselSwitch({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
@@ -27,7 +28,12 @@ export function CarouselSwitch({ state, owner, node }: { state: ProjectState; ow
       label="Carousel"
       hint={blocked ? 'Only a bulleted list (ul) that is not itself a link or opens something when clicked can be a carousel.' : undefined}
       info="The list scrolls sideways a slide at a time, with Previous and Next buttons when its slides don’t all fit. Use a Horizontal stack layout that doesn’t wrap, or leave Layout unset: any other layout keeps its own arrangement."
-      onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'carousel', value: v }], forLabel(state, v ? 'Turn on carousel' : 'Turn off carousel', refTo(owner, node.id)))}
+      onChange={(v) =>
+        void applyOps(
+          [{ type: 'node.setContent', owner, nodeId: node.id, field: 'carousel', value: v }],
+          forLabel(state, v ? 'Turn on carousel' : 'Turn off carousel', refTo(owner, node.id))
+        )
+      }
     />
   );
 }
@@ -42,7 +48,12 @@ export function GroupSwitch({ owner, node }: { owner: OwnerRef; node: ElementNod
       checked={node.interactionGroup === true}
       label="Interaction group"
       info="Hovering it, or focus anywhere inside it, shows the Group hover and Group focus styles of the elements inside it. A group inside it is a group of its own: what that one holds follows it instead."
-      onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'interactionGroup', value: v }], v ? 'Make interaction group' : 'Turn off interaction group')}
+      onChange={(v) =>
+        void applyOps(
+          [{ type: 'node.setContent', owner, nodeId: node.id, field: 'interactionGroup', value: v }],
+          v ? 'Make interaction group' : 'Turn off interaction group'
+        )
+      }
     />
   );
 }
@@ -96,12 +107,22 @@ export function DividerShapeFields({ node, onChange }: { node: DividerNode; onCh
  * The Style section of a list or a slot: each renders what it holds and no element of its own, so nothing styled on it
  * would show (#3091). It says where the styles go instead, and clears any a hand edit left on it.
  */
-export function UnstyledStructure({ node, id, stored, onClear }: { node: GraphNode & { kind: 'repeat' | 'slot' }; id: string; stored: boolean; onClear: () => void }) {
+export function UnstyledStructure({
+  node,
+  id,
+  stored,
+  onClear
+}: {
+  node: GraphNode & { kind: 'repeat' | 'slot' };
+  id: string;
+  stored: boolean;
+  onClear: () => void;
+}) {
   return (
     <Section title="Style" id={id} level={LEVEL}>
       <p className="faint insp-note">
-        {node.kind === 'repeat' ? 'A list' : 'A slot'} shows what it holds with no element of its own, so it has no styles. Select the container around it to lay out its{' '}
-        {node.kind === 'repeat' ? 'items' : 'content'}, or an element inside it to style that.
+        {node.kind === 'repeat' ? 'A list' : 'A slot'} shows what it holds with no element of its own, so it has no styles. Select the
+        container around it to lay out its {node.kind === 'repeat' ? 'items' : 'content'}, or an element inside it to style that.
       </p>
       {stored && (
         <button className="insp-mini" onClick={onClear}>

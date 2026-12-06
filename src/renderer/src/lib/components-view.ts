@@ -16,7 +16,8 @@ import { isRemoteOpening } from '@shared/remote-snapshot';
  * session's guest browses the host's components read-only, whatever its role, and each action still answers to the
  * project's own state (a read-only project).
  */
-export const definitionActionsOffered = (snapshot: { workspaceKey: string } | null | undefined): boolean => !!snapshot && !isRemoteOpening(snapshot.workspaceKey);
+export const definitionActionsOffered = (snapshot: { workspaceKey: string } | null | undefined): boolean =>
+  !!snapshot && !isRemoteOpening(snapshot.workspaceKey);
 
 /**
  * The tab's groups, in its order. The theme's group holds both its installed components and the rest of its catalogue:
@@ -101,7 +102,13 @@ export function searchText(e: LibraryEntry): string {
   const category = word(def?.category ?? (e.source === 'saved' ? e.saved.category : undefined));
   const tags: unknown = def?.tags ?? (e.source === 'saved' ? e.saved.tags : undefined);
   const words = Array.isArray(tags) ? tags.map(word) : [];
-  return [word(e.name), word(e.description), ...words, category, category && Object.hasOwn(CATEGORY_LABELS, category) ? CATEGORY_LABELS[category] : ''].join(' ');
+  return [
+    word(e.name),
+    word(e.description),
+    ...words,
+    category,
+    category && Object.hasOwn(CATEGORY_LABELS, category) ? CATEGORY_LABELS[category] : ''
+  ].join(' ');
 }
 
 /** A card's one badge, and the tone it is drawn in. */
@@ -129,7 +136,8 @@ export function badgeOf(e: LibraryEntry, developerMode = true): ComponentBadge |
   // That a component is code is Developer mode's to say: outside it, a code component reads as any other.
   if (mine && e.kind === 'code' && developerMode) return { kind: 'code', label: 'Code', tone: 'neutral' };
   const from = e.lineage.copyOf;
-  if (e.source !== 'saved' && from?.owner === 'theme' && from.name) return { kind: 'theme-copy', label: `Copy of the theme’s ${from.name}`, tone: 'neutral' };
+  if (e.source !== 'saved' && from?.owner === 'theme' && from.name)
+    return { kind: 'theme-copy', label: `Copy of the theme’s ${from.name}`, tone: 'neutral' };
   return null;
 }
 
@@ -203,7 +211,8 @@ const categoryRank = (c: string) => {
   const i = CATEGORY_ORDER.indexOf(c);
   return i < 0 ? CATEGORY_ORDER.length : i;
 };
-const categoryLabel = (c: string) => (Object.hasOwn(CATEGORY_LABELS, c) ? CATEGORY_LABELS[c] : c ? c.charAt(0).toUpperCase() + c.slice(1).replace(/-/g, ' ') : 'Other');
+const categoryLabel = (c: string) =>
+  Object.hasOwn(CATEGORY_LABELS, c) ? CATEGORY_LABELS[c] : c ? c.charAt(0).toUpperCase() + c.slice(1).replace(/-/g, ' ') : 'Other';
 
 /**
  * The theme group's parts: what the site uses first, then the rest by category. Empty parts are left out. While
@@ -218,8 +227,13 @@ function themeSections(rows: readonly LibraryRow[], named?: (e: LibraryEntry) =>
     const c = kindOf(r.entry);
     byCategory.set(c, [...(byCategory.get(c) ?? []), r]);
   }
-  const categories = [...byCategory.keys()].sort((a, b) => categoryRank(a) - categoryRank(b) || categoryLabel(a).localeCompare(categoryLabel(b)));
-  const parts = [...(site.length ? [{ id: 'site', label: 'On this site', rows: site }] : []), ...categories.map((c) => ({ id: `category:${c || 'other'}`, label: categoryLabel(c), rows: byCategory.get(c)! }))];
+  const categories = [...byCategory.keys()].sort(
+    (a, b) => categoryRank(a) - categoryRank(b) || categoryLabel(a).localeCompare(categoryLabel(b))
+  );
+  const parts = [
+    ...(site.length ? [{ id: 'site', label: 'On this site', rows: site }] : []),
+    ...categories.map((c) => ({ id: `category:${c || 'other'}`, label: categoryLabel(c), rows: byCategory.get(c)! }))
+  ];
   if (!named) return parts;
   const hit = (sec: ComponentsSection) => sec.rows.some((r) => named(r.entry));
   return [...parts.filter(hit), ...parts.filter((sec) => !hit(sec))];
@@ -235,12 +249,16 @@ function themeSections(rows: readonly LibraryRow[], named?: (e: LibraryEntry) =>
 export function componentsView(library: readonly LibraryEntry[], st: ProjectState, q: ComponentsQuery): ComponentsGroup[] {
   const siteTheme = findTheme(st.site.themeId)?.name ?? '';
   const themeWords = (e: LibraryEntry) => themeNote(e, st) ?? (e.source === 'theme' || e.source === 'catalog' ? siteTheme : '');
-  const kept = library.filter((e) => passesFilter(e, q.filter, q.developerMode) && matchesWords(q.query, `${searchText(e)} ${themeWords(e)}`));
+  const kept = library.filter(
+    (e) => passesFilter(e, q.filter, q.developerMode) && matchesWords(q.query, `${searchText(e)} ${themeWords(e)}`)
+  );
   const mixed = mixesThemes(st);
   const notes = new Map(library.map((e) => [e, themeNote(e, st)]));
   const named = (e: LibraryEntry) => matchesWords(q.query, e.name);
   // By name; on a site that mixes themes, by theme first, so each theme's components read together.
-  const inOrder = (a: LibraryEntry, b: LibraryEntry) => (mixed ? (notes.get(a) ?? '').localeCompare(notes.get(b) ?? '') : 0) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  const inOrder = (a: LibraryEntry, b: LibraryEntry) =>
+    (mixed ? (notes.get(a) ?? '').localeCompare(notes.get(b) ?? '') : 0) ||
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
   return COMPONENTS_GROUPS.map(({ id, label }) => {
     const here = kept.filter((e) => groupOf(e) === id);
     const ordered: LibraryRow[] =
@@ -280,14 +298,21 @@ export interface CopyTarget {
  * it copies nothing: the header and footer are shared by the pages that show them, and a saved component is not on
  * this site until it is inserted.
  */
-export type CardCopy = { kind: 'copy'; target: CopyTarget } | { kind: 'choose'; original: CopyTarget; versions: CopyTarget[] } | { kind: 'refused'; reason: string };
+export type CardCopy =
+  | { kind: 'copy'; target: CopyTarget }
+  | { kind: 'choose'; original: CopyTarget; versions: CopyTarget[] }
+  | { kind: 'refused'; reason: string };
 
 export function cardCopy(e: LibraryEntry, versions: ReadonlyMap<string, readonly ComponentDefinition[]>): CardCopy {
-  if (e.source === 'saved') return { kind: 'refused', reason: 'Saved components are copied once they are on this site. Insert it from Insert first.' };
-  if (e.source === 'shell') return { kind: 'refused', reason: 'The header and footer are shared by every page that shows them, so they aren’t copied.' };
+  if (e.source === 'saved')
+    return { kind: 'refused', reason: 'Saved components are copied once they are on this site. Insert it from Insert first.' };
+  if (e.source === 'shell')
+    return { kind: 'refused', reason: 'The header and footer are shared by every page that shows them, so they aren’t copied.' };
   const target = { definitionId: e.def.id, name: e.name };
   const own = e.source === 'own' ? [] : (versions.get(e.def.id) ?? []);
-  return own.length ? { kind: 'choose', original: target, versions: own.map((d) => ({ definitionId: d.id, name: d.name })) } : { kind: 'copy', target };
+  return own.length
+    ? { kind: 'choose', original: target, versions: own.map((d) => ({ definitionId: d.id, name: d.name })) }
+    : { kind: 'copy', target };
 }
 
 /**

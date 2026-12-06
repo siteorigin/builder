@@ -15,7 +15,18 @@ import { ASSETS_DOC, DOC_DIR } from './documents';
 import { perf, timed } from '../perf';
 import { hashFileAt, statTrusted } from './stable-read';
 import type { VersionStore } from './versions';
-import type { ActiveRunInfo, Attempt, CommitOptions, DroppedRun, HistoryEntry, HistoryFile, PendingNotes, PersistOptions, ReadOnlyInfo, SessionEvent } from './session-types';
+import type {
+  ActiveRunInfo,
+  Attempt,
+  CommitOptions,
+  DroppedRun,
+  HistoryEntry,
+  HistoryFile,
+  PendingNotes,
+  PersistOptions,
+  ReadOnlyInfo,
+  SessionEvent
+} from './session-types';
 import { DiskConflictError, historyText, LOCAL_DIR, UNSETTLED, withNotesPending } from './session-shared';
 
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
@@ -73,10 +84,12 @@ export interface AssetFile {
 }
 
 /** Every stored version a history entry restores or expects. */
-const entryBlobs = (e: HistoryEntry) => [...Object.values(e.docs), ...Object.values(e.files ?? {})].flatMap((d) => [d.before, d.after]).filter((x): x is string => !!x);
+const entryBlobs = (e: HistoryEntry) =>
+  [...Object.values(e.docs), ...Object.values(e.files ?? {})].flatMap((d) => [d.before, d.after]).filter((x): x is string => !!x);
 
 /** Whether `copy` is a file of the responsive copies of the library file `file`, as the importer names them. */
-const copyOf = (file: string, copy: string) => copy.startsWith(`${file.replace(/\.[a-z0-9]+$/, '')}-`) && /^static\/assets\/[a-z0-9][a-z0-9-]*-\d+w\.(jpg|png|webp|avif)$/.test(copy);
+const copyOf = (file: string, copy: string) =>
+  copy.startsWith(`${file.replace(/\.[a-z0-9]+$/, '')}-`) && /^static\/assets\/[a-z0-9][a-z0-9-]*-\d+w\.(jpg|png|webp|avif)$/.test(copy);
 
 /**
  * What a search for an imported file in static/assets/ looks for: its eight hash characters (assetToken), and its whole
@@ -183,10 +196,36 @@ export interface HistoryHost {
   readonly pending: Map<string, string | null>;
   persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
   pinnedBlobs: () => Set<string>;
-  planHistory: (docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[]; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']) => { history: HistoryFile; pruned: boolean; entryId: string };
+  planHistory: (
+    docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>,
+    opts: CommitOptions & {
+      runId?: string;
+      restore?: boolean;
+      synced?: string[];
+      notes?: NoteChange[];
+      notesBack?: true;
+      notesPending?: PendingNotes[];
+      components?: HistoryEntry['components'];
+    },
+    revision: number,
+    files?: HistoryEntry['files']
+  ) => { history: HistoryFile; pruned: boolean; entryId: string };
   readonly readOnly: ReadOnlyInfo | null;
   reclaimBlocked: () => string | undefined;
-  recordStep: (h: HistoryFile, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']) => string;
+  recordStep: (
+    h: HistoryFile,
+    docs: HistoryEntry['docs'],
+    opts: CommitOptions & {
+      runId?: string;
+      restore?: boolean;
+      synced?: string[];
+      notes?: NoteChange[];
+      notesBack?: true;
+      components?: HistoryEntry['components'];
+    },
+    revision: number,
+    files?: HistoryEntry['files']
+  ) => string;
   readonly revision: number;
   sameAssetFile: (dir: string, f: AssetFile) => Promise<boolean>;
   readonly savedRevision: number;
@@ -194,7 +233,10 @@ export interface HistoryHost {
   readonly settleMs: number;
   readonly state: ProjectState;
   stillOwner: () => Promise<boolean>;
-  storagePlan: (h: HistoryFile) => Promise<{ info: StorageInfo; drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null }>;
+  storagePlan: (h: HistoryFile) => Promise<{
+    info: StorageInfo;
+    drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null;
+  }>;
   sweep: () => Promise<void>;
   readonly sweepDelayMs: number;
   sweepSoon: () => void;
@@ -211,12 +253,27 @@ export interface HistoryHost {
  * installed, so it can be journaled with the change it records. `entryId` is the entry that holds the step. A change
  * saved as steps (CommitOptions.steps) gives each of its steps, in order, with its own key, `entryId` holding the last.
  */
-export function planHistory(session: HistoryHost, docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[]; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
+export function planHistory(
+  session: HistoryHost,
+  docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>,
+  opts: CommitOptions & {
+    runId?: string;
+    restore?: boolean;
+    synced?: string[];
+    notes?: NoteChange[];
+    notesBack?: true;
+    notesPending?: PendingNotes[];
+    components?: HistoryEntry['components'];
+  },
+  revision: number,
+  files?: HistoryEntry['files']
+): { history: HistoryFile; pruned: boolean; entryId: string } {
   const h = structuredClone(session.history);
   noteDropped(h, h.entries.slice(h.cursor), 'undone');
   h.entries = h.entries.slice(0, h.cursor);
   let id = '';
-  for (const step of Array.isArray(docs) ? docs : [{ docs, coalesceKey: opts.coalesceKey }]) id = session.recordStep(h, step.docs, { ...opts, coalesceKey: step.coalesceKey }, revision, files);
+  for (const step of Array.isArray(docs) ? docs : [{ docs, coalesceKey: opts.coalesceKey }])
+    id = session.recordStep(h, step.docs, { ...opts, coalesceKey: step.coalesceKey }, revision, files);
   const pruned = h.entries.length > HISTORY_LIMIT;
   if (pruned) {
     noteDropped(h, h.entries.slice(0, h.entries.length - HISTORY_LIMIT), 'applied');
@@ -227,7 +284,21 @@ export function planHistory(session: HistoryHost, docs: HistoryEntry['docs'] | A
 }
 
 /** Record `docs` as a step at the end of `h`, joined to its last when it carries it on (`coalesceKey`); its entry's ID. */
-export function recordStep(session: HistoryHost, h: HistoryFile, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']): string {
+export function recordStep(
+  session: HistoryHost,
+  h: HistoryFile,
+  docs: HistoryEntry['docs'],
+  opts: CommitOptions & {
+    runId?: string;
+    restore?: boolean;
+    synced?: string[];
+    notes?: NoteChange[];
+    notesBack?: true;
+    components?: HistoryEntry['components'];
+  },
+  revision: number,
+  files?: HistoryEntry['files']
+): string {
   const last = h.entries[h.entries.length - 1];
   let id: string;
   // Only a change that carries on from where the last step left its documents: one made in between without a step of
@@ -235,7 +306,13 @@ export function recordStep(session: HistoryHost, h: HistoryFile, docs: HistoryEn
   const joins = !!last && Object.entries(docs).every(([path, d]) => !last.docs[path] || last.docs[path].after === d.before);
   // A step of Content mode's never joins one made outside it (HistoryEntry.contentMode).
   const contentMode = !!opts.contentMode;
-  if (opts.coalesceKey && last?.coalesceKey === opts.coalesceKey && Date.now() - Date.parse(last.time) < 4000 && joins && !!last.contentMode === contentMode) {
+  if (
+    opts.coalesceKey &&
+    last?.coalesceKey === opts.coalesceKey &&
+    Date.now() - Date.parse(last.time) < 4000 &&
+    joins &&
+    !!last.contentMode === contentMode
+  ) {
     id = last.id;
     for (const [path, d] of Object.entries(docs)) {
       if (last.docs[path]) last.docs[path].after = d.after;
@@ -317,31 +394,54 @@ export async function gateAssets<T>(session: HistoryHost, fn: () => Promise<T>):
  * back the import that added the images, copies and all. Waits while an AI request is changing the project, and is
  * never made in a project this app may not write. Returns the images that got their copies.
  */
-export function fillCopies(session: HistoryHost, fills: ReadonlyArray<{ assetId: string; file: string; hash: string; variants: ReadonlyArray<{ width: number; file: string }> }>): Promise<{ ok: boolean; filled: string[]; busy?: boolean }> {
-  return session.serialize(timed('session.fillCopies', async (): Promise<{ ok: boolean; filled: string[]; busy?: boolean }> => {
-    if (session.activeRun) return { ok: false, filled: [], busy: true };
-    if (await session.writeBlocked()) return { ok: false, filled: [] };
-    const assets = session.state.assets.assets;
-    const taken = fills.filter((f) => {
-      const a = Object.hasOwn(assets, f.assetId) ? assets[f.assetId] : undefined;
-      return !!a && a.kind === 'image' && a.copiesPending === true && a.file === f.file && a.hash === f.hash && f.variants.every((v) => copyOf(a.file, v.file));
-    });
-    if (!taken.length) return { ok: true, filled: [] };
-    const nextAssets = { ...assets };
-    for (const f of taken) {
-      const { copiesPending: _done, ...rest } = assets[f.assetId];
-      nextAssets[f.assetId] = f.variants.length ? { ...rest, variants: f.variants.map((v) => ({ width: v.width, file: v.file })) } : rest;
-    }
-    const next: ProjectState = { ...session.state, assets: { ...session.state.assets, assets: nextAssets } };
-    try {
-      await session.persist(next, { label: taken.length === 1 ? 'Add image copies' : `Add copies of ${taken.length} images`, source: 'system', history: false, amendHistory: true });
-    } catch (e) {
-      // The assets file changed outside the app: the images keep waiting, and are filled once it has been read.
-      if (e instanceof DiskConflictError) return { ok: false, filled: [] };
-      throw e;
-    }
-    return { ok: true, filled: taken.map((f) => f.assetId) };
-  }, (r) => ({ filled: r?.filled.length ?? 0 })));
+export function fillCopies(
+  session: HistoryHost,
+  fills: ReadonlyArray<{ assetId: string; file: string; hash: string; variants: ReadonlyArray<{ width: number; file: string }> }>
+): Promise<{ ok: boolean; filled: string[]; busy?: boolean }> {
+  return session.serialize(
+    timed(
+      'session.fillCopies',
+      async (): Promise<{ ok: boolean; filled: string[]; busy?: boolean }> => {
+        if (session.activeRun) return { ok: false, filled: [], busy: true };
+        if (await session.writeBlocked()) return { ok: false, filled: [] };
+        const assets = session.state.assets.assets;
+        const taken = fills.filter((f) => {
+          const a = Object.hasOwn(assets, f.assetId) ? assets[f.assetId] : undefined;
+          return (
+            !!a &&
+            a.kind === 'image' &&
+            a.copiesPending === true &&
+            a.file === f.file &&
+            a.hash === f.hash &&
+            f.variants.every((v) => copyOf(a.file, v.file))
+          );
+        });
+        if (!taken.length) return { ok: true, filled: [] };
+        const nextAssets = { ...assets };
+        for (const f of taken) {
+          const { copiesPending: _done, ...rest } = assets[f.assetId];
+          nextAssets[f.assetId] = f.variants.length
+            ? { ...rest, variants: f.variants.map((v) => ({ width: v.width, file: v.file })) }
+            : rest;
+        }
+        const next: ProjectState = { ...session.state, assets: { ...session.state.assets, assets: nextAssets } };
+        try {
+          await session.persist(next, {
+            label: taken.length === 1 ? 'Add image copies' : `Add copies of ${taken.length} images`,
+            source: 'system',
+            history: false,
+            amendHistory: true
+          });
+        } catch (e) {
+          // The assets file changed outside the app: the images keep waiting, and are filled once it has been read.
+          if (e instanceof DiskConflictError) return { ok: false, filled: [] };
+          throw e;
+        }
+        return { ok: true, filled: taken.map((f) => f.assetId) };
+      },
+      (r) => ({ filled: r?.filled.length ?? 0 })
+    )
+  );
 }
 
 /**
@@ -406,7 +506,10 @@ export function pinnedBlobs(session: HistoryHost): Set<string> {
 }
 
 /** Blobs a journal, a run marker or a conflict list on disk names (written by this session or a crash). */
-export async function blobsNamedOnDisk(session: HistoryHost, files = [session.local('journal.json'), session.local('sessions', 'active-run.json'), session.local('conflicts.json')]): Promise<Set<string>> {
+export async function blobsNamedOnDisk(
+  session: HistoryHost,
+  files = [session.local('journal.json'), session.local('sessions', 'active-run.json'), session.local('conflicts.json')]
+): Promise<Set<string>> {
   const named = new Set<string>();
   for (const f of files) {
     const t = await readIfExists(f);
@@ -458,7 +561,9 @@ export async function collectGarbageNow(session: HistoryHost) {
 export async function collectAssets(session: HistoryHost) {
   const inv = await session.assetInventory(session.history, 'sweep');
   if (!inv) return;
-  for (const f of inv.files) if (inv.unneeded(f) && Date.now() - f.mtimeMs >= ASSET_GRACE_MS && (await session.sameAssetFile(inv.dir, f))) await fs.rm(join(inv.dir, f.name), { force: true });
+  for (const f of inv.files)
+    if (inv.unneeded(f) && Date.now() - f.mtimeMs >= ASSET_GRACE_MS && (await session.sameAssetFile(inv.dir, f)))
+      await fs.rm(join(inv.dir, f.name), { force: true });
 }
 
 /**
@@ -569,7 +674,13 @@ export async function namedInFile(session: HistoryHost, rel: string, tokens: str
 export async function namedNow(session: HistoryHost, tokens: string[]): Promise<Set<string>> {
   const found = new Set<string>();
   const look = (path: string, text: string | null) => {
-    if (text) for (const t of needlesIn(path, text, tokens.filter((t) => !found.has(t)))) found.add(t);
+    if (text)
+      for (const t of needlesIn(
+        path,
+        text,
+        tokens.filter((t) => !found.has(t))
+      ))
+        found.add(t);
   };
   for (const [p, text] of session.docs) look(p, text);
   // Both sides of a held conflict: the version on disk may be kept, wherever a link puts it.
@@ -595,7 +706,10 @@ export async function namedNow(session: HistoryHost, tokens: string[]): Promise<
       const child = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory() || (!rel && e.isSymbolicLink() && OWN_FOLDERS.has(e.name))) {
         if (!NEVER_SEARCHED.has(e.name) && !(!rel && NOT_SEARCHED.has(e.name))) await walk(child);
-      } else if (e.isFile() && !(rel === 'static/assets' && (IMPORTED_ASSET_RE.test(e.name) || (IMPORTED_WHOLE_RE.test(e.name) && !WHOLE_TEXT_RE.test(e.name))))) {
+      } else if (
+        e.isFile() &&
+        !(rel === 'static/assets' && (IMPORTED_ASSET_RE.test(e.name) || (IMPORTED_WHOLE_RE.test(e.name) && !WHOLE_TEXT_RE.test(e.name))))
+      ) {
         const hits = await session.namedInFile(child, open);
         if (hits) hits.forEach((t) => found.add(t));
         else complete = false;
@@ -635,7 +749,14 @@ export async function assetInventory(session: HistoryHost, h: HistoryFile, mode:
   const wrote = new Set<string>();
   const names = new Set(files.map((f) => f.name));
   for (const name of session.wholeFiles.keys()) if (!names.has(name)) session.wholeFiles.delete(name);
-  for (const f of files) if (!listed(f) && IMPORTED_WHOLE_RE.test(f.name) && (mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS) && (await session.wroteWhole(dir, f))) wrote.add(f.name);
+  for (const f of files)
+    if (
+      !listed(f) &&
+      IMPORTED_WHOLE_RE.test(f.name) &&
+      (mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS) &&
+      (await session.wroteWhole(dir, f))
+    )
+      wrote.add(f.name);
   const imported = (f: AssetFile) => IMPORTED_ASSET_RE.test(f.name) || wrote.has(f.name);
   const candidates = files.filter((f) => imported(f) && !listed(f));
   const tokens = [...new Set(candidates.flatMap(fileNeedles))];
@@ -645,23 +766,40 @@ export async function assetInventory(session: HistoryHost, h: HistoryFile, mode:
   if (tokens.length) {
     for (const p of session.attempts.keys()) await session.attemptContent(p);
     const attempted = [...session.attempts.values()].filter((a) => a.ref !== null).map((a) => a.content);
-    const recovery: Array<[string, string | null | undefined]> = [...(session.activeRun?.before ?? []), ...session.pending, ...[...session.attempts].filter(([, a]) => a.ref !== null).map(([p, a]): [string, string | undefined] => [p, a.content])];
+    const recovery: Array<[string, string | null | undefined]> = [
+      ...(session.activeRun?.before ?? []),
+      ...session.pending,
+      ...[...session.attempts].filter(([, a]) => a.ref !== null).map(([p, a]): [string, string | undefined] => [p, a.content])
+    ];
     for (const [p, text] of recovery) if (text) for (const t of needlesIn(p, text, tokens)) pinned.add(t);
     // A held attempted version that cannot be read now may name any of them: none is taken while it is so.
     if (attempted.includes(undefined)) for (const t of tokens) pinned.add(t);
     // A conflict list or run marker on disk may name versions too.
-    for (const b of await session.blobsNamedOnDisk([session.local('sessions', 'active-run.json'), session.local('conflicts.json')])) for (const t of await session.namedIn(b, tokens)) pinned.add(t);
+    for (const b of await session.blobsNamedOnDisk([session.local('sessions', 'active-run.json'), session.local('conflicts.json')]))
+      for (const t of await session.namedIn(b, tokens)) pinned.add(t);
     for (const [i, e] of h.entries.entries())
-      for (const [p, d] of [...Object.entries(e.docs), ...Object.entries(e.files ?? {})]) for (const b of [d.before, d.after]) if (b) for (const t of await session.namedIn(b, tokens, p)) byEntry[i].add(t);
+      for (const [p, d] of [...Object.entries(e.docs), ...Object.entries(e.files ?? {})])
+        for (const b of [d.before, d.after]) if (b) for (const t of await session.namedIn(b, tokens, p)) byEntry[i].add(t);
     const kept = (f: AssetFile) => namesAsset(pinned, f) || byEntry.some((s) => namesAsset(s, f));
-    const ask = mode === 'storage' ? tokens : [...new Set(candidates.filter((f) => !kept(f) && now - f.mtimeMs >= ASSET_GRACE_MS).flatMap(fileNeedles))];
+    const ask =
+      mode === 'storage'
+        ? tokens
+        : [...new Set(candidates.filter((f) => !kept(f) && now - f.mtimeMs >= ASSET_GRACE_MS).flatMap(fileNeedles))];
     if (ask.length) current = await session.namedNow(ask);
   }
   const inHistory = (f: AssetFile) => byEntry.some((s) => namesAsset(s, f));
   const inUse = (f: AssetFile) => listed(f) || namesAsset(current, f);
   // A sweep never takes a file in its grace period, nor one whose token it did not ask the project about.
   const due = (f: AssetFile) => mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS;
-  return { dir, files, pinned, byEntry, imported, inUse, unneeded: (f) => imported(f) && due(f) && !inUse(f) && !namesAsset(pinned, f) && !inHistory(f) };
+  return {
+    dir,
+    files,
+    pinned,
+    byEntry,
+    imported,
+    inUse,
+    unneeded: (f) => imported(f) && due(f) && !inUse(f) && !namesAsset(pinned, f) && !inHistory(f)
+  };
 }
 
 /** Why space cannot be freed now, if so. */
@@ -679,7 +817,10 @@ export function reclaimBlocked(session: HistoryHost): string | undefined {
  * oldest undo steps up to the newest one naming such a file, and the furthest redo steps back to the nearest one),
  * as the byte cap prunes, so every step that stays still undoes and redoes as before.
  */
-export async function storagePlan(session: HistoryHost, h: HistoryFile): Promise<{ info: StorageInfo; drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null }> {
+export async function storagePlan(
+  session: HistoryHost,
+  h: HistoryFile
+): Promise<{ info: StorageInfo; drop: { dir: string; from: number; to: number; files: AssetFile[]; blobs: Map<string, number> } | null }> {
   const inv = await session.assetInventory(h, 'storage');
   const sizes = await session.blobSizes();
   const media = { files: 0, bytes: 0 };
@@ -704,7 +845,11 @@ export async function storagePlan(session: HistoryHost, h: HistoryFile): Promise
     media,
     kept,
     history: { steps: h.entries.length, bytes: sum(h.entries.flatMap(entryBlobs)) },
-    versions: { count: session.versions.versions.length, bytes: session.versions.totalBytes(), ...(session.versions.historyBytes() ? { historyBytes: session.versions.historyBytes() } : {}) },
+    versions: {
+      count: session.versions.versions.length,
+      bytes: session.versions.totalBytes(),
+      ...(session.versions.historyBytes() ? { historyBytes: session.versions.historyBytes() } : {})
+    },
     reclaim: null,
     blocked: session.reclaimBlocked()
   };
@@ -722,13 +867,26 @@ export async function storagePlan(session: HistoryHost, h: HistoryFile): Promise
       to = i;
       break;
     }
-  const stays = new Set([...session.pinnedBlobs(), ...h.entries.slice(from, to).flatMap(entryBlobs), ...(await session.blobsNamedOnDisk())]);
+  const stays = new Set([
+    ...session.pinnedBlobs(),
+    ...h.entries.slice(from, to).flatMap(entryBlobs),
+    ...(await session.blobsNamedOnDisk())
+  ]);
   const blobs = new Map<string, number>();
-  for (const e of [...h.entries.slice(0, from), ...h.entries.slice(to)]) for (const b of entryBlobs(e)) if (!stays.has(b) && sizes.has(b)) blobs.set(b, sizes.get(b)!);
+  for (const e of [...h.entries.slice(0, from), ...h.entries.slice(to)])
+    for (const b of entryBlobs(e)) if (!stays.has(b) && sizes.has(b)) blobs.set(b, sizes.get(b)!);
   const undo = h.entries.slice(0, from);
   const redo = h.entries.slice(to);
   // Everything the author is shown, so a reclaim confirmed for one plan never carries out another.
-  const key = sha(JSON.stringify({ cursor: h.cursor, undo: undo.map((e) => [e.id, e.docs]), redo: redo.map((e) => [e.id, e.docs]), files: freeable.map((f) => [f.name, f.bytes]).sort(), blobs: [...blobs].sort() }));
+  const key = sha(
+    JSON.stringify({
+      cursor: h.cursor,
+      undo: undo.map((e) => [e.id, e.docs]),
+      redo: redo.map((e) => [e.id, e.docs]),
+      files: freeable.map((f) => [f.name, f.bytes]).sort(),
+      blobs: [...blobs].sort()
+    })
+  );
   info.reclaim = {
     key,
     files: { files: freeable.length, bytes: freeable.reduce((n, f) => n + f.bytes, 0) },
@@ -762,7 +920,8 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
     if (why) return { ok: false, message: why };
     const done = await session.gateAssets(async () => {
       const { drop, info } = await session.storagePlan(session.history);
-      if (!drop || info.reclaim?.key !== key) return { ok: false, message: 'The project changed since the space was worked out. Check what will be freed, then try again.' };
+      if (!drop || info.reclaim?.key !== key)
+        return { ok: false, message: 'The project changed since the space was worked out. Check what will be freed, then try again.' };
       const h = session.history;
       const next: HistoryFile = { ...h, entries: h.entries.slice(drop.from, drop.to), cursor: h.cursor - drop.from };
       noteDropped(next, h.entries.slice(0, drop.from), 'applied');
@@ -783,9 +942,18 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failed++;
         }
       };
-      for (const f of drop.files) if (!namesAsset(named, f) && (await session.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
+      for (const f of drop.files)
+        if (!namesAsset(named, f) && (await session.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
       for (const [b, bytes] of drop.blobs) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
-      return { ok: true, freed, ...(failed ? { message: `${failed === 1 ? 'One file' : `${failed} files`} could not be deleted yet. ${failed === 1 ? 'It is' : 'They are'} removed automatically later.` } : {}) };
+      return {
+        ok: true,
+        freed,
+        ...(failed
+          ? {
+              message: `${failed === 1 ? 'One file' : `${failed} files`} could not be deleted yet. ${failed === 1 ? 'It is' : 'They are'} removed automatically later.`
+            }
+          : {})
+      };
     });
     return done ?? { ok: false, message: 'Wait for the files being added to finish, then try again.' };
   });
@@ -798,7 +966,18 @@ export function historyInfo(session: HistoryHost) {
     canRedo: h.cursor < h.entries.length && !session.activeRun,
     undoLabel: h.entries[h.cursor - 1]?.label,
     redoLabel: h.entries[h.cursor]?.label,
-    entries: h.entries.map((e, i) => ({ id: e.id, label: e.label, source: e.source, time: e.time, revision: e.revision, applied: i < h.cursor, runId: e.runId, ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {}), ...(e.guestName ? { guestName: e.guestName } : {}), ...(e.source === 'ai' && e.components?.length ? { components: e.components.length } : {}) })),
+    entries: h.entries.map((e, i) => ({
+      id: e.id,
+      label: e.label,
+      source: e.source,
+      time: e.time,
+      revision: e.revision,
+      applied: i < h.cursor,
+      runId: e.runId,
+      ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {}),
+      ...(e.guestName ? { guestName: e.guestName } : {}),
+      ...(e.source === 'ai' && e.components?.length ? { components: e.components.length } : {})
+    })),
     ...(h.droppedRuns ? { droppedRuns: { ...h.droppedRuns } } : {})
   };
 }

@@ -28,7 +28,14 @@ const parents = (o: string[]) => Object.fromEntries([...outline(st, o).place].ma
 const listed = ['home', 'about', 'hannah', 'diary', 'marcus', 'stray', 'services', 'design', 'contact'];
 
 describe('a project saved with subpages listed apart (#2717)', () => {
-  const apart = site({ home: '/', about: '/about/', contact: '/contact/', hannah: '/about/hannah/', marcus: '/about/marcus/', sofia: '/about/sofia/' });
+  const apart = site({
+    home: '/',
+    about: '/about/',
+    contact: '/contact/',
+    hannah: '/about/hannah/',
+    marcus: '/about/marcus/',
+    sofia: '/about/sofia/'
+  });
   const drawn = outline(apart, Object.keys(apart.pages));
 
   it('draws every page under the page its address is inside, siblings in their saved order', () => {
@@ -55,7 +62,14 @@ describe('a project saved with subpages listed apart (#2717)', () => {
     expect(moved(apart, drawn.order, drawn.place, 'hannah', 'contact', true)).toBeNull();
     expect(moved(apart, drawn.order, drawn.place, 'contact', 'marcus', false)).toBeNull();
     // Before the next page at the top level is the end of the section above it.
-    expect(moved(apart, drawn.order, drawn.place, 'hannah', 'contact', false)).toEqual(['home', 'about', 'marcus', 'sofia', 'hannah', 'contact']);
+    expect(moved(apart, drawn.order, drawn.place, 'hannah', 'contact', false)).toEqual([
+      'home',
+      'about',
+      'marcus',
+      'sofia',
+      'hannah',
+      'contact'
+    ]);
   });
 });
 

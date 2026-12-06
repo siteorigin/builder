@@ -37,7 +37,11 @@ const settled = async () => {
   }
 };
 const swatch = () => fill().evaluate((el) => getComputedStyle(el).backgroundColor);
-const cta = () => frame.locator('.so-btn--primary').first().evaluate((el) => getComputedStyle(el).backgroundColor);
+const cta = () =>
+  frame
+    .locator('.so-btn--primary')
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
 const undo = () => win.evaluate(() => window.builder.project.undo());
 const paste = async (value) => {
   await text().fill(value);
@@ -58,7 +62,10 @@ const closePicker = async () => {
 /** What the open picker holds: its value field, and whether a colour is placed in its area. */
 const pickerState = async (swatch = picker()) => {
   await openPicker(swatch);
-  const state = { text: await pop.locator('input.color-pop-hex').inputValue(), placed: await pop.locator('.color-pop-area .color-pop-thumb').isVisible() };
+  const state = {
+    text: await pop.locator('input.color-pop-hex').inputValue(),
+    placed: await pop.locator('.color-pop-area .color-pop-thumb').isVisible()
+  };
   await closePicker();
   return state;
 };
@@ -91,7 +98,12 @@ const cases = [
   { label: 'rgb()', value: 'rgb(209, 65, 49)', fill: 'rgb(209, 65, 49)', adjusted: /^#[0-9a-f]{6}$/ },
   { label: 'short hex', value: '#d43', fill: 'rgb(221, 68, 51)', adjusted: /^#[0-9a-f]{6}$/ },
   { label: 'six-digit hex', value: '#d14131', fill: 'rgb(209, 65, 49)', adjusted: /^#[0-9a-f]{6}$/ },
-  { label: 'translucent rgba()', value: 'rgba(209, 65, 49, 0.5)', fill: 'rgba(209, 65, 49, 0.5)', adjusted: /^rgba\(\d+, \d+, \d+, 0\.5\)$/ },
+  {
+    label: 'translucent rgba()',
+    value: 'rgba(209, 65, 49, 0.5)',
+    fill: 'rgba(209, 65, 49, 0.5)',
+    adjusted: /^rgba\(\d+, \d+, \d+, 0\.5\)$/
+  },
   { label: 'translucent hex', value: '#d1413180', fill: 'rgba(209, 65, 49, 0.5)', adjusted: /^#[0-9a-f]{6}80$/ },
   { label: 'modern rgb()', value: 'rgb(209 65 49 / 40%)', fill: 'rgba(209, 65, 49, 0.4)', adjusted: /^rgb\(\d+ \d+ \d+ \/ 0\.4\)$/ },
   { label: 'hsl()', value: 'hsl(5 63% 51%)', adjusted: /^#[0-9a-f]{6}$/ },
@@ -147,7 +159,10 @@ const named = (name) => ({
   fill: section('Colors').locator(`button.color-pick[aria-label^="${name} color,"] .color-pick-fill`)
 });
 /** A row in Colors by its own name: a note on another row can mention a color by name, so matching text would pick that row too. */
-const colorRow = (name) => section('Colors').locator('[data-ss-row]').filter({ has: win.locator('.ss-name', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}\\s*$`) }) });
+const colorRow = (name) =>
+  section('Colors')
+    .locator('[data-ss-row]')
+    .filter({ has: win.locator('.ss-name', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}\\s*$`) }) });
 const reopenCases = [
   { name: 'Accent', value: '#d43', fill: 'rgb(221, 68, 51)' },
   { name: 'Cards and panels', value: '#d14131', fill: 'rgb(209, 65, 49)' },
@@ -156,7 +171,16 @@ const reopenCases = [
 for (const c of reopenCases) {
   await named(c.name).text.fill(c.value);
   await named(c.name).text.press('Enter');
-  await eventually(async () => assert.equal(await win.evaluate(async (id) => (await window.builder.project.snapshot()).state.tokens.overrides[id], { Accent: 'color.accent', 'Cards and panels': 'color.surface', 'Primary text': 'color.text' }[c.name]), c.value, `${c.name} is saved as typed`));
+  await eventually(async () =>
+    assert.equal(
+      await win.evaluate(
+        async (id) => (await window.builder.project.snapshot()).state.tokens.overrides[id],
+        { Accent: 'color.accent', 'Cards and panels': 'color.surface', 'Primary text': 'color.text' }[c.name]
+      ),
+      c.value,
+      `${c.name} is saved as typed`
+    )
+  );
 }
 await eventually(async () => assert.equal(await cta(), 'rgb(209, 65, 49)', 'the preview button has exactly the pasted color'), 20000);
 await settled();
@@ -168,13 +192,21 @@ await win.waitForSelector('.editor');
 await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').waitFor();
 await eventually(async () => assert.equal(await text().inputValue(), 'rgb(209, 65, 49)', 'the saved RGB text is still there'));
-await eventually(async () => assert.equal((await pickerState()).text, 'rgb(209, 65, 49)', 'the reopened picker opens on the saved red, not black'));
+await eventually(async () =>
+  assert.equal((await pickerState()).text, 'rgb(209, 65, 49)', 'the reopened picker opens on the saved red, not black')
+);
 assert.equal(await swatch(), 'rgb(209, 65, 49)', 'the reopened swatch shows the saved red');
 for (const c of reopenCases) {
   const row = named(c.name);
   await eventually(async () => assert.equal(await row.text.inputValue(), c.value, `${c.name}: the saved text is still there`));
-  await eventually(async () => assert.equal((await pickerState(row.picker)).text, c.value, `${c.name}: the reopened picker opens on the saved color, not black`));
-  assert.equal(await row.fill.evaluate((el) => getComputedStyle(el).backgroundColor), c.fill, `${c.name}: the reopened swatch shows the saved color`);
+  await eventually(async () =>
+    assert.equal((await pickerState(row.picker)).text, c.value, `${c.name}: the reopened picker opens on the saved color, not black`)
+  );
+  assert.equal(
+    await row.fill.evaluate((el) => getComputedStyle(el).backgroundColor),
+    c.fill,
+    `${c.name}: the reopened swatch shows the saved color`
+  );
 }
 await typeInPicker('#b03a2e');
 await eventually(async () => assert.equal(await saved(), '#b03a2e', 'an adjustment on a reopened project saves'));
@@ -194,10 +226,16 @@ await eventually(async () => assert.equal(await text().inputValue(), '#336699', 
 
 step('a color the picker cannot read keeps its text, paints nothing, and a pick replaces it');
 await paste('currentcolor');
-await eventually(async () => assert.equal(await row().locator('.color-pick').getAttribute('class'), 'color-pick unpainted', 'the swatch shows it has nothing to paint'));
+await eventually(async () =>
+  assert.equal(await row().locator('.color-pick').getAttribute('class'), 'color-pick unpainted', 'the swatch shows it has nothing to paint')
+);
 assert.equal(await swatch(), 'rgba(0, 0, 0, 0)', 'nothing is painted for it');
 await openPicker();
-assert.match(await pop.locator('.color-pop-note').innerText(), /can’t show currentcolor/, 'the picker still opens, and says it cannot show the color');
+assert.match(
+  await pop.locator('.color-pop-note').innerText(),
+  /can’t show currentcolor/,
+  'the picker still opens, and says it cannot show the color'
+);
 assert.equal(await pop.locator('.color-pop-thumb').count(), 0, 'with no thumb claiming a color');
 await closePicker();
 assert.equal(await text().inputValue(), 'currentcolor', 'the text value is still editable');
@@ -205,40 +243,104 @@ await typeInPicker('#336699');
 await eventually(async () => assert.equal(await saved(), '#336699', 'a pick replaces it with a plain color'));
 await eventually(async () => assert.equal(await text().inputValue(), '#336699', 'the editor shows the replacement before the next draft'));
 await paste('rgb(255, 0 0)');
-await eventually(async () => assert.equal(await swatch(), 'rgba(0, 0, 0, 0)', 'text that is not a color leaves nothing painted, not the color before it'));
+await eventually(async () =>
+  assert.equal(await swatch(), 'rgba(0, 0, 0, 0)', 'text that is not a color leaves nothing painted, not the color before it')
+);
 
 step('a white brand color is flagged where it is set, with a readable text color on offer');
 const overrideOf = (id) => win.evaluate(async (t) => (await window.builder.project.snapshot()).state.tokens.overrides[t], id);
 const overridesNow = () => win.evaluate(async () => (await window.builder.project.snapshot()).state.tokens.overrides);
 const basics = () => section('Basics').locator('.ss-contrast');
-const pairRow = (use) => basics().locator('.ss-pair').filter({ has: win.locator('.ss-pair-use', { hasText: new RegExp(`^${use}$`) }) });
+const pairRow = (use) =>
+  basics()
+    .locator('.ss-pair')
+    .filter({ has: win.locator('.ss-pair-use', { hasText: new RegExp(`^${use}$`) }) });
 const headerCta = frame.locator('.so-header__cta').first();
 const colorsOf = (loc) => loc.evaluate((el) => ({ color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor }));
 await paste('#ffffff');
-await eventually(async () => assert.match(await pairRow('Button text').innerText(), /1\.00:1\s+Needs 4\.5:1/, 'the button at rest reads as unreadable beside the color that was just set'));
+await eventually(async () =>
+  assert.match(
+    await pairRow('Button text').innerText(),
+    /1\.00:1\s+Needs 4\.5:1/,
+    'the button at rest reads as unreadable beside the color that was just set'
+  )
+);
 assert.match(await pairRow('Button text on hover').innerText(), /10\.92:1\s+Readable/, 'the hover state is shown separately, and readable');
 assert.match(await pairRow('Brand-colored links on the page').innerText(), /Needs 4\.5:1/, 'brand-colored text on the page is flagged too');
-const contrastAnnouncement = win.locator('#dock-panel-styles').getByRole('status').filter({ hasText: /^Low contrast:/ });
-await eventually(async () => assert.match(await contrastAnnouncement.innerText(), /Low contrast: .*Button text/, 'the unreadable pair is announced'));
-await eventually(async () => assert.deepEqual(await colorsOf(headerCta), { color: 'rgb(255, 255, 255)', background: 'rgb(255, 255, 255)' }, 'the header button in the preview really is white on white'), 20000);
+const contrastAnnouncement = win
+  .locator('#dock-panel-styles')
+  .getByRole('status')
+  .filter({ hasText: /^Low contrast:/ });
+await eventually(async () =>
+  assert.match(await contrastAnnouncement.innerText(), /Low contrast: .*Button text/, 'the unreadable pair is announced')
+);
+await eventually(
+  async () =>
+    assert.deepEqual(
+      await colorsOf(headerCta),
+      { color: 'rgb(255, 255, 255)', background: 'rgb(255, 255, 255)' },
+      'the header button in the preview really is white on white'
+    ),
+  20000
+);
 const onBrandRow = colorRow('Text on brand color');
 assert.equal(await onBrandRow.locator('.ss-flag').count(), 1, 'the Text on brand color row carries the flag too');
 await colorRow('Border').waitFor();
 assert.equal(await colorRow('Border').locator('.ss-flag').count(), 0, 'a color in no pair carries no flag');
-assert.match(await basics().innerText(), /To keep the brand color as it is: dark text fixes button text, but makes [\s\S]*hard to read\.[\s\S]*Links stay hard to read\.[\s\S]*Change Brand \(strong\) to fix what dark text breaks/, 'the offer says what it would leave hard to read, before it is taken, as the alternative to darkening the brand');
+assert.match(
+  await basics().innerText(),
+  /To keep the brand color as it is: dark text fixes button text, but makes [\s\S]*hard to read\.[\s\S]*Links stay hard to read\.[\s\S]*Change Brand \(strong\) to fix what dark text breaks/,
+  'the offer says what it would leave hard to read, before it is taken, as the alternative to darkening the brand'
+);
 const rest = await settled();
 const before = await overridesNow();
-await basics().getByRole('button', { name: /Use dark button text/ }).click();
+await basics()
+  .getByRole('button', { name: /Use dark button text/ })
+  .click();
 await eventually(async () => assert.equal(await overrideOf('color.on-brand'), '#14181a', 'the offer sets the foreground token'));
 assert.deepEqual(await overridesNow(), { ...before, 'color.on-brand': '#14181a' }, 'and changes nothing else');
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Brand color value', 'focus lands on the Brand value, not on the page, when the offer goes'));
-await eventually(async () => assert.match(await pairRow('Button text').innerText(), /17\.86:1\s+Readable/, 'the button is readable at rest'));
-assert.match(await pairRow('Button text on hover').innerText(), /1\.63:1\s+Needs 4\.5:1/, 'and the cost to the hover state is shown, not hidden');
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+    'Brand color value',
+    'focus lands on the Brand value, not on the page, when the offer goes'
+  )
+);
+await eventually(async () =>
+  assert.match(await pairRow('Button text').innerText(), /17\.86:1\s+Readable/, 'the button is readable at rest')
+);
+assert.match(
+  await pairRow('Button text on hover').innerText(),
+  /1\.63:1\s+Needs 4\.5:1/,
+  'and the cost to the hover state is shown, not hidden'
+);
 assert.match(await basics().innerText(), /Brand \(strong\)/, 'with the other color to change for it named');
-await eventually(async () => assert.match(await colorRow('Brand (strong)').innerText(), /Hard to read in \d+ places\. Worst: .*button text on hover/i, 'the hover color\'s own row carries the hover flag'));
-await eventually(async () => assert.deepEqual(await colorsOf(headerCta), { color: 'rgb(20, 24, 26)', background: 'rgb(255, 255, 255)' }, 'the header button in the preview now reads'), 20000);
+await eventually(async () =>
+  assert.match(
+    await colorRow('Brand (strong)').innerText(),
+    /Hard to read in \d+ places\. Worst: .*button text on hover/i,
+    "the hover color's own row carries the hover flag"
+  )
+);
+await eventually(
+  async () =>
+    assert.deepEqual(
+      await colorsOf(headerCta),
+      { color: 'rgb(20, 24, 26)', background: 'rgb(255, 255, 255)' },
+      'the header button in the preview now reads'
+    ),
+  20000
+);
 // The editor's overlay catches the pointer, so a real hover is out of reach; the :hover rule paints --so-btn-bg-hover, which is the color the hover ratio is measured on.
-await eventually(async () => assert.equal(await headerCta.evaluate((el) => getComputedStyle(el).getPropertyValue('--so-btn-bg-hover').trim()), '#16443a', 'the preview button hovers to the color the hover ratio is measured on'), 20000);
+await eventually(
+  async () =>
+    assert.equal(
+      await headerCta.evaluate((el) => getComputedStyle(el).getPropertyValue('--so-btn-bg-hover').trim()),
+      '#16443a',
+      'the preview button hovers to the color the hover ratio is measured on'
+    ),
+  20000
+);
 await undo();
 await eventually(async () => assert.equal(await overrideOf('color.on-brand'), undefined, 'one undo takes back the offer'));
 assert.deepEqual(await overridesNow(), before, 'and only the offer');
@@ -251,9 +353,19 @@ await paste('rgba(209, 65, 49, 0.5)');
 await colorRow('Brand (strong)').locator('.ss-disclose').click();
 await colorRow('Brand (strong)').getByRole('combobox').selectOption('color.brand');
 const linked = colorRow('Brand (strong)');
-await eventually(async () => assert.match(await linked.locator('.color-pick').getAttribute('class'), /\blinked\b/, 'a linked color is drawn as linked'));
-await eventually(async () => assert.match(await linked.locator('.color-pick').getAttribute('aria-label'), /same as Brand/, 'and its swatch says what it follows'));
-await eventually(async () => assert.equal(await linked.locator('.color-pick-fill').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(209, 65, 49, 0.5)', 'it shows the color it follows, opacity included'));
+await eventually(async () =>
+  assert.match(await linked.locator('.color-pick').getAttribute('class'), /\blinked\b/, 'a linked color is drawn as linked')
+);
+await eventually(async () =>
+  assert.match(await linked.locator('.color-pick').getAttribute('aria-label'), /same as Brand/, 'and its swatch says what it follows')
+);
+await eventually(async () =>
+  assert.equal(
+    await linked.locator('.color-pick-fill').evaluate((el) => getComputedStyle(el).backgroundColor),
+    'rgba(209, 65, 49, 0.5)',
+    'it shows the color it follows, opacity included'
+  )
+);
 await openPicker(linked.locator('.color-pick'));
 assert.match(await pop.innerText(), /Same as Brand/, 'its picker says what it follows, with no controls of its own');
 assert.equal(await pop.locator('.color-pop-area').count(), 0, 'nothing to drag');
@@ -279,7 +391,9 @@ await sea.locator('.ss-custom-toggle').click();
 await typeInPicker('#225544', sea.locator('.color-pick'));
 await eventually(async () => assert.equal(await customValue('color.custom-sea'), '#225544', 'its picker saves a color of its own'));
 await sea.getByLabel('Same as', { exact: true }).selectOption('color.brand');
-await eventually(async () => assert.deepEqual(await customValue('color.custom-sea'), { token: 'color.brand' }, 'it follows Brand as a link'));
+await eventually(async () =>
+  assert.deepEqual(await customValue('color.custom-sea'), { token: 'color.brand' }, 'it follows Brand as a link')
+);
 await eventually(async () => assert.equal(await sea.locator('.color-pick').count(), 0, 'a linked color has no picker of its own'));
 const seaSwatch = () => sea.locator('.ss-custom-mark.color i').evaluate((el) => getComputedStyle(el).backgroundColor);
 await eventually(async () => assert.equal(await seaSwatch(), 'rgba(209, 65, 49, 0.5)', 'the linked swatch paints the color it follows'));
@@ -289,10 +403,14 @@ const brandNow = await saved();
 await sea.getByLabel('Same as', { exact: true }).selectOption('');
 await eventually(async () => assert.equal(await customValue('color.custom-sea'), brandNow, 'unlinking keeps the color it showed'));
 await undo();
-await eventually(async () => assert.deepEqual(await customValue('color.custom-sea'), { token: 'color.brand' }, 'one undo returns to the link'));
+await eventually(async () =>
+  assert.deepEqual(await customValue('color.custom-sea'), { token: 'color.brand' }, 'one undo returns to the link')
+);
 await sea.getByLabel('Same as', { exact: true }).selectOption('');
 await eventually(async () => assert.equal(await customValue('color.custom-sea'), brandNow, 'and it can be unlinked again'));
-await eventually(async () => assert.doesNotMatch(await sea.locator('.color-pick').getAttribute('class'), /\blinked\b/, 'and its picker is back'));
+await eventually(async () =>
+  assert.doesNotMatch(await sea.locator('.color-pick').getAttribute('class'), /\blinked\b/, 'and its picker is back')
+);
 
 step('a text style of your own opens in the Text styles list');
 await form.getByLabel('Kind').selectOption('text');
@@ -302,9 +420,14 @@ await eventually(async () => assert.ok(await customValue('text.custom-callout'),
 const textHead = section('Text styles').locator('button.section-head');
 if ((await textHead.getAttribute('aria-expanded')) === 'true') await textHead.click();
 await yours.locator('[data-token-id="text.custom-callout"] .ss-custom-toggle').click();
-await yours.locator('[data-token-id="text.custom-callout"]').getByRole('button', { name: /Edit text style/ }).click();
+await yours
+  .locator('[data-token-id="text.custom-callout"]')
+  .getByRole('button', { name: /Edit text style/ })
+  .click();
 const callout = section('Text styles').locator('[data-token-id="text.custom-callout"] .ss-text-toggle');
-await eventually(async () => assert.equal(await callout.getAttribute('aria-expanded'), 'true', 'the jump opens the collapsed list at that style'));
+await eventually(async () =>
+  assert.equal(await callout.getAttribute('aria-expanded'), 'true', 'the jump opens the collapsed list at that style')
+);
 await eventually(async () => assert.equal(await callout.evaluate((el) => el === document.activeElement), true, 'and lands on it'));
 await eventually(async () => {
   const inView = await callout.evaluate((el) => {
@@ -316,7 +439,9 @@ await eventually(async () => {
   assert.equal(inView, true, 'scrolled into view below the panel header');
 });
 await section('Text styles').locator('[data-token-id="text.custom-callout"]').getByLabel('Weight of Callout').selectOption('700');
-await eventually(async () => assert.equal((await customValue('text.custom-callout'))?.weight, 700, 'its editor changes the custom text style'));
+await eventually(async () =>
+  assert.equal((await customValue('text.custom-callout'))?.weight, 700, 'its editor changes the custom text style')
+);
 
 step('a palette made from the brand previews without saving, applies in one step, and one undo puts every color back');
 const colorsHead = section('Colors').locator('button.section-head');
@@ -334,9 +459,14 @@ const rgbOf = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2),
 const beforePalette = await overrides();
 const beforeBackground = await pageBackground();
 const atRest = await settled();
-const chips = async () => Object.fromEntries(await proposedColors.getByRole('listitem').evaluateAll((els) => els.map((el) => [el.dataset.role, el.dataset.value])));
+const chips = async () =>
+  Object.fromEntries(await proposedColors.getByRole('listitem').evaluateAll((els) => els.map((el) => [el.dataset.role, el.dataset.value])));
 const drawnPage = () => harmony.locator('.ss-harmony-preview').evaluate((el) => getComputedStyle(el).backgroundColor);
-assert.equal(await harmony.getByRole('radio', { name: 'Neutral', exact: true }).getAttribute('aria-checked'), 'true', 'Neutral is offered first');
+assert.equal(
+  await harmony.getByRole('radio', { name: 'Neutral', exact: true }).getAttribute('aria-checked'),
+  'true',
+  'Neutral is offered first'
+);
 const neutral = await chips();
 const neutralPage = await drawnPage();
 const tinted = harmony.getByRole('radio', { name: 'Tinted', exact: true });
@@ -346,23 +476,55 @@ const proposed = await chips();
 assert.notEqual(proposed['color.background'], neutral['color.background'], 'each mood proposes its own colors');
 assert.notEqual(await drawnPage(), neutralPage, 'and the preview is drawn in them');
 assert.equal(await drawnPage(), rgbOf(proposed['color.background']), 'its page in the proposed background');
-for (const id of ['color.background', 'color.surface', 'color.surface-alt', 'color.border', 'color.text', 'color.muted', 'color.brand', 'color.brand-strong', 'color.on-brand', 'color.accent', 'color.inverse', 'color.on-inverse', 'color.focus']) assert.match(proposed[id] ?? '', /^#[0-9a-f]{6}$/, `the preview names ${id}`);
-assert.match(await harmony.locator('.ss-harmony-facts').textContent(), /Every color pair in this preview is readable/, 'and says the proposal is readable');
+for (const id of [
+  'color.background',
+  'color.surface',
+  'color.surface-alt',
+  'color.border',
+  'color.text',
+  'color.muted',
+  'color.brand',
+  'color.brand-strong',
+  'color.on-brand',
+  'color.accent',
+  'color.inverse',
+  'color.on-inverse',
+  'color.focus'
+])
+  assert.match(proposed[id] ?? '', /^#[0-9a-f]{6}$/, `the preview names ${id}`);
+assert.match(
+  await harmony.locator('.ss-harmony-facts').textContent(),
+  /Every color pair in this preview is readable/,
+  'and says the proposal is readable'
+);
 assert.equal(await settled(), atRest, 'choosing a mood only previews it');
 assert.deepEqual(await overrides(), beforePalette, 'and saves nothing');
 assert.equal(await pageBackground(), beforeBackground, 'nor changes the page');
 const useTinted = harmony.getByRole('button', { name: 'Use the tinted palette' });
 await useTinted.click();
 // What the site shows: a color the palette shares with the theme needs no saved value of its own.
-const siteColor = (id) => frame.locator('html').evaluate((el, name) => getComputedStyle(el).getPropertyValue(name).trim().toLowerCase(), `--so-${id.replace(/[^a-zA-Z0-9]+/g, '-')}`);
+const siteColor = (id) =>
+  frame
+    .locator('html')
+    .evaluate((el, name) => getComputedStyle(el).getPropertyValue(name).trim().toLowerCase(), `--so-${id.replace(/[^a-zA-Z0-9]+/g, '-')}`);
 await eventually(async () => {
   for (const [id, value] of Object.entries(proposed)) assert.equal(await siteColor(id), value, `${id} is the previewed color`);
 });
 assert.equal((await overrides())['color.background'], proposed['color.background'], 'saved as the site background');
 assert.equal(await settled(), atRest + 1, 'in one step');
-await eventually(async () => assert.equal(await pageBackground(), rgbOf(proposed['color.background']), 'the page shows the new background'));
-await eventually(async () => assert.equal(await win.locator('.toast', { hasText: 'Your site now uses the tinted palette.' }).getByRole('button', { name: 'Undo' }).count(), 1, 'and says so, with an Undo'));
-await eventually(async () => assert.equal(await useTinted.getAttribute('aria-disabled'), 'true', 'the palette in use is not offered again'));
+await eventually(async () =>
+  assert.equal(await pageBackground(), rgbOf(proposed['color.background']), 'the page shows the new background')
+);
+await eventually(async () =>
+  assert.equal(
+    await win.locator('.toast', { hasText: 'Your site now uses the tinted palette.' }).getByRole('button', { name: 'Undo' }).count(),
+    1,
+    'and says so, with an Undo'
+  )
+);
+await eventually(async () =>
+  assert.equal(await useTinted.getAttribute('aria-disabled'), 'true', 'the palette in use is not offered again')
+);
 await undo();
 await eventually(async () => assert.deepEqual(await overrides(), beforePalette, 'one undo puts every color back, links included'));
 await eventually(async () => assert.equal(await pageBackground(), beforeBackground, 'and the page with them'));

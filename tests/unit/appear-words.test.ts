@@ -27,10 +27,20 @@ withoutThemeMotion();
 const owner = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
-const appear = (o: OwnerRef, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner: o, nodeId, field: 'appear', value });
+const appear = (o: OwnerRef, nodeId: string, value: unknown): EditOperation => ({
+  type: 'node.setContent',
+  owner: o,
+  nodeId,
+  field: 'appear',
+  value
+});
 const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
-const place = (s: ProjectState, def: { id: string }) => apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, definitionId: def.id }]);
-const placement = (s: ProjectState, defId: string) => home(s).rootIds.map((id) => home(s).nodes[id] as InstanceNode).find((n) => n.definitionId === defId)!;
+const place = (s: ProjectState, def: { id: string }) =>
+  apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, definitionId: def.id }]);
+const placement = (s: ProjectState, defId: string) =>
+  home(s)
+    .rootIds.map((id) => home(s).nodes[id] as InstanceNode)
+    .find((n) => n.definitionId === defId)!;
 
 /** A blank site with a heading and a paragraph in a layout section on Home. */
 function withTexts() {
@@ -71,7 +81,8 @@ function withHeadingRoot() {
 function compiles(files: Map<string, string>) {
   for (const [path, source] of files) {
     if (!path.endsWith('.svelte')) continue;
-    for (const generate of ['client', 'server'] as const) expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
+    for (const generate of ['client', 'server'] as const)
+      expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
   }
 }
 
@@ -89,7 +100,8 @@ describe('a heading’s word reveal, as an edit', () => {
   it('refuses words on body text, a box entrance on a heading, and words on a container or section', () => {
     const { s, heading, paragraph } = withTexts();
     expect(() => apply(s, [appear(owner(s), paragraph, 'words')])).toThrow(/Only a heading/);
-    for (const box of ['fade', 'lift', 'scale-subtle']) expect(() => apply(s, [appear(owner(s), heading, box)])).toThrow(/heading’s entrance is words, lines or none/);
+    for (const box of ['fade', 'lift', 'scale-subtle'])
+      expect(() => apply(s, [appear(owner(s), heading, box)])).toThrow(/heading’s entrance is words, lines or none/);
     expect(() => apply(s, [appear(owner(s), home(s).rootIds[0], 'words')])).toThrow(/fade, lift, scale-subtle or none/);
     // A container is not a heading either.
     const stack = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: home(s).rootIds[0], slot: 'content', primitive: 'stack' }]);
@@ -102,7 +114,14 @@ describe('a heading’s word reveal, as an edit', () => {
     const { s } = withTexts();
     const sec = home(s).rootIds[0];
     const added = applyOperations(s, [
-      { type: 'node.insert', owner: owner(s), parentId: sec, slot: 'content', primitive: 'richtext', text: '### Read [the guide](https://example.com/guide) first' },
+      {
+        type: 'node.insert',
+        owner: owner(s),
+        parentId: sec,
+        slot: 'content',
+        primitive: 'richtext',
+        text: '### Read [the guide](https://example.com/guide) first'
+      },
       { type: 'node.insert', owner: owner(s), parentId: sec, slot: 'content', primitive: 'richtext', text: 'A paragraph of body text.' }
     ] as EditOperation[]);
     const [rich, body] = added.results.map((r) => r.nodeId as string);
@@ -118,7 +137,10 @@ describe('a heading’s word reveal, as an edit', () => {
 
   it('lets go of words when the heading becomes body text', () => {
     const { s, heading } = withTexts();
-    const next = apply(s, [appear(owner(s), heading, 'words'), { type: 'node.setContent', owner: owner(s), nodeId: heading, field: 'tag', value: 'h3' }]);
+    const next = apply(s, [
+      appear(owner(s), heading, 'words'),
+      { type: 'node.setContent', owner: owner(s), nodeId: heading, field: 'tag', value: 'h3' }
+    ]);
     expect((home(next).nodes[heading] as TextNode).appear).toBe('words');
     const body = apply(next, [{ type: 'node.setContent', owner: owner(s), nodeId: heading, field: 'tag', value: 'p' }]);
     expect(Object.hasOwn(home(body).nodes[heading], 'appear')).toBe(false);
@@ -131,7 +153,12 @@ describe('a heading’s word reveal, as an edit', () => {
     expect((next.components[grid.id].tree!.nodes['card-title'] as TextNode).appear).toBe('words');
     expect(() => apply(s, [appear(hero, 'lead', 'words')])).toThrow(/Only a heading/);
     // A choice of heading levels.
-    const levels = (values: string[]) => ({ type: 'enum', label: 'Level', default: values[0], options: values.map((value) => ({ value, label: value })) });
+    const levels = (values: string[]) => ({
+      type: 'enum',
+      label: 'Level',
+      default: values[0],
+      options: values.map((value) => ({ value, label: value }))
+    });
     const withLevel = (values: string[]) => {
       const t = structuredClone(s);
       t.components[hero.id].properties.level = levels(values) as never;
@@ -147,13 +174,24 @@ describe('a heading’s word reveal, as an edit', () => {
     const { s, def, placed } = withHeadingRoot();
     const next = apply(s, [appear(def, 'root', 'words')]);
     expect(designAppear(next, next.components[def.id])).toBe('words');
-    const off = apply(next, [appear(owner(s), placed.id, 'none'), { type: 'component.detachInstance', owner: owner(s), nodeId: placed.id }]);
+    const off = apply(next, [
+      appear(owner(s), placed.id, 'none'),
+      { type: 'component.detachInstance', owner: owner(s), nodeId: placed.id }
+    ]);
     const top = Object.values(home(off).nodes).find((n) => n.kind === 'text') as TextNode;
     expect(top).toBeDefined();
     expect(Object.hasOwn(top, 'appear')).toBe(false);
     // A placement’s box entrance, which a heading cannot keep once detached, does not bring the words back either.
-    const lifted = apply(next, [appear(owner(s), placed.id, 'lift'), { type: 'component.detachInstance', owner: owner(s), nodeId: placed.id }]);
-    expect(Object.hasOwn(Object.values(home(lifted).nodes).find((n) => n.kind === 'text')!, 'appear')).toBe(false);
+    const lifted = apply(next, [
+      appear(owner(s), placed.id, 'lift'),
+      { type: 'component.detachInstance', owner: owner(s), nodeId: placed.id }
+    ]);
+    expect(
+      Object.hasOwn(
+        Object.values(home(lifted).nodes).find((n) => n.kind === 'text')!,
+        'appear'
+      )
+    ).toBe(false);
     // Detached while it follows its design, the heading keeps its words.
     const kept = apply(next, [{ type: 'component.detachInstance', owner: owner(s), nodeId: placed.id }]);
     expect((Object.values(home(kept).nodes).find((n) => n.kind === 'text') as TextNode).appear).toBe('words');
@@ -162,22 +200,38 @@ describe('a heading’s word reveal, as an edit', () => {
 
 describe('a heading’s word reveal through the managed design tool', () => {
   const upsert = (nodes: unknown[], properties: Record<string, unknown> = {}): EditOperation =>
-    ({ type: 'component.upsert', name: 'Reveal', properties, nodes } as unknown as EditOperation);
+    ({ type: 'component.upsert', name: 'Reveal', properties, nodes }) as unknown as EditOperation;
 
   it('takes words on a heading, or one bound to a choice of headings, and refuses it on body text, rich text and a mixed choice', () => {
     const s = createStarterState('blank', 'Blank', false);
     const root = { kind: 'element', id: 'root', tag: 'section', children: ['title'] };
     let next = apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'h2', text: 'Rise in', appear: 'words' }])]);
     expect((Object.values(next.components).find((d) => d.name === 'Reveal')!.tree!.nodes.title as TextNode).appear).toBe('words');
-    const level = (values: string[]) => ({ level: { type: 'enum', label: 'Level', default: values[0], options: values.map((value) => ({ value, label: value })) } });
-    next = apply(s, [upsert([root, { kind: 'text', id: 'title', tag: { $prop: 'level' }, text: 'Rise in', appear: 'words' }], level(['h2', 'h3']))]);
+    const level = (values: string[]) => ({
+      level: { type: 'enum', label: 'Level', default: values[0], options: values.map((value) => ({ value, label: value })) }
+    });
+    next = apply(s, [
+      upsert([root, { kind: 'text', id: 'title', tag: { $prop: 'level' }, text: 'Rise in', appear: 'words' }], level(['h2', 'h3']))
+    ]);
     expect((Object.values(next.components).find((d) => d.name === 'Reveal')!.tree!.nodes.title as TextNode).appear).toBe('words');
-    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: { $prop: 'level' }, text: 'Rise in', appear: 'words' }], level(['h2', 'p']))])).toThrow(/only a heading can/);
-    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'p', text: 'Body', appear: 'words' }])])).toThrow(/never body text/);
-    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', rich: true, text: ['Body'], appear: 'words' }])])).toThrow(/only rich text that is one heading/);
-    next = apply(s, [upsert([root, { kind: 'text', id: 'title', rich: true, text: ['### Read [the guide](https://example.com/guide)'], appear: 'words' }])]);
+    expect(() =>
+      apply(s, [
+        upsert([root, { kind: 'text', id: 'title', tag: { $prop: 'level' }, text: 'Rise in', appear: 'words' }], level(['h2', 'p']))
+      ])
+    ).toThrow(/only a heading can/);
+    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'p', text: 'Body', appear: 'words' }])])).toThrow(
+      /never body text/
+    );
+    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', rich: true, text: ['Body'], appear: 'words' }])])).toThrow(
+      /only rich text that is one heading/
+    );
+    next = apply(s, [
+      upsert([root, { kind: 'text', id: 'title', rich: true, text: ['### Read [the guide](https://example.com/guide)'], appear: 'words' }])
+    ]);
     expect((Object.values(next.components).find((d) => d.name === 'Reveal')!.tree!.nodes.title as TextNode).appear).toBe('words');
-    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'h2', text: 'Rise in', appear: 'lift' }])])).toThrow(/words, lines or none/);
+    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'h2', text: 'Rise in', appear: 'lift' }])])).toThrow(
+      /words, lines or none/
+    );
   });
 });
 
@@ -227,7 +281,9 @@ describe('a heading’s word reveal in the generated site', () => {
     const next = apply(s, [appear(def, 'root', 'words'), { type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }]);
     expect(resolveEntrance(next, owner(s), placed.id)).toEqual({ preset: 'words', source: 'design' });
     // Without the words, the site's style reaches the placement as it does any top-level section.
-    expect(resolveEntrance(apply(s, [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }]), owner(s), placed.id)).toEqual({ preset: 'lift', source: 'site' });
+    expect(
+      resolveEntrance(apply(s, [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }]), owner(s), placed.id)
+    ).toEqual({ preset: 'lift', source: 'site' });
   });
 
   it('writes nothing, and needs no script, for words left on text that is no longer a heading', () => {
@@ -235,7 +291,15 @@ describe('a heading’s word reveal in the generated site', () => {
     const t = apply(s, [appear(hero, 'heading', 'words')]);
     expect(usesAppear(t)).toBe(true);
     // A choice of tags that later gained body text.
-    t.components[hero.id].properties.level = { type: 'enum', label: 'Level', default: 'h1', options: [{ value: 'h1', label: 'h1' }, { value: 'p', label: 'p' }] } as never;
+    t.components[hero.id].properties.level = {
+      type: 'enum',
+      label: 'Level',
+      default: 'h1',
+      options: [
+        { value: 'h1', label: 'h1' },
+        { value: 'p', label: 'p' }
+      ]
+    } as never;
     (t.components[hero.id].tree!.nodes.heading as TextNode).tag = { $prop: 'level' } as never;
     expect(generateProject(t).get(defFile(t.components[hero.id]))!).not.toContain('data-appear="words"');
     expect(usesAppear(t)).toBe(false);
@@ -245,8 +309,13 @@ describe('a heading’s word reveal in the generated site', () => {
   it('marks a collection entry’s heading bound to its title on the entry’s page', () => {
     let s = apply(createStarterState('business', 'Journal', false), [{ type: 'collection.create', collectionId: 'posts' }]);
     const layout = s.collections.posts.settings.template!;
-    const title = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.tag === 'h1' && JSON.stringify(n.text) === JSON.stringify({ $entry: 'title' }))!;
-    s = apply(s, [appear({ kind: 'template', id: 'posts' }, title.id, 'words'), { type: 'entry.create', collectionId: 'posts', title: 'Hello there world' } as EditOperation]);
+    const title = Object.values(layout.nodes).find(
+      (n) => n.kind === 'text' && n.tag === 'h1' && JSON.stringify(n.text) === JSON.stringify({ $entry: 'title' })
+    )!;
+    s = apply(s, [
+      appear({ kind: 'template', id: 'posts' }, title.id, 'words'),
+      { type: 'entry.create', collectionId: 'posts', title: 'Hello there world' } as EditOperation
+    ]);
     const files = generateProject(s);
     compiles(files);
     const page = [...files.entries()].find(([path]) => path.endsWith('hello-there-world/+page.svelte'))![1];
@@ -265,17 +334,22 @@ describe('a heading’s line reveal (#3505)', () => {
     expect(() => apply(s, [appear(owner(s), paragraph, 'lines')])).toThrow(/Only a heading .* can reveal its words or lines/);
     expect(() => apply(s, [appear(owner(s), home(s).rootIds[0], 'lines')])).toThrow(/fade, lift, scale-subtle or none/);
     // Lines left on a heading that becomes body text go with it.
-    const body = apply(apply(s, [appear(owner(s), heading, 'lines')]), [{ type: 'node.setContent', owner: owner(s), nodeId: heading, field: 'tag', value: 'p' }]);
+    const body = apply(apply(s, [appear(owner(s), heading, 'lines')]), [
+      { type: 'node.setContent', owner: owner(s), nodeId: heading, field: 'tag', value: 'p' }
+    ]);
     expect(Object.hasOwn(home(body).nodes[heading], 'appear')).toBe(false);
   });
 
   it('takes lines on a heading through the managed design tool, and refuses it on body text', () => {
     const s = createStarterState('blank', 'Blank', false);
-    const upsert = (nodes: unknown[]): EditOperation => ({ type: 'component.upsert', name: 'Reveal', properties: {}, nodes } as unknown as EditOperation);
+    const upsert = (nodes: unknown[]): EditOperation =>
+      ({ type: 'component.upsert', name: 'Reveal', properties: {}, nodes }) as unknown as EditOperation;
     const root = { kind: 'element', id: 'root', tag: 'section', children: ['title'] };
     const next = apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'h2', text: 'Rise in', appear: 'lines' }])]);
     expect((Object.values(next.components).find((d) => d.name === 'Reveal')!.tree!.nodes.title as TextNode).appear).toBe('lines');
-    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'p', text: 'Body', appear: 'lines' }])])).toThrow(/can reveal its words or lines, never body text/);
+    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'p', text: 'Body', appear: 'lines' }])])).toThrow(
+      /can reveal its words or lines, never body text/
+    );
   });
 
   it('marks the heading for its lines, keeps its text as written, and needs the observer and its script', () => {
@@ -295,13 +369,25 @@ describe('a heading’s line reveal (#3505)', () => {
     const { s, def, placed } = withHeadingRoot();
     const next = apply(s, [appear(def, 'root', 'lines')]);
     expect(designAppear(next, next.components[def.id])).toBe('lines');
-    expect(generateProject(next).get(defFile(next.components[def.id]))!).toMatch(/<h2 [^>]*data-appear=\{so_appear === 'none' \? undefined : so_appear \?\? "lines"\}/);
-    expect(resolveEntrance(apply(next, [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }]), owner(s), placed.id)).toEqual({ preset: 'lines', source: 'design' });
+    expect(generateProject(next).get(defFile(next.components[def.id]))!).toMatch(
+      /<h2 [^>]*data-appear=\{so_appear === 'none' \? undefined : so_appear \?\? "lines"\}/
+    );
+    expect(
+      resolveEntrance(apply(next, [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }]), owner(s), placed.id)
+    ).toEqual({ preset: 'lines', source: 'design' });
     const off = apply(next, [appear(owner(s), placed.id, 'none')]);
     expect(usesAppear(off)).toBe(false);
     expect(staticHtmlVerdict(off, off.site.homePageId)).not.toMatchObject({ blocker: 'appear' });
     // Rich text that is one heading takes lines too, and fades in whole as it does with words.
-    const rich = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, primitive: 'richtext', text: '### Read [the guide](https://example.com/guide) first' }] as EditOperation[]);
+    const rich = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: owner(s),
+        parentId: null,
+        primitive: 'richtext',
+        text: '### Read [the guide](https://example.com/guide) first'
+      }
+    ] as EditOperation[]);
     const richId = rich.results[0].nodeId as string;
     const withRich = apply(rich.state, [appear(owner(s), richId, 'lines')]);
     const page = [...generateProject(withRich).values()].find((src) => src.includes('the guide'))!;

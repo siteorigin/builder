@@ -135,7 +135,8 @@ export function createGitService(send: (reply: GitReply) => void, opts: ServiceO
       try {
         reply = { id: m.id, ok: true, value: (await run(m, token)) ?? null };
       } catch (e) {
-        const g = e instanceof GitError ? e : new GitError('failed', e instanceof Error ? e.message : 'The versions repository could not be used.');
+        const g =
+          e instanceof GitError ? e : new GitError('failed', e instanceof Error ? e.message : 'The versions repository could not be used.');
         reply = { id: m.id, ok: false, code: g.code, message: g.message, ...(g.actual !== undefined ? { actual: g.actual } : {}) };
       } finally {
         running.delete(m.id);

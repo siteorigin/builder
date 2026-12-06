@@ -1,5 +1,14 @@
 import type { Diagnostic, EditorDestination, ExportNote } from '@shared/api';
-import type { ComponentDefinition, ElementRef, GraphNode, ListItem, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementRef,
+  GraphNode,
+  ListItem,
+  OwnerRef,
+  ProjectState,
+  ResponsiveScope,
+  ResponsiveStyles
+} from '@shared/types';
 import { RESPONSIVE_SCOPES, parseStyleScopeKey } from '@shared/types';
 import { findParent } from '@engine/tree';
 import { publicUrl } from '@shared/public-url';
@@ -34,7 +43,8 @@ const FORM_SETTINGS: Record<string, FormDestination['setting']> = {
 };
 
 /** One of the theme's forms (the contact or signup form), or a copy of one: what a form finding is about (as netlifyFormName reads it). */
-const isContactForm = (def: ComponentDefinition | undefined) => !!def && def.kind === 'code' && (isFormContract(def.componentId) || isFormContract(def.provenance?.componentId));
+const isContactForm = (def: ComponentDefinition | undefined) =>
+  !!def && def.kind === 'code' && (isFormContract(def.componentId) || isFormContract(def.provenance?.componentId));
 
 /**
  * Where a Project health finding is fixed, when that is a contact form's settings, a field of Site details or Colors: the
@@ -53,18 +63,32 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     return { kind: 'colors', scheme: contrast.scheme, ...(pair ? { token: pair.fg } : {}) };
   }
   // Text a placement's design makes hard to read with a colour the placement chose: that property, in the Inspector.
-  if ((d.code === 'TEXT_CONTRAST_LOW' || d.code === 'TEXT_CONTRAST_UNVERIFIED') && d.prop && d.nodeId && d.owner && (d.owner.kind === 'page' || d.owner.kind === 'shell')) {
+  if (
+    (d.code === 'TEXT_CONTRAST_LOW' || d.code === 'TEXT_CONTRAST_UNVERIFIED') &&
+    d.prop &&
+    d.nodeId &&
+    d.owner &&
+    (d.owner.kind === 'page' || d.owner.kind === 'shell')
+  ) {
     const owner = d.owner as OwnerRef;
     const tree = treeFor(state, owner);
     const node = tree && Object.hasOwn(tree.nodes, d.nodeId) ? tree.nodes[d.nodeId] : undefined;
-    const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    const def =
+      node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     const schema = def && Object.hasOwn(def.properties, d.prop) ? def.properties[d.prop] : undefined;
     return schema?.type === 'token' ? { kind: 'prop', owner, nodeId: d.nodeId, prop: d.prop } : null;
   }
   // Text made hard to read by a colour set on the element itself (or a part of it, or an element around it): its Style.
-  if ((d.code === 'TEXT_CONTRAST_LOW' || d.code === 'TEXT_CONTRAST_UNVERIFIED') && d.nodeId && d.owner && (d.owner.kind === 'page' || d.owner.kind === 'shell')) return styleDestination(state, d.owner as OwnerRef, d.nodeId, d.site);
+  if (
+    (d.code === 'TEXT_CONTRAST_LOW' || d.code === 'TEXT_CONTRAST_UNVERIFIED') &&
+    d.nodeId &&
+    d.owner &&
+    (d.owner.kind === 'page' || d.owner.kind === 'shell')
+  )
+    return styleDestination(state, d.owner as OwnerRef, d.nodeId, d.site);
   // A page behind a newer version of it in another language: its Translation review, with the versions to check.
-  if (d.code === TRANSLATION_REVIEW_CODE && d.owner?.kind === 'page' && Object.hasOwn(state.pages, d.owner.id)) return { kind: 'pageSeo', pageId: d.owner.id, field: 'translationReview' };
+  if (d.code === TRANSLATION_REVIEW_CODE && d.owner?.kind === 'page' && Object.hasOwn(state.pages, d.owner.id))
+    return { kind: 'pageSeo', pageId: d.owner.id, field: 'translationReview' };
   // An image with no description, a button with no link, a link to a draft: the field that holds it, in the Inspector.
   const field = fieldDestination(state, d);
   if (field) return field;
@@ -73,7 +97,13 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   // An old address that sends visitors nowhere, or not straight there, is fixed in its row of Redirects.
   if (!d.owner && d.site?.startsWith('redirect:')) return { kind: 'site', field: 'redirects' };
   // A placement missing a value its component requires: its field, in the Inspector.
-  if (d.code === 'PROP_REQUIRED_EMPTY' && d.owner && d.nodeId && d.site && ['page', 'shell', 'template', 'component'].includes(d.owner.kind)) {
+  if (
+    d.code === 'PROP_REQUIRED_EMPTY' &&
+    d.owner &&
+    d.nodeId &&
+    d.site &&
+    ['page', 'shell', 'template', 'component'].includes(d.owner.kind)
+  ) {
     const at = requiredSite(d.site, d.owner as OwnerRef, d.nodeId);
     return at ? { kind: 'prop', owner: d.owner as OwnerRef, nodeId: d.nodeId, ...at } : null;
   }
@@ -84,12 +114,23 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     const { kind, id } = d.owner;
     if (kind === 'entry') return d.code === 'LINK_TO_DRAFT' ? entryTextDestination(state, id) : null;
     if ((kind === 'template' || kind === 'archive') && d.nodeId) {
-      return { kind: 'element', owner: { kind, id }, nodeId: d.nodeId, ...(kind === 'template' && d.entryId ? { entryId: d.entryId } : {}) };
+      return {
+        kind: 'element',
+        owner: { kind, id },
+        nodeId: d.nodeId,
+        ...(kind === 'template' && d.entryId ? { entryId: d.entryId } : {})
+      };
     }
     return null;
   }
   // An accessibility finding, or a heading to review, in a collection's layout: the element, in that layout.
-  if ((ACCESSIBILITY_CODES.has(d.code) || d.code.startsWith('HEADING_')) && d.owner && d.nodeId && (d.owner.kind === 'template' || d.owner.kind === 'archive')) return { kind: 'element', owner: { kind: d.owner.kind, id: d.owner.id }, nodeId: d.nodeId };
+  if (
+    (ACCESSIBILITY_CODES.has(d.code) || d.code.startsWith('HEADING_')) &&
+    d.owner &&
+    d.nodeId &&
+    (d.owner.kind === 'template' || d.owner.kind === 'archive')
+  )
+    return { kind: 'element', owner: { kind: d.owner.kind, id: d.owner.id }, nodeId: d.nodeId };
   const setting = Object.hasOwn(FORM_SETTINGS, d.code) ? FORM_SETTINGS[d.code] : null;
   if (!setting || !d.owner || !d.nodeId || !['page', 'shell', 'template', 'archive', 'component'].includes(d.owner.kind)) return null;
   // A field finding names its row (`${nodeId}|fields|${itemId}`): each finding leads to its own.
@@ -115,7 +156,11 @@ const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT', 
 function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination | null {
   if (!FIELD_CODES.has(d.code) || !d.at || !d.nodeId || !d.owner) return null;
   // A code component's local address may be in a project component's design, which Component Studio opens.
-  const inDesign = d.code === LOCAL_URL_CODE && d.owner.kind === 'component' && Object.hasOwn(state.components, d.owner.id) && state.components[d.owner.id].owner !== 'theme';
+  const inDesign =
+    d.code === LOCAL_URL_CODE &&
+    d.owner.kind === 'component' &&
+    Object.hasOwn(state.components, d.owner.id) &&
+    state.components[d.owner.id].owner !== 'theme';
   if (!inDesign && !['page', 'shell', 'template', 'archive'].includes(d.owner.kind)) return null;
   const owner = d.owner as OwnerRef;
   const tree = treeFor(state, owner);
@@ -123,11 +168,24 @@ function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination
   if (!node || !layoutReachable(state, owner)) return null;
   const { prop, itemId, field } = d.at;
   // A link in text is changed in the text, not its formatting buttons: the words themselves take focus.
-  const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const def =
+    node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const schema = def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
-  const inText = d.code === 'LINK_TO_DRAFT' && itemId === undefined && field === undefined && ((node.kind === 'text' && !!node.rich) || schema?.type === 'richtext');
+  const inText =
+    d.code === 'LINK_TO_DRAFT' &&
+    itemId === undefined &&
+    field === undefined &&
+    ((node.kind === 'text' && !!node.rich) || schema?.type === 'richtext');
   const control = d.code === 'ALT_MISSING' ? ('alt' as const) : inText ? ('text' as const) : undefined;
-  return { kind: 'prop', owner, nodeId: d.nodeId, prop, ...(itemId !== undefined ? { itemId } : {}), ...(field !== undefined ? { field } : {}), ...(control ? { control } : {}) };
+  return {
+    kind: 'prop',
+    owner,
+    nodeId: d.nodeId,
+    prop,
+    ...(itemId !== undefined ? { itemId } : {}),
+    ...(field !== undefined ? { field } : {}),
+    ...(control ? { control } : {})
+  };
 }
 
 /**
@@ -139,7 +197,8 @@ export function diagnosticTarget(state: ProjectState, d: Diagnostic): ElementRef
   const owner = d.owner as OwnerRef;
   // A theme's own design is not edited where it is (Component Studio edits a copy of it); an index layout only while
   // the collection's index is shown.
-  if (owner.kind === 'component' && (!Object.hasOwn(state.components, owner.id) || state.components[owner.id].owner === 'theme')) return null;
+  if (owner.kind === 'component' && (!Object.hasOwn(state.components, owner.id) || state.components[owner.id].owner === 'theme'))
+    return null;
   if (owner.kind === 'archive' && !layoutReachable(state, owner)) return null;
   const tree = treeFor(state, owner);
   if (!tree || !Object.hasOwn(tree.nodes, d.nodeId)) return null;
@@ -190,7 +249,11 @@ export function styleDestination(state: ProjectState, owner: OwnerRef, nodeId: s
     // The part declared at that node; failing one, a code component's part as its markup names it, with the
     // component's prefix ("hero__lead" for "lead").
     const parts = def ? Object.keys(def.parts ?? {}).filter((p) => p !== 'root') : [];
-    const part = def && typeof shown === 'string' ? (parts.find((p) => def.parts[p].nodeId === shown) ?? (def.kind === 'code' ? parts.find((p) => shown.endsWith(`__${def.parts[p].nodeId}`)) : undefined)) : undefined;
+    const part =
+      def && typeof shown === 'string'
+        ? (parts.find((p) => def.parts[p].nodeId === shown) ??
+          (def.kind === 'code' ? parts.find((p) => shown.endsWith(`__${def.parts[p].nodeId}`)) : undefined))
+        : undefined;
     for (const partId of [part, 'root']) {
       const set = partId ? colourSet(node.overrides?.[partId]) : null;
       if (set) return { kind: 'style', owner, nodeId, ...(partId !== 'root' ? { partId } : {}), ...set };
@@ -208,7 +271,17 @@ export function styleDestination(state: ProjectState, owner: OwnerRef, nodeId: s
   return { kind: 'style', owner, nodeId };
 }
 
-const ACCESSIBILITY_CODES = new Set(['HTML_ID_DUPLICATE', 'EMPTY_HEADING', 'LINK_NAME_MISSING', 'BUTTON_NAME_MISSING', 'VIDEO_TITLE_MISSING', 'VIDEO_URL_UNSUPPORTED', 'EMBED_TITLE_MISSING', 'EMBED_URL_UNSUPPORTED', 'MAP_PLACE_UNSUPPORTED']);
+const ACCESSIBILITY_CODES = new Set([
+  'HTML_ID_DUPLICATE',
+  'EMPTY_HEADING',
+  'LINK_NAME_MISSING',
+  'BUTTON_NAME_MISSING',
+  'VIDEO_TITLE_MISSING',
+  'VIDEO_URL_UNSUPPORTED',
+  'EMBED_TITLE_MISSING',
+  'EMBED_URL_UNSUPPORTED',
+  'MAP_PLACE_UNSUPPORTED'
+]);
 
 /** Where a sample finding (pipeline/sample-content.ts) is fixed. */
 function sampleDestination(d: Diagnostic, at: SamplePlace): EditorDestination | null {
@@ -217,7 +290,14 @@ function sampleDestination(d: Diagnostic, at: SamplePlace): EditorDestination | 
   const owner = d.owner && ['page', 'shell', 'template', 'archive'].includes(d.owner.kind) ? (d.owner as OwnerRef) : null;
   if (!owner) return null;
   if (at.kind === 'element') return { kind: 'element', owner, nodeId: at.nodeId };
-  return { kind: 'prop', owner, nodeId: at.nodeId, prop: at.prop, ...(at.itemId !== undefined ? { itemId: at.itemId } : {}), ...(at.field !== undefined ? { field: at.field } : {}) };
+  return {
+    kind: 'prop',
+    owner,
+    nodeId: at.nodeId,
+    prop: at.prop,
+    ...(at.itemId !== undefined ? { itemId: at.itemId } : {}),
+    ...(at.field !== undefined ? { field: at.field } : {})
+  };
 }
 
 /** Where a form destination lands, found in the project as it is now (see formDestinationField). */
@@ -238,7 +318,8 @@ export interface FormLanding {
 export function formDestinationField(state: ProjectState, dest: FormDestination): FormLanding | null {
   const tree = treeFor(state, dest.owner);
   const node = tree && Object.hasOwn(tree.nodes, dest.nodeId) ? tree.nodes[dest.nodeId] : undefined;
-  const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const def =
+    node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   if (!node || node.kind !== 'instance' || !def || !isContactForm(def)) return null;
   if (dest.setting === 'connection') {
     const prop = formServiceSetup(def, node.props, state.site)?.prop ?? 'provider';
@@ -260,7 +341,9 @@ export function formDestinationField(state: ProjectState, dest: FormDestination)
   const sent = formFieldsAsSent(def, withChoiceSources(state, def, node, 'fields', node.props.fields));
   const at = dest.setting === 'fieldKeys' ? formKeyClashes(sent)[0]?.indexes[1] : formUnchoosable(sent)[0];
   const itemId = dest.itemId && items?.some((it) => it?.id === dest.itemId) ? dest.itemId : at === undefined ? undefined : items?.[at]?.id;
-  return itemId ? { prop, label: schema.label, itemId, field: dest.setting === 'fieldKeys' ? 'name' : 'options' } : { prop, label: schema.label };
+  return itemId
+    ? { prop, label: schema.label, itemId, field: dest.setting === 'fieldKeys' ? 'name' : 'options' }
+    : { prop, label: schema.label };
 }
 
 /** What a destination's button says. */
@@ -269,13 +352,49 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'form':
       return 'Go to form';
     case 'site':
-      return { notFound: 'Go to Not-found page', name: 'Go to Site name', description: 'Go to Default search description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', language: 'Go to Languages', privacyConsent: 'Go to Privacy & cookies', publisherUrl: 'Go to publisher’s web address', logo: 'Go to publisher image', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', noindex: 'Go to Site visibility', visibility: 'Go to Site visibility', redirects: 'Go to Redirects', search: 'Go to Site search', headCode: 'Go to Head code', verification: 'Go to Search engine verification' }[dest.field];
+      return {
+        notFound: 'Go to Not-found page',
+        name: 'Go to Site name',
+        description: 'Go to Default search description',
+        baseUrl: 'Go to Public URL',
+        favicon: 'Go to site icon',
+        socialImage: 'Go to sharing image',
+        identity: 'Go to Published by',
+        language: 'Go to Languages',
+        privacyConsent: 'Go to Privacy & cookies',
+        publisherUrl: 'Go to publisher’s web address',
+        logo: 'Go to publisher image',
+        sameAs: 'Go to profiles',
+        llmsTxt: 'Go to AI agents',
+        webmcp: 'Go to WebMCP',
+        crawlerPolicy: 'Go to Crawlers',
+        noindex: 'Go to Site visibility',
+        visibility: 'Go to Site visibility',
+        redirects: 'Go to Redirects',
+        search: 'Go to Site search',
+        headCode: 'Go to Head code',
+        verification: 'Go to Search engine verification'
+      }[dest.field];
     case 'siteSection':
       return dest.section === 'site-deployment' ? 'Go to Deployment' : 'Go to API endpoints';
     case 'pageSeo':
-      return dest.field === 'translationReview' ? 'Go to Translation review' : dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Go to Search & sharing';
+      return dest.field === 'translationReview'
+        ? 'Go to Translation review'
+        : dest.field === 'structuredData'
+          ? 'Go to Structured data'
+          : dest.field === 'pageTitle'
+            ? 'Go to page title'
+            : dest.field === 'canonical'
+              ? 'Go to canonical URL'
+              : 'Go to Search & sharing';
     case 'entry':
-      return dest.field === 'body' && dest.picture ? 'Go to picture' : dest.field === 'canonical' ? 'Go to canonical URL' : dest.field === 'structuredType' ? 'Go to Search & sharing' : 'Open post';
+      return dest.field === 'body' && dest.picture
+        ? 'Go to picture'
+        : dest.field === 'canonical'
+          ? 'Go to canonical URL'
+          : dest.field === 'structuredType'
+            ? 'Go to Search & sharing'
+            : 'Open post';
     case 'colors':
       return 'Go to Colors';
     case 'element':
@@ -294,7 +413,12 @@ export function destinationLabel(dest: EditorDestination): string {
  * cannot send now (websiteFormNotes), and `trees` what the website shows now (websiteTrees of the published state),
  * passed in when several notes are read against one project.
  */
-export function noteState(state: ProjectState, note: ExportNote, forms: ExportNote[], trees?: ReturnType<typeof websiteTrees>): 'open' | 'fixed' | 'gone' | null {
+export function noteState(
+  state: ProjectState,
+  note: ExportNote,
+  forms: ExportNote[],
+  trees?: ReturnType<typeof websiteTrees>
+): 'open' | 'fixed' | 'gone' | null {
   const dest = note.destination;
   if (!dest) return null;
   if (dest.kind === 'site') {
@@ -305,7 +429,10 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
       // A rule its host leaves out (too long for Cloudflare Pages, or one Apache can't have), else an old address nothing answers at.
       if (dest.from === undefined) return hostRuleMessages(live).includes(note.message) ? 'open' : 'fixed';
       const at = (route: string) => route.toLowerCase() === dest.from!.toLowerCase();
-      const answered = Object.values(live.pages).some((p) => at(p.route)) || liveRedirects(live).some((r) => at(r.from)) || !!collectionRouteOwner(live, dest.from);
+      const answered =
+        Object.values(live.pages).some((p) => at(p.route)) ||
+        liveRedirects(live).some((r) => at(r.from)) ||
+        !!collectionRouteOwner(live, dest.from);
       return answered ? 'fixed' : 'open';
     }
     // Gone once the website shows no Site search; fixed by an address that works, or by the site's own index.
@@ -322,17 +449,27 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
   // to. Other forms still sharing the note's name once this one has left them says neither: no button, nothing fixed.
   if (dest.setting === 'formName') {
     const clashes = netlifyFormClashes(publishedState(state));
-    if (clashes.some((c) => c.forms.some((f) => f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId))) return 'open';
+    if (clashes.some((c) => c.forms.some((f) => f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId)))
+      return 'open';
     return clashes.some((c) => note.message.includes(`“${c.name}”`)) ? null : 'fixed';
   }
-  const unsent = forms.some(({ destination: f }) => f?.kind === 'form' && f.setting === 'connection' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId);
+  const unsent = forms.some(
+    ({ destination: f }) =>
+      f?.kind === 'form' && f.setting === 'connection' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId
+  );
   // A form whose service can't work where the site is published (hostFormNotes): open while it still sends to Netlify
   // Forms, the one service that works on Netlify alone, or while the service chosen instead isn't connected yet.
   if (dest.setting === 'service') {
     const node = shown.tree.nodes[nodeId];
-    const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    const def =
+      node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     return unsent || (def && serviceOf({ def, props: node.kind === 'instance' ? node.props : {} }) === 'netlify') ? 'open' : 'fixed';
   }
   // Its connection and its Turnstile site key are each their own note's.
-  return forms.some(({ destination: f }) => f?.kind === 'form' && f.setting === dest.setting && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId) ? 'open' : 'fixed';
+  return forms.some(
+    ({ destination: f }) =>
+      f?.kind === 'form' && f.setting === dest.setting && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId
+  )
+    ? 'open'
+    : 'fixed';
 }

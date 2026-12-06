@@ -1,6 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { TokenUsage } from '@shared/api';
-import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolCall } from './types';
+import type {
+  AdapterNote,
+  AdapterOptions,
+  AgentModelAdapter,
+  CanonicalModelRequest,
+  ModelCapabilities,
+  ModelEvent,
+  ToolCall
+} from './types';
 import { checkFailure, classifyHttpError, stableToolCount, systemParts, withoutEnv } from './types';
 import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
@@ -18,7 +26,19 @@ export const ANTHROPIC_API_URL = 'https://api.anthropic.com';
  * credentials, say, that would now go to Anthropic) kept out of sight while the client is built.
  */
 function client(apiKey: string, timeout: number, opts: AdapterOptions): Anthropic {
-  return withoutEnv(['ANTHROPIC_CUSTOM_HEADERS'], () => new Anthropic({ apiKey, authToken: null, baseURL: opts.baseURL ?? ANTHROPIC_API_URL, webhookKey: null, maxRetries: 0, timeout, ...(opts.fetch ? { fetch: opts.fetch } : {}) }));
+  return withoutEnv(
+    ['ANTHROPIC_CUSTOM_HEADERS'],
+    () =>
+      new Anthropic({
+        apiKey,
+        authToken: null,
+        baseURL: opts.baseURL ?? ANTHROPIC_API_URL,
+        webhookKey: null,
+        maxRetries: 0,
+        timeout,
+        ...(opts.fetch ? { fetch: opts.fetch } : {})
+      })
+  );
 }
 
 /** Anthropic Messages API adapter with client-executed tools. */
@@ -26,13 +46,26 @@ export class AnthropicAdapter implements AgentModelAdapter {
   private client: Anthropic;
   /** Lowered when a custom model rejects the requested output budget. */
   private outputCap: number | null = null;
-  constructor(apiKey: string, private model: string, opts: AdapterOptions = {}) {
+  constructor(
+    apiKey: string,
+    private model: string,
+    opts: AdapterOptions = {}
+  ) {
     this.client = client(apiKey, 120_000, opts);
   }
 
   capabilities(): ModelCapabilities {
     const info = modelInfo('anthropic', this.model);
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, sharedSchemas: true, parallelToolCalls: true, contextWindowTokens: info.contextWindow, maxOutputTokens: this.outputCap ?? info.maxOutput, vision: modelSees('anthropic', this.model) };
+    return {
+      toolCalling: 'native',
+      streaming: true,
+      strictSchemas: false,
+      sharedSchemas: true,
+      parallelToolCalls: true,
+      contextWindowTokens: info.contextWindow,
+      maxOutputTokens: this.outputCap ?? info.maxOutput,
+      vision: modelSees('anthropic', this.model)
+    };
   }
 
   private buildMessages(req: CanonicalModelRequest) {
@@ -54,10 +87,21 @@ export class AnthropicAdapter implements AgentModelAdapter {
         messages.push({ role: 'assistant', content });
       } else {
         // A picture the result carries (#3273) goes beside its text, in the same block.
-        const content = it.image && sees ? [{ type: 'text', text: it.content }, { type: 'image', source: { type: 'base64', media_type: it.image.mediaType, data: it.image.data } }] : it.content;
+        const content =
+          it.image && sees
+            ? [
+                { type: 'text', text: it.content },
+                { type: 'image', source: { type: 'base64', media_type: it.image.mediaType, data: it.image.data } }
+              ]
+            : it.content;
         const block = { type: 'tool_result', tool_use_id: it.callId, content, ...(it.isError ? { is_error: true } : {}) };
         const last = messages[messages.length - 1];
-        if (last?.role === 'user' && Array.isArray(last.content) && (last.content as Array<{ type: string }>).every((b) => b.type === 'tool_result')) (last.content as unknown[]).push(block);
+        if (
+          last?.role === 'user' &&
+          Array.isArray(last.content) &&
+          (last.content as Array<{ type: string }>).every((b) => b.type === 'tool_result')
+        )
+          (last.content as unknown[]).push(block);
         else messages.push({ role: 'user', content: [block] });
       }
     }
@@ -85,11 +129,22 @@ export class AnthropicAdapter implements AgentModelAdapter {
             // project now (its fonts, its collections), which a change to the project leaves cached. And the
             // conversation so far, at its last block, by the top-level marker, which the next turn reads back before
             // the step it adds.
-            ...(req.system ? { system: systemParts(req).map((text, i) => ({ type: 'text' as const, text, ...(i === 0 ? CACHED : {}) })) } : {}),
+            ...(req.system
+              ? { system: systemParts(req).map((text, i) => ({ type: 'text' as const, text, ...(i === 0 ? CACHED : {}) })) }
+              : {}),
             ...(req.once ? {} : CACHED),
             messages: this.buildMessages(req) as never,
             // Tool options are only sent with tools (the code fixer sends none).
-            ...(req.tools.length ? { tools: req.tools.map((t, i) => ({ name: t.name, description: t.description, input_schema: wireSchema(t.parameters) as never, ...(i === req.tools.length - 1 || i === stableToolCount(req) - 1 ? CACHED : {}) })) } : {})
+            ...(req.tools.length
+              ? {
+                  tools: req.tools.map((t, i) => ({
+                    name: t.name,
+                    description: t.description,
+                    input_schema: wireSchema(t.parameters) as never,
+                    ...(i === req.tools.length - 1 || i === stableToolCount(req) - 1 ? CACHED : {})
+                  }))
+                }
+              : {})
           },
           { signal }
         );
@@ -121,7 +176,10 @@ export class AnthropicAdapter implements AgentModelAdapter {
         const usage = usageOf(msg.usage);
         const blocks = msg.content as Array<{ type: string; id?: string; name?: string; input?: unknown; text?: string }>;
         // The finished message is the record; streamed deltas are only for live display.
-        const finalText = blocks.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
+        const finalText = blocks
+          .filter((b) => b.type === 'text')
+          .map((b) => b.text ?? '')
+          .join('');
         if (finalText) text = finalText;
         if (sr === 'max_tokens') {
           // A cut-off turn may end inside a tool call whose input is incomplete. Nothing from it is
@@ -130,11 +188,23 @@ export class AnthropicAdapter implements AgentModelAdapter {
           return;
         }
         const calls: ToolCall[] = [];
-        for (const b of blocks) if (b.type === 'tool_use') calls.push({ id: b.id!, name: b.name!, arguments: JSON.stringify(b.input ?? {}) });
+        for (const b of blocks)
+          if (b.type === 'tool_use') calls.push({ id: b.id!, name: b.name!, arguments: JSON.stringify(b.input ?? {}) });
         for (const c of calls) yield { type: 'tool_call', call: c };
         yield {
           type: 'done',
-          stopReason: sr === 'tool_use' ? 'tool_use' : sr === 'refusal' ? 'refusal' : sr === 'end_turn' || sr === 'stop_sequence' ? (calls.length ? 'tool_use' : 'end') : calls.length ? 'tool_use' : 'other',
+          stopReason:
+            sr === 'tool_use'
+              ? 'tool_use'
+              : sr === 'refusal'
+                ? 'refusal'
+                : sr === 'end_turn' || sr === 'stop_sequence'
+                  ? calls.length
+                    ? 'tool_use'
+                    : 'end'
+                  : calls.length
+                    ? 'tool_use'
+                    : 'other',
           text,
           toolCalls: calls,
           providerData: msg.content,
@@ -182,10 +252,20 @@ export class AnthropicAdapter implements AgentModelAdapter {
  * The turn's tokens. Anthropic counts what it read from its cache and wrote to it apart from `input_tokens`, which is
  * only the rest: the prompt is all three.
  */
-function usageOf(u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): TokenUsage {
+function usageOf(u: {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+}): TokenUsage {
   const read = typeof u.cache_read_input_tokens === 'number' ? u.cache_read_input_tokens : undefined;
   const written = typeof u.cache_creation_input_tokens === 'number' ? u.cache_creation_input_tokens : undefined;
-  return { inputTokens: u.input_tokens + (read ?? 0) + (written ?? 0), outputTokens: u.output_tokens, ...(read !== undefined ? { cachedInputTokens: read } : {}), ...(written !== undefined ? { cacheWriteTokens: written } : {}) };
+  return {
+    inputTokens: u.input_tokens + (read ?? 0) + (written ?? 0),
+    outputTokens: u.output_tokens,
+    ...(read !== undefined ? { cachedInputTokens: read } : {}),
+    ...(written !== undefined ? { cacheWriteTokens: written } : {})
+  };
 }
 
 function safeParse(s: string): unknown {

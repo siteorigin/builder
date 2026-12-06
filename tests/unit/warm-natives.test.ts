@@ -21,7 +21,9 @@ const alive = (pid: number) => {
     return false;
   }
   try {
-    return !execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).trim().startsWith('Z');
+    return !execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
+      .trim()
+      .startsWith('Z');
   } catch {
     return false;
   }
@@ -77,7 +79,12 @@ describe('the process loading native modules', () => {
     const files = ['first.node', 'stuck.node', 'never.node'];
     for (const f of files) writeFileSync(join(dir, f), '');
     writeFileSync(join(dir, 'held-loads.js'), HELD_LOADS);
-    const env = { ...process.env, NODE_OPTIONS: `--require="${join(dir, 'held-loads.js').split('\\').join('/')}"`, WARM_LOG: join(dir, 'log'), WARM_TEST: JSON.stringify([WARM_NATIVES, dir, files]) };
+    const env = {
+      ...process.env,
+      NODE_OPTIONS: `--require="${join(dir, 'held-loads.js').split('\\').join('/')}"`,
+      WARM_LOG: join(dir, 'log'),
+      WARM_TEST: JSON.stringify([WARM_NATIVES, dir, files])
+    };
     const started = spawn(process.execPath, ['-e', APP], { env, stdio: ['pipe', 'pipe', 'inherit'] });
     app = started;
     warming = await new Promise<number>((resolve, reject) => {

@@ -25,7 +25,10 @@ const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined 
  * Null where it isn't offered at all; `problem` says why a container can't become a slot, for a menu that shows the
  * command unavailable. Canvas, Layers and the inspector all ask this, so the command is offered on the same things.
  */
-export function turnIntoSlotTarget(snap: { state: ProjectState; readOnly?: unknown } | null | undefined, ref: ElementRef | null): { ref: ElementRef; problem: string | null } | null {
+export function turnIntoSlotTarget(
+  snap: { state: ProjectState; readOnly?: unknown } | null | undefined,
+  ref: ElementRef | null
+): { ref: ElementRef; problem: string | null } | null {
   if (!snap || !ref || snap.readOnly || ref.owner.kind !== 'component' || ref.instancePath.length) return null;
   const def = own(snap.state.components, ref.owner.id);
   if (!def || def.owner !== 'project' || def.kind !== 'managed' || own(def.tree?.nodes, ref.nodeId)?.kind !== 'element') return null;
@@ -42,13 +45,27 @@ export function defaultSlotLabel(def: ComponentDefinition, nodeId: string): stri
  * What the container holds now, and where it shows: how many children, how many placements would get them, and the
  * code components that render the component in their source (which a move can't reach, though they show it).
  */
-export function turnIntoSlotScope(state: ProjectState, def: ComponentDefinition, nodeId: string): { children: number; placements: number; code: string[] } {
+export function turnIntoSlotScope(
+  state: ProjectState,
+  def: ComponentDefinition,
+  nodeId: string
+): { children: number; placements: number; code: string[] } {
   const node = own(def.tree?.nodes, nodeId);
-  return { children: node?.kind === 'element' ? node.children.length : 0, placements: instancesOf(state, def.id).length, code: dependentsOf(state, def.id).map((d) => d.name) };
+  return {
+    children: node?.kind === 'element' ? node.children.length : 0,
+    placements: instancesOf(state, def.id).length,
+    code: dependentsOf(state, def.id).map((d) => d.name)
+  };
 }
 
 /** The change, with the slot stored under a name of its own made from `label`; null without a label. */
-export function turnIntoSlotOp(state: ProjectState, def: ComponentDefinition, nodeId: string, label: string, keep: SlotKeep): Op<'component.containerToSlot'> | null {
+export function turnIntoSlotOp(
+  state: ProjectState,
+  def: ComponentDefinition,
+  nodeId: string,
+  label: string,
+  keep: SlotKeep
+): Op<'component.containerToSlot'> | null {
   const text = label.trim().slice(0, SLOT_LABEL_MAX).trim();
   if (!text) return null;
   return { type: 'component.containerToSlot', definitionId: def.id, nodeId, slot: newSlotName(state, def, text), label: text, keep };
@@ -80,7 +97,12 @@ export function turnIntoSlotPreflight(state: ProjectState, op: Op<'component.con
  * The menu item for Turn into slot…, without its icon: it opens the dialog, or, where the container can't become a
  * slot, stays in the menu unavailable and says why.
  */
-export function turnIntoSlotItem(target: { ref: ElementRef; problem: string | null }, open: (ref: ElementRef) => void): { label: string; disabled?: boolean; description?: string; ariaLabel?: string; onSelect?: () => void } {
+export function turnIntoSlotItem(
+  target: { ref: ElementRef; problem: string | null },
+  open: (ref: ElementRef) => void
+): { label: string; disabled?: boolean; description?: string; ariaLabel?: string; onSelect?: () => void } {
   const label = 'Turn into slot…';
-  return target.problem ? { label, disabled: true, description: target.problem, ariaLabel: label } : { label, onSelect: () => open(target.ref) };
+  return target.problem
+    ? { label, disabled: true, description: target.problem, ariaLabel: label }
+    : { label, onSelect: () => open(target.ref) };
 }

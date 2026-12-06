@@ -53,7 +53,14 @@ async function until(check, what, ms = 30000) {
 }
 const waitThumbs = () =>
   win
-    .waitForFunction(() => [...document.querySelectorAll('.dock .list-editor-thumb img')].filter((i) => i.getBoundingClientRect().height > 0).every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 15000 })
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll('.dock .list-editor-thumb img')]
+          .filter((i) => i.getBoundingClientRect().height > 0)
+          .every((i) => i.complete && i.naturalWidth > 0),
+      null,
+      { timeout: 15000 }
+    )
     .catch(() => {});
 
 /** Capture the dock's width around `target` (with `pad` above and below), in the given themes; `verify` must hold. */
@@ -65,7 +72,9 @@ async function shot(state, target, verify, { themes = LIGHT, pad = 16, keep = fa
       let box = el.parentElement;
       while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
       if (!box) return;
-      const stuck = [...box.querySelectorAll('*')].filter((x) => getComputedStyle(x).position === 'sticky').reduce((m, x) => Math.max(m, x.getBoundingClientRect().bottom), box.getBoundingClientRect().top);
+      const stuck = [...box.querySelectorAll('*')]
+        .filter((x) => getComputedStyle(x).position === 'sticky')
+        .reduce((m, x) => Math.max(m, x.getBoundingClientRect().bottom), box.getBoundingClientRect().top);
       const gap = stuck + 40 - el.getBoundingClientRect().top;
       if (gap > 0) box.scrollTop -= gap;
     });
@@ -141,7 +150,10 @@ const rows = (l) => l.locator('.list-editor-item');
 const heads = (l) => l.locator('.list-editor-head button.title');
 
 // ---- The Business starter ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 180000 });
 await pause(1500);
@@ -161,7 +173,11 @@ await setProp(header, 'links', [
   ...links.slice(0, 2),
   { label: 'Services', link: pageLink(0), sub: false },
   { label: 'Kitchens', link: { type: 'url', target: 'https://example.com/kitchens' }, sub: true },
-  { label: 'Bathrooms, laundries and wet areas from start to finish', link: { type: 'url', target: 'https://example.com/bathrooms' }, sub: true },
+  {
+    label: 'Bathrooms, laundries and wet areas from start to finish',
+    link: { type: 'url', target: 'https://example.com/bathrooms' },
+    sub: true
+  },
   ...links.slice(2),
   { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' }, sub: false }
 ]);
@@ -173,7 +189,15 @@ await headerRow.click();
 await insp.locator('[data-list="links"]').first().waitFor({ timeout: 30000 });
 await pause(500);
 const menu = list('links');
-await shot('menu', menu, async () => (await rows(menu).count()) >= 6 && (await menu.locator('.list-editor-item.nested').count()) === 2 && (await menu.locator('select, .header-menu-order').count()) > 0, { themes: BOTH });
+await shot(
+  'menu',
+  menu,
+  async () =>
+    (await rows(menu).count()) >= 6 &&
+    (await menu.locator('.list-editor-item.nested').count()) === 2 &&
+    (await menu.locator('select, .header-menu-order').count()) > 0,
+  { themes: BOTH }
+);
 
 // 2. A link open, with the link editor inside it.
 await heads(menu).nth(2).click();
@@ -184,20 +208,34 @@ await heads(menu).nth(2).click();
 await pause(300);
 
 // 3. Remove, pointed at.
-const removeBtn = rows(menu).nth(3).getByRole('button', { name: /^Remove/ });
+const removeBtn = rows(menu)
+  .nth(3)
+  .getByRole('button', { name: /^Remove/ });
 await removeBtn.evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await pause(300);
 await removeBtn.hover();
 await pause(300);
-await shot('menu-remove-hover', rows(menu).nth(3), () => removeBtn.evaluate((el) => el.matches(':hover')), { themes: BOTH, mouse: false, keep: true, pad: 48 });
+await shot('menu-remove-hover', rows(menu).nth(3), () => removeBtn.evaluate((el) => el.matches(':hover')), {
+  themes: BOTH,
+  mouse: false,
+  keep: true,
+  pad: 48
+});
 // 4. A move from the keyboard: focus stays on the button that moved it.
 await win.mouse.move(2, 990);
 const seeded = (await shellNode('header')).node.props.links;
 await win.keyboard.press('Shift');
-await rows(menu).nth(5).getByRole('button', { name: /^Move .* up/ }).focus();
+await rows(menu)
+  .nth(5)
+  .getByRole('button', { name: /^Move .* up/ })
+  .focus();
 await win.keyboard.press('Enter');
 await pause(900);
-await shot('menu-moved-keyboard', menu, () => win.evaluate(() => /^Move .* up$/.test(document.activeElement?.getAttribute('aria-label') ?? '') && document.activeElement.matches(':focus-visible')));
+await shot('menu-moved-keyboard', menu, () =>
+  win.evaluate(
+    () => /^Move .* up$/.test(document.activeElement?.getAttribute('aria-label') ?? '') && document.activeElement.matches(':focus-visible')
+  )
+);
 await win.evaluate(() => document.activeElement?.blur());
 await apply([{ type: 'instance.setProp', owner: header.owner, nodeId: header.node.id, prop: 'links', value: seeded }]);
 await pause(400);
@@ -205,22 +243,36 @@ await pause(400);
 // 5. Following the page order: the moves are locked, saying why.
 await apply([{ type: 'site.update', headerMenuOrder: 'follow' }]);
 await pause(600);
-await shot('menu-locked', menu, async () => /choose Own order/.test(await menu.innerText()) && (await menu.locator('select[aria-busy], .header-menu-order').count()) > 0, { themes: BOTH });
+await shot(
+  'menu-locked',
+  menu,
+  async () => /choose Own order/.test(await menu.innerText()) && (await menu.locator('select[aria-busy], .header-menu-order').count()) > 0,
+  { themes: BOTH }
+);
 await apply([{ type: 'site.update', headerMenuOrder: 'own' }]);
 await pause(400);
 
 // 6. The narrowest right panel.
 await dockWidth('Home');
 await shot('menu-narrow', menu, async () => (await rows(menu).count()) >= 6);
-await win.locator('.resizer[aria-label="Resize right panel"]').dblclick().catch(() => {});
+await win
+  .locator('.resizer[aria-label="Resize right panel"]')
+  .dblclick()
+  .catch(() => {});
 await pause(500);
 
 // ---- 7. The footer's contact links: one that opens something other than its text is flagged ----
 const footer = await shellNode('footer');
 const contact = footer.node.props.contact ?? [];
-await setProp(footer, 'contact', [{ ...contact[0], label: 'hello@harbourlane.studio', link: { type: 'email', target: 'studio@harbour.example' } }, ...contact.slice(1)]);
+await setProp(footer, 'contact', [
+  { ...contact[0], label: 'hello@harbourlane.studio', link: { type: 'email', target: 'studio@harbour.example' } },
+  ...contact.slice(1)
+]);
 await openRail('Layers');
-await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: /footer/i }).first().click();
+await win
+  .locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: /footer/i })
+  .first()
+  .click();
 await insp.locator('[data-list="contact"]').first().waitFor({ timeout: 30000 });
 await pause(500);
 const contacts = list('contact');
@@ -230,7 +282,17 @@ await shot('contact-flagged', contacts, async () => (await contacts.locator('[id
 const quotes = await homeNode('testimonials.grid');
 const qs = quotes.node.props.items ?? [];
 if (qs.length < 2) throw new Error('the testimonials have too few items to seed');
-await setProp(quotes, 'items', [qs[0], { ...qs[1], name: '', role: '', portrait: { assetId: null, alt: '' } }, ...qs.slice(2), { quote: 'They turned a cramped 1970s kitchen into the room the whole family now lives in, and finished a week early.', name: 'Aroha Te Rangi-Whitcombe, homeowner in Devonport', role: '', portrait: { assetId: null, alt: '' } }]);
+await setProp(quotes, 'items', [
+  qs[0],
+  { ...qs[1], name: '', role: '', portrait: { assetId: null, alt: '' } },
+  ...qs.slice(2),
+  {
+    quote: 'They turned a cramped 1970s kitchen into the room the whole family now lives in, and finished a week early.',
+    name: 'Aroha Te Rangi-Whitcombe, homeowner in Devonport',
+    role: '',
+    portrait: { assetId: null, alt: '' }
+  }
+]);
 // A required field left empty is refused by an edit, so the incomplete row is one the project was saved with: the
 // document is written with the first quote emptied and the project reopened, as after an import or a hand edit.
 let incompleteSeeded = false;
@@ -260,7 +322,14 @@ let incompleteSeeded = false;
 await select('Testimonials');
 const said = list('items');
 await said.waitFor({ timeout: 20000 });
-await shot('testimonials', said, async () => (!incompleteSeeded || /required/i.test(await rows(said).first().innerText())) && (await said.locator('.list-editor-name.untitled').count()) > 0, { themes: BOTH });
+await shot(
+  'testimonials',
+  said,
+  async () =>
+    (!incompleteSeeded || /required/i.test(await rows(said).first().innerText())) &&
+    (await said.locator('.list-editor-name.untitled').count()) > 0,
+  { themes: BOTH }
+);
 // The incomplete row open: its fields say what is missing.
 await heads(said).nth(0).click();
 await pause(500);
@@ -284,13 +353,22 @@ if (dragged) {
   await win.evaluate(() => {
     const { dt, over } = window.__listDrag;
     const r = over.getBoundingClientRect();
-    over.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 40, clientY: r.top + 4 }));
+    over.dispatchEvent(
+      new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 40, clientY: r.top + 4 })
+    );
   });
   await pause(250);
-  await shot('testimonials-dragging', said, async () => (await said.locator('.list-editor-drop').count()) === 1 && (await said.locator('[data-dragging]').count()) === 1, { keep: true, themes: BOTH });
+  await shot(
+    'testimonials-dragging',
+    said,
+    async () => (await said.locator('.list-editor-drop').count()) === 1 && (await said.locator('[data-dragging]').count()) === 1,
+    { keep: true, themes: BOTH }
+  );
   await win.evaluate(() => {
     const { dt } = window.__listDrag;
-    document.querySelector('#dock-panel-inspect [data-list="items"] [data-dragging] .list-editor-head')?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+    document
+      .querySelector('#dock-panel-inspect [data-list="items"] [data-dragging] .list-editor-head')
+      ?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
   });
   await pause(300);
   // A real pointer drag, released on the centre of the line above the first row: the row lands there.
@@ -310,7 +388,10 @@ if (dragged) {
 } else console.log('skipped testimonials-dragging: the rows do not drag');
 
 // A row removed: the notice that names it, with Undo beside it. Then Undo puts it back.
-await rows(said).nth(2).getByRole('button', { name: /^Remove/ }).click();
+await rows(said)
+  .nth(2)
+  .getByRole('button', { name: /^Remove/ })
+  .click();
 const notice = win.locator('.toast', { hasText: /^Removed / }).first();
 await notice.waitFor({ timeout: 15000 });
 await win.mouse.move(2, 990);
@@ -322,7 +403,15 @@ await pause(400);
   if (!/Undo/.test(await notice.innerText())) throw new Error('state "removed-notice" has no Undo; refusing to write');
   const x = Math.min(box.x - 24, dock.x);
   const path = join(OUT, 'list-removed-notice--light.png');
-  await win.screenshot({ path, clip: { x, y: Math.min(box.y - 24, dock.y + 60), width: dock.x + dock.width - x, height: Math.max(box.y + box.height + 24, dock.y + 360) - Math.min(box.y - 24, dock.y + 60) } });
+  await win.screenshot({
+    path,
+    clip: {
+      x,
+      y: Math.min(box.y - 24, dock.y + 60),
+      width: dock.x + dock.width - x,
+      height: Math.max(box.y + box.height + 24, dock.y + 360) - Math.min(box.y - 24, dock.y + 60)
+    }
+  });
   written.push(path);
   console.log('wrote', path);
 }
@@ -332,7 +421,10 @@ await pause(400);
 
 // ---- 9. The gallery: rows named by their pictures ----
 await select('Gallery');
-const pics = insp.locator('[data-list]').filter({ has: win.locator('.list-editor-item') }).first();
+const pics = insp
+  .locator('[data-list]')
+  .filter({ has: win.locator('.list-editor-item') })
+  .first();
 await pics.waitFor({ timeout: 20000 });
 await shot('gallery', pics, async () => (await pics.locator('.list-editor-thumb img').count()) > 0, { themes: BOTH });
 
@@ -341,10 +433,18 @@ const cards = await homeNode('features.grid');
 const cs = cards.node.props.items ?? [];
 const max = (await snapshot()).components[cards.node.definitionId]?.properties?.items?.max;
 if (max && max <= 12) {
-  await setProp(cards, 'items', Array.from({ length: max }, (_, i) => ({ ...cs[i % cs.length], title: `${cs[i % cs.length].title} ${i + 1}` })));
+  await setProp(
+    cards,
+    'items',
+    Array.from({ length: max }, (_, i) => ({ ...cs[i % cs.length], title: `${cs[i % cs.length].title} ${i + 1}` }))
+  );
   await select('Services');
   const full = list('items');
-  await shot('cards-full', full, async () => (await rows(full).count()) === max && (await full.locator('.insp-add[aria-disabled="true"]').count()) === 1);
+  await shot(
+    'cards-full',
+    full,
+    async () => (await rows(full).count()) === max && (await full.locator('.insp-add[aria-disabled="true"]').count()) === 1
+  );
 } else console.log('skipped cards-full: the cards have no small maximum');
 
 // ---- 11. A Page list: cards that stand for pages, added from a page picker ----
@@ -366,12 +466,24 @@ await shot('page-list-picking', plist, async () => await win.locator('.insp-page
 await win.keyboard.press('Escape');
 await pause(300);
 // One card, and one page left to add: the button names it.
-await setProp(pl, 'items', [{ pageLink: { type: 'page', target: others[0] }, title: '', description: '', image: { assetId: null, alt: '' }, group: '' }]);
-await shot('page-list', plist, async () => (await rows(plist).count()) === 1 && (await plist.locator('.insp-add').count()) === 1, { themes: BOTH });
+await setProp(pl, 'items', [
+  { pageLink: { type: 'page', target: others[0] }, title: '', description: '', image: { assetId: null, alt: '' }, group: '' }
+]);
+await shot('page-list', plist, async () => (await rows(plist).count()) === 1 && (await plist.locator('.insp-add').count()) === 1, {
+  themes: BOTH
+});
 // Every page listed: nothing left to add.
-await setProp(pl, 'items', others.map((p) => ({ pageLink: { type: 'page', target: p }, title: '', description: '', image: { assetId: null, alt: '' }, group: '' })));
+await setProp(
+  pl,
+  'items',
+  others.map((p) => ({ pageLink: { type: 'page', target: p }, title: '', description: '', image: { assetId: null, alt: '' }, group: '' }))
+);
 await pause(400);
-await shot('page-list-all', plist, async () => (await rows(plist).count()) === others.length && /Every other page/.test(await plist.innerText()));
+await shot(
+  'page-list-all',
+  plist,
+  async () => (await rows(plist).count()) === others.length && /Every other page/.test(await plist.innerText())
+);
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

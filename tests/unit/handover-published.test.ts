@@ -13,7 +13,8 @@ import type { HandoverPublication, ProjectState } from '@shared/types';
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }));
 
 const { SCHEMA_VERSION } = await import('@shared/types');
-const { handoverPublication, handoverPublicationOf, handoverSeenText, publicationSummary, publishedSiteIn } = await import('@shared/handover-note');
+const { handoverPublication, handoverPublicationOf, handoverSeenText, publicationSummary, publishedSiteIn } =
+  await import('@shared/handover-note');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
 const { projectHandover } = await import('../../src/main/handover');
@@ -22,26 +23,71 @@ const { handoverUnseen, markHandoverDocSeen } = await import('../../src/renderer
 
 const onTearDown: Array<() => void> = [];
 afterEach(() => onTearDown.splice(0).forEach((f) => f()));
-const PUBLISHED: HandoverPublication = { provider: 'netlify', kind: 'site', siteName: 'harbour-pottery', accountName: 'Harbour Team', url: 'https://harbour-pottery.netlify.app/' };
+const PUBLISHED: HandoverPublication = {
+  provider: 'netlify',
+  kind: 'site',
+  siteName: 'harbour-pottery',
+  accountName: 'Harbour Team',
+  url: 'https://harbour-pottery.netlify.app/'
+};
 const fresh = () => createStarterState('business', 'Harbour Pottery', false);
-const withNote = (published?: HandoverPublication, note = ''): ProjectState => ({ ...fresh(), handover: { schemaVersion: SCHEMA_VERSION, note, ...(published ? { published } : {}) } });
-const site = (id: string, name: string, accountId: string, kind: HostingSite['kind'] = 'site'): HostingSite => ({ id, name, accountId, kind, url: null });
+const withNote = (published?: HandoverPublication, note = ''): ProjectState => ({
+  ...fresh(),
+  handover: { schemaVersion: SCHEMA_VERSION, note, ...(published ? { published } : {}) }
+});
+const site = (id: string, name: string, accountId: string, kind: HostingSite['kind'] = 'site'): HostingSite => ({
+  id,
+  name,
+  accountId,
+  kind,
+  url: null
+});
 
 describe('the record of where the site is published', () => {
   it('keeps only the names and the address, and refuses what is not one', () => {
     expect(handoverPublicationOf({ ...PUBLISHED, accountId: 'team_1', siteId: 'site-1', token: 'secret-token' })).toEqual(PUBLISHED);
-    expect(handoverPublicationOf({ provider: 'netlify', kind: 'site', siteName: 'x' })).toEqual({ provider: 'netlify', kind: 'site', siteName: 'x' });
-    for (const bad of [{ ...PUBLISHED, url: 'https://user:pw@x.test/' }, { ...PUBLISHED, url: 'https://x.test/?sig=abc' }, null, [], 'netlify', { ...PUBLISHED, provider: 'ftp' }, { ...PUBLISHED, kind: 'worker' }, { ...PUBLISHED, siteName: '' }, { ...PUBLISHED, accountName: 7 }, { ...PUBLISHED, url: 'a\nb' }, { ...PUBLISHED, url: 'https://x.test/\nmore' }]) expect(handoverPublicationOf(bad)).toBeNull();
+    expect(handoverPublicationOf({ provider: 'netlify', kind: 'site', siteName: 'x' })).toEqual({
+      provider: 'netlify',
+      kind: 'site',
+      siteName: 'x'
+    });
+    for (const bad of [
+      { ...PUBLISHED, url: 'https://user:pw@x.test/' },
+      { ...PUBLISHED, url: 'https://x.test/?sig=abc' },
+      null,
+      [],
+      'netlify',
+      { ...PUBLISHED, provider: 'ftp' },
+      { ...PUBLISHED, kind: 'worker' },
+      { ...PUBLISHED, siteName: '' },
+      { ...PUBLISHED, accountName: 7 },
+      { ...PUBLISHED, url: 'a\nb' },
+      { ...PUBLISHED, url: 'https://x.test/\nmore' }
+    ])
+      expect(handoverPublicationOf(bad)).toBeNull();
     expect(handoverPublication({ schemaVersion: SCHEMA_VERSION, note: '' })).toBeNull();
     // The deployments the project put live there (#3070): each once, never more than eight, each a line of text.
-    expect(handoverPublicationOf({ ...PUBLISHED, deployIds: ['dpl_1', 'dpl_2', 'dpl_1'] })).toEqual({ ...PUBLISHED, deployIds: ['dpl_1', 'dpl_2'] });
-    for (const deployIds of ['dpl_1', [7], [''], ['a\nb'], Array.from({ length: 9 }, (_, i) => `dpl_${i}`)]) expect(handoverPublicationOf({ ...PUBLISHED, deployIds })).toBeNull();
+    expect(handoverPublicationOf({ ...PUBLISHED, deployIds: ['dpl_1', 'dpl_2', 'dpl_1'] })).toEqual({
+      ...PUBLISHED,
+      deployIds: ['dpl_1', 'dpl_2']
+    });
+    for (const deployIds of ['dpl_1', [7], [''], ['a\nb'], Array.from({ length: 9 }, (_, i) => `dpl_${i}`)])
+      expect(handoverPublicationOf({ ...PUBLISHED, deployIds })).toBeNull();
     expect(publicationSummary({ ...PUBLISHED, deployIds: ['dpl_1'] })).not.toContain('dpl_1');
-    expect(publicationSummary(PUBLISHED)).toBe('Netlify, account Harbour Team, site harbour-pottery (https://harbour-pottery.netlify.app/)');
+    expect(publicationSummary(PUBLISHED)).toBe(
+      'Netlify, account Harbour Team, site harbour-pottery (https://harbour-pottery.netlify.app/)'
+    );
     expect(publicationSummary({ provider: 'cloudflare', kind: 'pages', siteName: 'shop' })).toBe('Cloudflare, Pages project shop');
     // The author's own web server (#2659): its folder by its public address, never the server, user or folder path.
-    const folder: HandoverPublication = { provider: 'web-server', kind: 'folder', siteName: 'harbourpottery.test/shop', url: 'https://harbourpottery.test/shop/' };
-    expect(handoverPublicationOf({ ...folder, server: { host: 'ftp.harbourpottery.test', username: 'harbour', folder: '/public_html/shop' } })).toEqual(folder);
+    const folder: HandoverPublication = {
+      provider: 'web-server',
+      kind: 'folder',
+      siteName: 'harbourpottery.test/shop',
+      url: 'https://harbourpottery.test/shop/'
+    };
+    expect(
+      handoverPublicationOf({ ...folder, server: { host: 'ftp.harbourpottery.test', username: 'harbour', folder: '/public_html/shop' } })
+    ).toEqual(folder);
     expect(handoverPublicationOf({ ...folder, kind: 'site' })).toBeNull();
     expect(publicationSummary(folder)).toBe('Web server, Folder harbourpottery.test/shop (https://harbourpottery.test/shop/)');
   });
@@ -92,7 +138,11 @@ describe('the welcome card on this computer', () => {
   const store = new Map<string, string>();
   beforeEach(() => {
     store.clear();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k)
+    });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -108,8 +158,16 @@ describe('the welcome card on this computer', () => {
 });
 
 describe('finding the named site among a host’s', () => {
-  const sites = [site('a', 'harbour-pottery', 'acct_1'), site('b', 'harbour-pottery', 'acct_2'), site('c', 'harbour-docs', 'acct_2'), site('d', 'harbour-pottery', 'acct_2', 'pages')];
-  const accounts = new Map([['acct_1', 'Ada'], ['acct_2', 'Harbour Team']]);
+  const sites = [
+    site('a', 'harbour-pottery', 'acct_1'),
+    site('b', 'harbour-pottery', 'acct_2'),
+    site('c', 'harbour-docs', 'acct_2'),
+    site('d', 'harbour-pottery', 'acct_2', 'pages')
+  ];
+  const accounts = new Map([
+    ['acct_1', 'Ada'],
+    ['acct_2', 'Harbour Team']
+  ]);
 
   it('matches by name, kind and account name', () => {
     expect(publishedSiteIn(PUBLISHED, 'netlify', sites, accounts)?.id).toBe('b');
@@ -118,7 +176,10 @@ describe('finding the named site among a host’s', () => {
   });
 
   it('marks none when the same name is in two accounts and the note names neither, unless its address tells them apart', () => {
-    const twin = [{ ...site('a', 'harbour-pottery', 'acct_1'), url: 'https://a.netlify.app/' }, { ...site('b', 'harbour-pottery', 'acct_2'), url: 'https://b.netlify.app/' }];
+    const twin = [
+      { ...site('a', 'harbour-pottery', 'acct_1'), url: 'https://a.netlify.app/' },
+      { ...site('b', 'harbour-pottery', 'acct_2'), url: 'https://b.netlify.app/' }
+    ];
     const bare = { provider: 'netlify' as const, kind: 'site' as const, siteName: 'harbour-pottery' };
     expect(publishedSiteIn(bare, 'netlify', twin, accounts)).toBeNull();
     expect(publishedSiteIn({ ...bare, url: 'https://b.netlify.app/' }, 'netlify', twin, accounts)?.id).toBe('b');
@@ -126,7 +187,12 @@ describe('finding the named site among a host’s', () => {
 
   it('marks none for a lone match of the name alone when its address is on another host', () => {
     const lone = [{ ...site('a', 'harbour-pottery', 'acct_1'), url: 'https://other.example.com/' }];
-    const bare = { provider: 'netlify' as const, kind: 'site' as const, siteName: 'harbour-pottery', url: 'https://harbour-pottery.netlify.app/' };
+    const bare = {
+      provider: 'netlify' as const,
+      kind: 'site' as const,
+      siteName: 'harbour-pottery',
+      url: 'https://harbour-pottery.netlify.app/'
+    };
     expect(publishedSiteIn(bare, 'netlify', lone, accounts)).toBeNull();
     expect(publishedSiteIn({ ...bare, accountName: 'Ada' }, 'netlify', lone, accounts)?.id).toBe('a');
     expect(publishedSiteIn(bare, 'netlify', [site('a', 'harbour-pottery', 'acct_1')], accounts)?.id).toBe('a');

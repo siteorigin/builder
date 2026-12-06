@@ -1,6 +1,36 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Ban, Search, Code, CornerDownRight, Check, Plus, SearchX, X, ChevronsDown, Ellipsis, Pencil, Trash2, FileText, PanelTop, PanelBottom, Component, SwatchBook, Undo2, ChevronDown, FileCode2, Download, Upload, LayoutTemplate, SquareDashed, Library, BookmarkPlus, Copy, RefreshCw, ClipboardCopy } from 'lucide-react';
+import {
+  Ban,
+  Search,
+  Code,
+  CornerDownRight,
+  Check,
+  Plus,
+  SearchX,
+  X,
+  ChevronsDown,
+  Ellipsis,
+  Pencil,
+  Trash2,
+  FileText,
+  PanelTop,
+  PanelBottom,
+  Component,
+  SwatchBook,
+  Undo2,
+  ChevronDown,
+  FileCode2,
+  Download,
+  Upload,
+  LayoutTemplate,
+  SquareDashed,
+  Library,
+  BookmarkPlus,
+  Copy,
+  RefreshCw,
+  ClipboardCopy
+} from 'lucide-react';
 import { LucideIcon } from '../components/InsertIcon';
 import type { ComponentDefinition, GraphNode, OwnerRef, ProjectState } from '@shared/types';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
@@ -13,15 +43,54 @@ import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } f
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
 import { copyComponent } from '../lib/clipboard';
 import { isRemoteShell } from '../lib/remote-session';
-import { insert, insertionPoint, insertPattern, insertPlan, openComponentStudio, openLayout, selectPage, type InsertSpec, type Where } from '../lib/actions';
+import {
+  insert,
+  insertionPoint,
+  insertPattern,
+  insertPlan,
+  openComponentStudio,
+  openLayout,
+  selectPage,
+  type InsertSpec,
+  type Where
+} from '../lib/actions';
 import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
-import { catalogueRole, elementWhere, listPlace, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '@shared/insert-at';
+import {
+  catalogueRole,
+  elementWhere,
+  listPlace,
+  nodeLabel,
+  sectionWhere,
+  slotRefusal,
+  slotWhere,
+  whereFor,
+  type InsertAt,
+  type InsertRole
+} from '@shared/insert-at';
 import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
-import { ALL_VIEW, BLOCKS, foreignRootRefusal, insertThemes, settledView, SITE_VIEW, themeComponentItems, viewShows, type ThemeView } from '../lib/insert-themes';
+import {
+  ALL_VIEW,
+  BLOCKS,
+  foreignRootRefusal,
+  insertThemes,
+  settledView,
+  SITE_VIEW,
+  themeComponentItems,
+  viewShows,
+  type ThemeView
+} from '../lib/insert-themes';
 import { forkFamilies, insertableOwn, insertableSaved, usedTimes, type ComponentUsage } from '../lib/component-library';
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
-import { carriesAcross, exportComponentFile, exportSavedFile, insertSaved, removeFromLibrary, saveToLibrary, updateInLibrary } from '../lib/saved-components';
+import {
+  carriesAcross,
+  exportComponentFile,
+  exportSavedFile,
+  insertSaved,
+  removeFromLibrary,
+  saveToLibrary,
+  updateInLibrary
+} from '../lib/saved-components';
 import { beginInsertDrag } from '../lib/insert-drag';
 import { forgetInsert } from '../lib/clip-keys';
 import { placementMap } from '../lib/placement-map';
@@ -37,8 +106,6 @@ import { useSavedLibrary } from '../lib/use-saved-library';
 import { axesOf } from '@shared/variants';
 import './InsertPanel.css';
 
-
-
 /**
  * A small wireframe of a section's layout, drawn with the same bars as the New project starters, so a
  * section can be recognised before it is inserted. Unknown sections get a generic heading-and-text sketch.
@@ -46,7 +113,8 @@ import './InsertPanel.css';
 export function SectionSketch({ id }: { id: string }) {
   const bar = (w: string, h = 4, cls = '') => <i className={cls} style={{ width: w, height: h }} />;
   const key = id.split('.')[0];
-  const lines = (n: number, widths = ['90%', '75%', '60%']) => [...Array(n)].map((_, i) => <i key={i} style={{ width: widths[i % widths.length], height: 3 }} />);
+  const lines = (n: number, widths = ['90%', '75%', '60%']) =>
+    [...Array(n)].map((_, i) => <i key={i} style={{ width: widths[i % widths.length], height: 3 }} />);
   switch (id) {
     case 'hero.centered':
       return (
@@ -239,7 +307,13 @@ export function SectionSketch({ id }: { id: string }) {
         </span>
       );
     case 'faq.list':
-      return <span className="sketch">{[...Array(4)].map((_, i) => <i key={i} className="row-line" />)}</span>;
+      return (
+        <span className="sketch">
+          {[...Array(4)].map((_, i) => (
+            <i key={i} className="row-line" />
+          ))}
+        </span>
+      );
     case 'data.table':
       return (
         <span className="sketch">
@@ -265,11 +339,29 @@ export function SectionSketch({ id }: { id: string }) {
         </span>
       );
     case 'logos.strip':
-      return <span className="sketch cols mid">{[...Array(5)].map((_, i) => <i key={i} className="hi" style={{ height: 5 }} />)}</span>;
+      return (
+        <span className="sketch cols mid">
+          {[...Array(5)].map((_, i) => (
+            <i key={i} className="hi" style={{ height: 5 }} />
+          ))}
+        </span>
+      );
     case 'media.gallery':
-      return <span className="sketch grid3">{[...Array(6)].map((_, i) => <i key={i} className="img" />)}</span>;
+      return (
+        <span className="sketch grid3">
+          {[...Array(6)].map((_, i) => (
+            <i key={i} className="img" />
+          ))}
+        </span>
+      );
     case 'media.carousel':
-      return <span className="sketch carousel">{[...Array(3)].map((_, i) => <i key={i} className="img" />)}</span>;
+      return (
+        <span className="sketch carousel">
+          {[...Array(3)].map((_, i) => (
+            <i key={i} className="img" />
+          ))}
+        </span>
+      );
     case 'layout.section':
       return (
         <span className="sketch open">
@@ -331,8 +423,6 @@ export function SectionSketch({ id }: { id: string }) {
   );
 }
 
-
-
 /** `block`: a theme's block (a feature card, a stat card), shown like a section but placed like an element. */
 type Kind = 'section' | 'block' | 'element' | 'component' | 'saved';
 interface Item {
@@ -382,11 +472,23 @@ export function DesignSketch({ def, st }: { def: ComponentDefinition; st: Projec
   // A copy of a theme section whose design says too little to draw keeps that section's shape.
   const from = def.provenance?.componentId;
   if (marks.length < 2 && from && catalogueComponent(st.site.themeId, from)) return <SectionSketch id={from} />;
-  return <span className="sketch design">{marks.length ? marks : [<i key="a" className="hi" style={{ width: '55%', height: 5 }} />, <i key="b" style={{ width: '85%', height: 3 }} />, <i key="c" style={{ width: '65%', height: 3 }} />]}</span>;
+  return (
+    <span className="sketch design">
+      {marks.length
+        ? marks
+        : [
+            <i key="a" className="hi" style={{ width: '55%', height: 5 }} />,
+            <i key="b" style={{ width: '85%', height: 3 }} />,
+            <i key="c" style={{ width: '65%', height: 3 }} />
+          ]}
+    </span>
+  );
 }
 function treeMarks(rootIds: string[], nodes: Record<string, GraphNode>, st: ProjectState): ReactNode[] {
   let budget = 9;
-  const style = (n: GraphNode, key: string) => ((n.styles?.desktop as Record<string, unknown> | undefined)?.[key] ?? (n.styles?.base as Record<string, unknown> | undefined)?.[key]) as unknown;
+  const style = (n: GraphNode, key: string) =>
+    ((n.styles?.desktop as Record<string, unknown> | undefined)?.[key] ??
+      (n.styles?.base as Record<string, unknown> | undefined)?.[key]) as unknown;
   const walk = (id: string, depth: number): ReactNode[] => {
     const n = nodes[id];
     if (!n || budget <= 0 || depth > 5) return [];
@@ -396,7 +498,10 @@ function treeMarks(rootIds: string[], nodes: Record<string, GraphNode>, st: Proj
         const tag = typeof n.tag === 'string' ? n.tag : 'h2';
         if (/^h[1-3]$/.test(tag)) return [<i key={id} className="hi" style={{ width: '68%', height: 5 }} />];
         if (/^h[4-6]$/.test(tag)) return [<i key={id} className="hi" style={{ width: '48%', height: 4 }} />];
-        return [<i key={id} style={{ width: '88%', height: 3 }} />, <i key={`${id}:2`} className="l2" style={{ width: '62%', height: 3 }} />];
+        return [
+          <i key={id} style={{ width: '88%', height: 3 }} />,
+          <i key={`${id}:2`} className="l2" style={{ width: '62%', height: 3 }} />
+        ];
       }
       case 'image':
         budget--;
@@ -456,8 +561,17 @@ function codeMarks(source: string): ReactNode[] {
   for (const css of source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi))
     for (const rule of css[1].matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const decl = rule[2].replace(/\s+/g, '');
-      const row = (/display:(inline-)?flex/.test(decl) && !/flex-direction:column/.test(decl)) || (/display:(inline-)?grid/.test(decl) && /grid-template-columns:(?!1fr;|1fr$|none)/.test(decl));
-      if (row) for (const sel of rule[1].split(',')) across.add(sel.trim().split(/[\s>+~:]/).pop() ?? '');
+      const row =
+        (/display:(inline-)?flex/.test(decl) && !/flex-direction:column/.test(decl)) ||
+        (/display:(inline-)?grid/.test(decl) && /grid-template-columns:(?!1fr;|1fr$|none)/.test(decl));
+      if (row)
+        for (const sel of rule[1].split(','))
+          across.add(
+            sel
+              .trim()
+              .split(/[\s>+~:]/)
+              .pop() ?? ''
+          );
     }
   const sideBySide = (el: Element) =>
     across.has(el.tagName.toLowerCase()) ||
@@ -475,12 +589,18 @@ function codeMarks(source: string): ReactNode[] {
     if (budget <= 0 || depth > 6) return [];
     const tag = el.tagName.toLowerCase();
     const k = `${n++}`;
-    if (/^h[1-6]$/.test(tag)) return budget--, [<i key={k} className="hi" style={{ width: tag < 'h4' ? '64%' : '46%', height: tag < 'h4' ? 5 : 4 }} />];
-    if (tag === 'p' || tag === 'li' || tag === 'blockquote') return budget--, [<i key={k} style={{ width: '86%', height: 3 }} />, <i key={`${k}b`} className="l2" style={{ width: '60%', height: 3 }} />];
-    if (tag === 'img' || tag === 'picture' || tag === 'video' || tag === 'iframe') return budget--, [<i key={k} className="img" />];
-    if (tag === 'button' || (tag === 'a' && !el.children.length)) return budget--, [<i key={k} className="cta" style={{ width: '32%', height: 5 }} />];
-    if (tag === 'svg') return budget--, [<i key={k} className="dot sm" />];
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return budget--, [<i key={k} className="field" />];
+    if (/^h[1-6]$/.test(tag))
+      return (budget--, [<i key={k} className="hi" style={{ width: tag < 'h4' ? '64%' : '46%', height: tag < 'h4' ? 5 : 4 }} />]);
+    if (tag === 'p' || tag === 'li' || tag === 'blockquote')
+      return (
+        budget--,
+        [<i key={k} style={{ width: '86%', height: 3 }} />, <i key={`${k}b`} className="l2" style={{ width: '60%', height: 3 }} />]
+      );
+    if (tag === 'img' || tag === 'picture' || tag === 'video' || tag === 'iframe') return (budget--, [<i key={k} className="img" />]);
+    if (tag === 'button' || (tag === 'a' && !el.children.length))
+      return (budget--, [<i key={k} className="cta" style={{ width: '32%', height: 5 }} />]);
+    if (tag === 'svg') return (budget--, [<i key={k} className="dot sm" />]);
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return (budget--, [<i key={k} className="field" />]);
     const kids = [...el.children].map((c) => walk(c, depth + 1)).filter((m) => m.length);
     // Controls laid out in a line sit in a line; blocks laid out side by side are columns.
     const inRow = sideBySide(el);
@@ -517,7 +637,17 @@ function codeMarks(source: string): ReactNode[] {
 const LIVE_W = 320;
 const LIVE_MAX_H = 232;
 const LIVE_MIN_SCALE = 0.16;
-export function LivePreview({ spec, fallback, label, maxH = LIVE_MAX_H }: { spec: ComponentPreviewSpec; fallback: ReactNode; label?: string; maxH?: number }) {
+export function LivePreview({
+  spec,
+  fallback,
+  label,
+  maxH = LIVE_MAX_H
+}: {
+  spec: ComponentPreviewSpec;
+  fallback: ReactNode;
+  label?: string;
+  maxH?: number;
+}) {
   const runtime = useStore((s) => s.runtime);
   const revision = useStore((s) => s.snapshot?.revision);
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
@@ -526,7 +656,9 @@ export function LivePreview({ spec, fallback, label, maxH = LIVE_MAX_H }: { spec
   const url = runtime.state === 'ready' ? runtime.url : null;
   const frame = useRef<HTMLIFrameElement>(null);
   const session = useMemo(newSessionId, []);
-  const [live, setLive] = useState<{ phase: 'loading' | 'ready' | 'failed'; src?: string; top?: number; height?: number }>({ phase: 'loading' });
+  const [live, setLive] = useState<{ phase: 'loading' | 'ready' | 'failed'; src?: string; top?: number; height?: number }>({
+    phase: 'loading'
+  });
   const specKey = JSON.stringify(spec);
   useEffect(() => {
     if (!url) {
@@ -610,7 +742,11 @@ export function LivePreview({ spec, fallback, label, maxH = LIVE_MAX_H }: { spec
   const cropped = live.phase === 'ready' && h * scale > maxH;
   const inset = Math.max(0, Math.round((LIVE_W - width * scale) / 2));
   return (
-    <span className={`insert-live${cropped ? ' cropped' : ''}`} data-preview-state={live.phase} style={live.phase === 'ready' ? { height: shown } : undefined}>
+    <span
+      className={`insert-live${cropped ? ' cropped' : ''}`}
+      data-preview-state={live.phase}
+      style={live.phase === 'ready' ? { height: shown } : undefined}
+    >
       {live.src && (
         <iframe
           ref={frame}
@@ -620,14 +756,22 @@ export function LivePreview({ spec, fallback, label, maxH = LIVE_MAX_H }: { spec
           aria-hidden="true"
           tabIndex={-1}
           sandbox="allow-scripts allow-same-origin"
-          style={{ width, height: Math.max(900, Math.ceil((live.top ?? 0) + (live.height ?? 0)) + 4), left: inset, transform: `scale(${scale}) translateY(${-(live.top ?? 0)}px)`, visibility: live.phase === 'ready' ? undefined : 'hidden' }}
+          style={{
+            width,
+            height: Math.max(900, Math.ceil((live.top ?? 0) + (live.height ?? 0)) + 4),
+            left: inset,
+            transform: `scale(${scale}) translateY(${-(live.top ?? 0)}px)`,
+            visibility: live.phase === 'ready' ? undefined : 'hidden'
+          }}
         />
       )}
       {cropped && <span className="insert-peek-note">Top of the design</span>}
       {live.phase !== 'ready' && (
         <span className="insert-live-wait">
           {fallback}
-          <span className="insert-peek-note">{live.phase === 'loading' ? 'Loading preview' : `Layout sketch · ${label ? `${label} preview` : 'preview'} unavailable`}</span>
+          <span className="insert-peek-note">
+            {live.phase === 'loading' ? 'Loading preview' : `Layout sketch · ${label ? `${label} preview` : 'preview'} unavailable`}
+          </span>
         </span>
       )}
     </span>
@@ -640,7 +784,10 @@ function usePeekTop(ref: React.RefObject<HTMLDivElement | null>, anchor: DOMRect
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const place = () => setTop(Math.round(Math.max(panel.top + 8, Math.min(anchor.top - 8, Math.min(window.innerHeight, panel.bottom) - el.offsetHeight - 8))));
+    const place = () =>
+      setTop(
+        Math.round(Math.max(panel.top + 8, Math.min(anchor.top - 8, Math.min(window.innerHeight, panel.bottom) - el.offsetHeight - 8)))
+      );
     place();
     const ro = new ResizeObserver(place);
     ro.observe(el);
@@ -654,17 +801,58 @@ function usePeekTop(ref: React.RefObject<HTMLDivElement | null>, anchor: DOMRect
  * code, a copy of another); where it is used; and where it lands among the sections around it. Like the section
  * preview it is never a target and is hidden from assistive technology, which hears the same from the row.
  */
-function LibraryPeek({ it, def, st, anchor, panel, map, placement, refused, onEnter, onLeave }: { it: Item; def: ComponentDefinition; st: ProjectState; anchor: DOMRect; panel: DOMRect; map: Neighbours | null; placement?: { lead: string; target: string } | null; refused?: string | null; onEnter: () => void; onLeave: () => void }) {
+function LibraryPeek({
+  it,
+  def,
+  st,
+  anchor,
+  panel,
+  map,
+  placement,
+  refused,
+  onEnter,
+  onLeave
+}: {
+  it: Item;
+  def: ComponentDefinition;
+  st: ProjectState;
+  anchor: DOMRect;
+  panel: DOMRect;
+  map: Neighbours | null;
+  placement?: { lead: string; target: string } | null;
+  refused?: string | null;
+  onEnter: () => void;
+  onLeave: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const top = usePeekTop(ref, anchor, panel);
   const left = Math.round(Math.min(panel.right + 10, window.innerWidth - 346 - 8));
   const usage = it.usage;
   const what = def.kind === 'code' ? 'Code component' : 'Your design';
-  const lineage = it.variant ? `${it.variant.axis.toLowerCase()} option` : it.copyOf ? `separate copy of ${it.copyOf}` : it.themeCopy ? `copy of the theme’s ${it.themeCopy} section` : null;
+  const lineage = it.variant
+    ? `${it.variant.axis.toLowerCase()} option`
+    : it.copyOf
+      ? `separate copy of ${it.copyOf}`
+      : it.themeCopy
+        ? `copy of the theme’s ${it.themeCopy} section`
+        : null;
   return createPortal(
-    <div ref={ref} className="insert-peek lib" style={{ left, top: top ?? Math.round(anchor.top), visibility: top === null ? 'hidden' : undefined }} aria-hidden="true" onMouseEnter={onEnter} onMouseLeave={onLeave}>
+    <div
+      ref={ref}
+      className="insert-peek lib"
+      style={{ left, top: top ?? Math.round(anchor.top), visibility: top === null ? 'hidden' : undefined }}
+      aria-hidden="true"
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+    >
       <span className="insert-peek-shot">
-        <LivePreview key={it.key} label={it.variant?.option} maxH={Math.max(96, Math.min(LIVE_MAX_H, window.innerHeight - 420))} spec={{ definitionId: def.id, ...(it.spec.variants ? { variants: it.spec.variants } : {}) }} fallback={<DesignSketch def={def} st={st} />} />
+        <LivePreview
+          key={it.key}
+          label={it.variant?.option}
+          maxH={Math.max(96, Math.min(LIVE_MAX_H, window.innerHeight - 420))}
+          spec={{ definitionId: def.id, ...(it.spec.variants ? { variants: it.spec.variants } : {}) }}
+          fallback={<DesignSketch def={def} st={st} />}
+        />
       </span>
       <span className="insert-peek-name">
         <strong>{it.name}</strong>
@@ -677,13 +865,23 @@ function LibraryPeek({ it, def, st, anchor, panel, map, placement, refused, onEn
       {it.description && <span className="insert-peek-desc">{it.description}</span>}
       {usage && (
         <span className={`insert-peek-usage ${usage.status}`}>
-          <b>{(it.variant ? 'The component is ' : '') + (usage.status === 'used' ? `${it.variant ? usage.short.toLowerCase() : usage.short}:` : usage.status === 'needed' ? (it.variant ? 'not placed, but needed by code' : 'Not placed, but needed by code') : it.variant ? 'not used anywhere yet' : 'Not used anywhere yet')}</b>
-          {usage.status === 'used' && ` ${usage.places.slice(0, 4).join(', ')}${usage.places.length > 4 ? ` and ${usage.places.length - 4} more` : ''}`}
+          <b>
+            {(it.variant ? 'The component is ' : '') +
+              (usage.status === 'used'
+                ? `${it.variant ? usage.short.toLowerCase() : usage.short}:`
+                : usage.status === 'needed'
+                  ? it.variant
+                    ? 'not placed, but needed by code'
+                    : 'Not placed, but needed by code'
+                  : it.variant
+                    ? 'not used anywhere yet'
+                    : 'Not used anywhere yet')}
+          </b>
+          {usage.status === 'used' &&
+            ` ${usage.places.slice(0, 4).join(', ')}${usage.places.length > 4 ? ` and ${usage.places.length - 4} more` : ''}`}
         </span>
       )}
-      {map && (
-        <PlacementMap map={map} name={fullName(it)} />
-      )}
+      {map && <PlacementMap map={map} name={fullName(it)} />}
       {!map && <PeekPlacement placement={placement} refused={refused} />}
     </div>,
     document.body
@@ -725,7 +923,9 @@ function PlacementMap({ map, name }: { map: Neighbours; name: string }) {
             <span>{r.label}</span>
           </span>
         ) : (
-          <span key={i} className="ctx">{r.label}</span>
+          <span key={i} className="ctx">
+            {r.label}
+          </span>
         )
       )}
     </span>
@@ -741,7 +941,11 @@ function neighboursAt(st: ProjectState, at: InsertAt | null): Neighbours | null 
   const ids = parent ? ((at.slot ? lists.find((l) => l.slot === at.slot) : lists[0])?.ids ?? []) : tree.rootIds;
   const index = at.index ?? ids.length;
   const label = (nodeId: string | undefined) => (nodeId ? nodeLabel(st, at.owner, nodeId) : null);
-  return { owner: parent ? nodeLabel(st, at.owner, parent.id) : ownerLabel(st, at.owner), before: label(ids[index - 1]), after: label(ids[index]) };
+  return {
+    owner: parent ? nodeLabel(st, at.owner, parent.id) : ownerLabel(st, at.owner),
+    before: label(ids[index - 1]),
+    after: label(ids[index])
+  };
 }
 
 /** A place in words, with the container it is in when that is not the page: "Exhibitor card in Exhibitors grid". */
@@ -781,7 +985,13 @@ const COLUMN_LAYOUTS = 'Column layouts';
 const SLOTS = 'Slots';
 /** What the strip says of an item the place it would go does not take: it can still be dragged somewhere that does. */
 const REFUSED_LINE = 'Can’t go here: select another place or drag it';
-const KIND_SUBJECT: Record<Kind, string> = { section: 'Sections go', block: 'Blocks go', element: 'Elements go', component: 'Components go', saved: 'Saved components go' };
+const KIND_SUBJECT: Record<Kind, string> = {
+  section: 'Sections go',
+  block: 'Blocks go',
+  element: 'Elements go',
+  component: 'Components go',
+  saved: 'Saved components go'
+};
 /** The personal library's group (#372): components saved from any project, for every project. */
 const SAVED_GROUP = 'Saved across projects';
 
@@ -841,7 +1051,16 @@ const SPARSE = 0.05;
  * preview adds their layout sketch in a corner, so both the theme's look and the section's shape are visible. A
  * measured threshold cannot pick them out: Statistics' useful artwork reaches no further down than Gallery's heading.
  */
-const STARTS_EMPTY = new Set(['media.gallery', 'media.carousel', 'media.video', 'block.video', 'media.map', 'block.map', 'media.embed', 'block.embed']);
+const STARTS_EMPTY = new Set([
+  'media.gallery',
+  'media.carousel',
+  'media.video',
+  'block.video',
+  'media.map',
+  'block.map',
+  'media.embed',
+  'block.embed'
+]);
 
 function ItemIcon({ it }: { it: Item }) {
   return (
@@ -884,7 +1103,27 @@ function SectionThumb({ it }: { it: Item }) {
  * a target (the tile stays the one thing to click), so it is hidden from assistive technology, which hears the same
  * description and destination from the tile itself.
  */
-function InsertPeek({ it, anchor, panel, option, map, placement, refused, onEnter, onLeave }: { it: Item; anchor: DOMRect; panel: DOMRect; option: string | null; map: Neighbours | null; placement?: { lead: string; target: string } | null; refused?: string | null; onEnter: () => void; onLeave: () => void }) {
+function InsertPeek({
+  it,
+  anchor,
+  panel,
+  option,
+  map,
+  placement,
+  refused,
+  onEnter,
+  onLeave
+}: {
+  it: Item;
+  anchor: DOMRect;
+  panel: DOMRect;
+  option: string | null;
+  map: Neighbours | null;
+  placement?: { lead: string; target: string } | null;
+  refused?: string | null;
+  onEnter: () => void;
+  onLeave: () => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState<number | null>(null);
   const url = usePackPreview(it.preview?.pack, it.preview?.file);
@@ -901,7 +1140,14 @@ function InsertPeek({ it, anchor, panel, option, map, placement, refused, onEnte
   }, [anchor.top, panel.top, panel.bottom, it.key, frame, !!shot, placement]);
   const left = Math.round(Math.min(panel.right + 10, window.innerWidth - 346 - 8));
   return createPortal(
-    <div ref={ref} className="insert-peek" style={{ left, top: top ?? Math.round(anchor.top), visibility: top === null ? 'hidden' : undefined }} aria-hidden="true" onMouseEnter={onEnter} onMouseLeave={onLeave}>
+    <div
+      ref={ref}
+      className="insert-peek"
+      style={{ left, top: top ?? Math.round(anchor.top), visibility: top === null ? 'hidden' : undefined }}
+      aria-hidden="true"
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+    >
       <span className="insert-peek-shot">
         {shot ? (
           <>
@@ -926,9 +1172,7 @@ function InsertPeek({ it, anchor, panel, option, map, placement, refused, onEnte
       </span>
       {foreignTheme(it) && <span className="insert-peek-theme">From the {foreignTheme(it)} theme</span>}
       {it.description && <span className="insert-peek-desc">{it.description}</span>}
-      {map && (
-        <PlacementMap map={map} name={it.name} />
-      )}
+      {map && <PlacementMap map={map} name={it.name} />}
       {!map && <PeekPlacement placement={placement} refused={refused} />}
     </div>,
     document.body
@@ -954,8 +1198,9 @@ function showPlacement(definitionId: string, owner: OwnerRef, nodeId?: string): 
   const s = getState();
   const st = s.snapshot?.state;
   const place = st && placesOf(st, definitionId).find((p) => p.owner.kind === owner.kind && p.owner.id === owner.id);
-  if (!st || !place) return void toast('That placement has been removed since the menu opened.', 'info'), false;
-  if (nodeId && !place.nodeIds.includes(nodeId)) return void toast('That placement has been removed since the menu opened.', 'info'), false;
+  if (!st || !place) return (void toast('That placement has been removed since the menu opened.', 'info'), false);
+  if (nodeId && !place.nodeIds.includes(nodeId))
+    return (void toast('That placement has been removed since the menu opened.', 'info'), false);
   // A collection's layout is shown on one of its entries, as editing it shows it.
   if (owner.kind === 'template') {
     openLayout(owner.id);
@@ -964,8 +1209,9 @@ function showPlacement(definitionId: string, owner: OwnerRef, nodeId?: string): 
   }
   const current = s.definitionMode?.returnPageId ?? s.pageId;
   const pageId = owner.kind === 'page' ? owner.id : pageShowing(st, owner.id, current);
-  if (nodeId && !place.nodeIds.includes(nodeId)) return void toast('That placement has been removed since the menu opened.', 'info'), false;
-  if (!pageId) return void toast(`No page shows ${partName(owner.id)}, so this placement is not visible anywhere.`, 'info'), false;
+  if (nodeId && !place.nodeIds.includes(nodeId))
+    return (void toast('That placement has been removed since the menu opened.', 'info'), false);
+  if (!pageId) return (void toast(`No page shows ${partName(owner.id)}, so this placement is not visible anywhere.`, 'info'), false);
   selectPage(pageId);
   setState({ selection: { owner, instancePath: [], nodeId: nodeId ?? place.nodeIds[0] }, rightTab: 'inspect', dockOpen: true });
   return true;
@@ -981,7 +1227,9 @@ function editEverywhere(definitionId: string) {
   const current = now.definitionMode?.returnPageId ?? now.pageId;
   // A page placement first, else a shared header or footer that some page shows.
   const places = st ? placesOf(st, definitionId) : [];
-  const first = places.find((p) => p.owner.kind === 'page') ?? places.find((p) => p.owner.kind === 'shell' && !!st && !!pageShowing(st, p.owner.id, current));
+  const first =
+    places.find((p) => p.owner.kind === 'page') ??
+    places.find((p) => p.owner.kind === 'shell' && !!st && !!pageShowing(st, p.owner.id, current));
   if (!first || !showPlacement(definitionId, first.owner)) return;
   const sel = getState().selection;
   if (sel && sel.nodeId === first.nodeIds[0]) setState({ modal: { kind: 'edit-definition', ref: sel } });
@@ -1005,7 +1253,25 @@ function InsertItemLocation({ text }: { text: string }) {
  * `bands`, each band starts a new row under a row header naming it (a section's variants under the section's name).
  * Each of `extra` is a full-width cell of its own after the tiles.
  */
-function TileGrid({ items, bands, labelledBy, className = '', cols = 2, render, aside, extra = [] }: { items?: Item[]; bands?: Array<{ key: string; label: string; items: Item[] }>; labelledBy: string; className?: string; cols?: 1 | 2; render: (it: Item) => ReactNode; aside?: (it: Item) => ReactNode; extra?: ReactNode[] }) {
+function TileGrid({
+  items,
+  bands,
+  labelledBy,
+  className = '',
+  cols = 2,
+  render,
+  aside,
+  extra = []
+}: {
+  items?: Item[];
+  bands?: Array<{ key: string; label: string; items: Item[] }>;
+  labelledBy: string;
+  className?: string;
+  cols?: 1 | 2;
+  render: (it: Item) => ReactNode;
+  aside?: (it: Item) => ReactNode;
+  extra?: ReactNode[];
+}) {
   const cell = (key: string, content: ReactNode) => (
     <div role="gridcell" className="insert-cell" key={key}>
       {content}
@@ -1084,7 +1350,15 @@ export function InsertPanel() {
   const browseTop = useRef(0);
   // The last insert, confirmed in the strip with an Undo for it. `entryId`: the history entry it made, so that Undo
   // takes back that change and no other.
-  const [added, setAdded] = useState<{ key: string; kind: Kind; name: string; where: Where; n: number; selection: unknown; entryId?: string } | null>(null);
+  const [added, setAdded] = useState<{
+    key: string;
+    kind: Kind;
+    name: string;
+    where: Where;
+    n: number;
+    selection: unknown;
+    entryId?: string;
+  } | null>(null);
   // The section shown larger beside the panel, and the tile or result it is for.
   const [peek, setPeek] = useState<{ key: string; rect: DOMRect } | null>(null);
   const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1120,7 +1394,11 @@ export function InsertPanel() {
   // view ends it for good, even one that later brings the same selection back.
   useEffect(() => {
     const unsub = useStore.subscribe((s, prev) => {
-      if ((['selection', 'layerSet', 'mode', 'leftTab', 'pageId', 'definitionMode', 'templateMode'] as const).some((k) => s[k] !== prev[k]) || s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey) forgetInsert();
+      if (
+        (['selection', 'layerSet', 'mode', 'leftTab', 'pageId', 'definitionMode', 'templateMode'] as const).some((k) => s[k] !== prev[k]) ||
+        s.snapshot?.workspaceKey !== prev.snapshot?.workspaceKey
+      )
+        forgetInsert();
     });
     return () => {
       unsub();
@@ -1137,9 +1415,12 @@ export function InsertPanel() {
     if (a && a !== document.body && a.isConnected) return;
     // The row that took the deleted one's place, else the one before it.
     const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="component"] .insert-tile.project') ?? [])];
-    const next = rows[Math.min(index, rows.length - 1)] ?? bodyRef.current?.querySelector<HTMLElement>('.insert-group[data-kind="component"] [role="gridcell"] > *');
+    const next =
+      rows[Math.min(index, rows.length - 1)] ??
+      bodyRef.current?.querySelector<HTMLElement>('.insert-group[data-kind="component"] [role="gridcell"] > *');
     if (next) {
-      for (const c of next.closest('[role="grid"]')?.querySelectorAll<HTMLElement>('[role="gridcell"] > *') ?? []) c.tabIndex = c === next ? 0 : -1;
+      for (const c of next.closest('[role="grid"]')?.querySelectorAll<HTMLElement>('[role="gridcell"] > *') ?? [])
+        c.tabIndex = c === next ? 0 : -1;
       next.focus({ preventScroll: true });
       next.scrollIntoView({ block: 'nearest' });
     } else searchRef.current?.focus({ preventScroll: true });
@@ -1152,7 +1433,10 @@ export function InsertPanel() {
   const guest = useStore(isRemoteShell);
   const themeScope = snap ? `${snap.workspaceKey}\u0000${snap.state.site.themeId}` : '';
   const offered = useMemo(() => (snap ? insertThemes(snap.state, guest) : []), [snap?.state.site.themeId, packs, guest]); // eslint-disable-line react-hooks/exhaustive-deps
-  const themeItems = useMemo(() => (snap ? themeComponentItems(snap.state, offered, showVariants) : []), [snap?.state, offered, showVariants]);
+  const themeItems = useMemo(
+    () => (snap ? themeComponentItems(snap.state, offered, showVariants) : []),
+    [snap?.state, offered, showVariants]
+  );
   // Opening the panel puts the cursor in search, so typing a name finds it straight away.
   useEffect(() => {
     if (open) searchRef.current?.focus({ preventScroll: true });
@@ -1190,12 +1474,16 @@ export function InsertPanel() {
   // While search has the cursor, the highlighted section result is shown larger beside it.
   const peekResult = () => {
     const el = q.trim() ? document.getElementById(`${id}-r${active}`) : null;
-    if (peekable(el?.dataset.kind) && el && el.dataset.key !== dismissed.current && (document.activeElement === searchRef.current || el.matches(':hover'))) {
+    if (
+      peekable(el?.dataset.kind) &&
+      el &&
+      el.dataset.key !== dismissed.current &&
+      (document.activeElement === searchRef.current || el.matches(':hover'))
+    ) {
       // A close left pending by browsing (focus leaving a tile for search) must not take this preview away.
       clearTimeout(peekTimer.current);
       setPeek({ key: el.dataset.key!, rect: el.getBoundingClientRect() });
-    }
-    else if (q.trim()) setPeek(null);
+    } else if (q.trim()) setPeek(null);
   };
   useEffect(peekResult, [active, q, showVariants, id, reveal]);
   // Searching keeps the place in the catalogue: leaving search returns to where browsing was.
@@ -1257,7 +1545,8 @@ export function InsertPanel() {
     const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="saved"] .insert-tile.saved') ?? [])];
     const next = rows[Math.min(index, rows.length - 1)];
     if (next) {
-      for (const c of next.closest('[role="grid"]')?.querySelectorAll<HTMLElement>('[role="gridcell"] > *') ?? []) c.tabIndex = c === next ? 0 : -1;
+      for (const c of next.closest('[role="grid"]')?.querySelectorAll<HTMLElement>('[role="gridcell"] > *') ?? [])
+        c.tabIndex = c === next ? 0 : -1;
       next.focus({ preventScroll: true });
       next.scrollIntoView({ block: 'nearest' });
     } else searchRef.current?.focus({ preventScroll: true });
@@ -1272,36 +1561,72 @@ export function InsertPanel() {
   const otherThemes = offered.filter((p) => p.id !== st.site.themeId);
   // Each installed theme's patterns: the site's own theme first, then any other's, whose components come with them.
   // A guest is offered the site theme's alone, as with its components: placing another theme's is left to the host.
-  const patternItems: Item[] = patternsOffered(st).filter((o) => !guest || o.own).flatMap((o) =>
-    o.items.map((p): Item => {
-      const first = p.tree.rootIds.map((id) => p.tree.nodes[id]).find((n) => n?.kind === 'instance');
-      return {
-        key: `p:${o.pack.id}/${p.id}`,
-        kind: 'section',
-        name: p.name,
-        description: o.own ? p.description : `${p.description} From the ${o.pack.name} theme.`,
-        hay: `${p.name} ${p.description} ${(p.tags ?? []).join(' ')} pattern ${CATEGORY_LABELS[p.category] ?? p.category} ${o.pack.name}`.toLowerCase(),
-        group: o.own ? PATTERNS : `${PATTERNS} from ${o.pack.name}`,
-        spec: { componentId: first && first.kind === 'instance' ? first.componentId : undefined },
-        pattern: { packId: o.pack.id, id: p.id },
-        ...(p.preview ? { preview: { pack: o.pack.id, file: p.preview } } : {})
-      };
-    })
-  );
-  const elements: Item[] = BASICS.map((b) => ({ key: `e:${b.id}`, kind: 'element', name: b.name, description: '', hay: basicHay(b), group: b.layout ? COLUMN_LAYOUTS : 'Basic elements', spec: basicSpec(b), icon: b.icon }));
+  const patternItems: Item[] = patternsOffered(st)
+    .filter((o) => !guest || o.own)
+    .flatMap((o) =>
+      o.items.map((p): Item => {
+        const first = p.tree.rootIds.map((id) => p.tree.nodes[id]).find((n) => n?.kind === 'instance');
+        return {
+          key: `p:${o.pack.id}/${p.id}`,
+          kind: 'section',
+          name: p.name,
+          description: o.own ? p.description : `${p.description} From the ${o.pack.name} theme.`,
+          hay: `${p.name} ${p.description} ${(p.tags ?? []).join(' ')} pattern ${CATEGORY_LABELS[p.category] ?? p.category} ${o.pack.name}`.toLowerCase(),
+          group: o.own ? PATTERNS : `${PATTERNS} from ${o.pack.name}`,
+          spec: { componentId: first && first.kind === 'instance' ? first.componentId : undefined },
+          pattern: { packId: o.pack.id, id: p.id },
+          ...(p.preview ? { preview: { pack: o.pack.id, file: p.preview } } : {})
+        };
+      })
+    );
+  const elements: Item[] = BASICS.map((b) => ({
+    key: `e:${b.id}`,
+    kind: 'element',
+    name: b.name,
+    description: '',
+    hay: basicHay(b),
+    group: b.layout ? COLUMN_LAYOUTS : 'Basic elements',
+    spec: basicSpec(b),
+    icon: b.icon
+  }));
   // A list of each collection's entries, designed like any element: it repeats once for each entry it shows.
   for (const c of Object.values(st.collections ?? {}).sort((a, b) => a.settings.name.localeCompare(b.settings.name)))
-    elements.push({ key: `loop:${c.settings.id}`, kind: 'element', name: `${c.settings.name} list`, description: '', hay: `${c.settings.name} collection list loop repeat entries ${c.settings.id}`.toLowerCase(), group: 'Basic elements', spec: { primitive: 'stack', loop: c.settings.id }, icon: 'list' });
+    elements.push({
+      key: `loop:${c.settings.id}`,
+      kind: 'element',
+      name: `${c.settings.name} list`,
+      description: '',
+      hay: `${c.settings.name} collection list loop repeat entries ${c.settings.id}`.toLowerCase(),
+      group: 'Basic elements',
+      spec: { primitive: 'stack', loop: c.settings.id },
+      icon: 'list'
+    });
   // In a collection's layout, each of its list fields' rows (#2937): a list repeating each row of the entry shown.
   // Not while a component's design is open over it: what is inserted then goes in the design.
-  const layoutOf = templateMode && !templateMode.archive && !editing && Object.hasOwn(st.collections ?? {}, templateMode.collectionId) ? st.collections[templateMode.collectionId] : undefined;
+  const layoutOf =
+    templateMode && !templateMode.archive && !editing && Object.hasOwn(st.collections ?? {}, templateMode.collectionId)
+      ? st.collections[templateMode.collectionId]
+      : undefined;
   for (const [name, f] of Object.entries(layoutOf?.settings.fields ?? {})) {
     if (!f || typeof f !== 'object' || f.type !== 'list') continue;
     const cells = Object.entries(f.fields ?? {});
-    const words = (c: (typeof cells)[number][1]) => c && typeof c === 'object' && (c.type === 'string' || c.type === 'number' || c.type === 'enum');
-    const title = typeof f.titleField === 'string' && cells.some(([k, c]) => k === f.titleField && words(c)) ? f.titleField : cells.find(([, c]) => words(c))?.[0];
+    const words = (c: (typeof cells)[number][1]) =>
+      c && typeof c === 'object' && (c.type === 'string' || c.type === 'number' || c.type === 'enum');
+    const title =
+      typeof f.titleField === 'string' && cells.some(([k, c]) => k === f.titleField && words(c))
+        ? f.titleField
+        : cells.find(([, c]) => words(c))?.[0];
     const image = title ? undefined : cells.find(([, c]) => c?.type === 'image')?.[0];
-    elements.push({ key: `entry-list:${name}`, kind: 'element', name: `${f.label} rows`, description: '', hay: `${f.label} ${name} list rows repeat entry field`.toLowerCase(), group: 'Basic elements', spec: { primitive: 'stack', rows: { field: `field.${name}`, ...(title ? { title } : image ? { image } : {}) } }, icon: 'list' });
+    elements.push({
+      key: `entry-list:${name}`,
+      kind: 'element',
+      name: `${f.label} rows`,
+      description: '',
+      hay: `${f.label} ${name} list rows repeat entry field`.toLowerCase(),
+      group: 'Basic elements',
+      spec: { primitive: 'stack', rows: { field: `field.${name}`, ...(title ? { title } : image ? { image } : {}) } },
+      icon: 'list'
+    });
   }
   // While a component of the project's own is edited everywhere: the slots it declares that its design does not show
   // yet, each placed in the design as an element (see slotInsertAt).
@@ -1312,7 +1637,16 @@ export function InsertPanel() {
           const d = editedDef.slots![slot];
           // A label a hand edit damaged falls back to the slot's name, as the Slots section shows it.
           const label = typeof d?.label === 'string' && d.label.trim() ? d.label : slot;
-          return { key: `slot:${editedDef.id}:${slot}`, kind: 'element', name: `${label} slot`, description: '', hay: `${label} ${typeof d?.description === 'string' ? d.description : ''} slot placeholder ${slot}`.toLowerCase(), group: SLOTS, spec: { primitive: 'slot', bind: slot }, icon: 'square-dashed' };
+          return {
+            key: `slot:${editedDef.id}:${slot}`,
+            kind: 'element',
+            name: `${label} slot`,
+            description: '',
+            hay: `${label} ${typeof d?.description === 'string' ? d.description : ''} slot placeholder ${slot}`.toLowerCase(),
+            group: SLOTS,
+            spec: { primitive: 'slot', bind: slot },
+            icon: 'square-dashed'
+          };
         })
       : [];
   // Code components show only in Developer mode, as its setting promises. The library reads by name, and a separate
@@ -1346,28 +1680,37 @@ export function InsertPanel() {
         .filter(([option]) => option !== a.default)
         .map(([option, o]): Item => {
           const label = o.label.trim().toLowerCase() === 'default' ? `Default ${a.label.toLowerCase()}` : o.label;
-          return { ...base, key: `${base.key}~${axis}=${option}`, hay: `${base.hay} ${a.label} ${label} option variant`.toLowerCase(), spec: { definitionId: d.id, variants: { [axis]: option } }, variant: { option: label, axis: a.label }, depth: 1 };
+          return {
+            ...base,
+            key: `${base.key}~${axis}=${option}`,
+            hay: `${base.hay} ${a.label} ${label} option variant`.toLowerCase(),
+            spec: { definitionId: d.id, variants: { [axis]: option } },
+            variant: { option: label, axis: a.label },
+            depth: 1
+          };
         })
     );
     const named = axesOf(d)
       .map(([, a]) => a.options[a.default]?.label)
       .filter((l): l is string => !!l && l.trim().toLowerCase() !== 'default');
-    return [options.length && named.length ? { ...base, defaults: named.join(' · '), hay: `${base.hay} ${named.join(' ')}`.toLowerCase() } : base, ...options];
+    return [
+      options.length && named.length ? { ...base, defaults: named.join(' · '), hay: `${base.hay} ${named.join(' ')}`.toLowerCase() } : base,
+      ...options
+    ];
   });
 
   // Saved components that would bring code show only in Developer mode, as Your components' code does.
-  const savedItems: Item[] = insertableSaved(st, savedList, dev)
-    .map(({ saved: c }) => ({
-      key: `saved:${c.id}`,
-      kind: 'saved',
-      name: c.name,
-      description: c.description ?? '',
-      hay: `${c.name} ${c.description ?? ''} ${c.code ? 'code ' : ''}component saved library ${c.from ?? ''}`.toLowerCase(),
-      group: SAVED_GROUP,
-      spec: {},
-      code: c.code,
-      saved: c
-    }));
+  const savedItems: Item[] = insertableSaved(st, savedList, dev).map(({ saved: c }) => ({
+    key: `saved:${c.id}`,
+    kind: 'saved',
+    name: c.name,
+    description: c.description ?? '',
+    hay: `${c.name} ${c.description ?? ''} ${c.code ? 'code ' : ''}component saved library ${c.from ?? ''}`.toLowerCase(),
+    group: SAVED_GROUP,
+    spec: {},
+    code: c.code,
+    saved: c
+  }));
 
   const byKey = new Map([...mine, ...savedItems, ...allSections, ...patternItems, ...slotItems, ...elements].map((it) => [it.key, it]));
 
@@ -1395,7 +1738,12 @@ export function InsertPanel() {
       // A slot's placeholder goes where the Slots section puts one, not where other elements go (see insertPlan).
       // A theme's block goes where an element goes, into the selected layout.
       const as = it.kind === 'saved' ? it.saved!.role : it.spec.primitive === 'slot' ? 'slot' : it.kind === 'block' ? 'element' : it.kind;
-      const { role, at } = as === 'section' ? { role: 'section' as const, at: sectionAt } : as === 'element' ? { role: 'element' as const, at: elementAt } : insertPlan(it.spec, snap);
+      const { role, at } =
+        as === 'section'
+          ? { role: 'section' as const, at: sectionAt }
+          : as === 'element'
+            ? { role: 'element' as const, at: elementAt }
+            : insertPlan(it.spec, snap);
       // A list goes beside a selected repeat, never into it: one list cannot hold another.
       const list = as === 'element' ? listPlace(st, at, it.spec) : at;
       if (list !== at) {
@@ -1404,7 +1752,18 @@ export function InsertPanel() {
         return p;
       }
       // A picked slot takes components too; a slot's placeholder keeps its own place.
-      p = { role, at, where: as === 'section' ? sectionTo : as === 'element' ? elementTo : as === 'slot' ? whereFor(st, at, role) : (slotTo ?? whereFor(st, at, role)) };
+      p = {
+        role,
+        at,
+        where:
+          as === 'section'
+            ? sectionTo
+            : as === 'element'
+              ? elementTo
+              : as === 'slot'
+                ? whereFor(st, at, role)
+                : (slotTo ?? whereFor(st, at, role))
+      };
       plans.set(it.key, p);
     }
     return p;
@@ -1417,7 +1776,11 @@ export function InsertPanel() {
   // The tile stays, since it can still be dragged somewhere else.
   const refusals = new Map<string, string | null>();
   const refusalOf = (it: Item): string | null => {
-    if (!refusals.has(it.key)) refusals.set(it.key, it.saved || it.pattern ? null : (foreignRootRefusal(it.spec, planOf(it)) ?? slotRefusal(st, planOf(it).at, it.spec)));
+    if (!refusals.has(it.key))
+      refusals.set(
+        it.key,
+        it.saved || it.pattern ? null : (foreignRootRefusal(it.spec, planOf(it)) ?? slotRefusal(st, planOf(it).at, it.spec))
+      );
     return refusals.get(it.key)!;
   };
   // Components as a group go to one place only when each of them does.
@@ -1449,16 +1812,30 @@ export function InsertPanel() {
       const project = prior?.workspaceKey;
       const name = fullName(it);
       // A saved one's place is worked out again as it is inserted, with the revision it is for.
-      const entryId = it.saved ? await insertSaved(it.saved, tile) : it.pattern ? await insertPattern(it.pattern.packId, it.pattern.id, name) : await insert(it.spec, name, tile);
+      const entryId = it.saved
+        ? await insertSaved(it.saved, tile)
+        : it.pattern
+          ? await insertPattern(it.pattern.packId, it.pattern.id, name)
+          : await insert(it.spec, name, tile);
       if ((it.saved || it.pattern) && !entryId) return;
       const s = getState();
       const after = s.selection;
       // Landed: the selection moved to a node of this project that exists now and did not before the insert.
-      const landed = !!(after && after !== before && s.snapshot && s.snapshot.workspaceKey === project && treeFor(s.snapshot.state, after.owner)?.nodes[after.nodeId] && !(prior && treeFor(prior.state, after.owner)?.nodes[after.nodeId]));
+      const landed = !!(
+        after &&
+        after !== before &&
+        s.snapshot &&
+        s.snapshot.workspaceKey === project &&
+        treeFor(s.snapshot.state, after.owner)?.nodes[after.nodeId] &&
+        !(prior && treeFor(prior.state, after.owner)?.nodes[after.nodeId])
+      );
       if (!landed || !after) return;
       // A saved one lands under a name of its own beside another of the same name (#3468): it is said as it is called here.
       const placed = it.saved ? treeFor(s.snapshot!.state, after.owner)?.nodes[after.nodeId] : undefined;
-      const landedName = placed?.kind === 'instance' && Object.hasOwn(s.snapshot!.state.components, placed.definitionId) ? s.snapshot!.state.components[placed.definitionId].name : name;
+      const landedName =
+        placed?.kind === 'instance' && Object.hasOwn(s.snapshot!.state.components, placed.definitionId)
+          ? s.snapshot!.state.components[placed.definitionId].name
+          : name;
       setAdded((a) => ({ key: it.key, kind: it.kind, name: landedName, where: to, n: (a?.n ?? 0) + 1, selection: after, entryId }));
       if (stripRef.current?.matches(':hover')) setHoldPointer(true);
     } finally {
@@ -1493,7 +1870,11 @@ export function InsertPanel() {
   };
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // The highlighted saved component's own menu, from the keyboard, as right-click opens it.
-    if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && current && (current.kind === 'component' || current.kind === 'saved' || themeEntry(current))) {
+    if (
+      (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) &&
+      current &&
+      (current.kind === 'component' || current.kind === 'saved' || themeEntry(current))
+    ) {
       e.preventDefault();
       const row = document.getElementById(`${id}-r${results.indexOf(current)}`);
       const box = row?.getBoundingClientRect();
@@ -1551,7 +1932,14 @@ export function InsertPanel() {
       if (document.activeElement === searchRef.current && searchRef.current?.value.trim()) return;
       // A section that still has keyboard focus gets its preview back once the pointer has gone.
       const f = document.activeElement as HTMLElement | null;
-      if (f && bodyRef.current?.contains(f) && peekable(f.dataset.kind) && f.matches(':focus-visible') && f.dataset.key !== dismissed.current) setPeek({ key: f.dataset.key!, rect: f.getBoundingClientRect() });
+      if (
+        f &&
+        bodyRef.current?.contains(f) &&
+        peekable(f.dataset.kind) &&
+        f.matches(':focus-visible') &&
+        f.dataset.key !== dismissed.current
+      )
+        setPeek({ key: f.dataset.key!, rect: f.getBoundingClientRect() });
       else setPeek((p) => (key === undefined || p?.key === key ? null : p));
     }, wait);
   };
@@ -1570,7 +1958,8 @@ export function InsertPanel() {
     setFocused(cell.dataset.key || null);
     clearTimeout(peekTimer.current);
     if (cell.dataset.key !== dismissed.current) dismissed.current = null;
-    if (peekable(cell.dataset.kind) && cell.matches(':focus-visible') && cell.dataset.key !== dismissed.current) showPeek(cell.dataset.key!, cell, 0);
+    if (peekable(cell.dataset.kind) && cell.matches(':focus-visible') && cell.dataset.key !== dismissed.current)
+      showPeek(cell.dataset.key!, cell, 0);
     else setPeek(null);
   };
   const onBodyBlur = (e: React.FocusEvent<HTMLElement>) => {
@@ -1583,7 +1972,9 @@ export function InsertPanel() {
     // The preview follows a tile or result that is still in view (keyboard focus scrolls its tile into view), and
     // goes when its tile scrolls away.
     if (peek) {
-      const anchor = searching ? document.getElementById(`${id}-r${active}`) : body.querySelector<HTMLElement>(`[data-key="${CSS.escape(peek.key)}"]`);
+      const anchor = searching
+        ? document.getElementById(`${id}-r${active}`)
+        : body.querySelector<HTMLElement>(`[data-key="${CSS.escape(peek.key)}"]`);
       const box = anchor?.getBoundingClientRect();
       const view = body.getBoundingClientRect();
       const held = anchor && (searching || anchor === document.activeElement);
@@ -1594,11 +1985,14 @@ export function InsertPanel() {
     browseTop.current = body.scrollTop;
     // At the very top the first group speaks; scrolled to the end, the last one does (it may never reach the top).
     let k: Kind | null = null;
-    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4) k = (body.querySelector<HTMLElement>('.insert-group[data-kind="element"]') ? 'element' : null);
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4)
+      k = body.querySelector<HTMLElement>('.insert-group[data-kind="element"]') ? 'element' : null;
     else if (body.scrollTop > 4) {
       const top = body.getBoundingClientRect().top + 24;
       // An empty library (its ways in, no components) has nothing to place: the group after it speaks instead.
-      const group = [...body.querySelectorAll<HTMLElement>('.insert-group')].find((g) => g.getBoundingClientRect().bottom > top && g.querySelector('.insert-tile:not(.new)'));
+      const group = [...body.querySelectorAll<HTMLElement>('.insert-group')].find(
+        (g) => g.getBoundingClientRect().bottom > top && g.querySelector('.insert-tile:not(.new)')
+      );
       k = (group?.dataset.kind as Kind) || null;
     }
     if (k !== scrolled) setScrolled(k);
@@ -1647,13 +2041,28 @@ export function InsertPanel() {
   const descId = (it: Item) => `${id}-d-${it.key}`;
   // Components, saved ones and slots each say where they go; other items share their group's line.
   const describedBy = (it: Item) =>
-    refusalOf(it) ? descId(it) : `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
+    refusalOf(it)
+      ? descId(it)
+      : `${id}-to-${it.kind === 'component' || it.kind === 'saved' || it.spec.primitive === 'slot' ? it.key : it.kind}${it.description || it.usage ? ` ${descId(it)}` : ''}`;
   // A saved component's description also says, in full, where it is used: the row shows only the start of it.
-  const usageText = (u?: Usage) => (!u ? '' : u.status === 'used' ? `${u.short}: ${u.places.join(', ')}.` : u.status === 'needed' ? 'Not placed, but needed by code.' : 'Not used anywhere.');
+  const usageText = (u?: Usage) =>
+    !u
+      ? ''
+      : u.status === 'used'
+        ? `${u.short}: ${u.places.join(', ')}.`
+        : u.status === 'needed'
+          ? 'Not placed, but needed by code.'
+          : 'Not used anywhere.';
   const description = (it: Item) =>
     it.description || it.usage || refusalOf(it) ? (
       <span hidden id={descId(it)}>
-        {[refusalOf(it) && `Can’t go here. ${refusalOf(it)}`, it.description, it.variant && it.usage ? `The component: ${usageText(it.usage)}` : usageText(it.usage)].filter(Boolean).join(' ')}
+        {[
+          refusalOf(it) && `Can’t go here. ${refusalOf(it)}`,
+          it.description,
+          it.variant && it.usage ? `The component: ${usageText(it.usage)}` : usageText(it.usage)
+        ]
+          .filter(Boolean)
+          .join(' ')}
       </span>
     ) : null;
   // A tile or result pressed and moved a few pixels is dragged onto the canvas, which shows where it would land; the
@@ -1675,7 +2084,12 @@ export function InsertPanel() {
         stop();
         // One insert at a time, as for a click.
         // A pattern goes in where a click puts it: dragging places one section at a time.
-        if (it.pattern || adding.current || !beginInsertDrag({ spec: it.spec, name: fullName(it), tile }, { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId })) return;
+        if (
+          it.pattern ||
+          adding.current ||
+          !beginInsertDrag({ spec: it.spec, name: fullName(it), tile }, { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId })
+        )
+          return;
         dragged.current = true;
         window.getSelection()?.removeAllRanges();
         clearTimeout(peekTimer.current);
@@ -1712,7 +2126,11 @@ export function InsertPanel() {
     ...hover(it.key, peekable(it.kind))
   });
   /** A tile's tooltip: why it can't go where the strip says, else what it adds to the tile's own words. */
-  const tileTip = (it: Item, tile: React.ReactElement<React.ComponentProps<'button'>>, extra: { label?: string; state?: string; clipped?: boolean } = {}) => (
+  const tileTip = (
+    it: Item,
+    tile: React.ReactElement<React.ComponentProps<'button'>>,
+    extra: { label?: string; state?: string; clipped?: boolean } = {}
+  ) => (
     <Tooltip side="right" label={extra.label} state={refusalOf(it) ?? extra.state} clipped={extra.clipped}>
       {tile}
     </Tooltip>
@@ -1739,36 +2157,87 @@ export function InsertPanel() {
     const count = places.reduce((n, p) => n + p.nodeIds.length, 0);
     // Pages that share a title are told apart by their address.
     const titles = places.filter((p) => p.owner.kind === 'page').map((p) => p.label);
-    const pageLabel = (p: (typeof places)[number]) => (titles.indexOf(p.label) !== titles.lastIndexOf(p.label) ? `${p.label} (${st.pages[p.owner.id]?.route ?? ''})` : p.label);
+    const pageLabel = (p: (typeof places)[number]) =>
+      titles.indexOf(p.label) !== titles.lastIndexOf(p.label) ? `${p.label} (${st.pages[p.owner.id]?.route ?? ''})` : p.label;
     // Each placement is its own item, so the one chosen is the one shown; several on one place are counted in order.
     const placeItems = (p: (typeof places)[number]): MenuItem[] => {
       // Inside another component's design: a fact here, not a place to go to.
-      if (p.owner.kind === 'component') return [{ info: true, label: `In ${p.label}`, hint: p.nodeIds.length > 1 ? `${p.nodeIds.length} times` : 'Design' }];
+      if (p.owner.kind === 'component')
+        return [{ info: true, label: `In ${p.label}`, hint: p.nodeIds.length > 1 ? `${p.nodeIds.length} times` : 'Design' }];
       const label = p.owner.kind === 'page' ? pageLabel(p) : p.owner.kind === 'template' ? p.label : `Shared ${p.label.toLowerCase()}`;
-      const icon = p.owner.kind === 'page' ? <FileText /> : p.owner.kind === 'template' ? <LayoutTemplate /> : p.owner.id === 'footer' ? <PanelBottom /> : <PanelTop />;
-      if (p.nodeIds.length === 1) return [{ id: `${p.owner.kind}:${p.owner.id}:${p.nodeIds[0]}`, label, icon, onSelect: () => void showPlacement(def.id, p.owner, p.nodeIds[0]) }];
+      const icon =
+        p.owner.kind === 'page' ? (
+          <FileText />
+        ) : p.owner.kind === 'template' ? (
+          <LayoutTemplate />
+        ) : p.owner.id === 'footer' ? (
+          <PanelBottom />
+        ) : (
+          <PanelTop />
+        );
+      if (p.nodeIds.length === 1)
+        return [
+          {
+            id: `${p.owner.kind}:${p.owner.id}:${p.nodeIds[0]}`,
+            label,
+            icon,
+            onSelect: () => void showPlacement(def.id, p.owner, p.nodeIds[0])
+          }
+        ];
       // Several on one page: in the order they appear, each named by where it sits.
       const tree = treeFor(st, p.owner);
       const order = tree ? documentOrder(tree) : [];
       const ids = [...p.nodeIds].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-      return ids.map((nodeId, i) => ({ id: `${p.owner.kind}:${p.owner.id}:${nodeId}`, label: tree ? `${label} · ${whereIn(st, p.owner, tree, nodeId)}` : label, icon, hint: `${i + 1} of ${ids.length}`, onSelect: () => void showPlacement(def.id, p.owner, nodeId) }));
+      return ids.map((nodeId, i) => ({
+        id: `${p.owner.kind}:${p.owner.id}:${nodeId}`,
+        label: tree ? `${label} · ${whereIn(st, p.owner, tree, nodeId)}` : label,
+        icon,
+        hint: `${i + 1} of ${ids.length}`,
+        onSelect: () => void showPlacement(def.id, p.owner, nodeId)
+      }));
     };
     const onPage = places.some((p) => p.owner.kind !== 'component');
     // Component Studio shows any component on its own, placed or not (issue #367); Edit everywhere shows it on a page.
-    const studio: MenuItem = { label: 'Open in Component Studio', icon: <SquareDashed />, hint: count ? undefined : 'Not placed yet', onSelect: () => void openComponentStudio(def.id) };
+    const studio: MenuItem = {
+      label: 'Open in Component Studio',
+      icon: <SquareDashed />,
+      hint: count ? undefined : 'Not placed yet',
+      onSelect: () => void openComponentStudio(def.id)
+    };
     const edit: MenuItem[] =
       def.kind === 'code'
-        ? [studio, ...(dev ? [{ label: 'Edit code', icon: <FileCode2 />, onSelect: () => setState({ modal: { kind: 'source', definitionId: def.id } }) }] : [])]
-        : [studio, ...(onPage ? [{ label: 'Edit everywhere', icon: <Component />, hint: 'On a page', onSelect: () => editEverywhere(def.id) }] : [])];
+        ? [
+            studio,
+            ...(dev
+              ? [{ label: 'Edit code', icon: <FileCode2 />, onSelect: () => setState({ modal: { kind: 'source', definitionId: def.id } }) }]
+              : [])
+          ]
+        : [
+            studio,
+            ...(onPage
+              ? [{ label: 'Edit everywhere', icon: <Component />, hint: 'On a page', onSelect: () => editEverywhere(def.id) }]
+              : [])
+          ];
     const from = def.provenance?.forkedFrom ? st.components[def.provenance.forkedFrom] : undefined;
     const source = from?.owner === 'project' ? `Copy of ${from.name}` : from?.owner === 'theme' ? `Copy of the theme’s ${from.name}` : null;
     return [
       { heading: def.name },
       ...(source ? [{ heading: source }] : []),
       { label: 'Rename', icon: <Pencil />, onSelect: () => setState({ modal: { kind: 'rename-component', definitionId: def.id } }) },
-      ...(canDuplicate(def, dev) ? [{ label: 'Duplicate…', icon: <Copy />, onSelect: () => setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } }) }] : []),
+      ...(canDuplicate(def, dev)
+        ? [
+            {
+              label: 'Duplicate…',
+              icon: <Copy />,
+              onSelect: () =>
+                setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } })
+            }
+          ]
+        : []),
       // The component itself, for a Paste to add another placement of it where Insert would put one (#3467).
-      ...(isRemoteShell(getState()) ? [] : [{ label: 'Copy component', icon: <ClipboardCopy />, hint: 'Then paste it', onSelect: () => void copyComponent(def.id) }]),
+      ...(isRemoteShell(getState())
+        ? []
+        : [{ label: 'Copy component', icon: <ClipboardCopy />, hint: 'Then paste it', onSelect: () => void copyComponent(def.id) }]),
       ...edit,
       { label: 'Save to personal library', icon: <BookmarkPlus />, hint: 'For every project', onSelect: () => void saveToLibrary(def) },
       { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportComponentFile(def) },
@@ -1778,7 +2247,14 @@ export function InsertPanel() {
       ...needs.map((d): MenuItem => ({ info: true, label: `Needed by ${d.name}`, hint: 'Code' })),
       { separator: true },
       // One in use opens a review of what uses it, with a way to each placement (#663).
-      { id: 'delete', label: count || needs.length ? 'Delete component…' : 'Delete component', icon: <Trash2 />, danger: true, hint: count || needs.length ? 'In use' : undefined, onSelect: () => deleteOrReview(def, count > 0 || needs.length > 0) }
+      {
+        id: 'delete',
+        label: count || needs.length ? 'Delete component…' : 'Delete component',
+        icon: <Trash2 />,
+        danger: true,
+        hint: count || needs.length ? 'In use' : undefined,
+        onSelect: () => deleteOrReview(def, count > 0 || needs.length > 0)
+      }
     ];
   };
   // Checked again when chosen: the menu may have opened before something placed it. One the menu offered as in use
@@ -1786,14 +2262,21 @@ export function InsertPanel() {
   const deleteOrReview = (def: ComponentDefinition, shownInUse: boolean) => {
     const now = getState().snapshot;
     if (!now) return;
-    if (shownInUse || placesOf(now.state, def.id).length || dependentsOf(now.state, def.id).length) setState({ modal: { kind: 'removal-review', opening: now.workspaceKey, definitionId: def.id } });
+    if (shownInUse || placesOf(now.state, def.id).length || dependentsOf(now.state, def.id).length)
+      setState({ modal: { kind: 'removal-review', opening: now.workspaceKey, definitionId: def.id } });
     else void removeDefinition(def);
   };
   const removeDefinition = async (def: ComponentDefinition) => {
     // Focus ends up in the library after a removal, maybe on the tile that last inserted: Delete there must do nothing.
     forgetInsert();
     const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="component"] .insert-tile.project') ?? [])];
-    refocus.current = { id: def.id, index: Math.max(0, rows.findIndex((r) => r.dataset.key === `c:${def.id}`)) };
+    refocus.current = {
+      id: def.id,
+      index: Math.max(
+        0,
+        rows.findIndex((r) => r.dataset.key === `c:${def.id}`)
+      )
+    };
     const r = await commitOps([{ type: 'component.remove', definitionId: def.id }], `Delete component ${def.name}`);
     if (!r) refocus.current = null;
     if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
@@ -1801,14 +2284,22 @@ export function InsertPanel() {
   };
   const importPackage = async () => {
     const workspaceKey = getState().snapshot?.workspaceKey;
-    const r: ComponentImportResult = await api.project.importComponent().catch((e: Error) => ({ ok: false, message: `The component couldn’t be imported: ${e.message}` }));
+    const r: ComponentImportResult = await api.project
+      .importComponent()
+      .catch((e: Error) => ({ ok: false, message: `The component couldn’t be imported: ${e.message}` }));
     if (!r.ok) {
       if (r.message) toast(r.message, 'error');
       return;
     }
     // One this project has already, the same as the file's, adds nothing to take back (#3468).
-    const said = r.reused ? `${r.name ?? 'The component'} is already in this project.` : `${r.updated ? 'Updated' : 'Imported'} ${r.name ?? 'the component'}.`;
-    toast([said, ...(r.notes ?? [])].join(' '), 'info', workspaceKey && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey }) : undefined);
+    const said = r.reused
+      ? `${r.name ?? 'The component'} is already in this project.`
+      : `${r.updated ? 'Updated' : 'Imported'} ${r.name ?? 'the component'}.`;
+    toast(
+      [said, ...(r.notes ?? [])].join(' '),
+      'info',
+      workspaceKey && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey }) : undefined
+    );
   };
   // A saved component's own menu: where it came from, and taking it out of the library.
   const savedItemsMenu = (c: SavedComponent): MenuItem[] => {
@@ -1816,14 +2307,42 @@ export function InsertPanel() {
     const source = c.source ? st.components[c.source] : undefined;
     const update = carriesAcross(source) && (dev || source.kind !== 'code') ? source : undefined;
     return [
-    { heading: c.name },
-    ...(c.from ? [{ heading: `Saved from ${c.from}` }] : []),
-    { label: 'Insert here', icon: <Plus />, onSelect: () => void add(byKey.get(`saved:${c.id}`)!, bodyRef.current?.querySelector<HTMLElement>(`.insert-tile[data-key="${CSS.escape(`saved:${c.id}`)}"]`) ?? undefined) },
-    { label: 'Rename', icon: <Pencil />, hint: 'In your library', onSelect: () => setState({ modal: { kind: 'rename-saved', id: c.id, digest: c.digest, name: c.name } }) },
-    ...(update ? [{ label: 'Update in library', icon: <RefreshCw />, hint: `From this project’s ${update.name}`, onSelect: () => void updateSaved(c, update.id) }] : []),
-    { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportSavedFile(c) },
-    { separator: true },
-    { label: 'Remove from library', icon: <Trash2 />, danger: true, hint: 'Projects keep their copies', onSelect: () => void removeSavedRow(c) }
+      { heading: c.name },
+      ...(c.from ? [{ heading: `Saved from ${c.from}` }] : []),
+      {
+        label: 'Insert here',
+        icon: <Plus />,
+        onSelect: () =>
+          void add(
+            byKey.get(`saved:${c.id}`)!,
+            bodyRef.current?.querySelector<HTMLElement>(`.insert-tile[data-key="${CSS.escape(`saved:${c.id}`)}"]`) ?? undefined
+          )
+      },
+      {
+        label: 'Rename',
+        icon: <Pencil />,
+        hint: 'In your library',
+        onSelect: () => setState({ modal: { kind: 'rename-saved', id: c.id, digest: c.digest, name: c.name } })
+      },
+      ...(update
+        ? [
+            {
+              label: 'Update in library',
+              icon: <RefreshCw />,
+              hint: `From this project’s ${update.name}`,
+              onSelect: () => void updateSaved(c, update.id)
+            }
+          ]
+        : []),
+      { label: 'Export component…', icon: <Download />, hint: 'As a file', onSelect: () => void exportSavedFile(c) },
+      { separator: true },
+      {
+        label: 'Remove from library',
+        icon: <Trash2 />,
+        danger: true,
+        hint: 'Projects keep their copies',
+        onSelect: () => void removeSavedRow(c)
+      }
     ];
   };
   // Checked again when chosen: the component may have been deleted, or turned into code, since the menu opened.
@@ -1834,7 +2353,13 @@ export function InsertPanel() {
   const removeSavedRow = async (c: SavedComponent) => {
     forgetInsert();
     const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('.insert-group[data-kind="saved"] .insert-tile.saved') ?? [])];
-    savedRefocus.current = { id: c.id, index: Math.max(0, rows.findIndex((r) => r.dataset.key === `saved:${c.id}`)) };
+    savedRefocus.current = {
+      id: c.id,
+      index: Math.max(
+        0,
+        rows.findIndex((r) => r.dataset.key === `saved:${c.id}`)
+      )
+    };
     if (!(await removeFromLibrary(c))) savedRefocus.current = null;
   };
   // A theme section's own menu: an editable copy of it, placed nowhere, which a catalogue entry the project hasn't
@@ -1844,10 +2369,16 @@ export function InsertPanel() {
     const def = catalogueComponent(st.site.themeId, it.spec.componentId!);
     if (!def || !canDuplicate(def, true)) return [];
     const code = def.kind === 'code';
-    const open = () => setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
+    const open = () =>
+      setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
     return [
       { heading: it.name },
-      { label: code ? 'Make an editable copy…' : 'Duplicate…', icon: <Copy />, hint: code && !dev ? 'Needs Developer mode' : 'Nothing placed moves to it', onSelect: open }
+      {
+        label: code ? 'Make an editable copy…' : 'Duplicate…',
+        icon: <Copy />,
+        hint: code && !dev ? 'Needs Developer mode' : 'Nothing placed moves to it',
+        onSelect: open
+      }
     ];
   };
   const manageRows = (it: Item): MenuItem[] => {
@@ -1897,7 +2428,11 @@ export function InsertPanel() {
   };
   // In search, where every theme's components are listed together, the site theme's are named by it too.
   const groupLine = (it: Item) => (it.theme?.own && otherThemes.length ? `${it.group} · ${it.theme.name}` : it.group);
-  const found = query ? (results.length ? `${results.length} result${results.length === 1 ? '' : 's'} for ${q.trim()}` : `No matches for ${q.trim()}`) : '';
+  const found = query
+    ? results.length
+      ? `${results.length} result${results.length === 1 ? '' : 's'} for ${q.trim()}`
+      : `No matches for ${q.trim()}`
+    : '';
   const confirmed = added ? `Added ${added.name} ${added.where?.lead ?? ''} ${added.where ? placeText(added.where) : ''}` : '';
 
   // What the strip says next: the item about to be added and where it goes, else where the next one goes.
@@ -1905,7 +2440,11 @@ export function InsertPanel() {
   const aim = query ? (current?.key ?? null) : (pointed ?? focused);
   const aimItem = aim && aim !== 'new' && aim !== 'new-component' && aim !== 'import' ? byKey.get(aim) : undefined;
   const next = !!added;
-  const fallback: Kind = next ? added.kind : query ? 'section' : (scrolled ?? (mine.length || savedItems.length ? topKind : ([...groups.values()].find((l) => l.length)?.[0].kind ?? topKind)));
+  const fallback: Kind = next
+    ? added.kind
+    : query
+      ? 'section'
+      : (scrolled ?? (mine.length || savedItems.length ? topKind : ([...groups.values()].find((l) => l.length)?.[0].kind ?? topKind)));
   // The next one of what was just added goes where that item now goes, from the new selection.
   const addedItem = added ? byKey.get(added.key) : undefined;
   const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;
@@ -1914,32 +2453,41 @@ export function InsertPanel() {
     query && !results.length
       ? { verb: '' }
       : aim === 'new'
-      ? { verb: 'Opens the code editor to write a new component' }
-      : aim === 'new-component'
-        ? { verb: getState().settings?.ai?.enabled === false ? 'Starts a new component' : 'Starts a new component, blank or built by AI' }
-      : aim === 'import'
-        ? { verb: 'Adds a component from a file to this project' }
-      : aimItem && refusalOf(aimItem)
-        ? { name: fullName(aimItem), verb: REFUSED_LINE, full: `${fullName(aimItem)} can’t go here. ${refusalOf(aimItem)}` }
-      : next && nextTo
-        ? { verb: `Next: ${nextTo.lead.replace(/^in a new section /, 'new section ')}`, target: placeText(nextTo), full: `The next one goes ${nextTo.lead} ${placeText(nextTo)}` }
-        : aimItem && aimTo
-          ? { name: fullName(aimItem), verb: placeLead(aimTo.lead), target: placeText(aimTo), full: `${fullName(aimItem)} goes ${aimTo.lead} ${placeText(aimTo)}` }
-          : aimItem?.spec.primitive === 'slot'
-            ? { verb: SLOT_NO_PLACE }
-          : !next && !query && !scrolled && slotItems.length
-            ? // A component's own slots lead the panel while it is edited: they say where they go.
-              slotsTo
-              ? { verb: `Slots go ${slotsTo.lead}`, target: placeText(slotsTo) }
-              : { verb: SLOT_NO_PLACE }
-          : where[fallback]
-            ? { verb: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead}`, target: placeText(where[fallback]!) }
-            : (fallback === 'component' && mine.length > 0) || (fallback === 'saved' && savedItems.length > 0)
-              ? // A library whose components go to different places has no one answer: each says its own.
-                { verb: 'Point to a component to see where it goes' }
-            : where.section
-              ? { verb: `${KIND_SUBJECT.section} ${where.section.lead}`, target: placeText(where.section) }
-              : { verb: '' };
+        ? { verb: 'Opens the code editor to write a new component' }
+        : aim === 'new-component'
+          ? { verb: getState().settings?.ai?.enabled === false ? 'Starts a new component' : 'Starts a new component, blank or built by AI' }
+          : aim === 'import'
+            ? { verb: 'Adds a component from a file to this project' }
+            : aimItem && refusalOf(aimItem)
+              ? { name: fullName(aimItem), verb: REFUSED_LINE, full: `${fullName(aimItem)} can’t go here. ${refusalOf(aimItem)}` }
+              : next && nextTo
+                ? {
+                    verb: `Next: ${nextTo.lead.replace(/^in a new section /, 'new section ')}`,
+                    target: placeText(nextTo),
+                    full: `The next one goes ${nextTo.lead} ${placeText(nextTo)}`
+                  }
+                : aimItem && aimTo
+                  ? {
+                      name: fullName(aimItem),
+                      verb: placeLead(aimTo.lead),
+                      target: placeText(aimTo),
+                      full: `${fullName(aimItem)} goes ${aimTo.lead} ${placeText(aimTo)}`
+                    }
+                  : aimItem?.spec.primitive === 'slot'
+                    ? { verb: SLOT_NO_PLACE }
+                    : !next && !query && !scrolled && slotItems.length
+                      ? // A component's own slots lead the panel while it is edited: they say where they go.
+                        slotsTo
+                        ? { verb: `Slots go ${slotsTo.lead}`, target: placeText(slotsTo) }
+                        : { verb: SLOT_NO_PLACE }
+                      : where[fallback]
+                        ? { verb: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead}`, target: placeText(where[fallback]!) }
+                        : (fallback === 'component' && mine.length > 0) || (fallback === 'saved' && savedItems.length > 0)
+                          ? // A library whose components go to different places has no one answer: each says its own.
+                            { verb: 'Point to a component to see where it goes' }
+                          : where.section
+                            ? { verb: `${KIND_SUBJECT.section} ${where.section.lead}`, target: placeText(where.section) }
+                            : { verb: '' };
 
   const peekItem = peek && byKey.get(peek.key);
   /** Where an item that is wrapped as it goes in lands, for its preview. */
@@ -1950,7 +2498,13 @@ export function InsertPanel() {
   const panelRect = peekItem ? bodyRef.current?.closest('.side-panel')?.getBoundingClientRect() : undefined;
 
   const newComponent = (
-    <button className="insert-tile new" data-kind="new" data-key="new-component" onClick={() => setState({ modal: { kind: 'new-component' } })} {...hover('new-component')}>
+    <button
+      className="insert-tile new"
+      data-kind="new"
+      data-key="new-component"
+      onClick={() => setState({ modal: { kind: 'new-component' } })}
+      {...hover('new-component')}
+    >
       <span className="ico">
         <Plus />
       </span>
@@ -1958,7 +2512,13 @@ export function InsertPanel() {
     </button>
   );
   const newCode = dev && (
-    <button className="insert-tile new" data-kind="new" data-key="new" onClick={() => setState({ modal: { kind: 'new-code' } })} {...hover('new')}>
+    <button
+      className="insert-tile new"
+      data-kind="new"
+      data-key="new"
+      onClick={() => setState({ modal: { kind: 'new-code' } })}
+      {...hover('new')}
+    >
       <span className="ico">
         <Code />
       </span>
@@ -1986,8 +2546,22 @@ export function InsertPanel() {
   // Once there are components, making or importing another is one menu in the group's head, so the library's own
   // commands never stand between the author and the palette; the empty library keeps them as its way in.
   const libraryActions = (): MenuItem[] => [
-    { label: 'Create component', icon: <Plus />, hint: getState().settings?.ai?.enabled === false ? 'Blank, ready for elements' : 'Blank or built by AI', onSelect: () => setState({ modal: { kind: 'new-component' } }) },
-    ...(dev ? [{ label: 'New code component', icon: <Code />, hint: 'In the code editor', onSelect: () => setState({ modal: { kind: 'new-code' } }) }] : []),
+    {
+      label: 'Create component',
+      icon: <Plus />,
+      hint: getState().settings?.ai?.enabled === false ? 'Blank, ready for elements' : 'Blank or built by AI',
+      onSelect: () => setState({ modal: { kind: 'new-component' } })
+    },
+    ...(dev
+      ? [
+          {
+            label: 'New code component',
+            icon: <Code />,
+            hint: 'In the code editor',
+            onSelect: () => setState({ modal: { kind: 'new-code' } })
+          }
+        ]
+      : []),
     { label: 'Import component…', icon: <Upload />, hint: 'From a file', onSelect: () => void importPackage() }
   ];
   /** A saved component's picture, marked as a component or code, or as just added. */
@@ -2044,7 +2618,14 @@ export function InsertPanel() {
     );
   };
   const libraryWho = (it: Item) =>
-    [it.code ? 'code component' : 'component', it.variant ? `${it.variant.axis.toLowerCase()} option of ${it.name}` : '', it.copyOf ? `copy of ${it.copyOf}` : '', it.themeCopy ? `copy of the theme's ${it.themeCopy} section` : ''].filter(Boolean).join(', ');
+    [
+      it.code ? 'code component' : 'component',
+      it.variant ? `${it.variant.axis.toLowerCase()} option of ${it.name}` : '',
+      it.copyOf ? `copy of ${it.copyOf}` : '',
+      it.themeCopy ? `copy of the theme's ${it.themeCopy} section` : ''
+    ]
+      .filter(Boolean)
+      .join(', ');
   // Basic elements, and the column layouts offered near the top of the panel: a Grid with its columns ready to fill.
   // The layouts' names ("Asymmetric split", "Sidebar + main") are phrases too long for half the default panel, so they
   // list one to a row and read as one even set; the single words of the basic elements keep two columns.
@@ -2081,11 +2662,16 @@ export function InsertPanel() {
         </h4>
         {components > 0 && (
           <Tooltip side="right" label="New component" state="Create one, write one in code, or import one">
-            <button className="btn btn-sm btn-ghost insert-lib-new" {...menu.triggerProps('library-new')} aria-label="New component" onClick={(e) => {
-              // Not a theme section's menu: a theme change leaves it open.
-              menuTheme.current = null;
-              menu.openAt(e.currentTarget, libraryActions, 'New component');
-            }}>
+            <button
+              className="btn btn-sm btn-ghost insert-lib-new"
+              {...menu.triggerProps('library-new')}
+              aria-label="New component"
+              onClick={(e) => {
+                // Not a theme section's menu: a theme change leaves it open.
+                menuTheme.current = null;
+                menu.openAt(e.currentTarget, libraryActions, 'New component');
+              }}
+            >
               <Plus aria-hidden="true" />
               <span className="lbl">New</span>
             </button>
@@ -2100,7 +2686,8 @@ export function InsertPanel() {
           <span className="txt">
             <strong>Reuse what you design</strong>
             <span>
-              Start one below, or right-click a group on the page and choose <b>Create component</b>. It appears here, ready to add to any page.
+              Start one below, or right-click a group on the page and choose <b>Create component</b>. It appears here, ready to add to any
+              page.
             </span>
           </span>
         </div>
@@ -2114,32 +2701,45 @@ export function InsertPanel() {
         render={(it) =>
           tileTip(
             it,
-          <button
-            className={`insert-tile project${it.depth ? ' sub' : ''}${it.variant ? ' option' : ''}${justAdded(it) ? ' just-added' : ''}`}
-            {...tileProps(it)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
-            }}
-          >
-            {!!it.depth && !it.variant && <CornerDownRight className="insert-lib-branch" aria-hidden="true" />}
-            {libraryPic(it)}
-            <span className="txt">
-              <strong>{it.variant ? it.variant.option : it.name}</strong>
-              <small className="insert-lib-meta">{libraryMeta(it)}</small>
-              {showVariants && it.defaults && !it.variant && <small className="insert-defaults">Default: {it.defaults}</small>}
-              <span className="sr-only">, {libraryWho(it)}</span>
-            </span>
-            {badge(it)}
-            {description(it)}
-          </button>,
-          { label: it.variant ? `${it.name}: ${it.variant.option}` : it.name, clipped: !it.variant, state: it.variant ? undefined : [it.copyOf ? `Copy of ${it.copyOf}` : it.themeCopy ? `Copy of the theme's ${it.themeCopy}` : '', it.description].filter(Boolean).join(' — ') || undefined }
+            <button
+              className={`insert-tile project${it.depth ? ' sub' : ''}${it.variant ? ' option' : ''}${justAdded(it) ? ' just-added' : ''}`}
+              {...tileProps(it)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
+              }}
+            >
+              {!!it.depth && !it.variant && <CornerDownRight className="insert-lib-branch" aria-hidden="true" />}
+              {libraryPic(it)}
+              <span className="txt">
+                <strong>{it.variant ? it.variant.option : it.name}</strong>
+                <small className="insert-lib-meta">{libraryMeta(it)}</small>
+                {showVariants && it.defaults && !it.variant && <small className="insert-defaults">Default: {it.defaults}</small>}
+                <span className="sr-only">, {libraryWho(it)}</span>
+              </span>
+              {badge(it)}
+              {description(it)}
+            </button>,
+            {
+              label: it.variant ? `${it.name}: ${it.variant.option}` : it.name,
+              clipped: !it.variant,
+              state: it.variant
+                ? undefined
+                : [it.copyOf ? `Copy of ${it.copyOf}` : it.themeCopy ? `Copy of the theme's ${it.themeCopy}` : '', it.description]
+                    .filter(Boolean)
+                    .join(' — ') || undefined
+            }
           )
         }
         aside={(it) =>
           it.variant ? null : (
             <Tooltip side="right" label="Manage" state="Rename, edit, see where it is used, or delete">
-              <button className="icon-btn insert-manage" {...menu.triggerProps(`manage-${it.key}`)} aria-label={`Manage ${it.name}`} onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage ${it.name}`)}>
+              <button
+                className="icon-btn insert-manage"
+                {...menu.triggerProps(`manage-${it.key}`)}
+                aria-label={`Manage ${it.name}`}
+                onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage ${it.name}`)}
+              >
                 <Ellipsis />
               </button>
             </Tooltip>
@@ -2164,10 +2764,13 @@ export function InsertPanel() {
           }
         />
       )}
-      <span className={`insert-lib-mark${justAdded(it) ? ' done' : ''}`}>{justAdded(it) ? <Check /> : it.code ? <Code /> : <Library />}</span>
+      <span className={`insert-lib-mark${justAdded(it) ? ' done' : ''}`}>
+        {justAdded(it) ? <Check /> : it.code ? <Code /> : <Library />}
+      </span>
     </span>
   );
-  const savedWho = (it: Item) => [it.code ? 'saved code component' : 'saved component', it.saved?.from ? `from ${it.saved.from}` : ''].filter(Boolean).join(' ');
+  const savedWho = (it: Item) =>
+    [it.code ? 'saved code component' : 'saved component', it.saved?.from ? `from ${it.saved.from}` : ''].filter(Boolean).join(' ');
   const savedGroup = (
     <section className="insert-group" data-kind="saved" aria-labelledby={`${id}-saved`}>
       <h4 className="insert-head" id={`${id}-saved`}>
@@ -2187,45 +2790,52 @@ export function InsertPanel() {
           </span>
         </div>
       )}
-      {savedItems.length > 0 && <TileGrid
-        items={savedItems}
-        labelledBy={`${id}-saved`}
-        className="compact list managed"
-        cols={1}
-        render={(it) =>
-          tileTip(
-            it,
-          <button
-            className={`insert-tile project saved${justAdded(it) ? ' just-added' : ''}`}
-            {...tileProps(it)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              menu.open(e.clientX, e.clientY, manage(it), `Manage saved ${it.name}`, e.currentTarget);
-            }}
-          >
-            {savedPic(it)}
-            <span className="txt">
-              <strong>{it.name}</strong>
-              <small className="insert-lib-meta">
-                <span className="insert-lib-chip">{it.code ? 'Code' : it.saved?.role === 'element' ? 'Element' : 'Section'}</span>
-                <InsertItemLocation text={it.saved?.from ? `From ${it.saved.from}` : ''} />
-              </small>
-              <span className="sr-only">, {savedWho(it)}</span>
-            </span>
-            {badge(it)}
-            {description(it)}
-          </button>,
-          { label: it.name, clipped: true, state: it.description || undefined }
-          )
-        }
-        aside={(it) => (
-          <Tooltip side="right" label="Manage" state="Rename, update, export, or remove from your library">
-            <button className="icon-btn insert-manage" {...menu.triggerProps(`saved-${it.key}`)} aria-label={`Manage saved ${it.name}`} onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage saved ${it.name}`)}>
-              <Ellipsis />
-            </button>
-          </Tooltip>
-        )}
-      />}
+      {savedItems.length > 0 && (
+        <TileGrid
+          items={savedItems}
+          labelledBy={`${id}-saved`}
+          className="compact list managed"
+          cols={1}
+          render={(it) =>
+            tileTip(
+              it,
+              <button
+                className={`insert-tile project saved${justAdded(it) ? ' just-added' : ''}`}
+                {...tileProps(it)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  menu.open(e.clientX, e.clientY, manage(it), `Manage saved ${it.name}`, e.currentTarget);
+                }}
+              >
+                {savedPic(it)}
+                <span className="txt">
+                  <strong>{it.name}</strong>
+                  <small className="insert-lib-meta">
+                    <span className="insert-lib-chip">{it.code ? 'Code' : it.saved?.role === 'element' ? 'Element' : 'Section'}</span>
+                    <InsertItemLocation text={it.saved?.from ? `From ${it.saved.from}` : ''} />
+                  </small>
+                  <span className="sr-only">, {savedWho(it)}</span>
+                </span>
+                {badge(it)}
+                {description(it)}
+              </button>,
+              { label: it.name, clipped: true, state: it.description || undefined }
+            )
+          }
+          aside={(it) => (
+            <Tooltip side="right" label="Manage" state="Rename, update, export, or remove from your library">
+              <button
+                className="icon-btn insert-manage"
+                {...menu.triggerProps(`saved-${it.key}`)}
+                aria-label={`Manage saved ${it.name}`}
+                onClick={(e) => menu.openAt(e.currentTarget, manage(it), `Manage saved ${it.name}`)}
+              >
+                <Ellipsis />
+              </button>
+            </Tooltip>
+          )}
+        />
+      )}
     </section>
   );
 
@@ -2235,14 +2845,31 @@ export function InsertPanel() {
       <div className="panel-head">
         <h3>Insert</h3>
         {/* Both actions keep their places in every state: from a search, the jump clears it and goes to the elements. */}
-        <Tooltip side="right" label={narrow ? 'Elements' : undefined} state={query ? 'Clear the search and jump to the basic elements' : 'Jump to the basic elements'}>
-          <button className="btn btn-sm btn-ghost insert-jump" aria-label={narrow ? 'Elements' : undefined} onClick={() => (query ? (setQ(''), requestAnimationFrame(() => jumpToElements())) : jumpToElements())}>
+        <Tooltip
+          side="right"
+          label={narrow ? 'Elements' : undefined}
+          state={query ? 'Clear the search and jump to the basic elements' : 'Jump to the basic elements'}
+        >
+          <button
+            className="btn btn-sm btn-ghost insert-jump"
+            aria-label={narrow ? 'Elements' : undefined}
+            onClick={() => (query ? (setQ(''), requestAnimationFrame(() => jumpToElements())) : jumpToElements())}
+          >
             <ChevronsDown aria-hidden="true" />
             <span className="lbl">Elements</span>
           </button>
         </Tooltip>
-        <Tooltip side="right" label={narrow ? 'Variants' : undefined} state="Lists each section's and component's variants (tone, layout) as their own items">
-          <button className="btn btn-sm btn-ghost insert-variants" aria-pressed={showVariants} aria-label={narrow ? 'Variants' : undefined} onClick={toggleVariants}>
+        <Tooltip
+          side="right"
+          label={narrow ? 'Variants' : undefined}
+          state="Lists each section's and component's variants (tone, layout) as their own items"
+        >
+          <button
+            className="btn btn-sm btn-ghost insert-variants"
+            aria-pressed={showVariants}
+            aria-label={narrow ? 'Variants' : undefined}
+            onClick={toggleVariants}
+          >
             <SwatchBook aria-hidden="true" />
             <span className="lbl">Variants</span>
           </button>
@@ -2365,79 +2992,122 @@ export function InsertPanel() {
           </span>
         );
       })}
-      <div className="panel-body insert-body" ref={bodyRef} onKeyDown={gridKeys} onFocus={onBodyFocus} onBlur={onBodyBlur} onScroll={onBodyScroll}>
+      <div
+        className="panel-body insert-body"
+        ref={bodyRef}
+        onKeyDown={gridKeys}
+        onFocus={onBodyFocus}
+        onBlur={onBodyBlur}
+        onScroll={onBodyScroll}
+      >
         {query ? (
           results.length ? (
-            <div className="insert-results" role="listbox" id={`${id}-results`} aria-label="Results" onMouseLeave={(e) => document.activeElement !== searchRef.current && hidePeek(undefined, e.clientX >= e.currentTarget.getBoundingClientRect().right - 2 ? 500 : 200)}>
+            <div
+              className="insert-results"
+              role="listbox"
+              id={`${id}-results`}
+              aria-label="Results"
+              onMouseLeave={(e) =>
+                document.activeElement !== searchRef.current &&
+                hidePeek(undefined, e.clientX >= e.currentTarget.getBoundingClientRect().right - 2 ? 500 : 200)
+              }
+            >
               {results.map((it, i) => (
-                <Tooltip side="right" key={it.key} label={peekable(it.kind) ? undefined : it.variant ? `${it.name} · ${optionLabel(it)}` : it.name} clipped state={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}>
-                <div
-                  id={`${id}-r${i}`}
-                  role="option"
-                  data-kind={it.kind}
-                  data-key={it.key}
-                  data-refused={refusalOf(it) ? '' : undefined}
-                  aria-disabled={refusalOf(it) ? true : undefined}
-                  aria-selected={it === current}
-                  aria-describedby={describedBy(it)}
-                  className={`insert-result${it === current ? ' active' : ''}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onContextMenu={
-                    it.kind === 'component' || it.kind === 'saved' || themeEntry(it)
-                      ? (e) => {
-                          e.preventDefault();
-                          menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, searchRef.current);
-                        }
-                      : undefined
-                  }
-                  onMouseMove={() => !document.documentElement.classList.contains('insert-dragging') && (i !== active ? setActive(i) : !peek && peekResult())}
-                  {...(it.saved ? {} : dragFrom(it))}
-                  onClick={(e) => {
-                    searchRef.current?.focus({ preventScroll: true });
-                    if (clickAdds(it, e)) void add(it);
-                  }}
+                <Tooltip
+                  side="right"
+                  key={it.key}
+                  label={peekable(it.kind) ? undefined : it.variant ? `${it.name} · ${optionLabel(it)}` : it.name}
+                  clipped
+                  state={refusalOf(it) ?? (!fromTheme(it) && it.description ? it.description : undefined)}
                 >
-                  {fromTheme(it) ? (
-                    <span className={`insert-thumb${justAdded(it) ? ' done' : ''}`} aria-hidden="true">
-                      {justAdded(it) && (
-                        <span className="insert-thumb-done">
-                          <Check />
-                        </span>
-                      )}
-                      <SectionThumb it={it} />
-                    </span>
-                  ) : it.kind === 'component' ? (
-                    libraryPic(it)
-                  ) : it.kind === 'saved' ? (
-                    savedPic(it)
-                  ) : (
-                    iconFor(it)
-                  )}
-                  <span className="txt">
-                    <strong>{(fromTheme(it) && showVariants) || it.variant ? `${it.name} · ${optionLabel(it)}` : it.name}</strong>
-                    <small>
-                      {fromTheme(it)
-                        ? it.variant
-                          ? `${groupLine(it)} · ${it.variant.axis}`
-                          : showVariants && it.defaults
-                            ? `${groupLine(it)} · ${it.defaults}`
-                            : groupLine(it)
-                        : it.kind === 'element'
-                          ? 'Basic element'
-                          : it.kind === 'saved'
-                            ? [SAVED_GROUP, it.code ? 'Code' : '', it.saved?.from ? `From ${it.saved.from}` : ''].filter(Boolean).join(' · ')
-                          : (
-                            <span className="insert-lib-meta">
-                              <span className="use">{[it.code ? 'Code' : '', it.variant ? `${it.variant.axis} option` : (it.usage?.short ?? '')].filter(Boolean).join(' · ')}</span>
-                              {!it.variant && <InsertItemLocation text={it.usage?.status === 'used' ? it.usage.where : it.themeCopy ? 'Theme copy' : it.copyOf ? `Copy of ${it.copyOf}` : ''} />}
+                  <div
+                    id={`${id}-r${i}`}
+                    role="option"
+                    data-kind={it.kind}
+                    data-key={it.key}
+                    data-refused={refusalOf(it) ? '' : undefined}
+                    aria-disabled={refusalOf(it) ? true : undefined}
+                    aria-selected={it === current}
+                    aria-describedby={describedBy(it)}
+                    className={`insert-result${it === current ? ' active' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onContextMenu={
+                      it.kind === 'component' || it.kind === 'saved' || themeEntry(it)
+                        ? (e) => {
+                            e.preventDefault();
+                            menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, searchRef.current);
+                          }
+                        : undefined
+                    }
+                    onMouseMove={() =>
+                      !document.documentElement.classList.contains('insert-dragging') &&
+                      (i !== active ? setActive(i) : !peek && peekResult())
+                    }
+                    {...(it.saved ? {} : dragFrom(it))}
+                    onClick={(e) => {
+                      searchRef.current?.focus({ preventScroll: true });
+                      if (clickAdds(it, e)) void add(it);
+                    }}
+                  >
+                    {fromTheme(it) ? (
+                      <span className={`insert-thumb${justAdded(it) ? ' done' : ''}`} aria-hidden="true">
+                        {justAdded(it) && (
+                          <span className="insert-thumb-done">
+                            <Check />
+                          </span>
+                        )}
+                        <SectionThumb it={it} />
+                      </span>
+                    ) : it.kind === 'component' ? (
+                      libraryPic(it)
+                    ) : it.kind === 'saved' ? (
+                      savedPic(it)
+                    ) : (
+                      iconFor(it)
+                    )}
+                    <span className="txt">
+                      <strong>{(fromTheme(it) && showVariants) || it.variant ? `${it.name} · ${optionLabel(it)}` : it.name}</strong>
+                      <small>
+                        {fromTheme(it) ? (
+                          it.variant ? (
+                            `${groupLine(it)} · ${it.variant.axis}`
+                          ) : showVariants && it.defaults ? (
+                            `${groupLine(it)} · ${it.defaults}`
+                          ) : (
+                            groupLine(it)
+                          )
+                        ) : it.kind === 'element' ? (
+                          'Basic element'
+                        ) : it.kind === 'saved' ? (
+                          [SAVED_GROUP, it.code ? 'Code' : '', it.saved?.from ? `From ${it.saved.from}` : ''].filter(Boolean).join(' · ')
+                        ) : (
+                          <span className="insert-lib-meta">
+                            <span className="use">
+                              {[it.code ? 'Code' : '', it.variant ? `${it.variant.axis} option` : (it.usage?.short ?? '')]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </span>
-                          )}
-                    </small>
-                    {it.kind === 'component' && <span className="sr-only">, {libraryWho(it)}. Shift F10 to manage it</span>}
-                    {it.kind === 'saved' && <span className="sr-only">, {savedWho(it)}. Shift F10 to manage it</span>}
-                  </span>
-                  {description(it)}
-                </div>
+                            {!it.variant && (
+                              <InsertItemLocation
+                                text={
+                                  it.usage?.status === 'used'
+                                    ? it.usage.where
+                                    : it.themeCopy
+                                      ? 'Theme copy'
+                                      : it.copyOf
+                                        ? `Copy of ${it.copyOf}`
+                                        : ''
+                                }
+                              />
+                            )}
+                          </span>
+                        )}
+                      </small>
+                      {it.kind === 'component' && <span className="sr-only">, {libraryWho(it)}. Shift F10 to manage it</span>}
+                      {it.kind === 'saved' && <span className="sr-only">, {savedWho(it)}. Shift F10 to manage it</span>}
+                    </span>
+                    {description(it)}
+                  </div>
                 </Tooltip>
               ))}
             </div>
@@ -2457,7 +3127,13 @@ export function InsertPanel() {
             {lead && yours}
             {savedItems.length > 0 && savedGroup}
             {[...groups.entries()].map(([group, list], gi) => (
-              <section key={group} className="insert-group" data-kind={list[0].kind} data-group={list[0].kind === 'block' ? 'blocks' : undefined} aria-labelledby={`${id}-g${gi}`}>
+              <section
+                key={group}
+                className="insert-group"
+                data-kind={list[0].kind}
+                data-group={list[0].kind === 'block' ? 'blocks' : undefined}
+                aria-labelledby={`${id}-g${gi}`}
+              >
                 <h4 className="insert-head" id={`${id}-g${gi}`}>
                   {list[0].group}
                 </h4>
@@ -2465,29 +3141,55 @@ export function InsertPanel() {
                   {...(showVariants ? { bands: bandsOf(list) } : { items: list })}
                   labelledBy={`${id}-g${gi}`}
                   className={showVariants ? 'banded' : ''}
-                  render={(it) => (
-                    tileTip(it, <button className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`} aria-label={showVariants ? [it.name, optionLabel(it), it.defaults].filter(Boolean).join(', ') : undefined} {...tileProps(it)} onContextMenu={themeEntry(it) ? (e) => {
-                        e.preventDefault();
-                        menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
-                      } : undefined}>
-                      <SectionThumb it={it} />
-                      {/* Every pictured tile keeps two lines for its name, so a group's rows step evenly; a longer
+                  render={(it) =>
+                    tileTip(
+                      it,
+                      <button
+                        className={`insert-tile section${justAdded(it) ? ' just-added' : ''}`}
+                        aria-label={showVariants ? [it.name, optionLabel(it), it.defaults].filter(Boolean).join(', ') : undefined}
+                        {...tileProps(it)}
+                        onContextMenu={
+                          themeEntry(it)
+                            ? (e) => {
+                                e.preventDefault();
+                                menu.open(e.clientX, e.clientY, manage(it), `Manage ${it.name}`, e.currentTarget);
+                              }
+                            : undefined
+                        }
+                      >
+                        <SectionThumb it={it} />
+                        {/* Every pictured tile keeps two lines for its name, so a group's rows step evenly; a longer
                           name is cut at two lines and read in full in the tooltip. In Variants the theme's own look
                           is named by what it is ("Card"), on the same line as its siblings' options. */}
-                      <span className="insert-label">
-                        <strong>{showVariants ? (!it.variant && it.defaults ? it.defaults : optionLabel(it)) : it.name}</strong>
-                        {showVariants && !it.variant && it.defaults && <small className="insert-defaults">Theme default</small>}
-                        {badge(it)}
-                      </span>
-                      {description(it)}
-                    </button>, { label: showVariants ? `${it.name}: ${!it.variant && it.defaults ? `${it.defaults} (theme default)` : optionLabel(it)}` : it.name, clipped: true })
-                  )}
+                        <span className="insert-label">
+                          <strong>{showVariants ? (!it.variant && it.defaults ? it.defaults : optionLabel(it)) : it.name}</strong>
+                          {showVariants && !it.variant && it.defaults && <small className="insert-defaults">Theme default</small>}
+                          {badge(it)}
+                        </span>
+                        {description(it)}
+                      </button>,
+                      {
+                        label: showVariants
+                          ? `${it.name}: ${!it.variant && it.defaults ? `${it.defaults} (theme default)` : optionLabel(it)}`
+                          : it.name,
+                        clipped: true
+                      }
+                    )
+                  }
                 />
               </section>
             ))}
             {/* Ready-made sections lead; the abstract layouts follow them. */}
-            {elementGroup('columns', COLUMN_LAYOUTS, elements.filter((it) => it.group === COLUMN_LAYOUTS))}
-            {elementGroup('basics', 'Basic elements', elements.filter((it) => it.group !== COLUMN_LAYOUTS))}
+            {elementGroup(
+              'columns',
+              COLUMN_LAYOUTS,
+              elements.filter((it) => it.group === COLUMN_LAYOUTS)
+            )}
+            {elementGroup(
+              'basics',
+              'Basic elements',
+              elements.filter((it) => it.group !== COLUMN_LAYOUTS)
+            )}
             {!lead && yours}
             {!savedItems.length && savedGroup}
           </>

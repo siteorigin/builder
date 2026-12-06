@@ -10,7 +10,13 @@ import { join } from 'node:path';
  * edge-to-edge icon (build/icon-flat.png, the one Windows and Linux are packaged with) from the source tree in
  * development, and the copy shipped beside the app's resources when packaged (electron-builder.yml).
  */
-export function windowIcon(opts: { platform: NodeJS.Platform; packaged: boolean; here: string; resourcesPath: string; exists?: (path: string) => boolean }): string | undefined {
+export function windowIcon(opts: {
+  platform: NodeJS.Platform;
+  packaged: boolean;
+  here: string;
+  resourcesPath: string;
+  exists?: (path: string) => boolean;
+}): string | undefined {
   const { platform, packaged, here, resourcesPath, exists = existsSync } = opts;
   if (platform === 'darwin' || (packaged && platform === 'win32')) return undefined;
   const icon = packaged ? join(resourcesPath, 'icon.png') : join(here, '..', '..', 'build', 'icon-flat.png');
@@ -23,7 +29,13 @@ export function windowIcon(opts: { platform: NodeJS.Platform; packaged: boolean;
  * both (electron-builder.yml; a packaged Windows window takes its own from the executable, which a message box cannot).
  * macOS shows its own About panel, with the bundle's icon.
  */
-export function aboutIcon(opts: { platform: NodeJS.Platform; packaged: boolean; here: string; resourcesPath: string; exists?: (path: string) => boolean }): string | undefined {
+export function aboutIcon(opts: {
+  platform: NodeJS.Platform;
+  packaged: boolean;
+  here: string;
+  resourcesPath: string;
+  exists?: (path: string) => boolean;
+}): string | undefined {
   const { platform, packaged, here, resourcesPath, exists = existsSync } = opts;
   if (platform === 'darwin') return undefined;
   const icon = packaged ? join(resourcesPath, 'icon.png') : join(here, '..', '..', 'build', 'icon-flat.png');

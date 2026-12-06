@@ -15,10 +15,17 @@ import { makeInstance } from '@engine/install';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { projectDesign } from './fixtures/packs';
 
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 
 const instanceOf = (s: ProjectState, componentId: string) =>
-  Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId) as InstanceNode;
+  Object.values(s.pages[s.site.homePageId].nodes).find(
+    (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId
+  ) as InstanceNode;
 
 /**
  * A hero placement shifted 80px sideways and 10px down holds the cases. A card grid of the project's own (a managed
@@ -33,7 +40,10 @@ function site() {
   const def = projectDesign(s, {
     componentId: 'motion.grid',
     name: 'Card grid',
-    properties: { heading: P.str('Heading', 'Services'), items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [{ title: 'Planning' }]) },
+    properties: {
+      heading: P.str('Heading', 'Services'),
+      items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [{ title: 'Planning' }])
+    },
     parts: {
       root: { nodeId: 'root', label: 'Section', styleControls: ['background'] },
       heading: { nodeId: 'heading', label: 'Heading', styleControls: ['color'] },
@@ -43,16 +53,23 @@ function site() {
     build: (b) =>
       b.el('root', 'section', {}, [
         b.text('heading', 'h2', prop('heading')),
-        b.el('grid', 'ul', { styles: { base: { translateX: '12px', transition: 'colors', transitionDuration: 600, transitionEasing: 'linear' } } }, [
-          b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('card-title', 'h3', item('title'))])])
-        ])
+        b.el(
+          'grid',
+          'ul',
+          { styles: { base: { translateX: '12px', transition: 'colors', transitionDuration: 600, transitionEasing: 'linear' } } },
+          [b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('card-title', 'h3', item('title'))])])]
+        )
       ])
   });
   const grid = makeInstance(def);
   const home = s.pages[s.site.homePageId];
   home.nodes[grid.id] = grid;
   home.rootIds.splice(1, 0, grid.id);
-  grid.overrides = { grid: { phone: { translateY: '-4px', transition: 'shadow' } }, card: { base: { translateY: '6px' } }, heading: { base: { transition: 'opacity' }, phone: { translateX: '3px' } } };
+  grid.overrides = {
+    grid: { phone: { translateY: '-4px', transition: 'shadow' } },
+    card: { base: { translateY: '6px' } },
+    heading: { base: { transition: 'opacity' }, phone: { translateX: '3px' } }
+  };
   const files = generateProject(s);
   const sheets = (names: string[]) => names.map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   const css = sheets(['tokens', 'theme', 'components', 'site']);
@@ -94,7 +111,11 @@ describe.each(ENGINES)('typed motion in %s', (_name, engine) => {
     }
     return out;
   })()`;
-  async function computed(width: number, reducedMotion: 'reduce' | 'no-preference' = 'no-preference', sheet = css): Promise<Record<string, Computed>> {
+  async function computed(
+    width: number,
+    reducedMotion: 'reduce' | 'no-preference' = 'no-preference',
+    sheet = css
+  ): Promise<Record<string, Computed>> {
     const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion });
     try {
       const page = await context.newPage();
@@ -147,7 +168,12 @@ describe.each(ENGINES)('typed motion in %s', (_name, engine) => {
   });
 
   it('turns transitions off for visitors who ask for reduced motion, at every size, with or without the theme', async () => {
-    for (const [width, sheet] of [[1280, css], [390, css], [1280, themeless], [390, themeless]] as const) {
+    for (const [width, sheet] of [
+      [1280, css],
+      [390, css],
+      [1280, themeless],
+      [390, themeless]
+    ] as const) {
       const reduced = await computed(width, 'reduce', sheet);
       const label = `${width}px${sheet === themeless ? ' without the theme' : ''}`;
       // 0.01ms beats the design's 600ms and the preset's own 200ms; the shift itself stays.

@@ -156,7 +156,10 @@ describe('the dev server’s idle collection', () => {
     const serverOf = () => {
       const http = new EventEmitter();
       const watcher = new EventEmitter();
-      plugin.configureServer({ httpServer: { prependListener: (e, fn) => http.prependListener(e, fn as never) }, watcher: { on: (e, fn) => watcher.on(e, fn) } });
+      plugin.configureServer({
+        httpServer: { prependListener: (e, fn) => http.prependListener(e, fn as never) },
+        watcher: { on: (e, fn) => watcher.on(e, fn) }
+      });
       return { http, watcher };
     };
     const first = serverOf();
@@ -195,7 +198,10 @@ describe('the dev server’s idle collection', () => {
       setTimeout(() => console.log(JSON.stringify({ freed: used > process.memoryUsage().heapUsed, gc: 'gc' in globalThis })), 20);
     `;
     const out = await new Promise<string>((resolve, reject) => {
-      const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { env: { ...process.env, TSX_TSCONFIG_PATH: 'tsconfig.node.json' }, stdio: ['ignore', 'pipe', 'inherit'] });
+      const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+        env: { ...process.env, TSX_TSCONFIG_PATH: 'tsconfig.node.json' },
+        stdio: ['ignore', 'pipe', 'inherit']
+      });
       let text = '';
       child.stdout.on('data', (d) => (text += d));
       const deadline = setTimeout(() => {

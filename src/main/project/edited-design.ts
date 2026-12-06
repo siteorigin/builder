@@ -32,7 +32,12 @@ export function textOfBytes(bytes: Buffer): string | null {
  * changes; every other byte, the header note included, stays as the developer left it. Code that does not parse is
  * returned as it is, for the code check to name what is wrong with it.
  */
-export async function relocateSource(source: string, from: string, to: string, redirect?: (target: string) => string | undefined): Promise<string> {
+export async function relocateSource(
+  source: string,
+  from: string,
+  to: string,
+  redirect?: (target: string) => string | undefined
+): Promise<string> {
   const fromDir = posix.dirname(from);
   const toDir = posix.dirname(to);
   /** The reference as it reads from the new folder, or null when it reads the same there (or is not module-relative). */
@@ -109,10 +114,18 @@ export async function relocateSource(source: string, from: string, to: string, r
     seen.add(v);
     if (Array.isArray(v)) return v.forEach(walk);
     const n = v as Node;
-    if ((n.type === 'ImportDeclaration' || n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration' || n.type === 'ImportExpression') && n.source) literal(n.source as Node);
+    if (
+      (n.type === 'ImportDeclaration' ||
+        n.type === 'ExportNamedDeclaration' ||
+        n.type === 'ExportAllDeclaration' ||
+        n.type === 'ImportExpression') &&
+      n.source
+    )
+      literal(n.source as Node);
     if (n.type === 'NewExpression' && (n.callee as Node | undefined)?.type === 'Identifier' && (n.callee as Node).name === 'URL') {
       const [spec, base] = (n.arguments as Node[]) ?? [];
-      const meta = base?.type === 'MemberExpression' && (base.object as Node)?.type === 'MetaProperty' && (base.property as Node)?.name === 'url';
+      const meta =
+        base?.type === 'MemberExpression' && (base.object as Node)?.type === 'MetaProperty' && (base.property as Node)?.name === 'url';
       if (meta) literal(spec, movedUrl);
     }
     for (const [k, child] of Object.entries(n)) if (k !== 'parent' && k !== 'metadata') walk(child);
@@ -176,7 +189,8 @@ function cssUrls(css: string, imports: boolean): Array<{ at: number; url: string
     } else if (ch === '"' || ch === "'") {
       const end = string(i);
       const raw = css.slice(i + 1, end);
-      if (imports && /@import(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*$/i.test(css.slice(0, i)) && !raw.includes('\\')) out.push({ at: i + 1, url: raw });
+      if (imports && /@import(?:\s|\/\*(?:(?!\*\/)[\s\S])*\*\/)*$/i.test(css.slice(0, i)) && !raw.includes('\\'))
+        out.push({ at: i + 1, url: raw });
       i = end + 1;
     } else if ((ch === 'u' || ch === 'U') && /^url\(/i.test(css.slice(i, i + 4)) && !/[\w-]$/.test(css.slice(0, i))) {
       let j = i + 4;

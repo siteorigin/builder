@@ -11,7 +11,16 @@ import { GALLERY, SPLIT_HERO, TEAM } from './fixtures/image-drop-designs';
 import { SECTION } from './fixtures/insert-at-designs';
 import { showsItemsWithSoImage, showsWithSoImage } from '@generator/checks';
 import { pointedAt } from '../../src/renderer/src/lib/payload';
-import { aimKey, assetAim, imageDropOps, imageDropTargets, resolveImageDrop, showsFile, type ImageTarget, type PointedAt } from '../../src/renderer/src/lib/image-drop';
+import {
+  aimKey,
+  assetAim,
+  imageDropOps,
+  imageDropTargets,
+  resolveImageDrop,
+  showsFile,
+  type ImageTarget,
+  type PointedAt
+} from '../../src/renderer/src/lib/image-drop';
 import type { InsertAim } from '../../src/renderer/src/lib/insert-drop';
 import { descOf, type BridgeDesc } from '@shared/model';
 
@@ -52,7 +61,10 @@ function site() {
     state = out.state;
     return out.results.map((r) => r.nodeId as string);
   };
-  step([{ type: 'asset.add', asset: nook }, { type: 'asset.add', asset: studio }]);
+  step([
+    { type: 'asset.add', asset: nook },
+    { type: 'asset.add', asset: studio }
+  ]);
   const [hero, team, gallery] = step([
     { type: 'node.insert', owner, parentId: null, definitionId: heroId },
     { type: 'node.insert', owner, parentId: null, definitionId: teamId },
@@ -73,11 +85,34 @@ function site() {
   const node = (id: string) => state.pages[owner.id].nodes[id] as InstanceNode;
   const people = () => (node(team).props.people as Array<{ id: string; name: string; portrait: ImageValue }>).map((p) => p.id);
   const header = state.site.shell.header.rootIds[0];
-  return { get state() { return state; }, set state(s) { state = s; }, owner, hero, heroId, team, gallery, node, people, header, step };
+  return {
+    get state() {
+      return state;
+    },
+    set state(s) {
+      state = s;
+    },
+    owner,
+    hero,
+    heroId,
+    team,
+    gallery,
+    node,
+    people,
+    header,
+    step
+  };
 }
 
 /** The chain the page sends for a point on a design's node: that node's element and every one of the design's around it. */
-function chain(state: ProjectState, owner: OwnerRef, placement: string, nodeId: string, itemPath: string[] = [], tag = 'div'): BridgeDesc[] {
+function chain(
+  state: ProjectState,
+  owner: OwnerRef,
+  placement: string,
+  nodeId: string,
+  itemPath: string[] = [],
+  tag = 'div'
+): BridgeDesc[] {
   const inst = state.pages[owner.id]?.nodes[placement] ?? state.site.shell.header.nodes[placement];
   const tree = state.components[(inst as InstanceNode).definitionId].tree!;
   const out: BridgeDesc[] = [];
@@ -88,14 +123,19 @@ function chain(state: ProjectState, owner: OwnerRef, placement: string, nodeId: 
       items = items.slice(0, -1);
       continue;
     }
-    out.push({ ...descOf(state, { owner, instancePath: [placement], nodeId: id, ...(items.length ? { itemPath: items } : {}) }), tag: out.length ? 'div' : tag });
+    out.push({
+      ...descOf(state, { owner, instancePath: [placement], nodeId: id, ...(items.length ? { itemPath: items } : {}) }),
+      tag: out.length ? 'div' : tag
+    });
   }
   return out;
 }
 
 /** What a drop finds, typed as an image so a test can read it; one that blocks is asserted as `{ blocked: true }`. */
-const pick = (state: ProjectState, targets: ImageTarget[], at: BridgeDesc[], picture: PointedAt['picture'] = null) => resolveImageDrop(state, targets, { chain: at, picture }) as { target: ImageTarget; direct: boolean } | null;
-const headingOf = (state: ProjectState, placement: InstanceNode) => Object.values(state.components[placement.definitionId].tree!.nodes).find((n) => n.kind === 'text' && n.name === 'Heading')!;
+const pick = (state: ProjectState, targets: ImageTarget[], at: BridgeDesc[], picture: PointedAt['picture'] = null) =>
+  resolveImageDrop(state, targets, { chain: at, picture }) as { target: ImageTarget; direct: boolean } | null;
+const headingOf = (state: ProjectState, placement: InstanceNode) =>
+  Object.values(state.components[placement.definitionId].tree!.nodes).find((n) => n.kind === 'text' && n.name === 'Heading')!;
 
 /** A project component built with the catalogue helpers, installed into the project. */
 function addDef(state: ProjectState, spec: DesignSpec): ComponentDefinition {
@@ -127,7 +167,10 @@ describe('the image a drop changes (#505)', () => {
       { type: 'instance.setProp', owner: s.owner, nodeId: other, prop: 'image', value: { assetId: nook.id, alt: 'Other words' } }
     ]);
     const targets = imageDropTargets(s.state, s.owner.id);
-    const hit = pick(s.state, targets, chain(s.state, s.owner, s.hero, 'media', [], 'img'), { src: `/${nook.file.replace('static/', '')}`, own: false })!;
+    const hit = pick(s.state, targets, chain(s.state, s.owner, s.hero, 'media', [], 'img'), {
+      src: `/${nook.file.replace('static/', '')}`,
+      own: false
+    })!;
     expect(hit).toMatchObject({ direct: true, target: { unfilled: false, field: { nodeId: s.hero, prop: 'image' } } });
     // Off the image, a hero whose image is chosen has no empty image to fill.
     const heading = headingOf(s.state, s.node(s.hero));
@@ -148,9 +191,14 @@ describe('the image a drop changes (#505)', () => {
     // As the page names that item: escaped, independently of the code that names the targets.
     const at = [{ ctx: `page:${s.owner.id}|${s.gallery}`, node: 'image', items: 'g%2C2%25', tag: 'img' }];
     const hit = pick(s.state, targets, at, { src: '/assets/nook.png', own: false })!;
-    expect(hit).toMatchObject({ direct: true, target: { field: { nodeId: s.gallery, prop: 'images', itemId: 'g,2%', field: 'image' }, unfilled: false } });
+    expect(hit).toMatchObject({
+      direct: true,
+      target: { field: { nodeId: s.gallery, prop: 'images', itemId: 'g,2%', field: 'image' }, unfilled: false }
+    });
     s.step(imageDropOps(s.owner, hit.target.field!, studio.id));
-    expect((s.node(s.gallery).props.images as Array<{ id: string; image: ImageValue; caption: string }>).map((r) => [r.id, r.image, r.caption])).toEqual([
+    expect(
+      (s.node(s.gallery).props.images as Array<{ id: string; image: ImageValue; caption: string }>).map((r) => [r.id, r.image, r.caption])
+    ).toEqual([
       ['g1', { assetId: nook.id, alt: 'The nook' }, 'One'],
       ['g,2%', { assetId: studio.id, alt: studio.altSuggestion }, 'Two']
     ]);
@@ -162,7 +210,13 @@ describe('the image a drop changes (#505)', () => {
     const targets = imageDropTargets(s.state, s.owner.id);
     const portrait = targets.find((t) => t.desc.node === 'portrait' && t.desc.items === b)!;
     // Outlined by the card that will show it.
-    expect(portrait).toMatchObject({ hidden: true, unfilled: true, box: { node: 'member', items: b }, field: { nodeId: s.team, prop: 'people', itemId: b, field: 'portrait' }, label: 'Portrait · Marcus Lee in Team' });
+    expect(portrait).toMatchObject({
+      hidden: true,
+      unfilled: true,
+      box: { node: 'member', items: b },
+      field: { nodeId: s.team, prop: 'people', itemId: b, field: 'portrait' },
+      label: 'Portrait · Marcus Lee in Team'
+    });
     expect(pick(s.state, targets, chain(s.state, s.owner, s.team, 'name', [b], 'h3'))).toEqual({ target: portrait, direct: false });
     s.step(imageDropOps(s.owner, portrait.field!, studio.id));
     const after = (s.node(s.team).props.people as Array<{ id: string; portrait: ImageValue }>).map((p) => p.portrait.assetId);
@@ -193,11 +247,21 @@ describe('the image a drop changes (#505)', () => {
     const [, b2] = s.people();
     const shownNow = (t: ImageTarget) => t.desc.items !== b2;
     const c2 = s.people()[2];
-    expect(resolveImageDrop(s.state, imageDropTargets(s.state, s.owner.id), { chain: chain(s.state, s.owner, s.team, heading.id, [], 'h2'), picture: null }, shownNow)).toMatchObject({ target: { field: { itemId: c2 } } });
+    expect(
+      resolveImageDrop(
+        s.state,
+        imageDropTargets(s.state, s.owner.id),
+        { chain: chain(s.state, s.owner, s.team, heading.id, [], 'h2'), picture: null },
+        shownNow
+      )
+    ).toMatchObject({ target: { field: { itemId: c2 } } });
     // Two filled: the one left is the Team's one empty image.
     s.step([{ type: 'instance.setProp', owner: s.owner, nodeId: s.team, prop: 'people', itemId: c, field: 'portrait', value: nook.id }]);
     const now = imageDropTargets(s.state, s.owner.id);
-    expect(pick(s.state, now, chain(s.state, s.owner, s.team, heading.id, [], 'h2'))).toMatchObject({ direct: false, target: { field: { itemId: b } } });
+    expect(pick(s.state, now, chain(s.state, s.owner, s.team, heading.id, [], 'h2'))).toMatchObject({
+      direct: false,
+      target: { field: { itemId: b } }
+    });
   });
 
   it('fills the one empty Image placed in a Section from anywhere in the Section', () => {
@@ -211,9 +275,16 @@ describe('the image a drop changes (#505)', () => {
     const targets = imageDropTargets(s.state, s.owner.id);
     const placed = targets.find((t) => t.field?.nodeId === image)!;
     // The page's own image, shown in the Section.
-    expect(placed).toMatchObject({ desc: { ctx: `page:${s.owner.id}`, node: image }, scope: { ctx: `page:${s.owner.id}|${section}`, rows: [] }, unfilled: true });
+    expect(placed).toMatchObject({
+      desc: { ctx: `page:${s.owner.id}`, node: image },
+      scope: { ctx: `page:${s.owner.id}|${section}`, rows: [] },
+      unfilled: true
+    });
     const sectionRoot = s.state.components[s.node(section).definitionId].tree!.rootIds[0];
-    const at = [{ ctx: `page:${s.owner.id}`, node: text, items: '', tag: 'p' }, { ctx: `page:${s.owner.id}|${section}`, node: sectionRoot, items: '', tag: 'section' }];
+    const at = [
+      { ctx: `page:${s.owner.id}`, node: text, items: '', tag: 'p' },
+      { ctx: `page:${s.owner.id}|${section}`, node: sectionRoot, items: '', tag: 'section' }
+    ];
     expect(pick(s.state, targets, at)).toEqual({ target: placed, direct: false });
     s.step(imageDropOps(s.owner, placed.field!, studio.id));
     expect(s.state.pages[s.owner.id].nodes[image]).toMatchObject({ image: { assetId: studio.id, alt: studio.altSuggestion } });
@@ -223,7 +294,10 @@ describe('the image a drop changes (#505)', () => {
     const s = site();
     const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, componentId: 'layout.section' }]);
     const [image] = s.step([{ type: 'node.insert', owner: s.owner, parentId: section, slot: 'content', primitive: 'image' }]);
-    expect(imageDropTargets(s.state, s.owner.id).find((t) => t.field?.nodeId === image)).toMatchObject({ desc: { ctx: `page:${s.owner.id}`, node: image }, unfilled: true });
+    expect(imageDropTargets(s.state, s.owner.id).find((t) => t.field?.nodeId === image)).toMatchObject({
+      desc: { ctx: `page:${s.owner.id}`, node: image },
+      unfilled: true
+    });
   });
 
   it('fills the one empty Image placed in the release’s Section from anywhere in the Section (#1781)', () => {
@@ -235,9 +309,17 @@ describe('the image a drop changes (#505)', () => {
     ]);
     const targets = imageDropTargets(s.state, s.owner.id);
     const placed = targets.find((t) => t.field?.nodeId === image)!;
-    expect(placed).toMatchObject({ desc: { ctx: `page:${s.owner.id}`, node: image }, scope: { ctx: `page:${s.owner.id}|${section}`, rows: [] }, unfilled: true, multiple: false });
+    expect(placed).toMatchObject({
+      desc: { ctx: `page:${s.owner.id}`, node: image },
+      scope: { ctx: `page:${s.owner.id}|${section}`, rows: [] },
+      unfilled: true,
+      multiple: false
+    });
     // The pointer on the Section's words, inside the Section's code.
-    const at: BridgeDesc[] = [{ ctx: `page:${s.owner.id}`, node: text, items: '', tag: 'p' }, { ctx: `page:${s.owner.id}`, node: section, items: '', tag: 'section', code: true }];
+    const at: BridgeDesc[] = [
+      { ctx: `page:${s.owner.id}`, node: text, items: '', tag: 'p' },
+      { ctx: `page:${s.owner.id}`, node: section, items: '', tag: 'section', code: true }
+    ];
     expect(pick(s.state, targets, at)).toEqual({ target: placed, direct: false });
     s.step(imageDropOps(s.owner, placed.field!, studio.id));
     expect(s.state.pages[s.owner.id].nodes[image]).toMatchObject({ image: { assetId: studio.id, alt: studio.altSuggestion } });
@@ -252,12 +334,18 @@ describe('the image a drop changes (#505)', () => {
       name: 'Bands',
       properties: { rows: P.list('Rows', 'Row', { photo: P.image('Photo') }, [], {}) },
       parts: { root: { nodeId: 'root', label: 'Bands' } },
-      build: (b) => b.el('root', 'div', { name: 'Bands' }, [b.repeat('row-items', 'rows', [b.image('photo', item('photo'), { name: 'Photo' })])])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Bands' }, [b.repeat('row-items', 'rows', [b.image('photo', item('photo'), { name: 'Photo' })])])
     });
     // Each row's photo shown in a Section of its own.
     rows.tree!.nodes.band = { ...makeInstance(layout, {}), id: 'band', slots: { content: ['photo'] } };
     rows.tree!.nodes['row-items'] = { ...rows.tree!.nodes['row-items'], children: ['band'] } as never;
-    const placed = makeInstance(rows, { rows: [{ id: 'a', photo: { assetId: nook.id, alt: 'Nook' } }, { id: 'b', photo: { assetId: null, alt: '' } }] });
+    const placed = makeInstance(rows, {
+      rows: [
+        { id: 'a', photo: { assetId: nook.id, alt: 'Nook' } },
+        { id: 'b', photo: { assetId: null, alt: '' } }
+      ]
+    });
     s.state.pages[s.owner.id].nodes[placed.id] = placed;
     s.state.pages[s.owner.id].rootIds.push(placed.id);
     const targets = imageDropTargets(s.state, s.owner.id).filter((t) => t.desc.node === 'photo');
@@ -265,7 +353,9 @@ describe('the image a drop changes (#505)', () => {
     const [filled, empty] = targets;
     expect([filled.unfilled, empty.unfilled]).toEqual([false, true]);
     // Off the photo in the first row's Section: the second row's empty photo is not this one's.
-    const at: BridgeDesc[] = [{ ctx: `page:${s.owner.id}|${placed.id}`, node: 'band', items: filled.desc.items, tag: 'section', code: true }];
+    const at: BridgeDesc[] = [
+      { ctx: `page:${s.owner.id}|${placed.id}`, node: 'band', items: filled.desc.items, tag: 'section', code: true }
+    ];
     expect(pick(s.state, targets, at)).toBeNull();
   });
 
@@ -273,7 +363,13 @@ describe('the image a drop changes (#505)', () => {
     const s = site();
     const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, componentId: 'layout.section' }]);
     // Code of the project's own, which may show its slot any number of times.
-    const twice = { ...structuredClone(s.state.components[s.node(section).definitionId]), id: 'twice', componentId: 'project.twice', owner: 'project', provenance: undefined } as ComponentDefinition;
+    const twice = {
+      ...structuredClone(s.state.components[s.node(section).definitionId]),
+      id: 'twice',
+      componentId: 'project.twice',
+      owner: 'project',
+      provenance: undefined
+    } as ComponentDefinition;
     twice.source = twice.source!.replace('{@render slot_content?.()}', '{@render slot_content?.()}{@render slot_content?.()}');
     s.state.components.twice = twice;
     const wrap = addDef(s.state, {
@@ -298,7 +394,10 @@ describe('the image a drop changes (#505)', () => {
     const [image] = s.step([{ type: 'node.insert', owner: s.owner, parentId: section, slot: 'content', primitive: 'image' }]);
     const defId = s.node(section).definitionId;
     const def = s.state.components[defId];
-    s.state.components[defId] = { ...def, source: def.source!.replace('{@render slot_content?.()}', '{#each [1, 2] as _}{@render slot_content?.()}{/each}') };
+    s.state.components[defId] = {
+      ...def,
+      source: def.source!.replace('{@render slot_content?.()}', '{#each [1, 2] as _}{@render slot_content?.()}{/each}')
+    };
     expect(imageDropTargets(s.state, s.owner.id).find((t) => t.desc.node === image)).toMatchObject({ multiple: true });
   });
 
@@ -309,9 +408,23 @@ describe('the image a drop changes (#505)', () => {
       name: 'Badges',
       properties: { badge: P.image('Badge'), rows: P.list('Rows', 'Row', { title: P.str('Title', 'Row') }, [], { titleField: 'title' }) },
       parts: { root: { nodeId: 'root', label: 'Badges' } },
-      build: (b) => b.el('root', 'div', { name: 'Badges' }, [b.repeat('row-items', 'rows', [b.el('row', 'div', { name: 'Row' }, [b.image('badge', prop('badge'), { name: 'Badge' }), b.text('title', 'h3', item('title'), { name: 'Title' })])])])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Badges' }, [
+          b.repeat('row-items', 'rows', [
+            b.el('row', 'div', { name: 'Row' }, [
+              b.image('badge', prop('badge'), { name: 'Badge' }),
+              b.text('title', 'h3', item('title'), { name: 'Title' })
+            ])
+          ])
+        ])
     });
-    const placed = makeInstance(strip, { badge: { assetId: nook.id, alt: 'Badge' }, rows: [{ id: 'r1', title: 'One' }, { id: 'r2', title: 'Two' }] });
+    const placed = makeInstance(strip, {
+      badge: { assetId: nook.id, alt: 'Badge' },
+      rows: [
+        { id: 'r1', title: 'One' },
+        { id: 'r2', title: 'Two' }
+      ]
+    });
     s.state.pages[s.owner.id].nodes[placed.id] = placed;
     s.state.pages[s.owner.id].rootIds.push(placed.id);
     const targets = imageDropTargets(s.state, s.owner.id).filter((t) => t.desc.ctx.endsWith(`|${placed.id}`));
@@ -330,7 +443,8 @@ describe('the image a drop changes (#505)', () => {
       properties: { title: P.str('Title', 'Card') },
       slots: { body: { label: 'Body' } },
       parts: { root: { nodeId: 'root', label: 'Card' } },
-      build: (b) => b.el('root', 'div', { name: 'Card' }, [b.text('title', 'h3', prop('title'), { name: 'Heading' }), b.slot('body', 'body')])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Card' }, [b.text('title', 'h3', prop('title'), { name: 'Heading' }), b.slot('body', 'body')])
     });
     const frameDef = addDef(s.state, {
       componentId: 'project.frame',
@@ -366,7 +480,11 @@ describe('the image a drop changes (#505)', () => {
       name: 'Card',
       properties: { photo: P.image('Photo'), title: P.str('Title', 'Card') },
       parts: { root: { nodeId: 'root', label: 'Card' } },
-      build: (b) => b.el('root', 'div', { name: 'Card' }, [b.image('photo', prop('photo'), { name: 'Photo' }), b.text('title', 'h3', prop('title'), { name: 'Heading' })])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Card' }, [
+          b.image('photo', prop('photo'), { name: 'Photo' }),
+          b.text('title', 'h3', prop('title'), { name: 'Heading' })
+        ])
     });
     const shelf = addDef(s.state, {
       componentId: 'project.shelf',
@@ -413,14 +531,22 @@ describe('the image a drop changes (#505)', () => {
       properties: { rows: P.list('Rows', 'Row', { title: P.str('Title', 'Row') }, [], { titleField: 'title' }) },
       slots: { extra: { label: 'Extra' } },
       parts: { root: { nodeId: 'root', label: 'Repeat slot' } },
-      build: (b) => b.el('root', 'div', { name: 'Repeat slot' }, [b.repeat('row-items', 'rows', [b.el('row', 'div', { name: 'Row' }, [b.text('title', 'h3', item('title'), { name: 'Title' }), b.slot('extra', 'extra')])])])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Repeat slot' }, [
+          b.repeat('row-items', 'rows', [
+            b.el('row', 'div', { name: 'Row' }, [b.text('title', 'h3', item('title'), { name: 'Title' }), b.slot('extra', 'extra')])
+          ])
+        ])
     });
     const placed = makeInstance(def, { rows: [{ id: 'r1', title: 'One' }] });
     s.state.pages[s.owner.id].nodes[placed.id] = placed;
     s.state.pages[s.owner.id].rootIds.push(placed.id);
     const [image] = s.step([{ type: 'node.insert', owner: s.owner, parentId: placed.id, slot: 'extra', primitive: 'image' }]);
     // One item: the Image shows once, and takes a drop.
-    expect(imageDropTargets(s.state, s.owner.id).find((t) => t.reads?.nodeId === image)).toMatchObject({ field: { nodeId: image }, multiple: false });
+    expect(imageDropTargets(s.state, s.owner.id).find((t) => t.reads?.nodeId === image)).toMatchObject({
+      field: { nodeId: image },
+      multiple: false
+    });
     // Two: it shows in both, and a drop on one would change the other.
     (s.node(placed.id).props.rows as Array<{ id: string; title: string }>).push({ id: 'r2', title: 'Two' });
     expect(imageDropTargets(s.state, s.owner.id).find((t) => t.reads?.nodeId === image)).toMatchObject({ field: null, multiple: true });
@@ -431,17 +557,32 @@ describe('the image a drop changes (#505)', () => {
     const def = addDef(s.state, {
       componentId: 'project.feature',
       name: 'Feature',
-      properties: { feature: { ...P.object('Feature', { photo: P.image('Photo'), caption: P.str('Caption', '') }), default: { photo: { assetId: nook.id, alt: 'Nook' }, caption: '' } } },
+      properties: {
+        feature: {
+          ...P.object('Feature', { photo: P.image('Photo'), caption: P.str('Caption', '') }),
+          default: { photo: { assetId: nook.id, alt: 'Nook' }, caption: '' }
+        }
+      },
       parts: { root: { nodeId: 'root', label: 'Feature' } },
-      build: (b) => b.el('root', 'figure', { name: 'Feature' }, [b.image('photo', { $prop: 'feature', field: 'photo' }, { name: 'Photo' }), b.text('caption', 'figcaption', { $prop: 'feature', field: 'caption' }, { name: 'Caption' })])
+      build: (b) =>
+        b.el('root', 'figure', { name: 'Feature' }, [
+          b.image('photo', { $prop: 'feature', field: 'photo' }, { name: 'Photo' }),
+          b.text('caption', 'figcaption', { $prop: 'feature', field: 'caption' }, { name: 'Caption' })
+        ])
     });
     // Saved without the photo: the page shows the default's.
     const placed = makeInstance(def, { feature: { caption: 'A corner' } });
     s.state.pages[s.owner.id].nodes[placed.id] = placed;
     s.state.pages[s.owner.id].rootIds.push(placed.id);
     const targets = imageDropTargets(s.state, s.owner.id);
-    expect(targets.find((t) => t.field?.nodeId === placed.id)).toMatchObject({ unfilled: false, field: { prop: 'feature', field: 'photo' } });
-    const at = [{ ctx: `page:${s.owner.id}|${placed.id}`, node: 'caption', items: '', tag: 'figcaption' }, { ctx: `page:${s.owner.id}|${placed.id}`, node: 'root', items: '', tag: 'figure' }];
+    expect(targets.find((t) => t.field?.nodeId === placed.id)).toMatchObject({
+      unfilled: false,
+      field: { prop: 'feature', field: 'photo' }
+    });
+    const at = [
+      { ctx: `page:${s.owner.id}|${placed.id}`, node: 'caption', items: '', tag: 'figcaption' },
+      { ctx: `page:${s.owner.id}|${placed.id}`, node: 'root', items: '', tag: 'figure' }
+    ];
     expect(pick(s.state, targets, at)).toBeNull();
     // Shown only when it has a picture: the default's picture shows it all the same.
     def.tree!.nodes.photo.when = { $prop: 'feature', field: 'photo' };
@@ -451,7 +592,10 @@ describe('the image a drop changes (#505)', () => {
     // And when the element around it is shown only when it has one.
     delete def.tree!.nodes.photo.when;
     def.tree!.nodes.root.when = { $prop: 'feature', field: 'photo' };
-    expect(imageDropTargets(s.state, s.owner.id).find((t) => t.field?.nodeId === placed.id)).toMatchObject({ unfilled: false, hidden: false });
+    expect(imageDropTargets(s.state, s.owner.id).find((t) => t.field?.nodeId === placed.id)).toMatchObject({
+      unfilled: false,
+      hidden: false
+    });
   });
 
   it('takes nothing on an image a design fixes, or off it in that component', () => {
@@ -480,9 +624,16 @@ describe('the image a drop changes (#505)', () => {
     const targets = imageDropTargets(s.state, s.owner.id);
     // A picture inside the hero's text (rich text's own image): the hero's empty image is not what the pointer is on.
     const heading = headingOf(s.state, s.node(s.hero));
-    expect(pick(s.state, targets, chain(s.state, s.owner, s.hero, heading.id, [], 'p'), { src: '/assets/inline.png', own: false })).toBeNull();
+    expect(
+      pick(s.state, targets, chain(s.state, s.owner, s.hero, heading.id, [], 'p'), { src: '/assets/inline.png', own: false })
+    ).toBeNull();
     // A picture the header's code draws of its own, while its logo is empty.
-    expect(pick(s.state, targets, [{ ctx: 'shell:header', node: s.header, items: '', tag: 'div', code: true }], { src: '/assets/badge.png', own: true })).toBeNull();
+    expect(
+      pick(s.state, targets, [{ ctx: 'shell:header', node: s.header, items: '', tag: 'div', code: true }], {
+        src: '/assets/badge.png',
+        own: true
+      })
+    ).toBeNull();
   });
 
   it('reaches the header’s logo, which the header’s code draws itself, while the page shows the header', () => {
@@ -491,7 +642,13 @@ describe('the image a drop changes (#505)', () => {
     const at: BridgeDesc[] = [{ ctx: 'shell:header', node: s.header, items: '', tag: 'div', code: true }];
     let targets = imageDropTargets(s.state, s.owner.id);
     const logo = targets.find((t) => t.owner.kind === 'shell')!;
-    expect(logo).toMatchObject({ owner: { kind: 'shell', id: 'header' }, field: { nodeId: s.header, prop: 'logo' }, unfilled: true, code: { drawn: true, files: [] }, label: 'Logo in Header' });
+    expect(logo).toMatchObject({
+      owner: { kind: 'shell', id: 'header' },
+      field: { nodeId: s.header, prop: 'logo' },
+      unfilled: true,
+      code: { drawn: true, files: [] },
+      label: 'Logo in Header'
+    });
     // No logo yet: anywhere on the header fills it.
     expect(pick(s.state, targets, at)).toEqual({ target: logo, direct: false });
     s.step(imageDropOps(logo.owner, logo.field!, nook.id));
@@ -499,7 +656,10 @@ describe('the image a drop changes (#505)', () => {
     // A chosen logo is replaced only from its own picture: the header's one picture, showing the logo's file.
     targets = imageDropTargets(s.state, s.owner.id);
     const logoFile = '/assets/img_nook.png';
-    expect(pick(s.state, targets, at, { src: logoFile, own: true })).toMatchObject({ direct: true, target: { unfilled: false, field: { prop: 'logo' } } });
+    expect(pick(s.state, targets, at, { src: logoFile, own: true })).toMatchObject({
+      direct: true,
+      target: { unfilled: false, field: { prop: 'logo' } }
+    });
     expect(pick(s.state, targets, at, { src: '/assets/badge.png', own: true })).toBeNull();
     expect(pick(s.state, targets, at, { src: logoFile, own: false })).toBeNull();
     expect(pick(s.state, targets, at)).toBeNull();
@@ -515,7 +675,9 @@ describe('a code component’s picture (#505)', () => {
     expect(showsWithSoImage('<SoImage image={photo} />', 'photo')).toBe(true);
     expect(showsWithSoImage('<SoImage image={thumbnail(photo)} sizes="20rem" />', 'photo')).toBe(true);
     expect(showsWithSoImage('<SoImage image={(photo)} />', 'photo')).toBe(true);
-    expect(showsWithSoImage('<SoImage image={on ? (big ? { ...photo, decorative: true } : photo) : thumbnail(photo)} />', 'photo')).toBe(true);
+    expect(showsWithSoImage('<SoImage image={on ? (big ? { ...photo, decorative: true } : photo) : thumbnail(photo)} />', 'photo')).toBe(
+      true
+    );
     // A copy that shows another picture, or takes settings that could.
     expect(showsWithSoImage('<SoImage image={{ ...photo, src: badgeSrc }} />', 'photo')).toBe(false);
     expect(showsWithSoImage('<SoImage image={{ ...photo, ...extra }} />', 'photo')).toBe(false);
@@ -550,9 +712,16 @@ describe('a code component’s picture (#505)', () => {
     // A comment that holds a tag, or text that opens one, is not read past; a comment of words is.
     expect(showsWithSoImage('<!-- <SoImage image={badge} /> --><SoImage {image} />', 'image')).toBe(false);
     expect(showsWithSoImage('<!-- A smaller copy shows here. --><SoImage {image} />', 'image')).toBe(true);
-    expect(showsWithSoImage('<script>const open = "<!--";</script><SoImage image={badge} /><!-- x --><SoImage {image} />', 'image')).toBe(false);
+    expect(showsWithSoImage('<script>const open = "<!--";</script><SoImage image={badge} /><!-- x --><SoImage {image} />', 'image')).toBe(
+      false
+    );
     // The image component imported under another name draws pictures too.
-    expect(showsWithSoImage("<script>import SoImage from '../runtime/Image.svelte'; import Cover from '../runtime/Image.svelte';</script><Cover image={badge} /><SoImage {image} />", 'image')).toBe(false);
+    expect(
+      showsWithSoImage(
+        "<script>import SoImage from '../runtime/Image.svelte'; import Cover from '../runtime/Image.svelte';</script><Cover image={badge} /><SoImage {image} />",
+        'image'
+      )
+    ).toBe(false);
     // A computed key could be a picture's own.
     expect(showsWithSoImage("<SoImage image={{ ...photo, ['src']: other }} />", 'photo')).toBe(false);
     // A shorthand is an attribute of its own, never another's value.
@@ -565,8 +734,15 @@ describe('a code component’s picture (#505)', () => {
   });
 
   it('is one list item’s when its one SoImage, in one loop over the list, shows the item’s picture (#1386)', () => {
-    const gallery = (inner: string) => `{#if has(images)}<ul>{#each images as item (item.id)}<li><SoAction image={item.image}>${inner}</SoAction></li>{/each}</ul>{/if}`;
-    expect(showsItemsWithSoImage(gallery("<SoImage image={item.action === 'image' ? thumbnail(item.image) : item.image} sizes=\"100vw\" />"), 'images', 'image')).toBe(true);
+    const gallery = (inner: string) =>
+      `{#if has(images)}<ul>{#each images as item (item.id)}<li><SoAction image={item.image}>${inner}</SoAction></li>{/each}</ul>{/if}`;
+    expect(
+      showsItemsWithSoImage(
+        gallery('<SoImage image={item.action === \'image\' ? thumbnail(item.image) : item.image} sizes="100vw" />'),
+        'images',
+        'image'
+      )
+    ).toBe(true);
     expect(showsItemsWithSoImage(gallery('<SoImage image={{ ...item.image, decorative: true }} />'), 'images', 'image')).toBe(true);
     expect(showsItemsWithSoImage('{#each people as person, i}<SoImage image={person.portrait} />{/each}', 'people', 'portrait')).toBe(true);
     // Another item's field, another list, or a picture the item does not give.
@@ -578,13 +754,33 @@ describe('a code component’s picture (#505)', () => {
     expect(showsItemsWithSoImage('{#each images as item}{/each}<SoImage image={item.image} />', 'images', 'image')).toBe(false);
     expect(showsItemsWithSoImage(gallery('{#each [1, 2] as n}<SoImage image={item.image} />{/each}'), 'images', 'image')).toBe(false);
     expect(showsItemsWithSoImage(`{#each rows as row}${gallery('<SoImage image={item.image} />')}{/each}`, 'images', 'image')).toBe(false);
-    expect(showsItemsWithSoImage(`{#snippet pic(item)}<SoImage image={item.image} />{/snippet}${gallery('{@render pic(item)}{@render pic(item)}')}`, 'images', 'image')).toBe(false);
-    expect(showsItemsWithSoImage(gallery('{#snippet pic()}<SoImage image={item.image} />{/snippet}{@render pic()}{@render pic()}'), 'images', 'image')).toBe(false);
-    expect(showsItemsWithSoImage(gallery('{#each [0, 1] as copy}<!-- {/each} --><SoImage image={item.image} />{/each}'), 'images', 'image')).toBe(false);
+    expect(
+      showsItemsWithSoImage(
+        `{#snippet pic(item)}<SoImage image={item.image} />{/snippet}${gallery('{@render pic(item)}{@render pic(item)}')}`,
+        'images',
+        'image'
+      )
+    ).toBe(false);
+    expect(
+      showsItemsWithSoImage(
+        gallery('{#snippet pic()}<SoImage image={item.image} />{/snippet}{@render pic()}{@render pic()}'),
+        'images',
+        'image'
+      )
+    ).toBe(false);
+    expect(
+      showsItemsWithSoImage(gallery('{#each [0, 1] as copy}<!-- {/each} --><SoImage image={item.image} />{/each}'), 'images', 'image')
+    ).toBe(false);
     // Another row's picture, or the item named again as another.
     expect(showsItemsWithSoImage(gallery('<SoImage image={images[0].image} />'), 'images', 'image')).toBe(false);
     expect(showsItemsWithSoImage(gallery('{@const item = images[0]}<SoImage image={item.image} />'), 'images', 'image')).toBe(false);
-    expect(showsItemsWithSoImage(gallery('{#if on}{@const { item } = { item: images[0] }}<SoImage image={item.image} />{/if}'), 'images', 'image')).toBe(false);
+    expect(
+      showsItemsWithSoImage(
+        gallery('{#if on}{@const { item } = { item: images[0] }}<SoImage image={item.image} />{/if}'),
+        'images',
+        'image'
+      )
+    ).toBe(false);
     // A filtered copy of the list shows other items than its own rows' places.
     expect(showsItemsWithSoImage('{#each shown as item}<SoImage image={item.image} />{/each}', 'images', 'image')).toBe(false);
     expect(showsItemsWithSoImage(gallery('<SoImage image={item.image} /><SoImage image={item.image} />'), 'images', 'image')).toBe(false);
@@ -615,9 +811,26 @@ function business() {
   collect(page().nodes);
   expect(ids.size).toBeGreaterThan(0);
   for (const id of ids) if (Object.hasOwn(state.assets.assets, id)) state.assets.assets[id] = asset(id, `Sample ${id}`);
-  step([...[...ids].filter((id) => !Object.hasOwn(state.assets.assets, id)).map((id) => ({ type: 'asset.add', asset: asset(id, `Sample ${id}`) }) as EditOperation), { type: 'asset.add', asset: studio }]);
+  step([
+    ...[...ids]
+      .filter((id) => !Object.hasOwn(state.assets.assets, id))
+      .map((id) => ({ type: 'asset.add', asset: asset(id, `Sample ${id}`) }) as EditOperation),
+    { type: 'asset.add', asset: studio }
+  ]);
   const file = (id: string) => `/assets/${id}.png`;
-  return { get state() { return state; }, owner, page, placed, step, file, hero: placed('foundation.hero.split'), media: placed('foundation.content.media'), gallery: placed('foundation.media.gallery') };
+  return {
+    get state() {
+      return state;
+    },
+    owner,
+    page,
+    placed,
+    step,
+    file,
+    hero: placed('foundation.hero.split'),
+    media: placed('foundation.content.media'),
+    gallery: placed('foundation.media.gallery')
+  };
 }
 
 describe('a Foundation section’s filled picture (#1386)', () => {
@@ -630,7 +843,10 @@ describe('a Foundation section’s filled picture (#1386)', () => {
       expect(shown.assetId).toBeTruthy();
       const targets = imageDropTargets(s.state, s.owner.id);
       const hit = pick(s.state, targets, on(s.owner, node), { src: s.file(shown.assetId!), own: true });
-      expect(hit).toMatchObject({ direct: true, target: { unfilled: false, field: { nodeId: node, prop: 'image' }, code: { drawn: true } } });
+      expect(hit).toMatchObject({
+        direct: true,
+        target: { unfilled: false, field: { nodeId: node, prop: 'image' }, code: { drawn: true } }
+      });
       s.step(imageDropOps(s.owner, hit!.target.field!, studio.id));
       expect((s.page().nodes[node] as InstanceNode).props.image).toEqual({ assetId: studio.id, alt: studio.altSuggestion });
     }
@@ -638,7 +854,8 @@ describe('a Foundation section’s filled picture (#1386)', () => {
 
   it('is one Gallery item’s, the one whose picture is under the pointer, and the drop changes that item only', () => {
     const s = business();
-    const rows = () => (s.page().nodes[s.gallery] as InstanceNode).props.images as Array<{ id: string; image: ImageValue; caption: string }>;
+    const rows = () =>
+      (s.page().nodes[s.gallery] as InstanceNode).props.images as Array<{ id: string; image: ImageValue; caption: string }>;
     const before = structuredClone(rows());
     expect(before.length).toBeGreaterThan(1);
     expect(new Set(before.map((r) => r.image.assetId)).size).toBe(before.length);
@@ -649,15 +866,24 @@ describe('a Foundation section’s filled picture (#1386)', () => {
     // One target per item, each its own field; none of them taken off its picture.
     expect(targets.filter((t) => t.field?.nodeId === s.gallery).map((t) => t.field!.itemId)).toEqual(before.map((r) => r.id));
     // Pointed at by the smaller copy the Gallery shows.
-    const hit = pick(s.state, targets, on(s.owner, s.gallery), { src: `/assets/${second.image.assetId}-640.webp`, own: false, inside: true });
-    expect(hit).toMatchObject({ direct: true, target: { unfilled: false, field: { nodeId: s.gallery, prop: 'images', itemId: second.id, field: 'image' } } });
+    const hit = pick(s.state, targets, on(s.owner, s.gallery), {
+      src: `/assets/${second.image.assetId}-640.webp`,
+      own: false,
+      inside: true
+    });
+    expect(hit).toMatchObject({
+      direct: true,
+      target: { unfilled: false, field: { nodeId: s.gallery, prop: 'images', itemId: second.id, field: 'image' } }
+    });
     expect(hit!.target.label).toBe(`Image${second.caption ? ` · ${second.caption}` : ''} in Gallery`);
     // Not a picture the Gallery draws, or no picture at all: no item.
     expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(second.image.assetId!), own: false })).toBeNull();
     expect(pick(s.state, targets, on(s.owner, s.gallery))).toBeNull();
     expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file('elsewhere'), own: false, inside: true })).toBeNull();
     s.step(imageDropOps(s.owner, hit!.target.field!, studio.id));
-    expect(rows().map((r) => [r.id, r.image, r.caption])).toEqual(before.map((r) => [r.id, r.id === second.id ? { assetId: studio.id, alt: studio.altSuggestion } : r.image, r.caption]));
+    expect(rows().map((r) => [r.id, r.image, r.caption])).toEqual(
+      before.map((r) => [r.id, r.id === second.id ? { assetId: studio.id, alt: studio.altSuggestion } : r.image, r.caption])
+    );
     expect(rows().filter((r) => r.id !== second.id)).toEqual(before.filter((r) => r.id !== second.id));
   });
 
@@ -665,27 +891,53 @@ describe('a Foundation section’s filled picture (#1386)', () => {
     const s = business();
     const rows = (s.page().nodes[s.gallery] as InstanceNode).props.images as Array<{ id: string; image: ImageValue }>;
     const targets = imageDropTargets(s.state, s.owner.id);
-    const [a, b] = rows.map((r) => pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(r.image.assetId!), own: false, inside: true }) as { target: ImageTarget });
+    const [a, b] = rows.map(
+      (r) =>
+        pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(r.image.assetId!), own: false, inside: true }) as {
+          target: ImageTarget;
+        }
+    );
     const box = { x: 0, y: 0, width: 10, height: 10 };
     expect(aimKey({ kind: 'image', target: a.target, outline: box })).not.toBe(aimKey({ kind: 'image', target: b.target, outline: box }));
   });
 
   it('reports a picture the code draws, and whether it is the only one', () => {
-    expect(pointedAt({ chain: [], picture: { src: '/assets/a.png', own: false, inside: true }, scroll: [0, 0] })?.picture).toMatchObject({ own: false, inside: true });
-    expect(pointedAt({ chain: [], picture: { src: '/assets/a.png', own: true }, scroll: [0, 0] })?.picture).toMatchObject({ own: true, inside: true });
-    expect(pointedAt({ chain: [], picture: { src: '/assets/a.png' }, scroll: [0, 0] })?.picture).toMatchObject({ own: false, inside: false });
+    expect(pointedAt({ chain: [], picture: { src: '/assets/a.png', own: false, inside: true }, scroll: [0, 0] })?.picture).toMatchObject({
+      own: false,
+      inside: true
+    });
+    expect(pointedAt({ chain: [], picture: { src: '/assets/a.png', own: true }, scroll: [0, 0] })?.picture).toMatchObject({
+      own: true,
+      inside: true
+    });
+    expect(pointedAt({ chain: [], picture: { src: '/assets/a.png' }, scroll: [0, 0] })?.picture).toMatchObject({
+      own: false,
+      inside: false
+    });
   });
 
   it('does nothing on a Gallery picture two items show, which can’t be told apart, rather than go between content', () => {
     const s = business();
     const rows = (s.page().nodes[s.gallery] as InstanceNode).props.images as Array<{ id: string; image: ImageValue }>;
-    s.step([{ type: 'instance.setProp', owner: s.owner, nodeId: s.gallery, prop: 'images', itemId: rows[1].id, field: 'image', value: rows[0].image }]);
+    s.step([
+      {
+        type: 'instance.setProp',
+        owner: s.owner,
+        nodeId: s.gallery,
+        prop: 'images',
+        itemId: rows[1].id,
+        field: 'image',
+        value: rows[0].image
+      }
+    ]);
     const targets = imageDropTargets(s.state, s.owner.id);
     const hit = pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(rows[0].image.assetId!), own: false, inside: true });
     expect(hit).toEqual({ blocked: true });
     expect(assetAim(hit, null, true, () => ({ at: null }) as unknown as InsertAim)).toEqual({ kind: 'none' });
     // Another item's own picture still takes it.
-    expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(rows[2].image.assetId!), own: false, inside: true })).toMatchObject({ target: { field: { itemId: rows[2].id } } });
+    expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(rows[2].image.assetId!), own: false, inside: true })).toMatchObject(
+      { target: { field: { itemId: rows[2].id } } }
+    );
   });
 
   it('takes nothing on a Gallery item whose ID another item shares, which an edit could not name alone', () => {
@@ -694,8 +946,13 @@ describe('a Foundation section’s filled picture (#1386)', () => {
     rows[1].id = rows[0].id;
     (s.page().nodes[s.gallery] as InstanceNode).props.images = rows;
     const targets = imageDropTargets(s.state, s.owner.id);
-    for (const r of rows.slice(0, 2)) expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(r.image.assetId!), own: false, inside: true })).toEqual({ blocked: true });
-    expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(rows[2].image.assetId!), own: false, inside: true })).toMatchObject({ target: { field: { itemId: rows[2].id } } });
+    for (const r of rows.slice(0, 2))
+      expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(r.image.assetId!), own: false, inside: true })).toEqual({
+        blocked: true
+      });
+    expect(pick(s.state, targets, on(s.owner, s.gallery), { src: s.file(rows[2].image.assetId!), own: false, inside: true })).toMatchObject(
+      { target: { field: { itemId: rows[2].id } } }
+    );
   });
 
   it('takes nothing on an item’s picture whose file the placement also shows elsewhere, as in an item’s text', () => {
@@ -707,9 +964,18 @@ describe('a Foundation section’s filled picture (#1386)', () => {
       name: 'Strip',
       owner: 'project',
       properties: {
-        items: { type: 'list', label: 'Items', fields: { photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } }, note: { type: 'richtext', label: 'Note', default: [] } }, default: [] }
+        items: {
+          type: 'list',
+          label: 'Items',
+          fields: {
+            photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } },
+            note: { type: 'richtext', label: 'Note', default: [] }
+          },
+          default: []
+        }
       },
-      source: '<script>let { items = [] } = $props();</script>{#each items as item (item.id)}<SoImage image={item.photo} /><SoRichText blocks={item.note} />{/each}'
+      source:
+        '<script>let { items = [] } = $props();</script>{#each items as item (item.id)}<SoImage image={item.photo} /><SoRichText blocks={item.note} />{/each}'
     } as unknown as ComponentDefinition;
     s.state.components[strip.id] = strip;
     const placed = makeInstance(strip, {
@@ -724,7 +990,9 @@ describe('a Foundation section’s filled picture (#1386)', () => {
     const targets = imageDropTargets(s.state, s.owner.id);
     const at = on(s.owner, placed.id);
     const first = (placed.props.items as Array<{ id: string }>)[0].id;
-    expect(pick(s.state, targets, at, { src: s.file(studio.id), own: false, inside: true })).toMatchObject({ target: { field: { nodeId: placed.id, itemId: first, field: 'photo' } } });
+    expect(pick(s.state, targets, at, { src: s.file(studio.id), own: false, inside: true })).toMatchObject({
+      target: { field: { nodeId: placed.id, itemId: first, field: 'photo' } }
+    });
     expect(pick(s.state, targets, at, { src: s.file(nook.id), own: false, inside: true })).toEqual({ blocked: true });
   });
 });
@@ -744,7 +1012,13 @@ describe('an image first, then between content (#506)', () => {
   const rect = { x: 10, y: 20, width: 300, height: 200 };
   const line = { x: 0, y: 399, width: 1000, height: 2 };
   /** A place between content the pointer is also over. */
-  const between = (s: ReturnType<typeof site>): InsertAim => ({ at: { owner: s.owner, parentId: null, index: 1 }, refused: null, line, outline: null, where: { lead: 'in a new section after', target: 'Split hero', node: true } });
+  const between = (s: ReturnType<typeof site>): InsertAim => ({
+    at: { owner: s.owner, parentId: null, index: 1 },
+    refused: null,
+    line,
+    outline: null,
+    where: { lead: 'in a new section after', target: 'Split hero', node: true }
+  });
 
   it('an image pointed at, or the one empty image of the component the pointer is in, takes it however a place between content would', () => {
     const s = site();
@@ -795,13 +1069,28 @@ describe('an image first, then between content (#506)', () => {
     expect(aimKey({ kind: 'pending' })).toBeNull();
     expect(aimKey(onImage)).toBe(aimKey({ ...onImage, outline: { ...rect, y: 50 } }));
     expect(aimKey(gap)).toBe(aimKey({ kind: 'insert', aim: { ...between(s), line: { ...line, y: 10 } } }));
-    const at = (parentId: string | null, slot: string | undefined, index: number) => aimKey({ kind: 'insert', aim: { ...between(s), at: { owner: s.owner, parentId, ...(slot ? { slot } : {}), index } } });
+    const at = (parentId: string | null, slot: string | undefined, index: number) =>
+      aimKey({ kind: 'insert', aim: { ...between(s), at: { owner: s.owner, parentId, ...(slot ? { slot } : {}), index } } });
     // Each part of the place counts: the index, the list, the slot, the page.
-    const keys = [at(null, undefined, 1), at(null, undefined, 2), at(s.hero, 'content', 1), at(s.hero, 'other', 1), at(s.team, 'content', 1), aimKey({ kind: 'insert', aim: { ...between(s), at: { owner: { kind: 'page', id: 'about' }, parentId: null, index: 1 } } })];
+    const keys = [
+      at(null, undefined, 1),
+      at(null, undefined, 2),
+      at(s.hero, 'content', 1),
+      at(s.hero, 'other', 1),
+      at(s.team, 'content', 1),
+      aimKey({ kind: 'insert', aim: { ...between(s), at: { owner: { kind: 'page', id: 'about' }, parentId: null, index: 1 } } })
+    ];
     expect(new Set(keys).size).toBe(keys.length);
     // As does which image: the hero's own, or another.
     const other = targets.find((t) => t !== media && t.field)!;
     expect(aimKey({ kind: 'image', target: other, outline: rect })).not.toBe(aimKey(onImage));
-    expect(new Set([aimKey(onImage), aimKey(gap), aimKey({ kind: 'insert', aim: { ...between(s), at: null, refused: 'No.' } }), aimKey({ kind: 'none' })]).size).toBe(4);
+    expect(
+      new Set([
+        aimKey(onImage),
+        aimKey(gap),
+        aimKey({ kind: 'insert', aim: { ...between(s), at: null, refused: 'No.' } }),
+        aimKey({ kind: 'none' })
+      ]).size
+    ).toBe(4);
   });
 });

@@ -5,8 +5,37 @@
  * destinations (a page by its address, a post as `entry:` and its ID). Pictures are single blocks the text flows
  * around: they are chosen and described in a dialog, never typed into.
  */
-import type { LinkCount, LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
-import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages, type RichRoutes } from '@shared/richtext';
+import type {
+  LinkCount,
+  LinkValue,
+  ProjectState,
+  RichBlock,
+  RichImageBlock,
+  RichListBlock,
+  RichSpan,
+  RichText,
+  RichTextBlock
+} from '@shared/types';
+import {
+  codeLang,
+  fenceLang,
+  isImageBlock,
+  isListBlock,
+  isTableBlock,
+  isTextBlock,
+  linkQuery,
+  MAX_LIST_DEPTH,
+  MAX_LINK_QUERY,
+  MAX_TABLE_CELLS,
+  linkToTarget,
+  spanRuns,
+  tableFits,
+  cleanBlocks,
+  mapRuns,
+  type RichIndexes,
+  type RichPages,
+  type RichRoutes
+} from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { LINK_EVENT_ATTR, eventText, linkCount, linkEventProblem } from '@shared/link-count';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
@@ -60,10 +89,12 @@ export function linkParts(a: HTMLElement): [HTMLElement, HTMLElement] {
     }
     return [...kinds].sort().join();
   };
-  const said = (x: Element) => JSON.stringify(['href', 'target', 'rel', LINK_EVENT_ATTR, 'data-link', 'data-href'].map((k) => x.getAttribute(k)));
+  const said = (x: Element) =>
+    JSON.stringify(['href', 'target', 'rel', LINK_EVENT_ATTR, 'data-link', 'data-href'].map((k) => x.getAttribute(k)));
   const next = (n: HTMLElement, back: boolean): HTMLElement | null => {
     let m = back ? n.previousSibling : n.nextSibling;
-    while (m && (m.nodeType === Node.COMMENT_NODE || (m.nodeType === Node.TEXT_NODE && !m.nodeValue?.trim()))) m = back ? m.previousSibling : m.nextSibling;
+    while (m && (m.nodeType === Node.COMMENT_NODE || (m.nodeType === Node.TEXT_NODE && !m.nodeValue?.trim())))
+      m = back ? m.previousSibling : m.nextSibling;
     return m instanceof HTMLElement && m.tagName === 'A' && said(m) === said(a) && marks(m) !== marks(n) ? m : null;
   };
   let first = a;
@@ -194,7 +225,11 @@ export function fillFigure(fig: HTMLElement, state: ProjectState, devUrl: string
   } else {
     const missing = document.createElement('div');
     missing.className = 'post-figure-missing';
-    missing.textContent = !asset ? 'This picture is no longer in the library.' : asset.kind !== 'image' ? `“${asset.name}” is not a picture.` : `${asset.name} (shown once the preview has started)`;
+    missing.textContent = !asset
+      ? 'This picture is no longer in the library.'
+      : asset.kind !== 'image'
+        ? `“${asset.name}” is not a picture.`
+        : `${asset.name} (shown once the preview has started)`;
     fig.appendChild(missing);
   }
   const caption = fig.dataset.caption;
@@ -283,7 +318,12 @@ export function renderArticle(root: HTMLElement, body: RichText, state: ProjectS
   const lists = new ListNest(root.ownerDocument);
   for (const b of body) {
     if (isListBlock(b)) {
-      for (const item of b.items) appendSpans(lists.item(b.type, b.depth ?? 0, (l) => els.push(l)), item, state);
+      for (const item of b.items)
+        appendSpans(
+          lists.item(b.type, b.depth ?? 0, (l) => els.push(l)),
+          item,
+          state
+        );
       continue;
     }
     lists.reset();
@@ -316,7 +356,16 @@ function toDom(n: Node): RichDomNode | null {
   const tag = el.tagName.toLowerCase();
   if (tag === 'figure') {
     const d = el.dataset;
-    return { tag, children: [], image: { assetId: d.assetId ?? '', alt: d.alt ?? '', ...(d.caption ? { caption: d.caption } : {}), ...(d.decorative ? { decorative: true } : {}) } };
+    return {
+      tag,
+      children: [],
+      image: {
+        assetId: d.assetId ?? '',
+        alt: d.alt ?? '',
+        ...(d.caption ? { caption: d.caption } : {}),
+        ...(d.decorative ? { decorative: true } : {})
+      }
+    };
   }
   // Nothing the writer draws for itself is text (a picture's own controls).
   if (el.dataset.postChrome !== undefined) return null;
@@ -405,10 +454,14 @@ export function watchWordCount(el: HTMLElement, count: () => number, onCount: (w
 
 /** One block of the writer's root (see readArticle), as the blocks the text stores for it. */
 function readArticleNodes(block: Node, state: ProjectState): RichText {
-  return readText(block, () => {
-    const dom = toDom(block);
-    return dom === null ? [] : [dom];
-  }, state);
+  return readText(
+    block,
+    () => {
+      const dom = toDom(block);
+      return dom === null ? [] : [dom];
+    },
+    state
+  );
 }
 
 /** The text `dom` reads from `within`, once each link made in the writer since it was last read keeps its destination. */
@@ -427,11 +480,91 @@ function readText(within: Node, dom: () => RichDomNode[], state: ProjectState): 
 export { articleProblem } from '@shared/richtext';
 
 /** Pasted elements dropped with everything inside them: nothing active, and no pictures (they come from the library). */
-const PASTE_DROP = new Set(['head', 'title', 'meta', 'link', 'base', 'style', 'script', 'template', 'noscript', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'svg', 'math', 'canvas', 'img', 'picture', 'video', 'audio', 'map', 'area', 'form', 'input', 'select', 'textarea', 'button', 'option', 'dialog']);
+const PASTE_DROP = new Set([
+  'head',
+  'title',
+  'meta',
+  'link',
+  'base',
+  'style',
+  'script',
+  'template',
+  'noscript',
+  'iframe',
+  'frame',
+  'frameset',
+  'object',
+  'embed',
+  'applet',
+  'svg',
+  'math',
+  'canvas',
+  'img',
+  'picture',
+  'video',
+  'audio',
+  'map',
+  'area',
+  'form',
+  'input',
+  'select',
+  'textarea',
+  'button',
+  'option',
+  'dialog'
+]);
 /** Pasted elements the writer has a block or a mark of its own for, by the name it reads them with. */
-const PASTE_KEEP = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'br', 'pre', 'code', 'kbd', 'samp', 'tt', 'hr', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th']);
+const PASTE_KEEP = new Set([
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'br',
+  'pre',
+  'code',
+  'kbd',
+  'samp',
+  'tt',
+  'hr',
+  'table',
+  'caption',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'td',
+  'th'
+]);
 /** Pasted blocks the writer has no kind of its own for: their words stay, as paragraphs. */
-const PASTE_AS_BLOCK = new Set(['div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'address', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'details', 'summary', 'center', 'hgroup', 'fieldset', 'legend']);
+const PASTE_AS_BLOCK = new Set([
+  'div',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'main',
+  'aside',
+  'nav',
+  'address',
+  'figure',
+  'figcaption',
+  'dl',
+  'dt',
+  'dd',
+  'details',
+  'summary',
+  'center',
+  'hgroup',
+  'fieldset',
+  'legend'
+]);
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
 /** The name a pasted element that is kept or read as a block goes by (see pastedNodes). */
@@ -550,7 +683,9 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: Pa
   if (tag === 'ul' && el.classList.contains(CHECK_CLASS)) out.check = true;
   // A block of code's language: the writer's own (copied from it), or the class a highlighter reads (`language-js`).
   if (tag === 'pre' || tag === 'code') {
-    const lang = codeLang((el as HTMLElement).dataset?.lang) ?? [...el.classList].map((c) => codeLang(/^lang(?:uage)?-(.+)$/.exec(c)?.[1])).find(Boolean);
+    const lang =
+      codeLang((el as HTMLElement).dataset?.lang) ??
+      [...el.classList].map((c) => codeLang(/^lang(?:uage)?-(.+)$/.exec(c)?.[1])).find(Boolean);
     if (lang) out.lang = lang;
   }
   return [out];
@@ -583,9 +718,12 @@ function pastedLinks(state: ProjectState): ArticleRead {
         if (route && !routes.has(route)) routes.set(route, { type: 'entry', target: e.id });
       }
     }
-    for (const [id, route] of Object.entries(collectionIndexRoutes(state))) if (!routes.has(route)) routes.set(route, { type: 'collection', target: id });
+    for (const [id, route] of Object.entries(collectionIndexRoutes(state)))
+      if (!routes.has(route)) routes.set(route, { type: 'collection', target: id });
     // A file of the library by the address the site downloads it from (#3876), as a copy from the preview holds it.
-    for (const a of Object.values(state.assets.assets)) if (isLinkedFileKind(a.kind) && a.file.startsWith('static/')) routes.set(`/${a.file.slice('static/'.length)}/`, { type: 'document', target: a.id });
+    for (const a of Object.values(state.assets.assets))
+      if (isLinkedFileKind(a.kind) && a.file.startsWith('static/'))
+        routes.set(`/${a.file.slice('static/'.length)}/`, { type: 'document', target: a.id });
     return routes;
   };
   return {
@@ -633,7 +771,13 @@ function pastedDom(html: string, preview: string | null, leftOut?: PasteLeftOut)
  * the text can store. Styles, classes, fonts and everything else keep only their words. A link copied from the site's
  * preview (at `preview`) goes to its page. `droppedLinks` counts the links whose destination can't be stored.
  */
-export function pastedRichText(html: string, pages: RichPages, preview: string | null = null, indexes: RichIndexes = {}, routes: RichRoutes = {}): { blocks: RichText; droppedLinks: number } {
+export function pastedRichText(
+  html: string,
+  pages: RichPages,
+  preview: string | null = null,
+  indexes: RichIndexes = {},
+  routes: RichRoutes = {}
+): { blocks: RichText; droppedLinks: number } {
   const nodes = pastedDom(html, preview);
   if (!nodes) return { blocks: [], droppedLinks: 0 };
   const read = blocksFromDom(nodes.map(tableAsLines), pages, undefined, indexes, routes);
@@ -667,21 +811,41 @@ function tableAsLines(n: RichDomNode): RichDomNode {
  * preview (at `preview`) goes to its page or post. Empty when it holds no words, and when it is more than a post can
  * hold (its words are then pasted as plain text, as before).
  */
-export function pastedArticle(html: string, state: ProjectState, preview: string | null = null, leftOut: PasteLeftOut = { captions: 0, nothingElse: false }): RichText {
+export function pastedArticle(
+  html: string,
+  state: ProjectState,
+  preview: string | null = null,
+  leftOut: PasteLeftOut = { captions: 0, nothingElse: false }
+): RichText {
   const nodes = pastedDom(html, preview, leftOut);
   if (!nodes) return [];
   const blocks = blocksFromDom(nodes, state.pages, pastedLinks(state)).blocks.filter((b) => !isImageBlock(b));
   leftOut.nothingElse = !blocks.length && leftOut.captions > 0;
-  const chars = blocks.reduce((n, b) => n + spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0), 0);
+  const chars = blocks.reduce(
+    (n, b) =>
+      n +
+      spanRuns(b)
+        .flat()
+        .reduce((m, sp) => m + sp.text.length, 0),
+    0
+  );
   // A table larger than a table holds is more than the post can keep too.
-  return blocks.length > MAX_ENTRY_BLOCKS || chars > MAX_ENTRY_CHARS || blocks.some((b) => isTableBlock(b) && !tableFits(b.rows)) ? [] : blocks;
+  return blocks.length > MAX_ENTRY_BLOCKS || chars > MAX_ENTRY_CHARS || blocks.some((b) => isTableBlock(b) && !tableFits(b.rows))
+    ? []
+    : blocks;
 }
 
 /**
  * What a copy holds as blocks: its HTML, or with none, its plain text when that is written in Markdown (a draft copied
  * from a Markdown editor), the formatting its marks stand for. Plain text that is not Markdown holds none.
  */
-export function pastedClipboard(html: string, plain: string, state: ProjectState, preview: string | null = null, leftOut?: PasteLeftOut): RichText {
+export function pastedClipboard(
+  html: string,
+  plain: string,
+  state: ProjectState,
+  preview: string | null = null,
+  leftOut?: PasteLeftOut
+): RichText {
   if (html) return pastedArticle(html, state, preview, leftOut);
   // A list of tasks is a check list, as the writer draws one (the words the copy holds are escaped, never a list).
   return pastedArticle(pastedMarkdownHtml(plain).replaceAll('<ul class="so-task-list">', `<ul class="${CHECK_CLASS}">`), state, preview);
@@ -696,7 +860,15 @@ export const LEFT_OUT_CAPTIONS = 'Pictures and embeds weren’t pasted, so their
  * author of captions left out, once the blocks are in, or when captioned pictures were all the copy held: nothing is
  * changed then, as their plain text is only those captions. A selection inside a block of code takes that text still.
  */
-export function pasteClipboard(root: HTMLElement, html: string, plain: string, state: ProjectState, devUrl: string | null, command: (edit: () => void) => void, say: (message: string) => void): void {
+export function pasteClipboard(
+  root: HTMLElement,
+  html: string,
+  plain: string,
+  state: ProjectState,
+  devUrl: string | null,
+  command: (edit: () => void) => void,
+  say: (message: string) => void
+): void {
   const leftOut = { captions: 0, nothingElse: false };
   const pasted = pastedClipboard(html, plain, state, devUrl, leftOut);
   const tell = () => {
@@ -737,7 +909,10 @@ function splitAt(spans: RichSpan[], mark: string): [RichSpan[], RichSpan[]] | nu
     const s = spans[i];
     const before = { ...s, text: s.text.slice(0, at) };
     const after = { ...s, text: s.text.slice(at + 1) };
-    return [[...spans.slice(0, i), ...(before.text ? [before] : [])], [...(after.text ? [after] : []), ...spans.slice(i + 1)]];
+    return [
+      [...spans.slice(0, i), ...(before.text ? [before] : [])],
+      [...(after.text ? [after] : []), ...spans.slice(i + 1)]
+    ];
   }
   return null;
 }
@@ -749,7 +924,9 @@ const SPLITS = new Set(['P', 'DIV', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'UL', 'OL'])
 function caretAtChar(el: HTMLElement, n: number): void {
   const doc = el.ownerDocument;
   const range = doc.createRange();
-  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: (x) => (x.nodeType === Node.TEXT_NODE || x.nodeName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (x) => (x.nodeType === Node.TEXT_NODE || x.nodeName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)
+  });
   let placed = false;
   for (let t = walker.nextNode(); t && !placed; t = walker.nextNode()) {
     if (t.nodeName === 'BR') {
@@ -821,7 +998,8 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   sel.getRangeAt(0).insertNode(mark);
   let host: Node = mark;
   while (host.parentNode && host.parentNode !== root) host = host.parentNode;
-  const lines = host instanceof HTMLElement && host.parentNode === root && SPLITS.has(host.tagName) ? linesOf(readArticleNodes(host, state)) : [];
+  const lines =
+    host instanceof HTMLElement && host.parentNode === root && SPLITS.has(host.tagName) ? linesOf(readArticleNodes(host, state)) : [];
   const at = lines.findIndex((l) => 'spans' in l && splitAt(l.spans, markText));
   if (at < 0) {
     const parent = mark.parentNode;
@@ -850,7 +1028,13 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
     tail.spans = [...last.spans, ...tail.spans];
     caret = { line: tail, offset: spansLength(last.spans) };
   } else caret = { line: last, offset: 'spans' in last ? spansLength(last.spans) : 0 };
-  const out: PasteLine[] = [...lines.slice(0, at), ...(spansWords(head.spans) ? [head] : []), ...middle, ...(spansWords(tail.spans) ? [tail] : []), ...lines.slice(at + 1)];
+  const out: PasteLine[] = [
+    ...lines.slice(0, at),
+    ...(spansWords(head.spans) ? [head] : []),
+    ...middle,
+    ...(spansWords(tail.spans) ? [tail] : []),
+    ...lines.slice(at + 1)
+  ];
 
   // Drawn as the writer draws its text, items of the same kind side by side in one list, a deeper one inside its item.
   const drawn = doc.createDocumentFragment();
@@ -1001,7 +1185,8 @@ export function selectWords(el: HTMLElement, start: number, end: number): void {
 function wordsOf(el: Element): string {
   let out = '';
   const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) out += n.nodeType === Node.TEXT_NODE ? (n as Text).data : n.nodeName === 'BR' ? '\n' : '';
+  for (let n = walker.nextNode(); n; n = walker.nextNode())
+    out += n.nodeType === Node.TEXT_NODE ? (n as Text).data : n.nodeName === 'BR' ? '\n' : '';
   return out;
 }
 
@@ -1010,7 +1195,10 @@ function wordsOf(el: Element): string {
  * the first paragraph or list item that holds them (the text moved since it was saved: typed here, or a blank line
  * the save left out). The paragraph or item selected in, or null when the words are no longer in the text.
  */
-export function revealWords(root: HTMLElement, at: { block: number; item?: number; start: number; end: number; words: string }): HTMLElement | null {
+export function revealWords(
+  root: HTMLElement,
+  at: { block: number; item?: number; start: number; end: number; words: string }
+): HTMLElement | null {
   const runs = textRuns(root);
   const hinted = runs.find((r) => r.block === at.block && r.item === at.item)?.el;
   if (hinted && wordsOf(hinted).slice(at.start, at.end) === at.words) {
@@ -1037,9 +1225,11 @@ function textRuns(root: HTMLElement): Array<{ block: number; item?: number; el: 
   const out: Array<{ block: number; item?: number; el: HTMLElement }> = [];
   let block = -1;
   const has = (el: Element) => !!wordsOf(el).trim();
-  const ownWords = (li: Element) => [...li.childNodes].some((c) => !(c instanceof Element && listKind(c)) && !!(c.textContent ?? '').trim());
+  const ownWords = (li: Element) =>
+    [...li.childNodes].some((c) => !(c instanceof Element && listKind(c)) && !!(c.textContent ?? '').trim());
   // A list the text keeps: one with an item that has words, or holds such a list.
-  const keeps = (l: Element): boolean => [...l.children].some((li) => li.tagName === 'LI' && (ownWords(li) || [...li.children].some((c) => !!listKind(c) && keeps(c))));
+  const keeps = (l: Element): boolean =>
+    [...l.children].some((li) => li.tagName === 'LI' && (ownWords(li) || [...li.children].some((c) => !!listKind(c) && keeps(c))));
   const list = (el: Element) => {
     // A list block counts only once it keeps an item (a list of empty items is not kept).
     let opened = false;
@@ -1134,7 +1324,8 @@ export function insertFigure(root: HTMLElement, at: HTMLElement | null, fig: HTM
 export type ArticleBlockTag = 'p' | 'h2' | 'h3' | 'h4' | 'blockquote' | 'pre';
 export type ArticleListKind = 'ul' | 'ol' | 'check';
 
-const listKind = (el: Element): ArticleListKind | null => (el.tagName === 'OL' ? 'ol' : el.tagName === 'UL' ? (el.classList.contains(CHECK_CLASS) ? 'check' : 'ul') : null);
+const listKind = (el: Element): ArticleListKind | null =>
+  el.tagName === 'OL' ? 'ol' : el.tagName === 'UL' ? (el.classList.contains(CHECK_CLASS) ? 'check' : 'ul') : null;
 
 function newList(doc: Document, kind: ArticleListKind): HTMLElement {
   const list = doc.createElement(kind === 'ol' ? 'ol' : 'ul');
@@ -1266,7 +1457,8 @@ function keepingCaret(from: Element, move: () => HTMLElement): HTMLElement {
   // Code started or left at the caret goes along with it: the block changing under it (a heading now) is no move.
   const carried = pendingCode && pendingCode.node === node && pendingCode.offset === at ? pendingCode : null;
   const to = move();
-  if (sel && node && node !== from && node.isConnected && to.contains(node)) sel.collapse(node, Math.min(at, node.nodeType === Node.TEXT_NODE ? (node as Text).length : node.childNodes.length));
+  if (sel && node && node !== from && node.isConnected && to.contains(node))
+    sel.collapse(node, Math.min(at, node.nodeType === Node.TEXT_NODE ? (node as Text).length : node.childNodes.length));
   else caretAtChar(to, offset);
   if (carried && pendingCode === carried && sel?.anchorNode) {
     carried.node = sel.anchorNode;
@@ -1553,10 +1745,21 @@ export function codeEnter(root: HTMLElement): (() => boolean) | null {
 export function enterShortcut(root: HTMLElement): (() => boolean) | null {
   const block = blockAtCaret(root);
   const sel = root.ownerDocument.getSelection();
-  if (!block || block.tagName !== 'P' || block.querySelector('img, br:not(:last-child)') || !sel?.isCollapsed || caretOffset(block) !== (block.textContent ?? '').length) return null;
+  if (
+    !block ||
+    block.tagName !== 'P' ||
+    block.querySelector('img, br:not(:last-child)') ||
+    !sel?.isCollapsed ||
+    caretOffset(block) !== (block.textContent ?? '').length
+  )
+    return null;
   const words = (block.textContent ?? '').trim();
   // A language's name may follow the backticks ("```js"), never other words.
-  const to = /^-{3,}$/.test(words) ? root.ownerDocument.createElement('hr') : /^`{3,} ?[\w+#.-]*$/.test(words) ? preElement('', fenceLang(words), root.ownerDocument) : null;
+  const to = /^-{3,}$/.test(words)
+    ? root.ownerDocument.createElement('hr')
+    : /^`{3,} ?[\w+#.-]*$/.test(words)
+      ? preElement('', fenceLang(words), root.ownerDocument)
+      : null;
   if (!to) return null;
   return () => {
     block.replaceWith(to);
@@ -1626,7 +1829,16 @@ function livePending(root: HTMLElement): PendingCode | null {
   if (!p || p.root !== root) return null;
   const sel = root.ownerDocument.getSelection();
   // A block of code holds its text as written: code started before it became one is forgotten.
-  if (sel?.rangeCount && sel.isCollapsed && sel.anchorNode === p.node && sel.anchorOffset === p.offset && root.contains(p.node) && (!p.code || root.contains(p.code)) && !caretPre(root)) return p;
+  if (
+    sel?.rangeCount &&
+    sel.isCollapsed &&
+    sel.anchorNode === p.node &&
+    sel.anchorOffset === p.offset &&
+    root.contains(p.node) &&
+    (!p.code || root.contains(p.code)) &&
+    !caretPre(root)
+  )
+    return p;
   pendingCode = null;
   return null;
 }
@@ -1767,7 +1979,8 @@ function typePending(root: HTMLElement, p: PendingCode, data: string): void {
     range.insertNode(code);
     // An empty line's placeholder goes once it holds words.
     const next = code.nextSibling;
-    if (next?.nodeName === 'BR' && !next.nextSibling && code.parentElement && !code.parentElement.textContent?.replace(words, '')) next.remove();
+    if (next?.nodeName === 'BR' && !next.nextSibling && code.parentElement && !code.parentElement.textContent?.replace(words, ''))
+      next.remove();
     return caretAfter(text);
   }
   const side = p.before ? p.code.previousSibling : p.code.nextSibling;

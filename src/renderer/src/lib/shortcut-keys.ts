@@ -50,7 +50,10 @@ export function composerKeyHint(platform: string, sendOnEnter: boolean, submits:
  * What a key press while recording does: nothing yet (a modifier on its own), cancel (Escape, or Tab, which moves
  * on), refuse with the reason, or the binding to save.
  */
-export function recordedPress(k: ShortcutChord, platform: string): { kind: 'wait' } | { kind: 'cancel' } | { kind: 'refuse'; problem: string } | { kind: 'record'; binding: string } {
+export function recordedPress(
+  k: ShortcutChord,
+  platform: string
+): { kind: 'wait' } | { kind: 'cancel' } | { kind: 'refuse'; problem: string } | { kind: 'record'; binding: string } {
   const plain = !k.meta && !k.ctrl && !k.alt;
   if (plain && (k.key === 'Escape' || k.key === 'Tab')) return { kind: 'cancel' };
   const r = recordShortcut(k, platform === 'darwin');

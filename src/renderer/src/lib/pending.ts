@@ -120,7 +120,8 @@ export const savesInFlight = () => inflight.size;
  * that field away (replacing the list it is in) waits for the author to correct or discard it. Null when none does.
  */
 export function refusedWithin(root: object): { message: string; field: Refocusable } | null {
-  for (const [key, kept] of retained) if (drafts.has(key) && kept.field?.isConnected && kept.field.inside?.(root)) return { message: kept.message, field: kept.field };
+  for (const [key, kept] of retained)
+    if (drafts.has(key) && kept.field?.isConnected && kept.field.inside?.(root)) return { message: kept.message, field: kept.field };
   return null;
 }
 /** Resolves once every change on its way into the project now has landed or failed. */
@@ -317,7 +318,12 @@ async function until(cond: () => boolean, ms: number, wait: SettleDeps['wait']):
 /** Commit every draft and wait for every change to land, collecting what could not be saved. */
 export async function settle(deps: SettleDeps): Promise<Settled> {
   // A settle already running (Save just before Close) may have heard of a refusal this one must answer too.
-  const s: Active = { leaving: !!deps.leaving, problems: [...new Set(active.flatMap((a) => a.problems))], explained: new Set(active.flatMap((a) => [...a.explained])), refused: active.find((a) => a.refused)?.refused ?? null };
+  const s: Active = {
+    leaving: !!deps.leaving,
+    problems: [...new Set(active.flatMap((a) => a.problems))],
+    explained: new Set(active.flatMap((a) => [...a.explained])),
+    refused: active.find((a) => a.refused)?.refused ?? null
+  };
   active.push(s);
   let finished = false;
   const finish = () => {
@@ -344,7 +350,12 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
     else if (barrier) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), deps.barrierTimeoutMs ?? 10000)));
-      const saved = await Promise.race([Promise.resolve().then(barrier).catch(() => false), late]);
+      const saved = await Promise.race([
+        Promise.resolve()
+          .then(barrier)
+          .catch(() => false),
+        late
+      ]);
       clearTimeout(timer);
       unconfirmed = saved === null ? 'A change is still being saved.' : saved ? null : 'A change could not be confirmed as saved.';
     }
@@ -373,7 +384,10 @@ export async function settle(deps: SettleDeps): Promise<Settled> {
  * (`settled`, as an explicit save does), so what it reads holds what is on screen: an export started while a canvas edit
  * or a field is still open includes it. When something could not be saved, `start` never runs and the reasons come back.
  */
-export async function afterEditsSettle<T>(settled: () => Promise<Settled>, start: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; problems: string[] }> {
+export async function afterEditsSettle<T>(
+  settled: () => Promise<Settled>,
+  start: () => Promise<T>
+): Promise<{ ok: true; value: T } | { ok: false; problems: string[] }> {
   const { problems, finish } = await settled();
   finish();
   if (problems.length) return { ok: false, problems };

@@ -14,7 +14,16 @@ import { CopyText } from '../components/CopyText';
 export function agentsScope(site: SiteDoc): string {
   const s = agentDiscovery(site);
   // Named while one or two are on, so the closed heading says which; counted past that.
-  const on = ([[s.llmsTxt, 'Page index'], [s.llmsFull, 'Full text'], [s.markdownMirrors, 'Page copies'], [webMcpOn(site), 'WebMCP']] as const).filter(([v]) => v).map(([, name]) => name);
+  const on = (
+    [
+      [s.llmsTxt, 'Page index'],
+      [s.llmsFull, 'Full text'],
+      [s.markdownMirrors, 'Page copies'],
+      [webMcpOn(site), 'WebMCP']
+    ] as const
+  )
+    .filter(([v]) => v)
+    .map(([, name]) => name);
   return !on.length ? 'All off' : on.length > 2 ? `${on.length} on` : `${on.join(' and ')} on`;
 }
 
@@ -43,7 +52,10 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
   const [showFile, setShowFile] = useState(false);
   const shown = useCallback((dirty: boolean, draft: string) => setTyped(dirty ? draft : null), []);
   // The documents it lists are worked out once per project state; typing changes only its opening.
-  const preview = useMemo(() => (settings.llmsTxt && !siteNoindex(site) ? generateLlmsTxt(state, typed === null ? undefined : { summary: typed }) : null), [state, typed, settings.llmsTxt, site]);
+  const preview = useMemo(
+    () => (settings.llmsTxt && !siteNoindex(site) ? generateLlmsTxt(state, typed === null ? undefined : { summary: typed }) : null),
+    [state, typed, settings.llmsTxt, site]
+  );
   const own = typeof site.llmsSummary === 'string' ? site.llmsSummary : '';
   const described = typeof site.description === 'string' && site.description.trim() !== '';
   // One line for what the index opens with now; how to change that is behind the field's info button.
@@ -53,7 +65,8 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
     <>
       {siteNoindex(site) && (
         <div className="field-hint" data-testid="agents-site-hidden">
-          Site visibility hides the whole site from search engines, so llms.txt, llms-full.txt and the Markdown copies aren’t written. These settings are kept for when it’s turned off.
+          Site visibility hides the whole site from search engines, so llms.txt, llms-full.txt and the Markdown copies aren’t written. These
+          settings are kept for when it’s turned off.
         </div>
       )}
       {aiBlocked && (
@@ -68,34 +81,59 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
           onChange={(v) => onChange({ llmsTxt: v })}
           label={<Named name="Page index for AI tools" tech={LLMS_TXT_FILE} />}
           infoLabel="Page index for AI tools"
-          info={settings.llmsTxt ? 'Lists the pages and posts search engines may list, each with its description.' : 'Lists the pages and posts search engines may list. Turn it on to write its summary and see the file.'}
+          info={
+            settings.llmsTxt
+              ? 'Lists the pages and posts search engines may list, each with its description.'
+              : 'Lists the pages and posts search engines may list. Turn it on to write its summary and see the file.'
+          }
         />
         {settings.llmsTxt && (
           <div className="agents-sub">
             <Field label="Index summary" hint={summaryHint}>
-              <DraftInput multiline rows={2} limit={TEXT_LIMITS.siteDescription} quietCount keep="site:llmsSummary" value={own} placeholder={described ? (site.description as string) : 'One or two sentences the index opens with'} onDirty={shown} onCommit={(v) => onChange({ llmsSummary: v })} />
+              <DraftInput
+                multiline
+                rows={2}
+                limit={TEXT_LIMITS.siteDescription}
+                quietCount
+                keep="site:llmsSummary"
+                value={own}
+                placeholder={described ? (site.description as string) : 'One or two sentences the index opens with'}
+                onDirty={shown}
+                onCommit={(v) => onChange({ llmsSummary: v })}
+              />
             </Field>
             {/* No file while Site visibility hides the site: the summary stays editable for when it is written. */}
             {preview !== null && (
-            <div className="agents-file">
-              <div className="agents-file-head">
-                <button type="button" className="disclosure-trigger agents-file-toggle" aria-expanded={showFile} aria-controls="site-llms-preview" onClick={() => setShowFile(!showFile)}>
-                  <DisclosureMark />
-                  The file as written
-                </button>
-                <CopyText text={preview} what={LLMS_TXT_FILE} className="agents-copy" />
+              <div className="agents-file">
+                <div className="agents-file-head">
+                  <button
+                    type="button"
+                    className="disclosure-trigger agents-file-toggle"
+                    aria-expanded={showFile}
+                    aria-controls="site-llms-preview"
+                    onClick={() => setShowFile(!showFile)}
+                  >
+                    <DisclosureMark />
+                    The file as written
+                  </button>
+                  <CopyText text={preview} what={LLMS_TXT_FILE} className="agents-copy" />
+                </div>
+                <div id="site-llms-preview" className="agents-file-body" hidden={!showFile}>
+                  {showFile && (
+                    <>
+                      <pre
+                        className="code-view agents-preview"
+                        tabIndex={0}
+                        aria-label={`${LLMS_TXT_FILE} as the website writes it`}
+                        data-testid="llms-txt-preview"
+                      >
+                        {preview}
+                      </pre>
+                      {!publicUrl(site) && <div className="field-hint">Relative links until the site has a public URL</div>}
+                    </>
+                  )}
+                </div>
               </div>
-              <div id="site-llms-preview" className="agents-file-body" hidden={!showFile}>
-                {showFile && (
-                  <>
-                    <pre className="code-view agents-preview" tabIndex={0} aria-label={`${LLMS_TXT_FILE} as the website writes it`} data-testid="llms-txt-preview">
-                      {preview}
-                    </pre>
-                    {!publicUrl(site) && <div className="field-hint">Relative links until the site has a public URL</div>}
-                  </>
-                )}
-              </div>
-            </div>
             )}
           </div>
         )}

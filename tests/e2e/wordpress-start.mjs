@@ -28,7 +28,9 @@ async function startFrom(file, name) {
   await form.waitFor();
   assert.match(await form.getByTestId('new-project-wordpress').innerText(), /Starts from export\.xml\./);
   assert.equal(await form.getByLabel('Project name').inputValue(), 'Riverside Bakery', 'the site’s own name is suggested');
-  await eventually(async () => assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder'));
+  await eventually(async () =>
+    assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
+  );
   await form.getByLabel('Project name').fill(name);
   const samples = form.getByRole('switch', { name: 'Include sample images' });
   if ((await samples.count()) && (await samples.getAttribute('aria-checked')) === 'true') await samples.click();
@@ -41,7 +43,12 @@ const notes = join(WORK, 'notes.txt');
 writeFileSync(notes, 'Opening hours: 8 till 4.');
 await answerChoosers(app, [{ dialog: 'open', selection: 'file', paths: [notes] }]);
 await entry.click();
-await eventually(async () => assert.match(await win.locator('.toast.error').last().innerText(), /“notes\.txt” looks like a file of plain text\..*Tools → Export in WordPress/));
+await eventually(async () =>
+  assert.match(
+    await win.locator('.toast.error').last().innerText(),
+    /“notes\.txt” looks like a file of plain text\..*Tools → Export in WordPress/
+  )
+);
 assert.equal(await form.count(), 0, 'New project is not offered');
 assert.equal(await win.locator('.welcome').count(), 1);
 
@@ -73,8 +80,14 @@ await win.locator('.modal').getByRole('button', { name: 'Close' }).last().click(
 await win.locator('.modal').waitFor({ state: 'detached' });
 await eventually(async () => {
   const s = (await snapshot()).state;
-  const slugs = Object.values(s.collections.posts?.entries ?? {}).map((e) => e.slug).sort();
-  assert.deepEqual(slugs.filter((x) => ['spring-menu', 'summer-plans', 'winter-workshop'].includes(x)), ['spring-menu', 'summer-plans', 'winter-workshop'], `the export’s posts are in Posts: ${slugs}`);
+  const slugs = Object.values(s.collections.posts?.entries ?? {})
+    .map((e) => e.slug)
+    .sort();
+  assert.deepEqual(
+    slugs.filter((x) => ['spring-menu', 'summer-plans', 'winter-workshop'].includes(x)),
+    ['spring-menu', 'summer-plans', 'winter-workshop'],
+    `the export’s posts are in Posts: ${slugs}`
+  );
   const titles = s.site.pageOrder.map((id) => s.pages[id].title);
   assert.ok(titles.includes('About us'), `the export’s page is a page of the site: ${titles}`);
 });

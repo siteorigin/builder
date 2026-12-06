@@ -8,7 +8,8 @@
  */
 
 /** The types of resource the website's Storefront requests name by ID. */
-export type ShopifyGidType = 'Product' | 'ProductVariant' | 'Collection' | 'Cart' | 'CartLine' | 'ProductImage' | 'MediaImage' | 'Page' | 'Article';
+export type ShopifyGidType =
+  'Product' | 'ProductVariant' | 'Collection' | 'Cart' | 'CartLine' | 'ProductImage' | 'MediaImage' | 'Page' | 'Article';
 
 const GID = /^gid:\/\/shopify\/([A-Za-z][A-Za-z0-9]{0,63})\/([^\s/][^\s]*)$/;
 const MAX_GID = 1024;

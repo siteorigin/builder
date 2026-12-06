@@ -49,7 +49,11 @@ async function shot(state, texts, { themes = THEMES, window: whole = false } = {
     await pause(350);
     if (!(await modal.isVisible())) throw new Error(`state "${state}" (${theme}): no dialog is open; refusing to write`);
     for (const text of [].concat(texts)) {
-      const visible = await modal.getByText(text).first().isVisible().catch(() => false);
+      const visible = await modal
+        .getByText(text)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${text}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -123,7 +127,10 @@ async function openProperties(name) {
 }
 
 // ---- A populated project ----
-const created = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+const created = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 if (!created.ok) throw new Error(`project creation failed: ${created.message}`);
 await win.waitForSelector('.editor');
 const frame = win.frameLocator('.frame-box iframe');
@@ -142,20 +149,38 @@ const homeId = st.site.homePageId;
 const home = { kind: 'page', id: homeId };
 const heroNode = st.pages[homeId].nodes[st.pages[homeId].rootIds[0]];
 const heroName = heroNode.kind === 'instance' ? st.components[heroNode.definitionId]?.name : undefined;
-if (!heroName || st.components[heroNode.definitionId].owner !== 'theme') throw new Error('the starter home page does not open with a theme component');
+if (!heroName || st.components[heroNode.definitionId].owner !== 'theme')
+  throw new Error('the starter home page does not open with a theme component');
 
 async function stack(heading) {
   const [{ nodeId }] = await apply([{ type: 'node.insert', owner: home, parentId: null, primitive: 'stack' }], 'Insert stack');
   await apply([{ type: 'node.insert', owner: home, parentId: nodeId, primitive: 'heading', text: heading }], 'Insert heading');
-  await apply([{ type: 'node.insert', owner: home, parentId: nodeId, primitive: 'paragraph', text: 'Stand 14, north hall. Open every day of the fair.' }], 'Insert paragraph');
+  await apply(
+    [
+      {
+        type: 'node.insert',
+        owner: home,
+        parentId: nodeId,
+        primitive: 'paragraph',
+        text: 'Stand 14, north hall. Open every day of the fair.'
+      }
+    ],
+    'Insert paragraph'
+  );
   return nodeId;
 }
 const cardStack = await stack('Exhibitor');
-const [{ nodeId: cardId }] = await apply([{ type: 'component.createFromNode', owner: home, nodeId: cardStack, name: 'Exhibitor card' }], 'Create component');
+const [{ nodeId: cardId }] = await apply(
+  [{ type: 'component.createFromNode', owner: home, nodeId: cardStack, name: 'Exhibitor card' }],
+  'Create component'
+);
 const soloStack = await stack('Opening hours');
 await apply([{ type: 'component.createFromNode', owner: home, nodeId: soloStack, name: 'Opening hours banner' }], 'Create component');
 const spareStack = await stack('Spare layout');
-const [{ nodeId: spareId }] = await apply([{ type: 'component.createFromNode', owner: home, nodeId: spareStack, name: 'Retired price strip' }], 'Create component');
+const [{ nodeId: spareId }] = await apply(
+  [{ type: 'component.createFromNode', owner: home, nodeId: spareStack, name: 'Retired price strip' }],
+  'Create component'
+);
 st = await snapshot();
 const cardDef = st.pages[homeId].nodes[cardId].definitionId;
 const spareDef = st.pages[homeId].nodes[spareId].definitionId;
@@ -166,7 +191,8 @@ await stack('Feature highlight');
 // The card is placed across several pages, one with a long title.
 await apply([{ type: 'page.create', title: 'Spring exhibitors and visiting makers programme', route: '/spring-exhibitors/' }], 'Add page');
 st = await snapshot();
-for (const id of st.site.pageOrder.filter((p) => p !== homeId).slice(0, 5)) await apply([{ type: 'node.insert', owner: { kind: 'page', id }, parentId: null, definitionId: cardDef }], 'Place card');
+for (const id of st.site.pageOrder.filter((p) => p !== homeId).slice(0, 5))
+  await apply([{ type: 'node.insert', owner: { kind: 'page', id }, parentId: null, definitionId: cardDef }], 'Place card');
 await apply([{ type: 'node.insert', owner: home, parentId: null, definitionId: cardDef }], 'Place card again');
 
 // A code component with one property of every type.
@@ -177,25 +203,47 @@ const ALL_TYPES = {
   body: { type: 'richtext', label: 'Body text', default: 'A short paragraph about the studio.' },
   columns: { type: 'number', label: 'Columns', default: 3, min: 1, max: 6 },
   showBadge: { type: 'boolean', label: 'Show badge', default: true },
-  tone: { type: 'enum', label: 'Tone', default: 'calm', options: [{ value: 'calm', label: 'Calm' }, { value: 'bold', label: 'Bold' }, { value: 'tide', label: 'Tide' }] },
+  tone: {
+    type: 'enum',
+    label: 'Tone',
+    default: 'calm',
+    options: [
+      { value: 'calm', label: 'Calm' },
+      { value: 'bold', label: 'Bold' },
+      { value: 'tide', label: 'Tide' }
+    ]
+  },
   button: { type: 'link', label: 'Button link' },
   photo: { type: 'image', label: 'Photo' },
   badge: { type: 'icon', label: 'Badge icon', default: 'star' },
-  speakers: { type: 'list', label: 'Speakers', itemLabel: 'Speaker', max: 12, fields: { name: { type: 'string', label: 'Name', default: '' }, role: { type: 'string', label: 'Role', default: '' } } },
+  speakers: {
+    type: 'list',
+    label: 'Speakers',
+    itemLabel: 'Speaker',
+    max: 12,
+    fields: { name: { type: 'string', label: 'Name', default: '' }, role: { type: 'string', label: 'Role', default: '' } }
+  },
   prices: { type: 'table', label: 'Price table', default: { columns: ['Ticket', 'Price'], rows: [['Day', '£12']] } }
 };
-const [{ definitionId: codeDef }] = await apply([{ type: 'component.createCode', name: 'Event programme', source: SOURCE, properties: ALL_TYPES }], 'Create code component');
+const [{ definitionId: codeDef }] = await apply(
+  [{ type: 'component.createCode', name: 'Event programme', source: SOURCE, properties: ALL_TYPES }],
+  'Create code component'
+);
 await apply([{ type: 'node.insert', owner: home, parentId: null, definitionId: codeDef }], 'Place code component');
 await pause(1500);
 
 // ---- Create component ----
 await select(/^Stack/);
-await inspector.getByRole('button', { name: /^More actions for/ }).first().click();
+await inspector
+  .getByRole('button', { name: /^More actions for/ })
+  .first()
+  .click();
 await win.getByRole('menuitem', { name: /^Create component/ }).click();
 await modal.waitFor();
 // The name field holds focus once the menu that opened the dialog has closed.
 await pause(300);
-if (!(await modal.getByLabel('Component name').evaluate((el) => el === document.activeElement))) throw new Error('Create component did not keep focus on its name field; refusing to write');
+if (!(await modal.getByLabel('Component name').evaluate((el) => el === document.activeElement)))
+  throw new Error('Create component did not keep focus on its name field; refusing to write');
 await shot('create-empty', ['Component name']);
 await shot('create-in-context', ['Component name'], { themes: ['light'], window: true });
 await modal.getByLabel('Component name').fill('Feature highlight');
@@ -210,7 +258,11 @@ await openRename('Exhibitor card');
 await modal.getByLabel('Description').fill('Used for every stand on the fair pages');
 await shot('rename-rest', ['Component name', 'Description']);
 await modal.getByLabel('Component name').fill('Exhibitor card with a very long name for the spring fair page');
-await modal.getByLabel('Description').fill('A long description of what this version is for, written by someone who wants to explain exactly where it belongs, which pages should use it, and how it differs from the other exhibitor cards in the library so that nobody picks the wrong one by accident.');
+await modal
+  .getByLabel('Description')
+  .fill(
+    'A long description of what this version is for, written by someone who wants to explain exactly where it belongs, which pages should use it, and how it differs from the other exhibitor cards in the library so that nobody picks the wrong one by accident.'
+  );
 await shot('rename-long', ['Component name']);
 await closeModal();
 
@@ -317,7 +369,10 @@ const second = modal.getByLabel('intro name');
 await second.fill('body');
 await second.press('Enter');
 await pause(200);
-await modal.getByText(/camelCase/).first().waitFor();
+await modal
+  .getByText(/camelCase/)
+  .first()
+  .waitFor();
 if (await modal.getByRole('button', { name: 'Save' }).isEnabled()) throw new Error('Save is offered with refused names; refusing to write');
 await shot('properties-error', ['camelCase']);
 await closeModal();

@@ -42,7 +42,7 @@ const ENTRY = [
   '  openContentMatch(match.field);',
   '};',
   // The host's project changing while the guest types, as a live session sends it.
-  "window.hostChanged = (state, revision) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision } }));",
+  'window.hostChanged = (state, revision) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision } }));',
   'window.held = () => useStore.getState().heldEdits.map((h) => ({ phase: h.phase, label: h.label }));',
   // The edits the editor sends, and an answer that changes nothing.
   'window.sent = [];',
@@ -64,13 +64,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'copy-inspector',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -84,10 +89,21 @@ async function bundle(): Promise<string> {
 /** The business starter with a paragraph of the page's own on top, and its Split hero showing a library picture. */
 function project() {
   const s0 = createStarterState('business', 'Test Studio', false);
-  s0.assets.assets.pic1 = { id: 'pic1', name: 'Studio', file: 'static/assets/pic1.png', mime: 'image/png', bytes: 1, hash: 'pic1', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
+  s0.assets.assets.pic1 = {
+    id: 'pic1',
+    name: 'Studio',
+    file: 'static/assets/pic1.png',
+    mime: 'image/png',
+    bytes: 1,
+    hash: 'pic1',
+    kind: 'image',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  };
   const home = s0.site.homePageId;
   const owner = { kind: 'page' as const, id: home };
-  const hero = s0.pages[home].rootIds.find((id) => s0.components[(s0.pages[home].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split')!;
+  const hero = s0.pages[home].rootIds.find(
+    (id) => s0.components[(s0.pages[home].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split'
+  )!;
   const picture = 'pic1';
   const r = applyOperations(s0, [
     { type: 'node.insert', owner, parentId: null, index: 0, primitive: 'paragraph', text: 'Opening hours vary.' },
@@ -97,29 +113,58 @@ function project() {
     { type: 'node.insert', owner, parentId: null, componentId: 'faq.list' }
   ]);
   const rich = r.results[2].nodeId as string;
-  let state: ProjectState = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://example.com/faq).' }]).state;
+  let state: ProjectState = applyOperations(r.state, [
+    { type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Call us or [read the FAQ](https://example.com/faq).' }
+  ]).state;
   // A design of the project's own that passes its table, shown in full and offered to Copy Editors, to Foundation's Table block (#3458).
   const step = (ops: EditOperation[]) => {
     const done = applyOperations(state, ops);
     state = done.state;
     return done.results;
   };
-  const { definitionId: design, rootNodeId } = step([{ type: 'component.create', name: 'Hours' }])[0] as { definitionId: string; rootNodeId: string };
+  const { definitionId: design, rootNodeId } = step([{ type: 'component.create', name: 'Hours' }])[0] as {
+    definitionId: string;
+    rootNodeId: string;
+  };
   const comp = { kind: 'component' as const, id: design };
   const hours = {
-    columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_open', label: 'Opens', align: 'end' as const }],
+    columns: [
+      { id: 'col_day', label: 'Day' },
+      { id: 'col_open', label: 'Opens', align: 'end' as const }
+    ],
     rows: [
       { id: 'row_mon', cells: { col_day: [{ text: 'Monday' }], col_open: [{ text: '9am' }] } },
-      { id: 'row_sat', cells: { col_day: [{ text: 'Saturday' }], col_open: [{ text: 'Call to ' }, { text: 'book', link: { type: 'url' as const, target: 'https://example.com/book' } }] } }
+      {
+        id: 'row_sat',
+        cells: {
+          col_day: [{ text: 'Saturday' }],
+          col_open: [{ text: 'Call to ' }, { text: 'book', link: { type: 'url' as const, target: 'https://example.com/book' } }]
+        }
+      }
     ]
   };
   const block = step([
-    { type: 'component.setPropSchema', definitionId: design, prop: 'hours', schema: { type: 'table', label: 'Hours', default: hours, copyEditable: true, published: true } },
+    {
+      type: 'component.setPropSchema',
+      definitionId: design,
+      prop: 'hours',
+      schema: { type: 'table', label: 'Hours', default: hours, copyEditable: true, published: true }
+    },
     { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table' }
   ])[1].nodeId as string;
   step([{ type: 'node.setBinding', owner: comp, nodeId: block, field: 'prop', prop: 'table', binding: { $prop: 'hours' } }]);
   const table = step([{ type: 'node.insert', owner, parentId: null, definitionId: design }])[0].nodeId as string;
-  return { state, home, hero, paragraph: r.results[0].nodeId as string, rich, bare: r.results[3].nodeId as string, faq: r.results[4].nodeId as string, table, design };
+  return {
+    state,
+    home,
+    hero,
+    paragraph: r.results[0].nodeId as string,
+    rich,
+    bare: r.results[3].nodeId as string,
+    faq: r.results[4].nodeId as string,
+    table,
+    design
+  };
 }
 
 describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { timeout: 30_000 }, () => {
@@ -130,7 +175,12 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
   let errors: string[];
   const { state, home, hero, paragraph, rich, bare, faq, table, design } = project();
   const grant = { props: copyEditableProps(state), paused: false };
-  const at = (nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({ owner: { kind: 'page', id: home }, instancePath: [], nodeId, ...extra });
+  const at = (nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({
+    owner: { kind: 'page', id: home },
+    instancePath: [],
+    nodeId,
+    ...extra
+  });
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -148,7 +198,10 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -160,8 +213,32 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
 
   /** Show the Inspector to a copy editor with `selection` selected, and read its panel. */
   const show = async (selection: ElementRef | null, paused = false) => {
-    const snapshot = { workspaceKey: 'remote:join-1', state, revision: 7, diagnostics: [], missingAssets: [], assetUsage: {}, conflicts: [], recoveryNotes: [], runtime: { state: 'starting' }, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: { reason: paused ? 'The host’s AI is making changes.' : 'You’re a copy editor.', canUnlock: false, copyOnly: { ...grant, paused } } };
-    await page.evaluate(([snap, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show((snap as { state: unknown }).state, { leftTab: null, selection: sel, snapshot: snap }), [snapshot, selection] as const);
+    const snapshot = {
+      workspaceKey: 'remote:join-1',
+      state,
+      revision: 7,
+      diagnostics: [],
+      missingAssets: [],
+      assetUsage: {},
+      conflicts: [],
+      recoveryNotes: [],
+      runtime: { state: 'starting' },
+      history: { canUndo: false, canRedo: false, entries: [] },
+      readOnly: {
+        reason: paused ? 'The host’s AI is making changes.' : 'You’re a copy editor.',
+        canUnlock: false,
+        copyOnly: { ...grant, paused }
+      }
+    };
+    await page.evaluate(
+      ([snap, sel]) =>
+        (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show((snap as { state: unknown }).state, {
+          leftTab: null,
+          selection: sel,
+          snapshot: snap
+        }),
+      [snapshot, selection] as const
+    );
     const panel = page.locator('#dock-panel-inspect');
     await panel.locator('.panel-body').first().waitFor();
     return panel;
@@ -196,7 +273,9 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
   it('shows the placement’s copy for a part picked inside it, and a page’s own text by its words', async () => {
     const def = state.components[(state.pages[home].nodes[hero] as InstanceNode).definitionId];
     const part = Object.keys(def.parts).find((p) => p !== 'root') ?? 'root';
-    expect(await (await show(at(def.parts[part].nodeId, { instancePath: [hero], partId: part }))).getByLabel('Heading', { exact: true }).count()).toBe(1);
+    expect(
+      await (await show(at(def.parts[part].nodeId, { instancePath: [hero], partId: part }))).getByLabel('Heading', { exact: true }).count()
+    ).toBe(1);
     const panel = await show(at(paragraph));
     expect(await panel.getByLabel('Text', { exact: true }).inputValue()).toBe('Opening hours vary.');
     expect(await panel.innerText()).not.toContain('Style');
@@ -207,7 +286,8 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     const text = await panel.innerText();
     expect(text).toMatch(/Search & sharing/);
     expect(text).toMatch(/Select text or a section on the page to change its words and pictures/);
-    for (const label of ['Search title', 'Description']) expect(await panel.getByLabel(label, { exact: true }).getAttribute('readonly'), label).toBeNull();
+    for (const label of ['Search title', 'Description'])
+      expect(await panel.getByLabel(label, { exact: true }).getAttribute('readonly'), label).toBeNull();
     // Whether search engines list it, its canonical address and its sharing image stay the host's.
     expect(await panel.getByRole('switch', { name: 'Hide from search engines' }).isDisabled()).toBe(true);
     expect(await panel.getByRole('switch', { name: 'Hide from site search' }).isDisabled()).toBe(true);
@@ -219,14 +299,18 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
   it('says what a copy editor can do with nothing selected, and that the rest is the host’s', async () => {
     expect(await (await show(null)).innerText()).toMatch(/Select text or a section on the page to change its words and pictures/);
     const header = state.site.shell.header.rootIds[0];
-    expect(await (await show({ owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: header })).innerText()).toMatch(/Only the host can change this/);
+    expect(await (await show({ owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: header })).innerText()).toMatch(
+      /Only the host can change this/
+    );
   });
 
   it('rewords rich text with bold, italic and lists, never its links, headings or quotes (#2191)', async () => {
     const panel = await show(at(rich));
     const tools = panel.getByRole('toolbar', { name: 'Text formatting' });
-    for (const offered of ['Bold', 'Italic', 'Bulleted list', 'Numbered list']) expect(await tools.getByRole('button', { name: offered }).count(), offered).toBe(1);
-    for (const gone of [/link/i, /heading/i, /quote/i]) expect(await tools.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
+    for (const offered of ['Bold', 'Italic', 'Bulleted list', 'Numbered list'])
+      expect(await tools.getByRole('button', { name: offered }).count(), offered).toBe(1);
+    for (const gone of [/link/i, /heading/i, /quote/i])
+      expect(await tools.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
   });
 
   it('rewords each item of a section’s list, in order, but never adds, removes or moves one (#2191)', async () => {
@@ -238,12 +322,25 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     for (const item of items) {
       const row = panel.locator(`[data-field="items"] #list-item-${item.id}`);
       // Foundation's FAQ rows are any heading that opens to formatted text, so the question's field is its Heading.
-      expect(await row.locator('[data-field="question"]').getByLabel(/^Heading/).inputValue()).toBe(item.question);
+      expect(
+        await row
+          .locator('[data-field="question"]')
+          .getByLabel(/^Heading/)
+          .inputValue()
+      ).toBe(item.question);
       expect(await row.locator('[data-field="answer"]').count()).toBe(1);
     }
     // Each answer is rich text, whose own formatting toolbar rewords a list inside it (#2191): none of its buttons adds,
     // removes or moves one of the section's items, and nothing else in the panel does either.
-    const sectionButtons = (name: RegExp) => panel.getByRole('button', { name }).evaluateAll((els) => els.filter((e) => !(e as unknown as { closest: (selector: string) => unknown }).closest('[role="toolbar"][aria-label="Text formatting"]')).length);
+    const sectionButtons = (name: RegExp) =>
+      panel
+        .getByRole('button', { name })
+        .evaluateAll(
+          (els) =>
+            els.filter(
+              (e) => !(e as unknown as { closest: (selector: string) => unknown }).closest('[role="toolbar"][aria-label="Text formatting"]')
+            ).length
+        );
     for (const gone of [/^Add/, /^Remove/, /Move/, /Duplicate/]) expect(await sectionButtons(gone), gone.source).toBe(0);
   });
 
@@ -261,38 +358,61 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     expect(await editor.count()).toBe(1);
     expect(await editor.innerText()).toContain('Only the host can add, remove, move or align its rows and columns.');
     // The table's shape is the host's: nothing adds, imports, moves, removes or aligns a row or column.
-    for (const gone of [/^Add row/, /^Import/, /^Add column/, /^Remove/, /^Move/, /^Duplicate/]) expect(await editor.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
+    for (const gone of [/^Add row/, /^Import/, /^Add column/, /^Remove/, /^Move/, /^Duplicate/])
+      expect(await editor.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
     expect(await editor.getByRole('combobox').count()).toBe(0);
     // A column's name is typed in place, and sent as that one column's new name.
     const name = editor.getByLabel('Column 2 name');
     expect(await name.inputValue()).toBe('Opens');
     await name.fill('Doors open');
     await name.blur();
-    const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<{ batch: { operations: unknown[] }; opts?: { label?: string } }> }).sent);
+    const sent = () =>
+      page.evaluate(() => (globalThis as unknown as { sent: Array<{ batch: { operations: unknown[] }; opts?: { label?: string } }> }).sent);
     await expect.poll(async () => (await sent()).length).toBe(1);
     const owner = { kind: 'page', id: home };
-    expect((await sent())[0].batch.operations).toEqual([{ type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'renameColumn', columnId: 'col_open', value: 'Doors open' }]);
+    expect((await sent())[0].batch.operations).toEqual([
+      { type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'renameColumn', columnId: 'col_open', value: 'Doors open' }
+    ]);
     // A cell opens its row, whose fields are its words, its link's address kept as it is; and nothing else of the row.
     await editor.locator('td[data-cell="row_sat col_open"]').click();
     const row = editor.locator('[data-row="row_sat"]');
     const cell = row.locator('[data-cell-field="col_open"] textarea');
-    await expect.poll(() => cell.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus"))).toBe(true);
+    await expect.poll(() => cell.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(':focus'))).toBe(true);
     expect(await cell.inputValue()).toBe('Call to [book](https://example.com/book)');
     expect(await row.innerText()).toContain('A link keeps where it goes');
     expect(await row.getByRole('button').count()).toBe(0);
     await cell.fill('Phone or [book](https://example.com/book)');
     await cell.blur();
     await expect.poll(async () => (await sent()).length).toBe(2);
-    expect((await sent())[1].batch.operations).toEqual([{ type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'setCell', rowId: 'row_sat', columnId: 'col_open', value: 'Phone or [book](https://example.com/book)' }]);
+    expect((await sent())[1].batch.operations).toEqual([
+      {
+        type: 'instance.editTable',
+        owner,
+        nodeId: table,
+        prop: 'hours',
+        action: 'setCell',
+        rowId: 'row_sat',
+        columnId: 'col_open',
+        value: 'Phone or [book](https://example.com/book)'
+      }
+    ]);
     expect((await sent())[1].opts?.label).toMatch(/Hours/);
   });
 
   it('holds a stale cell, edited after the host changed it, and sends one typed while the host edited another (#3458)', async () => {
     const owner = { kind: 'page' as const, id: home };
-    const hostEdit = (s: ProjectState, value: string, rowId = 'row_mon'): ProjectState => applyOperations(s, [{ type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'setCell', rowId, columnId: 'col_open', value }]).state;
-    const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<{ batch: { operations: unknown[]; expectedRevision?: number } }> }).sent);
+    const hostEdit = (s: ProjectState, value: string, rowId = 'row_mon'): ProjectState =>
+      applyOperations(s, [
+        { type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'setCell', rowId, columnId: 'col_open', value }
+      ]).state;
+    const sent = () =>
+      page.evaluate(() => (globalThis as unknown as { sent: Array<{ batch: { operations: unknown[]; expectedRevision?: number } }> }).sent);
     const held = () => page.evaluate(() => (globalThis as unknown as { held: () => Array<{ phase: string }> }).held());
-    const changed = (s: ProjectState, revision: number) => page.evaluate(([st, r]) => (globalThis as unknown as { hostChanged: (a: unknown, b: number) => void }).hostChanged(st, r), [s, revision] as const);
+    const changed = (s: ProjectState, revision: number) =>
+      page.evaluate(([st, r]) => (globalThis as unknown as { hostChanged: (a: unknown, b: number) => void }).hostChanged(st, r), [
+        s,
+        revision
+      ] as const);
     const panel = await show(at(table));
     const editor = panel.locator('[data-table="hours"]');
     const cellOf = async (rowId: string) => {
@@ -315,7 +435,10 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     await changed(hostEdit(hosted, '8am'), 9);
     await saturday.blur();
     await expect.poll(async () => (await sent()).length).toBe(1);
-    expect((await sent())[0].batch).toMatchObject({ expectedRevision: 9, operations: [{ action: 'setCell', rowId: 'row_sat', columnId: 'col_open', value: 'Phone or [book](https://example.com/book)' }] });
+    expect((await sent())[0].batch).toMatchObject({
+      expectedRevision: 9,
+      operations: [{ action: 'setCell', rowId: 'row_sat', columnId: 'col_open', value: 'Phone or [book](https://example.com/book)' }]
+    });
   });
 
   it('opens a granted table’s cell and column name from Find and replace (#3458)', async () => {
@@ -323,12 +446,16 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     // A cell: the placement is selected, the cell's row opens, and its field takes focus.
     await page.evaluate(() => (globalThis as unknown as { reveal: (q: string, k: string) => void }).reveal('book', 'tableCell'));
     const cell = panel.locator('[data-table="hours"] [data-row="row_sat"] [data-cell-field="col_open"] textarea');
-    await expect.poll(() => cell.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus")).catch(() => false)).toBe(true);
+    await expect
+      .poll(() => cell.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(':focus')).catch(() => false))
+      .toBe(true);
     expect(await cell.inputValue()).toContain('book');
     // A column's name: its field in Columns takes focus.
     await page.evaluate(() => (globalThis as unknown as { reveal: (q: string, k: string) => void }).reveal('Opens', 'tableColumn'));
     const name = panel.locator('[data-table="hours"] [data-column="col_open"] textarea');
-    await expect.poll(() => name.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus")).catch(() => false)).toBe(true);
+    await expect
+      .poll(() => name.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(':focus')).catch(() => false))
+      .toBe(true);
   });
 
   it('locks its fields while editing is paused, saying why', async () => {

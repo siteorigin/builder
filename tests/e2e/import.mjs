@@ -20,8 +20,16 @@ function assertCopies(record, ext, smaller, full, what) {
   assert.deepEqual(widthsIn(record, 'webp'), [...smaller, full], `${what}: its WebP set`);
   const avif = JSON.stringify(widthsIn(record, 'avif'));
   assert.ok(avif === '[]' || avif === JSON.stringify([...smaller, full]), `${what}: its AVIF set is whole or left out (${avif})`);
-  assert.equal(record.variants.length, widthsIn(record, ext).length + widthsIn(record, 'webp').length + widthsIn(record, 'avif').length, `${what}: no copy in any other format`);
-  assert.deepEqual(record.variants.map((v) => v.width), [...record.variants.map((v) => v.width)].sort((a, b) => a - b), `${what}: narrowest first`);
+  assert.equal(
+    record.variants.length,
+    widthsIn(record, ext).length + widthsIn(record, 'webp').length + widthsIn(record, 'avif').length,
+    `${what}: no copy in any other format`
+  );
+  assert.deepEqual(
+    record.variants.map((v) => v.width),
+    [...record.variants.map((v) => v.width)].sort((a, b) => a - b),
+    `${what}: narrowest first`
+  );
 }
 
 /**
@@ -42,14 +50,18 @@ for (let i = 0; i < PHOTOS; i++) {
   if (i % 2 === 0) {
     // A 24-megapixel progressive JPEG of noise: as costly to decode as a real photo, and every one different.
     const file = join(WORK, `photo-${i}.jpg`);
-    await sharp({ create: { width: W, height: H, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).jpeg({ quality: 85, progressive: true }).toFile(file);
+    await sharp({ create: { width: W, height: H, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 } } })
+      .jpeg({ quality: 85, progressive: true })
+      .toFile(file);
     photos.push(file);
   } else {
     // A 24-megapixel PNG of smooth colour: a small file that still decodes every pixel.
     const px = Buffer.alloc(W * H * 3);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) px.set([(x * 255) / W, (y * 255) / H, i * 40], (y * W + x) * 3);
     const file = join(WORK, `picture-${i}.png`);
-    await sharp(px, { raw: { width: W, height: H, channels: 3 } }).png().toFile(file);
+    await sharp(px, { raw: { width: W, height: H, channels: 3 } })
+      .png()
+      .toFile(file);
     photos.push(file);
   }
 }
@@ -81,12 +93,21 @@ const run = await withTimeout(
     const copied = performance.now() - t0;
     done = true;
     await ask;
-    return { result, took: Math.round(took), copied: Math.round(copied), waiting: landed.filter((a) => a?.copiesPending).length, worst: Math.round(worst), answers };
+    return {
+      result,
+      took: Math.round(took),
+      copied: Math.round(copied),
+      waiting: landed.filter((a) => a?.copiesPending).length,
+      worst: Math.round(worst),
+      answers
+    };
   }, photos),
   180000,
   'importing the photos'
 );
-console.log(`imported ${PHOTOS} photos in ${run.took} ms, their copies made by ${run.copied} ms; longest wait for the main process ${run.worst} ms over ${run.answers} answers`);
+console.log(
+  `imported ${PHOTOS} photos in ${run.took} ms, their copies made by ${run.copied} ms; longest wait for the main process ${run.worst} ms over ${run.answers} answers`
+);
 assert.equal(run.result.ok, true, `the photos import: ${run.result.message}`);
 assert.equal(run.result.assetIds.length, PHOTOS, 'every photo becomes an asset');
 assert.equal(run.waiting, PHOTOS, 'the photos are in the library when the import answers, before their copies are made');
@@ -103,7 +124,11 @@ for (const id of run.result.assetIds) {
     const res = await fetch(new URL(`/${v.file.replace(/^static\//, '')}`, preview.origin), { signal: AbortSignal.timeout(30000) });
     const data = Buffer.from(await res.arrayBuffer());
     assert.equal(res.status, 200, `${v.file} is served`);
-    assert.equal(res.headers.get('content-security-policy'), 'frame-ancestors app://editor http://127.0.0.1:* http://localhost:*', `${v.file} carries the development frame policy`);
+    assert.equal(
+      res.headers.get('content-security-policy'),
+      'frame-ancestors app://editor http://127.0.0.1:* http://localhost:*',
+      `${v.file} carries the development frame policy`
+    );
     const meta = await sharp(data).metadata();
     assert.equal(meta.width, v.width, `${v.file} decodes at its width`);
     const ext = v.file.split('.').pop();
@@ -114,7 +139,16 @@ for (const id of run.result.assetIds) {
 step('#223: the Assets grid and the image picker load the small copies, not the originals');
 /** What each shown picture loaded: its file name, and the size it decoded at against the size it is displayed at. */
 const shown = (sel) =>
-  win.locator(sel).evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth).map((i) => ({ src: new URL(i.currentSrc).pathname.split('/').pop(), natural: i.naturalWidth, shown: Math.round(i.getBoundingClientRect().width), dpr: window.devicePixelRatio })));
+  win.locator(sel).evaluateAll((imgs) =>
+    imgs
+      .filter((i) => i.complete && i.naturalWidth)
+      .map((i) => ({
+        src: new URL(i.currentSrc).pathname.split('/').pop(),
+        natural: i.naturalWidth,
+        shown: Math.round(i.getBoundingClientRect().width),
+        dpr: window.devicePixelRatio
+      }))
+  );
 const checkSmall = (list, where) => {
   assert.equal(list.length, PHOTOS, `${where} shows every picture`);
   for (const p of list) {
@@ -129,18 +163,31 @@ await win.locator('.rail [aria-label="Assets"]').click();
 await eventually(async () => checkSmall(await shown('.asset-grid .asset-thumb img'), 'the Assets grid'));
 
 const home = snap.state.site.homePageId;
-const added = await win.evaluate((h) => window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: h }, parentId: null, index: 0, componentId: 'hero.split' }] }, { label: 'Add hero' }), home);
+const added = await win.evaluate(
+  (h) =>
+    window.builder.project.apply(
+      { operations: [{ type: 'node.insert', owner: { kind: 'page', id: h }, parentId: null, index: 0, componentId: 'hero.split' }] },
+      { label: 'Add hero' }
+    ),
+  home
+);
 assert.equal(added.ok, true, `the hero is added: ${added.error?.message}`);
 await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
 await openInspector(win);
-await win.getByRole('button', { name: /Choose image|Change/ }).first().click();
+await win
+  .getByRole('button', { name: /Choose image|Change/ })
+  .first()
+  .click();
 await eventually(async () => checkSmall(await shown('.insp-pick-grid img'), 'the image picker'));
 // Choosing one keeps the original: the placed asset is the record, whatever size the picker showed.
 await win.locator('.insp-pick-tile').first().click();
 await eventually(async () => {
   const nodes = JSON.stringify((await win.evaluate(() => window.builder.project.snapshot())).state.pages[home].nodes);
-  assert.ok(run.result.assetIds.some((id) => nodes.includes(id)), 'the picked image is the asset itself, not a copy');
+  assert.ok(
+    run.result.assetIds.some((id) => nodes.includes(id)),
+    'the picked image is the asset itself, not a copy'
+  );
 });
 await eventually(async () => {
   const thumb = await shown('.insp-image-thumb img');
@@ -151,7 +198,11 @@ await eventually(async () => {
 step('undo the hero and its image, so every imported picture is unused again');
 const hist = (await win.evaluate(() => window.builder.project.snapshot())).history;
 assert.equal(hist.entries[0]?.label, `Import ${PHOTOS} images`, 'the import is the first step');
-for (const e of hist.entries.slice(1).filter((x) => x.applied).reverse()) assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true, `undo ${e.label}`);
+for (const e of hist.entries
+  .slice(1)
+  .filter((x) => x.applied)
+  .reverse())
+  assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true, `undo ${e.label}`);
 const undone = await win.evaluate(() => window.builder.project.snapshot());
 assert.equal(undone.history.undoLabel, `Import ${PHOTOS} images`, 'only the import is left to undo');
 assert.ok(!run.result.assetIds.some((id) => JSON.stringify(undone.state.pages[home].nodes).includes(id)), 'no imported picture is placed');
@@ -165,9 +216,15 @@ const imported = onDisk();
 const importedBytes = diskBytes();
 const mb = (b) => `${(b / (1024 * 1024)).toFixed(1)} MB`;
 // Each photo is its original and its copies: four smaller JPEGs, a WebP set and an AVIF set (when it is the smaller).
-const recordedFiles = run.result.assetIds.flatMap((id) => [snap.state.assets.assets[id].file, ...snap.state.assets.assets[id].variants.map((v) => v.file)]).map((f) => basename(f));
+const recordedFiles = run.result.assetIds
+  .flatMap((id) => [snap.state.assets.assets[id].file, ...snap.state.assets.assets[id].variants.map((v) => v.file)])
+  .map((f) => basename(f));
 const FILES = recordedFiles.length;
-assert.deepEqual([...imported].sort(), [...recordedFiles].sort(), 'the folder holds each photo’s original and the copies its record lists, and nothing else');
+assert.deepEqual(
+  [...imported].sort(),
+  [...recordedFiles].sort(),
+  'the folder holds each photo’s original and the copies its record lists, and nothing else'
+);
 
 step('remove every unused image: the files stay, and the Assets panel says they are kept for Undo');
 await win.getByRole('button', { name: 'Assets', exact: true }).click();
@@ -184,7 +241,11 @@ assert.deepEqual(onDisk().sort(), imported.sort(), 'removing keeps every file fo
 
 step('normal removal stays undoable');
 assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true, 'undo the removal');
-assert.equal(Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).length, PHOTOS, 'undo brings every image back');
+assert.equal(
+  Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).length,
+  PHOTOS,
+  'undo brings every image back'
+);
 assert.equal((await win.evaluate(() => window.builder.project.redo())).ok, true, 'redo the removal');
 await storage.getByText('Kept for Undo').waitFor({ timeout: 15000 });
 
@@ -194,7 +255,11 @@ await storage.getByRole('button', { name: /^Free .+…$/ }).click();
 const dialog = win.getByTestId('free-space-dialog');
 await dialog.waitFor();
 await dialog.getByText('Nothing will be left to undo.').waitFor();
-assert.deepEqual(await dialog.locator('.storage-steps li').allTextContents(), [`Remove ${PHOTOS} unused images`, `Import ${PHOTOS} images`], 'the lost steps, newest first');
+assert.deepEqual(
+  await dialog.locator('.storage-steps li').allTextContents(),
+  [`Remove ${PHOTOS} unused images`, `Import ${PHOTOS} images`],
+  'the lost steps, newest first'
+);
 assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Cancel', 'the safe choice has focus');
 const { plan, refused } = await win.evaluate(async () => {
   const key = (await window.builder.project.snapshot()).workspaceKey;
@@ -209,7 +274,9 @@ await dialog.waitFor({ state: 'detached', timeout: 15000 });
 await win.locator('.toast', { hasText: 'Freed ' }).first().waitFor({ timeout: 15000 });
 assert.deepEqual(onDisk(), [], 'the removed files are deleted');
 // Saved versions can keep the storage summary visible after unused assets and their Undo steps are freed.
-await eventually(async () => assert.equal(await storage.getByRole('button', { name: /^Free / }).count(), 0, 'there is no longer anything to reclaim'));
+await eventually(async () =>
+  assert.equal(await storage.getByRole('button', { name: /^Free / }).count(), 0, 'there is no longer anything to reclaim')
+);
 assert.equal(await storage.getByText('Kept for Undo').count(), 0, 'the removed pictures are no longer kept for Undo');
 const after = await win.evaluate(() => window.builder.project.snapshot());
 assert.equal(after.history.canUndo, false, 'the steps that could bring them back are gone');
@@ -230,7 +297,9 @@ await sharp({ create: { width: 4000, height: 3000, channels: 3, noise: { type: '
   .jpeg({ quality: 90 })
   .toFile(camera);
 const plain = join(WORK, 'plain.jpg');
-await sharp({ create: { width: 800, height: 600, channels: 3, background: '#406080' } }).jpeg().toFile(plain);
+await sharp({ create: { width: 800, height: 600, channels: 3, background: '#406080' } })
+  .jpeg()
+  .toFile(plain);
 const notes = join(WORK, 'notes.unsupported');
 writeFileSync(notes, 'not a picture');
 // The native chooser answers with the next batch, and records what it offered.
@@ -257,19 +326,42 @@ await win.locator('.asset-add, .asset-drop').first().click();
 const rows = win.locator('[data-testid="import-review-row"]');
 await rows.first().waitFor({ timeout: 30000 });
 const offered = await app.evaluate(() => globalThis.offered.at(-1));
-assert.ok(offered.filters.some((f) => f.extensions.includes('heic') && f.extensions.includes('heif')), 'the chooser offers HEIC photos');
+assert.ok(
+  offered.filters.some((f) => f.extensions.includes('heic') && f.extensions.includes('heif')),
+  'the chooser offers HEIC photos'
+);
 assert.equal(await rows.count(), 3, 'the review lists the photo to convert, the large PNG and the file that can’t be added');
 // By name: a photo to convert is listed first, but one that can't be added (no converter) after what will be added.
 const heicRow = await rows.filter({ hasText: 'IMG_0042.heic' }).innerText();
 const scanRow = await rows.filter({ hasText: 'field-scan.png' }).innerText();
-if (CONVERTS) assert.match(heicRow, /IMG_0042\.heic[^]*HEIC · 1,200 × 1,600[^]*JPEG · 1,200 × 1,600/, 'the HEIC photo becomes an upright JPEG of its displayed size');
+if (CONVERTS)
+  assert.match(
+    heicRow,
+    /IMG_0042\.heic[^]*HEIC · 1,200 × 1,600[^]*JPEG · 1,200 × 1,600/,
+    'the HEIC photo becomes an upright JPEG of its displayed size'
+  );
 else assert.match(heicRow, /Can’t be added: it is a HEIC photo[^]*JPEG/, 'without a converter the review says what to do instead');
-assert.match(scanRow, /field-scan\.png[^]*PNG · 3,000 × 2,000[^]*web-sized copy instead: JPEG · 2,560 × 1,707/, 'the large PNG is offered a web-sized JPEG');
-assert.ok(await rows.filter({ hasText: 'field-scan.png' }).locator('input[type="checkbox"]').isChecked(), 'the web-sized copy is chosen by default');
+assert.match(
+  scanRow,
+  /field-scan\.png[^]*PNG · 3,000 × 2,000[^]*web-sized copy instead: JPEG · 2,560 × 1,707/,
+  'the large PNG is offered a web-sized JPEG'
+);
+assert.ok(
+  await rows.filter({ hasText: 'field-scan.png' }).locator('input[type="checkbox"]').isChecked(),
+  'the web-sized copy is chosen by default'
+);
 assert.match(await win.locator('.import-review-rest').innerText(), /One other file is added as it is/);
-assert.match(await rows.filter({ hasText: 'notes.unsupported' }).innerText(), /Can’t be added: it is not an image/, 'the unsupported file is named as one that can’t be added');
+assert.match(
+  await rows.filter({ hasText: 'notes.unsupported' }).innerText(),
+  /Can’t be added: it is not an image/,
+  'the unsupported file is named as one that can’t be added'
+);
 // Nothing is written while the author decides.
-assert.deepEqual(Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).sort(), [...before].sort(), 'nothing is added before the author confirms');
+assert.deepEqual(
+  Object.keys((await win.evaluate(() => window.builder.project.snapshot())).state.assets.assets).sort(),
+  [...before].sort(),
+  'nothing is added before the author confirms'
+);
 await win.locator('[data-testid="import-review-add"]').click();
 await win.locator('.asset-detail').waitFor({ timeout: 60000 });
 // The pictures open in Assets as they land; their copies follow (#979).
@@ -281,8 +373,16 @@ let now = await eventually(async () => {
 }, 60000);
 const arrived = Object.values(now.state.assets.assets).filter((a) => !before.has(a.id));
 const byName = Object.fromEntries(arrived.map((a) => [a.name, a]));
-assert.deepEqual(Object.keys(byName).sort(), [...(CONVERTS ? ['IMG 0042'] : []), 'field scan', 'plain'].sort(), 'the photos and the plain picture arrive; the text file does not');
-assert.deepEqual([byName['field scan'].mime, byName['field scan'].width, byName['field scan'].height], ['image/jpeg', 2560, 1707], 'the large PNG arrives as its web-sized JPEG');
+assert.deepEqual(
+  Object.keys(byName).sort(),
+  [...(CONVERTS ? ['IMG 0042'] : []), 'field scan', 'plain'].sort(),
+  'the photos and the plain picture arrive; the text file does not'
+);
+assert.deepEqual(
+  [byName['field scan'].mime, byName['field scan'].width, byName['field scan'].height],
+  ['image/jpeg', 2560, 1707],
+  'the large PNG arrives as its web-sized JPEG'
+);
 assertCopies(byName['field scan'], 'jpg', [160, 480, 960, 1440], 2560, 'the web-sized copy has its responsive copies');
 assert.equal(byName.plain.mime, 'image/jpeg');
 const first = CONVERTS ? byName['IMG 0042'] : byName['field scan'];
@@ -298,7 +398,11 @@ assert.equal(first.originalName, fileOf, 'the record keeps the file name, though
 const originalLine = win.locator('[data-testid="asset-original-name"]');
 assert.equal(await originalLine.innerText(), `Original file: ${fileOf}`);
 const rename = async (name) => {
-  const r = await win.evaluate((op) => window.builder.project.apply({ operations: [op] }, { label: 'Rename image' }), { type: 'asset.update', assetId: first.id, name });
+  const r = await win.evaluate((op) => window.builder.project.apply({ operations: [op] }, { label: 'Rename image' }), {
+    type: 'asset.update',
+    assetId: first.id,
+    name
+  });
   assert.equal(r.ok, true, `the picture is renamed: ${r.error?.message}`);
   await eventually(async () => assert.equal(await win.locator('.asset-detail h4').innerText(), name));
 };
@@ -309,7 +413,14 @@ assert.equal(await originalLine.count(), 0, 'a display name that is the file nam
 await rename(first.name);
 
 step('the inspector image picker: Choose image → Import reviews the photo and places it at once');
-const inserted = await win.evaluate((pageId) => window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, componentId: 'hero.split' }] }, { label: 'Insert hero' }), home);
+const inserted = await win.evaluate(
+  (pageId) =>
+    window.builder.project.apply(
+      { operations: [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, componentId: 'hero.split' }] },
+      { label: 'Insert hero' }
+    ),
+  home
+);
 assert.equal(inserted.ok, true, `a hero is inserted: ${inserted.error?.message}`);
 const heroId = inserted.results[0].nodeId;
 await openTab('Layers');
@@ -331,7 +442,10 @@ now = await win.evaluate(() => window.builder.project.snapshot());
 const placed = now.state.assets.assets[placedId];
 assert.equal(placed.id, first.id, 'the same photo is the same asset, placed in the hero');
 const frame = win.frameLocator('.frame-box iframe');
-await frame.locator(`img[src*="${basename(placed.file).replace(/\.jpg$/, '')}"]`).first().waitFor({ timeout: 60000 });
+await frame
+  .locator(`img[src*="${basename(placed.file).replace(/\.jpg$/, '')}"]`)
+  .first()
+  .waitFor({ timeout: 60000 });
 
 step('Assets: a large library image gets a web-sized copy without leaving the builder');
 const cameraImport = await win.evaluate((p) => window.builder.project.importAssets([p]), camera);
@@ -344,7 +458,10 @@ if (await win.locator('.asset-detail .asset-back').count()) await win.locator('.
 await win.locator(`[data-asset="${original.id}"]`).click();
 const copyButton = win.locator('[data-testid="asset-web-copy"]');
 await copyButton.waitFor({ timeout: 30000 });
-assert.match(await win.locator('[data-testid="asset-large-note"]').innerText(), /A web-sized copy \(JPEG · 2560 × 1920\) keeps it light\. It’s added beside this one, which you can then remove/);
+assert.match(
+  await win.locator('[data-testid="asset-large-note"]').innerText(),
+  /A web-sized copy \(JPEG · 2560 × 1920\) keeps it light\. It’s added beside this one, which you can then remove/
+);
 await copyButton.click();
 await eventually(async () => assert.equal(await win.locator('.asset-detail h4').innerText(), 'camera (web-sized)'), 60000);
 now = await win.evaluate(() => window.builder.project.snapshot());
@@ -358,27 +475,45 @@ assert.ok(now.state.assets.assets[original.id], 'the original stays in Assets');
 
 step('the static export ships the placed photo the right way up, with its responsive copies');
 const out = join(WORK, 'export-static');
-const exported = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), out), 300000, 'Static export');
+const exported = await withTimeout(
+  win.evaluate((dest) => window.builderTest.exportStatic(dest), out),
+  300000,
+  'Static export'
+);
 assert.equal(exported.ok, true, `static export succeeds: ${exported.message}`);
 const html = readFileSync(join(out, 'index.html'), 'utf8');
 const stem = basename(placed.file).replace(/\.jpg$/, '');
 assert.match(html, new RegExp(`<img[^>]*src="[^"]*${stem}\\.jpg"`), 'the home page shows the placed photo');
-for (const v of placed.variants) assert.match(html, new RegExp(`${basename(v.file).replace('.', '\\.')} ${v.width}w`), `the srcset lists the ${v.width}w copy`);
+for (const v of placed.variants)
+  assert.match(html, new RegExp(`${basename(v.file).replace('.', '\\.')} ${v.width}w`), `the srcset lists the ${v.width}w copy`);
 const files = readdirSync(out, { recursive: true }).map(String);
 const shipped = files.find((f) => basename(f) === basename(placed.file));
 assert.ok(shipped, 'the photo is in the export');
 for (const v of placed.variants) {
   const shippedCopy = files.find((f) => basename(f) === basename(v.file));
   assert.ok(shippedCopy, `${basename(v.file)} is in the export`);
-  assert.equal((await sharp(readFileSync(join(out, shippedCopy))).metadata()).width, v.width, `${basename(v.file)} is ${v.width} pixels wide`);
+  assert.equal(
+    (await sharp(readFileSync(join(out, shippedCopy))).metadata()).width,
+    v.width,
+    `${basename(v.file)} is ${v.width} pixels wide`
+  );
 }
-assert.deepEqual(files.filter((f) => /\.(heic|heif|tiff?)$/i.test(f)), [], 'no HEIC or intermediate files ship');
-const { data, info } = await sharp(readFileSync(join(out, shipped))).raw().toBuffer({ resolveWithObject: true });
+assert.deepEqual(
+  files.filter((f) => /\.(heic|heif|tiff?)$/i.test(f)),
+  [],
+  'no HEIC or intermediate files ship'
+);
+const { data, info } = await sharp(readFileSync(join(out, shipped)))
+  .raw()
+  .toBuffer({ resolveWithObject: true });
 const at = (x, y) => [...data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)];
 if (CONVERTS) {
   assert.deepEqual([info.width, info.height], [1200, 1600], 'the exported photo is a portrait');
   const [top, bottom, right] = [at(360, 320), at(360, 1280), at(1196, 800)];
-  assert.ok(top[0] > 200 && top[2] < 60 && bottom[2] > 200 && bottom[0] < 60 && right[1] > 200, `the exported photo is upright (top ${top}, bottom ${bottom}, right edge ${right})`);
+  assert.ok(
+    top[0] > 200 && top[2] < 60 && bottom[2] > 200 && bottom[0] < 60 && right[1] > 200,
+    `the exported photo is upright (top ${top}, bottom ${bottom}, right edge ${right})`
+  );
 } else assert.deepEqual([info.width, info.height], [2560, 1707], 'the exported photo is the web-sized copy');
 
 assert.deepEqual(errors, [], 'no page errors');

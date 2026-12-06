@@ -27,8 +27,33 @@ vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
   const { readWpressBackup } = await import('../../src/main/posts-import/wpress-backup');
   type Options = import('../../src/main/posts-import/client').ReadOptions;
-  const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) =>
-    structuredClone(opts.backup?.format === 'wpress' ? await readWpressBackup(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping, opts.backup.stamp, opts.signal, opts.backup.site, opts.password) : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping));
+  const read = async (
+    _kind: string,
+    file: string,
+    pages: never,
+    known: never,
+    withPages?: boolean,
+    postTypes?: string[],
+    opts: Options = {}
+  ) =>
+    structuredClone(
+      opts.backup?.format === 'wpress'
+        ? await readWpressBackup(
+            file,
+            pages,
+            undefined,
+            known,
+            withPages,
+            postTypes,
+            opts.onProgress,
+            opts.keeping,
+            opts.backup.stamp,
+            opts.signal,
+            opts.backup.site,
+            opts.password
+          )
+        : await readWordPress(file, pages, undefined, known, withPages, postTypes, opts.onProgress, opts.keeping)
+    );
   return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
 });
 
@@ -90,13 +115,16 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'wpress-import',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -113,7 +141,10 @@ const temp = (name: string) => {
   dirs.push(d);
   return d;
 };
-const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+const jpeg = (r: number) =>
+  sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } })
+    .jpeg()
+    .toBuffer();
 
 describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup in the Import dialog (#3703)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -176,7 +207,10 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -193,11 +227,17 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
   const drop = async (name: string, bytes: Buffer) => {
     const file = join(temp('drops'), name);
     writeFileSync(file, bytes);
-    await page.evaluate(([name, file]) => {
-      const w = globalThis as unknown as { dropped?: Record<string, string> };
-      w.dropped = { ...w.dropped, [name]: file };
-    }, [name, file] as const);
-    await page.evaluate((snapshot) => (globalThis as unknown as { mount(s: unknown): void }).mount(snapshot), JSON.parse(JSON.stringify(c.snapshot())) as unknown);
+    await page.evaluate(
+      ([name, file]) => {
+        const w = globalThis as unknown as { dropped?: Record<string, string> };
+        w.dropped = { ...w.dropped, [name]: file };
+      },
+      [name, file] as const
+    );
+    await page.evaluate(
+      (snapshot) => (globalThis as unknown as { mount(s: unknown): void }).mount(snapshot),
+      JSON.parse(JSON.stringify(c.snapshot())) as unknown
+    );
     await page.getByRole('dialog', { name: 'Import', exact: true }).waitFor();
     await page.evaluate((name) => (globalThis as unknown as { so: { drop(n: string): void } }).so.drop(name), name);
   };
@@ -207,8 +247,14 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     await drop('riverside-20240101-120000-abc123.wpress', backup);
     // The review takes the dialog's place, with the backup's posts and pages.
     await page.getByTestId('post-import-confirm').waitFor();
-    expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([expect.stringContaining('Winter workshop'), expect.stringContaining('Spring menu')]);
-    expect(await page.getByTestId('post-import-page-row').allTextContents()).toEqual([expect.stringContaining('About us'), expect.stringContaining('Team')]);
+    expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([
+      expect.stringContaining('Winter workshop'),
+      expect.stringContaining('Spring menu')
+    ]);
+    expect(await page.getByTestId('post-import-page-row').allTextContents()).toEqual([
+      expect.stringContaining('About us'),
+      expect.stringContaining('Team')
+    ]);
     await page.getByTestId('post-import-confirm').click();
     await page.getByTestId('post-import-result-lead').waitFor();
     expect(await page.getByTestId('post-import-result-lead').textContent()).toMatch(/^The import is done\./);
@@ -231,7 +277,12 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
   });
 
   it('offers a network backup’s sites by name and address, and reviews and imports the one chosen alone (#3710)', async () => {
-    await drop('network.wpress', wpress(networkFiles({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) }, { '2019/03/loaf.jpg': await jpeg(200) })));
+    await drop(
+      'network.wpress',
+      wpress(
+        networkFiles({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) }, { '2019/03/loaf.jpg': await jpeg(200) })
+      )
+    );
     const dialog = page.getByRole('dialog', { name: 'Choose a site', exact: true });
     await dialog.waitFor();
     expect(await dialog.textContent()).toContain('network.wpress is a backup of a WordPress network of 2 sites.');
@@ -240,19 +291,29 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     const kitchen = dialog.getByRole('radio', { name: 'Kitchen Notes', exact: true });
     expect(await main.isChecked()).toBe(true);
     /** What a radio's description says, each part in order. */
-    const notes = async (radio: Locator) => Promise.all(((await radio.getAttribute('aria-describedby')) ?? '').split(' ').map((id) => page.locator(`[id="${id}"]`).textContent()));
+    const notes = async (radio: Locator) =>
+      Promise.all(
+        ((await radio.getAttribute('aria-describedby')) ?? '').split(' ').map((id) => page.locator(`[id="${id}"]`).textContent())
+      );
     expect(await notes(main)).toEqual(['Main site', 'https://network.example']);
     expect(await notes(kitchen)).toEqual(['https://network.example/kitchen']);
     await kitchen.check();
     await page.getByTestId('import-site-read').click();
     // The chosen site's review takes the dialog's place, with that site's posts and pages alone.
     await page.getByTestId('post-import-confirm').waitFor();
-    expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([expect.stringContaining('Soup of the day'), expect.stringContaining('Spring menu')]);
+    expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([
+      expect.stringContaining('Soup of the day'),
+      expect.stringContaining('Spring menu')
+    ]);
     await page.getByTestId('post-import-confirm').click();
     await page.getByTestId('post-import-result-lead').waitFor();
 
     const state = c.snapshot()!.state;
-    expect(Object.values(state.collections.posts.entries).map((e) => e.title).sort()).toEqual(['Soup of the day', 'Spring menu']);
+    expect(
+      Object.values(state.collections.posts.entries)
+        .map((e) => e.title)
+        .sort()
+    ).toEqual(['Soup of the day', 'Spring menu']);
     // Its own picture; the main site's picture of snow is not this site's.
     expect(Object.values(state.assets.assets).map((a) => a.originalName)).toEqual(['loaf.jpg']);
   });
@@ -284,11 +345,14 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     await page.getByTestId('import-site-read').click();
     // Its review made, the choice used up, as the status bar's Cancel is clicked.
     await vi.waitFor(() => expect(partOf<{ siteChoice: unknown }>(c, 'posts').siteChoice).toBeNull());
-    await page.evaluate(([opening, id]) => {
-      const so = (globalThis as unknown as { so: { reading(o: string, r: string): void; cancelRead(): void } }).so;
-      so.reading(opening, id);
-      so.cancelRead();
-    }, [c.snapshot()!.workspaceKey, readId!] as const);
+    await page.evaluate(
+      ([opening, id]) => {
+        const so = (globalThis as unknown as { so: { reading(o: string, r: string): void; cancelRead(): void } }).so;
+        so.reading(opening, id);
+        so.cancelRead();
+      },
+      [c.snapshot()!.workspaceKey, readId!] as const
+    );
     release();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBeNull();
     await expect.poll(() => partOf<{ postImport: unknown }>(c, 'posts').postImport).toBeNull();
@@ -303,14 +367,20 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBeNull();
     // The choice is let go of in the main process, not only closed on screen.
     await expect.poll(() => partOf<{ siteChoice: unknown }>(c, 'posts').siteChoice).toBeNull();
-    expect(await c.chooseImportSite(c.snapshot()!.workspaceKey, choice!, '2')).toEqual({ ok: false, message: 'This import was already finished or canceled. Choose Import… again.' });
+    expect(await c.chooseImportSite(c.snapshot()!.workspaceKey, choice!, '2')).toEqual({
+      ok: false,
+      message: 'This import was already finished or canceled. Choose Import… again.'
+    });
     expect(c.snapshot()!.state.collections.posts).toBeUndefined();
   });
 
   describe('protected by a password (#3709)', () => {
     const PASSWORD = 'PW-sentinel-Rye✓';
     const WRONG = 'WRONG-sentinel-pw';
-    const locked = async () => wpress(siteFiles({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) }, {}, encryptedPackage(PASSWORD)), { password: PASSWORD });
+    const locked = async () =>
+      wpress(siteFiles({ '2019/03/loaf.jpg': await jpeg(120), '2019/03/snow.jpg': await jpeg(40) }, {}, encryptedPackage(PASSWORD)), {
+        password: PASSWORD
+      });
     const field = () => page.getByLabel('The password it was made with');
     const editorHolds = () => page.evaluate(() => (globalThis as unknown as { so: { held(): string } }).so.held());
 
@@ -321,7 +391,11 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       expect(await prompt.textContent()).toContain('“locked.wpress” is protected by a password.');
       // A password field, with focus, and nothing to open until something is typed.
       expect(await field().getAttribute('type')).toBe('password');
-      await expect.poll(() => field().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)).toBe(true);
+      await expect
+        .poll(() =>
+          field().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
+        )
+        .toBe(true);
       expect(await page.getByRole('button', { name: 'Open', exact: true }).isDisabled()).toBe(true);
       // A wrong one: said, the field emptied, and asked again with focus back in it.
       await field().fill(WRONG);
@@ -330,12 +404,19 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       expect(await page.getByRole('alert').first().textContent()).toBe('That isn’t the backup’s password. Check it, then try again.');
       expect(await field().inputValue()).toBe('');
       expect(await field().getAttribute('aria-invalid')).toBe('true');
-      await expect.poll(() => field().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)).toBe(true);
+      await expect
+        .poll(() =>
+          field().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
+        )
+        .toBe(true);
       // The right one, sent with Return: the review takes the dialog's place, and nothing else is chosen.
       await field().fill(PASSWORD);
       await field().press('Enter');
       await page.getByTestId('post-import-confirm').waitFor();
-      expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([expect.stringContaining('Winter workshop'), expect.stringContaining('Spring menu')]);
+      expect(await page.getByTestId('post-import-row').allTextContents()).toEqual([
+        expect.stringContaining('Winter workshop'),
+        expect.stringContaining('Spring menu')
+      ]);
       expect(await editorHolds()).not.toContain(PASSWORD);
       await page.getByTestId('post-import-confirm').click();
       await page.getByTestId('post-import-result-lead').waitFor();
@@ -359,10 +440,21 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       // Back to choosing a file, with focus there, the backup let go of: it can't be unlocked after.
       await page.getByTestId('import-drop').waitFor();
-      await expect.poll(() => page.getByRole('button', { name: 'Choose a file…' }).evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)).toBe(true);
+      await expect
+        .poll(() =>
+          page
+            .getByRole('button', { name: 'Choose a file…' })
+            .evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
+        )
+        .toBe(true);
       expect(await page.getByTestId('import-password').count()).toBe(0);
-      await vi.waitFor(() => expect(asked.filter((x) => x.path === 'project.forgetBackupPassword').map((x) => x.args[0])).toEqual([first.password.id]));
-      expect(await c.unlockBackup(c.snapshot()!.workspaceKey, first.password.id, PASSWORD)).toMatchObject({ ok: false, message: expect.stringContaining('no longer open') });
+      await vi.waitFor(() =>
+        expect(asked.filter((x) => x.path === 'project.forgetBackupPassword').map((x) => x.args[0])).toEqual([first.password.id])
+      );
+      expect(await c.unlockBackup(c.snapshot()!.workspaceKey, first.password.id, PASSWORD)).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('no longer open')
+      });
       // Asked again, then Import closed with Escape: let go of too.
       await page.evaluate((name) => (globalThis as unknown as { so: { drop(n: string): void } }).so.drop(name), 'locked.wpress');
       await page.getByTestId('import-password').waitFor();
@@ -370,7 +462,12 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
       expect(second.password.id).not.toBe(first.password.id);
       await field().press('Escape');
       await expect.poll(() => page.evaluate(() => (globalThis as unknown as { so: { modal(): string | null } }).so.modal())).toBeNull();
-      await vi.waitFor(() => expect(asked.filter((x) => x.path === 'project.forgetBackupPassword').map((x) => x.args[0])).toEqual([first.password.id, second.password.id]));
+      await vi.waitFor(() =>
+        expect(asked.filter((x) => x.path === 'project.forgetBackupPassword').map((x) => x.args[0])).toEqual([
+          first.password.id,
+          second.password.id
+        ])
+      );
       expect(c.snapshot()!.state.collections.posts).toBeUndefined();
     });
   });

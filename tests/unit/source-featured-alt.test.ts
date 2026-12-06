@@ -57,7 +57,11 @@ function synced(s: ProjectState, records: NormalizedRecord[], at = AT) {
     if (!v.ok) throw new Error(v.message);
     return v.op;
   });
-  return { plan, next: applyOperations(s, parsed, { sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance } }).state };
+  return {
+    plan,
+    next: applyOperations(s, parsed, { sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance } })
+      .state
+  };
 }
 
 const entryId = (externalId: string) => syncedEntryId('feed', externalId, () => false);
@@ -81,7 +85,10 @@ function exported(s: ProjectState, externalId: string) {
 
 describe('a synced featured image description', () => {
   it('reaches the published picture and both sharing image tags, each story keeping its own on one shared file', () => {
-    const s = sync(project(), [story('1', 'Fishing boats moored in the harbour at dawn'), story('2', 'قوارب صيد راسية في الميناء عند الفجر')]);
+    const s = sync(project(), [
+      story('1', 'Fishing boats moored in the harbour at dawn'),
+      story('2', 'قوارب صيد راسية في الميناء عند الفجر')
+    ]);
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const boats = 'Fishing boats moored in the harbour at dawn';
     const arabic = 'قوارب صيد راسية في الميناء عند الفجر';
@@ -97,7 +104,11 @@ describe('a synced featured image description', () => {
     // The story's own words, over the library's suggestion for the file.
     expect(exported(first, '1')).toMatchObject({ picture: 'Boats at dawn', og: 'Boats at dawn', twitter: 'Boats at dawn' });
     const edited = sync(first, [story('1', 'Boats at first light')], LATER);
-    expect(exported(edited, '1')).toMatchObject({ picture: 'Boats at first light', og: 'Boats at first light', twitter: 'Boats at first light' });
+    expect(exported(edited, '1')).toMatchObject({
+      picture: 'Boats at first light',
+      og: 'Boats at first light',
+      twitter: 'Boats at first light'
+    });
     expect(exported(edited, '1').svelte).not.toContain('Boats at dawn');
     // Nothing of its own: the library's suggestion for the file, as for any featured image.
     const dropped = sync(edited, [story('1', undefined)], '2026-11-22T10:00:00.000Z');
@@ -108,7 +119,10 @@ describe('a synced featured image description', () => {
 
   it('writes a description-only edit as one changed record, leaving the story sharing its file as it was', () => {
     const first = synced(project(), [story('1', 'Boats at dawn'), story('2', 'Nets drying on the quay')]).next;
-    expect(first.collections.posts.entries[entryId('1')]).toMatchObject({ featuredImage: 'img_harbour', featuredImageAlt: 'Boats at dawn' });
+    expect(first.collections.posts.entries[entryId('1')]).toMatchObject({
+      featuredImage: 'img_harbour',
+      featuredImageAlt: 'Boats at dawn'
+    });
     const { plan, next } = synced(first, [story('1', 'Boats at first light'), story('2', 'Nets drying on the quay')], LATER);
     expect(plan.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(plan.unchanged).toBe(1);
@@ -145,7 +159,15 @@ describe("an entry's own featured image description", () => {
     let s = project('The harbour');
     s = applyOperations(s, [
       { type: 'collection.create', collectionId: 'notes', name: 'Notes', route: '/notes/' },
-      { type: 'entry.create', collectionId: 'notes', entryId: 'en_note1', title: 'Note', draft: false, featuredImage: 'img_harbour', featuredImageAlt: 'Our boat at the harbour wall' }
+      {
+        type: 'entry.create',
+        collectionId: 'notes',
+        entryId: 'en_note1',
+        title: 'Note',
+        draft: false,
+        featuredImage: 'img_harbour',
+        featuredImageAlt: 'Our boat at the harbour wall'
+      }
     ] as EditOperation[]).state;
     const note = (state: ProjectState) => {
       const svelte = generateEntry(state, 'notes', 'en_note1');
@@ -155,24 +177,52 @@ describe("an entry's own featured image description", () => {
         twitter: read(svelte, `<meta name="twitter:image:alt" content=\\{${STRING}\\} />`)
       };
     };
-    expect(note(s)).toEqual({ picture: 'Our boat at the harbour wall', og: 'Our boat at the harbour wall', twitter: 'Our boat at the harbour wall' });
-    const chosen = applyOperations(s, [{ type: 'entry.update', collectionId: 'notes', entryId: 'en_note1', socialImage: 'img_harbour' }]).state;
+    expect(note(s)).toEqual({
+      picture: 'Our boat at the harbour wall',
+      og: 'Our boat at the harbour wall',
+      twitter: 'Our boat at the harbour wall'
+    });
+    const chosen = applyOperations(s, [
+      { type: 'entry.update', collectionId: 'notes', entryId: 'en_note1', socialImage: 'img_harbour' }
+    ]).state;
     expect(note(chosen)).toEqual({ picture: 'Our boat at the harbour wall', og: 'The harbour', twitter: 'The harbour' });
   });
 
   it('goes with a copy of the post, never as a copy of the library’s suggestion', () => {
     let s = project('The harbour');
     s = applyOperations(s, [
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_local1', title: 'Local', featuredImage: 'img_harbour', featuredImageAlt: 'Our boat' },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_local1',
+        title: 'Local',
+        featuredImage: 'img_harbour',
+        featuredImageAlt: 'Our boat'
+      },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_local2', title: 'Plain', featuredImage: 'img_harbour' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_local3', title: 'Quiet', featuredImage: 'img_harbour', featuredImageAlt: 'Our boat', featuredImageDecorative: true }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_local3',
+        title: 'Quiet',
+        featuredImage: 'img_harbour',
+        featuredImageAlt: 'Our boat',
+        featuredImageDecorative: true
+      }
     ] as EditOperation[]).state;
     const own = duplicatePostOps(s, { collectionId: 'posts', entryId: 'en_local1' })!;
-    expect(applyOperations(s, own.ops).state.collections.posts.entries[own.ref.entryId]).toMatchObject({ featuredImage: 'img_harbour', featuredImageAlt: 'Our boat' });
+    expect(applyOperations(s, own.ops).state.collections.posts.entries[own.ref.entryId]).toMatchObject({
+      featuredImage: 'img_harbour',
+      featuredImageAlt: 'Our boat'
+    });
     expect(applyOperations(s, own.ops).state.collections.posts.entries[own.ref.entryId]).not.toHaveProperty('featuredImageDecorative');
     // A copy of a post whose picture is decorative keeps it so, with its words for when it is turned off (#2786).
     const quiet = duplicatePostOps(s, { collectionId: 'posts', entryId: 'en_local3' })!;
-    expect(applyOperations(s, quiet.ops).state.collections.posts.entries[quiet.ref.entryId]).toMatchObject({ featuredImage: 'img_harbour', featuredImageAlt: 'Our boat', featuredImageDecorative: true });
+    expect(applyOperations(s, quiet.ops).state.collections.posts.entries[quiet.ref.entryId]).toMatchObject({
+      featuredImage: 'img_harbour',
+      featuredImageAlt: 'Our boat',
+      featuredImageDecorative: true
+    });
     const plain = duplicatePostOps(s, { collectionId: 'posts', entryId: 'en_local2' })!;
     expect(applyOperations(s, plain.ops).state.collections.posts.entries[plain.ref.entryId]).not.toHaveProperty('featuredImageAlt');
   });

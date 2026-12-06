@@ -89,7 +89,12 @@ describe('the fake host’s domains', () => {
   it('attaches a subdomain waiting for a CNAME to the site’s own address', async () => {
     const { a, target } = await bound();
     const d = await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com');
-    expect(d).toEqual({ name: 'www.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: 'bookshop.netlify.app' }], needsManagedDns: false });
+    expect(d).toEqual({
+      name: 'www.example.com',
+      status: 'waiting-dns',
+      records: [{ type: 'CNAME', name: 'www.example.com', value: 'bookshop.netlify.app' }],
+      needsManagedDns: false
+    });
     expect(await a.listDomains(FAKE_HOST_TOKEN, target)).toEqual([d]);
     expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toEqual(d);
     // Another site of the host's has none of it.
@@ -103,7 +108,11 @@ describe('the fake host’s domains', () => {
     const cf = fakeHost({ provider: 'cloudflare' });
     const worker = await cf.adapter.createSite(FAKE_HOST_TOKEN, { accountId: 'team_books', name: 'shopfront', kind: 'worker' });
     worker.url = null;
-    const d = await cf.adapter.addDomain!(FAKE_HOST_TOKEN, { accountId: 'team_books', kind: 'worker', siteId: worker.id }, 'shop.example.com');
+    const d = await cf.adapter.addDomain!(
+      FAKE_HOST_TOKEN,
+      { accountId: 'team_books', kind: 'worker', siteId: worker.id },
+      'shop.example.com'
+    );
     expect(d.records).toEqual([{ type: 'CNAME', name: 'shop.example.com', value: 'shopfront.workers.dev' }]);
   });
 
@@ -118,7 +127,9 @@ describe('the fake host’s domains', () => {
     const d = await a.addDomain(FAKE_HOST_TOKEN, target, 'example.com');
     expect(d.needsManagedDns).toBe(false);
     expect(d.status).toBe('waiting-dns');
-    expect(d.records).toEqual([{ type: 'ALIAS', name: 'example.com', value: FAKE_APEX_TARGET, or: [{ type: 'A', name: 'example.com', value: FAKE_APEX_ADDRESS }] }]);
+    expect(d.records).toEqual([
+      { type: 'ALIAS', name: 'example.com', value: FAKE_APEX_TARGET, or: [{ type: 'A', name: 'example.com', value: FAKE_APEX_ADDRESS }] }
+    ]);
   });
 
   it('reports each status as the domain moves on, the records only while it waits for DNS, and a reason only when it failed', async () => {
@@ -147,7 +158,13 @@ describe('the fake host’s domains', () => {
     const { a, host, target } = await bound();
     await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com');
     host.progressDomain('www.example.com', { status: 'failed', reason: 'The DNS records were not found in time.' });
-    expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toEqual({ name: 'www.example.com', status: 'failed', reason: 'The DNS records were not found in time.', records: [], needsManagedDns: false });
+    expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toEqual({
+      name: 'www.example.com',
+      status: 'failed',
+      reason: 'The DNS records were not found in time.',
+      records: [],
+      needsManagedDns: false
+    });
   });
 
   it('lists every record still needed, a verification TXT record beside the routing one', async () => {
@@ -169,7 +186,12 @@ describe('the fake host’s domains', () => {
     const { a, host, target } = await bound({ apexDns: 'wait' });
     const apex = await a.addDomain(FAKE_HOST_TOKEN, target, 'example.com');
     expect(apex).toEqual({ name: 'example.com', status: 'waiting-dns', records: [], needsManagedDns: true });
-    expect(await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toEqual({ name: 'www.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: 'bookshop.netlify.app' }], needsManagedDns: false });
+    expect(await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toEqual({
+      name: 'www.example.com',
+      status: 'waiting-dns',
+      records: [{ type: 'CNAME', name: 'www.example.com', value: 'bookshop.netlify.app' }],
+      needsManagedDns: false
+    });
     // Its DNS moved to the host: it goes on to be verified, no longer waiting for that.
     host.progressDomain('example.com', { status: 'verifying' });
     expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'example.com')).toMatchObject({ status: 'verifying', needsManagedDns: false });
@@ -204,7 +226,11 @@ describe('the fake host’s domains', () => {
     const pages = await cf.adapter.createSite(FAKE_HOST_TOKEN, { accountId: 'team_books', name: 'shop', kind: 'pages' });
     const worker = await cf.adapter.createSite(FAKE_HOST_TOKEN, { accountId: 'team_empty', name: 'shop', kind: 'worker' });
     await cf.adapter.addDomain!(FAKE_HOST_TOKEN, { accountId: 'team_books', kind: 'pages', siteId: pages.id }, 'www.example.com');
-    expect(await refusal(cf.adapter.addDomain!(FAKE_HOST_TOKEN, { accountId: 'team_empty', kind: 'worker', siteId: worker.id }, 'www.example.com'))).toBe('domain-in-use');
+    expect(
+      await refusal(
+        cf.adapter.addDomain!(FAKE_HOST_TOKEN, { accountId: 'team_empty', kind: 'worker', siteId: worker.id }, 'www.example.com')
+      )
+    ).toBe('domain-in-use');
   });
 
   it('removes a domain from its target alone, and removing one it does not have does nothing', async () => {
@@ -242,10 +268,15 @@ describe('the fake host’s domains', () => {
     const d = await a.addDomain(FAKE_HOST_TOKEN, target, 'www.example.com');
     d.status = 'live';
     d.records.length = 0;
-    expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toMatchObject({ status: 'waiting-dns', records: [{ type: 'CNAME' }] });
+    expect(await a.getDomain(FAKE_HOST_TOKEN, target, 'www.example.com')).toMatchObject({
+      status: 'waiting-dns',
+      records: [{ type: 'CNAME' }]
+    });
     const apex = await a.addDomain(FAKE_HOST_TOKEN, target, 'example.com');
     apex.records[0].or![0].value = '203.0.113.9';
     (await a.listDomains(FAKE_HOST_TOKEN, target))[1].records[0].or![0].value = '203.0.113.9';
-    expect((await a.getDomain(FAKE_HOST_TOKEN, target, 'example.com')).records[0].or).toEqual([{ type: 'A', name: 'example.com', value: FAKE_APEX_ADDRESS }]);
+    expect((await a.getDomain(FAKE_HOST_TOKEN, target, 'example.com')).records[0].or).toEqual([
+      { type: 'A', name: 'example.com', value: FAKE_APEX_ADDRESS }
+    ]);
   });
 });

@@ -41,7 +41,15 @@ const addressesIn = (text: string) => [...new Set(text.split(/\r?\n/).map(withSc
  * done with the files); with none, the dialog stays and says why, address by address, each tied to its line.
  * Closing the dialog calls the download off; Stop calls it off and keeps the addresses here.
  */
-export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlImportDraft; /** Given the addresses in the field, kept for the next time it opens. */ onClose: (text: string) => void; onDownloaded: (paths: string[], draft: UrlImportDraft, release: () => void) => void }) {
+export function UrlImportDialog({
+  draft,
+  onClose,
+  onDownloaded
+}: {
+  draft: UrlImportDraft;
+  /** Given the addresses in the field, kept for the next time it opens. */ onClose: (text: string) => void;
+  onDownloaded: (paths: string[], draft: UrlImportDraft, release: () => void) => void;
+}) {
   const [text, setText] = useState(draft.text);
   const [problems, setProblems] = useState(draft.problems);
   const [added, setAdded] = useState(draft.added ?? 0);
@@ -67,7 +75,11 @@ export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlIm
   useEffect(() => {
     const n = draft.problems.length;
     const later = draft.waiting?.length ?? 0;
-    const parts = [draft.added ? `Added ${plural(draft.added, 'image', 'images')}.` : '', n ? `${plural(n, 'address', 'addresses')} couldn’t be imported.` : '', later ? `${plural(later, 'address hasn’t', 'addresses haven’t')} been tried yet.` : ''];
+    const parts = [
+      draft.added ? `Added ${plural(draft.added, 'image', 'images')}.` : '',
+      n ? `${plural(n, 'address', 'addresses')} couldn’t be imported.` : '',
+      later ? `${plural(later, 'address hasn’t', 'addresses haven’t')} been tried yet.` : ''
+    ];
     setSaid(parts.filter(Boolean).join(' '));
   }, []);
 
@@ -152,7 +164,13 @@ export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlIm
     setProblems(got ? bad : (previous.current ?? []));
     if (!got) setFailed(why);
     const later = waiting.length ? ` ${plural(waiting.length, 'address hasn’t', 'addresses haven’t')} been tried yet.` : '';
-    setSaid(!got ? why : sent.length === 1 && bad.length === 1 ? `The image couldn’t be imported. ${bad[0].problem}` : `${bad.length} of ${sent.length} addresses couldn’t be imported.${later}`);
+    setSaid(
+      !got
+        ? why
+        : sent.length === 1 && bad.length === 1
+          ? `The image couldn’t be imported. ${bad[0].problem}`
+          : `${bad.length} of ${sent.length} addresses couldn’t be imported.${later}`
+    );
     // Back to the field, unless the author has gone on to something else meanwhile.
     const at = document.activeElement;
     if (!at || at === document.body || at === area.current) area.current?.focus();
@@ -189,9 +207,19 @@ export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlIm
       ? `Up to ${MAX_URL_IMAGES} at a time: ${MAX_URL_IMAGES} go now, and the other ${urls.length - MAX_URL_IMAGES} stay here to import next.`
       : `Paste public image addresses, one per line, up to ${MAX_URL_IMAGES} at a time. Each image (JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC) is copied into this project.`;
   // One address: its reason is the field's error. Several: the error counts them, and the list under it says which.
-  const error = shown.length ? (urls.length === 1 ? shown[0].problem : `${plural(shown.length, 'address', 'addresses')} couldn’t be imported. Select ${shown.length === 1 ? 'it' : 'one'} below to go to its line.`) : undefined;
+  const error = shown.length
+    ? urls.length === 1
+      ? shown[0].problem
+      : `${plural(shown.length, 'address', 'addresses')} couldn’t be imported. Select ${shown.length === 1 ? 'it' : 'one'} below to go to its line.`
+    : undefined;
   // While it downloads, the button keeps its words, drawn unavailable; what is happening is said beside it, in ink that reads.
-  const label = over ? `Import ${MAX_URL_IMAGES} now` : retry ? 'Try again' : urls.length > 1 ? `Import ${plural(urls.length, 'image', 'images')}` : 'Import image';
+  const label = over
+    ? `Import ${MAX_URL_IMAGES} now`
+    : retry
+      ? 'Try again'
+      : urls.length > 1
+        ? `Import ${plural(urls.length, 'image', 'images')}`
+        : 'Import image';
 
   return (
     <Modal
@@ -208,7 +236,9 @@ export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlIm
               Downloading {plural(sending, 'image', 'images')}…
             </span>
           ) : (
-            <span className="url-import-foot">{urls.length > 0 && `${shortcutLabel('⌘↩', api.platform)} to ${retry ? 'try again' : 'import'}`}</span>
+            <span className="url-import-foot">
+              {urls.length > 0 && `${shortcutLabel('⌘↩', api.platform)} to ${retry ? 'try again' : 'import'}`}
+            </span>
           )}
           {busy ? (
             <button className="btn" onClick={stop}>
@@ -230,12 +260,21 @@ export function UrlImportDialog({ draft, onClose, onDownloaded }: { draft: UrlIm
         {(added > 0 || waiting > 0) && (
           <p className="url-import-added" data-testid="url-import-added">
             {added > 0 ? <Check aria-hidden="true" /> : <Info aria-hidden="true" />}
-            {[added > 0 ? `Added ${plural(added, 'image', 'images')} to Assets.` : '', waiting > 0 ? `${plural(waiting, 'address', 'addresses')} below ${waiting === 1 ? 'hasn’t' : 'haven’t'} been tried yet.` : ''].filter(Boolean).join(' ')}
+            {[
+              added > 0 ? `Added ${plural(added, 'image', 'images')} to Assets.` : '',
+              waiting > 0 ? `${plural(waiting, 'address', 'addresses')} below ${waiting === 1 ? 'hasn’t' : 'haven’t'} been tried yet.` : ''
+            ]
+              .filter(Boolean)
+              .join(' ')}
           </p>
         )}
         <Field
           label="Image addresses"
-          extra={urls.length > 1 ? <span className={`url-import-count${over ? ' over' : ''}`}>{plural(urls.length, 'address', 'addresses')}</span> : undefined}
+          extra={
+            urls.length > 1 ? (
+              <span className={`url-import-count${over ? ' over' : ''}`}>{plural(urls.length, 'address', 'addresses')}</span>
+            ) : undefined
+          }
           hint={hint}
           error={error}
         >

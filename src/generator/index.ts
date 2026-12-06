@@ -10,9 +10,38 @@ import type { ProjectState } from '@shared/types';
 import { tellsPageChanges } from '@shared/integrations';
 import { GENERATOR_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import { ACTION_SVELTE, DRAFTS_JS, HISTORY_SCROLL_JS, imageSvelte, PAGE_CHANGES_FILE, PAGE_CHANGES_JS, PAGE_TRANSITION_FILE, PAGE_TRANSITION_JS, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
+import {
+  ACTION_SVELTE,
+  DRAFTS_JS,
+  HISTORY_SCROLL_JS,
+  imageSvelte,
+  PAGE_CHANGES_FILE,
+  PAGE_CHANGES_JS,
+  PAGE_TRANSITION_FILE,
+  PAGE_TRANSITION_JS,
+  SEARCH_HISTORY_JS,
+  NOT_FOUND_JS,
+  RICHTEXT_SVELTE,
+  SHELL_LANGUAGE_SVELTE,
+  UTIL_JS,
+  iconSvelte,
+  iconsJs,
+  linkSvelte
+} from './runtime-files';
 import { isExternalRedirect } from '@shared/redirects';
-import { generateHostHeaders, generateHostRedirects, generateHtaccess, generateServerHeaders, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
+import {
+  generateHostHeaders,
+  generateHostRedirects,
+  generateHtaccess,
+  generateServerHeaders,
+  generateVercelConfig,
+  HOST_HEADERS_FILE,
+  HOST_REDIRECTS_FILE,
+  HTACCESS_FILE,
+  NOJEKYLL_FILE,
+  SERVER_HEADERS_FILE,
+  VERCEL_CONFIG_FILE
+} from './host-redirects';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { entryRoute, siteEntries } from '@shared/collections';
 import { TODAY_FILE, TODAY_JS } from './today';
@@ -22,7 +51,18 @@ import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
 import { TABLE_FILE, TABLE_SVELTE } from './table';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, generateSearchIndex, searchJs, usesSiteSearch } from './search';
-import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseIndexFile, browseJs, browsingCollections, generateBrowseIndex, usesBrowse } from './collection-browse';
+import {
+  BROWSE_ADDRESS_FILE,
+  BROWSE_ADDRESS_JS,
+  BROWSE_COMPONENT_FILE,
+  BROWSE_HELPER_FILE,
+  BROWSE_SVELTE,
+  browseIndexFile,
+  browseJs,
+  browsingCollections,
+  generateBrowseIndex,
+  usesBrowse
+} from './collection-browse';
 import { addDiscoveryFiles } from './llms';
 import { runsOnNode } from '@shared/deploy-target';
 import { type GenerationCache } from './cache';
@@ -34,8 +74,28 @@ import { TURNSTILE_HELPER_FILE, TURNSTILE_WIDGET_FILE, turnstileJs, turnstileSve
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
 import { SHOP_ADDRESS_FILE, SHOP_CONNECTION_FILE, shopAddressJs, shopConnectionJs, shopRuntime, usesShop } from './commerce';
 import { addStorefront, CART_LOADER, CART_LOADER_FILE } from './storefront';
-import { CART_CONTENTS_FILE, CART_DRAWER_FILE, CART_ENDPOINT_FILE, CART_PAGE_FILE, SHOPIFY_CART_FILE, SHOPIFY_CART_JS, cartContentsSvelte, cartDrawerSvelte, cartEndpointJs, cartPageSvelte, keepsCartOnServer, sellsOnline } from './shopify-cart';
-import { MARKET_ENDPOINT_FILE, MARKET_SELECTOR_FILE, SHOPIFY_MARKET_FILE, SHOPIFY_MARKET_JS, marketEndpointJs, marketSelectorSvelte } from './shopify-market';
+import {
+  CART_CONTENTS_FILE,
+  CART_DRAWER_FILE,
+  CART_ENDPOINT_FILE,
+  CART_PAGE_FILE,
+  SHOPIFY_CART_FILE,
+  SHOPIFY_CART_JS,
+  cartContentsSvelte,
+  cartDrawerSvelte,
+  cartEndpointJs,
+  cartPageSvelte,
+  keepsCartOnServer,
+  sellsOnline
+} from './shopify-cart';
+import {
+  MARKET_ENDPOINT_FILE,
+  MARKET_SELECTOR_FILE,
+  SHOPIFY_MARKET_FILE,
+  SHOPIFY_MARKET_JS,
+  marketEndpointJs,
+  marketSelectorSvelte
+} from './shopify-market';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { APPEAR_FILE, appearJs } from './appear';
 import { MOTION_FILE, motionJs, usesMotion } from './motion';
@@ -48,38 +108,200 @@ import { webMcpOn } from '@shared/webmcp';
 import { adaptedForm, declaresFormTool, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { inGenerationRun } from './structured-data';
 import { RSS_PATH, collectionFeedPath, feedCollectionIds, generateCollectionRssFeed, generateRssFeed } from './rss';
-import { type GenerateOptions, RUNTIME_DIR, VISITOR_TEXT_FILE, SHOPIFY_DIR, SHOPIFY_NOTE, SHOPIFY_STORE_FILE, shopifyStoreTs, STYLES_DIR, FONTS_DIR, webMcpFormFile, type FileMap, websiteState } from './primitives';
+import {
+  type GenerateOptions,
+  RUNTIME_DIR,
+  VISITOR_TEXT_FILE,
+  SHOPIFY_DIR,
+  SHOPIFY_NOTE,
+  SHOPIFY_STORE_FILE,
+  shopifyStoreTs,
+  STYLES_DIR,
+  FONTS_DIR,
+  webMcpFormFile,
+  type FileMap,
+  websiteState
+} from './primitives';
 import { defFile, GEN_ROOT } from '@shared/component-paths';
-export { type GenerateOptions, type FileMap, RUNTIME_DIR, STYLES_DIR, SHOPIFY_DIR, isShopifyDemo, SEARCH_NOINDEX_META, SHOPIFY_DEMO_NOTE, SHOPIFY_DEMO_META, SHOPIFY_STORE_FILE, shopifyStoreTs, FONTS_DIR, MARKDOWN_ALTERNATE, HEADER_NOTE, designCalled, webMcpFormFile, relImport, js, propKey, propLocals, VISITOR_TEXT_FILE, routeId } from './primitives';
+export {
+  type GenerateOptions,
+  type FileMap,
+  RUNTIME_DIR,
+  STYLES_DIR,
+  SHOPIFY_DIR,
+  isShopifyDemo,
+  SEARCH_NOINDEX_META,
+  SHOPIFY_DEMO_NOTE,
+  SHOPIFY_DEMO_META,
+  SHOPIFY_STORE_FILE,
+  shopifyStoreTs,
+  FONTS_DIR,
+  MARKDOWN_ALTERNATE,
+  HEADER_NOTE,
+  designCalled,
+  webMcpFormFile,
+  relImport,
+  js,
+  propKey,
+  propLocals,
+  VISITOR_TEXT_FILE,
+  routeId
+} from './primitives';
 export { translationVersions, languageSelectorSets, usesLanguageSelector } from './translations';
-export { type ResolveContext, encodeMailto, resolveLink, resolveAudio, downloadName, type ImageSource, pictureSets, resolveImage, resolveVideo, resolveRichText, resolveTable, resolveValue, resolveInstanceProps } from './resolve';
+export {
+  type ResolveContext,
+  encodeMailto,
+  resolveLink,
+  resolveAudio,
+  downloadName,
+  type ImageSource,
+  pictureSets,
+  resolveImage,
+  resolveVideo,
+  resolveRichText,
+  resolveTable,
+  resolveValue,
+  resolveInstanceProps
+} from './resolve';
 import { generateTokensCss, generateFontNotice, generateFontLicenses } from './tokens';
 export { type PackFileCopy, packFileCopies, preloadFontFiles, preloadUploadedFontFiles, generateTokensCss } from './tokens';
 import { appearPlumbing, parallaxNodes, generateComponentsCss, generateSiteCss, sortedDefs } from './style-rules';
-export { groupStateSelector, nestedStateClass, nestedOverrideClass, STATE_OFF_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, CHOICE_GROUP_CLASS, FILTER_OFF_CLASS, LIST_EMPTY_CLASS, generateComponentsCss, generateSiteCss, LAYOUT_FILL_CSS, sortedBrokenCards } from './style-rules';
+export {
+  groupStateSelector,
+  nestedStateClass,
+  nestedOverrideClass,
+  STATE_OFF_CLASS,
+  CHOICE_OFF_CLASS,
+  SCRIPTS_CLASS,
+  CHOICE_GROUP_CLASS,
+  FILTER_OFF_CLASS,
+  LIST_EMPTY_CLASS,
+  generateComponentsCss,
+  generateSiteCss,
+  LAYOUT_FILL_CSS,
+  sortedBrokenCards
+} from './style-rules';
 import { withEmptyListCue } from './markup';
-export { stateActionWorks, keptPanels, optionalTabGates, type PlacedEntrance, BROWSE_DATA_PREFIX, CODE_EDITING_PROP, RENDER_ERROR_ATTR, ARTICLE_BODY_CLASS } from './markup';
+export {
+  stateActionWorks,
+  keptPanels,
+  optionalTabGates,
+  type PlacedEntrance,
+  BROWSE_DATA_PREFIX,
+  CODE_EDITING_PROP,
+  RENDER_ERROR_ATTR,
+  ARTICLE_BODY_CLASS
+} from './markup';
 export type { LiveRedirect } from '@shared/redirects';
 // ---------------------------------------------------------------------------
 // Collection entries
 // ---------------------------------------------------------------------------
 
 import { generateVisitorTextJs } from './route-languages';
-import { DEFAULT_FAVICON, GLOBAL_CSS_FILE, LAYOUT_TS, SHELL_LANGUAGE_FILE, cartAddressTaken, crossFadesPages, entryFile, generateAppHtml, generateFaviconSvg, generateGlobalCss, generateLayout, generatePage, generatePathsJson, pageFile, showsForeignShell, storefrontImage } from './routes';
+import {
+  DEFAULT_FAVICON,
+  GLOBAL_CSS_FILE,
+  LAYOUT_TS,
+  SHELL_LANGUAGE_FILE,
+  cartAddressTaken,
+  crossFadesPages,
+  entryFile,
+  generateAppHtml,
+  generateFaviconSvg,
+  generateGlobalCss,
+  generateLayout,
+  generatePage,
+  generatePathsJson,
+  pageFile,
+  showsForeignShell,
+  storefrontImage
+} from './routes';
 import { generateManagedComponent } from './components';
 import { generateEntry } from './entries';
-import { generateExternalRedirect, generateRedirect, generateRedirectModule, redirectFile, redirectModuleFile, redirectPages, redirectSaid } from './redirects';
-import { ERROR_PAGE_FILE, ERROR_PAGE_SVELTE, NOT_FOUND_COMPONENT, NOT_FOUND_DIR, NOT_FOUND_PAGE_JS, NOT_FOUND_ROUTE_SVELTE, generateNotFound } from './not-found';
+import {
+  generateExternalRedirect,
+  generateRedirect,
+  generateRedirectModule,
+  redirectFile,
+  redirectModuleFile,
+  redirectPages,
+  redirectSaid
+} from './redirects';
+import {
+  ERROR_PAGE_FILE,
+  ERROR_PAGE_SVELTE,
+  NOT_FOUND_COMPONENT,
+  NOT_FOUND_DIR,
+  NOT_FOUND_PAGE_JS,
+  NOT_FOUND_ROUTE_SVELTE,
+  generateNotFound
+} from './not-found';
 import { SERVER_HOOK_FILE, SITE_HANDLE_FILE, generateServerHook, generateSiteHandle } from './site-handle';
 import { generateRobots, generateSitemap } from './sitemap';
 export { draftOnlyComponents } from './published';
 export { generateManagedComponent, generateStandaloneComponent } from './components';
-export { routeLanguages, routeDirections, homeRoutes, type LanguageSection, notFoundLanguageSections, generateVisitorTextJs, pageAlternates, type CollectionVersion, collectionVersions, collectionVersionsOf, collectionAlternates, collectionAlternateTags } from './route-languages';
-export { redirectPages, redirectFile, generateRedirect, generateExternalRedirect, redirectModuleFile, nodeRedirectLocation, nodeRedirectAnswer, generateRedirectModule } from './redirects';
+export {
+  routeLanguages,
+  routeDirections,
+  homeRoutes,
+  type LanguageSection,
+  notFoundLanguageSections,
+  generateVisitorTextJs,
+  pageAlternates,
+  type CollectionVersion,
+  collectionVersions,
+  collectionVersionsOf,
+  collectionAlternates,
+  collectionAlternateTags
+} from './route-languages';
+export {
+  redirectPages,
+  redirectFile,
+  generateRedirect,
+  generateExternalRedirect,
+  redirectModuleFile,
+  nodeRedirectLocation,
+  nodeRedirectAnswer,
+  generateRedirectModule
+} from './redirects';
 export { generateRobots, generateSitemap } from './sitemap';
-export { pageFile, seoHead, breadcrumbContext, generatePage, generateIsolatedInstance, SHELL_LANGUAGE_FILE, generateLayout, crossFadesPages, GLOBAL_CSS_FILE, generateGlobalCss, globalCssFile, publishedHead, cartAddressTaken, LAYOUT_TS, generateAppHtml, entryFile, DEFAULT_FAVICON, generateFaviconSvg, basePath, generatePathsJson, offersSearchTool } from './routes';
+export {
+  pageFile,
+  seoHead,
+  breadcrumbContext,
+  generatePage,
+  generateIsolatedInstance,
+  SHELL_LANGUAGE_FILE,
+  generateLayout,
+  crossFadesPages,
+  GLOBAL_CSS_FILE,
+  generateGlobalCss,
+  globalCssFile,
+  publishedHead,
+  cartAddressTaken,
+  LAYOUT_TS,
+  generateAppHtml,
+  entryFile,
+  DEFAULT_FAVICON,
+  generateFaviconSvg,
+  basePath,
+  generatePathsJson,
+  offersSearchTool
+} from './routes';
 export { generateEntry, collectionFeedTag, emitArchiveLayout, ARTICLE_RULES } from './entries';
-export { NOT_FOUND_DIR, NOT_FOUND_COMPONENT, ERROR_PAGE_FILE, type NotFoundRecoveryLink, type NotFoundRecovery, notFoundRecovery, generateNotFound, NOT_FOUND_ROUTE_SVELTE, ERROR_SECTION_CLASS, ERROR_PAGE_SVELTE, NOT_FOUND_PAGE_JS } from './not-found';
+export {
+  NOT_FOUND_DIR,
+  NOT_FOUND_COMPONENT,
+  ERROR_PAGE_FILE,
+  type NotFoundRecoveryLink,
+  type NotFoundRecovery,
+  notFoundRecovery,
+  generateNotFound,
+  NOT_FOUND_ROUTE_SVELTE,
+  ERROR_SECTION_CLASS,
+  ERROR_PAGE_SVELTE,
+  NOT_FOUND_PAGE_JS
+} from './not-found';
 export { SERVER_HOOK_FILE, SITE_HANDLE_FILE, SITE_HANDLE, SITE_HANDLE_USAGE, generateServerHook, generateSiteHandle } from './site-handle';
 
 /** Makes a state-dependent file under a cache key, or gives back the copy an earlier run made from the same inputs. */
@@ -167,7 +389,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   // connection a hand edit broke writes none (its diagnostic says so), so nothing can call a store it does not name.
   // A shop component reads it too (a price's format, a description), so the site has it while it has one.
   const shop = usesShop(state);
-  if (shop || isShopifyConnection(state.site.shopify)) for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
+  if (shop || isShopifyConnection(state.site.shopify))
+    for (const [name, source] of SHOPIFY_LIBRARY) put(`${SHOPIFY_DIR}/${name}`, () => SHOPIFY_NOTE + source);
   // The connection itself, for the site's own code: the endpoints Site settings > Shopify installs read it (#3218).
   if (isShopifyConnection(state.site.shopify)) {
     const connection = state.site.shopify;
@@ -175,7 +398,9 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   }
   if (shop) {
     const samples = opts.shopSamples ? 'alone' : opts.instrument ? 'page' : false;
-    put(`${RUNTIME_DIR}/${SHOP_CONNECTION_FILE}`, () => file(`${SHOP_CONNECTION_FILE}#${samples || 'clean'}`, (s) => shopConnectionJs(s, samples)));
+    put(`${RUNTIME_DIR}/${SHOP_CONNECTION_FILE}`, () =>
+      file(`${SHOP_CONNECTION_FILE}#${samples || 'clean'}`, (s) => shopConnectionJs(s, samples))
+    );
     put(`${RUNTIME_DIR}/${SHOP_ADDRESS_FILE}`, () => shopAddressJs(!!opts.instrument));
     for (const [name, source] of shopRuntime(!!opts.instrument)) put(`${RUNTIME_DIR}/${name}`, () => source);
   }
@@ -205,8 +430,10 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   // The author's own stylesheet, after every other (empty while there is none, so adding one changes no imports).
   put(`${STYLES_DIR}/${GLOBAL_CSS_FILE}`, () => file(GLOBAL_CSS_FILE, generateGlobalCss));
   for (const def of sortedDefs(state)) {
-    if (def.kind === 'managed' && def.tree) put(defFile(def), () => file(`component:${def.id}${mode}`, (s) => generateManagedComponent(s, s.components[def.id], opts)));
-    else if (def.kind === 'code' && def.source) put(defFile(def), () => (opts.instrument ? withEmptyListCue(def, def.source!) : def.source!));
+    if (def.kind === 'managed' && def.tree)
+      put(defFile(def), () => file(`component:${def.id}${mode}`, (s) => generateManagedComponent(s, s.components[def.id], opts)));
+    else if (def.kind === 'code' && def.source)
+      put(defFile(def), () => (opts.instrument ? withEmptyListCue(def, def.source!) : def.source!));
   }
   // While the site declares WebMCP tools, each contact form's code that can declare one has a copy that does, which the
   // visitor's website places (see generator/webmcp.ts). Never in the editor's preview, and never with WebMCP off.
@@ -254,35 +481,60 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   const mode = opts.instrument ? '#dev' : '#clean';
   const file = (key: string, make: (state: ProjectState) => string): string => (run ? run.file(key, make) : make(state));
   addLibrary(state, opts, files, file);
-  files.set('src/routes/+layout.svelte', file(`layout${mode}`, (s) => generateLayout(s, opts)));
+  files.set(
+    'src/routes/+layout.svelte',
+    file(`layout${mode}`, (s) => generateLayout(s, opts))
+  );
   files.set('src/routes/+layout.js', LAYOUT_TS);
   files.set('src/app.html', file('app.html', generateAppHtml));
   // A holding website (Coming soon or Maintenance, ./holding) has one page, the holding page, at its Home.
   const holding = isHoldingWebsite(state);
   for (const id of state.site.pageOrder) {
     const page = state.pages[id];
-    if (page) files.set(pageFile(page), holding ? generateHoldingPage(state, 'home') : file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts)));
+    if (page)
+      files.set(
+        pageFile(page),
+        holding ? generateHoldingPage(state, 'home') : file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts))
+      );
   }
   // Each entry's page reads that entry, its collection's settings (its layout among them), the entries listed beside
   // it and the site's, so one post's change makes its own file and its neighbours' again, and no other.
   for (const { collection, entry, route } of siteEntries(state)) {
     const cid = collection.settings.id;
-    files.set(entryFile(route), file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts)));
+    files.set(
+      entryFile(route),
+      file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts))
+    );
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
   for (const { from, to, page, entry, query, hash, temporary } of redirectPages(state)) {
     // What the redirect itself says goes into each key: the tracked state is not read for it.
     const rule = { query, hash, temporary };
     const said = redirectSaid({ query, hash, temporary });
-    if (page) files.set(redirectFile(from), file(`redirect:${page.id}:${said}${from}`, (s) => generateRedirect(s, from, s.pages[page.id], rule)));
+    if (page)
+      files.set(
+        redirectFile(from),
+        file(`redirect:${page.id}:${said}${from}`, (s) => generateRedirect(s, from, s.pages[page.id], rule))
+      );
     else if (entry) {
       const cid = entry.collection.settings.id;
       const eid = entry.entry.id;
       // The entry's address is read from the tracked state, so a later rename of the entry makes this file again.
-      files.set(redirectFile(from), file(`redirect:${cid}:${eid}:${said}${from}`, (s) => generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! }, rule)));
+      files.set(
+        redirectFile(from),
+        file(`redirect:${cid}:${eid}:${said}${from}`, (s) =>
+          generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! }, rule)
+        )
+      );
     }
     // A page of a collection's archive, at an address that never moves: the address is in the key.
-    else files.set(redirectFile(from), file(`redirect:to:${said}${from}:${to}`, (s) => (isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }, rule))));
+    else
+      files.set(
+        redirectFile(from),
+        file(`redirect:to:${said}${from}:${to}`, (s) =>
+          isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }, rule)
+        )
+      );
   }
   // Each collection's index and category archives. A page of one reads its series (which entries it lists, and the
   // pages before and after it) and those entries, so a post published, backdated or turned back into a draft makes
@@ -291,13 +543,23 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   const archived = new Set<string>();
   for (const { collectionId, route } of archivePages(state)) {
     archived.add(archiveFile(route));
-    files.set(archiveFile(route), file(`archive:${collectionId}:${route}${hasArchiveLayout(state.collections[collectionId].settings) ? mode : ''}`, (s) => generateArchive(s, collectionId, route, opts)));
+    files.set(
+      archiveFile(route),
+      file(`archive:${collectionId}:${route}${hasArchiveLayout(state.collections[collectionId].settings) ? mode : ''}`, (s) =>
+        generateArchive(s, collectionId, route, opts)
+      )
+    );
   }
   // A Node.js server answers each old address with a permanent redirect, from a route module beside its page (see
   // generateRedirectModule); a static host reads the same moves from its rules (./host-redirects). Not where an
   // archive page took the address over.
   if (runsOnNode(state.site))
-    for (const r of redirectPages(state)) if (!archived.has(redirectFile(r.from))) files.set(redirectModuleFile(r.from), file(`redirect-module:${redirectSaid(r)}${r.from}:${r.to}`, (s) => generateRedirectModule(s, r.from, r)));
+    for (const r of redirectPages(state))
+      if (!archived.has(redirectFile(r.from)))
+        files.set(
+          redirectModuleFile(r.from),
+          file(`redirect-module:${redirectSaid(r)}${r.from}:${r.to}`, (s) => generateRedirectModule(s, r.from, r))
+        );
   // The cart page, on a site that sells, where none of the site's own pages, entries or old addresses is; and the
   // endpoint that keeps the cart's ID, on a published website with a server (see ./shopify-cart).
   if (sellsOnline(state) && !cartAddressTaken(state)) {
@@ -324,7 +586,11 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   files.set(`${RUNTIME_DIR}/${SITE_HANDLE_FILE}`, file('site-handle', generateSiteHandle));
   files.set(SERVER_HOOK_FILE, generateServerHook(!!opts.instrument));
   files.set(`${GEN_ROOT}/paths.json`, file('paths.json', generatePathsJson));
-  if (!state.site.favicon || !state.assets.assets[state.site.favicon]) files.set(`static/${DEFAULT_FAVICON}`, file('favicon', (s) => generateFaviconSvg(s)));
+  if (!state.site.favicon || !state.assets.assets[state.site.favicon])
+    files.set(
+      `static/${DEFAULT_FAVICON}`,
+      file('favicon', (s) => generateFaviconSvg(s))
+    );
   // The web app manifest; the PNG icons it names are pictures the editor renders (siteIconSet).
   files.set(`static/${WEB_MANIFEST}`, file('manifest.webmanifest', generateWebManifest));
   files.set('static/robots.txt', file('robots.txt', generateRobots));
@@ -363,7 +629,12 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   // What the site tells AI agents: llms.txt, and the Markdown of its pages and entries when the author asks for it.
   addDiscoveryFiles(state, files, file);
   // The connected store's pages (./storefront), after every page of the site's own, which stands where it is.
-  addStorefront(state, files, file, { template: (def) => defFile(def).slice(`${GEN_ROOT}/`.length), image: storefrontImage, pageFile: entryFile, node: runsOnNode(state.site) });
+  addStorefront(state, files, file, {
+    template: (def) => defFile(def).slice(`${GEN_ROOT}/`.length),
+    image: storefrontImage,
+    pageFile: entryFile,
+    node: runsOnNode(state.site)
+  });
   run?.finish();
   return files;
 }

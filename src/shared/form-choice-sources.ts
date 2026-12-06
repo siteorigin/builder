@@ -10,13 +10,23 @@
  * An entry's choice is sent as its label, so whoever reads the answers sees which entry was picked; renaming the entry
  * changes what later answers say. Its ID is the entry's, so a picked choice stays picked while the entries move.
  */
-import type { ChoiceConnection, ChoiceOption, Collection, ComponentDefinition, EntryDoc, InstanceNode, ProjectState, StringProp } from './types';
+import type {
+  ChoiceConnection,
+  ChoiceOption,
+  Collection,
+  ComponentDefinition,
+  EntryDoc,
+  InstanceNode,
+  ProjectState,
+  StringProp
+} from './types';
 import { isBinding } from './types';
 import { CURRENT_COLLECTION, isTodayClause, normalizeCollectionQuery, queryCollection, queryEntries } from './collection-query';
 import { fieldFitProblem, rowFieldSchema, rowFieldValue, asType } from './collection-rows';
 import { isFormDefinition, offersFormChoices } from './form-contract';
 
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
+  rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
 
 /** The form's property that holds its questions. */
 export const FORM_FIELDS_PROP = 'fields';
@@ -44,7 +54,14 @@ const LABEL_TARGET: StringProp = { type: 'string', label: 'Choice label', defaul
 
 const isChoice = (o: unknown): o is ChoiceOption => {
   const c = o as ChoiceOption;
-  return !!c && typeof c === 'object' && !Array.isArray(c) && typeof c.id === 'string' && typeof c.label === 'string' && typeof c.value === 'string';
+  return (
+    !!c &&
+    typeof c === 'object' &&
+    !Array.isArray(c) &&
+    typeof c.id === 'string' &&
+    typeof c.label === 'string' &&
+    typeof c.value === 'string'
+  );
 };
 
 /** Two labels or values whoever reads the answers would take for the same one. */
@@ -60,7 +77,11 @@ export function normalizeChoiceConnection(raw: unknown): ChoiceConnection | null
   const q = normalizeCollectionQuery(query);
   if (!q || typeof labelField !== 'string' || !labelField) return null;
   if (extras !== undefined && (!Array.isArray(extras) || !extras.every(isChoice))) return null;
-  return { query: q, labelField, ...(Array.isArray(extras) && extras.length ? { extras: extras.map((o) => ({ id: o.id, label: o.label, value: o.value })) } : {}) };
+  return {
+    query: q,
+    labelField,
+    ...(Array.isArray(extras) && extras.length ? { extras: extras.map((o) => ({ id: o.id, label: o.label, value: o.value })) } : {})
+  };
 }
 
 /**
@@ -69,15 +90,28 @@ export function normalizeChoiceConnection(raw: unknown): ChoiceConnection | null
  */
 export function takesChoiceSources(def: ComponentDefinition | undefined): boolean {
   if (offersFormChoices(def)) return true;
-  if (!def || def.kind !== 'code' || !isFormDefinition(def) || !CHOICES_SOURCE.test(def.source ?? '') || !OPTIONS_READ.test(def.source ?? '')) return false;
+  if (
+    !def ||
+    def.kind !== 'code' ||
+    !isFormDefinition(def) ||
+    !CHOICES_SOURCE.test(def.source ?? '') ||
+    !OPTIONS_READ.test(def.source ?? '')
+  )
+    return false;
   const fields = def.properties[FORM_FIELDS_PROP];
-  return fields?.type === 'list' && fields.fields.options?.type === 'choices' && fields.fields.type?.type === 'enum' && fields.fields.type.options.some((o) => CHOICE_SOURCE_TYPES.includes(o.value));
+  return (
+    fields?.type === 'list' &&
+    fields.fields.options?.type === 'choices' &&
+    fields.fields.type?.type === 'enum' &&
+    fields.fields.type.options.some((o) => CHOICE_SOURCE_TYPES.includes(o.value))
+  );
 }
 
 /** Why `field` of `collection` cannot label a choice, or null when it can: text, a choice or a number an entry shows. */
 export function choiceLabelProblem(collection: Collection, field: string): string | null {
   const schema = rowFieldSchema(collection, field);
-  if (!schema || field === 'entryLink') return `labels its choices with "${field.slice(0, 60)}", which entries of ${collection.settings.name} do not have.`;
+  if (!schema || field === 'entryLink')
+    return `labels its choices with "${field.slice(0, 60)}", which entries of ${collection.settings.name} do not have.`;
   const misfit = fieldFitProblem(schema, LABEL_TARGET);
   return misfit ? `labels its choices with “${schema.label}”, which is not text a choice can show.` : null;
 }
@@ -89,13 +123,16 @@ export function choiceLabelProblem(collection: Collection, field: string): strin
  */
 export function choiceConnectionProblem(state: ProjectState, raw: unknown): string | null {
   const connection = normalizeChoiceConnection(raw);
-  if (!connection) return 'takes its choices from a collection by a setting that cannot be read: name its collection, the field that labels each choice, and give each filter a field, an operator and a value.';
+  if (!connection)
+    return 'takes its choices from a collection by a setting that cannot be read: name its collection, the field that labels each choice, and give each filter a field, an operator and a value.';
   const { query } = connection;
-  if (query.collectionId === CURRENT_COLLECTION) return 'takes its choices from the collection of the page it is on, which a form cannot: name the collection.';
+  if (query.collectionId === CURRENT_COLLECTION)
+    return 'takes its choices from the collection of the page it is on, which a form cannot: name the collection.';
   if (query.excludeCurrent) return 'leaves out the entry whose page it is on, which a form cannot: its choices are the same on every page.';
   const collection = queryCollection(state, query);
   if (!collection) return `takes its choices from the collection “${query.collectionId.slice(0, 60)}”, which the project does not have.`;
-  if ((query.where ?? []).some((c) => isTodayClause(collection, c))) return "compares a date with today's, which a form's choices cannot: they are fixed when the site is published. Compare with a date instead.";
+  if ((query.where ?? []).some((c) => isTodayClause(collection, c)))
+    return "compares a date with today's, which a form's choices cannot: they are fixed when the site is published. Compare with a date instead.";
   return choiceLabelProblem(collection, connection.labelField);
 }
 
@@ -145,8 +182,21 @@ export function choiceSourceOf(node: Pick<InstanceNode, 'choiceSources'>, itemId
  * `fields` value the placement gives (its own, or the definition's default). The value is returned as it is when no
  * question is connected, or when the list is bound from outside, which only the placement around it knows.
  */
-export function withChoiceSources(state: ProjectState, def: ComponentDefinition | undefined, node: Pick<InstanceNode, 'choiceSources'>, prop: string, value: unknown): unknown {
-  if (prop !== FORM_FIELDS_PROP || !node.choiceSources || typeof node.choiceSources !== 'object' || !Array.isArray(value) || isBinding(value)) return value;
+export function withChoiceSources(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  node: Pick<InstanceNode, 'choiceSources'>,
+  prop: string,
+  value: unknown
+): unknown {
+  if (
+    prop !== FORM_FIELDS_PROP ||
+    !node.choiceSources ||
+    typeof node.choiceSources !== 'object' ||
+    !Array.isArray(value) ||
+    isBinding(value)
+  )
+    return value;
   if (!takesChoiceSources(def)) return value;
   let changed = false;
   const out = value.map((item) => {

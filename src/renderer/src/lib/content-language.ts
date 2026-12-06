@@ -28,7 +28,12 @@ export function useProse(): Partial<ContentLanguage> {
  * component's design, a collection's layout, or any of it while editing a component everywhere), which is shown on
  * pages of every language.
  */
-export function contentLanguageOf(state: Pick<ProjectState, 'site' | 'pages'>, selection: ElementRef | null, pageId: string | null, everywhere = false): ContentLanguage {
+export function contentLanguageOf(
+  state: Pick<ProjectState, 'site' | 'pages'>,
+  selection: ElementRef | null,
+  pageId: string | null,
+  everywhere = false
+): ContentLanguage {
   const { site } = state;
   const ofPage = (id: string): ContentLanguage | null => {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;

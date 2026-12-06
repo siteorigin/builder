@@ -12,7 +12,15 @@ import { arrivedPreviewAt, previewAddress, previewPlace } from '../../src/render
 
 const state = applyOperations(createStarterState('business', 'Test Studio', false), [
   { type: 'collection.create', collectionId: 'posts' },
-  { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'First post', publishedAt: '2026-01-12', draft: false, body: ['Hello.'] }
+  {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_one',
+    title: 'First post',
+    publishedAt: '2026-01-12',
+    draft: false,
+    body: ['Hello.']
+  }
 ]).state;
 const designed = applyOperations(state, [{ type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' }]).state;
 const home = state.site.homePageId;
@@ -40,8 +48,12 @@ describe('arrivedPreviewAt', () => {
     expect(arrivedPreviewAt(state, previewing, state.pages[other].route)).toBeNull();
     expect(arrivedPreviewAt(state, previewing, state.pages[home].route)).toBeNull();
     expect(arrivedPreviewAt(state, previewing, entry)).toBeNull();
-    expect(arrivedPreviewAt(designed, { ...previewing, templateMode: { collectionId: 'posts', entryId: null, archive: true } }, index)).toBeNull();
-    expect(arrivedPreviewAt(designed, { ...previewing, templateMode: { collectionId: 'posts', entryId: null, archive: true } }, bare)).toBeNull();
+    expect(
+      arrivedPreviewAt(designed, { ...previewing, templateMode: { collectionId: 'posts', entryId: null, archive: true } }, index)
+    ).toBeNull();
+    expect(
+      arrivedPreviewAt(designed, { ...previewing, templateMode: { collectionId: 'posts', entryId: null, archive: true } }, bare)
+    ).toBeNull();
   });
 
   it('names nothing while editing', () => {
@@ -58,7 +70,14 @@ describe('previewPlace', () => {
 });
 
 describe('previewAddress', () => {
-  const s = { sitePreviewAt: index, mode: 'preview' as const, workspace: null, postView: 'write' as const, post: null, definitionMode: null };
+  const s = {
+    sitePreviewAt: index,
+    mode: 'preview' as const,
+    workspace: null,
+    postView: 'write' as const,
+    post: null,
+    definitionMode: null
+  };
   it('is the address while the site itself is previewed on the canvas', () => {
     expect(previewAddress(s)).toBe(index);
     // A component edited everywhere, outside Component Studio, still shows the page in the frame.

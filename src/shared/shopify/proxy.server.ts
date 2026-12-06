@@ -43,7 +43,12 @@ export interface ProxyCart {
   totalQuantity: number;
   cost: Cart['cost'];
   discountCodes: Cart['discountCodes'];
-  lines: Array<{ merchandiseId: string; quantity: number; merchandise: Omit<Cart['lines']['nodes'][number]['merchandise'], 'id'>; cost: Cart['lines']['nodes'][number]['cost'] }>;
+  lines: Array<{
+    merchandiseId: string;
+    quantity: number;
+    merchandise: Omit<Cart['lines']['nodes'][number]['merchandise'], 'id'>;
+    cost: Cart['lines']['nodes'][number]['cost'];
+  }>;
   /** Shopify's checkout for this cart; null for a demo store, which has none. */
   checkoutUrl: string | null;
 }
@@ -57,7 +62,8 @@ const MAX_CURSOR = 512;
 const COOKIE_DAYS = 14;
 const NO_STORE = { 'cache-control': 'no-store' };
 
-const answer = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...NO_STORE, ...headers } });
+const answer = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...NO_STORE, ...headers } });
 const refuse = (status: number, error: string) => answer({ error }, status);
 
 /** What a Storefront failure answers with: fixed words, never Shopify's own. */
@@ -104,7 +110,9 @@ function readCookie(request: Request, name: string): string | null {
  */
 function cartCookie(connection: ShopifyConnection, url: URL, cartId: string | null): string {
   const secure = url.protocol === 'https:' ? '; Secure' : '';
-  return cartId === null ? `${cookieName(connection)}=; HttpOnly; SameSite=Lax; Max-Age=0${secure}` : `${cookieName(connection)}=${encodeURIComponent(cartId)}; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_DAYS * 86400}${secure}`;
+  return cartId === null
+    ? `${cookieName(connection)}=; HttpOnly; SameSite=Lax; Max-Age=0${secure}`
+    : `${cookieName(connection)}=${encodeURIComponent(cartId)}; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_DAYS * 86400}${secure}`;
 }
 
 /** Shopify's checkout address for a cart, only as an https address with no sign-in in it. */
@@ -132,7 +140,12 @@ function projectCart(cart: Cart, connection: ShopifyConnection): ProxyCart {
     totalQuantity: cart.totalQuantity,
     cost: cart.cost,
     discountCodes: cart.discountCodes,
-    lines: cart.lines.nodes.map(({ merchandise: { id, ...merchandise }, quantity, cost }) => ({ merchandiseId: id, quantity, merchandise, cost })),
+    lines: cart.lines.nodes.map(({ merchandise: { id, ...merchandise }, quantity, cost }) => ({
+      merchandiseId: id,
+      quantity,
+      merchandise,
+      cost
+    })),
     checkoutUrl: connection.mode === 'live' ? checkoutAddress(cart.checkoutUrl) : null
   };
 }
@@ -214,12 +227,16 @@ function variantLines(v: unknown, min: number): Array<{ merchandiseId: string; q
  * The handlers for the site's connection, signing in with the server's private token when it has one (a live store
  * only) and with the connection's public token, or none, otherwise.
  */
-export function shopifyProxy(connection: ShopifyConnection, env: ShopifyProxyEnv): { products: ShopifyProxyHandler; product: ShopifyProxyHandler; cart: ShopifyProxyHandler } {
+export function shopifyProxy(
+  connection: ShopifyConnection,
+  env: ShopifyProxyEnv
+): { products: ShopifyProxyHandler; product: ShopifyProxyHandler; cart: ShopifyProxyHandler } {
   /** The client for one request, or the answer that says why there is none. */
   const clientFor = (event: ShopifyProxyEvent): StorefrontClient | Response => {
     const domain = (env.domain ?? '').trim().toLowerCase();
     const privateToken = env.privateToken?.trim();
-    if (domain ? domain !== connection.shopDomain : !!privateToken) return refuse(503, 'This site’s server is not set up for its Shopify store: set SHOPIFY_STORE_DOMAIN to the store’s address.');
+    if (domain ? domain !== connection.shopDomain : !!privateToken)
+      return refuse(503, 'This site’s server is not set up for its Shopify store: set SHOPIFY_STORE_DOMAIN to the store’s address.');
     try {
       if (privateToken && connection.mode === 'live') {
         let buyerIp: string | undefined;
@@ -261,7 +278,9 @@ export function shopifyProxy(connection: ShopifyConnection, env: ShopifyProxyEnv
     if (handle !== null && !isShopifyHandle(handle)) return refuse(400, 'That is not a product’s handle.');
     if (id !== null && !isShopifyGid(id, 'Product')) return refuse(400, 'That is not a product’s ID.');
     try {
-      const found = await client.getProduct(handle !== null ? { handle, signal: event.request.signal } : { id: id!, signal: event.request.signal });
+      const found = await client.getProduct(
+        handle !== null ? { handle, signal: event.request.signal } : { id: id!, signal: event.request.signal }
+      );
       return found ? answer(found) : refuse(404, 'The store has no such product.');
     } catch (e) {
       return failed(e);
@@ -271,7 +290,8 @@ export function shopifyProxy(connection: ShopifyConnection, env: ShopifyProxyEnv
   const cart: ShopifyProxyHandler = async (event) => {
     const { request, url } = event;
     // Same site only: a cross-site page can send JSON only once a CORS preflight this never answers lets it.
-    if ((request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') return refuse(415, 'Send JSON.');
+    if ((request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json')
+      return refuse(415, 'Send JSON.');
     const origin = request.headers.get('origin');
     if (origin !== null && origin !== url.origin) return refuse(403, 'Not from this site.');
     const client = clientFor(event);
@@ -289,20 +309,31 @@ export function shopifyProxy(connection: ShopifyConnection, env: ShopifyProxyEnv
     const signal = request.signal;
     const kept = readCookie(request, cookieName(connection));
     const cartId = isShopifyGid(kept, 'Cart') ? kept : null;
-    const told = (list: CartMutationResult['userErrors'] | CartMutationResult['warnings']) => list.map(({ code, message }) => ({ code, message: withoutCartIds(message) }));
+    const told = (list: CartMutationResult['userErrors'] | CartMutationResult['warnings']) =>
+      list.map(({ code, message }) => ({ code, message: withoutCartIds(message) }));
     /**
      * The answer: the cart, with every line, and what Shopify said of the change. The cookie is set to the cart there is,
      * cleared only when the store says it no longer has the visitor's (`gone`), and otherwise left as it is.
      */
     const stale = otherCartCookies(request, connection);
     /** `made`: answering a change already made, which a later page that can't be read never turns into a failure. */
-    const reply = async (c: Cart | null, extra: Pick<CartMutationResult, 'userErrors' | 'warnings'> = { userErrors: [], warnings: [] }, gone = false, made = false) => {
+    const reply = async (
+      c: Cart | null,
+      extra: Pick<CartMutationResult, 'userErrors' | 'warnings'> = { userErrors: [], warnings: [] },
+      gone = false,
+      made = false
+    ) => {
       const whole = c ? await wholeCart(client, c, signal, made) : null;
       const cookie = whole ? cartCookie(connection, url, whole.id) : gone ? cartCookie(connection, url, null) : null;
-      const out = answer({ cart: whole ? projectCart(whole, connection) : null, userErrors: told(extra.userErrors), warnings: told(extra.warnings) });
+      const out = answer({
+        cart: whole ? projectCart(whole, connection) : null,
+        userErrors: told(extra.userErrors),
+        warnings: told(extra.warnings)
+      });
       if (cookie) out.headers.append('set-cookie', cookie);
       // Another store's cart goes with the first answer that sees it.
-      for (const name of stale) out.headers.append('set-cookie', `${name}=; HttpOnly; SameSite=Lax; Max-Age=0${url.protocol === 'https:' ? '; Secure' : ''}`);
+      for (const name of stale)
+        out.headers.append('set-cookie', `${name}=; HttpOnly; SameSite=Lax; Max-Age=0${url.protocol === 'https:' ? '; Secure' : ''}`);
       return out;
     };
     try {
@@ -330,8 +361,20 @@ export function shopifyProxy(connection: ShopifyConnection, env: ShopifyProxyEnv
         case 'update':
         case 'remove': {
           if (!cartId) return refuse(409, 'There is no cart yet.');
-          const wanted = body.action === 'update' ? variantLines(body.lines, 0) : variantLines(Array.isArray(body.merchandiseIds) ? body.merchandiseIds.map((merchandiseId) => ({ merchandiseId, quantity: 0 })) : null, 0);
-          if (!wanted) return refuse(400, body.action === 'update' ? 'lines is a list of { merchandiseId, quantity }.' : 'merchandiseIds is a list of the store’s variant IDs.');
+          const wanted =
+            body.action === 'update'
+              ? variantLines(body.lines, 0)
+              : variantLines(
+                  Array.isArray(body.merchandiseIds) ? body.merchandiseIds.map((merchandiseId) => ({ merchandiseId, quantity: 0 })) : null,
+                  0
+                );
+          if (!wanted)
+            return refuse(
+              400,
+              body.action === 'update'
+                ? 'lines is a list of { merchandiseId, quantity }.'
+                : 'merchandiseIds is a list of the store’s variant IDs.'
+            );
           const found = await client.getCart(cartId, { signal });
           if (!found) return await reply(null, undefined, true);
           const now = await wholeCart(client, found, signal);
@@ -339,7 +382,18 @@ export function shopifyProxy(connection: ShopifyConnection, env: ShopifyProxyEnv
           const lineOf = new Map(now.lines.nodes.map((l) => [l.merchandise.id, l.id]));
           const missing = wanted.find((w) => !lineOf.has(w.merchandiseId));
           if (missing) return refuse(404, 'The cart has no line for that variant.');
-          const r = body.action === 'update' ? await client.updateLines(cartId, wanted.map((w) => ({ id: lineOf.get(w.merchandiseId)!, quantity: w.quantity })), { signal }) : await client.removeLines(cartId, wanted.map((w) => lineOf.get(w.merchandiseId)!), { signal });
+          const r =
+            body.action === 'update'
+              ? await client.updateLines(
+                  cartId,
+                  wanted.map((w) => ({ id: lineOf.get(w.merchandiseId)!, quantity: w.quantity })),
+                  { signal }
+                )
+              : await client.removeLines(
+                  cartId,
+                  wanted.map((w) => lineOf.get(w.merchandiseId)!),
+                  { signal }
+                );
           // Refused: the cart as it was.
           return await reply(r.cart ?? now, r, false, !!r.cart);
         }

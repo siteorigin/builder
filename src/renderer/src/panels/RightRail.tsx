@@ -57,12 +57,35 @@ export function RightRail() {
     const shortcut = id === 'ai' ? (on ? undefined : 'askAi') : id === remembered ? 'toggleRightPanel' : undefined;
     return (
       // Beside the rail, past its edge, never over the next button.
-      <Tooltip key={id} label={b.label} shortcut={shortcut} state={[live?.label, on && 'Press again to hide'].filter(Boolean).join('. ') || undefined} side="left" offset={RAIL_TIP_OFFSET}>
-        <button data-rail={id} className={`icon-btn${id === 'ai' ? ' rail-ai' : ''}`} tabIndex={current === id ? 0 : -1} aria-pressed={on} aria-controls={on ? b.panel : undefined} aria-label={b.label} aria-description={live ? live.label : undefined} data-run={live?.phase} onFocus={() => setStop(id)} onClick={() => pressRightRail(id)}>
+      <Tooltip
+        key={id}
+        label={b.label}
+        shortcut={shortcut}
+        state={[live?.label, on && 'Press again to hide'].filter(Boolean).join('. ') || undefined}
+        side="left"
+        offset={RAIL_TIP_OFFSET}
+      >
+        <button
+          data-rail={id}
+          className={`icon-btn${id === 'ai' ? ' rail-ai' : ''}`}
+          tabIndex={current === id ? 0 : -1}
+          aria-pressed={on}
+          aria-controls={on ? b.panel : undefined}
+          aria-label={b.label}
+          aria-description={live ? live.label : undefined}
+          data-run={live?.phase}
+          onFocus={() => setStop(id)}
+          onClick={() => pressRightRail(id)}
+        >
           {b.icon}
           {/* The sparkle stays (it says which view this is); its corner says the run: an arc turning while it works, a
               solid question bubble while it waits for the author's answer. */}
-          {live && (live.phase === 'asking' ? <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" /> : <span className="ai-run-mark" aria-hidden="true" />)}
+          {live &&
+            (live.phase === 'asking' ? (
+              <MessageCircleQuestion className="ai-run-ask" aria-hidden="true" />
+            ) : (
+              <span className="ai-run-mark" aria-hidden="true" />
+            ))}
         </button>
       </Tooltip>
     );

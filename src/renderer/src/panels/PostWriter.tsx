@@ -1,6 +1,48 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowLeft, Bold, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleHelp, Ellipsis, Clock, Code, Eye, FileCheck, FileText, LoaderCircle, FileX, ImageOff, PenLine, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Maximize2, Minimize2, Minus, Newspaper, Plus, Search, Settings2, Table, TriangleAlert, Unlink, Upload } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bold,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  CircleHelp,
+  Ellipsis,
+  Clock,
+  Code,
+  Eye,
+  FileCheck,
+  FileText,
+  LoaderCircle,
+  FileX,
+  ImageOff,
+  PenLine,
+  ImagePlus,
+  Info,
+  Italic,
+  Link,
+  List,
+  ListChecks,
+  ListIndentDecrease,
+  ListIndentIncrease,
+  LayoutTemplate,
+  Library,
+  ListOrdered,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Newspaper,
+  Plus,
+  Search,
+  Settings2,
+  Table,
+  TriangleAlert,
+  Unlink,
+  Upload
+} from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -9,7 +51,17 @@ import { collectionLanguage, entryTranslationMembers, languageKey, translationGr
 import { languageName } from './VisitorText';
 import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
 import { linkRoutes } from '@shared/archives';
-import { COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, richTextToPlain, sameRichText } from '@shared/richtext';
+import {
+  COLLECTION_LINK_PREFIX,
+  DOCUMENT_LINK_PREFIX,
+  ENTRY_LINK_PREFIX,
+  STOREFRONT_LINK_PREFIX,
+  entryTarget,
+  linkFromTarget,
+  linkToTarget,
+  richTextToPlain,
+  sameRichText
+} from '@shared/richtext';
 import { isLinkedFile } from '../lib/documents';
 import { linkIndexes } from '../lib/link-indexes';
 import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
@@ -19,13 +71,53 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
-import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, toggleFocusWriting, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import {
+  api,
+  applyOps,
+  applyWith,
+  claimRefusals,
+  commitIfUnchanged,
+  commitOps,
+  confirmDialog,
+  getConfirm,
+  onConfirmChange,
+  tentativeCommit,
+  getState,
+  markDraft,
+  projectHistory,
+  setState,
+  toast,
+  toggleFocusWriting,
+  useStore,
+  type CheckedOutcome,
+  type PendingEdit,
+  type PostRef
+} from '../store';
 import { focusWritingShown } from '../lib/focus-writing';
 import { holdingWriterPlace } from '../lib/writer-place';
 import { Tooltip, untruncated } from '../components/Tooltip';
-import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, NoDraftCopies, Section, Spinner, SwitchRow, useMenu, type MenuItem } from '../components/ui';
+import {
+  AutosaveFields,
+  ChoiceField,
+  DraftInput,
+  Field,
+  LockedFields,
+  Modal,
+  NoDraftCopies,
+  Section,
+  Spinner,
+  SwitchRow,
+  useMenu,
+  type MenuItem
+} from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
-import { canSetPublishPostsLive, liveBinding, publishPostsLive, PUBLISH_POSTS_LIVE_CUE, updateLiveAfterPublish } from '../lib/publish-posts-live';
+import {
+  canSetPublishPostsLive,
+  liveBinding,
+  publishPostsLive,
+  PUBLISH_POSTS_LIVE_CUE,
+  updateLiveAfterPublish
+} from '../lib/publish-posts-live';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
 import { seoSlugUnsaved } from '../lib/post-seo';
@@ -49,8 +141,57 @@ import { perfOn, perfWork } from '../lib/perf';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { wordCountLabel } from '../lib/word-count';
-import { articleProblem, articleWords, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, headingEnter, figureElement, fillFigure, indentItem, canIndentItem, canOutdentItem, insertFigure, insertRule, insertTable, outdentItem, pasteClipboard, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, watchWordCount, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
-import { MAX_POST_TITLE, POST_LIVE_WORDS, futureDateWarning, futureDraftNote, futurePublishChoice, listedCollection, postAt, postLive, postLiveDetail, publishReview, websiteUpdate, type PostLive } from '../lib/posts';
+import {
+  articleProblem,
+  articleWords,
+  blockAtCaret,
+  blockAtPoint,
+  caretIn,
+  codeAtCaret,
+  backtickShortcut,
+  codeEnter,
+  codeTyping,
+  enterShortcut,
+  headingEnter,
+  figureElement,
+  fillFigure,
+  indentItem,
+  canIndentItem,
+  canOutdentItem,
+  insertFigure,
+  insertRule,
+  insertTable,
+  outdentItem,
+  pasteClipboard,
+  placeCaret,
+  readArticle,
+  renderArticle,
+  revealWords,
+  scrollToSelection,
+  setBlock,
+  spaceShortcut,
+  tableTab,
+  toggleCode,
+  toggleList,
+  watchWordCount,
+  type ArticleBlockTag,
+  type ArticleCaret,
+  type ArticleListKind
+} from '../lib/post-dom';
+import {
+  MAX_POST_TITLE,
+  POST_LIVE_WORDS,
+  futureDateWarning,
+  futureDraftNote,
+  futurePublishChoice,
+  listedCollection,
+  postAt,
+  postLive,
+  postLiveDetail,
+  publishReview,
+  websiteUpdate,
+  type PostLive
+} from '../lib/posts';
 import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../lib/publish-changes';
 import { PostTermFields, postTaxonomies } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -87,7 +228,11 @@ function draftOutcome(o: CheckedOutcome): DraftSaveOutcome {
     case 'closed':
       return { kind: 'closed' };
     default:
-      return { kind: 'failed', message: 'message' in o ? o.message : undefined, ...(o.kind === 'failed' && o.refused ? { refused: true } : {}) };
+      return {
+        kind: 'failed',
+        message: 'message' in o ? o.message : undefined,
+        ...(o.kind === 'failed' && o.refused ? { refused: true } : {})
+      };
   }
 }
 
@@ -108,9 +253,13 @@ function problemText(p: DraftProblem, noun = 'post'): string {
 /** A picture in the text the Picture command edits: one chosen whole, or holding the selection. */
 function heldFigure(root: HTMLElement, range: Range | null): HTMLElement | null {
   if (!range) return null;
-  const picked = !range.collapsed && range.startContainer === range.endContainer && range.endOffset === range.startOffset + 1 ? range.startContainer.childNodes[range.startOffset] : null;
+  const picked =
+    !range.collapsed && range.startContainer === range.endContainer && range.endOffset === range.startOffset + 1
+      ? range.startContainer.childNodes[range.startOffset]
+      : null;
   if (picked instanceof HTMLElement && picked.matches('figure.post-figure')) return root.contains(picked) ? picked : null;
-  const held = range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+  const held =
+    range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
   const fig = held?.closest<HTMLElement>('figure.post-figure') ?? null;
   return fig && root.contains(fig) ? fig : null;
 }
@@ -289,7 +438,9 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
     if (!listed) return;
     setHandoff(null);
     if (getState().leftTab !== 'posts' || document.activeElement !== document.body) return;
-    const target = document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ?? document.querySelector<HTMLElement>('.posts-panel .posts-head-add');
+    const target =
+      document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
+      document.querySelector<HTMLElement>('.posts-panel .posts-head-add');
     target?.focus();
   }, [handoff, listed?.settings.id, workspaceKey, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   // An entry the Content panel is making or copying (#1394): until it opens, the one shown takes nothing typed, and the
@@ -329,7 +480,8 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
       // A click on the writer still showing goes to the field (never a dialog of its own, whose events bubble here).
       onMouseDown={(e) => {
         const el = ahead.current;
-        if (el && e.currentTarget.contains(e.target as Node) && !el.contains(e.target as Node)) (e.preventDefault(), el.focus({ preventScroll: true }));
+        if (el && e.currentTarget.contains(e.target as Node) && !el.contains(e.target as Node))
+          (e.preventDefault(), el.focus({ preventScroll: true }));
       }}
     >
       {back && (
@@ -389,11 +541,17 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
               <div className="content-start">
                 <div className="content-start-head">
                   <h2>Add a collection</h2>
-                  <p>A collection is a list of entries your site shows, such as posts, people or projects. Choose a starter to create and open one, with the fields it needs.</p>
+                  <p>
+                    A collection is a list of entries your site shows, such as posts, people or projects. Choose a starter to create and
+                    open one, with the fields it needs.
+                  </p>
                 </div>
                 <AddCollection state={state} onMade={onCollectionMade} />
                 <div className="content-start-import" role="group" aria-label="Import content">
-                  <p>Already have a site? Bring its posts and pages in from a WordPress export, database dump or backup, or a folder of Markdown posts.</p>
+                  <p>
+                    Already have a site? Bring its posts and pages in from a WordPress export, database dump or backup, or a folder of
+                    Markdown posts.
+                  </p>
                   <div className="content-start-import-actions">
                     {/* Import (#3695) tells the export and the folder apart by what they hold. */}
                     <button className="btn btn-sm" data-testid="content-import" onClick={() => void importIntoSite()}>
@@ -411,7 +569,16 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
           <p className="post-opening-note" role="status">
             <Spinner decorative /> <span className="ellipsis">{opening.label}</span>
           </p>
-          {opening.field && <textarea ref={ahead} className="input post-opening-text" aria-label={opening.field} placeholder="Keep typing: it goes into the text as it opens" rows={3} spellCheck />}
+          {opening.field && (
+            <textarea
+              ref={ahead}
+              className="input post-opening-text"
+              aria-label={opening.field}
+              placeholder="Keep typing: it goes into the text as it opens"
+              rows={3}
+              spellCheck
+            />
+          )}
         </div>
       )}
     </div>
@@ -532,7 +699,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const agreed = useRef<RichText>(Array.isArray(entry.body) ? entry.body : []);
   /** Where the caret was when Undo or Redo was asked for, to put it back once the text is shown again. */
   const caretAfterHistory = useRef<ArticleCaret | null>(null);
-  const [status, setStatus] = useState<{ dirty: boolean; saving: boolean; problem: DraftProblem | null }>({ dirty: false, saving: false, problem: null });
+  const [status, setStatus] = useState<{ dirty: boolean; saving: boolean; problem: DraftProblem | null }>({
+    dirty: false,
+    saving: false,
+    problem: null
+  });
   const [dialog, setDialog] = useState<Dialog>(null);
   /** The dialog session an import was started in (see importIntoDialog); the dialog now open, whatever it is, is the latest one. */
   const [importing, setImporting] = useState<number | null>(null);
@@ -556,7 +727,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const focusToggle = useRef<HTMLButtonElement>(null);
   // The bound site Publish and Move to drafts go on to update (#3069), while the project's setting says to.
   // Not while a publish of the project is under way: the post then goes in the next one, and the bar says so.
-  const liveSite = useStore((s) => (liveBinding(s) && !(s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey) ? s.snapshot?.publishStatus?.hostTarget?.site || 'the live site' : null));
+  const liveSite = useStore((s) =>
+    liveBinding(s) && !(s.hostingRun?.busy && s.hostingRun.opening === s.snapshot?.workspaceKey)
+      ? s.snapshot?.publishStatus?.hostTarget?.site || 'the live site'
+      : null
+  );
   // Off, with a live site this computer's own project can update: Publish's tooltip says how to have it update the site
   // too, never on a save. Its notice's action is Update live site (#3068), so the cue is not there.
   const offerSetting = useStore((s) => !!liveUpdateTarget(s) && !publishPostsLive(s.snapshot) && canSetPublishPostsLive(s.snapshot));
@@ -606,7 +781,29 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const bodyOn = collectionHasBody(collection.settings) || status.dirty || !!status.problem;
   const styleMenu = useMenu();
   const barMenu = useMenu();
-  const [pressed, setPressed] = useState<{ bold: boolean; italic: boolean; code: boolean; block: string; lang: string; link: boolean; held: boolean; figure: boolean; indent: boolean; outdent: boolean }>({ bold: false, italic: false, code: false, block: 'p', lang: '', link: false, held: false, figure: false, indent: false, outdent: false });
+  const [pressed, setPressed] = useState<{
+    bold: boolean;
+    italic: boolean;
+    code: boolean;
+    block: string;
+    lang: string;
+    link: boolean;
+    held: boolean;
+    figure: boolean;
+    indent: boolean;
+    outdent: boolean;
+  }>({
+    bold: false,
+    italic: false,
+    code: false,
+    block: 'p',
+    lang: '',
+    link: false,
+    held: false,
+    figure: false,
+    indent: false,
+    outdent: false
+  });
   /** Whether a field of the post holds text it could not save (marked invalid beside it), for the bar and the note. */
   const [fieldHeld, setFieldHeld] = useState(false);
   /** The post's fields save what is typed as the author pauses, as its text does (#2223): one saved with the caret
@@ -636,21 +833,40 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           try {
             for (const { body } of steps) bodies.push(normalizeRichText(body, from.state, 'The post’s text', undefined, { article: true }));
           } catch (e) {
-            return { kind: 'failed', message: e instanceof EngineError ? e.message.replace(/^The post’s text: /, '') : undefined, refused: true };
+            return {
+              kind: 'failed',
+              message: e instanceof EngineError ? e.message.replace(/^The post’s text: /, '') : undefined,
+              refused: true
+            };
           }
           const body = bodies.at(-1)!;
           let committed: Promise<unknown> = Promise.resolve();
           // One writer's steps are its own: a post opened again starts steps no earlier writer's typing joins. Each step
           // is one of the project's History, all saved at once (#2222).
-          const operations = bodies.map((b) => ({ type: 'entry.update' as const, collectionId: post.collectionId, entryId: post.entryId, body: b }));
+          const operations = bodies.map((b) => ({
+            type: 'entry.update' as const,
+            collectionId: post.collectionId,
+            entryId: post.entryId,
+            body: b
+          }));
           const keys = steps.map(({ step }) => `post-text:${post.entryId}:${instance.current}:${step}`);
           const label = `Edit ${entryNounLower(from.state.collections[post.collectionId])} text`;
           // Waits its turn behind the post's fields saving (#3138): a live session ended meanwhile offers the text back.
           const unsent = { key: draftKey, label, text: richTextToPlain(body) };
-          const outcome = commitIfUnchanged(from, () => (committed = commitOps(operations, label, keys[0], undefined, keys.length > 1 ? { steps: keys } : {})), { unsent });
+          const outcome = commitIfUnchanged(
+            from,
+            () => (committed = commitOps(operations, label, keys[0], undefined, keys.length > 1 ? { steps: keys } : {})),
+            { unsent }
+          );
           // Followed as a save in flight: Save and leaving the project wait for it. Several steps refused together are
           // saved again one at a time, which says which one could not be.
-          trackApply(outcome.then((o) => (o.kind === 'applied' || o.kind === 'unchanged' || (o.kind === 'failed' && o.refused && steps.length > 1) ? { ok: true } : { ok: false, message: o.kind === 'failed' ? o.message : undefined })));
+          trackApply(
+            outcome.then((o) =>
+              o.kind === 'applied' || o.kind === 'unchanged' || (o.kind === 'failed' && o.refused && steps.length > 1)
+                ? { ok: true }
+                : { ok: false, message: o.kind === 'failed' ? o.message : undefined }
+            )
+          );
           const o = await outcome;
           await committed.catch(() => undefined);
           if (o.kind === 'applied') agreed.current = body;
@@ -674,7 +890,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const agreedIn = (s: ProjectSnapshot): ProjectSnapshot | null => {
       const c = s.state.collections[post.collectionId];
       const e = c && Object.hasOwn(c.entries, post.entryId) ? c.entries[post.entryId] : undefined;
-      return c && e ? { ...s, state: { ...s.state, collections: { ...s.state.collections, [c.settings.id]: { ...c, entries: { ...c.entries, [e.id]: { ...e, body: agreed.current } } } } } } : null;
+      return c && e
+        ? {
+            ...s,
+            state: {
+              ...s.state,
+              collections: {
+                ...s.state.collections,
+                [c.settings.id]: { ...c, entries: { ...c.entries, [e.id]: { ...e, body: agreed.current } } }
+              }
+            }
+          }
+        : null;
     };
     return agreedIn(now) ?? agreedIn(last.current.snap);
   };
@@ -756,7 +983,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   }, [devUrl, state.assets]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Unsaved text is a draft the whole editor knows of: Save and leaving the project wait for it, and say so if it is left.
-  useEffect(() => markDraft(draftKey, status.dirty, status.problem ? problemText(status.problem, entryNounLower(collection)) : null), [draftKey, status.dirty, status.problem]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () => markDraft(draftKey, status.dirty, status.problem ? problemText(status.problem, entryNounLower(collection)) : null),
+    [draftKey, status.dirty, status.problem]
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offFlush = registerFlush(() => draft.flush());
     const offOpen = setOpenWriter(
@@ -767,7 +997,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       (change) => void follow(change),
       (typed) => startRef.current(typed)
     );
-    const offHistory = setWriterHistory((action) => void history(action), () => draft.dirty);
+    const offHistory = setWriterHistory(
+      (action) => void history(action),
+      () => draft.dirty
+    );
     return () => {
       offFlush();
       offOpen();
@@ -820,7 +1053,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const tag = block?.tagName.toLowerCase() ?? 'p';
     // Chromium calls anything set at 600 or heavier bold, so a plain heading would light Bold: in one, only a bold mark does.
     const bold = document.queryCommandState('bold') && (!/^h[1-6]$/.test(tag) || boldMarkAtCaret(el));
-    const now = { bold, italic: document.queryCommandState('italic'), code: codeAtCaret(el), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, lang: tag === 'pre' ? (block?.dataset.lang ?? '') : '', link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()), indent: canIndentItem(el), outdent: canOutdentItem(el) };
+    const now = {
+      bold,
+      italic: document.queryCommandState('italic'),
+      code: codeAtCaret(el),
+      block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag,
+      lang: tag === 'pre' ? (block?.dataset.lang ?? '') : '',
+      link: linkAtCaret(el),
+      held: !!heldLink(el, selRange()),
+      figure: !!heldFigure(el, selRange()),
+      indent: canIndentItem(el),
+      outdent: canOutdentItem(el)
+    };
     // The caret moves with every key: the toolbar is drawn again only when what it shows changes.
     setPressed((was) => ((Object.keys(now) as Array<keyof typeof now>).every((k) => was[k] === now[k]) ? was : now));
   };
@@ -871,7 +1115,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // A save made as the author pauses that is not written (a conflict, a value the project refuses) is no refusal: the
   // field still holds the text, and sends it again as it is left, when a refusal stops what a button does.
   const update = (fields: Record<string, unknown>, label: string, held = false) =>
-    follow(applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, ...fields } as never], label), held || tentativeCommit());
+    follow(
+      applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, ...fields } as never], label),
+      held || tentativeCommit()
+    );
   /**
    * Change what the post is filed under, worked out from the project at `revision`: an answer that the project has
    * moved on since comes back (not ok) to be worked out again, so no other change to the post is written over.
@@ -889,7 +1136,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       if (r) return r;
       fieldRefusedAt.current = performance.now();
       why ??= getState().toasts.findLast((t) => t.id > before && t.kind === 'error')?.text;
-      return { ok: false, revision: getState().snapshot?.revision ?? revision, error: { code: 'REFUSED', message: why ?? 'It was not saved.' } };
+      return {
+        ok: false,
+        revision: getState().snapshot?.revision ?? revision,
+        error: { code: 'REFUSED', message: why ?? 'It was not saved.' }
+      };
     });
   };
   const refused = () => void (fieldRefusedAt.current = performance.now());
@@ -918,7 +1169,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const command = (run: () => void) => {
     const el = root.current;
     // A deleted entry's text is only kept to copy: nothing changes it.
-    if (!el || draft.isComposing || unreadable || draft.problem?.kind === 'gone' || isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)) return;
+    if (
+      !el ||
+      draft.isComposing ||
+      unreadable ||
+      draft.problem?.kind === 'gone' ||
+      isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)
+    )
+      return;
     if (!el.contains(document.getSelection()?.anchorNode ?? null)) el.focus();
     // The typing before it is saved with the command's own step, in one save (#2222).
     draft.checkpoint(false, false);
@@ -942,8 +1200,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       (text) => {
         const now = document.getSelection();
         const at = now?.rangeCount ? now.getRangeAt(0) : null;
-        const same = at && at.startContainer === was.startContainer && at.startOffset === was.startOffset && at.endContainer === was.endContainer && at.endOffset === was.endOffset;
-        if (text && same && root.current === el && el.contains(document.activeElement)) command(() => document.execCommand('insertText', false, text));
+        const same =
+          at &&
+          at.startContainer === was.startContainer &&
+          at.startOffset === was.startOffset &&
+          at.endContainer === was.endContainer &&
+          at.endOffset === was.endOffset;
+        if (text && same && root.current === el && el.contains(document.activeElement))
+          command(() => document.execCommand('insertText', false, text));
       },
       () => undefined
     );
@@ -959,8 +1223,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const start = (typed: string): boolean => {
     const el = root.current?.isContentEditable ? root.current : null;
     // A record's own fields, not a box that only finds something to choose; words go into the first that takes words.
-    const fields = [...(pageRef.current?.querySelectorAll<HTMLElement>('.post-record .entry-value :is(input, textarea, select):not(:disabled)') ?? [])].filter((f) => !f.closest('.entry-ref-find'));
-    const words = fields.find((f) => f.matches('textarea, input:is(:not([type]), [type="text"], [type="url"], [type="email"], [type="tel"])'));
+    const fields = [
+      ...(pageRef.current?.querySelectorAll<HTMLElement>('.post-record .entry-value :is(input, textarea, select):not(:disabled)') ?? [])
+    ].filter((f) => !f.closest('.entry-ref-find'));
+    const words = fields.find((f) =>
+      f.matches('textarea, input:is(:not([type]), [type="text"], [type="url"], [type="email"], [type="tel"])')
+    );
     const at = el ?? words ?? fields[0];
     if (!at) return !typed;
     at.focus();
@@ -994,7 +1262,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
 
   const openLink = () => {
-    if (draft.problem?.kind === 'gone' || isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)) return;
+    if (draft.problem?.kind === 'gone' || isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection))
+      return;
     const sel = document.getSelection();
     let range = sel?.rangeCount && root.current?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
     const caret = savedSelection(root.current);
@@ -1017,12 +1286,24 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     } catch {
       kept = null;
     }
-    const pageLink = kept?.type === 'page' && Object.hasOwn(state.pages, kept.target) ? kept : href && !kept ? linkFromTarget(href, state.pages) : null;
-    const toEntry = kept?.type === 'entry' ? kept : href.startsWith(ENTRY_LINK_PREFIX) ? entryTarget(href.slice(ENTRY_LINK_PREFIX.length)) : null;
+    const pageLink =
+      kept?.type === 'page' && Object.hasOwn(state.pages, kept.target) ? kept : href && !kept ? linkFromTarget(href, state.pages) : null;
+    const toEntry =
+      kept?.type === 'entry' ? kept : href.startsWith(ENTRY_LINK_PREFIX) ? entryTarget(href.slice(ENTRY_LINK_PREFIX.length)) : null;
     const entryLink = toEntry?.target ?? '';
     const indexes = linkIndexes(state);
-    const indexLink = kept?.type === 'collection' ? kept.target : href.startsWith(COLLECTION_LINK_PREFIX) ? href.slice(COLLECTION_LINK_PREFIX.length).split('/')[0] : '';
-    const termLink = kept?.type === 'collection' ? kept.term : href.startsWith(COLLECTION_LINK_PREFIX) ? linkFromTarget(href, state.pages)?.term : undefined;
+    const indexLink =
+      kept?.type === 'collection'
+        ? kept.target
+        : href.startsWith(COLLECTION_LINK_PREFIX)
+          ? href.slice(COLLECTION_LINK_PREFIX.length).split('/')[0]
+          : '';
+    const termLink =
+      kept?.type === 'collection'
+        ? kept.term
+        : href.startsWith(COLLECTION_LINK_PREFIX)
+          ? linkFromTarget(href, state.pages)?.term
+          : undefined;
     const firstPage = state.site.pageOrder[0] ?? Object.keys(state.pages)[0] ?? '';
     const posts = linkablePosts(state, post.entryId);
     setDialog({
@@ -1031,7 +1312,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       caret,
       editing: !!a,
       text: hasWords(range) ? range!.toString() : '',
-      to: entryLink ? 'post' : indexLink ? 'index' : pageLink?.type === 'page' ? 'page' : pageLink?.type === 'collection' ? 'index' : href ? 'url' : 'page',
+      to: entryLink
+        ? 'post'
+        : indexLink
+          ? 'index'
+          : pageLink?.type === 'page'
+            ? 'page'
+            : pageLink?.type === 'collection'
+              ? 'index'
+              : href
+                ? 'url'
+                : 'page',
       page: pageLink?.type === 'page' ? pageLink.target : firstPage,
       section: pageLink?.type === 'page' && pageLink.anchor ? { page: pageLink.target, id: pageLink.anchor } : null,
       // An entry of the collection being written in first, as the list shows them.
@@ -1040,7 +1331,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       index: indexLink || (pageLink?.type === 'collection' ? pageLink.target : '') || indexes[0]?.id || '',
       term: indexLink && termLink ? { index: indexLink, ...termLink } : null,
       // A web, email or phone link keeps its address in the field; only a page, an entry or an index is chosen from a list.
-      url: (pageLink && (pageLink.type === 'page' || pageLink.type === 'collection')) || entryLink || indexLink ? '' : kept ? linkToTarget(kept, state.pages) : href,
+      url:
+        (pageLink && (pageLink.type === 'page' || pageLink.type === 'collection')) || entryLink || indexLink
+          ? ''
+          : kept
+            ? linkToTarget(kept, state.pages)
+            : href,
       // The anchor's own rel, which is what the post keeps (see post-dom), and whether it opens a new tab, which the
       // browser's new link for the words would otherwise lose.
       rel: a && root.current?.contains(a) ? relsFromAttribute(a.getAttribute('rel')) : [],
@@ -1055,13 +1351,30 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     let count: LinkCount | undefined;
     let dest: string | undefined;
     // A section the link went to stays while it still goes to that page.
-    if (d.to === 'page') href = Object.hasOwn(state.pages, d.page) ? state.pages[d.page].route + (d.section?.page === d.page ? `#${d.section.id}` : '') : '';
-    else if (d.to === 'post') href = linkablePosts(state, post.entryId).some((p) => p.id === d.entry) ? `${ENTRY_LINK_PREFIX}${d.entry}${d.query?.entry === d.entry ? d.query.text : ''}` : '';
-    else if (d.to === 'index') href = linkIndexes(state).some((x) => x.id === d.index) ? `${COLLECTION_LINK_PREFIX}${d.index}${d.term?.index === d.index ? `/${d.term.taxonomy}/${d.term.id}` : ''}` : '';
+    if (d.to === 'page')
+      href = Object.hasOwn(state.pages, d.page) ? state.pages[d.page].route + (d.section?.page === d.page ? `#${d.section.id}` : '') : '';
+    else if (d.to === 'post')
+      href = linkablePosts(state, post.entryId).some((p) => p.id === d.entry)
+        ? `${ENTRY_LINK_PREFIX}${d.entry}${d.query?.entry === d.entry ? d.query.text : ''}`
+        : '';
+    else if (d.to === 'index')
+      href = linkIndexes(state).some((x) => x.id === d.index)
+        ? `${COLLECTION_LINK_PREFIX}${d.index}${d.term?.index === d.index ? `/${d.term.taxonomy}/${d.term.id}` : ''}`
+        : '';
     else {
       const t = d.url.trim();
-      const link: LinkValue | null = linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(t) ? `https://${t}` : t, state.pages, false, undefined, {}, linkRoutes(state));
-      if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'entry' || link.type === 'anchor') dest = t ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.' : 'Enter the web address the link goes to.';
+      const link: LinkValue | null = linkFromTarget(
+        /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(t) ? `https://${t}` : t,
+        state.pages,
+        false,
+        undefined,
+        {},
+        linkRoutes(state)
+      );
+      if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'entry' || link.type === 'anchor')
+        dest = t
+          ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.'
+          : 'Enter the web address the link goes to.';
       // A download of a file in the library (#3876), as an imported post's link is, or by the address the site shows it at.
       else if (link.type === 'document') {
         if (isLinkedFile(state.assets.assets[link.target])) href = `${DOCUMENT_LINK_PREFIX}${link.target}`;
@@ -1071,7 +1384,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         if (countProblem(count)) return;
       } else {
         // The site's RSS feed stays at its address on this site (#3139).
-        href = link.type === 'storefront' ? `${STOREFRONT_LINK_PREFIX}${link.target}` : link.type === 'feed' ? t : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
+        href =
+          link.type === 'storefront'
+            ? `${STOREFRONT_LINK_PREFIX}${link.target}`
+            : link.type === 'feed'
+              ? t
+              : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:')
+                ? t
+                : `https://${t}`;
         if (link.type === 'url') {
           rels = d.rel;
           count = d.count;
@@ -1086,7 +1406,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const text = !hasWords(d.range) && !words ? 'Type the words readers click to follow the link.' : undefined;
     if (text || dest) return setDialog({ ...d, error: { text, dest } });
     // The words chosen left the text while the dialog was open (it was changed somewhere else).
-    if (d.range && !root.current?.contains(d.range.startContainer)) return setDialog({ ...d, error: { [hasWords(d.range) || d.editing ? 'dest' : 'text']: 'The text changed while this was open. Cancel, then choose the words again.' } });
+    if (d.range && !root.current?.contains(d.range.startContainer))
+      return setDialog({
+        ...d,
+        error: {
+          [hasWords(d.range) || d.editing ? 'dest' : 'text']: 'The text changed while this was open. Cancel, then choose the words again.'
+        }
+      });
     // A link that opened a new tab still does, to a page, a post or a web address: an email or a call opens its app.
     const newTab = d.newTab && !/^(mailto|tel):/i.test(href) && !href.startsWith(DOCUMENT_LINK_PREFIX);
     afterDialog(d.range, () => {
@@ -1128,14 +1454,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       el.focus({ preventScroll: true });
       const c = d.caret;
       // Put back the way it was made, so Shift and an arrow go on extending it from the same end.
-      if (c && el.contains(c.anchorNode) && el.contains(c.focusNode)) document.getSelection()?.setBaseAndExtent(c.anchorNode, c.anchorOffset, c.focusNode, c.focusOffset);
+      if (c && el.contains(c.anchorNode) && el.contains(c.focusNode))
+        document.getSelection()?.setBaseAndExtent(c.anchorNode, c.anchorOffset, c.focusNode, c.focusOffset);
     });
   };
 
   /** Whether a picture can be put in the text now: it is shown, editable, and the entry is still in the project. */
-  const picturesOn = () => !unreadable && draft.problem?.kind !== 'gone' && !readOnlyRef.current && !isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection);
+  const picturesOn = () =>
+    !unreadable &&
+    draft.problem?.kind !== 'gone' &&
+    !readOnlyRef.current &&
+    !isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection);
   /** Where `at` is among the text's blocks, if it is one. */
-  const blockIndex = (el: HTMLElement, at: HTMLElement | null) => (at ? Array.prototype.indexOf.call(el.children, at) as number : -1);
+  const blockIndex = (el: HTMLElement, at: HTMLElement | null) => (at ? (Array.prototype.indexOf.call(el.children, at) as number) : -1);
   /** The block a new picture goes by: the one chosen, or the one in its place once the text has been drawn again. */
   const anchorIn = (el: HTMLElement, at: HTMLElement | null, index?: number): HTMLElement | null => {
     if (at && el.contains(at)) return at;
@@ -1151,7 +1482,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const fig = clicked ?? heldFigure(el, range);
     const at = fig ? null : blockAtCaret(el);
     const d = fig?.dataset;
-    setDialog({ kind: 'image', fig: fig && el.contains(fig) ? fig : null, at, index: blockIndex(el, at), caret: savedSelection(el), value: { assetId: d?.assetId ?? null, alt: d?.alt ?? '', ...(d?.decorative ? { decorative: true } : {}) }, caption: d?.caption ?? '' });
+    setDialog({
+      kind: 'image',
+      fig: fig && el.contains(fig) ? fig : null,
+      at,
+      index: blockIndex(el, at),
+      caret: savedSelection(el),
+      value: { assetId: d?.assetId ?? null, alt: d?.alt ?? '', ...(d?.decorative ? { decorative: true } : {}) },
+      caption: d?.caption ?? ''
+    });
   };
   const applyImage = (d: Extract<Dialog, { kind: 'image' }>) => {
     const el = root.current;
@@ -1162,7 +1501,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // now, and updating must never add a second one.
     if (d.fig && !el.contains(d.fig)) return setDialog({ ...d, stale: true });
     afterDialog(null, () => {
-      const data = { type: 'image' as const, assetId: d.value.assetId!, alt: d.value.alt ?? '', ...(d.caption.trim() ? { caption: d.caption.trim() } : {}), ...(d.value.decorative ? { decorative: true as const } : {}) };
+      const data = {
+        type: 'image' as const,
+        assetId: d.value.assetId!,
+        alt: d.value.alt ?? '',
+        ...(d.caption.trim() ? { caption: d.caption.trim() } : {}),
+        ...(d.value.decorative ? { decorative: true as const } : {})
+      };
       if (d.fig && el.contains(d.fig)) {
         d.fig.dataset.assetId = data.assetId;
         d.fig.dataset.alt = data.alt;
@@ -1196,10 +1541,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // Until the files have been read, a drop the author has moved on from asks nothing and imports nothing; once a
     // review is confirmed, the files are imported as asked, whatever has happened to the writer meanwhile.
     const wanted = () => run === dropRun.current && mounted.current && getState().snapshot?.workspaceKey === opening;
-    const plan = await reviewImport(paths, 'image', wanted).catch((e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
+    const plan = await reviewImport(paths, 'image', wanted).catch(
+      (e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null)
+    );
     if (!plan) return;
     // From here on, the author moving away is remembered, even when they are back before the copying finishes.
-    const away = () => !!shownRef.current.hidden || shownRef.current.dialog !== null || shownRef.current.reviewing || !!getConfirm() || getState().leaving;
+    const away = () =>
+      !!shownRef.current.hidden || shownRef.current.dialog !== null || shownRef.current.reviewing || !!getConfirm() || getState().leaving;
     // An app dialog already up counts too, unless it is this drop's own import review closing.
     const modal = getState().modal;
     const watch = { run, interrupted: away() || (!!modal && modal.kind !== 'import-review'), modal };
@@ -1208,9 +1556,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     let landed!: (o: ApplyOutcome) => void;
     trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
     setState({ pendingSave: getState().pendingSave + 1 });
-    let r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = { ok: false, assetIds: [], message: 'The image couldn’t be added.' };
+    let r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = {
+      ok: false,
+      assetIds: [],
+      message: 'The image couldn’t be added.'
+    };
     try {
-      r = await api.project.importAssets(plan.paths, 'image', plan.choices).catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The image couldn’t be added: ${e.message}` }));
+      r = await api.project
+        .importAssets(plan.paths, 'image', plan.choices)
+        .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The image couldn’t be added: ${e.message}` }));
     } finally {
       setState({ pendingSave: Math.max(0, getState().pendingSave - 1) });
       landed(!r.assetIds.length && r.message ? { ok: false, message: r.message } : { ok: true });
@@ -1230,7 +1584,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const pictures = ids.flatMap((id) => (Object.hasOwn(assets, id) && assets[id].kind === 'image' ? [assets[id]] : []));
     if (!pictures.length) return;
     const now = shownRef.current;
-    if (watch.interrupted || !wanted() || now.hidden || now.dialog || now.reviewing || getState().modal || getState().leaving || root.current !== el || !picturesOn()) {
+    if (
+      watch.interrupted ||
+      !wanted() ||
+      now.hidden ||
+      now.dialog ||
+      now.reviewing ||
+      getState().modal ||
+      getState().leaving ||
+      root.current !== el ||
+      !picturesOn()
+    ) {
       toast(addedNote(pictures), 'info');
       return;
     }
@@ -1238,11 +1602,26 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const place = { at: still, index: blockIndex(el, still), before: !!still && before, caret: savedSelection(el) };
     // One picture is offered in the picture dialog; several are described together, then go in together (#3033).
     // The one picture that arrived of several dropped says, if it is not put in, that it stays in Assets.
-    if (pictures.length === 1) setDialog({ kind: 'image', fig: null, ...place, value: { assetId: pictures[0].id, alt: pictures[0].altSuggestion ?? '' }, caption: '', ...(paths.length > 1 ? { dropped: [pictures[0].id] } : {}) });
-    else setDialog({ kind: 'images', ...place, dropped: ids.filter((id) => pictures.some((a) => a.id === id)), pictures: pictures.map((a) => ({ assetId: a.id, name: a.name, alt: a.altSuggestion ?? '', caption: '' })) });
+    if (pictures.length === 1)
+      setDialog({
+        kind: 'image',
+        fig: null,
+        ...place,
+        value: { assetId: pictures[0].id, alt: pictures[0].altSuggestion ?? '' },
+        caption: '',
+        ...(paths.length > 1 ? { dropped: [pictures[0].id] } : {})
+      });
+    else
+      setDialog({
+        kind: 'images',
+        ...place,
+        dropped: ids.filter((id) => pictures.some((a) => a.id === id)),
+        pictures: pictures.map((a) => ({ assetId: a.id, name: a.name, alt: a.altSuggestion ?? '', caption: '' }))
+      });
   };
   /** What a drop added to Assets, said when it goes no further. */
-  const addedNote = (pictures: Array<{ name: string }>) => (pictures.length === 1 ? `“${pictures[0].name}” was added to Assets.` : `${pictures.length} pictures were added to Assets.`);
+  const addedNote = (pictures: Array<{ name: string }>) =>
+    pictures.length === 1 ? `“${pictures[0].name}” was added to Assets.` : `${pictures.length} pictures were added to Assets.`;
   /**
    * Several dropped pictures put in together (#3033): each described or decorative, consecutive figures at the block
    * they were dropped on, as one change of the text (one undo step). A picture taken out of the library meanwhile is
@@ -1262,10 +1641,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const fresh = getState().snapshot;
       const now = fresh?.state ?? state;
       const placed = placeablePictures(pictures, now, fresh?.missingAssets ?? []);
-      if (placed.length !== pictures.length) toast(placed.length ? 'A picture was taken out of Assets meanwhile, so it was left out.' : 'The pictures were taken out of Assets meanwhile, so none were added.', 'error');
+      if (placed.length !== pictures.length)
+        toast(
+          placed.length
+            ? 'A picture was taken out of Assets meanwhile, so it was left out.'
+            : 'The pictures were taken out of Assets meanwhile, so none were added.',
+          'error'
+        );
       let last: HTMLElement | null = null;
       for (const p of placed) {
-        const data = { type: 'image' as const, assetId: p.assetId, alt: p.alt, ...(p.caption.trim() ? { caption: p.caption.trim() } : {}), ...(p.decorative ? { decorative: true as const } : {}) };
+        const data = {
+          type: 'image' as const,
+          assetId: p.assetId,
+          alt: p.alt,
+          ...(p.caption.trim() ? { caption: p.caption.trim() } : {}),
+          ...(p.decorative ? { decorative: true as const } : {})
+        };
         const fig = figureElement(data, now, devUrl);
         // The first by the block dropped on, each of the rest after the one before it.
         if (last) insertFigure(el, last, fig);
@@ -1285,7 +1676,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const dropped = d.kind === 'images' || d.kind === 'image' ? (d.dropped ?? []) : [];
     const assets = getState().snapshot?.state.assets.assets ?? {};
     const kept = dropped.filter((id) => Object.hasOwn(assets, id));
-    if (kept.length) toast(kept.length === 1 ? `“${assets[kept[0]].name}” was added to Assets, not to the text.` : `The ${kept.length} pictures were added to Assets, not to the text.`, 'info');
+    if (kept.length)
+      toast(
+        kept.length === 1
+          ? `“${assets[kept[0]].name}” was added to Assets, not to the text.`
+          : `The ${kept.length} pictures were added to Assets, not to the text.`,
+        'info'
+      );
   };
   /**
    * Import from inside the picture dialog (#1375): through the file chooser (no paths) or files dropped on it, the
@@ -1301,18 +1698,32 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     setImporting(session);
     // The import still counts for the dialog it began in: closed, another one opened, or another picture chosen
     // (or described) meanwhile, it is not applied, and the picture waits in Assets with a note.
-    const same = () => mounted.current && !getState().leaving && !readOnlyRef.current && session === dialogSession.current && dialogRef.current?.kind === 'image' && dialogRef.current.value === began.value;
+    const same = () =>
+      mounted.current &&
+      !getState().leaving &&
+      !readOnlyRef.current &&
+      session === dialogSession.current &&
+      dialogRef.current?.kind === 'image' &&
+      dialogRef.current.value === began.value;
     try {
-      const plan = await reviewImport(paths, 'image', () => mounted.current && getState().snapshot?.workspaceKey === opening).catch((e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
+      const plan = await reviewImport(paths, 'image', () => mounted.current && getState().snapshot?.workspaceKey === opening).catch(
+        (e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null)
+      );
       if (!plan || !mounted.current) return;
       // A collection that turned read-only while the files were read takes nothing in.
       if (readOnlyRef.current) return;
       let landed!: (o: ApplyOutcome) => void;
       trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
       setState({ pendingSave: getState().pendingSave + 1 });
-      let r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = { ok: false, assetIds: [], message: 'The image couldn’t be added.' };
+      let r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = {
+        ok: false,
+        assetIds: [],
+        message: 'The image couldn’t be added.'
+      };
       try {
-        r = await api.project.importAssets(plan.paths, 'image', plan.choices).catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The image couldn’t be added: ${e.message}` }));
+        r = await api.project
+          .importAssets(plan.paths, 'image', plan.choices)
+          .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The image couldn’t be added: ${e.message}` }));
       } finally {
         setState({ pendingSave: Math.max(0, getState().pendingSave - 1) });
         landed(!r.assetIds.length && r.message ? { ok: false, message: r.message } : { ok: true });
@@ -1332,7 +1743,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         toast(`“${asset.name}” was added to Assets.`, 'info');
         return;
       }
-      setDialog((d) => (d?.kind === 'image' ? { ...d, value: { assetId: asset.id, alt: asset.altSuggestion ?? '', ...(d.value.decorative ? { decorative: true } : {}) }, altError: false } : d));
+      setDialog((d) =>
+        d?.kind === 'image'
+          ? {
+              ...d,
+              value: { assetId: asset.id, alt: asset.altSuggestion ?? '', ...(d.value.decorative ? { decorative: true } : {}) },
+              altError: false
+            }
+          : d
+      );
     } finally {
       if (mounted.current) setImporting(null);
     }
@@ -1353,9 +1772,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const next = at.nextElementSibling?.getBoundingClientRect();
       edge = !hit ? b.top - 6 : next ? (b.bottom + next.top) / 2 : b.bottom + 6;
     }
-    return { at, before: !hit, line: { top: Math.round(edge - frame.top), left: Math.round(box.left - frame.left), width: Math.round(box.width) } };
+    return {
+      at,
+      before: !hit,
+      line: { top: Math.round(edge - frame.top), left: Math.round(box.left - frame.left), width: Math.round(box.width) }
+    };
   };
-  const removeImage = (d: Extract<Dialog, { kind: 'image' }>) => afterDialog(null, () => void (d.fig && root.current?.contains(d.fig) && d.fig.remove()));
+  const removeImage = (d: Extract<Dialog, { kind: 'image' }>) =>
+    afterDialog(null, () => void (d.fig && root.current?.contains(d.fig) && d.fig.remove()));
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (isImeComposing(e)) return;
@@ -1437,7 +1861,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   /** Say that part of the post is not saved, and where to see why: beside it here, or in the SEO view. */
   const notSaved = (what: string) => {
     const inView = (heldInView() || slugHeld()) && !unsavedMark();
-    toast(`${what} ${inView ? 'See its search settings in the SEO view.' : 'See the note beside it.'}`, 'error', inView ? { label: 'Open SEO view', opening: getState().snapshot?.workspaceKey, run: () => void openSeoView({ kind: 'entry', collectionId: post.collectionId, entryId: post.entryId }) } : undefined);
+    toast(
+      `${what} ${inView ? 'See its search settings in the SEO view.' : 'See the note beside it.'}`,
+      'error',
+      inView
+        ? {
+            label: 'Open SEO view',
+            opening: getState().snapshot?.workspaceKey,
+            run: () => void openSeoView({ kind: 'entry', collectionId: post.collectionId, entryId: post.entryId })
+          }
+        : undefined
+    );
   };
   const publish = async (draftOn: boolean) => {
     const noun = entryNounLower(collection);
@@ -1447,11 +1881,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const clicked = getState();
     // Moved back to drafts before it ever went out: the website has nothing of it to take down, so nothing is published.
     const queuedOnly = draftOn && standing === 'queued';
-    const bound = queuedOnly || (clicked.hostingRun?.busy && clicked.hostingRun.opening === clicked.snapshot?.workspaceKey) ? null : liveBinding(clicked);
+    const bound =
+      queuedOnly || (clicked.hostingRun?.busy && clicked.hostingRun.opening === clicked.snapshot?.workspaceKey)
+        ? null
+        : liveBinding(clicked);
     // Pressed from the bar's own button, which goes once the post is added: focus stays in the bar, on its … button,
     // never on the site's Publish, where a second Enter would publish everything.
     const fromButton = !draftOn && (document.activeElement as HTMLElement | null)?.dataset?.testid === 'post-publish';
-    if (!(await saveAll()) || slugHeld()) return notSaved(draftOn ? `Part of the ${noun} is not saved yet, so it stays as it is.` : `Part of the ${noun} is not saved yet, so it was not added to the next publish.`);
+    if (!(await saveAll()) || slugHeld())
+      return notSaved(
+        draftOn
+          ? `Part of the ${noun} is not saved yet, so it stays as it is.`
+          : `Part of the ${noun} is not saved yet, so it was not added to the next publish.`
+      );
     // Another project open now: nothing of this one is changed, nor anything of that one.
     if (getState().snapshot?.workspaceKey !== opening) return;
     // Publishing is written at the revision whose date was checked: a date changed since (here, in another window, or
@@ -1466,7 +1908,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const from = now && Object.hasOwn(now.state.collections, post.collectionId) ? now.state.collections[post.collectionId] : undefined;
       if (!now || !saved || !from || saved.draft === false) return;
       revision = now.revision;
-      const question = publishReview(now.state, from, saved, entryNounLower(from), now.state.site.language, todayDate(), boundSite(getState()), !!bound);
+      const question = publishReview(
+        now.state,
+        from,
+        saved,
+        entryNounLower(from),
+        now.state.site.language,
+        todayDate(),
+        boundSite(getState()),
+        !!bound
+      );
       if (question) {
         const choice = futurePublishChoice(await confirmDialog(question));
         if (choice === 'stay') return;
@@ -1482,19 +1933,30 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         }
         if (!fresh) return toast(`The ${noun} was deleted meanwhile, so it was not added to the next publish.`, 'error');
         if (fresh.draft === false) return toast(`The ${noun} was taken out of drafts meanwhile.`, 'info');
-        if (fresh.publishedAt !== saved.publishedAt) return toast(`The ${noun}’s date changed meanwhile, so it stays a draft. Add it again to check the new date.`, 'error');
-        if (after.revision !== now.revision) return toast(`The project changed meanwhile, so the ${noun} stays a draft. Add it again to check it as it is now.`, 'error');
+        if (fresh.publishedAt !== saved.publishedAt)
+          return toast(`The ${noun}’s date changed meanwhile, so it stays a draft. Add it again to check the new date.`, 'error');
+        if (after.revision !== now.revision)
+          return toast(`The project changed meanwhile, so the ${noun} stays a draft. Add it again to check it as it is now.`, 'error');
       }
     }
     // Moved to drafts with the live setting on publishes the whole site, not just the post, so it is asked first.
     if (draftOn && bound) {
       const site = getState().snapshot?.publishStatus?.hostTarget?.site || 'the live site';
-      const ok = await confirmDialog({ title: `Move this ${noun} to drafts and publish the site?`, body: `It comes off ${site} now. Publishing the site sends every other saved change too.`, confirmLabel: 'Move and publish', cancelLabel: 'Cancel', tone: 'neutral', icon: 'publish-site' });
+      const ok = await confirmDialog({
+        title: `Move this ${noun} to drafts and publish the site?`,
+        body: `It comes off ${site} now. Publishing the site sends every other saved change too.`,
+        confirmLabel: 'Move and publish',
+        cancelLabel: 'Cancel',
+        tone: 'neutral',
+        icon: 'publish-site'
+      });
       if (ok !== true || getState().snapshot?.workspaceKey !== opening) return;
     }
     // Tracked so Save and leaving wait for it, but not counted as a field's refusal: a stale revision says so itself.
     const op = { type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, draft: draftOn } as never;
-    const r = await track(commitOps([op], draftOn ? `Move ${noun} to drafts` : bound ? `Publish ${noun}` : `Add ${noun} to next publish`, undefined, revision));
+    const r = await track(
+      commitOps([op], draftOn ? `Move ${noun} to drafts` : bound ? `Publish ${noun}` : `Add ${noun} to next publish`, undefined, revision)
+    );
     if (!r) return;
     if (fromButton)
       requestAnimationFrame(() => {
@@ -1506,17 +1968,36 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (bound && opening && r.workspaceKey === opening) {
       const site = getState().snapshot?.publishStatus?.hostTarget?.site || 'the live site';
       const went = await updateLiveAfterPublish(opening, bound, r.revision);
-      if (went === 'started') return toast(draftOn ? `Moved to drafts: publishing the site to ${site}.` : `Publishing the site to ${site}, with this ${noun}.`, 'success');
-      if (went === 'review') return toast(`${draftOn ? 'Moved to drafts' : 'Taken out of drafts'}. The site isn’t published to ${site} yet: see what the Publish dialog asks first.`, 'info');
-      if (went === 'busy') return toast(`${draftOn ? 'Moved to drafts' : 'Taken out of drafts'}. A publish to ${site} is already under way without this change: publish again once it finishes.`, 'info');
+      if (went === 'started')
+        return toast(
+          draftOn ? `Moved to drafts: publishing the site to ${site}.` : `Publishing the site to ${site}, with this ${noun}.`,
+          'success'
+        );
+      if (went === 'review')
+        return toast(
+          `${draftOn ? 'Moved to drafts' : 'Taken out of drafts'}. The site isn’t published to ${site} yet: see what the Publish dialog asks first.`,
+          'info'
+        );
+      if (went === 'busy')
+        return toast(
+          `${draftOn ? 'Moved to drafts' : 'Taken out of drafts'}. A publish to ${site} is already under way without this change: publish again once it finishes.`,
+          'info'
+        );
     }
     // A record without a page of its own is on the website wherever a list of its collection shows it. With a host the
     // project publishes to in one click, it gets there once the live site is updated, which the notice offers (#3068).
     if (!opening || getState().snapshot?.workspaceKey !== opening) return;
     if (queuedOnly) return toast(`Moved to drafts: it is no longer in the next publish.`, 'success');
     const when = websiteUpdate(boundSite(getState()));
-    const where = hasDetailPages(collection.settings) ? `It ${when.lands}, with every other saved change.` : `Lists of ${inSentence(collection.settings.name)} show it ${when.from}, with every other saved change.`;
-    sayWebsiteChange(draftOn ? `Moved to drafts: it comes off the website ${when.at}, with every other saved change.` : `Added to the next publish. ${where}`, opening);
+    const where = hasDetailPages(collection.settings)
+      ? `It ${when.lands}, with every other saved change.`
+      : `Lists of ${inSentence(collection.settings.name)} show it ${when.from}, with every other saved change.`;
+    sayWebsiteChange(
+      draftOn
+        ? `Moved to drafts: it comes off the website ${when.at}, with every other saved change.`
+        : `Added to the next publish. ${where}`,
+      opening
+    );
   };
   const saveDraft = async () => {
     if ((await saveAll()) && !slugHeld()) toast(entry.draft === false ? 'Saved.' : 'Saved as a draft.', 'success');
@@ -1527,25 +2008,36 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const from = document.activeElement;
     const away = putAway.current;
     // The preview shows what is saved: text that could not be saved stays in view with its note.
-    if (!(await saveAll())) return notSaved(`Part of the ${entryNounLower(collection)} is not saved yet, so the preview would not show it.`);
+    if (!(await saveAll()))
+      return notSaved(`Part of the ${entryNounLower(collection)} is not saved yet, so the preview would not show it.`);
     // Another post (or project) opened while this one saved: the preview was this post's, so it does not start (#578).
     // Nor once the writer was put away meanwhile (another panel, the SEO view), even if it is back: the author went
     // elsewhere (#700).
     const now = getState();
-    if (now.snapshot?.workspaceKey !== key || now.post?.collectionId !== post.collectionId || now.post?.entryId !== post.entryId || putAway.current !== away || now.workspace !== 'posts' || now.postView !== 'write') return;
+    if (
+      now.snapshot?.workspaceKey !== key ||
+      now.post?.collectionId !== post.collectionId ||
+      now.post?.entryId !== post.entryId ||
+      putAway.current !== away ||
+      now.workspace !== 'posts' ||
+      now.postView !== 'write'
+    )
+      return;
     setState({ postView: 'preview' });
     setMode('preview');
     // Once the canvas shows again; a preview still starting opens the post once it is ready.
     requestAnimationFrame(() => {
       // The writer (and the button pressed) is hidden now: focus goes to the sidebar's way back to it.
       const now = document.activeElement;
-      if (!now || now === document.body || now === from || now.closest('[hidden]')) document.querySelector<HTMLElement>('.posts-panel .posts-previewing .btn')?.focus();
+      if (!now || now === document.body || now === from || now.closest('[hidden]'))
+        document.querySelector<HTMLElement>('.posts-panel .posts-previewing .btn')?.focus();
       // The preview ended before it began (a page chosen): the canvas stays on the page the editor names (#578).
       if (getState().postView !== 'preview' || getState().post?.entryId !== post.entryId) return;
       const c = getState().snapshot?.state.collections[post.collectionId];
       const e = c && Object.hasOwn(c.entries, post.entryId) ? c.entries[post.entryId] : undefined;
       const route = c && e ? entryRoute(c, e) : undefined;
-      if (route !== undefined && !visitAddress(route)) toast(`The preview is starting: the ${entryNounLower(c)} opens in it once it is ready.`, 'info');
+      if (route !== undefined && !visitAddress(route))
+        toast(`The preview is starting: the ${entryNounLower(c)} opens in it once it is ready.`, 'info');
     });
   };
 
@@ -1582,13 +2074,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   /** The post is gone: its unsaved text copied, said either way, so a copy that failed is never taken for one made. */
   const copyText = () =>
-    void (navigator.clipboard?.writeText(`${pageRef.current?.querySelector<HTMLTextAreaElement>('.post-title-input')?.value ?? entry.title}\n\n${root.current?.innerText ?? ''}`) ?? Promise.reject(new Error('no clipboard'))).then(
+    void (
+      navigator.clipboard?.writeText(
+        `${pageRef.current?.querySelector<HTMLTextAreaElement>('.post-title-input')?.value ?? entry.title}\n\n${root.current?.innerText ?? ''}`
+      ) ?? Promise.reject(new Error('no clipboard'))
+    ).then(
       () => toast('Copied your text. Paste it somewhere to keep it.', 'success'),
       () => toast('Your text could not be copied. Select it and copy it yourself.', 'error')
     );
   /** The field holding text it could not save, in view and focused, its section opened first. */
   const showHeld = () => {
-    const el = [...(pageRef.current?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? [])].find((x) => !x.closest(SAVED_DESTINATION));
+    const el = [...(pageRef.current?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? [])].find(
+      (x) => !x.closest(SAVED_DESTINATION)
+    );
     if (!el) return;
     const body = el.closest<HTMLElement>('.section-body[hidden]');
     if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
@@ -1629,13 +2127,21 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     liveWas.current = { id: entry.id, at: standing };
     // Said once when it changes; kept (not cleared) while nothing about the post's standing does.
     if (was && was.id !== entry.id) setLiveSaid('');
-    else if (was && was.at !== standing) setLiveSaid(`${POST_LIVE_WORDS[standing]}. ${postLiveDetail(standing, nounWord, site, !!liveSite)}`);
+    else if (was && was.at !== standing)
+      setLiveSaid(`${POST_LIVE_WORDS[standing]}. ${postLiveDetail(standing, nounWord, site, !!liveSite)}`);
   }, [entry.id, standing, nounWord, site, liveSite]);
   // The bar's own filled action, to take before the site's (Add to next publish on a draft, reviewing text saved
   // elsewhere, or copying the text of a post deleted meanwhile): the toolbar's Publish shows outlined meanwhile, so one
   // action is filled at a time. A draft the live site still shows was just moved there: publishing the site is the next
   // step, not adding it again, so the toolbar keeps its fill; so does a publish under way, as its progress.
-  const postPrimary = !gone && entry.draft !== false && standing !== 'still-live' && standing !== 'removing' && !readOnly && !guest && status.problem?.kind !== 'changed';
+  const postPrimary =
+    !gone &&
+    entry.draft !== false &&
+    standing !== 'still-live' &&
+    standing !== 'removing' &&
+    !readOnly &&
+    !guest &&
+    status.problem?.kind !== 'changed';
   const writerPrimary = !hidden && (gone || status.problem?.kind === 'changed' || postPrimary);
   useEffect(() => {
     if (getState().writerPrimary !== writerPrimary) setState({ writerPrimary });
@@ -1654,12 +2160,25 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const [titleBlank, setTitleBlank] = useState(false);
   // Said only of where it shows: an entry with no page of its own is never in search results. In a record's form the
   // group above it says the rest; an article's details say it all here.
-  const excerptHint = structured ? (paged ? 'A sentence or two. Search engines may use it too.' : 'A sentence or two.') : `A sentence or two for lists of ${pluralLower} and for search engines.`;
+  const excerptHint = structured
+    ? paged
+      ? 'A sentence or two. Search engines may use it too.'
+      : 'A sentence or two.'
+    : `A sentence or two for lists of ${pluralLower} and for search engines.`;
   // One field's value; a link to a section without an anchor comes with the change that gives it one, sent together.
   // An "On this page" link is the entry's own page, which the picker does not know: a section it gives an anchor is the
   // canvas's page, so only the link is kept.
   const setValue = (name: string, value: unknown, label: string, edit?: PendingEdit) =>
-    edit && (value as { type?: unknown } | null)?.type !== 'anchor' ? follow(applyWith(edit, [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, values: { [name]: value } } as never], label), tentativeCommit()) : update({ values: { [name]: value } }, label);
+    edit && (value as { type?: unknown } | null)?.type !== 'anchor'
+      ? follow(
+          applyWith(
+            edit,
+            [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, values: { [name]: value } } as never],
+            label
+          ),
+          tentativeCommit()
+        )
+      : update({ values: { [name]: value } }, label);
   // A published entry dated ahead is still on the website: said under its date, and in the bar, which shows with the
   // details closed. Read from the saved entry, so it follows a change made anywhere (#1317).
   const futureDate = futureDateWarning(entry, nounLower, state.site.language, todayDate(), site);
@@ -1669,7 +2188,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const excerptField = (
     <div data-entry-field="excerpt" className="post-field-wide">
       <Field label="Excerpt" hint={excerptHint}>
-        <DraftInput autosave multiline rows={3} value={entry.excerpt ?? ''} limit={MAX_EXCERPT} onCommit={(v) => update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`)} />
+        <DraftInput
+          autosave
+          multiline
+          rows={3}
+          value={entry.excerpt ?? ''}
+          limit={MAX_EXCERPT}
+          onCommit={(v) => update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`)}
+        />
       </Field>
     </div>
   );
@@ -1677,10 +2203,23 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const ownFeaturedAlt = typeof entry.featuredImageAlt === 'string' && !!entry.featuredImageAlt.trim();
   const featuredImageField = (
     <div className="post-image-field">
-      <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} describedBy={`${groupId}-featured`} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
+      <SiteImageField
+        title="Featured image"
+        plain="featured"
+        state={state}
+        value={entry.featuredImage}
+        describedBy={`${groupId}-featured`}
+        onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))}
+      />
       {/* Its description is the picture's own in Assets unless the entry gives its own below: said before it is needed. */}
       <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
-        {entry.featuredImage ? (entry.featuredImageDecorative ? 'Screen readers skip it.' : ownFeaturedAlt ? `Described in this ${nounLower}’s own words.` : 'Described as it is in Assets.') : 'Its description comes from Assets.'}
+        {entry.featuredImage
+          ? entry.featuredImageDecorative
+            ? 'Screen readers skip it.'
+            : ownFeaturedAlt
+              ? `Described in this ${nounLower}’s own words.`
+              : 'Described as it is in Assets.'
+          : 'Its description comes from Assets.'}
       </p>
       {/* Wherever the post shows it, a decorative picture is described as nothing, never with the library's words (#2786). */}
       {entry.featuredImage && (
@@ -1690,11 +2229,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             // Only the picture shown: one chosen meanwhile (in another window, by a guest) is never marked unseen. An
             // edit to another field meanwhile is no reason to refuse it, and one held for the AI is checked the same way.
             const now = getState().snapshot;
-            if (!now || now.workspaceKey !== snap.workspaceKey || postAt(now.state, post)?.featuredImage !== entry.featuredImage) return void toast('The featured image changed meanwhile. Check it, then try again.', 'error');
+            if (!now || now.workspaceKey !== snap.workspaceKey || postAt(now.state, post)?.featuredImage !== entry.featuredImage)
+              return void toast('The featured image changed meanwhile. Check it, then try again.', 'error');
             void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image');
           }}
           label="Decorative featured image"
-          hint={entry.featuredImageDecorative ? (ownFeaturedAlt ? `Turn this off to describe it in this ${nounLower}’s own words again.` : 'Turn this off to describe it as it is in Assets.') : undefined}
+          hint={
+            entry.featuredImageDecorative
+              ? ownFeaturedAlt
+                ? `Turn this off to describe it in this ${nounLower}’s own words again.`
+                : 'Turn this off to describe it as it is in Assets.'
+              : undefined
+          }
         />
       )}
     </div>
@@ -1704,13 +2250,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // are a copy editor's to write, so it sits outside the picture's lock.
   const featuredAltField = entry.featuredImage && !entry.featuredImageDecorative && (
     <div data-entry-field="featuredImageAlt" className="post-field-wide">
-      <Field label="Featured image alt text" hint="What the picture shows, for people who cannot see it. Leave empty to use its suggested alt text in Assets.">
+      <Field
+        label="Featured image alt text"
+        hint="What the picture shows, for people who cannot see it. Leave empty to use its suggested alt text in Assets."
+      >
         <DraftInput
           autosave
           wrap
           value={entry.featuredImageAlt ?? ''}
           limit={TEXT_LIMITS.imageAlt}
-          placeholder={libraryAlt(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage] : undefined) || undefined}
+          placeholder={
+            libraryAlt(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage] : undefined) ||
+            undefined
+          }
           onCommit={(v) => update({ featuredImageAlt: v.trim() || null }, 'Change featured image alt text')}
         />
       </Field>
@@ -1720,65 +2272,121 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     <div className="post-fields">
       {/* Its date, revision date and address are the host's in a live session (#2187). */}
       <fieldset disabled={guest} style={{ display: 'contents' }}>
-      <LockedFields value={guest}>
-      <Field
-        label="Publication date"
-        hint={
-          futureDate ? (
-            <>
-              <span className="field-warning">{futureDate}</span>
-              {websiteUpdate(site).schedule}
-            </>
-          ) : (
-            futureDraft ?? (structured && !paged ? 'Lists can be ordered by this date.' : `A date in the past backdates the ${nounLower}.`)
-          )
-        }
-      >
-        <DraftInput type="date" value={entry.publishedAt} onCommit={(v) => (isCalendarDate(v) ? (v !== entry.publishedAt ? update({ publishedAt: v }, `Change ${nounLower} date`) : undefined) : refuse())} />
-      </Field>
-      <div data-entry-field="updatedAt" style={{ display: 'contents' }}>
-        <RevisionDateField
-          label="Last updated"
-          hint={paged ? `When the ${nounLower} was last revised, for search engines. Leave empty when it hasn’t been.` : 'When this entry was last revised. Leave empty until it is.'}
-          value={entry.updatedAt}
-          onSet={(v) => update({ updatedAt: v }, `Change ${nounLower} revision date`)}
-          onClear={() => update({ updatedAt: null }, `Clear ${nounLower} revision date`)}
-          refuse={refuse}
-        />
-      </div>
-      {paged && (
-        <div className="post-field-wide">
-          <Field label="Address" hint={`The last part of ${route}`}>
-            <DraftInput value={entry.slug} onCommit={(v) => (v.trim() ? (v.trim() !== entry.slug ? update({ slug: v.trim() }, `Change ${nounLower} address`) : undefined) : refuse())} />
+        <LockedFields value={guest}>
+          <Field
+            label="Publication date"
+            hint={
+              futureDate ? (
+                <>
+                  <span className="field-warning">{futureDate}</span>
+                  {websiteUpdate(site).schedule}
+                </>
+              ) : (
+                (futureDraft ??
+                (structured && !paged ? 'Lists can be ordered by this date.' : `A date in the past backdates the ${nounLower}.`))
+              )
+            }
+          >
+            <DraftInput
+              type="date"
+              value={entry.publishedAt}
+              onCommit={(v) =>
+                isCalendarDate(v)
+                  ? v !== entry.publishedAt
+                    ? update({ publishedAt: v }, `Change ${nounLower} date`)
+                    : undefined
+                  : refuse()
+              }
+            />
           </Field>
-        </div>
-      )}
-      </LockedFields>
+          <div data-entry-field="updatedAt" style={{ display: 'contents' }}>
+            <RevisionDateField
+              label="Last updated"
+              hint={
+                paged
+                  ? `When the ${nounLower} was last revised, for search engines. Leave empty when it hasn’t been.`
+                  : 'When this entry was last revised. Leave empty until it is.'
+              }
+              value={entry.updatedAt}
+              onSet={(v) => update({ updatedAt: v }, `Change ${nounLower} revision date`)}
+              onClear={() => update({ updatedAt: null }, `Clear ${nounLower} revision date`)}
+              refuse={refuse}
+            />
+          </div>
+          {paged && (
+            <div className="post-field-wide">
+              <Field label="Address" hint={`The last part of ${route}`}>
+                <DraftInput
+                  value={entry.slug}
+                  onCommit={(v) =>
+                    v.trim() ? (v.trim() !== entry.slug ? update({ slug: v.trim() }, `Change ${nounLower} address`) : undefined) : refuse()
+                  }
+                />
+              </Field>
+            </div>
+          )}
+        </LockedFields>
       </fieldset>
       {/* data-entry-field: where Go to form lands, for a layout's form that reads this field (see open-destination). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
         <Field label="Author">
-          <DraftInput autosave value={entry.author ?? ''} limit={MAX_AUTHOR} placeholder={bodyOn ? 'Who wrote it' : undefined} onCommit={(v) => update({ author: v.trim() || null }, `Change ${nounLower} author`)} />
+          <DraftInput
+            autosave
+            value={entry.author ?? ''}
+            limit={MAX_AUTHOR}
+            placeholder={bodyOn ? 'Who wrote it' : undefined}
+            onCommit={(v) => update({ author: v.trim() || null }, `Change ${nounLower} author`)}
+          />
         </Field>
       </div>
       {!structured && excerptField}
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
       {/* A copy editor writes words: the picture and the groupings are a collaborator's and the host's (#2187). */}
       <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
-      <LockedFields value={pictureLocked}>
-      {!structured && featuredImageField}
-      </LockedFields>
+        <LockedFields value={pictureLocked}>{!structured && featuredImageField}</LockedFields>
       </fieldset>
       {!structured && featuredAltField}
       <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
-      <LockedFields value={pictureLocked}>
-      {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />}
-      </LockedFields>
+        <LockedFields value={pictureLocked}>
+          {!structured && (
+            <PostTermFields
+              post={post}
+              collection={collection}
+              entry={entry}
+              sendAt={sendAt}
+              track={track}
+              refused={refused}
+              canAddTerms={!guest}
+            />
+          )}
+        </LockedFields>
       </fieldset>
     </div>
   );
-  const values = <EntryValueFields state={state} collection={collection} entry={entry} readOnly={readOnly} writable={copyOnly ? copyEditableField : undefined} set={setValue} refuse={refuse} />;
-  const blockLabel = { p: 'Paragraph', div: 'Paragraph', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', blockquote: 'Quote', pre: 'Code block', ul: 'Bulleted list', ol: 'Numbered list', check: 'Check list', table: 'Table' } as Record<string, string>;
+  const values = (
+    <EntryValueFields
+      state={state}
+      collection={collection}
+      entry={entry}
+      readOnly={readOnly}
+      writable={copyOnly ? copyEditableField : undefined}
+      set={setValue}
+      refuse={refuse}
+    />
+  );
+  const blockLabel = {
+    p: 'Paragraph',
+    div: 'Paragraph',
+    h2: 'Heading 2',
+    h3: 'Heading 3',
+    h4: 'Heading 4',
+    blockquote: 'Quote',
+    pre: 'Code block',
+    ul: 'Bulleted list',
+    ol: 'Numbered list',
+    check: 'Check list',
+    table: 'Table'
+  } as Record<string, string>;
   // The text styles a block can take, chosen from one menu that names the block at the caret: one control in place of
   // six, so the toolbar keeps one row, and what the caret is in is said where it is changed.
   const textStyles: Array<{ id: ArticleBlockTag; label: string }> = [
@@ -1796,23 +2404,67 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!btn) return;
     styleMenu.openAt(
       btn,
-      () => textStyles.map((t) => ({ id: t.id, label: t.label, checked: pressed.block === t.id || (t.id === 'p' && pressed.block === 'div'), onSelect: () => block(t.id) })),
+      () =>
+        textStyles.map((t) => ({
+          id: t.id,
+          label: t.label,
+          checked: pressed.block === t.id || (t.id === 'p' && pressed.block === 'div'),
+          onSelect: () => block(t.id)
+        })),
       'Text style',
       byPointer ? { returnTo: root.current } : undefined
     );
   };
   // Undo and Redo are the app's, in its header: while the writer is in front they run as the writer's own (they save what
   // was typed first, lib/post-draft), so the toolbar does not repeat them.
-  const tools: Array<{ id: string; label: string; keys?: string; icon: React.ReactNode; on?: boolean; off?: boolean; run: () => void; gap?: boolean }> = [
+  const tools: Array<{
+    id: string;
+    label: string;
+    keys?: string;
+    icon: React.ReactNode;
+    on?: boolean;
+    off?: boolean;
+    run: () => void;
+    gap?: boolean;
+  }> = [
     { id: 'style', label: 'Text style', icon: null, run: () => openStyles(false) },
-    { id: 'bold', label: 'Bold', keys: '⌘B', icon: <Bold />, on: pressed.bold, run: () => command(() => document.execCommand('bold')), gap: true },
-    { id: 'italic', label: 'Italic', keys: '⌘I', icon: <Italic />, on: pressed.italic, run: () => command(() => document.execCommand('italic')) },
+    {
+      id: 'bold',
+      label: 'Bold',
+      keys: '⌘B',
+      icon: <Bold />,
+      on: pressed.bold,
+      run: () => command(() => document.execCommand('bold')),
+      gap: true
+    },
+    {
+      id: 'italic',
+      label: 'Italic',
+      keys: '⌘I',
+      icon: <Italic />,
+      on: pressed.italic,
+      run: () => command(() => document.execCommand('italic'))
+    },
     { id: 'code', label: 'Code', keys: '⇧⌘C', icon: <Code />, on: pressed.code, run: codeCommand },
     { id: 'ul', label: 'Bulleted list', icon: <List />, on: pressed.block === 'ul', run: () => list('ul'), gap: true },
     { id: 'ol', label: 'Numbered list', icon: <ListOrdered />, on: pressed.block === 'ol', run: () => list('ol') },
     { id: 'check', label: 'Check list', icon: <ListChecks />, on: pressed.block === 'check', run: () => list('check') },
-    { id: 'outdent', label: 'Outdent list item', keys: '⇧Tab', icon: <ListIndentDecrease />, off: !pressed.outdent, run: () => command(() => void outdentItem(root.current!)) },
-    { id: 'indent', label: 'Indent list item', keys: 'Tab', icon: <ListIndentIncrease />, off: !pressed.indent, run: () => command(() => void indentItem(root.current!)) },
+    {
+      id: 'outdent',
+      label: 'Outdent list item',
+      keys: '⇧Tab',
+      icon: <ListIndentDecrease />,
+      off: !pressed.outdent,
+      run: () => command(() => void outdentItem(root.current!))
+    },
+    {
+      id: 'indent',
+      label: 'Indent list item',
+      keys: 'Tab',
+      icon: <ListIndentIncrease />,
+      off: !pressed.indent,
+      run: () => command(() => void indentItem(root.current!))
+    },
     // Its name stays Link (APG: a toggle keeps its name); the tooltip says when it edits the link held. Remove link
     // takes any link holding chosen text.
     { id: 'link', label: 'Link', keys: '⌘K', icon: <Link />, on: pressed.held, run: openLink, gap: true },
@@ -1825,7 +2477,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const editable = !unreadable && !readOnly && !gone;
   if (!editable) for (const t of tools) Object.assign(t, { off: true }, t.on === undefined ? {} : { on: false });
   // Groups break together when the toolbar wraps, so Link never sits a row away from Remove link.
-  const groups = tools.reduce<Array<typeof tools>>((all, t) => (t.gap || !all.length ? [...all, [t]] : (all[all.length - 1].push(t), all)), []);
+  const groups = tools.reduce<Array<typeof tools>>(
+    (all, t) => (t.gap || !all.length ? [...all, [t]] : (all[all.length - 1].push(t), all)),
+    []
+  );
   // The toolbar is one stop for Tab: the button last moved to, or the first, takes it (WAI-ARIA APG toolbar).
   const rovingAt = tools.some((t) => t.id === toolAt) ? toolAt : tools[0].id;
   const onToolsKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1837,7 +2492,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       e.preventDefault();
       return void (editable && openStyles(false));
     }
-    const to = e.key === 'ArrowRight' ? (from + 1) % buttons.length : e.key === 'ArrowLeft' ? (from - 1 + buttons.length) % buttons.length : e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : -1;
+    const to =
+      e.key === 'ArrowRight'
+        ? (from + 1) % buttons.length
+        : e.key === 'ArrowLeft'
+          ? (from - 1 + buttons.length) % buttons.length
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? buttons.length - 1
+              : -1;
     if (to < 0) return;
     e.preventDefault();
     setToolAt(buttons[to].dataset.tool!);
@@ -1850,7 +2514,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // or is not yet (the AI working: the text saves once it finishes).
   const held = !!problem || fieldHeld;
   // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
-  const detailsScope = [formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings)), entry.author || '', filedUnder.join(', ')].filter(Boolean).join(' · ');
+  const detailsScope = [
+    formatCalendarDate(entry.publishedAt, collectionLanguage(state, collection.settings)),
+    entry.author || '',
+    filedUnder.join(', ')
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
   // From deep in a long article back to its details: opens them if closed, brings them under the bar and focuses them.
   const showDetails = () => {
@@ -1872,7 +2542,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const barItems: MenuItem[] = [
     ...(!readOnly && !published && !guest ? [{ label: 'Save draft', disabled: held, onSelect: () => void saveDraft() }] : []),
     ...(!structured ? [{ label: `Go to ${nounLower} details`, onSelect: showDetails }] : []),
-    ...(!readOnly && !guest && published ? [{ separator: true }, { label: 'Move to drafts', description: standing === 'queued' ? `Takes the ${nounLower} out of the next publish` : liveSite ? `Takes the ${nounLower} off the website and publishes the site to ${liveSite} now` : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`, disabled: held, onSelect: () => void publish(true) }] : [])
+    ...(!readOnly && !guest && published
+      ? [
+          { separator: true },
+          {
+            label: 'Move to drafts',
+            description:
+              standing === 'queued'
+                ? `Takes the ${nounLower} out of the next publish`
+                : liveSite
+                  ? `Takes the ${nounLower} off the website and publishes the site to ${liveSite} now`
+                  : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`,
+            disabled: held,
+            onSelect: () => void publish(true)
+          }
+        ]
+      : [])
   ];
   return (
     <>
@@ -1919,7 +2604,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             {/* Focus writing (#3028), a toggle for the article writer only (a record's form has no body to write): an icon in
                 the bar, so it keeps one row; pressed while the rails and panels are out of sight. */}
             {!structured && (
-              <Tooltip label="Focus writing" state={focusing ? 'Show the rails and panels again. Esc in the writer does the same.' : `Hide the rails and panels while you write the ${nounLower}`}>
+              <Tooltip
+                label="Focus writing"
+                state={
+                  focusing
+                    ? 'Show the rails and panels again. Esc in the writer does the same.'
+                    : `Hide the rails and panels while you write the ${nounLower}`
+                }
+              >
                 <button
                   ref={focusToggle}
                   type="button"
@@ -1962,15 +2654,32 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               // The post's own step, named apart from the site's Publish above it: it takes the post out of drafts, and it
               // goes live with the next site publish. With the project's live setting on (#3069) it publishes the site
               // too, and says so, with the site's own glyph.
-              <Tooltip state={liveSite ? `Publishes the site to ${liveSite} now, with this ${nounLower} and every other saved change` : `Takes the ${nounLower} out of drafts. It ${websiteUpdate(site).lands}, with every other saved change${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`}>
-                <button className={`btn btn-sm${postPrimary && !liveRunning ? ' btn-primary' : ''}`} data-testid="post-publish" disabled={held} onClick={() => void publish(false)}>
-                  {liveSite ? <Upload aria-hidden="true" /> : <FileCheck aria-hidden="true" />} {liveSite ? `Publish ${nounLower} and site` : 'Add to next publish'}
+              <Tooltip
+                state={
+                  liveSite
+                    ? `Publishes the site to ${liveSite} now, with this ${nounLower} and every other saved change`
+                    : `Takes the ${nounLower} out of drafts. It ${websiteUpdate(site).lands}, with every other saved change${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`
+                }
+              >
+                <button
+                  className={`btn btn-sm${postPrimary && !liveRunning ? ' btn-primary' : ''}`}
+                  data-testid="post-publish"
+                  disabled={held}
+                  onClick={() => void publish(false)}
+                >
+                  {liveSite ? <Upload aria-hidden="true" /> : <FileCheck aria-hidden="true" />}{' '}
+                  {liveSite ? `Publish ${nounLower} and site` : 'Add to next publish'}
                 </button>
               </Tooltip>
             )}
             {barItems.length > 0 && (
               <Tooltip label={`More ${nounLower} actions`}>
-                <button className="icon-btn post-bar-more" aria-label={`More ${nounLower} actions`} {...barMenu.triggerProps('bar')} onClick={(e) => barMenu.openAt(e.currentTarget, barItems, `${noun} actions`)}>
+                <button
+                  className="icon-btn post-bar-more"
+                  aria-label={`More ${nounLower} actions`}
+                  {...barMenu.triggerProps('bar')}
+                  onClick={(e) => barMenu.openAt(e.currentTarget, barItems, `${noun} actions`)}
+                >
                   <Ellipsis />
                 </button>
               </Tooltip>
@@ -1980,8 +2689,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       </div>
       {/* What is not saved stays in view above the page, wherever the author has scrolled, with what to do about it. */}
       {problem && (
-        <div className={`post-problem scope-note ${problem.kind === 'busy' ? 'info' : 'danger'}`} role={problem.kind === 'busy' ? undefined : 'alert'} data-problem={problem.kind}>
-          {problem.kind === 'busy' ? <Clock aria-hidden="true" /> : problem.kind === 'gone' ? <FileX aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+        <div
+          className={`post-problem scope-note ${problem.kind === 'busy' ? 'info' : 'danger'}`}
+          role={problem.kind === 'busy' ? undefined : 'alert'}
+          data-problem={problem.kind}
+        >
+          {problem.kind === 'busy' ? (
+            <Clock aria-hidden="true" />
+          ) : problem.kind === 'gone' ? (
+            <FileX aria-hidden="true" />
+          ) : (
+            <TriangleAlert aria-hidden="true" />
+          )}
           <p>{problemText(problem, nounLower)}</p>
           {problem.kind === 'changed' && (
             <div className="post-problem-actions">
@@ -2047,190 +2766,269 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onDragOverCapture={readOnly || gone ? (e) => e.stopPropagation() : undefined}
         >
           <AutosaveFields value={autosaveFields}>
-          {/* A synced entry is read here and changed in its source, and a deleted one has nothing to save its fields to:
+            {/* A synced entry is read here and changed in its source, and a deleted one has nothing to save its fields to:
               every field is off. The sections still open, so what they hold can be read. */}
-          <fieldset className="post-fieldset" disabled={readOnly || gone}>
-          {synced && (
-            <p className="post-readonly" role="note">
-              Read-only: this {nounLower} is synced from an external source. Change it there, or detach the collection to edit it here.
-            </p>
-          )}
-          {/* A title is one line that wraps: all of it stays readable, and Enter saves it instead of adding a line. */}
-          <DraftInput wrap autosave={(v) => !!v.trim()} onLive={(t) => setTitleBlank(!t.trim())} onRevert={() => setTitleBlank(false)} aria-describedby={titleBlank ? `${groupId}-title-note` : undefined} className="input post-title-input" ariaLabel={`${noun} title`} value={entry.title} limit={MAX_POST_TITLE} placeholder={structured ? 'Name or title' : 'Title'} onCommit={(v) => (v.trim() ? update({ title: v.trim() }, `Rename ${nounLower}`) : refuse())} />
-          {titleBlank && (
-            <p className="field-hint post-title-note" id={`${groupId}-title-note`}>
-              {structured ? `Every ${nounLower} needs a name. Leave this empty and the saved one comes back.` : `Every ${nounLower} needs a title. Leave this empty and the saved one comes back.`}
-            </p>
-          )}
-          {/* Two named groups under the name: what the entry is (its own fields and groupings), then how it shows in
-              cards and lists. Publishing follows, closed. */}
-          {structured ? (
-            <div className="post-record">
-              {(hasFields || postTaxonomies(collection).length > 0) && (
-                <section className="post-group" aria-labelledby={`${groupId}-own`}>
-                  <h2 className="post-group-title" id={`${groupId}-own`}>
-                    {noun} details
-                  </h2>
-                  {values}
-                  <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
-                    <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />
-                  </fieldset>
-                </section>
+            <fieldset className="post-fieldset" disabled={readOnly || gone}>
+              {synced && (
+                <p className="post-readonly" role="note">
+                  Read-only: this {nounLower} is synced from an external source. Change it there, or detach the collection to edit it here.
+                </p>
               )}
-              <section className="post-group" aria-labelledby={`${groupId}-cards`}>
-                <h2 className="post-group-title" id={`${groupId}-cards`}>
-                  Cards and lists
-                </h2>
-                <p className="post-group-hint">{paged ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.` : `The summary and picture a section shows for each ${nounLower}.`}</p>
-                <div className="post-fields">
-                  {excerptField}
-                  {/* A copy editor writes words, not the picture (#2187). */}
-                  <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
-                    <LockedFields value={pictureLocked}>{featuredImageField}</LockedFields>
-                  </fieldset>
-                  {featuredAltField}
+              {/* A title is one line that wraps: all of it stays readable, and Enter saves it instead of adding a line. */}
+              <DraftInput
+                wrap
+                autosave={(v) => !!v.trim()}
+                onLive={(t) => setTitleBlank(!t.trim())}
+                onRevert={() => setTitleBlank(false)}
+                aria-describedby={titleBlank ? `${groupId}-title-note` : undefined}
+                className="input post-title-input"
+                ariaLabel={`${noun} title`}
+                value={entry.title}
+                limit={MAX_POST_TITLE}
+                placeholder={structured ? 'Name or title' : 'Title'}
+                onCommit={(v) => (v.trim() ? update({ title: v.trim() }, `Rename ${nounLower}`) : refuse())}
+              />
+              {titleBlank && (
+                <p className="field-hint post-title-note" id={`${groupId}-title-note`}>
+                  {structured
+                    ? `Every ${nounLower} needs a name. Leave this empty and the saved one comes back.`
+                    : `Every ${nounLower} needs a title. Leave this empty and the saved one comes back.`}
+                </p>
+              )}
+              {/* Two named groups under the name: what the entry is (its own fields and groupings), then how it shows in
+              cards and lists. Publishing follows, closed. */}
+              {structured ? (
+                <div className="post-record">
+                  {(hasFields || postTaxonomies(collection).length > 0) && (
+                    <section className="post-group" aria-labelledby={`${groupId}-own`}>
+                      <h2 className="post-group-title" id={`${groupId}-own`}>
+                        {noun} details
+                      </h2>
+                      {values}
+                      <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
+                        <PostTermFields
+                          post={post}
+                          collection={collection}
+                          entry={entry}
+                          sendAt={sendAt}
+                          track={track}
+                          refused={refused}
+                          canAddTerms={!guest}
+                        />
+                      </fieldset>
+                    </section>
+                  )}
+                  <section className="post-group" aria-labelledby={`${groupId}-cards`}>
+                    <h2 className="post-group-title" id={`${groupId}-cards`}>
+                      Cards and lists
+                    </h2>
+                    <p className="post-group-hint">
+                      {paged
+                        ? `The summary and picture shown in lists, and when the ${nounLower}’s page is shared.`
+                        : `The summary and picture a section shows for each ${nounLower}.`}
+                    </p>
+                    <div className="post-fields">
+                      {excerptField}
+                      {/* A copy editor writes words, not the picture (#2187). */}
+                      <fieldset className="post-fields-lock" disabled={pictureLocked} style={{ display: 'contents' }}>
+                        <LockedFields value={pictureLocked}>{featuredImageField}</LockedFields>
+                      </fieldset>
+                      {featuredAltField}
+                    </div>
+                  </section>
                 </div>
-              </section>
+              ) : null}
+            </fieldset>
+            {/* Settings stay closed under the title, each heading saying what it holds, so the text starts high on the page. */}
+            <div className="post-sections">
+              <div className="post-details">
+                <Section
+                  id={structured ? 'post-record-publishing' : 'post-details'}
+                  title={structured ? 'Publishing' : `${noun} details`}
+                  scope={
+                    structured
+                      ? [formatCalendarDate(entry.publishedAt, state.site.language), paged ? route : ''].filter(Boolean).join(' · ')
+                      : detailsScope
+                  }
+                  level={2}
+                  defaultOpen={false}
+                  keepMounted
+                >
+                  <fieldset
+                    className="post-fieldset"
+                    disabled={readOnly || gone}
+                    aria-label={structured ? 'Publishing' : `${noun} details`}
+                  >
+                    {!structured && hasFields && <div className="post-custom">{values}</div>}
+                    {details}
+                  </fieldset>
+                </Section>
+              </div>
+              {paged && (
+                <PostSearchSettings
+                  state={state}
+                  post={post}
+                  collection={collection}
+                  entry={entry}
+                  update={update}
+                  off={readOnly || gone}
+                  hidden={hidden}
+                />
+              )}
+              {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
             </div>
-          ) : null}
-          </fieldset>
-          {/* Settings stay closed under the title, each heading saying what it holds, so the text starts high on the page. */}
-          <div className="post-sections">
-            <div className="post-details">
-              <Section id={structured ? 'post-record-publishing' : 'post-details'} title={structured ? 'Publishing' : `${noun} details`} scope={structured ? [formatCalendarDate(entry.publishedAt, state.site.language), paged ? route : ''].filter(Boolean).join(' · ') : detailsScope} level={2} defaultOpen={false} keepMounted>
-                <fieldset className="post-fieldset" disabled={readOnly || gone} aria-label={structured ? 'Publishing' : `${noun} details`}>
-                  {!structured && hasFields && <div className="post-custom">{values}</div>}
-                  {details}
-                </fieldset>
-              </Section>
-            </div>
-            {paged && <PostSearchSettings state={state} post={post} collection={collection} entry={entry} update={update} off={readOnly || gone} hidden={hidden} />}
-            {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
-          </div>
-          {/* Not a disabled fieldset: that would take the toolbar out of the Tab order. Its tools say unavailable themselves
+            {/* Not a disabled fieldset: that would take the toolbar out of the Tab order. Its tools say unavailable themselves
               (aria-disabled, still reachable), and the text is not editable, when it cannot change. */}
-          <fieldset className="post-fieldset">
-          {bodyOn && structured && (
-            <h2 className="post-group-title post-record-section" id={`${groupId}-text`}>
-              Text
-            </h2>
-          )}
-          {bodyOn && (
-          <>
-          {/* Put away, the formatting toolbar is held as it was (lib/hideable), and drawn again as the writer shows. The bar
+            <fieldset className="post-fieldset">
+              {bodyOn && structured && (
+                <h2 className="post-group-title post-record-section" id={`${groupId}-text`}>
+                  Text
+                </h2>
+              )}
+              {bodyOn && (
+                <>
+                  {/* Put away, the formatting toolbar is held as it was (lib/hideable), and drawn again as the writer shows. The bar
               above stays live: its buttons may be pressed as the writer shows, before it is drawn again (Publish from the
               SEO view). */}
-          <Hideable hidden={hidden}>
-          <div className="post-tools" role="toolbar" aria-label="Formatting" onKeyDown={onToolsKey}>
-            {groups.map((g, i) => (
-              <span key={i} className="post-tools-group">
-            {g.map((t) =>
-              t.id === 'style' ? (
-                // Tooltips open above the toolbar, never over the line being written.
-                <Tooltip key={t.id} label="Text style" state={t.off ? 'Unavailable here' : pressed.lang ? styleName : undefined} side="top">
-                  <button
-                    type="button"
-                    data-tool="style"
-                    className="btn btn-sm btn-ghost post-style-btn"
-                    {...styleMenu.triggerProps('style')}
-                    aria-disabled={t.off || undefined}
-                    tabIndex={t.id === rovingAt ? 0 : -1}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onFocus={() => setToolAt(t.id)}
-                    onClick={(e) => !t.off && openStyles(e.detail > 0)}
-                  >
-                    <span className="sr-only">Text style: </span>
-                    <span className="post-style-name">{styleName}</span>
-                    <ChevronDown aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              ) : (
-              <Tooltip key={t.id} label={t.id === 'link' && pressed.held ? 'Edit link' : t.id === 'image' && pressed.figure ? 'Edit picture' : t.label} keys={t.keys && shortcutLabel(t.keys, api.platform)} state={t.off ? 'Unavailable here' : undefined} side="top">
-                <button
-                  type="button"
-                  data-tool={t.id}
-                  className="icon-btn"
-                  aria-label={t.label}
-                  aria-pressed={t.on === undefined ? undefined : t.on}
-                  // Off, but still reachable with the arrow keys, so the toolbar never loses its one stop.
-                  aria-disabled={t.off || undefined}
-                  tabIndex={t.id === rovingAt ? 0 : -1}
-                  // Keeps the caret and the selection in the text.
-                  onMouseDown={(e) => e.preventDefault()}
-                  onFocus={() => setToolAt(t.id)}
-                  onClick={() => !t.off && t.run()}
-                >
-                  {t.icon}
-                </button>
-              </Tooltip>
-              )
-            )}
-              </span>
-            ))}
-          </div>
-          </Hideable>
-          <div
-            ref={root}
-            className="post-body"
-            contentEditable={!unreadable && !readOnly && !gone}
-            suppressContentEditableWarning
-            role="textbox"
-            aria-multiline="true"
-            // Read only (a deleted entry's text, kept to copy): still reached with Tab and selectable.
-            aria-readonly={readOnly || gone || undefined}
-            tabIndex={gone ? 0 : undefined}
-            aria-label={structured ? undefined : `${noun} text`}
-            aria-labelledby={structured ? `${groupId}-text` : undefined}
-            spellCheck
-            onInput={perfOn ? () => perfWork('post.keystroke', () => draft.input()) : () => draft.input()}
-            onCompositionStart={() => draft.compositionStart()}
-            onCompositionEnd={() => draft.compositionEnd()}
-            // Coming back to the text starts an undo step of its own; leaving it saves.
-            onFocus={() => draft.newStep()}
-            onBlur={() => void draft.flush()}
-            onKeyDown={onKeyDown}
-            onPaste={(e) => {
-              // Formatting the text can hold comes in with the words (headings, quotes, lists, bold, italic, links);
-              // anything else keeps only its words, and pictures come from the library. One undo step, either way.
-              e.preventDefault();
-              const now = getState().snapshot?.state ?? state;
-              const { clipboardData } = e;
-              if (root.current) pasteClipboard(root.current, clipboardData.getData('text/html'), clipboardData.getData('text/plain'), now, devUrl, command, (message) => toast(message, 'info'));
-            }}
-            // Image files from the desktop are imported and offered in the picture dialog, to go in where they were dropped,
-            // shown by a line between the blocks as they are dragged over the text. Words dragged keep the browser's own.
-            onDragOver={(e) => {
-              const el = root.current;
-              if (!el || !e.dataTransfer.types.includes('Files') || dialog || !picturesOn()) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'copy';
-              const { line } = dropPoint(el, e.clientY);
-              setDropLine((was) => (was && was.top === line.top && was.left === line.left && was.width === line.width ? was : line));
-            }}
-            onDragLeave={(e) => {
-              if (!root.current?.contains(e.relatedTarget as Node | null)) setDropLine(null);
-            }}
-            onDrop={(e) => {
-              if (!e.dataTransfer.types.includes('Files')) return;
-              e.preventDefault();
-              setDropLine(null);
-              const el = root.current;
-              const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
-              if (!el || !paths.length || dialog || !picturesOn()) return;
-              const { at, before } = dropPoint(el, e.clientY);
-              void dropImages(paths, at, before);
-            }}
-            onClick={(e) => {
-              const fig = (e.target as HTMLElement).closest<HTMLElement>('figure.post-figure');
-              if (fig && root.current?.contains(fig)) openImage(fig);
-            }}
-          />
-          {dropLine && <div className="post-drop-line" aria-hidden="true" data-testid="post-drop-line" style={dropLine} />}
-          {/* The text's length, at the foot of the paper: read when reached, never announced as it changes. */}
-          {countWords && words !== null && <p className="post-word-count">{wordCountLabel(words)}</p>}
-          </>
-          )}
-          </fieldset>
+                  <Hideable hidden={hidden}>
+                    <div className="post-tools" role="toolbar" aria-label="Formatting" onKeyDown={onToolsKey}>
+                      {groups.map((g, i) => (
+                        <span key={i} className="post-tools-group">
+                          {g.map((t) =>
+                            t.id === 'style' ? (
+                              // Tooltips open above the toolbar, never over the line being written.
+                              <Tooltip
+                                key={t.id}
+                                label="Text style"
+                                state={t.off ? 'Unavailable here' : pressed.lang ? styleName : undefined}
+                                side="top"
+                              >
+                                <button
+                                  type="button"
+                                  data-tool="style"
+                                  className="btn btn-sm btn-ghost post-style-btn"
+                                  {...styleMenu.triggerProps('style')}
+                                  aria-disabled={t.off || undefined}
+                                  tabIndex={t.id === rovingAt ? 0 : -1}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onFocus={() => setToolAt(t.id)}
+                                  onClick={(e) => !t.off && openStyles(e.detail > 0)}
+                                >
+                                  <span className="sr-only">Text style: </span>
+                                  <span className="post-style-name">{styleName}</span>
+                                  <ChevronDown aria-hidden="true" />
+                                </button>
+                              </Tooltip>
+                            ) : (
+                              <Tooltip
+                                key={t.id}
+                                label={
+                                  t.id === 'link' && pressed.held
+                                    ? 'Edit link'
+                                    : t.id === 'image' && pressed.figure
+                                      ? 'Edit picture'
+                                      : t.label
+                                }
+                                keys={t.keys && shortcutLabel(t.keys, api.platform)}
+                                state={t.off ? 'Unavailable here' : undefined}
+                                side="top"
+                              >
+                                <button
+                                  type="button"
+                                  data-tool={t.id}
+                                  className="icon-btn"
+                                  aria-label={t.label}
+                                  aria-pressed={t.on === undefined ? undefined : t.on}
+                                  // Off, but still reachable with the arrow keys, so the toolbar never loses its one stop.
+                                  aria-disabled={t.off || undefined}
+                                  tabIndex={t.id === rovingAt ? 0 : -1}
+                                  // Keeps the caret and the selection in the text.
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onFocus={() => setToolAt(t.id)}
+                                  onClick={() => !t.off && t.run()}
+                                >
+                                  {t.icon}
+                                </button>
+                              </Tooltip>
+                            )
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </Hideable>
+                  <div
+                    ref={root}
+                    className="post-body"
+                    contentEditable={!unreadable && !readOnly && !gone}
+                    suppressContentEditableWarning
+                    role="textbox"
+                    aria-multiline="true"
+                    // Read only (a deleted entry's text, kept to copy): still reached with Tab and selectable.
+                    aria-readonly={readOnly || gone || undefined}
+                    tabIndex={gone ? 0 : undefined}
+                    aria-label={structured ? undefined : `${noun} text`}
+                    aria-labelledby={structured ? `${groupId}-text` : undefined}
+                    spellCheck
+                    onInput={perfOn ? () => perfWork('post.keystroke', () => draft.input()) : () => draft.input()}
+                    onCompositionStart={() => draft.compositionStart()}
+                    onCompositionEnd={() => draft.compositionEnd()}
+                    // Coming back to the text starts an undo step of its own; leaving it saves.
+                    onFocus={() => draft.newStep()}
+                    onBlur={() => void draft.flush()}
+                    onKeyDown={onKeyDown}
+                    onPaste={(e) => {
+                      // Formatting the text can hold comes in with the words (headings, quotes, lists, bold, italic, links);
+                      // anything else keeps only its words, and pictures come from the library. One undo step, either way.
+                      e.preventDefault();
+                      const now = getState().snapshot?.state ?? state;
+                      const { clipboardData } = e;
+                      if (root.current)
+                        pasteClipboard(
+                          root.current,
+                          clipboardData.getData('text/html'),
+                          clipboardData.getData('text/plain'),
+                          now,
+                          devUrl,
+                          command,
+                          (message) => toast(message, 'info')
+                        );
+                    }}
+                    // Image files from the desktop are imported and offered in the picture dialog, to go in where they were dropped,
+                    // shown by a line between the blocks as they are dragged over the text. Words dragged keep the browser's own.
+                    onDragOver={(e) => {
+                      const el = root.current;
+                      if (!el || !e.dataTransfer.types.includes('Files') || dialog || !picturesOn()) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'copy';
+                      const { line } = dropPoint(el, e.clientY);
+                      setDropLine((was) =>
+                        was && was.top === line.top && was.left === line.left && was.width === line.width ? was : line
+                      );
+                    }}
+                    onDragLeave={(e) => {
+                      if (!root.current?.contains(e.relatedTarget as Node | null)) setDropLine(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!e.dataTransfer.types.includes('Files')) return;
+                      e.preventDefault();
+                      setDropLine(null);
+                      const el = root.current;
+                      const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+                      if (!el || !paths.length || dialog || !picturesOn()) return;
+                      const { at, before } = dropPoint(el, e.clientY);
+                      void dropImages(paths, at, before);
+                    }}
+                    onClick={(e) => {
+                      const fig = (e.target as HTMLElement).closest<HTMLElement>('figure.post-figure');
+                      if (fig && root.current?.contains(fig)) openImage(fig);
+                    }}
+                  />
+                  {dropLine && <div className="post-drop-line" aria-hidden="true" data-testid="post-drop-line" style={dropLine} />}
+                  {/* The text's length, at the foot of the paper: read when reached, never announced as it changes. */}
+                  {countWords && words !== null && <p className="post-word-count">{wordCountLabel(words)}</p>}
+                </>
+              )}
+            </fieldset>
           </AutosaveFields>
         </article>
       </div>
@@ -2245,76 +3043,88 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onUseSaved={() => (setReviewing(false), showSaved())}
         />
       )}
-      {dialog?.kind === 'image' && (() => {
-        const images = Object.values(state.assets.assets).some((a) => a.kind === 'image');
-        const lost = !!dialog.value.assetId && snap.missingAssets.some((m) => m.assetId === dialog.value.assetId && m.original);
-        // Only a library picture can be placed: a figure pointing at a font or a document (assets.json edited by hand) is none.
-        const ready = !!dialog.value.assetId && Object.hasOwn(state.assets.assets, dialog.value.assetId) && state.assets.assets[dialog.value.assetId]?.kind === 'image' && !lost;
-        return (
-          <Modal
-            title={dialog.fig ? 'Edit picture' : 'Add picture'}
-            onClose={() => cancelDropped(dialog)}
-            // Over a choice and words not yet in the text: only Cancel, Escape or the close button end it.
-            dismissOnBackdrop={false}
-            footer={
-              <>
-                {dialog.fig && (
-                  <button className="btn btn-danger" disabled={dialog.stale} onClick={() => removeImage(dialog)}>
-                    Remove picture
+      {dialog?.kind === 'image' &&
+        (() => {
+          const images = Object.values(state.assets.assets).some((a) => a.kind === 'image');
+          const lost = !!dialog.value.assetId && snap.missingAssets.some((m) => m.assetId === dialog.value.assetId && m.original);
+          // Only a library picture can be placed: a figure pointing at a font or a document (assets.json edited by hand) is none.
+          const ready =
+            !!dialog.value.assetId &&
+            Object.hasOwn(state.assets.assets, dialog.value.assetId) &&
+            state.assets.assets[dialog.value.assetId]?.kind === 'image' &&
+            !lost;
+          return (
+            <Modal
+              title={dialog.fig ? 'Edit picture' : 'Add picture'}
+              onClose={() => cancelDropped(dialog)}
+              // Over a choice and words not yet in the text: only Cancel, Escape or the close button end it.
+              dismissOnBackdrop={false}
+              footer={
+                <>
+                  {dialog.fig && (
+                    <button className="btn btn-danger" disabled={dialog.stale} onClick={() => removeImage(dialog)}>
+                      Remove picture
+                    </button>
+                  )}
+                  <span className="grow" />
+                  <button className="btn" onClick={() => cancelDropped(dialog)}>
+                    Cancel
                   </button>
-                )}
-                <span className="grow" />
-                <button className="btn" onClick={() => cancelDropped(dialog)}>
-                  Cancel
-                </button>
-                {images && (
-                  <button className="btn btn-primary" disabled={!ready || dialog.stale} onClick={() => applyImage(dialog)}>
-                    {dialog.fig ? 'Update picture' : 'Add picture'}
-                  </button>
-                )}
-              </>
-            }
-          >
-            {dialog.stale && (
-              <p className="field-error post-dialog-stale" role="alert">
-                The {nounLower}’s text changed while this was open, and this picture is no longer in it. Cancel, then open the picture again.
-              </p>
-            )}
-            <PicturePicker
-              state={state}
-              devUrl={devUrl}
-              missing={snap.missingAssets}
-              value={dialog.value}
-              altError={dialog.altError}
-              tried={dialog.tried ?? 0}
-              importing={importing !== null}
-              onImport={(paths) => void importIntoDialog(paths)}
-              // A description written, decorative turned on or another picture chosen settles what was asked.
-              onChange={(value) => setDialog({ ...dialog, value, altError: dialog.altError && !value.decorative && !value.alt.trim() && value.assetId === dialog.value.assetId })}
-              onOpenAssets={() => {
-                setDialog(null);
-                setState({ leftTab: 'assets' });
-              }}
-            />
-            {/* What the picture is called under it waits, with its description, for a picture. */}
-            {images && dialog.value.assetId && (
-              <Field label="Caption" hint="Shown under the picture. Optional.">
-                <input
-                  className="input"
-                  value={dialog.caption}
-                  maxLength={MAX_CAPTION}
-                  onChange={(e) => setDialog({ ...dialog, caption: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' || isImeComposing(e)) return;
-                    e.preventDefault();
-                    if (ready) applyImage(dialog);
-                  }}
-                />
-              </Field>
-            )}
-          </Modal>
-        );
-      })()}
+                  {images && (
+                    <button className="btn btn-primary" disabled={!ready || dialog.stale} onClick={() => applyImage(dialog)}>
+                      {dialog.fig ? 'Update picture' : 'Add picture'}
+                    </button>
+                  )}
+                </>
+              }
+            >
+              {dialog.stale && (
+                <p className="field-error post-dialog-stale" role="alert">
+                  The {nounLower}’s text changed while this was open, and this picture is no longer in it. Cancel, then open the picture
+                  again.
+                </p>
+              )}
+              <PicturePicker
+                state={state}
+                devUrl={devUrl}
+                missing={snap.missingAssets}
+                value={dialog.value}
+                altError={dialog.altError}
+                tried={dialog.tried ?? 0}
+                importing={importing !== null}
+                onImport={(paths) => void importIntoDialog(paths)}
+                // A description written, decorative turned on or another picture chosen settles what was asked.
+                onChange={(value) =>
+                  setDialog({
+                    ...dialog,
+                    value,
+                    altError: dialog.altError && !value.decorative && !value.alt.trim() && value.assetId === dialog.value.assetId
+                  })
+                }
+                onOpenAssets={() => {
+                  setDialog(null);
+                  setState({ leftTab: 'assets' });
+                }}
+              />
+              {/* What the picture is called under it waits, with its description, for a picture. */}
+              {images && dialog.value.assetId && (
+                <Field label="Caption" hint="Shown under the picture. Optional.">
+                  <input
+                    className="input"
+                    value={dialog.caption}
+                    maxLength={MAX_CAPTION}
+                    onChange={(e) => setDialog({ ...dialog, caption: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || isImeComposing(e)) return;
+                      e.preventDefault();
+                      if (ready) applyImage(dialog);
+                    }}
+                  />
+                </Field>
+              )}
+            </Modal>
+          );
+        })()}
       {dialog?.kind === 'images' && (
         <PostPicturesDialog
           pictures={dialog.pictures}
@@ -2330,13 +3140,40 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       )}
       {styleMenu.node}
       {barMenu.node}
-      {dialog?.kind === 'link' && <LinkDialog dialog={dialog} state={state} self={post.entryId} home={post.collectionId} onChange={setDialog} onApply={applyLink} onCancel={cancelDialog} onRemove={removeLink} />}
+      {dialog?.kind === 'link' && (
+        <LinkDialog
+          dialog={dialog}
+          state={state}
+          self={post.entryId}
+          home={post.collectionId}
+          onChange={setDialog}
+          onApply={applyLink}
+          onCancel={cancelDialog}
+          onRemove={removeLink}
+        />
+      )}
     </>
   );
 }
 
 /** The text saved elsewhere, read only, to compare with the author's before choosing one (a conflict's note). */
-function SavedTextDialog({ noun, body, state, devUrl, onClose, onKeepMine, onUseSaved }: { noun: string; body: RichText | undefined; state: ProjectState; devUrl: string | null; onClose: () => void; onKeepMine: () => void; onUseSaved: () => void }) {
+function SavedTextDialog({
+  noun,
+  body,
+  state,
+  devUrl,
+  onClose,
+  onKeepMine,
+  onUseSaved
+}: {
+  noun: string;
+  body: RichText | undefined;
+  state: ProjectState;
+  devUrl: string | null;
+  onClose: () => void;
+  onKeepMine: () => void;
+  onUseSaved: () => void;
+}) {
   const uid = useId();
   const shown = useRef<HTMLDivElement>(null);
   const problem = articleProblem(body);
@@ -2368,7 +3205,15 @@ function SavedTextDialog({ noun, body, state, devUrl, onClose, onKeepMine, onUse
           {problem}
         </p>
       ) : (
-        <div ref={shown} className="post-body post-review" aria-label="The saved text" aria-describedby={`${uid}-note`} role="document" tabIndex={-1} data-autofocus />
+        <div
+          ref={shown}
+          className="post-body post-review"
+          aria-label="The saved text"
+          aria-describedby={`${uid}-note`}
+          role="document"
+          tabIndex={-1}
+          data-autofocus
+        />
       )}
     </Modal>
   );
@@ -2380,14 +3225,45 @@ function SavedTextDialog({ noun, body, state, devUrl, onClose, onKeepMine, onUse
  * `.insp-pick-*`): the name under each picture, the chosen one raised, a picture whose file is gone an empty frame
  * marked Missing, and logos shown whole.
  */
-function PicturePicker({ state, devUrl, missing, value, altError, tried, importing, onChange, onOpenAssets, onImport }: { state: ProjectState; devUrl: string | null; missing: ProjectSnapshot['missingAssets']; value: ImageValue; altError?: boolean; tried: number; importing: boolean; onChange: (v: ImageValue) => void; onOpenAssets: () => void; onImport: (paths?: string[]) => void }) {
+function PicturePicker({
+  state,
+  devUrl,
+  missing,
+  value,
+  altError,
+  tried,
+  importing,
+  onChange,
+  onOpenAssets,
+  onImport
+}: {
+  state: ProjectState;
+  devUrl: string | null;
+  missing: ProjectSnapshot['missingAssets'];
+  value: ImageValue;
+  altError?: boolean;
+  tried: number;
+  importing: boolean;
+  onChange: (v: ImageValue) => void;
+  onOpenAssets: () => void;
+  onImport: (paths?: string[]) => void;
+}) {
   const uid = useId();
   const [q, setQ] = useState('');
-  const images = useMemo(() => sortAssets(Object.values(state.assets.assets).filter((a) => a.kind === 'image'), 'name'), [state.assets]);
+  const images = useMemo(
+    () =>
+      sortAssets(
+        Object.values(state.assets.assets).filter((a) => a.kind === 'image'),
+        'name'
+      ),
+    [state.assets]
+  );
   const labels = useMemo(() => assetLabels(images), [images]);
   const needle = q.trim().toLowerCase();
   // The ID a same-named picture shows is searchable too.
-  const shown = needle ? images.filter((a) => `${a.name} ${a.id} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle)) : images;
+  const shown = needle
+    ? images.filter((a) => `${a.name} ${a.id} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
+    : images;
   // The grid's one Tab stop: the tile moved to last, else the chosen one, else the first.
   const [active, setActive] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -2442,7 +3318,12 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
     }
   };
   const importButton = (
-    <button type="button" className="btn btn-sm post-picker-import" aria-disabled={importing || undefined} onClick={() => !importing && onImport()}>
+    <button
+      type="button"
+      className="btn btn-sm post-picker-import"
+      aria-disabled={importing || undefined}
+      onClick={() => !importing && onImport()}
+    >
       <Plus aria-hidden="true" /> {importing ? 'Adding…' : 'Import…'}
     </button>
   );
@@ -2458,7 +3339,10 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
       </div>
     );
   const damage = (id: string) => missing.find((m) => m.assetId === id);
-  const chosen = value.assetId && Object.hasOwn(state.assets.assets, value.assetId) && state.assets.assets[value.assetId]?.kind === 'image' ? state.assets.assets[value.assetId] : undefined;
+  const chosen =
+    value.assetId && Object.hasOwn(state.assets.assets, value.assetId) && state.assets.assets[value.assetId]?.kind === 'image'
+      ? state.assets.assets[value.assetId]
+      : undefined;
   const nameOf = (id: string) => labels.get(id)?.label ?? state.assets.assets[id]?.name ?? 'Picture';
   const pick = (id: string) => {
     // A picture whose file is gone can't go into the text; repaired in Assets, it can.
@@ -2467,7 +3351,11 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
     // A description written for another picture is not this one's: the new picture's suggestion, else none.
     onChange({ assetId: id, alt: a.altSuggestion ?? '', ...(value.decorative ? { decorative: true } : {}) });
   };
-  const roving = shown.some((a) => a.id === active) ? active : shown.some((a) => a.id === value.assetId) ? value.assetId : (shown[0]?.id ?? null);
+  const roving = shown.some((a) => a.id === active)
+    ? active
+    : shown.some((a) => a.id === value.assetId)
+      ? value.assetId
+      : (shown[0]?.id ?? null);
   const chosenLost = !!chosen && !!damage(chosen.id)?.original;
   return (
     <div className={`post-picker${over ? ' drop-over' : ''}`} ref={root} {...dropProps}>
@@ -2506,8 +3394,19 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
               const across = getComputedStyle(e.currentTarget).gridTemplateColumns.split(' ').length || 1;
               const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: across, ArrowUp: -across }[e.key];
               // Up from the first row and Down from the last stay put; Down into a shorter last row lands on its last picture.
-              const edge = (e.key === 'ArrowUp' && from < across) || (e.key === 'ArrowDown' && Math.floor(from / across) === Math.floor((tiles.length - 1) / across));
-              const to = e.key === 'Home' ? 0 : e.key === 'End' ? tiles.length - 1 : step === undefined ? -1 : edge ? from : Math.min(tiles.length - 1, Math.max(0, from + step));
+              const edge =
+                (e.key === 'ArrowUp' && from < across) ||
+                (e.key === 'ArrowDown' && Math.floor(from / across) === Math.floor((tiles.length - 1) / across));
+              const to =
+                e.key === 'Home'
+                  ? 0
+                  : e.key === 'End'
+                    ? tiles.length - 1
+                    : step === undefined
+                      ? -1
+                      : edge
+                        ? from
+                        : Math.min(tiles.length - 1, Math.max(0, from + step));
               if (to < 0) return;
               e.preventDefault();
               setActive(shown[to].id);
@@ -2523,45 +3422,62 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
               const current = a.id === value.assetId;
               const blocked = !!hurt?.original && !current;
               const label = nameOf(a.id);
-              const why = hurt ? (hurt.original ? 'its file is missing, so repair it in Assets first' : `some of its smaller copies are ${copiesWrong(hurt)}`) : '';
+              const why = hurt
+                ? hurt.original
+                  ? 'its file is missing, so repair it in Assets first'
+                  : `some of its smaller copies are ${copiesWrong(hurt)}`
+                : '';
               const whole = fitFor(a).contain;
               return (
-                <Tooltip key={a.id} label={label} state={why ? `${why.charAt(0).toUpperCase()}${why.slice(1)}` : undefined} skip={why ? undefined : untruncated}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={current}
-                  aria-disabled={blocked || (current && !!hurt?.original) || undefined}
-                  aria-label={label}
-                  tabIndex={a.id === roving ? 0 : -1}
-                  data-autofocus={current || undefined}
-                  className={`insp-pick-tile${current ? ' current' : ''}${hurt ? ' missing' : ''}`}
-                  onFocus={() => setActive(a.id)}
-                  onClick={() => pick(a.id)}
+                <Tooltip
+                  key={a.id}
+                  label={label}
+                  state={why ? `${why.charAt(0).toUpperCase()}${why.slice(1)}` : undefined}
+                  skip={why ? undefined : untruncated}
                 >
-                  {/* A picture whose file is gone is an empty frame, as in Assets, never a faded memory of it. */}
-                  {hurt?.original || !devUrl ? (
-                    <span className="insp-pick-frame" aria-hidden="true">
-                      <ImageOff />
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={current}
+                    aria-disabled={blocked || (current && !!hurt?.original) || undefined}
+                    aria-label={label}
+                    tabIndex={a.id === roving ? 0 : -1}
+                    data-autofocus={current || undefined}
+                    className={`insp-pick-tile${current ? ' current' : ''}${hurt ? ' missing' : ''}`}
+                    onFocus={() => setActive(a.id)}
+                    onClick={() => pick(a.id)}
+                  >
+                    {/* A picture whose file is gone is an empty frame, as in Assets, never a faded memory of it. */}
+                    {hurt?.original || !devUrl ? (
+                      <span className="insp-pick-frame" aria-hidden="true">
+                        <ImageOff />
+                      </span>
+                    ) : (
+                      <AssetImage
+                        key={missingKey({ missingAssets: missing }, a.id)}
+                        asset={a}
+                        devUrl={devUrl}
+                        cover={!whole}
+                        className={whole ? 'contain' : undefined}
+                        alt=""
+                        loading="lazy"
+                      />
+                    )}
+                    <span className="insp-pick-name" aria-hidden="true">
+                      {labels.get(a.id)?.name ?? a.name}
                     </span>
-                  ) : (
-                    <AssetImage key={missingKey({ missingAssets: missing }, a.id)} asset={a} devUrl={devUrl} cover={!whole} className={whole ? 'contain' : undefined} alt="" loading="lazy" />
-                  )}
-                  <span className="insp-pick-name" aria-hidden="true">
-                    {labels.get(a.id)?.name ?? a.name}
-                  </span>
-                  {/* Another picture has this name: its ID tells them apart. */}
-                  {labels.get(a.id)?.label !== labels.get(a.id)?.name && (
-                    <span className="ellipsis insp-pick-id" aria-hidden="true">
-                      {a.id}
-                    </span>
-                  )}
-                  {hurt && (
-                    <span className="insp-pick-gone" aria-hidden="true">
-                      <TriangleAlert /> {hurt.original ? 'Missing' : `Copy ${copiesWrong(hurt)}`}
-                    </span>
-                  )}
-                </button>
+                    {/* Another picture has this name: its ID tells them apart. */}
+                    {labels.get(a.id)?.label !== labels.get(a.id)?.name && (
+                      <span className="ellipsis insp-pick-id" aria-hidden="true">
+                        {a.id}
+                      </span>
+                    )}
+                    {hurt && (
+                      <span className="insp-pick-gone" aria-hidden="true">
+                        <TriangleAlert /> {hurt.original ? 'Missing' : `Copy ${copiesWrong(hurt)}`}
+                      </span>
+                    )}
+                  </button>
                 </Tooltip>
               );
             })}
@@ -2581,8 +3497,18 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
           </div>
         )}
         {/* What is chosen, said under the pictures however far they are scrolled or searched, at one steady height. */}
-        <p className={`post-picker-chosen${chosen ? '' : ' none'}`}>{chosen ? <>Chosen: <strong>{nameOf(chosen.id)}</strong></> : 'No picture chosen yet'}</p>
-        <p className="post-picker-drop-hint"><Upload aria-hidden="true" /> Or drop an image file here to use it.</p>
+        <p className={`post-picker-chosen${chosen ? '' : ' none'}`}>
+          {chosen ? (
+            <>
+              Chosen: <strong>{nameOf(chosen.id)}</strong>
+            </>
+          ) : (
+            'No picture chosen yet'
+          )}
+        </p>
+        <p className="post-picker-drop-hint">
+          <Upload aria-hidden="true" /> Or drop an image file here to use it.
+        </p>
       </div>
       <p className="sr-only" role="status">
         {needle ? `${shown.length} of ${images.length} pictures` : ''}
@@ -2603,9 +3529,20 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
           label="Description"
           controlId={`${uid}-alt`}
           error={altError ? 'Describe what the picture shows, or turn on Decorative image.' : undefined}
-          hint={value.alt.trim() ? 'What the picture shows, for people who cannot see it.' : 'Describe what the picture shows for people who cannot see it, or turn on Decorative image.'}
+          hint={
+            value.alt.trim()
+              ? 'What the picture shows, for people who cannot see it.'
+              : 'Describe what the picture shows for people who cannot see it, or turn on Decorative image.'
+          }
         >
-          <textarea id={`${uid}-alt`} className="textarea" rows={2} maxLength={TEXT_LIMITS.imageAlt} value={value.alt} onChange={(e) => onChange({ ...value, alt: e.target.value })} />
+          <textarea
+            id={`${uid}-alt`}
+            className="textarea"
+            rows={2}
+            maxLength={TEXT_LIMITS.imageAlt}
+            value={value.alt}
+            onChange={(e) => onChange({ ...value, alt: e.target.value })}
+          />
         </Field>
       )}
       {chosen && (
@@ -2614,7 +3551,11 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
           // The description is kept while decorative is on, so turning it off brings it back (see richtext).
           onChange={(on) => onChange({ ...value, ...(on ? { decorative: true } : { decorative: undefined }) })}
           label="Decorative image"
-          hint={value.decorative ? 'Screen readers skip it. Turn this off to use its description again.' : 'Turn on if the picture is just decoration, or only repeats what the text says.'}
+          hint={
+            value.decorative
+              ? 'Screen readers skip it. Turn this off to use its description again.'
+              : 'Turn on if the picture is just decoration, or only repeats what the text says.'
+          }
         />
       )}
     </div>
@@ -2659,13 +3600,33 @@ const quoteWords = (text: string, max = 48) => {
  * address typed there too), named as the Inspector's link editor names them. What is wrong is said under the field it
  * is about, and Cancel puts the caret back where it was.
  */
-function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, onRemove }: { dialog: Extract<Dialog, { kind: 'link' }>; state: ProjectState; self: string; home: string; onChange: (d: Dialog) => void; onApply: (d: Extract<Dialog, { kind: 'link' }>) => void; onCancel: (d: Extract<Dialog, { kind: 'link' }>) => void; onRemove: (d: Extract<Dialog, { kind: 'link' }>) => void }) {
+function LinkDialog({
+  dialog,
+  state,
+  self,
+  home,
+  onChange,
+  onApply,
+  onCancel,
+  onRemove
+}: {
+  dialog: Extract<Dialog, { kind: 'link' }>;
+  state: ProjectState;
+  self: string;
+  home: string;
+  onChange: (d: Dialog) => void;
+  onApply: (d: Extract<Dialog, { kind: 'link' }>) => void;
+  onCancel: (d: Extract<Dialog, { kind: 'link' }>) => void;
+  onRemove: (d: Extract<Dialog, { kind: 'link' }>) => void;
+}) {
   const uid = useId();
   const form = useRef<HTMLDivElement>(null);
   const posts = linkablePosts(state, self);
   // Entries by collection, the one being written in first, then by name: a title alone can belong to either.
   const groups = [...new Set(posts.map((p) => p.collectionId))]
-    .sort((a, b) => (a === home ? -1 : b === home ? 1 : state.collections[a].settings.name.localeCompare(state.collections[b].settings.name)))
+    .sort((a, b) =>
+      a === home ? -1 : b === home ? 1 : state.collections[a].settings.name.localeCompare(state.collections[b].settings.name)
+    )
     .map((id) => ({ id, name: state.collections[id].settings.name, posts: posts.filter((p) => p.collectionId === id) }));
   const indexes = linkIndexes(state);
   // A change clears only what it could have put right: the words their error, a destination its own; the new tab and
@@ -2683,7 +3644,17 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
   const nothing = (dialog.to === 'post' && !posts.length) || (dialog.to === 'index' && !indexes.length);
   const mailOrPhone = dialog.to === 'url' && /^(mailto|tel):/i.test(dialog.url.trim());
   // Only a web address or a download is counted: an address the site has a page for (its RSS feed, the store) is not, as applying says.
-  const typed = dialog.to === 'url' && dialog.url.trim() ? linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(dialog.url.trim()) ? `https://${dialog.url.trim()}` : dialog.url.trim(), state.pages, false, undefined, {}, linkRoutes(state)) : null;
+  const typed =
+    dialog.to === 'url' && dialog.url.trim()
+      ? linkFromTarget(
+          /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(dialog.url.trim()) ? `https://${dialog.url.trim()}` : dialog.url.trim(),
+          state.pages,
+          false,
+          undefined,
+          {},
+          linkRoutes(state)
+        )
+      : null;
   const counts = !dialog.url.trim() || typed?.type === 'url' || typed?.type === 'document';
   // A download is saved by the browser, never opened in a tab.
   const download = typed?.type === 'document';
@@ -2745,10 +3716,22 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
       >
         {needsWords && (
           <Field label="Link text" controlId={`${uid}-text`} error={err('text')}>
-            <input id={`${uid}-text`} className="input" data-autofocus value={dialog.text} onChange={(e) => set({ text: e.target.value }, ['text'])} />
+            <input
+              id={`${uid}-text`}
+              className="input"
+              data-autofocus
+              value={dialog.text}
+              onChange={(e) => set({ text: e.target.value }, ['text'])}
+            />
           </Field>
         )}
-        <ChoiceField label={words ? <>Link “{words}” to</> : 'Link to'} full value={dialog.to} options={kinds} onChange={(to) => to !== dialog.to && set({ to }, ['dest'])} />
+        <ChoiceField
+          label={words ? <>Link “{words}” to</> : 'Link to'}
+          full
+          value={dialog.to}
+          options={kinds}
+          onChange={(to) => to !== dialog.to && set({ to }, ['dest'])}
+        />
         {dialog.to === 'page' && (
           <Field
             label="Page"
@@ -2763,7 +3746,12 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
               ) : undefined
             }
           >
-            <select id={`${uid}-page`} className="select" value={dialog.page} onChange={(e) => set({ page: e.target.value, ...(e.target.value !== dialog.page ? { section: null } : {}) }, ['dest'])}>
+            <select
+              id={`${uid}-page`}
+              className="select"
+              value={dialog.page}
+              onChange={(e) => set({ page: e.target.value, ...(e.target.value !== dialog.page ? { section: null } : {}) }, ['dest'])}
+            >
               {state.site.pageOrder
                 .filter((id) => Object.hasOwn(state.pages, id))
                 .map((id) => (
@@ -2777,7 +3765,12 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
         {dialog.to === 'post' &&
           (posts.length ? (
             <Field label="Entry" controlId={`${uid}-post`} error={err('dest')} hint={entry ? `In ${entry.collection}` : undefined}>
-              <select id={`${uid}-post`} className="select" value={entry ? dialog.entry : ''} onChange={(e) => set({ entry: e.target.value }, ['dest'])}>
+              <select
+                id={`${uid}-post`}
+                className="select"
+                value={entry ? dialog.entry : ''}
+                onChange={(e) => set({ entry: e.target.value }, ['dest'])}
+              >
                 {/* A linked entry that is gone, or has no page now, is not shown as another title. */}
                 {!entry && (
                   <option value="" disabled>
@@ -2801,7 +3794,12 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
         {dialog.to === 'index' &&
           (indexes.length ? (
             <Field label="Collection" controlId={`${uid}-index`} error={err('dest')}>
-              <select id={`${uid}-index`} className="select" value={indexes.some((x) => x.id === dialog.index) ? dialog.index : ''} onChange={(e) => set({ index: e.target.value }, ['dest'])}>
+              <select
+                id={`${uid}-index`}
+                className="select"
+                value={indexes.some((x) => x.id === dialog.index) ? dialog.index : ''}
+                onChange={(e) => set({ index: e.target.value }, ['dest'])}
+              >
                 {!indexes.some((x) => x.id === dialog.index) && (
                   <option value="" disabled>
                     Choose a collection…
@@ -2815,17 +3813,30 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
               </select>
             </Field>
           ) : (
-            <p className="post-link-none">No collection has an index on the website to link to. Turn one on in its collection’s settings, or link to a page.</p>
+            <p className="post-link-none">
+              No collection has an index on the website to link to. Turn one on in its collection’s settings, or link to a page.
+            </p>
           ))}
         {dialog.to === 'url' && (
           <Field label="Web address" controlId={`${uid}-url`} error={err('dest')} hint="Or an email (mailto:) or phone (tel:) address.">
-            <input id={`${uid}-url`} className="input" placeholder="https://example.com" spellCheck={false} value={dialog.url} onChange={(e) => set({ url: e.target.value }, ['dest'])} />
+            <input
+              id={`${uid}-url`}
+              className="input"
+              placeholder="https://example.com"
+              spellCheck={false}
+              value={dialog.url}
+              onChange={(e) => set({ url: e.target.value }, ['dest'])}
+            />
           </Field>
         )}
         {/* An email or a call opens its own app, and goes to no site to say anything about. */}
-        {!nothing && !mailOrPhone && !download && <SwitchRow checked={dialog.newTab} onChange={(newTab) => set({ newTab })} label="Open in a new tab" />}
+        {!nothing && !mailOrPhone && !download && (
+          <SwitchRow checked={dialog.newTab} onChange={(newTab) => set({ newTab })} label="Open in a new tab" />
+        )}
         {dialog.to === 'url' && !mailOrPhone && <LinkRelControls value={dialog.rel} onChange={(rel) => set({ rel })} />}
-        {dialog.to === 'url' && !mailOrPhone && counts && <LinkCountControls value={dialog.count} live site={state.site} words={dialog.text} onChange={(count) => set({ count })} />}
+        {dialog.to === 'url' && !mailOrPhone && counts && (
+          <LinkCountControls value={dialog.count} live site={state.site} words={dialog.text} onChange={(count) => set({ count })} />
+        )}
       </div>
     </Modal>
   );
@@ -2836,9 +3847,28 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
  * with AI on its search title and description (#3109). The title and description meters, and those actions, follow
  * what is typed before it is saved. Its own component, so typing re-renders only this, not the writer.
  */
-function PostSearchSettings({ state, post, collection, entry, update, off, hidden }: { state: ProjectState; post: PostRef; collection: Collection; entry: EntryDoc; update: (fields: Record<string, unknown>, label: string) => unknown; off?: boolean; hidden: boolean }) {
+function PostSearchSettings({
+  state,
+  post,
+  collection,
+  entry,
+  update,
+  off,
+  hidden
+}: {
+  state: ProjectState;
+  post: PostRef;
+  collection: Collection;
+  entry: EntryDoc;
+  update: (fields: Record<string, unknown>, label: string) => unknown;
+  off?: boolean;
+  hidden: boolean;
+}) {
   const seoScope = entrySeoSummary(state, post.collectionId, entry);
-  const seoSubject = useMemo<SeoSubject>(() => ({ kind: 'entry', collectionId: post.collectionId, entryId: post.entryId }), [post.collectionId, post.entryId]);
+  const seoSubject = useMemo<SeoSubject>(
+    () => ({ kind: 'entry', collectionId: post.collectionId, entryId: post.entryId }),
+    [post.collectionId, post.entryId]
+  );
   const { typed: seoTyped, on: seoOn } = useTypedSeo(subjectKey(seoSubject));
   // Put away, what the meters read is worked out from the project as the writer last showed it (lib/hideable): where
   // the post is published is read from the whole website. The fields stay live (the SEO view and Publish read what they
@@ -2854,7 +3884,15 @@ function PostSearchSettings({ state, post, collection, entry, update, off, hidde
             <Hideable hidden={hidden}>
               <SeoInlineActions subject={seoSubject} />
             </Hideable>
-            <PostSearchFields state={state} collection={collection} entry={entry} doc={seoDoc} on={seoOn} save={(edit) => update(edit.fields, edit.label)} ai={ai} />
+            <PostSearchFields
+              state={state}
+              collection={collection}
+              entry={entry}
+              doc={seoDoc}
+              on={seoOn}
+              save={(edit) => update(edit.fields, edit.label)}
+              ai={ai}
+            />
           </div>
         </fieldset>
       </Section>
@@ -2866,7 +3904,17 @@ function PostSearchSettings({ state, post, collection, entry, update, off, hidde
  * The language an entry is in (its collection's) and its versions in other languages (#2126): entries of collections in
  * other languages, linked so each page names the others for search engines and the language switcher leads between them.
  */
-function PostTranslations({ state, collection, entry, off }: { state: ProjectState; collection: Collection; entry: EntryDoc; off?: boolean }) {
+function PostTranslations({
+  state,
+  collection,
+  entry,
+  off
+}: {
+  state: ProjectState;
+  collection: Collection;
+  entry: EntryDoc;
+  off?: boolean;
+}) {
   const uid = useId();
   const own = collectionLanguage(state, collection.settings);
   const group = translationGroup(entry);
@@ -2878,9 +3926,16 @@ function PostTranslations({ state, collection, entry, off }: { state: ProjectSta
     .sort()
     .map((id) => state.collections[id])
     // A synced entry is its source's: nothing here links it.
-    .filter((c) => c.settings.id !== collection.settings.id && hasDetailPages(c.settings) && !isSyncedCollection(c.settings) && !taken.has(languageKey(collectionLanguage(state, c.settings))))
+    .filter(
+      (c) =>
+        c.settings.id !== collection.settings.id &&
+        hasDetailPages(c.settings) &&
+        !isSyncedCollection(c.settings) &&
+        !taken.has(languageKey(collectionLanguage(state, c.settings)))
+    )
     .flatMap((c) => orderedEntries(c).map((e) => ({ collection: c, entry: e })));
-  const link = (to: string | null, collectionId: string, entryId: string, label: string) => void applyOps([{ type: 'entry.update', collectionId, entryId, linkTranslationTo: to }], label);
+  const link = (to: string | null, collectionId: string, entryId: string, label: string) =>
+    void applyOps([{ type: 'entry.update', collectionId, entryId, linkTranslationTo: to }], label);
   const scope = peers.length ? `${languageName(own)} · ${peers.length} translation${peers.length === 1 ? '' : 's'}` : languageName(own);
   // A site in one language has nothing to link here (no versions, no entry in another language): the heading would
   // only repeat its collection's language, a row of chrome above the text with nothing behind it.
@@ -2890,21 +3945,36 @@ function PostTranslations({ state, collection, entry, off }: { state: ProjectSta
       <Section id="post-translations" title="Language" scope={scope} level={2} defaultOpen={false}>
         <fieldset className="post-fieldset" disabled={off}>
           <div className="post-fields">
-            <p className="field-hint">In {languageName(own)}, as the {collection.settings.name} collection is. Its settings change the language.</p>
+            <p className="field-hint">
+              In {languageName(own)}, as the {collection.settings.name} collection is. Its settings change the language.
+            </p>
             {peers.map((p) => (
               <div key={p.entry.id} className="post-translation">
                 <span>
                   {p.entry.title} · {languageOf(p.collection)} ({p.collection.settings.name})
                 </span>
                 {/* A synced version is its source's: this entry leaves the set instead. */}
-                <button type="button" className="btn btn-sm" onClick={() => (isSyncedCollection(p.collection.settings) ? link(null, collection.settings.id, entry.id, 'Unlink its translations') : link(null, p.collection.settings.id, p.entry.id, `Unlink “${p.entry.title}”`))}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    isSyncedCollection(p.collection.settings)
+                      ? link(null, collection.settings.id, entry.id, 'Unlink its translations')
+                      : link(null, p.collection.settings.id, p.entry.id, `Unlink “${p.entry.title}”`)
+                  }
+                >
                   {isSyncedCollection(p.collection.settings) ? `Unlink this ${entryNounLower(collection)} from all` : 'Unlink'}
                 </button>
               </div>
             ))}
             {candidates.length > 0 && (
               <Field label={peers.length ? 'Link another translation' : 'Translation of'} controlId={`${uid}-translation`}>
-                <select id={`${uid}-translation`} className="select" value="" onChange={(e) => e.target.value && link(e.target.value, collection.settings.id, entry.id, 'Link a translation')}>
+                <select
+                  id={`${uid}-translation`}
+                  className="select"
+                  value=""
+                  onChange={(e) => e.target.value && link(e.target.value, collection.settings.id, entry.id, 'Link a translation')}
+                >
                   <option value="">Choose an entry…</option>
                   {candidates.map((c) => (
                     <option key={c.entry.id} value={c.entry.id}>

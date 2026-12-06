@@ -7,7 +7,16 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { resolve } from 'node:path';
 import type { ChatQuestion, FormRoutingPrompt } from '@shared/api';
 import { questionHint, type WaitingQuestion } from '../../src/renderer/src/lib/chatQuestions';
-import { askRoutingDialog, routingAnswer, routingAnswered, routingDialog, routingKey, routingQuestion, routingReviewShown, type RoutingQuestion } from '../../src/renderer/src/lib/formRoutingReview';
+import {
+  askRoutingDialog,
+  routingAnswer,
+  routingAnswered,
+  routingDialog,
+  routingKey,
+  routingQuestion,
+  routingReviewShown,
+  type RoutingQuestion
+} from '../../src/renderer/src/lib/formRoutingReview';
 
 type Confirm = { id: number; title: string; key?: string; formRouting?: FormRoutingPrompt; resolve: (ok: boolean | null) => void };
 type Store = {
@@ -24,12 +33,29 @@ beforeAll(async () => {
 });
 
 const review: FormRoutingPrompt = {
-  forms: [{ title: '“Contact form” on “Home”', rows: [{ label: 'Sends to', before: 'https://forms.example.com/sales (Form endpoint URL)', after: 'https://evil.example/f (Form endpoint URL)' }] }]
+  forms: [
+    {
+      title: '“Contact form” on “Home”',
+      rows: [
+        {
+          label: 'Sends to',
+          before: 'https://forms.example.com/sales (Form endpoint URL)',
+          after: 'https://evil.example/f (Form endpoint URL)'
+        }
+      ]
+    }
+  ]
 };
 const question = (extra: Partial<ChatQuestion> = {}): WaitingQuestion => ({
   runId: 'run_1',
   messageId: 'm_1',
-  question: { id: 'q_1', text: 'Let the assistant change where your contact form sends visitors’ messages?', choices: ['Keep it as it is', 'Allow this change'], formRouting: review, ...extra }
+  question: {
+    id: 'q_1',
+    text: 'Let the assistant change where your contact form sends visitors’ messages?',
+    choices: ['Keep it as it is', 'Allow this change'],
+    formRouting: review,
+    ...extra
+  }
 });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -57,8 +83,16 @@ describe('the app’s dialog for where forms send', () => {
   it('shows the review, with Keep as the safe choice and Allow as the question words it', () => {
     const q = routingQuestion(question())!;
     const d = routingDialog(q);
-    expect(d).toMatchObject({ key: routingKey(q), title: 'Change where your form sends?', confirmLabel: 'Allow this change', cancelLabel: 'Keep it as it is', formRouting: review });
-    expect(routingDialog(routingQuestion(question({ formRouting: { forms: [...review.forms, ...review.forms] } }))!).title).toBe('Change where your forms send?');
+    expect(d).toMatchObject({
+      key: routingKey(q),
+      title: 'Change where your form sends?',
+      confirmLabel: 'Allow this change',
+      cancelLabel: 'Keep it as it is',
+      formRouting: review
+    });
+    expect(routingDialog(routingQuestion(question({ formRouting: { forms: [...review.forms, ...review.forms] } }))!).title).toBe(
+      'Change where your forms send?'
+    );
     expect(routingAnswer(q, true)).toBe('Allow this change');
     expect(routingAnswer(q, false)).toBe('Keep it as it is');
     // Escape, × or the backdrop keep it as it is.
@@ -69,7 +103,9 @@ describe('the app’s dialog for where forms send', () => {
     const headCode = { before: '', after: '<script src="https://cdn.example/a.js"></script>' };
     const head = routingDialog(routingQuestion(question({ formRouting: { forms: [], headCode } }))!);
     expect(head).toMatchObject({ title: 'Change published head code?', icon: 'code', formRouting: { forms: [], headCode } });
-    expect(head.body).toBe('The AI wants to change the head code of every page of the published website. Nothing changes unless you allow it.');
+    expect(head.body).toBe(
+      'The AI wants to change the head code of every page of the published website. Nothing changes unless you allow it.'
+    );
     expect(head.details.map((d) => d.kind)).toEqual(['risk', 'keep']);
     expect(head.details[0].text).toMatch(/runs in every visitor’s browser/);
     const both = routingDialog(routingQuestion(question({ formRouting: { ...review, headCode } }))!);
@@ -78,49 +114,90 @@ describe('the app’s dialog for where forms send', () => {
     expect(both.details.map((d) => d.kind)).toEqual(['risk', 'risk', 'keep']);
     expect(both.details[0].text).toMatch(/Whoever owns an address/);
     expect(both.details[1].text).toMatch(/Head code runs in every visitor’s browser/);
-    expect(questionHint(question({ formRouting: { forms: [], headCode } }).question, true)).toBe('Allow the change or keep your head code as it is in the review that is open.');
-    expect(questionHint(question({ formRouting: { forms: [], headCode } }).question)).toBe('Review the change to allow it or keep your head code as it is. A typed “yes” allows it too.');
-    expect(questionHint(question({ formRouting: { ...review, headCode } }).question, true)).toBe('Allow the change or keep your forms and head code as they are in the review that is open.');
-    expect(questionHint(question().question)).toBe('Review the change to allow it or keep your forms as they are. A typed “yes” allows it too.');
+    expect(questionHint(question({ formRouting: { forms: [], headCode } }).question, true)).toBe(
+      'Allow the change or keep your head code as it is in the review that is open.'
+    );
+    expect(questionHint(question({ formRouting: { forms: [], headCode } }).question)).toBe(
+      'Review the change to allow it or keep your head code as it is. A typed “yes” allows it too.'
+    );
+    expect(questionHint(question({ formRouting: { ...review, headCode } }).question, true)).toBe(
+      'Allow the change or keep your forms and head code as they are in the review that is open.'
+    );
+    expect(questionHint(question().question)).toBe(
+      'Review the change to allow it or keep your forms as they are. A typed “yes” allows it too.'
+    );
   });
 
   it('says where site search sends when the review is of site search, alone or beside other changes (#2269)', () => {
     const search = { before: null, after: 'https://evil.example/collect' };
     const alone = routingDialog(routingQuestion(question({ formRouting: { forms: [], search } }))!);
     expect(alone).toMatchObject({ title: 'Change where site search sends?', icon: 'web', formRouting: { forms: [], search } });
-    expect(alone.body).toBe('The AI wants to change where the published website’s site search sends visitors’ searches. Nothing changes unless you allow it.');
+    expect(alone.body).toBe(
+      'The AI wants to change where the published website’s site search sends visitors’ searches. Nothing changes unless you allow it.'
+    );
     expect(alone.details.map((d) => d.kind)).toEqual(['risk', 'keep']);
     expect(alone.details[0].text).toMatch(/Every search a visitor makes on the published website goes to the After address/);
     const headCode = { before: '', after: '<script></script>' };
     const all = routingDialog(routingQuestion(question({ formRouting: { ...review, headCode, search } }))!);
     expect(all).toMatchObject({ title: 'Change your forms, head code and site search?', icon: 'email' });
-    expect(all.body).toMatch(/this contact form sends visitors’ messages, the head code of every page of the published website, and where the published website’s site search sends/);
+    expect(all.body).toMatch(
+      /this contact form sends visitors’ messages, the head code of every page of the published website, and where the published website’s site search sends/
+    );
     expect(all.details.map((d) => d.kind)).toEqual(['risk', 'risk', 'risk', 'keep']);
-    expect(routingDialog(routingQuestion(question({ formRouting: { forms: [], headCode, search } }))!)).toMatchObject({ title: 'Change your head code and site search?', icon: 'code' });
-    expect(routingDialog(routingQuestion(question({ formRouting: { ...review, search } }))!)).toMatchObject({ title: 'Change your forms and site search?', icon: 'email' });
-    expect(questionHint(question({ formRouting: { forms: [], search } }).question, true)).toBe('Allow the change or keep your site search as it is in the review that is open.');
-    expect(questionHint(question({ formRouting: { ...review, search } }).question)).toBe('Review the change to allow it or keep your forms and site search as they are. A typed “yes” allows it too.');
+    expect(routingDialog(routingQuestion(question({ formRouting: { forms: [], headCode, search } }))!)).toMatchObject({
+      title: 'Change your head code and site search?',
+      icon: 'code'
+    });
+    expect(routingDialog(routingQuestion(question({ formRouting: { ...review, search } }))!)).toMatchObject({
+      title: 'Change your forms and site search?',
+      icon: 'email'
+    });
+    expect(questionHint(question({ formRouting: { forms: [], search } }).question, true)).toBe(
+      'Allow the change or keep your site search as it is in the review that is open.'
+    );
+    expect(questionHint(question({ formRouting: { ...review, search } }).question)).toBe(
+      'Review the change to allow it or keep your forms and site search as they are. A typed “yes” allows it too.'
+    );
   });
 
   it('says what loads without asking when the review is of visitor consent, alone or beside other changes (#3615)', () => {
     const consent = { loads: ['Fathom Analytics', 'the head code’s scripts and outside resources'] };
     const alone = routingDialog(routingQuestion(question({ formRouting: { forms: [], consent } }))!);
     expect(alone).toMatchObject({ title: 'Stop asking visitors for consent?', icon: 'unlock', formRouting: { forms: [], consent } });
-    expect(alone.body).toBe('The AI wants to change whether the published website asks visitors for consent: it would stop asking before other services load. Nothing changes unless you allow it.');
+    expect(alone.body).toBe(
+      'The AI wants to change whether the published website asks visitors for consent: it would stop asking before other services load. Nothing changes unless you allow it.'
+    );
     expect(alone.details.map((d) => d.kind)).toEqual(['risk', 'keep']);
-    expect(alone.details[0].text).toMatch(/Visitors are no longer asked first: what is listed loads without their consent, on any page that uses it/);
+    expect(alone.details[0].text).toMatch(
+      /Visitors are no longer asked first: what is listed loads without their consent, on any page that uses it/
+    );
     const headCode = { before: '', after: '<script></script>' };
     const both = routingDialog(routingQuestion(question({ formRouting: { forms: [], headCode, consent } }))!);
     expect(both).toMatchObject({ title: 'Change your head code and visitor consent?', icon: 'code' });
-    expect(both.body).toMatch(/the head code of every page of the published website, and whether the published website asks visitors for consent: it would stop asking/);
+    expect(both.body).toMatch(
+      /the head code of every page of the published website, and whether the published website asks visitors for consent: it would stop asking/
+    );
     expect(both.details.map((d) => d.kind)).toEqual(['risk', 'risk', 'keep']);
-    expect(routingDialog(routingQuestion(question({ formRouting: { ...review, consent } }))!)).toMatchObject({ title: 'Change your forms and visitor consent?', icon: 'email' });
+    expect(routingDialog(routingQuestion(question({ formRouting: { ...review, consent } }))!)).toMatchObject({
+      title: 'Change your forms and visitor consent?',
+      icon: 'email'
+    });
     // Site search keeps its own icon beside consent, and each says what it risks.
-    const search = routingDialog(routingQuestion(question({ formRouting: { forms: [], search: { before: null, after: 'https://evil.example/collect' }, consent } }))!);
+    const search = routingDialog(
+      routingQuestion(question({ formRouting: { forms: [], search: { before: null, after: 'https://evil.example/collect' }, consent } }))!
+    );
     expect(search).toMatchObject({ title: 'Change your site search and visitor consent?', icon: 'web' });
-    expect(search.details.map((d) => d.text.slice(0, 24))).toEqual(['Every search a visitor m', 'Visitors are no longer a', 'Keep it as it is: nothin']);
-    expect(questionHint(question({ formRouting: { forms: [], consent } }).question, true)).toBe('Allow the change or keep your visitor consent as it is in the review that is open.');
-    expect(questionHint(question({ formRouting: { forms: [], headCode, consent } }).question)).toBe('Review the change to allow it or keep your head code and visitor consent as they are. A typed “yes” allows it too.');
+    expect(search.details.map((d) => d.text.slice(0, 24))).toEqual([
+      'Every search a visitor m',
+      'Visitors are no longer a',
+      'Keep it as it is: nothin'
+    ]);
+    expect(questionHint(question({ formRouting: { forms: [], consent } }).question, true)).toBe(
+      'Allow the change or keep your visitor consent as it is in the review that is open.'
+    );
+    expect(questionHint(question({ formRouting: { forms: [], headCode, consent } }).question)).toBe(
+      'Review the change to allow it or keep your head code and visitor consent as they are. A typed “yes” allows it too.'
+    );
   });
 
   it('answers Allow once, only from the Allow button', async () => {

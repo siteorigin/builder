@@ -14,7 +14,8 @@ import { atomicWrite, ensureDir, removeDurable, removeEmptyDirs, sha, syncDir } 
 import { lookPlain } from './endpoints';
 
 /** Whether an AI run may write `path` besides its documents. */
-export const isRunFile = (path: unknown): path is string => typeof path === 'string' && (isApiEndpointFile(path) || path === ENV_NAMES_FILE || path === ENV_DECLARATIONS_FILE);
+export const isRunFile = (path: unknown): path is string =>
+  typeof path === 'string' && (isApiEndpointFile(path) || path === ENV_NAMES_FILE || path === ENV_DECLARATIONS_FILE);
 
 /** The largest run file read or written: an endpoint's limit, which the declarations never come near. */
 const MAX_RUN_FILE = MAX_ENDPOINT_BYTES;
@@ -44,7 +45,8 @@ function look(dir: string, path: string): ReturnType<typeof lookPlain> {
 export async function readRunFile(dir: string, path: string): Promise<string | null> {
   const { abs, kind } = look(dir, path);
   if (kind === 'missing') return null;
-  if (kind === 'other') throw refused(`${path} is not a plain file in the project (it is a folder, or reached through a link), so it is left as it is.`);
+  if (kind === 'other')
+    throw refused(`${path} is not a plain file in the project (it is a folder, or reached through a link), so it is left as it is.`);
   const st = await fs.stat(abs);
   if (st.size > MAX_RUN_FILE) throw refused(`${path} is too large to change here.`);
   const bytes = await fs.readFile(abs);
@@ -105,7 +107,13 @@ async function createOnly(abs: string, text: string, last: () => Promise<boolean
  * the caller tries again later rather than taking it for an outside edit. A removed endpoint's folders go with it once
  * empty, up to src/routes/api.
  */
-export async function putRunFile(dir: string, path: string, expected: string | null, next: string | null, allowed: () => boolean = () => true): Promise<boolean> {
+export async function putRunFile(
+  dir: string,
+  path: string,
+  expected: string | null,
+  next: string | null,
+  allowed: () => boolean = () => true
+): Promise<boolean> {
   let at: ReturnType<typeof lookPlain>;
   try {
     at = look(dir, path);
@@ -118,7 +126,9 @@ export async function putRunFile(dir: string, path: string, expected: string | n
   // Asked again after the read, the last moment before the file is replaced.
   const unchanged = async () => {
     if (!allowed()) return false;
-    const now = await readRunFile(dir, path).catch((e: unknown) => ((e as { code?: unknown }).code === RUN_FILE_REFUSED ? undefined : Promise.reject(e)));
+    const now = await readRunFile(dir, path).catch((e: unknown) =>
+      (e as { code?: unknown }).code === RUN_FILE_REFUSED ? undefined : Promise.reject(e)
+    );
     return now !== undefined && runFileHash(now) === expected && allowed();
   };
   if (!(await unchanged())) return false;
@@ -132,7 +142,8 @@ export async function putRunFile(dir: string, path: string, expected: string | n
 }
 
 /** Run files in the order a rollback takes them: the variable names before the declarations that read them. */
-export const runFileOrder = (paths: Iterable<string>) => [...paths].sort((a, b) => (a === ENV_NAMES_FILE ? -1 : b === ENV_NAMES_FILE ? 1 : 0));
+export const runFileOrder = (paths: Iterable<string>) =>
+  [...paths].sort((a, b) => (a === ENV_NAMES_FILE ? -1 : b === ENV_NAMES_FILE ? 1 : 0));
 
 /** A run file read that failed because of what is there (a link, a folder, too large, not UTF-8): someone else's, never retried. */
 export const isAuthorShaped = (e: unknown) => (e as { code?: unknown } | null)?.code === RUN_FILE_REFUSED;

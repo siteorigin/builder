@@ -48,7 +48,8 @@ export interface StaticMeasurement {
 /** A width in pixels, one that takes the room it is given, one sized by its content, or one that cannot be worked out. */
 type Length = { px: number } | 'fill' | 'content' | 'unknown';
 
-const tokenRef = (v: unknown): { token: string; alpha?: number } | null => (v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string; alpha?: number }) : null);
+const tokenRef = (v: unknown): { token: string; alpha?: number } | null =>
+  v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string; alpha?: number }) : null;
 const isSet = (v: unknown) => v !== undefined && v !== null;
 
 /** A style value as plain CSS text, following token references. */
@@ -102,7 +103,8 @@ function evalPx(css: string, room: number, screen: number): number | null {
       }
       if (fn[1] === 'calc') return args.length === 1 ? args[0] : null;
       if (!args.every((a) => a.length === args[0].length)) return null;
-      if (fn[1] === 'clamp') return args.length === 3 ? { px: Math.max(args[0].px, Math.min(args[1].px, args[2].px)), length: args[0].length } : null;
+      if (fn[1] === 'clamp')
+        return args.length === 3 ? { px: Math.max(args[0].px, Math.min(args[1].px, args[2].px)), length: args[0].length } : null;
       return { px: (fn[1] === 'min' ? Math.min : Math.max)(...args.map((a) => a.px)), length: args[0].length };
     }
     if (s[i] === '(') {
@@ -198,9 +200,17 @@ function boxWidth(tokens: TokenDef[], st: StyleProps, room: number, screen: numb
  */
 function customCssAt(def: ComponentDefinition, nodeId: string, size: string, variants: ComponentPreviewSpec['variants']): boolean {
   const applies = (key: string) => !key.includes(':') && (key === 'base' || key === size || key.startsWith('cq-'));
-  const sets = (styles: unknown) => Object.entries((styles ?? {}) as Record<string, StyleProps | undefined>).some(([key, st]) => applies(key) && typeof st?.customCss === 'string' && st.customCss.trim() !== '');
+  const sets = (styles: unknown) =>
+    Object.entries((styles ?? {}) as Record<string, StyleProps | undefined>).some(
+      ([key, st]) => applies(key) && typeof st?.customCss === 'string' && st.customCss.trim() !== ''
+    );
   const chosen = selectedVariants(def, variants);
-  return sets(def.tree?.nodes[nodeId]?.styles) || Object.entries(chosen).some(([axis, option]) => typeof option === 'string' && sets(def.variantAxes?.[axis]?.options[option]?.styles?.[nodeId]));
+  return (
+    sets(def.tree?.nodes[nodeId]?.styles) ||
+    Object.entries(chosen).some(
+      ([axis, option]) => typeof option === 'string' && sets(def.variantAxes?.[axis]?.options[option]?.styles?.[nodeId])
+    )
+  );
 }
 
 /** A color style value as opaque sRGB: see-through over `under`, or null when it cannot be known without a browser. */
@@ -231,7 +241,8 @@ function resolve(state: ProjectState, spec: ComponentPreviewSpec): { state: Proj
 }
 
 /** Whether rendered text shows any words. */
-const hasWords = (v: unknown): boolean => (typeof v === 'string' ? v.trim() !== '' : Array.isArray(v) && richTextToPlain(v as RichText).trim() !== '');
+const hasWords = (v: unknown): boolean =>
+  typeof v === 'string' ? v.trim() !== '' : Array.isArray(v) && richTextToPlain(v as RichText).trim() !== '';
 
 /**
  * What one placement of the design renders with these property values, as the generator decides it (conditions,
@@ -254,7 +265,12 @@ function rendered(state: ProjectState, def: ComponentDefinition, spec: Component
 
 /** How many items a list property holds on this placement. */
 const itemCount = (def: ComponentDefinition, list: unknown, spec: ComponentPreviewSpec): number => {
-  const name = list && typeof list === 'object' && typeof (list as { $prop?: unknown }).$prop === 'string' ? (list as { $prop: string }).$prop : typeof list === 'string' ? list : '';
+  const name =
+    list && typeof list === 'object' && typeof (list as { $prop?: unknown }).$prop === 'string'
+      ? (list as { $prop: string }).$prop
+      : typeof list === 'string'
+        ? list
+        : '';
   const items = spec.props && Object.hasOwn(spec.props, name) ? spec.props[name] : def.properties[name]?.default;
   return Array.isArray(items) ? items.length : 0;
 };
@@ -270,7 +286,14 @@ export function measureComponent(state: ProjectState, spec: ComponentPreviewSpec
   const size = scopeForWidth(width);
   const shown = rendered(found.state, def, spec);
   const page = paint(tokens, { token: PAGE_BACKGROUND }, WHITE) ?? WHITE;
-  const out: StaticMeasurement = { definitionId: def.id, width, findings: [], widths: { checked: 0, unmeasured: [] }, boxes: {}, texts: [] };
+  const out: StaticMeasurement = {
+    definitionId: def.id,
+    width,
+    findings: [],
+    widths: { checked: 0, unmeasured: [] },
+    boxes: {},
+    texts: []
+  };
   const seen = new Set<string>();
 
   /**
@@ -293,7 +316,8 @@ export function measureComponent(state: ProjectState, spec: ComponentPreviewSpec
     const fg = isSet(st.color) ? st.color : color;
     const opacity = typeof st.opacity === 'number' ? st.opacity : isSet(st.opacity) ? Number(cssOf(tokens, st.opacity)) : 1;
     // A height it is held to, with what does not fit cut off: whatever is inside may not all show.
-    const held = (v: unknown) => isSet(v) && lengthOf(tokens, v, width, width) !== 'fill' && lengthOf(tokens, v, width, width) !== 'content';
+    const held = (v: unknown) =>
+      isSet(v) && lengthOf(tokens, v, width, width) !== 'fill' && lengthOf(tokens, v, width, width) !== 'content';
     const clips = ['hidden', 'clip'].includes(String(st.overflow)) && (held(st.height) || held(st.maxHeight));
     const unsure = doubtful || !(opacity >= 1) || clips || custom;
 
@@ -312,7 +336,12 @@ export function measureComponent(state: ProjectState, spec: ComponentPreviewSpec
           out.boxes[id] = box;
           inner = box;
           // Wider than the screen, and than its container: one that only fills a container too wide is that container's overflow.
-          if (box > width + 0.5 && box > room + 0.5) out.findings.push({ kind: 'element-overflow', nodeId: id, message: `It is ${Math.round(box)}px wide, wider than the ${width}px screen, so the page scrolls sideways.` });
+          if (box > width + 0.5 && box > room + 0.5)
+            out.findings.push({
+              kind: 'element-overflow',
+              nodeId: id,
+              message: `It is ${Math.round(box)}px wide, wider than the ${width}px screen, so the page scrolls sideways.`
+            });
         }
       }
     }
@@ -322,7 +351,11 @@ export function measureComponent(state: ProjectState, spec: ComponentPreviewSpec
       const ratio = text && behind ? contrastBetween(text, behind) : null;
       out.texts.push({ nodeId: id, ratio });
       if (ratio !== null && ratio < TEXT_CONTRAST)
-        out.findings.push({ kind: 'low-contrast', nodeId: id, message: `Its text has a contrast of ${formatRatio(ratio)} against what is behind it, below ${TEXT_CONTRAST}:1.` });
+        out.findings.push({
+          kind: 'low-contrast',
+          nodeId: id,
+          message: `Its text has a contrast of ${formatRatio(ratio)} against what is behind it, below ${TEXT_CONTRAST}:1.`
+        });
     }
     // Items side by side in a row that does not wrap: their minimum widths, and the gaps between them, can together be
     // more than the row has. A repeat's items are each one; a slot shows its fallback content.
@@ -347,10 +380,16 @@ export function measureComponent(state: ProjectState, spec: ComponentPreviewSpec
         },
         count > 1 && typeof gap === 'object' ? gap.px * (count - 1) : (0 as number | 'unknown')
       );
-      if (typeof need === 'number' && need > inner + 0.5) out.findings.push({ kind: 'element-overflow', nodeId: id, message: `Its items need at least ${Math.round(need)}px side by side, more than the ${Math.round(inner)}px it has, so they spill out.` });
+      if (typeof need === 'number' && need > inner + 0.5)
+        out.findings.push({
+          kind: 'element-overflow',
+          nodeId: id,
+          message: `Its items need at least ${Math.round(need)}px side by side, more than the ${Math.round(inner)}px it has, so they spill out.`
+        });
     }
     // The items of a row are its children, and the items of a repeat or a slot in it.
-    for (const list of childLists(n)) for (const child of list.ids) visit(child, inner, fg, behind, unsure, row || (item && (n.kind === 'repeat' || n.kind === 'slot')));
+    for (const list of childLists(n))
+      for (const child of list.ids) visit(child, inner, fg, behind, unsure, row || (item && (n.kind === 'repeat' || n.kind === 'slot')));
   };
   for (const root of tree.rootIds) visit(root, width, { token: PAGE_TEXT }, page, false, false);
   return out;
@@ -361,7 +400,11 @@ function report(state: ProjectState, step: ComponentPreviewStep): ComponentPrevi
   const m = measureComponent(state, step.spec, step.width);
   if ('error' in m) return { state: 'error', error: m.error, width: step.width };
   // A width that could not be worked out is reported beside what was found, so the step never reads as clean.
-  const unmeasured = m.widths.unmeasured.length ? [`The width of ${m.widths.unmeasured.map((id) => `"${id}"`).join(', ')} could not be measured without a browser: give it a length, a percentage, fill or fit, without custom CSS.`] : [];
+  const unmeasured = m.widths.unmeasured.length
+    ? [
+        `The width of ${m.widths.unmeasured.map((id) => `"${id}"`).join(', ')} could not be measured without a browser: give it a length, a percentage, fill or fit, without custom CSS.`
+      ]
+    : [];
   const ctx = `${previewCtx(m.definitionId)}|${PREVIEW_NODE_ID}`;
   const unverified = m.texts.filter((t) => t.ratio === null).length;
   return {

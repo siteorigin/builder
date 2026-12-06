@@ -32,7 +32,8 @@ async function packagesOf(modules: string): Promise<Map<string, string>> {
       continue;
     }
     for (const child of await fs.readdir(join(modules, entry.name), { withFileTypes: true }))
-      if (!ownName(child.name) && (child.isDirectory() || child.isSymbolicLink())) found.set(`${entry.name}/${child.name}`, join(modules, entry.name, child.name));
+      if (!ownName(child.name) && (child.isDirectory() || child.isSymbolicLink()))
+        found.set(`${entry.name}/${child.name}`, join(modules, entry.name, child.name));
   }
   return found;
 }
@@ -58,10 +59,12 @@ async function entryAt(path: string): Promise<{ link: string } | 'folder' | 'oth
 /** Remove the link at `path`, when a link is still there: gone already (another refresh), nothing is wrong. */
 async function unlinkLink(path: string): Promise<void> {
   const found = await entryAt(path);
-  if (found !== null && typeof found !== 'object') throw new ToolsViewError(`This project’s node_modules folder has its own ${path}, so it can’t use the website tools kept outside it.`);
-  if (found) await fs.unlink(path).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== 'ENOENT') throw e;
-  });
+  if (found !== null && typeof found !== 'object')
+    throw new ToolsViewError(`This project’s node_modules folder has its own ${path}, so it can’t use the website tools kept outside it.`);
+  if (found)
+    await fs.unlink(path).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
 }
 
 /** Link `path` to `target`, unless another refresh made that very link first. */
@@ -78,7 +81,9 @@ async function makeLink(target: string, path: string): Promise<void> {
 export class ToolsViewError extends Error {}
 
 const occupied = (view: string, name: string) =>
-  new ToolsViewError(`This project’s node_modules folder has its own copy of ${name}, so it can’t use the website tools kept outside it. Remove ${join(view, ...name.split('/'))} to use them.`);
+  new ToolsViewError(
+    `This project’s node_modules folder has its own copy of ${name}, so it can’t use the website tools kept outside it. Remove ${join(view, ...name.split('/'))} to use them.`
+  );
 
 /**
  * What makes `tools`' view link to its install: links to make (name to target), entries to remove first (links only,
@@ -87,7 +92,10 @@ const occupied = (view: string, name: string) =>
 async function differences(tools: ToolsLocation): Promise<{ make: Map<string, string>; remove: string[]; scopes: Set<string> }> {
   const wanted = await packagesOf(await fs.realpath(tools.modules));
   const there = await entryAt(tools.view);
-  if (there !== null && there !== 'folder') throw new ToolsViewError(`This project’s node_modules is not a folder of its own, so it can’t use the website tools kept outside it. Remove ${tools.view} to use them.`);
+  if (there !== null && there !== 'folder')
+    throw new ToolsViewError(
+      `This project’s node_modules is not a folder of its own, so it can’t use the website tools kept outside it. Remove ${tools.view} to use them.`
+    );
   const make = new Map<string, string>();
   const remove = new Set<string>();
   const scopes = new Set<string>();
@@ -156,7 +164,8 @@ export async function isToolsView(view: string, stores: readonly string[] = []):
       continue;
     }
     if (!entry.isDirectory() || !entry.name.startsWith('@')) return false;
-    for (const child of await fs.readdir(path, { withFileTypes: true })) if (!ownName(child.name) && (!child.isSymbolicLink() || !(await leadsIn(join(path, child.name))))) return false;
+    for (const child of await fs.readdir(path, { withFileTypes: true }))
+      if (!ownName(child.name) && (!child.isSymbolicLink() || !(await leadsIn(join(path, child.name))))) return false;
   }
   return true;
 }
@@ -192,7 +201,6 @@ export function linkTools(tools: ToolsLocation, mayWrite?: () => Promise<void>):
     .catch(() => undefined);
   return next;
 }
-
 
 async function refresh(tools: ToolsLocation, mayWrite?: () => Promise<void>): Promise<void> {
   const { make, remove, scopes } = await differences(tools);

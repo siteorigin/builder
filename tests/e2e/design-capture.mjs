@@ -52,7 +52,11 @@ async function shot(state, check, themes = THEMES) {
     await setTheme(theme);
     await win.mouse.move(2, 450);
     await pause(150);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path });
@@ -69,7 +73,10 @@ const closeModal = async () => {
 
 // ---- Welcome ----
 await shot('welcome-empty', '.empty-state');
-await win.getByRole('button', { name: /New project/ }).first().click();
+await win
+  .getByRole('button', { name: /New project/ })
+  .first()
+  .click();
 await win.waitForSelector('.modal');
 await win.fill('input[placeholder^="For example"]', 'Harbour Lane Studio');
 await shot('new-project', '.starter-grid');
@@ -77,12 +84,24 @@ await closeModal();
 
 // Seed recents: a blank site with a long name, then the business starter we edit in.
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Kōwhai Garden Supplies & Landscaping Co-operative', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) =>
+    window.builder.projects.create({
+      name: 'Kōwhai Garden Supplies & Landscaping Co-operative',
+      parentDir: dir,
+      starter: 'blank',
+      sampleImages: false
+    }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('body *').first().waitFor({ timeout: 90000 });
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await win.evaluate(() => window.builder.projects.close());
@@ -98,7 +117,15 @@ try {
   pkg.scripts = { ...pkg.scripts, postinstall: 'echo changed' };
   writeFileSync(blankPkg, JSON.stringify(pkg, null, 2));
   await win.locator('.recent-card', { hasText: 'Kōwhai' }).click();
-  if (await win.locator('.modal', { hasText: 'Trust' }).waitFor({ timeout: 8000 }).then(() => true, () => false)) {
+  if (
+    await win
+      .locator('.modal', { hasText: 'Trust' })
+      .waitFor({ timeout: 8000 })
+      .then(
+        () => true,
+        () => false
+      )
+  ) {
     await shot('trust-project', '.modal');
     await win.getByRole('button', { name: 'Cancel' }).click();
   } else if (await win.locator('.editor').isVisible()) {
@@ -114,11 +141,20 @@ try {
 await win.locator('.recent-card', { hasText: 'Harbour Lane Studio' }).click();
 await win.waitForSelector('.editor');
 // The preview takes a moment to start when a project reopens; catch that state when it is visible.
-if (await win.locator('.canvas-state').waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+if (
+  await win
+    .locator('.canvas-state')
+    .waitFor({ timeout: 5000 })
+    .then(
+      () => true,
+      () => false
+    )
+) {
   // Captured directly: the state lasts only a moment, too short for the theme round trip in shot().
   const path = join(OUT, 'editor-starting--light.png');
   await win.screenshot({ path });
-  if (!(await win.locator('.canvas-state').isVisible())) rmSync(path, { force: true }), console.log('skipped editor-starting: it ended during the capture');
+  if (!(await win.locator('.canvas-state').isVisible()))
+    (rmSync(path, { force: true }), console.log('skipped editor-starting: it ended during the capture'));
   else written.push(path);
 } else console.log('skipped editor-starting: the preview was ready before it could be captured');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
@@ -169,7 +205,12 @@ await gridRow.click();
 await pause(500);
 await win.locator('.list-item', { hasText: 'Services grid' }).click({ button: 'right' });
 await pause(300);
-if (await win.locator('.menu').isVisible().catch(() => false)) {
+if (
+  await win
+    .locator('.menu')
+    .isVisible()
+    .catch(() => false)
+) {
   await shot('layers-context-menu', '.menu', ['light']);
   await win.keyboard.press('Escape');
 }
@@ -213,7 +254,8 @@ await shot('site-styles', '#dock-panel-styles .insp-head');
 }
 
 // AI assistant before a provider is connected, then with one.
-if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
 await pause(400);
 await shot('ai-no-provider', '.chat-empty');
 await win.evaluate(() => window.builder.ai.setKey('openai', 'sk-design-capture-not-a-real-key'));
@@ -224,7 +266,8 @@ await win.reload();
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
-if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail-right [data-rail="ai"]').click();
 await frame.locator('h1').first().click();
 await pause(600);
 await shot('ai-ready', '.composer');
@@ -250,7 +293,10 @@ await win.locator('.rail [aria-label="Layers"]').click();
 await pause(300);
 const heroRow = win.locator('.list-item', { hasText: 'Split hero' }).first();
 if ((await heroRow.getAttribute('aria-expanded')) !== 'true') await heroRow.locator('.tree-toggle').click();
-await win.locator('[role="treeitem"]', { hasText: /^Heading$/ }).first().click();
+await win
+  .locator('[role="treeitem"]', { hasText: /^Heading$/ })
+  .first()
+  .click();
 await win.locator('.rail [aria-label="Layers"]').click();
 await pause(900);
 await shot('window-1280', '.editor');
@@ -259,11 +305,15 @@ await pause(900);
 await shot('dock-collapsed', '.editor', ['light']);
 await win.locator('.rail-right [data-rail="inspect"]').click();
 await win.setViewportSize({ width: 1440, height: 900 });
-if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
+if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Pages"]').click();
 await pause(900);
 
 // Preview mode.
-await win.getByRole('button', { name: /Preview/ }).first().click();
+await win
+  .getByRole('button', { name: /Preview/ })
+  .first()
+  .click();
 await pause(500);
 await shot('preview-mode', '.canvas', ['light']);
 await win.getByRole('button', { name: /Edit/ }).first().click();
@@ -364,7 +414,7 @@ await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator('.list-item', { hasText: 'Services grid' }).click();
 await pause(400);
 const compSection = win.locator('.section-head', { hasText: 'Component' });
-if (await compSection.getAttribute('aria-expanded') === 'false') await compSection.click();
+if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
 await win.getByRole('button', { name: /Edit everywhere/ }).click();
 await pause(300);
 await shot('edit-definition', '.modal', ['light']);
@@ -381,7 +431,8 @@ await pause(200);
 await closeModal();
 await frame.locator('h1').first().click();
 await pause(400);
-if (!(await win.getByRole('button', { name: 'View source' }).isVisible())) await win.locator('.section-head', { hasText: 'Component' }).click();
+if (!(await win.getByRole('button', { name: 'View source' }).isVisible()))
+  await win.locator('.section-head', { hasText: 'Component' }).click();
 await win.getByRole('button', { name: 'View source' }).click();
 await pause(600);
 await shot('source', '.modal');

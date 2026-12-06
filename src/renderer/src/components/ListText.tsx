@@ -80,7 +80,14 @@ export function ListPeek({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return createPortal(
-    <div ref={card} className={`list-peek${rich ? ' rich' : ''}${onPointerEnter ? ' reachable' : ''}`} aria-hidden="true" style={at ?? { left: 0, top: 0, visibility: 'hidden' }} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
+    <div
+      ref={card}
+      className={`list-peek${rich ? ' rich' : ''}${onPointerEnter ? ' reachable' : ''}`}
+      aria-hidden="true"
+      style={at ?? { left: 0, top: 0, visibility: 'hidden' }}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+    >
       {media && <span className={`list-peek-media${mediaShape === 'tall' ? ' tall' : ''}`}>{media}</span>}
       <span className="list-peek-title">{title}</span>
       {meta && <span className="list-peek-meta">{meta}</span>}
@@ -132,7 +139,10 @@ function dateFormat(tag: string, part: DatePart): Intl.DateTimeFormat {
   const key = `${part}\n${tag}`;
   let f = dateFormats.get(key);
   if (!f) {
-    const opts: Intl.DateTimeFormatOptions = { timeZone: 'UTC', ...(part === 'year' ? { year: 'numeric' } : { day: 'numeric', month: 'short', ...(part === 'full' ? { year: 'numeric' } : {}) }) };
+    const opts: Intl.DateTimeFormatOptions = {
+      timeZone: 'UTC',
+      ...(part === 'year' ? { year: 'numeric' } : { day: 'numeric', month: 'short', ...(part === 'full' ? { year: 'numeric' } : {}) })
+    };
     try {
       f = new Intl.DateTimeFormat([tag, 'en'], opts);
     } catch {
@@ -149,7 +159,11 @@ function dateFormat(tag: string, part: DatePart): Intl.DateTimeFormat {
  * says the year). This year is today's on the computer's clock, read in the language's own calendar, so a date shows its
  * year whenever that calendar's year differs. A calendar day, so in UTC.
  */
-export function shortDate(date: string, language: string | undefined, { withYear = false, now = new Date() }: { withYear?: boolean; now?: Date } = {}): string {
+export function shortDate(
+  date: string,
+  language: string | undefined,
+  { withYear = false, now = new Date() }: { withYear?: boolean; now?: Date } = {}
+): string {
   const tag = language?.trim() || 'en';
   const day = new Date(`${date}T00:00:00Z`);
   const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));

@@ -154,7 +154,14 @@ describe('exported-site previews', () => {
   it('serves web fonts and the favicon with their own content types', async () => {
     const root = site('Proof');
     mkdirSync(join(root, 'assets'));
-    const files = { 'brand.woff2': 'font/woff2', 'brand.woff': 'font/woff', 'favicon.ico': 'image/x-icon', 'Touch.ICO': 'image/x-icon', 'photo.jpeg': 'image/jpeg', 'data.bin': 'application/octet-stream' };
+    const files = {
+      'brand.woff2': 'font/woff2',
+      'brand.woff': 'font/woff',
+      'favicon.ico': 'image/x-icon',
+      'Touch.ICO': 'image/x-icon',
+      'photo.jpeg': 'image/jpeg',
+      'data.bin': 'application/octet-stream'
+    };
     for (const name of Object.keys(files)) writeFileSync(join(root, 'assets', name), `bytes of ${name}`);
     const url = await previews().serve(root);
     for (const [name, type] of Object.entries(files)) {
@@ -171,13 +178,20 @@ describe('exported-site previews', () => {
     const url = await previews().serve(root);
     expect((await get(`${url}linked/key.txt`)).status).toBe(404);
     // An existing file beside the exported folder, reached by climbing out of it.
-    expect(await get(`${url}..%2f${basename(secret)}%2fkey.txt`)).toMatchObject({ status: 404, body: expect.not.stringContaining('private') });
+    expect(await get(`${url}..%2f${basename(secret)}%2fkey.txt`)).toMatchObject({
+      status: 404,
+      body: expect.not.stringContaining('private')
+    });
   });
 
   it('issue 1875: refuses a form sent to a page, as a static host does, rather than answer it with the page', async () => {
     const url = await previews().serve(site('Contact'), '/docs');
     // A Netlify form posts to its own page: a 200 with the page is what the form takes for its message delivered.
-    const r = await fetch(`${url}about/`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'form-name=contact&email=a%40b.c' });
+    const r = await fetch(`${url}about/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'form-name=contact&email=a%40b.c'
+    });
     const body = await r.text();
     expect(r.ok).toBe(false);
     expect(r.status).toBe(405);
@@ -224,7 +238,12 @@ describe('recent exports', () => {
   type Internals = {
     previews: InstanceType<typeof StaticPreviews>;
     recordExport(s: unknown, r: object): boolean;
-    previewAndRecord(s: unknown, r: object, base: string, exported: unknown): Promise<{ previewUrl?: string; later: { laterEdits?: true } }>;
+    previewAndRecord(
+      s: unknown,
+      r: object,
+      base: string,
+      exported: unknown
+    ): Promise<{ previewUrl?: string; later: { laterEdits?: true } }>;
   };
 
   it('warns that an exported source project leaves out buttons without a link', async () => {
@@ -243,17 +262,24 @@ describe('recent exports', () => {
           ])
         },
         parts: { root: { nodeId: 'root', label: 'Section', styleControls: ['background'] } },
-        build: (b) => b.el('root', 'section', {}, [b.repeat('plans', 'plans', [b.link('action', item('actionLink'), item('actionLabel'), 'primary')])])
+        build: (b) =>
+          b.el('root', 'section', {}, [b.repeat('plans', 'plans', [b.link('action', item('actionLink'), item('actionLabel'), 'primary')])])
       }).id;
     });
     const home = { kind: 'page' as const, id: c.snapshot()!.state.site.homePageId };
-    expect((await c.apply({ operations: [{ type: 'node.insert', owner: home, parentId: null, index: 0, definitionId: pricing }] })).ok).toBe(true);
+    expect(
+      (await c.apply({ operations: [{ type: 'node.insert', owner: home, parentId: null, index: 0, definitionId: pricing }] })).ok
+    ).toBe(true);
     const r = await c.exportSourceTo(join(temp('out'), 'with-pricing'));
     expect(r.ok).toBe(true);
     const at = r.warnings.findIndex((w) => w.startsWith('3 buttons have no link'));
     expect(at).toBeGreaterThan(-1);
     expect(r.warnings.filter((w) => w.includes('have no link'))).toHaveLength(1);
-    expect(r.warnings.slice(at + 1, at + 4)).toEqual(['Home · Pricing: “Book a session”', 'Home · Pricing: “Start a project”', 'Home · Pricing: “Talk to us”']);
+    expect(r.warnings.slice(at + 1, at + 4)).toEqual([
+      'Home · Pricing: “Book a session”',
+      'Home · Pricing: “Start a project”',
+      'Home · Pricing: “Talk to us”'
+    ]);
   });
 
   it('lists what this opening exported, newest first, and keeps the overwrite protection', async () => {
@@ -273,7 +299,9 @@ describe('recent exports', () => {
     expect(list[0].revision).toBe(c.snapshot()!.revision);
     expect(Math.abs(Date.parse(list[0].exportedAt) - at)).toBeLessThan(60_000);
     // The editor hears about each one without asking.
-    const changed = sent.filter(([ch]) => ch === 'project:changed').map(([, snap]) => (snap as { recentExports: unknown[] }).recentExports.length);
+    const changed = sent
+      .filter(([ch]) => ch === 'project:changed')
+      .map(([, snap]) => (snap as { recentExports: unknown[] }).recentExports.length);
     expect(changed.slice(-2)).toEqual([1, 2]);
     // An existing folder is still never written into, and a refused export is not listed.
     const again = await c.exportSourceTo(join(out, 'proof-1'));
@@ -294,7 +322,12 @@ describe('recent exports', () => {
     const { c } = await openProject();
     const internals = (c as unknown as { exports: Internals }).exports;
     const record = (path: string) => ({ kind: 'site', format: 'folder', path, revision: 1, exportedAt: new Date().toISOString() });
-    const { previewUrl: live, later } = await internals.previewAndRecord(c.session, record(site('Open')), '', websitePrint(c.session!.state));
+    const { previewUrl: live, later } = await internals.previewAndRecord(
+      c.session,
+      record(site('Open')),
+      '',
+      websitePrint(c.session!.state)
+    );
     expect(live).toBeTruthy();
     expect(later).toEqual({});
     await expectProof(live!, 'Open');
@@ -346,7 +379,14 @@ describe('recent exports', () => {
     expect(c.snapshot()!.recentExports).toEqual(kept);
     // An export of the closed opening that finishes late is neither listed nor left serving.
     const late = await internals.previews.serve(site('Late'));
-    internals.recordExport(stale, { kind: 'site', format: 'folder', path: temp('late'), revision: 1, exportedAt: new Date().toISOString(), previewUrl: late });
+    internals.recordExport(stale, {
+      kind: 'site',
+      format: 'folder',
+      path: temp('late'),
+      revision: 1,
+      exportedAt: new Date().toISOString(),
+      previewUrl: late
+    });
     expect(c.snapshot()!.recentExports).toEqual(kept);
     expect(await refused(late)).toBe('ECONNREFUSED');
     expect(existsSync(dir)).toBe(true);
@@ -356,7 +396,14 @@ describe('recent exports', () => {
     const { c } = await openProject();
     const internals = (c as unknown as { exports: Internals }).exports;
     const url = await internals.previews.serve(site('Proof'));
-    internals.recordExport(c.session, { kind: 'site', format: 'folder', path: temp('out'), revision: 1, exportedAt: new Date().toISOString(), previewUrl: url });
+    internals.recordExport(c.session, {
+      kind: 'site',
+      format: 'folder',
+      path: temp('out'),
+      revision: 1,
+      exportedAt: new Date().toISOString(),
+      previewUrl: url
+    });
     c.onSessionClosing = async () => {
       throw new Error('The workspace could not be saved.');
     };

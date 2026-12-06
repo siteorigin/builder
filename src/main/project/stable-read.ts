@@ -27,7 +27,10 @@ export async function lookAt(abs: string): Promise<BigIntStats | 'missing' | 'fa
  * A regular file's bytes, read through one handle, with that handle's stat; 'changed' when it changed while read.
  * `counted` is told of each read (by default, the project's files.read counter).
  */
-export async function readFileAt(abs: string, counted: (bytes: number) => void = countRead): Promise<{ bytes: Buffer; stamp: string } | 'missing' | 'failed' | 'changed'> {
+export async function readFileAt(
+  abs: string,
+  counted: (bytes: number) => void = countRead
+): Promise<{ bytes: Buffer; stamp: string } | 'missing' | 'failed' | 'changed'> {
   let handle: FileHandle;
   try {
     handle = await fs.open(abs, OPEN_READ);
@@ -103,7 +106,10 @@ export function statTrusted(st: Pick<BigIntStats, 'mtimeNs' | 'ctimeNs'>, now: n
  * A regular file's SHA-256, read through one handle a chunk at a time (so a large file is never held whole), with that
  * handle's stat; 'changed' when it changed while read. `counted` is told of the bytes read.
  */
-export async function hashFileAt(abs: string, counted: (bytes: number) => void): Promise<{ hash: string; stamp: string } | 'missing' | 'failed' | 'changed'> {
+export async function hashFileAt(
+  abs: string,
+  counted: (bytes: number) => void
+): Promise<{ hash: string; stamp: string } | 'missing' | 'failed' | 'changed'> {
   let handle: FileHandle;
   try {
     handle = await fs.open(abs, OPEN_READ);

@@ -24,7 +24,8 @@ const posts = async () => Object.values((await snapshot()).state.collections.pos
 async function picture(file, width, height, format) {
   mkdirSync(dirname(file), { recursive: true });
   const px = Buffer.alloc(width * height * 3);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) px.set([(x * 255) / width, (y * 255) / height, 120], (y * width + x) * 3);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) px.set([(x * 255) / width, (y * 255) / height, 120], (y * width + x) * 3);
   const img = sharp(px, { raw: { width, height, channels: 3 } });
   await (format === 'png' ? img.png() : img.jpeg({ quality: 80 })).toFile(file);
 }
@@ -56,7 +57,9 @@ await win.locator('.modal').getByRole('heading', { name: 'Import 3 posts and 1 p
 assert.equal(await importDialog.count(), 0, 'the review takes the place of Import');
 await win.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
 await win.locator('.modal').waitFor({ state: 'detached' });
-await eventually(async () => assert.ok(await pageOptions.evaluate((el) => el === document.activeElement), 'focus returns to the options button'));
+await eventually(async () =>
+  assert.ok(await pageOptions.evaluate((el) => el === document.activeElement), 'focus returns to the options button')
+);
 assert.equal((await snapshot()).revision, untouched, 'a cancelled review changes nothing');
 assert.equal((await snapshot()).state.collections.posts, undefined, 'no blog was made');
 
@@ -70,7 +73,10 @@ async function chooseImport(answer) {
   const head = panel.getByTestId('posts-import');
   if (await head.isVisible()) await head.click();
   else {
-    await panel.getByRole('button', { name: / options$/ }).first().click();
+    await panel
+      .getByRole('button', { name: / options$/ })
+      .first()
+      .click();
     await win.getByRole('menuitem', { name: /^Import…/ }).click();
   }
   await chooseIn(answer);
@@ -87,9 +93,21 @@ await chooseImport({ dialog: 'open', selection: 'file', paths: [join(wp, 'export
 // The export's page comes with its posts (#1847): the starter's About page has its old address, so it goes beside it.
 await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
 const summary = await modal.locator('.import-summary').innerText();
-for (const fact of [/Posts\s+2 published\s·\s1 draft/, /Pictures\s+3 found\s·\s1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+6 keep working\s·\s1 can’t/, /Categories: News, Workshops\s·\sTag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
+for (const fact of [
+  /Posts\s+2 published\s·\s1 draft/,
+  /Pictures\s+3 found\s·\s1 missing/,
+  /Into\s+Posts, a new collection at \/blog\//,
+  /From\s+export\.xml \(https:\/\/riverside\.example\)/,
+  /Old addresses\s+6 keep working\s·\s1 can’t/,
+  /Categories: News, Workshops\s·\sTag: Bread/,
+  /Pages\s+1 published/
+])
+  assert.match(summary, fact, summary);
 assert.doesNotMatch(summary, /only posts are imported/, summary);
-assert.match(await modal.getByTestId('post-import-page-row').innerText(), /About us[^]*\/about-2\/[^]*Its old address \(\/about\/\) can’t keep working, because it is the address of the page “[^”]+”\./);
+assert.match(
+  await modal.getByTestId('post-import-page-row').innerText(),
+  /About us[^]*\/about-2\/[^]*Its old address \(\/about\/\) can’t keep working, because it is the address of the page “[^”]+”\./
+);
 assert.equal(await modal.getByTestId('post-import-row').count(), 3);
 const winterRow = await modal.getByTestId('post-import-row').first().innerText();
 assert.match(winterRow, /was \/2019\/03\/winter-workshop\//, winterRow);
@@ -106,7 +124,10 @@ await chooseImport({ dialog: 'open', selection: 'file', paths: [join(wp, 'export
 await modal.getByTestId('post-import-confirm').click();
 // The result stays, with where to go next (#3779): the page, the draft that lost its picture, and the redirects.
 await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
-assert.match(await modal.getByTestId('post-import-result-lead').innerText(), /^The import is done, but 1 missing picture was left out, so its post or page shows without it\. Undo import takes the whole import back\.$/);
+assert.match(
+  await modal.getByTestId('post-import-result-lead').innerText(),
+  /^The import is done, but 1 missing picture was left out, so its post or page shows without it\. Undo import takes the whole import back\.$/
+);
 assert.equal(await modal.getByRole('button', { name: 'Open About us' }).count(), 1, 'the imported page is offered');
 assert.equal(await modal.getByRole('button', { name: 'Open Summer plans' }).count(), 1, 'the draft that lost its picture is offered');
 assert.match(await modal.innerText(), /(^|\n)Added 7 redirects from the old site’s addresses\./);
@@ -163,18 +184,33 @@ await eventually(async () => assert.equal((await posts()).length, 3, 'Redo bring
 step('a folder of Markdown posts joins them');
 await chooseImport({ dialog: 'open', selection: 'folder', paths: [md] });
 await modal.getByRole('heading', { name: 'Import 4 posts' }).waitFor({ timeout: 30000 });
-assert.match(await modal.getByTestId('post-import-row').first().innerText(), /It links to “Winter hours”, which arrives as a draft: publish that post, or change the link, before the website is exported\./, 'the review says a published post links to a draft');
+assert.match(
+  await modal.getByTestId('post-import-row').first().innerText(),
+  /It links to “Winter hours”, which arrives as a draft: publish that post, or change the link, before the website is exported\./,
+  'the review says a published post links to a draft'
+);
 await modal.getByTestId('post-import-confirm').click();
 await modal.waitFor({ state: 'detached', timeout: 60000 });
 await eventually(async () => assert.equal((await posts()).length, 7, 'seven posts in all'));
 const open = (await posts()).find((e) => e.slug === 'open-day');
 assert.equal(open.title, 'Open day: meet the bakers');
 assert.equal(open.draft, false, 'a post without a draft setting stays published');
-assert.deepEqual(open.body.map((b) => b.type), ['p', 'h2', 'ol', 'blockquote', 'image', 'p']);
+assert.deepEqual(
+  open.body.map((b) => b.type),
+  ['p', 'h2', 'ol', 'blockquote', 'image', 'p']
+);
 assert.equal((await posts()).find((e) => e.slug === 'winter-hours').draft, true);
 const s2 = await snapshot();
-assert.deepEqual(Object.values(s2.state.collections.posts.settings.taxonomies.categories.terms).map((t) => t.label), ['News', 'Workshops', 'Events'], 'categories with the same name are one');
-assert.equal(s2.state.assets.assets[open.featuredImage].id, open.body.find((b) => b.type === 'image').assetId, 'the same picture as featured and in the text is one image');
+assert.deepEqual(
+  Object.values(s2.state.collections.posts.settings.taxonomies.categories.terms).map((t) => t.label),
+  ['News', 'Workshops', 'Events'],
+  'categories with the same name are one'
+);
+assert.equal(
+  s2.state.assets.assets[open.featuredImage].id,
+  open.body.find((b) => b.type === 'image').assetId,
+  'the same picture as featured and in the text is one image'
+);
 
 step('a hostile export is refused with a reason, and the editor keeps answering');
 const bad = join(WORK, 'bad');
@@ -191,7 +227,9 @@ const answered = await win.evaluate(async () => {
 assert.ok(answered < 1000, `the editor answers while the file is read: ${answered} ms`);
 // Said in Import, which stays for another try.
 const said = importDialog.getByTestId('import-message');
-await eventually(async () => assert.match(await said.innerText(), /export\.xml is not a WordPress export that can be read: it declares a document type/));
+await eventually(async () =>
+  assert.match(await said.innerText(), /export\.xml is not a WordPress export that can be read: it declares a document type/)
+);
 assert.equal(await modal.count(), 1, 'no review opens');
 writeFileSync(join(bad, 'export.xml'), `<rss><channel><wp:wxr_version>1.2</wp:wxr_version><item><title>Cut off`);
 await chooseIn({ dialog: 'open', selection: 'file', paths: [join(bad, 'export.xml')] });
@@ -199,7 +237,9 @@ await eventually(async () => assert.match(await said.innerText(), /is never clos
 // A file Import doesn't read is named, whatever it is called.
 writeFileSync(join(bad, 'menu.xml'), '%PDF-1.7\n');
 await chooseIn({ dialog: 'open', selection: 'file', paths: [join(bad, 'menu.xml')] });
-await eventually(async () => assert.equal(await said.innerText(), '“menu.xml” looks like a PDF document. A PDF for visitors to download is added in Assets.'));
+await eventually(async () =>
+  assert.equal(await said.innerText(), '“menu.xml” looks like a PDF document. A PDF for visitors to download is added in Assets.')
+);
 await win.keyboard.press('Escape');
 await importDialog.waitFor({ state: 'detached' });
 assert.equal((await snapshot()).revision, rev, 'nothing changed');
@@ -208,14 +248,27 @@ step('the static website has the imported blog, its old addresses and its sitema
 // The author publishes the draft the open day links to, as the review asked, and gives the site its address.
 const hours = (await posts()).find((e) => e.slug === 'winter-hours');
 const site = await win.evaluate(
-  (id) => window.builder.project.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: id, draft: false }, { type: 'site.update', baseUrl: 'https://riverside.example' }] }, { label: 'Publish' }),
+  (id) =>
+    window.builder.project.apply(
+      {
+        operations: [
+          { type: 'entry.update', collectionId: 'posts', entryId: id, draft: false },
+          { type: 'site.update', baseUrl: 'https://riverside.example' }
+        ]
+      },
+      { label: 'Publish' }
+    ),
   hours.id
 );
 assert.equal(site.ok, true, site.error?.message);
 const exportsDir = join(WORK, 'exports');
 mkdirSync(exportsDir);
 await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
-const stat = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Static export');
+const stat = await withTimeout(
+  win.evaluate(() => window.builder.project.exportStatic()),
+  300000,
+  'Static export'
+);
 assert.equal(stat.ok, true, `static export succeeds: ${stat.message} ${stat.warnings?.join(' ')}`);
 const page = (...path) => readFileSync(join(stat.path, ...path, 'index.html'), 'utf8').replace(/<!--[^]*?-->/g, '');
 const built = page('blog', 'winter-workshop');
@@ -228,20 +281,38 @@ assert.match(loafImg, /srcset="[^"]*\d+w/, `the picture in the text has its resp
 assert.match(built, /<figcaption[^>]*>Fresh from the oven<\/figcaption>/);
 assert.match(built, /href="https:\/\/www\.youtube\.com\/watch\?v=abc123"/, 'the embedded video is a link');
 assert.match(built, /<time datetime="2019-03-01">/);
-const html = readdirSync(stat.path, { recursive: true }).filter((f) => /\.(html|js)$/.test(f)).map((f) => readFileSync(join(stat.path, f), 'utf8')).join('\n');
+const html = readdirSync(stat.path, { recursive: true })
+  .filter((f) => /\.(html|js)$/.test(f))
+  .map((f) => readFileSync(join(stat.path, f), 'utf8'))
+  .join('\n');
 assert.ok(!html.includes("alert('tracking')") && !html.includes('ads.example'), 'nothing unsafe reaches the website');
 const refresh = page('2019', '03', 'winter-workshop').match(/<meta http-equiv="refresh" content="0; url=([^"]*)"/)?.[1];
 assert.ok(refresh, 'the old WordPress address sends visitors on');
-assert.equal(new URL(refresh.replace(/&amp;/g, '&'), 'https://riverside.example/2019/03/winter-workshop/').href, 'https://riverside.example/blog/winter-workshop/', 'it leads to the post on the same site');
-assert.match(page('blog', 'open-day'), /We open our doors on <strong>Saturday<\/strong>\. This paragraph runs over two lines\./, 'the Markdown post has its page');
+assert.equal(
+  new URL(refresh.replace(/&amp;/g, '&'), 'https://riverside.example/2019/03/winter-workshop/').href,
+  'https://riverside.example/blog/winter-workshop/',
+  'it leads to the post on the same site'
+);
+assert.match(
+  page('blog', 'open-day'),
+  /We open our doors on <strong>Saturday<\/strong>\. This paragraph runs over two lines\./,
+  'the Markdown post has its page'
+);
 assert.ok(existsSync(join(stat.path, 'blog', 'winter-hours', 'index.html')), 'the post published since has its page');
 assert.ok(!existsSync(join(stat.path, 'blog', 'summer-plans')) && !existsSync(join(stat.path, 'blog', 'bad-draft')), 'drafts have no page');
 assert.ok(existsSync(join(stat.path, 'blog', 'category', 'news', 'index.html')), 'categories get their archives');
 assert.ok(existsSync(join(stat.path, 'blog', 'tag', 'bread', 'index.html')), 'and tags theirs');
 const oldTag = page('tag', 'bread').match(/<meta http-equiv="refresh" content="0; url=([^"]*)"/)?.[1];
-assert.equal(oldTag && new URL(oldTag.replace(/&amp;/g, '&'), 'https://riverside.example/tag/bread/').href, 'https://riverside.example/blog/tag/bread/', 'the old tag archive address sends visitors to the new one');
+assert.equal(
+  oldTag && new URL(oldTag.replace(/&amp;/g, '&'), 'https://riverside.example/tag/bread/').href,
+  'https://riverside.example/blog/tag/bread/',
+  'the old tag archive address sends visitors to the new one'
+);
 const sitemap = readFileSync(join(stat.path, 'sitemap.xml'), 'utf8');
-assert.ok(sitemap.includes('<url><loc>https://riverside.example/blog/winter-workshop/</loc><lastmod>2019-03-01</lastmod></url>'), `the sitemap lists the imported post: ${sitemap}`);
+assert.ok(
+  sitemap.includes('<url><loc>https://riverside.example/blog/winter-workshop/</loc><lastmod>2019-03-01</lastmod></url>'),
+  `the sitemap lists the imported post: ${sitemap}`
+);
 assert.ok(!sitemap.includes('summer-plans'), 'and never a draft');
 
 assert.deepEqual(errors, [], `no errors in the editor: ${errors.join('\n')}`);

@@ -2,7 +2,17 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
 import { columnName } from '@shared/record-table';
-import { fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, targetLabel, type ExistingRecords, type NewRecordStatus, type RecordMapping, type RecordTarget } from '@pipeline/record-import';
+import {
+  fieldsLeftOut,
+  planRecordImport,
+  recordTargets,
+  suggestMapping,
+  targetLabel,
+  type ExistingRecords,
+  type NewRecordStatus,
+  type RecordMapping,
+  type RecordTarget
+} from '@pipeline/record-import';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
 import { entryNounLower, pluralNoun, withArticle } from '@shared/content';
@@ -19,7 +29,9 @@ const counted = (n: number, one: string, many: string) => `${n.toLocaleString()}
 /** Save collection `collectionId` of the project open as `opening` as a spreadsheet, and say where it went. */
 export async function exportCollectionCsv(collectionId: string, opening: string): Promise<void> {
   if (getState().snapshot?.workspaceKey !== opening) return;
-  const r = await api.project.exportCollectionCsv(opening, collectionId).catch((e: Error) => ({ ok: false, message: e.message, path: undefined, entries: undefined }));
+  const r = await api.project
+    .exportCollectionCsv(opening, collectionId)
+    .catch((e: Error) => ({ ok: false, message: e.message, path: undefined, entries: undefined }));
   // Said in the project it was asked in, never over the next one.
   if (getState().snapshot?.workspaceKey !== opening) return;
   if (!r.ok) {
@@ -65,7 +77,9 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const snap = useStore((s) => s.snapshot);
   const state = snap && snap.workspaceKey === opening ? snap.state : undefined;
   const collection = state && Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
-  const [mapping, setMapping] = useState<RecordMapping>(() => (collection ? suggestMapping(collection, table.columns) : table.columns.map(() => null)));
+  const [mapping, setMapping] = useState<RecordMapping>(() =>
+    collection ? suggestMapping(collection, table.columns) : table.columns.map(() => null)
+  );
   const [existing, setExisting] = useState<ExistingRecords>('skip');
   const [newStatus, setNewStatus] = useState<NewRecordStatus>('draft');
   const [busy, setBusy] = useState(false);
@@ -74,7 +88,10 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     if (!busy && !collection) onClose();
   });
   // Planned again only when the project or a choice changes, never for anything else the snapshot carries.
-  const plan = useMemo(() => (state && collection ? planRecordImport(state, collectionId, table, mapping, existing, { newStatus }) : null), [state, collection, collectionId, table, mapping, existing, newStatus]);
+  const plan = useMemo(
+    () => (state && collection ? planRecordImport(state, collectionId, table, mapping, existing, { newStatus }) : null),
+    [state, collection, collectionId, table, mapping, existing, newStatus]
+  );
   if (!snap || !collection || !plan) return null;
   const name = collection.settings.name;
   const noun = entryNounLower(collection);
@@ -89,7 +106,10 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   };
   const statusMapped = mapping.includes('status');
   // Updating can publish an entry here or take one off the website: said, since the review shows no entry by name.
-  const changing = [plan.publishing ? `publishes ${counted(plan.publishing, noun, nouns)}` : '', plan.unpublishing ? `makes ${counted(plan.unpublishing, `${noun} a draft`, `${nouns} drafts`)} again` : ''].filter(Boolean);
+  const changing = [
+    plan.publishing ? `publishes ${counted(plan.publishing, noun, nouns)}` : '',
+    plan.unpublishing ? `makes ${counted(plan.unpublishing, `${noun} a draft`, `${nouns} drafts`)} again` : ''
+  ].filter(Boolean);
   const leftOut = fieldsLeftOut(collection);
   const blocked = plan.problems.length > 0;
   const nothing = !blocked && !plan.records.length;
@@ -114,8 +134,17 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       // Refused (the project changed meanwhile, which commitOps says): the review stays, planned again as it is now.
       if (!r?.ok) return;
       onClose();
-      const done = [plan.creates ? `Imported ${counted(plan.creates, noun, nouns)} as ${newStatusText(plan.creates, plan.published)}` : '', plan.updates ? `${plan.creates ? 'updated' : 'Updated'} ${counted(plan.updates, noun, nouns)}` : ''].filter(Boolean).join(' and ');
-      toast(`${done} in ${name}.`, 'info', r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined);
+      const done = [
+        plan.creates ? `Imported ${counted(plan.creates, noun, nouns)} as ${newStatusText(plan.creates, plan.published)}` : '',
+        plan.updates ? `${plan.creates ? 'updated' : 'Updated'} ${counted(plan.updates, noun, nouns)}` : ''
+      ]
+        .filter(Boolean)
+        .join(' and ');
+      toast(
+        `${done} in ${name}.`,
+        'info',
+        r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
+      );
     } finally {
       setBusy(false);
     }
@@ -133,7 +162,12 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           <button className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button className="btn btn-primary" data-testid="record-import-confirm" onClick={() => void run()} disabled={busy || blocked || nothing}>
+          <button
+            className="btn btn-primary"
+            data-testid="record-import-confirm"
+            onClick={() => void run()}
+            disabled={busy || blocked || nothing}
+          >
             {busy ? 'Importing…' : action}
           </button>
         </>
@@ -142,23 +176,47 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       <ReviewSummary
         focusFirst
         rows={[
-          ['From', `${table.name} · ${counted(table.rows.length, table.format === 'csv' ? 'row' : 'record', table.format === 'csv' ? 'rows' : 'records')}`],
+          [
+            'From',
+            `${table.name} · ${counted(table.rows.length, table.format === 'csv' ? 'row' : 'record', table.format === 'csv' ? 'rows' : 'records')}`
+          ],
           ['Into', name],
           [
             `New ${nouns}`,
             plan.creates ? (
               <>
                 <span data-testid="record-import-new" aria-live="polite">
-                  {plan.creates.toLocaleString()}, {plan.published ? `as ${newStatusText(plan.creates, plan.published)}` : 'as drafts to publish once checked'}.
+                  {plan.creates.toLocaleString()},{' '}
+                  {plan.published ? `as ${newStatusText(plan.creates, plan.published)}` : 'as drafts to publish once checked'}.
                 </span>
                 {/* Offered only while a new record takes it: one whose status the file leaves blank, or has no column for. */}
                 {plan.defaulted > 0 && (
-                  <span className="post-import-existing" role="radiogroup" aria-label={statusMapped ? `New ${nouns} whose status is blank` : `New ${nouns}`}>
+                  <span
+                    className="post-import-existing"
+                    role="radiogroup"
+                    aria-label={statusMapped ? `New ${nouns} whose status is blank` : `New ${nouns}`}
+                  >
                     <label>
-                      <input type="radio" name={`${uid}-new`} checked={newStatus === 'draft'} disabled={busy} onChange={() => setNewStatus('draft')} data-testid="record-import-draft" /> {statusMapped ? 'Blank status: draft' : 'Import as drafts'}
+                      <input
+                        type="radio"
+                        name={`${uid}-new`}
+                        checked={newStatus === 'draft'}
+                        disabled={busy}
+                        onChange={() => setNewStatus('draft')}
+                        data-testid="record-import-draft"
+                      />{' '}
+                      {statusMapped ? 'Blank status: draft' : 'Import as drafts'}
                     </label>
                     <label>
-                      <input type="radio" name={`${uid}-new`} checked={newStatus === 'published'} disabled={busy} onChange={() => setNewStatus('published')} data-testid="record-import-publish" /> {statusMapped ? 'Blank status: published' : 'Import published'}
+                      <input
+                        type="radio"
+                        name={`${uid}-new`}
+                        checked={newStatus === 'published'}
+                        disabled={busy}
+                        onChange={() => setNewStatus('published')}
+                        data-testid="record-import-publish"
+                      />{' '}
+                      {statusMapped ? 'Blank status: published' : 'Import published'}
                     </label>
                   </span>
                 )}
@@ -172,25 +230,49 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
             <>
               <span data-testid="record-import-existing">
                 {alreadyLabel}
-                {existing === 'update' && plan.unchanged ? ` (${counted(plan.unchanged, 'is', 'are')} already as the file has ${plan.unchanged === 1 ? 'it' : 'them'})` : ''}.
+                {existing === 'update' && plan.unchanged
+                  ? ` (${counted(plan.unchanged, 'is', 'are')} already as the file has ${plan.unchanged === 1 ? 'it' : 'them'})`
+                  : ''}
+                .
               </span>
               {existing === 'update' && changing.length > 0 && (
-                <span data-testid="record-import-status-changes">
-                  {' '}Updating {changing.join(' and ')}, as the file’s status says.
-                </span>
+                <span data-testid="record-import-status-changes"> Updating {changing.join(' and ')}, as the file’s status says.</span>
               )}
               <span className="post-import-existing" role="radiogroup" aria-label={`What to do with the ${nouns} already in ${name}`}>
                 <label>
-                  <input type="radio" name={`${uid}-existing`} checked={existing === 'skip'} disabled={busy} onChange={() => setExisting('skip')} /> Leave them as they are
+                  <input
+                    type="radio"
+                    name={`${uid}-existing`}
+                    checked={existing === 'skip'}
+                    disabled={busy}
+                    onChange={() => setExisting('skip')}
+                  />{' '}
+                  Leave them as they are
                 </label>
                 <label>
-                  <input type="radio" name={`${uid}-existing`} checked={existing === 'update'} disabled={busy} onChange={() => setExisting('update')} data-testid="record-import-update" /> Update them from the file
+                  <input
+                    type="radio"
+                    name={`${uid}-existing`}
+                    checked={existing === 'update'}
+                    disabled={busy}
+                    onChange={() => setExisting('update')}
+                    data-testid="record-import-update"
+                  />{' '}
+                  Update them from the file
                 </label>
               </span>
             </>
           ],
-          plan.newTerms > 0 && ['New terms', <span data-testid="record-import-terms">{counted(plan.newTerms, 'term', 'terms')} the file names, added to {name}.</span>],
-          leftOut.length > 0 && ['Not from the file', `${leftOut.join(', ')}: ${leftOut.length === 1 ? 'it is' : 'they are'} chosen in the editor.`]
+          plan.newTerms > 0 && [
+            'New terms',
+            <span data-testid="record-import-terms">
+              {counted(plan.newTerms, 'term', 'terms')} the file names, added to {name}.
+            </span>
+          ],
+          leftOut.length > 0 && [
+            'Not from the file',
+            `${leftOut.join(', ')}: ${leftOut.length === 1 ? 'it is' : 'they are'} chosen in the editor.`
+          ]
         ]}
       >
         {existing === 'update' && plan.existing > 0
@@ -205,7 +287,12 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
               <span>{p}</span>
             </p>
           ))}
-          {plan.problems.length > PROBLEMS_SHOWN && <p className="import-review-rest">And {counted(plan.problems.length - PROBLEMS_SHOWN, 'other problem', 'other problems')} like these. Fix them in the file, then import it again.</p>}
+          {plan.problems.length > PROBLEMS_SHOWN && (
+            <p className="import-review-rest">
+              And {counted(plan.problems.length - PROBLEMS_SHOWN, 'other problem', 'other problems')} like these. Fix them in the file, then
+              import it again.
+            </p>
+          )}
         </section>
       )}
       <section className="import-review-group" aria-labelledby={`${uid}-columns`}>
@@ -222,7 +309,14 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                   <b>{label}</b>
                   {seen && <span className="import-review-meta">{seen}</span>}
                 </label>
-                <select id={`${uid}-col-${i}`} className="select" data-testid={`record-import-column-${i}`} value={mapping[i] ?? ''} disabled={busy} onChange={(e) => choose(i, (e.target.value || null) as RecordTarget | null)}>
+                <select
+                  id={`${uid}-col-${i}`}
+                  className="select"
+                  data-testid={`record-import-column-${i}`}
+                  value={mapping[i] ?? ''}
+                  disabled={busy}
+                  onChange={(e) => choose(i, (e.target.value || null) as RecordTarget | null)}
+                >
                   <option value="">Leave out</option>
                   {targets.map((t) => (
                     <option key={t} value={t}>

@@ -37,7 +37,15 @@ import {
 } from '../../src/renderer/src/lib/draft-copies';
 
 const OPENING = '/sites/bakery#1';
-const copy = (key: string, text: string, over: Partial<DraftCopy> = {}): DraftCopy => ({ key, label: `Edit ${key}`, text, base: '', revision: 3, at: 1, ...over });
+const copy = (key: string, text: string, over: Partial<DraftCopy> = {}): DraftCopy => ({
+  key,
+  label: `Edit ${key}`,
+  text,
+  base: '',
+  revision: 3,
+  at: 1,
+  ...over
+});
 
 let writes: Array<{ opening: string; token: string; seq: number; copies: DraftCopy[] }>;
 const last = () => writes[writes.length - 1];
@@ -416,7 +424,14 @@ describe('the set as it crosses to the main process', () => {
       copy('field:page:p1:node:f|prop:connection|field:host', 'db.example')
     ]);
     expect(nested?.map((c) => c.key)).toEqual(['field:page:p1:node:f|prop:connection|field:host']);
-    expect(['apiKey', 'webhookSecret', 'accessToken', 'password', 'heading', 'title'].map(unkeptProp)).toEqual([true, true, true, true, false, false]);
+    expect(['apiKey', 'webhookSecret', 'accessToken', 'password', 'heading', 'title'].map(unkeptProp)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]);
     expect(holdsCredential('https://example.test/a@b')).toBe(false);
     expect(holdsCredential('mailto:ann@example.test')).toBe(false);
     // An address in prose followed by an email address is not a sign-in.
@@ -431,7 +446,14 @@ describe('the set as it crosses to the main process', () => {
 
   it('keeps only well formed copies, one per key, within the limits', () => {
     expect(readDraftCopies('nope')).toBeNull();
-    const read = readDraftCopies([copy('field:a', 'one'), { ...copy('field:a', 'two') }, { key: 'other:x', label: '', text: '', base: '', revision: 0, at: 0 }, { ...copy('code:file:a.ts', 'x'), revision: -1 }, null, copy('code:file:b.ts', 'b')]);
+    const read = readDraftCopies([
+      copy('field:a', 'one'),
+      { ...copy('field:a', 'two') },
+      { key: 'other:x', label: '', text: '', base: '', revision: 0, at: 0 },
+      { ...copy('code:file:a.ts', 'x'), revision: -1 },
+      null,
+      copy('code:file:b.ts', 'b')
+    ]);
     expect(read?.map((c) => [c.key, c.text])).toEqual([
       ['field:a', 'two'],
       ['code:file:b.ts', 'b']

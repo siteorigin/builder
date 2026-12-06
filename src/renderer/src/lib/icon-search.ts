@@ -418,7 +418,7 @@ const ICON_SYMBOLS: Record<string, string[]> = {
   '<-': ['arrow-left'],
   '↑': ['arrow-up'],
   '↓': ['arrow-down'],
-  '$': ['dollar-sign'],
+  $: ['dollar-sign'],
   '€': ['euro'],
   '£': ['pound-sterling'],
   '%': ['percent', 'badge-percent'],
@@ -441,17 +441,373 @@ const ICON_SYMBOLS: Record<string, string[]> = {
 /** The icons in browsing order, grouped by what they are for; any icon not named here is listed last. */
 export const ICON_GROUPS: { name: string; icons: string[] }[] = (() => {
   const groups = [
-    { name: 'Business', icons: ['briefcase', 'chart-line', 'chart-bar', 'chart-pie', 'trending-up', 'target', 'lightbulb', 'rocket', 'compass', 'award', 'trophy', 'medal', 'crown', 'badge-check', 'shield-check', 'shield', 'lock', 'lock-open', 'key', 'zap', 'handshake', 'heart-handshake', 'presentation', 'calculator', 'scale', 'gavel', 'landmark', 'file-text', 'clipboard-list', 'clipboard-check', 'id-card', 'megaphone', 'newspaper'] },
-    { name: 'Shopping and money', icons: ['shopping-cart', 'shopping-bag', 'store', 'tag', 'tags', 'percent', 'badge-percent', 'credit-card', 'wallet', 'banknote', 'coins', 'piggy-bank', 'receipt', 'dollar-sign', 'euro', 'pound-sterling', 'ticket', 'gift', 'package', 'package-check', 'box', 'truck', 'warehouse', 'factory', 'forklift'] },
-    { name: 'Contact and places', icons: ['phone', 'phone-call', 'headset', 'mail', 'mail-open', 'send', 'at-sign', 'inbox', 'message-circle', 'message-square', 'messages-square', 'contact', 'map-pin', 'map', 'navigation', 'route', 'globe', 'earth', 'clock', 'alarm-clock', 'hourglass', 'timer', 'history', 'calendar', 'calendar-check', 'calendar-days', 'users', 'user', 'users-round', 'circle-user', 'user-check', 'user-plus', 'house', 'building', 'building-2', 'hotel', 'castle', 'church', 'school', 'hospital', 'flag', 'bell', 'bookmark', 'accessibility', 'life-buoy'] },
-    { name: 'Trades and making', icons: ['hammer', 'wrench', 'drill', 'hard-hat', 'shovel', 'axe', 'paint-roller', 'paintbrush', 'brush', 'spray-can', 'brush-cleaning', 'palette', 'pen-tool', 'pencil', 'ruler', 'scissors', 'plug', 'battery-charging', 'solar-panel', 'door-open', 'lamp', 'armchair', 'sofa', 'bed', 'bath', 'shower-head', 'camera', 'image', 'printer'] },
-    { name: 'Tech, media and learning', icons: ['code', 'laptop', 'monitor', 'smartphone', 'tablet', 'watch', 'wifi', 'cloud', 'database', 'server', 'cpu', 'bot', 'keyboard', 'mouse-pointer-click', 'mic', 'video', 'film', 'clapperboard', 'play', 'headphones', 'radio', 'tv', 'music', 'guitar', 'piano', 'drum', 'gamepad-2', 'puzzle', 'dices', 'book', 'book-open', 'notebook-pen', 'library', 'graduation-cap', 'languages', 'type'] },
-    { name: 'Food and drink', icons: ['coffee', 'utensils', 'chef-hat', 'pizza', 'cake', 'cookie', 'croissant', 'wine', 'beer', 'cup-soda', 'ice-cream-cone', 'apple', 'carrot', 'soup', 'sandwich', 'salad', 'fish', 'egg'] },
-    { name: 'Health and care', icons: ['stethoscope', 'heart-pulse', 'activity', 'pill', 'syringe', 'brain', 'eye', 'ear', 'smile', 'baby', 'dumbbell', 'bike', 'footprints', 'hand-heart', 'hand-helping', 'ambulance'] },
-    { name: 'Travel and nature', icons: ['car', 'bus', 'plane', 'train-front', 'ship', 'sailboat', 'fuel', 'mountain', 'waves', 'tent', 'flame', 'snowflake', 'droplet', 'umbrella', 'thermometer', 'wind', 'cloud-sun', 'sun', 'moon', 'leaf', 'sprout', 'flower', 'flower-2', 'trees', 'tree-pine', 'tree-deciduous', 'clover', 'recycle', 'dog', 'cat', 'paw-print', 'bird', 'bone'] },
+    {
+      name: 'Business',
+      icons: [
+        'briefcase',
+        'chart-line',
+        'chart-bar',
+        'chart-pie',
+        'trending-up',
+        'target',
+        'lightbulb',
+        'rocket',
+        'compass',
+        'award',
+        'trophy',
+        'medal',
+        'crown',
+        'badge-check',
+        'shield-check',
+        'shield',
+        'lock',
+        'lock-open',
+        'key',
+        'zap',
+        'handshake',
+        'heart-handshake',
+        'presentation',
+        'calculator',
+        'scale',
+        'gavel',
+        'landmark',
+        'file-text',
+        'clipboard-list',
+        'clipboard-check',
+        'id-card',
+        'megaphone',
+        'newspaper'
+      ]
+    },
+    {
+      name: 'Shopping and money',
+      icons: [
+        'shopping-cart',
+        'shopping-bag',
+        'store',
+        'tag',
+        'tags',
+        'percent',
+        'badge-percent',
+        'credit-card',
+        'wallet',
+        'banknote',
+        'coins',
+        'piggy-bank',
+        'receipt',
+        'dollar-sign',
+        'euro',
+        'pound-sterling',
+        'ticket',
+        'gift',
+        'package',
+        'package-check',
+        'box',
+        'truck',
+        'warehouse',
+        'factory',
+        'forklift'
+      ]
+    },
+    {
+      name: 'Contact and places',
+      icons: [
+        'phone',
+        'phone-call',
+        'headset',
+        'mail',
+        'mail-open',
+        'send',
+        'at-sign',
+        'inbox',
+        'message-circle',
+        'message-square',
+        'messages-square',
+        'contact',
+        'map-pin',
+        'map',
+        'navigation',
+        'route',
+        'globe',
+        'earth',
+        'clock',
+        'alarm-clock',
+        'hourglass',
+        'timer',
+        'history',
+        'calendar',
+        'calendar-check',
+        'calendar-days',
+        'users',
+        'user',
+        'users-round',
+        'circle-user',
+        'user-check',
+        'user-plus',
+        'house',
+        'building',
+        'building-2',
+        'hotel',
+        'castle',
+        'church',
+        'school',
+        'hospital',
+        'flag',
+        'bell',
+        'bookmark',
+        'accessibility',
+        'life-buoy'
+      ]
+    },
+    {
+      name: 'Trades and making',
+      icons: [
+        'hammer',
+        'wrench',
+        'drill',
+        'hard-hat',
+        'shovel',
+        'axe',
+        'paint-roller',
+        'paintbrush',
+        'brush',
+        'spray-can',
+        'brush-cleaning',
+        'palette',
+        'pen-tool',
+        'pencil',
+        'ruler',
+        'scissors',
+        'plug',
+        'battery-charging',
+        'solar-panel',
+        'door-open',
+        'lamp',
+        'armchair',
+        'sofa',
+        'bed',
+        'bath',
+        'shower-head',
+        'camera',
+        'image',
+        'printer'
+      ]
+    },
+    {
+      name: 'Tech, media and learning',
+      icons: [
+        'code',
+        'laptop',
+        'monitor',
+        'smartphone',
+        'tablet',
+        'watch',
+        'wifi',
+        'cloud',
+        'database',
+        'server',
+        'cpu',
+        'bot',
+        'keyboard',
+        'mouse-pointer-click',
+        'mic',
+        'video',
+        'film',
+        'clapperboard',
+        'play',
+        'headphones',
+        'radio',
+        'tv',
+        'music',
+        'guitar',
+        'piano',
+        'drum',
+        'gamepad-2',
+        'puzzle',
+        'dices',
+        'book',
+        'book-open',
+        'notebook-pen',
+        'library',
+        'graduation-cap',
+        'languages',
+        'type'
+      ]
+    },
+    {
+      name: 'Food and drink',
+      icons: [
+        'coffee',
+        'utensils',
+        'chef-hat',
+        'pizza',
+        'cake',
+        'cookie',
+        'croissant',
+        'wine',
+        'beer',
+        'cup-soda',
+        'ice-cream-cone',
+        'apple',
+        'carrot',
+        'soup',
+        'sandwich',
+        'salad',
+        'fish',
+        'egg'
+      ]
+    },
+    {
+      name: 'Health and care',
+      icons: [
+        'stethoscope',
+        'heart-pulse',
+        'activity',
+        'pill',
+        'syringe',
+        'brain',
+        'eye',
+        'ear',
+        'smile',
+        'baby',
+        'dumbbell',
+        'bike',
+        'footprints',
+        'hand-heart',
+        'hand-helping',
+        'ambulance'
+      ]
+    },
+    {
+      name: 'Travel and nature',
+      icons: [
+        'car',
+        'bus',
+        'plane',
+        'train-front',
+        'ship',
+        'sailboat',
+        'fuel',
+        'mountain',
+        'waves',
+        'tent',
+        'flame',
+        'snowflake',
+        'droplet',
+        'umbrella',
+        'thermometer',
+        'wind',
+        'cloud-sun',
+        'sun',
+        'moon',
+        'leaf',
+        'sprout',
+        'flower',
+        'flower-2',
+        'trees',
+        'tree-pine',
+        'tree-deciduous',
+        'clover',
+        'recycle',
+        'dog',
+        'cat',
+        'paw-print',
+        'bird',
+        'bone'
+      ]
+    },
     { name: 'Style and occasions', icons: ['shirt', 'glasses', 'gem', 'diamond', 'ribbon', 'party-popper', 'sparkles', 'sparkle'] },
-    { name: 'Marks and shapes', icons: ['star', 'star-half', 'heart', 'thumbs-up', 'thumbs-down', 'quote', 'check', 'circle-check', 'square-check', 'list-checks', 'circle', 'circle-dot', 'info', 'circle-question-mark', 'circle-exclamation-point', 'triangle-exclamation-point', 'ban', 'arrow-right', 'arrow-left', 'arrow-up', 'arrow-down', 'arrow-up-right', 'chevron-right', 'chevron-left', 'chevron-up', 'chevron-down', 'external-link', 'link', 'download', 'upload', 'share-2', 'search', 'funnel', 'settings', 'refresh-cw', 'log-in', 'log-out', 'power', 'plus', 'minus', 'x', 'menu', 'list', 'layers', 'layout-grid', 'grid-3x3'] },
-    { name: 'Social', icons: ['instagram', 'facebook', 'x-twitter', 'linkedin', 'youtube', 'tiktok', 'threads', 'bluesky', 'mastodon', 'pinterest', 'snapchat', 'reddit', 'tumblr', 'discord', 'whatsapp', 'telegram', 'signal', 'messenger', 'twitch', 'vimeo', 'spotify', 'apple-podcasts', 'soundcloud', 'bandcamp', 'substack', 'medium', 'patreon', 'rss', 'github', 'dribbble', 'behance', 'etsy', 'google', 'yelp', 'tripadvisor'] }
+    {
+      name: 'Marks and shapes',
+      icons: [
+        'star',
+        'star-half',
+        'heart',
+        'thumbs-up',
+        'thumbs-down',
+        'quote',
+        'check',
+        'circle-check',
+        'square-check',
+        'list-checks',
+        'circle',
+        'circle-dot',
+        'info',
+        'circle-question-mark',
+        'circle-exclamation-point',
+        'triangle-exclamation-point',
+        'ban',
+        'arrow-right',
+        'arrow-left',
+        'arrow-up',
+        'arrow-down',
+        'arrow-up-right',
+        'chevron-right',
+        'chevron-left',
+        'chevron-up',
+        'chevron-down',
+        'external-link',
+        'link',
+        'download',
+        'upload',
+        'share-2',
+        'search',
+        'funnel',
+        'settings',
+        'refresh-cw',
+        'log-in',
+        'log-out',
+        'power',
+        'plus',
+        'minus',
+        'x',
+        'menu',
+        'list',
+        'layers',
+        'layout-grid',
+        'grid-3x3'
+      ]
+    },
+    {
+      name: 'Social',
+      icons: [
+        'instagram',
+        'facebook',
+        'x-twitter',
+        'linkedin',
+        'youtube',
+        'tiktok',
+        'threads',
+        'bluesky',
+        'mastodon',
+        'pinterest',
+        'snapchat',
+        'reddit',
+        'tumblr',
+        'discord',
+        'whatsapp',
+        'telegram',
+        'signal',
+        'messenger',
+        'twitch',
+        'vimeo',
+        'spotify',
+        'apple-podcasts',
+        'soundcloud',
+        'bandcamp',
+        'substack',
+        'medium',
+        'patreon',
+        'rss',
+        'github',
+        'dribbble',
+        'behance',
+        'etsy',
+        'google',
+        'yelp',
+        'tripadvisor'
+      ]
+    }
   ].map((g) => ({ ...g, icons: g.icons.filter((k) => Object.hasOwn(ICONS, k)) }));
   const grouped = new Set(groups.flatMap((g) => g.icons));
   const rest = Object.keys(ICONS).filter((k) => !grouped.has(k));
@@ -466,22 +822,40 @@ export const ICON_ORDER = ICON_GROUPS.flatMap((g) => g.icons);
 export function searchIcons(query: string): string[] {
   // Emoji and text presentation selectors are dropped, so a pasted ❤️ is the ❤ it shows.
   const typed = query.replace(/[\uFE0E\uFE0F]/g, '').trim();
-  const words = typed.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const words = typed
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
   if (!typed) return ICON_ORDER;
   // A symbol on its own finds the icon that draws it, and nothing else.
   if (!words.length) return (ICON_SYMBOLS[typed] ?? []).filter((k) => Object.hasOwn(ICONS, k));
   const whole = words.join(' ');
   // A word is also its singular ("arrows", "boxes"), so a plural finds what the word does.
-  const forms = words.map((w) => [w, ...(w.length > 3 && w.endsWith('s') ? [w.slice(0, -1)] : []), ...(w.length > 4 && w.endsWith('es') ? [w.slice(0, -2)] : [])]);
+  const forms = words.map((w) => [
+    w,
+    ...(w.length > 3 && w.endsWith('s') ? [w.slice(0, -1)] : []),
+    ...(w.length > 4 && w.endsWith('es') ? [w.slice(0, -2)] : [])
+  ]);
   const ranked: [string, number][] = [];
   for (const k of ICON_ORDER) {
-    const label = iconName(k).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const label = iconName(k)
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
     const named = [...k.split('-'), ...label];
     const meant = (ICON_WORDS[k] ?? '').split(' ');
     // Each word is ranked by its best match: a whole word of the name, then a whole word of the meaning, then the
     // start of a word in either; the icon ranks by its weakest word. "care" finds care before career.
     const rank = (f: string[]) =>
-      named.some((p) => f.includes(p)) ? 1 : meant.some((p) => f.includes(p)) ? 2 : named.some((p) => p.startsWith(f[0])) ? 3 : meant.some((p) => p.startsWith(f[0])) ? 4 : 0;
+      named.some((p) => f.includes(p))
+        ? 1
+        : meant.some((p) => f.includes(p))
+          ? 2
+          : named.some((p) => p.startsWith(f[0]))
+            ? 3
+            : meant.some((p) => p.startsWith(f[0]))
+              ? 4
+              : 0;
     const ranks = forms.map(rank);
     if (label.join(' ') === whole || k.replace(/-/g, ' ') === whole) ranked.push([k, 0]);
     else if (ranks.every(Boolean)) ranked.push([k, Math.max(...ranks)]);
@@ -499,7 +873,10 @@ export interface SvgIconOption {
  * The project's SVGs that can be icons, by name (two of one name told apart by their files'), leaving out any whose
  * file is gone or damaged: it would draw nothing.
  */
-export function svgIconOptions(assets: Readonly<Record<string, AssetRecord>>, missing: ReadonlyArray<Pick<MissingAssetFiles, 'assetId' | 'original' | 'damaged'>> = []): SvgIconOption[] {
+export function svgIconOptions(
+  assets: Readonly<Record<string, AssetRecord>>,
+  missing: ReadonlyArray<Pick<MissingAssetFiles, 'assetId' | 'original' | 'damaged'>> = []
+): SvgIconOption[] {
   const broken = new Set(missing.filter((m) => m.original || m.damaged.length).map((m) => m.assetId));
   const svgs = Object.values(assets).filter((a) => isSvgIconAsset(a) && !broken.has(a.id));
   const counts = new Map<string, number>();
@@ -507,7 +884,10 @@ export function svgIconOptions(assets: Readonly<Record<string, AssetRecord>>, mi
   return svgs
     .map((a) => {
       const name = a.name.trim() || a.file.split('/').pop()!;
-      return { value: assetIconValue(a.id), name: (counts.get(a.name.trim().toLowerCase()) ?? 0) > 1 ? `${name} (${a.file.split('/').pop()})` : name };
+      return {
+        value: assetIconValue(a.id),
+        name: (counts.get(a.name.trim().toLowerCase()) ?? 0) > 1 ? `${name} (${a.file.split('/').pop()})` : name
+      };
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.value.localeCompare(b.value));
 }

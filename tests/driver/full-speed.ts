@@ -68,7 +68,10 @@ export function keepAtFullSpeed(rootPid: number, platform: NodeJS.Platform = pro
   if (platform !== 'win32') return () => {};
   // Encoded, so no quoting of the command line can change it.
   const encoded = Buffer.from(fullSpeedScript(rootPid), 'utf16le').toString('base64');
-  const helper = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], { stdio: 'ignore', windowsHide: true });
+  const helper = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+    stdio: 'ignore',
+    windowsHide: true
+  });
   helper.on('error', () => undefined);
   helper.unref();
   return () => {

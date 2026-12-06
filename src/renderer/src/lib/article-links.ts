@@ -30,8 +30,11 @@ function keptLink(json: string, state: ProjectState): LinkValue | null {
   if (type === 'page') return Object.hasOwn(state.pages, target) ? (l as LinkValue) : null;
   if (type === 'entry') return findEntry(state, target) ? (l as LinkValue) : null;
   if (type === 'collection') return Object.hasOwn(state.collections ?? {}, target) ? (l as LinkValue) : null;
-  if (type === 'document') return Object.hasOwn(state.assets.assets, target) && isLinkedFileKind(state.assets.assets[target]?.kind) ? (l as LinkValue) : null;
-  return type === 'url' || type === 'email' || type === 'tel' || type === 'anchor' || type === 'feed' || type === 'storefront' ? (l as LinkValue) : null;
+  if (type === 'document')
+    return Object.hasOwn(state.assets.assets, target) && isLinkedFileKind(state.assets.assets[target]?.kind) ? (l as LinkValue) : null;
+  return type === 'url' || type === 'email' || type === 'tel' || type === 'anchor' || type === 'feed' || type === 'storefront'
+    ? (l as LinkValue)
+    : null;
 }
 
 /** How the writer reads a link it shows: a page or post of this project, or an address of anywhere else. */
@@ -53,9 +56,12 @@ export function articleLinks(state: ProjectState): ArticleRead {
       const link = linkFromTarget(t, state.pages, newTab, rel, {}, routes);
       if (link?.type === 'collection' && !Object.hasOwn(state.collections ?? {}, link.target)) return null;
       // A download only of a file the library has (#3876).
-      if (link?.type === 'document' && !(Object.hasOwn(state.assets.assets, link.target) && isLinkedFileKind(state.assets.assets[link.target].kind))) return null;
+      if (
+        link?.type === 'document' &&
+        !(Object.hasOwn(state.assets.assets, link.target) && isLinkedFileKind(state.assets.assets[link.target].kind))
+      )
+        return null;
       return link;
     }
   };
 }
-

@@ -40,7 +40,11 @@ const widthTag = () => (win.viewportSize().width >= 1400 ? '1440' : '1180');
 async function unionClip(selectors, pad) {
   const boxes = [];
   for (const sel of selectors) {
-    const b = await win.locator(sel).first().boundingBox().catch(() => null);
+    const b = await win
+      .locator(sel)
+      .first()
+      .boundingBox()
+      .catch(() => null);
     if (b) boxes.push(b);
   }
   if (!boxes.length) throw new Error(`nothing on screen for ${selectors.join(', ')}`);
@@ -61,9 +65,16 @@ async function shot(state, check, region, themes = BOTH) {
     await win.emulateMedia({ colorScheme: theme });
     if (region !== 'popover') await win.mouse.move(4, 600);
     // At rest: a focus ring left by the last key or click (a tab, the trigger focus came back to) is not the state shown.
-    if (region === 'toolbar' || region === 'dialog') await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement !== document.body && document.activeElement.blur());
+    if (region === 'toolbar' || region === 'dialog')
+      await win.evaluate(
+        () => document.activeElement instanceof HTMLElement && document.activeElement !== document.body && document.activeElement.blur()
+      );
     await pause(320);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const clip =
       region === 'window'
@@ -113,7 +124,10 @@ async function edit() {
   await win.evaluate(async (n) => {
     const snap = await window.builder.project.snapshot();
     const id = snap.state.site.pageOrder[1] ?? snap.state.site.pageOrder[0];
-    await window.builder.project.apply({ operations: [{ type: 'page.update', pageId: id, title: n % 2 ? 'Our studio' : 'About the studio' }] }, { label: 'Rename page' });
+    await window.builder.project.apply(
+      { operations: [{ type: 'page.update', pageId: id, title: n % 2 ? 'Our studio' : 'About the studio' }] },
+      { label: 'Rename page' }
+    );
   }, edits);
   await eventually(async () => {
     if ((await win.getByTestId('publish-button').innerText()).trim() !== 'Publish changes') throw new Error('not behind yet');
@@ -123,9 +137,13 @@ async function edit() {
 const held = () => app.evaluate(() => globalThis.__fakeNetlify.held);
 async function untilHeld(what) {
   await withTimeout(
-    eventually(async () => {
-      if (!(await held())) throw new Error('not at the upload yet');
-    }, BUILD_MS, 500),
+    eventually(
+      async () => {
+        if (!(await held())) throw new Error('not at the upload yet');
+      },
+      BUILD_MS,
+      500
+    ),
     BUILD_MS + 5000,
     what
   );
@@ -151,7 +169,16 @@ try {
 await app.evaluate(() => {
   const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
   if (!hook) throw new Error('an automated run has the hosting test hook');
-  const fake = (globalThis.__fakeNetlify = { hold: true, held: false, release: null, deploys: 0, domains: [], production: null, smoke: 'pass', refuse: false });
+  const fake = (globalThis.__fakeNetlify = {
+    hold: true,
+    held: false,
+    release: null,
+    deploys: 0,
+    domains: [],
+    production: null,
+    smoke: 'pass',
+    refuse: false
+  });
   const account = { id: 'acc-1', name: 'Harbour Lane' };
   const sites = [
     { id: 'site-1', name: 'harbour-lane', accountId: 'acc-1', kind: 'site', url: 'https://harbour-lane.netlify.app/' },
@@ -167,7 +194,12 @@ await app.evaluate(() => {
     },
     removeDomain: async (_t, _target, name) => void (fake.domains = fake.domains.filter((x) => x.name !== name)),
     addDomain: async (_t, _target, name) => {
-      const d = { name, status: 'waiting-dns', records: [{ type: 'CNAME', name, value: 'harbour-lane.netlify.app' }], needsManagedDns: false };
+      const d = {
+        name,
+        status: 'waiting-dns',
+        records: [{ type: 'CNAME', name, value: 'harbour-lane.netlify.app' }],
+        needsManagedDns: false
+      };
       fake.domains = [...fake.domains.filter((x) => x.name !== name), d];
       return d;
     },
@@ -175,13 +207,24 @@ await app.evaluate(() => {
     setEnv: async () => undefined,
     verifyToken: async () => ({ accounts: [account], user: 'Sam Example' }),
     listSites: async () => ({ accounts: [account], sites, user: 'Sam Example' }),
-    readProductionUrl: async (_t, { siteId }) => (siteId === 'site-1' && fake.production) || (sites.find((s) => s.id === siteId)?.url ?? null),
+    readProductionUrl: async (_t, { siteId }) =>
+      (siteId === 'site-1' && fake.production) || (sites.find((s) => s.id === siteId)?.url ?? null),
     deployServer: async () => ({ deployId: 'dep-server', url: 'https://harbour-lane.netlify.app/' }),
-    createSite: async (_t, { name }) => ({ id: `site-${sites.length + 1}`, name, accountId: 'acc-1', kind: 'site', url: `https://${name}.netlify.app/` }),
+    createSite: async (_t, { name }) => ({
+      id: `site-${sites.length + 1}`,
+      name,
+      accountId: 'acc-1',
+      kind: 'site',
+      url: `https://${name}.netlify.app/`
+    }),
     liveDeployment: async () => null,
     deployFiles: async (_t, { files, signal, onProgress }) => {
       onProgress?.(Math.ceil(files.length / 3), files.length);
-      if (fake.refuse) throw new hook.HostingError('failed', 'Netlify stopped the upload: the site’s storage is full. Free some space at Netlify, then publish again.');
+      if (fake.refuse)
+        throw new hook.HostingError(
+          'failed',
+          'Netlify stopped the upload: the site’s storage is full. Free some space at Netlify, then publish again.'
+        );
       if (fake.hold)
         await new Promise((resolve, reject) => {
           fake.held = true;
@@ -196,7 +239,10 @@ await app.evaluate(() => {
   // The check at the host: a live page, or a server error that every try gets.
   hook.smokeFetch(async () =>
     fake.smoke === 'pass'
-      ? new Response('<!doctype html><html><body><h1>Harbour Lane Studio</h1></body></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })
+      ? new Response('<!doctype html><html><body><h1>Harbour Lane Studio</h1></body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' }
+        })
       : new Response('Service unavailable', { status: 503, headers: { 'content-type': 'text/plain' } })
   );
 });
@@ -213,7 +259,10 @@ await eventually(async () => {
 }, 30000);
 await netlify.getByTestId('host-account-add').click();
 await pause(400);
-await win.locator('.modal [data-host="netlify"] .host-accounts-adding').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+await win
+  .locator('.modal [data-host="netlify"] .host-accounts-adding')
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await shot('account-adding', '.modal [data-host="netlify"] .host-accounts-adding', 'dialog');
 await netlify.locator('.host-accounts-adding').getByRole('button', { name: 'Cancel' }).click();
 await pause(300);
@@ -294,10 +343,15 @@ await pause(300);
 await edit();
 await nextPublish({ hold: false, smoke: 'fail', refuse: false });
 await win.getByTestId('publish-button').click();
-await eventually(async () => {
-  const at = await popover.getAttribute('data-outcome', { timeout: 1000 }).catch(() => null);
-  if (at !== 'smoke-failed') throw new Error(`no check result yet: outcome ${at}, popover ${await popover.innerText({ timeout: 1000 }).catch(() => 'not shown')}`);
-}, 180000, 500);
+await eventually(
+  async () => {
+    const at = await popover.getAttribute('data-outcome', { timeout: 1000 }).catch(() => null);
+    if (at !== 'smoke-failed')
+      throw new Error(`no check result yet: outcome ${at}, popover ${await popover.innerText({ timeout: 1000 }).catch(() => 'not shown')}`);
+  },
+  180000,
+  500
+);
 await pause(600);
 await shot('popover-check-failed', '[data-testid="publish-popover"][data-outcome="smoke-failed"]', 'popover');
 await size(NARROW);
@@ -325,9 +379,13 @@ await pause(300);
 await edit();
 await nextPublish({ hold: false, smoke: 'pass', refuse: true });
 await win.getByTestId('publish-button').click();
-await eventually(async () => {
-  if ((await popover.getAttribute('data-view').catch(() => null)) !== 'outcome') throw new Error('no outcome yet');
-}, 180000, 500);
+await eventually(
+  async () => {
+    if ((await popover.getAttribute('data-view').catch(() => null)) !== 'outcome') throw new Error('no outcome yet');
+  },
+  180000,
+  500
+);
 await pause(600);
 await shot('popover-failed', '[data-testid="publish-popover"][data-view="outcome"]', 'popover', LIGHT);
 await win.keyboard.press('Escape');
@@ -336,12 +394,20 @@ await pause(300);
 // ---- Opened again later, with the author's own domain waiting for DNS ----
 await nextPublish({ hold: false, smoke: 'pass', refuse: false });
 await app.evaluate(() => {
-  globalThis.__fakeNetlify.domains = [{ name: 'www.harbourlane.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.harbourlane.com', value: 'harbour-lane.netlify.app' }], needsManagedDns: false }];
+  globalThis.__fakeNetlify.domains = [
+    {
+      name: 'www.harbourlane.com',
+      status: 'waiting-dns',
+      records: [{ type: 'CNAME', name: 'www.harbourlane.com', value: 'harbour-lane.netlify.app' }],
+      needsManagedDns: false
+    }
+  ];
 });
 await openDialog();
 await dialog.getByTestId('publish-target').waitFor();
 await eventually(async () => {
-  if (!(await dialog.locator('[data-testid="publish-domain"][data-domain="www.harbourlane.com"]').count())) throw new Error('domain not listed yet');
+  if (!(await dialog.locator('[data-testid="publish-domain"][data-domain="www.harbourlane.com"]').count()))
+    throw new Error('domain not listed yet');
 }, 30000);
 await pause(400);
 await toTop();

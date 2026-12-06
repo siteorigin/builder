@@ -43,13 +43,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'seo-archive',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -67,8 +72,25 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
   const DESCRIPTION = 'Notes from the studio on firing, glazing and the kiln, with a new post whenever there is something worth sharing.';
   const withJournal = run(
     base,
-    { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', taxonomies: { categories: { label: 'Categories', terms: {} }, tags: { label: 'Tags', terms: { news: { label: 'Newsy', description: DESCRIPTION } } } } } as EditOperation,
-    { type: 'entry.create', collectionId: 'journal', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, terms: { tags: ['news'] } } as EditOperation
+    {
+      type: 'collection.create',
+      collectionId: 'journal',
+      name: 'Journal',
+      route: '/journal/',
+      taxonomies: {
+        categories: { label: 'Categories', terms: {} },
+        tags: { label: 'Tags', terms: { news: { label: 'Newsy', description: DESCRIPTION } } }
+      }
+    } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'journal',
+      entryId: 'en_kiln',
+      title: 'New kiln',
+      publishedAt: '2026-04-01',
+      draft: false,
+      terms: { tags: ['news'] }
+    } as EditOperation
   );
 
   beforeAll(async () => {
@@ -83,7 +105,10 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate(([s, t]) => (globalThis as unknown as { mount(s: unknown, t: unknown): void }).mount(s, t), [state, term] as const);
@@ -92,7 +117,11 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
   }
 
   it('never says "Nothing to fix" over a tag archive hidden from search engines', async () => {
-    const hidden = run(withJournal, { type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'tags', termId: 'news', noindex: true } } as EditOperation);
+    const hidden = run(withJournal, {
+      type: 'collection.update',
+      collectionId: 'journal',
+      termSearch: { taxonomyId: 'tags', termId: 'news', noindex: true }
+    } as EditOperation);
     // Listed and complete, it is clear; asked to be left out, it is not.
     expect(await (await open(withJournal)).locator('.seo-clear').count()).toBe(1);
     expect(await (await open(hidden)).locator('.seo-clear').count()).toBe(0);
@@ -102,7 +131,11 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
     const short = run(withJournal, { type: 'collection.update', collectionId: 'journal', description: 'Short.' } as EditOperation);
     const page = await open(short, null, 'archive:journal');
     await page.locator('.seo-findings .seo-finding-go', { hasText: 'Edit the description' }).first().click();
-    expect(await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)).toBe('seo-view-description');
+    expect(
+      await page.evaluate(
+        () => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id
+      )
+    ).toBe('seo-view-description');
   });
 
   it('notes collection order when entryOrder applies and newest first otherwise (#2835)', async () => {
@@ -116,8 +149,14 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
   });
 
   it('names the field and direction when the index sorts by a field (#3116)', async () => {
-    const sorted = run(withJournal, { type: 'entry.reorder', collectionId: 'journal', entryIds: ['en_kiln'] } as EditOperation, { type: 'collection.update', collectionId: 'journal', archiveSort: { field: 'title', direction: 'desc' } } as EditOperation);
+    const sorted = run(
+      withJournal,
+      { type: 'entry.reorder', collectionId: 'journal', entryIds: ['en_kiln'] } as EditOperation,
+      { type: 'collection.update', collectionId: 'journal', archiveSort: { field: 'title', direction: 'desc' } } as EditOperation
+    );
     expect(await (await open(sorted, null, 'archive:journal')).locator('.seo-note').innerText()).toContain('by “Title”, descending.');
-    expect(await (await open(sorted, { taxonomy: 'tags', id: 'news' }, KEY)).locator('.seo-note').innerText()).toContain('by “Title”, descending.');
+    expect(await (await open(sorted, { taxonomy: 'tags', id: 'news' }, KEY)).locator('.seo-note').innerText()).toContain(
+      'by “Title”, descending.'
+    );
   });
 });

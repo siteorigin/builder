@@ -15,8 +15,18 @@ import { addEntryList } from './fixtures/entry-list-design';
 
 describe('calendar dates', () => {
   it('reads only a real calendar day written YYYY-MM-DD', () => {
-    expect(['2026-11-14', '2024-02-29', '2000-02-29', '0004-02-29', '0099-03-02'].map(isCalendarDate)).toEqual([true, true, true, true, true]);
-    expect(['2026-02-30', '2026-04-31', '1900-02-29', '2026-13-01', '2026-1-01', '14 November', '', null, 20261114, '0000-01-01'].map(isCalendarDate)).toEqual([false, false, false, false, false, false, false, false, false, false]);
+    expect(['2026-11-14', '2024-02-29', '2000-02-29', '0004-02-29', '0099-03-02'].map(isCalendarDate)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true
+    ]);
+    expect(
+      ['2026-02-30', '2026-04-31', '1900-02-29', '2026-13-01', '2026-1-01', '14 November', '', null, 20261114, '0000-01-01'].map(
+        isCalendarDate
+      )
+    ).toEqual([false, false, false, false, false, false, false, false, false, false]);
   });
 
   it('never moves a stored day with this computer’s time zone, and dates a new post by its local day', () => {
@@ -27,7 +37,9 @@ describe('calendar dates', () => {
         expect(formatCalendarDate('2026-11-14', 'en-GB')).toBe('14 November 2026');
         expect(todayDate(new Date(2026, 10, 14, 23, 59))).toBe('2026-11-14');
         expect(todayDate(new Date(2026, 10, 14, 0, 1))).toBe('2026-11-14');
-        expect(todayDate(zone === 'America/Los_Angeles' ? new Date(2026, 11, 31, 23, 30) : new Date(2027, 0, 1, 0, 30))).toBe(zone === 'America/Los_Angeles' ? '2026-12-31' : '2027-01-01');
+        expect(todayDate(zone === 'America/Los_Angeles' ? new Date(2026, 11, 31, 23, 30) : new Date(2027, 0, 1, 0, 30))).toBe(
+          zone === 'America/Los_Angeles' ? '2026-12-31' : '2027-01-01'
+        );
       }
     } finally {
       process.env.TZ = tz;
@@ -55,7 +67,15 @@ describe('dates in the exported site', () => {
     const body = /export function isDate\(value\) \{([\s\S]*?)\n\}/.exec(UTIL_JS)![1];
     const isDate = new Function('value', body) as (v: unknown) => boolean;
     expect(['2026-11-14', '2024-02-29', '0004-02-29'].map(isDate)).toEqual([true, true, true]);
-    expect(['2026-02-30', '1900-02-29', '2026-13-01', '14 November', '', null, '0000-01-01'].map(isDate)).toEqual([false, false, false, false, false, false, false]);
+    expect(['2026-02-30', '1900-02-29', '2026-13-01', '14 November', '', null, '0000-01-01'].map(isDate)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]);
     const s = createStarterState('blank', 'Studio', false);
     const list = addEntryList(s);
     const component = generateProject(s).get(defFile(s.components[list]))!;
@@ -75,12 +95,20 @@ describe('dates in the exported site', () => {
       description: '',
       category: 'custom',
       tags: [],
-      properties: { when: { type: 'string', label: 'When', default: '2026-11-14' }, label: { type: 'string', label: 'Label', default: '14 November' } },
+      properties: {
+        when: { type: 'string', label: 'When', default: '2026-11-14' },
+        label: { type: 'string', label: 'Label', default: '14 November' }
+      },
       parts: { root: { nodeId: 'root', label: 'Root' } },
-      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'text', tag: 'p', text: { $prop: 'label' }, datetime: { $prop: 'when' } } } }
+      tree: {
+        rootIds: ['root'],
+        nodes: { root: { id: 'root', kind: 'text', tag: 'p', text: { $prop: 'label' }, datetime: { $prop: 'when' } } }
+      }
     };
     s.components[def.id] = def;
-    const r = applyOperations(s, [{ type: 'node.setBinding', owner: { kind: 'component', id: def.id }, nodeId: 'root', field: 'datetime', binding: null }]).state;
+    const r = applyOperations(s, [
+      { type: 'node.setBinding', owner: { kind: 'component', id: def.id }, nodeId: 'root', field: 'datetime', binding: null }
+    ]).state;
     expect((r.components[def.id].tree!.nodes.root as { datetime?: unknown }).datetime).toBe('2026-11-14');
     // A shared header whose links fill themselves is no menu to add a page to.
     const headerNode = Object.values(s.site.shell.header.nodes).find((n) => n.kind === 'instance') as InstanceNode;

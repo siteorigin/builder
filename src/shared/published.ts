@@ -29,13 +29,16 @@ function recordedAt(map: Record<string, string> | undefined, address: string): s
 }
 
 /** The page an export last delivered at `address`, or undefined for an address no export has had, or had for an entry. */
-export const publishedPageAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined => recordedAt(state.published?.pages, address);
+export const publishedPageAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined =>
+  recordedAt(state.published?.pages, address);
 
 /** The entry an export last delivered its own page at `address` for, or undefined. */
-export const publishedEntryAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined => recordedAt(state.published?.entries, address);
+export const publishedEntryAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined =>
+  recordedAt(state.published?.entries, address);
 
 /** The collection an export last delivered one of its archive pages at `address` for, or undefined (#3093). */
-export const publishedArchiveAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined => recordedAt(state.published?.archives, address);
+export const publishedArchiveAt = (state: Pick<ProjectState, 'published'>, address: string): string | undefined =>
+  recordedAt(state.published?.archives, address);
 
 /** What an export last delivered at `address`, or undefined for an address no export has had. */
 export function publishedOwnerAt(state: Pick<ProjectState, 'published'>, address: string): AddressOwner | undefined {
@@ -69,7 +72,11 @@ function keptFor(state: Pick<ProjectState, 'published'> & LiveSite, address: str
  * when it is kept for that, else what an export last delivered there, else the page that was live there before it was
  * imported (wasLiveFor). Undefined for an address none of them had.
  */
-export function keptOwnerAt(state: Pick<ProjectState, 'published'> & LiveSite, address: string, prefer?: AddressOwner): AddressOwner | undefined {
+export function keptOwnerAt(
+  state: Pick<ProjectState, 'published'> & LiveSite,
+  address: string,
+  prefer?: AddressOwner
+): AddressOwner | undefined {
   if (prefer && keptFor(state, address, prefer)) return prefer;
   const recorded = publishedOwnerAt(state, address);
   if (recorded || !state.pages) return recorded;
@@ -88,7 +95,8 @@ export function wasPublishedFor(state: Pick<ProjectState, 'published'> & LiveSit
   return !state.site || !isDroppedAddress({ site: state.site }, address, { pageId });
 }
 
-const sameOwner = (a: { pageId?: unknown; entryId?: unknown }, b: AddressOwner) => ('pageId' in b ? a.pageId === b.pageId : a.entryId === b.entryId);
+const sameOwner = (a: { pageId?: unknown; entryId?: unknown }, b: AddressOwner) =>
+  'pageId' in b ? a.pageId === b.pageId : a.entryId === b.entryId;
 
 /** Whether the author stopped keeping `address` working for `owner`, a page or an entry (SiteDoc.droppedAddresses). */
 export function isDroppedAddress(state: { site: { droppedAddresses?: unknown } }, address: string, owner: AddressOwner): boolean {
@@ -101,7 +109,11 @@ export function isDroppedAddress(state: { site: { droppedAddresses?: unknown } }
  * The site's dropped addresses once the author stops keeping `address` working for `owner`, when an export delivered
  * it for that page or entry (any other address was never kept for it here); undefined when that changes nothing.
  */
-export function withDroppedAddress(state: Pick<ProjectState, 'site' | 'published'> & LiveSite, address: string, owner: AddressOwner | undefined): NonNullable<ProjectState['site']['droppedAddresses']> | undefined {
+export function withDroppedAddress(
+  state: Pick<ProjectState, 'site' | 'published'> & LiveSite,
+  address: string,
+  owner: AddressOwner | undefined
+): NonNullable<ProjectState['site']['droppedAddresses']> | undefined {
   if (owner === undefined || isDroppedAddress(state, address, owner)) return undefined;
   // One an imported page was live at before any export is kept for it the same way (wasLiveFor).
   if (!keptFor(state, address, owner)) return undefined;
@@ -132,7 +144,9 @@ export function addressesLeft(state: LeftSite, entryRoutes?: ReadonlyMap<string,
   const stored: unknown = state.site.redirects;
   const kept = new Set(Array.isArray(stored) ? stored.flatMap((r) => (typeof r?.from === 'string' ? [r.from.toLowerCase()] : [])) : []);
   const held = new Map<string, { id: string; draft: boolean }>();
-  for (const p of Object.values(state.pages)) if (typeof p?.route === 'string') held.set(p.route.toLowerCase(), { id: p.id, draft: p.draft === true && p.id !== state.site.homePageId });
+  for (const p of Object.values(state.pages))
+    if (typeof p?.route === 'string')
+      held.set(p.route.toLowerCase(), { id: p.id, draft: p.draft === true && p.id !== state.site.homePageId });
   const open = (from: string) => from !== '/' && !validateRoute(from) && !kept.has(from);
   const out: SiteRedirect[] = [];
   if (hasPages)
@@ -191,7 +205,12 @@ export function withPublished(
   for (const e of entries) record(byEntry, e.route, e.id);
   for (const a of archives) record(byArchive, a.route, a.collectionId);
   if (!changed) return undefined;
-  const sorted = (m: Record<string, string>) => Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]]));
+  const sorted = (m: Record<string, string>) =>
+    Object.fromEntries(
+      Object.keys(m)
+        .sort()
+        .map((k) => [k, m[k]])
+    );
   return { pages: sorted(pages), entries: sorted(byEntry), ...(Object.keys(byArchive).length ? { archives: sorted(byArchive) } : {}) };
 }
 
@@ -200,19 +219,25 @@ export function publishedDocProblem(doc: unknown): string | null {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'is not a record of exported addresses';
   const pages = (doc as { pages?: unknown }).pages;
   if (!pages || typeof pages !== 'object' || Array.isArray(pages)) return 'has no list of exported page addresses';
-  for (const [address, id] of Object.entries(pages)) if (!address.startsWith('/') || typeof id !== 'string') return `has an entry for ${JSON.stringify(address)} that is not an address and a page ID`;
+  for (const [address, id] of Object.entries(pages))
+    if (!address.startsWith('/') || typeof id !== 'string')
+      return `has an entry for ${JSON.stringify(address)} that is not an address and a page ID`;
   const entries = (doc as { entries?: unknown }).entries;
   if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return 'has no list of exported post addresses';
   for (const [address, id] of Object.entries(entries)) {
-    if (!address.startsWith('/') || typeof id !== 'string') return `has an entry for ${JSON.stringify(address)} that is not an address and an entry ID`;
+    if (!address.startsWith('/') || typeof id !== 'string')
+      return `has an entry for ${JSON.stringify(address)} that is not an address and an entry ID`;
     if (Object.hasOwn(pages, address)) return `records ${JSON.stringify(address)} as both a page’s address and a post’s`;
   }
   const archives = (doc as { archives?: unknown }).archives;
   if (archives === undefined) return null;
-  if (!archives || typeof archives !== 'object' || Array.isArray(archives)) return 'has a list of exported archive addresses that is not one';
+  if (!archives || typeof archives !== 'object' || Array.isArray(archives))
+    return 'has a list of exported archive addresses that is not one';
   for (const [address, id] of Object.entries(archives)) {
-    if (!address.startsWith('/') || typeof id !== 'string') return `has an entry for ${JSON.stringify(address)} that is not an address and a collection ID`;
-    if (Object.hasOwn(pages, address) || Object.hasOwn(entries, address)) return `records ${JSON.stringify(address)} as both an archive page’s address and a page’s or post’s`;
+    if (!address.startsWith('/') || typeof id !== 'string')
+      return `has an entry for ${JSON.stringify(address)} that is not an address and a collection ID`;
+    if (Object.hasOwn(pages, address) || Object.hasOwn(entries, address))
+      return `records ${JSON.stringify(address)} as both an archive page’s address and a page’s or post’s`;
   }
   return null;
 }

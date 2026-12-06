@@ -2,17 +2,52 @@
   /* The Notes & tasks button (#770, #2890), in the toolbar right of Redo: an icon button like Undo and Redo, with the
      open total beside its glyph while the bar has room, a dot in its corner when it has not, and drawn pressed while
      its popover is open (Toolbar.css). Never the accent: Publish is the bar's one filled button. */
-  .toolbar .notes-btn { position: relative; }
-  .toolbar .notes-btn.counted { display: inline-flex; align-items: center; width: auto; min-width: 28px; gap: 4px; padding: 0 8px 0 6px; }
-  .notes-btn .notes-count-total { font-size: 12px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text-2); }
-  .notes-btn:is(:hover, [aria-expanded='true']) .notes-count-total { color: var(--text); }
-  .notes-btn .notes-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-2); box-shadow: 0 0 0 1.5px var(--panel); }
+  .toolbar .notes-btn {
+    position: relative;
+  }
+  .toolbar .notes-btn.counted {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    min-width: 28px;
+    gap: 4px;
+    padding: 0 8px 0 6px;
+  }
+  .notes-btn .notes-count-total {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .notes-btn:is(:hover, [aria-expanded='true']) .notes-count-total {
+    color: var(--text);
+  }
+  .notes-btn .notes-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-2);
+    box-shadow: 0 0 0 1.5px var(--panel);
+  }
 
   /* The popover is a small app of its own, built from the editor's own two materials: the panel ground (--panel) it
      sits on, and raised cards (--raised) for what is worked in, as the Pages panel's Get started card sits on its
      panel. A window of a steady size hung from its button: its identity at the top, the composer, the lanes as cards,
      and a status line. */
-  .share-popover.notes-popover { width: 420px; max-height: none; padding: 0; overflow: hidden; background: var(--panel); border-radius: var(--r-lg); box-shadow: var(--shadow-md); transform-origin: top right; }
+  .share-popover.notes-popover {
+    width: 420px;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    background: var(--panel);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-md);
+    transform-origin: top right;
+  }
   .notes-popover {
     --nt-ai: color-mix(in srgb, var(--accent-fill) 6%, var(--raised));
     --nt-ai-edge: color-mix(in srgb, var(--accent-fill) 30%, transparent);
@@ -20,185 +55,838 @@
 
   /* Identity: the app's tile, its name over the project's and where the list stands, the views, Close; in Tasks a
      hairline along the foot fills as the list is done. */
-  .notes-popover .notes-head { flex: none; position: relative; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 8px 0 12px; }
-  .notes-popover .notes-app-tile { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), var(--shadow-sm); }
-  .notes-popover .notes-app-tile > svg { width: 17px; height: 17px; }
-  .notes-popover .notes-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .notes-popover .notes-title h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 18px; white-space: nowrap; }
-  .notes-popover .notes-subtitle { min-width: 0; margin: 0; overflow: hidden; font-size: 12px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; color: var(--text-2); }
-  .notes-popover .notes-head .segmented { flex: none; align-self: center; }
-  .notes-popover .notes-head .segmented button { gap: 5px; padding: 0 9px; }
-  .notes-popover .notes-tab-count { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); }
-  .notes-popover .notes-head [aria-selected='true'] .notes-tab-count { color: var(--text); }
-  .notes-popover .notes-progress { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 1px; background: var(--border); overflow: hidden; }
-  .notes-popover .notes-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-fill); transition: width 240ms ease; }
-  @media (prefers-reduced-motion: reduce) { .notes-popover .notes-progress > span { transition: none; } }
+  .notes-popover .notes-head {
+    flex: none;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 56px;
+    padding: 0 8px 0 12px;
+  }
+  .notes-popover .notes-app-tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      var(--shadow-sm);
+  }
+  .notes-popover .notes-app-tile > svg {
+    width: 17px;
+    height: 17px;
+  }
+  .notes-popover .notes-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .notes-popover .notes-title h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+  .notes-popover .notes-subtitle {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text-2);
+  }
+  .notes-popover .notes-head .segmented {
+    flex: none;
+    align-self: center;
+  }
+  .notes-popover .notes-head .segmented button {
+    gap: 5px;
+    padding: 0 9px;
+  }
+  .notes-popover .notes-tab-count {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .notes-popover .notes-head [aria-selected='true'] .notes-tab-count {
+    color: var(--text);
+  }
+  .notes-popover .notes-progress {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .notes-popover .notes-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent-fill);
+    transition: width 240ms ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .notes-popover .notes-progress > span {
+      transition: none;
+    }
+  }
 
-  .notes-popover :is(.tasks-view, .notes-view) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  .notes-popover .notes-locked { margin: 0 14px 10px; font-size: 12px; }
+  .notes-popover :is(.tasks-view, .notes-view) {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .notes-popover .notes-locked {
+    margin: 0 14px 10px;
+    font-size: 12px;
+  }
 
   /* The two composers are one shape (#2962), and the AI chat's (Chat.css .composer): the brightest card in the window,
      a field a line high that grows with its text up to five lines, and under it, inside the card, a foot of a steady
      height so nothing moves as the first key lands: where the thing goes on the left (the note's place; the task's
      link and its lane); on the right the keys that add while it is empty, then its count near the limit and its button
      where Send is in the chat. Anywhere in the card that is not a control puts the caret in the field. */
-  .notes-popover .notes-composer { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 12px; }
-  .notes-popover .notes-composer-box { display: flex; flex-direction: column; border: 1px solid var(--border-control); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-sm); cursor: text; transition: border-color 120ms; }
-  .notes-popover .notes-composer-box:hover:not(:has(button:hover, .textarea:is(:focus, :disabled, :read-only))) { border-color: var(--text-3); }
-  .notes-popover .notes-composer-box > .textarea { display: block; width: 100%; min-height: 38px; max-height: 128px; padding: 10px 12px 2px; border: 0; border-radius: inherit; background: transparent; box-shadow: none; outline: none; resize: none; font-size: 14px; line-height: 21px; scrollbar-width: thin; }
+  .notes-popover .notes-composer {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 12px 12px;
+  }
+  .notes-popover .notes-composer-box {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    cursor: text;
+    transition: border-color 120ms;
+  }
+  .notes-popover .notes-composer-box:hover:not(:has(button:hover, .textarea:is(:focus, :disabled, :read-only))) {
+    border-color: var(--text-3);
+  }
+  .notes-popover .notes-composer-box > .textarea {
+    display: block;
+    width: 100%;
+    min-height: 38px;
+    max-height: 128px;
+    padding: 10px 12px 2px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    resize: none;
+    font-size: 14px;
+    line-height: 21px;
+    scrollbar-width: thin;
+  }
   /* Focus is the chat composer's ring, hugging the card; past the limit, the same ring in red, and red alone. */
-  .notes-popover .notes-composer-box:has(> .textarea:focus) { border-color: var(--focus); outline: 1px solid var(--focus); outline-offset: 0; }
-  .notes-popover .notes-composer-box:has(> .textarea[aria-invalid='true']) { border-color: var(--red); }
-  .notes-popover .notes-composer-box:has(> .textarea[aria-invalid='true']:focus) { outline-color: var(--red); }
-  .notes-popover .notes-composer-box:has(> .textarea:disabled) { background: var(--disabled-fill); border-color: var(--border-strong); box-shadow: none; cursor: default; }
-  .notes-popover .notes-composer-foot { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px 0 7px; font-size: 12px; cursor: default; }
-  .notes-popover .notes-composer-foot > .notes-composer-count { margin-left: auto; padding: 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-2); }
-  .notes-popover .notes-composer-count.over { color: var(--red); font-weight: 600; }
-  .notes-popover .notes-composer-submit { flex: none; height: 26px; margin-left: auto; padding: 0 12px; }
-  .notes-popover .notes-composer-count + .sr-only + .notes-composer-submit { margin-left: 0; }
-  .notes-popover .notes-where { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 5px; color: var(--text-2); }
-  .notes-popover .notes-where > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .notes-popover .notes-where b { font-weight: 500; color: var(--text); }
-  .notes-popover .notes-where > svg { flex: none; width: 13px; height: 13px; }
+  .notes-popover .notes-composer-box:has(> .textarea:focus) {
+    border-color: var(--focus);
+    outline: 1px solid var(--focus);
+    outline-offset: 0;
+  }
+  .notes-popover .notes-composer-box:has(> .textarea[aria-invalid='true']) {
+    border-color: var(--red);
+  }
+  .notes-popover .notes-composer-box:has(> .textarea[aria-invalid='true']:focus) {
+    outline-color: var(--red);
+  }
+  .notes-popover .notes-composer-box:has(> .textarea:disabled) {
+    background: var(--disabled-fill);
+    border-color: var(--border-strong);
+    box-shadow: none;
+    cursor: default;
+  }
+  .notes-popover .notes-composer-foot {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 36px;
+    padding: 0 6px 0 7px;
+    font-size: 12px;
+    cursor: default;
+  }
+  .notes-popover .notes-composer-foot > .notes-composer-count {
+    margin-left: auto;
+    padding: 0 6px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .notes-popover .notes-composer-count.over {
+    color: var(--red);
+    font-weight: 600;
+  }
+  .notes-popover .notes-composer-submit {
+    flex: none;
+    height: 26px;
+    margin-left: auto;
+    padding: 0 12px;
+  }
+  .notes-popover .notes-composer-count + .sr-only + .notes-composer-submit {
+    margin-left: 0;
+  }
+  .notes-popover .notes-where {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 5px;
+    color: var(--text-2);
+  }
+  .notes-popover .notes-where > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .notes-popover .notes-where b {
+    font-weight: 500;
+    color: var(--text);
+  }
+  .notes-popover .notes-where > svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
 
   /* Keys, said quietly where they act: the composer's foot at rest, and the status line. */
-  .notes-popover .notes-keys { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: auto; padding-right: 4px; font-size: 11px; white-space: nowrap; color: var(--text-3); }
-  .notes-popover .notes-keys .kbd { min-width: 18px; height: 18px; padding: 0 4px; border-color: var(--border); background: var(--panel); font-size: 10.5px; font-weight: 600; line-height: 16px; text-align: center; color: var(--text-2); }
-  .notes-popover .notes-keys .kbd.gap { margin-left: 8px; }
+  .notes-popover .notes-keys {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
+    padding-right: 4px;
+    font-size: 11px;
+    white-space: nowrap;
+    color: var(--text-3);
+  }
+  .notes-popover .notes-keys .kbd {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-color: var(--border);
+    background: var(--panel);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+    color: var(--text-2);
+  }
+  .notes-popover .notes-keys .kbd.gap {
+    margin-left: 8px;
+  }
 
   /* A composer's chips, the chat's target chips in miniature: quiet words with an icon until chosen, then a tinted
      chip that says what it holds (the link, with × to drop it; For AI, on, in the AI's colour and ring). */
-  .notes-popover .composer-chip { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; }
-  .notes-popover .composer-chip:is(:hover, [aria-expanded='true']) { background: var(--hover); color: var(--text); }
-  .notes-popover .composer-chip > svg { flex: none; width: 13px; height: 13px; }
-  .notes-popover .composer-chip[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--nt-ai-edge); }
-  .notes-popover .composer-chip[aria-pressed='true']:hover { background: color-mix(in srgb, var(--accent-text) 16%, transparent); color: var(--accent-text); }
-  .notes-popover .composer-chip.set { flex: 0 1 auto; min-width: 0; gap: 0; padding: 0; margin-right: 4px; background: var(--active); color: var(--text); cursor: default; }
-  .notes-popover :is(.composer-chip-main, .composer-chip-x) { display: inline-flex; align-items: center; gap: 5px; height: 26px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-sm); }
-  .notes-popover .composer-chip-main { min-width: 0; max-width: 170px; padding: 0 3px 0 7px; }
-  .notes-popover .composer-chip-main > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .notes-popover .composer-chip-main > svg { color: var(--accent-text); }
-  .notes-popover .composer-chip-x { flex: none; justify-content: center; width: 24px; color: var(--text-2); }
-  .notes-popover :is(.composer-chip-main, .composer-chip-x):is(:hover, [aria-expanded='true']) { box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text); }
-  .notes-popover :is(.composer-chip-main, .composer-chip-x) > svg { flex: none; width: 13px; height: 13px; }
-  .notes-popover .notes-composer :focus-visible { outline-offset: -2px; }
+  .notes-popover .composer-chip {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .notes-popover .composer-chip:is(:hover, [aria-expanded='true']) {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .notes-popover .composer-chip > svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+  .notes-popover .composer-chip[aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    box-shadow: inset 0 0 0 1px var(--nt-ai-edge);
+  }
+  .notes-popover .composer-chip[aria-pressed='true']:hover {
+    background: color-mix(in srgb, var(--accent-text) 16%, transparent);
+    color: var(--accent-text);
+  }
+  .notes-popover .composer-chip.set {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 0;
+    padding: 0;
+    margin-right: 4px;
+    background: var(--active);
+    color: var(--text);
+    cursor: default;
+  }
+  .notes-popover :is(.composer-chip-main, .composer-chip-x) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    border-radius: var(--r-sm);
+  }
+  .notes-popover .composer-chip-main {
+    min-width: 0;
+    max-width: 170px;
+    padding: 0 3px 0 7px;
+  }
+  .notes-popover .composer-chip-main > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .notes-popover .composer-chip-main > svg {
+    color: var(--accent-text);
+  }
+  .notes-popover .composer-chip-x {
+    flex: none;
+    justify-content: center;
+    width: 24px;
+    color: var(--text-2);
+  }
+  .notes-popover :is(.composer-chip-main, .composer-chip-x):is(:hover, [aria-expanded='true']) {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--text);
+  }
+  .notes-popover :is(.composer-chip-main, .composer-chip-x) > svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+  }
+  .notes-popover .notes-composer :focus-visible {
+    outline-offset: -2px;
+  }
 
   /* The list: the one part that scrolls, its cards on the ground with the composer's gutters. */
-  .notes-popover :is(.notes-scroll, .tasks-scroll) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding: 0 2px 14px 12px; scrollbar-gutter: stable; scroll-padding-block: 12px; overscroll-behavior: contain; }
+  .notes-popover :is(.notes-scroll, .tasks-scroll) {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    padding: 0 2px 14px 12px;
+    scrollbar-gutter: stable;
+    scroll-padding-block: 12px;
+    overscroll-behavior: contain;
+  }
   /* A slim bar in a gutter that is always kept, so a card's edge stays on the composer's whether the list scrolls or not. */
-  .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar { width: 10px; }
-  .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar-track { background: transparent; }
+  .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar {
+    width: 10px;
+  }
+  .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar-track {
+    background: transparent;
+  }
   /* A 6px thumb that floats 2px off the window's edge, in ink rather than the edge's own colour. */
-  .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 5px; background: color-mix(in srgb, var(--text-3) 75%, transparent) padding-box; }
-  .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar-thumb:hover { background-color: var(--text-2); }
+  .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--text-3) 75%, transparent) padding-box;
+  }
+  .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar-thumb:hover {
+    background-color: var(--text-2);
+  }
 
   /* A lane is a card: the house raised surface with its hairline and small shadow, its head inside it in sentence case
      with its count after it, the rows under. Every head's words start where the rows' boxes do; a lane's mark hangs in
      the gutter the queue's numbers use. */
-  .notes-popover .lane-card { flex: none; margin: 0; padding: 2px 4px 4px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-sm); list-style: none; }
-  .notes-popover .notes-lane-head { position: relative; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 24px; }
-  .notes-popover .notes-lane-head h3 { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
-  .notes-popover .notes-lane-head > svg { position: absolute; left: 6px; top: 9px; width: 14px; height: 14px; color: var(--accent-text); }
-  .notes-popover .notes-lane-count { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-3); }
+  .notes-popover .lane-card {
+    flex: none;
+    margin: 0;
+    padding: 2px 4px 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    list-style: none;
+  }
+  .notes-popover .notes-lane-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 8px 0 24px;
+  }
+  .notes-popover .notes-lane-head h3 {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text);
+  }
+  .notes-popover .notes-lane-head > svg {
+    position: absolute;
+    left: 6px;
+    top: 9px;
+    width: 14px;
+    height: 14px;
+    color: var(--accent-text);
+  }
+  .notes-popover .notes-lane-count {
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+  }
 
   /* Folds (Done, Resolved): a line on the ground, not a card, that opens onto a card of what was finished. */
-  .notes-popover .notes-fold { position: relative; flex: none; }
-  .notes-popover .notes-fold > summary { position: relative; display: flex; align-items: center; gap: 6px; width: fit-content; height: 30px; padding: 0 8px 0 29px; list-style: none; cursor: pointer; border-radius: var(--r-sm); font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-  .notes-popover .notes-fold > summary::-webkit-details-marker { display: none; }
-  .notes-popover .notes-fold > summary:hover { color: var(--text); }
-  .notes-popover .notes-fold-mark { position: absolute; left: 10px; top: 8px; width: 14px; height: 14px; transition: transform 120ms; }
-  .notes-popover .notes-fold[open] > summary > .notes-fold-mark { transform: rotate(90deg); }
-  .notes-popover .notes-view:not(:has(.authored)) .notes-fold > summary { padding-left: 19px; }
-  .notes-popover .notes-view:not(:has(.authored)) .notes-fold-mark { left: 1px; }
-  .notes-popover .notes-view:has(.authored) .notes-fold > summary { padding-left: 41px; }
-  .notes-popover .notes-view:has(.authored) .notes-fold-mark { left: 23px; }
-  .notes-popover .notes-fold > .lane-card { margin-top: 4px; padding-top: 4px; }
-  @media (prefers-reduced-motion: reduce) { .notes-popover .notes-fold-mark { transition: none; } }
+  .notes-popover .notes-fold {
+    position: relative;
+    flex: none;
+  }
+  .notes-popover .notes-fold > summary {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    height: 30px;
+    padding: 0 8px 0 29px;
+    list-style: none;
+    cursor: pointer;
+    border-radius: var(--r-sm);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .notes-popover .notes-fold > summary::-webkit-details-marker {
+    display: none;
+  }
+  .notes-popover .notes-fold > summary:hover {
+    color: var(--text);
+  }
+  .notes-popover .notes-fold-mark {
+    position: absolute;
+    left: 10px;
+    top: 8px;
+    width: 14px;
+    height: 14px;
+    transition: transform 120ms;
+  }
+  .notes-popover .notes-fold[open] > summary > .notes-fold-mark {
+    transform: rotate(90deg);
+  }
+  .notes-popover .notes-view:not(:has(.authored)) .notes-fold > summary {
+    padding-left: 19px;
+  }
+  .notes-popover .notes-view:not(:has(.authored)) .notes-fold-mark {
+    left: 1px;
+  }
+  .notes-popover .notes-view:has(.authored) .notes-fold > summary {
+    padding-left: 41px;
+  }
+  .notes-popover .notes-view:has(.authored) .notes-fold-mark {
+    left: 23px;
+  }
+  .notes-popover .notes-fold > .lane-card {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .notes-popover .notes-fold-mark {
+      transition: none;
+    }
+  }
 
   /* Empty states: a tile with the view's glyph, what the view is for in a line, and something to press where there
      is something to start with. Centred in the window's steady list area. */
-  .notes-popover :is(.notes-scroll, .tasks-scroll):has(> .notes-empty:only-child) { justify-content: center; }
-  .notes-popover .notes-empty { flex: none; display: flex; flex-direction: column; align-items: center; padding: 8px 28px 24px; text-align: center; }
-  .notes-popover .notes-empty-tile { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-sm); color: var(--accent-text); }
-  .notes-popover .notes-empty-tile > svg { width: 22px; height: 22px; }
-  .notes-popover .notes-empty-tile.done { color: var(--green); }
-  .notes-popover .notes-empty p { max-width: 290px; margin: 0; font-size: 12.5px; line-height: 18px; color: var(--text-2); text-wrap: balance; }
-  .notes-popover .notes-empty .notes-empty-title { margin-bottom: 4px; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); }
-  .notes-popover .notes-empty.all-done { padding: 18px 28px 8px; }
-  .notes-popover .notes-empty.all-done .notes-empty-tile { width: 40px; height: 40px; margin-bottom: 8px; }
-  .notes-popover .notes-empty.all-done .notes-empty-tile > svg { width: 20px; height: 20px; }
-  .notes-popover .notes-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 340px; margin-top: 16px; }
-  .notes-popover .notes-starter { height: 28px; padding: 0 12px; border: 1px solid var(--border-control); border-radius: 99px; background: var(--raised); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; transition: border-color 120ms, background 120ms; }
-  .notes-popover .notes-starter:hover { border-color: var(--text-3); background: var(--hover); }
+  .notes-popover :is(.notes-scroll, .tasks-scroll):has(> .notes-empty:only-child) {
+    justify-content: center;
+  }
+  .notes-popover .notes-empty {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 28px 24px;
+    text-align: center;
+  }
+  .notes-popover .notes-empty-tile {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin-bottom: 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    color: var(--accent-text);
+  }
+  .notes-popover .notes-empty-tile > svg {
+    width: 22px;
+    height: 22px;
+  }
+  .notes-popover .notes-empty-tile.done {
+    color: var(--green);
+  }
+  .notes-popover .notes-empty p {
+    max-width: 290px;
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--text-2);
+    text-wrap: balance;
+  }
+  .notes-popover .notes-empty .notes-empty-title {
+    margin-bottom: 4px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .notes-popover .notes-empty.all-done {
+    padding: 18px 28px 8px;
+  }
+  .notes-popover .notes-empty.all-done .notes-empty-tile {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 8px;
+  }
+  .notes-popover .notes-empty.all-done .notes-empty-tile > svg {
+    width: 20px;
+    height: 20px;
+  }
+  .notes-popover .notes-starters {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    max-width: 340px;
+    margin-top: 16px;
+  }
+  .notes-popover .notes-starter {
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid var(--border-control);
+    border-radius: 99px;
+    background: var(--raised);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition:
+      border-color 120ms,
+      background 120ms;
+  }
+  .notes-popover .notes-starter:hover {
+    border-color: var(--text-3);
+    background: var(--hover);
+  }
 
   /* One row for a note and a task (#2962): what leads it (a task's box, a note's author), the text beside it with a
      muted line under it, and the actions in a column of their own at the right end, shown when the row is pointed at
      or reached by the keyboard. The column is there at rest too, so pointing at a row never covers or rewraps it. */
-  .notes-popover :where(.notes-list, .task-list) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-  .notes-popover .list-row { display: grid; align-items: start; column-gap: 4px; min-height: 32px; padding: 3px 4px 3px 0; border-radius: 7px; }
-  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) { background: var(--hover); --disabled-ink: var(--disabled-ink-tinted); }
-  .notes-popover .list-row .row-actions { display: flex; justify-content: flex-end; gap: 2px; padding-top: 1px; }
-  .notes-popover .list-row .row-actions > * { opacity: 0; }
-  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions > * { opacity: 1; }
-  @media (hover: none) { .notes-popover .list-row .row-actions > * { opacity: 1; } }
+  .notes-popover :where(.notes-list, .task-list) {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .notes-popover .list-row {
+    display: grid;
+    align-items: start;
+    column-gap: 4px;
+    min-height: 32px;
+    padding: 3px 4px 3px 0;
+    border-radius: 7px;
+  }
+  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) {
+    background: var(--hover);
+    --disabled-ink: var(--disabled-ink-tinted);
+  }
+  .notes-popover .list-row .row-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 2px;
+    padding-top: 1px;
+  }
+  .notes-popover .list-row .row-actions > * {
+    opacity: 0;
+  }
+  .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) .row-actions > * {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .notes-popover .list-row .row-actions > * {
+      opacity: 1;
+    }
+  }
 
   /* A note: its author's initial in a disc (the host's own in the accent), the note, where it is and when; Resolve
      always at the row's end, as a task's box is always there. */
   /* A note's words start where the card's head does; a face hangs in that gutter once there is more than one author. */
-  .notes-popover .notes-row.list-row { grid-template-columns: 8px minmax(0, 1fr) auto; padding: 5px 4px 5px 0; }
-  .notes-popover .notes-row.authored.list-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
-  .notes-popover .notes-card .notes-lane-head { padding-left: 14px; }
-  .notes-popover .notes-card:has(.authored) .notes-lane-head { padding-left: 36px; }
-  .notes-popover .notes-row > .notes-jump { grid-column: 2; }
-  .notes-popover .notes-row > .row-actions { grid-column: 3; min-width: 24px; }
+  .notes-popover .notes-row.list-row {
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    padding: 5px 4px 5px 0;
+  }
+  .notes-popover .notes-row.authored.list-row {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+  }
+  .notes-popover .notes-card .notes-lane-head {
+    padding-left: 14px;
+  }
+  .notes-popover .notes-card:has(.authored) .notes-lane-head {
+    padding-left: 36px;
+  }
+  .notes-popover .notes-row > .notes-jump {
+    grid-column: 2;
+  }
+  .notes-popover .notes-row > .row-actions {
+    grid-column: 3;
+    min-width: 24px;
+  }
   /* Long notes are told apart by a hairline from the words' edge, gone beside a row that is lit. */
-  .notes-popover .notes-row + .notes-row { position: relative; }
-  .notes-popover .notes-row + .notes-row::before { content: ''; position: absolute; top: 0; left: 14px; right: 6px; border-top: 1px solid var(--border); }
-  .notes-popover .notes-row.authored + .notes-row::before { left: 36px; }
+  .notes-popover .notes-row + .notes-row {
+    position: relative;
+  }
+  .notes-popover .notes-row + .notes-row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 6px;
+    border-top: 1px solid var(--border);
+  }
+  .notes-popover .notes-row.authored + .notes-row::before {
+    left: 36px;
+  }
   .notes-popover .notes-row:is(:hover, :has(:focus-visible, [aria-expanded='true']))::before,
-  .notes-popover .notes-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) + .notes-row::before { border-color: transparent; }
-  .notes-popover .note-author { justify-self: center; display: grid; place-items: center; width: 22px; height: 22px; margin-top: 2px; border-radius: 50%; background: var(--active); color: var(--text-2); font-size: 11px; font-weight: 600; line-height: 1; }
-  .notes-popover .note-author.host { background: var(--accent-soft); color: var(--accent-text); }
-  .notes-popover .notes-jump { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 2px 4px 2px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-xs); }
-  .notes-popover .notes-body { font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-  .notes-popover .notes-meta { font-size: 12px; line-height: 17px; color: var(--text-2); overflow-wrap: anywhere; }
-  .notes-popover .notes-place { display: inline-flex; align-items: baseline; gap: 3px; color: var(--text-2); }
-  .notes-popover .notes-place > svg { flex: none; width: 12px; height: 12px; align-self: center; }
-  .notes-popover .notes-jump:is(:hover, :focus-visible) .notes-place { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
-  .notes-popover .list-row .row-actions > .note-resolve, .notes-popover .list-row .row-actions > span:has(> .note-resolve) { opacity: 1; }
-  .notes-popover .note-resolve { color: var(--text-3); }
-  .notes-popover .note-resolve > svg { width: 16px; height: 16px; }
-  .notes-popover .note-resolve .resolve-hover { display: none; }
-  .notes-popover .note-resolve:is(:hover, :focus-visible) .resolve-rest { display: none; }
-  .notes-popover .note-resolve:is(:hover, :focus-visible) .resolve-hover { display: block; color: var(--green); }
-  .notes-popover .note-resolve[aria-pressed='true'] { background: transparent; box-shadow: none; color: var(--green); }
-  .notes-popover .note-resolve[aria-pressed='true']:hover { background: var(--hover); }
-  .notes-popover .notes-row.resolved .notes-body { color: var(--text-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
-  .notes-popover .notes-row.resolved .note-author { opacity: 0.7; }
+  .notes-popover .notes-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) + .notes-row::before {
+    border-color: transparent;
+  }
+  .notes-popover .note-author {
+    justify-self: center;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin-top: 2px;
+    border-radius: 50%;
+    background: var(--active);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .notes-popover .note-author.host {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .notes-popover .notes-jump {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 4px 2px 2px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    border-radius: var(--r-xs);
+  }
+  .notes-popover .notes-body {
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .notes-popover .notes-meta {
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .notes-popover .notes-place {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    color: var(--text-2);
+  }
+  .notes-popover .notes-place > svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    align-self: center;
+  }
+  .notes-popover .notes-jump:is(:hover, :focus-visible) .notes-place {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .notes-popover .list-row .row-actions > .note-resolve,
+  .notes-popover .list-row .row-actions > span:has(> .note-resolve) {
+    opacity: 1;
+  }
+  .notes-popover .note-resolve {
+    color: var(--text-3);
+  }
+  .notes-popover .note-resolve > svg {
+    width: 16px;
+    height: 16px;
+  }
+  .notes-popover .note-resolve .resolve-hover {
+    display: none;
+  }
+  .notes-popover .note-resolve:is(:hover, :focus-visible) .resolve-rest {
+    display: none;
+  }
+  .notes-popover .note-resolve:is(:hover, :focus-visible) .resolve-hover {
+    display: block;
+    color: var(--green);
+  }
+  .notes-popover .note-resolve[aria-pressed='true'] {
+    background: transparent;
+    box-shadow: none;
+    color: var(--green);
+  }
+  .notes-popover .note-resolve[aria-pressed='true']:hover {
+    background: var(--hover);
+  }
+  .notes-popover .notes-row.resolved .notes-body {
+    color: var(--text-2);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  }
+  .notes-popover .notes-row.resolved .note-author {
+    opacity: 0.7;
+  }
 
   /* The status line: who sees what this view holds, and the keys that move a task. */
-  .notes-popover .notes-foot { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-top: 1px solid var(--border); }
-  .notes-popover .notes-foot-note { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-right: auto; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .notes-popover .notes-foot-note > svg { flex: none; width: 12px; height: 12px; }
-  .notes-popover .notes-foot .notes-keys { padding-right: 0; }
-  .notes-popover .notes-foot:has(.notes-foot-menu) { padding-right: 6px; }
-  .notes-popover .notes-foot-note.filtering { color: var(--text); }
-  .notes-popover .notes-foot-note.filtering > svg { color: var(--accent-text); }
-  .notes-popover .notes-foot-note.filtering > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .notes-popover .notes-foot-note b { font-weight: 600; }
-  .notes-popover .notes-foot-link { flex: none; height: 24px; margin-left: 2px; padding: 0 6px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--accent-text); font: inherit; font-weight: 500; cursor: pointer; }
-  .notes-popover .notes-foot-link:hover { background: var(--hover); }
-  .notes-popover .notes-empty-line { margin: 0; padding: 8px 12px 8px 29px; font-size: 12px; color: var(--text-2); }
+  .notes-popover .notes-foot {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border-top: 1px solid var(--border);
+  }
+  .notes-popover .notes-foot-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-right: auto;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .notes-popover .notes-foot-note > svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+  }
+  .notes-popover .notes-foot .notes-keys {
+    padding-right: 0;
+  }
+  .notes-popover .notes-foot:has(.notes-foot-menu) {
+    padding-right: 6px;
+  }
+  .notes-popover .notes-foot-note.filtering {
+    color: var(--text);
+  }
+  .notes-popover .notes-foot-note.filtering > svg {
+    color: var(--accent-text);
+  }
+  .notes-popover .notes-foot-note.filtering > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .notes-popover .notes-foot-note b {
+    font-weight: 600;
+  }
+  .notes-popover .notes-foot-link {
+    flex: none;
+    height: 24px;
+    margin-left: 2px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--accent-text);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .notes-popover .notes-foot-link:hover {
+    background: var(--hover);
+  }
+  .notes-popover .notes-empty-line {
+    margin: 0;
+    padding: 8px 12px 8px 29px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
 
   /* Motion: the window grows from its button; a view eases in; a row that arrives (added, moved to another lane, ticked
      off) washes in the accent and settles. Only fades, under reduced motion. */
-  .share-popover.notes-popover { animation: notes-open 150ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-  @keyframes notes-open { from { opacity: 0; transform: translateY(-4px) scale(0.97); } }
-  .notes-popover :is(.notes-view, .tasks-view) { animation: fade-in 120ms ease-out; }
-  .notes-popover .list-row.fresh { animation: notes-arrive 900ms ease-out; }
-  @keyframes notes-arrive { from { background: var(--accent-soft); } }
+  .share-popover.notes-popover {
+    animation: notes-open 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes notes-open {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.97);
+    }
+  }
+  .notes-popover :is(.notes-view, .tasks-view) {
+    animation: fade-in 120ms ease-out;
+  }
+  .notes-popover .list-row.fresh {
+    animation: notes-arrive 900ms ease-out;
+  }
+  @keyframes notes-arrive {
+    from {
+      background: var(--accent-soft);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .share-popover.notes-popover { animation: fade-in 100ms ease-out; }
-    .notes-popover .list-row.fresh { animation: none; }
+    .share-popover.notes-popover {
+      animation: fade-in 100ms ease-out;
+    }
+    .notes-popover .list-row.fresh {
+      animation: none;
+    }
   }
 }

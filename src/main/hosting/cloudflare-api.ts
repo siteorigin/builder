@@ -9,7 +9,14 @@
 import { posix } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { HOSTING_SIGNIN_FEATURE_DOING, namesInWords, type DnsManager, type HostingAccount, type HostingPermissionNeed, type HostingSignInFeature } from '@shared/hosting';
+import {
+  HOSTING_SIGNIN_FEATURE_DOING,
+  namesInWords,
+  type DnsManager,
+  type HostingAccount,
+  type HostingPermissionNeed,
+  type HostingSignInFeature
+} from '@shared/hosting';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
@@ -45,7 +52,8 @@ export const MAX_PAGES = 40;
 export const SKIPPED_RE = /(^|\/)(\.git|node_modules)(\/|$)|(^|\/)\.DS_Store$/;
 const ACCOUNT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-const media = (formats: Readonly<Record<string, { mime: string }>>) => Object.fromEntries(Object.entries(formats).map(([ext, f]) => [ext, f.mime]));
+const media = (formats: Readonly<Record<string, { mime: string }>>) =>
+  Object.fromEntries(Object.entries(formats).map(([ext, f]) => [ext, f.mime]));
 /** What each file is served as, by its extension, as wrangler's MIME table says it. */
 const CONTENT_TYPES: Record<string, string> = {
   ...media(DOCUMENT_FORMATS),
@@ -91,7 +99,8 @@ export const contentTypeOf = (path: string): string => {
 };
 
 /** The key Cloudflare keeps a file's bytes under, as wrangler names it for a Pages project and a Worker's assets alike. */
-export const assetKey = (bytes: Buffer, path: string): string => bytesToHex(blake3(Buffer.from(bytes.toString('base64') + extensionOf(path), 'utf8'))).slice(0, 32);
+export const assetKey = (bytes: Buffer, path: string): string =>
+  bytesToHex(blake3(Buffer.from(bytes.toString('base64') + extensionOf(path), 'utf8'))).slice(0, 32);
 
 /** What Cloudflare answered to a request it refused. */
 export class CloudflareRefused extends Error {
@@ -138,7 +147,8 @@ export interface Needs {
 /** That the token lacks `permission` for `doing`: for a sign-in, that it does not allow `feature`. */
 export const needsPermission = (permission: string, feature: HostingSignInFeature): Needs => ({
   feature,
-  text: (doing) => `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${permission} permission for this account, then try again.`
+  text: (doing) =>
+    `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${permission} permission for this account, then try again.`
 });
 export const NEEDS_PAGES = needsPermission(PAGES_PERMISSION, 'pages');
 
@@ -173,7 +183,9 @@ export function permissionWords(feature: HostingSignInFeature, tokenText: string
 export function lackingWhy(feature: HostingSignInFeature, tokenPermission: string, zone: string): string {
   if (!signInGrant()) return `the API token does not have the ${tokenPermission} permission for ${zone}`;
   const need = permissionNeed(feature);
-  return need ? `the Cloudflare sign-in doesn’t allow ${namesInWords(need.permissions)}` : `your role in the Cloudflare account of ${zone} doesn’t allow it`;
+  return need
+    ? `the Cloudflare sign-in doesn’t allow ${namesInWords(need.permissions)}`
+    : `your role in the Cloudflare account of ${zone} doesn’t allow it`;
 }
 
 /** permissionWords as the error a call throws: for a sign-in that does not allow `feature`, one that says what to allow. */
@@ -215,7 +227,11 @@ export function hostingErrorOf(e: unknown, doing: string, notFound: string, need
   if (e.status === 403) return permissionError(needs.feature, needs.text(doing));
   if (e.status === 404) return new HostingError('not-found', notFound);
   if (e.status === 429) return new HostingError('failed', RATE_LIMITED);
-  if (e.status >= 500) return new HostingError('failed', `Cloudflare could not ${doing} just now (it answered ${e.status}). Try again in a few minutes.${said}`);
+  if (e.status >= 500)
+    return new HostingError(
+      'failed',
+      `Cloudflare could not ${doing} just now (it answered ${e.status}). Try again in a few minutes.${said}`
+    );
   return new HostingError('failed', `Cloudflare refused to ${doing}.${said || ` It answered ${e.status}.`}`);
 }
 
@@ -224,7 +240,13 @@ export function hostingErrorOf(e: unknown, doing: string, notFound: string, need
  * refusal of the permission `needs` names (only Cloudflare's own, with its codes: a bare 403 may be something between),
  * or a target that is not there (`missing`, a 404 or Cloudflare's own code for it). Anything else decides nothing.
  */
-export function targetCheckError(e: unknown, needs: Needs, doing: string, notFound: string, missing: (e: CloudflareRefused) => boolean = (r) => r.status === 404): HostingError {
+export function targetCheckError(
+  e: unknown,
+  needs: Needs,
+  doing: string,
+  notFound: string,
+  missing: (e: CloudflareRefused) => boolean = (r) => r.status === 404
+): HostingError {
   if (e instanceof HostingError) return e;
   if (e instanceof Stopped) return new HostingError('cancelled', 'Canceled.');
   if (e instanceof CloudflareUnreachable && !e.timedOut) return new HostingUnreachable(CHECK_CONNECTION);
@@ -294,7 +316,8 @@ export const isObject = (v: unknown): v is Record<string, unknown> => !!v && typ
 
 /** `host` as the HTTPS address of a site Cloudflare serves (`https://name.pages.dev/`), or null when it is no host name. */
 export function siteUrl(host: unknown): string | null {
-  if (typeof host !== 'string' || host.length > 253 || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(host) || !host.includes('.')) return null;
+  if (typeof host !== 'string' || host.length > 253 || !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(host) || !host.includes('.'))
+    return null;
   try {
     const u = new URL(`https://${host}/`);
     return u.hostname === host.toLowerCase() ? u.href : null;
@@ -359,7 +382,13 @@ export function cloudflareClient(opts: CloudflareOptions = {}): CloudflareClient
     let res: Response;
     let body: unknown;
     try {
-      res = await doFetch(`${CLOUDFLARE_API}${path}`, { method: o.method ?? 'GET', headers, body: o.json !== undefined ? JSON.stringify(o.json) : o.body, signal, redirect: 'error' });
+      res = await doFetch(`${CLOUDFLARE_API}${path}`, {
+        method: o.method ?? 'GET',
+        headers,
+        body: o.json !== undefined ? JSON.stringify(o.json) : o.body,
+        signal,
+        redirect: 'error'
+      });
       // The body is read under the same timer and signal: a reply that stops coming is no answer.
       body = await res.json().catch((e) => {
         if (signal.aborted) throw e;
@@ -381,7 +410,12 @@ export function cloudflareClient(opts: CloudflareOptions = {}): CloudflareClient
         .replace(/\s+/g, ' ')
         .trim();
       const clean = redactSecrets(said, [o.auth, ...(o.secrets ?? [])]).slice(0, 300);
-      const badTokenWords = errors.some((e) => e.code === AMBIGUOUS_TOKEN_CODE && typeof e.message === 'string' && /\b(invalid|expired|revoked)\b.*\btoken\b|\btoken\b.*\b(invalid|expired|revoked)\b/i.test(e.message));
+      const badTokenWords = errors.some(
+        (e) =>
+          e.code === AMBIGUOUS_TOKEN_CODE &&
+          typeof e.message === 'string' &&
+          /\b(invalid|expired|revoked)\b.*\btoken\b|\btoken\b.*\b(invalid|expired|revoked)\b/i.test(e.message)
+      );
       throw new CloudflareRefused(res.ok ? 502 : res.status, codes, clean, retryAfter(res, now()), badTokenWords);
     }
     return { result: envelope.result as T, info: isObject(envelope.result_info) ? envelope.result_info : null };

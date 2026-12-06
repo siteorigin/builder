@@ -48,7 +48,8 @@ describe.skipIf(!browserInstalled)('the editor shell', () => {
       if (url.origin !== ORIGIN) return route.abort();
       if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: SHELL });
       const css = /^\/styles\/([\w-]+\.css)$/.exec(url.pathname);
-      if (css && existsSync(resolve(STYLES, css[1]))) return route.fulfill({ contentType: 'text/css', body: readFileSync(resolve(STYLES, css[1]), 'utf8') });
+      if (css && existsSync(resolve(STYLES, css[1])))
+        return route.fulfill({ contentType: 'text/css', body: readFileSync(resolve(STYLES, css[1]), 'utf8') });
       return route.abort();
     });
     await page.goto(`${ORIGIN}/`);

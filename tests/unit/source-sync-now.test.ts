@@ -6,8 +6,28 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Result = { ok: true; revision: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; images: number } | { ok: false; message: string };
-type Source = { schemaVersion: number; id: string; name: string; adapter: string; collectionId: string; config: Record<string, unknown>; mapping?: Record<string, unknown> };
+type Result =
+  | {
+      ok: true;
+      revision: number;
+      created: number;
+      updated: number;
+      unchanged: number;
+      unpublished: number;
+      removed: number;
+      kept: number;
+      images: number;
+    }
+  | { ok: false; message: string };
+type Source = {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  adapter: string;
+  collectionId: string;
+  config: Record<string, unknown>;
+  mapping?: Record<string, unknown>;
+};
 type Slot = { opening: string; collectionId: string; sourceId: string } | null;
 type Action = { label: string; opening?: string; run: () => void };
 
@@ -34,17 +54,30 @@ vi.stubGlobal('window', {
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let store: { getState: () => { sourceSyncing: Slot; toasts: Array<{ text: string }> }; setState: (s: object) => void };
-let sync: { syncSourceNow: (collectionId: string, sourceId: string, name: string) => Promise<void>; syncSavedAction: (saved: Source, opening: string) => Action };
+let sync: {
+  syncSourceNow: (collectionId: string, sourceId: string, name: string) => Promise<void>;
+  syncSavedAction: (saved: Source, opening: string) => Action;
+};
 beforeAll(async () => {
   store = await load('../../src/renderer/src/store');
   sync = await load('../../src/renderer/src/lib/source-sync');
 });
 
-const SOURCE: Source = { schemaVersion: 1, id: 'team-api', name: 'Team API', adapter: 'rest', collectionId: 'team', config: { url: 'https://api.example/team' }, mapping: { title: 'name' } };
+const SOURCE: Source = {
+  schemaVersion: 1,
+  id: 'team-api',
+  name: 'Team API',
+  adapter: 'rest',
+  collectionId: 'team',
+  config: { url: 'https://api.example/team' },
+  mapping: { title: 'name' }
+};
 const ok: Result = { ok: true, revision: 3, created: 2, updated: 0, unchanged: 1, unpublished: 3, removed: 0, kept: 0, images: 0 };
 
 const open = (workspaceKey: string, sources: Source[] = [SOURCE], readOnly = false) =>
-  store.setState({ snapshot: { workspaceKey, revision: 2, readOnly, state: { sources: Object.fromEntries(sources.map((s) => [s.id, s])) } } });
+  store.setState({
+    snapshot: { workspaceKey, revision: 2, readOnly, state: { sources: Object.fromEntries(sources.map((s) => [s.id, s])) } }
+  });
 const said = () => store.getState().toasts.map((t) => t.text);
 
 beforeEach(() => {

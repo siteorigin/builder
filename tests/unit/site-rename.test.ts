@@ -19,7 +19,9 @@ describe('renaming the site', () => {
       expect(s.site.name).toBe('Morning Paper');
       expect(shell(s, 'header').props.siteName).toBe('Morning Paper');
       expect(shell(s, 'footer').props.siteName).toBe('Morning Paper');
-      expect(shell(s, 'footer').props.copyright).toBe(starter === 'business' ? '© {year} Morning Paper. All rights reserved.' : '© {year} Morning Paper.');
+      expect(shell(s, 'footer').props.copyright).toBe(
+        starter === 'business' ? '© {year} Morning Paper. All rights reserved.' : '© {year} Morning Paper.'
+      );
     });
   }
 
@@ -95,8 +97,16 @@ describe('what follows a rename and what the author keeps', () => {
     // A line showing the year it is built in (#828) follows the same way, and keeps its {year}.
     expect(line('© {year} Acme. All rights reserved.')).toBe('© {year} Northstar. All rights reserved.');
     expect(line('© 2019–{year} Acme.')).toBe('© 2019–{year} Northstar.');
-    for (const own of ['© {year} Acme Photography.', '© {year} Acme, Inc.', '© {year}–{year} Acme.', '© {year}2 Acme.']) expect(line(own)).toBe(own);
-    for (const own of ['© 2019–2026 Acme, Inc. Photos by Ana.', '© 2026 Acme Photography.', '© 2026 Acme.com', 'Acme, 2026', 'All of Acme, always.']) expect(line(own)).toBe(own);
+    for (const own of ['© {year} Acme Photography.', '© {year} Acme, Inc.', '© {year}–{year} Acme.', '© {year}2 Acme.'])
+      expect(line(own)).toBe(own);
+    for (const own of [
+      '© 2019–2026 Acme, Inc. Photos by Ana.',
+      '© 2026 Acme Photography.',
+      '© 2026 Acme.com',
+      'Acme, 2026',
+      'All of Acme, always.'
+    ])
+      expect(line(own)).toBe(own);
     // A name with characters that mean something in a pattern is matched as it is written.
     expect(line('© 2026 A+B (Studio). All rights reserved.', 'A+B (Studio)', 'AB')).toBe('© 2026 AB. All rights reserved.');
   });
@@ -110,7 +120,9 @@ describe('what follows a rename and what the author keeps', () => {
     expect([shell(s, 'header').props.siteName, shell(s, 'footer').props.siteName]).toEqual(['Harbour', 'Harbour']);
     const def = s.components[shell(s, 'header').definitionId];
     def.properties.siteName = { ...def.properties.siteName, maxLength: 8 } as typeof def.properties.siteName;
-    expect(() => apply(s, { type: 'site.update', name: 'Harbour Lane' })).toThrow("The header's site name follows the site name and holds at most 8 characters. Use a shorter name, or give the header its own text first.");
+    expect(() => apply(s, { type: 'site.update', name: 'Harbour Lane' })).toThrow(
+      "The header's site name follows the site name and holds at most 8 characters. Use a shorter name, or give the header its own text first."
+    );
     // Nothing was changed, so the header still follows the next name that fits.
     expect(followsSiteName(s, shell(s, 'header'), 'siteName')).toBe(true);
     s = apply(s, { type: 'site.update', name: 'Pine' });
@@ -119,7 +131,11 @@ describe('what follows a rename and what the author keeps', () => {
 
   it('keeps a site name on one line', () => {
     const s = apply(business(), { type: 'site.update', name: 'Morning\n  Paper\r\n' });
-    expect([s.site.name, shell(s, 'header').props.siteName, shell(s, 'footer').props.copyright]).toEqual(['Morning Paper', 'Morning Paper', '© {year} Morning Paper. All rights reserved.']);
+    expect([s.site.name, shell(s, 'header').props.siteName, shell(s, 'footer').props.copyright]).toEqual([
+      'Morning Paper',
+      'Morning Paper',
+      '© {year} Morning Paper. All rights reserved.'
+    ]);
   });
 
   it('leaves the site’s other words, and any placement in the footer’s tree other than the footer itself, as they were', () => {
@@ -166,14 +182,20 @@ describe('what the editor says about the site’s name', () => {
   it('says beside each brand field whether it follows the site’s name, and nothing beside other fields but the tagline', () => {
     const s = createStarterState('business', 'Morning Press', false);
     shell(s, 'footer').props.copyright = 'Words by the team.';
-    expect(followNote(s, shell(s, 'header'), 'siteName')).toEqual({ follows: true, text: expect.stringContaining('Follows the site name') });
+    expect(followNote(s, shell(s, 'header'), 'siteName')).toEqual({
+      follows: true,
+      text: expect.stringContaining('Follows the site name')
+    });
     expect(followNote(s, shell(s, 'footer'), 'copyright')).toEqual({ follows: false, text: expect.stringContaining('Its own wording') });
     shell(s, 'footer').props.copyright = '© 2026 Morning Press.';
     expect(followNote(s, shell(s, 'footer'), 'copyright')).toEqual({ follows: true, text: expect.stringContaining('Names the site') });
     expect(followNote(s, shell(s, 'footer'), 'copyright')?.text).not.toContain('{year}');
     // A line that shows the year it is built in says what its {year} does (#828).
     shell(s, 'footer').props.copyright = '© {year} Morning Press.';
-    expect(followNote(s, shell(s, 'footer'), 'copyright')).toEqual({ follows: true, text: expect.stringContaining('{year} shows the year the site is built in') });
+    expect(followNote(s, shell(s, 'footer'), 'copyright')).toEqual({
+      follows: true,
+      text: expect.stringContaining('{year} shows the year the site is built in')
+    });
     shell(s, 'header').props.siteName = 'MP';
     expect(followNote(s, shell(s, 'header'), 'siteName')).toEqual({ follows: false, text: expect.stringContaining('Its own name') });
     // The tagline follows the site's description, not its name (#1882).
@@ -189,7 +211,8 @@ describe('a copyright line that shows the year it is built in (#828)', () => {
     expect(shownCopyright('© {year} Acme. All rights reserved.', 2031)).toBe('© 2031 Acme. All rights reserved.');
     expect(shownCopyright('©{year} Acme', 2031)).toBe('©2031 Acme');
     expect(shownCopyright('© 2019 – {year} Acme', 2031)).toBe('© 2019 – 2031 Acme');
-    for (const line of ['© 2026 Acme.', 'Acme {year}', '© Acme {year}', '{year} Acme', '© {year}2 Acme']) expect(shownCopyright(line, 2031)).toBe(line);
+    for (const line of ['© 2026 Acme.', 'Acme {year}', '© Acme {year}', '{year} Acme', '© {year}2 Acme'])
+      expect(shownCopyright(line, 2031)).toBe(line);
   });
 
   it('keeps {year} through an edit typed over the shown line, unless the edit changes the year', () => {

@@ -12,16 +12,78 @@
  */
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Info, Plus, Trash2 } from 'lucide-react';
-import { COLLECTION_FIELD_TYPES, MAX_LIST_FIELD_CELLS, type Collection, type CollectionFieldSchema, type CollectionKind, type EntryStructuredType, type EnumProp, type ListFieldCellSchema, type ListFieldSchema, type RssContent } from '@shared/types';
-import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
+import {
+  COLLECTION_FIELD_TYPES,
+  MAX_LIST_FIELD_CELLS,
+  type Collection,
+  type CollectionFieldSchema,
+  type CollectionKind,
+  type EntryStructuredType,
+  type EnumProp,
+  type ListFieldCellSchema,
+  type ListFieldSchema,
+  type RssContent
+} from '@shared/types';
+import {
+  ENTRY_FACT_LABELS,
+  ENTRY_STRUCTURED_TYPES,
+  ENTRY_STRUCTURED_TYPE_LABELS,
+  ENTRY_TYPE_FACTS,
+  PRICED_TYPES,
+  PUBLISHER_ROLES,
+  defaultEntryType,
+  typePhrase
+} from '@shared/entry-structured-data';
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
-import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFeedNote, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleChoices, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '@shared/content';
+import {
+  ADDABLE_CELL_TYPES,
+  FIELD_TYPE_LABELS,
+  addCell,
+  cellProblems,
+  draftCardChoice,
+  draftCardFields,
+  draftChooseCards,
+  draftEntryType,
+  draftFactFields,
+  draftFeedChoice,
+  draftFeedNote,
+  draftFieldEdit,
+  draftInFeed,
+  draftKindFeeds,
+  draftMappedTypes,
+  entryNoun,
+  entryNounLower,
+  newFieldRow,
+  normalizePrefix,
+  retypeCell,
+  retypeRow,
+  rowCells,
+  rowTitleKey,
+  rowWithCells,
+  titleChoices,
+  schemaDraftOf,
+  schemaLosses,
+  schemaUpdateOp,
+  settleDraft,
+  type CellRow,
+  type CollectionFieldType,
+  type FieldRow,
+  type ListCellType,
+  type SchemaDraft
+} from '@shared/content';
 import { isImeComposing } from '../lib/ime';
-import { collectionLanguage, collectionTranslationMembers, inheritedCollectionLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
+import {
+  collectionLanguage,
+  collectionTranslationMembers,
+  inheritedCollectionLanguage,
+  sameLanguage,
+  siteLanguage,
+  translationGroup
+} from '@shared/languages';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { languageName } from './VisitorText';
 import './CollectionSchemaDialog.css';
@@ -70,7 +132,8 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     set({ fields });
     const rowKey = fields[j].key ?? fields[j].name;
     // At the end it moved to, its button there is disabled: the other one takes focus.
-    const dir = (j === 0 && step === -1) || (j === fields.length - 1 && step === 1) ? (step === -1 ? 'down' : 'up') : step === -1 ? 'up' : 'down';
+    const dir =
+      (j === 0 && step === -1) || (j === fields.length - 1 && step === 1) ? (step === -1 ? 'down' : 'up') : step === -1 ? 'up' : 'down';
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-move="${CSS.escape(`${rowKey}:${dir}`)}"]`)?.focus());
   };
   const setField = (i: number, row: FieldRow) => set(draftFieldEdit(draft, i, row));
@@ -86,7 +149,12 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     const rest = draft.fields.filter((_, j) => j !== i);
     const near = rest[i] ?? rest[i - 1];
     set({ fields: rest });
-    requestAnimationFrame(() => (near ? document.querySelector<HTMLElement>(`[data-row="${CSS.escape(keyOf(near))}"] .cs-field-toggle`) : document.getElementById(`${uid}-add-field`))?.focus());
+    requestAnimationFrame(() =>
+      (near
+        ? document.querySelector<HTMLElement>(`[data-row="${CSS.escape(keyOf(near))}"] .cs-field-toggle`)
+        : document.getElementById(`${uid}-add-field`)
+      )?.focus()
+    );
   };
   const collections = Object.values(state.collections)
     .map((c) => c.settings)
@@ -105,10 +173,13 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     requestAnimationFrame(() => document.getElementById(`${uid}-name`)?.focus());
   };
   /** Whether the collection's settings are still as the draft was made from (its entries and the rest of the project aside). */
-  const sameSettings = (latest: Collection | undefined) => !!latest && JSON.stringify(latest.settings) === JSON.stringify(base.collection.settings);
+  const sameSettings = (latest: Collection | undefined) =>
+    !!latest && JSON.stringify(latest.settings) === JSON.stringify(base.collection.settings);
   const changedMeanwhile = () => {
     setStale(true);
-    setError(`${base.collection.settings.name}’s settings were changed elsewhere while these were open, so they can’t be saved over them. Reloading shows the new settings and discards what you changed here.`);
+    setError(
+      `${base.collection.settings.name}’s settings were changed elsewhere while these were open, so they can’t be saved over them. Reloading shows the new settings and discards what you changed here.`
+    );
     // Save is disabled under the focus that pressed it: Reload, the way on, takes it.
     requestAnimationFrame(() => document.getElementById(`${uid}-reload`)?.focus());
   };
@@ -184,7 +255,8 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     setBusy(false);
     if (r?.ok) return onClose();
     if (refused) setError(refused);
-    else if (getState().snapshot?.revision !== at.revision && !sameSettings(getState().snapshot?.state.collections[collectionId])) changedMeanwhile();
+    else if (getState().snapshot?.revision !== at.revision && !sameSettings(getState().snapshot?.state.collections[collectionId]))
+      changedMeanwhile();
     else setError('The settings could not be saved.');
   };
 
@@ -209,7 +281,12 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     const rest = draft.taxonomies.filter((_, j) => j !== i);
     const near = rest[i] ?? rest[i - 1];
     set({ taxonomies: rest });
-    requestAnimationFrame(() => (near ? document.querySelector<HTMLElement>(`[data-group="${CSS.escape(near.key ?? near.id)}"] input`) : document.getElementById(`${uid}-add-group`))?.focus());
+    requestAnimationFrame(() =>
+      (near
+        ? document.querySelector<HTMLElement>(`[data-group="${CSS.escape(near.key ?? near.id)}"] input`)
+        : document.getElementById(`${uid}-add-group`)
+      )?.focus()
+    );
   };
 
   return (
@@ -247,10 +324,27 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
           <h3 id={`${uid}-what`}>What it holds</h3>
           <div className="cs-row">
             <Field label="Name" controlId={`${uid}-name`} error={checked && !draft.name.trim() ? 'A collection needs a name.' : undefined}>
-              <input id={`${uid}-name`} className="input" maxLength={80} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
+              <input
+                id={`${uid}-name`}
+                className="input"
+                maxLength={80}
+                value={draft.name}
+                onChange={(e) => set({ name: e.target.value })}
+              />
             </Field>
-            <Field label="One entry is called" controlId={`${uid}-singular`} hint={`Shown as “New ${entryNounLower({ settings: { ...collection.settings, singularName: draft.singularName } })}”.`}>
-              <input id={`${uid}-singular`} className="input" maxLength={80} placeholder={entryNoun({ settings: { ...collection.settings, singularName: '' } })} value={draft.singularName} onChange={(e) => set({ singularName: e.target.value })} />
+            <Field
+              label="One entry is called"
+              controlId={`${uid}-singular`}
+              hint={`Shown as “New ${entryNounLower({ settings: { ...collection.settings, singularName: draft.singularName } })}”.`}
+            >
+              <input
+                id={`${uid}-singular`}
+                className="input"
+                maxLength={80}
+                placeholder={entryNoun({ settings: { ...collection.settings, singularName: '' } })}
+                value={draft.singularName}
+                onChange={(e) => set({ singularName: e.target.value })}
+              />
             </Field>
           </div>
           <ChoiceField<CollectionKind>
@@ -263,11 +357,24 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
               { value: 'structured', label: 'Records' }
             ]}
           />
-          <SwitchRow checked={draft.hasBody} onChange={(hasBody) => set({ hasBody })} label="Entries have text of their own" hint={draft.hasBody ? 'Each entry has text of its own besides its fields. Turning it off needs every entry’s text cleared first.' : 'Entries are made of their fields only.'} />
+          <SwitchRow
+            checked={draft.hasBody}
+            onChange={(hasBody) => set({ hasBody })}
+            label="Entries have text of their own"
+            hint={
+              draft.hasBody
+                ? 'Each entry has text of its own besides its fields. Turning it off needs every entry’s text cleared first.'
+                : 'Entries are made of their fields only.'
+            }
+          />
         </section>
         <section className="cs-part" aria-labelledby={`${uid}-fields`}>
           <h3 id={`${uid}-fields`}>Fields</h3>
-          <p className="cs-note">{draft.fields.length ? 'Each entry fills these in, in this order. A saved field keeps its kind: to change it, remove the field and add another.' : 'No custom fields yet. Add one for each thing every entry states, such as a role or a price.'}</p>
+          <p className="cs-note">
+            {draft.fields.length
+              ? 'Each entry fills these in, in this order. A saved field keeps its kind: to change it, remove the field and add another.'
+              : 'No custom fields yet. Add one for each thing every entry states, such as a role or a price.'}
+          </p>
           {draft.fields.length > 0 && (
             // One head over the rows' columns, as a choice's options have, instead of the same words on every row.
             <div className="cs-fields-head" aria-hidden="true">
@@ -286,13 +393,23 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                 const bodyId = `${uid}-field-${i}`;
                 const summary = fieldSummary(f, collections, hasCards && !!cards?.includes(rowKey));
                 return (
-                  <li key={rowKey} className="cs-field" data-field={f.name || undefined} data-row={rowKey} data-open={isOpen ? '' : undefined}>
+                  <li
+                    key={rowKey}
+                    className="cs-field"
+                    data-field={f.name || undefined}
+                    data-row={rowKey}
+                    data-open={isOpen ? '' : undefined}
+                  >
                     <div className="cs-field-head">
-                      <button type="button" className="cs-field-toggle" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} onClick={() => toggle(rowKey)}>
+                      <button
+                        type="button"
+                        className="cs-field-toggle"
+                        aria-expanded={isOpen}
+                        aria-controls={isOpen ? bodyId : undefined}
+                        onClick={() => toggle(rowKey)}
+                      >
                         <DisclosureMark />
-                        <span className="cs-field-title">
-                          {f.schema.label || 'Untitled field'}
-                        </span>
+                        <span className="cs-field-title">{f.schema.label || 'Untitled field'}</span>
                         <span className="cs-field-kind">
                           <span className="badge">{FIELD_TYPE_LABELS[f.schema.type]}</span>
                           {summary && <span className="cs-field-sum">{summary}</span>}
@@ -308,12 +425,26 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                       </button>
                       <span className="cs-field-tools">
                         <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
-                          <button type="button" className="icon-btn sm" aria-label={`Move ${name} up`} disabled={i === 0} data-move={`${rowKey}:up`} onClick={() => move(i, -1)}>
+                          <button
+                            type="button"
+                            className="icon-btn sm"
+                            aria-label={`Move ${name} up`}
+                            disabled={i === 0}
+                            data-move={`${rowKey}:up`}
+                            onClick={() => move(i, -1)}
+                          >
                             <ArrowUp />
                           </button>
                         </Tooltip>
                         <Tooltip label="Move down" state={i === draft.fields.length - 1 ? 'It is the last field' : undefined}>
-                          <button type="button" className="icon-btn sm" aria-label={`Move ${name} down`} disabled={i === draft.fields.length - 1} data-move={`${rowKey}:down`} onClick={() => move(i, 1)}>
+                          <button
+                            type="button"
+                            className="icon-btn sm"
+                            aria-label={`Move ${name} down`}
+                            disabled={i === draft.fields.length - 1}
+                            data-move={`${rowKey}:down`}
+                            onClick={() => move(i, 1)}
+                          >
                             <ArrowDown />
                           </button>
                         </Tooltip>
@@ -331,7 +462,17 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                         <div className="cs-field-foot">
                           {hasCards && cards && isFactField(f.schema) && (
                             <label className="cs-check">
-                              <input type="checkbox" aria-label={`Show on index cards: ${f.schema.label || 'Untitled field'}`} aria-describedby={!cards.includes(rowKey) && cards.length >= RECORD_CARD_FACTS ? `${bodyId}-full` : undefined} checked={cards.includes(rowKey)} disabled={!cards.includes(rowKey) && cards.length >= RECORD_CARD_FACTS} onChange={(e) => set(draftCardChoice(draft, rowKey, e.target.checked))} /> Show on index cards
+                              <input
+                                type="checkbox"
+                                aria-label={`Show on index cards: ${f.schema.label || 'Untitled field'}`}
+                                aria-describedby={
+                                  !cards.includes(rowKey) && cards.length >= RECORD_CARD_FACTS ? `${bodyId}-full` : undefined
+                                }
+                                checked={cards.includes(rowKey)}
+                                disabled={!cards.includes(rowKey) && cards.length >= RECORD_CARD_FACTS}
+                                onChange={(e) => set(draftCardChoice(draft, rowKey, e.target.checked))}
+                              />{' '}
+                              Show on index cards
                               {!cards.includes(rowKey) && cards.length >= RECORD_CARD_FACTS && (
                                 <span className="cs-check-why" id={`${bodyId}-full`}>
                                   · A card shows {RECORD_CARD_FACTS} at most: untick another field first
@@ -339,7 +480,12 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                               )}
                             </label>
                           )}
-                          <button type="button" className="btn btn-sm btn-ghost btn-danger cs-remove" aria-label={`Remove field ${name}`} onClick={() => removeField(i)}>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost btn-danger cs-remove"
+                            aria-label={`Remove field ${name}`}
+                            onClick={() => removeField(i)}
+                          >
                             <Trash2 aria-hidden="true" /> Remove field
                           </button>
                         </div>
@@ -368,7 +514,9 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
         </section>
         <section className="cs-part" aria-labelledby={`${uid}-groups`}>
           <h3 id={`${uid}-groups`}>Groupings</h3>
-          <p className="cs-note">Ways of filing entries, such as categories or departments. Their terms are added in the list of entries.</p>
+          <p className="cs-note">
+            Ways of filing entries, such as categories or departments. Their terms are added in the list of entries.
+          </p>
           {draft.taxonomies.length > 0 && (
             <ul className="cs-groups" aria-label="Groupings">
               {draft.taxonomies.map((t, i) => (
@@ -387,7 +535,12 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                     }
                   />
                   <Tooltip label="Remove grouping">
-                    <button type="button" className="icon-btn" aria-label={`Remove ${t.label || t.id || `grouping ${i + 1}`}`} onClick={() => removeGrouping(i)}>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Remove ${t.label || t.id || `grouping ${i + 1}`}`}
+                      onClick={() => removeGrouping(i)}
+                    >
                       <Trash2 />
                     </button>
                   </Tooltip>
@@ -407,7 +560,16 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
         <section className="cs-part" aria-labelledby={`${uid}-pages`}>
           <h3 id={`${uid}-pages`}>Pages</h3>
           {/* Off and on again keeps the listing as it was: Save turns it off with the entries' pages (schemaUpdateOp). */}
-          <SwitchRow checked={draft.detail} onChange={(detail) => set({ detail })} label="A page for each entry" hint={draft.detail ? 'Each entry has a page at its own address.' : `Off, entries have no address of their own: other pages show them.${draft.archive ? ' Saving also removes the page listing them.' : ''}`} />
+          <SwitchRow
+            checked={draft.detail}
+            onChange={(detail) => set({ detail })}
+            label="A page for each entry"
+            hint={
+              draft.detail
+                ? 'Each entry has a page at its own address.'
+                : `Off, entries have no address of their own: other pages show them.${draft.archive ? ' Saving also removes the page listing them.' : ''}`
+            }
+          />
           {draft.detail && (
             <>
               <CollectionLanguage
@@ -417,7 +579,12 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                 uid={uid}
                 listing={
                   <>
-                    <SwitchRow checked={draft.archive} onChange={(archive) => set({ archive })} label="A page listing them all" hint={`At ${normalizePrefix(draft.route) || '/'}, with a page for each term of its groupings.`} />
+                    <SwitchRow
+                      checked={draft.archive}
+                      onChange={(archive) => set({ archive })}
+                      label="A page listing them all"
+                      hint={`At ${normalizePrefix(draft.route) || '/'}, with a page for each term of its groupings.`}
+                    />
                     {hasCards && (
                       <div className="cs-sub">
                         <SwitchRow
@@ -428,7 +595,9 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                             (cards
                               ? `${cards.length} of ${RECORD_CARD_FACTS} chosen, with “Show on index cards” in a field’s settings, under Fields. A card leaves out a fact its entry doesn’t have.`
                               : `Off, each card shows the first ${RECORD_CARD_FACTS} facts its record has to show, in field order, so cards can differ.`) +
-                            (collection.settings.archiveTemplate ? ' The index has its own design: this applies to the ready-made cards only.' : '')
+                            (collection.settings.archiveTemplate
+                              ? ' The index has its own design: this applies to the ready-made cards only.'
+                              : '')
                           }
                         />
                       </div>
@@ -436,8 +605,19 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                   </>
                 }
                 address={
-                  <Field label="Address" controlId={`${uid}-route`} hint={`Each entry’s address starts with it, such as ${draft.route.replace(/\/?$/, '/')}an-entry/.`}>
-                    <input id={`${uid}-route`} className="input" maxLength={200} spellCheck={false} value={draft.route} onChange={(e) => set({ route: e.target.value })} />
+                  <Field
+                    label="Address"
+                    controlId={`${uid}-route`}
+                    hint={`Each entry’s address starts with it, such as ${draft.route.replace(/\/?$/, '/')}an-entry/.`}
+                  >
+                    <input
+                      id={`${uid}-route`}
+                      className="input"
+                      maxLength={200}
+                      spellCheck={false}
+                      value={draft.route}
+                      onChange={(e) => set({ route: e.target.value })}
+                    />
                   </Field>
                 }
               />
@@ -445,7 +625,15 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                   or chosen for this collection either way. */}
               <ChoiceField<'kind' | 'on' | 'off'>
                 label="In the RSS feed"
-                hint={draft.rss === undefined ? (draftKindFeeds(draft) ? `${draft.kind === 'structured' ? 'Records' : 'Articles'} are listed in the site’s rss.xml unless you leave them out here.` : `${draft.kind === 'structured' ? 'Records' : 'Articles'} are left out of the site’s rss.xml unless you list them here.`) : draft.rss ? 'Each published entry is listed in the site’s rss.xml, whatever its kind.' : 'Left out of the site’s rss.xml, whatever its kind.'}
+                hint={
+                  draft.rss === undefined
+                    ? draftKindFeeds(draft)
+                      ? `${draft.kind === 'structured' ? 'Records' : 'Articles'} are listed in the site’s rss.xml unless you leave them out here.`
+                      : `${draft.kind === 'structured' ? 'Records' : 'Articles'} are left out of the site’s rss.xml unless you list them here.`
+                    : draft.rss
+                      ? 'Each published entry is listed in the site’s rss.xml, whatever its kind.'
+                      : 'Left out of the site’s rss.xml, whatever its kind.'
+                }
                 value={draft.rss === undefined ? 'kind' : draft.rss ? 'on' : 'off'}
                 onChange={(v) => set(v === 'kind' ? { rss: undefined } : draftFeedChoice(v === 'on'))}
                 options={[
@@ -459,7 +647,11 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                 <div className="cs-sub">
                   <ChoiceField<RssContent>
                     label="Feed items carry"
-                    hint={draft.rssContent === 'full' ? `Each item holds the whole ${draft.kind === 'structured' ? 'entry' : 'article'}, its links and pictures at their full addresses, so it can be read in a feed reader.` : 'Each item holds the entry’s summary, and readers open its page to read on.'}
+                    hint={
+                      draft.rssContent === 'full'
+                        ? `Each item holds the whole ${draft.kind === 'structured' ? 'entry' : 'article'}, its links and pictures at their full addresses, so it can be read in a feed reader.`
+                        : 'Each item holds the entry’s summary, and readers open its page to read on.'
+                    }
                     value={draft.rssContent}
                     onChange={(rssContent) => set({ rssContent })}
                     options={[
@@ -490,19 +682,41 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
  * one an entry is set to instead, the field each of its facts is read from. A fact read from no field is left unsaid;
  * a type that needs one (a product's price) is written only once it is there.
  */
-function SearchEngineSettings({ collection, draft, set }: { collection: Collection; draft: SchemaDraft; set: (patch: Partial<SchemaDraft>) => void }) {
+function SearchEngineSettings({
+  collection,
+  draft,
+  set
+}: {
+  collection: Collection;
+  draft: SchemaDraft;
+  set: (patch: Partial<SchemaDraft>) => void;
+}) {
   const uid = useId();
   const kindType = defaultEntryType({ id: collection.settings.id, kind: draft.kind });
   const type = draftEntryType(collection, draft);
   const mapped = draftMappedTypes(collection, draft);
   const priced = mapped.some((t) => PRICED_TYPES.has(t));
   const offered = mapped.some((t) => PUBLISHER_ROLES[t]);
-  const pick = (t: (typeof mapped)[number], fact: string, key: string) => set({ factFields: { ...draft.factFields, [t]: { ...draft.factFields[t], [fact]: key || undefined } } });
+  const pick = (t: (typeof mapped)[number], fact: string, key: string) =>
+    set({ factFields: { ...draft.factFields, [t]: { ...draft.factFields[t], [fact]: key || undefined } } });
   return (
     <section className="cs-part" aria-labelledby={`${uid}-seo`}>
       <h3 id={`${uid}-seo`}>Search engines</h3>
-      <Field label="Each entry’s page is about" controlId={`${uid}-type`} hint={type === 'WebPage' ? 'Search engines are told only that it is a web page.' : `Search engines are told it is ${typePhrase(type)}, named by its title${type === 'Product' && !draft.currency.trim() ? ', once an entry has a price and the currency is set below' : ''}. An entry can be set to another type in its search settings.`}>
-        <select id={`${uid}-type`} className="select cs-half" value={draft.entryType} onChange={(e) => set({ entryType: e.target.value as EntryStructuredType | '' })}>
+      <Field
+        label="Each entry’s page is about"
+        controlId={`${uid}-type`}
+        hint={
+          type === 'WebPage'
+            ? 'Search engines are told only that it is a web page.'
+            : `Search engines are told it is ${typePhrase(type)}, named by its title${type === 'Product' && !draft.currency.trim() ? ', once an entry has a price and the currency is set below' : ''}. An entry can be set to another type in its search settings.`
+        }
+      >
+        <select
+          id={`${uid}-type`}
+          className="select cs-half"
+          value={draft.entryType}
+          onChange={(e) => set({ entryType: e.target.value as EntryStructuredType | '' })}
+        >
           <option value="">{`As its kind says (${ENTRY_STRUCTURED_TYPE_LABELS[kindType]})`}</option>
           {ENTRY_STRUCTURED_TYPES.map((t) => (
             <option key={t} value={t}>
@@ -520,7 +734,13 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
               const id = `${uid}-${t}-${fact}`;
               return (
                 <Field key={fact} label={ENTRY_FACT_LABELS[fact]} controlId={id}>
-                  <select id={id} className="select" value={draft.factFields[t]?.[fact] ?? ''} onChange={(e) => pick(t, fact, e.target.value)} disabled={!options.length && !draft.factFields[t]?.[fact]}>
+                  <select
+                    id={id}
+                    className="select"
+                    value={draft.factFields[t]?.[fact] ?? ''}
+                    onChange={(e) => pick(t, fact, e.target.value)}
+                    disabled={!options.length && !draft.factFields[t]?.[fact]}
+                  >
                     <option value="">{options.length ? 'Not stated' : 'No field can state it'}</option>
                     {options.map((o) => (
                       <option key={o.key} value={o.key}>
@@ -536,7 +756,16 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
       ))}
       {priced && (
         <Field label="Prices are in" controlId={`${uid}-currency`} hint="A three-letter currency code, such as USD, EUR or ZAR.">
-          <input id={`${uid}-currency`} className="input cs-currency" placeholder="USD" maxLength={3} spellCheck={false} autoCapitalize="characters" value={draft.currency} onChange={(e) => set({ currency: e.target.value })} />
+          <input
+            id={`${uid}-currency`}
+            className="input cs-currency"
+            placeholder="USD"
+            maxLength={3}
+            spellCheck={false}
+            autoCapitalize="characters"
+            value={draft.currency}
+            onChange={(e) => set({ currency: e.target.value })}
+          />
         </Field>
       )}
       {offered && (
@@ -560,7 +789,10 @@ function fieldSummary(row: FieldRow, collections: Array<{ id: string; name: stri
   const parts: string[] = [];
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
   if (s.type === 'string' && s.multiline) parts.push('Several lines');
-  if (s.type === 'number' && (s.min !== undefined || s.max !== undefined)) parts.push(s.min !== undefined && s.max !== undefined ? `${s.min} to ${s.max}` : s.min !== undefined ? `From ${s.min}` : `Up to ${s.max}`);
+  if (s.type === 'number' && (s.min !== undefined || s.max !== undefined))
+    parts.push(
+      s.min !== undefined && s.max !== undefined ? `${s.min} to ${s.max}` : s.min !== undefined ? `From ${s.min}` : `Up to ${s.max}`
+    );
   if (s.type === 'enum') parts.push(count(s.options.length, 'option'));
   if (s.type === 'reference') {
     const name = collections.find((c) => c.id === s.collection)?.name;
@@ -632,7 +864,12 @@ function FieldSettings({
         <div className="cs-field-grid">
           {row.added && (
             <Field label="Kind" controlId={`${uid}-kind`}>
-              <select id={`${uid}-kind`} className="select" value={s.type} onChange={(e) => onChange(retypeRow(row, e.target.value as CollectionFieldType, collectionId))}>
+              <select
+                id={`${uid}-kind`}
+                className="select"
+                value={s.type}
+                onChange={(e) => onChange(retypeRow(row, e.target.value as CollectionFieldType, collectionId))}
+              >
                 {COLLECTION_FIELD_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {FIELD_TYPE_LABELS[t]}
@@ -660,8 +897,17 @@ function FieldSettings({
           {s.type === 'reference' && (
             <div className="cs-wide">
               {/* A saved reference keeps whether it names one entry or several: said under the collection it names. */}
-              <Field label="Links to entries of" controlId={`${uid}-ref`} hint={row.added ? undefined : `${s.multiple ? 'Several entries' : 'One entry'} at a time, as set when the field was added.`}>
-                <select id={`${uid}-ref`} className="select" value={s.collection} onChange={(e) => put({ ...s, collection: e.target.value })}>
+              <Field
+                label="Links to entries of"
+                controlId={`${uid}-ref`}
+                hint={row.added ? undefined : `${s.multiple ? 'Several entries' : 'One entry'} at a time, as set when the field was added.`}
+              >
+                <select
+                  id={`${uid}-ref`}
+                  className="select"
+                  value={s.collection}
+                  onChange={(e) => put({ ...s, collection: e.target.value })}
+                >
                   {collections.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -675,7 +921,8 @@ function FieldSettings({
       )}
       {s.type === 'string' && (
         <label className="cs-check">
-          <input type="checkbox" checked={!!s.multiline} onChange={(e) => put({ ...s, multiline: e.target.checked || undefined })} /> Several lines
+          <input type="checkbox" checked={!!s.multiline} onChange={(e) => put({ ...s, multiline: e.target.checked || undefined })} />{' '}
+          Several lines
         </label>
       )}
       {s.type === 'reference' && row.added && (
@@ -701,7 +948,15 @@ function FieldSettings({
 }
 
 /** A choice's options: one row each, the option, whether it is the default, and its remove button. */
-function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; onChange: (schema: EnumProp) => void; /** Which field the options are of, said to assistive technology when several fields have them. */ owner?: string }) {
+function EnumOptions({
+  schema: s,
+  onChange: put,
+  owner
+}: {
+  schema: EnumProp;
+  onChange: (schema: EnumProp) => void;
+  /** Which field the options are of, said to assistive technology when several fields have them. */ owner?: string;
+}) {
   const uid = useId();
   const optionInput = (value: string) => document.querySelector<HTMLInputElement>(`[data-option="${CSS.escape(`${uid}:${value}`)}"] input`);
   return (
@@ -726,7 +981,13 @@ function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; on
             }
           />
           <span className="cs-option-default">
-            <input type="radio" name={`${uid}-default`} aria-label={`Default${owner ? ` of ${owner}` : ''}: ${o.label || `option ${i + 1}`}`} checked={s.default === o.value} onChange={() => put({ ...s, default: o.value })} />
+            <input
+              type="radio"
+              name={`${uid}-default`}
+              aria-label={`Default${owner ? ` of ${owner}` : ''}: ${o.label || `option ${i + 1}`}`}
+              checked={s.default === o.value}
+              onChange={() => put({ ...s, default: o.value })}
+            />
           </span>
           <Tooltip label="Remove option" state={s.options.length <= 1 ? 'Keep at least one option' : undefined}>
             <button
@@ -785,7 +1046,13 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
   const listName = s.label || 'this list';
   const title = rowTitleKey(row);
   const keyOf = (c: CellRow) => c.key ?? c.name;
-  const setCell = (i: number, next: CellRow) => onChange(rowWithCells(row, cells.map((c, j) => (j === i ? next : c))));
+  const setCell = (i: number, next: CellRow) =>
+    onChange(
+      rowWithCells(
+        row,
+        cells.map((c, j) => (j === i ? next : c))
+      )
+    );
   const move = (i: number, step: -1 | 1) => {
     const j = i + step;
     if (j < 0 || j >= cells.length) return;
@@ -794,14 +1061,18 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
     onChange(rowWithCells(row, next));
     const key = keyOf(next[j]);
     // At the end it moved to, its button there is disabled: the other one takes focus.
-    const dir = (j === 0 && step === -1) || (j === next.length - 1 && step === 1) ? (step === -1 ? 'down' : 'up') : step === -1 ? 'up' : 'down';
+    const dir =
+      (j === 0 && step === -1) || (j === next.length - 1 && step === 1) ? (step === -1 ? 'down' : 'up') : step === -1 ? 'up' : 'down';
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell-move="${CSS.escape(`${uid}:${key}:${dir}`)}"]`)?.focus());
   };
   /** Remove cell `i`; focus goes to its neighbour's label, so the keyboard keeps its place in the list. */
   const remove = (i: number) => {
     const rest = cells.filter((_, j) => j !== i);
     const near = rest[i] ?? rest[i - 1];
-    if (near) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(`${uid}:${keyOf(near)}`)}"] input`)?.focus());
+    if (near)
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(`${uid}:${keyOf(near)}`)}"] input`)?.focus()
+      );
     onChange(rowWithCells(row, rest));
   };
   const add = () => {
@@ -815,7 +1086,14 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
     <div className="cs-list">
       <div className="cs-field-grid">
         <Field label="One row is called" controlId={`${uid}-item`} hint={`Shown as “Add ${(s.itemLabel.trim() || 'Item').toLowerCase()}”.`}>
-          <input id={`${uid}-item`} className="input" maxLength={40} placeholder="Item" value={s.itemLabel} onChange={(e) => onChange({ ...row, schema: { ...s, itemLabel: e.target.value } })} />
+          <input
+            id={`${uid}-item`}
+            className="input"
+            maxLength={40}
+            placeholder="Item"
+            value={s.itemLabel}
+            onChange={(e) => onChange({ ...row, schema: { ...s, itemLabel: e.target.value } })}
+          />
         </Field>
         <Field label="A row’s title is" controlId={`${uid}-title`}>
           <select
@@ -864,11 +1142,25 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
             <li key={key} className="cs-cell" data-cell={`${uid}:${key}`}>
               <div className="cs-cell-head">
                 <Field controlId={`${id}-label`} error={problems.get(key)}>
-                  <input id={`${id}-label`} className="input" aria-label={`Label of field ${i + 1} in ${listName}`} maxLength={80} value={cell.label} onChange={(e) => put({ ...cell, label: e.target.value } as ListFieldCellSchema)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && e.preventDefault()} />
+                  <input
+                    id={`${id}-label`}
+                    className="input"
+                    aria-label={`Label of field ${i + 1} in ${listName}`}
+                    maxLength={80}
+                    value={cell.label}
+                    onChange={(e) => put({ ...cell, label: e.target.value } as ListFieldCellSchema)}
+                    onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && e.preventDefault()}
+                  />
                 </Field>
                 {c.added ? (
                   <Field controlId={`${id}-kind`}>
-                    <select id={`${id}-kind`} className="select" aria-label={`Kind of ${name}`} value={cell.type} onChange={(e) => put(retypeCell(cell, e.target.value as ListCellType))}>
+                    <select
+                      id={`${id}-kind`}
+                      className="select"
+                      aria-label={`Kind of ${name}`}
+                      value={cell.type}
+                      onChange={(e) => put(retypeCell(cell, e.target.value as ListCellType))}
+                    >
                       {ADDABLE_CELL_TYPES.map((t) => (
                         <option key={t} value={t}>
                           {FIELD_TYPE_LABELS[t]}
@@ -893,17 +1185,37 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
                 </span>
                 <span className="cs-cell-tools">
                   <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
-                    <button type="button" className="icon-btn sm" aria-label={`Move ${name} up in ${listName}`} disabled={i === 0} data-cell-move={`${uid}:${key}:up`} onClick={() => move(i, -1)}>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-label={`Move ${name} up in ${listName}`}
+                      disabled={i === 0}
+                      data-cell-move={`${uid}:${key}:up`}
+                      onClick={() => move(i, -1)}
+                    >
                       <ArrowUp />
                     </button>
                   </Tooltip>
                   <Tooltip label="Move down" state={i === cells.length - 1 ? 'It is the last field' : undefined}>
-                    <button type="button" className="icon-btn sm" aria-label={`Move ${name} down in ${listName}`} disabled={i === cells.length - 1} data-cell-move={`${uid}:${key}:down`} onClick={() => move(i, 1)}>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-label={`Move ${name} down in ${listName}`}
+                      disabled={i === cells.length - 1}
+                      data-cell-move={`${uid}:${key}:down`}
+                      onClick={() => move(i, 1)}
+                    >
                       <ArrowDown />
                     </button>
                   </Tooltip>
                   <Tooltip label="Remove field" state={cells.length <= 1 ? 'Keep at least one field' : undefined}>
-                    <button type="button" className="icon-btn sm cs-cell-remove" aria-label={`Remove ${name} from ${listName}`} disabled={cells.length <= 1} onClick={() => remove(i)}>
+                    <button
+                      type="button"
+                      className="icon-btn sm cs-cell-remove"
+                      aria-label={`Remove ${name} from ${listName}`}
+                      disabled={cells.length <= 1}
+                      onClick={() => remove(i)}
+                    >
                       <Trash2 />
                     </button>
                   </Tooltip>
@@ -911,7 +1223,13 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
               </div>
               {cell.type === 'string' && (
                 <label className="cs-check">
-                  <input type="checkbox" aria-label={`Several lines: ${name}`} checked={!!cell.multiline} onChange={(e) => put({ ...cell, multiline: e.target.checked || undefined })} /> Several lines
+                  <input
+                    type="checkbox"
+                    aria-label={`Several lines: ${name}`}
+                    checked={!!cell.multiline}
+                    onChange={(e) => put({ ...cell, multiline: e.target.checked || undefined })}
+                  />{' '}
+                  Several lines
                 </label>
               )}
               {cell.type === 'enum' && <EnumOptions schema={cell} onChange={put} owner={`${name} in ${listName}`} />}
@@ -935,7 +1253,21 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
  * language shares a row with the address it follows from, and the listing page's settings come between them and the
  * collection's other languages.
  */
-function CollectionLanguage({ collection, draft, set, uid, address, listing }: { collection: Collection; draft: SchemaDraft; set: (patch: Partial<SchemaDraft>) => void; uid: string; address: ReactNode; listing: ReactNode }) {
+function CollectionLanguage({
+  collection,
+  draft,
+  set,
+  uid,
+  address,
+  listing
+}: {
+  collection: Collection;
+  draft: SchemaDraft;
+  set: (patch: Partial<SchemaDraft>) => void;
+  uid: string;
+  address: ReactNode;
+  listing: ReactNode;
+}) {
   const state = useStore((s) => s.snapshot?.state);
   if (!state)
     return (
@@ -959,16 +1291,46 @@ function CollectionLanguage({ collection, draft, set, uid, address, listing }: {
     <>
       <div className="cs-row">
         {address}
-        <Field label="Language" controlId={`${uid}-language`} hint={typed ? `Its pages are in ${languageName(typed)}. Empty, they are in ${languageName(inherited)}, ${where}.` : `Empty, its pages are in ${languageName(inherited)}, ${where}. A code such as “ar” or “en-AU” sets one of its own.`}>
-          <input id={`${uid}-language`} className="input" maxLength={20} spellCheck={false} placeholder={inherited} value={draft.language} onChange={(e) => set({ language: e.target.value })} />
+        <Field
+          label="Language"
+          controlId={`${uid}-language`}
+          hint={
+            typed
+              ? `Its pages are in ${languageName(typed)}. Empty, they are in ${languageName(inherited)}, ${where}.`
+              : `Empty, its pages are in ${languageName(inherited)}, ${where}. A code such as “ar” or “en-AU” sets one of its own.`
+          }
+        >
+          <input
+            id={`${uid}-language`}
+            className="input"
+            maxLength={20}
+            spellCheck={false}
+            placeholder={inherited}
+            value={draft.language}
+            onChange={(e) => set({ language: e.target.value })}
+          />
         </Field>
       </div>
       {listing}
       {peers.length ? (
-        <SwitchRow checked={!draft.unlink} onChange={(on) => set({ unlink: !on })} label={`Linked with ${peers.map(named).join(', ')}`} hint="Its index names each version for search engines, and the language switcher leads between them. Off, it is unlinked." />
+        <SwitchRow
+          checked={!draft.unlink}
+          onChange={(on) => set({ unlink: !on })}
+          label={`Linked with ${peers.map(named).join(', ')}`}
+          hint="Its index names each version for search engines, and the language switcher leads between them. Off, it is unlinked."
+        />
       ) : (
-        <Field label="Translation of" controlId={`${uid}-translation`} hint="The same collection in another language: each index names the other for search engines, and the language switcher leads between them.">
-          <select id={`${uid}-translation`} className="select cs-half" value={draft.linkTo} onChange={(e) => set({ linkTo: e.target.value })}>
+        <Field
+          label="Translation of"
+          controlId={`${uid}-translation`}
+          hint="The same collection in another language: each index names the other for search engines, and the language switcher leads between them."
+        >
+          <select
+            id={`${uid}-translation`}
+            className="select cs-half"
+            value={draft.linkTo}
+            onChange={(e) => set({ linkTo: e.target.value })}
+          >
             <option value="">None</option>
             {candidates.map((c) => (
               <option key={c.settings.id} value={c.settings.id}>

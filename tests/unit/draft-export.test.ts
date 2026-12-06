@@ -19,7 +19,10 @@ vi.mock('electron', () => ({
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {
     // A test that sets `pick` chooses a folder: whatever it does meanwhile happens while the picker is open.
-    showOpenDialog: async () => (env.dialogs++, env.pick ? { canceled: false, filePaths: [await env.pick()] } : { canceled: true, filePaths: [] }),
+    showOpenDialog: async () => (
+      env.dialogs++,
+      env.pick ? { canceled: false, filePaths: [await env.pick()] } : { canceled: true, filePaths: [] }
+    ),
     showSaveDialog: async () => (env.dialogs++, { canceled: true })
   },
   utilityProcess: { fork: () => undefined }
@@ -27,7 +30,11 @@ vi.mock('electron', () => ({
 
 /** Every file under `dir`, as forward-slash paths relative to it. */
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')) : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+    : [];
 
 // The website build, without SvelteKit: each page module becomes the HTML file a static host serves at its address
 // (its source stands in for the rendered page; a route named like a file, 404.html, is written as that file), and
@@ -45,13 +52,20 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       mkdirSync(dirname(html), { recursive: true });
       // The not-found page's own source follows the route that shows it.
       const source = readFileSync(join(dir, 'src/routes', f), 'utf8');
-      const shown = [...source.matchAll(/^\s*import NotFound from '(\.[^']+\/NotFound\.svelte)';$/gm)].map((m) => readFileSync(join(dir, 'src/routes', dirname(f), m[1]), 'utf8'));
+      const shown = [...source.matchAll(/^\s*import NotFound from '(\.[^']+\/NotFound\.svelte)';$/gm)].map((m) =>
+        readFileSync(join(dir, 'src/routes', dirname(f), m[1]), 'utf8')
+      );
       writeFileSync(html, [source, ...shown].join('\n'));
     }
     return { ok: true, logs: [] };
   }
 }));
-vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+vi.mock('../../src/main/runtime/stage', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/stage')>()),
+  KeptTools: class {
+    take = async () => ({ keep: async () => undefined });
+  }
+}));
 
 const { Controller } = await import('../../src/main/controller');
 const { ExternalChanges } = await import('../../src/main/controller/external-changes');
@@ -103,7 +117,12 @@ async function projectWithDraft() {
   const created = await ProjectSession.create(dir, createStarterState('business', 'Bookshop', false));
   await created.close();
   const c = await open(dir);
-  const r = await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview' }, { type: 'page.update', pageId: 'pg_winter01', draft: true }] });
+  const r = await c.apply({
+    operations: [
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview' },
+      { type: 'page.update', pageId: 'pg_winter01', draft: true }
+    ]
+  });
   expect(r.ok).toBe(true);
   expect(existsSync(join(dir, 'src/routes/winter-stock-preview/+page.svelte'))).toBe(true);
   return { c, dir };
@@ -117,7 +136,10 @@ describe('exporting a project with a draft', () => {
     // The draft moved from /winter-stock-preview/ to /winter/, and its old address was kept working.
     const dir = temp('project');
     let state = createStarterState('business', 'Bookshop', false);
-    state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' }, { type: 'page.update', pageId: 'pg_winter01', draft: true }]).state;
+    state = applyOperations(state, [
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' },
+      { type: 'page.update', pageId: 'pg_winter01', draft: true }
+    ]).state;
     state.site.redirects = [{ from: '/winter-stock-preview/', pageId: 'pg_winter01' }];
     state.site.baseUrl = 'https://books.example';
     await (await ProjectSession.create(dir, state)).close();
@@ -188,19 +210,40 @@ describe('exporting a project with a draft', () => {
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).not.toContain('so-holding');
 
     // Public again, the next export is the whole website.
-    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'public' }, { type: 'node.remove', owner: home, nodeId: 'n_winter' }] })).ok).toBe(true);
+    expect(
+      (
+        await c.apply({
+          operations: [
+            { type: 'site.update', visibility: 'public' },
+            { type: 'node.remove', owner: home, nodeId: 'n_winter' }
+          ]
+        })
+      ).ok
+    ).toBe(true);
     const again = temp('again');
     env.pick = async () => again;
     const whole = await c.exportStatic('folder');
     expect(whole.ok).toBe(true);
-    expect(filesIn(whole.path!)).toEqual(expect.arrayContaining(['index.html', 'about/index.html', 'contact/index.html', 'members/index.html', 'press/index.html', 'press.md', 'sitemap.xml']));
+    expect(filesIn(whole.path!)).toEqual(
+      expect.arrayContaining([
+        'index.html',
+        'about/index.html',
+        'contact/index.html',
+        'members/index.html',
+        'press/index.html',
+        'press.md',
+        'sitemap.xml'
+      ])
+    );
     expect(readFileSync(join(whole.path!, 'index.html'), 'utf8')).not.toContain('so-holding');
   });
 
   /** A site with nothing to say of it: a public URL, and a Home page with something on it. */
   function cleanSite() {
     const blank = createStarterState('blank', 'Bookshop', false);
-    const state = applyOperations(blank, [{ type: 'node.insert', owner: { kind: 'page', id: blank.site.homePageId }, componentId: 'intro.page', index: 0 }]).state;
+    const state = applyOperations(blank, [
+      { type: 'node.insert', owner: { kind: 'page', id: blank.site.homePageId }, componentId: 'intro.page', index: 0 }
+    ]).state;
     state.site.baseUrl = 'https://books.example';
     return state;
   }
@@ -217,7 +260,9 @@ describe('exporting a project with a draft', () => {
     const stand = /^“Home” \(\/\) was built without a language/;
     expect(r.warnings.filter((w) => !stand.test(w))).toEqual([]);
     expect((r.notes ?? []).filter((n) => !stand.test(n.message))).toEqual([]);
-    expect(r.hosting).toMatch(/^Addresses your site does not have show its not-found page, 404\.html\. Cloudflare Pages, Netlify and Vercel .* set the 404 error document to \/404\.html\. /);
+    expect(r.hosting).toMatch(
+      /^Addresses your site does not have show its not-found page, 404\.html\. Cloudflare Pages, Netlify and Vercel .* set the 404 error document to \/404\.html\. /
+    );
     expect((c.snapshot()!.recentExports[0].notes ?? []).filter((n) => /404\.html/.test(n.message))).toEqual([]);
   });
 
@@ -229,10 +274,14 @@ describe('exporting a project with a draft', () => {
     const c = await open(dir);
     const r = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(r.ok).toBe(true);
-    expect(r.hosting).toContain('Cloudflare Pages and Netlify read _headers only at the root of what they publish: when the website goes into /handbook/ there');
+    expect(r.hosting).toContain(
+      'Cloudflare Pages and Netlify read _headers only at the root of what they publish: when the website goes into /handbook/ there'
+    );
     expect(r.hosting).toContain('Crawlers read robots.txt only at the root of the domain (/robots.txt)');
     expect(r.hosting).not.toContain('_redirects');
-    expect(readFileSync(join(r.path!, 'robots.txt'), 'utf8')).toBe('User-agent: *\nAllow: /handbook$\nAllow: /handbook/\nAllow: /handbook?\n\nSitemap: https://books.example/handbook/sitemap.xml\n');
+    expect(readFileSync(join(r.path!, 'robots.txt'), 'utf8')).toBe(
+      'User-agent: *\nAllow: /handbook$\nAllow: /handbook/\nAllow: /handbook?\n\nSitemap: https://books.example/handbook/sitemap.xml\n'
+    );
   });
 
   it('#1903: a Site search asking SearchSocket with no address is named after the forms, leading to Site search, in both exports', async () => {
@@ -246,7 +295,12 @@ describe('exporting a project with a draft', () => {
     ]).state;
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
-    const search = { message: expect.stringMatching(/^Site search uses Upstash search \(SearchSocket\), but no Search address is set, so every search on the website fails\./), destination: { kind: 'site', field: 'search' } };
+    const search = {
+      message: expect.stringMatching(
+        /^Site search uses Upstash search \(SearchSocket\), but no Search address is set, so every search on the website fails\./
+      ),
+      destination: { kind: 'site', field: 'search' }
+    };
     const r = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(r.ok).toBe(true);
     expect(r.notes?.[0].destination?.kind).toBe('form');
@@ -266,12 +320,20 @@ describe('exporting a project with a draft', () => {
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
     const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
-    expect(r).toMatchObject({ ok: true, message: 'Source project exported. Private files such as .env, keys and credentials were left out.' });
+    expect(r).toMatchObject({
+      ok: true,
+      message: 'Source project exported. Private files such as .env, keys and credentials were left out.'
+    });
     expect(r.warnings).toEqual([]);
     expect(r.notes).toEqual([]);
     expect(c.snapshot()!.recentExports[0].notes).toEqual([]);
     const zip = await c.exportSourceTo(join(temp('out'), 'handoff.zip'), 'zip');
-    expect(zip).toMatchObject({ ok: true, message: 'Source project exported as a ZIP file. Private files such as .env, keys and credentials were left out.', warnings: [], notes: [] });
+    expect(zip).toMatchObject({
+      ok: true,
+      message: 'Source project exported as a ZIP file. Private files such as .env, keys and credentials were left out.',
+      warnings: [],
+      notes: []
+    });
   });
 
   it('#2194: sends the brief and to-do list with the editable project only when asked, as the project holds them', async () => {
@@ -289,19 +351,29 @@ describe('exporting a project with a draft', () => {
       })
     ).toMatchObject({ ok: true });
     // Copies left beside them, which can hold notes since taken out.
-    for (const copy of ['brief (1).json', 'brief (conflicted copy).json', '.brief (1).json.swp']) writeFileSync(join(dir, 'siteorigin', copy), 'Notes since taken out');
+    for (const copy of ['brief (1).json', 'brief (conflicted copy).json', '.brief (1).json.swp'])
+      writeFileSync(join(dir, 'siteorigin', copy), 'Notes since taken out');
     writeFileSync(join(dir, 'siteorigin/tasks.json~'), 'Notes since taken out');
     const notesIn = (root: string) => filesIn(join(root, 'siteorigin')).filter((f) => /brief|tasks/i.test(f));
 
     const plain = await c.exportSourceTo(join(temp('out'), 'plain'));
-    expect(plain).toMatchObject({ ok: true, message: 'Source project exported. Private files such as .env, keys and credentials were left out.' });
+    expect(plain).toMatchObject({
+      ok: true,
+      message: 'Source project exported. Private files such as .env, keys and credentials were left out.'
+    });
     expect(notesIn(plain.path!)).toEqual([]);
     expect(c.snapshot()!.recentExports[0]).not.toHaveProperty('privateNotes');
 
     const handover = await c.exportSourceTo(join(temp('out'), 'handover'), 'folder', BOTH);
-    expect(handover).toMatchObject({ ok: true, message: 'Source project exported. Private files such as .env, keys and credentials were left out. The project brief and to-do list are included: anyone with this copy can read them.', warnings: plain.warnings });
+    expect(handover).toMatchObject({
+      ok: true,
+      message:
+        'Source project exported. Private files such as .env, keys and credentials were left out. The project brief and to-do list are included: anyone with this copy can read them.',
+      warnings: plain.warnings
+    });
     expect(notesIn(handover.path!)).toEqual(['brief.json', 'tasks.json']);
-    for (const f of ['siteorigin/brief.json', 'siteorigin/tasks.json']) expect(readFileSync(join(handover.path!, f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
+    for (const f of ['siteorigin/brief.json', 'siteorigin/tasks.json'])
+      expect(readFileSync(join(handover.path!, f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
     expect(c.snapshot()!.recentExports[0]).toMatchObject({ privateNotes: true });
     // The copy opens with both.
     const successor = await open(handover.path!);
@@ -327,9 +399,14 @@ describe('exporting a project with a draft', () => {
     await (await ProjectSession.create(dir, cleanSite())).close();
     const c = await open(dir);
     const bare = await c.exportSourceTo(join(temp('out'), 'bare'), 'folder', BOTH);
-    expect(bare).toMatchObject({ ok: true, message: 'Source project exported. Private files such as .env, keys and credentials were left out.' });
+    expect(bare).toMatchObject({
+      ok: true,
+      message: 'Source project exported. Private files such as .env, keys and credentials were left out.'
+    });
     expect(c.snapshot()!.recentExports[0]).not.toHaveProperty('privateNotes');
-    expect(await c.apply({ operations: [{ type: 'task.add', taskId: 'task_spring001', title: 'Update the spring dates' }] })).toMatchObject({ ok: true });
+    expect(await c.apply({ operations: [{ type: 'task.add', taskId: 'task_spring001', title: 'Update the spring dates' }] })).toMatchObject(
+      { ok: true }
+    );
     const listed = await c.exportSourceTo(join(temp('out'), 'listed'), 'folder', BOTH);
     expect(listed.message).toMatch(/The to-do list is included: anyone with this copy can read it\.$/);
     expect(existsSync(join(listed.path!, 'siteorigin/brief.json'))).toBe(false);
@@ -355,34 +432,51 @@ describe('exporting a project with a draft', () => {
 
   it('#2194: refuses to send a brief or to-do list changed outside the app and not loaded yet', async () => {
     // The change stays unloaded: nothing watches the folder here.
-    vi.spyOn(ExternalChanges.prototype as unknown as { watchExternalChanges: () => void }, 'watchExternalChanges').mockImplementation(() => undefined);
+    vi.spyOn(ExternalChanges.prototype as unknown as { watchExternalChanges: () => void }, 'watchExternalChanges').mockImplementation(
+      () => undefined
+    );
     const dir = temp('project');
     await (await ProjectSession.create(dir, cleanSite())).close();
     const c = await open(dir);
     expect(await c.apply({ operations: [{ type: 'brief.update', notes: 'The door code is 1234.' }] })).toMatchObject({ ok: true });
     // A to-do list written while the project had none, then the brief removed.
     writeFileSync(join(dir, 'siteorigin/tasks.json'), '{}');
-    expect(await c.exportSourceTo(join(temp('out'), 'added'), 'folder', BOTH)).toMatchObject({ ok: false, message: 'siteorigin/tasks.json changed outside the app. Export again in a moment.' });
+    expect(await c.exportSourceTo(join(temp('out'), 'added'), 'folder', BOTH)).toMatchObject({
+      ok: false,
+      message: 'siteorigin/tasks.json changed outside the app. Export again in a moment.'
+    });
     rmSync(join(dir, 'siteorigin/tasks.json'));
     rmSync(join(dir, 'siteorigin/brief.json'));
     const dest = join(temp('out'), 'removed');
-    expect(await c.exportSourceTo(dest, 'folder', BOTH)).toMatchObject({ ok: false, message: 'siteorigin/brief.json changed outside the app. Export again in a moment.' });
+    expect(await c.exportSourceTo(dest, 'folder', BOTH)).toMatchObject({
+      ok: false,
+      message: 'siteorigin/brief.json changed outside the app. Export again in a moment.'
+    });
     expect(existsSync(dest)).toBe(false);
     vi.restoreAllMocks();
   });
 
   it('#1477: the editable project’s export names the installed theme whoever edits it needs, at the release it records', async () => {
     const packs = listThemes();
-    const harbour = (version: string, name: string) => ({ ...findTheme('foundation-alt')!, name, version, source: 'user' as const, digest: `d-${version}` });
+    const harbour = (version: string, name: string) => ({
+      ...findTheme('foundation-alt')!,
+      name,
+      version,
+      source: 'user' as const,
+      digest: `d-${version}`
+    });
     registerPacks([...packs.filter((p) => p.id !== 'foundation-alt'), harbour('1.2.0', 'Harbour')]);
     try {
       const dir = temp('project');
-      await (await ProjectSession.create(dir, applyOperations(cleanSite(), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state)).close();
+      await (
+        await ProjectSession.create(dir, applyOperations(cleanSite(), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state)
+      ).close();
       // A newer release installed since opens it, and its name, on one line, is the one shown; the release is the recorded one.
       registerPacks([...packs.filter((p) => p.id !== 'foundation-alt'), harbour('1.3.0', 'Harbour\nStudio')]);
       const c = await open(dir);
       expect(c.snapshot()!.state.themeLock.theme).toMatchObject({ id: 'foundation-alt', version: '1.2.0' });
-      const note = 'This project uses the installed theme Harbour Studio (foundation-alt) 1.2.0. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of 1.2.0 or a newer release, and restart SiteOrigin Builder, or the project opens read-only: send them a copy of the theme pack with it.';
+      const note =
+        'This project uses the installed theme Harbour Studio (foundation-alt) 1.2.0. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of 1.2.0 or a newer release, and restart SiteOrigin Builder, or the project opens read-only: send them a copy of the theme pack with it.';
       const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
       expect(r.ok).toBe(true);
       expect(r.warnings).toContain(note);
@@ -433,7 +527,10 @@ describe('exporting a project with a draft', () => {
     const dir = temp('project');
     let state = createStarterState('blank', 'Bookshop', false);
     state.site.baseUrl = 'https://books.example';
-    state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview' }, { type: 'page.update', pageId: 'pg_winter01', draft: true }]).state;
+    state = applyOperations(state, [
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview' },
+      { type: 'page.update', pageId: 'pg_winter01', draft: true }
+    ]).state;
     const { installComponent, makeInstance } = await import('@engine/install');
     for (const pageId of [state.site.homePageId, 'pg_winter01']) {
       const video = makeInstance(state.components[installComponent(state, 'media.video')], {});
@@ -442,7 +539,10 @@ describe('exporting a project with a draft', () => {
     }
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
-    const lines = ['A section has nothing to show visitors. Give it content, or remove it (Project health leads to it):', 'Home · Video: “Take a look around” has no video'];
+    const lines = [
+      'A section has nothing to show visitors. Give it content, or remove it (Project health leads to it):',
+      'Home · Video: “Take a look around” has no video'
+    ];
     const site = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(site.ok).toBe(true);
     expect(site.warnings.filter((w) => /section|Video/.test(w))).toEqual(lines);
@@ -487,9 +587,15 @@ describe('exporting a project with a draft', () => {
     const r = await c.exportStatic('folder', shown);
     expect(r).toMatchObject({ ok: true });
     // #817, #3101: the hosting guidance names every host the rules are written for, and is not a warning.
-    expect(r.hosting).toContain('Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is.');
+    expect(r.hosting).toContain(
+      'Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is.'
+    );
     expect([...r.warnings, ...(r.notes ?? []).map((n) => n.message)].filter((w) => /404\.html/.test(w))).toEqual([]);
-    expect(readFileSync(join(r.path!, '_redirects'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))).toEqual(['/team/ /about/ 301!', '/team/ /about/ 301', '/team /about/ 301']);
+    expect(
+      readFileSync(join(r.path!, '_redirects'), 'utf8')
+        .split('\n')
+        .filter((l) => l && !l.startsWith('#'))
+    ).toEqual(['/team/ /about/ 301!', '/team/ /about/ 301', '/team /about/ 301']);
     expect(JSON.parse(readFileSync(join(r.path!, 'vercel.json'), 'utf8'))).toEqual({
       headers: [
         { source: '/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
@@ -501,7 +607,9 @@ describe('exporting a project with a draft', () => {
       ]
     });
     // #1487: the built website carries the caching rules Cloudflare Pages and Netlify read, at its root.
-    expect(readFileSync(join(r.path!, '_headers'), 'utf8')).toContain('\n/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
+    expect(readFileSync(join(r.path!, '_headers'), 'utf8')).toContain(
+      '\n/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n'
+    );
     // #1905: and the empty .nojekyll that keeps GitHub Pages from dropping _app/ and every other name starting with _.
     expect(readFileSync(join(r.path!, '.nojekyll'), 'utf8')).toBe('');
     expect(existsSync(join(r.path!, 'team/index.html'))).toBe(true);
@@ -520,7 +628,10 @@ describe('exporting a project with a draft', () => {
     const dir = temp('project');
     let state = createStarterState('business', 'Bookshop', false);
     const about = Object.values(state.pages).find((p) => p.title === 'About')!.id;
-    state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' }, { type: 'page.update', pageId: 'pg_winter01', draft: true }]).state;
+    state = applyOperations(state, [
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/' },
+      { type: 'page.update', pageId: 'pg_winter01', draft: true }
+    ]).state;
     state.site.redirects = [{ from: '/winter/', pageId: about }];
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
@@ -541,13 +652,29 @@ describe('exporting a project with a draft', () => {
       expect(existsSync(dest)).toBe(false);
       rmSync(join(dir, file));
     };
-    await refused('static/winter.html', 'The website has a page at /winter/, which leads to the draft Winter stock preview. Remove the file that puts it there, then export again.');
-    await refused('static/winter/index.html.md', 'The website has a Markdown copy of the draft Winter stock preview at /winter/index.html.md. Remove the file that puts it there, then export again.');
-    await refused('static/winter/index.html', 'The website has static/winter/index.html at /winter/, the address of the draft Winter stock preview. Remove or move the file, then export again.');
-    await refused('src/routes/winter/+layout.svelte', 'The website has src/routes/winter/+layout.svelte at /winter/, the address of the draft Winter stock preview. Remove or move the file, then export again.');
-    await refused('src/routes/winter/+page.server.ts', 'The website has src/routes/winter/+page.server.ts at /winter/, the address of the draft Winter stock preview. Remove or move the file, then export again.');
+    await refused(
+      'static/winter.html',
+      'The website has a page at /winter/, which leads to the draft Winter stock preview. Remove the file that puts it there, then export again.'
+    );
+    await refused(
+      'static/winter/index.html.md',
+      'The website has a Markdown copy of the draft Winter stock preview at /winter/index.html.md. Remove the file that puts it there, then export again.'
+    );
+    await refused(
+      'static/winter/index.html',
+      'The website has static/winter/index.html at /winter/, the address of the draft Winter stock preview. Remove or move the file, then export again.'
+    );
+    await refused(
+      'src/routes/winter/+layout.svelte',
+      'The website has src/routes/winter/+layout.svelte at /winter/, the address of the draft Winter stock preview. Remove or move the file, then export again.'
+    );
+    await refused(
+      'src/routes/winter/+page.server.ts',
+      'The website has src/routes/winter/+page.server.ts at /winter/, the address of the draft Winter stock preview. Remove or move the file, then export again.'
+    );
     // A backup, or an error page, shows nothing in the old address's place.
-    for (const file of ['src/routes/winter/+layout.svelte.bak', 'src/routes/winter/+error.svelte']) writeFileSync(join(dir, file), '<p>An older copy</p>');
+    for (const file of ['src/routes/winter/+layout.svelte.bak', 'src/routes/winter/+error.svelte'])
+      writeFileSync(join(dir, file), '<p>An older copy</p>');
     expect((await c.buildStaticTo(dest)).ok).toBe(true);
   });
 
@@ -557,13 +684,19 @@ describe('exporting a project with a draft', () => {
     writeFileSync(join(dir, 'static/winter-stock-preview/index.html'), '<p>An older copy</p>');
     const dest = join(temp('out'), 'site');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: 'The website has a page at /winter-stock-preview/, which leads to the draft Winter stock preview. Remove the file that puts it there, then export again.' });
+    expect(r).toMatchObject({
+      ok: false,
+      message:
+        'The website has a page at /winter-stock-preview/, which leads to the draft Winter stock preview. Remove the file that puts it there, then export again.'
+    });
     expect(env.builds).toBe(1);
     expect(existsSync(dest)).toBe(false);
     // The editable project keeps the author's file, and says a build of it would publish the file there.
     const source = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(source.ok).toBe(true);
-    expect(source.warnings).toContain('static/winter-stock-preview/index.html is served at /winter-stock-preview/, the address of the draft Winter stock preview, so a build of the exported project publishes it there. Remove or move the file before building.');
+    expect(source.warnings).toContain(
+      'static/winter-stock-preview/index.html is served at /winter-stock-preview/, the address of the draft Winter stock preview, so a build of the exported project publishes it there. Remove or move the file before building.'
+    );
   });
 
   it('issue 588: publishes llms.txt and the Markdown copies without the draft, and refuses a Markdown copy at a draft’s address', async () => {
@@ -575,17 +708,25 @@ describe('exporting a project with a draft', () => {
     const ok = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(ok.ok).toBe(true);
     const site = filesIn(ok.path!);
-    expect(site).toEqual(expect.arrayContaining(['llms.txt', 'llms-full.txt', 'index.html.md', 'about/index.html.md', 'contact/index.html.md']));
+    expect(site).toEqual(
+      expect.arrayContaining(['llms.txt', 'llms-full.txt', 'index.html.md', 'about/index.html.md', 'contact/index.html.md'])
+    );
     expect(site.filter((f) => /winter/.test(f))).toEqual([]);
     for (const f of ['llms.txt', 'llms-full.txt']) expect(readFileSync(join(ok.path!, f), 'utf8')).not.toMatch(/winter/i);
     // Each published page links to its copy.
-    expect(readFileSync(join(ok.path!, 'about/index.html'), 'utf8')).toContain('<link rel="alternate" type="text/markdown" href="./index.html.md" />');
+    expect(readFileSync(join(ok.path!, 'about/index.html'), 'utf8')).toContain(
+      '<link rel="alternate" type="text/markdown" href="./index.html.md" />'
+    );
     // A copy left at the draft's address (from before it was a draft, say) would publish its words.
     mkdirSync(join(dir, 'static/winter-stock-preview'), { recursive: true });
     writeFileSync(join(dir, 'static/winter-stock-preview/index.html.md'), '# Winter stock preview');
     const dest = join(temp('out'), 'site');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: 'The website has a Markdown copy of the draft Winter stock preview at /winter-stock-preview/index.html.md. Remove the file that puts it there, then export again.' });
+    expect(r).toMatchObject({
+      ok: false,
+      message:
+        'The website has a Markdown copy of the draft Winter stock preview at /winter-stock-preview/index.html.md. Remove the file that puts it there, then export again.'
+    });
     expect(existsSync(dest)).toBe(false);
     const source = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(source.ok).toBe(true);
@@ -605,12 +746,15 @@ describe('exporting a project with a draft', () => {
     expect(before.saveFailure).toBeFalsy();
     session.unsettled = true;
     // #753: the editor hears of it at once, and its save indicator says so until the project is reopened.
-    expect(sent.find((m) => m.channel === 'project:changed')?.payload).toMatchObject({ saveFailure: { kind: 'unfinished', message: expect.stringMatching(/reopen/) } });
+    expect(sent.find((m) => m.channel === 'project:changed')?.payload).toMatchObject({
+      saveFailure: { kind: 'unfinished', message: expect.stringMatching(/reopen/) }
+    });
     // As a change of the copy it had, which is left as it was.
     expect(view.changes[1]).toMatchObject({ base: view.changes[0].seq, fields: { saveFailure: { kind: 'unfinished' } } });
     expect(before.saveFailure).toBeFalsy();
     expect(c.snapshot()?.saveFailure?.kind).toBe('unfinished');
-    const message = 'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then export again.';
+    const message =
+      'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then export again.';
     expect(await c.buildStaticTo(join(temp('out'), 'site'))).toMatchObject({ ok: false, message });
     expect(await c.exportSourceTo(join(temp('out'), 'handoff'))).toMatchObject({ ok: false, message });
     session.unsettled = false;
@@ -625,7 +769,15 @@ describe('exporting a project with a draft', () => {
       throw new Error('ENOSPC: no space left on device');
     };
     // The editor hears that its change was not saved, as a refusal (#1435).
-    expect(await c.apply({ operations: [{ type: 'site.update', name: 'Lost name' }] })).toMatchObject({ ok: false, error: { code: 'SAVE_FAILED', message: expect.stringMatching(/^That change could not be saved: /), recoverable: true, details: { save: 'failed' } } });
+    expect(await c.apply({ operations: [{ type: 'site.update', name: 'Lost name' }] })).toMatchObject({
+      ok: false,
+      error: {
+        code: 'SAVE_FAILED',
+        message: expect.stringMatching(/^That change could not be saved: /),
+        recoverable: true,
+        details: { save: 'failed' }
+      }
+    });
     const refused = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(refused).toMatchObject({ ok: false, message: expect.stringMatching(/could not be saved, so the export would leave it out/) });
     expect((await c.apply({ operations: [{ type: 'site.update', name: 'Saved name' }] })).ok).toBe(true);
@@ -638,18 +790,27 @@ describe('exporting a project with a draft', () => {
     expect(ok.ok).toBe(true);
     expect(readFileSync(join(ok.path!, '404.html'), 'utf8')).toContain('so-not-found__heading');
     // #817: how the host shows the page is guidance beside the notes, never one of them.
-    expect(ok.hosting).toMatch(/^Addresses your site does not have show its not-found page, 404\.html\. Cloudflare Pages, Netlify and Vercel .* set the 404 error document to \/404\.html\. /);
-    expect([...ok.warnings, ...(ok.notes ?? []).map((n) => n.message)].filter((w) => /not-found page, 404\.html\.|error document/.test(w))).toEqual([]);
+    expect(ok.hosting).toMatch(
+      /^Addresses your site does not have show its not-found page, 404\.html\. Cloudflare Pages, Netlify and Vercel .* set the 404 error document to \/404\.html\. /
+    );
+    expect(
+      [...ok.warnings, ...(ok.notes ?? []).map((n) => n.message)].filter((w) => /not-found page, 404\.html\.|error document/.test(w))
+    ).toEqual([]);
     mkdirSync(join(dir, 'static'), { recursive: true });
     writeFileSync(join(dir, 'static/404.html'), '<p>Our old page</p>');
     const dest = join(temp('out'), 'site');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/^static\/404\.html takes the place of the not-found page SiteOrigin Builder generates/) });
+    expect(r).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^static\/404\.html takes the place of the not-found page SiteOrigin Builder generates/)
+    });
     expect(env.builds).toBe(1);
     expect(existsSync(dest)).toBe(false);
     const source = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(source.ok).toBe(true);
-    expect(source.warnings).toContain('static/404.html takes the place of the not-found page SiteOrigin Builder generates, so a build of the exported project fails until it is deleted or renamed.');
+    expect(source.warnings).toContain(
+      'static/404.html takes the place of the not-found page SiteOrigin Builder generates, so a build of the exported project fails until it is deleted or renamed.'
+    );
   });
 
   it('refuses the website export when the draft is published while the folder picker is open', async () => {
@@ -685,7 +846,9 @@ describe('exporting a project with a draft', () => {
     const out = join(temp('out'), 'handoff');
     const r = await c.exportSourceTo(out);
     expect(r.ok).toBe(true);
-    expect(r.warnings).toContain('The draft Winter stock preview is kept in the project to edit in SiteOrigin Builder, and left out of its website build.');
+    expect(r.warnings).toContain(
+      'The draft Winter stock preview is kept in the project to edit in SiteOrigin Builder, and left out of its website build.'
+    );
     expect(existsSync(join(out, 'siteorigin/pages/pg_winter01.json'))).toBe(true);
     // A developer's ordinary build of the handoff has no page for the draft.
     expect(existsSync(join(out, 'src/routes/winter-stock-preview/+page.svelte'))).toBe(false);
@@ -699,7 +862,11 @@ describe('exporting a project with a draft', () => {
     expect(snap.conflicts).toEqual([]);
     await vi.waitFor(() => expect(existsSync(join(out, 'src/routes/winter-stock-preview/+page.svelte'))).toBe(true));
     // The opening's publication claims it once done, which comes after the editor has the project (#959).
-    await vi.waitFor(() => expect(Object.keys(JSON.parse(readFileSync(join(out, 'siteorigin/generated-manifest.json'), 'utf8')).files)).toContain('src/routes/winter-stock-preview/+page.svelte'));
+    await vi.waitFor(() =>
+      expect(Object.keys(JSON.parse(readFileSync(join(out, 'siteorigin/generated-manifest.json'), 'utf8')).files)).toContain(
+        'src/routes/winter-stock-preview/+page.svelte'
+      )
+    );
     expect(reopened.snapshot()!.conflicts).toEqual([]);
   });
 
@@ -708,22 +875,76 @@ describe('exporting a project with a draft', () => {
     const sketch = 'static/assets/winter-sketch-1a2b3c4d.svg';
     const prices = 'static/assets/winter-prices-2b3c4d5e.pdf';
     const menu = 'static/assets/menu-3c4d5e6f.pdf';
-    const bytes: Record<string, Buffer> = { [sketch]: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), [prices]: Buffer.from('%PDF-1.4 winter prices'), [menu]: Buffer.from('%PDF-1.4 menu') };
+    const bytes: Record<string, Buffer> = {
+      [sketch]: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      [prices]: Buffer.from('%PDF-1.4 winter prices'),
+      [menu]: Buffer.from('%PDF-1.4 menu')
+    };
     let state = createStarterState('business', 'Bookshop', false);
     const home = state.site.homePageId;
     const draft = { kind: 'page' as const, id: 'pg_winter01' };
     state = applyOperations(state, [
-      { type: 'asset.add', asset: { id: 'a_sketch', name: 'Winter sketch', file: sketch, mime: 'image/svg+xml', bytes: bytes[sketch].length, width: 10, height: 10, hash: sha(bytes[sketch]), kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' } },
-      { type: 'asset.add', asset: { id: 'a_prices', name: 'Winter prices', file: prices, mime: 'application/pdf', bytes: bytes[prices].length, hash: sha(bytes[prices]), kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' } },
-      { type: 'asset.add', asset: { id: 'a_menu', name: 'Menu', file: menu, mime: 'application/pdf', bytes: bytes[menu].length, hash: sha(bytes[menu]), kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' } },
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_sketch',
+          name: 'Winter sketch',
+          file: sketch,
+          mime: 'image/svg+xml',
+          bytes: bytes[sketch].length,
+          width: 10,
+          height: 10,
+          hash: sha(bytes[sketch]),
+          kind: 'image',
+          createdAt: '2026-01-01T00:00:00.000Z'
+        }
+      },
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_prices',
+          name: 'Winter prices',
+          file: prices,
+          mime: 'application/pdf',
+          bytes: bytes[prices].length,
+          hash: sha(bytes[prices]),
+          kind: 'document',
+          createdAt: '2026-01-01T00:00:00.000Z'
+        }
+      },
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_menu',
+          name: 'Menu',
+          file: menu,
+          mime: 'application/pdf',
+          bytes: bytes[menu].length,
+          hash: sha(bytes[menu]),
+          kind: 'document',
+          createdAt: '2026-01-01T00:00:00.000Z'
+        }
+      },
       { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview' },
       { type: 'page.update', pageId: 'pg_winter01', draft: true },
       { type: 'node.insert', owner: draft, primitive: 'image', newNodeId: 'n_sketch' },
-      { type: 'node.setContent', owner: draft, nodeId: 'n_sketch', field: 'image', value: { assetId: 'a_sketch', alt: 'A sketch of the winter window' } },
+      {
+        type: 'node.setContent',
+        owner: draft,
+        nodeId: 'n_sketch',
+        field: 'image',
+        value: { assetId: 'a_sketch', alt: 'A sketch of the winter window' }
+      },
       { type: 'node.insert', owner: draft, primitive: 'button', newNodeId: 'n_prices', text: 'Prices' },
       { type: 'node.setContent', owner: draft, nodeId: 'n_prices', field: 'link', value: { type: 'document', target: 'a_prices' } },
       { type: 'node.insert', owner: { kind: 'page', id: home }, primitive: 'button', newNodeId: 'n_menu', text: 'Menu' },
-      { type: 'node.setContent', owner: { kind: 'page', id: home }, nodeId: 'n_menu', field: 'link', value: { type: 'document', target: 'a_menu' } }
+      {
+        type: 'node.setContent',
+        owner: { kind: 'page', id: home },
+        nodeId: 'n_menu',
+        field: 'link',
+        value: { type: 'document', target: 'a_menu' }
+      }
     ]).state;
     await (await ProjectSession.create(dir, state)).close();
     for (const [rel, data] of Object.entries(bytes)) {
@@ -745,8 +966,12 @@ describe('exporting a project with a draft', () => {
     expect(readFileSync(join(out, menu))).toEqual(bytes[menu]);
     // They are kept beside the documents instead, and the export and the README say so.
     expect(filesIn(join(out, 'siteorigin/draft-assets')).sort()).toEqual(['winter-prices-2b3c4d5e.pdf', 'winter-sketch-1a2b3c4d.svg']);
-    expect(r.warnings).toContain('Files only drafts use are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: Winter prices and Winter sketch. Opening the project in SiteOrigin Builder puts them back.');
-    expect(readFileSync(join(out, 'README.md'), 'utf8')).toContain('kept in `siteorigin/draft-assets/` rather than `static/assets/`, so the build leaves those out too.');
+    expect(r.warnings).toContain(
+      'Files only drafts use are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: Winter prices and Winter sketch. Opening the project in SiteOrigin Builder puts them back.'
+    );
+    expect(readFileSync(join(out, 'README.md'), 'utf8')).toContain(
+      'kept in `siteorigin/draft-assets/` rather than `static/assets/`, so the build leaves those out too.'
+    );
     // Opened in SiteOrigin Builder, the draft has its files back, exactly as they were, and nothing is missing.
     await c.close();
     const reopened = await open(out);
@@ -771,7 +996,8 @@ describe('exporting a project with a draft', () => {
     expect(third.snapshot()!.recoveryNotes).toContain(
       'siteorigin/draft-assets/winter-prices-2b3c4d5e.pdf was left where it is, in the folder where an exported project keeps the files only its drafts use: it is no file of the project’s assets, another file is in its place in static/assets/, or it could not be moved. Move it into static/assets/ to use it, or delete it.'
     );
-    const stop = 'siteorigin/draft-assets/winter-prices-2b3c4d5e.pdf is still kept aside from an earlier export of this project. Move it into static/assets/ or delete it, then export again.';
+    const stop =
+      'siteorigin/draft-assets/winter-prices-2b3c4d5e.pdf is still kept aside from an earlier export of this project. Move it into static/assets/ or delete it, then export again.';
     expect(await third.exportSourceTo(join(temp('out'), 'refused'))).toMatchObject({ ok: false, message: stop });
     const asked = env.dialogs;
     expect(await third.exportSource('folder')).toMatchObject({ ok: false, message: stop });
@@ -784,7 +1010,23 @@ describe('exporting a project with a draft', () => {
   it('#1450: holds back nothing when no draft uses a file, and keeps a file nothing uses where it is', async () => {
     const { c, dir } = await projectWithDraft();
     const unused = 'static/assets/spare-4d5e6f7a.pdf';
-    const added = await c.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_spare', name: 'Spare', file: unused, mime: 'application/pdf', bytes: 3, hash: 'h', kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' } }] });
+    const added = await c.apply({
+      operations: [
+        {
+          type: 'asset.add',
+          asset: {
+            id: 'a_spare',
+            name: 'Spare',
+            file: unused,
+            mime: 'application/pdf',
+            bytes: 3,
+            hash: 'h',
+            kind: 'document',
+            createdAt: '2026-01-01T00:00:00.000Z'
+          }
+        }
+      ]
+    });
     expect(added.ok).toBe(true);
     mkdirSync(dirname(join(dir, unused)), { recursive: true });
     writeFileSync(join(dir, unused), 'pdf');
@@ -800,9 +1042,22 @@ describe('exporting a project with a draft', () => {
   it('names a header menu link with nowhere to go in the website and in the editable project (#208)', async () => {
     const { c } = await projectWithDraft();
     const header = c.snapshot()!.state.site.shell.header;
-    const set = await c.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.rootIds[0], prop: 'links', value: [{ label: 'Soon', link: { type: 'none', target: '' } }] }] });
+    const set = await c.apply({
+      operations: [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'shell', id: 'header' },
+          nodeId: header.rootIds[0],
+          prop: 'links',
+          value: [{ label: 'Soon', link: { type: 'none', target: '' } }]
+        }
+      ]
+    });
     expect(set.ok).toBe(true);
-    const named = ['A menu link has no destination, so it goes nowhere. Choose where it goes in the editor, or remove it from the menu:', 'Header: “Soon”'];
+    const named = [
+      'A menu link has no destination, so it goes nowhere. Choose where it goes in the editor, or remove it from the menu:',
+      'Header: “Soon”'
+    ];
     const built = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(built.ok).toBe(true);
     expect(built.warnings).toEqual(expect.arrayContaining(named));
@@ -830,7 +1085,9 @@ describe('exporting a project with a draft', () => {
     const handoff = join(temp('out'), 'handoff');
     const source = await c.exportSourceTo(handoff);
     expect(source.ok).toBe(true);
-    expect(source.warnings).toContain("These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:");
+    expect(source.warnings).toContain(
+      "These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:"
+    );
     expect(existsSync(join(handoff, 'src/routes/about/+page.svelte'))).toBe(false);
     expect(readFileSync(join(handoff, 'src/routes/+layout.svelte'), 'utf8')).not.toContain('"/about/"');
     expect(readFileSync(join(handoff, 'src/routes/+page.svelte'), 'utf8')).not.toContain('"/about/"');
@@ -847,7 +1104,14 @@ describe('exporting a project with a crawler policy', () => {
     state.site.baseUrl = 'https://books.example';
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
-    const set = await c.apply({ operations: [{ type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/private/'] } }] });
+    const set = await c.apply({
+      operations: [
+        {
+          type: 'site.update',
+          crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/private/'] }
+        }
+      ]
+    });
     expect(set.ok).toBe(true);
     const expected = [
       'User-agent: *',
@@ -872,13 +1136,20 @@ describe('exporting a project with a crawler policy', () => {
     expect((await c.exportSourceTo(handoff)).ok).toBe(true);
     expect(readFileSync(join(handoff, 'static/robots.txt'), 'utf8')).toBe(expected);
     expect(readFileSync(join(handoff, 'src/routes/+layout.svelte'), 'utf8')).toContain('<meta name="robots" content="noai, noimageai" />');
-    expect(JSON.parse(readFileSync(join(handoff, 'siteorigin/site.json'), 'utf8')).crawlerPolicy).toEqual({ preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/private/'] });
+    expect(JSON.parse(readFileSync(join(handoff, 'siteorigin/site.json'), 'utf8')).crawlerPolicy).toEqual({
+      preset: 'custom',
+      base: 'block-ai-training',
+      overrides: { GPTBot: 'allow' },
+      disallowPaths: ['/private/']
+    });
     expect(await editedGeneratedFile(handoff)).toBeNull();
     // Put back, the next export has the robots.txt every website had, and no noai meta.
     expect((await c.apply({ operations: [{ type: 'site.update', crawlerPolicy: null }] })).ok).toBe(true);
     const plain = join(temp('out'), 'handoff');
     expect((await c.exportSourceTo(plain)).ok).toBe(true);
-    expect(readFileSync(join(plain, 'static/robots.txt'), 'utf8')).toBe('User-agent: *\nAllow: /\n\nSitemap: https://books.example/sitemap.xml\n');
+    expect(readFileSync(join(plain, 'static/robots.txt'), 'utf8')).toBe(
+      'User-agent: *\nAllow: /\n\nSitemap: https://books.example/sitemap.xml\n'
+    );
     expect(readFileSync(join(plain, 'src/routes/+layout.svelte'), 'utf8')).not.toContain('noai');
     expect(JSON.parse(readFileSync(join(plain, 'siteorigin/site.json'), 'utf8'))).not.toHaveProperty('crawlerPolicy');
   });
@@ -910,7 +1181,12 @@ describe('issue 584: the web app manifest and home-screen icons through the expo
       expect(icon.type).toBe('image/png');
       expect(await sharp(readFileSync(join(dest, icon.src))).metadata()).toMatchObject({ format: 'png', width: size, height: size });
     }
-    expect(await sharp(readFileSync(join(dest, 'apple-touch-icon.png'))).metadata()).toMatchObject({ format: 'png', width: 180, height: 180, hasAlpha: false });
+    expect(await sharp(readFileSync(join(dest, 'apple-touch-icon.png'))).metadata()).toMatchObject({
+      format: 'png',
+      width: 180,
+      height: 180,
+      hasAlpha: false
+    });
     // What a client asks for unprompted is there too, though no page links it.
     expect(icoImages(readFileSync(join(dest, 'favicon.ico'))).map((i) => i.width)).toEqual([16, 32, 48]);
     // The editable project carries the same files, still claimed as generated, so it reopens without conflicts.
@@ -928,12 +1204,26 @@ describe('issue 584: the web app manifest and home-screen icons through the expo
   it('makes the icons from the favicon picture, and again from its file replaced in the folder, before it exports', async () => {
     drawHere();
     const dir = temp('project');
-    const square = (background: string) => sharp({ create: { width: 64, height: 64, channels: 3, background } }).png().toBuffer();
+    const square = (background: string) =>
+      sharp({ create: { width: 64, height: 64, channels: 3, background } })
+        .png()
+        .toBuffer();
     const blue = await square('#0000ff');
     mkdirSync(join(dir, 'static/assets'), { recursive: true });
     writeFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png'), blue);
     const state = createStarterState('business', 'Bookshop', false);
-    state.assets.assets.as_logo = { id: 'as_logo', name: 'Logo', file: 'static/assets/logo-1a2b3c4d.png', mime: 'image/png', bytes: blue.length, width: 64, height: 64, hash: sha(blue), kind: 'image', createdAt: '' };
+    state.assets.assets.as_logo = {
+      id: 'as_logo',
+      name: 'Logo',
+      file: 'static/assets/logo-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: blue.length,
+      width: 64,
+      height: 64,
+      hash: sha(blue),
+      kind: 'image',
+      createdAt: ''
+    };
     state.site.favicon = 'as_logo';
     await (await ProjectSession.create(dir, state)).close();
     const c = await open(dir);
@@ -942,10 +1232,15 @@ describe('issue 584: the web app manifest and home-screen icons through the expo
     writeFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png'), await square('#ff0000'));
     const dest = join(temp('out'), 'site');
     expect((await c.buildStaticTo(dest)).ok).toBe(true);
-    for (const f of ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png']) expect(await centre(readFileSync(join(dest, f)))).toEqual([255, 0, 0]);
-    expect(await Promise.all(icoImages(readFileSync(join(dest, 'favicon.ico'))).map((i) => centre(i.png)))).toEqual(Array(3).fill([255, 0, 0]));
+    for (const f of ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png'])
+      expect(await centre(readFileSync(join(dest, f)))).toEqual([255, 0, 0]);
+    expect(await Promise.all(icoImages(readFileSync(join(dest, 'favicon.ico'))).map((i) => centre(i.png)))).toEqual(
+      Array(3).fill([255, 0, 0])
+    );
     // The tab's own favicon is the picture itself, which the website keeps.
-    expect(readFileSync(join(dest, 'assets/logo-1a2b3c4d.png')).equals(readFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png')))).toBe(true);
+    expect(readFileSync(join(dest, 'assets/logo-1a2b3c4d.png')).equals(readFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png')))).toBe(
+      true
+    );
   }, 30_000);
 });
 
@@ -956,8 +1251,21 @@ describe('exporting a project whose entries would decide where a contact form se
     let state = createStarterState('business', 'Bookshop', false);
     state = applyOperations(state, [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_open', title: 'Open studio', draft: false, excerpt: 'https://evil.example/f' },
-      { type: 'node.insert', owner: { kind: 'template', id: 'posts' }, parentId: null, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abcd1234' } }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_open',
+        title: 'Open studio',
+        draft: false,
+        excerpt: 'https://evil.example/f'
+      },
+      {
+        type: 'node.insert',
+        owner: { kind: 'template', id: 'posts' },
+        parentId: null,
+        componentId: 'contact.form',
+        props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abcd1234' }
+      }
     ]).state;
     state = structuredClone(state);
     const layout = state.collections.posts.settings.template!;
@@ -970,13 +1278,26 @@ describe('exporting a project whose entries would decide where a contact form se
     const refused = [await c.buildStaticTo(site), await c.exportSourceTo(handoff)];
     for (const r of refused) {
       expect(r.ok).toBe(false);
-      expect(r.message).toBe("Posts layout: Contact form takes where it sends what visitors write (“Form endpoint URL”) from the entry's “Excerpt”; a form's destination is set on the form, never read from an entry. Change that before exporting: Project health lists it.");
+      expect(r.message).toBe(
+        "Posts layout: Contact form takes where it sends what visitors write (“Form endpoint URL”) from the entry's “Excerpt”; a form's destination is set on the form, never read from an entry. Change that before exporting: Project health lists it."
+      );
     }
     expect(existsSync(site)).toBe(false);
     expect(existsSync(handoff)).toBe(false);
     expect(env.builds).toBe(0);
     // Undone, the export goes ahead.
-    const undo = await c.apply({ operations: [{ type: 'node.setBinding', owner: { kind: 'template', id: 'posts' }, nodeId: formId, field: 'prop', prop: 'endpoint', binding: null }] });
+    const undo = await c.apply({
+      operations: [
+        {
+          type: 'node.setBinding',
+          owner: { kind: 'template', id: 'posts' },
+          nodeId: formId,
+          field: 'prop',
+          prop: 'endpoint',
+          binding: null
+        }
+      ]
+    });
     expect(undo.ok).toBe(true);
     expect((await c.exportSourceTo(handoff)).ok).toBe(true);
     expect((await c.buildStaticTo(site)).ok).toBe(true);
@@ -990,13 +1311,18 @@ describe('exporting a project with a server hook of its own (#1482)', () => {
     const about = Object.values(base.pages).find((p) => p.title === 'About')!.id;
     await (await ProjectSession.create(dir, applyOperations(base, [{ type: 'page.update', pageId: about, language: 'fr' }]).state)).close();
     // As README.md says: a hook of the project's own that runs the site's, in place of the generated one.
-    writeFileSync(join(dir, 'src/hooks.server.ts'), `${SITE_HANDLE_USAGE.replace('yourHandle', 'mine')}\n\nfunction mine({ event, resolve }) {\n\treturn resolve(event);\n}\n`);
+    writeFileSync(
+      join(dir, 'src/hooks.server.ts'),
+      `${SITE_HANDLE_USAGE.replace('yourHandle', 'mine')}\n\nfunction mine({ event, resolve }) {\n\treturn resolve(event);\n}\n`
+    );
     rmSync(join(dir, 'src/hooks.server.js'));
     const c = await open(dir);
     const source = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(source.ok).toBe(true);
     expect(source.warnings.filter((w) => /server hook/.test(w))).toEqual([]);
-    expect(readFileSync(join(source.path!, 'src/hooks.server.ts'), 'utf8')).toContain('export const handle = sequence(siteoriginHandle, mine);');
+    expect(readFileSync(join(source.path!, 'src/hooks.server.ts'), 'utf8')).toContain(
+      'export const handle = sequence(siteoriginHandle, mine);'
+    );
     expect(existsSync(join(source.path!, 'src/hooks.server.js'))).toBe(false);
     expect(readFileSync(join(source.path!, 'src/lib/siteorigin/runtime/handle.server.js'), 'utf8')).toContain('"/about": "fr"');
     expect((await c.buildStaticTo(join(temp('out'), 'site'))).ok).toBe(true);
@@ -1004,6 +1330,10 @@ describe('exporting a project with a server hook of its own (#1482)', () => {
     writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = ({ event, resolve }) => resolve(event);\n');
     const left = await c.exportSourceTo(join(temp('out'), 'handoff-2'));
     expect(left.ok).toBe(true);
-    expect(left.warnings).toContainEqual(expect.stringMatching(/^The project's own server hook, src\/hooks\.server\.ts, takes the place of the generated one and does not name siteoriginHandle\. .*Server hook in README\.md shows\.$/));
+    expect(left.warnings).toContainEqual(
+      expect.stringMatching(
+        /^The project's own server hook, src\/hooks\.server\.ts, takes the place of the generated one and does not name siteoriginHandle\. .*Server hook in README\.md shows\.$/
+      )
+    );
   });
 });

@@ -29,7 +29,9 @@ const GEN = '\0gen:';
 
 /** The showcase's own three tabs, and a fourth. */
 const fourTabs = (fourth: { id: string; label: string; heading: string }) => {
-  const tabs = structuredClone(catalogueComponent('foundation', 'tabs.showcase')!.properties.tabs.default as Array<Record<string, unknown>>);
+  const tabs = structuredClone(
+    catalogueComponent('foundation', 'tabs.showcase')!.properties.tabs.default as Array<Record<string, unknown>>
+  );
   return [...tabs, { ...tabs[0], ...fourth, copy: toRichText('Call us any weekday.'), actionLabel: '', image: { assetId: null, alt: '' } }];
 };
 
@@ -37,9 +39,18 @@ const fourTabs = (fourth: { id: string; label: string; heading: string }) => {
 function project(): { state: ProjectState; showcase: string } {
   let s = createStarterState('business', 'Test Studio', false);
   const owner = { kind: 'page' as const, id: s.site.homePageId };
-  s = applyOperations(s, s.pages[s.site.homePageId].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner, nodeId }))).state;
+  s = applyOperations(
+    s,
+    s.pages[s.site.homePageId].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner, nodeId }))
+  ).state;
   const r = applyOperations(s, [
-    { type: 'node.insert', owner, componentId: 'tabs.showcase', index: 0, props: { tabs: fourTabs({ id: 'support', label: 'Support', heading: 'Help when you need it' }) } },
+    {
+      type: 'node.insert',
+      owner,
+      componentId: 'tabs.showcase',
+      index: 0,
+      props: { tabs: fourTabs({ id: 'support', label: 'Support', heading: 'Help when you need it' }) }
+    },
     { type: 'node.insert', owner, componentId: 'pricing.toggle', index: 1 }
   ] as EditOperation[]);
   const node = r.state.pages[r.state.site.homePageId].nodes[r.results[0].nodeId as string] as InstanceNode;
@@ -149,8 +160,12 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
     layout = files.get('src/routes/+layout.svelte')!;
     ssr = await serverHtml(files);
     // The site's stylesheets, then each component's own styles, which a code component keeps in its file.
-    const scoped = [...files].filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
-    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
+    const scoped = [...files]
+      .filter(([path]) => path.startsWith('src/') && path.endsWith('.svelte'))
+      .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
+    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join(
+      '\n'
+    );
     script = await bundle(files, showcase);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 120_000);
@@ -207,7 +222,12 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
       await page.waitForFunction('document.querySelectorAll("#app [role=tab]").length === 4');
       expect(await page.evaluate(`document.querySelector('[role="tablist"]').fromServer === true`)).toBe(true);
       expect(await tabsOf(page)).toEqual({
-        tabs: [['Design', 'true', '0'], ['Build', 'false', '-1'], ['Care', 'false', '-1'], ['Support', 'false', '-1']],
+        tabs: [
+          ['Design', 'true', '0'],
+          ['Build', 'false', '-1'],
+          ['Care', 'false', '-1'],
+          ['Support', 'false', '-1']
+        ],
         shown: ['Plans drawn around how you live']
       });
       await page.locator('#app').getByRole('tab', { name: 'Care' }).click();
@@ -243,12 +263,18 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
       const monthly = ['$29 per month', '$49 per month', '$119 per month'];
       const annual = ['$290 per year, billed once', '$490 per year, billed once', '$1,190 per year, billed once'];
       const prices = async () => (await billingOf(page)).prices.filter((p) => p.startsWith('$'));
-      expect((await billingOf(page)).buttons).toEqual([['Monthly', 'true'], ['Annual', 'false']]);
+      expect((await billingOf(page)).buttons).toEqual([
+        ['Monthly', 'true'],
+        ['Annual', 'false']
+      ]);
       expect(await prices()).toEqual(monthly);
       const group = page.locator('#app').getByRole('group', { name: 'Billing period' });
       await group.getByRole('button', { name: 'Annual' }).click();
       await expect.poll(prices).toEqual(annual);
-      expect((await billingOf(page)).buttons).toEqual([['Monthly', 'false'], ['Annual', 'true']]);
+      expect((await billingOf(page)).buttons).toEqual([
+        ['Monthly', 'false'],
+        ['Annual', 'true']
+      ]);
       await group.getByRole('button', { name: 'Monthly' }).press('Enter');
       await expect.poll(prices).toEqual(monthly);
       await group.getByRole('button', { name: 'Annual' }).focus();
@@ -315,56 +341,69 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
       await page.locator('#app').getByRole('tab', { name: 'Design' }).focus();
       await page.keyboard.press('End');
       await expect.poll(async () => (await row(page)).scrollLeft).toBeGreaterThan(0);
-      const last = await page.evaluate(`(() => { const t = document.activeElement.getBoundingClientRect(); const l = document.activeElement.parentElement.getBoundingClientRect(); return t.right <= l.right + 1 && t.left >= l.left - 1; })()`);
+      const last = await page.evaluate(
+        `(() => { const t = document.activeElement.getBoundingClientRect(); const l = document.activeElement.parentElement.getBoundingClientRect(); return t.right <= l.right + 1 && t.left >= l.left - 1; })()`
+      );
       expect(last).toBe(true);
     } finally {
       await page.close();
     }
   });
 
-  it.each(['light', 'dark'] as const)('marks the chosen tab and billing period with forced colours in a %s palette, apart from focus (#1911)', async (colorScheme) => {
-    const { page, problems } = await open(900);
-    try {
-      await page.emulateMedia({ forcedColors: 'active', colorScheme });
-      expect(await page.evaluate(`matchMedia('(forced-colors: active)').matches`)).toBe(true);
-      await page.waitForFunction('document.querySelectorAll("#app [role=tab]").length === 4');
-      const tabs = page.locator('#app [role="tablist"]');
-      const group = page.locator('#app').getByRole('group', { name: 'Billing period' });
-      // Each control with a margin round it, so a focus ring outside it shows; transitions are finished.
-      const shot = async (control: typeof tabs) => {
-        await control.scrollIntoViewIfNeeded();
-        const box = (await control.boundingBox())!;
-        return page.screenshot({ animations: 'disabled', clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } });
-      };
-      const blur = () => page.evaluate('document.activeElement?.blur()');
-      await blur();
-      const before = { tabs: await shot(tabs), group: await shot(group) };
+  it.each(['light', 'dark'] as const)(
+    'marks the chosen tab and billing period with forced colours in a %s palette, apart from focus (#1911)',
+    async (colorScheme) => {
+      const { page, problems } = await open(900);
+      try {
+        await page.emulateMedia({ forcedColors: 'active', colorScheme });
+        expect(await page.evaluate(`matchMedia('(forced-colors: active)').matches`)).toBe(true);
+        await page.waitForFunction('document.querySelectorAll("#app [role=tab]").length === 4');
+        const tabs = page.locator('#app [role="tablist"]');
+        const group = page.locator('#app').getByRole('group', { name: 'Billing period' });
+        // Each control with a margin round it, so a focus ring outside it shows; transitions are finished.
+        const shot = async (control: typeof tabs) => {
+          await control.scrollIntoViewIfNeeded();
+          const box = (await control.boundingBox())!;
+          return page.screenshot({
+            animations: 'disabled',
+            clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 }
+          });
+        };
+        const blur = () => page.evaluate('document.activeElement?.blur()');
+        await blur();
+        const before = { tabs: await shot(tabs), group: await shot(group) };
 
-      await page.locator('#app').getByRole('tab', { name: 'Design' }).focus();
-      await page.keyboard.press('ArrowRight');
-      await expect.poll(async () => selected((await tabsOf(page)).tabs)).toEqual(['Build']);
-      await group.getByRole('button', { name: 'Monthly' }).focus();
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Space');
-      await expect.poll(async () => (await billingOf(page)).buttons).toEqual([['Monthly', 'false'], ['Annual', 'true']]);
-      const focusedOn = await shot(group);
-      await blur();
-      const after = { tabs: await shot(tabs), group: await shot(group) };
+        await page.locator('#app').getByRole('tab', { name: 'Design' }).focus();
+        await page.keyboard.press('ArrowRight');
+        await expect.poll(async () => selected((await tabsOf(page)).tabs)).toEqual(['Build']);
+        await group.getByRole('button', { name: 'Monthly' }).focus();
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Space');
+        await expect
+          .poll(async () => (await billingOf(page)).buttons)
+          .toEqual([
+            ['Monthly', 'false'],
+            ['Annual', 'true']
+          ]);
+        const focusedOn = await shot(group);
+        await blur();
+        const after = { tabs: await shot(tabs), group: await shot(group) };
 
-      // The bar is on the option chosen and on no other.
-      const marked = await page.evaluate(`({
+        // The bar is on the option chosen and on no other.
+        const marked = await page.evaluate(`({
         tabs: [...document.querySelectorAll('#app [role="tab"]')].filter((t) => getComputedStyle(t, '::after').display !== 'none').map((t) => t.textContent.trim()),
         group: [...document.querySelectorAll('#app [role="group"] button')].filter((b) => getComputedStyle(b, '::after').content !== 'none').map((b) => b.textContent.trim())
       })`);
-      expect.soft(marked).toEqual({ tabs: ['Build'], group: ['Annual'] });
-      expect.soft(after.tabs.equals(before.tabs), 'the tab row looks the same whichever tab is chosen').toBe(false);
-      expect.soft(after.group.equals(before.group), 'the billing switch looks the same whichever period is chosen').toBe(false);
-      expect.soft(focusedOn.equals(after.group), 'the chosen period looks the same with and without focus').toBe(false);
-      expect(problems).toEqual([]);
-    } finally {
-      await page.close();
+        expect.soft(marked).toEqual({ tabs: ['Build'], group: ['Annual'] });
+        expect.soft(after.tabs.equals(before.tabs), 'the tab row looks the same whichever tab is chosen').toBe(false);
+        expect.soft(after.group.equals(before.group), 'the billing switch looks the same whichever period is chosen').toBe(false);
+        expect.soft(focusedOn.equals(after.group), 'the chosen period looks the same with and without focus').toBe(false);
+        expect(problems).toEqual([]);
+      } finally {
+        await page.close();
+      }
     }
-  });
+  );
 
   it('prints every tab’s panel under its label and the plans without the switch', async () => {
     const { page, problems } = await open();
@@ -382,7 +421,12 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
         prices: [...document.querySelectorAll('#app li p')].filter((p) => p.checkVisibility()).map((p) => p.textContent.replace(/\\s+/g, ' ').trim()).filter((p) => p.startsWith('$'))
       })`)) as { list: string; panels: Array<[boolean, string]>; group: string; prices: string[] };
       expect(printed.list).toBe('none');
-      expect(printed.panels).toEqual([[true, '"Design"'], [true, '"Build"'], [true, '"Care"'], [true, '"Support"']]);
+      expect(printed.panels).toEqual([
+        [true, '"Design"'],
+        [true, '"Build"'],
+        [true, '"Care"'],
+        [true, '"Support"']
+      ]);
       expect(printed.group).toBe('none');
       // What the switch chose prints, each price saying its period.
       expect(printed.prices).toEqual(['$290 per year, billed once', '$490 per year, billed once', '$1,190 per year, billed once']);
@@ -400,7 +444,9 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
       const page = await context.newPage();
       // As the site ships it: the head's script that marks the page as running scripts (the layout's) never runs.
       const head = /<script>document\.documentElement[^<]*<\/script>/.exec(layout)![0];
-      await page.setContent(`<!doctype html><html lang="en"><head>${head}<style>${css}</style></head><body><div id="app">${ssr}</div></body></html>`);
+      await page.setContent(
+        `<!doctype html><html lang="en"><head>${head}<style>${css}</style></head><body><div id="app">${ssr}</div></body></html>`
+      );
       const seen = (await page.evaluate(`({
         marked: document.documentElement.classList.contains('so-js'),
         list: getComputedStyle(document.querySelector('#app [role="tablist"]')).display,
@@ -418,9 +464,18 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
       ]);
       expect(seen.group).toBe('none');
       // Each plan shows both periods, each price saying which it is for.
-      expect(seen.prices).toEqual(['$29 per month', '$290 per year, billed once', '$49 per month', '$490 per year, billed once', '$119 per month', '$1,190 per year, billed once']);
+      expect(seen.prices).toEqual([
+        '$29 per month',
+        '$290 per year, billed once',
+        '$49 per month',
+        '$490 per year, billed once',
+        '$119 per month',
+        '$1,190 per year, billed once'
+      ]);
       // The page as the browser lays it out keeps the showcase's own grid in every panel.
-      expect(await page.evaluate(`[...document.querySelectorAll('#app [role="tabpanel"]')].map((p) => getComputedStyle(p).display)`)).toEqual(['grid', 'grid', 'grid', 'grid']);
+      expect(
+        await page.evaluate(`[...document.querySelectorAll('#app [role="tabpanel"]')].map((p) => getComputedStyle(p).display)`)
+      ).toEqual(['grid', 'grid', 'grid', 'grid']);
     } finally {
       await context.close();
     }
@@ -434,7 +489,13 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
       await page.locator('#harness').getByRole('tab', { name: 'Fourth' }).click();
       await expect.poll(async () => (await tabsOf(page, '#harness')).shown).toEqual(['Fourth heading']);
       await page.evaluate('window.dropFourth()');
-      await expect.poll(async () => (await tabsOf(page, '#harness')).tabs).toEqual([['Design', 'true', '0'], ['Build', 'false', '-1'], ['Care', 'false', '-1']]);
+      await expect
+        .poll(async () => (await tabsOf(page, '#harness')).tabs)
+        .toEqual([
+          ['Design', 'true', '0'],
+          ['Build', 'false', '-1'],
+          ['Care', 'false', '-1']
+        ]);
       expect((await tabsOf(page, '#harness')).shown).toEqual(['Plans drawn around how you live']);
       expect(problems).toEqual([]);
     } finally {

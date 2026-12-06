@@ -12,7 +12,16 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
-import { generateHtaccess, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, hostRuleMessages, HTACCESS_FILE, otherHostsFiles, unwrittenApacheRules, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import {
+  generateHtaccess,
+  HOST_HEADERS_FILE,
+  HOST_REDIRECTS_FILE,
+  hostRuleMessages,
+  HTACCESS_FILE,
+  otherHostsFiles,
+  unwrittenApacheRules,
+  VERCEL_CONFIG_FILE
+} from '@generator/host-redirects';
 import { notFoundHostNote, projectReadme } from '../../src/main/export';
 import { exportCachePolicy } from '../../src/main/cache-policy';
 import { cacheFinding } from '@shared/performance';
@@ -114,15 +123,30 @@ describe('.htaccess for Apache and LiteSpeed', () => {
         // Path info after the file, which a host with AcceptPathInfo On would otherwise serve the file for.
         `${PUBLISH_RECORD}/x`,
         `${tempPathOf('about/index.html', id)}/x`
-      ]) expect(refused(path), path).toBe(true);
-      for (const path of ['index.html', '404.html', 'about/index.html', 'siteorigin-publish.json', 'blog/siteorigin-publish.json.part', '.well-known/security.txt', 'about/.index.html.0123.so-part', 'about/index.html.0123456789abcdef.so-part', `${PUBLISH_RECORD}x`, `${PUBLISH_RECORD}.partial`]) expect(refused(path), path).toBe(false);
+      ])
+        expect(refused(path), path).toBe(true);
+      for (const path of [
+        'index.html',
+        '404.html',
+        'about/index.html',
+        'siteorigin-publish.json',
+        'blog/siteorigin-publish.json.part',
+        '.well-known/security.txt',
+        'about/.index.html.0123.so-part',
+        'about/index.html.0123456789abcdef.so-part',
+        `${PUBLISH_RECORD}x`,
+        `${PUBLISH_RECORD}.partial`
+      ])
+        expect(refused(path), path).toBe(false);
     }
   });
 
   it('turns off inherited rewrite rules and sets the security and caching headers, under the sub-path too', () => {
     const root = generateHtaccess(site())!;
     // Its only rewrite rules are the two that refuse the upload's own files (#3291), inside the block: Apache without mod_rewrite skips them.
-    expect(root).toMatch(/<IfModule mod_rewrite\.c>\n  RewriteEngine On\n\n  #[^\n]*\n  RewriteRule [^\n]+\n  RewriteRule [^\n]+\n<\/IfModule>/);
+    expect(root).toMatch(
+      /<IfModule mod_rewrite\.c>\n  RewriteEngine On\n\n  #[^\n]*\n  RewriteRule [^\n]+\n  RewriteRule [^\n]+\n<\/IfModule>/
+    );
     expect(root.match(/RewriteRule .*/g)).toHaveLength(2);
     expect(root).not.toContain('RewriteOptions Inherit');
     expect(root).toContain('Header always set X-Frame-Options "SAMEORIGIN"');
@@ -141,16 +165,16 @@ describe('.htaccess for Apache and LiteSpeed', () => {
   });
 
   it('escapes what a regular expression, a quoted argument or RedirectMatch’s own substitution would read', () => {
-    const s = (
-      withRedirects(site(), [
-        { from: '/files/Brochure 2025.v2.pdf', to: '/contact/' },
-        { from: '/catalogue/', to: 'https://shop.example.com/catalogue/?a=1&b=2#print' },
-        { from: '/enquire/', to: '/contact/?ref=old&x=1' },
-        { from: '/meet-us/', to: '/about/#team' },
-        { from: '/leaving/', to: 'https://other.example.org/a%20b/' }
-      ])
-    );
-    const rules = generateHtaccess(s)!.split('\n').filter((line) => line.includes('RedirectMatch'));
+    const s = withRedirects(site(), [
+      { from: '/files/Brochure 2025.v2.pdf', to: '/contact/' },
+      { from: '/catalogue/', to: 'https://shop.example.com/catalogue/?a=1&b=2#print' },
+      { from: '/enquire/', to: '/contact/?ref=old&x=1' },
+      { from: '/meet-us/', to: '/about/#team' },
+      { from: '/leaving/', to: 'https://other.example.org/a%20b/' }
+    ]);
+    const rules = generateHtaccess(s)!
+      .split('\n')
+      .filter((line) => line.includes('RedirectMatch'));
     expect(rules).toEqual([
       // A file's address is matched exactly, without a trailing slash, each dot in a class of its own.
       '  RedirectMatch 301 "^/files/Brochure 2025[.]v2[.]pdf$" "/contact/"',
@@ -166,15 +190,28 @@ describe('.htaccess for Apache and LiteSpeed', () => {
   });
 
   it('leaves out a rule Apache would send elsewhere, and names it in the export notes and Project health', () => {
-    const s = withRedirects(site(), [{ from: '/team/', to: '/about/' }, { from: '/archive/', to: 'https://example.org/a%2Fb/' }, { from: '/shop/', to: 'https://example.org/a%3Fb/' }, { from: '/section/', to: 'https://example.org/a%23b/' }]);
+    const s = withRedirects(site(), [
+      { from: '/team/', to: '/about/' },
+      { from: '/archive/', to: 'https://example.org/a%2Fb/' },
+      { from: '/shop/', to: 'https://example.org/a%3Fb/' },
+      { from: '/section/', to: 'https://example.org/a%23b/' }
+    ]);
     expect(generateHtaccess(s)).not.toContain('/archive');
     expect(generateHtaccess(s)).not.toContain('/shop');
     expect(generateHtaccess(s)).not.toContain('/section');
     expect(generateHtaccess(s)).toContain('"^/team/?$" "/about/"');
     // Decoded, an escaped slash, question mark or # would name another address.
     expect(unwrittenApacheRules(s)).toEqual(['/archive/', '/shop/', '/section/']);
-    expect(hostRuleMessages(s)).toEqual([expect.stringContaining('The redirect from the old address /archive/ can’t be written as an Apache rule'), expect.stringContaining('/shop/'), expect.stringContaining('/section/')]);
-    expect(validateState(s).filter((d) => d.code === 'REDIRECT_UNWRITTEN').map((d) => d.site)).toEqual(['redirect:/archive/', 'redirect:/shop/', 'redirect:/section/']);
+    expect(hostRuleMessages(s)).toEqual([
+      expect.stringContaining('The redirect from the old address /archive/ can’t be written as an Apache rule'),
+      expect.stringContaining('/shop/'),
+      expect.stringContaining('/section/')
+    ]);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'REDIRECT_UNWRITTEN')
+        .map((d) => d.site)
+    ).toEqual(['redirect:/archive/', 'redirect:/shop/', 'redirect:/section/']);
     // The other hosts keep the rule.
     expect(generateProject(s).get(HOST_REDIRECTS_FILE)).toContain('/archive/ https://example.org/a%2Fb/ 301\n');
     // A Node.js server answers it itself, and says nothing.
@@ -209,7 +246,9 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     expect(sub).not.toContain('move .htaccess');
     expect(sub).toContain('robots.txt');
     const readme = projectReadme('Riverside Studio');
-    expect(readme).toContain('`static/.htaccess`, for Apache and LiteSpeed (the usual cPanel hosting), with the not-found page as its 404 error document');
+    expect(readme).toContain(
+      '`static/.htaccess`, for Apache and LiteSpeed (the usual cPanel hosting), with the not-found page as its 404 error document'
+    );
     expect(readme).toContain('`.htaccess` sets that header on `_app/immutable/`');
     expect(readme).not.toContain('writes no caching rule for Apache');
   });

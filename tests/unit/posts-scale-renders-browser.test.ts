@@ -82,15 +82,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'posts-scale-renders', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'posts-scale-renders',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The panels did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -99,7 +118,15 @@ const pad = (n: number) => String(n).padStart(2, '0');
 function site(): ProjectState {
   const ops: EditOperation[] = [{ type: 'collection.create', collectionId: 'posts' } as EditOperation];
   for (let n = 1; n <= POSTS; n++)
-    ops.push({ type: 'entry.create', collectionId: 'posts', entryId: `en_p${pad(n)}`, title: `Post ${pad(n)}`, publishedAt: `2026-01-${pad(n)}`, draft: false, body: [{ type: 'p', spans: [{ text: `The text of post ${n}.` }] }] } as EditOperation);
+    ops.push({
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: `en_p${pad(n)}`,
+      title: `Post ${pad(n)}`,
+      publishedAt: `2026-01-${pad(n)}`,
+      draft: false,
+      body: [{ type: 'p', spans: [{ text: `The text of post ${n}.` }] }]
+    } as EditOperation);
   return run(createStarterState('business', 'Riverside Studio', false), ...ops);
 }
 
@@ -119,11 +146,18 @@ describe.skipIf(!browserInstalled)('the Posts list and the writer at scale', { t
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${built.styles}</style><body><div id="root" style="display:flex;width:900px;height:800px"></div><script>${HOOK}${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${built.styles}</style><body><div id="root" style="display:flex;width:900px;height:800px"></div><script>${HOOK}${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
     const state = site();
-    await page.evaluate(([state, post, usage]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(state, post, usage), [state as unknown, post ?? null, assetUsages(state)] as const);
+    await page.evaluate(([state, post, usage]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(state, post, usage), [
+      state as unknown,
+      post ?? null,
+      assetUsages(state)
+    ] as const);
   }
   const renders = () => page.evaluate(() => (globalThis as unknown as { renders: Record<string, number> }).renders);
   const resetRenders = () => page.evaluate(() => void ((globalThis as unknown as { renders: Record<string, number> }).renders = {}));
@@ -145,14 +179,24 @@ describe.skipIf(!browserInstalled)('the Posts list and the writer at scale', { t
     await expect.poll(() => page.locator('[role="option"][data-post]').count()).toBe(POSTS);
     await resetRenders();
     // A page's heading changed on the canvas: the posts are the same objects in the new snapshot.
-    await page.evaluate(() => (globalThis as unknown as { change(e: (s: { site: object }) => object): void }).change((s) => ({ ...s, site: { ...s.site } })));
+    await page.evaluate(() =>
+      (globalThis as unknown as { change(e: (s: { site: object }) => object): void }).change((s) => ({ ...s, site: { ...s.site } }))
+    );
     expect((await renders()).Marked ?? 0).toBe(0);
     // One post retitled: its row shows it, and no other row is drawn again.
     await resetRenders();
     await page.evaluate(() =>
-      (globalThis as unknown as { change(e: (s: { collections: Record<string, { entries: Record<string, object> }> }) => object): void }).change((s) => {
+      (
+        globalThis as unknown as { change(e: (s: { collections: Record<string, { entries: Record<string, object> }> }) => object): void }
+      ).change((s) => {
         const posts = s.collections.posts;
-        return { ...s, collections: { ...s.collections, posts: { ...posts, entries: { ...posts.entries, en_p07: { ...posts.entries.en_p07, title: 'Seventh, renamed' } } } } };
+        return {
+          ...s,
+          collections: {
+            ...s.collections,
+            posts: { ...posts, entries: { ...posts.entries, en_p07: { ...posts.entries.en_p07, title: 'Seventh, renamed' } } }
+          }
+        };
       })
     );
     await expect.poll(() => row('en_p07').locator('.post-title').textContent()).toBe('Seventh, renamed');
@@ -166,7 +210,9 @@ describe.skipIf(!browserInstalled)('the Posts list and the writer at scale', { t
     const date = row(`en_p${POSTS}`).locator('.post-meta time');
     await expect.poll(() => date.textContent()).not.toMatch(/2026/);
     await page.clock.setSystemTime(new Date('2027-01-01T09:00:00'));
-    await page.evaluate(() => (globalThis as unknown as { change(e: (s: { site: object }) => object): void }).change((s) => ({ ...s, site: { ...s.site } })));
+    await page.evaluate(() =>
+      (globalThis as unknown as { change(e: (s: { site: object }) => object): void }).change((s) => ({ ...s, site: { ...s.site } }))
+    );
     await expect.poll(() => date.textContent()).toMatch(/2026/);
   });
 

@@ -68,7 +68,17 @@ export function openToolbar() {
     if (to && (root.contains(to) || to === bridge.editing.el || (bridge.linkEditor && to === bridge.linkEditor.host))) return;
     commitEdit();
   });
-  bridge.toolbar = { host, root, buttons, items: root.querySelector('[data-items]'), tip: root.querySelector('.tip'), status: root.querySelector('[role="status"]'), tipTimer: 0, range: null, backward: false };
+  bridge.toolbar = {
+    host,
+    root,
+    buttons,
+    items: root.querySelector('[data-items]'),
+    tip: root.querySelector('.tip'),
+    status: root.querySelector('[role="status"]'),
+    tipTimer: 0,
+    range: null,
+    backward: false
+  };
   document.documentElement.appendChild(host);
   addEventListener('scroll', placeChrome, { capture: true, passive: true });
   addEventListener('resize', placeChrome);
@@ -155,7 +165,16 @@ function toolbarState() {
     bold: { pressed: markOn(r, 'strong, b', 'bold') },
     italic: { pressed: markOn(r, 'em, i', 'italic') },
     // In a link, the button edits it and wears the chosen face; with nothing selected there is nothing to link.
-    link: { disabled: !inLink && (!r || r.collapsed), on: inLink, label: inLink ? 'Edit link' : 'Link', title: inLink ? `Edit link (${keyName('K')})` : !r || r.collapsed ? `Select words to add a link (${keyName('K')})` : `Link (${keyName('K')})` },
+    link: {
+      disabled: !inLink && (!r || r.collapsed),
+      on: inLink,
+      label: inLink ? 'Edit link' : 'Link',
+      title: inLink
+        ? `Edit link (${keyName('K')})`
+        : !r || r.collapsed
+          ? `Select words to add a link (${keyName('K')})`
+          : `Link (${keyName('K')})`
+    },
     // A check list shows check marks, not bullets: Bulleted list turns it into one.
     ul: { disabled: rootList, pressed: !!list && list.tagName === 'UL' && !list.classList.contains('so-rich--check') },
     ol: { disabled: rootList, pressed: !!list && list.tagName === 'OL' },
@@ -184,7 +203,9 @@ export function updateToolbar() {
   // The one Tab stop moves to the list's kind when the button that held it is no longer shown.
   const stop = bridge.toolbar.buttons.find((x) => x.tabIndex === 0);
   if (!stop || stop.hidden) {
-    const to = bridge.toolbar.buttons.find((x) => (x.dataset.cmd === 'ul' || x.dataset.cmd === 'ol') && x.getAttribute('aria-pressed') === 'true') || bridge.toolbar.buttons[0];
+    const to =
+      bridge.toolbar.buttons.find((x) => (x.dataset.cmd === 'ul' || x.dataset.cmd === 'ol') && x.getAttribute('aria-pressed') === 'true') ||
+      bridge.toolbar.buttons[0];
     for (const x of bridge.toolbar.buttons) x.tabIndex = x === to ? 0 : -1;
   }
   placeChrome();
@@ -239,7 +260,8 @@ export function showTip(button, text) {
   // Clear of everything the controls show: under the whole link field (its refusal and pages included), else above it.
   const whole = !!wrap.querySelector('form');
   tip.style.top = `${(whole ? wrap.offsetHeight : at.y + button.offsetHeight) + 6}px`;
-  if (tip.getBoundingClientRect().bottom > document.documentElement.clientHeight) tip.style.top = `${(whole ? 0 : at.y) - tip.offsetHeight - 6}px`;
+  if (tip.getBoundingClientRect().bottom > document.documentElement.clientHeight)
+    tip.style.top = `${(whole ? 0 : at.y) - tip.offsetHeight - 6}px`;
 }
 export function hideTip(root) {
   if (bridge.toolbar) clearTimeout(bridge.toolbar.tipTimer);
@@ -282,7 +304,8 @@ function onToolbarKey(e) {
   if (e.isComposing || e.keyCode === 229 || !bridge.toolbar) return;
   const list = bridge.toolbar.buttons.filter((b) => !b.hidden);
   const from = list.indexOf(bridge.toolbar.root.activeElement);
-  const to = e.key === 'ArrowRight' ? from + 1 : e.key === 'ArrowLeft' ? from - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : null;
+  const to =
+    e.key === 'ArrowRight' ? from + 1 : e.key === 'ArrowLeft' ? from - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : null;
   if (to !== null) {
     e.preventDefault();
     const next = list[(to + list.length) % list.length];

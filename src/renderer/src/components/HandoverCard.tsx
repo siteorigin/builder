@@ -103,7 +103,8 @@ export function HandoverCard() {
             <strong>Where the site is published</strong>
             <span>
               {HOSTING_PROVIDER_LABELS[published.provider]}
-              {published.accountName ? `, account ${published.accountName}` : ''}, {published.kind === 'site' ? 'site' : HOSTING_KIND_LABELS[published.kind]} {published.siteName}
+              {published.accountName ? `, account ${published.accountName}` : ''},{' '}
+              {published.kind === 'site' ? 'site' : HOSTING_KIND_LABELS[published.kind]} {published.siteName}
               {published.url ? (
                 <>
                   {' · '}
@@ -112,7 +113,9 @@ export function HandoverCard() {
               ) : null}
             </span>
             <span>
-              {published.provider === 'web-server' ? 'To publish there, choose Publish, then Web server, and enter that server’s details.' : `To publish there rather than make a second site, choose Publish, connect ${HOSTING_PROVIDER_LABELS[published.provider]} and choose that site.`}
+              {published.provider === 'web-server'
+                ? 'To publish there, choose Publish, then Web server, and enter that server’s details.'
+                : `To publish there rather than make a second site, choose Publish, connect ${HOSTING_PROVIDER_LABELS[published.provider]} and choose that site.`}
             </span>
           </div>
         )}
@@ -125,22 +128,22 @@ export function HandoverCard() {
         </p>
         <div className="handover-actions" role="group" aria-label="Get started">
           <Tooltip state={readOnly ?? undefined}>
-          <button
-            className="action-card"
-            disabled={!!readOnly}
-            onClick={() => {
-              // The page and its sections in view, the Inspector beside them rather than an AI not yet set up.
-              setState({ modal: null, mode: 'edit', leftTab: 'pages', rightTab: 'inspect', dockOpen: true });
-            }}
-          >
-            <span className="ico">
-              <PencilLine size={18} aria-hidden="true" />
-            </span>
-            <span className="grow">
-              <strong>Start editing</strong>
-              <span>Click any text or picture on the page to change it</span>
-            </span>
-          </button>
+            <button
+              className="action-card"
+              disabled={!!readOnly}
+              onClick={() => {
+                // The page and its sections in view, the Inspector beside them rather than an AI not yet set up.
+                setState({ modal: null, mode: 'edit', leftTab: 'pages', rightTab: 'inspect', dockOpen: true });
+              }}
+            >
+              <span className="ico">
+                <PencilLine size={18} aria-hidden="true" />
+              </span>
+              <span className="grow">
+                <strong>Start editing</strong>
+                <span>Click any text or picture on the page to change it</span>
+              </span>
+            </button>
           </Tooltip>
           {aiOn && (
             <button className="action-card" onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}>
@@ -154,30 +157,30 @@ export function HandoverCard() {
             </button>
           )}
           <Tooltip state={readOnly ?? undefined}>
-          {published ? (
-            // Where the note says the site is published (#3070): Publish to web, where that site is chosen, not Export files.
-            <button className="action-card" disabled={!!readOnly} onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}>
-              <span className="ico">
-                <Upload size={18} aria-hidden="true" />
-              </span>
-              <span className="grow">
-                <strong>Publish</strong>
-                <span>
-                  To <bdi dir="ltr">{published.url ?? published.siteName}</bdi>
+            {published ? (
+              // Where the note says the site is published (#3070): Publish to web, where that site is chosen, not Export files.
+              <button className="action-card" disabled={!!readOnly} onClick={() => setState({ modal: { kind: 'export', tab: 'publish' } })}>
+                <span className="ico">
+                  <Upload size={18} aria-hidden="true" />
                 </span>
-              </span>
-            </button>
-          ) : (
-            <button className="action-card" disabled={!!readOnly} onClick={() => setState({ modal: { kind: 'export' } })}>
-              <span className="ico">
-                <Download size={18} aria-hidden="true" />
-              </span>
-              <span className="grow">
-                <strong>Export the site</strong>
-                <span>To publish your changes</span>
-              </span>
-            </button>
-          )}
+                <span className="grow">
+                  <strong>Publish</strong>
+                  <span>
+                    To <bdi dir="ltr">{published.url ?? published.siteName}</bdi>
+                  </span>
+                </span>
+              </button>
+            ) : (
+              <button className="action-card" disabled={!!readOnly} onClick={() => setState({ modal: { kind: 'export' } })}>
+                <span className="ico">
+                  <Download size={18} aria-hidden="true" />
+                </span>
+                <span className="grow">
+                  <strong>Export the site</strong>
+                  <span>To publish your changes</span>
+                </span>
+              </button>
+            )}
           </Tooltip>
         </div>
       </div>

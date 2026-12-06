@@ -3,7 +3,18 @@
  * to each package at the top of the install, and to nothing else, made again as the install changes, and never in the
  * way of anything the project has there of its own.
  */
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -68,7 +79,8 @@ describe('a project’s view of website tools kept outside it', () => {
     }
     expect(await toolsViewCurrent(toolsLocation(project))).toBe(true);
     // Made again with nothing to change, it changes nothing: the very same links.
-    const identity = () => ['vite', 'svelte', '@sveltejs/kit', '@sveltejs/adapter-node'].map((n) => lstatSync(join(view, n), { bigint: true }).ino);
+    const identity = () =>
+      ['vite', 'svelte', '@sveltejs/kit', '@sveltejs/adapter-node'].map((n) => lstatSync(join(view, n), { bigint: true }).ino);
     const links = identity();
     await linkTools(toolsLocation(project));
     expect(names(view)).toEqual(['@sveltejs', 'svelte', 'vite']);
@@ -167,12 +179,14 @@ describe('a project’s view of website tools kept outside it', () => {
     for (const name of packages) expect(linked(join(view, name))).toBe(true);
     rmSync(view, { recursive: true, force: true });
     expect(existsSync(view)).toBe(false);
-    for (const name of ['vite', 'svelte', '@sveltejs/kit', '@sveltejs/adapter-node']) expect(existsSync(join(modules, name, 'package.json'))).toBe(true);
+    for (const name of ['vite', 'svelte', '@sveltejs/kit', '@sveltejs/adapter-node'])
+      expect(existsSync(join(modules, name, 'package.json'))).toBe(true);
     await linkTools(toolsLocation(project));
     for (const name of packages) expect(linked(join(view, name))).toBe(true);
     rmSync(project, { recursive: true, force: true });
     expect(existsSync(project)).toBe(false);
-    for (const name of ['vite', 'svelte', '@sveltejs/kit', '@sveltejs/adapter-node']) expect(existsSync(join(modules, name, 'package.json'))).toBe(true);
+    for (const name of ['vite', 'svelte', '@sveltejs/kit', '@sveltejs/adapter-node'])
+      expect(existsSync(join(modules, name, 'package.json'))).toBe(true);
   });
 
   it('asks whether it may still write only once any refresh ahead of it has ended, and changes nothing when not (#3826)', async () => {

@@ -60,7 +60,11 @@ export interface MenuLinks {
 }
 
 /** A theme location's name as compared: lowercase, its separators alike. */
-const locationKey = (l: string) => l.trim().toLowerCase().replace(/[\s_]+/g, '-');
+const locationKey = (l: string) =>
+  l
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-');
 const HEADER_LOCATION = /^(?:(?:primary|main|header|top)(?:-?(?:menu|nav|navigation|1))?|menu-1)$/;
 const FOOTER_LOCATION = /^footer(?:-?(?:menu|nav|navigation|links|1))?$/;
 
@@ -71,7 +75,13 @@ const FOOTER_LOCATION = /^footer(?:-?(?:menu|nav|navigation|links|1))?$/;
 export function suggestedParts(menus: ReadonlyArray<Pick<SourceMenu, 'id' | 'locations'>>): Map<string, MenuPart> {
   const claims = menus.map((m) => {
     const keys = m.locations.map(locationKey);
-    return { id: m.id, parts: [...(keys.some((k) => HEADER_LOCATION.test(k)) ? ['header' as const] : []), ...(keys.some((k) => FOOTER_LOCATION.test(k)) ? ['footer' as const] : [])] };
+    return {
+      id: m.id,
+      parts: [
+        ...(keys.some((k) => HEADER_LOCATION.test(k)) ? ['header' as const] : []),
+        ...(keys.some((k) => FOOTER_LOCATION.test(k)) ? ['footer' as const] : [])
+      ]
+    };
   });
   // A menu in both parts claims both, so another menu claiming one of them isn't suggested for it either.
   const claimed = (part: MenuPart) => claims.filter((c) => c.parts.includes(part)).length;
@@ -90,7 +100,13 @@ export function planMenus(menus: readonly SourceMenu[], at: MenuLinks): PlannedM
     ...(suggested.has(m.id) ? { suggested: suggested.get(m.id)! } : {}),
     items: m.items.map((it) => {
       const found = menuLink(it.target, at, !!it.newTab);
-      return { id: it.id, ...(it.parent ? { parent: it.parent } : {}), label: it.label, ...(it.newTab ? { newTab: true as const } : {}), ...found };
+      return {
+        id: it.id,
+        ...(it.parent ? { parent: it.parent } : {}),
+        label: it.label,
+        ...(it.newTab ? { newTab: true as const } : {}),
+        ...found
+      };
     })
   }));
 }
@@ -111,10 +127,14 @@ function menuLink(target: SourceMenu['items'][number]['target'], at: MenuLinks, 
     }
     case 'term': {
       const id = at.termId(target.taxonomy, target.label);
-      return id ? { link: { type: 'collection', target: at.collectionId, term: { taxonomy: target.taxonomy, id }, ...tab } } : { why: `its ${target.taxonomy === 'categories' ? 'category' : 'tag'} (${target.label}) comes with no imported post` };
+      return id
+        ? { link: { type: 'collection', target: at.collectionId, term: { taxonomy: target.taxonomy, id }, ...tab } }
+        : { why: `its ${target.taxonomy === 'categories' ? 'category' : 'tag'} (${target.label}) comes with no imported post` };
     }
     case 'index':
-      return at.postTypes.has(target.postType) ? { link: { type: 'collection', target: at.collectionId, ...tab } } : { why: `it lists the site’s “${target.postType}” items, which this import doesn’t bring` };
+      return at.postTypes.has(target.postType)
+        ? { link: { type: 'collection', target: at.collectionId, ...tab } }
+        : { why: `it lists the site’s “${target.postType}” items, which this import doesn’t bring` };
     case 'home':
       return { link: { type: 'page', target: '', ...tab } };
     case 'none':
@@ -188,7 +208,12 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
       name: m.name,
       locations: m.locations,
       ...(m.suggested ? { suggested: m.suggested } : {}),
-      items: items.map((it) => ({ label: it.label, depth: depth.get(it.id) ?? 0, ...(it.newTab ? { newTab: true as const } : {}), ...(it.left ? { left: it.left } : {}) })),
+      items: items.map((it) => ({
+        label: it.label,
+        depth: depth.get(it.id) ?? 0,
+        ...(it.newTab ? { newTab: true as const } : {}),
+        ...(it.left ? { left: it.left } : {})
+      })),
       header: { refused: '' },
       footer: { refused: '' }
     };
@@ -203,7 +228,12 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
 }
 
 /** What the shared header's or footer's menu would be with `kept`'s links in place of its own, or why it can't take them. */
-function partOffer(state: ProjectState, part: MenuPart, kept: ReadonlyArray<PlannedMenuItem & { link?: LinkValue }>, stays: ReadonlyMap<string, number>): { part: PostImportMenuPart; rows?: MenuOffer['rows'][MenuPart] } {
+function partOffer(
+  state: ProjectState,
+  part: MenuPart,
+  kept: ReadonlyArray<PlannedMenuItem & { link?: LinkValue }>,
+  stays: ReadonlyMap<string, number>
+): { part: PostImportMenuPart; rows?: MenuOffer['rows'][MenuPart] } {
   const where = part === 'header' ? 'header' : 'footer';
   const menu = shellMenu(state, part);
   if (!menu) return { part: { refused: `The ${where} has no menu.` } };
@@ -232,7 +262,12 @@ function partOffer(state: ProjectState, part: MenuPart, kept: ReadonlyArray<Plan
   const designKept = contentModeRefusal(state, menuOperations(state, { [part]: { nodeId: menu.node.id, links } }));
   if (designKept) return { part: { refused: designKept.message } };
   return {
-    part: { links: links.length, ...(flattened ? { flattened } : {}), ...(cut ? { shortened: cut } : {}), ...(part === 'header' && followsPageOrder(state) ? { ownOrder: true as const } : {}) },
+    part: {
+      links: links.length,
+      ...(flattened ? { flattened } : {}),
+      ...(cut ? { shortened: cut } : {}),
+      ...(part === 'header' && followsPageOrder(state) ? { ownOrder: true as const } : {})
+    },
     rows: { nodeId: menu.node.id, links }
   };
 }
@@ -247,12 +282,22 @@ export function clipLabel(label: string, max: number): string {
  * The operations that put the chosen menus in place, after the rest of the import's: a header that follows the Pages
  * order keeps the menu's own order instead, so the links stay as the WordPress menu had them.
  */
-export function menuOperations(state: Pick<ProjectState, 'site'>, chosen: Partial<Record<MenuPart, { nodeId: string; links: Array<Record<string, unknown>> }>>): EditOperation[] {
+export function menuOperations(
+  state: Pick<ProjectState, 'site'>,
+  chosen: Partial<Record<MenuPart, { nodeId: string; links: Array<Record<string, unknown>> }>>
+): EditOperation[] {
   const ops: EditOperation[] = [];
   if (chosen.header && followsPageOrder(state as ProjectState)) ops.push({ type: 'site.update', headerMenuOrder: 'own' } as EditOperation);
   for (const part of ['header', 'footer'] as const) {
     const rows = chosen[part];
-    if (rows) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: part }, nodeId: rows.nodeId, prop: 'links', value: structuredClone(rows.links) } as EditOperation);
+    if (rows)
+      ops.push({
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: part },
+        nodeId: rows.nodeId,
+        prop: 'links',
+        value: structuredClone(rows.links)
+      } as EditOperation);
   }
   return ops;
 }

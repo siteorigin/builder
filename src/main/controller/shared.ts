@@ -28,7 +28,13 @@ export type PublishCapture = Pick<PublishRecord, 'print' | 'authored'> & { miles
 export const STOPPED = 'stopped';
 
 /** Whether two bindings name the same target at the same host, published the same way. */
-export const sameHostingTarget = (a: HostingBinding, b: HostingBinding) => a.connectionId === b.connectionId && a.provider === b.provider && a.accountId === b.accountId && a.kind === b.kind && a.siteId === b.siteId && a.mode === b.mode;
+export const sameHostingTarget = (a: HostingBinding, b: HostingBinding) =>
+  a.connectionId === b.connectionId &&
+  a.provider === b.provider &&
+  a.accountId === b.accountId &&
+  a.kind === b.kind &&
+  a.siteId === b.siteId &&
+  a.mode === b.mode;
 
 /** Why a website whose pages were opened must not go out (#1534). */
 export type BrokenPagesStop = ReturnType<typeof brokenPagesStop>;
@@ -57,13 +63,16 @@ export type DeployHandoff = (built: {
 }) => Promise<ExportResult>;
 
 /** Why a website set to run as a server is not published as a static site (#2492, #2522). */
-export const HOSTING_WANTS_FULL = 'This website is set to run as a server in Site settings › Deployment, so it is published with its server code. Publish it with a server, or change it to a static website in Site settings.';
+export const HOSTING_WANTS_FULL =
+  'This website is set to run as a server in Site settings › Deployment, so it is published with its server code. Publish it with a server, or change it to a static website in Site settings.';
 
 /** Why a static website is not published as a full site (#2522). */
-export const HOSTING_WANTS_STATIC = 'This website is set to be a static website in Site settings › Deployment, so it is published as a static site. Publish it as a static site, or set it to run as a server in Site settings to publish its server code.';
+export const HOSTING_WANTS_STATIC =
+  'This website is set to be a static website in Site settings › Deployment, so it is published as a static site. Publish it as a static site, or set it to run as a server in Site settings to publish its server code.';
 
 /** Why a static site with a server hook of the author's own is not published (#2798): the hook runs only on a server. */
-export const hostingHookNeedsServer = (hook: string): string => `Your site has its own server hook, ${hook}, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.`;
+export const hostingHookNeedsServer = (hook: string): string =>
+  `Your site has its own server hook, ${hook}, which runs only on a site with a server, so nothing was published. Check where it publishes now, then publish again.`;
 
 /** What a website set one way and published the other is told. */
 export const hostingModeMismatch = (asked: HostingPublishMode): string => (asked === 'full' ? HOSTING_WANTS_STATIC : HOSTING_WANTS_FULL);
@@ -133,10 +142,12 @@ export function isInside(dir: string, path: string): boolean {
 export const TOOLS_SETTING_UP = 'SiteOrigin Builder is still setting up the website tools. Wait until it finishes, then try again.';
 
 /** A website build asked for when the website tools are not set up and nothing is setting them up (#1395). */
-export const TOOLS_MISSING = 'The website tools are not set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
+export const TOOLS_MISSING =
+  'The website tools are not set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
 
 /** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
 export const CHECKS_END_MS = 10_000;
 
 /** Why a project whose build settings changed outside the app is not built until it is closed and reopened. */
-export const TRUST_CHANGED = "This project's build settings changed outside SiteOrigin Builder. Close and reopen the project to review and trust them.";
+export const TRUST_CHANGED =
+  "This project's build settings changed outside SiteOrigin Builder. Close and reopen the project to review and trust them.";

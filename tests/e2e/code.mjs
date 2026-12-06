@@ -3,7 +3,19 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, assertTabsResolve, choosersShown, createProject, eventually, launch, openInspector, scratch, step, openAppSettings } from './harness.mjs';
+import {
+  MOD,
+  answerChoosers,
+  assertTabsResolve,
+  choosersShown,
+  createProject,
+  eventually,
+  launch,
+  openInspector,
+  scratch,
+  step,
+  openAppSettings
+} from './harness.mjs';
 
 const LIVE_FIX = !!process.env.LIVE_FIX;
 const { WORK, SHOTS: OUT, cleanup } = scratch('code');
@@ -49,7 +61,9 @@ if (!LIVE_FIX) {
   await win.keyboard.press('Shift+Home');
   await win.keyboard.press('Backspace');
   await win.keyboard.press('Backspace');
-  await eventually(async () => assert.equal(await win.locator('.cm-lint-marker-error').count(), 0, 'the diagnostic clears once the error is removed'));
+  await eventually(async () =>
+    assert.equal(await win.locator('.cm-lint-marker-error').count(), 0, 'the diagnostic clears once the error is removed')
+  );
 }
 
 step('the properties tab edits the schema before creating');
@@ -71,9 +85,14 @@ step('a keyboard author leaves the source, visits Properties and keeps its undo 
 const focused = () =>
   win.evaluate(() => {
     const a = document.activeElement;
-    return { id: a?.id ?? '', editor: !!a?.closest('.modal .cm-content'), control: !!a?.closest('#new-code-panel-manifest') && a.matches('button, input, select, textarea') };
+    return {
+      id: a?.id ?? '',
+      editor: !!a?.closest('.modal .cm-content'),
+      control: !!a?.closest('#new-code-panel-manifest') && a.matches('button, input, select, textarea')
+    };
   });
-const focusIs = (what, check) => eventually(async () => assert.ok(check(await focused()), `focus is on ${what}: ${JSON.stringify(await focused())}`), 3000);
+const focusIs = (what, check) =>
+  eventually(async () => assert.ok(check(await focused()), `focus is on ${what}: ${JSON.stringify(await focused())}`), 3000);
 // The starter is short, so every line of it is drawn and these are the whole document.
 const lines = () => win.locator('.modal .cm-content').evaluate((el) => [...el.querySelectorAll('.cm-line')].map((l) => l.textContent));
 const source = async () => (await lines()).join('\n');
@@ -99,7 +118,11 @@ const indentRoundTrip = async (when, { first = false } = {}) => {
 };
 await win.getByRole('tab', { name: 'Svelte source' }).press('Tab');
 await focusIs('the editor, from its tab', (f) => f.editor);
-assert.match(await win.locator('.modal .code-status-hint').textContent(), /Esc then Tab leaves the editor/, 'the way out is shown while the editor has focus');
+assert.match(
+  await win.locator('.modal .code-status-hint').textContent(),
+  /Esc then Tab leaves the editor/,
+  'the way out is shown while the editor has focus'
+);
 await indentRoundTrip('in the starter');
 // Past the history's grouping delay, and in one input, so the marker is an undo step of its own.
 await win.waitForTimeout(600);
@@ -128,7 +151,9 @@ await win.keyboard.press('Tab');
 await focusIs('the editor, re-entered', (f) => f.editor);
 assert.equal(await caret(), caretAt, 'the cursor is where it was left');
 await win.keyboard.press(`${MOD}+z`);
-await eventually(async () => assert.equal(await source(), unmarked, 'undo takes back exactly the change made before Properties was visited'));
+await eventually(async () =>
+  assert.equal(await source(), unmarked, 'undo takes back exactly the change made before Properties was visited')
+);
 await win.keyboard.press(REDO);
 await eventually(async () => assert.equal(await source(), marked, 'redo puts exactly that change back'));
 await indentRoundTrip('after coming back');
@@ -146,7 +171,10 @@ try {
   await win.keyboard.press('Escape');
   await win.getByText('Discard this new component?').waitFor();
   const keep = win.getByRole('button', { name: 'Keep editing' });
-  await eventually(async () => assert.equal(await keep.evaluate((b) => b === document.activeElement), true, 'Keep editing has focus'), 3000);
+  await eventually(
+    async () => assert.equal(await keep.evaluate((b) => b === document.activeElement), true, 'Keep editing has focus'),
+    3000
+  );
   await win.keyboard.press('Enter');
   await keep.waitFor({ state: 'detached' });
   await focusIs('the editor, after Keep editing', (f) => f.editor);
@@ -189,7 +217,10 @@ const t0 = Date.now();
 await win.keyboard.press('Enter');
 await win.waitForSelector('.modal', { state: 'detached', timeout: LIVE_FIX ? 120000 : 30000 });
 console.log('save took', Date.now() - t0, 'ms');
-await eventually(async () => assert.equal(await frame.locator('text=Clicked 0 times').count(), 1, 'the new component renders in the preview'), 30000);
+await eventually(
+  async () => assert.equal(await frame.locator('text=Clicked 0 times').count(), 1, 'the new component renders in the preview'),
+  30000
+);
 const dir = join(WORK, 's', 'code-test');
 const snap = await win.evaluate(() => window.builder.project.snapshot());
 const def = Object.values(snap.state.components).find((d) => d.name === 'Counter');
@@ -198,9 +229,14 @@ assert.equal(def.kind, 'code');
 assert.deepEqual(Object.keys(def.properties), ['heading', 'text', 'prop1', 'prop2'], 'the edited schema is saved with the component');
 assert.equal(def.properties.prop1.type, 'enum');
 assert.equal(def.properties.prop1.default, 'one', 'a choice defaults to its first option');
-assert.deepEqual(Object.fromEntries(Object.entries(def.properties.prop2.fields).map(([k, f]) => [k, f.type])), { title: 'string', field2: 'number' }, 'the list keeps the item fields added with controls');
+assert.deepEqual(
+  Object.fromEntries(Object.entries(def.properties.prop2.fields).map(([k, f]) => [k, f.type])),
+  { title: 'string', field2: 'number' },
+  'the list keeps the item fields added with controls'
+);
 assert.ok(existsSync(join(dir, def.sourcePath)), `the component source is written to ${def.sourcePath}`);
-if (!LIVE_FIX) assert.ok(readFileSync(join(dir, def.sourcePath), 'utf8').includes(`$props();${MARK}\n`), 'the redone source change is what was created');
+if (!LIVE_FIX)
+  assert.ok(readFileSync(join(dir, def.sourcePath), 'utf8').includes(`$props();${MARK}\n`), 'the redone source change is what was created');
 
 step('the source editor saves an edited schema');
 // The placement holds content of its own, so keeping it is told apart from falling back to the default.
@@ -211,10 +247,26 @@ const placed = (s) => {
   }
 };
 const at = placed(snap);
-await win.evaluate(([pageId, nodeId]) => window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value: 'Authored' }] }, { label: 'Author edit' }), [at.pageId, at.node.id]);
-await eventually(async () => assert.equal(placed(await win.evaluate(() => window.builder.project.snapshot())).node.props.heading, 'Authored', 'the placement holds its own heading'));
+await win.evaluate(
+  ([pageId, nodeId]) =>
+    window.builder.project.apply(
+      { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'heading', value: 'Authored' }] },
+      { label: 'Author edit' }
+    ),
+  [at.pageId, at.node.id]
+);
+await eventually(async () =>
+  assert.equal(
+    placed(await win.evaluate(() => window.builder.project.snapshot())).node.props.heading,
+    'Authored',
+    'the placement holds its own heading'
+  )
+);
 await win.locator('.rail [aria-label="Layers"]').click();
-await win.getByRole('treeitem', { name: /Counter/ }).first().click();
+await win
+  .getByRole('treeitem', { name: /Counter/ })
+  .first()
+  .click();
 // A Layers pick leaves the right side as it is, and a project opened in this narrow window waits without the right
 // panel (#3765): the Inspector is shown, as a person would.
 await openInspector(win);
@@ -254,18 +306,27 @@ await win.evaluate(() => {
   window.addEventListener('keydown', (e) => e.key === 'Escape' && window.__escapes.push(e), true);
 });
 await label.press('Escape');
-assert.equal(await win.evaluate(() => window.__escapes.at(-1)?.defaultPrevented), true, 'the field handled the Escape, so nothing else acts on it');
+assert.equal(
+  await win.evaluate(() => window.__escapes.at(-1)?.defaultPrevented),
+  true,
+  'the field handled the Escape, so nothing else acts on it'
+);
 await eventually(async () => assert.equal(await label.inputValue(), savedLabel, 'Escape puts the field back'));
 assert.equal(await win.locator('.modal').count(), 1, 'Escape inside a field does not close the dialog');
 assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), null, 'the field has let go of focus');
 await label.fill('Tone');
 assert.equal(await saveButton.isDisabled(), false, 'typing a label enables Save before the field is left');
 await saveButton.click();
-await eventually(async () => assert.equal((await counter()).saved.properties.prop1.label, 'Tone', 'the saved schema has the new label'), 15000);
+await eventually(
+  async () => assert.equal((await counter()).saved.properties.prop1.label, 'Tone', 'the saved schema has the new label'),
+  15000
+);
 await eventually(async () => assert.equal(await saveButton.isDisabled(), true, 'nothing is left unsaved after saving'));
 
 step('a schema that changes under unsaved rows is not overwritten by them (#103)');
-const storedLabel = async () => Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.components).find((d) => d.name === 'Counter').properties.prop1.label;
+const storedLabel = async () =>
+  Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.components).find((d) => d.name === 'Counter').properties
+    .prop1.label;
 await label.fill('Mood');
 await label.press('Enter');
 // The saved schema edit is undone while the rows hold unsaved edits made from it.
@@ -281,7 +342,9 @@ assert.notEqual(await storedLabel(), 'Mood', 'the newer schema is kept');
 await win.getByRole('button', { name: 'Reload properties' }).click();
 await stale.waitFor({ state: 'detached' });
 assert.equal(await label.inputValue(), await storedLabel(), 'the rows show the stored schema again');
-await eventually(async () => assert.equal(await win.getByRole('button', { name: 'Save' }).isDisabled(), true, 'nothing is left unsaved after reloading'));
+await eventually(async () =>
+  assert.equal(await win.getByRole('button', { name: 'Save' }).isDisabled(), true, 'nothing is left unsaved after reloading')
+);
 // A label still being typed in (its field keeps focus, nothing committed yet) when the schema changes is kept and
 // flagged, never dropped or saved over the newer schema.
 await label.fill('Mood again');
@@ -295,7 +358,9 @@ assert.equal(await label.inputValue(), 'Tone', 'reloading shows the stored label
 // Undo the redone schema edit again: clean rows follow it.
 assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
 await eventually(async () => assert.equal(await label.inputValue(), await storedLabel(), 'clean rows follow the undo'));
-await eventually(async () => assert.equal(await win.getByRole('button', { name: 'Save' }).isDisabled(), true, 'nothing is left unsaved after the undo'));
+await eventually(async () =>
+  assert.equal(await win.getByRole('button', { name: 'Save' }).isDisabled(), true, 'nothing is left unsaved after the undo')
+);
 // Redo it again, so the steps below start from the saved label as before; clean rows follow the redo too.
 assert.equal((await win.evaluate(() => window.builder.project.redo())).ok, true);
 await eventually(async () => assert.equal(await label.inputValue(), 'Tone', 'clean rows follow the redo'));
@@ -304,11 +369,22 @@ step('a rename is saved only onto the project it was made against');
 // One changed meanwhile refuses it, and nothing moves.
 await win.getByLabel('text name').fill('body');
 await win.getByLabel('text name').press('Enter');
-await win.evaluate(([pageId, nodeId]) => window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'text', value: 'Changed meanwhile' }] }, { label: 'Other edit' }), [at.pageId, at.node.id]);
+await win.evaluate(
+  ([pageId, nodeId]) =>
+    window.builder.project.apply(
+      { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop: 'text', value: 'Changed meanwhile' }] },
+      { label: 'Other edit' }
+    ),
+  [at.pageId, at.node.id]
+);
 await eventually(async () => assert.equal(placed((await counter()).s).node.props.text, 'Changed meanwhile', 'the other edit lands'));
 await saveButton.click();
 await win.getByText(/The project changed while you were editing these properties/).waitFor();
-assert.deepEqual(Object.keys((await counter()).saved.properties), ['title', 'text', 'prop1', 'prop2'], 'the refused rename changes nothing');
+assert.deepEqual(
+  Object.keys((await counter()).saved.properties),
+  ['title', 'text', 'prop1', 'prop2'],
+  'the refused rename changes nothing'
+);
 await win.getByRole('button', { name: 'Revert' }).click();
 await win.getByRole('button', { name: 'Revert changes' }).click();
 await eventually(async () => assert.equal(await saveButton.isDisabled(), true, 'Revert starts again from the saved properties'));
@@ -324,13 +400,20 @@ for (let i = 0; i < 4; i++) assert.equal((await win.evaluate(() => window.builde
 step('undo removes the placement, then the component and its file');
 const undo = async () => assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true, 'undo succeeds');
 await undo();
-await eventually(async () => assert.equal(await frame.locator('text=Clicked 0 times').count(), 0, 'the first undo removes the placement from the preview'), 30000);
+await eventually(
+  async () => assert.equal(await frame.locator('text=Clicked 0 times').count(), 0, 'the first undo removes the placement from the preview'),
+  30000
+);
 const mid = await win.evaluate(() => window.builder.project.snapshot());
 assert.ok(mid.state.components[def.id], 'the definition remains after the first undo');
 assert.ok(existsSync(join(dir, def.sourcePath)), 'the source file remains after the first undo');
 await undo();
 await eventually(() => assert.equal(existsSync(join(dir, def.sourcePath)), false, 'the second undo removes the source file'));
-assert.equal((await win.evaluate(() => window.builder.project.snapshot())).state.components[def.id], undefined, 'the second undo removes the definition');
+assert.equal(
+  (await win.evaluate(() => window.builder.project.snapshot())).state.components[def.id],
+  undefined,
+  'the second undo removes the definition'
+);
 await win.screenshot({ path: join(OUT, '41-after-undo.png') });
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

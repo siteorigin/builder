@@ -27,7 +27,11 @@ function project(files: Record<string, string> = {}): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'so-build-version-')));
   dirs.push(root);
   cpSync(TEMPLATE, root, { recursive: true });
-  const base = { 'src/routes/+page.svelte': '<h1>Home</h1>\n', 'src/lib/siteorigin/paths.json': '{"base":""}\n', 'static/robots.txt': 'User-agent: *\n' };
+  const base = {
+    'src/routes/+page.svelte': '<h1>Home</h1>\n',
+    'src/lib/siteorigin/paths.json': '{"base":""}\n',
+    'static/robots.txt': 'User-agent: *\n'
+  };
   for (const [path, text] of Object.entries({ ...base, ...files })) {
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), text);
@@ -35,13 +39,23 @@ function project(files: Record<string, string> = {}): string {
   const adapter = { 'index.js': 'export default (o) => ({ adapter: o });\n' };
   stub(root, '@sveltejs/adapter-node', adapter, { '.': './index.js' });
   stub(root, '@sveltejs/adapter-static', adapter, { '.': './index.js' });
-  stub(root, '@sveltejs/kit', { 'vite.js': 'export const sveltekit = (options) => ({ name: "sveltekit", options });\n' }, { './vite': './vite.js' });
+  stub(
+    root,
+    '@sveltejs/kit',
+    { 'vite.js': 'export const sveltekit = (options) => ({ name: "sveltekit", options });\n' },
+    { './vite': './vite.js' }
+  );
   stub(root, 'vite', { 'index.js': 'export const defineConfig = (config) => config;\n' }, { '.': './index.js' });
   return root;
 }
 
 /** The options the configuration gives SvelteKit for `command`, read from a copy of it (a module is loaded once per path). */
-async function kitOptions(root: string, command: 'build' | 'serve' = 'build', adapter?: string, env: { isPreview?: boolean; mode?: string } = {}): Promise<{ version?: { name: string } }> {
+async function kitOptions(
+  root: string,
+  command: 'build' | 'serve' = 'build',
+  adapter?: string,
+  env: { isPreview?: boolean; mode?: string } = {}
+): Promise<{ version?: { name: string } }> {
   const was = process.env.SITEORIGIN_ADAPTER;
   if (adapter === undefined) delete process.env.SITEORIGIN_ADAPTER;
   else process.env.SITEORIGIN_ADAPTER = adapter;
@@ -79,9 +93,27 @@ describe('the version a build of the starter is named', () => {
     rmSync(join(moved, 'static/robots.txt'));
     expect(await name(moved)).not.toBe(first);
     // What a build leaves, the packages, hidden folders and the editor's own documents are not what it is built from.
-    expect(await name(project({ 'build/index.html': 'old', '.svelte-kit/output/x.js': 'x', 'node_modules/extra/index.js': 'x', '.siteorigin/cache/a.json': '{}', 'siteorigin/site.json': '{}' }))).toBe(first);
+    expect(
+      await name(
+        project({
+          'build/index.html': 'old',
+          '.svelte-kit/output/x.js': 'x',
+          'node_modules/extra/index.js': 'x',
+          '.siteorigin/cache/a.json': '{}',
+          'siteorigin/site.json': '{}'
+        })
+      )
+    ).toBe(first);
     // Nor what a build leaves where it was told to: SvelteKit's output in a folder of its own, Vite's copy of this file.
-    expect(await name(project({ 'kit-output/output/client/_app/version.json': '{"version":"1"}', 'kit-output/output/client/app.js': 'x', 'vite.config.js.timestamp-1733000000000-abc.mjs': 'x' }))).toBe(first);
+    expect(
+      await name(
+        project({
+          'kit-output/output/client/_app/version.json': '{"version":"1"}',
+          'kit-output/output/client/app.js': 'x',
+          'vite.config.js.timestamp-1733000000000-abc.mjs': 'x'
+        })
+      )
+    ).toBe(first);
   });
 
   it('changes with a public variable the build is given in its environment, as with one its .env sets (#3041)', async () => {

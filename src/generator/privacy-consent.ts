@@ -35,12 +35,12 @@ export const CONSENT_UI_ATTR = 'data-so-consent-ui';
 /** How long a choice is remembered, in days, from when it was made. */
 export const CONSENT_DAYS = 180;
 
-
 /**
  * Whether the published website shows the banner: the site asks, and something waits for the visitor's consent, in the
  * head or as a form's Turnstile check (./turnstile), which reads the choice itself.
  */
-export const showsConsent = (state: ProjectState): boolean => asksConsent(state.site) && (publishedHeadParts(state.site).waits !== '' || showsTurnstile(state));
+export const showsConsent = (state: ProjectState): boolean =>
+  asksConsent(state.site) && (publishedHeadParts(state.site).waits !== '' || showsTurnstile(state));
 
 /** The visitor text only the banner and its button say. */
 export const CONSENT_KEYS = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings', 'consentClose'];
@@ -68,10 +68,12 @@ export function publishedHeadParts(site: SiteDoc): { now: string; waits: string 
  * A fingerprint of what waits, so a choice made for other services is asked again. Turnstile counts once, whatever the
  * forms' site keys: a new key is the same service.
  */
-export const consentPolicy = (waits: string, turnstile = false): string => sha256Hex(turnstile ? `${waits}\n<!-- Cloudflare Turnstile -->` : waits).slice(0, 16);
+export const consentPolicy = (waits: string, turnstile = false): string =>
+  sha256Hex(turnstile ? `${waits}\n<!-- Cloudflare Turnstile -->` : waits).slice(0, 16);
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */
-const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const scriptString = (s: string) =>
+  JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /**
  * The classic script that runs the choice, placed right after the <template> (see the file's comment). It listens

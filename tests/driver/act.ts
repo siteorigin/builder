@@ -93,7 +93,10 @@ function refTarget(v: unknown, what: string): RefTarget {
 }
 
 function pointerTarget(v: unknown, what: string): PointerTarget {
-  if (!isRecord(v)) throw bad(`"${what}" is { "ref" } (with an optional "position"), or { "observation", "surface", "x", "y" } for a point on the latest screenshot.`);
+  if (!isRecord(v))
+    throw bad(
+      `"${what}" is { "ref" } (with an optional "position"), or { "observation", "surface", "x", "y" } for a point on the latest screenshot.`
+    );
   if (v.ref !== undefined && v.observation !== undefined) throw bad(`"${what}" is a ref or a screenshot point, not both.`);
   if (v.ref !== undefined) {
     known(v, `"${what}"`, ['ref', 'position']);
@@ -102,15 +105,23 @@ function pointerTarget(v: unknown, what: string): PointerTarget {
   }
   if (v.observation === undefined) throw bad(`"${what}" needs a "ref", or an "observation" token for a screenshot point.`);
   known(v, `"${what}"`, ['observation', 'surface', 'x', 'y']);
-  if (!looksLikeObservation(v.observation)) throw bad(`"${what}.observation" is the token a screenshot gave (screenshots.observation), such as "oa1b2c3-4".`);
-  if (v.surface !== 'editor' && v.surface !== 'preview') throw bad(`"${what}.surface" is "editor" or "preview": the image the point is on.`);
-  const p: PointTarget = { observation: v.observation, surface: v.surface, x: num(v.x, `${what}.x`, 0, ACTION_LIMITS.position), y: num(v.y, `${what}.y`, 0, ACTION_LIMITS.position) };
+  if (!looksLikeObservation(v.observation))
+    throw bad(`"${what}.observation" is the token a screenshot gave (screenshots.observation), such as "oa1b2c3-4".`);
+  if (v.surface !== 'editor' && v.surface !== 'preview')
+    throw bad(`"${what}.surface" is "editor" or "preview": the image the point is on.`);
+  const p: PointTarget = {
+    observation: v.observation,
+    surface: v.surface,
+    x: num(v.x, `${what}.x`, 0, ACTION_LIMITS.position),
+    y: num(v.y, `${what}.y`, 0, ACTION_LIMITS.position)
+  };
   return p;
 }
 
 function waitMs(v: unknown): number {
   if (v === undefined) return ACTION_LIMITS.waitMs.default;
-  if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > ACTION_LIMITS.waitMs.max) throw bad(`"waitMs" is a whole number of milliseconds from 0 to ${ACTION_LIMITS.waitMs.max}.`);
+  if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > ACTION_LIMITS.waitMs.max)
+    throw bad(`"waitMs" is a whole number of milliseconds from 0 to ${ACTION_LIMITS.waitMs.max}.`);
   return v as number;
 }
 
@@ -174,8 +185,15 @@ export function parseChord(v: unknown, platform: NodeJS.Platform = process.platf
   for (const m of parts) {
     const found = MODIFIERS.find((x) => x === m);
     if (!found) {
-      const like = MODIFIERS.find((x) => x.toLowerCase() === m.toLowerCase() || (m.toLowerCase() === 'ctrl' && x === 'Control') || (m.toLowerCase() === 'cmd' && x === 'Meta'));
-      throw bad(`"${m}" is not a modifier${like ? ` (did you mean "${like}"?)` : ''}; a chord is modifiers (${MODIFIERS.join(', ')}) then one key, joined by "+".`);
+      const like = MODIFIERS.find(
+        (x) =>
+          x.toLowerCase() === m.toLowerCase() ||
+          (m.toLowerCase() === 'ctrl' && x === 'Control') ||
+          (m.toLowerCase() === 'cmd' && x === 'Meta')
+      );
+      throw bad(
+        `"${m}" is not a modifier${like ? ` (did you mean "${like}"?)` : ''}; a chord is modifiers (${MODIFIERS.join(', ')}) then one key, joined by "+".`
+      );
     }
     const resolved = found === 'ControlOrMeta' ? (platform === 'darwin' ? 'Meta' : 'Control') : found;
     if (seen.has(resolved)) throw bad(`"${v}" names ${resolved} twice.`);
@@ -185,8 +203,15 @@ export function parseChord(v: unknown, platform: NodeJS.Platform = process.platf
   if (!key) throw bad(`"${v}" ends without a key.`);
   if ((MODIFIERS as readonly string[]).includes(key)) throw bad(`"${v}" ends in a modifier: a chord ends in the key pressed with them.`);
   if (!NAMED_KEYS.has(key) && !(key.length === 1 && key >= ' ' && key <= '~')) {
-    const like = [...NAMED_KEYS].find((k) => k.toLowerCase() === key.toLowerCase() || (key.toLowerCase() === 'esc' && k === 'Escape') || (key.toLowerCase() === 'return' && k === 'Enter'));
-    throw bad(`"${key}" is not a key${like ? ` (did you mean "${like}"?)` : ''}: use a named key such as Enter, Escape, Tab, ArrowDown, F2, or one printable character.`);
+    const like = [...NAMED_KEYS].find(
+      (k) =>
+        k.toLowerCase() === key.toLowerCase() ||
+        (key.toLowerCase() === 'esc' && k === 'Escape') ||
+        (key.toLowerCase() === 'return' && k === 'Enter')
+    );
+    throw bad(
+      `"${key}" is not a key${like ? ` (did you mean "${like}"?)` : ''}: use a named key such as Enter, Escape, Tab, ArrowDown, F2, or one printable character.`
+    );
   }
   // Pasting reads the system clipboard, which belongs to the person running the session, not to it (menu.invoke
   // refuses the system Paste command for the same reason).
@@ -200,7 +225,9 @@ function modifiersArg(v: unknown, platform: NodeJS.Platform): Modifier[] {
   if (v === undefined) return [];
   if (!Array.isArray(v) || v.length > 4) throw bad('"modifiers" is a list of up to four of ' + MODIFIERS.join(', ') + '.');
   // Each one a modifier by itself, then none twice for the platform (as a chord's are checked).
-  for (const m of v) if (!(MODIFIERS as readonly unknown[]).includes(m)) throw bad(`"modifiers" holds ${JSON.stringify(m)}: each is one of ${MODIFIERS.join(', ')}.`);
+  for (const m of v)
+    if (!(MODIFIERS as readonly unknown[]).includes(m))
+      throw bad(`"modifiers" holds ${JSON.stringify(m)}: each is one of ${MODIFIERS.join(', ')}.`);
   if (v.length) parseChord([...v, 'a'].join('+'), platform);
   return v as Modifier[];
 }
@@ -216,7 +243,14 @@ export function parseAction(op: string, args: Record<string, unknown> = {}, plat
       const count = a.count ?? 1;
       if (count !== 1 && count !== 2) throw bad('"count" is 1, or 2 for a double click.');
       if (count === 2 && button !== 'left') throw bad('A double click is with the left button.');
-      return { op, target: pointerTarget(a.target, 'target'), button, count, modifiers: modifiersArg(a.modifiers, platform), waitMs: waitMs(a.waitMs) };
+      return {
+        op,
+        target: pointerTarget(a.target, 'target'),
+        button,
+        count,
+        modifiers: modifiersArg(a.modifiers, platform),
+        waitMs: waitMs(a.waitMs)
+      };
     }
     case 'ui.hover':
       known(a, op, ['target', 'waitMs']);
@@ -226,16 +260,32 @@ export function parseAction(op: string, args: Record<string, unknown> = {}, plat
       return { op, target: refTarget(a.target, 'target'), text: text(a.text, ACTION_LIMITS.fill, true), waitMs: waitMs(a.waitMs) };
     case 'ui.type':
       known(a, op, ['target', 'text', 'waitMs']);
-      return { op, target: a.target === undefined ? null : refTarget(a.target, 'target'), text: text(a.text, ACTION_LIMITS.type, false), waitMs: waitMs(a.waitMs) };
+      return {
+        op,
+        target: a.target === undefined ? null : refTarget(a.target, 'target'),
+        text: text(a.text, ACTION_LIMITS.type, false),
+        waitMs: waitMs(a.waitMs)
+      };
     case 'ui.select': {
       known(a, op, ['target', 'option', 'waitMs']);
       const o = a.option;
-      if (!isRecord(o) || Object.keys(o).length !== 1 || (typeof o.label !== 'string' && typeof o.value !== 'string')) throw bad('"option" is { "label": string } or { "value": string }.');
-      return { op, target: refTarget(a.target, 'target'), option: typeof o.label === 'string' ? { label: o.label } : { value: o.value as string }, waitMs: waitMs(a.waitMs) };
+      if (!isRecord(o) || Object.keys(o).length !== 1 || (typeof o.label !== 'string' && typeof o.value !== 'string'))
+        throw bad('"option" is { "label": string } or { "value": string }.');
+      return {
+        op,
+        target: refTarget(a.target, 'target'),
+        option: typeof o.label === 'string' ? { label: o.label } : { value: o.value as string },
+        waitMs: waitMs(a.waitMs)
+      };
     }
     case 'ui.press':
       known(a, op, ['target', 'key', 'waitMs']);
-      return { op, target: a.target === undefined ? null : refTarget(a.target, 'target'), chord: parseChord(a.key, platform), waitMs: waitMs(a.waitMs) };
+      return {
+        op,
+        target: a.target === undefined ? null : refTarget(a.target, 'target'),
+        chord: parseChord(a.key, platform),
+        waitMs: waitMs(a.waitMs)
+      };
     case 'ui.scroll': {
       known(a, op, ['target', 'deltaX', 'deltaY', 'waitMs']);
       const deltaX = a.deltaX === undefined ? 0 : num(a.deltaX, 'deltaX', -ACTION_LIMITS.wheel, ACTION_LIMITS.wheel);
@@ -249,8 +299,16 @@ export function parseAction(op: string, args: Record<string, unknown> = {}, plat
       const by = a.by === undefined ? null : xy(a.by, 'by', -ACTION_LIMITS.offset, ACTION_LIMITS.offset);
       if (by && !by.x && !by.y) throw bad('"by" moves the pointer: it is not { "x": 0, "y": 0 }.');
       const steps = a.steps === undefined ? ACTION_LIMITS.steps.default : a.steps;
-      if (!Number.isInteger(steps) || (steps as number) < 1 || (steps as number) > ACTION_LIMITS.steps.max) throw bad(`"steps" is a whole number from 1 to ${ACTION_LIMITS.steps.max}.`);
-      return { op, from: pointerTarget(a.from, 'from'), to: a.to === undefined ? null : pointerTarget(a.to, 'to'), by, steps: steps as number, waitMs: waitMs(a.waitMs) };
+      if (!Number.isInteger(steps) || (steps as number) < 1 || (steps as number) > ACTION_LIMITS.steps.max)
+        throw bad(`"steps" is a whole number from 1 to ${ACTION_LIMITS.steps.max}.`);
+      return {
+        op,
+        from: pointerTarget(a.from, 'from'),
+        to: a.to === undefined ? null : pointerTarget(a.to, 'to'),
+        by,
+        steps: steps as number,
+        waitMs: waitMs(a.waitMs)
+      };
     }
     default:
       throw new DriverError('UNKNOWN_OP', `There is no action "${op}".`);
@@ -289,7 +347,13 @@ export interface Blocker {
 }
 
 /** Reasons the same request cannot succeed later: the gesture itself does not fit the target. */
-const INVALID: ReadonlySet<NotActionableReason> = new Set(['not-a-select', 'option-ambiguous', 'position-outside', 'outside-window', 'no-movement']);
+const INVALID: ReadonlySet<NotActionableReason> = new Set([
+  'not-a-select',
+  'option-ambiguous',
+  'position-outside',
+  'outside-window',
+  'no-movement'
+]);
 
 const HINTS: Record<NotActionableReason, string> = {
   hidden: 'It is not shown now; observe again to see what is.',
@@ -307,12 +371,25 @@ const HINTS: Record<NotActionableReason, string> = {
   'position-outside': '"position" is measured from the element\'s top-left corner and must be inside its box.',
   'outside-window': 'The pointer would leave the editor window: choose a shorter offset.',
   'no-movement': 'A drag ends somewhere other than where it starts.',
-  moved: 'Where the drag was going moved before it was released, so it was cancelled; observe again. A handle that moves what it is dragged to (a resize edge) is dragged "by" an offset.',
-  'focus-moved': 'Something moved the keyboard focus while typing (an Enter that commits, a field that moves on): observe, and type the rest where it belongs.',
-  'no-time': 'The request\'s deadline left no time to act safely; give it a longer timeoutMs.'
+  moved:
+    'Where the drag was going moved before it was released, so it was cancelled; observe again. A handle that moves what it is dragged to (a resize edge) is dragged "by" an offset.',
+  'focus-moved':
+    'Something moved the keyboard focus while typing (an Enter that commits, a field that moves on): observe, and type the rest where it belongs.',
+  'no-time': "The request's deadline left no time to act safely; give it a longer timeoutMs."
 };
 
-export function notActionable(reason: NotActionableReason, o: { dispatched?: 'none' | 'partial'; waitedMs?: number; target?: Hit; blocker?: Blocker | null; dialog?: string | null; scrolled?: boolean; message?: string } = {}): DriverError {
+export function notActionable(
+  reason: NotActionableReason,
+  o: {
+    dispatched?: 'none' | 'partial';
+    waitedMs?: number;
+    target?: Hit;
+    blocker?: Blocker | null;
+    dialog?: string | null;
+    scrolled?: boolean;
+    message?: string;
+  } = {}
+): DriverError {
   const dispatched = o.dispatched ?? 'none';
   const what = o.target ? `${o.target.role ?? o.target.tag ?? 'target'}${o.target.name ? ` "${o.target.name}"` : ''}` : 'the target';
   const message =
@@ -337,19 +414,23 @@ export function notActionable(reason: NotActionableReason, o: { dispatched?: 'no
       'focus-moved': 'The keyboard focus moved while typing; the rest was not typed.',
       'no-time': 'No time was left before the deadline.'
     }[reason];
-  return new DriverError('NOT_ACTIONABLE', `${message}${dispatched === 'none' ? ' Nothing was sent.' : ' Some input was sent before it stopped.'}`, {
-    retryable: dispatched === 'none' && !INVALID.has(reason),
-    details: {
-      reason,
-      dispatched,
-      ...(o.waitedMs !== undefined ? { waitedMs: o.waitedMs } : {}),
-      ...(o.target ? { target: o.target } : {}),
-      ...(o.blocker ? { blocker: o.blocker } : {}),
-      ...(o.dialog ? { dialog: o.dialog } : {}),
-      ...(o.scrolled ? { scrolled: true } : {}),
-      hint: HINTS[reason]
+  return new DriverError(
+    'NOT_ACTIONABLE',
+    `${message}${dispatched === 'none' ? ' Nothing was sent.' : ' Some input was sent before it stopped.'}`,
+    {
+      retryable: dispatched === 'none' && !INVALID.has(reason),
+      details: {
+        reason,
+        dispatched,
+        ...(o.waitedMs !== undefined ? { waitedMs: o.waitedMs } : {}),
+        ...(o.target ? { target: o.target } : {}),
+        ...(o.blocker ? { blocker: o.blocker } : {}),
+        ...(o.dialog ? { dialog: o.dialog } : {}),
+        ...(o.scrolled ? { scrolled: true } : {}),
+        hint: HINTS[reason]
+      }
     }
-  });
+  );
 }
 
 export function staleObservation(reason: string, observation: string): DriverError {
@@ -367,7 +448,11 @@ export function staleObservation(reason: string, observation: string): DriverErr
     scrolled: 'was taken with the preview scrolled elsewhere'
   };
   return new DriverError('STALE_OBSERVATION', `Observation "${observation}" ${why[reason] ?? 'no longer holds'}.`, {
-    details: { observation, reason, hint: 'Take a new ui.snapshot with "screenshot": true and aim at its images (screenshots.observation).' }
+    details: {
+      observation,
+      reason,
+      hint: 'Take a new ui.snapshot with "screenshot": true and aim at its images (screenshots.observation).'
+    }
   });
 }
 
@@ -410,11 +495,43 @@ interface Probe {
 function probeIn(el: Dom, a: { position: XY | null; scroll: boolean; center?: boolean; surface: 'editor' | 'preview' }): Probe {
   const w = globalThis as Dom;
   const d = w.document;
-  const none = { connected: false, visible: false, inert: false, disabled: false, editable: false, secret: false, select: null, focused: false, outside: false, scrolled: false, points: [], offscreen: false, blocker: null, box: { x: 0, y: 0, width: 0, height: 0 } };
+  const none = {
+    connected: false,
+    visible: false,
+    inert: false,
+    disabled: false,
+    editable: false,
+    secret: false,
+    select: null,
+    focused: false,
+    outside: false,
+    scrolled: false,
+    points: [],
+    offscreen: false,
+    blocker: null,
+    box: { x: 0, y: 0, width: 0, height: 0 }
+  };
   if (!el.isConnected) return none;
   const CONTROL =
     'a[href],button,input,select,textarea,summary,[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"],[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="tab"],[role="option"],[role="treeitem"],[role="radio"],[role="slider"],[role="spinbutton"],[role="textbox"],[role="combobox"],[role="searchbox"],[role="separator"][tabindex]';
-  const IMPLICIT: Record<string, string> = { A: 'link', BUTTON: 'button', INPUT: 'textbox', SELECT: 'combobox', TEXTAREA: 'textbox', IMG: 'img', H1: 'heading', H2: 'heading', H3: 'heading', H4: 'heading', H5: 'heading', H6: 'heading', DIALOG: 'dialog', NAV: 'navigation', MAIN: 'main', IFRAME: 'iframe' };
+  const IMPLICIT: Record<string, string> = {
+    A: 'link',
+    BUTTON: 'button',
+    INPUT: 'textbox',
+    SELECT: 'combobox',
+    TEXTAREA: 'textbox',
+    IMG: 'img',
+    H1: 'heading',
+    H2: 'heading',
+    H3: 'heading',
+    H4: 'heading',
+    H5: 'heading',
+    H6: 'heading',
+    DIALOG: 'dialog',
+    NAV: 'navigation',
+    MAIN: 'main',
+    IFRAME: 'iframe'
+  };
   const up = (n: Dom) => n.parentNode ?? n.host ?? null;
   const within = (n: Dom) => {
     for (let x = n; x; x = up(x)) if (x === el) return true;
@@ -468,10 +585,16 @@ function probeIn(el: Dom, a: { position: XY | null; scroll: boolean; center?: bo
   // Under a modal nothing is scrolled for it: a person cannot reach it at all.
   const inert = !!el.closest('[inert]');
   let part = visiblePart();
-  const visible = part.r.width > 0 && part.r.height > 0 && style.visibility !== 'hidden' && (typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true }));
+  const visible =
+    part.r.width > 0 &&
+    part.r.height > 0 &&
+    style.visibility !== 'hidden' &&
+    (typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true }));
   const outside = !!a.position && (a.position.x >= part.r.width || a.position.y >= part.r.height);
-  const aim = (p: typeof part) => (a.position ? { x: p.r.left + a.position.x, y: p.r.top + a.position.y } : { x: (p.left + p.right) / 2, y: (p.top + p.bottom) / 2 });
-  const shown = (p: typeof part, pt: XY) => p.right > p.left && p.bottom > p.top && pt.x >= p.left && pt.x < p.right && pt.y >= p.top && pt.y < p.bottom;
+  const aim = (p: typeof part) =>
+    a.position ? { x: p.r.left + a.position.x, y: p.r.top + a.position.y } : { x: (p.left + p.right) / 2, y: (p.top + p.bottom) / 2 };
+  const shown = (p: typeof part, pt: XY) =>
+    p.right > p.left && p.bottom > p.top && pt.x >= p.left && pt.x < p.right && pt.y >= p.top && pt.y < p.bottom;
   let scrolled = false;
   // Out of view: the nearest scroll that shows it. Covered (by a sticky header, say): centred, once.
   if (visible && !inert && !outside && a.scroll && (a.center || !shown(part, aim(part)))) {
@@ -497,7 +620,9 @@ function probeIn(el: Dom, a: { position: XY | null; scroll: boolean; center?: bo
       [0.25, 0.75],
       [0.75, 0.25]
     ];
-    const candidates = a.position ? [aim(part)] : fractions.map(([fx, fy]) => ({ x: part.left + (part.right - part.left) * fx, y: part.top + (part.bottom - part.top) * fy }));
+    const candidates = a.position
+      ? [aim(part)]
+      : fractions.map(([fx, fy]) => ({ x: part.left + (part.right - part.left) * fx, y: part.top + (part.bottom - part.top) * fy }));
     // A position outside the part in view is out of view, not covered.
     if (!candidates.some((c) => shown(part, c))) offscreen = true;
     for (const c of candidates) {
@@ -554,7 +679,16 @@ function frameProbe(iframe: Dom, pts: XY[]): FrameProbe {
   const sy = iframe.offsetHeight ? r.height / iframe.offsetHeight : 0;
   const ox = r.left + (iframe.clientLeft + parseFloat(cs.paddingLeft || '0')) * sx;
   const oy = r.top + (iframe.clientTop + parseFloat(cs.paddingTop || '0')) * sy;
-  const IMPLICIT: Record<string, string> = { A: 'link', BUTTON: 'button', INPUT: 'textbox', SELECT: 'combobox', TEXTAREA: 'textbox', IMG: 'img', DIALOG: 'dialog', IFRAME: 'iframe' };
+  const IMPLICIT: Record<string, string> = {
+    A: 'link',
+    BUTTON: 'button',
+    INPUT: 'textbox',
+    SELECT: 'combobox',
+    TEXTAREA: 'textbox',
+    IMG: 'img',
+    DIALOG: 'dialog',
+    IFRAME: 'iframe'
+  };
   const desc = (n: Dom) => {
     if (!n || n.nodeType !== 1) return null;
     const role = n.getAttribute('role') || IMPLICIT[n.tagName];
@@ -609,10 +743,32 @@ interface PointHit {
 }
 
 /** Runs in a document: what is at a point, whether a person can reach it, and whether it was there in the screenshot. */
-function pointIn(a: { x: number; y: number; surface: 'editor' | 'preview'; selector: string | null; token: string; key: string }): PointHit {
+function pointIn(a: {
+  x: number;
+  y: number;
+  surface: 'editor' | 'preview';
+  selector: string | null;
+  token: string;
+  key: string;
+}): PointHit {
   const w = globalThis as Dom;
   const d = w.document;
-  const IMPLICIT: Record<string, string> = { A: 'link', BUTTON: 'button', INPUT: 'textbox', SELECT: 'combobox', TEXTAREA: 'textbox', IMG: 'img', H1: 'heading', H2: 'heading', H3: 'heading', H4: 'heading', H5: 'heading', H6: 'heading', DIALOG: 'dialog', IFRAME: 'iframe' };
+  const IMPLICIT: Record<string, string> = {
+    A: 'link',
+    BUTTON: 'button',
+    INPUT: 'textbox',
+    SELECT: 'combobox',
+    TEXTAREA: 'textbox',
+    IMG: 'img',
+    H1: 'heading',
+    H2: 'heading',
+    H3: 'heading',
+    H4: 'heading',
+    H5: 'heading',
+    H6: 'heading',
+    DIALOG: 'dialog',
+    IFRAME: 'iframe'
+  };
   const inView = a.x >= 0 && a.y >= 0 && a.x < w.innerWidth && a.y < w.innerHeight;
   let h = inView ? d.elementFromPoint(a.x, a.y) : null;
   while (h && h.shadowRoot) {
@@ -623,16 +779,18 @@ function pointIn(a: { x: number; y: number; surface: 'editor' | 'preview'; selec
   if (!h) return { inView, hit: null, disabled: false, frame: false, inert: false, witness: 'new' };
   const role = h.getAttribute('role') || IMPLICIT[h.tagName];
   // Never cut or respaced: a credential cut in two would no longer be found and scrubbed. Too long to give whole, left out.
-    const own = h.getAttribute('aria-label') || h.getAttribute('title') || h.getAttribute('alt') || '';
-    const said = h.tagName === 'INPUT' ? '' : String(h.textContent ?? '').trim();
-    const name = own ? (own.length <= 200 ? own.trim() : '') : said.length <= 120 ? said : '';
+  const own = h.getAttribute('aria-label') || h.getAttribute('title') || h.getAttribute('alt') || '';
+  const said = h.tagName === 'INPUT' ? '' : String(h.textContent ?? '').trim();
+  const name = own ? (own.length <= 200 ? own.trim() : '') : said.length <= 120 ? said : '';
   const shot = w[Symbol.for(a.key)];
   let witness: Witness = 'ok';
   if (!shot || shot.token !== a.token) witness = 'superseded';
   else {
     const same = (el: Dom, box: number[]) => {
       const r = el.getBoundingClientRect();
-      return Math.abs(r.x - box[0]) <= 1 && Math.abs(r.y - box[1]) <= 1 && Math.abs(r.width - box[2]) <= 1 && Math.abs(r.height - box[3]) <= 1;
+      return (
+        Math.abs(r.x - box[0]) <= 1 && Math.abs(r.y - box[1]) <= 1 && Math.abs(r.width - box[2]) <= 1 && Math.abs(r.height - box[3]) <= 1
+      );
     };
     const box = shot.boxes.get(h);
     if (!box) witness = 'new';
@@ -650,13 +808,23 @@ function pointIn(a: { x: number; y: number; surface: 'editor' | 'preview'; selec
   }
   const disabled = !!h.closest(':disabled, [aria-disabled="true"]');
   const frame = !!a.selector && h.matches(a.selector);
-  const out: PointHit = { inView, hit: { surface: a.surface, tag: String(h.tagName).toLowerCase(), ...(role ? { role } : {}), ...(name ? { name } : {}) }, disabled, frame, inert: !!h.closest('[inert]'), witness };
+  const out: PointHit = {
+    inView,
+    hit: { surface: a.surface, tag: String(h.tagName).toLowerCase(), ...(role ? { role } : {}), ...(name ? { name } : {}) },
+    disabled,
+    frame,
+    inert: !!h.closest('[inert]'),
+    witness
+  };
   if (frame) {
     const r = h.getBoundingClientRect();
     const cs = w.getComputedStyle(h);
     const sx = h.offsetWidth ? r.width / h.offsetWidth : 0;
     const sy = h.offsetHeight ? r.height / h.offsetHeight : 0;
-    out.origin = { x: r.left + (h.clientLeft + parseFloat(cs.paddingLeft || '0')) * sx, y: r.top + (h.clientTop + parseFloat(cs.paddingTop || '0')) * sy };
+    out.origin = {
+      x: r.left + (h.clientLeft + parseFloat(cs.paddingLeft || '0')) * sx,
+      y: r.top + (h.clientTop + parseFloat(cs.paddingTop || '0')) * sy
+    };
     out.scale = { x: sx, y: sy };
   }
   return out;
@@ -679,7 +847,9 @@ function armGuard(a: { el: Dom; key: string; at: XY | null; clicksOnly?: boolean
   if (!el && a.at) el = w.document.elementFromPoint(a.at.x, a.at.y);
   // `clicksOnly`, for a drag's release: a drag is never a click, so every click it would cause is stopped (a tile that
   // never started dragging would otherwise take the release as a click), and nothing else is touched.
-  const types = a.clicksOnly ? ['click', 'dblclick', 'auxclick'] : ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu'];
+  const types = a.clicksOnly
+    ? ['click', 'dblclick', 'auxclick']
+    : ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu'];
   const presses = ['pointerdown', 'mousedown'];
   const state = { stopped: [] as { type: string; tag: string; role?: string; name?: string }[], admitted: 0, pressed: 0 };
   let missed = !!a.clicksOnly;
@@ -700,7 +870,14 @@ function armGuard(a: { el: Dom; key: string; at: XY | null; clicksOnly?: boolean
         type: e.type,
         tag: t ? String(t.tagName).toLowerCase() : 'document',
         ...(t?.getAttribute('role') ? { role: t.getAttribute('role') } : {}),
-        ...(t ? { name: ((own: string, said: string) => (own ? (own.length <= 200 ? own.trim() : '') : said.length <= 120 ? said : ''))(t.getAttribute('aria-label') || '', String(t.textContent ?? '').trim()) } : {})
+        ...(t
+          ? {
+              name: ((own: string, said: string) => (own ? (own.length <= 200 ? own.trim() : '') : said.length <= 120 ? said : ''))(
+                t.getAttribute('aria-label') || '',
+                String(t.textContent ?? '').trim()
+              )
+            }
+          : {})
       });
   };
   for (const t of types) w.addEventListener(t, fn, { capture: true, passive: false });
@@ -718,13 +895,17 @@ function armGuard(a: { el: Dom; key: string; at: XY | null; clicksOnly?: boolean
 }
 
 /** Runs in a document: what its guard has let through and stopped so far, leaving it armed. */
-function peekGuard(key: string): { stopped: { type: string; tag: string; role?: string; name?: string }[]; admitted: number; pressed: number } | null {
+function peekGuard(
+  key: string
+): { stopped: { type: string; tag: string; role?: string; name?: string }[]; admitted: number; pressed: number } | null {
   const g = (globalThis as Dom)[Symbol.for(key)];
   return g ? { stopped: [...g.state.stopped], admitted: g.state.admitted, pressed: g.state.pressed } : null;
 }
 
 /** Runs in a document: disarm its guard, and say what it let through and what it stopped. */
-function disarmGuard(key: string): { stopped: { type: string; tag: string; role?: string; name?: string }[]; admitted: number; pressed: number } | null {
+function disarmGuard(
+  key: string
+): { stopped: { type: string; tag: string; role?: string; name?: string }[]; admitted: number; pressed: number } | null {
   const w = globalThis as Dom;
   const g = w[Symbol.for(key)];
   if (!g) return null;
@@ -752,7 +933,12 @@ function quietIn(a: { idle: number; max: number }): Promise<boolean> {
 }
 
 /** Runs in a document: what has the keyboard focus, and whether it takes text. */
-function activeIn(a: { selector: string | null }): { frame: boolean; editable: boolean; secret: boolean; hit: Omit<Blocker, 'surface'> | null } {
+function activeIn(a: { selector: string | null }): {
+  frame: boolean;
+  editable: boolean;
+  secret: boolean;
+  hit: Omit<Blocker, 'surface'> | null;
+} {
   const w = globalThis as Dom;
   let n = w.document.activeElement;
   while (n && n.shadowRoot && n.shadowRoot.activeElement) n = n.shadowRoot.activeElement;
@@ -762,9 +948,9 @@ function activeIn(a: { selector: string | null }): { frame: boolean; editable: b
   const textual = ['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(type);
   const role = n.getAttribute('role');
   // Never cut or respaced: a credential cut in two would no longer be found and scrubbed. Too long to give whole, left out.
-    const own = n.getAttribute('aria-label') || n.getAttribute('title') || n.getAttribute('alt') || '';
-    const said = n.tagName === 'INPUT' ? '' : String(n.textContent ?? '').trim();
-    const name = own ? (own.length <= 200 ? own.trim() : '') : said.length <= 120 ? said : '';
+  const own = n.getAttribute('aria-label') || n.getAttribute('title') || n.getAttribute('alt') || '';
+  const said = n.tagName === 'INPUT' ? '' : String(n.textContent ?? '').trim();
+  const name = own ? (own.length <= 200 ? own.trim() : '') : said.length <= 120 ? said : '';
   return {
     frame: !!a.selector && n.matches(a.selector),
     editable: !!n.isContentEditable || (n.tagName === 'TEXTAREA' && fieldOk) || (n.tagName === 'INPUT' && textual && fieldOk),
@@ -806,7 +992,11 @@ function focusMark(a: { key: string; mark: boolean; frame: string | null }): boo
     if (a.frame) return n.matches(a.frame);
     const type = String(n.type ?? '').toLowerCase();
     const fieldOk = !n.disabled && !n.readOnly;
-    return !!n.isContentEditable || (n.tagName === 'TEXTAREA' && fieldOk) || (n.tagName === 'INPUT' && ['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(type) && fieldOk);
+    return (
+      !!n.isContentEditable ||
+      (n.tagName === 'TEXTAREA' && fieldOk) ||
+      (n.tagName === 'INPUT' && ['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(type) && fieldOk)
+    );
   }
   return !!n && w[Symbol.for(a.key)] === n;
 }
@@ -838,7 +1028,12 @@ function optionsIn(el: Dom, o: { label?: string; value?: string }): { index: num
   return [...el.options]
     .map((x: Dom, index: number) => ({ x, index }))
     .filter(({ x }: Dom) => (o.value !== undefined ? x.value === o.value : norm(x.label || x.textContent || '') === norm(o.label ?? '')))
-    .map(({ x, index }: Dom) => ({ index, value: String(x.value), label: norm(x.label || x.textContent || ''), disabled: !!x.disabled || !!x.closest('optgroup[disabled]') }));
+    .map(({ x, index }: Dom) => ({
+      index,
+      value: String(x.value),
+      label: norm(x.label || x.textContent || ''),
+      disabled: !!x.disabled || !!x.closest('optgroup[disabled]')
+    }));
 }
 
 // ---------------------------------------------------------------------------
@@ -894,7 +1089,8 @@ function hitOf(t: Resolved, extra: Partial<Hit> = {}): Hit {
 async function frameOf(t: Resolved): Promise<{ frame: Frame; iframe: ElementHandle }> {
   const frame = await t.handle.ownerFrame();
   const iframe = frame ? ((await frame.frameElement().catch(() => null)) as ElementHandle | null) : null;
-  if (!frame || !iframe) throw new DriverError('STALE_REF', `"${t.ref}" is no longer in the preview.`, { details: { ref: t.ref, reason: 'gone' } });
+  if (!frame || !iframe)
+    throw new DriverError('STALE_REF', `"${t.ref}" is no longer in the preview.`, { details: { ref: t.ref, reason: 'gone' } });
   return { frame, iframe };
 }
 
@@ -904,7 +1100,10 @@ async function inTarget<R, A>(t: Resolved, fn: (el: Dom, a: A) => R, arg: A): Pr
     return (await t.handle.evaluate(fn as never, arg as never)) as R;
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    if (/context was destroyed|detached|not attached|Target closed|has been closed|navigat/i.test(m)) throw new DriverError('STALE_REF', `"${t.ref}" was on a page that has since been replaced.`, { details: { ref: t.ref, reason: 'document' } });
+    if (/context was destroyed|detached|not attached|Target closed|has been closed|navigat/i.test(m))
+      throw new DriverError('STALE_REF', `"${t.ref}" was on a page that has since been replaced.`, {
+        details: { ref: t.ref, reason: 'document' }
+      });
     throw e;
   }
 }
@@ -923,9 +1122,16 @@ async function aimOnce(t: Resolved, position: XY | null, need: Need, center = fa
   }
 }
 
-async function aimWithin(t: Resolved, position: XY | null, need: Need, center: boolean, inFrame: { frame: Frame; iframe: ElementHandle } | null): Promise<Aim | Miss> {
+async function aimWithin(
+  t: Resolved,
+  position: XY | null,
+  need: Need,
+  center: boolean,
+  inFrame: { frame: Frame; iframe: ElementHandle } | null
+): Promise<Aim | Miss> {
   const probe = await inTarget(t, probeIn, { position, scroll: need.scroll, center: center && need.scroll, surface: t.scope });
-  if (!probe.connected) throw new DriverError('STALE_REF', `"${t.ref}" (a ${t.role}) is no longer there.`, { details: { ref: t.ref, reason: 'gone' } });
+  if (!probe.connected)
+    throw new DriverError('STALE_REF', `"${t.ref}" (a ${t.role}) is no longer there.`, { details: { ref: t.ref, reason: 'gone' } });
   if (probe.outside) return { miss: 'position-outside' };
   if (need.select && (!probe.select || probe.select.multiple)) return { miss: 'not-a-select' };
   if (!probe.visible) return { miss: 'hidden' };
@@ -936,7 +1142,16 @@ async function aimWithin(t: Resolved, position: XY | null, need: Need, center: b
   if (!probe.points.length) return { miss: 'obscured', blocker: probe.blocker };
   if (!inFrame) {
     const point = probe.points[0];
-    return { point, surface: 'editor', hit: hitOf(t, { point: round(point) }), handle: t.handle, frame: null, probe, frameProbe: null, scrolled: probe.scrolled };
+    return {
+      point,
+      surface: 'editor',
+      hit: hitOf(t, { point: round(point) }),
+      handle: t.handle,
+      frame: null,
+      probe,
+      frameProbe: null,
+      scrolled: probe.scrolled
+    };
   }
   const fp = (await inFrame.iframe.evaluate(frameProbe as never, probe.points as never)) as FrameProbe;
   if (fp.inert) return { miss: 'inert' };
@@ -946,14 +1161,30 @@ async function aimWithin(t: Resolved, position: XY | null, need: Need, center: b
     return anyInView ? { miss: 'obscured', blocker: fp.mapped.find((m) => m.blocker)?.blocker ?? null } : { miss: 'offscreen' };
   }
   const point = { x: fp.mapped[i].x, y: fp.mapped[i].y };
-  return { point, surface: 'preview', at: probe.points[i], hit: hitOf(t, { point: round(point), at: round(probe.points[i]) }), handle: t.handle, frame: inFrame.frame, probe, frameProbe: fp, scrolled: probe.scrolled };
+  return {
+    point,
+    surface: 'preview',
+    at: probe.points[i],
+    hit: hitOf(t, { point: round(point), at: round(probe.points[i]) }),
+    handle: t.handle,
+    frame: inFrame.frame,
+    probe,
+    frameProbe: fp,
+    scrolled: probe.scrolled
+  };
 }
 
 const round = (p: XY): XY => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
 const samePoint = (a: XY, b: XY) => Math.abs(a.x - b.x) <= 0.5 && Math.abs(a.y - b.y) <= 0.5;
 
 /** Wait, until `end`, for a ref target to be actionable and stay put across two looks. */
-async function aimRef(t: Resolved, position: XY | null, need: Need, end: number, ctx: { dialog: string | null }): Promise<{ aim: Aim; waitedMs: number; looks: number }> {
+async function aimRef(
+  t: Resolved,
+  position: XY | null,
+  need: Need,
+  end: number,
+  ctx: { dialog: string | null }
+): Promise<{ aim: Aim; waitedMs: number; looks: number }> {
   const began = Date.now();
   const delays = [0, 20, 50, 100, 150, 250, 400];
   let last: Miss = { miss: 'hidden' };
@@ -970,25 +1201,42 @@ async function aimRef(t: Resolved, position: XY | null, need: Need, end: number,
       await sleep(30);
       // Looked at again without scrolling: it must be in the same place, still actionable.
       const second = await aimOnce(t, position, { ...need, scroll: false });
-      if (!isMiss(second) && samePoint(first.point, second.point)) return { aim: { ...second, scrolled }, waitedMs: Date.now() - began, looks: i + 1 };
+      if (!isMiss(second) && samePoint(first.point, second.point))
+        return { aim: { ...second, scrolled }, waitedMs: Date.now() - began, looks: i + 1 };
       last = isMiss(second) ? second : { miss: 'unstable' };
     } else last = first;
     if (INVALID.has(last.miss)) break;
     if (Date.now() >= end) break;
     await sleep(Math.min(delays[Math.min(i, delays.length - 1)] || 400, Math.max(0, end - Date.now())));
   }
-  throw notActionable(last.miss, { waitedMs: Date.now() - began, target: hitOf(t), blocker: last.blocker ?? null, dialog: last.miss === 'inert' ? ctx.dialog : null, scrolled });
+  throw notActionable(last.miss, {
+    waitedMs: Date.now() - began,
+    target: hitOf(t),
+    blocker: last.blocker ?? null,
+    dialog: last.miss === 'inert' ? ctx.dialog : null,
+    scrolled
+  });
 }
 
 /** A screenshot point, checked against what the screenshot showed. Points never wait: the scene must be as it was. */
-async function aimPoint(env: ActEnv, p: PointTarget, preview: Frame | null, need: Need): Promise<{ aim: Aim; record: ShotRecord; point: XY }> {
+async function aimPoint(
+  env: ActEnv,
+  p: PointTarget,
+  preview: Frame | null,
+  need: Need
+): Promise<{ aim: Aim; record: ShotRecord; point: XY }> {
   const record = env.shots.get(p.observation);
   if (typeof record === 'string') throw staleObservation(record, p.observation);
   if (record.generation !== env.observe.generation) throw staleObservation('window', p.observation);
   const point = imagePoint(record, p.surface, p.x, p.y);
   if (!point) {
     const size = p.surface === 'editor' ? record.editor : record.preview?.clip;
-    throw new DriverError('BAD_REQUEST', size ? `(${p.x}, ${p.y}) is not on the ${p.surface} image, which is ${size.width}×${size.height}.` : `Observation "${p.observation}" has no preview image.`);
+    throw new DriverError(
+      'BAD_REQUEST',
+      size
+        ? `(${p.x}, ${p.y}) is not on the ${p.surface} image, which is ${size.width}×${size.height}.`
+        : `Observation "${p.observation}" has no preview image.`
+    );
   }
   const changed = sceneChange(record.scene, await readScene(env.page, preview, PREVIEW_IFRAME));
   if (changed) throw staleObservation(changed, p.observation);
@@ -996,7 +1244,14 @@ async function aimPoint(env: ActEnv, p: PointTarget, preview: Frame | null, need
 }
 
 async function hitPoint(env: ActEnv, record: ShotRecord, p: PointTarget, point: XY, preview: Frame | null, need: Need): Promise<Aim> {
-  const editor = await env.page.evaluate(pointIn, { x: point.x, y: point.y, surface: 'editor' as const, selector: PREVIEW_IFRAME, token: record.token, key: SHOT_WITNESS_KEY });
+  const editor = await env.page.evaluate(pointIn, {
+    x: point.x,
+    y: point.y,
+    surface: 'editor' as const,
+    selector: PREVIEW_IFRAME,
+    token: record.token,
+    key: SHOT_WITNESS_KEY
+  });
   if (!editor.inView || !editor.hit) throw notActionable('offscreen', { message: 'The point is outside the editor window.' });
   if (editor.witness !== 'ok') throw staleObservation(editor.witness === 'superseded' ? 'document' : 'moved', p.observation);
   const shown: Hit = { ...editor.hit, surface: 'editor', point: round(point) };
@@ -1007,7 +1262,9 @@ async function hitPoint(env: ActEnv, record: ShotRecord, p: PointTarget, point: 
   }
   if (!preview || !editor.origin || !editor.scale) throw staleObservation('document', p.observation);
   const at = intoFrame({ origin: editor.origin, scale: editor.scale }, point);
-  const page = await preview.evaluate(pointIn, { x: at.x, y: at.y, surface: 'preview' as const, selector: null, token: record.token, key: SHOT_WITNESS_KEY }).catch(() => null);
+  const page = await preview
+    .evaluate(pointIn, { x: at.x, y: at.y, surface: 'preview' as const, selector: null, token: record.token, key: SHOT_WITNESS_KEY })
+    .catch(() => null);
   if (!page) throw staleObservation('document', p.observation);
   if (!page.inView || !page.hit) throw notActionable('offscreen', { message: 'The point is outside the preview page.' });
   if (page.witness !== 'ok') throw staleObservation(page.witness === 'superseded' ? 'document' : 'moved', p.observation);
@@ -1036,8 +1293,14 @@ interface Guards {
 }
 
 /** The document the input is for, and the other one (the editor, or the preview's page; null without a preview). */
-function sides(page: Page, aim: Aim, preview: Frame | null): { target: Page | Frame; other: Page | Frame | null; surfaces: ['editor' | 'preview', 'editor' | 'preview'] } {
-  return aim.surface === 'editor' ? { target: page, other: preview, surfaces: ['editor', 'preview'] } : { target: aim.frame!, other: page, surfaces: ['preview', 'editor'] };
+function sides(
+  page: Page,
+  aim: Aim,
+  preview: Frame | null
+): { target: Page | Frame; other: Page | Frame | null; surfaces: ['editor' | 'preview', 'editor' | 'preview'] } {
+  return aim.surface === 'editor'
+    ? { target: page, other: preview, surfaces: ['editor', 'preview'] }
+    : { target: aim.frame!, other: page, surfaces: ['preview', 'editor'] };
 }
 
 /**
@@ -1050,7 +1313,10 @@ async function arm(page: Page, aim: Aim, preview: Frame | null, clicksOnly = fal
   try {
     await target.evaluate(armGuard, { el: aim.handle, key: GUARD_KEY, at, clicksOnly });
   } catch (e) {
-    throw new DriverError('OP_FAILED', `The input could not be guarded, so none was sent: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
+    throw new DriverError(
+      'OP_FAILED',
+      `The input could not be guarded, so none was sent: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`
+    );
   }
   // A page that cannot be read now has nothing to protect: a press that went there still fails, as unadmitted.
   if (other) await other.evaluate(armGuard, { el: null, key: GUARD_KEY, at: null, clicksOnly }).catch(() => undefined);
@@ -1078,7 +1344,12 @@ function guarded(g: Guards, aim: Aim, page: Page, preview: Frame | null) {
   for (const [record, surface] of records) {
     const stopped = record?.stopped[0];
     if (!stopped) continue;
-    const blocker: Blocker = { surface, tag: stopped.tag, ...(stopped.role ? { role: stopped.role } : {}), ...(stopped.name ? { name: stopped.name } : {}) };
+    const blocker: Blocker = {
+      surface,
+      tag: stopped.tag,
+      ...(stopped.role ? { role: stopped.role } : {}),
+      ...(stopped.name ? { name: stopped.name } : {})
+    };
     throw notActionable('obscured', {
       dispatched: 'partial',
       target: aim.hit,
@@ -1086,7 +1357,12 @@ function guarded(g: Guards, aim: Aim, page: Page, preview: Frame | null) {
       message: `The ${stopped.type} reached ${blocker.role ?? blocker.tag}${blocker.name ? ` "${blocker.name}"` : ''} instead of the target, and was stopped before the app saw it.`
     });
   }
-  if (!g.target?.pressed) throw notActionable('obscured', { dispatched: 'partial', target: aim.hit, message: 'The press did not reach the target, and nothing showed where it went.' });
+  if (!g.target?.pressed)
+    throw notActionable('obscured', {
+      dispatched: 'partial',
+      target: aim.hit,
+      message: 'The press did not reach the target, and nothing showed where it went.'
+    });
 }
 
 /** Move to the aim, settle, and look again: the pointer's arrival must not have brought anything up over it. */
@@ -1094,11 +1370,23 @@ async function arrive(env: ActEnv, aim: Aim, recheck: () => Promise<Aim | Miss>)
   await env.page.mouse.move(aim.point.x, aim.point.y);
   await sleep(SETTLE_MS);
   const again = await recheck().catch((e) => {
-    if (e instanceof DriverError) throw new DriverError(e.code, e.message, { retryable: false, details: { ...(e.details ?? {}), dispatched: 'partial' } });
+    if (e instanceof DriverError)
+      throw new DriverError(e.code, e.message, { retryable: false, details: { ...(e.details ?? {}), dispatched: 'partial' } });
     throw e;
   });
-  if (isMiss(again)) throw notActionable(again.miss, { dispatched: 'partial', target: aim.hit, blocker: again.blocker ?? null, message: `Moving the pointer there changed what is under it (${again.miss}); nothing was pressed.` });
-  if (!samePoint(again.point, aim.point)) throw notActionable('unstable', { dispatched: 'partial', target: aim.hit, message: 'It moved when the pointer arrived; nothing was pressed.' });
+  if (isMiss(again))
+    throw notActionable(again.miss, {
+      dispatched: 'partial',
+      target: aim.hit,
+      blocker: again.blocker ?? null,
+      message: `Moving the pointer there changed what is under it (${again.miss}); nothing was pressed.`
+    });
+  if (!samePoint(again.point, aim.point))
+    throw notActionable('unstable', {
+      dispatched: 'partial',
+      target: aim.hit,
+      message: 'It moved when the pointer arrived; nothing was pressed.'
+    });
   return again;
 }
 
@@ -1132,7 +1420,10 @@ export async function runAction(env: ActEnv, action: Action): Promise<ActionResu
     return canon(
       await sealed(async (seen) => {
         if (env.deadline - RESERVE_MS <= Date.now()) throw notActionable('no-time');
-        const [frames, stored] = await Promise.all([frameSecrets(env.page).catch((): string[] => []), env.observe.storedSecrets?.().catch((): string[] => []) ?? Promise.resolve([])]);
+        const [frames, stored] = await Promise.all([
+          frameSecrets(env.page).catch((): string[] => []),
+          env.observe.storedSecrets?.().catch((): string[] => []) ?? Promise.resolve([])
+        ]);
         seen.push(...(env.observe.remembered?.() ?? []), ...frames, ...stored);
         // Remembered by the session too, so the events that come back with this reply are scrubbed of them as well.
         env.observe.remember?.([...frames, ...stored]);
@@ -1140,7 +1431,8 @@ export async function runAction(env: ActEnv, action: Action): Promise<ActionResu
       })
     );
   } catch (e) {
-    if (e instanceof DriverError) throw new DriverError(e.code, e.message, { retryable: e.retryable, ...(e.details ? { details: canon(e.details) } : {}) });
+    if (e instanceof DriverError)
+      throw new DriverError(e.code, e.message, { retryable: e.retryable, ...(e.details ? { details: canon(e.details) } : {}) });
     throw e;
   }
 }
@@ -1172,7 +1464,15 @@ async function perform(env: ActEnv, action: Action, seen: string[]): Promise<Act
         const again = await resolveInto(env.observe, seen, [ref]);
         await Promise.all(again.targets.map((t) => t.handle.dispose().catch(() => undefined)));
       };
-      const result = await dispatch(env, action, { byRef, end, ctx: { dialog: resolution?.dialog ?? null }, mode: resolution?.mode ?? null, secret, revalidate, markSent: () => (sent = true) });
+      const result = await dispatch(env, action, {
+        byRef,
+        end,
+        ctx: { dialog: resolution?.dialog ?? null },
+        mode: resolution?.mode ?? null,
+        secret,
+        revalidate,
+        markSent: () => (sent = true)
+      });
       return { ...result, waitedMs: result.waitedMs ?? 0 };
     } finally {
       // Whatever the screenshot showed may have changed once input went out.
@@ -1240,14 +1540,28 @@ async function aimAt(env: ActEnv, target: PointerTarget, need: Need, d: Dispatch
     recheck: async () => {
       const again = await hitPoint(env, record, target, point, frame, need);
       // The same element must still be there.
-      if (again.hit.tag !== aim.hit.tag || again.hit.name !== aim.hit.name || again.surface !== aim.surface) return { miss: 'obscured', blocker: { surface: again.surface, tag: again.hit.tag ?? '', ...(again.hit.role ? { role: again.hit.role } : {}), ...(again.hit.name ? { name: again.hit.name } : {}) } };
+      if (again.hit.tag !== aim.hit.tag || again.hit.name !== aim.hit.name || again.surface !== aim.surface)
+        return {
+          miss: 'obscured',
+          blocker: {
+            surface: again.surface,
+            tag: again.hit.tag ?? '',
+            ...(again.hit.role ? { role: again.hit.role } : {}),
+            ...(again.hit.name ? { name: again.hit.name } : {})
+          }
+        };
       return again;
     },
     // The scene as it was, and whatever covered the pixel then still there unchanged, in both documents.
     stays: async () => {
       if (sceneChange(record.scene, await readScene(env.page, frame, PREVIEW_IFRAME).catch(() => record.scene))) return false;
-      if (!(await env.page.evaluate(coversIn, { x: point.x, y: point.y, token: record.token, key: SHOT_WITNESS_KEY }).catch(() => false))) return false;
-      return !aim.at || !frame || !!(await frame.evaluate(coversIn, { x: aim.at.x, y: aim.at.y, token: record.token, key: SHOT_WITNESS_KEY }).catch(() => false));
+      if (!(await env.page.evaluate(coversIn, { x: point.x, y: point.y, token: record.token, key: SHOT_WITNESS_KEY }).catch(() => false)))
+        return false;
+      return (
+        !aim.at ||
+        !frame ||
+        !!(await frame.evaluate(coversIn, { x: aim.at.x, y: aim.at.y, token: record.token, key: SHOT_WITNESS_KEY }).catch(() => false))
+      );
     }
   };
 }
@@ -1257,7 +1571,11 @@ async function focusOn(t: Resolved, aim: Aim, d: DispatchCtx): Promise<void> {
   const inFrame = aim.surface === 'preview';
   if (aim.probe?.focused && (!inFrame || aim.frameProbe?.focused)) return;
   // In edit mode a click on the page selects what is under it: text there takes keys only while it is being edited.
-  if (inFrame && d.mode === 'edit') throw notActionable('not-focused', { target: aim.hit, message: `${aim.hit.role ?? 'The target'} in the page is not being edited, and in edit mode a click selects it rather than focusing it.` });
+  if (inFrame && d.mode === 'edit')
+    throw notActionable('not-focused', {
+      target: aim.hit,
+      message: `${aim.hit.role ?? 'The target'} in the page is not being edited, and in edit mode a click selects it rather than focusing it.`
+    });
   d.markSent();
   await t.handle.focus();
   const probe = await inTarget(t, probeIn, { position: null, scroll: false, surface: t.scope });
@@ -1274,7 +1592,13 @@ async function focusOn(t: Resolved, aim: Aim, d: DispatchCtx): Promise<void> {
 }
 
 /** What has the keyboard focus now, in the editor or the page inside the preview. */
-async function focusNow(page: Page): Promise<{ surface: 'editor' | 'preview'; frame: Frame | null; editable: boolean; secret: boolean; hit: Omit<Blocker, 'surface'> | null }> {
+async function focusNow(page: Page): Promise<{
+  surface: 'editor' | 'preview';
+  frame: Frame | null;
+  editable: boolean;
+  secret: boolean;
+  hit: Omit<Blocker, 'surface'> | null;
+}> {
   const editor = await page.evaluate(activeIn, { selector: PREVIEW_IFRAME });
   if (!editor.frame) return { surface: 'editor', frame: null, editable: editor.editable, secret: editor.secret, hit: editor.hit };
   const frame = await previewFrame(page);
@@ -1293,14 +1617,33 @@ async function typeHeld(env: ActEnv, frame: Frame | null, text: string, target: 
   const { page } = env;
   const docs: (Page | Frame)[] = frame ? [page, frame] : [page];
   // What takes the keys is marked now; it must be what was checked (the frame, then text that takes keys).
-  const marked = await Promise.all(docs.map((doc, i) => doc.evaluate(focusMark, { key: TYPING_KEY, mark: true, frame: frame && i === 0 ? PREVIEW_IFRAME : null })));
-  if (!marked.every(Boolean)) throw notActionable('focus-moved', { dispatched: 'partial', target, message: 'The keyboard focus moved before typing began; nothing was typed.' });
+  const marked = await Promise.all(
+    docs.map((doc, i) => doc.evaluate(focusMark, { key: TYPING_KEY, mark: true, frame: frame && i === 0 ? PREVIEW_IFRAME : null }))
+  );
+  if (!marked.every(Boolean))
+    throw notActionable('focus-moved', {
+      dispatched: 'partial',
+      target,
+      message: 'The keyboard focus moved before typing began; nothing was typed.'
+    });
   const keys = [...text];
   for (let i = 0; i < keys.length; i++) {
     if (i > 0) {
-      const still = await Promise.all(docs.map((doc) => doc.evaluate(focusMark, { key: TYPING_KEY, mark: false, frame: null }).catch(() => false)));
-      if (!still.every(Boolean)) throw notActionable('focus-moved', { dispatched: 'partial', target, message: `The keyboard focus moved after ${i} of ${keys.length} characters; the rest was not typed.` });
-      if (Date.now() > env.deadline - RESERVE_MS / 2) throw notActionable('no-time', { dispatched: 'partial', target, message: `Typing ran out of time after ${i} of ${keys.length} characters.` });
+      const still = await Promise.all(
+        docs.map((doc) => doc.evaluate(focusMark, { key: TYPING_KEY, mark: false, frame: null }).catch(() => false))
+      );
+      if (!still.every(Boolean))
+        throw notActionable('focus-moved', {
+          dispatched: 'partial',
+          target,
+          message: `The keyboard focus moved after ${i} of ${keys.length} characters; the rest was not typed.`
+        });
+      if (Date.now() > env.deadline - RESERVE_MS / 2)
+        throw notActionable('no-time', {
+          dispatched: 'partial',
+          target,
+          message: `Typing ran out of time after ${i} of ${keys.length} characters.`
+        });
     }
     await page.keyboard.type(keys[i]);
   }
@@ -1360,15 +1703,26 @@ async function dispatch(env: ActEnv, action: Action, d: DispatchCtx): Promise<Om
   }
 }
 
-async function keys(env: ActEnv, action: Extract<Action, { op: 'ui.fill' | 'ui.type' | 'ui.press' | 'ui.select' }>, d: DispatchCtx): Promise<Omit<ActionResult, 'waitedMs'> & { waitedMs?: number }> {
+async function keys(
+  env: ActEnv,
+  action: Extract<Action, { op: 'ui.fill' | 'ui.type' | 'ui.press' | 'ui.select' }>,
+  d: DispatchCtx
+): Promise<Omit<ActionResult, 'waitedMs'> & { waitedMs?: number }> {
   const { page } = env;
-  if (action.op === 'ui.type' && env.deadline - RESERVE_MS - Date.now() < [...action.text].length * TYPE_MS_PER_CHAR) throw notActionable('no-time', { message: `Typing ${[...action.text].length} characters takes longer than the request's deadline leaves; give it a longer timeoutMs.` });
+  if (action.op === 'ui.type' && env.deadline - RESERVE_MS - Date.now() < [...action.text].length * TYPE_MS_PER_CHAR)
+    throw notActionable('no-time', {
+      message: `Typing ${[...action.text].length} characters takes longer than the request's deadline leaves; give it a longer timeoutMs.`
+    });
   if (!action.target) {
     // Into what has the focus now: for typing it must take text (letters on anything else are shortcuts).
     const focus = await focusNow(page);
     const target: Hit = { ...(focus.hit ?? { tag: 'body' }), surface: focus.surface };
     if (action.op === 'ui.type') {
-      if (!focus.editable) throw notActionable('not-editable', { target, message: `What has the focus (${target.role ?? target.tag}) does not take text; nothing was typed.` });
+      if (!focus.editable)
+        throw notActionable('not-editable', {
+          target,
+          message: `What has the focus (${target.role ?? target.tag}) does not take text; nothing was typed.`
+        });
       if (focus.secret) d.secret(action.text);
       d.markSent();
       await typeHeld(env, focus.frame, action.text, target);
@@ -1379,7 +1733,13 @@ async function keys(env: ActEnv, action: Extract<Action, { op: 'ui.fill' | 'ui.t
     return { dispatched: 'complete', target, waitedMs: 0 };
   }
   const t = d.byRef(action.target.ref);
-  const need: Need = { scroll: true, pointer: true, enabled: action.op !== 'ui.press', editable: action.op === 'ui.fill' || action.op === 'ui.type', select: action.op === 'ui.select' };
+  const need: Need = {
+    scroll: true,
+    pointer: true,
+    enabled: action.op !== 'ui.press',
+    editable: action.op === 'ui.fill' || action.op === 'ui.type',
+    select: action.op === 'ui.select'
+  };
   const { aim, waitedMs, looks } = await aimRef(t, null, need, d.end, d.ctx);
   if (looks > 1) await d.revalidate(t.ref);
   const done = { dispatched: 'complete' as const, target: aim.hit, ...(aim.scrolled ? { scrolled: true as const } : {}), waitedMs };
@@ -1417,7 +1777,12 @@ async function keys(env: ActEnv, action: Extract<Action, { op: 'ui.fill' | 'ui.t
 /** The time a drag's gesture needs, beyond its moves: settling after the press, at the destination, and before release. */
 const DRAG_SETTLE_MS = 1500 + 250 + 1500 + 4 * SETTLE_MS;
 
-async function drag(env: ActEnv, action: Extract<Action, { op: 'ui.drag' }>, d: DispatchCtx, preview: () => Promise<Frame | null>): Promise<Omit<ActionResult, 'waitedMs'> & { waitedMs?: number }> {
+async function drag(
+  env: ActEnv,
+  action: Extract<Action, { op: 'ui.drag' }>,
+  d: DispatchCtx,
+  preview: () => Promise<Frame | null>
+): Promise<Omit<ActionResult, 'waitedMs'> & { waitedMs?: number }> {
   const { page } = env;
   // Both ends are checked before the button goes down; neither is scrolled to.
   const from = await aimAt(env, action.from, { scroll: false, pointer: true }, d, preview);
@@ -1431,13 +1796,20 @@ async function drag(env: ActEnv, action: Extract<Action, { op: 'ui.drag' }>, d: 
     stays = to.stays;
   } else {
     end = { x: from.aim.point.x + action.by!.x, y: from.aim.point.y + action.by!.y };
-    const vp = await page.evaluate(() => ({ width: (globalThis as Dom).innerWidth as number, height: (globalThis as Dom).innerHeight as number }));
+    const vp = await page.evaluate(() => ({
+      width: (globalThis as Dom).innerWidth as number,
+      height: (globalThis as Dom).innerHeight as number
+    }));
     if (end.x < 0 || end.y < 0 || end.x >= vp.width || end.y >= vp.height) throw notActionable('outside-window', { target: from.aim.hit });
     destination = { surface: 'editor', point: round(end) };
   }
   if (Math.hypot(end.x - from.aim.point.x, end.y - from.aim.point.y) < 1) throw notActionable('no-movement', { target: from.aim.hit });
   const needs = action.steps * 16 + DRAG_SETTLE_MS;
-  if (env.deadline - RESERVE_MS - Date.now() < needs) throw notActionable('no-time', { target: from.aim.hit, message: `A drag of ${action.steps} steps takes up to ${(needs / 1000).toFixed(1)}s, more than the request's deadline leaves; give it a longer timeoutMs.` });
+  if (env.deadline - RESERVE_MS - Date.now() < needs)
+    throw notActionable('no-time', {
+      target: from.aim.hit,
+      message: `A drag of ${action.steps} steps takes up to ${(needs / 1000).toFixed(1)}s, more than the request's deadline leaves; give it a longer timeoutMs.`
+    });
   const pv = await preview();
   d.markSent();
   const aim = await arrive(env, from.aim, from.recheck);
@@ -1448,7 +1820,11 @@ async function drag(env: ActEnv, action: Extract<Action, { op: 'ui.drag' }>, d: 
   };
   if (Date.now() > env.deadline - RESERVE_MS - needs) {
     await disarm(page, aim, pv);
-    throw notActionable('no-time', { dispatched: 'partial', target: aim.hit, message: 'Too little time was left to start the drag; the pointer moved, nothing was pressed.' });
+    throw notActionable('no-time', {
+      dispatched: 'partial',
+      target: aim.hit,
+      message: 'Too little time was left to start the drag; the pointer moved, nothing was pressed.'
+    });
   }
   try {
     await page.mouse.down();
@@ -1503,7 +1879,11 @@ async function drag(env: ActEnv, action: Extract<Action, { op: 'ui.drag' }>, d: 
       await disarm(page, aim, pv).catch(() => undefined);
     }
     if (e instanceof DriverError && e.code === 'NOT_ACTIONABLE') throw e;
-    throw new DriverError(e instanceof DriverError ? e.code : 'OP_FAILED', `The drag stopped part way and was cancelled: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`, { details: { dispatched: 'partial' } });
+    throw new DriverError(
+      e instanceof DriverError ? e.code : 'OP_FAILED',
+      `The drag stopped part way and was cancelled: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`,
+      { details: { dispatched: 'partial' } }
+    );
   }
   return { dispatched: 'complete', target: aim.hit, destination, waitedMs: from.waitedMs };
 }

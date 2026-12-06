@@ -17,7 +17,10 @@ import { mergeChoice, movePick, overNote, pickRoom, sampleRows, startingSamples,
  * Changes when a picture's files go missing, are damaged or come back, so a preview that gave up on a file tries it
  * again: by the files themselves, since one copy repaired as another is damaged leaves the count the same.
  */
-export const missingKey = (snapshot: { missingAssets: Array<{ assetId: string; original: boolean; variants: string[] }> } | null | undefined, id: string) => {
+export const missingKey = (
+  snapshot: { missingAssets: Array<{ assetId: string; original: boolean; variants: string[] }> } | null | undefined,
+  id: string
+) => {
   const gone = snapshot?.missingAssets.find((m) => m.assetId === id);
   return gone ? `missing-${gone.original}-${gone.variants.join('|')}` : 'present';
 };
@@ -32,7 +35,8 @@ export function pickGridKeys(e: ReactKeyboardEvent<HTMLDivElement>, onMove?: (to
   const i = tiles.indexOf(document.activeElement as HTMLElement);
   if (i < 0) return;
   const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key];
-  const to = e.key === 'Home' ? 0 : e.key === 'End' ? tiles.length - 1 : step !== undefined ? Math.max(0, Math.min(tiles.length - 1, i + step)) : -1;
+  const to =
+    e.key === 'Home' ? 0 : e.key === 'End' ? tiles.length - 1 : step !== undefined ? Math.max(0, Math.min(tiles.length - 1, i + step)) : -1;
   if (to < 0) return;
   e.preventDefault();
   if (onMove) onMove(to);
@@ -46,9 +50,19 @@ export function pickGridKeys(e: ReactKeyboardEvent<HTMLDivElement>, onMove?: (to
  * view. Up and Down move `down` options (a row; 1 where the options are read one at a time). `modifiers`: a key held
  * with Alt, Command or Control is left alone.
  */
-export function windowedPickKeys(e: ReactKeyboardEvent<HTMLDivElement>, count: number, down: number, api: RefObject<WindowedGridApi | null>, onMove?: (to: number) => void, modifiers = false) {
+export function windowedPickKeys(
+  e: ReactKeyboardEvent<HTMLDivElement>,
+  count: number,
+  down: number,
+  api: RefObject<WindowedGridApi | null>,
+  onMove?: (to: number) => void,
+  modifiers = false
+) {
   const at = document.activeElement;
-  const i = at instanceof HTMLElement && at.matches('[role="option"]') && e.currentTarget.contains(at) ? Number(at.getAttribute('aria-posinset')) - 1 : -1;
+  const i =
+    at instanceof HTMLElement && at.matches('[role="option"]') && e.currentTarget.contains(at)
+      ? Number(at.getAttribute('aria-posinset')) - 1
+      : -1;
   if (!(i >= 0) || (modifiers && (e.altKey || e.metaKey || e.ctrlKey))) return;
   const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: down, ArrowUp: -down }[e.key];
   const to = e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : step !== undefined ? Math.max(0, Math.min(count - 1, i + step)) : -1;
@@ -66,14 +80,33 @@ export function windowedPickKeys(e: ReactKeyboardEvent<HTMLDivElement>, count: n
  * resolves to whether the change was made; the picker stays open with the choice when it was not. While it is being
  * made, the choice can't be changed or dismissed, so what lands is what the picker shows.
  */
-export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema: ListProp; items: ListItem[]; state: ProjectState; onAdd: (assetIds: string[], replace: string[]) => Promise<boolean>; onClose: (refocus: boolean) => void }) {
+export function ImagesPicker({
+  schema,
+  items,
+  state,
+  onAdd,
+  onClose
+}: {
+  schema: ListProp;
+  items: ListItem[];
+  state: ProjectState;
+  onAdd: (assetIds: string[], replace: string[]) => Promise<boolean>;
+  onClose: (refocus: boolean) => void;
+}) {
   const runtime = useStore((s) => s.runtime);
   const snapshot = useStore((s) => s.snapshot);
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
   const assets = state.assets.assets;
   // In the order Assets lists them, and changing the order here changes it there.
   const assetSort = useStore((s) => s.assetSort);
-  const images = useMemo(() => sortAssets(Object.values(assets).filter((a) => a.kind === 'image'), assetSort), [assets, assetSort]);
+  const images = useMemo(
+    () =>
+      sortAssets(
+        Object.values(assets).filter((a) => a.kind === 'image'),
+        assetSort
+      ),
+    [assets, assetSort]
+  );
   const labels = useMemo(() => assetLabels(images), [images]);
   const series = useAssetSeries(images, snapshot?.workspaceKey);
   const samples = sampleRows(schema, items);
@@ -115,7 +148,11 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
   }, []);
   const needle = q.trim().toLowerCase();
   // The ID a same-named image shows is searchable too.
-  const shown = images.filter((a) => (!series.key || inSeries(a, series.key)) && (!needle || `${a.name} ${a.id} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle)));
+  const shown = images.filter(
+    (a) =>
+      (!series.key || inSeries(a, series.key)) &&
+      (!needle || `${a.name} ${a.id} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
+  );
   const full = chosen.length >= room;
   // As Replace everywhere: a picture with any of its files gone can't go into a gallery until it is repaired in Assets.
   const damageOf = (id: string): 'original' | 'copies' | null => {
@@ -148,7 +185,9 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
     if (busy || !chosen.length || over || broken.length) return;
     if (gone) {
       setChosen(chosen);
-      setNotice(`${gone === 1 ? 'An image you chose was' : `${gone} images you chose were`} removed from Assets. Check your choice, then add again.`);
+      setNotice(
+        `${gone === 1 ? 'An image you chose was' : `${gone} images you chose were`} removed from Assets. Check your choice, then add again.`
+      );
       return;
     }
     setBusy(true);
@@ -183,7 +222,12 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
     choose(kept);
     setSaid(broken.length === 1 ? `${nameOf(broken[0])} left out.` : `${broken.length} images left out.`);
     // To Add when something is left to add; otherwise back to choosing.
-    requestAnimationFrame(() => (kept.length ? addBtn.current : root.current?.querySelector<HTMLElement>('input[type="search"], .insp-pick-tile[tabindex="0"]'))?.focus());
+    requestAnimationFrame(() =>
+      (kept.length
+        ? addBtn.current
+        : root.current?.querySelector<HTMLElement>('input[type="search"], .insp-pick-tile[tabindex="0"]')
+      )?.focus()
+    );
   };
   useEffect(() => {
     const want = refocus.current;
@@ -242,10 +286,21 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
         </>
       ) : (
         <>
-          <p className="faint insp-note">{Number.isFinite(room) && room > 0 ? `Choose up to ${room} ${room === 1 ? 'image' : 'images'} in the order you want them, then check the order below.` : 'Choose images in the order you want them, then check the order below.'}</p>
+          <p className="faint insp-note">
+            {Number.isFinite(room) && room > 0
+              ? `Choose up to ${room} ${room === 1 ? 'image' : 'images'} in the order you want them, then check the order below.`
+              : 'Choose images in the order you want them, then check the order below.'}
+          </p>
           {(images.length > 6 || q) && (
             <div className="insp-pick-tools">
-              <input type="search" className="input sm grow" placeholder="Search images" aria-label="Search images" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input
+                type="search"
+                className="input sm grow"
+                placeholder="Search images"
+                aria-label="Search images"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
             </div>
           )}
           {/* Kept while a series is chosen, so it can always be cleared. */}
@@ -273,49 +328,69 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                 const label = labels.get(a.id)?.label ?? a.name;
                 const hurt = damageOf(a.id);
                 const what = hurt === 'copies' ? `some of its smaller copies are ${copiesOf(a.id)}` : 'its file is missing';
-                const why = missing ? (at >= 0 ? `${what}, so leave it out or repair it in Assets` : `${what}, so repair it in Assets first`) : blocked ? 'the gallery has no room for more images' : '';
+                const why = missing
+                  ? at >= 0
+                    ? `${what}, so leave it out or repair it in Assets`
+                    : `${what}, so repair it in Assets first`
+                  : blocked
+                    ? 'the gallery has no room for more images'
+                    : '';
                 // Logos and extreme shapes are shown whole, as Assets shows them.
                 const whole = fitFor(a).contain;
                 return (
-                  <Tooltip key={a.id} label={label} clipped={(labels.get(a.id)?.name ?? '').length <= 22} state={why ? `${why[0].toUpperCase()}${why.slice(1)}` : undefined} side="top">
-                  <button
-                    role="option"
-                    aria-selected={at >= 0}
-                    aria-disabled={blocked || busy ? true : undefined}
-                    aria-label={`${label}${at >= 0 ? `, number ${at + 1}` : ''}`}
-                    aria-posinset={i + 1}
-                    aria-setsize={shown.length}
-                    tabIndex={a.id === roving ? 0 : -1}
-                    onFocus={() => setActiveTile(a.id)}
-                    className={`insp-pick-tile${at >= 0 ? ' current' : ''}${missing ? ' missing' : ''}`}
-                    onClick={() => (at >= 0 || !missing) && choose(togglePick(chosen, a.id, room))}
+                  <Tooltip
+                    key={a.id}
+                    label={label}
+                    clipped={(labels.get(a.id)?.name ?? '').length <= 22}
+                    state={why ? `${why[0].toUpperCase()}${why.slice(1)}` : undefined}
+                    side="top"
                   >
-                    {/* A picture whose file is gone is an empty frame, as in Assets and the order, never a faded memory of it. */}
-                    {hurt === 'original' || !devUrl ? (
-                      <span className="insp-pick-frame" aria-hidden="true">
-                        <ImageOff />
+                    <button
+                      role="option"
+                      aria-selected={at >= 0}
+                      aria-disabled={blocked || busy ? true : undefined}
+                      aria-label={`${label}${at >= 0 ? `, number ${at + 1}` : ''}`}
+                      aria-posinset={i + 1}
+                      aria-setsize={shown.length}
+                      tabIndex={a.id === roving ? 0 : -1}
+                      onFocus={() => setActiveTile(a.id)}
+                      className={`insp-pick-tile${at >= 0 ? ' current' : ''}${missing ? ' missing' : ''}`}
+                      onClick={() => (at >= 0 || !missing) && choose(togglePick(chosen, a.id, room))}
+                    >
+                      {/* A picture whose file is gone is an empty frame, as in Assets and the order, never a faded memory of it. */}
+                      {hurt === 'original' || !devUrl ? (
+                        <span className="insp-pick-frame" aria-hidden="true">
+                          <ImageOff />
+                        </span>
+                      ) : (
+                        <AssetImage
+                          key={missingKey(snapshot, a.id)}
+                          asset={a}
+                          devUrl={devUrl}
+                          cover={!whole}
+                          className={whole ? 'contain' : undefined}
+                          alt=""
+                          loading="lazy"
+                        />
+                      )}
+                      {at >= 0 && (
+                        <span className="insp-pick-num" aria-hidden="true">
+                          {at + 1}
+                        </span>
+                      )}
+                      <span className="insp-pick-name" aria-hidden="true">
+                        {shortName(labels.get(a.id)?.name ?? '', 44)}
                       </span>
-                    ) : (
-                      <AssetImage key={missingKey(snapshot, a.id)} asset={a} devUrl={devUrl} cover={!whole} className={whole ? 'contain' : undefined} alt="" loading="lazy" />
-                    )}
-                    {at >= 0 && (
-                      <span className="insp-pick-num" aria-hidden="true">
-                        {at + 1}
-                      </span>
-                    )}
-                    <span className="insp-pick-name" aria-hidden="true">
-                      {shortName(labels.get(a.id)?.name ?? '', 44)}
-                    </span>
-                    {/* Another image has this name: its ID, on a line of its own, tells them apart. */}
-                    {labels.get(a.id)?.label !== labels.get(a.id)?.name && <span className="ellipsis insp-pick-id">{a.id}</span>}
-                    {/* What is wrong, in words under the name, the same chip as in the order: never over the picture. */}
-                    {missing && (
-                      <span className="insp-pick-gone" aria-hidden="true">
-                        {/* One word on a tile; the picture or the empty frame says which, and the order row says it in full. */}
-                        <TriangleAlert /> Missing
-                      </span>
-                    )}
-                  </button>
+                      {/* Another image has this name: its ID, on a line of its own, tells them apart. */}
+                      {labels.get(a.id)?.label !== labels.get(a.id)?.name && <span className="ellipsis insp-pick-id">{a.id}</span>}
+                      {/* What is wrong, in words under the name, the same chip as in the order: never over the picture. */}
+                      {missing && (
+                        <span className="insp-pick-gone" aria-hidden="true">
+                          {/* One word on a tile; the picture or the empty frame says which, and the order row says it in full. */}
+                          <TriangleAlert /> Missing
+                        </span>
+                      )}
+                    </button>
                   </Tooltip>
                 );
               }}
@@ -337,7 +412,9 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
             </div>
           )}
           <p className={(needle || series.key) && shown.length ? 'faint insp-note insp-pick-result' : 'sr-only'} role="status">
-            {needle || series.key ? `${shown.length} of ${images.length} ${images.length === 1 ? 'image' : 'images'}${series.key ? ` · ${series.label}` : ''}` : ''}
+            {needle || series.key
+              ? `${shown.length} of ${images.length} ${images.length === 1 ? 'image' : 'images'}${series.key ? ` · ${series.label}` : ''}`
+              : ''}
           </p>
           {samples.length > 0 && (
             <SwitchRow
@@ -354,7 +431,11 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                 <span className="insp-count">{chosen.length} chosen</span>
               </div>
               {/* Shown on keyboard focus only: a long order is three stops a row, and this goes straight past it to Add. */}
-              <button type="button" className="btn btn-sm insp-pick-skip" onClick={() => (broken.length ? fixBtn.current : addBtn.current)?.focus()}>
+              <button
+                type="button"
+                className="btn btn-sm insp-pick-skip"
+                onClick={() => (broken.length ? fixBtn.current : addBtn.current)?.focus()}
+              >
                 {broken.length ? 'Skip to missing files' : 'Skip to Add'}
               </button>
               <ol
@@ -375,7 +456,19 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                       {i + 1}
                     </span>
                     <span className="insp-pick-order-thumb" aria-hidden="true">
-                      {damageOf(id) === 'original' || !devUrl ? <ImageOff /> : <AssetImage key={missingKey(snapshot, id)} asset={assets[id]} devUrl={devUrl} cover={!fitFor(assets[id]).contain} className={fitFor(assets[id]).contain ? 'contain' : undefined} alt="" loading="lazy" />}
+                      {damageOf(id) === 'original' || !devUrl ? (
+                        <ImageOff />
+                      ) : (
+                        <AssetImage
+                          key={missingKey(snapshot, id)}
+                          asset={assets[id]}
+                          devUrl={devUrl}
+                          cover={!fitFor(assets[id]).contain}
+                          className={fitFor(assets[id]).contain ? 'contain' : undefined}
+                          alt=""
+                          loading="lazy"
+                        />
+                      )}
                     </span>
                     {/* The whole name, wrapped, since the author checks the order by it; what is wrong goes under it in words. */}
                     <span className="insp-pick-order-name grow">
@@ -388,17 +481,37 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
                     </span>
                     <span className="insp-pick-order-acts">
                       <Tooltip label="Move up" shortcut="pickUp" state={i === 0 ? 'Already first' : undefined}>
-                        <button className="icon-btn sm" data-control="up" aria-label={`Move ${nameOf(id)} up`} disabled={i === 0} aria-disabled={busy ? true : undefined} onClick={() => move(id, 'up')}>
+                        <button
+                          className="icon-btn sm"
+                          data-control="up"
+                          aria-label={`Move ${nameOf(id)} up`}
+                          disabled={i === 0}
+                          aria-disabled={busy ? true : undefined}
+                          onClick={() => move(id, 'up')}
+                        >
                           <ArrowUp />
                         </button>
                       </Tooltip>
                       <Tooltip label="Move down" shortcut="pickDown" state={i === chosen.length - 1 ? 'Already last' : undefined}>
-                        <button className="icon-btn sm" data-control="down" aria-label={`Move ${nameOf(id)} down`} disabled={i === chosen.length - 1} aria-disabled={busy ? true : undefined} onClick={() => move(id, 'down')}>
+                        <button
+                          className="icon-btn sm"
+                          data-control="down"
+                          aria-label={`Move ${nameOf(id)} down`}
+                          disabled={i === chosen.length - 1}
+                          aria-disabled={busy ? true : undefined}
+                          onClick={() => move(id, 'down')}
+                        >
                           <ArrowDown />
                         </button>
                       </Tooltip>
                       <Tooltip label="Leave out">
-                        <button className="icon-btn sm" data-control="out" aria-label={`Leave out ${nameOf(id)}`} aria-disabled={busy ? true : undefined} onClick={() => leaveOut(id)}>
+                        <button
+                          className="icon-btn sm"
+                          data-control="out"
+                          aria-label={`Leave out ${nameOf(id)}`}
+                          aria-disabled={busy ? true : undefined}
+                          onClick={() => leaveOut(id)}
+                        >
                           <X />
                         </button>
                       </Tooltip>
@@ -408,7 +521,10 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
               </ol>
               {!replacing && items.length > 0 && (
                 <p className="faint insp-note">
-                  {chosen.length === 1 ? 'It goes' : 'They go'} {items.length === 1 ? 'after the image already in this gallery.' : `after the ${items.length} images already in this gallery.`}
+                  {chosen.length === 1 ? 'It goes' : 'They go'}{' '}
+                  {items.length === 1
+                    ? 'after the image already in this gallery.'
+                    : `after the ${items.length} images already in this gallery.`}
                 </p>
               )}
             </div>
@@ -427,7 +543,10 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
             {broken.length > 0 && (
               <div className="insp-pick-fix">
                 <p className="field-error" id={brokenId}>
-                  {broken.length === 1 ? `${nameOf(broken[0])} has missing files.` : `${broken.length} images you chose have missing files.`} Repair {broken.length === 1 ? 'it' : 'them'} in Assets, or leave {broken.length === 1 ? 'it' : 'them'} out.
+                  {broken.length === 1
+                    ? `${nameOf(broken[0])} has missing files.`
+                    : `${broken.length} images you chose have missing files.`}{' '}
+                  Repair {broken.length === 1 ? 'it' : 'them'} in Assets, or leave {broken.length === 1 ? 'it' : 'them'} out.
                 </p>
                 <button ref={fixBtn} type="button" className="btn btn-sm" aria-disabled={busy ? true : undefined} onClick={leaveBroken}>
                   {broken.length === 1 ? 'Leave it out' : `Leave ${broken.length} out`}
@@ -438,7 +557,13 @@ export function ImagesPicker({ schema, items, state, onAdd, onClose }: { schema:
               {gone ? `${gone === 1 ? 'An image you chose was' : `${gone} images you chose were`} removed from Assets.` : notice}
             </p>
             <div className="insp-pick-tools">
-              <button ref={addBtn} className="btn btn-sm btn-primary" aria-disabled={!chosen.length || !!over || broken.length > 0 || busy ? true : undefined} aria-describedby={[over ? overId : '', broken.length ? brokenId : ''].filter(Boolean).join(' ') || undefined} onClick={() => void add()}>
+              <button
+                ref={addBtn}
+                className="btn btn-sm btn-primary"
+                aria-disabled={!chosen.length || !!over || broken.length > 0 || busy ? true : undefined}
+                aria-describedby={[over ? overId : '', broken.length ? brokenId : ''].filter(Boolean).join(' ') || undefined}
+                onClick={() => void add()}
+              >
                 {busy ? 'Adding…' : chosen.length ? `Add ${chosen.length} ${chosen.length === 1 ? 'image' : 'images'}` : 'Add images'}
               </button>
               <button className="btn btn-sm" aria-disabled={busy ? true : undefined} onClick={close}>

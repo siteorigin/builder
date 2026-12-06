@@ -1,5 +1,27 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { CANVAS_DRAFT, CODE_DRAFT, ENDPOINT_CODE_DRAFT, PAGE_ADD_DRAFT, afterEditsSettle, afterLanding, afterSettle, draftCount, isLeaving, isSettling, leavingEnded, refusedWithin, reportRefused, resetPendingForTests, retainRefused, savesInFlight, setCanvasCommit, setDraft, settle, trackApply, type ApplyOutcome } from '../../src/renderer/src/lib/pending';
+import {
+  CANVAS_DRAFT,
+  CODE_DRAFT,
+  ENDPOINT_CODE_DRAFT,
+  PAGE_ADD_DRAFT,
+  afterEditsSettle,
+  afterLanding,
+  afterSettle,
+  draftCount,
+  isLeaving,
+  isSettling,
+  leavingEnded,
+  refusedWithin,
+  reportRefused,
+  resetPendingForTests,
+  retainRefused,
+  savesInFlight,
+  setCanvasCommit,
+  setDraft,
+  settle,
+  trackApply,
+  type ApplyOutcome
+} from '../../src/renderer/src/lib/pending';
 import { announcementText, saveStatusAnnouncement } from '../../src/renderer/src/lib/announce';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -358,7 +380,11 @@ describe('settling pending edits', () => {
     late.resolve({ ok: true });
     const { problems, finish } = await run;
     finish();
-    expect(problems).toEqual(['What you typed in Title can’t be saved.', 'Your code changes have not been saved.', 'A change you were typing has not been saved.']);
+    expect(problems).toEqual([
+      'What you typed in Title can’t be saved.',
+      'Your code changes have not been saved.',
+      'A change you were typing has not been saved.'
+    ]);
   });
 
   it('hears a refusal an overlapping settle heard first (Save, then Close before it finished)', async () => {
@@ -572,7 +598,12 @@ describe('the save barrier', () => {
 
   it('stops waiting for writes held up past its time, without confirming them', async () => {
     const started = Date.now();
-    const { problems, finish } = await settle({ blur: () => undefined, wait, barrier: () => new Promise<boolean>(() => undefined), barrierTimeoutMs: 80 });
+    const { problems, finish } = await settle({
+      blur: () => undefined,
+      wait,
+      barrier: () => new Promise<boolean>(() => undefined),
+      barrierTimeoutMs: 80
+    });
     finish();
     expect(Date.now() - started).toBeLessThan(2000);
     expect(problems).toEqual(['A change is still being saved.']);

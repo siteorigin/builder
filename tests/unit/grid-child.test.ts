@@ -30,11 +30,27 @@ function site() {
   };
   const insert = (at: Insert) => apply({ type: 'node.insert', owner, ...at })[0].nodeId as string;
   const section = insert({ parentId: null, componentId: 'layout.section' });
-  const style = (nodeId: string, property: string, value: unknown, scope: ResponsiveScope = 'base', extra: Insert = {}) => apply({ type: 'node.setStyle', owner, nodeId, scope, property, value, ...extra });
+  const style = (nodeId: string, property: string, value: unknown, scope: ResponsiveScope = 'base', extra: Insert = {}) =>
+    apply({ type: 'node.setStyle', owner, nodeId, scope, property, value, ...extra });
   const ref = (nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({ owner, instancePath: [], nodeId, ...extra });
   const placed = (id: string) => state.pages[owner.id].nodes[id] as InstanceNode;
   const defOf = (id: string): ComponentDefinition => state.components[placed(id).definitionId];
-  return { get state() { return state; }, set state(s: ProjectState) { state = s; }, owner, apply, insert, section, style, ref, placed, defOf };
+  return {
+    get state() {
+      return state;
+    },
+    set state(s: ProjectState) {
+      state = s;
+    },
+    owner,
+    apply,
+    insert,
+    section,
+    style,
+    ref,
+    placed,
+    defOf
+  };
 }
 
 describe('whether an element is a grid item', () => {
@@ -121,7 +137,13 @@ describe('whether an element is a grid item', () => {
     const card = (repeat as { children: string[] }).children[0];
     const grid = Object.values(def.tree!.nodes).find((n) => n.kind === 'element' && n.children.includes(repeat.id))!;
     grid.styles = { base: { layout: 'stack' } };
-    def.variantAxes = { shape: { label: 'Shape', default: 'list', options: { list: { label: 'List' }, bento: { label: 'Bento', styles: { [grid.id]: { base: { layout: 'grid' } } } } } } };
+    def.variantAxes = {
+      shape: {
+        label: 'Shape',
+        default: 'list',
+        options: { list: { label: 'List' }, bento: { label: 'Bento', styles: { [grid.id]: { base: { layout: 'grid' } } } } }
+      }
+    };
     const at: ElementRef = { owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: card };
     expect(isGridChild(state, at, 'base')).toBe(false);
     expect(isGridChild(state, at, 'base', { axis: 'shape', variant: 'bento' })).toBe(true);
@@ -199,7 +221,17 @@ describe('whether content is a grid item through designs nested in one another',
   const nested = () => {
     const element = (id: string, children: string[], extra: object = {}) => ({ id, kind: 'element', tag: 'div', children, ...extra });
     const design = (id: string, nodes: Record<string, unknown>, root: string, parts: Record<string, string>, extra: object = {}) =>
-      ({ id, componentId: id, kind: 'managed', owner: 'project', name: id, properties: {}, parts: Object.fromEntries(Object.entries(parts).map(([p, nodeId]) => [p, { nodeId, label: p }])), tree: { rootIds: [root], nodes }, ...extra }) as unknown as ComponentDefinition;
+      ({
+        id,
+        componentId: id,
+        kind: 'managed',
+        owner: 'project',
+        name: id,
+        properties: {},
+        parts: Object.fromEntries(Object.entries(parts).map(([p, nodeId]) => [p, { nodeId, label: p }])),
+        tree: { rootIds: [root], nodes },
+        ...extra
+      }) as unknown as ComponentDefinition;
     const inner = design(
       'a.inner',
       {
@@ -210,7 +242,15 @@ describe('whether content is a grid item through designs nested in one another',
       },
       'root',
       { root: 'root' },
-      { variantAxes: { shape: { label: 'Shape', default: 'list', options: { list: { label: 'List' }, bento: { label: 'Bento', styles: { root: { base: { layout: 'grid' } } } } } } } }
+      {
+        variantAxes: {
+          shape: {
+            label: 'Shape',
+            default: 'list',
+            options: { list: { label: 'List' }, bento: { label: 'Bento', styles: { root: { base: { layout: 'grid' } } } } }
+          }
+        }
+      }
     );
     const outer = design(
       'z.outer',
@@ -258,7 +298,9 @@ describe('whether content is a grid item through designs nested in one another',
 
   it('counts the outer design’s own rules for the placement, which land on the nested root', () => {
     const s = nested();
-    s.outer.variantAxes = { dense: { label: 'Dense', default: 'on', options: { on: { label: 'On', styles: { nest: { base: { layout: 'grid' } } } } } } };
+    s.outer.variantAxes = {
+      dense: { label: 'Dense', default: 'on', options: { on: { label: 'On', styles: { nest: { base: { layout: 'grid' } } } } } }
+    };
     expect(isGridChild(s.state, s.at('tile'), 'base')).toBe(true);
   });
 
@@ -272,7 +314,16 @@ describe('whether content is a grid item through designs nested in one another',
 
   it('weighs changes made inside designs alike, a part that is a placed component or not', () => {
     const s = nested();
-    const top = { ...structuredClone(s.outer), id: 'b.top', componentId: 'b.top', parts: {}, tree: { rootIds: ['q'], nodes: { q: { id: 'q', kind: 'instance', definitionId: 'z.outer', props: {}, overrides: { box: { base: { layout: 'stack' } } } } } } } as unknown as ComponentDefinition;
+    const top = {
+      ...structuredClone(s.outer),
+      id: 'b.top',
+      componentId: 'b.top',
+      parts: {},
+      tree: {
+        rootIds: ['q'],
+        nodes: { q: { id: 'q', kind: 'instance', definitionId: 'z.outer', props: {}, overrides: { box: { base: { layout: 'stack' } } } } }
+      }
+    } as unknown as ComponentDefinition;
     s.state.components['b.top'] = top;
     s.placed.definitionId = 'b.top';
     s.nest.overrides = { root: { base: { layout: 'grid' } } };
@@ -282,7 +333,17 @@ describe('whether content is a grid item through designs nested in one another',
 
   it('reads the property’s default in the design edited on its own', () => {
     const s = nested();
-    s.outer.properties = { shape: { type: 'enum', label: 'Shape', default: 'bento', options: [{ value: 'list', label: 'List' }, { value: 'bento', label: 'Bento' }] } };
+    s.outer.properties = {
+      shape: {
+        type: 'enum',
+        label: 'Shape',
+        default: 'bento',
+        options: [
+          { value: 'list', label: 'List' },
+          { value: 'bento', label: 'Bento' }
+        ]
+      }
+    };
     s.nest.variants = { shape: { $prop: 'shape' } };
     expect(isGridChild(s.state, { owner: { kind: 'component', id: 'z.outer' }, instancePath: [], nodeId: 'tile' }, 'base')).toBe(true);
   });
@@ -301,7 +362,17 @@ describe('whether content is a grid item through designs nested in one another',
 
   it('asks about the placement a design is edited through, and the design alone in Component Studio or a look', () => {
     const s = nested();
-    s.outer.properties = { shape: { type: 'enum', label: 'Shape', default: 'bento', options: [{ value: 'list', label: 'List' }, { value: 'bento', label: 'Bento' }] } };
+    s.outer.properties = {
+      shape: {
+        type: 'enum',
+        label: 'Shape',
+        default: 'bento',
+        options: [
+          { value: 'list', label: 'List' },
+          { value: 'bento', label: 'Bento' }
+        ]
+      }
+    };
     s.nest.variants = { shape: { $prop: 'shape' } };
     s.placed.props = { shape: 'list' };
     const design: OwnerRef = { kind: 'component', id: 'z.outer' };
@@ -315,7 +386,17 @@ describe('whether content is a grid item through designs nested in one another',
 
   it('reads a variant a nested placement takes from a property of the design around it', () => {
     const s = nested();
-    s.outer.properties = { shape: { type: 'enum', label: 'Shape', default: 'list', options: [{ value: 'list', label: 'List' }, { value: 'bento', label: 'Bento' }] } };
+    s.outer.properties = {
+      shape: {
+        type: 'enum',
+        label: 'Shape',
+        default: 'list',
+        options: [
+          { value: 'list', label: 'List' },
+          { value: 'bento', label: 'Bento' }
+        ]
+      }
+    };
     s.nest.variants = { shape: { $prop: 'shape' } };
     expect(isGridChild(s.state, s.at('tile'), 'base')).toBe(false);
     s.placed.props = { shape: 'bento' };
@@ -333,11 +414,24 @@ describe('whether a list item’s own part style makes the box around its conten
     const def = s.defOf(cards);
     const [partId, part] = Object.entries(def.parts).find(([, p]) => {
       const n = def.tree!.nodes[p.nodeId];
-      return n.kind === 'element' && n.children.length > 0 && Object.values(def.tree!.nodes).some((r) => r.kind === 'repeat' && r.children.includes(p.nodeId));
+      return (
+        n.kind === 'element' &&
+        n.children.length > 0 &&
+        Object.values(def.tree!.nodes).some((r) => r.kind === 'repeat' && r.children.includes(p.nodeId))
+      );
     })!;
     const inner = (def.tree!.nodes[part.nodeId] as ElementNode).children[0];
     const items = (s.placed(cards).props.items ?? (def.properties.items as { default: unknown }).default) as Array<{ id: string }>;
-    s.apply({ type: 'node.setStyle', owner: s.owner, nodeId: cards, partId, itemId: items[0].id, scope: 'base', property: 'layout', value: 'grid' });
+    s.apply({
+      type: 'node.setStyle',
+      owner: s.owner,
+      nodeId: cards,
+      partId,
+      itemId: items[0].id,
+      scope: 'base',
+      property: 'layout',
+      value: 'grid'
+    });
     const at = s.ref(inner, { instancePath: [cards] });
     expect(isGridChild(s.state, { ...at, itemPath: [items[0].id] }, 'base')).toBe(true);
     expect(isGridChild(s.state, { ...at, itemPath: [items[1].id] }, 'base')).toBe(false);
@@ -350,8 +444,25 @@ describe('the Inspector’s style rows for a grid item', () => {
     const list = withGridChildProps(allowed, gridChild);
     const props = list ? list.map((id) => STYLE_PROP_MAP[id]) : STYLE_PROPS;
     // As the Inspector decides what means something on an element that is no stack or grid itself.
-    const containerOnly = ['columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'align', 'justify', 'gap', 'wrap', 'rowGap', 'columnGap', 'order', 'inset'];
-    return styleRowGroups(props, { relevant: (id) => set.includes(id) || !containerOnly.includes(id), setAnywhere: (id) => set.includes(id), gridChild });
+    const containerOnly = [
+      'columns',
+      'gridTemplate',
+      'gridAutoFlow',
+      'gridAutoRows',
+      'align',
+      'justify',
+      'gap',
+      'wrap',
+      'rowGap',
+      'columnGap',
+      'order',
+      'inset'
+    ];
+    return styleRowGroups(props, {
+      relevant: (id) => set.includes(id) || !containerOnly.includes(id),
+      setAnywhere: (id) => set.includes(id),
+      gridChild
+    });
   };
   const layout = (groups: ReturnType<typeof rows>) => groups.find((g) => g.g === 'layout')?.visible.map((p) => p.id) ?? [];
 
@@ -363,7 +474,12 @@ describe('the Inspector’s style rows for a grid item', () => {
       expect(layout(rows(list, false)), kind).not.toContain('columnSpan');
       expect(layout(rows(list, false)), kind).not.toContain('rowSpan');
       // They stay one click away outside a grid.
-      expect(rows(list, false).find((g) => g.g === 'layout')!.rel.map((p) => p.id), kind).toEqual(expect.arrayContaining(['columnSpan', 'rowSpan']));
+      expect(
+        rows(list, false)
+          .find((g) => g.g === 'layout')!
+          .rel.map((p) => p.id),
+        kind
+      ).toEqual(expect.arrayContaining(['columnSpan', 'rowSpan']));
     }
   });
 
@@ -372,14 +488,25 @@ describe('the Inspector’s style rows for a grid item', () => {
     const plain = rows(text, false);
     expect(plain.map((g) => g.g).slice(0, 2)).toEqual(['typography', 'size']);
     expect(layout(plain)).toEqual([]);
-    expect(plain.find((g) => g.g === 'typography')!.visible.map((p) => p.id)).toEqual(['textStyle', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'textAlign']);
+    expect(plain.find((g) => g.g === 'typography')!.visible.map((p) => p.id)).toEqual([
+      'textStyle',
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'letterSpacing',
+      'textAlign'
+    ]);
     expect(layout(rows(text, false, ['rowSpan']))).toEqual(['rowSpan']);
     expect(layout(rows(text, true))).toEqual(['columnStart', 'columnSpan', 'rowSpan']);
   });
 
   it('tucks and shows every other row as it would outside a grid', () => {
     for (const kind of ['text', 'image', 'link', 'icon', 'element']) {
-      const shown = (gridChild: boolean) => rows(styleSetFor({ kind }), gridChild).flatMap((g) => g.visible.map((p) => p.id)).filter((id) => id !== 'columnStart' && id !== 'columnSpan' && id !== 'rowSpan');
+      const shown = (gridChild: boolean) =>
+        rows(styleSetFor({ kind }), gridChild)
+          .flatMap((g) => g.visible.map((p) => p.id))
+          .filter((id) => id !== 'columnStart' && id !== 'columnSpan' && id !== 'rowSpan');
       expect(shown(true), kind).toEqual(shown(false));
     }
   });
@@ -389,7 +516,18 @@ describe('the Inspector’s style rows for a grid item', () => {
     expect(groups.map((g) => g.g)).toEqual(['layout', 'spacing', 'appearance', 'visibility']);
     expect(groups.every((g) => g.hidden === 0)).toBe(true);
     // Ten rows stay all shown with the two spans beside them.
-    const ten = ['paddingBlock', 'paddingInline', 'marginBlockStart', 'marginBlockEnd', 'maxWidth', 'color', 'background', 'radius', 'shadow', 'opacity'];
+    const ten = [
+      'paddingBlock',
+      'paddingInline',
+      'marginBlockStart',
+      'marginBlockEnd',
+      'maxWidth',
+      'color',
+      'background',
+      'radius',
+      'shadow',
+      'opacity'
+    ];
     expect(rows(ten, true).every((g) => g.hidden === 0)).toBe(true);
   });
 
@@ -397,7 +535,9 @@ describe('the Inspector’s style rows for a grid item', () => {
     const s = site();
     const cards = s.insert({ parentId: null, componentId: 'features.grid' });
     const def = s.defOf(cards);
-    const part = Object.keys(def.parts).find((p) => p !== 'root' && partStyleControls(def, p)?.length && !partStyleControls(def, p)!.includes('columnSpan'))!;
+    const part = Object.keys(def.parts).find(
+      (p) => p !== 'root' && partStyleControls(def, p)?.length && !partStyleControls(def, p)!.includes('columnSpan')
+    )!;
     expect(layout(rows(partStyleControls(def, part), true))).toEqual(expect.arrayContaining(['columnSpan', 'rowSpan']));
   });
 
@@ -413,10 +553,31 @@ describe('the Inspector’s style rows for a grid item', () => {
     const copy = captureStyle(s.state, s.ref(cell))!;
     for (const target of [nested, outside]) {
       const plan = planStylePaste(s.state, copy, s.ref(target), 'every');
-      expect(plan.rows.filter((r) => /^(column|row)(Start|Span)$/.test(r.property)).map((r) => [r.property, r.status]).sort()).toEqual([['columnSpan', 'change'], ['columnStart', 'change'], ['rowSpan', 'change']]);
-      expect(plan.operations).toEqual(expect.arrayContaining([expect.objectContaining({ nodeId: target, partId: 'root', scope: 'desktop', property: 'rowSpan', value: '3' })]));
+      expect(
+        plan.rows
+          .filter((r) => /^(column|row)(Start|Span)$/.test(r.property))
+          .map((r) => [r.property, r.status])
+          .sort()
+      ).toEqual([
+        ['columnSpan', 'change'],
+        ['columnStart', 'change'],
+        ['rowSpan', 'change']
+      ]);
+      expect(plan.operations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ nodeId: target, partId: 'root', scope: 'desktop', property: 'rowSpan', value: '3' })
+        ])
+      );
     }
-    expect(planStylePaste(s.state, copy, s.ref(nested), 'every').operations).toEqual(expect.arrayContaining([expect.objectContaining({ nodeId: nested, partId: 'root', scope: 'desktop', property: 'columnStart', value: '3' })]));
-    expect(planStylePaste(s.state, copy, s.ref(nested), 'desktop').operations.map((o) => (o as { property: string }).property).sort()).toEqual(['columnStart', 'rowSpan']);
+    expect(planStylePaste(s.state, copy, s.ref(nested), 'every').operations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ nodeId: nested, partId: 'root', scope: 'desktop', property: 'columnStart', value: '3' })
+      ])
+    );
+    expect(
+      planStylePaste(s.state, copy, s.ref(nested), 'desktop')
+        .operations.map((o) => (o as { property: string }).property)
+        .sort()
+    ).toEqual(['columnStart', 'rowSpan']);
   });
 });

@@ -9,7 +9,17 @@
  * which neither tool reaches; upsert_managed_component sets it.
  */
 import { z } from 'zod';
-import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, TEXT_APPEAR_PRESETS, type ComponentDefinition, type GraphNode, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
+import {
+  APPEAR_DELAYS,
+  APPEAR_FROMS,
+  APPEAR_PRESETS,
+  TEXT_APPEAR_PRESETS,
+  type ComponentDefinition,
+  type GraphNode,
+  type OwnerRef,
+  type ProjectState,
+  type PropSchema
+} from '@shared/types';
 import { isWebMcpForm, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX } from '@shared/webmcp';
 import type { EditOperation } from '@shared/ops';
 import { anchorCapable, entranceCapable, entranceModifiers } from '@engine/tree';
@@ -41,10 +51,15 @@ const DESCRIPTIONS: Record<PlacementField, string> = {
  * model answers. Empty when it offers none.
  */
 export function placementBrief(offered: readonly string[]): string {
-  const names = [...(offered.includes('anchor') ? ['anchor'] : []), ...(offered.includes('appear') ? ['appear'] : []), ...(offered.includes('appearFrom') ? ['appearFrom'] : []), ...(offered.includes('appearDelay') ? ['appearDelay'] : []), ...(offered.some((f) => f.startsWith('webmcp')) ? ['the webmcp fields'] : [])];
+  const names = [
+    ...(offered.includes('anchor') ? ['anchor'] : []),
+    ...(offered.includes('appear') ? ['appear'] : []),
+    ...(offered.includes('appearFrom') ? ['appearFrom'] : []),
+    ...(offered.includes('appearDelay') ? ['appearDelay'] : []),
+    ...(offered.some((f) => f.startsWith('webmcp')) ? ['the webmcp fields'] : [])
+  ];
   return names.length ? `"" clears ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]}.` : '';
 }
-
 
 /**
  * The arguments as each tool parses them: any text, so a value out of range is reported at its field (and a page's
@@ -61,7 +76,12 @@ export const PLACEMENT_ARGS = {
 };
 export type PlacementArgs = Partial<Record<PlacementField, string>>;
 
-const TEXT_APPEAR_SCHEMA: JsonSchema = { type: 'string', enum: [...TEXT_APPEAR_CHOICES], description: 'A heading\'s entrance as it first scrolls into view: "words" brings its words in one after another; "lines" brings its lines up one after another, each rising out of its own line.' };
+const TEXT_APPEAR_SCHEMA: JsonSchema = {
+  type: 'string',
+  enum: [...TEXT_APPEAR_CHOICES],
+  description:
+    'A heading\'s entrance as it first scrolls into view: "words" brings its words in one after another; "lines" brings its lines up one after another, each rising out of its own line.'
+};
 
 const SCHEMAS: Record<PlacementField, JsonSchema> = {
   anchor: { type: 'string', description: DESCRIPTIONS.anchor },
@@ -77,27 +97,63 @@ const SCHEMAS: Record<PlacementField, JsonSchema> = {
  * when its design (or code) places them, and only a contact or signup form has a WebMCP tool. Any other element but
  * a repeat or a slot takes an anchor. `node` absent: a section about to be placed with `def`.
  */
-export function placementFields(state: ProjectState, def: ComponentDefinition | undefined, node?: GraphNode): Map<PlacementField, string | null> {
+export function placementFields(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  node?: GraphNode
+): Map<PlacementField, string | null> {
   const out = new Map<PlacementField, string | null>();
   if (node && node.kind !== 'instance') {
     const anchored = node.kind !== 'repeat' && node.kind !== 'slot';
     out.set('anchor', anchored ? null : 'a list or slot has no anchor');
     // A heading reveals its words or lines; one left behind when it stopped being a heading can still be cleared.
     const heading = node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined);
-    out.set('appear', node.kind === 'element' || heading ? null : node.kind === 'image' ? 'an image\'s entrance is one of its props (props.appear)' : 'only sections, containers and images have an entrance, and plain-text headings (h1 to h6)');
+    out.set(
+      'appear',
+      node.kind === 'element' || heading
+        ? null
+        : node.kind === 'image'
+          ? "an image's entrance is one of its props (props.appear)"
+          : 'only sections, containers and images have an entrance, and plain-text headings (h1 to h6)'
+    );
     out.set('appearFrom', node.kind === 'element' ? null : 'only a section or container lifts, and chooses which way');
     // A delay left behind when a heading stopped being one can still be cleared.
-    out.set('appearDelay', node.kind === 'element' || node.kind === 'image' || heading || (node.kind === 'text' && node.appearDelay !== undefined) ? null : 'only sections, containers, images and plain-text headings (h1 to h6) have an entrance to delay');
+    out.set(
+      'appearDelay',
+      node.kind === 'element' || node.kind === 'image' || heading || (node.kind === 'text' && node.appearDelay !== undefined)
+        ? null
+        : 'only sections, containers, images and plain-text headings (h1 to h6) have an entrance to delay'
+    );
     for (const f of ['webmcpToolName', 'webmcpToolDescription'] as const) out.set(f, 'only a contact or signup form has a WebMCP tool');
     return out;
   }
   // One stored before its component changed can still be cleared, as the Inspector clears it.
   const placed = node?.kind === 'instance' ? node : undefined;
-  out.set('anchor', anchorCapable(state, def) || !!placed?.anchor ? null : 'this section\'s component places no anchor (only sections built in the editor, or code that places id={so_id})');
-  out.set('appear', entranceCapable(state, def) || placed?.appear !== undefined ? null : 'this section\'s component places no entrance (only sections built in the editor, or code that places data-appear={so_appear})');
+  out.set(
+    'anchor',
+    anchorCapable(state, def) || !!placed?.anchor
+      ? null
+      : "this section's component places no anchor (only sections built in the editor, or code that places id={so_id})"
+  );
+  out.set(
+    'appear',
+    entranceCapable(state, def) || placed?.appear !== undefined
+      ? null
+      : "this section's component places no entrance (only sections built in the editor, or code that places data-appear={so_appear})"
+  );
   const takes = entranceModifiers(state, def);
-  out.set('appearFrom', takes.from || placed?.appearFrom !== undefined ? null : 'this section\'s component places no lift direction (only sections built in the editor, or code that places data-appear-from={so_appear_from})');
-  out.set('appearDelay', takes.delay || placed?.appearDelay !== undefined ? null : 'this section\'s component places no delay (only sections built in the editor, or code that places data-appear-delay={so_appear_delay})');
+  out.set(
+    'appearFrom',
+    takes.from || placed?.appearFrom !== undefined
+      ? null
+      : "this section's component places no lift direction (only sections built in the editor, or code that places data-appear-from={so_appear_from})"
+  );
+  out.set(
+    'appearDelay',
+    takes.delay || placed?.appearDelay !== undefined
+      ? null
+      : "this section's component places no delay (only sections built in the editor, or code that places data-appear-delay={so_appear_delay})"
+  );
   const form = isWebMcpForm(def) ? null : 'only a contact or signup form has a WebMCP tool';
   out.set('webmcpToolName', form);
   out.set('webmcpToolDescription', form);
@@ -106,17 +162,30 @@ export function placementFields(state: ProjectState, def: ComponentDefinition | 
 
 const ENTRANCE_FIELDS = ['appear', 'appearFrom', 'appearDelay'] as const;
 type EntranceField = (typeof ENTRANCE_FIELDS)[number];
-const choice = (label: string, values: readonly string[]): PropSchema => ({ type: 'enum', label, default: '', options: values.map((value) => ({ value, label: value })) });
+const choice = (label: string, values: readonly string[]): PropSchema => ({
+  type: 'enum',
+  label,
+  default: '',
+  options: values.map((value) => ({ value, label: value }))
+});
 
 /**
  * A design node's entrance, its lift direction and its wait as content fields (`edit_definition_node`), where the node
  * takes each (see placementFields): the definition tools edit an existing design without the selection tool.
  */
-export function entranceFields(state: ProjectState, def: ComponentDefinition | undefined, node: GraphNode): Partial<Record<EntranceField, PropSchema>> {
+export function entranceFields(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  node: GraphNode
+): Partial<Record<EntranceField, PropSchema>> {
   if (node.kind === 'instance') return {};
   const fields = placementFields(state, def, node);
   const out: Partial<Record<EntranceField, PropSchema>> = {};
-  if (fields.get('appear') === null) out.appear = node.kind === 'text' ? choice('Entrance: "words" brings a heading\'s words in one after another, "lines" its lines; "" for none', TEXT_APPEAR_CHOICES) : choice(`Entrance on scroll: ${DESCRIPTIONS.appear} "" for none`, APPEAR_CHOICES);
+  if (fields.get('appear') === null)
+    out.appear =
+      node.kind === 'text'
+        ? choice('Entrance: "words" brings a heading\'s words in one after another, "lines" its lines; "" for none', TEXT_APPEAR_CHOICES)
+        : choice(`Entrance on scroll: ${DESCRIPTIONS.appear} "" for none`, APPEAR_CHOICES);
   if (fields.get('appearFrom') === null) out.appearFrom = choice(`${DESCRIPTIONS.appearFrom} "" for below`, FROM_CHOICES);
   if (fields.get('appearDelay') === null) out.appearDelay = choice(`${DESCRIPTIONS.appearDelay} "" for none`, DELAY_CHOICES);
   return out;
@@ -131,7 +200,12 @@ export function entranceValue(field: string, value: unknown): unknown {
 
 /** The JSON schema of the fields a node can take, for the selection tool, built for the one element selected. */
 export function placementFieldsSchema(fields: Map<PlacementField, string | null>, node?: GraphNode): Record<string, JsonSchema> {
-  return Object.fromEntries(PLACEMENT_FIELDS.filter((f) => fields.get(f) === null).map((f) => [f, f === 'appear' && node?.kind === 'text' ? TEXT_APPEAR_SCHEMA : SCHEMAS[f]]));
+  return Object.fromEntries(
+    PLACEMENT_FIELDS.filter((f) => fields.get(f) === null).map((f) => [
+      f,
+      f === 'appear' && node?.kind === 'text' ? TEXT_APPEAR_SCHEMA : SCHEMAS[f]
+    ])
+  );
 }
 
 /**
@@ -142,7 +216,26 @@ export function placementFieldsSchema(fields: Map<PlacementField, string | null>
 export const PLACEMENT_LIST_SCHEMA: JsonSchema = {
   type: 'array',
   // Bare: the page tool's description and brief say what each is, once (a small model's window has little room).
-  items: { type: 'object', properties: { index: { type: 'integer' }, ...Object.fromEntries(PLACEMENT_FIELDS.map((f) => [f, f === 'appear' ? { type: 'string', enum: [...APPEAR_CHOICES] } : f === 'appearFrom' ? { type: 'string', enum: [...FROM_CHOICES] } : f === 'appearDelay' ? { type: 'string', enum: [...DELAY_CHOICES] } : { type: 'string' }])) }, required: ['index'], additionalProperties: false }
+  items: {
+    type: 'object',
+    properties: {
+      index: { type: 'integer' },
+      ...Object.fromEntries(
+        PLACEMENT_FIELDS.map((f) => [
+          f,
+          f === 'appear'
+            ? { type: 'string', enum: [...APPEAR_CHOICES] }
+            : f === 'appearFrom'
+              ? { type: 'string', enum: [...FROM_CHOICES] }
+              : f === 'appearDelay'
+                ? { type: 'string', enum: [...DELAY_CHOICES] }
+                : { type: 'string' }
+        ])
+      )
+    },
+    required: ['index'],
+    additionalProperties: false
+  }
 };
 
 /** The same, as the page tool parses it. */
@@ -153,7 +246,15 @@ export const PLACEMENT_LIST = z.array(z.object({ index: z.number().int().min(0),
  * issue at `at` + its name; what the value must be (an anchor's form, a name's letters, one anchor per page) is the
  * engine's to check, as for an edit in the Inspector.
  */
-export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArgs, fields: Map<PlacementField, string | null>, at: string, issues: FieldIssue[], node?: GraphNode): EditOperation[] {
+export function placementOps(
+  owner: OwnerRef,
+  nodeId: string,
+  sent: PlacementArgs,
+  fields: Map<PlacementField, string | null>,
+  at: string,
+  issues: FieldIssue[],
+  node?: GraphNode
+): EditOperation[] {
   const heading = node?.kind === 'text';
   const ops: EditOperation[] = [];
   for (const field of PLACEMENT_FIELDS) {
@@ -182,7 +283,8 @@ export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArg
       issues.push({ field: `${at}${field}`, message: `a delay is ${APPEAR_DELAYS.join(', ')} steps, or "" for the design's own` });
       continue;
     }
-    const value = field === 'appear' || field === 'appearFrom' ? v || null : field === 'appearDelay' ? (v.trim() ? Number(v) : null) : v.trim();
+    const value =
+      field === 'appear' || field === 'appearFrom' ? v || null : field === 'appearDelay' ? (v.trim() ? Number(v) : null) : v.trim();
     ops.push({ type: 'node.setContent', owner, nodeId, field, value });
   }
   return ops;

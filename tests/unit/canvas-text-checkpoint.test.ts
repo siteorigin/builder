@@ -27,10 +27,17 @@ let browser: Browser;
 let page: Page;
 let frame: Frame;
 
-type Message = { type: string; at: number; payload: { editId?: string; text?: string; rich?: unknown; unchanged?: boolean; wordsOnly?: boolean; reason?: string; changed?: boolean } };
+type Message = {
+  type: string;
+  at: number;
+  payload: { editId?: string; text?: string; rich?: unknown; unchanged?: boolean; wordsOnly?: boolean; reason?: string; changed?: boolean };
+};
 const messages = () => page.evaluate<Message[]>(`window.seen`);
 const ofType = async (type: string) => (await messages()).filter((m) => m.type === type);
-const post = (type: string, payload: unknown) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+const post = (type: string, payload: unknown) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 const desc = (node: string) => ({ ctx: 'page:p', node, items: '' });
 const text = (node: string) => frame.evaluate<string>(`document.querySelector('[data-so-node="${node}"]').innerText`);
 const html = (node: string) => frame.evaluate<string>(`document.querySelector('[data-so-node="${node}"]').innerHTML`);
@@ -49,7 +56,11 @@ describe.skipIf(!browserInstalled)('text typed on the canvas, kept as it is type
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
     await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => {
@@ -109,7 +120,9 @@ describe.skipIf(!browserInstalled)('text typed on the canvas, kept as it is type
     await page.waitForTimeout(900);
     expect((await ofType('textDraft')).filter((d) => d.payload.editId === 'e-back')).toHaveLength(0);
     await page.keyboard.type('#');
-    await expect.poll(async () => (await ofType('textDraft')).map((d) => [d.payload.editId, d.payload.text])).toEqual([['e-next', 'Plain heading#']]);
+    await expect
+      .poll(async () => (await ofType('textDraft')).map((d) => [d.payload.editId, d.payload.text]))
+      .toEqual([['e-next', 'Plain heading#']]);
     expect(after).toBeGreaterThan(0);
   });
 
@@ -125,7 +138,9 @@ describe.skipIf(!browserInstalled)('text typed on the canvas, kept as it is type
 
   it('reports again once typing goes on after a composition whose end was never heard', async () => {
     await beginEdit('h', 'e-lost-end', { keep: true });
-    await frame.evaluate(`document.querySelector('[data-so-node="h"]').dispatchEvent(new CompositionEvent('compositionstart', { data: '' }))`);
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="h"]').dispatchEvent(new CompositionEvent('compositionstart', { data: '' }))`
+    );
     await page.keyboard.type('z');
     await expect.poll(async () => (await ofType('textDraft')).at(-1)?.payload.text).toBe('Plain headingz');
   });
@@ -139,7 +154,13 @@ describe.skipIf(!browserInstalled)('text typed on the canvas, kept as it is type
     const kept = read((await ofType('textDraft')).at(-1)!.payload.rich);
     expect(kept).toEqual([
       { type: 'p', spans: [{ text: 'Intro words' }] },
-      { type: 'ul', items: [[{ text: 'Alpha' }], [{ text: 'Beta', strong: true }, { text: ' ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }, { text: ' more' }]] }
+      {
+        type: 'ul',
+        items: [
+          [{ text: 'Alpha' }],
+          [{ text: 'Beta', strong: true }, { text: ' ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }, { text: ' more' }]
+        ]
+      }
     ]);
     // Exactly what the commit then hands back.
     await post('commitTextEdit', {});
@@ -169,7 +190,9 @@ describe.skipIf(!browserInstalled)('text typed on the canvas, kept as it is type
     // Typed again and left before its report was due.
     await page.keyboard.type('2');
     await post('commitTextEdit', {});
-    await expect.poll(async () => (await messages()).filter((m) => m.type === 'textDraft' || m.type === 'textCancel').map((m) => m.type)).toEqual(['textDraft', 'textDraft', 'textCancel']);
+    await expect
+      .poll(async () => (await messages()).filter((m) => m.type === 'textDraft' || m.type === 'textCancel').map((m) => m.type))
+      .toEqual(['textDraft', 'textDraft', 'textCancel']);
     const last = (await ofType('textDraft')).at(-1)!.payload;
     expect(last.wordsOnly).toBe(true);
     expect(last.text!.endsWith('i2099 12') || last.text!.endsWith('i209912')).toBe(true);
@@ -235,14 +258,23 @@ describe.skipIf(!browserInstalled)('text typed on the canvas, kept as it is type
     expect(await text('r')).toContain('bad worse data');
     await post('commitTextEdit', {});
     await expect.poll(async () => (await ofType('textCommit')).length).toBe(1);
-    const blocks = blocksFromDom(richDom((await ofType('textCommit'))[0].payload.rich)!, { pg_about: { id: 'pg_about', route: '/about/' } } as never).blocks;
+    const blocks = blocksFromDom(richDom((await ofType('textCommit'))[0].payload.rich)!, {
+      pg_about: { id: 'pg_about', route: '/about/' }
+    } as never).blocks;
     expect(JSON.stringify(blocks)).toContain('bold');
   });
 
   it('begins no edit with kept text its element can no longer take, and leaves the element as it was', async () => {
     await page.evaluate(`window.seen = []`);
-    await post('beginTextEdit', { desc: desc('h'), editId: 'e-seed-fails', keep: true, seed: { rich: [{ tag: 'p', children: ['Rich now plain'] }] } });
-    await expect.poll(async () => (await ofType('textCancel')).map((m) => [m.payload.editId, m.payload.reason])).toEqual([['e-seed-fails', 'seed']]);
+    await post('beginTextEdit', {
+      desc: desc('h'),
+      editId: 'e-seed-fails',
+      keep: true,
+      seed: { rich: [{ tag: 'p', children: ['Rich now plain'] }] }
+    });
+    await expect
+      .poll(async () => (await ofType('textCancel')).map((m) => [m.payload.editId, m.payload.reason]))
+      .toEqual([['e-seed-fails', 'seed']]);
     expect(await ofType('textEditStarted')).toHaveLength(0);
     expect(await text('h')).toBe('Plain heading');
     expect(await frame.evaluate(`document.querySelector('[data-so-node="h"]').getAttribute('contenteditable')`)).toBeNull();

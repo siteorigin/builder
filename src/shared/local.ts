@@ -25,7 +25,13 @@ export const LOCAL_PRESETS = [
   { id: 'mlx', label: 'MLX', baseURL: 'http://127.0.0.1:8000/v1' }
 ] as const;
 
-export const DEFAULT_LOCAL_SETTINGS: LocalProviderSettings = { baseURL: LOCAL_PRESETS[0].baseURL, allowRemote: false, toolMode: 'auto', contextWindow: null, modelsByServer: {} };
+export const DEFAULT_LOCAL_SETTINGS: LocalProviderSettings = {
+  baseURL: LOCAL_PRESETS[0].baseURL,
+  allowRemote: false,
+  toolMode: 'auto',
+  contextWindow: null,
+  modelsByServer: {}
+};
 
 /** The context size assumed for a local model when neither Settings nor the server says, as the default profile has it. */
 export const DEFAULT_LOCAL_CONTEXT_WINDOW = 32_768;
@@ -68,18 +74,28 @@ export function checkLocalBaseURL(raw: string, allowRemote = false): LocalURLChe
   try {
     // A bare host and port (`localhost:11434`) is taken as http://, which is what every local server speaks. Only `localhost`, an IPv6 literal or a dotted name qualifies, so `file:8080` or `https:443` is never read as a host.
     const typed = String(raw).trim();
-    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) || !/^(localhost|\[[0-9a-f:.]+\]|[a-z0-9_-]+(\.[a-z0-9_-]+)+)(:\d+)?(\/|$)/i.test(typed) ? typed : `http://${typed}`);
+    u = new URL(
+      /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) || !/^(localhost|\[[0-9a-f:.]+\]|[a-z0-9_-]+(\.[a-z0-9_-]+)+)(:\d+)?(\/|$)/i.test(typed)
+        ? typed
+        : `http://${typed}`
+    );
   } catch {
     return { ok: false, message: 'Enter a full server URL, such as http://127.0.0.1:8080/v1.' };
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, message: 'The server URL must start with http:// or https://.' };
-  if (u.username || u.password) return { ok: false, message: 'Remove the username and password from the server URL. Use the API key field instead.' };
+  if (u.protocol !== 'http:' && u.protocol !== 'https:')
+    return { ok: false, message: 'The server URL must start with http:// or https://.' };
+  if (u.username || u.password)
+    return { ok: false, message: 'Remove the username and password from the server URL. Use the API key field instead.' };
   if (u.search || u.hash) return { ok: false, message: 'The server URL cannot include a query string or fragment.' };
   // `localhost` counts as this computer here, where nothing can resolve it; before anything is sent, the main process
   // checks that every address it resolves to is this computer (see the local adapter).
   const remote = u.hostname !== 'localhost' && !isLoopbackHost(u.hostname);
   // Strictly true: a hand-edited settings file holding "false" must not count as permission.
-  if (remote && allowRemote !== true) return { ok: false, message: `${u.hostname} is not on this computer. Turn on “Allow a server on another machine” to send project content there.` };
+  if (remote && allowRemote !== true)
+    return {
+      ok: false,
+      message: `${u.hostname} is not on this computer. Turn on “Allow a server on another machine” to send project content there.`
+    };
   const path = u.pathname.replace(/\/+$/, '') || '/v1';
   return { ok: true, url: `${u.protocol}//${u.host}${path}`, remote };
 }
@@ -99,7 +115,13 @@ export function localServerKey(baseURL: string): string | null {
  */
 export function localUntouched(local: LocalProviderSettings): boolean {
   const d = DEFAULT_LOCAL_SETTINGS;
-  return localServerKey(local.baseURL) === localServerKey(d.baseURL) && local.allowRemote === d.allowRemote && local.toolMode === d.toolMode && local.contextWindow === d.contextWindow && !localModelFor(local);
+  return (
+    localServerKey(local.baseURL) === localServerKey(d.baseURL) &&
+    local.allowRemote === d.allowRemote &&
+    local.toolMode === d.toolMode &&
+    local.contextWindow === d.contextWindow &&
+    !localModelFor(local)
+  );
 }
 
 /** The model chosen for the saved server, or '' to use the first one it lists. */
@@ -128,7 +150,9 @@ export function cloudKeyProvider(token: string): 'OpenAI' | 'Anthropic' | null {
 export function localKeyProblem(key: string | null | undefined): string | null {
   const tokens = String(key ?? '').split(/[\s"'`=:,;()[\]<>{}]+/);
   const provider = tokens.map(cloudKeyProvider).find(Boolean);
-  return provider ? `This looks like an ${provider} API key, which is never sent to a local server. Enter the key your local server was started with, or leave the field empty.` : null;
+  return provider
+    ? `This looks like an ${provider} API key, which is never sent to a local server. Enter the key your local server was started with, or leave the field empty.`
+    : null;
 }
 
 /**
@@ -142,7 +166,9 @@ export function keyDoubt(provider: 'siteorigin' | 'openai' | 'anthropic' | 'loca
   const anthropic = /^sk-ant-\S{16,}$/.test(k);
   if (provider === 'anthropic') {
     if (anthropic) return null;
-    return /^sk-\S{16,}$/.test(k) ? 'This looks like an OpenAI key, but Anthropic keys start with sk-ant-.' : 'Anthropic keys start with sk-ant- and have no spaces, and this text does not look like one.';
+    return /^sk-\S{16,}$/.test(k)
+      ? 'This looks like an OpenAI key, but Anthropic keys start with sk-ant-.'
+      : 'Anthropic keys start with sk-ant- and have no spaces, and this text does not look like one.';
   }
   if (anthropic) return 'This looks like an Anthropic key, but OpenAI keys start with sk-.';
   return /^sk-\S{16,}$/.test(k) ? null : 'OpenAI keys start with sk- and have no spaces, and this text does not look like one.';
@@ -192,7 +218,12 @@ export function localModelNames(ids: readonly string[]): Map<string, string> {
       const folders = parts.slice(0, -1);
       // The fewest trailing folders that no other path of the group shares; its whole folder when every tail is shared
       // ("/models" beside "/mnt/models").
-      let shown = `${name} (${id.trim().slice(0, id.trim().lastIndexOf(name)).replace(/[\\/]+$/, '') || id})`;
+      let shown = `${name} (${
+        id
+          .trim()
+          .slice(0, id.trim().lastIndexOf(name))
+          .replace(/[\\/]+$/, '') || id
+      })`;
       for (let k = 1; k <= folders.length; k++) {
         const tail = folders.slice(-k).join('/');
         const clash = group.some((o) => o !== id && (modelPath(o)?.slice(0, -1).slice(-k).join('/') ?? null) === tail);

@@ -15,7 +15,12 @@ export const MAX_SESSION_MS = 24 * HOUR;
  */
 export const SESSION_DURATION_IDS = ['30m', '2h', '8h', 'project'] as const;
 export type SessionDuration = (typeof SESSION_DURATION_IDS)[number];
-export const SESSION_DURATIONS: Readonly<Record<SessionDuration, number>> = { '30m': 30 * MINUTE, '2h': 2 * HOUR, '8h': 8 * HOUR, project: MAX_SESSION_MS };
+export const SESSION_DURATIONS: Readonly<Record<SessionDuration, number>> = {
+  '30m': 30 * MINUTE,
+  '2h': 2 * HOUR,
+  '8h': 8 * HOUR,
+  project: MAX_SESSION_MS
+};
 
 export function isSessionDuration(value: unknown): value is SessionDuration {
   return typeof value === 'string' && Object.hasOwn(SESSION_DURATIONS, value);
@@ -42,13 +47,20 @@ const isTime = (value: unknown): value is number => typeof value === 'number' &&
  * extending late in a session cannot stretch it). `currentExpiresAt` is the session's end before this change: a session
  * that has already ended is never renewed. Never moved to fit: a host asking for more than the cap is told so.
  */
-export function checkSessionExpiry(expiresAt: unknown, session: { startedAt: number; currentExpiresAt?: number }, now: number): ExpiryCheck {
+export function checkSessionExpiry(
+  expiresAt: unknown,
+  session: { startedAt: number; currentExpiresAt?: number },
+  now: number
+): ExpiryCheck {
   if (!isTime(expiresAt)) return { ok: false, code: 'INVALID', message: 'The end of the session is not a time.' };
   // The session's own times come from the relay's state; one that is not a time decides nothing.
-  if (!isTime(session.startedAt) || !isTime(now) || (session.currentExpiresAt !== undefined && !isTime(session.currentExpiresAt))) return { ok: false, code: 'INVALID', message: 'The session’s times are not valid.' };
-  if (session.currentExpiresAt !== undefined && isExpired(session.currentExpiresAt, now)) return { ok: false, code: 'ENDED', message: 'The session has already ended.' };
+  if (!isTime(session.startedAt) || !isTime(now) || (session.currentExpiresAt !== undefined && !isTime(session.currentExpiresAt)))
+    return { ok: false, code: 'INVALID', message: 'The session’s times are not valid.' };
+  if (session.currentExpiresAt !== undefined && isExpired(session.currentExpiresAt, now))
+    return { ok: false, code: 'ENDED', message: 'The session has already ended.' };
   if (expiresAt <= now) return { ok: false, code: 'PAST', message: 'The session cannot end in the past.' };
-  if (expiresAt > sessionDeadline(session.startedAt)) return { ok: false, code: 'TOO_LONG', message: 'A live session can last at most 24 hours.' };
+  if (expiresAt > sessionDeadline(session.startedAt))
+    return { ok: false, code: 'TOO_LONG', message: 'A live session can last at most 24 hours.' };
   return { ok: true, expiresAt };
 }
 
@@ -59,11 +71,23 @@ export function checkSessionExpiry(expiresAt: unknown, session: { startedAt: num
  * once the session has ended, nor, given `currentExpiresAt` (the guest's grant before this change), to a guest whose
  * access has already ended.
  */
-export function checkGuestExpiry(expiresAt: unknown, sessionExpiresAt: number, now: number, currentExpiresAt?: number | null): { ok: true; expiresAt: number | null } | ExpiryProblem {
-  if (expiresAt !== null && !isTime(expiresAt)) return { ok: false, code: 'INVALID', message: 'The end of the guest’s access is not a time.' };
-  if (!isTime(sessionExpiresAt) || !isTime(now) || (currentExpiresAt !== undefined && currentExpiresAt !== null && !isTime(currentExpiresAt))) return { ok: false, code: 'INVALID', message: 'The session’s times are not valid.' };
+export function checkGuestExpiry(
+  expiresAt: unknown,
+  sessionExpiresAt: number,
+  now: number,
+  currentExpiresAt?: number | null
+): { ok: true; expiresAt: number | null } | ExpiryProblem {
+  if (expiresAt !== null && !isTime(expiresAt))
+    return { ok: false, code: 'INVALID', message: 'The end of the guest’s access is not a time.' };
+  if (
+    !isTime(sessionExpiresAt) ||
+    !isTime(now) ||
+    (currentExpiresAt !== undefined && currentExpiresAt !== null && !isTime(currentExpiresAt))
+  )
+    return { ok: false, code: 'INVALID', message: 'The session’s times are not valid.' };
   if (isExpired(sessionExpiresAt, now)) return { ok: false, code: 'ENDED', message: 'The session has already ended.' };
-  if (currentExpiresAt !== undefined && isGuestExpired(currentExpiresAt, sessionExpiresAt, now)) return { ok: false, code: 'ENDED', message: 'The guest’s access has already ended.' };
+  if (currentExpiresAt !== undefined && isGuestExpired(currentExpiresAt, sessionExpiresAt, now))
+    return { ok: false, code: 'ENDED', message: 'The guest’s access has already ended.' };
   if (expiresAt === null) return { ok: true, expiresAt: null };
   if (expiresAt <= now) return { ok: false, code: 'PAST', message: 'A guest’s access cannot end in the past.' };
   if (expiresAt > sessionExpiresAt) return { ok: false, code: 'TOO_LONG', message: 'A guest’s access cannot outlast the session.' };

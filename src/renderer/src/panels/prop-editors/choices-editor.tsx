@@ -12,7 +12,8 @@ import { moveAnnouncement, countText } from '../../lib/list-editor';
 import { useProse } from '../../lib/content-language';
 import { type ReadValue } from './shared';
 
-const isChoiceRow = (o: unknown): o is ChoiceOption => !!o && typeof o === 'object' && typeof (o as ChoiceOption).id === 'string' && typeof (o as ChoiceOption).label === 'string';
+const isChoiceRow = (o: unknown): o is ChoiceOption =>
+  !!o && typeof o === 'object' && typeof (o as ChoiceOption).id === 'string' && typeof (o as ChoiceOption).label === 'string';
 
 const choiceRows = (value: unknown) => (Array.isArray(value) ? value : []).filter(isChoiceRow);
 
@@ -25,7 +26,23 @@ type ChoiceDone = boolean | { changedTo: string };
  * A refused label is not lost either: it stays in the field, unsaved, until the author presses Enter to use it
  * anyway or Escape to keep what the project holds.
  */
-function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash, onKept }: { choice: ChoiceOption; index: number; describedBy?: string; onRename: (label: string, from: string[]) => Promise<ChoiceDone>; clash?: (label: string) => boolean; onClash?: (label: string | null) => void; onKept?: (on: boolean) => void }) {
+function ChoiceLabel({
+  choice,
+  index,
+  describedBy,
+  onRename,
+  clash,
+  onClash,
+  onKept
+}: {
+  choice: ChoiceOption;
+  index: number;
+  describedBy?: string;
+  onRename: (label: string, from: string[]) => Promise<ChoiceDone>;
+  clash?: (label: string) => boolean;
+  onClash?: (label: string | null) => void;
+  onKept?: (on: boolean) => void;
+}) {
   const [draft, setDraft] = useState(choice.label);
   const saved = useRef(choice.label);
   saved.current = choice.label;
@@ -64,7 +81,11 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash, onK
   // The field closes (its question was collapsed or removed) with a label typed in it that was not saved: the label
   // is offered once more, to copy.
   const offer = (text: string, other?: string) =>
-    toast(`Your label “${text}” for this choice was not saved${other !== undefined ? `, because the choice became “${other}” while you were typing` : ''}.`, 'error', copyTextAction(text, 'Edit a choice’s label'));
+    toast(
+      `Your label “${text}” for this choice was not saved${other !== undefined ? `, because the choice became “${other}” while you were typing` : ''}.`,
+      'error',
+      copyTextAction(text, 'Edit a choice’s label')
+    );
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -103,7 +124,8 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash, onK
       if (done !== true && attempt !== attempts.current) return;
       if (done === true) {
         // Landed: a label typed since can no longer have been typed over the one this replaced.
-        if (from.current && from.current.labels.length > 1) from.current = { shown: from.current.shown, labels: from.current.labels.filter((l) => !over.labels.includes(l) || l === text) };
+        if (from.current && from.current.labels.length > 1)
+          from.current = { shown: from.current.shown, labels: from.current.labels.filter((l) => !over.labels.includes(l) || l === text) };
         return;
       }
       if (from.current !== null) return;
@@ -131,7 +153,10 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash, onK
       data-choice-focus={`input-${choice.id}`}
       onChange={(e) => {
         onClash?.(null);
-        from.current ??= { shown: sent.current ?? saved.current, labels: sent.current === null ? [saved.current] : [saved.current, sent.current] };
+        from.current ??= {
+          shown: sent.current ?? saved.current,
+          labels: sent.current === null ? [saved.current] : [saved.current, sent.current]
+        };
         // Typing again after a refusal is editing again: leaving the field commits, as it always does.
         if (kept.current) keep(false);
         setDraft(e.target.value);
@@ -162,7 +187,21 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash, onK
  * it; and changes still waiting when the question is closed are still made. While the AI is working every change is
  * refused, as moving a list item is.
  */
-export function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema: ChoicesProp; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; label?: string; error?: string }) {
+export function ChoicesEditor({
+  schema,
+  value,
+  onChange,
+  read,
+  label,
+  error
+}: {
+  schema: ChoicesProp;
+  value: unknown;
+  onChange: (v: unknown, edit?: PendingEdit) => unknown;
+  read?: () => ReadValue | undefined;
+  label?: string;
+  error?: string;
+}) {
   const choices = choiceRows(value);
   const labelId = useId();
   const hintId = useId();
@@ -173,7 +212,13 @@ export function ChoicesEditor({ schema, value, onChange, read, label, error }: {
   // A choice being added when a live session ends is offered back to copy (see registerUnsent).
   const adding = useRef(draft);
   adding.current = draft;
-  useEffect(() => registerUnsent(() => (adding.current.trim() ? { key: addId, label: `Add a choice${label ? ` to ${label}` : ''}`, text: adding.current } : null)), [addId, label]);
+  useEffect(
+    () =>
+      registerUnsent(() =>
+        adding.current.trim() ? { key: addId, label: `Add a choice${label ? ` to ${label}` : ''}`, text: adding.current } : null
+      ),
+    [addId, label]
+  );
   // A rename refused because another choice has that label: which row, and the label it was refused.
   const [clashAt, setClashAt] = useState<{ id: string; label: string } | null>(null);
   // The choice whose label was refused and kept as an unsaved draft: its note says how to use it or give it up.
@@ -203,7 +248,10 @@ export function ChoicesEditor({ schema, value, onChange, read, label, error }: {
       const saved = now ? choiceRows(now.value) : shownRef.current;
       const stale = staleRename(saved, action);
       if (stale && action.kind === 'rename')
-        toast(`That choice became “${stale.label}” while you were typing, so it was not renamed to “${action.label}”. Your label is still in the field: press Enter to use it, or Escape to keep “${stale.label}”.`, 'error');
+        toast(
+          `That choice became “${stale.label}” while you were typing, so it was not renamed to “${action.label}”. Your label is still in the field: press Enter to use it, or Escape to keep “${stale.label}”.`,
+          'error'
+        );
       const next = applyChoiceAction(saved, action);
       if (!next) {
         done(stale && action.kind === 'rename' ? { changedTo: stale.label } : false);
@@ -287,7 +335,13 @@ export function ChoicesEditor({ schema, value, onChange, read, label, error }: {
     });
   };
   return (
-    <div className="field choices-editor" role="group" aria-labelledby={labelId} aria-describedby={[error ? `${hintId}-error` : '', schema.description ? hintId : ''].filter(Boolean).join(' ') || undefined} ref={rootRef}>
+    <div
+      className="field choices-editor"
+      role="group"
+      aria-labelledby={labelId}
+      aria-describedby={[error ? `${hintId}-error` : '', schema.description ? hintId : ''].filter(Boolean).join(' ') || undefined}
+      ref={rootRef}
+    >
       <div className="field-label" id={labelId}>
         <span className="grow">
           {shown}
@@ -308,7 +362,15 @@ export function ChoicesEditor({ schema, value, onChange, read, label, error }: {
                   <ChoiceLabel
                     choice={c}
                     index={i}
-                    describedBy={[clashAt?.id === c.id ? `${hintId}-clash` : '', keptAt.has(c.id) ? `${hintId}-kept-${c.id}` : '', c.value !== c.label ? `${hintId}-${i}` : ''].filter(Boolean).join(' ') || undefined}
+                    describedBy={
+                      [
+                        clashAt?.id === c.id ? `${hintId}-clash` : '',
+                        keptAt.has(c.id) ? `${hintId}-kept-${c.id}` : '',
+                        c.value !== c.label ? `${hintId}-${i}` : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' ') || undefined
+                    }
                     clash={(text) => choices.some((o) => o.id !== c.id && sameChoice(o.label, text))}
                     onClash={(text) => setClashAt(text ? { id: c.id, label: text } : null)}
                     onKept={(on) =>
@@ -322,13 +384,32 @@ export function ChoicesEditor({ schema, value, onChange, read, label, error }: {
                     }
                     onRename={(text, from) => act({ kind: 'rename', id: c.id, label: text, from })}
                   />
-                  <button type="button" className="icon-btn sm" aria-label={`Move ${name} up`} data-choice-focus={`up-${c.id}`} disabled={i === 0} onClick={() => move(c, -1)}>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label={`Move ${name} up`}
+                    data-choice-focus={`up-${c.id}`}
+                    disabled={i === 0}
+                    onClick={() => move(c, -1)}
+                  >
                     <ArrowUp />
                   </button>
-                  <button type="button" className="icon-btn sm" aria-label={`Move ${name} down`} data-choice-focus={`down-${c.id}`} disabled={i === choices.length - 1} onClick={() => move(c, 1)}>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label={`Move ${name} down`}
+                    data-choice-focus={`down-${c.id}`}
+                    disabled={i === choices.length - 1}
+                    onClick={() => move(c, 1)}
+                  >
                     <ArrowDown />
                   </button>
-                  <button type="button" className="icon-btn sm list-editor-remove" aria-label={`Remove ${name}`} onClick={() => remove(c, i)}>
+                  <button
+                    type="button"
+                    className="icon-btn sm list-editor-remove"
+                    aria-label={`Remove ${name}`}
+                    onClick={() => remove(c, i)}
+                  >
                     <Trash2 />
                   </button>
                 </div>

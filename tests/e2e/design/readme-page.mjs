@@ -24,7 +24,11 @@ const ROOT = process.env.DESIGN_README_ROOT ?? resolve(dirname(fileURLToPath(imp
 const OUT = process.env.DESIGN_CAPTURE_DIR ?? join(realpathSync(tmpdir()), 'so-design-capture', 'readme-page');
 mkdirSync(OUT, { recursive: true });
 
-const html = execFileSync('gh', ['api', '/markdown', '-f', 'mode=gfm', '-f', 'context=siteorigin/builder', '-F', `text=@${join(ROOT, 'README.md')}`], { encoding: 'utf8', maxBuffer: 1 << 26 });
+const html = execFileSync(
+  'gh',
+  ['api', '/markdown', '-f', 'mode=gfm', '-f', 'context=siteorigin/builder', '-F', `text=@${join(ROOT, 'README.md')}`],
+  { encoding: 'utf8', maxBuffer: 1 << 26 }
+);
 // GitHub's Markdown styles, from the github-markdown-css package when it is installed, else its published copy.
 let css;
 try {
@@ -48,7 +52,9 @@ for (const theme of ['light', 'dark']) {
   const tab = await ctx.newPage();
   await tab.goto(pathToFileURL(file).href);
   await tab.waitForLoadState('networkidle');
-  const broken = await tab.evaluate(() => [...document.images].filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.getAttribute('src')));
+  const broken = await tab.evaluate(() =>
+    [...document.images].filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.getAttribute('src'))
+  );
   if (broken.length) throw new Error(`images did not load: ${broken.join(', ')}`);
   await tab.screenshot({ path: join(OUT, `readme-full--${theme}.png`), fullPage: true });
   const height = await tab.evaluate(() => document.documentElement.scrollHeight);

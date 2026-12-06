@@ -69,27 +69,46 @@ async function renderHome(s: ProjectState): Promise<string> {
 }
 
 /** Every opening tag carrying this attribute set to this value (any value when it is undefined). */
-const tagsWith = (html: string, attr: string, value?: string) => [...html.matchAll(new RegExp(`<[a-z0-9]+\\b[^>]*\\s${attr}="${value ?? '[^"]*'}"[^>]*>`, 'g'))].map((m) => m[0]);
+const tagsWith = (html: string, attr: string, value?: string) =>
+  [...html.matchAll(new RegExp(`<[a-z0-9]+\\b[^>]*\\s${attr}="${value ?? '[^"]*'}"[^>]*>`, 'g'))].map((m) => m[0]);
 const attrOf = (tag: string, attr: string) => new RegExp(`\\s${attr}="([^"]*)"`).exec(tag)?.[1];
 /** The words right after an opening tag, up to the next tag. */
-const textAfter = (html: string, tag: string) => html.slice(html.indexOf(tag) + tag.length).replace(/^(\s*<[^>]+>)*/, '').split('<')[0].trim();
+const textAfter = (html: string, tag: string) =>
+  html
+    .slice(html.indexOf(tag) + tag.length)
+    .replace(/^(\s*<[^>]+>)*/, '')
+    .split('<')[0]
+    .trim();
 
 /** The showcase's sample tabs, each changed by the matching entry of `edits`. */
 const sampleTabs = (...edits: Array<Record<string, unknown>>) =>
-  (structuredClone(catalogueComponent('foundation', SHOWCASE)!.properties.tabs.default) as Array<Record<string, unknown>>).map((tab, i) => ({ ...tab, ...edits[i] }));
+  (structuredClone(catalogueComponent('foundation', SHOWCASE)!.properties.tabs.default) as Array<Record<string, unknown>>).map(
+    (tab, i) => ({ ...tab, ...edits[i] })
+  );
 
 /** A shipped section's own styles, as the Svelte compiler scopes them. */
-const ownCss = (componentId: string) => compile(catalogueComponent('foundation', componentId)!.source!, { filename: `${componentId}.svelte`, generate: 'server', runes: true }).css?.code ?? '';
+const ownCss = (componentId: string) =>
+  compile(catalogueComponent('foundation', componentId)!.source!, { filename: `${componentId}.svelte`, generate: 'server', runes: true })
+    .css?.code ?? '';
 
 /** Every stylesheet the exported site ships. */
-const siteCss = (s: ProjectState) => [...generateProject(s)].filter(([path]) => path.startsWith('src/lib/siteorigin/styles/')).map(([, css]) => css).join('\n');
+const siteCss = (s: ProjectState) =>
+  [...generateProject(s)]
+    .filter(([path]) => path.startsWith('src/lib/siteorigin/styles/'))
+    .map(([, css]) => css)
+    .join('\n');
 
 /** Compiler warnings, accessibility ones included, for a design's generated file, for the server and the browser. */
 function compileWarnings(s: ProjectState, def: ComponentDefinition): string[] {
   const out: string[] = [];
   for (const instrument of [false, true]) {
     const source = generateProject(s, { instrument }).get(defFile(def))!;
-    for (const generate of ['server', 'client'] as const) out.push(...compile(source, { filename: defFile(def), generate, runes: true }).warnings.map((w) => `${generate}${instrument ? ' (editor)' : ''}: ${w.code}`));
+    for (const generate of ['server', 'client'] as const)
+      out.push(
+        ...compile(source, { filename: defFile(def), generate, runes: true }).warnings.map(
+          (w) => `${generate}${instrument ? ' (editor)' : ''}: ${w.code}`
+        )
+      );
   }
   return out;
 }
@@ -97,7 +116,8 @@ function compileWarnings(s: ProjectState, def: ComponentDefinition): string[] {
 describe('where the sections are offered', () => {
   it('lists both in the catalogue, with the three Foundation tones, and finds them by what people ask for', () => {
     const entries = catalogueEntries('foundation');
-    for (const id of [SHOWCASE, BILLING]) expect(entries.find((e) => e.componentId === id)?.axes).toEqual({ tone: ['default', 'muted', 'inverse'] });
+    for (const id of [SHOWCASE, BILLING])
+      expect(entries.find((e) => e.componentId === id)?.axes).toEqual({ tone: ['default', 'muted', 'inverse'] });
     expect(searchCatalogue('foundation', 'tabs').map((e) => e.componentId)[0]).toBe(SHOWCASE);
     expect(searchCatalogue('foundation', 'tabbed services showcase').map((e) => e.componentId)[0]).toBe(SHOWCASE);
     expect(searchCatalogue('foundation', 'monthly annual pricing').map((e) => e.componentId)[0]).toBe(BILLING);
@@ -108,19 +128,41 @@ describe('where the sections are offered', () => {
   it('offers both through search_components, as the assistant asks for them', async () => {
     const s = fresh();
     const host = { state: () => s, revision: () => 1 } as unknown as ToolHost;
-    const found = async (query: string) => JSON.stringify((await executeTool('search_components', JSON.stringify({ query }), host, 'c1')).content);
+    const found = async (query: string) =>
+      JSON.stringify((await executeTool('search_components', JSON.stringify({ query }), host, 'c1')).content);
     expect(await found('tabbed showcase')).toContain(SHOWCASE);
     expect(await found('monthly annual billing')).toContain(BILLING);
   });
 
   it('types both in upsert_page_with_sections, and builds a page from them', async () => {
-    const schema = upsertToolSchema(fresh()) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, unknown> } } }> } } } };
-    const branch = (id: string) => schema.properties.sections.items.oneOf.find((b) => b.properties.componentId.enum[0] === id)!.properties.props.properties;
+    const schema = upsertToolSchema(fresh()) as {
+      properties: {
+        sections: {
+          items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, unknown> } } }> };
+        };
+      };
+    };
+    const branch = (id: string) =>
+      schema.properties.sections.items.oneOf.find((b) => b.properties.componentId.enum[0] === id)!.properties.props.properties;
     expect(Object.keys(branch(SHOWCASE))).toEqual(['eyebrow', 'heading', 'headingLevel', 'lead', 'tabIcons', 'tabs']);
-    expect(Object.keys(branch(BILLING))).toEqual(['eyebrow', 'heading', 'headingLevel', 'lead', 'monthlyLabel', 'annualLabel', 'switchLabel', 'plans']);
+    expect(Object.keys(branch(BILLING))).toEqual([
+      'eyebrow',
+      'heading',
+      'headingLevel',
+      'lead',
+      'monthlyLabel',
+      'annualLabel',
+      'switchLabel',
+      'plans'
+    ]);
     // Two to six tabs, each of its own fields, its icon any icon name (Show tab icons turns them all off).
     expect(branch(SHOWCASE).tabIcons).toMatchObject({ type: 'boolean' });
-    expect(branch(SHOWCASE).tabs).toMatchObject({ type: 'array', minItems: 2, maxItems: 6, items: { type: 'object', properties: { label: { type: 'string' }, icon: { type: 'string' }, copy: { type: 'string' } } } });
+    expect(branch(SHOWCASE).tabs).toMatchObject({
+      type: 'array',
+      minItems: 2,
+      maxItems: 6,
+      items: { type: 'object', properties: { label: { type: 'string' }, icon: { type: 'string' }, copy: { type: 'string' } } }
+    });
     let state = fresh();
     const host = {
       state: () => state,
@@ -146,7 +188,12 @@ describe('where the sections are offered', () => {
             props: {
               heading: 'Three ways to train',
               tabs: [
-                { label: 'Classes', icon: 'users', heading: 'Thirty classes a week', copy: 'Strength, mobility and cardio.\n\nBook from the app.' },
+                {
+                  label: 'Classes',
+                  icon: 'users',
+                  heading: 'Thirty classes a week',
+                  copy: 'Strength, mobility and cardio.\n\nBook from the app.'
+                },
                 { label: 'Open gym', heading: 'Your own pace' },
                 { label: 'Coaching', icon: 'target', heading: 'A plan made for you', actionLabel: 'Meet a coach', actionLink: '/contact/' }
               ]
@@ -155,7 +202,19 @@ describe('where the sections are offered', () => {
           {
             componentId: BILLING,
             variant: 'inverse',
-            props: { annualLabel: 'Yearly', plans: [{ name: 'Anytime', monthlyPrice: '$49', monthlyNote: 'per month', annualPrice: '$490', annualNote: 'per year', features: 'Every class' }] }
+            props: {
+              annualLabel: 'Yearly',
+              plans: [
+                {
+                  name: 'Anytime',
+                  monthlyPrice: '$49',
+                  monthlyNote: 'per month',
+                  annualPrice: '$490',
+                  annualNote: 'per year',
+                  features: 'Every class'
+                }
+              ]
+            }
           }
         ]
       },
@@ -167,7 +226,12 @@ describe('where the sections are offered', () => {
     const page = Object.values(state.pages).find((p) => p.route === '/memberships/')!;
     const [showcase, billing] = page.rootIds.map((id) => page.nodes[id] as InstanceNode);
     expect(state.components[showcase.definitionId].componentId).toBe(SHOWCASE);
-    expect((showcase.props.tabs as unknown[])[2]).toMatchObject({ label: 'Coaching', icon: 'target', heading: 'A plan made for you', actionLink: { type: 'page' } });
+    expect((showcase.props.tabs as unknown[])[2]).toMatchObject({
+      label: 'Coaching',
+      icon: 'target',
+      heading: 'A plan made for you',
+      actionLink: { type: 'page' }
+    });
     expect(state.components[billing.definitionId].componentId).toBe(BILLING);
     expect(billing.variants).toEqual({ tone: 'inverse' });
     expect(validateState(state).filter(blocksSaving)).toEqual([]);
@@ -184,7 +248,11 @@ describe('Tabbed showcase', () => {
     expect(attrOf(list, 'aria-label')).toBe('From first sketch to finished room');
     const tabs = tagsWith(html, 'role', 'tab');
     expect(tabs.map((t) => textAfter(html, t))).toEqual(['Design', 'Build', 'Care']);
-    expect(tabs.map((t) => [attrOf(t, 'aria-selected'), attrOf(t, 'tabindex')])).toEqual([['true', '0'], ['false', '-1'], ['false', '-1']]);
+    expect(tabs.map((t) => [attrOf(t, 'aria-selected'), attrOf(t, 'tabindex')])).toEqual([
+      ['true', '0'],
+      ['false', '-1'],
+      ['false', '-1']
+    ]);
     const panels = tagsWith(html, 'role', 'tabpanel');
     expect(panels.map((p) => attrOf(p, 'data-tab-label'))).toEqual(['Design', 'Build', 'Care']);
     for (const [i, tab] of tabs.entries()) {
@@ -193,14 +261,19 @@ describe('Tabbed showcase', () => {
       // Only the first shows on screen; the others are in the page, for print.
       expect(attrOf(panels[i], 'class')!.split(' ').includes(STATE_OFF_CLASS)).toBe(i > 0);
     }
-    for (const words of ['Plans drawn around how you live', 'One team from demolition to handover', 'Looked after long after we leave']) expect(html).toContain(words);
+    for (const words of ['Plans drawn around how you live', 'One team from demolition to handover', 'Looked after long after we leave'])
+      expect(html).toContain(words);
     // The sample's icons sit beside the labels. The theme ships no action words without a link; an action given words
     // waits for somewhere to go, then shows.
     expect(html.match(/so-link__icon so-link__icon--start/g)).toHaveLength(3);
     const unlinked = await renderHome(inserted(SHOWCASE, { tabs: sampleTabs({ actionLabel: 'See recent projects' }) }).state);
     expect(unlinked).toContain('Plans drawn around how you live');
     expect(unlinked).not.toContain('See recent projects');
-    const linked = await renderHome(inserted(SHOWCASE, { tabs: sampleTabs({ actionLabel: 'See recent projects', actionLink: { type: 'url', target: 'https://example.com/work' } }) }).state);
+    const linked = await renderHome(
+      inserted(SHOWCASE, {
+        tabs: sampleTabs({ actionLabel: 'See recent projects', actionLink: { type: 'url', target: 'https://example.com/work' } })
+      }).state
+    );
     expect(linked).toMatch(/<a href="https:\/\/example\.com\/work"[^>]*>See recent projects<\/a>/);
   });
 
@@ -208,8 +281,17 @@ describe('Tabbed showcase', () => {
     const six = [1, 2, 3, 4, 5, 6].map((n) => ({ label: `Stage ${n}`, heading: `Stage ${n} heading` }));
     const { state } = inserted(SHOWCASE, { tabs: six });
     let html = await renderHome(state);
-    expect(tagsWith(html, 'role', 'tab').map((t) => textAfter(html, t))).toEqual(['Stage 1', 'Stage 2', 'Stage 3', 'Stage 4', 'Stage 5', 'Stage 6']);
-    expect(tagsWith(html, 'role', 'tabpanel').map((p) => html.slice(html.indexOf(p)).match(/<h3[^>]*>([^<]*)</)?.[1])).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Stage ${n} heading`));
+    expect(tagsWith(html, 'role', 'tab').map((t) => textAfter(html, t))).toEqual([
+      'Stage 1',
+      'Stage 2',
+      'Stage 3',
+      'Stage 4',
+      'Stage 5',
+      'Stage 6'
+    ]);
+    expect(tagsWith(html, 'role', 'tabpanel').map((p) => html.slice(html.indexOf(p)).match(/<h3[^>]*>([^<]*)</)?.[1])).toEqual(
+      [1, 2, 3, 4, 5, 6].map((n) => `Stage ${n} heading`)
+    );
     // Removing a tab leaves it out with its panel; two always stay.
     const two = inserted(SHOWCASE, { tabs: sampleTabs().slice(0, 2) }).state;
     html = await renderHome(two);
@@ -233,7 +315,18 @@ describe('Tabbed showcase', () => {
     // A tab that has a picture keeps the framed picture beside its copy; the others stay text-only.
     const imaged = sampleTabs({ image: { assetId: 'asset-1', alt: 'A desk' } });
     const withAsset = fresh();
-    withAsset.assets.assets['asset-1'] = { id: 'asset-1', name: 'asset-1', file: 'static/assets/asset-1.jpg', mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' };
+    withAsset.assets.assets['asset-1'] = {
+      id: 'asset-1',
+      name: 'asset-1',
+      file: 'static/assets/asset-1.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 10,
+      height: 10,
+      hash: 'x',
+      kind: 'image',
+      createdAt: ''
+    };
     html = await renderHome(inserted(SHOWCASE, { tabs: imaged }, withAsset).state);
     expect(html.match(/tabs__frame/g)).toHaveLength(1);
     const panels = tagsWith(html, 'role', 'tabpanel').map((t) => attrOf(t, 'class')!.includes('tabs__panel--text'));
@@ -247,7 +340,9 @@ describe('Tabbed showcase', () => {
   it('follows the tone a placement chooses', async () => {
     for (const tone of ['muted', 'inverse']) {
       const { state, def: placed } = inserted(SHOWCASE, undefined, fresh());
-      const r = apply(state, [{ type: 'instance.setVariant', owner: owner(state), nodeId: home(state).rootIds[0], axis: 'tone', variant: tone }]).state;
+      const r = apply(state, [
+        { type: 'instance.setVariant', owner: owner(state), nodeId: home(state).rootIds[0], axis: 'tone', variant: tone }
+      ]).state;
       expect(compileWarnings(r, placed)).toEqual([]);
       // The showcase is the page's first section.
       const root = tagsWith(await renderHome(r), 'class').find((t) => t.startsWith('<section'))!;
@@ -275,7 +370,14 @@ describe('Pricing with billing switch', () => {
     // Every plan's annual price is in the page too, its row hidden while scripts run: a page whose scripts never run
     // (whose switch does nothing) shows both periods (#885).
     // Each plan's rows, by the price each shows: the monthly one on, the annual one off.
-    const rows = (prices: string[]) => prices.map((price) => html.slice(0, html.indexOf(`>${price}<`) + 1).match(/<[a-z]+\b[^>]*\sclass="([^"]*)"[^>]*>\s*<[^>]*>$/)?.[1].split(' ').includes(CHOICE_OFF_CLASS));
+    const rows = (prices: string[]) =>
+      prices.map((price) =>
+        html
+          .slice(0, html.indexOf(`>${price}<`) + 1)
+          .match(/<[a-z]+\b[^>]*\sclass="([^"]*)"[^>]*>\s*<[^>]*>$/)?.[1]
+          .split(' ')
+          .includes(CHOICE_OFF_CLASS)
+      );
     expect(rows(['$29', '$49', '$119'])).toEqual([false, false, false]);
     expect(rows(['$290', '$490', '$1,190'])).toEqual([true, true, true]);
     for (const price of ['$290', '$490', '$1,190']) expect(html).toContain(`>${price}<`);
@@ -289,7 +391,9 @@ describe('Pricing with billing switch', () => {
   });
 
   it('never shows a price a plan does not have', async () => {
-    const { state, node } = inserted(BILLING, { plans: [{ name: 'Day pass', monthlyPrice: '$15', monthlyNote: 'per visit', annualNote: '' }] });
+    const { state, node } = inserted(BILLING, {
+      plans: [{ name: 'Day pass', monthlyPrice: '$15', monthlyNote: 'per visit', annualNote: '' }]
+    });
     expect((node.props.plans as Array<Record<string, unknown>>)[0]).toMatchObject({ monthlyPrice: '$15', annualPrice: '' });
     const html = await renderHome(state);
     expect(html).toContain('>$15<');
@@ -315,14 +419,36 @@ describe('a copy of the showcase', () => {
     const forked = applyOperations(state, [{ type: 'component.fork', definitionId: def.id }]);
     const copy = forked.results[0].definitionId as string;
     const schema = forked.state.components[copy].properties.tabs;
-    const again = applyOperations(forked.state, [{ type: 'component.setPropSchema', definitionId: copy, prop: 'tabs', schema: structuredClone(schema) as unknown as Record<string, unknown> }]);
-    expect((again.state.components[copy].properties.tabs as { fields: Record<string, { type: string; default?: unknown }> }).fields.icon).toMatchObject({ type: 'icon', default: 'sparkles' });
+    const again = applyOperations(forked.state, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: copy,
+        prop: 'tabs',
+        schema: structuredClone(schema) as unknown as Record<string, unknown>
+      }
+    ]);
+    expect(
+      (again.state.components[copy].properties.tabs as { fields: Record<string, { type: string; default?: unknown }> }).fields.icon
+    ).toMatchObject({ type: 'icon', default: 'sparkles' });
     expect(validateState(again.state).filter(blocksSaving)).toEqual([]);
     // An empty choice needs a name to be offered by.
-    const unnamed = { ...schema, fields: { ...(schema as { fields: Record<string, unknown> }).fields, icon: { type: 'enum', label: 'Tab icon', options: ['', 'compass'] } } };
-    expect(() => applyOperations(forked.state, [{ type: 'component.setPropSchema', definitionId: copy, prop: 'tabs', schema: unnamed }])).toThrow(/an empty one \(""\) needs a label/);
-    const unlabelled = { ...unnamed, fields: { ...unnamed.fields, icon: { type: 'enum', label: 'Tab icon', options: [{ value: '' }, 'compass'] } } };
-    expect(() => applyOperations(forked.state, [{ type: 'component.setPropSchema', definitionId: copy, prop: 'tabs', schema: unlabelled }])).toThrow(/an empty one \(""\) needs a label/);
+    const unnamed = {
+      ...schema,
+      fields: {
+        ...(schema as { fields: Record<string, unknown> }).fields,
+        icon: { type: 'enum', label: 'Tab icon', options: ['', 'compass'] }
+      }
+    };
+    expect(() =>
+      applyOperations(forked.state, [{ type: 'component.setPropSchema', definitionId: copy, prop: 'tabs', schema: unnamed }])
+    ).toThrow(/an empty one \(""\) needs a label/);
+    const unlabelled = {
+      ...unnamed,
+      fields: { ...unnamed.fields, icon: { type: 'enum', label: 'Tab icon', options: [{ value: '' }, 'compass'] } }
+    };
+    expect(() =>
+      applyOperations(forked.state, [{ type: 'component.setPropSchema', definitionId: copy, prop: 'tabs', schema: unlabelled }])
+    ).toThrow(/an empty one \(""\) needs a label/);
   });
 });
 
@@ -330,7 +456,9 @@ describe('print', () => {
   it('prints every present tab’s panel under its label without the tab row, and the plans without the switch', () => {
     const { state } = inserted(BILLING, undefined, inserted(SHOWCASE).state);
     const css = siteCss(state);
-    expect(css).toMatch(new RegExp(`@media not print \\{\\s*\\.${SCRIPTS_CLASS} \\.${STATE_OFF_CLASS}:not\\(#so-print\\) \\{ display: none !important; \\}`));
+    expect(css).toMatch(
+      new RegExp(`@media not print \\{\\s*\\.${SCRIPTS_CLASS} \\.${STATE_OFF_CLASS}:not\\(#so-print\\) \\{ display: none !important; \\}`)
+    );
     // The billing period not chosen is left out of print as well, while scripts run.
     expect(css).toMatch(new RegExp(`\\n\\.${SCRIPTS_CLASS} \\.${CHOICE_OFF_CLASS}:not\\(#so-print\\) \\{ display: none !important; \\}`));
     const print = getTheme('foundation').baseCss.slice(getTheme('foundation').baseCss.indexOf('@media print'));
@@ -348,7 +476,11 @@ describe('without scripts (#885)', () => {
     const files = generateProject(state);
     // The page marks itself as running scripts first thing in <head>, before the body shows (the layout's script, on
     // every page that runs them); without that mark nothing a state hides is hidden.
-    expect(files.get('src/routes/+layout.svelte')).toMatch(new RegExp(`<svelte:head>\\n\\t\\{#if !page\\.data\\?\\.soStaticHtml\\}<script>document\\.documentElement\\.classList\\.add\\("${SCRIPTS_CLASS}"\\);</script>\\{/if\\}`));
+    expect(files.get('src/routes/+layout.svelte')).toMatch(
+      new RegExp(
+        `<svelte:head>\\n\\t\\{#if !page\\.data\\?\\.soStaticHtml\\}<script>document\\.documentElement\\.classList\\.add\\("${SCRIPTS_CLASS}"\\);</script>\\{/if\\}`
+      )
+    );
     expect(files.get('src/app.html')).not.toContain(SCRIPTS_CLASS);
     const css = siteCss(state);
     // No rule hides it whether or not scripts run.
@@ -358,15 +490,21 @@ describe('without scripts (#885)', () => {
     const panels = tagsWith(html, 'role', 'tabpanel');
     expect(panels).toHaveLength(3);
     expect(panels.map((p) => attrOf(p, 'class')!.split(' ').includes(STATE_OFF_CLASS))).toEqual([false, true, true]);
-    for (const words of ['Plans drawn around how you live', 'One team from demolition to handover', 'Looked after long after we leave']) expect(html).toContain(words);
+    for (const words of ['Plans drawn around how you live', 'One team from demolition to handover', 'Looked after long after we leave'])
+      expect(html).toContain(words);
     expect(attrOf(tagsWith(html, 'role', 'tablist')[0], 'class')!.split(' ')).toContain('so-tablist');
     // On screen without scripts, the theme lays them out as printed: each under its tab's label, the tab row and
     // Pricing's switch left out.
-    const screen = getTheme('foundation').baseCss.slice(getTheme('foundation').baseCss.indexOf('@media not print {'), getTheme('foundation').baseCss.indexOf('@media print'));
+    const screen = getTheme('foundation').baseCss.slice(
+      getTheme('foundation').baseCss.indexOf('@media not print {'),
+      getTheme('foundation').baseCss.indexOf('@media print')
+    );
     const off = `:root:not(.${SCRIPTS_CLASS})`;
     expect(screen).toContain(`${off} .so-tablist:not(#so-print) { display: none !important; }`);
     expect(ownCss(BILLING)).toMatch(/:where\(:root:not\(\.so-js\)\) \.billing__switch\.svelte-[a-z0-9]+ \{\s*display: none;/);
-    expect(screen).toContain(`${off} [role='tabpanel'][data-tab-label]:not([data-tab-label=''])::before {\n    content: attr(data-tab-label);`);
+    expect(screen).toContain(
+      `${off} [role='tabpanel'][data-tab-label]:not([data-tab-label=''])::before {\n    content: attr(data-tab-label);`
+    );
     expect(screen).toContain(`${off} [role='tabpanel'] + [role='tabpanel'] { margin-block-start: 1.5em; }`);
   });
 
@@ -376,8 +514,12 @@ describe('without scripts (#885)', () => {
     expect(source).toContain('<form class="so-search__form"');
     const { css } = compile(source, { filename: 'SiteSearch.svelte', generate: 'server', runes: true });
     const noScripts = `:where\\(:root:not\\(\\.${SCRIPTS_CLASS}\\)\\)`;
-    expect(css?.code).toMatch(new RegExp(`${noScripts} \\.so-search__body\\.svelte-[a-z0-9]+:not\\(#so-no-js\\) \\{\\s*display: none !important;`));
-    expect(css?.code).toMatch(new RegExp(`${noScripts} \\.so-search__unavailable\\.svelte-[a-z0-9]+:not\\(#so-no-js\\) \\{\\s*display: block;`));
+    expect(css?.code).toMatch(
+      new RegExp(`${noScripts} \\.so-search__body\\.svelte-[a-z0-9]+:not\\(#so-no-js\\) \\{\\s*display: none !important;`)
+    );
+    expect(css?.code).toMatch(
+      new RegExp(`${noScripts} \\.so-search__unavailable\\.svelte-[a-z0-9]+:not\\(#so-no-js\\) \\{\\s*display: block;`)
+    );
     // The section itself stays, so its heading and the notice show.
     expect(css?.code).not.toMatch(new RegExp(`${noScripts} \\.so-search\\.svelte-`));
   });

@@ -26,7 +26,10 @@ interface EditorState {
   toasts?: Array<{ text: string; kind: string }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-let actions: { askAiAbout: (ref: ElementRef | null, together?: boolean) => void; openSeoChat: (h: { mode: 'edit'; scope: 'page'; pageId: string; text: string }) => Promise<boolean> };
+let actions: {
+  askAiAbout: (ref: ElementRef | null, together?: boolean) => void;
+  openSeoChat: (h: { mode: 'edit'; scope: 'page'; pageId: string; text: string }) => Promise<boolean>;
+};
 let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
 
 const state = createStarterState('business', 'Studio', false);
@@ -84,7 +87,16 @@ describe('Edit with AI', () => {
   // The pages list's Edit with AI… (#2056) hands the page to the chat as an edit of that page alone.
   it('opens the page chosen from the pages list as an edit of that page, with nothing selected', async () => {
     const home = state.site.homePageId;
-    store.setState({ conversation: { id: 'c1' }, runStatus: null, modal: null, mode: 'edit', chatMode: 'ask', selection: headerRef, pageId: home, chatContextEnabled: { page: true, scope: 'site' } });
+    store.setState({
+      conversation: { id: 'c1' },
+      runStatus: null,
+      modal: null,
+      mode: 'edit',
+      chatMode: 'ask',
+      selection: headerRef,
+      pageId: home,
+      chatContextEnabled: { page: true, scope: 'site' }
+    });
     expect(await actions.openSeoChat({ mode: 'edit', scope: 'page', pageId: about, text: '' })).toBe(true);
     const s = store.getState();
     expect([s.aiOpen, s.rightTab, s.chatMode, s.pageId, s.selection]).toEqual([true, 'inspect', 'edit', about, null]);
@@ -96,8 +108,18 @@ describe('Edit with AI', () => {
   describe('for a guest in another computer’s live session', () => {
     const admitted = (role: string) => {
       const remote = { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] };
-      const readOnly = role === 'copy-editor' ? { reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } } : role === 'viewer' ? { reason: 'Viewing', canUnlock: false } : null;
-      store.setState({ remote, toasts: [], selection: headerRef, snapshot: { state, revision: 1, workspaceKey: 'remote:join-1', readOnly } as unknown as ProjectSnapshot });
+      const readOnly =
+        role === 'copy-editor'
+          ? { reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } }
+          : role === 'viewer'
+            ? { reason: 'Viewing', canUnlock: false }
+            : null;
+      store.setState({
+        remote,
+        toasts: [],
+        selection: headerRef,
+        snapshot: { state, revision: 1, workspaceKey: 'remote:join-1', readOnly } as unknown as ProjectSnapshot
+      });
     };
 
     it.each([

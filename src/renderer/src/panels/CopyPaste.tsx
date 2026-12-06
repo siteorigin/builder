@@ -23,7 +23,17 @@ function itemsFor(actions: CopyPasteActions, here: State['copyNote'], readOnly: 
     ...(actions.copy ? [{ label: 'Copy', icon: <ClipboardCopy />, shortcut: platformKeys('⌘C'), onSelect: actions.copy }] : []),
     // Stays in the menu, unavailable, until something is copied (and while the page is only being previewed): the way to
     // paste is then there to be found.
-    ...(actions.paste ? [{ label, icon: <ClipboardPaste />, shortcut: platformKeys('⌘V'), disabled: !here || readOnly || !editing, onSelect: actions.paste }] : [])
+    ...(actions.paste
+      ? [
+          {
+            label,
+            icon: <ClipboardPaste />,
+            shortcut: platformKeys('⌘V'),
+            disabled: !here || readOnly || !editing,
+            onSelect: actions.paste
+          }
+        ]
+      : [])
   ];
 }
 

@@ -87,7 +87,8 @@ describe('a design’s file moved to the custom folder (#737)', () => {
       '</style>',
       ''
     ].join('\n');
-    const redirect = (target: string) => (target === 'src/lib/siteorigin/generated/contact-form.webmcp.svelte' ? 'src/lib/siteorigin/generated/contact-form.svelte' : undefined);
+    const redirect = (target: string) =>
+      target === 'src/lib/siteorigin/generated/contact-form.webmcp.svelte' ? 'src/lib/siteorigin/generated/contact-form.svelte' : undefined;
     expect(await relocateSource(source, FROM, TO, redirect)).toBe(
       source
         .replace('".\\x2fa.js"', '"../generated/a.js"')
@@ -132,7 +133,12 @@ describe('placements of a converted design file (#737)', () => {
     node.anchor = 'welcome';
     node.overrides = { heading: { base: { color: '#aa0000' } }, root: { base: { paddingTop: '48px' } } };
     // A list's single item styled on its own, when the starter has a design with one.
-    const listed = Object.values(state.components).find((d) => d.kind === 'managed' && Object.keys(d.parts).some((p) => repeatedPartList(d, p)) && instancesOf(state, d.id).some((u) => u.owner.kind === 'page'));
+    const listed = Object.values(state.components).find(
+      (d) =>
+        d.kind === 'managed' &&
+        Object.keys(d.parts).some((p) => repeatedPartList(d, p)) &&
+        instancesOf(state, d.id).some((u) => u.owner.kind === 'page')
+    );
     if (listed) {
       const part = Object.keys(listed.parts).find((p) => repeatedPartList(listed, p))!;
       const list = repeatedPartList(listed, part)!;
@@ -161,7 +167,10 @@ describe('placements of a converted design file (#737)', () => {
     for (const [design, code] of Object.entries(ids)) {
       const file = after.components[code].sourcePath!.split('/').pop()!;
       const designFile = defFile(after.components[design]).split('/').pop()!;
-      out = out.replaceAll(`custom/${file}`, `generated/${designFile}`).replace(ident(code), `C_${design}`).replace(ident(design), `C_${design}`);
+      out = out
+        .replaceAll(`custom/${file}`, `generated/${designFile}`)
+        .replace(ident(code), `C_${design}`)
+        .replace(ident(design), `C_${design}`);
     }
     const lines = out.split('\n');
     const imports = lines.filter((l) => /^\timport /.test(l)).sort();
@@ -211,13 +220,18 @@ describe('placements of a converted design file (#737)', () => {
 
   it('counts a placement’s own entrance however the code reads it, when it is the only one on the site', () => {
     const state = withConvertibleDesigns(createStarterState('business', 'Convert', false));
-    for (const { tree } of allTrees(state)) for (const n of Object.values(tree.nodes)) if ('appear' in n) delete (n as { appear?: unknown }).appear;
+    for (const { tree } of allTrees(state))
+      for (const n of Object.values(tree.nodes)) if ('appear' in n) delete (n as { appear?: unknown }).appear;
     const hero = HERO;
     const [{ node }] = instancesOf(state, hero) as Array<{ node: InstanceNode }>;
     node.appear = 'lift';
     expect(usesAppear(state)).toBe(true);
     // Nothing in the code says on its own that it shows an entrance: it hands what it is given to its root.
-    convertEditedDesign(state, hero, '<script>\n\tlet { so_appear } = $props();\n</script>\n\n<section {...(so_appear ? { "data-appear": so_appear } : {})}>Hero</section>\n');
+    convertEditedDesign(
+      state,
+      hero,
+      '<script>\n\tlet { so_appear } = $props();\n</script>\n\n<section {...(so_appear ? { "data-appear": so_appear } : {})}>Hero</section>\n'
+    );
     expect(usesAppear(state)).toBe(true);
   });
 
@@ -227,7 +241,9 @@ describe('placements of a converted design file (#737)', () => {
     code.parts.badge = { nodeId: 'badge', label: 'Badge' };
     const { state: next, results } = applyOperations(after, [{ type: 'component.create', name: 'Landing block' }]);
     const design = next.components[results[0].definitionId as string];
-    const { state: placed } = applyOperations(next, [{ type: 'node.insert', owner: { kind: 'component', id: design.id }, parentId: design.tree!.rootIds[0], definitionId: ids[hero] }]);
+    const { state: placed } = applyOperations(next, [
+      { type: 'node.insert', owner: { kind: 'component', id: design.id }, parentId: design.tree!.rootIds[0], definitionId: ids[hero] }
+    ]);
     const [{ node }] = instancesOf(placed, ids[hero]).filter((u) => u.owner.kind === 'component') as Array<{ node: InstanceNode }>;
     node.overrides = { badge: { base: { color: '#123456' } }, heading: { base: { color: '#654321' } } };
     // On a page too, where the code's own scoped styles for its part are outweighed as any code part's are.
@@ -252,7 +268,9 @@ describe('placements of a converted design file (#737)', () => {
     expect(call).toContain('variant_layout=');
     expect(call).not.toMatch(/\bvariant=/);
     expect(now.get('src/routes/+page.svelte')).not.toMatch(/so_appear=\{?"lift"/);
-    expect(asDesigns(now.get('src/routes/+page.svelte')!, after, ids)).not.toBe(asDesigns(before.get('src/routes/+page.svelte')!, after, ids));
+    expect(asDesigns(now.get('src/routes/+page.svelte')!, after, ids)).not.toBe(
+      asDesigns(before.get('src/routes/+page.svelte')!, after, ids)
+    );
   });
 });
 
@@ -262,7 +280,13 @@ describe('the code a design’s file becomes (#737)', () => {
     const hero = state.components[HERO];
     const made = convertEditedDesign(state, hero.id, '<p>edited</p>\n');
     const code = state.components[made.definitionId];
-    expect(code).toMatchObject({ kind: 'code', owner: 'project', componentId: hero.componentId, category: hero.category, generatedFrom: hero.id });
+    expect(code).toMatchObject({
+      kind: 'code',
+      owner: 'project',
+      componentId: hero.componentId,
+      category: hero.category,
+      generatedFrom: hero.id
+    });
     expect(takesComponent({ label: 'Hero', componentIds: [hero.id] }, code)).toBe(true);
     expect(takesComponent({ label: 'Hero', componentIds: [hero.componentId] }, code)).toBe(true);
     expect(takesComponent({ label: 'Other', componentIds: ['foundation.cta.banner'] }, code)).toBe(false);
@@ -273,17 +297,26 @@ describe('the code a design’s file becomes (#737)', () => {
         expect(code.variantAxes?.[axis]?.options[option]).toEqual(rest);
       }
     // Each axis arrives in the prop the design's file takes it through.
-    expect(Object.fromEntries(Object.entries(code.variantAxes ?? {}).map(([axis, a]) => [axis, a.prop]))).toEqual({ tone: 'variant_tone', layout: 'variant_layout' });
+    expect(Object.fromEntries(Object.entries(code.variantAxes ?? {}).map(([axis, a]) => [axis, a.prop]))).toEqual({
+      tone: 'variant_tone',
+      layout: 'variant_layout'
+    });
   });
 });
 
 describe('imports of a converted file, checked against the project (#737)', () => {
   it('checks the file a query-bearing import names, not what the query makes of the path', async () => {
     const modules = (p: string) => p === 'src/lib/siteorigin/custom/present.js';
-    const problems = await checkSvelteSource("<script>\n\timport x from './missing.svg?raw&p=/../present.js';\n</script>\n<p>{x}</p>\n", { filename: 'src/lib/siteorigin/custom/X.svelte', modules });
+    const problems = await checkSvelteSource("<script>\n\timport x from './missing.svg?raw&p=/../present.js';\n</script>\n<p>{x}</p>\n", {
+      filename: 'src/lib/siteorigin/custom/X.svelte',
+      modules
+    });
     expect(problems.some((p) => p.severity === 'error' && /missing\.svg/.test(p.message))).toBe(true);
     // A query whose own `..` would make the whole reference another file names none.
-    const other = await checkSvelteSource("<script>\n\timport y from './present.js?p=/../other.js';\n</script>\n<p>{y}</p>\n", { filename: 'src/lib/siteorigin/custom/X.svelte', modules });
+    const other = await checkSvelteSource("<script>\n\timport y from './present.js?p=/../other.js';\n</script>\n<p>{y}</p>\n", {
+      filename: 'src/lib/siteorigin/custom/X.svelte',
+      modules
+    });
     expect(other.some((p) => p.severity === 'error' && /not a file in this project/.test(p.message))).toBe(true);
   });
 });

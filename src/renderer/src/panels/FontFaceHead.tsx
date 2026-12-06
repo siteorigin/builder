@@ -8,7 +8,19 @@ import { Tooltip } from '../components/Tooltip';
  * parts; the space that allows the break sits between the parts, outside them, or the title has nowhere to wrap and
  * runs under the button (#1788).
  */
-export function FontFaceHead({ id, parts, removeNote, removeLabel, onRemove }: { /** The title's ID, so the file's own fields can name it. */ id?: string; parts: string[]; removeNote?: string; removeLabel: string; onRemove?: () => void }) {
+export function FontFaceHead({
+  id,
+  parts,
+  removeNote,
+  removeLabel,
+  onRemove
+}: {
+  /** The title's ID, so the file's own fields can name it. */ id?: string;
+  parts: string[];
+  removeNote?: string;
+  removeLabel: string;
+  onRemove?: () => void;
+}) {
   return (
     <div className="font-face-head">
       <span className="font-face-title" id={id}>

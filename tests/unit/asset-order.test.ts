@@ -35,7 +35,15 @@ describe('asset order', () => {
     const list = reported();
     // What the Assets panel did before: createdAt only, so ties kept the stored order.
     const before = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    expect(names(before).slice(0, 7)).toEqual(['Swatch 120', 'Swatch 118', 'Swatch 119', 'Swatch 116', 'Swatch 117', 'Swatch 114', 'Swatch 115']);
+    expect(names(before).slice(0, 7)).toEqual([
+      'Swatch 120',
+      'Swatch 118',
+      'Swatch 119',
+      'Swatch 116',
+      'Swatch 117',
+      'Swatch 114',
+      'Swatch 115'
+    ]);
     expect(names(sortAssets(list, 'newest'))).toEqual(swatches(120).reverse());
     expect(names(sortAssets(list, 'oldest'))).toEqual(swatches(120));
   });
@@ -114,7 +122,13 @@ describe('asset order', () => {
   });
 
   it('folds case and accents for order, and spells out the rest by character', () => {
-    const list = [asset('a_1', 'Éclair', at(0)), asset('a_2', 'eclair', at(0)), asset('a_3', 'Eclair', at(0)), asset('a_4', 'Dune', at(0)), asset('a_5', 'Fern', at(0))];
+    const list = [
+      asset('a_1', 'Éclair', at(0)),
+      asset('a_2', 'eclair', at(0)),
+      asset('a_3', 'Eclair', at(0)),
+      asset('a_4', 'Dune', at(0)),
+      asset('a_5', 'Fern', at(0))
+    ];
     expect(names(sortAssets(list, 'name'))).toEqual(['Dune', 'Eclair', 'eclair', 'Éclair', 'Fern']);
     // The composed and decomposed spellings of é are the same name, so the date decides between them.
     const cafes = [asset('a_1', 'Cafe\u0301', at(9)), asset('a_2', 'Caf\u00e9', at(1)), asset('a_3', 'Cafe\u0301', at(5))];
@@ -159,7 +173,8 @@ describe('numbered series', () => {
     expect(seriesOf('Light__Blue -- 3')).toMatchObject({ key: 'light blue', stem: 'Light__Blue' });
     // Arabic-Indic digits are left out rather than read as numbers: "٠١" and "١" would otherwise be two numbers.
     // A stem of accents alone has no letter.
-    for (const name of ['Swatch 1.5', 'photo (2)', '2024', '2024 05', '  ', 'Swatch', 'Swatch #4', '12abc', 'IMG ٠١', '\u0301 2026 001']) expect(seriesOf(name), name).toBeNull();
+    for (const name of ['Swatch 1.5', 'photo (2)', '2024', '2024 05', '  ', 'Swatch', 'Swatch #4', '12abc', 'IMG ٠١', '\u0301 2026 001'])
+      expect(seriesOf(name), name).toBeNull();
     expect(numberedSeries([asset('a_1', 'IMG ٠١', at(0)), asset('a_2', 'IMG ١', at(0))])).toEqual([]);
     // A letter with an accent still ends a stem.
     expect(seriesOf('Cafe\u0301 3')).toMatchObject({ key: 'café', number: '3' });
@@ -187,9 +202,25 @@ describe('numbered series', () => {
   });
 
   it('a series needs two different numbers: one image, or one number twice, is not a series', () => {
-    expect(numberedSeries([asset('a_1', 'hero 1', at(0)), asset('a_2', 'hero 1', at(1)), asset('a_3', 'Hero 01', at(2)), asset('a_4', 'logo 2', at(0))])).toEqual([]);
-    expect(numberedSeries([asset('a_1', 'swatch 1', at(0)), asset('a_2', 'SWATCH 2', at(1)), asset('a_3', 'Swatch 001', at(2))])).toEqual([{ key: 'swatch', label: 'Swatch', count: 3 }]);
-    expect(numberedSeries([asset('a_1', 'swatch 1', at(0)), asset('a_2', 'SWATCH 2', at(1)), asset('a_3', 'Swatch 001', at(2)), asset('a_4', 'Swatch 3', at(3))])).toEqual([{ key: 'swatch', label: 'Swatch', count: 4 }]);
+    expect(
+      numberedSeries([
+        asset('a_1', 'hero 1', at(0)),
+        asset('a_2', 'hero 1', at(1)),
+        asset('a_3', 'Hero 01', at(2)),
+        asset('a_4', 'logo 2', at(0))
+      ])
+    ).toEqual([]);
+    expect(numberedSeries([asset('a_1', 'swatch 1', at(0)), asset('a_2', 'SWATCH 2', at(1)), asset('a_3', 'Swatch 001', at(2))])).toEqual([
+      { key: 'swatch', label: 'Swatch', count: 3 }
+    ]);
+    expect(
+      numberedSeries([
+        asset('a_1', 'swatch 1', at(0)),
+        asset('a_2', 'SWATCH 2', at(1)),
+        asset('a_3', 'Swatch 001', at(2)),
+        asset('a_4', 'Swatch 3', at(3))
+      ])
+    ).toEqual([{ key: 'swatch', label: 'Swatch', count: 4 }]);
   });
 
   it('a renamed image leaves its series, and a series of one is offered no more', () => {
@@ -205,7 +236,13 @@ describe('numbered series', () => {
 
 describe('image labels', () => {
   it('adds the ID only where another image has the same name, ignoring case and spaces at the ends', () => {
-    const labels = assetLabels([asset('a_1', 'Hero', at(0)), asset('a_2', ' hero ', at(1)), asset('a_3', 'Logo', at(0)), asset('a_4', '', at(0)), asset('a_5', 'HERO', at(2))]);
+    const labels = assetLabels([
+      asset('a_1', 'Hero', at(0)),
+      asset('a_2', ' hero ', at(1)),
+      asset('a_3', 'Logo', at(0)),
+      asset('a_4', '', at(0)),
+      asset('a_5', 'HERO', at(2))
+    ]);
     expect([...labels]).toEqual([
       ['a_1', { name: 'Hero', label: 'Hero (a_1)' }],
       ['a_2', { name: 'hero', label: 'hero (a_2)' }],

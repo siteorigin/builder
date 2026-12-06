@@ -20,7 +20,12 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://welcome-zoom.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
-const ENTRY = ["import { createElement as h } from 'react';", "import { createRoot } from 'react-dom/client';", `import { App } from ${renderer('App')};`, "createRoot(document.getElementById('root')).render(h(App));"].join('\n');
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  `import { App } from ${renderer('App')};`,
+  "createRoot(document.getElementById('root')).render(h(App));"
+].join('\n');
 
 /**
  * The preload: enough recent projects for the filter, the newest with a long name and a brief, one of them missing,
@@ -62,7 +67,11 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
@@ -73,7 +82,14 @@ async function bundle(): Promise<string> {
           if (importer && /editor-module$/.test(id)) return '\0editor';
           return id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null;
         },
-        load: (id) => (id === '\0entry' ? ENTRY : id === '\0editor' ? 'export const editorModule = () => null; export const loadEditor = () => new Promise(() => {});' : id === '\0empty' ? '' : null)
+        load: (id) =>
+          id === '\0entry'
+            ? ENTRY
+            : id === '\0editor'
+              ? 'export const editorModule = () => null; export const loadEditor = () => new Promise(() => {});'
+              : id === '\0empty'
+                ? ''
+                : null
       }
     ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
@@ -85,7 +101,16 @@ async function bundle(): Promise<string> {
 
 type Box = { left: number; right: number; top: number; bottom: number; width: number };
 type Card = { name: string; strong: Box; tools: Box; thumb: Box; card: Box; when: (Box & { cut: boolean }) | null; said: Box | null };
-type Layout = { pageOverflow: number; mainOverflow: number; head: Box; headColumn: Box; filter: Box; filterBox: Box; clear: Box | null; cards: Card[] };
+type Layout = {
+  pageOverflow: number;
+  mainOverflow: number;
+  head: Box;
+  headColumn: Box;
+  filter: Box;
+  filterBox: Box;
+  clear: Box | null;
+  cards: Card[];
+};
 
 /** Where Welcome's pieces are drawn, in page pixels. */
 const layout = (page: Page): Promise<Layout> =>
@@ -175,11 +200,19 @@ describe.skipIf(!browserInstalled)('Welcome at the smallest window under View zo
     for (const c of cards) {
       expect({ name: c.name, width: c.strong.width >= 100 }).toEqual({ name: c.name, width: true });
       expect({ name: c.name, covered: overlaps(c.strong, c.tools) }).toEqual({ name: c.name, covered: false });
-      expect({ name: c.name, inside: c.strong.left >= c.card.left && c.strong.right <= c.card.right + 0.5 }).toEqual({ name: c.name, inside: true });
-      if (c.when) expect({ name: c.name, cut: c.when.cut, covered: overlaps(c.when, c.tools) }).toEqual({ name: c.name, cut: false, covered: false });
+      expect({ name: c.name, inside: c.strong.left >= c.card.left && c.strong.right <= c.card.right + 0.5 }).toEqual({
+        name: c.name,
+        inside: true
+      });
+      if (c.when)
+        expect({ name: c.name, cut: c.when.cut, covered: overlaps(c.when, c.tools) }).toEqual({ name: c.name, cut: false, covered: false });
       // Pin and Remove never sit on the icon, and the newest card's "Last opened" line ends inside the card, clear of them.
       expect({ name: c.name, onIcon: overlaps(c.thumb, c.tools) }).toEqual({ name: c.name, onIcon: false });
-      if (c.said) expect({ name: c.name, inside: c.said.right <= c.card.right + 0.5 && !overlaps(c.said, c.tools) }).toEqual({ name: c.name, inside: true });
+      if (c.said)
+        expect({ name: c.name, inside: c.said.right <= c.card.right + 0.5 && !overlaps(c.said, c.tools) }).toEqual({
+          name: c.name,
+          inside: true
+        });
     }
   };
 

@@ -19,7 +19,8 @@ type Shape = Pick<CollectionDoc, 'fields' | 'taxonomies'> & { archiveSort?: unkn
 /** A collection's archive sort and the kind of value it compares, while its fields can still give it; undefined otherwise. */
 export function archiveSortOf(settings: Shape): (ArchiveSort & { kind: BrowseSortKind }) | undefined {
   const s = settings.archiveSort as Partial<ArchiveSort> | undefined;
-  if (!s || typeof s !== 'object' || Object.keys(s).length !== 2 || !(ARCHIVE_SORT_DIRECTIONS as readonly unknown[]).includes(s.direction)) return undefined;
+  if (!s || typeof s !== 'object' || Object.keys(s).length !== 2 || !(ARCHIVE_SORT_DIRECTIONS as readonly unknown[]).includes(s.direction))
+    return undefined;
   const kind = browseSortKind(settings, s.field);
   return kind ? { field: s.field!, direction: s.direction!, kind } : undefined;
 }
@@ -30,9 +31,11 @@ export function archiveSortProblem(settings: Shape): string | null {
   if (s === undefined) return null;
   if (!s || typeof s !== 'object' || Array.isArray(s)) return 'the order of its index is damaged.';
   const { field, direction, ...rest } = s as Record<string, unknown>;
-  if (Object.keys(rest).length || !(ARCHIVE_SORT_DIRECTIONS as readonly unknown[]).includes(direction)) return 'the order of its index is damaged.';
+  if (Object.keys(rest).length || !(ARCHIVE_SORT_DIRECTIONS as readonly unknown[]).includes(direction))
+    return 'the order of its index is damaged.';
   if (typeof field !== 'string') return 'the order of its index is damaged.';
-  if (!browseSortKind(settings, field)) return `its index cannot be sorted by "${field.slice(0, 80)}", so it lists entries in the collection's own order.`;
+  if (!browseSortKind(settings, field))
+    return `its index cannot be sorted by "${field.slice(0, 80)}", so it lists entries in the collection's own order.`;
   return null;
 }
 
@@ -67,7 +70,16 @@ export function sortArchiveEntries(state: ProjectState, collection: Collection, 
   const rows = entries.map((entry, i) => ({ entry, i, v: read(entry) }));
   rows.sort((a, b) => {
     if (a.v === undefined || b.v === undefined) return a.v === b.v ? a.i - b.i : a.v === undefined ? 1 : -1;
-    const c = sort.kind === 'number' ? (a.v as number) - (b.v as number) : collator ? collator.compare(a.v as string, b.v as string) : a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
+    const c =
+      sort.kind === 'number'
+        ? (a.v as number) - (b.v as number)
+        : collator
+          ? collator.compare(a.v as string, b.v as string)
+          : a.v < b.v
+            ? -1
+            : a.v > b.v
+              ? 1
+              : 0;
     return c * sign || a.i - b.i;
   });
   return rows.map((r) => r.entry);

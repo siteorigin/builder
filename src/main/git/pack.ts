@@ -37,7 +37,8 @@ const IDX_MAGIC = Buffer.from([0xff, 0x74, 0x4f, 0x63]);
 const WRITE_CHUNK = 1024 * 1024;
 
 /** The name of an object of this type and content, as Git names it. */
-export const objectId = (type: ObjectType, content: Uint8Array): Oid => createHash('sha1').update(`${type} ${content.byteLength}\0`).update(content).digest('hex');
+export const objectId = (type: ObjectType, content: Uint8Array): Oid =>
+  createHash('sha1').update(`${type} ${content.byteLength}\0`).update(content).digest('hex');
 
 /** A pack entry's header: its type and its content's size, the size seven bits at a time after the first four. */
 function entryHeader(type: ObjectType, size: number): Buffer {
@@ -73,7 +74,11 @@ export const KEEP_NOTE = /^siteorigin ([0-9a-f]{8}) (\d+)\n$/;
  * Write `objects` (at most `count` of them, in the order given) as one pack in `packDir`, with its index; null when none
  * of them was its name's content. Each object's content is held only while it is written.
  */
-export async function writePack(packDir: string, count: number, objects: AsyncIterable<PackObject> | Iterable<PackObject>): Promise<WrittenPack | null> {
+export async function writePack(
+  packDir: string,
+  count: number,
+  objects: AsyncIterable<PackObject> | Iterable<PackObject>
+): Promise<WrittenPack | null> {
   const tag = `${HOST}_${process.pid}_${randomBytes(6).toString('hex')}`;
   const tmpPack = join(packDir, `${TMP_PACK_PREFIX}${tag}`);
   const tmpIdx = join(packDir, `${TMP_IDX_PREFIX}${tag}`);
@@ -212,7 +217,7 @@ async function claimKeep(tmp: string, path: string): Promise<string | null> {
 
 /** Write all of `bytes`, at `position` when given, or throw. */
 async function writeAll(handle: FileHandle, bytes: Buffer, position?: number): Promise<void> {
-  for (let at = 0; at < bytes.byteLength; ) {
+  for (let at = 0; at < bytes.byteLength;) {
     const { bytesWritten } = await handle.write(bytes, at, bytes.byteLength - at, position === undefined ? null : position + at);
     if (bytesWritten <= 0) throw new Error('The disk took none of a pack being written.');
     at += bytesWritten;

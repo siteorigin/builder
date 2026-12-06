@@ -5,7 +5,8 @@ import { unlinkedButtonsAt, type PlacementField, type UnlinkedButton } from '@ge
 import { treeFor } from '@shared/model';
 
 /** Said under a button's link and on a closed list item whose button has none; "hide" only when it can be. */
-export const unlinkedNote = (b: Pick<UnlinkedButton, 'hide'>) => `No link yet, so visitors won’t see this button. Choose where it goes${b.hide ? ', or hide it' : ''}.`;
+export const unlinkedNote = (b: Pick<UnlinkedButton, 'hide'>) =>
+  `No link yet, so visitors won’t see this button. Choose where it goes${b.hide ? ', or hide it' : ''}.`;
 
 /**
  * The unlinked buttons a page or header/footer node renders and reports as its own: a placed component's buttons
@@ -32,7 +33,10 @@ export function hideAt(b: UnlinkedButton | undefined, itemId?: string): Unlinked
 
 /** Hides a button by clearing the label that decides whether it shows. */
 export function hideButtonOp(owner: OwnerRef, nodeId: string, label: PlacementField): EditOperation {
-  if (label.itemId && label.field) return { type: 'instance.setProp', owner, nodeId, prop: label.prop, itemId: label.itemId, field: label.field, value: '' };
+  if (label.itemId && label.field)
+    return { type: 'instance.setProp', owner, nodeId, prop: label.prop, itemId: label.itemId, field: label.field, value: '' };
   // A label that is one field of an object property is cleared alone, keeping the object's other fields.
-  return label.field ? { type: 'instance.setProp', owner, nodeId, prop: label.prop, field: label.field, value: '' } : { type: 'instance.setProp', owner, nodeId, prop: label.prop, value: '' };
+  return label.field
+    ? { type: 'instance.setProp', owner, nodeId, prop: label.prop, field: label.field, value: '' }
+    : { type: 'instance.setProp', owner, nodeId, prop: label.prop, value: '' };
 }

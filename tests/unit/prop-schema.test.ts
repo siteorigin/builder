@@ -57,7 +57,9 @@ describe('property schema rows', () => {
     const odd = { cards: { ...cards, default: [{ count: 2, id: 'i_one', title: 'First', note: 'extra' }] } };
     expect(JSON.stringify(propertiesFromRows(rowsFromProperties(odd)))).toBe(JSON.stringify(odd));
     // A schema that was never saved has nothing to rename.
-    expect(rowsFromProperties(stored, false).every((r) => r.orig === undefined && r.fields?.every((f) => f.orig === undefined) !== false)).toBe(true);
+    expect(
+      rowsFromProperties(stored, false).every((r) => r.orig === undefined && r.fields?.every((f) => f.orig === undefined) !== false)
+    ).toBe(true);
   });
 
   it('names every stored property saved under a new name, including swaps and a new property reusing a name', () => {
@@ -82,11 +84,21 @@ describe('property schema rows', () => {
     const c = applyOperations(s, [{ type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: stored }]);
     s = c.state;
     const id = c.results[0].definitionId as string;
-    const ins = applyOperations(s, [{ type: 'node.insert', owner, definitionId: id, props: { heading: 'Authored', cards: [{ id: 'i_mine', title: 'Mine', count: 7 }] } }]);
+    const ins = applyOperations(s, [
+      { type: 'node.insert', owner, definitionId: id, props: { heading: 'Authored', cards: [{ id: 'i_mine', title: 'Mine', count: 7 }] } }
+    ]);
     s = ins.state;
     const rows = rowsFromProperties(s.components[id].properties);
     const edited = rows.map((r) => (r.name === 'heading' ? rename(r, 'title') : rename(r, 'items')));
-    s = applyOperations(s, [{ type: 'component.updateSource', definitionId: id, source: '<p>y</p>\n', properties: propertiesFromRows(edited), renames: renamesFromRows(edited) }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'component.updateSource',
+        definitionId: id,
+        source: '<p>y</p>\n',
+        properties: propertiesFromRows(edited),
+        renames: renamesFromRows(edited)
+      }
+    ]).state;
     const props = (s.pages[s.site.homePageId].nodes[ins.results[0].nodeId as string] as InstanceNode).props;
     expect(props).toEqual({ title: 'Authored', items: [{ id: 'i_mine', title: 'Mine', count: 7 }] });
   });
@@ -101,13 +113,23 @@ describe('list item fields', () => {
     expect(row.fields!.map((f) => [f.name, f.schema.type])).toEqual([['title', 'string']]);
     row = addItemField(addItemField(row));
     expect(row.fields!.map((f) => f.name)).toEqual(['title', 'field2', 'field3']);
-    expect(normalizeProperties(propertiesFromRows([row]), state()).p).toMatchObject({ type: 'list', itemLabel: 'Item', fields: { title: { type: 'string' }, field2: { type: 'string' }, field3: { type: 'string' } } });
+    expect(normalizeProperties(propertiesFromRows([row]), state()).p).toMatchObject({
+      type: 'list',
+      itemLabel: 'Item',
+      fields: { title: { type: 'string' }, field2: { type: 'string' }, field3: { type: 'string' } }
+    });
     // Leaving the list type leaves its fields behind.
     expect(retype(row, 'string').fields).toBeUndefined();
   });
 
   /** The list as saving would send it, checked by the engine. */
-  const saved = (row: SchemaRow) => normalizeProperties(propertiesFromRows([row]), state())[row.name] as unknown as { titleField?: string; default: unknown[]; fields: Record<string, unknown>; pageTeaser?: unknown };
+  const saved = (row: SchemaRow) =>
+    normalizeProperties(propertiesFromRows([row]), state())[row.name] as unknown as {
+      titleField?: string;
+      default: unknown[];
+      fields: Record<string, unknown>;
+      pageTeaser?: unknown;
+    };
 
   it('keeps the title field and default items with a renamed field', () => {
     const row = listRow();
@@ -160,9 +182,29 @@ describe('list item fields', () => {
     const readded = setItemField(addItemField(removed), 1, rename(addItemField(removed).fields![1], 'title'));
     expect(saved(readded).default).toEqual([{ id: 'i_one', count: 2, title: '' }]);
     const tones = rowsFromProperties({
-      tones: { type: 'list', label: 'Tones', fields: { tone: { type: 'enum', label: 'Tone', options: [{ value: 'old', label: 'Old' }, { value: 'new', label: 'New' }], default: 'new' }, size: { type: 'number', label: 'Size', default: 1 } }, default: [{ id: 'i_t', tone: 'old', size: 9 }] }
+      tones: {
+        type: 'list',
+        label: 'Tones',
+        fields: {
+          tone: {
+            type: 'enum',
+            label: 'Tone',
+            options: [
+              { value: 'old', label: 'Old' },
+              { value: 'new', label: 'New' }
+            ],
+            default: 'new'
+          },
+          size: { type: 'number', label: 'Size', default: 1 }
+        },
+        default: [{ id: 'i_t', tone: 'old', size: 9 }]
+      }
     })[0];
-    const narrowed = setItemField(setItemField(tones, 0, { ...tones.fields![0], schema: { ...tones.fields![0].schema, options: [{ value: 'new', label: 'New' }] } }), 1, { ...tones.fields![1], schema: { ...tones.fields![1].schema, max: 5 } });
+    const narrowed = setItemField(
+      setItemField(tones, 0, { ...tones.fields![0], schema: { ...tones.fields![0].schema, options: [{ value: 'new', label: 'New' }] } }),
+      1,
+      { ...tones.fields![1], schema: { ...tones.fields![1].schema, max: 5 } }
+    );
     expect(saved(narrowed).default).toEqual([{ id: 'i_t', tone: 'new', size: 1 }]);
   });
 
@@ -171,15 +213,25 @@ describe('list item fields', () => {
       pages: {
         type: 'list',
         label: 'Pages',
-        fields: { url: { type: 'link', label: 'Link' }, name: { type: 'string', label: 'Name', default: '' }, photo: { type: 'image', label: 'Photo' } },
+        fields: {
+          url: { type: 'link', label: 'Link' },
+          name: { type: 'string', label: 'Name', default: '' },
+          photo: { type: 'image', label: 'Photo' }
+        },
         pageTeaser: { link: 'url', title: 'name', image: 'photo' }
       }
     })[0];
-    expect(saved(setItemField(pages, 1, rename(pages.fields![1], 'heading'))).pageTeaser).toEqual({ link: 'url', title: 'heading', image: 'photo' });
+    expect(saved(setItemField(pages, 1, rename(pages.fields![1], 'heading'))).pageTeaser).toEqual({
+      link: 'url',
+      title: 'heading',
+      image: 'photo'
+    });
     // An optional mapping to a removed or retyped field is dropped; a required one is explained.
     expect(saved(removeItemField(pages, 2)).pageTeaser).toEqual({ link: 'url', title: 'name' });
     expect(saved(setItemField(pages, 2, retype(pages.fields![2], 'string'))).pageTeaser).toEqual({ link: 'url', title: 'name' });
-    expect(schemaProblems([removeItemField(pages, 0)])).toEqual(['pages: its items show pages, using the field "url" as the link. Keep that field as it was, or revert.']);
+    expect(schemaProblems([removeItemField(pages, 0)])).toEqual([
+      'pages: its items show pages, using the field "url" as the link. Keep that field as it was, or revert.'
+    ]);
   });
 });
 
@@ -216,7 +268,9 @@ describe('schema problems', () => {
     expect(schemaProblems([bad])).toEqual(['cards → count: Default must be a number.']);
     // The marker makes the built schema differ from the stored one, so the edit reads as unsaved.
     expect(JSON.stringify(propertiesFromRows([bad]))).not.toBe(JSON.stringify({ cards }));
-    expect(schemaProblems([{ ...list, drafts: { max: { text: 'lots', message: 'Most items must be a whole number from 0 to 1000.' } } }])).toEqual(['cards: Most items must be a whole number from 0 to 1000.']);
+    expect(
+      schemaProblems([{ ...list, drafts: { max: { text: 'lots', message: 'Most items must be a whole number from 0 to 1000.' } } }])
+    ).toEqual(['cards: Most items must be a whole number from 0 to 1000.']);
   });
 
   it('shows a stored type the editor does not offer, so it is not mistaken for another', () => {
@@ -234,7 +288,17 @@ describe('properties from the props the code takes (#1527)', () => {
   const none = { add: [], defaults: [], manual: [], invalid: [], unread: [], ambiguous: false };
 
   it('types each new property from the default the code writes, falsy ones included, and text for none', () => {
-    const sync = codePropsSync([], taken([{ name: 'count', default: { value: 0 } }, { name: 'open', default: { value: false } }, { name: 'shown', default: { value: true } }, { name: 'note', default: { value: '' } }, { name: 'lead', default: { value: 'Hi there' } }, { name: 'ctaURL' }]));
+    const sync = codePropsSync(
+      [],
+      taken([
+        { name: 'count', default: { value: 0 } },
+        { name: 'open', default: { value: false } },
+        { name: 'shown', default: { value: true } },
+        { name: 'note', default: { value: '' } },
+        { name: 'lead', default: { value: 'Hi there' } },
+        { name: 'ctaURL' }
+      ])
+    );
     expect(sync.add).toEqual([
       { name: 'count', schema: { type: 'number', label: 'Count', default: 0 } },
       { name: 'open', schema: { type: 'boolean', label: 'Open', default: false } },
@@ -247,7 +311,9 @@ describe('properties from the props the code takes (#1527)', () => {
   });
 
   it('makes text with a line break multiline, so the code is handed it as written', () => {
-    expect(codePropsSync([], taken([{ name: 'body', default: { value: 'One\nTwo' } }])).add).toEqual([{ name: 'body', schema: { type: 'string', label: 'Body', default: 'One\nTwo', multiline: true } }]);
+    expect(codePropsSync([], taken([{ name: 'body', default: { value: 'One\nTwo' } }])).add).toEqual([
+      { name: 'body', schema: { type: 'string', label: 'Body', default: 'One\nTwo', multiline: true } }
+    ]);
   });
 
   it('leaves to declare by hand a default no property would hand the code as written, and names a code name none can have', () => {
@@ -315,17 +381,25 @@ describe('properties from the props the code takes (#1527)', () => {
   });
 
   it('lists the properties the code never reads, by trimmed name, but not its axes’ or any while it hands its props on', () => {
-    const rows = rowsFromProperties({ a: { type: 'string', label: 'A', default: '' }, tone: { type: 'string', label: 'Tone', default: '' } });
+    const rows = rowsFromProperties({
+      a: { type: 'string', label: 'A', default: '' },
+      tone: { type: 'string', label: 'Tone', default: '' }
+    });
     expect(codePropsSync(rows, taken([])).unread).toEqual(['a', 'tone']);
     expect(codePropsSync(rows, taken([], false, ['tone'])).unread).toEqual(['a']);
     expect(codePropsSync(rows, taken([], true)).unread).toEqual([]);
-    const padded = [{ ...rows[0], name: ' a ' }, { ...rows[1], name: '' }];
+    const padded = [
+      { ...rows[0], name: ' a ' },
+      { ...rows[1], name: '' }
+    ];
     expect(codePropsSync(padded, taken([{ name: 'a' }])).unread).toEqual([]);
     expect(removeProperties(rows, ['a']).map((r) => r.name)).toEqual(['tone']);
   });
 
   it('works nothing out while two rows share a code name', () => {
-    const rows = rowsFromProperties({ a: { type: 'string', label: 'A', default: '' }, b: { type: 'string', label: 'B', default: '' } }).map((r) => ({ ...r, name: 'a' }));
+    const rows = rowsFromProperties({ a: { type: 'string', label: 'A', default: '' }, b: { type: 'string', label: 'B', default: '' } }).map(
+      (r) => ({ ...r, name: 'a' })
+    );
     expect(codePropsSync(rows, taken([{ name: 'a', default: { value: 'x' } }, { name: 'c' }]))).toEqual({ ...none, ambiguous: true });
   });
 
@@ -339,7 +413,10 @@ describe('properties from the props the code takes (#1527)', () => {
     expect(starter.map(starterUntouched)).toEqual([true, true]);
     expect(starterUntouched({ ...starter[0], schema: { ...starter[0].schema, label: 'Title' } })).toBe(false);
     expect(starterUntouched({ ...starter[0], name: 'text' })).toBe(false);
-    expect(rowsFromProperties(structuredClone(CODE_STARTER_PROPERTIES) as Record<string, unknown>).map(starterUntouched)).toEqual([false, false]);
+    expect(rowsFromProperties(structuredClone(CODE_STARTER_PROPERTIES) as Record<string, unknown>).map(starterUntouched)).toEqual([
+      false,
+      false
+    ]);
   });
 
   it('labels a code name in words', () => {
@@ -363,7 +440,11 @@ describe('theme token properties', () => {
       expect(options).toContainEqual(['token:space', 'Spacing']);
       expect(options.map(([t]) => t).filter((t) => t.startsWith('token:'))).toEqual(['token:color', 'token:space']);
     }
-    expect(typeOptions('string', false, new Set(['radius', 'font'] as const)).slice(-2).map(([t]) => t)).toEqual(['token:font', 'token:radius']);
+    expect(
+      typeOptions('string', false, new Set(['radius', 'font'] as const))
+        .slice(-2)
+        .map(([t]) => t)
+    ).toEqual(['token:font', 'token:radius']);
     // A group with no tokens left is still named on the row that takes it.
     expect(typeOptions('token:shadow', false, groups)).toContainEqual(['token:shadow', 'Shadow']);
   });
@@ -424,7 +505,15 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
     const source = script(`minutes = 50, tone = 'light', title`);
     const properties = {
       minutes: { type: 'number', label: 'Minutes', default: 8, min: 1, max: 10 },
-      tone: { type: 'enum', label: 'Tone', default: 'dark', options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] },
+      tone: {
+        type: 'enum',
+        label: 'Tone',
+        default: 'dark',
+        options: [
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' }
+        ]
+      },
       title: { type: 'string', label: 'Title', default: 'Hi' }
     };
     // Declaring from the code can take neither default, so it has nothing to say of them.
@@ -433,7 +522,12 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
   });
 
   it('writes a negative number, and a number in place of one written negative', async () => {
-    expect(await write(script('a = -5, b = - 2, title'), { a: { type: 'number', label: 'A', default: 3 }, b: { type: 'number', label: 'B', default: -0.5 } })).toBe(script('a = 3, b = -0.5, title'));
+    expect(
+      await write(script('a = -5, b = - 2, title'), {
+        a: { type: 'number', label: 'A', default: 3 },
+        b: { type: 'number', label: 'B', default: -0.5 }
+      })
+    ).toBe(script('a = 3, b = -0.5, title'));
   });
 
   it('leaves what it cannot write as it is: another kind of value, one worked out, none written, or one with a comment inside', async () => {
@@ -451,7 +545,11 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
     expect(await write(script('title = "y"'), { title: { type: 'string', label: 'Title', default: 'y' } })).toBeNull();
     // Only what it can write is offered, so the action never says it writes a default it leaves.
     const mixed = script("mode = 'light', limit = - /* keep */ 2, title");
-    const rows = rowsFromProperties({ mode: { type: 'string', label: 'Mode', default: 'dark' }, limit: { type: 'number', label: 'Limit', default: 1 }, title: { type: 'string', label: 'Title' } });
+    const rows = rowsFromProperties({
+      mode: { type: 'string', label: 'Mode', default: 'dark' },
+      limit: { type: 'number', label: 'Limit', default: 1 },
+      title: { type: 'string', label: 'Title' }
+    });
     expect(defaultsForCode(rows, (await codePropsTaken(mixed))!, mixed).map((d) => d.name)).toEqual(['mode']);
   });
 
@@ -459,14 +557,26 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
     const source = script(`count = $bindable(5), tone = 'light', day = '2026-01-01', title`);
     const properties = {
       count: { type: 'number', label: 'Count', default: -1, min: 1, max: 10 },
-      tone: { type: 'enum', label: 'Tone', default: 'loud', options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] },
+      tone: {
+        type: 'enum',
+        label: 'Tone',
+        default: 'loud',
+        options: [
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' }
+        ]
+      },
       day: { type: 'string', label: 'Day', format: 'date', default: 'soon' },
       title: { type: 'string', label: 'Title' }
     };
     expect(await write(source, properties)).toBeNull();
-    expect(await write(source, { ...properties, count: { ...properties.count, default: 10 } })).toBe(script(`count = $bindable(10), tone = 'light', day = '2026-01-01', title`));
+    expect(await write(source, { ...properties, count: { ...properties.count, default: 10 } })).toBe(
+      script(`count = $bindable(10), tone = 'light', day = '2026-01-01', title`)
+    );
     // An icon's default is its name, written as text.
-    expect(await write(script(`icon = 'star', title`), { icon: { type: 'icon', label: 'Icon', default: 'heart' } })).toBe(script(`icon = 'heart', title`));
+    expect(await write(script(`icon = 'star', title`), { icon: { type: 'icon', label: 'Icon', default: 'heart' } })).toBe(
+      script(`icon = 'heart', title`)
+    );
   });
 
   it('writes nothing while two properties share a code name, and keeps offsets apart from line endings', async () => {
@@ -488,7 +598,8 @@ describe('the defaults edited and not saved yet, for the preview (#3152)', () =>
     title: { type: 'string', label: 'Title', default: 'Hi' },
     tone: { type: 'string', label: 'Tone' }
   };
-  const edit = (rows: SchemaRow[], name: string, change: Partial<SchemaRow>) => rows.map((r) => (r.name === name ? { ...r, ...change } : r));
+  const edit = (rows: SchemaRow[], name: string, change: Partial<SchemaRow>) =>
+    rows.map((r) => (r.name === name ? { ...r, ...change } : r));
 
   it('lists the defaults edited of the properties saved, by name', () => {
     let rows = rowsFromProperties(saved);
@@ -502,16 +613,29 @@ describe('the defaults edited and not saved yet, for the preview (#3152)', () =>
     let rows = rowsFromProperties(saved);
     rows = edit(rows, 'minutes', { name: 'mins', schema: { ...saved.minutes, default: 8 } });
     rows = edit(rows, 'title', { schema: { type: 'number', label: 'Title', default: 3 } });
-    rows = [...rows.map((r) => (r.name === 'tone' ? { ...r, schema: { type: 'string', label: 'Tone', default: undefined } } : r)), { key: 'new', name: 'extra', schema: { type: 'string', label: 'Extra', default: 'x' } }];
+    rows = [
+      ...rows.map((r) => (r.name === 'tone' ? { ...r, schema: { type: 'string', label: 'Tone', default: undefined } } : r)),
+      { key: 'new', name: 'extra', schema: { type: 'string', label: 'Extra', default: 'x' } }
+    ];
     expect(unsavedDefaults(rows, saved)).toEqual({});
     // A list's default, laid out against fields that may be renamed, and rich text's, wait for the save.
-    const lists = { cards: { type: 'list', label: 'Cards', fields: { title: { type: 'string', label: 'Title' } }, default: [{ title: 'A' }] }, body: { type: 'richtext', label: 'Body', default: 'Old' } };
-    const listRows = rowsFromProperties(lists).map((r) => (r.name === 'body' ? { ...r, schema: { ...r.schema, default: 'New' } } : { ...r, fields: r.fields!.map((f) => ({ ...f, name: 'heading' })) }));
+    const lists = {
+      cards: { type: 'list', label: 'Cards', fields: { title: { type: 'string', label: 'Title' } }, default: [{ title: 'A' }] },
+      body: { type: 'richtext', label: 'Body', default: 'Old' }
+    };
+    const listRows = rowsFromProperties(lists).map((r) =>
+      r.name === 'body'
+        ? { ...r, schema: { ...r.schema, default: 'New' } }
+        : { ...r, fields: r.fields!.map((f) => ({ ...f, name: 'heading' })) }
+    );
     expect(unsavedDefaults(listRows, lists)).toEqual({});
   });
 
   it('keeps a default edited together with the property’s label or range', () => {
-    const ranged = { minutes: { type: 'number', label: 'Minutes', default: 5, max: 10 }, title: { type: 'string', label: 'Title', default: 'Old' } };
+    const ranged = {
+      minutes: { type: 'number', label: 'Minutes', default: 5, max: 10 },
+      title: { type: 'string', label: 'Title', default: 'Old' }
+    };
     let rows = rowsFromProperties(ranged);
     rows = edit(rows, 'minutes', { schema: { ...ranged.minutes, max: 60, default: 50 } });
     rows = edit(rows, 'title', { schema: { ...ranged.title, label: 'Heading', default: 'New' } });
@@ -519,7 +643,9 @@ describe('the defaults edited and not saved yet, for the preview (#3152)', () =>
   });
 
   it('previews only the defaults the saved properties take, each on its own', () => {
-    const { state } = applyOperations(createStarterState('blank', 'Test', false), [{ type: 'component.createCode', name: 'Timer', source: '<p>Hi</p>\n' }]);
+    const { state } = applyOperations(createStarterState('blank', 'Test', false), [
+      { type: 'component.createCode', name: 'Timer', source: '<p>Hi</p>\n' }
+    ]);
     const def = Object.values(state.components).find((d) => d.name === 'Timer')!;
     def.properties = normalizeProperties(
       {

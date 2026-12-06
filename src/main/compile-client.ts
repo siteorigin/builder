@@ -48,7 +48,10 @@ interface Slot {
   idle: ReturnType<typeof setTimeout> | null;
 }
 
-export function createCompilePool(spawn: () => CompileWorkerHandle, opts: { size: number; timeoutMs?: number; idleMs?: number }): CompilePool {
+export function createCompilePool(
+  spawn: () => CompileWorkerHandle,
+  opts: { size: number; timeoutMs?: number; idleMs?: number }
+): CompilePool {
   // A cold worker compiles a large site's thousand-odd builds in a few seconds; a slow machine gets far longer.
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const idleMs = opts.idleMs ?? 60_000;

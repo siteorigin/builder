@@ -31,15 +31,34 @@ type Shape = 'line' | 'icon' | 'wave' | 'angle';
 type Style = Record<string, unknown>;
 
 /** A basic element inside `parent` (a section's content slot when `slot` is given), styled; returns its ID. */
-function add(parent: string, primitive: 'heading' | 'paragraph' | 'divider' | 'row' | 'grid' | 'container', opts: { slot?: string; text?: string; shape?: Shape; styles?: Style } = {}) {
+function add(
+  parent: string,
+  primitive: 'heading' | 'paragraph' | 'divider' | 'row' | 'grid' | 'container',
+  opts: { slot?: string; text?: string; shape?: Shape; styles?: Style } = {}
+) {
   const nodeId = id();
-  apply([{ type: 'node.insert', owner: page, parentId: parent, newNodeId: nodeId, primitive, ...(opts.slot ? { slot: opts.slot } : {}), ...(opts.text !== undefined ? { text: opts.text } : {}), ...(opts.shape ? { shape: opts.shape } : {}) } as EditOperation]);
-  for (const [property, value] of Object.entries(opts.styles ?? {})) apply([{ type: 'node.setStyle', owner: page, nodeId, scope: 'base', property, value } as EditOperation]);
+  apply([
+    {
+      type: 'node.insert',
+      owner: page,
+      parentId: parent,
+      newNodeId: nodeId,
+      primitive,
+      ...(opts.slot ? { slot: opts.slot } : {}),
+      ...(opts.text !== undefined ? { text: opts.text } : {}),
+      ...(opts.shape ? { shape: opts.shape } : {})
+    } as EditOperation
+  ]);
+  for (const [property, value] of Object.entries(opts.styles ?? {}))
+    apply([{ type: 'node.setStyle', owner: page, nodeId, scope: 'base', property, value } as EditOperation]);
   return nodeId;
 }
 
 /** A Section of a tone, its content filled by `fill`. */
-function section(tone: 'default' | 'muted' | 'inverse' | 'brand', fill: (put: (primitive: Parameters<typeof add>[1], opts?: Parameters<typeof add>[2]) => string) => void) {
+function section(
+  tone: 'default' | 'muted' | 'inverse' | 'brand',
+  fill: (put: (primitive: Parameters<typeof add>[1], opts?: Parameters<typeof add>[2]) => string) => void
+) {
   const nodeId = id();
   apply([{ type: 'node.insert', owner: page, newNodeId: nodeId, componentId: 'layout.section', variants: { tone } }]);
   fill((primitive, opts = {}) => add(nodeId, primitive, { slot: 'content', ...opts }));
@@ -55,9 +74,16 @@ function pair(put: (primitive: Parameters<typeof add>[1], opts?: Parameters<type
 // The issue's section: a lead, the divider, then a heading beside a paragraph. One for each decorative shape.
 for (const shape of ['wave', 'angle'] as const) {
   section('default', (put) => {
-    put('paragraph', { text: `In section: ${shape}. Every chassis is milled from a single block of 6063 aluminium and finished by hand.`, styles: { textStyle: { token: 'text.lead' }, maxWidth: '40rem' } });
+    put('paragraph', {
+      text: `In section: ${shape}. Every chassis is milled from a single block of 6063 aluminium and finished by hand.`,
+      styles: { textStyle: { token: 'text.lead' }, maxWidth: '40rem' }
+    });
     put('divider', { shape });
-    pair(put, 'Poron gasket isolation and a 2.2 kg brass internal weight', 'Every chassis undergoes CMM dimensional verification in Munich before type-III hard anodisation.');
+    pair(
+      put,
+      'Poron gasket isolation and a 2.2 kg brass internal weight',
+      'Every chassis undergoes CMM dimensional verification in Munich before type-III hard anodisation.'
+    );
   });
 }
 
@@ -72,7 +98,10 @@ for (const tone of ['default', 'muted', 'inverse', 'brand'] as const) {
   section(tone, (put) => {
     put('heading', { text: `Shapes on ${tone}` });
     for (const [shape, label] of FAMILY) {
-      put('paragraph', { text: `${label}. The workshop keeps a written record of every board it cuts, so a repair years from now can be matched to the same tree.`, styles: { maxWidth: '44rem' } });
+      put('paragraph', {
+        text: `${label}. The workshop keeps a written record of every board it cuts, so a repair years from now can be matched to the same tree.`,
+        styles: { maxWidth: '44rem' }
+      });
       put('divider', { shape });
     }
     put('paragraph', { text: 'The last paragraph, after the last divider.', styles: { maxWidth: '44rem' } });
@@ -88,7 +117,9 @@ section('muted', (put) => {
     ['angle', 'Angle card'],
     ['line', 'Line card']
   ] as const) {
-    const card = add(grid, 'container', { styles: { background: { token: 'color.surface' }, paddingInline: { token: 'space.lg' }, radius: { token: 'radius.md' } } });
+    const card = add(grid, 'container', {
+      styles: { background: { token: 'color.surface' }, paddingInline: { token: 'space.lg' }, radius: { token: 'radius.md' } }
+    });
     add(card, 'heading', { text: title, styles: { textStyle: { token: 'text.h3' } } });
     add(card, 'divider', { shape });
     add(card, 'paragraph', { text: 'Quarter-sawn oak, oiled twice and waxed once, with brass hardware we turn ourselves.' });

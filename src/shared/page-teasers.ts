@@ -12,10 +12,18 @@ export type PageTeaserValue = 'title' | 'description' | 'image';
 export const PAGE_TEASER_VALUES: readonly PageTeaserValue[] = ['title', 'description', 'image'];
 
 /** The field types each page value can fill. */
-export const PAGE_TEASER_TYPES: Record<PageTeaserValue, ScalarPropSchema['type']> = { title: 'string', description: 'string', image: 'image' };
+export const PAGE_TEASER_TYPES: Record<PageTeaserValue, ScalarPropSchema['type']> = {
+  title: 'string',
+  description: 'string',
+  image: 'image'
+};
 
 /** The page an item links to, while that link is a page link to a page the site still has. */
-export function teaserPage(state: ProjectState, teaser: PageTeaser | undefined, item: Record<string, unknown> | null | undefined): PageDoc | undefined {
+export function teaserPage(
+  state: ProjectState,
+  teaser: PageTeaser | undefined,
+  item: Record<string, unknown> | null | undefined
+): PageDoc | undefined {
   if (!teaser || !item || typeof item !== 'object') return undefined;
   const link = item[teaser.link] as LinkValue | undefined;
   if (!link || typeof link !== 'object' || link.type !== 'page' || typeof link.target !== 'string') return undefined;
@@ -52,7 +60,12 @@ export function teaserFields(teaser: PageTeaser): Array<[field: string, what: Pa
 }
 
 /** The page value a field shows while it is empty, or undefined when the field does not follow a page (or the page gives nothing). */
-export function inheritedValue(state: ProjectState, schema: ListProp | undefined, item: Record<string, unknown> | null | undefined, field: string): string | ImageValue | undefined {
+export function inheritedValue(
+  state: ProjectState,
+  schema: ListProp | undefined,
+  item: Record<string, unknown> | null | undefined,
+  field: string
+): string | ImageValue | undefined {
   const teaser = schema?.pageTeaser;
   const page = teaserPage(state, teaser, item);
   if (!teaser || !page) return undefined;

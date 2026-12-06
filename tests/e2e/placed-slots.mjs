@@ -12,11 +12,14 @@ await createProject(win, { name: 'Slot Rows', parentDir: join(WORK, 'sites'), st
 
 const snapshot = () => win.evaluate(async () => window.builder.project.snapshot());
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 
 step('a card with Media, Actions, Body and Quiet slots in a Section, and a component with none');
 const pageId = (await snapshot()).state.site.homePageId;
@@ -47,8 +50,25 @@ const [{ definitionId: cardDef }] = await apply(
   ],
   'Make Offer card'
 );
-const [{ definitionId: plainDef }] = await apply([{ type: 'component.upsert', name: 'Plain note', insertAs: 'element', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'div', children: ['words'] }, { kind: 'text', id: 'words', tag: 'p', text: 'Note' }] }], 'Make Plain note');
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner: page, parentId: null, componentId: 'layout.section' }], 'Add a Section');
+const [{ definitionId: plainDef }] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Plain note',
+      insertAs: 'element',
+      properties: {},
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'div', children: ['words'] },
+        { kind: 'text', id: 'words', tag: 'p', text: 'Note' }
+      ]
+    }
+  ],
+  'Make Plain note'
+);
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner: page, parentId: null, componentId: 'layout.section' }],
+  'Add a Section'
+);
 const [{ nodeId: card }, { nodeId: plain }] = await apply(
   [
     { type: 'node.insert', owner: page, parentId: section, slot: 'content', definitionId: cardDef },
@@ -68,7 +88,8 @@ const list = win.getByTestId('quick-insert');
 const offered = () => list.getByRole('option').locator('.qi-name').allInnerTexts();
 const layer = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="page:${pageId}"][data-node="${nodeId}"]`);
 const openLayers = async () => {
-  if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+  if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail [aria-label="Layers"]').click();
 };
 /** Back to the card: through the Section's own Slots section, which lists it. */
 const selectCard = async () => {
@@ -90,7 +111,8 @@ const arrived = async (nodeId) => {
   await eventually(async () => assert.equal(await layer(nodeId).getAttribute('aria-selected'), 'true', `${nodeId} is selected`), 15000);
   await focused(name, 'focus is on its name');
 };
-const focused = (locator, what) => eventually(async () => assert.equal(await locator.evaluate((el) => el === document.activeElement), true, what), 15000);
+const focused = (locator, what) =>
+  eventually(async () => assert.equal(await locator.evaluate((el) => el === document.activeElement), true, what), 15000);
 const undo = async () => {
   const at = (await snapshot()).revision;
   await win.locator('.canvas').focus();
@@ -105,9 +127,22 @@ await eventually(async () => assert.match(await inspector.locator('.section-head
 await selectCard();
 
 step('the card lists its slots in the order it declares them, with what each takes and holds');
-assert.deepEqual(await inspector.locator('[data-instance-slot]').evaluateAll((els) => els.map((el) => el.dataset.instanceSlot)), ['media', 'actions', 'body', 'quiet']);
-assert.deepEqual(await inspector.locator('[data-slot-contract]').allInnerTexts(), ['Takes images · At most 1', 'Takes buttons and text · At most 2', 'Takes anything · No limit']);
-assert.deepEqual(await inspector.locator('[data-slot-count]').allInnerTexts(), ['Empty', 'Empty', 'Empty'], 'a slot that takes nothing says only that');
+assert.deepEqual(await inspector.locator('[data-instance-slot]').evaluateAll((els) => els.map((el) => el.dataset.instanceSlot)), [
+  'media',
+  'actions',
+  'body',
+  'quiet'
+]);
+assert.deepEqual(await inspector.locator('[data-slot-contract]').allInnerTexts(), [
+  'Takes images · At most 1',
+  'Takes buttons and text · At most 2',
+  'Takes anything · No limit'
+]);
+assert.deepEqual(
+  await inspector.locator('[data-slot-count]').allInnerTexts(),
+  ['Empty', 'Empty', 'Empty'],
+  'a slot that takes nothing says only that'
+);
 assert.match(await row('media').innerText(), /A picture above the words\./);
 assert.equal(await addTo('Quiet').isDisabled(), true, 'a slot that takes nothing has no Add');
 const describedBy = async (button) => win.locator(`[id="${await button.getAttribute('aria-describedby')}"]`).innerText();
@@ -170,7 +205,10 @@ step('when the change under an open list turns its Add off, focus goes to the se
 await addTo('Media').click();
 await list.waitFor();
 await focused(list.getByRole('combobox'), 'the cursor is in its search');
-const [{ nodeId: picture }] = await apply([{ type: 'node.insert', owner: page, parentId: card, slot: 'media', primitive: 'image' }], 'Fill Media');
+const [{ nodeId: picture }] = await apply(
+  [{ type: 'node.insert', owner: page, parentId: card, slot: 'media', primitive: 'image' }],
+  'Fill Media'
+);
 await list.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await addTo('Media').isDisabled(), true));
 await focused(name, 'focus is not lost');

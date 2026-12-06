@@ -10,7 +10,20 @@
  * operations were allowed to change, each still a value of the kind allowed. One refusal refuses the whole batch.
  */
 import type { EditOperation } from '@shared/ops';
-import type { Collection, ComponentDefinition, EntryDoc, GraphNode, ListItem, NodeTree, OwnerRef, ProjectState, PropSchema, SamplePrice, TableColumn, TableRow } from '@shared/types';
+import type {
+  Collection,
+  ComponentDefinition,
+  EntryDoc,
+  GraphNode,
+  ListItem,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  PropSchema,
+  SamplePrice,
+  TableColumn,
+  TableRow
+} from '@shared/types';
 import { priceText } from '@shared/sample-prices';
 import { isBinding } from '@shared/types';
 import { isImageBlock, isRichBlock, spanRuns, toRichText, type RichBlock } from '@shared/richtext';
@@ -37,10 +50,13 @@ export interface CopyEditorRefusal {
 /** What a property holds for a Copy Editor: plain text, rich text, or a picture. */
 type Kind = 'text' | 'rich' | 'image';
 type CopySchema = Extract<PropSchema, { type: 'string' | 'richtext' | 'image' }>;
-const isCopySchema = (schema: PropSchema | undefined): schema is CopySchema => schema?.type === 'string' || schema?.type === 'richtext' || schema?.type === 'image';
-const kindOf = (schema: PropSchema | undefined): Kind | null => (!isCopySchema(schema) ? null : schema.type === 'string' ? 'text' : schema.type === 'richtext' ? 'rich' : 'image');
+const isCopySchema = (schema: PropSchema | undefined): schema is CopySchema =>
+  schema?.type === 'string' || schema?.type === 'richtext' || schema?.type === 'image';
+const kindOf = (schema: PropSchema | undefined): Kind | null =>
+  !isCopySchema(schema) ? null : schema.type === 'string' ? 'text' : schema.type === 'richtext' ? 'rich' : 'image';
 
-const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && Object.hasOwn(record, key) ? record[key] : undefined);
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
+  record && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /** Foundation's Table block (#3451): a managed design's table passed whole to its `table` can be granted (#3457). */
 const TABLE_BLOCK = 'block.table';
@@ -75,7 +91,8 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
   const asShipped = (def: ComponentDefinition) => shipped.get(def) ?? (shipped.set(def, shippedAsIs(def)), shipped.get(def)!);
   const declared = new Map<ComponentDefinition, readonly string[]>();
   /** Whether a bundled theme declares this path copy on `def`, exactly as the app ships it (bundledCopyFields). */
-  const copyDeclared = (def: ComponentDefinition, path: string) => (declared.get(def) ?? (declared.set(def, bundledCopyFields(def)), declared.get(def)!)).includes(path);
+  const copyDeclared = (def: ComponentDefinition, path: string) =>
+    (declared.get(def) ?? (declared.set(def, bundledCopyFields(def)), declared.get(def)!)).includes(path);
   const qualifies = (definitionId: string, prop: string, field?: string): boolean => {
     if (field !== undefined) return itemQualifies(definitionId, prop, field);
     const key = `${definitionId}\u0000${prop}`;
@@ -92,8 +109,16 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
     }
     const kind = kindOf(schema);
     let ok = false;
-    const choosesEntries = () => (ENTRY_QUERY_PROPS as readonly string[]).includes(prop) && Object.values(def!.properties).some((p) => p.type === 'list' && p.feed === 'entries');
-    if (def && kind && isCopySchema(schema) && !choosesEntries() && !(destinations ??= formDestinationProps(state)).get(definitionId)?.has(prop)) {
+    const choosesEntries = () =>
+      (ENTRY_QUERY_PROPS as readonly string[]).includes(prop) &&
+      Object.values(def!.properties).some((p) => p.type === 'list' && p.feed === 'entries');
+    if (
+      def &&
+      kind &&
+      isCopySchema(schema) &&
+      !choosesEntries() &&
+      !(destinations ??= formDestinationProps(state)).get(definitionId)?.has(prop)
+    ) {
       if (def.kind === 'managed' && def.tree && schema.copyEditable === true) {
         visiting.add(key);
         const uses = bindingSites(def).filter((s) => isBinding(s.binding) && '$prop' in s.binding && s.binding.$prop === prop);
@@ -129,7 +154,13 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
     return (
       uses.length > 0 &&
       uses.every((site) => {
-        if (site.field !== 'prop' || site.prop !== 'table' || (site.binding as { field?: unknown }).field !== undefined || site.node.kind !== 'instance') return false;
+        if (
+          site.field !== 'prop' ||
+          site.prop !== 'table' ||
+          (site.binding as { field?: unknown }).field !== undefined ||
+          site.node.kind !== 'instance'
+        )
+          return false;
         const block = own(state.components, site.node.definitionId);
         return block?.componentId === TABLE_BLOCK && asShipped(block) && shownOnceIn(state, def.tree!, site.node.id);
       })
@@ -211,11 +242,14 @@ function treeOf(state: ProjectState, owner: OwnerRef): NodeTree | undefined {
  * is one in the library, with its own description, as decorative as it was. Whether it shows never changes.
  */
 function valueProblem(kind: Kind, was: unknown, now: unknown, before: ProjectState): string | null {
-  if (present(was, before) !== present(now, before)) return 'A copy editor rewords text and replaces pictures; adding or clearing them changes the layout, which is the host’s.';
+  if (present(was, before) !== present(now, before))
+    return 'A copy editor rewords text and replaces pictures; adding or clearing them changes the layout, which is the host’s.';
   if (kind === 'text') return typeof now === 'string' ? null : COPY_ONLY;
   if (kind === 'rich') {
     if (!Array.isArray(was) || !Array.isArray(now) || !now.every(isRichBlock)) return COPY_ONLY;
-    return sameValue(richFixtures(was as RichBlock[]), richFixtures(now)) ? null : 'A copy editor rewords text but does not add, remove or retarget its links, or change its headings, quotes, checklists, tables or pictures.';
+    return sameValue(richFixtures(was as RichBlock[]), richFixtures(now))
+      ? null
+      : 'A copy editor rewords text but does not add, remove or retarget its links, or change its headings, quotes, checklists, tables or pictures.';
   }
   if (!now || typeof now !== 'object' || Array.isArray(now) || !was || typeof was !== 'object') return COPY_ONLY;
   const image = now as Record<string, unknown>;
@@ -226,7 +260,8 @@ function valueProblem(kind: Kind, was: unknown, now: unknown, before: ProjectSta
   const prior = was as { alt?: unknown; decorative?: unknown };
   if (!sameValue(image.decorative, prior.decorative)) return 'Only the host can change whether a picture is decorative.';
   // A described picture stays described: a new picture may get a new description, never none.
-  if (!image.decorative && present(prior.alt, before) && !present(image.alt, before)) return 'A copy editor rewords a picture’s description but does not remove it.';
+  if (!image.decorative && present(prior.alt, before) && !present(image.alt, before))
+    return 'A copy editor rewords a picture’s description but does not remove it.';
   return null;
 }
 
@@ -234,7 +269,15 @@ function valueProblem(kind: Kind, was: unknown, now: unknown, before: ProjectSta
 type Leaf =
   | { kind: 'text'; rich: boolean }
   | { kind: 'prop'; prop: string; type: Kind; schema: PropSchema }
-  | { kind: 'item'; prop: string; itemId: string; field: string; type: Kind; list: Extract<PropSchema, { type: 'list' }>; /** The item fields whose words show where a link field goes. */ links: readonly { text: string; link: string }[] }
+  | {
+      kind: 'item';
+      prop: string;
+      itemId: string;
+      field: string;
+      type: Kind;
+      list: Extract<PropSchema, { type: 'list' }>;
+      /** The item fields whose words show where a link field goes. */ links: readonly { text: string; link: string }[];
+    }
   /** One cell's words (setCell, with its row) or one column's name (renameColumn) of a granted table (#3457). */
   | { kind: 'table'; prop: string; schema: Extract<PropSchema, { type: 'table' }>; columnId: string; rowId?: string };
 
@@ -242,27 +285,38 @@ const sameExcept = (a: object, b: object, ...skip: string[]): boolean => {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) {
     if (skip.includes(k)) continue;
-    if (Object.hasOwn(a, k) !== Object.hasOwn(b, k) || !sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) return false;
+    if (Object.hasOwn(a, k) !== Object.hasOwn(b, k) || !sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+      return false;
   }
   return true;
 };
 
 /** What a placement shows for a property: its own value, or its design's default. */
-const effective = (node: Extract<GraphNode, { kind: 'instance' }>, prop: string, schema: PropSchema): unknown => (Object.hasOwn(node.props, prop) ? node.props[prop] : schema.default);
+const effective = (node: Extract<GraphNode, { kind: 'instance' }>, prop: string, schema: PropSchema): unknown =>
+  Object.hasOwn(node.props, prop) ? node.props[prop] : schema.default;
 
 /** An address as written to compare, or a number as every digit it dials. */
-const contactKey = (c: NonNullable<ReturnType<typeof contactInText>>) => (c.kind === 'email' ? c.address.toLowerCase() : c.digits.replace(/\D/g, ''));
+const contactKey = (c: NonNullable<ReturnType<typeof contactInText>>) =>
+  c.kind === 'email' ? c.address.toLowerCase() : c.digits.replace(/\D/g, '');
 
-const isRow = (v: unknown): v is ListItem => !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { id?: unknown }).id === 'string';
+const isRow = (v: unknown): v is ListItem =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as { id?: unknown }).id === 'string';
 
 /**
  * Why a list, changed at the item fields it was allowed (`leaves`, all of one property), changed anywhere else or to a
  * value it may not hold: the same items, in the same order, each the same but for its allowed fields. A field an item
  * leaves out shows the field's default, so one filled in with it has not changed.
  */
-function listProblem(list: Extract<PropSchema, { type: 'list' }>, was: unknown, now: unknown, leaves: readonly Extract<Leaf, { kind: 'item' }>[], before: ProjectState): string | null {
+function listProblem(
+  list: Extract<PropSchema, { type: 'list' }>,
+  was: unknown,
+  now: unknown,
+  leaves: readonly Extract<Leaf, { kind: 'item' }>[],
+  before: ProjectState
+): string | null {
   if (!Array.isArray(was) || !Array.isArray(now) || !was.every(isRow) || !now.every(isRow)) return COPY_ONLY;
-  if (was.length !== now.length || was.some((row, i) => row.id !== now[i].id)) return 'A copy editor rewords a list’s items but does not add, remove or reorder them.';
+  if (was.length !== now.length || was.some((row, i) => row.id !== now[i].id))
+    return 'A copy editor rewords a list’s items but does not add, remove or reorder them.';
   for (const [i, a] of was.entries()) {
     const b = now[i];
     const fieldOf = (k: string) => (Object.hasOwn(list.fields, k) ? list.fields[k] : undefined);
@@ -278,9 +332,11 @@ function listProblem(list: Extract<PropSchema, { type: 'list' }>, was: unknown, 
           if (sameValue(shown(a, k), shown(b, k))) continue;
           const opens = contactInLink(shown(b, link));
           const now = contactInText(shown(b, k));
-          if (opens && now && contactKey(now) !== contactKey(opens)) return 'A copy editor rewords an item’s text but does not change where it links.';
+          if (opens && now && contactKey(now) !== contactKey(opens))
+            return 'A copy editor rewords an item’s text but does not change where it links.';
         }
-      } else if (!sameValue(shown(a, k), shown(b, k))) return fieldOf(k)?.type === 'link' ? 'A copy editor rewords an item’s text but does not change where it links.' : COPY_ONLY;
+      } else if (!sameValue(shown(a, k), shown(b, k)))
+        return fieldOf(k)?.type === 'link' ? 'A copy editor rewords an item’s text but does not change where it links.' : COPY_ONLY;
     }
   }
   return null;
@@ -294,7 +350,8 @@ const isTableRow = (v: unknown): v is TableRow => isEntry(v) && typeof v.id === 
 const cellLinks = (cell: unknown): unknown[] => cellSpans(cell).flatMap((span) => (span.link ? [span.link] : []));
 
 /** Every link a cell stores, shown or not (one on a span of only spaces shows nothing, but the host's checks count it). */
-const storedLinks = (cell: unknown): unknown[] => (Array.isArray(cell) ? cell.flatMap((span) => (isEntry(span) && span.link !== undefined ? [span.link] : [])) : []);
+const storedLinks = (cell: unknown): unknown[] =>
+  Array.isArray(cell) ? cell.flatMap((span) => (isEntry(span) && span.link !== undefined ? [span.link] : [])) : [];
 
 const TABLE_LINKS = 'A copy editor rewords a table’s cells but does not add, remove or change its links.';
 
@@ -319,7 +376,8 @@ function tableProblem(was: unknown, now: unknown, leaves: readonly Extract<Leaf,
     if (sameValue(a.label, b.label)) continue;
     const renamed = leaves.some((l) => l.rowId === undefined && l.columnId === a.id);
     if (!renamed) return COPY_ONLY;
-    if (typeof b.label !== 'string' || !b.label.trim()) return 'A copy editor renames a table’s columns but does not leave one without a name.';
+    if (typeof b.label !== 'string' || !b.label.trim())
+      return 'A copy editor renames a table’s columns but does not leave one without a name.';
   }
   for (const [i, a] of rowsA.entries()) {
     const b = rowsB[i];
@@ -354,14 +412,19 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
   if ((now.samplePrices ?? []).some((m) => !(was.samplePrices ?? []).some((w) => same(w, m)))) return COPY_ONLY;
   // Only where the price it names is no longer what the placement shows.
   const def = own(before.components, now.definitionId);
-  for (const w of was.samplePrices ?? []) if (!(now.samplePrices ?? []).some((m) => same(w, m)) && def && priceText(now, def, w) === w.value) return COPY_ONLY;
+  for (const w of was.samplePrices ?? [])
+    if (!(now.samplePrices ?? []).some((m) => same(w, m)) && def && priceText(now, def, w) === w.value) return COPY_ONLY;
   // Text kept through a site rename (a brand property of the header or footer) stops following it once it is reworded.
   const kept = new Set(now.keepsText);
   // A kept value of a list's item (detail:…:items[id].value) goes with an edit of that item's field.
   const edits = (key: string) => {
     const at = keptField(key);
     if (!at) return leaves.some((l) => (l.kind === 'prop' || l.kind === 'item') && l.prop === key);
-    return leaves.some((l) => (l.kind === 'prop' && l.prop === at.prop) || (l.kind === 'item' && l.prop === at.prop && l.itemId === at.itemId && l.field === at.field));
+    return leaves.some(
+      (l) =>
+        (l.kind === 'prop' && l.prop === at.prop) ||
+        (l.kind === 'item' && l.prop === at.prop && l.itemId === at.itemId && l.field === at.field)
+    );
   };
   for (const prop of was.keepsText ?? []) if (!kept.has(prop) && !edits(prop)) return COPY_ONLY;
   if ([...kept].some((prop) => !was.keepsText?.includes(prop))) return COPY_ONLY;
@@ -381,7 +444,8 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
       continue;
     }
     if (!leaf) {
-      if (Object.hasOwn(was.props, prop) !== Object.hasOwn(now.props, prop) || !sameValue(was.props[prop], now.props[prop])) return COPY_ONLY;
+      if (Object.hasOwn(was.props, prop) !== Object.hasOwn(now.props, prop) || !sameValue(was.props[prop], now.props[prop]))
+        return COPY_ONLY;
       continue;
     }
     const problem = valueProblem(leaf.type, effective(was, prop, leaf.schema), effective(now, prop, leaf.schema), before);
@@ -395,7 +459,11 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
  * it may be saved. Pure: the host runs it on the project the engine is about to commit (main/controller.ts applyGuest's
  * guard), so what is saved is exactly what was checked.
  */
-export function copyEditorBatchProblem(before: ProjectState, after: ProjectState, operations: readonly EditOperation[]): CopyEditorRefusal | null {
+export function copyEditorBatchProblem(
+  before: ProjectState,
+  after: ProjectState,
+  operations: readonly EditOperation[]
+): CopyEditorRefusal | null {
   const editable = copyEditableLookup(before);
   // The values the operations may change, by page and element.
   const allowed = new Map<string, Map<string, Leaf[]>>();
@@ -422,7 +490,8 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
       const entryId = op.entryId!;
       const key = `${op.collectionId}\u0000${entryId}`;
       if (op.type === 'entry.create') created.set(op.collectionId, [...(created.get(op.collectionId) ?? []), entryId]);
-      else if (!own(collection.entries, entryId) && !created.get(op.collectionId)?.includes(entryId)) return refuse('A copy editor changes only entries the collection has.');
+      else if (!own(collection.entries, entryId) && !created.get(op.collectionId)?.includes(entryId))
+        return refuse('A copy editor changes only entries the collection has.');
       const fields = entryFields.get(key) ?? new Set<string>();
       for (const [k, v] of Object.entries(op)) {
         if (v === undefined || k === 'type' || k === 'collectionId' || k === 'entryId' || k === 'draft') continue;
@@ -454,26 +523,38 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
       const list = def ? own(def.properties, op.prop) : undefined;
       const fieldSchema = list?.type === 'list' ? own(list.fields, op.field) : undefined;
       const type = kindOf(fieldSchema);
-      if (node.kind !== 'instance' || list?.type !== 'list' || !type || !editable(node.definitionId, op.prop, op.field)) return refuse(`Only the host can change “${(fieldSchema?.label ?? op.field).slice(0, 60)}”.`);
+      if (node.kind !== 'instance' || list?.type !== 'list' || !type || !editable(node.definitionId, op.prop, op.field))
+        return refuse(`Only the host can change “${(fieldSchema?.label ?? op.field).slice(0, 60)}”.`);
       const placed = own(node.props, op.prop);
-      if (isBinding(placed) || Object.hasOwn(node.listSources ?? {}, op.prop)) return refuse('A copy editor cannot change content that comes from elsewhere.');
+      if (isBinding(placed) || Object.hasOwn(node.listSources ?? {}, op.prop))
+        return refuse('A copy editor cannot change content that comes from elsewhere.');
       const rows = Array.isArray(placed) ? placed : Array.isArray(list.default) ? list.default : [];
       const at = placedItemIndex(rows as ListItem[], op.owner, node.id, op.itemId);
       if (at < 0 || !isRow(rows[at])) return refuse('A copy editor changes only what is already on the site’s pages, header and footer.');
-      leaf = { kind: 'item', prop: op.prop, itemId: (rows[at] as ListItem).id, field: op.field, type, list, links: itemLinkPairs(def!, op.prop) };
+      leaf = {
+        kind: 'item',
+        prop: op.prop,
+        itemId: (rows[at] as ListItem).id,
+        field: op.field,
+        type,
+        list,
+        links: itemLinkPairs(def!, op.prop)
+      };
     } else if (op.type === 'instance.editTable') {
       // One cell's words or one column's name of a table the host grants (#3457); copyEditorOperationProblem has
       // already held the step to those two and the IDs that name them.
       const def = node.kind === 'instance' ? own(before.components, node.definitionId) : undefined;
       const schema = def ? own(def.properties, op.prop) : undefined;
-      if (node.kind !== 'instance' || schema?.type !== 'table' || !editable(node.definitionId, op.prop)) return refuse(`Only the host can change “${(schema?.label ?? op.prop).slice(0, 60)}”.`);
+      if (node.kind !== 'instance' || schema?.type !== 'table' || !editable(node.definitionId, op.prop))
+        return refuse(`Only the host can change “${(schema?.label ?? op.prop).slice(0, 60)}”.`);
       if (isBinding(own(node.props, op.prop))) return refuse('A copy editor cannot change content that comes from elsewhere.');
       leaf = { kind: 'table', prop: op.prop, schema, columnId: op.columnId!, ...(op.action === 'setCell' ? { rowId: op.rowId! } : {}) };
     } else {
       const def = node.kind === 'instance' ? own(before.components, node.definitionId) : undefined;
       const schema = def ? own(def.properties, op.prop) : undefined;
       const type = kindOf(schema);
-      if (node.kind !== 'instance' || !schema || !type || !editable(node.definitionId, op.prop)) return refuse(`Only the host can change “${(schema?.label ?? op.prop).slice(0, 60)}”.`);
+      if (node.kind !== 'instance' || !schema || !type || !editable(node.definitionId, op.prop))
+        return refuse(`Only the host can change “${(schema?.label ?? op.prop).slice(0, 60)}”.`);
       if (isBinding(own(node.props, op.prop))) return refuse('A copy editor cannot change content that comes from elsewhere.');
       leaf = { kind: 'prop', prop: op.prop, type, schema };
     }
@@ -494,14 +575,24 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
     const was = (before as unknown as Record<string, unknown>)[key];
     const now = (after as unknown as Record<string, unknown>)[key];
     if (key === 'site') {
-      if (!sameExcept(before.site, after.site, 'shell') || !sameValue({ ...before.site.shell, header: null, footer: null }, { ...after.site.shell, header: null, footer: null })) return refused();
+      if (
+        !sameExcept(before.site, after.site, 'shell') ||
+        !sameValue({ ...before.site.shell, header: null, footer: null }, { ...after.site.shell, header: null, footer: null })
+      )
+        return refused();
       continue;
     }
     if (!sameValue(was, now)) return refused();
   }
   const trees: [string, NodeTree | undefined, NodeTree | undefined][] = [
-    ...[...new Set([...Object.keys(before.pages), ...Object.keys(after.pages)])].map((id): [string, NodeTree | undefined, NodeTree | undefined] => [`page:${id}`, own(before.pages, id), own(after.pages, id)]),
-    ...(['header', 'footer'] as const).map((part): [string, NodeTree | undefined, NodeTree | undefined] => [`shell:${part}`, before.site.shell[part], after.site.shell[part]])
+    ...[...new Set([...Object.keys(before.pages), ...Object.keys(after.pages)])].map(
+      (id): [string, NodeTree | undefined, NodeTree | undefined] => [`page:${id}`, own(before.pages, id), own(after.pages, id)]
+    ),
+    ...(['header', 'footer'] as const).map((part): [string, NodeTree | undefined, NodeTree | undefined] => [
+      `shell:${part}`,
+      before.site.shell[part],
+      after.site.shell[part]
+    ])
   ];
   for (const [key, was, now] of trees) {
     if (!was || !now) return refused();
@@ -510,7 +601,11 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
     if (!sameExcept(was, now, 'nodes', 'translationReview', 'seo')) return refused();
     // A page's search title and description, where its operations changed them (#2187).
     const seo = key.startsWith('page:') ? pageSeo.get(key.slice('page:'.length)) : undefined;
-    if (!sameValue((was as { seo?: unknown }).seo, (now as { seo?: unknown }).seo) && !(seo && changedOnly((was as { seo?: unknown }).seo, (now as { seo?: unknown }).seo, seo))) return refused();
+    if (
+      !sameValue((was as { seo?: unknown }).seo, (now as { seo?: unknown }).seo) &&
+      !(seo && changedOnly((was as { seo?: unknown }).seo, (now as { seo?: unknown }).seo, seo))
+    )
+      return refused();
     const nodeIds = new Set([...Object.keys(was.nodes), ...Object.keys(now.nodes)]);
     for (const nodeId of nodeIds) {
       const a = own(was.nodes, nodeId);
@@ -527,7 +622,8 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
 }
 
 /** A record's fields, or none for a value that is not one. */
-const fieldsIn = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const fieldsIn = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 /** A record of settings, or none at all (an entry left with no search settings keeps no record of them). */
 const recordOrNone = (v: unknown) => v === undefined || fieldsIn(v) === v;
@@ -539,11 +635,20 @@ const recordOrNone = (v: unknown) => v === undefined || fieldsIn(v) === v;
 function changedOnly(was: unknown, now: unknown, keys: ReadonlySet<string>): boolean {
   if (sameValue(was, now)) return true;
   if (!recordOrNone(was) || !recordOrNone(now)) return false;
-  return sameExcept(fieldsIn(was), fieldsIn(now), ...keys) && [...keys].every((k) => fieldsIn(now)[k] === undefined || typeof fieldsIn(now)[k] === 'string');
+  return (
+    sameExcept(fieldsIn(was), fieldsIn(now), ...keys) &&
+    [...keys].every((k) => fieldsIn(now)[k] === undefined || typeof fieldsIn(now)[k] === 'string')
+  );
 }
 
 /** The details of an entry a copy editor's operation names, as the entry stores them. */
-const ENTRY_LEAVES: Record<string, keyof EntryDoc> = { title: 'title', author: 'author', excerpt: 'excerpt', body: 'body', featuredImageAlt: 'featuredImageAlt' };
+const ENTRY_LEAVES: Record<string, keyof EntryDoc> = {
+  title: 'title',
+  author: 'author',
+  excerpt: 'excerpt',
+  body: 'body',
+  featuredImageAlt: 'featuredImageAlt'
+};
 
 /**
  * Why a Copy Editor's batch left the site's collections other than as its operations allowed (#2187), or null when it
@@ -551,7 +656,12 @@ const ENTRY_LEAVES: Record<string, keyof EntryDoc> = { title: 'title', author: '
  * no entry deleted; each entry changed only at the details its operations named; and each new entry one of theirs, a
  * draft with nothing set but those details and what the engine gives every new entry (its address and date).
  */
-function collectionsProblem(before: ProjectState, after: ProjectState, fields: ReadonlyMap<string, ReadonlySet<string>>, created: ReadonlyMap<string, readonly string[]>): string | null {
+function collectionsProblem(
+  before: ProjectState,
+  after: ProjectState,
+  fields: ReadonlyMap<string, ReadonlySet<string>>,
+  created: ReadonlyMap<string, readonly string[]>
+): string | null {
   const ids = new Set([...Object.keys(before.collections), ...Object.keys(after.collections)]);
   for (const cid of ids) {
     const was = own(before.collections, cid);
@@ -577,12 +687,23 @@ function collectionsProblem(before: ProjectState, after: ProjectState, fields: R
 }
 
 /** A new entry as the engine starts it, before any detail is written: a draft at the address and date it was given. */
-const freshEntry = (entry: EntryDoc): EntryDoc => ({ schemaVersion: entry.schemaVersion, id: entry.id, slug: entry.slug, title: entry.title, publishedAt: entry.publishedAt, draft: true, terms: {}, values: {}, body: [] });
+const freshEntry = (entry: EntryDoc): EntryDoc => ({
+  schemaVersion: entry.schemaVersion,
+  id: entry.id,
+  slug: entry.slug,
+  title: entry.title,
+  publishedAt: entry.publishedAt,
+  draft: true,
+  terms: {},
+  values: {},
+  body: []
+});
 
 /** Why `now` differs from `was` other than at the details `named` (their words and search text), or null. */
 function entryProblem(was: EntryDoc, now: EntryDoc, named: ReadonlySet<string>, collection: Collection): string | null {
   const leaves = Object.keys(ENTRY_LEAVES).filter((k) => named.has(k));
-  if (!sameExcept(was, now, ...leaves, 'seo', 'values')) return 'A copy editor writes an entry’s words and search text, and nothing else of it.';
+  if (!sameExcept(was, now, ...leaves, 'seo', 'values'))
+    return 'A copy editor writes an entry’s words and search text, and nothing else of it.';
   const seo = new Set([...(named.has('seoTitle') ? ['title'] : []), ...(named.has('description') ? ['description'] : [])]);
   if (!changedOnly(was.seo, now.seo, seo)) return 'Only the host can change how search engines treat an entry.';
   const values = new Set([...named].filter((k) => k.startsWith('values.')).map((k) => k.slice('values.'.length)));
@@ -609,7 +730,11 @@ export function copyEditableProps(state: ProjectState): Record<string, string[]>
     const props = Object.entries(def.properties).flatMap(([prop, schema]) => [
       ...(editable(id, prop) ? [prop] : []),
       // A list's item fields as `list.field` (#2191).
-      ...(schema.type === 'list' ? Object.keys(schema.fields).filter((field) => editable(id, prop, field)).map((field) => `${prop}.${field}`) : [])
+      ...(schema.type === 'list'
+        ? Object.keys(schema.fields)
+            .filter((field) => editable(id, prop, field))
+            .map((field) => `${prop}.${field}`)
+        : [])
     ]);
     if (props.length) out[id] = props;
   }

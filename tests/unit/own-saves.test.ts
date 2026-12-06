@@ -83,8 +83,12 @@ describe('a change the watch reports', () => {
   it('reads nothing back when every file it names holds what the app saved there, a removed one included', async () => {
     const { s, home } = await make();
     const about = s.state.site.pageOrder.find((id) => id !== home)!;
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed in the app' }] }, { label: 'Describe' })).ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'page.remove', pageId: about, replacementPageId: home }] }, { label: 'Remove' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed in the app' }] }, { label: 'Describe' })).ok
+    ).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'page.remove', pageId: about, replacementPageId: home }] }, { label: 'Remove' })).ok).toBe(
+      true
+    );
     const full = fullReads(s);
     const revision = s.revision;
     expect(await s.reloadChanged([page(home), page(about), SITE])).toEqual({ ok: true });
@@ -94,7 +98,9 @@ describe('a change the watch reports', () => {
 
   it('reads the whole project for a file changed outside the app, and takes it as a step Undo takes back', async () => {
     const { dir, s, home } = await make();
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed in the app' }] }, { label: 'Describe' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Typed in the app' }] }, { label: 'Describe' })).ok
+    ).toBe(true);
     // Saved elsewhere at the same moment as the app's own save of the home page: both are named, one is not the app's.
     const site = read(dir, SITE);
     site.description = 'Written in another editor';
@@ -158,7 +164,14 @@ describe('a change the watch reports', () => {
     const { dir, s } = await make();
     const original = readFileSync(join(dir, SITE), 'utf8');
     await s.beginRun('run_a');
-    expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_a', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'AI name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_a', history: false }
+        )
+      ).ok
+    ).toBe(true);
     const site = read(dir, SITE);
     site.description = 'Edited in another editor';
     write(dir, SITE, site);
@@ -194,7 +207,9 @@ async function openInController() {
   /** The system telling the watches that each of `files` (project-relative, with /) changed, by its own name for it. */
   const tell = (...files: string[]) => {
     for (const f of files) {
-      const root = [...watches.keys()].filter((w) => f.startsWith(`${relative(dir, w).split(sep).join('/')}/`)).sort((x, y) => y.length - x.length)[0];
+      const root = [...watches.keys()]
+        .filter((w) => f.startsWith(`${relative(dir, w).split(sep).join('/')}/`))
+        .sort((x, y) => y.length - x.length)[0];
       expect(root, `no watch covers ${f}`).toBeDefined();
       watches.get(root)!.tell('rename', relative(root, join(dir, f)));
     }
@@ -203,7 +218,13 @@ async function openInController() {
 }
 
 /** What the system tells of one of the app's saves of `doc`: its temporary file, the document, the generated manifest. */
-const saveOf = (doc: string) => [`${doc.slice(0, doc.lastIndexOf('/'))}/.0123456789ab.tmp`, doc, doc, 'siteorigin/.ba9876543210.tmp', 'siteorigin/generated-manifest.json'];
+const saveOf = (doc: string) => [
+  `${doc.slice(0, doc.lastIndexOf('/'))}/.0123456789ab.tmp`,
+  doc,
+  doc,
+  'siteorigin/.ba9876543210.tmp',
+  'siteorigin/generated-manifest.json'
+];
 
 describe('the file watch of an open project', () => {
   it('does not read the project back after the app’s own save, and still takes a file saved outside the app', async () => {
@@ -303,7 +324,11 @@ describe('the file watch of an open project', () => {
     const whole = vi.spyOn(session, 'reloadFromDisk');
     // The first look (of a change made outside the app) is slow to be let in, and then turned away.
     let refuse!: () => void;
-    const looked = vi.spyOn(session, 'reloadChanged').mockImplementationOnce(() => new Promise((resolve) => (refuse = () => resolve({ ok: false, message: 'The project lock could not be checked.' }))));
+    const looked = vi
+      .spyOn(session, 'reloadChanged')
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (refuse = () => resolve({ ok: false, message: 'The project lock could not be checked.' })))
+      );
     const site = read(dir, SITE);
     site.description = 'Written in another editor';
     write(dir, SITE, site);
@@ -385,7 +410,9 @@ describe('the file watch of an open project', () => {
     const whole = vi.spyOn(session, 'reloadFromDisk');
     // The first look is slow to be let in; the next is queued behind it.
     let release!: () => void;
-    const looked = vi.spyOn(session, 'reloadChanged').mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ ok: true }))));
+    const looked = vi
+      .spyOn(session, 'reloadChanged')
+      .mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ ok: true }))));
     expect((await c.apply({ operations: [{ type: 'page.update', pageId: home, description: 'One' }] })).ok).toBe(true);
     tell(...saveOf(page(home)));
     await vi.waitFor(() => expect(looked).toHaveBeenCalledTimes(1), { timeout: 5000, interval: 20 });
@@ -452,7 +479,12 @@ describe('an outside edit that breaks a code component (#1533)', () => {
     for (const name of names) {
       const source = `<p>${name}</p>\n`;
       // Made as the editor makes it in Developer mode.
-      expect(await open.session.apply({ operations: [{ type: 'component.createCode', name, source }] }, { label: `Create ${name}`, codeAllowed: true })).toMatchObject({ ok: true });
+      expect(
+        await open.session.apply(
+          { operations: [{ type: 'component.createCode', name, source }] },
+          { label: `Create ${name}`, codeAllowed: true }
+        )
+      ).toMatchObject({ ok: true });
       const def = Object.values(open.session.state.components).find((d) => d.name === name)!;
       ids[name] = { id: def.id, path: def.sourcePath!, source };
     }
@@ -477,7 +509,9 @@ describe('an outside edit that breaks a code component (#1533)', () => {
     expect(refusal.severity).toBe('error');
     expect(refusal.site).toBe(path);
     expect(problem.line).toBeGreaterThan(1);
-    expect(refusal.message).toBe(`The edited code for "Greeting" has problems, so it was not loaded (${path}, line ${problem.line}): ${problem.message}`);
+    expect(refusal.message).toBe(
+      `The edited code for "Greeting" has problems, so it was not loaded (${path}, line ${problem.line}): ${problem.message}`
+    );
     // Sent to the editor at once, though the project did not change.
     expect(sent).toContain('project:changed');
     expect(session.revision).toBe(revision);
@@ -486,7 +520,14 @@ describe('an outside edit that breaks a code component (#1533)', () => {
     expect(readFileSync(join(dir, path), 'utf8')).toBe(broken);
     // A save made from the version that loaded is refused rather than written over the outside edit.
     const { sourceHash } = await import('../../src/pipeline/apply');
-    const saved = await session.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: '<p>Saved in the app</p>\n', expectedHash: sourceHash(source) }] }, { label: 'Edit Greeting source', codeAllowed: true });
+    const saved = await session.apply(
+      {
+        operations: [
+          { type: 'component.updateSource', definitionId: id, source: '<p>Saved in the app</p>\n', expectedHash: sourceHash(source) }
+        ]
+      },
+      { label: 'Edit Greeting source', codeAllowed: true }
+    );
     expect(saved.ok).toBe(false);
     expect(readFileSync(join(dir, path), 'utf8')).toBe(broken);
     expect(refusals()).toHaveLength(1);
@@ -508,17 +549,30 @@ describe('an outside edit that breaks a code component (#1533)', () => {
     doc.title = 'Retitled in another editor';
     write(dir, page(home), doc);
     tell(ids.First.path, ids.Second.path, page(home));
-    await vi.waitFor(() => expect(refusals().map((d) => d.owner?.id).sort()).toEqual([ids.First.id, ids.Second.id].sort()), { timeout: 5000, interval: 20 });
+    await vi.waitFor(
+      () =>
+        expect(
+          refusals()
+            .map((d) => d.owner?.id)
+            .sort()
+        ).toEqual([ids.First.id, ids.Second.id].sort()),
+      { timeout: 5000, interval: 20 }
+    );
     expect(session.state.pages[home].title).not.toBe('Retitled in another editor');
     expect(refusals().every((d) => d.severity === 'error')).toBe(true);
     // First is fixed: only Second is refused now, and nothing loads yet, so First is told it waits on it.
     writeFileSync(join(dir, ids.First.path), '<p>First, fixed</p>\n');
     tell(ids.First.path);
     const severities = () => Object.fromEntries(refusals().map((d) => [d.owner?.id, d.severity]));
-    await vi.waitFor(() => expect(severities()).toEqual({ [ids.First.id]: 'warning', [ids.Second.id]: 'error' }), { timeout: 5000, interval: 20 });
+    await vi.waitFor(() => expect(severities()).toEqual({ [ids.First.id]: 'warning', [ids.Second.id]: 'error' }), {
+      timeout: 5000,
+      interval: 20
+    });
     const second = refusals().find((d) => d.owner?.id === ids.Second.id)!.message;
     expect(second).toMatch(/^The edited code for "Second" has problems, so it was not loaded/);
-    expect(refusals().find((d) => d.owner?.id === ids.First.id)?.message).toBe(`The edited code for "First" (${ids.First.path}) has not loaded yet: it waits, because other edited code has problems. ${second}`);
+    expect(refusals().find((d) => d.owner?.id === ids.First.id)?.message).toBe(
+      `The edited code for "First" (${ids.First.path}) has not loaded yet: it waits, because other edited code has problems. ${second}`
+    );
     expect(session.state.components[ids.First.id].source).toBe(ids.First.source);
     // Second is fixed too: the whole batch loads as one outside change, and nothing is refused.
     writeFileSync(join(dir, ids.Second.path), '<p>Second, fixed</p>\n');
@@ -548,7 +602,9 @@ describe('an outside edit that breaks a code component (#1533)', () => {
     // It says why: the reason the read was refused, as a read now gives it.
     const why = await session.reloadFromDisk();
     expect(why.ok).toBe(false);
-    expect(refusals()[0].message).toBe(`The edited code for "Greeting" (${path}) has not loaded yet: it waits with the other changed files. ${why.message}`);
+    expect(refusals()[0].message).toBe(
+      `The edited code for "Greeting" (${path}) has not loaded yet: it waits with the other changed files. ${why.message}`
+    );
     expect(session.state.components[id].source).toBe(source);
     // The site put right: everything loads, and nothing is refused.
     write(dir, SITE, goodSite);
@@ -578,7 +634,9 @@ describe('an outside edit that breaks a code component (#1533)', () => {
     expect(refusals()).toHaveLength(1);
     // The fixed code is read, but the step that records it fails: the editor is not told it loaded.
     writeFileSync(join(dir, path), '<p>Fixed</p>\n');
-    const saving = vi.spyOn(session as unknown as { saveLocalState(): Promise<void> }, 'saveLocalState').mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    const saving = vi
+      .spyOn(session as unknown as { saveLocalState(): Promise<void> }, 'saveLocalState')
+      .mockRejectedValueOnce(new Error('EACCES: permission denied'));
     await expect(session.reloadChanged([path])).rejects.toThrow('EACCES');
     saving.mockRestore();
     expect(refusals()).toHaveLength(1);

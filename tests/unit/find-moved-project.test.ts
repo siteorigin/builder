@@ -4,7 +4,19 @@
  * restart reads. A cancel, another project of the same name, or an opening that is not listed keeps the entry.
  */
 import { EventEmitter } from 'node:events';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -80,7 +92,10 @@ async function makeProject(parent: string, folder: string, name: string): Promis
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
   mkdirSync(join(dir, 'node_modules/.bin'));
   symlinkSync('../@sveltejs/kit/package.json', join(dir, 'node_modules/.bin/kit'));
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   return dir;
 }
 
@@ -98,7 +113,11 @@ const projectId = (dir: string) => JSON.parse(readFileSync(join(dir, 'siteorigin
 const listed = async (...roots: string[]) => (await settings.recents()).filter((r) => roots.some((root) => r.dir.startsWith(root)));
 /** The list as saved, which is what the next start of the app reads. */
 const saved = (...roots: string[]) =>
-  (JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')) as { recents: Array<{ dir: string; name: string; projectId?: string }> }).recents.filter((r) => roots.some((root) => r.dir.startsWith(root)));
+  (
+    JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')) as {
+      recents: Array<{ dir: string; name: string; projectId?: string }>;
+    }
+  ).recents.filter((r) => roots.some((root) => r.dir.startsWith(root)));
 
 /**
  * Mill Road opened once in its client folder, then closed and moved to delivered work while the app was not looking,
@@ -157,14 +176,18 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     // A restart reads the same list back.
     vi.resetModules();
     const fresh = await import('../../src/main/settings');
-    expect((await fresh.recents()).filter((r) => r.dir.startsWith(root)).map((r) => [r.dir, r.name, r.missing])).toEqual([[moved, 'Mill Road', false]]);
+    expect((await fresh.recents()).filter((r) => r.dir.startsWith(root)).map((r) => [r.dir, r.name, r.missing])).toEqual([
+      [moved, 'Mill Road', false]
+    ]);
   });
 
   it('keeps the missing entry when the picker or the trust prompt is cancelled, and replaces it once trusted, whatever the folder is now called', async () => {
     const { root, old, moved, c } = await movedMillRoad('mill-road-2026');
     // The picker cancelled. It asked for a folder, naming the project, on every platform.
     expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({ ok: false });
-    expect(env.asked).toEqual([expect.objectContaining({ title: 'Find Mill Road', message: 'Choose the folder Mill Road is in now.', properties: ['openDirectory'] })]);
+    expect(env.asked).toEqual([
+      expect.objectContaining({ title: 'Find Mill Road', message: 'Choose the folder Mill Road is in now.', properties: ['openDirectory'] })
+    ]);
     expect((await listed(root)).map((r) => r.dir)).toEqual([old]);
     // A ZIP file would unpack a new copy: it is refused before anything is read or made.
     const zip = join(root, 'mill-road-backup.zip');
@@ -174,7 +197,10 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     expect((await listed(root)).map((r) => r.dir)).toEqual([old]);
     // The moved folder is not trusted at its new place: the open stops at the trust prompt, and Cancel ends it there.
     pick(moved);
-    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({ ok: false, needsTrust: { dir: moved, name: 'Mill Road', reason: 'new', summary: expect.any(Object) } });
+    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({
+      ok: false,
+      needsTrust: { dir: moved, name: 'Mill Road', reason: 'new', summary: expect.any(Object) }
+    });
     expect((await listed(root)).map((r) => r.dir)).toEqual([old]);
     // Trust and open, asked for the same entry: the moved folder takes its place.
     expect(await c.trustAndOpen(moved, { replaces: old })).toEqual({ ok: true });
@@ -221,7 +247,10 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     mkdirSync(join(root, 'moved'));
     renameSync(copy, moved);
     writeFileSync(join(moved, 'siteorigin.project.json'), JSON.stringify({ ...manifest, schemaVersion: SCHEMA_VERSION + 1 }));
-    expect(await c.trustAndOpen(moved, { replaces: original })).toMatchObject({ ok: false, message: expect.stringContaining('from a newer version of SiteOrigin Builder') });
+    expect(await c.trustAndOpen(moved, { replaces: original })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('from a newer version of SiteOrigin Builder')
+    });
     expect(c.session).toBeFalsy();
     expect((await listed(root)).map((r) => [r.dir, r.missing])).toEqual([
       [copy, true],
@@ -272,7 +301,12 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
 });
 
 describe('the recent entry a found project replaces', () => {
-  const at = (dir: string, name: string, projectId?: string) => ({ dir, name, openedAt: '2026-01-01T00:00:00.000Z', ...(projectId ? { projectId } : {}) });
+  const at = (dir: string, name: string, projectId?: string) => ({
+    dir,
+    name,
+    openedAt: '2026-01-01T00:00:00.000Z',
+    ...(projectId ? { projectId } : {})
+  });
 
   it('keeps an entry listed before IDs were kept, or with an ID that is not one, until it is removed', async () => {
     const root = temp('legacy');
@@ -281,7 +315,12 @@ describe('the recent entry a found project replaces', () => {
     const empty = join(root, 'empty', 'mill-road');
     // A settings file from before IDs were kept, and hand-edited rows. A project's folder is named after it, so two
     // Mill Roads sit in two mill-road folders: nothing tells these apart from another project of that name.
-    writeFileSync(join(env.userData, 'settings.json'), JSON.stringify({ recents: [at(gone, 'Mill Road'), { ...at(odd, 'Mill Road'), projectId: 42 }, { ...at(empty, 'Mill Road'), projectId: '' }] }));
+    writeFileSync(
+      join(env.userData, 'settings.json'),
+      JSON.stringify({
+        recents: [at(gone, 'Mill Road'), { ...at(odd, 'Mill Road'), projectId: 42 }, { ...at(empty, 'Mill Road'), projectId: '' }]
+      })
+    );
     vi.resetModules();
     const fresh = await import('../../src/main/settings');
     const mine = async () => (await fresh.recents()).filter((r) => r.dir.startsWith(root)).map((r) => r.dir);

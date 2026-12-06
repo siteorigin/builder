@@ -4,7 +4,18 @@
  * gone and every file of the author's own (a Git repository, CNAME) kept, instead of a second copy nested inside it.
  * A folder SiteOrigin Builder did not export, or a file in it the author made or edited, is never overwritten.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +28,10 @@ vi.mock('electron', () => ({
   shell: { showItemInFolder: () => undefined },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {
-    showOpenDialog: async () => (env.picked++, env.pick ? { canceled: false, filePaths: [await env.pick()] } : { canceled: true, filePaths: [] }),
+    showOpenDialog: async () => (
+      env.picked++,
+      env.pick ? { canceled: false, filePaths: [await env.pick()] } : { canceled: true, filePaths: [] }
+    ),
     showSaveDialog: async () => ({ canceled: true })
   },
   utilityProcess: { fork: () => undefined }
@@ -113,7 +127,16 @@ describe('exporting the website into its earlier export folder', () => {
     writeFileSync(join(site, 'CNAME'), 'bookshop.example\n');
     const before = filesIn(site);
 
-    expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_winter01', draft: true }, { type: 'page.create', pageId: 'pg_spring01', title: 'Spring sale' }] })).ok).toBe(true);
+    expect(
+      (
+        await c.apply({
+          operations: [
+            { type: 'page.update', pageId: 'pg_winter01', draft: true },
+            { type: 'page.create', pageId: 'pg_spring01', title: 'Spring sale' }
+          ]
+        })
+      ).ok
+    ).toBe(true);
     env.pick = async () => site;
     const r = await c.exportStatic('folder');
     expect(r, r.message).toMatchObject({ ok: true, path: site });

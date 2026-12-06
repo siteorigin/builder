@@ -17,14 +17,23 @@ const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, o
 const business = () => createStarterState('business', 'Fern & Field', false);
 const footer = (s: ProjectState) => s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
 const contactPage = (s: ProjectState) => Object.values(s.pages).find((p) => p.route === '/contact/')!;
-const placed = (s: ProjectState, pageId: string, componentId: string) => Object.values(s.pages[pageId].nodes).find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId)!;
+const placed = (s: ProjectState, pageId: string, componentId: string) =>
+  Object.values(s.pages[pageId].nodes).find(
+    (n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId
+  )!;
 const contactSection = (s: ProjectState) => placed(s, contactPage(s).id, 'contact.details');
 const rows = (node: InstanceNode, prop: string) => node.props[prop] as ListItem[];
 const details = (s: ProjectState) => rows(contactSection(s), 'items').map((i) => [i.value, i.link]);
 const footerRows = (s: ProjectState) => rows(footer(s), 'contact').map((i) => [i.label, i.link]);
 const identity = (patch: Record<string, unknown>): EditOperation => ({ type: 'site.update', identity: patch }) as EditOperation;
 
-const FLORIST = { kind: 'LocalBusiness', email: 'orders@fernfield.co.za', telephone: '+27 21 555 0199', address: '4 Bree Street, Cape Town', openingHours: ['Mo-Fr 08:30-17:30', 'Sa 09:00-13:00'] };
+const FLORIST = {
+  kind: 'LocalBusiness',
+  email: 'orders@fernfield.co.za',
+  telephone: '+27 21 555 0199',
+  address: '4 Bree Street, Cape Town',
+  openingHours: ['Mo-Fr 08:30-17:30', 'Sa 09:00-13:00']
+};
 const FLORIST_HOURS = 'Monday to Friday, 8:30am – 5:30pm; Saturday, 9am – 1pm';
 
 describe('the site’s business details on its pages', () => {
@@ -44,7 +53,9 @@ describe('the site’s business details on its pages', () => {
       ['4 Bree Street, Cape Town', { type: 'none', target: '' }]
     ]);
     // The rows keep their IDs and the fields nothing showed: the labels and icons.
-    expect(rows(contactSection(s), 'items').map((i) => [i.id, i.label, i.icon])).toEqual(rows(contactSection(before), 'items').map((i) => [i.id, i.label, i.icon]));
+    expect(rows(contactSection(s), 'items').map((i) => [i.id, i.label, i.icon])).toEqual(
+      rows(contactSection(before), 'items').map((i) => [i.id, i.label, i.icon])
+    );
     expect(rows(footer(s), 'contact').map((i) => i.id)).toEqual(rows(footer(before), 'contact').map((i) => i.id));
     // Nothing else on the site mentions the samples any more.
     expect(JSON.stringify(s.pages)).not.toContain(SAMPLE_CONTACT.email);
@@ -72,7 +83,14 @@ describe('the site’s business details on its pages', () => {
     const [email, phone] = rows(footer(s), 'contact');
     s = apply(
       s,
-      { type: 'instance.setProp', owner, nodeId: footer(s).id, prop: 'contact', itemId: email.id, value: { label: 'bookings@fernfield.co.za', link: { type: 'email', target: 'bookings@fernfield.co.za' } } },
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: footer(s).id,
+        prop: 'contact',
+        itemId: email.id,
+        value: { label: 'bookings@fernfield.co.za', link: { type: 'email', target: 'bookings@fernfield.co.za' } }
+      },
       { type: 'instance.setProp', owner, nodeId: footer(s).id, prop: 'contact', itemId: phone.id, field: 'label', value: 'Call the shop' }
     );
     s = apply(s, identity(FLORIST));
@@ -88,7 +106,13 @@ describe('the site’s business details on its pages', () => {
     const phone = rows(section, 'items')[1];
     s = apply(
       s,
-      { type: 'instance.setProp', owner: page, nodeId: section.id, prop: 'actionLink', value: { type: 'email', target: 'hello@example.com?subject=Flowers', newTab: true } },
+      {
+        type: 'instance.setProp',
+        owner: page,
+        nodeId: section.id,
+        prop: 'actionLink',
+        value: { type: 'email', target: 'hello@example.com?subject=Flowers', newTab: true }
+      },
       { type: 'instance.setProp', owner: page, nodeId: section.id, prop: 'items', itemId: phone.id, field: 'value', value: '+1 (555) 0134' }
     );
     s = apply(s, identity({ email: 'orders@fernfield.co.za', telephone: '021 555 0199' }));
@@ -158,19 +182,40 @@ describe('the site’s business details on its pages', () => {
   it('keeps a value of the author’s own that the site’s detail comes to match, until the author edits it', () => {
     let s = apply(business(), identity({ email: 'info@fernfield.co.za' }));
     const page = { kind: 'page' as const, id: contactPage(s).id };
-    s = apply(s, { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLink', value: { type: 'email', target: 'press@fernfield.co.za' } });
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: page,
+      nodeId: contactSection(s).id,
+      prop: 'actionLink',
+      value: { type: 'email', target: 'press@fernfield.co.za' }
+    });
     // The site takes the press address: nothing changes on the page, and the action stays the author's.
     s = apply(s, identity({ email: 'press@fernfield.co.za' }));
     expect(contactSection(s).props.actionLink).toEqual({ type: 'email', target: 'press@fernfield.co.za' });
-    expect(detailPlaces(s, { owner: page, node: contactSection(s) }).find((p) => p.prop === 'actionLink')).toMatchObject({ shows: 'site', kept: true });
+    expect(detailPlaces(s, { owner: page, node: contactSection(s) }).find((p) => p.prop === 'actionLink')).toMatchObject({
+      shows: 'site',
+      kept: true
+    });
     s = apply(s, identity({ email: 'bookings@fernfield.co.za' }));
     expect(contactSection(s).props.actionLink).toEqual({ type: 'email', target: 'press@fernfield.co.za' });
     expect(details(s)[0][0]).toBe('bookings@fernfield.co.za');
     expect(contactSection(s).keepsText).toBeUndefined();
     // Choosing the site's address again, by editing the action, makes it follow.
-    s = apply(s, { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLink', value: { type: 'email', target: 'bookings@fernfield.co.za' } });
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: page,
+      nodeId: contactSection(s).id,
+      prop: 'actionLink',
+      value: { type: 'email', target: 'bookings@fernfield.co.za' }
+    });
     s = apply(s, identity({ email: 'press@fernfield.co.za' }));
-    s = apply(s, { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLink', value: { type: 'email', target: 'press@fernfield.co.za' } });
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: page,
+      nodeId: contactSection(s).id,
+      prop: 'actionLink',
+      value: { type: 'email', target: 'press@fernfield.co.za' }
+    });
     s = apply(s, identity({ email: 'hello@fernfield.co.za' }));
     expect(contactSection(s).props.actionLink).toEqual({ type: 'email', target: 'hello@fernfield.co.za' });
     // A text of the author's own is kept the same way; editing another row of its list leaves it kept, and so does a
@@ -178,47 +223,131 @@ describe('the site’s business details on its pages', () => {
     let k = apply(business(), identity({ email: 'info@fernfield.co.za' }));
     const kPage = { kind: 'page' as const, id: contactPage(k).id };
     const [emailRow, phoneRow] = rows(contactSection(k), 'items');
-    k = apply(k, { type: 'instance.setProp', owner: kPage, nodeId: contactSection(k).id, prop: 'items', itemId: emailRow.id, value: { value: 'press@fernfield.co.za', link: { type: 'email', target: 'press@fernfield.co.za' } } });
+    k = apply(k, {
+      type: 'instance.setProp',
+      owner: kPage,
+      nodeId: contactSection(k).id,
+      prop: 'items',
+      itemId: emailRow.id,
+      value: { value: 'press@fernfield.co.za', link: { type: 'email', target: 'press@fernfield.co.za' } }
+    });
     k = apply(k, identity({ email: 'press@fernfield.co.za' }));
-    k = apply(k, { type: 'instance.setProp', owner: kPage, nodeId: contactSection(k).id, prop: 'items', itemId: phoneRow.id, field: 'value', value: '+27 21 555 0100' });
+    k = apply(k, {
+      type: 'instance.setProp',
+      owner: kPage,
+      nodeId: contactSection(k).id,
+      prop: 'items',
+      itemId: phoneRow.id,
+      field: 'value',
+      value: '+27 21 555 0100'
+    });
     k = apply(k, { type: 'node.duplicate', owner: kPage, nodeId: contactSection(k).id } as EditOperation);
     k = apply(k, identity({ email: 'bookings@fernfield.co.za' }));
-    const sections = Object.values(k.pages[kPage.id].nodes).filter((n): n is InstanceNode => n.kind === 'instance' && k.components[n.definitionId]?.componentId === 'contact.details');
+    const sections = Object.values(k.pages[kPage.id].nodes).filter(
+      (n): n is InstanceNode => n.kind === 'instance' && k.components[n.definitionId]?.componentId === 'contact.details'
+    );
     expect(sections).toHaveLength(2);
-    for (const section of sections) expect(rows(section, 'items')[0]).toMatchObject({ value: 'press@fernfield.co.za', link: { type: 'email', target: 'press@fernfield.co.za' } });
+    for (const section of sections)
+      expect(rows(section, 'items')[0]).toMatchObject({
+        value: 'press@fernfield.co.za',
+        link: { type: 'email', target: 'press@fernfield.co.za' }
+      });
     expect(footerRows(k)[0][0]).toBe('bookings@fernfield.co.za');
     // Editing a row's label alone leaves its kept link kept; editing its address away and back releases the link that
     // moved with it, so the row follows again as a whole.
     let p = apply(business(), identity({ email: 'info@fernfield.co.za' }));
     const pPage = { kind: 'page' as const, id: contactPage(p).id };
     const pRow = rows(contactSection(p), 'items')[0];
-    p = apply(p, { type: 'instance.setProp', owner: pPage, nodeId: contactSection(p).id, prop: 'items', itemId: pRow.id, value: { value: 'press@fernfield.co.za', link: { type: 'email', target: 'press@fernfield.co.za' } } });
+    p = apply(p, {
+      type: 'instance.setProp',
+      owner: pPage,
+      nodeId: contactSection(p).id,
+      prop: 'items',
+      itemId: pRow.id,
+      value: { value: 'press@fernfield.co.za', link: { type: 'email', target: 'press@fernfield.co.za' } }
+    });
     p = apply(p, identity({ email: 'press@fernfield.co.za' }));
-    p = apply(p, { type: 'instance.setProp', owner: pPage, nodeId: contactSection(p).id, prop: 'items', itemId: pRow.id, value: { label: 'Press desk' } });
+    p = apply(p, {
+      type: 'instance.setProp',
+      owner: pPage,
+      nodeId: contactSection(p).id,
+      prop: 'items',
+      itemId: pRow.id,
+      value: { label: 'Press desk' }
+    });
     const pressed = apply(p, identity({ email: 'bookings@fernfield.co.za' }));
-    expect(rows(contactSection(pressed), 'items')[0]).toMatchObject({ label: 'Press desk', value: 'press@fernfield.co.za', link: { type: 'email', target: 'press@fernfield.co.za' } });
-    p = apply(p, { type: 'instance.setProp', owner: pPage, nodeId: contactSection(p).id, prop: 'items', itemId: pRow.id, field: 'value', value: 'other@fernfield.co.za' });
-    p = apply(p, { type: 'instance.setProp', owner: pPage, nodeId: contactSection(p).id, prop: 'items', itemId: pRow.id, field: 'value', value: 'press@fernfield.co.za' });
+    expect(rows(contactSection(pressed), 'items')[0]).toMatchObject({
+      label: 'Press desk',
+      value: 'press@fernfield.co.za',
+      link: { type: 'email', target: 'press@fernfield.co.za' }
+    });
+    p = apply(p, {
+      type: 'instance.setProp',
+      owner: pPage,
+      nodeId: contactSection(p).id,
+      prop: 'items',
+      itemId: pRow.id,
+      field: 'value',
+      value: 'other@fernfield.co.za'
+    });
+    p = apply(p, {
+      type: 'instance.setProp',
+      owner: pPage,
+      nodeId: contactSection(p).id,
+      prop: 'items',
+      itemId: pRow.id,
+      field: 'value',
+      value: 'press@fernfield.co.za'
+    });
     p = apply(p, identity({ email: 'bookings@fernfield.co.za' }));
-    expect(rows(contactSection(p), 'items')[0]).toMatchObject({ value: 'bookings@fernfield.co.za', link: { type: 'email', target: 'bookings@fernfield.co.za' } });
+    expect(rows(contactSection(p), 'items')[0]).toMatchObject({
+      value: 'bookings@fernfield.co.za',
+      link: { type: 'email', target: 'bookings@fernfield.co.za' }
+    });
     // A row whose ID has brackets in it keeps its kept value through a copy too.
     let q = apply(business(), identity({ email: 'info@fernfield.co.za' }));
     const qPage = { kind: 'page' as const, id: contactPage(q).id };
     const qSection = contactSection(q);
-    qSection.props.items = [{ ...rows(qSection, 'items')[0], id: 'sales]west.1', value: 'press@fernfield.co.za', link: { type: 'email', target: 'press@fernfield.co.za' } }];
+    qSection.props.items = [
+      {
+        ...rows(qSection, 'items')[0],
+        id: 'sales]west.1',
+        value: 'press@fernfield.co.za',
+        link: { type: 'email', target: 'press@fernfield.co.za' }
+      }
+    ];
     q = apply(q, identity({ email: 'press@fernfield.co.za' }));
     q = apply(q, { type: 'node.duplicate', owner: qPage, nodeId: qSection.id } as EditOperation);
     q = apply(q, identity({ email: 'bookings@fernfield.co.za' }));
-    const copies = Object.values(q.pages[qPage.id].nodes).filter((n): n is InstanceNode => n.kind === 'instance' && q.components[n.definitionId]?.componentId === 'contact.details');
+    const copies = Object.values(q.pages[qPage.id].nodes).filter(
+      (n): n is InstanceNode => n.kind === 'instance' && q.components[n.definitionId]?.componentId === 'contact.details'
+    );
     expect(copies.map((c) => rows(c, 'items')[0].value)).toEqual(['press@fernfield.co.za', 'press@fernfield.co.za']);
     // A property renamed in its design keeps its kept values under the new name; one kept under that name before goes.
-    const renamedNode = { ...structuredClone(contactSection(p)), keepsText: ['siteName', 'detail:email:actionLink', 'detail:email:items[a%5Db].value', 'detail:email:primary'] } as InstanceNode;
-    renameDetailKeeps(renamedNode, new Map([['actionLink', 'primary'], ['items', 'ways']]));
+    const renamedNode = {
+      ...structuredClone(contactSection(p)),
+      keepsText: ['siteName', 'detail:email:actionLink', 'detail:email:items[a%5Db].value', 'detail:email:primary']
+    } as InstanceNode;
+    renameDetailKeeps(
+      renamedNode,
+      new Map([
+        ['actionLink', 'primary'],
+        ['items', 'ways']
+      ])
+    );
     expect(renamedNode.keepsText).toEqual(['siteName', 'detail:email:primary', 'detail:email:ways[a%5Db].value']);
     // A detail the site fills in for the first time is taken up by the places that already show it.
     let t = business();
     const tPage = { kind: 'page' as const, id: contactPage(t).id };
-    t = apply(t, { type: 'instance.setProp', owner: tPage, nodeId: contactSection(t).id, prop: 'items', itemId: rows(contactSection(t), 'items')[0].id, field: 'value', value: 'orders@fernfield.co.za' });
+    t = apply(t, {
+      type: 'instance.setProp',
+      owner: tPage,
+      nodeId: contactSection(t).id,
+      prop: 'items',
+      itemId: rows(contactSection(t), 'items')[0].id,
+      field: 'value',
+      value: 'orders@fernfield.co.za'
+    });
     t = apply(t, identity({ email: 'orders@fernfield.co.za' }), identity({ email: 'shop@fernfield.co.za' }));
     expect(details(t)[0]).toEqual(['shop@fernfield.co.za', { type: 'email', target: 'shop@fernfield.co.za' }]);
   });
@@ -226,18 +355,47 @@ describe('the site’s business details on its pages', () => {
   it('never touches a contact form’s settings, fields or placeholders', () => {
     let s = business();
     const page = { kind: 'page' as const, id: contactPage(s).id };
-    s = apply(s, { type: 'node.insert', owner: page, componentId: 'contact.form', newNodeId: 'n_form', props: { provider: 'netlify', formName: '4 Bree Street' } } as EditOperation);
+    s = apply(s, {
+      type: 'node.insert',
+      owner: page,
+      componentId: 'contact.form',
+      newNodeId: 'n_form',
+      props: { provider: 'netlify', formName: '4 Bree Street' }
+    } as EditOperation);
     const fields = (s.pages[page.id].nodes.n_form as InstanceNode).props.fields as ListItem[];
-    s = apply(s, { type: 'instance.setProp', owner: page, nodeId: 'n_form', prop: 'fields', itemId: fields[0].id, field: 'placeholder', value: SAMPLE_CONTACT.email } as EditOperation);
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: page,
+      nodeId: 'n_form',
+      prop: 'fields',
+      itemId: fields[0].id,
+      field: 'placeholder',
+      value: SAMPLE_CONTACT.email
+    } as EditOperation);
     const before = structuredClone((s.pages[page.id].nodes.n_form as InstanceNode).props);
     // A copy of the theme's form, under a name of its own, is a form too, and so is any design whose code sends one.
-    const coded = { ...structuredClone(s.components[(s.pages[page.id].nodes.n_form as InstanceNode).definitionId]), id: 'project.coded-form', componentId: 'coded.form', owner: 'project' as const };
+    const coded = {
+      ...structuredClone(s.components[(s.pages[page.id].nodes.n_form as InstanceNode).definitionId]),
+      id: 'project.coded-form',
+      componentId: 'coded.form',
+      owner: 'project' as const
+    };
     delete (coded as { provenance?: unknown }).provenance;
     s.components[coded.id] = coded as never;
-    s.pages[page.id].nodes.n_coded = { ...structuredClone(s.pages[page.id].nodes.n_form as InstanceNode), id: 'n_coded', definitionId: coded.id };
+    s.pages[page.id].nodes.n_coded = {
+      ...structuredClone(s.pages[page.id].nodes.n_form as InstanceNode),
+      id: 'n_coded',
+      definitionId: coded.id
+    };
     s.pages[page.id].rootIds.push('n_coded');
     const form = s.pages[page.id].nodes.n_form as InstanceNode;
-    const copy = { ...structuredClone(s.components[form.definitionId]), id: 'project.my-form', componentId: 'my.form', owner: 'project' as const, provenance: { pack: 'foundation', packVersion: '0', componentId: 'contact.form' } };
+    const copy = {
+      ...structuredClone(s.components[form.definitionId]),
+      id: 'project.my-form',
+      componentId: 'my.form',
+      owner: 'project' as const,
+      provenance: { pack: 'foundation', packVersion: '0', componentId: 'contact.form' }
+    };
     s.components[copy.id] = copy as never;
     s.pages[page.id].nodes.n_copy = { ...structuredClone(form), id: 'n_copy', definitionId: copy.id };
     s.pages[page.id].rootIds.push('n_copy');
@@ -270,7 +428,13 @@ describe('the site’s business details on its pages', () => {
   it('keeps the values an insert gives, and the samples of a detail a field has no room for', () => {
     let s = apply(business(), identity(FLORIST));
     const about = { kind: 'page' as const, id: Object.values(s.pages).find((p) => p.route === '/about/')!.id };
-    s = apply(s, { type: 'node.insert', owner: about, componentId: 'cta.banner', newNodeId: 'n_sample', props: { primaryLink: { type: 'email', target: SAMPLE_CONTACT.email } } } as EditOperation);
+    s = apply(s, {
+      type: 'node.insert',
+      owner: about,
+      componentId: 'cta.banner',
+      newNodeId: 'n_sample',
+      props: { primaryLink: { type: 'email', target: SAMPLE_CONTACT.email } }
+    } as EditOperation);
     expect((s.pages[about.id].nodes.n_sample as InstanceNode).props.primaryLink).toEqual({ type: 'email', target: SAMPLE_CONTACT.email });
     const def = s.components[contactSection(s).definitionId];
     const items = def.properties.items;
@@ -291,10 +455,27 @@ describe('the site’s business details on its pages', () => {
   it('fills an object’s fields an insert leaves to the design', () => {
     let s = apply(business(), identity({ email: 'orders@fernfield.co.za' }));
     const def = s.components[contactSection(s).definitionId];
-    def.properties.card = { type: 'object', label: 'Card', fields: { title: { type: 'string', label: 'Title', default: 'Write' }, link: { type: 'link', label: 'Link', default: { type: 'email', target: SAMPLE_CONTACT.email } } }, default: { title: 'Write', link: { type: 'email', target: SAMPLE_CONTACT.email } } } as never;
+    def.properties.card = {
+      type: 'object',
+      label: 'Card',
+      fields: {
+        title: { type: 'string', label: 'Title', default: 'Write' },
+        link: { type: 'link', label: 'Link', default: { type: 'email', target: SAMPLE_CONTACT.email } }
+      },
+      default: { title: 'Write', link: { type: 'email', target: SAMPLE_CONTACT.email } }
+    } as never;
     const about = { kind: 'page' as const, id: Object.values(s.pages).find((p) => p.route === '/about/')!.id };
-    s = apply(s, { type: 'node.insert', owner: about, definitionId: def.id, newNodeId: 'n_card', props: { card: { title: 'Say hello' } } } as EditOperation);
-    expect((s.pages[about.id].nodes.n_card as InstanceNode).props.card).toEqual({ title: 'Say hello', link: { type: 'email', target: 'orders@fernfield.co.za' } });
+    s = apply(s, {
+      type: 'node.insert',
+      owner: about,
+      definitionId: def.id,
+      newNodeId: 'n_card',
+      props: { card: { title: 'Say hello' } }
+    } as EditOperation);
+    expect((s.pages[about.id].nodes.n_card as InstanceNode).props.card).toEqual({
+      title: 'Say hello',
+      link: { type: 'email', target: 'orders@fernfield.co.za' }
+    });
   });
 
   it('follows the footer’s design defaults when it keeps none of its own, keeping the rows’ IDs and styles', () => {
@@ -318,10 +499,25 @@ describe('the site’s business details on its pages', () => {
     let s = apply(business(), identity({ email: 'info@fernfield.co.za' }));
     const page = { kind: 'page' as const, id: contactPage(s).id };
     const def = s.components[contactSection(s).definitionId];
-    def.properties.card = { type: 'object', label: 'Card', fields: { title: { type: 'string', label: 'Title', default: 'Write' }, link: { type: 'link', label: 'Link', default: { type: 'none', target: '' } } }, default: { title: 'Press', link: { type: 'email', target: 'press@fernfield.co.za' } } } as never;
+    def.properties.card = {
+      type: 'object',
+      label: 'Card',
+      fields: {
+        title: { type: 'string', label: 'Title', default: 'Write' },
+        link: { type: 'link', label: 'Link', default: { type: 'none', target: '' } }
+      },
+      default: { title: 'Press', link: { type: 'email', target: 'press@fernfield.co.za' } }
+    } as never;
     contactSection(s).props.card = { title: 'Press desk' };
     s = apply(s, identity({ email: 'press@fernfield.co.za' }));
-    s = apply(s, { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'card', field: 'title', value: 'Press office' });
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: page,
+      nodeId: contactSection(s).id,
+      prop: 'card',
+      field: 'title',
+      value: 'Press office'
+    });
     s = apply(s, identity({ email: 'bookings@fernfield.co.za' }));
     expect(contactSection(s).props.card).toMatchObject({ title: 'Press office', link: { type: 'email', target: 'press@fernfield.co.za' } });
   });
@@ -329,13 +525,26 @@ describe('the site’s business details on its pages', () => {
   it('leaves a link to a mailbox written in another case, which a mail host may tell apart', () => {
     let s = apply(business(), identity({ email: 'press@fernfield.co.za' }));
     const page = { kind: 'page' as const, id: contactPage(s).id };
-    s = apply(s, { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLink', value: { type: 'email', target: 'PRESS@FernField.co.za' } });
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: page,
+      nodeId: contactSection(s).id,
+      prop: 'actionLink',
+      value: { type: 'email', target: 'PRESS@FernField.co.za' }
+    });
     s = apply(s, identity({ email: 'Press@fernfield.co.za' }));
     expect(contactSection(s).props.actionLink).toEqual({ type: 'email', target: 'PRESS@FernField.co.za' });
     expect(details(s)[0]).toEqual(['Press@fernfield.co.za', { type: 'email', target: 'Press@fernfield.co.za' }]);
     // A row ID of any characters is a name, never a failure.
     const t = apply(business(), identity({ email: 'info@fernfield.co.za' }));
-    contactSection(t).props.items = [{ ...rows(contactSection(t), 'items')[0], id: '\ud800%5d]', value: 'press@fernfield.co.za', link: { type: 'email', target: 'press@fernfield.co.za' } }];
+    contactSection(t).props.items = [
+      {
+        ...rows(contactSection(t), 'items')[0],
+        id: '\ud800%5d]',
+        value: 'press@fernfield.co.za',
+        link: { type: 'email', target: 'press@fernfield.co.za' }
+      }
+    ];
     const u = apply(apply(t, identity({ email: 'press@fernfield.co.za' })), identity({ email: 'bookings@fernfield.co.za' }));
     expect(rows(contactSection(u), 'items')[0].value).toBe('press@fernfield.co.za');
   });
@@ -343,7 +552,15 @@ describe('the site’s business details on its pages', () => {
   it('follows the fields of an object as the site build shows them', () => {
     const s0 = business();
     const def = s0.components[contactSection(s0).definitionId];
-    def.properties.card = { type: 'object', label: 'Card', fields: { title: { type: 'string', label: 'Title', default: 'Write' }, link: { type: 'link', label: 'Link', default: { type: 'email', target: SAMPLE_CONTACT.email } } }, default: { title: 'Press', link: { type: 'email', target: 'press@fernfield.co.za' } } } as never;
+    def.properties.card = {
+      type: 'object',
+      label: 'Card',
+      fields: {
+        title: { type: 'string', label: 'Title', default: 'Write' },
+        link: { type: 'link', label: 'Link', default: { type: 'email', target: SAMPLE_CONTACT.email } }
+      },
+      default: { title: 'Press', link: { type: 'email', target: 'press@fernfield.co.za' } }
+    } as never;
     contactSection(s0).props.card = { title: 'Press desk' };
     const s = apply(s0, identity({ email: 'orders@fernfield.co.za' }));
     // The object's default opens the press desk, which the placement shows: that is not the sample.
@@ -351,13 +568,21 @@ describe('the site’s business details on its pages', () => {
     // A field the placement shows the sample in follows.
     const t = structuredClone(s0);
     contactSection(t).props.card = { title: 'Write', link: { type: 'email', target: SAMPLE_CONTACT.email } };
-    expect(contactSection(apply(t, identity({ email: 'orders@fernfield.co.za' }))).props.card).toEqual({ title: 'Write', link: { type: 'email', target: 'orders@fernfield.co.za' } });
+    expect(contactSection(apply(t, identity({ email: 'orders@fernfield.co.za' }))).props.card).toEqual({
+      title: 'Write',
+      link: { type: 'email', target: 'orders@fernfield.co.za' }
+    });
   });
 
   it('follows in the project’s own designs, and leaves a plain button the author filled in', () => {
     let s = business();
     const page = { kind: 'page' as const, id: contactPage(s).id };
-    s = apply(s, { type: 'component.createFromNode', owner: page, nodeId: contactSection(s).id, name: 'Our contact card' } as EditOperation);
+    s = apply(s, {
+      type: 'component.createFromNode',
+      owner: page,
+      nodeId: contactSection(s).id,
+      name: 'Our contact card'
+    } as EditOperation);
     s = apply(s, { type: 'node.insert', owner: page, primitive: 'button', newNodeId: 'n_write' } as EditOperation);
     const button = s.pages[page.id].nodes.n_write as unknown as { kind: string; label: unknown; link: unknown };
     expect(button.kind).toBe('link');
@@ -374,13 +599,21 @@ describe('the site’s business details on its pages', () => {
   it('never touches a design’s property that it hands on to a form inside it', () => {
     let s = business();
     const page = { kind: 'page' as const, id: contactPage(s).id };
-    s = apply(s, { type: 'node.insert', owner: page, componentId: 'contact.form', newNodeId: 'n_form', props: { provider: 'netlify' } } as EditOperation);
+    s = apply(s, {
+      type: 'node.insert',
+      owner: page,
+      componentId: 'contact.form',
+      newNodeId: 'n_form',
+      props: { provider: 'netlify' }
+    } as EditOperation);
     s = apply(s, { type: 'component.createFromNode', owner: page, nodeId: 'n_form', name: 'Booking form' } as EditOperation);
     const design = Object.values(s.components).find((d) => d.name === 'Booking form')!;
     const inner = Object.values(design.tree!.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
     design.properties.bookingName = { type: 'string', label: 'Booking name', default: '' } as never;
     inner.props.formName = { $prop: 'bookingName' };
-    const placedDesign = Object.values(s.pages[page.id].nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === design.id)!;
+    const placedDesign = Object.values(s.pages[page.id].nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === design.id
+    )!;
     placedDesign.props.bookingName = '4 Bree Street';
     s = apply(s, identity({ address: '4 Bree Street' }), identity({ address: '9 Long Street' }));
     expect((s.pages[page.id].nodes[placedDesign.id] as InstanceNode).props.bookingName).toBe('4 Bree Street');
@@ -409,7 +642,10 @@ describe('the site’s business details on its pages', () => {
 
   it('says where each detail shows, and where only its sample is left', () => {
     const s0 = business();
-    const sample = (s: ProjectState, detail: string) => detailPlaces(s).filter((p) => p.detail === detail).map((p) => [p.where, p.prop, p.kind, p.shows]);
+    const sample = (s: ProjectState, detail: string) =>
+      detailPlaces(s)
+        .filter((p) => p.detail === detail)
+        .map((p) => [p.where, p.prop, p.kind, p.shows]);
     expect(sample(s0, 'telephone')).toEqual([
       ['Footer', 'contact', 'text', 'sample'],
       ['Footer', 'contact', 'link', 'sample'],
@@ -444,11 +680,24 @@ describe('the site’s business details on its pages', () => {
     const about = { kind: 'page' as const, id: Object.values(s.pages).find((p) => p.route === '/about/')!.id };
     s = apply(s, { type: 'node.insert', owner: about, componentId: 'contact.details', newNodeId: 'n_left' } as EditOperation);
     const left = s.pages[about.id].nodes.n_left as InstanceNode;
-    left.props = { ...left.props, items: rows(left, 'items').map((i, n) => (n === 0 ? { ...i, value: SAMPLE_CONTACT.email } : n === 2 ? { ...i, value: SAMPLE_CONTACT.address } : i)) };
+    left.props = {
+      ...left.props,
+      items: rows(left, 'items').map((i, n) =>
+        n === 0 ? { ...i, value: SAMPLE_CONTACT.email } : n === 2 ? { ...i, value: SAMPLE_CONTACT.address } : i
+      )
+    };
     s = apply(s, identity({ twitterSite: '@fernfield' }));
-    expect(rows(s.pages[about.id].nodes.n_left as InstanceNode, 'items').map((i) => i.value).slice(0, 3)).toEqual([SAMPLE_CONTACT.email, '+1 555 0134', SAMPLE_CONTACT.address]);
+    expect(
+      rows(s.pages[about.id].nodes.n_left as InstanceNode, 'items')
+        .map((i) => i.value)
+        .slice(0, 3)
+    ).toEqual([SAMPLE_CONTACT.email, '+1 555 0134', SAMPLE_CONTACT.address]);
     s = apply(s, identity({ email: 'orders@fernfield.co.za' }));
-    expect(rows(s.pages[about.id].nodes.n_left as InstanceNode, 'items').map((i) => i.value).slice(0, 3)).toEqual(['orders@fernfield.co.za', '+1 555 0134', SAMPLE_CONTACT.address]);
+    expect(
+      rows(s.pages[about.id].nodes.n_left as InstanceNode, 'items')
+        .map((i) => i.value)
+        .slice(0, 3)
+    ).toEqual(['orders@fernfield.co.za', '+1 555 0134', SAMPLE_CONTACT.address]);
   });
 });
 
@@ -456,7 +705,12 @@ describe('maps that show the site’s place (#2124)', () => {
   const PLACE = { ...FLORIST, geo: { latitude: -33.9205, longitude: 18.4185 } };
   const insertMap = (s: ProjectState, componentId: 'media.map' | 'block.map', props?: Record<string, unknown>) => {
     const page = contactPage(s).id;
-    const next = apply(s, { type: 'node.insert', owner: { kind: 'page', id: page }, componentId, ...(props ? { props } : {}) } as EditOperation);
+    const next = apply(s, {
+      type: 'node.insert',
+      owner: { kind: 'page', id: page },
+      componentId,
+      ...(props ? { props } : {})
+    } as EditOperation);
     return { s: next, map: (t: ProjectState) => placed(t, page, componentId) };
   };
   const place = (n: InstanceNode) => [n.props.address, n.props.latitude, n.props.longitude];
@@ -473,7 +727,10 @@ describe('maps that show the site’s place (#2124)', () => {
     const s = apply(business(), identity(FLORIST));
     const bare = insertMap(s, 'media.map');
     expect(place(bare.map(bare.s))).toEqual(['4 Bree Street, Cape Town', '', '']);
-    const given = insertMap(apply(s, identity({ geo: { latitude: -33.9205, longitude: 18.4185 } })), 'media.map', { latitude: '51.4545', longitude: '-2.5879' });
+    const given = insertMap(apply(s, identity({ geo: { latitude: -33.9205, longitude: 18.4185 } })), 'media.map', {
+      latitude: '51.4545',
+      longitude: '-2.5879'
+    });
     expect(place(given.map(given.s))).toEqual(['', '51.4545', '-2.5879']);
   });
 
@@ -493,7 +750,13 @@ describe('maps that show the site’s place (#2124)', () => {
   it('keeps the whole place of a map given one of its own', () => {
     const { s: placedMap, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
     // Its own position: the address it shares with the site stays too, so the map never says two places.
-    let s = apply(placedMap, { type: 'instance.setProp', owner: { kind: 'page', id: contactPage(placedMap).id }, nodeId: map(placedMap).id, prop: 'latitude', value: '-33.95' } as EditOperation);
+    let s = apply(placedMap, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: contactPage(placedMap).id },
+      nodeId: map(placedMap).id,
+      prop: 'latitude',
+      value: '-33.95'
+    } as EditOperation);
     s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
     expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.95', '18.4185']);
   });
@@ -502,7 +765,8 @@ describe('maps that show the site’s place (#2124)', () => {
     const { s: shop, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
     const page = contactPage(shop).id;
     const warehouse = { address: '1 Dock Road, Cape Town', geo: { latitude: -33.9, longitude: 18.43 } };
-    const set = (prop: string, value: string) => ({ type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(shop).id, prop, value }) as EditOperation;
+    const set = (prop: string, value: string) =>
+      ({ type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(shop).id, prop, value }) as EditOperation;
     let s = apply(shop, set('address', warehouse.address), set('latitude', '-33.9'), set('longitude', '18.43'));
     // The site moves to the warehouse the map already shows, then on to an office: the map stays at the warehouse.
     s = apply(s, identity(warehouse));
@@ -511,7 +775,13 @@ describe('maps that show the site’s place (#2124)', () => {
     expect(place(map(s))).toEqual(['1 Dock Road, Cape Town', '-33.9', '18.43']);
     // Kept only while it matches: back at the warehouse and edited, it is the author's choice again, and follows.
     s = apply(s, identity(warehouse));
-    s = apply(s, { type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(s).id, prop: 'latitude', value: '-33.90' } as EditOperation);
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: page },
+      nodeId: map(s).id,
+      prop: 'latitude',
+      value: '-33.90'
+    } as EditOperation);
     s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
     expect(place(map(s))).toEqual(['9 Long Street, Cape Town', '-33.92', '18.42']);
   });
@@ -536,21 +806,31 @@ describe('maps that show the site’s place (#2124)', () => {
   it('keeps both a map’s own place and a text of its own that the site’s new address comes to match', () => {
     const { s: shop, map } = insertMap(apply(business(), identity(PLACE)), 'block.map');
     const page = contactPage(shop).id;
-    const set = (prop: string, value: string) => ({ type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(shop).id, prop, value }) as EditOperation;
+    const set = (prop: string, value: string) =>
+      ({ type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(shop).id, prop, value }) as EditOperation;
     const B = '1 Dock Road, Cape Town';
     let s = apply(shop, set('address', B), set('latitude', '-33.9'), set('longitude', '18.43'), set('caption', B));
     s = apply(s, identity({ address: B, geo: { latitude: -33.9, longitude: 18.43 } }));
-    expect([...(map(s).keepsText ?? [])].sort()).toEqual(['detail:address:address', 'detail:address:caption', 'detail:address:latitude', 'detail:address:longitude']);
+    expect([...(map(s).keepsText ?? [])].sort()).toEqual([
+      'detail:address:address',
+      'detail:address:caption',
+      'detail:address:latitude',
+      'detail:address:longitude'
+    ]);
     s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
     expect([...place(map(s)), map(s).props.caption]).toEqual([B, '-33.9', '18.43', B]);
   });
 
   it('names the map with the address’s places, and counts a position change in what a preview reaches', () => {
     const { s, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
-    expect(detailPlaces(s, { owner: { kind: 'page', id: contactPage(s).id }, node: map(s) }).map((p) => [p.prop, p.detail, p.shows])).toEqual([['address', 'address', 'site']]);
+    expect(
+      detailPlaces(s, { owner: { kind: 'page', id: contactPage(s).id }, node: map(s) }).map((p) => [p.prop, p.detail, p.shows])
+    ).toEqual([['address', 'address', 'site']]);
     const moved = visibleReach([identity({ geo: { latitude: -33.92, longitude: 18.42 } })], s);
     expect([...moved.pages]).toEqual([contactPage(s).id]);
-    expect(visibleReach([identity({ geo: { latitude: -33.92, longitude: 18.42 } })], apply(business(), identity(PLACE))).pages.size).toBe(0);
+    expect(visibleReach([identity({ geo: { latitude: -33.92, longitude: 18.42 } })], apply(business(), identity(PLACE))).pages.size).toBe(
+      0
+    );
   });
 });
 
@@ -564,18 +844,39 @@ describe('what the editor says about where a detail shows', () => {
     const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
     // A section placed with the sample shows the site's detail instead; one that still shows it (written in by hand)
     // is named apart.
-    s = apply(s, { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'cta.banner', newNodeId: 'n_write' } as EditOperation);
+    s = apply(s, {
+      type: 'node.insert',
+      owner: { kind: 'page', id: about.id },
+      componentId: 'cta.banner',
+      newNodeId: 'n_write'
+    } as EditOperation);
     expect(publisherDetailNotes(s).email).toBe('Shown in the footer, “About” and “Contact”, which change with it.');
     const banner = s.pages[about.id].nodes.n_write as InstanceNode;
     expect(banner.props.primaryLink).toEqual({ type: 'email', target: 'orders@fernfield.co.za' });
-    s.pages[about.id].nodes[banner.id] = { ...banner, props: { ...banner.props, primaryLink: { type: 'email', target: SAMPLE_CONTACT.email } } };
+    s.pages[about.id].nodes[banner.id] = {
+      ...banner,
+      props: { ...banner.props, primaryLink: { type: 'email', target: SAMPLE_CONTACT.email } }
+    };
     expect(publisherDetailNotes(s).email).toBe('Shown in the footer and “Contact”, which change with it. The sample is still in “About”.');
     // Sending the site's email again replaces the sample left behind.
     s = apply(s, identity({ email: 'orders@fernfield.co.za' }));
-    expect((s.pages[about.id].nodes.n_write as InstanceNode).props.primaryLink).toEqual({ type: 'email', target: 'orders@fernfield.co.za' });
+    expect((s.pages[about.id].nodes.n_write as InstanceNode).props.primaryLink).toEqual({
+      type: 'email',
+      target: 'orders@fernfield.co.za'
+    });
     // A detail nothing shows has no note.
     const bare = business();
-    const none = apply(bare, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(bare).id, prop: 'contact', value: [] } as EditOperation, { type: 'node.remove', owner: { kind: 'page', id: contactPage(bare).id }, nodeId: contactSection(bare).id } as EditOperation);
+    const none = apply(
+      bare,
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'footer' },
+        nodeId: footer(bare).id,
+        prop: 'contact',
+        value: []
+      } as EditOperation,
+      { type: 'node.remove', owner: { kind: 'page', id: contactPage(bare).id }, nodeId: contactSection(bare).id } as EditOperation
+    );
     expect(publisherDetailNotes(none).address).toBeUndefined();
   });
 
@@ -588,10 +889,24 @@ describe('what the editor says about where a detail shows', () => {
     const phone = detailPlaces(s, { owner, node: footer(s) }).find((p) => p.detail === 'telephone')!;
     expect(placeNote(phone)).toBe("Shows a sample telephone number. The site's telephone number in Site details replaces it.");
     const page = { kind: 'page' as const, id: contactPage(s).id };
-    s = apply(s, { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLink', value: { type: 'email', target: 'press@fernfield.co.za' } }, identity({ email: 'press@fernfield.co.za' }));
+    s = apply(
+      s,
+      {
+        type: 'instance.setProp',
+        owner: page,
+        nodeId: contactSection(s).id,
+        prop: 'actionLink',
+        value: { type: 'email', target: 'press@fernfield.co.za' }
+      },
+      identity({ email: 'press@fernfield.co.za' })
+    );
     const kept = detailPlaces(s, { owner: page, node: contactSection(s) }).find((p) => p.prop === 'actionLink')!;
-    expect(placeNote(kept)).toBe("Opens an email address of its own, the same as the site's for now. Changing the site's in Site details leaves it.");
-    expect(publisherDetailNotes(s).email).toBe('Shown in the footer and “Contact”, which change with it. “Contact” keeps its own, which stays when it changes.');
+    expect(placeNote(kept)).toBe(
+      "Opens an email address of its own, the same as the site's for now. Changing the site's in Site details leaves it."
+    );
+    expect(publisherDetailNotes(s).email).toBe(
+      'Shown in the footer and “Contact”, which change with it. “Contact” keeps its own, which stays when it changes.'
+    );
   });
 });
 
@@ -661,7 +976,12 @@ describe('what the AI’s checks count as changed', () => {
     // Working it out changes nothing.
     expect(open).toEqual(snapshot);
     // A design shows wherever it is placed.
-    const designed = apply(s, { type: 'component.createFromNode', owner: { kind: 'page', id: contact }, nodeId: contactSection(s).id, name: 'Our contact card' } as EditOperation);
+    const designed = apply(s, {
+      type: 'component.createFromNode',
+      owner: { kind: 'page', id: contact },
+      nodeId: contactSection(s).id,
+      name: 'Our contact card'
+    } as EditOperation);
     const card = visibleReach([identity({ openingHours: ['Sa 09:00-12:00'], kind: 'LocalBusiness' })], designed);
     expect(card.shared).toBe(true);
     expect(card.components.size).toBe(1);

@@ -17,7 +17,18 @@ import { SPACING_MEDIA } from './spacing.js';
 const stylesShown = new Map();
 let styleTokens = 0;
 /** What a pick can show: colour and type, as the editor's lib/style-preview offers them. */
-const STYLE_PREVIEW_PROPS = new Set(['color', 'opacity', 'font-family', 'font-size', 'line-height', 'font-weight', 'font-style', 'letter-spacing', 'text-transform', 'text-align']);
+const STYLE_PREVIEW_PROPS = new Set([
+  'color',
+  'opacity',
+  'font-family',
+  'font-size',
+  'line-height',
+  'font-weight',
+  'font-style',
+  'letter-spacing',
+  'text-transform',
+  'text-align'
+]);
 /** A value as the stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
 const STYLE_PREVIEW_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
 /** How long after the save is on the page a pick that still differs from it is kept: then the page shows the save. */
@@ -65,7 +76,9 @@ export function clearStyle(id) {
 function markStyle(p) {
   const cls = PART_CLASS + p.desc.part;
   const els = new Set(
-    findAll(p.desc).filter((el) => el.classList && el.classList.contains(cls) && ![...el.classList].some((c) => c !== cls && c.startsWith(PART_CLASS)))
+    findAll(p.desc).filter(
+      (el) => el.classList && el.classList.contains(cls) && ![...el.classList].some((c) => c !== cls && c.startsWith(PART_CLASS))
+    )
   );
   for (const el of els) {
     const now = (el.getAttribute(STYLE_MARK) || '').split(' ').filter(Boolean);
@@ -94,10 +107,33 @@ function showStyle(id, seq, desc, decls, media) {
   const list = validStyleDecls(decls);
   // Only at the width the pick was judged at (another size's own style may win there), and only in Edit.
   const fits = typeof media === 'string' && SPACING_MEDIA.test(media) && matchMedia(media).matches;
-  if (!list || !fits || !desc || typeof desc.ctx !== 'string' || typeof desc.node !== 'string' || typeof desc.part !== 'string' || !desc.part || desc.items || desc.partItem || bridge.mode !== 'edit') return;
+  if (
+    !list ||
+    !fits ||
+    !desc ||
+    typeof desc.ctx !== 'string' ||
+    typeof desc.node !== 'string' ||
+    typeof desc.part !== 'string' ||
+    !desc.part ||
+    desc.items ||
+    desc.partItem ||
+    bridge.mode !== 'edit'
+  )
+    return;
   const el = document.createElement('style');
   el.setAttribute('data-so-style-preview', '');
-  const p = { seq, token: `s${++styleTokens}`, desc, decls: list, media, el, until: null, landed: false, deadline: Date.now() + STYLE_SHOW_MS, raf: 0 };
+  const p = {
+    seq,
+    token: `s${++styleTokens}`,
+    desc,
+    decls: list,
+    media,
+    el,
+    until: null,
+    landed: false,
+    deadline: Date.now() + STYLE_SHOW_MS,
+    raf: 0
+  };
   el.textContent = styleRule(p);
   stylesShown.set(id, p);
   markStyle(p);

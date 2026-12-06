@@ -9,7 +9,8 @@ import { InlineRow } from './LocalModelSettings';
 /** Bindings to suggest after a refusal, in order: the first that is free here and not the one in use is named. */
 const SUGGESTIONS = [DEFAULT_SHORTCUTS.askAi, 'Mod+Shift+L', 'Mod+L', 'Mod+Shift+J'];
 
-const errorText = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : 'Something went wrong.');
+const errorText = (e: unknown) =>
+  e instanceof Error && e.message ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : 'Something went wrong.';
 
 /**
  * Settings → General → Keyboard shortcuts (#750): Edit with AI's key, recorded from the next key press, or put back to
@@ -54,7 +55,10 @@ export function AskAiShortcut({ binding, save }: { binding: string; save: (askAi
       setProblem(errorText(e));
       setAnnouncement(errorText(e));
       // Another setting saved meanwhile may have shown the binding that has now failed: show the one in use again.
-      void api.app.getSettings().then((settings) => setState({ settings }), () => undefined);
+      void api.app.getSettings().then(
+        (settings) => setState({ settings }),
+        () => undefined
+      );
     } finally {
       setBusy(false);
     }
@@ -65,7 +69,10 @@ export function AskAiShortcut({ binding, save }: { binding: string; save: (askAi
     if (!recording || e.nativeEvent.isComposing || e.key === 'Dead' || e.key === 'Process') return;
     // Plain Enter or Space presses the focused Cancel, as on any button.
     if ((e.key === 'Enter' || e.key === ' ') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) return;
-    const press = recordedPress({ key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, api.platform);
+    const press = recordedPress(
+      { key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey },
+      api.platform
+    );
     // Tab moves on as ever, ending the recording on the way out.
     if (press.kind === 'cancel' && e.key === 'Tab') return stop(true);
     // Every other press is the recording's: none reaches the dialog (Escape would close it), the editor or a menu.
@@ -91,9 +98,16 @@ export function AskAiShortcut({ binding, save }: { binding: string; save: (askAi
       <InlineRow
         id="settings-ask-ai-key"
         label="Edit with AI"
-        hint={recording ? instruction : 'Opens the AI chat from anywhere in the editor. With an element selected, it’s set to edit that element.'}
+        hint={
+          recording
+            ? instruction
+            : 'Opens the AI chat from anywhere in the editor. With an element selected, it’s set to edit that element.'
+        }
         // A refusal while recording keeps the way on and the way out in the same line.
-        error={problem && (recording ? `${problem} ${suggestion ? `Try ${label(suggestion)}, or` : 'Press another, or'} Esc to cancel.` : problem)}
+        error={
+          problem &&
+          (recording ? `${problem} ${suggestion ? `Try ${label(suggestion)}, or` : 'Press another, or'} Esc to cancel.` : problem)
+        }
       >
         <div className="settings-shortcut">
           <kbd id="settings-ask-ai-key-value" className={`settings-shortcut-value${recording ? ' recording' : ''}`}>
@@ -134,7 +148,10 @@ export function AskAiShortcut({ binding, save }: { binding: string; save: (askAi
                 const hadFocus = document.activeElement === e.currentTarget;
                 await commit(DEFAULT_SHORTCUTS.askAi);
                 // Reset goes once the default is back: its focus moves to Change rather than falling to the page.
-                if (hadFocus) requestAnimationFrame(() => (document.activeElement === document.body || !document.activeElement) && changeRef.current?.focus());
+                if (hadFocus)
+                  requestAnimationFrame(
+                    () => (document.activeElement === document.body || !document.activeElement) && changeRef.current?.focus()
+                  );
               }}
             >
               Reset to {label(DEFAULT_SHORTCUTS.askAi)}

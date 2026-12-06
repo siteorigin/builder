@@ -5,7 +5,14 @@ import { openMenus } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 
 /** What each kind of item an `@` names is called, for a chip's tooltip and a screen reader. */
-const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = { page: 'Page', section: 'Section', component: 'Component', collection: 'Collection', entry: 'Entry', asset: 'Image or document' };
+const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = {
+  page: 'Page',
+  section: 'Section',
+  component: 'Component',
+  collection: 'Collection',
+  entry: 'Entry',
+  asset: 'Image or document'
+};
 
 /** A sent message's words, with each item it names with `@` (#1999) shown as a chip of its name rather than its token. */
 export function MentionedText({ text }: { text: string }) {
@@ -35,7 +42,23 @@ export function MentionedText({ text }: { text: string }) {
  * for each kind. The cursor stays in the message: its arrows highlight a row, and Enter, Tab or a click writes it in.
  * While it is open the editor's shortcuts stay out of the way, as for any menu.
  */
-export function MentionMenu({ id, query, rows, active, optionId, onHover, onPick }: { id: string; query: string; rows: MentionOption[]; active: number; optionId: (i: number) => string; onHover: (i: number) => void; onPick: (row: MentionOption) => void }) {
+export function MentionMenu({
+  id,
+  query,
+  rows,
+  active,
+  optionId,
+  onHover,
+  onPick
+}: {
+  id: string;
+  query: string;
+  rows: MentionOption[];
+  active: number;
+  optionId: (i: number) => string;
+  onHover: (i: number) => void;
+  onPick: (row: MentionOption) => void;
+}) {
   useEffect(() => {
     openMenus.count++;
     return () => {

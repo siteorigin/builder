@@ -151,7 +151,10 @@ async function outlineView() {
 
 // ---- Project: the business starter, healthy ----
 const sites = join(WORK, 'sites');
-const created = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+const created = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 if (!created?.ok) throw new Error(`project creation failed: ${created?.message}`);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 240000 });
@@ -207,7 +210,11 @@ await shot('outline-clean', '.outline-view .outline-row', { area: 'panel', theme
     return prop && (n.props.headingLevel ?? prop.default) === 'h1';
   });
   if (!levelled.length) throw new Error('Contact has no Heading 1 whose level can be changed');
-  for (const [nodeId] of levelled) await apply([{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId, prop: 'headingLevel', value: 'h2' }], 'Remove the page title');
+  for (const [nodeId] of levelled)
+    await apply(
+      [{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId, prop: 'headingLevel', value: 'h2' }],
+      'Remove the page title'
+    );
   await apply([{ type: 'page.create', title: 'Holding page', route: '/holding/' }], 'Add a page with no headings');
 }
 await pause(800);
@@ -235,7 +242,13 @@ await closeHealth();
     if (!ids.length) throw new Error('Contact has no elements to point the button warnings at');
     const buttons = [0, 1, 2, 3, 4, 5].map((i) => {
       const label = i % 2 ? 'See our work' : 'Start a project';
-      return { severity: 'warning', code: 'BUTTON_UNLINKED', message: `Contact: the “${label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`, owner: { kind: 'page', id: contact.id }, nodeId: ids[Math.floor(i / 2) % ids.length] };
+      return {
+        severity: 'warning',
+        code: 'BUTTON_UNLINKED',
+        message: `Contact: the “${label}” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.`,
+        owner: { kind: 'page', id: contact.id },
+        nodeId: ids[Math.floor(i / 2) % ids.length]
+      };
     });
     s.diagnostics = [...buttons, ...s.diagnostics];
     s.themeUpdates = { available: many, kept: [] };
@@ -243,7 +256,10 @@ await closeHealth();
   await openHealth();
   await shot('health-review', '.modal [data-testid="health-seo"]', { area: 'modal' });
   const scrollTo = async (sel) => {
-    await win.locator(sel).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await win
+      .locator(sel)
+      .first()
+      .evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await pause(250);
   };
   await scrollTo('.modal [data-group="warnings"]');
@@ -271,8 +287,16 @@ await closeHealth();
 // ---- A damaged project: every kind of problem at once ----
 const conflictsIn = (s) => [
   { path: `siteorigin/pages/${pageNamed(s, 'About').id}.json`, reason: 'Changed outside SiteOrigin Builder.', kind: 'canonical' },
-  { path: 'siteorigin/components/custom.harbour-lane-testimonial-carousel-with-a-long-name/component.json', reason: 'Changed outside SiteOrigin Builder during an AI run.', kind: 'canonical' },
-  { path: 'src/routes/about/+page.svelte', reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' }
+  {
+    path: 'siteorigin/components/custom.harbour-lane-testimonial-carousel-with-a-long-name/component.json',
+    reason: 'Changed outside SiteOrigin Builder during an AI run.',
+    kind: 'canonical'
+  },
+  {
+    path: 'src/routes/about/+page.svelte',
+    reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+    kind: 'generated'
+  }
 ];
 const THEME_UPDATES = {
   available: [
@@ -284,7 +308,10 @@ const THEME_UPDATES = {
 };
 const withConflicts = (s) => {
   s.conflicts = conflictsIn(s);
-  s.diagnostics = [...s.diagnostics, ...s.conflicts.map((c) => ({ severity: 'error', code: 'CONFLICT', message: `${c.path}: ${c.reason}` }))];
+  s.diagnostics = [
+    ...s.diagnostics,
+    ...s.conflicts.map((c) => ({ severity: 'error', code: 'CONFLICT', message: `${c.path}: ${c.reason}` }))
+  ];
 };
 const withMissingFiles = (s) => {
   const [used, spare] = Object.keys(s.state.assets.assets);
@@ -292,8 +319,18 @@ const withMissingFiles = (s) => {
   const name = (id) => s.state.assets.assets[id].name;
   s.assetUsage = { ...s.assetUsage, [used]: 3, [spare]: 0 };
   s.diagnostics = [
-    { severity: 'error', code: 'ASSET_FILE_MISSING', message: `${name(used)} is missing its original file and 2 smaller copies in the project folder. Locate the file or choose another image in Assets.`, owner: { kind: 'asset', id: used } },
-    { severity: 'warning', code: 'ASSET_FILE_MISSING', message: `${name(spare)} is missing a smaller copy in the project folder. Make the copies again in Assets.`, owner: { kind: 'asset', id: spare } },
+    {
+      severity: 'error',
+      code: 'ASSET_FILE_MISSING',
+      message: `${name(used)} is missing its original file and 2 smaller copies in the project folder. Locate the file or choose another image in Assets.`,
+      owner: { kind: 'asset', id: used }
+    },
+    {
+      severity: 'warning',
+      code: 'ASSET_FILE_MISSING',
+      message: `${name(spare)} is missing a smaller copy in the project folder. Make the copies again in Assets.`,
+      owner: { kind: 'asset', id: spare }
+    },
     ...s.diagnostics
   ];
 };
@@ -335,12 +372,33 @@ await closeHealth();
 // ---- Only quiet things: a note, updates and the copies kept when conflicts were settled ----
 await seed((s) => {
   const home = pageNamed(s, 'Home');
-  s.diagnostics = [{ severity: 'info', code: 'PAGE_NOTE', message: 'Home: the page has no description, so search engines will write their own from its text.', owner: { kind: 'page', id: home.id } }];
+  s.diagnostics = [
+    {
+      severity: 'info',
+      code: 'PAGE_NOTE',
+      message: 'Home: the page has no description, so search engines will write their own from its text.',
+      owner: { kind: 'page', id: home.id }
+    }
+  ];
   s.conflicts = [];
   s.themeUpdates = THEME_UPDATES;
   s.savedCopies = [
-    { id: 'copy-1', path: `siteorigin/pages/${pageNamed(s, 'About').id}.json`, kind: 'canonical', side: 'external', savedAt: Date.UTC(2026, 10, 23, 14, 5), file: '.siteorigin/recovery/copy-1.json' },
-    { id: 'copy-2', path: 'src/routes/about/+page.svelte', kind: 'generated', side: 'external', savedAt: Date.UTC(2026, 10, 23, 14, 6), file: '.siteorigin/recovery/copy-2.svelte' }
+    {
+      id: 'copy-1',
+      path: `siteorigin/pages/${pageNamed(s, 'About').id}.json`,
+      kind: 'canonical',
+      side: 'external',
+      savedAt: Date.UTC(2026, 10, 23, 14, 5),
+      file: '.siteorigin/recovery/copy-1.json'
+    },
+    {
+      id: 'copy-2',
+      path: 'src/routes/about/+page.svelte',
+      kind: 'generated',
+      side: 'external',
+      savedAt: Date.UTC(2026, 10, 23, 14, 6),
+      file: '.siteorigin/recovery/copy-2.svelte'
+    }
   ];
 });
 await openHealth();
@@ -365,7 +423,8 @@ await seed((s) => {
   s.runtime = {
     state: 'error',
     message: 'The preview could not start.',
-    detail: "npm ERR! code ELIFECYCLE\nnpm ERR! errno 1\n\n[vite] Internal server error: Failed to resolve import \"./Testimonial.svelte\" from \"src/routes/about/+page.svelte\". Does the file exist?\n  Plugin: vite:import-analysis\n  File: src/routes/about/+page.svelte:14:29\n  12 |  import Hero from '$lib/components/Hero.svelte';\n  13 |  import Text from '$lib/components/Text.svelte';\n  14 |  import Testimonial from './Testimonial.svelte';\n     |                          ^"
+    detail:
+      "npm ERR! code ELIFECYCLE\nnpm ERR! errno 1\n\n[vite] Internal server error: Failed to resolve import \"./Testimonial.svelte\" from \"src/routes/about/+page.svelte\". Does the file exist?\n  Plugin: vite:import-analysis\n  File: src/routes/about/+page.svelte:14:29\n  12 |  import Hero from '$lib/components/Hero.svelte';\n  13 |  import Text from '$lib/components/Text.svelte';\n  14 |  import Testimonial from './Testimonial.svelte';\n     |                          ^"
   };
 });
 await shot('sb-preview-problem', '.status-bar .preview-status.error', { area: 'status' });
@@ -395,7 +454,10 @@ await shot('outline-from-health', '.outline-row:focus-visible', { themes: LIGHT,
   const { dir } = await snapshot();
   await win.evaluate(() => window.builder.projects.close());
   await win.waitForSelector('.welcome');
-  writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+  writeFileSync(
+    join(dir, '.siteorigin/lock.json'),
+    JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+  );
   const opened = await win.evaluate((d) => window.builder.projects.open(d), dir);
   if (!opened?.ok) throw new Error(`could not reopen read-only: ${opened?.message}`);
   await win.waitForSelector('.editor', { timeout: 120000 });
@@ -413,14 +475,20 @@ await shot('outline-from-health', '.outline-row:focus-visible', { themes: LIGHT,
 // ---- The minimum: a blank site, with no headings anywhere ----
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
-const blank = await win.evaluate((dir) => window.builder.projects.create({ name: 'Blank', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+const blank = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Blank', parentDir: dir, starter: 'blank', sampleImages: false }),
+  sites
+);
 if (!blank?.ok) throw new Error(`blank project failed: ${blank?.message}`);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await pause(2500);
 {
   // The blank starter's Home has nothing on it, and the footer has headings: take the footer away.
   const s = await snapshot();
-  await apply(s.state.site.shell.footer.rootIds.map((nodeId) => ({ type: 'node.remove', owner: { kind: 'shell', id: 'footer' }, nodeId })), 'Remove the footer');
+  await apply(
+    s.state.site.shell.footer.rootIds.map((nodeId) => ({ type: 'node.remove', owner: { kind: 'shell', id: 'footer' }, nodeId })),
+    'Remove the footer'
+  );
 }
 await outlineView();
 await shot('outline-empty', '.outline-view .outline-empty', { area: 'panel', themes: LIGHT });

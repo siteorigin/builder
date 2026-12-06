@@ -16,21 +16,37 @@ const frame = await createProject(win, { name: 'Expo Hall', parentDir: join(WORK
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 /** Project components by name, each with how many times it is placed. */
 const library = async () => {
   const st = await snapshot();
   const uses = {};
-  const trees = [st.site.shell.header, st.site.shell.footer, ...Object.values(st.pages), ...Object.values(st.components).map((d) => d.tree).filter(Boolean)];
-  for (const t of trees) for (const n of Object.values(t.nodes)) if (n.kind === 'instance') uses[n.definitionId] = (uses[n.definitionId] ?? 0) + 1;
-  return Object.fromEntries(Object.values(st.components).filter((d) => d.owner === 'project').map((d) => [d.name, uses[d.id] ?? 0]));
+  const trees = [
+    st.site.shell.header,
+    st.site.shell.footer,
+    ...Object.values(st.pages),
+    ...Object.values(st.components)
+      .map((d) => d.tree)
+      .filter(Boolean)
+  ];
+  for (const t of trees)
+    for (const n of Object.values(t.nodes)) if (n.kind === 'instance') uses[n.definitionId] = (uses[n.definitionId] ?? 0) + 1;
+  return Object.fromEntries(
+    Object.values(st.components)
+      .filter((d) => d.owner === 'project')
+      .map((d) => [d.name, uses[d.id] ?? 0])
+  );
 };
 const panel = win.locator('.side-panel-view:not([hidden])');
-const tile = (name) => panel.locator('.insert-tile.project', { has: win.locator('strong', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}$`) }) });
+const tile = (name) =>
+  panel.locator('.insert-tile.project', { has: win.locator('strong', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}$`) }) });
 const manage = (name) => panel.getByRole('button', { name: `Manage ${name}`, exact: true });
 const menu = win.getByRole('menu');
 const dialog = win.getByRole('dialog');
@@ -41,7 +57,8 @@ const openInsert = async () => {
   await group.waitFor();
 };
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 const componentSection = async () => {
   // Named first by its title: Style's head names the whole component as its scope too.
@@ -64,7 +81,10 @@ const editedAndBack = async (name) => {
   if (await own.isVisible()) await own.click();
   else {
     await win.locator(`[role="treeitem"][data-owner="page:${pageId}"][data-node="${section}"]`).click();
-    await win.locator('#dock-panel-inspect [data-instance-slot="content"]').getByRole('button', { name: `Select ${name}` }).click();
+    await win
+      .locator('#dock-panel-inspect [data-instance-slot="content"]')
+      .getByRole('button', { name: `Select ${name}` })
+      .click();
   }
   await win.locator('#dock-panel-inspect .insp-name h3', { hasText: name }).waitFor();
 };
@@ -85,10 +105,25 @@ assert.equal(priceTag.kind, 'managed', 'a managed design');
 assert.equal(priceTag.description, 'One plan and its price.');
 // Its design is open for editing, with its root selected in Layers, ready for elements.
 await win.locator('.mode-band', { hasText: 'Editing Price tag everywhere' }).waitFor();
-const modeGeometry = await win.evaluate(() => ({ band: document.querySelector('.mode-band').getBoundingClientRect().height, layersBottom: document.querySelector('.rail [aria-label="Layers"]').getBoundingClientRect().bottom, viewport: innerHeight }));
-assert.ok(modeGeometry.band < 100 && modeGeometry.layersBottom <= modeGeometry.viewport, `the component band leaves the editor and Layers in view: ${JSON.stringify(modeGeometry)}`);
+const modeGeometry = await win.evaluate(() => ({
+  band: document.querySelector('.mode-band').getBoundingClientRect().height,
+  layersBottom: document.querySelector('.rail [aria-label="Layers"]').getBoundingClientRect().bottom,
+  viewport: innerHeight
+}));
+assert.ok(
+  modeGeometry.band < 100 && modeGeometry.layersBottom <= modeGeometry.viewport,
+  `the component band leaves the editor and Layers in view: ${JSON.stringify(modeGeometry)}`
+);
 await openRail('Layers');
-await eventually(async () => assert.equal(await win.locator(`[role="treeitem"][data-owner="component:${priceTag.id}"][data-node="${priceTag.tree.rootIds[0]}"]`).getAttribute('aria-selected'), 'true', 'Layers selects the new design’s root'));
+await eventually(async () =>
+  assert.equal(
+    await win
+      .locator(`[role="treeitem"][data-owner="component:${priceTag.id}"][data-node="${priceTag.tree.rootIds[0]}"]`)
+      .getAttribute('aria-selected'),
+    'true',
+    'Layers selects the new design’s root'
+  )
+);
 await win.locator('.mode-band-done').click();
 await win.locator('.mode-band').waitFor({ state: 'detached' });
 await win.evaluate(() => window.builder.project.undo());
@@ -105,7 +140,10 @@ await dialog.waitFor({ state: 'detached' });
 assert.deepEqual(await library(), {}, 'Cancel makes nothing');
 // Build with AI with no AI provider set up: the request waits in the chat to be sent or discarded, never lost, and never
 // sent anywhere (this check stops before the click if a provider were set up).
-const ai = await win.evaluate(async () => ({ settings: await window.builder.app.getSettings(), providers: await window.builder.ai.providers() }));
+const ai = await win.evaluate(async () => ({
+  settings: await window.builder.app.getSettings(),
+  providers: await window.builder.ai.providers()
+}));
 assert.equal(ai.providers.find((p) => p.id === ai.settings.ai.provider)?.configured ?? false, false, 'no AI provider is set up');
 await openInsert();
 await panel.locator('.insert-tile.new[data-key="new-component"]').click();
@@ -122,11 +160,19 @@ assert.deepEqual(await library(), {}, 'nothing is made');
 step('an Exhibitor card made from a group, and a second copy from Insert');
 // Blank's Home starts empty: a section to build in first.
 const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner, componentId: 'layout.section' }], 'Insert section');
-const [{ nodeId: stack }] = await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }], 'Insert stack');
+const [{ nodeId: stack }] = await apply(
+  [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }],
+  'Insert stack'
+);
 await apply([{ type: 'node.insert', owner, parentId: stack, primitive: 'heading', text: 'Exhibitor' }], 'Insert heading');
-const [{ nodeId: first }] = await apply([{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Exhibitor card' }], 'Create component');
+const [{ nodeId: first }] = await apply(
+  [{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Exhibitor card' }],
+  'Create component'
+);
 await openInsert();
-await eventually(async () => assert.match(await tile('Exhibitor card').innerText(), /Used once/, 'the tile says how often the card is used'));
+await eventually(async () =>
+  assert.match(await tile('Exhibitor card').innerText(), /Used once/, 'the tile says how often the card is used')
+);
 await tile('Exhibitor card').click();
 await eventually(async () => assert.deepEqual(await library(), { 'Exhibitor card': 2 }, 'clicking the tile still inserts a copy'));
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Exhibitor card' }).waitFor();
@@ -136,7 +182,11 @@ await componentSection();
 await win.locator('#dock-panel-inspect [data-section="component"]').getByRole('button', { name: 'Make unique…', exact: true }).click();
 const nameField = dialog.getByLabel('Name for the copy');
 assert.equal(await nameField.inputValue(), 'Exhibitor card (unique)', 'the dialog suggests a name');
-assert.equal(await nameField.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)), 'Exhibitor card (unique)', 'the suggestion is selected, so typing replaces it');
+assert.equal(
+  await nameField.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)),
+  'Exhibitor card (unique)',
+  'the suggestion is selected, so typing replaces it'
+);
 await dialog.getByRole('button', { name: 'Cancel' }).click();
 await dialog.waitFor({ state: 'detached' });
 assert.deepEqual(await library(), { 'Exhibitor card': 2 }, 'Cancel makes no copy');
@@ -145,7 +195,9 @@ await menu.getByRole('menuitem', { name: /Make unique…/ }).click();
 await nameField.fill('Exhibitor card blue');
 await nameField.press('Enter');
 await dialog.waitFor({ state: 'detached' });
-await eventually(async () => assert.deepEqual(await library(), { 'Exhibitor card': 1, 'Exhibitor card blue': 1 }, 'the copy takes the chosen name'));
+await eventually(async () =>
+  assert.deepEqual(await library(), { 'Exhibitor card': 1, 'Exhibitor card blue': 1 }, 'the copy takes the chosen name')
+);
 // The copy's design opens on its placement, with no Edit everywhere step in between (#3166).
 await editedAndBack('Exhibitor card blue');
 
@@ -159,7 +211,12 @@ for (const expected of ['Exhibitor card blue (unique)', 'Exhibitor card blue (un
   await eventually(async () => assert.equal((await library())[expected], 1, `${expected} is made`));
   await editedAndBack(expected);
 }
-assert.deepEqual(await library(), { 'Exhibitor card': 1, 'Exhibitor card blue': 0, 'Exhibitor card blue (unique)': 0, 'Exhibitor card blue (unique 2)': 1 });
+assert.deepEqual(await library(), {
+  'Exhibitor card': 1,
+  'Exhibitor card blue': 0,
+  'Exhibitor card blue (unique)': 0,
+  'Exhibitor card blue (unique 2)': 1
+});
 
 step('each tile says how often it is used, and its menu is one arrow key away');
 await openInsert();
@@ -167,11 +224,21 @@ await eventually(async () => assert.match(await tile('Exhibitor card blue').inne
 assert.match(await tile('Exhibitor card blue (unique 2)').innerText(), /Used once/);
 await tile('Exhibitor card blue').focus();
 await win.keyboard.press('ArrowRight');
-await eventually(async () => assert.equal(await manage('Exhibitor card blue').evaluate((el) => el === document.activeElement), true, 'ArrowRight moves from the tile to its menu button'));
+await eventually(async () =>
+  assert.equal(
+    await manage('Exhibitor card blue').evaluate((el) => el === document.activeElement),
+    true,
+    'ArrowRight moves from the tile to its menu button'
+  )
+);
 await win.keyboard.press('Enter');
 await menu.waitFor();
 assert.ok(await menu.getByText('Not used anywhere').isVisible(), 'the menu says the variant is not used');
-assert.equal(await menu.getByRole('menuitem', { name: /Delete component/ }).getAttribute('aria-disabled'), null, 'an unused variant can be deleted');
+assert.equal(
+  await menu.getByRole('menuitem', { name: /Delete component/ }).getAttribute('aria-disabled'),
+  null,
+  'an unused variant can be deleted'
+);
 await win.keyboard.press('Escape');
 await menu.waitFor({ state: 'detached' });
 
@@ -179,8 +246,14 @@ step('usage locations show where a component is placed, and deleting a used one 
 // A second page with its own card below the fold, so choosing a location has to switch pages and scroll there.
 const [{ pageId: floor }] = await apply([{ type: 'page.create', title: 'Floor plan', layoutId: 'intro' }], 'Add page');
 const card = Object.values((await snapshot()).components).find((d) => d.name === 'Exhibitor card').id;
-await apply([...Array(4)].map(() => ({ type: 'node.insert', owner: { kind: 'page', id: floor }, componentId: 'content.text' })), 'Insert text sections');
-const [{ nodeId: onFloor }] = await apply([{ type: 'node.insert', owner: { kind: 'page', id: floor }, definitionId: card }], 'Insert Exhibitor card');
+await apply(
+  [...Array(4)].map(() => ({ type: 'node.insert', owner: { kind: 'page', id: floor }, componentId: 'content.text' })),
+  'Insert text sections'
+);
+const [{ nodeId: onFloor }] = await apply(
+  [{ type: 'node.insert', owner: { kind: 'page', id: floor }, definitionId: card }],
+  'Insert Exhibitor card'
+);
 await manage('Exhibitor card').click();
 await menu.waitFor();
 assert.ok(await menu.getByText('Used 2 times').isVisible(), 'the menu counts the placements');
@@ -198,23 +271,41 @@ assert.equal(await removal.getByRole('button', { name: /^Go to placement/ }).cou
 assert.equal(await removal.getByRole('button', { name: 'Delete component' }).count(), 0, 'and offers no deletion while they stay');
 await removal.getByRole('button', { name: 'Go to placement: Floor plan' }).click();
 await removal.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${onFloor}"]`).getAttribute('aria-selected'), 'true', 'going to a placement on another page opens it and selects the placement there'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${onFloor}"]`).getAttribute('aria-selected'),
+    'true',
+    'going to a placement on another page opens it and selects the placement there'
+  )
+);
 assert.ok((await snapshot()).components[card], 'the component stays');
 await eventually(async () => {
   const path = await frame.locator('body').evaluate(() => location.pathname);
   assert.equal(path, '/floor-plan/', 'the preview opened the placement’s page');
-  assert.ok((await frame.locator(`[data-so-ctx$="|${onFloor}"]`).count()) > 0, `the placement is rendered on ${path}: ${(await frame.locator('body').innerText()).slice(0, 160)}`);
-  const box = await frame.locator(`[data-so-ctx$="|${onFloor}"]`).first().evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, height: innerHeight };
-  });
+  assert.ok(
+    (await frame.locator(`[data-so-ctx$="|${onFloor}"]`).count()) > 0,
+    `the placement is rendered on ${path}: ${(await frame.locator('body').innerText()).slice(0, 160)}`
+  );
+  const box = await frame
+    .locator(`[data-so-ctx$="|${onFloor}"]`)
+    .first()
+    .evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, height: innerHeight };
+    });
   assert.ok(box.top > 0 && box.top < box.height, `the preview scrolls to the placement on the new page (${JSON.stringify(box)})`);
 });
 await openInsert();
 await manage('Exhibitor card').click();
 await menu.getByRole('menuitem', { name: (await snapshot()).pages[pageId].title }).click();
 await openRail('Layers');
-await eventually(async () => assert.equal(await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${first}"]`).getAttribute('aria-selected'), 'true', 'and back to the first page'));
+await eventually(async () =>
+  assert.equal(
+    await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${first}"]`).getAttribute('aria-selected'),
+    'true',
+    'and back to the first page'
+  )
+);
 
 step('Rename gives a variant a descriptive name and a description');
 await openInsert();
@@ -226,7 +317,9 @@ await renameField.fill('Exhibitor card gold sponsor');
 await dialog.getByLabel('Description').fill('For gold sponsors on the floor plan');
 await dialog.getByRole('button', { name: 'Rename' }).click();
 await dialog.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal((await library())['Exhibitor card gold sponsor'], 1, 'the placement keeps the renamed component'));
+await eventually(async () =>
+  assert.equal((await library())['Exhibitor card gold sponsor'], 1, 'the placement keeps the renamed component')
+);
 const gold = Object.values((await snapshot()).components).find((d) => d.name === 'Exhibitor card gold sponsor');
 assert.equal(gold.description, 'For gold sponsors on the floor plan');
 await tile('Exhibitor card gold sponsor').waitFor();
@@ -241,7 +334,9 @@ assert.equal(await nameField.inputValue(), 'Exhibitor card copy', 'the dialog su
 assert.match(await dialog.innerText(), /All 2 placements keep following Exhibitor card\./, 'and says the placements stay');
 await dialog.getByRole('button', { name: 'Duplicate', exact: true }).click();
 await dialog.waitFor({ state: 'detached' });
-await eventually(async () => assert.deepEqual(await library(), { ...usesBefore, 'Exhibitor card copy': 0 }, 'the copy is placed nowhere, and every placement stays'));
+await eventually(async () =>
+  assert.deepEqual(await library(), { ...usesBefore, 'Exhibitor card copy': 0 }, 'the copy is placed nowhere, and every placement stays')
+);
 const copied = Object.values((await snapshot()).components).find((d) => d.name === 'Exhibitor card copy');
 const toastCopy = win.locator('.toast', { hasText: 'Duplicated Exhibitor card as Exhibitor card copy' });
 await toastCopy.getByRole('button', { name: 'Open in Component Studio' }).waitFor();
@@ -251,11 +346,16 @@ const showAllMine = panel.getByRole('button', { name: /^Show all \d+ components/
 if (await showAllMine.isVisible()) await showAllMine.click();
 await tile('Exhibitor card copy').waitFor();
 assert.match(await tile('Exhibitor card copy').innerText(), /Not used/);
-const rows = await panel.locator('.insert-group[data-kind="component"] .insert-tile.project').evaluateAll((els) => els.map((el) => ({ name: el.querySelector('strong').textContent, sub: el.classList.contains('sub') })));
+const rows = await panel
+  .locator('.insert-group[data-kind="component"] .insert-tile.project')
+  .evaluateAll((els) => els.map((el) => ({ name: el.querySelector('strong').textContent, sub: el.classList.contains('sub') })));
 const from = rows.findIndex((r) => r.name === 'Exhibitor card');
 const at = rows.findIndex((r) => r.name === 'Exhibitor card copy');
 // Its family: the original, then nothing but copies down to the new one.
-assert.ok(from >= 0 && at > from && rows.slice(from + 1, at + 1).every((r) => r.sub), `listed under the original (${JSON.stringify(rows)})`);
+assert.ok(
+  from >= 0 && at > from && rows.slice(from + 1, at + 1).every((r) => r.sub),
+  `listed under the original (${JSON.stringify(rows)})`
+);
 await manage('Exhibitor card copy').click();
 await menu.getByText(/^Copy of Exhibitor card/).waitFor();
 await win.keyboard.press('Escape');
@@ -278,7 +378,10 @@ await win.getByRole('button', { name: 'More actions for Exhibitor card' }).click
 await menu.getByRole('menuitem', { name: /Duplicate component….*This one keeps the original/ }).click();
 await nameField.fill('Exhibitor card (wide)');
 await nameField.press('Enter');
-await win.locator('.toast', { hasText: 'Duplicated Exhibitor card as Exhibitor card (wide)' }).getByRole('button', { name: 'Open in Component Studio' }).click();
+await win
+  .locator('.toast', { hasText: 'Duplicated Exhibitor card as Exhibitor card (wide)' })
+  .getByRole('button', { name: 'Open in Component Studio' })
+  .click();
 await win.locator('.mode-band', { hasText: 'Exhibitor card (wide)' }).waitFor();
 assert.deepEqual(await library(), { ...usesBefore, 'Exhibitor card (wide)': 0 }, 'the selected placement stays on the original');
 await win.locator('.mode-band-done').click();
@@ -295,21 +398,41 @@ const undo = win.locator('.toast', { hasText: 'Deleted Exhibitor card blue' }).g
 await undo.waitFor();
 const after = await snapshot();
 assert.equal(after.components[blue.id], undefined, 'the variant is deleted');
-assert.deepEqual(Object.keys(after.components).sort(), Object.keys(before.components).filter((id) => id !== blue.id).sort(), 'only the deleted variant goes');
+assert.deepEqual(
+  Object.keys(after.components).sort(),
+  Object.keys(before.components)
+    .filter((id) => id !== blue.id)
+    .sort(),
+  'only the deleted variant goes'
+);
 assert.deepEqual(after.pages, before.pages, 'the pages and their placements are untouched');
 await tile('Exhibitor card blue').waitFor({ state: 'detached' });
-await eventually(async () => assert.ok(await win.evaluate(() => !!document.activeElement?.closest('.insert-panel')), 'focus stays in the Insert panel once the row has gone'));
+await eventually(async () =>
+  assert.ok(
+    await win.evaluate(() => !!document.activeElement?.closest('.insert-panel')),
+    'focus stays in the Insert panel once the row has gone'
+  )
+);
 await undo.click();
 await eventually(async () => assert.deepEqual((await snapshot()).components[blue.id], blue, 'Undo restores the same variant'));
 await tile('Exhibitor card blue').waitFor();
 
 step('a Section holding content becomes a component from its Layers row, and a copy shows that content (#173)');
-const [{ definitionId: sectionDef }] = await apply([{ type: 'component.upsert', name: 'Editable hall section',
-  properties: {},
-  slots: { content: { label: 'Content' } },
-  nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['content'] },
-    { kind: 'slot', id: 'content', slot: 'content' }]
-}], 'Make editable hall section');
+const [{ definitionId: sectionDef }] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Editable hall section',
+      properties: {},
+      slots: { content: { label: 'Content' } },
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['content'] },
+        { kind: 'slot', id: 'content', slot: 'content' }
+      ]
+    }
+  ],
+  'Make editable hall section'
+);
 const [{ nodeId: band }] = await apply([{ type: 'node.insert', owner, parentId: null, definitionId: sectionDef }], 'Insert section');
 const filled = await apply(
   [
@@ -327,10 +450,15 @@ await dialog.getByLabel('Component name').press('Enter');
 await dialog.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal((await library())['Hall hours band'], 1, 'the section is now a placement of the new component'));
 // The canvas finds the placement by the section it renders, so the new selection keeps its outline and chip.
-await eventually(async () => assert.match(await win.locator('.ov-chip .label').first().innerText(), /Hall hours band/, 'the canvas chip names the new placement'), 30000);
+await eventually(
+  async () =>
+    assert.match(await win.locator('.ov-chip .label').first().innerText(), /Hall hours band/, 'the canvas chip names the new placement'),
+  30000
+);
 const hall = Object.values((await snapshot()).components).find((d) => d.name === 'Hall hours band');
 const homeNodes = (await snapshot()).pages[pageId].nodes;
-for (const id of [band, ...filled.map((r) => r.nodeId)]) assert.equal(homeNodes[id], undefined, 'the section and its content moved into the component');
+for (const id of [band, ...filled.map((r) => r.nodeId)])
+  assert.equal(homeNodes[id], undefined, 'the section and its content moved into the component');
 assert.equal(hall.tree.nodes[hall.tree.rootIds[0]].slots.content.length, 2, 'the component holds the section’s content');
 await openInsert();
 // The library lists four components until it is asked for the rest; this is the fifth.
@@ -338,11 +466,16 @@ const showAll = panel.getByRole('button', { name: /^Show all \d+ components\b/ }
 if (await showAll.count()) await showAll.click();
 await tile('Hall hours band').click();
 await eventually(async () => assert.equal((await library())['Hall hours band'], 2, 'a second copy is placed from Insert'));
-await eventually(async () => assert.equal(await frame.locator('h2', { hasText: 'Visit the hall' }).count(), 2, 'both copies show the heading'), 30000);
+await eventually(
+  async () => assert.equal(await frame.locator('h2', { hasText: 'Visit the hall' }).count(), 2, 'both copies show the heading'),
+  30000
+);
 assert.equal(await frame.locator('p', { hasText: 'Open daily from nine.' }).count(), 2, 'and the paragraph');
 await win.evaluate(() => window.builder.project.undo());
 await win.evaluate(() => window.builder.project.undo());
-await eventually(async () => assert.deepEqual((await snapshot()).pages[pageId], homeBefore, 'one Undo after the copy puts the section and its content back'));
+await eventually(async () =>
+  assert.deepEqual((await snapshot()).pages[pageId], homeBefore, 'one Undo after the copy puts the section and its content back')
+);
 assert.equal((await snapshot()).components[hall.id], undefined, 'and removes the component');
 
 step('a single heading becomes a component from its Layers row, with one part, and a second goes beside it (#185)');
@@ -354,7 +487,10 @@ const [{ nodeId: notice }] = await apply(
   ],
   'Insert sections'
 );
-const [{ nodeId: floorHeading }] = await apply([{ type: 'node.insert', owner, parentId: notice, slot: 'content', primitive: 'heading', text: 'Floor plan' }], 'Add heading');
+const [{ nodeId: floorHeading }] = await apply(
+  [{ type: 'node.insert', owner, parentId: notice, slot: 'content', primitive: 'heading', text: 'Floor plan' }],
+  'Add heading'
+);
 const pageBefore185 = (await snapshot()).pages[pageId];
 await openRail('Layers');
 await win.locator(`[role="tree"][aria-label="Layers"] [data-node="${notice}"] .tree-toggle`).click();
@@ -368,7 +504,11 @@ const titleDef = Object.values((await snapshot()).components).find((d) => d.name
 assert.deepEqual(Object.keys(titleDef.parts), ['root'], 'the heading is the component itself: one part, not a second on the same element');
 assert.equal(titleDef.insertAs, 'element', 'made inside a section, it inserts as an element');
 const inNotice = async () => (await snapshot()).pages[pageId].nodes[notice].slots.content;
-assert.equal((await snapshot()).pages[pageId].nodes[(await inNotice())[0]].definitionId, titleDef.id, 'the placement takes the heading’s place in its section');
+assert.equal(
+  (await snapshot()).pages[pageId].nodes[(await inNotice())[0]].definitionId,
+  titleDef.id,
+  'the placement takes the heading’s place in its section'
+);
 await eventually(async () => assert.equal(await frame.locator('h2', { hasText: 'Floor plan' }).count(), 1, 'and shows the heading'), 30000);
 await openInsert();
 if (await showAll.count()) await showAll.click();
@@ -385,7 +525,12 @@ await eventually(async () => assert.deepEqual((await snapshot()).pages[pageId], 
 
 step('an unplaced component is shown on its own, at any width (#347)');
 /** Show components in isolated preview frames in the editor, step by step, and give back what each reported. */
-const preview = (steps) => withTimeout(win.evaluate((s) => window.builderTest.previewComponent(s), steps), 180000, 'Component preview');
+const preview = (steps) =>
+  withTimeout(
+    win.evaluate((s) => window.builderTest.previewComponent(s), steps),
+    180000,
+    'Component preview'
+  );
 const ready = (r, what) => {
   assert.equal(r.state, 'ready', `${what}: ${r.error}`);
   assert.deepEqual(r.report.runtimeErrors, [], `${what}: no errors in the preview`);
@@ -410,7 +555,11 @@ assert.equal(alone.text, 'Exhibitor', 'it shows the component alone: no header, 
 
 step('sample values and each variant of a catalogue component, in two frames at once');
 const componentsBefore = Object.keys((await snapshot()).components).sort();
-const grid = (frame, layout, heading, width = 1280) => ({ frame, width, spec: { componentId: 'features.grid', variants: { layout }, props: { heading } } });
+const grid = (frame, layout, heading, width = 1280) => ({
+  frame,
+  width,
+  spec: { componentId: 'features.grid', variants: { layout }, props: { heading } }
+});
 const [two, four, other, twoAgain, narrow] = await preview([
   grid(0, 'two-columns', 'Two up'),
   grid(0, 'four-columns', 'Four up'),
@@ -418,25 +567,58 @@ const [two, four, other, twoAgain, narrow] = await preview([
   grid(0, 'two-columns', 'Two up'),
   grid(0, 'four-columns', 'Four up', 437)
 ]);
-for (const [r, what] of [[two, 'two columns'], [four, 'four columns'], [other, 'a second frame'], [twoAgain, 'the first frame again'], [narrow, 'a narrow width']]) ready(r, what);
+for (const [r, what] of [
+  [two, 'two columns'],
+  [four, 'four columns'],
+  [other, 'a second frame'],
+  [twoAgain, 'the first frame again'],
+  [narrow, 'a narrow width']
+])
+  ready(r, what);
 assert.match(two.text, /Two up/, 'the sample heading is shown');
 assert.match(four.text, /Four up/);
 assert.match(other.text, /Other frame/);
 assert.doesNotMatch(other.text, /Two up|Four up/, 'each frame shows its own preview');
 assert.match(twoAgain.text, /Two up/);
-assert.ok(two.bounds.height > four.bounds.height + 40, `two columns put the three cards on two rows, four on one (${two.bounds.height} vs ${four.bounds.height})`);
+assert.ok(
+  two.bounds.height > four.bounds.height + 40,
+  `two columns put the three cards on two rows, four on one (${two.bounds.height} vs ${four.bounds.height})`
+);
 assert.equal(twoAgain.bounds.height, two.bounds.height, 'the same choices show the same layout');
 shownAt(narrow, 437, 'a narrow width');
 assert.ok(narrow.bounds.height > four.bounds.height, 'at a phone width the cards stack, whatever the layout chosen');
-assert.deepEqual(Object.keys((await snapshot()).components).sort(), componentsBefore, 'previewing a catalogue component never adds it to the project');
+assert.deepEqual(
+  Object.keys((await snapshot()).components).sort(),
+  componentsBefore,
+  'previewing a catalogue component never adds it to the project'
+);
 
 step('a code component with its variant and sample values, and a component that does not exist');
 const NOTE = `<script>\n\tlet { title = 'Hello', variant = 'plain', class: className = '' } = $props();\n</script>\n\n<p class="sample sample--{variant} {className}">{title}</p>\n\n<style>\n\t.sample { margin: 0; font-size: 16px; line-height: 1.25; }\n\t.sample--loud { font-size: 48px; }\n</style>\n`;
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
-const [{ definitionId: note }] = await apply([{ type: 'component.createCode', name: 'Sample note', source: NOTE, properties: { title: { type: 'string', label: 'Title', default: 'Hello' } } }], 'Create code component');
+const [{ definitionId: note }] = await apply(
+  [
+    {
+      type: 'component.createCode',
+      name: 'Sample note',
+      source: NOTE,
+      properties: { title: { type: 'string', label: 'Title', default: 'Hello' } }
+    }
+  ],
+  'Create code component'
+);
 await apply(
   [
-    { type: 'component.setVariant', definitionId: note, axis: 'tone', axisLabel: 'Tone', prop: 'variant', variant: 'plain', label: 'Plain', makeDefault: true },
+    {
+      type: 'component.setVariant',
+      definitionId: note,
+      axis: 'tone',
+      axisLabel: 'Tone',
+      prop: 'variant',
+      variant: 'plain',
+      label: 'Plain',
+      makeDefault: true
+    },
     { type: 'component.setVariant', definitionId: note, axis: 'tone', variant: 'loud', label: 'Loud' }
   ],
   'Add tones'
@@ -450,11 +632,17 @@ ready(plain, 'a code component');
 ready(loud, 'its loud variant');
 assert.equal(plain.text, 'Quiet words');
 assert.equal(loud.text, 'Loud words');
-assert.ok(loud.bounds.height > plain.bounds.height * 2, `the loud variant is styled as loud (${loud.bounds.height} vs ${plain.bounds.height})`);
+assert.ok(
+  loud.bounds.height > plain.bounds.height * 2,
+  `the loud variant is styled as loud (${loud.bounds.height} vs ${plain.bounds.height})`
+);
 assert.equal(missing.state, 'error');
 assert.match(missing.error, /no component "no-such-component"/);
 const BROKEN = `<script>\n\tlet { class: className = '' } = $props();\n\tthrow new Error('Boom while mounting');\n</script>\n\n<p class={className}>Never shown</p>\n`;
-const [{ definitionId: broken }] = await apply([{ type: 'component.createCode', name: 'Broken note', source: BROKEN }], 'Create a broken component');
+const [{ definitionId: broken }] = await apply(
+  [{ type: 'component.createCode', name: 'Broken note', source: BROKEN }],
+  'Create a broken component'
+);
 const [failed] = await preview([{ spec: { definitionId: broken }, width: 437 }]);
 assert.equal(failed.state, 'error', 'a component that throws while mounting is reported, not shown');
 assert.match(failed.error, /Boom while mounting/, 'with the reason it gave');
@@ -495,12 +683,27 @@ const cachedAs = (src) => {
 };
 const near = ([r, g, b], [er, eg, eb]) => Math.abs(r - er) + Math.abs(g - eg) + Math.abs(b - eb) < 60;
 const cardRoot = (await snapshot()).components[blueDef.id].tree.rootIds[0];
-const styleCard = (property, value, label) => apply([{ type: 'node.setStyle', owner: { kind: 'component', id: blueDef.id }, nodeId: cardRoot, scope: 'base', property, value }], label);
+const styleCard = (property, value, label) =>
+  apply([{ type: 'node.setStyle', owner: { kind: 'component', id: blueDef.id }, nodeId: cardRoot, scope: 'base', property, value }], label);
 // A tall red card, so the middle of its picture is the card itself.
 await apply(
   [
-    { type: 'node.setStyle', owner: { kind: 'component', id: blueDef.id }, nodeId: cardRoot, scope: 'base', property: 'minHeight', value: '900px' },
-    { type: 'node.setStyle', owner: { kind: 'component', id: blueDef.id }, nodeId: cardRoot, scope: 'base', property: 'background', value: '#ff0000' }
+    {
+      type: 'node.setStyle',
+      owner: { kind: 'component', id: blueDef.id },
+      nodeId: cardRoot,
+      scope: 'base',
+      property: 'minHeight',
+      value: '900px'
+    },
+    {
+      type: 'node.setStyle',
+      owner: { kind: 'component', id: blueDef.id },
+      nodeId: cardRoot,
+      scope: 'base',
+      property: 'background',
+      value: '#ff0000'
+    }
   ],
   'Make the card red'
 );
@@ -519,12 +722,27 @@ assert.deepEqual(redShot.size, [320, 200], 'a thumbnail is 320 × 200');
 const redFile = cachedAs(redPic);
 assert.ok(redFile, 'the thumbnail is kept in the editor’s cache, under .siteorigin/cache/thumbs');
 // Nothing of the thumbnails' window is ever shown or focused.
-const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ editor: w.webContents.getURL().startsWith('app://'), visible: w.isVisible(), focused: w.isFocused() })));
+const windows = await app.evaluate(({ BrowserWindow }) =>
+  BrowserWindow.getAllWindows().map((w) => ({
+    editor: w.webContents.getURL().startsWith('app://'),
+    visible: w.isVisible(),
+    focused: w.isFocused()
+  }))
+);
 // The editor is one window; the thumbnails draw in another of their own (kept-page pictures may hold a third, #3353).
-assert.ok(windows.filter((w) => w.editor).length === 1 && windows.some((w) => !w.editor), `the thumbnails have a window of their own (${JSON.stringify(windows)})`);
-assert.ok(windows.every((w) => !w.visible && (w.editor || !w.focused)), `no window is shown, and the thumbnails' never takes focus (${JSON.stringify(windows)})`);
+assert.ok(
+  windows.filter((w) => w.editor).length === 1 && windows.some((w) => !w.editor),
+  `the thumbnails have a window of their own (${JSON.stringify(windows)})`
+);
+assert.ok(
+  windows.every((w) => !w.visible && (w.editor || !w.focused)),
+  `no window is shown, and the thumbnails' never takes focus (${JSON.stringify(windows)})`
+);
 await styleCard('background', '#0000ff', 'Make the card blue');
-await eventually(async () => assert.notEqual(await picture('Exhibitor card blue'), redPic, 'the thumbnail is drawn again after a style change'), 90000);
+await eventually(
+  async () => assert.notEqual(await picture('Exhibitor card blue'), redPic, 'the thumbnail is drawn again after a style change'),
+  90000
+);
 const bluePic = await picture('Exhibitor card blue');
 assert.ok(near((await pixel(bluePic, 160, 100)).rgb, [0, 0, 255]), 'and shows the new style');
 const blueFile = cachedAs(bluePic);
@@ -540,7 +758,7 @@ await win.getByRole('button', { name: 'Insert', exact: true }).click();
 await panel.locator('.insert-group[data-kind="component"]').waitFor({ state: 'hidden' });
 // Photographs asked for before it closed may still finish: counted once they have.
 let closedAt = await captures();
-for (let settledFor = 0; settledFor < 3; ) {
+for (let settledFor = 0; settledFor < 3;) {
   await win.waitForTimeout(700);
   const n = await captures();
   settledFor = n === closedAt ? settledFor + 1 : 0;
@@ -550,7 +768,14 @@ await apply([{ type: 'token.set', tokenId: 'color.brand', value: '#00aa00' }], '
 await win.waitForTimeout(2000);
 assert.equal(await captures(), closedAt, 'nothing is drawn while Insert is closed');
 await openInsert();
-await eventually(async () => assert.ok(near((await pixel(await picture('Exhibitor card blue'), 160, 100)).rgb, [0, 170, 0]), 'reopened, the card shows the new brand colour'), 90000);
+await eventually(
+  async () =>
+    assert.ok(
+      near((await pixel(await picture('Exhibitor card blue'), 160, 100)).rgb, [0, 170, 0]),
+      'reopened, the card shows the new brand colour'
+    ),
+  90000
+);
 assert.ok((await captures()) > closedAt, 'and is drawn once Insert is open');
 // Back to the blue card on the theme's own brand colour: that version was pictured already.
 await apply([{ type: 'token.set', tokenId: 'color.brand', value: null }], 'Theme brand');
@@ -577,7 +802,10 @@ await eventually(async () => {
   assert.equal(r.state, 'ready', `a code component is pictured (${JSON.stringify(r).slice(0, 300)})`);
 }, 90000);
 assert.match(await picture('Sample note'), /^data:image\/png;base64,/, 'and its tile shows it');
-const [{ definitionId: throwing }] = await apply([{ type: 'component.createCode', name: 'Throwing note', source: BROKEN }], 'Create a throwing component');
+const [{ definitionId: throwing }] = await apply(
+  [{ type: 'component.createCode', name: 'Throwing note', source: BROKEN }],
+  'Create a throwing component'
+);
 await eventually(async () => {
   await tile('Throwing note').scrollIntoViewIfNeeded();
   assert.equal(await thumb('Throwing note').getAttribute('data-thumb'), 'failed', 'a component that throws keeps its sketch');
@@ -588,15 +816,26 @@ const thumbFiles = readdirSync(thumbsDir);
 
 step('a prepared preview never reaches the project source or its exports');
 const MARK = 'Isolated preview words 347';
-const prepared = await win.evaluate((heading) => window.builder.project.prepareComponentPreview({ componentId: 'features.grid', props: { heading } }), MARK);
+const prepared = await win.evaluate(
+  (heading) => window.builder.project.prepareComponentPreview({ componentId: 'features.grid', props: { heading } }),
+  MARK
+);
 assert.equal(prepared.ok, true, prepared.message);
 const isolated = join(projectDir, '.siteorigin/cache/dev/isolated', prepared.key);
 assert.ok(existsSync(join(isolated, 'src/lib/siteorigin/preview/Preview.svelte')), 'the preview is written to the editor’s dev cache');
 const sourceOut = join(WORK, 'export-source');
 const staticOut = join(WORK, 'export-static');
-const src = await withTimeout(win.evaluate((dest) => window.builderTest.exportSource(dest), sourceOut), 120000, 'Source export');
+const src = await withTimeout(
+  win.evaluate((dest) => window.builderTest.exportSource(dest), sourceOut),
+  120000,
+  'Source export'
+);
 assert.equal(src.ok, true, `source export succeeds: ${src.message}`);
-const stat = await withTimeout(win.evaluate((dest) => window.builderTest.exportStatic(dest), staticOut), 300000, 'Static export');
+const stat = await withTimeout(
+  win.evaluate((dest) => window.builderTest.exportStatic(dest), staticOut),
+  300000,
+  'Static export'
+);
 assert.equal(stat.ok, true, `static export succeeds: ${stat.message} ${stat.warnings?.join(' ')}`);
 /** Every file under `root`, by its path from there, leaving out the folders a site keeps its tools and editor data in. */
 const files = (root, rel = '') =>
@@ -605,14 +844,21 @@ const files = (root, rel = '') =>
     if (!rel && ['node_modules', '.siteorigin', '.svelte-kit', '.git'].includes(name)) return [];
     return statSync(join(root, r)).isDirectory() ? files(root, r) : [r];
   });
-for (const [root, what] of [[sourceOut, 'the source export'], [staticOut, 'the static export'], [projectDir, 'the project folder']]) {
+for (const [root, what] of [
+  [sourceOut, 'the source export'],
+  [staticOut, 'the static export'],
+  [projectDir, 'the project folder']
+]) {
   const all = files(root);
   assert.ok(all.length > 5, `${what} has files`);
   for (const f of all) {
     assert.doesNotMatch(f, /__siteorigin|isolated|preview\/Preview\.svelte/, `${what} has no preview file (${f})`);
     if (/\.(svelte|js|json|html|css|txt|xml|md)$/.test(f)) {
       const text = readFileSync(join(root, f), 'utf8');
-      assert.ok(!text.includes(MARK) && !text.includes('__siteorigin/component') && !text.includes('siteorigin-component-preview'), `${what}: ${f} carries nothing of the preview`);
+      assert.ok(
+        !text.includes(MARK) && !text.includes('__siteorigin/component') && !text.includes('siteorigin-component-preview'),
+        `${what}: ${f} carries nothing of the preview`
+      );
     }
   }
 }
